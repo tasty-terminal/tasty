@@ -91,6 +91,8 @@ pub struct TaskService {
     completion: Arc<dyn crate::completion::CompletionResolver>,
     /// 설정이 정하는 report 상한. 러너 스레드와 IPC 처리가 공유한다.
     report_limits: Arc<crate::runner_host::SharedReportLimits>,
+    /// 설정이 정하는 장비 예산과 메모리 측정기. 러너 스레드와 IPC 처리가 공유한다.
+    pub(crate) budget_runtime: Arc<crate::budget::BudgetRuntime>,
     /// 저장소가 memory 대체 모드면 그 원인. 재시작 복구를 요구한 그래프를 거절하는 데 쓴다.
     store_fallback: Option<String>,
     /// 러너의 host IPC 응답 대기 상한(밀리초). 다음에 시작하는 러너부터 쓴다. 시험만 바꾼다.
@@ -111,6 +113,7 @@ impl TaskService {
             hook_task_waits: Arc::new(HookTaskWaits::new()),
             agent_turns: Arc::new(crate::agent_turns::AgentTurns::new()),
             report_limits: Default::default(),
+            budget_runtime: Default::default(),
             store_fallback: None,
             host_dispatch_timeout_ms: Arc::new(std::sync::atomic::AtomicU64::new(
                 crate::runner_host::HOST_DISPATCH_TIMEOUT.as_millis() as u64,
@@ -162,6 +165,7 @@ impl TaskService {
             agent_turns: self.agent_turns.clone(),
             completion: self.completion.clone(),
             report_limits: self.report_limits.clone(),
+            budget: self.budget_runtime.clone(),
             host_dispatch_timeout: std::time::Duration::from_millis(
                 self.host_dispatch_timeout_ms
                     .load(std::sync::atomic::Ordering::Acquire),

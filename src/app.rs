@@ -737,6 +737,7 @@ pub(crate) async fn select_gpu_adapter(
 
 pub(crate) mod anomaly_settings;
 pub(crate) mod attach_heartbeat;
+pub(crate) mod budget_settings;
 pub(crate) mod task_completion;
 pub(crate) mod task_report;
 pub(crate) mod terminal_input;

@@ -1,0 +1,216 @@
+//! 장비 예산 장부를 runner 와 IPC 가 함께 쓰는 자리. 장부 규칙은 [`tasty_agent::budget`] 에 있다.
+//!
+//! 예산 값은 설정(`agent.budget_*`)이 정하고 App 이 바뀔 때마다 넣는다. 장부 쓰기는 memory writer
+//! 순서 안에서 한 번에 읽고 판정하고 쓴다.
+
+use std::sync::{Arc, Mutex};
+
+use tasty_agent::budget::{
+    self, Budget, Context, Ledger, LedgerStore, PressureReading, SystemProbe,
+};
+use tasty_memory::{HOST_OWNER, MemoryStorage};
+
+/// 이 장비의 메모리를 잰다. 시험은 가짜 값을 넣는다.
+pub trait MemoryProbe: Send + Sync {
+    fn read(&self) -> PressureReading;
+}
+
+/// 잴 수단이 없는 장비.
+pub struct Unmeasured;
+
+impl MemoryProbe for Unmeasured {
+    fn read(&self) -> PressureReading {
+        PressureReading::Unmeasured
+    }
+}
+
+/// 설정의 예산과 메모리 측정기. runner 와 IPC 처리가 같은 값을 본다.
+pub struct BudgetRuntime {
+    budget: Mutex<Budget>,
+    probe: Mutex<Arc<dyn MemoryProbe>>,
+}
+
+impl Default for BudgetRuntime {
+    fn default() -> Self {
+        Self {
+            budget: Mutex::new(Budget::default()),
+            probe: Mutex::new(Arc::new(Unmeasured)),
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl BudgetRuntime {
+    pub fn budget(&self) -> Budget {
+        *lock(&self.budget)
+    }
+
+    /// 설정이 바뀌면 App 이 새 예산을 넣는다. 이미 승인된 예약은 그대로 둔다.
+    pub fn set_budget(&self, budget: Budget) {
+        *lock(&self.budget) = budget;
+    }
+
+    pub fn set_probe(&self, probe: Arc<dyn MemoryProbe>) {
+        *lock(&self.probe) = probe;
+    }
+
+    /// 예산이 있을 때만 메모리를 잰다(예산이 없으면 압박 보류도 없다).
+    pub(crate) fn pressure(&self, budget: Budget) -> PressureReading {
+        if budget.is_unlimited() {
+            return PressureReading::Unmeasured;
+        }
+        let probe = lock(&self.probe).clone();
+        probe.read()
+    }
+
+    /// 장부 한 번의 쓰기에 실을 바깥 값.
+    pub(crate) fn snapshot(&self, now_ms: u64) -> Snapshot {
+        let budget = self.budget();
+        Snapshot {
+            budget,
+            now_ms,
+            pressure: self.pressure(budget),
+        }
+    }
+}
+
+/// writer 로 넘기는 판정 입력(복사 가능).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Snapshot {
+    pub budget: Budget,
+    pub now_ms: u64,
+    pub pressure: PressureReading,
+}
+
+impl Snapshot {
+    pub(crate) fn context(&self) -> Context<'static> {
+        Context {
+            budget: self.budget,
+            now_ms: self.now_ms,
+            pressure: self.pressure,
+            probe: &SystemProbe,
+        }
+    }
+}
+
+/// 장부를 읽어 바꾸고 쓴다. 저장소 오류는 문자열로 돌려준다.
+pub(crate) fn transact<R>(
+    mem: &mut dyn MemoryStorage,
+    f: impl FnOnce(&mut Ledger) -> R,
+) -> Result<R, String> {
+    LedgerStore::new(mem, HOST_OWNER)
+        .transact(f)
+        .map_err(|e| e.to_string())
+}
+
+/// task metadata 의 요구량. 선언이 없으면 0 이다.
+pub(crate) fn task_demand(task: &tasty_agent::Task) -> Result<budget::Amount, String> {
+    match task.metadata.get("resources") {
+        None | Some(serde_json::Value::Null) => Ok(budget::Amount::default()),
+        Some(v) => budget::units::parse_request(v),
+    }
+}
+
+impl crate::TaskService {
+    /// 설정 예산과 메모리 측정기. App 과 시험이 값을 넣는다.
+    pub fn budget(&self) -> &Arc<BudgetRuntime> {
+        &self.budget_runtime
+    }
+}
+
+/// runner 가 이 workspace 에서 돌기 시작했거나 멈췄다. 멈춘 동안 그 대기 항목은 순서·보호에서 빠진다.
+pub(crate) fn runner_presence(
+    ctx: &crate::runner_host::RunnerContext,
+    workspace_id: u32,
+    stopped: bool,
+) {
+    let res = ctx.with_memory(move |mem| {
+        transact(mem, |l| {
+            budget::runner_set_stopped(l, workspace_id, stopped)
+        })
+        .map(|_| ())
+    });
+    if let Err(e) = res {
+        tracing::warn!("budget runner presence for ws{workspace_id} not recorded: {e}");
+    }
+}
+
+/// 예산 장부 정리 간격.
+const PRUNE_INTERVAL_MS: u64 = 5_000;
+
+/// runner tick 마다 부른다. 간격이 지났으면 [`prune_waiting`] 하고 다음 시각을 적는다.
+pub(crate) fn prune_waiting_due(
+    ctx: &crate::runner_host::RunnerContext,
+    workspace_id: u32,
+    now_ms: u64,
+    next_at: &mut u64,
+) {
+    if now_ms >= *next_at {
+        prune_waiting(ctx, workspace_id);
+        *next_at = now_ms + PRUNE_INTERVAL_MS;
+    }
+}
+
+/// runner tick 의 정리. 이 workspace 의 대기 항목 가운데 task 가 Ready 가 아니게 된 것(취소·상태
+/// 변경·삭제)을 지우고, 승인 항목 가운데 task 가 끝났거나 지워진 것을 반환한다(반환 저장이 실패해
+/// 남은 몫). task 를 읽지 못하면 남긴다.
+pub(crate) fn prune_waiting(ctx: &crate::runner_host::RunnerContext, workspace_id: u32) {
+    let seq = ctx.agent_seq.clone();
+    let runtime = ctx.budget.clone();
+    let res = ctx.with_memory(move |mem| {
+        let ledger = LedgerStore::new(&mut *mem, HOST_OWNER)
+            .load()
+            .map_err(|e| e.to_string())?;
+        let mut gone = std::collections::HashSet::new();
+        let mut ended = Vec::new();
+        for e in &ledger.entries {
+            let budget::EntryOrigin::Runner {
+                workspace_id: w,
+                task_id,
+                ..
+            } = &e.origin
+            else {
+                continue;
+            };
+            if *w != workspace_id {
+                continue;
+            }
+            let store = tasty_agent::TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
+            let task = store.get(workspace_id, task_id);
+            match e.state {
+                budget::EntryState::Waiting => match task {
+                    Ok(Some(t)) if t.state == tasty_agent::TaskState::Ready => {}
+                    Ok(_) => {
+                        gone.insert(task_id.clone());
+                    }
+                    Err(_) => {}
+                },
+                budget::EntryState::Granted => match task {
+                    Ok(Some(t)) if !t.state.is_terminal() => {}
+                    Ok(_) => ended.push(task_id.clone()),
+                    Err(_) => {}
+                },
+            }
+        }
+        if gone.is_empty() && ended.is_empty() {
+            return Ok(0);
+        }
+        let ctx = runtime.snapshot(crate::runner_host::now_ms()).context();
+        transact(mem, |l| {
+            let pruned = budget::runner_prune_waiting(l, workspace_id, &|id| !gone.contains(id));
+            for id in &ended {
+                budget::runner_forget(l, workspace_id, id);
+            }
+            if !ended.is_empty() {
+                budget::settle(l, &ctx, None);
+            }
+            pruned + ended.len()
+        })
+    });
+    if let Err(e) = res {
+        tracing::warn!("budget waiting entries of ws{workspace_id} not pruned: {e}");
+    }
+}

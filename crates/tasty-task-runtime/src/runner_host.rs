@@ -5,6 +5,7 @@ mod acquire;
 mod agent;
 mod agent_spawn;
 mod attempt_record;
+mod budget_gate;
 mod child_env;
 mod clock;
 mod command_inputs;
@@ -34,7 +35,7 @@ use run_result::{drain_capped, drain_capped_observed, summarize_poll_response};
 
 pub(crate) use attempt_record::{HANDLE_ATTEMPT_FIELD, dispatch_attempt, handle_value};
 pub(crate) use clock::HoldingClock;
-use clock::now_ms;
+pub(crate) use clock::now_ms;
 use command_inputs::{substitute_lease_resource, substitute_task_outputs};
 use dispatch::DispatchFailure;
 pub(crate) use holding_warning::current_holding_warnings;
@@ -49,7 +50,7 @@ pub(crate) use run_stop::{RunProc, process_of_record, stored_process};
 pub(crate) use ttl_renewal::MIN_HOLDING_TTL_MS;
 pub(crate) use ttl_renewal::check_holding_ttls;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
@@ -90,6 +91,8 @@ pub(crate) struct RunnerContext {
     pub(crate) completion: Arc<dyn crate::completion::CompletionResolver>,
     /// 설정이 정하는 report 상한.
     pub(crate) report_limits: Arc<SharedReportLimits>,
+    /// 설정이 정하는 장비 예산과 메모리 측정기.
+    pub(crate) budget: Arc<crate::budget::BudgetRuntime>,
     /// host IPC 요청 하나의 응답 대기 상한. 제품 경로는 [`HOST_DISPATCH_TIMEOUT`]이고 시험만 바꾼다.
     pub(crate) host_dispatch_timeout: Duration,
 }
@@ -218,6 +221,10 @@ pub(crate) struct HostExecutor {
     held_handles: HashMap<TaskId, u32>,
     /// 이 executor가 턴 표에 묶은 agent 회차의 workspace. 턴 표는 workspace 사이에 공유된다.
     held_turns: HashMap<TaskId, u32>,
+    /// 이 executor가 장비 예산에서 승인받은 회차의 workspace. 장부는 인스턴스 하나다.
+    held_budget: HashMap<TaskId, u32>,
+    /// 반환을 저장하지 못해 다음 tick 에 다시 반환할 예산 기록.
+    budget_release_due: HashSet<TaskId>,
     /// workspace executor의 모든 PolledDispatch가 공유한다. 한 poll이라도 성공하면 유예를 초기화한다.
     injector_grace_deadline_ms: Option<u64>,
     postprocess: postprocess::PostprocessRuns,
@@ -246,6 +253,8 @@ impl HostExecutor {
             held_leases: HashMap::new(),
             held_handles: HashMap::new(),
             held_turns: HashMap::new(),
+            held_budget: HashMap::new(),
+            budget_release_due: HashSet::new(),
             injector_grace_deadline_ms: None,
             postprocess: Default::default(),
             run_procs: HashMap::new(),
@@ -396,7 +405,10 @@ impl TaskExecutor for HostExecutor {
         match self.try_acquire_lease(task) {
             Ok(None) => {}
             Ok(Some(true)) => {}
-            Ok(Some(false)) => return DispatchOutcome::Deferred,
+            Ok(Some(false)) => {
+                self.note_front_gate_deferred(task);
+                return DispatchOutcome::Deferred;
+            }
             Err(e) => return DispatchOutcome::PermanentFail(format!("lease: {e}")),
         }
         match self.try_acquire_semaphore(task) {
@@ -404,12 +416,17 @@ impl TaskExecutor for HostExecutor {
             Ok(Some(true)) => {}
             Ok(Some(false)) => {
                 self.release_lease(&task.id);
+                self.note_front_gate_deferred(task);
                 return DispatchOutcome::Deferred;
             }
             Err(e) => {
                 self.release_lease(&task.id);
                 return DispatchOutcome::PermanentFail(format!("semaphore: {e}"));
             }
+        }
+        // 예산은 마지막 게이트다. 모자라면 앞의 두 점유를 돌려줘 기다리는 동안 쥐고 있지 않는다.
+        if let Err(outcome) = self.pass_budget_gate(task) {
+            return outcome;
         }
         // lease를 먼저, 선행 작업 출력을 나중에 치환한다.
         // 출력 데이터 안의 lease 표식을 다시 해석하지 않기 위한 순서다.
@@ -472,6 +489,7 @@ impl TaskExecutor for HostExecutor {
         for task_id in self.stopped_runs() {
             self.release_resources(&task_id);
         }
+        self.retry_budget_releases();
         self.renew_holdings();
     }
 
@@ -511,6 +529,14 @@ mod acquire_unknown_tests;
 mod same_batch_acquire_tests;
 
 #[cfg(test)]
+#[path = "runner_host/budget_gate_tests.rs"]
+mod budget_gate_tests;
+
+#[cfg(test)]
+#[path = "runner_host/budget_gate_writer_tests.rs"]
+mod budget_gate_writer_tests;
+
+#[cfg(test)]
 #[path = "runner_host/scripted_ipc_tests.rs"]
 mod scripted_ipc;
 
@@ -534,6 +560,7 @@ mod tests {
             agent_turns: Default::default(),
             completion: Arc::new(crate::completion::fixture::Resolver::default()),
             report_limits: Default::default(),
+            budget: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         };
         (td, ctx)

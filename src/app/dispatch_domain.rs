@@ -676,6 +676,7 @@ impl App {
         done: Option<crate::app::settings_change::SettingsDone>,
     ) {
         crate::app::task_report::apply(&self.services, &new_settings);
+        crate::app::budget_settings::apply(&self.services, &new_settings);
         crate::app::anomaly_settings::apply(&self.services, &new_settings);
         crate::app::attach_heartbeat::apply(&self.services, &new_settings);
         crate::view::install_redraw_caps(&new_settings.performance);

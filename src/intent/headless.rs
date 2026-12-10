@@ -292,6 +292,7 @@ fn apply_settings(
     done: Option<crate::app::settings_change::SettingsDone>,
 ) {
     crate::app::task_report::apply(core, &new_settings);
+    crate::app::budget_settings::apply(core, &new_settings);
     crate::app::anomaly_settings::apply(core, &new_settings);
     crate::app::attach_heartbeat::apply(core, &new_settings);
     core.settings_saves_mut()

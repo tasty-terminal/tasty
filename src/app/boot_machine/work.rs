@@ -189,6 +189,7 @@ impl BootWork {
                     services.memory_init_fallback(),
                 );
                 crate::app::task_report::apply(services, &engine.runtime.settings);
+                crate::app::budget_settings::apply(services, &engine.runtime.settings);
                 crate::app::anomaly_settings::apply(services, &engine.runtime.settings);
                 services.tasks.purge_stale_agent_state_on_boot(
                     engine.task_scope,

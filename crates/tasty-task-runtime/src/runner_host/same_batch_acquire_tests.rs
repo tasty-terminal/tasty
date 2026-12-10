@@ -25,6 +25,7 @@ fn ctx_on(memory: MemoryAccess) -> RunnerContext {
         agent_turns: Default::default(),
         completion: Arc::new(crate::completion::fixture::Resolver::default()),
         report_limits: Default::default(),
+        budget: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
     }
 }

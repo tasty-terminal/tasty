@@ -1,3 +1,4 @@
+mod agent;
 mod anomaly_detection;
 mod appearance;
 mod bars;
@@ -21,6 +22,7 @@ pub mod webhook_port_file;
 
 use serde::{Deserialize, Serialize};
 
+pub use agent::{AgentSettings, MAX_BUDGET_CPU_MILLICORES};
 pub use anomaly_detection::*;
 pub use persistence::FileObservation;
 pub use redraw_cap::*;
@@ -111,6 +113,8 @@ pub struct Settings {
     pub webhook: WebhookSettings,
     /// 작업 파이프라인의 report 상한. 누락 시 기본값이다.
     pub task_pipeline: TaskPipelineSettings,
+    /// agent 협업 설정(장비 예산). 누락 시 예산 없음(제한 없음)이다.
+    pub agent: AgentSettings,
     pub anomaly_detection: AnomalyDetectionSettings,
     pub child_graph: ChildGraphSettings,
     /// Plugin-contributed settings page 의 generic 값 저장소.
@@ -136,6 +140,7 @@ impl Settings {
     /// Admission과 live 갱신에서 쓰는 backend 설정 검증. 파일 로드는 normalize로 복구한다.
     pub fn validate_runtime(&self) -> Result<(), String> {
         self.task_pipeline.validate()?;
+        self.agent.validate()?;
         self.performance.validate()?;
         self.anomaly_detection.validate()?;
         self.remote_attach.validate()
@@ -320,6 +325,7 @@ impl Settings {
 
         self.performance.normalize(&mut report.changed);
         self.task_pipeline.normalize(&mut report.changed);
+        self.agent.normalize(&mut report.changed);
         self.anomaly_detection.normalize(&mut report.changed);
         self.remote_attach.normalize(&mut report.changed);
 

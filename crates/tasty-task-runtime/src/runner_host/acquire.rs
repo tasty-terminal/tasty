@@ -197,6 +197,19 @@ impl HostExecutor {
         self.run_procs.remove(task_id);
         self.late.forget(task_id);
         self.forget_renewals(task_id);
+        self.release_semaphore(task_id);
+        self.release_lease(task_id);
+        self.release_budget(task_id);
+        if let Some(ws) = self.held_turns.remove(task_id) {
+            self.ctx.agent_turns.release(ws, task_id);
+        }
+        self.evict_handle(task_id);
+    }
+
+    /// 이 executor 가 얻은 permit 을 돌려준다.
+    pub(super) fn release_semaphore(&mut self, task_id: &TaskId) {
+        self.ttl_renewals
+            .remove(&(task_id.clone(), ttl_renewal::Holding::Permit));
         if let Some((ws, name, holder)) = self.held_permits.remove(task_id) {
             let (n, h) = (name.clone(), holder.clone());
             let res: Result<(), String> = self.ctx.with_memory(move |mem| {
@@ -212,11 +225,6 @@ impl HostExecutor {
                 );
             }
         }
-        self.release_lease(task_id);
-        if let Some(ws) = self.held_turns.remove(task_id) {
-            self.ctx.agent_turns.release(ws, task_id);
-        }
-        self.evict_handle(task_id);
     }
 }
 

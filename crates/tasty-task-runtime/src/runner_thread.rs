@@ -1087,6 +1087,7 @@ fn run_loop(
         return;
     }
     let reloaded = purge_and_reload_on_restart(&ctx, workspace_id);
+    crate::budget::runner_presence(&ctx, workspace_id, false);
     let executor = HostExecutor::new(ctx.clone()).with_stop_signal(stopping);
     let mut runner = RunnerLoop::new(executor);
     let mut reports = CompletionReports::default();
@@ -1100,6 +1101,7 @@ fn run_loop(
         runner.running.insert(task_id, handle);
     }
     let mut last_judge = std::time::Instant::now();
+    let mut budget_prune_at = 0;
     loop {
         if ctx.scope_stopping.load(Ordering::Acquire)
             || !matches!(stop_rx.try_recv(), Err(mpsc::TryRecvError::Empty))
@@ -1120,6 +1122,7 @@ fn run_loop(
         settle::settle_unwatched_handles(&ctx, workspace_id, |id| runner.executor.watches(id));
 
         let snapshot = tick_snapshot(&ctx, workspace_id, list_failures);
+        crate::budget::prune_waiting_due(&ctx, workspace_id, now, &mut budget_prune_at);
 
         let ctx_for_set = ctx.clone();
         let ctx_for_res = ctx.clone();
@@ -1158,6 +1161,7 @@ fn run_loop(
             Err(RecvTimeoutError::Timeout) => continue,
         }
     }
+    crate::budget::runner_presence(&ctx, workspace_id, true);
 }
 
 #[cfg(test)]
@@ -1218,6 +1222,7 @@ mod tests {
             agent_turns: Default::default(),
             completion: Arc::new(crate::completion::fixture::Resolver::default()),
             report_limits: Default::default(),
+            budget: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         };
         (td, ctx)

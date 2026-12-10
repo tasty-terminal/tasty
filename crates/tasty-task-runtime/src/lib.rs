@@ -4,6 +4,7 @@
 //! Stopping a runner or dropping an engine scope neither cancels tasks nor kills running children.
 pub mod agent_task;
 pub mod agent_turns;
+pub mod budget;
 pub mod completion;
 pub mod event_feed;
 pub mod graph_view;
