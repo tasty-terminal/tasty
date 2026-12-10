@@ -599,6 +599,17 @@ pub(crate) fn dispatch_plugin_call(
             return;
         }
     };
+    if let Some(refusal) = crate::ipc::handler::refuse_outside_plugin_start(
+        &call.method,
+        call.start_phase,
+        &caller,
+        call.call_id.into(),
+    ) {
+        if let (Some(mgr), Some(e)) = (app.plugin_manager.as_mut(), refusal.error) {
+            mgr.send_plugin_call_result(&call, None, Some(e.message), Some(e.code));
+        }
+        return;
+    }
     if call.method == tasty_plugin_protocol::METHOD_HOST_SHARED_BUFFER_CREATE {
         let size = call
             .params

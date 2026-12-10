@@ -81,7 +81,7 @@ alias는 canonical 이름으로 판정·집계한다.
 | `ui.tool_item` | 없음 | 없음 |
 | `ui.popup` | `popup.declare` · `popup.show` · `popup.close` | — |
 | `ui.banner` | `banner.open` · `banner.close` | — |
-| `ui.settings_page` | `settings.get_plugin_setting` · `settings.initialize_input_rule` | 입력 기본값은 호출자/앱별 최초 등록만 허용하며 기존 규칙·사용자 삭제를 덮어쓰지 않음 |
+| `ui.settings_page` | `settings.get_plugin_setting` · `settings.initialize_input_rule` | 입력 기본값은 호출자/앱별 최초 등록만 허용하며 기존 규칙·사용자 삭제를 덮어쓰지 않음. plugin 의 입력 기본값은 `on_start` 안에서만(밖이면 `-32024`) |
 | `window.spawn` | 없음 | 없음 |
 | `file_handler.define` | 없음 | 없음 |
 | `hook_handler.define` | 없음 | 없음 |

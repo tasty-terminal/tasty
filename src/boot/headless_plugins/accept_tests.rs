@@ -350,3 +350,66 @@ fn resource_keys_are_ignored_as_before() {
     assert!(fx.initialized());
     assert_eq!(fx.saves_after_settling(1), 1);
 }
+
+/// 시작 단계가 끝났거나(`Finished`) 끝 이벤트를 알리지 않은(`Unknown`) 플러그인의 호출은 Intent 를 만들지
+/// 않고 `-32024`로 거절한다: 규칙·표지 그대로, 저장 0.
+#[test]
+fn calls_outside_the_start_phase_are_refused_before_any_change() {
+    for (id, phase) in [
+        (31, PluginStartPhase::Finished),
+        (32, PluginStartPhase::Unknown),
+    ] {
+        let mut fx = fixture();
+        let caller = fx.manager().attach_caller_stub_for_test(CALLER);
+        fx.manager()
+            .queue_plugin_call_in_phase_for_test(CALLER, id, METHOD, params(), phase);
+        fx.dispatch();
+        assert_eq!(
+            replies(&caller),
+            vec![(json!(id), Value::Null, json!(-32024))],
+            "{phase:?}"
+        );
+        assert!(fx.state.take_pending_intents().is_empty(), "{phase:?}");
+        assert!(!fx.initialized(), "{phase:?}");
+        assert_eq!(fx.saves_after_settling(0), 0, "{phase:?}");
+    }
+}
+
+/// 판정은 호출에 실린 단계로 한다: 시작 중에 받은 호출이 게이트에서 기다리는 사이 끝 이벤트가 와도
+/// 접수한다. 끝 이벤트 뒤에 받은 호출은 거절한다.
+#[test]
+fn a_call_parked_while_starting_is_accepted_after_the_start_finishes() {
+    let mut fx = fixture();
+    let caller = fx.manager().attach_caller_stub_for_test(CALLER);
+    fx.manager().receive_hello_for_test(CALLER, true);
+    fx.manager()
+        .queue_plugin_call_for_test(CALLER, 41, METHOD, params());
+    for call in fx.manager().take_pending_plugin_calls() {
+        let request = super::plugin_call_request(&call);
+        fx.app.gate_queue.park(
+            crate::app::request_gate::Gated::Plugin {
+                call,
+                request,
+                progress: Default::default(),
+            },
+            false,
+        );
+    }
+    fx.manager().receive_start_finished_for_test(CALLER);
+    fx.dispatch();
+    assert_eq!(
+        replies(&caller),
+        vec![(json!(41), json!({ "changed": true }), Value::Null)]
+    );
+    assert!(fx.initialized());
+    assert_eq!(fx.saves_after_settling(1), 1);
+
+    fx.manager()
+        .queue_plugin_call_for_test(CALLER, 42, METHOD, params());
+    fx.dispatch();
+    assert_eq!(
+        replies(&caller),
+        vec![(json!(42), Value::Null, json!(-32024))]
+    );
+    assert_eq!(fx.saves_after_settling(1), 1);
+}

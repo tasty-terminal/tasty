@@ -6,6 +6,33 @@ use crate::ipc::protocol::JsonRpcResponse;
 use crate::ipc::window_port::IntentOutbox;
 use crate::runtime::engine_read::EngineRead;
 
+/// 플러그인의 입력 기본값 초기화를 on_start 밖에서 부르면 돌려주는 도메인 오류 코드.
+pub const OUTSIDE_PLUGIN_START: i32 = -32024;
+
+/// 플러그인의 `settings.initialize_input_rule`은 호출이 실린 단계가 `Starting`(on_start 안)일 때만
+/// 받는다. 그 밖(`Finished`, 끝 이벤트를 알리지 않은 `Unknown`)이면 Intent를 만들기 전에 돌려줄 거절
+/// 응답이다. 다른 메서드와 플러그인이 아닌 호출자는 `None`이다. gui·headless 플러그인 진입이 게이트를
+/// 지난 직후 같은 이 함수로 판정한다.
+pub fn refuse_outside_plugin_start(
+    method: &str,
+    phase: tasty_host_plugin::start_phase::PluginStartPhase,
+    caller: &CallerContext,
+    id: Value,
+) -> Option<JsonRpcResponse> {
+    use tasty_host_plugin::start_phase::PluginStartPhase;
+    if method != "settings.initialize_input_rule"
+        || !matches!(caller, CallerContext::Plugin { .. })
+        || phase == PluginStartPhase::Starting
+    {
+        return None;
+    }
+    Some(JsonRpcResponse::error(
+        id,
+        OUTSIDE_PLUGIN_START,
+        "settings.initialize_input_rule is accepted from a plugin only inside on_start",
+    ))
+}
+
 pub fn get(engine: &EngineRead<'_>, id: Value) -> JsonRpcResponse {
     JsonRpcResponse::success(id, json!({ "rules": engine.settings.terminal_input.rules }))
 }

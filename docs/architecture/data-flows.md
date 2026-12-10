@@ -193,7 +193,7 @@ surface별 gate로, IPC는 `IpcPacer` 로 같은 문제를 막는다.
 | 더 새 설정 변경에 밀림 | `-32603` "settings change was replaced by a newer change before it finished", `data: {applied: false, superseded: true}` |
 | 결과 없이 요청이 버려짐 | `-32603` "settings change was dropped before it finished" |
 
-plugin 호출자의 `initialize_input_rule`은 적용 전에 접수 회신을 받는다. 핸들러는 처리를 고른 엔진의 설정 사본에 같은 초기화를 적용해 `changed`를 정하고, 성공 응답과 `ChangeSettings` Intent를 접수 결과(`Handled::Accepted`)에 실어 돌려준다. Intent는 공유 큐에 넣지 않는다. GUI·headless plugin 진입은 그 응답을 plugin 회신 큐에 넣고, 넣는 데 성공했을 때만 Intent를 요청을 처리한 문맥(창 또는 parked engine)의 큐에 넣어 실행한다. 회신 큐에 넣지 못하면(바인딩이 바뀜, 큐가 가득 참, writer가 끊김) 그 Intent 하나만 버린다. 회신의 경계는 host 회신 큐 접수이고 plugin에 전달됐는지가 아니다. 적용·저장 결과는 plugin에 다시 가지 않는다. 적용 거절·밀림·결과 없이 버려짐은 warn 로그 한 줄을 남기고, admission·저장 실패는 기존 로그만 남긴다. 인자 오류와 GUI의 없는 대상 지정은 지금처럼 즉시 오류 회신이다. Local·Agent 호출은 위 표대로 적용·저장 뒤 응답한다.
+plugin 호출자의 `initialize_input_rule`은 그 plugin 의 `on_start` 안 호출만 받는다. 진입은 게이트를 지난 직후 호출에 실린 시작 단계로 판정하고, 시작 중이 아니면 Intent를 만들지 않고 `-32024`로 회신한다. 받은 호출은 적용 전에 접수 회신을 받는다. 핸들러는 처리를 고른 엔진의 설정 사본에 같은 초기화를 적용해 `changed`를 정하고, 성공 응답과 `ChangeSettings` Intent를 접수 결과(`Handled::Accepted`)에 실어 돌려준다. Intent는 공유 큐에 넣지 않는다. GUI·headless plugin 진입은 그 응답을 plugin 회신 큐에 넣고, 넣는 데 성공했을 때만 Intent를 요청을 처리한 문맥(창 또는 parked engine)의 큐에 넣어 실행한다. 회신 큐에 넣지 못하면(바인딩이 바뀜, 큐가 가득 참, writer가 끊김) 그 Intent 하나만 버린다. 회신의 경계는 host 회신 큐 접수이고 plugin에 전달됐는지가 아니다. 적용·저장 결과는 plugin에 다시 가지 않는다. 적용 거절·밀림·결과 없이 버려짐은 warn 로그 한 줄을 남기고, admission·저장 실패는 기존 로그만 남긴다. 인자 오류와 GUI의 없는 대상 지정은 지금처럼 즉시 오류 회신이다. Local·Agent 호출은 위 표대로 적용·저장 뒤 응답한다.
 
 큐 처리 안의 순서는 다음과 같다.
 

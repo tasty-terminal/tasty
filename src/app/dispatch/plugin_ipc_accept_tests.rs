@@ -327,3 +327,79 @@ fn invalid_arguments_and_missing_targets_are_answered_with_an_error() {
     assert!(!initialized(&app));
     assert_eq!(saves_after_settling(&mut app, 0), 0);
 }
+
+/// 시작 단계가 끝났거나(`Finished`) 끝 이벤트를 알리지 않은(`Unknown`) 플러그인의 호출은 Intent 를 만들지
+/// 않고 `-32024`로 거절한다: 규칙·표지 그대로, 저장 0.
+#[test]
+fn calls_outside_the_start_phase_are_refused_before_any_change() {
+    alone!("calls_outside_the_start_phase_are_refused_before_any_change");
+    // winit EventLoop 은 프로세스에 하나뿐이라 반복 밖에서 한 번 만든다.
+    let events = crate::x11_test_loop::x11_event_loop::<crate::AppEvent>();
+    for (call_id, phase) in [
+        (31, PluginStartPhase::Finished),
+        (32, PluginStartPhase::Unknown),
+    ] {
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut app = app(&events);
+        let caller = manager(&mut app).attach_caller_stub_for_test(CALLER);
+        call(&mut app, call_id, params_ok(), phase);
+        assert_eq!(
+            replies(&caller),
+            vec![(json!(call_id), Value::Null, json!(-32024))],
+            "{phase:?}"
+        );
+        let (_, state, _) = app
+            .engines_mut()
+            .parked_sessions_with_ids()
+            .next()
+            .expect("parked");
+        assert!(state.take_pending_intents().is_empty(), "{phase:?}");
+        assert!(!initialized(&app), "{phase:?}");
+        assert_eq!(saves_after_settling(&mut app, 0), 0, "{phase:?}");
+    }
+}
+
+/// 판정은 호출에 실린 단계로 한다: 시작 중에 받은 호출이 게이트에서 기다리는 사이 끝 이벤트가 와도
+/// 접수한다. 끝 이벤트 뒤에 받은 호출은 거절한다.
+#[test]
+fn a_call_parked_while_starting_is_accepted_after_the_start_finishes() {
+    alone!("a_call_parked_while_starting_is_accepted_after_the_start_finishes");
+    let _home = crate::test_support::IsolatedHome::new();
+    let events = crate::x11_test_loop::x11_event_loop::<crate::AppEvent>();
+    let mut app = app(&events);
+    let caller = manager(&mut app).attach_caller_stub_for_test(CALLER);
+    manager(&mut app).receive_hello_for_test(CALLER, true);
+    manager(&mut app).queue_plugin_call_for_test(CALLER, 41, METHOD, params_ok());
+    for call in manager(&mut app).take_pending_plugin_calls() {
+        let request = crate::app::App::plugin_call_request(&call);
+        app.gate_queue.park(
+            crate::app::request_gate::Gated::Plugin {
+                call,
+                request,
+                progress: Default::default(),
+            },
+            false,
+        );
+    }
+    manager(&mut app).receive_start_finished_for_test(CALLER);
+    drive_gates(&mut app);
+    assert_eq!(
+        replies(&caller),
+        vec![(json!(41), json!({ "changed": true }), Value::Null)]
+    );
+    assert!(initialized(&app));
+    assert_eq!(saves_after_settling(&mut app, 1), 1);
+
+    manager(&mut app).queue_plugin_call_for_test(CALLER, 42, METHOD, params_ok());
+    app.process_plugin_ipc_calls();
+    drive_gates(&mut app);
+    assert_eq!(
+        replies(&caller),
+        vec![(json!(42), Value::Null, json!(-32024))]
+    );
+    assert_eq!(saves_after_settling(&mut app, 1), 1);
+}
+
+fn params_ok() -> Value {
+    json!({ "app": "claude", "shift_enter_newline": true })
+}

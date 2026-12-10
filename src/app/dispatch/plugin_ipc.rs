@@ -101,6 +101,17 @@ impl App {
                 return;
             }
         };
+        if let Some(refusal) = ipc::handler::refuse_outside_plugin_start(
+            &call.method,
+            call.start_phase,
+            &caller,
+            call.call_id.into(),
+        ) {
+            if let (Some(mgr), Some(e)) = (self.plugin_manager.as_mut(), refusal.error) {
+                mgr.send_plugin_call_result(&call, None, Some(e.message), Some(e.code));
+            }
+            return;
+        }
         #[cfg(feature = "gui")]
         {
             let decision = self.remote_row_use(&request);

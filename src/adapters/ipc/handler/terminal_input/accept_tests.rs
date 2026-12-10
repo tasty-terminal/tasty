@@ -383,3 +383,28 @@ fn local_and_permitted_agents_are_answered_after_the_save_through_the_gate() {
     assert_eq!(changes, 0);
     assert_eq!(storage.saves.load(Ordering::SeqCst), 0);
 }
+
+/// 단계 판정은 플러그인의 `initialize_input_rule`에만 걸린다. Local·Agent 와 다른 메서드는 단계와 상관없다.
+#[test]
+fn only_plugin_initialization_outside_the_start_phase_is_refused() {
+    use tasty_host_plugin::start_phase::PluginStartPhase::{Finished, Starting, Unknown};
+    let agent = CallerContext::Agent {
+        agent_id: "a".into(),
+        permissions: Arc::new(std::collections::HashSet::new()),
+    };
+    for phase in [Starting, Finished, Unknown] {
+        let refused = refuse_outside_plugin_start(METHOD, phase, &plugin(), json!(1));
+        assert_eq!(
+            refused.map(|r| r.error.expect("an error").code),
+            (phase != Starting).then_some(OUTSIDE_PLUGIN_START),
+            "{phase:?}"
+        );
+        for caller in [CallerContext::local(), agent.clone()] {
+            assert!(refuse_outside_plugin_start(METHOD, phase, &caller, json!(1)).is_none());
+        }
+        assert!(
+            refuse_outside_plugin_start("settings.set_input_rule", phase, &plugin(), json!(1))
+                .is_none()
+        );
+    }
+}

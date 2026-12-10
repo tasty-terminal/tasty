@@ -113,6 +113,7 @@ pub(crate) use checked::{AdmittedIpc, CheckedRequest, IpcAdmission, OwnedChecked
 pub(crate) use deferred::{Accepted, Handled, ReplyTo};
 #[cfg(test)]
 pub(crate) use gate::check_request;
+pub(crate) use terminal_input::refuse_outside_plugin_start;
 
 use crate::runtime::engine_access::EngineMut;
 use std::borrow::Cow;
