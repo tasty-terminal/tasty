@@ -61,7 +61,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("mono", "D2Coding, term/code surfaces"),
         ],
         &[
-            TokenChip::without_color("font-ui", "chrome (system sans)"),
+            TokenChip::without_color("font-ui", "chrome (D2Coding)"),
             TokenChip::without_color("font-mono", "D2Coding — code/term"),
             TokenChip::without_color("font-size-body", "13px default"),
             TokenChip::without_color("font-size-caption", "11px meta"),
