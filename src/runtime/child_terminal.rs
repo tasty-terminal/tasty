@@ -7,6 +7,8 @@ mod relations;
 mod test_support;
 mod transport;
 
+#[cfg(feature = "gui")]
+pub(crate) use data::KeepOwners;
 pub(crate) use data::ParentKey;
 use data::RegistryData;
 #[cfg(test)]
@@ -88,7 +90,14 @@ impl ChildTerminalRegistry {
         self.edit(|s| s.bind_slot(slot));
     }
     #[cfg(feature = "gui")]
-    pub(crate) fn forget_slots_except(&mut self, keep: &HashSet<u32>) {
+    pub(crate) fn bind_owner(
+        &mut self,
+        owner: Option<crate::runtime::layout_stream::LayoutStream>,
+    ) {
+        self.edit(|s| s.bind_owner(owner));
+    }
+    #[cfg(feature = "gui")]
+    pub(crate) fn forget_owners_except(&mut self, keep: &KeepOwners) {
         if let Err(error) = self
             .hub
             .submit(&self.client, persistence::Operation::Prune(keep.clone()))

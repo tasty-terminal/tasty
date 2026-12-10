@@ -58,7 +58,7 @@ pub(super) fn complete(
     }
     retain_present_states(&mut accepted);
     accepted.owned.extend(old_visible.owned.iter().copied());
-    accepted.slot = old_visible.slot;
+    accepted.owner = old_visible.owner;
     accepted.intent_serial = old_visible.intent_serial;
     client.accepted = accepted.clone();
     if succeeded {
@@ -68,7 +68,7 @@ pub(super) fn complete(
         retain_present_states(&mut client.visible);
     }
     client.visible.owned.extend(old_visible.owned);
-    client.visible.slot = old_visible.slot;
+    client.visible.owner = old_visible.owner;
     client.visible.intent_serial = old_visible.intent_serial;
     result
 }

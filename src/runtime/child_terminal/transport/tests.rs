@@ -477,3 +477,68 @@ fn existing_owner_retirement_survives_full_queue_and_owner_drop_until_final_drai
     assert!(f.hub.state.lock().unwrap().pending.is_empty());
     assert!(f.hub.state.lock().unwrap().retirements.is_empty());
 }
+
+#[cfg(feature = "gui")]
+#[test]
+fn same_numbered_main_and_display_owners_write_and_release_separately() {
+    use crate::runtime::layout_stream::{DisplayId, LayoutStream};
+    let mut f = Fixture::new();
+    let mut display = f.client();
+    display.bind_owner(Some(LayoutStream::Display(DisplayId(3))));
+    display.register_child(10, entry(100, 0));
+    wait(&display.submit().unwrap()).unwrap();
+    let mut main = f.client();
+    main.bind_slot(Some(3));
+    main.register_child(20, entry(200, 0));
+    wait(&main.submit().unwrap()).unwrap();
+    let disk = f.disk();
+    assert_eq!(disk.display_of.get(&100), Some(&DisplayId(3)));
+    assert_eq!(disk.slot_of.get(&100), None);
+    assert_eq!(disk.slot_of.get(&200), Some(&3));
+    assert_eq!(disk.display_of.get(&200), None);
+
+    display.release_owned();
+    f.drain();
+    let disk = f.disk();
+    assert!(disk.parent_of_child(100).is_none());
+    assert_eq!(disk.parent_of_child(200), Some(20.into()));
+    assert_eq!(disk.slot_of.get(&200), Some(&3));
+    assert!(disk.display_of.is_empty());
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn late_load_of_display_tagged_file_keeps_owner() {
+    use crate::runtime::layout_stream::{DisplayId, LayoutStream};
+    let mut f = Fixture::new();
+    let mut first_display = f.client();
+    first_display.bind_owner(Some(LayoutStream::Display(DisplayId(3))));
+    first_display.register_child(10, entry(100, 0));
+    wait(&first_display.submit().unwrap()).unwrap();
+    let mut first_main = f.client();
+    first_main.bind_slot(Some(3));
+    first_main.register_child(20, entry(200, 0));
+    wait(&first_main.submit().unwrap()).unwrap();
+
+    // 다시 읽는 파일이 늦게 도착한다. 그 전에 소유자를 정한 클라이언트는 읽은 뒤에도 자기 소유만 가진다.
+    let (release, gate) = f.gate();
+    f.hub.prepare(false);
+    let mut display = f.client();
+    display.bind_owner(Some(LayoutStream::Display(DisplayId(3))));
+    let mut main = f.client();
+    main.bind_slot(Some(3));
+    gate_done(release, gate);
+    until(|| {
+        f.hub.poll();
+        f.hub.state.lock().unwrap().loading.is_none()
+    });
+
+    display.release_owned();
+    f.drain();
+    let disk = f.disk();
+    assert!(disk.parent_of_child(100).is_none());
+    assert!(disk.display_of.is_empty());
+    assert_eq!(disk.parent_of_child(200), Some(20.into()));
+    assert_eq!(disk.slot_of.get(&200), Some(&3));
+    drop((first_display, first_main, main));
+}

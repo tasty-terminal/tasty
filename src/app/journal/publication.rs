@@ -267,37 +267,47 @@ impl JournalApplication {
         Ok(())
     }
 
-    /// 복원이 정한 슬롯으로 자식 관계 레지스트리를 다시 묶고, 다시 열 수 없는 슬롯의 관계를 지운다.
-    /// 슬롯 표시가 없는 이전 형식의 항목은 첫 복원 engine 의 슬롯에 속한다.
+    /// 복원이 정한 레이아웃으로 자식 관계 레지스트리를 다시 묶고, 다시 열 수 없는 레이아웃의 관계를
+    /// 지운다. 남기는 것은 은퇴하지 않은 슬롯과 장부의 디스플레이 레이아웃(손상 포함)이다. 소속 표시가
+    /// 없는 이전 형식의 항목은 첫 복원 engine 의 레이아웃에 속한다.
     #[cfg(feature = "gui")]
     fn forget_child_relations_of_unknown_slots(
         &self,
         occupied: &[(crate::runtime::engine_session::EngineId, Option<u32>)],
         sessions: &mut [&mut EngineSession],
     ) {
-        let mut keep: std::collections::HashSet<u32> = self
-            .known_slots
-            .iter()
-            .filter(|(_, retired)| !**retired)
-            .map(|(slot, _)| *slot)
-            .collect();
-        keep.extend(occupied.iter().filter_map(|(_, slot)| *slot));
-        keep.extend(sessions.iter().filter_map(|s| s.persistence.slot));
+        let mut keep = crate::runtime::child_terminal::KeepOwners {
+            slots: self
+                .known_slots
+                .iter()
+                .filter(|(_, retired)| !**retired)
+                .map(|(slot, _)| *slot)
+                .collect(),
+            displays: self.known_displays.live().collect(),
+        };
+        keep.slots
+            .extend(occupied.iter().filter_map(|(_, slot)| *slot));
+        keep.slots
+            .extend(sessions.iter().filter_map(|s| s.persistence.slot));
+        keep.displays
+            .extend(sessions.iter().filter_map(|s| s.persistence.display));
         let mut first = true;
         for session in sessions.iter_mut() {
             let resumed = self.opening.get(&session.id).is_some_and(|opening| {
                 matches!(
                     opening.selection,
                     EngineSelection::Slot { resume: true, .. }
+                        | EngineSelection::Display { resume: true, .. }
                 )
             });
             if !resumed {
                 continue;
             }
+            let owner = session.persistence.layout_stream();
             let registry = &mut session.runtime.child_terminals;
-            registry.bind_slot(session.persistence.slot);
+            registry.bind_owner(owner);
             if std::mem::take(&mut first) {
-                registry.forget_slots_except(&keep);
+                registry.forget_owners_except(&keep);
             }
         }
     }

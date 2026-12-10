@@ -12,6 +12,25 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 pub(crate) use crate::core::child_parent::ParentKey;
+use crate::runtime::layout_stream::{DisplayId, LayoutStream};
+
+/// 시작 정리가 남길 레이아웃 소유자: 다시 열 수 있거나 열린 메인 슬롯과 디스플레이 레이아웃.
+#[cfg(feature = "gui")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub(crate) struct KeepOwners {
+    pub(crate) slots: HashSet<u32>,
+    pub(crate) displays: HashSet<DisplayId>,
+}
+
+#[cfg(feature = "gui")]
+impl KeepOwners {
+    fn keeps(&self, owner: LayoutStream) -> bool {
+        match owner {
+            LayoutStream::Slot(slot) => self.slots.contains(&slot),
+            LayoutStream::Display(id) => self.displays.contains(&id),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChildEntry {
@@ -61,15 +80,19 @@ pub struct RegistryData {
     /// Immutable loaded/committed view; never recursively retains older baselines.
     #[serde(skip)]
     pub(super) baseline: Option<Arc<Self>>,
-    /// 항목 surface 가 속한 레이아웃 슬롯. 슬롯 engine 의 소유 판정과 시작 시 정리에 쓴다.
+    /// 항목 surface 가 속한 메인 레이아웃 슬롯. 슬롯 engine 의 소유 판정과 시작 시 정리에 쓴다.
+    /// 한 surface 는 이 표와 `display_of` 중 한 곳에만 있다.
     #[serde(default)]
     pub(super) slot_of: HashMap<u32, u32>,
+    /// 항목 surface 가 속한 디스플레이 윈도우 레이아웃. 한 surface 는 이 표와 `slot_of` 중 한 곳에만 있다.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(super) display_of: HashMap<u32, DisplayId>,
     /// 이 engine 이 소유한 surface. 저장 병합과 정리의 범위를 정한다.
     #[serde(skip)]
     pub(super) owned: HashSet<u32>,
-    /// 이 engine 의 레이아웃 슬롯. [`Self::bind_slot`] 로 정한다.
+    /// 이 engine 의 영속 레이아웃. [`Self::bind_owner`] 로 정한다.
     #[serde(skip)]
-    pub(super) slot: Option<u32>,
+    pub(super) owner: Option<LayoutStream>,
     /// External 부모의 자식 목록. 항목은 자식 surface 의 소유를 따른다.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub(super) external_children: HashMap<String, Vec<ChildEntry>>,
@@ -182,7 +205,7 @@ impl RegistryData {
             }
             #[cfg(feature = "gui")]
             persistence::Operation::Prune(keep) => {
-                self.prune_slots(&keep);
+                self.prune_owners(&keep);
                 Ok(None)
             }
             #[cfg(feature = "gui")]
@@ -196,17 +219,67 @@ impl RegistryData {
         }
     }
 
-    /// 이 engine 의 슬롯을 정하고 그 슬롯의 항목을 소유한다. 슬롯이 없는 engine(headless)은 한
-    /// 프로세스에 하나뿐이므로 읽은 항목을 모두 소유한다. 시작 복원이 슬롯을 바꾸면 다시 부른다.
+    /// 메인 슬롯 engine 의 [`Self::bind_owner`].
     pub(crate) fn bind_slot(&mut self, slot: Option<u32>) {
-        self.slot = slot;
+        self.bind_owner(slot.map(LayoutStream::Slot));
+    }
+
+    /// 이 engine 의 영속 레이아웃을 정하고 그 레이아웃의 항목을 소유한다. 영속 레이아웃이 없는
+    /// engine(headless)은 한 프로세스에 하나뿐이므로 읽은 항목을 모두 소유한다. 시작 복원이 레이아웃을
+    /// 바꾸면 다시 부른다.
+    pub(crate) fn bind_owner(&mut self, owner: Option<LayoutStream>) {
+        self.owner = owner;
         self.owned.clear();
         let mine: Vec<u32> = self
             .surfaces()
             .into_iter()
-            .filter(|s| slot.is_none() || self.slot_of.get(s) == slot.as_ref())
+            .filter(|s| owner.is_none() || self.owner_of(*s) == owner)
             .collect();
         self.owned.extend(mine);
+    }
+
+    /// 항목 surface 가 속한 레이아웃. 소속 표시가 없는 이전 형식 항목은 `None`이다.
+    pub(super) fn owner_of(&self, surface: u32) -> Option<LayoutStream> {
+        self.slot_of
+            .get(&surface)
+            .map(|slot| LayoutStream::Slot(*slot))
+            .or_else(|| {
+                self.display_of
+                    .get(&surface)
+                    .map(|id| LayoutStream::Display(*id))
+            })
+    }
+
+    /// surface 의 소속을 `owner` 하나로 적는다. 다른 표의 소속은 지운다.
+    pub(super) fn tag_owner(&mut self, surface: u32, owner: LayoutStream) {
+        match owner {
+            LayoutStream::Slot(slot) => {
+                self.display_of.remove(&surface);
+                self.slot_of.insert(surface, slot);
+            }
+            LayoutStream::Display(id) => {
+                self.slot_of.remove(&surface);
+                self.display_of.insert(surface, id);
+            }
+        }
+    }
+
+    /// 소속 표시를 `keep` 이 참인 surface 만 남긴다.
+    pub(super) fn retain_owner_tags(&mut self, keep: impl Fn(&u32) -> bool) {
+        self.slot_of.retain(|surface, _| keep(surface));
+        self.display_of.retain(|surface, _| keep(surface));
+    }
+
+    /// 지금 있는 항목 중 이 engine 이 소유한 것에 이 engine 의 레이아웃 소속을 적는다.
+    pub(super) fn tag_owned_present(&mut self) {
+        let present = self.surfaces();
+        self.retain_owner_tags(|surface| present.contains(surface));
+        if let Some(owner) = self.owner {
+            let owned: Vec<u32> = present.intersection(&self.owned).copied().collect();
+            for surface in owned {
+                self.tag_owner(surface, owner);
+            }
+        }
     }
 
     /// 항목 어디에든 나오는 surface.
@@ -237,33 +310,35 @@ impl RegistryData {
         empty.len() as u32
     }
 
-    /// 시작 복원이 끝난 뒤 한 번 부른다. 파일을 다시 읽고, 슬롯 표시가 없는 이전 형식의 항목을 이
-    /// engine 의 슬롯에 넣어 소유한 뒤, `keep`(다시 열 수 있거나 열린 슬롯) 밖의 슬롯에 속한 항목을
-    /// 지우고 쓴다.
+    /// 시작 복원이 끝난 뒤 한 번 부른다. 파일을 다시 읽고, 소속 표시가 없는 이전 형식의 항목을 이
+    /// engine 의 레이아웃에 넣어 소유한 뒤, `keep`(다시 열 수 있거나 열린 슬롯·디스플레이 레이아웃) 밖의
+    /// 레이아웃에 속한 항목을 지우고 쓴다.
     #[cfg(feature = "gui")]
     #[cfg(test)]
-    pub(crate) fn forget_slots_except(&mut self, keep: &HashSet<u32>) {
+    pub(crate) fn forget_owners_except(&mut self, keep: &KeepOwners) {
         if let Err(error) = self.persist(persistence::Operation::Prune(keep.clone())) {
             tracing::warn!(%error, "child-terminal registry slots were not pruned");
         }
     }
 
     #[cfg(feature = "gui")]
-    fn prune_slots(&mut self, keep: &HashSet<u32>) {
-        if let Some(slot) = self.slot {
+    fn prune_owners(&mut self, keep: &KeepOwners) {
+        if let Some(owner) = self.owner {
+            // 두 표 어디에도 소속이 없는 이전 형식 항목만 이 engine 에 넣는다.
             for surface in self.surfaces() {
-                if let std::collections::hash_map::Entry::Vacant(tag) = self.slot_of.entry(surface)
-                {
-                    tag.insert(slot);
+                if self.owner_of(surface).is_none() {
+                    self.tag_owner(surface, owner);
                     self.owned.insert(surface);
                 }
             }
         }
         let gone: HashSet<u32> = self
-            .slot_of
-            .iter()
-            .filter(|(_, slot)| !keep.contains(slot))
-            .map(|(surface, _)| *surface)
+            .surfaces()
+            .into_iter()
+            .filter(|surface| {
+                self.owner_of(*surface)
+                    .is_some_and(|owner| !keep.keeps(owner))
+            })
             .collect();
         self.drop_surfaces(&gone);
     }
@@ -297,7 +372,7 @@ impl RegistryData {
         self.parent_of.retain(|child, _| !gone.contains(child));
         self.last_state_report_at
             .retain(|surface, _| !gone.contains(surface));
-        self.slot_of.retain(|surface, _| !gone.contains(surface));
+        self.retain_owner_tags(|surface| !gone.contains(surface));
         for (parent, list) in self.external_children.iter_mut() {
             note_removed(&mut self.removed_external_top, parent, list, |c| {
                 gone.contains(&c.child_surface_id)
@@ -692,6 +767,7 @@ impl RegistryData {
         self.needs_input.retain(|sid, _| !dead(sid));
         self.last_state_report_at.retain(|sid, _| !dead(sid));
         self.slot_of.retain(|sid, _| !dead(sid));
+        self.display_of.retain(|sid, _| !dead(sid));
         summary.removed_parents += self.drop_empty_external();
 
         summary
@@ -707,8 +783,8 @@ pub fn now_epoch_ms() -> u64 {
 }
 
 /// 첫 engine 을 만들기 전에 한 번 부른다. 레이아웃을 복원하지 않으면(`restore_layout = false`)
-/// 이전 실행의 surface 는 어느 창에도 돌아오지 않으므로 관계를 모두 버린다. 복원하면 슬롯을 다 알게 된
-/// 뒤 [`RegistryData::forget_slots_except`] 가 정리한다.
+/// 이전 실행의 surface 는 어느 창에도 돌아오지 않으므로 관계를 모두 버린다. 복원하면 레이아웃을 다 알게
+/// 된 뒤 [`RegistryData::forget_owners_except`] 가 정리한다.
 #[cfg(feature = "gui")]
 #[cfg(test)]
 pub(crate) fn clear_on_boot(settings: &crate::settings::Settings) {
@@ -1179,6 +1255,73 @@ mod tests {
         registry
     }
 
+    #[cfg(feature = "gui")]
+    fn display_window(id: u32) -> RegistryData {
+        let mut registry = RegistryData::load();
+        registry.bind_owner(Some(LayoutStream::Display(DisplayId(id))));
+        registry
+    }
+
+    #[cfg(feature = "gui")]
+    fn keep_slots(slots: &[u32]) -> KeepOwners {
+        KeepOwners {
+            slots: slots.iter().copied().collect(),
+            displays: HashSet::new(),
+        }
+    }
+
+    /// 디스플레이 engine 은 같은 번호의 메인 슬롯 항목을 소유하지 않고, 자기 항목은 디스플레이 소속으로 적는다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn display_child_terminals_do_not_claim_slot_entries() {
+        let _home = tasty_test_support::IsolatedHome::new();
+        let mut main = window(1);
+        main.register_child(7, entry(8, 0));
+        main.save();
+        let mut display = display_window(1);
+        display.register_child(9, entry(10, 0));
+        display.save();
+
+        assert_eq!(display_window(1).owned, live(&[9, 10]));
+        assert_eq!(window(1).owned, live(&[7, 8]));
+        let disk = RegistryData::load();
+        assert_eq!(disk.slot_of.get(&7), Some(&1));
+        assert_eq!(disk.slot_of.get(&9), None);
+        assert_eq!(disk.display_of.get(&9), Some(&DisplayId(1)));
+        assert_eq!(disk.display_of.get(&7), None);
+    }
+
+    /// 시작 정리는 장부의 디스플레이 레이아웃에 속한 관계를 남기고, 그 항목을 첫 창의 슬롯에 넣지 않는다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn boot_keeps_child_relations_of_display_engines() {
+        let _home = tasty_test_support::IsolatedHome::new();
+        let mut main = window(1);
+        main.register_child(7, entry(8, 0));
+        main.save();
+        let mut kept = display_window(3);
+        kept.register_child(9, entry(10, 0));
+        kept.save();
+        let mut retired = display_window(4);
+        retired.register_child(11, entry(12, 0));
+        retired.save();
+        let mut closed = window(2);
+        closed.register_child(13, entry(14, 0));
+        closed.save();
+
+        boot(true);
+        let keep = KeepOwners {
+            slots: [1].into_iter().collect(),
+            displays: [DisplayId(3)].into_iter().collect(),
+        };
+        window(1).forget_owners_except(&keep);
+        assert_eq!(children_on_disk(), [(7, 8), (9, 10)]);
+        let disk = RegistryData::load();
+        assert_eq!(disk.display_of.get(&9), Some(&DisplayId(3)));
+        assert_eq!(disk.slot_of.get(&9), None);
+        assert_eq!(display_window(3).owned, live(&[9, 10]));
+    }
+
     /// 설정의 `restore_layout` 으로 시작 시 정리를 부른다.
     #[cfg(feature = "gui")]
     fn boot(restore_layout: bool) {
@@ -1272,7 +1415,7 @@ mod tests {
 
         boot(true);
         assert_eq!(children_on_disk(), [(7, 8), (1026, 1028), (1540, 1542)]);
-        window(1).forget_slots_except(&[1, 2].into_iter().collect());
+        window(1).forget_owners_except(&keep_slots(&[1, 2]));
         assert_eq!(children_on_disk(), [(7, 8), (1026, 1028)]);
         assert_eq!(window(1).single_parent(&live(&[])), Some(7));
     }
@@ -1517,7 +1660,7 @@ mod tests {
         second.release_owned();
         assert_eq!(external_on_disk(), [(p(), 0, 1027), (p(), 2, 2055)]);
 
-        first.forget_slots_except(&[1].into_iter().collect());
+        first.forget_owners_except(&keep_slots(&[1]));
         assert_eq!(external_on_disk(), [(p(), 0, 1027)]);
         let disk = RegistryData::load();
         assert_eq!(disk.external_next_index.get("codex:p"), Some(&3));

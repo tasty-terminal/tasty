@@ -10,6 +10,7 @@ pub(in crate::runtime::child_terminal) struct Delta {
     needs_input: Vec<(u32, Option<bool>)>,
     reported: Vec<(u32, Option<u64>)>,
     slots: Vec<(u32, Option<u32>)>,
+    displays: Vec<(u32, Option<crate::runtime::layout_stream::DisplayId>)>,
     children: Vec<Relation<u32>>,
     external_children: Vec<Relation<String>>,
     next: Vec<(u32, Option<u32>, Option<u32>)>,
@@ -34,6 +35,7 @@ impl Delta {
             || !self.needs_input.is_empty()
             || !self.reported.is_empty()
             || !self.slots.is_empty()
+            || !self.displays.is_empty()
             || !self.children.is_empty()
             || !self.external_children.is_empty()
             || !self.next.is_empty()
@@ -53,6 +55,7 @@ impl Delta {
                 owned,
             ),
             slots: changes(&before.slot_of, &after.slot_of, owned),
+            displays: changes(&before.display_of, &after.display_of, owned),
             children: relations(&before.children, &after.children, owned),
             external_children: relations(
                 &before.external_children,
@@ -94,6 +97,7 @@ impl Delta {
         apply_map(&mut disk.needs_input, &self.needs_input);
         apply_map(&mut disk.last_state_report_at, &self.reported);
         apply_map(&mut disk.slot_of, &self.slots);
+        apply_map(&mut disk.display_of, &self.displays);
         apply_relations(&mut disk.children, &self.children);
         apply_relations(&mut disk.external_children, &self.external_children);
         for (parent, present) in &self.empty_parents {

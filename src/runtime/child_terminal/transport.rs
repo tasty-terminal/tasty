@@ -528,13 +528,13 @@ impl Hub {
                     let unsent_states = StateIntents::between(&client.accepted, &client.visible);
                     let serial = client.visible.intent_serial;
                     let owned = client.visible.owned.clone();
-                    let slot = client.visible.slot;
+                    let owner = client.visible.owner;
                     client.confirmed = initial.clone();
                     client.accepted = initial.clone();
                     client.visible = initial.clone();
-                    client.visible.bind_slot(slot);
+                    client.visible.bind_owner(owner);
                     client.visible.owned.extend(owned);
-                    client.visible.slot = slot;
+                    client.visible.owner = owner;
                     unsent.apply(&mut client.visible);
                     unsent_states.apply(&mut client.visible);
                     client.visible.intent_serial = serial;
@@ -572,7 +572,7 @@ impl Hub {
             let mut latest = outcome.registry.clone();
             latest.baseline = None;
             latest.owned.clear();
-            latest.slot = None;
+            latest.owner = None;
             latest.idle_intents.clear();
             latest.needs_input_intents.clear();
             state.initial = Some(latest);

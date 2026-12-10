@@ -30,7 +30,7 @@ pub(super) enum Operation {
         child: u32,
     },
     #[cfg(feature = "gui")]
-    Prune(std::collections::HashSet<u32>),
+    Prune(super::KeepOwners),
     #[cfg(feature = "gui")]
     Clear,
 }
@@ -38,7 +38,7 @@ pub(super) enum Operation {
 pub(super) struct Command {
     path: PathBuf,
     owned: std::collections::HashSet<u32>,
-    slot: Option<u32>,
+    owner: Option<crate::runtime::layout_stream::LayoutStream>,
     load_error: Option<String>,
     forget_remote_origins_pending: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     operation: Operation,
@@ -52,22 +52,14 @@ pub(super) struct Outcome {
 
 impl Command {
     pub(super) fn new(path: PathBuf, mut registry: RegistryData, operation: Operation) -> Self {
-        let present = registry.surfaces();
-        registry
-            .slot_of
-            .retain(|surface, _| present.contains(surface));
-        if let Some(slot) = registry.slot {
-            for surface in present.intersection(&registry.owned) {
-                registry.slot_of.insert(*surface, slot);
-            }
-        }
+        registry.tag_owned_present();
         let empty = RegistryData::default();
         let before = registry.baseline.as_deref().unwrap_or(&empty);
         let delta = Delta::between(before, &registry);
         Self {
             path,
             owned: registry.owned,
-            slot: registry.slot,
+            owner: registry.owner,
             load_error: registry.load_error,
             forget_remote_origins_pending: registry.forget_remote_origins_pending,
             operation,
@@ -116,7 +108,7 @@ impl Command {
             .collect();
         disk.path = Some(self.path.clone());
         disk.owned = self.owned;
-        disk.slot = self.slot;
+        disk.owner = self.owner;
         let index = disk
             .apply_operation(self.operation)
             .map_err(anyhow::Error::msg)?;
@@ -127,13 +119,7 @@ impl Command {
         }
         // Atomic adopt creates identities after the input delta is built. Tag those new owned
         // identities in this same transaction, including a counter reserved before registration.
-        let present = disk.surfaces();
-        disk.slot_of.retain(|surface, _| present.contains(surface));
-        if let Some(slot) = disk.slot {
-            for surface in present.intersection(&disk.owned) {
-                disk.slot_of.insert(*surface, slot);
-            }
-        }
+        disk.tag_owned_present();
         let bytes = serde_json::to_vec_pretty(&disk)?;
         if target != file_replace::resolve_link(&self.path)?
             || observed != Fingerprint::read(&self.path)?
