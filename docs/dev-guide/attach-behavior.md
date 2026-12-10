@@ -252,6 +252,39 @@ local surface만 포커스한다. 클라이언트의 사용자 입력 확인은 
 `loading_overlay_delay`가 지난 뒤에만 로딩 overlay로 덮는다. 지연 전에는 그 시각에 다시 그리도록
 예약한다.
 
+## 접수 회신 붙여넣기
+
+workspace descriptor의 `ipc.stream.input-receipt`는 서버가 서버 파일 경로 하나를 대상 PTY에
+붙여넣고 그 접수 결과를 요청마다 회신한다는 뜻이다. `InputProcessed`는 거절된 입력에도 오므로
+붙여넣기가 실제로 들어갔는지 판정하는 데 쓰지 않는다. 프로토콜 동등 비교값은 바꾸지 않는다.
+
+- **사용 표시**: 이 기능을 쓰는 연결은 `InputReceiptOptIn{}`을 보낸다. 서버는 받은 연결만 표시하고
+  (`StreamHub::enable_input_receipt`), 표시는 연결이 끝나면 사라진다. 표시하지 않은 연결(CLI attach, 구 client)은
+  새 메시지를 하나도 받지 않고, 토큰 때문에 연결이 끊기지도 않는다.
+- **대상 토큰**: 서버는 터미널 구독을 만들 때마다(attach, workspace의 새 터미널 tap, 같은 surface의 터미널이
+  교체된 뒤 다시 tap) 새 토큰을 발급한다. 표시한 연결에는 출력 snapshot 다음에 `InputTarget{surface_id, token}`으로
+  알리고, 표시를 받는 순간 그 연결의 지금 구독마다 같은 메시지를 보낸다. 토큰은 구독
+  (`src/remote/subscription.rs`의 `Subscription`)에 묶여 있어 그 연결·grant·터미널 세대가 그대로일 때만 맞는다.
+  표시를 받는 순간 이 셋 중 하나가 바뀐 구독(출력 poll이 버릴 구독)은 알리지 않고, 정리는 다음 poll이 한다.
+  표시한 연결에 토큰을 넣지 못하면 서버는 그 연결을 끝낸다.
+- **요청**: `ReceiptedPaste{epoch, sequence, surface_id, target_token, path}`는 그 surface의 마지막 토큰과 경로를
+  싣는다. 완성된 입력 바이트는 싣지 않는다. `PumpOutcome.input_events`에서 Data·MeshInput·확인 지점·사용 표시와
+  같은 순서로 처리된다.
+- **접수**: GUI(`src/app/attach_input.rs`)와 headless(`src/boot/headless_stream.rs`)는 같은 함수
+  (`remote::subscription::admit_receipted_paste`)로 판정한다. GUI는 그 구독을 가진 engine을 넘기고, 가진 engine이
+  없으면 engine 없이 부른다. 검사 순서는 표시, 토큰이 그 연결의 구독 것이고 그 구독의 grant·터미널 세대·연결이
+  지금 것인지(출력 poll과 같은 판정), 일반 attach 입력과 같은 holder·준비 검사, 입력 접수다. 쓰기는 터미널 상태 잠금 하나 안에서 bracketed paste 모드를 읽고 경로를 감싸
+  입력 큐에 넣는다(`Terminal::try_send_paste_with_ack`).
+- **회신**: 요청마다 같은 `epoch`·`sequence`의 `InputReceipt{accepted, reason}`를 한 번 보낸다. 수락은 PTY
+  입력 경로가 쓰기를 받았다는 뜻이고 셸 소비·명령 완료가 아니다. 거절 사유는 검사 순서대로 `unsupported`(사용
+  표시 없음), `target_retired`(구독이 없거나, 토큰이 다르거나, 구독의 grant·터미널 세대·연결이 지금 것이 아님. 점유를
+  푼 연결도 여기에 든다), `not_holder`(구독은 지금 것이지만 holder·준비 검사를 통과하지 못함),
+  `input_closed`(입력 경로가 쓰기를 받지 않음)다.
+- **회신을 넣지 못할 때**: 송신 큐가 가득 차 회신을 넣지 못하면 서버는 그 연결을 끝낸다
+  (`StreamHub::reply_input_receipt`). 회신 없이 끝난 연결의 요청은 결과를 알 수 없다.
+- **구버전**: 구 client는 표시를 보내지 않으므로 새 메시지를 받지 않는다. 구 서버는 capability를 알리지 않고
+  표시를 모르는 variant로 버린다. 지금 client는 표시와 요청을 보내지 않는다.
+
 ## 키 인코딩은 서버 PTY를 따른다
 
 mirror 키 입력은 서버 PTY에 그대로 들어가므로 수식키가 붙은 줄바꿈 키의 인코딩을 클라이언트 OS로 정하면 안 된다. Windows client가 ConPTY용 win32-input 시퀀스를 Linux PTY로 보내면 Claude Code 같은 응용 프로그램이 이를 Enter로 읽어 Shift+Enter가 제출이 된다.

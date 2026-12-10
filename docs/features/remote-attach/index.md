@@ -191,6 +191,8 @@ client→server 요청 채널은 `ClientResize`(geometry 구동), `ClientAttenti
 이들은 **점유한 연결 자체가 권한**(docs/dev-guide/attach-behavior.md 하드 점유)이라는 같은 원칙을 쓰되 검증 지점이 두 갈래다 — 앞의 네 종류는 요청에 실린 **anchor 의 holder 인지**를 직접 확인하고(`workspace_holder(ws) == client`), 캡처·디렉토리·git·markdown 원문 조회 네 종류는 그 client 가 점유한 워크스페이스를 가진 engine(`client_holds_workspace`)을 찾아 그 engine 안에서 처리한다 — 인가되는 집합이 그 engine 전체라는 뜻이다(이 문서).
 네이티브 bulk 파일 전송(이 문서)은 전용 채널이라 그 자신은 holder 가 아니고, **부모 attach 연결**의 점유를 근거로 쓴다. bulk 채널의 `ext`는 결속 workspace와 부모의 연결 번호(`{"bulk_workspace": id, "parent_client": id}`)를 대고, 서버는 수락 때 이 둘을 부모 링크의 grant(workspace attach의 workspace와 연결 번호)와 대조하고 부모가 아직 등록된 attach 연결인지 본다. 점유는 engine 루프의 상태라 수락 때는 보지 않고, 전송 시작 때 부모가 그 workspace의 holder인 점유만 잡아 두며 commit 시점의 finalize 가 그 점유가 그대로인지 다시 확인한다. 같은 workspace를 다른 연결이 점유한 것은 근거가 되지 않는다.
 
+서버는 `ipc.stream.input-receipt`를 알리고, 서버 파일 경로 하나를 붙여넣는 `ReceiptedPaste` 요청에 접수 결과(`InputReceipt`)를 요청마다 회신한다. 이 기능을 쓰는 연결은 먼저 `InputReceiptOptIn`으로 사용을 밝힌다. 서버는 밝힌 연결에만 터미널 구독마다 대상 토큰(`InputTarget`)을 알리고, 밝히지 않은 연결의 요청은 `unsupported`로 거절한다. 밝히지 않은 연결과 구 client는 새 메시지를 받지 않는다. 서버는 접수 순간의 bracketed paste 모드로 경로를 감싼다. 회신이나 토큰을 송신 큐에 넣지 못하면 서버가 그 연결을 끝낸다. 구 서버는 capability를 알리지 않는다. 지금 client는 이 요청을 보내지 않는다. 상세는 [접수 회신 붙여넣기](../../dev-guide/attach-behavior.md#접수-회신-붙여넣기).
+
 ### 모드
 
 - **mirror-dump**(`--dump-after <ms>`): N ms 출력을 수집해 grid 를 재구성하고 텍스트를 stdout 으로 출력 후 종료. GUI 없이 attach 파이프라인을 검증하는 경로.
