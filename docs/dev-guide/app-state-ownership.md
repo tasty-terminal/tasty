@@ -104,6 +104,8 @@ terminal tell·broadcast·respawn 실행 함수는 `EngineMut` 대신 `TerminalI
 
 활성 모달의 ID·종류는 MainViewState에 없다. 모달은 앱 전체에 최대 1개라 `ViewRegistry`(`src/view/mod.rs`)가 유일한 원본으로 갖고, `App::open_modal`이 세우고 `App::close_active_modal`과 macOS의 `App::handle_minimize`가 비운다. 이 세 곳 밖에서는 바꾸지 않는다. debug `ui.state`의 `modal_open`·`active_modal_id`·`active_modal_kind`는 handler가 모달 없음으로 채운 뒤 GUI App이 응답을 보내기 전에 이 원본으로 덮어쓴다. 그래서 창과 parked 상태 어느 쪽이 응답해도 같은 값이고, 헤드리스는 늘 모달 없음이다.
 
+연속 캡처 대기열과 히스토리는 App 필드 `screenshot_queue`가 가진 `ScreenshotQueue`(`src/app/screenshot_queue.rs`) 하나가 앱 전체의 원본이다. 창·engine·View 어디에도 사본을 두지 않고, 대기열과 히스토리 모두 메모리에만 있어 프로세스가 끝나면 사라진다. 항목마다 캡처 원본 파일 하나를 이 저장소가 소유하고 회수한다(히스토리에서 지워질 때, 저장소가 끝날 때, 다음 시작에서 홈 쓰기 잠금을 얻은 프로세스가 남은 파일을 지울 때).
+
 ## 윈도우가 함께 쓰는 영속 목록
 
 윈도우마다 engine 이 있으므로 engine 에 영속 목록의 사본을 두고 변경마다 사본 전체를 저장하면, 다른 윈도우의 저장이 이 윈도우의 변경을 파일에서 지운다. 파일 하나에 통째로 저장하고 UI 가 그리는 작은 목록은 `src/core/shared_list.rs` 의 `SharedList<T>` 로 프로세스에 원본 하나를 둔다. 대상은 Explorer 즐겨찾기(`explorer-favorites.toml`), 포트 즐겨찾기(`port-favorites.toml`), 강제로 끊긴 저장 원격 행의 연결 대상(`remote-force-detached.toml`)이다. 마지막 것은 engine 사본 없이 App 이 원본을 읽는다.

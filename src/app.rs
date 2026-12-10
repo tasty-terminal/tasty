@@ -97,6 +97,8 @@ pub(crate) mod request_gate;
 pub(crate) mod request_owner;
 #[cfg(feature = "gui")]
 pub(crate) mod screenshot_capture;
+#[cfg(feature = "gui")]
+pub(crate) mod screenshot_queue;
 pub(crate) mod services;
 pub(crate) mod settings_change;
 #[cfg(feature = "gui")]
@@ -338,6 +340,10 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) screenshot_capture_rx:
         std::sync::mpsc::Receiver<screenshot_capture::ScreenshotCaptureOutcome>,
+    /// 연속 캡처 대기열과 히스토리. 앱 전체에 하나이고 프로세스 수명이다.
+    #[cfg(feature = "gui")]
+    #[expect(dead_code, reason = "read once queue pastes and captures run")]
+    pub(crate) screenshot_queue: screenshot_queue::ScreenshotQueue,
     /// 이미지 파일 저장처럼 이벤트 루프를 멈추는 작업을 실행하는 worker.
     #[cfg(feature = "gui")]
     pub(crate) image_jobs: image_jobs::ImageWorker<image_jobs::ImageJobDone>,
@@ -380,6 +386,11 @@ impl App {
     ) -> anyhow::Result<Self> {
         let (stream_inbound_tx, stream_inbound_rx) = std::sync::mpsc::channel();
         let (screenshot_capture_tx, screenshot_capture_rx) = std::sync::mpsc::channel();
+        // 홈 쓰기 잠금을 얻은 프로세스만 이전 프로세스가 남긴 대기열 파일을 지운다.
+        let screenshot_queue = screenshot_queue::ScreenshotQueue::open(
+            screenshot_queue::ScreenshotQueue::default_root(),
+            journal_writer_lock.is_some(),
+        );
         let (image_upload_tx, image_upload_rx) = std::sync::mpsc::channel();
         let (transfer_progress_tx, transfer_progress_rx) = std::sync::mpsc::channel();
         let mut timers = tasty_timer::TimerHub::new();
@@ -525,6 +536,7 @@ impl App {
             screenshot_workers: Default::default(),
             screenshot_capture_tx,
             screenshot_capture_rx,
+            screenshot_queue,
             image_jobs: image_jobs::ImageWorker::new({
                 let proxy = proxy.clone();
                 Arc::new(move || {
