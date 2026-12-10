@@ -105,4 +105,4 @@ workflow 화면의 읽기 요청과 App 워커 소유 경계는 [Model + Host Vi
 - [HTTP transport bridge](html-http-bridge.md) — public Linux X11 App/native renderer, GUI/headless HTTP/HTTPS/Reload server protocol, bounded encoded receiving and consent, exact-body verification/replay, native source/owner fences, authenticated endpoints and TLS-only UNKNOWN_CA proof, singleton probe pool, bounded typed profile-lock admission, selected-clear and retained-view Reload; component-test scope is separate from actual native observations.
 
 - [Windows HTTP context](windows-http-context.md) — WebView2 remote HTTP view: authenticated HTTP proxy front, exact-leaf certificate check, response-header script policy and Reload limits.
-- [macOS HTTP context](macos-http-context.md) — WebKit remote HTTP view on macOS 27+: per-store HTTP CONNECT proxy, loopback aliases and content rule, exact-leaf certificate check and Reload.
+- [macOS HTTP context](macos-http-context.md) — WebKit remote HTTP view on macOS 26+: per-store HTTP CONNECT proxy, loopback aliases and content rule, exact-leaf certificate check and Reload.

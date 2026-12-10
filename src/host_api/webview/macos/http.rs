@@ -142,11 +142,11 @@ pub(crate) fn available() -> bool {
     responds && Network::get().is_some() && measured_release()
 }
 
-/// The loopback bypass and the `*.localhost` aliases were measured on macOS 27 only. An
-/// unmeasured WebKit could treat an alias as loopback and connect to it directly, so earlier
-/// releases keep the placeholder until they are measured the same way.
+/// The loopback bypass and the `*.localhost` aliases were measured on macOS 26 and 27. macOS 14
+/// and 15 are not measured: their WebKit could treat an alias as loopback and connect to it
+/// directly, so they keep the placeholder until they are measured the same way and added here.
 fn measured_release() -> bool {
-    const FIRST_MEASURED: isize = 27;
+    const FIRST_MEASURED: isize = 26;
     objc2_foundation::NSProcessInfo::processInfo()
         .operatingSystemVersion()
         .majorVersion

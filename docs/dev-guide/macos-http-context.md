@@ -1,6 +1,6 @@
 # macOS remote HTTP context
 
-A macOS GUI client on macOS 27 or later shows a remote HTTP(S) document in a
+A macOS GUI client on macOS 26 or later shows a remote HTTP(S) document in a
 WKWebView. Every request of that view reaches the document endpoint, which
 forwards it to the remote host as described in the [HTTP bridge](html-http-bridge.md).
 The client never connects to the logical target. WebRTC in a document whose
@@ -9,7 +9,7 @@ under [Direct network paths](#direct-network-paths). Releases before macOS 14
 have no per-store proxy configuration, so those clients do not advertise the
 HTTP viewer and keep the remote HTTP placeholder.
 
-macOS 14–26 have the proxy configuration but are not measured. Their WebKit
+macOS 14 and 15 have the proxy configuration but are not measured. Their WebKit
 could treat a `*.localhost` alias as loopback and connect to the client itself,
 which no rule here would block. Those releases keep the placeholder too. A
 release is added once the measurements under [Measured behaviour](#measured-behaviour)
@@ -161,6 +161,13 @@ listener sees WebRTC's own lookups. The Tasty client itself was not measured.
 
 These were measured on macOS 27.2 with an isolated headless server and GUI client
 on one machine. Each connection to the origin was attributed to its process.
+The same items passed with a GUI client on macOS 26.6.2 (25G83) in a virtual
+machine attached to an isolated headless server on a macOS 27.2.1 host. A server
+on the client's loopback at the same port received no connection, and every
+origin request went through the proxy. For process attribution, all 20 sampled
+origin connections (`lsof`) belonged to the server process. Closing the mirror
+tab only forwarded the close to the server, so on macOS 26 the listener release
+was measured by closing the server workspace.
 
 - A page from `http://localhost` showed its CSS and image. Every origin connection
   came from the server process. An absolute `localhost` image, fetch and
@@ -175,7 +182,8 @@ on one machine. Each connection to the origin was attributed to its process.
   accepted the successor endpoint's new leaf.
 - Closing the tab released the endpoint listener.
 
-A standalone WKWebView trap measured the bypass and the rule list: with the rules
+A standalone WKWebView trap on macOS 27.2 measured the bypass and the rule list
+(not measured on macOS 26): with the rules
 installed, CSS, `@import`, images, iframes, media, ping, fetch, XHR, WebSocket,
 EventSource, beacon, preload, form POST and redirects to loopback reached no
 direct listener.
