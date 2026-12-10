@@ -285,6 +285,17 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 - graph submit의 stage 실패는 롤백하고, activate 뒤 단계 실패는 `GraphPartiallyActivated`로 알린다.
 - in-memory 대체 상태의 쓰기 성공 응답은 `durable:false`를 더한다(이 문서).
 
+## 저장 시각
+
+저장하는 시각은 시간대가 바뀌어도 해석이 달라지지 않는 꼴로 둔다.
+
+- DB 열·TOML·JSON에 남기는 시각은 unix 정수(초나 밀리초)다. memory.db의 `created_at`·`updated_at`·`expires_at`, journal의 `recorded_at_ms`, state.db 최근 파일의 `opened_at`, `webhooks.toml`의 `deadline_unix`, agent task·lease의 시각이 이 꼴이다.
+- 문자열로 남기는 시각은 UTC이고 끝에 `Z`를 붙인다(RFC 3339 꼴). `known-plugins.toml`의 `trusted_at`·`accepted_at` 값과 진단 기록([로그 시각 규칙](../../dev-guide/crash-diagnostics.md#로그-시각-규칙))이 여기에 든다. `known-plugins.toml`의 두 값은 `src/clock.rs`의 `utc_now_rfc3339`가 만든다.
+- 파일 이름에 넣는 시각은 정수(`screenshot-<밀리초>.png` 등)이거나 UTC `Z` 문자열이다.
+- 이 컴퓨터의 시간대로 만든 오프셋 없는 문자열은 화면 표시와 사람이 고르는 기본 파일 이름에만 쓰고, 저장했다가 다시 읽어 해석하지 않는다. 키 바인딩 내보내기의 기본 이름 `tasty-keybindings-<로컬 날짜>.toml`은 사람이 저장 대화상자에서 고르는 이름이라 로컬 날짜를 쓴다. 같은 날 여러 번 내보내면 기본 이름이 같고, 시간대를 바꾸면 날짜가 하루 달라질 수 있다. 가져오기는 파일 내용만 읽는다.
+
+의존 크레이트가 OS 형식으로 쓰는 시각(휴지통 `.trashinfo`)과 컴퓨터 시계가 바뀔 때 저장된 기한의 동작은 [시각과 시간대](time.md)에 있다.
+
 ## writer 명부
 
 ### SQLite DB
