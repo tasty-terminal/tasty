@@ -4,9 +4,28 @@
 //! 단위는 플랫폼마다 다르며 같은 플랫폼에서 비교하는 데만 쓴다. Linux 는 부팅 이후 clock tick 이라
 //! 재부팅 사이의 비교는 보장하지 않는다.
 
+/// 시작 시각을 찾은 결과. 프로세스가 없다는 답과 읽지 못했다는 답을 가른다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StartLookup {
+    /// 프로세스가 있고 시작 시각을 읽었다.
+    Started(u64),
+    /// 그 PID 의 프로세스가 없다.
+    Gone,
+    /// 있는지 없는지 판정할 수 없다(권한·읽기 실패·지원하지 않는 플랫폼).
+    Unreadable,
+}
+
+/// PID 의 프로세스 시작 시각을 찾는다.
+pub fn lookup(pid: u32) -> StartLookup {
+    imp::lookup(pid)
+}
+
 /// PID 의 프로세스 시작 시각. 프로세스가 없거나 읽을 수 없으면 None.
 pub fn start_time(pid: u32) -> Option<u64> {
-    imp::start_time(pid)
+    match lookup(pid) {
+        StartLookup::Started(t) => Some(t),
+        StartLookup::Gone | StartLookup::Unreadable => None,
+    }
 }
 
 /// 저장한 PID·시작 시각이 지금도 같은 프로세스를 가리키는가. 시작 시각을 저장하지 않은 옛
@@ -18,12 +37,47 @@ pub fn is_same_process(pid: u32, started_at: Option<u64>) -> bool {
     }
 }
 
+/// [`is_same_process`] 와 같되 판정할 수 없으면 `None` 이다. 읽기 실패를 끝난 것으로 보지 않는다.
+pub fn same_process_checked(pid: u32, started_at: Option<u64>) -> Option<bool> {
+    match started_at {
+        Some(t) => same_start(lookup(pid), t),
+        None => Some(super::process_alive::is_alive(pid)),
+    }
+}
+
+/// 찾은 결과를 저장한 시작 시각과 맞춰 본다.
+pub fn same_start(found: StartLookup, started_at: u64) -> Option<bool> {
+    match found {
+        StartLookup::Started(t) => Some(t == started_at),
+        StartLookup::Gone => Some(false),
+        StartLookup::Unreadable => None,
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod imp {
+    use super::StartLookup;
+
     /// `/proc/<pid>/stat`의 22번째 필드(부팅 이후 clock tick).
-    pub(super) fn start_time(pid: u32) -> Option<u64> {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-        parse_start_time(&stat)
+    pub(super) fn lookup(pid: u32) -> StartLookup {
+        classify(std::fs::read_to_string(format!("/proc/{pid}/stat")))
+    }
+
+    /// 파일이 없거나(ENOENT) 읽는 사이에 프로세스가 끝났으면(ESRCH) 없는 것이고, 그 밖의 실패와
+    /// 읽었는데 모양이 다른 경우는 판정할 수 없다. 회수 전 종료 상태(좀비)는 stat 이 남아 있다.
+    pub(super) fn classify(read: std::io::Result<String>) -> StartLookup {
+        match read {
+            Ok(stat) => {
+                parse_start_time(&stat).map_or(StartLookup::Unreadable, StartLookup::Started)
+            }
+            Err(e)
+                if e.kind() == std::io::ErrorKind::NotFound
+                    || e.raw_os_error() == Some(libc::ESRCH) =>
+            {
+                StartLookup::Gone
+            }
+            Err(_) => StartLookup::Unreadable,
+        }
     }
 
     /// 2번째 필드(comm)는 공백·괄호를 담을 수 있으므로 마지막 `)` 뒤부터 센다.
@@ -35,13 +89,17 @@ mod imp {
 
 #[cfg(target_os = "macos")]
 mod imp {
+    use super::StartLookup;
+
     /// `struct kinfo_proc`의 크기(arm64·x86_64 공통). libc 크레이트가 macOS 용 정의를 주지 않는다.
     const KINFO_PROC_SIZE: usize = 648;
 
     /// `sysctl(KERN_PROC_PID)`의 `kp_proc.p_starttime`(마이크로초). `proc_pidinfo(PROC_PIDTBSDINFO)`
     /// 와 같은 값이지만, 그것은 회수 전 종료 상태(좀비)와 다른 사용자의 프로세스에서 실패한다.
-    pub(super) fn start_time(pid: u32) -> Option<u64> {
-        let pid = libc::c_int::try_from(pid).ok()?;
+    pub(super) fn lookup(pid: u32) -> StartLookup {
+        let Ok(pid) = libc::c_int::try_from(pid) else {
+            return StartLookup::Gone;
+        };
         let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_PID, pid];
         // timeval 을 읽을 수 있게 8 바이트로 정렬한 버퍼.
         let mut buf = [0u64; KINFO_PROC_SIZE / 8];
@@ -58,31 +116,46 @@ mod imp {
             )
         };
         // 없는 PID 는 성공하면서 0 바이트를 돌려준다.
+        if rc == 0 && len == 0 {
+            return StartLookup::Gone;
+        }
         if rc != 0 || len != KINFO_PROC_SIZE {
-            return None;
+            return StartLookup::Unreadable;
         }
         // SAFETY: kinfo_proc 의 맨 앞(kp_proc.p_un.p_starttime)이 struct timeval 이고 buf 는 그 정렬을
         // 만족한다.
         let start = unsafe { buf.as_ptr().cast::<libc::timeval>().read() };
-        let sec = u64::try_from(start.tv_sec).ok()?;
-        let usec = u64::try_from(start.tv_usec).ok()?;
-        Some(sec * 1_000_000 + usec)
+        match (u64::try_from(start.tv_sec), u64::try_from(start.tv_usec)) {
+            (Ok(sec), Ok(usec)) => StartLookup::Started(sec * 1_000_000 + usec),
+            _ => StartLookup::Unreadable,
+        }
     }
 }
 
 #[cfg(windows)]
 mod imp {
-    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
+    };
     use windows_sys::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
+    use super::StartLookup;
+
     /// `GetProcessTimes`의 생성 시각(100ns FILETIME).
-    pub(super) fn start_time(pid: u32) -> Option<u64> {
-        // SAFETY: OpenProcess 는 실패하면 NULL 을 돌려준다. 그 경우 바로 None 이다.
+    pub(super) fn lookup(pid: u32) -> StartLookup {
+        // SAFETY: OpenProcess 는 실패하면 NULL 을 돌려준다. 그 경우 바로 마지막 오류를 본다.
         let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if handle.is_null() {
-            return None;
+            // SAFETY: 인자 없는 스레드 지역 오류 조회다.
+            let err = unsafe { GetLastError() };
+            // 없는 PID 는 ERROR_INVALID_PARAMETER 다. 권한 거절 등은 판정할 수 없다.
+            return if err == ERROR_INVALID_PARAMETER {
+                StartLookup::Gone
+            } else {
+                StartLookup::Unreadable
+            };
         }
         let zero = FILETIME {
             dwLowDateTime: 0,
@@ -96,15 +169,19 @@ mod imp {
         unsafe {
             CloseHandle(handle);
         }
-        (ok != 0)
-            .then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
+        if ok == 0 {
+            return StartLookup::Unreadable;
+        }
+        StartLookup::Started(
+            (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime),
+        )
     }
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod imp {
-    pub(super) fn start_time(_pid: u32) -> Option<u64> {
-        None
+    pub(super) fn lookup(_pid: u32) -> super::StartLookup {
+        super::StartLookup::Unreadable
     }
 }
 
@@ -145,6 +222,60 @@ mod tests {
     #[test]
     fn the_macos_start_time_reads_another_users_process() {
         assert!(start_time(1).is_some(), "launchd start time");
+    }
+
+    #[test]
+    fn a_stored_start_time_is_matched_against_each_lookup_outcome() {
+        assert_eq!(same_start(StartLookup::Started(7), 7), Some(true));
+        assert_eq!(same_start(StartLookup::Started(8), 7), Some(false));
+        assert_eq!(same_start(StartLookup::Gone, 7), Some(false));
+        assert_eq!(same_start(StartLookup::Unreadable, 7), None);
+    }
+
+    /// 실제 프로세스: 살아 있는 자신은 같고, 회수한 자식은 없다.
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    #[test]
+    fn the_checked_lookup_tells_a_live_process_from_a_reaped_one() {
+        let me = std::process::id();
+        let t = start_time(me).expect("own start time");
+        assert_eq!(same_process_checked(me, Some(t)), Some(true));
+        let mut child = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) {
+                &["/C", "exit"][..]
+            } else {
+                &[][..]
+            })
+            .spawn()
+            .expect("spawn");
+        let pid = child.id();
+        child.wait().expect("reap");
+        // Windows 는 열린 핸들이 끝난 프로세스를 붙잡으므로 핸들을 먼저 닫는다.
+        drop(child);
+        assert_eq!(lookup(pid), StartLookup::Gone);
+        assert_eq!(same_process_checked(pid, Some(t)), Some(false));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_linux_read_failure_is_undecidable_but_a_missing_file_is_gone() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(
+            imp::classify(Err(Error::from(ErrorKind::NotFound))),
+            StartLookup::Gone
+        );
+        assert_eq!(
+            imp::classify(Err(Error::from_raw_os_error(libc::ESRCH))),
+            StartLookup::Gone
+        );
+        assert_eq!(
+            imp::classify(Err(Error::from(ErrorKind::PermissionDenied))),
+            StartLookup::Unreadable
+        );
+        assert_eq!(
+            imp::classify(Err(Error::from_raw_os_error(libc::EIO))),
+            StartLookup::Unreadable
+        );
+        assert_eq!(imp::classify(Ok("garbage".into())), StartLookup::Unreadable);
     }
 
     #[cfg(target_os = "linux")]

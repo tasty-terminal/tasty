@@ -1,10 +1,11 @@
-//! workflow와 barrier·semaphore·lease·reducer·rate limit을 제공한다.
+//! workflow와 barrier·semaphore·lease·reducer·rate limit, 장비 예산 장부를 제공한다.
 //!
 //! 상태와 영속 처리는 tasty-memory를 사용하며 GUI·IPC 실행은 호스트가 담당한다.
 //! custom reducer에는 셸 실행 함수를 주입할 수 있고, run_custom_shell을 기본값으로 제공한다.
 #![allow(clippy::result_large_err)]
 
 pub mod barrier;
+pub mod budget;
 pub mod child_env;
 pub mod lease;
 pub mod platform;
