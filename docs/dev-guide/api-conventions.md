@@ -36,7 +36,7 @@ namespace 별 메서드 수는 `crates/tasty-ipc/tests/cli_naming_count_drift.rs
 
 ## verb 화이트리스트
 
-새 메서드는 적합한 카테고리의 verb 를 고르고, 밖이면 PR description 에서 이유를 설명한다(별도 ADR 파일은 필요 없다).
+새 메서드는 적합한 카테고리의 verb 를 고르고, 밖이면 PR description 에서 이유를 설명한다.
 
 | 카테고리 | verb |
 |----------|------|

@@ -130,7 +130,7 @@ Releasing 단계는 원 runner의 실제 join과 `EngineRelease`의 물리 자�
   그래서 C5b 는 "종료 신호 발사 + master 해제" 비용이지 "자식 종료 확인" 비용이
   아니다. 자식이 실제로 회수됐는지는 이 마커로 판정할 수 없다.
 - **C5c 는 observer 워커를 join 하지 않는다** — surface close 로 인한 자동 해제는
-  sender 만 떨어뜨리고 join 을 종료 시퀀스(S3b)로 미룬다(같은 ADR). 명시 해제
+  sender 만 떨어뜨리고 join 을 종료 시퀀스(S3b)로 미룬다. 명시 해제
   (`output.observe_stop`)만 그 자리에서 join 한다.
 
 ### 계측 재현

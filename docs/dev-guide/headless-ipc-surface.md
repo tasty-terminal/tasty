@@ -320,8 +320,7 @@ image 요청은 host arm까지 전달되지만 헤드리스 구현이 없어 거
 
 헤드리스에서 부르면 응답이 한 겹 감싸여 온다 — `-32017 host call 'call#N' failed: method
 'markdown.navigate' is registered but this binary has no dispatch arm for it`. 번들
-markdown plugin 이 그 namespace 를 점유해 host 로 되돌리기 때문이고, 그 모양의 근거도
-같은 ADR 이다.
+markdown plugin 이 그 namespace 를 점유해 host 로 되돌리기 때문이다.
 
 ### 없는 것이 정답 (그 밖 2)
 

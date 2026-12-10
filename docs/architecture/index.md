@@ -257,8 +257,6 @@ ports-and-adapters 배치:
 
 > 새 invariant 는 *위반이 조용히 통과하면 큰 회귀* 인 약속만 등재한다. 일반 코딩 규칙은 [작업 규칙](../dev-guide/working-rules.md)과 dev-guide 로.
 
-결정의 *근거/대안/재검토 조건*(보류 결정 포함)은 [ADR](../adr/index.md).
-
 ### View 명령 출구와 구조 writer 이행
 
 구조 생성·이동·닫기의 제품 원본은 journal 명령 경계이며 옛 `structural_exec`/`CascadeWindow`와 AppServices의 직접 구조 writer는 제거했다. AppServices의 `apply_live`는 비저널 입력·관측·알림만 처리한다. View는 고정 pane/surface 대상으로 생성·변경 요청을 만들고, App이 확정 결과를 받은 뒤 원 View identity와 선택 세대를 대조하여 팝업·포커스만 갱신한다. 이미 요청한 이미지 생성 등 실행 의무는 이 표시 continuation과 분리한다.

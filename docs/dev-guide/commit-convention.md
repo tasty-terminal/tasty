@@ -62,15 +62,7 @@ Conventional Commits 형식을 따른다(예: `feat(themes): add latte theme`). 
 
 ## body 작성
 
-다음 중 하나면 body 를 적는다: 표제만으로 *왜* 가 부족할 때 · 거부한 대안이 있을 때 · 다른 코드의 가정/호환성을 깰 때 · issue/PR 인용이 필요할 때. body 가 길어지면 별도 design 문서/ADR 로 빼고 커밋은 그것을 참조한다.
-
-## ADR 커밋
-
-ADR([`../adr/index.md`](../adr/index.md)) 관련은 `docs(adr)` scope 권장.
-
-- 신규: `docs(adr): add ADR-XXXX <slug>`
-- Supersede: `docs(adr): supersede ADR-XXXX by ADR-YYYY`
-- Deprecate: `docs(adr): deprecate ADR-XXXX`
+다음 중 하나면 body 를 적는다: 표제만으로 *왜* 가 부족할 때 · 거부한 대안이 있을 때 · 다른 코드의 가정/호환성을 깰 때 · issue/PR 인용이 필요할 때. body 가 길어지면 별도 설계 문서로 빼고 커밋은 그것을 참조한다.
 
 ## 버전 bump 커밋
 

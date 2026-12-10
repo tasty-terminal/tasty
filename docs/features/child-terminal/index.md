@@ -400,7 +400,7 @@ surface 뿐이다. 저장 병합으로 받아 온 다른 윈도우의 항목은 
 
 - **에이전트 특화 로직** — codex/claude 바이너리 command 빌더, hook/trust, telemetry 는 플러그인에 잔류한다. 호스트는 임의 command 만 붙인다.
 - **`terminal launch`(새 workspace 생성)** — 에이전트 편의 명령이라 범위 밖.
-- **soft 입력 독립성(잔여 입력 비오염)** — 현재는 단순 `surface.send` 로 붙인다(ADR 방향성만).
+- **soft 입력 독립성(잔여 입력 비오염)** — 현재는 단순 `surface.send` 로 붙인다.
 
 ## Acceptance Criteria
 

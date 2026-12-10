@@ -113,7 +113,6 @@ CLI의 첫 조회는 cursor 없이 실행한다. 응답에서 받은 값으로
 하나라도 보내기 전에 `ipc.output-cursor` capability와 버전을 확인한다.
 지원하지 않으면 요청을 보내지 않고 `unsupported_capability`와 `sent:false`를 포함한 JSON 한 줄을
 stderr에 쓴 뒤 종료 코드 1로 끝난다. 새 인자가 없는 기존 호출에는 이 확인을 추가하지 않는다.
-자세한 호환 이유는 출력 조회 ADR을 따른다.
 
 ### 명령 인덱싱 (OSC 133)
 

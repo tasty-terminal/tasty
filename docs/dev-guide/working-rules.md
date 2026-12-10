@@ -12,7 +12,7 @@ Rust 기반 네이티브 GUI 앱으로 Windows, macOS, Linux를 모두 지원한
 
 ## 핵심 원칙
 
-아래 세 항목을 지킨다. 문서·ADR을 어디에 쓰는지는 `docs/documentation-model.md` "작업을 끝낼 때"를 따른다.
+아래 세 항목을 지킨다. 문서를 어디에 쓰는지는 `docs/documentation-model.md` "작업을 끝낼 때"를 따른다.
 
 - 에이전트는 터미널 작업을 수행할 수 있다. release에서는 사용자 포커스를 빼앗는 동작을 제공하지 않고 debug에서는 사용자 조작 재현이 가능해야 한다. debug 핸들러는 모듈 선언에 cfg(debug_assertions)를 둔 별도 파일로 분리한다([debug IPC](debug-ipc.md)).
 - 에이전트가 자기 작업에 사용하는 기능은 IPC·CLI 양쪽에서 제공한다. 대상은 ID로 지정하며 현재 선택·스크롤·히스토리 보존 계약은 [포커스 정책](../design/policies/focus.md)에 있다.
@@ -53,7 +53,6 @@ Rust 기반 네이티브 GUI 앱으로 Windows, macOS, Linux를 모두 지원한
 | 커밋하기 전 | `docs/dev-guide/self-verification.md`(모든 변경을 커밋 전에 직접 확인하고 사용자에게 검증을 떠넘기지 않는다), `docs/dev-guide/commit-convention.md` "커밋 정책" |
 | 사용자가 빌드를 요청했을 때, 버전 줄·번들 플러그인·그 normal/build·path 의존성을 바꾼 커밋 전, 나눠 push하기 전(배포 여부와 관계없이 develop push 포함) | `docs/dev-guide/release.md` "버전 정책" |
 | 같은 사실(이름·수치·목록)을 코드·설정·문서에서 고치기 전 | `docs/documentation-model.md` "작성 규칙 요약", `docs/dev-guide/duplicated-sets.md` |
-| ADR을 쓰기 전 | `docs/adr/template.md`, `docs/documentation-model.md` "작업을 끝낼 때"의 가이드·ADR 구분 |
 | 주석·문서를 쓰기 전, 작업을 끝낼 때 | `docs/documentation-model.md` "작업을 끝낼 때", "경로와 코드 인용" |
 
 ## 임시 파일과 계획
