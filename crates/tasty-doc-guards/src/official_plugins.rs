@@ -757,17 +757,17 @@ pub fn plan(lock: &Lock, platform: &str, all: bool) -> Result<Vec<PlanItem>, Str
     Ok(items)
 }
 
-/// 잠금 파일과 대조할 현재 tasty의 계약 값.
+/// 잠금 파일과 대조할 현재 tasty의 계약 값. 사본 트리 축(e)은 릴리스 검사가 따로 본다
+/// (`epaint_fork::release_link`, docs/dev-guide/plugin-packaging.md 의 "계약 호환 가드" 절).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostContract {
     pub host_api_version: String,
     pub protocol_version: String,
     pub manifest_version: i64,
     pub epaint_version: String,
-    pub epaint_patch_tree: String,
 }
 
-/// 잠금 파일의 계약 값이 현재 tasty와 다른 축을 모두 돌려준다. 비어 있으면 통과다.
+/// 잠금 파일의 계약 값이 현재 tasty와 다른 축 (a)~(d)를 모두 돌려준다. 비어 있으면 통과다.
 /// 버전 값만 비교하므로 버전을 올리지 않은 protocol schema 변경은 잡지 못한다.
 pub fn contract_mismatches(release: &Release, host: &HostContract) -> Vec<String> {
     let mut out = Vec::new();
@@ -799,12 +799,6 @@ pub fn contract_mismatches(release: &Release, host: &HostContract) -> Vec<String
         release.epaint_version.clone(),
         host.epaint_version.clone(),
         "Cargo.lock epaint",
-    );
-    cmp(
-        "epaint_patch_tree",
-        release.epaint_patch_tree.clone(),
-        host.epaint_patch_tree.clone(),
-        "Cargo.lock epaint 출처의 계약 행(epaint_fork::ACTIVE)",
     );
     out
 }
@@ -867,8 +861,8 @@ pub fn lock_package_version(cargo_lock: &str, name: &str) -> Result<String, Stri
     }
 }
 
-/// 저장소에서 현재 계약 값을 읽는다. `epaint_patch_tree`는 `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리다
-/// ([`crate::epaint_fork`]). 그 출처가 사본과 같은 패치인지는 `epaint_fork`의 대조 시험이 본다.
+/// 저장소에서 현재 계약 값을 읽는다. `Cargo.lock`의 epaint 출처가 계약 행([`crate::epaint_fork::ACTIVE`])과
+/// 맞는지도 여기서 본다. 그 출처가 사본과 같은 패치인지는 `epaint_fork`의 대조 시험이 본다.
 pub fn read_host_contract(root: &Path) -> Result<HostContract, String> {
     let read = |rel: &str| {
         std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}를 읽지 못했다: {e}"))
@@ -878,13 +872,12 @@ pub fn read_host_contract(root: &Path) -> Result<HostContract, String> {
         .parse::<i64>()
         .map_err(|e| format!("MANIFEST_VERSION을 정수로 읽지 못했다: {e}"))?;
     let cargo_lock = read("Cargo.lock")?;
-    let row = crate::epaint_fork::select_row(&cargo_lock)?;
+    crate::epaint_fork::select_row(&cargo_lock)?;
     Ok(HostContract {
         host_api_version: rust_const_value(&types, "HOST_API_VERSION")?,
         protocol_version: package_version(&read("crates/tasty-plugin-protocol/Cargo.toml")?)?,
         manifest_version,
         epaint_version: lock_package_version(&cargo_lock, "epaint")?,
-        epaint_patch_tree: row.vendor_tree.to_string(),
     })
 }
 
@@ -1149,11 +1142,35 @@ bundle = true
             protocol_version: "0.2.17".into(),
             manifest_version: 1,
             epaint_version: "0.31.1".into(),
-            epaint_patch_tree: "37251c43b1d13d12fb6d4c81f3589ace67a0ac12".into(),
         };
         let m = contract_mismatches(&lock.release, &host);
         assert_eq!(m.len(), 1, "{m:?}");
         assert!(m[0].starts_with("protocol_version"), "{m:?}");
+    }
+
+    /// 사본 트리 축(e)은 develop 대조에서 빠지고 릴리스 검사(`epaint_fork::release_link`)만 본다.
+    /// 잠금의 `epaint_patch_tree` 하나만 바꾸면 (a)~(d) 대조는 통과하고 릴리스 대조는 실패한다.
+    #[test]
+    fn a_changed_release_tree_passes_the_develop_contract_and_fails_the_release_link() {
+        let mut lock = generate(META, &tsvs()).expect("generate");
+        let host = HostContract {
+            host_api_version: "1".into(),
+            protocol_version: "0.2.16".into(),
+            manifest_version: 1,
+            epaint_version: "0.31.1".into(),
+        };
+        let row_tree = "37251c43b1d13d12fb6d4c81f3589ace67a0ac12";
+        assert!(contract_mismatches(&lock.release, &host).is_empty());
+        assert!(
+            crate::epaint_fork::release_link(&lock.release.epaint_patch_tree, row_tree).is_ok()
+        );
+
+        lock.release.epaint_patch_tree = "0123456789abcdef0123456789abcdef01234567".into();
+        let m = contract_mismatches(&lock.release, &host);
+        assert!(m.is_empty(), "{m:?}");
+        let e = crate::epaint_fork::release_link(&lock.release.epaint_patch_tree, row_tree)
+            .unwrap_err();
+        assert!(e.contains("epaint_patch_tree"), "{e}");
     }
 
     #[test]

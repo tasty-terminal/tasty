@@ -87,9 +87,10 @@ git push origin release
    cargo test -p tasty-doc-guards --test readme_badge_parity
    ```
 4. schema 변경이 있었다면 `crates/tasty-plugin-protocol/CHANGELOG.md` 도 동일 처리. break/deprecation 분류는 [api-conventions](api-conventions.md) "안정성 정책".
-5. 공식 플러그인 잠금 파일(`official-plugins.lock.toml`)을 확인한다. 공식 플러그인 레포에 이번 릴리스에 넣을 새 릴리스가 있거나, 4번에서 protocol 버전을 올려 계약 호환 가드가 실패하면 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신) 절차로 갱신해 이 단계의 커밋에 넣는다. protocol 버전을 올린 경우는 그 버전으로 빌드한 플러그인 릴리스가 먼저 있어야 한다. 갱신 뒤 확인:
+5. 공식 플러그인 잠금 파일(`official-plugins.lock.toml`)을 확인한다. 잠금을 갱신하지 않을 때도 아래 두 명령을 돌린다. 둘째 명령은 develop 검사가 보지 않는 사본 트리 축(e)을 보는 릴리스 검사다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)). 공식 플러그인 레포에 이번 릴리스에 넣을 새 릴리스가 있거나, 4번에서 protocol 버전을 올렸거나, 아래 확인이 실패하면 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신) 절차로 갱신해 이 단계의 커밋에 넣고 다시 돌린다. protocol 버전을 올렸거나 포크 rev가 바뀐 경우는 그 상태로 빌드한 플러그인 릴리스가 먼저 있어야 한다. 릴리스 검사가 행과 포크 소스의 불일치로 실패하면 플러그인 릴리스를 요청하기 전에 계약 행부터 바로잡는다(같은 절의 "실패하면").
    ```bash
    cargo test -p tasty-doc-guards --test official_plugins_lock
+   bash scripts/release-epaint-check.sh
    ```
    잠금 파일을 갱신했으면 호스트 시험 픽스처도 다시 써서 같은 커밋에 넣는다([호스트 시험 픽스처](plugin-packaging.md#호스트-시험-픽스처)).
    ```bash
@@ -170,6 +171,7 @@ git tag -a vX.Y.Z -m vX.Y.Z "$SHA"   # 'v' 접두사 + Cargo.toml 버전과 정�
 for ref in main 'vX.Y.Z^{commit}' origin/release; do
   [ "$(git rev-parse "$ref")" = "$SHA" ] || echo "다름: $ref"
 done                                  # 출력이 없어야 push한다
+bash scripts/release-epaint-check.sh  # 실패하면 push하지 않는다
 git push --atomic origin main vX.Y.Z
 ```
 
@@ -177,7 +179,11 @@ git push --atomic origin main vX.Y.Z
 
 이 push 뒤에는 태그로 시작한 release.yml 실행이 끝날 때까지 `develop`·`release`·`main` 어느 브랜치에도 push 하지 않는다. 브랜치 push 의 CI 가 같은 self-hosted 러너를 먼저 잡으면 릴리스 빌드가 그만큼 늦게 시작한다. ARM64 빌드 잡은 브랜치 CI 에 없어([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)) Windows arm64 전용 러너 `tasty-win-arm64` 와 Linux ARM64 호스트 러너는 브랜치 CI 와 겹치지 않는다. 이 push 에 포함된 `main` push 도 브랜치 CI 를 시작하므로 태그 실행과 같은 러너를 나눠 쓴다. 두 실행이 겹칠 때의 지연은 미측정이다. 실행이 끝났는지는 `gh run list --workflow=release.yml --limit 1` 의 상태나 `gh run watch <run-id>` 로 확인한다.
 
-실행이 끝나면 `release`의 버전 커밋과 릴리스 버그 수정을 `develop`에 역병합한다. 이때 `release`와 `main`은 같은 커밋이다(§5의 fast-forward). `develop`이 앞서 있으면 merge 커밋이 된다.
+push 앞의 `bash scripts/release-epaint-check.sh`는 버전 커밋(`$SHA`로 옮긴 `main`)에서 도는 릴리스 검사다. 태그 실행의 `create-release`가 같은 검사로 draft 전에 멈추므로, 여기서 실패하면 push하지 않는다.
+
+태그 실행이 `create-release`에서 실패하면 브랜치와 태그는 이미 원격에 있고 draft는 없다. 태그를 옮기지 않는다. 이미 올라간 `release` 끝에서 원인을 고치고(잠금 갱신은 §1의 5번) patch 버전을 올린 새 버전 커밋을 만들어 새 태그로 이 절을 다시 한다. 아래 역병합과 [8. 사이트 게시](#8-사이트-게시), [9. 공식 플러그인 승격 요청](#9-공식-플러그인-승격-요청)은 배포가 성공한 뒤에만 한다.
+
+실행이 성공하면 `release`의 버전 커밋과 릴리스 버그 수정을 `develop`에 역병합한다. 이때 `release`와 `main`은 같은 커밋이다(§5의 fast-forward). `develop`이 앞서 있으면 merge 커밋이 된다.
 
 ```bash
 git switch develop
@@ -186,11 +192,11 @@ git merge release
 git push origin develop
 ```
 
-hotfix는 `main`에서 갈라 `main`에 반영하고, `main`에서 patch를 올린 버전 커밋에 태그를 붙여 `git push --atomic origin main vX.Y.Z`로 push한 뒤 `main`을 `release`와 `develop`에 역병합한다([hotfix](branching.md#hotfix)). 사이트 승격([8. 사이트 게시](#8-사이트-게시))은 `main`을 `release`에 역병합한 뒤에 한다. 그 전에 승격하면 tasty-page `release` 검사가 hotfix가 빠진 Tasty `release`와 대조된다.
+hotfix는 `main`에서 갈라 `main`에 반영하고, `main`에서 patch를 올린 버전 커밋에서 `bash scripts/release-epaint-check.sh`를 돌린 뒤 태그를 붙여 `git push --atomic origin main vX.Y.Z`로 push하고, 태그 실행이 성공하면 `main`을 `release`와 `develop`에 역병합한다([hotfix](branching.md#hotfix)). 사이트 승격([8. 사이트 게시](#8-사이트-게시))은 `main`을 `release`에 역병합한 뒤에 한다. 그 전에 승격하면 tasty-page `release` 검사가 hotfix가 빠진 Tasty `release`와 대조된다.
 
 ### 6. 워크플로 (release.yml)
 
-1. **create-release** — 태그 커밋이 `origin/main`의 조상인지 확인 → 버전 검증 → 릴리스 노트 생성([§4](#4-커밋--body-로-릴리스-노트를-만든다)의 `scripts/release-notes.sh`) → draft release 생성(body = 릴리스 노트). `main`에 반영하지 않은 커밋의 태그면 여기서 실패한다.
+1. **create-release** — 태그 커밋이 `origin/main`의 조상인지 확인 → 버전 검증 → 릴리스 검사(`scripts/release-epaint-check.sh`, [계약 호환 가드](plugin-packaging.md#계약-호환-가드)) → 릴리스 노트 생성([§4](#4-커밋--body-로-릴리스-노트를-만든다)의 `scripts/release-notes.sh`) → draft release 생성(body = 릴리스 노트). `main`에 반영하지 않은 커밋의 태그이거나 릴리스 검사가 실패하면 여기서 멈추고 draft를 만들지 않는다.
 2. **build-macos / build-windows / build-windows-arm64 / build-linux-x64 / build-linux-arm64** — 각 빌드 스크립트가 로컬 키를 준비해(Linux·macOS 는 `ensure-sign-key.sh`, Windows 는 `build-windows.ps1` 이 직접) 잠금 파일의 공식 플러그인 받기(GitHub Releases, SHA-256 대조) → 빌드(`--profile dist`) → 매니페스트 서명 → GUI 패키징 → 헤드리스 압축 파일(아래 "헤드리스 산출물") → 아티팩트 업로드. GitHub Secret 관여 없음(배경은 [plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유").
 3. **publish-release** — draft를 해제해 공개한다. 파일을 올리지 않는다. 사이트 게시는 [8. 사이트 게시](#8-사이트-게시)에서 한다.
 

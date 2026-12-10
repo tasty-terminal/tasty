@@ -46,6 +46,12 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "tests/",
         "게이트 출력이 아니라 순회의 경로 필터 — 리터럴이 레포 상대경로의 조각이고 짝이 될 상태가 없다",
     ),
+    // 아래 항목은 출력 검사가 아니라 워크플로 조건 문자열 검사다.
+    (
+        "tasty-doc-guards/tests/release_epaint_check_is_wired.rs",
+        "develop",
+        "게이트 출력이 아니라 워크플로 if 조건의 소스 프로브 — develop 분기가 조건에 없다는 것이 곧 지키려는 계약이다",
+    ),
 ];
 
 fn root() -> PathBuf {

@@ -1,15 +1,14 @@
 use super::*;
-use crate::official_plugins::{LOCK_FILE, parse_lock};
 use crate::repo_root;
 
 fn read(rel: &str) -> String {
     std::fs::read_to_string(repo_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-/// 실제 저장소의 lock → 행 → 포크 커밋의 객체 → 재현한 사본 트리 → 공식 플러그인 잠금 값.
-/// 통합 시험 `the_lock_matches_the_host_contract`는 macOS 단위 시험 명령에 들지 않으므로 여기서도 잇는다.
+/// 실제 저장소의 lock → 행 → 포크 커밋의 객체 → 재현한 사본 트리. 공식 플러그인 잠금 값과의 대조는
+/// 릴리스 검사(`official_plugins_lock`의 ignored 시험)가 한다.
 #[test]
-fn the_pinned_fork_matches_the_release_tree() {
+fn the_pinned_fork_matches_the_contract_row() {
     let cargo_lock = read("Cargo.lock");
     let row = select_row(&cargo_lock).unwrap_or_else(|e| panic!("{e}"));
     let problems = common_crate_problems(&cargo_lock);
@@ -17,8 +16,7 @@ fn the_pinned_fork_matches_the_release_tree() {
     let sha = fork_sha(row.source).unwrap_or_else(|e| panic!("{e}"));
     let fork = find_fork(&sha).unwrap_or_else(|e| panic!("{e}"));
     let tree = compare(&row, &fork).unwrap_or_else(|e| panic!("{e}"));
-    let lock = parse_lock(&read(LOCK_FILE)).unwrap_or_else(|e| panic!("{}", e.join("\n")));
-    release_link(&lock.release.epaint_patch_tree, &tree).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(tree, row.vendor_tree);
 }
 
 /// 메모리 포크. 경로는 저장소 루트 기준이다.
@@ -352,9 +350,9 @@ fn common_crates_must_keep_the_compared_values() {
 
 #[test]
 fn a_changed_release_tree_breaks_the_link() {
-    let lock = parse_lock(&read(LOCK_FILE)).unwrap();
-    assert!(release_link(&lock.release.epaint_patch_tree, ACTIVE.vendor_tree).is_ok());
-    let e = release_link(&"0".repeat(40), ACTIVE.vendor_tree).unwrap_err();
+    let tree = "37251c43b1d13d12fb6d4c81f3589ace67a0ac12";
+    assert!(release_link(tree, tree).is_ok());
+    let e = release_link(&"0".repeat(40), tree).unwrap_err();
     assert!(e.contains("epaint_patch_tree"), "{e}");
 }
 

@@ -13,7 +13,7 @@ jobs:
   create-release:
     if: github.event_name == 'push'
     runs-on: [self-hosted, Linux, X64]
-    # 실측 최대 0.2분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 0.2분(릴리스 검사 스텝 전) + 그 스텝의 대리값 0.14분, × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -43,6 +43,19 @@ jobs:
             exit 1
           fi
           echo "version=$TAG_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Setup PATH
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # 릴리스 검사: 공식 플러그인 잠금의 사본 트리와 계약 행, 그 행과 포크 epaint 소스를 이 태그 커밋에서 대조한다.
+      # develop 검사는 잠금과 행을 대조하지 않으므로 여기서 실패하면 draft를 만들지 않는다.
+      # 기준: docs/dev-guide/plugin-packaging.md#계약-호환-가드
+      - name: Verify the official plugin lock against the epaint contract row
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/release-epaint-check.sh
 
       # 태그 커밋 본문에서 트레일러를 빼고 코드 표기 밖의 <, >, & 를 엔터티로 바꾼다.
       - name: Extract changelog from tag commit

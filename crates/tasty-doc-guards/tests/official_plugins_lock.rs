@@ -4,7 +4,10 @@
 //!    sha256·파일 이름·URL 형태가 맞다.
 //! 2. 계약 호환: 잠금 파일이 가리키는 릴리스가 빌드에 쓴 계약 값이 현재 tasty와 같다.
 //!    (a) host_api_version, (b) protocol 크레이트 버전, (c) manifest_version,
-//!    (d) Cargo.lock의 epaint 버전, (e) Cargo.lock epaint 출처로 고른 계약 행의 사본 트리 id(`epaint_fork`).
+//!    (d) Cargo.lock의 epaint 버전. (e) Cargo.lock epaint 출처로 고른 계약 행의 사본 트리 id(`epaint_fork`)는
+//!    릴리스 검사만 본다: `the_release_fork_and_lock_match_the_contract_row`는 `#[ignore]`라 일반 실행에서
+//!    빠지고 `scripts/release-epaint-check.sh`가 고른다(포크 rev를 올린 커밋부터 그 rev로 빌드한 플러그인
+//!    릴리스로 잠금을 올릴 때까지 develop에서는 둘이 다를 수 있다).
 //! 3. 집합: 호스트 `BUILTINS`의 id 집합은 잠금 파일 전체 id 집합과 같고, `OFFICIAL_PLUGIN_IDS`는
 //!    잠금 파일의 id를 모두 포함한다(번들하지 않고 따로 설치하는 공식 id가 더 있을 수 있다).
 //! 4. 배포 집합: 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)는
@@ -22,6 +25,7 @@
 
 use std::collections::BTreeSet;
 
+use tasty_doc_guards::epaint_fork;
 #[cfg(unix)]
 use tasty_doc_guards::floored_walk::{CountedOn, Floor, Pick, walk_dirs_with_floor};
 use tasty_doc_guards::official_plugins::{
@@ -648,6 +652,29 @@ fn the_lock_matches_the_host_contract() {
         lock.release.tasty_rev,
         mismatches.join("\n  ")
     );
+}
+
+/// 릴리스 검사. 태그의 `create-release`가 draft를 만들기 전에 같은 SHA에서 돈다. 계약 행이 포크 커밋의
+/// epaint 소스와 맞는지(develop의 `epaint_fork` 대조와 같은 함수)를 다시 보고, 공식 플러그인 잠금의
+/// 사본 트리가 그 행의 트리인지 본다.
+#[test]
+#[ignore = "release check: scripts/release-epaint-check.sh"]
+fn the_release_fork_and_lock_match_the_contract_row() {
+    let cargo_lock = std::fs::read_to_string(repo_root().join("Cargo.lock"))
+        .unwrap_or_else(|e| panic!("Cargo.lock를 읽지 못했다: {e}"));
+    let row = epaint_fork::select_row(&cargo_lock).unwrap_or_else(|e| panic!("{e}"));
+    let problems = epaint_fork::common_crate_problems(&cargo_lock);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+    let sha = epaint_fork::fork_sha(row.source).unwrap_or_else(|e| panic!("{e}"));
+    let fork = epaint_fork::find_fork(&sha).unwrap_or_else(|e| panic!("{e}"));
+    let tree = epaint_fork::compare(&row, &fork).unwrap_or_else(|e| panic!("{e}"));
+    let lock = lock();
+    epaint_fork::release_link(&lock.release.epaint_patch_tree, &tree).unwrap_or_else(|e| {
+        panic!(
+            "잠금 파일의 릴리스 {} {}(tasty_rev {})는 현재 tasty와 사본 트리가 다르다:\n  {e}\n{REFRESH_HINT}",
+            lock.release.repository, lock.release.tag, lock.release.tasty_rev
+        )
+    });
 }
 
 #[test]

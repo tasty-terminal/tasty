@@ -98,7 +98,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
      --tsv <임시 폴더>/plugins-linux-arm64.tsv --out official-plugins.lock.toml
    ```
 
-3. `cargo test -p tasty-doc-guards --test official_plugins_lock`로 완비·계약·집합 가드를 확인한다.
+3. `cargo test -p tasty-doc-guards --test official_plugins_lock`로 완비·계약 (a)~(d)·집합 가드를, `bash scripts/release-epaint-check.sh`로 (e)축을 확인한다([계약 호환 가드](#계약-호환-가드)).
 4. 한 플랫폼 이상에서 `scripts/fetch-official-plugins.sh --platform <p> --out <임시 폴더> --all`로 실제로 받아 본다.
 5. 호스트 시험 픽스처를 새 산출물로 다시 쓰고 확인한다. 잠금 파일과 바뀐 픽스처를 같은 커밋에 넣는다([호스트 시험 픽스처](#호스트-시험-픽스처)).
 
@@ -109,7 +109,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 ### 계약 호환 가드
 
-본체와 공식 플러그인은 다른 커밋에서 빌드된다. 잠금 파일이 가리키는 플러그인은 그 릴리스의 `tasty_rev`에서 빌드됐으므로, 지금 tasty와 계약이 맞는지 doc-guards `official_plugins_lock`이 확인한다. 다르면 "공식 플러그인 레포의 새 릴리스로 잠금 파일을 갱신해야 한다"로 실패한다.
+본체와 공식 플러그인은 다른 커밋에서 빌드된다. 잠금 파일이 가리키는 플러그인은 그 릴리스의 `tasty_rev`에서 빌드됐으므로, 지금 tasty와 계약이 맞는지 doc-guards `official_plugins_lock`이 확인한다. 다르면 "공식 플러그인 레포의 새 릴리스로 잠금 파일을 갱신해야 한다"로 실패한다. develop의 doc-guards는 (a)~(d)축을 본다. (e)축은 릴리스 검사만 본다(아래 "릴리스 검사").
 
 | 축 | 잠금 파일 | 현재 tasty |
 |---|---|---|
@@ -117,9 +117,19 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 | (b) | `protocol_version` | `crates/tasty-plugin-protocol/Cargo.toml` version |
 | (c) | `manifest_version` | `types.rs` `MANIFEST_VERSION` |
 | (d) | `epaint_version` | `Cargo.lock`의 epaint |
-| (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`) |
+| (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`). 릴리스 검사만 본다 |
 
-(e)축의 사정: 잠금 릴리스는 이 저장소에 있던 epaint 사본(트리 `37251c43…`)으로 빌드됐고, 본체는 지금 같은 패치를 담은 egui 포크 커밋에서 epaint를 받는다([의존성 이슈](dep-issues.md)). 계약 행은 그 포크 출처 하나를 사본 트리에 잇는다. 행이 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_release_tree`가 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 사본과 비교하고 빌드 입력과 잠금 값까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
+(e)축의 사정: 계약 행은 `Cargo.lock`의 epaint 포크 출처 하나를 그 포크 epaint 소스의 사본 트리 id에 잇는다([의존성 이슈](dep-issues.md)). 지금 잠금 릴리스는 이 저장소에 있던 epaint 사본(트리 `37251c43…`)으로 빌드됐다. 행이 포크와 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_contract_row`가 develop에서 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 표지를 되돌린 뒤 행의 목록과 비교하고 빌드 입력까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
+
+포크 rev를 올린 커밋부터 그 rev로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`(그 릴리스가 빌드에 쓴 트리)와 행의 트리가 다르다. 그 구간에도 develop이 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다.
+
+릴리스 검사: `bash scripts/release-epaint-check.sh`. 먼저 `cargo fetch --locked`로 포크 Git 객체를 준비하고(실패하면 그 사유로 끝난다), `official_plugins_lock`의 ignored 시험 `the_release_fork_and_lock_match_the_contract_row`를 그 이름으로 골라 돌리고, 그 시험이 정확히 한 번 통과해야 성공한다. 시험은 행과 포크 소스를 다시 대조하고 잠금의 `epaint_patch_tree`가 행의 트리인지 본다. 도는 곳:
+
+- 태그의 `release.yml` `create-release`가 draft를 만들기 전에 그 태그 커밋에서 돌린다. 실패하면 draft와 빌드·공개가 진행되지 않는다. 표준 릴리스와 hotfix 모두 태그 push로 이 잡을 지난다.
+- `doc-guards.yml`이 `release`·`main` push, 그 두 가지를 향한 PR, 그 두 ref의 수동 실행에서 미리 돌린다. 배포를 막지는 않는다.
+- [릴리스 절차](release.md) §1의 잠금 파일 확인과 §5의 push 직전에 손으로 돌린다.
+
+실패하면 출력의 원인부터 가른다. 포크 Git 객체를 찾지 못한 실패면 객체부터 준비한다(`cargo fetch --locked`, 또는 `TASTY_EPAINT_FORK_GIT`에 포크 clone). 객체가 있는데 행과 포크 소스가 실제로 다를 때만 계약 행과 목록을 바로잡아 그 대조가 통과하는 커밋을 만든다. 그 커밋을 넘겨 만든 플러그인 릴리스는 옛 트리를 기록하기 때문이다. 잠금의 트리만 다르면 그 커밋으로 핀을 옮긴 공식 플러그인 새 릴리스를 그 레포에 요청하고, 나오면 [잠금 파일 갱신](#잠금-파일-갱신)으로 잠금과 픽스처를 올린 뒤 다시 돌린다.
 
 집합 두 가지는 doc-guards 통합 시험 `official_plugins_lock`이 본다. `builtins_are_the_locked_plugins`는 `BUILTINS`와 `OFFICIAL_PLUGIN_IDS`를 잠금 파일의 id 집합과 대조한다. 번들 목록은 잠금 파일에 맞추고, 공식 id 목록은 잠금 파일에 없는 id를 더 가질 수 있다. `the_package_scripts_fetch_only_bundled_entries_and_dev_staging_fetches_all`과 `the_windows_package_fetches_only_bundled_entries`는 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)가 `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true`만 받고, 개발 번들(`scripts/stage-dev-plugins.sh` 기본 경로)은 `--all`로 전부 받는지 호출 옵션을 본다. 잠금 항목과 매니페스트의 `bundle`이 같은지는 픽스처 가드가 본다([호스트 시험 픽스처](#호스트-시험-픽스처)). 받은 매니페스트는 받기 스크립트가 현재 검증기로 읽고, 배포 패키징 호출은 최소 Tasty 버전도 본다([받기 스크립트](#받기-스크립트)). 이 검사는 "이 판이 잠금된 플러그인을 받아들이는가"만 본다. 공개된 옛 Tasty가 새 플러그인을 읽는지는 보지 않는다. 그 안내는 플러그인 쪽 `min_tasty_version`이 키를 아는 판부터 한다.
 
