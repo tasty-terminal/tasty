@@ -95,7 +95,8 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
     ("open_tutorial", KeybindingsSubTab::General, None),
     ("open_file_picker", KeybindingsSubTab::General, None),
     ("toggle_command_palette", KeybindingsSubTab::General, None),
-    ("toggle_sidebar", KeybindingsSubTab::General, None),
+    ("toggle_left_sidebar", KeybindingsSubTab::General, None),
+    ("toggle_right_sidebar", KeybindingsSubTab::General, None),
     ("toggle_top_bar", KeybindingsSubTab::General, None),
     ("toggle_bottom_bar", KeybindingsSubTab::General, None),
     (

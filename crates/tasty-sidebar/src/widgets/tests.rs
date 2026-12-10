@@ -511,6 +511,28 @@ fn a_bay_shorter_than_its_fixed_widgets_scrolls_to_the_last_one() {
     );
 }
 
+/// 넘쳐 스크롤하는 사이드바의 스크롤 트랙(창 가장자리 쪽 세로 스크롤바) 위 포인터는 가로 바 트랙처럼 위젯 우선권을
+/// 남겨 창이 리사이즈 누름을 양보한다. 넘치지 않는 사이드바의 같은 자리는 빈 바탕이라 남기지 않는다.
+#[test]
+fn the_scroll_track_of_an_overflowing_sidebar_takes_resize_priority() {
+    let theme = theme(1.0);
+    let ctx = context(&theme);
+    let kb = tasty_settings::KeybindingSettings::default();
+    let list = workspaces(3);
+    let props = props(&theme, &kb, &list, &NO_UNREAD, None);
+    let hover = |height: f32, pos: egui::Pos2| {
+        drop(frame(&ctx, &props, height, moved(pos)));
+        frame(&ctx, &props, height, moved(pos)).resize_priority_hovered
+    };
+    // 스크롤바는 사이드바 오른쪽 끝에 선다. 그 안쪽 1px의 세로 가운데.
+    let track = |height: f32| egui::pos2(WIDTH - 1.0, height / 2.0);
+    drop(frame(&ctx, &props, SHORT, Vec::new()));
+    assert!(hover(SHORT, track(SHORT)));
+    const TALL: f32 = 600.0;
+    drop(frame(&ctx, &props, TALL, Vec::new()));
+    assert!(!hover(TALL, egui::pos2(WIDTH - 1.0, 300.0)));
+}
+
 #[test]
 fn the_list_keeps_its_scroll_position_across_an_overflow() {
     let theme = theme(1.0);

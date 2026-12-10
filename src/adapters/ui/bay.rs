@@ -3,29 +3,28 @@
 use tasty_bay_layout::{Bay, BayCorners, BayLayout, BaySide, CornerOwner, solve};
 
 use crate::model::{LogicalPx, PhysicalPx, PhysicalRect};
-use crate::settings::{BarsSettings, Settings};
+use crate::settings::Settings;
 
 /// 메인 창의 최소 크기(논리 px). 첫 창과 새 창이 같은 값을 쓴다. 좌·우에 wide 사이드바를 함께 두어도 가운데가
 /// 남는 크기다(시험 `the_minimum_window_keeps_a_center_between_two_wide_sidebars`).
 pub(crate) const MIN_WINDOW_SIZE: (u32, u32) = (640, 480);
 
-/// 사이드바를 세울 변: 켜진(`on`) 좌·우 중 왼쪽이 먼저다. 둘 다 꺼졌으면 `None`이다.
-///
-/// 두 사이드바를 함께 세우기 전의 한 사이드바 배치다.
-pub(crate) fn sidebar_bay_side(bars: &BarsSettings) -> Option<BaySide> {
-    if bars.left.on {
-        Some(BaySide::Left)
-    } else if bars.right.on {
-        Some(BaySide::Right)
-    } else {
-        None
+/// 사이드바가 설 수 있는 변. 사이드바마다 둔 창 상태 배열(`MainViewState::sidebar_visible` 등)의 순서이기도 하다.
+pub(crate) const SIDEBAR_SIDES: [BaySide; 2] = [BaySide::Left, BaySide::Right];
+
+/// `side` 사이드바의 창 상태 배열 자리: 왼쪽 0, 오른쪽 1. 상·하 변은 사이드바가 아니다.
+pub(crate) fn sidebar_slot(side: BaySide) -> usize {
+    match side {
+        BaySide::Right => 1,
+        _ => 0,
     }
 }
 
 /// 창 상태가 정하는 바마다의 보임. 꺼진 바(`on` 거짓)는 이 값과 무관하게 배치에 없다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BarsShown {
-    pub(crate) sidebar: bool,
+    pub(crate) left: bool,
+    pub(crate) right: bool,
     pub(crate) top: bool,
     pub(crate) bottom: bool,
 }
@@ -33,7 +32,8 @@ pub(crate) struct BarsShown {
 impl BarsShown {
     /// 새 창과 부팅의 시작 값: 모두 보임.
     pub(crate) const ALL: Self = Self {
-        sidebar: true,
+        left: true,
+        right: true,
         top: true,
         bottom: true,
     };
@@ -51,27 +51,27 @@ pub(crate) fn band_thickness(settings: &Settings) -> LogicalPx {
     .band_height()
 }
 
-/// 사이드바의 숨김 상태와 설정에서 메인 창의 배치를 만든다. 상·하 바는 보임으로 둔다(시험·부팅용 단축).
-pub(crate) fn main_layout(sidebar_visible: bool, settings: &Settings) -> BayLayout {
+/// 두 사이드바에 같은 보임을 주어 메인 창의 배치를 만든다. 상·하 바는 보임으로 둔다(시험·부팅용 단축).
+pub(crate) fn main_layout(sidebars_visible: bool, settings: &Settings) -> BayLayout {
     main_layout_shown(
         BarsShown {
-            sidebar: sidebar_visible,
+            left: sidebars_visible,
+            right: sidebars_visible,
             ..BarsShown::ALL
         },
         settings,
     )
 }
 
-/// 바마다의 보임과 설정에서 메인 창의 배치를 만든다. 사이드바는 [`sidebar_bay_side`] 변의 Bay이고 두께는 그 변의
+/// 바마다의 보임과 설정에서 메인 창의 배치를 만든다. 사이드바는 켜진(`on`) 좌·우 변마다의 Bay이고 두께는 그 변의
 /// 폭 단계 px(UI 배율과 무관)다. 상·하 바는 켜졌을 때(`on`)만 Bay가 있고 두께는 [`band_thickness`]다. 모서리는
 /// `[bars.corners]`에서 옮긴다.
 pub(crate) fn main_layout_shown(shown: BarsShown, settings: &Settings) -> BayLayout {
     let bars = &settings.bars;
-    let sidebar = sidebar_bay_side(bars);
-    let bay = |bar: &crate::settings::BarSettings| {
-        Some(Bay {
+    let sidebar = |bar: &crate::settings::BarSettings, visible: bool| {
+        bar.on.then(|| Bay {
             thickness: bar.width_px(),
-            hidden: !shown.sidebar,
+            hidden: !visible,
         })
     };
     let band = |on: bool, visible: bool| {
@@ -88,7 +88,9 @@ pub(crate) fn main_layout_shown(shown: BarsShown, settings: &Settings) -> BayLay
         }
     };
     let [top_left, top_right, bottom_left, bottom_right] = bars.corners.held_by_bands();
-    let mut layout = BayLayout {
+    BayLayout {
+        left: sidebar(&bars.left, shown.left),
+        right: sidebar(&bars.right, shown.right),
         top: band(bars.top.on, shown.top),
         bottom: band(bars.bottom.on, shown.bottom),
         corners: BayCorners {
@@ -97,14 +99,7 @@ pub(crate) fn main_layout_shown(shown: BarsShown, settings: &Settings) -> BayLay
             bottom_left: owner(bottom_left),
             bottom_right: owner(bottom_right),
         },
-        ..BayLayout::default()
-    };
-    match sidebar {
-        Some(BaySide::Left) => layout.left = bay(&bars.left),
-        Some(BaySide::Right) => layout.right = bay(&bars.right),
-        _ => {}
     }
-    layout
 }
 
 /// 부팅은 사이드바를 보이는 상태로 시작한다. 첫 터미널 격자를 이 배치로 계산한다.
@@ -112,26 +107,30 @@ pub(crate) fn boot_layout(settings: &Settings) -> BayLayout {
     main_layout(true, settings)
 }
 
-/// 이 배치에서 사이드바가 선 변. 사이드바 Bay가 없으면 `None`이다.
-pub(crate) fn sidebar_side(layout: &BayLayout) -> Option<BaySide> {
-    [BaySide::Left, BaySide::Right]
+/// 이 배치에서 사이드바가 선 변들(왼쪽, 오른쪽 순). 꺼진 사이드바는 Bay가 없어 빠진다.
+pub(crate) fn sidebar_sides(layout: &BayLayout) -> impl Iterator<Item = BaySide> + '_ {
+    SIDEBAR_SIDES
         .into_iter()
-        .find(|side| layout.bay(*side).is_some())
+        .filter(|side| layout.bay(*side).is_some())
 }
 
-/// 이 배치에서 사이드바가 보이는지. 한 프레임의 사이드바·다시 여는 탭·작업 영역은 프레임 앞에서 확정한 이 배치를
-/// 함께 읽는다. 프레임 중에 바뀐 `sidebar_visible`은 다음 프레임 배치부터 반영된다.
-pub(crate) fn sidebar_shown(layout: &BayLayout) -> bool {
-    sidebar_side(layout)
-        .and_then(|side| layout.bay(side))
-        .is_some_and(|bay| !bay.hidden)
+/// 이 배치에서 사이드바가 선 첫 변(왼쪽이 먼저). 사이드바가 하나인 시험이 읽는다.
+#[cfg(test)]
+pub(crate) fn sidebar_side(layout: &BayLayout) -> Option<BaySide> {
+    sidebar_sides(layout).next()
 }
 
-/// 사이드바가 차지하는 논리 폭. 숨겼으면 0이다. 창 폭에 맞춰 줄어든 값이 아니라 배치에 적힌 값이다.
+/// 이 배치에서 `side` 사이드바가 보이는지. 한 프레임의 사이드바·다시 여는 탭·작업 영역은 프레임 앞에서 확정한 이
+/// 배치를 함께 읽는다. 프레임 중에 바뀐 `sidebar_visible`은 다음 프레임 배치부터 반영된다.
+pub(crate) fn sidebar_shown(layout: &BayLayout, side: BaySide) -> bool {
+    layout.is_shown(side)
+}
+
+/// `side` 사이드바가 차지하는 논리 폭. 없거나 숨겼으면 0이다. 창 폭에 맞춰 줄어든 값이 아니라 배치에 적힌 값이다.
 /// 디버그 정보(debug 빌드)와 시험만 읽는다.
 #[cfg(any(test, debug_assertions))]
-pub(crate) fn sidebar_width(layout: &BayLayout) -> LogicalPx {
-    sidebar_side(layout).map_or(LogicalPx(0.0), |side| layout.shown_thickness(side))
+pub(crate) fn sidebar_width(layout: &BayLayout, side: BaySide) -> LogicalPx {
+    layout.shown_thickness(side)
 }
 
 /// 타이틀바 아래에서 Bay가 차지하고 남은 영역에서 상태바를 뺀 작업 영역.
@@ -199,26 +198,27 @@ pub(crate) fn bay_rect(
 
 /// 시험에서 바 설정 하나만 바꾼 설정을 만든다.
 #[cfg(test)]
-pub(crate) fn with_bars(bars: &BarsSettings) -> Settings {
+pub(crate) fn with_bars(bars: &crate::settings::BarsSettings) -> Settings {
     Settings {
         bars: bars.clone(),
         ..Settings::default()
     }
 }
 
-/// 사이드바와 작업 영역이 만나는 x(egui 논리 좌표). 사이드바가 보이지 않으면 `None`이다. 구분선이 이 경계에
-/// 서므로 egui 패널의 사각형이 아니라 작업 영역과 같은 `solve` 결과에서 읽는다.
+/// `side` 사이드바와 작업 영역이 만나는 x(egui 논리 좌표). 그 사이드바가 보이지 않으면 `None`이다. 구분선이 이
+/// 경계에 서므로 egui 패널의 사각형이 아니라 작업 영역과 같은 `solve` 결과에서 읽는다.
 #[cfg(test)]
 pub(crate) fn sidebar_edge_x(
     screen: egui::Rect,
     layout: &BayLayout,
+    side: BaySide,
     scale_factor: f32,
 ) -> Option<f32> {
-    if !sidebar_shown(layout) {
+    if !sidebar_shown(layout, side) {
         return None;
     }
     let center = reopen_area(screen, layout, PhysicalPx(0.0), scale_factor);
-    Some(match sidebar_side(layout)? {
+    Some(match side {
         BaySide::Right => center.right(),
         _ => center.left(),
     })
@@ -244,6 +244,7 @@ pub(crate) fn boot_area(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::BarsSettings;
 
     fn px(value: f32) -> PhysicalPx {
         PhysicalPx(value)
@@ -334,11 +335,11 @@ mod tests {
         let full = bars.left.width_px();
 
         let shown = main_layout(true, &with_bars(&bars));
-        assert_eq!(sidebar_width(&shown), full);
+        assert_eq!(sidebar_width(&shown, BaySide::Left), full);
 
         // 숨기면 자리를 차지하지 않는다. 두 상태 말고 다른 폭은 없다.
         let hidden = main_layout(false, &with_bars(&bars));
-        assert_eq!(sidebar_width(&hidden), LogicalPx(0.0));
+        assert_eq!(sidebar_width(&hidden, BaySide::Left), LogicalPx(0.0));
         let r = work_area(px(800.0), px(600.0), &hidden, px(0.0), px(0.0), 1.0);
         assert_eq!(xywh(r), (0.0, 0.0, 800.0, 600.0));
 
@@ -359,7 +360,11 @@ mod tests {
                 let mut bars = BarsSettings::default();
                 bars.left.width = step.to_string();
                 let layout = main_layout(true, &with_bars(&bars));
-                assert_eq!(sidebar_width(&layout), LogicalPx(width), "{scale} {step}");
+                assert_eq!(
+                    sidebar_width(&layout, BaySide::Left),
+                    LogicalPx(width),
+                    "{scale} {step}"
+                );
             }
             assert_eq!(
                 theme.item_height_interactive,
@@ -371,7 +376,7 @@ mod tests {
         let mut bars = BarsSettings::default();
         bars.left.width = "huge".to_string();
         assert_eq!(
-            sidebar_width(&main_layout(true, &with_bars(&bars))),
+            sidebar_width(&main_layout(true, &with_bars(&bars)), BaySide::Left),
             LogicalPx(212.0)
         );
     }
@@ -383,35 +388,67 @@ mod tests {
         bars
     }
 
-    /// 사이드바는 켜진 변의 Bay 하나이고(둘 다 켜졌으면 왼쪽) 폭은 그 변의 단계다. 다른 변은 비어 있다. 둘 다
-    /// 꺼졌으면 사이드바 Bay가 없다.
+    /// 켜진(`on`) 좌·우 변마다 사이드바 Bay가 서고 두께는 그 변의 폭 단계다. 보임은 변마다 따로이고, 꺼진 변은
+    /// 보임과 무관하게 Bay가 없다. 좌만·우만·둘 다·둘 다 꺼짐 × 좌·우 보임 조합을 모두 본다.
     #[test]
-    fn main_layout_puts_the_sidebar_on_its_edge() {
-        let mut bars = bars_on("right", "medium");
-        bars.left.width = "narrow".to_string();
-        bars.right.width = "wide".to_string();
-        let right = main_layout(true, &with_bars(&bars));
-        assert!(right.left.is_none() && right.top.is_none() && right.bottom.is_none());
-        assert_eq!(sidebar_side(&right), Some(BaySide::Right));
-        assert_eq!(sidebar_width(&right), LogicalPx(256.0));
-        assert!(sidebar_shown(&right));
-        let hidden = main_layout(false, &with_bars(&bars));
-        assert!(!sidebar_shown(&hidden));
-        assert_eq!(sidebar_width(&hidden), LogicalPx(0.0));
-        assert_eq!(sidebar_side(&hidden), Some(BaySide::Right));
-
-        bars.left.on = true;
-        let left = main_layout(true, &with_bars(&bars));
-        assert_eq!(sidebar_side(&left), Some(BaySide::Left));
-        assert_eq!(sidebar_width(&left), LogicalPx(176.0));
-        assert!(left.right.is_none());
-
-        bars.left.on = false;
-        bars.right.on = false;
-        let none = main_layout(true, &with_bars(&bars));
-        assert_eq!(sidebar_side(&none), None);
-        assert!(!sidebar_shown(&none));
-        assert_eq!(sidebar_width(&none), LogicalPx(0.0));
+    fn main_layout_stands_a_sidebar_on_each_edge_that_is_on() {
+        for (left_on, right_on) in [(true, false), (false, true), (true, true), (false, false)] {
+            let mut bars = bars_on("left", "medium");
+            bars.left.on = left_on;
+            bars.right.on = right_on;
+            bars.left.width = "narrow".to_string();
+            bars.right.width = "wide".to_string();
+            let settings = with_bars(&bars);
+            for left in [true, false] {
+                for right in [true, false] {
+                    let layout = main_layout_shown(
+                        BarsShown {
+                            left,
+                            right,
+                            ..BarsShown::ALL
+                        },
+                        &settings,
+                    );
+                    let case = format!("on {left_on} {right_on}, shown {left} {right}");
+                    assert!(layout.top.is_none() && layout.bottom.is_none(), "{case}");
+                    for (side, on, shown, width) in [
+                        (BaySide::Left, left_on, left, 176.0),
+                        (BaySide::Right, right_on, right, 256.0),
+                    ] {
+                        assert_eq!(
+                            layout.bay(side),
+                            on.then_some(Bay {
+                                thickness: LogicalPx(width),
+                                hidden: !shown,
+                            }),
+                            "{case} {side:?}"
+                        );
+                        assert_eq!(sidebar_shown(&layout, side), on && shown, "{case}");
+                        assert_eq!(
+                            sidebar_width(&layout, side),
+                            LogicalPx(if on && shown { width } else { 0.0 }),
+                            "{case}"
+                        );
+                    }
+                    let sides: Vec<BaySide> = sidebar_sides(&layout).collect();
+                    let expected: Vec<BaySide> =
+                        [(BaySide::Left, left_on), (BaySide::Right, right_on)]
+                            .into_iter()
+                            .filter_map(|(side, on)| on.then_some(side))
+                            .collect();
+                    assert_eq!(sides, expected, "{case}");
+                    // 가운데는 보이는 사이드바 둘을 함께 뺀다.
+                    let r = work_area(px(1280.0), px(720.0), &layout, px(0.0), px(0.0), 1.0);
+                    let left_px = if left_on && left { 176.0 } else { 0.0 };
+                    let right_px = if right_on && right { 256.0 } else { 0.0 };
+                    assert_eq!(
+                        xywh(r),
+                        (left_px, 0.0, 1280.0 - left_px - right_px, 720.0),
+                        "{case}"
+                    );
+                }
+            }
+        }
     }
 
     /// 오른쪽 사이드바의 작업 영역은 x 0에서 시작하고 폭은 창 폭에서 사이드바 폭을 뺀 값이다. 숨기면 창 전체다.
@@ -450,14 +487,32 @@ mod tests {
         );
     }
 
-    /// 구분선이 서는 경계는 `solve`의 사이드바·가운데 경계다(분수 배율에서도 작업 영역의 끝과 같다).
+    /// 구분선이 서는 경계는 `solve`의 사이드바·가운데 경계다(분수 배율에서도 작업 영역의 끝과 같다). 두 사이드바가
+    /// 함께 서면 왼쪽·오른쪽 경계가 각각 가운데 사각형의 왼쪽·오른쪽 끝이다.
     #[test]
     fn the_sidebar_edge_is_the_work_area_edge() {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 720.0));
         for scale in [1.0, 1.5] {
+            let mut both = bars_on("left", "medium");
+            both.right.on = true;
+            let layout = main_layout(true, &with_bars(&both));
+            let area = reopen_area(screen, &layout, px(0.0), scale);
+            assert_eq!(
+                sidebar_edge_x(screen, &layout, BaySide::Left, scale),
+                Some(area.left())
+            );
+            assert_eq!(
+                sidebar_edge_x(screen, &layout, BaySide::Right, scale),
+                Some(area.right())
+            );
             for side in ["left", "right"] {
+                let edge_side = if side == "right" {
+                    BaySide::Right
+                } else {
+                    BaySide::Left
+                };
                 let layout = main_layout(true, &with_bars(&bars_on(side, "medium")));
-                let edge = sidebar_edge_x(screen, &layout, scale).expect("shown");
+                let edge = sidebar_edge_x(screen, &layout, edge_side, scale).expect("shown");
                 let area = reopen_area(screen, &layout, px(0.0), scale);
                 let expected = if side == "right" {
                     area.right()
@@ -469,12 +524,12 @@ mod tests {
                 assert!((width - 212.0).abs() < 1.0, "{side} {scale}: {width}");
             }
             let hidden = main_layout(false, &with_bars(&bars_on("right", "medium")));
-            assert_eq!(sidebar_edge_x(screen, &hidden, scale), None);
+            assert_eq!(sidebar_edge_x(screen, &hidden, BaySide::Right, scale), None);
         }
     }
 
     /// 최소 창에서도 좌·우 wide 사이드바(256 + 256)가 줄지 않고 가운데가 128 남는다. 높이는 타이틀바·상태바를 뺀
-    /// 값이다. 지금 배치가 만드는 최악은 wide 사이드바 하나(가운데 384)다.
+    /// 값이다. 실제 설정으로 만든 네 변 배치(두 wide 사이드바와 상·하 바)도 가운데가 남는다.
     #[test]
     fn the_minimum_window_keeps_a_center_between_two_wide_sidebars() {
         let (w, h) = MIN_WINDOW_SIZE;
@@ -514,20 +569,29 @@ mod tests {
         let r = work_area(px(w), px(h), &four, px(36.0), px(24.0), 1.0);
         assert_eq!(r.height.value(), 344.0);
 
-        // 6단계에서 실제로 가능한 최악: wide 사이드바 하나와 상·하 바.
+        // 설정으로 만들 수 있는 최악: 좌·우 wide 사이드바와 배율 1.2의 상·하 바.
         let mut settings = with_bars(&bars_on("right", "wide"));
         settings.appearance.ui_scale = "large".to_string();
+        settings.bars.left.on = true;
         settings.bars.top.on = true;
         settings.bars.bottom.on = true;
-        let r = work_area(
-            px(w),
-            px(h),
-            &boot_layout(&settings),
-            px(36.0),
-            px(24.0),
-            1.0,
-        );
-        assert_eq!((r.width.value(), r.height.value()), (384.0, 344.0));
+        let layout = boot_layout(&settings);
+        assert!(layout.left.is_some() && layout.right.is_some());
+        let r = work_area(px(w), px(h), &layout, px(36.0), px(24.0), 1.0);
+        assert_eq!(xywh(r), (256.0, 36.0 + 38.0, 128.0, 344.0));
+    }
+
+    /// 두 사이드바 설정에서 첫 격자 영역은 켜진 두 사이드바를 함께 뺀다(첫 창·새 창의 첫 격자).
+    #[test]
+    fn boot_area_subtracts_both_sidebars_that_are_on() {
+        let mut bars = bars_on("left", "narrow");
+        bars.right.on = true;
+        bars.right.width = "wide".to_string();
+        let layout = boot_layout(&with_bars(&bars));
+        let r = boot_area(px(1280.0), px(800.0), &layout, 1.0);
+        assert_eq!(xywh(r), (176.0, 0.0, 1280.0 - 176.0 - 256.0, 800.0));
+        let r = boot_area(px(2560.0), px(1600.0), &layout, 2.0);
+        assert_eq!(xywh(r), (352.0, 0.0, 2560.0 - 352.0 - 512.0, 1600.0));
     }
 
     /// 상·하 바 두께는 UI 배율을 곱해 반올림한 밴드 높이(27·32·38)다. 켜진 바만 Bay가 있고, 숨김은 자리를 차지하지
@@ -545,9 +609,9 @@ mod tests {
                 for bottom in [true, false] {
                     let layout = main_layout_shown(
                         BarsShown {
-                            sidebar: true,
                             top,
                             bottom,
+                            ..BarsShown::ALL
                         },
                         &settings,
                     );
@@ -559,9 +623,9 @@ mod tests {
                         "{scale}"
                     );
                     assert_eq!(sidebar_side(&layout), Some(BaySide::Left));
-                    assert!(sidebar_shown(&layout));
+                    assert!(sidebar_shown(&layout, BaySide::Left));
                     assert_eq!(
-                        sidebar_width(&layout),
+                        sidebar_width(&layout, BaySide::Left),
                         settings.bars.left.width_px(),
                         "{scale}"
                     );

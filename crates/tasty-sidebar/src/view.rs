@@ -220,6 +220,8 @@ pub struct SidebarFullDrawResult {
     /// 이번 패스에 보이게 그린 알림 요약의 사각형. 요약이 없거나 스크롤로 가려졌으면 `None`이다. 단축키가 요약을
     /// 누른 것과 같은 자리에 팝업을 열도록 호출부가 적어 둔다.
     pub notifications: Option<egui::Rect>,
+    /// 이번 패스에 워크스페이스 위젯이 받은 자리. 위젯이 없으면 `None`이고, 고정 위젯이 자리를 다 차지하면 높이가 0이다.
+    pub workspaces: Option<egui::Rect>,
 }
 
 /// 위젯이 그리는 동안 모으는 결과.
@@ -229,6 +231,7 @@ pub(crate) struct DrawSink {
     pub(crate) resize_priority_hovered: bool,
     pub(crate) tooltips: Vec<egui::Rect>,
     pub(crate) notifications: Option<egui::Rect>,
+    pub(crate) workspaces: Option<egui::Rect>,
 }
 
 // 배율이 필요한 치수는 Theme에서 읽는다.
@@ -357,6 +360,7 @@ impl SidebarFullProps<'_> {
             tooltips: sink.tooltips,
             scrolls,
             notifications: sink.notifications,
+            workspaces: sink.workspaces,
         }
     }
 }

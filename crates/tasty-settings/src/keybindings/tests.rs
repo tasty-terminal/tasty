@@ -152,7 +152,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 76);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 77);
 }
 
 #[test]
@@ -898,21 +898,36 @@ fn every_combo_field_is_in_the_sot() {
 #[test]
 fn a_user_combo_beats_the_sidebar_default() {
     let mut kb = KeybindingSettings::preset_tasty();
-    assert_eq!(kb.toggle_sidebar, vec!["ctrl+shift+b".to_string()]);
+    assert_eq!(kb.toggle_left_sidebar, vec!["ctrl+shift+b".to_string()]);
     kb.new_tab = vec!["ctrl+shift+b".to_string()];
 
     let existing: HashSet<String> = ["new_tab".to_string()].into_iter().collect();
     kb.remove_conflicts_from_defaults(&existing);
 
     assert!(
-        kb.toggle_sidebar.is_empty(),
+        kb.toggle_left_sidebar.is_empty(),
         "사용자가 적은 ctrl+shift+b 가 이겨야 한다: {:?}",
-        kb.toggle_sidebar
+        kb.toggle_left_sidebar
     );
     assert_eq!(kb.new_tab, vec!["ctrl+shift+b".to_string()]);
 }
 
-/// 사이드바 숨김은 `toggle_sidebar` 하나다. 접기 단축키였던 ctrl+b·alt+b는 어느 프리셋에서도 앱 단축키가 아니다.
+/// 네 프리셋에서 `toggle_left_sidebar`는 옛 `toggle_sidebar`의 기본 키(`ctrl+shift+b`, mac `alt+shift+b`)를 잇고
+/// `toggle_right_sidebar`는 기본 키가 없다.
+#[test]
+fn the_left_sidebar_keeps_the_old_default_key_and_the_right_has_none() {
+    for (kb, combo) in [
+        (KeybindingSettings::preset_tasty(), "ctrl+shift+b"),
+        (KeybindingSettings::preset_mac(), "alt+shift+b"),
+        (KeybindingSettings::preset_windows(), "ctrl+shift+b"),
+        (KeybindingSettings::preset_linux(), "ctrl+shift+b"),
+    ] {
+        assert_eq!(kb.toggle_left_sidebar, vec![combo.to_string()]);
+        assert!(kb.toggle_right_sidebar.is_empty());
+    }
+}
+
+/// 사이드바 숨김은 사이드바마다의 명령이다. 접기 단축키였던 ctrl+b·alt+b는 어느 프리셋에서도 앱 단축키가 아니다.
 #[test]
 fn no_preset_binds_the_retired_collapse_combos() {
     for kb in [

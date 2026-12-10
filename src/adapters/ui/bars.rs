@@ -20,6 +20,19 @@ pub(crate) fn bar_name(side: BaySide) -> &'static str {
     tasty_sidebar::sidebar_bar_name(side)
 }
 
+/// 오른쪽 사이드바의 범위. 왼쪽 사이드바는 지금 값([`SidebarScope::MAIN`])을 그대로 쓰고, 오른쪽은 변을 넣은 새
+/// 값이다(결정 C8). 두 사이드바를 한 패스에 그려도 카드 hover·활성 행 추적·키캡 페이드·앵커가 섞이지 않는다.
+pub(crate) const RIGHT_SIDEBAR_SCOPE: SidebarScope = SidebarScope("main_right");
+
+/// 바 `side`를 그리는 범위. 오른쪽 사이드바만 [`RIGHT_SIDEBAR_SCOPE`]이고, 왼쪽 사이드바와 상·하 바는
+/// [`SidebarScope::MAIN`]이다(상·하 바의 앵커는 바 이름으로 나뉜다).
+pub(crate) fn bar_scope(side: BaySide) -> SidebarScope {
+    match side {
+        BaySide::Right => RIGHT_SIDEBAR_SCOPE,
+        _ => SidebarScope::MAIN,
+    }
+}
+
 /// Bay 변을 설정의 변으로.
 pub(crate) fn edge_of(side: BaySide) -> BarEdge {
     match side {
@@ -237,22 +250,25 @@ pub(crate) enum CollapseSource {
     Item { n: i32, index: usize },
 }
 
-/// 튜토리얼이 가리킬 앵커 자리. 이번 패스에 그린 후보 중 변 순서(사이드바 → 위 → 아래)로, 같은 바 안에서는 목록
-/// 순서로 첫 보이는 후보다(결정 C5).
+/// 튜토리얼이 가리킬 앵커 자리. 이번 패스에 그린 후보 중 변 순서(왼쪽 사이드바 → 오른쪽 사이드바 → 위 → 아래)로,
+/// 같은 바 안에서는 목록 순서로 첫 보이는 후보다(결정 C5).
 pub(crate) fn tutorial_anchor(
     ctx: &egui::Context,
     settings: &Settings,
     anchor: SidebarAnchor,
 ) -> Option<egui::Rect> {
-    anchor.rect(ctx).or_else(|| {
-        [BaySide::Top, BaySide::Bottom]
-            .into_iter()
-            .find_map(|side| {
-                (0..bar_widgets(settings, side).len()).find_map(|widget| {
-                    anchor.bar_rect(ctx, SidebarScope::MAIN, bar_name(side), widget)
+    crate::adapters::ui::bay::SIDEBAR_SIDES
+        .into_iter()
+        .find_map(|side| anchor.rect_in(ctx, bar_scope(side)))
+        .or_else(|| {
+            [BaySide::Top, BaySide::Bottom]
+                .into_iter()
+                .find_map(|side| {
+                    (0..bar_widgets(settings, side).len()).find_map(|widget| {
+                        anchor.bar_rect(ctx, bar_scope(side), bar_name(side), widget)
+                    })
                 })
-            })
-    })
+        })
 }
 
 /// 보이는 상단바·하단바를 각각 그린다.

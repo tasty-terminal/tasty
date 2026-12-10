@@ -214,6 +214,8 @@ pub struct WsDragState {
     pub(crate) ws_idx: usize,
     /// Current mouse y in logical pixels (for insert position calculation).
     pub(crate) current_y: f32,
+    /// 드래그를 시작한 사이드바의 변. 그 변의 워크스페이스 위젯만 드래그를 받는다.
+    pub(crate) side: tasty_bay_layout::BaySide,
 }
 
 impl DialogState {

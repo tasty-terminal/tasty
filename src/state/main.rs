@@ -51,35 +51,38 @@ pub struct MainViewState {
     /// 프레임 사이의 입력 처리는 직전 프레임의 값을 읽는다.
     #[cfg(feature = "gui")]
     pub(crate) bay_layout: tasty_bay_layout::BayLayout,
-    /// 사이드바가 보이는지. 숨기면 자리를 차지하지 않고 작업 영역 변에 다시 여는 탭만 남는다.
+    /// 왼쪽(0)·오른쪽(1) 사이드바가 보이는지(창마다, 저장하지 않음). 숨기면 자리를 차지하지 않고 작업 영역 변에
+    /// 다시 여는 탭만 남는다. 꺼진 사이드바(`on` 거짓)는 이 값과 무관하게 배치에 없다. 자리는
+    /// `adapters::ui::bay::sidebar_slot`이 정한다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_visible: bool,
+    pub(crate) sidebar_visible: [bool; 2],
     /// 상단바·하단바가 보이는지(창마다, 저장하지 않음). 꺼진 바(`on` 거짓)는 이 값과 무관하게 배치에 없다.
     #[cfg(feature = "gui")]
     pub(crate) top_bar_visible: bool,
     #[cfg(feature = "gui")]
     pub(crate) bottom_bar_visible: bool,
-    /// 지금 설정에서 사이드바 접기 버튼의 원천(머리 행 버튼 또는 첫 Collapse 항목). 없으면 사이드바 다시 여는 탭은
-    /// 기본 자리에 선다. 프레임 앞 배치 확정(`settle_bay_layout`)이 정하고, 원천이 바뀌면 `sidebar_reopen_along`을 버린다.
+    /// 지금 설정에서 왼쪽(0)·오른쪽(1) 사이드바 접기 버튼의 원천(머리 행 버튼 또는 첫 Collapse 항목). 없으면 그
+    /// 사이드바의 다시 여는 탭은 기본 자리에 선다. 프레임 앞 배치 확정(`settle_bay_layout`)이 정하고, 원천이 바뀌면 그
+    /// 사이드바의 `sidebar_reopen_along`을 버린다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_collapse_source: Option<crate::adapters::ui::bars::CollapseSource>,
+    pub(crate) sidebar_collapse_source: [Option<crate::adapters::ui::bars::CollapseSource>; 2],
     /// 직전 패스에 상단바(0)·하단바(1)의 다시 여는 탭을 보이게 그린 사각형.
     #[cfg(feature = "gui")]
     pub(crate) bar_reopen_shown: [Option<egui::Rect>; 2],
     /// 직전 패스에 상단바(0)·하단바(1) 탭의 보이는 툴팁 사각형.
     #[cfg(feature = "gui")]
     pub(crate) bar_reopen_tips: [Option<egui::Rect>; 2],
-    /// 다시 여는 탭의 세로 자리. 사이드바를 마지막으로 그린 프레임의 접기 버튼 위 끝을 작업 영역 위 끝에서 잰
-    /// 논리 px다. 사이드바를 그린 적이 없으면 `None`이다.
+    /// 왼쪽(0)·오른쪽(1) 사이드바 다시 여는 탭의 세로 자리. 그 사이드바를 마지막으로 그린 패스에서 접기 버튼이
+    /// 일부라도 보였을 때 버튼(클립 전) 위 끝을 타이틀바 아래 끝에서 잰 논리 px다. 그런 패스가 없었으면 `None`이다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_reopen_along: Option<f32>,
-    /// 직전 패스에 다시 여는 탭을 보이게 그린 사각형(egui 논리 좌표). 그리지 않았거나 egui가 처음 크기를 재느라
-    /// 보이지 않게 그린 패스에는 `None`이다. 창 입력(리사이즈 양보)과 WebView 구멍이 이 값을 읽는다.
+    pub(crate) sidebar_reopen_along: [Option<f32>; 2],
+    /// 직전 패스에 왼쪽(0)·오른쪽(1) 사이드바의 다시 여는 탭을 보이게 그린 사각형(egui 논리 좌표). 그리지 않았거나
+    /// egui가 처음 크기를 재느라 보이지 않게 그린 패스에는 `None`이다. 창 입력(리사이즈 양보)과 WebView 구멍이 읽는다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_reopen_shown: Option<egui::Rect>,
-    /// 직전 패스에 보인 다시 여는 탭 툴팁의 사각형(egui 논리 좌표). WebView 구멍이 탭과 함께 읽는다.
+    pub(crate) sidebar_reopen_shown: [Option<egui::Rect>; 2],
+    /// 직전 패스에 보인 왼쪽(0)·오른쪽(1) 사이드바 탭 툴팁의 사각형(egui 논리 좌표). WebView 구멍이 탭과 함께 읽는다.
     #[cfg(feature = "gui")]
-    pub(crate) sidebar_reopen_tip: Option<egui::Rect>,
+    pub(crate) sidebar_reopen_tip: [Option<egui::Rect>; 2],
     /// 직전 패스에 사이드바가 작업 영역 쪽으로 띄워 실제로 보인 툴팁의 사각형(egui 논리 좌표). 사이드바를 그리지
     /// 않은 패스에는 비어 있다. WebView 구멍이 다시 여는 탭과 함께 읽는다.
     #[cfg(feature = "gui")]

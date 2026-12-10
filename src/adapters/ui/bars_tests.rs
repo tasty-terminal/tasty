@@ -100,8 +100,11 @@ fn the_head_collapse_button_gives_way_to_a_collapse_item() {
 
     let head = collapse(&mut state, &engine.read()).expect("head button");
     assert!(head.bottom() <= top + 40.0, "{head:?}");
-    assert_eq!(state.sidebar_collapse_source, Some(CollapseSource::Header));
-    assert!(state.sidebar_reopen_along.is_some());
+    assert_eq!(
+        state.sidebar_collapse_source[0],
+        Some(CollapseSource::Header)
+    );
+    assert!(state.sidebar_reopen_along[0].is_some());
 
     engine
         .runtime
@@ -117,7 +120,7 @@ fn the_head_collapse_button_gives_way_to_a_collapse_item() {
     let item = collapse(&mut state, &engine.read()).expect("collapse item");
     assert!(item.top() > head.bottom() + 100.0, "{item:?}");
     assert_eq!(
-        state.sidebar_collapse_source,
+        state.sidebar_collapse_source[0],
         Some(CollapseSource::Item { n: 1, index: 3 })
     );
     let with_item = SidebarWidgets::of(engine.read().settings, BaySide::Left, 0);
@@ -131,8 +134,8 @@ fn the_head_collapse_button_gives_way_to_a_collapse_item() {
         .insert("1".to_string(), vec!["tools".to_string()]);
     engine.runtime.settings.bars.left.widgets.remove(0);
     state.settle_bay_layout(engine.read().settings);
-    assert_eq!(state.sidebar_collapse_source, None);
-    assert_eq!(state.sidebar_reopen_along, None);
+    assert_eq!(state.sidebar_collapse_source[0], None);
+    assert_eq!(state.sidebar_reopen_along[0], None);
     assert_eq!(collapse(&mut state, &engine.read()), None);
 }
 
@@ -182,7 +185,7 @@ fn the_top_bar_stands_below_the_titlebar_with_its_separator_below() {
     crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
     let ctx = egui::Context::default();
     for sidebar in [true, false] {
-        state.sidebar_visible = sidebar;
+        state.sidebar_visible[0] = sidebar;
         let mut tools = None;
         for _ in 0..2 {
             tools = frame(&ctx, &mut state, &engine.read(), Vec::new(), |ctx, _| {
@@ -260,7 +263,7 @@ fn the_collapse_item_folds_its_own_bar() {
     );
     assert!(!state.top_bar_visible);
     assert!(state.bottom_bar_visible);
-    assert!(state.sidebar_visible);
+    assert!(state.sidebar_visible[0]);
     state.settle_bay_layout(engine.read().settings);
     assert!(!state.bay_layout.is_shown(BaySide::Top));
 }
@@ -288,7 +291,7 @@ fn the_tutorial_reads_the_sidebar_first_then_the_first_toolbar_across() {
     assert!(seen.1.is_some());
     assert_eq!(seen.0, seen.1);
 
-    state.sidebar_visible = false;
+    state.sidebar_visible[0] = false;
     for _ in 0..2 {
         seen = frame(&ctx, &mut state, &engine.read(), Vec::new(), read).0;
     }
@@ -308,13 +311,13 @@ fn the_reopen_height_reads_only_the_sidebar_collapse() {
     let engine = session.borrow_mut();
     let ctx = egui::Context::default();
     frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
-    let recorded = state.sidebar_reopen_along;
+    let recorded = state.sidebar_reopen_along[0];
     assert!(recorded.is_some());
 
     engine.runtime.settings.bars.top.on = true;
     engine.runtime.settings.bars.top.widgets = vec![widget("logo"), widget("toolbar")];
     crate::adapters::ui::bars::place_band_widgets(&mut engine.runtime.settings.bars);
-    state.sidebar_reopen_along = Some(-1.0);
+    state.sidebar_reopen_along[0] = Some(-1.0);
     for _ in 0..2 {
         let (top_collapse, _) = frame(&ctx, &mut state, &engine.read(), Vec::new(), |ctx, _| {
             (
@@ -326,7 +329,7 @@ fn the_reopen_height_reads_only_the_sidebar_collapse() {
         assert!(top_collapse.is_some());
     }
     // 머리 행이 빠져 원천이 바뀌었으므로 옛 기록을 버리고, 상단바 Collapse는 기록하지 않는다.
-    assert_eq!(state.sidebar_reopen_along, None);
+    assert_eq!(state.sidebar_reopen_along[0], None);
 }
 
 /// 실제 타이틀바 패널을 먼저 그린 패스에서, 바·사이드바가 잡은 빈 패널을 뺀 egui의 남은 자리는 배치(`solve`)의
@@ -513,6 +516,7 @@ fn a_card_drag_ends_when_its_workspaces_widget_is_not_drawn() {
         Some(crate::state::WsDragState {
             ws_idx: 0,
             current_y: 200.0,
+            side: BaySide::Left,
         })
     };
     // 포인터를 누른 채로 둔다(뗀 패스에는 위젯이 드롭을 낸다).
@@ -530,13 +534,356 @@ fn a_card_drag_ends_when_its_workspaces_widget_is_not_drawn() {
     frame(&ctx, &mut state, &engine.read(), hold, |_, _| ());
     assert!(state.dialogs.ws_drag.is_some());
 
-    state.sidebar_visible = false;
+    state.sidebar_visible[0] = false;
     frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
     assert!(state.dialogs.ws_drag.is_none());
 
-    state.sidebar_visible = true;
+    state.sidebar_visible[0] = true;
     state.dialogs.ws_drag = drag();
     engine.runtime.settings.bars.left.widgets.remove(1);
     frame(&ctx, &mut state, &engine.read(), Vec::new(), |_, _| ());
     assert!(state.dialogs.ws_drag.is_none());
+}
+
+/// 왼쪽에서 시작한 카드 드래그 중 워크스페이스 위젯을 켜진 오른쪽 사이드바로 옮기면, 오른쪽 위젯은 드래그를 이어받지
+/// 않고 드래그가 드롭 없이 끝난다(순서·카테고리가 바뀌지 않음).
+#[test]
+fn a_card_drag_does_not_follow_its_workspaces_widget_to_the_other_sidebar() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let ctx = egui::Context::default();
+    engine.runtime.settings.bars.right.on = true;
+    let at = egui::pos2(900.0, 400.0);
+    let hold = vec![
+        egui::Event::PointerMoved(at),
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    state.dialogs.ws_drag = Some(crate::state::WsDragState {
+        ws_idx: 0,
+        current_y: 200.0,
+        side: BaySide::Left,
+    });
+    frame(&ctx, &mut state, &engine.read(), hold, |_, _| ());
+    assert!(state.dialogs.ws_drag.is_some());
+
+    let bars = &mut engine.runtime.settings.bars;
+    let row = bars
+        .left
+        .widgets
+        .iter()
+        .position(|w| w.kind == "workspaces")
+        .expect("the default left sidebar holds the workspaces");
+    let moved = bars.left.widgets.remove(row);
+    bars.right.widgets.push(moved);
+    let order: Vec<_> = engine.read().workspaces().iter().map(|w| w.id).collect();
+    // 포인터를 누른 채로 한 프레임: 시작한 변에 워크스페이스 위젯이 없으니 드래그가 여기서 끝난다.
+    let still = vec![egui::Event::PointerMoved(at)];
+    frame(&ctx, &mut state, &engine.read(), still, |_, _| ());
+    assert!(state.dialogs.ws_drag.is_none());
+    let release = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    frame(&ctx, &mut state, &engine.read(), release, |_, _| ());
+    assert!(state.dialogs.ws_drag.is_none());
+    let after: Vec<_> = engine.read().workspaces().iter().map(|w| w.id).collect();
+    assert_eq!(after, order, "no drop reordered the workspaces");
+}
+
+/// 카드 드래그 중 시작한 변의 고정 위젯이 길어져 워크스페이스 위젯이 0px를 받으면, 그 패스에 드래그가 드롭 없이 끝난다.
+/// 누른 채로 자리를 되돌린 뒤 떼도 드래그는 되살아나지 않고 순서·카테고리가 그대로다.
+#[test]
+fn a_card_drag_ends_when_its_workspaces_widget_gets_no_room() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let ctx = egui::Context::default();
+    let at = egui::pos2(100.0, 400.0);
+    let hold = vec![
+        egui::Event::PointerMoved(at),
+        egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        },
+    ];
+    let still = || vec![egui::Event::PointerMoved(at)];
+    state.dialogs.ws_drag = Some(crate::state::WsDragState {
+        ws_idx: 0,
+        current_y: 200.0,
+        side: BaySide::Left,
+    });
+    frame(&ctx, &mut state, &engine.read(), hold, |_, _| ());
+    assert!(
+        state.dialogs.ws_drag.is_some(),
+        "the drag lives while the list has room"
+    );
+    let row = engine
+        .runtime
+        .settings
+        .bars
+        .left
+        .widgets
+        .iter()
+        .position(|w| w.kind == "notifications")
+        .expect("the default left sidebar holds the notifications");
+    let before = engine.runtime.settings.bars.left.widgets[row]
+        .length
+        .clone();
+    let order: Vec<_> = engine.read().workspaces().iter().map(|w| w.id).collect();
+    let categories: Vec<_> = engine
+        .read()
+        .workspaces()
+        .iter()
+        .map(|w| w.category)
+        .collect();
+    // 알림이 사이드바 높이를 넘게 길어져 워크스페이스 목록이 0px를 받는다.
+    engine.runtime.settings.bars.left.widgets[row].length =
+        Some(crate::settings::LengthSetting::Px(8192));
+    frame(&ctx, &mut state, &engine.read(), still(), |_, _| ());
+    assert!(state.dialogs.ws_drag.is_none(), "no room ends the drag");
+    // 누른 채로 자리를 되돌린다.
+    engine.runtime.settings.bars.left.widgets[row].length = before;
+    frame(&ctx, &mut state, &engine.read(), still(), |_, _| ());
+    assert!(
+        state.dialogs.ws_drag.is_none(),
+        "the drag does not come back"
+    );
+    let release = vec![egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }];
+    frame(&ctx, &mut state, &engine.read(), release, |_, _| ());
+    assert!(state.dialogs.ws_drag.is_none());
+    let after: Vec<_> = engine.read().workspaces().iter().map(|w| w.id).collect();
+    assert_eq!(after, order, "no drop reordered the workspaces");
+    let after_categories: Vec<_> = engine
+        .read()
+        .workspaces()
+        .iter()
+        .map(|w| w.category)
+        .collect();
+    assert_eq!(after_categories, categories, "no drop moved a category");
+}
+
+/// 두 사이드바를 한 패스에 그린다. 각 사이드바는 `solve`의 그 변 사각형에 서고 구분선은 둘이며, 앵커·알림 요약의
+/// 변은 그 사이드바의 범위를 따른다. 다시 여는 탭 높이는 사이드바마다 그 접기 원천(왼쪽은 머리 행 버튼, 오른쪽은
+/// Collapse 항목)에서 적고, 오른쪽 Collapse 항목은 오른쪽만 접는다.
+#[test]
+fn two_sidebars_draw_in_one_pass_and_keep_their_own_anchors_and_actions() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    {
+        // 왼쪽: 로고·워크스페이스·도구 모음 1. 오른쪽: 알림·도구 모음 2(Tools·Collapse).
+        let bars = &mut engine.runtime.settings.bars;
+        let notifications = bars.left.widgets.remove(2);
+        bars.right.on = true;
+        bars.right.widgets = vec![
+            notifications,
+            BarWidgetSettings::toolbar(2, crate::settings::WidgetLength::Px(92)),
+        ];
+        bars.toolbars.insert(
+            "2".to_string(),
+            vec!["tools".to_string(), "collapse".to_string()],
+        );
+        bars.next_toolbar = 3;
+    }
+    let ctx = egui::Context::default();
+    let right = RIGHT_SIDEBAR_SCOPE;
+    let read = |ctx: &egui::Context, engine: &EngineRead<'_>| {
+        (
+            [
+                tutorial_anchor(ctx, engine.settings, SidebarAnchor::Tools),
+                SidebarAnchor::Tools.rect(ctx),
+                SidebarAnchor::Collapse.rect(ctx),
+                SidebarAnchor::Workspaces.rect(ctx),
+            ],
+            [
+                SidebarAnchor::Tools.rect_in(ctx, right),
+                SidebarAnchor::Collapse.rect_in(ctx, right),
+                SidebarAnchor::Workspaces.rect_in(ctx, right),
+            ],
+        )
+    };
+    let mut seen = Default::default();
+    let mut output = None;
+    for _ in 0..2 {
+        let (s, o) = frame(&ctx, &mut state, &engine.read(), Vec::new(), read);
+        seen = s;
+        output = Some(o);
+    }
+    let ([tutorial, left_seen @ ..], right_seen) = seen;
+    // 튜토리얼은 두 사이드바 중 왼쪽의 Tools를 가리킨다.
+    assert_eq!(tutorial, left_seen[0]);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, SCREEN);
+    let top = crate::adapters::ui::titlebar::top_inset(1.0);
+    let rect_of = |side| {
+        crate::adapters::ui::bay::bay_rect(screen, &state.bay_layout, side, top, 1.0)
+            .expect("shown")
+    };
+    let (left_rect, right_rect) = (rect_of(BaySide::Left), rect_of(BaySide::Right));
+    assert!(left_rect.right() < right_rect.left());
+    for anchor in &left_seen[..2] {
+        let anchor = anchor.expect("left painted");
+        assert!(left_rect.contains_rect(anchor), "{anchor:?}");
+    }
+    assert!(left_seen[2].is_some_and(|r| left_rect.contains_rect(r)));
+    for anchor in &right_seen[..2] {
+        let anchor = anchor.expect("right painted");
+        assert!(right_rect.contains_rect(anchor), "{anchor:?}");
+    }
+    assert_eq!(
+        right_seen[2], None,
+        "the workspaces list stands only on the left"
+    );
+    assert_eq!(
+        state.notifications_summary.map(|(_, side)| side),
+        Some(BaySide::Right)
+    );
+
+    // 구분선 둘: 각각 그 사이드바와 작업 영역이 만나는 변.
+    let th = crate::theme::theme();
+    let stroke = crate::adapters::ui::sidebar::full::separator_stroke(&th);
+    let lines: Vec<f32> = output
+        .expect("ran")
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, stroke: s }
+                if *s == stroke && points[0].x == points[1].x =>
+            {
+                Some(points[0].x)
+            }
+            _ => None,
+        })
+        .collect();
+    for side in [BaySide::Left, BaySide::Right] {
+        let x = crate::adapters::ui::sidebar::full::separator_x(
+            screen,
+            &state.bay_layout,
+            side,
+            1.0,
+            &th,
+        )
+        .expect("shown");
+        assert!(lines.contains(&x), "{side:?} {x} {lines:?}");
+    }
+    drop(th);
+
+    // 다시 여는 탭 높이: 사이드바마다 그 원천의 위 끝.
+    let titlebar = top.to_logical(1.0).value();
+    let (head, item) = (
+        left_seen[1].expect("head"),
+        right_seen[1].expect("collapse item"),
+    );
+    assert_eq!(
+        state.sidebar_collapse_source,
+        [
+            Some(CollapseSource::Header),
+            Some(CollapseSource::Item { n: 2, index: 1 })
+        ]
+    );
+    assert_eq!(
+        state.sidebar_reopen_along,
+        [Some(head.top() - titlebar), Some(item.top() - titlebar)]
+    );
+
+    // 오른쪽 Collapse 항목은 오른쪽만 접는다.
+    let at = item.center();
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [
+        vec![egui::Event::PointerMoved(at)],
+        vec![press(true)],
+        vec![press(false)],
+    ] {
+        frame(&ctx, &mut state, &engine.read(), events, |_, _| ());
+    }
+    assert_eq!(state.sidebar_visible, [true, false]);
+    state.settle_bay_layout(engine.read().settings);
+    assert!(state.bay_layout.is_shown(BaySide::Left));
+    assert!(!state.bay_layout.is_shown(BaySide::Right));
+}
+
+/// 다시 여는 탭 높이는 접기 버튼의 클립 전 위 끝이다. 바를 스크롤해 버튼 윗부분만 가려진 패스는 가려진 경계가 아니라
+/// 버튼 위 끝을 적고, 완전히 가려진 패스는 기록을 바꾸지 않아 같은 원천의 마지막 값이 남는다.
+#[test]
+fn the_reopen_height_keeps_the_collapse_button_top_while_it_scrolls_away() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    {
+        // 도구 모음 1(Collapse 하나)을 맨 위에 두고 긴 로고로 바를 스크롤하게 한다.
+        let bars = &mut engine.runtime.settings.bars;
+        bars.left.widgets = vec![
+            BarWidgetSettings::toolbar(1, crate::settings::WidgetLength::Px(92)),
+            BarWidgetSettings::new(
+                crate::settings::WidgetKind::Logo,
+                crate::settings::WidgetLength::Px(1500),
+            ),
+            BarWidgetSettings::new(
+                crate::settings::WidgetKind::Workspaces,
+                crate::settings::WidgetLength::Px(40),
+            ),
+        ];
+        bars.toolbars
+            .insert("1".to_string(), vec!["collapse".to_string()]);
+    }
+    let ctx = egui::Context::default();
+    let titlebar = crate::adapters::ui::titlebar::top_inset(1.0).value();
+    let read = |ctx: &egui::Context, _: &EngineRead<'_>| {
+        (
+            SidebarAnchor::Collapse.rect(ctx),
+            SidebarAnchor::Collapse.unclipped_rect_in(ctx, SidebarScope::MAIN),
+        )
+    };
+    let over_logo = egui::pos2(100.0, 400.0);
+    let wheel = || {
+        vec![
+            egui::Event::PointerMoved(over_logo),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -3.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    };
+    let mut partly = false;
+    let mut hidden_from = None;
+    for _ in 0..400 {
+        let ((clipped, full), _) = frame(&ctx, &mut state, &engine.read(), wheel(), read);
+        match (clipped, full) {
+            (Some(clipped), Some(full)) => {
+                assert_eq!(state.sidebar_reopen_along[0], Some(full.top() - titlebar));
+                partly |= clipped.top() > full.top() + 0.5;
+            }
+            (None, None) => {
+                let last = *hidden_from.get_or_insert(state.sidebar_reopen_along[0]);
+                assert_eq!(state.sidebar_reopen_along[0], last);
+            }
+            other => panic!("{other:?}"),
+        }
+        if partly && hidden_from.is_some() {
+            break;
+        }
+    }
+    assert!(partly, "a pass clipped only the top of the button");
+    let last = hidden_from.expect("the button scrolled out of sight");
+    assert!(last.is_some_and(|along| along < 0.0), "{last:?}");
+    assert_eq!(
+        state.sidebar_collapse_source[0],
+        Some(CollapseSource::Item { n: 1, index: 0 })
+    );
 }

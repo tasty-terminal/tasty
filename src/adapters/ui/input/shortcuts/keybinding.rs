@@ -332,11 +332,17 @@ impl MainView {
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         commands: NodeCommands<'_>,
     ) -> bool {
-        if commands.has("toggle_sidebar") {
-            state.sidebar_visible = !state.sidebar_visible;
+        // 꺼진 바의 명령은 아무것도 하지 않고 키를 다음 처리자로 넘긴다.
+        if commands.has("toggle_left_sidebar")
+            && state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Left)
+        {
             return true;
         }
-        // 꺼진 바의 명령은 아무것도 하지 않고 키를 다음 처리자로 넘긴다.
+        if commands.has("toggle_right_sidebar")
+            && state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Right)
+        {
+            return true;
+        }
         if commands.has("toggle_top_bar")
             && state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Top)
         {

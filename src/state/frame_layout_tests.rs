@@ -176,14 +176,14 @@ fn showing_the_sidebar_regrids_in_the_same_frame() {
     let engine = session.borrow_mut();
     let engine = engine.read();
     let bars = BarsSettings::default();
-    state.sidebar_visible = false;
+    state.sidebar_visible[0] = false;
     let hidden = frame(&mut state, &engine, &bars, false);
     let hidden = frame(&mut state, &engine, &bars, false)
         .terminal
         .or(hidden.terminal);
     let (cols, rows) = hidden.expect("terminal");
 
-    state.sidebar_visible = true;
+    state.sidebar_visible[0] = true;
     let shown = frame(&mut state, &engine, &bars, false);
     let (shown_cols, shown_rows) = shown.terminal.expect("terminal");
     assert_eq!(shown_rows, rows);
@@ -289,32 +289,51 @@ fn moving_the_sidebar_to_the_other_edge_regrids_once_in_the_same_frame() {
     assert!(next.default_grids.is_empty());
 }
 
-/// 오른쪽 사이드바도 `toggle_sidebar`(보임 상태 뒤집기)가 그 하나의 사이드바를 숨기고 다시 연다. 숨기면 작업 영역이
-/// 창 전체 폭이고, 열면 오른쪽 폭만큼 준다. 왼쪽 끝은 두 경우 모두 0이다.
+/// 두 사이드바가 선 창에서 오른쪽만 숨기면 같은 프레임에 PTY 격자와 기본 격자가 오른쪽 폭만큼 늘고, 왼쪽은 그대로다.
+/// 다시 보이면 같은 프레임에 되돌아간다. 각 사이드바는 제 보임 값(`toggle_bar`)으로만 바뀐다.
 #[test]
-fn toggling_a_right_sidebar_hides_and_shows_it() {
+fn hiding_only_the_right_sidebar_regrids_in_the_same_frame() {
     let (mut state, mut session) = test_state();
     let engine = session.borrow_mut();
     let engine = engine.read();
-    let right = bars_on("right");
-    frame(&mut state, &engine, &right, false);
-    assert_eq!(terminal_rect(&state).width.value(), W - 212.0);
+    let mut both = bars_on("left");
+    both.right.on = true;
+    let settings = crate::settings::Settings {
+        bars: both.clone(),
+        ..Default::default()
+    };
+    frame(&mut state, &engine, &both, false);
+    let shown = frame(&mut state, &engine, &both, false);
+    assert!(shown.default_grids.is_empty());
+    assert_eq!(shown.terminal_x, 212.0);
+    assert_eq!(terminal_rect(&state).width.value(), W - 2.0 * 212.0);
+    let (shown_cols, rows) = shown.terminal.expect("terminal");
 
-    state.sidebar_visible = !state.sidebar_visible;
-    let hidden = frame(&mut state, &engine, &right, false);
-    assert!(!crate::adapters::ui::bay::sidebar_shown(&state.bay_layout));
-    assert_eq!(
-        crate::adapters::ui::bay::sidebar_side(&state.bay_layout),
-        Some(tasty_bay_layout::BaySide::Right)
+    assert!(state.toggle_bar(&settings, tasty_bay_layout::BaySide::Right));
+    assert_eq!(state.sidebar_visible, [true, false]);
+    let hidden = frame(&mut state, &engine, &both, false);
+    assert!(state.bay_layout.is_shown(tasty_bay_layout::BaySide::Left));
+    assert!(!state.bay_layout.is_shown(tasty_bay_layout::BaySide::Right));
+    assert_eq!(hidden.terminal_x, 212.0);
+    assert_eq!(terminal_rect(&state).width.value(), W - 212.0);
+    let (hidden_cols, hidden_rows) = hidden.terminal.expect("terminal");
+    assert_eq!(hidden_rows, rows);
+    assert!(
+        hidden_cols - shown_cols == 26 || hidden_cols - shown_cols == 27,
+        "{shown_cols} → {hidden_cols}"
     );
-    assert_eq!(hidden.terminal_x, 0.0);
-    assert_eq!(terminal_rect(&state).width.value(), W);
+    assert_eq!(
+        hidden.default_grids,
+        vec![(
+            ((W - 212.0) / CW) as usize,
+            grid_of(terminal_rect(&state)).1
+        )]
+    );
 
-    state.sidebar_visible = !state.sidebar_visible;
-    let shown = frame(&mut state, &engine, &right, false);
-    assert!(crate::adapters::ui::bay::sidebar_shown(&state.bay_layout));
-    assert_eq!(shown.terminal_x, 0.0);
-    assert_eq!(terminal_rect(&state).width.value(), W - 212.0);
+    assert!(state.toggle_bar(&settings, tasty_bay_layout::BaySide::Right));
+    let again = frame(&mut state, &engine, &both, false);
+    assert_eq!(again.terminal, Some((shown_cols, rows)));
+    assert_eq!(again.default_grids, vec![grid_of(terminal_rect(&state))]);
 }
 
 /// 상단바를 숨김에서 보임으로 바꾼 프레임에 사용 가능 높이가 밴드만큼 줄고, PTY 격자와 기본 격자가 그 높이를

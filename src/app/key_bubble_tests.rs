@@ -176,18 +176,18 @@ fn e2_1_a_terminal_ends_its_letter_and_passes_a_window_binding_up() {
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig(T);
     assert_eq!(rig.focus(), FocusNode::Surface(Some(T)));
-    let visible = rig.state().sidebar_visible;
+    let visible = rig.state().sidebar_visible[0];
 
     let letter = rig.chord(&["a"]);
     assert_eq!(
         letter.press(KeyCode::KeyA),
         [Step::SurfaceInput(T), Step::Typing(T)]
     );
-    assert_eq!(rig.state().sidebar_visible, visible);
+    assert_eq!(rig.state().sidebar_visible[0], visible);
 
     let binding = rig.chord(&[CTRL, "Shift_L", "b"]);
     assert!(no_surface(binding.press(KeyCode::KeyB)), "{:?}", binding.0);
-    assert_eq!(rig.state().sidebar_visible, !visible);
+    assert_eq!(rig.state().sidebar_visible[0], !visible);
     assert!(ran(&mut rig).is_empty());
 }
 
@@ -361,7 +361,7 @@ fn e2_2_keys_from_one_branch_never_reach_the_popup_of_another_branch() {
 fn e2_10_a_shortcut_that_opens_the_palette_settles_it_within_the_event() {
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig(T);
-    let visible = rig.state().sidebar_visible;
+    let visible = rig.state().sidebar_visible[0];
 
     let open = rig.chord(&[CTRL, "Shift_L", "p"]);
     assert!(no_surface(open.press(KeyCode::KeyP)), "{:?}", open.0);
@@ -376,7 +376,7 @@ fn e2_10_a_shortcut_that_opens_the_palette_settles_it_within_the_event() {
     assert!(next.surfaces_reached().is_empty(), "{:?}", next.0);
     let covered = rig.chord(&[CTRL, "Shift_L", "b"]);
     assert!(covered.surfaces_reached().is_empty(), "{:?}", covered.0);
-    assert_eq!(rig.state().sidebar_visible, visible);
+    assert_eq!(rig.state().sidebar_visible[0], visible);
 }
 
 /// E2-10 C2: App 단계 plugin 명령이 연 plugin 팝업은 같은 사건 끝에서 열리고 포커스를 받는다. 연 키는 view 단계(터미널)로
@@ -478,14 +478,14 @@ fn a_refused_surface_copy_passes_its_combo_to_the_window_binding_and_stops_befor
     let _home = crate::test_support::IsolatedHome::new();
     let mut rig = open_rig_with(T, |kb| {
         kb.copy = vec!["ctrl+f9".into()];
-        kb.toggle_sidebar = vec!["ctrl+f9".into()];
+        kb.toggle_left_sidebar = vec!["ctrl+f9".into()];
     });
     assert_eq!(rig.focus(), FocusNode::Surface(Some(T)));
-    let visible = rig.state().sidebar_visible;
+    let visible = rig.state().sidebar_visible[0];
 
     let chord = rig.chord(&[CTRL, "F9"]);
     assert!(no_surface(chord.press(KeyCode::F9)), "{:?}", chord.0);
-    assert_eq!(rig.state().sidebar_visible, !visible);
+    assert_eq!(rig.state().sidebar_visible[0], !visible);
     assert!(ran(&mut rig).is_empty(), "the global command does not run");
 }
 

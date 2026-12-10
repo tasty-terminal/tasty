@@ -25,7 +25,7 @@ const WIDTH: LogicalPx = LogicalPx(480.0);
 const FIELDS: [&str; 3] = [
     "open_file_picker",
     "toggle_command_palette",
-    "toggle_sidebar",
+    "toggle_left_sidebar",
 ];
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {

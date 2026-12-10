@@ -27,10 +27,12 @@ struct Anchors {
     tools: Option<egui::Rect>,
 }
 
-fn anchors(ctx: &egui::Context) -> Anchors {
+/// `side` 사이드바의 범위로 읽는다(왼쪽은 [`tasty_sidebar::SidebarScope::MAIN`], 오른쪽은 따로).
+fn anchors(ctx: &egui::Context, side: BaySide) -> Anchors {
+    let scope = crate::adapters::ui::bars::bar_scope(side);
     Anchors {
-        collapse: tasty_sidebar::SidebarAnchor::Collapse.rect(ctx),
-        tools: tasty_sidebar::SidebarAnchor::Tools.rect(ctx),
+        collapse: tasty_sidebar::SidebarAnchor::Collapse.rect_in(ctx, scope),
+        tools: tasty_sidebar::SidebarAnchor::Tools.rect_in(ctx, scope),
     }
 }
 
@@ -63,7 +65,7 @@ fn frame(
     drop(ctx.run(raw, |ctx| {
         // 이유: 이 시험은 그린 결과(동작·툴팁 구멍)가 아니라 같은 패스의 앵커만 읽는다.
         let _ = draw_full_sidebar(ctx, state, engine, side_of(side), 1.0, 0);
-        seen = Some(anchors(ctx));
+        seen = Some(anchors(ctx, side_of(side)));
     }));
     seen.expect("the pass ran")
 }
@@ -106,7 +108,7 @@ fn the_separator_stands_on_the_edge_toward_the_work_area() {
                 &crate::adapters::ui::bay::with_bars(&bars("left", step)),
             );
             assert_eq!(
-                separator_x(screen, &left, scale, &th),
+                separator_x(screen, &left, BaySide::Left, scale, &th),
                 Some(px - half),
                 "{step} {scale}"
             );
@@ -115,7 +117,7 @@ fn the_separator_stands_on_the_edge_toward_the_work_area() {
                 &crate::adapters::ui::bay::with_bars(&bars("right", step)),
             );
             assert_eq!(
-                separator_x(screen, &right, scale, &th),
+                separator_x(screen, &right, BaySide::Right, scale, &th),
                 Some(SCREEN.x - px + half),
                 "{step} {scale}"
             );
@@ -123,7 +125,10 @@ fn the_separator_stands_on_the_edge_toward_the_work_area() {
                 false,
                 &crate::adapters::ui::bay::with_bars(&bars("right", step)),
             );
-            assert_eq!(separator_x(screen, &hidden, scale, &th), None);
+            assert_eq!(
+                separator_x(screen, &hidden, BaySide::Right, scale, &th),
+                None
+            );
         }
     }
 }
@@ -296,17 +301,19 @@ fn drawing_the_ui_records_the_collapse_height_on_either_edge() {
             };
             drop(ctx.run(raw, |ctx| {
                 crate::adapters::ui::draw_ui(ctx, &mut state, &engine.read(), 1.0, 0);
-                seen = Some(anchors(ctx));
+                seen = Some(anchors(ctx, side_of(side)));
             }));
         }
         let collapse = seen.and_then(|a| a.collapse).expect("painted");
         let top = crate::adapters::ui::titlebar::top_inset(1.0).to_logical(1.0);
+        let slot = crate::adapters::ui::bay::sidebar_slot(side_of(side));
         assert_eq!(
-            state.sidebar_reopen_along,
+            state.sidebar_reopen_along[slot],
             Some(collapse.top() - top.value()),
             "{side}"
         );
-        along.push(state.sidebar_reopen_along);
+        assert_eq!(state.sidebar_reopen_along[1 - slot], None, "{side}");
+        along.push(state.sidebar_reopen_along[slot]);
     }
     assert_eq!(along[0], along[1]);
 }
@@ -318,8 +325,8 @@ fn the_webview_notice_cards_carry_the_sidebar_holes_in_physical_px() {
     let (mut state, _session) = test_state();
     assert!(webview_notice_cards(&state, 2.0).is_empty());
     let rect = |x: f32, y: f32| egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(30.0, 20.0));
-    state.sidebar_reopen_shown = Some(rect(1264.0, 60.0));
-    state.sidebar_reopen_tip = Some(rect(1180.0, 60.0));
+    state.sidebar_reopen_shown = [Some(rect(0.0, 60.0)), Some(rect(1264.0, 60.0))];
+    state.sidebar_reopen_tip = [None, Some(rect(1180.0, 60.0))];
     state.sidebar_tooltips = vec![rect(900.0, 40.0)];
     let px = |r: &crate::model::PhysicalRect| (r.x.0, r.y.0, r.width.0, r.height.0);
     let physical = |r: egui::Rect| {
@@ -336,6 +343,7 @@ fn the_webview_notice_cards_carry_the_sidebar_holes_in_physical_px() {
             .map(px)
             .collect::<Vec<_>>(),
         vec![
+            physical(rect(0.0, 60.0)),
             physical(rect(1264.0, 60.0)),
             physical(rect(1180.0, 60.0)),
             physical(rect(900.0, 40.0)),
@@ -363,10 +371,16 @@ fn inner_ui(ui: &egui::Ui) -> InnerUi {
     }
 }
 
-/// 사이드바 Bay UI는 egui `SidePanel::{left,right}("workspace_sidebar")`로 그리던 때와 같은 id·스크롤 id·사각형·자르기를
-/// 갖고, 새 창의 첫 패스부터 보이게 그린다. 안쪽 스크롤 상태와 위젯 자식 id가 이 id에서 나오므로 그대로 이어진다.
+/// 사이드바 Bay UI는 egui `SidePanel::{left,right}`에 그 변의 루트 id(왼쪽은 지금 값 `"workspace_sidebar"`)를 주어
+/// 그리던 것과 같은 id·스크롤 id·사각형·자르기를 갖고, 새 창의 첫 패스부터 보이게 그린다. 안쪽 스크롤 상태와 위젯
+/// 자식 id가 이 id에서 나오므로 왼쪽 사이드바는 그대로 이어지고, 오른쪽은 왼쪽과 섞이지 않는다.
 #[test]
 fn the_sidebar_bay_keeps_the_panel_ids_and_paints_from_the_first_pass() {
+    assert_eq!(sidebar_root_id(BaySide::Left), "workspace_sidebar");
+    assert_ne!(
+        sidebar_root_id(BaySide::Right),
+        sidebar_root_id(BaySide::Left)
+    );
     let width = crate::theme::theme().sidebar_width_medium().value();
     let fill = crate::theme::theme().bg_sidebar().to_egui();
     for side in [BaySide::Left, BaySide::Right] {
@@ -378,8 +392,8 @@ fn the_sidebar_bay_keeps_the_panel_ids_and_paints_from_the_first_pass() {
         let mut panel = None;
         drop(panel_ctx.run(raw(), |ctx| {
             let panel_widget = match side {
-                BaySide::Right => egui::SidePanel::right(SIDEBAR_ID),
-                _ => egui::SidePanel::left(SIDEBAR_ID),
+                BaySide::Right => egui::SidePanel::right(sidebar_root_id(side)),
+                _ => egui::SidePanel::left(sidebar_root_id(side)),
             };
             panel = Some(
                 panel_widget
@@ -447,7 +461,7 @@ fn the_sidebar_and_its_separator_stand_in_the_layout_rect() {
                     // 이유: 이 시험은 그린 자리만 읽는다.
                     let _ =
                         draw_full_sidebar(ctx, &mut state, &engine.read(), side_of(side), scale, 0);
-                    seen = Some(anchors(ctx));
+                    seen = Some(anchors(ctx, side_of(side)));
                 }));
             }
             let seen = seen.expect("ran");
@@ -472,7 +486,8 @@ fn the_sidebar_and_its_separator_stand_in_the_layout_rect() {
                     _ => None,
                 })
                 .expect("separator painted");
-            let x = separator_x(screen, &state.bay_layout, scale, &th).expect("shown");
+            let x =
+                separator_x(screen, &state.bay_layout, side_of(side), scale, &th).expect("shown");
             assert_eq!(line[0], egui::pos2(x, rect.top()), "{side} {scale}");
             assert_eq!(line[1], egui::pos2(x, rect.bottom()), "{side} {scale}");
         }
@@ -531,7 +546,7 @@ fn a_right_click_on_the_empty_sidebar_opens_its_menu_and_the_work_area_stays_fre
     );
 
     // egui는 위젯이 없는 점에서 `interact_radius` 안의 가장 가까운 위젯을 고르므로, 그 반경 바깥의 첫 점을 본다.
-    let width = crate::adapters::ui::bay::sidebar_width(&state.bay_layout).value();
+    let width = crate::adapters::ui::bay::sidebar_width(&state.bay_layout, BaySide::Left).value();
     let radius = ctx.style().interaction.interact_radius;
     let outside = egui::pos2(width + radius + 1.0, empty.y);
     run(&mut state, vec![egui::Event::PointerMoved(outside)], 0.3);

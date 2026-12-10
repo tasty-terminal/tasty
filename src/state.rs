@@ -238,23 +238,26 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             bay_layout: crate::adapters::ui::bay::boot_layout(engine.settings),
             #[cfg(feature = "gui")]
-            sidebar_visible: true,
+            sidebar_visible: [true; 2],
             #[cfg(feature = "gui")]
             top_bar_visible: true,
             #[cfg(feature = "gui")]
             bottom_bar_visible: true,
             #[cfg(feature = "gui")]
-            sidebar_collapse_source: Some(crate::adapters::ui::bars::CollapseSource::Header),
+            sidebar_collapse_source: [
+                Some(crate::adapters::ui::bars::CollapseSource::Header),
+                None,
+            ],
             #[cfg(feature = "gui")]
             bar_reopen_shown: [None; 2],
             #[cfg(feature = "gui")]
             bar_reopen_tips: [None; 2],
             #[cfg(feature = "gui")]
-            sidebar_reopen_along: None,
+            sidebar_reopen_along: [None; 2],
             #[cfg(feature = "gui")]
-            sidebar_reopen_shown: None,
+            sidebar_reopen_shown: [None; 2],
             #[cfg(feature = "gui")]
-            sidebar_reopen_tip: None,
+            sidebar_reopen_tip: [None; 2],
             #[cfg(feature = "gui")]
             sidebar_tooltips: Vec::new(),
             #[cfg(feature = "gui")]

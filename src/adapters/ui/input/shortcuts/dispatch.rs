@@ -144,8 +144,11 @@ impl MainView {
                 // 키 경로는 앞단에서 닫지만 팔레트도 같은 액션 ID로 종료할 수 있어야 한다.
                 state.close_fullscreen_stage();
             }
-            "toggle_sidebar" => {
-                state.sidebar_visible = !state.sidebar_visible;
+            "toggle_left_sidebar" => {
+                state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Left);
+            }
+            "toggle_right_sidebar" => {
+                state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Right);
             }
             "toggle_top_bar" => {
                 state.toggle_bar(engine.settings, tasty_bay_layout::BaySide::Top);

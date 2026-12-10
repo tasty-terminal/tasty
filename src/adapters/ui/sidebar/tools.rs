@@ -149,13 +149,7 @@ pub(crate) fn follow_tools_anchor(
     if anchor.requested_pass.take().is_some() {
         state.tools_menu_anchor = Some(anchor.clone());
     }
-    let shown = match anchor.side {
-        BaySide::Left | BaySide::Right => {
-            crate::adapters::ui::bay::sidebar_side(&state.bay_layout) == Some(anchor.side)
-                && crate::adapters::ui::bay::sidebar_shown(&state.bay_layout)
-        }
-        BaySide::Top | BaySide::Bottom => state.bay_layout.is_shown(anchor.side),
-    };
+    let shown = state.bay_layout.is_shown(anchor.side);
     let holds =
         shown && crate::adapters::ui::bars::widget_list(settings, anchor.side) == anchor.list;
     if !holds {
@@ -166,7 +160,7 @@ pub(crate) fn follow_tools_anchor(
     }
     let button = tasty_sidebar::SidebarAnchor::Tools.bar_rect(
         ctx,
-        tasty_sidebar::SidebarScope::MAIN,
+        crate::adapters::ui::bars::bar_scope(anchor.side),
         crate::adapters::ui::bars::bar_name(anchor.side),
         anchor.widget,
     );

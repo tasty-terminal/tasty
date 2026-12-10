@@ -2307,7 +2307,8 @@ mod os_resize_yield_tests {
                     1.0,
                     0,
                 );
-                tools = tasty_sidebar::SidebarAnchor::Tools.rect(ctx);
+                tools = tasty_sidebar::SidebarAnchor::Tools
+                    .rect_in(ctx, crate::adapters::ui::bars::RIGHT_SIDEBAR_SCOPE);
             }));
         }
         tools
@@ -2315,7 +2316,7 @@ mod os_resize_yield_tests {
 
     /// 오른쪽 사이드바를 숨겨 다시 여는 탭을 `pointer` 아래로 두 패스 그린다.
     fn draw_tab(ctx: &egui::Context, state: &mut MainViewState, pointer: egui::Pos2) {
-        state.sidebar_visible = false;
+        state.sidebar_visible[1] = false;
         state.bay_layout = crate::adapters::ui::bay::main_layout(
             false,
             &crate::adapters::ui::bay::with_bars(&bars()),
@@ -2470,7 +2471,7 @@ mod os_resize_yield_tests {
         let (mut state, _session) = test_state();
         let ctx = egui::Context::default();
         draw_tab(&ctx, &mut state, egui::Pos2::ZERO);
-        let tab = state.sidebar_reopen_shown.expect("the tab is shown");
+        let tab = state.sidebar_reopen_shown[1].expect("the tab is shown");
         assert_eq!(tab.right(), SCREEN.x, "{tab:?}");
         let on_tab = egui::pos2(SCREEN.x - 2.0, tab.center().y);
         draw_tab(&ctx, &mut state, on_tab);

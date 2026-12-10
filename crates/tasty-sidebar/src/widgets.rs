@@ -234,6 +234,7 @@ pub(super) fn draw_stack(
             let slot = egui::emath::GuiRounding::round_ui(slot);
             if kind == BayWidget::Workspaces {
                 crate::SidebarAnchor::Workspaces.record(ui, props.scope, slot);
+                sink.workspaces = Some(slot);
             }
             let mut child = ui.new_child(
                 spec.child_builder()
@@ -253,7 +254,7 @@ pub(super) fn draw_stack(
     };
 
     if solved.overflows {
-        egui::ScrollArea::vertical()
+        let output = egui::ScrollArea::vertical()
             .id_salt("sidebar_bay_scroll")
             .auto_shrink([false, false])
             // egui 기본값은 Bay가 낮아도 뷰포트를 64pt로 잡는다. Bay의 실제 높이를 쓴다.
@@ -264,6 +265,10 @@ pub(super) fn draw_stack(
                 let origin = ui.max_rect().min;
                 draw_at(ui, origin);
             });
+        // 스크롤 트랙(egui 세로 스크롤바, 상호작용 id는 스크롤 영역 id의 축 1)은 창 가장자리에 붙을 수 있다. 가로 바의
+        // 트랙처럼 hover·끌기를 위젯 우선권으로 남겨 창이 리사이즈 누름을 양보한다.
+        let track = ui.ctx().read_response(output.id.with(1_usize));
+        sink.resize_priority_hovered |= track.is_some_and(|r| r.hovered() || r.dragged());
     } else {
         draw_at(ui, bay.min);
     }

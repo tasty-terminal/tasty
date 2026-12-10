@@ -188,7 +188,7 @@ impl HostShortcutPolicy {
             &KeybindingSettings::default(),
             Some(PathLevels::empty()),
         );
-        kb.toggle_sidebar = sources.host.clone();
+        kb.toggle_left_sidebar = sources.host.clone();
         kb.refresh = sources.refresh.clone();
         kb.explorer_focus_address = sources.address.clone();
         Self::from_bindings(sources, kb, false)

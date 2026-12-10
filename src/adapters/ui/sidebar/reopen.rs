@@ -1,45 +1,68 @@
-//! 숨긴 사이드바를 다시 여는 탭. 사이드바가 있던 변에 붙고, 누르면 사이드바가 보인다.
+//! 숨긴 사이드바를 다시 여는 탭. 사이드바마다 하나이고 그 사이드바가 있던 변에 붙으며, 누르면 그 사이드바만 보인다.
 
 use tasty_ui_widgets::{BarReopenEdge, bar_reopen_button, bar_reopen_rect};
 
 use crate::state::MainViewState;
 
-const REOPEN_AREA_ID: &str = "sidebar_reopen_tab";
+/// 왼쪽(0)·오른쪽(1) 사이드바 탭의 Area id. 왼쪽은 지금 값을 그대로 쓴다(결정 C8).
+const REOPEN_AREA_IDS: [&str; 2] = ["sidebar_reopen_tab", "right_sidebar_reopen_tab"];
 
-/// 탭이 그려지는 층. 배너 층의 하위 층으로 묶여 탭 바·상태 바 위에 선다(`enforce_foreground_z_order`).
-pub(crate) fn reopen_layer_id() -> egui::LayerId {
-    egui::LayerId::new(egui::Order::Foreground, egui::Id::new(REOPEN_AREA_ID))
+/// 왼쪽(0)·오른쪽(1) 사이드바 탭이 그려지는 층. 배너 층의 하위 층으로 묶여 탭 바·상태 바 위에 선다
+/// (`enforce_foreground_z_order`).
+pub(crate) fn reopen_layer_id(slot: usize) -> egui::LayerId {
+    egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new(REOPEN_AREA_IDS[slot]),
+    )
 }
 
-/// 이번 프레임 배치에서 사이드바가 숨었으면 탭을 그린다. 그렸으면 참이다. 배너 카드와 겹치는 프레임에는 그리지 않고 입력도 받지 않는다.
+/// 이번 프레임 배치에서 숨은 사이드바마다 탭을 그리고 그린 탭의 층을 돌려준다. 배너 카드와 겹치는 프레임에는 그리지
+/// 않고 입력도 받지 않는다.
+pub(crate) fn draw_sidebar_reopen_tabs(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    scale_factor: f32,
+) -> Vec<egui::LayerId> {
+    let was_shown = std::mem::take(&mut state.sidebar_reopen_shown);
+    state.sidebar_reopen_tip = [None; 2];
+    let mut layers = Vec::new();
+    for side in super::super::bay::SIDEBAR_SIDES {
+        if draw_tab(ctx, state, side, scale_factor) {
+            layers.push(reopen_layer_id(super::super::bay::sidebar_slot(side)));
+        }
+    }
+    // 탭이 포인터 아래에서 사라지면 포인터가 움직이지 않아도 창이 리사이즈 커서를 다시 판정한다. 직전 탭 사각형 안에
+    // 있던 포인터가 이번 탭 사각형 밖이면 요청한다.
+    if let Some(pos) = ctx.pointer_latest_pos()
+        && was_shown
+            .iter()
+            .zip(state.sidebar_reopen_shown.iter())
+            .any(|(before, now)| {
+                before.is_some_and(|r| r.contains(pos)) && !now.is_some_and(|r| r.contains(pos))
+            })
+    {
+        state.recheck_resize_cursor = true;
+    }
+    layers
+}
+
+/// 시험용: 숨은 사이드바의 탭을 모두 그리고 하나라도 그렸으면 참이다.
+#[cfg(test)]
 pub(crate) fn draw_reopen_tab(
     ctx: &egui::Context,
     state: &mut MainViewState,
     scale_factor: f32,
 ) -> bool {
-    let was_shown = state.sidebar_reopen_shown.take();
-    state.sidebar_reopen_tip = None;
-    let drawn = draw_tab(ctx, state, scale_factor);
-    // 탭이 포인터 아래에서 사라지거나 반대편 변으로 옮기면 포인터가 움직이지 않아도 창이 리사이즈 커서를 다시
-    // 판정한다. 직전 탭 사각형 안에 있던 포인터가 이번 탭 사각형 밖이면 요청한다.
-    if let (Some(before), Some(pos)) = (was_shown, ctx.pointer_latest_pos())
-        && before.contains(pos)
-        && !state
-            .sidebar_reopen_shown
-            .is_some_and(|now| now.contains(pos))
-    {
-        state.recheck_resize_cursor = true;
-    }
-    drawn
+    !draw_sidebar_reopen_tabs(ctx, state, scale_factor).is_empty()
 }
 
 /// 다시 여는 탭이 붙는 작업 영역의 변. 사이드바가 선 변과 같다. 작업 영역은 비켜서지 않으므로 오른쪽 탭은 맨
 /// 오른쪽 pane 탭 줄의 마지막 16px, 곧 탭 줄 오른쪽 끝 빈 칸(`tab-strip-action-slot`)의 끝을 덮는다. 탭이 넘쳐도 스크롤
 /// 화살표와 `+`는 그 빈 칸 왼쪽에 서므로, 넘치든 아니든 탭은 빈 칸만 덮고 화살표·`+`·탭은 덮지 않는다(정본 탭 줄
 /// 규격과 다시 여는 탭 노트, tasty-page f7c3c790).
-fn reopen_edge(layout: &tasty_bay_layout::BayLayout) -> BarReopenEdge {
-    match super::super::bay::sidebar_side(layout) {
-        Some(tasty_bay_layout::BaySide::Right) => BarReopenEdge::Right,
+fn reopen_edge(side: tasty_bay_layout::BaySide) -> BarReopenEdge {
+    match side {
+        tasty_bay_layout::BaySide::Right => BarReopenEdge::Right,
         _ => BarReopenEdge::Left,
     }
 }
@@ -126,10 +149,18 @@ fn area(ctx: &egui::Context, state: &MainViewState, scale_factor: f32) -> egui::
     )
 }
 
-fn draw_tab(ctx: &egui::Context, state: &mut MainViewState, scale_factor: f32) -> bool {
-    if super::super::bay::sidebar_shown(&state.bay_layout) {
+/// `side` 사이드바가 켜졌고 이번 프레임 배치에서 숨었으면 그 탭을 그린다. 그렸으면 참이다.
+fn draw_tab(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    side: tasty_bay_layout::BaySide,
+    scale_factor: f32,
+) -> bool {
+    let folded = state.bay_layout.bay(side).is_some_and(|bay| bay.hidden);
+    if !folded {
         return false;
     }
+    let slot = super::super::bay::sidebar_slot(side);
     let th = crate::theme::theme();
     let area = area(ctx, state, scale_factor);
     // 기록은 접기 버튼 위 끝을 타이틀바 아래 끝에서 잰 값이다. 탭은 작업 영역 변을 따라 서므로 작업 영역 위 끝과
@@ -138,24 +169,23 @@ fn draw_tab(ctx: &egui::Context, state: &mut MainViewState, scale_factor: f32) -
         .to_logical(scale_factor)
         .value();
     let below = area.top() - ctx.screen_rect().top() - titlebar;
-    let along = state
-        .sidebar_reopen_along
-        .filter(|_| state.sidebar_collapse_source.is_some())
+    let along = state.sidebar_reopen_along[slot]
+        .filter(|_| state.sidebar_collapse_source[slot].is_some())
         .map(|along| along - below);
     let tab = Tab {
-        id: REOPEN_AREA_ID,
-        edge: reopen_edge(&state.bay_layout),
+        id: REOPEN_AREA_IDS[slot],
+        edge: reopen_edge(side),
         along,
         label: crate::i18n::t("sidebar.show_button"),
     };
     let Some(drawn) = draw_one(ctx, state, &th, area, &tab) else {
         return false;
     };
-    state.sidebar_reopen_shown = drawn.shown;
-    state.sidebar_reopen_tip = drawn.tip;
+    state.sidebar_reopen_shown[slot] = drawn.shown;
+    state.sidebar_reopen_tip[slot] = drawn.tip;
     if drawn.clicked {
-        // 배치는 다음 프레임 앞에서 다시 계산한다.
-        state.sidebar_visible = true;
+        // 그 사이드바만 연다. 배치는 다음 프레임 앞에서 다시 계산한다.
+        state.sidebar_visible[slot] = true;
         ctx.request_repaint();
     }
     true
@@ -240,16 +270,13 @@ pub(crate) fn draw_bar_reopen_tabs(
     layers
 }
 
-/// 이번 패스에 그린 다시 여는 탭의 층 전부(사이드바 탭, 상단바 탭, 하단바 탭 순).
+/// 이번 패스에 그린 다시 여는 탭의 층 전부(왼쪽 사이드바 탭, 오른쪽 사이드바 탭, 상단바 탭, 하단바 탭 순).
 pub(crate) fn draw_reopen_tabs(
     ctx: &egui::Context,
     state: &mut MainViewState,
     scale_factor: f32,
 ) -> Vec<egui::LayerId> {
-    let mut layers = Vec::new();
-    if draw_reopen_tab(ctx, state, scale_factor) {
-        layers.push(reopen_layer_id());
-    }
+    let mut layers = draw_sidebar_reopen_tabs(ctx, state, scale_factor);
     layers.extend(draw_bar_reopen_tabs(ctx, state, scale_factor));
     layers
 }
@@ -260,13 +287,18 @@ pub(crate) fn pointer_on_any_tab(
     ctx: &egui::Context,
     pos: egui::Pos2,
 ) -> bool {
-    let tabs = std::iter::once((state.sidebar_reopen_shown, reopen_layer_id())).chain(
-        state
-            .bar_reopen_shown
-            .iter()
-            .enumerate()
-            .map(|(index, shown)| (*shown, bar_reopen_layer_id(index))),
-    );
+    let tabs = state
+        .sidebar_reopen_shown
+        .iter()
+        .enumerate()
+        .map(|(slot, shown)| (*shown, reopen_layer_id(slot)))
+        .chain(
+            state
+                .bar_reopen_shown
+                .iter()
+                .enumerate()
+                .map(|(index, shown)| (*shown, bar_reopen_layer_id(index))),
+        );
     for (shown, layer) in tabs {
         if shown.is_some_and(|rect| rect.contains(pos)) && ctx.layer_id_at(pos) == Some(layer) {
             return true;

@@ -223,11 +223,11 @@ fn the_notifications_shortcut_opens_above_the_status_bar_without_a_summary() {
 
     // 요약이 사이드바에 있지만 사이드바를 숨겼다. 단축키는 사이드바를 꺼내지 않는다.
     engine.runtime.settings.bars.bottom.widgets = Vec::new();
-    state.sidebar_visible = false;
+    state.sidebar_visible[0] = false;
     let at = shortcut_pass(&ctx, &mut state, &mut engine);
     assert_eq!(state.notifications_summary, None);
     assert_eq!(at, above_status_bar(&state));
-    assert!(!state.sidebar_visible);
+    assert!(!state.sidebar_visible[0]);
     assert_eq!(
         at.x,
         crate::theme::theme().spacing_xs.value() + border(),

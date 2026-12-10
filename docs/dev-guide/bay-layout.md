@@ -83,11 +83,12 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 
 메인 창의 배치는 `src/adapters/ui/bay.rs`가 만든다.
 
-- `main_layout_shown`이 바마다의 보임(`BarsShown`: 사이드바·상단바·하단바)과 설정 전체(`Settings`)에서 배치를
+- `main_layout_shown`이 바마다의 보임(`BarsShown`: 왼쪽·오른쪽 사이드바·상단바·하단바)과 설정 전체(`Settings`)에서 배치를
   만든다. `main_layout`·`boot_layout`은 상·하 바를 보임으로 두는 단축이다.
-  - **사이드바**: 변은 `[bars.left] on`·`[bars.right] on`이 켠 변(지금은 하나, 둘 다 켜면 왼쪽)이고 두께는 그 변의
-    폭 단계(UI 배율과 무관한 px)다. 둘 다 끄면 사이드바 Bay가 없고, 접으면 숨김이다. 배치를 읽는 쪽은 `sidebar_side`로 변을 얻는다. 사이드바 읽기(`sidebar_side`·
-    `sidebar_shown`·`sidebar_width`·`sidebar_edge_x`)는 좌·우만 보므로 상·하 Bay와 무관하다.
+  - **사이드바**: `[bars.left] on`·`[bars.right] on`이 켠 변마다 Bay가 서고 두께는 그 변의 폭 단계(UI 배율과
+    무관한 px)다. 꺼진 변은 보임과 무관하게 Bay가 없고, 접으면 숨김이다. 보임은 창 상태(`MainViewState::sidebar_visible`,
+    좌·우 따로)에서 온다. 배치를 읽는 쪽은 `sidebar_sides`로 사이드바가 선 변들을 얻고, 사이드바 읽기(`sidebar_shown`·
+    `sidebar_width`·시험 전용 `sidebar_edge_x`)는 변을 받는다. 좌·우만 보므로 상·하 Bay와 무관하다.
   - **상단바·하단바**: 그 바가 켜졌을 때(`[bars.top] on`·`[bars.bottom] on`)만 Bay가 있고, 꺼진 바는 보임과
     무관하게 배치에 없다. 두께는 `band_thickness`, 곧 디자인 토큰 `band-height`에 UI 배율을 곱해 반올림한 논리 px
     (`band_height()`)다. 배율은 같은 설정 스냅샷의 `appearance.ui_scale_factor()`에서 읽으므로 바 설정과 배율을

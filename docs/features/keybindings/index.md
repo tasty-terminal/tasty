@@ -380,7 +380,8 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | toggle_notifications | ctrl+shift+i | alt+shift+i | ctrl+shift+i | ctrl+shift+i |
 | toggle_workflow_list | alt+y | alt+y | alt+y | alt+y |
 | toggle_child_graph | alt+g | alt+g | alt+g | alt+g |
-| toggle_sidebar | ctrl+shift+b | alt+shift+b | (ctrl 계열) | (ctrl 계열) |
+| toggle_left_sidebar | ctrl+shift+b | alt+shift+b | (ctrl 계열) | (ctrl 계열) |
+| toggle_right_sidebar | | | | |
 | toggle_top_bar | | | | |
 | toggle_bottom_bar | | | | |
 | fullscreen_stage_exit | escape | escape | escape | escape |
@@ -390,6 +391,11 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | quit_minimize | | alt+m | | |
 | convert_surface | alt+' | alt+' | alt+' | alt+' |
 
+> `toggle_left_sidebar`·`toggle_right_sidebar`는 그 변의 사이드바만 접거나 다시 열고, 꺼진 사이드바에서는 아무것도
+> 하지 않는다. 두 사이드바를 함께 다루는 명령은 없다. `toggle_left_sidebar`는 옛 `toggle_sidebar`의 기본 키를 이어받았고
+> `toggle_right_sidebar`는 기본 키가 없다. 저장된 옛 `toggle_sidebar` 키는 변환 없이 무시되고 다음 저장에서 빠진다
+> ([사이드바](../sidebar/index.md#두-상태--보임--숨김)).
+>
 > `toggle_top_bar`·`toggle_bottom_bar`는 어느 프리셋에도 기본 키가 없다. 키 설정 탭과 명령 팔레트에서 쓴다. 켜진 바를
 > 접거나 다시 열고, 꺼진 바(`on = false`)에서는 아무것도 하지 않는다([상단바·하단바](../top-bottom-bars/index.md)).
 

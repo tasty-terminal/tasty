@@ -438,15 +438,40 @@ mod tests {
     /// 그대로이며, 저장 때 그 키가 빠진다.
     #[test]
     fn a_stored_sidebar_collapse_binding_is_ignored_and_dropped_on_save() {
-        let contents = "[keybindings]\ntoggle_sidebar_collapse = [\"ctrl+b\"]\ntoggle_sidebar = [\"ctrl+alt+y\"]\n";
+        let contents = "[keybindings]\ntoggle_sidebar_collapse = [\"ctrl+b\"]\ntoggle_left_sidebar = [\"ctrl+alt+y\"]\n";
         let settings = Settings::parse_with_migration(contents).expect("config still parses");
         assert_eq!(
-            settings.keybindings.toggle_sidebar,
+            settings.keybindings.toggle_left_sidebar,
             vec!["ctrl+alt+y".to_string()]
         );
         let saved = toml::to_string_pretty(&settings).unwrap();
         assert!(!saved.contains("toggle_sidebar_collapse"), "got: {saved}");
         assert!(!saved.contains("\"ctrl+b\""), "got: {saved}");
+    }
+
+    /// 이름을 바꾼 옛 사이드바 명령 키(`toggle_sidebar`)도 변환 없이 오류 없이 무시된다. 왼쪽 사이드바 명령은 기본
+    /// 키를 지키고, 저장 때 옛 키가 빠진다.
+    #[test]
+    fn a_stored_toggle_sidebar_binding_is_ignored_and_dropped_on_save() {
+        let contents = "[keybindings]\ntoggle_sidebar = [\"ctrl+alt+y\"]\n";
+        let settings = Settings::parse_with_migration(contents).expect("config still parses");
+        let defaults = Settings::default();
+        assert_eq!(
+            settings.keybindings.toggle_left_sidebar,
+            defaults.keybindings.toggle_left_sidebar
+        );
+        assert!(settings.keybindings.toggle_right_sidebar.is_empty());
+        let saved: toml::Value =
+            toml::from_str(&toml::to_string_pretty(&settings).unwrap()).unwrap();
+        let keys = saved["keybindings"].as_table().expect("keybindings table");
+        assert!(keys.get("toggle_sidebar").is_none());
+        assert!(
+            keys.contains_key("toggle_left_sidebar") && keys.contains_key("toggle_right_sidebar")
+        );
+        assert!(!keys.values().any(|v| {
+            v.as_array()
+                .is_some_and(|a| a.iter().any(|b| b.as_str() == Some("ctrl+alt+y")))
+        }));
     }
 
     /// 사이드바 폭은 변의 단계 px이고 UI 배율과 관계없다.

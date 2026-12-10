@@ -8,34 +8,35 @@
 
 ## 목적
 
-[MainView](../main-view/index.md)의 왼쪽 또는 오른쪽 패널(설정 `[bars.left]`·`[bars.right]`의 `on`, 기본 왼쪽). 워크스페이스를 전환·관리하고, 도구/플러그인/설정으로 들어가는 진입점을 모아둔 영역.
+[MainView](../main-view/index.md)의 왼쪽·오른쪽 패널(설정 `[bars.left]`·`[bars.right]`의 `on`, 기본 왼쪽만). 두 변에 함께 설 수 있다. 워크스페이스를 전환·관리하고, 도구/플러그인/설정으로 들어가는 진입점을 모아둔 영역.
 
 ## 내부 동작
 
 ### 두 상태 — 보임 / 숨김
 
-사이드바는 보이거나 숨는다. 머리의 접기 버튼, `toggle_sidebar` 단축키(기본 `ctrl+shift+b`, mac 프리셋 `alt+shift+b`), 명령 팔레트 항목이 같은 상태를 바꾼다. 숨기면 사이드바는 아무것도 그리지 않고 작업 영역이 그 자리를 차지한다. 좁은 아이콘 레일은 없다.
+사이드바는 사이드바마다 보이거나 숨는다(창 상태 `MainViewState::sidebar_visible`, 왼쪽·오른쪽 따로, 저장하지 않음). 그 사이드바의 접기 버튼(머리 행 버튼이나 Collapse 항목), 그 변의 명령(`toggle_left_sidebar`: 기본 `ctrl+shift+b`, mac 프리셋 `alt+shift+b` / `toggle_right_sidebar`: 기본 키 없음)과 그 명령의 팔레트 항목, 다시 여는 탭이 그 사이드바의 상태만 바꾼다. 두 사이드바를 함께 다루는 명령은 없다. 명령은 그 변의 사이드바가 켜졌을(`on`) 때만 접고 펼치며, 꺼진 사이드바에서는 아무것도 바꾸지 않고 키를 다음 처리자로 넘긴다(`MainViewState::toggle_bar`, 상·하 바 명령과 같은 함수). 옛 `[keybindings] toggle_sidebar`는 변환 없이 무시되고 다음 저장에서 빠진다. 숨기면 그 사이드바는 아무것도 그리지 않고 작업 영역이 그 자리를 차지한다. 좁은 아이콘 레일은 없다.
 
-숨긴 동안 작업 영역에서 사이드바가 있던 변(왼쪽 사이드바면 왼쪽 변, 오른쪽 사이드바면 오른쪽 변)에 다시 여는 탭 하나가 선다(`src/adapters/ui/sidebar/reopen.rs`, 위젯은 `tasty_ui_widgets::bar_reopen_button`). 누르면 사이드바가 다시 보인다. 포인터를 올리면 "사이드바 보기"(`sidebar.show_button`) 툴팁이 작업 영역 쪽(왼쪽 변이면 오른쪽, 오른쪽 변이면 왼쪽)으로 뜬다. 탭은 포인터만 받고 키보드 정지점이 아니다. 키보드로는 `toggle_sidebar`로 연다.
+숨긴 동안 작업 영역에서 그 사이드바가 있던 변(왼쪽 사이드바면 왼쪽 변, 오른쪽 사이드바면 오른쪽 변)에 그 사이드바의 다시 여는 탭이 선다(`src/adapters/ui/sidebar/reopen.rs`, 위젯은 `tasty_ui_widgets::bar_reopen_button`). 두 사이드바를 모두 접으면 탭이 둘이다. 누르면 그 사이드바만 다시 보인다. 포인터를 올리면 "사이드바 보기"(`sidebar.show_button`) 툴팁이 작업 영역 쪽(왼쪽 변이면 오른쪽, 오른쪽 변이면 왼쪽)으로 뜬다. 탭은 포인터만 받고 키보드 정지점이 아니다. 키보드로는 그 변의 명령으로 연다.
 
-- **자리.** 탭은 작업 영역(`bay::reopen_area`: 타이틀바 아래에서 Bay가 남긴 영역, 탭 줄·surface·상태 바 포함)의 변을 따라 선다. 세로 자리는 사이드바가 보이던 마지막 프레임의 접기 버튼 높이 기록(`MainViewState::sidebar_reopen_along`)에서 정하고, 창이 낮아져도 기록은 바꾸지 않는다. 상단바가 보일 때의 환산과 머리 행이 빠져 접기 버튼이 없을 때의 기본 자리도 있다. 정확한 규칙은 `src/adapters/ui/sidebar/reopen.rs`의 `draw_tab`과 그 시험(`src/adapters/ui/sidebar/reopen_tests.rs`의 `the_tab_stands_where_the_collapse_button_was`, `the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar`)이 정본이다.
+- **자리.** 탭은 작업 영역(`bay::reopen_area`: 타이틀바 아래에서 Bay가 남긴 영역, 탭 줄·surface·상태 바 포함)의 변을 따라 선다. 세로 자리는 그 사이드바의 접기 버튼(머리 행 버튼, 없으면 목록 순서로 첫 Collapse 항목) 높이 기록(`MainViewState::sidebar_reopen_along`, 사이드바마다)에서 정하고, 창이 낮아져도 기록은 바꾸지 않는다. 기록은 버튼이 일부라도 보인 패스에 버튼의 클립 전 위 끝을 적는다. 스크롤로 버튼 윗부분만 가려졌으면 가려진 경계가 아니라 버튼 위 끝이고, 완전히 가려진 패스에는 마지막 기록이 남는다. 설정이 바뀌어 그 사이드바의 접기 원천(`CollapseSource`)이 달라지면 기록을 버린다. 상단바가 보일 때의 환산과 접기 버튼이 없을 때의 기본 자리도 있다. 정확한 규칙은 `src/adapters/ui/sidebar/reopen.rs`의 `draw_tab`과 그 시험(`src/adapters/ui/sidebar/reopen_tests.rs`의 `the_tab_stands_where_the_collapse_button_was`, `the_sidebar_tab_keeps_the_collapse_height_below_a_top_bar`, `two_folded_sidebars_reopen_from_their_own_tabs`, `src/adapters/ui/bars_tests.rs`의 `the_reopen_height_keeps_the_collapse_button_top_while_it_scrolls_away`)이 정본이다.
 - **층.** 탭은 탭 줄·상태 바 위, 팝업 아래다. 배너 층의 하위 층으로 탭 바·상태 바와 묶이고 그 묶음의 맨 위에 선다(`gpu/egui_bridge.rs`의 `enforce_foreground_z_order`). 배너 카드가 탭 자리와 겹치는 프레임에는 탭을 그리지 않고 누름도 받지 않는다.
 - **덮는 자리.** 탭이 서 있는 동안 그 아래(기본 높이에서 왼쪽 변이면 맨 왼쪽 pane 탭 줄의 첫 탭 왼쪽 일부, 오른쪽 변이면 맨 오른쪽 pane 탭 줄 오른쪽 끝의 빈 칸)는 눌리지 않는다. 작업 영역은 탭을 위해 비켜서지 않는다. 오른쪽 탭은 맨 오른쪽 pane 탭 줄의 마지막 16px을 덮는다. 그 자리는 탭 줄 오른쪽 끝의 빈 칸(`tab-strip-action-slot`, 예전 분할·검색 버튼 자리)이다. 탭이 넘쳐도 그 빈 칸은 줄지 않고 오른쪽 끝에 남으며 오른쪽 스크롤 화살표와 `+`는 그 왼쪽에 선다. 그래서 넘치든 아니든 오른쪽 탭과 상단바 탭은 빈 칸만 덮고 화살표·`+`·탭은 덮지 않는다(정본 탭 줄 규격과 다시 여는 탭 노트가 같은 규칙이다).
-- **창 크기 조절.** 탭 위에서는 창 가장자리 리사이즈보다 탭이 먼저다. 창은 지금 포인터 아래 맨 위 층이 탭인지로 판정한다(`view/main/mouse.rs`의 `pointer_on_reopen_tab`). 탭 밖 가장자리에서는 리사이즈가 그대로다. 탭이 포인터 아래에서 사라지거나 숨긴 채 변을 바꿔 반대편으로 옮기면 포인터가 움직이지 않아도 리사이즈 커서를 다시 정한다.
-- **같은 프레임.** 한 프레임의 사이드바·탭·작업 영역은 프레임 앞에서 확정한 배치(`bay::sidebar_shown`)를 함께 읽는다. 버튼·탭·단축키가 바꾼 보임은 다음 프레임 배치부터 반영된다.
+- **창 크기 조절.** 탭 위에서는 창 가장자리 리사이즈보다 탭이 먼저다. 창은 지금 포인터 아래 맨 위 층이 탭(어느 사이드바·바의 것이든)인지로 판정한다(`view/main/mouse.rs`의 `pointer_on_reopen_tab`). 탭 밖 가장자리에서는 리사이즈가 그대로다. 탭이 포인터 아래에서 사라지거나 숨긴 채 변을 바꿔 반대편으로 옮기면 포인터가 움직이지 않아도 리사이즈 커서를 다시 정한다.
+- **같은 프레임.** 한 프레임의 사이드바·탭·작업 영역은 프레임 앞에서 확정한 배치(`bay::sidebar_shown(layout, side)`)를 함께 읽는다. 버튼·탭·단축키가 바꾼 보임은 다음 프레임 배치부터 반영된다.
 
 ### 폭
 
-full 의 폭은 사이드바가 선 변의 폭 단계가 정한다. 단계는 `narrow` 176 · `medium` 212(기본) · `wide` 256 셋이고 값은 디자인 토큰 `sidebar-width-*`다(`tasty_settings::sidebar_width_for`). 폭은 UI 배율(`appearance.ui_scale`)과 관계없는 px이고, 배율은 사이드바 안쪽 내용(글자·행·간격)에만 적용된다. 숨김은 0 이다. 끌어서 폭을 바꾸는 경로는 없다(`resizable(false)`). 부팅은 펼친 상태로 시작하므로 첫 터미널 격자도 같은 폭으로 계산한다. 이 폭은 메인 창 배치의 Bay 두께로 들어가고(`adapters::ui::bay::main_layout`), 작업 영역과 부팅 격자가 그 배치에서 나온다([Bay 레이아웃](../../dev-guide/bay-layout.md)).
+full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계는 `narrow` 176 · `medium` 212(기본) · `wide` 256 셋이고 값은 디자인 토큰 `sidebar-width-*`다(`tasty_settings::sidebar_width_for`). 폭은 UI 배율(`appearance.ui_scale`)과 관계없는 px이고, 배율은 사이드바 안쪽 내용(글자·행·간격)에만 적용된다. 숨김은 0 이다. 끌어서 폭을 바꾸는 경로는 없다(`resizable(false)`). 부팅은 펼친 상태로 시작하므로 첫 터미널 격자도 켜진 사이드바 모두의 폭을 뺀 영역으로 계산한다. 이 폭은 메인 창 배치의 Bay 두께로 들어가고(`adapters::ui::bay::main_layout`), 작업 영역과 부팅 격자가 그 배치에서 나온다([Bay 레이아웃](../../dev-guide/bay-layout.md)).
 
 폭 단계는 변마다 따로 저장한다(최상위 표 `[bars]`의 `[bars.left] width`, `[bars.right] width`, 기본 `"medium"`). 값은 문자열이며, 모르는 값은 medium으로 읽고 설정 정규화(첫 GUI 부팅, 파일 읽기, 새 창)가 medium으로 고친다. 설정 창에는 이 항목이 없다. `config.toml`을 고친 뒤 다시 시작하거나 debug 빌드의 `tasty debug settings apply`로 바꾼다([설정](../settings/index.md)).
 
 ### 변 — 왼쪽 / 오른쪽
 
-사이드바는 `[bars.left] on`·`[bars.right] on`이 켠 변에 선다(기본 왼쪽만 켜짐). 지금은 사이드바 하나만 서며, 둘 다 켜면 왼쪽이 선다. 둘 다 끄면 사이드바가 없다. 폭은 그 변의 단계(`[bars.right] width` 등)다. 설정 창에는 이 항목이 없다. 예전 `[bars] sidebar`는 은퇴한 키라 경고 로그를 남기고 무시하며(값을 옮기지 않으므로 그 키만 적은 파일은 왼쪽 사이드바로 시작한다) 다음 저장에서 빠진다.
+사이드바는 `[bars.left] on`·`[bars.right] on`이 켠 변마다 선다(기본 왼쪽만 켜짐). 둘 다 켜면 두 사이드바가 함께 서고 작업 영역은 그 사이다. 둘 다 끄면 사이드바가 없다. 폭은 그 변의 단계(`[bars.right] width` 등)다. 설정 창에는 이 항목이 없다. 예전 `[bars] sidebar`는 은퇴한 키라 경고 로그를 남기고 무시하며(값을 옮기지 않으므로 그 키만 적은 파일은 왼쪽 사이드바로 시작한다) 다음 저장에서 빠진다.
 
 - **내용.** 오른쪽 사이드바도 위젯 순서와 읽는 방향이 왼쪽과 같다. 변을 따라 바뀌는 것은 구분선 자리, 접기 글리프, 여는 것의 방향뿐이다.
-- **구분선.** 1px 구분선은 작업 영역과 만나는 변(오른쪽 사이드바면 사이드바 왼쪽)에 선다. 사이드바를 그리는 사각형이 작업 영역과 같은 배치 결과(`bay::bay_rect`)이고 선은 그 변의 전체 길이이며, 색은 양쪽 모두 `separator`, 굵기는 `border-width`다.
+- **두 사이드바의 상태.** 두 사이드바는 한 패스에 각자 그린다(`adapters::ui::draw`의 `draw_sidebars`). 왼쪽 사이드바는 루트 id `workspace_sidebar`와 범위 `SidebarScope::MAIN`을 그대로 쓰고, 오른쪽 사이드바는 변을 넣은 새 값(`workspace_sidebar_right`, `bars::RIGHT_SIDEBAR_SCOPE`)을 쓴다. 그래서 스크롤 위치·카드 hover·활성 행 추적·앵커·도구 메뉴가 두 사이드바 사이에 섞이지 않는다. 튜토리얼은 왼쪽 → 오른쪽 → 위 → 아래 순으로 처음 그린 후보를 가리킨다.
+- **구분선.** 1px 구분선은 사이드바마다 작업 영역과 만나는 변(오른쪽 사이드바면 사이드바 왼쪽)에 선다. 사이드바를 그리는 사각형이 작업 영역과 같은 배치 결과(`bay::bay_rect`)이고 선은 그 변의 전체 길이이며, 색은 양쪽 모두 `separator`, 굵기는 `border-width`다.
 - **접기 글리프.** 사이드바가 접히는 창 변을 가리킨다: 왼쪽 사이드바는 `chevronsLeft`, 오른쪽 사이드바는 `chevronsRight`. 사이드바 crate는 자기가 선 변을 모르고 props의 작업 영역 방향(`WorkAreaSide`)으로 정한다.
 - **여는 것.** 작업 영역 쪽으로 연다. 알림 팝업은 오른쪽 사이드바에서 팝업 오른쪽 끝이 요약 왼쪽에서 `space-xs` 떨어진 자리에 열리고, 도구 메뉴는 버튼 오른쪽 끝에 맞춘다. 사이드바 항목(접기 버튼·알림 요약·워크스페이스 행)의 툴팁은 두 변 모두 작업 영역 쪽에 뜬다. 왼쪽 사이드바면 항목 오른쪽, 오른쪽 사이드바면 항목 왼쪽이다. 행 툴팁은 모든 행에서 이름을 보이고, 로딩 중인 행이면 로딩 줄을 더한다. 행 안 작은 표시(점유 점·숫자 칸·REMOTE 줄)의 툴팁은 그 표시를 설명하므로 두 변 모두 표시 위에 오른쪽 변을 표시에 맞춰 뜨고(`Tooltip::above_end`), 그 위에서는 행 툴팁이 뜨지 않는다. 거절 표지의 툴팁은 카드 응답에 가려 본체에서 뜨지 않는 기존 결함이 있어 따로 다룬다. 컨텍스트 메뉴는 두 변 모두 포인터 자리에 열린다.
 - **WebView 위 툴팁.** 작업 영역 쪽으로 뜬 툴팁은 WebView 위에 설 수 있다. 사이드바가 이번 패스에 실제로 보인 툴팁 사각형을 창 상태(`MainViewState::sidebar_tooltips`)에 남기고, 다시 여는 탭과 같은 구멍 목록에 더해 WebView가 그 자리를 그리지 않고 포인터 입력도 받지 않게 한다(`sidebar::full::webview_holes`). 툴팁이 사라진 패스에는 구멍도 빠진다.
@@ -106,7 +107,8 @@ full 의 폭은 사이드바가 선 변의 폭 단계가 정한다. 단계는 `n
 
 ## Acceptance Criteria
 
-- 접기 버튼을 누르거나 `toggle_sidebar` 를 쓰면 사이드바가 숨고, 작업 영역에서 사이드바가 있던 변에 다시 여는 탭이 선다(세로 자리는 위 "자리" 항목의 정본 함수와 시험). 탭을 누르거나 `toggle_sidebar` 를 다시 쓰면 사이드바가 보인다.
+- 사이드바의 접기 버튼을 누르거나 그 변의 명령(`toggle_left_sidebar`·`toggle_right_sidebar`)을 쓰면 그 사이드바만 숨고, 작업 영역에서 그 사이드바가 있던 변에 다시 여는 탭이 선다(세로 자리는 위 "자리" 항목의 정본 함수와 시험). 탭을 누르거나 그 명령을 다시 쓰면 그 사이드바만 보인다. 꺼진 사이드바의 명령은 아무것도 하지 않는다.
+- 두 사이드바를 켜면 둘 다 서고, 작업 영역·첫 터미널 격자는 두 폭을 함께 뺀다. 오른쪽만 접으면 같은 프레임에 터미널 격자가 오른쪽 폭만큼 넓어진다.
 - 숨기고 다시 열어도 활성 Workspace 와 목록 스크롤 위치는 그대로다.
 - 다시 여는 탭은 키보드 포커스를 받지 않고, 탭 위에서는 창 리사이즈가 시작되지 않는다. 배너 카드가 탭 자리를 덮으면 탭이 그려지지 않고 눌리지 않는다.
 - 워크스페이스 카드 클릭 시 해당 Workspace 로 전환된다.

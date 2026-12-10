@@ -4,9 +4,10 @@
 use super::MainViewState;
 
 impl MainViewState {
-    /// 상단바(`BaySide::Top`)나 하단바(`BaySide::Bottom`)를 접거나 다시 연다(`toggle_top_bar`·`toggle_bottom_bar`).
-    /// 바의 Collapse 항목·다시 여는 탭과 같은 보임 값을 뒤집는다. 설정의 `on`은 바꾸지 않고, 꺼진 바에서는 보임 값도
-    /// 그대로 두고 거짓을 돌려준다. 키 진입점과 명령 팔레트가 이 함수 하나를 부른다. 배치는 다음 프레임 앞에서 정한다.
+    /// `side` 변의 바를 접거나 다시 연다(`toggle_left_sidebar`·`toggle_right_sidebar`·`toggle_top_bar`·
+    /// `toggle_bottom_bar`). 그 바의 Collapse·다시 여는 탭과 같은 보임 값을 뒤집는다. 설정의 `on`은 바꾸지 않고, 꺼진
+    /// 바에서는 보임 값도 그대로 두고 거짓을 돌려준다. 키 진입점과 명령 팔레트가 이 함수 하나를 부른다. 두 사이드바를
+    /// 함께 다루는 동작은 없다. 배치는 다음 프레임 앞에서 정한다.
     pub(crate) fn toggle_bar(
         &mut self,
         settings: &crate::settings::Settings,
@@ -17,7 +18,12 @@ impl MainViewState {
             tasty_bay_layout::BaySide::Bottom => {
                 (settings.bars.bottom.on, &mut self.bottom_bar_visible)
             }
-            _ => return false,
+            tasty_bay_layout::BaySide::Left => {
+                (settings.bars.left.on, &mut self.sidebar_visible[0])
+            }
+            tasty_bay_layout::BaySide::Right => {
+                (settings.bars.right.on, &mut self.sidebar_visible[1])
+            }
         };
         if on {
             *visible = !*visible;
@@ -25,12 +31,13 @@ impl MainViewState {
         on
     }
 
-    /// 사이드바의 숨김 상태와 설정으로 이번 프레임의 배치를 정해 `bay_layout`에 넣는다. 직전과 달라졌으면
+    /// 바마다의 숨김 상태와 설정으로 이번 프레임의 배치를 정해 `bay_layout`에 넣는다. 직전과 달라졌으면
     /// 참이다. PTY 격자와 Geometry 효과는 건드리지 않는다.
     pub(crate) fn settle_bay_layout(&mut self, settings: &crate::settings::Settings) -> bool {
         let layout = crate::adapters::ui::bay::main_layout_shown(
             crate::adapters::ui::bay::BarsShown {
-                sidebar: self.sidebar_visible,
+                left: self.sidebar_visible[0],
+                right: self.sidebar_visible[1],
                 top: self.top_bar_visible,
                 bottom: self.bottom_bar_visible,
             },
@@ -39,14 +46,17 @@ impl MainViewState {
         let changed = layout != self.bay_layout;
         self.bay_layout = layout;
         // 다시 여는 탭은 그 사이드바 접기 버튼의 마지막 높이에 선다. 원천(머리 행 버튼, 첫 Collapse 항목)이 설정으로
-        // 바뀌면 옛 기록을 버린다.
-        let source = crate::adapters::ui::bay::sidebar_side(&self.bay_layout).and_then(|side| {
-            crate::adapters::ui::bars::SidebarWidgets::of(settings, side, 0).collapse_source()
-        });
-        if source != self.sidebar_collapse_source {
-            self.sidebar_reopen_along = None;
+        // 바뀌면 그 사이드바의 옛 기록을 버린다. 꺼진 사이드바는 원천이 없다.
+        for side in crate::adapters::ui::bay::SIDEBAR_SIDES {
+            let slot = crate::adapters::ui::bay::sidebar_slot(side);
+            let source = self.bay_layout.bay(side).and_then(|_| {
+                crate::adapters::ui::bars::SidebarWidgets::of(settings, side, 0).collapse_source()
+            });
+            if source != self.sidebar_collapse_source[slot] {
+                self.sidebar_reopen_along[slot] = None;
+            }
+            self.sidebar_collapse_source[slot] = source;
         }
-        self.sidebar_collapse_source = source;
         changed
     }
 

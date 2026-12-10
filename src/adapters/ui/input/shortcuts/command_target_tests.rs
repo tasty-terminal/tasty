@@ -892,7 +892,7 @@ fn a_bar_toggle_key_folds_only_its_own_bar_when_it_is_on() {
     assert!(press(&mut state, &engine.read(), NamedKey::F7));
     assert!(!state.top_bar_visible);
     assert!(state.bottom_bar_visible);
-    assert!(state.sidebar_visible);
+    assert!(state.sidebar_visible[0]);
     assert!(engine.read().settings.bars.top.on);
     assert!(press(&mut state, &engine.read(), NamedKey::F7));
     assert!(state.top_bar_visible);
@@ -905,6 +905,51 @@ fn a_bar_toggle_key_folds_only_its_own_bar_when_it_is_on() {
     assert!(press(&mut state, &engine.read(), NamedKey::F8));
     assert!(!state.bottom_bar_visible);
     assert!(state.top_bar_visible);
+}
+
+/// 키로 부른 `toggle_left_sidebar`·`toggle_right_sidebar`는 켜진 그 사이드바만 접고 다시 연다(설정 `on`은 그대로).
+/// 꺼진 사이드바에서는 보임 값을 바꾸지 않고 키를 받지 않는다. 두 사이드바를 함께 다루는 명령은 없다.
+#[test]
+fn a_sidebar_toggle_key_folds_only_its_own_sidebar_when_it_is_on() {
+    use winit::keyboard::{Key, ModifiersState, NamedKey};
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let mut kb = crate::settings::KeybindingSettings::default();
+    // ctrl·shift는 모든 OS에서 같은 키다.
+    assert!(kb.set_field("toggle_left_sidebar", "ctrl+shift+f5"));
+    assert!(kb.set_field("toggle_right_sidebar", "ctrl+shift+f6"));
+    let press = |state: &mut crate::state::MainViewState,
+                 read: &crate::runtime::engine_read::EngineRead<'_>,
+                 key: NamedKey| {
+        MainView::match_sidebar_bindings(
+            state,
+            read,
+            super::captured::HostCommands::capture(
+                &kb,
+                Default::default(),
+                true,
+                &Key::Named(key),
+                ModifiersState::CONTROL | ModifiersState::SHIFT,
+            )
+            .at(crate::adapters::ui::input::key_level::KeyLevel::Window),
+        )
+    };
+    // 기본 설정: 왼쪽만 켜졌다. 오른쪽 명령은 아무것도 하지 않고 키를 넘긴다.
+    assert!(!press(&mut state, &engine.read(), NamedKey::F6));
+    assert_eq!(state.sidebar_visible, [true, true]);
+    assert!(press(&mut state, &engine.read(), NamedKey::F5));
+    assert_eq!(state.sidebar_visible, [false, true]);
+    assert!(engine.read().settings.bars.left.on);
+
+    // 두 사이드바: 각 명령은 제 사이드바만 바꾼다.
+    engine.runtime.settings.bars.right.on = true;
+    assert!(press(&mut state, &engine.read(), NamedKey::F6));
+    assert_eq!(state.sidebar_visible, [false, false]);
+    assert!(press(&mut state, &engine.read(), NamedKey::F5));
+    assert_eq!(state.sidebar_visible, [true, false]);
+    assert!(press(&mut state, &engine.read(), NamedKey::F6));
+    assert_eq!(state.sidebar_visible, [true, true]);
+    assert!(engine.read().settings.bars.right.on);
 }
 
 /// WebView가 받은 바 토글 키: 창이 입력 시점에 고른 명령(`ReceivedCommands`)의 host 레벨을 그대로 바 토글에
@@ -983,7 +1028,12 @@ fn a_received_webview_bar_key_folds_only_the_bar_that_is_on() {
 /// 팔레트 실행 팔도 키 진입점과 같은 상태 변경 함수를 부른다.
 #[test]
 fn the_palette_bar_toggles_call_the_shared_state_change() {
-    for (id, side) in [("toggle_top_bar", "Top"), ("toggle_bottom_bar", "Bottom")] {
+    for (id, side) in [
+        ("toggle_left_sidebar", "Left"),
+        ("toggle_right_sidebar", "Right"),
+        ("toggle_top_bar", "Top"),
+        ("toggle_bottom_bar", "Bottom"),
+    ] {
         let arm: String = dispatch_arm(DISPATCH_SRC, id)
             .chars()
             .filter(|c| !c.is_whitespace())

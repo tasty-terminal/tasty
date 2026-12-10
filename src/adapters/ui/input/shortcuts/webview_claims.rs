@@ -251,7 +251,7 @@ mod tests {
         assert!(kb.set_field("toggle_bottom_bar", "ctrl+alt+f8"));
         let policy = webview_shortcut_policy(&kb, Default::default(), false);
         for field in [
-            "toggle_sidebar",
+            "toggle_left_sidebar",
             "toggle_top_bar",
             "toggle_bottom_bar",
             "enter_copy_mode",

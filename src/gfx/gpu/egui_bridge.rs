@@ -584,7 +584,7 @@ mod tests {
         let ctx = egui::Context::default();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
-        let reopen = ui::sidebar::reopen::reopen_layer_id();
+        let reopen = ui::sidebar::reopen::reopen_layer_id(0);
 
         drop(ctx.run(Default::default(), |ctx| {
             register_area(ctx, "sidebar_reopen_tab", rect);
@@ -595,7 +595,7 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[ui::tab_bar::pane_tab_bar_layer(1)],
-                &[ui::sidebar::reopen::reopen_layer_id()],
+                &[ui::sidebar::reopen::reopen_layer_id(0)],
             );
         }));
         assert_eq!(reopen, layer_of("sidebar_reopen_tab"));
@@ -623,7 +623,7 @@ mod tests {
         let ctx = egui::Context::default();
         let point = egui::pos2(5.0, 5.0);
         let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
-        let reopen = ui::sidebar::reopen::reopen_layer_id();
+        let reopen = ui::sidebar::reopen::reopen_layer_id(0);
         let pending = ui::tab_bar::pending_pane_tab_bar_layer(9);
 
         drop(ctx.run(Default::default(), |ctx| {
@@ -634,7 +634,7 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[],
-                &[ui::sidebar::reopen::reopen_layer_id()],
+                &[ui::sidebar::reopen::reopen_layer_id(0)],
             );
         }));
         assert_eq!(ctx.layer_id_at(point), Some(reopen));
@@ -658,7 +658,7 @@ mod tests {
                     ctx,
                     Some(layer_of("banner_layer")),
                     &[layer],
-                    &[ui::sidebar::reopen::reopen_layer_id()],
+                    &[ui::sidebar::reopen::reopen_layer_id(0)],
                 );
             }));
             assert_eq!(ctx.layer_id_at(point), Some(reopen), "{name}");
@@ -676,7 +676,7 @@ mod tests {
     ) -> Vec<egui::LayerId> {
         let screen = egui::vec2(1280.0, 800.0);
         let bars = crate::adapters::ui::bars::sidebar_on("right");
-        state.sidebar_visible = visible;
+        state.sidebar_visible = [visible; 2];
         state.bay_layout =
             ui::bay::main_layout(visible, &crate::adapters::ui::bay::with_bars(&bars));
         state.banner_layer = Some(layer_of("banner_layer"));
@@ -713,7 +713,7 @@ mod tests {
         let ctx = egui::Context::default();
         bay_pass(&ctx, &mut state, &read, terminal, false);
         bay_pass(&ctx, &mut state, &read, terminal, false);
-        let tab = state.sidebar_reopen_shown.expect("the reopen tab is shown");
+        let tab = state.sidebar_reopen_shown[1].expect("the reopen tab is shown");
 
         // mirror 장면의 surface는 하나다. 그리기 경로 파일이라 지금 포커스를 읽지 않고 살아 있는 surface에서 고른다.
         let live = read.live_surface_ids();
@@ -756,14 +756,14 @@ mod tests {
         let overlap = tab.intersect(strip);
         assert!(overlap.is_positive(), "{tab:?} and {strip:?}");
         let point = overlap.center();
-        assert_eq!(state.sidebar_reopen_shown, Some(tab));
+        assert_eq!(state.sidebar_reopen_shown[1], Some(tab));
         assert_eq!(
             ctx.layer_id_at(point),
-            Some(ui::sidebar::reopen::reopen_layer_id())
+            Some(ui::sidebar::reopen::reopen_layer_id(1))
         );
 
         bay_pass(&ctx, &mut state, &read, terminal, true);
-        assert_eq!(state.sidebar_reopen_shown, None);
+        assert_eq!(state.sidebar_reopen_shown[1], None);
         assert_eq!(ctx.layer_id_at(point), Some(pending_layer));
     }
 
@@ -786,7 +786,7 @@ mod tests {
                 ctx,
                 Some(layer_of("banner_layer")),
                 &[],
-                &[ui::sidebar::reopen::reopen_layer_id()],
+                &[ui::sidebar::reopen::reopen_layer_id(0)],
             );
         }));
         assert_eq!(ctx.layer_id_at(point), Some(layer_of("some_popup")));

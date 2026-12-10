@@ -40,9 +40,9 @@ impl SidebarAnchor {
     }
 
     /// `scope`의 사이드바 자리로 적는다. 한 패스에 같은 앵커가 여럿이면(도구 모음 둘의 Tools 등) 목록 앞의 첫 것을
-    /// 지킨다.
+    /// 지킨다. 보임 판정은 클립된 사각형으로 하고, 클립 전 사각형도 함께 적는다([`Self::unclipped_rect_in`]).
     pub(crate) fn record(self, ui: &egui::Ui, scope: SidebarScope, rect: egui::Rect) {
-        let rect = rect.intersect(ui.clip_rect());
+        let clipped = rect.intersect(ui.clip_rect());
         let pass = ui.ctx().cumulative_pass_nr();
         let id = self.id(scope);
         ui.data_mut(|data| {
@@ -50,7 +50,8 @@ impl SidebarAnchor {
                 .get_temp::<(u64, egui::Rect)>(id)
                 .is_some_and(|(painted, _)| painted == pass);
             if !taken {
-                data.insert_temp(id, (pass, rect));
+                data.insert_temp(id, (pass, clipped));
+                data.insert_temp(id.with("unclipped"), rect);
             }
         });
     }
@@ -99,5 +100,12 @@ impl SidebarAnchor {
         let (painted, rect) =
             ctx.data(|data| data.get_temp::<(u64, egui::Rect)>(self.id(scope)))?;
         (painted == pass && rect.is_positive()).then_some(rect)
+    }
+
+    /// `scope`로 그린 사이드바가 이번 패스에 일부라도 보이게 그린 이 앵커의 클립 전 사각형. 스크롤로 윗부분만 가려진
+    /// 접기 버튼의 위 끝처럼 보이는 부분이 아니라 버튼 자체의 자리가 필요할 때 읽는다. 완전히 가려졌으면 `None`이다.
+    pub fn unclipped_rect_in(self, ctx: &egui::Context, scope: SidebarScope) -> Option<egui::Rect> {
+        self.rect_in(ctx, scope)?;
+        ctx.data(|data| data.get_temp::<egui::Rect>(self.id(scope).with("unclipped")))
     }
 }

@@ -33,7 +33,7 @@ fn pass(
     };
     let mut tools = None;
     drop(ctx.run(raw, |ctx| {
-        if crate::adapters::ui::bay::sidebar_shown(&state.bay_layout) {
+        if crate::adapters::ui::bay::sidebar_shown(&state.bay_layout, side_of(side)) {
             // 이유: 이 시험은 그린 자리만 읽는다.
             let _ = crate::adapters::ui::sidebar::draw_full_sidebar(
                 ctx,
@@ -44,7 +44,8 @@ fn pass(
                 0,
             );
         }
-        tools = tasty_sidebar::SidebarAnchor::Tools.rect(ctx);
+        tools = tasty_sidebar::SidebarAnchor::Tools
+            .rect_in(ctx, crate::adapters::ui::bars::bar_scope(side_of(side)));
         follow_tools_anchor(ctx, state, engine.settings);
     }));
     tools

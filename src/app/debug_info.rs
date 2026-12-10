@@ -66,20 +66,19 @@ pub fn collect(
     }
 
     info.insert("tab_bar_height".into(), json!(state.tab_bar_height));
-    info.insert(
-        "sidebar_width".into(),
-        json!(crate::adapters::ui::bay::sidebar_width(&state.bay_layout)),
-    );
-    // 사이드바가 선 변("left"·"right"). 숨겨도 변은 배치에 남는다.
-    info.insert(
-        "sidebar_side".into(),
-        json!(
-            match crate::adapters::ui::bay::sidebar_side(&state.bay_layout) {
-                Some(tasty_bay_layout::BaySide::Right) => "right",
-                _ => "left",
-            }
-        ),
-    );
+    // 왼쪽·오른쪽 사이드바가 차지하는 논리 폭. 꺼졌거나 접혔으면 0이다.
+    for (key, side) in [
+        ("left_sidebar_width", tasty_bay_layout::BaySide::Left),
+        ("right_sidebar_width", tasty_bay_layout::BaySide::Right),
+    ] {
+        info.insert(
+            key.into(),
+            json!(crate::adapters::ui::bay::sidebar_width(
+                &state.bay_layout,
+                side
+            )),
+        );
+    }
 
     // 상단바·하단바가 차지하는 논리 높이. 꺼졌거나 접혔으면 0이다.
     info.insert(
@@ -104,28 +103,37 @@ pub fn collect(
 
 #[cfg(test)]
 mod tests {
-    /// GPU 없이도 사이드바 폭과 변을 낸다. 오른쪽 배치면 변이 "right"이고, 숨겨도 변은 남고 폭은 0이다.
+    /// GPU 없이도 왼쪽·오른쪽 사이드바 폭을 따로 낸다. 꺼졌거나 접힌 사이드바는 0이다. 한 사이드바를 전제한 옛 키
+    /// (`sidebar_width`·`sidebar_side`)는 없다.
     #[test]
-    fn debug_info_reports_the_sidebar_width_and_side() {
+    fn debug_info_reports_each_sidebar_width() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let engine = session.borrow_mut();
         let engine = engine.read();
         let info = super::collect(&state, &engine, None, false);
-        assert_eq!(info["sidebar_side"], "left");
-        assert_eq!(info["sidebar_width"], 212.0);
+        assert_eq!(info["left_sidebar_width"], 212.0);
+        assert_eq!(info["right_sidebar_width"], 0.0);
+        assert!(info.get("sidebar_width").is_none() && info.get("sidebar_side").is_none());
 
         let mut bars = crate::adapters::ui::bars::sidebar_on("right");
         bars.right.width = "wide".to_string();
         state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
-        assert_eq!(info["sidebar_side"], "right");
-        assert_eq!(info["sidebar_width"], 256.0);
+        assert_eq!(info["left_sidebar_width"], 0.0);
+        assert_eq!(info["right_sidebar_width"], 256.0);
 
-        state.sidebar_visible = false;
+        // 두 사이드바는 따로 읽히고, 오른쪽만 접으면 오른쪽만 0이다.
+        bars.left.on = true;
+        bars.left.width = "narrow".to_string();
         state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
         let info = super::collect(&state, &engine, None, false);
-        assert_eq!(info["sidebar_side"], "right");
-        assert_eq!(info["sidebar_width"], 0.0);
+        assert_eq!(info["left_sidebar_width"], 176.0);
+        assert_eq!(info["right_sidebar_width"], 256.0);
+        state.sidebar_visible[1] = false;
+        state.settle_bay_layout(&crate::adapters::ui::bay::with_bars(&bars));
+        let info = super::collect(&state, &engine, None, false);
+        assert_eq!(info["left_sidebar_width"], 176.0);
+        assert_eq!(info["right_sidebar_width"], 0.0);
     }
 
     /// 상·하 바 높이는 켜고 보일 때 밴드 높이, 접거나 끄면 0이다.

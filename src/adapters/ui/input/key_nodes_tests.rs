@@ -694,7 +694,7 @@ fn section_sign() -> (Key, KeyCode) {
 #[test]
 fn a_key_without_an_egui_key_on_a_popup_rises_to_an_ancestor_binding() {
     let (mut state, mut session) = scene();
-    bind(&mut session, "toggle_sidebar", "§");
+    bind(&mut session, "toggle_left_sidebar", "§");
     let engine = session.borrow_mut();
     let read = engine.read();
     open_focused(&mut state, "notifications");
@@ -761,14 +761,14 @@ fn declined_edits_keep_uncovered_bindings_and_respect_the_popups_own_keymap() {
 }
 
 /// 사이드바 접기 단축키를 없앤 뒤 기본 키에서 Ctrl+B 는 어느 단축키도 아니라 터미널 끝 목적지까지 간다. 같은 자리의
-/// Ctrl+Shift+B 는 사이드바 숨기기(`toggle_sidebar`) 단축키가 받는다.
+/// Ctrl+Shift+B 는 사이드바 숨기기(`toggle_left_sidebar`) 단축키가 받는다.
 #[test]
 fn the_retired_ctrl_b_reaches_the_terminal_and_ctrl_shift_b_toggles_the_sidebar() {
     let (state, mut session) = scene();
     let engine = session.borrow_mut();
     let read = engine.read();
     assert_eq!(
-        read.settings.keybindings.toggle_sidebar,
+        read.settings.keybindings.toggle_left_sidebar,
         vec!["ctrl+shift+b".to_string()]
     );
     let sid = state.focused_surface_id(&read).expect("터미널");

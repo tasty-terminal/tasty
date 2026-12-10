@@ -106,8 +106,11 @@ pub struct KeybindingSettings {
     pub explorer_open: Vec<String>,
     /// 탐색기 선택을 모두 푼다.
     pub explorer_clear_selection: Vec<String>,
-    /// Toggle sidebar visibility (completely hidden/shown).
-    pub toggle_sidebar: Vec<String>,
+    /// 켜진 왼쪽 사이드바를 접거나 다시 연다(그 사이드바의 Collapse·다시 여는 탭과 같다). 설정의 `on`은 바꾸지 않고,
+    /// 꺼진 사이드바에서는 아무것도 하지 않는다.
+    pub toggle_left_sidebar: Vec<String>,
+    /// 켜진 오른쪽 사이드바를 접거나 다시 연다. `toggle_left_sidebar`와 같은 규칙이다. 기본 키는 없다.
+    pub toggle_right_sidebar: Vec<String>,
     /// 켜진 상단바를 접거나 다시 연다(바의 Collapse 항목·다시 여는 탭과 같다). 설정의 `on`은 바꾸지 않고, 꺼진
     /// 바에서는 아무것도 하지 않는다. 기본 키는 없다.
     pub toggle_top_bar: Vec<String>,

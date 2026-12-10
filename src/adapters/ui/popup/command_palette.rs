@@ -572,11 +572,18 @@ mod props_tests {
         }
     }
 
-    /// 상·하 바 명령이 팔레트에 있고 이름은 키 설정 라벨에서 끝 콜론을 뺀 것이다.
+    /// 바 명령(좌·우 사이드바, 상·하 바)이 팔레트에 있고 이름은 키 설정 라벨에서 끝 콜론을 뺀 것이다. 옛
+    /// `toggle_sidebar`는 없다.
     #[test]
     fn the_bar_toggle_commands_are_in_the_palette() {
         let all = crate::state::command_palette::all_commands(&[]);
+        assert!(
+            !all.iter()
+                .any(|c| matches!(c, PaletteCommand::Host { id, .. } if *id == "toggle_sidebar"))
+        );
         for (id, name) in [
+            ("toggle_left_sidebar", "Toggle left sidebar"),
+            ("toggle_right_sidebar", "Toggle right sidebar"),
             ("toggle_top_bar", "Toggle top bar"),
             ("toggle_bottom_bar", "Toggle bottom bar"),
         ] {

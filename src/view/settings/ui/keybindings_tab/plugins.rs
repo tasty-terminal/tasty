@@ -754,7 +754,7 @@ mod tests {
             Some(("com.tasty.clipboard-viewer", "clipboard.open_viewer"))
         );
         for other in [
-            "toggle_sidebar",
+            "toggle_left_sidebar",
             "script:abc",
             "__keybindings_import_migration",
         ] {
@@ -806,7 +806,7 @@ mod tests {
         let snap = snapshot(vec![r.clone()]);
         let mut draft = std::collections::BTreeMap::new();
         let mut rec = Some(RecordingSlot {
-            field_id: "toggle_sidebar".into(),
+            field_id: "toggle_left_sidebar".into(),
             idx: 0,
             field_kind: FieldKind::Combo,
         });

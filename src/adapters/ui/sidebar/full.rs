@@ -8,8 +8,8 @@ use crate::theme;
 
 use tasty_bay_layout::BaySide;
 use tasty_sidebar::{
-    CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullProps, SidebarScope,
-    WorkAreaSide, WorkspaceEntryView,
+    CategorySectionView, DragSnapshot, SidebarFullAction, SidebarFullProps, WorkAreaSide,
+    WorkspaceEntryView,
 };
 
 /// 워크스페이스 1개를 `WorkspaceEntryView` snapshot 으로 변환.
@@ -80,8 +80,20 @@ pub(super) fn build_category_sections(
     )
 }
 
-/// 사이드바 루트 UI와 그 Bay UI의 id. egui `SidePanel::left("workspace_sidebar")`로 그리던 때의 패널 id와 같다.
+/// 왼쪽 사이드바 루트 UI와 그 Bay UI의 id. egui `SidePanel::left("workspace_sidebar")`로 그리던 때의 패널 id와 같다.
 pub(crate) const SIDEBAR_ID: &str = "workspace_sidebar";
+
+/// 오른쪽 사이드바 루트 UI와 그 Bay UI의 id. 왼쪽은 지금 값([`SIDEBAR_ID`])을 그대로 쓰고 오른쪽은 변을 넣은 새
+/// 값이라(결정 C8), 두 사이드바의 스크롤 상태와 위젯 id가 섞이지 않는다.
+pub(crate) const RIGHT_SIDEBAR_ID: &str = "workspace_sidebar_right";
+
+/// `side` 사이드바의 루트 id.
+pub(crate) fn sidebar_root_id(side: BaySide) -> &'static str {
+    match side {
+        BaySide::Right => RIGHT_SIDEBAR_ID,
+        _ => SIDEBAR_ID,
+    }
+}
 
 pub struct FullSidebarResult {
     pub collapse_clicked: bool,
@@ -126,10 +138,16 @@ pub fn draw_full_sidebar(
     );
     super::full::apply_attach_loading(state, engine, &mut workspaces, &mut sections);
 
-    let drag = state.dialogs.ws_drag.as_ref().map(|d| DragSnapshot {
-        ws_idx: d.ws_idx,
-        current_y: d.current_y,
-    });
+    // 드래그는 시작한 변의 워크스페이스 위젯만 받는다(다른 변의 위젯은 그 좌표로 드롭을 내지 않는다).
+    let drag = state
+        .dialogs
+        .ws_drag
+        .as_ref()
+        .filter(|d| d.side == side)
+        .map(|d| DragSnapshot {
+            ws_idx: d.ws_idx,
+            current_y: d.current_y,
+        });
 
     let tools_label = t("sidebar.tools_button");
     let collapse_label = t("sidebar.collapse_button").to_string();
@@ -152,6 +170,7 @@ pub fn draw_full_sidebar(
     let mut resize_priority_hovered = false;
     let mut tooltips = Vec::new();
     let mut notifications_rect = None;
+    let mut workspaces_slot = None;
 
     // 실제 modifier 입력을 switch_overlay로 판별해 숫자 키캡을 표시한다.
     let workspace_switch_held = {
@@ -189,7 +208,7 @@ pub fn draw_full_sidebar(
     let specs = widgets.specs(engine.settings.appearance.ui_scale_factor(), open_tools);
     show_sidebar_bay(ctx, side, rect, th.bg_sidebar().to_egui(), |ui| {
         let props = SidebarFullProps {
-            scope: SidebarScope::MAIN,
+            scope: crate::adapters::ui::bars::bar_scope(side),
             work_area,
             widgets: &[],
             notifications: &notifications,
@@ -217,10 +236,14 @@ pub fn draw_full_sidebar(
         resize_priority_hovered = result.resize_priority_hovered;
         tooltips = result.tooltips;
         notifications_rect = result.notifications;
+        workspaces_slot = result.workspaces;
     });
     state.resize_edge_widget_hovered |= resize_priority_hovered;
     state.sidebar_tooltips.extend(tooltips);
-    state.notifications_summary = notifications_rect.map(|rect| (rect, side));
+    // 알림은 한 번만 놓이므로 요약을 그린 사이드바는 많아야 하나다. 다른 사이드바가 그 자리를 지우지 않는다.
+    if let Some(rect) = notifications_rect {
+        state.notifications_summary = Some((rect, side));
+    }
 
     // 구분선은 작업 영역과 만나는 변의 전체 길이다. 사각형은 작업 영역과 같은 배치 결과다.
     tasty_sidebar::paint_bay_separator(
@@ -229,6 +252,18 @@ pub fn draw_full_sidebar(
         work_area,
         separator_stroke(&th),
     );
+
+    // 이 변에서 시작한 카드 드래그는 워크스페이스 위젯이 자리를 받지 못한 패스(고정 위젯이 자리를 다 차지해 0px)에
+    // 드롭 없이 끝난다. 자리가 돌아와도 끝난 드래그는 되살아나지 않는다.
+    if state
+        .dialogs
+        .ws_drag
+        .as_ref()
+        .is_some_and(|d| d.side == side)
+        && workspaces_slot.is_none_or(|slot: egui::Rect| slot.height() <= 0.0)
+    {
+        state.dialogs.ws_drag = None;
+    }
 
     let ws_count = engine.workspaces().len();
 
@@ -254,6 +289,7 @@ pub fn draw_full_sidebar(
                 state.dialogs.ws_drag = Some(crate::state::WsDragState {
                     ws_idx,
                     current_y: y,
+                    side,
                 });
             }
             SidebarFullAction::DragUpdate { y } => {
@@ -335,7 +371,7 @@ pub fn draw_full_sidebar(
 
 /// `rect`(배치가 준 사이드바 사각형)에 사이드바 Bay UI를 열고 `add_contents`로 안쪽을 그린다.
 ///
-/// egui `SidePanel`과 같이 배경 층에 [`SIDEBAR_ID`] 루트 UI를 만들고 그 아래에 같은 salt의 Bay UI를 연다. 그래서
+/// egui `SidePanel`과 같이 배경 층에 그 변의 루트 UI([`sidebar_root_id`])를 만들고 그 아래에 같은 salt의 Bay UI를 연다. 그래서
 /// 안쪽 스크롤 상태와 위젯 id가 패널로 그리던 때와 같은 값이다. 루트는 `Ui::new`라 크기 재는 패스와 추가 감지가 없다.
 ///
 /// egui는 패널이 차지한 자리를 "포인터가 egui 위"로 본다(`is_pointer_over_area`, egui-winit의 누름 소비 판정).
@@ -348,9 +384,10 @@ pub(crate) fn show_sidebar_bay<R>(
     add_contents: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     reserve_bay_space(ctx, side, rect);
+    let root_id = egui::Id::new(sidebar_root_id(side));
     let mut root = egui::Ui::new(
         ctx.clone(),
-        egui::Id::new(SIDEBAR_ID),
+        root_id,
         egui::UiBuilder::new()
             .layer_id(egui::LayerId::background())
             .max_rect(rect),
@@ -360,14 +397,7 @@ pub(crate) fn show_sidebar_bay<R>(
         BaySide::Right => egui::UiKind::RightPanel,
         _ => egui::UiKind::LeftPanel,
     };
-    tasty_sidebar::show_bay(
-        &mut root,
-        egui::Id::new(SIDEBAR_ID),
-        Some(kind),
-        rect,
-        fill,
-        add_contents,
-    )
+    tasty_sidebar::show_bay(&mut root, root_id, Some(kind), rect, fill, add_contents)
 }
 
 /// 빈 패널로 egui가 남은 자리로 보는 사각형에서 Bay가 선 변의 띠를 뺀다. 그리지도 감지하지도 않는다(루트 hover 등록만
@@ -426,9 +456,10 @@ pub(crate) fn webview_holes(state: &MainViewState) -> impl Iterator<Item = egui:
     state
         .sidebar_reopen_shown
         .into_iter()
+        .flatten()
         .chain(state.bar_reopen_shown.into_iter().flatten())
         .chain(state.bar_reopen_tips.into_iter().flatten())
-        .chain(state.sidebar_reopen_tip)
+        .chain(state.sidebar_reopen_tip.into_iter().flatten())
         .chain(state.sidebar_tooltips.iter().copied())
 }
 
@@ -468,16 +499,19 @@ pub(crate) fn separator_stroke(th: &tasty_type_appearance::theme::Theme) -> egui
     )
 }
 
-/// 구분선 중심의 x. 선이 사이드바 안쪽에 서도록 경계에서 선 굵기의 절반만큼 사이드바 쪽으로 들인다. 사이드바가
-/// 보이지 않으면 `None`이다. 그리기와 같은 [`tasty_sidebar::separator_line`]으로 계산한다.
+/// `side` 사이드바 구분선 중심의 x. 선이 사이드바 안쪽에 서도록 경계에서 선 굵기의 절반만큼 사이드바 쪽으로
+/// 들인다. 그 사이드바가 보이지 않으면 `None`이다. 그리기와 같은 [`tasty_sidebar::separator_line`]으로 계산한다.
 #[cfg(test)]
 pub(crate) fn separator_x(
     screen: egui::Rect,
     layout: &tasty_bay_layout::BayLayout,
+    side: BaySide,
     scale_factor: f32,
     th: &tasty_type_appearance::theme::Theme,
 ) -> Option<f32> {
-    let side = crate::adapters::ui::bay::sidebar_side(layout)?;
+    if !crate::adapters::ui::bay::sidebar_shown(layout, side) {
+        return None;
+    }
     let rect = crate::adapters::ui::bay::bay_rect(
         screen,
         layout,
