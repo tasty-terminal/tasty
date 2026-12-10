@@ -524,23 +524,30 @@ impl TaskStore<'_> {
     /// 활성화 3단계. 그래프 task 의 readiness 를 평가해 저장하고 하류로 전파한다.
     fn apply_graph_readiness(&mut self, plan: &GraphPlan, now_ms: u64) -> Result<Vec<Task>> {
         let ws = plan.workspace_id;
-        let mut all = self.list(ws)?;
         let ids: Vec<TaskId> = plan.tasks.iter().map(|t| t.id.clone()).collect();
-        let settled: Vec<TaskId> = self
-            .settle_waiting(ws, &mut all, &ids, now_ms)?
-            .into_iter()
-            .filter(|t| t.state.is_terminal())
-            .map(|t| t.id)
-            .collect();
-        for id in settled {
-            self.cascade_downstream(ws, &id, now_ms)?;
-        }
+        self.settle_graph_tasks(ws, &ids, now_ms)?;
         let ids: HashSet<&TaskId> = plan.tasks.iter().map(|t| &t.id).collect();
         Ok(self
             .list(ws)?
             .into_iter()
             .filter(|t| ids.contains(&t.id))
             .collect())
+    }
+
+    /// 막 활성화한 그래프 task 의 readiness 를 평가해 저장하고 하류로 전파한다. 바뀐 task 를 돌려준다.
+    pub(super) fn settle_graph_tasks(
+        &mut self,
+        ws: WorkspaceId,
+        ids: &[TaskId],
+        now_ms: u64,
+    ) -> Result<Vec<Task>> {
+        let mut all = self.list(ws)?;
+        let settled = self.settle_waiting(ws, &mut all, ids, now_ms)?;
+        let mut changed = settled.clone();
+        for t in settled.iter().filter(|t| t.state.is_terminal()) {
+            changed.extend(self.cascade_downstream(ws, &t.id, now_ms)?);
+        }
+        Ok(changed)
     }
 
     /// 검증, 저장, 활성화를 한 번에 한다.

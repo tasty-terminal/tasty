@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use serde_json::{Value, json};
+use serde_json::json;
 use tasty_memory::{ListOpts, Scope};
 use tasty_utils::id::WorkspaceId;
 
@@ -170,7 +170,21 @@ impl TaskStore<'_> {
             jobs: planned.into_iter().flatten().collect(),
             warnings,
         };
-        let head = run_head_value(&plan, "open");
+        // 머리는 이름과 job 요약만 싣는다. 넣을 값이 정해졌으므로 여기서 크기를 잰다.
+        let head = json!({
+            "record_format": RUN_RECORD_FORMAT,
+            "run_id": plan.run_id,
+            "name": plan.name,
+            "created_at": plan.created_at,
+            "durability": plan.durability,
+            "request_key": plan.request_key,
+            "state": "open",
+            "finished_at": u64::MAX,
+            "jobs": plan.jobs.iter().map(|j| json!({
+                "id": j.id, "needs": j.needs, "start_when": j.start_when,
+                "graph_id": j.graph.graph_id, "result": j.result,
+            })).collect::<Vec<_>>(),
+        });
         let head_bytes = serde_json::to_vec(&head)
             .map(|b| b.len())
             .unwrap_or(usize::MAX);
@@ -307,24 +321,4 @@ fn result_types(
         out.insert(name.clone(), sub);
     }
     Ok(out)
-}
-
-/// 실행 머리 레코드 값. 정의 전체는 싣지 않는다(task 정의는 각 task 레코드에 있다).
-pub(crate) fn run_head_value(plan: &WorkflowPlan, state: &str) -> Value {
-    json!({
-        "record_format": RUN_RECORD_FORMAT,
-        "run_id": plan.run_id,
-        "name": plan.name,
-        "created_at": plan.created_at,
-        "durability": plan.durability,
-        "request_key": plan.request_key,
-        "state": state,
-        "jobs": plan.jobs.iter().map(|j| json!({
-            "id": j.id,
-            "needs": j.needs,
-            "start_when": j.start_when,
-            "graph_id": j.graph.graph_id,
-            "result": j.result.keys().collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-    })
 }

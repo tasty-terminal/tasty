@@ -1,0 +1,211 @@
+//! workflow 실행의 저장 레코드. 실행 머리 하나와 job 마다 job 레코드 하나다.
+//!
+//! 머리는 job 목록·`needs`·시작 조건·그래프 id 와 실행 상태만 싣는다(task 정의는 각 task 레코드에
+//! 있다). job 레코드는 job 상태와 판정 결과(연 시각, 시작하지 않은 이유, 결과 문서)를 싣는다.
+//! "그래프가 열렸다"의 정본은 그래프 활성화 레코드이고 job 레코드의 `active` 는 표시용 사본이다.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tasty_memory::{ListOpts, MemoryStorage, MemoryValue, Scope};
+use tasty_utils::id::WorkspaceId;
+
+use super::run::{
+    JOB_KEY_PREFIX, JOB_RECORD_FORMAT, JobState, RUN_KEY_PREFIX, RUN_RECORD_FORMAT, ResultSource,
+    StartWhen,
+};
+use crate::task::GraphDurability;
+use crate::{AgentError, Result};
+
+/// 실행 상태. 모든 job 이 종결이면 `finished` 다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    Open,
+    Finished,
+}
+
+/// 실행 머리 레코드.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunHead {
+    pub record_format: String,
+    pub run_id: String,
+    pub name: Option<String>,
+    pub created_at: u64,
+    pub durability: GraphDurability,
+    /// 제출 요청의 멱등 키. 응답을 잃은 호출자가 실행을 찾는 데 쓴다.
+    pub request_key: Option<String>,
+    pub state: RunState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<u64>,
+    pub jobs: Vec<HeadJob>,
+}
+
+/// 머리에 싣는 job 정의 요약.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeadJob {
+    pub id: String,
+    pub needs: Vec<String>,
+    pub start_when: StartWhen,
+    pub graph_id: String,
+    /// 결과 문서의 출력 이름과 그 source task 출력 위치.
+    pub result: BTreeMap<String, ResultSource>,
+}
+
+/// job 레코드.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JobRecord {
+    pub record_format: String,
+    pub run_id: String,
+    pub job_id: String,
+    pub graph_id: String,
+    pub state: JobState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened_at: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<u64>,
+    /// 시작 조건이 거짓이라 열지 않았을 때 막은 job 과 그 상태.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_started: Option<NotStarted>,
+    /// 종결 때 굳힌 결과 문서.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+}
+
+/// 시작하지 않은 이유.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NotStarted {
+    pub blocking: Vec<Blocking>,
+}
+
+/// 시작 조건을 거짓으로 만든 선행 job 하나.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blocking {
+    pub job: String,
+    pub state: JobState,
+}
+
+impl JobRecord {
+    pub fn pending(run_id: &str, job_id: &str, graph_id: &str) -> Self {
+        Self {
+            record_format: JOB_RECORD_FORMAT.to_string(),
+            run_id: run_id.to_string(),
+            job_id: job_id.to_string(),
+            graph_id: graph_id.to_string(),
+            state: JobState::Pending,
+            opened_at: None,
+            finished_at: None,
+            not_started: None,
+            result: None,
+        }
+    }
+}
+
+pub fn run_key(run_id: &str) -> Result<String> {
+    crate::component_key(RUN_KEY_PREFIX, "workflow run id", run_id)
+}
+
+pub fn job_key(run_id: &str, job_id: &str) -> Result<String> {
+    crate::component_key(
+        JOB_KEY_PREFIX,
+        "workflow job",
+        &format!("{run_id}.{job_id}"),
+    )
+}
+
+fn decode<T: serde::de::DeserializeOwned>(
+    value: MemoryValue,
+    label: &str,
+    format: &str,
+) -> Result<T> {
+    let MemoryValue::Json(v) = value else {
+        return Err(AgentError::InvalidArgument(format!("{label} is not json")));
+    };
+    let found = v.get("record_format").and_then(|f| f.as_str());
+    if found != Some(format) {
+        return Err(AgentError::InvalidArgument(format!(
+            "{label} has unsupported record_format {found:?} (supported: {format})"
+        )));
+    }
+    Ok(serde_json::from_value(v)?)
+}
+
+pub fn read_head(
+    mem: &dyn MemoryStorage,
+    ws: WorkspaceId,
+    run_id: &str,
+) -> Result<Option<RunHead>> {
+    match mem.get(&Scope::Workspace(ws), &run_key(run_id)?)? {
+        Some(e) => decode(e.value, &e.key, RUN_RECORD_FORMAT).map(Some),
+        None => Ok(None),
+    }
+}
+
+pub fn read_job(
+    mem: &dyn MemoryStorage,
+    ws: WorkspaceId,
+    run_id: &str,
+    job_id: &str,
+) -> Result<Option<JobRecord>> {
+    match mem.get(&Scope::Workspace(ws), &job_key(run_id, job_id)?)? {
+        Some(e) => decode(e.value, &e.key, JOB_RECORD_FORMAT).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// workspace 의 실행 머리 목록. 머리 하나를 읽지 못해도 나머지는 그대로 돌려준다.
+#[derive(Debug, Default)]
+pub struct HeadList {
+    /// 읽은 머리.
+    pub heads: Vec<RunHead>,
+    /// 읽지 못한 머리의 실행 id 와 오류. 오류 꼴은 [`read_head`] 가 같은 머리에서 내는 것과 같다.
+    pub broken: Vec<(String, AgentError)>,
+}
+
+/// workspace 의 실행 머리 전체. 깨진 머리는 [`HeadList::broken`] 에 따로 둬서 호출자가 그 실행만의
+/// 오류로 다루고 다른 실행은 계속 처리하게 한다.
+pub fn list_heads(mem: &dyn MemoryStorage, ws: WorkspaceId) -> Result<HeadList> {
+    let rows = mem.list(
+        &Scope::Workspace(ws),
+        &ListOpts {
+            prefix: Some(RUN_KEY_PREFIX.to_string()),
+            ..Default::default()
+        },
+    )?;
+    let mut out = HeadList::default();
+    for e in rows {
+        let run_id = e
+            .key
+            .strip_prefix(RUN_KEY_PREFIX)
+            .unwrap_or(&e.key)
+            .to_string();
+        match decode(e.value, &e.key, RUN_RECORD_FORMAT) {
+            Ok(head) => out.heads.push(head),
+            Err(error) => out.broken.push((run_id, error)),
+        }
+    }
+    Ok(out)
+}
+
+pub fn put_record<T: Serialize>(
+    mem: &mut dyn MemoryStorage,
+    owner: &str,
+    ws: WorkspaceId,
+    key: &str,
+    record: &T,
+) -> Result<()> {
+    mem.put(
+        owner,
+        &Scope::Workspace(ws),
+        key,
+        &MemoryValue::Json(serde_json::to_value(record)?),
+        &Default::default(),
+    )?;
+    Ok(())
+}

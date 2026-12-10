@@ -502,3 +502,7 @@ mod creator_tests;
 #[cfg(test)]
 #[path = "task/workflow_run_tests.rs"]
 mod workflow_run_tests;
+
+#[cfg(test)]
+#[path = "task/workflow_judge_tests.rs"]
+mod workflow_judge_tests;

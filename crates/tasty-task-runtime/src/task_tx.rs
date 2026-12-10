@@ -11,9 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use tasty_agent::task::report::{AppendOutcome, ReportAddress, project_task};
+use tasty_agent::task::workflow::run::WorkflowSpec;
 use tasty_agent::task::{
     Completion, CompletionReceipt, GraphDurability, TaskCreateOpts, TaskDeleteOpts,
-    TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan,
+    TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowPlan,
 };
 use tasty_agent::{
     AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary,
@@ -38,6 +39,14 @@ enum TaskEffect {
         recovery: TerminalRecovery,
         access: tasty_memory::writer::MemoryAccess,
     },
+    /// 접수한 workflow 실행을 판정해 `needs` 가 없는 job 을 연다. 접수 단위 밖에서 하므로 판정이
+    /// 실패해도 접수는 남고 runner tick 이 다시 판정한다.
+    JudgeRun {
+        access: tasty_memory::writer::MemoryAccess,
+        recovery: TerminalRecovery,
+        workspace_id: u32,
+        run_id: String,
+    },
     /// 삭제된 task의 handle·실행 결과·점유 경고를 지운다. 기다리지 않는 writer 요청이며 실패는
     /// 로그만 남긴다(삭제 자체를 되돌리지 않는다).
     EvictSideKeys {
@@ -57,6 +66,29 @@ impl TaskEffects {
         for effect in self.0 {
             match effect {
                 TaskEffect::Recover { recovery, access } => recovery.schedule(&access),
+                TaskEffect::JudgeRun {
+                    access,
+                    recovery,
+                    workspace_id,
+                    run_id,
+                } => {
+                    let follow = access.clone();
+                    access.submit_detached(
+                        tasty_memory::writer::MemoryRequest::unit(0, move |mem| {
+                            Ok(crate::workflow_run::judge_before_ack(
+                                mem,
+                                workspace_id,
+                                &run_id,
+                            ))
+                        }),
+                        "workflow judgment after submission",
+                        Some(Box::new(move |out| {
+                            if let Some(Some(true)) = out.into_value::<Option<bool>>() {
+                                recovery.schedule(&follow);
+                            }
+                        })),
+                    )
+                }
                 TaskEffect::EvictSideKeys {
                     access,
                     workspace_id,
@@ -216,6 +248,46 @@ impl<'a> TaskTx<'a> {
         };
         self.fire_all(scope, workspace_id, &outcome.tasks);
         Ok(outcome)
+    }
+
+    /// workflow 실행을 전체 검증하고, `dry_run` 이 아니면 원자 묶음 하나로 접수한다. 검증이나
+    /// 접수가 실패하면 아무것도 남지 않는다. job 열기는 commit 뒤의 판정이 한다.
+    pub fn workflow_submit(
+        &mut self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        spec: WorkflowSpec,
+        dry_run: bool,
+        now_ms: u64,
+    ) -> Result<WorkflowPlan, AgentError> {
+        if let Some(cause) = self.svc.store_fallback()
+            && spec.durability == GraphDurability::Required
+        {
+            return Err(AgentError::StoreNotDurable {
+                cause: cause.to_string(),
+            });
+        }
+        let seq = scope.agent_seq().clone();
+        let mut store = self.store(&seq);
+        let plan = store.plan_workflow(workspace_id, spec, now_ms)?;
+        for (i, t) in plan.tasks().enumerate() {
+            crate::task::reject_output_placeholders(i, t)?;
+            crate::runner_host::check_holding_ttls(&t.id, &t.metadata, &t.on_failure)
+                .map_err(AgentError::InvalidArgument)?;
+        }
+        if dry_run {
+            return Ok(plan);
+        }
+        store.submit_workflow(&plan)?;
+        let recovery = TerminalRecovery::default();
+        recovery.track(scope.waker_hub(), workspace_id, None);
+        self.effects.0.push(TaskEffect::JudgeRun {
+            access: self.svc.memory_access().clone(),
+            recovery,
+            workspace_id,
+            run_id: plan.run_id.clone(),
+        });
+        Ok(plan)
     }
 
     pub fn task_list(

@@ -568,4 +568,13 @@ impl UnionFind {
 }
 
 /// 저장되는 workflow 실행(job 층). 위의 도출 그룹과 달리 레코드로 남는다.
+pub mod record;
 pub mod run;
+pub(crate) mod staged;
+
+/// 모두 종결된 task 묶음의 rollup. job 종결 상태를 정할 때 도출 그룹과 같은 분류를 쓴다.
+pub(crate) fn terminal_rollup(tasks: &[Task]) -> &'static str {
+    let blocked = blocked_task_ids(tasks);
+    let group: Vec<&Task> = tasks.iter().collect();
+    summarize(&blocked, 0, String::new(), "derived", None, &group).rollup_state
+}

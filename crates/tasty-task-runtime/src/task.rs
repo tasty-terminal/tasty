@@ -43,6 +43,21 @@ impl TaskService {
         })
     }
 
+    /// workflow 실행을 검증하고 `dry_run` 이 아니면 접수한다. job 열기는 접수 뒤 판정이 한다.
+    pub fn workflow_submit(
+        &self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        spec: tasty_agent::task::workflow::run::WorkflowSpec,
+        dry_run: bool,
+        now_ms: u64,
+    ) -> Result<tasty_agent::task::WorkflowPlan, AgentError> {
+        let scope = scope.clone();
+        self.transact(move |tx| {
+            tx.workflow_submit(&scope, workspace_id, spec.clone(), dry_run, now_ms)
+        })
+    }
+
     pub fn task_list(&self, scope: &TaskScope, workspace_id: u32) -> Result<Vec<Task>, AgentError> {
         let scope = scope.clone();
         self.transact(move |tx| tx.task_list(&scope, workspace_id))

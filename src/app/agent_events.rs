@@ -30,6 +30,11 @@ fn task_skip_payload(
             source: Some(source),
             source_state: Some(source_state),
         },
+        tasty_agent::SkipReason::JobNotStarted => AgentTaskSkip {
+            reason: "job_not_started".to_string(),
+            source: None,
+            source_state: None,
+        },
     }
 }
 

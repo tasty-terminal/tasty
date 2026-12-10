@@ -927,6 +927,9 @@ fn purge_and_reload_on_restart(
     purge_stale_lease_holders(ctx, workspace_id);
     let reloaded = reload_persistent_handles(ctx, workspace_id);
     resettle_waiting_tasks(ctx, workspace_id);
+    // 종결되지 않은 workflow 실행 전체를 다시 판정한다. 결과를 굳힌 직후 멈췄어도 뒤 job 은
+    // 활성화 레코드 기준으로 한 번만 열린다.
+    crate::workflow_run::judge_open_runs(ctx, workspace_id);
     crate::terminal_recovery::reconcile(ctx, workspace_id);
     reloaded
 }
@@ -1096,6 +1099,7 @@ fn run_loop(
         }
         runner.running.insert(task_id, handle);
     }
+    let mut last_judge = std::time::Instant::now();
     loop {
         if ctx.scope_stopping.load(Ordering::Acquire)
             || !matches!(stop_rx.try_recv(), Err(mpsc::TryRecvError::Empty))
@@ -1105,6 +1109,12 @@ fn run_loop(
         // 만료 작업의 종결 상태를 이번 snapshot에서도 보고 handle·점유를 정리할 수 있도록 먼저 처리한다.
         let now = now_ms();
         expire_overdue_hook_waits(&ctx, now);
+
+        // 판정 묶음이 거절됐거나 첫 job 열기가 실패한 실행을 후속 요청 없이 다시 판정한다.
+        if last_judge.elapsed() >= crate::workflow_run::JUDGE_INTERVAL {
+            last_judge = std::time::Instant::now();
+            crate::workflow_run::judge_open_runs(&ctx, workspace_id);
+        }
 
         // 러너가 지켜보지 않는 남은 handle(취소된 회차 등)의 종료를 다시 확인한다.
         settle::settle_unwatched_handles(&ctx, workspace_id, |id| runner.executor.watches(id));

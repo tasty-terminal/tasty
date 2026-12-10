@@ -24,6 +24,7 @@ mod terminal_cleanup_tests;
 mod terminal_recovery;
 #[cfg(test)]
 mod terminal_recovery_tests;
+mod workflow_run;
 pub use runner_thread::{RunnerRegistry, RunnerStatus, RunnerStopObservation, RunnerStopReceipt};
 pub use service::{TaskAwaiter, TaskScope, TaskService};
 pub use store_call::FromBlocked;

@@ -131,6 +131,8 @@ pub enum SkipReason {
         source: TaskId,
         source_state: String,
     },
+    /// workflow job 의 시작 조건이 거짓이라 job 을 열지 않았다. 막은 job 은 job 레코드에 있다.
+    JobNotStarted,
 }
 
 impl Transitions {

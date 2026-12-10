@@ -553,6 +553,8 @@ mod retry;
 mod sweep;
 pub use sweep::{TaskDeleteOpts, TaskDeleteReport, TaskPurgeFilter, TaskSweepPlan};
 mod transition;
+mod workflow_judge;
+pub use workflow_judge::JudgeReport;
 mod workflow_submit;
 pub use workflow_submit::{JobPlan, WorkflowPlan};
 

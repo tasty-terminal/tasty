@@ -154,7 +154,10 @@ impl NodeSkip {
     fn from_reason(reason: &tasty_agent::SkipReason) -> Self {
         match reason {
             tasty_agent::SkipReason::BranchNotSelected => NodeSkip::BranchNotSelected,
-            tasty_agent::SkipReason::UpstreamUnavailable { .. } => NodeSkip::UpstreamUnavailable,
+            // 시작 조건이 거짓인 job 의 task 는 선행 job 이 원하는 결과를 내지 못해 건너뛰었으므로
+            // 앞 task 가 쓸 결과를 내지 못한 경우와 같은 표시를 쓴다. job 층을 따로 그리는 화면은 없다.
+            tasty_agent::SkipReason::UpstreamUnavailable { .. }
+            | tasty_agent::SkipReason::JobNotStarted => NodeSkip::UpstreamUnavailable,
         }
     }
 }
