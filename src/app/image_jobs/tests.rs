@@ -197,6 +197,7 @@ fn request(target: SurfaceBinding, bracketed: bool) -> PasteRequest {
         target,
         origin_view: std::sync::Weak::new(),
         bracketed,
+        queue_ticket: None,
     }
 }
 
@@ -288,6 +289,7 @@ fn applying_a_local_image_paste_leaves_file_work_to_the_app() {
         bracketed: false,
         file_name: "paste-6.png".into(),
         png_bytes: b"png".to_vec(),
+        queue_ticket: None,
     }
     .apply(&mut engine.borrow_mut());
     assert!(

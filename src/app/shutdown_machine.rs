@@ -136,6 +136,7 @@ impl App {
         self.services.profile_detections.begin_shutdown();
         self.screenshot_workers.begin_shutdown();
         self.image_jobs.begin_shutdown();
+        self.end_queue_paste_at_shutdown();
         self.explorer_files.begin_shutdown();
         self.tutorial_progress.stop();
         self.workflow_reads.begin_shutdown();

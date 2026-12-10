@@ -7,6 +7,7 @@ pub(crate) mod paste;
 #[cfg(test)]
 mod tests;
 
+use std::collections::VecDeque;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -15,6 +16,7 @@ use std::sync::{
 use std::thread::JoinHandle;
 
 use crate::adapters::ui::ToastKind;
+use crate::app::screenshot_queue::run::{PasteRejection, Ticket, TicketEnd, TicketOutcome};
 
 /// 접수한 뒤 결과를 회수하지 않은 작업 수. 실행 중인 작업을 포함한다.
 pub(crate) const MAX_JOBS: usize = 8;
@@ -51,8 +53,14 @@ pub(crate) enum ImageJobDone {
 
 impl crate::app::App {
     pub(crate) fn poll_image_jobs(&mut self) {
+        let lost = self.image_jobs.take_lost_tickets();
         self.apply_image_job_results();
+        for ticket in lost {
+            // worker가 사본을 만들기 전에 끝났으므로 입력 전의 저장 실패다.
+            self.end_queue_paste(ticket, PasteRejection::SaveFailed);
+        }
         self.submit_pending_image_saves();
+        self.settle_screenshot_queue();
     }
 
     fn submit_pending_image_saves(&mut self) {
@@ -71,23 +79,39 @@ impl crate::app::App {
                 bracketed,
                 file_name,
                 png_bytes,
+                queue_ticket,
             } = pending;
             let surface = target.surface_id();
+            let ticket = queue_ticket.as_ref().map(|queued| queued.ticket);
             let request = paste::PasteRequest {
                 target,
                 origin_view: origin_view.clone(),
                 bracketed,
+                queue_ticket: ticket,
             };
-            let submitted = self.image_jobs.submit(png_bytes.len() as u64, move || {
-                let file = paste::save(&file_name, &png_bytes);
-                ImageJobDone::Paste(paste::SavedPaste {
-                    engine,
-                    request,
-                    file,
-                })
-            });
-            if let Err(error) = submitted {
-                self.report_image_save_rejected(&origin_view, surface, error);
+            // 디스크에 있는 대기열 원본은 메모리 바이트로 세지 않는다.
+            let submitted = self
+                .image_jobs
+                .submit_for(ticket, png_bytes.len() as u64, move || {
+                    let file = match &queue_ticket {
+                        Some(queued) => paste::save_copy(&file_name, &queued.source),
+                        None => paste::save(&file_name, &png_bytes),
+                    };
+                    ImageJobDone::Paste(paste::SavedPaste {
+                        engine,
+                        request,
+                        file,
+                    })
+                });
+            match (submitted, ticket) {
+                (Ok(()), _) => {}
+                (Err(error), Some(ticket)) => {
+                    tracing::warn!(%error, "capture queue paste save not accepted");
+                    self.end_queue_paste(ticket, PasteRejection::SaveRejected);
+                }
+                (Err(error), None) => {
+                    self.report_image_save_rejected(&origin_view, surface, error);
+                }
             }
         }
     }
@@ -129,10 +153,27 @@ impl crate::app::App {
             request,
             file,
         } = saved;
-        match file {
-            Ok(file) => self.deliver_saved_paste(engine, &request, file),
-            Err(reason) => self.report_image_save_failed(&request, &reason),
+        match (file, request.queue_ticket) {
+            (Ok(file), _) => self.deliver_saved_paste(engine, &request, file),
+            (Err(reason), Some(ticket)) => {
+                tracing::warn!(%reason, "capture queue paste copy failed");
+                self.end_queue_paste(ticket, PasteRejection::SaveFailed);
+            }
+            (Err(reason), None) => self.report_image_save_failed(&request, &reason),
         }
+    }
+
+    /// 대기열 번호표를 거절로 끝낸다. 실행을 시작한 창이나 engine이 끝났으면 사유는 Shutdown이다.
+    /// 안내는 대기열 화면이 저장소 이벤트로 한다.
+    fn end_queue_paste(&mut self, ticket: Ticket, reason: PasteRejection) {
+        let engines = &self.engines;
+        let reason = self
+            .screenshot_queue
+            .rejection_for(ticket, reason, |engine| engines.get(engine).is_some());
+        self.finish_queue_ticket(TicketEnd {
+            ticket,
+            outcome: TicketOutcome::Rejected(reason),
+        });
     }
 
     /// 경로를 입력하지 못한 파일은 여기서 결과와 함께 버려져 회수된다.
@@ -144,6 +185,9 @@ impl crate::app::App {
     ) {
         let Some(mut engine) = self.engines.get_mut(engine) else {
             tracing::debug!("clipboard image saved after its engine retired; file removed");
+            if let Some(ticket) = request.queue_ticket {
+                self.end_queue_paste(ticket, PasteRejection::Shutdown);
+            }
             return;
         };
         let delivery = paste::deliver(&mut engine, request, file);
@@ -152,6 +196,12 @@ impl crate::app::App {
                 ?delivery,
                 "clipboard image path not delivered; file removed"
             );
+        }
+        if let Some(ticket) = request.queue_ticket {
+            self.finish_queue_ticket(TicketEnd {
+                ticket,
+                outcome: paste::ticket_outcome(&delivery),
+            });
         }
     }
 
@@ -202,6 +252,15 @@ pub(crate) struct ImageWorker<T: Send + 'static> {
     cancel: Arc<AtomicBool>,
     jobs: usize,
     held_bytes: u64,
+    /// 접수한 작업마다 대기열 번호표(없으면 None)를 접수 순서로 둔다. 결과도 접수 순서로 온다.
+    tickets: VecDeque<Option<Ticket>>,
+    /// 끝난 worker의 채널에서 먼저 거둔 결과. 다음 take_results가 돌려준다.
+    carried: Vec<T>,
+    /// 결과 없이 worker와 함께 사라진 작업의 번호표.
+    lost: Vec<Ticket>,
+    /// 시험 전용: 다음 worker가 요청 수신기를 놓은 뒤 끝나기 전에 알리고 풀어 줄 때까지 기다린다.
+    #[cfg(test)]
+    exit_hold: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
 }
 
 impl<T: Send + 'static> ImageWorker<T> {
@@ -216,12 +275,28 @@ impl<T: Send + 'static> ImageWorker<T> {
             cancel: Arc::new(AtomicBool::new(false)),
             jobs: 0,
             held_bytes: 0,
+            tickets: VecDeque::new(),
+            carried: Vec::new(),
+            lost: Vec::new(),
+            #[cfg(test)]
+            exit_hold: None,
         }
     }
 
     /// 작업을 접수한다. 호출자는 기다리지 않는다. 결과는 [`take_results`](Self::take_results)로 받는다.
     pub(crate) fn submit(
         &mut self,
+        held_bytes: u64,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<(), ImageJobRejected> {
+        self.submit_for(None, held_bytes, work)
+    }
+
+    /// 대기열 번호표가 걸린 작업을 접수한다. worker가 결과 없이 끝나면 번호표가
+    /// [`take_lost_tickets`](Self::take_lost_tickets)로 한 번 돌아온다.
+    pub(crate) fn submit_for(
+        &mut self,
+        ticket: Option<Ticket>,
         held_bytes: u64,
         work: impl FnOnce() -> T + Send + 'static,
     ) -> Result<(), ImageJobRejected> {
@@ -238,67 +313,104 @@ impl<T: Send + 'static> ImageWorker<T> {
             None => self.start_worker()?,
         };
         if queue.send((held_bytes, Box::new(work))).is_err() {
-            self.queue = None;
+            // 요청 수신기가 끊겼으니 worker는 끝나는 중이다. 새 worker를 띄우기 전에 회수해 그
+            // worker가 맡았던 번호표를 잃은 것으로 남긴다. 이번 요청은 접수하지 않았다.
+            self.reclaim_worker();
             return Err(ImageJobRejected::Spawn("image worker stopped".into()));
         }
         self.jobs += 1;
         self.held_bytes += held_bytes;
+        self.tickets.push_back(ticket);
         Ok(())
     }
 
     fn start_worker(&mut self) -> Result<&mpsc::Sender<(u64, Work<T>)>, ImageJobRejected> {
+        if self.worker.is_some() {
+            // 이전 worker의 핸들을 덮지 않는다. 그 worker의 결과와 번호표를 먼저 거둔다.
+            self.reclaim_worker();
+        }
         let (queue, jobs) = mpsc::channel::<(u64, Work<T>)>();
         let results = self.results_tx.clone();
         let wake = self.wake.clone();
         let cancel = self.cancel.clone();
+        #[cfg(test)]
+        let exit_hold = self.exit_hold.take();
         let worker = std::thread::Builder::new()
             .name("image-jobs".into())
             .spawn(move || {
-                while let Ok((bytes, work)) = jobs.recv() {
-                    if cancel.load(Ordering::Acquire) {
-                        tracing::debug!("image job skipped during shutdown");
-                        continue;
-                    }
-                    let done = work();
-                    if results.send((bytes, done)).is_err() {
-                        // 결과를 버리면 결과가 소유한 미전달 파일도 함께 지워진다.
-                        tracing::debug!("image job result dropped after its owner ended");
-                    }
-                    wake();
-                }
+                #[cfg(test)]
+                let _exit_hold = ExitHold(exit_hold);
+                run_jobs(jobs, results, wake, cancel);
             })
             .map_err(|error| ImageJobRejected::Spawn(error.to_string()))?;
         self.worker = Some(worker);
         Ok(self.queue.insert(queue))
     }
 
-    /// worker 가 패닉으로 끝났으면 회수하지 못할 접수 건수를 비우고 다음 접수 때 새로 시작한다.
+    /// worker 가 패닉으로 끝났으면 회수한다. 다음 접수 때 새로 시작한다.
     fn reap_dead_worker(&mut self) {
-        if !self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
-            return;
+        if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
+            self.reclaim_worker();
         }
-        // 끝나기 전에 보낸 결과는 아직 채널에 있으므로 호출자가 먼저 take_results 로 받는다.
-        if self
+    }
+
+    /// worker가 끝나기를 기다려 회수한다. 회수하지 못할 접수 건수를 비우고, 결과 없이 사라진
+    /// 작업의 번호표는 `lost`에 남긴다. 요청 수신기가 끊긴 worker에만 부른다.
+    fn reclaim_worker(&mut self) {
+        let panicked = self
             .worker
             .take()
-            .is_some_and(|worker| worker.join().is_err())
-        {
+            .is_some_and(|worker| worker.join().is_err());
+        // 끝나기 전에 보낸 결과는 아직 채널에 있다. 끝난 작업이므로 잃은 것으로 세지 않는다.
+        while let Ok((bytes, result)) = self.results_rx.try_recv() {
+            self.received(bytes);
+            self.carried.push(result);
+        }
+        if panicked {
             tracing::warn!(lost = self.jobs, "image worker panicked");
         }
+        self.lost.extend(self.tickets.drain(..).flatten());
         self.queue = None;
         self.jobs = 0;
         self.held_bytes = 0;
     }
 
+    /// worker 가 결과 없이 끝나 잃은 작업의 번호표를 한 번씩 돌려준다.
+    pub(crate) fn take_lost_tickets(&mut self) -> Vec<Ticket> {
+        self.reap_dead_worker();
+        std::mem::take(&mut self.lost)
+    }
+
+    fn received(&mut self, bytes: u64) {
+        self.jobs = self.jobs.saturating_sub(1);
+        self.held_bytes = self.held_bytes.saturating_sub(bytes);
+        self.tickets.pop_front();
+    }
+
     /// 끝난 작업의 결과를 접수 순서대로 돌려준다.
     pub(crate) fn take_results(&mut self) -> Vec<T> {
-        let mut done = Vec::new();
+        let mut done = std::mem::take(&mut self.carried);
         while let Ok((bytes, result)) = self.results_rx.try_recv() {
-            self.jobs = self.jobs.saturating_sub(1);
-            self.held_bytes = self.held_bytes.saturating_sub(bytes);
+            self.received(bytes);
             done.push(result);
         }
         done
+    }
+
+    /// 시험 전용: 다음에 띄울 worker가 요청 수신기를 놓은 뒤 끝나기 전에 멈추게 한다. 멈추면
+    /// 돌려준 수신기로 알리고, 돌려준 송신기로 풀어 주거나 송신기를 버리면 끝난다.
+    #[cfg(test)]
+    pub(crate) fn hold_next_worker_exit(&mut self) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        self.exit_hold = Some((entered_tx, release_rx));
+        (entered_rx, release_tx)
+    }
+
+    /// 접수 순서로 남은 작업의 번호표(번호표 없는 작업은 빠진다).
+    #[cfg(test)]
+    pub(crate) fn pending_tickets(&self) -> Vec<Ticket> {
+        self.tickets.iter().flatten().copied().collect()
     }
 
     /// 결과를 회수하지 않은 작업이 있는가.
@@ -336,6 +448,45 @@ impl<T: Send + 'static> ImageWorker<T> {
             }
             Some(_) => self.jobs.max(1),
             None => 0,
+        }
+    }
+}
+
+/// worker 스레드 본문. 요청 수신기는 이 함수가 끝날 때(패닉 포함) 놓인다.
+fn run_jobs<T>(
+    jobs: mpsc::Receiver<(u64, Work<T>)>,
+    results: mpsc::Sender<(u64, T)>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    cancel: Arc<AtomicBool>,
+) {
+    while let Ok((bytes, work)) = jobs.recv() {
+        if cancel.load(Ordering::Acquire) {
+            tracing::debug!("image job skipped during shutdown");
+            continue;
+        }
+        let done = work();
+        if results.send((bytes, done)).is_err() {
+            // 결과를 버리면 결과가 소유한 미전달 파일도 함께 지워진다.
+            tracing::debug!("image job result dropped after its owner ended");
+        }
+        wake();
+    }
+}
+
+/// 시험 전용: worker 스레드가 `run_jobs`를 벗어난 뒤(요청 수신기를 놓은 뒤) 끝나기 전에 멈춘다.
+#[cfg(test)]
+struct ExitHold(Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>);
+
+#[cfg(test)]
+impl Drop for ExitHold {
+    fn drop(&mut self) {
+        if let Some((entered, release)) = self.0.take() {
+            if entered.send(()).is_err() {
+                tracing::debug!("image worker exit hold has no watcher");
+            }
+            if release.recv().is_err() {
+                tracing::debug!("image worker exit hold released by drop");
+            }
         }
     }
 }

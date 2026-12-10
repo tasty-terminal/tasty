@@ -342,7 +342,6 @@ pub(crate) struct App {
         std::sync::mpsc::Receiver<screenshot_capture::ScreenshotCaptureOutcome>,
     /// 연속 캡처 대기열과 히스토리. 앱 전체에 하나이고 프로세스 수명이다.
     #[cfg(feature = "gui")]
-    #[expect(dead_code, reason = "read once queue pastes and captures run")]
     pub(crate) screenshot_queue: screenshot_queue::ScreenshotQueue,
     /// 이미지 파일 저장처럼 이벤트 루프를 멈추는 작업을 실행하는 worker.
     #[cfg(feature = "gui")]

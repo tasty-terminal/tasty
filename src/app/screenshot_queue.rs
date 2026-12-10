@@ -2,6 +2,7 @@
 //! 항목마다 캡처 원본 파일 하나를 소유한다. 히스토리에서 지워질 때(상한을 넘어 밀려남 포함)와
 //! 저장소가 끝날 때 그 파일을 지운다. 히스토리에서 대기열로 되돌리면 항목만 옮기고 파일은 그대로다.
 
+pub(crate) mod run;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +26,8 @@ pub(crate) struct SessionId(u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
     Queued,
+    /// 대기열 제자리에 있으면서 붙여넣는 중이다. 번호표가 끝날 때까지 지우거나 옮길 수 없다.
+    InFlight(run::Ticket),
     History,
 }
 
@@ -34,6 +37,8 @@ pub(crate) struct ItemView {
     pub(crate) id: ItemId,
     pub(crate) original: PathBuf,
     pub(crate) place: Place,
+    /// 보낸 뒤 받았는지 모르는 항목. 위치와 따로 유지되고 다시 보낸 시도가 받아졌을 때만 지운다.
+    pub(crate) result_unknown: bool,
 }
 
 /// 저장소가 바뀐 내용. 화면은 `Added`만 보고 최신 항목으로 스크롤한다(`Reordered`로는 하지 않는다).
@@ -48,6 +53,23 @@ pub(crate) enum QueueEvent {
     CaptureFailed(String),
     SessionStarted(SessionId),
     SessionEnded(SessionId),
+    /// 붙여넣기가 거절됐다. 항목은 대기열 제자리에 있다.
+    PasteFailed {
+        id: ItemId,
+        reason: run::PasteRejection,
+    },
+    /// 보낸 뒤 받았는지 모르게 끝났다. 항목은 대기열 제자리에 결과 불명으로 남는다.
+    PasteUnknown(ItemId),
+    /// 전체 붙여넣기가 결과 불명 항목을 만나 보내지 않고 멈췄다.
+    PasteStopped(ItemId),
+}
+
+/// 항목 연산을 하지 않은 이유.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ItemOpError {
+    Missing,
+    /// 붙여넣는 중인 항목이다.
+    Busy,
 }
 
 /// 진행 중인 연속 캡처. 영역 선택 중이면 `selecting`이다.
@@ -108,6 +130,7 @@ impl Drop for OwnedCaptureFile {
 struct Item {
     original: PathBuf,
     place: Place,
+    result_unknown: bool,
 }
 
 pub(crate) struct ScreenshotQueue {
@@ -124,6 +147,9 @@ pub(crate) struct ScreenshotQueue {
     next_item: u64,
     next_session: u64,
     session: Option<CaptureSession>,
+    /// 진행 중인 붙여넣기. 앱 전체에 하나다.
+    run: Option<run::PasteRun>,
+    next_ticket: u64,
     events: VecDeque<(u64, QueueEvent)>,
     seq: u64,
     woken_seq: u64,
@@ -149,6 +175,8 @@ impl ScreenshotQueue {
             next_item: 0,
             next_session: 0,
             session: None,
+            run: None,
+            next_ticket: 0,
             events: VecDeque::new(),
             seq: 0,
             woken_seq: 0,
@@ -176,6 +204,7 @@ impl ScreenshotQueue {
             id,
             original: item.original.clone(),
             place: item.place,
+            result_unknown: item.result_unknown,
         })
     }
 
@@ -197,10 +226,6 @@ impl ScreenshotQueue {
     }
 
     /// 지난 호출 뒤 이벤트가 생겼으면 참. App은 이때 저장소를 보는 창을 다시 그린다.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called once the queue is reachable")
-    )]
     pub(crate) fn take_wake(&mut self) -> bool {
         let changed = self.woken_seq != self.seq;
         self.woken_seq = self.seq;
@@ -246,28 +271,40 @@ impl ScreenshotQueue {
         true
     }
 
-    /// 대기열이나 히스토리의 항목과 그 파일을 지운다.
+    /// 대기열이나 히스토리의 항목과 그 파일을 지운다. 붙여넣는 중인 항목은 거절한다.
     #[cfg_attr(not(test), expect(dead_code, reason = "called by the queue popup"))]
-    pub(crate) fn remove(&mut self, id: ItemId) -> bool {
+    pub(crate) fn remove(&mut self, id: ItemId) -> Result<(), ItemOpError> {
+        match self.items.get(&id).map(|item| item.place) {
+            None => return Err(ItemOpError::Missing),
+            Some(Place::InFlight(_)) => return Err(ItemOpError::Busy),
+            Some(_) => {}
+        }
         let Some(item) = self.items.remove(&id) else {
-            return false;
+            return Err(ItemOpError::Missing);
         };
         self.queue.retain(|queued| *queued != id);
         self.history.retain(|kept| *kept != id);
         remove_owned_file(&item.original);
         self.emit(QueueEvent::Removed(id));
-        true
+        Ok(())
     }
 
     /// 대기열 항목을 히스토리 끝으로 옮긴다. 상한을 넘으면 오래된 히스토리부터 정리한다.
+    /// 붙여넣는 중인 항목은 거절한다. 결과 불명 표지는 그대로 따라간다.
     #[cfg_attr(not(test), expect(dead_code, reason = "called by the queue popup"))]
-    pub(crate) fn move_to_history(&mut self, id: ItemId) -> bool {
+    pub(crate) fn move_to_history(&mut self, id: ItemId) -> Result<(), ItemOpError> {
         let Some(at) = self.queue.iter().position(|queued| *queued == id) else {
-            return false;
+            return Err(ItemOpError::Missing);
         };
+        if matches!(
+            self.items.get(&id).map(|item| item.place),
+            Some(Place::InFlight(_))
+        ) {
+            return Err(ItemOpError::Busy);
+        }
         self.queue.remove(at);
         self.push_history(id);
-        true
+        Ok(())
     }
 
     fn push_history(&mut self, id: ItemId) {
@@ -408,6 +445,7 @@ impl ScreenshotQueue {
             Item {
                 original: destination,
                 place: Place::Queued,
+                result_unknown: false,
             },
         );
         self.queue.push(id);

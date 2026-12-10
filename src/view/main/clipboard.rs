@@ -210,6 +210,7 @@ impl MainView {
                             bracketed,
                             file_name: clipboard_image_file_name(),
                             png_bytes,
+                            queue_ticket: None,
                         },
                     )
                     .from_user_shortcut("paste"),

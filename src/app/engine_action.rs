@@ -110,6 +110,9 @@ pub(crate) enum EngineAction {
         bracketed: bool,
         file_name: String,
         png_bytes: Vec<u8>,
+        /// 연속 캡처 대기열의 붙여넣기. 원본 파일의 사본을 보내고 결과로 번호표를 끝낸다.
+        /// 대기열 실행기만 만들고 일반 dispatch를 거치지 않는다.
+        queue_ticket: Option<crate::app::screenshot_queue::run::QueueTicket>,
     },
     #[cfg(feature = "gui")]
     ImageUpload {
@@ -238,7 +241,11 @@ impl EngineAction {
                 }
             }
             #[cfg(feature = "gui")]
-            Self::PasteImage { .. } => self.apply_paste_image(engine),
+            Self::PasteImage { .. } => {
+                if let Some(end) = self.apply_paste_image(engine) {
+                    tracing::warn!(?end, "queue paste applied outside its executor");
+                }
+            }
             #[cfg(feature = "gui")]
             Self::AddExplorerFavorite { path, label } => {
                 engine
@@ -318,22 +325,39 @@ impl EngineAction {
         }
     }
 
+    /// 대기열 번호표가 있는 요청이 그 자리에서 끝나면 그 결과를 돌려준다. 저장 요청을 남겼거나
+    /// 번호표가 없으면 `None`이다.
     #[cfg(feature = "gui")]
-    fn apply_paste_image(&self, engine: &mut EngineMut<'_>) {
+    pub(crate) fn apply_paste_image(
+        &self,
+        engine: &mut EngineMut<'_>,
+    ) -> Option<crate::app::screenshot_queue::run::TicketEnd> {
+        use crate::app::screenshot_queue::run::{PasteRejection, TicketEnd, TicketOutcome};
         let Self::PasteImage {
             target,
             view,
             bracketed,
             file_name,
             png_bytes,
+            queue_ticket,
         } = self
         else {
             unreachable!("variant-specific action dispatch")
         };
+        let rejected = |reason| {
+            queue_ticket.as_ref().map(|queued| TicketEnd {
+                ticket: queued.ticket,
+                outcome: TicketOutcome::Rejected(reason),
+            })
+        };
         if !target.current(&engine.as_ref()) {
-            return;
+            return rejected(PasteRejection::TargetRetired);
         }
         if let Some(workspace) = target.mirror_workspace() {
+            if queue_ticket.is_some() {
+                // 수락 회신을 받을 수 없어 실행기가 시작 때 거절한다. 그래도 왔으면 보내지 않는다.
+                return rejected(PasteRejection::Unsupported);
+            }
             engine
                 .remote
                 .pending_image_uploads
@@ -354,9 +378,11 @@ impl EngineAction {
                     bracketed: *bracketed,
                     file_name: file_name.clone(),
                     png_bytes: png_bytes.clone(),
+                    queue_ticket: queue_ticket.clone(),
                 },
             );
         }
+        None
     }
     #[cfg(feature = "gui")]
     fn apply_explorer_preview(&self, engine: &mut EngineMut<'_>) {
