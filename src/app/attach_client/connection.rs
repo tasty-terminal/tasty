@@ -262,6 +262,7 @@ impl App {
                     resync_pending: None,
                     resync_awaiting_window: false,
                     workspace_close: Default::default(),
+                    sent_surface_closes: HashSet::new(),
                     observed_end: None,
                     stop_after_events: None,
                 },
@@ -709,6 +710,7 @@ pub(crate) fn adopt_reconnected_transport(
     // 단계가 이미 알렸다. 기록도 옛 요청의 것이라 새 전송의 같은 번호 닫기에 남기지 않는다.
     sess.state.op_seq = 0;
     sess.state.workspace_close = Default::default();
+    sess.state.sent_surface_closes.clear();
 }
 
 /// 재연결(재동기화 포함) 설치를 마친 mirror 를 View 에 알린다. 옛 연결의 목록 요청은 응답하지

@@ -68,7 +68,7 @@ fn a_second_queued_close_is_not_sent_and_the_first_success_still_ends_the_mirror
             &mut sess,
             &mut host,
             &mut plugin_manager,
-            vec![MirrorEvent::StructuralSucceeded(1, None, 0)],
+            vec![MirrorEvent::StructuralSucceeded(1, None, 0, false)],
         );
     }
     observe_end(&mut sess, EndReason::Lost, false);
@@ -83,7 +83,7 @@ fn a_second_queued_close_is_not_sent_and_the_first_success_still_ends_the_mirror
 /// same batch, in a later tick, or after the end was already routed.
 #[test]
 fn the_awaited_success_ends_the_mirror_before_or_with_its_eof() {
-    let success = || vec![MirrorEvent::StructuralSucceeded(3, None, 0)];
+    let success = || vec![MirrorEvent::StructuralSucceeded(3, None, 0, false)];
     assert_eq!(
         end_after(success(), true, false),
         (DisconnectDisposition::ServerClosed, false)
@@ -105,7 +105,7 @@ fn the_awaited_success_ends_the_mirror_before_or_with_its_eof() {
 fn without_the_awaited_success_the_mirror_is_not_ended() {
     assert_eq!(
         end_after(
-            vec![MirrorEvent::StructuralSucceeded(2, None, 0)],
+            vec![MirrorEvent::StructuralSucceeded(2, None, 0, false)],
             true,
             false
         ),
@@ -158,7 +158,7 @@ fn a_decided_stop_waits_for_deferred_events_and_yields_to_the_close_reply() {
         route_session_end(&mut sess, phase, false, false)
     };
     assert_eq!(
-        stop_after(vec![MirrorEvent::StructuralSucceeded(3, None, 0)]),
+        stop_after(vec![MirrorEvent::StructuralSucceeded(3, None, 0, false)]),
         (DisconnectDisposition::ServerClosed, false)
     );
     assert_eq!(
@@ -279,7 +279,7 @@ fn a_blocked_resync_waits_for_deferred_events_and_yields_to_the_close_reply() {
         route_session_end(&mut sess, phase, false, true)
     };
     assert_eq!(
-        stop_after(vec![MirrorEvent::StructuralSucceeded(3, None, 0)]),
+        stop_after(vec![MirrorEvent::StructuralSucceeded(3, None, 0, false)]),
         (DisconnectDisposition::ServerClosed, false)
     );
     assert_eq!(
@@ -384,7 +384,7 @@ fn a_decided_stop_waits_for_a_real_id_reservation_and_the_close_reply_behind_it_
     assert!(
         sess.transport
             .output
-            .push(MirrorEvent::StructuralSucceeded(3, None, 0))
+            .push(MirrorEvent::StructuralSucceeded(3, None, 0, false))
     );
     let ParkedEngine {
         view_restore: state,
@@ -434,7 +434,7 @@ fn a_close_reply_wins_over_a_forced_or_lost_end_in_the_same_batch() {
                 &mut sess,
                 &mut host,
                 &mut plugin_manager,
-                vec![MirrorEvent::StructuralSucceeded(3, None, 0)],
+                vec![MirrorEvent::StructuralSucceeded(3, None, 0, false)],
             );
         }
         let phase = sess.state.phase;

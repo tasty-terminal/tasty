@@ -706,6 +706,21 @@ impl JournalApplication {
             .collect()
     }
 
+    /// 아직 끝나지 않은 intent 요청의 메서드와 출처. 접수 순서다.
+    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    pub(crate) fn pending_intent_origins(&self) -> Vec<(String, crate::intent::IntentOrigin)> {
+        self.commands
+            .pending
+            .values()
+            .filter_map(|pending| match &pending.reply {
+                Reply::Intent { origin, .. } => {
+                    Some((pending.request.method.clone(), origin.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn requests_needing_resolution(&self) -> Vec<(u64, JsonRpcRequest)> {
         self.commands
             .pending

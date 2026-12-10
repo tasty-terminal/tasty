@@ -14,8 +14,11 @@ pub(crate) struct Draft {
     pub payload: Vec<u8>,
     pub focus: Option<tasty_remote::client_session::PendingOpFocus>,
     pub silent_failure: bool,
-    /// 서버 workspace 전체 닫기. 보낸 뒤 세션이 그 회신을 기다린다.
+    /// 서버 workspace 닫기 회신을 기다리는 요청: 명시 workspace 닫기와, 확인을 거친 저장 행의 마지막
+    /// surface 닫기. 보낸 뒤 세션이 그 회신을 기다린다.
     pub closes_workspace: bool,
+    /// 저장 행의 surface 닫기. 보낸 뒤 세션이 그 op id를 기록해 서버의 workspace 닫힘 표지와 맞춘다.
+    pub saved_surface_close: bool,
     /// 원격 결과를 기다리는 intent 요청의 run. 보내지 못하거나 결과 없이 사라지면 여기서 끝난다.
     #[cfg(feature = "gui")]
     pub completion: Option<crate::request_runs::RunGuard>,
@@ -337,6 +340,9 @@ impl crate::app::App {
                                     session,
                                     draft.op_id,
                                 );
+                            }
+                            if draft.saved_surface_close {
+                                session.state.sent_surface_closes.insert(draft.op_id);
                             }
                         }
                         if let Some(run) = completion.clone() {

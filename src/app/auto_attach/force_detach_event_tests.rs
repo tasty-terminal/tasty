@@ -234,7 +234,7 @@ fn a_close_reply_with_a_force_detach_ends_b_while_a_is_dropped_and_the_mark_stay
         assert!(
             b.transport
                 .output
-                .push(MirrorEvent::StructuralSucceeded(3, None, 0))
+                .push(MirrorEvent::StructuralSucceeded(3, None, 0, false))
         );
     }
     crate::app::attach_client::tests::settle_transport_end(

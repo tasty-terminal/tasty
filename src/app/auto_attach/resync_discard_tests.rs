@@ -191,7 +191,10 @@ fn a_close_reply_in_the_discard_round_closes_the_row() {
     park_the_row(&mut app);
     rotate_row_token(&mut app, ROW);
     app.remote.sessions[0].state.workspace_close = WorkspaceClose::Unanswered(3);
-    hold_output(&mut app, MirrorEvent::StructuralSucceeded(3, None, 0));
+    hold_output(
+        &mut app,
+        MirrorEvent::StructuralSucceeded(3, None, 0, false),
+    );
 
     app.apply_attach_client_output();
 
@@ -209,7 +212,10 @@ fn a_discard_waits_for_held_events_then_reconnects() {
     let event_loop = event_loop();
     let (mut app, ticket) = resync_queued_row(&event_loop);
     rotate_row_token(&mut app, ROW);
-    hold_output(&mut app, MirrorEvent::StructuralSucceeded(99, None, 0));
+    hold_output(
+        &mut app,
+        MirrorEvent::StructuralSucceeded(99, None, 0, false),
+    );
 
     app.apply_attach_client_output();
 
@@ -234,7 +240,10 @@ fn a_held_close_reply_after_the_discard_closes_the_row() {
     let (mut app, _) = resync_queued_row(&event_loop);
     rotate_row_token(&mut app, ROW);
     app.remote.sessions[0].state.workspace_close = WorkspaceClose::Unanswered(3);
-    hold_output(&mut app, MirrorEvent::StructuralSucceeded(3, None, 0));
+    hold_output(
+        &mut app,
+        MirrorEvent::StructuralSucceeded(3, None, 0, false),
+    );
 
     app.apply_attach_client_output();
     assert_eq!(
@@ -258,7 +267,10 @@ fn a_user_disconnect_ends_a_held_discard() {
     let event_loop = event_loop();
     let (mut app, _) = resync_queued_row(&event_loop);
     rotate_row_token(&mut app, ROW);
-    hold_output(&mut app, MirrorEvent::StructuralSucceeded(99, None, 0));
+    hold_output(
+        &mut app,
+        MirrorEvent::StructuralSucceeded(99, None, 0, false),
+    );
     app.apply_attach_client_output();
     assert!(recorded(&row_session(&app).unwrap().state));
 
@@ -368,7 +380,10 @@ fn a_discard_by_a_binding_change_keeps_the_rows_attempt_and_slot() {
     slot.attempts = 2;
     let (started, next) = (slot.started, slot.next_attempt);
     app.remote.reconnect.insert(ROW, slot);
-    hold_output(&mut app, MirrorEvent::StructuralSucceeded(99, None, 0));
+    hold_output(
+        &mut app,
+        MirrorEvent::StructuralSucceeded(99, None, 0, false),
+    );
 
     app.apply_attach_client_output();
 

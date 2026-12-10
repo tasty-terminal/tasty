@@ -113,7 +113,7 @@ pub(super) fn apply_one_mirror_event(
             }
         }
         MirrorEvent::StructuralFailed(op_id, reason) => {
-            sess.state.workspace_close.settle(op_id, false);
+            sess.state.settle_structural(op_id, false, false);
             let epoch = sess.transport.frame_tx.epoch();
             user_waits::structural_failed(&host.state.attach_pending, &epoch, op_id, &reason);
             agent_origin::apply_structural_failed(
@@ -123,9 +123,9 @@ pub(super) fn apply_one_mirror_event(
                 reason,
             );
         }
-        MirrorEvent::StructuralSucceeded(op_id, created, history_omitted) => {
+        MirrorEvent::StructuralSucceeded(op_id, created, history_omitted, workspace_closed) => {
             // 서버가 workspace를 닫았다고 회신한 연결만 닫힘으로 표시한다. 정리는 이벤트 적용 뒤 출력 루프가 한다.
-            sess.state.workspace_close.settle(op_id, true);
+            sess.state.settle_structural(op_id, true, workspace_closed);
             // 결과 정산이 receipt를 바꾸기 전에 원 요청 View를 확인한다.
             if history_omitted > 0
                 && let Some(view) = user_waits::unanswered_request_view(

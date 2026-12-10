@@ -49,11 +49,13 @@ pub(super) fn mirror_event_from_control(payload: &[u8]) -> Option<MirrorEvent> {
             op_id,
             created_surface_id,
             history_omitted,
+            workspace_closed,
             ..
         }) => Some(MirrorEvent::StructuralSucceeded(
             op_id,
             created_surface_id,
             history_omitted.unwrap_or(0),
+            workspace_closed.unwrap_or(false),
         )),
         Ok(StreamControl::StructuralDelta {
             workspace_id,

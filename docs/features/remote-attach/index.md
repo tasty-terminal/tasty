@@ -330,6 +330,8 @@ move-surface 는 **source/target 이 같은 mirror workspace 안에 있을 때�
   - client는 그 op의 성공 회신을 받은 뒤에만 mirror·세션을 정리한다. 성공 안내는 `attach.toast.workspace_closed_on_server`다. 서버 거절은 기존 구조 변경 실패 안내로 끝나며 mirror를 남긴다. 회신 전에 연결이 끝나면 `attach.toast.workspace_close_unknown`을 띄우고 기존 단절 처리(저장된 행이면 재연결, 아니면 정리)를 따른다.
   - 서버의 마지막 workspace를 닫으면 서버는 빈 창 대신 새 터미널 workspace를 만든다. 서버 로컬 사용자의 마지막 workspace 닫기(창 닫기)와 구분한다.
   - 저장된 원격 행을 서버에서 닫으면 행도 닫혀 저장 항목이 지워진다.
+  - 저장된 원격 행의 서피스 닫기도 서버가 그 요청으로 workspace까지 닫았다고 회신하면(`StructuralResult.workspace_closed`, [attach 동작](../../dev-guide/attach-behavior.md)) 같은 정리와 성공 안내를 한다. client는 그 연결로 실제로 보낸 서피스 닫기의 op id만 이 표지와 맞춘다. 표지 없는 성공(부분 닫기, 옛 서버), 거절, 다른 요청이나 옛 연결의 같은 번호 회신은 행을 남긴다. 확인을 거친 마지막 서피스 닫기는 명시 닫기처럼 회신을 기다리며, 회신 전에 연결이 끝나면 `attach.toast.workspace_close_unknown`을 띄운다. 그동안 같은 mirror의 두 번째 마지막 닫기와 명시 닫기는 보내지 않는다. 서버의 `ipc.stream.workspace-close` 유무와 상관없이 서피스 닫기는 보낸다.
+  - 저장 행이 아닌 에이전트 mirror의 서피스 닫기는 이 표지로 정리하지 않는다.
 - **워크스페이스 연결 끊기**: `Intent::DisconnectMirror{workspace_id}`를 App이 처리한다. 에이전트는 IPC `remote.disconnect`(CLI `tasty remote disconnect --workspace <mirror id>`)로 같은 정리를 부른다. 그 mirror의 재연결 endpoint·connection 시도를 취소하고 사용자 종료 정리(`cleanup_mirror_workspace(.., false)`)로 mirror·문서 surface·heartbeat를 정리한 뒤 transport를 놓아 socket·worker·소유 터널을 회수한다. 서버 workspace와 프로세스는 남고 서버 점유는 `Detach`(전달하지 못하면 EOF/TTL)로 풀린다. 다른 mirror 세션은 유지한다.
   - 재연결 중에도 끊을 수 있다. 늦게 도착한 재연결 결과는 세션·epoch가 없어 설치되지 않는다.
   - 저장된 원격 행은 남는다. 행을 **연결 끊김** 상태로 두고(`enter_disconnected`), 사용자가 끊은 행은 다시 활성화해도 자동으로 연결하지 않는다(`Remote.user_disconnected`, 아래 "사용자 대기 갈래"). 원격 연결 팝업에서 같은 행을 다시 고르면 연결한다. 네트워크 단절의 자동 재연결은 그대로다.

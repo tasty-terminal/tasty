@@ -226,3 +226,43 @@ fn a_surface_close_that_leaves_another_tab_is_sent_without_asking() {
     assert!(opened_confirm(&mut app).is_none());
     assert_eq!(forwarded(&app).len(), 1);
 }
+
+/// 원격 구조 요청 가운데 원격 닫기 확인을 거쳐 다시 보낸 출처(마지막 surface 닫기로 분류할 것)의 수.
+fn confirmed_forwards(app: &App) -> (usize, usize) {
+    let origins: Vec<_> = app
+        .journal
+        .pending_intent_origins()
+        .into_iter()
+        .filter(|(method, _)| method == "intent.remote-structural")
+        .map(|(_, origin)| crate::adapters::ui::popup::confirm_close_remote::is_confirmed(&origin))
+        .collect();
+    (
+        origins.iter().filter(|confirmed| **confirmed).count(),
+        origins.len(),
+    )
+}
+
+/// Given 연결된 저장 행, When 확인에서 다시 보낸 마지막 서피스 닫기가 Domain 요청으로도 화면의 mirror
+/// 요청으로도 오면, Then 둘 다 확인을 거친 출처로 journal 에 들어가 마지막 surface 닫기로 분류된다. 확인 없이
+/// 나간 요청(에이전트 출처)은 그 출처가 아니다.
+#[test]
+fn both_confirmed_resends_reach_the_journal_as_confirmed() {
+    alone!("both_confirmed_resends_reach_the_journal_as_confirmed");
+    let event_loop = event_loop();
+    let mut app = connected_row(&event_loop);
+    dispatch(
+        &mut app,
+        crate::app::command::DomainIntent::CloseSurface {
+            surface_id: ROW_SURFACE,
+            presentation: None,
+        }
+        .from_user_menu(CONFIRM_CLOSE_REMOTE_POPUP_ID),
+    );
+    dispatch(
+        &mut app,
+        forward(close_surface()).from_user_menu(CONFIRM_CLOSE_REMOTE_POPUP_ID),
+    );
+    dispatch(&mut app, forward(close_surface()).from_agent_ipc());
+    assert!(opened_confirm(&mut app).is_none());
+    assert_eq!(confirmed_forwards(&app), (2, 3));
+}

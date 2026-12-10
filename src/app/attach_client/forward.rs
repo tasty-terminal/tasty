@@ -476,14 +476,52 @@ pub(crate) struct RemoteTarget {
     pub(crate) remote_workspace: u32,
 }
 
+/// forward 요청을 서버 닫기 회신과 맞추는 분류.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CloseClass {
+    /// 서버 workspace 닫기 회신을 기다린다: 명시 workspace 닫기와, 확인을 거친 저장 행의 마지막 surface 닫기.
+    pub(crate) closes_workspace: bool,
+    /// 저장 행의 surface 닫기. 보낸 op id를 기록해 서버의 workspace 닫힘 표지와 맞춘다.
+    pub(crate) saved_surface_close: bool,
+}
+
+/// `saved_row`는 이 mirror가 저장된 원격 행인지, `confirmed`는 원격 닫기 확인을 거쳐 다시 보낸 요청인지다.
+/// 에이전트 mirror의 surface 닫기는 기록하지 않아 그 mirror를 닫힘으로 정리하지 않는다.
+pub(crate) fn close_class(op: &StructuralOp, saved_row: bool, confirmed: bool) -> CloseClass {
+    let saved_surface_close = saved_row && matches!(op, StructuralOp::CloseSurface { .. });
+    CloseClass {
+        closes_workspace: matches!(op, StructuralOp::CloseWorkspace { .. })
+            || (saved_surface_close && confirmed),
+        saved_surface_close,
+    }
+}
+
+/// 이 연결로 닫기를 보내지 않을 이유. 명시 workspace 닫기는 연결·capability·기다리는 닫기를 본다. 마지막
+/// surface 닫기는 서버의 workspace 닫기 capability와 상관없이 보내고, 같은 mirror의 닫기 회신을 기다리는
+/// 동안 두 번째 것만 막는다. 그 밖의 요청은 막지 않는다.
+pub(crate) fn close_refusal(
+    session: &tasty_remote::client_session::AttachClientSession,
+    op: &StructuralOp,
+    class: CloseClass,
+) -> Option<super::workspace_close::CloseRefusal> {
+    match op {
+        StructuralOp::CloseWorkspace { .. } => super::workspace_close::refusal_of(session),
+        _ if class.closes_workspace => super::workspace_close::send_refusal(session),
+        _ => None,
+    }
+}
+
 impl App {
     /// Only values are reserved here. The bounded writer cannot receive the instruction before
     /// its operation/outbox commit and the original connection's validated Running claim.
+    /// `confirmed`는 사용자가 원격 닫기 확인을 거쳐 다시 보낸 요청이다. 저장 행의 surface 닫기면 마지막
+    /// surface 닫기로 보고 서버 닫기 회신을 기다린다.
     pub(crate) fn prepare_journal_forward(
         &mut self,
         engine: EngineId,
         op: &StructuralOp,
         user: bool,
+        confirmed: bool,
         candidates: &[u32],
     ) -> anyhow::Result<crate::app::journal::forward::Draft> {
         let owner = self
@@ -537,10 +575,9 @@ impl App {
                 "structural forward: the remote instance predates inherit_cwd and inherits by its own selection"
             );
         }
-        let closes_workspace = matches!(op, StructuralOp::CloseWorkspace { .. });
-        if closes_workspace {
-            super::workspace_close::refusal_of(session)
-                .map_or(Ok(()), |refusal| Err(anyhow::anyhow!(refusal.reason())))?;
+        let class = close_class(op, session.state.saved_row.is_some(), confirmed);
+        if let Some(refusal) = close_refusal(session, op, class) {
+            anyhow::bail!(refusal.reason());
         }
         let op_id = session.state.op_seq;
         session.state.op_seq = op_id
@@ -564,7 +601,8 @@ impl App {
             payload,
             focus,
             silent_failure: !user,
-            closes_workspace,
+            closes_workspace: class.closes_workspace,
+            saved_surface_close: class.saved_surface_close,
             completion: None,
         })
     }

@@ -175,7 +175,7 @@ fn blocked_resync_deferred(
 }
 
 fn held() -> MirrorEvent {
-    MirrorEvent::StructuralSucceeded(99, None, 0)
+    MirrorEvent::StructuralSucceeded(99, None, 0, false)
 }
 
 /// 재연결 중인 행 A 의 자동 연결이 설치 전에 강제 끊김으로 확정됐고(G1) 출력이 남아 멈춤을 미룬 상태.
@@ -545,7 +545,7 @@ fn a_close_reply_in_the_stop_round_wins_over_the_intent() {
     let event_loop = event_loop();
     let mut app = blocked_resync_deferred(
         &event_loop,
-        MirrorEvent::StructuralSucceeded(3, None, 0),
+        MirrorEvent::StructuralSucceeded(3, None, 0, false),
         WorkspaceClose::Pending(3),
     );
     let run = request_remote_connect(&mut app);

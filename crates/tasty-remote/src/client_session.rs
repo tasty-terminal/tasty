@@ -49,8 +49,9 @@ pub enum MirrorEvent {
     /// 구조 변경 실패. 에이전트 요청은 로그, 사용자 요청은 toast로 알린다.
     StructuralFailed(u64, Option<String>),
     /// 사용자 요청의 포커스 의도를 뒤따르는 StructuralDelta에 전달할 op_id.
-    /// 셋째 값은 닫은 항목 기록에 내용 없이 남긴 terminal 수다.
-    StructuralSucceeded(u64, Option<u32>, u32),
+    /// 셋째 값은 닫은 항목 기록에 내용 없이 남긴 terminal 수다. 넷째 값은 서버가 이 op의 적용으로 원격
+    /// workspace가 없어졌다고 알린 표지(`workspace_closed`)다. 옛 서버는 보내지 않아 거짓이다.
+    StructuralSucceeded(u64, Option<u32>, u32, bool),
     /// 원격의 전체 구조. 기존 surface의 로컬 ID·터미널은 가능한 한 재사용한다.
     StructuralDelta {
         workspace_id: u32,
@@ -461,8 +462,12 @@ pub struct ClientSessionState {
     pub resync_pending: Option<u64>,
     /// parked 상태에서는 재attach할 창이 없어 Detach 전송을 미룬다. 창이 생기면 이어서 처리한다.
     pub resync_awaiting_window: bool,
-    /// 이 연결로 보낸 서버 workspace 닫기의 진행.
+    /// 이 연결로 보낸 서버 workspace 닫기의 진행. 명시 workspace 닫기와, 확인을 거친 저장 행의 마지막
+    /// surface 닫기를 기다린다. 기다리는 op가 `sent_surface_closes`에 있으면 마지막 surface 닫기다.
     pub workspace_close: WorkspaceClose,
+    /// 이 전송으로 실제로 보낸 저장 행의 surface 닫기 op id. 회신을 정산하면 지우고 새 전송을 설치하면 비운다.
+    /// 서버가 그 op로 workspace를 닫았다고 표지하면 이 mirror는 닫힘이다. 에이전트 mirror는 기록하지 않는다.
+    pub sent_surface_closes: HashSet<u64>,
     /// 회차 관측이 이 세션의 전송에서 읽은 확정된 끝. 전송(epoch)마다 한 번만 적고, 처리 단계가 한 번만
     /// 분류한다. 새 전송을 설치하면 None으로 시작한다.
     pub observed_end: Option<ObservedEnd>,
@@ -721,6 +726,18 @@ pub struct RetiredDocuments {
     pub html: Vec<u32>,
 }
 impl ClientSessionState {
+    /// 구조 변경 회신을 서버 닫기 진행에 반영한다. 이 전송으로 보낸 저장 행의 surface 닫기는 서버가 그 op로
+    /// workspace를 닫았다고 표지했을 때만 닫힘이다. 기다리던 그 밖의 닫기(명시 workspace 닫기)는 표지 없는
+    /// 성공도 닫힘이다(옛 서버). 실패나 표지 없는 surface 닫기 성공은 기다림을 풀고 mirror를 남긴다.
+    pub fn settle_structural(&mut self, op_id: u64, ok: bool, workspace_closed: bool) {
+        let surface_close = self.sent_surface_closes.remove(&op_id);
+        let closed = ok && (workspace_closed || !surface_close);
+        self.workspace_close.settle(op_id, closed);
+        if surface_close && closed {
+            self.workspace_close = WorkspaceClose::Closed;
+        }
+    }
+
     /// 원격 호스트 표시(상태바·핸들러 picker·링크 툴팁·File Picker 배지·탐색기)에 쓰는 글자. 프로필 이름이고, 프로필 이름이
     /// 없는 attach는 빈 값이다. 빈 값을 받은 표지는 호스트 대신 `attach.mirror_pill_label` 낱말을 그린다.
     pub fn host_text(&self) -> String {

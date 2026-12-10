@@ -197,10 +197,20 @@ impl crate::app::App {
         let user = self.journal.commands.pending.get(&ticket).is_some_and(
             |pending| matches!(&pending.reply,Reply::Intent {origin,..} if origin.is_user()),
         );
+        // 원격 닫기 확인을 거쳐 다시 보낸 요청이다. Domain 닫기와 화면의 mirror 요청 모두 이 출처로 온다.
+        let confirmed = self
+            .journal
+            .commands
+            .pending
+            .get(&ticket)
+            .is_some_and(|pending| {
+                matches!(&pending.reply, Reply::Intent { origin, .. }
+                if crate::adapters::ui::popup::confirm_close_remote::is_confirmed(origin))
+            });
         let candidates =
             serde_json::from_value::<Vec<u32>>(request.params["close_focus_candidates"].clone())
                 .unwrap_or_default();
-        match self.prepare_journal_forward(engine, &op, user, &candidates) {
+        match self.prepare_journal_forward(engine, &op, user, confirmed, &candidates) {
             Ok(mut draft) => {
                 if let Some(pending) = self.journal.commands.pending.get(&ticket)
                     && let Reply::Intent {

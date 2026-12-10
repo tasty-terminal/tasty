@@ -13,6 +13,8 @@ mod close_order_tests;
 mod home_probe_tests;
 #[cfg(test)]
 mod http_tests;
+#[cfg(test)]
+mod last_surface_close_tests;
 mod list_dir;
 #[cfg(test)]
 mod object_lifecycle_tests;

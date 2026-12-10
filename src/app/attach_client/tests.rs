@@ -156,6 +156,7 @@ pub(crate) fn test_session_with_frames(
             resync_pending: None,
             resync_awaiting_window: false,
             workspace_close: Default::default(),
+            sent_surface_closes: HashSet::new(),
             observed_end: None,
             stop_after_events: None,
         },
