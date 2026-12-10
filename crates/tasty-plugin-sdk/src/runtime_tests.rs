@@ -320,17 +320,16 @@ fn worker_loop_invokes_on_start_once_before_dispatch() {
     // dummy writer: 어디로도 안 가는 TcpStream 페어
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let accept = std::thread::spawn(move || {
-        let _accepted = listener.accept();
-    });
+    let accept = std::thread::spawn(move || listener.accept().map(|(s, _)| s));
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    accept.join().unwrap();
+    // 끝 이벤트를 쓸 상대를 살려 둔다 — 끊긴 소켓이면 그 송신이 실패해 worker 가 멈춘다.
+    let _peer = accept.join().unwrap().expect("accept");
     let writer = Arc::new(Mutex::new(stream));
 
     let (tx, rx) = mpsc::channel::<WorkerItem>();
     drop(tx); // queue 즉시 닫기 — worker_loop은 on_start 후 iter()로 빠져나간다.
     let join = std::thread::spawn(move || {
-        worker_loop(plugin, rx, writer, host);
+        worker_loop(plugin, rx, writer, host, send_start_finished);
     });
     join.join().unwrap();
     assert_eq!(*called.lock().unwrap(), 1);
@@ -348,11 +347,10 @@ fn worker_loop_self_invoke_routes_to_handle_ipc_method_directly() {
     let host = dummy_host();
     let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
-    let accept = std::thread::spawn(move || {
-        let _accepted = listener.accept();
-    });
+    let accept = std::thread::spawn(move || listener.accept().map(|(s, _)| s));
     let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    accept.join().unwrap();
+    // 끝 이벤트를 쓸 상대를 살려 둔다 — 끊긴 소켓이면 그 송신이 실패해 worker 가 멈춘다.
+    let _peer = accept.join().unwrap().expect("accept");
     let writer = Arc::new(Mutex::new(stream));
 
     let (tx, rx) = mpsc::channel::<WorkerItem>();
@@ -364,7 +362,7 @@ fn worker_loop_self_invoke_routes_to_handle_ipc_method_directly() {
     drop(tx); // queue 닫기 — worker_loop 이 처리 후 iter()로 빠져나온다.
 
     let join = std::thread::spawn(move || {
-        worker_loop(plugin, rx, writer, host);
+        worker_loop(plugin, rx, writer, host, send_start_finished);
     });
     join.join().unwrap();
 
@@ -503,7 +501,7 @@ fn worker_loop_reports_host_drops_once_before_dispatch() {
     drop(tx);
 
     let join = std::thread::spawn(move || {
-        worker_loop(plugin, rx, writer, host);
+        worker_loop(plugin, rx, writer, host, send_start_finished);
     });
     join.join().unwrap();
 
@@ -541,9 +539,23 @@ fn run_against_fake_host() -> (
     run_plugin_against_fake_host(HostKeeper { kept: None })
 }
 
-/// [`run_against_fake_host`] 의 본체 — 붙일 plugin 을 받는다.
+/// [`run_against_fake_host`] 의 본체 — 붙일 plugin 을 받는다. 초기화 끝 이벤트까지 읽어 둔다.
 fn run_plugin_against_fake_host<P: Plugin + Send + 'static>(
     plugin: P,
+) -> (
+    TcpStream,
+    std::io::BufReader<TcpStream>,
+    mpsc::Receiver<std::result::Result<(), String>>,
+) {
+    let (stream, mut reader, done_rx) = run_until_hello(plugin, send_start_finished);
+    expect_start_finished(&mut reader);
+    (stream, reader, done_rx)
+}
+
+/// 가짜 호스트에 plugin 을 붙이고 hello 줄까지 읽는다. 끝 이벤트 송신 함수를 받는다.
+fn run_until_hello<P: Plugin + Send + 'static>(
+    plugin: P,
+    start_finished: StartFinishedSender,
 ) -> (
     TcpStream,
     std::io::BufReader<TcpStream>,
@@ -567,7 +579,7 @@ fn run_plugin_against_fake_host<P: Plugin + Send + 'static>(
     };
     let (done_tx, done_rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let r = run_with_env(plugin, &env).map_err(|e| e.to_string());
+        let r = run_with_env(plugin, &env, start_finished).map_err(|e| e.to_string());
         if done_tx.send(r).is_err() {
             tracing::debug!("test already gave up waiting for run_with_env");
         }
@@ -581,7 +593,23 @@ fn run_plugin_against_fake_host<P: Plugin + Send + 'static>(
     line.clear();
     reader.read_line(&mut line).unwrap(); // hello event
     assert!(line.contains("hello"), "expected hello, got {line}");
+    assert!(
+        line.contains(tasty_plugin_protocol::CAPABILITY_START_FINISHED),
+        "hello should announce the start-finished event, got {line}"
+    );
     (stream, reader, done_rx)
+}
+
+/// 다음 줄이 초기화 끝 이벤트인지 단언한다.
+fn expect_start_finished(reader: &mut std::io::BufReader<TcpStream>) {
+    let mut line = String::new();
+    reader.read_line(&mut line).expect("no line after hello");
+    let v: Value = serde_json::from_str(line.trim()).expect("event line is JSON");
+    assert_eq!(
+        v,
+        json!({ "event": { "kind": "start_finished" } }),
+        "expected the start-finished event, got {line}"
+    );
 }
 
 /// HostHandle이 sender 복사본을 가진 상태에서도 shutdown으로 run이 종료되는지 확인한다.
@@ -821,10 +849,11 @@ fn a_deferred_call_lets_the_next_request_through_and_answers_later() {
     tx.send(invoke(1, "x.slow")).unwrap();
     tx.send(invoke(2, "x.fast")).unwrap();
     drop(tx);
-    std::thread::spawn(move || worker_loop(plugin, rx, writer, host))
+    std::thread::spawn(move || worker_loop(plugin, rx, writer, host, send_start_finished))
         .join()
         .unwrap();
 
+    expect_start_finished(&mut server);
     let first = read_resp(&mut server);
     assert_eq!(
         first.id, 2,
@@ -853,10 +882,11 @@ fn a_dropped_deferred_reply_answers_with_an_error() {
     let (tx, rx) = mpsc::channel::<WorkerItem>();
     tx.send(invoke(9, "x.slow")).unwrap();
     drop(tx);
-    std::thread::spawn(move || worker_loop(plugin, rx, writer, host))
+    std::thread::spawn(move || worker_loop(plugin, rx, writer, host, send_start_finished))
         .join()
         .unwrap();
     drop(parked.lock().unwrap().pop());
+    expect_start_finished(&mut server);
     let resp = read_resp(&mut server);
     assert_eq!(resp.id, 9);
     assert!(resp.result.is_none() && resp.error.is_some(), "{resp:?}");
@@ -879,7 +909,7 @@ fn a_self_invoke_cannot_be_deferred() {
     })
     .unwrap();
     drop(tx);
-    std::thread::spawn(move || worker_loop(plugin, rx, writer, host))
+    std::thread::spawn(move || worker_loop(plugin, rx, writer, host, send_start_finished))
         .join()
         .unwrap();
     assert_eq!(*seen.lock().unwrap(), Some(false));
@@ -928,7 +958,7 @@ fn a_stale_ctx_copy_cannot_defer_another_call() {
     tx.send(invoke(1, "x.keep")).unwrap();
     tx.send(invoke(2, "x.other")).unwrap();
     drop(tx);
-    std::thread::spawn(move || worker_loop(plugin, rx, writer, host))
+    std::thread::spawn(move || worker_loop(plugin, rx, writer, host, send_start_finished))
         .join()
         .unwrap();
 
@@ -937,6 +967,7 @@ fn a_stale_ctx_copy_cannot_defer_another_call() {
         Some(false),
         "앞 호출의 ctx 복사본이 다른 호출의 답을 가져갔다"
     );
+    expect_start_finished(&mut server);
     let first = read_resp(&mut server);
     assert_eq!((first.id, first.result), (1, Some(json!("kept"))));
     let second = read_resp(&mut server);
@@ -958,14 +989,13 @@ impl Plugin for EditOutcomePlugin {
 }
 
 /// hello 는 회신을 약속한 플러그인만 `edit_outcome` 기능을 알린다. 기본 플러그인은 알리지 않아 호스트가
-/// 편집 요청을 보내지 않는다.
+/// 편집 요청을 보내지 않는다. 초기화 끝 이벤트 기능은 런타임이 늘 알린다.
 #[test]
 fn hello_lists_edit_outcome_only_for_plugins_that_opt_in() {
-    assert!(hello_capabilities(&DefaultPlugin).is_empty());
-    assert_eq!(
-        hello_capabilities(&EditOutcomePlugin),
-        vec![tasty_plugin_protocol::CAPABILITY_EDIT_OUTCOME.to_string()]
-    );
+    let start = tasty_plugin_protocol::CAPABILITY_START_FINISHED.to_string();
+    let edit = tasty_plugin_protocol::CAPABILITY_EDIT_OUTCOME.to_string();
+    assert_eq!(hello_capabilities(&DefaultPlugin), vec![start.clone()]);
+    assert_eq!(hello_capabilities(&EditOutcomePlugin), vec![start, edit]);
 }
 
 /// 아는 키(`surface.focused`)만 처리하고 받은 키를 남기는 플러그인. 지금 배포된 플러그인의 `on_event` 꼴이다.
@@ -1066,4 +1096,197 @@ fn an_event_key_the_plugin_does_not_know_is_handed_over_and_answered() {
         dispatch(&mut DefaultPlugin, METHOD_EVENT_DISPATCH, &unknown, &host),
     );
     assert_eq!((resp.result, resp.error), (Some(Value::Null), None));
+}
+
+/// `on_start` 안에서 입력 기본값 호출을 보내고 응답을 기다리는 plugin. 요청 처리 여부를 남긴다.
+struct InitCaller {
+    outcomes: mpsc::Sender<std::result::Result<Value, String>>,
+    handled: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Plugin for InitCaller {
+    fn id(&self) -> &str {
+        "test.init_caller"
+    }
+    fn create_surface(&mut self, _ctx: SurfaceCreateCtx) -> SurfaceResult {
+        SurfaceResult::default()
+    }
+    fn on_start(&mut self, host: HostHandle, _bus: crate::bus::BusHandle) {
+        let outcome = host
+            .call(
+                "settings.initialize_input_rule",
+                json!({ "app": "claude", "shift_enter_newline": true }),
+            )
+            .map_err(|e| e.to_string());
+        if self.outcomes.send(outcome).is_err() {
+            tracing::debug!("test stopped listening for the on_start call outcome");
+        }
+    }
+    fn handle_ipc_method(&mut self, _ctx: IpcMethodCtx) -> Result<Value, IpcMethodError> {
+        self.handled
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(Value::Null)
+    }
+}
+
+/// 시험용 끝 이벤트 송신 — 연결은 그대로 두고 이 송신만 실패한다.
+fn failing_start_finished(writer: &Arc<Mutex<TcpStream>>) -> Result<()> {
+    // 이 송신기는 연결을 건드리지 않고 실패만 돌려준다(연결은 SDK 가 스스로 닫는다).
+    let _ = writer;
+    Err(anyhow::anyhow!("injected start-finished send failure"))
+}
+
+/// 다음 줄이 on_start 의 호스트 호출인지 단언하고 그 call id 를 돌려준다.
+fn expect_init_call(reader: &mut std::io::BufReader<TcpStream>) -> u64 {
+    let mut line = String::new();
+    reader.read_line(&mut line).expect("no on_start call line");
+    let v: Value = serde_json::from_str(line.trim()).expect("event line is JSON");
+    assert_eq!(
+        v["event"]["kind"], "ipc_call",
+        "expected the host call, got {line}"
+    );
+    assert_eq!(v["event"]["method"], "settings.initialize_input_rule");
+    v["event"]["call_id"].as_u64().expect("call id")
+}
+
+/// 호출 결과를 보내는 `ipc.result` 요청 번호. SDK 는 이 요청에 ack 응답을 보낸다.
+const RESULT_REQUEST_ID: u64 = 1000;
+
+fn answer_call(stream: &mut TcpStream, call_id: u64) {
+    send_line(
+        stream,
+        &PluginRequest::new(
+            METHOD_IPC_RESULT,
+            json!({ "call_id": call_id, "result": { "changed": true } }),
+            RESULT_REQUEST_ID,
+        ),
+    );
+}
+
+/// `ipc.result` 의 ack 응답을 건너뛰고 다음 줄을 읽는다. ack 는 메인 스레드가 보내므로 끝 이벤트와의
+/// 순서가 정해지지 않는다. 연결이 끝났으면 `None`이다.
+fn next_line_skipping_result_ack(reader: &mut std::io::BufReader<TcpStream>) -> Option<String> {
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => return None,
+            Ok(_) => {}
+        }
+        let is_ack = serde_json::from_str::<PluginResponse>(line.trim())
+            .is_ok_and(|r| r.id == RESULT_REQUEST_ID);
+        if !is_ack {
+            return Some(line);
+        }
+    }
+}
+
+/// on_start 안에서 응답을 기다려 보낸 호출 줄이 끝 이벤트보다 앞에 나가고, 끝 이벤트는 첫 요청의 응답
+/// 앞에 한 번만 나간다.
+#[test]
+fn start_finished_follows_the_awaited_on_start_call_and_precedes_the_first_request() {
+    let (outcome_tx, outcome_rx) = mpsc::channel();
+    let handled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (mut stream, mut reader, done_rx) = run_until_hello(
+        InitCaller {
+            outcomes: outcome_tx,
+            handled,
+        },
+        send_start_finished,
+    );
+    reader
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let call_id = expect_init_call(&mut reader);
+    answer_call(&mut stream, call_id);
+    let line = next_line_skipping_result_ack(&mut reader).expect("a line after the call result");
+    assert_eq!(
+        serde_json::from_str::<Value>(line.trim()).expect("event line is JSON"),
+        json!({ "event": { "kind": "start_finished" } }),
+        "the start-finished event should follow the awaited on_start call, got {line}"
+    );
+    assert_eq!(
+        outcome_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("on_start call outcome"),
+        Ok(json!({ "changed": true }))
+    );
+
+    send_line(&mut stream, &PluginRequest::new(METHOD_PING, json!({}), 5));
+    let resp = next_line_skipping_result_ack(&mut reader).expect("ping response");
+    assert!(
+        resp.contains("\"id\":5"),
+        "the first request's response should follow the single start-finished event, got {resp}"
+    );
+    send_line(
+        &mut stream,
+        &PluginRequest::new(METHOD_SHUTDOWN, json!({}), 6),
+    );
+    let mut ack = String::new();
+    reader.read_line(&mut ack).unwrap();
+    assert!(ack.contains("\"id\":6"), "shutdown ack expected, got {ack}");
+    let outcome = done_rx
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("run did not return after shutdown");
+    assert_eq!(outcome, Ok(()));
+}
+
+/// 끝 이벤트를 보내지 못하면 호스트가 연결을 열어 둔 채 아무 요청도 보내지 않아도 `run` 이 돌아온다.
+#[test]
+fn run_returns_when_the_start_finished_event_cannot_be_sent() {
+    let (stream, _reader, done_rx) =
+        run_until_hello(HostKeeper { kept: None }, failing_start_finished);
+    let outcome = done_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("run did not return within 2 s of failing to send the start-finished event");
+    assert_eq!(outcome, Ok(()));
+    drop(stream);
+}
+
+/// 끝 이벤트를 보내지 못하면 이미 받아 둔 요청도 처리하지 않는다.
+#[test]
+fn a_request_queued_before_a_failed_start_finished_event_is_not_handled() {
+    let (outcome_tx, outcome_rx) = mpsc::channel();
+    let handled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (mut stream, mut reader, done_rx) = run_until_hello(
+        InitCaller {
+            outcomes: outcome_tx,
+            handled: handled.clone(),
+        },
+        failing_start_finished,
+    );
+    reader
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let call_id = expect_init_call(&mut reader);
+    // 요청 줄을 먼저 보내고 호출 결과를 뒤에 보낸다 — on_start 가 돌아올 때 요청은 이미 worker 큐에 있다.
+    send_line(
+        &mut stream,
+        &PluginRequest::new(
+            METHOD_IPC_INVOKE,
+            invoke_params("test.init_caller.after", json!({}), None),
+            7,
+        ),
+    );
+    answer_call(&mut stream, call_id);
+    assert_eq!(
+        outcome_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .expect("on_start call outcome"),
+        Ok(json!({ "changed": true }))
+    );
+    let outcome = done_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("run did not return after the failed start-finished event");
+    assert_eq!(outcome, Ok(()));
+    assert!(
+        !handled.load(std::sync::atomic::Ordering::SeqCst),
+        "a request was handled although the start-finished event was not sent"
+    );
+    let rest = next_line_skipping_result_ack(&mut reader);
+    assert_eq!(
+        rest, None,
+        "only the call result ack may follow the on_start call"
+    );
 }

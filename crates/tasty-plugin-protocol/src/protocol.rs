@@ -453,7 +453,8 @@ pub enum PluginEvent {
         plugin_id: String,
         version: String,
         /// 플러그인이 지원하는 선택 기능. 모르는 값은 무시한다. 예:
-        /// [`CAPABILITY_EDIT_OUTCOME`](crate::edit::CAPABILITY_EDIT_OUTCOME).
+        /// [`CAPABILITY_EDIT_OUTCOME`](crate::edit::CAPABILITY_EDIT_OUTCOME),
+        /// [`CAPABILITY_START_FINISHED`](crate::start::CAPABILITY_START_FINISHED).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         capabilities: Vec<String>,
     },
@@ -580,6 +581,9 @@ pub enum PluginEvent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         copied: Option<String>,
     },
+    /// 플러그인의 `on_start`가 돌아왔다. 첫 요청을 처리하기 전에 한 번 보낸다.
+    /// [`CAPABILITY_START_FINISHED`](crate::start::CAPABILITY_START_FINISHED)를 알린 플러그인만 보낸다.
+    StartFinished,
     /// 미래 variant 의 forward-compat fallback — 구버전 host 가 모르는 kind 를
     /// 받아도 메시지 단위 파싱 실패 없이 무시할 수 있게 한다 (CHANGELOG 정책:
     /// 새 variant 는 fallback 가능한 형태로만). host 는 debug 로그 후 버린다.

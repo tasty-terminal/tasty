@@ -15,6 +15,7 @@ pub mod mesh_wire;
 pub mod popup_decl;
 pub mod popup_spec;
 pub mod protocol;
+pub mod start;
 pub mod task_turn;
 
 pub use edit::{CAPABILITY_EDIT_OUTCOME, EditRequestWire, EditResultWire};
@@ -45,3 +46,4 @@ pub use protocol::{
     METHOD_SURFACE_CREATE, METHOD_SURFACE_DESTROY, METHOD_SURFACE_RESTORE,
     METHOD_SURFACE_SET_CONTEXT, METHOD_SURFACE_SNAPSHOT, METHOD_WEBVIEW_NAVIGATION_ATTEMPT,
 };
+pub use start::CAPABILITY_START_FINISHED;

@@ -620,6 +620,14 @@ enable·swap 응답은 자식을 만들었다는 뜻이며 연결 완료를 보�
 - `plugin.list`·`plugin.show`는 `auto_disabled`(자동 비활성화 여부), `last_failure: {kind, message, generation}`(마지막 기동 실패, 이후 연결해도 남는다), `start`(가장 최근 기동)를 함께 싣는다. `kind`는 `spawn_failed`(프로세스를 띄우지 못함)·`connect_failed`(핸드셰이크 전에 끝났거나 시간 안에 연결하지 않음)다. 기존 `enabled`·`running`의 뜻은 그대로다.
 - 매니저는 실패를 호스트 알림 보고로 쌓고 GUI·헤드리스 pump 가 꺼내 `NotificationStore`에 남긴다(`app/plugin_failure_notice.rs`, gui feature 없는 헤드리스 빌드에도 들어간다, `source: "plugin"`). 서로 다른 사건이라 `NotificationStore::add_separate`로 넣어 병합 창 안에 이어 나와도 합치지 않는다. `notification.create`·OSC 알림의 병합(`add_with_level`)은 그대로다. 한 번의 실패는 경고, 자동 비활성화는 오류다. 같은 plugin 의 실패는 실패 창(10 초) 안에서 첫 실패 한 건만 경고로 남기고, 자동 비활성화는 따로 한 건 남긴다. 연결에 성공하거나 사용자가 다시 켜면 묶음이 끝난다. 알림을 남길 workspace 가 없으면 꺼내지 않으므로 부팅 중 실패는 첫 workspace 가 생긴 뒤 남는다. 사용자가 끈 plugin 은 기동하지 않아 보고가 없다. 알림은 plugin 을 ID 로 가리키고 매니페스트 문구를 싣지 않는다. Event Bus 의 `plugin.error`와 Plugins 창의 실행 오류 항목은 그대로다.
 
+#### 초기화 단계 (`on_start`)
+
+SDK 런타임은 hello 의 `capabilities`에 `start_finished`(`CAPABILITY_START_FINISHED`)를 늘 넣고, `on_start`가 돌아오면 첫 요청을 처리하기 전에 같은 연결로 끝 이벤트 `PluginEvent::StartFinished`를 한 번 보낸다(`runtime.rs`의 `worker_loop`). 끝 이벤트를 보내지 못하면 요청을 처리하지 않고 연결을 닫아 종료한다.
+
+- 호스트는 프로세스마다 단계를 든다. 같은 연결에서 끝 이벤트보다 먼저 받은 호출이 초기화 중 호출이다. 단계는 그 프로세스의 첫 hello 에서만 열고, 끝 이벤트로 닫힌 뒤에는 다시 열리지 않는다. 새로 띄운 프로세스는 처음부터 다시 잡는다.
+- 경계는 `on_start`가 실제로 돌아온 시각이 아니라 호스트가 끝 이벤트를 받은 위치다. `on_start` 안에서 응답을 기다려 부른 호출은 늘 끝 이벤트 앞이다. `on_start`가 띄운 다른 스레드가 반환 뒤, 끝 이벤트가 쓰이기 전에 보낸 호출은 초기화 중 호출로 받아들여질 수 있다.
+- capability 와 끝 이벤트는 플러그인이 보내는 메시지다. 호스트는 인증된 연결인지만 확인하고 그 프로세스가 정말 `on_start`에서 돌아왔는지는 따로 검증하지 않는다. SDK 없이 프로토콜을 직접 구현한 플러그인에도 같은 경계가 적용된다.
+
 #### 무응답과 늦은 응답
 
 - ping 간격은 15 초, healthcheck 무응답 기준은 답하지 않은 가장 오래된 ping 을 보낸 뒤 60 초다. 응답이 멈춘 뒤 재시작까지 최대 75 초이며 실제 연결 종료는 별도로 감지한다.

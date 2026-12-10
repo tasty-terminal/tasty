@@ -593,6 +593,10 @@ impl PluginManager {
                     result,
                     copied,
                 }),
+            PluginEvent::StartFinished => {
+                // 아직 단계를 들지 않는다 — 다음 커밋에서 프로세스 단계에 반영한다.
+                tracing::debug!("[plugin {}] start finished", id);
+            }
             PluginEvent::Unknown => {
                 // forward-compat fallback — 신버전 plugin 의 미지 이벤트는 무시.
                 tracing::debug!("[plugin {}] unknown event kind (ignored)", id);

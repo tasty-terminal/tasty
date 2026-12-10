@@ -927,3 +927,15 @@ fn edit_outcome_with_a_future_result_reads_as_unknown() {
         "{ev:?}"
     );
 }
+
+/// 초기화 끝 이벤트는 정한 모양으로 나가고 되읽히며, 이전 호스트 정의에서는 Unknown 으로 읽힌다.
+#[test]
+fn start_finished_round_trips_and_reads_as_unknown_in_the_previous_host() {
+    let v = serde_json::to_value(&PluginEvent::StartFinished).unwrap();
+    assert_eq!(v, serde_json::json!({ "kind": "start_finished" }));
+    let back: PluginEvent = serde_json::from_value(v.clone()).unwrap();
+    assert!(matches!(back, PluginEvent::StartFinished), "{back:?}");
+    let old: PreviousPluginEvent = serde_json::from_value(v).expect("이전 호스트도 읽어야 한다");
+    assert_eq!(old, PreviousPluginEvent::Unknown);
+    assert_eq!(crate::CAPABILITY_START_FINISHED, "start_finished");
+}

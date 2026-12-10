@@ -14,6 +14,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 초기화 끝 이벤트를 추가했다. 플러그인은 `PluginEvent::Hello`의 `capabilities`에 `start::CAPABILITY_START_FINISHED`(`"start_finished"`)를 넣어 약속하고, `on_start`가 돌아오면 첫 요청을 처리하기 전에 `PluginEvent::StartFinished`(`{"kind":"start_finished"}`)를 한 번 보낸다. SDK 런타임은 이 기능을 늘 알리고 끝 이벤트를 보내지 못하면 요청을 처리하지 않고 종료한다. 호스트는 같은 연결에서 끝 이벤트보다 먼저 받은 호출을 초기화 중 호출로 본다. 경계는 호스트가 끝 이벤트를 받은 위치이고, 호스트는 플러그인이 보낸 capability 와 끝 이벤트를 따로 검증하지 않는다. 구버전 호스트는 이 이벤트를 `PluginEvent::Unknown`으로 읽고 capability 를 모르는 값으로 무시하므로 wire 는 호환되고 `api_version`은 유지한다. 다만 `PluginEvent`를 와일드카드 없이 빠짐없이 match 하는 Rust 소스는 새 변형을 처리해야 다시 컴파일된다. [plugin 개발 — 초기화 단계](../../docs/dev-guide/plugin-development.md#초기화-단계-on_start).
+
 ### Removed
 
 - (BREAK) 모듈 `settings_check` 를 제거했다. 타입 `SettingsCheckParams`·`SettingsCheckSource`·`SettingsCheckResponse`·`SettingsCheckItem`·`SettingsCheckVerdict`, 함수 `settings_check_method(namespace)`, 상수 `SETTINGS_CHECK_METHOD_SUFFIX` 가 함께 없어진다. host 는 `<namespace>.settings_check` 를 보내지 않고 매니페스트 `[contributes.settings_check]` 표를 읽지 않는다(남아 있어도 오류 없이 무시한다). 0.15.0과 0.15.1의 host 에는 이 호출을 시작하는 화면이 없었다. 이벤트 `plugin.settings_changed` 와 payload `events::payloads::PluginSettingsChanged { changed, removed }` 는 그대로이고 `api_version` 은 유지한다. [plugin 개발 — 설정 페이지](../../docs/dev-guide/plugin-development.md#설정-페이지).
