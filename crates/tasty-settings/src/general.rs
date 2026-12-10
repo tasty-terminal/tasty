@@ -455,6 +455,12 @@ impl GeneralSettings {
         shell_envs_in(shell, tasty_dir().as_deref())
     }
 
+    /// `shell`에 셸 통합이 붙는지. [`Self::runtime_shell`]의 결과를 넘긴다. [`Self::shell_args_for`]·
+    /// [`Self::shell_envs_for`]와 같은 경로를 보지만 wrapper를 만들지 않고 있는지만 읽는다.
+    pub fn shell_integration_status_for(&self, shell: &str) -> ShellIntegrationStatus {
+        shell_integration_status_in(shell, tasty_dir().as_deref())
+    }
+
     /// 시험에서 명시한 홈 경로로 환경변수 목록을 만든다. 사용하는 시험이 Unix 전용이다.
     #[cfg(all(test, not(windows)))]
     fn effective_shell_envs_in(&self, dir: Option<&std::path::Path>) -> Vec<(String, String)> {
@@ -493,6 +499,54 @@ fn pick_detected_shell(
                 .find(|path| usable(path))
                 .map(str::to_owned)
         })
+}
+
+/// 셸 통합을 붙이는 셸.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntegratedShell {
+    Bash,
+    Zsh,
+}
+
+/// 실제 실행될 셸에 셸 통합이 붙는지([`GeneralSettings::shell_integration_status_for`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShellIntegrationStatus {
+    /// 지금 동작 스탬프의 wrapper가 있어 셸을 띄우면 그대로 붙는다.
+    Active(IntegratedShell),
+    /// wrapper가 없거나 이전 동작 스탬프다. 셸을 띄울 때 만들어진다.
+    WrapperMissing(IntegratedShell),
+    /// 홈을 정할 수 없어 통합을 붙이지 않는다.
+    HomeUnresolved(IntegratedShell),
+    /// 통합을 주입하지 않는 셸이다.
+    NotSupported(String),
+}
+
+/// 통합 파일을 만들지 않고 wrapper 유무와 스탬프만 읽는다.
+fn shell_integration_status_in(
+    shell: &str,
+    dir: Option<&std::path::Path>,
+) -> ShellIntegrationStatus {
+    use tasty_utils::shell_family::ShellFamily;
+    let (kind, wrapper, stamp) = match ShellFamily::detect(shell) {
+        ShellFamily::Bash => (
+            IntegratedShell::Bash,
+            tasty_bashrc_default_path_in(dir),
+            BUILTIN_BASHRC_STAMP,
+        ),
+        ShellFamily::Zsh => (
+            IntegratedShell::Zsh,
+            tasty_zshenv_path_in(dir).map(|p| p.to_string_lossy().to_string()),
+            BUILTIN_ZSHENV_STAMP,
+        ),
+        ShellFamily::Other => return ShellIntegrationStatus::NotSupported(shell.to_owned()),
+    };
+    match wrapper {
+        None => ShellIntegrationStatus::HomeUnresolved(kind),
+        Some(path) if generated_file_stamp_current(&path, stamp) => {
+            ShellIntegrationStatus::Active(kind)
+        }
+        Some(_) => ShellIntegrationStatus::WrapperMissing(kind),
+    }
 }
 
 fn shell_envs_in(shell: &str, dir: Option<&std::path::Path>) -> Vec<(String, String)> {
@@ -1277,6 +1331,79 @@ mod tests {
         assert!(
             content.contains("__tasty_title()"),
             "{default_path} missing __tasty_title"
+        );
+    }
+
+    fn file_count(dir: &std::path::Path) -> usize {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .map(|entry| {
+                if entry.path().is_dir() {
+                    1 + file_count(&entry.path())
+                } else {
+                    1
+                }
+            })
+            .sum()
+    }
+
+    // V-f8: 조회는 wrapper를 만들지 않는다. 셸을 띄울 때 만들어지면 통합 상태가 된다.
+    #[test]
+    fn integration_status_reads_without_creating_wrappers() {
+        let home = TmpHome::new();
+        let dir = Some(home.path());
+        for (shell, kind) in [
+            ("/bin/bash", IntegratedShell::Bash),
+            ("/usr/bin/zsh", IntegratedShell::Zsh),
+        ] {
+            let before = file_count(home.path());
+            assert_eq!(
+                shell_integration_status_in(shell, dir),
+                ShellIntegrationStatus::WrapperMissing(kind)
+            );
+            assert_eq!(file_count(home.path()), before, "{shell}: no file created");
+        }
+        ensure_compiled_bashrc_in(dir);
+        ensure_compiled_zshenv_in(dir);
+        assert_eq!(
+            shell_integration_status_in("bash", dir),
+            ShellIntegrationStatus::Active(IntegratedShell::Bash)
+        );
+        assert_eq!(
+            shell_integration_status_in("zsh", dir),
+            ShellIntegrationStatus::Active(IntegratedShell::Zsh)
+        );
+    }
+
+    #[test]
+    fn integration_status_treats_a_stale_wrapper_as_missing() {
+        let home = TmpHome::new();
+        let path = tasty_bashrc_default_path_in(Some(home.path())).unwrap();
+        std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).unwrap();
+        std::fs::write(&path, "# old builtin without stamp\n").unwrap();
+        assert_eq!(
+            shell_integration_status_in("bash", Some(home.path())),
+            ShellIntegrationStatus::WrapperMissing(IntegratedShell::Bash)
+        );
+    }
+
+    #[test]
+    fn integration_status_for_other_shells_and_no_home() {
+        assert_eq!(
+            shell_integration_status_in("/usr/bin/fish", None),
+            ShellIntegrationStatus::NotSupported("/usr/bin/fish".to_owned())
+        );
+        assert_eq!(
+            shell_integration_status_in("bash", None),
+            ShellIntegrationStatus::HomeUnresolved(IntegratedShell::Bash)
+        );
+        let status = GeneralSettings::default().shell_integration_status_for("/bin/sh");
+        assert_eq!(
+            status,
+            ShellIntegrationStatus::NotSupported("/bin/sh".to_owned())
         );
     }
 

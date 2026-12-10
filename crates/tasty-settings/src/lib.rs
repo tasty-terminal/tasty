@@ -35,7 +35,10 @@ pub use bars::{
     BarSettings, BarsSettings, CornerSettings, SIDEBAR_SIDE_CHOICES, SIDEBAR_WIDTH_CHOICES,
     SidebarSide, sidebar_width_for,
 };
-pub use general::{DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, LinkModifier};
+pub use general::{
+    DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, IntegratedShell, LinkModifier,
+    ShellIntegrationStatus,
+};
 pub use keybindings::crud::{SwitchAxis, SwitchStep};
 pub use keybindings::{KeybindingSettings, ScriptBinding};
 pub use port::SettingsStorage;
