@@ -145,6 +145,14 @@ impl App {
         } = &dispatched.body
         {
             let id = source.engine();
+            if self.hold_forwarded_saved_row_close(
+                id,
+                &dispatched.origin,
+                op,
+                close_focus_candidates,
+            ) {
+                return Ok(());
+            }
             let continuation = self.view_continuation(id, after_create.clone(), None);
             self.admit_forwarded_request(
                 id,

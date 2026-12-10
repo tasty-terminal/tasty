@@ -232,6 +232,67 @@ fn closing_one_of_two_tabs_of_a_saved_row_does_not_ask() {
     );
 }
 
+/// 화면이 바로 보내는 mirror 요청은 저장 행의 마지막 surface 닫기만 묻는다. 마지막 탭·pane 닫기는 서버가
+/// 적용하지 않아 묻지 않고, 에이전트 mirror와 surface가 남는 닫기도 묻지 않는다.
+#[test]
+fn a_forwarded_close_asks_only_for_the_last_surface_of_a_saved_row() {
+    let (_, mut session) = crate::state::tests::test_state();
+    let (row, agent) = mirror_ids_beside_local(&session);
+    session
+        .core_state
+        .push_mirror_workspace(saved_row_workspace(row, true));
+    session
+        .core_state
+        .push_mirror_workspace(saved_row_workspace(agent, false));
+    let core = &session.core_state;
+    let ask = |op: StructuralOp| forwarded_saved_row_close(core, &op);
+    assert_eq!(
+        ask(StructuralOp::CloseSurface {
+            surface_id: row + 3
+        }),
+        Some(SavedRowClose { row, last: true })
+    );
+    for op in [
+        StructuralOp::CloseTab {
+            anchor_surface_id: row + 3,
+        },
+        StructuralOp::ClosePane {
+            anchor_surface_id: row + 3,
+        },
+        StructuralOp::CloseWorkspace {
+            anchor_surface_id: row + 3,
+        },
+        StructuralOp::CloseSurface {
+            surface_id: agent + 3,
+        },
+    ] {
+        assert_eq!(ask(op.clone()), None, "{op:?}");
+    }
+
+    let (_, mut session) = crate::state::tests::test_state();
+    let (row, _) = mirror_ids_beside_local(&session);
+    let mut workspace = saved_row_workspace(row, true);
+    let extra = crate::model::Pane::new_with_terminal_marker(1, row + 12, row + 13);
+    let tab = extra.tabs.into_iter().next().expect("one tab");
+    workspace
+        .pane_layout_mut()
+        .find_pane_mut(row + 1)
+        .expect("the row's pane")
+        .tabs
+        .push(tab);
+    session.core_state.push_mirror_workspace(workspace);
+    assert_eq!(
+        forwarded_saved_row_close(
+            &session.core_state,
+            &StructuralOp::CloseSurface {
+                surface_id: row + 3
+            }
+        ),
+        None,
+        "a surface close that leaves another tab does not ask"
+    );
+}
+
 /// 시험 보조: 이 workspace·epoch를 재연결 대상으로 삼은 설치 대기가 등록돼 있는지.
 fn reconnect_pending(
     attempts: &MirrorAttempts,

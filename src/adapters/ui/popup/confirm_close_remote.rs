@@ -1,5 +1,5 @@
 //! 저장된 원격 행을 원격에서 닫기 전 확인한다. 행 메뉴의 "원격 워크스페이스 닫기…"와, 연결된 행의
-//! 마지막 탭·pane·surface 닫기가 연다. 확인하면 담아 둔 구조 요청을 이 팝업 출처로 다시 보내고,
+//! 마지막 탭·pane·surface 닫기(명령 팔레트·단축키의 서피스 닫기가 보내는 mirror 구조 요청 포함)가 연다. 확인하면 담아 둔 구조 요청을 이 팝업 출처로 다시 보내고,
 //! dispatch는 그 출처를 확인을 마친 요청으로 읽어 서버로 보낸다. 대상이 사라지면 닫는다.
 //! 콘텐츠는 갤러리와 같은 `tasty_ui_widgets::close_remote_confirm`이 그린다.
 
@@ -15,12 +15,23 @@ use tasty_ui_widgets::CloseRemoteConfirmView;
 
 pub const CONFIRM_CLOSE_REMOTE_POPUP_ID: &str = "confirm_close_remote";
 
+/// 확인하면 다시 보낼 요청.
+#[derive(Debug, Clone)]
+pub(crate) enum CloseResend {
+    /// dispatch가 mirror로 바꿔 보낼 구조 요청.
+    Domain(Box<DomainIntent>),
+    /// 화면이 mirror로 바로 보내는 구조 요청(`Intent::ForwardMirror`)과 그 로컬 포커스 후보.
+    Forward {
+        op: crate::ipc::stream::StructuralOp,
+        close_focus_candidates: Vec<u32>,
+    },
+}
+
 /// 확인을 기다리는 닫기.
 #[derive(Debug, Clone)]
 pub struct PendingCloseRemote {
     pub(crate) close: SavedRowClose,
-    /// 확인하면 다시 보낼 요청.
-    pub(crate) intent: DomainIntent,
+    pub(crate) resend: CloseResend,
     /// 직전 프레임에 잰 콘텐츠 높이. 처음 프레임은 글자 수로 어림한다.
     pub(crate) measured_h: Option<LogicalPx>,
     /// Cancel에 기본 포커스를 준 뒤에는 다시 옮기지 않는다.
@@ -30,19 +41,54 @@ pub struct PendingCloseRemote {
 /// 확인을 연다. 이미 열려 있으면 인스턴스의 보류 요청을 새 요청으로 통째로 바꾼다.
 /// 닫을 원격 행의 workspace 자체를 다루므로 범위는 그 행이 보이는 창이다.
 pub(crate) fn open(state: &mut MainViewState, close: SavedRowClose, intent: DomainIntent) {
+    open_pending(state, PendingCloseRemote::new(close, intent));
+}
+
+/// mirror 구조 요청(`Intent::ForwardMirror`)을 담아 확인을 연다. 확인하면 같은 요청과 포커스 후보를 보낸다.
+pub(crate) fn open_forward(
+    state: &mut MainViewState,
+    close: SavedRowClose,
+    op: crate::ipc::stream::StructuralOp,
+    close_focus_candidates: Vec<u32>,
+) {
+    open_pending(
+        state,
+        PendingCloseRemote::new_forward(close, op, close_focus_candidates),
+    );
+}
+
+fn open_pending(state: &mut MainViewState, pending: PendingCloseRemote) {
     crate::adapters::ui::workspace_action_popup::open(
         state,
         CONFIRM_CLOSE_REMOTE_POPUP_ID,
-        PopupPayload::ConfirmCloseRemote(Box::new(PendingCloseRemote::new(close, intent))),
+        PopupPayload::ConfirmCloseRemote(Box::new(pending)),
         |intent| intent.from_user_menu("workspace/close-remote"),
     );
 }
 
 impl PendingCloseRemote {
     pub(crate) fn new(close: SavedRowClose, intent: DomainIntent) -> Self {
+        Self::with_resend(close, CloseResend::Domain(Box::new(intent)))
+    }
+
+    pub(crate) fn new_forward(
+        close: SavedRowClose,
+        op: crate::ipc::stream::StructuralOp,
+        close_focus_candidates: Vec<u32>,
+    ) -> Self {
+        Self::with_resend(
+            close,
+            CloseResend::Forward {
+                op,
+                close_focus_candidates,
+            },
+        )
+    }
+
+    fn with_resend(close: SavedRowClose, resend: CloseResend) -> Self {
         Self {
             close,
-            intent,
+            resend,
             measured_h: None,
             focused: false,
         }
@@ -190,12 +236,20 @@ pub fn draw_confirm_close_remote(
 
 /// 담아 둔 요청을 확인을 마친 출처로 다시 보낸다. 버튼 없이도 시험에서 부를 수 있다.
 pub(crate) fn confirm(state: &mut MainViewState, pending: &PendingCloseRemote) {
-    state.dispatch_intent(
-        pending
-            .intent
+    let resend = match &pending.resend {
+        CloseResend::Domain(intent) => (**intent)
             .clone()
             .from_user_menu(CONFIRM_CLOSE_REMOTE_POPUP_ID),
-    );
+        CloseResend::Forward {
+            op,
+            close_focus_candidates,
+        } => crate::intent::Intent::ForwardMirror {
+            op: op.clone(),
+            close_focus_candidates: close_focus_candidates.clone(),
+        }
+        .from_user_menu(CONFIRM_CLOSE_REMOTE_POPUP_ID),
+    };
+    state.dispatch_intent(resend);
 }
 
 #[cfg(test)]

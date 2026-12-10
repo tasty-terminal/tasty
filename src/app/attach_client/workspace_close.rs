@@ -1,5 +1,8 @@
 //! Server close and local disconnect of a mirror workspace. Only the server's reply closes it.
 
+// X11 이벤트 루프로 App 을 만드는 시험이라 Linux 에서만 컴파일한다(`auto_attach::test_rig`와 같다).
+#[cfg(all(test, target_os = "linux"))]
+mod last_surface_tests;
 #[cfg(test)]
 mod tests;
 
@@ -198,6 +201,32 @@ pub(crate) fn saved_row_close(
         D::ClosePane { pane_id } => core.find_pane_by_id(*pane_id)?.all_surface_ids(),
         _ => return None,
     };
+    empties_saved_row(workspace, &removed)
+}
+
+/// 화면이 mirror로 바로 보내는 구조 요청(`Intent::ForwardMirror`)이 저장된 원격 행을 비우는지 판정한다.
+/// 그 행의 마지막 surface 닫기만 해당한다. 탭·pane 닫기는 그 부모의 마지막이면 서버가 적용하지 않으므로
+/// (workspace까지 넓히는 것은 surface 닫기뿐이다) 묻지 않는다.
+pub(crate) fn forwarded_saved_row_close(
+    core: &crate::core::CoreState,
+    op: &StructuralOp,
+) -> Option<SavedRowClose> {
+    let StructuralOp::CloseSurface { surface_id } = op else {
+        return None;
+    };
+    let (index, _) = core.find_workspace_index_for_surface(*surface_id)?;
+    let workspace = core.workspace_at(index)?;
+    if !workspace.is_saved_remote_row() {
+        return None;
+    }
+    empties_saved_row(workspace, &[*surface_id])
+}
+
+/// 지우는 surface가 저장된 원격 행 workspace의 전부이면 마지막 닫기 확인이다.
+fn empties_saved_row(
+    workspace: &crate::model::Workspace,
+    removed: &[u32],
+) -> Option<SavedRowClose> {
     let all = workspace.all_surface_ids();
     (!all.is_empty() && all.iter().all(|surface| removed.contains(surface))).then_some(
         SavedRowClose {
@@ -205,6 +234,11 @@ pub(crate) fn saved_row_close(
             last: true,
         },
     )
+}
+
+/// 사용자 요청만 묻는다. 확인에서 다시 온 요청과 에이전트 요청은 바로 보낸다.
+fn asks_before_close(origin: &crate::intent::IntentOrigin) -> bool {
+    origin.is_user() && !crate::adapters::ui::popup::confirm_close_remote::is_confirmed(origin)
 }
 
 impl App {
@@ -229,9 +263,7 @@ impl App {
         origin: &crate::intent::IntentOrigin,
         intent: &crate::app::command::DomainIntent,
     ) -> bool {
-        if !origin.is_user()
-            || crate::adapters::ui::popup::confirm_close_remote::is_confirmed(origin)
-        {
+        if !asks_before_close(origin) {
             return false;
         }
         let Some(close) = self
@@ -246,6 +278,36 @@ impl App {
                 context.state,
                 close,
                 intent.clone(),
+            );
+        }
+        true
+    }
+
+    /// `hold_saved_row_close`와 같되 화면이 mirror로 바로 보내는 구조 요청(`Intent::ForwardMirror`)을
+    /// 판정한다. 확인하면 같은 요청을 같은 포커스 후보와 함께 다시 보낸다.
+    pub(crate) fn hold_forwarded_saved_row_close(
+        &mut self,
+        id: crate::runtime::engine_session::EngineId,
+        origin: &crate::intent::IntentOrigin,
+        op: &StructuralOp,
+        close_focus_candidates: &[u32],
+    ) -> bool {
+        if !asks_before_close(origin) {
+            return false;
+        }
+        let Some(close) = self
+            .engines
+            .get(id)
+            .and_then(|session| forwarded_saved_row_close(session.core, op))
+        else {
+            return false;
+        };
+        if let Some(context) = self.engines_mut().resolve(id) {
+            crate::adapters::ui::popup::confirm_close_remote::open_forward(
+                context.state,
+                close,
+                op.clone(),
+                close_focus_candidates.to_vec(),
             );
         }
         true
