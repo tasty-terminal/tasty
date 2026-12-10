@@ -21,9 +21,6 @@ Tasty 개발자를 위한 가이드다. Tasty를 사용하는 에이전트용 �
 | 문서 | 내용 |
 |------|------|
 | [commit-convention](commit-convention.md) | Conventional Commits |
-| [adr-migration](adr-migration.md) | 이전 ADR 번호에서 현재 원칙·설계·기능 정본 찾기 |
-| [adr-index](adr-index.md) | ADR 헤더로 인덱스 생성, 충돌 해결, 병합할 결정의 중복 검토 |
-| [adr-renumber](adr-renumber.md) | ADR 을 새 번호로 옮기고 레포 전체의 인용을 한 번에 고치는 도구(`adr-renumber` bin) — 매핑 파일 형식, 고치는 형태와 보고만 하는 형태, 삭제되는 ADR 을 부르는 자리가 쓰기를 막는 이유, 도구가 못 보는 것 |
 | [error-handling](error-handling.md) | Result 처리·종료 시 반환값·락 poison 복구와 관측 범위 |
 | [clippy-policy](clippy-policy.md) | 위치별 allow·expect와 플랫폼별 타입 차이, 워크스페이스 끄기 지양 · unsafe `// SAFETY:` 작성 + 자가검토 7문 |
 | [complexity-gate](complexity-gate.md) | 복잡도 게이트(cognitive deny + 파일 SLOC), 오류 분기·역할별 모듈 분리와 예외 컨벤션 |

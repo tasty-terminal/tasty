@@ -5,13 +5,6 @@
 // 이유: 테스트 본문의 의도적인 반환값 무시는 허용한다. cfg_attr(test)이므로 제품 코드의 lint는 유지한다.
 #![cfg_attr(test, allow(clippy::let_underscore_must_use))]
 
-/// ADR 인덱스의 행을 ADR 헤더에서 만든다 — 생성기와 가드가 같은 함수를 부른다.
-pub mod adr_index;
-/// ADR 파일 집합과 명시적인 빈 인덱스를 대조한다.
-pub mod adr_inventory;
-/// ADR 재번호의 판정(매핑 파일 · 인용 형태) — `adr-renumber` 가 부른다.
-pub mod adr_renumber;
-
 /// `#[cfg(...)]` 술어를 읽는다.
 pub mod cfg_predicate;
 /// 지문 계산 규칙 — `build.rs` 와 **원문 한 벌**을 공유한다(그쪽은 `include!`).
