@@ -96,6 +96,14 @@ jobs:
         shell: pwsh
         run: cargo clippy --workspace --all-targets --release --locked -- -D warnings
 
+      # GUI 기능을 끈 Windows 조합의 release Clippy다. cfg(all(windows, not(debug_assertions))) 아래 headless 코드와
+      # Windows headless에서 debug 빌드에만 호출처가 있는 정의의 진단은 위 세 Clippy에 보이지 않는다. 이 스텝이 없으면
+      # 태그 release의 build-windows(headless ZIP)가 처음 빌드한다. 위 스텝과 같은 target/release를 쓰지만 feature 집합이 달라 Cargo가 산출물을 따로 둔다.
+      - name: cargo clippy (headless, release)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        shell: pwsh
+        run: cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings
+
       # Windows 전용 분기와 플랫폼 의존 동작을 검사한다.
       # --no-fail-fast로 한 테스트 바이너리가 실패해도 나머지 결과를 수집한다.
       # 문서·소스 가드 패키지의 단위 시험은 아래 패키지 전체 실행에서 한 번 돌린다.
