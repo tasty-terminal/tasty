@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// 요청 채널 거절 코드는 거는 쪽이 값으로 비교하는 wire 값이다. 바뀌면 옛 판 판정이 깨진다.
+#[test]
+fn the_request_channel_refusal_code_keeps_its_wire_value() {
+    assert_eq!(REQUEST_UNSUPPORTED, "request_unsupported");
+}
+
 #[test]
 fn a_descriptor_without_pty_input_reads_as_vt() {
     // 구 서버는 키를 보내지 않는다. Windows 서버를 VT로 오판하는 쪽만 남고 Unix 서버는 맞는다.

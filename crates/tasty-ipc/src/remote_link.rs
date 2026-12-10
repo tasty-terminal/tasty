@@ -34,8 +34,9 @@ pub const CONFLICTING_TARGETS: &str = "conflicting_targets";
 pub const NO_TARGET: &str = "no_target";
 /// 받는 쪽 도메인 거절 코드: bulk의 workspace가 부모 attach의 workspace가 아니다.
 pub const BULK_OUTSIDE_PARENT: &str = "bulk_outside_parent";
-/// 받는 쪽 도메인 거절 코드: 요청 채널은 아직 받지 않는다.
-pub const REQUEST_UNSUPPORTED: &str = "request_unsupported";
+/// 받는 쪽 도메인 거절 코드: 요청 채널을 받지 않는다. 값은 다른 client가 의존하는 계약이라
+/// `tasty-attach-protocol`이 정한다.
+pub use tasty_attach_protocol::REQUEST_UNSUPPORTED;
 
 /// 터널 로컬 포트·직접 포트에 TCP로 붙는 제한. 라이브러리 SSH transport의 기본값과 같다.
 pub const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);

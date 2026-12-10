@@ -319,3 +319,12 @@ fn the_endpoint_channel_socket_is_not_inheritable() {
     );
     drop(channel);
 }
+
+/// 받는 쪽이 보내는 요청 채널 거절 코드는 다른 client가 비교하는 `tasty-attach-protocol`의 값과 같다.
+#[test]
+fn the_request_channel_refusal_code_is_the_published_one() {
+    assert_eq!(
+        REQUEST_UNSUPPORTED,
+        tasty_attach_protocol::REQUEST_UNSUPPORTED
+    );
+}

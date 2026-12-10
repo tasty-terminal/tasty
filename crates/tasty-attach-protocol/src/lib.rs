@@ -785,6 +785,10 @@ pub const WORKSPACE_OVERVIEW_CAPABILITY: &str = "ipc.workspace-overview";
 /// 구 서버가 새 메서드를 지원하지 않는지는 오류 메시지가 아니라 이 코드로 판정한다.
 pub const METHOD_NOT_FOUND: i32 = -32601;
 
+/// 요청 채널(handshake v2 `purpose = request`)을 받지 않는 서버가 `domain` 거절 ACK `ext`의 `code`로
+/// 보내는 값. 거는 쪽은 이 값을 "상대가 요청 채널을 받지 않는다"로 해석하고, 오류 문구는 보지 않는다.
+pub const REQUEST_UNSUPPORTED: &str = "request_unsupported";
+
 #[cfg(test)]
 #[path = "control_tests.rs"]
 mod tests;
