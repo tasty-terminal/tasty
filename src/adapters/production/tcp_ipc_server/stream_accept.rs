@@ -63,9 +63,9 @@ impl DomainPolicy for TastyDomain {
         accept_bulk_under(&self.hub, request.ext(), request.grant())
     }
 
-    /// 요청 채널은 다음 단계에서 받는다.
+    /// 인증된 요청 채널은 받는다. 메서드 허용 목록은 연결 스레드의 처리기가 갖는다(`request_channel`).
     fn accept_request(&self, _peer: &PeerInfo) -> Result<(), DomainReject> {
-        Err(DomainReject::new(remote_link::REQUEST_UNSUPPORTED))
+        Ok(())
     }
 }
 

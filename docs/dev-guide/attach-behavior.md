@@ -55,6 +55,7 @@ attach 는 **server**(피점유 — PTY/grid 소유)와 **client**(점유 — mi
 - **서버측** (`src/remote/server.rs`, IPC `attach.*`) — **transport 를 모른다.** 항상 `127.0.0.1` 로만 client 를 받는다. 로컬에서 붙든 SSH 터널 너머에서 붙든 서버 입장엔 전부 loopback 이다. 서버는 SSH 를 전혀 모른다.
   - 연결마다의 push sink·입력 프레임 분류·bulk 연결 결속은 `StreamHub`(`crates/tasty-ipc/src/stream_hub.rs`)가 든다. sink 는 채널이라 허브도 TCP 를 모른다 — 소켓을 읽고 쓰는 accept 스레드는 본체 adapter `src/adapters/production/tcp_ipc_server.rs` 에 있다. root Remote adapter가 원 등록 binding을 확인해 허브에 전달한다. 순수 tasty-core은 StreamHub를 소유하거나 호출하지 않는다([아키텍처 개요](../architecture/index.md)).
   - 점유된 workspace의 디렉터리·Git·markdown 조회와 응답 직렬화 예산은 `src/remote/server/content_queries.rs`가 담당한다. 호출자는 기존 `server` handler 경로를 사용한다.
+  - handshake v2의 원격 요청 채널(`purpose = request`)도 같은 포트로 받는다. 연결 스레드의 처리기(`src/adapters/production/tcp_ipc_server/request_channel.rs`)가 허용 목록의 메서드만 IPC 명령 큐로 주 스레드에 보내고 호출자는 포워딩 포트의 일반 JSON-RPC와 같은 `Local`이다. 신뢰 경계는 attach와 같은 SSH와 handshake(레코드 토큰·기기 서명)이고 별도 권한 검사는 없다. 동작은 [원격 attach "원격 요청 채널"](../features/remote-attach/index.md#원격-요청-채널)에 있다.
 - **클라이언트측** — "원격성" 을 전부 흡수한다. 두 종류:
   - **로컬 CLI client**: 포트 파일(`~/.tasty/tasty.port`)을 읽어 그 loopback 포트로 직결. **release CLI 에서 제거 → debug 전용**(`tasty debug attach`).
   - **loopback 직결 대상 지정**: GUI 원격 연결 팝업·IPC `remote.attach`·저장된 원격 행의 연결은 대상이 `127.0.0.1:PORT`·`localhost:PORT`·`[::1]:PORT` 면 SSH 없이 그 포트로 직결한다(`tasty_remote::browse::resolve_endpoint`, `src/app/auto_attach.rs`). release 에도 있으며, 같은 머신의 다른 인스턴스를 mirror 할 수 있다. 자기 인스턴스 포트는 아래 self-attach 거절을 따른다.

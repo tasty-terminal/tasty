@@ -1,5 +1,5 @@
 //! `stream.open` 으로 시작한 연결: handshake v2 를 받아 attach 링크는 스트림 연결로, bulk 채널은 파일
-//! 청크 연결로 돌린다.
+//! 청크 연결로, 요청 채널은 IPC 명령 큐로 가는 처리기로 돌린다.
 
 use std::io::BufReader;
 use std::sync::Arc;
@@ -10,18 +10,21 @@ use std::time::Duration;
 use tasty_ipc::remote_link::{self, Accepted, AttachTarget, AttemptCancel, RawChannel};
 use tasty_ipc::stream_hub::{StreamClientId, StreamContext, StreamInbound};
 
-use super::{StreamReadEnd, StreamSide, TcpIpcServer};
+use super::{CommandQueue, StreamReadEnd, StreamSide, TcpIpcServer};
+use crate::ipc::server::IpcWaker;
 use crate::ipc::stream::StreamTag;
 
 impl TcpIpcServer {
     /// `stream.open` 첫 줄로 시작한 연결. handshake v2를 받아들인 뒤 attach 링크는 스트림 연결로,
-    /// bulk 채널은 파일 청크 연결로 돌린다. 연결 신원(토큰·서명·자기 자신)은 라이브러리가 검사한다.
-    /// 원격 attach 신원이 없으면(기기 키를 쓸 수 없음) 아무것도 보내지 않고 닫는다.
+    /// bulk 채널은 파일 청크 연결로, 요청 채널은 `queue`로 주 스레드에 묻는 처리기로 돌린다. 연결
+    /// 신원(토큰·서명·자기 자신)은 라이브러리가 검사한다. 원격 attach 신원이 없으면(기기 키를 쓸 수 없음)
+    /// 아무것도 보내지 않고 닫는다.
     pub(super) fn handle_stream_connection(
         reader: BufReader<std::net::TcpStream>,
         writer: std::net::TcpStream,
         line: &str,
         side: StreamSide,
+        requests: (&CommandQueue, &Option<IpcWaker>),
         peer: Option<std::net::SocketAddr>,
     ) {
         let StreamSide { ctx, remote } = side;
@@ -51,10 +54,9 @@ impl TcpIpcServer {
         match accepted {
             Ok(Accepted::Link(link)) => Self::run_stream_link(*link, &ctx, read_timeout, peer),
             Ok(Accepted::Bulk(bulk)) => Self::run_bulk_channel(bulk, &ctx, read_timeout, peer),
-            Ok(Accepted::Request(_)) => {
-                tracing::warn!(
-                    "stream client from {peer:?}: an unexpected request channel was closed"
-                );
+            Ok(Accepted::Request(server)) => {
+                let (queue, waker) = requests;
+                Self::run_request_channel(server, queue, waker, read_timeout, peer);
             }
             Err(error) => {
                 tracing::info!(%error, "stream client from {peer:?}: handshake refused or failed");

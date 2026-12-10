@@ -18,9 +18,9 @@ pub use tasty_net_transport::{
     AcceptConfig, Accepted, AttachRequest, AttemptCancel, BulkChannel, BulkRequest, ChannelReader,
     ChannelWriter, ConnectError, Connection, DialAuth, DialConfig, DomainAccept, DomainPolicy,
     DomainReject, EndReason, Endpoint, EndpointHandle, Finish, HandshakeError, Holder, Link,
-    LinkCloser, LinkTimeouts, PROTO, PeerInfo, RawChannel, ReadError, RejectReason,
-    STREAM_OPEN_METHOD, TooOldEvidence, accept_handshake, dial_handshake, dial_request,
-    domain_code,
+    LinkCloser, LinkTimeouts, PROTO, PeerInfo, RawChannel, ReadError, RejectReason, RequestClient,
+    RequestError, RequestHandler, RequestServer, STREAM_OPEN_METHOD, ServeError, TooOldEvidence,
+    accept_handshake, dial_handshake, dial_request, domain_code,
 };
 pub use tasty_net_transport::{
     ChannelConfig, HeartbeatPolicy, LEGACY_PROTOCOL_ERROR, MAX_HANDSHAKE_LINE, read_first_line,
@@ -37,6 +37,10 @@ pub const BULK_OUTSIDE_PARENT: &str = "bulk_outside_parent";
 /// 받는 쪽 도메인 거절 코드: 요청 채널을 받지 않는다. 값은 다른 client가 의존하는 계약이라
 /// `tasty-attach-protocol`이 정한다.
 pub use tasty_attach_protocol::REQUEST_UNSUPPORTED;
+
+/// 요청 채널을 받는다는 handshake capability 이름(`tasty-network/docs/design/handshake.md` "capability").
+/// 받는 쪽이 challenge에 싣는다. 거는 쪽은 상대의 caps에서 이 이름을 보고 요청 채널을 연다.
+pub const NET_REQUEST_CAPABILITY: &str = "net.request";
 
 /// 터널 로컬 포트·직접 포트에 TCP로 붙는 제한. 라이브러리 SSH transport의 기본값과 같다.
 pub const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -88,7 +92,8 @@ pub fn dial_config(key: DeviceKey, timeout: Duration) -> DialConfig {
         .with_timeouts(link_timeouts(timeout))
 }
 
-/// 이 프로세스가 받는 쪽일 때의 설정. `token`은 게시한 연결 레코드의 토큰이다.
+/// 이 프로세스가 받는 쪽일 때의 설정. `token`은 게시한 연결 레코드의 토큰이다. 요청 채널을 받으므로
+/// [`NET_REQUEST_CAPABILITY`]를 광고한다.
 pub fn accept_config(
     key: DeviceKey,
     token: ConnectionToken,
@@ -96,6 +101,8 @@ pub fn accept_config(
 ) -> AcceptConfig {
     AcceptConfig::new(key, crate::instance::instance_id(), Some(token), domain)
         .unwrap_or_else(|_| unreachable!("the instance ID is 32 hex digits"))
+        .with_caps(vec![NET_REQUEST_CAPABILITY.to_string()])
+        .unwrap_or_else(|_| unreachable!("the capability name follows the name rule"))
 }
 
 /// attach 링크가 붙을 대상. handshake 메시지 1의 `ext` JSON으로 간다. 셋 중 하나만 싣는다.

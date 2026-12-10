@@ -1,4 +1,4 @@
-//! stream.open 연결의 handshake v2 수락: 정상 attach, 거절 뒤 등록·점유 요청 0, 연결별 시간 제한.
+//! stream.open 연결의 handshake v2 수락: 정상 attach, 거절 뒤 등록·점유 요청 0, 연결별 시간 제한, 요청 채널.
 
 use std::sync::Arc;
 use std::sync::mpsc;
@@ -16,6 +16,9 @@ const WAIT: Duration = Duration::from_secs(10);
 struct Server {
     ctx: StreamContext,
     inbound: mpsc::Receiver<StreamInbound>,
+    /// 요청 채널이 주 스레드에 넣는 IPC 명령 큐. 시험이 가짜 주 스레드로 꺼낸다.
+    commands: (mpsc::Sender<IpcCommand>, mpsc::Receiver<IpcCommand>),
+    admission: Arc<CommandAdmission>,
     token: ConnectionToken,
     remote: Option<stream_accept::RemoteAccept>,
     listener: std::net::TcpListener,
@@ -41,6 +44,8 @@ fn server() -> Server {
     Server {
         ctx,
         inbound,
+        commands: mpsc::channel(),
+        admission: CommandAdmission::new(QueueLimits::DEFAULT),
         token,
         remote,
         listener: std::net::TcpListener::bind("127.0.0.1:0").expect("bind"),
@@ -60,11 +65,22 @@ impl Server {
             ctx: self.ctx.clone(),
             remote: self.remote.clone(),
         };
+        let queue = CommandQueue {
+            tx: self.commands.0.clone(),
+            admission: self.admission.clone(),
+        };
         thread::spawn(move || {
             let mut reader = BufReader::new(server.try_clone().expect("clone"));
             let mut line = String::new();
             reader.read_line(&mut line).expect("first line");
-            TcpIpcServer::handle_stream_connection(reader, server, &line, side, Some(peer));
+            TcpIpcServer::handle_stream_connection(
+                reader,
+                server,
+                &line,
+                side,
+                (&queue, &None),
+                Some(peer),
+            );
         })
     }
 
@@ -267,34 +283,117 @@ fn the_first_line_limit_counts_the_bytes_received() {
     assert_eq!(server.ctx.hub.client_count(), 0);
 }
 
+fn dial_request_on(
+    port: u16,
+    token: ConnectionToken,
+    config: &DialConfig,
+) -> Result<remote_link::RequestClient, HandshakeError> {
+    let endpoint = loopback_endpoint(port, token, remote_link::LOCAL_CONNECT_TIMEOUT);
+    let channel = endpoint
+        .connect_more(&AttemptCancel::new())
+        .expect("channel");
+    remote_link::dial_request(
+        remote_link::Connection { channel, endpoint },
+        config,
+        &AttemptCancel::new(),
+    )
+}
+
+/// Given 레코드 토큰으로 연 요청 채널 When `workspace.overview`를 부르면 Then 받는 쪽은 `net.request`를
+/// 광고하고, 요청은 봉투 필드 없이 id와 연결 기한을 단 채 IPC 명령 큐로 가며, 주 스레드의 결과가 그대로
+/// 돌아온다. 허용 목록 밖의 이름은 한 프레임에 가까운 길이여도 정수 −32601로 오고 큐에 닿지 않는다.
+/// attach 등록은 없다. 이 시험은 큐까지만 보고 GUI 목록 경로는 실행하지 않는다.
 #[test]
-fn request_channels_are_refused_for_now() {
+fn a_request_channel_reaches_the_command_queue_with_workspace_overview() {
     let server = server();
-    let (result, served) = server.dial(|port, token| {
-        let (_dir, config) = quiet_dialer();
-        let endpoint = loopback_endpoint(port, token, remote_link::LOCAL_CONNECT_TIMEOUT);
-        let channel = endpoint
-            .connect_more(&AttemptCancel::new())
-            .expect("channel");
-        remote_link::dial_request(
-            remote_link::Connection { channel, endpoint },
-            &config,
-            &AttemptCancel::new(),
-        )
-        .map(drop)
+    let (client, served) = server.dial(|port, token| {
+        let (dir, config) = quiet_dialer();
+        (dial_request_on(port, token, &config), dir)
     });
-    served.join().expect("served");
-    match result.expect_err("a request channel") {
-        HandshakeError::Rejected {
-            reason: RejectReason::Domain,
-            ext: Some(ext),
-            ..
-        } => assert_eq!(
-            remote_link::domain_code(&ext).as_deref(),
-            Some(remote_link::REQUEST_UNSUPPORTED)
-        ),
-        other => panic!("not a domain refusal: {other}"),
+    let (client, _dir) = (client.0.expect("a request channel"), client.1);
+    assert!(
+        client
+            .peer()
+            .caps()
+            .iter()
+            .any(|cap| cap == remote_link::NET_REQUEST_CAPABILITY),
+        "caps: {:?}",
+        client.peer().caps()
+    );
+    let result = serde_json::json!({ "workspaces": [], "capabilities": [] });
+    let answered = result.clone();
+    let main = {
+        let call = thread::spawn(move || {
+            let got = client.call("workspace.overview", serde_json::json!({}), WAIT);
+            (client, got)
+        });
+        let mut cmd = server
+            .commands
+            .1
+            .recv_timeout(WAIT)
+            .expect("the overview reached the command queue");
+        cmd.mark_dequeued();
+        assert_eq!(cmd.request.method, "workspace.overview");
+        assert!(cmd.request.id.is_some());
+        assert_eq!(cmd.request.session_token, None);
+        assert_eq!(cmd.request.caller_agent_id, None);
+        assert_eq!(cmd.request.idempotency_key, None);
+        assert_eq!(
+            cmd.request.response_timeout_ms,
+            Some(u64::try_from(server.ctx.heartbeat_timeout.get().as_millis()).expect("ms"))
+        );
+        let id = cmd.request.id.clone().unwrap_or_default();
+        cmd.response_tx
+            .send(JsonRpcResponse::success(id, answered))
+            .expect("the waiter");
+        call
+    };
+    let (client, got) = main.join().expect("call");
+    assert_eq!(got.expect("the host result"), result);
+
+    let long = "x".repeat(1024 * 1024 - 256);
+    for method in ["workspace.list", long.as_str()] {
+        match client.call(method, serde_json::json!({}), WAIT) {
+            Err(remote_link::RequestError::Remote(error)) => {
+                assert_eq!(error["code"].as_i64(), Some(-32601), "{:.40}", method);
+            }
+            other => panic!("{:.40}: not a remote error: {other:?}", method),
+        }
     }
+    assert!(
+        server.commands.1.try_recv().is_err(),
+        "a refused method reached the queue"
+    );
+    assert_eq!(server.ctx.hub.client_count(), 0);
+    drop(client);
+    served.join().expect("served");
+}
+
+/// Given 거는 쪽이 Ping을 보내지 않는 요청 채널 When 받는 쪽의 읽기 제한이 지나 받는 쪽이 채널을 끝내면
+/// Then 연결 스레드가 끝나고, 클라이언트의 다음 호출은 `Closed` 또는 `Io`다. 수신 스레드가 종료를
+/// 게시하기 전에 쓰기가 먼저 실패할 수 있어 둘 중 어느 쪽인지는 정하지 않는다.
+#[test]
+fn a_request_channel_the_host_ends_fails_the_next_call_as_ended() {
+    let server = server();
+    server.ctx.heartbeat_timeout.set(Duration::from_secs(1));
+    let (client, served) = server.dial(|port, token| {
+        let (dir, config) = quiet_dialer();
+        (dial_request_on(port, token, &config), dir)
+    });
+    let (client, _dir) = (client.0.expect("a request channel"), client.1);
+    let (done_tx, done_rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _joined = served.join().is_ok();
+        let _sent = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(WAIT)
+        .expect("the host ended the idle channel within its read timeout");
+    match client.call("workspace.overview", serde_json::json!({}), WAIT) {
+        Err(remote_link::RequestError::Closed(_) | remote_link::RequestError::Io(_)) => {}
+        other => panic!("the call on an ended channel: {other:?}"),
+    }
+    assert!(server.commands.1.try_recv().is_err());
 }
 
 /// 원격 attach 신원이 없으면(기기 키 없음) 아무 응답 없이 닫는다.

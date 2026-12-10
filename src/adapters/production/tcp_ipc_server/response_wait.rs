@@ -63,6 +63,16 @@ pub(super) fn wait_for_response(
     }
 }
 
+/// 소켓 없이 `deadline` 까지만 응답을 기다린다. 상대의 닫힘을 볼 소켓이 없는 요청 채널이 쓴다.
+/// 기다림은 마감이 끝내므로 [`Waited::PeerClosed`] 는 돌려주지 않는다.
+pub(super) fn wait_until(resp_rx: &mpsc::Receiver<JsonRpcResponse>, deadline: Instant) -> Waited {
+    match resp_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+        Ok(response) => Waited::Answer(response),
+        Err(mpsc::RecvTimeoutError::Timeout) => Waited::Expired,
+        Err(mpsc::RecvTimeoutError::Disconnected) => Waited::SenderDropped,
+    }
+}
+
 /// 상대가 연결을 닫았으면 true. 확인하는 동안만 소켓을 non-blocking 으로 바꾼다.
 /// 응답을 기다리는 동안에는 이 스레드 말고 소켓을 읽거나 쓰는 쪽이 없다.
 fn peer_closed(socket: &TcpStream) -> bool {

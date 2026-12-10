@@ -89,6 +89,24 @@ fn dial_config() -> DialConfig {
         .with_timeouts(remote_link::link_timeouts(FRAME_READ_TIMEOUT))
 }
 
+/// `port` 서버에 레코드 토큰으로 요청 채널(handshake v2 `purpose = request`)을 연다.
+pub fn open_request_channel(port: u16) -> remote_link::RequestClient {
+    let endpoint = remote_link::loopback_endpoint(
+        port,
+        server_record(port).token,
+        remote_link::LOCAL_CONNECT_TIMEOUT,
+    );
+    let channel = endpoint
+        .connect_more(&AttemptCancel::new())
+        .expect("a channel to the server");
+    remote_link::dial_request(
+        remote_link::Connection { channel, endpoint },
+        &dial_config(),
+        &AttemptCancel::new(),
+    )
+    .expect("a request channel")
+}
+
 /// 침묵을 재는 거는 쪽. 읽기 제한과 Ping 주기가 길어 서버의 읽기 제한(TTL)이 먼저 연결을 끝낸다.
 fn quiet_dial_config() -> DialConfig {
     let long = Duration::from_secs(600);

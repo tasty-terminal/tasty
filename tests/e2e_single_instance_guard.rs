@@ -48,6 +48,8 @@ const EXPECTED_INSTANCE_TESTS: &[&str] = &[
     // 실제 Markdown 플러그인의 서피스를 검사하므로 이 스위트는 번들 준비가 필요하다.
     "tests/attach_markdown_content_loopback.rs",
     "tests/attach_html_transfer_loopback.rs",
+    // 요청 채널로 받은 workspace.overview를 같은 서버의 로컬 IPC 답과 맞춰 본다.
+    "tests/attach_request_channel_loopback.rs",
     "tests/attach_silent_disconnect.rs",
     // 서버와 클라이언트 사이의 실제 attach 스트림으로 구조 변경과 anchor 부재 응답을 검사한다.
     "tests/attach_structure_sync_loopback.rs",
@@ -304,12 +306,14 @@ fn daemon_kind_roster_matches_instance_test_roster() {
     // attach 구조 변경은 GUI와 헤드리스에서 서로 다른 호출 경로를 거친다.
     // notification_retry는 GUI 빌드에서 GUI 라우터를, 헤드리스 빌드에서 헤드리스 처리기를 검사한다.
     // remote_attach_token_caller는 GUI에서 mirror 생성을, 헤드리스에서 미지원 응답을 검사한다.
+    // attach_request_channel_loopback의 workspace.overview는 GUI 라우터와 헤드리스 처리기가 따로 답한다.
     let same_combo: BTreeSet<String> = [
         "e2e_tests",
         "gui_tests",
         "attach_structure_sync_loopback",
         "notification_retry",
         "remote_attach_token_caller",
+        "attach_request_channel_loopback",
     ]
     .iter()
     .map(|s| (*s).to_string())

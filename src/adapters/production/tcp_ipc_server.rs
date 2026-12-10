@@ -42,6 +42,9 @@ mod inherit_tests;
 /// 시험 이음새(`tasty_utils::socket_inherit::seam`)의 listener 자리 이름.
 #[cfg(all(test, windows))]
 const SEAM_LISTENER: &str = "ipc-server.listener";
+mod request_channel;
+#[cfg(test)]
+mod request_channel_tests;
 mod response_wait;
 mod stream_accept;
 mod stream_connection;
@@ -569,7 +572,7 @@ impl TcpIpcServer {
         // connection leaves the request-response model and becomes a framed
         // bidirectional pipe.
         if req.method == remote_link::STREAM_OPEN_METHOD {
-            Self::handle_stream_connection(reader, writer, &line, side, peer);
+            Self::handle_stream_connection(reader, writer, &line, side, (&queue, &waker), peer);
             return;
         }
 

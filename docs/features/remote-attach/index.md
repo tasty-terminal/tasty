@@ -440,6 +440,18 @@ IPC 서버는 숫자 포트 파일 옆에 연결 레코드를 함께 게시한�
 - **판이 맞지 않는 상대(비호환)**: 상대가 레코드 없이 숫자 포트만 게시했거나(레코드를 게시하지 않는 옛 판), handshake 에서 옛 판 응답이나 판 거절(`legacy_protocol`·`unsupported_protocol`)을 받으면 연결하지 않고 다시 걸지도 않는다. GUI 의 저장된 원격 행은 연결 실패 갈래로 보이고(재연결 중이었으면 바로 연결 끊김) 이유는 `incompatible`, 문구는 `remote.row.reason.incompatible`("{} 프로필이 가리키는 Tasty가 이 Tasty와 호환되지 않아 연결하지 않았습니다.")다. CLI 가 직접 handshake 하는 `tasty remote attach`(`--into-gui` 없는 SSH·프로필 attach)는 `cli.attach.incompatible`("원격 Tasty가 현재 Tasty와 호환되지 않아 attach하지 않았습니다") 한 줄을 `Error:` 접두 없이 stderr 에 쓰고 종료 코드 1 로 끝난다. `--target-port` 없이 `--into-gui --ssh`·`--into-gui --profile` 로 기존 workspace 에 붙이면 GUI 가 터널을 열어 연결하므로, CLI 는 접수 응답과 실패한 연결 결과를 stdout 에 JSON 두 줄로 쓰고 종료 코드 1 로 끝난다. `--target-port` 를 함께 주면 그 포트로 직접 붙는 `attach.into_gui` 가 되어 CLI 는 접수 응답만 쓰고 뒤의 handshake 결과를 기다리지 않는다(결과는 응답의 `run` 으로 조회한다). 반대로 옛 판이 이 판에 붙으면 이 판은 `legacy_protocol` 로 거절하고, 옛 판은 그 거절 문구를 보인다. handshake 가 비교하는 것은 릴리스 번호가 아니라 스트림 프로토콜 판(`proto`)이다. 두 Tasty 의 이 판이 같아야 attach 할 수 있다.
 - dialer는 레코드의 포트와 토큰, 이 기기의 키(데이터 폴더의 `device_key`)로 handshake v2(proto 2)를 건다. 토큰은 레코드 파일과 `tasty port --record`의 stdout에만 있고 로그·오류·진단에는 없다(토큰의 `Debug`·`Display`는 가린 값, 발견 진단은 stdout을 싣지 않음).
 
+### 원격 요청 채널
+
+handshake v2로 연 원격 요청 채널(`purpose = request`, tasty-network `RequestClient`)은 attach 링크 없이 혼자 열 수 있는 요청-응답 채널이다. 원격 기기는 이 채널로 워크스페이스 목록과 상태를 읽는다. 데스크톱끼리의 원격 목록은 지금처럼 SSH 터널 너머 포트의 일반 JSON-RPC를 쓴다.
+
+- 받기와 광고: IPC 서버는 연결 레코드의 토큰과 기기 서명을 통과한 요청 채널을 받는다(`TastyDomain::accept_request`). handshake challenge는 capability `net.request`(`remote_link::NET_REQUEST_CAPABILITY`)를 싣는다. 거는 쪽은 상대 caps에서 이 이름을 보고 요청 채널을 연다.
+- 메서드: `workspace.overview` 하나만 답한다(`request_channel::ALLOWED_METHODS`). 응답은 로컬 IPC의 `workspace.overview`와 같은 형식이다([API 레퍼런스](../../reference/api.md#구조--workspace--pane--tab--surface--split--tree)). 다른 메서드는 로컬 IPC에 있는 이름이어도 실행하지 않고 오류 코드 `-32601`(`METHOD_NOT_FOUND`)로 답한다. 오류 문구는 메서드 이름을 싣지 않는 고정 문장이다. 응답 하나는 한 프레임(1 MiB)에 들어야 하며, 넘으면 라이브러리가 문자열 코드 `net.response_too_large`로 답한다. `params`는 그대로 처리기에 넘기며 이 메서드는 읽지 않는다.
+- 호출자와 권한: 요청은 연결 스레드가 새로 만들어 IPC 명령 큐로 주 스레드에 보낸다. 원격이 보내는 것은 메서드 이름과 `params`뿐이라 세션 토큰 같은 봉투 필드를 실을 수 없고, 호출자는 포워딩 포트의 일반 JSON-RPC와 같은 `Local`이다. 신뢰 경계는 attach와 같은 SSH와 handshake이며 별도 권한 검사는 없다. 주 스레드는 로컬 요청과 같은 경로로 답하므로 GUI에서는 모든 창과 창 없는(parked) 세션을 읽는다. 창이 OS 이벤트를 기다리는 동안에는 App이 돌아올 때까지 그 요청이 기다린다.
+- 응답 기한: 요청마다 이 연결의 무응답 끊김 시간(설정 `heartbeat_timeout_secs`, 기본 30초, 10~600초)을 응답 기한으로 싣는다. 기한 안에 실행되지 않았으면 `-32067`, 실행을 시작했지만 답이 없으면 `-32061`이다. 거는 쪽의 호출 시간 제한이 더 짧으면(예: Android 앱 10초) 거는 쪽이 포기한 뒤에도 서버는 이 기한까지 그 요청을 기다린다. 명령 큐가 차 있으면 `-32065`, 서버가 종료 중이면 `-32000`이다.
+- 자원과 수명: 채널 하나는 연결 스레드 하나와 라이브러리 heartbeat 스레드 하나, IPC 연결 자리(동시 연결 상한 256을 다른 연결과 함께 쓴다) 하나를 쓴다. 요청은 채널마다 순서대로 하나씩 처리한다. 채널은 거는 쪽이 닫거나, 무응답 끊김 시간 동안 아무 프레임(Ping 포함)도 오지 않거나, 서버 프로세스가 끝날 때 닫히고 그때 연결 자리를 돌려준다. 그 밖의 절대 수명 상한은 없다. 서버 쪽에서 채널이 닫히면 거는 쪽의 다음 호출은 채널 종료(`Closed`) 또는 쓰기 오류(`Io`)로 끝난다.
+- 옛 판: 요청 채널을 받지 않는 서버는 handshake를 `domain` 사유로 거절하고 `ext`의 코드로 `request_unsupported`(`tasty_attach_protocol::REQUEST_UNSUPPORTED`)를 싣는다. 거는 쪽은 이 코드로 "원격 Tasty가 요청 채널을 받지 않음"을 판정한다.
+- 검증: 처리기는 `src/adapters/production/tcp_ipc_server/request_channel_tests.rs`, 수락·광고·종료는 같은 폴더의 `handshake_tests.rs`, 연결 자리 반환은 `first_request_tests.rs`, 실행 중 서버와의 비교는 `tests/attach_request_channel_loopback.rs`가 본다.
+
 ### 원격 포트 발견 실패 진단
 
 포트 발견(`crates/tasty-ssh/src/lib.rs` 의 `discover_remote_record`·`connect_attach`, 실제 발견은 tasty-net-ssh. auto fallback 체인 subcommand→file-unix→file-windows)이 전 단계 실패하면 `PortDiscoveryError` 로 원인을 6분류한다 — **원격 stderr 문자열 매칭에 의존하지 않는다**(원격 로케일에 따라 문자열이 달라져 신뢰 불가, 실측: 한국어 "그런 파일이나 디렉터리가 없습니다" / 영어 "No such file or directory"). 대신 ssh(1) exit code 로 로케일 독립적으로 판정한다:

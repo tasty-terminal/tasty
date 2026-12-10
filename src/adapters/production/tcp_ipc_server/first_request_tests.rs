@@ -324,6 +324,53 @@ fn a_stream_open_first_line_attaches_through_handshake_v2() {
     drop(link);
 }
 
+/// 첫 줄이 stream.open인 요청 채널은 연결 슬롯 하나를 쓰고, 클라이언트가 채널을 닫으면 연결 스레드가
+/// 끝나며 슬롯을 돌려준다. 대조: 채널이 열려 overview를 답한 동안에는 슬롯이 하나 쓰인다.
+#[test]
+fn a_request_channel_returns_its_seat_when_the_client_closes_it() {
+    let token = tasty_ipc::connection_record::ConnectionToken::issue().expect("token");
+    let (s, _key_dir) = serve_remote(&token);
+    let client_dir = tempfile::tempdir().expect("key dir");
+    let config = remote_link::DialConfig::new(
+        remote_link::device_key_in(client_dir.path()).expect("key"),
+        "another-instance",
+    )
+    .expect("id");
+    let port = s.client.peer_addr().expect("peer").port();
+    let channel = RawChannel::from_tcp(s.client.try_clone().expect("clone")).expect("channel");
+    let client = remote_link::dial_request(
+        remote_link::Connection {
+            channel,
+            endpoint: remote_link::loopback_endpoint(port, token, WAIT),
+        },
+        &config,
+        &AttemptCancel::new(),
+    )
+    .expect("a request channel");
+    let call = std::thread::spawn(move || {
+        let got = client.call("workspace.overview", serde_json::json!({}), WAIT);
+        (client, got)
+    });
+    let mut cmd = s
+        .cmd_rx
+        .recv_timeout(WAIT)
+        .expect("the overview was queued");
+    cmd.mark_dequeued();
+    let id = cmd.request.id.clone().unwrap_or_default();
+    cmd.response_tx
+        .send(JsonRpcResponse::success(id, serde_json::json!("ok")))
+        .expect("the waiter");
+    let (client, got) = call.join().expect("call");
+    assert_eq!(got.expect("answered"), serde_json::json!("ok"));
+    assert_eq!(s.stats.snapshot().live, 1, "the open channel holds a seat");
+
+    drop(client);
+    s.done
+        .recv_timeout(WAIT)
+        .expect("the connection thread ended after the client closed the channel");
+    assert_eq!(s.stats.snapshot().live, 0, "the seat came back");
+}
+
 #[test]
 fn http_request_lines_are_told_apart_from_other_lines() {
     for line in [
