@@ -14,6 +14,7 @@ use tasty_utils::id::WorkspaceId;
 use super::super::workflow::record::{
     self, Blocking, HeadJob, JobRecord, NotStarted, RunHead, RunState,
 };
+use super::super::workflow::result;
 use super::super::workflow::run::{JobState, RUN_RECORD_FORMAT, StartWhen, job_of, run_of};
 use super::super::workflow::staged::StagedMemory;
 use super::super::{SkipReason, TASK_GRAPH_RECORD_FORMAT, Task, TaskId, TaskState};
@@ -197,6 +198,31 @@ impl TaskStore<'_> {
         Ok(report)
     }
 
+    /// 같은 실행의 job 결과 문서. job 이 종결되지 않았거나 레코드가 없으면 없다. `from_job` 해석이 쓴다.
+    pub fn workflow_job_result(
+        &self,
+        ws: WorkspaceId,
+        run_id: &str,
+        job_id: &str,
+    ) -> Option<serde_json::Value> {
+        record::read_job(&*self.mem, ws, run_id, job_id)
+            .ok()
+            .flatten()
+            .filter(|r| r.state.is_terminal())
+            .and_then(|r| r.result)
+    }
+
+    /// 종결한 job 의 결과 문서를 job 레코드에 굳힌다. 문서는 job 레코드가 memory 항목 상한 안에
+    /// 들도록 줄인다.
+    fn freeze_result(&self, ws: WorkspaceId, job: &HeadJob, rec: &mut JobRecord) -> Result<()> {
+        rec.result = None;
+        let envelope = serde_json::to_vec(&*rec)?.len();
+        let limit = result::doc_limit(self.mem.config().entry_max_bytes, envelope);
+        let lookup = |id: &TaskId| self.get(ws, id).ok().flatten();
+        rec.result = Some(result::build(rec.state, &job.result, &lookup, limit));
+        Ok(())
+    }
+
     fn job_state(&self, ws: WorkspaceId, run_id: &str, job: &HeadJob) -> Result<JobState> {
         Ok(record::read_job(&*self.mem, ws, run_id, &job.id)?
             .map_or(JobState::Pending, |r| r.state))
@@ -241,6 +267,7 @@ impl TaskStore<'_> {
                 let owned: Vec<Task> = job_tasks.iter().map(|t| (*t).clone()).collect();
                 rec.state = classify(&owned);
                 rec.finished_at = Some(now_ms);
+                self.freeze_result(ws, job, &mut rec)?;
                 report.finished.push((job.id.clone(), rec.state));
                 dirty = true;
             }
@@ -304,6 +331,7 @@ impl TaskStore<'_> {
                     .filter(|b| b.state != JobState::Succeeded)
                     .collect(),
             });
+            self.freeze_result(ws, job, &mut rec)?;
             report.finished.push((job.id.clone(), JobState::NotStarted));
         }
         record::put_record(self.mem, &owner, ws, &key, &rec)?;

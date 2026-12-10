@@ -5,7 +5,7 @@
 //! 원본 command 는 저장소에서 바꾸지 않는다.
 
 use serde_json::Value;
-use tasty_agent::task::binding::{needs_input, resolve_inputs};
+use tasty_agent::task::binding::{needs_input, resolve_inputs_with_jobs};
 use tasty_agent::task::contract::AcceptedResponse;
 use tasty_agent::{Task, TaskCommand, TaskStore};
 use tasty_memory::HOST_OWNER;
@@ -33,7 +33,17 @@ impl HostExecutor {
             let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
             let snapshot = {
                 let lookup = |id: &String| store.get(ws, id).ok().flatten();
-                resolve_inputs(&subject, &contract, base_params.as_ref(), now, &lookup)
+                // workflow job 의 task 는 같은 실행의 job 결과 문서를 `from_job` 으로 읽는다.
+                let run = tasty_agent::task::workflow::run::run_of(&subject);
+                let jobs = |job: &str| run.and_then(|r| store.workflow_job_result(ws, r, job));
+                resolve_inputs_with_jobs(
+                    &subject,
+                    &contract,
+                    base_params.as_ref(),
+                    now,
+                    &lookup,
+                    &jobs,
+                )
             };
             // 저장소가 크기 상한으로 snapshot 을 입력 실패로 바꿀 수 있어 저장한 것을 쓴다.
             store
