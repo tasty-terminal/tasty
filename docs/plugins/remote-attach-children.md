@@ -65,11 +65,11 @@ attach 로 연결한 원격 워크스페이스(mirror)에 `tasty claude spawn` /
 
 ## 물리 surface 부모의 결과
 
-부모가 Claude 세션이나 셸 surface 면 받을 Codex 원장이 없다. C plugin 은 결과를 자기 데이터 폴더의 `attach-results/<결과 ID>.json` 에 보관하고 부모의 완료 로그(`<TASTY_PARENT_HOME>/notify/<부모 surface>.log`, notify mod·Monitor 가 읽는 곳)에 한 줄을 남긴다.
+부모가 Claude 세션이나 셸 surface 면 받을 Codex 원장이 없다. C plugin 은 결과를 자기 데이터 폴더의 `attach-results/<결과 ID>.json` 에 보관하고 부모의 완료 로그(`<TASTY_PARENT_HOME>/notify/<부모 surface>.log`, notify mod 가 읽는 곳)에 한 줄을 남긴다.
 
 - 순서: 본문 저장(fsync 후 이름 바꾸기) → 완료 로그 한 줄 → 기록에 `notified` 표시 → `recorded` 응답(host ACK). 저장이나 로그 쓰기가 실패하면 JSON-RPC 오류로 답해 host 가 다시 보내게 한다. 다시 오면 저장분을 그대로 두고 알림만 다시 시도한다.
 - 줄 문구는 plugin 의 `remote_result_message` 번역 키로 만들며 설정 언어에 따라 번역된다. 영어는 `surface <L>: turn result <ID> (<status>) is stored. Read it with: tasty claude remote-results --id <ID>`, 한국어는 `surface <L>: 턴 결과 <ID> (<status>)을(를) 저장했습니다. 읽기: tasty claude remote-results --id <ID>` 다(codex 자식은 `tasty codex remote-results`). 줄은 `[info] ` 표지로 시작한다. 번역과 관계없이 줄은 조회 명령 `tasty <claude|codex> remote-results --id <ID>` 로 끝나고 ID 는 16자리 소문자 hex 다. 자동화는 `turn result` 같은 자연어나 줄 안의 임의 hex 가 아니라 이 명령 부분에서 provider 와 ID 를 함께 뽑는다(ERE: `(^| )tasty (claude|codex) remote-results --id ([0-9a-f]{16})$`). status 는 `turn_ended`·`turn_failed`·`exited` 만 그대로 쓰고 그 밖은 `unknown` 이다. 본문·세션 이름 같은 자식이 만든 문자열은 줄에 넣지 않는다. 이 줄은 상태 변경 줄(`state changed`)과 따로 쓰이므로 부모는 상태 줄 뒤에 결과 줄을 기다려야 한다.
-- notify mod 는 notify 로그의 줄을 고친 데 없이 부모 Claude 입력으로 넣는다. mod 가 없으면 Monitor 로 같은 로그를 읽는다. 같은 로그에는 호스트의 큐 도착 줄(`[queue] `)도 들어오므로 결과 줄은 위 조회 명령 부분으로 고른다.
+- notify mod 는 notify 로그의 줄을 고친 데 없이 부모 Claude 입력으로 넣는다. 같은 로그에는 호스트의 큐 도착 줄(`[queue] `)도 들어오므로 결과 줄은 위 조회 명령 부분으로 고른다.
 - 결과 정체는 (route 토큰, client 완료 키)다. mirror surface 는 재연결로 바뀔 수 있어 정체에 넣지 않는다. 결과 ID 는 정체의 FNV-1a 64비트 해시(16 hex)이고, 같은 ID 칸의 기록과 정체를 대조해 다르면 다음 칸(최대 16칸)에 둔다. 같은 결과를 찾을 때는 빈 칸이 있어도 16칸을 모두 본다. 받기는 결과 폴더의 잠금 파일로 프로세스 사이까지 직렬화한다.
 - 같은 결과가 다시 오면 `duplicate` 이며 다시 알리지 않는다. 다만 알림 줄을 쓴 뒤 `notified` 표시를 저장하지 못하면 다음 재전송에서 같은 ID 의 줄이 한 번 더 간다. 사용자 결정에 따라 장애 때의 중복 알림을 허용한다(결과 유실보다 낫다). 줄에 결과 ID 가 있으므로 같은 ID 를 다시 읽어도 해가 없다.
 - 부모 surface 가 없거나(`parent_gone`), 발급 때 기록한 부모 Claude 세션과 지금 세션이 다르면(`parent_session_changed`) 본문은 저장하되 알리지 않고 `undelivered` 에 사유를 남긴 뒤 `recorded` 로 답한다(서버가 더 묻지 않는다). 같은 surface 에서 새로 시작한 다른 대화가 남의 결과를 받지 않게 하기 위해서다. 세션 메타가 없는 부모(셸)는 surface 존재만 본다. 부모 조회 자체가 실패하면 오류로 답해 다시 받는다. 발급 때 부모 세션 조회가 실패하면 세션 보호가 빠진 토큰을 보내지 않도록 spawn·tell 을 원격에 보내기 전에 오류로 끝낸다.
