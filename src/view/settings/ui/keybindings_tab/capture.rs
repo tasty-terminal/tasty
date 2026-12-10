@@ -187,147 +187,43 @@ fn bare_key_decision(
     }
 }
 
-fn physical_key_to_name(physical: &winit::keyboard::PhysicalKey) -> Option<&'static str> {
-    use winit::keyboard::{KeyCode, PhysicalKey};
-    let code = match physical {
-        PhysicalKey::Code(c) => c,
-        _ => return None,
-    };
-    Some(match code {
-        KeyCode::KeyA => "a",
-        KeyCode::KeyB => "b",
-        KeyCode::KeyC => "c",
-        KeyCode::KeyD => "d",
-        KeyCode::KeyE => "e",
-        KeyCode::KeyF => "f",
-        KeyCode::KeyG => "g",
-        KeyCode::KeyH => "h",
-        KeyCode::KeyI => "i",
-        KeyCode::KeyJ => "j",
-        KeyCode::KeyK => "k",
-        KeyCode::KeyL => "l",
-        KeyCode::KeyM => "m",
-        KeyCode::KeyN => "n",
-        KeyCode::KeyO => "o",
-        KeyCode::KeyP => "p",
-        KeyCode::KeyQ => "q",
-        KeyCode::KeyR => "r",
-        KeyCode::KeyS => "s",
-        KeyCode::KeyT => "t",
-        KeyCode::KeyU => "u",
-        KeyCode::KeyV => "v",
-        KeyCode::KeyW => "w",
-        KeyCode::KeyX => "x",
-        KeyCode::KeyY => "y",
-        KeyCode::KeyZ => "z",
-        KeyCode::Digit0 => "0",
-        KeyCode::Digit1 => "1",
-        KeyCode::Digit2 => "2",
-        KeyCode::Digit3 => "3",
-        KeyCode::Digit4 => "4",
-        KeyCode::Digit5 => "5",
-        KeyCode::Digit6 => "6",
-        KeyCode::Digit7 => "7",
-        KeyCode::Digit8 => "8",
-        KeyCode::Digit9 => "9",
-        KeyCode::Tab => "tab",
-        KeyCode::Space => "space",
-        KeyCode::Enter => "enter",
-        KeyCode::Backspace => "backspace",
-        KeyCode::Delete => "delete",
-        KeyCode::Insert => "insert",
-        KeyCode::Home => "home",
-        KeyCode::End => "end",
-        KeyCode::PageUp => "pageup",
-        KeyCode::PageDown => "pagedown",
-        KeyCode::ArrowUp => "up",
-        KeyCode::ArrowDown => "down",
-        KeyCode::ArrowLeft => "left",
-        KeyCode::ArrowRight => "right",
-        KeyCode::F1 => "f1",
-        KeyCode::F2 => "f2",
-        KeyCode::F3 => "f3",
-        KeyCode::F4 => "f4",
-        KeyCode::F5 => "f5",
-        KeyCode::F6 => "f6",
-        KeyCode::F7 => "f7",
-        KeyCode::F8 => "f8",
-        KeyCode::F9 => "f9",
-        KeyCode::F10 => "f10",
-        KeyCode::F11 => "f11",
-        KeyCode::F12 => "f12",
-        KeyCode::F13 => "f13",
-        KeyCode::F14 => "f14",
-        KeyCode::F15 => "f15",
-        KeyCode::F16 => "f16",
-        KeyCode::F17 => "f17",
-        KeyCode::F18 => "f18",
-        KeyCode::F19 => "f19",
-        KeyCode::F20 => "f20",
-        KeyCode::F21 => "f21",
-        KeyCode::F22 => "f22",
-        KeyCode::F23 => "f23",
-        KeyCode::F24 => "f24",
-        KeyCode::Minus => "minus",
-        KeyCode::Equal => "=",
-        KeyCode::Comma => ",",
-        KeyCode::Period => ".",
-        KeyCode::Semicolon => ";",
-        KeyCode::BracketLeft => "[",
-        KeyCode::BracketRight => "]",
-        KeyCode::Backslash => "\\",
-        KeyCode::Backquote => "`",
-        KeyCode::Slash => "/",
-        _ => return None,
-    })
+/// 키 하나를 설정이 보낼 값으로 녹화한다(KeyRecorder). 단축키 녹화와 달리 수식키 없는 키, Escape·Tab·Enter 도
+/// 키로 받는다. 값은 수식키를 ctrl·alt·option·shift 순서로 적고 키를 붙인다. alt·option 은 `macos` 로 고른
+/// 창의 OS 위치로 정한다(macOS Command 가 alt, Option 이 option). 키 이름과 값 규칙은 갤러리의 녹화와 함께
+/// `tasty_key_match::record_any_key`(값 표 시험 `capture_any_key_token_table`)에 있다.
+/// 뗌·눌러 둔 키의 반복·수식키만 누름·이름 없는 키는 `None` 이고 녹화는 계속 기다린다.
+#[expect(
+    dead_code,
+    reason = "the Sub events subtab records the key it sends with this capture and is not wired yet"
+)]
+pub fn capture_any_key(
+    event: &winit::event::KeyEvent,
+    modifiers: winit::keyboard::ModifiersState,
+    macos: bool,
+) -> Option<String> {
+    tasty_key_match::record_any_key(
+        &event.physical_key,
+        &event.logical_key,
+        event.state == winit::event::ElementState::Pressed,
+        event.repeat,
+        modifiers,
+        macos,
+    )
 }
 
+/// 물리 키 이름(IME/Option 변환에 영향받지 않는다). 표는 키 하나 녹화와 함께 `tasty_key_match` 에 있다.
+fn physical_key_to_name(physical: &winit::keyboard::PhysicalKey) -> Option<&'static str> {
+    match physical {
+        winit::keyboard::PhysicalKey::Code(code) => tasty_key_match::key_code_token(*code),
+        _ => None,
+    }
+}
+
+/// 물리 키 이름이 없을 때 쓰는 논리 이름 키의 이름.
 fn named_key_to_name(key: &winit::keyboard::Key) -> Option<&'static str> {
-    use winit::keyboard::NamedKey;
-    if let winit::keyboard::Key::Named(n) = key {
-        Some(match n {
-            NamedKey::Tab => "tab",
-            NamedKey::Space => "space",
-            NamedKey::Enter => "enter",
-            NamedKey::Backspace => "backspace",
-            NamedKey::Delete => "delete",
-            NamedKey::Insert => "insert",
-            NamedKey::Home => "home",
-            NamedKey::End => "end",
-            NamedKey::PageUp => "pageup",
-            NamedKey::PageDown => "pagedown",
-            NamedKey::ArrowUp => "up",
-            NamedKey::ArrowDown => "down",
-            NamedKey::ArrowLeft => "left",
-            NamedKey::ArrowRight => "right",
-            NamedKey::F1 => "f1",
-            NamedKey::F2 => "f2",
-            NamedKey::F3 => "f3",
-            NamedKey::F4 => "f4",
-            NamedKey::F5 => "f5",
-            NamedKey::F6 => "f6",
-            NamedKey::F7 => "f7",
-            NamedKey::F8 => "f8",
-            NamedKey::F9 => "f9",
-            NamedKey::F10 => "f10",
-            NamedKey::F11 => "f11",
-            NamedKey::F12 => "f12",
-            NamedKey::F13 => "f13",
-            NamedKey::F14 => "f14",
-            NamedKey::F15 => "f15",
-            NamedKey::F16 => "f16",
-            NamedKey::F17 => "f17",
-            NamedKey::F18 => "f18",
-            NamedKey::F19 => "f19",
-            NamedKey::F20 => "f20",
-            NamedKey::F21 => "f21",
-            NamedKey::F22 => "f22",
-            NamedKey::F23 => "f23",
-            NamedKey::F24 => "f24",
-            _ => return None,
-        })
-    } else {
-        None
+    match key {
+        winit::keyboard::Key::Named(named) => tasty_key_match::named_key_token(*named),
+        _ => None,
     }
 }
 

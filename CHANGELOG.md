@@ -55,6 +55,7 @@
 - **복사 성공 토스트가 Success 토스트로 뜨고, Tasty 입력칸에서 글자를 잘라내면 "Text cut"(ko "잘라냄")이 뜬다.** 터미널 선택 복사·경로 복사·입력칸 복사의 "Copied"·"Path copied"가 Info에서 Success로 바뀐다. 프로그램이 OSC 52로 쓴 "Copied (OSC 52)"는 Info 그대로다. 설정 창·주소 띠 같은 Tasty 자체 입력칸에서 잘라내기가 고른 글자를 지웠을 때만 "Text cut"이고, 선택 가능한 글자나 읽기 전용 입력칸의 잘라내기는 지우는 글자가 없어 "Copied"다. [클립보드 — 텍스트 복사의 공통 경로](docs/features/clipboard/index.md#텍스트-복사의-공통-경로).
 - **attach mirror에서 원격 웹 페이지가 macOS 26에서도 보인다.** 원격 HTML surface가 연 HTTP(S) 주소를 macOS 26 GUI client도 native WebView로 보인다. 전에는 macOS 27 이상에서만 보였고 macOS 26에서는 페이지 자리에 이 macOS 버전에서는 원격 웹 페이지를 볼 수 없다는 안내가 떴다. macOS 14·15는 측정하지 않아 안내를 그대로 보인다. [macOS HTTP context](docs/dev-guide/macos-http-context.md).
 - **(BREAK) plugin이 부르는 `settings.initialize_input_rule`은 `on_start` 안에서만 받고, 변경을 적용하기 전에 접수 회신을 받는다.** 호스트가 그 plugin의 끝 이벤트(`start_finished`)를 받은 뒤의 호출과, 끝 이벤트를 보내지 않는 이전 SDK로 빌드한 plugin의 호출은 `-32024`로 거절된다. 응답 모양 `{"changed": bool}`은 그대로이지만 `changed`는 접수 시점 설정으로 정하고, 성공 회신은 적용·저장 확인이 아니다. 적용·저장 결과는 plugin에 다시 보내지 않고 실패는 host 로그에만 남는다. 회신을 plugin 회신 큐에 넣지 못하면 그 변경은 적용하지 않는다. CLI·Agent 호출은 그대로 적용·저장 뒤 응답한다. [완료 의미](docs/architecture/data-flows.md#에이전트plugin-설정-변경-요청의-완료-의미).
+- **설정 창 단축키 녹화가 작은따옴표(`'`) 키를 받는다.** 녹화 중 `'` 를 누르면 쉼표·세미콜론 같은 다른 문장부호 키처럼 `'` 로 적힌다(수식키와 함께면 `ctrl+'` 처럼). 전에는 이 키에 이름이 없어 녹화가 누름을 무시하고 계속 기다렸다.
 
 ### Removed
 
