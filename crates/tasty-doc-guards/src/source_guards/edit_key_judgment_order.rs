@@ -19,8 +19,9 @@ fn body(rel: &str, signature: &str) -> String {
     strip_comments(&body)
 }
 
-/// `body`에서 `first`의 첫 위치가 `then`의 첫 위치보다 앞인지. 둘 다 있어야 한다.
-fn assert_before(body: &str, first: &str, then: &str, what: &str) {
+/// `body`에서 `first`의 첫 위치가 `then`의 첫 위치보다 앞인지. 둘 다 있어야 한다. `why`는 순서가 틀렸을 때
+/// 실패 문구에 싣는 규칙이다. 호출마다 그 순서가 지키는 규칙을 적는다.
+fn assert_before(body: &str, first: &str, then: &str, what: &str, why: &str) {
     let at = |needle: &str| {
         body.find(needle).unwrap_or_else(|| {
             panic!("{what}: `{needle}` 호출이 없다. 구조가 바뀌었으면 이 검사도 갱신한다.")
@@ -28,7 +29,7 @@ fn assert_before(body: &str, first: &str, then: &str, what: &str) {
     };
     assert!(
         at(first) < at(then),
-        "{what}: `{first}`가 `{then}`보다 뒤에 있다. 편집 키 판정은 egui-winit보다 먼저 해야 한다."
+        "{what}: `{first}`가 `{then}`보다 뒤에 있다. {why}"
     );
 }
 
@@ -41,7 +42,13 @@ fn egui_only_windows_judge_before_egui_winit() {
         "fn handle_egui_event_for_window(",
     ] {
         let body = body(GPU, signature);
-        assert_before(&body, "judge_egui_key(", EGUI_WINIT, signature);
+        assert_before(
+            &body,
+            "judge_egui_key(",
+            EGUI_WINIT,
+            signature,
+            "편집 키 판정은 egui-winit보다 먼저 해야 한다.",
+        );
     }
 }
 
@@ -60,8 +67,17 @@ fn the_main_window_judges_before_egui_winit() {
         order.contains(gate),
         "E0 함수가 판정이 가져간 이벤트를 바로 돌려보내지 않는다."
     );
-    for then in ["steps.intercepts_after_edit_judgment(", "steps.feed_egui("] {
-        assert_before(&order, "steps.dispatch_node_input(", then, "E0 함수");
+    for (then, why) in [
+        (
+            "steps.intercepts_after_edit_judgment(",
+            "편집 키 판정(단계 6)은 판정 뒤 가로채기(단계 7)보다 먼저 해야 한다.",
+        ),
+        (
+            "steps.feed_egui(",
+            "편집 키 판정(단계 6)은 egui-winit 적재(단계 8)보다 먼저 해야 한다.",
+        ),
+    ] {
+        assert_before(&order, "steps.dispatch_node_input(", then, "E0 함수", why);
     }
     const STEPS: &str = "crates/tasty-view/src/main_input.rs";
     const HOST: &str = "src/view/main/key_event_steps.rs";
@@ -216,6 +232,7 @@ fn a_window_escape_is_applied_after_its_segment_ends() {
         "Incoming::Escape=>{popups.note_escape_loaded();",
         "popups.apply_window_escape(pending,escape_held);",
         signature,
+        "bare Esc는 egui에 실은 몫을 끝낸 뒤 사건 시점 수신자로 적용해야 한다.",
     );
     let feed = body(
         "src/gfx/gpu/edit_keys.rs",
@@ -238,7 +255,13 @@ fn window_pass_keys_are_put_in_every_pass() {
         ("src/view/file_chooser/window.rs", "fn draw("),
     ] {
         let body = body(rel, signature);
-        assert_before(&body, PUT, ".draw_view_local(", signature);
+        assert_before(
+            &body,
+            PUT,
+            ".draw_view_local(",
+            signature,
+            "패스 키 주인은 팝업을 그리기 전에 패스마다 정해야 한다.",
+        );
     }
     for rel in [
         "src/view/settings.rs",
@@ -266,7 +289,13 @@ fn window_pass_keys_are_put_in_every_pass() {
     }
     let host = "src/gfx/gpu/window_pass.rs";
     let run = body(host, "fn run(");
-    assert_before(&run, "begin_run(", ".run(raw_input", host);
+    assert_before(
+        &run,
+        "begin_run(",
+        ".run(raw_input",
+        host,
+        "공용 패스는 egui `run` 전에 결속 없는 몫의 키 주인을 관리자에 둬야 한다.",
+    );
 }
 
 /// 설정 열기 요청 래치 노드가 받은 키는 단계 6 편집 판정에 가지 않는다. 판정 입구(`judge_edit_key`)가 단계 4
@@ -281,5 +310,6 @@ fn an_edit_key_during_the_settings_latch_is_not_judged() {
         "edit_port(self.key_decision)",
         "port.edit(&mut editor)",
         "편집 노드",
+        "단계 4 수신자(설정 열기 래치)를 편집 판정보다 먼저 읽어야 한다.",
     );
 }
