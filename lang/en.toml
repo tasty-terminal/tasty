@@ -1405,6 +1405,11 @@ unavailable = "Script '{}' did not run: Lua is not available"
 failed = "Script '{}' failed: {}"
 timed_out = "Script '{}' was stopped: it exceeded the time limit"
 
+[empty_surface]
+reason_plugin_disabled = "The '{}' plugin is disabled, so this surface can't be shown."
+reason_plugin_removed = "The '{}' plugin was uninstalled, so this surface can't be shown."
+reason_plugin_disconnected = "The '{}' plugin stopped responding, so this surface can't be shown."
+
 [convert_popup]
 title = "Surface Type"
 terminal = "Terminal"

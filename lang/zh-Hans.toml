@@ -1364,6 +1364,11 @@ unavailable = "脚本“{}”未运行：Lua 不可用"
 failed = "脚本“{}”失败：{}"
 timed_out = "脚本“{}”已停止：超出时间限制"
 
+[empty_surface]
+reason_plugin_disabled = "插件“{}”已禁用，无法显示此 Surface。"
+reason_plugin_removed = "插件“{}”已卸载，无法显示此 Surface。"
+reason_plugin_disconnected = "插件“{}”停止响应，无法显示此 Surface。"
+
 [convert_popup]
 title = "Surface 类型"
 terminal = "终端"

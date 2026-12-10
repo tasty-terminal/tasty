@@ -5,7 +5,7 @@
 - **렌더 경로**: host-egui
 - **주체**: 로컬 사용자 · AI Agent · 원격 접속 사용자(mirror)
 - **설계**: [이벤트 저장소 (`tasty-event-store`)](../../architecture/event-store.md) · [이벤트 저장소 (`tasty-event-store`)](../../architecture/event-store.md) — 복원 자리와 지연 활성화
-- **코드**: 등록 `register_empty`(`src/runtime/surface_registry/builtins.rs`), 모델 `EmptySurface`(`crates/tasty-model/src/surface/empty_surface.rs`), 복원 자리 `JournalPlaceholder`(`src/runtime/surface_restorer.rs`), 화면 `draw_empty`(`src/adapters/ui/surface/empty.rs`)
+- **코드**: 등록 `register_empty`(`src/runtime/surface_registry/builtins.rs`), 모델 `EmptySurface`(`crates/tasty-model/src/surface/empty_surface.rs`), 복원 자리 `JournalPlaceholder`(`src/runtime/surface_restorer.rs`), 화면 `draw_empty`(`src/adapters/ui/surface/empty.rs`)와 본체·갤러리가 함께 쓰는 그리기 `empty_surface`(`crates/tasty-ui-widgets/src/empty_surface.rs`)
 - **화면**: [아래 절](#화면)
 
 ## 목적·지원 범위
@@ -69,7 +69,7 @@
 
 ## 화면
 
-- **시각 소스**: 전용 디자인 원본 없음.
+- **시각 소스**: tasty-page 갤러리 Layouts › Surface focus states의 `empty-surface-reason`(`ui_kits/terminal/empty_surface.jsx`의 `EmptySurface`). Tasty 갤러리의 같은 id 표본이 같은 이름의 view 12개를 그린다.
 
 ### 트리거
 
@@ -78,13 +78,22 @@
 ### UI 요소 인벤토리
 
 - **배경** — 포커스 바탕 쌍(`surface-bed-focused`·`-unfocused`)으로 칸 전체를 칠한다. 값은 [포커스 표현](../../design/policies/focus.md#surface-포커스-표현)의 판정을 따른다.
-- **변환 버튼** — 칸 가운데의 버튼 하나(`convert_popup.title`). 누르면 이 surface를 대상으로 [surface 변환](../../features/convert-surface/index.md) popup을 연다.
+- **변환 버튼** — Button secondary md(높이 `button-height`)에 라벨 `convert_popup.title`. 누르면 이 surface를 대상으로 [surface 변환](../../features/convert-surface/index.md) popup을 연다. 사유가 있든 없든 같은 버튼이다.
+- **사유 문장** — 빈 자리가 된 사유가 있을 때만 버튼 위에 있다. 사유 종류마다 한 문장(`empty_surface.reason_plugin_disabled`·`reason_plugin_removed`·`reason_plugin_disconnected`)이고 `{}`에 plugin 표시 이름이 들어간다. 그릴 때 현재 언어로 번역한다. 정보만 보이며 다른 버튼은 없다.
+
+### 배치
+
+- 사유가 없으면 영역도 툴팁도 없이 버튼 하나가 칸 가운데에 있다.
+- 사유가 있으면 문장, 간격 `empty-surface-reason-gap`(12), 버튼을 한 덩어리로 세로 가운데에 놓고, 사방에 `empty-surface-padding`(16)을 비운다.
+- 문장은 body 크기, `line-height-ui`, 잉크 `empty-surface-reason-fg`(두 바탕 모두 같은 잉크), 가운데 정렬이고 줄 길이를 고르게 바꾼다. 줄 폭은 `empty-surface-reason-max-width`(300)와 칸 폭에서 양쪽 여백을 뺀 폭 중 좁은 쪽이다. 한 낱말이 줄보다 길 때만 낱말 안에서 끊는다(긴 plugin 이름).
+- 버튼 위에 들어가는 줄 수만 보인다. 줄 수는 화면 픽셀에 맞춰 그리는 줄 높이로 센다. 다 들어가지 않으면 들어가는 마지막 줄이 …로 끝난다. 문장 전체는 글자의 툴팁이다. 한 줄도 들어가지 않으면 글자 없이 문장 전체가 버튼의 툴팁이다.
 
 ### 상태별 시각
 
-- 빈 자리와 plugin 대기 자리는 같은 변환 버튼 화면을 쓴다.
+- 빈 자리와 plugin 대기 자리는 같은 화면을 쓰고, 둘 다 사유가 있으면 사유 문장을 보인다.
+- 사유는 다른 kind로 바꾸면 사라진다. 지금 사유를 채우는 경로는 debug 재현 메서드뿐이다([상태 소유자](#상태-소유자)).
 - 복원 자리는 `EmptySurface`가 아니므로 변환 버튼을 그리지 않는다. 활성화 전 칸의 표시는 이 문서에서 정하지 않으며 실제 실행으로 확인하지 않았다.
 
 ### 시각 소스
 
-전용 시안이 없다. 버튼과 배경은 Theme 토큰(`bg_app`, `font_size_body`, `text_primary`)을 쓴다. 작업 영역 타일 배치는 [작업 영역 화면](../../features/work-area/index.md#화면)을 따른다.
+값은 모두 Theme 토큰에서 읽는다(`surface-bed-*`, `button-height`, `empty-surface-*`, `font-size-body`, `line-height-ui`). 작업 영역 타일 배치는 [작업 영역 화면](../../features/work-area/index.md#화면)을 따른다.

@@ -1357,6 +1357,11 @@ unavailable = "Lua를 사용할 수 없어 '{}' 스크립트를 실행하지 않
 failed = "'{}' 스크립트 실패: {}"
 timed_out = "'{}' 스크립트가 실행 시간 상한을 넘어 중단됐습니다"
 
+[empty_surface]
+reason_plugin_disabled = "'{}' 플러그인이 비활성화되어 이 서피스를 표시할 수 없습니다."
+reason_plugin_removed = "'{}' 플러그인이 제거되어 이 서피스를 표시할 수 없습니다."
+reason_plugin_disconnected = "'{}' 플러그인이 응답하지 않아 이 서피스를 표시할 수 없습니다."
+
 [convert_popup]
 title = "서피스 타입 전환"
 terminal = "터미널"

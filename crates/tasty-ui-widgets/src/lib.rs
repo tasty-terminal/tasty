@@ -40,6 +40,7 @@ mod dashed_edge;
 mod display_text;
 mod drilldown;
 mod drop_target;
+mod empty_surface;
 mod explorer_columns;
 mod explorer_commands;
 mod explorer_find_bar;
@@ -188,6 +189,9 @@ pub use dashed_edge::paint_dashed_outline;
 pub use display_text::nfc as display_nfc;
 pub use drilldown::{DrillDown, DrillDownActions, DrillDownOutput, DrillDownView};
 pub use drop_target::{DropTintSlot, paint_drop_ring, paint_drop_tint};
+pub use empty_surface::{
+    EmptySurfaceOutput, EmptySurfaceView, empty_reason_line_fit, empty_surface,
+};
 pub use explorer_columns::{
     ExplorerDetailHeads, explorer_detail_columns, explorer_detail_tail_width,
 };

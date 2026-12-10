@@ -1357,6 +1357,11 @@ unavailable = "Lua を使用できないため、スクリプト '{}' を実行�
 failed = "スクリプト '{}' が失敗しました: {}"
 timed_out = "スクリプト '{}' は実行時間の上限を超えたため停止しました"
 
+[empty_surface]
+reason_plugin_disabled = "プラグイン「{}」が無効になっているため、このサーフェスを表示できません。"
+reason_plugin_removed = "プラグイン「{}」がアンインストールされたため、このサーフェスを表示できません。"
+reason_plugin_disconnected = "プラグイン「{}」が応答しなくなったため、このサーフェスを表示できません。"
+
 [convert_popup]
 title = "サーフェスタイプ切替"
 terminal = "ターミナル"

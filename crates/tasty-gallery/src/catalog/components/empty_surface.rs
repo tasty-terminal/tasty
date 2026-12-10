@@ -1,13 +1,30 @@
-//! 빈 서피스의 타입 선택 버튼 예제. 갤러리는 공용 Button을 사용한다.
+//! 빈 서피스의 타입 선택 버튼 예제. 바탕과 버튼은 본체와 같은 `tasty_ui_widgets::empty_surface`로 그린다.
+//! 빈 자리가 된 사유가 있는 화면은 Layouts › Dividers & surfaces의 `empty-surface-reason` 표본이 그린다.
 
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::{Button, ButtonVariant, surface_bed};
+use tasty_ui_widgets::{Button, ButtonVariant, EmptySurfaceView, empty_surface};
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// surface 무대 1칸 — 본체의 pane 본문에 대응. 그린 rect를 돌려준다.
 pub(crate) fn surface_body(ui: &mut egui::Ui, theme: &Theme) -> egui::Rect {
     surface_body_on(ui, theme, theme.bg_app().to_egui())
+}
+
+/// 본체와 같은 그리기로 사유 없는 빈 surface 한 칸을 그린다.
+fn shared_body(ui: &mut egui::Ui, theme: &Theme, focused: bool) {
+    let size = egui::vec2(theme.measure_md.value(), theme.measure_sm.value() * 0.6);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    empty_surface(
+        ui,
+        theme,
+        rect,
+        &EmptySurfaceView {
+            focused,
+            button_label: crate::i18n::t("convert_popup.title"),
+            reason: None,
+        },
+    );
 }
 
 fn surface_body_on(ui: &mut egui::Ui, theme: &Theme, bed: egui::Color32) -> egui::Rect {
@@ -35,10 +52,10 @@ fn surface_body_on(ui: &mut egui::Ui, theme: &Theme, bed: egui::Color32) -> egui
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         spec::cluster(ui, theme, "Empty surface, focused", |ui| {
-            surface_body_on(ui, theme, surface_bed(theme, true));
+            shared_body(ui, theme, true);
         });
         spec::cluster(ui, theme, "Empty surface, unfocused", |ui| {
-            surface_body_on(ui, theme, surface_bed(theme, false));
+            shared_body(ui, theme, false);
         });
     });
 

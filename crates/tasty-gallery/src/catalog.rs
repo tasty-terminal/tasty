@@ -21,6 +21,7 @@ pub mod layouts_bars_notify;
 pub mod layouts_bars_tips;
 pub mod layouts_bars_widgets;
 pub mod layouts_bars_window;
+pub mod layouts_empty_surface;
 pub mod layouts_remote_row;
 pub mod layouts_settled;
 pub mod overlays_resize;
@@ -2494,6 +2495,14 @@ pub fn pages() -> Vec<Page> {
                             "Pane divider",
                             Some("1px line, ~7px hit-band, accent on hover, both axes"),
                             widgets::divider::draw,
+                        ),
+                        spec(
+                            "empty-surface-reason",
+                            "Empty surface — the reason above the button",
+                            Some(
+                                "no reason: the button alone · a plugin disabled, uninstalled or not responding: one sentence above the button, centred with it as one block",
+                            ),
+                            layouts_empty_surface::draw,
                         ),
                         spec(
                             "surface",
