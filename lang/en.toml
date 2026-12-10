@@ -465,7 +465,7 @@ font_scale_mode_tooltip = "Auto: Adjusts font rendering to match monitor DPI.\nS
 custom_font_label = "Custom font file:"
 line_height_label = "Line height:"
 line_height_tooltip = "Line height multiplier. 1.0 = tight (best for ASCII art), 1.2 = comfortable reading."
-ui_scale_label = "UI Scale"
+ui_scale_label = "UI scale"
 ui_scale_small = "Small"
 ui_scale_medium = "Medium"
 ui_scale_large = "Large"

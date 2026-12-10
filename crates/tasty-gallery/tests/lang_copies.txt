@@ -594,6 +594,7 @@ src/catalog/components/sidebar_context_menu.rs	Delete category	workspace_categor
 src/catalog/components/sidebar_context_menu.rs	Move to category	workspace_category.move_to_category
 src/catalog/components/sidebar_context_menu.rs	New category	workspace_category.new_category
 src/catalog/components/sidebar_context_menu.rs	Rename category	workspace_category.rename_category
+src/catalog/components/status_bar_theme_cell.rs	UI scale	settings.appearance.ui_scale_label
 src/catalog/components/switch_overlay.rs	WORKSPACES	sidebar.workspaces_heading
 src/catalog/components/tab_bar.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/tab_bar/kit_strip.rs	disabled	settings.file_handler.common.disabled
@@ -678,6 +679,7 @@ src/catalog/icons_keys.rs	Option	settings.general.option_display_style_option
 src/catalog/icons_keys.rs	Option key display:	settings.general.option_display_style_label
 src/catalog/icons_keys.rs	Shift key display:	settings.general.shift_display_style_label
 src/catalog/icons_keys.rs	Symbol	settings.general.alt_display_style_symbol,settings.general.option_display_style_symbol,settings.general.shift_display_style_symbol
+src/catalog/layouts_bars.rs	UI scale	settings.appearance.ui_scale_label
 src/catalog/layouts_bars_commands.rs	Keybindings	settings.keybindings.heading,settings.tab.keybindings
 src/catalog/layouts_bars_commands.rs	copy	explorer.remote.op_copy
 src/catalog/layouts_bars_commands_tests.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
