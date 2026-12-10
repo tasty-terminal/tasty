@@ -50,6 +50,10 @@ pub(crate) struct StructureDecider {
     /// 보존 pin을 아직 걸지 못한 복원 실패 원본. 남아 있는 동안 checkpoint가 GC하지 않는다.
     unpreserved: std::sync::Mutex<std::collections::BTreeSet<u64>>,
     unpreserved_poisoned: std::sync::atomic::AtomicBool,
+    /// 이번 runtime에 engine이 묶인 레이아웃 stream. engine 은퇴가 확정되면 빠진다. engine 없는 은퇴는
+    /// 이 stream을 거절한다(resume은 incarnation을 올리지 않아 incarnation만으로는 알 수 없다).
+    bound_layouts: std::sync::Mutex<std::collections::BTreeSet<String>>,
+    bound_layouts_poisoned: std::sync::atomic::AtomicBool,
 }
 
 impl StructureDecider {
@@ -87,6 +91,30 @@ impl StructureDecider {
 
     pub(crate) fn report(&self) -> journal::LoadReport {
         self.report_guard().clone()
+    }
+
+    // String 집합의 단일 insert/remove/contains만 한다. poison 뒤에도 남은 이름을 보존해야 살아 있는
+    // engine의 stream을 소유자 없는 것으로 오인하지 않는다.
+    fn bound_layouts_guard(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeSet<String>> {
+        tasty_utils::poison::recover_mutex(
+            self.bound_layouts.lock(),
+            "journal bound layouts",
+            &self.bound_layouts_poisoned,
+        )
+    }
+
+    pub(crate) fn remember_bound_layout(&self, stream: &str) {
+        self.bound_layouts_guard().insert(stream.to_owned());
+    }
+
+    #[cfg(any(feature = "gui", test))]
+    pub(crate) fn forget_bound_layout(&self, stream: &str) {
+        self.bound_layouts_guard().remove(stream);
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn is_bound_layout(&self, stream: &str) -> bool {
+        self.bound_layouts_guard().contains(stream)
     }
 }
 

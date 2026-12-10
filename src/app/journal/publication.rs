@@ -118,7 +118,13 @@ impl JournalApplication {
         self.restorations
             .submit_preservations(&self.worker, &mut self.next_ticket)?;
         #[cfg(feature = "gui")]
-        self.submit_retirements()?;
+        {
+            let open = sessions
+                .iter()
+                .filter_map(|session| session.persistence.display)
+                .collect();
+            self.submit_retirements(&open)?;
+        }
         #[cfg(feature = "gui")]
         self.submit_view_writes()?;
         for ((engine, _), creation) in &mut self.creations {
@@ -190,7 +196,11 @@ impl JournalApplication {
                     self.known_slots.insert(slot, model.engine_retired);
                 }
                 Some(LayoutStream::Display(id)) => {
-                    self.known_displays.note_stream(id, model.engine_retired);
+                    self.known_displays.note_stream(
+                        id,
+                        model.engine_retired,
+                        model.engine_incarnation,
+                    );
                     if !model.engine_retired {
                         // 보관 디스플레이는 engine 없이 여기서 받은 확정 구조로 요약을 한 번 읽는다.
                         self.known_displays
@@ -263,6 +273,8 @@ impl JournalApplication {
         }
         drop(bootstrap);
         #[cfg(feature = "gui")]
+        self.retire_kept_displays_without_restore(sessions);
+        #[cfg(feature = "gui")]
         self.forget_child_relations_of_unknown_slots(&occupied, sessions);
         self.worker
             .acknowledge(cut.unwrap_or(0), Ok(()))
@@ -270,6 +282,29 @@ impl JournalApplication {
         self.started = true;
 
         Ok(())
+    }
+
+    /// 레이아웃 복원을 끈 실행은 이전 실행이 남긴 보관 디스플레이 레이아웃을 부팅 때 은퇴한다. 정상
+    /// 종료라면 종료가 이미 은퇴했고, 여기서는 비정상 종료로 빠진 것을 거둔다. 레이아웃을 쓰는 engine을 여는
+    /// 부팅만 판단한다(headless 부팅은 GUI의 보관 레이아웃을 건드리지 않는다).
+    #[cfg(feature = "gui")]
+    fn retire_kept_displays_without_restore(&mut self, sessions: &[&mut EngineSession]) {
+        let mut layout_sessions = sessions.iter().filter(|session| {
+            self.opening
+                .get(&session.id)
+                .is_some_and(|opening| opening.selection.layout_stream().is_some())
+        });
+        let Some(first) = layout_sessions.next() else {
+            return;
+        };
+        if first.runtime.settings.general.restore_layout {
+            return;
+        }
+        let open = sessions
+            .iter()
+            .filter_map(|session| session.persistence.display)
+            .collect();
+        self.retire_kept_displays_except(&open);
     }
 
     /// 복원이 정한 레이아웃으로 자식 관계 레지스트리를 다시 묶고, 다시 열 수 없는 레이아웃의 관계를
@@ -548,10 +583,14 @@ impl JournalApplication {
         }
         if let Some(layout) = LayoutStream::parse(stream) {
             let mut retired = predecessor.engine_retired;
+            let mut incarnation = predecessor.engine_incarnation;
             for event in events {
                 match event.event {
                     tasty_core::DomainEvent::EngineRetired { .. } => retired = true,
-                    tasty_core::DomainEvent::EngineIncarnationStarted { .. } => retired = false,
+                    tasty_core::DomainEvent::EngineIncarnationStarted { current, .. } => {
+                        retired = false;
+                        incarnation = current;
+                    }
                     _ => {}
                 }
             }
@@ -559,7 +598,9 @@ impl JournalApplication {
                 LayoutStream::Slot(slot) => {
                     self.known_slots.insert(slot, retired);
                 }
-                LayoutStream::Display(id) => self.known_displays.note_stream(id, retired),
+                LayoutStream::Display(id) => {
+                    self.known_displays.note_stream(id, retired, incarnation)
+                }
             }
         }
         if events.iter().any(|recorded| {
@@ -612,7 +653,7 @@ impl JournalApplication {
                 self.known_slots.entry(slot).or_insert(false);
             }
             Some(LayoutStream::Display(id)) if self.known_displays.entry(id).is_none() => {
-                self.known_displays.note_stream(id, false);
+                self.known_displays.note_stream(id, false, 0);
             }
             Some(LayoutStream::Display(_)) | None => {}
         }

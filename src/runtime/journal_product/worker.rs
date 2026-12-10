@@ -6,6 +6,8 @@ mod capture;
 mod credit_tests;
 mod effects;
 mod group;
+#[cfg(all(test, feature = "gui"))]
+mod kept_retire_tests;
 mod manifest_rebase;
 #[cfg(test)]
 mod manifest_rebase_tests;
@@ -160,6 +162,8 @@ pub(super) fn run(
             Work::Capture { .. } => true,
             #[cfg(any(feature = "gui", test))]
             Work::RetireEngine(_) => true,
+            #[cfg(feature = "gui")]
+            Work::RetireKeptLayout { .. } => true,
             _ => false,
         };
         let mut release_admission = matches!(
@@ -294,6 +298,8 @@ fn capture_predecessor(
         #[cfg(any(feature = "gui", test))]
         Work::RetireEngine(_) => true,
         #[cfg(feature = "gui")]
+        Work::RetireKeptLayout { .. } => true,
+        #[cfg(feature = "gui")]
         Work::ForwardFinished { .. } => true,
         _ => false,
     };
@@ -422,6 +428,8 @@ fn drops_references(work: &Work) -> bool {
         Work::Capture { .. } | Work::CaptureClosed { .. } | Work::Resolve { .. } => true,
         #[cfg(any(feature = "gui", test))]
         Work::RetireEngine(_) => true,
+        #[cfg(feature = "gui")]
+        Work::RetireKeptLayout { .. } => true,
         _ => false,
     }
 }
@@ -487,6 +495,11 @@ fn handle_work(
         }
         #[cfg(any(feature = "gui", test))]
         Work::RetireEngine(binding) => binding::retire(executor, home, ticket, binding),
+        #[cfg(feature = "gui")]
+        Work::RetireKeptLayout {
+            stream,
+            incarnation,
+        } => binding::retire_kept(executor, ticket, stream, incarnation),
         Work::OpenEngine {
             selection,
             normal_category_name,

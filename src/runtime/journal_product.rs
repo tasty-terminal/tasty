@@ -163,6 +163,13 @@ pub(crate) enum Work {
     },
     #[cfg(any(feature = "gui", test))]
     RetireEngine(EngineBinding),
+    /// engine 없이 보관된 레이아웃 stream을 은퇴한다. stream이 없거나, 이미 은퇴했거나, incarnation이
+    /// 다르면 아무것도 기록하지 않고 [`ResultValue::RetirementRefused`]로 답한다.
+    #[cfg(feature = "gui")]
+    RetireKeptLayout {
+        stream: String,
+        incarnation: u64,
+    },
     OpenEngine {
         selection: EngineSelection,
         normal_category_name: String,
@@ -252,6 +259,9 @@ pub(crate) enum ResultValue {
     Bound(BoundEngine),
     /// engine을 열기 전 확인에 실패해 아무것도 기록하지 않았다.
     OpeningRefused(String),
+    /// 보관 레이아웃 은퇴를 확정 전에 거절했다. 아무것도 기록하지 않았으므로 다시 요청할 수 있다.
+    #[cfg(feature = "gui")]
+    RetirementRefused(String),
     NeedsResolution,
     JoinedAdmission {
         #[cfg(test)]
@@ -745,6 +755,8 @@ pub(crate) fn request_size(work: &Work) -> usize {
         ),
         #[cfg(any(feature = "gui", test))]
         Work::RetireEngine(binding) => binding.stream.len() + binding.journal_id.len() + 64,
+        #[cfg(feature = "gui")]
+        Work::RetireKeptLayout { stream, .. } => stream.len() + 64,
         #[cfg(feature = "gui")]
         Work::SaveView(view) => json_len(view),
         Work::OpenEngine {

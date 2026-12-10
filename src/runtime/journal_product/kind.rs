@@ -18,6 +18,8 @@ impl Work {
             Self::CapturePreset { .. } => "CapturePreset",
             #[cfg(any(feature = "gui", test))]
             Self::RetireEngine(_) => "RetireEngine",
+            #[cfg(feature = "gui")]
+            Self::RetireKeptLayout { .. } => "RetireKeptLayout",
             Self::OpenEngine { .. } => "OpenEngine",
             Self::Admit(_) => "Admit",
             Self::Resolve { .. } => "Resolve",
@@ -57,6 +59,8 @@ impl ResultValue {
             Self::ViewDeferred => "ViewDeferred",
             Self::Bound(_) => "Bound",
             Self::OpeningRefused(_) => "OpeningRefused",
+            #[cfg(feature = "gui")]
+            Self::RetirementRefused(_) => "RetirementRefused",
             Self::NeedsResolution => "NeedsResolution",
             Self::JoinedAdmission { .. } => "JoinedAdmission",
             Self::Stored(_) => "Stored",

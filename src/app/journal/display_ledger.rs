@@ -38,6 +38,8 @@ impl DisplaySummary {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct DisplayLedgerEntry {
     pub(crate) retired: bool,
+    /// 마지막으로 본 engine incarnation. engine 없이 은퇴할 때 그 incarnation인지 확인한다.
+    pub(crate) incarnation: u64,
     /// 기록이나 요약을 읽지 못했다. 목록에서 빠지지만 번호와 원본은 남는다.
     pub(crate) damaged: bool,
     pub(crate) summary: Option<DisplaySummary>,
@@ -53,10 +55,12 @@ pub(crate) struct DisplayLedger {
 }
 
 impl DisplayLedger {
-    /// journal이 알려 준 디스플레이 stream의 은퇴 상태를 적는다.
-    pub(crate) fn note_stream(&mut self, id: DisplayId, retired: bool) {
+    /// journal이 알려 준 디스플레이 stream의 은퇴 상태와 incarnation을 적는다.
+    pub(crate) fn note_stream(&mut self, id: DisplayId, retired: bool, incarnation: u64) {
         self.reserved.remove(&id);
-        self.entries.entry(id).or_default().retired = retired;
+        let entry = self.entries.entry(id).or_default();
+        entry.retired = retired;
+        entry.incarnation = incarnation;
     }
 
     /// 기록을 읽지 못한 stream. 시작 손상 명부와 요약 읽기 실패 두 입구가 같은 표시를 쓴다.
@@ -161,8 +165,8 @@ mod tests {
     #[test]
     fn display_id_never_reused_after_retire_or_damage() {
         let mut ledger = DisplayLedger::default();
-        ledger.note_stream(DisplayId(1), false);
-        ledger.note_stream(DisplayId(2), true);
+        ledger.note_stream(DisplayId(1), false, 1);
+        ledger.note_stream(DisplayId(2), true, 1);
         ledger.mark_damaged(DisplayId(3));
         assert_eq!(ledger.reserve(), Some(DisplayId(4)));
         // 예약 중인 번호도 건너뛴다.
@@ -184,7 +188,7 @@ mod tests {
     #[test]
     fn damaged_display_stream_is_left_out_and_kept() {
         let mut ledger = DisplayLedger::default();
-        ledger.note_stream(DisplayId(1), false);
+        ledger.note_stream(DisplayId(1), false, 1);
         ledger.mark_damaged(DisplayId(3));
         assert_eq!(
             ledger.kept().map(|(id, _)| id).collect::<Vec<_>>(),
@@ -202,7 +206,7 @@ mod tests {
     fn summary_read_failure_hides_only_that_entry() {
         let mut ledger = DisplayLedger::default();
         for id in [1, 2] {
-            ledger.note_stream(DisplayId(id), false);
+            ledger.note_stream(DisplayId(id), false, 1);
         }
         ledger.accept_boot_summary(DisplayId(1), None);
         ledger.accept_boot_summary(DisplayId(2), summary("logs"));
@@ -217,7 +221,7 @@ mod tests {
     #[test]
     fn late_boot_summary_never_overwrites_newer_or_retired() {
         let mut ledger = DisplayLedger::default();
-        ledger.note_stream(DisplayId(1), false);
+        ledger.note_stream(DisplayId(1), false, 1);
         ledger.set_summary(DisplayId(1), summary("newer"));
         ledger.accept_boot_summary(DisplayId(1), summary("older"));
         assert_eq!(
@@ -225,7 +229,7 @@ mod tests {
             summary("newer")
         );
 
-        ledger.note_stream(DisplayId(2), true);
+        ledger.note_stream(DisplayId(2), true, 1);
         ledger.accept_boot_summary(DisplayId(2), None);
         let retired = ledger.entry(DisplayId(2)).unwrap();
         assert!(!retired.damaged && retired.summary.is_none());
@@ -234,7 +238,7 @@ mod tests {
     #[test]
     fn exhausted_display_numbers_are_refused() {
         let mut ledger = DisplayLedger::default();
-        ledger.note_stream(DisplayId(u32::MAX), true);
+        ledger.note_stream(DisplayId(u32::MAX), true, 1);
         assert_eq!(ledger.reserve(), None);
     }
 }
