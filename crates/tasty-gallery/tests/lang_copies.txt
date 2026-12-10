@@ -42,43 +42,6 @@ src/catalog/components/convert.rs	Image	convert_popup.image
 src/catalog/components/convert.rs	Markdown	explorer.kind.markdown
 src/catalog/components/convert.rs	Surface Type	convert_popup.title
 src/catalog/components/convert.rs	no	explorer.properties.no
-src/catalog/components/dag.rs	Cancelled	workflow.tooltip.cancelled
-src/catalog/components/dag.rs	Failed	workflow.tooltip.failed
-src/catalog/components/dag.rs	Partially failed	workflow.tooltip.partially_failed
-src/catalog/components/dag.rs	Ready	workflow.tooltip.ready
-src/catalog/components/dag.rs	Running	plugins.running,workflow.tooltip.running
-src/catalog/components/dag.rs	Skipped	explorer.result.skipped,workflow.tooltip.skipped
-src/catalog/components/dag.rs	Succeeded	workflow.tooltip.succeeded
-src/catalog/components/dag.rs	Unknown	child_graph.state.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown,workflow.tooltip.unknown
-src/catalog/components/dag.rs	Waiting	workflow.tooltip.waiting
-src/catalog/components/dag.rs	binds input	workflow.rel.binding
-src/catalog/components/dag.rs	depends on	workflow.rel.depends_on
-src/catalog/components/dag.rs	fallback	workflow.rel.fallback
-src/catalog/components/dag.rs	just now	file_handler.picker.when_just_now
-src/catalog/components/dag.rs	run	command_palette.hint_run
-src/catalog/components/dag.rs	transition	workflow.rel.transition
-src/catalog/components/dag.rs	unknown	remote_tool.filter_unknown
-src/catalog/components/dag.rs	{}s	attach.pending.seconds,notification_panel.elapsed_seconds,workflow.duration.seconds
-src/catalog/components/dag/detail.rs	Command	workflow.detail.command
-src/catalog/components/dag/detail.rs	Duration	workflow.detail.duration
-src/catalog/components/dag/detail.rs	Error	workflow.detail.error
-src/catalog/components/dag/detail.rs	Exit code	workflow.detail.exit_code
-src/catalog/components/dag/detail.rs	Open session	workflow.detail.open_session
-src/catalog/components/dag/detail.rs	Started	workflow.detail.started
-src/catalog/components/dag/detail.rs	Task id	cli.help._root.agent.task-get.arg.id.help,workflow.detail.task_id
-src/catalog/components/dag/detail.rs	Why unknown	workflow.detail.why_unknown
-src/catalog/components/dag/detail.rs	—	port_scanner.external_dash,workflow.detail.none
-src/catalog/components/dag/edges.rs	fallback	workflow.rel.fallback
-src/catalog/components/dag/node.rs	run	command_palette.hint_run
-src/catalog/components/dag/phase.rs	Needs input	child_graph.state.needs_input,workflow.tooltip.awaiting_input
-src/catalog/components/dag/phase.rs	Not selected	workflow.tooltip.not_selected
-src/catalog/components/dag/rows.rs	derived	workflow_list.derived
-src/catalog/components/dag/rows.rs	{} · {}	workflow_list.row_meta
-src/catalog/components/dag/surface.rs	{} / {}	explorer.op.bytes
-src/catalog/components/dag/window.rs	All statuses	workflow_list.status_all
-src/catalog/components/dag/window.rs	Any status	workflow_list.status_any
-src/catalog/components/dag/window.rs	Close	explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
-src/catalog/components/dag/window.rs	This workspace only	workflow_list.this_workspace_only
 src/catalog/components/download_run.rs	{}	remote.size_sync.names
 src/catalog/components/drop_overlay.rs	Drop to open	file_drop.hover_label
 src/catalog/components/empty_surface.rs	Surface Type	convert_popup.title
@@ -640,6 +603,7 @@ src/catalog/components/tools_menu.rs	Open File…	filepicker.tools_menu_item
 src/catalog/components/tools_menu.rs	Presets	preset.tools.menu_item
 src/catalog/components/tools_menu.rs	Remote connections…	remote_tool.tools_menu_item
 src/catalog/components/tools_menu.rs	Tutorial…	tutorial.tools_menu_item
+src/catalog/components/tools_menu.rs	Workflows	workflow_list.title,workflow_list.tools_menu_item
 src/catalog/components/tools_menu.rs	built-in	file_handler.picker.origin_host,plugins.builtin_badge
 src/catalog/components/transfer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,transfer.progress.cancel
 src/catalog/components/transfer.rs	Dismiss	explorer.result.dismiss,remote.size_sync.dismiss,transfer.error.dismiss
@@ -650,6 +614,46 @@ src/catalog/components/transfer.rs	close	command_palette.hint_close
 src/catalog/components/transfer.rs	{} / {}	explorer.op.bytes
 src/catalog/components/window_tab_focus.rs	Add attach	remote_tool.attach_add
 src/catalog/components/window_tab_focus.rs	Add passkey	remote_tool.passkey_add
+src/catalog/components/workflow.rs	Cancelled	workflow.tooltip.cancelled
+src/catalog/components/workflow.rs	Failed	workflow.tooltip.failed
+src/catalog/components/workflow.rs	Partially failed	workflow.tooltip.partially_failed
+src/catalog/components/workflow.rs	Ready	workflow.tooltip.ready
+src/catalog/components/workflow.rs	Running	plugins.running,workflow.tooltip.running
+src/catalog/components/workflow.rs	Skipped	explorer.result.skipped,workflow.tooltip.skipped
+src/catalog/components/workflow.rs	Succeeded	workflow.tooltip.succeeded
+src/catalog/components/workflow.rs	Unknown	child_graph.state.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown,workflow.tooltip.unknown
+src/catalog/components/workflow.rs	Waiting	workflow.tooltip.waiting
+src/catalog/components/workflow.rs	binds input	workflow.rel.binding
+src/catalog/components/workflow.rs	depends on	workflow.rel.depends_on
+src/catalog/components/workflow.rs	fallback	workflow.rel.fallback
+src/catalog/components/workflow.rs	just now	file_handler.picker.when_just_now
+src/catalog/components/workflow.rs	run	command_palette.hint_run
+src/catalog/components/workflow.rs	transition	workflow.rel.transition
+src/catalog/components/workflow.rs	unknown	remote_tool.filter_unknown
+src/catalog/components/workflow.rs	{}s	attach.pending.seconds,notification_panel.elapsed_seconds,workflow.duration.seconds
+src/catalog/components/workflow/detail.rs	Command	workflow.detail.command
+src/catalog/components/workflow/detail.rs	Duration	workflow.detail.duration
+src/catalog/components/workflow/detail.rs	Error	workflow.detail.error
+src/catalog/components/workflow/detail.rs	Exit code	workflow.detail.exit_code
+src/catalog/components/workflow/detail.rs	Open session	workflow.detail.open_session
+src/catalog/components/workflow/detail.rs	Started	workflow.detail.started
+src/catalog/components/workflow/detail.rs	Task id	cli.help._root.agent.task-get.arg.id.help,workflow.detail.task_id
+src/catalog/components/workflow/detail.rs	Why unknown	workflow.detail.why_unknown
+src/catalog/components/workflow/detail.rs	—	port_scanner.external_dash,workflow.detail.none
+src/catalog/components/workflow/edges.rs	fallback	workflow.rel.fallback
+src/catalog/components/workflow/node.rs	run	command_palette.hint_run
+src/catalog/components/workflow/phase.rs	Needs input	child_graph.state.needs_input,workflow.tooltip.awaiting_input
+src/catalog/components/workflow/phase.rs	Not selected	workflow.tooltip.not_selected
+src/catalog/components/workflow/rows.rs	derived	workflow_list.derived
+src/catalog/components/workflow/rows.rs	{} · {}	workflow_list.row_meta
+src/catalog/components/workflow/surface.rs	{} / {}	explorer.op.bytes
+src/catalog/components/workflow/window.rs	All statuses	workflow_list.status_all
+src/catalog/components/workflow/window.rs	Any status	workflow_list.status_any
+src/catalog/components/workflow/window.rs	Close	explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
+src/catalog/components/workflow/window.rs	Filter workflows…	workflow_list.search_placeholder
+src/catalog/components/workflow/window.rs	This workspace only	workflow_list.this_workspace_only
+src/catalog/components/workflow/window.rs	Workflows	workflow_list.title,workflow_list.tools_menu_item
+src/catalog/components/workflow/window.rs	{} of {} workflows	workflow_list.count
 src/catalog/foundations_disabled_ink.rs	Close	explorer.find.close,explorer.properties.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,titlebar.close,workflow_list.close
 src/catalog/foundations_disabled_ink.rs	Copy address	port_scanner.copy_address
 src/catalog/foundations_disabled_ink.rs	disabled	settings.file_handler.common.disabled

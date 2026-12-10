@@ -1,4 +1,4 @@
-//! 포커스·비포커스 바탕의 빈 DAG, 사라진 DAG, popup 의 DAG 없음·검색 결과 없음, 순환 경고 예제. 순환이 있어도 그래프는 계속 그린다.
+//! 포커스·비포커스 바탕의 빈 workflow, 사라진 workflow, popup 의 workflow 없음·검색 결과 없음, 순환 경고 예제. 순환이 있어도 그래프는 계속 그린다.
 
 use tasty_type_appearance::theme::Theme;
 
@@ -28,7 +28,7 @@ fn empty_box(ui: &mut egui::Ui, theme: &Theme, ground: egui::Color32, case: chro
 
 /// `states` 섹션 Spec — 빈 상태 5 종 + 사이클 경고.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
-    let cycle = super::cycle_dag();
+    let cycle = super::cycle_workflow();
     spec::stage(ui, theme, StageVariant::Column, |ui| {
         let bed = |focused| tasty_ui_widgets::surface_bed(theme, focused);
         let popup = theme.bg_panel().to_egui();
@@ -59,14 +59,14 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("banner copy", "names the cycle path"),
             (
                 "empty A",
-                "surface — how a DAG appears, on surface-bed-focused or surface-bed-unfocused",
+                "surface — how a workflow appears, on surface-bed-focused or surface-bed-unfocused",
             ),
             ("empty glyph", "glyph-dim, one ink on every ground"),
             (
                 "empty A′",
-                "surface — the DAG it showed is gone (host only)",
+                "surface — the workflow it showed is gone (host only)",
             ),
-            ("empty C", "popup — no DAG in any workspace"),
+            ("empty C", "popup — no workflow in any workspace"),
             ("empty B", "popup search — echoes the query"),
             (
                 "empty B′",

@@ -16,7 +16,7 @@ const BUILTIN: &[&str] = &[
     "Remote connections…",
     "Presets",
     "Tutorial…",
-    "Task DAGs",
+    "Workflows",
     "Open File…",
 ];
 /// 번들 플러그인이 기여하는 도구 — clipboard-viewer(order_hint 100), git-viewer(130).

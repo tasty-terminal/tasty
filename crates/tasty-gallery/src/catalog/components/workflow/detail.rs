@@ -347,7 +347,7 @@ pub fn draw_docked(
 
 /// `detail` 섹션 Spec — 실패 노드와 실행 중 노드를 나란히.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::build_dag();
+    let graph = super::build_workflow();
     let h = theme.workflow_popup_height().value();
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         ui.horizontal_top(|ui| {

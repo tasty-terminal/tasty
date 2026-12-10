@@ -1,4 +1,4 @@
-//! 탭 전체를 쓰는 DAG 예제. 좁은 화면에서는 헤더를 여러 줄로 나누고
+//! 탭 전체를 쓰는 workflow 예제. 좁은 화면에서는 헤더를 여러 줄로 나누고
 //! 러너 힌트·미니맵을 숨긴다.
 
 use tasty_icons as icons;
@@ -174,7 +174,7 @@ fn header(
     select(
         &mut picker,
         theme,
-        "dag_surface_pick",
+        "workflow_surface_pick",
         picked,
         &refs,
         select_rect.width(),
@@ -230,8 +230,8 @@ pub fn paint(
     focused: Option<bool>,
 ) {
     let narrow = rect.width() < tasty_ui_widgets::GRAPH_NARROW_HEADER.value();
-    let pick_key = ui.id().with(("dag_surface_pick", salt));
-    let sel_key = ui.id().with(("dag_surface_sel", salt));
+    let pick_key = ui.id().with(("workflow_surface_pick", salt));
+    let sel_key = ui.id().with(("workflow_surface_sel", salt));
     let mut picked: usize = ui.data(|d| d.get_temp(pick_key)).unwrap_or(0);
     let mut view: tasty_ui_widgets::GraphView =
         ui.data(|d| d.get_temp(sel_key)).unwrap_or_else(|| {
@@ -284,12 +284,12 @@ pub fn paint(
 /// `surfaces` 섹션 Spec — 넓은 서피스 + 320px 좁은 서피스.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let graphs = vec![
-        super::build_dag(),
-        super::index_dag(),
-        super::dense_dag(),
-        super::cycle_dag(),
+        super::build_workflow(),
+        super::index_workflow(),
+        super::dense_workflow(),
+        super::cycle_workflow(),
     ];
-    let narrow_graphs = vec![super::build_dag(), super::index_dag()];
+    let narrow_graphs = vec![super::build_workflow(), super::index_workflow()];
     let h = STAGE_HEIGHT.value();
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         ui.horizontal_top(|ui| {
@@ -329,7 +329,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             }
         });
     });
-    let focus_graphs = [super::build_dag()];
+    let focus_graphs = [super::build_workflow()];
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         for (focused, name) in [(true, "focused"), (false, "unfocused")] {
             spec::cluster(ui, theme, name, |ui| {
@@ -363,7 +363,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("canvas", "all remaining space"),
             ("detail", "288 wide · full canvas below 480"),
             ("narrow floor", "320px, nothing clipped"),
-            ("DAG switch", "instant swap + auto-fit"),
+            ("Workflow switch", "instant swap + auto-fit"),
         ],
         &[
             TokenChip::new("bg-sidebar", "header band", theme.bg_sidebar().to_egui()),
@@ -379,8 +379,8 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "Switching DAG in the header Select replaces the canvas instantly (0ms) and re-fits — a new \
-         graph has no position to preserve, so fit is the honest default. Within one DAG the view \
+        "Switching workflow in the header Select replaces the canvas instantly (0ms) and re-fits — a new \
+         graph has no position to preserve, so fit is the honest default. Within one workflow the view \
          never re-fits on its own.",
     );
     spec::note(

@@ -1,4 +1,4 @@
-//! DAG 목록과 상세를 번갈아 보여주는 팝업 예제.
+//! workflow 목록과 상세를 번갈아 보여주는 팝업 예제.
 //! 그래프 단계는 탭과 같은 상세 패널을 사용한다.
 
 use tasty_dag_layout::Orientation;
@@ -111,7 +111,7 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
     egui::Frame::NONE
         .inner_margin(margin_sym(theme.spacing_md, theme.spacing_sm))
         .show(&mut fu, |ui| {
-            // 본체 dag_list처럼 띠 안의 간격은 hspace로만 둔다. 물려받은 item_spacing이 더해지면
+            // 본체 workflow_list처럼 띠 안의 간격은 hspace로만 둔다. 물려받은 item_spacing이 더해지면
             // 선택 상자가 오른쪽 여백 밖으로 밀린다.
             ui.spacing_mut().item_spacing.x = 0.0;
             let filter_w = theme.field_width_md.value();
@@ -125,7 +125,7 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
                 .icon(&|ui, rect, color| {
                     icons::SEARCH.image(rect.height(), color).paint_at(ui, rect);
                 })
-                .placeholder("Filter DAGs…")
+                .placeholder("Filter workflows…")
                 .width(search_w)
                 .show(ui, theme, &mut query);
             hspace(ui, theme.spacing_sm);
@@ -146,7 +146,7 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
                 &labels,
                 None,
                 &summary,
-                // 본체 DAG 목록과 같이 일괄 토글 없음.
+                // 본체 workflow 목록과 같이 일괄 토글 없음.
                 None,
                 filter_w,
                 true,
@@ -196,7 +196,7 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
     ui.painter().text(
         egui::pos2(footer.min.x + pad, footer.center().y),
         egui::Align2::LEFT_CENTER,
-        format!("{} of {} DAGs", entries.len(), entries.len()),
+        format!("{} of {} workflows", entries.len(), entries.len()),
         tasty_ui_widgets::label_font(theme.font_size_caption.value()),
         theme.text_muted().to_egui(),
     );
@@ -215,7 +215,7 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
 }
 
 /// 뒤로 가기 바에 줌 도구와 러너 배지를 두고 그 아래에 캔버스·상세를 그린다.
-/// 목록에서 이미 DAG를 선택했으므로 별도 DAG 선택기는 두지 않는다.
+/// 목록에서 이미 workflow를 선택했으므로 별도 workflow 선택기는 두지 않는다.
 fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry, salt: &str) {
     let bar_h = backbar_height(theme);
     let bar = egui::Rect::from_min_size(body.min, egui::vec2(body.width(), bar_h));
@@ -302,7 +302,7 @@ fn paint(
     open: Option<&Entry>,
     salt: &str,
 ) {
-    let body = chrome(ui, theme, rect, "Task DAGs");
+    let body = chrome(ui, theme, rect, "Workflows");
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(body)
@@ -315,7 +315,7 @@ fn paint(
     });
 }
 
-/// 시안 "Workspace popup — list ⇄ single DAG" — 목록 뷰 popup 한 장.
+/// 시안 "Workspace popup — list ⇄ single workflow" — 목록 뷰 popup 한 장.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let entries = rows::entries();
     let size = popup_size(theme);
@@ -388,7 +388,7 @@ pub fn draw_detail(ui: &mut egui::Ui, theme: &Theme) {
             ("frame", "560×460 — unchanged"),
             ("detail header", "none — the back bar is the chrome"),
             ("back bar actions", "compact zoom cluster + runner badge"),
-            ("DAG selector", "hidden in detail"),
+            ("Workflow selector", "hidden in detail"),
             ("back bar", "36 — drilldown-backbar-height"),
             ("back", "restores the list, keeps the selection"),
             ("close / reset", "unchanged host contract"),

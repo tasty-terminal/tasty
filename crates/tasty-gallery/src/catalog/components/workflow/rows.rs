@@ -1,4 +1,4 @@
-//! DAG 목록 행의 출처 태그, 요약 상태, 완료 작업 수 예제.
+//! workflow 목록 행의 출처 태그, 요약 상태, 완료 작업 수 예제.
 
 use tasty_icons as icons;
 use tasty_type_appearance::theme::Theme;
@@ -7,17 +7,17 @@ use tasty_ui_widgets::{ListCtrl, ListCtrlItem, TagVariant, tag};
 use super::{Graph, Node, Rel, Skip, Status};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
-/// 목록 한 줄이 표현하는 DAG — 그래프 + 집계.
+/// 목록 한 줄이 표현하는 workflow — 그래프 + 집계.
 pub struct Entry {
     pub graph: Graph,
-    /// 사용자가 `metadata.dag` 로 선언한 그룹이 아니라 의존 연결성에서 도출된 것.
+    /// 사용자가 `metadata.workflow` 로 선언한 그룹이 아니라 의존 연결성에서 도출된 것.
     pub derived: bool,
-    /// 사람의 입력을 기다리는 task 수(시안 `DAG_LIST.awaiting`). rollup 은 running 그대로다.
+    /// 사람의 입력을 기다리는 task 수(시안 `WORKFLOW_LIST.awaiting`). rollup 은 running 그대로다.
     pub awaiting: usize,
 }
 
 impl Entry {
-    /// 시안 `dagRollup` — 진행이 먼저, 그다음 결과다. running → ready → 실행할 수 있는 waiting →
+    /// 시안 `workflowRollup` — 진행이 먼저, 그다음 결과다. running → ready → 실행할 수 있는 waiting →
     /// partially_failed | failed → succeeded | skipped.
     pub fn rollup(&self) -> Status {
         let nodes = &self.graph.nodes;
@@ -96,31 +96,31 @@ impl Entry {
     }
 }
 
-/// 디자인 `DAG_LIST` — 이 갤러리가 가진 그래프 4 개를 목록 항목으로 접은 것.
+/// 디자인 `WORKFLOW_LIST` — 이 갤러리가 가진 그래프 4 개를 목록 항목으로 접은 것.
 pub fn entries() -> Vec<Entry> {
     vec![
         Entry {
-            graph: super::build_dag(),
+            graph: super::build_workflow(),
             derived: false,
             awaiting: 0,
         },
         Entry {
-            graph: super::index_dag(),
+            graph: super::index_workflow(),
             derived: false,
             awaiting: 1,
         },
         Entry {
-            graph: super::dense_dag(),
+            graph: super::dense_workflow(),
             derived: true,
             awaiting: 0,
         },
         Entry {
-            graph: super::cycle_dag(),
+            graph: super::cycle_workflow(),
             derived: true,
             awaiting: 0,
         },
         Entry {
-            graph: super::partial_dag(),
+            graph: super::partial_workflow(),
             derived: false,
             awaiting: 0,
         },
@@ -223,7 +223,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             ("row height", "36 · listctrl-row-min-height"),
             ("leading", "gitTree icon + name"),
-            ("label", "13 — DAG name"),
+            ("label", "13 — workflow name"),
             ("description", "11 — workspace · last update"),
             (
                 "trailing",
@@ -231,7 +231,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "skip count",
-                "after done/total: · {n} skipped ({k} not selected) — only when n > 0, parenthesis only when k > 0 · same mono caption · workflow-row-count-fg · not clickable · also on the DAG tab header",
+                "after done/total: · {n} skipped ({k} not selected) — only when n > 0, parenthesis only when k > 0 · same mono caption · workflow-row-count-fg · not clickable · also on the workflow tab header",
             ),
             ("counter", "mono, never a progress bar"),
             ("scope", "all workspaces, filterable"),
@@ -262,7 +262,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "The workspace name is part of the description line, not a separate column — the \
-         popup lists every workspace, and a column would waste the width the DAG name needs.",
+         popup lists every workspace, and a column would waste the width the workflow name needs.",
     );
     spec::note(
         ui,
@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn a_failure_next_to_a_finished_branch_is_partially_failed() {
         assert_eq!(
-            rollup_of(super::super::partial_dag()),
+            rollup_of(super::super::partial_workflow()),
             Status::PartiallyFailed
         );
     }
@@ -303,7 +303,7 @@ mod tests {
     /// 끝까지 성공한 갈래가 없으면 실패다.
     #[test]
     fn a_failure_without_a_finished_branch_is_failed() {
-        let mut graph = super::super::partial_dag();
+        let mut graph = super::super::partial_workflow();
         graph
             .nodes
             .retain(|n| !matches!(n.id.as_str(), "docs" | "upload"));
@@ -313,6 +313,6 @@ mod tests {
     /// 진행 중인 task 가 있으면 결과보다 진행이 먼저다.
     #[test]
     fn progress_comes_before_the_outcome() {
-        assert_eq!(rollup_of(super::super::index_dag()), Status::Running);
+        assert_eq!(rollup_of(super::super::index_workflow()), Status::Running);
     }
 }

@@ -9,7 +9,7 @@ use super::node::{Lod, NodeVis, node_box, sample};
 use super::{Graph, Kind, Node, Runner, Skip, Status};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
-/// 실행 중인 v2 task 의 세부 단계(`DAG_PHASE`). `executing` 은 `None` 으로 둔다.
+/// 실행 중인 v2 task 의 세부 단계(`WORKFLOW_PHASE`). `executing` 은 `None` 으로 둔다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Phase {
     /// agent 세션이 사람의 입력을 기다린다. `since` 는 기다린 시간이다.
@@ -233,7 +233,7 @@ pub fn draw_phases(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         "Click. Selecting an awaiting node opens the detail panel with a yellow notice and an Open \
          session button (secondary sm) that focuses the agent session surface. It is a user action \
-         only; agents never trigger it. The DAG list row adds a mono ! 1 needs input before the \
+         only; agents never trigger it. The workflow list row adds a mono ! 1 needs input before the \
          rollup chip; the rollup itself stays running.",
     );
 }

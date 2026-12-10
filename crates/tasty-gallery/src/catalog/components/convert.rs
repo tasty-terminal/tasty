@@ -33,13 +33,13 @@ impl Label {
     }
 }
 
-const DAG: Label = Label::Key("surface.kind.workflow_graph");
+const WORKFLOW: Label = Label::Key("surface.kind.workflow_graph");
 
 /// 본체가 터미널 서피스에서 여는 목록. 현재 kind 는 빠진다.
 const KINDS: &[Kind] = &[
     (icons::MARKDOWN, Label::Lit("Markdown"), Some("M")),
     (icons::IMAGE, Label::Lit("Image"), Some("I")),
-    (icons::GIT_TREE, DAG, Some("D")),
+    (icons::GIT_TREE, WORKFLOW, Some("D")),
     (icons::HTML, Label::Lit("HTML"), Some("H")),
     (icons::FOLDER, Label::Lit("Explorer"), Some("E")),
 ];
@@ -61,7 +61,7 @@ const KINDS_STATES: &[Kind] = &[
 const KINDS_KO: &[Kind] = &[
     (icons::TERMINAL, Label::Lit("터미널"), Some("T")),
     (icons::IMAGE, Label::Lit("이미지"), Some("I")),
-    (icons::GIT_TREE, DAG, Some("D")),
+    (icons::GIT_TREE, WORKFLOW, Some("D")),
     (icons::HTML, Label::Lit("HTML"), Some("H")),
     (icons::FOLDER, Label::Lit("탐색기"), Some("E")),
 ];

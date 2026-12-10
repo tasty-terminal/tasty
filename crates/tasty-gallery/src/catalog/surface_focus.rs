@@ -21,7 +21,7 @@ const DEMO_H: LogicalPx = LogicalPx(160.0);
 const VIEW_W: LogicalPx = LogicalPx(400.0);
 /// 시안 `Marked`는 내용 폭이다. 가장 긴 줄이 들어가는 전시 폭으로 고정한다.
 const MARK_W: LogicalPx = LogicalPx(220.0);
-/// 시안 dag 노드 표시의 크기(`size-48`×`size-16`).
+/// 시안 workflow 노드 표시의 크기(`size-48`×`size-16`).
 const NODE_W: LogicalPx = LogicalPx(48.0);
 const NODE_H: LogicalPx = LogicalPx(16.0);
 /// 시안 markdown 표 띠의 높이(`size-4`).
@@ -47,7 +47,7 @@ enum Kind {
     Markdown,
     Empty,
     Explorer,
-    DagGraph,
+    WorkflowGraph,
     Image,
     Html,
     PluginWebview,
@@ -59,7 +59,7 @@ const KINDS: [Kind; 9] = [
     Kind::Markdown,
     Kind::Empty,
     Kind::Explorer,
-    Kind::DagGraph,
+    Kind::WorkflowGraph,
     Kind::Image,
     Kind::Html,
     Kind::PluginWebview,
@@ -73,7 +73,7 @@ impl Kind {
             Kind::Markdown => "markdown",
             Kind::Empty => "empty",
             Kind::Explorer => "explorer",
-            Kind::DagGraph => "dag_graph",
+            Kind::WorkflowGraph => "workflow_graph",
             Kind::Image => "image",
             Kind::Html => "html",
             Kind::PluginWebview => "plugin, webview",
@@ -215,7 +215,7 @@ fn paint_body(
             let rest = band(p, theme, area, theme.bg_sidebar().to_egui(), "src");
             fill(p, theme, rest, bed, secondary, "main.rs");
         }
-        Kind::DagGraph => {
+        Kind::WorkflowGraph => {
             let rest = band(p, theme, area, theme.bg_sidebar().to_egui(), "build");
             fill(p, theme, rest, bed, secondary, "");
             p.rect_filled(

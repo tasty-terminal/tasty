@@ -32,7 +32,7 @@ const PAIR_PAD_Y: LogicalPx = LogicalPx(14.0);
 /// 폼 짝 라벨과 컨트롤 사이 — `gap: 6`.
 const PAIR_LABEL_GAP: LogicalPx = LogicalPx(6.0);
 
-/// 시안 `MS_STATES` — DAG 목록 상태 필터(첫 소비자).
+/// 시안 `MS_STATES` — workflow 목록 상태 필터(첫 소비자).
 const STATES: [&str; 6] = ["Waiting", "Ready", "Running", "Done", "Failed", "Cancelled"];
 /// 시안 `MS_LONG`.
 const LONG: [&str; 3] = [
@@ -243,7 +243,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
          allowed — for a filter, nothing checked should mean no filter (show all) rather than an \
          empty view; forcing a minimum is consumer policy, not a control rule. Row labels are \
          text-primary (never muted) so Latte stays ≥4.5:1 on surface-raised. First consumer: \
-         the DAG list status filter (ui_kits/terminal/overlays/dag_view.jsx) — 6 statuses, \
+         the workflow list status filter (ui_kits/terminal/overlays/workflow_view.jsx) — 6 statuses, \
          allToggle off.",
     );
     note(

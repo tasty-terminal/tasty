@@ -1,4 +1,4 @@
-//! 본체와 같은 공통 그래프 캔버스(`tasty_ui_widgets::draw_graph_canvas`)에 표본 그래프를 넣는 DAG 예제.
+//! 본체와 같은 공통 그래프 캔버스(`tasty_ui_widgets::draw_graph_canvas`)에 표본 그래프를 넣는 workflow 예제.
 use tasty_dag_layout::{GraphLayout, Orientation};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
@@ -13,7 +13,7 @@ use super::{Graph, Node, Plot, PlotEdge};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
 
-/// 표본 그래프의 카드·간선 잉크. 본체 DAG painter의 규칙을 표본 상태로 다시 쓴 것이다.
+/// 표본 그래프의 카드·간선 잉크. 본체 workflow painter의 규칙을 표본 상태로 다시 쓴 것이다.
 pub struct SamplePainter;
 
 impl GraphPainter<Plot<'_>> for SamplePainter {
@@ -291,11 +291,11 @@ fn state_tile(
 
 /// `graph-view` 섹션 Spec — 공통 그래프 뷰의 상태별 모습.
 pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
-    let large = super::dense_dag();
-    let mut small = super::build_dag();
+    let large = super::dense_workflow();
+    let mut small = super::build_workflow();
     small.id = "small".into();
     small.nodes.truncate(3);
-    let mut empty = super::build_dag();
+    let mut empty = super::build_workflow();
     empty.id = "empty".into();
     empty.nodes.clear();
     let wide = theme.workflow_popup_width().value();
@@ -326,13 +326,13 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "The host DAG surface, the DAG popup and these specimens all draw through the shared graph \
+        "The host workflow surface, the workflow popup and these specimens all draw through the shared graph \
          view in tasty-ui-widgets. Only the data source, card content and drawer body differ.",
     );
 }
 
 pub fn draw_overlay(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::build_dag();
+    let graph = super::build_workflow();
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         let size = egui::vec2(ui.available_width(), theme.measure_sm.value());
         state_tile(
@@ -348,7 +348,7 @@ pub fn draw_overlay(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 pub fn draw_narrow(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::build_dag();
+    let graph = super::build_workflow();
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         let (min_w, min_h) = tasty_ui_widgets::GRAPH_POPUP_MINIMUM;
         for (label, width, height) in [
@@ -380,7 +380,7 @@ pub fn stage(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, dir: Orientation, 
             egui::vec2(ui.available_width(), height),
             egui::Sense::hover(),
         );
-        let key = ui.id().with(("dag_sel", &graph.id));
+        let key = ui.id().with(("workflow_sel", &graph.id));
         let mut sel: Option<String> = ui.data(|d| d.get_temp(key)).unwrap_or(None);
         paint(ui, theme, rect, graph, dir, &mut sel, true, None);
         ui.data_mut(|d| d.insert_temp(key, sel));
@@ -394,7 +394,7 @@ fn tall(theme: &Theme) -> f32 {
 
 /// `canvas` 섹션 Spec — 읽기 전용 관찰 캔버스.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::build_dag();
+    let graph = super::build_workflow();
     stage(ui, theme, &graph, Orientation::TopDown, tall(theme));
     spec::meta(
         ui,
@@ -434,13 +434,13 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "Never add a connect handle, a port dot, or a drag-to-move affordance. Anything that looks \
-         editable promises an edit the host cannot honour — DAGs are built by agents over CLI/IPC.",
+         editable promises an edit the host cannot honour — workflows are built by agents over CLI/IPC.",
     );
 }
 
 /// LOD Spec 안에 들어가는 55 노드 무대.
 pub fn dense_stage(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::dense_dag();
+    let graph = super::dense_workflow();
     stage(
         ui,
         theme,
@@ -452,7 +452,7 @@ pub fn dense_stage(ui: &mut egui::Ui, theme: &Theme) {
 
 /// 사이클 Spec 안에 들어가는 무대 — 배너가 떠도 그래프는 계속 그린다.
 pub fn cycle_stage(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::cycle_dag();
+    let graph = super::cycle_workflow();
     stage(
         ui,
         theme,

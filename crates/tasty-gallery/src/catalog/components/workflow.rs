@@ -1,7 +1,7 @@
-//! DAG 화면 예제. 캔버스·카드·미니맵·줌 버튼·상세 자리는 본체와 같은 공통 그래프 뷰
+//! workflow 화면 예제. 캔버스·카드·미니맵·줌 버튼·상세 자리는 본체와 같은 공통 그래프 뷰
 //! (`tasty_ui_widgets::draw_graph_canvas`, `paint_workflow_card`)를 부르고, 여기에는 표본 데이터와
 //! 그 데이터를 공통 뷰에 넘기는 painter가 있다.
-//! 본체 바이너리에만 있는 DAG 헤더·러너 배지·사이클 배너·상세 내용·간선 잉크 규칙은 본체를 부를 수
+//! 본체 바이너리에만 있는 workflow 헤더·러너 배지·사이클 배너·상세 내용·간선 잉크 규칙은 본체를 부를 수
 //! 없어 같은 모양으로 다시 그린다.
 //! 비례 글꼴에 없는 Dingbats 문자 대신 본체와 같은 기하 문자로 상태를 표시한다.
 
@@ -24,7 +24,7 @@ use tasty_icons::Icon;
 use tasty_type_appearance::color::HexColor;
 use tasty_type_appearance::theme::Theme;
 
-/// 실행 상태 8 종 (`DAG_STATUS` / `DAG_STATUS_ORDER`).
+/// 실행 상태 8 종 (`WORKFLOW_STATUS` / `WORKFLOW_STATUS_ORDER`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Waiting,
@@ -35,11 +35,11 @@ pub enum Status {
     Cancelled,
     Skipped,
     Unknown,
-    /// DAG 요약 전용 — task 하나의 상태로는 나오지 않는다(`DAG_STATUS.partially_failed`).
+    /// workflow 요약 전용 — task 하나의 상태로는 나오지 않는다(`WORKFLOW_STATUS.partially_failed`).
     PartiallyFailed,
 }
 
-/// 디자인 `DAG_STATUS_ORDER` 와 같은 순서.
+/// 디자인 `WORKFLOW_STATUS_ORDER` 와 같은 순서.
 pub const STATUS_ORDER: [Status; 8] = [
     Status::Waiting,
     Status::Ready,
@@ -51,7 +51,7 @@ pub const STATUS_ORDER: [Status; 8] = [
     Status::Unknown,
 ];
 
-/// DAG 요약 상태 일곱 가지 — 시안 `DAG_ROLLUP_ORDER` 와 같은 필터 순서.
+/// workflow 요약 상태 일곱 가지 — 시안 `WORKFLOW_ROLLUP_ORDER` 와 같은 필터 순서.
 /// 노드 전체 상태는 STATUS_ORDER를 사용한다.
 pub const ROLLUP_ORDER: [Status; 7] = [
     Status::Waiting,
@@ -168,7 +168,7 @@ impl Status {
         matches!(self, Status::Skipped | Status::Cancelled)
     }
 
-    /// 공통 DAG 카드의 상태.
+    /// 공통 workflow 카드의 상태.
     pub fn card(self) -> tasty_ui_widgets::WorkflowStatus {
         use tasty_ui_widgets::WorkflowStatus as S;
         match self {
@@ -185,7 +185,7 @@ impl Status {
     }
 }
 
-/// task 종류 4 종 (`DAG_KIND`) — 이름 행 앞의 글리프로만 구분된다.
+/// task 종류 4 종 (`WORKFLOW_KIND`) — 이름 행 앞의 글리프로만 구분된다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Run,
@@ -226,7 +226,7 @@ impl Kind {
     }
 }
 
-/// 작업 관계 5 종 (`DAG_REL`) — 색과 파선 패턴을 **함께** 써서 구분한다.
+/// 작업 관계 5 종 (`WORKFLOW_REL`) — 색과 파선 패턴을 **함께** 써서 구분한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rel {
     DependsOn,
@@ -406,7 +406,7 @@ pub struct Runner {
     pub active: u32,
 }
 
-/// DAG 한 개.
+/// workflow 한 개.
 #[derive(Debug, Clone)]
 pub struct Graph {
     pub id: String,
@@ -529,8 +529,8 @@ error: could not compile `tasty-host` (bin \"tasty-host\") due to 1 previous err
 warning: build failed, waiting for other jobs to finish...\n\
 make: *** [Makefile:42: release] Error 101";
 
-/// 디자인 `DAG_BUILD` — 12 노드, 8 상태 전부와 3 관계 전부가 한 번씩 나온다.
-pub fn build_dag() -> Graph {
+/// 디자인 `WORKFLOW_BUILD` — 12 노드, 8 상태 전부와 3 관계 전부가 한 번씩 나온다.
+pub fn build_workflow() -> Graph {
     use Kind::*;
     use Rel::*;
     use Status::*;
@@ -642,8 +642,8 @@ pub fn build_dag() -> Graph {
     }
 }
 
-/// 디자인 `DAG_INDEX` — 5 노드 소형 그래프.
-pub fn index_dag() -> Graph {
+/// 디자인 `WORKFLOW_INDEX` — 5 노드 소형 그래프.
+pub fn index_workflow() -> Graph {
     use Kind::*;
     use Rel::*;
     use Status::*;
@@ -683,9 +683,9 @@ pub fn index_dag() -> Graph {
     }
 }
 
-/// 디자인 `DAG_PARTIAL` — 문서 갈래는 끝까지 성공하고 사이트 배포만 실패했다.
-/// 시안 `dagRollup` 으로 접으면 `partially_failed` 다.
-pub fn partial_dag() -> Graph {
+/// 디자인 `WORKFLOW_PARTIAL` — 문서 갈래는 끝까지 성공하고 사이트 배포만 실패했다.
+/// 시안 `workflowRollup` 으로 접으면 `partially_failed` 다.
+pub fn partial_workflow() -> Graph {
     use Kind::*;
     use Rel::*;
     use Status::*;
@@ -738,8 +738,8 @@ pub fn partial_dag() -> Graph {
     }
 }
 
-/// 디자인 `DAG_CYCLE` — 러너는 거부하지만 서피스는 그대로 그린다.
-pub fn cycle_dag() -> Graph {
+/// 디자인 `WORKFLOW_CYCLE` — 러너는 거부하지만 서피스는 그대로 그린다.
+pub fn cycle_workflow() -> Graph {
     use Kind::*;
     use Rel::*;
     use Status::*;
@@ -793,8 +793,8 @@ pub fn cycle_dag() -> Graph {
     }
 }
 
-/// 디자인 `DAG_DENSE` — 1 + 6 레이어 × 9 = 55 노드. LOD 하위 티어 검증용.
-pub fn dense_dag() -> Graph {
+/// 디자인 `WORKFLOW_DENSE` — 1 + 6 레이어 × 9 = 55 노드. LOD 하위 티어 검증용.
+pub fn dense_workflow() -> Graph {
     const POOL: [Status; 10] = [
         Status::Succeeded,
         Status::Succeeded,

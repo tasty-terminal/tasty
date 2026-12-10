@@ -161,7 +161,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             ("rollup", "succeeded + not selected only \u{2192} succeeded"),
             (
-                "DAG list",
+                "Workflow list",
                 "no new filter; the skipped count reads \u{201c}{n} skipped ({k} not selected)\u{201d}",
             ),
         ],

@@ -12,7 +12,6 @@ pub mod clipboard_viewer;
 pub mod collapsed_popup;
 pub mod command_palette;
 pub mod convert;
-pub mod dag;
 pub mod download_run;
 pub mod drop_overlay;
 pub mod empty_surface;
@@ -130,6 +129,7 @@ pub mod titlebar;
 pub mod toast;
 pub mod tools_menu;
 pub mod transfer;
+pub mod workflow;
 
 pub mod attach_loading;
 pub mod webview_opaque;

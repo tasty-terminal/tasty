@@ -1,5 +1,5 @@
-//! 상태 바, 작업 이름, 상태 라벨, 소요 시간을 표시하는 DAG 노드 예제.
-//! 카드는 본체와 같은 공통 DAG 카드(`tasty_ui_widgets::paint_workflow_card`)로 그린다.
+//! 상태 바, 작업 이름, 상태 라벨, 소요 시간을 표시하는 workflow 노드 예제.
+//! 카드는 본체와 같은 공통 workflow 카드(`tasty_ui_widgets::paint_workflow_card`)로 그린다.
 //! 표시 상세도는 카드의 내용만 바꾸며 카드 크기는 유지한다.
 
 use tasty_type_appearance::theme::Theme;
@@ -50,7 +50,7 @@ impl NodeVis {
     }
 }
 
-/// 공통 DAG 카드에 넘길 내용. 갤러리 표본의 라벨은 카드처럼 대문자로 쓴다.
+/// 공통 workflow 카드에 넘길 내용. 갤러리 표본의 라벨은 카드처럼 대문자로 쓴다.
 pub fn with_card<R>(node: &Node, f: impl FnOnce(&WorkflowCardView<'_>) -> R) -> R {
     let label = node.status_label().to_uppercase();
     let card = WorkflowCardView {

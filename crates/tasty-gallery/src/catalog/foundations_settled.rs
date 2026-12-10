@@ -183,7 +183,7 @@ pub fn draw_shadows(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "modal surfaces",
-                "command palette · ports · remote · settings · plugins · preset editor · git viewer · clipboard viewer · DAG popup · centered dialogs",
+                "command palette · ports · remote · settings · plugins · preset editor · git viewer · clipboard viewer · workflow popup · centered dialogs",
             ),
             ("not listed", "no shadow"),
             ("layers", "single — never stacked"),
@@ -472,7 +472,7 @@ const STRUCT_ROWS: &[(&str, &str, &str, &str)] = &[
     ("port scanner", "660 × 520", "660 × 520", ""),
     ("command palette", "540 × 412", "540 × 412", ""),
     (
-        "DAG list",
+        "Workflow list",
         "560 × 460",
         "560 × 460",
         "already workflow-popup-width / -height",

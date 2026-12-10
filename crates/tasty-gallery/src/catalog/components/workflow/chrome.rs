@@ -1,4 +1,4 @@
-//! DAG 캔버스의 줌 버튼, 미니맵, 순환 경고, 표시 상세도 안내.
+//! workflow 캔버스의 줌 버튼, 미니맵, 순환 경고, 표시 상세도 안내.
 
 use tasty_dag_layout::Orientation;
 use tasty_icons as icons;
@@ -65,15 +65,15 @@ pub fn paint_cycle_banner(ui: &mut egui::Ui, theme: &Theme, canvas: egui::Rect, 
 /// 빈 상태 예제의 경우.
 #[derive(Clone, Copy)]
 pub enum Empty<'a> {
-    /// 본체 surface — 워크스페이스에 DAG가 없다. 본체 문구(`dag.empty.none*`)를 쓴다.
+    /// 본체 surface — 워크스페이스에 workflow가 없다. 본체 문구(`workflow.empty.none*`)를 쓴다.
     Surface,
-    /// 본체 surface — 지정한 DAG가 사라졌다. 본체 문구(`dag.empty.missing*`)를 쓴다.
+    /// 본체 surface — 지정한 workflow가 사라졌다. 본체 문구(`workflow.empty.missing*`)를 쓴다.
     Missing(&'a str),
-    /// 본체 DAG 목록 popup — 어느 워크스페이스에도 DAG가 없다. 디자인 `DagEmpty variant="popup"`.
+    /// 본체 workflow 목록 popup — 어느 워크스페이스에도 workflow가 없다. 디자인 `WorkflowEmpty variant="popup"`.
     Popup,
-    /// 본체 DAG 목록 popup — 검색어에 맞는 DAG가 없다. 디자인 `DagEmpty variant="search"`.
+    /// 본체 workflow 목록 popup — 검색어에 맞는 workflow가 없다. 디자인 `WorkflowEmpty variant="search"`.
     Search(&'a str),
-    /// 본체 DAG 목록 popup — 검색어 없이 상태 필터·범위가 목록을 비웠다. 디자인 `DagEmpty variant="filtered"`.
+    /// 본체 workflow 목록 popup — 검색어 없이 상태 필터·범위가 목록을 비웠다. 디자인 `WorkflowEmpty variant="filtered"`.
     Filtered,
 }
 
@@ -116,7 +116,7 @@ pub fn paint_empty(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, case: Emp
 
 /// `chrome` 섹션 Spec — 줌 클러스터 + 미니맵.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
-    let graph = super::build_dag();
+    let graph = super::build_workflow();
     let plot = Plot::new(&graph);
     let mut view = GraphView::default();
     view.zoom = 0.8;

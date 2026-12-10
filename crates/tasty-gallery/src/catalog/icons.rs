@@ -86,7 +86,7 @@ const SURFACES: &[Entry] = &[
     (
         AGENT,
         "agent",
-        "agent turn — DAG agent task (Claude / Codex)",
+        "agent turn — workflow agent task (Claude / Codex)",
     ),
     (MARKDOWN, "markdown", "markdown surface / tab"),
     (IMAGE, "image", "image surface / fallback"),

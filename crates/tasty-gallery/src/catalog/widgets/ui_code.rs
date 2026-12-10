@@ -141,7 +141,7 @@ fn raised_card(ui: &mut egui::Ui, theme: &Theme) {
         });
 }
 
-/// DAG 빈 화면 안내처럼 measure-sm 폭에서 줄을 바꾸고 줄마다 가운데에 맞춘 caption.
+/// workflow 빈 화면 안내처럼 measure-sm 폭에서 줄을 바꾸고 줄마다 가운데에 맞춘 caption.
 fn centred_hint(ui: &mut egui::Ui, theme: &Theme) {
     let job = ui_copy_job(
         theme,
