@@ -10,6 +10,9 @@ use tasty_agent::budget::{
 };
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
+mod memory;
+pub use memory::SystemMemory;
+
 /// 이 장비의 메모리를 잰다. 시험은 가짜 값을 넣는다.
 pub trait MemoryProbe: Send + Sync {
     fn read(&self) -> PressureReading;

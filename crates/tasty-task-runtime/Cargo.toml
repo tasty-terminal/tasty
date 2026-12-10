@@ -25,6 +25,10 @@ libc = "0.2"
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 tasty-reaper = { path = "../tasty-reaper" }
 
+# Linux 밖 OS 에서 메모리 압박 보류에 쓸 가용 메모리를 읽는다.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sysinfo = { version = "0.35", default-features = false, features = ["system"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",

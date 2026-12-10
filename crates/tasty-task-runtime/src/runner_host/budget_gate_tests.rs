@@ -256,3 +256,52 @@ fn a_stopped_runner_takes_its_waiting_entries_out_of_the_order() {
     crate::budget::runner_presence(&ctx, 1, false);
     ctx.with_store(|mem| assert_eq!(runner_entries(mem), vec![(EntryState::Waiting, 0)]));
 }
+
+/// 시험이 값을 바꾸는 메모리 측정기.
+struct FakeMemory(std::sync::Mutex<u64>);
+
+impl crate::budget::MemoryProbe for FakeMemory {
+    fn read(&self) -> budget::PressureReading {
+        budget::PressureReading::Measured {
+            available_mib: *self.0.lock().unwrap(),
+            total_mib: 16_000,
+        }
+    }
+}
+
+#[test]
+fn memory_pressure_holds_new_grants_until_the_release_line() {
+    let (_td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(8));
+    let probe = std::sync::Arc::new(FakeMemory(std::sync::Mutex::new(3_000)));
+    ctx.budget.set_probe(probe.clone());
+    let task =
+        ctx.with_store(|mem| create(mem, serde_json::json!({"resources": {"memory": "1Gi"}})));
+    let mut exec = HostExecutor::new(ctx.clone());
+    // 전체 16000 MiB: 진입선 4096, 해제선 6144.
+    assert_eq!(exec.try_acquire_budget(&task), Ok(false));
+    let view = ctx.with_store(|mem| {
+        let ledger = LedgerStore::new(mem, HOST_OWNER).load().unwrap();
+        let snap = ctx.budget.snapshot(1);
+        budget::view(&ledger, &snap.context())
+    });
+    assert_eq!(view.pressure, Some(budget::PressureStatus::Hold));
+    assert_eq!(
+        view.entries[0].reasons,
+        vec![budget::WaitReason::MemoryPressure]
+    );
+    let zero = ctx.with_store(|mem| create(mem, serde_json::json!({})));
+    assert_eq!(
+        exec.try_acquire_budget(&zero),
+        Ok(true),
+        "no demand, no hold"
+    );
+    *probe.0.lock().unwrap() = 5_000;
+    assert_eq!(
+        exec.try_acquire_budget(&task),
+        Ok(false),
+        "above E, below R"
+    );
+    *probe.0.lock().unwrap() = 6_144;
+    assert_eq!(exec.try_acquire_budget(&task), Ok(true));
+}

@@ -6498,6 +6498,7 @@ dependencies = [
  "rand 0.9.4",
  "serde",
  "serde_json",
+ "sysinfo",
  "tasty-agent",
  "tasty-ipc",
  "tasty-latency-control",

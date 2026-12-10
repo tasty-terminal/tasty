@@ -10,9 +10,14 @@ pub(crate) fn budget(settings: &AgentSettings) -> Budget {
     }
 }
 
-/// 러너 스레드와 IPC 가 읽는 예산을 설정 값으로 바꾼다. 이미 승인된 예약은 그대로 둔다.
+/// 러너 스레드와 IPC 가 읽는 예산을 설정 값으로 바꾼다. 이미 승인된 예약은 그대로 둔다. 메모리 압박
+/// 보류를 위해 이 장비의 측정기도 넣는다(시작과 설정 적용마다 같은 값이다).
 pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_settings::Settings) {
-    core.tasks.budget().set_budget(budget(&settings.agent));
+    let rt = core.tasks.budget();
+    rt.set_budget(budget(&settings.agent));
+    rt.set_probe(std::sync::Arc::new(
+        tasty_task_runtime::budget::SystemMemory,
+    ));
 }
 
 #[cfg(test)]
