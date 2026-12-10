@@ -204,6 +204,10 @@ top_right = "top"
 - 파일을 고치면 다시 시작한 뒤 적용된다. debug 빌드의 `tasty debug settings apply` 는 열린 메인 창의 다음 프레임 배치에 바로 들어간다.
 - 동작 규칙: [상단바·하단바](../top-bottom-bars/index.md).
 
+### 설정 창에 없는 키 — 장비 예산
+
+장비 예산(표 `[agent]` 의 `budget_cpu_millicores`·`budget_memory_mib`, 정수, 기본 없음 = 제한 없음)는 설정 창에 항목이 없다. `tasty agent budget-set` 이 설정 창 Save 와 같은 경로로 바꾸고 저장하며, `config.toml` 을 고친 뒤 다시 시작해도 된다. 동작 규칙: [agent runner — 장비 예산](../../dev-guide/agent-runner.md#장비-예산).
+
 ## 인터페이스
 
 - **사용자**: 사이드바 설정 버튼 → 모달, L1/L2 탐색, 편집 → Save/Cancel.
