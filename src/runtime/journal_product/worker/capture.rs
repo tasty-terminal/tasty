@@ -311,10 +311,10 @@ pub(super) fn checkpoint(
         .restore_manifest_bindings()
         .map_err(|error| error.to_string())?
     {
-        let Some(slot) = key.strip_prefix("view:slot-") else {
+        let Some(layout) = crate::runtime::layout_stream::LayoutStream::parse_view_key(&key) else {
             continue;
         };
-        let stream = format!("structure:slot-{slot}");
+        let stream = layout.stream_name();
         if inner.state.streams.get(&stream).is_some_and(|model| {
             model.engine_incarnation > incarnation
                 || (model.engine_incarnation == incarnation && model.engine_retired)

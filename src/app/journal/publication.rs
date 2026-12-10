@@ -1,5 +1,6 @@
 //! Bounded worker completion pump and atomic installation before publication acknowledgement.
 use super::*;
+use crate::runtime::layout_stream::LayoutStream;
 
 impl JournalApplication {
     pub(super) fn poll_initial(
@@ -36,9 +37,7 @@ impl JournalApplication {
                 } => {
                     self.damaged_slots
                         .extend(damage.damaged.keys().filter_map(|stream| {
-                            stream
-                                .strip_prefix("structure:slot-")
-                                .and_then(|slot| slot.parse::<u32>().ok())
+                            LayoutStream::parse(stream).and_then(LayoutStream::slot)
                         }));
                     self.report_load_damage(&damage);
                     self.accept_bootstrap(cut, bootstrap, runtime_epoch, sessions)?;
@@ -183,9 +182,8 @@ impl JournalApplication {
         self.runtime_epoch = Some(runtime_epoch);
         self.known_slots
             .extend(bootstrap.streams.iter().filter_map(|(stream, model)| {
-                stream
-                    .strip_prefix("structure:slot-")
-                    .and_then(|slot| slot.parse::<u32>().ok())
+                LayoutStream::parse(stream)
+                    .and_then(LayoutStream::slot)
                     .map(|slot| (slot, model.engine_retired))
             }));
         let occupied: Vec<_> = sessions
@@ -236,7 +234,7 @@ impl JournalApplication {
             let model = match opening.selection {
                 EngineSelection::Slot { slot, resume: true } => bootstrap
                     .streams
-                    .remove(&format!("structure:slot-{slot}"))
+                    .remove(&LayoutStream::Slot(slot).stream_name())
                     .unwrap_or_default(),
                 _ => tasty_core::JournalModel::default(),
             };
@@ -522,10 +520,7 @@ impl JournalApplication {
                 _ => {}
             }
         }
-        if let Some(slot) = stream
-            .strip_prefix("structure:slot-")
-            .and_then(|slot| slot.parse::<u32>().ok())
-        {
+        if let Some(slot) = LayoutStream::parse(stream).and_then(LayoutStream::slot) {
             let mut retired = predecessor.engine_retired;
             for event in events {
                 match event.event {
@@ -565,10 +560,9 @@ impl JournalApplication {
     ) -> Result<(), String> {
         let opening = self.opening.get_mut(&session.id);
         let stream = match opening.as_ref().map(|opening| &opening.selection) {
-            Some(EngineSelection::Slot { slot, .. }) => Some(format!("structure:slot-{slot}")),
-            Some(EngineSelection::ImportedSlot { source }) => {
-                Some(format!("structure:slot-{}", source.destination_slot))
-            }
+            Some(
+                selection @ (EngineSelection::Slot { .. } | EngineSelection::ImportedSlot { .. }),
+            ) => selection.layout_stream().map(LayoutStream::stream_name),
             Some(EngineSelection::FreshHeadless) => engine_binding
                 .as_ref()
                 .map(|binding| binding.stream.clone()),
@@ -580,10 +574,7 @@ impl JournalApplication {
         let Some(stream) = stream else {
             return Ok(());
         };
-        if let Some(slot) = stream
-            .strip_prefix("structure:slot-")
-            .and_then(|slot| slot.parse::<u32>().ok())
-        {
+        if let Some(slot) = LayoutStream::parse(&stream).and_then(LayoutStream::slot) {
             self.known_slots.entry(slot).or_insert(false);
         }
         let Some(events) = batch.streams.get(&stream) else {

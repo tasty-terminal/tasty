@@ -1,4 +1,5 @@
 //! Persistent stream selection is explicit. Runtime IDs, focus and file age never choose a journal.
+use crate::runtime::layout_stream::LayoutStream;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -12,6 +13,17 @@ pub(crate) enum EngineSelection {
     ImportedSlot {
         source: crate::runtime::journal_payload::import::SourceImport,
     },
+}
+
+impl EngineSelection {
+    /// 이 선택이 여는 영속 레이아웃. headless는 그때 발급한 stream을 쓰므로 `None`이다.
+    pub(crate) fn layout_stream(&self) -> Option<LayoutStream> {
+        match self {
+            Self::Slot { slot, .. } => Some(LayoutStream::Slot(*slot)),
+            Self::ImportedSlot { source } => Some(LayoutStream::Slot(source.destination_slot)),
+            Self::FreshHeadless => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

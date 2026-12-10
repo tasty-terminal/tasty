@@ -10,13 +10,10 @@ pub(super) fn rebase(
         .restore_manifest_bindings()
         .map_err(|e| e.to_string())?
     {
-        let Some(slot) = key
-            .strip_prefix("view:slot-")
-            .and_then(|s| s.parse::<u32>().ok())
-        else {
+        let Some(layout) = crate::runtime::layout_stream::LayoutStream::parse_view_key(&key) else {
             continue;
         };
-        let stream = format!("structure:slot-{slot}");
+        let stream = layout.stream_name();
         let Some(current) = models.streams.get(&stream) else {
             continue;
         };

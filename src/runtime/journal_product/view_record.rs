@@ -1,6 +1,7 @@
 //! View selection is a binding-scoped source in the journal restore manifest, separate from domain events.
 use super::EngineBinding;
 use crate::core::layout_persistence::import::ImportedView;
+use crate::runtime::layout_stream::LayoutStream;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -13,13 +14,12 @@ pub(crate) struct StoredView {
 }
 
 fn path(home: &Path, binding: &EngineBinding) -> Result<Option<PathBuf>, String> {
-    let Some(slot) = binding.stream.strip_prefix("structure:slot-") else {
+    let Some(layout) = LayoutStream::parse(&binding.stream) else {
         return Ok(None);
     };
-    let slot = slot.parse::<u32>().map_err(|error| error.to_string())?;
     Ok(Some(
         home.join("structure/views")
-            .join(format!("slot-{slot}"))
+            .join(layout.view_folder())
             .join(format!("incarnation-{}.json", binding.incarnation)),
     ))
 }
@@ -304,11 +304,7 @@ pub(super) fn check_manifest(
 }
 
 fn slot(binding: &EngineBinding) -> Result<Option<u32>, String> {
-    binding
-        .stream
-        .strip_prefix("structure:slot-")
-        .map(|slot| slot.parse::<u32>().map_err(|error| error.to_string()))
-        .transpose()
+    Ok(LayoutStream::parse(&binding.stream).and_then(LayoutStream::slot))
 }
 
 #[cfg(feature = "gui")]
@@ -342,11 +338,7 @@ fn validate(saved: StoredView, binding: &EngineBinding) -> Result<Option<Importe
     Ok(Some(saved.selection))
 }
 pub(super) fn restore_key(binding: &EngineBinding) -> Result<Option<String>, String> {
-    let Some(slot) = binding.stream.strip_prefix("structure:slot-") else {
-        return Ok(None);
-    };
-    let slot = slot.parse::<u32>().map_err(|error| error.to_string())?;
-    Ok(Some(format!("view:slot-{slot}")))
+    Ok(LayoutStream::parse(&binding.stream).map(LayoutStream::view_key))
 }
 
 #[cfg(feature = "gui")]

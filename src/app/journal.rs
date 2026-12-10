@@ -427,9 +427,10 @@ impl JournalApplication {
     /// 적재하지 못한 범위를 경고로 남긴다. 손상된 stream마다, 건너뛴 snapshot은 한 번.
     fn report_load_damage(&mut self, damage: &crate::runtime::journal::LoadReport) {
         for (stream, cause) in &damage.damaged {
-            let name = stream
-                .strip_prefix("structure:slot-")
-                .unwrap_or(stream.as_str());
+            let slot = crate::runtime::layout_stream::LayoutStream::parse(stream)
+                .and_then(crate::runtime::layout_stream::LayoutStream::slot)
+                .map(|slot| slot.to_string());
+            let name = slot.as_deref().unwrap_or(stream.as_str());
             self.notices.push(notices::RecoveryNotice::warning(
                 None,
                 crate::i18n::t("recovery.damaged_stream_title").to_owned(),

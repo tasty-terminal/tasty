@@ -2,6 +2,7 @@ use super::*;
 use crate::runtime::journal_product::{
     BindingIssue, BoundEngine, EngineBinding, EngineSelection, StreamCommand,
 };
+use crate::runtime::layout_stream::LayoutStream;
 use tasty_core::{StructuralCommand, StructureModels};
 use tasty_event_store::{CommandKey, CommandLookup};
 
@@ -41,20 +42,18 @@ fn open(
     executor
         .with_state(|_| ())
         .map_err(|error| error.to_string())?;
-    let target = match &selection {
-        EngineSelection::Slot { slot, .. } => Some(*slot),
-        EngineSelection::ImportedSlot { source } => Some(source.destination_slot),
-        EngineSelection::FreshHeadless => None,
-    };
-    if let Some(slot) = target
+    if let Some(layout) = selection.layout_stream()
         && let Some(cause) = executor
             .decider()
             .report()
             .damaged
-            .get(&format!("structure:slot-{slot}"))
+            .get(&layout.stream_name())
     {
         // 이어 쓰면 읽지 못한 원본 기록 위에 새 기록이 쌓인다. 앱은 이 슬롯을 고르지 않는다.
-        return Err(format!("layout slot {slot} has damaged records: {cause}"));
+        return Err(format!(
+            "layout {} has damaged records: {cause}",
+            layout.stream_name()
+        ));
     }
     let digest = serde_json::to_vec(&(&selection, &normal_category_name, surface_floor))
         .map_err(|error| error.to_string())?;
@@ -95,19 +94,9 @@ fn open(
         }
         // Existing stream resume/recovery remains possible under pressure. Fresh structure
         // (including legacy import) is new admission; same-key results were returned above.
-        let fresh = match &selection {
-            EngineSelection::Slot { slot, resume } => {
-                !*resume
-                    || !inner
-                        .state
-                        .streams
-                        .contains_key(&format!("structure:slot-{slot}"))
-            }
-            EngineSelection::ImportedSlot { source } => !inner
-                .state
-                .streams
-                .contains_key(&format!("structure:slot-{}", source.destination_slot)),
-            EngineSelection::FreshHeadless => true,
+        let fresh = match (&selection, selection.layout_stream()) {
+            (EngineSelection::Slot { resume: false, .. }, _) | (_, None) => true,
+            (_, Some(layout)) => !inner.state.streams.contains_key(&layout.stream_name()),
         };
         if fresh {
             inner
@@ -144,12 +133,12 @@ fn open(
             import_issues = import_legacy(executor, home, *slot)?;
             inner = executor.inner.lock().map_err(|error| error.to_string())?;
         }
-        let (stream, reset) = match &selection {
-            EngineSelection::Slot { slot, resume } => (format!("structure:slot-{slot}"), !*resume),
-            EngineSelection::ImportedSlot { source } => {
-                (format!("structure:slot-{}", source.destination_slot), false)
+        let (stream, reset) = match (&selection, selection.layout_stream()) {
+            (EngineSelection::Slot { resume, .. }, Some(layout)) => {
+                (layout.stream_name(), !*resume)
             }
-            EngineSelection::FreshHeadless => {
+            (_, Some(layout)) => (layout.stream_name(), false),
+            (_, None) => {
                 let reserved = inner
                     .store
                     .reserve_ids(epoch, "engine", 1, u64::MAX)
@@ -293,7 +282,7 @@ fn import_legacy(
     slot: u32,
 ) -> Result<Vec<BindingIssue>, String> {
     let mut inner = executor.inner.lock().map_err(|error| error.to_string())?;
-    let stream = format!("structure:slot-{slot}");
+    let stream = LayoutStream::Slot(slot).stream_name();
     if inner
         .state
         .streams
@@ -360,10 +349,7 @@ fn imported_view(
     store: &tasty_event_store::EventStore,
     stream: &str,
 ) -> Result<Option<crate::core::layout_persistence::import::ImportedView>, String> {
-    let Some(slot) = stream
-        .strip_prefix("structure:slot-")
-        .and_then(|slot| slot.parse::<u32>().ok())
-    else {
+    let Some(slot) = LayoutStream::parse(stream).and_then(LayoutStream::slot) else {
         return Ok(None);
     };
     let key = CommandKey {
@@ -402,10 +388,7 @@ pub(super) fn retire(
             return Err("retirement belongs to another journal runtime".into());
         }
     }
-    let slot = binding
-        .stream
-        .strip_prefix("structure:slot-")
-        .and_then(|slot| slot.parse::<u32>().ok());
+    let slot = LayoutStream::parse(&binding.stream).and_then(LayoutStream::slot);
     let digest = serde_json::to_vec(&binding).map_err(|error| error.to_string())?;
     let executed = executor
         .execute(&ExecuteRequest {
@@ -467,14 +450,12 @@ pub(super) fn publication_predecessor(models: &StructureModels, work: &Work) -> 
         | Work::PreparationUncertain { lease, .. } => vec![lease.stream.clone()],
         #[cfg(feature = "gui")]
         Work::ForwardFinished { lease, .. } => vec![lease.stream.clone()],
-        Work::OpenEngine { selection, .. } => match selection {
-            EngineSelection::Slot { slot, .. } => vec![format!("structure:slot-{slot}")],
-            EngineSelection::ImportedSlot { source } => {
-                vec![format!("structure:slot-{}", source.destination_slot)]
-            }
-            // The persistent allocator issues a previously unused stream.
-            EngineSelection::FreshHeadless => Vec::new(),
-        },
+        // The persistent allocator issues a previously unused stream for a fresh headless engine.
+        Work::OpenEngine { selection, .. } => selection
+            .layout_stream()
+            .map(LayoutStream::stream_name)
+            .into_iter()
+            .collect(),
         _ => Vec::new(),
     };
     StructureModels {

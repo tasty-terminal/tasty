@@ -163,7 +163,7 @@ pub(crate) fn import(
         stream.clone(),
     )?;
     let journal_id = destination.journal_id().to_owned();
-    let restore_key = format!("view:slot-{}", request.slot);
+    let restore_key = crate::runtime::layout_stream::LayoutStream::Slot(request.slot).view_key();
     let result = destination.commit_with_restore_checkpoint(&commit, |batch| {
         journal::apply_all(&mut models, batch)
             .map_err(|error| StoreError::Corrupt(error.to_string()))?;
