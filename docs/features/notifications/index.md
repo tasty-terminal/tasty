@@ -44,6 +44,10 @@ Tasty 자체가 남기는 호스트 알림(저장소 초기화 실패, headless 
 표시는 서로 다른 저장소이며, 사이드바 배지는 읽지 않은 알림 수가 아니라 주의 표시가 있는
 surface 수(`attention_count`)를 보여준다. 자세한 규칙은 [surface-highlight](../surface-highlight/index.md)를 따른다.
 
+### 플러그인 알림
+
+호스트는 플러그인의 기동·연결 실패, 자동 비활성화, 예약 id 거부와, 플러그인을 실행하는 시점의 설정 맞춤([실행 시점 맞춤](../../dev-guide/plugin-development.md#실행-시점-맞춤))이 값을 바꾼 것·관계 규칙 어긋남을 알림으로 남긴다. 제목은 플러그인 id 를 싣고, 설정 경고는 기동 한 번에 종류마다 한 건인 `warning` 이다. 이 알림은 아래 작업 스레드 대기열을 거치지 않고 `NotificationMerge::Separate` 와 같이 `add_separate`(값을 바꾼 경고는 IPC 본문을 따로 두는 `add_separate_with_ipc_body`)로 넣으므로 그 대기열의 상한·10초 억제가 없고, 받을 workspace 가 생길 때까지(부팅 중이면 첫 윈도우 뒤) 기다린다. GUI 에서는 포커스 윈도우(없으면 첫 윈도우)의 첫 workspace 가 받는다. 한 기동에서 두 설정 경고가 함께 생기면 값을 바꾼 경고가 목록에서 관계 규칙 경고 위에 온다. 값을 바꾼 경고의 전 값·새 값은 알림 패널에만 보이고, `notification.list` 응답과 `notification.created` 이벤트의 `body` 는 빈 문자열이다(플러그인 설정 읽기가 자기 것만 허용하는 것과 같은 범위).
+
 ### 작업 스레드의 시스템 알림
 
 사용자 입력에서 시작하지 않은 작업(웹훅 리스너 시작, 자동 훅·웹훅 실행 실패, [Lua 자동실행](../lua-hooks/index.md#실행-결과-전달)의 실패·차단·억제 등)은 `src/system_notice.rs`의 대기열에 알림을 남긴다. GUI는 메인 루프의 `about_to_wait`에서, headless는 루프 회차마다 시스템 출처 알림으로 저장한다. surface를 지정한 알림(surface 훅)은 그 surface가 속한 workspace와 surface가 받는다. 나머지와 surface가 이미 사라진 알림은 GUI에서는 포커스 윈도우(없으면 첫 윈도우)의 활성 workspace, headless에서는 활성 workspace가 `surface_id: 0`으로 받는다. 받을 윈도우·workspace가 아직 없으면 대기열에 그대로 두므로, 부팅 중에 생긴 경고는 첫 윈도우가 등록된 뒤 저장된다.

@@ -648,6 +648,7 @@ form-control 폭: `field-width-{xs,color,md,range,lg}` = 90/110/160/180/200 (디
 | `RelationRow` 의 줄 | `plugin_setting_row` → `SettingsRow::show_with_lines` | `page_rows` | 규칙 문장 `accent-danger-raised`, 창 밖 줄 `text-secondary` |
 | `Mark` | `plugin_rules::paint_mark`(L1·L2) | `l1_band`·`l2_sidebar` | `icon-size-xs`, 선택된 L2 위는 `accent-danger-on-active` |
 | 푸터 `role="alert"` | `plugin_rules::draw_footer_notice` | `footer` | Cancel 왼쪽, Show ghost sm |
+| `plugin-settings-rules-notifications`(`RelationNoticeSpec`) | `plugin_settings_notice::PluginSettingsNotices` → `plugin_failure_notice::post_plugin_notice`(기존 알림 항목) | 없음 | 새 형상 없음. warning 레벨, 문구 키 5개(`plugin_notice.settings_changed_title`·`_body`·`_item`, `plugin_notice.settings_mismatch_title`·`_body`) |
 
 <a id="banner-banner-02--galleryoverlaysjsx-banner-section"></a>
 
