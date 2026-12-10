@@ -82,12 +82,11 @@ impl Connection {
         let line = serde_json::to_string(&auth)?;
         tasty_plugin_protocol::write_line(&mut self.writer, &line)?;
 
-        self.writer.set_read_timeout(Some(AUTH_ACK_TIMEOUT))?;
-        // reader 쪽도 같은 stream이므로 read_timeout이 공유된다.
+        self.set_read_timeout(AUTH_ACK_TIMEOUT)?;
         let mut ack_line = String::new();
         let read_result = self.reader.read_line(&mut ack_line);
         // 정상 루프 timeout으로 복구.
-        self.writer.set_read_timeout(Some(RUN_READ_TIMEOUT))?;
+        self.set_read_timeout(RUN_READ_TIMEOUT)?;
         match read_result {
             Ok(0) => Err(PluginError::HandshakeTimeout),
             Ok(_) => {
@@ -112,6 +111,13 @@ impl Connection {
             }
             Err(e) => Err(PluginError::Io(e)),
         }
+    }
+
+    /// 읽기 timeout을 읽는 쪽 핸들에 건다. writer는 같은 연결을 복제한 다른 핸들이고, Windows에서는
+    /// 복제한 핸들 사이에 읽기 timeout이 공유되지 않는다(writer에 걸면 reader의 읽기는 timeout 없이 막힌다).
+    fn set_read_timeout(&self, timeout: Duration) -> Result<()> {
+        self.reader.get_ref().set_read_timeout(Some(timeout))?;
+        Ok(())
     }
 
     /// [`connect`](Self::connect) + [`authenticate`](Self::authenticate) 조합.
@@ -151,10 +157,10 @@ impl Connection {
         };
         let line = serde_json::to_string(&auth)?;
         tasty_plugin_protocol::write_line(&mut self.writer, &line)?;
-        self.writer.set_read_timeout(Some(timeout))?;
+        self.set_read_timeout(timeout)?;
         let mut ack_line = String::new();
         let read_result = self.reader.read_line(&mut ack_line);
-        self.writer.set_read_timeout(Some(RUN_READ_TIMEOUT))?;
+        self.set_read_timeout(RUN_READ_TIMEOUT)?;
         match read_result {
             Ok(0) => Err(PluginError::HandshakeTimeout),
             Ok(_) => {

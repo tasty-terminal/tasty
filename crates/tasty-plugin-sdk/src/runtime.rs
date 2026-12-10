@@ -145,9 +145,9 @@ fn run_with_env<P: Plugin>(
     let host = host.with_self_invoke(req_tx.clone());
     let worker_writer = writer.clone();
     let worker_host = host.clone();
-    // worker 가 초기화 끝을 알리지 못했다는 표지. worker 는 연결도 닫지만, 다른 스레드가 연 소켓을
-    // 닫아도 이 스레드의 읽기가 EOF·오류로 깨어나는지는 OS 마다 다르다(Windows CI 에서는 읽기 시간
-    // 초과만 이어졌다). 그래서 수신 루프는 이 표지를 직접 보고 빠진다.
+    // worker 가 초기화 끝을 알리지 못했다는 표지. worker 는 연결도 닫지만, 다른 핸들로 연결을 닫아도
+    // 이 스레드의 읽기가 EOF·오류로 깨어나는지는 OS 마다 다르다(Windows 에서는 막힌 읽기가 깨어나지
+    // 않았다). 그래서 수신 루프는 읽기 timeout 마다 이 표지를 직접 보고 빠진다.
     let start_not_reported = Arc::new(AtomicBool::new(false));
     let worker_start_not_reported = start_not_reported.clone();
     let worker_handle = std::thread::Builder::new()
