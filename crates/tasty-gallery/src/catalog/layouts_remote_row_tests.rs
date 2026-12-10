@@ -129,6 +129,12 @@ fn a_missing_remote_workspace_is_drawn_closed_never_failed() {
             .all(|t| *t == tx("remote.row.popup.closed_title")),
         "{titles:?}"
     );
+    assert!(
+        last.texts
+            .iter()
+            .any(|t| t.text == tx("remote.row.menu.close_local")),
+        "the closed specimen over the last screen draws Close locally"
+    );
 }
 
 /// 시안 view `remote-row-marks-closed`는 closed 두 행을 비활성·활성 사이드바 행으로 그린다. 레일은 없다.
@@ -169,4 +175,53 @@ fn the_bare_spec_draws_the_user_s_disconnect_before_a_screen() {
         titles_of(&bare.texts, &tx("remote.row.popup.user_body_stay")),
         [tx("remote.row.popup.user_title")]
     );
+}
+
+/// 팝업 버튼을 그린 글자로 잰다: 모든 언어에서 종류·형상마다 기대한 문구가 한 번 그려지고, 그 잉크가
+/// disabled ink 인지로 켜짐을 본다. closed 는 형상과 관계없이 행 메뉴의 Close locally 이고 켜져 있다.
+/// 나머지 종류의 문구와 켜짐은 closed 버튼을 바꾸기 전과 같다.
+#[test]
+fn every_language_draws_close_locally_enabled_only_for_a_closed_row() {
+    let theme = crate::host_shell::latte_theme();
+    let disabled_ink = theme.button_disabled_fg().to_egui();
+    let connect = |shape: bool| {
+        if shape {
+            "child_graph.reconnect"
+        } else {
+            "remote.row.popup.connect"
+        }
+    };
+    let trying = |shape: bool| {
+        if shape {
+            "child_graph.reconnecting"
+        } else {
+            "remote.row.popup.connecting"
+        }
+    };
+    for lang in langs() {
+        for shape in [false, true] {
+            for (kind, key, enabled) in [
+                (K::Connecting, trying(shape), false),
+                (K::Reconnecting, trying(shape), false),
+                (K::Idle, connect(shape), true),
+                (K::Failed, connect(shape), true),
+                (K::GaveUp, connect(shape), true),
+                (K::User, connect(shape), true),
+                (K::Server, connect(shape), true),
+                (K::Held, connect(shape), true),
+                (K::Closed, "remote.row.menu.close_local", true),
+            ] {
+                let label = t_lang(lang, key);
+                let painted =
+                    paint(|ui| popup_content(ui, &theme, Pop::new(kind, shape).lang(lang)));
+                let buttons: Vec<_> = painted.texts.iter().filter(|t| t.text == label).collect();
+                assert_eq!(buttons.len(), 1, "{lang} {kind:?} shape={shape} {key}");
+                assert_eq!(
+                    buttons[0].color != disabled_ink,
+                    enabled,
+                    "{lang} {kind:?} shape={shape} {key}"
+                );
+            }
+        }
+    }
 }

@@ -354,7 +354,7 @@ move-surface 는 **source/target 이 같은 mirror workspace 안에 있을 때�
 - **원격 닫기 확인**(`src/adapters/ui/popup/confirm_close_remote.rs`): Window 범위, scrim 가운데, 폭 `info-modal-width`(440)다. 경고 글리프와 제목(행 이름), 본문(프로필), Cancel(기본 포커스)과 위험 버튼을 그린다. Esc·Cancel 은 닫기만 하고 아무것도 보내지 않으며, 바깥 클릭으로는 닫히지 않는다. 콘텐츠는 갤러리와 같은 `tasty_ui_widgets::close_remote_confirm`이다.
 - 사용자가 보낸 구조 요청이 저장된 원격 행을 비우면(workspace 닫기, 또는 지우는 surface가 그 workspace의 전부인 탭·pane·surface 닫기) dispatch가 요청을 보내지 않고 같은 확인을 연다(`workspace_close::saved_row_close`). 마지막 탭·pane 닫기에서 열리면 본문 앞에 `remote.row.close_remote.last` 한 줄을 더한다. 확인하면 담아 둔 요청을 이 팝업 출처(`UserSource::Menu("confirm_close_remote")`)로 다시 보내고, dispatch는 그 출처를 다시 묻지 않는다. 에이전트 요청(IPC `workspace.close` 등)은 묻지 않고 서버로 보낸다.
 - 명령 팔레트·단축키의 서피스 닫기는 mirror 구조 요청(`Intent::ForwardMirror`의 `CloseSurface`)을 바로 보낸다. 그 surface가 저장된 원격 행의 마지막이면 dispatch가 같은 확인을 연다(`workspace_close::forwarded_saved_row_close`). 확인하면 같은 요청을 같은 로컬 포커스 후보와 함께 다시 보낸다. 이 경로의 탭·pane 닫기는 그 부모의 마지막이면 서버가 적용하지 않으므로 묻지 않는다.
-- 다른 곳(다른 client, 원격 Tasty)에서 원격 workspace가 닫히면 행은 남고 안내로 이유를 보인다. 메뉴와 연결 팝업의 Reconnect는 비활성이다.
+- 다른 곳(다른 client, 원격 Tasty)에서 원격 workspace가 닫히면 행은 남고 안내로 이유를 보인다. 메뉴의 Connect·Reconnect는 비활성이고, 연결 팝업의 버튼은 켜진 Close locally다(아래 "연결 팝업").
 
 ### 서버(피점유)측 비-holder 구조 변경 차단
 
@@ -396,11 +396,11 @@ move-surface 는 **source/target 이 같은 mirror workspace 안에 있을 때�
   - 원격이 끊음은 이번 실행에서 원격 Tasty 가 그 행을 강제로 끊은 경우다. 제목은 사용자가 끊음과 같은 Disconnected 이고 본문은 `remote.row.popup.server_body` 다. 보류는 그 행이 끊긴 것이 아니라 같은 원격 workspace 의 강제 끊김 표지로 막힌 경우다. 본문은 `remote.row.popup.held_body` 이고 제목은 마지막 화면 위면 Disconnected, 빈 workspace 면 Not connected 다. 원격이 끊은 행이나 보류된 행을 사용자가 직접 끊으면 사용자가 끊음 문구로 보인다. 첫 연결 중이거나 아직 붙지 않은 행(빈 workspace)을 사용자가 끊어도 같다. 빈 workspace 모양 그대로 제목 Disconnected, 본문 `remote.row.popup.user_body_stay`, 연결 버튼이 보이고, 사이드바 상태어는 disconnected 다(IPC `remote_state` 는 `not_connected`).
   - 원격이 끊은 행이라는 기억은 실행 중에만 있고 저장하지 않는다. 다시 시작하면 저장된 강제 끊김 표지만 남아, 그 대상의 행은 모두 보류(Not connected, `held_body`, Connect)로 보인다. 막힘과 자동 연결 여부는 이 갈래와 상관없이 위 강제 끊기 규칙을 따른다.
   - 필드는 attach 프로필과 원격 workspace 다. 원격 workspace 는 번호로 보인다. 원격 이름은 저장하지 않는다.
-  - 버튼은 Connect·Reconnect 이고 `Intent::SavedRow{Connect}` 를 팝업 출처로 보낸다. 시도 중이면 spinner 와 Connecting·Reconnecting 문구로 끈다. 다른 곳에서 닫힌 행은 Reconnect 를 끈 채 그린다.
+  - 버튼은 Connect·Reconnect 이고 `Intent::SavedRow{Connect}` 를 팝업 출처로 보낸다. 시도 중이면 spinner 와 Connecting·Reconnecting 문구로 끈다. 다른 곳에서 닫힌 행은 형상 유무와 관계없이 그 자리에 켜진 Close locally(`remote.row.menu.close_local`, 행 메뉴와 같은 문구)를 그리고, 누르면 그 행 ID로 `Intent::SavedRow{CloseLocally}` 를 보낸다(`remote_row_popup_action`). 행 메뉴의 Close locally와 같아 확인 없이 행을 이 Tasty에서 없애며, 연결이나 원격 닫기를 시작하지 않는다.
 - **사이드바 카드**: 카드의 원격 줄은 상태어(`remote.row.state.*` 등)를 붙이고 연결되지 않은 동안 원격 색을 뺀다. 연결되지 않은 행은 바쁨 수를 세지 않고, 시도 중이면 시도를 시작한 시각부터 로딩 표시를 그린다. 연결 실패 안내는 카드 툴팁에 프로필 → 원격 workspace 와 이유로 보인다.
 - **상태바**: 연결 끊김 행은 재연결 중처럼 원격 색을 빼고 `status_bar.remote_disconnected` 상태어를 붙인다.
 - **거절 안내**: 배너는 없다. 팝업과 카드가 같은 이유를 보인다.
-- **다른 곳에서 닫힌 행**: 이번 실행에서 원격 workspace 가 없다고 확인된 행이다. 연결돼 있던 동안 다른 곳에서 닫혀 재연결이 `remote_workspace_missing` 으로 끝난 행과, 첫 연결이 같은 이유로 끝난 행이 모두 해당하며 형상 유무와 상관없다. 다시 활성화해도 자동으로 연결하지 않고, 팝업은 다른 곳에서 닫힘 갈래로 버튼을 끄며 메뉴의 Connect·Reconnect 도 끈다(`row_closed_elsewhere`). 그 행을 쓰는 요청은 연결을 시도하지 않고 바로 `remote_workspace_missing` 으로 거절한다. 이 표지는 메모리에만 있고 저장하지 않는다. 다시 시작하면 그 행은 아직 붙지 않은 행이고 Connect 가 켜진다.
+- **다른 곳에서 닫힌 행**: 이번 실행에서 원격 workspace 가 없다고 확인된 행이다. 연결돼 있던 동안 다른 곳에서 닫혀 재연결이 `remote_workspace_missing` 으로 끝난 행과, 첫 연결이 같은 이유로 끝난 행이 모두 해당하며 형상 유무와 상관없다. 다시 활성화해도 자동으로 연결하지 않고, 팝업은 다른 곳에서 닫힘 갈래로 버튼을 Close locally 로 바꾸고 메뉴의 Connect·Reconnect 는 끈다(`row_closed_elsewhere`). 그 행을 쓰는 요청은 연결을 시도하지 않고 바로 `remote_workspace_missing` 으로 거절한다. 이 표지는 메모리에만 있고 저장하지 않는다. 다시 시작하면 그 행은 아직 붙지 않은 행이고 Connect 가 켜진다.
 
 ### 저장된 원격 행을 쓰는 요청
 

@@ -42,7 +42,7 @@ pub fn section() -> Section {
                 id: "remote-row-popup-on-the-bare-workspace",
                 title: "Not connected yet — the bare workspace and its connection popup",
                 when: Some(
-                    "after a restart the row has no tabs · the popup is the only place that says how it stands · Workspace-scope, never takes focus, no close button",
+                    "after a restart the row has no tabs · the popup is the only place that says how it stands · Workspace-scope, never takes focus, no × to dismiss it · when the remote workspace is gone its one button is Close locally",
                 ),
                 draw: draw_bare,
             },
@@ -50,7 +50,7 @@ pub fn section() -> Section {
                 id: "remote-row-popup-over-the-last-screen",
                 title: "Dropped while running — the last screen under a scrim, the same popup",
                 when: Some(
-                    "only a row connected in this run keeps its last screen · the scrim takes the pointer (R-58 Q1) · closed elsewhere keeps the row with Reconnect disabled",
+                    "only a row connected in this run keeps its last screen · the scrim takes the pointer (R-58 Q1) · closed elsewhere keeps the row, and its popup button is Close locally",
                 ),
                 draw: draw_last_screen,
             },
@@ -294,7 +294,7 @@ fn labelled(ui: &mut egui::Ui, theme: &Theme, label: &str, add: impl FnOnce(&mut
 fn reason_specimen(reason: RemoteRowReason) -> (String, Pop) {
     if reason == RemoteRowReason::WorkspaceMissing {
         return (
-            format!("reason: {reason:?} → closed · Connect disabled"),
+            format!("reason: {reason:?} → closed · Close locally"),
             Pop::new(RemoteRowPopupKind::Closed, false),
         );
     }
@@ -456,11 +456,11 @@ fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "action",
-                "one primary sm button, right: Connect · while trying: disabled, Spinner 12, Connecting…",
+                "one primary sm button, right: Connect · while trying: disabled, Spinner 12, Connecting… · closed: Close locally, enabled",
             ),
             (
                 "close",
-                "not in the popup — Close locally is in the row menu",
+                "Close locally is in the row menu in every state · in the popup only when the remote workspace is gone (closed), as its one button, where Connect or Reconnect would be · never beside Connect or Reconnect",
             ),
             (
                 "focus",
@@ -496,7 +496,7 @@ fn draw_bare(ui: &mut egui::Ui, theme: &Theme) {
     dont(
         ui,
         theme,
-        "Don't put Close locally beside Connect. The popup is about the connection; a removal next to the main button turns a missed click into a lost row.",
+        "Don't put Close locally beside Connect. The popup is about the connection; a removal next to the main button turns a missed click into a lost row. Only when the remote workspace is gone does Close locally take the button's place, alone, because there is nothing left to connect to.",
     );
 }
 
@@ -522,7 +522,7 @@ fn draw_last_screen(ui: &mut egui::Ui, theme: &Theme) {
                 Pop::new(K::Held, true),
             ),
             (
-                "closed — the remote workspace is gone: another client or the remote Tasty closed it, or a Reconnect found it missing · Reconnect disabled",
+                "closed — the remote workspace is gone: another client or the remote Tasty closed it, or a Reconnect found it missing · Close locally",
                 Pop::new(K::Closed, true),
             ),
         ] {
@@ -593,7 +593,7 @@ fn draw_last_screen(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "closed elsewhere",
-                "warning glyph · remote.row.popup.closed_title · body remote.row.reason.workspace_missing · Reconnect disabled, not hidden",
+                "warning glyph · remote.row.popup.closed_title · body remote.row.reason.workspace_missing · the button is Close locally (remote.row.menu.close_local), enabled, in Reconnect's place, no Spinner · pressing it removes this saved row from this Tasty, the row menu's Close locally: no confirmation, no Reconnect, nothing sent to the remote, other rows and profiles stay",
             ),
             (
                 "reconnect time 0",
@@ -861,7 +861,7 @@ fn draw_marks(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "remote workspace closed",
-                "the workspace_missing reason on the row's own state: disconnected when it had a screen in this run, not connected when it had none · the same reason mark and tooltip as any reason, no word of its own · Connect or Reconnect is disabled in the popup and the row menu, not here · in this run only",
+                "the workspace_missing reason on the row's own state: disconnected when it had a screen in this run, not connected when it had none · the same reason mark and tooltip as any reason, no word of its own · the popup's one button is Close locally, enabled, in place of Connect or Reconnect · the row menu keeps Connect or Reconnect disabled · neither is here · in this run only",
             ),
             (
                 "row order",

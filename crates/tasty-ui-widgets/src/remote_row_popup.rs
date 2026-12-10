@@ -8,7 +8,9 @@ use tasty_type_geometry::length::LogicalPx;
 use crate::button::{Button, ButtonVariant};
 use crate::control::ControlSize;
 use crate::icon_button::IconPainter;
-use crate::remote_row_menu::{REMOTE_ROW_CONNECT_KEY, REMOTE_ROW_RECONNECT_KEY, RemoteRowState};
+use crate::remote_row_menu::{
+    REMOTE_ROW_CLOSE_LOCAL_KEY, REMOTE_ROW_CONNECT_KEY, REMOTE_ROW_RECONNECT_KEY, RemoteRowState,
+};
 
 /// 팝업 폭. 디자인 `RemoteConnectionPopup`의 `--tasty-size-360`이며 역할 토큰이 없다. 배율 전 값이다.
 pub const REMOTE_ROW_POPUP_WIDTH: LogicalPx = crate::tokens::SIZE_360;
@@ -34,7 +36,8 @@ pub enum RemoteRowPopupKind {
     /// 연결을 잃었으므로 제목이 사용자 끊음과 같다.
     Held,
     /// 이번 실행에서 원격 workspace 가 없다고 확인됐다(연결된 동안 다른 곳에서 닫혔거나 첫 연결이
-    /// workspace_not_found 로 끝났다). 같은 workspace 로 다시 붙을 수 없어 버튼은 숨기지 않고 끈다.
+    /// workspace_not_found 로 끝났다). 같은 workspace 로 다시 붙을 수 없으므로 버튼은 형상 유무와
+    /// 관계없이 켜진 Close locally(행 메뉴의 로컬 닫기와 같은 문구·동작)다.
     Closed,
 }
 
@@ -107,6 +110,7 @@ pub struct RemoteRowPopupCopy {
 pub const REMOTE_ROW_USER_BODY_STAY: &str = "remote.row.popup.user_body_stay";
 
 /// 종류와 형상 유무로 문구를 고른다. 형상이 있었던 행은 Reconnect·Reconnecting… 을 쓴다.
+/// closed 는 형상과 관계없이 Close locally 다.
 pub fn remote_row_popup_copy(
     kind: RemoteRowPopupKind,
     shape: bool,
@@ -142,11 +146,12 @@ pub fn remote_row_popup_copy(
         K::Closed => (Some("remote.row.popup.closed_title"), B::Reason),
     };
     let trying = matches!(kind, K::Connecting | K::Reconnecting);
-    let button = match (trying, shape) {
-        (true, true) => "child_graph.reconnecting",
-        (true, false) => "remote.row.popup.connecting",
-        (false, true) => REMOTE_ROW_RECONNECT_KEY,
-        (false, false) => REMOTE_ROW_CONNECT_KEY,
+    let button = match (kind, trying, shape) {
+        (K::Closed, _, _) => REMOTE_ROW_CLOSE_LOCAL_KEY,
+        (_, true, true) => "child_graph.reconnecting",
+        (_, true, false) => "remote.row.popup.connecting",
+        (_, false, true) => REMOTE_ROW_RECONNECT_KEY,
+        (_, false, false) => REMOTE_ROW_CONNECT_KEY,
     };
     RemoteRowPopupCopy {
         title,
@@ -154,7 +159,7 @@ pub fn remote_row_popup_copy(
         button,
         warn: matches!(kind, K::Failed | K::GaveUp | K::Closed),
         trying,
-        enabled: !trying && kind != K::Closed,
+        enabled: !trying,
     }
 }
 
@@ -394,13 +399,13 @@ mod tests {
     use super::*;
     use RemoteRowPopupKind as K;
 
-    /// 시도 중에는 버튼을 끄고 Spinner 를 둔다. 다른 곳에서 닫힌 행도 버튼을 끈다.
+    /// 시도 중에만 버튼을 끄고 Spinner 를 둔다. 다른 곳에서 닫힌 행의 Close locally 는 켜져 있다.
     #[test]
-    fn the_button_is_off_while_trying_and_for_a_row_closed_elsewhere() {
+    fn the_button_is_off_only_while_trying() {
         for (kind, enabled) in [
             (K::Connecting, false),
             (K::Reconnecting, false),
-            (K::Closed, false),
+            (K::Closed, true),
             (K::Idle, true),
             (K::Failed, true),
             (K::GaveUp, true),
@@ -408,9 +413,21 @@ mod tests {
             (K::Server, true),
             (K::Held, true),
         ] {
-            let copy = remote_row_popup_copy(kind, true, REMOTE_ROW_USER_BODY_STAY);
-            assert_eq!(copy.enabled, enabled, "{kind:?}");
-            assert_eq!(copy.trying, matches!(kind, K::Connecting | K::Reconnecting));
+            for shape in [false, true] {
+                let copy = remote_row_popup_copy(kind, shape, REMOTE_ROW_USER_BODY_STAY);
+                assert_eq!(copy.enabled, enabled, "{kind:?} shape={shape}");
+                assert_eq!(copy.trying, matches!(kind, K::Connecting | K::Reconnecting));
+            }
+        }
+    }
+
+    /// 다른 곳에서 닫힌 행은 형상 유무와 관계없이 행 메뉴의 Close locally 문구를 쓴다.
+    #[test]
+    fn a_row_closed_elsewhere_offers_close_locally_in_both_forms() {
+        for shape in [false, true] {
+            let copy = remote_row_popup_copy(K::Closed, shape, REMOTE_ROW_USER_BODY_STAY);
+            assert_eq!(copy.button, REMOTE_ROW_CLOSE_LOCAL_KEY, "shape={shape}");
+            assert!(copy.enabled && !copy.trying, "shape={shape}");
         }
     }
 
