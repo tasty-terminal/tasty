@@ -132,7 +132,7 @@ pub fn trailing(ui: &mut egui::Ui, theme: &Theme, entry: &Entry) {
     // `ListCtrl` 의 trailing 슬롯은 오른쪽에서 왼쪽으로 채워진다 — 시안의
     // 왼→오른 순서(태그 · 상태 · 카운터)를 얻으려면 거꾸로 낸다.
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme.dag_row_summary_gap().value();
+        ui.spacing_mut().item_spacing.x = theme.workflow_row_summary_gap().value();
         ui.label(
             egui::RichText::new(format!(
                 "{}/{}{}",
@@ -141,8 +141,8 @@ pub fn trailing(ui: &mut egui::Ui, theme: &Theme, entry: &Entry) {
                 super::skip_count_suffix(&entry.graph.nodes)
             ))
             .family(tasty_ui_widgets::label_font_family())
-            .size(theme.dag_row_count_font_size().value())
-            .color(theme.dag_row_count_fg().to_egui()),
+            .size(theme.workflow_row_count_font_size().value())
+            .color(theme.workflow_row_count_fg().to_egui()),
         );
         let status = entry.rollup();
         ui.label(
@@ -157,7 +157,7 @@ pub fn trailing(ui: &mut egui::Ui, theme: &Theme, entry: &Entry) {
                 egui::RichText::new(format!("! {} needs input", entry.awaiting))
                     .family(tasty_ui_widgets::label_font_family())
                     .size(theme.font_size_caption.value())
-                    .color(theme.dag_phase_awaiting_label().to_egui()),
+                    .color(theme.workflow_phase_awaiting_label().to_egui()),
             );
         }
         if entry.derived {
@@ -215,7 +215,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let entries = entries();
     spec::stage(ui, theme, StageVariant::Column, |ui| {
         let w = ui.available_width();
-        list(ui, theme, &entries, w, "dag_rows_spec");
+        list(ui, theme, &entries, w, "workflow_rows_spec");
     });
     spec::meta(
         ui,
@@ -231,30 +231,30 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "skip count",
-                "after done/total: · {n} skipped ({k} not selected) — only when n > 0, parenthesis only when k > 0 · same mono caption · dag-row-count-fg · not clickable · also on the DAG tab header",
+                "after done/total: · {n} skipped ({k} not selected) — only when n > 0, parenthesis only when k > 0 · same mono caption · workflow-row-count-fg · not clickable · also on the DAG tab header",
             ),
             ("counter", "mono, never a progress bar"),
             ("scope", "all workspaces, filterable"),
         ],
         &[
             TokenChip::new(
-                "dag-row-count-fg",
+                "workflow-row-count-fg",
                 "done/total",
-                theme.dag_row_count_fg().to_egui(),
+                theme.workflow_row_count_fg().to_egui(),
             ),
             TokenChip::without_color("listctrl-row-bg-hover", "hover"),
-            TokenChip::without_color("dag-row-summary-gap", "trailing gap"),
+            TokenChip::without_color("workflow-row-summary-gap", "trailing gap"),
             TokenChip::new("tag-bg", "derived tag", theme.tag_bg().to_egui()),
-            TokenChip::without_color("dag-row-height", "36 row"),
+            TokenChip::without_color("workflow-row-height", "36 row"),
             TokenChip::new(
-                "dag-phase-awaiting-label",
+                "workflow-phase-awaiting-label",
                 "! n needs input",
-                theme.dag_phase_awaiting_label().to_egui(),
+                theme.workflow_phase_awaiting_label().to_egui(),
             ),
             TokenChip::new(
-                "dag-status-partially-failed",
+                "workflow-status-partially-failed",
                 "◒ rollup",
-                theme.dag_status_partially_failed().to_egui(),
+                theme.workflow_status_partially_failed().to_egui(),
             ),
         ],
     );
@@ -269,7 +269,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         "Rollup: seven values, in filter order: waiting · ready · running · succeeded · \
          partially_failed · failed · skipped. partially_failed (◒, peach \
-         dag-status-partially-failed) = no more progress, an unrecovered failure, and at least \
+         workflow-status-partially-failed) = no more progress, an unrecovered failure, and at least \
          one branch succeeded to its end. Precedence is progress first: running → ready → \
          waiting-that-can-run → partially_failed | failed → succeeded | skipped. A failure is \
          recovered when its fallback succeeded; an end task has no downstream task, and a \

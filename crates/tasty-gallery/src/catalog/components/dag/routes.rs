@@ -34,19 +34,19 @@ impl Selection {
         }
     }
 
-    /// 선 굵기. 선택된 경로만 `dag-edge-selected-width` 로 굵게 그린다.
+    /// 선 굵기. 선택된 경로만 `workflow-edge-selected-width` 로 굵게 그린다.
     pub fn width(self, theme: &Theme) -> LogicalPx {
         match self {
-            Selection::Selected => theme.dag_edge_selected_width(),
-            _ => theme.dag_edge_width(),
+            Selection::Selected => theme.workflow_edge_selected_width(),
+            _ => theme.workflow_edge_width(),
         }
     }
 
-    /// 선 잉크. 선택되지 않은 경로와 쓸 수 없는 경로는 죽은 경로와 같은 `dag-edge-dim` 이다.
+    /// 선 잉크. 선택되지 않은 경로와 쓸 수 없는 경로는 죽은 경로와 같은 `workflow-edge-dim` 이다.
     pub fn ink(self, theme: &Theme) -> egui::Color32 {
         match self {
-            Selection::Pending | Selection::Selected => theme.dag_edge_transition(),
-            Selection::NotSelected | Selection::Unavailable => theme.dag_edge_dim(),
+            Selection::Pending | Selection::Selected => theme.workflow_edge_transition(),
+            Selection::NotSelected | Selection::Unavailable => theme.workflow_edge_dim(),
         }
         .to_egui()
     }
@@ -142,11 +142,14 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             ("pending", "1px \u{b7} full opacity"),
-            ("selected", "2px \u{b7} dag-edge-selected-width"),
-            ("not_selected", "1px \u{b7} dag-edge-dim \u{b7} long dash"),
+            ("selected", "2px \u{b7} workflow-edge-selected-width"),
+            (
+                "not_selected",
+                "1px \u{b7} workflow-edge-dim \u{b7} long dash",
+            ),
             (
                 "unavailable",
-                "1px \u{b7} dag-edge-dim, as from a failed task",
+                "1px \u{b7} workflow-edge-dim, as from a failed task",
             ),
             (
                 "not-selected node",
@@ -164,20 +167,23 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-edge-transition",
+                "workflow-edge-transition",
                 "route",
-                theme.dag_edge_transition().to_egui(),
+                theme.workflow_edge_transition().to_egui(),
             ),
-            TokenChip::without_color("dag-edge-selected-width", "\u{2192} focus-ring-width 2"),
+            TokenChip::without_color(
+                "workflow-edge-selected-width",
+                "\u{2192} focus-ring-width 2",
+            ),
             TokenChip::new(
-                "dag-edge-dim",
+                "workflow-edge-dim",
                 "not selected / unavailable",
-                theme.dag_edge_dim().to_egui(),
+                theme.workflow_edge_dim().to_egui(),
             ),
             TokenChip::new(
-                "dag-status-skipped",
+                "workflow-status-skipped",
                 "both skip reasons",
-                theme.dag_status_skipped().to_egui(),
+                theme.workflow_status_skipped().to_egui(),
             ),
         ],
     );

@@ -5743,497 +5743,497 @@
       "$type": "dimension",
       "$value": "{semantic.font-size-micro}"
     },
-    "dag-node-width": {
+    "workflow-node-width": {
       "$type": "dimension",
       "$value": "{primitive.size-168}"
     },
-    "dag-node-height": {
+    "workflow-node-height": {
       "$type": "dimension",
       "$value": "{primitive.size-48}"
     },
-    "dag-node-padding-x": {
+    "workflow-node-padding-x": {
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
     },
-    "dag-node-padding-y": {
+    "workflow-node-padding-y": {
       "$type": "dimension",
       "$value": "{semantic.space-xs}"
     },
-    "dag-node-row-gap": {
+    "workflow-node-row-gap": {
       "$type": "dimension",
       "$value": "{semantic.space-xs}"
     },
-    "dag-node-gap": {
+    "workflow-node-gap": {
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
     },
-    "dag-node-radius": {
+    "workflow-node-radius": {
       "$type": "dimension",
       "$value": "{semantic.radius}"
     },
-    "dag-node-bar-width": {
+    "workflow-node-bar-width": {
       "$type": "dimension",
       "$value": "{primitive.size-3}"
     },
-    "dag-node-bg": {
+    "workflow-node-bg": {
       "$type": "color",
       "$value": "{semantic.surface-raised}"
     },
-    "dag-node-border": {
+    "workflow-node-border": {
       "$type": "color",
       "$value": "{semantic.border-strong}"
     },
-    "dag-node-fg": {
+    "workflow-node-fg": {
       "$type": "color",
       "$value": "{semantic.text-primary}"
     },
-    "dag-node-meta-fg": {
+    "workflow-node-meta-fg": {
       "$type": "color",
       "$value": "{semantic.text-muted-raised}"
     },
-    "dag-node-name-font-size": {
+    "workflow-node-name-font-size": {
       "$type": "dimension",
       "$value": "{semantic.font-size-body}"
     },
-    "dag-node-meta-font-size": {
+    "workflow-node-meta-font-size": {
       "$type": "dimension",
       "$value": "{semantic.font-size-micro}"
     },
-    "dag-node-hover-bg": {
+    "workflow-node-hover-bg": {
       "$type": "color",
       "$value": "{semantic.overlay-hover}"
     },
-    "dag-node-selected-ring": {
+    "workflow-node-selected-ring": {
       "$type": "color",
       "$value": "{semantic.accent-primary}"
     },
-    "dag-node-selected-ring-width": {
+    "workflow-node-selected-ring-width": {
       "$type": "dimension",
       "$value": "{semantic.focus-ring-width}"
     },
-    "dag-node-selected-ring-offset": {
+    "workflow-node-selected-ring-offset": {
       "$type": "dimension",
       "$value": "{semantic.border-width}"
     },
-    "dag-node-dim-opacity": {
+    "workflow-node-dim-opacity": {
       "$type": "number",
       "$value": "{semantic.node-dim-opacity}"
     },
-    "dag-status-waiting": {
+    "workflow-status-waiting": {
       "$type": "color",
       "$value": "{semantic.glyph-dim-raised}"
     },
-    "dag-status-ready": {
+    "workflow-status-ready": {
       "$type": "color",
       "$value": "{semantic.accent-info-raised}"
     },
-    "dag-status-running": {
+    "workflow-status-running": {
       "$type": "color",
       "$value": "{semantic.accent-primary-raised}"
     },
-    "dag-status-succeeded": {
+    "workflow-status-succeeded": {
       "$type": "color",
       "$value": "{semantic.accent-success-raised}"
     },
-    "dag-status-failed": {
+    "workflow-status-failed": {
       "$type": "color",
       "$value": "{semantic.accent-danger-raised}"
     },
-    "dag-status-cancelled": {
+    "workflow-status-cancelled": {
       "$type": "color",
       "$value": "{semantic.glyph-dim-raised}"
     },
-    "dag-status-skipped": {
+    "workflow-status-skipped": {
       "$type": "color",
       "$value": "{semantic.glyph-dim-raised}"
     },
-    "dag-status-unknown": {
+    "workflow-status-unknown": {
       "$type": "color",
       "$value": "{semantic.accent-warning-raised}"
     },
-    "dag-status-partially-failed": {
+    "workflow-status-partially-failed": {
       "$type": "color",
       "$value": "{semantic.accent-attention-raised}"
     },
-    "dag-status-waiting-bg": {
+    "workflow-status-waiting-bg": {
       "$type": "color",
-      "$value": "{component.dag-node-bg}"
+      "$value": "{component.workflow-node-bg}"
     },
-    "dag-status-ready-bg": {
+    "workflow-status-ready-bg": {
       "$type": "color",
-      "$value": "{component.dag-node-bg}"
+      "$value": "{component.workflow-node-bg}"
     },
-    "dag-status-running-bg": {
+    "workflow-status-running-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-primary) 16%, var(--tasty-surface-raised))"
     },
-    "dag-status-succeeded-bg": {
+    "workflow-status-succeeded-bg": {
       "$type": "color",
-      "$value": "{component.dag-node-bg}"
+      "$value": "{component.workflow-node-bg}"
     },
-    "dag-status-failed-bg": {
+    "workflow-status-failed-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-danger) 12%, var(--tasty-surface-raised))"
     },
-    "dag-status-cancelled-bg": {
+    "workflow-status-cancelled-bg": {
       "$type": "color",
-      "$value": "{component.dag-node-bg}"
+      "$value": "{component.workflow-node-bg}"
     },
-    "dag-status-skipped-bg": {
+    "workflow-status-skipped-bg": {
       "$type": "color",
-      "$value": "{component.dag-node-bg}"
+      "$value": "{component.workflow-node-bg}"
     },
-    "dag-status-unknown-bg": {
+    "workflow-status-unknown-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-warning) 10%, var(--tasty-surface-raised))"
     },
-    "dag-status-partially-failed-bg": {
+    "workflow-status-partially-failed-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-attention) 12%, var(--tasty-surface-raised))"
     },
-    "dag-status-waiting-label": {
+    "workflow-status-waiting-label": {
       "$type": "color",
       "$value": "{semantic.text-muted-raised}"
     },
-    "dag-status-ready-label": {
+    "workflow-status-ready-label": {
       "$type": "color",
-      "$value": "{component.dag-status-ready}"
+      "$value": "{component.workflow-status-ready}"
     },
-    "dag-status-running-label": {
+    "workflow-status-running-label": {
       "$type": "color",
       "$value": "{semantic.accent-primary-strong}"
     },
-    "dag-status-succeeded-label": {
+    "workflow-status-succeeded-label": {
       "$type": "color",
-      "$value": "{component.dag-status-succeeded}"
+      "$value": "{component.workflow-status-succeeded}"
     },
-    "dag-status-failed-label": {
+    "workflow-status-failed-label": {
       "$type": "color",
       "$value": "{semantic.accent-danger-strong}"
     },
-    "dag-status-cancelled-label": {
+    "workflow-status-cancelled-label": {
       "$type": "color",
       "$value": "{semantic.text-secondary-raised}"
     },
-    "dag-status-skipped-label": {
+    "workflow-status-skipped-label": {
       "$type": "color",
       "$value": "{semantic.text-secondary-raised}"
     },
-    "dag-status-unknown-label": {
+    "workflow-status-unknown-label": {
       "$type": "color",
       "$value": "{semantic.accent-warning-strong}"
     },
-    "dag-status-partially-failed-label": {
+    "workflow-status-partially-failed-label": {
       "$type": "color",
       "$value": "{semantic.accent-attention-strong}"
     },
-    "dag-phase-awaiting": {
+    "workflow-phase-awaiting": {
       "$type": "color",
       "$value": "{semantic.accent-warning-strong}"
     },
-    "dag-phase-awaiting-bg": {
+    "workflow-phase-awaiting-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-attention-needs-input) 12%, var(--tasty-surface-raised))"
     },
-    "dag-phase-awaiting-label": {
+    "workflow-phase-awaiting-label": {
       "$type": "color",
       "$value": "{semantic.accent-warning-strong}"
     },
-    "dag-status-waiting-block-bg": {
+    "workflow-status-waiting-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-glyph-dim-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-ready-block-bg": {
+    "workflow-status-ready-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-info-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-running-block-bg": {
+    "workflow-status-running-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-primary-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-succeeded-block-bg": {
+    "workflow-status-succeeded-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-success-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-failed-block-bg": {
+    "workflow-status-failed-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-danger-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-cancelled-block-bg": {
+    "workflow-status-cancelled-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-glyph-dim-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-skipped-block-bg": {
+    "workflow-status-skipped-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-glyph-dim-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-unknown-block-bg": {
+    "workflow-status-unknown-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-warning-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-status-partially-failed-block-bg": {
+    "workflow-status-partially-failed-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-attention-raised) 55%, var(--tasty-surface-raised))"
     },
-    "dag-phase-awaiting-block-bg": {
+    "workflow-phase-awaiting-block-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-warning-strong) 55%, var(--tasty-surface-raised))"
     },
-    "dag-header-count-fg": {
+    "workflow-header-count-fg": {
       "$type": "color",
-      "$value": "{component.dag-row-count-fg}"
+      "$value": "{component.workflow-row-count-fg}"
     },
-    "dag-layer-gap": {
+    "workflow-layer-gap": {
       "$type": "dimension",
       "$value": "{primitive.size-32}"
     },
-    "dag-sibling-gap": {
+    "workflow-sibling-gap": {
       "$type": "dimension",
       "$value": "{primitive.size-24}"
     },
-    "dag-canvas-bg": {
+    "workflow-canvas-bg": {
       "$type": "color",
       "$value": "{semantic.bg-panel}"
     },
-    "dag-canvas-dot": {
+    "workflow-canvas-dot": {
       "$type": "color",
       "$value": "{semantic.border-default}"
     },
-    "dag-canvas-dot-size": {
+    "workflow-canvas-dot-size": {
       "$type": "dimension",
       "$value": "{primitive.size-1}"
     },
-    "dag-canvas-dot-gap": {
+    "workflow-canvas-dot-gap": {
       "$type": "dimension",
       "$value": "{primitive.size-16}"
     },
-    "dag-canvas-padding": {
+    "workflow-canvas-padding": {
       "$type": "dimension",
       "$value": "{semantic.space-lg}"
     },
-    "dag-edge-width": {
+    "workflow-edge-width": {
       "$type": "dimension",
       "$value": "{primitive.size-1}"
     },
-    "dag-edge-depends": {
+    "workflow-edge-depends": {
       "$type": "color",
       "$value": "{semantic.border-control}"
     },
-    "dag-edge-fallback": {
+    "workflow-edge-fallback": {
       "$type": "color",
       "$value": "{semantic.accent-attention-raised}"
     },
-    "dag-edge-reduce": {
+    "workflow-edge-reduce": {
       "$type": "color",
       "$value": "{semantic.accent-info-raised}"
     },
-    "dag-edge-dash-fallback": {
+    "workflow-edge-dash-fallback": {
       "$type": "strokeStyle",
       "$value": "6 3"
     },
-    "dag-edge-dash-reduce": {
+    "workflow-edge-dash-reduce": {
       "$type": "strokeStyle",
       "$value": "2 3"
     },
-    "dag-edge-corner-radius": {
+    "workflow-edge-corner-radius": {
       "$type": "dimension",
       "$value": "{semantic.radius}"
     },
-    "dag-edge-arrow-size": {
+    "workflow-edge-arrow-size": {
       "$type": "dimension",
       "$value": "{primitive.size-8}"
     },
-    "dag-edge-dim-opacity": {
+    "workflow-edge-dim-opacity": {
       "$type": "number",
       "$value": "{semantic.state-recessed-opacity}"
     },
-    "dag-edge-dim": {
+    "workflow-edge-dim": {
       "$type": "color",
       "$value": "{semantic.border-control}"
     },
-    "dag-minimap-node-dim": {
+    "workflow-minimap-node-dim": {
       "$type": "color",
       "$value": "{semantic.border-control}"
     },
-    "dag-edge-highlight": {
+    "workflow-edge-highlight": {
       "$type": "color",
       "$value": "{semantic.accent-primary}"
     },
-    "dag-chrome-height": {
+    "workflow-chrome-height": {
       "$type": "dimension",
       "$value": "{semantic.control-height}"
     },
-    "dag-chrome-bg": {
+    "workflow-chrome-bg": {
       "$type": "color",
       "$value": "{semantic.bg-sidebar}"
     },
-    "dag-chrome-border": {
+    "workflow-chrome-border": {
       "$type": "color",
       "$value": "{semantic.border-strong}"
     },
-    "dag-chrome-fg": {
+    "workflow-chrome-fg": {
       "$type": "color",
       "$value": "{semantic.text-secondary}"
     },
-    "dag-chrome-inset": {
+    "workflow-chrome-inset": {
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
     },
-    "dag-minimap-width": {
+    "workflow-minimap-width": {
       "$type": "dimension",
       "$value": "{primitive.size-160}"
     },
-    "dag-minimap-height": {
+    "workflow-minimap-height": {
       "$type": "dimension",
       "$value": "{primitive.size-112}"
     },
-    "dag-minimap-bg": {
+    "workflow-minimap-bg": {
       "$type": "color",
       "$value": "{semantic.bg-sidebar}"
     },
-    "dag-minimap-node": {
+    "workflow-minimap-node": {
       "$type": "color",
       "$value": "{semantic.border-control}"
     },
-    "dag-minimap-viewport": {
+    "workflow-minimap-viewport": {
       "$type": "color",
       "$value": "{semantic.accent-primary}"
     },
-    "dag-minimap-min-surface": {
+    "workflow-minimap-min-surface": {
       "$type": "dimension",
       "$value": "{primitive.size-560}"
     },
-    "dag-runner-height": {
+    "workflow-runner-height": {
       "$type": "dimension",
       "$value": "{semantic.control-height-tree}"
     },
-    "dag-runner-padding-x": {
+    "workflow-runner-padding-x": {
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
     },
-    "dag-runner-gap": {
+    "workflow-runner-gap": {
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
     },
-    "dag-runner-radius": {
+    "workflow-runner-radius": {
       "$type": "dimension",
       "$value": "{semantic.radius-sm}"
     },
-    "dag-runner-bg": {
+    "workflow-runner-bg": {
       "$type": "color",
       "$value": "{semantic.surface-raised}"
     },
-    "dag-runner-border": {
+    "workflow-runner-border": {
       "$type": "color",
       "$value": "{semantic.border-strong}"
     },
-    "dag-runner-fg": {
+    "workflow-runner-fg": {
       "$type": "color",
       "$value": "{semantic.text-secondary-raised}"
     },
-    "dag-runner-idle-fg": {
+    "workflow-runner-idle-fg": {
       "$type": "color",
       "$value": "{semantic.text-muted-raised}"
     },
-    "dag-runner-stalled-fg": {
+    "workflow-runner-stalled-fg": {
       "$type": "color",
       "$value": "{semantic.accent-warning-strong}"
     },
-    "dag-runner-stalled-border": {
+    "workflow-runner-stalled-border": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-warning) 45%, transparent)"
     },
-    "dag-runner-stalled-bg": {
+    "workflow-runner-stalled-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-warning) 10%, var(--tasty-surface-raised))"
     },
-    "dag-runner-crashed-fg": {
+    "workflow-runner-crashed-fg": {
       "$type": "color",
       "$value": "{semantic.accent-danger-strong}"
     },
-    "dag-runner-crashed-border": {
+    "workflow-runner-crashed-border": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-danger) 45%, transparent)"
     },
-    "dag-runner-crashed-bg": {
+    "workflow-runner-crashed-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-danger) 12%, var(--tasty-surface-raised))"
     },
-    "dag-cycle-bg": {
+    "workflow-cycle-bg": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-warning) 14%, var(--tasty-bg-panel))"
     },
-    "dag-cycle-border": {
+    "workflow-cycle-border": {
       "$type": "color",
       "$value": "color-mix(in srgb, var(--tasty-accent-warning) 45%, transparent)"
     },
-    "dag-cycle-fg": {
+    "workflow-cycle-fg": {
       "$type": "color",
       "$value": "{semantic.accent-warning-strong}"
     },
-    "dag-cycle-height": {
+    "workflow-cycle-height": {
       "$type": "dimension",
       "$value": "{semantic.control-height}"
     },
-    "dag-detail-width": {
+    "workflow-detail-width": {
       "$type": "dimension",
       "$value": "{primitive.size-288}"
     },
-    "dag-detail-sheet-height": {
+    "workflow-detail-sheet-height": {
       "$type": "dimension",
       "$value": "{primitive.size-220}"
     },
-    "dag-detail-bg": {
+    "workflow-detail-bg": {
       "$type": "color",
       "$value": "{semantic.bg-sidebar}"
     },
-    "dag-detail-border": {
+    "workflow-detail-border": {
       "$type": "color",
       "$value": "{semantic.border-default}"
     },
-    "dag-detail-padding": {
+    "workflow-detail-padding": {
       "$type": "dimension",
       "$value": "{semantic.space-md}"
     },
-    "dag-detail-log-bg": {
+    "workflow-detail-log-bg": {
       "$type": "color",
       "$value": "{semantic.bg-app}"
     },
-    "dag-detail-log-max-height": {
+    "workflow-detail-log-max-height": {
       "$type": "dimension",
       "$value": "{primitive.size-160}"
     },
-    "dag-detail-out-max-height": {
+    "workflow-detail-out-max-height": {
       "$type": "dimension",
       "$value": "{primitive.size-112}"
     },
-    "dag-row-height": {
+    "workflow-row-height": {
       "$type": "dimension",
       "$value": "{component.listctrl-row-min-height}"
     },
-    "dag-row-summary-gap": {
+    "workflow-row-summary-gap": {
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
     },
-    "dag-row-count-fg": {
+    "workflow-row-count-fg": {
       "$type": "color",
       "$value": "{semantic.text-muted}"
     },
-    "dag-row-count-font-size": {
+    "workflow-row-count-font-size": {
       "$type": "dimension",
       "$value": "{semantic.font-size-caption}"
     },
-    "dag-popup-width": {
+    "workflow-popup-width": {
       "$type": "dimension",
       "$value": "{primitive.size-560}"
     },
-    "dag-popup-height": {
+    "workflow-popup-height": {
       "$type": "dimension",
       "$value": "{primitive.size-460}"
     },
     "graph-drawer-width": {
       "$type": "dimension",
-      "$value": "{component.dag-detail-width}"
+      "$value": "{component.workflow-detail-width}"
     },
     "graph-drawer-cover-below": {
       "$type": "dimension",
@@ -6265,7 +6265,7 @@
     },
     "graph-child-popup-height": {
       "$type": "dimension",
-      "$value": "{component.dag-popup-height}"
+      "$value": "{component.workflow-popup-height}"
     },
     "graph-base-chip-height": {
       "$type": "dimension",
@@ -6595,23 +6595,23 @@
       "$type": "color",
       "$value": "{semantic.accent-danger-raised}"
     },
-    "dag-edge-binding": {
+    "workflow-edge-binding": {
       "$type": "color",
       "$value": "{semantic.accent-data-strong}"
     },
-    "dag-edge-dash-binding": {
+    "workflow-edge-dash-binding": {
       "$type": "strokeStyle",
       "$value": "8 2 2 2"
     },
-    "dag-edge-transition": {
+    "workflow-edge-transition": {
       "$type": "color",
       "$value": "{semantic.accent-route-raised}"
     },
-    "dag-edge-dash-transition": {
+    "workflow-edge-dash-transition": {
       "$type": "strokeStyle",
       "$value": "10 4"
     },
-    "dag-edge-selected-width": {
+    "workflow-edge-selected-width": {
       "$type": "dimension",
       "$value": "{semantic.focus-ring-width}"
     },
@@ -7659,7 +7659,7 @@
       "$type": "color",
       "$value": "{semantic.border-control-raised}"
     },
-    "dag-node-meta-status-fg": {
+    "workflow-node-meta-status-fg": {
       "$type": "color",
       "$value": "{semantic.text-on-active}"
     },

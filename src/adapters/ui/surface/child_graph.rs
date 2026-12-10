@@ -392,7 +392,7 @@ impl ChildView {
                     &tasty_ui_widgets::ChildGraphPainter,
                     &tasty_ui_widgets::GraphCanvasProps {
                         full_width,
-                        canvas_bg: th.dag_canvas_bg().to_egui(),
+                        canvas_bg: th.workflow_canvas_bg().to_egui(),
                         layout: &layout,
                         orientation: config.orientation,
                         node_size: size,
@@ -417,7 +417,7 @@ impl ChildView {
             Some(GraphChromeAction::Zoom(step)) => self.graph.zoom_by(step, split.viewport / 2.0),
             Some(GraphChromeAction::Fit) => {
                 self.graph
-                    .fit_nodes(bounds, split.viewport, th.dag_canvas_padding())
+                    .fit_nodes(bounds, split.viewport, th.workflow_canvas_padding())
             }
             Some(GraphChromeAction::ToggleDirection) => self.direction = self.direction.toggled(),
             None => {}

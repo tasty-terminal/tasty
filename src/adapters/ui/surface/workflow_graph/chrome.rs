@@ -65,7 +65,7 @@ pub fn draw_header(
 ) -> Option<ChromeAction> {
     let mut action = None;
     let stacked = surface_width < NARROW_DETAIL_SHEET.value();
-    let row_h = theme.dag_chrome_height().value();
+    let row_h = theme.workflow_chrome_height().value();
 
     // 헤더는 사이드바 계열 토큰을 사용한다. 줌 버튼 토큰과 현재 값이 같아도 역할은 다르다.
     egui::Frame::NONE
@@ -143,7 +143,7 @@ fn identity_group(
 ) {
     ui.add(icons::GIT_TREE.image(
         theme.icon_glyph_size_sm.value(),
-        theme.dag_chrome_fg().to_egui(),
+        theme.workflow_chrome_fg().to_egui(),
     ));
     hspace(ui, theme.spacing_xs);
     if let Some(picked) = workflow_picker(ui, theme, data) {
@@ -164,7 +164,7 @@ fn identity_group(
             ))
             .family(tasty_ui_widgets::label_font_family())
             .size(theme.font_size_caption.value())
-            .color(theme.dag_header_count_fg().to_egui()),
+            .color(theme.workflow_header_count_fg().to_egui()),
         );
     }
 }
@@ -193,7 +193,7 @@ fn workflow_picker(ui: &mut egui::Ui, theme: &Theme, data: &WorkflowData) -> Opt
         ui.label(
             egui::RichText::new(current_name)
                 .size(theme.font_size_body.value())
-                .color(theme.dag_chrome_fg().to_egui()),
+                .color(theme.workflow_chrome_fg().to_egui()),
         );
         return None;
     }
@@ -226,25 +226,25 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
     let stalled = runner.is_stalled();
     let (bg, border, fg, dot, text) = if runner.crashed {
         (
-            theme.dag_runner_crashed_bg(),
-            theme.dag_runner_crashed_border(),
-            theme.dag_runner_crashed_fg(),
+            theme.workflow_runner_crashed_bg(),
+            theme.workflow_runner_crashed_border(),
+            theme.workflow_runner_crashed_fg(),
             theme.status_dot_danger(),
             t_fmt("workflow.runner.crashed", &runner.ready.to_string()),
         )
     } else if stalled {
         (
-            theme.dag_runner_stalled_bg(),
-            theme.dag_runner_stalled_border(),
-            theme.dag_runner_stalled_fg(),
+            theme.workflow_runner_stalled_bg(),
+            theme.workflow_runner_stalled_border(),
+            theme.workflow_runner_stalled_fg(),
             theme.status_dot_warning(),
             t_fmt("workflow.runner.stalled", &runner.ready.to_string()),
         )
     } else if runner.running {
         (
-            theme.dag_runner_bg(),
-            theme.dag_runner_border(),
-            theme.dag_runner_fg(),
+            theme.workflow_runner_bg(),
+            theme.workflow_runner_border(),
+            theme.workflow_runner_fg(),
             theme.status_dot_success(),
             t_fmt2(
                 "workflow.runner.running",
@@ -254,9 +254,9 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
         )
     } else {
         (
-            theme.dag_runner_bg(),
-            theme.dag_runner_border(),
-            theme.dag_runner_idle_fg(),
+            theme.workflow_runner_bg(),
+            theme.workflow_runner_border(),
+            theme.workflow_runner_idle_fg(),
             theme.status_dot_idle(),
             t("workflow.runner.idle").to_string(),
         )
@@ -268,18 +268,21 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.border_width.value(),
             border.to_egui(),
         ))
-        .corner_radius(theme.dag_runner_radius().value())
-        .inner_margin(margin_sym(theme.dag_runner_padding_x(), theme.spacing_xs))
+        .corner_radius(theme.workflow_runner_radius().value())
+        .inner_margin(margin_sym(
+            theme.workflow_runner_padding_x(),
+            theme.spacing_xs,
+        ))
         .show(ui, |ui| {
             // 필요한 폭만 확보해 헤더를 밀지 않는다.
             let font = tasty_ui_widgets::label_font(theme.font_size_caption.value());
             let galley = ui.painter().layout_no_wrap(text, font, fg.to_egui());
             let d = theme.status_dot_size().value();
-            let gap = theme.dag_runner_gap().value();
+            let gap = theme.workflow_runner_gap().value();
             let (rect, _) = ui.allocate_exact_size(
                 egui::vec2(
                     d + gap + galley.size().x,
-                    theme.dag_runner_height().value().max(galley.size().y),
+                    theme.workflow_runner_height().value().max(galley.size().y),
                 ),
                 egui::Sense::hover(),
             );
@@ -387,12 +390,12 @@ pub fn draw_detail_backbar_actions(
 
 /// 사이클 배너. 사이클이면 그래프는 그리되 "이 그래프는 완주할 수 없다" 를 알린다.
 pub fn draw_cycle_banner(ui: &mut egui::Ui, theme: &Theme, cycle: &[String]) {
-    let fg = theme.dag_cycle_fg().to_egui();
+    let fg = theme.workflow_cycle_fg().to_egui();
     let dock = egui::Frame::NONE
-        .fill(theme.dag_cycle_bg().to_egui())
+        .fill(theme.workflow_cycle_bg().to_egui())
         .inner_margin(margin_sym(theme.spacing_md, theme.spacing_xs))
         .show(ui, |ui| {
-            ui.set_height(theme.dag_cycle_height().value());
+            ui.set_height(theme.workflow_cycle_height().value());
             ui.horizontal_centered(|ui| {
                 ui.add(icons::ALERT_TRIANGLE.image(theme.icon_glyph_size_sm.value(), fg));
                 hspace(ui, theme.spacing_sm);
@@ -427,7 +430,7 @@ pub fn draw_cycle_banner(ui: &mut egui::Ui, theme: &Theme, cycle: &[String]) {
         dock.max.y,
         egui::Stroke::new(
             theme.border_width.value(),
-            theme.dag_cycle_border().to_egui(),
+            theme.workflow_cycle_border().to_egui(),
         ),
     );
 }

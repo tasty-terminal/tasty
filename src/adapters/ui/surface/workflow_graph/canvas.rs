@@ -43,9 +43,9 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter {
     ) -> EdgeInk {
         // 선택된 전이 경로만 굵게 그린다.
         let width = if edge.selection == Some(EdgeSelection::Selected) {
-            theme.dag_edge_selected_width()
+            theme.workflow_edge_selected_width()
         } else {
-            theme.dag_edge_width()
+            theme.workflow_edge_width()
         };
         EdgeInk {
             color: edge_ink(theme, edge.relation, dim, highlight).to_egui(),
@@ -73,7 +73,7 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter {
 
     fn minimap_color(&self, theme: &Theme, node: &WorkflowNodeData) -> egui::Color32 {
         if node.status.is_dimmed() {
-            theme.dag_minimap_node_dim()
+            theme.workflow_minimap_node_dim()
         } else {
             super::node::node_colors(theme, node).0
         }
@@ -81,7 +81,7 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter {
     }
 }
 
-/// 엣지 잉크. 선택 노드의 강조색이 가장 앞서고, 쓸 수 없는 경로는 관계 색을 버린 `dag-edge-dim` 실선 잉크다.
+/// 엣지 잉크. 선택 노드의 강조색이 가장 앞서고, 쓸 수 없는 경로는 관계 색을 버린 `workflow-edge-dim` 실선 잉크다.
 /// 관계는 그대로 그리는 파선 무늬가 알린다.
 fn edge_ink(
     theme: &Theme,
@@ -90,17 +90,17 @@ fn edge_ink(
     highlight: bool,
 ) -> tasty_type_appearance::color::HexColor {
     if highlight {
-        return theme.dag_edge_highlight();
+        return theme.workflow_edge_highlight();
     }
     if dim {
-        return theme.dag_edge_dim();
+        return theme.workflow_edge_dim();
     }
     match relation {
-        WorkflowRelation::DependsOn => theme.dag_edge_depends(),
-        WorkflowRelation::Fallback => theme.dag_edge_fallback(),
-        WorkflowRelation::Reduce => theme.dag_edge_reduce(),
-        WorkflowRelation::Binding => theme.dag_edge_binding(),
-        WorkflowRelation::Transition => theme.dag_edge_transition(),
+        WorkflowRelation::DependsOn => theme.workflow_edge_depends(),
+        WorkflowRelation::Fallback => theme.workflow_edge_fallback(),
+        WorkflowRelation::Reduce => theme.workflow_edge_reduce(),
+        WorkflowRelation::Binding => theme.workflow_edge_binding(),
+        WorkflowRelation::Transition => theme.workflow_edge_transition(),
     }
 }
 
@@ -153,8 +153,11 @@ mod tests {
     fn a_selected_node_highlight_wins_over_the_dead_path_ink() {
         let th = tasty_themes::mocha_fallback();
         let t = WorkflowRelation::Transition;
-        assert_eq!(edge_ink(&th, t, true, true), th.dag_edge_highlight());
-        assert_eq!(edge_ink(&th, t, true, false), th.dag_edge_dim());
-        assert_eq!(edge_ink(&th, t, false, false), th.dag_edge_transition());
+        assert_eq!(edge_ink(&th, t, true, true), th.workflow_edge_highlight());
+        assert_eq!(edge_ink(&th, t, true, false), th.workflow_edge_dim());
+        assert_eq!(
+            edge_ink(&th, t, false, false),
+            th.workflow_edge_transition()
+        );
     }
 }

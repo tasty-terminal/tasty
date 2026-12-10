@@ -34,7 +34,7 @@ mod state_ink;
 pub mod ink_fit;
 
 /// DAG 표시 색의 color-mix 수기 접근자 (`impl Theme`).
-mod dag_mix;
+mod workflow_mix;
 
 /// 중첩 color-mix를 정본처럼 마지막에 한 번 반올림하는 반올림 전 혼합 값.
 mod unrounded_mix;

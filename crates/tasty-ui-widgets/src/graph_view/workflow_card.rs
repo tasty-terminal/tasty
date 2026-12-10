@@ -121,49 +121,49 @@ pub fn workflow_status_colors(
 ) -> (HexColor, HexColor, HexColor) {
     match status {
         WorkflowStatus::Waiting => (
-            theme.dag_status_waiting(),
-            theme.dag_status_waiting_bg(),
-            theme.dag_status_waiting_label(),
+            theme.workflow_status_waiting(),
+            theme.workflow_status_waiting_bg(),
+            theme.workflow_status_waiting_label(),
         ),
         WorkflowStatus::Ready => (
-            theme.dag_status_ready(),
-            theme.dag_status_ready_bg(),
-            theme.dag_status_ready_label(),
+            theme.workflow_status_ready(),
+            theme.workflow_status_ready_bg(),
+            theme.workflow_status_ready_label(),
         ),
         WorkflowStatus::Running => (
-            theme.dag_status_running(),
-            theme.dag_status_running_bg(),
-            theme.dag_status_running_label(),
+            theme.workflow_status_running(),
+            theme.workflow_status_running_bg(),
+            theme.workflow_status_running_label(),
         ),
         WorkflowStatus::Succeeded => (
-            theme.dag_status_succeeded(),
-            theme.dag_status_succeeded_bg(),
-            theme.dag_status_succeeded_label(),
+            theme.workflow_status_succeeded(),
+            theme.workflow_status_succeeded_bg(),
+            theme.workflow_status_succeeded_label(),
         ),
         WorkflowStatus::Failed => (
-            theme.dag_status_failed(),
-            theme.dag_status_failed_bg(),
-            theme.dag_status_failed_label(),
+            theme.workflow_status_failed(),
+            theme.workflow_status_failed_bg(),
+            theme.workflow_status_failed_label(),
         ),
         WorkflowStatus::Cancelled => (
-            theme.dag_status_cancelled(),
-            theme.dag_status_cancelled_bg(),
-            theme.dag_status_cancelled_label(),
+            theme.workflow_status_cancelled(),
+            theme.workflow_status_cancelled_bg(),
+            theme.workflow_status_cancelled_label(),
         ),
         WorkflowStatus::Skipped => (
-            theme.dag_status_skipped(),
-            theme.dag_status_skipped_bg(),
-            theme.dag_status_skipped_label(),
+            theme.workflow_status_skipped(),
+            theme.workflow_status_skipped_bg(),
+            theme.workflow_status_skipped_label(),
         ),
         WorkflowStatus::Unknown => (
-            theme.dag_status_unknown(),
-            theme.dag_status_unknown_bg(),
-            theme.dag_status_unknown_label(),
+            theme.workflow_status_unknown(),
+            theme.workflow_status_unknown_bg(),
+            theme.workflow_status_unknown_label(),
         ),
         WorkflowStatus::PartiallyFailed => (
-            theme.dag_status_partially_failed(),
-            theme.dag_status_partially_failed_bg(),
-            theme.dag_status_partially_failed_label(),
+            theme.workflow_status_partially_failed(),
+            theme.workflow_status_partially_failed_bg(),
+            theme.workflow_status_partially_failed_label(),
         ),
     }
 }
@@ -176,9 +176,9 @@ pub fn workflow_card_colors(
 ) -> (HexColor, HexColor, HexColor) {
     if awaiting {
         (
-            theme.dag_phase_awaiting(),
-            theme.dag_phase_awaiting_bg(),
-            theme.dag_phase_awaiting_label(),
+            theme.workflow_phase_awaiting(),
+            theme.workflow_phase_awaiting_bg(),
+            theme.workflow_phase_awaiting_label(),
         )
     } else {
         workflow_status_colors(theme, status)
@@ -191,14 +191,14 @@ fn node_ink(theme: &Theme, status: WorkflowStatus, hovered: bool) -> (HexColor, 
     if hovered {
         (theme.text_on_active(), theme.text_on_active())
     } else if matches!(status, WorkflowStatus::Running | WorkflowStatus::Failed) {
-        (theme.text_on_active(), theme.dag_node_meta_status_fg())
+        (theme.text_on_active(), theme.workflow_node_meta_status_fg())
     } else if matches!(
         status,
         WorkflowStatus::Unknown | WorkflowStatus::PartiallyFailed
     ) {
-        (theme.text_primary(), theme.dag_node_meta_status_fg())
+        (theme.text_primary(), theme.workflow_node_meta_status_fg())
     } else {
-        (theme.dag_node_fg(), theme.dag_node_meta_fg())
+        (theme.workflow_node_fg(), theme.workflow_node_meta_fg())
     }
 }
 
@@ -211,21 +211,21 @@ fn tone(theme: &Theme, color: HexColor, dimmed: bool) -> egui::Color32 {
     }
 }
 
-/// block 티어 채움 — 정본 `dag-*-block-bg`. 입력 대기는 상태 대신 대기 채움을 쓴다.
+/// block 티어 채움 — 정본 `workflow-*-block-bg`. 입력 대기는 상태 대신 대기 채움을 쓴다.
 fn workflow_block_fill(theme: &Theme, status: WorkflowStatus, awaiting: bool) -> HexColor {
     if awaiting {
-        return theme.dag_phase_awaiting_block_bg();
+        return theme.workflow_phase_awaiting_block_bg();
     }
     match status {
-        WorkflowStatus::Waiting => theme.dag_status_waiting_block_bg(),
-        WorkflowStatus::Ready => theme.dag_status_ready_block_bg(),
-        WorkflowStatus::Running => theme.dag_status_running_block_bg(),
-        WorkflowStatus::Succeeded => theme.dag_status_succeeded_block_bg(),
-        WorkflowStatus::Failed => theme.dag_status_failed_block_bg(),
-        WorkflowStatus::Cancelled => theme.dag_status_cancelled_block_bg(),
-        WorkflowStatus::Skipped => theme.dag_status_skipped_block_bg(),
-        WorkflowStatus::Unknown => theme.dag_status_unknown_block_bg(),
-        WorkflowStatus::PartiallyFailed => theme.dag_status_partially_failed_block_bg(),
+        WorkflowStatus::Waiting => theme.workflow_status_waiting_block_bg(),
+        WorkflowStatus::Ready => theme.workflow_status_ready_block_bg(),
+        WorkflowStatus::Running => theme.workflow_status_running_block_bg(),
+        WorkflowStatus::Succeeded => theme.workflow_status_succeeded_block_bg(),
+        WorkflowStatus::Failed => theme.workflow_status_failed_block_bg(),
+        WorkflowStatus::Cancelled => theme.workflow_status_cancelled_block_bg(),
+        WorkflowStatus::Skipped => theme.workflow_status_skipped_block_bg(),
+        WorkflowStatus::Unknown => theme.workflow_status_unknown_block_bg(),
+        WorkflowStatus::PartiallyFailed => theme.workflow_status_partially_failed_block_bg(),
     }
 }
 
@@ -235,7 +235,7 @@ pub fn workflow_status_border(theme: &Theme, status: WorkflowStatus) -> HexColor
         status,
         WorkflowStatus::Waiting | WorkflowStatus::Cancelled | WorkflowStatus::Skipped
     ) {
-        theme.dag_node_border()
+        theme.workflow_node_border()
     } else {
         workflow_status_colors(theme, status).0
     }
@@ -281,13 +281,13 @@ pub fn paint_workflow_card(
     let (accent, status_bg, label_fg) = workflow_card_colors(theme, card.status, card.awaiting);
     let dim = vis.dimmed;
     let (lod, zoom) = (vis.lod, vis.zoom);
-    let radius = theme.dag_node_radius() * zoom;
+    let radius = theme.workflow_node_radius() * zoom;
     // egui 모서리 값은 정수 px로 반올림해 넘긴다.
     let corner = radius.value().round();
     let stroke_w = theme.border_width.value();
 
     let border = if card.in_cycle {
-        theme.dag_cycle_border()
+        theme.workflow_cycle_border()
     } else if lod == Lod::Block || card.awaiting {
         accent
     } else {
@@ -322,7 +322,7 @@ pub fn paint_workflow_card(
         egui::StrokeKind::Inside,
     );
 
-    let bar_w = (theme.dag_node_bar_width().value() * zoom).max(1.0);
+    let bar_w = (theme.workflow_node_bar_width().value() * zoom).max(1.0);
     painter.rect_filled(
         egui::Rect::from_min_max(rect.min, egui::pos2(rect.min.x + bar_w, rect.max.y)),
         corner,
@@ -337,12 +337,12 @@ pub fn paint_workflow_card(
         painter.rect_filled(
             body,
             body_corners(radius),
-            theme.dag_node_hover_bg().to_egui_premultiplied(),
+            theme.workflow_node_hover_bg().to_egui_premultiplied(),
         );
     }
 
-    let pad_x = theme.dag_node_padding_x().value() * zoom;
-    let pad_y = theme.dag_node_padding_y().value() * zoom;
+    let pad_x = theme.workflow_node_padding_x().value() * zoom;
+    let pad_y = theme.workflow_node_padding_y().value() * zoom;
     let inner = egui::Rect::from_min_max(
         egui::pos2(body.min.x + pad_x, body.min.y + pad_y),
         egui::pos2(body.max.x - pad_x, body.max.y - pad_y),
@@ -351,10 +351,10 @@ pub fn paint_workflow_card(
         return;
     }
 
-    let name_font = egui::FontId::proportional(theme.dag_node_name_font_size().value() * zoom);
-    let meta_font = crate::label_font(theme.dag_node_meta_font_size().value() * zoom);
-    let gap = theme.dag_node_gap().value() * zoom;
-    let row_gap = theme.dag_node_row_gap().value() * zoom;
+    let name_font = egui::FontId::proportional(theme.workflow_node_name_font_size().value() * zoom);
+    let meta_font = crate::label_font(theme.workflow_node_meta_font_size().value() * zoom);
+    let gap = theme.workflow_node_gap().value() * zoom;
+    let row_gap = theme.workflow_node_row_gap().value() * zoom;
     let icon_side = theme.icon_glyph_size_sm.value() * zoom;
     let name_h = painter
         .ctx()

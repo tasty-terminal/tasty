@@ -7,7 +7,7 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// 빈 상태 무대 한 칸의 최소 높이 — 시안 160.
 fn empty_height(theme: &Theme) -> f32 {
-    theme.dag_detail_log_max_height().value()
+    theme.workflow_detail_log_max_height().value()
 }
 
 fn empty_box(ui: &mut egui::Ui, theme: &Theme, ground: egui::Color32, case: chrome::Empty<'_>) {
@@ -45,7 +45,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         empty_box(ui, theme, popup, chrome::Empty::Filtered);
         let ids = cycle.cycle.clone().unwrap_or_default();
         let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), theme.dag_cycle_height().value()),
+            egui::vec2(ui.available_width(), theme.workflow_cycle_height().value()),
             egui::Sense::hover(),
         );
         chrome::paint_cycle_banner(ui, theme, rect, &ids);
@@ -76,14 +76,14 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-cycle-bg",
+                "workflow-cycle-bg",
                 "banner wash",
-                theme.dag_cycle_bg().to_egui(),
+                theme.workflow_cycle_bg().to_egui(),
             ),
             TokenChip::new(
-                "dag-cycle-fg",
+                "workflow-cycle-fg",
                 "banner text",
-                theme.dag_cycle_fg().to_egui(),
+                theme.workflow_cycle_fg().to_egui(),
             ),
             TokenChip::new("glyph-dim", "empty glyph", theme.glyph_dim().to_egui()),
         ],

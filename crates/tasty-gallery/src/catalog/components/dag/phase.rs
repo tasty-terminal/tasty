@@ -60,7 +60,7 @@ impl Node {
 
     pub fn accent(&self, theme: &Theme) -> HexColor {
         if self.awaiting().is_some() {
-            theme.dag_phase_awaiting()
+            theme.workflow_phase_awaiting()
         } else {
             self.status.accent(theme)
         }
@@ -68,7 +68,7 @@ impl Node {
 
     pub fn bg(&self, theme: &Theme) -> HexColor {
         if self.awaiting().is_some() {
-            theme.dag_phase_awaiting_bg()
+            theme.workflow_phase_awaiting_bg()
         } else {
             self.status.bg(theme)
         }
@@ -76,7 +76,7 @@ impl Node {
 
     pub fn label_fg(&self, theme: &Theme) -> HexColor {
         if self.awaiting().is_some() {
-            theme.dag_phase_awaiting_label()
+            theme.workflow_phase_awaiting_label()
         } else {
             self.status.label_fg(theme)
         }
@@ -84,7 +84,7 @@ impl Node {
 
     pub fn border(&self, theme: &Theme) -> HexColor {
         if self.awaiting().is_some() {
-            theme.dag_phase_awaiting()
+            theme.workflow_phase_awaiting()
         } else {
             self.status.border(theme)
         }
@@ -206,19 +206,19 @@ pub fn draw_phases(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-phase-awaiting",
+                "workflow-phase-awaiting",
                 "bar · border",
-                theme.dag_phase_awaiting().to_egui(),
+                theme.workflow_phase_awaiting().to_egui(),
             ),
             TokenChip::new(
-                "dag-phase-awaiting-bg",
+                "workflow-phase-awaiting-bg",
                 "card wash",
-                theme.dag_phase_awaiting_bg().to_egui(),
+                theme.workflow_phase_awaiting_bg().to_egui(),
             ),
             TokenChip::new(
-                "dag-phase-awaiting-label",
+                "workflow-phase-awaiting-label",
                 "glyph + label",
-                theme.dag_phase_awaiting_label().to_egui(),
+                theme.workflow_phase_awaiting_label().to_egui(),
             ),
         ],
     );
@@ -244,7 +244,7 @@ pub fn draw_why(ui: &mut egui::Ui, theme: &Theme) {
     skipped.skip = Some(Skip::BranchNotSelected);
     let nodes = [unknown_node(), skipped, awaiting_node()];
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
-        let width = theme.dag_detail_width().value();
+        let width = theme.workflow_detail_width().value();
         for node in &nodes {
             ui.allocate_ui_with_layout(
                 egui::vec2(width, ui.available_height()),
@@ -289,7 +289,7 @@ pub fn draw_why(ui: &mut egui::Ui, theme: &Theme) {
             );
         }
     });
-    let h = theme.dag_popup_height().value();
+    let h = theme.workflow_popup_height().value();
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -300,7 +300,7 @@ pub fn draw_why(ui: &mut egui::Ui, theme: &Theme) {
                     theme,
                     &single(node),
                     &id,
-                    egui::vec2(theme.dag_detail_width().value(), h),
+                    egui::vec2(theme.workflow_detail_width().value(), h),
                 );
             }
         });

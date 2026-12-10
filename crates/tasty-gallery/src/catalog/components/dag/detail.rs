@@ -25,7 +25,7 @@ fn block_label(ui: &mut egui::Ui, theme: &Theme, text: &str) {
 
 fn code_block(ui: &mut egui::Ui, theme: &Theme, id: (&str, &str), text: &str, max_h: Option<f32>) {
     egui::Frame::new()
-        .fill(theme.dag_detail_log_bg().to_egui())
+        .fill(theme.workflow_detail_log_bg().to_egui())
         .stroke(egui::Stroke::new(
             theme.border_width.value(),
             theme.border_default().to_egui(),
@@ -151,10 +151,10 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
     // 입력 대기 — 누가 무엇을 기다리는지와 그 세션을 여는 버튼. 사용자 조작 전용이다.
     if let Some(notice) = node.awaiting_notice() {
         egui::Frame::NONE
-            .fill(theme.dag_phase_awaiting_bg().to_egui())
+            .fill(theme.workflow_phase_awaiting_bg().to_egui())
             .stroke(egui::Stroke::new(
                 theme.border_width.value(),
-                theme.dag_phase_awaiting().to_egui(),
+                theme.workflow_phase_awaiting().to_egui(),
             ))
             .corner_radius(theme.corner_radius_sm.value())
             .inner_margin(theme.spacing_sm.value())
@@ -199,7 +199,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
         });
     }
 
-    egui::Grid::new(("dag_detail_dl", id))
+    egui::Grid::new(("workflow_detail_dl", id))
         .num_columns(2)
         .spacing(egui::vec2(
             theme.spacing_md.value(),
@@ -242,7 +242,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
         code_block(
             ui,
             theme,
-            ("dag_detail_cmd", node.id.as_str()),
+            ("workflow_detail_cmd", node.id.as_str()),
             &node.cmd,
             None,
         );
@@ -282,10 +282,10 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
             log_block(
                 ui,
                 theme,
-                ("dag_detail_err", node.id.as_str()),
+                ("workflow_detail_err", node.id.as_str()),
                 "Error",
                 err,
-                theme.dag_detail_log_max_height().value(),
+                theme.workflow_detail_log_max_height().value(),
             );
         });
     }
@@ -303,10 +303,10 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
             log_block(
                 ui,
                 theme,
-                ("dag_detail_out", node.id.as_str()),
+                ("workflow_detail_out", node.id.as_str()),
                 "Output tail",
                 &tail,
-                theme.dag_detail_out_max_height().value(),
+                theme.workflow_detail_out_max_height().value(),
             );
         });
     }
@@ -325,7 +325,7 @@ pub fn draw_docked(
     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt(("dag_detail_scroll", id))
+            .id_salt(("workflow_detail_scroll", id))
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -348,7 +348,7 @@ pub fn draw_docked(
 /// `detail` 섹션 Spec — 실패 노드와 실행 중 노드를 나란히.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let graph = super::build_dag();
-    let h = theme.dag_popup_height().value();
+    let h = theme.workflow_popup_height().value();
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -358,7 +358,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     theme,
                     &graph,
                     id,
-                    egui::vec2(theme.dag_detail_width().value(), h),
+                    egui::vec2(theme.workflow_detail_width().value(), h),
                 );
             }
         });
@@ -375,20 +375,20 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-detail-bg",
+                "workflow-detail-bg",
                 "panel fill",
-                theme.dag_detail_bg().to_egui(),
+                theme.workflow_detail_bg().to_egui(),
             ),
             TokenChip::new(
-                "dag-detail-log-bg",
+                "workflow-detail-log-bg",
                 "log bed",
-                theme.dag_detail_log_bg().to_egui(),
+                theme.workflow_detail_log_bg().to_egui(),
             ),
-            TokenChip::without_color("dag-detail-log-max-height", "160 error tail"),
+            TokenChip::without_color("workflow-detail-log-max-height", "160 error tail"),
             TokenChip::new(
-                "dag-detail-border",
+                "workflow-detail-border",
                 "dock hairline",
-                theme.dag_detail_border().to_egui(),
+                theme.workflow_detail_border().to_egui(),
             ),
         ],
     );

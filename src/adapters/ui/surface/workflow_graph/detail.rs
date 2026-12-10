@@ -71,7 +71,7 @@ pub fn draw_detail(
             theme,
             t("workflow.detail.command"),
             &node.command_text,
-            theme.dag_detail_out_max_height(),
+            theme.workflow_detail_out_max_height(),
             None,
         );
 
@@ -103,7 +103,7 @@ pub fn draw_detail(
                 theme,
                 t("workflow.detail.error"),
                 err,
-                theme.dag_detail_log_max_height(),
+                theme.workflow_detail_log_max_height(),
                 Some(t("workflow.detail.copy")),
             );
         }
@@ -114,7 +114,7 @@ pub fn draw_detail(
                 theme,
                 t("workflow.detail.output"),
                 out,
-                theme.dag_detail_out_max_height(),
+                theme.workflow_detail_out_max_height(),
                 Some(t("workflow.detail.copy")),
             );
         }
@@ -158,10 +158,10 @@ fn awaiting_notice(
     let (provider, surface, since) = node.awaiting()?;
     let mut open = false;
     egui::Frame::NONE
-        .fill(theme.dag_phase_awaiting_bg().to_egui())
+        .fill(theme.workflow_phase_awaiting_bg().to_egui())
         .stroke(egui::Stroke::new(
             theme.border_width.value(),
-            theme.dag_phase_awaiting().to_egui(),
+            theme.workflow_phase_awaiting().to_egui(),
         ))
         .corner_radius(theme.corner_radius_sm.value())
         .inner_margin(margin_all(theme.spacing_sm))

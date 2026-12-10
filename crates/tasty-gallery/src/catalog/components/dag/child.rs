@@ -88,7 +88,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     &Painter,
                     &tasty_ui_widgets::GraphCanvasProps {
                         full_width,
-                        canvas_bg: theme.dag_canvas_bg().to_egui(),
+                        canvas_bg: theme.workflow_canvas_bg().to_egui(),
                         layout: &layout,
                         orientation: cfg.orientation,
                         node_size: egui::vec2(cfg.node_size.0.value(), cfg.node_size.1.value()),

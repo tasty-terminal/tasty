@@ -406,139 +406,6 @@ pub mod cut {
     pub const PENDING_OPACITY: f32 = crate::generated::semantic::STATE_DIM_OPACITY;
 }
 
-pub mod dag {
-    use tasty_type_geometry::length::LogicalPx;
-
-    /// `component.dag-canvas-dot-gap` → `{primitive.size-16}` = 16px
-    pub const CANVAS_DOT_GAP: LogicalPx = crate::generated::primitive::SIZE_16;
-
-    /// `component.dag-canvas-dot-size` → `{primitive.size-1}` = 1px
-    pub const CANVAS_DOT_SIZE: LogicalPx = crate::generated::primitive::SIZE_1;
-
-    /// `component.dag-canvas-padding` → `{semantic.space-lg}` = 16px
-    pub const CANVAS_PADDING: LogicalPx = crate::generated::semantic::SPACE_LG;
-
-    /// `component.dag-chrome-height` → `{semantic.control-height}` = 28px
-    pub const CHROME_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT;
-
-    /// `component.dag-chrome-inset` → `{semantic.space-sm}` = 8px
-    pub const CHROME_INSET: LogicalPx = crate::generated::semantic::SPACE_SM;
-
-    /// `component.dag-cycle-height` → `{semantic.control-height}` = 28px
-    pub const CYCLE_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT;
-
-    /// `component.dag-detail-log-max-height` → `{primitive.size-160}` = 160px
-    pub const DETAIL_LOG_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_160;
-
-    /// `component.dag-detail-out-max-height` → `{primitive.size-112}` = 112px
-    pub const DETAIL_OUT_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_112;
-
-    /// `component.dag-detail-padding` → `{semantic.space-md}` = 12px
-    pub const DETAIL_PADDING: LogicalPx = crate::generated::semantic::SPACE_MD;
-
-    /// `component.dag-detail-sheet-height` → `{primitive.size-220}` = 220px
-    pub const DETAIL_SHEET_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_220;
-
-    /// `component.dag-detail-width` → `{primitive.size-288}` = 288px
-    pub const DETAIL_WIDTH: LogicalPx = crate::generated::primitive::SIZE_288;
-
-    /// `component.dag-edge-arrow-size` → `{primitive.size-8}` = 8px
-    pub const EDGE_ARROW_SIZE: LogicalPx = crate::generated::primitive::SIZE_8;
-
-    /// `component.dag-edge-corner-radius` → `{semantic.radius}` = 4px
-    pub const EDGE_CORNER_RADIUS: LogicalPx = crate::generated::semantic::RADIUS;
-
-    /// `component.dag-edge-dim-opacity` → `{semantic.state-recessed-opacity}` = 0.4
-    pub const EDGE_DIM_OPACITY: f32 = crate::generated::semantic::STATE_RECESSED_OPACITY;
-
-    /// `component.dag-edge-selected-width` → `{semantic.focus-ring-width}` = 2px
-    pub const EDGE_SELECTED_WIDTH: LogicalPx = crate::generated::semantic::FOCUS_RING_WIDTH;
-
-    /// `component.dag-edge-width` → `{primitive.size-1}` = 1px
-    pub const EDGE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_1;
-
-    /// `component.dag-layer-gap` → `{primitive.size-32}` = 32px
-    pub const LAYER_GAP: LogicalPx = crate::generated::primitive::SIZE_32;
-
-    /// `component.dag-minimap-height` → `{primitive.size-112}` = 112px
-    pub const MINIMAP_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_112;
-
-    /// `component.dag-minimap-min-surface` → `{primitive.size-560}` = 560px
-    pub const MINIMAP_MIN_SURFACE: LogicalPx = crate::generated::primitive::SIZE_560;
-
-    /// `component.dag-minimap-width` → `{primitive.size-160}` = 160px
-    pub const MINIMAP_WIDTH: LogicalPx = crate::generated::primitive::SIZE_160;
-
-    /// `component.dag-node-bar-width` → `{primitive.size-3}` = 3px
-    pub const NODE_BAR_WIDTH: LogicalPx = crate::generated::primitive::SIZE_3;
-
-    /// `component.dag-node-dim-opacity` → `{semantic.node-dim-opacity}` = 0.75
-    pub const NODE_DIM_OPACITY: f32 = crate::generated::semantic::NODE_DIM_OPACITY;
-
-    /// `component.dag-node-gap` → `{semantic.space-sm}` = 8px
-    pub const NODE_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
-
-    /// `component.dag-node-height` → `{primitive.size-48}` = 48px
-    pub const NODE_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_48;
-
-    /// `component.dag-node-meta-font-size` → `{semantic.font-size-micro}` = 10px
-    pub const NODE_META_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_MICRO;
-
-    /// `component.dag-node-name-font-size` → `{semantic.font-size-body}` = 13px
-    pub const NODE_NAME_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_BODY;
-
-    /// `component.dag-node-padding-x` → `{semantic.space-sm}` = 8px
-    pub const NODE_PADDING_X: LogicalPx = crate::generated::semantic::SPACE_SM;
-
-    /// `component.dag-node-padding-y` → `{semantic.space-xs}` = 4px
-    pub const NODE_PADDING_Y: LogicalPx = crate::generated::semantic::SPACE_XS;
-
-    /// `component.dag-node-radius` → `{semantic.radius}` = 4px
-    pub const NODE_RADIUS: LogicalPx = crate::generated::semantic::RADIUS;
-
-    /// `component.dag-node-row-gap` → `{semantic.space-xs}` = 4px
-    pub const NODE_ROW_GAP: LogicalPx = crate::generated::semantic::SPACE_XS;
-
-    /// `component.dag-node-selected-ring-offset` → `{semantic.border-width}` = 1px
-    pub const NODE_SELECTED_RING_OFFSET: LogicalPx = crate::generated::semantic::BORDER_WIDTH;
-
-    /// `component.dag-node-selected-ring-width` → `{semantic.focus-ring-width}` = 2px
-    pub const NODE_SELECTED_RING_WIDTH: LogicalPx = crate::generated::semantic::FOCUS_RING_WIDTH;
-
-    /// `component.dag-node-width` → `{primitive.size-168}` = 168px
-    pub const NODE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_168;
-
-    /// `component.dag-popup-height` → `{primitive.size-460}` = 460px
-    pub const POPUP_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_460;
-
-    /// `component.dag-popup-width` → `{primitive.size-560}` = 560px
-    pub const POPUP_WIDTH: LogicalPx = crate::generated::primitive::SIZE_560;
-
-    /// `component.dag-row-count-font-size` → `{semantic.font-size-caption}` = 11px
-    pub const ROW_COUNT_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_CAPTION;
-
-    /// `component.dag-row-height` → `{component.listctrl-row-min-height}` = 36px
-    pub const ROW_HEIGHT: LogicalPx = super::listctrl::ROW_MIN_HEIGHT;
-
-    /// `component.dag-row-summary-gap` → `{semantic.space-sm}` = 8px
-    pub const ROW_SUMMARY_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
-
-    /// `component.dag-runner-gap` → `{semantic.space-sm}` = 8px
-    pub const RUNNER_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
-
-    /// `component.dag-runner-height` → `{semantic.control-height-tree}` = 22px
-    pub const RUNNER_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT_TREE;
-
-    /// `component.dag-runner-padding-x` → `{semantic.space-sm}` = 8px
-    pub const RUNNER_PADDING_X: LogicalPx = crate::generated::semantic::SPACE_SM;
-
-    /// `component.dag-runner-radius` → `{semantic.radius-sm}` = 2px
-    pub const RUNNER_RADIUS: LogicalPx = crate::generated::semantic::RADIUS_SM;
-
-    /// `component.dag-sibling-gap` → `{primitive.size-24}` = 24px
-    pub const SIBLING_GAP: LogicalPx = crate::generated::primitive::SIZE_24;
-}
-
 pub mod drilldown {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -916,8 +783,8 @@ pub mod graph {
     /// `component.graph-base-picker-width` → `{primitive.size-360}` = 360px
     pub const BASE_PICKER_WIDTH: LogicalPx = crate::generated::primitive::SIZE_360;
 
-    /// `component.graph-child-popup-height` → `{component.dag-popup-height}` = 460px
-    pub const CHILD_POPUP_HEIGHT: LogicalPx = super::dag::POPUP_HEIGHT;
+    /// `component.graph-child-popup-height` → `{component.workflow-popup-height}` = 460px
+    pub const CHILD_POPUP_HEIGHT: LogicalPx = super::workflow::POPUP_HEIGHT;
 
     /// `component.graph-child-popup-width` → `{primitive.size-600}` = 600px
     pub const CHILD_POPUP_WIDTH: LogicalPx = crate::generated::primitive::SIZE_600;
@@ -931,8 +798,8 @@ pub mod graph {
     /// `component.graph-drawer-motion` → `{semantic.motion-ui}` = 120ms (ms)
     pub const DRAWER_MOTION: f32 = crate::generated::semantic::MOTION_UI;
 
-    /// `component.graph-drawer-width` → `{component.dag-detail-width}` = 288px
-    pub const DRAWER_WIDTH: LogicalPx = super::dag::DETAIL_WIDTH;
+    /// `component.graph-drawer-width` → `{component.workflow-detail-width}` = 288px
+    pub const DRAWER_WIDTH: LogicalPx = super::workflow::DETAIL_WIDTH;
 
     /// `component.graph-push-motion` → `{semantic.motion-ui}` = 120ms (ms)
     pub const PUSH_MOTION: f32 = crate::generated::semantic::MOTION_UI;
@@ -2510,6 +2377,139 @@ pub mod webview {
 
     /// `component.webview-opaque-radius` → `{semantic.radius-none}` = 0px
     pub const OPAQUE_RADIUS: LogicalPx = crate::generated::semantic::RADIUS_NONE;
+}
+
+pub mod workflow {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.workflow-canvas-dot-gap` → `{primitive.size-16}` = 16px
+    pub const CANVAS_DOT_GAP: LogicalPx = crate::generated::primitive::SIZE_16;
+
+    /// `component.workflow-canvas-dot-size` → `{primitive.size-1}` = 1px
+    pub const CANVAS_DOT_SIZE: LogicalPx = crate::generated::primitive::SIZE_1;
+
+    /// `component.workflow-canvas-padding` → `{semantic.space-lg}` = 16px
+    pub const CANVAS_PADDING: LogicalPx = crate::generated::semantic::SPACE_LG;
+
+    /// `component.workflow-chrome-height` → `{semantic.control-height}` = 28px
+    pub const CHROME_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT;
+
+    /// `component.workflow-chrome-inset` → `{semantic.space-sm}` = 8px
+    pub const CHROME_INSET: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-cycle-height` → `{semantic.control-height}` = 28px
+    pub const CYCLE_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT;
+
+    /// `component.workflow-detail-log-max-height` → `{primitive.size-160}` = 160px
+    pub const DETAIL_LOG_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_160;
+
+    /// `component.workflow-detail-out-max-height` → `{primitive.size-112}` = 112px
+    pub const DETAIL_OUT_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_112;
+
+    /// `component.workflow-detail-padding` → `{semantic.space-md}` = 12px
+    pub const DETAIL_PADDING: LogicalPx = crate::generated::semantic::SPACE_MD;
+
+    /// `component.workflow-detail-sheet-height` → `{primitive.size-220}` = 220px
+    pub const DETAIL_SHEET_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_220;
+
+    /// `component.workflow-detail-width` → `{primitive.size-288}` = 288px
+    pub const DETAIL_WIDTH: LogicalPx = crate::generated::primitive::SIZE_288;
+
+    /// `component.workflow-edge-arrow-size` → `{primitive.size-8}` = 8px
+    pub const EDGE_ARROW_SIZE: LogicalPx = crate::generated::primitive::SIZE_8;
+
+    /// `component.workflow-edge-corner-radius` → `{semantic.radius}` = 4px
+    pub const EDGE_CORNER_RADIUS: LogicalPx = crate::generated::semantic::RADIUS;
+
+    /// `component.workflow-edge-dim-opacity` → `{semantic.state-recessed-opacity}` = 0.4
+    pub const EDGE_DIM_OPACITY: f32 = crate::generated::semantic::STATE_RECESSED_OPACITY;
+
+    /// `component.workflow-edge-selected-width` → `{semantic.focus-ring-width}` = 2px
+    pub const EDGE_SELECTED_WIDTH: LogicalPx = crate::generated::semantic::FOCUS_RING_WIDTH;
+
+    /// `component.workflow-edge-width` → `{primitive.size-1}` = 1px
+    pub const EDGE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_1;
+
+    /// `component.workflow-layer-gap` → `{primitive.size-32}` = 32px
+    pub const LAYER_GAP: LogicalPx = crate::generated::primitive::SIZE_32;
+
+    /// `component.workflow-minimap-height` → `{primitive.size-112}` = 112px
+    pub const MINIMAP_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_112;
+
+    /// `component.workflow-minimap-min-surface` → `{primitive.size-560}` = 560px
+    pub const MINIMAP_MIN_SURFACE: LogicalPx = crate::generated::primitive::SIZE_560;
+
+    /// `component.workflow-minimap-width` → `{primitive.size-160}` = 160px
+    pub const MINIMAP_WIDTH: LogicalPx = crate::generated::primitive::SIZE_160;
+
+    /// `component.workflow-node-bar-width` → `{primitive.size-3}` = 3px
+    pub const NODE_BAR_WIDTH: LogicalPx = crate::generated::primitive::SIZE_3;
+
+    /// `component.workflow-node-dim-opacity` → `{semantic.node-dim-opacity}` = 0.75
+    pub const NODE_DIM_OPACITY: f32 = crate::generated::semantic::NODE_DIM_OPACITY;
+
+    /// `component.workflow-node-gap` → `{semantic.space-sm}` = 8px
+    pub const NODE_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-node-height` → `{primitive.size-48}` = 48px
+    pub const NODE_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_48;
+
+    /// `component.workflow-node-meta-font-size` → `{semantic.font-size-micro}` = 10px
+    pub const NODE_META_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_MICRO;
+
+    /// `component.workflow-node-name-font-size` → `{semantic.font-size-body}` = 13px
+    pub const NODE_NAME_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_BODY;
+
+    /// `component.workflow-node-padding-x` → `{semantic.space-sm}` = 8px
+    pub const NODE_PADDING_X: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-node-padding-y` → `{semantic.space-xs}` = 4px
+    pub const NODE_PADDING_Y: LogicalPx = crate::generated::semantic::SPACE_XS;
+
+    /// `component.workflow-node-radius` → `{semantic.radius}` = 4px
+    pub const NODE_RADIUS: LogicalPx = crate::generated::semantic::RADIUS;
+
+    /// `component.workflow-node-row-gap` → `{semantic.space-xs}` = 4px
+    pub const NODE_ROW_GAP: LogicalPx = crate::generated::semantic::SPACE_XS;
+
+    /// `component.workflow-node-selected-ring-offset` → `{semantic.border-width}` = 1px
+    pub const NODE_SELECTED_RING_OFFSET: LogicalPx = crate::generated::semantic::BORDER_WIDTH;
+
+    /// `component.workflow-node-selected-ring-width` → `{semantic.focus-ring-width}` = 2px
+    pub const NODE_SELECTED_RING_WIDTH: LogicalPx = crate::generated::semantic::FOCUS_RING_WIDTH;
+
+    /// `component.workflow-node-width` → `{primitive.size-168}` = 168px
+    pub const NODE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_168;
+
+    /// `component.workflow-popup-height` → `{primitive.size-460}` = 460px
+    pub const POPUP_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_460;
+
+    /// `component.workflow-popup-width` → `{primitive.size-560}` = 560px
+    pub const POPUP_WIDTH: LogicalPx = crate::generated::primitive::SIZE_560;
+
+    /// `component.workflow-row-count-font-size` → `{semantic.font-size-caption}` = 11px
+    pub const ROW_COUNT_FONT_SIZE: LogicalPx = crate::generated::semantic::FONT_SIZE_CAPTION;
+
+    /// `component.workflow-row-height` → `{component.listctrl-row-min-height}` = 36px
+    pub const ROW_HEIGHT: LogicalPx = super::listctrl::ROW_MIN_HEIGHT;
+
+    /// `component.workflow-row-summary-gap` → `{semantic.space-sm}` = 8px
+    pub const ROW_SUMMARY_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-runner-gap` → `{semantic.space-sm}` = 8px
+    pub const RUNNER_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-runner-height` → `{semantic.control-height-tree}` = 22px
+    pub const RUNNER_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT_TREE;
+
+    /// `component.workflow-runner-padding-x` → `{semantic.space-sm}` = 8px
+    pub const RUNNER_PADDING_X: LogicalPx = crate::generated::semantic::SPACE_SM;
+
+    /// `component.workflow-runner-radius` → `{semantic.radius-sm}` = 2px
+    pub const RUNNER_RADIUS: LogicalPx = crate::generated::semantic::RADIUS_SM;
+
+    /// `component.workflow-sibling-gap` → `{primitive.size-24}` = 24px
+    pub const SIBLING_GAP: LogicalPx = crate::generated::primitive::SIZE_24;
 }
 
 pub mod workspace {

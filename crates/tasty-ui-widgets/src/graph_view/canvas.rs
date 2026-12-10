@@ -120,7 +120,7 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
         view.fit_nodes(
             GraphView::node_bounds(layout, props.node_size),
             viewport,
-            theme.dag_canvas_padding(),
+            theme.workflow_canvas_padding(),
         );
     }
     let reveal_limit = (rect.width() < viewport.x
@@ -180,7 +180,7 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
             LogicalPx(props.node_size.x),
             LogicalPx(props.node_size.y),
         );
-        if !rect.intersects(r.expand(theme.dag_node_selected_ring_width().value())) {
+        if !rect.intersects(r.expand(theme.workflow_node_selected_ring_width().value())) {
             continue;
         }
         let vis = NodeVisual {
@@ -324,12 +324,12 @@ fn node_at(
 
 /// 그래프 좌표에 고정해 화면 이동·배율을 따르는 배경 격자.
 fn paint_dot_grid(painter: &egui::Painter, theme: &Theme, rect: egui::Rect, tr: &Transform) {
-    let gap = theme.dag_canvas_dot_gap().value() * tr.zoom;
+    let gap = theme.workflow_canvas_dot_gap().value() * tr.zoom;
     if gap < 6.0 {
         return;
     }
-    let size = (theme.dag_canvas_dot_size().value() * tr.zoom).max(1.0) / 2.0;
-    let color = theme.dag_canvas_dot().to_egui();
+    let size = (theme.workflow_canvas_dot_size().value() * tr.zoom).max(1.0) / 2.0;
+    let color = theme.workflow_canvas_dot().to_egui();
     let start_x = rect.min.x + (tr.origin.x - rect.min.x).rem_euclid(gap);
     let start_y = rect.min.y + (tr.origin.y - rect.min.y).rem_euclid(gap);
     let mut y = start_y - gap;
@@ -361,11 +361,11 @@ fn paint_edge(
         return;
     }
     let ortho = orthogonalize(&raw, orientation);
-    let rounded = round_corners(&ortho, theme.dag_edge_corner_radius() * tr.zoom);
+    let rounded = round_corners(&ortho, theme.workflow_edge_corner_radius() * tr.zoom);
     paint_edge_line(painter, &rounded, ink, tr.zoom);
     paint_arrow(
         painter,
-        theme.dag_edge_arrow_size() * tr.zoom,
+        theme.workflow_edge_arrow_size() * tr.zoom,
         ink.color,
         &ortho,
     );
@@ -474,12 +474,12 @@ pub fn paint_arrow(
 
 /// 선택 링은 카드 밖에 간격을 두어 상태 테두리와 구분한다.
 pub fn paint_selection_ring(painter: &egui::Painter, theme: &Theme, rect: egui::Rect, zoom: f32) {
-    let w = (theme.dag_node_selected_ring_width().value() * zoom).max(1.0);
+    let w = (theme.workflow_node_selected_ring_width().value() * zoom).max(1.0);
     let offset = theme.border_width.value() * zoom;
     painter.rect_stroke(
         rect.expand(offset + w / 2.0),
-        (theme.dag_node_radius().value() * zoom + offset + w).round(),
-        egui::Stroke::new(w, theme.dag_node_selected_ring().to_egui()),
+        (theme.workflow_node_radius().value() * zoom + offset + w).round(),
+        egui::Stroke::new(w, theme.workflow_node_selected_ring().to_egui()),
         egui::StrokeKind::Middle,
     );
 }

@@ -50,27 +50,27 @@ fn colors(theme: &Theme, r: &Runner) -> (HexColor, HexColor, HexColor, HexColor)
     // (bg, border, fg, dot)
     match tone_of(r) {
         Tone::Crashed => (
-            theme.dag_runner_crashed_bg(),
-            theme.dag_runner_crashed_border(),
-            theme.dag_runner_crashed_fg(),
+            theme.workflow_runner_crashed_bg(),
+            theme.workflow_runner_crashed_border(),
+            theme.workflow_runner_crashed_fg(),
             theme.status_dot_danger(),
         ),
         Tone::Stalled => (
-            theme.dag_runner_stalled_bg(),
-            theme.dag_runner_stalled_border(),
-            theme.dag_runner_stalled_fg(),
+            theme.workflow_runner_stalled_bg(),
+            theme.workflow_runner_stalled_border(),
+            theme.workflow_runner_stalled_fg(),
             theme.status_dot_warning(),
         ),
         Tone::Normal if r.running => (
-            theme.dag_runner_bg(),
-            theme.dag_runner_border(),
-            theme.dag_runner_fg(),
+            theme.workflow_runner_bg(),
+            theme.workflow_runner_border(),
+            theme.workflow_runner_fg(),
             theme.status_dot_success(),
         ),
         Tone::Normal => (
-            theme.dag_runner_bg(),
-            theme.dag_runner_border(),
-            theme.dag_runner_idle_fg(),
+            theme.workflow_runner_bg(),
+            theme.workflow_runner_border(),
+            theme.workflow_runner_idle_fg(),
             theme.status_dot_idle(),
         ),
     }
@@ -79,16 +79,16 @@ fn colors(theme: &Theme, r: &Runner) -> (HexColor, HexColor, HexColor, HexColor)
 /// 알약 폭 — 헤더가 자리를 잡을 때 미리 알아야 한다.
 pub fn badge_width(ui: &egui::Ui, theme: &Theme, r: &Runner) -> f32 {
     let font = tasty_ui_widgets::label_font(theme.font_size_caption.value());
-    theme.dag_runner_padding_x().value() * 2.0
+    theme.workflow_runner_padding_x().value() * 2.0
         + theme.status_dot_size().value()
-        + theme.dag_runner_gap().value()
+        + theme.workflow_runner_gap().value()
         + super::node::text_width(ui, &text_of(r), &font)
 }
 
 /// 알약 하나를 `rect` 에 그린다.
 pub fn paint_badge(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, r: &Runner) {
     let (bg, border, fg, dot) = colors(theme, r);
-    let radius = theme.dag_runner_radius().value();
+    let radius = theme.workflow_runner_radius().value();
     ui.painter().rect_filled(rect, radius, bg.to_egui());
     ui.painter().rect_stroke(
         rect,
@@ -96,7 +96,7 @@ pub fn paint_badge(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, r: &Runne
         egui::Stroke::new(theme.border_width.value(), border.to_egui()),
         egui::StrokeKind::Inside,
     );
-    let pad = theme.dag_runner_padding_x().value();
+    let pad = theme.workflow_runner_padding_x().value();
     let d = theme.status_dot_size().value();
     ui.painter().circle_filled(
         egui::pos2(rect.min.x + pad + d / 2.0, rect.center().y),
@@ -105,7 +105,7 @@ pub fn paint_badge(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, r: &Runne
     );
     ui.painter().text(
         egui::pos2(
-            rect.min.x + pad + d + theme.dag_runner_gap().value(),
+            rect.min.x + pad + d + theme.workflow_runner_gap().value(),
             rect.center().y,
         ),
         egui::Align2::LEFT_CENTER,
@@ -126,7 +126,7 @@ pub fn row(ui: &mut egui::Ui, theme: &Theme, r: &Runner, hint: bool) {
         ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
         let w = badge_width(ui, theme, r);
         let (rect, _) = ui.allocate_exact_size(
-            egui::vec2(w, theme.dag_runner_height().value()),
+            egui::vec2(w, theme.workflow_runner_height().value()),
             egui::Sense::hover(),
         );
         paint_badge(ui, theme, rect, r);
@@ -195,19 +195,19 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-runner-stalled-fg",
+                "workflow-runner-stalled-fg",
                 "stopped + ready",
-                theme.dag_runner_stalled_fg().to_egui(),
+                theme.workflow_runner_stalled_fg().to_egui(),
             ),
             TokenChip::new(
-                "dag-runner-crashed-fg",
+                "workflow-runner-crashed-fg",
                 "crashed",
-                theme.dag_runner_crashed_fg().to_egui(),
+                theme.workflow_runner_crashed_fg().to_egui(),
             ),
             TokenChip::new(
-                "dag-runner-idle-fg",
+                "workflow-runner-idle-fg",
                 "stopped, no work",
-                theme.dag_runner_idle_fg().to_egui(),
+                theme.workflow_runner_idle_fg().to_egui(),
             ),
         ],
     );

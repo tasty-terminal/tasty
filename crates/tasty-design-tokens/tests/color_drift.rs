@@ -80,7 +80,7 @@ fn node_dim_opacity_follows_the_token_in_both_modes() {
     let build = |light: bool| Theme::with_colors(mocha_fallback_colors(), light);
     for (mode, light) in [(ThemeMode::Mocha, false), (ThemeMode::Latte, true)] {
         let token: f32 = set
-            .resolve("component.dag-node-dim-opacity", mode)
+            .resolve("component.workflow-node-dim-opacity", mode)
             .expect("token must resolve")
             .parse()
             .expect("opacity must be a number");
@@ -388,7 +388,11 @@ fn surface_bed_pair_and_latte_remaps_match_the_design_values() {
             );
         }
         assert_eq!(th.accent_data_strong(), hex(data_strong), "{name} data");
-        assert_eq!(th.dag_edge_binding(), hex(data_strong), "{name} binding");
+        assert_eq!(
+            th.workflow_edge_binding(),
+            hex(data_strong),
+            "{name} binding"
+        );
         assert_eq!(
             th.search_match_active_unfocused_fg(),
             hex(match_fg),

@@ -14,11 +14,11 @@ use super::rows::Entry;
 use super::{canvas, rows, runner};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
-/// 시안 확정 크기 — `--tasty-dag-popup-width` / `-height`.
+/// 시안 확정 크기 — `--tasty-workflow-popup-width` / `-height`.
 fn popup_size(theme: &Theme) -> egui::Vec2 {
     egui::vec2(
-        theme.dag_popup_width().value(),
-        theme.dag_popup_height().value(),
+        theme.workflow_popup_width().value(),
+        theme.workflow_popup_height().value(),
     )
 }
 
@@ -256,7 +256,7 @@ fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry
     });
     let cluster = tasty_ui_widgets::graph_zoom_cluster_size(theme, true);
     let badge_w = runner::badge_width(ui, theme, &entry.graph.runner);
-    let badge_h = theme.dag_runner_height().value();
+    let badge_h = theme.workflow_runner_height().value();
     let gap = theme.spacing_sm.value();
     let badge_rect = egui::Rect::from_min_size(
         egui::pos2(bar.max.x - pad - badge_w, bar.center().y - badge_h / 2.0),
@@ -334,8 +334,8 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("dismiss", "outside click · Esc · ×"),
         ],
         &[
-            TokenChip::without_color("dag-popup-width", "560 frame"),
-            TokenChip::without_color("dag-popup-height", "460 frame"),
+            TokenChip::without_color("workflow-popup-width", "560 frame"),
+            TokenChip::without_color("workflow-popup-height", "460 frame"),
             TokenChip::without_color("drilldown-backbar-height", "36 back bar"),
             TokenChip::without_color("shadow-modal", "lift"),
         ],
@@ -395,8 +395,8 @@ pub fn draw_detail(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::without_color("drilldown-backbar-height", "back bar"),
-            TokenChip::without_color("dag-popup-width", "560 frame"),
-            TokenChip::without_color("dag-popup-height", "460 frame"),
+            TokenChip::without_color("workflow-popup-width", "560 frame"),
+            TokenChip::without_color("workflow-popup-height", "460 frame"),
         ],
     );
     spec::note(

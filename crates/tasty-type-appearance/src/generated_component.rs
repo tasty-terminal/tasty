@@ -1096,612 +1096,6 @@ impl crate::theme::Theme {
         self.text_muted()
     }
 
-    /// `component.dag-canvas-bg` → `{semantic.bg-panel}`
-    #[inline]
-    pub fn dag_canvas_bg(&self) -> HexColor {
-        self.bg_panel()
-    }
-
-    /// `component.dag-canvas-dot` → `{semantic.border-default}`
-    #[inline]
-    pub fn dag_canvas_dot(&self) -> HexColor {
-        self.border_default()
-    }
-
-    /// `component.dag-canvas-dot-gap` → `{primitive.size-16}` = 16px
-    #[inline]
-    pub fn dag_canvas_dot_gap(&self) -> LogicalPx {
-        LogicalPx((16.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-canvas-dot-size` → `{primitive.size-1}` = 1px
-    #[inline]
-    pub fn dag_canvas_dot_size(&self) -> LogicalPx {
-        LogicalPx((1.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-canvas-padding` → `{semantic.space-lg}` = 16px
-    #[inline]
-    pub fn dag_canvas_padding(&self) -> LogicalPx {
-        self.spacing_lg
-    }
-
-    /// `component.dag-chrome-bg` → `{semantic.bg-sidebar}`
-    #[inline]
-    pub fn dag_chrome_bg(&self) -> HexColor {
-        self.bg_sidebar()
-    }
-
-    /// `component.dag-chrome-border` → `{semantic.border-strong}`
-    #[inline]
-    pub fn dag_chrome_border(&self) -> HexColor {
-        self.border_strong()
-    }
-
-    /// `component.dag-chrome-fg` → `{semantic.text-secondary}`
-    #[inline]
-    pub fn dag_chrome_fg(&self) -> HexColor {
-        self.text_secondary()
-    }
-
-    /// `component.dag-chrome-height` → `{semantic.control-height}` = 28px
-    #[inline]
-    pub fn dag_chrome_height(&self) -> LogicalPx {
-        self.item_height_interactive
-    }
-
-    /// `component.dag-chrome-inset` → `{semantic.space-sm}` = 8px
-    #[inline]
-    pub fn dag_chrome_inset(&self) -> LogicalPx {
-        self.spacing_sm
-    }
-
-    /// `component.dag-cycle-fg` → `{semantic.accent-warning-strong}`
-    #[inline]
-    pub fn dag_cycle_fg(&self) -> HexColor {
-        self.accent_warning_strong()
-    }
-
-    /// `component.dag-cycle-height` → `{semantic.control-height}` = 28px
-    #[inline]
-    pub fn dag_cycle_height(&self) -> LogicalPx {
-        self.item_height_interactive
-    }
-
-    /// `component.dag-detail-bg` → `{semantic.bg-sidebar}`
-    #[inline]
-    pub fn dag_detail_bg(&self) -> HexColor {
-        self.bg_sidebar()
-    }
-
-    /// `component.dag-detail-border` → `{semantic.border-default}`
-    #[inline]
-    pub fn dag_detail_border(&self) -> HexColor {
-        self.border_default()
-    }
-
-    /// `component.dag-detail-log-bg` → `{semantic.bg-app}`
-    #[inline]
-    pub fn dag_detail_log_bg(&self) -> HexColor {
-        self.bg_app()
-    }
-
-    /// `component.dag-detail-log-max-height` → `{primitive.size-160}` = 160px
-    #[inline]
-    pub fn dag_detail_log_max_height(&self) -> LogicalPx {
-        LogicalPx((160.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-detail-out-max-height` → `{primitive.size-112}` = 112px
-    #[inline]
-    pub fn dag_detail_out_max_height(&self) -> LogicalPx {
-        LogicalPx((112.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-detail-padding` → `{semantic.space-md}` = 12px
-    #[inline]
-    pub fn dag_detail_padding(&self) -> LogicalPx {
-        self.spacing_md
-    }
-
-    /// `component.dag-detail-sheet-height` → `{primitive.size-220}` = 220px
-    #[inline]
-    pub fn dag_detail_sheet_height(&self) -> LogicalPx {
-        LogicalPx((220.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-detail-width` → `{primitive.size-288}` = 288px
-    #[inline]
-    pub fn dag_detail_width(&self) -> LogicalPx {
-        LogicalPx((288.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-edge-arrow-size` → `{primitive.size-8}` = 8px
-    #[inline]
-    pub fn dag_edge_arrow_size(&self) -> LogicalPx {
-        LogicalPx((8.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-edge-binding` → `{semantic.accent-data-strong}`
-    #[inline]
-    pub fn dag_edge_binding(&self) -> HexColor {
-        self.accent_data_strong()
-    }
-
-    /// `component.dag-edge-corner-radius` → `{semantic.radius}` = 4px
-    #[inline]
-    pub fn dag_edge_corner_radius(&self) -> LogicalPx {
-        self.corner_radius
-    }
-
-    /// `component.dag-edge-depends` → `{semantic.border-control}`
-    #[inline]
-    pub fn dag_edge_depends(&self) -> HexColor {
-        self.border_control()
-    }
-
-    /// `component.dag-edge-dim` → `{semantic.border-control}`
-    #[inline]
-    pub fn dag_edge_dim(&self) -> HexColor {
-        self.border_control()
-    }
-
-    /// `component.dag-edge-fallback` → `{semantic.accent-attention-raised}`
-    #[inline]
-    pub fn dag_edge_fallback(&self) -> HexColor {
-        self.accent_attention_raised()
-    }
-
-    /// `component.dag-edge-highlight` → `{semantic.accent-primary}`
-    #[inline]
-    pub fn dag_edge_highlight(&self) -> HexColor {
-        self.accent_primary()
-    }
-
-    /// `component.dag-edge-reduce` → `{semantic.accent-info-raised}`
-    #[inline]
-    pub fn dag_edge_reduce(&self) -> HexColor {
-        self.accent_info_raised()
-    }
-
-    /// `component.dag-edge-selected-width` → `{semantic.focus-ring-width}` = 2px
-    #[inline]
-    pub fn dag_edge_selected_width(&self) -> LogicalPx {
-        self.focus_ring_width
-    }
-
-    /// `component.dag-edge-transition` → `{semantic.accent-route-raised}`
-    #[inline]
-    pub fn dag_edge_transition(&self) -> HexColor {
-        self.accent_route_raised()
-    }
-
-    /// `component.dag-edge-width` → `{primitive.size-1}` = 1px
-    #[inline]
-    pub fn dag_edge_width(&self) -> LogicalPx {
-        LogicalPx((1.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-header-count-fg` → `{component.dag-row-count-fg}`
-    #[inline]
-    pub fn dag_header_count_fg(&self) -> HexColor {
-        self.dag_row_count_fg()
-    }
-
-    /// `component.dag-layer-gap` → `{primitive.size-32}` = 32px
-    #[inline]
-    pub fn dag_layer_gap(&self) -> LogicalPx {
-        LogicalPx((32.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-minimap-bg` → `{semantic.bg-sidebar}`
-    #[inline]
-    pub fn dag_minimap_bg(&self) -> HexColor {
-        self.bg_sidebar()
-    }
-
-    /// `component.dag-minimap-height` → `{primitive.size-112}` = 112px
-    #[inline]
-    pub fn dag_minimap_height(&self) -> LogicalPx {
-        LogicalPx((112.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-minimap-min-surface` → `{primitive.size-560}` = 560px
-    #[inline]
-    pub fn dag_minimap_min_surface(&self) -> LogicalPx {
-        LogicalPx((560.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-minimap-node` → `{semantic.border-control}`
-    #[inline]
-    pub fn dag_minimap_node(&self) -> HexColor {
-        self.border_control()
-    }
-
-    /// `component.dag-minimap-node-dim` → `{semantic.border-control}`
-    #[inline]
-    pub fn dag_minimap_node_dim(&self) -> HexColor {
-        self.border_control()
-    }
-
-    /// `component.dag-minimap-viewport` → `{semantic.accent-primary}`
-    #[inline]
-    pub fn dag_minimap_viewport(&self) -> HexColor {
-        self.accent_primary()
-    }
-
-    /// `component.dag-minimap-width` → `{primitive.size-160}` = 160px
-    #[inline]
-    pub fn dag_minimap_width(&self) -> LogicalPx {
-        LogicalPx((160.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-node-bar-width` → `{primitive.size-3}` = 3px
-    #[inline]
-    pub fn dag_node_bar_width(&self) -> LogicalPx {
-        LogicalPx((3.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-node-bg` → `{semantic.surface-raised}`
-    #[inline]
-    pub fn dag_node_bg(&self) -> HexColor {
-        self.surface_raised()
-    }
-
-    /// `component.dag-node-border` → `{semantic.border-strong}`
-    #[inline]
-    pub fn dag_node_border(&self) -> HexColor {
-        self.border_strong()
-    }
-
-    /// `component.dag-node-fg` → `{semantic.text-primary}`
-    #[inline]
-    pub fn dag_node_fg(&self) -> HexColor {
-        self.text_primary()
-    }
-
-    /// `component.dag-node-gap` → `{semantic.space-sm}` = 8px
-    #[inline]
-    pub fn dag_node_gap(&self) -> LogicalPx {
-        self.spacing_sm
-    }
-
-    /// `component.dag-node-height` → `{primitive.size-48}` = 48px
-    #[inline]
-    pub fn dag_node_height(&self) -> LogicalPx {
-        LogicalPx((48.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-node-hover-bg` → `{semantic.overlay-hover}`
-    #[inline]
-    pub fn dag_node_hover_bg(&self) -> PremulColor {
-        self.overlay_hover()
-    }
-
-    /// `component.dag-node-meta-fg` → `{semantic.text-muted-raised}`
-    #[inline]
-    pub fn dag_node_meta_fg(&self) -> HexColor {
-        self.text_muted_raised()
-    }
-
-    /// `component.dag-node-meta-font-size` → `{semantic.font-size-micro}` = 10px
-    #[inline]
-    pub fn dag_node_meta_font_size(&self) -> LogicalPx {
-        self.font_size_micro
-    }
-
-    /// `component.dag-node-meta-status-fg` → `{semantic.text-on-active}`
-    #[inline]
-    pub fn dag_node_meta_status_fg(&self) -> HexColor {
-        self.text_on_active()
-    }
-
-    /// `component.dag-node-name-font-size` → `{semantic.font-size-body}` = 13px
-    #[inline]
-    pub fn dag_node_name_font_size(&self) -> LogicalPx {
-        self.font_size_body
-    }
-
-    /// `component.dag-node-padding-x` → `{semantic.space-sm}` = 8px
-    #[inline]
-    pub fn dag_node_padding_x(&self) -> LogicalPx {
-        self.spacing_sm
-    }
-
-    /// `component.dag-node-padding-y` → `{semantic.space-xs}` = 4px
-    #[inline]
-    pub fn dag_node_padding_y(&self) -> LogicalPx {
-        self.spacing_xs
-    }
-
-    /// `component.dag-node-radius` → `{semantic.radius}` = 4px
-    #[inline]
-    pub fn dag_node_radius(&self) -> LogicalPx {
-        self.corner_radius
-    }
-
-    /// `component.dag-node-row-gap` → `{semantic.space-xs}` = 4px
-    #[inline]
-    pub fn dag_node_row_gap(&self) -> LogicalPx {
-        self.spacing_xs
-    }
-
-    /// `component.dag-node-selected-ring` → `{semantic.accent-primary}`
-    #[inline]
-    pub fn dag_node_selected_ring(&self) -> HexColor {
-        self.accent_primary()
-    }
-
-    /// `component.dag-node-selected-ring-offset` → `{semantic.border-width}` = 1px
-    #[inline]
-    pub fn dag_node_selected_ring_offset(&self) -> LogicalPx {
-        self.border_width
-    }
-
-    /// `component.dag-node-selected-ring-width` → `{semantic.focus-ring-width}` = 2px
-    #[inline]
-    pub fn dag_node_selected_ring_width(&self) -> LogicalPx {
-        self.focus_ring_width
-    }
-
-    /// `component.dag-node-width` → `{primitive.size-168}` = 168px
-    #[inline]
-    pub fn dag_node_width(&self) -> LogicalPx {
-        LogicalPx((168.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-phase-awaiting` → `{semantic.accent-warning-strong}`
-    #[inline]
-    pub fn dag_phase_awaiting(&self) -> HexColor {
-        self.accent_warning_strong()
-    }
-
-    /// `component.dag-phase-awaiting-label` → `{semantic.accent-warning-strong}`
-    #[inline]
-    pub fn dag_phase_awaiting_label(&self) -> HexColor {
-        self.accent_warning_strong()
-    }
-
-    /// `component.dag-popup-height` → `{primitive.size-460}` = 460px
-    #[inline]
-    pub fn dag_popup_height(&self) -> LogicalPx {
-        LogicalPx((460.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-popup-width` → `{primitive.size-560}` = 560px
-    #[inline]
-    pub fn dag_popup_width(&self) -> LogicalPx {
-        LogicalPx((560.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-row-count-fg` → `{semantic.text-muted}`
-    #[inline]
-    pub fn dag_row_count_fg(&self) -> HexColor {
-        self.text_muted()
-    }
-
-    /// `component.dag-row-count-font-size` → `{semantic.font-size-caption}` = 11px
-    #[inline]
-    pub fn dag_row_count_font_size(&self) -> LogicalPx {
-        self.font_size_caption
-    }
-
-    /// `component.dag-row-height` → `{component.listctrl-row-min-height}` = 36px
-    #[inline]
-    pub fn dag_row_height(&self) -> LogicalPx {
-        self.listctrl_row_min_height()
-    }
-
-    /// `component.dag-row-summary-gap` → `{semantic.space-sm}` = 8px
-    #[inline]
-    pub fn dag_row_summary_gap(&self) -> LogicalPx {
-        self.spacing_sm
-    }
-
-    /// `component.dag-runner-bg` → `{semantic.surface-raised}`
-    #[inline]
-    pub fn dag_runner_bg(&self) -> HexColor {
-        self.surface_raised()
-    }
-
-    /// `component.dag-runner-border` → `{semantic.border-strong}`
-    #[inline]
-    pub fn dag_runner_border(&self) -> HexColor {
-        self.border_strong()
-    }
-
-    /// `component.dag-runner-crashed-fg` → `{semantic.accent-danger-strong}`
-    #[inline]
-    pub fn dag_runner_crashed_fg(&self) -> HexColor {
-        self.accent_danger_strong()
-    }
-
-    /// `component.dag-runner-fg` → `{semantic.text-secondary-raised}`
-    #[inline]
-    pub fn dag_runner_fg(&self) -> HexColor {
-        self.text_secondary_raised()
-    }
-
-    /// `component.dag-runner-gap` → `{semantic.space-sm}` = 8px
-    #[inline]
-    pub fn dag_runner_gap(&self) -> LogicalPx {
-        self.spacing_sm
-    }
-
-    /// `component.dag-runner-height` → `{semantic.control-height-tree}` = 22px
-    #[inline]
-    pub fn dag_runner_height(&self) -> LogicalPx {
-        self.item_height_tree
-    }
-
-    /// `component.dag-runner-idle-fg` → `{semantic.text-muted-raised}`
-    #[inline]
-    pub fn dag_runner_idle_fg(&self) -> HexColor {
-        self.text_muted_raised()
-    }
-
-    /// `component.dag-runner-padding-x` → `{semantic.space-sm}` = 8px
-    #[inline]
-    pub fn dag_runner_padding_x(&self) -> LogicalPx {
-        self.spacing_sm
-    }
-
-    /// `component.dag-runner-radius` → `{semantic.radius-sm}` = 2px
-    #[inline]
-    pub fn dag_runner_radius(&self) -> LogicalPx {
-        self.corner_radius_sm
-    }
-
-    /// `component.dag-runner-stalled-fg` → `{semantic.accent-warning-strong}`
-    #[inline]
-    pub fn dag_runner_stalled_fg(&self) -> HexColor {
-        self.accent_warning_strong()
-    }
-
-    /// `component.dag-sibling-gap` → `{primitive.size-24}` = 24px
-    #[inline]
-    pub fn dag_sibling_gap(&self) -> LogicalPx {
-        LogicalPx((24.0 * self.ui_zoom).round())
-    }
-
-    /// `component.dag-status-cancelled` → `{semantic.glyph-dim-raised}`
-    #[inline]
-    pub fn dag_status_cancelled(&self) -> HexColor {
-        self.glyph_dim_raised()
-    }
-
-    /// `component.dag-status-cancelled-bg` → `{component.dag-node-bg}`
-    #[inline]
-    pub fn dag_status_cancelled_bg(&self) -> HexColor {
-        self.dag_node_bg()
-    }
-
-    /// `component.dag-status-cancelled-label` → `{semantic.text-secondary-raised}`
-    #[inline]
-    pub fn dag_status_cancelled_label(&self) -> HexColor {
-        self.text_secondary_raised()
-    }
-
-    /// `component.dag-status-failed` → `{semantic.accent-danger-raised}`
-    #[inline]
-    pub fn dag_status_failed(&self) -> HexColor {
-        self.accent_danger_raised()
-    }
-
-    /// `component.dag-status-failed-label` → `{semantic.accent-danger-strong}`
-    #[inline]
-    pub fn dag_status_failed_label(&self) -> HexColor {
-        self.accent_danger_strong()
-    }
-
-    /// `component.dag-status-partially-failed` → `{semantic.accent-attention-raised}`
-    #[inline]
-    pub fn dag_status_partially_failed(&self) -> HexColor {
-        self.accent_attention_raised()
-    }
-
-    /// `component.dag-status-partially-failed-label` → `{semantic.accent-attention-strong}`
-    #[inline]
-    pub fn dag_status_partially_failed_label(&self) -> HexColor {
-        self.accent_attention_strong()
-    }
-
-    /// `component.dag-status-ready` → `{semantic.accent-info-raised}`
-    #[inline]
-    pub fn dag_status_ready(&self) -> HexColor {
-        self.accent_info_raised()
-    }
-
-    /// `component.dag-status-ready-bg` → `{component.dag-node-bg}`
-    #[inline]
-    pub fn dag_status_ready_bg(&self) -> HexColor {
-        self.dag_node_bg()
-    }
-
-    /// `component.dag-status-ready-label` → `{component.dag-status-ready}`
-    #[inline]
-    pub fn dag_status_ready_label(&self) -> HexColor {
-        self.dag_status_ready()
-    }
-
-    /// `component.dag-status-running` → `{semantic.accent-primary-raised}`
-    #[inline]
-    pub fn dag_status_running(&self) -> HexColor {
-        self.accent_primary_raised()
-    }
-
-    /// `component.dag-status-running-label` → `{semantic.accent-primary-strong}`
-    #[inline]
-    pub fn dag_status_running_label(&self) -> HexColor {
-        self.accent_primary_strong()
-    }
-
-    /// `component.dag-status-skipped` → `{semantic.glyph-dim-raised}`
-    #[inline]
-    pub fn dag_status_skipped(&self) -> HexColor {
-        self.glyph_dim_raised()
-    }
-
-    /// `component.dag-status-skipped-bg` → `{component.dag-node-bg}`
-    #[inline]
-    pub fn dag_status_skipped_bg(&self) -> HexColor {
-        self.dag_node_bg()
-    }
-
-    /// `component.dag-status-skipped-label` → `{semantic.text-secondary-raised}`
-    #[inline]
-    pub fn dag_status_skipped_label(&self) -> HexColor {
-        self.text_secondary_raised()
-    }
-
-    /// `component.dag-status-succeeded` → `{semantic.accent-success-raised}`
-    #[inline]
-    pub fn dag_status_succeeded(&self) -> HexColor {
-        self.accent_success_raised()
-    }
-
-    /// `component.dag-status-succeeded-bg` → `{component.dag-node-bg}`
-    #[inline]
-    pub fn dag_status_succeeded_bg(&self) -> HexColor {
-        self.dag_node_bg()
-    }
-
-    /// `component.dag-status-succeeded-label` → `{component.dag-status-succeeded}`
-    #[inline]
-    pub fn dag_status_succeeded_label(&self) -> HexColor {
-        self.dag_status_succeeded()
-    }
-
-    /// `component.dag-status-unknown` → `{semantic.accent-warning-raised}`
-    #[inline]
-    pub fn dag_status_unknown(&self) -> HexColor {
-        self.accent_warning_raised()
-    }
-
-    /// `component.dag-status-unknown-label` → `{semantic.accent-warning-strong}`
-    #[inline]
-    pub fn dag_status_unknown_label(&self) -> HexColor {
-        self.accent_warning_strong()
-    }
-
-    /// `component.dag-status-waiting` → `{semantic.glyph-dim-raised}`
-    #[inline]
-    pub fn dag_status_waiting(&self) -> HexColor {
-        self.glyph_dim_raised()
-    }
-
-    /// `component.dag-status-waiting-bg` → `{component.dag-node-bg}`
-    #[inline]
-    pub fn dag_status_waiting_bg(&self) -> HexColor {
-        self.dag_node_bg()
-    }
-
-    /// `component.dag-status-waiting-label` → `{semantic.text-muted-raised}`
-    #[inline]
-    pub fn dag_status_waiting_label(&self) -> HexColor {
-        self.text_muted_raised()
-    }
-
     /// `component.dialog-bg` → `{semantic.bg-panel}`
     #[inline]
     pub fn dialog_bg(&self) -> HexColor {
@@ -2682,10 +2076,10 @@ impl crate::theme::Theme {
         LogicalPx((360.0 * self.ui_zoom).round())
     }
 
-    /// `component.graph-child-popup-height` → `{component.dag-popup-height}` = 460px
+    /// `component.graph-child-popup-height` → `{component.workflow-popup-height}` = 460px
     #[inline]
     pub fn graph_child_popup_height(&self) -> LogicalPx {
-        self.dag_popup_height()
+        self.workflow_popup_height()
     }
 
     /// `component.graph-child-popup-width` → `{primitive.size-600}` = 600px
@@ -2712,10 +2106,10 @@ impl crate::theme::Theme {
         Millis(120.0)
     }
 
-    /// `component.graph-drawer-width` → `{component.dag-detail-width}` = 288px
+    /// `component.graph-drawer-width` → `{component.workflow-detail-width}` = 288px
     #[inline]
     pub fn graph_drawer_width(&self) -> LogicalPx {
-        self.dag_detail_width()
+        self.workflow_detail_width()
     }
 
     /// `component.graph-push-motion` → `{semantic.motion-ui}` = 120ms
@@ -7326,6 +6720,612 @@ impl crate::theme::Theme {
     #[inline]
     pub fn webview_opaque_radius(&self) -> LogicalPx {
         LogicalPx((0.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-canvas-bg` → `{semantic.bg-panel}`
+    #[inline]
+    pub fn workflow_canvas_bg(&self) -> HexColor {
+        self.bg_panel()
+    }
+
+    /// `component.workflow-canvas-dot` → `{semantic.border-default}`
+    #[inline]
+    pub fn workflow_canvas_dot(&self) -> HexColor {
+        self.border_default()
+    }
+
+    /// `component.workflow-canvas-dot-gap` → `{primitive.size-16}` = 16px
+    #[inline]
+    pub fn workflow_canvas_dot_gap(&self) -> LogicalPx {
+        LogicalPx((16.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-canvas-dot-size` → `{primitive.size-1}` = 1px
+    #[inline]
+    pub fn workflow_canvas_dot_size(&self) -> LogicalPx {
+        LogicalPx((1.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-canvas-padding` → `{semantic.space-lg}` = 16px
+    #[inline]
+    pub fn workflow_canvas_padding(&self) -> LogicalPx {
+        self.spacing_lg
+    }
+
+    /// `component.workflow-chrome-bg` → `{semantic.bg-sidebar}`
+    #[inline]
+    pub fn workflow_chrome_bg(&self) -> HexColor {
+        self.bg_sidebar()
+    }
+
+    /// `component.workflow-chrome-border` → `{semantic.border-strong}`
+    #[inline]
+    pub fn workflow_chrome_border(&self) -> HexColor {
+        self.border_strong()
+    }
+
+    /// `component.workflow-chrome-fg` → `{semantic.text-secondary}`
+    #[inline]
+    pub fn workflow_chrome_fg(&self) -> HexColor {
+        self.text_secondary()
+    }
+
+    /// `component.workflow-chrome-height` → `{semantic.control-height}` = 28px
+    #[inline]
+    pub fn workflow_chrome_height(&self) -> LogicalPx {
+        self.item_height_interactive
+    }
+
+    /// `component.workflow-chrome-inset` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_chrome_inset(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-cycle-fg` → `{semantic.accent-warning-strong}`
+    #[inline]
+    pub fn workflow_cycle_fg(&self) -> HexColor {
+        self.accent_warning_strong()
+    }
+
+    /// `component.workflow-cycle-height` → `{semantic.control-height}` = 28px
+    #[inline]
+    pub fn workflow_cycle_height(&self) -> LogicalPx {
+        self.item_height_interactive
+    }
+
+    /// `component.workflow-detail-bg` → `{semantic.bg-sidebar}`
+    #[inline]
+    pub fn workflow_detail_bg(&self) -> HexColor {
+        self.bg_sidebar()
+    }
+
+    /// `component.workflow-detail-border` → `{semantic.border-default}`
+    #[inline]
+    pub fn workflow_detail_border(&self) -> HexColor {
+        self.border_default()
+    }
+
+    /// `component.workflow-detail-log-bg` → `{semantic.bg-app}`
+    #[inline]
+    pub fn workflow_detail_log_bg(&self) -> HexColor {
+        self.bg_app()
+    }
+
+    /// `component.workflow-detail-log-max-height` → `{primitive.size-160}` = 160px
+    #[inline]
+    pub fn workflow_detail_log_max_height(&self) -> LogicalPx {
+        LogicalPx((160.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-detail-out-max-height` → `{primitive.size-112}` = 112px
+    #[inline]
+    pub fn workflow_detail_out_max_height(&self) -> LogicalPx {
+        LogicalPx((112.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-detail-padding` → `{semantic.space-md}` = 12px
+    #[inline]
+    pub fn workflow_detail_padding(&self) -> LogicalPx {
+        self.spacing_md
+    }
+
+    /// `component.workflow-detail-sheet-height` → `{primitive.size-220}` = 220px
+    #[inline]
+    pub fn workflow_detail_sheet_height(&self) -> LogicalPx {
+        LogicalPx((220.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-detail-width` → `{primitive.size-288}` = 288px
+    #[inline]
+    pub fn workflow_detail_width(&self) -> LogicalPx {
+        LogicalPx((288.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-edge-arrow-size` → `{primitive.size-8}` = 8px
+    #[inline]
+    pub fn workflow_edge_arrow_size(&self) -> LogicalPx {
+        LogicalPx((8.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-edge-binding` → `{semantic.accent-data-strong}`
+    #[inline]
+    pub fn workflow_edge_binding(&self) -> HexColor {
+        self.accent_data_strong()
+    }
+
+    /// `component.workflow-edge-corner-radius` → `{semantic.radius}` = 4px
+    #[inline]
+    pub fn workflow_edge_corner_radius(&self) -> LogicalPx {
+        self.corner_radius
+    }
+
+    /// `component.workflow-edge-depends` → `{semantic.border-control}`
+    #[inline]
+    pub fn workflow_edge_depends(&self) -> HexColor {
+        self.border_control()
+    }
+
+    /// `component.workflow-edge-dim` → `{semantic.border-control}`
+    #[inline]
+    pub fn workflow_edge_dim(&self) -> HexColor {
+        self.border_control()
+    }
+
+    /// `component.workflow-edge-fallback` → `{semantic.accent-attention-raised}`
+    #[inline]
+    pub fn workflow_edge_fallback(&self) -> HexColor {
+        self.accent_attention_raised()
+    }
+
+    /// `component.workflow-edge-highlight` → `{semantic.accent-primary}`
+    #[inline]
+    pub fn workflow_edge_highlight(&self) -> HexColor {
+        self.accent_primary()
+    }
+
+    /// `component.workflow-edge-reduce` → `{semantic.accent-info-raised}`
+    #[inline]
+    pub fn workflow_edge_reduce(&self) -> HexColor {
+        self.accent_info_raised()
+    }
+
+    /// `component.workflow-edge-selected-width` → `{semantic.focus-ring-width}` = 2px
+    #[inline]
+    pub fn workflow_edge_selected_width(&self) -> LogicalPx {
+        self.focus_ring_width
+    }
+
+    /// `component.workflow-edge-transition` → `{semantic.accent-route-raised}`
+    #[inline]
+    pub fn workflow_edge_transition(&self) -> HexColor {
+        self.accent_route_raised()
+    }
+
+    /// `component.workflow-edge-width` → `{primitive.size-1}` = 1px
+    #[inline]
+    pub fn workflow_edge_width(&self) -> LogicalPx {
+        LogicalPx((1.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-header-count-fg` → `{component.workflow-row-count-fg}`
+    #[inline]
+    pub fn workflow_header_count_fg(&self) -> HexColor {
+        self.workflow_row_count_fg()
+    }
+
+    /// `component.workflow-layer-gap` → `{primitive.size-32}` = 32px
+    #[inline]
+    pub fn workflow_layer_gap(&self) -> LogicalPx {
+        LogicalPx((32.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-minimap-bg` → `{semantic.bg-sidebar}`
+    #[inline]
+    pub fn workflow_minimap_bg(&self) -> HexColor {
+        self.bg_sidebar()
+    }
+
+    /// `component.workflow-minimap-height` → `{primitive.size-112}` = 112px
+    #[inline]
+    pub fn workflow_minimap_height(&self) -> LogicalPx {
+        LogicalPx((112.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-minimap-min-surface` → `{primitive.size-560}` = 560px
+    #[inline]
+    pub fn workflow_minimap_min_surface(&self) -> LogicalPx {
+        LogicalPx((560.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-minimap-node` → `{semantic.border-control}`
+    #[inline]
+    pub fn workflow_minimap_node(&self) -> HexColor {
+        self.border_control()
+    }
+
+    /// `component.workflow-minimap-node-dim` → `{semantic.border-control}`
+    #[inline]
+    pub fn workflow_minimap_node_dim(&self) -> HexColor {
+        self.border_control()
+    }
+
+    /// `component.workflow-minimap-viewport` → `{semantic.accent-primary}`
+    #[inline]
+    pub fn workflow_minimap_viewport(&self) -> HexColor {
+        self.accent_primary()
+    }
+
+    /// `component.workflow-minimap-width` → `{primitive.size-160}` = 160px
+    #[inline]
+    pub fn workflow_minimap_width(&self) -> LogicalPx {
+        LogicalPx((160.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-node-bar-width` → `{primitive.size-3}` = 3px
+    #[inline]
+    pub fn workflow_node_bar_width(&self) -> LogicalPx {
+        LogicalPx((3.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-node-bg` → `{semantic.surface-raised}`
+    #[inline]
+    pub fn workflow_node_bg(&self) -> HexColor {
+        self.surface_raised()
+    }
+
+    /// `component.workflow-node-border` → `{semantic.border-strong}`
+    #[inline]
+    pub fn workflow_node_border(&self) -> HexColor {
+        self.border_strong()
+    }
+
+    /// `component.workflow-node-fg` → `{semantic.text-primary}`
+    #[inline]
+    pub fn workflow_node_fg(&self) -> HexColor {
+        self.text_primary()
+    }
+
+    /// `component.workflow-node-gap` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_node_gap(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-node-height` → `{primitive.size-48}` = 48px
+    #[inline]
+    pub fn workflow_node_height(&self) -> LogicalPx {
+        LogicalPx((48.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-node-hover-bg` → `{semantic.overlay-hover}`
+    #[inline]
+    pub fn workflow_node_hover_bg(&self) -> PremulColor {
+        self.overlay_hover()
+    }
+
+    /// `component.workflow-node-meta-fg` → `{semantic.text-muted-raised}`
+    #[inline]
+    pub fn workflow_node_meta_fg(&self) -> HexColor {
+        self.text_muted_raised()
+    }
+
+    /// `component.workflow-node-meta-font-size` → `{semantic.font-size-micro}` = 10px
+    #[inline]
+    pub fn workflow_node_meta_font_size(&self) -> LogicalPx {
+        self.font_size_micro
+    }
+
+    /// `component.workflow-node-meta-status-fg` → `{semantic.text-on-active}`
+    #[inline]
+    pub fn workflow_node_meta_status_fg(&self) -> HexColor {
+        self.text_on_active()
+    }
+
+    /// `component.workflow-node-name-font-size` → `{semantic.font-size-body}` = 13px
+    #[inline]
+    pub fn workflow_node_name_font_size(&self) -> LogicalPx {
+        self.font_size_body
+    }
+
+    /// `component.workflow-node-padding-x` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_node_padding_x(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-node-padding-y` → `{semantic.space-xs}` = 4px
+    #[inline]
+    pub fn workflow_node_padding_y(&self) -> LogicalPx {
+        self.spacing_xs
+    }
+
+    /// `component.workflow-node-radius` → `{semantic.radius}` = 4px
+    #[inline]
+    pub fn workflow_node_radius(&self) -> LogicalPx {
+        self.corner_radius
+    }
+
+    /// `component.workflow-node-row-gap` → `{semantic.space-xs}` = 4px
+    #[inline]
+    pub fn workflow_node_row_gap(&self) -> LogicalPx {
+        self.spacing_xs
+    }
+
+    /// `component.workflow-node-selected-ring` → `{semantic.accent-primary}`
+    #[inline]
+    pub fn workflow_node_selected_ring(&self) -> HexColor {
+        self.accent_primary()
+    }
+
+    /// `component.workflow-node-selected-ring-offset` → `{semantic.border-width}` = 1px
+    #[inline]
+    pub fn workflow_node_selected_ring_offset(&self) -> LogicalPx {
+        self.border_width
+    }
+
+    /// `component.workflow-node-selected-ring-width` → `{semantic.focus-ring-width}` = 2px
+    #[inline]
+    pub fn workflow_node_selected_ring_width(&self) -> LogicalPx {
+        self.focus_ring_width
+    }
+
+    /// `component.workflow-node-width` → `{primitive.size-168}` = 168px
+    #[inline]
+    pub fn workflow_node_width(&self) -> LogicalPx {
+        LogicalPx((168.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-phase-awaiting` → `{semantic.accent-warning-strong}`
+    #[inline]
+    pub fn workflow_phase_awaiting(&self) -> HexColor {
+        self.accent_warning_strong()
+    }
+
+    /// `component.workflow-phase-awaiting-label` → `{semantic.accent-warning-strong}`
+    #[inline]
+    pub fn workflow_phase_awaiting_label(&self) -> HexColor {
+        self.accent_warning_strong()
+    }
+
+    /// `component.workflow-popup-height` → `{primitive.size-460}` = 460px
+    #[inline]
+    pub fn workflow_popup_height(&self) -> LogicalPx {
+        LogicalPx((460.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-popup-width` → `{primitive.size-560}` = 560px
+    #[inline]
+    pub fn workflow_popup_width(&self) -> LogicalPx {
+        LogicalPx((560.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-row-count-fg` → `{semantic.text-muted}`
+    #[inline]
+    pub fn workflow_row_count_fg(&self) -> HexColor {
+        self.text_muted()
+    }
+
+    /// `component.workflow-row-count-font-size` → `{semantic.font-size-caption}` = 11px
+    #[inline]
+    pub fn workflow_row_count_font_size(&self) -> LogicalPx {
+        self.font_size_caption
+    }
+
+    /// `component.workflow-row-height` → `{component.listctrl-row-min-height}` = 36px
+    #[inline]
+    pub fn workflow_row_height(&self) -> LogicalPx {
+        self.listctrl_row_min_height()
+    }
+
+    /// `component.workflow-row-summary-gap` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_row_summary_gap(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-runner-bg` → `{semantic.surface-raised}`
+    #[inline]
+    pub fn workflow_runner_bg(&self) -> HexColor {
+        self.surface_raised()
+    }
+
+    /// `component.workflow-runner-border` → `{semantic.border-strong}`
+    #[inline]
+    pub fn workflow_runner_border(&self) -> HexColor {
+        self.border_strong()
+    }
+
+    /// `component.workflow-runner-crashed-fg` → `{semantic.accent-danger-strong}`
+    #[inline]
+    pub fn workflow_runner_crashed_fg(&self) -> HexColor {
+        self.accent_danger_strong()
+    }
+
+    /// `component.workflow-runner-fg` → `{semantic.text-secondary-raised}`
+    #[inline]
+    pub fn workflow_runner_fg(&self) -> HexColor {
+        self.text_secondary_raised()
+    }
+
+    /// `component.workflow-runner-gap` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_runner_gap(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-runner-height` → `{semantic.control-height-tree}` = 22px
+    #[inline]
+    pub fn workflow_runner_height(&self) -> LogicalPx {
+        self.item_height_tree
+    }
+
+    /// `component.workflow-runner-idle-fg` → `{semantic.text-muted-raised}`
+    #[inline]
+    pub fn workflow_runner_idle_fg(&self) -> HexColor {
+        self.text_muted_raised()
+    }
+
+    /// `component.workflow-runner-padding-x` → `{semantic.space-sm}` = 8px
+    #[inline]
+    pub fn workflow_runner_padding_x(&self) -> LogicalPx {
+        self.spacing_sm
+    }
+
+    /// `component.workflow-runner-radius` → `{semantic.radius-sm}` = 2px
+    #[inline]
+    pub fn workflow_runner_radius(&self) -> LogicalPx {
+        self.corner_radius_sm
+    }
+
+    /// `component.workflow-runner-stalled-fg` → `{semantic.accent-warning-strong}`
+    #[inline]
+    pub fn workflow_runner_stalled_fg(&self) -> HexColor {
+        self.accent_warning_strong()
+    }
+
+    /// `component.workflow-sibling-gap` → `{primitive.size-24}` = 24px
+    #[inline]
+    pub fn workflow_sibling_gap(&self) -> LogicalPx {
+        LogicalPx((24.0 * self.ui_zoom).round())
+    }
+
+    /// `component.workflow-status-cancelled` → `{semantic.glyph-dim-raised}`
+    #[inline]
+    pub fn workflow_status_cancelled(&self) -> HexColor {
+        self.glyph_dim_raised()
+    }
+
+    /// `component.workflow-status-cancelled-bg` → `{component.workflow-node-bg}`
+    #[inline]
+    pub fn workflow_status_cancelled_bg(&self) -> HexColor {
+        self.workflow_node_bg()
+    }
+
+    /// `component.workflow-status-cancelled-label` → `{semantic.text-secondary-raised}`
+    #[inline]
+    pub fn workflow_status_cancelled_label(&self) -> HexColor {
+        self.text_secondary_raised()
+    }
+
+    /// `component.workflow-status-failed` → `{semantic.accent-danger-raised}`
+    #[inline]
+    pub fn workflow_status_failed(&self) -> HexColor {
+        self.accent_danger_raised()
+    }
+
+    /// `component.workflow-status-failed-label` → `{semantic.accent-danger-strong}`
+    #[inline]
+    pub fn workflow_status_failed_label(&self) -> HexColor {
+        self.accent_danger_strong()
+    }
+
+    /// `component.workflow-status-partially-failed` → `{semantic.accent-attention-raised}`
+    #[inline]
+    pub fn workflow_status_partially_failed(&self) -> HexColor {
+        self.accent_attention_raised()
+    }
+
+    /// `component.workflow-status-partially-failed-label` → `{semantic.accent-attention-strong}`
+    #[inline]
+    pub fn workflow_status_partially_failed_label(&self) -> HexColor {
+        self.accent_attention_strong()
+    }
+
+    /// `component.workflow-status-ready` → `{semantic.accent-info-raised}`
+    #[inline]
+    pub fn workflow_status_ready(&self) -> HexColor {
+        self.accent_info_raised()
+    }
+
+    /// `component.workflow-status-ready-bg` → `{component.workflow-node-bg}`
+    #[inline]
+    pub fn workflow_status_ready_bg(&self) -> HexColor {
+        self.workflow_node_bg()
+    }
+
+    /// `component.workflow-status-ready-label` → `{component.workflow-status-ready}`
+    #[inline]
+    pub fn workflow_status_ready_label(&self) -> HexColor {
+        self.workflow_status_ready()
+    }
+
+    /// `component.workflow-status-running` → `{semantic.accent-primary-raised}`
+    #[inline]
+    pub fn workflow_status_running(&self) -> HexColor {
+        self.accent_primary_raised()
+    }
+
+    /// `component.workflow-status-running-label` → `{semantic.accent-primary-strong}`
+    #[inline]
+    pub fn workflow_status_running_label(&self) -> HexColor {
+        self.accent_primary_strong()
+    }
+
+    /// `component.workflow-status-skipped` → `{semantic.glyph-dim-raised}`
+    #[inline]
+    pub fn workflow_status_skipped(&self) -> HexColor {
+        self.glyph_dim_raised()
+    }
+
+    /// `component.workflow-status-skipped-bg` → `{component.workflow-node-bg}`
+    #[inline]
+    pub fn workflow_status_skipped_bg(&self) -> HexColor {
+        self.workflow_node_bg()
+    }
+
+    /// `component.workflow-status-skipped-label` → `{semantic.text-secondary-raised}`
+    #[inline]
+    pub fn workflow_status_skipped_label(&self) -> HexColor {
+        self.text_secondary_raised()
+    }
+
+    /// `component.workflow-status-succeeded` → `{semantic.accent-success-raised}`
+    #[inline]
+    pub fn workflow_status_succeeded(&self) -> HexColor {
+        self.accent_success_raised()
+    }
+
+    /// `component.workflow-status-succeeded-bg` → `{component.workflow-node-bg}`
+    #[inline]
+    pub fn workflow_status_succeeded_bg(&self) -> HexColor {
+        self.workflow_node_bg()
+    }
+
+    /// `component.workflow-status-succeeded-label` → `{component.workflow-status-succeeded}`
+    #[inline]
+    pub fn workflow_status_succeeded_label(&self) -> HexColor {
+        self.workflow_status_succeeded()
+    }
+
+    /// `component.workflow-status-unknown` → `{semantic.accent-warning-raised}`
+    #[inline]
+    pub fn workflow_status_unknown(&self) -> HexColor {
+        self.accent_warning_raised()
+    }
+
+    /// `component.workflow-status-unknown-label` → `{semantic.accent-warning-strong}`
+    #[inline]
+    pub fn workflow_status_unknown_label(&self) -> HexColor {
+        self.accent_warning_strong()
+    }
+
+    /// `component.workflow-status-waiting` → `{semantic.glyph-dim-raised}`
+    #[inline]
+    pub fn workflow_status_waiting(&self) -> HexColor {
+        self.glyph_dim_raised()
+    }
+
+    /// `component.workflow-status-waiting-bg` → `{component.workflow-node-bg}`
+    #[inline]
+    pub fn workflow_status_waiting_bg(&self) -> HexColor {
+        self.workflow_node_bg()
+    }
+
+    /// `component.workflow-status-waiting-label` → `{semantic.text-muted-raised}`
+    #[inline]
+    pub fn workflow_status_waiting_label(&self) -> HexColor {
+        self.text_muted_raised()
     }
 
     /// `component.workspace-dot-gap` → `{semantic.space-xs}` = 4px

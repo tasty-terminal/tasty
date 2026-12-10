@@ -37,9 +37,10 @@ pub(super) fn specimen(
     let line_h = super::node::row_height(ui, &font);
     let lines = if label.is_some() { 2.0 } else { 1.0 };
     // 시안 120×56: 카드 폭에서 레이어 간격과 여백을 뺀 값 / 카드 높이 + 8.
-    let w =
-        theme.dag_node_width().value() - theme.dag_layer_gap().value() - theme.spacing_lg.value();
-    let h = theme.dag_node_height().value() + gap;
+    let w = theme.workflow_node_width().value()
+        - theme.workflow_layer_gap().value()
+        - theme.spacing_lg.value();
+    let h = theme.workflow_node_height().value() + gap;
     let (outer, _) = ui.allocate_exact_size(
         egui::vec2(w, h + gap + line_h * lines + gap),
         egui::Sense::hover(),
@@ -50,14 +51,19 @@ pub(super) fn specimen(
     let t = egui::pos2(rect.max.x - inset, rect.max.y - gap);
     let color = stroke.ink;
     let ortho = graph_orthogonalize(&[s, t], Orientation::TopDown);
-    let path = graph_round_corners(&ortho, theme.dag_edge_corner_radius());
+    let path = graph_round_corners(&ortho, theme.workflow_edge_corner_radius());
     let ink = EdgeInk {
         color,
         width: stroke.width,
         dash: stroke.dash,
     };
     graph_paint_edge_line(ui.painter(), &path, &ink, 1.0);
-    graph_paint_arrow(ui.painter(), theme.dag_edge_arrow_size(), color, &ortho);
+    graph_paint_arrow(
+        ui.painter(),
+        theme.workflow_edge_arrow_size(),
+        color,
+        &ortho,
+    );
     let cx = outer.center().x;
     ui.painter().text(
         egui::pos2(cx, rect.max.y + gap),
@@ -82,7 +88,7 @@ fn edge_specimen(ui: &mut egui::Ui, theme: &Theme, rel: Rel) {
         color: rel.color(theme).to_egui(),
         ink: rel.color(theme).to_egui(),
         dash: rel.dash(),
-        width: theme.dag_edge_width(),
+        width: theme.workflow_edge_width(),
     };
     specimen(ui, theme, stroke, rel.key(), Some(rel.label()));
 }
@@ -114,35 +120,39 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-edge-depends",
+                "workflow-edge-depends",
                 "depends_on",
-                theme.dag_edge_depends().to_egui(),
+                theme.workflow_edge_depends().to_egui(),
             ),
             TokenChip::new(
-                "dag-edge-fallback",
+                "workflow-edge-fallback",
                 "fallback",
-                theme.dag_edge_fallback().to_egui(),
+                theme.workflow_edge_fallback().to_egui(),
             ),
             TokenChip::new(
-                "dag-edge-reduce",
+                "workflow-edge-reduce",
                 "reduce",
-                theme.dag_edge_reduce().to_egui(),
+                theme.workflow_edge_reduce().to_egui(),
             ),
             TokenChip::new(
-                "dag-edge-binding",
+                "workflow-edge-binding",
                 "binding \u{2192} accent-data",
-                theme.dag_edge_binding().to_egui(),
+                theme.workflow_edge_binding().to_egui(),
             ),
             TokenChip::new(
-                "dag-edge-transition",
+                "workflow-edge-transition",
                 "transition \u{2192} accent-route",
-                theme.dag_edge_transition().to_egui(),
+                theme.workflow_edge_transition().to_egui(),
             ),
-            TokenChip::new("dag-edge-dim", "dead path", theme.dag_edge_dim().to_egui()),
             TokenChip::new(
-                "dag-edge-highlight",
+                "workflow-edge-dim",
+                "dead path",
+                theme.workflow_edge_dim().to_egui(),
+            ),
+            TokenChip::new(
+                "workflow-edge-highlight",
                 "selected",
-                theme.dag_edge_highlight().to_egui(),
+                theme.workflow_edge_highlight().to_egui(),
             ),
         ],
     );
@@ -156,6 +166,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "Dim the dead path: an edge leaving a failed/cancelled task, or entering a skipped one, \
-         takes dag-edge-dim while its node recedes. The failure stays loud; everything it stranded recedes.",
+         takes workflow-edge-dim while its node recedes. The failure stays loud; everything it stranded recedes.",
     );
 }

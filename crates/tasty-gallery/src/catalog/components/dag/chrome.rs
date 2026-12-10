@@ -13,23 +13,23 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// 사이클 경고 — 캔버스 상단 전폭에 고정. 그래프는 뒤에서 계속 그려진다.
 pub fn paint_cycle_banner(ui: &mut egui::Ui, theme: &Theme, canvas: egui::Rect, ids: &[String]) {
-    let h = theme.dag_cycle_height().value();
+    let h = theme.workflow_cycle_height().value();
     let rect = egui::Rect::from_min_size(canvas.min, egui::vec2(canvas.width(), h));
     ui.painter()
-        .rect_filled(rect, 0.0, theme.dag_cycle_bg().to_egui());
+        .rect_filled(rect, 0.0, theme.workflow_cycle_bg().to_egui());
     ui.painter().hline(
         rect.x_range(),
         rect.max.y,
         egui::Stroke::new(
             theme.border_width.value(),
-            theme.dag_cycle_border().to_egui(),
+            theme.workflow_cycle_border().to_egui(),
         ),
     );
 
     let pad = theme.spacing_md.value();
     let gap = theme.spacing_sm.value();
-    let icon_side = theme.dag_chrome_height().value() / 2.0;
-    let fg = theme.dag_cycle_fg().to_egui();
+    let icon_side = theme.workflow_chrome_height().value() / 2.0;
+    let fg = theme.workflow_cycle_fg().to_egui();
     icons::ALERT_TRIANGLE.image(icon_side, fg).paint_at(
         ui,
         egui::Rect::from_center_size(
@@ -130,8 +130,8 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = theme.spacing_xl.value();
             let size = egui::vec2(
-                theme.dag_minimap_width().value(),
-                theme.dag_minimap_height().value(),
+                theme.workflow_minimap_width().value(),
+                theme.workflow_minimap_height().value(),
             );
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             let map = GraphMinimap {
@@ -172,20 +172,20 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-chrome-bg",
+                "workflow-chrome-bg",
                 "cluster fill",
-                theme.dag_chrome_bg().to_egui(),
+                theme.workflow_chrome_bg().to_egui(),
             ),
             TokenChip::new(
-                "dag-minimap-viewport",
+                "workflow-minimap-viewport",
                 "viewport rect",
-                theme.dag_minimap_viewport().to_egui(),
+                theme.workflow_minimap_viewport().to_egui(),
             ),
-            TokenChip::without_color("dag-minimap-min-surface", "560 cutoff"),
+            TokenChip::without_color("workflow-minimap-min-surface", "560 cutoff"),
             TokenChip::new(
-                "dag-minimap-bg",
+                "workflow-minimap-bg",
                 "minimap bed",
-                theme.dag_minimap_bg().to_egui(),
+                theme.workflow_minimap_bg().to_egui(),
             ),
         ],
     );

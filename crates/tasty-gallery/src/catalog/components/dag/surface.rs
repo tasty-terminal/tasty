@@ -11,7 +11,7 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 
 /// 무대에서 좁은 변형에 주는 폭 — 디자인 "narrow floor 320px".
 pub(super) const NARROW_STAGE_WIDTH: LogicalPx = LogicalPx(320.0);
-/// 시안 `dag-tab-surface` 프레임 높이(320).
+/// 시안 `workflow-tab-surface` 프레임 높이(320).
 const FOCUS_VIEW_H: LogicalPx = LogicalPx(320.0);
 /// 무대 높이 — 시안 520.
 const STAGE_HEIGHT: LogicalPx = LogicalPx(520.0);
@@ -31,7 +31,7 @@ fn header_rows(
     let inner = width - theme.spacing_md.value() * 2.0;
     let need = min_select_width(theme)
         + runner::badge_width(ui, theme, runner_state)
-        + theme.dag_chrome_height().value()
+        + theme.workflow_chrome_height().value()
         + theme.spacing_sm.value() * 2.0;
     if need > inner { 3 } else { 2 }
 }
@@ -42,7 +42,7 @@ fn min_select_width(theme: &Theme) -> f32 {
 }
 
 fn header_height(theme: &Theme, rows: u32) -> f32 {
-    let row = theme.dag_chrome_height().value();
+    let row = theme.workflow_chrome_height().value();
     let n = rows as f32;
     row * n + theme.spacing_xs.value() * (n - 1.0) + theme.spacing_sm.value() * 2.0
 }
@@ -73,7 +73,7 @@ fn header(
     let pad_x = theme.spacing_md.value();
     let pad_y = theme.spacing_sm.value();
     let gap = theme.spacing_sm.value();
-    let row_h = theme.dag_chrome_height().value();
+    let row_h = theme.workflow_chrome_height().value();
     let inner = egui::Rect::from_min_max(
         egui::pos2(rect.min.x + pad_x, rect.min.y + pad_y),
         egui::pos2(rect.max.x - pad_x, rect.max.y - pad_y),
@@ -84,7 +84,7 @@ fn header(
     };
 
     let ident = line(0);
-    let icon = theme.dag_canvas_dot_gap().value();
+    let icon = theme.workflow_canvas_dot_gap().value();
     icons::GIT_TREE
         .image(icon, theme.text_muted().to_egui())
         .paint_at(
@@ -124,7 +124,7 @@ fn header(
         egui::Align2::LEFT_CENTER,
         &count,
         count_font,
-        theme.dag_header_count_fg().to_egui(),
+        theme.workflow_header_count_fg().to_egui(),
     );
 
     // 고정 폭 요소를 먼저 뺀 뒤 남은 폭을 Select에 준다.
@@ -184,11 +184,11 @@ fn header(
     let badge_rect = egui::Rect::from_min_size(
         egui::pos2(
             trailing.min.x,
-            trailing.center().y - theme.dag_runner_height().value() / 2.0,
+            trailing.center().y - theme.workflow_runner_height().value() / 2.0,
         ),
         egui::vec2(
             badge_w.min(trailing.width()),
-            theme.dag_runner_height().value(),
+            theme.workflow_runner_height().value(),
         ),
     );
     runner::paint_badge(ui, theme, badge_rect, runner_state);
@@ -353,7 +353,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             (
                 "focus",
-                "the canvas takes the bed. Header, nodes and detail stay. The workspace popup is not a surface, and its canvas stays dag-canvas-bg",
+                "the canvas takes the bed. Header, nodes and detail stay. The workspace popup is not a surface, and its canvas stays workflow-canvas-bg",
             ),
             ("header", "8/12 padding · wraps < 640"),
             (
@@ -369,9 +369,9 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             TokenChip::new("bg-sidebar", "header band", theme.bg_sidebar().to_egui()),
             TokenChip::without_color("separator", "header hairline"),
             TokenChip::new(
-                "dag-header-count-fg",
+                "workflow-header-count-fg",
                 "header count",
-                theme.dag_header_count_fg().to_egui(),
+                theme.workflow_header_count_fg().to_egui(),
             ),
             TokenChip::without_color("graph-drawer-cover-below", "full width below 480"),
         ],

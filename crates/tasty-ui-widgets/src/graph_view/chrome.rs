@@ -43,7 +43,7 @@ pub const GRAPH_POPUP_MINIMUM: (LogicalPx, LogicalPx) = (crate::tokens::SIZE_360
 
 /// 줌 클러스터 전체 크기 — 버튼 4 개 + (판독창) + 1px 구분선.
 pub fn zoom_cluster_size(theme: &Theme, compact: bool) -> egui::Vec2 {
-    let h = theme.dag_chrome_height().value();
+    let h = theme.workflow_chrome_height().value();
     let mut w = h * 4.0 + theme.border_width.value();
     if !compact {
         w += ZOOM_READOUT_WIDTH.value();
@@ -54,7 +54,7 @@ pub fn zoom_cluster_size(theme: &Theme, compact: bool) -> egui::Vec2 {
 /// 캔버스 안에서 줌 클러스터가 차지하는 자리. 캔버스 인터랙션이 이 영역을 비켜가야
 /// 하므로 그리기 전에 먼저 알아야 한다.
 pub fn zoom_cluster_rect(theme: &Theme, canvas: egui::Rect) -> egui::Rect {
-    let inset = theme.dag_chrome_inset().value();
+    let inset = theme.workflow_chrome_inset().value();
     let size = zoom_cluster_size(theme, canvas.width() < NARROW_ZOOM_LABEL.value());
     egui::Rect::from_min_size(
         egui::pos2(canvas.max.x - inset - size.x, canvas.max.y - inset - size.y),
@@ -90,7 +90,7 @@ fn cluster_cell(
         );
     }
     let color = if enabled {
-        theme.dag_chrome_fg()
+        theme.workflow_chrome_fg()
     } else {
         theme.text_disabled()
     };
@@ -124,9 +124,9 @@ pub fn draw_zoom_cluster(
 ) -> Option<GraphChromeAction> {
     let compact = rect.width() < zoom_cluster_size(theme, false).x;
     let radius = theme.corner_radius.value();
-    let border = theme.dag_chrome_border().to_egui();
+    let border = theme.workflow_chrome_border().to_egui();
     ui.painter()
-        .rect_filled(rect, radius, theme.dag_chrome_bg().to_egui());
+        .rect_filled(rect, radius, theme.workflow_chrome_bg().to_egui());
     ui.painter().rect_stroke(
         rect,
         radius,
@@ -134,7 +134,7 @@ pub fn draw_zoom_cluster(
         egui::StrokeKind::Inside,
     );
 
-    let side = theme.dag_chrome_height();
+    let side = theme.workflow_chrome_height();
     let mut x = rect.min.x;
     // LogicalPx를 받아 egui 계산에서만 숫자로 꺼낸다.
     let mut cell = |w: LogicalPx| {
@@ -166,7 +166,7 @@ pub fn draw_zoom_cluster(
             egui::Align2::CENTER_CENTER,
             format!("{}%", (view.zoom * 100.0).round() as i32),
             egui::FontId::monospace(theme.font_size_caption.value()),
-            theme.dag_chrome_fg().to_egui(),
+            theme.workflow_chrome_fg().to_egui(),
         );
     }
     let plus = cell(side);
@@ -231,17 +231,17 @@ pub(super) fn draw_canvas_chrome<G: GraphData, P: GraphPainter<G>>(
 ) -> Option<GraphChromeAction> {
     let stack_bottom = match cluster {
         Some(c) => c.min.y,
-        None => canvas.max.y - theme.dag_chrome_inset().value(),
+        None => canvas.max.y - theme.workflow_chrome_inset().value(),
     };
     // 좁은 화면에서는 숨긴다. 줌 버튼 위에 배치한다.
-    if canvas.width() >= theme.dag_minimap_min_surface().value() {
+    if canvas.width() >= theme.workflow_minimap_min_surface().value() {
         let size = egui::vec2(
-            theme.dag_minimap_width().value(),
-            theme.dag_minimap_height().value(),
+            theme.workflow_minimap_width().value(),
+            theme.workflow_minimap_height().value(),
         );
         let map = egui::Rect::from_min_size(
             egui::pos2(
-                canvas.max.x - size.x - theme.dag_chrome_inset().value(),
+                canvas.max.x - size.x - theme.workflow_chrome_inset().value(),
                 stack_bottom - theme.spacing_sm.value() - size.y,
             ),
             size,
@@ -283,7 +283,8 @@ pub fn paint_lod_chip(
     };
     let pad = theme.spacing_xs.value();
     let font = egui::FontId::proportional(theme.font_size_micro.value());
-    let galley = painter.layout_no_wrap(text.to_string(), font, theme.dag_chrome_fg().to_egui());
+    let galley =
+        painter.layout_no_wrap(text.to_string(), font, theme.workflow_chrome_fg().to_egui());
     let size = galley.size() + egui::vec2(pad * 2.0, pad);
     let chip = egui::Rect::from_min_size(
         egui::pos2(rect.min.x + pad, rect.max.y - size.y - pad),
@@ -291,13 +292,13 @@ pub fn paint_lod_chip(
     );
     painter.rect_filled(
         chip,
-        theme.dag_runner_radius().value(),
-        theme.dag_chrome_bg().to_egui(),
+        theme.workflow_runner_radius().value(),
+        theme.workflow_chrome_bg().to_egui(),
     );
     painter.galley(
         chip.min + egui::vec2(pad, pad / 2.0),
         galley,
-        theme.dag_chrome_fg().to_egui(),
+        theme.workflow_chrome_fg().to_egui(),
     );
 }
 
@@ -332,8 +333,8 @@ pub fn paint_graph_minimap<G: GraphData, P: GraphPainter<G>>(
     let size = map.size();
     painter.rect_filled(
         map,
-        theme.dag_node_radius().value(),
-        theme.dag_minimap_bg().to_egui(),
+        theme.workflow_node_radius().value(),
+        theme.workflow_minimap_bg().to_egui(),
     );
 
     let plot_size = map.shrink(theme.spacing_xs.value()).size();
@@ -366,7 +367,7 @@ pub fn paint_graph_minimap<G: GraphData, P: GraphPainter<G>>(
         0.0,
         egui::Stroke::new(
             theme.border_width.value(),
-            theme.dag_minimap_viewport().to_egui(),
+            theme.workflow_minimap_viewport().to_egui(),
         ),
         egui::StrokeKind::Inside,
     );

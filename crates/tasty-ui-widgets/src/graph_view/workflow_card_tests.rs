@@ -147,7 +147,7 @@ fn painted_block_fill(theme: &Theme, status: WorkflowStatus, awaiting: bool) -> 
     fills[0]
 }
 
-/// block 배율 카드는 상태별 `dag-*-block-bg`로 채우고, 입력 대기는 대기 채움이다.
+/// block 배율 카드는 상태별 `workflow-*-block-bg`로 채우고, 입력 대기는 대기 채움이다.
 #[test]
 fn block_cards_fill_with_the_block_tokens() {
     for theme in [tasty_themes::mocha_fallback(), latte()] {
@@ -160,7 +160,7 @@ fn block_cards_fill_with_the_block_tokens() {
         }
         assert_eq!(
             painted_block_fill(&theme, WorkflowStatus::Running, true),
-            theme.dag_phase_awaiting_block_bg().to_egui(),
+            theme.workflow_phase_awaiting_block_bg().to_egui(),
         );
     }
 }

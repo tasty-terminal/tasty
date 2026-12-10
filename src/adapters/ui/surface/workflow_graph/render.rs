@@ -166,7 +166,7 @@ fn apply_chrome(
         }
         Some(ChromeAction::Fit) => {
             view.canvas
-                .fit_nodes(bounds, viewport, theme.dag_canvas_padding());
+                .fit_nodes(bounds, viewport, theme.workflow_canvas_padding());
         }
         Some(ChromeAction::Zoom(steps)) => {
             view.canvas.zoom_by(steps, viewport / 2.0);

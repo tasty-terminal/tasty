@@ -37,12 +37,12 @@ pub struct LayoutConfig {
     pub orientation: Orientation,
     /// 노드 카드 크기 `(width, height)` — **화면 기준**이다. 방향을 바꿔도 카드가
     /// 회전하지는 않으므로 orientation 과 무관하게 고정이다.
-    /// 디자인 확정: 168 × 48 (`component.dag-node-width/height`).
+    /// 디자인 확정: 168 × 48 (`component.workflow-node-width/height`).
     pub node_size: (LogicalPx, LogicalPx),
-    /// 이웃한 두 레이어 사이의 빈 간격. 디자인 확정: 32 (`component.dag-layer-gap`).
+    /// 이웃한 두 레이어 사이의 빈 간격. 디자인 확정: 32 (`component.workflow-layer-gap`).
     pub layer_gap: LogicalPx,
     /// 같은 레이어 안 이웃한 두 노드 사이의 빈 간격.
-    /// 디자인 확정: 24 (`component.dag-sibling-gap`).
+    /// 디자인 확정: 24 (`component.workflow-sibling-gap`).
     pub sibling_gap: LogicalPx,
     /// 서로 연결되지 않은 컴포넌트 사이의 간격. 대응하는 디자인 토큰은 없다.
     pub component_gap: LogicalPx,

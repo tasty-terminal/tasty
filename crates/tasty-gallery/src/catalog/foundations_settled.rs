@@ -475,7 +475,7 @@ const STRUCT_ROWS: &[(&str, &str, &str, &str)] = &[
         "DAG list",
         "560 × 460",
         "560 × 460",
-        "already dag-popup-width / -height",
+        "already workflow-popup-width / -height",
     ),
     ("remote tool", "520 × 460", "520 × 460", ""),
     ("remote attach", "680 × 460", "680 × 460", ""),

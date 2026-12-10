@@ -98,7 +98,7 @@ impl WorkflowRelation {
 
     /// 선·틈 길이를 번갈아 적은 파선 패턴. `None` 이면 실선.
     ///
-    /// 디자인 토큰 `dag-edge-dash-*`(fallback "6 3" · reduce "2 3" · binding "8 2 2 2" ·
+    /// 디자인 토큰 `workflow-edge-dash-*`(fallback "6 3" · reduce "2 3" · binding "8 2 2 2" ·
     /// transition "10 4")는 SVG `stroke-dasharray` 라 색/길이 토큰 타입 체계 밖이다(생성기가
     /// 다루지 않는다). 시험 `edge_dashes_match_the_vendor_tokens` 가 토큰 JSON 과 대조한다.
     pub fn dash(self) -> Option<&'static [f32]> {
@@ -748,7 +748,7 @@ mod tests {
         }
     }
 
-    /// 파선 배열은 vendor 토큰 `dag-edge-dash-*` 의 strokeStyle 값과 같아야 한다.
+    /// 파선 배열은 vendor 토큰 `workflow-edge-dash-*` 의 strokeStyle 값과 같아야 한다.
     /// 갤러리 `Rel::dash` 는 tasty-gallery 의 시험이 같은 토큰과 대조한다.
     #[test]
     fn edge_dashes_match_the_vendor_tokens() {
@@ -766,7 +766,7 @@ mod tests {
                 continue;
             };
             for (key, child) in map {
-                match key.strip_prefix("dag-edge-dash-") {
+                match key.strip_prefix("workflow-edge-dash-") {
                     Some(slug) => {
                         assert_eq!(child["$type"], "strokeStyle", "{key}");
                         let dashes: Vec<f32> = child["$value"]

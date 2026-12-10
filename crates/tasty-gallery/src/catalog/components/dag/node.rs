@@ -92,14 +92,14 @@ pub(super) fn ellipsize(ui: &egui::Ui, text: &str, font: &egui::FontId, max_w: f
 
 /// 줄바꿈 배치가 크기를 알 수 있도록 중첩 Ui 대신 한 번에 카드 영역을 예약한다.
 pub(super) fn node_box(ui: &mut egui::Ui, theme: &Theme, node: &Node, vis: NodeVis, caption: &str) {
-    let w = theme.dag_node_width().value();
-    let h = theme.dag_node_height().value();
+    let w = theme.workflow_node_width().value();
+    let h = theme.workflow_node_height().value();
     let gap = theme.spacing_sm.value();
     let cap_font = tasty_ui_widgets::label_font(theme.font_size_micro.value());
     let cap_h = row_height(ui, &cap_font);
     // 선택 링은 카드 바깥에 그려지므로 그만큼 자리를 미리 비워 둔다.
     let pad = if vis.selected {
-        theme.dag_node_selected_ring_width().value() + theme.border_width.value()
+        theme.workflow_node_selected_ring_width().value() + theme.border_width.value()
     } else {
         0.0
     };
@@ -177,15 +177,15 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
             .map(|s| {
                 TokenChip::new(
                     match s {
-                        Status::Waiting => "dag-status-waiting",
-                        Status::Ready => "dag-status-ready",
-                        Status::Running => "dag-status-running",
-                        Status::Succeeded => "dag-status-succeeded",
-                        Status::Failed => "dag-status-failed",
-                        Status::Cancelled => "dag-status-cancelled",
-                        Status::Skipped => "dag-status-skipped",
-                        Status::Unknown => "dag-status-unknown",
-                        Status::PartiallyFailed => "dag-status-partially-failed",
+                        Status::Waiting => "workflow-status-waiting",
+                        Status::Ready => "workflow-status-ready",
+                        Status::Running => "workflow-status-running",
+                        Status::Succeeded => "workflow-status-succeeded",
+                        Status::Failed => "workflow-status-failed",
+                        Status::Cancelled => "workflow-status-cancelled",
+                        Status::Skipped => "workflow-status-skipped",
+                        Status::Unknown => "workflow-status-unknown",
+                        Status::PartiallyFailed => "workflow-status-partially-failed",
                     },
                     s.key(),
                     s.accent(theme).to_egui(),
@@ -197,7 +197,7 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "Colour vs. text: the state colour is the recede channel — bar, border, glyph. \
-         The spelled label reads from its own dag-status-<state>-label role: waiting takes \
+         The spelled label reads from its own workflow-status-<state>-label role: waiting takes \
          text-muted, and the two dimmed states take text-secondary, which still measures \
          4.74:1 after the 0.75 card dim.",
     );
@@ -244,9 +244,9 @@ pub fn draw_kinds(ui: &mut egui::Ui, theme: &Theme) {
             ),
         ],
         &[TokenChip::new(
-            "dag-node-meta-fg",
+            "workflow-node-meta-fg",
             "kind glyph",
-            theme.dag_node_meta_fg().to_egui(),
+            theme.workflow_node_meta_fg().to_egui(),
         )],
     );
     spec::note(
@@ -320,12 +320,12 @@ pub fn draw_lod(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-node-selected-ring",
+                "workflow-node-selected-ring",
                 "selection",
-                theme.dag_node_selected_ring().to_egui(),
+                theme.workflow_node_selected_ring().to_egui(),
             ),
-            TokenChip::without_color("dag-node-hover-bg", "hover wash"),
-            TokenChip::without_color("dag-node-dim-opacity", "skipped path"),
+            TokenChip::without_color("workflow-node-hover-bg", "hover wash"),
+            TokenChip::without_color("workflow-node-dim-opacity", "skipped path"),
         ],
     );
     super::canvas::dense_stage(ui, theme);

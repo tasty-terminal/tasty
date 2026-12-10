@@ -64,7 +64,7 @@ pub const ROLLUP_ORDER: [Status; 7] = [
 ];
 
 impl Status {
-    /// 토큰 접미사 (`--tasty-dag-status-<key>`).
+    /// 토큰 접미사 (`--tasty-workflow-status-<key>`).
     pub fn key(self) -> &'static str {
         match self {
             Status::Waiting => "waiting",
@@ -111,45 +111,45 @@ impl Status {
     /// 상태 accent — 좌측 바 · 미니맵 · (대개) 카드 보더.
     pub fn accent(self, theme: &Theme) -> HexColor {
         match self {
-            Status::Waiting => theme.dag_status_waiting(),
-            Status::Ready => theme.dag_status_ready(),
-            Status::Running => theme.dag_status_running(),
-            Status::Succeeded => theme.dag_status_succeeded(),
-            Status::Failed => theme.dag_status_failed(),
-            Status::Cancelled => theme.dag_status_cancelled(),
-            Status::Skipped => theme.dag_status_skipped(),
-            Status::Unknown => theme.dag_status_unknown(),
-            Status::PartiallyFailed => theme.dag_status_partially_failed(),
+            Status::Waiting => theme.workflow_status_waiting(),
+            Status::Ready => theme.workflow_status_ready(),
+            Status::Running => theme.workflow_status_running(),
+            Status::Succeeded => theme.workflow_status_succeeded(),
+            Status::Failed => theme.workflow_status_failed(),
+            Status::Cancelled => theme.workflow_status_cancelled(),
+            Status::Skipped => theme.workflow_status_skipped(),
+            Status::Unknown => theme.workflow_status_unknown(),
+            Status::PartiallyFailed => theme.workflow_status_partially_failed(),
         }
     }
 
     /// 카드 바탕 (`sBg`).
     pub fn bg(self, theme: &Theme) -> HexColor {
         match self {
-            Status::Waiting => theme.dag_status_waiting_bg(),
-            Status::Ready => theme.dag_status_ready_bg(),
-            Status::Running => theme.dag_status_running_bg(),
-            Status::Succeeded => theme.dag_status_succeeded_bg(),
-            Status::Failed => theme.dag_status_failed_bg(),
-            Status::Cancelled => theme.dag_status_cancelled_bg(),
-            Status::Skipped => theme.dag_status_skipped_bg(),
-            Status::Unknown => theme.dag_status_unknown_bg(),
-            Status::PartiallyFailed => theme.dag_status_partially_failed_bg(),
+            Status::Waiting => theme.workflow_status_waiting_bg(),
+            Status::Ready => theme.workflow_status_ready_bg(),
+            Status::Running => theme.workflow_status_running_bg(),
+            Status::Succeeded => theme.workflow_status_succeeded_bg(),
+            Status::Failed => theme.workflow_status_failed_bg(),
+            Status::Cancelled => theme.workflow_status_cancelled_bg(),
+            Status::Skipped => theme.workflow_status_skipped_bg(),
+            Status::Unknown => theme.workflow_status_unknown_bg(),
+            Status::PartiallyFailed => theme.workflow_status_partially_failed_bg(),
         }
     }
 
     /// 철자 라벨 톤 (`sLabel`) — 10px 에서도 읽히도록 상태별로 따로 잡힌 역할.
     pub fn label_fg(self, theme: &Theme) -> HexColor {
         match self {
-            Status::Waiting => theme.dag_status_waiting_label(),
-            Status::Ready => theme.dag_status_ready_label(),
-            Status::Running => theme.dag_status_running_label(),
-            Status::Succeeded => theme.dag_status_succeeded_label(),
-            Status::Failed => theme.dag_status_failed_label(),
-            Status::Cancelled => theme.dag_status_cancelled_label(),
-            Status::Skipped => theme.dag_status_skipped_label(),
-            Status::Unknown => theme.dag_status_unknown_label(),
-            Status::PartiallyFailed => theme.dag_status_partially_failed_label(),
+            Status::Waiting => theme.workflow_status_waiting_label(),
+            Status::Ready => theme.workflow_status_ready_label(),
+            Status::Running => theme.workflow_status_running_label(),
+            Status::Succeeded => theme.workflow_status_succeeded_label(),
+            Status::Failed => theme.workflow_status_failed_label(),
+            Status::Cancelled => theme.workflow_status_cancelled_label(),
+            Status::Skipped => theme.workflow_status_skipped_label(),
+            Status::Unknown => theme.workflow_status_unknown_label(),
+            Status::PartiallyFailed => theme.workflow_status_partially_failed_label(),
         }
     }
 
@@ -157,7 +157,7 @@ impl Status {
     /// 나머지는 상태 accent 를 그대로 두른다.
     pub fn border(self, theme: &Theme) -> HexColor {
         if matches!(self, Status::Waiting | Status::Cancelled | Status::Skipped) {
-            theme.dag_node_border()
+            theme.workflow_node_border()
         } else {
             self.accent(theme)
         }
@@ -269,16 +269,16 @@ impl Rel {
 
     pub fn color(self, theme: &Theme) -> HexColor {
         match self {
-            Rel::DependsOn => theme.dag_edge_depends(),
-            Rel::Fallback => theme.dag_edge_fallback(),
-            Rel::Reduce => theme.dag_edge_reduce(),
-            Rel::Binding => theme.dag_edge_binding(),
-            Rel::Transition => theme.dag_edge_transition(),
+            Rel::DependsOn => theme.workflow_edge_depends(),
+            Rel::Fallback => theme.workflow_edge_fallback(),
+            Rel::Reduce => theme.workflow_edge_reduce(),
+            Rel::Binding => theme.workflow_edge_binding(),
+            Rel::Transition => theme.workflow_edge_transition(),
         }
     }
 
     /// `strokeDasharray` — 선·틈 길이를 번갈아 적은 패턴. 실선이면 `None`.
-    /// 값은 토큰 `dag-edge-dash-*` 와 같아야 하며 이 파일의 `dash_tokens` 시험이 대조한다.
+    /// 값은 토큰 `workflow-edge-dash-*` 와 같아야 하며 이 파일의 `dash_tokens` 시험이 대조한다.
     pub fn dash(self) -> Option<&'static [f32]> {
         match self {
             Rel::DependsOn => None,
@@ -507,9 +507,9 @@ impl tasty_ui_widgets::GraphData for Plot<'_> {
 pub fn layout_config(theme: &Theme, dir: Orientation) -> LayoutConfig {
     LayoutConfig {
         orientation: dir,
-        node_size: (theme.dag_node_width(), theme.dag_node_height()),
-        layer_gap: theme.dag_layer_gap(),
-        sibling_gap: theme.dag_sibling_gap(),
+        node_size: (theme.workflow_node_width(), theme.workflow_node_height()),
+        layer_gap: theme.workflow_layer_gap(),
+        sibling_gap: theme.workflow_sibling_gap(),
         ..LayoutConfig::default()
     }
 }
@@ -847,7 +847,7 @@ pub fn dense_dag() -> Graph {
     }
 }
 
-/// 파선 배열이 vendor 토큰 `dag-edge-dash-*` 의 strokeStyle 값과 같은지 본다.
+/// 파선 배열이 vendor 토큰 `workflow-edge-dash-*` 의 strokeStyle 값과 같은지 본다.
 /// 본체 `WorkflowRelation::dash` 는 루트 패키지 시험이 같은 토큰과 따로 대조한다.
 #[cfg(test)]
 mod dash_tokens {
@@ -855,7 +855,7 @@ mod dash_tokens {
 
     use super::Rel;
 
-    const PREFIX: &str = "dag-edge-dash-";
+    const PREFIX: &str = "workflow-edge-dash-";
 
     fn dash_tokens() -> BTreeMap<String, Vec<f32>> {
         let path = concat!(

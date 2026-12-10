@@ -42,7 +42,10 @@ pub fn workflow_list_sizer(
     _payload: &crate::adapters::ui::popup::PopupPayload,
 ) -> egui::Vec2 {
     let th = crate::theme::theme();
-    egui::vec2(th.dag_popup_width().value(), th.dag_popup_height().value())
+    egui::vec2(
+        th.workflow_popup_width().value(),
+        th.workflow_popup_height().value(),
+    )
 }
 
 /// 조회한 workflow 정보와 워크스페이스 이름을 함께 보관한 화면용 행.
@@ -560,7 +563,7 @@ fn draw_list(
 fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
     // trailing 영역은 오른쪽부터 채우므로 화면 순서의 역순으로 그린다.
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme.dag_row_summary_gap().value();
+        ui.spacing_mut().item_spacing.x = theme.workflow_row_summary_gap().value();
         ui.label(
             egui::RichText::new(format!(
                 "{}/{}{}",
@@ -569,8 +572,8 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
                 skip_count_suffix(row.skipped, row.not_selected)
             ))
             .family(tasty_ui_widgets::label_font_family())
-            .size(theme.dag_row_count_font_size().value())
-            .color(theme.dag_row_count_fg().to_egui()),
+            .size(theme.workflow_row_count_font_size().value())
+            .color(theme.workflow_row_count_fg().to_egui()),
         );
         // 작은 글자의 대비를 확보하는 상태별 label 색을 사용한다.
         let (_, _, label_fg) = status_colors(theme, row.rollup);
@@ -592,7 +595,7 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
                 ))
                 .family(tasty_ui_widgets::label_font_family())
                 .size(theme.font_size_caption.value())
-                .color(theme.dag_phase_awaiting_label().to_egui()),
+                .color(theme.workflow_phase_awaiting_label().to_egui()),
             );
         }
         if row.derived {
@@ -653,7 +656,7 @@ fn draw_detail_graph(
 ) -> Option<u32> {
     if workflow.open_workflow.is_none() {
         ui.painter()
-            .rect_filled(ui.max_rect(), 0.0, theme.dag_canvas_bg().to_egui());
+            .rect_filled(ui.max_rect(), 0.0, theme.workflow_canvas_bg().to_egui());
         return None;
     }
     let target = WorkflowTarget {

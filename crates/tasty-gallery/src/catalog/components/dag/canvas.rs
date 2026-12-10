@@ -27,15 +27,15 @@ impl GraphPainter<Plot<'_>> for SamplePainter {
 
     fn edge_ink(&self, theme: &Theme, edge: &PlotEdge, dim: bool, highlight: bool) -> EdgeInk {
         let color = if highlight {
-            theme.dag_edge_highlight()
+            theme.workflow_edge_highlight()
         } else if dim {
-            theme.dag_edge_dim()
+            theme.workflow_edge_dim()
         } else {
             edge.rel.color(theme)
         };
         EdgeInk {
             color: color.to_egui(),
-            width: theme.dag_edge_width(),
+            width: theme.workflow_edge_width(),
             dash: edge.rel.dash(),
         }
     }
@@ -60,7 +60,7 @@ impl GraphPainter<Plot<'_>> for SamplePainter {
 
     fn minimap_color(&self, theme: &Theme, node: &Node) -> egui::Color32 {
         if node.status.is_dim() {
-            theme.dag_minimap_node_dim().to_egui()
+            theme.workflow_minimap_node_dim().to_egui()
         } else {
             node::with_card(node, |card| {
                 tasty_ui_widgets::workflow_card_colors(theme, card.status, card.awaiting)
@@ -87,8 +87,8 @@ pub fn chrome_labels() -> GraphChromeLabels<'static> {
 /// 레이아웃에 넘긴 카드 크기.
 pub fn node_size(theme: &Theme) -> egui::Vec2 {
     egui::vec2(
-        theme.dag_node_width().value(),
-        theme.dag_node_height().value(),
+        theme.workflow_node_width().value(),
+        theme.workflow_node_height().value(),
     )
 }
 
@@ -105,7 +105,7 @@ pub(super) fn apply_action(
         GraphChromeAction::Fit => view.fit_nodes(
             GraphView::node_bounds(layout, node_size(theme)),
             size,
-            theme.dag_canvas_padding(),
+            theme.workflow_canvas_padding(),
         ),
         GraphChromeAction::ToggleDirection => {
             *dir = match dir {
@@ -153,7 +153,7 @@ pub fn paint(
 fn canvas_child(ui: &mut egui::Ui, rect: egui::Rect, salt: &str) -> egui::Ui {
     let mut layer = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt(("dag_canvas", salt))
+            .id_salt(("workflow_canvas", salt))
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
@@ -184,7 +184,7 @@ fn paint_view(
     let labels = chrome_labels();
     let props = GraphCanvasProps {
         full_width,
-        canvas_bg: bed.unwrap_or_else(|| theme.dag_canvas_bg().to_egui()),
+        canvas_bg: bed.unwrap_or_else(|| theme.workflow_canvas_bg().to_egui()),
         layout: &layout,
         orientation: dir,
         node_size: node_size(theme),
@@ -254,7 +254,7 @@ fn specimen_view(
     if let Some(z) = zoom {
         // 같은 키로 맞춤을 먼저 소비해 캔버스가 배율을 덮어쓰지 않게 한다.
         if view.take_fit(&graph.id, dir, viewport) {
-            let pad = theme.dag_canvas_padding().value();
+            let pad = theme.workflow_canvas_padding().value();
             view.zoom = z;
             view.offset = egui::vec2(pad, pad);
         }
@@ -298,7 +298,7 @@ pub fn draw_states(ui: &mut egui::Ui, theme: &Theme) {
     let mut empty = super::build_dag();
     empty.id = "empty".into();
     empty.nodes.clear();
-    let wide = theme.dag_popup_width().value();
+    let wide = theme.workflow_popup_width().value();
     let h = theme.measure_sm.value();
     let narrow = super::surface::NARROW_STAGE_WIDTH.value();
 
@@ -358,7 +358,7 @@ pub fn draw_narrow(ui: &mut egui::Ui, theme: &Theme) {
                 theme.graph_drawer_cover_below(),
                 theme.measure_sm,
             ),
-            ("Popup", theme.dag_popup_width(), theme.measure_sm),
+            ("Popup", theme.workflow_popup_width(), theme.measure_sm),
         ] {
             state_tile(
                 ui,
@@ -389,7 +389,7 @@ pub fn stage(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, dir: Orientation, 
 
 /// 캔버스 무대의 표준 높이 — 시안 460.
 fn tall(theme: &Theme) -> f32 {
-    theme.dag_popup_height().value()
+    theme.workflow_popup_height().value()
 }
 
 /// `canvas` 섹션 Spec — 읽기 전용 관찰 캔버스.
@@ -409,18 +409,18 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "dag-canvas-bg",
+                "workflow-canvas-bg",
                 "canvas bed",
-                theme.dag_canvas_bg().to_egui(),
+                theme.workflow_canvas_bg().to_egui(),
             ),
             TokenChip::new(
-                "dag-canvas-dot",
+                "workflow-canvas-dot",
                 "grid mark",
-                theme.dag_canvas_dot().to_egui(),
+                theme.workflow_canvas_dot().to_egui(),
             ),
-            TokenChip::without_color("dag-layer-gap", "32 flow depth"),
-            TokenChip::without_color("dag-sibling-gap", "24 across"),
-            TokenChip::without_color("dag-edge-corner-radius", "elbow"),
+            TokenChip::without_color("workflow-layer-gap", "32 flow depth"),
+            TokenChip::without_color("workflow-sibling-gap", "24 across"),
+            TokenChip::without_color("workflow-edge-corner-radius", "elbow"),
         ],
     );
     spec::note(

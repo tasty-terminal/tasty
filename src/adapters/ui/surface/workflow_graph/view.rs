@@ -356,9 +356,9 @@ pub fn layout_config(theme: &Theme, direction: WorkflowDirection) -> LayoutConfi
             WorkflowDirection::LeftRight => Orientation::LeftRight,
             WorkflowDirection::TopDown => Orientation::TopDown,
         },
-        node_size: (theme.dag_node_width(), theme.dag_node_height()),
-        layer_gap: theme.dag_layer_gap(),
-        sibling_gap: theme.dag_sibling_gap(),
+        node_size: (theme.workflow_node_width(), theme.workflow_node_height()),
+        layer_gap: theme.workflow_layer_gap(),
+        sibling_gap: theme.workflow_sibling_gap(),
         ..LayoutConfig::default()
     }
 }

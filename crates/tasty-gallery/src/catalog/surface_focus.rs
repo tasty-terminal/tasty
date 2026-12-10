@@ -224,7 +224,7 @@ fn paint_body(
                     egui::vec2(NODE_W.value(), NODE_H.value()),
                 ),
                 theme.corner_radius.value(),
-                theme.dag_node_bg().to_egui(),
+                theme.workflow_node_bg().to_egui(),
             );
         }
         Kind::Image => {

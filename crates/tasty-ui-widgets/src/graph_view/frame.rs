@@ -16,11 +16,11 @@ pub enum GraphFrame<A> {
 }
 
 impl<A> GraphFrame<A> {
-    /// 캔버스 바탕. 탭 surface는 포커스를 보이고, surface가 아닌 팝업은 그대로 `dag-canvas-bg`다.
+    /// 캔버스 바탕. 탭 surface는 포커스를 보이고, surface가 아닌 팝업은 그대로 `workflow-canvas-bg`다.
     pub fn canvas_bg(&self, theme: &Theme) -> egui::Color32 {
         match self {
             Self::Surface { bed_focused } => crate::surface_bed(theme, *bed_focused),
-            Self::Popup(_) => theme.dag_canvas_bg().to_egui(),
+            Self::Popup(_) => theme.workflow_canvas_bg().to_egui(),
         }
     }
 
@@ -37,7 +37,7 @@ pub fn paint_drawer_divider(painter: &egui::Painter, theme: &Theme, dock: egui::
         ends,
         egui::Stroke::new(
             theme.border_width.value(),
-            theme.dag_detail_border().to_egui(),
+            theme.workflow_detail_border().to_egui(),
         ),
     );
 }
@@ -108,7 +108,7 @@ pub fn graph_with_drawer<C, D>(
                     .as_shape(slot, egui::CornerRadius::ZERO),
             );
         }
-        painter.rect_filled(slot, 0.0, theme.dag_detail_bg().to_egui());
+        painter.rect_filled(slot, 0.0, theme.workflow_detail_bg().to_egui());
         let mut panel = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt(("drawer", &key))
@@ -161,7 +161,7 @@ pub fn drawer_heading(ui: &mut egui::Ui, theme: &Theme, title: &str, close_label
             .max_rect(text)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
-    label.add_space((theme.dag_detail_padding() - theme.spacing_xs).value());
+    label.add_space((theme.workflow_detail_padding() - theme.spacing_xs).value());
     label.add(
         egui::Label::new(
             egui::RichText::new(title)
@@ -175,7 +175,7 @@ pub fn drawer_heading(ui: &mut egui::Ui, theme: &Theme, title: &str, close_label
         rect.bottom(),
         egui::Stroke::new(
             theme.border_width.value(),
-            theme.dag_detail_border().to_egui(),
+            theme.workflow_detail_border().to_egui(),
         ),
     );
     close
@@ -188,13 +188,13 @@ pub fn drawer_body<R>(
 ) -> Option<R> {
     let dock = ui.available_rect_before_wrap();
     ui.painter()
-        .rect_filled(dock, 0.0, theme.dag_detail_bg().to_egui());
+        .rect_filled(dock, 0.0, theme.workflow_detail_bg().to_egui());
 
     let mut out = None;
     egui::Frame::NONE
-        .inner_margin(margin_all(theme.dag_detail_padding()))
+        .inner_margin(margin_all(theme.workflow_detail_padding()))
         .show(ui, |ui| {
-            ui.set_min_width(dock.width() - theme.dag_detail_padding().value() * 2.0);
+            ui.set_min_width(dock.width() - theme.workflow_detail_padding().value() * 2.0);
             ui.spacing_mut().item_spacing =
                 egui::vec2(theme.spacing_xs.value(), theme.spacing_xs.value());
             egui::ScrollArea::vertical()
@@ -279,7 +279,7 @@ pub fn drawer_text_block(
         drawer_section(ui, theme, label);
     }
     egui::Frame::NONE
-        .fill(theme.dag_detail_log_bg().to_egui())
+        .fill(theme.workflow_detail_log_bg().to_egui())
         .inner_margin(margin_all(theme.spacing_xs))
         .show(ui, |ui| {
             egui::ScrollArea::vertical()
@@ -367,7 +367,7 @@ mod tests {
         for theme in [tasty_themes::mocha_fallback(), latte()] {
             assert_eq!(
                 GraphFrame::<()>::Popup(None).canvas_bg(&theme),
-                theme.dag_canvas_bg().to_egui()
+                theme.workflow_canvas_bg().to_egui()
             );
             assert_eq!(
                 GraphFrame::<()>::Surface { bed_focused: true }.canvas_bg(&theme),

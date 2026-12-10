@@ -21,129 +21,129 @@ impl Theme {
             .round()
     }
 
-    /// `component.dag-status-running-bg` = accent-primary 16% + surface-raised.
+    /// `component.workflow-status-running-bg` = accent-primary 16% + surface-raised.
     #[inline]
-    pub fn dag_status_running_bg(&self) -> HexColor {
+    pub fn workflow_status_running_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_primary(), 16, self.surface_raised())
     }
 
-    /// `component.dag-status-failed-bg` = accent-danger 12% + surface-raised.
+    /// `component.workflow-status-failed-bg` = accent-danger 12% + surface-raised.
     #[inline]
-    pub fn dag_status_failed_bg(&self) -> HexColor {
+    pub fn workflow_status_failed_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_danger(), 12, self.surface_raised())
     }
 
-    /// `component.dag-status-unknown-bg` = accent-warning 10% + surface-raised.
+    /// `component.workflow-status-unknown-bg` = accent-warning 10% + surface-raised.
     #[inline]
-    pub fn dag_status_unknown_bg(&self) -> HexColor {
+    pub fn workflow_status_unknown_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_warning(), 10, self.surface_raised())
     }
 
-    /// `component.dag-status-partially-failed-bg` = accent-attention 12% + surface-raised.
+    /// `component.workflow-status-partially-failed-bg` = accent-attention 12% + surface-raised.
     #[inline]
-    pub fn dag_status_partially_failed_bg(&self) -> HexColor {
+    pub fn workflow_status_partially_failed_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_attention(), 12, self.surface_raised())
     }
 
-    /// `component.dag-phase-awaiting-bg` = attention-needs-input 12% + surface-raised.
+    /// `component.workflow-phase-awaiting-bg` = attention-needs-input 12% + surface-raised.
     #[inline]
-    pub fn dag_phase_awaiting_bg(&self) -> HexColor {
+    pub fn workflow_phase_awaiting_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.attention_needs_input(), 12, self.surface_raised())
     }
 
-    /// `component.dag-cycle-bg` = accent-warning 14% + bg-panel.
+    /// `component.workflow-cycle-bg` = accent-warning 14% + bg-panel.
     #[inline]
-    pub fn dag_cycle_bg(&self) -> HexColor {
+    pub fn workflow_cycle_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_warning(), 14, self.bg_panel())
     }
 
-    /// `component.dag-cycle-border` = accent-warning 45% + transparent.
+    /// `component.workflow-cycle-border` = accent-warning 45% + transparent.
     #[inline]
-    pub fn dag_cycle_border(&self) -> HexColor {
+    pub fn workflow_cycle_border(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_warning(), 45, CSS_TRANSPARENT)
     }
 
-    /// `component.dag-runner-crashed-bg` = accent-danger 12% + surface-raised.
+    /// `component.workflow-runner-crashed-bg` = accent-danger 12% + surface-raised.
     #[inline]
-    pub fn dag_runner_crashed_bg(&self) -> HexColor {
+    pub fn workflow_runner_crashed_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_danger(), 12, self.surface_raised())
     }
 
-    /// `component.dag-runner-crashed-border` = accent-danger 45% + transparent.
+    /// `component.workflow-runner-crashed-border` = accent-danger 45% + transparent.
     #[inline]
-    pub fn dag_runner_crashed_border(&self) -> HexColor {
+    pub fn workflow_runner_crashed_border(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_danger(), 45, CSS_TRANSPARENT)
     }
 
-    /// `component.dag-runner-stalled-bg` = accent-warning 10% + surface-raised.
+    /// `component.workflow-runner-stalled-bg` = accent-warning 10% + surface-raised.
     #[inline]
-    pub fn dag_runner_stalled_bg(&self) -> HexColor {
+    pub fn workflow_runner_stalled_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_warning(), 10, self.surface_raised())
     }
 
-    /// `component.dag-runner-stalled-border` = accent-warning 45% + transparent.
+    /// `component.workflow-runner-stalled-border` = accent-warning 45% + transparent.
     #[inline]
-    pub fn dag_runner_stalled_border(&self) -> HexColor {
+    pub fn workflow_runner_stalled_border(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_warning(), 45, CSS_TRANSPARENT)
     }
 
-    /// `component.dag-status-waiting-block-bg` = glyph-dim-raised 55% + surface-raised.
+    /// `component.workflow-status-waiting-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_waiting_block_bg(&self) -> HexColor {
+    pub fn workflow_status_waiting_block_bg(&self) -> HexColor {
         self.block_fill(self.glyph_dim_raised_canonical().into())
     }
 
-    /// `component.dag-status-ready-block-bg` = accent-info-raised 55% + surface-raised.
+    /// `component.workflow-status-ready-block-bg` = accent-info-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_ready_block_bg(&self) -> HexColor {
+    pub fn workflow_status_ready_block_bg(&self) -> HexColor {
         self.block_fill(self.accent_info_raised_unrounded())
     }
 
-    /// `component.dag-status-running-block-bg` = accent-primary-raised 55% + surface-raised.
+    /// `component.workflow-status-running-block-bg` = accent-primary-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_running_block_bg(&self) -> HexColor {
+    pub fn workflow_status_running_block_bg(&self) -> HexColor {
         self.block_fill(self.accent_primary_raised_unrounded())
     }
 
-    /// `component.dag-status-succeeded-block-bg` = accent-success-raised 55% + surface-raised.
+    /// `component.workflow-status-succeeded-block-bg` = accent-success-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_succeeded_block_bg(&self) -> HexColor {
+    pub fn workflow_status_succeeded_block_bg(&self) -> HexColor {
         self.block_fill(self.accent_success_ink_unrounded())
     }
 
-    /// `component.dag-status-failed-block-bg` = accent-danger-raised 55% + surface-raised.
+    /// `component.workflow-status-failed-block-bg` = accent-danger-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_failed_block_bg(&self) -> HexColor {
+    pub fn workflow_status_failed_block_bg(&self) -> HexColor {
         self.block_fill(self.accent_danger_raised_unrounded())
     }
 
-    /// `component.dag-status-cancelled-block-bg` = glyph-dim-raised 55% + surface-raised.
+    /// `component.workflow-status-cancelled-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_cancelled_block_bg(&self) -> HexColor {
+    pub fn workflow_status_cancelled_block_bg(&self) -> HexColor {
         self.block_fill(self.glyph_dim_raised_canonical().into())
     }
 
-    /// `component.dag-status-skipped-block-bg` = glyph-dim-raised 55% + surface-raised.
+    /// `component.workflow-status-skipped-block-bg` = glyph-dim-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_skipped_block_bg(&self) -> HexColor {
+    pub fn workflow_status_skipped_block_bg(&self) -> HexColor {
         self.block_fill(self.glyph_dim_raised_canonical().into())
     }
 
-    /// `component.dag-status-unknown-block-bg` = accent-warning-raised 55% + surface-raised.
+    /// `component.workflow-status-unknown-block-bg` = accent-warning-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_unknown_block_bg(&self) -> HexColor {
+    pub fn workflow_status_unknown_block_bg(&self) -> HexColor {
         self.block_fill(self.accent_warning_raised_unrounded())
     }
 
-    /// `component.dag-status-partially-failed-block-bg` = accent-attention-raised 55% + surface-raised.
+    /// `component.workflow-status-partially-failed-block-bg` = accent-attention-raised 55% + surface-raised.
     #[inline]
-    pub fn dag_status_partially_failed_block_bg(&self) -> HexColor {
+    pub fn workflow_status_partially_failed_block_bg(&self) -> HexColor {
         self.block_fill(self.accent_attention_raised_unrounded())
     }
 
-    /// `component.dag-phase-awaiting-block-bg` = accent-warning-strong 55% + surface-raised.
+    /// `component.workflow-phase-awaiting-block-bg` = accent-warning-strong 55% + surface-raised.
     #[inline]
-    pub fn dag_phase_awaiting_block_bg(&self) -> HexColor {
+    pub fn workflow_phase_awaiting_block_bg(&self) -> HexColor {
         self.block_fill(self.accent_warning_strong_unrounded())
     }
 }

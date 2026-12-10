@@ -81,12 +81,12 @@ impl GraphPainter<Plot> for Painter {
     fn edge_ink(&self, theme: &Theme, edge: &Link, _dim: bool, highlight: bool) -> EdgeInk {
         EdgeInk {
             color: if highlight {
-                theme.dag_edge_highlight()
+                theme.workflow_edge_highlight()
             } else {
-                theme.dag_edge_depends()
+                theme.workflow_edge_depends()
             }
             .to_egui(),
-            width: theme.dag_edge_width(),
+            width: theme.workflow_edge_width(),
             // The design uses a 4 / 4 dashed stroke on either side of a gap.
             dash: edge.gap.then_some(&[4.0, 4.0]),
         }
@@ -109,7 +109,7 @@ impl GraphPainter<Plot> for Painter {
             if v.lod == GraphLod::Block {
                 ink
             } else {
-                th.dag_node_bg().to_egui()
+                th.workflow_node_bg().to_egui()
             },
         );
         let border = if v.selected {

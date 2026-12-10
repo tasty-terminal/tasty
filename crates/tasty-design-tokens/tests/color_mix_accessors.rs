@@ -271,49 +271,49 @@ fn tint_border_accessors_match_the_design_mix() {
     ]);
 }
 
-/// DAG block 티어 채움 `dag-*-block-bg`(상태색 55% + surface-raised).
+/// DAG block 티어 채움 `workflow-*-block-bg`(상태색 55% + surface-raised).
 #[test]
-fn dag_block_fill_accessors_match_the_design_mix() {
+fn workflow_block_fill_accessors_match_the_design_mix() {
     assert_accessors_match(&[
         (
-            "component.dag-status-waiting-block-bg",
-            Theme::dag_status_waiting_block_bg,
+            "component.workflow-status-waiting-block-bg",
+            Theme::workflow_status_waiting_block_bg,
         ),
         (
-            "component.dag-status-ready-block-bg",
-            Theme::dag_status_ready_block_bg,
+            "component.workflow-status-ready-block-bg",
+            Theme::workflow_status_ready_block_bg,
         ),
         (
-            "component.dag-status-running-block-bg",
-            Theme::dag_status_running_block_bg,
+            "component.workflow-status-running-block-bg",
+            Theme::workflow_status_running_block_bg,
         ),
         (
-            "component.dag-status-succeeded-block-bg",
-            Theme::dag_status_succeeded_block_bg,
+            "component.workflow-status-succeeded-block-bg",
+            Theme::workflow_status_succeeded_block_bg,
         ),
         (
-            "component.dag-status-failed-block-bg",
-            Theme::dag_status_failed_block_bg,
+            "component.workflow-status-failed-block-bg",
+            Theme::workflow_status_failed_block_bg,
         ),
         (
-            "component.dag-status-cancelled-block-bg",
-            Theme::dag_status_cancelled_block_bg,
+            "component.workflow-status-cancelled-block-bg",
+            Theme::workflow_status_cancelled_block_bg,
         ),
         (
-            "component.dag-status-skipped-block-bg",
-            Theme::dag_status_skipped_block_bg,
+            "component.workflow-status-skipped-block-bg",
+            Theme::workflow_status_skipped_block_bg,
         ),
         (
-            "component.dag-status-unknown-block-bg",
-            Theme::dag_status_unknown_block_bg,
+            "component.workflow-status-unknown-block-bg",
+            Theme::workflow_status_unknown_block_bg,
         ),
         (
-            "component.dag-status-partially-failed-block-bg",
-            Theme::dag_status_partially_failed_block_bg,
+            "component.workflow-status-partially-failed-block-bg",
+            Theme::workflow_status_partially_failed_block_bg,
         ),
         (
-            "component.dag-phase-awaiting-block-bg",
-            Theme::dag_phase_awaiting_block_bg,
+            "component.workflow-phase-awaiting-block-bg",
+            Theme::workflow_phase_awaiting_block_bg,
         ),
     ]);
 }
@@ -520,7 +520,7 @@ fn tint_border_multiplies_a_translucent_accent_alpha() {
 
 /// DAG block 채움은 반투명 강조색의 알파를 color-mix 규칙대로 섞는다(바탕 알파를 그대로 쓰지 않는다).
 #[test]
-fn dag_block_fill_mixes_a_translucent_accent_alpha() {
+fn workflow_block_fill_mixes_a_translucent_accent_alpha() {
     let th = user_theme(MOCHA_TOML_TEXT, false, TRANSLUCENT_SKY);
     // block 채움은 보정 전 정본 잉크를 섞는다(공개 접근자는 바탕 대비로 옮긴 값일 수 있다).
     let accent = th.canonical_ink(InkTarget::AccentInfoRaised);
@@ -528,12 +528,12 @@ fn dag_block_fill_mixes_a_translucent_accent_alpha() {
     assert_eq!(accent.a(), 128, "the user accent must stay translucent");
     assert_eq!(surface.a(), u8::MAX, "the block ground is opaque");
     let expected = design_mix_with(
-        "component.dag-status-ready-block-bg",
+        "component.workflow-status-ready-block-bg",
         ThemeMode::Mocha,
         &[("accent-info-raised", accent), ("surface-raised", surface)],
     );
     assert_eq!(expected.a(), HALF_ALPHA_AT_BLOCK_FILL);
-    assert_eq!(th.dag_status_ready_block_bg(), expected);
+    assert_eq!(th.workflow_status_ready_block_bg(), expected);
 }
 
 /// 정본 식 계산이 정확히 .5에 떨어지는 사용자 테마. 앞은 sky(알파 221)로 Ready block R이 120.5, 뒤는
@@ -560,7 +560,7 @@ const CLEAR_SKY_AND_GROUND: &str =
 fn ready_block_against_design(overlay: &str) -> (HexColor, HexColor) {
     let th = user_theme(MOCHA_TOML_TEXT, false, overlay);
     let expected = design_mix_with(
-        "component.dag-status-ready-block-bg",
+        "component.workflow-status-ready-block-bg",
         ThemeMode::Mocha,
         &[
             (
@@ -570,12 +570,12 @@ fn ready_block_against_design(overlay: &str) -> (HexColor, HexColor) {
             ("surface-raised", th.surface_raised()),
         ],
     );
-    (th.dag_status_ready_block_bg(), expected)
+    (th.workflow_status_ready_block_bg(), expected)
 }
 
 /// 정본 계산이 .5에 떨어지는 채널과 알파도 정본처럼 올린다.
 #[test]
-fn dag_block_fill_rounds_half_steps_like_the_design_mix() {
+fn workflow_block_fill_rounds_half_steps_like_the_design_mix() {
     let (got, expected) = ready_block_against_design(HALF_STEP_SKY);
     assert_eq!(expected.r(), HALF_STEP_RED, "{}", expected.to_hex());
     assert_eq!(got, expected, "red half step");
@@ -586,7 +586,7 @@ fn dag_block_fill_rounds_half_steps_like_the_design_mix() {
 
 /// 두 색이 불투명해도 정확한 .5 채널을 정본처럼 올린다(f32 보간은 23으로 내린다).
 #[test]
-fn dag_block_fill_rounds_an_opaque_half_step_like_the_design_mix() {
+fn workflow_block_fill_rounds_an_opaque_half_step_like_the_design_mix() {
     let (got, expected) = ready_block_against_design(HALF_STEP_OPAQUE);
     assert_eq!(expected.r(), HALF_STEP_OPAQUE_RED, "{}", expected.to_hex());
     assert_eq!(got, expected, "opaque red half step");
@@ -594,7 +594,7 @@ fn dag_block_fill_rounds_an_opaque_half_step_like_the_design_mix() {
 
 /// 정확히 4.5인 옅은 알파도 정본처럼 5로 올린다(f64 비율 0.55 계산은 4로 내린다).
 #[test]
-fn dag_block_fill_rounds_a_faint_alpha_half_step_like_the_design_mix() {
+fn workflow_block_fill_rounds_a_faint_alpha_half_step_like_the_design_mix() {
     let (got, expected) = ready_block_against_design(HALF_STEP_FAINT_ALPHA);
     assert_eq!(
         expected.a(),
@@ -607,7 +607,7 @@ fn dag_block_fill_rounds_a_faint_alpha_half_step_like_the_design_mix() {
 
 /// 강조색과 바탕이 모두 완전히 투명하면 block 채움은 정본 식처럼 투명 검정이다.
 #[test]
-fn dag_block_fill_of_clear_inputs_is_transparent_black() {
+fn workflow_block_fill_of_clear_inputs_is_transparent_black() {
     let (got, expected) = ready_block_against_design(CLEAR_SKY_AND_GROUND);
     assert_eq!(expected.to_hex(), "#00000000");
     assert_eq!(got, expected);
@@ -733,83 +733,86 @@ const MIX_ACCESSORS: &[(&str, Accessor)] = &[
         Theme::preset_split_zone_bg,
     ),
     (
-        "component.dag-status-running-bg",
-        Theme::dag_status_running_bg,
+        "component.workflow-status-running-bg",
+        Theme::workflow_status_running_bg,
     ),
     (
-        "component.dag-status-failed-bg",
-        Theme::dag_status_failed_bg,
+        "component.workflow-status-failed-bg",
+        Theme::workflow_status_failed_bg,
     ),
     (
-        "component.dag-status-unknown-bg",
-        Theme::dag_status_unknown_bg,
+        "component.workflow-status-unknown-bg",
+        Theme::workflow_status_unknown_bg,
     ),
     (
-        "component.dag-status-partially-failed-bg",
-        Theme::dag_status_partially_failed_bg,
+        "component.workflow-status-partially-failed-bg",
+        Theme::workflow_status_partially_failed_bg,
     ),
     (
-        "component.dag-phase-awaiting-bg",
-        Theme::dag_phase_awaiting_bg,
+        "component.workflow-phase-awaiting-bg",
+        Theme::workflow_phase_awaiting_bg,
     ),
     (
-        "component.dag-status-waiting-block-bg",
-        Theme::dag_status_waiting_block_bg,
+        "component.workflow-status-waiting-block-bg",
+        Theme::workflow_status_waiting_block_bg,
     ),
     (
-        "component.dag-status-ready-block-bg",
-        Theme::dag_status_ready_block_bg,
+        "component.workflow-status-ready-block-bg",
+        Theme::workflow_status_ready_block_bg,
     ),
     (
-        "component.dag-status-running-block-bg",
-        Theme::dag_status_running_block_bg,
+        "component.workflow-status-running-block-bg",
+        Theme::workflow_status_running_block_bg,
     ),
     (
-        "component.dag-status-succeeded-block-bg",
-        Theme::dag_status_succeeded_block_bg,
+        "component.workflow-status-succeeded-block-bg",
+        Theme::workflow_status_succeeded_block_bg,
     ),
     (
-        "component.dag-status-failed-block-bg",
-        Theme::dag_status_failed_block_bg,
+        "component.workflow-status-failed-block-bg",
+        Theme::workflow_status_failed_block_bg,
     ),
     (
-        "component.dag-status-cancelled-block-bg",
-        Theme::dag_status_cancelled_block_bg,
+        "component.workflow-status-cancelled-block-bg",
+        Theme::workflow_status_cancelled_block_bg,
     ),
     (
-        "component.dag-status-skipped-block-bg",
-        Theme::dag_status_skipped_block_bg,
+        "component.workflow-status-skipped-block-bg",
+        Theme::workflow_status_skipped_block_bg,
     ),
     (
-        "component.dag-status-unknown-block-bg",
-        Theme::dag_status_unknown_block_bg,
+        "component.workflow-status-unknown-block-bg",
+        Theme::workflow_status_unknown_block_bg,
     ),
     (
-        "component.dag-status-partially-failed-block-bg",
-        Theme::dag_status_partially_failed_block_bg,
+        "component.workflow-status-partially-failed-block-bg",
+        Theme::workflow_status_partially_failed_block_bg,
     ),
     (
-        "component.dag-phase-awaiting-block-bg",
-        Theme::dag_phase_awaiting_block_bg,
+        "component.workflow-phase-awaiting-block-bg",
+        Theme::workflow_phase_awaiting_block_bg,
     ),
     (
-        "component.dag-runner-stalled-border",
-        Theme::dag_runner_stalled_border,
+        "component.workflow-runner-stalled-border",
+        Theme::workflow_runner_stalled_border,
     ),
     (
-        "component.dag-runner-stalled-bg",
-        Theme::dag_runner_stalled_bg,
+        "component.workflow-runner-stalled-bg",
+        Theme::workflow_runner_stalled_bg,
     ),
     (
-        "component.dag-runner-crashed-border",
-        Theme::dag_runner_crashed_border,
+        "component.workflow-runner-crashed-border",
+        Theme::workflow_runner_crashed_border,
     ),
     (
-        "component.dag-runner-crashed-bg",
-        Theme::dag_runner_crashed_bg,
+        "component.workflow-runner-crashed-bg",
+        Theme::workflow_runner_crashed_bg,
     ),
-    ("component.dag-cycle-bg", Theme::dag_cycle_bg),
-    ("component.dag-cycle-border", Theme::dag_cycle_border),
+    ("component.workflow-cycle-bg", Theme::workflow_cycle_bg),
+    (
+        "component.workflow-cycle-border",
+        Theme::workflow_cycle_border,
+    ),
     (
         "component.explorer-drop-target-bg",
         Theme::explorer_drop_target_bg,

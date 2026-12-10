@@ -915,7 +915,7 @@ fn the_prescription_names_the_token_path_not_a_same_value_one() {
     // 중첩 import를 실제 파서로 읽은 결과를 넘겨 이름으로 가져온 항목을 모듈 import로 오인하지 않는지 확인한다.
     let nested = concat!(
         "use tasty_design_tokens",
-        "::generated::component::{fp::{GAP}, dag::EDGE};"
+        "::generated::component::{fp::{GAP}, workflow::EDGE};"
     );
     for (path, _) in generated_const_refs(&[nested]) {
         let broken = length_const_prescription("x.rs", 1, &path, &table);
@@ -961,7 +961,7 @@ fn group_imports_expand_to_one_path_per_item() {
     );
     let nested = concat!(
         "use tasty_design_tokens",
-        "::generated::component::{fp::{GAP}, dag::EDGE};"
+        "::generated::component::{fp::{GAP}, workflow::EDGE};"
     );
     assert_eq!(
         generated_const_refs(&[nested])
