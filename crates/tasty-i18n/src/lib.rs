@@ -1072,10 +1072,19 @@ fn numbered_placeholders(
 /// such strings.
 pub fn fill_args(template: &str, args: &[&str]) -> String {
     if !has_numbered_placeholder(template) {
-        let mut out = template.to_string();
-        for arg in args {
-            out = out.replacen("{}", arg, 1);
+        // 템플릿의 `{}` 자리만 채운다. 앞 인자가 넣은 글자(`{}` 포함)를 다음 인자가 다시 보지 않는다.
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template;
+        let mut args = args.iter();
+        while let Some(at) = rest.find("{}") {
+            let Some(arg) = args.next() else {
+                break;
+            };
+            out.push_str(&rest[..at]);
+            out.push_str(arg);
+            rest = &rest[at + 2..];
         }
+        out.push_str(rest);
         return out;
     }
     let mut out = String::with_capacity(template.len());
@@ -1711,6 +1720,16 @@ mod tests {
         // 숫자가 아닌 중괄호는 자리표시가 아니다.
         assert_eq!(fill_args("{x} {}", &["1"]), "{x} 1");
         assert!(!has_numbered_placeholder("{} {x} {-1} {}"));
+    }
+
+    /// 인자 안의 `{}` 는 자리가 아니다. 앞 인자가 넣은 `{}` 를 다음 인자가 채우면 값의 순서가 바뀐다.
+    #[test]
+    fn positional_strings_fill_only_the_templates_own_slots() {
+        assert_eq!(
+            fill_args("{}: {} → {}", &["Mode", "{}", "Default"]),
+            "Mode: {} → Default"
+        );
+        assert_eq!(fill_args("{} / {}", &["{}"]), "{} / {}");
     }
 
     /// 두 방식을 섞은 문자열은 번호 방식으로 채우고 `{}` 는 그대로 둔다. 카탈로그 검사가 이런 문자열을
