@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::binding::{InputBinding, field_may_be_absent};
 use super::route::{self, EdgeStatus, SkipReason, transition_targets};
+use super::workflow::run;
 use super::{OnFailure, Task, TaskCommand, TaskId, TaskState};
 use crate::{AgentError, Result};
 
@@ -212,7 +213,7 @@ impl<'a> TaskGraph<'a> {
         let mut failed = false;
         for (field, binding) in &c.bindings {
             match binding {
-                InputBinding::Literal(_) => {}
+                InputBinding::Literal(_) | InputBinding::FromJob { .. } => {}
                 InputBinding::FromTask { source, .. } => {
                     match &self.tasks.get(&source.from_task)?.state {
                         TaskState::Succeeded => {}
@@ -352,7 +353,8 @@ impl<'a> TaskGraph<'a> {
     }
 
     /// main 의 fallback 상태. inline 은 같은 graph 안에서 `metadata.fallback_of == main.id`
-    /// 인 task 를 찾는다. 아직 만들지 않았으면 `None`.
+    /// 인 task 를 찾는다. main 이 실행의 task 면 같은 실행·job 의 task 만 본다. 아직 만들지
+    /// 않았으면 `None`.
     fn fallback_state(&self, main: &Task) -> Option<&TaskState> {
         match &main.on_failure {
             OnFailure::Fallback { task: Some(id), .. } => self.tasks.get(id).map(|t| &t.state),
@@ -363,6 +365,7 @@ impl<'a> TaskGraph<'a> {
                 .values()
                 .find(|t| {
                     t.metadata.get("fallback_of").and_then(|v| v.as_str()) == Some(main.id.as_str())
+                        && (run::run_of(main).is_none() || run::same_membership(t, main))
                 })
                 .map(|t| &t.state),
             _ => None,
@@ -394,7 +397,7 @@ impl<'a> TaskGraph<'a> {
         }
         for (field, binding) in &c.bindings {
             match binding {
-                InputBinding::Literal(_) => {}
+                InputBinding::Literal(_) | InputBinding::FromJob { .. } => {}
                 InputBinding::FromTask { source, .. } => {
                     let s = self.tasks.get(&source.from_task)?;
                     match route::path_status(s) {

@@ -498,3 +498,7 @@ mod agent_tests;
 #[cfg(test)]
 #[path = "task/creator_tests.rs"]
 mod creator_tests;
+
+#[cfg(test)]
+#[path = "task/workflow_run_tests.rs"]
+mod workflow_run_tests;

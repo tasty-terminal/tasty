@@ -195,18 +195,19 @@ impl<'a> TaskStore<'a> {
     /// 신규 task 생성. 사이클 검출 + 초기 state 계산 후 영속.
     /// `now_ms`는 호스트가 주입 (테스트 결정성).
     pub fn create(&mut self, opts: TaskCreateOpts) -> Result<Task> {
-        self.create_with_contract(opts, None)
+        self.create_with_contract(opts, None, Membership::Caller)
     }
 
     /// v2 계약을 가진 task 를 만든다. 계약 검사가 실패하면 아무것도 저장하지 않는다.
     pub fn create_typed(&mut self, opts: TaskCreateOpts, contract: TaskContract) -> Result<Task> {
-        self.create_with_contract(opts, Some(contract))
+        self.create_with_contract(opts, Some(contract), Membership::Caller)
     }
 
     fn create_with_contract(
         &mut self,
         opts: TaskCreateOpts,
         contract: Option<TaskContract>,
+        membership: Membership,
     ) -> Result<Task> {
         let TaskCreateOpts {
             workspace_id,
@@ -228,6 +229,20 @@ impl<'a> TaskStore<'a> {
             return Err(AgentError::InvalidArgument(
                 "wait_barrier needs a barrier name (name)".into(),
             ));
+        }
+        if membership == Membership::Caller {
+            if let Some(key) = super::workflow::run::reserved_key_in(&metadata) {
+                return Err(AgentError::InvalidArgument(
+                    super::workflow::run::reserved_key_message(key),
+                ));
+            }
+            // inline fallback 정의는 실패 때 task 가 되므로 그 metadata 도 지금 거절한다.
+            if let Some((key, at)) = super::workflow::run::reserved_inline_key(&on_failure) {
+                return Err(AgentError::InvalidArgument(format!(
+                    "{at}: {}",
+                    super::workflow::run::reserved_key_message(key)
+                )));
+            }
         }
         let mut existing = self.list(workspace_id)?;
         let id = self.unused_id(now_ms, &existing);
@@ -303,6 +318,9 @@ impl<'a> TaskStore<'a> {
             route: None,
             skip: None,
         };
+        // inline fallback 이 실패 때 task 가 되는 경우(Inherited)도 지금 저장된 행과 대조한다.
+        super::workflow::run::reject_run_references(&new_task, &existing)
+            .map_err(AgentError::InvalidArgument)?;
         contract::check_task(&new_task, "", |id| existing.iter().find(|t| &t.id == id))
             .map_err(|f| AgentError::TypeContract(Box::new(f)))?;
         // 전이 대상은 함께 제출하는 task 라 그래프 제출에서만 정한다.
@@ -508,6 +526,16 @@ impl TaskStore<'_> {
     }
 }
 
+/// 만드는 task 의 workflow 실행 소속을 누가 정하는가.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Membership {
+    /// 호출자. 예약 키(inline fallback 정의 안 포함)를 거절한다.
+    Caller,
+    /// 엔진. 실행에 속한 main 의 inline fallback 이 main 의 소속을 이어받는다. 실행 경계 참조
+    /// 검사는 두 경우 모두 받는다.
+    Inherited,
+}
+
 pub(super) fn graph_key(graph_id: &str) -> Result<String> {
     crate::component_key(super::TASK_GRAPH_KEY_PREFIX, "graph id", graph_id)
 }
@@ -525,6 +553,8 @@ mod retry;
 mod sweep;
 pub use sweep::{TaskDeleteOpts, TaskDeleteReport, TaskPurgeFilter, TaskSweepPlan};
 mod transition;
+mod workflow_submit;
+pub use workflow_submit::{JobPlan, WorkflowPlan};
 
 fn decode_v1_record(value: MemoryValue, label: &str) -> Result<Task> {
     let MemoryValue::Json(v) = value else {

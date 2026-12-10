@@ -555,6 +555,16 @@ pub fn check_task<'a>(
     at: &str,
     lookup: impl Fn(&TaskId) -> Option<&'a Task>,
 ) -> Result<(), TaskFailure> {
+    check_task_in(task, at, lookup, None)
+}
+
+/// [`check_task`] 에 job 결과 문서 타입 문맥을 더한 검사. workflow job 의 task 만 `from_job` 을 쓴다.
+pub fn check_task_in<'a>(
+    task: &Task,
+    at: &str,
+    lookup: impl Fn(&TaskId) -> Option<&'a Task>,
+    jobs: Option<&super::binding::JobDocTypes>,
+) -> Result<(), TaskFailure> {
     let Some(contract) = &task.contract else {
         return Ok(());
     };
@@ -572,7 +582,7 @@ pub fn check_task<'a>(
         let relative = f.location.take().unwrap_or_default();
         locate(f, &relative)
     })?;
-    super::binding::check_inputs(&task.id, contract, &task.command, at, &lookup)?;
+    super::binding::check_inputs(&task.id, contract, &task.command, at, &lookup, jobs)?;
 
     let data_sources: Vec<&TaskId> = contract
         .bindings
