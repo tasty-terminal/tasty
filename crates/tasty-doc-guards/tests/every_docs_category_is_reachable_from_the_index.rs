@@ -23,10 +23,10 @@ const DOCS_FLOOR: Floor = Floor {
     measured: tasty_doc_guards::floored_walk::populations::DOCS_MD.measured,
     measured_on: tasty_doc_guards::floored_walk::populations::DOCS_MD.measured_on,
     counted_on: tasty_doc_guards::floored_walk::populations::DOCS_MD.counted_on,
-    why_this_gap: "실측 246개보다 84개 낮다. 가장 큰 비-ADR 분류인 docs/features의 52개를 \
+    why_this_gap: "실측 246개보다 84개 낮다. 가장 큰 분류인 docs/features의 52개를 \
                    잃어도 통과하는 여유다. \
                    한 분류의 통합을 허용하는 기존 하한을 유지하지만 그보다 작은 누락은 검출하지 못한다. \
-                   ADR 구성 방식이나 검사 범위를 바꾸면 모수와 하한을 함께 다시 검토한다.",
+                   문서 분류 구성이나 검사 범위를 바꾸면 모수와 하한을 함께 다시 검토한다.",
 };
 
 /// 문서가 없는 빈 디렉터리는 대상이 아니므로 수집된 파일에서 분류를 구한다.

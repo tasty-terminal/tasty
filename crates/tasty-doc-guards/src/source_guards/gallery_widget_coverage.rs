@@ -157,7 +157,7 @@ fn every_exported_widget_module_is_named_by_the_gallery() {
 
     assert!(
         missing.is_empty(),
-        "갤러리 코드에서 재수출 항목 이름을 찾지 못한 모듈이 {}개다:\n{}\nADR-0035에 따라 갤러리에 위젯을 추가한다. 위젯이 아니라면 NOT_A_WIDGET에 사유를 적는다. pub use를 pub mod로 바꿔 검사 대상에서 빼지 않는다.",
+        "갤러리 코드에서 재수출 항목 이름을 찾지 못한 모듈이 {}개다:\n{}\n갤러리에 위젯을 추가한다. 위젯이 아니라면 NOT_A_WIDGET에 사유를 적는다. pub use를 pub mod로 바꿔 검사 대상에서 빼지 않는다.",
         missing.len(),
         missing.join("\n")
     );

@@ -19,7 +19,7 @@ const DOC_FLOOR: Floor = Floor {
     counted_on: tasty_doc_guards::floored_walk::CountedOn::Tree(
         "acbddc755에 site/ 삭제를 더한 트리 — git ls-files로 점 디렉터리 밖 추적 Markdown 199개를 셌다.",
     ),
-    why_this_gap: "추적 Markdown 199개를 기준으로 한다. 가장 큰 비-ADR 분류인 docs/features 49개만큼 여유를 둔 하한 150이다. 작은 분류 하나의 누락까지 검출하지는 못하므로 검사 범위가 바뀌면 다시 측정한다.",
+    why_this_gap: "추적 Markdown 199개를 기준으로 한다. 가장 큰 분류인 docs/features 49개만큼 여유를 둔 하한 150이다. 작은 분류 하나의 누락까지 검출하지는 못하므로 검사 범위가 바뀌면 다시 측정한다.",
 };
 
 /// recipe 수 하한. 2026-09-07 실측 16.

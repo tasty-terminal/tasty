@@ -1,8 +1,8 @@
 //! 줄 번호로 코드를 가리키는 인용의 증가를 막는다(docs/documentation-model.md).
 //! 인용이 가리키는 코드가 맞는지는 확인하지 않는다. 새 인용에는 경로와 심볼 이름을 쓴다.
 //!
-//! ADR의 Context·Decision 절, Markdown 코드펜스와 진단 출력은 세지 않는다.
-//! 과거 결정의 근거와 출력 예제는 현재 코드 위치로 바꾸면 뜻이 달라질 수 있다.
+//! Markdown 코드펜스와 진단 출력은 세지 않는다.
+//! 출력 예제는 현재 코드 위치로 바꾸면 뜻이 달라질 수 있다.
 //! 파일 머리의 범위(:1-N)와 검사 형식을 설명하는 이 파일도 제외한다.
 //!
 //! 인용 수가 상한을 넘으면 실패한다. 줄어든 것은 실패가 아니며 CAP을 고치지 않아도 된다.
@@ -80,12 +80,6 @@ fn citations(line: &str) -> Vec<(usize, bool)> {
 /// 한 파일에서 세야 할 인용 수. 마크다운이면 절과 코드펜스를 보고, 소스면 주석 줄만 본다.
 fn count_in(rel: &str, text: &str) -> usize {
     let markdown = rel.ends_with(".md");
-    let adr = rel.starts_with("docs/adr/")
-        && rel
-            .rsplit('/')
-            .next()
-            .is_some_and(|f| f.len() > 4 && f[..4].chars().all(|c| c.is_ascii_digit()));
-    let mut section = String::new();
     let mut fenced = false;
     let mut n = 0;
     for line in text.lines() {
@@ -95,16 +89,10 @@ fn count_in(rel: &str, text: &str) -> usize {
                 fenced = !fenced;
                 continue;
             }
-            if let Some(h) = line.strip_prefix("## ") {
-                section = h.trim().to_string();
-            }
             if fenced || line.contains("-->") {
                 continue;
             }
         } else if !(trimmed.starts_with("//") || trimmed.starts_with('#')) {
-            continue;
-        }
-        if markdown && adr && (section == "Context" || section == "Decision") {
             continue;
         }
         n += citations(line)

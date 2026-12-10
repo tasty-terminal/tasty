@@ -751,17 +751,17 @@ fn the_link_scanner_reads_only_repo_local_link_targets() {
 fn a_link_is_resolved_next_to_the_document_that_cites_it() {
     let root = &tasty_doc_guards::repo_root();
 
-    assert!(link_resolves(root, "docs/adr/0146-x.md", "template.md"));
-    assert!(link_resolves(root, "docs/adr/0146-x.md", "../index.md"));
+    assert!(link_resolves(root, "docs/dev-guide/x.md", "index.md"));
+    assert!(link_resolves(root, "docs/dev-guide/x.md", "../index.md"));
 
     assert!(root.join("CLAUDE.md").is_file());
-    assert!(!link_resolves(root, "docs/adr/0146-x.md", "CLAUDE.md"));
+    assert!(!link_resolves(root, "docs/dev-guide/x.md", "CLAUDE.md"));
 
     let absent = format!("{}{}", "0133-scan-guards-", "assert-their-population.md");
-    assert!(!link_resolves(root, "docs/adr/0146-x.md", &absent));
+    assert!(!link_resolves(root, "docs/dev-guide/x.md", &absent));
     assert!(!link_resolves(
         root,
-        "docs/adr/0146-x.md",
+        "docs/dev-guide/x.md",
         &format!("../{absent}")
     ));
 }

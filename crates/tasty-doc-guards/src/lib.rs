@@ -180,7 +180,7 @@ pub fn repo_root() -> PathBuf {
     for marker in [
         "Cargo.toml",
         "CHANGELOG.md",
-        "docs/adr/index.md",
+        "docs/index.md",
         ".github/workflows",
     ] {
         assert!(
@@ -489,6 +489,6 @@ mod tests {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         assert!(here.join("Cargo.toml").exists(), "대조: Cargo.toml 은 있다");
         assert!(!here.join("CHANGELOG.md").exists());
-        assert!(!here.join("docs/adr/index.md").exists());
+        assert!(!here.join("docs/index.md").exists());
     }
 }

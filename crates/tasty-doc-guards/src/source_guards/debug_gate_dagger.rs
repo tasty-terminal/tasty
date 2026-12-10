@@ -210,7 +210,7 @@ fn the_dagger_the_footnote_and_the_gate_name_the_same_methods() {
     assert_eq!(
         marked,
         gated,
-        "† 목록과 게이트 호출을 찾은 메서드 목록이 다르다.\n  †만 있음: {:?}\n  게이트만 있음: {:?}\nADR-0012의 입력 게이트 기준에 따라 문서와 구현 중 바꿀 대상을 판단한다.",
+        "† 목록과 게이트 호출을 찾은 메서드 목록이 다르다.\n  †만 있음: {:?}\n  게이트만 있음: {:?}\n입력 게이트가 필요한 메서드인지 따져 문서와 구현 중 바꿀 대상을 판단한다.",
         marked.difference(&gated).collect::<Vec<_>>(),
         gated.difference(&marked).collect::<Vec<_>>()
     );

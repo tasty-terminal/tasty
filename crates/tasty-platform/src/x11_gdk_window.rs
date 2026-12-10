@@ -45,7 +45,7 @@ mod tests {
             .and_then(std::path::Path::parent)
             .unwrap_or_else(|| panic!("CARGO_MANIFEST_DIR 에서 두 칸 올라갈 수 없다"))
             .to_path_buf();
-        for marker in ["Cargo.toml", "docs/adr/index.md", "src/lib.rs"] {
+        for marker in ["Cargo.toml", "docs/index.md", "src/lib.rs"] {
             assert!(
                 root.join(marker).exists(),
                 "레포 루트로 잡은 {} 에 표지 {marker} 가 없다 — 경로가 틀어졌다",
