@@ -226,3 +226,67 @@ fn edited_keys_are_the_values_that_differ_from_the_base() {
         .collect();
     assert_eq!(edited, ["added", "changed", "removed", "retyped"]);
 }
+
+/// 관계 규칙만 선언하고 저장값이 없던 플러그인 B 는 판정 결과에 남지만, 같은 배치에서 값이 바뀐 플러그인 A 때문에
+/// 합칠 때도 B 의 빈 표를 만들지 않는다.
+#[test]
+fn a_start_with_rules_but_no_change_adds_no_table() {
+    const RULES_ONLY: &str = "com.example.rules-only";
+    let manifest = format!(
+        r#"
+manifest_version = 1
+id = "{RULES_ONLY}"
+name = "Rules only"
+version = "1.0.0"
+api_version = "1"
+[entry]
+type = "process"
+command = "entry.sh"
+
+[[contributes.settings_pages]]
+id = "p"
+title_key = "x.p"
+category = "plugin"
+
+[[contributes.settings_pages.items]]
+kind = "toggle"
+id = "on"
+label_key = "x.on"
+storage_key = "on"
+default = false
+
+[[contributes.settings_pages.items]]
+kind = "toggle"
+id = "safe"
+label_key = "x.safe"
+storage_key = "safe"
+default = true
+
+[[contributes.settings_pages.rules]]
+id = "on-needs-safe"
+message_key = "x.rule"
+when = {{ item = "on", equals = true }}
+require = [{{ item = "safe", equals = true }}]
+"#
+    );
+    let rules_only = PluginPackage {
+        dir: std::path::PathBuf::from("/nonexistent/rules-only"),
+        manifest: toml::from_str(&manifest).expect("fixture manifest"),
+    };
+    rules_only.manifest.validate().expect("valid fixture");
+
+    let stored = settings(&[("s", PluginSettingValue::Text("z".into()))]);
+    let conformed = conform_records(vec![record(&package()), record(&rules_only)], &stored);
+    assert!(
+        conformed
+            .iter()
+            .any(|p| p.plugin_id == RULES_ONLY && p.changes.is_empty()),
+        "the rules-only start stays for the relation judgement"
+    );
+    let mut merged = stored.clone();
+    apply(&mut merged, &conformed);
+    assert_eq!(
+        merged,
+        settings(&[("s", PluginSettingValue::Text("a".into()))])
+    );
+}

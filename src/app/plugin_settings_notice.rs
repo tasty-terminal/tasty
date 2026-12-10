@@ -2,9 +2,15 @@
 //! `plugin-settings-rules-notifications`다: 기존 알림 항목의 경고 레벨, 플러그인 기동 한 번에 종류마다 한 건, 제목의
 //! `{}`는 plugin id.
 //!
+//! 관계 어긋남의 경고는 그 어긋남에 든 값이 바뀌거나 Tasty 가 다시 시작될 때까지 한 번이다. 기록은 이 메모리에만
+//! 두고(플러그인·페이지·규칙마다 그 규칙에 든 값의 사본), 다음 판정에서 규칙이 성립하면 지운다. 그래서 값이
+//! A→B→A 로 돌아와 다시 어긋나면 다시 알린다. 같은 문장을 쓰는 다른 규칙은 서로 다른 기록이다.
+//!
 //! 맞춤은 workspace 가 없을 때(첫 창 부팅 중)도 일어나므로 경고는 이 보류 목록에 쌓았다가 받을 workspace 가 생기면
 //! 옮긴다. 보류 목록에는 상한과 되풀이 억제가 없다: 시작 때 많은 플러그인이 바뀌어도, 서로 다른 기동의 경고가 같은
 //! 문구여도 하나도 버리지 않는다. 옮기는 길은 다른 플러그인 알림(`plugin_failure_notice`)과 같다.
+
+use std::collections::BTreeMap;
 
 use tasty_plugin_manifest::{SettingValue, SettingsItemDecl, SettingsPageContribute};
 
@@ -21,13 +27,68 @@ struct PendingNotice {
     ipc_body: Option<String>,
 }
 
-/// 맞춤 경고의 보류 목록. 호스트 서비스(`AppServices`)가 든다.
+/// 경고한 관계 어긋남 하나의 자리: 플러그인 id, 페이지 id, 규칙 id.
+type RuleKey = (String, String, String);
+
+/// 맞춤 경고의 보류 목록과 경고한 관계 어긋남의 기록. 호스트 서비스(`AppServices`)가 든다.
 #[derive(Debug, Default)]
 pub(crate) struct PluginSettingsNotices {
     pending: Vec<PendingNotice>,
+    /// 경고한 어긋남마다 그때 규칙에 든 `(항목 id, 유효 값)` 사본.
+    warned_rules: BTreeMap<RuleKey, Vec<(String, SettingValue)>>,
 }
 
 impl PluginSettingsNotices {
+    /// 기동마다 어긋난 관계 규칙의 경고와 바꾼 값의 경고를 이 순서로 쌓는다(종류마다 한 건). 알림 목록은 최신을
+    /// 위에 보이므로 두 경고가 함께 생기면 정본 표본처럼 바꾼 값의 경고가 관계 경고 위에 온다.
+    pub(crate) fn started(&mut self, conformed: &[ConformedPlugin]) {
+        for plugin in conformed {
+            self.mismatched(plugin);
+            self.replaced(std::slice::from_ref(plugin));
+        }
+    }
+
+    /// 어긋난 관계 규칙의 경고. 본문은 아직 경고하지 않은 어긋남(또는 경고한 뒤 든 값이 바뀐 어긋남)의 플러그인
+    /// 문장을 한 줄씩 적는다. 지금 성립한 규칙의 기록은 지운다.
+    fn mismatched(&mut self, plugin: &ConformedPlugin) {
+        self.warned_rules
+            .retain(|(plugin_id, page_id, rule_id), _| {
+                plugin_id != &plugin.plugin_id
+                    || plugin
+                        .mismatches
+                        .iter()
+                        .any(|(page, m)| page == page_id && &m.rule_id == rule_id)
+            });
+        let mut sentences = Vec::new();
+        for (page_id, mismatch) in &plugin.mismatches {
+            let key = (
+                plugin.plugin_id.clone(),
+                page_id.clone(),
+                mismatch.rule_id.clone(),
+            );
+            if self
+                .warned_rules
+                .get(&key)
+                .is_some_and(|values| same_values(values, &mismatch.values))
+            {
+                continue;
+            }
+            self.warned_rules.insert(key, mismatch.values.clone());
+            sentences.push(crate::i18n::t(&mismatch.message_key).to_string());
+        }
+        if sentences.is_empty() {
+            return;
+        }
+        self.pending.push(PendingNotice {
+            title: crate::i18n::t_fmt("plugin_notice.settings_mismatch_title", &plugin.plugin_id),
+            body: tasty_i18n::t_args(
+                "plugin_notice.settings_mismatch_body",
+                &[&sentences.join("\n")],
+            ),
+            ipc_body: None,
+        });
+    }
+
     /// 기동마다 바꾼 값의 경고를 한 건씩 쌓는다. 본문은 바꾼 값마다 한 줄(항목 이름: 전 값 → 새 값)이다.
     pub(crate) fn replaced(&mut self, conformed: &[ConformedPlugin]) {
         for plugin in conformed {
@@ -101,6 +162,14 @@ impl PluginSettingsNotices {
     }
 }
 
+/// 두 규칙 값 사본이 같은가(같은 NaN 둘은 같다).
+fn same_values(a: &[(String, SettingValue)], b: &[(String, SettingValue)]) -> bool {
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|((ia, va), (ib, vb))| ia == ib && va.same_value(vb))
+}
+
 fn find_item<'a>(
     pages: &'a [SettingsPageContribute],
     page_id: &str,
@@ -172,3 +241,7 @@ impl crate::app::App {
 #[cfg(test)]
 #[path = "plugin_settings_notice_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "plugin_settings_relation_notice_tests.rs"]
+mod relation_tests;

@@ -7301,6 +7301,8 @@ reserved_id_body = "Its id uses the com.tasty. prefix, which is reserved for off
 settings_changed_title = "Plugin '{}' settings were changed"
 settings_changed_body = "Tasty replaced values the plugin can't use:\n{}"
 settings_changed_item = "{}: {} → {}"
+settings_mismatch_title = "Plugin '{}' settings don't match"
+settings_mismatch_body = "{}\nThe plugin runs with these values. Change them in Settings."
 
 
 [notice]

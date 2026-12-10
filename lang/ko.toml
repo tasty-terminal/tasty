@@ -7213,6 +7213,8 @@ reserved_id_body = "id가 공식 Tasty 플러그인 전용인 com.tasty. 접두�
 settings_changed_title = "'{}' 플러그인의 설정이 변경되었습니다"
 settings_changed_body = "Tasty가 플러그인에서 사용할 수 없는 값을 다음과 같이 바꿨습니다:\n{}"
 settings_changed_item = "{}: {} → {}"
+settings_mismatch_title = "'{}' 플러그인의 설정이 규칙을 충족하지 않습니다"
+settings_mismatch_body = "{}\n플러그인은 이 값으로 실행됩니다. 설정에서 값을 변경하세요."
 
 
 [notice]

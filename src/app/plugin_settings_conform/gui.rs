@@ -4,7 +4,7 @@
 
 use std::time::Instant;
 
-use super::{ConformedPlugin, apply, apply_where_untouched, conform_records};
+use super::{ConformedPlugin, any_change, apply, apply_where_untouched, conform_records};
 use crate::app::App;
 use crate::app::journal::JournalApplication;
 use crate::app::services::AppServices;
@@ -78,7 +78,8 @@ fn conform_sessions<'s>(
         return false;
     };
     let conformed: Vec<ConformedPlugin> = conform_records(records, &base.plugin_settings);
-    if conformed.is_empty() {
+    services.plugin_settings_notices.started(&conformed);
+    if !any_change(&conformed) {
         return false;
     }
     for session in &mut sessions {
@@ -89,7 +90,6 @@ fn conform_sessions<'s>(
             apply_where_untouched(&mut settings.plugin_settings, edited, &conformed);
         });
     }
-    services.plugin_settings_notices.replaced(&conformed);
     services
         .settings_saves_mut()
         .seed_plugin_baseline(&base.plugin_settings);

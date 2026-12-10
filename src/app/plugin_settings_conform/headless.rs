@@ -1,6 +1,6 @@
 //! headless 의 연결: 플러그인 pump(`boot::headless_plugins::pump_plugins`) 앞뒤에 기록을 꺼내 그 엔진의 설정에 맞춘다.
 
-use super::{apply, conform_records};
+use super::{any_change, apply, conform_records};
 use crate::app::App;
 use crate::runtime::engine_access::EngineMut;
 
@@ -16,10 +16,10 @@ pub(crate) fn conform_headless(app: &mut App, engine: &mut EngineMut<'_>) {
         mgr.take_start_records(),
         &engine.runtime.settings.plugin_settings,
     );
-    if conformed.is_empty() {
+    app.services.plugin_settings_notices.started(&conformed);
+    if !any_change(&conformed) {
         return;
     }
-    app.services.plugin_settings_notices.replaced(&conformed);
     app.services
         .settings_saves_mut()
         .seed_plugin_baseline(&engine.runtime.settings.plugin_settings);

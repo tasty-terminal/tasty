@@ -7213,6 +7213,8 @@ reserved_id_body = "id に公式 Tasty プラグイン専用の com.tasty. 接�
 settings_changed_title = "プラグイン '{}' の設定が変更されました"
 settings_changed_body = "Tasty がプラグインで使用できない値を以下のように置き換えました：\n{}"
 settings_changed_item = "{}: {} → {}"
+settings_mismatch_title = "プラグイン '{}' の設定がルールを満たしていません"
+settings_mismatch_body = "{}\nプラグインはこれらの値で動作します。設定で値を変更してください。"
 
 
 [notice]

@@ -7509,6 +7509,8 @@ reserved_id_body = "其 id 使用了官方 Tasty 插件专用的 com.tasty. 前�
 settings_changed_title = "插件 '{}' 的设置已更改"
 settings_changed_body = "Tasty 已替换插件无法使用的值：\n{}"
 settings_changed_item = "{}：{} → {}"
+settings_mismatch_title = "插件 '{}' 的设置不符合规则"
+settings_mismatch_body = "{}\n插件使用这些值运行。请在设置中更改这些值。"
 
 
 [notice]
