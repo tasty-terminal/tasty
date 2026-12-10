@@ -461,6 +461,12 @@ stroke_icon!(
     "plug",
     r#"<path d="M9 2v6M15 2v6M7 8h10v3a5 5 0 0 1-10 0V8zM12 16v6"/>"#
 );
+// 앱이 모르는 toolbar 항목(design `unknownItem`, 설정에 손으로 적은 id).
+stroke_icon!(
+    UNKNOWN_ITEM,
+    "unknown_item",
+    r#"<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.6-2.4 2.1-2.4 3.3"/><path d="M12 17h.01"/>"#
+);
 stroke_icon!(
     ROCKET,
     "rocket",
