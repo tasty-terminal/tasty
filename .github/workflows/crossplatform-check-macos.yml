@@ -65,3 +65,16 @@ jobs:
       # macOS 전용 분기를 포함한 단위 테스트를 실행한다.
       - name: cargo test (macos, gui, unit)
         run: cargo test --workspace --lib --bins --locked --no-fail-fast
+
+      # debug_assertions가 꺼진 macOS 코드의 컴파일을 확인한다. cfg(all(target_os = "macos", not(debug_assertions)))
+      # 아래 코드는 위 debug check와 다른 OS의 release 검사에 보이지 않는다. 이 스텝이 없으면 태그 release의 build-macos가 처음 컴파일한다.
+      # 배포 패키징(scripts/build-macos-dmg.sh)이 gui와 headless(--no-default-features)를 모두 빌드하므로 두 조합을 본다.
+      # target/release를 쓰므로 위 스텝의 target/debug를 건드리지 않는다. 앞 스텝이 실패해도 결과를 모은다.
+      # 기준: docs/dev-guide/ci-gates.md "OS·feature·profile별 실행 범위"
+      - name: cargo check (release)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo check --workspace --release --locked
+
+      - name: cargo check (headless, release)
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
+        run: cargo check --workspace --release --no-default-features --locked
