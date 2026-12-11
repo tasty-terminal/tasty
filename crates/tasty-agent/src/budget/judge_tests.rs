@@ -68,6 +68,8 @@ fn direct(ledger: &mut Ledger, amount: Amount, surface_id: u32) {
         origin: EntryOrigin::Direct {
             surface_id,
             generation: "e:1".into(),
+            session_kind: None,
+            owner: None,
         },
     });
 }

@@ -9,10 +9,14 @@
 //! `tasty.budget.state`. 한 번의 장부 쓰기는 원자 묶음 하나다([`LedgerStore::transact`]).
 //! 규칙과 운영은 `docs/dev-guide/agent-runner.md` "장비 예산".
 
+pub mod direct;
 pub mod judge;
 pub mod pressure;
 pub mod units;
 
+#[cfg(test)]
+#[path = "budget/direct_tests.rs"]
+mod direct_tests;
 #[cfg(test)]
 mod judge_tests;
 #[cfg(test)]
@@ -49,6 +53,10 @@ pub enum EntryOrigin {
         /// 그 workspace 의 runner 가 멈춰 순서·보호 계산에서 빠졌다.
         #[serde(default)]
         runner_stopped: bool,
+        /// 항목의 양 가운데 새 세션이 뜨기를 기다리며 잡아 둔 세션 몫. 세션이 떠서 그 surface 의
+        /// 항목으로 귀속되면 이만큼 반환한다([`direct::attribute`]).
+        #[serde(default, skip_serializing_if = "Amount::is_zero")]
+        session_share: Amount,
     },
     /// Tasty 밖 프로세스의 예약(`agent.budget_reserve`).
     External {
@@ -66,7 +74,25 @@ pub enum EntryOrigin {
         request_key: Option<String>,
     },
     /// 대기열을 거치지 않고 바로 뜬 세션의 사용량. 승인 판정 없이 늘 잡혀 있다.
-    Direct { surface_id: u32, generation: String },
+    /// 키는 (surface, 생성 세대)다. 그 surface 가 없어질 때 빠진다.
+    Direct {
+        surface_id: u32,
+        /// `<런타임 epoch>:<PTY 세대>`. 같은 surface id 의 다른 연결과 가른다.
+        generation: String,
+        /// 세션 종류(provider namespace). 사용량 값을 고른 기준이다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session_kind: Option<String>,
+        /// 이 세션을 띄운 runner task. 직접 띄운 세션이면 없다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        owner: Option<SessionOwner>,
+    },
+}
+
+/// 세션 항목을 띄운 runner task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionOwner {
+    pub workspace_id: u32,
+    pub task_id: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +249,30 @@ pub fn runner_request(
     amount: Amount,
     ctx: &Context<'_>,
 ) -> GateDecision {
+    runner_request_with_session(
+        ledger,
+        workspace_id,
+        task_id,
+        amount,
+        Amount::default(),
+        ctx,
+    )
+}
+
+/// [`runner_request`] 에 새 세션의 대기분을 더한다. 항목의 양은 `amount + session` 이고, 세션이
+/// 떠서 귀속되면 `session` 만큼 반환한다([`direct::attribute`]).
+pub fn runner_request_with_session(
+    ledger: &mut Ledger,
+    workspace_id: u32,
+    task_id: &str,
+    amount: Amount,
+    session: Amount,
+    ctx: &Context<'_>,
+) -> GateDecision {
+    let amount = Amount {
+        cpu_millis: amount.cpu_millis.saturating_add(session.cpu_millis),
+        memory_mib: amount.memory_mib.saturating_add(session.memory_mib),
+    };
     let idx = match ledger.runner_index(workspace_id, task_id) {
         Some(i) => i,
         None => {
@@ -238,6 +288,7 @@ pub fn runner_request(
                     task_id: task_id.to_string(),
                     front_gate_failures: 0,
                     runner_stopped: false,
+                    session_share: Amount::default(),
                 },
             });
             ledger.entries.len() - 1
@@ -251,11 +302,13 @@ pub fn runner_request(
     if let EntryOrigin::Runner {
         front_gate_failures,
         runner_stopped,
+        session_share,
         ..
     } = &mut entry.origin
     {
         *front_gate_failures = 0;
         *runner_stopped = false;
+        *session_share = session;
     }
     let id = entry.id.clone();
     let j = settle(ledger, ctx, Some(&id));
