@@ -292,3 +292,23 @@ fn a_bundle_manifest_that_cannot_be_read_is_refused() {
     let err = Manifest::admit_bundle_host_tasty(dir.path()).expect_err("refused");
     assert!(err.to_string().contains("cannot read"), "{err}");
 }
+
+/// 받아들이는 자리의 읽기 오류는 `std::io::Error`를 원인으로 남기고, 표시 문구는 예전과 같다.
+/// 검증 예제가 이 원인으로 읽기 오류(환경)와 거부(후보 결함)를 가른다.
+#[test]
+fn load_for_host_keeps_the_read_error_apart_from_a_refusal() {
+    set_host_tasty_version("1.0.0", VersionShortfall::Refuse).expect("host version");
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::create_dir(dir.path().join("tasty-plugin.toml")).expect("dir");
+    let err = Manifest::load_for_host(dir.path()).expect_err("cannot read");
+    let io = err.downcast_ref::<std::io::Error>().expect("io cause");
+    let path = dir.path().join("tasty-plugin.toml");
+    assert_eq!(
+        err.to_string(),
+        format!("cannot read {}: {io}", path.display())
+    );
+    let bad = tempfile::tempdir().expect("tempdir");
+    std::fs::write(bad.path().join("tasty-plugin.toml"), "not = [toml").expect("write");
+    let err = Manifest::load_for_host(bad.path()).expect_err("refused");
+    assert!(err.downcast_ref::<std::io::Error>().is_none(), "{err}");
+}

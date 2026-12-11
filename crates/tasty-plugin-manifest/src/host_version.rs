@@ -157,10 +157,14 @@ impl Manifest {
 
     /// 매니페스트를 한 번 읽어, 그 원문으로 [`Manifest::admit_host_tasty`]와 같은 판정을 한 뒤
     /// 같은 원문을 [`Manifest::load`]와 같게 역직렬화·검사한다.
+    /// 읽기 오류는 [`std::io::Error`]를 원인으로 남겨 `downcast_ref::<std::io::Error>()`로 거부와 가를 수 있다.
+    /// 문맥 문구는 원인을 담으므로 `{}` 표시는 예전 문구와 같다.
     pub fn load_for_host(dir: &Path) -> anyhow::Result<Self> {
         let path = dir.join("tasty-plugin.toml");
-        let source = read_source(&path)
-            .map_err(|e| anyhow::anyhow!("cannot read {}: {}", path.display(), e))?;
+        let source = read_source(&path).map_err(|e| {
+            let text = format!("cannot read {}: {e}", path.display());
+            anyhow::Error::from(e).context(text)
+        })?;
         Self::admit_host_tasty_source(&source, dir)?;
         let manifest = Self::parse_source(&source, &path)?;
         manifest.validate()?;
