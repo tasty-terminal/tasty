@@ -35,7 +35,12 @@ fn field(line: &str, key: &str) -> Option<String> {
 
 /// 주석을 지운 뒤 BUILTINS 배열 정의마다 id 집합을 읽는다.
 pub fn builtin_tables() -> Vec<BTreeSet<String>> {
-    let src = strip_comments(&read(BUILTIN_SRC));
+    builtin_tables_in(&read(BUILTIN_SRC))
+}
+
+/// [`builtin_tables`]와 같은 판독을 주어진 `builtin.rs` 원문에 한다. 공식 플러그인 해석기가 체크아웃 원문을 읽는다.
+pub fn builtin_tables_in(src: &str) -> Vec<BTreeSet<String>> {
+    let src = strip_comments(src);
     let mut tables = Vec::new();
     let mut cursor = 0usize;
     while let Some(i) = src[cursor..].find("const BUILTINS") {

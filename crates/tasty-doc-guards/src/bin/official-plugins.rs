@@ -9,7 +9,20 @@
 //! official-plugins verify --dir <받은 폴더> --platform <p> [--all] [--lock <lock>]
 //! official-plugins unpack --dir <받은 폴더> --out <스테이징 폴더> --platform <p> [--all] [--bundle-check] [--lock <lock>]
 //! official-plugins presigned --dir <푼 폴더>
+//! official-plugins resolve --releases <목록> --candidates <후보 폴더> --out <폴더> [--root <체크아웃>]
+//!                          [--repository <owner/name>] [--floor <하한 표>]
+//! official-plugins floor-sources --tasty-releases <목록> --target <X.Y.Z>
+//! official-plugins floor --tasty-releases <목록> --target <X.Y.Z> --sources <폴더> --out <하한 표>
 //! ```
+//!
+//! `resolve`·`floor-sources`·`floor`는 공식 플러그인 해석의 오프라인 단계다(`scripts/resolve-official-plugins.sh`가
+//! 부른다). 목록은 `태그\tdraft\tprerelease` 줄, 하한 표는 `id\t판` 줄이다. `resolve`는 먼저 BUILTINS id마다 `builtin\t<id>`를,
+//! 다음에 후보마다 `candidate\t<태그>\tok\t<해석 잠금>` 또는 `candidate\t<태그>\tineligible\t<조건>\t<사유>` 한 줄을 내고,
+//! 통과한 후보마다 `<out>/<태그>/official-plugins.lock.toml`(번들 집합만)과 그 후보를 고를 때의 누적 하한 표
+//! `<out>/<태그>/floor.tsv`를 쓴다. 통과 후보가 있으면 0, 없으면 1이다. `floor-sources`는 하한 출처를
+//! `legacy\t<태그>`(전환 전 판 태그 커밋의 잠금 파일) 또는 `resolution\t<태그>`(직전 판 감사 묶음) 줄로 내고,
+//! 목표 판보다 높은 공개 정식 판이 있으면 1이다. `floor`는 `<sources>/<태그>.lock.toml`·
+//! `<sources>/<태그>.resolution.txt`에서 누적 하한 표를 계산하고, 직전 판 기록이 없거나 읽히지 않으면 1이다.
 //!
 //! `--lock`을 생략하면 현재 디렉터리의 `official-plugins.lock.toml`을 읽는다.
 //! `--all`이 없으면 `bundle = true` 플러그인만 다룬다.
@@ -39,13 +52,19 @@ use tasty_doc_guards::official_plugins::{
 };
 use tasty_doc_guards::sha256::sha256_hex;
 
+#[path = "official-plugins/resolve_cmd.rs"]
+mod resolve_cmd;
+
 const USAGE: &str = "usage: official-plugins <generate|check|plan|verify|unpack|presigned> [options]\n\
   generate --meta <release-meta.toml> --tsv <tsv>... --out <lock>\n\
   check [--lock <lock>]\n\
   plan --platform <p> [--all] [--lock <lock>]\n\
   verify --dir <dir> --platform <p> [--all] [--lock <lock>]\n\
   unpack --dir <dir> --out <out> --platform <p> [--all] [--bundle-check] [--lock <lock>]\n\
-  presigned --dir <dir>";
+  presigned --dir <dir>\n\
+  resolve --releases <list> --candidates <dir> --out <dir> [--root <dir>] [--repository <r>] [--floor <tsv>]\n\
+  floor-sources --tasty-releases <list> --target <X.Y.Z>\n\
+  floor --tasty-releases <list> --target <X.Y.Z> --sources <dir> --out <tsv>";
 
 /// 검사 실패(후보 결함).
 const DEFECT: u8 = 1;
@@ -80,6 +99,14 @@ struct Args {
     platform: Option<String>,
     all: bool,
     bundle_check: bool,
+    releases: Option<PathBuf>,
+    candidates: Option<PathBuf>,
+    root: Option<PathBuf>,
+    repository: Option<String>,
+    floor: Option<PathBuf>,
+    tasty_releases: Option<PathBuf>,
+    target: Option<String>,
+    sources: Option<PathBuf>,
 }
 
 fn parse_args(rest: &[String]) -> Result<Args, Stop> {
@@ -100,6 +127,14 @@ fn parse_args(rest: &[String]) -> Result<Args, Stop> {
             "--platform" => args.platform = Some(value()?),
             "--all" => args.all = true,
             "--bundle-check" => args.bundle_check = true,
+            "--releases" => args.releases = Some(PathBuf::from(value()?)),
+            "--candidates" => args.candidates = Some(PathBuf::from(value()?)),
+            "--root" => args.root = Some(PathBuf::from(value()?)),
+            "--repository" => args.repository = Some(value()?),
+            "--floor" => args.floor = Some(PathBuf::from(value()?)),
+            "--tasty-releases" => args.tasty_releases = Some(PathBuf::from(value()?)),
+            "--target" => args.target = Some(value()?),
+            "--sources" => args.sources = Some(PathBuf::from(value()?)),
             other => return Err(usage(format!("모르는 인자: {other}"))),
         }
     }
@@ -722,6 +757,9 @@ fn run(argv: &[String]) -> Result<ExitCode, Stop> {
     match cmd.as_str() {
         "generate" => return cmd_generate(&args),
         "presigned" => return cmd_presigned(&args),
+        "resolve" => return resolve_cmd::resolve(&args),
+        "floor-sources" => return resolve_cmd::floor_sources(&args),
+        "floor" => return resolve_cmd::floor(&args),
         _ => {}
     }
     let lock = match load_lock(&args)? {

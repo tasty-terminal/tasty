@@ -104,7 +104,7 @@ enum Section {
     Artifact,
 }
 
-fn parse_string(rest: &str, line_no: usize) -> Result<(String, &str), String> {
+pub(crate) fn parse_string(rest: &str, line_no: usize) -> Result<(String, &str), String> {
     let mut out = String::new();
     let mut chars = rest.char_indices();
     while let Some((i, c)) = chars.next() {
@@ -445,13 +445,13 @@ pub fn render(lock: &Lock) -> String {
     out
 }
 
-fn is_hex(s: &str, len: usize) -> bool {
+pub(crate) fn is_hex(s: &str, len: usize) -> bool {
     s.len() == len
         && s.bytes()
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn is_semver_core(s: &str) -> bool {
+pub(crate) fn is_semver_core(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
     parts.len() == 3
         && parts
