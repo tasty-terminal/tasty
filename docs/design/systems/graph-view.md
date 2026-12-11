@@ -15,6 +15,8 @@
 
 카드 내용, 간선 잉크, 흐림 판정은 `GraphPainter`가 정한다. 본체 workflow는 `src/adapters/ui/surface/workflow_graph/canvas.rs`의 `WorkflowPainter`, 갤러리는 `catalog/components/workflow/canvas.rs`의 `SamplePainter`를 쓴다.
 
+노드를 묶는 틀이 있는 그래프는 `GraphData::run_shape`와 `frame_keys`를 구현한다. 그러면 뷰가 `tasty_dag_layout::layout_run`으로 배치하고 틀 선, 틀, 카드 순서로 그린다. 틀의 모습(`paint_frame`), 틀 선의 잉크(`frame_edge_ink`), 머리 띠 호버 문구(`frame_hover_text`)는 `GraphPainter`가 정하고, 머리 띠를 누르면 `frame_keys`의 키가 선택된다. workflow 실행의 job 틀은 공용 `paint_job_frame`으로 그려 본체와 갤러리가 같은 함수를 쓴다.
+
 ## 데이터 소스
 
 본체는 `src/adapters/ui/surface/graph_source.rs`의 `GraphSource`로 조회를 감싼다. 조회 주기, 진행 중 수신 핸들, 마지막 성공 스냅샷, 오류를 소스가 가진다. workflow는 `WorkflowGraphSource`가 구현한다. 화면 상태 `WorkflowGraphView`는 `source: WorkflowGraphSource`와 `canvas: GraphView` 두 필드로 나뉜다.

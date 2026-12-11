@@ -159,12 +159,18 @@ impl GraphView {
         self.wheel_zoom_rest = 0.0;
     }
 
-    /// Bounds of the cards. Edge channels may extend beyond them.
+    /// Bounds of the cards and of the frames around them. Edge channels may extend beyond them.
     pub fn node_bounds(layout: &GraphLayout, size: egui::Vec2) -> egui::Rect {
-        layout.nodes.iter().fold(egui::Rect::NOTHING, |r, n| {
+        let cards = layout.nodes.iter().fold(egui::Rect::NOTHING, |r, n| {
             r.union(egui::Rect::from_min_size(
                 egui::pos2(n.x.value(), n.y.value()),
                 size,
+            ))
+        });
+        layout.frames.iter().fold(cards, |r, f| {
+            r.union(egui::Rect::from_min_size(
+                egui::pos2(f.x.value(), f.y.value()),
+                egui::vec2(f.w.value(), f.h.value()),
             ))
         })
     }
@@ -221,7 +227,10 @@ fn compute_layout<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> GraphL
         .map(|n| n.node_id().to_string())
         .collect();
     let edges: Vec<(usize, usize)> = graph.edges().iter().map(|e| e.ends()).collect();
-    G::compute_layout(&ids, &edges, cfg)
+    match graph.run_shape() {
+        Some(shape) => tasty_dag_layout::layout_run(&ids, &edges, shape, cfg),
+        None => G::compute_layout(&ids, &edges, cfg),
+    }
 }
 
 /// 상태를 제외한 레이아웃 캐시 키.
@@ -235,6 +244,13 @@ pub fn shape_key<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> u64 {
         cfg.layer_gap,
         cfg.sibling_gap,
         cfg.component_gap,
+        cfg.run.job_padding,
+        cfg.run.job_head_height,
+        cfg.run.lane_needs,
+        cfg.run.lane_from_job,
+        cfg.run.port_gap,
+        cfg.run.frame_gap,
+        cfg.run.lane_step,
     ] {
         px.value().to_bits().hash(&mut h);
     }
@@ -248,6 +264,7 @@ pub fn shape_key<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> u64 {
             from.hash(&mut h);
             to.hash(&mut h);
         }
+        graph.run_shape().hash(&mut h);
     }
     h.finish()
 }

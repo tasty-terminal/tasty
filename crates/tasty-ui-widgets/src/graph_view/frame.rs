@@ -302,6 +302,38 @@ pub fn drawer_text_block(
         });
 }
 
+/// 높이를 넘으면 스크롤하는 산문 블록. 줄바꿈과 공백은 받은 그대로 두고 폭에 맞춰 줄을 바꾼다.
+pub fn drawer_prose_block(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    label: &str,
+    body: &str,
+    max_h: LogicalPx,
+) {
+    drawer_section(ui, theme, label);
+    egui::Frame::NONE
+        .fill(theme.workflow_detail_log_bg().to_egui())
+        .inner_margin(margin_all(theme.spacing_xs))
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(max_h.value())
+                .auto_shrink([false, true])
+                .id_salt(label)
+                .drag_to_scroll(false)
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(body)
+                                .size(theme.font_size_caption.value())
+                                .color(theme.text_secondary().to_egui()),
+                        )
+                        .selectable(true)
+                        .wrap(),
+                    );
+                });
+        });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,7 +2,7 @@
 //! 그래프 좌표는 canvas.min + offset + graph * zoom으로 화면 좌표에 옮긴다.
 //! 카드 내용·간선 잉크·흐림 판정은 [`GraphPainter`]가 정한다.
 
-use tasty_dag_layout::{EdgeRoute, GraphLayout, Orientation};
+use tasty_dag_layout::{EdgeRoute, FrameEdgeTarget, GraphLayout, Orientation};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
@@ -45,6 +45,14 @@ pub struct NodeVisual {
     pub dimmed: bool,
 }
 
+/// 틀 하나의 그리기 상태.
+pub struct FrameVisual {
+    pub zoom: f32,
+    pub selected: bool,
+    /// 포인터가 머리 띠 위에 있다.
+    pub hovered: bool,
+}
+
 /// 간선 한 줄의 잉크.
 pub struct EdgeInk {
     pub color: egui::Color32,
@@ -82,6 +90,44 @@ pub trait GraphPainter<G: GraphData> {
 
     /// 미니맵에서 흐리게 칠할 노드.
     fn minimap_color(&self, theme: &Theme, node: &G::Node) -> egui::Color32;
+
+    /// 틀에서 나가는 선의 잉크. `highlight`는 양 끝 중 하나가 선택됐을 때다.
+    fn frame_edge_ink(
+        &self,
+        theme: &Theme,
+        _graph: &G,
+        _from: usize,
+        _to: FrameEdgeTarget,
+        _highlight: bool,
+    ) -> EdgeInk {
+        EdgeInk {
+            color: theme.workflow_edge_depends().to_egui(),
+            width: theme.workflow_edge_width(),
+            dash: None,
+        }
+    }
+
+    /// 화면 좌표의 틀을 그린다. 머리 띠는 `rect` 위쪽 [`frame_header_rect`] 다.
+    fn paint_frame(
+        &self,
+        _painter: &egui::Painter,
+        _theme: &Theme,
+        _rect: egui::Rect,
+        _frame: usize,
+        _vis: &FrameVisual,
+    ) {
+    }
+
+    /// 틀 머리 띠의 호버 문구.
+    fn frame_hover_text(&self, _frame: usize) -> String {
+        String::new()
+    }
+}
+
+/// 틀의 머리 띠. 틀을 고르는 클릭과 호버가 이 영역을 쓴다.
+pub fn frame_header_rect(theme: &Theme, frame: egui::Rect, zoom: f32) -> egui::Rect {
+    let h = (theme.workflow_job_head_height().value() * zoom).min(frame.height());
+    egui::Rect::from_min_size(frame.min, egui::vec2(frame.width(), h))
 }
 
 /// 캔버스 한 장의 입력.
@@ -138,6 +184,7 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
         .then(|| zoom_cluster_rect(theme, rect));
     interact(
         ui,
+        theme,
         &response,
         rect,
         cluster.unwrap_or(egui::Rect::NOTHING),
@@ -165,10 +212,48 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
         paint_edge(&painter, theme, &tr, route, &ink, orientation);
     }
 
-    let hovered = response
+    let pointer = response
         .hover_pos()
-        .filter(|p| !cluster.is_some_and(|c| c.contains(*p)))
-        .and_then(|p| node_at(layout, &tr, props.node_size, p));
+        .filter(|p| !cluster.is_some_and(|c| c.contains(*p)));
+    let hovered = pointer.and_then(|p| node_at(layout, &tr, props.node_size, p));
+    let hovered_frame = pointer
+        .filter(|_| hovered.is_none())
+        .and_then(|p| frame_header_at(theme, layout, &tr, p));
+    let selected_frame = view
+        .selected
+        .as_deref()
+        .and_then(|id| graph.frame_index_of(id));
+
+    // 틀로 들어가는 선은 머리 띠 아래로 지나가도록 틀보다 먼저 그린다.
+    for route in &layout.frame_edges {
+        let highlight = selected_frame == Some(route.from)
+            || match route.to {
+                FrameEdgeTarget::Frame(j) => selected_frame == Some(j),
+                FrameEdgeTarget::Node(n) => selected_idx == Some(n),
+            };
+        let ink = painter_impl.frame_edge_ink(theme, graph, route.from, route.to, highlight);
+        let points: Vec<egui::Pos2> = route
+            .points
+            .iter()
+            .map(|(x, y)| tr.to_screen(*x, *y))
+            .collect();
+        paint_route(&painter, theme, &tr, &points, &ink);
+    }
+    for (i, f) in layout.frames.iter().enumerate() {
+        let r = tr.rect(f.x, f.y, f.w, f.h);
+        if !rect.intersects(r.expand(theme.workflow_node_selected_ring_width().value())) {
+            continue;
+        }
+        let vis = FrameVisual {
+            zoom: view.zoom,
+            selected: selected_frame == Some(i),
+            hovered: hovered_frame == Some(i),
+        };
+        painter_impl.paint_frame(&painter, theme, r, i, &vis);
+        if vis.selected {
+            paint_selection_ring(&painter, theme, r, view.zoom);
+        }
+    }
 
     for (i, pos) in layout.nodes.iter().enumerate() {
         let Some(node) = graph.nodes().get(i) else {
@@ -201,6 +286,11 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
         response
             .clone()
             .on_hover_text(painter_impl.hover_text(node));
+    } else if let Some(frame) = hovered_frame {
+        let text = painter_impl.frame_hover_text(frame);
+        if !text.is_empty() {
+            response.clone().on_hover_text(text);
+        }
     }
 
     draw_canvas_chrome(
@@ -223,6 +313,7 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
 #[allow(clippy::too_many_arguments)]
 fn interact<G: GraphData>(
     ui: &egui::Ui,
+    theme: &Theme,
     response: &egui::Response,
     rect: egui::Rect,
     cluster: egui::Rect,
@@ -241,9 +332,15 @@ fn interact<G: GraphData>(
         .hover_pos()
         .filter(|_| !on_chrome)
         .and_then(|p| node_at(layout, &tr, node_size, p));
+    let on_frame = response
+        .hover_pos()
+        .filter(|_| !on_chrome && on_node.is_none())
+        .and_then(|p| frame_header_at(theme, layout, &tr, p));
     let panning = !on_chrome
         && (response.dragged_by(egui::PointerButton::Middle)
-            || (response.dragged_by(egui::PointerButton::Primary) && on_node.is_none()));
+            || (response.dragged_by(egui::PointerButton::Primary)
+                && on_node.is_none()
+                && on_frame.is_none()));
     if panning {
         view.offset += response.drag_delta();
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -252,7 +349,8 @@ fn interact<G: GraphData>(
     if response.clicked() && !on_chrome {
         view.selected = on_node
             .and_then(|i| graph.nodes().get(i))
-            .map(|n| super::model::GraphNodeData::node_id(n).to_string());
+            .map(|n| super::model::GraphNodeData::node_id(n).to_string())
+            .or_else(|| on_frame.and_then(|i| graph.frame_keys().get(i).cloned()));
     }
 
     if !response.hovered() || on_chrome {
@@ -322,6 +420,19 @@ fn node_at(
         .map(|(i, _)| i)
 }
 
+/// 점 아래에 머리 띠가 있는 틀의 인덱스.
+fn frame_header_at(
+    theme: &Theme,
+    layout: &GraphLayout,
+    tr: &Transform,
+    p: egui::Pos2,
+) -> Option<usize> {
+    layout
+        .frames
+        .iter()
+        .position(|f| frame_header_rect(theme, tr.rect(f.x, f.y, f.w, f.h), tr.zoom).contains(p))
+}
+
 /// 그래프 좌표에 고정해 화면 이동·배율을 따르는 배경 격자.
 fn paint_dot_grid(painter: &egui::Painter, theme: &Theme, rect: egui::Rect, tr: &Transform) {
     let gap = theme.workflow_canvas_dot_gap().value() * tr.zoom;
@@ -361,13 +472,27 @@ fn paint_edge(
         return;
     }
     let ortho = orthogonalize(&raw, orientation);
-    let rounded = round_corners(&ortho, theme.workflow_edge_corner_radius() * tr.zoom);
+    paint_route(painter, theme, tr, &ortho, ink);
+}
+
+/// 이미 직교인 화면 좌표 경로 — 라운드 코너 + 화살촉.
+fn paint_route(
+    painter: &egui::Painter,
+    theme: &Theme,
+    tr: &Transform,
+    ortho: &[egui::Pos2],
+    ink: &EdgeInk,
+) {
+    if ortho.len() < 2 {
+        return;
+    }
+    let rounded = round_corners(ortho, theme.workflow_edge_corner_radius() * tr.zoom);
     paint_edge_line(painter, &rounded, ink, tr.zoom);
     paint_arrow(
         painter,
         theme.workflow_edge_arrow_size() * tr.zoom,
         ink.color,
-        &ortho,
+        ortho,
     );
 }
 

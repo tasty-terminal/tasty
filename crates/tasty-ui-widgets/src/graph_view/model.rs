@@ -46,9 +46,28 @@ pub trait GraphData {
     fn nodes(&self) -> &[Self::Node];
     fn edges(&self) -> &[Self::Edge];
 
+    /// 노드를 묶는 틀의 모양. 있으면 틀 레이아웃([`tasty_dag_layout::layout_run`])으로 배치한다.
+    fn run_shape(&self) -> Option<&tasty_dag_layout::RunShape> {
+        None
+    }
+
+    /// 틀마다 선택에 쓰는 식별자. [`Self::run_shape`] 의 job 과 같은 순서다. 노드 식별자와 겹치면
+    /// 노드가 이긴다.
+    fn frame_keys(&self) -> &[String] {
+        &[]
+    }
+
     /// 식별자로 노드 인덱스를 찾는다.
     fn index_of(&self, id: &str) -> Option<usize> {
         self.nodes().iter().position(|n| n.node_id() == id)
+    }
+
+    /// 식별자로 틀 인덱스를 찾는다. 같은 식별자의 노드가 있으면 없다.
+    fn frame_index_of(&self, id: &str) -> Option<usize> {
+        if self.index_of(id).is_some() {
+            return None;
+        }
+        self.frame_keys().iter().position(|k| k == id)
     }
 }
 

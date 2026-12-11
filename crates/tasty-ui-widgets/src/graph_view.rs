@@ -10,22 +10,25 @@
 mod canvas;
 mod chrome;
 mod frame;
+mod job_frame;
 mod model;
 mod state;
 mod workflow_card;
 
 pub use canvas::{
-    EdgeInk, GraphCanvasProps, GraphPainter, NodeVisual, Transform, draw_graph_canvas, ellipsize,
-    orthogonalize, paint_arrow, paint_edge_line, paint_selection_ring, round_corners, text_width,
+    EdgeInk, FrameVisual, GraphCanvasProps, GraphPainter, NodeVisual, Transform, draw_graph_canvas,
+    ellipsize, frame_header_rect, orthogonalize, paint_arrow, paint_edge_line,
+    paint_selection_ring, round_corners, text_width,
 };
 pub use chrome::{
     GRAPH_NARROW_HEADER, GRAPH_POPUP_MINIMUM, GraphChromeAction, GraphChromeLabels, GraphMinimap,
     draw_zoom_cluster, paint_graph_minimap, paint_lod_chip, zoom_cluster_rect, zoom_cluster_size,
 };
 pub use frame::{
-    GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_mono_row, drawer_row,
-    drawer_section, drawer_text_block, graph_with_drawer, paint_drawer_divider,
+    GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_mono_row, drawer_prose_block,
+    drawer_row, drawer_section, drawer_text_block, graph_with_drawer, paint_drawer_divider,
 };
+pub use job_frame::{JobFrameView, paint_job_frame, run_layout_config};
 pub use model::{
     EdgeLink, GraphData, GraphEdgeData, GraphNodeData, GraphNodeKind, machine_scoped_id,
 };

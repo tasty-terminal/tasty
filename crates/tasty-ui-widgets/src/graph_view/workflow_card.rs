@@ -241,7 +241,7 @@ pub fn workflow_status_border(theme: &Theme, status: WorkflowStatus) -> HexColor
     }
 }
 
-/// task 종류 5 종의 선두 아이콘. 종류는 캔버스에서 이 아이콘으로만 구분된다.
+/// task 종류 6 종의 선두 아이콘. 종류는 캔버스에서 이 아이콘으로만 구분된다.
 /// Claude·Codex agent 작업은 provider 와 관계없이 `AGENT` 하나를 쓴다.
 pub fn workflow_kind_icon(command_kind: &str) -> tasty_icons::Icon {
     match command_kind {
@@ -249,6 +249,8 @@ pub fn workflow_kind_icon(command_kind: &str) -> tasty_icons::Icon {
         "agent" => tasty_icons::AGENT,
         "reduce" => tasty_icons::LAYERS,
         "wait_barrier" => tasty_icons::LOCK,
+        // 사람이 답을 치는 task.
+        "human_input" => tasty_icons::KEYBOARD,
         _ => tasty_icons::TERMINAL,
     }
 }

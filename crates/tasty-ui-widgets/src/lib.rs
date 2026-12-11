@@ -233,22 +233,23 @@ pub use focus_ring::{
 };
 pub use folder_picker::FolderPickerFooter;
 pub use graph_view::{
-    EdgeInk, EdgeLink, GRAPH_NARROW_HEADER, GRAPH_POPUP_MINIMUM, GraphCanvasProps,
-    GraphChromeAction, GraphChromeLabels, GraphData, GraphDrawerSplit, GraphEdgeData, GraphFrame,
-    GraphMinimap, GraphNodeData, GraphNodeKind, GraphPainter, GraphView, Lod as GraphLod,
-    NodeVisual as GraphNodeVisual, Transform as GraphTransform, WorkflowCardView, WorkflowStatus,
-    ZOOM_FIT_MAX as GRAPH_ZOOM_FIT_MAX, ZOOM_MAX as GRAPH_ZOOM_MAX, ZOOM_MIN as GRAPH_ZOOM_MIN,
-    ZOOM_STEP as GRAPH_ZOOM_STEP, draw_graph_canvas, draw_zoom_cluster, drawer_body,
-    drawer_heading, drawer_mono_row, drawer_row, drawer_section, drawer_text_block,
-    ellipsize as graph_ellipsize, graph_with_drawer, machine_scoped_id,
-    orientation_key as graph_orientation_key, orthogonalize as graph_orthogonalize,
-    paint_arrow as graph_paint_arrow, paint_drawer_divider,
-    paint_edge_line as graph_paint_edge_line, paint_graph_minimap,
+    EdgeInk, EdgeLink, FrameVisual as GraphFrameVisual, GRAPH_NARROW_HEADER, GRAPH_POPUP_MINIMUM,
+    GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphData, GraphDrawerSplit,
+    GraphEdgeData, GraphFrame, GraphMinimap, GraphNodeData, GraphNodeKind, GraphPainter, GraphView,
+    JobFrameView, Lod as GraphLod, NodeVisual as GraphNodeVisual, Transform as GraphTransform,
+    WorkflowCardView, WorkflowStatus, ZOOM_FIT_MAX as GRAPH_ZOOM_FIT_MAX,
+    ZOOM_MAX as GRAPH_ZOOM_MAX, ZOOM_MIN as GRAPH_ZOOM_MIN, ZOOM_STEP as GRAPH_ZOOM_STEP,
+    draw_graph_canvas, draw_zoom_cluster, drawer_body, drawer_heading, drawer_mono_row,
+    drawer_prose_block, drawer_row, drawer_section, drawer_text_block,
+    ellipsize as graph_ellipsize, frame_header_rect as graph_frame_header_rect, graph_with_drawer,
+    machine_scoped_id, orientation_key as graph_orientation_key,
+    orthogonalize as graph_orthogonalize, paint_arrow as graph_paint_arrow, paint_drawer_divider,
+    paint_edge_line as graph_paint_edge_line, paint_graph_minimap, paint_job_frame,
     paint_lod_chip as graph_paint_lod_chip, paint_selection_ring as graph_paint_selection_ring,
-    paint_workflow_card, round_corners as graph_round_corners, shape_key as graph_shape_key,
-    text_width as graph_text_width, workflow_card_colors, workflow_kind_icon,
-    workflow_status_border, workflow_status_colors, zoom_cluster_rect as graph_zoom_cluster_rect,
-    zoom_cluster_size as graph_zoom_cluster_size,
+    paint_workflow_card, round_corners as graph_round_corners, run_layout_config,
+    shape_key as graph_shape_key, text_width as graph_text_width, workflow_card_colors,
+    workflow_kind_icon, workflow_status_border, workflow_status_colors,
+    zoom_cluster_rect as graph_zoom_cluster_rect, zoom_cluster_size as graph_zoom_cluster_size,
 };
 pub use help_hint::HelpHint;
 pub use horizontal_tab_bar::{
