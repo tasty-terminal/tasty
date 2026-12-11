@@ -326,6 +326,32 @@ pub enum AgentCommands {
         #[arg(long)]
         output: String,
     },
+    /// Answer a task's open input wait. A `human_input` task finishes with the
+    /// answer as its output. `task-get` shows the open wait, its id and the choices.
+    /// A wait takes one answer; a second one is rejected with the recorded answer.
+    TaskAnswer {
+        /// Workspace id (focus-independent — required).
+        #[arg(long = "workspace", visible_alias = "workspace-id")]
+        workspace_id: u32,
+        /// Task id.
+        #[arg(long)]
+        id: String,
+        /// Wait id shown by `task-get` (`<attempt>.<n>`); an answer to another wait is rejected.
+        #[arg(long)]
+        wait_id: String,
+        /// Key of the chosen choice, for a wait that lists choices.
+        #[arg(long, conflicts_with_all = ["answer", "text"])]
+        choice: Option<String>,
+        /// Comment recorded with the choice.
+        #[arg(long, requires = "choice")]
+        comment: Option<String>,
+        /// Answer JSON, for a wait without choices. Accepts inline JSON or `@path/to/file.json`.
+        #[arg(long, conflicts_with = "text")]
+        answer: Option<String>,
+        /// Answer as plain text (a JSON string), for a wait without choices.
+        #[arg(long)]
+        text: Option<String>,
+    },
     /// Delete a task. Rejected by default if other tasks still reference it
     /// (depends_on / on_failure.fallback.task / reduce.inputs) — the
     /// referencing task IDs are returned. `Running` tasks are always

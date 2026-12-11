@@ -14,7 +14,11 @@ use crate::runtime::engine_access::EngineMut;
 
 use super::{reply_task, task_id_param, workspace_id_param};
 
-fn required_str<'a>(params: &'a Value, key: &str, id: &Value) -> Result<&'a str, JsonRpcResponse> {
+pub(super) fn required_str<'a>(
+    params: &'a Value,
+    key: &str,
+    id: &Value,
+) -> Result<&'a str, JsonRpcResponse> {
     params.get(key).and_then(|v| v.as_str()).ok_or_else(|| {
         JsonRpcResponse::invalid_params(id.clone(), format!("Missing required '{key}'"))
     })
@@ -35,7 +39,7 @@ fn start_prompt(params: &Value) -> StartPrompt {
 }
 
 /// 세션 토큰의 agent id(`<provider>_s<surface>`)에서 세션 surface 를 읽는다.
-fn session_surface(agent_id: &str) -> Option<u32> {
+pub(super) fn session_surface(agent_id: &str) -> Option<u32> {
     let (_, surface) = agent_id.rsplit_once("_s")?;
     surface.parse().ok()
 }

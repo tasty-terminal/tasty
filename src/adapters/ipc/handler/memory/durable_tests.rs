@@ -281,6 +281,7 @@ fn every_memory_write_reports_a_fallback_store_as_not_durable() {
         include_str!("secret.rs"),
         include_str!("../agent/barrier.rs"),
         include_str!("../agent/budget.rs"),
+        include_str!("../agent/input_wait.rs"),
         include_str!("../agent/lease.rs"),
         include_str!("../agent/ratelimit.rs"),
         include_str!("../agent/report.rs"),

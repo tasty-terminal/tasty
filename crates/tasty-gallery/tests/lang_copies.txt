@@ -645,7 +645,7 @@ src/catalog/components/workflow/detail.rs	Error	workflow.detail.error
 src/catalog/components/workflow/detail.rs	Exit code	workflow.detail.exit_code
 src/catalog/components/workflow/detail.rs	Open session	workflow.detail.open_session
 src/catalog/components/workflow/detail.rs	Started	workflow.detail.started
-src/catalog/components/workflow/detail.rs	Task id	cli.help._root.agent.task-get.arg.id.help,workflow.detail.task_id
+src/catalog/components/workflow/detail.rs	Task id	cli.help._root.agent.task-answer.arg.id.help,cli.help._root.agent.task-get.arg.id.help,workflow.detail.task_id
 src/catalog/components/workflow/detail.rs	Why unknown	workflow.detail.why_unknown
 src/catalog/components/workflow/detail.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/workflow/edges.rs	fallback	workflow.rel.fallback

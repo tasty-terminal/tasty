@@ -255,6 +255,7 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32019` | approval.* | host 가 발행한 권한 상승 요청에 사용자가 아닌 caller 가 응답·취소했다(user_response_required) |
 | `-32020` | attach.*, terminal 점유 | 다른 소유자가 이미 점유했다 |
 | `-32021` | attach.release | 해제하지 못했다(점유자가 아니다 등) |
+| `-32025` | agent.task_answer | 입력 대기의 답을 받지 않았다. `data` 에 `reason`(`not_waiting`·`already_answered`·`wait_closed`·`self_answer`·`invalid_answer`)·`task_id`·`wait_id`, 사유에 따라 `closed`·`answer`·`by` |
 | `-32023` | agent.* | workflow 실행이 요청을 받지 않았다. `data` 에 `reason`(`job_not_open`·`job_result_frozen`·`workflow_owned`·`workflow_not_finished`·`run_not_found`)·`run_id`·`job_id`·`task_id` |
 | `-32040` | passkey.*, remote.profile.* | 이름으로 찾지 못했다 |
 | `-32041` | remote.profile.* | 이름이 이미 쓰인다 |

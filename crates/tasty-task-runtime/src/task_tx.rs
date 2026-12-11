@@ -13,9 +13,9 @@ use std::sync::atomic::AtomicU64;
 use tasty_agent::task::report::{AppendOutcome, ReportAddress, project_task};
 use tasty_agent::task::workflow::run::{WorkflowSpec, job_of};
 use tasty_agent::task::{
-    Completion, CompletionReceipt, GraphDurability, RunView, TaskCreateOpts, TaskDeleteOpts,
-    TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowDeleteReport,
-    WorkflowPlan,
+    AnswerOutcome, AnswerRefusal, AnswerRequest, Completion, CompletionReceipt, GraphDurability,
+    RunView, TaskCreateOpts, TaskDeleteOpts, TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter,
+    TaskSweepPlan, WorkflowDeleteReport, WorkflowPlan,
 };
 use tasty_agent::{AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
@@ -461,6 +461,41 @@ impl<'a> TaskTx<'a> {
             std::iter::once(&task).chain(&downstream),
         );
         Ok((task, downstream))
+    }
+
+    /// 입력 대기에 답한다. 받은 답이 task 를 끝냈거나 기한 초과를 확정했으면 그 종결을 알린다.
+    pub fn task_answer(
+        &mut self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        task_id: &TaskId,
+        request: AnswerRequest,
+        now_ms: u64,
+    ) -> Result<AnswerOutcome, AgentError> {
+        self.track(scope, workspace_id, false);
+        let seq = scope.agent_seq().clone();
+        let outcome = self
+            .store(&seq)
+            .answer_input(workspace_id, task_id, request, now_ms)?;
+        match &outcome {
+            AnswerOutcome::Accepted {
+                task, transitioned, ..
+            } => self.fire_all(
+                scope,
+                workspace_id,
+                std::iter::once(task.as_ref()).chain(transitioned),
+            ),
+            AnswerOutcome::Refused(AnswerRefusal::WaitClosed {
+                settled: Some((task, transitioned)),
+                ..
+            }) => self.fire_all(
+                scope,
+                workspace_id,
+                std::iter::once(task.as_ref()).chain(transitioned),
+            ),
+            AnswerOutcome::Refused(_) => {}
+        }
+        Ok(outcome)
     }
 
     pub fn task_retry(

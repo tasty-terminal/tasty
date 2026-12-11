@@ -104,6 +104,7 @@ const HOST_AGENT: &[(&str, &str)] = &[
     ("task-run", "agent_tasks"),
     ("task-set-result", "agent_tasks"),
     ("task-submit", "agent_tasks"),
+    ("task-answer", "agent_tasks"),
     ("task-delete", "agent_tasks"),
     ("task-purge", "agent_tasks"),
     ("task-reduce", "agent_tasks"),

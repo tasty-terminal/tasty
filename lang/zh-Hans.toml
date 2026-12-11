@@ -6708,6 +6708,30 @@ help = "指令中指定的尝试令牌；使用其他令牌的提交会被拒绝
 [cli.help._root.agent.task-submit.arg.output]
 help = "结果 JSON。接受内联 JSON 或 `@path/to/file.json`"
 
+[cli.help._root.agent.task-answer]
+about = "回答任务当前打开的输入等待。`human_input` 任务以该回答作为输出并结束。`task-get` 会显示打开的等待、其 ID 和选项。一个等待只接受一个回答；第二个回答会被拒绝，并附上已记录的回答"
+
+[cli.help._root.agent.task-answer.arg.workspace_id]
+help = "工作区 ID（不依赖焦点，必填）"
+
+[cli.help._root.agent.task-answer.arg.id]
+help = "任务 ID"
+
+[cli.help._root.agent.task-answer.arg.wait_id]
+help = "`task-get` 显示的等待 ID（`<尝试>.<序号>`）；对其他等待的回答会被拒绝"
+
+[cli.help._root.agent.task-answer.arg.choice]
+help = "所选选项的 key，用于列出选项的等待"
+
+[cli.help._root.agent.task-answer.arg.comment]
+help = "随选择一起记录的备注"
+
+[cli.help._root.agent.task-answer.arg.answer]
+help = "回答 JSON，用于没有选项的等待。接受内联 JSON 或 `@path/to/file.json`"
+
+[cli.help._root.agent.task-answer.arg.text]
+help = "纯文本回答（JSON 字符串），用于没有选项的等待"
+
 [cli.help._root.agent.task-delete]
 about = "删除任务。若其他任务仍引用此任务（depends_on / on_failure.fallback.task / reduce.inputs），默认拒绝删除，并返回引用它的任务 ID。无论是否指定 `--cascade`/`--force`，均拒绝删除 `Running` 任务（先取消）"
 

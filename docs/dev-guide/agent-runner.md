@@ -61,6 +61,8 @@ v1 task 는 회차 id 가 없어 상태만 본다. 시작 뒤 handle 저장이 �
 
 `PolledDispatch { workspace_id, poll_method, poll_params, state_field, terminal_states, failure_states, interval_ms, deadline_ms }`(범용 폴링 — dispatch 시점에 완성된 `poll_params` 로 terminal 상태 도달까지 `poll_method` 반복 호출; `failure_states` 적중은 성공이 아니라 실패로 종결) · `ShellProcess { pid }`(`Run` task 자식; `Child` 객체는 Clone 불가라 executor 의 `shell_children` map 에 별도 보관) · `BarrierPoll { workspace_id, name }` · `ReduceImmediate`/`CustomImmediate`/`ImmediateFail`(dispatch 시점 즉시 결정) · `AwaitDispatchAnswer { workspace_id, task_id, ipc_method }`(응답을 기다리는 실행 요청 — 시작한 Custom 요청이 응답 대기 상한을 넘겨 늦은 응답을 기다리는 중, agent task 새 세션의 `<provider>.spawn` 응답을 기다리는 동안 러너가 드는 handle, agent task 의 `<provider>.tell` 이 늦은 응답을 기다리는 동안의 저장 handle(러너는 `AgentTurn` 을 든다). 아래 "호스트 응답 지연") · `AwaitExternal { wait_key, deadline_ms }`(push-kind 완료 전략, 아래 참조 — `poll` 은 계약대로 **항상 Active**, 종결은 외부에서 store 를 직접 전이시킨다). `deadline_ms` 는 dispatch 시점 `now + timeout_ms` — handle 자체에 실려 영속되므로, 이 handle 을 만든 `hook_task_waits` 매핑(비영속)이 재시작으로 사라져도 재시작 후 reload 가 독자적으로 만료 판정을 할 수 있다(아래 "호스트 재시작 후 정리 + 핸들 영속" 참조). 이 필드 도입 이전에 영속된 구 포맷은 `#[serde(default)]` 로 `0`(=즉시 만료)이 된다.
 
+`AwaitAnswer { wait_id, deadline_ms? }` 는 `human_input` task 의 답 대기다. 프로세스가 없고 executor 의 poll 을 부르지 않는다. 러너 루프가 task 레코드의 대기 필드로 기한을 판정한다(§입력 대기).
+
 ### 조회 간격과 기한
 
 `Custom.poll.interval_ms`(생략 시 500ms)는 task별 상태 조회가 끝난 뒤 다음 조회까지의 최소 대기다.
@@ -796,6 +798,7 @@ task 는 선택적으로 타입 계약(`TaskContract`)을 가진다. 계약이 �
 | `wait_barrier` | `unit`(다시 선언 불가) | 확정된 null |
 | `reduce` | 전략별(아래) | reducer 값 |
 | `agent` | `string` | 턴의 최종 답변. string 이 아닌 출력은 명시 제출 값(아래 §agent task) |
+| `human_input` | 선택지가 있으면 `{choice: enum, comment?: string}`(다시 선언 불가), 없으면 `json` | 받은 답(아래 §입력 대기) |
 
 결과는 `typed_result` 에 저장한다: `has_output`·`output`(최종 출력), `raw`(`exit_code`, `execution`, 후처리가 있으면 `postprocess`, 완료를 따로 기다린 custom 이면 `accepted`), `error`(`stage`: `input`·`execution`·`postprocess`·`output_validation`·`persistence`·`route`, agent task 는 `code` 도 싣는다), `provenance`(`contract_version`, `kind`, `output_source`). `has_output: true` 이고 `output: null` 이면 unit 또는 nullable 출력이 확정된 것이고, `has_output: false` 는 출력이 없다는 뜻이다. v1 호환을 위해 `result` 에는 최종 출력이 `output` 으로 투영된다.
 
@@ -1251,6 +1254,29 @@ workflow 요약(`agent.workflow_list`·`agent.workflow_get`)의 `state_counts.no
 
 - Codex 세션이 샌드박스(네트워크·loopback 차단) 안에서 돌면 `tasty agent task-submit` 이 호스트에 닿지 못한다. 구조화 출력은 제출이 없어 `result_missing` 으로 끝난다. 기본 `string` 출력은 턴 보고로 받으므로 영향이 없다. 구조화 출력이 필요한 Codex agent task 는 loopback 을 허용하는 실행 모드로 띄운다.
 - 훅이 프롬프트를 넘기지 않는 provider 의 기존 세션은 묶음과 지시 전달 사이에 사용자가 시작한 턴을 가리지 못한다(위 턴 귀속 문단).
+
+### 입력 대기
+
+`human_input` task 는 프로세스를 띄우지 않고 사람(또는 다른 agent)의 답을 기다린다. v2 계약으로만 만든다(v1 `task_create` 는 `-32602`).
+
+```json
+{"id": "ask", "command": {"kind": "human_input", "prompt": "Ship it?",
+   "choices": [{"key": "pass", "label": "Ship"}, {"key": "revise"}], "timeout_ms": 3600000},
+ "transitions": {"cases": [
+   {"when": {"compare": {"path": "/choice", "op": "eq", "value": "pass"}}, "to": ["ship"]}],
+   "otherwise": ["fix"]}}
+```
+
+- 키: `prompt`(비어 있으면 거절), `choices`(선택, `{key, label?}` 목록. 비어 있거나 key 가 겹치면 거절), `timeout_ms`(선택, 0 은 거절. 없으면 기한이 없다). 선택지가 있으면 출력은 `{"choice": <key>, "comment"?: string}` 으로 고정이라 `output_schema` 를 함께 적으면 거절한다. 선택지가 없으면 계약의 출력 타입(기본 `json`)을 쓴다. `postprocess` 는 둘 수 없다.
+- 대기 레코드: 대기는 회차의 `attempt.input_wait`(`wait_id`·`source`·`prompt`·`choices?`·`opened_at`·`deadline_ms?`) 하나다. `source` 는 `node`(human_input task)다. wait id 는 `<회차 번호>.<그 회차의 순번>` 이다. 닫힌 대기는 지우지 않고 `attempt.input_waits_closed`(최근 16개, `{wait_id, closed, closed_at, answer?, by?}`)로 옮긴다. `closed` 는 `answered`·`cancelled`·`input_timeout`·`attempt_ended`·`host_restart` 다.
+- 열리는 시점: 대기는 Running 전이와 같은 레코드 쓰기로 열린다(`attempt::next_attempt`). dispatch 는 아무것도 쓰지 않고 handle `AwaitAnswer { wait_id, deadline_ms? }` 만 돌려준다. 그래서 Running 인데 대기가 없는 상태와 대기가 있는데 Running 이 아닌 상태는 저장되지 않는다. Running 저장이 실패한 동안에는 대기가 없어 답이 `not_waiting` 으로 거절되고, 러너의 다음 tick 이 같은 회차로 Running 과 대기를 함께 쓴 뒤부터 받는다.
+- 답: `agent.task_answer {workspace_id, id, wait_id, answer | choice, comment?}`(CLI `tasty agent task-answer --workspace N --id <task> --wait-id <id> (--choice <key> [--comment <text>] | --answer <JSON> | --text <문자열>)`). 선택지가 있는 대기는 `choice`, 없는 대기는 `answer` 를 받는다. 답은 그 task 의 출력 타입으로 검사하고, 받으면 대기 닫기·결과·Succeeded 전이를 한 레코드 쓰기로 하고 하류 readiness 와 전이 경로를 정한다. 답은 task 레코드 쓰기라 러너가 멈춰 있어도 받는다. 응답은 `task`·`transitioned`·`wait_id`·`answer` 다. 응답자는 호출자에서 정한다: 사용자 CLI 는 `{"kind":"user"}`, 세션 토큰의 agent 는 `{"kind":"agent","id":"<agent id>"}`, 플러그인은 `{"kind":"agent","id":"plugin:<plugin id>"}`.
+- 거절: `-32025` 와 `error.data`(`reason`·`task_id`·`wait_id`). `reason` 은 `not_waiting`(그 wait id 의 대기가 열려 있지 않고 닫힌 기록도 없다), `already_answered`(`data.answer`·`data.by` 에 기록된 답과 응답자. 같은 답을 다시 내도 같다), `wait_closed`(`data.closed` 에 닫힌 이유), `self_answer`(대기를 연 회차의 세션이 스스로 답함), `invalid_answer`(선택지 밖의 값, 답과 선택의 혼용, 출력 타입 불일치)다. `wait_closed`(`input_timeout`)가 그 요청으로 확정된 경우 말고는 거절이 아무것도 쓰지 않는다.
+- 기한 규칙은 하나다: 대기를 닫는 쓰기가 그 순간의 시각으로 기한을 판정한다(`input_wait::input_wait_expired`). 기한 전의 답은 받는다. 기한에 닿았거나 지난 뒤의 답은 받지 않고, 그 쓰기가 대기를 `input_timeout` 으로 닫고 task 를 Failed(`typed_result.error.code = "input_timeout"`)로 쓴 뒤 `wait_closed` 로 답한다. 러너는 tick 마다 레코드의 기한을 같은 함수로 보고 지났으면 같은 실패를 보고한다. 러너가 멈춰 있고 아무 쓰기도 없으면 상태는 그대로이고 조회가 `awaiting_input.deadline_passed: true` 를 보인다.
+- 닫는 쓰기: task 가 Running 을 떠나는 쓰기(`set_state`·`complete`)가 열린 대기를 닫는다. 취소는 `cancelled`, 그 밖의 종결은 기한이 지났으면 `input_timeout`, 아니면 `attempt_ended` 다. 답·취소·기한 초과는 같은 대기 필드를 닫는 쓰기라 writer 순서로 하나만 이긴다.
+- 재시작: 대기는 task 레코드에 있어 재시작을 넘는다. 저장 handle `AwaitAnswer` 는 Running 인 task 면 그대로 복원하고, 러너의 첫 tick 이 레코드의 기한으로 판정한다.
+- 표시: `task_get`·`task_list` 의 task 와 `workflow_get`(json)의 노드는 기다리는 동안 `awaiting_input` 을 싣는다. 대기 필드에서 읽은 것은 `{source, prompt, since, wait_id, choices?, deadline_ms?, deadline_passed?, answer_command}` 이고, `answer_command` 는 바로 붙여 쓸 `tasty agent task-answer …` 한 줄이다(답 자리는 `--choice <key1|key2>` 나 `--text <answer>` 로 남긴다). agent 세션이 입력을 기다리는 경우(§agent task)는 `{source: "provider", since}` 이고 답은 사람이 그 세션에 직접 넣는다. 두 경우 모두 `phase` 는 `awaiting_input` 이고 요약의 `state_counts.awaiting_input` 에 센다. CLI `task-get` 은 내용·선택지·기한·답할 명령을 줄로 풀어 쓴다.
+- 화면: workflow 그래프 화면은 `human_input` 대기를 아직 따로 그리지 않는다(실행 중으로 보인다).
 
 ### v2 reduce
 

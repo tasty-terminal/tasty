@@ -76,14 +76,16 @@ pub(super) fn render_graph_nodes(tasks: &[Task]) -> Vec<Value> {
     tasks
         .iter()
         .map(|t| {
-            json!({
+            let mut node = json!({
                 "id": t.id,
                 "name": t.name,
                 "state": t.state.name(),
                 "command_kind": task_command_kind(&t.command),
                 "on_failure_kind": on_failure_kind(&t.on_failure),
                 "skip": t.skip,
-            })
+            });
+            super::task::with_awaiting_input(&mut node, t);
+            node
         })
         .collect()
 }

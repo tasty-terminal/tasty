@@ -6566,6 +6566,30 @@ help = "Attempt token the instruction named; a submission with another token is 
 [cli.help._root.agent.task-submit.arg.output]
 help = "Result JSON. Accepts inline JSON or `@path/to/file.json`"
 
+[cli.help._root.agent.task-answer]
+about = "Answer a task's open input wait. A `human_input` task finishes with the answer as its output. `task-get` shows the open wait, its id and the choices. A wait takes one answer; a second one is rejected with the recorded answer"
+
+[cli.help._root.agent.task-answer.arg.workspace_id]
+help = "Workspace id (focus-independent — required)"
+
+[cli.help._root.agent.task-answer.arg.id]
+help = "Task id"
+
+[cli.help._root.agent.task-answer.arg.wait_id]
+help = "Wait id shown by `task-get` (`<attempt>.<n>`); an answer to another wait is rejected"
+
+[cli.help._root.agent.task-answer.arg.choice]
+help = "Key of the chosen choice, for a wait that lists choices"
+
+[cli.help._root.agent.task-answer.arg.comment]
+help = "Comment recorded with the choice"
+
+[cli.help._root.agent.task-answer.arg.answer]
+help = "Answer JSON, for a wait without choices. Accepts inline JSON or `@path/to/file.json`"
+
+[cli.help._root.agent.task-answer.arg.text]
+help = "Answer as plain text (a JSON string), for a wait without choices"
+
 [cli.help._root.agent.task-delete]
 about = "Delete a task. Rejected by default if other tasks still reference it (depends_on / on_failure.fallback.task / reduce.inputs) — the referencing task IDs are returned. `Running` tasks are always rejected regardless of `--cascade`/`--force` (cancel first)"
 

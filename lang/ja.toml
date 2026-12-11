@@ -6478,6 +6478,30 @@ help = "指示に書かれた試行トークン。別のトークンでの提出
 [cli.help._root.agent.task-submit.arg.output]
 help = "結果 JSON。インライン JSON または `@path/to/file.json`"
 
+[cli.help._root.agent.task-answer]
+about = "タスクの開いている入力待ちに回答します。`human_input` タスクは回答を出力として終わります。開いている待ちとその id、選択肢は `task-get` に出ます。待ちが受け取る回答は一つで、二つ目は記録済みの回答とともに拒否されます"
+
+[cli.help._root.agent.task-answer.arg.workspace_id]
+help = "ワークスペース id（フォーカス非依存 — 必須）"
+
+[cli.help._root.agent.task-answer.arg.id]
+help = "タスク ID"
+
+[cli.help._root.agent.task-answer.arg.wait_id]
+help = "`task-get` に出る待ち id（`<試行>.<連番>`）。別の待ちへの回答は拒否されます"
+
+[cli.help._root.agent.task-answer.arg.choice]
+help = "選んだ選択肢の key。選択肢のある待ちに使います"
+
+[cli.help._root.agent.task-answer.arg.comment]
+help = "選択とともに記録するコメント"
+
+[cli.help._root.agent.task-answer.arg.answer]
+help = "回答 JSON。選択肢のない待ちに使います。インライン JSON または `@path/to/file.json`"
+
+[cli.help._root.agent.task-answer.arg.text]
+help = "プレーンテキストの回答（JSON 文字列）。選択肢のない待ちに使います"
+
 [cli.help._root.agent.task-delete]
 about = "タスクを削除します。depends_on / on_failure.fallback.task / reduce.inputs から参照されていれば既定では拒否し、参照元のタスク ID を返します。`Running` のタスクは `--cascade` や `--force` があっても削除できません。先にキャンセルしてください。"
 

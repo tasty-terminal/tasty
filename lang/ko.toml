@@ -6478,6 +6478,30 @@ help = "지시에 적힌 회차 토큰. 다른 토큰으로 낸 제출은 거절
 [cli.help._root.agent.task-submit.arg.output]
 help = "결과 JSON. 인라인 JSON 또는 `@path/to/file.json`"
 
+[cli.help._root.agent.task-answer]
+about = "작업의 열린 입력 대기에 답합니다. `human_input` 작업은 답을 출력으로 삼아 끝납니다. 열린 대기와 그 id, 선택지는 `task-get` 에 나옵니다. 대기는 답을 하나만 받고, 두 번째 답은 기록된 답과 함께 거절됩니다"
+
+[cli.help._root.agent.task-answer.arg.workspace_id]
+help = "워크스페이스 id (포커스 무관 — 필수)"
+
+[cli.help._root.agent.task-answer.arg.id]
+help = "작업 ID"
+
+[cli.help._root.agent.task-answer.arg.wait_id]
+help = "`task-get` 에 나온 대기 id(`<회차>.<순번>`). 다른 대기에 대한 답은 거절됩니다"
+
+[cli.help._root.agent.task-answer.arg.choice]
+help = "고른 선택지의 key. 선택지가 있는 대기에 씁니다"
+
+[cli.help._root.agent.task-answer.arg.comment]
+help = "선택과 함께 기록할 설명"
+
+[cli.help._root.agent.task-answer.arg.answer]
+help = "답 JSON. 선택지가 없는 대기에 씁니다. 인라인 JSON 또는 `@path/to/file.json`"
+
+[cli.help._root.agent.task-answer.arg.text]
+help = "일반 텍스트 답(JSON 문자열). 선택지가 없는 대기에 씁니다"
+
 [cli.help._root.agent.task-delete]
 about = "작업을 삭제합니다. depends_on / on_failure.fallback.task / reduce.inputs에서 참조 중이면 기본적으로 거절하고 참조하는 작업 ID를 반환합니다. `Running` 작업은 `--cascade`나 `--force`가 있어도 삭제할 수 없습니다. 먼저 취소하세요."
 

@@ -194,6 +194,25 @@ pub(super) fn agent_command_to_method_params(
                 "output": parse_inline_or_file_json(output, "--output"),
             }),
         ),
+        TaskAnswer {
+            workspace_id,
+            id,
+            wait_id,
+            choice,
+            comment,
+            answer,
+            text,
+        } => (
+            "agent.task_answer",
+            task_answer_params(
+                *workspace_id,
+                id,
+                wait_id,
+                choice.as_deref().zip(Some(comment.as_deref())),
+                answer.as_deref(),
+                text.as_deref(),
+            ),
+        ),
         TaskDelete {
             workspace_id,
             id,
@@ -871,6 +890,32 @@ pub(crate) fn budget_reserve_params(
     }
     if let Some(t) = ttl_ms {
         p["ttl_ms"] = serde_json::Value::from(t);
+    }
+    p
+}
+
+/// `agent.task_answer` 의 params. `choice` 는 (key, 설명)이고, `answer` 는 JSON(`@path` 포함),
+/// `text` 는 그대로 JSON 문자열이 된다.
+fn task_answer_params(
+    workspace_id: u32,
+    id: &str,
+    wait_id: &str,
+    choice: Option<(&str, Option<&str>)>,
+    answer: Option<&str>,
+    text: Option<&str>,
+) -> serde_json::Value {
+    let mut p = serde_json::json!({"workspace_id": workspace_id, "id": id, "wait_id": wait_id});
+    if let Some((key, comment)) = choice {
+        p["choice"] = serde_json::Value::from(key);
+        if let Some(comment) = comment {
+            p["comment"] = serde_json::Value::from(comment);
+        }
+    }
+    if let Some(answer) = answer {
+        p["answer"] = parse_inline_or_file_json(answer, "--answer");
+    }
+    if let Some(text) = text {
+        p["answer"] = serde_json::Value::from(text);
     }
     p
 }
