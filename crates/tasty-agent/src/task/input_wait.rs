@@ -1,0 +1,270 @@
+//! 회차 안의 입력 대기와 그 답.
+//!
+//! 대기는 회차 레코드의 `input_wait` 하나이고, 닫히면 `input_waits_closed` 로 옮긴다. 닫는
+//! 쓰기는 답·취소·기한 초과·회차 종결이며 writer 순서로 하나만 이긴다. 기한은 닫는 쓰기가
+//! 그 순간의 시각으로 [`input_wait_expired`] 하나로 판정한다.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use super::attempt::TaskAttempt;
+use super::types::{FieldSchema, TypeKind, TypeSchema};
+
+/// v1 생성 경로가 human_input task 를 거절하는 문구.
+pub const HUMAN_INPUT_NEEDS_CONTRACT: &str =
+    "human_input tasks need contract_version 2; submit them with agent.task_graph_submit";
+
+/// 회차가 보관하는 닫힌 대기 수. 넘으면 오래된 것부터 버린다.
+pub const CLOSED_WAITS_KEPT: usize = 16;
+
+/// 선택지 하나. `key` 가 답의 값이고 `label` 은 표시용이다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputChoice {
+    pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+/// 대기를 연 쪽.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitSource {
+    /// 실행 중인 agent·run task 가 선언했다.
+    Declared,
+    /// human_input task 자체다.
+    Node,
+}
+
+impl WaitSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WaitSource::Declared => "declared",
+            WaitSource::Node => "node",
+        }
+    }
+}
+
+/// 열려 있는 대기.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InputWait {
+    pub wait_id: String,
+    pub source: WaitSource,
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choices: Option<Vec<InputChoice>>,
+    pub opened_at: u64,
+    /// 답을 받는 기한(Unix epoch ms). 없으면 기한이 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_ms: Option<u64>,
+}
+
+/// 대기가 닫힌 이유.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WaitClosed {
+    Answered,
+    Cancelled,
+    InputTimeout,
+    AttemptEnded,
+    HostRestart,
+}
+
+impl WaitClosed {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            WaitClosed::Answered => "answered",
+            WaitClosed::Cancelled => "cancelled",
+            WaitClosed::InputTimeout => "input_timeout",
+            WaitClosed::AttemptEnded => "attempt_ended",
+            WaitClosed::HostRestart => "host_restart",
+        }
+    }
+}
+
+/// 답한 쪽. 승인 기능의 응답자와 같은 모양이다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum Responder {
+    User,
+    Agent { id: String },
+}
+
+/// 닫힌 대기. 답으로 닫혔으면 답과 응답자를 함께 둔다.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClosedWait {
+    pub wait_id: String,
+    pub closed: WaitClosed,
+    pub closed_at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Responder>,
+}
+
+/// 대기의 기한이 `now_ms` 에 지났는가. 대기를 닫는 모든 쓰기와 조회가 이 판정 하나를 쓴다.
+pub fn input_wait_expired(wait: &InputWait, now_ms: u64) -> bool {
+    wait.deadline_ms.is_some_and(|deadline| now_ms >= deadline)
+}
+
+/// `attempt_number` 회차의 `seq` 번째 대기 id.
+pub fn wait_id(attempt_number: u32, seq: u32) -> String {
+    format!("{attempt_number}.{seq}")
+}
+
+/// 회차에 새 대기를 연다. 열려 있던 대기는 호출 전에 닫혀 있어야 한다.
+pub fn open(
+    attempt: &mut TaskAttempt,
+    source: WaitSource,
+    prompt: String,
+    choices: Option<Vec<InputChoice>>,
+    timeout_ms: Option<u64>,
+    now_ms: u64,
+) -> String {
+    attempt.input_waits_opened += 1;
+    let id = wait_id(attempt.number, attempt.input_waits_opened);
+    attempt.input_wait = Some(InputWait {
+        wait_id: id.clone(),
+        source,
+        prompt,
+        choices,
+        opened_at: now_ms,
+        deadline_ms: timeout_ms.map(|t| now_ms.saturating_add(t)),
+    });
+    id
+}
+
+/// 열린 대기를 `closed` 로 닫아 닫힌 목록에 옮긴다. 열린 대기가 없으면 아무것도 하지 않는다.
+pub fn close(
+    attempt: &mut TaskAttempt,
+    closed: WaitClosed,
+    answer: Option<(Value, Responder)>,
+    now_ms: u64,
+) {
+    let Some(wait) = attempt.input_wait.take() else {
+        return;
+    };
+    let (answer, by) = answer.map_or((None, None), |(a, by)| (Some(a), Some(by)));
+    attempt.input_waits_closed.push(ClosedWait {
+        wait_id: wait.wait_id,
+        closed,
+        closed_at: now_ms,
+        answer,
+        by,
+    });
+    let extra = attempt
+        .input_waits_closed
+        .len()
+        .saturating_sub(CLOSED_WAITS_KEPT);
+    attempt.input_waits_closed.drain(..extra);
+}
+
+/// 회차가 끝나며 열린 대기를 닫는다. 기한이 지났으면 `input_timeout`, 아니면 `otherwise` 다.
+pub fn close_on_end(attempt: &mut TaskAttempt, otherwise: WaitClosed, now_ms: u64) {
+    let Some(wait) = &attempt.input_wait else {
+        return;
+    };
+    let closed = if input_wait_expired(wait, now_ms) {
+        WaitClosed::InputTimeout
+    } else {
+        otherwise
+    };
+    close(attempt, closed, None, now_ms);
+}
+
+/// 선택지가 있는 대기의 답 타입: `{"choice": <key enum>, "comment": string?}`.
+pub fn choice_output_schema(choices: &[InputChoice]) -> TypeSchema {
+    let field = |schema: TypeSchema, optional: bool| FieldSchema {
+        schema,
+        optional,
+        default: None,
+    };
+    let values = choices.iter().map(|c| c.key.clone()).collect();
+    TypeSchema::new(TypeKind::Object {
+        fields: [
+            (
+                "choice".to_string(),
+                field(TypeSchema::new(TypeKind::Enum { values }), false),
+            ),
+            ("comment".to_string(), field(TypeSchema::string(), true)),
+        ]
+        .into_iter()
+        .collect(),
+    })
+}
+
+/// 선택지 목록의 형식 검사. 비어 있지 않고 key 가 서로 달라야 한다.
+pub fn check_choices(choices: &[InputChoice]) -> Result<(), String> {
+    if choices.is_empty() {
+        return Err("choices must not be empty; omit it for a free-form answer".into());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for choice in choices {
+        if choice.key.is_empty() {
+            return Err("a choice key must not be empty".into());
+        }
+        if !seen.insert(choice.key.as_str()) {
+            return Err(format!("duplicate choice key '{}'", choice.key));
+        }
+    }
+    Ok(())
+}
+
+/// 조회에 싣는 입력 대기 표시. Running 인 task 가 기다리는 것이 있을 때만 있다.
+///
+/// 출처는 열린 대기 필드(`declared`·`node`)와 agent 세션의 입력 대기(`provider`)다. 대기 필드에는
+/// 기다리는 내용과 바로 붙여 쓸 답 명령(`answer_command`)을 싣는다. `provider` 는 사람이 세션에
+/// 직접 답하므로 명령이 없다. `deadline_passed` 는 기한이 지났는데 아직 아무 쓰기도 닫지 않은 대기다.
+pub fn awaiting_view(task: &super::Task, now_ms: u64) -> Option<Value> {
+    if !matches!(task.state, super::TaskState::Running) {
+        return None;
+    }
+    let attempt = task.attempt.as_ref()?;
+    if let Some(wait) = &attempt.input_wait {
+        let mut view = json!({
+            "source": wait.source.as_str(),
+            "prompt": wait.prompt,
+            "since": wait.opened_at,
+            "wait_id": wait.wait_id,
+            "answer_command": answer_command(task, wait),
+        });
+        if let Some(choices) = &wait.choices {
+            view["choices"] = json!(choices);
+        }
+        if let Some(deadline) = wait.deadline_ms {
+            view["deadline_ms"] = json!(deadline);
+            view["deadline_passed"] = json!(input_wait_expired(wait, now_ms));
+        }
+        return Some(view);
+    }
+    let since = attempt.agent.as_ref()?.awaiting_input_since?;
+    Some(json!({"source": "provider", "since": since}))
+}
+
+/// 대기에 답하는 CLI 한 줄. 답 자리는 선택지 key 목록이나 `<answer>` 로 남긴다.
+fn answer_command(task: &super::Task, wait: &InputWait) -> String {
+    let answer = match &wait.choices {
+        Some(choices) => {
+            let keys: Vec<&str> = choices.iter().map(|c| c.key.as_str()).collect();
+            format!("--choice <{}>", keys.join("|"))
+        }
+        None => "--text <answer>".to_string(),
+    };
+    format!(
+        "tasty agent task-answer --workspace {} --id {} --wait-id {} {answer}",
+        task.workspace_id,
+        shell_word(&task.id),
+        wait.wait_id
+    )
+}
+
+/// 셸에 그대로 붙일 수 있는 단어. 안전한 문자만이면 그대로, 아니면 작은따옴표로 감싼다.
+fn shell_word(s: &str) -> String {
+    let plain = !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:/@#".contains(c));
+    if plain {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', "'\\''"))
+    }
+}

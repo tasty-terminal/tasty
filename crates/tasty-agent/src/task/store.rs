@@ -224,6 +224,11 @@ impl<'a> TaskStore<'a> {
                 super::agent::AGENT_NEEDS_CONTRACT.into(),
             ));
         }
+        if contract.is_none() && matches!(command, TaskCommand::HumanInput { .. }) {
+            return Err(AgentError::InvalidArgument(
+                super::input_wait::HUMAN_INPUT_NEEDS_CONTRACT.into(),
+            ));
+        }
         // 입력에서 이름을 받는 wait_barrier 는 v2 계약의 input_mapping 이 있어야 한다.
         if contract.is_none() && matches!(command, TaskCommand::WaitBarrier { name: None }) {
             return Err(AgentError::InvalidArgument(
@@ -546,6 +551,8 @@ mod complete;
 #[cfg(test)]
 pub(super) use complete::FAIL_COMPLETION_PUT;
 mod graph_parse;
+mod input_wait;
+pub use input_wait::{AnswerOutcome, AnswerRefusal, AnswerRequest, InputAnswer, timeout_message};
 mod graph_submit;
 pub use graph_submit::*;
 mod postprocess;

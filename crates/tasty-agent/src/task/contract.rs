@@ -103,6 +103,7 @@ pub fn command_kind(command: &TaskCommand) -> &'static str {
         TaskCommand::Reduce { .. } => "reduce",
         TaskCommand::WaitBarrier { .. } => "wait_barrier",
         TaskCommand::Agent { .. } => "agent",
+        TaskCommand::HumanInput { .. } => "human_input",
     }
 }
 
@@ -112,6 +113,7 @@ pub fn command_kind(command: &TaskCommand) -> &'static str {
 /// - custom: 최종 IPC 결과 json.
 /// - wait_barrier: unit. 완료 사실을 boolean 으로 복제하지 않는다.
 /// - agent: 그 회차의 최종 답변 string.
+/// - human_input: 선택지가 있으면 `{"choice", "comment"?}`, 없으면 답 그대로 json.
 /// - reduce: `concat_text` string, `all` 결과 레코드 list, 나머지는 json.
 pub fn default_output_schema(command: &TaskCommand) -> TypeSchema {
     match command {
@@ -119,6 +121,10 @@ pub fn default_output_schema(command: &TaskCommand) -> TypeSchema {
         TaskCommand::Custom { .. } => TypeSchema::json(),
         TaskCommand::WaitBarrier { .. } => TypeSchema::unit(),
         TaskCommand::Agent { .. } => TypeSchema::string(),
+        TaskCommand::HumanInput { choices, .. } => match choices {
+            Some(choices) => super::input_wait::choice_output_schema(choices),
+            None => TypeSchema::json(),
+        },
         TaskCommand::Reduce { strategy, .. } => match strategy {
             ReducerStrategy::ConcatText => TypeSchema::string(),
             ReducerStrategy::All => reduce_all_record_list_schema(),
@@ -343,6 +349,8 @@ pub enum FailureStage {
 pub enum FailureCode {
     /// 턴은 끝났지만 출력 타입이 요구하는 결과가 없다(string 이 아닌 출력인데 제출이 없음 등).
     ResultMissing,
+    /// 입력 대기가 기한 안에 답을 받지 못했다.
+    InputTimeout,
     /// 턴이 끝나기 전에 agent 세션이 종료됐다.
     AgentExited,
     /// provider 가 턴을 오류로 끝냈다(API 오류 등).
@@ -354,8 +362,9 @@ pub enum FailureCode {
 }
 
 impl FailureCode {
-    pub const ALL: [FailureCode; 5] = [
+    pub const ALL: [FailureCode; 6] = [
         FailureCode::ResultMissing,
+        FailureCode::InputTimeout,
         FailureCode::AgentExited,
         FailureCode::AgentTurnError,
         FailureCode::TimedOut,
@@ -365,6 +374,7 @@ impl FailureCode {
     pub fn as_str(self) -> &'static str {
         match self {
             FailureCode::ResultMissing => "result_missing",
+            FailureCode::InputTimeout => "input_timeout",
             FailureCode::AgentExited => "agent_exited",
             FailureCode::AgentTurnError => "agent_turn_error",
             FailureCode::TimedOut => "timed_out",
@@ -509,6 +519,34 @@ pub fn check_contract<'a>(
     {
         super::agent::check_command(provider, instruction, *timeout_ms).map_err(contract_error)?;
     }
+    if let TaskCommand::HumanInput {
+        prompt,
+        choices,
+        timeout_ms,
+    } = command
+    {
+        if prompt.trim().is_empty() {
+            return Err(contract_error("human_input needs a prompt"));
+        }
+        if *timeout_ms == Some(0) {
+            return Err(contract_error(
+                "human_input timeout_ms must be greater than 0",
+            ));
+        }
+        if let Some(choices) = choices {
+            super::input_wait::check_choices(choices).map_err(contract_error)?;
+            if contract.output_schema.is_some() {
+                return Err(contract_error(
+                    "human_input with choices has the fixed output {choice, comment?}; drop output_schema",
+                ));
+            }
+        }
+        if contract.postprocess.is_some() {
+            return Err(contract_error(
+                "postprocess applies to run, custom and agent",
+            ));
+        }
+    }
     if let Some(spec) = &contract.postprocess {
         check_spec(spec)?;
         if !matches!(
@@ -540,6 +578,8 @@ pub fn check_contract<'a>(
         }
         // string 이 아닌 출력은 같은 회차의 명시 제출로만 채운다.
         TaskCommand::Custom { .. } | TaskCommand::Agent { .. } => {}
+        // 답이 그대로 출력이 된다. 타입은 답을 받을 때 검사한다.
+        TaskCommand::HumanInput { .. } => {}
         TaskCommand::Reduce { inputs, strategy } => {
             check_reduce(&defs, &output, declared, inputs, strategy, &lookup)?;
         }
@@ -809,9 +849,11 @@ pub fn finalize_result(task: &Task, contract: &TaskContract, reported: &TaskResu
     };
 
     if let Some(error) = &reported.error {
-        let code = matches!(task.command, TaskCommand::Agent { .. })
-            .then(|| FailureCode::parse_message(error))
-            .flatten();
+        let code = match task.command {
+            TaskCommand::Agent { .. } => FailureCode::parse_message(error),
+            // 입력 대기의 기한 초과는 어느 종류든 같은 코드로 남는다.
+            _ => FailureCode::parse_message(error).filter(|c| *c == FailureCode::InputTimeout),
+        };
         let stage = match code {
             Some(FailureCode::ResultMissing) => FailureStage::OutputValidation,
             _ => FailureStage::Execution,
@@ -871,11 +913,13 @@ pub fn finalize_result(task: &Task, contract: &TaskContract, reported: &TaskResu
                 }
             }
         }
-        TaskCommand::Custom { .. } | TaskCommand::Reduce { .. } => {
-            let source = if matches!(task.command, TaskCommand::Custom { .. }) {
-                "custom.response"
-            } else {
-                "reduce.value"
+        TaskCommand::Custom { .. }
+        | TaskCommand::Reduce { .. }
+        | TaskCommand::HumanInput { .. } => {
+            let source = match task.command {
+                TaskCommand::Custom { .. } => "custom.response",
+                TaskCommand::HumanInput { .. } => "human_input.answer",
+                _ => "reduce.value",
             };
             match &reported.output {
                 Some(v) => (v.clone(), source),
@@ -896,8 +940,8 @@ pub fn finalize_result(task: &Task, contract: &TaskContract, reported: &TaskResu
             has_output: true,
             output,
             raw: match &task.command {
-                // reduce 의 실행 응답은 출력 그 자체라 raw 에 다시 싣지 않는다.
-                TaskCommand::Reduce { .. } => RawResult {
+                // reduce 의 실행 응답과 human_input 의 답은 출력 그 자체라 raw 에 다시 싣지 않는다.
+                TaskCommand::Reduce { .. } | TaskCommand::HumanInput { .. } => RawResult {
                     exit_code: raw.exit_code,
                     execution: None,
                     execution_truncated: None,

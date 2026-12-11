@@ -443,6 +443,7 @@ pub(super) fn project_auto(task: &Task, include_raw: bool) -> Value {
             "input_count": inputs.len(),
         }),
         TaskCommand::WaitBarrier { .. } => json!({ "barrier": task.barrier_name() }),
+        TaskCommand::HumanInput { prompt, .. } => json!({ "prompt": prompt }),
     };
     if let (Some(map), Value::Object(extra)) = (auto.as_object_mut(), detail) {
         map.extend(extra);

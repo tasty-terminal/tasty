@@ -691,6 +691,9 @@ fn classify_persisted_handle(
         DispatchHandle::PolledDispatch { .. } | DispatchHandle::BarrierPoll { .. } => {
             HandleClassification::Alive(task_id, handle)
         }
+        // 대기는 task 레코드에 있어 재시작을 넘는다. 러너의 다음 tick 이 레코드의 기한으로
+        // 판정하므로(지났으면 input_timeout 실패) 그대로 복원한다.
+        DispatchHandle::AwaitAnswer { .. } => HandleClassification::Alive(task_id, handle),
         DispatchHandle::ReduceImmediate(_)
         | DispatchHandle::CustomImmediate(_)
         | DispatchHandle::ImmediateFail(_) => HandleClassification::Stale(task_id),

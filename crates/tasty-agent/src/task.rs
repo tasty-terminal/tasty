@@ -186,6 +186,18 @@ pub enum TaskCommand {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         timeout_ms: Option<u64>,
     },
+    /// 사람(또는 다른 agent)의 답을 기다린다. v2 계약으로만 만든다. 프로세스를 띄우지 않고
+    /// 회차의 입력 대기가 열리며, `agent.task_answer` 의 답이 그 회차의 출력이 된다.
+    HumanInput {
+        /// 답하는 쪽에 보일 내용.
+        prompt: String,
+        /// 있으면 답은 이 중 하나이고 출력은 `{"choice", "comment"?}` 로 고정된다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        choices: Option<Vec<input_wait::InputChoice>>,
+        /// 답을 받는 기한(ms). 지나면 `input_timeout` 으로 실패한다. 없으면 기한이 없다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_ms: Option<u64>,
+    },
 }
 
 /// dispatch 후 state_field가 terminal_states에 도달할 때까지 poll_method를 호출한다.
@@ -352,14 +364,19 @@ impl Task {
         self.contract.is_some()
     }
 
-    /// Running 인 v2 task 의 세부 단계. 후처리(`postprocessing`·`retry_wait`), agent 입력 대기
-    /// (`awaiting_input`), 그 밖의 실행(`executing`)이다. v1 task 와 Running 이 아닌 task 는 없다.
+    /// Running 인 v2 task 의 세부 단계. 후처리(`postprocessing`·`retry_wait`), 입력 대기
+    /// (`awaiting_input`: 열린 대기 필드 또는 agent 세션의 입력 대기), 그 밖의 실행(`executing`)이다. v1 task 와 Running 이 아닌 task 는 없다.
     pub fn phase(&self) -> Option<&'static str> {
         if !self.is_typed() || !matches!(self.state, TaskState::Running) {
             return None;
         }
+        let waiting = self
+            .attempt
+            .as_ref()
+            .is_some_and(|a| a.input_wait.is_some());
         Some(
             self.postprocess_phase()
+                .or(waiting.then_some("awaiting_input"))
                 .or_else(|| agent::phase(self))
                 .unwrap_or("executing"),
         )
@@ -438,6 +455,7 @@ pub mod attempt;
 pub mod binding;
 pub mod contract;
 mod graph;
+pub mod input_wait;
 pub mod postprocess;
 mod record;
 pub mod record_limit;
@@ -495,6 +513,10 @@ mod workflow_store_tests;
 #[cfg(test)]
 #[path = "task/agent_tests.rs"]
 mod agent_tests;
+
+#[cfg(test)]
+#[path = "task/input_wait_tests.rs"]
+mod input_wait_tests;
 
 #[cfg(test)]
 #[path = "task/creator_tests.rs"]

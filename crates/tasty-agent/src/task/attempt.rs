@@ -27,6 +27,19 @@ pub struct TaskAttempt {
     /// agent task 회차가 지시를 보낸 세션과 입력 대기 상태.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<super::agent::AgentLink>,
+    /// 지금 열려 있는 입력 대기. human_input task 는 Running 전이와 같은 쓰기로 연다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_wait: Option<super::input_wait::InputWait>,
+    /// 이 회차에서 닫힌 대기(최근 [`super::input_wait::CLOSED_WAITS_KEPT`] 개).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_waits_closed: Vec<super::input_wait::ClosedWait>,
+    /// 이 회차가 연 대기 수. 다음 wait id 의 순번을 정한다.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub input_waits_opened: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// 회차를 끝낸 보고의 요약. 보고 원문은 결과에 이미 있으므로 지문만 둔다.
@@ -47,14 +60,34 @@ pub fn next_attempt(task: &Task, now_ms: u64) -> Option<TaskAttempt> {
         return None;
     }
     let number = task.attempt.as_ref().map_or(1, |a| a.number + 1);
-    Some(TaskAttempt {
+    let mut attempt = TaskAttempt {
         id: attempt_id(&task.id, number),
         number,
         started_at: now_ms,
         completion: None,
         postprocess: None,
         agent: None,
-    })
+        input_wait: None,
+        input_waits_closed: Vec::new(),
+        input_waits_opened: 0,
+    };
+    // human_input 은 실행할 것이 없다. 회차를 만드는 쓰기가 곧 대기를 여는 쓰기다.
+    if let super::TaskCommand::HumanInput {
+        prompt,
+        choices,
+        timeout_ms,
+    } = &task.command
+    {
+        super::input_wait::open(
+            &mut attempt,
+            super::input_wait::WaitSource::Node,
+            prompt.clone(),
+            choices.clone(),
+            *timeout_ms,
+            now_ms,
+        );
+    }
+    Some(attempt)
 }
 
 /// 보고한 종결 종류.

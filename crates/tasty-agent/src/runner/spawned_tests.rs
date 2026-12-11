@@ -187,6 +187,9 @@ fn typed(state: TaskState, attempt: Option<u32>) -> Task {
         completion: None,
         postprocess: None,
         agent: None,
+        input_wait: None,
+        input_waits_closed: Vec::new(),
+        input_waits_opened: 0,
     });
     t
 }

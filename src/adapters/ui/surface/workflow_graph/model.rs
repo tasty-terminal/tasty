@@ -572,6 +572,7 @@ fn command_text(task: &Task) -> String {
             format!("barrier: {}", task.barrier_name().unwrap_or("-"))
         }
         TaskCommand::Agent { provider, .. } => format!("agent: {provider}"),
+        TaskCommand::HumanInput { prompt, .. } => format!("input: {prompt}"),
     }
 }
 

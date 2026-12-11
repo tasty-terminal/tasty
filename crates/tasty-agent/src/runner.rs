@@ -89,6 +89,15 @@ pub enum DispatchHandle {
         #[serde(default)]
         deadline_ms: u64,
     },
+    /// human_input task 의 답 대기. 프로세스가 없고, 대기의 정본은 task 레코드의 회차 대기
+    /// 필드다(Running 전이와 같은 쓰기로 열린다). 루프가 직접 다루며 executor 의 poll 을 부르지
+    /// 않는다: 답 쓰기가 task 를 직접 종결하고, 기한이 지나면 루프가 `input_timeout` 실패를
+    /// 보고한다. `wait_id`·`deadline_ms` 는 dispatch 시점의 예상값이고 판정에는 레코드를 쓴다.
+    AwaitAnswer {
+        wait_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deadline_ms: Option<u64>,
+    },
     /// 후처리 `run` 번째 실행을 `not_before_ms` 이후 시작한다. 루프가 직접 다루며
     /// executor 의 poll 을 부르지 않는다. 저장소의 후처리 진행(`Pending`)과 같은 값이다.
     PostprocessPending {
@@ -409,6 +418,18 @@ impl<E: TaskExecutor> RunnerLoop<E> {
                         DispatchHandle::PostprocessResolved(report) => {
                             PollOutcome::Postprocessed(report.clone())
                         }
+                        DispatchHandle::AwaitAnswer { .. } => {
+                            match task.attempt.as_ref().and_then(|a| a.input_wait.as_ref()) {
+                                Some(wait)
+                                    if crate::task::input_wait::input_wait_expired(
+                                        wait, now_ms,
+                                    ) =>
+                                {
+                                    PollOutcome::Failed(crate::task::timeout_message(wait))
+                                }
+                                _ => PollOutcome::Active,
+                            }
+                        }
                         _ => self.executor.poll_task(&task.id, &handle),
                     };
                     match outcome {
@@ -548,6 +569,9 @@ fn postprocess_phase(task: &Task) -> Option<PostprocessPhase> {
 
 // ImmediateFail은 호스트 executor의 poll이 Failed로 반환해야 한다.
 fn _agent_error_link(_e: AgentError) {}
+
+#[cfg(test)]
+mod await_answer_tests;
 
 #[cfg(test)]
 mod pending_tests;

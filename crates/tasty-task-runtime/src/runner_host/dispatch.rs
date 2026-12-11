@@ -352,6 +352,16 @@ impl HostExecutor {
                 )?)
             }
             TaskCommand::Agent { .. } => Ok(self.dispatch_agent(task)?),
+            // 아무것도 띄우지 않고 쓰지도 않는다. 대기는 Running 전이 쓰기가 연다. 여기의 wait id·
+            // 기한은 그 쓰기가 만들 값의 예상이고, 판정은 러너가 레코드로 한다.
+            TaskCommand::HumanInput { timeout_ms, .. } => {
+                let now = now_ms();
+                let number = task.attempt.as_ref().map_or(1, |a| a.number + 1);
+                Ok(DispatchHandle::AwaitAnswer {
+                    wait_id: tasty_agent::task::input_wait::wait_id(number, 1),
+                    deadline_ms: timeout_ms.map(|t| now.saturating_add(t)),
+                })
+            }
             TaskCommand::WaitBarrier { .. } => Ok(DispatchHandle::BarrierPoll {
                 workspace_id: task.workspace_id,
                 name: task

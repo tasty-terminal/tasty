@@ -120,6 +120,7 @@ pub fn task_command_kind(command: &TaskCommand) -> &'static str {
         TaskCommand::Reduce { .. } => "reduce",
         TaskCommand::WaitBarrier { .. } => "wait_barrier",
         TaskCommand::Agent { .. } => "agent",
+        TaskCommand::HumanInput { .. } => "human_input",
     }
 }
 

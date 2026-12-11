@@ -1,5 +1,6 @@
 //! 상태 전이와 그 뒤의 하류 readiness·fallback 전파.
 
+use super::super::input_wait::{self, WaitClosed};
 use super::super::record_limit;
 use super::super::workflow::run::same_membership;
 use super::super::{
@@ -57,6 +58,16 @@ impl TaskStore<'_> {
                 super::super::postprocess::close_phase(&mut task);
             }
             _ => {}
+        }
+        // Running 을 떠나는 쓰기가 열린 입력 대기를 닫는다.
+        if !matches!(new_state, TaskState::Running)
+            && let Some(attempt) = task.attempt.as_mut()
+        {
+            let otherwise = match new_state {
+                TaskState::Cancelled => WaitClosed::Cancelled,
+                _ => WaitClosed::AttemptEnded,
+            };
+            input_wait::close_on_end(attempt, otherwise, now_ms);
         }
         task.state = new_state.clone();
         self.put(&task)?;

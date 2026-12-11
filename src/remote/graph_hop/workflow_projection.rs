@@ -24,6 +24,7 @@ fn card(task: &Task) -> Value {
         } => {
             json!({"kind":"agent","provider":provider,"workspace_id":workspace_id,"session":{"kind":"existing","surface_id":0},"instruction":""})
         }
+        TaskCommand::HumanInput { prompt, .. } => json!({"kind":"human_input","prompt":prompt}),
     };
     let mut metadata = serde_json::Map::new();
     for k in ["workflow", "workflow_name", "fallback_of"] {
@@ -49,7 +50,7 @@ fn card(task: &Task) -> Value {
     });
     let attempt=task.attempt.as_ref().map(|a|{
         let post=a.postprocess.as_ref().map(|p|json!({"execution":{},"main_digest":"","phase":p.phase}));
-        json!({"id":"","number":a.number,"started_at":a.started_at,"agent":a.agent,"postprocess":post})
+        json!({"id":"","number":a.number,"started_at":a.started_at,"agent":a.agent,"postprocess":post,"input_wait":a.input_wait})
     });
     json!({"id":task.id,"workspace_id":task.workspace_id,"name":task.name,"command":cmd,"depends_on":task.depends_on,
         "state":task.state,"created_at":task.created_at,"started_at":task.started_at,"finished_at":task.finished_at,"result":task.result,
@@ -84,6 +85,18 @@ mod tests {
         assert_eq!(
             tasty_agent::group_tasks_into_workflows(&[back])[0].id,
             "m:test"
+        );
+    }
+    #[test]
+    fn a_human_input_card_carries_the_open_wait_so_the_mirror_shows_the_phase() {
+        let task: Task = serde_json::from_value(json!({"id":"ask","name":"ask","workspace_id":7,"state":{"kind":"running"},"created_at":1,
+            "command":{"kind":"human_input","prompt":"Ship it?","timeout_ms":5},"contract":{"contract_version":2},
+            "attempt":{"id":"ask#1","number":1,"started_at":2,"input_waits_opened":1,
+                "input_wait":{"wait_id":"1.1","source":"node","prompt":"Ship it?","opened_at":2}}})).unwrap();
+        let back: Task = serde_json::from_value(card(&task)).unwrap();
+        assert_eq!(back.phase(), Some("awaiting_input"));
+        assert!(
+            matches!(back.command, TaskCommand::HumanInput { ref prompt, timeout_ms: None, .. } if prompt == "Ship it?")
         );
     }
 }

@@ -6,6 +6,7 @@
 //! 다시 낼 보고가 없는 재시작 뒤에는 [`TaskStore::resettle_waiting`] 이 남은 Waiting 을 마무리한다.
 
 use super::super::attempt::{Completion, CompletionOutcome, CompletionReceipt, CompletionRecord};
+use super::super::input_wait::{self, WaitClosed};
 use super::super::{Task, TaskId, TaskState, is_valid_transition};
 use super::postprocess::PostprocessStep;
 use super::{TaskStore, WorkspaceId, record_result, settle_typed_terminal};
@@ -90,12 +91,27 @@ impl TaskStore<'_> {
             return Err(transition_error(&task, &requested));
         }
 
-        let mut task = task;
+        self.finish_running(workspace_id, task, completion, digest, now_ms)
+    }
+
+    /// Running 인 v2 task 의 회차를 `completion` 으로 끝낸다. 호출자가 회차·상태 검사를 마쳤고,
+    /// `task` 에 함께 쓸 변경(답으로 닫은 대기 등)을 이미 넣었을 수 있다. 열린 입력 대기는 이
+    /// 쓰기가 닫는다.
+    pub(super) fn finish_running(
+        &mut self,
+        workspace_id: WorkspaceId,
+        mut task: Task,
+        completion: Completion,
+        digest: String,
+        now_ms: u64,
+    ) -> Result<CompletionReceipt> {
+        let requested = completion.outcome.state();
         // 결과를 회수할 수 없으면 결과·경로를 정하지 않고 Unknown 으로 둔다. 종결이 아니라
         // 하류·fallback 은 그대로 기다리고, 회차 지문도 남기지 않는다(retry 가 새 회차를 연다).
         if matches!(completion.outcome, CompletionOutcome::Lost { .. }) {
             task.state = requested;
             super::super::postprocess::close_phase(&mut task);
+            close_wait_on_end(&mut task, now_ms);
             self.put(&task)?;
             return Ok(CompletionReceipt {
                 task,
@@ -115,6 +131,7 @@ impl TaskStore<'_> {
         if let Some(attempt) = task.attempt.as_mut() {
             attempt.completion = Some(CompletionRecord { digest });
         }
+        close_wait_on_end(&mut task, now_ms);
         #[cfg(test)]
         if FAIL_COMPLETION_PUT.with(|f| f.replace(false)) {
             return Err(AgentError::InvalidArgument(
@@ -150,6 +167,13 @@ impl TaskStore<'_> {
             changed.extend(self.cascade_downstream(workspace_id, &t.id, now_ms)?);
         }
         Ok(changed)
+    }
+}
+
+/// 회차가 끝나는 쓰기에서 열린 입력 대기를 닫는다. 기한이 지났으면 `input_timeout` 이다.
+fn close_wait_on_end(task: &mut Task, now_ms: u64) {
+    if let Some(attempt) = task.attempt.as_mut() {
+        input_wait::close_on_end(attempt, WaitClosed::AttemptEnded, now_ms);
     }
 }
 
