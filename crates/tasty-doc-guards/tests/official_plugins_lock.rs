@@ -677,6 +677,110 @@ fn the_release_fork_and_lock_match_the_contract_row() {
     });
 }
 
+/// 행↔포크 대조(`scripts/release-fork-check.sh`). 잠금 없이 계약 행이 포크 커밋의 epaint 소스·빌드
+/// 입력과 맞는지만 본다. 결과를 `fork-check: ok|mismatch|objects-missing` 한 줄로 먼저 내고, ok가 아니면
+/// 실패한다. 래퍼는 이 줄로 종료 코드를 정한다: 포크 Git 객체를 찾지 못하거나 대조 중 객체를 읽지 못하면
+/// 환경 문제(3), 객체를 모두 읽고 행·포크·Cargo.lock이 맞지 않으면 본체 결함(1)이다.
+#[test]
+#[ignore = "release check: scripts/release-fork-check.sh"]
+fn the_release_fork_matches_the_contract_row() {
+    let (verdict, detail) = release_fork_check();
+    println!("fork-check: {verdict}");
+    assert_eq!(verdict, "ok", "{detail}");
+}
+
+fn release_fork_check() -> (&'static str, String) {
+    let cargo_lock = match std::fs::read_to_string(repo_root().join("Cargo.lock")) {
+        Ok(text) => text,
+        Err(e) => return ("objects-missing", format!("Cargo.lock를 읽지 못했다: {e}")),
+    };
+    let row = match epaint_fork::select_row(&cargo_lock) {
+        Ok(row) => row,
+        Err(e) => return ("mismatch", e),
+    };
+    let problems = epaint_fork::common_crate_problems(&cargo_lock);
+    if !problems.is_empty() {
+        return ("mismatch", problems.join("\n"));
+    }
+    let sha = match epaint_fork::fork_sha(row.source) {
+        Ok(sha) => sha,
+        Err(e) => return ("mismatch", e),
+    };
+    let fork = match epaint_fork::find_fork(&sha) {
+        Ok(fork) => fork,
+        Err(e) => return ("objects-missing", e),
+    };
+    classify_compare(&row, &fork)
+}
+
+/// 포크 객체 읽기를 지켜본다. 객체·도구 오류(`list`·`blob`의 `Err`)가 한 번이라도 나면 기록한다.
+struct WatchedFork<'a> {
+    inner: &'a dyn epaint_fork::ForkObjects,
+    failed: std::cell::RefCell<Option<String>>,
+}
+
+impl epaint_fork::ForkObjects for WatchedFork<'_> {
+    fn list(&self, path: &str, recursive: bool) -> Result<Vec<epaint_fork::Entry>, String> {
+        self.inner.list(path, recursive).inspect_err(|e| {
+            self.failed.borrow_mut().get_or_insert_with(|| e.clone());
+        })
+    }
+
+    fn blob(&self, oid: &str) -> Result<Vec<u8>, String> {
+        self.inner.blob(oid).inspect_err(|e| {
+            self.failed.borrow_mut().get_or_insert_with(|| e.clone());
+        })
+    }
+}
+
+/// 행과 포크 커밋을 대조한다. 대조 중 포크 Git 객체를 읽지 못했거나 git을 실행하지 못했으면 내용을 판정하지
+/// 못한 것이라 `objects-missing`(환경)이고, 객체를 모두 읽고 내용이 다를 때만 `mismatch`(본체 결함)다.
+fn classify_compare(
+    row: &epaint_fork::ForkRow,
+    fork: &dyn epaint_fork::ForkObjects,
+) -> (&'static str, String) {
+    let watched = WatchedFork {
+        inner: fork,
+        failed: std::cell::RefCell::new(None),
+    };
+    let result = epaint_fork::compare(row, &watched);
+    match (result, watched.failed.into_inner()) {
+        (_, Some(e)) => ("objects-missing", e),
+        (Ok(tree), None) => ("ok", tree),
+        (Err(e), None) => ("mismatch", e),
+    }
+}
+
+/// 가짜 포크: `fail`이면 모든 읽기가 객체 오류, 아니면 빈 트리(내용이 행과 다름)다.
+struct FakeFork {
+    fail: bool,
+}
+
+impl epaint_fork::ForkObjects for FakeFork {
+    fn list(&self, path: &str, _recursive: bool) -> Result<Vec<epaint_fork::Entry>, String> {
+        if self.fail {
+            return Err(format!("git ls-tree 실패: {path} 객체가 없다"));
+        }
+        Ok(Vec::new())
+    }
+
+    fn blob(&self, oid: &str) -> Result<Vec<u8>, String> {
+        Err(format!("git cat-file 실패: {oid}"))
+    }
+}
+
+/// 포크 커밋을 찾은 뒤 대조 단계에서 하위 객체를 읽지 못하면 `objects-missing`, 읽었는데 내용이 다르면
+/// `mismatch`다(`scripts/release-fork-check.sh`가 3과 1로 가른다).
+#[test]
+fn the_fork_check_tells_object_errors_from_content_mismatches() {
+    let cargo_lock = read("Cargo.lock");
+    let row = epaint_fork::select_row(&cargo_lock).unwrap_or_else(|e| panic!("{e}"));
+    let (verdict, detail) = classify_compare(&row, &FakeFork { fail: true });
+    assert_eq!(verdict, "objects-missing", "{detail}");
+    let (verdict, detail) = classify_compare(&row, &FakeFork { fail: false });
+    assert_eq!(verdict, "mismatch", "{detail}");
+}
+
 #[test]
 fn builtins_are_the_locked_plugins() {
     let lock = lock();
