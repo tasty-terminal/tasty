@@ -557,6 +557,10 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         // 입력 대기에 답한다. 답이 task 레코드에 쓰이고 human_input task 는 그 쓰기로 끝난다. 세션
         // 토큰의 agent 는 자기 회차의 대기에 답할 수 없다(핸들러 검사).
         ("agent.task_answer", plugin(Mutate, &[AgentManage])),
+        // 실행 중인 task 가 자기 회차에 입력 대기를 연다. 주소의 회차 토큰으로 회차를 확인한다.
+        ("agent.task_await_input", plugin(Mutate, &[AgentManage])),
+        // 대기 하나의 지금 상태. 선언한 쪽이 답을 기다리며 읽는다.
+        ("agent.task_input_state", plugin(Read, &[AgentManage])),
         // provider 플러그인의 턴 시작·종료 보고. AgentTurnReport 는 Agent 게이트의 표기이며 다른 agent.* 를
         // 열지 않는다. plugin 은 토큰 없이 plugin_callable 검사만 받고, 핸들러가 호출자가 provider namespace 를 소유한 플러그인인지도 확인한다(그 밖은 -32001).
         (

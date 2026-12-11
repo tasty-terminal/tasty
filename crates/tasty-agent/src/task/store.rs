@@ -552,7 +552,10 @@ mod complete;
 pub(super) use complete::FAIL_COMPLETION_PUT;
 mod graph_parse;
 mod input_wait;
-pub use input_wait::{AnswerOutcome, AnswerRefusal, AnswerRequest, InputAnswer, timeout_message};
+pub use input_wait::{
+    AnswerOutcome, AnswerRefusal, AnswerRequest, DeclareOutcome, DeclareRefusal, DeclareRequest,
+    InputAnswer, WaitStatus, timeout_message, wait_status,
+};
 mod graph_submit;
 pub use graph_submit::*;
 mod postprocess;

@@ -213,6 +213,31 @@ pub(super) fn agent_command_to_method_params(
                 text.as_deref(),
             ),
         ),
+        TaskAwaitInput {
+            address,
+            workspace_id,
+            id,
+            attempt_id,
+            token,
+            prompt,
+            choices,
+            timeout_ms,
+            ..
+        } => {
+            let mut p = match (workspace_id, id, attempt_id, token) {
+                (Some(workspace_id), Some(id), Some(attempt_id), Some(token)) => {
+                    serde_json::json!({
+                        "workspace_id": *workspace_id,
+                        "id": id,
+                        "attempt_id": attempt_id,
+                        "token": token,
+                    })
+                }
+                _ => task_input_address_params(address.as_deref()),
+            };
+            task_input_question(&mut p, prompt, choices, *timeout_ms);
+            ("agent.task_await_input", p)
+        }
         TaskDelete {
             workspace_id,
             id,
@@ -918,4 +943,48 @@ fn task_answer_params(
         p["answer"] = serde_json::Value::from(text);
     }
     p
+}
+
+/// `agent.task_await_input` 의 run task 주소 params. 주소가 없거나 틀리면 통신 전에 끝낸다. 주소의
+/// workspace 를 `workspace_id` 로도 실어 요청이 그 workspace 를 가진 창으로 가게 한다.
+fn task_input_address_params(address: Option<&str>) -> serde_json::Value {
+    use tasty_agent::task::input_wait::{INPUT_ENV, InputAddress};
+    let address = match address {
+        Some(a) => a.to_string(),
+        None => std::env::var(INPUT_ENV).unwrap_or_else(|_| {
+            crate::out::errln!("{}", tasty_i18n::t("cli.agent.input_address_missing"));
+            std::process::exit(1);
+        }),
+    };
+    let parsed = InputAddress::parse(&address).unwrap_or_else(|e| {
+        crate::out::errln!(
+            "{}",
+            tasty_i18n::t_fmt("cli.agent.report_address_invalid", &e)
+        );
+        std::process::exit(1);
+    });
+    serde_json::json!({"workspace_id": parsed.workspace_id, "address": address})
+}
+
+/// 선언의 내용(prompt·선택지·기한)을 params 에 싣는다. 선택지는 `KEY` 나 `KEY=LABEL` 이다.
+fn task_input_question(
+    p: &mut serde_json::Value,
+    prompt: &str,
+    choices: &[String],
+    timeout_ms: Option<u64>,
+) {
+    p["prompt"] = serde_json::Value::from(prompt);
+    if !choices.is_empty() {
+        let list: Vec<serde_json::Value> = choices
+            .iter()
+            .map(|c| match c.split_once('=') {
+                Some((key, label)) => serde_json::json!({"key": key, "label": label}),
+                None => serde_json::json!({"key": c}),
+            })
+            .collect();
+        p["choices"] = serde_json::Value::from(list);
+    }
+    if let Some(t) = timeout_ms {
+        p["timeout_ms"] = serde_json::Value::from(t);
+    }
 }

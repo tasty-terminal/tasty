@@ -101,6 +101,43 @@ impl TaskService {
             .map_err(|(reason, current)| reject(reason, current))
     }
 
+    /// agent task 회차가 입력 대기를 선언할 수 있는지 턴 표로 본다. 회차·토큰·세션 검사는 제출과
+    /// 같다. 통과하면 호출자가 저장소에 대기를 열고 [`Self::agent_note_declared`] 로 턴에 적는다.
+    pub fn agent_declare_check(
+        &self,
+        workspace_id: u32,
+        task_id: &TaskId,
+        attempt: AttemptRef<'_>,
+        submitter: Submitter,
+    ) -> Result<(), AgentError> {
+        let session = match submitter {
+            Submitter::Session(s) => Some(s),
+            Submitter::Trusted => None,
+        };
+        self.agent_turns()
+            .declare_check(workspace_id, task_id, attempt.id, attempt.token, session)
+            .map_err(
+                |(reason, current_attempt_id)| AgentError::SubmissionRejected {
+                    task_id: task_id.clone(),
+                    attempt_id: attempt.id.to_string(),
+                    current_attempt_id,
+                    reason,
+                },
+            )
+    }
+
+    /// 저장소가 연 대기를 그 회차의 턴에 적는다. 이후 그 턴의 종료는 완료로 보지 않는다.
+    pub fn agent_note_declared(
+        &self,
+        workspace_id: u32,
+        task_id: &TaskId,
+        wait_id: &str,
+        now_ms: u64,
+    ) {
+        self.agent_turns()
+            .note_declared(workspace_id, task_id, wait_id, now_ms);
+    }
+
     /// `provider` 플러그인이 보고한 턴의 시작·종료를 그 surface 에 묶인 회차에 적용한다.
     pub fn agent_turn_report(
         &self,

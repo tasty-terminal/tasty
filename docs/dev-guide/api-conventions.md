@@ -157,7 +157,7 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 
 그래서 "release 표에 있는데 CLI 가 없다" 는 그 자체로 결함이 아니다. 아래가 현재 그런 메서드 전부이고, 각 행이 왜 그 기준 밖인지 또는 어떻게 이미 충족되는지를 적는다. **새로 그런 메서드를 만들면 여기에 행을 추가한다** — `tests/cli_method_table_parity.rs` 가 이 표와 실제 집합을 양방향으로 대조하므로, 빠뜨리면 테스트가 떨어진다. 아래 개수와, 사유 열이 "대신 이걸 쓰라" 고 든 명령이 실재하는지도 같은 가드가 본다. 개수는 표에서 파생되지 않는 값이라(마크다운 표는 스스로 세지 않는다) 행을 고칠 때 함께 고쳐야 하고, 안 고치면 그 가드가 실제 값을 알려준다.
 
-총 41개.
+총 42개.
 
 | 이유 | 메서드 | 왜 CLI 가 없나 |
 |---|---|---|
@@ -173,6 +173,7 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 | plugin → host 서비스 †plugin-only | `webview.open_external` | plugin 이 **자기** webview surface 안에서 클릭된 외부 링크를 host 의 OS 열기 자리로 넘긴다. 대상이 caller plugin 소유 surface 여야 하고, 사용자 브라우저를 여는 것은 에이전트가 자기 작업에 쓰는 능력이 아니다([플러그인 제작 가이드](plugin-development.md)) |
 | plugin → host 서비스 †plugin-only | `webview.set_zoom` | plugin 이 **자기** WebView surface 의 실행 중 배율을 정한다. 대상이 caller plugin 소유의 WebView surface 여야 하고, 값은 설정에 쓰지 않는 그 plugin 의 임시값이라 CLI 호출자가 정할 값이 아니다([API 레퍼런스](../reference/api.md)) |
 | plugin → host 서비스 †plugin-only | `host.shared_buffer.create` | 응답이 main 채널 하나로 끝나지 않는다 — 공유 메모리 핸들(Unix fd / Windows HANDLE)이 그 plugin 프로세스의 **보조 채널**로 함께 전달되고, 받는 쪽은 그것을 자기 주소공간에 매핑한다. CLI 프로세스에는 그 채널도 매핑 대상도 없어 결과를 받을 수 없다 |
+| CLI 가 다른 명령 안에서 부른다 | `agent.task_input_state` | `tasty agent task-await-input --wait` 가 대기를 연 뒤 이 메서드를 0.5초마다 읽어 답을 기다린다. 사람이나 에이전트가 대기를 볼 때는 `tasty agent task-get` 의 `awaiting_input`(열린 대기)과 `attempt.input_waits_closed`(닫힌 대기와 답)를 읽는다([agent runner — 입력 대기](agent-runner.md#입력-대기)) |
 | CLI 는 있고 IPC 를 안 탄다 | `remote.workspaces` | `tasty remote workspaces` 가 SSH 터널을 직접 열고 클라이언트 주도로 실행한다. 이 IPC 는 같은 작업을 원격 호출자나 에이전트가 요청할 때 사용한다 |
 | CLI 는 있고 IPC 를 안 탄다 | `remote.profile.add` · `remote.profile.get` · `remote.profile.list` · `remote.profile.list_local` · `remote.profile.detect` · `remote.profile.import` · `remote.profile.remove` | `tasty tool remote-profile …` 이 로컬 프로필 파일을 직접 다룬다(IPC 없음). 인스턴스가 떠 있지 않아도 되어야 하는 명령이라 그쪽이 옳다 |
 | CLI 는 있고 IPC 를 안 탄다 | `remote.passkey.add` · `remote.passkey.get` · `remote.passkey.list` · `remote.passkey.remove` | `tasty tool passkey …` 가 같은 이유로 로컬 처리한다 |
@@ -251,11 +252,11 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32012` | approval.* | 응답 대기 시간 초과(timed_out) |
 | `-32013` | approval.* | 요청이 취소됐다(cancelled) |
 | `-32014` | approval.* | 승인 저장소 락이 poison 됐다(store_poisoned) |
-| `-32018` | agent.* | 회차에 묶인 결과 쓰기(`task_set_result` 완료 보고·`task_submit_result` 제출)를 거절했다. `data` 에 `reason`·`attempt_id`·`current_attempt_id` |
+| `-32018` | agent.* | 회차에 묶인 결과 쓰기(`task_set_result` 완료 보고·`task_submit_result` 제출)나 agent task 의 입력 대기 선언(`task_await_input`)을 거절했다. `data` 에 `reason`·`attempt_id`·`current_attempt_id` |
 | `-32019` | approval.* | host 가 발행한 권한 상승 요청에 사용자가 아닌 caller 가 응답·취소했다(user_response_required) |
 | `-32020` | attach.*, terminal 점유 | 다른 소유자가 이미 점유했다 |
 | `-32021` | attach.release | 해제하지 못했다(점유자가 아니다 등) |
-| `-32025` | agent.task_answer | 입력 대기의 답을 받지 않았다. `data` 에 `reason`(`not_waiting`·`already_answered`·`wait_closed`·`self_answer`·`invalid_answer`)·`task_id`·`wait_id`, 사유에 따라 `closed`·`answer`·`by` |
+| `-32025` | agent.task_answer · agent.task_await_input | 입력 대기의 답이나 선언을 받지 않았다. `data` 에 `reason`·`task_id`. 답은 `not_waiting`·`already_answered`·`wait_closed`·`self_answer`·`invalid_answer` 와 `wait_id`, 사유에 따라 `closed`·`answer`·`by`. 선언은 `not_running`·`stale_attempt`·`unsupported_kind`·`input_wait_open`(`wait_id`)·`invalid_wait` |
 | `-32023` | agent.* | workflow 실행이 요청을 받지 않았다. `data` 에 `reason`(`job_not_open`·`job_result_frozen`·`workflow_owned`·`workflow_not_finished`·`run_not_found`)·`run_id`·`job_id`·`task_id` |
 | `-32040` | passkey.*, remote.profile.* | 이름으로 찾지 못했다 |
 | `-32041` | remote.profile.* | 이름이 이미 쓰인다 |

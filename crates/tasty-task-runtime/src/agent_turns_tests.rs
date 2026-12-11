@@ -313,3 +313,76 @@ fn awaiting_input_is_recorded_once_per_change() {
     );
     assert_eq!(t.note_awaiting(1, &a, false, 10), Some(None));
 }
+
+/// 입력을 기다리는 동안 턴 기한은 멈춘다. 다음 턴을 열면 기다린 시간만큼 기한이 늦춰진다.
+#[test]
+fn the_turn_deadline_stops_while_an_input_wait_is_open_and_moves_by_the_time_waited() {
+    let turns = AgentTurns::new();
+    let task = "t".to_string();
+    let binding = TurnBinding::new(
+        1,
+        task.clone(),
+        "t#1".into(),
+        "claude".into(),
+        "tok".into(),
+        true,
+    );
+    turns.bind(7, binding).expect("bind");
+    turns.note_declared(1, &task, "1.1", 100);
+
+    // 기한(1000)이 지나도 기다리는 동안에는 끝내지 않는다.
+    let waiting = turns.get(7).unwrap();
+    assert_eq!(
+        decide(&waiting, 7, false, Some("idle"), 5_000, Some(1_000)),
+        TurnPoll::AwaitingAnswer {
+            wait_id: "1.1".into(),
+            turn_ended: false
+        }
+    );
+    // 세션이 끝나면 기다리지 않는다.
+    assert!(matches!(
+        decide(&waiting, 7, false, Some("exited"), 5_000, Some(1_000)),
+        TurnPoll::Failed(_)
+    ));
+
+    // 4900ms 를 기다린 뒤 다음 턴을 연다. 기한은 1000 → 5900 이다.
+    assert!(turns.open_next_turn(1, &task, "next", 5_000));
+    let resumed = turns.get(7).unwrap();
+    assert_eq!(resumed.paused_ms, 4_900);
+    assert!(matches!(
+        decide(&resumed, 7, false, Some("active"), 5_899, Some(1_000)),
+        TurnPoll::Active { .. }
+    ));
+    assert!(matches!(
+        decide(&resumed, 7, false, Some("active"), 5_900, Some(1_000)),
+        TurnPoll::Failed(_)
+    ));
+    // 선언한 대기가 없으면 열 턴이 없다.
+    assert!(!turns.open_next_turn(1, &task, "again", 6_000));
+}
+
+/// 오류로 끝난 턴은 대기가 열려 있어도 회차를 끝낸다.
+#[test]
+fn a_turn_that_ends_in_an_error_ends_the_attempt_even_with_an_open_wait() {
+    let turns = AgentTurns::new();
+    let task = "t".to_string();
+    let binding = TurnBinding::new(
+        1,
+        task.clone(),
+        "t#1".into(),
+        "claude".into(),
+        "tok".into(),
+        true,
+    );
+    turns.bind(7, binding).expect("bind");
+    turns.note_declared(1, &task, "1.1", 100);
+    turns.report(
+        7,
+        "claude",
+        TurnEvent::Ended(TurnEnd::Error("api error".into())),
+    );
+    assert!(matches!(
+        decide(&turns.get(7).unwrap(), 7, false, Some("idle"), 200, None),
+        TurnPoll::Failed(_)
+    ));
+}

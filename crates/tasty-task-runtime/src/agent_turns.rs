@@ -33,8 +33,24 @@ pub struct TurnBinding {
     pub awaiting_since: Option<u64>,
     /// 회차에 세션 연결을 기록했다.
     pub linked: bool,
-    /// 지시에 실어 보낸 회차 토큰. 제출은 이 값을 함께 내야 받는다.
+    /// 지시에 실어 보낸 회차 토큰. 제출과 입력 대기 선언은 이 값을 함께 내야 받는다.
     pub token: String,
+    /// 지금 턴의 표지. 시작 보고의 표지를 이 값과 비교한다. 첫 턴은 회차 토큰과 같고, 입력
+    /// 대기의 답을 받아 여는 턴마다 새 값을 받는다.
+    pub turn_marker: String,
+    /// 이 회차가 선언해 둔 입력 대기. 열려 있는 동안 턴 종료는 완료로 보지 않는다.
+    pub input: Option<DeclaredInput>,
+    /// 입력을 기다린 시간의 합. 턴 기한을 그만큼 늦춘다.
+    pub paused_ms: u64,
+}
+
+/// 회차가 선언한 입력 대기 하나.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeclaredInput {
+    pub wait_id: String,
+    pub declared_at: u64,
+    /// 대기를 선언한 턴이 끝났다. 그 뒤에만 답을 실은 다음 턴을 연다.
+    pub turn_ended: bool,
 }
 
 impl TurnBinding {
@@ -56,7 +72,10 @@ impl TurnBinding {
             submitted: None,
             awaiting_since: None,
             linked: false,
+            turn_marker: token.clone(),
             token,
+            input: None,
+            paused_ms: 0,
         }
     }
 
@@ -204,7 +223,7 @@ impl AgentTurns {
             // 지시를 보내기 전후에 사용자가 시작한 턴은 이 회차의 것이 아니다. 프롬프트의 표지로
             // 가린다. 프롬프트를 받지 못하면 가릴 수 없어 시작 보고를 그대로 받는다.
             TurnEvent::Started(StartPrompt::Seen(marker))
-                if marker.as_deref() != Some(&b.token) =>
+                if marker.as_deref() != Some(&b.turn_marker) =>
             {
                 return ReportOutcome::Ignored(
                     "the started turn is not this attempt's instruction",
@@ -213,6 +232,13 @@ impl AgentTurns {
             TurnEvent::Started(_) => b.armed = true,
             TurnEvent::Ended(_) if !b.armed => {
                 return ReportOutcome::Ignored("the bound turn has not started yet");
+            }
+            // 입력 대기를 선언한 턴의 종료는 회차의 끝이 아니다. 끝났다는 것만 적어 두고, 답이
+            // 오면 러너가 다음 턴을 연다. 오류로 끝난 턴은 회차를 끝낸다.
+            TurnEvent::Ended(TurnEnd::Answer(_)) if b.input.is_some() => {
+                if let Some(input) = b.input.as_mut() {
+                    input.turn_ended = true;
+                }
             }
             TurnEvent::Ended(end) => b.ended = Some(end),
         }
@@ -245,6 +271,10 @@ impl AgentTurns {
         if b.ended.is_some() {
             return Err((SubmissionRejection::TurnEnded, Some(b.attempt.clone())));
         }
+        // 대기를 선언한 턴의 제출이 답을 받은 뒤의 결과와 섞이지 않게 한다.
+        if b.input.is_some() {
+            return Err((SubmissionRejection::InputWaitOpen, Some(b.attempt.clone())));
+        }
         match &b.submitted {
             Some(v) if *v == value => Ok(SubmitOutcome::Duplicate),
             Some(_) => Err((SubmissionRejection::Conflict, Some(b.attempt.clone()))),
@@ -254,6 +284,74 @@ impl AgentTurns {
             }
         }
     }
+
+    /// 회차가 입력 대기를 선언할 수 있는지 본다. 회차·토큰·세션은 제출과 같은 검사이고, 이미
+    /// 제출한 회차는 선언하지 못한다(제출은 마지막 턴에서 한 번만 생긴다).
+    pub fn declare_check(
+        &self,
+        workspace: u32,
+        task: &TaskId,
+        attempt: &str,
+        token: &str,
+        session: Option<u32>,
+    ) -> Result<(), (SubmissionRejection, Option<String>)> {
+        let g = self.lock();
+        let Some((surface, b)) = g.iter().find(|(_, b)| b.is(workspace, task)) else {
+            return Err((SubmissionRejection::NotRunning, None));
+        };
+        let current = || Some(b.attempt.clone());
+        if b.attempt != attempt {
+            return Err((SubmissionRejection::StaleAttempt, current()));
+        }
+        if b.token != token {
+            return Err((SubmissionRejection::WrongToken, current()));
+        }
+        if session.is_some_and(|s| s != *surface) {
+            return Err((SubmissionRejection::NotTheSession, current()));
+        }
+        if b.ended.is_some() {
+            return Err((SubmissionRejection::TurnEnded, current()));
+        }
+        if b.submitted.is_some() {
+            return Err((SubmissionRejection::AlreadySubmitted, current()));
+        }
+        Ok(())
+    }
+
+    /// 저장소가 연 대기를 회차에 적는다. 같은 대기를 다시 적어도 그대로다.
+    pub fn note_declared(&self, workspace: u32, task: &TaskId, wait_id: &str, now_ms: u64) {
+        let mut g = self.lock();
+        let Some(b) = g.values_mut().find(|b| b.is(workspace, task)) else {
+            return;
+        };
+        if b.input.as_ref().is_some_and(|i| i.wait_id == wait_id) {
+            return;
+        }
+        b.input = Some(DeclaredInput {
+            wait_id: wait_id.to_string(),
+            declared_at: now_ms,
+            turn_ended: false,
+        });
+    }
+
+    /// 답을 받은 회차의 다음 턴을 연다. 새 표지를 받고, 시작·종료 표시를 비우고, 기다린 시간을
+    /// 기한에서 뺀다. 제출은 그대로 둔다. 선언한 대기가 없으면 아무것도 하지 않고 `false` 다.
+    pub fn open_next_turn(&self, workspace: u32, task: &TaskId, marker: &str, now_ms: u64) -> bool {
+        let mut g = self.lock();
+        let Some(b) = g.values_mut().find(|b| b.is(workspace, task)) else {
+            return false;
+        };
+        let Some(input) = b.input.take() else {
+            return false;
+        };
+        b.paused_ms = b
+            .paused_ms
+            .saturating_add(now_ms.saturating_sub(input.declared_at));
+        b.armed = false;
+        b.ended = None;
+        b.turn_marker = marker.to_string();
+        true
+    }
 }
 
 /// 한 번의 poll 판단.
@@ -262,6 +360,11 @@ pub enum TurnPoll {
     /// 턴이 진행 중이다. `awaiting_input` 이면 세션이 사용자 입력을 기다린다.
     Active {
         awaiting_input: bool,
+    },
+    /// 회차가 선언한 입력 대기의 답을 기다린다. 턴 기한은 멈춘다.
+    AwaitingAnswer {
+        wait_id: String,
+        turn_ended: bool,
     },
     Done(TaskResult),
     Failed(String),
@@ -322,7 +425,13 @@ pub fn decide(
                         .message(format!("surface {surface} exited before the turn ended")),
                 );
             }
-            if deadline_ms.is_some_and(|d| now_ms >= d) {
+            if let Some(input) = &binding.input {
+                return TurnPoll::AwaitingAnswer {
+                    wait_id: input.wait_id.clone(),
+                    turn_ended: input.turn_ended,
+                };
+            }
+            if deadline_ms.is_some_and(|d| now_ms >= d.saturating_add(binding.paused_ms)) {
                 return TurnPoll::Failed(
                     FailureCode::TimedOut.message("the agent turn did not end before timeout_ms"),
                 );

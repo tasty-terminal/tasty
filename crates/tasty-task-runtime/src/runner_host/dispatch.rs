@@ -194,7 +194,8 @@ impl HostExecutor {
                 cmd.args(args)
                     .env_clear()
                     .envs(child_env::inherited())
-                    .envs(report::report_env(task, ReportSource::Run));
+                    .envs(report::report_env(task, ReportSource::Run))
+                    .envs(report::input_env(task));
                 if let Some(c) = cwd {
                     cmd.current_dir(c);
                 }

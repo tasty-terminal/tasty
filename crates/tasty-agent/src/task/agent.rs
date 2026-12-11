@@ -136,6 +136,30 @@ pub fn attempt_marker_line(attempt_token: &str) -> String {
     format!("Tasty task attempt marker (no action needed): {ATTEMPT_MARKER_PREFIX}{attempt_token}]")
 }
 
+/// 지시에 붙이는 입력 대기 안내. 사람의 답이 필요하면 이 명령으로 묻고 턴을 끝낸다.
+pub fn input_instructions(
+    workspace_id: u32,
+    task_id: &str,
+    attempt_id: &str,
+    token: &str,
+) -> String {
+    format!(
+        "If you need a person's answer before you can finish, ask with:\n  \
+         tasty agent task-await-input --workspace {workspace_id} --id '{task_id}' \
+         --attempt-id '{attempt_id}' --token {token} --prompt '<question>' [--choice KEY[=LABEL]]...\n\
+         Then end your turn without a result. The answer arrives as your next prompt."
+    )
+}
+
+/// 답을 받은 회차의 다음 턴에 보내는 지시의 머리. 답은 JSON 그대로 싣는다.
+pub fn answer_message(wait_id: &str, answer: &serde_json::Value) -> String {
+    let body = serde_json::to_string_pretty(answer).unwrap_or_else(|_| answer.to_string());
+    format!(
+        "Answer to the input you asked for (wait {wait_id}):\n```json\n{body}\n```\n\
+         Continue the task with this answer."
+    )
+}
+
 /// 입력 블록의 머리말. 세션이 지시와 입력을 구별할 수 있게 고정 문구로 둔다.
 pub const INPUT_BLOCK_HEADER: &str = "Task input (JSON):";
 

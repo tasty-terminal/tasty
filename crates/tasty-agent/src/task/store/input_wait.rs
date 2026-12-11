@@ -250,3 +250,186 @@ fn answer_value(
     }
     Ok(value)
 }
+
+/// 실행 중인 task 가 입력 대기를 선언하는 요청.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeclareRequest {
+    /// 선언하는 회차 번호. 지금 회차가 아니면 거절한다.
+    pub attempt: u32,
+    /// run task 가 자식 환경으로 받은 회차 토큰. 있으면 task 레코드의 토큰과 대조한다. agent
+    /// task 의 토큰은 메모리의 턴 표에 있어 호출자가 먼저 대조하고 `None` 을 준다.
+    pub token: Option<String>,
+    pub prompt: String,
+    pub choices: Option<Vec<input_wait::InputChoice>>,
+    pub timeout_ms: Option<u64>,
+}
+
+/// 선언을 받지 않은 이유.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeclareRefusal {
+    /// task 가 Running 이 아니다.
+    NotRunning,
+    /// 선언의 회차·토큰이 지금 회차의 것이 아니다.
+    StaleAttempt,
+    /// 대기를 선언할 수 없는 종류다(agent·run 만 선언한다).
+    UnsupportedKind,
+    /// 같은 회차에 다른 내용의 대기가 이미 열려 있다.
+    InputWaitOpen { wait_id: String },
+    /// 내용이 비었거나 선택지·기한이 틀렸다.
+    Invalid(String),
+}
+
+impl DeclareRefusal {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DeclareRefusal::NotRunning => "not_running",
+            DeclareRefusal::StaleAttempt => "stale_attempt",
+            DeclareRefusal::UnsupportedKind => "unsupported_kind",
+            DeclareRefusal::InputWaitOpen { .. } => "input_wait_open",
+            DeclareRefusal::Invalid(_) => "invalid_wait",
+        }
+    }
+}
+
+/// [`TaskStore::declare_input`] 의 결과.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DeclareOutcome {
+    /// 대기가 열려 있다. `opened` 가 거짓이면 같은 내용의 선언이 이미 열어 둔 대기다.
+    Open {
+        wait_id: String,
+        opened: bool,
+    },
+    Refused(DeclareRefusal),
+}
+
+/// 기다리는 쪽이 읽는 대기의 지금 상태.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WaitStatus {
+    Open,
+    Closed(ClosedWait),
+    /// 열려 있지도 않고 닫힌 기록에도 없다(회차가 바뀌었거나 목록에서 밀려났다).
+    Superseded,
+}
+
+/// `wait_id` 대기의 지금 상태. 열린 대기는 task 가 Running 일 때만 열린 것으로 본다.
+pub fn wait_status(task: &Task, wait_id: &str) -> WaitStatus {
+    let Some(attempt) = &task.attempt else {
+        return WaitStatus::Superseded;
+    };
+    if matches!(task.state, TaskState::Running)
+        && attempt
+            .input_wait
+            .as_ref()
+            .is_some_and(|w| w.wait_id == wait_id)
+    {
+        return WaitStatus::Open;
+    }
+    match attempt
+        .input_waits_closed
+        .iter()
+        .find(|c| c.wait_id == wait_id)
+    {
+        Some(closed) => WaitStatus::Closed(closed.clone()),
+        None => WaitStatus::Superseded,
+    }
+}
+
+impl TaskStore<'_> {
+    /// Running 인 agent·run task 의 지금 회차에 입력 대기를 연다. 같은 내용의 대기가 이미 열려
+    /// 있으면 그 대기를 돌려준다(응답을 받지 못한 선언의 재전송).
+    pub fn declare_input(
+        &mut self,
+        workspace_id: WorkspaceId,
+        id: &TaskId,
+        request: DeclareRequest,
+        now_ms: u64,
+    ) -> Result<DeclareOutcome> {
+        let mut task = self
+            .get(workspace_id, id)?
+            .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
+        let refused = |r: DeclareRefusal| Ok(DeclareOutcome::Refused(r));
+        if !matches!(
+            task.command,
+            TaskCommand::Agent { .. } | TaskCommand::Run { .. }
+        ) || !task.is_typed()
+        {
+            return refused(DeclareRefusal::UnsupportedKind);
+        }
+        if !matches!(task.state, TaskState::Running) {
+            return refused(DeclareRefusal::NotRunning);
+        }
+        let token_ok = match (&request.token, &task.report_token) {
+            (None, _) => true,
+            (Some(given), Some(issued)) => {
+                issued.attempt == request.attempt && issued.token == *given
+            }
+            (Some(_), None) => false,
+        };
+        let Some(attempt) = task
+            .attempt
+            .as_mut()
+            .filter(|a| a.number == request.attempt && token_ok)
+        else {
+            return refused(DeclareRefusal::StaleAttempt);
+        };
+        if request.prompt.trim().is_empty() {
+            return refused(DeclareRefusal::Invalid("the wait needs a prompt".into()));
+        }
+        if request.timeout_ms == Some(0) {
+            return refused(DeclareRefusal::Invalid(
+                "timeout_ms must be greater than 0".into(),
+            ));
+        }
+        if let Some(choices) = &request.choices
+            && let Err(why) = input_wait::check_choices(choices)
+        {
+            return refused(DeclareRefusal::Invalid(why));
+        }
+        if let Some(open) = &attempt.input_wait {
+            let same = open.prompt == request.prompt && open.choices == request.choices;
+            let wait_id = open.wait_id.clone();
+            return if same {
+                Ok(DeclareOutcome::Open {
+                    wait_id,
+                    opened: false,
+                })
+            } else {
+                refused(DeclareRefusal::InputWaitOpen { wait_id })
+            };
+        }
+        let wait_id = input_wait::open(
+            attempt,
+            WaitSource::Declared,
+            request.prompt,
+            request.choices,
+            request.timeout_ms,
+            now_ms,
+        );
+        self.put(&task)?;
+        Ok(DeclareOutcome::Open {
+            wait_id,
+            opened: true,
+        })
+    }
+
+    /// Running 인 task 의 열린 대기를 `reason` 으로 닫는다. 회차는 그대로 둔다. 닫을 대기가
+    /// 없으면 쓰지 않고 `false` 다. 재시작 복원이 턴을 더 귀속할 수 없는 회차를 실패로 정리하기
+    /// 전에 대기에 그 이유를 남기는 데 쓴다.
+    pub fn close_input_wait(
+        &mut self,
+        workspace_id: WorkspaceId,
+        id: &TaskId,
+        reason: WaitClosed,
+        now_ms: u64,
+    ) -> Result<bool> {
+        let Some(mut task) = self.get(workspace_id, id)? else {
+            return Ok(false);
+        };
+        let Some(attempt) = task.attempt.as_mut().filter(|a| a.input_wait.is_some()) else {
+            return Ok(false);
+        };
+        input_wait::close(attempt, reason, None, now_ms);
+        self.put(&task)?;
+        Ok(true)
+    }
+}

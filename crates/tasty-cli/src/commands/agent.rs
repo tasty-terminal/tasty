@@ -352,6 +352,43 @@ pub enum AgentCommands {
         #[arg(long)]
         text: Option<String>,
     },
+    /// Open an input wait from inside a running task and, with `--wait`, block until
+    /// someone answers it. The task runner gives a `run` task the address in
+    /// `TASTY_TASK_INPUT`. With `--wait` the answer is written to standard output as
+    /// JSON and the exit code is 0; if the wait closes without an answer the reason is
+    /// written to standard error and the exit code is 3. An agent task names its
+    /// attempt with `--workspace`, `--id`, `--attempt-id` and `--token` from its
+    /// instruction instead, ends its turn, and gets the answer as its next prompt.
+    TaskAwaitInput {
+        /// Input address (`TASTY_TASK_INPUT` value). Omitted = read it from the environment.
+        #[arg(long, conflicts_with_all = ["workspace_id", "id", "attempt_id", "token"])]
+        address: Option<String>,
+        /// Workspace id of the agent task (agent tasks only).
+        #[arg(long = "workspace", visible_alias = "workspace-id", requires_all = ["id", "attempt_id", "token"])]
+        workspace_id: Option<u32>,
+        /// Agent task id (agent tasks only).
+        #[arg(long, requires_all = ["workspace_id", "attempt_id", "token"])]
+        id: Option<String>,
+        /// Attempt id the instruction named (agent tasks only).
+        #[arg(long, requires_all = ["workspace_id", "id", "token"])]
+        attempt_id: Option<String>,
+        /// Attempt token the instruction named (agent tasks only).
+        #[arg(long, requires_all = ["workspace_id", "id", "attempt_id"])]
+        token: Option<String>,
+        /// What the answerer is asked.
+        #[arg(long)]
+        prompt: String,
+        /// A choice the answer must be one of, as `KEY` or `KEY=LABEL`. Repeat for each choice;
+        /// without any the wait takes a free-form answer.
+        #[arg(long = "choice")]
+        choices: Vec<String>,
+        /// Fail the task with `input_timeout` when no answer arrives within this many milliseconds.
+        #[arg(long)]
+        timeout_ms: Option<u64>,
+        /// Block until the wait closes (`run` tasks; an agent task gets the answer as a prompt).
+        #[arg(long, default_value_t = false, conflicts_with = "id")]
+        wait: bool,
+    },
     /// Delete a task. Rejected by default if other tasks still reference it
     /// (depends_on / on_failure.fallback.task / reduce.inputs) — the
     /// referencing task IDs are returned. `Running` tasks are always

@@ -2259,6 +2259,7 @@ purge_filter_required = "Error: specify --states or --older-than-ms. Deleting ev
 metadata_not_object = "Error: --metadata must be a JSON object to combine with --concurrency-limit"
 metadata_semaphore_conflict = "Error: --metadata already sets 'semaphore' — remove it or drop --concurrency-limit"
 report_address_missing = "Error: no report address. Pass --address, or run this from a process the task runner started (it sets TASTY_TASK_REPORT)."
+input_address_missing = "Error: no input address. Pass --address, or run this from a `run` task the task runner started (it sets TASTY_TASK_INPUT)."
 report_address_invalid = "Error: {}"
 report_usage = """
 Task report: write notes for the task attempt you are running.
@@ -6589,6 +6590,36 @@ help = "Answer JSON, for a wait without choices. Accepts inline JSON or `@path/t
 
 [cli.help._root.agent.task-answer.arg.text]
 help = "Answer as plain text (a JSON string), for a wait without choices"
+
+[cli.help._root.agent.task-await-input]
+about = "Open an input wait from inside a running task and, with `--wait`, block until someone answers it. The task runner gives a `run` task the address in `TASTY_TASK_INPUT`. With `--wait` the answer is written to standard output as JSON and the exit code is 0; if the wait closes without an answer the reason is written to standard error and the exit code is 3. An agent task names its attempt with `--workspace`, `--id`, `--attempt-id` and `--token` from its instruction instead, ends its turn, and gets the answer as its next prompt"
+
+[cli.help._root.agent.task-await-input.arg.address]
+help = "Input address (`TASTY_TASK_INPUT` value). Omitted = read it from the environment"
+
+[cli.help._root.agent.task-await-input.arg.workspace_id]
+help = "Workspace id of the agent task (agent tasks only)"
+
+[cli.help._root.agent.task-await-input.arg.id]
+help = "Agent task id (agent tasks only)"
+
+[cli.help._root.agent.task-await-input.arg.attempt_id]
+help = "Attempt id the instruction named (agent tasks only)"
+
+[cli.help._root.agent.task-await-input.arg.token]
+help = "Attempt token the instruction named (agent tasks only)"
+
+[cli.help._root.agent.task-await-input.arg.prompt]
+help = "What the answerer is asked"
+
+[cli.help._root.agent.task-await-input.arg.choices]
+help = "A choice the answer must be one of, as `KEY` or `KEY=LABEL`. Repeat for each choice; without any the wait takes a free-form answer"
+
+[cli.help._root.agent.task-await-input.arg.timeout_ms]
+help = "Fail the task with `input_timeout` when no answer arrives within this many milliseconds"
+
+[cli.help._root.agent.task-await-input.arg.wait]
+help = "Block until the wait closes (`run` tasks; an agent task gets the answer as a prompt)"
 
 [cli.help._root.agent.task-delete]
 about = "Delete a task. Rejected by default if other tasks still reference it (depends_on / on_failure.fallback.task / reduce.inputs) — the referencing task IDs are returned. `Running` tasks are always rejected regardless of `--cascade`/`--force` (cancel first)"

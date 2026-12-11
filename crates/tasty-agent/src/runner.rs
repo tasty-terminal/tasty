@@ -92,7 +92,7 @@ pub enum DispatchHandle {
     /// human_input task 의 답 대기. 프로세스가 없고, 대기의 정본은 task 레코드의 회차 대기
     /// 필드다(Running 전이와 같은 쓰기로 열린다). 루프가 직접 다루며 executor 의 poll 을 부르지
     /// 않는다: 답 쓰기가 task 를 직접 종결하고, 기한이 지나면 루프가 `input_timeout` 실패를
-    /// 보고한다. `wait_id`·`deadline_ms` 는 dispatch 시점의 예상값이고 판정에는 레코드를 쓴다.
+    /// 보고한다(열린 대기의 기한은 handle 종류와 무관하게 루프가 본다). `wait_id`·`deadline_ms` 는 dispatch 시점의 예상값이고 판정에는 레코드를 쓴다.
     AwaitAnswer {
         wait_id: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -408,7 +408,16 @@ impl<E: TaskExecutor> RunnerLoop<E> {
                 Some(c) => c.clone(),
                 None => {
                     let attempt = task.attempt.as_ref().map(|a| a.id.clone());
+                    let expired_wait = task
+                        .attempt
+                        .as_ref()
+                        .and_then(|a| a.input_wait.as_ref())
+                        .filter(|w| crate::task::input_wait::input_wait_expired(w, now_ms))
+                        .map(crate::task::timeout_message);
                     let outcome = match &handle {
+                        // 열린 입력 대기의 기한이 지났으면 어느 종류든 회차를 끝낸다. 완료 쓰기가
+                        // 같은 판정으로 대기를 input_timeout 으로 닫는다.
+                        _ if let Some(message) = expired_wait => PollOutcome::Failed(message),
                         DispatchHandle::PostprocessPending { run, not_before_ms } => {
                             if now_ms >= *not_before_ms {
                                 self.start_postprocess(task, *run);
@@ -418,18 +427,7 @@ impl<E: TaskExecutor> RunnerLoop<E> {
                         DispatchHandle::PostprocessResolved(report) => {
                             PollOutcome::Postprocessed(report.clone())
                         }
-                        DispatchHandle::AwaitAnswer { .. } => {
-                            match task.attempt.as_ref().and_then(|a| a.input_wait.as_ref()) {
-                                Some(wait)
-                                    if crate::task::input_wait::input_wait_expired(
-                                        wait, now_ms,
-                                    ) =>
-                                {
-                                    PollOutcome::Failed(crate::task::timeout_message(wait))
-                                }
-                                _ => PollOutcome::Active,
-                            }
-                        }
+                        DispatchHandle::AwaitAnswer { .. } => PollOutcome::Active,
                         _ => self.executor.poll_task(&task.id, &handle),
                     };
                     match outcome {

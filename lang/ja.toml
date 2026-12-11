@@ -2195,6 +2195,7 @@ purge_filter_required = "エラー: --states または --older-than-ms を指定
 metadata_not_object = "エラー: --concurrency-limit と併用するには --metadata は JSON オブジェクトである必要があります"
 metadata_semaphore_conflict = "エラー: --metadata に既に 'semaphore' が設定されています — 削除するか --concurrency-limit を外してください"
 report_address_missing = "エラー: report アドレスがありません。--address を指定するか、タスクランナーが起動したプロセス (TASTY_TASK_REPORT があります) から実行してください。"
+input_address_missing = "エラー: 入力待ちのアドレスがありません。--address を指定するか、タスクランナーが起動した `run` タスク (TASTY_TASK_INPUT があります) から実行してください。"
 report_address_invalid = "エラー: {}"
 report_usage = """
 タスク report: 実行中のタスク試行に記録を残します。
@@ -6501,6 +6502,36 @@ help = "回答 JSON。選択肢のない待ちに使います。インライン 
 
 [cli.help._root.agent.task-answer.arg.text]
 help = "プレーンテキストの回答（JSON 文字列）。選択肢のない待ちに使います"
+
+[cli.help._root.agent.task-await-input]
+about = "実行中のタスクの中から入力待ちを開き、`--wait` なら誰かが回答するまで待ちます。タスクランナーは `run` タスクにアドレスを `TASTY_TASK_INPUT` で渡します。`--wait` では回答を標準出力に JSON で書き、終了コードは 0 です。待ちが回答なしで閉じた場合は理由を標準エラーに書き、終了コードは 3 です。agent タスクはアドレスの代わりに指示に書かれた `--workspace`・`--id`・`--attempt-id`・`--token` で試行を指し、ターンを終えたあと回答を次のプロンプトとして受け取ります"
+
+[cli.help._root.agent.task-await-input.arg.address]
+help = "入力待ちのアドレス（`TASTY_TASK_INPUT` の値）。省略すると環境から読みます"
+
+[cli.help._root.agent.task-await-input.arg.workspace_id]
+help = "agent タスクのワークスペース id（agent タスク専用）"
+
+[cli.help._root.agent.task-await-input.arg.id]
+help = "agent タスク ID（agent タスク専用）"
+
+[cli.help._root.agent.task-await-input.arg.attempt_id]
+help = "指示に書かれた試行 ID（agent タスク専用）"
+
+[cli.help._root.agent.task-await-input.arg.token]
+help = "指示に書かれた試行トークン（agent タスク専用）"
+
+[cli.help._root.agent.task-await-input.arg.prompt]
+help = "回答する側に尋ねる内容"
+
+[cli.help._root.agent.task-await-input.arg.choices]
+help = "回答になりうる選択肢。`KEY` または `KEY=LABEL`。選択肢ごとに繰り返します。一つもなければ自由形式の回答を受け取ります"
+
+[cli.help._root.agent.task-await-input.arg.timeout_ms]
+help = "この時間（ms）内に回答がなければタスクを `input_timeout` で失敗させます"
+
+[cli.help._root.agent.task-await-input.arg.wait]
+help = "待ちが閉じるまで待ちます（`run` タスク用。agent タスクは回答をプロンプトで受け取ります）"
 
 [cli.help._root.agent.task-delete]
 about = "タスクを削除します。depends_on / on_failure.fallback.task / reduce.inputs から参照されていれば既定では拒否し、参照元のタスク ID を返します。`Running` のタスクは `--cascade` や `--force` があっても削除できません。先にキャンセルしてください。"

@@ -2208,6 +2208,7 @@ purge_filter_required = "错误：指定 --states 或 --older-than-ms。不允�
 metadata_not_object = "错误：与 --concurrency-limit 一起使用时，--metadata 必须为 JSON 对象"
 metadata_semaphore_conflict = "错误：--metadata 已设置 'semaphore'，移除该项或去掉 --concurrency-limit"
 report_address_missing = "错误：缺少报告地址。传入 --address，或从任务运行器启动的进程中运行（该进程设置了 TASTY_TASK_REPORT）。"
+input_address_missing = "错误：缺少输入等待地址。传入 --address，或从任务运行器启动的 `run` 任务中运行（该任务设置了 TASTY_TASK_INPUT）。"
 report_address_invalid = "错误：{}"
 report_usage = """
 任务报告：为正在执行的任务尝试写入记录。
@@ -6731,6 +6732,36 @@ help = "回答 JSON，用于没有选项的等待。接受内联 JSON 或 `@path
 
 [cli.help._root.agent.task-answer.arg.text]
 help = "纯文本回答（JSON 字符串），用于没有选项的等待"
+
+[cli.help._root.agent.task-await-input]
+about = "在运行中的任务内打开一个输入等待；使用 `--wait` 时会阻塞到有人回答为止。任务运行器通过 `TASTY_TASK_INPUT` 把地址交给 `run` 任务。使用 `--wait` 时，回答以 JSON 写到标准输出，退出码为 0；如果等待在没有回答的情况下关闭，原因写到标准错误，退出码为 3。智能体任务不用地址，而是用指令中的 `--workspace`、`--id`、`--attempt-id` 和 `--token` 指明尝试，结束回合后把回答作为下一条提示收到"
+
+[cli.help._root.agent.task-await-input.arg.address]
+help = "输入等待地址（`TASTY_TASK_INPUT` 的值）。省略时从环境读取"
+
+[cli.help._root.agent.task-await-input.arg.workspace_id]
+help = "智能体任务的工作区 ID（仅智能体任务）"
+
+[cli.help._root.agent.task-await-input.arg.id]
+help = "智能体任务 ID（仅智能体任务）"
+
+[cli.help._root.agent.task-await-input.arg.attempt_id]
+help = "指令中指定的尝试 ID（仅智能体任务）"
+
+[cli.help._root.agent.task-await-input.arg.token]
+help = "指令中指定的尝试令牌（仅智能体任务）"
+
+[cli.help._root.agent.task-await-input.arg.prompt]
+help = "向回答者提出的问题"
+
+[cli.help._root.agent.task-await-input.arg.choices]
+help = "回答必须是其中之一的选项，写作 `KEY` 或 `KEY=LABEL`。每个选项重复一次；没有选项时等待接受自由形式的回答"
+
+[cli.help._root.agent.task-await-input.arg.timeout_ms]
+help = "在这么多毫秒内没有回答时，让任务以 `input_timeout` 失败"
+
+[cli.help._root.agent.task-await-input.arg.wait]
+help = "阻塞到等待关闭（用于 `run` 任务；智能体任务把回答作为提示收到）"
 
 [cli.help._root.agent.task-delete]
 about = "删除任务。若其他任务仍引用此任务（depends_on / on_failure.fallback.task / reduce.inputs），默认拒绝删除，并返回引用它的任务 ID。无论是否指定 `--cascade`/`--force`，均拒绝删除 `Running` 任务（先取消）"

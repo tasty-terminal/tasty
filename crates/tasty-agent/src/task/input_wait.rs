@@ -268,3 +268,42 @@ fn shell_word(s: &str) -> String {
         format!("'{}'", s.replace('\'', "'\\''"))
     }
 }
+
+/// run task 의 자식이 입력 대기를 선언할 주소를 받는 환경 변수.
+pub const INPUT_ENV: &str = "TASTY_TASK_INPUT";
+
+/// 선언이 찾아갈 회차. [`INPUT_ENV`] 값의 형식은 `<workspace>/<회차>/<토큰>/<task id>` 다. report
+/// 주소와 형식이 달라 서로의 자리에 넣으면 해석되지 않는다. task id 를 맨 뒤에 두어 그 안의
+/// 문자와 구분자가 섞이지 않게 한다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputAddress {
+    pub workspace_id: u32,
+    pub task_id: super::TaskId,
+    pub attempt: u32,
+    pub token: String,
+}
+
+impl InputAddress {
+    pub fn to_env_value(&self) -> String {
+        format!(
+            "{}/{}/{}/{}",
+            self.workspace_id, self.attempt, self.token, self.task_id
+        )
+    }
+
+    pub fn parse(value: &str) -> Result<Self, String> {
+        let bad = || format!("{INPUT_ENV} value is not <workspace>/<attempt>/<token>/<task id>");
+        let mut parts = value.trim().splitn(4, '/');
+        let mut next = || parts.next().filter(|s| !s.is_empty()).ok_or_else(bad);
+        let workspace_id = next()?.parse().map_err(|_| bad())?;
+        let attempt = next()?.parse().map_err(|_| bad())?;
+        let token = next()?.to_string();
+        let task_id = next()?.to_string();
+        Ok(Self {
+            workspace_id,
+            task_id,
+            attempt,
+            token,
+        })
+    }
+}

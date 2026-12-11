@@ -2195,6 +2195,7 @@ purge_filter_required = "오류: --states 또는 --older-than-ms를 지정하세
 metadata_not_object = "오류: --concurrency-limit과 함께 쓰려면 --metadata가 JSON 객체여야 합니다"
 metadata_semaphore_conflict = "오류: --metadata에 이미 'semaphore'가 있습니다. 이를 지우거나 --concurrency-limit을 빼세요"
 report_address_missing = "오류: report 주소가 없습니다. --address를 주거나 작업 러너가 띄운 프로세스(TASTY_TASK_REPORT가 있음)에서 실행하세요."
+input_address_missing = "오류: 입력 대기 주소가 없습니다. --address를 주거나 작업 러너가 띄운 `run` 작업(TASTY_TASK_INPUT이 있음)에서 실행하세요."
 report_address_invalid = "오류: {}"
 report_usage = """
 작업 report: 실행 중인 작업 회차에 기록을 남깁니다.
@@ -6501,6 +6502,36 @@ help = "답 JSON. 선택지가 없는 대기에 씁니다. 인라인 JSON 또는
 
 [cli.help._root.agent.task-answer.arg.text]
 help = "일반 텍스트 답(JSON 문자열). 선택지가 없는 대기에 씁니다"
+
+[cli.help._root.agent.task-await-input]
+about = "실행 중인 작업 안에서 입력 대기를 열고, `--wait` 이면 누가 답할 때까지 기다립니다. 작업 러너는 `run` 작업에 주소를 `TASTY_TASK_INPUT` 으로 줍니다. `--wait` 이면 답을 표준 출력에 JSON 으로 쓰고 종료 코드는 0 입니다. 대기가 답 없이 닫히면 이유를 표준 오류에 쓰고 종료 코드는 3 입니다. agent 작업은 주소 대신 지시에 적힌 `--workspace`·`--id`·`--attempt-id`·`--token` 으로 회차를 가리키고, 턴을 끝낸 뒤 답을 다음 프롬프트로 받습니다"
+
+[cli.help._root.agent.task-await-input.arg.address]
+help = "입력 대기 주소(`TASTY_TASK_INPUT` 값). 생략하면 환경에서 읽습니다"
+
+[cli.help._root.agent.task-await-input.arg.workspace_id]
+help = "agent 작업의 워크스페이스 id (agent 작업 전용)"
+
+[cli.help._root.agent.task-await-input.arg.id]
+help = "agent 작업 ID (agent 작업 전용)"
+
+[cli.help._root.agent.task-await-input.arg.attempt_id]
+help = "지시에 적힌 회차 ID (agent 작업 전용)"
+
+[cli.help._root.agent.task-await-input.arg.token]
+help = "지시에 적힌 회차 토큰 (agent 작업 전용)"
+
+[cli.help._root.agent.task-await-input.arg.prompt]
+help = "답하는 쪽에 묻는 내용"
+
+[cli.help._root.agent.task-await-input.arg.choices]
+help = "답이 될 수 있는 선택지. `KEY` 또는 `KEY=LABEL`. 선택지마다 반복합니다. 하나도 없으면 자유 형식 답을 받습니다"
+
+[cli.help._root.agent.task-await-input.arg.timeout_ms]
+help = "이 시간(ms) 안에 답이 없으면 작업을 `input_timeout` 으로 실패시킵니다"
+
+[cli.help._root.agent.task-await-input.arg.wait]
+help = "대기가 닫힐 때까지 기다립니다(`run` 작업용. agent 작업은 답을 프롬프트로 받습니다)"
 
 [cli.help._root.agent.task-delete]
 about = "작업을 삭제합니다. depends_on / on_failure.fallback.task / reduce.inputs에서 참조 중이면 기본적으로 거절하고 참조하는 작업 ID를 반환합니다. `Running` 작업은 `--cascade`나 `--force`가 있어도 삭제할 수 없습니다. 먼저 취소하세요."

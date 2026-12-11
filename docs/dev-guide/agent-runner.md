@@ -153,7 +153,7 @@ v1 task 는 회차 id 가 없어 상태만 본다. 시작 뒤 handle 저장이 �
 - 지우는 것 1 — 바깥 제품 세션의 표지·비밀. 남기면 자식이 부르는 에이전트가 자신을 바깥 세션의 자식으로 오인하고 세션 비밀이 무관한 프로세스로 샌다. 터미널 셸에서도 지우는 판정(`tasty_utils::process::is_stripped_inherited_env`)이다: 본체가 정하는 `CMUX_*`, 설치·활성 플러그인이 매니페스트 `contributes.strip_inherited_env` 로 선언한 변수(번들 Claude 플러그인의 `CLAUDECODE`·`CLAUDE_CODE_SESSION_ID`·`CLAUDE_PLUGIN_OPTION_*`·Claude 값의 `AI_AGENT` 등, 번들 Codex 플러그인의 `CODEX_THREAD_ID`). 플러그인을 비활성화·제거하면 그 선언은 적용되지 않는다([플러그인 제작 가이드](plugin-development.md#상속-환경변수-제거-contributesstrip_inherited_env)).
 - 지우는 것 2 — 바깥 Tasty 인스턴스의 신원: `TASTY_SESSION_TOKEN`·`TASTY_SURFACE_ID`·`TASTY_PARENT_HOME`·`TASTY_AGENT_ID`. 이 Tasty 를 다른 Tasty 의 터미널에서 띄웠으면 이 값들은 그 인스턴스의 surface·세션 토큰·완료 알림 경로를 가리킨다. 터미널 셸은 `TASTY_SURFACE_ID`·`TASTY_PARENT_HOME` 을 자기 값으로 덮어쓰지만 runner 의 자식에는 덮어쓸 surface 가 없어 지운다. 그래서 자식이 부른 `tasty` 는 다른 인스턴스의 신원으로 요청하지 않는다. 목록은 터미널 셸·훅과 같은 `tasty_utils::process::OUTER_IDENTITY_ENV` 이고, 판정은 훅 실행과 같은 `is_child_stripped_env` 다.
 - 그대로 넘기는 것: 그 밖의 `TASTY_*`(예: `TASTY_HOME`, 부팅 때 정한 `TASTY_LOCALE`)와 `CLAUDE_CODE_OAUTH_TOKEN`·`ANTHROPIC_API_KEY` 같은 사용자 설정·인증. `TASTY_HOME` 이 남으므로 자식이 부른 `tasty` 는 이 인스턴스에 닿는다.
-- Tasty 가 더하는 task 별 변수는 v2 task 의 report 주소 `TASTY_TASK_REPORT` 하나다(아래 §workflow report). v1 task 와 `agent.task_reduce` 의 custom 셸에는 넣지 않는다. task 에는 자기 surface 가 없다. 터미널 셸과 달리 `TASTY_PARENT_HOME` 도 이 인스턴스의 값으로 넣지 않는다: 작업의 자식은 터미널 surface 가 아니고, 자식이 띄운 에이전트의 완료 알림은 그 알림을 기다리는 호출자의 것이다.
+- Tasty 가 더하는 task 별 변수는 v2 task 의 report 주소 `TASTY_TASK_REPORT`(아래 §workflow report)와 v2 `run` task 의 입력 대기 주소 `TASTY_TASK_INPUT`(아래 §입력 대기) 둘이다. v1 task 와 `agent.task_reduce` 의 custom 셸에는 넣지 않는다. task 에는 자기 surface 가 없다. 터미널 셸과 달리 `TASTY_PARENT_HOME` 도 이 인스턴스의 값으로 넣지 않는다: 작업의 자식은 터미널 surface 가 아니고, 자식이 띄운 에이전트의 완료 알림은 그 알림을 기다리는 호출자의 것이다.
 
 ### `Run` 결과를 reduce 하기 — `--extract-path`
 
@@ -1276,7 +1276,27 @@ workflow 요약(`agent.workflow_list`·`agent.workflow_get`)의 `state_counts.no
 - 닫는 쓰기: task 가 Running 을 떠나는 쓰기(`set_state`·`complete`)가 열린 대기를 닫는다. 취소는 `cancelled`, 그 밖의 종결은 기한이 지났으면 `input_timeout`, 아니면 `attempt_ended` 다. 답·취소·기한 초과는 같은 대기 필드를 닫는 쓰기라 writer 순서로 하나만 이긴다.
 - 재시작: 대기는 task 레코드에 있어 재시작을 넘는다. 저장 handle `AwaitAnswer` 는 Running 인 task 면 그대로 복원하고, 러너의 첫 tick 이 레코드의 기한으로 판정한다.
 - 표시: `task_get`·`task_list` 의 task 와 `workflow_get`(json)의 노드는 기다리는 동안 `awaiting_input` 을 싣는다. 대기 필드에서 읽은 것은 `{source, prompt, since, wait_id, choices?, deadline_ms?, deadline_passed?, answer_command}` 이고, `answer_command` 는 바로 붙여 쓸 `tasty agent task-answer …` 한 줄이다(답 자리는 `--choice <key1|key2>` 나 `--text <answer>` 로 남긴다). agent 세션이 입력을 기다리는 경우(§agent task)는 `{source: "provider", since}` 이고 답은 사람이 그 세션에 직접 넣는다. 두 경우 모두 `phase` 는 `awaiting_input` 이고 요약의 `state_counts.awaiting_input` 에 센다. CLI `task-get` 은 내용·선택지·기한·답할 명령을 줄로 풀어 쓴다.
-- 화면: workflow 그래프 화면은 `human_input` 대기를 아직 따로 그리지 않는다(실행 중으로 보인다).
+- 화면: workflow 그래프 화면은 대기 필드의 대기(`node`·`declared`)를 아직 따로 그리지 않는다(실행 중으로 보인다).
+
+실행 중인 `run`·`agent` task 는 자기 회차에 대기를 선언할 수 있다(`source: declared`). 같은 task·같은 회차가 답을 받아 이어 간다. 아래는 `run`, 그 뒤가 `agent` 다.
+
+- 주소: 러너는 v2 `run` task 의 자식 환경에 `TASTY_TASK_INPUT=<workspace>/<회차>/<토큰>/<task id>` 를 준다. 토큰은 그 회차의 report 토큰과 같은 값이지만 주소 형식이 달라 `TASTY_TASK_REPORT` 값을 이 자리에 넣으면 회차 검사에서 거절된다. 회차가 끝나면 받지 않는다.
+- 선언: `agent.task_await_input {address, prompt, choices?, timeout_ms?}`(CLI `tasty agent task-await-input --prompt <내용> [--choice KEY[=LABEL]]… [--timeout-ms N] [--wait]`, 주소는 `--address` 나 환경에서 읽는다). 응답은 `workspace_id`·`id`·`wait_id`·`opened` 다. 같은 내용(prompt·choices)의 대기가 이미 열려 있으면 그 대기를 `opened: false` 로 돌려주므로, 응답을 받지 못한 선언은 그대로 다시 보낸다. 거절은 `-32025` 와 `error.data.reason`: `not_running`, `stale_attempt`(주소의 회차·토큰이 지금 회차의 것이 아니다), `unsupported_kind`(custom·reduce·wait_barrier·human_input), `input_wait_open`(다른 내용의 대기가 열려 있다. `data.wait_id`), `invalid_wait`(빈 prompt, 틀린 선택지, `timeout_ms` 0).
+- 답: human_input 과 같은 `agent.task_answer` 다. 답은 타입 검사 없이 그대로 기록하고(선택지가 있으면 `{choice, comment?}`) 대기만 닫는다. task 는 Running 으로 남고 상태 전이가 없다.
+- 기다림: `agent.task_input_state {workspace_id, id, wait_id}` 가 대기의 지금 상태를 돌려준다. `status` 는 `open`(기한이 있으면 `deadline_ms`·`deadline_passed`), `closed`(`closed` 에 이유, 답으로 닫혔으면 `answer`·`by`), `superseded`(열려 있지도 않고 닫힌 기록에도 없다. 회차가 바뀌었거나 16개 목록에서 밀려났다)다. CLI `--wait` 는 선언한 뒤 이 메서드를 0.5초마다 읽는다. 읽기는 writer 순서의 지금 레코드라 선언 직후 이미 닫힌 대기도 첫 읽기에서 끝나고, 닫힌 대기는 회차의 닫힌 목록에 남아 다음 선언 뒤에도 옛 wait id 로 읽힌다. 답이면 답을 표준 출력에 한 줄 JSON 으로 쓰고 0 으로, 답 없이 닫혔거나 `superseded` 면 이유를 표준 오류에 쓰고 3 으로 끝난다. CLI 의 연결이 끊기면 기다림만 끝나고 대기는 남는다.
+- 기한: 선언의 `timeout_ms` 가 지나면 human_input 과 같은 규칙으로 닫힌다. 러너의 tick 이나 늦은 답이 task 를 `input_timeout` 으로 실패시키고, 러너가 그 task 의 프로세스를 끝낸다. 취소·회차 종결도 열린 대기를 닫는다.
+- 재시작: `run` 은 기존 복구 규칙을 따른다. 프로세스가 살아 있으면 대기는 열린 채 남아 답을 받는다.
+- 선언한 회차의 세션이 자기 대기에 답하면 `self_answer` 로 거절한다(회차가 agent 세션에 묶여 있고 답하는 쪽이 그 세션의 토큰일 때).
+
+`agent` task 는 주소 대신 지시에 실린 회차 id·토큰으로 선언한다. 지시 끝(회차 표지 앞)에 그 명령이 한 번 실린다.
+
+- 선언: `agent.task_await_input {workspace_id, id, attempt_id, token, prompt, choices?, timeout_ms?}`(CLI `tasty agent task-await-input --workspace N --id <task> --attempt-id <회차> --token <토큰> --prompt <내용> …`, `--wait` 은 쓰지 않는다). 회차·토큰·세션 검사는 `task_submit_result` 와 같고 같은 코드(`-32018`)로 거절한다: `not_running`·`stale_attempt`·`wrong_token`·`not_the_session`·`turn_ended`, 그리고 이미 결과를 제출한 회차의 `already_submitted`. 토큰은 메모리의 턴 표에 있어 저장소에 쓰기 전에 대조한다. 대기 내용의 거절(`input_wait_open`·`invalid_wait`)은 `run` 과 같은 `-32025` 다.
+- 제출 규칙: 대기를 쓰는 회차의 제출은 마지막 턴에서 한 번만 생긴다. 대기가 열려 있는 동안의 `task_submit_result` 는 `input_wait_open` 으로 거절한다(먼저 낸 값이 답을 받은 뒤의 결과와 섞이지 않게).
+- 턴: 선언한 대기가 있는 동안 받은 정상 턴 종료는 회차의 끝으로 보지 않고 "선언한 턴이 끝났다"로만 적는다. 오류로 끝난 턴과 세션 종료는 지금처럼 회차를 끝낸다. 러너는 poll 마다 task 레코드의 그 대기를 읽고, 답으로 닫혔고 · 선언한 턴의 종료를 봤고 · 세션이 idle 이면 다음 턴을 연다. 답이 그 종료보다 먼저 와도 종료를 본 뒤에 연다.
+- 다음 턴 열기: 한 번의 턴 표 갱신으로 시작·종료 표시를 비우고 지금 턴 표지를 새 값으로 바꾼 뒤, 답(JSON)과 새 표지 줄을 실은 지시를 `<provider>.tell` 로 보낸다. 제출 값은 건드리지 않는다. 표지는 회차 토큰과 같은 생성기·같은 길이의 영숫자다(공식 플러그인의 파서는 영숫자 토큰만 받는다). 턴 표는 회차 토큰과 지금 턴 표지를 따로 든다: 제출·선언의 자격은 회차 토큰으로, 턴 시작 판정은 지금 턴 표지로 한다. 첫 턴은 두 값이 같다.
+- 늦거나 중복된 종료: 종료 보고에는 표지가 없어 본체가 가를 수 있는 것은 도착 순서뿐이다. 새 턴의 시작 보고 전에 온 종료는 버리고(`the bound turn has not started yet`), 새 턴의 종료가 기록된 뒤에 온 종료도 버린다(`already ended`). 새 턴의 시작과 종료 사이에 온 앞 턴의 중복 종료는 새 턴의 종료와 구별할 수 없어 새 턴의 첫 종료로 저장된다(알려진 한계. provider 가 한 턴의 종료를 두 번 보내고 두 번째가 새 시작보다 늦게 도착할 때만 생긴다).
+- 기한: 선언에 `timeout_ms` 를 줄 수 있고 지나면 `input_timeout` 이다. 기다리는 동안 agent 턴 기한(command 의 `timeout_ms`)은 멈추고, 다음 턴을 열 때 기다린 시간만큼 늦춘다.
+- 재시작: 턴 표는 영속하지 않아 지금처럼 회차를 `agent_unavailable` 로 실패시킨다. 열려 있던 선언 대기는 그 전에 `host_restart` 로 닫아 남긴다.
 
 ### v2 reduce
 

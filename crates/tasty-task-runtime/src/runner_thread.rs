@@ -711,13 +711,30 @@ fn classify_persisted_handle(
         ),
         // 턴 표는 영속하지 않는다. 재시작 사이에 끝난 턴의 답변을 이 회차에 귀속할 수 없다.
         // 세션은 그대로 두고 회차만 실패로 정리한다.
-        DispatchHandle::AgentTurn { surface_id, .. } => HandleClassification::Dead(
-            task_id,
-            attempt,
-            tasty_agent::task::FailureCode::AgentUnavailable.message(format!(
-                "host restart: the turn on surface {surface_id} can no longer be attributed to this attempt"
-            )),
-        ),
+        DispatchHandle::AgentTurn { surface_id, .. } => {
+            // 선언해 둔 입력 대기는 재시작으로 닫혔다고 남긴다. 회차는 아래에서 실패로 정리한다.
+            let seq = ctx.agent_seq.clone();
+            let id = task_id.clone();
+            let closed = ctx.with_memory(move |mem| {
+                tasty_agent::TaskStore::new(mem, tasty_memory::HOST_OWNER, seq.as_ref())
+                    .close_input_wait(
+                        workspace_id,
+                        &id,
+                        tasty_agent::task::input_wait::WaitClosed::HostRestart,
+                        now,
+                    )
+            });
+            if let Err(e) = closed {
+                tracing::warn!("agent task {task_id}: close the input wait on restart: {e}");
+            }
+            HandleClassification::Dead(
+                task_id,
+                attempt,
+                tasty_agent::task::FailureCode::AgentUnavailable.message(format!(
+                    "host restart: the turn on surface {surface_id} can no longer be attributed to this attempt"
+                )),
+            )
+        }
     }
 }
 
@@ -2225,6 +2242,10 @@ mod reload_shrink_tests;
 #[cfg(test)]
 #[path = "runner_thread/restored_await_external_tests.rs"]
 mod restored_await_external_tests;
+
+#[cfg(test)]
+#[path = "runner_thread/input_wait_reload_tests.rs"]
+mod input_wait_reload_tests;
 
 #[cfg(all(test, unix))]
 #[path = "runner_thread/post_spawn_tests.rs"]

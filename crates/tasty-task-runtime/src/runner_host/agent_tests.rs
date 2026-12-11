@@ -622,3 +622,323 @@ mod tell;
 
 #[path = "agent_spawn_tests.rs"]
 mod spawn;
+
+// ── 선언한 입력 대기 ─────────────────────────────────────────────────────────
+
+/// IPC 핸들러처럼 회차의 입력 대기를 선언한다: 턴 표로 회차·토큰을 보고, 저장소에 대기를 열고,
+/// 턴 표에 적는다. 연 wait id 를 돌려준다.
+fn declare_wait(ctx: &RunnerContext, task: &Task, surface: u32, prompt: &str) -> String {
+    use tasty_agent::task::{DeclareOutcome, DeclareRequest};
+    let binding = ctx.agent_turns.get(surface).expect("bound");
+    ctx.agent_turns
+        .declare_check(1, &task.id, &binding.attempt, &binding.token, Some(surface))
+        .expect("declare check");
+    let seq = ctx.agent_seq.clone();
+    let request = DeclareRequest {
+        attempt: 1,
+        token: None,
+        prompt: prompt.into(),
+        choices: None,
+        timeout_ms: None,
+    };
+    let outcome = ctx.with_store(|mem| {
+        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+            .declare_input(1, &task.id, request, 5)
+            .expect("declare")
+    });
+    let DeclareOutcome::Open { wait_id, .. } = outcome else {
+        panic!("the wait was refused: {outcome:?}");
+    };
+    ctx.agent_turns.note_declared(1, &task.id, &wait_id, 5);
+    wait_id
+}
+
+fn answer_wait(ctx: &RunnerContext, task: &Task, wait_id: &str, answer: Value) {
+    use tasty_agent::task::input_wait::Responder;
+    use tasty_agent::task::{AnswerOutcome, AnswerRequest, InputAnswer};
+    let seq = ctx.agent_seq.clone();
+    let request = AnswerRequest {
+        wait_id: wait_id.into(),
+        answer: InputAnswer {
+            answer: Some(answer),
+            ..Default::default()
+        },
+        by: Responder::User,
+        caller_surface: None,
+    };
+    let outcome = ctx.with_store(|mem| {
+        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+            .answer_input(1, &task.id, request, 6)
+            .expect("answer")
+    });
+    assert!(
+        matches!(outcome, AnswerOutcome::Accepted { .. }),
+        "{outcome:?}"
+    );
+}
+
+fn end(ctx: &RunnerContext, surface: u32, answer: &str) -> crate::agent_turns::ReportOutcome {
+    ctx.agent_turns.report(
+        surface,
+        "claude",
+        TurnEvent::Ended(TurnEnd::Answer(Some(answer.into()))),
+    )
+}
+
+/// 지시를 보내고 그 턴이 시작된 회차. 기존 세션 7 을 쓴다.
+fn told(
+    ctx: &RunnerContext,
+    c: TaskContract,
+) -> (FakeProvider, HostExecutor, Task, DispatchHandle) {
+    let fake = FakeProvider::install(ctx, "idle");
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = create(ctx, existing(), c);
+    let h = dispatch(&mut exec, ctx, &task);
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    ctx.agent_turns.report(7, "claude", ours(ctx, 7));
+    (fake, exec, task, h)
+}
+
+/// 대기를 선언한 턴이 끝나도 회차는 끝나지 않는다. 답이 먼저 와도 그 턴의 종료를 본 뒤에만 새
+/// 표지의 다음 턴을 열고, 그 턴의 결과로 같은 회차가 끝난다.
+#[test]
+fn a_declared_wait_resumes_the_same_attempt_with_the_answer_in_a_new_turn() {
+    let (_td, ctx) = fresh_ctx();
+    let (fake, mut exec, task, h) = told(&ctx, v2());
+    let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
+    assert_eq!(wait_id, "1.1");
+    fake.set("active");
+
+    // 답이 선언한 턴의 종료보다 먼저 왔다. tell 을 미룬다.
+    answer_wait(&ctx, &task, &wait_id, json!("main"));
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    assert_eq!(
+        fake.sent(".tell").len(),
+        1,
+        "told before the declaring turn ended"
+    );
+
+    // 그 턴이 끝났다. 회차의 끝이 아니다.
+    end(&ctx, 7, "I asked and will wait");
+    assert!(ctx.agent_turns.get(7).unwrap().ended.is_none());
+    // 세션이 아직 바쁘면 보내지 않는다.
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    assert_eq!(fake.sent(".tell").len(), 1);
+
+    fake.set("idle");
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    assert_eq!(fake.sent(".tell").len(), 2);
+    // 한 번만 보낸다.
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    assert_eq!(fake.sent(".tell").len(), 2);
+}
+
+/// 다음 턴의 지시는 답을 싣고 새 영숫자 표지로 끝난다. 회차 토큰은 바뀌지 않는다.
+#[test]
+fn the_next_turn_instruction_carries_the_answer_and_a_fresh_alphanumeric_marker() {
+    let (_td, ctx) = fresh_ctx();
+    let (fake, mut exec, task, h) = told(&ctx, v2());
+    let first_marker = ctx.agent_turns.get(7).unwrap().turn_marker;
+    let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
+    end(&ctx, 7, "asking");
+    answer_wait(&ctx, &task, &wait_id, json!("main"));
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+
+    let tells = fake.sent(".tell");
+    let message = tells[1]["message"].as_str().unwrap();
+    assert!(message.contains("\"main\""), "{message}");
+    assert!(message.contains("wait 1.1"), "{message}");
+    let binding = ctx.agent_turns.get(7).unwrap();
+    assert_ne!(binding.turn_marker, first_marker);
+    assert_eq!(binding.token, first_marker);
+    // 공식 플러그인의 파서는 영숫자 토큰만 받는다.
+    assert!(
+        binding
+            .turn_marker
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric())
+    );
+    assert_eq!(binding.turn_marker.len(), first_marker.len());
+    let line = format!("[tasty-task-attempt:{}]", binding.turn_marker);
+    assert!(message.trim_end().ends_with(&line), "{message}");
+    assert!(binding.input.is_none() && !binding.armed);
+}
+
+/// 다음 턴이 새 표지로 시작해 끝나면 같은 회차가 그 턴의 답으로 끝난다.
+#[test]
+fn the_turn_opened_by_an_answer_finishes_the_same_attempt() {
+    let (_td, ctx) = fresh_ctx();
+    let (_fake, mut exec, task, h) = told(&ctx, v2());
+    let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
+    end(&ctx, 7, "asking");
+    answer_wait(&ctx, &task, &wait_id, json!("main"));
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    let binding = ctx.agent_turns.get(7).unwrap();
+    assert_eq!(binding.attempt, format!("{}#1", task.id));
+    let started = TurnEvent::Started(StartPrompt::Seen(Some(binding.turn_marker)));
+    ctx.agent_turns.report(7, "claude", started);
+    end(&ctx, 7, "done on main");
+    let PollOutcome::Done(r) = exec.poll(&h) else {
+        panic!("expected done");
+    };
+    assert_eq!(r.output.unwrap()[report::FINAL_ANSWER], "done on main");
+}
+
+/// 종료 보고에는 표지가 없다. 본체가 가를 수 있는 것은 도착 순서뿐이다.
+#[test]
+fn late_and_repeated_turn_ends_do_not_become_the_next_turn_result_where_order_tells_them_apart() {
+    use crate::agent_turns::ReportOutcome;
+    let (_td, ctx) = fresh_ctx();
+    let (_fake, mut exec, task, h) = told(&ctx, v2());
+    let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
+    end(&ctx, 7, "asking");
+    answer_wait(&ctx, &task, &wait_id, json!("main"));
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    let marker = ctx.agent_turns.get(7).unwrap().turn_marker;
+
+    // (1) 새 턴의 시작 보고 전에 온 종료: 버린다.
+    assert_eq!(
+        end(&ctx, 7, "late end of the declaring turn"),
+        ReportOutcome::Ignored("the bound turn has not started yet")
+    );
+    // 옛 표지의 시작도 이 턴의 시작이 아니다.
+    let old = ctx.agent_turns.get(7).unwrap().token;
+    assert!(matches!(
+        ctx.agent_turns.report(
+            7,
+            "claude",
+            TurnEvent::Started(StartPrompt::Seen(Some(old)))
+        ),
+        ReportOutcome::Ignored(_)
+    ));
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+
+    ctx.agent_turns.report(
+        7,
+        "claude",
+        TurnEvent::Started(StartPrompt::Seen(Some(marker))),
+    );
+    end(&ctx, 7, "the real result");
+    // (2) 새 턴의 종료가 기록된 뒤에 온 종료: 버린다.
+    assert_eq!(
+        end(&ctx, 7, "a repeated end"),
+        ReportOutcome::Ignored("the bound turn already ended")
+    );
+    let PollOutcome::Done(r) = exec.poll(&h) else {
+        panic!("expected done");
+    };
+    assert_eq!(r.output.unwrap()[report::FINAL_ANSWER], "the real result");
+}
+
+/// 알려진 한계를 고정한다: 새 턴의 시작과 종료 사이에 온 앞 턴의 중복 종료는 지금 wire 로는 새
+/// 턴의 종료와 구별할 수 없어 새 턴의 첫 종료로 저장된다. 구별할 수 있게 되면 이 시험이 알린다.
+#[test]
+fn a_repeated_end_between_the_next_turn_start_and_end_is_taken_as_that_turn_end() {
+    let (_td, ctx) = fresh_ctx();
+    let (_fake, mut exec, task, h) = told(&ctx, v2());
+    let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
+    end(&ctx, 7, "asking");
+    answer_wait(&ctx, &task, &wait_id, json!("main"));
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    let marker = ctx.agent_turns.get(7).unwrap().turn_marker;
+    ctx.agent_turns.report(
+        7,
+        "claude",
+        TurnEvent::Started(StartPrompt::Seen(Some(marker))),
+    );
+    end(&ctx, 7, "asking");
+    let PollOutcome::Done(r) = exec.poll(&h) else {
+        panic!("expected done");
+    };
+    assert_eq!(r.output.unwrap()[report::FINAL_ANSWER], "asking");
+}
+
+/// 대기를 쓰는 회차의 제출은 마지막 턴에서 한 번만 생긴다: 이미 제출한 회차는 선언하지 못하고,
+/// 대기가 열려 있는 동안의 제출은 거절된다.
+#[test]
+fn a_submission_and_an_open_wait_do_not_mix_in_one_attempt() {
+    use tasty_agent::SubmissionRejection;
+    let structured = || {
+        contract(json!({
+            "contract_version": 2,
+            "output_schema": { "type": "enum", "values": ["approve", "revise"] }
+        }))
+    };
+    // 먼저 제출한 회차의 선언.
+    {
+        let (_td, ctx) = fresh_ctx();
+        let (_fake, _exec, task, _h) = told(&ctx, structured());
+        let b = ctx.agent_turns.get(7).unwrap();
+        ctx.agent_turns
+            .submit(1, &task.id, &b.attempt, &b.token, json!("approve"))
+            .expect("submit");
+        let refused = ctx
+            .agent_turns
+            .declare_check(1, &task.id, &b.attempt, &b.token, Some(7))
+            .expect_err("declared after a submission");
+        assert_eq!(refused.0, SubmissionRejection::AlreadySubmitted);
+        // 다른 세션·다른 토큰의 선언도 제출과 같은 이유로 거절된다.
+        let other = ctx
+            .agent_turns
+            .declare_check(1, &task.id, &b.attempt, "nope", Some(7));
+        assert_eq!(
+            other.expect_err("wrong token").0,
+            SubmissionRejection::WrongToken
+        );
+    }
+    let (_td, ctx) = fresh_ctx();
+    let (_fake, mut exec, task, h) = told(&ctx, structured());
+    let b = ctx.agent_turns.get(7).unwrap();
+    assert_eq!(
+        ctx.agent_turns
+            .declare_check(1, &task.id, &b.attempt, &b.token, Some(8))
+            .expect_err("another session")
+            .0,
+        SubmissionRejection::NotTheSession
+    );
+    let wait_id = declare_wait(&ctx, &task, 7, "Approve?");
+    let refused = ctx
+        .agent_turns
+        .submit(1, &task.id, &b.attempt, &b.token, json!("approve"))
+        .expect_err("submitted while the wait is open");
+    assert_eq!(refused.0, SubmissionRejection::InputWaitOpen);
+
+    end(&ctx, 7, "asking");
+    answer_wait(&ctx, &task, &wait_id, json!("looks good"));
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    let next = ctx.agent_turns.get(7).unwrap();
+    ctx.agent_turns.report(
+        7,
+        "claude",
+        TurnEvent::Started(StartPrompt::Seen(Some(next.turn_marker))),
+    );
+    // 마지막 턴의 제출은 회차 토큰으로 받는다.
+    ctx.agent_turns
+        .submit(1, &task.id, &next.attempt, &next.token, json!("approve"))
+        .expect("submit in the last turn");
+    end(&ctx, 7, "approved");
+    let PollOutcome::Done(r) = exec.poll(&h) else {
+        panic!("expected done");
+    };
+    assert_eq!(r.output.unwrap()[report::SUBMITTED], json!("approve"));
+}
+
+/// 지시는 입력 대기를 여는 명령을 회차 id·토큰과 함께 싣는다.
+#[test]
+fn the_instruction_tells_how_to_ask_for_input() {
+    let (_td, ctx) = fresh_ctx();
+    let (fake, _exec, task, _h) = told(&ctx, v2());
+    let token = ctx.agent_turns.get(7).unwrap().token;
+    let message = fake.sent(".tell")[0]["message"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        message.contains("tasty agent task-await-input --workspace 1"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("--attempt-id '{}#1' --token {token}", task.id)),
+        "{message}"
+    );
+}

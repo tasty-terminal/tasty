@@ -13,9 +13,9 @@ use std::sync::atomic::AtomicU64;
 use tasty_agent::task::report::{AppendOutcome, ReportAddress, project_task};
 use tasty_agent::task::workflow::run::{WorkflowSpec, job_of};
 use tasty_agent::task::{
-    AnswerOutcome, AnswerRefusal, AnswerRequest, Completion, CompletionReceipt, GraphDurability,
-    RunView, TaskCreateOpts, TaskDeleteOpts, TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter,
-    TaskSweepPlan, WorkflowDeleteReport, WorkflowPlan,
+    AnswerOutcome, AnswerRefusal, AnswerRequest, Completion, CompletionReceipt, DeclareOutcome,
+    DeclareRequest, GraphDurability, RunView, TaskCreateOpts, TaskDeleteOpts, TaskDeleteReport,
+    TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowDeleteReport, WorkflowPlan,
 };
 use tasty_agent::{AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
@@ -496,6 +496,21 @@ impl<'a> TaskTx<'a> {
             AnswerOutcome::Refused(_) => {}
         }
         Ok(outcome)
+    }
+
+    /// 실행 중인 task 의 지금 회차에 입력 대기를 연다.
+    pub fn task_declare_input(
+        &mut self,
+        scope: &TaskScope,
+        workspace_id: u32,
+        task_id: &TaskId,
+        request: DeclareRequest,
+        now_ms: u64,
+    ) -> Result<DeclareOutcome, AgentError> {
+        self.track(scope, workspace_id, false);
+        let seq = scope.agent_seq().clone();
+        self.store(&seq)
+            .declare_input(workspace_id, task_id, request, now_ms)
     }
 
     pub fn task_retry(

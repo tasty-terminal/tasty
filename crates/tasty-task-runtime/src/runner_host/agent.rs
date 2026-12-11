@@ -72,6 +72,13 @@ impl HostExecutor {
             text.push_str(&agent::report_line(&addr.to_env_value()));
         }
         text.push_str("\n\n");
+        text.push_str(&agent::input_instructions(
+            task.workspace_id,
+            &task.id,
+            &attempt_id,
+            &attempt_token,
+        ));
+        text.push_str("\n\n");
         text.push_str(&agent::attempt_marker_line(&attempt_token));
         let deadline_ms = timeout_ms.map(|t| now_ms().saturating_add(t));
         // 회차 기록·제출·턴 표는 task 자신의 workspace 를 쓴다. 명령의 workspace_id 는 새 세션이
@@ -179,8 +186,92 @@ impl HostExecutor {
                 }
                 PollOutcome::Active
             }
+            TurnPoll::AwaitingAnswer {
+                wait_id,
+                turn_ended,
+            } => self.poll_answer(handle, &wait_id, turn_ended, state.as_deref(), now),
             TurnPoll::Done(r) => PollOutcome::Done(r),
             TurnPoll::Failed(e) => PollOutcome::Failed(e),
+        }
+    }
+
+    /// 회차가 선언한 입력 대기를 본다. 답이 기록됐고, 대기를 선언한 턴이 끝났고, 세션이 비었으면
+    /// 새 표지로 다음 턴을 열고 답을 보낸다. 그 전에는 기다린다(턴 기한은 멈춰 있다). 답이 아닌
+    /// 이유로 닫힌 대기는 task 를 끝내는 쓰기가 닫은 것이라 다음 tick 이 정리한다.
+    fn poll_answer(
+        &mut self,
+        handle: &DispatchHandle,
+        wait_id: &str,
+        turn_ended: bool,
+        state: Option<&str>,
+        now: u64,
+    ) -> PollOutcome {
+        let DispatchHandle::AgentTurn {
+            workspace_id,
+            task_id,
+            provider,
+            surface_id,
+            ..
+        } = handle
+        else {
+            return PollOutcome::Active;
+        };
+        if state == Some("exited") {
+            return PollOutcome::Failed(FailureCode::AgentExited.message(format!(
+                "surface {surface_id} exited while the task waited for input"
+            )));
+        }
+        let seq = self.ctx.agent_seq.clone();
+        let (ws, id) = (*workspace_id, task_id.clone());
+        let task = self
+            .ctx
+            .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id));
+        let answer = match task {
+            Ok(Some(task)) => match tasty_agent::task::wait_status(&task, wait_id) {
+                tasty_agent::task::WaitStatus::Closed(closed)
+                    if closed.closed == tasty_agent::task::input_wait::WaitClosed::Answered =>
+                {
+                    closed.answer.unwrap_or(serde_json::Value::Null)
+                }
+                _ => return PollOutcome::Active,
+            },
+            Ok(None) => return PollOutcome::Active,
+            Err(e) => {
+                tracing::warn!("agent task {task_id}: read the input wait: {e}");
+                return PollOutcome::Active;
+            }
+        };
+        // 종료 보고에는 표지가 없다. 대기를 선언한 턴의 종료를 본 뒤에만 다음 턴을 연다.
+        if !turn_ended || state != Some("idle") {
+            return PollOutcome::Active;
+        }
+        let marker = new_attempt_token();
+        if !self
+            .ctx
+            .agent_turns
+            .open_next_turn(*workspace_id, task_id, &marker, now)
+        {
+            return PollOutcome::Active;
+        }
+        let text = format!(
+            "{}\n\n{}",
+            agent::answer_message(wait_id, &answer),
+            agent::attempt_marker_line(&marker)
+        );
+        let method = format!("{provider}.tell");
+        match self.ctx.dispatch_plugin_keeping_late_answer(
+            &method,
+            json!({ "surface_id": surface_id, "message": text }),
+        ) {
+            Ok(_) => PollOutcome::Active,
+            Err(LateCall::Pending(late)) => {
+                self.park_late_tell(handle, &method, late);
+                PollOutcome::Active
+            }
+            Err(LateCall::Failed(e)) => {
+                self.ctx.agent_turns.release(*workspace_id, task_id);
+                PollOutcome::Failed(FailureCode::AgentUnavailable.message(format!("{method}: {e}")))
+            }
         }
     }
 

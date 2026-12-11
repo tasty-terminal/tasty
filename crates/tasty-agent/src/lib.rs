@@ -207,6 +207,10 @@ pub enum SubmissionRejection {
     NotTheSession,
     /// 제출 토큰이 그 회차가 지시에 실은 토큰이 아니다.
     WrongToken,
+    /// 회차가 입력 대기를 열어 둔 동안의 제출이다. 답을 받은 뒤의 턴에서 제출한다.
+    InputWaitOpen,
+    /// 이미 결과를 제출한 회차가 입력 대기를 선언했다.
+    AlreadySubmitted,
 }
 
 /// 호출자 값으로 memory 키를 만들고 입력 오류를 InvalidArgument로 반환한다.

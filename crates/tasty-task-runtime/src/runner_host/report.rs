@@ -88,6 +88,26 @@ pub(crate) fn report_env(task: &Task, source: ReportSource) -> Vec<(OsString, Os
         .unwrap_or_default()
 }
 
+/// run task 의 자식 환경에 더할 입력 대기 주소([`INPUT_ENV`]). report 와 같은 회차 토큰을 쓰지만
+/// 주소 형식이 달라 서로의 자리에 쓸 수 없다. 토큰이 없으면 비어 있다.
+pub(crate) fn input_env(task: &Task) -> Vec<(OsString, OsString)> {
+    task.report_token
+        .as_ref()
+        .map(|t| {
+            let address = tasty_agent::task::input_wait::InputAddress {
+                workspace_id: task.workspace_id,
+                task_id: task.id.clone(),
+                attempt: t.attempt,
+                token: t.token.clone(),
+            };
+            vec![(
+                OsString::from(tasty_agent::task::input_wait::INPUT_ENV),
+                OsString::from(address.to_env_value()),
+            )]
+        })
+        .unwrap_or_default()
+}
+
 /// custom 기록 한 줄을 저장한다. 러너의 stderr 표지 줄과 IPC 가 같이 쓴다. `writer_may` 는
 /// 같은 writer 요청 안에서 토큰·닫힘 검사 뒤에 부른다.
 pub(crate) fn append(

@@ -5,6 +5,7 @@ pub mod budget_wait;
 pub mod debug;
 pub mod file_dispatch;
 pub mod hook_dispatch;
+pub mod input_wait;
 pub mod passkey;
 pub mod port;
 pub mod remote_check;
