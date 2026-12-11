@@ -41,8 +41,8 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 `ListCtrl` 행 하나 = gitTree 아이콘 + workflow 이름 + `workspace · 마지막 갱신` 설명 +
 trailing 클러스터. trailing 은 왼쪽부터 네 조각이다:
 
-- **출처 태그** — `source == "derived"` 일 때만. 사용자가 `metadata.workflow` 로 선언한 그룹이
-  아니라 의존 연결성에서 도출됐다는 표시다(도출 규칙은 [부모 기획](../index.md)).
+- **출처 태그** — `kind == "connected"` 일 때만. 저장된 실행이나 사용자가 `metadata.workflow` 로
+  선언한 그룹이 아니라 의존 연결성에서 도출됐다는 표시다(묶는 규칙은 [부모 기획](../index.md)).
 - **입력 대기 수** — agent 세션이 사람의 입력을 기다리는 task(`state_counts.awaiting_input`)가
   있을 때만 rollup 앞에 고정폭 caption 으로 `! {n} needs input`(`workflow_list.awaiting`)을
   `workflow-phase-awaiting-label` 색으로 붙인다. rollup 은 그대로 실행 중이다.

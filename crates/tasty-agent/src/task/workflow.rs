@@ -1,6 +1,8 @@
-//! 워크스페이스의 작업을 workflow별로 묶은 조회 결과. 별도 workflow 레코드는 저장하지 않는다.
+//! 워크스페이스의 작업을 workflow별로 묶은 조회 결과. 묶음의 출처는 셋이다(`WorkflowSummary::kind`).
 //!
-//! metadata.workflow가 공백뿐이지 않은 문자열이면 같은 키로 묶고, 나머지는 약연결 컴포넌트로 나눈다.
+//! 저장된 workflow 실행에 속한 작업(`metadata.workflow_run`)은 그 실행으로 먼저 묶는다. 나머지 가운데
+//! metadata.workflow가 공백뿐이지 않은 문자열이면 같은 키로 묶고, 그 나머지는 약연결 컴포넌트로 나눈다.
+//! 실행에 속한 작업은 뒤의 두 묶음에 들어가지 않으므로 한 작업이 두 곳에 보이지 않는다.
 //! depends_on·Fallback.task·Reduce.inputs와 metadata.fallback_of 관계를 사용한다.
 //! fallback_of도 읽어 동적으로 만든 fallback이 원래 그룹에 포함되게 한다.
 
@@ -15,10 +17,17 @@ use super::{
 };
 use crate::AgentError;
 
-/// `WorkflowSummary::id` 접두 — explicit(=`metadata.workflow`) 그룹.
-const EXPLICIT_ID_PREFIX: &str = "m:";
-/// `WorkflowSummary::id` 접두 — derived(=약연결 컴포넌트) 그룹.
-const DERIVED_ID_PREFIX: &str = "c:";
+/// `WorkflowSummary::id` 접두 — `run`(저장된 workflow 실행).
+const RUN_ID_PREFIX: &str = "w:";
+/// `WorkflowSummary::id` 접두 — `keyed`(`metadata.workflow` 키로 묶은 그룹).
+const KEYED_ID_PREFIX: &str = "m:";
+/// `WorkflowSummary::id` 접두 — `connected`(약연결 컴포넌트).
+const CONNECTED_ID_PREFIX: &str = "c:";
+
+/// [`WorkflowSummary::kind`] 값.
+pub const KIND_RUN: &str = "run";
+pub const KIND_KEYED: &str = "keyed";
+pub const KIND_CONNECTED: &str = "connected";
 
 /// `TaskState` 8종별 개수. 화면의 상태칩 집계에 그대로 쓰인다.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -117,17 +126,19 @@ impl WorkflowStateCounts {
 /// 뜨지 않는다(그 정리는 부팅 시 자동 GC 의 책임이다).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorkflowSummary {
-    /// 그룹 식별자. explicit 은 `m:<metadata.workflow 값>`, derived 는 `c:<root_task_id>`, run 은 `w:<실행 id>`.
-    /// 접두 덕에 두 출처가 섞여도 충돌하지 않는다.
+    /// 그룹 식별자. `run` 은 `w:<실행 id>`, `keyed` 는 `m:<metadata.workflow 값>`, `connected` 는
+    /// `c:<root_task_id>`. 접두 덕에 세 출처가 섞여도 충돌하지 않는다.
     ///
-    /// 완전한 신원은 `(workspace_id, id)` 다 — explicit 키는 사용자가 정하므로 서로 다른
+    /// 완전한 신원은 `(workspace_id, id)` 다 — `keyed` 키는 사용자가 정하므로 서로 다른
     /// workspace 가 같은 `metadata.workflow` 값을 쓰면 `id` 만으로는 구분되지 않는다.
     pub id: String,
     pub workspace_id: WorkspaceId,
-    /// 표시 이름. `metadata.workflow_name` > explicit 그룹 키 > root task 의 `name` 순.
+    /// 표시 이름. `metadata.workflow_name` > 그룹 키(`keyed` 는 키, `run` 은 실행 이름, 없으면 실행 id) >
+    /// root task 의 `name` 순.
     pub name: String,
-    /// `"explicit"`(=`metadata.workflow` 로 명시), `"derived"`(=연결성에서 도출) 또는 `"run"`(=저장된 workflow 실행).
-    pub source: &'static str,
+    /// 묶음의 출처. `"run"`(저장된 workflow 실행), `"keyed"`(`metadata.workflow` 키로 묶음),
+    /// `"connected"`(연결성에서 도출).
+    pub kind: &'static str,
     pub task_count: usize,
     pub state_counts: WorkflowStateCounts,
     /// [`WorkflowStateCounts::rollup`] 결과.
@@ -165,7 +176,19 @@ pub fn workflows_created_by(
 /// 반환 순서는 `(workspace_id, id)` 오름차순으로 고정된다. 같은 task 집합을 몇 번 넣어도
 /// 같은 `id` 가 같은 순서로 나온다 — 화면이 선택 상태를 `id` 로 들고 폴링마다 재계산하기
 /// 때문에 이 결정론이 요구사항이다.
+///
+/// 실행의 이름은 실행 기록에 있어 task 만으로는 알 수 없다. 이 함수는 실행 이름 자리에 실행 id 를
+/// 쓴다. 기록의 이름까지 실으려면 [`group_tasks_into_workflows_named`] 를 쓴다.
 pub fn group_tasks_into_workflows(tasks: &[Task]) -> Vec<WorkflowSummary> {
+    group_tasks_into_workflows_named(tasks, &|_, _| None)
+}
+
+/// [`group_tasks_into_workflows`] 와 같되 실행의 이름을 `run_name(workspace, 실행 id)` 로 받는다.
+/// `None` 이면 실행 id 를 쓴다.
+pub fn group_tasks_into_workflows_named(
+    tasks: &[Task],
+    run_name: &dyn Fn(WorkspaceId, &str) -> Option<String>,
+) -> Vec<WorkflowSummary> {
     let mut out = Vec::new();
     // workspace 를 넘는 의존은 존재하지 않으므로(store 가 workspace 단위) 그룹핑도
     // workspace 안에서만 한다. 여러 workspace 의 task 를 한꺼번에 넣어도 안전하다.
@@ -174,18 +197,28 @@ pub fn group_tasks_into_workflows(tasks: &[Task]) -> Vec<WorkflowSummary> {
         by_workspace.entry(t.workspace_id).or_default().push(t);
     }
     for (workspace_id, ws_tasks) in by_workspace {
-        out.extend(group_within_workspace(workspace_id, &ws_tasks));
+        out.extend(group_within_workspace(workspace_id, &ws_tasks, run_name));
     }
     out
 }
 
-fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<WorkflowSummary> {
-    let mut explicit: BTreeMap<&str, Vec<&Task>> = BTreeMap::new();
-    let mut derived_pool: Vec<&Task> = Vec::new();
+fn group_within_workspace(
+    workspace_id: WorkspaceId,
+    tasks: &[&Task],
+    run_name: &dyn Fn(WorkspaceId, &str) -> Option<String>,
+) -> Vec<WorkflowSummary> {
+    // 실행에 속한 task 를 먼저 뺀다. 남은 task 로만 keyed·connected 를 만든다.
+    let mut runs: BTreeMap<&str, Vec<&Task>> = BTreeMap::new();
+    let mut keyed: BTreeMap<&str, Vec<&Task>> = BTreeMap::new();
+    let mut connected_pool: Vec<&Task> = Vec::new();
     for t in tasks {
-        match explicit_workflow_key(t) {
-            Some(key) => explicit.entry(key).or_default().push(t),
-            None => derived_pool.push(t),
+        if let Some(run_id) = run::run_of(t) {
+            runs.entry(run_id).or_default().push(t);
+            continue;
+        }
+        match keyed_workflow_key(t) {
+            Some(key) => keyed.entry(key).or_default().push(t),
+            None => connected_pool.push(t),
         }
     }
 
@@ -193,33 +226,45 @@ fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<Wor
     let owned: Vec<Task> = tasks.iter().map(|t| (*t).clone()).collect();
     let blocked = blocked_task_ids(&owned);
 
-    let mut out: Vec<WorkflowSummary> = explicit
+    let mut out: Vec<WorkflowSummary> = runs
         .into_iter()
-        .map(|(key, group)| {
+        .map(|(run_id, group)| {
+            let name = run_name(workspace_id, run_id);
             summarize(
                 &blocked,
                 workspace_id,
-                format!("{EXPLICIT_ID_PREFIX}{key}"),
-                "explicit",
-                Some(key),
+                format!("{RUN_ID_PREFIX}{run_id}"),
+                KIND_RUN,
+                Some(name.as_deref().unwrap_or(run_id)),
                 &group,
             )
         })
         .collect();
 
-    for group in weakly_connected_components(&derived_pool) {
-        // derived id 의 root 는 그룹 내 `(created_at, id)` 사전순 최소 task —
+    out.extend(keyed.into_iter().map(|(key, group)| {
+        summarize(
+            &blocked,
+            workspace_id,
+            format!("{KEYED_ID_PREFIX}{key}"),
+            KIND_KEYED,
+            Some(key),
+            &group,
+        )
+    }));
+
+    for group in weakly_connected_components(&connected_pool) {
+        // connected id 의 root 는 그룹 내 `(created_at, id)` 사전순 최소 task —
         // 같은 task 집합이면 호출 때마다 같은 id 가 나와야 한다.
         let root = group
             .iter()
             .min_by_key(|t| (t.created_at, t.id.as_str()))
             .expect("component is never empty");
-        let id = format!("{DERIVED_ID_PREFIX}{}", root.id);
+        let id = format!("{CONNECTED_ID_PREFIX}{}", root.id);
         out.push(summarize(
             &blocked,
             workspace_id,
             id,
-            "derived",
+            KIND_CONNECTED,
             None,
             &group,
         ));
@@ -230,7 +275,7 @@ fn group_within_workspace(workspace_id: WorkspaceId, tasks: &[&Task]) -> Vec<Wor
 }
 
 /// `metadata.workflow` 가 (공백만은 아닌) 문자열이면 그 값.
-fn explicit_workflow_key(task: &Task) -> Option<&str> {
+fn keyed_workflow_key(task: &Task) -> Option<&str> {
     task.metadata
         .get("workflow")
         .and_then(|v| v.as_str())
@@ -238,11 +283,11 @@ fn explicit_workflow_key(task: &Task) -> Option<&str> {
         .filter(|s| !s.is_empty())
 }
 
-/// derived pool 을 약연결 컴포넌트로 쪼갠다. 엣지는 무방향이며
+/// connected pool 을 약연결 컴포넌트로 쪼갠다. 엣지는 무방향이며
 /// `referenced_task_ids` 3종 + `metadata.fallback_of` 역참조.
 ///
-/// pool 밖(=explicit 로 이미 묶인 task)이나 존재하지 않는 id 를 가리키는 참조는 엣지가
-/// 되지 않는다 — explicit 이 연결성보다 우선하고, dangling 참조는 그룹을 만들 근거가 못
+/// pool 밖(=실행이나 keyed 로 이미 묶인 task)이나 존재하지 않는 id 를 가리키는 참조는 엣지가
+/// 되지 않는다 — 실행과 keyed 가 연결성보다 우선하고, dangling 참조는 그룹을 만들 근거가 못
 /// 된다.
 fn weakly_connected_components<'a>(pool: &[&'a Task]) -> Vec<Vec<&'a Task>> {
     let index: HashMap<&str, usize> = pool
@@ -407,8 +452,8 @@ fn summarize(
     blocked: &BTreeSet<String>,
     workspace_id: WorkspaceId,
     id: String,
-    source: &'static str,
-    explicit_key: Option<&str>,
+    kind: &'static str,
+    group_key: Option<&str>,
     group: &[&Task],
 ) -> WorkflowSummary {
     let mut sorted: Vec<&Task> = group.to_vec();
@@ -446,7 +491,7 @@ fn summarize(
                 .filter(|s| !s.is_empty())
         })
         .map(str::to_string)
-        .or_else(|| explicit_key.map(str::to_string))
+        .or_else(|| group_key.map(str::to_string))
         .or_else(|| sorted.first().map(|t| t.name.clone()))
         .unwrap_or_default();
 
@@ -507,7 +552,7 @@ fn summarize(
         .map(|t| t.id.clone())
         .collect();
 
-    // 사이클 검출은 이 그룹의 task 만으로 돌린다. explicit 그룹은 그룹 밖 task 를
+    // 사이클 검출은 이 그룹의 task 만으로 돌린다. keyed 그룹은 그룹 밖 task 를
     // `depends_on` 할 수 있어 `UnknownDependency` 가 정상적으로 나올 수 있는데,
     // 그건 사이클이 아니다.
     let subset: Vec<Task> = sorted.iter().map(|t| (*t).clone()).collect();
@@ -520,7 +565,7 @@ fn summarize(
         id,
         workspace_id,
         name,
-        source,
+        kind,
         task_count: sorted.len(),
         rollup_state: state_counts.rollup(),
         state_counts,
@@ -577,7 +622,7 @@ pub(crate) mod staged;
 pub(crate) fn terminal_rollup(tasks: &[Task]) -> &'static str {
     let blocked = blocked_task_ids(tasks);
     let group: Vec<&Task> = tasks.iter().collect();
-    summarize(&blocked, 0, String::new(), "derived", None, &group).rollup_state
+    summarize(&blocked, 0, String::new(), KIND_CONNECTED, None, &group).rollup_state
 }
 
 /// 저장된 workflow 실행 하나의 요약. id 는 `w:<실행 id>`, 이름은 task 의 `metadata.workflow_name` >
@@ -596,8 +641,8 @@ pub fn summarize_run(
     summarize(
         &blocked,
         workspace_id,
-        format!("w:{run_id}"),
-        "run",
+        format!("{RUN_ID_PREFIX}{run_id}"),
+        KIND_RUN,
         Some(name.unwrap_or(run_id)),
         &group,
     )

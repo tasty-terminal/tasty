@@ -726,7 +726,7 @@ mod tests {
             id: "m:t".to_string(),
             workspace_id: 1,
             name: "t".to_string(),
-            source: "explicit",
+            kind: "keyed",
             task_count: 0,
             state_counts: Default::default(),
             rollup_state: "waiting",

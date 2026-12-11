@@ -661,7 +661,7 @@ mod tests {
             id: id.to_string(),
             workspace_id: 1,
             name: id.to_string(),
-            source: "explicit",
+            kind: "keyed",
             task_count: 0,
             state_counts: Default::default(),
             rollup_state: rollup,

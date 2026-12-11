@@ -54,7 +54,7 @@ pub struct WorkflowRow {
     workspace_name: String,
     id: String,
     name: String,
-    /// `source == "derived"` — 사용자가 묶은 게 아니라 의존 연결성에서 도출된
+    /// `kind == "connected"` — 사용자가 묶은 게 아니라 의존 연결성에서 도출된
     /// 그룹. 행 끝에 태그로 표시한다.
     derived: bool,
     rollup: WorkflowStatus,
@@ -186,7 +186,7 @@ impl WorkflowListState {
                                 workspace_id: s.workspace_id,
                                 id: s.id,
                                 name: s.name,
-                                derived: s.source == "derived",
+                                derived: s.kind == tasty_agent::task::workflow::KIND_CONNECTED,
                                 rollup: WorkflowStatus::from_name(s.rollup_state),
                                 done: c.succeeded + c.failed + c.cancelled + c.skipped,
                                 total: s.task_count,

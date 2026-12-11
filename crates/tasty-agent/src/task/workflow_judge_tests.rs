@@ -332,7 +332,7 @@ fn the_run_view_marks_jobs_awaiting_judgment_and_writes_nothing() {
     // 접수만 하고 판정하지 않았다: 뿌리 job 둘이 판정을 기다린다.
     let (summary, tasks, view) = store.workflow_run_view(WS, &run, 5).unwrap().expect("run");
     assert_eq!(summary.id, format!("w:{run}"));
-    assert_eq!(summary.source, "run");
+    assert_eq!(summary.kind, "run");
     assert_eq!(tasks.len(), 4);
     let pending: Vec<(&str, bool)> = view
         .jobs

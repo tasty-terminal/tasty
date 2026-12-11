@@ -2124,7 +2124,7 @@ fn groups_disconnected_graphs_into_separate_workflows() {
     let workflows = group_tasks_into_workflows(&two_disconnected_pairs());
     assert_eq!(workflows.len(), 2);
     assert!(workflows.iter().all(|d| d.task_count == 2));
-    assert!(workflows.iter().all(|d| d.source == "derived"));
+    assert!(workflows.iter().all(|d| d.kind == "connected"));
     assert!(workflows.iter().all(|d| !d.has_cycle));
     let ids: Vec<&str> = workflows.iter().map(|d| d.id.as_str()).collect();
     assert_eq!(ids, vec!["c:t-a", "c:t-c"]);
@@ -2390,7 +2390,7 @@ fn explicit_metadata_workflow_overrides_connectivity() {
 
     let workflows = group_tasks_into_workflows(&[x, y]);
     assert_eq!(workflows.len(), 1);
-    assert_eq!(workflows[0].source, "explicit");
+    assert_eq!(workflows[0].kind, "keyed");
     assert_eq!(workflows[0].id, "m:build");
     assert_eq!(workflows[0].name, "build");
     assert_eq!(workflows[0].task_count, 2);
@@ -2412,9 +2412,99 @@ fn old_metadata_dag_keys_no_longer_group() {
     x.metadata = serde_json::json!({ "dag": "build", "dag_name": "Release build" });
     let workflows = group_tasks_into_workflows(&[x]);
     assert_eq!(workflows.len(), 1);
-    assert_eq!(workflows[0].source, "derived");
+    assert_eq!(workflows[0].kind, "connected");
     assert_eq!(workflows[0].id, "c:t-x");
     assert_eq!(workflows[0].name, "t-x");
+}
+
+fn run_task(id: &str, deps: &[&str], at: u64, run: &str, job: &str) -> Task {
+    let mut t = workflow_task(id, deps, at);
+    t.metadata = serde_json::json!({ "workflow_run": run, "workflow_job": job });
+    t
+}
+
+/// 실행에 속한 task 는 실행 하나로만 보인다. 실행 안에서 이어지지 않은 job 둘도 한 원소이고,
+/// 실행 task 가 `metadata.workflow` 를 가져도 keyed 그룹에 들어가지 않는다.
+#[test]
+fn a_run_is_one_element_and_its_tasks_leave_the_keyed_and_connected_groups() {
+    let mut keyed_in_run = run_task("t-r3", &[], 1002, "w-1", "b");
+    keyed_in_run.metadata["workflow"] = serde_json::json!("build");
+    let mut keyed = workflow_task("t-k", &[], 1003);
+    keyed.metadata = serde_json::json!({ "workflow": "build" });
+    let tasks = vec![
+        run_task("t-r1", &[], 1000, "w-1", "a"),
+        run_task("t-r2", &["t-r1"], 1001, "w-1", "a"),
+        keyed_in_run,
+        keyed,
+        workflow_task("t-p1", &[], 1004),
+        workflow_task("t-p2", &["t-p1"], 1005),
+    ];
+
+    let workflows = group_tasks_into_workflows(&tasks);
+    let seen: Vec<(&str, &str, Vec<&str>)> = workflows
+        .iter()
+        .map(|w| {
+            (
+                w.id.as_str(),
+                w.kind,
+                w.task_ids.iter().map(String::as_str).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("c:t-p1", "connected", vec!["t-p1", "t-p2"]),
+            ("m:build", "keyed", vec!["t-k"]),
+            ("w:w-1", "run", vec!["t-r1", "t-r2", "t-r3"]),
+        ]
+    );
+    let listed: usize = workflows.iter().map(|w| w.task_count).sum();
+    assert_eq!(listed, tasks.len(), "each task is listed exactly once");
+}
+
+/// 실행 둘은 원소 둘이고, 실행이 다른 workspace 에 같은 id 로 있어도 섞이지 않는다.
+#[test]
+fn runs_are_split_by_run_id_and_workspace() {
+    let mut other_ws = run_task("t-o", &[], 1002, "w-1", "a");
+    other_ws.workspace_id = 2;
+    let tasks = vec![
+        run_task("t-a", &[], 1000, "w-1", "a"),
+        run_task("t-b", &[], 1001, "w-2", "a"),
+        other_ws,
+    ];
+    let seen: Vec<(u32, String)> = group_tasks_into_workflows(&tasks)
+        .into_iter()
+        .map(|w| (w.workspace_id, w.id))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (1, "w:w-1".to_string()),
+            (1, "w:w-2".to_string()),
+            (2, "w:w-1".to_string()),
+        ]
+    );
+}
+
+/// 실행 이름은 `metadata.workflow_name` > 받은 실행 이름 > 실행 id 순이다.
+#[test]
+fn a_run_takes_its_name_from_the_record_name_it_is_given() {
+    let tasks = vec![run_task("t-a", &[], 1000, "w-1", "a")];
+    assert_eq!(group_tasks_into_workflows(&tasks)[0].name, "w-1");
+
+    let named = |ws: u32, run: &str| (ws == 1 && run == "w-1").then(|| "nightly".to_string());
+    assert_eq!(
+        group_tasks_into_workflows_named(&tasks, &named)[0].name,
+        "nightly"
+    );
+
+    let mut labelled = tasks.clone();
+    labelled[0].metadata["workflow_name"] = serde_json::json!("Release");
+    assert_eq!(
+        group_tasks_into_workflows_named(&labelled, &named)[0].name,
+        "Release"
+    );
 }
 
 #[test]

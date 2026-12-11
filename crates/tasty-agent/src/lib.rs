@@ -29,7 +29,8 @@ pub use semaphore::{AcquireOutcome, ReleaseOutcome, Semaphore, SemaphoreHolder, 
 pub use task::{
     InlineFallbackSpec, OnFailure, PollSpec, PollSpecRef, ReducerStrategy, RouteDecision,
     SkipReason, Task, TaskCommand, TaskGraph, TaskId, TaskResult, TaskState, TaskStore,
-    WorkflowStateCounts, WorkflowSummary, group_tasks_into_workflows, workflows_created_by,
+    WorkflowStateCounts, WorkflowSummary, group_tasks_into_workflows,
+    group_tasks_into_workflows_named, workflows_created_by,
 };
 
 /// 본 크레이트의 공용 에러.

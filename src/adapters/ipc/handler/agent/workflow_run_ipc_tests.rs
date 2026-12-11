@@ -87,7 +87,7 @@ fn a_submitted_run_answers_with_its_job_layer_and_is_found_by_its_request_key() 
         "agent.workflow_get",
         json!({"id": format!("w:{run_id}"), "workspace_id": 1}),
     ));
-    assert_eq!(got["workflow"]["source"], json!("run"));
+    assert_eq!(got["workflow"]["kind"], json!("run"));
     assert_eq!(got["workflow"]["name"], json!("batch"));
     let jobs = got["run"]["jobs"].as_array().expect("job layer");
     assert_eq!(jobs[1]["id"], json!("merge"));

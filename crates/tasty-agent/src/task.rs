@@ -456,7 +456,8 @@ pub use graph::*;
 pub use route::{RouteDecision, SkipReason, Transitions};
 pub use store::*;
 pub use workflow::{
-    WorkflowStateCounts, WorkflowSummary, group_tasks_into_workflows, workflows_created_by,
+    WorkflowStateCounts, WorkflowSummary, group_tasks_into_workflows,
+    group_tasks_into_workflows_named, workflows_created_by,
 };
 
 #[cfg(test)]
