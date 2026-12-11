@@ -230,9 +230,10 @@ fn verify_names_the_file_whose_bytes_changed() {
         text(&out)
     );
 
+    // 없음만 있으면 받기 예정(4)이다. 받기 스크립트는 이 줄의 이름을 받는다.
     std::fs::remove_file(&file).expect("rm");
     let out = run(&args);
-    assert_eq!(out.status.code(), Some(1), "{}", text(&out));
+    assert_eq!(out.status.code(), Some(4), "{}", text(&out));
     assert!(
         text(&out).contains("missing: com.tasty.beta-0.3.0-linux-x64.tar.gz"),
         "{}",

@@ -725,6 +725,8 @@ pub fn generate(meta_text: &str, tsvs: &[(String, String)]) -> Result<Lock, Vec<
 pub struct PlanItem {
     pub id: String,
     pub version: String,
+    /// 잠금 파일의 `bundle`. `unpack --bundle-check`가 받은 매니페스트와 대조한다.
+    pub bundle: bool,
     pub file: String,
     pub url: String,
     pub sha256: String,
@@ -748,6 +750,7 @@ pub fn plan(lock: &Lock, platform: &str, all: bool) -> Result<Vec<PlanItem>, Str
         items.push(PlanItem {
             id: p.id.clone(),
             version: p.version.clone(),
+            bundle: p.bundle,
             file: a.file.clone(),
             url: a.url.clone(),
             sha256: a.sha256.clone(),
@@ -899,6 +902,77 @@ pub fn manifest_top_level_str(text: &str, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// TOML 키 줄의 키 경로 첫 조각과 조각 수. 맨 키, `"기본 문자열"` 키, `'리터럴'` 키를 같은 이름으로 읽는다.
+/// 읽을 수 없는 키(닫히지 않은 따옴표, 지원하지 않는 이스케이프)는 `None`이다.
+fn toml_key_head(raw: &str) -> Option<(String, usize)> {
+    let mut rest = raw.trim();
+    let mut head = None;
+    let mut count = 0;
+    loop {
+        let (part, tail) = if let Some(inner) = rest.strip_prefix('"') {
+            parse_string(inner, 0).ok()?
+        } else if let Some(inner) = rest.strip_prefix('\'') {
+            let (lit, tail) = inner.split_once('\'')?;
+            (lit.to_string(), tail)
+        } else {
+            let end = rest.find(['.', ' ', '\t']).unwrap_or(rest.len());
+            let bare = &rest[..end];
+            if bare.is_empty()
+                || !bare
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                return None;
+            }
+            (bare.to_string(), &rest[end..])
+        };
+        count += 1;
+        head.get_or_insert(part);
+        let tail = tail.trim_start();
+        match tail.strip_prefix('.') {
+            Some(next) => rest = next.trim_start(),
+            None if tail.is_empty() => return head.map(|h| (h, count)),
+            None => return None,
+        }
+    }
+}
+
+/// 플러그인 매니페스트의 최상위 `bundle`(첫 표 머리 앞)을 읽는다. 키는 맨 키·인용 키(`"bundle"`·`'bundle'`)를
+/// 같이 읽는다. 키가 없으면 매니페스트 규칙대로 `Some(true)`, 값이 불리언이 아니면(`bundle.x = …` 꼴 포함)
+/// `None`이다. 받은 매니페스트를 잠금 파일의 `bundle`과 대조하는 데만 쓴다.
+/// 매니페스트 전체를 TOML로 읽는 판정은 `validate-plugin-dirs --require-bundle`이 한다.
+pub fn manifest_top_level_bundle(text: &str) -> Option<bool> {
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            break;
+        }
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let Some((k, v)) = t.split_once('=') else {
+            continue;
+        };
+        let Some((head, parts)) = toml_key_head(k) else {
+            // 키로 읽히지 않는 줄(여러 줄 값의 이어지는 줄 등)은 건너뛴다. 이 판독이 놓치는 표기는
+            // 전체를 TOML로 읽는 검증 예제(`--require-bundle`)가 거부한다.
+            continue;
+        };
+        if head != "bundle" {
+            continue;
+        }
+        if parts != 1 {
+            return None;
+        }
+        return match v.split('#').next().unwrap_or("").trim() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        };
+    }
+    Some(true)
 }
 
 #[cfg(test)]
@@ -1203,5 +1277,38 @@ bundle = true
             Some("0.2.0")
         );
         assert_eq!(manifest_top_level_str("[x]\nid = \"no\"\n", "id"), None);
+    }
+
+    #[test]
+    fn manifest_bundle_defaults_to_true_and_rejects_a_non_boolean() {
+        assert_eq!(manifest_top_level_bundle("id = \"a\"\n"), Some(true));
+        assert_eq!(
+            manifest_top_level_bundle("bundle = false # off\n"),
+            Some(false)
+        );
+        assert_eq!(manifest_top_level_bundle("bundle = true\n"), Some(true));
+        assert_eq!(manifest_top_level_bundle("bundle = \"false\"\n"), None);
+        assert_eq!(
+            manifest_top_level_bundle("id = \"a\"\n[x]\nbundle = false\n"),
+            Some(true)
+        );
+        // 인용 키도 같은 최상위 키다.
+        assert_eq!(
+            manifest_top_level_bundle("\"bundle\" = false\n"),
+            Some(false)
+        );
+        assert_eq!(manifest_top_level_bundle("'bundle' = false\n"), Some(false));
+        assert_eq!(
+            manifest_top_level_bundle("id = \"a\"\n  \"bundle\"   =   true\n"),
+            Some(true)
+        );
+        // 표가 된 bundle은 불리언이 아니다.
+        assert_eq!(manifest_top_level_bundle("bundle.x = true\n"), None);
+        assert_eq!(manifest_top_level_bundle("\"bundle\".x = true\n"), None);
+        // 다른 인용 키는 지나간다.
+        assert_eq!(
+            manifest_top_level_bundle("\"other\" = 1\nbundle = false\n"),
+            Some(false)
+        );
     }
 }
