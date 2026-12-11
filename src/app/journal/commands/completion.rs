@@ -2,6 +2,14 @@
 use super::*;
 
 impl JournalApplication {
+    /// 이번 완료가 확정한 플러그인 세션을 예산 장부에 알린다.
+    pub(crate) fn finish_opened_sessions(&mut self, core: &crate::app::services::AppServices) {
+        let opened = std::mem::take(&mut self.commands.opened_sessions);
+        if !opened.is_empty() {
+            crate::app::session_budget::opened(core, opened);
+        }
+    }
+
     pub(in crate::app::journal) fn answer_command(
         &mut self,
         ticket: u64,
@@ -484,6 +492,12 @@ impl JournalApplication {
                 .find(|session| session.id == resume.engine)
                 .and_then(|session| session.runtime.terminals.generation(resume.surface));
         }
+        self.commands.opened_sessions.extend(tag_plugin_session(
+            &pending.reply,
+            &pending.request.method,
+            &mut completed,
+            sessions,
+        ));
         match pending.reply {
             Reply::Resume(mut resume) => {
                 if let Some((surface, activation)) = resume.advance(&mut completed) {
@@ -513,4 +527,38 @@ fn completed_command_id(result: &Result<ResultValue, JournalError>) -> Option<&s
         }
         _ => None,
     }
+}
+
+/// provider 플러그인이 만든(또는 PTY 를 바꾼) 세션: 생성이 확정된 지금의 세대를 응답에 싣고, 같은
+/// 표지로 예산 장부에 알릴 세션을 돌려준다. 다시 돌려주는 저장된 응답에는 싣지 않는다.
+fn tag_plugin_session(
+    reply: &Reply,
+    method: &str,
+    completed: &mut JsonRpcResponse,
+    sessions: &[&mut EngineSession],
+) -> Option<crate::app::session_budget::OpenedSession> {
+    let Reply::Plugin { plugin_id, .. } = reply else {
+        return None;
+    };
+    if completed.error.is_some()
+        || completed.idempotent_replay
+        || !matches!(method, "terminal.spawn" | "terminal.respawn")
+    {
+        return None;
+    }
+    let result = completed.result.as_mut()?;
+    let surface = result
+        .get("child_surface_id")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|surface| u32::try_from(surface).ok())?;
+    let generation = sessions
+        .iter()
+        .find_map(|session| session.runtime.terminals.generation(surface))
+        .map(crate::app::session_budget::generation_tag)?;
+    result["child_generation"] = serde_json::Value::String(generation.clone());
+    Some(crate::app::session_budget::OpenedSession {
+        plugin_id: plugin_id.clone(),
+        surface,
+        generation,
+    })
 }

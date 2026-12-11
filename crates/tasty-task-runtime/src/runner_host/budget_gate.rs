@@ -43,7 +43,17 @@ impl HostExecutor {
     /// 장부를 쓰지 못하면 `Err` 다.
     pub(super) fn try_acquire_budget(&mut self, task: &Task) -> Result<bool, String> {
         let amount = task_demand(task)?;
-        if amount.is_zero() {
+        // 새 세션을 띄우는 agent task 는 세션이 뜰 때까지 그 종류의 세션 몫을 함께 잡는다. 세션이
+        // 떠서 그 surface 의 항목으로 귀속되면 이 몫을 돌려준다.
+        let session = match &task.command {
+            tasty_agent::TaskCommand::Agent {
+                provider,
+                session: tasty_agent::task::AgentSession::New { .. },
+                ..
+            } => self.ctx.budget.session_amount(provider),
+            _ => budget::Amount::default(),
+        };
+        if amount.is_zero() && session.is_zero() {
             return Ok(true);
         }
         let ws = task.workspace_id;
@@ -53,7 +63,17 @@ impl HostExecutor {
         let result = self.ctx.store(move |mem| {
             let ctx = runtime.snapshot(clock.now_ms()).context();
             transact(mem, |l| {
-                budget::runner_request(l, ws, &task_id, amount, &ctx)
+                // 방금 뜨거나 닫힌 세션을 먼저 반영해 남은 몫을 지금 상태로 판정한다.
+                let seq = runtime.apply_sessions(l, &ctx);
+                let decision =
+                    budget::runner_request_with_session(l, ws, &task_id, amount, session, &ctx);
+                (decision, seq)
+            })
+        });
+        let result = result.map(|stored| {
+            stored.map(|(decision, seq)| {
+                self.ctx.budget.confirm_sessions(seq);
+                decision
             })
         });
         match result {
@@ -76,6 +96,43 @@ impl HostExecutor {
                 self.release_budget(&task.id);
                 Ok(false)
             }
+        }
+    }
+
+    /// spawn 이 (surface, 세대)로 답했다. 그 세션 항목을 이 task 의 것으로 표시하고 예약에서 세션
+    /// 대기분을 돌려준다. 응답에 세대 표지가 없거나 항목이 없으면 대기분만 돌려준다. 저장하지 못하면
+    /// 대기분이 회차 종결 때 함께 반환된다(그동안 그 몫이 두 번 잡힌다).
+    pub(super) fn attribute_session(
+        &self,
+        workspace_id: u32,
+        task_id: &TaskId,
+        surface: u32,
+        generation: Option<String>,
+    ) {
+        let id = task_id.clone();
+        let (runtime, clock) = (self.ctx.budget.clone(), self.holding_clock.clone());
+        let rt = runtime.clone();
+        let res = self.ctx.with_memory(move |mem| {
+            let ctx = rt.snapshot(clock.now_ms()).context();
+            transact(mem, |l| {
+                // 그 세션을 연 알림이 아직 쌓여 있을 수 있다. 먼저 반영해야 항목을 찾는다.
+                let seq = rt.apply_sessions(l, &ctx);
+                budget::direct::attribute(
+                    l,
+                    surface,
+                    generation.as_deref(),
+                    workspace_id,
+                    &id,
+                    &ctx,
+                );
+                seq
+            })
+        });
+        match res {
+            Ok(seq) => runtime.confirm_sessions(seq),
+            Err(e) => tracing::warn!(
+                "budget session of task {task_id} (surface {surface}) not attributed: {e}"
+            ),
         }
     }
 

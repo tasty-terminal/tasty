@@ -127,7 +127,10 @@ fn drain_with(
 /// 나머지 이벤트는 여기서 버리며 플러그인 이벤트 버스로 전달하지 않는다.
 /// 헤드리스에서도 이 이벤트를 구독해야 한다면 별도의 전달 경로가 필요하다.
 pub(crate) fn drain_pending_host_events(core: &AppServices, engine: &mut EngineMut<'_>) {
-    engine.runtime.pending_lifecycle_events.clear();
+    // 닫힌 surface 가 세션이었으면 그 사용량을 예산 장부에서 뺀다.
+    for closed in engine.runtime.pending_lifecycle_events.drain(..) {
+        crate::app::session_budget::closed(core, closed.surface_id);
+    }
     for event in engine.take_pending_host_events() {
         if let crate::state::PendingHostEvent::HookFired {
             hook_id, exit_code, ..

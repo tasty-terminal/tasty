@@ -654,9 +654,18 @@ tasty agent lease-list --workspace 1  # 3개 원본 + wt-3-overflow-1/-2 총 5�
 
 ### 장비 예산
 
-한 Tasty 인스턴스가 이 장비의 CPU·메모리 예산을 대기열 요청에 나눠 준다. 대기열 요청은 요구량을 선언한 runner task 의 dispatch 와 `agent.budget_reserve`(CLI `tasty agent budget-reserve`)로 스스로 줄을 서는 외부 예약 둘뿐이다. 그 밖의 경로(직접 띄운 세션, 새 탭·분할·셸, 예약 없는 다른 프로그램)는 막지도 기다리게 하지도 않는다. 장부 규칙은 `crates/tasty-agent/src/budget.rs`·`budget/judge.rs`, runner 쪽은 `crates/tasty-task-runtime/src/budget.rs`·`runner_host/budget_gate.rs` 다.
+한 Tasty 인스턴스가 이 장비의 CPU·메모리 예산을 대기열 요청에 나눠 준다. 대기열 요청은 요구량을 선언한 runner task 의 dispatch 와 `agent.budget_reserve`(CLI `tasty agent budget-reserve`)로 스스로 줄을 서는 외부 예약 둘뿐이다. 그 밖의 경로(직접 띄운 세션, 새 탭·분할·셸, 예약 없는 다른 프로그램)는 막지도 기다리게 하지도 않는다. 그 가운데 provider 플러그인이 띄운 세션은 장부에 사용량으로만 잡혀 대기열 요청의 남은 몫 계산에 들어간다(아래 바로 뜬 세션). 장부 규칙은 `crates/tasty-agent/src/budget.rs`·`budget/judge.rs`·`budget/direct.rs`, runner 쪽은 `crates/tasty-task-runtime/src/budget.rs`·`budget/sessions.rs`·`runner_host/budget_gate.rs`, 본체의 세션 알림은 `src/app/session_budget.rs` 다.
 
 **예산 설정.** 설정 `[agent]` 의 `budget_cpu_millicores`(밀리코어 정수)·`budget_memory_mib`(MiB 정수)다. 축마다 없으면 그 축은 제한이 없고, 둘 다 없으면(기본) 모든 대기열 요청을 바로 승인하며 대기 사유도 압박 보류도 없다. CPU 상한은 1,000,000(1,000 코어)이다. `tasty agent budget-set --cpu 8 --memory 32Gi` 가 설정 창과 같은 설정 변경 경계로 저장하고, `--clear-cpu`·`--clear-memory`·`--clear` 가 축을 비운다. 값은 예산 쪽이라 밀리코어·MiB 로 내림하며, 0 이 아닌 값이 0 으로 내려가면 응답 `warnings` 에 알리고 그대로 저장한다. 예산을 바꿔도 이미 승인된 예약은 그대로다.
+
+**바로 뜬 세션.** provider namespace 를 소유한 플러그인이 `terminal.spawn` 으로 만든 surface 와 `terminal.respawn` 으로 PTY 를 바꾼 surface 가 세션이다. `tasty claude spawn`·`tasty codex spawn` 과 runner agent task 의 새 세션이 모두 이 경로다. 누가 띄웠는지는 가리지 않고, 화면의 새 탭·분할·일반 셸은 세션이 아니다. 세션은 예산이 모자라거나 넘어도 기다리지 않고 바로 뜬다. 장부에는 승인 판정 없이 늘 잡힌 항목(`kind: "direct"`, `surface_id`·`generation`·`session_kind`)으로 서고, 그 양만큼 대기열 요청의 남은 몫이 준다. 장부는 provider 기동 성공이 아니라 surface 의 존재를 센다.
+
+- 양: 설정 `[agent.budget_sessions.<종류>]` 의 `cpu_millicores`·`memory_mib`(종류는 provider namespace, 예 `claude`·`codex`)다. `tasty agent budget-set --session claude --cpu 0.5 --memory 1Gi` 가 저장하고(사용량이라 올림, 비운 축은 0, 두 축이 0 이면 그 종류를 지운다) 응답 `sessions` 에 종류별 값을 싣는다. 적지 않은 종류는 0 이라 장부에는 개수만 보인다. 값을 바꾸면 그 뒤 뜬 세션부터 적용하고 이미 뜬 세션의 항목은 뜰 때 값 그대로다.
+- 키와 반환: 항목의 키는 (surface id, 세대 표지)다. 세대 표지는 `<런타임 epoch>:<PTY 세대>` 이고 본체가 생성·교체를 확정하며 `terminal.spawn`·`terminal.respawn` 의 성공 응답에 `child_generation` 으로 싣는다(공식 플러그인은 본체 응답을 그대로 돌려준다). respawn 은 옛 세대 항목을 지우고 새 세대 항목을 넣는다. 항목은 그 surface 가 닫힐 때(사용자 닫기, IPC 닫기, PTY 종료 뒤 정리 모두 같은 닫힘 통지) 빠지고, 풀린 몫으로 기다리던 요청을 판정한다.
+- 쓰기: 메인 루프는 세션이 열리고 닫힌 것만 알리고 저장을 기다리지 않는다. 알림은 순서대로 쌓이고, 장부를 쓰는 쪽(runner tick, runner 예산 게이트, spawn 귀속, `agent.budget_list`)이 자기 쓰기 안에서 쌓인 알림을 처음부터 반영한 뒤 저장이 확정되면 지운다. 같은 알림을 다시 반영해도 결과가 같다. 그래서 runner 가 돌지 않는 장비에서는 `budget-list` 를 부를 때 반영된다. 저장되기 전에 프로세스가 죽으면 그 알림은 잃는다.
+- runner agent task 의 새 세션: 세션 몫은 위 종류별 값 U 이고 surface 항목으로 산다. 턴 몫은 task 가 선언한 요구량 T(`metadata.resources`)이고 회차 예약으로 산다. dispatch 게이트는 T + U 를 잡고(요구량 선언이 없어도 U 가 있으면 게이트를 지난다), spawn 응답이 오면 응답의 `child_surface_id`·`child_generation` 과 같은 항목을 그 task 의 것으로 표시(`owner`)하며 예약에서 U 를 돌려준다. 그 사이에는 U 가 두 번 잡힌다(모자라게 잡히는 순간은 없다). 응답에 표지가 없거나 그 항목이 이미 닫혔거나 세대가 바뀌었으면 아무것도 옮기지 않고 U 만 돌려준다. 회차가 끝나면 T 만 반환하고 세션 항목은 surface 가 닫힐 때 빠진다. spawn 이 surface 없이 실패하면 회차 종결이 T + U 를 함께 반환한다. 기존 세션을 쓰는 task(`existing`·`from_task`)는 T 만 잡는다. task 가 포기한 뒤 늦게 뜬 세션을 닫을 때는 `surface.close` 에 `expected_generation` 을 함께 보내, 그 사이 PTY 가 바뀐 surface 는 닫지 않는다(`-32602`, `error.data.code: "generation_mismatch"`).
+- v1 `custom` 명령으로 `<provider>.spawn` 을 부르는 task 는 runner 가 응답을 해석하지 않아 귀속하지 않는다. 그 세션은 직접 항목으로 남고, task 가 요구량을 선언했으면 회차 동안 둘 다 잡힌다. 세션을 예산에 정확히 넣으려면 agent task 를 쓴다.
+- 재시작: 장부의 세대 표지는 옛 프로세스의 것이라 새 응답과 맞지 않는다. 부팅 때 첫 엔진이 복원한 surface 밖의 세션 항목은 지우고, 남은 항목은 옛 표지 그대로 두어 그 surface 가 닫히거나 플러그인이 PTY 를 다시 띄울 때 바뀐다. 재시작 전 응답이 뒤늦게 와도 아무것도 옮기지 않는다.
 
 **단위.** CPU 는 정수·소수 코어(`"2"`, `"0.5"`) 또는 `<정수>m`, 메모리는 `Ki`·`Mi`·`Gi`·`Ti`(1024 기반)를 붙인 정수나 접미사 없는 바이트 정수다. 요구량은 올림한다. 0 보다 크고 1m 보다 작은 CPU 는 거절한다.
 

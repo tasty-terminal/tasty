@@ -13,6 +13,10 @@ use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 mod boot;
 mod memory;
+pub(crate) mod sessions;
+#[cfg(test)]
+#[path = "budget/sessions_tests.rs"]
+mod sessions_tests;
 pub(crate) use boot::boot_id;
 pub use memory::SystemMemory;
 
@@ -34,6 +38,7 @@ impl MemoryProbe for Unmeasured {
 pub struct BudgetRuntime {
     budget: Mutex<Budget>,
     probe: Mutex<Arc<dyn MemoryProbe>>,
+    sessions: Mutex<sessions::Sessions>,
 }
 
 impl Default for BudgetRuntime {
@@ -41,6 +46,7 @@ impl Default for BudgetRuntime {
         Self {
             budget: Mutex::new(Budget::default()),
             probe: Mutex::new(Arc::new(Unmeasured)),
+            sessions: Mutex::default(),
         }
     }
 }

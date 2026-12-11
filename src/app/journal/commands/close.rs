@@ -146,6 +146,27 @@ impl Request {
         {
             return Err(bad("PTY exit belongs to a retired physical owner".into()));
         }
+        // spawn 응답의 세대 표지와 함께 온 닫기: 그 뒤 surface 의 PTY 가 바뀌었으면 다른 세션이다.
+        if let Some(expected) = request
+            .params
+            .get("expected_generation")
+            .and_then(|value| value.as_str())
+            && let T::Surface(surface) = target
+            && engine
+                .runtime
+                .terminals
+                .generation(surface)
+                .map(crate::app::session_budget::generation_tag)
+                .as_deref()
+                != Some(expected)
+        {
+            return Err(JsonRpcResponse::error_with_data(
+                id.clone(),
+                -32602,
+                format!("surface {surface} no longer has the PTY generation {expected}"),
+                serde_json::json!({"code": "generation_mismatch", "surface_id": surface}),
+            ));
+        }
         if let Cause::RemoteHolder { client, workspace } = cause
             && engine.live.occupancy.workspace_holder(workspace) != Some(client)
         {

@@ -180,21 +180,18 @@ fn a_failed_spawn_returns_the_whole_reservation() {
     assert!(l.entries.is_empty());
 }
 
-/// 재시작 뒤: 남아 있는 surface 의 항목은 새 세대로 다시 쓰고 없는 surface 의 항목은 지운다. 옛
-/// 세대로 온 응답은 그 뒤 아무것도 옮기지 않는다.
+/// 재시작 뒤: 없는 surface 의 항목은 지우고 남은 surface 의 항목은 옛 세대 그대로 둔다. 새
+/// 프로세스의 세대로 온 응답은 그 항목을 옮기지 않고, surface 가 닫히면 id 로 빠진다.
 #[test]
-fn a_restart_rewrites_surviving_sessions_and_drops_the_rest() {
+fn a_restart_drops_sessions_whose_surface_is_gone() {
     let c = ctx(Budget::default());
     let mut l = Ledger::default();
     direct::open(&mut l, 7, "old:1", None, U, 1);
     direct::open(&mut l, 8, "old:2", None, U, 2);
-    let live = |surface: u32| (surface == 7).then(|| "new:1".to_string());
-    assert_eq!(direct::reconcile(&mut l, &live), 2);
-    assert_eq!(sessions(&l), vec![(7, "new:1".to_string(), U, false)]);
-    assert_eq!(
-        direct::reconcile(&mut l, &live),
-        0,
-        "두 번째는 바꿀 것이 없다"
-    );
-    assert!(!direct::attribute(&mut l, 7, Some("old:1"), 1, "work", &c));
+    assert_eq!(direct::retain_surfaces(&mut l, &|surface| surface == 7), 1);
+    assert_eq!(sessions(&l), vec![(7, "old:1".to_string(), U, false)]);
+    assert_eq!(direct::retain_surfaces(&mut l, &|surface| surface == 7), 0);
+    assert!(!direct::attribute(&mut l, 7, Some("new:1"), 1, "work", &c));
+    assert!(direct::close(&mut l, 7, None, &c));
+    assert!(l.entries.is_empty());
 }

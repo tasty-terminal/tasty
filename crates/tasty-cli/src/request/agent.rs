@@ -861,8 +861,12 @@ fn budget_command_params(command: &AgentCommands) -> (&'static str, serde_json::
             clear_cpu,
             clear_memory,
             clear,
+            session,
         } => {
             let mut p = serde_json::Map::new();
+            if let Some(kind) = session {
+                p.insert("session".into(), serde_json::Value::from(kind.as_str()));
+            }
             if *clear {
                 p.insert("clear".into(), serde_json::Value::Bool(true));
             }

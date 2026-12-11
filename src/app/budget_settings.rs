@@ -15,9 +15,41 @@ pub(crate) fn budget(settings: &AgentSettings) -> Budget {
 pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_settings::Settings) {
     let rt = core.tasks.budget();
     rt.set_budget(budget(&settings.agent));
+    rt.set_session_amounts(
+        settings
+            .agent
+            .budget_sessions
+            .iter()
+            .map(|(kind, s)| {
+                let amount = tasty_agent::budget::Amount {
+                    cpu_millis: s.cpu_millicores,
+                    memory_mib: s.memory_mib,
+                };
+                (kind.clone(), amount)
+            })
+            .collect(),
+    );
     rt.set_probe(std::sync::Arc::new(
         tasty_task_runtime::budget::SystemMemory,
     ));
+}
+
+/// 부팅 때의 [`apply`]. 이어서 첫 엔진이 복원한 surface 를 장부에 알려, 이전 실행에서 닫히지 못하고
+/// 남은 세션 항목을 지우게 한다.
+pub(crate) fn apply_at_boot(
+    core: &crate::app::services::AppServices,
+    settings: &tasty_settings::Settings,
+    state: &tasty_core::CoreState,
+) {
+    apply(core, settings);
+    crate::app::session_budget::survived(
+        core,
+        state
+            .workspaces()
+            .iter()
+            .flat_map(|workspace| workspace.all_surface_ids())
+            .collect(),
+    );
 }
 
 #[cfg(test)]

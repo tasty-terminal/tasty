@@ -125,28 +125,14 @@ pub fn release_session_share(
     true
 }
 
-/// 재시작 뒤 장부를 실제 surface 에 맞춘다. 장부의 세대는 옛 프로세스의 것이라 비교할 수 없으므로,
-/// 남아 있는 surface 의 항목은 `live` 가 준 새 세대로 다시 쓰고 남아 있지 않은 surface 의 항목은
-/// 지운다. 바꾼 항목 수를 돌려준다.
-pub fn reconcile(ledger: &mut Ledger, live: &dyn Fn(u32) -> Option<String>) -> usize {
-    let mut changed = 0;
-    for e in &mut ledger.entries {
-        if let EntryOrigin::Direct {
-            surface_id,
-            generation,
-            ..
-        } = &mut e.origin
-            && let Some(now) = live(*surface_id)
-            && *generation != now
-        {
-            *generation = now;
-            changed += 1;
-        }
-    }
-    changed
-        + ledger
-            .remove_where(|e| {
-                matches!(&e.origin, EntryOrigin::Direct { surface_id, .. } if live(*surface_id).is_none())
-            })
-            .len()
+/// 재시작 뒤 장부를 실제 surface 에 맞춘다. 남아 있지 않은 surface 의 항목을 지우고 지운 수를
+/// 돌려준다. 남은 항목의 세대는 옛 프로세스의 것이라 새 프로세스의 spawn 응답과 맞지 않으므로,
+/// 재시작 전 응답이 뒤늦게 와도 아무것도 옮기지 않는다. 그 항목은 surface 가 닫히거나 respawn 될 때
+/// surface id 로 빠진다.
+pub fn retain_surfaces(ledger: &mut Ledger, exists: &dyn Fn(u32) -> bool) -> usize {
+    ledger
+        .remove_where(
+            |e| matches!(&e.origin, EntryOrigin::Direct { surface_id, .. } if !exists(*surface_id)),
+        )
+        .len()
 }

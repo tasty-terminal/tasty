@@ -6744,6 +6744,9 @@ help = "メモリ予算を消す(メモリ無制限)"
 [cli.help._root.agent.budget-set.arg.clear]
 help = "両方の軸を消す(無制限)"
 
+[cli.help._root.agent.budget-set.arg.session]
+help = "マシン予算ではなく、この種類(\"claude\"・\"codex\" などの provider)のセッション 1 つが台帳で占める量を設定する。値は切り上げ、消した軸は 0 になる"
+
 [cli.help._root.agent.lease-acquire]
 about = "任意の resource に lease を取る（勧告的・協調的）"
 long = "リソースの使用権を示す lease を取得します。参加者がこの表示を確認して従う方式であり、リソースへのアクセス自体を強制的に防ぐものではありません。\n\n競合時に `--mode fail` はエラーを返します。`--mode block` は待たずに成功応答へ `acquired: false` と現在の holder を含めます。取得できたかどうかは終了コードではなく acquired で確認してください。\n\n`--ttl-ms` を省略すると自動で期限切れになりません。同じ holder ID での `lease-release` が必要なため、holder が終了しても lease は残ります。再起動で整理するのは、実行中だったタスクが自身のタスク ID で保持した lease だけです。"

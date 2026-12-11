@@ -28,9 +28,12 @@ pub(crate) enum SettingsChange {
     },
     WebhookAllowExternal(bool),
     /// 장비 예산(`agent.budget_*`). 바깥 `None` 은 그 축을 그대로 두고, 안쪽 `None` 은 비운다.
+    /// `session` 이 있으면 예산이 아니라 그 세션 종류의 사용량 값(`agent.budget_sessions.<종류>`)을
+    /// 고친다. 그때 비운 축은 0 이다.
     AgentBudget {
         cpu: Option<Option<u32>>,
         memory: Option<Option<u32>>,
+        session: Option<String>,
     },
     /// debug 전용 전체 교체. 호출자가 이미 합친 설정이다.
     #[cfg(debug_assertions)]
@@ -77,7 +80,11 @@ impl SettingsChange {
                 settings.webhook.allow_external = *allow;
                 Ok(true)
             }
-            Self::AgentBudget { cpu, memory } => {
+            Self::AgentBudget {
+                cpu,
+                memory,
+                session: None,
+            } => {
                 let agent = &mut settings.agent;
                 let before = agent.clone();
                 if let Some(cpu) = cpu {
@@ -85,6 +92,28 @@ impl SettingsChange {
                 }
                 if let Some(memory) = memory {
                     agent.budget_memory_mib = *memory;
+                }
+                Ok(*agent != before)
+            }
+            // 세션 종류 하나의 사용량 값. 비운 축은 0 이고, 두 축이 모두 0 이면 그 종류를 지운다.
+            Self::AgentBudget {
+                cpu,
+                memory,
+                session: Some(kind),
+            } => {
+                let agent = &mut settings.agent;
+                let before = agent.clone();
+                let mut value = agent.budget_sessions.get(kind).copied().unwrap_or_default();
+                if let Some(cpu) = cpu {
+                    value.cpu_millicores = cpu.unwrap_or(0);
+                }
+                if let Some(memory) = memory {
+                    value.memory_mib = memory.unwrap_or(0);
+                }
+                if value.is_zero() {
+                    agent.budget_sessions.remove(kind);
+                } else {
+                    agent.budget_sessions.insert(kind.clone(), value);
                 }
                 Ok(*agent != before)
             }

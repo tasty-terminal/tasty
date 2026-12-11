@@ -23,6 +23,7 @@ impl crate::app::App {
         self.finish_settings_results();
         self.finish_divider_results();
         self.finish_structural_host_events();
+        self.journal.finish_opened_sessions(&self.services);
         for result in std::mem::take(&mut self.journal.commands.completed_intents) {
             self.finish_structural_intent(result);
         }

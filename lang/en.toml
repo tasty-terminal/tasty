@@ -6832,6 +6832,9 @@ help = "Remove the memory budget (no memory limit)"
 [cli.help._root.agent.budget-set.arg.clear]
 help = "Remove both axes (no limit)"
 
+[cli.help._root.agent.budget-set.arg.session]
+help = "Set what one session of this kind (a provider such as \"claude\" or \"codex\") takes in the ledger instead of the machine budget. The values round up; a cleared axis is 0"
+
 [cli.help._root.agent.lease-acquire]
 about = "Acquire a lease on an arbitrary resource (advisory, cooperative)"
 long = "Acquire a lease on an arbitrary resource (advisory, cooperative).\n\nWhether you got it is not the exit code. `--mode fail` turns a conflict into an error, but `--mode block` succeeds and reports `acquired: false` with the current holder — read that field. Nothing enforces the lease either: it is a marker the participants agree to read.\n\nWithout `--ttl-ms` the lease never expires and only `lease-release` with the same holder id frees it, so a holder that dies keeps the resource. The restart cleanup does not cover that case — it only releases leases a running task holds under its own task id."

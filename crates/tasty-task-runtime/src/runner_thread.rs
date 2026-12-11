@@ -1112,6 +1112,9 @@ fn run_loop(
         let now = now_ms();
         expire_overdue_hook_waits(&ctx, now);
 
+        // 대기열 밖에서 뜨거나 닫힌 세션을 장부에 쓴다. 쌓인 것이 없으면 저장소에 가지 않는다.
+        crate::budget::sessions::flush(&ctx);
+
         // 판정 묶음이 거절됐거나 첫 job 열기가 실패한 실행을 후속 요청 없이 다시 판정한다.
         if last_judge.elapsed() >= crate::workflow_run::JUDGE_INTERVAL {
             last_judge = std::time::Instant::now();

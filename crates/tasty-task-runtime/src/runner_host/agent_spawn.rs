@@ -55,6 +55,9 @@ pub(super) struct PendingSpawn {
     attempt: String,
     inj: HostIpcInjector,
     turns: Arc<AgentTurns>,
+    /// spawn 응답이 실은 세션의 세대 표지(`child_generation`). 예산 장부의 귀속과 늦은 세션 닫기가
+    /// 이 값으로 그 세션이 응답의 세션 그대로인지 가린다.
+    generation: Arc<Mutex<Option<String>>>,
 }
 
 impl PendingSpawn {
@@ -70,6 +73,7 @@ impl PendingSpawn {
     ) -> Self {
         let slot = Arc::new(Mutex::new(SpawnSlot::Waiting));
         let (tx, rx) = mpsc::channel();
+        let generation = Arc::new(Mutex::new(None));
         let pending = Self {
             method: method.clone(),
             slot: slot.clone(),
@@ -81,12 +85,17 @@ impl PendingSpawn {
             attempt: binding.attempt.clone(),
             inj: inj.clone(),
             turns: turns.clone(),
+            generation: generation.clone(),
         };
         let (inj, turns) = (inj.clone(), turns.clone());
         std::thread::spawn(move || {
             let res = inj
                 .dispatch(&method, params, SPAWN_CLEANUP_WAIT)
                 .map_err(|e| e.to_string());
+            let tag = res.as_ref().ok().and_then(child_generation);
+            *generation
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = tag.clone();
             let g = lock_slot(&slot);
             match *g {
                 SpawnSlot::Waiting => {
@@ -95,13 +104,13 @@ impl PendingSpawn {
                     if let Err(mpsc::SendError(Ok(surface))) = tx.send(bound) {
                         drop(g);
                         turns.release(workspace, &task);
-                        close_session(&inj, &method, surface);
+                        close_session(&inj, &method, surface, tag.as_deref());
                     }
                 }
                 SpawnSlot::Abandoned => {
                     drop(g);
                     if let Some(surface) = late_surface(&method, res) {
-                        close_session(&inj, &method, surface);
+                        close_session(&inj, &method, surface, tag.as_deref());
                     }
                 }
             }
@@ -117,6 +126,13 @@ impl PendingSpawn {
         }
         *g = SpawnSlot::Abandoned;
         None
+    }
+
+    fn generation(&self) -> Option<String> {
+        self.generation
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn turn_handle(&self, surface: u32) -> DispatchHandle {
@@ -138,8 +154,8 @@ impl Drop for PendingSpawn {
         drop(g);
         // 넘겨받지 않은 세션은 이 task 의 것이지만 이제 아무 회차도 기다리지 않는다.
         self.turns.release(self.workspace, &self.task);
-        let (inj, method) = (self.inj.clone(), self.method.clone());
-        std::thread::spawn(move || close_session(&inj, &method, surface));
+        let (inj, method, tag) = (self.inj.clone(), self.method.clone(), self.generation());
+        std::thread::spawn(move || close_session(&inj, &method, surface, tag.as_deref()));
     }
 }
 
@@ -160,6 +176,15 @@ fn bind_new_session(
     Ok(surface)
 }
 
+/// spawn 응답의 세대 표지. 본체가 surface 생성·교체를 확정하며 싣고 provider 플러그인이 그대로
+/// 돌려준다. 옛 플러그인이나 다른 경로의 응답에는 없다.
+fn child_generation(reply: &serde_json::Value) -> Option<String> {
+    reply
+        .get("child_generation")
+        .and_then(|v| v.as_str())
+        .map(str::to_string)
+}
+
 /// 늦은 spawn 응답이 띄운 세션의 surface.
 fn late_surface(method: &str, res: Result<serde_json::Value, String>) -> Option<u32> {
     match res {
@@ -175,12 +200,13 @@ fn late_surface(method: &str, res: Result<serde_json::Value, String>) -> Option<
 }
 
 /// 이 task 가 띄웠지만 회차에 묶지 못한 세션을 닫는다. 사용자가 연 세션은 여기 오지 않는다.
-fn close_session(inj: &HostIpcInjector, method: &str, surface: u32) {
-    let closed = inj.dispatch(
-        "surface.close",
-        json!({ "surface_id": surface }),
-        Duration::from_secs(5),
-    );
+fn close_session(inj: &HostIpcInjector, method: &str, surface: u32, generation: Option<&str>) {
+    // 응답 뒤 그 surface 가 respawn 됐으면 다른 세션이다. 세대가 응답과 같을 때만 닫게 한다.
+    let mut params = json!({ "surface_id": surface });
+    if let Some(generation) = generation {
+        params["expected_generation"] = json!(generation);
+    }
+    let closed = inj.dispatch("surface.close", params, Duration::from_secs(5));
     match closed {
         Ok(_) => {
             tracing::info!("{method}: closed late session surface {surface} the task gave up on")
@@ -258,6 +284,7 @@ impl HostExecutor {
             }
         };
         self.held_turns.insert(task_id.clone(), pending.workspace);
+        self.attribute_session(pending.workspace, task_id, surface, pending.generation());
         let handle = pending.turn_handle(surface);
         // 재시작 뒤에는 이어 간 handle 로 복원한다.
         self.persist_handle(pending.workspace, task_id, &handle, Some(&pending.attempt));

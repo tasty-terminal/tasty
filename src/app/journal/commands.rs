@@ -232,6 +232,8 @@ pub(super) struct Commands {
     completed_live: Vec<(live_resume::Resume, JsonRpcResponse)>,
     completed_remote: Vec<(inbound::RemoteReply, JsonRpcResponse)>,
     completed_host_events: Vec<(EngineId, notification::Notification)>,
+    /// 플러그인의 spawn·respawn 이 확정한 세션. 예산 장부에 알린 뒤 비운다.
+    opened_sessions: Vec<crate::app::session_budget::OpenedSession>,
     #[cfg(feature = "gui")]
     settings_generation: u64,
     #[cfg(feature = "gui")]

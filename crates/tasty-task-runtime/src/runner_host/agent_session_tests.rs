@@ -170,3 +170,71 @@ fn the_tick_returns_an_error_for_an_expected_session_that_is_closed() {
     assert_eq!(resources["worker"]["error"]["surface_id"], 42);
     assert!(resources["worker"]["info"].is_string(), "{resources}");
 }
+
+/// 새 세션을 띄우는 agent task 는 spawn 이 답할 때까지 그 종류의 세션 몫을 예약에 함께 잡고, 답이
+/// 오면 돌려준다. 그 뒤 세션의 몫은 surface 항목 하나로만 잡힌다. 귀속을 빼면 예약에 세션 몫이
+/// 남아 이 시험이 잡는다.
+#[test]
+fn a_new_session_holds_its_share_only_until_the_spawn_answers() {
+    use tasty_agent::budget::{Amount, EntryOrigin, LedgerStore};
+
+    let share = Amount {
+        cpu_millis: 500,
+        memory_mib: 1024,
+    };
+    let (_td, ctx) = fresh_ctx();
+    let _fake = FakeProvider::install(&ctx, "idle");
+    ctx.budget
+        .set_session_amounts([("claude".to_string(), share)].into());
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = create(
+        &ctx,
+        AgentSession::New {
+            parent_surface: 3,
+            cwd: None,
+        },
+        v2(),
+    );
+    let ledger = |ctx: &RunnerContext| {
+        ctx.with_store(|mem| LedgerStore::new(mem, HOST_OWNER).load().expect("ledger"))
+    };
+    let reserved = |ctx: &RunnerContext| {
+        ledger(ctx)
+            .entries
+            .iter()
+            .find(|e| matches!(e.origin, EntryOrigin::Runner { .. }))
+            .map(|e| e.amount)
+    };
+    let h = dispatch(&mut exec, &ctx, &task);
+    assert_eq!(
+        reserved(&ctx),
+        Some(share),
+        "요구량 선언이 없어도 세션 몫을 잡는다"
+    );
+    // 본체가 그 surface 의 생성을 확정하며 세션을 알린다.
+    ctx.budget
+        .session_opened(42, "e:1".to_string(), Some("claude".to_string()));
+    wait_spawned(&mut exec, &ctx, &task, &h);
+    assert_eq!(
+        reserved(&ctx),
+        Some(Amount::default()),
+        "세션 몫을 돌려줬다"
+    );
+    let sessions: Vec<(u32, Amount)> = ledger(&ctx)
+        .entries
+        .iter()
+        .filter_map(|e| match &e.origin {
+            EntryOrigin::Direct { surface_id, .. } => Some((*surface_id, e.amount)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sessions,
+        vec![(42, share)],
+        "세션은 surface 항목 하나로 잡힌다"
+    );
+    assert!(
+        !ctx.budget.has_pending_sessions(),
+        "반영한 알림은 저장 뒤 지운다"
+    );
+}

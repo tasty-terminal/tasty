@@ -6980,6 +6980,9 @@ help = "删除内存预算(不限制内存)"
 [cli.help._root.agent.budget-set.arg.clear]
 help = "删除两个轴(不限制)"
 
+[cli.help._root.agent.budget-set.arg.session]
+help = "不设置机器预算,而是设置这一种类(\"claude\"、\"codex\" 等 provider)的一个会话在账本中占用的量。数值向上取整,清除的轴为 0"
+
 [cli.help._root.agent.lease-acquire]
 about = "获取任意资源的租约（建议性、协作式）"
 long = """

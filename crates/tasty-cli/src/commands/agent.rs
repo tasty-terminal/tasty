@@ -628,6 +628,11 @@ pub enum AgentCommands {
         /// Remove both axes (no limit).
         #[arg(long)]
         clear: bool,
+        /// Set what one session of this kind (a provider such as "claude" or
+        /// "codex") takes in the ledger instead of the machine budget. The
+        /// values round up; a cleared axis is 0.
+        #[arg(long, value_name = "KIND")]
+        session: Option<String>,
     },
     /// Acquire a lease on an arbitrary resource (advisory, cooperative).
     ///

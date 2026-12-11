@@ -294,21 +294,36 @@ pub fn handle_budget_release(core: &AppServices, id: Value, params: &Value) -> J
     )
 }
 
-/// 장부 전체와 예산, 대기 사유. 장부를 바꾸지 않는다.
+/// 장부 전체와 예산, 대기 사유. 쌓인 세션 알림을 반영하는 것 말고는 장부를 바꾸지 않는다.
 pub fn handle_budget_list(core: &AppServices, id: Value, params: &Value) -> JsonRpcResponse {
     let rt = core.tasks.budget().clone();
+    let applied = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let confirmed = applied.clone();
     reply_agent(
         core,
         id,
         params,
         move |mem| {
             let snap = Snap::read(&rt);
+            // 방금 뜨거나 닫힌 세션이 쌓여 있으면 먼저 장부에 쓴다. runner 가 돌지 않는 장비에서도
+            // 조회가 지금 떠 있는 세션을 보인다.
+            if rt.has_pending_sessions() {
+                let seq = LedgerStore::new(&mut *mem, HOST_OWNER)
+                    .transact(|l| rt.apply_sessions(l, &snap.ctx()))?;
+                applied.store(seq, std::sync::atomic::Ordering::Relaxed);
+            }
             let ledger = LedgerStore::new(mem, HOST_OWNER).load()?;
             Ok::<_, AgentError>(budget::view(&ledger, &snap.ctx()))
         },
-        move |_core, id, view| match serde_json::to_value(view) {
-            Ok(v) => JsonRpcResponse::success(id, v),
-            Err(e) => JsonRpcResponse::error(id, -32603, format!("serialize: {e}")),
+        move |core, id, view| {
+            // 쓰기가 확정된 뒤에만 반영한 알림을 지운다.
+            core.tasks
+                .budget()
+                .confirm_sessions(confirmed.load(std::sync::atomic::Ordering::Relaxed));
+            match serde_json::to_value(view) {
+                Ok(v) => JsonRpcResponse::success(id, v),
+                Err(e) => JsonRpcResponse::error(id, -32603, format!("serialize: {e}")),
+            }
         },
     )
 }
@@ -316,20 +331,29 @@ pub fn handle_budget_list(core: &AppServices, id: Value, params: &Value) -> Json
 /// 한 축의 문자열을 단위 값으로 읽는 함수.
 type AxisParser = fn(&str, Rounding) -> Result<u32, String>;
 
+/// 세션 종류 이름. provider namespace 와 같은 문자만 받는다.
+fn session_kind_ok(kind: &str) -> bool {
+    (1..=64).contains(&kind.len())
+        && kind
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+}
+
 /// 한 축의 예산 인자. 없으면 그대로 두고, `null` 이면 비운다(제한 없음).
 fn axis(
     params: &Value,
     key: &str,
     parse: AxisParser,
+    rounding: Rounding,
     id: &Value,
 ) -> Result<Option<Option<u32>>, JsonRpcResponse> {
     match params.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
-        Some(Value::String(s)) => parse(s, Rounding::Down)
+        Some(Value::String(s)) => parse(s, rounding)
             .map(|v| Some(Some(v)))
             .map_err(|e| JsonRpcResponse::invalid_params(id.clone(), e)),
-        Some(Value::Number(n)) if key == "cpu" => parse(&n.to_string(), Rounding::Down)
+        Some(Value::Number(n)) if key == "cpu" => parse(&n.to_string(), rounding)
             .map(|v| Some(Some(v)))
             .map_err(|e| JsonRpcResponse::invalid_params(id.clone(), e)),
         Some(_) => Err(JsonRpcResponse::invalid_params(
@@ -339,8 +363,9 @@ fn axis(
     }
 }
 
-/// `{cpu?, memory?, clear?}`. 설정(`agent.budget_*`)을 고치고 저장한 뒤 응답한다. 설정 창과 같은
-/// 설정 변경 경계를 지난다.
+/// `{cpu?, memory?, clear?, session?}`. 설정(`agent.budget_*`)을 고치고 저장한 뒤 응답한다. 설정
+/// 창과 같은 설정 변경 경계를 지난다. `session` 이 있으면 예산이 아니라 그 세션 종류 하나가 장부에서
+/// 차지하는 양(`agent.budget_sessions.<종류>`)을 고친다. 사용량이라 올림으로 읽는다.
 pub fn handle_budget_set(
     core: &AppServices,
     out: &mut crate::ipc::window_port::IntentOutbox,
@@ -351,11 +376,27 @@ pub fn handle_budget_set(
         .get("clear")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let cpu = match axis(params, "cpu", budget::units::parse_cpu, &id) {
+    let session = match params.get("session") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(kind)) if session_kind_ok(kind) => Some(kind.clone()),
+        Some(_) => {
+            return JsonRpcResponse::invalid_params(
+                id,
+                "'session' must be a provider namespace: 1 to 64 characters of a-z, 0-9, _ or -",
+            );
+        }
+    };
+    // 예산은 내림(모자라게 주지 않는다), 세션 사용량은 올림(모자라게 세지 않는다)으로 읽는다.
+    let rounding = if session.is_some() {
+        Rounding::Up
+    } else {
+        Rounding::Down
+    };
+    let cpu = match axis(params, "cpu", budget::units::parse_cpu, rounding, &id) {
         Ok(v) => v,
         Err(e) => return e,
     };
-    let memory = match axis(params, "memory", budget::units::parse_memory, &id) {
+    let memory = match axis(params, "memory", budget::units::parse_memory, rounding, &id) {
         Ok(v) => v,
         Err(e) => return e,
     };
@@ -377,6 +418,9 @@ pub fn handle_budget_set(
         ("memory", budget::units::parse_memory),
     ];
     for (name, parse) in parsers {
+        if session.is_some() {
+            break;
+        }
         let text = match params.get(name) {
             Some(Value::String(s)) => s.clone(),
             Some(Value::Number(n)) => n.to_string(),
@@ -390,11 +434,22 @@ pub fn handle_budget_set(
     }
     core.request_settings_change(
         id,
-        crate::app::settings_change::SettingsChange::AgentBudget { cpu, memory },
+        crate::app::settings_change::SettingsChange::AgentBudget {
+            cpu,
+            memory,
+            session,
+        },
         |intent| out.push(intent),
         move |id, _changed, settings| {
             let budget = crate::app::budget_settings::budget(&settings.agent);
-            JsonRpcResponse::success(id, json!({"budget": budget, "warnings": warnings}))
+            JsonRpcResponse::success(
+                id,
+                json!({
+                    "budget": budget,
+                    "sessions": settings.agent.budget_sessions,
+                    "warnings": warnings,
+                }),
+            )
         },
     )
 }

@@ -92,6 +92,7 @@ impl JournalApplication {
             self.resolve_local(ticket, &request.method, session, services, destination);
         }
         self.finish_headless_completions(session, state);
+        self.finish_opened_sessions(services);
     }
 
     #[cfg(not(feature = "gui"))]

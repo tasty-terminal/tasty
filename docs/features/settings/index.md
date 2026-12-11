@@ -206,7 +206,7 @@ top_right = "top"
 
 ### 설정 창에 없는 키 — 장비 예산
 
-장비 예산(표 `[agent]` 의 `budget_cpu_millicores`·`budget_memory_mib`, 정수, 기본 없음 = 제한 없음)는 설정 창에 항목이 없다. `tasty agent budget-set` 이 설정 창 Save 와 같은 경로로 바꾸고 저장하며, `config.toml` 을 고친 뒤 다시 시작해도 된다. 동작 규칙: [agent runner — 장비 예산](../../dev-guide/agent-runner.md#장비-예산).
+장비 예산(표 `[agent]` 의 `budget_cpu_millicores`·`budget_memory_mib`, 정수, 기본 없음 = 제한 없음)과 세션 종류별 사용량 값(표 `[agent.budget_sessions.<종류>]` 의 `cpu_millicores`·`memory_mib`, 정수, 기본 없음 = 0)은 설정 창에 항목이 없다. `tasty agent budget-set` 이 설정 창 Save 와 같은 경로로 바꾸고 저장하며, `config.toml` 을 고친 뒤 다시 시작해도 된다. 동작 규칙: [agent runner — 장비 예산](../../dev-guide/agent-runner.md#장비-예산).
 
 ## 인터페이스
 
