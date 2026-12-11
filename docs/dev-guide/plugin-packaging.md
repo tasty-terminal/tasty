@@ -19,10 +19,10 @@
 
 ### 공식 id 목록
 
-`crates/tasty-host-plugin/src/official.rs::OFFICIAL_PLUGIN_IDS`가 Tasty가 아는 공식 플러그인 id 목록이다. 번들 여부와 무관하며, 번들에서 빠져 따로 내려받아 설치하는 공식 플러그인도 이 목록으로 판정한다. 그래서 이 목록은 `BUILTINS`와 잠금 파일보다 클 수 있다. `com.tasty.pi`는 번들 목록과 잠금 파일에 없고 이 목록에만 있어, 따로 받은 폴더를 설치할 수 있다(`the_pi_plugin_id_is_official_and_admitted`). 이 목록에 없는 `com.tasty.*` id는 설치·탐색·등록에서 거부된다([플러그인 관리](../features/plugin-system/index.md#예약-id-comtasty)).
+`crates/tasty-host-plugin/src/official.rs::OFFICIAL_PLUGIN_IDS`가 Tasty가 아는 공식 플러그인 id 목록이다. 번들 여부와 무관하며, 번들에서 빠져 따로 내려받아 설치하는 공식 플러그인도 이 목록으로 판정한다. 그래서 이 목록은 `BUILTINS`보다 클 수 있다. `com.tasty.pi`는 잠금 파일에 `bundle = false`로 있고 번들 목록에는 없다. 배포 패키지에 들어가지 않으므로 사용자가 따로 받아 설치하며, 이 목록에 있어 그 폴더를 설치할 수 있다(`the_pi_plugin_id_is_official_and_admitted`). 이 목록에 없는 `com.tasty.*` id는 설치·탐색·등록에서 거부된다([플러그인 관리](../features/plugin-system/index.md#예약-id-comtasty)).
 
 - `BUILTINS`의 id는 모두 이 목록에 있어야 한다(`official::tests::bundled_ids_of_this_build_are_official`).
-- 번들 플러그인 매니페스트(공식 플러그인 픽스처 8개)의 id도 모두 이 목록에 있어야 한다(`repository_plugin_manifests_are_official`).
+- 번들 플러그인 매니페스트(공식 플러그인 픽스처 9개)의 id도 모두 이 목록에 있어야 한다(`repository_plugin_manifests_are_official`).
 - 새 공식 플러그인은 `BUILTINS`와 별도로 이 목록에 한 줄을 넣는다. 위 시험들과 목록 길이 단언(`every_official_id_is_admitted`)을 함께 고친다.
 - 이 목록과 `BUILTINS`가 잠금 파일의 id 집합과 맺는 관계는 doc-guards `bundled_lock_entries_are_builtins_and_builtins_are_locked`가 본다([계약 호환 가드](#계약-호환-가드)).
 - 번들 설치·갱신은 번들 폴더 매니페스트의 `id`가 폴더 이름(`BuiltinSpec::id`)과 같은지 복사 전에 확인한다. 다르면 복사 없이 실패로 남긴다.
@@ -33,11 +33,11 @@
 
 매니페스트 최상위 `bundle` 키(기본 `true`, 스키마: `crates/tasty-plugin-manifest/src/types.rs`)로 **개별 plugin 을 배포 패키징에서만 제외**할 수 있다. 배포 패키징이 따르는 값은 잠금 파일의 `[[plugin]] bundle`이다. dist 스크립트(`build-macos-dmg.sh`/`build-linux.sh`/`build-windows.ps1`)는 `bundle = true`인 산출물만 받는다. **dev 스테이징**(`just build-plugins`)은 이 플래그와 관계없이 모든 공식 플러그인을 받으므로(`--all`) 로컬 빌드에는 그대로 포함된다 — 데모/PoC plugin 을 개발 중엔 쓰되 배포 패키지에서는 빼는 용도.
 
-런타임 `BUILTINS`(`builtin.rs`)에는 그대로 남겨둔다: `install_builtins_if_needed` 가 번들에 없는 builtin 을 debug 로그만 남기고 건너뛰므로, 개발 빌드는 스테이징된 plugin을 설치하고, 배포 빌드는 번들에 없는 항목을 건너뛴다. 현재 `com.tasty.agent-stream`이 `bundle = false`다. deb/rpm assets와 MSI 목록은 받은 폴더에서 나오므로 `bundle` 값을 바꿀 때 패키징 설정에서 따로 뺄 항목은 없다.
+런타임 `BUILTINS`(`builtin.rs`)에는 그대로 남겨둔다: `install_builtins_if_needed` 가 번들에 없는 builtin 을 debug 로그만 남기고 건너뛰므로, 개발 빌드는 스테이징된 plugin을 설치하고, 배포 빌드는 번들에 없는 항목을 건너뛴다. 현재 `com.tasty.agent-stream`과 `com.tasty.pi`가 `bundle = false`다. agent-stream은 개발 빌드에서 자동 설치하려고 `BUILTINS`에 두고, pi는 사용자가 따로 받아 설치하는 플러그인이라 `BUILTINS`에 두지 않는다(Plugins 창의 built-in 표시와 제거 동작이 일반 플러그인과 같다). `bundle = true`인 항목은 반드시 `BUILTINS`에 있어야 한다([계약 호환 가드](#계약-호환-가드)). deb/rpm assets와 MSI 목록은 받은 폴더에서 나오므로 `bundle` 값을 바꿀 때 패키징 설정에서 따로 뺄 항목은 없다.
 
 ## 공식 플러그인 잠금 파일
 
-공식 플러그인 8개는 [tasty-official-plugins](https://github.com/tasty-terminal/tasty-official-plugins) 레포가 릴리스한다. 루트의 `official-plugins.lock.toml`이 그 릴리스 하나를 고정한다. 배포 패키징 스크립트는 이 파일의 산출물을 받아 넣는다([배포 패키지의 번들 플러그인](#배포-패키지의-번들-플러그인)). 개발 스테이징(`just build-plugins`, 즉 `scripts/stage-dev-plugins.sh`)도 기본으로 이 파일의 산출물을 받는다(`fetch-official-plugins.sh --all`이라 `bundle = false`인 플러그인도 받는다). 공식 플러그인을 빌드하는 것은 `--from-checkout`으로 공식 플러그인 레포 체크아웃을 줄 때뿐이다([build.md](build.md#plugin-빌드--스테이징)).
+공식 플러그인 9개는 [tasty-official-plugins](https://github.com/tasty-terminal/tasty-official-plugins) 레포가 릴리스한다. 루트의 `official-plugins.lock.toml`이 그 릴리스 하나를 고정한다. 배포 패키징 스크립트는 이 파일의 산출물을 받아 넣는다([배포 패키지의 번들 플러그인](#배포-패키지의-번들-플러그인)). 개발 스테이징(`just build-plugins`, 즉 `scripts/stage-dev-plugins.sh`)도 기본으로 이 파일의 산출물을 받는다(`fetch-official-plugins.sh --all`이라 `bundle = false`인 플러그인도 받는다). 공식 플러그인을 빌드하는 것은 `--from-checkout`으로 공식 플러그인 레포 체크아웃을 줄 때뿐이다([build.md](build.md#plugin-빌드--스테이징)).
 
 ### 형식
 
@@ -49,7 +49,7 @@
 | `[release]` | `repository` · `tag` · `commit` | 플러그인 레포 이름, 릴리스 태그, 그 태그의 커밋 |
 | `[release]` | `tasty_rev` | 그 릴리스가 빌드에 쓴 tasty 커밋 |
 | `[release]` | `host_api_version` · `protocol_version` · `manifest_version` · `epaint_version` · `epaint_patch_tree` | 그 릴리스가 빌드에 쓴 계약 값. 아래 [계약 호환 가드](#계약-호환-가드)가 현재 tasty와 대조한다 |
-| `[[plugin]]` | `id` · `version` · `bundle` | 플러그인. `bundle = false`(agent-stream)는 배포 패키지에 넣지 않고 개발 경로만 받는다 |
+| `[[plugin]]` | `id` · `version` · `bundle` | 플러그인. `bundle = false`(agent-stream·pi)는 배포 패키지에 넣지 않고 개발 경로만 받는다 |
 | `[[plugin.artifact]]` | `platform` · `file` · `url` · `sha256` | 플랫폼별 산출물. 플랫폼은 `macos-arm64`, `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64` 다섯이다(`release.yml`의 다섯 빌드 잡) |
 
 산출물은 다섯 플랫폼 모두 `<id>-<version>-<platform>.tar.gz`이고 URL은 `https://github.com/<repository>/releases/download/<tag>/<file>`이다. 아카이브 최상위는 `<id>/` 하나이고 그 아래 실행 파일 `tasty-plugin-<id의 com.tasty. 뒤>`(Windows는 `.exe`), `tasty-plugin.toml`, `lang/`이 있다. Windows 아카이브에는 exe가 기록한 이름의 PDB도 같은 폴더에 있다. 이름은 exe와 달리 밑줄로 이어진다(`tasty-plugin-claude.exe` 옆 `tasty_plugin_claude.pdb`). 서명(`.sig`)은 없다. 패키징이 받은 뒤 `sign-bundle.sh --dir`로 서명한다. 그 밖의 파일(라이선스·고지)은 릴리스마다 달라질 수 있어 도구가 목록을 고정하지 않는다.

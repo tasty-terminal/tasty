@@ -16,7 +16,7 @@ Cargo.toml을 가진 디렉터리 수다. workspace에서 제외된 크레이트
 | **type-\*** primitive | `tasty-type-geometry`(길이), `tasty-type-appearance`(색·theme schema) | 최하위 schema/primitive |
 | 도메인 leaf (GUI-free) | `tasty-model`, `tasty-i18n`, `tasty-settings`, `tasty-themes`, `tasty-terminal`, `tasty-memory`, `tasty-hooks`, `tasty-ipc`, `tasty-ssh`, `tasty-remote`, `tasty-portscan` 등 | 공용 도메인·IO |
 | plugin 인프라 | `tasty-plugin-protocol`, `tasty-plugin-sdk`, `tasty-plugin-manifest`, `tasty-host-plugin` | 호스트↔plugin 와이어·SDK·매니페스트 |
-| 번들 plugin | (이 workspace 에 없음) | 공식 플러그인 8개는 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)에서 빌드하고 잠금 파일로 받는다. → [`../plugins/`](../plugins/index.md) |
+| 번들 plugin | (이 workspace 에 없음) | 공식 플러그인 9개는 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)에서 빌드하고 잠금 파일로 받는다. → [`../plugins/`](../plugins/index.md) |
 | CLI / 테스트 | `tasty-cli`, `tasty-tui-simulator` | |
 
 본 바이너리는 각 크레이트를 재수출해 `crate::model::X` / `crate::theme::theme()` 같은 경로가 그대로 동작한다.
@@ -332,7 +332,7 @@ Cargo에는 별도 의존성 설치 단계가 없고 build/test 때 필요한 �
 
 ## Plugin 빌드 / 스테이징
 
-공식 플러그인 8개(`bundle = false` 인 agent-stream 포함)는 공식 플러그인 레포에서 얻는다. 이 workspace 는 번들 플러그인을 빌드하지 않는다. `just build-plugins`(`scripts/stage-dev-plugins.sh`)가 그 산출물을 `${CARGO_TARGET_DIR:-target}/<profile>/builtin-plugins/<id>/` 에 스테이징한다. 번들 plugin 은 부팅 시 `install_builtins_if_needed` 가 `~/.tasty/plugins/<id>/` 로 자동 sync 한다. `bundle_root()` fallback 이 `<exe_dir>/builtin-plugins/`(= `target/<profile>/builtin-plugins/`)라, **그 경로에 스테이징만 해두면** 부팅 시 user dir 까지 흐른다.
+공식 플러그인 9개(`bundle = false` 인 agent-stream·pi 포함)는 공식 플러그인 레포에서 얻는다. 이 workspace 는 번들 플러그인을 빌드하지 않는다. `just build-plugins`(`scripts/stage-dev-plugins.sh`)가 그 산출물을 `${CARGO_TARGET_DIR:-target}/<profile>/builtin-plugins/<id>/` 에 스테이징한다. 번들 plugin 은 부팅 시 `install_builtins_if_needed` 가 `~/.tasty/plugins/<id>/` 로 자동 sync 한다. `bundle_root()` fallback 이 `<exe_dir>/builtin-plugins/`(= `target/<profile>/builtin-plugins/`)라, **그 경로에 스테이징만 해두면** 부팅 시 user dir 까지 흐른다. `BUILTINS` 에 없는 pi 는 스테이징만 되고 자동 설치되지 않는다.
 
 ```bash
 PROFILE=debug just build-plugins                       # 잠금 파일의 릴리스 산출물 받기 (기본)

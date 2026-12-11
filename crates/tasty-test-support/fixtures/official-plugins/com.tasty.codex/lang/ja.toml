@@ -5,8 +5,8 @@ desc = "Codex CLI連携（launch、spawn、kill、tellなど）"
 "settings.spawn_child_warn_threshold" = "Spawn child 警告しきい値"
 "settings.default_approval_policy" = "デフォルト承認ポリシー"
 "settings.default_sandbox_mode" = "デフォルトサンドボックスモード"
-"settings.approval.inherit" = "既定の承認ポリシー（never）"
-"settings.approval.untrusted" = "Untrusted（信頼されないコマンドのみ承認を要求）"
+"settings.auto_bypass" = "承認とサンドボックスを省略（--dangerously-bypass-approvals-and-sandbox）"
+"settings.approval.inherit" = "Codex の設定に従う（-a なし）"
 "settings.approval.on_request" = "On request（モデルが判断）"
 "settings.approval.never" = "Never（承認プロンプトなし）"
 "settings.sandbox.inherit" = "継承（codex のデフォルト）"
@@ -46,6 +46,13 @@ not_a_number = "'{key}' の値 {raw} は無効です。符号なし32ビット�
 surface_conflict = "'surface' と 'surface_id' が異なる対象を指定しています（surface={surface}, surface_id={surface_id}）。片方だけを指定するか、両方に同じ値を指定してください。"
 invalid_choice = "'{flag}' の値 '{value}' は不正です (指定可能: {valid})"
 full_auto_conflict = "'full_auto' は 'approval'/'sandbox' と併用できません — すでに両方を迂回します"
+invalid_setting = "{key} は {value} に設定されていますが、codex-cli はこの値を受け付けません (指定可能: {valid})。設定を変更するか {flag} を指定してください。"
+unreadable_setting = "{key} を読み取れませんでした: {error}。設定を確認するか {flag} を指定してください。"
+unreadable_toggle = "{key} を読み取れませんでした: {error}。設定を確認するか、--approval・--sandbox・--full-auto のいずれかを指定してください。"
+not_a_string = "'{flag}' の値 {value} は不正です (文字列が必要です)"
+not_a_bool = "'{flag}' の値 {value} は不正です (true または false が必要です)"
+auto_bypass_conflict = "auto_bypass がオンですが、{keys} も設定されています。bypass はすでに承認確認とサンドボックスを無効にします。それらを inherit にするか、auto_bypass をオフにするか、--approval・--sandbox・--full-auto を指定してください。"
+invalid_toggle = "{key} は {value} に設定されていますが、true または false ではありません。設定を変更してください。"
 missing_message = "必須パラメータ 'message' がありません"
 missing_text = "必須パラメータ 'text' がありません"
 missing_event = "必須パラメータ 'event' がありません"
@@ -121,6 +128,9 @@ description = "子インデックスでCodexインスタンスを終了"
 [codex.cli.sub.respawn]
 description = "子Codexインスタンスを再生成"
 
+[codex.cli.sub.settings-check]
+description = "承認・サンドボックス・auto_bypass の設定を変更せずに検査します。項目ごとの状態、プラグインプロセスで見つけた codex が受け付けるか、保存してよいかを JSON で出力します。--proposed は指定した設定 JSON オブジェクトを保存した後の状態を検査します。"
+
 [codex.cli.sub.reboot]
 description = "サーフェスのCodexを再起動し同じセッションを再開（遅延終了 + codex resume）。ターンの最後の操作として呼び出してください。遅延後の処理は中断されます。"
 
@@ -143,7 +153,7 @@ help = "codex起動前に移動する作業ディレクトリ"
 help = "Codex のプロンプト引数として渡す初期タスク"
 
 [codex.cli.arg.launch_args.approval]
-help = "承認ポリシー：untrusted|on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら never になります。"
+help = "承認ポリシー：on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら -a を渡さず、codex 自身の設定に従います。"
 
 [codex.cli.arg.launch_args.sandbox]
 help = "サンドボックスモード（read-only|workspace-write|danger-full-access）。今回だけdefault_sandbox_modeを上書き"
@@ -188,7 +198,7 @@ help = "子の役割ラベル（broadcast --roleで使用）"
 help = "タブに表示するニックネーム"
 
 [codex.cli.arg.spawn_args.approval]
-help = "承認ポリシー：untrusted|on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら never になります。"
+help = "承認ポリシー：on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら -a を渡さず、codex 自身の設定に従います。"
 
 [codex.cli.arg.spawn_args.sandbox]
 help = "サンドボックスモード（read-only|workspace-write|danger-full-access）。今回だけdefault_sandbox_modeを上書きします。ファイルを書いてはいけないレビュー・照合用の子には \"read-only\" を使用"
@@ -266,13 +276,19 @@ help = "子の役割ラベルを置換"
 help = "子の表示ニックネームを置換"
 
 [codex.cli.arg.respawn_args.approval]
-help = "承認ポリシー：untrusted|on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら never になります。"
+help = "承認ポリシー：on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら -a を渡さず、codex 自身の設定に従います。"
 
 [codex.cli.arg.respawn_args.sandbox]
 help = "サンドボックスモード（read-only|workspace-write|danger-full-access）。今回だけdefault_sandbox_modeを上書き"
 
 [codex.cli.arg.respawn_args.full_auto]
 help = "承認とサンドボックスを両方省略（--dangerously-bypass-approvals-and-sandbox）。--approval/--sandboxと併用不可"
+
+[codex.cli.arg.settings_check_args.proposed]
+help = "保存したものとして検査する設定キーと値の JSON オブジェクト（例: '{\"default_approval_policy\":\"never\"}'）"
+
+[codex.cli.arg.settings_check_args.skip_installed]
+help = "インストール済みの codex を実行せず、このプラグインが受け付ける値だけを検査します"
 
 [codex.cli.arg.reboot_args.surface]
 help = "対象CodexサーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -284,7 +300,7 @@ help = "Codex終了前の待機時間（秒、既定値：5）"
 help = "再起動したCodexの再起動案内プロンプトに追加するテキスト"
 
 [codex.cli.arg.reboot_args.approval]
-help = "承認ポリシー：untrusted|on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら never になります。"
+help = "承認ポリシー：on-request|never。今回だけ default_approval_policy より優先します。省略時はその設定を使い、inherit または未設定なら -a を渡さず、codex 自身の設定に従います。"
 
 [codex.cli.arg.reboot_args.sandbox]
 help = "再開セッションのサンドボックスモード（read-only|workspace-write|danger-full-access）。今回だけdefault_sandbox_modeを上書き"
@@ -389,3 +405,16 @@ help = "この子セッションだけに適用するモデル。利用可否は
 
 [codex.cli.arg.spawn_args.effort]
 help = "この子の推論レベル: none|minimal|low|medium|high|xhigh|max|ultra"
+
+[codex.settings_check]
+bad_proposed = "'proposed' は設定キーと値の JSON オブジェクトである必要があります"
+codex_not_found = "プラグインプロセスの PATH で codex が見つかりませんでした: {error}"
+isolation_failed = "インストール済み codex の検査を隔離できませんでした: {error}"
+deadline_exceeded = "この値を確認する前に検査の時間が尽きました"
+unreadable = "{key} を読み取れませんでした: {error}"
+invalid = "{key} に codex-cli が受け付けない値が保存されています。設定画面は不明な値を最初の選択肢として表示し、その選択肢を選び直しても保存されません。先に別の値を選んでから目的の値を選んでください。"
+invalid_toggle = "{key} に {value} が保存されていますが、この設定は bool（true または false）のみ受け付けます。設定を変更してください。"
+conflict = "auto_bypass がオンですが、{keys} も設定されています。bypass はすでに承認確認とサンドボックスを無効にします。それらを inherit にするか auto_bypass をオフにしてください。"
+rejected = "プラグインプロセスで見つけた codex（{path}）が拒否しました: {line}。PATH が別の codex を見つける端末では結果が異なる場合があります。"
+accepted = "プラグインプロセスで見つけた codex（{path}）が受け付けました。PATH が別の codex を見つける端末では結果が異なる場合があります。"
+unchecked = "インストール済みの codex で確認できませんでした: {reason}"

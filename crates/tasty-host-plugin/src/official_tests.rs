@@ -70,7 +70,7 @@ fn repository_plugin_manifests_are_official() {
         let manifest = tasty_plugin_manifest::Manifest::load(dir).expect("manifest");
         assert_eq!(admit_plugin_id(&manifest.id), Ok(()), "{}", dir.display());
     }
-    assert_eq!(dirs.len(), 8, "bundled plugin manifests: {dirs:?}");
+    assert_eq!(dirs.len(), 9, "bundled plugin manifests: {dirs:?}");
 }
 
 #[test]

@@ -51,8 +51,11 @@ missing_command = "필수 파라미터 'command' 누락"
 missing_name = "필수 파라미터 'name' 누락"
 missing_file = "필수 파라미터 'file' 누락"
 missing_body_file = "필수 파라미터 'body_file'이 없습니다"
-invalid_permission_mode = "잘못된 'permission_mode' 값: {}"
+invalid_permission_mode = "'{flag}' 값 '{value}'은 유효하지 않습니다(가능한 값: {valid})"
 permission_mode_conflicts_with_profile = "--permission-mode와 permissions.defaultMode를 설정한 프로필은 함께 사용할 수 없습니다. 권한 모드를 정할 방법을 하나만 선택하세요."
+permission_mode_not_a_string = "'{flag}' 값 {value}은 유효하지 않습니다(문자열이어야 합니다)"
+invalid_setting = "{key}이 {value}로 저장되어 있지만 Claude Code가 받지 않는 값입니다(가능한 값: {valid}). 설정을 바꾸거나 {flag}를 지정하세요."
+unreadable_setting = "{key}을 읽지 못했습니다: {error}. 설정을 확인하거나 {flag}를 지정하세요."
 
 [claude.hook]
 missing_event = "필수 파라미터 'event' 누락"
@@ -66,15 +69,26 @@ limit_body = "surface {}: API 에러가 {}번 연달아 나서({}) 자동 재개
 [claude.notify]
 done_message = "surface {}: 상태 변경 (호출: {})"
 needs_input_message = "surface {}: 입력 대기 (호출: {})"
-remote_result_message = "surface {0}: 턴 결과 {1} ({2})을(를) 저장했습니다. 읽기: tasty claude remote-results --id {1}"
+remote_result_message = "surface {0}: 턴 결과 {1} ({2}) 저장을 완료했습니다. 읽기: tasty claude remote-results --id {1}"
 stop_failure_hint = " — API 에러({})로 턴이 끝나 입력을 기다리는 중"
 stalled_message = "surface {}: 오류 뒤 출력이 멈췄습니다. 자식은 아직 active 상태이며 완료 신호가 없어 작업이 멈췄을 수 있습니다."
 stalled_no_error_message = "surface {}: 오랫동안 출력과 완료 신호가 없습니다. 작업이 멈췄거나 훅이 전달되지 않은 상태로 입력을 기다리는 중일 수 있습니다."
 idle_check_message = "surface {0}: idle 체크 — {1}초 동안 active 상태가 없고 턴 종료 신호도 없습니다(지금 상태: {2}). 체크는 끝났습니다. 자식을 확인하고, 계속 일해야 하면 다음 명령으로 새 체크를 등록하세요: tasty claude idle-check --surface {0}"
 stalled_background_wait_message = "surface {}: 백그라운드 작업({})이 끝나기를 {}분째 기다리는 중이며 그동안 출력이 없습니다."
-stalled_background_task_quiet_message = "surface {}: 백그라운드 작업 {}이(가) {}분째 출력이 없습니다."
+stalled_background_task_quiet_message = "surface {}: {} 백그라운드 작업에서 {}분째 출력이 없습니다."
 stalled_hint = " 마지막 오류: {}"
 stop_failure_background_message = "surface {}: API 에러({})로 턴이 끝났지만 백그라운드 작업({})이 남아 있어 계속 기다리는 중"
+quiet_released_message = "surface {0}: {3}에 건 {2}초 무출력 알림 선언이 끝나({4}) 보류한 무출력 알림 {1}건을 보냅니다: {5}"
+quiet_held_suffix = "; {2}에 건 {1}초 무출력 알림 선언으로 보류한 무출력 알림 {0}건: {3}"
+quiet_item = "{0} ×{1} ({2}, +{3}–{4}분, 최대 {5}분 무출력)"
+quiet_more = "그 외 {}건"
+quiet_scope_task = "작업 {}"
+quiet_scope_surface = "surface 전체"
+
+[claude.quiet]
+invalid_secs = "--secs는 양수 초 또는 -1(선언이 끝날 때까지)이어야 합니다. 받은 값: {}"
+secs_or_clear = "--secs와 --clear 중 하나를 지정해야 합니다"
+not_tracked = "surface {}: 알림 감시 대상으로 등록된 Claude surface가 아닙니다"
 
 [claude.launch]
 workspace_create_missing_id = "호스트 workspace.create 응답에 'id'가 없습니다"
@@ -97,7 +111,7 @@ attach_parent = "연결된 원격 부모의 자식은 그 부모만 attach 연�
 unsupported = "연결한 서버의 Tasty가 원격 자식 에이전트를 지원하지 않습니다. 서버의 Tasty를 업데이트하세요. 아무것도 만들지 않았습니다."
 lookup_failed = "대상이 연결된 원격 워크스페이스인지 확인하지 못했습니다: {}"
 result_bad_id = "결과 ID 형식이 아닙니다: {} (소문자 16자리 16진수)"
-result_not_found = "저장된 원격 결과 {}이(가) 없습니다. 보존 기간(7일)이 지났거나 도착하지 않았을 수 있습니다. --id 없이 tasty claude remote-results로 목록을 확인하세요."
+result_not_found = "저장된 {} 원격 결과가 없습니다. 보존 기간(7일)이 지났거나 도착하지 않았을 수 있습니다. --id 없이 tasty claude remote-results로 목록을 확인하세요."
 outcome_unknown = "서버에서 실행됐는지 알 수 없습니다({}). 자식이 서버에 있을 수도, 없을 수도 있습니다. 다시 시도하기 전에 children으로 확인하세요."
 path_not_absolute = "{} {}는 절대 경로가 아닙니다. 연결한 원격 워크스페이스의 자식에는 원격 컴퓨터 기준 절대 경로를 주세요."
 path_missing = "{} {}가 자식이 실행되는 원격 컴퓨터에 없습니다."
@@ -110,6 +124,22 @@ no_child = "서버가 spawn을 실행했지만 새 자식을 알려 주지 않�
 commit_failed = "자식은 만들었지만 알림 전달을 시작하지 못했습니다({}). 완료 알림은 서버에 남아 있습니다."
 hooks_missing = "서버의 Claude Code에 Tasty Stop·StopFailure 훅이 설치돼 있지 않아 이 자식의 완료가 보고되지 않을 수 있습니다. 서버에서 'tasty claude install'을 실행하세요."
 no_target = "요청이 이 attach 부모의 자식을 지정하지 않았습니다."
+
+[claude.first_prompt]
+notify_title = "Claude 첫 프롬프트"
+rejected = "surface {}: Tasty가 첫 프롬프트를 보내지 못했습니다({}). 다시 보내지 않았습니다. 세션에 직접 입력하세요."
+record_failed = "surface {}: 첫 프롬프트 기록을 처리하지 못해({}) 첫 프롬프트를 보내지 않았습니다. 세션에 직접 입력하세요."
+unknown = "surface {}: 첫 프롬프트가 Claude에 전달됐는지 알 수 없습니다({}). 다시 보내지 않았습니다. 입력란을 확인하세요."
+not_submitted = "surface {}: 첫 프롬프트를 보낸 뒤 10초 안에 Claude가 제출을 보고하지 않았습니다. 다시 보내지 않았습니다. 입력란을 확인하세요. 프롬프트가 슬래시 명령이거나 Tasty UserPromptSubmit 훅이 없어도 이 알림이 납니다."
+hooks_missing = "Claude Code에 Tasty SessionStart 훅이 설치돼 있지 않아 한 단어 첫 프롬프트를 Claude 실행 줄에 넘겼습니다. Claude가 이를 서브커맨드로 실행할 수 있습니다. 세션 시작 뒤 보내려면 'tasty claude install'을 실행하세요."
+settings_unreadable = "읽지 못한 파일: {}"
+record_failed_start = "첫 프롬프트를 기록하지 못해 Claude를 실행하지 않았습니다: {}"
+
+[claude.prompt_file]
+write_failed = "프롬프트 파일 {}을(를) 쓰지 못해 Claude를 실행하지 않았습니다: {}"
+dir_unresolved = "임시 폴더 {}을(를) 절대 경로로 정하지 못해 Claude를 실행하지 않았습니다: {}"
+path_not_utf8 = "프롬프트 파일 경로 {}이(가) UTF-8이 아니어서 Claude를 실행하지 않았습니다."
+path_control = "프롬프트 파일 경로 {}에 제어 문자가 있어 Claude를 실행하지 않았습니다."
 
 [claude.child]
 unknown_index = "인덱스 {}인 자식이 부모 surface {} 아래에 없습니다(사용 가능한 인덱스: {})."
@@ -224,7 +254,7 @@ description = "Tasty 훅과 Claude 완료 알림 mod를 설치하거나 갱신�
 description = "Tasty 훅과 관리되는 완료 알림 mod 경로·파일을 제거하고 다른 사용자 설정은 보존합니다."
 
 [claude.cli.sub.hook]
-description = "Claude Code 훅 연동. Claude Code 훅 시스템이 호출하면 stdin에서 JSON payload(session_id, cwd, prompt_id, message, notification_type, error, agent_id, background_tasks, tool_name, tool_response, prompt, source, reason, last_assistant_message)를 읽습니다. 공식 hooks 문서와 실측 payload에는 없지만 waiting_on_background_work도 방어적으로 읽습니다."
+description = "Claude Code 훅 연동. Claude Code 훅 시스템이 호출하면 stdin에서 JSON payload(session_id, cwd, prompt_id, message, notification_type, error, agent_id, background_tasks, tool_name, tool_response, prompt, source, reason, last_assistant_message)를 읽습니다."
 
 [claude.cli.sub.checklist-hook]
 description = "Stop 훅 게이트 판정. stdin에서 JSON(session_id, prompt_id, stop_hook_active, last_assistant_message)을 읽습니다. --gate로 판정할 등록 게이트 선택(기본값: continue-checklist)."
@@ -243,6 +273,12 @@ description = "내부용: 자식의 턴이 API 오류로 끝났지만 백그라�
 
 [claude.cli.sub.notify-error]
 description = "내부용: 자식의 출력이 오래 변하지 않아 작업이 멈췄을 가능성을 호출자에게 알립니다. claude-error-stalled의 hook.set 명령으로 사용합니다. 자식 상태를 바꾸거나 완료 훅을 제거·재등록하지 않습니다."
+
+[claude.cli.sub.quiet]
+description = "자식의 출력이 없을 것으로 예상되는 시간을 서피스 전체 또는 백그라운드 작업 하나(--task)에 선언합니다. --secs N(양수)이면 그동안 생기는 무출력 알림을 보류하고, --secs -1이면 버립니다. 선언은 시간 만료(양수만), --clear, 재선언(양수를 양수로 다시 선언하면 끝 시각만 늦춥니다), --task를 지정했으면 작업 종료, 오류 알림, 완료 줄 없는 추적 종료(release·kill·서피스 닫힘) 때 끝납니다. 보류한 알림은 선언이 끝날 때 한 줄로 보냅니다. 다만 오류 알림으로 끝나면 오류 줄 뒤에 붙이고, 추적 종료로 끝나면 60초 안에 오는 오류 완료 줄에만 붙이며 오지 않으면 버립니다. 상태 변경과 오류 알림은 그대로 보냅니다. --task 없이 --clear하면 서피스의 모든 선언을 끝냅니다."
+
+[claude.cli.sub.notify-quiet-release]
+description = "내부용: 끝난 무출력 알림 선언이 보류한 알림 묶음을 호출자 알림 로그에 씁니다. 묶음 하나는 호출자마다 한 번만 씁니다. claude-quiet-released의 hook.set 명령으로 사용합니다."
 
 [claude.cli.sub.notify-done]
 description = "내부용: spawn/tell 완료 훅 하나를 판정해 호출자 알림 로그에 한 줄을 씁니다. --event는 실행된 훅입니다. idle은 --done-from 이상의 새 활동 뒤에 한 번만 턴 종료 줄을(진행 중이거나 입력을 기다리는 대상에 보낸 tell이 건 idle-twice는 다음 턴 끝에 한 번 더), input은 대상이 아직 기다리면 입력 대기 줄을, exit는 항상 종료 줄을 씁니다. 대상 surface가 조회되면 자기 이벤트의 훅만 같은 --arm으로 다시 등록합니다(턴 종료를 알린 뒤에는 idle 훅 없이). 같은 --arm의 다른 훅은 그대로 둡니다. 이후 spawn/tell의 새 등록으로 바뀐 훅은 줄을 쓰지 않고 자기 --arm의 남은 훅을 지웁니다. 대상 surface가 사라졌을 때도 남은 훅을 지웁니다. --event가 없는 훅(업그레이드 전 등록)은 대상 상태로 줄을 정합니다. claude-idle/needs-input/process-exit의 hook.set 명령으로 사용합니다."
@@ -281,7 +317,7 @@ help = "생성할 워크스페이스 이름(기본값: \"claude\")"
 help = "claude 시작 전에 이동할 작업 디렉터리"
 
 [claude.cli.arg.launch_args.task]
-help = "claude에 --task <text>로 전달할 초기 작업"
+help = "claude에 첫 프롬프트로 전달할 초기 작업"
 
 [claude.cli.arg.launch_args.profile_file]
 help = "claude 시작 시 --settings로 주입할 세션 프로필(settings JSON). --profile과 함께 사용 불가"
@@ -290,7 +326,7 @@ help = "claude 시작 시 --settings로 주입할 세션 프로필(settings JSON
 help = "부착할 등록 세션 프로필 또는 Stop 훅 게이트 이름. 여러 개는 쉼표로 구분하여 한 파일로 병합('claude profile-register', 'claude gate-register' 참조). --profile-file과 함께 사용 불가"
 
 [claude.cli.arg.launch_args.permission_mode]
-help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
+help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 저장된 값을 알 수 없으면 무시하지 않고 오류로 호출을 끝냅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
 
 [claude.cli.arg.spawn_args.surface]
 help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -320,7 +356,7 @@ help = "자식 시작 시 --settings로 주입할 Claude 세션 프로필(settin
 help = "부착할 등록 세션 프로필 또는 Stop 훅 게이트 이름. 여러 개는 쉼표로 구분하여 한 파일로 병합('claude profile-register', 'claude gate-register' 참조). --profile-file과 함께 사용 불가"
 
 [claude.cli.arg.spawn_args.permission_mode]
-help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
+help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 저장된 값을 알 수 없으면 무시하지 않고 오류로 호출을 끝냅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
 
 [claude.cli.arg.children_args.surface]
 help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -330,6 +366,18 @@ help = "부모를 조회할 자식 Claude 서피스 ID(기본값: 호출자의 T
 
 [claude.cli.arg.state_args.surface]
 help = "조회할 자식 Claude 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[claude.cli.arg.quiet_args.surface]
+help = "선언할 자식 Claude 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[claude.cli.arg.quiet_args.task]
+help = "백그라운드 작업 ID(Bash backgroundTaskId 또는 Agent agentId). 생략하면 서피스 전체에 선언합니다"
+
+[claude.cli.arg.quiet_args.secs]
+help = "무출력 알림을 보류할 초(상한 없음). -1이면 선언이 끝날 때까지 버립니다. 0과 다른 음수는 거절합니다"
+
+[claude.cli.arg.quiet_args.clear]
+help = "선언을 지금 끝내고 보류한 알림을 보냅니다. --task가 없으면 서피스의 모든 선언을 끝냅니다"
 
 [claude.cli.arg.tell_args.message]
 help = "전송할 메시지. 줄바꿈을 유지하고 자동 제출"
@@ -404,7 +452,7 @@ help = "자식 재시작 시 --settings로 주입할 Claude 세션 프로필(set
 help = "부착할 등록 세션 프로필 또는 Stop 훅 게이트 이름. 여러 개는 쉼표로 구분하여 한 파일로 병합('claude profile-register', 'claude gate-register' 참조). --profile-file과 함께 사용 불가"
 
 [claude.cli.arg.respawn_args.permission_mode]
-help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
+help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 저장된 값을 알 수 없으면 무시하지 않고 오류로 호출을 끝냅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
 
 [claude.cli.arg.reboot_args.surface]
 help = "대상 Claude 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -446,7 +494,7 @@ help = "자식이 있는 워크스페이스(ID 또는 이름). 자식이 여러 
 help = "재개 전에 기존 세션 프로필 부착 해제(경로 또는 이름 기반)"
 
 [claude.cli.arg.reboot_args.permission_mode]
-help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
+help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 저장된 값을 알 수 없으면 무시하지 않고 오류로 호출을 끝냅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
 
 [claude.cli.arg.child_profile_args.surface]
 help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -470,7 +518,7 @@ help = "자식에게 부착할 등록 세션 프로필/Stop 훅 게이트 이름
 help = "재개 전에 자식의 기존 세션 프로필 부착 해제(경로 또는 이름 기반)"
 
 [claude.cli.arg.child_profile_args.permission_mode]
-help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
+help = "자식 권한 모드: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. --permission-mode로 전달하며 이번 호출에는 default_permission_mode보다 우선합니다. 생략하면 해당 설정을 사용하고, inherit 또는 미설정일 때는 플래그 없이 Claude Code 설정을 따릅니다. 저장된 값을 알 수 없으면 무시하지 않고 오류로 호출을 끝냅니다. 명시한 모드는 permissions.defaultMode를 정하는 --profile/--profile-file과 함께 쓸 수 없습니다."
 
 [claude.cli.arg.hook_args.event]
 help = "훅 이벤트 이름(예: stop, stop-failure, notification, session-end, prompt-submit, session-start, subagent-stop, pre-tool-use, post-tool-use, background-start)"
@@ -498,9 +546,6 @@ help = "서브에이전트에서 발생한 훅의 agent_id입니다(메인 스�
 
 [claude.cli.arg.hook_args.background_tasks]
 help = "세션에 남아 있는 백그라운드 작업 목록(JSON 배열). Stop 훅에서 stdin JSON의 'background_tasks'로 자동으로 채운다. 끝을 뜻하지 않는 status의 항목(끝 값은 completed, failed, cancelled, canceled, killed, stopped, error, done이며, 모르는 값이나 status가 없는 항목도 끝나지 않은 것으로 센다)이 있는 stop은 메인 응답만 끝난 것이고 백그라운드 작업은 계속되므로, 자식을 idle로 바꾸지 않고 active로 둔다."
-
-[claude.cli.arg.hook_args.waiting_on_background_work]
-help = "세션이 백그라운드 작업의 완료를 기다리는지 여부(\"true\"/\"false\"). 공식 hooks 문서(2026-09-28 확인)와 Claude Code 2.1.283 실측 payload에는 없지만, 오면 stdin JSON의 'waiting_on_background_work'로 방어적으로 채운다. 값이 있으면 --background-tasks 대신 이 값으로 판정한다."
 
 [claude.cli.arg.hook_args.tool_name]
 help = "background-start 이벤트에서 실행된 도구. PostToolUse의 stdin JSON 'tool_name'에서 자동으로 채웁니다. Bash와 Agent(Task)가 백그라운드 작업을 띄울 수 있습니다."
@@ -594,3 +639,25 @@ help = "감시할 자식 Claude 서피스(필수)"
 
 [claude.cli.arg.idle_check_args.caller_surface]
 help = "idle 줄을 받을 알림 로그의 서피스(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[claude.settings_check]
+bad_proposed = "'proposed'는 설정 키와 값의 JSON 객체여야 합니다"
+claude_not_found = "플러그인 프로세스의 PATH에서 claude를 찾지 못했습니다: {error}"
+isolation_failed = "설치된 claude 검사를 격리하지 못했습니다: {error}"
+deadline_exceeded = "이 값을 확인하기 전에 검사 시간이 끝났습니다"
+unreadable = "{key}을 읽지 못했습니다: {error}"
+invalid = "{key}에 Claude Code가 받지 않는 값이 저장되어 있습니다. 설정 화면은 알 수 없는 값을 첫 선택지로 보이고, 그 선택지를 다시 골라도 저장되지 않습니다. 다른 값을 먼저 고른 뒤 원하는 값을 고르세요."
+rejected = "플러그인 프로세스에서 찾은 claude({path})가 거절했습니다: {line}. PATH가 다른 claude를 찾는 터미널에서는 결과가 다를 수 있습니다."
+accepted = "플러그인 프로세스에서 찾은 claude({path})가 받았습니다. PATH가 다른 claude를 찾는 터미널에서는 결과가 다를 수 있습니다."
+unchecked = "설치된 claude로 확인하지 못했습니다: {reason}"
+no_option = "플러그인 프로세스에서 찾은 claude({path})의 --help 출력에 {flag} 옵션이 없습니다. PATH가 다른 claude를 찾는 터미널에서는 결과가 다를 수 있습니다."
+control_failed = "설치된 claude가 대조값 {value}을 권한 모드 오류로 거절하지 않아 저장값에 대한 답을 믿을 수 없습니다: {reason}"
+
+[claude.cli.sub.settings-check]
+description = "default_permission_mode 설정을 바꾸지 않고 검사합니다. 항목 상태, 플러그인 프로세스에서 찾은 claude가 받는지, 저장해도 되는지를 JSON으로 출력합니다. --proposed는 주어진 설정 JSON 객체를 저장한 뒤의 상태를 검사합니다."
+
+[claude.cli.arg.settings_check_args.proposed]
+help = "저장한 것처럼 검사할 설정 키와 값의 JSON 객체(예: '{\"default_permission_mode\":\"plan\"}')"
+
+[claude.cli.arg.settings_check_args.skip_installed]
+help = "설치된 claude를 실행하지 않고 이 플러그인이 받는 값만 검사합니다"

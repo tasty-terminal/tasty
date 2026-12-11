@@ -5,8 +5,8 @@ desc = "Codex CLI integration (launch, spawn, kill, tell, etc.)"
 "settings.spawn_child_warn_threshold" = "Spawn child warning threshold"
 "settings.default_approval_policy" = "Default approval policy"
 "settings.default_sandbox_mode" = "Default sandbox mode"
-"settings.approval.inherit" = "Default approval policy (never)"
-"settings.approval.untrusted" = "Untrusted (prompt for untrusted commands)"
+"settings.auto_bypass" = "Skip approvals and the sandbox (--dangerously-bypass-approvals-and-sandbox)"
+"settings.approval.inherit" = "Codex setting (no -a)"
 "settings.approval.on_request" = "On request (model decides)"
 "settings.approval.never" = "Never (no approval prompts)"
 "settings.sandbox.inherit" = "Inherit (codex default)"
@@ -46,6 +46,13 @@ not_a_number = "Invalid '{key}' value: {raw}. Use an unsigned integer that fits 
 surface_conflict = "'surface' and 'surface_id' select different targets (surface={surface}, surface_id={surface_id}). Specify one field, or use the same value in both."
 invalid_choice = "invalid '{flag}' value '{value}' (expected one of: {valid})"
 full_auto_conflict = "'full_auto' cannot be combined with 'approval'/'sandbox' — it already bypasses both"
+invalid_setting = "{key} is set to {value}, which codex-cli does not accept (expected one of: {valid}). Change the setting or pass {flag}."
+unreadable_setting = "{key} could not be read: {error}. Check the setting or pass {flag}."
+unreadable_toggle = "{key} could not be read: {error}. Check the setting or pass --approval, --sandbox or --full-auto."
+not_a_string = "invalid '{flag}' value {value} (expected a string)"
+not_a_bool = "invalid '{flag}' value {value} (expected true or false)"
+auto_bypass_conflict = "auto_bypass is on, but {keys} is also set. The bypass already turns off approval prompts and the sandbox. Set those to inherit, turn auto_bypass off, or pass --approval, --sandbox or --full-auto."
+invalid_toggle = "{key} is set to {value}, which is not true or false. Change the setting."
 missing_message = "Missing required 'message' parameter"
 missing_text = "Missing required 'text' parameter"
 missing_event = "Missing required 'event' parameter"
@@ -121,6 +128,9 @@ description = "Kill a child Codex instance by child index"
 [codex.cli.sub.respawn]
 description = "Respawn a child Codex instance"
 
+[codex.cli.sub.settings-check]
+description = "Check the approval, sandbox and auto_bypass settings without changing them. Prints JSON: each item's status, whether the codex found from the plugin process accepts it, and whether saving would be allowed. --proposed checks the state after saving the given JSON object of settings."
+
 [codex.cli.sub.reboot]
 description = "Restart the Codex instance in a surface and resume the same session (delayed kill + codex resume). Call this as the LAST action of a turn — anything after the delay is cut off."
 
@@ -143,7 +153,7 @@ help = "Working directory to cd into before launching codex"
 help = "Initial task passed as the Codex prompt argument"
 
 [codex.cli.arg.launch_args.approval]
-help = "Approval policy: untrusted|on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting resolves to never."
+help = "Approval policy: on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting passes no -a, so codex uses its own setting."
 
 [codex.cli.arg.launch_args.sandbox]
 help = "Sandbox mode (read-only|workspace-write|danger-full-access). Overrides the default_sandbox_mode setting for this call only"
@@ -188,7 +198,7 @@ help = "Role label attached to the child (used by broadcast --role)"
 help = "Display nickname shown on the tab"
 
 [codex.cli.arg.spawn_args.approval]
-help = "Approval policy: untrusted|on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting resolves to never."
+help = "Approval policy: on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting passes no -a, so codex uses its own setting."
 
 [codex.cli.arg.spawn_args.sandbox]
 help = "Sandbox mode (read-only|workspace-write|danger-full-access). Overrides the default_sandbox_mode setting for this call only — use \"read-only\" for review/crosscheck children that must not write files"
@@ -266,13 +276,19 @@ help = "Replace the role label of the child"
 help = "Replace the display nickname of the child"
 
 [codex.cli.arg.respawn_args.approval]
-help = "Approval policy: untrusted|on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting resolves to never."
+help = "Approval policy: on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting passes no -a, so codex uses its own setting."
 
 [codex.cli.arg.respawn_args.sandbox]
 help = "Sandbox mode (read-only|workspace-write|danger-full-access). Overrides the default_sandbox_mode setting for this call only"
 
 [codex.cli.arg.respawn_args.full_auto]
 help = "Bypass approvals and sandbox entirely (--dangerously-bypass-approvals-and-sandbox). Cannot be combined with --approval/--sandbox"
+
+[codex.cli.arg.settings_check_args.proposed]
+help = "JSON object of setting keys and values to check as if saved, e.g. '{\"default_approval_policy\":\"never\"}'"
+
+[codex.cli.arg.settings_check_args.skip_installed]
+help = "Skip running the installed codex; check only the values this plugin accepts"
 
 [codex.cli.arg.reboot_args.surface]
 help = "Target Codex surface ID (defaults to caller's TASTY_SURFACE_ID)"
@@ -284,7 +300,7 @@ help = "Seconds to wait before killing Codex (default: 5)"
 help = "Extra text appended to the reboot notice prompt sent to the restarted Codex"
 
 [codex.cli.arg.reboot_args.approval]
-help = "Approval policy: untrusted|on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting resolves to never."
+help = "Approval policy: on-request|never. Overrides default_approval_policy for this call. If omitted, uses that setting; inherit or no setting passes no -a, so codex uses its own setting."
 
 [codex.cli.arg.reboot_args.sandbox]
 help = "Sandbox mode for the resumed session (read-only|workspace-write|danger-full-access). Overrides the default_sandbox_mode setting for this call only"
@@ -389,3 +405,16 @@ help = "Model for this child session only; availability is checked by Codex"
 
 [codex.cli.arg.spawn_args.effort]
 help = "Reasoning effort for this child: none|minimal|low|medium|high|xhigh|max|ultra"
+
+[codex.settings_check]
+bad_proposed = "'proposed' must be a JSON object of setting keys and values"
+codex_not_found = "codex was not found from the plugin process PATH: {error}"
+isolation_failed = "could not isolate the installed codex check: {error}"
+deadline_exceeded = "the check ran out of time before this value was tried"
+unreadable = "{key} could not be read: {error}"
+invalid = "{key} has a value codex-cli does not accept. The settings screen shows an unknown value as the first choice, and picking that choice again does not save it: pick another value first, then the one you want."
+invalid_toggle = "{key} holds {value}, but this setting takes a bool (true or false). Change the setting."
+conflict = "auto_bypass is on while {keys} is set. The bypass already turns off approval prompts and the sandbox; set those to inherit or turn auto_bypass off."
+rejected = "the codex found from the plugin process ({path}) rejected it: {line}. A terminal whose PATH finds another codex may differ."
+accepted = "accepted by the codex found from the plugin process ({path}). A terminal whose PATH finds another codex may differ."
+unchecked = "could not check with the installed codex: {reason}"

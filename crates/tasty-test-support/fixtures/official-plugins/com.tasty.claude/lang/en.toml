@@ -51,8 +51,11 @@ missing_command = "Missing required 'command' parameter"
 missing_name = "Missing required 'name' parameter"
 missing_file = "Missing required 'file' parameter"
 missing_body_file = "Missing required 'body_file' parameter"
-invalid_permission_mode = "invalid 'permission_mode': {}"
+invalid_permission_mode = "invalid '{flag}' value '{value}' (expected one of: {valid})"
 permission_mode_conflicts_with_profile = "--permission-mode cannot be combined with a profile that sets permissions.defaultMode. Choose one source for the permission mode."
+permission_mode_not_a_string = "invalid '{flag}' value {value} (expected a string)"
+invalid_setting = "{key} is set to {value}, which Claude Code does not accept (expected one of: {valid}). Change the setting or pass {flag}."
+unreadable_setting = "{key} could not be read: {error}. Check the setting or pass {flag}."
 
 [claude.hook]
 missing_event = "Missing required 'event' parameter"
@@ -122,6 +125,22 @@ no_child = "The server ran spawn but reported no new child: {}"
 commit_failed = "The child was created, but its notifications could not be released ({}). Its completion notices stay on the server."
 hooks_missing = "Claude Code on the server does not have the Tasty Stop and StopFailure hooks installed, so this child's completion may never be reported. Run 'tasty claude install' on the server."
 no_target = "The request did not name a child of this attach parent."
+
+[claude.first_prompt]
+notify_title = "Claude first prompt"
+rejected = "surface {}: Tasty could not send the first prompt ({}). It was not sent again. Type it in the session yourself."
+record_failed = "surface {}: the first prompt record could not be handled ({}), so the first prompt was not sent. Type it in the session yourself."
+unknown = "surface {}: it is unknown whether the first prompt reached Claude ({}). It was not sent again. Check the input box."
+not_submitted = "surface {}: Claude did not report submitting the first prompt within 10 seconds of sending it. It was not sent again. Check the input box. This also appears when the prompt is a slash command or the Tasty UserPromptSubmit hook is missing."
+hooks_missing = "Claude Code does not have the Tasty SessionStart hook installed, so the one-word first prompt was passed on the Claude command line, where Claude may run it as a subcommand. Run 'tasty claude install' so it is sent after the session starts."
+settings_unreadable = "Could not read {}"
+record_failed_start = "The first prompt could not be recorded, so Claude was not started: {}"
+
+[claude.prompt_file]
+write_failed = "The prompt file {} could not be written, so Claude was not started: {}"
+dir_unresolved = "The temporary folder {} could not be resolved to an absolute path, so Claude was not started: {}"
+path_not_utf8 = "The prompt file path {} is not valid UTF-8, so Claude was not started."
+path_control = "The prompt file path {} contains a control character, so Claude was not started."
 
 [claude.child]
 unknown_index = "no child at index {} under parent surface {} (available indices: {})"
@@ -236,7 +255,7 @@ description = "Install or update Tasty hooks and the managed Claude notification
 description = "Remove Tasty hooks and the managed notification mod path/assets, preserving other user settings."
 
 [claude.cli.sub.hook]
-description = "Claude Code hook integration. Reads JSON payload from stdin (session_id, cwd, prompt_id, message, notification_type, error, agent_id, background_tasks, tool_name, tool_response, prompt, source, reason, last_assistant_message) when invoked by Claude Code's hook system. Also reads waiting_on_background_work defensively, although neither the official hooks documentation nor observed payloads include it."
+description = "Claude Code hook integration. Reads JSON payload from stdin (session_id, cwd, prompt_id, message, notification_type, error, agent_id, background_tasks, tool_name, tool_response, prompt, source, reason, last_assistant_message) when invoked by Claude Code's hook system."
 
 [claude.cli.sub.checklist-hook]
 description = "Stop-hook gate decision. Reads JSON payload from stdin (session_id, prompt_id, stop_hook_active, last_assistant_message); --gate selects which registered gate decides (default: continue-checklist)."
@@ -299,7 +318,7 @@ help = "Workspace name to create (defaults to \"claude\")"
 help = "Working directory to cd into before launching claude"
 
 [claude.cli.arg.launch_args.task]
-help = "Initial task passed to claude as --task <text>"
+help = "Initial task passed to claude as its first prompt"
 
 [claude.cli.arg.launch_args.profile_file]
 help = "Claude session profile (settings JSON) injected via --settings when launching claude. Mutually exclusive with --profile"
@@ -308,7 +327,7 @@ help = "Claude session profile (settings JSON) injected via --settings when laun
 help = "Registered Claude session profile or Stop-hook gate name(s) to attach, comma-separated for multiple (merged into one file — see 'claude profile-register' and 'claude gate-register'). Mutually exclusive with --profile-file"
 
 [claude.cli.arg.launch_args.permission_mode]
-help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
+help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An unknown saved value stops the call with an error instead of being ignored. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
 
 [claude.cli.arg.spawn_args.surface]
 help = "Parent surface ID (defaults to caller's TASTY_SURFACE_ID)"
@@ -338,7 +357,7 @@ help = "Claude session profile (settings JSON) injected via --settings when laun
 help = "Registered Claude session profile or Stop-hook gate name(s) to attach, comma-separated for multiple (merged into one file — see 'claude profile-register' and 'claude gate-register'). Mutually exclusive with --profile-file"
 
 [claude.cli.arg.spawn_args.permission_mode]
-help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
+help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An unknown saved value stops the call with an error instead of being ignored. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
 
 [claude.cli.arg.children_args.surface]
 help = "Parent surface ID (defaults to caller's TASTY_SURFACE_ID)"
@@ -434,7 +453,7 @@ help = "Claude session profile (settings JSON) injected via --settings when rela
 help = "Registered Claude session profile or Stop-hook gate name(s) to attach, comma-separated for multiple (merged into one file — see 'claude profile-register' and 'claude gate-register'). Mutually exclusive with --profile-file"
 
 [claude.cli.arg.respawn_args.permission_mode]
-help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
+help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An unknown saved value stops the call with an error instead of being ignored. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
 
 [claude.cli.arg.reboot_args.surface]
 help = "Target Claude surface ID (defaults to caller's TASTY_SURFACE_ID)"
@@ -476,7 +495,7 @@ help = "Workspace (ID or name) of the children. Used only when called from a Cod
 help = "Detach a previously attached session profile (path- or name-based) before resuming"
 
 [claude.cli.arg.reboot_args.permission_mode]
-help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
+help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An unknown saved value stops the call with an error instead of being ignored. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
 
 [claude.cli.arg.child_profile_args.surface]
 help = "Parent surface ID (defaults to caller's TASTY_SURFACE_ID)"
@@ -500,7 +519,7 @@ help = "Registered Claude session profile or Stop-hook gate name(s) to attach to
 help = "Detach the child's previously attached session profile (path- or name-based) before resuming"
 
 [claude.cli.arg.child_profile_args.permission_mode]
-help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
+help = "Child permission mode: acceptEdits|auto|bypassPermissions|manual|dontAsk|plan. Passed as --permission-mode and overrides default_permission_mode for this call. If omitted, use that plugin setting; inherit or no setting adds no flag, leaving Claude Code settings in control. An unknown saved value stops the call with an error instead of being ignored. An explicit mode cannot be combined with --profile/--profile-file that sets permissions.defaultMode."
 
 [claude.cli.arg.hook_args.event]
 help = "Hook event name (e.g. stop, stop-failure, notification, session-end, prompt-submit, session-start, subagent-stop, pre-tool-use, post-tool-use, background-start)"
@@ -528,9 +547,6 @@ help = "Subagent ID when the hook fires inside a subagent (absent on the main th
 
 [claude.cli.arg.hook_args.background_tasks]
 help = "Background tasks still attached to the session, as a JSON array. Auto-populated from stdin JSON 'background_tasks' on the Stop hook. A stop with any item whose status does not mean finished (completed, failed, cancelled, canceled, killed, stopped, error, done; unknown or missing status counts as unfinished) only ended the main response while background work continues, so the child stays active instead of going idle."
-
-[claude.cli.arg.hook_args.waiting_on_background_work]
-help = "Whether the session is waiting for background work to finish (\"true\"/\"false\"). Not in the official hooks documentation (checked 2026-09-28) or in observed Claude Code 2.1.283 payloads; read defensively from stdin JSON 'waiting_on_background_work' if it ever arrives, and when present it decides instead of --background-tasks."
 
 [claude.cli.arg.hook_args.tool_name]
 help = "Tool that ran, for the background-start event. Auto-populated from stdin JSON 'tool_name' on PostToolUse. Bash and Agent (Task) can start background work."
@@ -624,3 +640,25 @@ help = "Child Claude surface to watch (required)"
 
 [claude.cli.arg.idle_check_args.caller_surface]
 help = "Surface whose notification log gets the idle line (defaults to caller's TASTY_SURFACE_ID)"
+
+[claude.settings_check]
+bad_proposed = "'proposed' must be a JSON object of setting keys and values"
+claude_not_found = "claude was not found from the plugin process PATH: {error}"
+isolation_failed = "could not isolate the installed claude check: {error}"
+deadline_exceeded = "the check ran out of time before this value was tried"
+unreadable = "{key} could not be read: {error}"
+invalid = "{key} has a value Claude Code does not accept. The settings screen shows an unknown value as the first choice, and picking that choice again does not save it: pick another value first, then the one you want."
+rejected = "the claude found from the plugin process ({path}) rejected it: {line}. A terminal whose PATH finds another claude may differ."
+accepted = "accepted by the claude found from the plugin process ({path}). A terminal whose PATH finds another claude may differ."
+unchecked = "could not check with the installed claude: {reason}"
+no_option = "the --help output of the claude found from the plugin process ({path}) lists no {flag} option. A terminal whose PATH finds another claude may differ."
+control_failed = "the installed claude did not refuse the control value {value} with a permission mode error, so its answer for the saved value cannot be trusted: {reason}"
+
+[claude.cli.sub.settings-check]
+description = "Check the default_permission_mode setting without changing it. Prints JSON: the item's status, whether the claude found from the plugin process accepts it, and whether saving would be allowed. --proposed checks the state after saving the given JSON object of settings."
+
+[claude.cli.arg.settings_check_args.proposed]
+help = "JSON object of setting keys and values to check as if saved, e.g. '{\"default_permission_mode\":\"plan\"}'"
+
+[claude.cli.arg.settings_check_args.skip_installed]
+help = "Skip running the installed claude; check only the values this plugin accepts"

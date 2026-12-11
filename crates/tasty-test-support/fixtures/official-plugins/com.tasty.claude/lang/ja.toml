@@ -51,8 +51,11 @@ missing_command = "必須パラメータ 'command' がありません"
 missing_name = "必須パラメータ 'name' がありません"
 missing_file = "必須パラメータ 'file' がありません"
 missing_body_file = "必須パラメータ 'body_file' がありません"
-invalid_permission_mode = "'permission_mode' の値が不正です: {}"
+invalid_permission_mode = "'{flag}' の値 '{value}' は不正です (指定可能: {valid})"
 permission_mode_conflicts_with_profile = "--permission-mode と permissions.defaultMode を設定するプロファイルは併用できません。権限モードの指定元を一つにしてください。"
+permission_mode_not_a_string = "'{flag}' の値 {value} は不正です (文字列が必要です)"
+invalid_setting = "{key} は {value} に設定されていますが、Claude Code はこの値を受け付けません (指定可能: {valid})。設定を変更するか {flag} を指定してください。"
+unreadable_setting = "{key} を読み取れませんでした: {error}。設定を確認するか {flag} を指定してください。"
 
 [claude.hook]
 missing_event = "必須パラメータ 'event' がありません"
@@ -75,6 +78,17 @@ stalled_background_wait_message = "surface {}: バックグラウンド作業（
 stalled_background_task_quiet_message = "surface {}: バックグラウンド作業 {} の出力が {} 分間ありません。"
 stalled_hint = " 直近のエラー: {}"
 stop_failure_background_message = "surface {}: API エラー（{}）でターンが終わりましたが、バックグラウンド作業（{}）が残っているため待機を続けています"
+quiet_released_message = "surface {0}: {3} の {2} 秒の無出力通知宣言が終了したため（{4}）、保留していた無出力通知 {1} 件を送ります: {5}"
+quiet_held_suffix = "; {2} の {1} 秒の無出力通知宣言で保留した無出力通知 {0} 件: {3}"
+quiet_item = "{0} ×{1}（{2}、+{3}–{4} 分、最長 {5} 分無出力）"
+quiet_more = "ほか {} 件"
+quiet_scope_task = "タスク {}"
+quiet_scope_surface = "surface 全体"
+
+[claude.quiet]
+invalid_secs = "--secs には正の秒数か -1（宣言の終了まで）を指定してください。指定値: {}"
+secs_or_clear = "--secs と --clear のどちらか一方を指定してください"
+not_tracked = "surface {} は通知の監視対象として登録された Claude surface ではありません"
 
 [claude.launch]
 workspace_create_missing_id = "ホストの workspace.create 応答に 'id' がありません"
@@ -110,6 +124,22 @@ no_child = "サーバーは spawn を実行しましたが、新しい子を報�
 commit_failed = "子は作成しましたが、通知の送信を開始できませんでした({})。完了通知はサーバーに残っています。"
 hooks_missing = "サーバーの Claude Code に Tasty の Stop・StopFailure フックがインストールされていないため、この子の完了が報告されない可能性があります。サーバーで 'tasty claude install' を実行してください。"
 no_target = "リクエストがこの attach 親の子を指定していません。"
+
+[claude.first_prompt]
+notify_title = "Claude の最初のプロンプト"
+rejected = "surface {}: Tasty は最初のプロンプトを送れませんでした ({})。再送していません。セッションに直接入力してください。"
+record_failed = "surface {}: 最初のプロンプトの記録を処理できなかったため ({})、最初のプロンプトを送っていません。セッションに直接入力してください。"
+unknown = "surface {}: 最初のプロンプトが Claude に届いたか分かりません ({})。再送していません。入力欄を確認してください。"
+not_submitted = "surface {}: 最初のプロンプトを送ってから 10 秒以内に Claude が送信を報告しませんでした。再送していません。入力欄を確認してください。プロンプトがスラッシュコマンドの場合や Tasty の UserPromptSubmit フックがない場合にもこの通知が出ます。"
+hooks_missing = "Claude Code に Tasty の SessionStart フックがインストールされていないため、一語の最初のプロンプトを Claude の実行行に渡しました。Claude がこれをサブコマンドとして実行する可能性があります。セッション開始後に送るには 'tasty claude install' を実行してください。"
+settings_unreadable = "読めなかったファイル: {}"
+record_failed_start = "最初のプロンプトを記録できなかったため、Claude を起動していません: {}"
+
+[claude.prompt_file]
+write_failed = "プロンプトファイル {} を書き込めなかったため、Claude を起動していません: {}"
+dir_unresolved = "一時フォルダ {} を絶対パスにできなかったため、Claude を起動していません: {}"
+path_not_utf8 = "プロンプトファイルのパス {} が UTF-8 ではないため、Claude を起動していません。"
+path_control = "プロンプトファイルのパス {} に制御文字が含まれているため、Claude を起動していません。"
 
 [claude.child]
 unknown_index = "index {} の子はありません — 親 surface {} 基準(利用可能な index: {})"
@@ -224,7 +254,7 @@ description = "Tasty フックと Claude 完了通知 mod をインストール�
 description = "Tasty フックと管理対象の完了通知 mod パス・ファイルを削除し、他のユーザー設定を保持します。"
 
 [claude.cli.sub.hook]
-description = "Claude Codeフック連携。Claude Codeのフックシステムから呼び出されるとstdinからJSONペイロード（session_id、cwd、prompt_id、message、notification_type、error、agent_id、background_tasks、tool_name、tool_response、prompt、source、reason、last_assistant_message）を読み取ります。公式 hooks ドキュメントと実測 payload にはありませんが、waiting_on_background_work も防御的に読み取ります。"
+description = "Claude Codeフック連携。Claude Codeのフックシステムから呼び出されるとstdinからJSONペイロード（session_id、cwd、prompt_id、message、notification_type、error、agent_id、background_tasks、tool_name、tool_response、prompt、source、reason、last_assistant_message）を読み取ります。"
 
 [claude.cli.sub.checklist-hook]
 description = "Stopフックゲートの判定。stdinからJSON（session_id、prompt_id、stop_hook_active、last_assistant_message）を読み取ります。--gateで判定する登録ゲートを選択（既定値：continue-checklist）。"
@@ -243,6 +273,12 @@ description = "内部用: 子のターンが API エラーで終わったもの�
 
 [claude.cli.sub.notify-error]
 description = "内部用：子の出力が長時間変わらず、処理が止まっている可能性を呼び出し元に通知します。claude-error-stalled の hook.set コマンドで使用します。子の状態は変更せず、完了フックの削除・再登録もしません。"
+
+[claude.cli.sub.quiet]
+description = "子の出力がないと見込まれる時間を、サーフェス全体またはバックグラウンドタスク一つ（--task）に宣言します。--secs N（正の数）ではその間に発生する無出力通知を保留し、--secs -1 では破棄します。宣言は、時間切れ（正の数のみ）、--clear、再宣言（正の数から正の数への再宣言は終了時刻を延ばすだけです）、--task 指定時のタスク終了、エラー通知、完了行のない追跡終了（release・kill・サーフェスを閉じる）で終了します。保留した通知は宣言の終了時に 1 行で送ります。ただし、エラー通知で終了した場合はエラー行の後ろに付け、追跡終了で終了した場合は 60 秒以内に届くエラー完了行にだけ付け、届かなければ破棄します。状態変化とエラーの通知は通常どおり送ります。--task なしの --clear はサーフェスのすべての宣言を終了します。"
+
+[claude.cli.sub.notify-quiet-release]
+description = "内部用：終了した無出力通知宣言が保留した通知のまとまりを、呼び出し元の通知ログに書きます。まとまり一つは呼び出し元ごとに一度だけ書きます。claude-quiet-released の hook.set コマンドとして使います。"
 
 [claude.cli.sub.notify-done]
 description = "内部用：spawn/tell の完了フック一つを判定し、呼び出し元の通知ログに1行を書きます。--event は実行されたフックです。idle は --done-from 以上の新しい活動の後に一度だけターン終了行を（進行中または入力待ちの対象に送った tell が登録した idle-twice は次のターン終了でもう一度）、input は対象がまだ待っていれば入力待ち行を、exit は常に終了行を書きます。対象 surface を確認できれば、自分のイベントのフックだけを同じ --arm で再登録します（ターン終了を通知した後は idle フックなし）。同じ --arm の他のフックはそのまま残します。後の spawn/tell の新しい登録に置き換えられたフックは何も書かず、自分の --arm の残りのフックを削除します。対象 surface がなくなったときも残りのフックを削除します。--event のないフック（アップグレード前の登録）は対象の状態で行を決めます。claude-idle/needs-input/process-exit の hook.set コマンドで使用します。"
@@ -281,7 +317,7 @@ help = "作成するワークスペース名（既定値：\"claude\"）"
 help = "claude起動前に移動する作業ディレクトリ"
 
 [claude.cli.arg.launch_args.task]
-help = "claudeに --task <text> で渡す初期タスク"
+help = "claudeに最初のプロンプトとして渡す初期タスク"
 
 [claude.cli.arg.launch_args.profile_file]
 help = "claude起動時に --settings で渡すセッションプロファイル（settings JSON）。--profileと併用不可"
@@ -290,7 +326,7 @@ help = "claude起動時に --settings で渡すセッションプロファイル
 help = "適用する登録済みセッションプロファイルまたはStopフックゲート名。複数はカンマ区切りで一つのファイルに統合（'claude profile-register'、'claude gate-register' 参照）。--profile-fileと併用不可"
 
 [claude.cli.arg.launch_args.permission_mode]
-help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
+help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。保存された値が不明な場合は無視せず、エラーで呼び出しを終えます。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
 
 [claude.cli.arg.spawn_args.surface]
 help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -320,7 +356,7 @@ help = "子の起動時に --settings で渡すClaudeセッションプロファ
 help = "適用する登録済みセッションプロファイルまたはStopフックゲート名。複数はカンマ区切りで一つのファイルに統合（'claude profile-register'、'claude gate-register' 参照）。--profile-fileと併用不可"
 
 [claude.cli.arg.spawn_args.permission_mode]
-help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
+help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。保存された値が不明な場合は無視せず、エラーで呼び出しを終えます。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
 
 [claude.cli.arg.children_args.surface]
 help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -330,6 +366,18 @@ help = "親を照会する子ClaudeサーフェスID（既定値：呼び出し�
 
 [claude.cli.arg.state_args.surface]
 help = "照会する子ClaudeサーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[claude.cli.arg.quiet_args.surface]
+help = "宣言する子ClaudeサーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[claude.cli.arg.quiet_args.task]
+help = "バックグラウンドタスクID（Bash backgroundTaskId または Agent agentId）。省略するとサーフェス全体に宣言します"
+
+[claude.cli.arg.quiet_args.secs]
+help = "無出力通知を保留する秒数（上限なし）。-1 は宣言が終了するまで破棄します。0 とその他の負の数は拒否します"
+
+[claude.cli.arg.quiet_args.clear]
+help = "宣言をすぐに終了し、保留した通知を送ります。--task がなければサーフェスのすべての宣言を終了します"
 
 [claude.cli.arg.tell_args.message]
 help = "送信するメッセージ。改行を維持して自動確定"
@@ -404,7 +452,7 @@ help = "子の再起動時に --settings で渡すClaudeセッションプロフ
 help = "適用する登録済みセッションプロファイルまたはStopフックゲート名。複数はカンマ区切りで一つのファイルに統合（'claude profile-register'、'claude gate-register' 参照）。--profile-fileと併用不可"
 
 [claude.cli.arg.respawn_args.permission_mode]
-help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
+help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。保存された値が不明な場合は無視せず、エラーで呼び出しを終えます。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
 
 [claude.cli.arg.reboot_args.surface]
 help = "対象ClaudeサーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -446,7 +494,7 @@ help = "子があるワークスペース（ID または名前）。子が複数
 help = "再開前に既存のセッションプロファイルを解除（パスまたは名前指定）"
 
 [claude.cli.arg.reboot_args.permission_mode]
-help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
+help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。保存された値が不明な場合は無視せず、エラーで呼び出しを終えます。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
 
 [claude.cli.arg.child_profile_args.surface]
 help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -470,7 +518,7 @@ help = "子に適用する登録済みセッションプロファイル/Stopフ�
 help = "再開前に子の既存セッションプロファイルを解除（パスまたは名前指定）"
 
 [claude.cli.arg.child_profile_args.permission_mode]
-help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
+help = "子の権限モード：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。--permission-mode で渡し、今回だけ default_permission_mode より優先します。省略時はその設定を使用し、inherit または未設定ならフラグを付けず Claude Code の設定に従います。保存された値が不明な場合は無視せず、エラーで呼び出しを終えます。明示したモードは permissions.defaultMode を設定する --profile/--profile-file と併用できません。"
 
 [claude.cli.arg.hook_args.event]
 help = "フックイベント名（例：stop、stop-failure、notification、session-end、prompt-submit、session-start、subagent-stop、pre-tool-use、post-tool-use、background-start）"
@@ -498,9 +546,6 @@ help = "フックがサブエージェント内で発火したときのサブエ
 
 [claude.cli.arg.hook_args.background_tasks]
 help = "セッションに残っているバックグラウンドタスクの一覧（JSON 配列）。Stop フックで stdin JSON の 'background_tasks' から自動的に設定される。終了を表さない status の項目（終了値は completed、failed、cancelled、canceled、killed、stopped、error、done で、未知の値や status のない項目も未終了として数える）がある stop はメイン応答が終わっただけでバックグラウンド作業は続くため、子を idle にせず active のままにする。"
-
-[claude.cli.arg.hook_args.waiting_on_background_work]
-help = "セッションがバックグラウンド作業の完了を待っているかどうか（\"true\"/\"false\"）。公式 hooks ドキュメント（2026-09-28 確認）と Claude Code 2.1.283 の実測 payload にはないが、届いた場合は stdin JSON の 'waiting_on_background_work' から防御的に設定される。値があれば --background-tasks の代わりにこの値で判定する。"
 
 [claude.cli.arg.hook_args.tool_name]
 help = "background-start イベントで実行されたツール。PostToolUse の stdin JSON 'tool_name' から自動で埋めます。Bash と Agent（Task）がバックグラウンド作業を起動できます。"
@@ -594,3 +639,25 @@ help = "監視する子Claudeサーフェス（必須）"
 
 [claude.cli.arg.idle_check_args.caller_surface]
 help = "idle 行を受け取る通知ログのサーフェス（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[claude.settings_check]
+bad_proposed = "'proposed' は設定キーと値の JSON オブジェクトである必要があります"
+claude_not_found = "プラグインプロセスの PATH で claude が見つかりませんでした: {error}"
+isolation_failed = "インストール済み claude の検査を隔離できませんでした: {error}"
+deadline_exceeded = "この値を確認する前に検査の時間が尽きました"
+unreadable = "{key} を読み取れませんでした: {error}"
+invalid = "{key} に Claude Code が受け付けない値が保存されています。設定画面は不明な値を最初の選択肢として表示し、その選択肢を選び直しても保存されません。先に別の値を選んでから目的の値を選んでください。"
+rejected = "プラグインプロセスで見つけた claude（{path}）が拒否しました: {line}。PATH が別の claude を見つける端末では結果が異なる場合があります。"
+accepted = "プラグインプロセスで見つけた claude（{path}）が受け付けました。PATH が別の claude を見つける端末では結果が異なる場合があります。"
+unchecked = "インストール済みの claude で確認できませんでした: {reason}"
+no_option = "プラグインプロセスで見つけた claude（{path}）の --help 出力に {flag} オプションがありません。PATH が別の claude を見つける端末では結果が異なる場合があります。"
+control_failed = "インストール済みの claude が対照値 {value} を権限モードのエラーで拒否しなかったため、保存値への応答を信頼できません: {reason}"
+
+[claude.cli.sub.settings-check]
+description = "default_permission_mode の設定を変更せずに検査します。項目の状態、プラグインプロセスで見つけた claude が受け付けるか、保存してよいかを JSON で出力します。--proposed は指定した設定 JSON オブジェクトを保存した後の状態を検査します。"
+
+[claude.cli.arg.settings_check_args.proposed]
+help = "保存したものとして検査する設定キーと値の JSON オブジェクト（例: '{\"default_permission_mode\":\"plan\"}'）"
+
+[claude.cli.arg.settings_check_args.skip_installed]
+help = "インストール済みの claude を実行せず、このプラグインが受け付ける値だけを検査します"

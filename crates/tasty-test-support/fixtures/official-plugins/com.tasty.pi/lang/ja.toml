@@ -1,0 +1,211 @@
+[pi.namespace]
+desc = "pi コーディングエージェントの IPC 名前空間"
+
+[pi.cli]
+desc = "pi コーディングエージェント連携（launch、spawn、tell、children、parent、state、install、uninstall、kill）"
+
+[pi.cli.sub.launch]
+description = "新しいワークスペースで pi を起動"
+
+[pi.cli.sub.spawn]
+description = "親サーフェスの下のワークスペースに子 pi インスタンスを作成する。子のセッション ID を含めてすぐに返す。親サーフェスは、子が始めたターンを終えたときに一行、入力を待つたびに一行、ターミナルのシェルが終了したときに一行を受け取る"
+
+[pi.cli.sub.tell]
+description = "pi インスタンスにメッセージを送る。すぐに返す。呼び出し元サーフェスがあれば、そのサーフェスは対象がこのメッセージで始めたターンを終えたときに一行、入力を待つたびに一行、ターミナルのシェルが終了したときに一行を受け取る。実行中または入力待ちの対象に送った tell はターン終了の行をもう一度書くことがある"
+
+[pi.cli.sub.children]
+description = "親サーフェスの子を一覧表示"
+
+[pi.cli.sub.parent]
+description = "子サーフェスの親サーフェスIDを返す"
+
+[pi.cli.sub.state]
+description = "サーフェス一つの状態を照会：idle、needs_input、active、stale（シェルに戻った）、unknown（リモートの子の接続が切れた）、exited"
+
+[pi.cli.sub.kill]
+description = "子インデックスで子サーフェスを閉じる"
+
+[pi.cli.sub.install]
+description = "Tasty 拡張を pi に登録する（pi install）。ファイルは Tasty プラグインのデータフォルダに置く。応答にはパッケージフォルダ、書いたファイル、pi のメッセージが入る"
+
+[pi.cli.sub.uninstall]
+description = "pi から Tasty 拡張の登録を解除（pi remove）し、パッケージフォルダを削除する"
+
+[pi.cli.arg.launch_args.workspace]
+help = "作成するワークスペース名（既定値：\"pi\"）"
+
+[pi.cli.arg.launch_args.directory]
+help = "新しいターミナルの作業ディレクトリ"
+
+[pi.cli.arg.launch_args.task]
+help = "pi に渡す最初のメッセージ"
+
+[pi.cli.arg.spawn_args.surface]
+help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[pi.cli.arg.spawn_args.workspace]
+help = "対象ワークスペース（ID または名前）"
+
+[pi.cli.arg.spawn_args.pane]
+help = "対象ペインID（既定値：ワークスペースの最初のペイン）"
+
+[pi.cli.arg.spawn_args.cwd]
+help = "子 pi プロセスの作業ディレクトリ"
+
+[pi.cli.arg.spawn_args.prompt]
+help = "子 pi に渡す最初のメッセージ"
+
+[pi.cli.arg.spawn_args.role]
+help = "子に付けるロールラベル"
+
+[pi.cli.arg.spawn_args.nickname]
+help = "タブに表示するニックネーム"
+
+[pi.cli.sub.notify-done]
+description = "内部用：spawn/tell 完了フックについて呼び出し元の通知ログに書く一行を決めて書く"
+
+[pi.cli.arg.tell_args.message]
+help = "送信するメッセージ。改行は保持され、メッセージは自動で送信される。"
+
+[pi.cli.arg.tell_args.surface]
+help = "メッセージを送る対象 pi サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[pi.cli.arg.tell_args.caller_surface]
+help = "完了通知を受け取るサーフェス（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[pi.cli.arg.notify_done_args.caller_surface]
+help = "spawn/tell コマンドを出し、通知を受け取るサーフェス"
+
+[pi.cli.arg.notify_done_args.target_surface]
+help = "spawn/tell を見守る対象サーフェス"
+
+[pi.cli.arg.notify_done_args.command]
+help = "フックを登録したコマンド：spawn または tell"
+
+[pi.cli.arg.notify_done_args.event]
+help = "実行された完了フック：idle、idle-twice（ターン終了を二度通知）、input、exit"
+
+[pi.cli.arg.notify_done_args.done_from]
+help = "ターン終了が完了と数えられるために達する必要がある活動順番"
+
+[pi.cli.arg.notify_done_args.arm]
+help = "このフックが属する登録の ID。同じ呼び出し元と対象の新しい登録がこれを置き換える"
+
+[pi.cli.sub.hook]
+description = "内部用：pi 拡張から届いた状態報告をそのターミナルに反映する"
+
+[pi.cli.arg.hook_args.event]
+help = "報告：session-start、turn-start、input-wait、input-done、settled、session-end"
+
+[pi.cli.arg.hook_args.surface]
+help = "pi インスタンスが動いているサーフェス（既定値：呼び出し元の TASTY_SURFACE_ID）"
+
+[pi.cli.arg.hook_args.gen]
+help = "報告を送った pi 実行の世代"
+
+[pi.cli.arg.hook_args.ord]
+help = "報告の順番。最後に反映した順番より大きくない報告は無視する"
+
+[pi.cli.arg.hook_args.session]
+help = "pi セッション ID（session-start）"
+
+[pi.cli.arg.hook_args.reason]
+help = "セッションが始まった、または終わった理由（session-start、session-end）"
+
+[pi.cli.arg.hook_args.aborted]
+help = "ターンが中断されたか：true または false（settled）"
+
+[pi.cli.arg.hook_args.running]
+help = "ダイアログが閉じたときに pi がまだ作業中か：true または false（input-done）"
+
+[pi.cli.arg.children_args.format]
+help = "形式: table | json。デフォルト: table（親 ID 表）"
+
+[pi.cli.arg.children_args.surface]
+help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID、なければ親が一つだけのときその親）"
+
+[pi.cli.arg.parent_args.surface]
+help = "親を照会する子サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[pi.cli.arg.state_args.surface]
+help = "照会するサーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[pi.cli.arg.kill_args.surface]
+help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID、なければ親が一つだけのときその親）"
+
+[pi.cli.arg.kill_args.child]
+help = "閉じる子インデックス"
+
+[pi.cli.arg.install_args.agent_dir]
+help = "pi の agent フォルダ。PI_CODING_AGENT_DIR として pi に渡す（なければ pi が Tasty プロセスの環境から通常どおり選ぶ）"
+
+[pi.params]
+missing = "必須パラメータ '{key}' がありません"
+missing_target_surface = "必須パラメータ 'surface'(または 'surface_id')がありません"
+not_a_number = "'{key}' の値 {raw} は無効です。符号なし32ビット整数を指定してください。別の対象を選ばないよう、大きすぎる値は切り捨てず拒否します。"
+not_a_string = "'{key}' の値 {raw} は無効です。文字列を指定してください。"
+surface_conflict = "'surface' と 'surface_id' が異なる対象を指定しています（surface={surface}, surface_id={surface_id}）。片方だけを指定するか、両方に同じ値を指定してください。"
+
+[pi.prompt]
+nul = "'{key}' に NUL 文字が含まれています。コマンドライン引数では渡せません。"
+file_reference = "'{key}' が '@' で始まっています。pi はこの値をメッセージではなくファイル参照として読みます。別の文字で始めてください。"
+offline = "'{key}' がちょうど '--offline' です。pi はこの値をオフライン起動オプションとしても読みます。メッセージに別の内容を加えてください。"
+temp_dir_not_utf8 = "一時フォルダのパスが有効な UTF-8 ではないため、プロンプトファイルをシェルに渡せません：{path}"
+temp_dir_control = "一時フォルダのパスにタブや CR などの制御文字があります。端末がシェルより先にこれらの文字を変えるため、プロンプトファイルをシェルに渡せません：{path}"
+temp_dir_unresolved = "一時フォルダ {path} を絶対パスにできませんでした：{error}"
+write_failed = "プロンプトファイル {path} を書き込めませんでした：{error}"
+
+[pi.start]
+generation_failed = "ランダムな世代値を作成できませんでした：{error}"
+send_undetermined = "サーフェス {surface} に起動行が届いたかどうか分かりません：{error}。pi がすでに実行中の可能性があります。再試行する前にそのサーフェスを確認してください。"
+
+[pi.launch]
+workspace_create_missing_id = "workspace.create の応答に 'id' がありません：{resp}"
+
+[pi.spawn]
+missing_child_surface_id = "terminal.spawn の応答に 'child_surface_id' がありません：{resp}"
+
+[pi.spawn_warning]
+total = "この親の下に現在 {total} 個の子インスタンスがある（警告しきい値: {threshold}）。リークした子がないか確認すること。"
+idle = " インデックス [{indices}] の idle な子はすでに作業を終えている。新しく作らず再利用できるか検討すること。"
+stale = " 直近のフォアグラウンドプロセスの照会では、インデックス [{indices}] の子はシェルとして記録されていますが、完了報告はありません。再利用する前に現在の状態を確認してください。"
+
+[pi.notify]
+turn_ended = "サーフェス {target} がターンを終えた（{kind}）"
+needs_input = "サーフェス {target} が入力を待っている（{kind}）"
+exited = "サーフェス {target} が終了した（{kind}）"
+bad_command = "'command' の値 {raw} は無効です。spawn または tell を指定してください。"
+bad_tail = "'event'、'done_from'、'arm' がすべて必要です。event は idle、idle-twice、input、exit のいずれかで、二つの数値は 0 以上の整数です。"
+tail_too_large = "'{key}' の値が無効です：{raw}。フックコマンドに載せられる 9223372036854775807 以下の整数を使ってください。"
+
+[pi.hook]
+bad_event = "'event' の値が無効です：{raw}。session-start、turn-start、input-wait、input-done、settled、session-end のいずれかを使ってください。"
+bad_ord = "'ord' の値が無効です：{raw}。1 から 9223372036854775807 までの整数を使ってください。"
+bad_reason = "'reason' の値が無効です：{raw}。次のいずれかを使ってください：{allowed}。"
+bad_bool = "'{key}' の値が無効です：{raw}。true または false を使ってください。"
+
+[pi.install]
+no_data_dir = "pi プラグインにデータフォルダがない（ホストが TASTY_PLUGIN_DATA_DIR を設定していない）ため、Tasty 拡張を pi に登録・解除できません。"
+bad_data_dir = "プラグインのデータフォルダ {path} は UTF-8 の絶対パスではありません。"
+bad_agent_dir = "'agent_dir' の値が無効です：{raw}。既存フォルダの絶対パスを使ってください。"
+pi_not_found = "Tasty プラグインプロセスの PATH に pi が見つかりません。pi をインストールするか、PATH に pi がある状態で Tasty を起動してください。"
+pi_start_failed = "{path} を実行できませんでした：{error}"
+pi_failed = "{command} が失敗しました（{exit}）。pi の出力：\n{stderr}"
+pi_timeout = "{command} が {seconds} 秒以内に終わらなかったため停止しました。pi が設定をすでに変えた可能性があります。同じ Tasty コマンドをもう一度実行してください。"
+pi_output_open = "{command} は終了しました（{exit}）。しかし、それが起動したプロセスが {seconds} 秒を超えて出力を開いたままにしており、そのプロセスは停止していません。"
+busy = "別の pi install または uninstall がまだ実行中です。終わってからもう一度試してください。"
+not_registered = "pi install は終わりましたが、pi list に {path} がないため、パッケージは登録されていません。pi install の出力：\n{stderr}\npi list の出力：\n{list_stdout}\n{list_stderr}"
+verify_failed = "pi list からパッケージの状態を読めませんでした（{exit}）。{command} の出力：\n{stderr}\npi list の出力：\n{list_stdout}\n{list_stderr}"
+not_unregistered = "pi remove は終わりましたが、pi list にまだ {path} があるため、何も削除していません。pi remove の出力：\n{stderr}"
+target_changed = "pi が登録を解除している間にパッケージフォルダ {path} が変わったため、何も削除していません。登録は解除されました。"
+cleanup_failed = "登録は解除されましたが、{path} を削除できませんでした：{error}。{left}{unknown}同じ Tasty コマンドをもう一度実行すると完了します。"
+cleanup_left = "残っているもの：{list}。"
+cleanup_unchecked = "確認できなかったもの：{list}。"
+exit_code = "終了コード {code}"
+exit_signal = "シグナルで停止"
+link = "{path} はシンボリックリンクのため使いません。"
+not_a_directory = "{path} はフォルダではないため使いません。"
+unexpected_kind = "{path} は通常のファイルではないため使いません。"
+case_collision = "{path} はパッケージファイル {name} と大文字・小文字だけが違うため使いません。"
+inspect_failed = "{path} を確認できませんでした：{error}"
+write_failed = "{path} に書き込めませんでした：{error}"

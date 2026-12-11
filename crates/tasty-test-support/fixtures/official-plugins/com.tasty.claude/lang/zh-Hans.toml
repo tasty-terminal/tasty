@@ -52,8 +52,11 @@ missing_command = "缺少必需参数 'command'"
 missing_name = "缺少必需参数 'name'"
 missing_file = "缺少必需参数 'file'"
 missing_body_file = "缺少必需参数 'body_file'"
-invalid_permission_mode = "'permission_mode' 无效：{}"
+invalid_permission_mode = "'{flag}' 的值 '{value}' 无效（应为以下值之一：{valid}）"
 permission_mode_conflicts_with_profile = "--permission-mode 不能与设置了 permissions.defaultMode 的配置档同时使用。选择一个权限模式来源。"
+permission_mode_not_a_string = "'{flag}' 的值 {value} 无效（应为字符串）"
+invalid_setting = "{key} 设置为 {value}，Claude Code 不接受该值（应为以下值之一：{valid}）。请修改设置或指定 {flag}。"
+unreadable_setting = "无法读取 {key}：{error}。请检查设置或指定 {flag}。"
 
 [claude.hook]
 missing_event = "缺少必需参数 'event'"
@@ -76,6 +79,17 @@ stalled_background_wait_message = "Surface {}：已等待后台工作（{}）{} 
 stalled_background_task_quiet_message = "Surface {}：后台工作 {} 已有 {} 分钟未输出"
 stalled_hint = " 最近的错误：{}"
 stop_failure_background_message = "Surface {}：本轮因 API 错误（{}）而结束，但后台工作（{}）仍在运行，因此子实例继续等待"
+quiet_released_message = "Surface {0}：{3} 的 {2} 秒无输出通知声明已结束（{4}），发送已暂存的 {1} 条无输出通知：{5}"
+quiet_held_suffix = "；{2} 的 {1} 秒无输出通知声明暂存了 {0} 条无输出通知：{3}"
+quiet_item = "{0} ×{1}（{2}，+{3}–{4} 分钟，最长无输出 {5} 分钟）"
+quiet_more = "另有 {} 条"
+quiet_scope_task = "任务 {}"
+quiet_scope_surface = "整个 Surface"
+
+[claude.quiet]
+invalid_secs = "--secs 必须是正的秒数或 -1（直到声明结束）；收到 {}"
+secs_or_clear = "请指定 --secs 或 --clear 其中之一"
+not_tracked = "Surface {} 不是已登记为通知监视对象的 Claude Surface"
 
 [claude.launch]
 workspace_create_missing_id = "宿主 workspace.create 响应缺少 'id'"
@@ -111,6 +125,22 @@ no_child = "服务器已运行 spawn，但未报告新的子实例：{}"
 commit_failed = "已创建子实例，但无法放行其通知（{}）。其完成通知仍保留在服务器上。"
 hooks_missing = "服务器上的 Claude Code 未安装 Tasty Stop 和 StopFailure 钩子，因此此子实例的完成状态可能始终无法报告。在服务器上运行 'tasty claude install'。"
 no_target = "请求未指定此附加父实例的子实例。"
+
+[claude.first_prompt]
+notify_title = "Claude 首个提示"
+rejected = "surface {}：Tasty 无法发送首个提示（{}）。未重新发送。请在会话中自行输入。"
+record_failed = "surface {}：无法处理首个提示记录（{}），因此未发送首个提示。请在会话中自行输入。"
+unknown = "surface {}：无法确定首个提示是否已送达 Claude（{}）。未重新发送。请检查输入框。"
+not_submitted = "surface {}：发送首个提示后 10 秒内 Claude 未报告提交。未重新发送。请检查输入框。提示为斜杠命令或缺少 Tasty UserPromptSubmit 钩子时也会出现此通知。"
+hooks_missing = "Claude Code 未安装 Tasty SessionStart 钩子，因此单词首个提示已放在 Claude 启动命令行中，Claude 可能将其作为子命令运行。运行 'tasty claude install' 以便在会话开始后发送。"
+settings_unreadable = "无法读取的文件：{}"
+record_failed_start = "无法记录首个提示，因此未启动 Claude：{}"
+
+[claude.prompt_file]
+write_failed = "无法写入提示文件 {}，因此未启动 Claude：{}"
+dir_unresolved = "无法将临时文件夹 {} 解析为绝对路径，因此未启动 Claude：{}"
+path_not_utf8 = "提示文件路径 {} 不是 UTF-8，因此未启动 Claude。"
+path_control = "提示文件路径 {} 含有控制字符，因此未启动 Claude。"
 
 [claude.child]
 unknown_index = "父 Surface {1} 下没有索引为 {0} 的子实例（可用索引：{2}）"
@@ -225,7 +255,7 @@ description = "安装或更新 Tasty 钩子和受管理的 Claude 通知模组�
 description = "移除 Tasty 钩子以及受管理的通知模组路径和资源，保留其他用户设置。"
 
 [claude.cli.sub.hook]
-description = "Claude Code 钩子集成。由 Claude Code 钩子系统调用时，从 stdin 读取 JSON 载荷（session_id, cwd, prompt_id, message, notification_type, error, agent_id, background_tasks, tool_name, tool_response, prompt, source, reason, last_assistant_message）。同时防御性读取 waiting_on_background_work，尽管官方钩子文档和实际观测的载荷均未包含该字段。"
+description = "Claude Code 钩子集成。由 Claude Code 钩子系统调用时，从 stdin 读取 JSON 载荷（session_id, cwd, prompt_id, message, notification_type, error, agent_id, background_tasks, tool_name, tool_response, prompt, source, reason, last_assistant_message）。"
 
 [claude.cli.sub.checklist-hook]
 description = "Stop 钩子的 Gate 判定。从 stdin 读取 JSON 载荷（session_id, prompt_id, stop_hook_active, last_assistant_message）；--gate 选择用于判定的已注册 Gate（默认：continue-checklist）。"
@@ -244,6 +274,12 @@ description = "内部使用：子实例的一轮因 API 错误结束，但仍因
 
 [claude.cli.sub.notify-error]
 description = "内部使用：子实例的输出长时间没有变化时，通知调用方该子实例可能已停滞。用作 claude-error-stalled 的 hook.set 命令。不更改子实例状态，也不移除或重新注册完成钩子。"
+
+[claude.cli.sub.quiet]
+description = "声明子实例预计无输出的时间，范围为整个 Surface 或一个后台任务（--task）。--secs N（正数）会暂存这段时间内的无输出通知，--secs -1 会丢弃这些通知。声明在以下情况结束：超时（仅限正数）、--clear、重新声明（正数改为正数只会延后结束时间）、指定 --task 时任务结束、错误通知、没有完成行的追踪结束（release、kill、关闭 Surface）。暂存的通知在声明结束时合并为一行发送；但因错误通知而结束时附在错误行之后，因追踪结束而结束时只附在 60 秒内到达的错误完成行之后，未到达则丢弃。状态变化和错误通知照常发送。不带 --task 的 --clear 会结束该 Surface 的所有声明。"
+
+[claude.cli.sub.notify-quiet-release]
+description = "内部使用：将已结束的无输出通知声明所暂存的通知批次写入调用方的通知日志。每个批次对每个调用方只写一次。用作 claude-quiet-released 的 hook.set 命令。"
 
 [claude.cli.sub.notify-done]
 description = "内部使用：判定一个 spawn/tell 完成钩子，并向调用方通知日志写一行。--event 表示运行的钩子：idle 仅在达到 --done-from 的新活动之后写一次轮次结束行（发送给正在运行或等待输入的目标的 tell 注册的 idle-twice 会在下一轮结束时再写一次）；input 在目标仍在等待时写等待输入行；exit 总是写退出行。若仍能找到目标 Surface，则只以同一 --arm 重新注册自身事件的钩子（通知轮次结束后不再注册 idle 钩子），同一 --arm 的其他钩子保持不变。被之后 spawn/tell 的新注册替换的钩子不写任何内容，并删除自身 --arm 的剩余钩子；目标 Surface 不存在时也删除剩余钩子。没有 --event 的钩子（升级前注册）按目标状态决定行。用作 claude-idle/needs-input/process-exit 的 hook.set 命令。"
@@ -282,7 +318,7 @@ help = "要创建的工作区名称（默认为 \"claude\"）"
 help = "启动 claude 前通过 cd 切换到的工作目录"
 
 [claude.cli.arg.launch_args.task]
-help = "通过 --task <text> 传递给 claude 的初始任务"
+help = "作为第一个提示传递给 claude 的初始任务"
 
 [claude.cli.arg.launch_args.profile_file]
 help = "启动 claude 时通过 --settings 注入的 Claude 会话配置档（设置 JSON）。与 --profile 互斥"
@@ -291,7 +327,7 @@ help = "启动 claude 时通过 --settings 注入的 Claude 会话配置档（�
 help = "要附加的已注册 Claude 会话配置档或 Stop 钩子 Gate 名称，多个名称以逗号分隔（合并为一个文件——参见 'claude profile-register' 和 'claude gate-register'）。与 --profile-file 互斥"
 
 [claude.cli.arg.launch_args.permission_mode]
-help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；值为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。显式指定的模式不能与设置 permissions.defaultMode 的 --profile/--profile-file 组合使用。"
+help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；值为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。保存的值未知时不会忽略，而是以错误结束调用。显式指定的模式不能与设置 permissions.defaultMode 的 --profile/--profile-file 组合使用。"
 
 [claude.cli.arg.spawn_args.surface]
 help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -321,7 +357,7 @@ help = "启动子实例时通过 --settings 注入的 Claude 会话配置档（�
 help = "要附加的已注册 Claude 会话配置档或 Stop 钩子 Gate 名称，多个名称以逗号分隔（合并为一个文件——参见 'claude profile-register' 和 'claude gate-register'）。与 --profile-file 互斥"
 
 [claude.cli.arg.spawn_args.permission_mode]
-help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；值为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。显式指定的模式不能与设置 permissions.defaultMode 的 --profile/--profile-file 组合使用。"
+help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；值为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。保存的值未知时不会忽略，而是以错误结束调用。显式指定的模式不能与设置 permissions.defaultMode 的 --profile/--profile-file 组合使用。"
 
 [claude.cli.arg.children_args.surface]
 help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -331,6 +367,18 @@ help = "要查询父 Surface 的子 Claude Surface ID（默认为调用方的 TA
 
 [claude.cli.arg.state_args.surface]
 help = "要查询的子 Claude Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
+
+[claude.cli.arg.quiet_args.surface]
+help = "声明所针对的子 Claude Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
+
+[claude.cli.arg.quiet_args.task]
+help = "后台任务 ID（Bash backgroundTaskId 或 Agent agentId）。省略时声明覆盖整个 Surface"
+
+[claude.cli.arg.quiet_args.secs]
+help = "暂存无输出通知的秒数（无上限），或 -1 表示丢弃直到声明结束。拒绝 0 和其他负数"
+
+[claude.cli.arg.quiet_args.clear]
+help = "立即结束声明并发送暂存的通知。不带 --task 时结束该 Surface 的所有声明"
 
 [claude.cli.arg.tell_args.message]
 help = "要发送的消息文本。保留换行；消息自动提交。"
@@ -405,7 +453,7 @@ help = "重新启动子实例时通过 --settings 注入的 Claude 会话配置�
 help = "要附加的已注册 Claude 会话配置档或 Stop 钩子 Gate 名称，多个名称以逗号分隔（合并为一个文件，参见 'claude profile-register' 和 'claude gate-register'）。与 --profile-file 互斥"
 
 [claude.cli.arg.respawn_args.permission_mode]
-help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；设为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。显式指定的模式不能与设置了 permissions.defaultMode 的 --profile/--profile-file 同时使用。"
+help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；设为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。保存的值未知时不会忽略，而是以错误结束调用。显式指定的模式不能与设置了 permissions.defaultMode 的 --profile/--profile-file 同时使用。"
 
 [claude.cli.arg.reboot_args.surface]
 help = "目标 Claude Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -447,7 +495,7 @@ help = "子实例所在的工作区（ID 或名称）。仅在从子实例分布
 help = "恢复前分离先前附加的会话配置档（通过路径或名称指定）"
 
 [claude.cli.arg.reboot_args.permission_mode]
-help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；设为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。显式指定的模式不能与设置了 permissions.defaultMode 的 --profile/--profile-file 同时使用。"
+help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；设为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。保存的值未知时不会忽略，而是以错误结束调用。显式指定的模式不能与设置了 permissions.defaultMode 的 --profile/--profile-file 同时使用。"
 
 [claude.cli.arg.child_profile_args.surface]
 help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -471,7 +519,7 @@ help = "要附加到子 Surface 的已注册 Claude 会话配置档或 Stop 钩�
 help = "恢复前分离子实例先前附加的会话配置档（通过路径或名称指定）"
 
 [claude.cli.arg.child_profile_args.permission_mode]
-help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；设为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。显式指定的模式不能与设置了 permissions.defaultMode 的 --profile/--profile-file 同时使用。"
+help = "子实例权限模式：acceptEdits|auto|bypassPermissions|manual|dontAsk|plan。通过 --permission-mode 传递，并在本次调用中覆盖 default_permission_mode。省略时使用该插件设置；设为 inherit 或未设置时不添加标志，由 Claude Code 设置控制。保存的值未知时不会忽略，而是以错误结束调用。显式指定的模式不能与设置了 permissions.defaultMode 的 --profile/--profile-file 同时使用。"
 
 [claude.cli.arg.hook_args.event]
 help = "钩子事件名称（例如 stop, stop-failure, notification, session-end, prompt-submit, session-start, subagent-stop, pre-tool-use, post-tool-use, background-start）"
@@ -499,9 +547,6 @@ help = "钩子在子智能体内触发时的子智能体 ID（主线程中无此
 
 [claude.cli.arg.hook_args.background_tasks]
 help = "仍附加到会话的后台任务，以 JSON 数组表示。在 Stop 钩子中从 stdin JSON 的 'background_tasks' 自动填充。若 stop 中存在状态不表示已结束的项（已结束状态为 completed, failed, cancelled, canceled, killed, stopped, error, done；状态未知或缺失视为未结束），则仅表示主响应结束，后台工作仍在继续，因此子实例保持活跃而不转为空闲。"
-
-[claude.cli.arg.hook_args.waiting_on_background_work]
-help = "会话是否在等待后台工作完成（\"true\"/\"false\"）。官方钩子文档（于 2026-09-28 核查）和已观测的 Claude Code 2.1.283 载荷中均无此字段；若收到，则从 stdin JSON 的 'waiting_on_background_work' 防御性读取，存在此值时使用它代替 --background-tasks 进行判定。"
 
 [claude.cli.arg.hook_args.tool_name]
 help = "background-start 事件中运行的工具。在 PostToolUse 中从 stdin JSON 的 'tool_name' 自动填充。Bash 和 Agent (Task) 可以启动后台工作。"
@@ -595,3 +640,25 @@ help = "要监视的子 Claude Surface（必填）"
 
 [claude.cli.arg.idle_check_args.caller_surface]
 help = "接收 idle 行的通知日志所属 Surface（默认为调用方的 TASTY_SURFACE_ID）"
+
+[claude.settings_check]
+bad_proposed = "'proposed' 必须是设置键和值的 JSON 对象"
+claude_not_found = "在插件进程的 PATH 中找不到 claude：{error}"
+isolation_failed = "无法隔离已安装 claude 的检查：{error}"
+deadline_exceeded = "检查时间在尝试此值之前已用完"
+unreadable = "无法读取 {key}：{error}"
+invalid = "{key} 保存了 Claude Code 不接受的值。设置界面会把未知值显示为第一个选项，再次选择该选项不会保存。请先选择其他值，再选择想要的值。"
+rejected = "插件进程找到的 claude（{path}）拒绝了它：{line}。PATH 找到其他 claude 的终端结果可能不同。"
+accepted = "插件进程找到的 claude（{path}）接受了它。PATH 找到其他 claude 的终端结果可能不同。"
+unchecked = "无法用已安装的 claude 确认：{reason}"
+no_option = "插件进程找到的 claude（{path}）的 --help 输出中没有 {flag} 选项。PATH 找到其他 claude 的终端结果可能不同。"
+control_failed = "已安装的 claude 没有以权限模式错误拒绝对照值 {value}，因此无法信任它对保存值的回答：{reason}"
+
+[claude.cli.sub.settings-check]
+description = "在不修改设置的情况下检查 default_permission_mode 设置。以 JSON 输出该项的状态、插件进程找到的 claude 是否接受，以及能否保存。--proposed 检查保存给定设置 JSON 对象之后的状态。"
+
+[claude.cli.arg.settings_check_args.proposed]
+help = "按已保存来检查的设置键和值的 JSON 对象（例如 '{\"default_permission_mode\":\"plan\"}'）"
+
+[claude.cli.arg.settings_check_args.skip_installed]
+help = "不运行已安装的 claude，只检查本插件接受的值"

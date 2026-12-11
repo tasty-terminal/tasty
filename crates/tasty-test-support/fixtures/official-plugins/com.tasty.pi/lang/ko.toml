@@ -1,0 +1,211 @@
+[pi.namespace]
+desc = "pi 코딩 에이전트 IPC 네임스페이스"
+
+[pi.cli]
+desc = "pi 코딩 에이전트 연동(launch, spawn, tell, children, parent, state, install, uninstall, kill)"
+
+[pi.cli.sub.launch]
+description = "새 워크스페이스에서 pi 실행"
+
+[pi.cli.sub.spawn]
+description = "부모 서피스 아래 워크스페이스에 자식 pi 인스턴스를 만듭니다. 자식의 세션 ID를 담아 바로 반환합니다. 부모 서피스는 자식이 시작한 턴을 마칠 때 한 줄, 입력을 기다릴 때마다 한 줄, 터미널 셸이 끝날 때 한 줄을 받습니다"
+
+[pi.cli.sub.tell]
+description = "pi 인스턴스에 메시지를 보냅니다. 바로 반환합니다. 호출자 서피스가 있으면 그 서피스는 대상이 이 메시지로 시작한 턴을 마칠 때 한 줄, 입력을 기다릴 때마다 한 줄, 터미널 셸이 끝날 때 한 줄을 받습니다. 실행 중이거나 입력을 기다리는 대상에 보낸 tell은 턴 종료 줄을 한 번 더 쓸 수 있습니다"
+
+[pi.cli.sub.children]
+description = "부모 서피스의 자식 나열"
+
+[pi.cli.sub.parent]
+description = "자식 서피스의 부모 서피스 ID 반환"
+
+[pi.cli.sub.state]
+description = "서피스 하나의 상태 조회: idle, needs_input, active, stale(셸로 돌아옴), unknown(원격 자식 연결 끊김), exited"
+
+[pi.cli.sub.kill]
+description = "자식 인덱스로 자식 서피스 닫기"
+
+[pi.cli.sub.install]
+description = "Tasty 확장을 pi에 등록(pi install). 파일은 Tasty 플러그인 데이터 폴더에 둔다. 응답에 패키지 폴더, 쓴 파일, pi 메시지가 나온다"
+
+[pi.cli.sub.uninstall]
+description = "pi에서 Tasty 확장 등록을 해제(pi remove)하고 패키지 폴더를 지운다"
+
+[pi.cli.arg.launch_args.workspace]
+help = "만들 워크스페이스 이름(기본값: \"pi\")"
+
+[pi.cli.arg.launch_args.directory]
+help = "새 터미널의 작업 디렉터리"
+
+[pi.cli.arg.launch_args.task]
+help = "pi에 넘길 처음 메시지"
+
+[pi.cli.arg.spawn_args.surface]
+help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[pi.cli.arg.spawn_args.workspace]
+help = "대상 워크스페이스(ID 또는 이름)"
+
+[pi.cli.arg.spawn_args.pane]
+help = "대상 페인 ID(기본값: 워크스페이스의 첫 페인)"
+
+[pi.cli.arg.spawn_args.cwd]
+help = "자식 pi 프로세스의 작업 디렉터리"
+
+[pi.cli.arg.spawn_args.prompt]
+help = "자식 pi에 넘길 처음 메시지"
+
+[pi.cli.arg.spawn_args.role]
+help = "자식에 붙일 역할 라벨"
+
+[pi.cli.arg.spawn_args.nickname]
+help = "탭에 표시할 별명"
+
+[pi.cli.sub.notify-done]
+description = "내부용: spawn/tell 완료 훅에 대해 호출자 알림 로그에 쓸 한 줄을 정하고 씁니다"
+
+[pi.cli.arg.tell_args.message]
+help = "보낼 메시지. 줄바꿈은 유지되고 메시지는 자동으로 제출됩니다."
+
+[pi.cli.arg.tell_args.surface]
+help = "메시지를 보낼 대상 pi 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[pi.cli.arg.tell_args.caller_surface]
+help = "완료 알림을 받을 서피스(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[pi.cli.arg.notify_done_args.caller_surface]
+help = "spawn/tell 명령을 보내 알림을 받을 서피스"
+
+[pi.cli.arg.notify_done_args.target_surface]
+help = "spawn/tell을 지켜보는 대상 서피스"
+
+[pi.cli.arg.notify_done_args.command]
+help = "훅을 건 명령: spawn 또는 tell"
+
+[pi.cli.arg.notify_done_args.event]
+help = "실행된 완료 훅: idle, idle-twice(턴 종료를 두 번 알림), input, exit"
+
+[pi.cli.arg.notify_done_args.done_from]
+help = "턴 종료가 완료로 세어지려면 닿아야 하는 활동 순번"
+
+[pi.cli.arg.notify_done_args.arm]
+help = "이 훅이 속한 등록의 ID. 같은 호출자와 대상의 새 등록이 이를 대신합니다"
+
+[pi.cli.sub.hook]
+description = "내부용: pi 확장이 보낸 상태 보고를 그 터미널에 반영합니다"
+
+[pi.cli.arg.hook_args.event]
+help = "보고: session-start, turn-start, input-wait, input-done, settled, session-end"
+
+[pi.cli.arg.hook_args.surface]
+help = "pi 인스턴스가 실행 중인 서피스(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[pi.cli.arg.hook_args.gen]
+help = "보고를 보낸 pi 실행의 세대"
+
+[pi.cli.arg.hook_args.ord]
+help = "보고 순번. 마지막으로 반영한 순번보다 크지 않은 보고는 무시합니다"
+
+[pi.cli.arg.hook_args.session]
+help = "pi 세션 ID(session-start)"
+
+[pi.cli.arg.hook_args.reason]
+help = "세션이 시작되거나 끝난 이유(session-start, session-end)"
+
+[pi.cli.arg.hook_args.aborted]
+help = "턴이 중단됐는지: true 또는 false(settled)"
+
+[pi.cli.arg.hook_args.running]
+help = "대화가 닫힐 때 pi가 아직 작업 중인지: true 또는 false(input-done)"
+
+[pi.cli.arg.children_args.format]
+help = "형식: table | json. 기본값: table (부모 ID 표)"
+
+[pi.cli.arg.children_args.surface]
+help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID, 없으면 부모가 하나뿐일 때 그 부모)"
+
+[pi.cli.arg.parent_args.surface]
+help = "부모를 조회할 자식 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[pi.cli.arg.state_args.surface]
+help = "조회할 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
+
+[pi.cli.arg.kill_args.surface]
+help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID, 없으면 부모가 하나뿐일 때 그 부모)"
+
+[pi.cli.arg.kill_args.child]
+help = "닫을 자식 인덱스"
+
+[pi.cli.arg.install_args.agent_dir]
+help = "pi agent 폴더. pi에 PI_CODING_AGENT_DIR로 넘긴다(없으면 pi가 Tasty 프로세스 환경에서 평소대로 고른다)"
+
+[pi.params]
+missing = "필수 파라미터 '{key}'가 없습니다"
+missing_target_surface = "대상 파라미터 'surface' 또는 'surface_id'가 필요합니다"
+not_a_number = "'{key}' 값 {raw}이 올바르지 않습니다. u32 범위의 정수를 입력하세요. 다른 대상을 선택하지 않도록 범위를 넘는 값은 자르지 않고 거부합니다."
+not_a_string = "'{key}' 값 {raw}이 올바르지 않습니다. 문자열을 입력하세요."
+surface_conflict = "'surface'와 'surface_id'가 서로 다른 대상을 가리킵니다(surface={surface}, surface_id={surface_id}). 하나만 지정하거나 두 값이 같도록 입력하세요."
+
+[pi.prompt]
+nul = "'{key}'에 NUL 문자가 있습니다. 명령줄 인자로 전달할 수 없습니다."
+file_reference = "'{key}'가 '@'로 시작합니다. pi는 이 값을 메시지가 아니라 파일 참조로 읽습니다. 다른 문자로 시작하세요."
+offline = "'{key}'가 정확히 '--offline'입니다. pi는 이 값을 오프라인 시작 옵션으로도 읽습니다. 메시지에 다른 내용을 더하세요."
+temp_dir_not_utf8 = "임시 폴더 경로가 올바른 UTF-8이 아니어서 프롬프트 파일을 셸에 넘길 수 없습니다: {path}"
+temp_dir_control = "임시 폴더 경로에 탭이나 CR 같은 제어 문자가 있습니다. 터미널이 셸보다 먼저 이 문자를 바꾸므로 프롬프트 파일을 셸에 넘길 수 없습니다: {path}"
+temp_dir_unresolved = "임시 폴더 {path}를 절대 경로로 바꾸지 못했습니다: {error}"
+write_failed = "프롬프트 파일 {path}을 쓰지 못했습니다: {error}"
+
+[pi.start]
+generation_failed = "무작위 세대 값을 만들지 못했습니다: {error}"
+send_undetermined = "서피스 {surface}에 시작 줄이 전달됐는지 알 수 없습니다: {error}. pi가 이미 실행 중일 수 있습니다. 다시 시도하기 전에 그 서피스를 확인하세요."
+
+[pi.launch]
+workspace_create_missing_id = "workspace.create 응답에 'id'가 없습니다: {resp}"
+
+[pi.spawn]
+missing_child_surface_id = "terminal.spawn 응답에 'child_surface_id'가 없습니다: {resp}"
+
+[pi.spawn_warning]
+total = "이 부모 아래에 자식 인스턴스가 {total}개 있습니다(경고 기준: {threshold}). 쓰지 않는 자식이 남아 있는지 확인하세요."
+idle = " 인덱스 [{indices}]의 idle 자식은 일을 마쳤습니다. 새로 만들지 않고 다시 사용할 수 있는지 검토하세요."
+stale = " 최근 전경 조회에서 인덱스 [{indices}]의 자식이 셸로 확인됐지만 완료 보고는 없습니다. 다시 사용하기 전에 현재 상태를 확인하세요."
+
+[pi.notify]
+turn_ended = "서피스 {target}가 턴을 마쳤습니다({kind})"
+needs_input = "서피스 {target}가 입력을 기다립니다({kind})"
+exited = "서피스 {target}가 종료됐습니다({kind})"
+bad_command = "'command' 값 {raw}이 올바르지 않습니다. spawn 또는 tell을 쓰세요."
+bad_tail = "'event', 'done_from', 'arm'이 모두 필요합니다. event는 idle, idle-twice, input, exit 중 하나이고 두 숫자는 0 이상의 정수입니다."
+tail_too_large = "'{key}' 값이 잘못되었습니다: {raw}. 훅 명령에 실을 수 있는 9223372036854775807 이하의 정수를 쓰세요."
+
+[pi.hook]
+bad_event = "'event' 값이 잘못되었습니다: {raw}. session-start, turn-start, input-wait, input-done, settled, session-end 중 하나를 쓰세요."
+bad_ord = "'ord' 값이 잘못되었습니다: {raw}. 1부터 9223372036854775807까지의 정수를 쓰세요."
+bad_reason = "'reason' 값이 잘못되었습니다: {raw}. 다음 중 하나를 쓰세요: {allowed}."
+bad_bool = "'{key}' 값이 잘못되었습니다: {raw}. true 또는 false를 쓰세요."
+
+[pi.install]
+no_data_dir = "pi 플러그인에 데이터 폴더가 없어(호스트가 TASTY_PLUGIN_DATA_DIR을 넣지 않음) Tasty 확장을 pi에 등록하거나 해제할 수 없습니다."
+bad_data_dir = "플러그인 데이터 폴더 {path}가 UTF-8 절대 경로가 아닙니다."
+bad_agent_dir = "'agent_dir' 값이 잘못되었습니다: {raw}. 이미 있는 폴더의 절대 경로를 쓰세요."
+pi_not_found = "Tasty 플러그인 프로세스의 PATH에서 pi를 찾지 못했습니다. pi를 설치하거나, PATH에 pi가 있는 상태로 Tasty를 시작하세요."
+pi_start_failed = "{path}를 실행하지 못했습니다: {error}"
+pi_failed = "{command}가 실패했습니다({exit}). pi 출력:\n{stderr}"
+pi_timeout = "{command}가 {seconds}초 안에 끝나지 않아 멈췄습니다. pi가 설정을 이미 바꿨을 수 있습니다. 같은 Tasty 명령을 다시 실행하세요."
+pi_output_open = "{command}는 종료했습니다({exit}). 그러나 그것이 시작한 프로세스가 {seconds}초 넘게 출력을 열어 두었고, 그 프로세스는 멈추지 않았습니다."
+busy = "다른 pi install 또는 uninstall이 아직 진행 중입니다. 끝난 뒤 다시 시도하세요."
+not_registered = "pi install은 끝났지만 pi list에 {path}가 없어 패키지가 등록되지 않았습니다. pi install 출력:\n{stderr}\npi list 출력:\n{list_stdout}\n{list_stderr}"
+verify_failed = "pi list에서 패키지 상태를 읽지 못했습니다({exit}). {command} 출력:\n{stderr}\npi list 출력:\n{list_stdout}\n{list_stderr}"
+not_unregistered = "pi remove는 끝났지만 pi list에 아직 {path}가 있어 아무것도 지우지 않았습니다. pi remove 출력:\n{stderr}"
+target_changed = "pi가 등록을 해제하는 동안 패키지 폴더 {path}가 바뀌어 아무것도 지우지 않았습니다. 등록은 해제됐습니다."
+cleanup_failed = "등록은 해제됐지만 {path}를 지우지 못했습니다: {error}.{left}{unknown} 같은 Tasty 명령을 다시 실행하면 마무리됩니다."
+cleanup_left = " 남은 것: {list}."
+cleanup_unchecked = " 확인하지 못한 것: {list}."
+exit_code = "종료 코드 {code}"
+exit_signal = "신호로 멈춤"
+link = "{path}는 심볼릭 링크라서 쓰지 않습니다."
+not_a_directory = "{path}는 폴더가 아니라서 쓰지 않습니다."
+unexpected_kind = "{path}는 일반 파일이 아니라서 쓰지 않습니다."
+case_collision = "{path}는 패키지 파일 {name}과 대소문자만 달라서 쓰지 않습니다."
+inspect_failed = "{path}를 확인하지 못했습니다: {error}"
+write_failed = "{path}에 쓰지 못했습니다: {error}"

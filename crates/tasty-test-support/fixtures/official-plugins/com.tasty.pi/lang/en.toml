@@ -1,0 +1,211 @@
+[pi.namespace]
+desc = "pi coding agent IPC namespace"
+
+[pi.cli]
+desc = "pi coding agent integration (launch, spawn, tell, children, parent, state, install, uninstall, kill)"
+
+[pi.cli.sub.launch]
+description = "Launch pi in a new workspace"
+
+[pi.cli.sub.spawn]
+description = "Spawn a child pi instance into a workspace under a parent surface. Returns immediately with the child's session ID; the parent surface gets one line when the child finishes the turn it started, one line each time it waits for input, and one line when its terminal shell exits"
+
+[pi.cli.sub.tell]
+description = "Send a message to a pi instance. Returns immediately; with a caller surface, that surface gets one line when the target finishes the turn this message started, one line each time it waits for input, and one line when its terminal shell exits. A tell to a target that is running or waiting for input may write a second finished-turn line"
+
+[pi.cli.sub.children]
+description = "List the children of a parent surface"
+
+[pi.cli.sub.parent]
+description = "Return the parent surface ID of a child surface"
+
+[pi.cli.sub.state]
+description = "Query the status of one surface: idle, needs_input, active, stale (back at a shell), unknown (remote child disconnected), or exited"
+
+[pi.cli.sub.kill]
+description = "Close a child surface by child index"
+
+[pi.cli.sub.install]
+description = "Register the Tasty extension with pi (pi install); its files are kept in the Tasty plugin data directory. The response names the package directory, the files written and pi's messages"
+
+[pi.cli.sub.uninstall]
+description = "Unregister the Tasty extension from pi (pi remove) and delete its package directory"
+
+[pi.cli.arg.launch_args.workspace]
+help = "Workspace name to create (defaults to \"pi\")"
+
+[pi.cli.arg.launch_args.directory]
+help = "Working directory of the new terminal"
+
+[pi.cli.arg.launch_args.task]
+help = "First message passed to pi"
+
+[pi.cli.arg.spawn_args.surface]
+help = "Parent surface ID (defaults to caller's TASTY_SURFACE_ID)"
+
+[pi.cli.arg.spawn_args.workspace]
+help = "Target workspace (ID or name)"
+
+[pi.cli.arg.spawn_args.pane]
+help = "Target pane ID (defaults to the first pane in the workspace)"
+
+[pi.cli.arg.spawn_args.cwd]
+help = "Working directory for the child pi process"
+
+[pi.cli.arg.spawn_args.prompt]
+help = "First message passed to the child pi"
+
+[pi.cli.arg.spawn_args.role]
+help = "Role label attached to the child"
+
+[pi.cli.arg.spawn_args.nickname]
+help = "Display nickname shown on the tab"
+
+[pi.cli.sub.notify-done]
+description = "Internal: decide and write one line of the caller's notification log for a spawn/tell completion hook"
+
+[pi.cli.arg.tell_args.message]
+help = "Message text to send. Newlines are preserved; the message is submitted automatically."
+
+[pi.cli.arg.tell_args.surface]
+help = "Target pi surface ID to send the message to (defaults to caller's TASTY_SURFACE_ID)"
+
+[pi.cli.arg.tell_args.caller_surface]
+help = "Surface that should receive the completion notification (defaults to caller's TASTY_SURFACE_ID)"
+
+[pi.cli.arg.notify_done_args.caller_surface]
+help = "Surface that issued the spawn/tell command and should receive the notification"
+
+[pi.cli.arg.notify_done_args.target_surface]
+help = "Surface whose spawn/tell is being watched"
+
+[pi.cli.arg.notify_done_args.command]
+help = "Which command armed the hook: spawn or tell"
+
+[pi.cli.arg.notify_done_args.event]
+help = "Which completion hook ran: idle, idle-twice (a turn end noticed twice), input or exit"
+
+[pi.cli.arg.notify_done_args.done_from]
+help = "Activity sequence a turn end must reach to count as finished work"
+
+[pi.cli.arg.notify_done_args.arm]
+help = "Id of the registration this hook belongs to; a newer registration of the same caller and target replaces it"
+
+[pi.cli.sub.hook]
+description = "Internal: apply a state report from the pi extension to its terminal"
+
+[pi.cli.arg.hook_args.event]
+help = "Report: session-start, turn-start, input-wait, input-done, settled or session-end"
+
+[pi.cli.arg.hook_args.surface]
+help = "Surface the pi instance runs in (defaults to caller's TASTY_SURFACE_ID)"
+
+[pi.cli.arg.hook_args.gen]
+help = "Generation of the pi run that sends the report"
+
+[pi.cli.arg.hook_args.ord]
+help = "Report order number; a report not larger than the last applied one is ignored"
+
+[pi.cli.arg.hook_args.session]
+help = "pi session ID (session-start)"
+
+[pi.cli.arg.hook_args.reason]
+help = "Why the session started or ended (session-start, session-end)"
+
+[pi.cli.arg.hook_args.aborted]
+help = "Whether the turn was aborted: true or false (settled)"
+
+[pi.cli.arg.hook_args.running]
+help = "Whether pi is still working when the dialog closes: true or false (input-done)"
+
+[pi.cli.arg.children_args.format]
+help = "Format: table | json. Default: table (parent ID table)"
+
+[pi.cli.arg.children_args.surface]
+help = "Parent surface ID (defaults to caller's TASTY_SURFACE_ID; without it, the only parent when exactly one exists)"
+
+[pi.cli.arg.parent_args.surface]
+help = "Child surface ID to look up the parent of (defaults to caller's TASTY_SURFACE_ID)"
+
+[pi.cli.arg.state_args.surface]
+help = "Surface ID to query (defaults to caller's TASTY_SURFACE_ID)"
+
+[pi.cli.arg.kill_args.surface]
+help = "Parent surface ID (defaults to caller's TASTY_SURFACE_ID; without it, the only parent when exactly one exists)"
+
+[pi.cli.arg.kill_args.child]
+help = "Child index to close"
+
+[pi.cli.arg.install_args.agent_dir]
+help = "pi agent directory, passed to pi as PI_CODING_AGENT_DIR (without it, pi chooses as usual from the Tasty process environment)"
+
+[pi.params]
+missing = "Missing required '{key}' parameter"
+missing_target_surface = "Missing required 'surface' (or 'surface_id') parameter"
+not_a_number = "Invalid '{key}' value: {raw}. Use an unsigned integer that fits in 32 bits. Larger values are rejected to avoid selecting a different target."
+not_a_string = "Invalid '{key}' value: {raw}. Use a string."
+surface_conflict = "'surface' and 'surface_id' select different targets (surface={surface}, surface_id={surface_id}). Specify one field, or use the same value in both."
+
+[pi.prompt]
+nul = "'{key}' contains a NUL character, which a command-line argument cannot carry."
+file_reference = "'{key}' starts with '@', which pi reads as a file reference instead of message text. Start the message with another character."
+offline = "'{key}' is exactly '--offline', which pi also reads as its offline start option. Add other text to the message."
+temp_dir_not_utf8 = "The temporary folder path is not valid UTF-8, so the prompt file cannot be passed to the shell: {path}"
+temp_dir_control = "The temporary folder path contains a control character such as a tab or carriage return. A terminal changes these before the shell reads them, so the prompt file cannot be passed to the shell: {path}"
+temp_dir_unresolved = "Could not make the temporary folder {path} an absolute path: {error}"
+write_failed = "Could not write the prompt file {path}: {error}"
+
+[pi.start]
+generation_failed = "Could not create a random generation value: {error}"
+send_undetermined = "It is not known whether the start line reached surface {surface}: {error}. pi may already be running there. Check that surface before trying again."
+
+[pi.launch]
+workspace_create_missing_id = "workspace.create response has no 'id': {resp}"
+
+[pi.spawn]
+missing_child_surface_id = "terminal.spawn response has no 'child_surface_id': {resp}"
+
+[pi.spawn_warning]
+total = "{total} child instances are currently spawned under this parent (warning threshold: {threshold}). Consider checking for leaked children."
+idle = " Idle children at index [{indices}] have already finished their work. Consider reusing them instead of spawning a new one."
+stale = " The latest foreground lookup found a shell for children at index [{indices}], but they never reported completion. Check their current state before reusing them."
+
+[pi.notify]
+turn_ended = "surface {target} finished its turn (via {kind})"
+needs_input = "surface {target} is waiting for input (via {kind})"
+exited = "surface {target} exited (via {kind})"
+bad_command = "Invalid 'command' value: {raw}. Use spawn or tell."
+bad_tail = "'event', 'done_from' and 'arm' are required: event is idle, idle-twice, input or exit, and the two numbers are non-negative integers."
+tail_too_large = "Invalid '{key}' value: {raw}. Use an integer no larger than 9223372036854775807, which the hook command can carry."
+
+[pi.hook]
+bad_event = "Invalid 'event' value: {raw}. Use session-start, turn-start, input-wait, input-done, settled or session-end."
+bad_ord = "Invalid 'ord' value: {raw}. Use an integer from 1 to 9223372036854775807."
+bad_reason = "Invalid 'reason' value: {raw}. Use one of: {allowed}."
+bad_bool = "Invalid '{key}' value: {raw}. Use true or false."
+
+[pi.install]
+no_data_dir = "The pi plugin has no data directory (the host did not set TASTY_PLUGIN_DATA_DIR), so the Tasty extension cannot be registered with pi or unregistered."
+bad_data_dir = "The plugin data directory {path} is not an absolute UTF-8 path."
+bad_agent_dir = "Invalid 'agent_dir' value: {raw}. Use the absolute path of an existing directory."
+pi_not_found = "pi was not found on the PATH of the Tasty plugin process. Install pi, or start Tasty with pi on its PATH."
+pi_start_failed = "Could not run {path}: {error}"
+pi_failed = "{command} failed ({exit}). pi printed:\n{stderr}"
+pi_timeout = "{command} did not finish within {seconds} seconds and was stopped. pi may already have changed its settings; run the same Tasty command again."
+pi_output_open = "{command} exited ({exit}), but a process it started kept its output open for more than {seconds} seconds. That process was not stopped."
+busy = "Another pi install or uninstall is still running. Try again when it finishes."
+not_registered = "pi install finished, but pi list does not show {path}, so the package is not registered. pi install printed:\n{stderr}\npi list printed:\n{list_stdout}\n{list_stderr}"
+verify_failed = "Could not read the package state from pi list ({exit}). {command} printed:\n{stderr}\npi list printed:\n{list_stdout}\n{list_stderr}"
+not_unregistered = "pi remove finished, but pi list still shows {path}, so nothing was deleted. pi remove printed:\n{stderr}"
+target_changed = "The package directory {path} changed while pi was unregistering it, so nothing was deleted. The registration was removed."
+cleanup_failed = "The registration was removed, but {path} could not be deleted: {error}.{left}{unknown} Run the same Tasty command again to finish."
+cleanup_left = " Still present: {list}."
+cleanup_unchecked = " Could not check: {list}."
+exit_code = "exit code {code}"
+exit_signal = "stopped by a signal"
+link = "Refusing to use {path}: it is a symbolic link."
+not_a_directory = "Refusing to use {path}: it is not a directory."
+unexpected_kind = "Refusing to use {path}: it is not a regular file."
+case_collision = "Refusing to use {path}: its name differs from the package file {name} only in letter case."
+inspect_failed = "Could not inspect {path}: {error}"
+write_failed = "Could not write {path}: {error}"

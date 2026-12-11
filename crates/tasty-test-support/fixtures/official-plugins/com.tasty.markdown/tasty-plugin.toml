@@ -1,14 +1,15 @@
 manifest_version = 1
 id = "com.tasty.markdown"
 name = "Markdown Viewer"
-version = "0.2.6"
+version = "0.2.28"
 description = "Markdown viewer surface (webview)"
 api_version = "1"
 # WebView에는 set_context가 오지 않으므로 테마·단축키 변경 이벤트로 문서를 다시 만든다.
 # 공통 새로고침 신호로 자기 문서의 파일이나 원격 원문을 다시 읽는다.
-event_subscribe = ["theme.changed", "command.host_shortcut_changed", "surface.refresh_requested"]
+# 확대·축소 요청으로 자기 문서의 임시 배율을 바꾼다.
+event_subscribe = ["theme.changed", "command.host_shortcut_changed", "surface.refresh_requested", "surface.zoom_requested"]
 lang_dir = "lang"
-min_tasty_version = "0.14.1"
+min_tasty_version = "0.15.2"
 
 [entry]
 type = "process"
@@ -20,7 +21,8 @@ kind = "markdown"
 display_name_i18n_key = "surface.kind.markdown"
 icon = "markdown"
 rendering = "webview"
-# 줌은 WebView 설정을 조절한다. 선택 텍스트 복사는 WebView가 처리한다.
+# 확대·축소는 host가 요청만 보내고, 플러그인이 화면별 임시 배율을 webview.set_zoom으로 넘긴다.
+# 선택 텍스트 복사는 WebView가 처리한다.
 zoomable = true
 # file_path로 들어온 인자도 file로 받는다.
 param_aliases = { file_path = "file" }
@@ -88,6 +90,7 @@ name = "markdown"
 help_group = "files"
 description = "Markdown viewer commands"
 description_i18n_key = "markdown.cli.desc"
+# reload는 명시적 새로고침이다. 같은 내용이면 호스트가 view를 다시 만들어 스크롤이 처음으로 간다.
 subcommands = [
     { name = "reload", ipc_method = "markdown.reload", args = "reload_args", description = "Reload the local file or request the remote document again", description_i18n_key = "markdown.cli.sub.reload.description" },
     { name = "recent", ipc_method = "markdown.recent", args = "recent_args", description = "List recently opened markdown files (newest first, up to 10)", description_i18n_key = "markdown.cli.sub.recent.description" },
@@ -113,9 +116,25 @@ id = "font"
 label_key = "settings.appearance.font_override"
 storage_key = "markdown"
 
+# 화면을 처음 열 때와 확대 되돌리기 때 쓰는 배율. 확대·축소 요청은 이 값을 바꾸지 않는다.
+[[contributes.settings_pages.items]]
+kind = "number"
+id = "zoom"
+label_key = "markdown.settings.zoom"
+storage_key = "zoom"
+default = 100.0
+min = 25.0
+max = 500.0
+suffix_key = "markdown.settings.zoom_suffix"
+
 [[contributes.settings_pages.items]]
 kind = "toggle"
 id = "allow_remote"
 label_key = "markdown.settings.allow_remote"
 storage_key = "allow_remote_content"
 default = false
+
+[contributes.tutorial]
+title_key = "markdown.tutorial.title"
+body_key = "markdown.tutorial.body"
+order = 10

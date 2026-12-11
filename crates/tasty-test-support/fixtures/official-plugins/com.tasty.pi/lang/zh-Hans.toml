@@ -1,0 +1,211 @@
+[pi.namespace]
+desc = "pi 编码代理 IPC 命名空间"
+
+[pi.cli]
+desc = "pi 编码代理集成（launch、spawn、tell、children、parent、state、install、uninstall、kill）"
+
+[pi.cli.sub.launch]
+description = "在新工作区中启动 pi"
+
+[pi.cli.sub.spawn]
+description = "在父 Surface 下的工作区中创建子 pi 实例。立即返回，并附带子实例的会话 ID；子实例结束其开始的回合时、每次等待输入时以及其终端 shell 退出时，父 Surface 各收到一行"
+
+[pi.cli.sub.tell]
+description = "向 pi 实例发送消息。立即返回；如有调用方 Surface，目标结束此消息开始的回合时、每次等待输入时以及其终端 shell 退出时，该 Surface 各收到一行。发给正在运行或等待输入的目标的 tell 可能再写一行回合结束"
+
+[pi.cli.sub.children]
+description = "列出父 Surface 的子实例"
+
+[pi.cli.sub.parent]
+description = "返回子 Surface 的父 Surface ID"
+
+[pi.cli.sub.state]
+description = "查询单个 Surface 的状态：idle、needs_input、active、stale（已回到 shell）、unknown（远程子实例已断开）或 exited"
+
+[pi.cli.sub.kill]
+description = "按子实例索引关闭子 Surface"
+
+[pi.cli.sub.install]
+description = "向 pi 注册 Tasty 扩展（pi install）；文件保存在 Tasty 插件数据目录中。响应列出包目录、写入的文件和 pi 的消息"
+
+[pi.cli.sub.uninstall]
+description = "从 pi 取消注册 Tasty 扩展（pi remove）并删除其包目录"
+
+[pi.cli.arg.launch_args.workspace]
+help = "要创建的工作区名称（默认为 \"pi\"）"
+
+[pi.cli.arg.launch_args.directory]
+help = "新终端的工作目录"
+
+[pi.cli.arg.launch_args.task]
+help = "传给 pi 的第一条消息"
+
+[pi.cli.arg.spawn_args.surface]
+help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
+
+[pi.cli.arg.spawn_args.workspace]
+help = "目标工作区（ID 或名称）"
+
+[pi.cli.arg.spawn_args.pane]
+help = "目标窗格 ID（默认为工作区中的第一个窗格）"
+
+[pi.cli.arg.spawn_args.cwd]
+help = "子 pi 进程的工作目录"
+
+[pi.cli.arg.spawn_args.prompt]
+help = "传给子 pi 的第一条消息"
+
+[pi.cli.arg.spawn_args.role]
+help = "附加到子实例的角色标签"
+
+[pi.cli.arg.spawn_args.nickname]
+help = "在标签页上显示的昵称"
+
+[pi.cli.sub.notify-done]
+description = "内部用：为 spawn/tell 完成钩子决定并写入调用方通知日志的一行"
+
+[pi.cli.arg.tell_args.message]
+help = "要发送的消息文本。保留换行，消息会自动提交。"
+
+[pi.cli.arg.tell_args.surface]
+help = "接收消息的目标 pi Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
+
+[pi.cli.arg.tell_args.caller_surface]
+help = "接收完成通知的 Surface（默认为调用方的 TASTY_SURFACE_ID）"
+
+[pi.cli.arg.notify_done_args.caller_surface]
+help = "发出 spawn/tell 命令并接收通知的 Surface"
+
+[pi.cli.arg.notify_done_args.target_surface]
+help = "正在观察其 spawn/tell 的 Surface"
+
+[pi.cli.arg.notify_done_args.command]
+help = "注册钩子的命令：spawn 或 tell"
+
+[pi.cli.arg.notify_done_args.event]
+help = "运行的完成钩子：idle、idle-twice（回合结束通知两次）、input 或 exit"
+
+[pi.cli.arg.notify_done_args.done_from]
+help = "回合结束要计为完成必须达到的活动序号"
+
+[pi.cli.arg.notify_done_args.arm]
+help = "此钩子所属注册的 ID；同一调用方和目标的新注册会替换它"
+
+[pi.cli.sub.hook]
+description = "内部：将 pi 扩展发来的状态报告应用到其终端"
+
+[pi.cli.arg.hook_args.event]
+help = "报告：session-start、turn-start、input-wait、input-done、settled 或 session-end"
+
+[pi.cli.arg.hook_args.surface]
+help = "pi 实例运行所在的 Surface（默认为调用方的 TASTY_SURFACE_ID）"
+
+[pi.cli.arg.hook_args.gen]
+help = "发送报告的 pi 运行的世代"
+
+[pi.cli.arg.hook_args.ord]
+help = "报告序号；不大于上次已应用序号的报告会被忽略"
+
+[pi.cli.arg.hook_args.session]
+help = "pi 会话 ID（session-start）"
+
+[pi.cli.arg.hook_args.reason]
+help = "会话开始或结束的原因（session-start、session-end）"
+
+[pi.cli.arg.hook_args.aborted]
+help = "回合是否被中止：true 或 false（settled）"
+
+[pi.cli.arg.hook_args.running]
+help = "对话关闭时 pi 是否仍在工作：true 或 false（input-done）"
+
+[pi.cli.arg.children_args.format]
+help = "格式：table | json。默认值：table（父 ID 表）"
+
+[pi.cli.arg.children_args.surface]
+help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID；未设置时，若恰有一个父实例则使用该实例）"
+
+[pi.cli.arg.parent_args.surface]
+help = "要查询父实例的子 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
+
+[pi.cli.arg.state_args.surface]
+help = "要查询的 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
+
+[pi.cli.arg.kill_args.surface]
+help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID；未设置时，若恰有一个父实例则使用该实例）"
+
+[pi.cli.arg.kill_args.child]
+help = "要关闭的子实例索引"
+
+[pi.cli.arg.install_args.agent_dir]
+help = "pi agent 目录，以 PI_CODING_AGENT_DIR 传给 pi（省略时由 pi 照常从 Tasty 进程环境中选择）"
+
+[pi.params]
+missing = "缺少必需参数 '{key}'"
+missing_target_surface = "缺少必需参数 'surface'（或 'surface_id'）"
+not_a_number = "'{key}' 的值无效：{raw}。使用 32 位无符号整数。为避免选中其他目标，超出范围的值会被拒绝。"
+not_a_string = "'{key}' 的值无效：{raw}。使用字符串。"
+surface_conflict = "'surface' 和 'surface_id' 选择了不同目标（surface={surface}, surface_id={surface_id}）。指定一个字段，或为两个字段使用相同的值。"
+
+[pi.prompt]
+nul = "'{key}' 包含 NUL 字符，无法作为命令行参数传递。"
+file_reference = "'{key}' 以 '@' 开头，pi 会把它当作文件引用而不是消息文本。请用其他字符开头。"
+offline = "'{key}' 恰好是 '--offline'，pi 也会把它当作离线启动选项。请在消息中加入其他内容。"
+temp_dir_not_utf8 = "临时文件夹路径不是有效的 UTF-8，无法把提示文件传给 shell：{path}"
+temp_dir_control = "临时文件夹路径包含制表符或回车符等控制字符。终端会在 shell 读取之前改变这些字符，因此无法把提示文件传给 shell：{path}"
+temp_dir_unresolved = "无法把临时文件夹 {path} 转为绝对路径：{error}"
+write_failed = "无法写入提示文件 {path}：{error}"
+
+[pi.start]
+generation_failed = "无法生成随机代值：{error}"
+send_undetermined = "无法确定启动行是否已送达 Surface {surface}：{error}。pi 可能已在运行。重试前请先检查该 Surface。"
+
+[pi.launch]
+workspace_create_missing_id = "workspace.create 响应中没有 'id'：{resp}"
+
+[pi.spawn]
+missing_child_surface_id = "terminal.spawn 响应中没有 'child_surface_id'：{resp}"
+
+[pi.spawn_warning]
+total = "此父实例下当前已 Spawn 的子实例共有 {total} 个（警告阈值：{threshold}）。建议检查是否有未清理的子实例。"
+idle = " 索引 [{indices}] 处的空闲子实例已完成工作。建议考虑复用它们，而非 Spawn 新实例。"
+stale = " 最近一次前台进程查询发现索引 [{indices}] 处的子实例正在运行 Shell，但它们从未报告完成。复用前请先检查其当前状态。"
+
+[pi.notify]
+turn_ended = "Surface {target} 已结束回合（{kind}）"
+needs_input = "Surface {target} 正在等待输入（{kind}）"
+exited = "Surface {target} 已退出（{kind}）"
+bad_command = "'command' 的值无效：{raw}。使用 spawn 或 tell。"
+bad_tail = "必须提供 'event'、'done_from' 和 'arm'：event 为 idle、idle-twice、input 或 exit，两个数字为非负整数。"
+tail_too_large = "'{key}' 的值无效：{raw}。请使用不大于 9223372036854775807 的整数，这样钩子命令才能携带它。"
+
+[pi.hook]
+bad_event = "'event' 的值无效：{raw}。使用 session-start、turn-start、input-wait、input-done、settled 或 session-end。"
+bad_ord = "'ord' 的值无效：{raw}。请使用 1 到 9223372036854775807 之间的整数。"
+bad_reason = "'reason' 的值无效：{raw}。请使用以下之一：{allowed}。"
+bad_bool = "'{key}' 的值无效：{raw}。请使用 true 或 false。"
+
+[pi.install]
+no_data_dir = "pi 插件没有数据目录（主机未设置 TASTY_PLUGIN_DATA_DIR），因此无法向 pi 注册或注销 Tasty 扩展。"
+bad_data_dir = "插件数据目录 {path} 不是 UTF-8 绝对路径。"
+bad_agent_dir = "'agent_dir' 的值无效：{raw}。请使用已存在目录的绝对路径。"
+pi_not_found = "在 Tasty 插件进程的 PATH 中找不到 pi。请安装 pi，或在 PATH 中有 pi 的环境下启动 Tasty。"
+pi_start_failed = "无法运行 {path}：{error}"
+pi_failed = "{command} 失败（{exit}）。pi 输出：\n{stderr}"
+pi_timeout = "{command} 未在 {seconds} 秒内结束，已被停止。pi 可能已经修改了设置；请再次运行同一个 Tasty 命令。"
+pi_output_open = "{command} 已退出（{exit}），但它启动的进程在超过 {seconds} 秒后仍保持输出打开，且该进程未被停止。"
+busy = "另一个 pi install 或 uninstall 仍在运行。请在其结束后重试。"
+not_registered = "pi install 已结束，但 pi list 中没有 {path}，因此包未注册。pi install 输出：\n{stderr}\npi list 输出：\n{list_stdout}\n{list_stderr}"
+verify_failed = "无法从 pi list 读取包状态（{exit}）。{command} 输出：\n{stderr}\npi list 输出：\n{list_stdout}\n{list_stderr}"
+not_unregistered = "pi remove 已结束，但 pi list 中仍有 {path}，因此未删除任何内容。pi remove 输出：\n{stderr}"
+target_changed = "pi 取消注册期间包目录 {path} 发生了变化，因此未删除任何内容。注册已取消。"
+cleanup_failed = "注册已取消，但无法删除 {path}：{error}。{left}{unknown}再次运行同一 Tasty 命令即可完成。"
+cleanup_left = "仍然存在：{list}。"
+cleanup_unchecked = "无法检查：{list}。"
+exit_code = "退出码 {code}"
+exit_signal = "被信号停止"
+link = "{path} 是符号链接，因此不使用。"
+not_a_directory = "{path} 不是目录，因此不使用。"
+unexpected_kind = "{path} 不是普通文件，因此不使用。"
+case_collision = "{path} 与包文件 {name} 仅大小写不同，因此不使用。"
+inspect_failed = "无法检查 {path}：{error}"
+write_failed = "无法写入 {path}：{error}"
