@@ -184,7 +184,7 @@ fn parse_fetch(argv: &[String]) -> FetchArgs {
     let mut rest = argv.iter();
     while let Some(a) = rest.next() {
         match a.as_str() {
-            "--platform" | "--out" | "--lock" | "--cache" => {
+            "--platform" | "--out" | "--lock" | "--cache" | "--preview-tasty-version" => {
                 let Some(value) = rest.next() else {
                     parsed.invalid = true;
                     break;

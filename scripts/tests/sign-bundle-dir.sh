@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # sign-bundle.sh --dir 의 계약을 일회용 폴더에서 확인한다.
-# 정상(매니페스트마다 64바이트 서명), 빈 폴더, 키 없음, 이미 서명된 폴더를 나눈다.
+# 정상(매니페스트마다 64바이트 서명), 빈 폴더, 키 없음, 이미 서명된 폴더, 서명 판정(대소문자·폴더)을 나눈다.
 # 정상 경우는 서명을 같은 키의 공개키로 다시 검증해 digest 서명 형식까지 본다.
 # 사용: sign-bundle-dir.sh <저장소 루트> <비어 있는 임시 폴더>
 set -eu -o pipefail
@@ -88,6 +88,32 @@ if [ -n "$(find "$stage" -name '*.sig')" ]; then
     echo "FAIL 키 없이 서명 파일이 생겼다" >&2
     failures=$((failures + 1))
 fi
+
+# 6. 서명 판정은 official-plugins presigned와 같다: 대소문자 무시 일반 파일 .sig는 거부하고, 이름만 .sig인
+#    폴더(extra.sig/)는 서명 파일이 아니다. 서명을 쓸 자리(<manifest>.sig)에 폴더가 있으면 거부한다.
+rm -f "$stage"/*/tasty-plugin.toml.sig
+printf 'x' > "$stage/com.example.a/lang/extra.SIG"
+rc=0
+bash "$sign" --key "$key" --dir "$stage" > "$work/out6" 2>&1 || rc=$?
+expect 1 "$rc" "대문자 .SIG 일반 파일"
+expect_output "extra.SIG" "$work/out6" "대문자 서명 파일 이름 출력"
+rm -f "$stage/com.example.a/lang/extra.SIG"
+mkdir -p "$stage/com.example.a/lang/extra.sig"
+rc=0
+bash "$sign" --key "$key" --dir "$stage" > "$work/out7" 2>&1 || rc=$?
+expect 0 "$rc" "이름만 .sig인 폴더는 서명 파일이 아니다"
+rm -f "$stage"/*/tasty-plugin.toml.sig
+rmdir "$stage/com.example.a/lang/extra.sig"
+mkdir -p "$stage/com.example.b/tasty-plugin.toml.sig"
+rc=0
+bash "$sign" --key "$key" --dir "$stage" > "$work/out8" 2>&1 || rc=$?
+expect 1 "$rc" "서명 자리에 폴더"
+expect_output "com.example.b/tasty-plugin.toml.sig (not a regular file)" "$work/out8" "막힌 서명 자리 출력"
+if [ -e "$stage/com.example.a/tasty-plugin.toml.sig" ]; then
+    echo "FAIL 막힌 서명 자리가 있는데 다른 매니페스트를 서명했다" >&2
+    failures=$((failures + 1))
+fi
+rmdir "$stage/com.example.b/tasty-plugin.toml.sig"
 
 # 5. 다른 대상 지정과 함께 쓰면 사용법 오류다.
 rc=0

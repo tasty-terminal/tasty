@@ -4,7 +4,8 @@
 # 사용: ./scripts/sign-bundle.sh --key <private-key.pem> --manifest <manifest>
 #       ./scripts/sign-bundle.sh --key <private-key.pem> --dir <staged-plugins-dir>
 # --dir는 <dir>/<id>/tasty-plugin.toml을 모두 서명한다. 받은 산출물은 서명하지 않은 채로 와야 하므로
-# 그 아래에 .sig가 하나라도 있으면 아무것도 서명하지 않고 실패한다. OpenSSL이 필요하다.
+# 그 아래에 .sig(대소문자 무시, 일반 파일)가 하나라도 있거나 서명을 쓸 자리(<manifest>.sig)에 폴더 등이 있으면
+# 아무것도 서명하지 않고 실패한다. 받기 단계의 official-plugins presigned와 같은 판정이다. OpenSSL이 필요하다.
 
 set -euo pipefail
 
@@ -92,7 +93,12 @@ if [[ -n "$STAGE_DIR" ]]; then
     declare -a PRESIGNED=()
     while IFS= read -r -d '' f; do
         PRESIGNED+=("$f")
-    done < <(find "$STAGE_DIR" -name '*.sig' -print0 | sort -z)
+    done < <(find "$STAGE_DIR" -type f -iname '*.sig' -print0 | sort -z)
+    for manifest in "${MANIFESTS[@]}"; do
+        if [[ -e "$manifest.sig" || -L "$manifest.sig" ]] && [[ ! -f "$manifest.sig" || -L "$manifest.sig" ]]; then
+            PRESIGNED+=("$manifest.sig (not a regular file)")
+        fi
+    done
     if [[ ${#PRESIGNED[@]} -gt 0 ]]; then
         echo "Error: $STAGE_DIR already contains signatures; staged plugins must arrive unsigned:" >&2
         printf '  %s\n' "${PRESIGNED[@]}" >&2
