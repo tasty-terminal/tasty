@@ -404,11 +404,18 @@ impl MainView {
     /// 다시 여는 탭이 포인터 아래에서 사라진 프레임 뒤에, 포인터가 움직이지 않아도 리사이즈 커서를 다시 정한다.
     /// 커서 이동 사건과 같은 판정(콘텐츠·오버레이 위면 없음)이고, 그 밖의 hover 처리는 하지 않는다.
     pub(super) fn recheck_resize_cursor(&mut self) {
-        if !std::mem::take(&mut self.state.recheck_resize_cursor) {
-            return;
+        #[cfg(target_os = "macos")]
+        {
+            self.state.recheck_resize_cursor = false;
         }
         #[cfg(not(target_os = "macos"))]
-        if let Some(position) = self.cursor_position {
+        {
+            if !std::mem::take(&mut self.state.recheck_resize_cursor) {
+                return;
+            }
+            let Some(position) = self.cursor_position else {
+                return;
+            };
             let over_egui = self.base.gpu.egui_ctx.is_pointer_over_area();
             self.state.pending_resize_cursor = if cursor_moved_should_short_circuit(
                 self.dragging_divider.is_some(),
