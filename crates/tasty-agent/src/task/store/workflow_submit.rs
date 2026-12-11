@@ -9,6 +9,7 @@ use tasty_utils::id::WorkspaceId;
 
 use super::super::binding::{JobDocTypes, output_schema_of, schema_at};
 use super::super::contract::{self, FailureStage, TaskFailure};
+use super::super::workflow::resources::{self, ResourcePlan};
 use super::super::workflow::run::{
     self, JOB_KEY_PREFIX, JobSpec, MAX_RESULT_NAMES, MAX_SKELETON_BYTES, RUN_KEY_PREFIX,
     RUN_RECORD_FORMAT, ResultSource, StartWhen, WorkflowSpec,
@@ -41,6 +42,8 @@ pub struct JobPlan {
     pub start_when: StartWhen,
     pub graph: GraphPlan,
     pub result: BTreeMap<String, ResultSource>,
+    /// 리소스 선언과 정상 종료 경로에서의 예상.
+    pub resources: BTreeMap<String, ResourcePlan>,
 }
 
 impl WorkflowPlan {
@@ -140,6 +143,10 @@ impl TaskStore<'_> {
                 .plan_graph_in(workspace_id, graph_spec, now_ms, &scope)
                 .map_err(|e| under_job(e, &at))?;
             let outputs = result_types(&graph.tasks, &job.result, &at)?;
+            resources::check(&graph.tasks, &job.resources)
+                .map_err(|(m, loc)| workflow_error(m, format!("{at}/resources{loc}")))?;
+            let predicted = resources::predict(&graph.tasks, &job.resources)
+                .map_err(|m| workflow_error(m, format!("{at}/resources")))?;
             doc_types.insert(job.id.clone(), run::result_doc_type(outputs));
             for t in &graph.tasks {
                 let n = run::job_inputs(t);
@@ -158,6 +165,7 @@ impl TaskStore<'_> {
                 start_when: job.start_when,
                 graph,
                 result: job.result.clone(),
+                resources: predicted,
             });
         }
         let plan = WorkflowPlan {
@@ -183,6 +191,7 @@ impl TaskStore<'_> {
             "jobs": plan.jobs.iter().map(|j| json!({
                 "id": j.id, "needs": j.needs, "start_when": j.start_when,
                 "graph_id": j.graph.graph_id, "result": j.result,
+                "resources": j.resources,
             })).collect::<Vec<_>>(),
         });
         let head_bytes = serde_json::to_vec(&head)

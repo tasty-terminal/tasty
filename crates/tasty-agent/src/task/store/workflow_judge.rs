@@ -14,6 +14,7 @@ use tasty_utils::id::WorkspaceId;
 use super::super::workflow::record::{
     self, Blocking, HeadJob, JobRecord, NotStarted, RunHead, RunState,
 };
+use super::super::workflow::resources::{self, NoProbe, SessionProbe};
 use super::super::workflow::result;
 use super::super::workflow::run::{JobState, RUN_RECORD_FORMAT, StartWhen, job_of, run_of};
 use super::super::workflow::staged::StagedMemory;
@@ -79,6 +80,7 @@ impl TaskStore<'_> {
                         start_when: j.start_when,
                         graph_id: j.graph.graph_id.clone(),
                         result: j.result.clone(),
+                        resources: j.resources.clone(),
                     })
                     .collect(),
             };
@@ -112,11 +114,23 @@ impl TaskStore<'_> {
         run_id: &str,
         now_ms: u64,
     ) -> Result<JudgeReport> {
+        self.judge_workflow_run_with(ws, run_id, now_ms, &NoProbe)
+    }
+
+    /// [`Self::judge_workflow_run`] 에 미리 잰 세션 상태를 준다. 세션을 연 리소스가 있는 job 은
+    /// 그 세션을 job 의 마지막 task 가 끝난 뒤에 잰 값이 있어야 종결한다.
+    pub fn judge_workflow_run_with(
+        &mut self,
+        ws: WorkspaceId,
+        run_id: &str,
+        now_ms: u64,
+        probe: &dyn SessionProbe,
+    ) -> Result<JudgeReport> {
         let (owner, seq) = (self.owner.clone(), self.seq);
         let mut staged = StagedMemory::new(&mut *self.mem);
         let mut report = {
             let mut store = TaskStore::new(&mut staged, owner, seq);
-            store.judge_in_memory(ws, run_id, now_ms)?
+            store.judge_in_memory(ws, run_id, now_ms, probe)?
         };
         report.written = staged.commit().map_err(batch_error)?;
         Ok(report)
@@ -129,6 +143,16 @@ impl TaskStore<'_> {
         ws: WorkspaceId,
         now_ms: u64,
     ) -> Result<Vec<(String, Result<JudgeReport>)>> {
+        self.judge_open_workflow_runs_with(ws, now_ms, &NoProbe)
+    }
+
+    /// [`Self::judge_open_workflow_runs`] 에 미리 잰 세션 상태를 준다.
+    pub fn judge_open_workflow_runs_with(
+        &mut self,
+        ws: WorkspaceId,
+        now_ms: u64,
+        probe: &dyn SessionProbe,
+    ) -> Result<Vec<(String, Result<JudgeReport>)>> {
         let list = record::list_heads(&*self.mem, ws)?;
         // 읽지 못한 머리는 그 실행만의 오류로 돌려주고 나머지 실행은 판정한다.
         let mut out: Vec<(String, Result<JudgeReport>)> = list
@@ -137,7 +161,7 @@ impl TaskStore<'_> {
             .map(|(run_id, e)| (run_id, Err(e)))
             .collect();
         for h in list.heads.into_iter().filter(|h| h.state == RunState::Open) {
-            let r = self.judge_workflow_run(ws, &h.run_id, now_ms);
+            let r = self.judge_workflow_run_with(ws, &h.run_id, now_ms, probe);
             out.push((h.run_id, r));
         }
         Ok(out)
@@ -148,6 +172,7 @@ impl TaskStore<'_> {
         ws: WorkspaceId,
         run_id: &str,
         now_ms: u64,
+        probe: &dyn SessionProbe,
     ) -> Result<JudgeReport> {
         let mut report = JudgeReport::default();
         let Some(mut head) = record::read_head(&*self.mem, ws, run_id)? else {
@@ -178,7 +203,8 @@ impl TaskStore<'_> {
                 .collect();
             let mut changed = false;
             for job in &head.jobs {
-                changed |= self.judge_job(ws, run_id, &head, job, &tasks, now_ms, &mut report)?;
+                changed |=
+                    self.judge_job(ws, run_id, &head, job, &tasks, now_ms, probe, &mut report)?;
             }
             if !changed {
                 break;
@@ -214,13 +240,53 @@ impl TaskStore<'_> {
 
     /// 종결한 job 의 결과 문서를 job 레코드에 굳힌다. 문서는 job 레코드가 memory 항목 상한 안에
     /// 들도록 줄인다.
-    fn freeze_result(&self, ws: WorkspaceId, job: &HeadJob, rec: &mut JobRecord) -> Result<()> {
+    fn freeze_result(
+        &self,
+        ws: WorkspaceId,
+        job: &HeadJob,
+        rec: &mut JobRecord,
+        returned: Option<serde_json::Value>,
+    ) -> Result<()> {
         rec.result = None;
         let envelope = serde_json::to_vec(&*rec)?.len();
         let limit = result::doc_limit(self.mem.config().entry_max_bytes, envelope);
         let lookup = |id: &TaskId| self.get(ws, id).ok().flatten();
-        rec.result = Some(result::build(rec.state, &job.result, &lookup, limit));
+        rec.result = Some(result::build(
+            rec.state,
+            &job.result,
+            &lookup,
+            limit,
+            returned,
+        ));
         Ok(())
+    }
+
+    /// 열린 실행에서 곧 종결할 job 이 돌려줄 수 있는 세션 `(provider, surface)`. 판정 전에 이
+    /// 세션들의 상태를 재서 [`Self::judge_open_workflow_runs_with`] 에 준다.
+    pub fn workflow_sessions_to_measure(&self, ws: WorkspaceId) -> Result<Vec<(String, u32)>> {
+        let mut out: Vec<(String, u32)> = Vec::new();
+        for head in record::list_heads(&*self.mem, ws)?.heads {
+            if head.state != RunState::Open {
+                continue;
+            }
+            for job in head.jobs.iter().filter(|j| !j.resources.is_empty()) {
+                if self.job_state(ws, &head.run_id, job)?.is_terminal() {
+                    continue;
+                }
+                for plan in job.resources.values() {
+                    let session = self
+                        .get(ws, &plan.opened_by)?
+                        .as_ref()
+                        .and_then(resources::session_of_opener);
+                    if let Some(session) = session
+                        && !out.contains(&session)
+                    {
+                        out.push(session);
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     fn job_state(&self, ws: WorkspaceId, run_id: &str, job: &HeadJob) -> Result<JobState> {
@@ -238,6 +304,7 @@ impl TaskStore<'_> {
         job: &HeadJob,
         tasks: &[Task],
         now_ms: u64,
+        probe: &dyn SessionProbe,
         report: &mut JudgeReport,
     ) -> Result<bool> {
         let key = record::job_key(run_id, &job.id)?;
@@ -264,12 +331,23 @@ impl TaskStore<'_> {
                 dirty = true;
             }
             if !job_tasks.is_empty() && job_tasks.iter().all(|t| t.state.is_terminal()) {
-                let owned: Vec<Task> = job_tasks.iter().map(|t| (*t).clone()).collect();
-                rec.state = classify(&owned);
-                rec.finished_at = Some(now_ms);
-                self.freeze_result(ws, job, &mut rec)?;
-                report.finished.push((job.id.clone(), rec.state));
-                dirty = true;
+                // 돌려줄 세션은 마지막 task 가 끝난 뒤에 잰 상태로 정한다. 잰 값이 없으면 종결을
+                // 다음 판정으로 미룬다.
+                let returned = if job.resources.is_empty() {
+                    Some(None)
+                } else {
+                    let since = job_tasks.iter().filter_map(|t| t.finished_at).max();
+                    let lookup = |id: &TaskId| self.get(ws, id).ok().flatten();
+                    resources::settle(&job.resources, &lookup, probe, since.unwrap_or(0)).map(Some)
+                };
+                if let Some(returned) = returned {
+                    let owned: Vec<Task> = job_tasks.iter().map(|t| (*t).clone()).collect();
+                    rec.state = classify(&owned);
+                    rec.finished_at = Some(now_ms);
+                    self.freeze_result(ws, job, &mut rec, returned)?;
+                    report.finished.push((job.id.clone(), rec.state));
+                    dirty = true;
+                }
             }
             if dirty {
                 record::put_record(self.mem, &owner, ws, &key, &rec)?;
@@ -331,7 +409,7 @@ impl TaskStore<'_> {
                     .filter(|b| b.state != JobState::Succeeded)
                     .collect(),
             });
-            self.freeze_result(ws, job, &mut rec)?;
+            self.freeze_result(ws, job, &mut rec, None)?;
             report.finished.push((job.id.clone(), JobState::NotStarted));
         }
         record::put_record(self.mem, &owner, ws, &key, &rec)?;

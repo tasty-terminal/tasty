@@ -126,7 +126,46 @@ fn job_note(job: &Value) -> String {
     if job.get("judgment_pending").and_then(Value::as_bool) == Some(true) {
         notes.push("judgment pending".to_string());
     }
+    if let Some(note) = resource_note(job) {
+        notes.push(note);
+    }
     notes.join("; ")
+}
+
+/// job 이 돌려주는 리소스. 종결 전에는 제출 때의 예상을, 종결 뒤에는 실제로 돌려준 것을 쓴다.
+/// 예상과 다르게 돌려준 항목에는 `info` 가 있다는 표시를 붙인다.
+fn resource_note(job: &Value) -> Option<String> {
+    if let Some(returned) = job.pointer("/result/resources").and_then(Value::as_object) {
+        let items: Vec<String> = returned
+            .iter()
+            .map(|(name, entry)| {
+                let what = match entry.get("surface_id").and_then(Value::as_u64) {
+                    Some(surface) if entry.get("error").is_none() => format!("surface {surface}"),
+                    _ => "error".to_string(),
+                };
+                let info = if entry.get("info").is_some() {
+                    " (see info)"
+                } else {
+                    ""
+                };
+                format!("{name}={what}{info}")
+            })
+            .collect();
+        return Some(if items.is_empty() {
+            "returned no resources".to_string()
+        } else {
+            format!("returned {}", items.join(", "))
+        });
+    }
+    let declared = job.get("resources").and_then(Value::as_object)?;
+    let items: Vec<String> = declared
+        .iter()
+        .map(|(name, plan)| {
+            let expected = plan.get("expected").and_then(Value::as_str).unwrap_or("?");
+            format!("{name}({expected})")
+        })
+        .collect();
+    (!items.is_empty()).then(|| format!("returns {}", items.join(", ")))
 }
 
 /// 갈래에서 고르지 않아 건너뛴 task 는 실패 전파로 건너뛴 task 와 구분한다. DOT 라벨과 같은 문구다.
@@ -270,5 +309,22 @@ mod tests {
         assert_eq!(ipc_format("table"), "json");
         assert_eq!(ipc_format("json"), "json");
         assert_eq!(ipc_format("dot"), "dot");
+    }
+
+    #[test]
+    fn the_job_note_shows_expected_resources_before_the_end_and_returned_ones_after() {
+        let plan =
+            json!({"worker": {"opened_by": "work", "closed_by": [], "expected": "on_paths"}});
+        let open = json!({"resources": plan, "result": null});
+        assert_eq!(job_note(&open), "returns worker(on_paths)");
+        let done = json!({"resources": plan, "result": {"resources": {
+            "worker": {"kind": "session", "surface_id": 42, "expected": false, "info": "x"},
+            "spare": {"kind": "session", "expected": true, "error": {"message": "m"}, "info": "y"}}}});
+        assert_eq!(
+            job_note(&done),
+            "returned spare=error (see info), worker=surface 42 (see info)"
+        );
+        let none = json!({"resources": plan, "result": {"resources": {}}});
+        assert_eq!(job_note(&none), "returned no resources");
     }
 }

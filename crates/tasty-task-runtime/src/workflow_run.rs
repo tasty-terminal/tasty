@@ -4,11 +4,17 @@
 //! 안에서 판정하고 판정 묶음이 확정됐을 때만 ack 한다(`terminal_recovery`). (2) runner tick: workspace
 //! 마다 [`JUDGE_INTERVAL`] 에 한 번 열린 실행 전체를 판정한다. 알림이 남았거나 첫 job 열기가 실패한
 //! 실행을 후속 요청 없이 다시 연다. (3) runner 복원 경계(부팅·수동 시작).
+//!
+//! 리소스를 선언한 job 은 돌려줄 세션이 실제로 열려 있는지 알아야 종결한다. 그 상태는 (2)·(3)이
+//! 판정 직전에 provider 에 물어 잰다. (1)은 writer 단위 안이라 묻지 못해 그런 job 의 종결을 (2)에 맡긴다.
 
+use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
+use serde_json::json;
 use tasty_agent::TaskStore;
+use tasty_agent::task::workflow::resources::{SessionProbe, SessionState};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use crate::runner_host::RunnerContext;
@@ -45,14 +51,68 @@ pub(crate) fn judge_before_ack(
     }
 }
 
+/// 판정 직전에 잰 세션 상태. 잰 시각보다 늦게 끝난 task 가 있는 job 은 이 값으로 종결하지 않는다.
+struct MeasuredSessions {
+    at_ms: u64,
+    states: HashMap<u32, SessionState>,
+}
+
+impl SessionProbe for MeasuredSessions {
+    fn state(&self, surface: u32, since_ms: u64) -> Option<SessionState> {
+        if self.at_ms < since_ms {
+            return None;
+        }
+        self.states.get(&surface).copied()
+    }
+}
+
+/// 리소스를 선언한 job 이 돌려줄 수 있는 세션의 상태를 provider 에 묻는다. 판정은 저장소 쓰기
+/// 안에서 돌아 물을 수 없으므로 그 전에 잰다. 답이 없으면 `Unknown` 으로 남겨 job 종결을 막지 않는다.
+fn measure_sessions(ctx: &RunnerContext, workspace_id: u32) -> MeasuredSessions {
+    let seq = ctx.agent_seq.clone();
+    let sessions = ctx
+        .with_memory(move |mem| {
+            TaskStore::new(mem, HOST_OWNER, seq.as_ref()).workflow_sessions_to_measure(workspace_id)
+        })
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "agent runner ws{workspace_id}: workflow sessions not read");
+            Vec::new()
+        });
+    let at_ms = now_ms();
+    let states = sessions
+        .into_iter()
+        .map(|(provider, surface)| {
+            let method = format!("{provider}.state");
+            let state = match ctx.dispatch_plugin(&method, json!({ "surface_id": surface })) {
+                Ok(v) => match v.get("state").and_then(|s| s.as_str()) {
+                    Some("exited") => SessionState::Closed,
+                    Some(_) => SessionState::Open,
+                    None => SessionState::Unknown,
+                },
+                Err(e) => {
+                    tracing::debug!("workflow resource {method} s{surface}: {e}");
+                    SessionState::Unknown
+                }
+            };
+            (surface, state)
+        })
+        .collect();
+    MeasuredSessions { at_ms, states }
+}
+
 /// 열린 실행 전체를 판정한다. 판정이 무언가 확정했으면 종결 알림 전달을 맞춘다. 앞선 판정이
 /// 거절돼 ack 하지 못하고 남긴 알림은 이번 판정이 새 종결 task 를 만들지 않아도(마지막 job 의
 /// 결과와 실행 머리만 굳힘) 여기서 다시 소비된다. 실행이 끝나면 다음 tick 은 그 실행을 보지 않는다.
 pub(crate) fn judge_open_runs(ctx: &RunnerContext, workspace_id: u32) {
+    let measured = measure_sessions(ctx, workspace_id);
     let seq = ctx.agent_seq.clone();
     let now = now_ms();
     let outcome = ctx.with_memory(move |mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref()).judge_open_workflow_runs(workspace_id, now)
+        TaskStore::new(mem, HOST_OWNER, seq.as_ref()).judge_open_workflow_runs_with(
+            workspace_id,
+            now,
+            &measured,
+        )
     });
     let runs = match outcome {
         Ok(runs) => runs,

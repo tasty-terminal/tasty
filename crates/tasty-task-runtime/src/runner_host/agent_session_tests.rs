@@ -99,3 +99,74 @@ fn a_from_task_session_without_a_source_session_fails_as_unavailable() {
     );
     assert!(error.contains("task not found"), "{error}");
 }
+
+/// 세션을 연 리소스가 있는 job 을 끝까지 돌리고 runner tick 의 판정을 부른다. 결과 문서의
+/// `resources` 를 돌려준다.
+fn returned_after_tick(session_state: &str) -> (Value, Vec<Value>) {
+    use tasty_agent::task::workflow::{record, run::WorkflowSpec};
+    use tasty_agent::task::{AgentLink, Completion, TaskResult};
+
+    let (_td, ctx) = fresh_ctx();
+    tasty_test_support::namespace_owners::publish_fixture();
+    let fake = FakeProvider::install(&ctx, session_state);
+    let spec: WorkflowSpec = serde_json::from_value(json!({"contract_version": 2, "jobs": [
+        {"id": "issue", "resources": {"worker": {"opened_by": "work"}},
+         "graph": {"tasks": [{"id": "work", "command": {
+            "kind": "agent", "provider": "claude", "workspace_id": 1,
+            "session": {"kind": "new", "parent_surface": 3}, "instruction": "work"}}]}}]}))
+    .expect("spec");
+    let seq = ctx.agent_seq.clone();
+    let run = ctx.with_store(|mem| {
+        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
+        let plan = store.plan_workflow(1, spec, 1).expect("plan");
+        store.submit_workflow(&plan).expect("submit");
+        store.judge_workflow_run(1, &plan.run_id, 2).expect("open");
+        let id = "work".to_string();
+        store
+            .set_state(1, &id, TaskState::Running, 3)
+            .expect("running");
+        let attempt = store.get(1, &id).unwrap().unwrap().attempt.unwrap().id;
+        let link = AgentLink {
+            provider: "claude".into(),
+            surface_id: 42,
+            awaiting_input_since: None,
+        };
+        assert!(store.set_agent_link(1, &id, &attempt, link).unwrap());
+        let result = TaskResult {
+            exit_code: None,
+            output: Some(json!({ report::FINAL_ANSWER: "done", report::SURFACE_ID: 42 })),
+            error: None,
+        };
+        store
+            .complete(1, &id, Completion::succeeded(None, result), 4)
+            .expect("complete");
+        plan.run_id
+    });
+    crate::workflow_run::judge_open_runs(&ctx, 1);
+    let doc = ctx.with_store(|mem| {
+        record::read_job(&*mem, 1, &run, "issue")
+            .unwrap()
+            .expect("job record")
+            .result
+            .expect("the tick finished the job")
+    });
+    (doc["resources"].clone(), fake.sent(".state"))
+}
+
+/// runner tick 은 판정 직전에 provider 에 세션 상태를 물어, 열려 있는 세션을 id 로 돌려준다.
+#[test]
+fn the_tick_measures_the_session_and_returns_the_open_one() {
+    let (resources, asked) = returned_after_tick("idle");
+    assert_eq!(asked, vec![json!({ "surface_id": 42 })]);
+    assert_eq!(resources["worker"]["surface_id"], 42);
+    assert_eq!(resources["worker"]["expected"], true);
+    assert!(resources["worker"].get("info").is_none(), "{resources}");
+}
+
+/// 남을 예정이던 세션이 닫혀 있으면 그 이름에 오류 개체와 `info` 가 온다.
+#[test]
+fn the_tick_returns_an_error_for_an_expected_session_that_is_closed() {
+    let (resources, _) = returned_after_tick("exited");
+    assert_eq!(resources["worker"]["error"]["surface_id"], 42);
+    assert!(resources["worker"]["info"].is_string(), "{resources}");
+}

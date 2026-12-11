@@ -7,6 +7,7 @@ use serde_json::Value;
 use tasty_utils::id::WorkspaceId;
 
 use super::super::workflow::record::{self, Blocking, RunState};
+use super::super::workflow::resources::{NoProbe, ResourcePlan};
 use super::super::workflow::run::{JobState, StartWhen, job_of, run_of};
 use super::super::workflow::staged::StagedMemory;
 use super::super::workflow::{
@@ -63,6 +64,9 @@ pub struct JobView {
     pub not_started: Option<Vec<Blocking>>,
     /// 종결한 job 의 결과 문서.
     pub result: Option<Value>,
+    /// 리소스 선언과 제출 때 계산한 예상. 선언이 없으면 싣지 않는다.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub resources: BTreeMap<String, ResourcePlan>,
     pub task_ids: Vec<TaskId>,
     /// 열린 job 이 기다리는 task 와 그 상태. 막힌 대기는 `blocked` 다.
     pub waiting_on: Vec<WaitingOn>,
@@ -158,6 +162,7 @@ impl TaskStore<'_> {
                     .and_then(|r| r.not_started.as_ref())
                     .map(|n| n.blocking.clone()),
                 result: rec.and_then(|r| r.result),
+                resources: job.resources.clone(),
                 task_ids,
                 waiting_on,
                 judgment_pending: pending.contains(&job.id),
@@ -239,7 +244,7 @@ impl TaskStore<'_> {
         let mut staged = StagedMemory::new(&mut *self.mem);
         let report = {
             let mut store = TaskStore::new(&mut staged, owner, seq);
-            store.judge_in_memory(ws, run_id, now_ms)?
+            store.judge_in_memory(ws, run_id, now_ms, &NoProbe)?
         };
         drop(staged);
         let mut out = report.opened;

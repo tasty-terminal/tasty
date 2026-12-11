@@ -53,6 +53,9 @@ pub struct HeadJob {
     pub graph_id: String,
     /// 결과 문서의 출력 이름과 그 source task 출력 위치.
     pub result: BTreeMap<String, ResultSource>,
+    /// 리소스 선언과 제출 때 계산한 예상.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resources: BTreeMap<String, super::resources::ResourcePlan>,
 }
 
 /// job 레코드.

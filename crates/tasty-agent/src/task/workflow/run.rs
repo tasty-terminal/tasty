@@ -71,6 +71,9 @@ pub struct JobSpec {
     pub graph: JobGraphSpec,
     #[serde(default)]
     pub result: BTreeMap<String, ResultSource>,
+    /// job 이 이름을 붙여 돌려주는 리소스([`super::resources`]).
+    #[serde(default)]
+    pub resources: BTreeMap<String, super::resources::ResourceSpec>,
 }
 
 /// job 의 그래프. task 형식은 `task-graph-submit` 과 같다.

@@ -1,6 +1,7 @@
 //! job 결과 문서. job 이 종결될 때 job 레코드에 굳히고 뒤 job 의 `from_job` 이 읽는다.
 //!
-//! 문서는 `{state, outputs, output_missing}` 이다. `outputs` 는 선언한 이름마다 값 또는 `null` 이고,
+//! 문서는 `{state, outputs, output_missing, resources?}` 이다. `resources` 는 리소스를 선언한 job 이
+//! 시작한 뒤 종결할 때만 싣는다([`super::resources`]). `outputs` 는 선언한 이름마다 값 또는 `null` 이고,
 //! 값이 없는 이름은 `output_missing` 에 이유와 함께 들어간다. 실제 `null` 출력은 `output_missing`
 //! 에 넣지 않으므로 둘이 구별된다. 문서가 크기 상한을 넘으면 직렬화가 큰 출력부터(같은 크기면
 //! 이름 순) `null` 로 바꾸고 이유 `too_large` 와 원래 크기를 남긴다. job 상태는 바꾸지 않는다.
@@ -59,6 +60,7 @@ pub fn build(
     sources: &BTreeMap<String, ResultSource>,
     lookup: &dyn Fn(&TaskId) -> Option<Task>,
     limit: usize,
+    resources: Option<Value>,
 ) -> Value {
     let mut outputs = Map::new();
     let mut missing = Vec::new();
@@ -78,6 +80,10 @@ pub fn build(
         "outputs": outputs,
         "output_missing": missing,
     });
+    // 리소스 항목은 수와 이름 길이가 제한돼 작다. 줄이는 대상은 출력뿐이다.
+    if let Some(resources) = resources {
+        doc["resources"] = resources;
+    }
     while bytes_of(&doc) > limit {
         let biggest = doc["outputs"]
             .as_object()
