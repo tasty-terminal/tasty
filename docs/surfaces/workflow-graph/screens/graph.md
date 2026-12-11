@@ -1,7 +1,7 @@
 # workflow 그래프 surface 화면
 
 - **부모 기획**: [workflow-graph](../index.md)
-- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_view.jsx` · `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` · `vendor/gallery/workflow/index.jsx`
+- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_view.jsx` · `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` · `vendor/gallery/workflow/index.jsx` · `vendor/gallery/workflow/run-jobs.jsx`
 - **kind**: `workflow_graph` (host builtin)
 
 workspace 의 workflow 를 노드/엣지 그래프로 **관찰**하는 화면이다. 노드 편집기가 아니다 —
@@ -23,10 +23,10 @@ tasty split --level surface --surface <SID> --type workflow_graph
 
 | 영역 | 요소 |
 |------|------|
-| 헤더 | workflow 선택(목록이 2 개 이상일 때만 드롭다운) · `완료/전체` 진척(`font-label` caption 글꼴, `workflow-header-count-fg` 색. 건너뛴 task 가 있으면 뒤에 ` · {n} skipped ({k} not selected)`, 목록 행과 같은 규칙) · 러너 배지 · 재개 힌트 · 새로고침 |
+| 헤더 | workflow 선택(목록이 2 개 이상일 때만 드롭다운) · `완료/전체` 진척(실행이면 task 대신 job 을 센 `{done} / {total} jobs done · {n} not started · open\|closed`. `font-label` caption 글꼴, `workflow-header-count-fg` 색. 건너뛴 task 가 있으면 뒤에 ` · {n} skipped ({k} not selected)`, 목록 행과 같은 규칙) · 러너 배지 · 재개 힌트 · 새로고침 |
 | 사이클 배너 | 의존성 사이클일 때만. 사이클을 이루는 task id 나열 |
-| 캔버스 | 점 격자 배경(탭 surface는 포커스 바탕 쌍, 팝업은 `workflow-canvas-bg`) · 노드 카드 · 직교 엣지 · LOD 칩(좌하단) · 미니맵 + 줌 클러스터(`− % + \| fit dir`, 우하단) |
-| 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 알림 + 세션 열기 버튼 · (알 수 없음이면) 이유 · 실패정책/시작/소요/종료코드/작업 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼) |
+| 캔버스 | 점 격자 배경(탭 surface는 포커스 바탕 쌍, 팝업은 `workflow-canvas-bg`) · (실행이면) job 틀과 job 선 · 노드 카드 · 직교 엣지 · LOD 칩(좌하단) · 미니맵 + 줌 클러스터(`− % + \| fit dir`, 우하단) |
+| 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 알림 · 질문 · 선택지 · 기한 · 답 명령 + 복사, 세션이 있으면 세션 열기 버튼 · (알 수 없음이면) 이유 · 실패정책/시작/소요/종료코드/작업 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼) |
 
 - **노드 상태**는 색·글리프·텍스트로 함께 표시한다. 축소하면 글리프와 텍스트가
   숨겨지므로 테두리와 배경에도 상태색을 쓴다. `waiting`·`cancelled`·`skipped`는
@@ -123,6 +123,28 @@ tasty split --level surface --surface <SID> --type workflow_graph
 
 축약 중일 때는 좌하단 칩이 "왜 축약되어 보이는가" 를 알린다.
 
+### 실행의 job
+
+저장되는 실행(workflow 종류 `run`)은 task 를 job 단위로 묶어 그린다. 목록 종류 `keyed`·`connected` 는 틀 없이 전과 같다.
+
+- **틀**: job 마다 1px 테두리(job 상태색. `pending`·`cancelled`·`not_started` 는 중립)와 높이 24 의 머리 띠(이름 · 상태 기호 · 대문자 라벨)를 두고, 테두리와 task 카드 사이를 12 띄운다. job 은 자기 색 없이 task 상태 모양을 빌린다: `pending` 은 waiting, `active` 는 running, `not_started` 는 skipped 모양이다. 치수는 토큰 `workflow-job-*`·`workflow-edge-lane-*`·`workflow-edge-port-gap`·`workflow-edge-frame-gap` 에서 읽는다.
+- **미뤄진 결과**: task 가 모두 끝났지만 러너가 job 결과를 정하기 전에 멈춘 job 은 라벨 뒤에 ` · RESULT PENDING` 이 붙고, 상세가 다음 러너 시작 때 정해진다고 알린다.
+- **needs 선**: 틀에서 틀로 가는 `depends_on` 모양 실선이다. 뒤 job 이 그 선행 때문에 시작하지 못할 때만 흐리다(선행이 `not_started` 이유에 있거나, 시작 조건이 `all_succeeded` 인데 선행이 성공 아닌 상태로 끝남).
+- **job 결과 선**(`from_job`): job 틀에서 그 결과를 읽는 task 로 가는 binding 색 8·2·2·2·2·2 파선이다. 틀 사이 틈에서만 꺾이고, 읽는 task 가 건너뛰었거나 취소됐을 때만 흐리다.
+- **job 상세**: 머리 띠를 누르면 상태 + `Job` 태그, 시작 조건(Start condition), task 진척(Tasks), Job id, 시작하지 못한 이유(Why not started — 막은 선행 job 과 그 상태), 아직 활성인 이유(Why still active — 끝나지 않은 task), 선행 job(Depends on)을 보인다. 선행 job 과 task 행은 누르면 그쪽으로 선택이 옮겨 간다.
+- **job 의 task**: 아직 열리지 않은 job 의 task 는 waiting 카드 그대로이고 호버·상세가 job 을 기다린다고 알린다. 시작하지 않은 job 의 task(`skip.reason: job_not_started`)는 skipped 카드에 라벨 `JOB NOT STARTED` 다.
+- job 이름은 job id 다(실행 정의에 따로 이름이 없다).
+- 원격 Tasty 의 workflow 는 job 층 없이 task 그래프만 그린다(원격 스냅샷이 job 을 싣지 않는다).
+
+### 답을 기다리는 task
+
+답을 기다리는 출처는 셋이다: `human_input` task(키보드 아이콘, 종류 태그 `Human input`), 대기를 선언한 agent·run task, provider 가 알린 agent 세션(전과 같다). 셋 모두 카드는 needs-input 모양이다.
+
+- 상세에는 알림(누가 물었는지와 기다린 시간), 질문(Question), 선택지(Choices — 키와 라벨), 기한(Deadline — 시각과 남은 시간), 답 명령(Answer with — `tasty agent task-answer …` 한 줄과 복사 버튼)이 차례로 온다. 이 화면에는 답 입력란이 없다. 세션이 있는 출처(선언한 agent, provider)는 세션 열기 버튼도 갖는다.
+- `human_input` task 는 명령·출력 구역이 없다.
+- 기한이 지난 대기는 카드 모양을 유지하고 라벨만 `DEADLINE PASSED` 로 바뀌며 답 명령을 숨긴다.
+- 대기가 답 없이 닫힌 task 는 상세의 "Why the wait closed" 와 호버 이유 줄에 닫힌 이유(취소 · 기한 경과 · 실행 종료 · Tasty 재시작)를 적는다.
+
 ## 상태별 시각
 
 | 상태 | 화면 |
@@ -161,9 +183,10 @@ task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::pa
 ## 갤러리 specimen
 
 `cargo run -p tasty-gallery` → **Layouts** 페이지의 `Workflows · canvas & nodes` /
-`Workflows · chrome, detail & surface` 두 섹션. 캔버스 · 노드 8 상태 · 종류 5 · LOD 3 티어 ·
+`Workflows · runs and jobs` / `Workflows · input waits` /
+`Workflows · chrome, detail & surface` 섹션. 캔버스 · 노드 8 상태 · 종류 5 · LOD 3 티어 ·
 엣지 5 관계 · 전이 선택 4 상태와 미선택 노드 · 줌 클러스터 + 미니맵 · 러너 배지 5 상태 · 노드 상세 · 빈 상태와 사이클 배너 ·
-풀탭 서피스(넓은/320px) 를 전시한다.
+풀탭 서피스(넓은/320px) · 실행의 job 틀과 job 선 · job 상세 · 답 대기 출처별 상세 를 전시한다.
 
 갤러리는 main 바이너리를 의존할 수 없어 이 화면의 specimen 은 **별도 구현**이다(좌표 계산만은
 `tasty-dag-layout` 을 직접 불러 본체와 같은 코드를 쓴다). 미러가 본체와 어긋난 지점,

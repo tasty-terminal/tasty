@@ -134,6 +134,11 @@ pub(super) fn sample(status: Status, name: &str, dur: Option<&str>) -> Node {
         skip: None,
         phase: None,
         reason: None,
+        job: None,
+        job_pending: false,
+        from_jobs: Vec::new(),
+        wait: None,
+        wait_closed: None,
     };
     n.kind = Kind::Run;
     n

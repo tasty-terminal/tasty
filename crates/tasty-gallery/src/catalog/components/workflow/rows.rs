@@ -10,8 +10,8 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 /// 목록 한 줄이 표현하는 workflow — 그래프 + 집계.
 pub struct Entry {
     pub graph: Graph,
-    /// 사용자가 `metadata.workflow` 로 선언한 그룹이 아니라 의존 연결성에서 도출된 것.
-    pub derived: bool,
+    /// 묶음의 출처(`run`·`keyed`·`connected`). 모든 행이 태그로 적는다.
+    pub kind: &'static str,
     /// 사람의 입력을 기다리는 task 수(시안 `WORKFLOW_LIST.awaiting`). rollup 은 running 그대로다.
     pub awaiting: usize,
 }
@@ -101,27 +101,38 @@ pub fn entries() -> Vec<Entry> {
     vec![
         Entry {
             graph: super::build_workflow(),
-            derived: false,
+            kind: "keyed",
             awaiting: 0,
         },
         Entry {
             graph: super::index_workflow(),
-            derived: false,
+            kind: "connected",
             awaiting: 1,
         },
         Entry {
             graph: super::dense_workflow(),
-            derived: true,
+            kind: "connected",
             awaiting: 0,
         },
         Entry {
             graph: super::cycle_workflow(),
-            derived: true,
+            kind: "keyed",
             awaiting: 0,
         },
         Entry {
             graph: super::partial_workflow(),
-            derived: false,
+            kind: "keyed",
+            awaiting: 0,
+        },
+        // 실행은 task 가 아니라 job 을 센다. 닫힌 실행은 상태 값이 closed 다.
+        Entry {
+            graph: super::run::run_workflow(),
+            kind: "run",
+            awaiting: 1,
+        },
+        Entry {
+            graph: super::run::closed_run_workflow(),
+            kind: "run",
             awaiting: 0,
         },
     ]
@@ -133,16 +144,21 @@ pub fn trailing(ui: &mut egui::Ui, theme: &Theme, entry: &Entry) {
     // 왼→오른 순서(태그 · 상태 · 카운터)를 얻으려면 거꾸로 낸다.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme.workflow_row_summary_gap().value();
-        ui.label(
-            egui::RichText::new(format!(
+        // 실행은 job 을 세고 실행의 상태 값을 뒤에 적는다.
+        let count = match &entry.graph.run {
+            Some(run) => run.row_count(),
+            None => format!(
                 "{}/{}{}",
                 entry.done(),
                 entry.total(),
                 super::skip_count_suffix(&entry.graph.nodes)
-            ))
-            .family(tasty_ui_widgets::label_font_family())
-            .size(theme.workflow_row_count_font_size().value())
-            .color(theme.workflow_row_count_fg().to_egui()),
+            ),
+        };
+        ui.label(
+            egui::RichText::new(count)
+                .family(tasty_ui_widgets::label_font_family())
+                .size(theme.workflow_row_count_font_size().value())
+                .color(theme.workflow_row_count_fg().to_egui()),
         );
         let status = entry.rollup();
         ui.label(
@@ -154,15 +170,21 @@ pub fn trailing(ui: &mut egui::Ui, theme: &Theme, entry: &Entry) {
         );
         if entry.awaiting > 0 {
             ui.label(
-                egui::RichText::new(format!("! {} needs input", entry.awaiting))
-                    .family(tasty_ui_widgets::label_font_family())
-                    .size(theme.font_size_caption.value())
-                    .color(theme.workflow_phase_awaiting_label().to_egui()),
+                egui::RichText::new(format!(
+                    "! {} {}",
+                    entry.awaiting,
+                    if entry.awaiting == 1 {
+                        "needs input"
+                    } else {
+                        "need input"
+                    }
+                ))
+                .family(tasty_ui_widgets::label_font_family())
+                .size(theme.font_size_caption.value())
+                .color(theme.workflow_phase_awaiting_label().to_egui()),
             );
         }
-        if entry.derived {
-            tag(ui, theme, "derived", TagVariant::Default, false);
-        }
+        tag(ui, theme, entry.kind, TagVariant::Default, false);
     });
 }
 
@@ -244,7 +266,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             TokenChip::without_color("listctrl-row-bg-hover", "hover"),
             TokenChip::without_color("workflow-row-summary-gap", "trailing gap"),
-            TokenChip::new("tag-bg", "derived tag", theme.tag_bg().to_egui()),
+            TokenChip::new("tag-bg", "kind tag", theme.tag_bg().to_egui()),
             TokenChip::without_color("workflow-row-height", "36 row"),
             TokenChip::new(
                 "workflow-phase-awaiting-label",
@@ -285,7 +307,7 @@ mod tests {
     fn rollup_of(graph: Graph) -> Status {
         Entry {
             graph,
-            derived: false,
+            kind: "keyed",
             awaiting: 0,
         }
         .rollup()

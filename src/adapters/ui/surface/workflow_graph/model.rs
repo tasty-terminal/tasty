@@ -8,6 +8,12 @@ use tasty_task_runtime::graph_view::{
     collect_graph_edges, drawn_edges, on_failure_kind, task_command_kind,
 };
 
+pub mod run;
+pub mod wait;
+
+pub use run::{JobData, JobStatus, RunData, job_key, run_count_suffix};
+pub use wait::{InputWaitData, WaitClosedWhy, WaitFrom};
+
 /// 색·기호·번역 라벨로 함께 표시하는 노드 상태. 색·기호는 공통 workflow 카드가 가진다.
 pub use tasty_ui_widgets::WorkflowStatus;
 
@@ -63,7 +69,7 @@ impl WorkflowStatusText for WorkflowStatus {
     }
 }
 
-/// 엣지 관계 5종. dash 패턴과 색 **둘 다**로 구분한다.
+/// 노드 사이 엣지 관계 5종과 job 에서 task 로 가는 `FromJob`. dash 패턴과 색 **둘 다**로 구분한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkflowRelation {
     DependsOn,
@@ -73,6 +79,8 @@ pub enum WorkflowRelation {
     Binding,
     /// v2 전이 — 원본의 성공 출력으로 고른 경로.
     Transition,
+    /// 앞 job 의 결과 문서가 task 의 입력으로 넘어간다. job 틀에서 task 로 간다.
+    FromJob,
 }
 
 impl WorkflowRelation {
@@ -93,13 +101,14 @@ impl WorkflowRelation {
             WorkflowRelation::Reduce => t("workflow.rel.reduce"),
             WorkflowRelation::Binding => t("workflow.rel.binding"),
             WorkflowRelation::Transition => t("workflow.rel.transition"),
+            WorkflowRelation::FromJob => t("workflow.rel.from_job"),
         }
     }
 
     /// 선·틈 길이를 번갈아 적은 파선 패턴. `None` 이면 실선.
     ///
     /// 디자인 토큰 `workflow-edge-dash-*`(fallback "6 3" · reduce "2 3" · binding "8 2 2 2" ·
-    /// transition "10 4")는 SVG `stroke-dasharray` 라 색/길이 토큰 타입 체계 밖이다(생성기가
+    /// transition "10 4" · from-job "8 2 2 2 2 2")는 SVG `stroke-dasharray` 라 색/길이 토큰 타입 체계 밖이다(생성기가
     /// 다루지 않는다). 시험 `edge_dashes_match_the_vendor_tokens` 가 토큰 JSON 과 대조한다.
     pub fn dash(self) -> Option<&'static [f32]> {
         match self {
@@ -108,6 +117,7 @@ impl WorkflowRelation {
             WorkflowRelation::Reduce => Some(&[2.0, 3.0]),
             WorkflowRelation::Binding => Some(&[8.0, 2.0, 2.0, 2.0]),
             WorkflowRelation::Transition => Some(&[10.0, 4.0]),
+            WorkflowRelation::FromJob => Some(&[8.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
         }
     }
 }
@@ -148,16 +158,16 @@ impl EdgeSelection {
 pub enum NodeSkip {
     BranchNotSelected,
     UpstreamUnavailable,
+    /// 소속 job 이 시작하지 않았다.
+    JobNotStarted,
 }
 
 impl NodeSkip {
     fn from_reason(reason: &tasty_agent::SkipReason) -> Self {
         match reason {
             tasty_agent::SkipReason::BranchNotSelected => NodeSkip::BranchNotSelected,
-            // 시작 조건이 거짓인 job 의 task 는 선행 job 이 원하는 결과를 내지 못해 건너뛰었으므로
-            // 앞 task 가 쓸 결과를 내지 못한 경우와 같은 표시를 쓴다. job 층을 따로 그리는 화면은 없다.
-            tasty_agent::SkipReason::UpstreamUnavailable { .. }
-            | tasty_agent::SkipReason::JobNotStarted => NodeSkip::UpstreamUnavailable,
+            tasty_agent::SkipReason::UpstreamUnavailable { .. } => NodeSkip::UpstreamUnavailable,
+            tasty_agent::SkipReason::JobNotStarted => NodeSkip::JobNotStarted,
         }
     }
 }
@@ -189,6 +199,7 @@ pub fn kind_label(command_kind: &str) -> &'static str {
         "agent" => t("workflow.kind.agent"),
         "reduce" => t("workflow.kind.reduce"),
         "wait_barrier" => t("workflow.kind.wait_barrier"),
+        "human_input" => t("workflow.kind.human_input"),
         _ => t("workflow.kind.run"),
     }
 }
@@ -219,6 +230,21 @@ pub struct WorkflowNodeData {
     pub phase: Option<NodePhase>,
     /// `unknown` 이 된 이유. 기록된 task 만 있다.
     pub unknown_reason: Option<String>,
+    /// 실행에 속한 task 의 소속 job.
+    pub job: Option<NodeJob>,
+    /// 열려 있는 입력 대기(human_input task, 또는 agent·run task 가 선언한 대기).
+    pub wait: Option<InputWaitData>,
+    /// 답 없이 닫힌 대기의 이유. 실패·취소한 task 만 있다.
+    pub wait_closed: Option<WaitClosedWhy>,
+}
+
+/// task 가 속한 job 의 이름과 지금 상태. 호버와 상세가 읽는다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeJob {
+    /// [`RunData::jobs`] 의 인덱스.
+    pub index: usize,
+    pub name: String,
+    pub status: JobStatus,
 }
 
 /// 실행 중 세부 단계. 입력 대기만 자기 색을 쓰고 후처리 두 단계는 실행 중 색에 라벨만 바꾼다.
@@ -281,6 +307,8 @@ impl NodePhase {
 #[derive(Clone, Copy)]
 enum LabelPart {
     AwaitingInput,
+    DeadlinePassed,
+    JobNotStarted,
     Postprocessing(u32),
     RetryWait(u32),
     NotSelected,
@@ -288,11 +316,13 @@ enum LabelPart {
 }
 
 impl WorkflowNodeData {
-    /// 카드·상세의 상태 라벨. 실행 중 세부 단계가 있으면 그 단계를, 경로가 선택되지 않은
-    /// skipped 는 그 사실을 적는다. 라틴 문자는 카드처럼 대문자다.
-    pub fn status_label(&self) -> String {
-        match self.label_part() {
+    /// 카드·상세의 상태 라벨. 실행 중 세부 단계가 있으면 그 단계를, 경로가 선택되지 않았거나 job 이
+    /// 시작하지 않은 skipped 는 그 사실을 적는다. 라틴 문자는 카드처럼 대문자다.
+    pub fn status_label(&self, now_ms: u64) -> String {
+        match self.label_part(now_ms) {
             LabelPart::AwaitingInput => t("workflow.phase.awaiting_input").to_string(),
+            LabelPart::DeadlinePassed => t("workflow.phase.deadline_passed").to_uppercase(),
+            LabelPart::JobNotStarted => t("workflow.status.job_not_started").to_uppercase(),
             LabelPart::Postprocessing(run) => format!(
                 "{}{}",
                 t("workflow.phase.postprocessing"),
@@ -310,9 +340,11 @@ impl WorkflowNodeData {
 
     /// 호버 첫 줄의 상태 라벨. `status_label` 과 같은 경우를 고르되 시안 `nodeTitle` 처럼
     /// 문장형 문구(`workflow.tooltip.*`)를 쓴다.
-    pub fn tooltip_label(&self) -> String {
-        match self.label_part() {
+    pub fn tooltip_label(&self, now_ms: u64) -> String {
+        match self.label_part(now_ms) {
             LabelPart::AwaitingInput => t("workflow.tooltip.awaiting_input").to_string(),
+            LabelPart::DeadlinePassed => t("workflow.tooltip.deadline_passed").to_string(),
+            LabelPart::JobNotStarted => t("workflow.tooltip.job_not_started").to_string(),
             LabelPart::Postprocessing(run) => format!(
                 "{}{}",
                 t("workflow.tooltip.postprocessing"),
@@ -328,7 +360,14 @@ impl WorkflowNodeData {
         }
     }
 
-    fn label_part(&self) -> LabelPart {
+    fn label_part(&self, now_ms: u64) -> LabelPart {
+        if let Some(wait) = &self.wait {
+            return if wait.deadline_passed(now_ms) {
+                LabelPart::DeadlinePassed
+            } else {
+                LabelPart::AwaitingInput
+            };
+        }
         match (&self.phase, self.status, &self.skip) {
             (Some(NodePhase::AwaitingInput { .. }), _, _) => LabelPart::AwaitingInput,
             (Some(NodePhase::Postprocessing { run }), _, _) => LabelPart::Postprocessing(*run),
@@ -336,47 +375,107 @@ impl WorkflowNodeData {
             (None, WorkflowStatus::Skipped, Some(NodeSkip::BranchNotSelected)) => {
                 LabelPart::NotSelected
             }
+            (None, WorkflowStatus::Skipped, Some(NodeSkip::JobNotStarted)) => {
+                LabelPart::JobNotStarted
+            }
             (None, status, _) => LabelPart::Status(status),
         }
     }
 
     /// 카드의 상태 기호. 입력 대기는 `!` 다.
     pub fn glyph(&self) -> &'static str {
-        match self.phase {
-            Some(NodePhase::AwaitingInput { .. }) => "!",
-            _ => self.status.glyph(),
+        if self.needs_input() {
+            "!"
+        } else {
+            self.status.glyph()
         }
     }
 
-    /// 입력 대기라면 그 세션 `(provider, surface_id, since)`.
+    /// provider 입력 대기라면 그 세션 `(provider, surface_id, since)`.
     pub fn awaiting(&self) -> Option<(&str, u32, u64)> {
         self.phase.as_ref().and_then(NodePhase::awaiting)
     }
 
-    /// 호버 문구 — `이름 — 라벨` 다음에 건너뜀·알 수 없음·입력 대기의 이유 줄.
+    /// 사람의 답을 기다린다(출처 무관). 카드가 입력 대기 색을 쓴다.
+    pub fn needs_input(&self) -> bool {
+        self.wait.is_some() || self.awaiting().is_some()
+    }
+
+    /// 기다리기 시작한 시각. 입력 대기의 경과 시간은 기다린 시간이다.
+    pub fn input_since(&self) -> Option<u64> {
+        self.wait
+            .as_ref()
+            .map(|w| w.since)
+            .or_else(|| self.awaiting().map(|(_, _, since)| since))
+    }
+
+    /// 호버 문구 — `이름 — 라벨` 다음에 건너뜀·job 대기·알 수 없음·입력 대기·닫힌 대기의 이유 줄.
     pub fn hover_text(&self, now_ms: u64) -> String {
-        let mut lines = vec![format!("{} \u{2014} {}", self.name, self.tooltip_label())];
-        if let Some((provider, _, since)) = self.awaiting() {
-            lines.push(t_fmt2(
-                "workflow.why.awaiting",
-                provider,
-                &format_duration_ms(now_ms.saturating_sub(since)),
-            ));
-        } else if self.status == WorkflowStatus::Skipped
+        let mut lines = vec![format!(
+            "{} \u{2014} {}",
+            self.name,
+            self.tooltip_label(now_ms)
+        )];
+        let why = |text: &str| t_fmt("workflow.why.lead", text);
+        let job_name = self.job.as_ref().map_or("", |j| j.name.as_str());
+        if self.status == WorkflowStatus::Skipped
             && let Some(skip) = &self.skip
         {
-            let why = match skip {
-                NodeSkip::BranchNotSelected => t("workflow.why.not_selected"),
-                NodeSkip::UpstreamUnavailable => t("workflow.why.upstream_failed"),
-            };
-            lines.push(t_fmt("workflow.why.lead", why));
-        } else if self.status == WorkflowStatus::Unknown
+            lines.push(why(&match skip {
+                NodeSkip::BranchNotSelected => t("workflow.why.not_selected").to_string(),
+                NodeSkip::UpstreamUnavailable => t("workflow.why.upstream_failed").to_string(),
+                NodeSkip::JobNotStarted => t_fmt("workflow.why.job_not_started", job_name),
+            }));
+        }
+        if self.waits_for_its_job() {
+            lines.push(why(&t_fmt("workflow.why.job_pending", job_name)));
+        }
+        if self.status == WorkflowStatus::Unknown
             && let Some(reason) = &self.unknown_reason
         {
-            lines.push(t_fmt("workflow.why.lead", reason));
+            lines.push(why(reason));
             lines.push(t("workflow.why.retry_or_cancel").to_string());
         }
+        if let Some(line) = self.wait_why(now_ms) {
+            lines.push(line);
+        }
+        if let Some(closed) = self.wait_closed {
+            lines.push(why(closed.text()));
+        }
         lines.join("\n")
+    }
+
+    /// 아직 열리지 않은 job 의 task 다. 저장은 됐지만 job 이 열려야 쓸 수 있다.
+    pub fn waits_for_its_job(&self) -> bool {
+        self.status == WorkflowStatus::Waiting
+            && self
+                .job
+                .as_ref()
+                .is_some_and(|j| j.status == JobStatus::Pending)
+    }
+
+    /// 입력 대기의 이유 줄. 출처마다 있는 것만 적는다.
+    fn wait_why(&self, now_ms: u64) -> Option<String> {
+        let waited = |since: u64| format_duration_ms(now_ms.saturating_sub(since));
+        let Some(wait) = &self.wait else {
+            let (provider, _, since) = self.awaiting()?;
+            return Some(t_fmt2("workflow.why.awaiting", provider, &waited(since)));
+        };
+        if let Some(deadline) = wait.deadline_ms.filter(|_| wait.deadline_passed(now_ms)) {
+            return Some(t_fmt(
+                "workflow.why.deadline_passed",
+                &format_clock(deadline),
+            ));
+        }
+        Some(match &wait.from {
+            WaitFrom::Node => t_fmt("workflow.why.input_node", &waited(wait.since)),
+            WaitFrom::DeclaredAgent { provider, .. } => t_fmt2(
+                "workflow.why.input_declared_agent",
+                provider,
+                &waited(wait.since),
+            ),
+            WaitFrom::DeclaredRun => t_fmt("workflow.why.input_declared_run", &waited(wait.since)),
+        })
     }
 }
 
@@ -402,6 +501,8 @@ pub struct WorkflowGraphData {
     pub cycle: Option<Vec<String>>,
     /// terminal 상태 개수 / 전체 — 헤더의 `7/12` 표시.
     pub done: usize,
+    /// 실행(`kind: run`)의 job 층. 그 밖의 workflow 와 job 층을 받지 못한 실행은 없다.
+    pub run: Option<RunData>,
 }
 
 impl WorkflowGraphData {
@@ -451,6 +552,14 @@ impl tasty_ui_widgets::GraphData for WorkflowGraphData {
     fn edges(&self) -> &[WorkflowEdgeData] {
         &self.edges
     }
+
+    fn run_shape(&self) -> Option<&tasty_dag_layout::RunShape> {
+        self.run.as_ref().map(|run| &run.shape)
+    }
+
+    fn frame_keys(&self) -> &[String] {
+        self.run.as_ref().map_or(&[], |run| &run.keys)
+    }
 }
 
 /// 헤더 드롭다운 한 줄.
@@ -493,8 +602,12 @@ pub struct WorkflowData {
     pub target_missing: bool,
 }
 
-/// 해당 workflow에 속하는 task만 받아 화면 데이터로 바꾼다.
-pub fn build_graph(summary: &WorkflowSummary, tasks: &[Task]) -> WorkflowGraphData {
+/// 해당 workflow에 속하는 task만 받아 화면 데이터로 바꾼다. `run` 은 그 workflow 가 실행일 때의 job 층이다.
+pub fn build_graph(
+    summary: &WorkflowSummary,
+    tasks: &[Task],
+    run: Option<&tasty_agent::task::RunView>,
+) -> WorkflowGraphData {
     let index: std::collections::HashMap<&str, usize> = tasks
         .iter()
         .enumerate()
@@ -518,7 +631,7 @@ pub fn build_graph(summary: &WorkflowSummary, tasks: &[Task]) -> WorkflowGraphDa
         incoming[to].push((from, relation));
     }
 
-    let nodes: Vec<WorkflowNodeData> = tasks
+    let mut nodes: Vec<WorkflowNodeData> = tasks
         .iter()
         .zip(incoming)
         .map(|(t, incoming)| WorkflowNodeData {
@@ -544,10 +657,14 @@ pub fn build_graph(summary: &WorkflowSummary, tasks: &[Task]) -> WorkflowGraphDa
                 TaskState::Unknown { reason } => reason.clone(),
                 _ => None,
             },
+            job: None,
+            wait: InputWaitData::from_task(t),
+            wait_closed: WaitClosedWhy::from_task(t),
         })
         .collect();
 
     let done = nodes.iter().filter(|n| n.status.is_terminal()).count();
+    let run = run.map(|view| run_data(view, tasks, &mut nodes));
 
     WorkflowGraphData {
         id: summary.id.clone(),
@@ -556,7 +673,40 @@ pub fn build_graph(summary: &WorkflowSummary, tasks: &[Task]) -> WorkflowGraphDa
         edges,
         cycle: None, // 호출자가 사이클 검출 결과로 채운다
         done,
+        run,
     }
+}
+
+/// job 층을 만들고 노드마다 소속 job 을 적는다.
+fn run_data(
+    view: &tasty_agent::task::RunView,
+    tasks: &[Task],
+    nodes: &mut [WorkflowNodeData],
+) -> RunData {
+    let ids: Vec<&str> = tasks.iter().map(|t| t.id.as_str()).collect();
+    let finals: Vec<bool> = nodes.iter().map(|n| n.status.is_terminal()).collect();
+    let from_job: Vec<Vec<&str>> = tasks
+        .iter()
+        .map(|t| {
+            t.contract
+                .iter()
+                .flat_map(|c| c.bindings.values())
+                .filter_map(|b| b.job_source())
+                .map(|s| s.from_job.as_str())
+                .collect()
+        })
+        .collect();
+    let run = RunData::build(view, &ids, &finals, &from_job);
+    for (index, (job, shape)) in run.jobs.iter().zip(&run.shape.jobs).enumerate() {
+        for &n in &shape.nodes {
+            nodes[n].job = Some(NodeJob {
+                index,
+                name: job.id.clone(),
+                status: job.status,
+            });
+        }
+    }
+    run
 }
 
 /// 상세 패널이 보여줄 명령 문자열. dot 렌더의 라벨과 달리 사람이 읽는 형태다.
@@ -572,7 +722,8 @@ fn command_text(task: &Task) -> String {
             format!("barrier: {}", task.barrier_name().unwrap_or("-"))
         }
         TaskCommand::Agent { provider, .. } => format!("agent: {provider}"),
-        TaskCommand::HumanInput { prompt, .. } => format!("input: {prompt}"),
+        // 기다리는 내용은 상세의 질문 자리에 보인다.
+        TaskCommand::HumanInput { .. } => String::new(),
     }
 }
 
@@ -659,7 +810,7 @@ pub fn format_duration_ms(ms: u64) -> String {
 /// `waiting`/`ready` 는 표시하지 않는다.
 pub fn node_duration(node: &WorkflowNodeData, now_ms: u64) -> Option<String> {
     // 입력 대기의 경과 시간은 기다린 시간이다.
-    if let Some((_, _, since)) = node.awaiting() {
+    if let Some(since) = node.input_since() {
         return Some(format_duration_ms(now_ms.saturating_sub(since)));
     }
     let started = node.started_at?;
@@ -792,6 +943,7 @@ mod tests {
             WorkflowRelation::Reduce,
             WorkflowRelation::Binding,
             WorkflowRelation::Transition,
+            WorkflowRelation::FromJob,
         ] {
             let slug = match rel {
                 WorkflowRelation::DependsOn => None,
@@ -799,6 +951,7 @@ mod tests {
                 WorkflowRelation::Reduce => Some("reduce"),
                 WorkflowRelation::Binding => Some("binding"),
                 WorkflowRelation::Transition => Some("transition"),
+                WorkflowRelation::FromJob => Some("from-job"),
             };
             match slug {
                 Some(slug) => {
@@ -811,8 +964,6 @@ mod tests {
                 None => assert_eq!(rel.dash(), None, "{rel:?} is drawn solid"),
             }
         }
-        // 관계 미구현 토큰. workflow job 선을 그리는 lane이 관계를 더할 때 이 목록에서 뺀다.
-        seen.extend(["from-job"].map(String::from));
         seen.sort();
         assert_eq!(tokens.into_keys().collect::<Vec<_>>(), seen);
     }
@@ -853,7 +1004,7 @@ mod tests {
             source_state: "failed".into(),
         });
 
-        let g = build_graph(&summary(), &[review, ship, fix, notify]);
+        let g = build_graph(&summary(), &[review, ship, fix, notify], None);
         let edges: Vec<(usize, usize, WorkflowRelation, Option<EdgeSelection>)> = g
             .edges
             .iter()
@@ -877,7 +1028,7 @@ mod tests {
                 (0, 1, WorkflowRelation::Binding, None),
             ]
         );
-        assert_eq!(g.nodes[2].status_label(), "NOT SELECTED");
+        assert_eq!(g.nodes[2].status_label(0), "NOT SELECTED");
         let name = |i: usize| g.nodes[i].name.clone();
         assert_eq!(
             g.nodes[2].hover_text(0),
@@ -886,7 +1037,7 @@ mod tests {
                 name(2)
             )
         );
-        assert_eq!(g.nodes[3].status_label(), "SKIPPED");
+        assert_eq!(g.nodes[3].status_label(0), "SKIPPED");
         assert_eq!(
             g.nodes[3].hover_text(0),
             format!(
@@ -946,12 +1097,12 @@ mod tests {
             "plain",
             json!({ "id": "a#1", "number": 1, "started_at": 1_000 }),
         );
-        let g = build_graph(&summary(), &[awaiting, post, retry, plain]);
+        let g = build_graph(&summary(), &[awaiting, post, retry, plain], None);
         let n = |id: &str| g.nodes.iter().find(|n| n.id == id).unwrap();
 
         assert_eq!(n("review").awaiting(), Some(("claude", 7, 5_000)));
         assert_eq!(n("review").glyph(), "!");
-        assert_eq!(n("review").status_label(), "NEEDS INPUT");
+        assert_eq!(n("review").status_label(0), "NEEDS INPUT");
         assert_eq!(
             node_duration(n("review"), 65_000).as_deref(),
             Some(format_duration_ms(60_000).as_str()),
@@ -964,17 +1115,17 @@ mod tests {
                 format_duration_ms(60_000)
             )
         );
-        assert_eq!(n("post").status_label(), "POSTPROCESS · RUN 1");
-        assert_eq!(n("retry").status_label(), "RETRY WAIT · RUN 2");
+        assert_eq!(n("post").status_label(0), "POSTPROCESS · RUN 1");
+        assert_eq!(n("retry").status_label(0), "RETRY WAIT · RUN 2");
         assert_eq!(
-            n("post").tooltip_label(),
+            n("post").tooltip_label(0),
             "Postprocess · run 1",
             "호버는 갤러리·시안 nodeTitle 처럼 문장형이다"
         );
-        assert_eq!(n("retry").tooltip_label(), "Retry wait · run 2");
+        assert_eq!(n("retry").tooltip_label(0), "Retry wait · run 2");
         assert_eq!(n("retry").glyph(), WorkflowStatus::Running.glyph());
         assert_eq!(n("plain").phase, None, "executing 은 일반 실행 중이다");
-        assert_eq!(n("plain").status_label(), "RUNNING");
+        assert_eq!(n("plain").status_label(0), "RUNNING");
     }
 
     /// 알 수 없음의 이유는 호버에 이유 줄과 재시도·취소 안내로 실린다.
@@ -989,6 +1140,7 @@ mod tests {
         let g = build_graph(
             &summary(),
             &[lost, task("bare", TaskState::Unknown { reason: None })],
+            None,
         );
         assert_eq!(
             g.nodes[0].unknown_reason.as_deref(),
@@ -1052,7 +1204,11 @@ mod tests {
             source: "a".into(),
             source_state: "failed".into(),
         });
-        let graph = build_graph(&summary(), &[task("a", TaskState::Succeeded), fix, notify]);
+        let graph = build_graph(
+            &summary(),
+            &[task("a", TaskState::Succeeded), fix, notify],
+            None,
+        );
         assert_eq!(graph.skip_counts(), (2, 1));
     }
 }

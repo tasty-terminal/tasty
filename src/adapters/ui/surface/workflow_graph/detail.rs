@@ -7,15 +7,20 @@ use tasty_ui_widgets::{
 };
 
 use super::model::{
-    WorkflowGraphData, WorkflowNodeData, WorkflowStatus, format_clock, format_duration_ms,
-    kind_label, node_duration,
+    NodeSkip, WorkflowGraphData, WorkflowNodeData, WorkflowRelation, WorkflowStatus, format_clock,
+    format_duration_ms, job_key, kind_label, node_duration,
 };
 use super::node::{node_colors, status_colors};
 use crate::i18n::{t, t_fmt, t_fmt2};
 
+mod input;
+mod job;
+
+pub use job::draw_job_detail;
+
 /// 상세 패널에서 나온 사용자 조작.
 pub enum DetailAction {
-    /// 의존성 행을 눌러 그 노드로 선택을 옮긴다.
+    /// 의존성 행을 눌러 그 노드나 job 으로 선택을 옮긴다.
     Select(String),
     /// 닫기 — 선택을 풀어 패널 자체를 접는다.
     Close,
@@ -36,13 +41,25 @@ pub fn draw_detail(
             .then_some(DetailAction::Close);
 
     drawer_body(ui, theme, |ui| {
-        status_header(ui, theme, node);
+        status_header(ui, theme, node, now_ms);
         vspace(ui, theme.spacing_sm);
+        job_note(ui, theme, node);
         if let Some(surface) = awaiting_notice(ui, theme, node, now_ms) {
             action = Some(DetailAction::OpenSession(surface));
         }
+        if let Some(surface) = input::input_wait_block(ui, theme, node, now_ms) {
+            action = Some(DetailAction::OpenSession(surface));
+        }
+        if let Some(closed) = node.wait_closed {
+            section(ui, theme, t("workflow.detail.wait_closed"));
+            note(ui, theme, closed.text());
+            vspace(ui, theme.spacing_sm);
+        }
         unknown_reason(ui, theme, node);
 
+        if let Some(job) = &node.job {
+            row(ui, theme, t("workflow.detail.job"), &job.name);
+        }
         row(
             ui,
             theme,
@@ -65,17 +82,21 @@ pub fn draw_detail(
         }
         drawer_mono_row(ui, theme, t("workflow.detail.task_id"), &node.id);
 
-        vspace(ui, theme.spacing_sm);
-        drawer_text_block(
-            ui,
-            theme,
-            t("workflow.detail.command"),
-            &node.command_text,
-            theme.workflow_detail_out_max_height(),
-            None,
-        );
+        // human_input task 는 프로세스도 세션도 없어 명령과 출력 블록이 없다.
+        if node.command_kind != "human_input" {
+            vspace(ui, theme.spacing_sm);
+            drawer_text_block(
+                ui,
+                theme,
+                t("workflow.detail.command"),
+                &node.command_text,
+                theme.workflow_detail_out_max_height(),
+                None,
+            );
+        }
 
-        if !node.incoming.is_empty() {
+        let from_jobs = from_job_sources(graph, node);
+        if !node.incoming.is_empty() || !from_jobs.is_empty() {
             vspace(ui, theme.spacing_sm);
             section(
                 ui,
@@ -83,9 +104,21 @@ pub fn draw_detail(
                 &format!(
                     "{label} \u{b7} {count}",
                     label = t("workflow.detail.dependencies"),
-                    count = node.incoming.len()
+                    count = node.incoming.len() + from_jobs.len()
                 ),
             );
+            for job in from_jobs {
+                let (_, _, label_fg) = status_colors(theme, job.status.tone());
+                if jump_row(
+                    ui,
+                    theme,
+                    (job.status.glyph(), label_fg),
+                    &job.id,
+                    WorkflowRelation::FromJob.label(),
+                ) {
+                    action = Some(DetailAction::Select(job_key(&job.id)));
+                }
+            }
             for (idx, rel) in &node.incoming {
                 let Some(dep) = graph.nodes.get(*idx) else {
                     continue;
@@ -123,8 +156,88 @@ pub fn draw_detail(
     action
 }
 
+/// 이 task 의 입력으로 결과를 주는 job 들.
+fn from_job_sources<'a>(
+    graph: &'a WorkflowGraphData,
+    node: &WorkflowNodeData,
+) -> Vec<&'a super::model::JobData> {
+    let Some(run) = &graph.run else {
+        return Vec::new();
+    };
+    let Some(index) = graph.nodes.iter().position(|n| n.id == node.id) else {
+        return Vec::new();
+    };
+    run.shape
+        .from_job
+        .iter()
+        .filter(|(_, to)| *to == index)
+        .filter_map(|(job, _)| run.jobs.get(*job))
+        .collect()
+}
+
+/// 아직 열리지 않은 job 의 task, job 이 시작하지 않아 건너뛴 task 의 한 줄 안내.
+fn job_note(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
+    let Some(job) = &node.job else {
+        return;
+    };
+    let text = if node.waits_for_its_job() {
+        t_fmt("workflow.detail.job_pending_note", &job.name)
+    } else if node.status == WorkflowStatus::Skipped && node.skip == Some(NodeSkip::JobNotStarted) {
+        t_fmt("workflow.detail.job_not_started_note", &job.name)
+    } else {
+        return;
+    };
+    note(ui, theme, &text);
+    vspace(ui, theme.spacing_sm);
+}
+
+/// 상세 안의 설명 한 문단. 폭에 맞춰 줄을 바꾼다.
+fn note(ui: &mut egui::Ui, theme: &Theme, text: &str) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .size(theme.font_size_caption.value())
+                .color(theme.text_secondary().to_egui()),
+        )
+        .wrap(),
+    );
+}
+
+/// 선택을 옮기는 한 줄: 기호 + 이름 + 오른쪽 꼬리말. 눌리면 `true`.
+fn jump_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    glyph: (&str, tasty_type_appearance::color::HexColor),
+    name: &str,
+    tail: &str,
+) -> bool {
+    let resp = ui
+        .horizontal(|ui| {
+            let r = ui.add(
+                egui::Label::new(
+                    egui::RichText::new(format!("{}  {name}", glyph.0))
+                        .size(theme.font_size_caption.value())
+                        .color(glyph.1.to_egui()),
+                )
+                .sense(egui::Sense::click()),
+            );
+            ui.label(
+                egui::RichText::new(tail)
+                    .size(theme.font_size_micro.value())
+                    .color(theme.text_muted().to_egui()),
+            );
+            r
+        })
+        .inner;
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.on_hover_text(t_fmt("workflow.detail.jump_hint", name))
+        .clicked()
+}
+
 /// 이름·상태·종류·ID와 닫기 버튼.
-fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
+fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData, now_ms: u64) {
     let (bar, _, label_fg) = node_colors(theme, node);
     ui.horizontal(|ui| {
         ui.label(
@@ -134,7 +247,7 @@ fn status_header(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
                 .color(bar.to_egui()),
         );
         ui.label(
-            egui::RichText::new(node.status_label())
+            egui::RichText::new(node.status_label(now_ms))
                 .size(theme.font_size_caption.value())
                 .color(label_fg.to_egui()),
         );
@@ -221,30 +334,7 @@ fn unknown_reason(ui: &mut egui::Ui, theme: &Theme, node: &WorkflowNodeData) {
 /// 의존성 한 줄. 눌리면 `true`.
 fn dependency_row(ui: &mut egui::Ui, theme: &Theme, dep: &WorkflowNodeData, rel: &str) -> bool {
     let (bar, _, _) = status_colors(theme, dep.status);
-    let resp = ui
-        .horizontal(|ui| {
-            let label = format!("{}  {}", dep.status.glyph(), dep.name);
-            let r = ui.add(
-                egui::Label::new(
-                    egui::RichText::new(label)
-                        .size(theme.font_size_caption.value())
-                        .color(bar.to_egui()),
-                )
-                .sense(egui::Sense::click()),
-            );
-            ui.label(
-                egui::RichText::new(rel)
-                    .size(theme.font_size_micro.value())
-                    .color(theme.text_muted().to_egui()),
-            );
-            r
-        })
-        .inner;
-    if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-    resp.on_hover_text(t_fmt("workflow.detail.jump_hint", &dep.name))
-        .clicked()
+    jump_row(ui, theme, (dep.status.glyph(), bar), &dep.name, rel)
 }
 
 fn on_failure_label(kind: &str) -> String {

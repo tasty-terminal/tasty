@@ -54,6 +54,7 @@ src/catalog/components/explorer_context_menu.rs	Paste	explorer.context_menu.past
 src/catalog/components/explorer_context_menu.rs	Paste (into)	explorer.context_menu.paste_into
 src/catalog/components/explorer_context_menu.rs	Rename	context_menu.rename_title,explorer.context_menu.rename,explorer.popup.rename.rename,explorer.popup.rename.title,preset.toolbar.rename
 src/catalog/components/explorer_context_menu.rs	copy	explorer.remote.op_copy
+src/catalog/components/explorer_file_info.rs	open	workflow.run_state.open
 src/catalog/components/explorer_file_info.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/explorer_jobs.rs	Archive	explorer.kind.archive
 src/catalog/components/explorer_jobs/remote.rs	{}	remote.size_sync.names
@@ -128,6 +129,7 @@ src/catalog/components/file_picker.rs	Open	button.open,explorer.props.open,file_
 src/catalog/components/file_picker.rs	Permission denied	explorer.state.no_permission,filepicker.error_perm.title
 src/catalog/components/file_picker.rs	Retry	explorer.properties.retry,explorer.state.read_error_retry,filepicker.error_perm.retry,remote.size_sync.retry,remote_attach.retry,transfer.error.retry
 src/catalog/components/file_picker.rs	disabled	settings.file_handler.common.disabled
+src/catalog/components/file_picker.rs	open	workflow.run_state.open
 src/catalog/components/file_picker.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/file_picker/footer.rs	, 	explorer.properties.list_separator
 src/catalog/components/file_picker/footer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
@@ -182,6 +184,7 @@ src/catalog/components/kb_import_export/open_values.rs	Read with warnings	settin
 src/catalog/components/kb_import_export/open_values.rs	Try again	remote_attach.try_again,settings.keybindings.ie_export_retry
 src/catalog/components/kb_import_export/remaining_values.rs	Read with warnings	settings.keybindings.ie_notices_title
 src/catalog/components/kb_import_export/remaining_values.rs	Try again	remote_attach.try_again,settings.keybindings.ie_export_retry
+src/catalog/components/kb_plugins.rs	open	workflow.run_state.open
 src/catalog/components/key_recorder.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
 src/catalog/components/key_recorder.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/markdown_open.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
@@ -299,7 +302,7 @@ src/catalog/components/preset_view.rs	Edit	explorer.props.perm.edit,preset.toolb
 src/catalog/components/preset_view.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
 src/catalog/components/preset_view.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
 src/catalog/components/preset_view.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
-src/catalog/components/preset_view.rs	run	command_palette.hint_run
+src/catalog/components/preset_view.rs	run	command_palette.hint_run,workflow_list.kind.run
 src/catalog/components/preset_view.rs	{} presets	preset.header.count
 src/catalog/components/prim_autocomplete.rs	No matching path	explorer.address.empty
 src/catalog/components/prim_button.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
@@ -320,7 +323,7 @@ src/catalog/components/prim_chips.rs	default	file_handler.picker.default_tag
 src/catalog/components/prim_chips.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/prim_chips.rs	plugin	file_handler.picker.origin_plugin
 src/catalog/components/prim_drilldown.rs	Action	settings.file_handler.handlers.field_action_kind,settings.keybindings.preset_col_action
-src/catalog/components/prim_drilldown.rs	Active	settings.keybindings.preset_active_tag
+src/catalog/components/prim_drilldown.rs	Active	settings.keybindings.preset_active_tag,workflow.job_status.active,workflow.job_tooltip.active
 src/catalog/components/prim_drilldown.rs	Applied	settings.keybindings.preset_applied_button
 src/catalog/components/prim_drilldown.rs	Apply	explorer.props.perm.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
 src/catalog/components/prim_drilldown.rs	Back	explorer.nav.back,html_address.back,settings.keybindings.preset_back,tutorial.btn_back
@@ -354,16 +357,16 @@ src/catalog/components/prim_layout_shell.rs	Misc	settings.tab.misc
 src/catalog/components/prim_layout_shell.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/components/prim_layout_shell.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
 src/catalog/components/prim_layout_shell.rs	Theme	settings.appearance.subtab.theme
-src/catalog/components/prim_listctrl.rs	Active	settings.keybindings.preset_active_tag
+src/catalog/components/prim_listctrl.rs	Active	settings.keybindings.preset_active_tag,workflow.job_status.active,workflow.job_tooltip.active
 src/catalog/components/prim_listctrl.rs	Custom	settings.keybindings.plugins.mode_custom,settings.keybindings.quick_switch_individual_label,tutorial.track_custom,workflow.kind.custom
 src/catalog/components/prim_listctrl.rs	Default	settings.appearance.colors.default
 src/catalog/components/prim_listctrl.rs	Imported	settings.keybindings.ie_col_imported
 src/catalog/components/prim_listctrl.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/prim_listctrl.rs	edited	settings.file_handler.hook_handlers.edited
-src/catalog/components/prim_multiselect.rs	Cancelled	workflow.tooltip.cancelled
+src/catalog/components/prim_multiselect.rs	Cancelled	workflow.job_status.cancelled,workflow.job_tooltip.cancelled,workflow.tooltip.cancelled
 src/catalog/components/prim_multiselect.rs	Done	preset.toolbar.done,tutorial.btn_done
 src/catalog/components/prim_multiselect.rs	Duration	workflow.detail.duration
-src/catalog/components/prim_multiselect.rs	Failed	workflow.tooltip.failed
+src/catalog/components/prim_multiselect.rs	Failed	workflow.job_status.failed,workflow.job_tooltip.failed,workflow.tooltip.failed
 src/catalog/components/prim_multiselect.rs	Name	explorer.column.name,filepicker.column.name,remote_tool.field_name
 src/catalog/components/prim_multiselect.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
 src/catalog/components/prim_multiselect.rs	Ready	workflow.tooltip.ready
@@ -385,6 +388,7 @@ src/catalog/components/prim_searchable_select.rs	Ready	workflow.tooltip.ready
 src/catalog/components/prim_searchable_select.rs	Running	plugins.running,workflow.tooltip.running
 src/catalog/components/prim_searchable_select.rs	Select	terminal_context_menu.link_select
 src/catalog/components/prim_searchable_select.rs	Waiting	workflow.tooltip.waiting
+src/catalog/components/prim_searchable_select.rs	closed	workflow.run_state.closed
 src/catalog/components/prim_searchable_select.rs	{} selected	explorer.status.selected
 src/catalog/components/prim_spinner.rs	Collecting…	port_scanner.loading
 src/catalog/components/prim_tab.rs	close	command_palette.hint_close
@@ -477,6 +481,7 @@ src/catalog/components/remote_row_menu.rs	Close remote workspace…	remote.row.m
 src/catalog/components/remote_row_menu.rs	Disconnect	remote.row.menu.disconnect
 src/catalog/components/remote_row_menu.rs	Force detach	attach.force_detach
 src/catalog/components/remote_row_menu.rs	Workspaces	settings.bars.widget_workspaces
+src/catalog/components/remote_row_menu.rs	connected	workflow_list.kind.connected
 src/catalog/components/remote_row_menu.rs	connecting	remote.row.state.connecting
 src/catalog/components/remote_row_menu.rs	disconnected	status_bar.remote_disconnected
 src/catalog/components/remote_row_menu.rs	reconnecting	status_bar.remote_reconnecting
@@ -489,6 +494,7 @@ src/catalog/components/script_manager.rs	Auto-run:	settings.scripts.autorun_labe
 src/catalog/components/script_manager.rs	Scripts	settings.misc.scripts
 src/catalog/components/script_manager.rs	Unbound	settings.scripts.unbound
 src/catalog/components/script_manager.rs	changed	script.confirm.changed_tag,settings.scripts.changed_badge
+src/catalog/components/script_manager.rs	open	workflow.run_state.open
 src/catalog/components/segmented.rs	Edit	explorer.props.perm.edit,preset.toolbar.edit,remote_tool.edit,settings.file_handler.hook_handlers.seq_edit
 src/catalog/components/segmented.rs	Preview	settings.appearance.preview_heading,settings.toolbars.preview
 src/catalog/components/settings.rs	(not found)	settings.general.language_missing_suffix
@@ -598,6 +604,7 @@ src/catalog/components/sidebar_context_menu.rs	New category	workspace_category.n
 src/catalog/components/sidebar_context_menu.rs	Rename category	workspace_category.rename_category
 src/catalog/components/sidebar_context_menu.rs	Workspaces	settings.bars.widget_workspaces
 src/catalog/components/sidebar_running_count.rs	Workspaces	settings.bars.widget_workspaces
+src/catalog/components/status_bar_remote.rs	connected	workflow_list.kind.connected
 src/catalog/components/status_bar_theme_cell.rs	UI scale	settings.appearance.ui_scale_label
 src/catalog/components/switch_overlay.rs	WORKSPACES	sidebar.workspaces_heading
 src/catalog/components/switch_overlay.rs	Workspaces	settings.bars.widget_workspaces
@@ -622,20 +629,21 @@ src/catalog/components/transfer.rs	close	command_palette.hint_close
 src/catalog/components/transfer.rs	{} / {}	explorer.op.bytes
 src/catalog/components/window_tab_focus.rs	Add attach	remote_tool.attach_add
 src/catalog/components/window_tab_focus.rs	Add passkey	remote_tool.passkey_add
-src/catalog/components/workflow.rs	Cancelled	workflow.tooltip.cancelled
-src/catalog/components/workflow.rs	Failed	workflow.tooltip.failed
+src/catalog/components/workflow.rs	Cancelled	workflow.job_status.cancelled,workflow.job_tooltip.cancelled,workflow.tooltip.cancelled
+src/catalog/components/workflow.rs	Failed	workflow.job_status.failed,workflow.job_tooltip.failed,workflow.tooltip.failed
+src/catalog/components/workflow.rs	Human input	workflow.kind.human_input
 src/catalog/components/workflow.rs	Partially failed	workflow.tooltip.partially_failed
 src/catalog/components/workflow.rs	Ready	workflow.tooltip.ready
 src/catalog/components/workflow.rs	Running	plugins.running,workflow.tooltip.running
 src/catalog/components/workflow.rs	Skipped	explorer.result.skipped,workflow.tooltip.skipped
-src/catalog/components/workflow.rs	Succeeded	workflow.tooltip.succeeded
+src/catalog/components/workflow.rs	Succeeded	workflow.job_status.succeeded,workflow.job_tooltip.succeeded,workflow.tooltip.succeeded
 src/catalog/components/workflow.rs	Unknown	child_graph.state.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown,workflow.tooltip.unknown
 src/catalog/components/workflow.rs	Waiting	workflow.tooltip.waiting
 src/catalog/components/workflow.rs	binds input	workflow.rel.binding
 src/catalog/components/workflow.rs	depends on	workflow.rel.depends_on
 src/catalog/components/workflow.rs	fallback	workflow.rel.fallback
 src/catalog/components/workflow.rs	just now	file_handler.picker.when_just_now
-src/catalog/components/workflow.rs	run	command_palette.hint_run
+src/catalog/components/workflow.rs	run	command_palette.hint_run,workflow_list.kind.run
 src/catalog/components/workflow.rs	transition	workflow.rel.transition
 src/catalog/components/workflow.rs	unknown	remote_tool.filter_unknown
 src/catalog/components/workflow.rs	{}s	attach.pending.seconds,notification_panel.elapsed_seconds,workflow.duration.seconds
@@ -643,17 +651,67 @@ src/catalog/components/workflow/detail.rs	Command	workflow.detail.command
 src/catalog/components/workflow/detail.rs	Duration	workflow.detail.duration
 src/catalog/components/workflow/detail.rs	Error	workflow.detail.error
 src/catalog/components/workflow/detail.rs	Exit code	workflow.detail.exit_code
+src/catalog/components/workflow/detail.rs	Job	workflow.detail.job,workflow.job_detail.kind_tag
 src/catalog/components/workflow/detail.rs	Open session	workflow.detail.open_session
 src/catalog/components/workflow/detail.rs	Started	workflow.detail.started
 src/catalog/components/workflow/detail.rs	Task id	cli.help._root.agent.task-answer.arg.id.help,cli.help._root.agent.task-get.arg.id.help,workflow.detail.task_id
+src/catalog/components/workflow/detail.rs	Why the wait closed	workflow.detail.wait_closed
 src/catalog/components/workflow/detail.rs	Why unknown	workflow.detail.why_unknown
+src/catalog/components/workflow/detail.rs	job result	workflow.rel.from_job
 src/catalog/components/workflow/detail.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/workflow/edges.rs	fallback	workflow.rel.fallback
-src/catalog/components/workflow/node.rs	run	command_palette.hint_run
+src/catalog/components/workflow/input.rs	Answer with	workflow.input.answer_with
+src/catalog/components/workflow/input.rs	Apply	explorer.props.perm.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
+src/catalog/components/workflow/input.rs	Cancelled while waiting for an answer	workflow.input.closed.cancelled
+src/catalog/components/workflow/input.rs	Choices	workflow.input.choices
+src/catalog/components/workflow/input.rs	Copy answer command	workflow.input.copy_command
+src/catalog/components/workflow/input.rs	Deadline	workflow.input.deadline
+src/catalog/components/workflow/input.rs	No answer received before the deadline	workflow.input.closed.input_timeout
+src/catalog/components/workflow/input.rs	Open session	workflow.detail.open_session
+src/catalog/components/workflow/input.rs	Question	workflow.input.prompt
+src/catalog/components/workflow/input.rs	Skip	explorer.conflict.skip
+src/catalog/components/workflow/input.rs	Tasty restarted during the wait, so the session that requested the answer is unavailable	workflow.input.closed.host_restart
+src/catalog/components/workflow/input.rs	The answer deadline passed at {}	workflow.why.deadline_passed
+src/catalog/components/workflow/input.rs	The command requested an answer · {}	workflow.why.input_declared_run
+src/catalog/components/workflow/input.rs	The deadline passed at {}. Answers are no longer accepted. The wait closes when the runner resumes.	workflow.input.deadline_passed_notice
+src/catalog/components/workflow/input.rs	The {} session requested an answer · {}	workflow.why.input_declared_agent
+src/catalog/components/workflow/input.rs	Waiting for your answer · {}	workflow.why.input_node
+src/catalog/components/workflow/input.rs	closed	workflow.run_state.closed
+src/catalog/components/workflow/node.rs	run	command_palette.hint_run,workflow_list.kind.run
+src/catalog/components/workflow/phase.rs	Deadline passed	workflow.phase.deadline_passed,workflow.tooltip.deadline_passed
+src/catalog/components/workflow/phase.rs	Job not started	workflow.status.job_not_started,workflow.tooltip.job_not_started
 src/catalog/components/workflow/phase.rs	Needs input	child_graph.state.needs_input,workflow.tooltip.awaiting_input
 src/catalog/components/workflow/phase.rs	Not selected	workflow.tooltip.not_selected
-src/catalog/components/workflow/rows.rs	derived	workflow_list.derived
+src/catalog/components/workflow/phase.rs	Why: {}	workflow.why.lead
+src/catalog/components/workflow/rows.rs	connected	workflow_list.kind.connected
+src/catalog/components/workflow/rows.rs	keyed	workflow_list.kind.keyed
+src/catalog/components/workflow/rows.rs	run	command_palette.hint_run,workflow_list.kind.run
 src/catalog/components/workflow/rows.rs	{} · {}	workflow_list.row_meta
+src/catalog/components/workflow/run.rs	, 	explorer.properties.list_separator
+src/catalog/components/workflow/run.rs	Active	settings.keybindings.preset_active_tag,workflow.job_status.active,workflow.job_tooltip.active
+src/catalog/components/workflow/run.rs	All tasks have reached a final state. The runner stopped before determining this job's result. The result will be determined the next time the runner or Tasty starts.	workflow.job_detail.judgment_pending_notice
+src/catalog/components/workflow/run.rs	Cancelled	workflow.job_status.cancelled,workflow.job_tooltip.cancelled,workflow.tooltip.cancelled
+src/catalog/components/workflow/run.rs	Depends on	workflow.detail.dependencies,workflow.job_detail.needs
+src/catalog/components/workflow/run.rs	Failed	workflow.job_status.failed,workflow.job_tooltip.failed,workflow.tooltip.failed
+src/catalog/components/workflow/run.rs	Job	workflow.detail.job,workflow.job_detail.kind_tag
+src/catalog/components/workflow/run.rs	Job id	workflow.job_detail.job_id
+src/catalog/components/workflow/run.rs	No dependencies · starts with the run	workflow.job_detail.needs_none
+src/catalog/components/workflow/run.rs	Not started	tutorial.status_new,workflow.job_status.not_started,workflow.job_tooltip.not_started
+src/catalog/components/workflow/run.rs	Pending	workflow.job_status.pending,workflow.job_tooltip.pending
+src/catalog/components/workflow/run.rs	Start condition	workflow.job_detail.start_condition
+src/catalog/components/workflow/run.rs	Succeeded	workflow.job_status.succeeded,workflow.job_tooltip.succeeded,workflow.tooltip.succeeded
+src/catalog/components/workflow/run.rs	Tasks	workflow.job_detail.tasks
+src/catalog/components/workflow/run.rs	These prerequisite jobs finished without meeting the start condition, so this job and its tasks never started.	workflow.job_detail.not_started_body
+src/catalog/components/workflow/run.rs	This job stays active until all its tasks reach a final state, including those below.	workflow.job_detail.why_active_body
+src/catalog/components/workflow/run.rs	When all prerequisite jobs finish	workflow.job_detail.when.all_finished
+src/catalog/components/workflow/run.rs	When all prerequisite jobs succeed	workflow.job_detail.when.all_succeeded
+src/catalog/components/workflow/run.rs	Why not started	workflow.job_detail.why_not_started
+src/catalog/components/workflow/run.rs	Why still active	workflow.job_detail.why_active
+src/catalog/components/workflow/run.rs	binds input	workflow.rel.binding
+src/catalog/components/workflow/run.rs	closed	workflow.run_state.closed
+src/catalog/components/workflow/run.rs	depends on	workflow.rel.depends_on
+src/catalog/components/workflow/run.rs	job result	workflow.rel.from_job
+src/catalog/components/workflow/run.rs	open	workflow.run_state.open
 src/catalog/components/workflow/surface.rs	{} / {}	explorer.op.bytes
 src/catalog/components/workflow/window.rs	All statuses	workflow_list.status_all
 src/catalog/components/workflow/window.rs	Any status	workflow_list.status_any
@@ -692,9 +750,13 @@ src/catalog/layouts_bars_commands.rs	copy	explorer.remote.op_copy
 src/catalog/layouts_bars_commands_tests.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
 src/catalog/layouts_bars_commands_tests.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.tab.plugin,tutorial.step_sidebar_plugins_title
 src/catalog/layouts_bars_commands_tests.rs	Settings	button.settings,settings.window.title,tutorial.step_sidebar_settings_title
+src/catalog/layouts_bars_notify_tests.rs	open	workflow.run_state.open
 src/catalog/layouts_bars_tests.rs	99+	badge.overflow
+src/catalog/layouts_bars_widgets.rs	open	workflow.run_state.open
 src/catalog/layouts_bars_window.rs	default	file_handler.picker.default_tag
+src/catalog/layouts_bars_window_tests.rs	open	workflow.run_state.open
 src/catalog/layouts_remote_row.rs	close	command_palette.hint_close
+src/catalog/layouts_remote_row.rs	connected	workflow_list.kind.connected
 src/catalog/layouts_remote_row.rs	connecting	remote.row.state.connecting
 src/catalog/layouts_remote_row.rs	held	modifier_hint.held
 src/catalog/layouts_remote_row.rs	not connected	remote.row.state.not_connected

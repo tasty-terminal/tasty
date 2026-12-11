@@ -62,6 +62,9 @@ fn node(id: &str) -> WorkflowNodeData {
         skip: None,
         phase: None,
         unknown_reason: None,
+        job: None,
+        wait: None,
+        wait_closed: None,
     }
 }
 
@@ -89,6 +92,7 @@ fn detail_payload() -> PopupPayload {
             }],
             cycle: None,
             done: 2,
+            run: None,
         }),
         runner: RunnerBadgeData::default(),
         target_missing: false,

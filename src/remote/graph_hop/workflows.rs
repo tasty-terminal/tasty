@@ -227,6 +227,7 @@ fn workspace_in(
                     id: local_ws,
                     tasks,
                     workflows,
+                    runs: Vec::new(),
                     runner: data.runner,
                 })
             }));

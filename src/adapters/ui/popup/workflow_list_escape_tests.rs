@@ -299,6 +299,9 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         skip: None,
         phase: None,
         unknown_reason: None,
+        job: None,
+        wait: None,
+        wait_closed: None,
     };
     let data = WorkflowData {
         workspace_id: 1,
@@ -310,6 +313,7 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
             edges: Vec::new(),
             cycle: None,
             done: 0,
+            run: None,
         }),
         runner: RunnerBadgeData::default(),
         target_missing: false,

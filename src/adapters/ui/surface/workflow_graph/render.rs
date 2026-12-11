@@ -10,7 +10,7 @@ use tasty_ui_widgets::{
 
 use super::canvas::WorkflowPainter;
 use super::chrome::{self, ChromeAction, graph_chrome_labels};
-use super::detail::{DetailAction, draw_detail};
+use super::detail::{DetailAction, draw_detail, draw_job_detail};
 use super::view::{WorkflowGraphView, WorkflowTarget, layout_config};
 use crate::adapters::ui::surface::graph_source::GraphSource as _;
 
@@ -82,12 +82,12 @@ pub fn draw_workflow_graph(
         egui::vec2(cfg.node_size.0.value(), cfg.node_size.1.value()),
     );
 
+    // 선택은 노드이거나 job 틀이다. 둘 다 아니면(사라진 id) 상세를 열지 않는다.
     let selected = view
         .canvas
         .selected
-        .as_deref()
-        .and_then(|id| graph.index_of(id))
-        .and_then(|i| graph.nodes.get(i));
+        .clone()
+        .filter(|id| graph.index_of(id).is_some() || graph.frame_index_of(id).is_some());
 
     let labels = graph_chrome_labels();
     let painter = WorkflowPainter::new(graph, now);
@@ -104,11 +104,14 @@ pub fn draw_workflow_graph(
     let split = graph_with_drawer(
         ui,
         theme,
-        selected.map(|node| node.id.as_str()),
-        |ui, key| {
-            graph
-                .index_of(key)
-                .and_then(|i| draw_detail(ui, theme, graph, &graph.nodes[i], now))
+        selected.as_deref(),
+        |ui, key| match (graph.index_of(key), graph.frame_index_of(key), &graph.run) {
+            (Some(i), _, _) => draw_detail(ui, theme, graph, &graph.nodes[i], now),
+            (None, Some(j), Some(run)) => run
+                .jobs
+                .get(j)
+                .and_then(|job| draw_job_detail(ui, theme, graph, run, job)),
+            _ => None,
         },
         |ui, full_width| {
             draw_graph_canvas(

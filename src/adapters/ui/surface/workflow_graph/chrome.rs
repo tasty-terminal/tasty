@@ -151,20 +151,27 @@ fn identity_group(
     }
     if let Some(graph) = &data.current {
         hspace(ui, theme.spacing_sm);
-        let (skipped, not_selected) = graph.skip_counts();
+        // 실행은 task 가 아니라 job 을 세고 실행의 상태 값을 뒤에 적는다.
+        let count = match &graph.run {
+            Some(run) => run.header_count(),
+            None => {
+                let (skipped, not_selected) = graph.skip_counts();
+                format!(
+                    "{}{}",
+                    t_fmt2(
+                        "workflow.header.progress",
+                        &graph.done.to_string(),
+                        &graph.total().to_string(),
+                    ),
+                    super::model::skip_count_suffix(skipped, not_selected)
+                )
+            }
+        };
         ui.label(
-            egui::RichText::new(format!(
-                "{}{}",
-                t_fmt2(
-                    "workflow.header.progress",
-                    &graph.done.to_string(),
-                    &graph.total().to_string(),
-                ),
-                super::model::skip_count_suffix(skipped, not_selected)
-            ))
-            .family(tasty_ui_widgets::label_font_family())
-            .size(theme.font_size_caption.value())
-            .color(theme.workflow_header_count_fg().to_egui()),
+            egui::RichText::new(count)
+                .family(tasty_ui_widgets::label_font_family())
+                .size(theme.font_size_caption.value())
+                .color(theme.workflow_header_count_fg().to_egui()),
         );
     }
 }

@@ -136,7 +136,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             let map = GraphMinimap {
                 graph: &plot,
-                painter_impl: &SamplePainter,
+                painter_impl: &SamplePainter { run: None },
                 layout: &layout,
                 node_size: node_size(theme),
             };

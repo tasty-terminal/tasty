@@ -2616,10 +2616,13 @@ refresh = "Refresh now"
 no_workflow = "No workflow"
 entry = "{} ({} tasks)"
 entry_one = "{} ({} task)"
+# 자리표시자는 종결한 job 수와 전체 job 수다.
+job_progress = "{} / {} jobs done"
 
 [workflow.count]
 skipped = "{} skipped"
 not_selected = "({} not selected)"
+not_started = "{} not started"
 
 [workflow.runner]
 running = "Runner · {} running · {} ready"
@@ -2668,6 +2671,7 @@ skipped = "SKIPPED"
 not_selected = "NOT SELECTED"
 unknown = "UNKNOWN"
 partially_failed = "PARTIALLY FAILED"
+job_not_started = "Job not started"
 
 [workflow.rel]
 depends_on = "depends on"
@@ -2675,6 +2679,7 @@ fallback = "fallback"
 reduce = "reduce input"
 binding = "binds input"
 transition = "transition"
+from_job = "job result"
 
 [workflow.kind]
 run = "Run"
@@ -2682,6 +2687,7 @@ custom = "Custom"
 reduce = "Reduce"
 wait_barrier = "Wait barrier"
 agent = "Agent"
+human_input = "Human input"
 
 [workflow.phase]
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
@@ -2689,6 +2695,7 @@ awaiting_input = "NEEDS INPUT"
 postprocessing = "POSTPROCESS"
 retry_wait = "RETRY WAIT"
 run = " · RUN {}"
+deadline_passed = "Deadline passed"
 
 [workflow.tooltip]
 # 노드 호버 첫 줄의 상태 라벨. 카드는 라틴 문자를 대문자로 쓰지만 툴팁은 시안 nodeTitle 처럼 문장형이다.
@@ -2706,6 +2713,8 @@ awaiting_input = "Needs input"
 postprocessing = "Postprocess"
 retry_wait = "Retry wait"
 run = " · run {}"
+job_not_started = "Job not started"
+deadline_passed = "Deadline passed"
 
 [workflow.why]
 # 노드 호버의 이유 줄. lead 의 자리표시자는 이유 문구, awaiting 은 provider 와 대기 시간이다.
@@ -2714,6 +2723,14 @@ not_selected = "Not selected by the upstream result"
 upstream_failed = "An upstream task did not succeed"
 retry_or_cancel = "Retry or cancel it to let the graph continue."
 awaiting = "Waiting for a person in the {} session · {}"
+# 자리표시자는 job 이름이다.
+job_not_started = "Job {} did not start"
+job_pending = "Waiting for job {} to start"
+# input_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
+input_node = "Waiting for your answer · {}"
+input_declared_agent = "The {} session requested an answer · {}"
+input_declared_run = "The command requested an answer · {}"
+deadline_passed = "The answer deadline passed at {}"
 
 [workflow.on_failure]
 abort = "Abort"
@@ -2744,6 +2761,78 @@ why_unknown = "Why unknown"
 # 자리표시자는 provider 와 대기 시간이다.
 awaiting_notice = "The {} session is waiting for a person · {}. The graph continues after you answer it."
 open_session = "Open session"
+job = "Job"
+job_pending_note = "This task is saved and becomes available when job {} starts. A task that belongs to a run can be referenced only by tasks in the same run."
+job_not_started_note = "Skipped because job {} did not start."
+wait_closed = "Why the wait closed"
+
+[workflow.input.closed]
+input_timeout = "No answer received before the deadline"
+cancelled = "Cancelled while waiting for an answer"
+host_restart = "Tasty restarted during the wait, so the session that requested the answer is unavailable"
+
+[workflow.input]
+# notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
+notice_node = "Waiting for your answer · {}. The graph continues after you answer with the command below."
+notice_declared_agent = "The {} session requested an answer · {}. The graph continues after you answer with the command below."
+notice_declared_run = "The command requested an answer · {}. The graph continues after you answer with the command below."
+prompt = "Question"
+choices = "Choices"
+deadline = "Deadline"
+time_left = "{} left"
+answer_with = "Answer with"
+copy_command = "Copy answer command"
+# 자리표시자는 기한 시각이다.
+deadline_passed_notice = "The deadline passed at {}. Answers are no longer accepted. The wait closes when the runner resumes."
+
+[workflow.run_state]
+open = "open"
+closed = "closed"
+
+[workflow.job_detail.when]
+all_succeeded = "When all prerequisite jobs succeed"
+all_finished = "When all prerequisite jobs finish"
+
+[workflow.job_detail]
+kind_tag = "Job"
+start_condition = "Start condition"
+tasks = "Tasks"
+# 자리표시자는 종결한 task 수와 전체 task 수다.
+tasks_value = "{} / {} finished"
+job_id = "Job id"
+needs = "Depends on"
+needs_none = "No dependencies · starts with the run"
+why_not_started = "Why not started"
+not_started_body = "These prerequisite jobs finished without meeting the start condition, so this job and its tasks never started."
+why_active = "Why still active"
+why_active_body = "This job stays active until all its tasks reach a final state, including those below."
+judgment_pending_notice = "All tasks have reached a final state. The runner stopped before determining this job's result. The result will be determined the next time the runner or Tasty starts."
+
+[workflow.job_why]
+# 자리표시자는 기다리는 선행 job 이름들이다.
+pending = "Waiting for {}"
+not_started = "A prerequisite job finished without meeting the start condition"
+# 자리표시자는 종결하지 않은 task 수다.
+waiting_on = "Unfinished tasks · {}"
+judgment_pending = "The runner stopped before determining the result"
+
+[workflow.job_tooltip]
+pending = "Pending"
+active = "Active"
+succeeded = "Succeeded"
+failed = "Failed"
+cancelled = "Cancelled"
+not_started = "Not started"
+judgment_pending = "Result pending"
+
+[workflow.job_status]
+pending = "Pending"
+active = "Active"
+succeeded = "Succeeded"
+failed = "Failed"
+cancelled = "Cancelled"
+not_started = "Not started"
+judgment_pending = "Result pending"
 
 [workflow_list]
 tools_menu_item = "Workflows"
@@ -2757,7 +2846,6 @@ status_some_one = "{} status"
 status_all = "All statuses"
 this_workspace_only = "This workspace only"
 row_meta = "{} · {}"
-derived = "derived"
 count = "{} of {} workflows"
 count_one = "{} of {} workflow"
 close = "Close"
@@ -2766,6 +2854,13 @@ empty_none_hint = "Tasks grouped by dependency appear here."
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{} need input"
 awaiting_one = "{} needs input"
+# 자리표시자는 종결한 job 수와 전체 job 수다.
+job_count = "{}/{} jobs"
+
+[workflow_list.kind]
+run = "run"
+keyed = "keyed"
+connected = "connected"
 
 [fullscreen.blank]
 title = "Fullscreen"

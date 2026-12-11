@@ -241,7 +241,7 @@ pub fn awaiting_view(task: &super::Task, now_ms: u64) -> Option<Value> {
 }
 
 /// 대기에 답하는 CLI 한 줄. 답 자리는 선택지 key 목록이나 `<answer>` 로 남긴다.
-fn answer_command(task: &super::Task, wait: &InputWait) -> String {
+pub fn answer_command(task: &super::Task, wait: &InputWait) -> String {
     let answer = match &wait.choices {
         Some(choices) => {
             let keys: Vec<&str> = choices.iter().map(|c| c.key.as_str()).collect();

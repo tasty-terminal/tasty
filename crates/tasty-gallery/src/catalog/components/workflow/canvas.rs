@@ -1,10 +1,10 @@
 //! 본체와 같은 공통 그래프 캔버스(`tasty_ui_widgets::draw_graph_canvas`)에 표본 그래프를 넣는 workflow 예제.
-use tasty_dag_layout::{GraphLayout, Orientation};
+use tasty_dag_layout::{FrameEdgeTarget, GraphLayout, Orientation};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    EdgeInk, GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphNodeVisual, GraphPainter,
-    GraphView, draw_graph_canvas, paint_workflow_card,
+    EdgeInk, GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphFrameVisual,
+    GraphNodeVisual, GraphPainter, GraphView, draw_graph_canvas, paint_workflow_card,
 };
 
 use super::chrome;
@@ -14,9 +14,12 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
 
 /// 표본 그래프의 카드·간선 잉크. 본체 workflow painter의 규칙을 표본 상태로 다시 쓴 것이다.
-pub struct SamplePainter;
+pub struct SamplePainter<'a> {
+    /// 실행의 job 층. 틀과 job 선이 읽는다.
+    pub run: Option<&'a super::run::Run>,
+}
 
-impl GraphPainter<Plot<'_>> for SamplePainter {
+impl GraphPainter<Plot<'_>> for SamplePainter<'_> {
     fn dimmed_nodes(&self, plot: &Plot<'_>) -> Vec<bool> {
         plot.graph.nodes.iter().map(|n| n.status.is_dim()).collect()
     }
@@ -68,6 +71,63 @@ impl GraphPainter<Plot<'_>> for SamplePainter {
                     .to_egui()
             })
         }
+    }
+
+    fn frame_edge_ink(
+        &self,
+        theme: &Theme,
+        plot: &Plot<'_>,
+        from: usize,
+        to: FrameEdgeTarget,
+        highlight: bool,
+    ) -> EdgeInk {
+        // needs 는 depends_on 모양이고, 결과를 읽는 선은 binding 색에 점이 하나 더 있는 파선이다.
+        let (color, dash, dim) = match to {
+            FrameEdgeTarget::Frame(job) => (
+                theme.workflow_edge_depends(),
+                None,
+                self.run.is_some_and(|run| run.needs_blocked(from, job)),
+            ),
+            FrameEdgeTarget::Node(node) => (
+                theme.workflow_edge_from_job(),
+                Some(super::run::FROM_JOB_DASH),
+                plot.graph
+                    .nodes
+                    .get(node)
+                    .is_some_and(|n| n.status.is_dim()),
+            ),
+        };
+        let color = if highlight {
+            theme.workflow_edge_highlight()
+        } else if dim {
+            theme.workflow_edge_dim()
+        } else {
+            color
+        };
+        EdgeInk {
+            color: color.to_egui(),
+            width: theme.workflow_edge_width(),
+            dash,
+        }
+    }
+
+    fn paint_frame(
+        &self,
+        painter: &egui::Painter,
+        theme: &Theme,
+        rect: egui::Rect,
+        frame: usize,
+        vis: &GraphFrameVisual,
+    ) {
+        if let Some(job) = self.run.and_then(|run| run.jobs.get(frame)) {
+            super::run::paint_frame(painter, theme, rect, job, vis);
+        }
+    }
+
+    fn frame_hover_text(&self, frame: usize) -> String {
+        self.run
+            .map(|run| run.hover_text(frame))
+            .unwrap_or_default()
     }
 }
 
@@ -182,6 +242,9 @@ fn paint_view(
     let plot = Plot::new(graph);
     let layout = view.layout(Some(&plot), &super::layout_config(theme, dir));
     let labels = chrome_labels();
+    let painter = SamplePainter {
+        run: graph.run.as_ref(),
+    };
     let props = GraphCanvasProps {
         full_width,
         canvas_bg: bed.unwrap_or_else(|| theme.workflow_canvas_bg().to_egui()),
@@ -191,7 +254,7 @@ fn paint_view(
         own_zoom_cluster: zoom_cluster,
         labels: &labels,
     };
-    if let Some(action) = draw_graph_canvas(ui, theme, view, &plot, &SamplePainter, &props) {
+    if let Some(action) = draw_graph_canvas(ui, theme, view, &plot, &painter, &props) {
         apply_action(
             view,
             &mut dir,
@@ -223,12 +286,15 @@ pub(super) fn draw_with_details(
         theme,
         selected.as_deref(),
         |ui, id| {
-            let node = graph.node(id)?;
-            if tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("workflow.detail.close")) {
+            let title = graph
+                .node(id)
+                .map(|n| n.name.as_str())
+                .or_else(|| super::run::job_of_key(graph, id).map(|j| j.name.as_str()))?;
+            if tasty_ui_widgets::drawer_heading(ui, theme, title, t("workflow.detail.close")) {
                 return Some(None);
             }
             tasty_ui_widgets::drawer_body(ui, theme, |ui| {
-                super::detail::draw_body(ui, theme, graph, id)
+                super::detail::draw_any_body(ui, theme, graph, id)
             })
             .flatten()
             .map(Some)

@@ -10,6 +10,8 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) id: u32,
     pub(crate) tasks: Vec<tasty_agent::Task>,
     pub(crate) workflows: Vec<tasty_agent::WorkflowSummary>,
+    /// 실행(`kind: run`)마다의 job 층. 원격에서 받은 스냅샷에는 없다.
+    pub(crate) runs: Vec<tasty_agent::task::RunView>,
     pub(crate) runner: (bool, bool),
 }
 pub(crate) type Snapshot = Vec<WorkspaceSnapshot>;

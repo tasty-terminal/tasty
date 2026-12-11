@@ -13,7 +13,7 @@ use super::model::{WorkflowNodeData, node_duration};
 
 /// 노드 한 장의 (바 색, 배경, 라벨 색). 입력 대기는 상태 대신 needs-input 색 전체를 쓴다.
 pub fn node_colors(theme: &Theme, node: &WorkflowNodeData) -> (HexColor, HexColor, HexColor) {
-    workflow_card_colors(theme, node.status, node.awaiting().is_some())
+    workflow_card_colors(theme, node.status, node.needs_input())
 }
 
 /// 화면 좌표의 카드에 내용을 그린다. Ui는 아이콘 텍스처에, painter는 나머지에 사용한다.
@@ -33,7 +33,7 @@ pub fn paint_node(
     // 상태 문구와 시간은 가장 자세한 단계에서만 카드에 실린다.
     let full = vis.lod == GraphLod::Full;
     let status_label = if full {
-        node.status_label()
+        node.status_label(now_ms)
     } else {
         String::new()
     };
@@ -45,7 +45,7 @@ pub fn paint_node(
     let card = WorkflowCardView {
         name: &node.name,
         status: node.status,
-        awaiting: node.awaiting().is_some(),
+        awaiting: node.needs_input(),
         command_kind: node.command_kind,
         glyph: node.glyph(),
         status_label: &status_label,

@@ -2562,10 +2562,13 @@ refresh = "立即刷新"
 progress = "{} / {} 已完成"
 no_workflow = "无工作流"
 entry = "{}（{} 个任务）"
+# 자리표시자는 종결한 job 수와 전체 job 수다.
+job_progress = "{} / {} 个作业已完成"
 
 [workflow.count]
 skipped = "{} 个已跳过"
 not_selected = "（{} 个未选中）"
+not_started = "{} 个未开始"
 
 [workflow.runner]
 running = "运行器 · {} 个运行中 · {} 个就绪"
@@ -2612,6 +2615,7 @@ skipped = "已跳过"
 not_selected = "未选中"
 unknown = "未知"
 partially_failed = "部分失败"
+job_not_started = "作业未开始"
 
 [workflow.rel]
 depends_on = "依赖"
@@ -2619,6 +2623,7 @@ fallback = "回退"
 reduce = "归约输入"
 binding = "绑定输入"
 transition = "转移"
+from_job = "作业结果"
 
 [workflow.kind]
 run = "运行"
@@ -2626,6 +2631,7 @@ custom = "自定义"
 reduce = "归约"
 wait_barrier = "等待屏障"
 agent = "智能体"
+human_input = "人工输入"
 
 [workflow.phase]
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
@@ -2633,6 +2639,7 @@ awaiting_input = "需要输入"
 postprocessing = "后处理"
 retry_wait = "等待重试"
 run = " · 第 {} 次运行"
+deadline_passed = "已过截止时间"
 
 [workflow.tooltip]
 # 노드 호버 첫 줄의 상태 라벨. 카드는 라틴 문자를 대문자로 쓰지만 툴팁은 시안 nodeTitle 처럼 문장형이다.
@@ -2650,6 +2657,8 @@ awaiting_input = "需要输入"
 postprocessing = "后处理"
 retry_wait = "等待重试"
 run = " · 第 {} 次运行"
+job_not_started = "作业未开始"
+deadline_passed = "已过截止时间"
 
 [workflow.why]
 # 노드 호버의 이유 줄. lead 의 자리표시자는 이유 문구, awaiting 은 provider 와 대기 시간이다.
@@ -2658,6 +2667,14 @@ not_selected = "未被上游结果选中"
 upstream_failed = "上游任务未成功"
 retry_or_cancel = "重试或取消该任务以使图继续执行。"
 awaiting = "{} 会话正在等待人工输入 · {}"
+# 자리표시자는 job 이름이다.
+job_not_started = "作业 {} 未开始"
+job_pending = "正在等待作业 {} 启动"
+# input_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
+input_node = "正在等待回复 · {}"
+input_declared_agent = "{} 会话已请求回复 · {}"
+input_declared_run = "命令已请求回复 · {}"
+deadline_passed = "已过回复截止时间（{}）"
 
 [workflow.on_failure]
 abort = "中止"
@@ -2688,6 +2705,78 @@ why_unknown = "状态未知的原因"
 # 자리표시자는 provider 와 대기 시간이다.
 awaiting_notice = "{} 会话正在等待人工输入 · {}。回复后图将继续执行。"
 open_session = "打开会话"
+job = "作业"
+job_pending_note = "此任务已保存，作业 {} 启动后即可使用。属于某次运行的任务只能由同一次运行中的任务引用。"
+job_not_started_note = "作业 {} 未开始，已跳过此任务。"
+wait_closed = "等待结束的原因"
+
+[workflow.input.closed]
+input_timeout = "截止时间前未收到回复"
+cancelled = "等待回复时已取消"
+host_restart = "等待回复期间 Tasty 重启，发起请求的会话已不可用"
+
+[workflow.input]
+# notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
+notice_node = "正在等待回复 · {}。使用下方命令回复后，图将继续执行。"
+notice_declared_agent = "{} 会话已请求回复 · {}。使用下方命令回复后，图将继续执行。"
+notice_declared_run = "命令已请求回复 · {}。使用下方命令回复后，图将继续执行。"
+prompt = "问题"
+choices = "选项"
+deadline = "截止时间"
+time_left = "剩余 {}"
+answer_with = "回复命令"
+copy_command = "复制回复命令"
+# 자리표시자는 기한 시각이다.
+deadline_passed_notice = "已过截止时间（{}）。已停止接收回复。运行器恢复运行后将结束等待。"
+
+[workflow.run_state]
+open = "运行实例开放中"
+closed = "运行实例已关闭"
+
+[workflow.job_detail.when]
+all_succeeded = "所有依赖作业均成功"
+all_finished = "所有依赖作业均结束"
+
+[workflow.job_detail]
+kind_tag = "作业"
+start_condition = "启动条件"
+tasks = "任务"
+# 자리표시자는 종결한 task 수와 전체 task 수다.
+tasks_value = "{} / {} 已结束"
+job_id = "作业 ID"
+needs = "依赖"
+needs_none = "无依赖 · 工作流开始运行时启动"
+why_not_started = "未开始的原因"
+not_started_body = "以下依赖作业结束时未满足启动条件，因此此作业及其任务均未启动。"
+why_active = "仍在进行中的原因"
+why_active_body = "包括以下任务在内，此作业的所有任务都进入终态后，作业才会结束。"
+judgment_pending_notice = "所有任务均已进入终态。运行器在确定此作业的结果前已停止。运行器或 Tasty 下次启动时将确定结果。"
+
+[workflow.job_why]
+# 자리표시자는 기다리는 선행 job 이름들이다.
+pending = "正在等待 {} 结束"
+not_started = "有依赖作业结束时未满足启动条件"
+# 자리표시자는 종결하지 않은 task 수다.
+waiting_on = "{} 个任务尚未结束"
+judgment_pending = "运行器在确定结果前已停止"
+
+[workflow.job_tooltip]
+pending = "等待中"
+active = "进行中"
+succeeded = "成功"
+failed = "失败"
+cancelled = "已取消"
+not_started = "未开始"
+judgment_pending = "结果待定"
+
+[workflow.job_status]
+pending = "等待中"
+active = "进行中"
+succeeded = "成功"
+failed = "失败"
+cancelled = "已取消"
+not_started = "未开始"
+judgment_pending = "结果待定"
 
 [workflow_list]
 tools_menu_item = "工作流"
@@ -2700,13 +2789,19 @@ status_some = "{} 种状态"
 status_all = "所有状态"
 this_workspace_only = "仅此工作区"
 row_meta = "{} · {}"
-derived = "派生"
 count = "{} / {} 个工作流"
 close = "关闭"
 empty_none = "暂无工作流"
 empty_none_hint = "按依赖关系分组的任务显示在此处。"
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{} 个待输入"
+# 자리표시자는 종결한 job 수와 전체 job 수다.
+job_count = "{}/{} 个作业"
+
+[workflow_list.kind]
+run = "运行实例"
+keyed = "同键分组"
+connected = "依赖分组"
 
 [fullscreen.blank]
 title = "全屏"

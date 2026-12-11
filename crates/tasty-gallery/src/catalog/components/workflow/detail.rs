@@ -10,12 +10,12 @@ use super::{Graph, Rel, Status};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
 
-fn caption(theme: &Theme) -> f32 {
+pub(super) fn caption(theme: &Theme) -> f32 {
     theme.font_size_caption.value()
 }
 
 /// 상세 캡션은 번역 문구의 대소문자를 그대로 쓰고 caption 크기로 그린다.
-fn block_label(ui: &mut egui::Ui, theme: &Theme, text: &str) {
+pub(super) fn block_label(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     ui.label(
         egui::RichText::new(text)
             .size(caption(theme))
@@ -23,7 +23,13 @@ fn block_label(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     );
 }
 
-fn code_block(ui: &mut egui::Ui, theme: &Theme, id: (&str, &str), text: &str, max_h: Option<f32>) {
+pub(super) fn code_block(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    id: (&str, &str),
+    text: &str,
+    max_h: Option<f32>,
+) {
     egui::Frame::new()
         .fill(theme.workflow_detail_log_bg().to_egui())
         .stroke(egui::Stroke::new(
@@ -87,6 +93,23 @@ fn dependency_row(
     name: &str,
     rel: Rel,
 ) -> egui::Response {
+    jump_row(
+        ui,
+        theme,
+        (status.glyph(), status.label_fg(theme).to_egui()),
+        name,
+        rel.label(),
+    )
+}
+
+/// 선택을 옮기는 한 줄(`JumpRow`) — 글리프 + 이름 + 오른쪽 꼬리말. task 와 job 이 같이 쓴다.
+pub(super) fn jump_row(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    glyph: (&str, egui::Color32),
+    name: &str,
+    tail: &str,
+) -> egui::Response {
     let h = CONTROL_HEIGHT_TREE.value();
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::click());
@@ -104,16 +127,16 @@ fn dependency_row(
     ui.painter().text(
         egui::pos2(rect.min.x + pad, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        status.glyph(),
+        glyph.0,
         mono.clone(),
-        status.label_fg(theme).to_egui(),
+        glyph.1,
     );
     let rel_font = tasty_ui_widgets::label_font(theme.font_size_micro.value());
-    let rel_w = super::node::text_width(ui, rel.label(), &rel_font);
+    let rel_w = super::node::text_width(ui, tail, &rel_font);
     ui.painter().text(
         egui::pos2(rect.max.x - pad, rect.center().y),
         egui::Align2::RIGHT_CENTER,
-        rel.label(),
+        tail,
         rel_font,
         theme.text_muted().to_egui(),
     );
@@ -128,6 +151,14 @@ fn dependency_row(
         theme.text_secondary().to_egui(),
     );
     resp
+}
+
+/// task 나 job 의 상세 본문. 선택 식별자가 job 틀의 것이면 job 본문을 그린다.
+pub fn draw_any_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> Option<String> {
+    match super::run::job_of_key(graph, id) {
+        Some(job) if graph.node(id).is_none() => super::run::draw_job_body(ui, theme, graph, job),
+        _ => draw_body(ui, theme, graph, id),
+    }
 }
 
 /// 상세 패널 본문. 반환값은 "여기로 점프" 로 고른 task id.
@@ -148,8 +179,26 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
         tag(ui, theme, node.kind.label(), TagVariant::Default, false);
     });
 
+    // 아직 열리지 않은 job 의 task, job 이 시작하지 않아 건너뛴 task 의 한 줄 안내.
+    if let Some(job) = &node.job {
+        let text = if node.job_pending && node.status == Status::Waiting {
+            Some(format!(
+                "This task is saved and becomes available when job {job} starts. A task that \
+                 belongs to a run can be referenced only by tasks in the same run."
+            ))
+        } else if node.skip == Some(super::Skip::JobNotStarted) {
+            Some(format!("Skipped because job {job} did not start."))
+        } else {
+            None
+        };
+        if let Some(text) = text {
+            body_text(ui, theme, &text);
+        }
+    }
+
     // 입력 대기 — 누가 무엇을 기다리는지와 그 세션을 여는 버튼. 사용자 조작 전용이다.
-    if let Some(notice) = node.awaiting_notice() {
+    // 답 명령이 있는 대기(node·declared)는 아래 입력 대기 블록이 그린다.
+    if let Some(notice) = node.awaiting_notice().filter(|_| node.wait.is_none()) {
         egui::Frame::NONE
             .fill(theme.workflow_phase_awaiting_bg().to_egui())
             .stroke(egui::Stroke::new(
@@ -174,6 +223,15 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
                     .size(ControlSize::Sm)
                     .show(ui, theme);
             });
+    }
+
+    super::input::wait_block(ui, theme, node);
+    if let Some(closed) = node.wait_closed {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
+            block_label(ui, theme, "Why the wait closed");
+            body_text(ui, theme, closed.text());
+        });
     }
 
     if let Some((reason, retry)) = super::phase::unknown_lines(node) {
@@ -206,6 +264,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
             theme.spacing_xs.value(),
         ))
         .show(ui, |ui| {
+            let job_row = node.job.clone().map(|job| ("Job", job));
             let rows = [
                 (
                     "Started",
@@ -220,7 +279,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
                 ),
                 ("Task id", node.id.clone()),
             ];
-            for (k, v) in rows {
+            for (k, v) in job_row.into_iter().chain(rows) {
                 ui.label(
                     egui::RichText::new(k)
                         .size(caption(theme))
@@ -236,21 +295,26 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
             }
         });
 
-    ui.vertical(|ui| {
-        ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-        block_label(ui, theme, "Command");
-        code_block(
-            ui,
-            theme,
-            ("workflow_detail_cmd", node.id.as_str()),
-            &node.cmd,
-            None,
-        );
-    });
+    // human_input task 는 프로세스도 세션도 없어 명령과 출력 블록이 없다.
+    let has_process = node.kind != super::Kind::HumanInput;
+    if has_process {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
+            block_label(ui, theme, "Command");
+            code_block(
+                ui,
+                theme,
+                ("workflow_detail_cmd", node.id.as_str()),
+                &node.cmd,
+                None,
+            );
+        });
+    }
 
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-        if node.deps.is_empty() {
+        let count = node.deps.len() + node.from_jobs.len();
+        if count == 0 {
             block_label(ui, theme, t("workflow.detail.dependencies"));
             ui.label(
                 egui::RichText::new("root task — no dependencies")
@@ -264,9 +328,22 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
                 &format!(
                     "{label} \u{b7} {count}",
                     label = t("workflow.detail.dependencies"),
-                    count = node.deps.len()
+                    count = count
                 ),
             );
+            for job in node
+                .from_jobs
+                .iter()
+                .filter_map(|id| graph.run.as_ref().and_then(|run| run.job(id)))
+            {
+                let glyph = (
+                    job.state.glyph(),
+                    job.state.tone().label_fg(theme).to_egui(),
+                );
+                if jump_row(ui, theme, glyph, &job.name, "job result").clicked() {
+                    jump = Some(super::run::job_key(&job.id));
+                }
+            }
             for (from, rel) in &node.deps {
                 if let Some(up) = graph.node(from)
                     && dependency_row(ui, theme, up.status, &up.name, *rel).clicked()
@@ -289,7 +366,7 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
             );
         });
     }
-    if !matches!(node.status, Status::Waiting | Status::Ready) {
+    if has_process && !matches!(node.status, Status::Waiting | Status::Ready) {
         let tail = format!(
             "$ {}\n… {}",
             node.cmd,
@@ -313,6 +390,18 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
     jump
 }
 
+/// 상세 안의 설명 한 문단. 폭에 맞춰 줄을 바꾼다.
+pub(super) fn body_text(ui: &mut egui::Ui, theme: &Theme, text: &str) {
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(text)
+                .size(caption(theme))
+                .color(theme.text_secondary().to_egui()),
+        )
+        .wrap(),
+    );
+}
+
 /// 상세를 도킹 프레임에 넣어 그린다. 구분선은 도킹 변에만 붙는다.
 pub fn draw_docked(
     ui: &mut egui::Ui,
@@ -330,16 +419,20 @@ pub fn draw_docked(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     child.set_clip_rect(rect);
-    if let Some(node) = graph.node(id) {
+    let title = graph
+        .node(id)
+        .map(|n| n.name.as_str())
+        .or_else(|| super::run::job_of_key(graph, id).map(|j| j.name.as_str()));
+    if let Some(title) = title {
         tasty_ui_widgets::drawer_heading(
             &mut child,
             theme,
-            &node.name,
+            title,
             tasty_i18n::t("workflow.detail.close"),
         );
     }
     let jump =
-        tasty_ui_widgets::drawer_body(&mut child, theme, |ui| draw_body(ui, theme, graph, id))
+        tasty_ui_widgets::drawer_body(&mut child, theme, |ui| draw_any_body(ui, theme, graph, id))
             .flatten();
     tasty_ui_widgets::paint_drawer_divider(ui.painter(), theme, rect);
     jump

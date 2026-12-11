@@ -10,10 +10,12 @@ pub mod child;
 pub mod chrome;
 pub mod detail;
 pub mod edges;
+pub mod input;
 pub mod node;
 pub mod phase;
 pub mod routes;
 pub mod rows;
+pub mod run;
 pub mod runner;
 pub mod states;
 pub mod surface;
@@ -168,6 +170,14 @@ impl Status {
         matches!(self, Status::Skipped | Status::Cancelled)
     }
 
+    /// 더 바뀌지 않는 상태.
+    pub fn is_final(self) -> bool {
+        matches!(
+            self,
+            Status::Succeeded | Status::Failed | Status::Cancelled | Status::Skipped
+        )
+    }
+
     /// 공통 workflow 카드의 상태.
     pub fn card(self) -> tasty_ui_widgets::WorkflowStatus {
         use tasty_ui_widgets::WorkflowStatus as S;
@@ -194,6 +204,8 @@ pub enum Kind {
     WaitBarrier,
     /// Claude·Codex 한 턴. 두 provider 가 같은 글리프를 쓴다.
     Agent,
+    /// 사람의 답을 기다리는 task. 프로세스도 세션도 없다.
+    HumanInput,
 }
 
 impl Kind {
@@ -204,6 +216,7 @@ impl Kind {
             Kind::Reduce => tasty_icons::LAYERS,
             Kind::WaitBarrier => tasty_icons::LOCK,
             Kind::Agent => tasty_icons::AGENT,
+            Kind::HumanInput => tasty_icons::KEYBOARD,
         }
     }
 
@@ -214,13 +227,15 @@ impl Kind {
             Kind::Reduce => "reduce",
             Kind::WaitBarrier => "barrier",
             Kind::Agent => "agent",
+            Kind::HumanInput => "Human input",
         }
     }
 
-    /// 명세 키 (`run` / `custom` / `reduce` / `wait_barrier` / `agent`).
+    /// 명세 키 (`run` / `custom` / `reduce` / `wait_barrier` / `agent` / `human_input`).
     pub fn key(self) -> &'static str {
         match self {
             Kind::WaitBarrier => "wait_barrier",
+            Kind::HumanInput => "human_input",
             other => other.label(),
         }
     }
@@ -297,6 +312,8 @@ pub enum Skip {
     BranchNotSelected,
     /// 선행 task 의 결과를 쓸 수 없어 건너뛰었다.
     UpstreamUnavailable { source: String, state: String },
+    /// 소속 job 이 시작하지 않았다.
+    JobNotStarted,
 }
 
 /// 완료/전체 뒤의 건너뜀 수 — 본체 `skip_count_suffix` 와 같은 규칙.
@@ -352,6 +369,16 @@ pub struct Node {
     pub phase: Option<phase::Phase>,
     /// `Unknown` 이 된 이유. 호스트의 자유 문구 그대로다.
     pub reason: Option<String>,
+    /// 실행에 속한 task 의 소속 job id.
+    pub job: Option<String>,
+    /// 소속 job 이 아직 열리지 않았다(`pending`).
+    pub job_pending: bool,
+    /// 입력으로 결과를 읽는 job id 들(`from_job`). job 틀에서 이 task 로 선이 온다.
+    pub from_jobs: Vec<String>,
+    /// 열려 있는 입력 대기(human_input task, 또는 agent·run task 가 선언한 대기).
+    pub wait: Option<input::Wait>,
+    /// 답 없이 닫힌 대기의 이유.
+    pub wait_closed: Option<input::Closed>,
 }
 
 impl Node {
@@ -370,6 +397,11 @@ impl Node {
             skip: None,
             phase: None,
             reason: None,
+            job: None,
+            job_pending: false,
+            from_jobs: Vec::new(),
+            wait: None,
+            wait_closed: None,
         }
     }
 
@@ -417,6 +449,8 @@ pub struct Graph {
     pub cycle: Option<Vec<String>>,
     pub nodes: Vec<Node>,
     pub runner: Runner,
+    /// 실행(`kind: run`)의 job 층. keyed·connected workflow 는 없다.
+    pub run: Option<run::Run>,
 }
 
 impl Graph {
@@ -473,6 +507,9 @@ impl tasty_ui_widgets::GraphEdgeData for PlotEdge {
 pub struct Plot<'a> {
     pub graph: &'a Graph,
     edges: Vec<PlotEdge>,
+    /// 실행의 틀 모양과 틀마다의 선택 식별자.
+    shape: Option<tasty_dag_layout::RunShape>,
+    keys: Vec<String>,
 }
 
 impl<'a> Plot<'a> {
@@ -482,7 +519,14 @@ impl<'a> Plot<'a> {
             .into_iter()
             .map(|(from, to, rel)| PlotEdge { from, to, rel })
             .collect();
-        Self { graph, edges }
+        let shape = graph.run.as_ref().map(|run| run.shape(graph));
+        let keys = graph.run.as_ref().map(run::Run::keys).unwrap_or_default();
+        Self {
+            graph,
+            edges,
+            shape,
+            keys,
+        }
     }
 }
 
@@ -501,6 +545,14 @@ impl tasty_ui_widgets::GraphData for Plot<'_> {
     fn edges(&self) -> &[PlotEdge] {
         &self.edges
     }
+
+    fn run_shape(&self) -> Option<&tasty_dag_layout::RunShape> {
+        self.shape.as_ref()
+    }
+
+    fn frame_keys(&self) -> &[String] {
+        &self.keys
+    }
 }
 
 /// 레이아웃 설정을 토큰에서 만든다 — 본체와 같은 엔진에 사용할 치수를 전달한다.
@@ -510,6 +562,7 @@ pub fn layout_config(theme: &Theme, dir: Orientation) -> LayoutConfig {
         node_size: (theme.workflow_node_width(), theme.workflow_node_height()),
         layer_gap: theme.workflow_layer_gap(),
         sibling_gap: theme.workflow_sibling_gap(),
+        run: tasty_ui_widgets::run_layout_config(theme),
         ..LayoutConfig::default()
     }
 }
@@ -639,6 +692,7 @@ pub fn build_workflow() -> Graph {
             ready: 1,
             active: 1,
         },
+        run: None,
     }
 }
 
@@ -680,6 +734,7 @@ pub fn index_workflow() -> Graph {
             ready: 0,
             active: 1,
         },
+        run: None,
     }
 }
 
@@ -735,6 +790,7 @@ pub fn partial_workflow() -> Graph {
             ready: 0,
             active: 0,
         },
+        run: None,
     }
 }
 
@@ -790,6 +846,7 @@ pub fn cycle_workflow() -> Graph {
             ready: 2,
             active: 0,
         },
+        run: None,
     }
 }
 
@@ -844,6 +901,7 @@ pub fn dense_workflow() -> Graph {
             ready: 6,
             active: 4,
         },
+        run: None,
     }
 }
 
@@ -856,8 +914,8 @@ mod dash_tokens {
     use super::Rel;
 
     const PREFIX: &str = "workflow-edge-dash-";
-    /// 관계 미구현 토큰. workflow job 선을 그리는 lane이 관계를 더할 때 이 목록에서 뺀다.
-    const UNDRAWN: &[&str] = &["from-job"];
+    /// job 결과 선의 토큰. task 사이 관계가 아니라 [`Rel`]에 없다.
+    const FROM_JOB: &str = "from-job";
 
     fn dash_tokens() -> BTreeMap<String, Vec<f32>> {
         let path = concat!(
@@ -917,7 +975,12 @@ mod dash_tokens {
                 None => assert_eq!(rel.dash(), None, "{rel:?} is drawn solid"),
             }
         }
-        seen.extend(UNDRAWN.iter().map(|s| s.to_string()));
+        assert_eq!(
+            tokens.get(FROM_JOB).map(Vec::as_slice),
+            Some(super::run::FROM_JOB_DASH),
+            "job result edge"
+        );
+        seen.push(FROM_JOB.to_string());
         seen.sort();
         assert_eq!(
             tokens.keys().cloned().collect::<Vec<_>>(),

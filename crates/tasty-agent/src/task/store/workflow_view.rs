@@ -122,10 +122,23 @@ impl TaskStore<'_> {
             .into_iter()
             .filter(|t| run_of(t) == Some(run_id))
             .collect();
-        let pending = self.pending_judgment(ws, run_id, now_ms)?;
+        let view = self.run_view_of(ws, head, &tasks, &blocked, now_ms)?;
+        Ok(Some((summary, tasks, view)))
+    }
+
+    /// 머리 하나의 job 층. `tasks` 는 그 실행의 task, `blocked` 는 막힌 대기의 task id 다.
+    fn run_view_of(
+        &mut self,
+        ws: WorkspaceId,
+        head: record::RunHead,
+        tasks: &[Task],
+        blocked: &std::collections::BTreeSet<String>,
+        now_ms: u64,
+    ) -> Result<RunView> {
+        let pending = self.pending_judgment(ws, &head.run_id, now_ms)?;
         let mut jobs = Vec::with_capacity(head.jobs.len());
         for job in &head.jobs {
-            let rec = record::read_job(&*self.mem, ws, run_id, &job.id)?;
+            let rec = record::read_job(&*self.mem, ws, &head.run_id, &job.id)?;
             let state = rec.as_ref().map_or(JobState::Pending, |r| r.state);
             let mut task_ids: Vec<TaskId> = tasks
                 .iter()
@@ -184,7 +197,32 @@ impl TaskStore<'_> {
             request_key: head.request_key,
             jobs,
         };
-        Ok(Some((summary, tasks, view)))
+        Ok(view)
+    }
+
+    /// [`Self::workflow_groups`] 에 실행마다의 job 층을 더한다. 화면이 한 번의 읽기로 목록과 그래프를
+    /// 함께 그린다. 머리를 읽지 못한 실행은 job 층 없이 목록에만 남는다.
+    pub fn workflow_groups_with_runs(
+        &mut self,
+        ws: WorkspaceId,
+        now_ms: u64,
+    ) -> Result<(Vec<Task>, Vec<WorkflowSummary>, Vec<RunView>)> {
+        let (tasks, groups) = self.workflow_groups(ws)?;
+        let mut runs = Vec::new();
+        if tasks.iter().any(|t| run_of(t).is_some()) {
+            let blocked = blocked_ids(&tasks);
+            for head in record::list_heads(&*self.mem, ws)?.heads {
+                let own: Vec<Task> = tasks
+                    .iter()
+                    .filter(|t| run_of(t) == Some(head.run_id.as_str()))
+                    .cloned()
+                    .collect();
+                if !own.is_empty() {
+                    runs.push(self.run_view_of(ws, head, &own, &blocked, now_ms)?);
+                }
+            }
+        }
+        Ok((tasks, groups, runs))
     }
 
     /// 실행에 속한 task 마다 소속과 job 상태. 실행 밖 task 는 싣지 않는다. job 레코드가 없으면

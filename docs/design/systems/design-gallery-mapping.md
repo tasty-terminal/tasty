@@ -1499,7 +1499,8 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 (상태 어휘 · 노드 카드 · 러너 배지 · 크롬 · 빈 상태) + `workflow_surfaces.jsx` (캔버스 · 노드
 상세 · 풀탭 서피스 · 워크스페이스 popup) ↔ 본체 `src/adapters/ui/surface/workflow_graph/` +
 `src/adapters/ui/popup/workflow_list.rs` ↔ 갤러리 `catalog/components/workflow/` (Layouts 페이지
-`workflow-graph` · `workflow-phase` · `workflow-shell` · `workflow-list` 네 섹션).
+`workflow-graph` · `workflow-phase` · `workflow-jobs` · `workflow-input` · `workflow-shell` · `workflow-list` 여섯 섹션).
+실행의 job 층과 답 대기 출처는 디자인 `gallery/workflow/run-jobs.jsx` + `workflow_run_copy.js` 에서 왔다.
 디자인 회신(2026-10-07)의 부분 실패 rollup(`◒`·`workflow-status-partially-failed*`·필터 7번째),
 실행 중 세부 단계와 이유 줄(`nodeLook`·`nodeTitle`·상세의 입력 대기 알림과 `Why unknown`·목록 행의
 `! n needs input`), 탭 머리글 숫자(고정폭 caption·`workflow-header-count-fg`)를 갤러리 spec 과 본체에 반영했다.
@@ -1525,6 +1526,12 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | `WorkflowDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `graph_with_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `workflow/detail.rs::draw_body` (`workflow-detail` spec) |
 | `WorkflowSurface` | `render::draw_workflow_graph` + `WorkflowChrome::Surface` (헤더는 `chrome::draw_header`) | `workflow/surface.rs::paint` (`workflow-surface` spec). `focused`를 넘기면 캔버스가 `surface_bed`를 쓰고, 워크스페이스 팝업은 `workflow-canvas-bg`를 유지한다 |
 | `WorkflowWindow` 디테일 back bar actions | `chrome::draw_detail_backbar_actions` (줌 클러스터 + 러너 배지) | `workflow/window.rs::detail_view` (`workflow-window-detail` spec) |
+| `runLayout()` / `routeJobs()` (실행 배치와 job 선 경로) | `tasty_dag_layout::layout_run` (공통 `GraphView` 가 `GraphData::run_shape` 로 부른다) | 같은 crate 직접 호출 |
+| `JobFrame` (job 틀과 머리 띠) | 공통 `paint_job_frame` ← `canvas::WorkflowPainter::paint_frame`, 상태는 `model::run::JobStatus` | 같은 `paint_job_frame` ← `SamplePainter::paint_frame`, 상태는 `workflow/run.rs::JobState` (`run-jobs-as-frames` · `job-states-and-a-deferred-result` spec) |
+| job 선(needs · `from_job`) | `WorkflowPainter::frame_edge_ink` + `model::run::RunData::needs_blocked`, `WorkflowRelation::FromJob` | `SamplePainter::frame_edge_ink` + `Run::needs_blocked`, `run::FROM_JOB_DASH` (`job-result-edge-from-job` spec) |
+| `JobDetail` | `detail/job.rs::draw_job_detail` | `workflow/run.rs::draw_job_body` (`job-drawer-start-condition-and-why` · `tasks-of-a-pending-job-and-of-a-job-that-did-not-start` spec) |
+| `InputWaitBlock` (질문 · 선택지 · 기한 · 답 명령) · 닫힌 대기 | `detail/input.rs::input_wait_block`, 데이터는 `model::wait::{InputWaitData, WaitClosedWhy}` | `workflow/input.rs::wait_block` (`input-wait-three-sources` · `input-wait-deadline-and-closed` · `input-wait-hover-lines` spec) |
+| 실행의 헤더 집계 · 목록 행 종류 태그와 job 집계 | `chrome::draw_header`(`RunData::header_count`) · `popup::workflow_list`(`WorkflowRow::{kind, jobs}`) | `workflow/surface.rs` · `workflow/rows.rs` (`run-row-and-header` spec) |
 | `workflowRowItems` (workflow 목록 행) | `popup::workflow_list::draw_row_trailing` | `workflow/rows.rs::trailing` (`workflow-rows` spec) |
 | `WorkflowWindow` (워크스페이스 popup) | `popup::workflow_list::draw_workflow_list_popup` | `workflow/window.rs::paint` (`workflow-window` · `workflow-window-detail` spec) |
 
@@ -1539,6 +1546,9 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 좌표**를 보여야 하므로 엔진 쪽을 따른다.
 
 **디자인과 구현의 차이**
+
+- **답을 받은 대기**: 시안은 선언한 agent 대기가 답을 받고 세션의 턴이 아직 끝나지 않은 동안 상세에 "Answer received…" 한 줄을 둔다. 엔진 기록에는 답으로 닫힌 대기가 세션에 전달됐는지 알리는 값이 없어 본체는 이 줄을 그리지 않고, 갤러리에도 표본이 없다. 그 사이 task 는 일반 실행 중 카드다.
+- **job 이름**: 시안 표본의 job 은 이름을 갖지만 실행 정의에는 job id 만 있어 머리 띠와 상세가 id 를 쓴다.
 
 - **상태 글리프**: 시안의 `❯`(U+276F) `✓`(U+2713) `✗`(U+2717) 은 Dingbats 블록이라 UI 비례
   폰트에서 tofu 로 떨어진다. 본체는 기하·수학 기호(`◦ ▷ ◑ ● × − ⊘ ?`)로 치환했고 — 시안과 같은 `−`(cancelled)·`⊘`(skipped, 두 건너뜀 이유 공통)는 그대로 쓴다 —

@@ -2546,10 +2546,13 @@ refresh = "今すぐ更新"
 progress = "{} / {} 完了"
 no_workflow = "ワークフローなし"
 entry = "{}（タスク {} 件）"
+# 자리표시자는 종결한 job 수와 전체 job 수다.
+job_progress = "ジョブ {} / {} 件完了"
 
 [workflow.count]
 skipped = "{} 件スキップ"
 not_selected = "(未選択 {} 件)"
+not_started = "{} 件未開始"
 
 [workflow.runner]
 running = "ランナー · {} 件実行 · 待機 {} 件"
@@ -2596,6 +2599,7 @@ skipped = "スキップ"
 not_selected = "未選択"
 unknown = "不明"
 partially_failed = "一部失敗"
+job_not_started = "ジョブ未開始"
 
 [workflow.rel]
 depends_on = "依存"
@@ -2603,6 +2607,7 @@ fallback = "フォールバック"
 reduce = "結果をまとめる入力"
 binding = "入力の受け渡し"
 transition = "遷移"
+from_job = "ジョブの結果"
 
 [workflow.kind]
 run = "実行"
@@ -2610,6 +2615,7 @@ custom = "カスタム"
 reduce = "リデュース"
 wait_barrier = "バリア待機"
 agent = "エージェント"
+human_input = "手動入力"
 
 [workflow.phase]
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
@@ -2617,6 +2623,7 @@ awaiting_input = "入力待ち"
 postprocessing = "後処理"
 retry_wait = "再試行待ち"
 run = " · {}回目"
+deadline_passed = "期限切れ"
 
 [workflow.tooltip]
 # 노드 호버 첫 줄의 상태 라벨. 카드는 라틴 문자를 대문자로 쓰지만 툴팁은 시안 nodeTitle 처럼 문장형이다.
@@ -2634,6 +2641,8 @@ awaiting_input = "入力待ち"
 postprocessing = "後処理"
 retry_wait = "再試行待ち"
 run = " · {}回目"
+job_not_started = "ジョブ未開始"
+deadline_passed = "期限切れ"
 
 [workflow.why]
 # 노드 호버의 이유 줄. lead 의 자리표시자는 이유 문구, awaiting 은 provider 와 대기 시간이다.
@@ -2642,6 +2651,14 @@ not_selected = "上流の結果でこの経路は選ばれませんでした"
 upstream_failed = "上流のタスクが成功しませんでした"
 retry_or_cancel = "再実行またはキャンセルするとグラフが続行します。"
 awaiting = "{} セッションが入力を待っています · {}"
+# 자리표시자는 job 이름이다.
+job_not_started = "ジョブ {} が開始されなかったため"
+job_pending = "ジョブ {} の開始待ち"
+# input_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
+input_node = "応答待ち · {}"
+input_declared_agent = "{} セッションが応答を求めました · {}"
+input_declared_run = "コマンドが応答を求めました · {}"
+deadline_passed = "応答期限（{}）を経過"
 
 [workflow.on_failure]
 abort = "中断"
@@ -2672,6 +2689,78 @@ why_unknown = "不明の理由"
 # 자리표시자는 provider 와 대기 시간이다.
 awaiting_notice = "{} セッションが入力を待っています · {}。応答するとグラフが続行します。"
 open_session = "セッションを開く"
+job = "ジョブ"
+job_pending_note = "このタスクは保存済みで、ジョブ {} が開始されると利用できるようになります。実行に属するタスクを参照できるのは、同じ実行に属するタスクだけです。"
+job_not_started_note = "ジョブ {} が開始されなかったため、スキップしました。"
+wait_closed = "待機が終了した理由"
+
+[workflow.input.closed]
+input_timeout = "期限内に応答なし"
+cancelled = "応答待機中に取消"
+host_restart = "応答待機中に Tasty が再起動し、応答を求めたセッションが利用できなくなりました"
+
+[workflow.input]
+# notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
+notice_node = "応答待ち · {}。下のコマンドで応答するとグラフが続行します。"
+notice_declared_agent = "{} セッションが応答を求めました · {}。下のコマンドで応答するとグラフが続行します。"
+notice_declared_run = "コマンドが応答を求めました · {}。下のコマンドで応答するとグラフが続行します。"
+prompt = "質問"
+choices = "選択肢"
+deadline = "応答期限"
+time_left = "残り {}"
+answer_with = "応答コマンド"
+copy_command = "応答コマンドをコピー"
+# 자리표시자는 기한 시각이다.
+deadline_passed_notice = "応答期限（{}）を過ぎました。応答は受け付けません。ランナーが再開すると待機が終了します。"
+
+[workflow.run_state]
+open = "ラン受付中"
+closed = "ラン終了"
+
+[workflow.job_detail.when]
+all_succeeded = "すべての依存ジョブが成功したとき"
+all_finished = "すべての依存ジョブが終了したとき"
+
+[workflow.job_detail]
+kind_tag = "ジョブ"
+start_condition = "開始条件"
+tasks = "タスク"
+# 자리표시자는 종결한 task 수와 전체 task 수다.
+tasks_value = "{} / {} 終了"
+job_id = "ジョブ ID"
+needs = "依存"
+needs_none = "依存ジョブなし · ワークフローの実行と同時に開始"
+why_not_started = "未開始の理由"
+not_started_body = "以下の依存ジョブが開始条件を満たさずに終了したため、このジョブとそのタスクは開始されませんでした。"
+why_active = "アクティブのままの理由"
+why_active_body = "以下のタスクを含め、このジョブのすべてのタスクが終了状態になるとジョブが終了します。"
+judgment_pending_notice = "すべてのタスクが終了状態です。ランナーはこのジョブの結果を確定する前に停止しました。次にランナーまたは Tasty が起動したときに結果が確定します。"
+
+[workflow.job_why]
+# 자리표시자는 기다리는 선행 job 이름들이다.
+pending = "{} の終了待ち"
+not_started = "依存ジョブが開始条件を満たさずに終了"
+# 자리표시자는 종결하지 않은 task 수다.
+waiting_on = "未終了のタスク {} 件"
+judgment_pending = "結果を確定する前にランナーが停止"
+
+[workflow.job_tooltip]
+pending = "待機"
+active = "アクティブ"
+succeeded = "成功"
+failed = "失敗"
+cancelled = "取消"
+not_started = "未開始"
+judgment_pending = "結果確定待ち"
+
+[workflow.job_status]
+pending = "待機"
+active = "アクティブ"
+succeeded = "成功"
+failed = "失敗"
+cancelled = "取消"
+not_started = "未開始"
+judgment_pending = "結果確定待ち"
 
 [workflow_list]
 tools_menu_item = "ワークフロー"
@@ -2684,13 +2773,19 @@ status_some = "{}件の状態"
 status_all = "状態すべて"
 this_workspace_only = "このワークスペースのみ"
 row_meta = "{} · {}"
-derived = "派生"
 count = "{} / {} ワークフロー"
 close = "閉じる"
 empty_none = "ワークフローがありません"
 empty_none_hint = "依存関係でまとまったタスクがここに表示されます。"
 # 자리표시자는 입력을 기다리는 task 수다.
 awaiting = "{} 件が入力待ち"
+# 자리표시자는 종결한 job 수와 전체 job 수다.
+job_count = "ジョブ {}/{}"
+
+[workflow_list.kind]
+run = "ラン"
+keyed = "キー別"
+connected = "連結"
 
 [fullscreen.blank]
 title = "全画面"

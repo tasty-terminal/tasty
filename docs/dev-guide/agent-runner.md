@@ -1299,7 +1299,7 @@ workflow 요약(`agent.workflow_list`·`agent.workflow_get`)의 `state_counts.no
 - 닫는 쓰기: task 가 Running 을 떠나는 쓰기(`set_state`·`complete`)가 열린 대기를 닫는다. 취소는 `cancelled`, 그 밖의 종결은 기한이 지났으면 `input_timeout`, 아니면 `attempt_ended` 다. 답·취소·기한 초과는 같은 대기 필드를 닫는 쓰기라 writer 순서로 하나만 이긴다.
 - 재시작: 대기는 task 레코드에 있어 재시작을 넘는다. 저장 handle `AwaitAnswer` 는 Running 인 task 면 그대로 복원하고, 러너의 첫 tick 이 레코드의 기한으로 판정한다.
 - 표시: `task_get`·`task_list` 의 task 와 `workflow_get`(json)의 노드는 기다리는 동안 `awaiting_input` 을 싣는다. 대기 필드에서 읽은 것은 `{source, prompt, since, wait_id, choices?, deadline_ms?, deadline_passed?, answer_command}` 이고, `answer_command` 는 바로 붙여 쓸 `tasty agent task-answer …` 한 줄이다(답 자리는 `--choice <key1|key2>` 나 `--text <answer>` 로 남긴다). agent 세션이 입력을 기다리는 경우(§agent task)는 `{source: "provider", since}` 이고 답은 사람이 그 세션에 직접 넣는다. 두 경우 모두 `phase` 는 `awaiting_input` 이고 요약의 `state_counts.awaiting_input` 에 센다. CLI `task-get` 은 내용·선택지·기한·답할 명령을 줄로 풀어 쓴다.
-- 화면: workflow 그래프 화면은 대기 필드의 대기(`node`·`declared`)를 아직 따로 그리지 않는다(실행 중으로 보인다).
+- 화면: workflow 그래프 화면은 대기 필드의 대기(`node`·`declared`)를 needs-input 카드로 그리고, 상세에 질문·선택지·기한·답 명령을 보인다([화면](../surfaces/workflow-graph/screens/graph.md#답을-기다리는-task)).
 
 실행 중인 `run`·`agent` task 는 자기 회차에 대기를 선언할 수 있다(`source: declared`). 같은 task·같은 회차가 답을 받아 이어 간다. 아래는 `run`, 그 뒤가 `agent` 다.
 

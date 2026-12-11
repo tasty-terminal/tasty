@@ -37,7 +37,15 @@ impl Node {
 
     /// 시안 `nodeLook` 의 라벨. 경로가 선택되지 않은 skipped 는 그 사실을 적는다.
     pub fn status_label(&self) -> String {
+        if let Some(wait) = self.open_wait() {
+            return if wait.deadline_passed {
+                "Deadline passed".into()
+            } else {
+                "Needs input".into()
+            };
+        }
         match (&self.status, &self.phase, &self.skip) {
+            (Status::Skipped, _, Some(Skip::JobNotStarted)) => "Job not started".into(),
             (Status::Running, Some(Phase::AwaitingInput { .. }), _) => "Needs input".into(),
             (Status::Running, Some(Phase::Postprocessing { run }), _) => {
                 format!("Postprocess \u{b7} run {run}")
@@ -50,8 +58,13 @@ impl Node {
         }
     }
 
+    /// 사람의 답을 기다린다(출처 무관). 카드가 입력 대기 색을 쓴다.
+    pub fn needs_input(&self) -> bool {
+        self.awaiting().is_some() || self.open_wait().is_some()
+    }
+
     pub fn glyph(&self) -> &'static str {
-        if self.awaiting().is_some() {
+        if self.needs_input() {
             "!"
         } else {
             self.status.glyph()
@@ -59,7 +72,7 @@ impl Node {
     }
 
     pub fn accent(&self, theme: &Theme) -> HexColor {
-        if self.awaiting().is_some() {
+        if self.needs_input() {
             theme.workflow_phase_awaiting()
         } else {
             self.status.accent(theme)
@@ -67,7 +80,7 @@ impl Node {
     }
 
     pub fn bg(&self, theme: &Theme) -> HexColor {
-        if self.awaiting().is_some() {
+        if self.needs_input() {
             theme.workflow_phase_awaiting_bg()
         } else {
             self.status.bg(theme)
@@ -75,7 +88,7 @@ impl Node {
     }
 
     pub fn label_fg(&self, theme: &Theme) -> HexColor {
-        if self.awaiting().is_some() {
+        if self.needs_input() {
             theme.workflow_phase_awaiting_label()
         } else {
             self.status.label_fg(theme)
@@ -83,7 +96,7 @@ impl Node {
     }
 
     pub fn border(&self, theme: &Theme) -> HexColor {
-        if self.awaiting().is_some() {
+        if self.needs_input() {
             theme.workflow_phase_awaiting()
         } else {
             self.status.border(theme)
@@ -100,16 +113,30 @@ impl Node {
             (Status::Skipped, Some(Skip::UpstreamUnavailable { .. }), _) => {
                 lines.push("Why: An upstream task did not succeed".into());
             }
+            (Status::Skipped, Some(Skip::JobNotStarted), _) => {
+                lines.push(format!(
+                    "Why: Job {} did not start",
+                    self.job.as_deref().unwrap_or_default()
+                ));
+            }
             (Status::Unknown, _, Some(reason)) => {
                 lines.push(format!("Why: {reason}"));
                 lines.push(retry_or_cancel().into());
             }
             _ => {}
         }
-        if let Some((provider, since)) = self.awaiting() {
+        if let Some(job) = self.job.as_deref().filter(|_| self.job_pending) {
+            lines.push(format!("Why: Waiting for job {job} to start"));
+        }
+        if let Some(line) = self.wait_why() {
+            lines.push(line);
+        } else if let Some((provider, since)) = self.awaiting() {
             lines.push(format!(
                 "Waiting for a person in the {provider} session \u{b7} {since}"
             ));
+        }
+        if let Some(closed) = self.wait_closed {
+            lines.push(format!("Why: {}", closed.text()));
         }
         lines.join("\n")
     }
@@ -157,7 +184,7 @@ fn running(phase: Option<Phase>, name: &str, dur: &str) -> Node {
     n
 }
 
-fn single(node: Node) -> Graph {
+pub(super) fn single(node: Node) -> Graph {
     Graph {
         id: node.id.clone(),
         name: node.name.clone(),
@@ -171,6 +198,7 @@ fn single(node: Node) -> Graph {
             ready: 0,
             active: 1,
         },
+        run: None,
     }
 }
 

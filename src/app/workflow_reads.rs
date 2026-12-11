@@ -161,6 +161,7 @@ type WorkspaceGroups = (
     u32,
     Vec<tasty_agent::Task>,
     Vec<tasty_agent::WorkflowSummary>,
+    Vec<tasty_agent::task::RunView>,
 );
 
 /// 화면 workflow 목록을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
@@ -178,13 +179,16 @@ fn read(
         return None;
     }
     let (ids, seq) = (workspaces.to_vec(), sequence.clone());
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
     let request = tasty_memory::writer::MemoryRequest::unit(0, move |mem| {
         Ok(ids
             .iter()
             .map(|workspace| {
                 tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, seq.as_ref())
-                    .workflow_groups(*workspace)
-                    .map(|(tasks, workflows)| (*workspace, tasks, workflows))
+                    .workflow_groups_with_runs(*workspace, now_ms)
+                    .map(|(tasks, workflows, runs)| (*workspace, tasks, workflows, runs))
                     .map_err(|error| error.to_string())
             })
             .collect::<Result<Vec<_>, String>>())
@@ -212,10 +216,11 @@ fn read(
     let snapshots = match listed {
         Ok(listed) => listed
             .into_iter()
-            .map(|(id, tasks, workflows)| WorkspaceSnapshot {
+            .map(|(id, tasks, workflows, runs)| WorkspaceSnapshot {
                 id,
                 tasks,
                 workflows,
+                runs,
                 runner: (false, false),
             })
             .collect(),

@@ -267,6 +267,7 @@ fn present(
         id: workspace_id,
         tasks,
         workflows: summaries,
+        runs,
         runner: (running, crashed),
     } = snapshot;
 
@@ -289,7 +290,11 @@ fn present(
             .filter(|t| summary.task_ids.contains(&t.id))
             .cloned()
             .collect();
-        let mut graph = build_graph(summary, &subset);
+        let run = summary
+            .id
+            .strip_prefix("w:")
+            .and_then(|run_id| runs.iter().find(|r| r.run_id == run_id));
+        let mut graph = build_graph(summary, &subset, run);
         // 순환 관계가 있어도 그래프는 그린다. 배너에 표시할 경로만 추가로 찾으며
         // 그룹 밖 의존성 오류는 순환 경고로 처리하지 않는다.
         graph.cycle = if summary.has_cycle {
@@ -359,6 +364,7 @@ pub fn layout_config(theme: &Theme, direction: WorkflowDirection) -> LayoutConfi
         node_size: (theme.workflow_node_width(), theme.workflow_node_height()),
         layer_gap: theme.workflow_layer_gap(),
         sibling_gap: theme.workflow_sibling_gap(),
+        run: tasty_ui_widgets::run_layout_config(theme),
         ..LayoutConfig::default()
     }
 }
@@ -409,6 +415,7 @@ mod tests {
                 id: workspace,
                 tasks: Vec::new(),
                 workflows: Vec::new(),
+                runs: Vec::new(),
                 runner: (false, false),
             },
         ]));
@@ -446,6 +453,7 @@ mod tests {
                     id: workspace,
                     tasks: Vec::new(),
                     workflows: Vec::new(),
+                    runs: Vec::new(),
                     runner: (false, false),
                 },
             ]));
@@ -633,6 +641,9 @@ mod tests {
                     skip: None,
                     phase: None,
                     unknown_reason: None,
+                    job: None,
+                    wait: None,
+                    wait_closed: None,
                 })
                 .collect(),
             edges: (1..nodes.len())
@@ -645,6 +656,7 @@ mod tests {
                 .collect(),
             cycle: None,
             done: 0,
+            run: None,
         };
         WorkflowData {
             workspace_id: 1,

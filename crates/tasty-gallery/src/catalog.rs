@@ -2563,6 +2563,78 @@ pub fn pages() -> Vec<Page> {
                     ],
                 ),
                 section(
+                    "workflow-jobs",
+                    "Workflows · runs and jobs",
+                    vec![
+                        spec(
+                            "run-jobs-as-frames",
+                            "A run — each job a frame, needs between frames",
+                            Some("job 마다 틀(머리 띠 24 · 안쪽 여백 12) · 틀 사이 needs 선은 depends_on 모양"),
+                            components::workflow::run::draw_run,
+                        ),
+                        spec(
+                            "job-states-and-a-deferred-result",
+                            "Job state — six states and a deferred result",
+                            Some("job 은 자기 색 없이 task 상태 모양을 빌린다 · 미뤄진 결과는 라벨 뒤에 붙는다"),
+                            components::workflow::run::draw_job_states,
+                        ),
+                        spec(
+                            "job-drawer-start-condition-and-why",
+                            "Selected job — start condition, why not started, why still active",
+                            Some("시작 조건 · task 수 · job id · 막은 선행 job · 종결하지 않은 task"),
+                            components::workflow::run::draw_job_drawer,
+                        ),
+                        spec(
+                            "tasks-of-a-pending-job-and-of-a-job-that-did-not-start",
+                            "Tasks of a job that has not opened, and of one that did not start",
+                            Some("열리지 않은 job 의 task 는 waiting 그대로 · 미시작 job 의 task 는 JOB NOT STARTED"),
+                            components::workflow::run::draw_job_tasks,
+                        ),
+                        spec(
+                            "job-result-edge-from-job",
+                            "Job result — from_job, job to task",
+                            Some("job 틀에서 task 로 · binding 색 · 파선 8 2 2 2 2 2"),
+                            components::workflow::run::draw_from_job,
+                        ),
+                        spec(
+                            "run-row-and-header",
+                            "List row and header — a run's kind and its jobs",
+                            Some("모든 행에 종류 태그 · 실행은 job 수와 실행 상태 값"),
+                            components::workflow::run::draw_rows_and_header,
+                        ),
+                    ],
+                ),
+                section(
+                    "workflow-input",
+                    "Workflows · input waits",
+                    vec![
+                        spec(
+                            "input-wait-three-sources",
+                            "Waiting for an answer — node, declared agent, declared run, provider",
+                            Some("답 입력란 없음 · 알림 · 질문 · 선택지 · 기한 · 답 명령 한 줄과 복사 버튼"),
+                            components::workflow::input::draw_sources,
+                        ),
+                        spec(
+                            "input-wait-deadline-and-closed",
+                            "Deadline passed, and a wait that closed",
+                            Some("기한 경과는 카드 그대로 라벨만 · 닫힌 대기는 이유를 상세와 호버에"),
+                            components::workflow::input::draw_deadline_and_closed,
+                        ),
+                        spec(
+                            "input-wait-hover-lines",
+                            "Hover — a why-line per source",
+                            Some("출처마다 있는 것만 적는 이유 한 줄"),
+                            components::workflow::input::draw_hover,
+                        ),
+                        spec(
+                            "input-wait-and-jobs-narrow",
+                            "Narrow — the drawer over the canvas, the header in two rows",
+                            Some("480 미만에서 상세가 캔버스를 덮고 640 미만에서 헤더가 두 줄"),
+                            components::workflow::run::draw_narrow,
+                        ),
+                    ],
+                ),
+                section(
                     "workflow-shell",
                     "Workflows · chrome, detail & surface",
                     vec![

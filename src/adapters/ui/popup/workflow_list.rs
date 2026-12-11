@@ -21,7 +21,9 @@ use crate::adapters::ui::surface::workflow_graph::{
     WorkflowChrome, WorkflowTarget,
     chrome::{ChromeAction, draw_detail_backbar_actions},
     draw_workflow_graph,
-    model::{WorkflowStatus, WorkflowStatusText as _, format_clock, skip_count_suffix},
+    model::{
+        WorkflowStatus, WorkflowStatusText as _, format_clock, run_count_suffix, skip_count_suffix,
+    },
     node::status_colors,
     view::{POLL_INTERVAL, WorkflowGraphView, WorkflowSourceTarget},
 };
@@ -54,9 +56,10 @@ pub struct WorkflowRow {
     workspace_name: String,
     id: String,
     name: String,
-    /// `kind == "connected"` — 사용자가 묶은 게 아니라 의존 연결성에서 도출된
-    /// 그룹. 행 끝에 태그로 표시한다.
-    derived: bool,
+    /// 묶음의 출처(`run`·`keyed`·`connected`). 행 끝에 태그로 표시한다.
+    kind: &'static str,
+    /// 실행의 job 집계. 실행은 task 가 아니라 job 을 센다. job 층을 받지 못한 실행은 없다.
+    jobs: Option<RunCounts>,
     rollup: WorkflowStatus,
     done: usize,
     total: usize,
@@ -66,6 +69,34 @@ pub struct WorkflowRow {
     /// agent 세션이 사람의 입력을 기다리는 task 수. rollup 은 running 그대로이므로 따로 알린다.
     awaiting: usize,
     updated_at: u64,
+}
+
+/// 실행 하나의 job 집계와 실행의 상태 값.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RunCounts {
+    done: usize,
+    total: usize,
+    not_started: usize,
+    /// 실행의 상태 값이 `open` 인가. job 수에서 계산하지 않는다.
+    open: bool,
+}
+
+impl RunCounts {
+    fn of(run: &tasty_agent::task::RunView) -> Self {
+        use tasty_agent::task::workflow::record::RunState;
+        use tasty_agent::task::workflow::run::JobState;
+        let count = |state: JobState| run.jobs.iter().filter(|j| j.state == state).count();
+        let not_started = count(JobState::NotStarted);
+        Self {
+            done: count(JobState::Succeeded)
+                + count(JobState::Failed)
+                + count(JobState::Cancelled)
+                + not_started,
+            total: run.jobs.len(),
+            not_started,
+            open: run.state == RunState::Open,
+        }
+    }
 }
 
 /// updated_at 내림차순으로 표시해 최근 생성·진행한 workflow를 위에 둔다.
@@ -166,14 +197,23 @@ impl WorkflowListState {
             match result.map(|snapshots| {
                 snapshots
                     .into_iter()
-                    .flat_map(|snapshot| snapshot.workflows)
+                    .flat_map(|snapshot| {
+                        let runs = snapshot.runs;
+                        snapshot.workflows.into_iter().map(move |s| {
+                            let jobs =
+                                s.id.strip_prefix("w:")
+                                    .and_then(|id| runs.iter().find(|r| r.run_id == id))
+                                    .map(RunCounts::of);
+                            (s, jobs)
+                        })
+                    })
                     .collect::<Vec<_>>()
             }) {
                 Ok(summaries) => {
                     self.list_error = None;
                     self.rows = summaries
                         .into_iter()
-                        .map(|s| {
+                        .map(|(s, jobs)| {
                             let c = &s.state_counts;
                             WorkflowRow {
                                 workspace_name: engine
@@ -186,7 +226,8 @@ impl WorkflowListState {
                                 workspace_id: s.workspace_id,
                                 id: s.id,
                                 name: s.name,
-                                derived: s.kind == tasty_agent::task::workflow::KIND_CONNECTED,
+                                kind: s.kind,
+                                jobs,
                                 rollup: WorkflowStatus::from_name(s.rollup_state),
                                 done: c.succeeded + c.failed + c.cancelled + c.skipped,
                                 total: s.task_count,
@@ -559,21 +600,43 @@ fn draw_list(
     close
 }
 
-/// 출처·상태와 정확한 완료/전체 개수, 건너뛴 수를 표시한다.
+/// 묶음 출처의 태그 문구.
+fn kind_label(kind: &str) -> &'static str {
+    use tasty_agent::task::workflow::{KIND_CONNECTED, KIND_RUN};
+    match kind {
+        KIND_RUN => t("workflow_list.kind.run"),
+        KIND_CONNECTED => t("workflow_list.kind.connected"),
+        _ => t("workflow_list.kind.keyed"),
+    }
+}
+
+/// 출처·상태와 정확한 완료/전체 개수, 건너뛴 수를 표시한다. 실행은 job 수와 실행의 상태 값을 적는다.
 fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
     // trailing 영역은 오른쪽부터 채우므로 화면 순서의 역순으로 그린다.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme.workflow_row_summary_gap().value();
-        ui.label(
-            egui::RichText::new(format!(
+        let count = match row.jobs {
+            Some(jobs) => format!(
+                "{}{}",
+                t_fmt2(
+                    "workflow_list.job_count",
+                    &jobs.done.to_string(),
+                    &jobs.total.to_string()
+                ),
+                run_count_suffix(jobs.not_started, jobs.open)
+            ),
+            None => format!(
                 "{}/{}{}",
                 row.done,
                 row.total,
                 skip_count_suffix(row.skipped, row.not_selected)
-            ))
-            .family(tasty_ui_widgets::label_font_family())
-            .size(theme.workflow_row_count_font_size().value())
-            .color(theme.workflow_row_count_fg().to_egui()),
+            ),
+        };
+        ui.label(
+            egui::RichText::new(count)
+                .family(tasty_ui_widgets::label_font_family())
+                .size(theme.workflow_row_count_font_size().value())
+                .color(theme.workflow_row_count_fg().to_egui()),
         );
         // 작은 글자의 대비를 확보하는 상태별 label 색을 사용한다.
         let (_, _, label_fg) = status_colors(theme, row.rollup);
@@ -598,15 +661,7 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
                 .color(theme.workflow_phase_awaiting_label().to_egui()),
             );
         }
-        if row.derived {
-            tag(
-                ui,
-                theme,
-                t("workflow_list.derived"),
-                TagVariant::Default,
-                false,
-            );
-        }
+        tag(ui, theme, kind_label(row.kind), TagVariant::Default, false);
     });
 }
 
@@ -706,7 +761,12 @@ mod tests {
             workspace_name: String::new(),
             id: id.to_string(),
             name: String::new(),
-            derived: id.starts_with("c:"),
+            kind: if id.starts_with("c:") {
+                "connected"
+            } else {
+                "keyed"
+            },
+            jobs: None,
             rollup: WorkflowStatus::Waiting,
             done: 0,
             total: 0,

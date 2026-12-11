@@ -31,6 +31,9 @@ fn node(id: &str) -> WorkflowNodeData {
         skip: None,
         phase: None,
         unknown_reason: None,
+        job: None,
+        wait: None,
+        wait_closed: None,
     }
 }
 
@@ -50,6 +53,7 @@ fn two_node_view() -> WorkflowGraphView {
         }],
         cycle: None,
         done: 2,
+        run: None,
     };
     let mut view = WorkflowGraphView::default();
     view.source.data = Some(WorkflowData {

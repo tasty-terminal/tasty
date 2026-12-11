@@ -1,31 +1,37 @@
 //! workflow 카드·엣지를 공통 그래프 캔버스에 주입하는 painter.
 //! 캔버스 자체(이동·배율·선택·꺾인선·미니맵)는 `tasty_ui_widgets::draw_graph_canvas`가 그린다.
 
+use tasty_dag_layout::FrameEdgeTarget;
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::{EdgeInk, GraphNodeVisual, GraphPainter};
+use tasty_ui_widgets::{
+    EdgeInk, GraphFrameVisual, GraphNodeVisual, GraphPainter, JobFrameView, paint_job_frame,
+};
 
 use super::model::{
-    EdgeSelection, WorkflowEdgeData, WorkflowGraphData, WorkflowNodeData, WorkflowRelation,
+    EdgeSelection, RunData, WorkflowEdgeData, WorkflowGraphData, WorkflowNodeData, WorkflowRelation,
 };
 use super::node::paint_node;
 
 /// 한 프레임의 workflow painter. 사이클 노드와 시각은 프레임마다 정한다.
-pub struct WorkflowPainter {
+pub struct WorkflowPainter<'a> {
     /// duration 계산 기준 시각(epoch ms).
     now_ms: u64,
     cycle: std::collections::HashSet<String>,
+    /// 실행의 job 층. 틀과 job 선이 읽는다.
+    run: Option<&'a RunData>,
 }
 
-impl WorkflowPainter {
-    pub fn new(graph: &WorkflowGraphData, now_ms: u64) -> Self {
+impl<'a> WorkflowPainter<'a> {
+    pub fn new(graph: &'a WorkflowGraphData, now_ms: u64) -> Self {
         Self {
             now_ms,
             cycle: cycle_set(graph),
+            run: graph.run.as_ref(),
         }
     }
 }
 
-impl GraphPainter<WorkflowGraphData> for WorkflowPainter {
+impl GraphPainter<WorkflowGraphData> for WorkflowPainter<'_> {
     fn dimmed_nodes(&self, graph: &WorkflowGraphData) -> Vec<bool> {
         dead_path(graph)
     }
@@ -79,6 +85,60 @@ impl GraphPainter<WorkflowGraphData> for WorkflowPainter {
         }
         .to_egui()
     }
+
+    fn frame_edge_ink(
+        &self,
+        theme: &Theme,
+        graph: &WorkflowGraphData,
+        from: usize,
+        to: FrameEdgeTarget,
+        highlight: bool,
+    ) -> EdgeInk {
+        // needs 는 job 이 job 을 기다리는 선이라 depends_on 모양이고, 결과를 읽는 선은 FromJob 이다.
+        let (relation, dim) = match to {
+            FrameEdgeTarget::Frame(job) => (
+                WorkflowRelation::DependsOn,
+                self.run.is_some_and(|run| run.needs_blocked(from, job)),
+            ),
+            // 실패한 job 의 결과도 읽으므로, 읽는 task 가 돌지 않을 때만 흐리다.
+            FrameEdgeTarget::Node(node) => (
+                WorkflowRelation::FromJob,
+                graph.nodes.get(node).is_some_and(|n| n.status.is_dimmed()),
+            ),
+        };
+        EdgeInk {
+            color: edge_ink(theme, relation, dim, highlight).to_egui(),
+            width: theme.workflow_edge_width(),
+            dash: relation.dash(),
+        }
+    }
+
+    fn paint_frame(
+        &self,
+        painter: &egui::Painter,
+        theme: &Theme,
+        rect: egui::Rect,
+        frame: usize,
+        vis: &GraphFrameVisual,
+    ) {
+        let Some(job) = self.run.and_then(|run| run.jobs.get(frame)) else {
+            return;
+        };
+        let label = job.status_label();
+        let view = JobFrameView {
+            name: &job.id,
+            tone: job.status.tone(),
+            glyph: job.status.glyph(),
+            label: &label,
+        };
+        paint_job_frame(painter, theme, rect, &view, vis);
+    }
+
+    fn frame_hover_text(&self, frame: usize) -> String {
+        self.run
+            .map(|run| run.hover_text(frame))
+            .unwrap_or_default()
+    }
 }
 
 /// 엣지 잉크. 선택 노드의 강조색이 가장 앞서고, 쓸 수 없는 경로는 관계 색을 버린 `workflow-edge-dim` 실선 잉크다.
@@ -101,6 +161,7 @@ fn edge_ink(
         WorkflowRelation::Reduce => theme.workflow_edge_reduce(),
         WorkflowRelation::Binding => theme.workflow_edge_binding(),
         WorkflowRelation::Transition => theme.workflow_edge_transition(),
+        WorkflowRelation::FromJob => theme.workflow_edge_from_job(),
     }
 }
 

@@ -96,12 +96,16 @@ fn header(
         );
     let name_font = egui::FontId::proportional(theme.font_size_body.value());
     // 앱 문자열 `{done} / {total} done`(빗금 양옆 공백) + 목록 행과 같은 건너뜀 접미사.
-    let count = format!(
-        "{} / {} done{}",
-        super::done_count(&graph.nodes),
-        graph.nodes.len(),
-        super::skip_count_suffix(&graph.nodes)
-    );
+    // 실행은 task 가 아니라 job 을 세고 실행의 상태 값을 뒤에 적는다.
+    let count = match &graph.run {
+        Some(run) => run.header_count(),
+        None => format!(
+            "{} / {} done{}",
+            super::done_count(&graph.nodes),
+            graph.nodes.len(),
+            super::skip_count_suffix(&graph.nodes)
+        ),
+    };
     let count_font = tasty_ui_widgets::label_font(theme.font_size_caption.value());
     let count_w = super::node::text_width(ui, &count, &count_font);
     let name_x = ident.min.x + icon + gap;
@@ -252,7 +256,7 @@ pub fn paint(
     if view
         .selected
         .as_deref()
-        .is_some_and(|s| graph.node(s).is_none())
+        .is_some_and(|s| graph.node(s).is_none() && super::run::job_of_key(graph, s).is_none())
     {
         view.selected = None;
     }
