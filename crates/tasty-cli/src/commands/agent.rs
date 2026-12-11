@@ -164,11 +164,13 @@ pub enum AgentCommands {
         #[arg(long, default_value = "table")]
         format: String,
     },
-    /// List every registered workflow. A workflow is derived, not stored: tasks tagged
-    /// with the same `metadata.workflow` string form one explicit group, and the
-    /// rest are grouped by weak connectivity (`depends_on` / `Fallback.task` /
-    /// `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2
-    /// `transitions`). Omit `--workspace` to scan every live workspace.
+    /// List the workflows of the registered tasks, in three kinds. The tasks of a stored
+    /// workflow run (`workflow-submit`) form one `run` entry. Of the rest, tasks tagged
+    /// with the same `metadata.workflow` string form one `keyed` group, and the
+    /// remaining tasks form `connected` groups by weak connectivity (`depends_on` /
+    /// `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2
+    /// `transitions`). Only runs are stored; the other two are derived. Omit
+    /// `--workspace` to scan every live workspace.
     WorkflowList {
         /// Restrict to one workspace. Omitted = every live workspace.
         #[arg(long = "workspace", visible_alias = "workspace-id")]
@@ -214,7 +216,8 @@ pub enum AgentCommands {
         dry_run: bool,
     },
     /// Output one workflow (as listed by `workflow-list`) as a parent ID table, JSON or Graphviz dot —
-    /// the same node/edge shape as `task-graph`, restricted to that workflow.
+    /// the same node/edge shape as `task-graph`, restricted to that workflow. For a stored run
+    /// (`w:<run id>`) the table output starts with a table of its jobs.
     WorkflowGet {
         /// Workflow id from `workflow-list` (`m:<metadata.workflow>` or `c:<root task id>`),
         /// or a stored run `w:<run id>`, whose answer adds the job layer (`run`).

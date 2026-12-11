@@ -717,12 +717,14 @@ tasty agent workflow-get --id c:t-1716800000123-1 --format json  # 그 workflow 
 tasty agent workflow-get --id m:build --workspace 1 --format dot
 ```
 
-`task-graph`·`workflow-get` 의 기본 출력은 [부모 ID 표](cli-structure.md#부모-id-표-formatparent_tablers)이고 열은 `id`, `parents`, `name`, `state` 다. `parents` 에는 DOT 과 같은 간선의 원본을 모두 넣으므로 fallback·전이 원본도 부모로 보인다. 간선 종류는 `--format json` 이나 `--format dot` 으로 본다. 갈래에서 선택되지 않은 task 의 `state` 는 DOT 라벨과 같은 `not selected` 다. 표 본문은 stdout 에, `cycle`·`runner` 는 stderr 에 한 줄씩 쓴다. 순환이 있어도 모든 행을 낸다. `workflow-get` 의 `workflow` 요약은 표에 싣지 않는다.
+`task-graph`·`workflow-get` 의 기본 출력은 [부모 ID 표](cli-structure.md#부모-id-표-formatparent_tablers)이고 열은 `id`, `parents`, `name`, `state` 다. 저장된 실행(`w:<실행 id>`)의 `workflow-get` 은 job 표를 먼저 쓰고 빈 줄 뒤에 task 표를 쓴다. job 표의 열은 `id`(job id), `parents`(`needs`), `start_when`, `state`, `note` 이고, `note` 는 시작하지 않은 job 을 막은 선행 job(`blocked by <job>(<상태>)`), 열린 job 이 기다리는 task(`waiting on <task>(<상태>)`), 다음 판정 대기(`judgment pending`)를 `; ` 로 이어 적는다. 이때 task 표에는 그 task 의 job 을 적는 `job` 열이 붙는다. job 의 결과 문서는 `--format json` 으로 본다. `parents` 에는 DOT 과 같은 간선의 원본을 모두 넣으므로 fallback·전이 원본도 부모로 보인다. 간선 종류는 `--format json` 이나 `--format dot` 으로 본다. 갈래에서 선택되지 않은 task 의 `state` 는 DOT 라벨과 같은 `not selected` 다. 표 본문은 stdout 에, `cycle`·`runner` 는 stderr 에 한 줄씩 쓴다. 순환이 있어도 모든 행을 낸다. `workflow-get` 의 `workflow` 요약은 표에 싣지 않는다.
 
 `task-graph`·`workflow-get` 의 `--format dot` 은 응답의 `dot` 본문만 stdout 에 쓰고 `cycle`·`runner` 는 stderr 에 한 줄씩 쓴다(`crates/tasty-cli/src/format/graph_dot.rs`). stdout 을 그대로 Graphviz 에 넘기기 위해서다. 응답 전체(JSON)가 필요하면 `--format json` 이나 IPC `agent.task_graph`·`agent.workflow_get` 을 쓴다.
 
-workflow 는 영속 레코드가 아니라 `metadata.workflow`(explicit, id `m:<값>`) 또는 그래프 연결성
-(derived, id `c:<root task id>`)에서 도출된다 — 같은 task 집합이면 id 가 항상 같다.
+조회의 workflow 는 세 종류다: 저장된 workflow 실행(`kind: run`, id `w:<실행 id>`),
+`metadata.workflow` 로 묶은 그룹(`keyed`, id `m:<값>`), 그래프 연결성에서 도출한 그룹
+(`connected`, id `c:<root task id>`). 실행에 속한 task 는 뒤의 두 그룹에 들지 않는다. 뒤의 둘은
+저장하지 않고 도출하므로 같은 task 집합이면 id 가 항상 같다.
 `workflow-list` 는 `--workspace` 를 생략하면 *살아있는* workspace 전부를 순회하며
 (응답 `scope: "live_workspaces"`), 삭제된 workspace 에 남은 고아 task 는 열거하지
 않는다(그건 아래 "자동 GC" 의 몫). 도출 규칙과 응답 필드는

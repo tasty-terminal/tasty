@@ -1,5 +1,6 @@
 //! `task-graph`·`workflow-get` 의 기본 출력. 호스트의 JSON `nodes`·`edges` 로 부모 ID 표를 만들고,
-//! 순환과 runner 상태는 `--format dot` 처럼 stderr 에 쓴다.
+//! 순환과 runner 상태는 `--format dot` 처럼 stderr 에 쓴다. 저장된 workflow 실행(응답에 `run` 이
+//! 있다)이면 job 표를 먼저 쓰고, task 표에 그 task 의 job 을 싣는다.
 
 use std::collections::HashMap;
 
@@ -33,22 +34,99 @@ fn table_body(result: &Value) -> Option<String> {
         }
     }
     let text = |node: &Value, key: &str| node.get(key).and_then(Value::as_str).map(str::to_string);
+    let jobs = result.pointer("/run/jobs").and_then(Value::as_array);
+    // task id → 그 task 의 job id. 실행 응답에만 있다.
+    let job_of: HashMap<&str, &str> = jobs
+        .into_iter()
+        .flatten()
+        .filter_map(|job| Some((job.get("id")?.as_str()?, job.get("task_ids")?.as_array()?)))
+        .flat_map(|(job, tasks)| tasks.iter().filter_map(move |t| Some((t.as_str()?, job))))
+        .collect();
     let rows = nodes
         .iter()
         .map(|node| {
             let id = text(node, "id").unwrap_or_default();
+            let mut cells = vec![text(node, "name"), Some(state_label(node))];
+            if jobs.is_some() {
+                cells.push(job_of.get(id.as_str()).map(|job| job.to_string()));
+            }
             TableRow {
                 parents: parents.remove(id.as_str()).unwrap_or_default(),
-                cells: vec![text(node, "name"), Some(state_label(node))],
+                cells,
                 id,
             }
         })
         .collect();
-    Some(parent_table::render(
-        &["name", "state"],
+    let Some(jobs) = jobs else {
+        return Some(parent_table::render(
+            &["name", "state"],
+            rows,
+            IdOrder::Text,
+        ));
+    };
+    let mut body = job_table(jobs);
+    body.push('\n');
+    body.push_str(&parent_table::render(
+        &["name", "state", "job"],
         rows,
         IdOrder::Text,
-    ))
+    ));
+    Some(body)
+}
+
+/// 실행의 job 표. id 는 job id, parents 는 `needs` 다. `note` 는 시작하지 않은 job 을 막은 선행 job,
+/// 열린 job 이 기다리는 task, 다음 판정을 기다리는지를 적는다.
+fn job_table(jobs: &[Value]) -> String {
+    let text = |job: &Value, key: &str| job.get(key).and_then(Value::as_str).map(str::to_string);
+    let names = |job: &Value, key: &str| -> Vec<String> {
+        job.get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect()
+    };
+    let rows = jobs
+        .iter()
+        .map(|job| TableRow {
+            id: text(job, "id").unwrap_or_default(),
+            parents: names(job, "needs"),
+            cells: vec![
+                text(job, "start_when"),
+                text(job, "state"),
+                Some(job_note(job)).filter(|note| !note.is_empty()),
+            ],
+        })
+        .collect();
+    parent_table::render(&["start_when", "state", "note"], rows, IdOrder::Text)
+}
+
+fn job_note(job: &Value) -> String {
+    let pairs = |key: &str, name: &str| -> Vec<String> {
+        job.get(key)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| {
+                let who = entry.get(name)?.as_str()?;
+                let state = entry.get("state")?.as_str()?;
+                Some(format!("{who}({state})"))
+            })
+            .collect()
+    };
+    let mut notes = Vec::new();
+    let blocking = pairs("not_started", "job");
+    if !blocking.is_empty() {
+        notes.push(format!("blocked by {}", blocking.join(",")));
+    }
+    let waiting = pairs("waiting_on", "task");
+    if !waiting.is_empty() {
+        notes.push(format!("waiting on {}", waiting.join(",")));
+    }
+    if job.get("judgment_pending").and_then(Value::as_bool) == Some(true) {
+        notes.push("judgment pending".to_string());
+    }
+    notes.join("; ")
 }
 
 /// 갈래에서 고르지 않아 건너뛴 task 는 실패 전파로 건너뛴 task 와 구분한다. DOT 라벨과 같은 문구다.
@@ -106,6 +184,47 @@ mod tests {
              | t-a | - | one | succeeded |\n\
              | t-c | t-a,t-b | merge | waiting |\n\
              | t-b | - | two | ready |\n"
+        );
+    }
+
+    #[test]
+    fn a_run_response_writes_the_job_table_first_and_the_job_of_each_task() {
+        let body = table_body(&json!({
+            "format": "json",
+            "nodes": [
+                {"id": "review", "name": "review", "state": "failed", "skip": null},
+                {"id": "check", "name": "check", "state": "running", "skip": null},
+                {"id": "decide", "name": "decide", "state": "skipped", "skip": null}
+            ],
+            "edges": [],
+            "run": {"jobs": [
+                {"id": "issue_a", "needs": [], "start_when": "all_succeeded", "state": "failed",
+                 "not_started": null, "task_ids": ["review"], "waiting_on": [],
+                 "judgment_pending": true},
+                {"id": "issue_b", "needs": [], "start_when": "all_succeeded", "state": "active",
+                 "not_started": null, "task_ids": ["check"],
+                 "waiting_on": [{"task": "check", "state": "running"}],
+                 "judgment_pending": false},
+                {"id": "merge", "needs": ["issue_b", "issue_a"], "start_when": "all_succeeded",
+                 "state": "not_started",
+                 "not_started": [{"job": "issue_a", "state": "failed"}],
+                 "task_ids": ["decide"], "waiting_on": [], "judgment_pending": false}
+            ]}
+        }))
+        .expect("graph response");
+        assert_eq!(
+            body,
+            "| id | parents | start_when | state | note |\n\
+             |---|---|---|---|---|\n\
+             | issue_a | - | all_succeeded | failed | judgment pending |\n\
+             | merge | issue_a,issue_b | all_succeeded | not_started | blocked by issue_a(failed) |\n\
+             | issue_b | - | all_succeeded | active | waiting on check(running) |\n\
+             \n\
+             | id | parents | name | state | job |\n\
+             |---|---|---|---|---|\n\
+             | check | - | check | running | issue_b |\n\
+             | decide | - | decide | skipped | merge |\n\
+             | review | - | review | failed | issue_a |\n"
         );
     }
 

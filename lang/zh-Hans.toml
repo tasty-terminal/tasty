@@ -6572,7 +6572,7 @@ help = "工作区 ID（不依赖焦点，必填）"
 help = "格式：table | json | dot。默认值：table（父 ID 表）。表中将每条边的源节点列为父节点；使用 json 或 dot 查看边的种类"
 
 [cli.help._root.agent.workflow-list]
-about = "列出所有已注册的工作流。工作流由推导得出，不单独存储：标有相同 `metadata.workflow` 字符串的任务形成一个显式分组，其余任务按弱连通性分组（`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`）。省略 `--workspace` 可扫描所有现存工作区"
+about = "按三种类型列出已注册任务的工作流。属于已存储工作流运行（`workflow-submit`）的任务形成一个 `run` 条目。其余任务中，标有相同 `metadata.workflow` 字符串的任务形成一个 `keyed` 分组，剩下的任务按弱连通性（`depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions`）形成 `connected` 分组。只有运行会被存储，另外两种由推导得出。省略 `--workspace` 可扫描所有现存工作区"
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "限制为单个工作区。省略 = 所有现存工作区"
@@ -6584,7 +6584,7 @@ help = "同时包含每个工作流的任务 ID 列表（`task_ids`）"
 help = "只列出用此请求键提交的工作流运行（`workflow-submit --request-key`）"
 
 [cli.help._root.agent.workflow-get]
-about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流（由 `workflow-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该工作流"
+about = "以父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流（由 `workflow-list` 列出）——节点和边的结构与 `task-graph` 相同，仅限该工作流。对于已存储的运行（`w:<运行 id>`），表格输出以其 job 表开头"
 
 [cli.help._root.agent.workflow-get.arg.id]
 help = "来自 `workflow-list` 的工作流 ID（`m:<metadata.workflow>` 或 `c:<root task id>`），或已存储的运行 `w:<运行 id>`，此时应答会附加 job 层（`run`）"

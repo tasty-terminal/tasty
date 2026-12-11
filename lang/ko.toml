@@ -6345,7 +6345,7 @@ help = "워크스페이스 id (포커스 무관 — 필수)"
 help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). 표는 모든 간선의 출발점을 부모로 나열합니다. 간선 종류를 확인하려면 `json` 또는 `dot`을 사용하세요"
 
 [cli.help._root.agent.workflow-list]
-about = "등록된 작업에서 워크플로 목록을 계산합니다. 같은 `metadata.workflow` 문자열을 가진 작업을 묶고, 나머지는 `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` 연결을 방향과 무관하게 따라 묶습니다. 워크플로를 별도로 저장하지 않습니다. `--workspace`를 생략하면 현재 있는 모든 워크스페이스를 조회합니다."
+about = "등록된 작업의 워크플로 목록을 세 종류로 냅니다. 저장된 워크플로 실행(`workflow-submit`)에 속한 작업은 `run` 항목 하나가 됩니다. 나머지 가운데 같은 `metadata.workflow` 문자열을 가진 작업은 `keyed` 그룹으로 묶고, 그 나머지는 `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` 연결을 방향과 무관하게 따라 `connected` 그룹으로 묶습니다. 저장되는 것은 실행뿐이고 나머지 둘은 계산한 결과입니다. `--workspace`를 생략하면 현재 있는 모든 워크스페이스를 조회합니다."
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "한 워크스페이스로 좁힌다. 생략하면 살아 있는 워크스페이스 전부"
@@ -6357,7 +6357,7 @@ help = "각 워크플로의 task id 목록(`task_ids`)도 함께 낸다"
 help = "이 요청 키로 제출한 워크플로 실행만 낸다(`workflow-submit --request-key`)"
 
 [cli.help._root.agent.workflow-get]
-about = "(`workflow-list`에 나열된) 워크플로 하나를 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다. `task-graph`와 동일한 노드/간선 구조를 사용하며 해당 워크플로로 범위를 제한합니다"
+about = "(`workflow-list`에 나열된) 워크플로 하나를 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다. `task-graph`와 동일한 노드/간선 구조를 사용하며 해당 워크플로로 범위를 제한합니다. 저장된 실행(`w:<실행 id>`)이면 표 출력은 job 표로 시작합니다"
 
 [cli.help._root.agent.workflow-get.arg.id]
 help = "`workflow-list` 가 준 워크플로 id (`m:<metadata.workflow>` 또는 `c:<루트 task id>`), 또는 저장된 실행 `w:<실행 id>`. 실행이면 응답에 job 층(`run`)이 더해진다"

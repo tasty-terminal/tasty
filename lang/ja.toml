@@ -6345,7 +6345,7 @@ help = "ワークスペース id（フォーカス非依存 — 必須）"
 help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表). 表では、すべてのエッジの始点を親として一覧表示します。エッジの種類を確認するには、`json` または `dot` を使用してください"
 
 [cli.help._root.agent.workflow-list]
-about = "登録済みタスクからワークフロー一覧を計算します。同じ `metadata.workflow` 文字列を持つタスクを 1 つのグループにし、残りは `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` の接続を方向に関係なくたどってまとめます。ワークフローを別に保存することはありません。`--workspace` を省略すると現在の全ワークスペースを調べます。"
+about = "登録済みタスクのワークフロー一覧を 3 種類で出力します。保存されたワークフロー実行（`workflow-submit`）に属するタスクは `run` 項目 1 つになります。残りのうち、同じ `metadata.workflow` 文字列を持つタスクは `keyed` グループにまとめ、その残りは `depends_on` / `Fallback.task` / `Reduce.inputs` / `metadata.fallback_of` / v2 `bindings` / v2 `transitions` の接続を方向に関係なくたどって `connected` グループにまとめます。保存されるのは実行だけで、残りの 2 種類は計算した結果です。`--workspace` を省略すると現在の全ワークスペースを調べます。"
 
 [cli.help._root.agent.workflow-list.arg.workspace_id]
 help = "1 つのワークスペースに絞る。省略すると生きているワークスペース全部"
@@ -6357,7 +6357,7 @@ help = "各ワークフローの task id 一覧（`task_ids`）も一緒に出�
 help = "このリクエストキーで提出したワークフロー実行だけを出す（`workflow-submit --request-key`）"
 
 [cli.help._root.agent.workflow-get]
-about = "（`workflow-list` に表示される）ワークフローを 1 つ、親 ID 表、JSON または Graphviz dot で出力します。`task-graph` と同じノード/エッジ構造を使用し、対象をそのワークフローに限定します"
+about = "（`workflow-list` に表示される）ワークフローを 1 つ、親 ID 表、JSON または Graphviz dot で出力します。`task-graph` と同じノード/エッジ構造を使用し、対象をそのワークフローに限定します。保存された実行（`w:<実行 id>`）では、表の出力は job の表から始まります"
 
 [cli.help._root.agent.workflow-get.arg.id]
 help = "`workflow-list` が出したワークフロー id（`m:<metadata.workflow>` または `c:<ルート task id>`）、または保存された実行 `w:<実行 id>`。実行なら応答に job 層（`run`）が加わる"
