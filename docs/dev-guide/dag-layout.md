@@ -4,7 +4,7 @@ Task DAG 를 화면에 그리기 전에 필요한 **"어느 노드를 어디에 
 만들고 아무것도 그리지 않는다.
 
 - crate: [`crates/tasty-dag-layout`](../../crates/tasty-dag-layout)
-- 공개 API: `layout_dag(node_ids, edges, cfg) -> GraphLayout`
+- 공개 API: `layout_dag(node_ids, edges, cfg) -> GraphLayout`, `layout_run(node_ids, edges, shape, cfg) -> GraphLayout`
 - 소비처: workflow surface / popup / 미니맵 / 갤러리 specimen (렌더는 이 crate 밖)
 
 ## 공개 API
@@ -35,6 +35,14 @@ pub struct EdgeRoute {
 `LayoutConfig` 는 `orientation` + `node_size` + `layer_gap` + `sibling_gap` +
 `component_gap` 이며 **전부 `LogicalPx`** 다 (raw `f32` 미노출 —
 [typed-length](../concepts/typed-length.md)).
+
+### 실행 배치 (`layout_run`)
+
+workflow 실행은 task 를 job 틀로 묶어 놓는다. `layout_run` 은 `RunShape { jobs: Vec<RunJob { needs, nodes }>, from_job: Vec<(job, node)> }` 를 받아 job 을 `needs` 최장 경로로 층에 놓고, job 마다 그 task 만으로 `layout_dag` 를 돌려 틀 안에 배치한다. 결과의 `GraphLayout::frames`(`FrameBox` — 틀 사각형과 층)와 `frame_edges`(`FrameEdgeRoute` — 틀에서 틀 또는 task 로 가는 경로)가 채워지고, `nodes`·`edges` 계약은 `layout_dag` 와 같다. `layout_dag` 결과에서는 두 벡터가 비어 있다.
+
+- 치수는 `LayoutConfig::run`(`RunLayoutConfig`: 틀 안쪽 여백 · 머리 띠 높이 · needs 선과 job 결과 선의 꺾임 거리 · 꺾임 사이 간격 · 카드 변과 틀 변에서 띄우는 거리)에서 읽는다.
+- 틀에서 나가는 선은 층 사이 틈에서만 꺾인다. 한 틈을 지나는 선이 많으면 선마다 자리를 하나씩 받고 틈이 그만큼 넓어진다(배치를 두 번 한다: 넉넉한 틈으로 경로를 세고, 쓴 자리 수로 다시 놓는다).
+- `shape.jobs` 에 속하지 않은 노드가 하나라도 있으면 틀 없이 `layout_dag` 결과를 돌려준다.
 
 ### 계약
 

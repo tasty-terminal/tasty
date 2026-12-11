@@ -409,6 +409,8 @@ fn finish(
         width: LogicalPx(max.0 - min.0),
         height: LogicalPx(max.1 - min.1),
         has_cycle: false, // 호출자(`run`)가 채운다
+        frames: Vec::new(),
+        frame_edges: Vec::new(),
     }
 }
 
