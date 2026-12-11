@@ -56,7 +56,7 @@
 
 ### 읽기 도구
 
-셸·PowerShell이 TOML을 직접 읽지 않도록 `crates/tasty-doc-guards`의 bin `official-plugins`가 잠금 파일을 줄 단위로 바꾼다. 네트워크는 쓰지 않는다. 종료코드는 0 통과, 1 검사 실패, 2 인자·입출력 오류다.
+셸·PowerShell이 TOML을 직접 읽지 않도록 `crates/tasty-doc-guards`의 bin `official-plugins`가 잠금 파일을 줄 단위로 바꾼다. 네트워크는 쓰지 않는다. 종료코드는 0 통과, 1 검사 실패, 2 인자 오류, 3 읽기·쓰기·도구 실행 같은 환경 오류이고, `verify`만 4(아직 받지 않은 파일만 있음)를 더 쓴다. 단계별 구분은 [공식 플러그인 해석](#공식-플러그인-해석)의 표다. 해석기가 쓰는 `resolve`·`floor-sources`·`floor`와 서명 파일 판정 `presigned --dir <폴더>`도 이 도구의 하위 명령이다.
 
 | 하위 명령 | 하는 일 |
 |---|---|
@@ -64,17 +64,17 @@
 | `check [--lock <파일>]` | 형식과 완비(모든 플러그인에 5플랫폼, 64자리 sha256, 계산한 파일 이름·URL)를 확인한다. 받기 스크립트가 경로 조각으로 쓰는 값도 제한한다. `id`는 `com.tasty.` 뒤에 `[a-z0-9-]`만, `tag`는 `[A-Za-z0-9._-]`로만 된 `.`·`..`이 아닌 값, `file`은 `/`·`\`·`..`이 없는 단일 이름이어야 한다 |
 | `plan --platform <p> [--all]` | 받을 산출물을 `id`, `version`, `file`, `url`, `sha256` 탭 구분 한 줄씩 출력한다. `--all`이 없으면 `bundle = true`만 |
 | `verify --dir <폴더> --platform <p> [--all]` | 받은 파일의 SHA-256을 대조한다. 없는 파일은 `missing: <file>`, 다른 파일은 `sha256 mismatch: <file>`로 이름을 댄다 |
-| `unpack --dir <폴더> --out <폴더> --platform <p> [--all]` | `verify` 뒤 시스템 `tar`로 풀어 `<out>/<id>/`에 둔다. 풀기 전에 아카이브 목록(`tar -t`·`tar -tv`)을 읽어 `<id>/` 밖의 이름, 절대 경로, `..` 구성요소, 일반 파일·디렉터리가 아닌 항목을 거부한다. 링크는 자세한 목록 줄의 종류 문자(`l`·`h`)로 거부하고, 종류 문자가 `-`여도 줄이 항목 이름 뒤에 링크 표기(` link to <대상>`, ` -> <대상>`)를 붙이면 거부한다. bsdtar는 mode 필드에 종류 비트가 든 하드 링크 헤더를 `-`로 보이기 때문이다. 목록은 `LC_ALL=C`로 읽으므로 bsdtar 환경(macOS, Windows의 기본 `tar`)에서는 pax 형식 아카이브의 항목 이름이 ASCII여야 한다. 비ASCII 이름이 있으면 bsdtar가 목록 단계에서 실패하고 `unpack`도 실패한다. 공식 플러그인 패키징은 ASCII 이름만 넣는다. 푼 뒤에는 링크를 따라가지 않고 최상위 `<id>/`, 매니페스트, 실행 파일을 확인하며 매니페스트 `id`·`version`이 잠금 파일과 같아야 한다. `<out>`에 이번 계획에 없는 항목이 있으면 그 이름을 대고 실패하며 지우지 않는다 |
+| `unpack --dir <폴더> --out <폴더> --platform <p> [--all]` | `verify` 뒤 시스템 `tar`로 풀어 `<out>/<id>/`에 둔다. 풀기 전에 아카이브 목록(`tar -t`·`tar -tv`)을 읽어 `<id>/` 밖의 이름, 절대 경로, `..` 구성요소, 일반 파일·디렉터리가 아닌 항목을 거부한다. 링크는 자세한 목록 줄의 종류 문자(`l`·`h`)로 거부하고, 종류 문자가 `-`여도 줄이 항목 이름 뒤에 링크 표기(` link to <대상>`, ` -> <대상>`)를 붙이면 거부한다. bsdtar는 mode 필드에 종류 비트가 든 하드 링크 헤더를 `-`로 보이기 때문이다. 목록은 `LC_ALL=C`로 읽으므로 bsdtar 환경(macOS, Windows의 기본 `tar`)에서는 pax 형식 아카이브의 항목 이름이 ASCII여야 한다. 비ASCII 이름이 있으면 bsdtar가 목록 단계에서 실패하고 `unpack`도 실패한다. 공식 플러그인 패키징은 ASCII 이름만 넣는다. 푼 뒤에는 링크를 따라가지 않고 최상위 `<id>/`, 매니페스트, 실행 파일을 확인하며 매니페스트 `id`·`version`이 잠금 파일과 같아야 한다. `<out>`에 이번 계획에 없는 항목이 있으면 그 이름을 대고 실패하며 지우지 않는다. `--bundle-check`를 주면 매니페스트 최상위 `bundle`(없으면 true)도 잠금 항목과 대조한다. 실행 비트는 검증하는 곳이 Unix이고 `--platform`이 `linux-*`·`macos-*`일 때만 본다 |
 
 doc-guards 크레이트는 의존성을 두지 않으므로 이 도구는 잠금 파일과 메타데이터가 쓰는 TOML 부분집합만 읽고, 모르는 형식은 줄 번호와 함께 거절한다.
 
 ### 받기 스크립트
 
 ```bash
-scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock <파일>] [--cache <폴더>]
+scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock <파일>] [--cache <폴더>] [--preview-tasty-version X.Y.Z]
 ```
 
-`target/official-plugins/<tag>/<platform>/`(`CARGO_TARGET_DIR`가 있으면 그 아래, `--cache`를 주면 그 폴더)에 `curl -fL`로 받는다. `verify`가 이름을 댄 파일만 받으므로 해시가 맞는 파일은 다시 받지 않는다. 그 뒤 `unpack`으로 `<out>/<id>/`에 풀고, 푼 매니페스트를 현재 호스트의 파서·검증기(`Manifest::load`, `tasty-plugin-manifest`의 `validate-plugin-dirs` 예제)로 읽는다. `--all`이 없는 배포 패키징 호출은 예제에 이 체크아웃의 본체 버전(`--tasty-version`)도 넘겨, 이 판의 release 빌드가 받아들이지 않을 플러그인([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전))을 받는 단계에서 실패시킨다. `--all` 호출(개발 스테이징, 픽스처 동기화)은 스키마만 본다. 스테이징 폴더(`--out`)는 매번 비우거나 새로 만든다. 이전에 푼 다른 플러그인이 남아 있으면 `unpack`이 실패한다. bash 3.2(macOS 기본)와 Windows Git Bash에서 실행한다. cargo·curl·tar가 필요하다.
+`target/official-plugins/<tag>/<platform>/`(`CARGO_TARGET_DIR`가 있으면 그 아래, `--cache`를 주면 그 폴더)에 `curl -fL`로 받는다. `verify`가 이름을 댄 파일만 받으므로 해시가 맞는 파일은 다시 받지 않는다. 그 뒤 `unpack`으로 `<out>/<id>/`에 풀고, 푼 매니페스트를 현재 호스트의 파서·검증기(`Manifest::load`, `tasty-plugin-manifest`의 `validate-plugin-dirs` 예제)로 읽는다. `--all`이 없는 배포 패키징 호출은 예제에 이 체크아웃의 본체 버전(`--tasty-version`)도 넘겨, 이 판의 release 빌드가 받아들이지 않을 플러그인([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전))을 받는 단계에서 실패시킨다. `--all` 호출(개발 스테이징, 픽스처 동기화)은 스키마만 본다. 스테이징 폴더(`--out`)는 매번 비우거나 새로 만든다. 이전에 푼 다른 플러그인이 남아 있으면 `unpack`이 실패한다. `--all`이 없는 호출은 `unpack --bundle-check`로 매니페스트 `bundle`을 대조하고 검증 예제에 `--require-bundle`을 넘겨 TOML로 읽은 `bundle`도 true인지 보며, 푼 폴더에 서명 파일이 있거나 서명을 쓸 자리가 막혀 있으면 `presigned`로 실패한다. `--preview-tasty-version X.Y.Z`를 주면 Cargo.toml 대신 그 판으로 최소 판을 판정한다(`--all`과 함께 쓸 수 없다). 종료 코드는 0 통과, 1 받은 릴리스의 결함, 2 인자 오류, 3 환경 오류다([공식 플러그인 해석](#공식-플러그인-해석)). bash 3.2(macOS 기본)와 Windows Git Bash에서 실행한다. cargo·curl·tar가 필요하다.
 
 ### 잠금 파일 갱신
 
@@ -136,6 +136,43 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 한계: 이 가드는 버전 값만 비교한다. protocol schema를 바꾸고 버전을 그대로 두면 지나간다. protocol 버전과 `CHANGELOG.md`는 tasty 릴리스 때 올리므로([릴리스 절차](release.md#1-버전--changelog)) 릴리스 사이의 develop에서는 버전이 그대로인 채 schema가 바뀌는 것이 정상 흐름이고, 그 변경은 가드가 보지 못한다. 실제로 v0.1.0의 `tasty_rev` 뒤에 편집 결과 회신(`PluginEvent::Hello`의 `capabilities`, `EditOutcome`)이 protocol 0.2.16 그대로 들어왔다. 추가 변형이라 옛 플러그인과 호환되지만 호환되지 않는 변경도 같은 길로 지나갈 수 있다. 그래서 protocol 변경은 [protocol CHANGELOG 정책](../../crates/tasty-plugin-protocol/CHANGELOG.md#정책)대로 `tasty_rev` 시점의 플러그인과 호환되게 만든다.
 
 `tasty_rev` 시점과 지금의 `crates/tasty-plugin-protocol`·`crates/tasty-plugin-manifest` 트리 id를 비교하는 엄격안은 쓰지 않는다. 주석 한 줄에도 실패해서 계약 크레이트를 고칠 때마다 플러그인 레포 릴리스를 강제하고, v0.1.0에서도 바로 실패한다. 버전 축 가드와 CHANGELOG 정책으로 시작하고, 호환되지 않는 변경이 버전 없이 들어온 사례가 생기면 다시 판단한다.
+
+### 공식 플러그인 해석
+
+잠금 파일을 커밋으로 고치는 대신, 릴리스 때 플러그인 레포의 공개 Release 가운데 이 체크아웃이 번들할 Release를 고르는 해석기다. 지금은 도구와 시험만 있고 릴리스 워크플로·패키징 스크립트는 아직 부르지 않는다. 새 인자를 주지 않으면 받기 스크립트와 패키징은 위 절들대로 동작한다.
+
+```bash
+scripts/resolve-official-plugins.sh --out <폴더> --work <폴더> [--target-version X.Y.Z | --version-mode actual|auto] [--tasty-tag vX.Y.Z]
+```
+
+**고르는 순서.** 공개 Release 목록(`gh api`, 모든 페이지)에서 draft가 아니고 태그가 `vX.Y.Z`인 것을 판 번호 내림차순으로 본다. 후보마다 메타·TSV·자산 `digest`·태그 커밋만으로 조건 1~8을 오프라인 판정(`official-plugins resolve`)하고, 통과한 후보만 다섯 플랫폼 산출물을 실제로 받아 조건 9를 본다. 처음으로 모두 통과한 후보를 고른다. 위쪽 후보가 (e)축 등으로 부적격이면 막지 않고 아래 후보로 내려간다.
+
+- 번들 집합은 `BUILTINS` ∩ 메타의 `bundle = true`다. 값 검증 전에 제외를 먼저 확정하므로 `BUILTINS` 밖 id(pi 등)와 `bundle = false`인 id는 행이 깨져 있어도 후보를 떨어뜨리지 않는다. 걸러내기 규칙과 사유 문구는 `crates/tasty-doc-guards/src/official_plugins_resolve.rs`의 `filter_meta`·`read_rows`가 정본이다.
+- 조건 1~8(자산 목록, 메타 `repository`·`tag`, `BUILTINS` 전부 존재, 걸러낸 집합이 비지 않음, TSV 완비, 자산 `digest`·태그 커밋, 계약 (a)~(d), (e)축)은 `judge`가 차례로 보고 처음 어긋난 조건 번호와 사유를 낸다. 조건 7·8은 [계약 호환 가드](#계약-호환-가드)와 같은 판정 함수다.
+- 조건 9는 후보·플랫폼마다 빈 폴더에서 `fetch-official-plugins.sh --lock <후보 잠금> [--preview-tasty-version <판>]`를 부른다. 즉 패키징이 받는 단계와 같은 검사(sha256, 아카이브 안전, 매니페스트 `id`·`version`·`bundle`, 서명 파일 없음, 현재 검증기와 목표 판의 최소 판)다. 실행 비트는 대상 플랫폼이 `linux-*`·`macos-*`일 때만 본다.
+- 목표 판: 기본은 체크아웃 `Cargo.toml` 판이다. `--version-mode auto`는 태그 `v<판>`이 원격에 이미 있으면 다음 patch를 미리보기 판으로 쓰고, `--target-version`은 판을 직접 준다.
+- 후보가 하나도 남지 않으면 "후보 없음"으로 1을 낸다. 본체를 공식 플러그인 없이 내지 않는다. (e)축 때문이면 그 커밋으로 핀을 옮긴 플러그인 새 Release가 필요하다.
+
+**결과 분류와 종료 코드.** 모든 단계가 0 통과, 1 후보 결함(`ineligible`, 다음 후보로), 2 인자 오류, 3 환경 오류(`env`)를 따른다. `verify`만 4(아직 받지 않은 파일만 있음)를 더 쓴다. 래퍼는 1만 부적격으로 보고, 3과 모르는 값은 `RESOLVE_RETRIES`만큼 다시 시도한 뒤 해석 전체를 3으로 끝낸다. 환경 문제로 하위 후보를 고르지 않게 하려는 것이다.
+
+| 단계 | 1 | 3 |
+|---|---|---|
+| `official-plugins verify` | 읽은 바이트의 sha256 불일치 | 없음이 아닌 읽기 오류(없음만 있으면 4) |
+| `official-plugins unpack` | 목록 실패·구조·링크 거부, 매니페스트 `id`·`version`·`bundle`(`--bundle-check`) 불일치, 실행 파일·실행 비트 | `tar` 실행 실패, 풀기·쓰기 실패, 푼 폴더·항목·실행 파일 메타데이터를 읽지 못함 |
+| `official-plugins presigned --dir` | 일반 파일 가운데 이름이 대소문자 무시 `.sig`로 끝나는 것, 서명을 쓸 자리(`<id>/tasty-plugin.toml.sig`)에 일반 파일이 아닌 항목 | 폴더를 읽지 못함 |
+| `validate-plugin-dirs` 예제 | 매니페스트 거부(형식·검증·최소 판, `--require-bundle`이면 `bundle = false`) | 매니페스트 읽기 오류(`Manifest::load_for_host`가 `io::Error`를 원인으로 보존) |
+| `fetch-official-plugins.sh` | 위 도구의 1 | curl 실패, 위 도구의 3, 도구 빌드 실패, cargo·curl·tar 없음, 임시 파일·폴더 준비 등 그 밖의 명령 실패 |
+| `release-fork-check.sh` | `fork-check: mismatch`(객체를 모두 읽었는데 내용이 다름) | `cargo fetch --locked` 실패, `objects-missing`(커밋을 찾지 못했거나 대조 중 객체·git 오류), 시험이 정확히 한 번 통과하지 않음 |
+
+받기 스크립트와 해석기는 도구를 `cargo build --locked`로 먼저 빌드하고(실패는 3) 만든 실행 파일을 직접 부른다(`scripts/lib/official-plugins-tools.sh`).
+
+**하한.** 번들 집합의 id마다 이번 판이 누적 하한 이상이어야 한다(같은 판은 앱이 내용만 동기화한다). 누적 하한은 이 판보다 낮은 공개 정식 Tasty Release(draft·pre-release 아님, `vX.Y.Z`)들이 번들한 id별 최고 판이다. `official-plugins floor-sources`가 출처를 정한다. 직전 판이 0.15.2 미만이면 그 판 이하 공개 정식 판들의 태그 커밋 잠금(`bundle = true`)을 로컬 git에서 읽는다(트리에 잠금이 없는 옛 태그는 건너뛰고, 트리·객체를 읽지 못하면 3). 0.15.2 이상이면 직전 판의 감사 묶음 `resolution.txt`를 읽는다(받지 못하거나 풀어 쓰지 못하면 3, 묶음을 읽을 수 없거나 `resolution.txt`·`floor` 줄이 없는 등 형식 결함은 1). 이 판보다 높은 공개 정식 판이 있으면 "역순 게시 미지원"으로 실패한다.
+
+**산출물.** `--out`에 해석 잠금 `official-plugins.lock.toml`(형식은 위 잠금 파일과 같고 번들 집합만 담는다), 감사 묶음 `official-plugins-resolution.tar.gz`, `target-version`을 쓰고, `lock_sha256`·`resolution_sha256`·`target_version`·`preview`·`selected_tag`를 출력한다. 감사 묶음에는 `resolution.txt`(Tasty 태그·커밋, 목표 판, 목록 페이지 수와 공개 Release 전체 상태, `BUILTINS`, 후보마다 조건별 결과, 조건 9 플랫폼별 결과, 하한 출처와 누적 하한 표, 고른 태그, 마지막 줄의 잠금 sha256)와 판정한 후보 전부의 원본 메타·TSV(`candidates/<tag>/`)가 든다.
+
+**행↔포크 대조.** `bash scripts/release-fork-check.sh`는 잠금 없이 계약 행이 포크 커밋의 epaint 소스·빌드 입력과 맞는지만 본다(ignored 시험 `the_release_fork_matches_the_contract_row`). (e)축의 잠금 대조는 해석기의 조건 8이 후보마다 한다.
+
+시험: 오프라인 판정은 `official_plugins_resolve` 단위 시험과 `crates/tasty-doc-guards/tests/official_plugins_resolve_bin.rs`, 종료 코드는 `crates/tasty-doc-guards/tests/official_plugins_exit_codes.rs`·`crates/tasty-plugin-manifest/tests/validate_plugin_dirs_example.rs`, 셸 경로는 `scripts/tests/`의 `fetch-official-plugins.sh`·`resolve-official-plugins.sh`·`release-fork-check.sh`(각각 doc-guards 통합 시험이 돌린다)가 본다.
 
 ### 호스트 시험 픽스처
 
