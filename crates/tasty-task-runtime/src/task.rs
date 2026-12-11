@@ -8,7 +8,6 @@ use tasty_agent::task::{
 };
 use tasty_agent::{
     AgentError, ReducerInput, Task, TaskId, TaskResult, TaskState, TaskStore, WorkflowSummary,
-    group_tasks_into_workflows,
 };
 use tasty_memory::HOST_OWNER;
 
@@ -301,7 +300,7 @@ pub fn task_list_in(
 }
 
 /// 받은 workspace만 순회한다. 호출자는 workflow_scan_workspaces로 engine의 live workspace를 넘겨
-/// 삭제된 workspace의 고아 scope를 조회하지 않게 한다.
+/// 삭제된 workspace의 고아 scope를 조회하지 않게 한다. 원소는 세 kind(`run`·`keyed`·`connected`)다.
 pub fn workflow_list_in(
     mem: &mut dyn tasty_memory::MemoryStorage,
     seq: &std::sync::atomic::AtomicU64,
@@ -309,9 +308,11 @@ pub fn workflow_list_in(
 ) -> Result<Vec<WorkflowSummary>, AgentError> {
     let mut out = Vec::new();
     for wid in workspace_ids {
-        out.extend(group_tasks_into_workflows(&task_list_in(
-            &mut *mem, seq, *wid,
-        )?));
+        out.extend(
+            TaskStore::new(&mut *mem, HOST_OWNER, seq)
+                .workflow_groups(*wid)?
+                .1,
+        );
     }
     Ok(out)
 }

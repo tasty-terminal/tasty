@@ -488,3 +488,110 @@ fn a_non_string_request_key_is_refused() {
     assert_eq!(with_null, without);
     assert_ne!(without["total"], json!(0), "{without}");
 }
+
+/// 목록은 세 kind 를 한 번씩만 낸다: 실행 하나는 원소 하나이고 그 task 는 keyed·connected 원소에
+/// 다시 나오지 않는다. report 는 세 kind 를 모두 받고 실행이면 job 층을 싣는다.
+#[test]
+fn the_list_and_the_report_cover_a_run_a_keyed_group_and_a_connected_group() {
+    let mut core = core();
+    let submitted = ok(call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+    ));
+    let run = format!("w:{}", submitted["run_id"].as_str().expect("run id"));
+    let ping = json!({"kind": "custom", "ipc_method": "system.ping"});
+    ok(call(
+        &mut core,
+        "agent.task_graph_submit",
+        json!({"workspace_id": 1, "graph": {"contract_version": 2, "tasks": [
+            {"id": "keyed_t", "metadata": {"workflow": "nightly"}, "command": ping}]}}),
+    ));
+    // 그래프 제출은 묶음 키를 넣으므로, 연결성 그룹은 따로 만든 task 로 만든다.
+    let solo = ok(call(
+        &mut core,
+        "agent.task_create",
+        json!({"workspace_id": 1, "name": "solo", "command": ping}),
+    ));
+    let solo_id = solo["id"].as_str().expect("task id").to_string();
+    let connected = format!("c:{solo_id}");
+
+    let listed = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"workspace_id": 1, "include_tasks": true}),
+    ));
+    let rows: Vec<(String, String, String, Vec<String>)> = listed["workflows"]
+        .as_array()
+        .expect("workflows")
+        .iter()
+        .map(|w| {
+            let text = |k: &str| w[k].as_str().expect(k).to_string();
+            let tasks = w["task_ids"].as_array().expect("task_ids");
+            (
+                text("id"),
+                text("kind"),
+                text("name"),
+                tasks.iter().map(|t| t.as_str().unwrap().into()).collect(),
+            )
+        })
+        .collect();
+    let row = |id: &str, kind: &str, name: &str, tasks: &[&str]| {
+        (
+            id.to_string(),
+            kind.to_string(),
+            name.to_string(),
+            tasks.iter().map(|t| t.to_string()).collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            row(&connected, "connected", "solo", &[&solo_id]),
+            row("m:nightly", "keyed", "nightly", &["keyed_t"]),
+            row(&run, "run", "batch", &["decide", "review"]),
+        ],
+        "{listed}"
+    );
+    assert_eq!(listed["total"], json!(3));
+
+    let report = |core: &mut crate::app::services::AppServices, id: &str| {
+        ok(call(
+            core,
+            "agent.workflow_report",
+            json!({"id": id, "workspace_id": 1}),
+        ))
+    };
+    let of_run = report(&mut core, &run);
+    assert_eq!(of_run["kind"], json!("run"), "{of_run}");
+    assert_eq!(of_run["name"], json!("batch"));
+    let jobs: Vec<(&str, &str)> = of_run["run"]["jobs"]
+        .as_array()
+        .expect("jobs")
+        .iter()
+        .map(|j| (j["id"].as_str().unwrap(), j["state"].as_str().unwrap()))
+        .collect();
+    assert_eq!(jobs, vec![("issue", "active"), ("merge", "pending")]);
+    let by_job: Vec<(&str, &str)> = of_run["tasks"]
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .map(|t| (t["task_id"].as_str().unwrap(), t["job"].as_str().unwrap()))
+        .collect();
+    assert_eq!(by_job, vec![("decide", "merge"), ("review", "issue")]);
+
+    for (id, kind) in [("m:nightly", "keyed"), (connected.as_str(), "connected")] {
+        let other = report(&mut core, id);
+        assert_eq!(other["kind"], json!(kind), "{other}");
+        assert!(other.get("run").is_none(), "{other}");
+        assert!(other["tasks"][0].get("job").is_none(), "{other}");
+    }
+
+    // 실행의 task 는 옛 연결성 id 로 찾을 수 없다.
+    let gone = call(
+        &mut core,
+        "agent.workflow_get",
+        json!({"id": "c:review", "workspace_id": 1}),
+    );
+    assert_eq!(gone.error.expect("unknown id").code, -32602);
+}

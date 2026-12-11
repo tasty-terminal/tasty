@@ -441,4 +441,46 @@ fn a_broken_run_head_does_not_block_the_other_runs() {
         assert!(roots.contains(&id), "{id} missing from {roots:?}");
     }
     assert!(store.workflow_run_view(WS, &run_two, 6).unwrap().is_some());
+    // 묶음 목록: 실행 둘이 한 번씩 나오고(이름이 없어 실행 id), 그 task 는 연결성 그룹에 없다.
+    let (tasks, groups) = store.workflow_groups(WS).unwrap();
+    let seen: Vec<(&str, Vec<&str>, String)> = groups
+        .iter()
+        .map(|g| {
+            (
+                g.kind,
+                g.task_ids.iter().map(String::as_str).collect(),
+                g.name.clone(),
+            )
+        })
+        .collect();
+    // 그래프 제출은 그래프 id 를 묶음 키로 넣으므로 일반 그룹은 keyed 다.
+    let graph_id = groups[0].id.trim_start_matches("m:").to_string();
+    assert_eq!(
+        seen,
+        vec![
+            ("keyed", vec!["plain"], graph_id),
+            ("run", vec!["one_t"], run_one.clone()),
+            ("run", vec!["two_t"], run_two.clone()),
+        ]
+    );
+    assert_eq!(
+        groups.iter().map(|g| g.task_count).sum::<usize>(),
+        tasks.len()
+    );
+}
+
+/// 묶음 목록의 실행은 실행 머리의 이름을 쓰고, 요약은 단건 조회의 요약과 같다.
+#[test]
+fn the_group_list_names_a_run_from_its_head_and_matches_the_run_view() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    let seq = AtomicU64::new(0);
+    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let run = submit(&mut store, spec("all_succeeded"));
+    store.judge_workflow_run(WS, &run, 10).unwrap();
+
+    let (_, groups) = store.workflow_groups(WS).unwrap();
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    assert_eq!(groups[0].name, "batch");
+    let (summary, _, _) = store.workflow_run_view(WS, &run, 11).unwrap().unwrap();
+    assert_eq!(groups[0], summary);
 }

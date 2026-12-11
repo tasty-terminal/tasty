@@ -9,7 +9,9 @@ use tasty_utils::id::WorkspaceId;
 use super::super::workflow::record::{self, Blocking, RunState};
 use super::super::workflow::run::{JobState, StartWhen, job_of, run_of};
 use super::super::workflow::staged::StagedMemory;
-use super::super::workflow::{WorkflowSummary, blocked_ids, summarize_run};
+use super::super::workflow::{
+    WorkflowSummary, blocked_ids, group_tasks_into_workflows_named, summarize_run,
+};
 use super::super::{GraphDurability, Task, TaskId};
 use super::TaskStore;
 use crate::Result;
@@ -75,6 +77,29 @@ pub struct WaitingOn {
 }
 
 impl TaskStore<'_> {
+    /// workspace 의 task 전체와 그것을 묶은 workflow 목록(`run`·`keyed`·`connected`). 목록·단건
+    /// 조회와 화면이 함께 쓴다. 실행의 이름은 실행 머리에서 읽는다. 읽지 못한 머리의 실행은 이름
+    /// 자리에 실행 id 를 쓰고 목록에 남긴다(그 실행의 단건 조회가 오류를 낸다). 실행에 속한 task 가
+    /// 없으면 머리를 읽지 않는다.
+    pub fn workflow_groups(&self, ws: WorkspaceId) -> Result<(Vec<Task>, Vec<WorkflowSummary>)> {
+        let tasks = self.list(ws)?;
+        let mut names: HashMap<String, String> = HashMap::new();
+        if tasks.iter().any(|t| run_of(t).is_some()) {
+            let list = record::list_heads(&*self.mem, ws)?;
+            for (run_id, error) in &list.broken {
+                tracing::warn!(%error, run_id, "workflow run head unreadable; listed under its id");
+            }
+            names.extend(
+                list.heads
+                    .into_iter()
+                    .filter_map(|h| h.name.map(|name| (h.run_id, name))),
+            );
+        }
+        let groups =
+            group_tasks_into_workflows_named(&tasks, &|_, run_id| names.get(run_id).cloned());
+        Ok((tasks, groups))
+    }
+
     /// 실행 하나의 요약·task·job 층. 실행이 없으면 없다. 판정 대기는 판정을 메모리에서만 돌려 보고
     /// 쓰지 않는다.
     pub fn workflow_run_view(

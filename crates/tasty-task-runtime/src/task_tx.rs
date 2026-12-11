@@ -11,20 +11,18 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use tasty_agent::task::report::{AppendOutcome, ReportAddress, project_task};
-use tasty_agent::task::workflow::run::WorkflowSpec;
+use tasty_agent::task::workflow::run::{WorkflowSpec, job_of};
 use tasty_agent::task::{
     Completion, CompletionReceipt, GraphDurability, RunView, TaskCreateOpts, TaskDeleteOpts,
     TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowDeleteReport,
     WorkflowPlan,
 };
-use tasty_agent::{
-    AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary,
-    group_tasks_into_workflows,
-};
+use tasty_agent::{AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use crate::TerminalRecovery;
 use crate::agent_task::Submitter;
+use crate::report::ReportSelection;
 use crate::runner_thread::RunnerStatus;
 use crate::task::GraphSubmitOutcome;
 use crate::task_waker::TaskWakerHub;
@@ -308,19 +306,17 @@ impl<'a> TaskTx<'a> {
         crate::task::workflow_list_in(&mut *self.mem, scope.agent_seq(), workspace_ids)
     }
 
-    /// 받은 순서의 첫 일치를 반환한다.
+    /// 받은 순서의 첫 일치를 반환한다. 세 kind 의 id(`w:`·`m:`·`c:`)를 모두 받는다.
     pub fn workflow_get(
         &mut self,
         scope: &TaskScope,
         workspace_ids: &[u32],
         workflow_id: &str,
     ) -> Result<Option<(WorkflowSummary, Vec<Task>)>, AgentError> {
+        let seq = scope.agent_seq().clone();
         for wid in workspace_ids.iter().copied() {
-            let tasks = self.task_list(scope, wid)?;
-            let Some(workflow) = group_tasks_into_workflows(&tasks)
-                .into_iter()
-                .find(|d| d.id == workflow_id)
-            else {
+            let (tasks, groups) = self.store(&seq).workflow_groups(wid)?;
+            let Some(workflow) = groups.into_iter().find(|d| d.id == workflow_id) else {
                 continue;
             };
             let subset = tasks
@@ -693,16 +689,23 @@ impl<'a> TaskTx<'a> {
         .map(|(outcome, _)| outcome)
     }
 
-    /// workflow 하나의 report. `task` 를 주면 그 task 만, `attempt` 는 그 task 의 회차 하나만 싣는다.
+    /// workflow 하나의 report. 범위는 [`ReportSelection`] 이 고른다(task 하나, 그 task 의 회차 하나).
+    /// 세 kind 를 모두 받는다. `run` 이면 job 층(`run`)을 더 싣고 task 마다 그 job id(`job`)를 붙인다.
+    /// 실행 머리를 읽지 못하면 그 오류를 그대로 낸다.
     pub fn workflow_report(
         &mut self,
         scope: &TaskScope,
         workspace_ids: &[u32],
         workflow_id: &str,
-        task: Option<&str>,
-        attempt: Option<u32>,
-        include_raw: bool,
+        selection: &ReportSelection,
+        now_ms: u64,
     ) -> Result<Option<serde_json::Value>, AgentError> {
+        let ReportSelection {
+            task,
+            attempt,
+            include_raw,
+        } = selection;
+        let (task, attempt, include_raw) = (task.as_deref(), *attempt, *include_raw);
         let Some((workflow, tasks)) = self.workflow_get(scope, workspace_ids, workflow_id)? else {
             return Ok(None);
         };
@@ -722,26 +725,45 @@ impl<'a> TaskTx<'a> {
             }
         };
         let seq = scope.agent_seq().clone();
-        let store = self.store(&seq);
+        let mut store = self.store(&seq);
         let entries = selected
             .iter()
             .map(|t| {
-                Ok(project_task(
+                let mut entry = project_task(
                     t,
                     &store.report_blocks(t)?,
                     &store.sealed_autos(t)?,
                     attempt,
                     include_raw,
-                ))
+                );
+                if let (Some(job), Some(obj)) = (job_of(t), entry.as_object_mut()) {
+                    obj.insert("job".to_string(), serde_json::json!(job));
+                }
+                Ok(entry)
             })
             .collect::<Result<Vec<_>, AgentError>>()?;
-        Ok(Some(serde_json::json!({
+        let mut report = serde_json::json!({
             "workflow": workflow.id,
             "workspace_id": workflow.workspace_id,
             "name": workflow.name,
+            "kind": workflow.kind,
             "tasks": entries,
-        })))
+        });
+        if let Some(run_id) = selected_run(&workflow) {
+            let run = store
+                .workflow_run_view(workflow.workspace_id, run_id, now_ms)?
+                .map(|(_, _, run)| run);
+            report["run"] = serde_json::to_value(run)?;
+        }
+        Ok(Some(report))
     }
+}
+
+/// `run` kind 요약의 실행 id.
+fn selected_run(workflow: &WorkflowSummary) -> Option<&str> {
+    (workflow.kind == tasty_agent::task::workflow::KIND_RUN)
+        .then(|| workflow.id.strip_prefix("w:"))
+        .flatten()
 }
 
 impl TaskService {

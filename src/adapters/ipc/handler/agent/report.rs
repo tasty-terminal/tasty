@@ -86,7 +86,11 @@ pub fn handle_workflow_report(
     );
     let scope = engine.task_scope.clone();
     let workflow_id = workflow_id.to_string();
-    let task = task.map(str::to_string);
+    let selection = tasty_task_runtime::ReportSelection {
+        task: task.map(str::to_string),
+        attempt,
+        include_raw,
+    };
     reply_task(
         core,
         id,
@@ -97,9 +101,8 @@ pub fn handle_workflow_report(
                     &scope,
                     &workspaces,
                     &workflow_id,
-                    task.as_deref(),
-                    attempt,
-                    include_raw,
+                    &selection,
+                    super::now_ms(),
                 )? {
                     Some(report) => Ok(report),
                     None => Err(workflow_id.clone()),

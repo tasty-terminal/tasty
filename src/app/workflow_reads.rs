@@ -156,6 +156,13 @@ impl Drop for WorkflowReads {
         }
     }
 }
+/// workspace 하나의 task 전체와 그것을 묶은 workflow 목록.
+type WorkspaceGroups = (
+    u32,
+    Vec<tasty_agent::Task>,
+    Vec<tasty_agent::WorkflowSummary>,
+);
+
 /// 화면 workflow 목록을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
 /// 기다림을 그만둔다. 요청은 읽기만 하므로 결과를 버려도 남는 것이 없다. writer 가 멈춰 있어도
 /// worker 는 종료 요청을 보고 끝난다.
@@ -176,8 +183,8 @@ fn read(
             .iter()
             .map(|workspace| {
                 tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, seq.as_ref())
-                    .list(*workspace)
-                    .map(|tasks| (*workspace, tasks))
+                    .workflow_groups(*workspace)
+                    .map(|(tasks, workflows)| (*workspace, tasks, workflows))
                     .map_err(|error| error.to_string())
             })
             .collect::<Result<Vec<_>, String>>())
@@ -198,21 +205,18 @@ fn read(
     };
     let listed = match tasty_memory::writer::settle(completion) {
         Ok(output) => output
-            .into_value::<Result<Vec<(u32, Vec<tasty_agent::Task>)>, String>>()
+            .into_value::<Result<Vec<WorkspaceGroups>, String>>()
             .unwrap_or_else(|| Err("unexpected memory output".into())),
         Err(failure) => Err(format!("{failure:?}")),
     };
     let snapshots = match listed {
         Ok(listed) => listed
             .into_iter()
-            .map(|(id, tasks)| {
-                let workflows = tasty_agent::group_tasks_into_workflows(&tasks);
-                WorkspaceSnapshot {
-                    id,
-                    tasks,
-                    workflows,
-                    runner: (false, false),
-                }
+            .map(|(id, tasks, workflows)| WorkspaceSnapshot {
+                id,
+                tasks,
+                workflows,
+                runner: (false, false),
             })
             .collect(),
         Err(error) => return Some(Err(error.into())),
