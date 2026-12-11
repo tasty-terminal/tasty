@@ -479,3 +479,86 @@ fn an_agent_report_too_large_for_the_postprocess_input_fails_without_running_it(
     assert!(typed.raw.execution_truncated.as_ref().unwrap().truncated);
     assert_eq!(store.get(1, &t.id).unwrap().as_ref(), Some(&t));
 }
+
+fn session_graph(fix_session: Value, source_command: Value) -> TaskGraphSpec {
+    serde_json::from_value(json!({"contract_version": 2, "tasks": [
+        {"id": "work", "command": source_command},
+        {"id": "fix", "depends_on": ["work"], "command": {
+            "kind": "agent", "provider": "claude", "workspace_id": 1,
+            "session": fix_session, "instruction": "fix it"}}
+    ]}))
+    .expect("graph spec")
+}
+
+fn agent_json(provider: &str) -> Value {
+    json!({"kind": "agent", "provider": provider, "workspace_id": 1,
+           "session": {"kind": "new", "parent_surface": 3}, "instruction": "work"})
+}
+
+/// `from_task` 세션의 source 는 같은 provider 의 다른 agent task 여야 한다.
+#[test]
+fn a_from_task_session_names_another_agent_task_of_the_same_provider() {
+    let (_td, mut mem, seq) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host", &seq);
+    let from = |task: &str| json!({"kind": "from_task", "task": task});
+    for (session, source, expected) in [
+        (
+            from("gone"),
+            agent_json("claude"),
+            "session source task not found: gone",
+        ),
+        (from("fix"), agent_json("claude"), "must name another task"),
+        (
+            from("work"),
+            json!({"kind": "run", "workspace_id": 1, "command": ["true"]}),
+            "is not an agent task",
+        ),
+        (
+            from("work"),
+            agent_json("codex"),
+            "runs provider 'codex', not 'claude'",
+        ),
+    ] {
+        let f = input_failure(
+            store
+                .submit_graph(1, session_graph(session, source), 0)
+                .unwrap_err(),
+        );
+        assert!(f.message.contains(expected), "{expected}: {}", f.message);
+        assert_eq!(f.location.as_deref(), Some("/tasks/1/command/session/task"));
+    }
+    store
+        .submit_graph(1, session_graph(from("work"), agent_json("claude")), 0)
+        .expect("a session bound to an agent task of the same provider");
+}
+
+/// 세션은 회차의 연결 기록에서 읽고, 없으면 결과 원본의 실행 보고에서 읽는다.
+#[test]
+fn the_session_of_a_task_comes_from_its_link_or_its_execution_report() {
+    let (_td, mut mem, seq) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host", &seq);
+    let t = store.create_typed(opts(agent_cmd("claude")), v2()).unwrap();
+    assert_eq!(agent::session_of(&t), None, "실행 전에는 세션이 없다");
+    let attempt = start(&mut store, &t.id);
+    let link = AgentLink {
+        provider: "claude".into(),
+        surface_id: 12,
+        awaiting_input_since: None,
+    };
+    store.set_agent_link(1, &t.id, &attempt, link).unwrap();
+    let linked = store.get(1, &t.id).unwrap().unwrap();
+    assert_eq!(agent::session_of(&linked), Some(12));
+
+    let reported = store.create_typed(opts(agent_cmd("claude")), v2()).unwrap();
+    start(&mut store, &reported.id);
+    store
+        .complete(
+            1,
+            &reported.id,
+            done(json!({ report::FINAL_ANSWER: "ok", report::SURFACE_ID: 9 })),
+            2,
+        )
+        .unwrap();
+    let got = store.get(1, &reported.id).unwrap().unwrap();
+    assert_eq!(agent::session_of(&got), Some(9));
+}

@@ -96,6 +96,10 @@ impl HostExecutor {
         };
         match session {
             AgentSession::Existing { surface_id } => Ok(handle(*surface_id, Some(text))),
+            AgentSession::FromTask { task: source } => {
+                let surface = self.session_from_task(task.workspace_id, source, provider)?;
+                Ok(handle(surface, Some(text)))
+            }
             AgentSession::New {
                 parent_surface,
                 cwd,
@@ -126,6 +130,37 @@ impl HostExecutor {
                 Ok(self.start_agent_spawn(task, &inj, method, params, binding, handle(0, None)))
             }
         }
+    }
+
+    /// `from_task` 세션의 surface. source task 의 마지막 회차가 쓴 세션을 읽고, 그 세션이 아직
+    /// 살아 있는지 provider 에 묻는다. 세션이 없거나 닫혔으면 `agent_unavailable` 이다.
+    fn session_from_task(
+        &self,
+        workspace_id: u32,
+        source: &tasty_agent::TaskId,
+        provider: &str,
+    ) -> Result<u32, String> {
+        let unavailable = |detail: String| FailureCode::AgentUnavailable.message(detail);
+        let seq = self.ctx.agent_seq.clone();
+        let id = source.clone();
+        let found = self
+            .ctx
+            .with_memory(move |mem| {
+                TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)
+            })
+            .map_err(|e| unavailable(format!("session from_task {source}: {e}")))?
+            .ok_or_else(|| unavailable(format!("session from_task {source}: task not found")))?;
+        let surface = agent::session_of(&found).ok_or_else(|| {
+            unavailable(format!(
+                "session from_task {source}: that task has not used a session"
+            ))
+        })?;
+        if self.provider_state(provider, surface).as_deref() == Some("exited") {
+            return Err(unavailable(format!(
+                "session from_task {source}: surface {surface} is closed"
+            )));
+        }
+        Ok(surface)
     }
 
     pub(super) fn poll_agent(&mut self, handle: &DispatchHandle) -> PollOutcome {

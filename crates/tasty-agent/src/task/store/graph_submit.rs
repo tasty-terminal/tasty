@@ -396,6 +396,23 @@ impl TaskStore<'_> {
                     }
                 }
             }
+            if let TaskCommand::Agent {
+                session: super::super::agent::AgentSession::FromTask { task: source },
+                ..
+            } = &t.command
+            {
+                let found = lookup(source);
+                let checked = match found {
+                    None if source != &t.id => Err(not_found("session source task", source)),
+                    _ => super::super::agent::check_session_source(t, found),
+                };
+                if let Err(message) = checked {
+                    return Err(graph_error(
+                        format!("task {}: {message}", t.id),
+                        format!("{at}/command/session/task"),
+                    ));
+                }
+            }
             if let OnFailure::Fallback { task: Some(fb), .. } = &t.on_failure
                 && lookup(fb).is_none()
             {

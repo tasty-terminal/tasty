@@ -225,9 +225,11 @@ fn format_command_summary(command: &serde_json::Value) -> String {
                 .unwrap_or("?");
             let session = command.get("session");
             let num = |k: &str| session.and_then(|s| s.get(k)).and_then(|v| v.as_u64());
-            match (num("surface_id"), num("parent_surface")) {
-                (Some(s), _) => format!("agent: {provider} (surface {s})"),
-                (None, Some(p)) => format!("agent: {provider} (new session under surface {p})"),
+            let source = session.and_then(|s| s.get("task")).and_then(|v| v.as_str());
+            match (num("surface_id"), num("parent_surface"), source) {
+                (Some(s), _, _) => format!("agent: {provider} (surface {s})"),
+                (None, Some(p), _) => format!("agent: {provider} (new session under surface {p})"),
+                (None, None, Some(t)) => format!("agent: {provider} (session of task {t})"),
                 _ => format!("agent: {provider}"),
             }
         }

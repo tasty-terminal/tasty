@@ -942,3 +942,6 @@ fn the_instruction_tells_how_to_ask_for_input() {
         "{message}"
     );
 }
+
+#[path = "agent_session_tests.rs"]
+mod session;

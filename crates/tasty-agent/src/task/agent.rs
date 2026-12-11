@@ -42,6 +42,61 @@ pub enum AgentSession {
     },
     /// 이미 떠 있는 세션(surface)에 지시를 보낸다.
     Existing { surface_id: u32 },
+    /// 다른 agent task 가 쓴 세션에 지시를 보낸다. surface 는 dispatch 때 그 task 의 마지막 회차
+    /// 기록에서 읽는다([`session_of`]).
+    FromTask { task: String },
+}
+
+/// agent task 의 마지막 회차가 쓴 세션(surface). 회차의 세션 연결이 먼저이고, 없으면 결과 원본의
+/// 실행 보고를 본다. 세션에 닿지 못한 task(대기 중, spawn 실패 등)는 `None` 이다.
+pub fn session_of(task: &super::Task) -> Option<u32> {
+    if !matches!(task.command, super::TaskCommand::Agent { .. }) {
+        return None;
+    }
+    let linked = task
+        .attempt
+        .as_ref()
+        .and_then(|a| a.agent.as_ref())
+        .map(|l| l.surface_id);
+    let reported = || {
+        task.typed_result
+            .as_ref()
+            .and_then(|r| r.raw.execution.as_ref())
+            .and_then(|e| e.get(report::SURFACE_ID))
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|s| u32::try_from(s).ok())
+    };
+    linked.or_else(reported).filter(|s| *s != 0)
+}
+
+/// `from_task` 세션의 source 를 제출 때 검사한다. source 는 같은 provider 의 다른 agent task 여야 한다.
+pub(crate) fn check_session_source(
+    task: &super::Task,
+    source: Option<&super::Task>,
+) -> Result<(), String> {
+    let super::TaskCommand::Agent {
+        provider,
+        session: AgentSession::FromTask { task: source_id },
+        ..
+    } = &task.command
+    else {
+        return Ok(());
+    };
+    if *source_id == task.id {
+        return Err("session from_task must name another task".into());
+    }
+    let Some(source) = source else {
+        return Ok(());
+    };
+    match &source.command {
+        super::TaskCommand::Agent { provider: p, .. } if p == provider => Ok(()),
+        super::TaskCommand::Agent { provider: p, .. } => Err(format!(
+            "session from_task {source_id} runs provider '{p}', not '{provider}'"
+        )),
+        _ => Err(format!(
+            "session from_task {source_id} is not an agent task"
+        )),
+    }
 }
 
 /// v2 회차가 연결된 agent 세션과 입력 대기 상태.
