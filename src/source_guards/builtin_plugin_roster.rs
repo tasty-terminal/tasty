@@ -8,6 +8,7 @@ use super::repo_root;
 use tasty_doc_guards::builtin_source::{
     CATALOG_DOC, ID_PREFIX, PACKAGING_DOC, builtin_ids, catalog_ids, packaging_specs,
 };
+use tasty_doc_guards::official_plugins::{LOCK_FILE, parse_lock};
 
 const PLUGIN_CRATE_PREFIX: &str = "tasty-plugin-";
 /// 매니페스트 폴더의 최상위 `id`. 매니페스트가 없으면 None이다(번들 대상이 아닌 라이브러리 크레이트).
@@ -23,7 +24,7 @@ fn manifest_id(dir: &std::path::Path) -> Option<String> {
 
 /// BUILTINS와 별개로 디스크의 플러그인 매니페스트에서 ID를 읽는다. workspace 크레이트
 /// (`crates/tasty-plugin-*/`)와 공식 플러그인 픽스처의 합집합이고 두 원천에 같은 id가 있으면 픽스처를 쓴다.
-/// 같은 원천 안에서 id가 겹치면 두 폴더를 밝히고 멈춘다.
+/// 같은 원천 안에서 id가 겹치면 두 폴더를 밝히고 멈춘다. `BUILTINS` 밖인 픽스처는 [`roster_specs`]가 뺀다.
 /// 픽스처의 크레이트 이름은 공식 플러그인 레포의 이름 규칙(`tasty-plugin-<id 접미>`)으로 정한다.
 fn manifest_specs() -> BTreeSet<(String, String)> {
     fn insert_once(
@@ -69,11 +70,55 @@ fn manifest_specs() -> BTreeSet<(String, String)> {
             e.path(),
         );
     }
+    let fixture_only: BTreeSet<String> = fixture_ids.keys().cloned().collect();
     by_id.extend(fixture_ids);
-    by_id
+    let disk = by_id
         .into_iter()
         .map(|(id, (crate_dir, _))| (id, crate_dir))
+        .collect();
+    roster_specs(disk, &fixture_only, &builtin_ids(), &unbundled_locked_ids())
+        .unwrap_or_else(|why| panic!("{why}"))
+}
+
+/// 잠금 파일의 `bundle = false` id. 이 가운데 `BUILTINS` 밖인 것은 따로 받아 설치하는 공식 플러그인이다.
+fn unbundled_locked_ids() -> BTreeSet<String> {
+    let path = repo_root().join(LOCK_FILE);
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", path.display()));
+    let lock = parse_lock(&text)
+        .unwrap_or_else(|errors| panic!("{LOCK_FILE} 를 읽지 못했다:\n  {}", errors.join("\n  ")));
+    lock.plugins
+        .into_iter()
+        .filter(|p| !p.bundle)
+        .map(|p| p.id)
         .collect()
+}
+
+/// 디스크 매니페스트 가운데 대조할 것만 남긴다. `BUILTINS` 밖인 공식 플러그인 픽스처는 빼되, 그 id는 잠금
+/// 파일에서 `bundle = false`여야 한다(아니면 배포 패키지에 실리는데 호스트가 번들로 모르는 플러그인이다).
+/// workspace 크레이트의 매니페스트는 빼지 않는다.
+fn roster_specs(
+    disk: BTreeSet<(String, String)>,
+    fixture_ids: &BTreeSet<String>,
+    builtins: &BTreeSet<String>,
+    unbundled_locked: &BTreeSet<String>,
+) -> Result<BTreeSet<(String, String)>, String> {
+    let outside: BTreeSet<String> = disk
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|id| fixture_ids.contains(*id) && !builtins.contains(*id))
+        .cloned()
+        .collect();
+    let shipped: Vec<_> = outside.difference(unbundled_locked).collect();
+    if !shipped.is_empty() {
+        return Err(format!(
+            "BUILTINS 밖인 공식 플러그인 픽스처가 잠금 파일에서 bundle = false가 아니다: {shipped:?}"
+        ));
+    }
+    Ok(disk
+        .into_iter()
+        .filter(|(id, _)| !outside.contains(id))
+        .collect())
 }
 
 fn ids(specs: &BTreeSet<(String, String)>) -> BTreeSet<String> {
@@ -123,6 +168,30 @@ mod tests {
             code.difference(&catalog).collect::<Vec<_>>(),
             catalog.difference(&code).collect::<Vec<_>>(),
         );
+    }
+
+    /// BUILTINS 밖 픽스처는 잠금에서 bundle = false일 때만 대조에서 빠지고, workspace 크레이트는 빠지지 않는다.
+    #[test]
+    fn a_fixture_outside_builtins_must_be_unbundled_in_the_lock() {
+        let set =
+            |ids: &[&str]| -> BTreeSet<String> { ids.iter().map(|s| s.to_string()).collect() };
+        let spec = |id: &str| (id.to_string(), format!("{PLUGIN_CRATE_PREFIX}{id}"));
+        let disk: BTreeSet<(String, String)> = [
+            spec("com.tasty.a"),
+            spec("com.tasty.p"),
+            spec("com.tasty.w"),
+        ]
+        .into();
+        let fixtures = set(&["com.tasty.a", "com.tasty.p"]);
+        let builtins = set(&["com.tasty.a"]);
+
+        let kept = roster_specs(disk.clone(), &fixtures, &builtins, &set(&["com.tasty.p"]))
+            .expect("bundle = false 픽스처를 빼지 못했다");
+        assert_eq!(kept, [spec("com.tasty.a"), spec("com.tasty.w")].into());
+
+        let err = roster_specs(disk, &fixtures, &builtins, &set(&[]))
+            .expect_err("bundle = true인데 BUILTINS 밖인 픽스처를 놓쳤다");
+        assert!(err.contains("com.tasty.p"), "{err}");
     }
 
     /// 같은 개수의 다른 플러그인으로 바꿔 집합 비교가 실패하는지 확인한다.

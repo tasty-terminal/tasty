@@ -8,7 +8,8 @@
 //!    릴리스 검사만 본다: `the_release_fork_and_lock_match_the_contract_row`는 `#[ignore]`라 일반 실행에서
 //!    빠지고 `scripts/release-epaint-check.sh`가 고른다(포크 rev를 올린 커밋부터 그 rev로 빌드한 플러그인
 //!    릴리스로 잠금을 올릴 때까지 develop에서는 둘이 다를 수 있다).
-//! 3. 집합: 호스트 `BUILTINS`의 id 집합은 잠금 파일 전체 id 집합과 같고, `OFFICIAL_PLUGIN_IDS`는
+//! 3. 집합: 잠금 파일의 `bundle = true` id는 모두 호스트 `BUILTINS`에 있고 `BUILTINS`의 id는 모두 잠금
+//!    파일에 있다. `bundle = false` 항목은 `BUILTINS` 안팎 어느 쪽이어도 된다. `OFFICIAL_PLUGIN_IDS`는
 //!    잠금 파일의 id를 모두 포함한다(번들하지 않고 따로 설치하는 공식 id가 더 있을 수 있다).
 //! 4. 배포 집합: 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)는
 //!    `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true` 항목만 받고, 개발 번들
@@ -781,10 +782,33 @@ fn the_fork_check_tells_object_errors_from_content_mismatches() {
     assert_eq!(verdict, "mismatch", "{detail}");
 }
 
+/// 잠금의 `bundle = true` id는 모두 `BUILTINS`에 있고 `BUILTINS`의 id는 모두 잠금에 있어야 한다.
+/// `bundle = false` 항목은 `BUILTINS`에 있어도(개발 빌드가 자동 설치하는 것) 없어도(따로 받아 설치하는 것) 된다.
+/// 어긋난 사유를 돌려준다. 비었으면 통과다.
+fn builtin_set_problems(
+    builtins: &BTreeSet<String>,
+    bundled: &BTreeSet<String>,
+    locked: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let missing: Vec<_> = bundled.difference(builtins).collect();
+    if !missing.is_empty() {
+        problems.push(format!(
+            "잠금의 bundle = true id가 BUILTINS에 없다: {missing:?}"
+        ));
+    }
+    let unlocked: Vec<_> = builtins.difference(locked).collect();
+    if !unlocked.is_empty() {
+        problems.push(format!("BUILTINS의 id가 잠금 파일에 없다: {unlocked:?}"));
+    }
+    problems
+}
+
 #[test]
-fn builtins_are_the_locked_plugins() {
+fn bundled_lock_entries_are_builtins_and_builtins_are_locked() {
     let lock = lock();
     let want = locked_ids(&lock);
+    let bundled: BTreeSet<String> = bundled_ids().into_iter().collect();
 
     let builtin = read("crates/tasty-host-plugin/src/builtin.rs");
     let sets = id_sets_in_const(&builtin, "BUILTINS");
@@ -793,7 +817,8 @@ fn builtins_are_the_locked_plugins() {
         1,
         "BUILTINS 정의가 하나가 아니다. 판독 전제를 확인한다."
     );
-    assert_eq!(sets[0], want, "BUILTINS의 id 집합이 잠금 파일 id와 다르다");
+    let problems = builtin_set_problems(&sets[0], &bundled, &want);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 
     let official = read("crates/tasty-host-plugin/src/official.rs");
     let sets = id_sets_in_const(&official, "OFFICIAL_PLUGIN_IDS");
@@ -803,6 +828,41 @@ fn builtins_are_the_locked_plugins() {
         "잠금 파일의 id가 OFFICIAL_PLUGIN_IDS에 없다: {:?}",
         want.difference(&sets[0]).collect::<Vec<_>>()
     );
+}
+
+/// 합성 집합으로 두 조건이 각각 실패를 내는지, `bundle = false` 항목은 BUILTINS 밖이어도 되는지 본다.
+#[test]
+fn the_builtin_set_check_catches_a_bundled_entry_outside_builtins() {
+    let set = |ids: &[&str]| -> BTreeSet<String> { ids.iter().map(|s| s.to_string()).collect() };
+    let locked = set(&["com.tasty.a", "com.tasty.b", "com.tasty.c"]);
+    let bundled = set(&["com.tasty.a", "com.tasty.b"]);
+
+    // c(bundle = false)는 BUILTINS에 있어도 없어도 통과한다.
+    assert!(
+        builtin_set_problems(&set(&["com.tasty.a", "com.tasty.b"]), &bundled, &locked).is_empty()
+    );
+    assert!(
+        builtin_set_problems(
+            &set(&["com.tasty.a", "com.tasty.b", "com.tasty.c"]),
+            &bundled,
+            &locked
+        )
+        .is_empty()
+    );
+
+    // b(bundle = true)가 BUILTINS 밖이면 실패한다.
+    let problems = builtin_set_problems(&set(&["com.tasty.a", "com.tasty.c"]), &bundled, &locked);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("com.tasty.b"), "{problems:?}");
+
+    // 잠금에 없는 id가 BUILTINS에 있으면 실패한다.
+    let problems = builtin_set_problems(
+        &set(&["com.tasty.a", "com.tasty.b", "com.tasty.z"]),
+        &bundled,
+        &locked,
+    );
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("com.tasty.z"), "{problems:?}");
 }
 
 /// 배포 패키지는 잠금 파일의 `bundle = true` 항목만 싣고 개발 번들은 모두 싣는다. 받을 집합은
