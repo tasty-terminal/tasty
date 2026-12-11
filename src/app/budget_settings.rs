@@ -65,4 +65,41 @@ mod tests {
         );
         assert!(budget(&AgentSettings::default()).is_unlimited());
     }
+
+    /// `budget-set --session` 은 예산이 아니라 그 종류의 세션 사용량 값을 고친다. 비운 축은 0 이고
+    /// 두 축이 0 이면 그 종류를 지운다.
+    #[test]
+    fn a_session_change_edits_only_the_amount_of_that_kind() {
+        use crate::app::settings_change::SettingsChange;
+        let mut settings = tasty_settings::Settings::default();
+        settings.agent.budget_cpu_millicores = Some(8000);
+        let set = |cpu, memory| SettingsChange::AgentBudget {
+            cpu,
+            memory,
+            session: Some("claude".into()),
+        };
+        assert_eq!(
+            set(Some(Some(600)), Some(Some(1024))).apply(&mut settings),
+            Ok(true)
+        );
+        let claude = settings.agent.budget_sessions["claude"];
+        assert_eq!((claude.cpu_millicores, claude.memory_mib), (600, 1024));
+        assert_eq!(
+            settings.agent.budget_cpu_millicores,
+            Some(8000),
+            "예산은 그대로다"
+        );
+        assert_eq!(
+            set(Some(Some(600)), None).apply(&mut settings),
+            Ok(false),
+            "같은 값"
+        );
+        assert_eq!(set(Some(None), None).apply(&mut settings), Ok(true));
+        assert_eq!(settings.agent.budget_sessions["claude"].cpu_millicores, 0);
+        assert_eq!(set(None, Some(None)).apply(&mut settings), Ok(true));
+        assert!(
+            settings.agent.budget_sessions.is_empty(),
+            "두 축이 0 이면 지운다"
+        );
+    }
 }
