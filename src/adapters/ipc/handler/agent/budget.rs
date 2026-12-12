@@ -321,7 +321,15 @@ pub fn handle_budget_list(core: &AppServices, id: Value, params: &Value) -> Json
                 .budget()
                 .confirm_sessions(confirmed.load(std::sync::atomic::Ordering::Relaxed));
             match serde_json::to_value(view) {
-                Ok(v) => JsonRpcResponse::success(id, v),
+                Ok(mut v) => {
+                    // 장부는 인스턴스마다 따로다. 이 장비의 다른 인스턴스도 예산을 나눠 주고 있으면
+                    // 두 예산의 합이 장비를 넘을 수 있어 그 사실을 함께 싣는다.
+                    let others = crate::app::budget_settings::other_instances();
+                    if !others.is_empty() {
+                        v["other_instances"] = json!(others);
+                    }
+                    JsonRpcResponse::success(id, v)
+                }
                 Err(e) => JsonRpcResponse::error(id, -32603, format!("serialize: {e}")),
             }
         },

@@ -219,6 +219,8 @@ impl App {
                 "shutdown_total (shutdown enter -> event_loop.exit())"
             );
         }
+        // 정상 종료에서 장비 등록부의 이 인스턴스 기록을 지운다.
+        crate::app::budget_settings::withdraw_instance();
         event_loop.exit();
     }
 

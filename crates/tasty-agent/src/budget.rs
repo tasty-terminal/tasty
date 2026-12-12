@@ -10,6 +10,7 @@
 //! 규칙과 운영은 `docs/dev-guide/agent-runner.md` "장비 예산".
 
 pub mod direct;
+pub mod instances;
 pub mod judge;
 pub mod pressure;
 pub mod task_wait;

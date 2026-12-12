@@ -681,6 +681,8 @@ tasty agent lease-list --workspace 1  # 3개 원본 + wt-3-overflow-1/-2 총 5�
 
 **조회.** `budget-list` 는 예산(`budget`), 승인된 대기열 요청 합(`used`), 바로 뜬 사용량 합(`direct`), 압박 상태(`pressure`: `normal`·`hold`·`pressure_unmeasured`·`pressure_disabled_small_memory`, 예산이 없으면 없음)와 항목 목록을 낸다. 항목은 `id`·`state`(`waiting`·`granted`)·`kind`(`runner`·`external`·`direct`)·`cpu`·`memory`·`first_waiting_at` 과 대기 사유 `reasons`(`insufficient_cpu`·`insufficient_memory`·`protected_for`(`request`)·`no_candidate`·`memory_pressure`·`blocked_by_direct`), 보호 대상이면 `protected: true` 를 싣는다.
 
+**다른 인스턴스.** 장부는 인스턴스마다(그 홈의 memory) 따로다. 같은 장비에서 두 인스턴스가 저마다 예산을 나눠 주면 합이 장비를 넘을 수 있으므로, 예산이 있는 인스턴스는 홈 밖의 사용자별 등록부에 자기 기록(`<pid>.json`: `pid`·프로세스 시작 시각 `start`·`home`)을 둔다. 등록부는 `$XDG_RUNTIME_DIR/tasty-budget`, 그 변수가 없는 unix 는 임시 디렉터리의 `tasty-budget-<uid>`(0700, 내 소유의 실제 디렉터리일 때만 쓴다), Windows 는 임시 디렉터리의 `tasty-budget` 이다. 기록은 예산을 적용할 때(부팅, 설정 변경) 쓰고, 예산을 비우거나 정상 종료하면 지운다(화면 없는 빌드는 종료 때 지우지 않고 읽는 쪽에 맡긴다). 다른 살아 있는 인스턴스의 기록이 있으면 `budget-list` 응답이 `other_instances`(`pid`·`start`·`home` 목록)를 싣고 설정 창 Resource budget 페이지가 경고 상자를 보인다. 끝난 프로세스의 기록은 읽는 쪽이 지우고(PID 와 시작 시각으로 판정), 생존을 판정할 수 없는 기록은 싣지도 지우지도 않는다. 등록부는 알리기만 하고 판정에 쓰지 않는다. 다른 사용자의 인스턴스는 보이지 않는다(`crates/tasty-agent/src/budget/instances.rs`).
+
 ### rate_limit 미들웨어
 
 `src/adapters/ipc/handler.rs` 의 미들웨어 체인:

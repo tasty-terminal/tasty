@@ -32,6 +32,53 @@ pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_s
     rt.set_probe(std::sync::Arc::new(
         tasty_task_runtime::budget::SystemMemory,
     ));
+    publish_instance(!budget(&settings.agent).is_unlimited());
+}
+
+/// 이 인스턴스를 장비 등록부에 올리거나(예산이 있을 때) 내린다. 등록부를 쓸 수 없으면 다른 인스턴스가
+/// 이 인스턴스를 보지 못할 뿐이라 기록만 남긴다.
+fn publish_instance(budget_set: bool) {
+    use tasty_agent::budget::instances;
+    // 시험 프로세스는 이 장비의 등록부를 건드리지 않는다.
+    if cfg!(test) {
+        return;
+    }
+    let Some(dir) = instances::registry_dir() else {
+        return;
+    };
+    let pid = std::process::id();
+    let record = instances::InstanceRecord {
+        pid,
+        start: tasty_agent::platform::process_start::start_time(pid),
+        home: tasty_utils::path::tasty_home()
+            .map(|home| home.display().to_string())
+            .unwrap_or_default(),
+    };
+    if let Err(error) = instances::publish(&dir, &record, budget_set) {
+        tracing::warn!(%error, "budget instance registry: cannot write this instance's record");
+    }
+}
+
+/// 종료할 때 이 인스턴스의 등록부 기록을 지운다. 화면 없는 빌드는 종료 처리 단계가 없어 기록을 남기고,
+/// 다음에 읽는 인스턴스가 끝난 프로세스의 기록으로 지운다.
+#[cfg(feature = "gui")]
+pub(crate) fn withdraw_instance() {
+    use tasty_agent::budget::instances;
+    if let Some(dir) = instances::registry_dir() {
+        instances::withdraw(&dir, std::process::id());
+    }
+}
+
+/// 이 장비에서 예산을 설정해 도는 다른 Tasty 인스턴스.
+pub(crate) fn other_instances() -> Vec<tasty_agent::budget::instances::InstanceRecord> {
+    use tasty_agent::budget::instances;
+    // 시험의 응답이 이 장비에서 도는 다른 Tasty 에 따라 달라지지 않게 한다.
+    if cfg!(test) {
+        return Vec::new();
+    }
+    instances::registry_dir().map_or_else(Vec::new, |dir| {
+        instances::others(&dir, std::process::id(), &tasty_agent::budget::SystemProbe)
+    })
 }
 
 /// 설정 창의 Resource budget 페이지가 보이는 잰 값. 창을 열 때 한 번 읽는다.
@@ -46,6 +93,7 @@ pub(crate) fn facts() -> crate::settings_ui::BudgetFacts {
     crate::settings_ui::BudgetFacts {
         cores: std::thread::available_parallelism().ok().map(|n| n.get()),
         memory_mib,
+        other_instance: !other_instances().is_empty(),
         ..Default::default()
     }
 }
