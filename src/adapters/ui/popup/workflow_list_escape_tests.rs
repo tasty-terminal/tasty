@@ -302,6 +302,7 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         job: None,
         wait: None,
         wait_closed: None,
+        budget: None,
     };
     let data = WorkflowData {
         workspace_id: 1,

@@ -44,6 +44,9 @@ impl Node {
                 "Needs input".into()
             };
         }
+        if self.budget_wait().is_some() {
+            return "Budget wait".into();
+        }
         match (&self.status, &self.phase, &self.skip) {
             (Status::Skipped, _, Some(Skip::JobNotStarted)) => "Job not started".into(),
             (Status::Running, Some(Phase::AwaitingInput { .. }), _) => "Needs input".into(),
@@ -105,7 +108,15 @@ impl Node {
 
     /// 시안 `nodeTitle` — `이름 — 라벨` 다음에 건너뜀·알 수 없음·입력 대기의 이유 줄.
     pub fn hover_text(&self) -> String {
-        let mut lines = vec![format!("{} \u{2014} {}", self.name, self.status_label())];
+        // 예산 대기는 카드의 짧은 라벨 대신 문장으로 시작한다.
+        let head = match self.budget_wait() {
+            Some(_) => "Waiting for room in the budget".to_string(),
+            None => self.status_label(),
+        };
+        let mut lines = vec![format!("{} \u{2014} {head}", self.name)];
+        if let Some(budget) = self.budget_wait() {
+            lines.push(format!("Why: {}", budget.why.text()));
+        }
         match (&self.status, &self.skip, &self.reason) {
             (Status::Skipped, Some(Skip::BranchNotSelected), _) => {
                 lines.push("Why: Not selected by the upstream result".into());

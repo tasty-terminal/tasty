@@ -2771,6 +2771,21 @@ input_timeout = "No answer received before the deadline"
 cancelled = "Cancelled while waiting for an answer"
 host_restart = "Tasty restarted during the wait, so the session that requested the answer is unavailable"
 
+[workflow.budget]
+label = "Budget wait"
+tooltip = "Waiting for room in the budget"
+why_caption = "Reason for waiting"
+held_for = "Reserved for"
+
+[workflow.budget.why]
+insufficient_cpu = "Not enough CPU left in the budget"
+insufficient_memory = "Not enough memory left in the budget"
+insufficient_both = "Too little CPU and too little memory left in the budget"
+protected_for = "Reserved for a request that has waited longer"
+no_candidate = "Waiting for a budget change because the request exceeds the total budget"
+memory_pressure = "Free system memory below the admission threshold"
+blocked_by_direct = "Capacity reserved for this request in use by sessions you started directly"
+
 [workflow.input]
 # notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
 notice_node = "Waiting for your answer · {}. The graph continues after you answer with the command below."

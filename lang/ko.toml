@@ -2699,6 +2699,21 @@ input_timeout = "기한 내 응답 없음"
 cancelled = "응답 대기 중 취소"
 host_restart = "응답 대기 중 Tasty가 재시작해 응답을 요청한 세션을 사용할 수 없음"
 
+[workflow.budget]
+label = "리소스 대기"
+tooltip = "리소스 한도에 여유가 생길 때까지 대기"
+why_caption = "대기 이유"
+held_for = "예약 대상"
+
+[workflow.budget.why]
+insufficient_cpu = "리소스 한도 내 CPU 여유 부족"
+insufficient_memory = "리소스 한도 내 메모리 여유 부족"
+insufficient_both = "리소스 한도 내 CPU와 메모리 여유 모두 부족"
+protected_for = "더 오래 대기한 요청에 예약됨"
+no_candidate = "요청량이 리소스 한도를 초과해 한도가 바뀔 때까지 대기"
+memory_pressure = "시스템 여유 메모리가 새 요청을 받는 데 필요한 기준에 미달"
+blocked_by_direct = "직접 시작한 세션이 이 요청에 예약된 리소스를 사용 중"
+
 [workflow.input]
 # notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
 notice_node = "응답 대기 중 · {}. 아래 명령으로 응답하면 그래프가 이어집니다."

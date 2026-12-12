@@ -225,6 +225,9 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
             });
     }
 
+    if let Some(id) = super::budget::why_block(ui, theme, graph, node) {
+        jump = Some(id);
+    }
     super::input::wait_block(ui, theme, node);
     if let Some(closed) = node.wait_closed {
         ui.vertical(|ui| {

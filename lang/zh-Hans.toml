@@ -2715,6 +2715,21 @@ input_timeout = "截止时间前未收到回复"
 cancelled = "等待回复时已取消"
 host_restart = "等待回复期间 Tasty 重启，发起请求的会话已不可用"
 
+[workflow.budget]
+label = "等待资源预算"
+tooltip = "等待资源预算有足够余量"
+why_caption = "等待原因"
+held_for = "预留对象"
+
+[workflow.budget.why]
+insufficient_cpu = "资源预算内的可用 CPU 不足"
+insufficient_memory = "资源预算内的可用内存不足"
+insufficient_both = "资源预算内的可用 CPU 和内存均不足"
+protected_for = "已为等待更久的请求预留"
+no_candidate = "请求量超出资源预算总量，等待资源预算调整"
+memory_pressure = "本机空闲内存低于新请求的准入阈值"
+blocked_by_direct = "直接启动的会话占用了为此请求预留的资源"
+
 [workflow.input]
 # notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
 notice_node = "正在等待回复 · {}。使用下方命令回复后，图将继续执行。"

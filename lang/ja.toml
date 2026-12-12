@@ -2699,6 +2699,21 @@ input_timeout = "期限内に応答なし"
 cancelled = "応答待機中に取消"
 host_restart = "応答待機中に Tasty が再起動し、応答を求めたセッションが利用できなくなりました"
 
+[workflow.budget]
+label = "リソース待ち"
+tooltip = "リソース上限に余裕ができるまで待機"
+why_caption = "待機理由"
+held_for = "確保対象"
+
+[workflow.budget.why]
+insufficient_cpu = "リソース上限内で CPU の空き不足"
+insufficient_memory = "リソース上限内でメモリの空き不足"
+insufficient_both = "リソース上限内で CPU とメモリの両方が不足"
+protected_for = "より長く待っている別のリクエスト用に確保済み"
+no_candidate = "要求量がリソース上限を超えているため、上限の変更待ち"
+memory_pressure = "システムの空きメモリが新規リクエストの受付しきい値未満"
+blocked_by_direct = "このリクエスト用に確保したリソースを、直接開始したセッションが使用中"
+
 [workflow.input]
 # notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
 notice_node = "応答待ち · {}。下のコマンドで応答するとグラフが続行します。"

@@ -5,6 +5,7 @@
 //! 없어 같은 모양으로 다시 그린다.
 //! 비례 글꼴에 없는 Dingbats 문자 대신 본체와 같은 기하 문자로 상태를 표시한다.
 
+pub mod budget;
 pub mod canvas;
 pub mod child;
 pub mod chrome;
@@ -379,6 +380,8 @@ pub struct Node {
     pub wait: Option<input::Wait>,
     /// 답 없이 닫힌 대기의 이유.
     pub wait_closed: Option<input::Closed>,
+    /// 예산 게이트가 미룬 Ready task 의 이유.
+    pub budget: Option<budget::Budget>,
 }
 
 impl Node {
@@ -402,6 +405,7 @@ impl Node {
             from_jobs: Vec::new(),
             wait: None,
             wait_closed: None,
+            budget: None,
         }
     }
 

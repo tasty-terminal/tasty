@@ -8,9 +8,11 @@ use tasty_task_runtime::graph_view::{
     collect_graph_edges, drawn_edges, on_failure_kind, task_command_kind,
 };
 
+pub mod budget;
 pub mod run;
 pub mod wait;
 
+pub use budget::{BudgetWaitData, apply_budget_waits};
 pub use run::{JobData, JobStatus, RunData, job_key, run_count_suffix};
 pub use wait::{InputWaitData, WaitClosedWhy, WaitFrom};
 
@@ -236,6 +238,8 @@ pub struct WorkflowNodeData {
     pub wait: Option<InputWaitData>,
     /// 답 없이 닫힌 대기의 이유. 실패·취소한 task 만 있다.
     pub wait_closed: Option<WaitClosedWhy>,
+    /// 예산 게이트가 미룬 Ready task 의 이유.
+    pub budget: Option<BudgetWaitData>,
 }
 
 /// task 가 속한 job 의 이름과 지금 상태. 호버와 상세가 읽는다.
@@ -312,6 +316,7 @@ enum LabelPart {
     Postprocessing(u32),
     RetryWait(u32),
     NotSelected,
+    BudgetWait,
     Status(WorkflowStatus),
 }
 
@@ -334,6 +339,7 @@ impl WorkflowNodeData {
                 t_fmt("workflow.phase.run", &run.to_string())
             ),
             LabelPart::NotSelected => t("workflow.status.not_selected").to_string(),
+            LabelPart::BudgetWait => t("workflow.budget.label").to_uppercase(),
             LabelPart::Status(status) => status.label().to_string(),
         }
     }
@@ -356,6 +362,7 @@ impl WorkflowNodeData {
                 t_fmt("workflow.tooltip.run", &run.to_string())
             ),
             LabelPart::NotSelected => t("workflow.tooltip.not_selected").to_string(),
+            LabelPart::BudgetWait => t("workflow.budget.tooltip").to_string(),
             LabelPart::Status(status) => status.tooltip_label().to_string(),
         }
     }
@@ -378,6 +385,7 @@ impl WorkflowNodeData {
             (None, WorkflowStatus::Skipped, Some(NodeSkip::JobNotStarted)) => {
                 LabelPart::JobNotStarted
             }
+            (None, WorkflowStatus::Ready, _) if self.budget.is_some() => LabelPart::BudgetWait,
             (None, status, _) => LabelPart::Status(status),
         }
     }
@@ -435,6 +443,9 @@ impl WorkflowNodeData {
         {
             lines.push(why(reason));
             lines.push(t("workflow.why.retry_or_cancel").to_string());
+        }
+        if let Some(budget) = &self.budget {
+            lines.push(why(budget.why_text()));
         }
         if let Some(line) = self.wait_why(now_ms) {
             lines.push(line);
@@ -660,6 +671,7 @@ pub fn build_graph(
             job: None,
             wait: InputWaitData::from_task(t),
             wait_closed: WaitClosedWhy::from_task(t),
+            budget: None,
         })
         .collect();
 

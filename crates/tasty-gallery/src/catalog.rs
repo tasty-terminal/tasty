@@ -2635,6 +2635,24 @@ pub fn pages() -> Vec<Page> {
                     ],
                 ),
                 section(
+                    "workflow-budget",
+                    "Workflows · budget wait",
+                    vec![
+                        spec(
+                            "budget-wait-card-and-reasons",
+                            "A Ready task the budget holds — card and tooltip, one per reason",
+                            Some("Ready 그대로 · 라벨만 BUDGET WAIT · 툴팁에 이유 한 줄"),
+                            components::workflow::budget::draw_cards,
+                        ),
+                        spec(
+                            "budget-wait-drawer",
+                            "Drawer — Reason for waiting, and the request a share is held for",
+                            Some("이유 한 문장 · protected_for 는 몫이 잡힌 상대 요청"),
+                            components::workflow::budget::draw_drawer,
+                        ),
+                    ],
+                ),
+                section(
                     "workflow-shell",
                     "Workflows · chrome, detail & surface",
                     vec![

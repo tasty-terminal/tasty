@@ -228,6 +228,7 @@ fn workspace_in(
                     tasks,
                     workflows,
                     runs: Vec::new(),
+                    budget_waits: Vec::new(),
                     runner: data.runner,
                 })
             }));

@@ -1499,7 +1499,8 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 (상태 어휘 · 노드 카드 · 러너 배지 · 크롬 · 빈 상태) + `workflow_surfaces.jsx` (캔버스 · 노드
 상세 · 풀탭 서피스 · 워크스페이스 popup) ↔ 본체 `src/adapters/ui/surface/workflow_graph/` +
 `src/adapters/ui/popup/workflow_list.rs` ↔ 갤러리 `catalog/components/workflow/` (Layouts 페이지
-`workflow-graph` · `workflow-phase` · `workflow-jobs` · `workflow-input` · `workflow-shell` · `workflow-list` 여섯 섹션).
+`workflow-graph` · `workflow-phase` · `workflow-jobs` · `workflow-input` · `workflow-budget` · `workflow-shell` · `workflow-list` 일곱 섹션).
+예산 대기는 디자인 `gallery/workflow/budget-wait.jsx` + `budget_copy.js` 에서 왔다.
 실행의 job 층과 답 대기 출처는 디자인 `gallery/workflow/run-jobs.jsx` + `workflow_run_copy.js` 에서 왔다.
 디자인 회신(2026-10-07)의 부분 실패 rollup(`◒`·`workflow-status-partially-failed*`·필터 7번째),
 실행 중 세부 단계와 이유 줄(`nodeLook`·`nodeTitle`·상세의 입력 대기 알림과 `Why unknown`·목록 행의
@@ -1532,6 +1533,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | `JobDetail` | `detail/job.rs::draw_job_detail` | `workflow/run.rs::draw_job_body` (`job-drawer-start-condition-and-why` · `tasks-of-a-pending-job-and-of-a-job-that-did-not-start` spec) |
 | `InputWaitBlock` (질문 · 선택지 · 기한 · 답 명령) · 닫힌 대기 | `detail/input.rs::input_wait_block`, 데이터는 `model::wait::{InputWaitData, WaitClosedWhy}` | `workflow/input.rs::wait_block` (`input-wait-three-sources` · `input-wait-deadline-and-closed` · `input-wait-hover-lines` spec) |
 | 실행의 헤더 집계 · 목록 행 종류 태그와 job 집계 | `chrome::draw_header`(`RunData::header_count`) · `popup::workflow_list`(`WorkflowRow::{kind, jobs}`) | `workflow/surface.rs` · `workflow/rows.rs` (`run-row-and-header` spec) |
+| `budgetWaiting` / `BudgetWhy` (예산 대기 라벨 · 이유 · 몫이 잡힌 요청) | `model::budget::{BudgetWaitData, apply_budget_waits}` + `detail/budget.rs::budget_why`. 데이터는 `tasty_agent::budget::task_waits` 가 장부 조회에서 줄인다 | `workflow/budget.rs::{Budget, why_block}` (`budget-wait-card-and-reasons` · `budget-wait-drawer` spec) |
 | `workflowRowItems` (workflow 목록 행) | `popup::workflow_list::draw_row_trailing` | `workflow/rows.rs::trailing` (`workflow-rows` spec) |
 | `WorkflowWindow` (워크스페이스 popup) | `popup::workflow_list::draw_workflow_list_popup` | `workflow/window.rs::paint` (`workflow-window` · `workflow-window-detail` spec) |
 
@@ -1548,6 +1550,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 **디자인과 구현의 차이**
 
 - **답을 받은 대기**: 시안은 선언한 agent 대기가 답을 받고 세션의 턴이 아직 끝나지 않은 동안 상세에 "Answer received…" 한 줄을 둔다. 엔진 기록에는 답으로 닫힌 대기가 세션에 전달됐는지 알리는 값이 없어 본체는 이 줄을 그리지 않고, 갤러리에도 표본이 없다. 그 사이 task 는 일반 실행 중 카드다.
+- **예산 대기의 언어별 표본**: 시안 `budget-wait-languages` 는 네 언어의 문구를 나란히 보인다. 갤러리는 영어 표본만 그리고, 네 언어의 키 일치는 번역 파일 시험이 맡는다.
 - **job 이름**: 시안 표본의 job 은 이름을 갖지만 실행 정의에는 job id 만 있어 머리 띠와 상세가 id 를 쓴다.
 
 - **상태 글리프**: 시안의 `❯`(U+276F) `✓`(U+2713) `✗`(U+2717) 은 Dingbats 블록이라 UI 비례

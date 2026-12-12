@@ -647,6 +647,16 @@ src/catalog/components/workflow.rs	run	command_palette.hint_run,workflow_list.ki
 src/catalog/components/workflow.rs	transition	workflow.rel.transition
 src/catalog/components/workflow.rs	unknown	remote_tool.filter_unknown
 src/catalog/components/workflow.rs	{}s	attach.pending.seconds,notification_panel.elapsed_seconds,workflow.duration.seconds
+src/catalog/components/workflow/budget.rs	Budget wait	workflow.budget.label
+src/catalog/components/workflow/budget.rs	Capacity reserved for this request in use by sessions you started directly	workflow.budget.why.blocked_by_direct
+src/catalog/components/workflow/budget.rs	Free system memory below the admission threshold	workflow.budget.why.memory_pressure
+src/catalog/components/workflow/budget.rs	Not enough CPU left in the budget	workflow.budget.why.insufficient_cpu
+src/catalog/components/workflow/budget.rs	Not enough memory left in the budget	workflow.budget.why.insufficient_memory
+src/catalog/components/workflow/budget.rs	Reason for waiting	workflow.budget.why_caption
+src/catalog/components/workflow/budget.rs	Reserved for	workflow.budget.held_for
+src/catalog/components/workflow/budget.rs	Reserved for a request that has waited longer	workflow.budget.why.protected_for
+src/catalog/components/workflow/budget.rs	Too little CPU and too little memory left in the budget	workflow.budget.why.insufficient_both
+src/catalog/components/workflow/budget.rs	Waiting for a budget change because the request exceeds the total budget	workflow.budget.why.no_candidate
 src/catalog/components/workflow/detail.rs	Command	workflow.detail.command
 src/catalog/components/workflow/detail.rs	Duration	workflow.detail.duration
 src/catalog/components/workflow/detail.rs	Error	workflow.detail.error
@@ -678,10 +688,12 @@ src/catalog/components/workflow/input.rs	The {} session requested an answer · {
 src/catalog/components/workflow/input.rs	Waiting for your answer · {}	workflow.why.input_node
 src/catalog/components/workflow/input.rs	closed	workflow.run_state.closed
 src/catalog/components/workflow/node.rs	run	command_palette.hint_run,workflow_list.kind.run
+src/catalog/components/workflow/phase.rs	Budget wait	workflow.budget.label
 src/catalog/components/workflow/phase.rs	Deadline passed	workflow.phase.deadline_passed,workflow.tooltip.deadline_passed
 src/catalog/components/workflow/phase.rs	Job not started	workflow.status.job_not_started,workflow.tooltip.job_not_started
 src/catalog/components/workflow/phase.rs	Needs input	child_graph.state.needs_input,workflow.tooltip.awaiting_input
 src/catalog/components/workflow/phase.rs	Not selected	workflow.tooltip.not_selected
+src/catalog/components/workflow/phase.rs	Waiting for room in the budget	workflow.budget.tooltip
 src/catalog/components/workflow/phase.rs	Why: {}	workflow.why.lead
 src/catalog/components/workflow/rows.rs	connected	workflow_list.kind.connected
 src/catalog/components/workflow/rows.rs	keyed	workflow_list.kind.keyed

@@ -13,6 +13,7 @@ use super::model::{
 use super::node::{node_colors, status_colors};
 use crate::i18n::{t, t_fmt, t_fmt2};
 
+mod budget;
 mod input;
 mod job;
 
@@ -54,6 +55,9 @@ pub fn draw_detail(
             section(ui, theme, t("workflow.detail.wait_closed"));
             note(ui, theme, closed.text());
             vspace(ui, theme.spacing_sm);
+        }
+        if let Some(id) = budget::budget_why(ui, theme, graph, node) {
+            action = Some(DetailAction::Select(id));
         }
         unknown_reason(ui, theme, node);
 

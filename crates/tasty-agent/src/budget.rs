@@ -12,6 +12,7 @@
 pub mod direct;
 pub mod judge;
 pub mod pressure;
+pub mod task_wait;
 pub mod units;
 
 #[cfg(test)]
@@ -29,6 +30,7 @@ use tasty_memory::{BatchMode, ListOpts, MemoryStorage, MemoryValue, PutOpts, Sco
 
 pub use judge::{JudgeInput, Judgement, PROTECT_AFTER_MS, WaitReason};
 pub use pressure::{PressureReading, PressureStatus};
+pub use task_wait::{HeldFor, TaskWait, TaskWaitWhy, task_waits};
 pub use units::{Amount, Budget, Rounding};
 
 use crate::{AgentError, Result};

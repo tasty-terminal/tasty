@@ -365,3 +365,50 @@ fn a_wait_that_closed_without_an_answer_leaves_its_reason() {
     assert_eq!(g.nodes[2].wait_closed, None);
     assert_eq!(g.nodes[3].wait_closed, None, "성공한 task 에는 적지 않는다");
 }
+
+/// 예산 게이트가 미룬 task 는 Ready 그대로이고 라벨과 이유 줄만 바뀐다. 그 사이 Ready 를 떠난 task 에는
+/// 붙이지 않는다.
+#[test]
+fn a_budget_wait_relabels_a_ready_task_and_explains_itself() {
+    use tasty_agent::budget::{HeldFor, TaskWait, TaskWaitWhy};
+    let mut g = build_graph(
+        &summary(),
+        &[
+            task("held", TaskState::Ready),
+            task("started", TaskState::Running),
+            task("plain", TaskState::Ready),
+        ],
+        None,
+    );
+    let wait = |id: &str, why, held_for| TaskWait {
+        task_id: id.to_string(),
+        why,
+        held_for,
+    };
+    apply_budget_waits(
+        &mut g,
+        &[
+            wait(
+                "held",
+                TaskWaitWhy::ProtectedFor,
+                Some(HeldFor::Task("plain".into())),
+            ),
+            wait("started", TaskWaitWhy::InsufficientCpu, None),
+        ],
+    );
+    let held = &g.nodes[0];
+    assert_eq!(held.status, WorkflowStatus::Ready);
+    assert_eq!(held.glyph(), WorkflowStatus::Ready.glyph());
+    assert_eq!(held.status_label(0), "BUDGET WAIT");
+    assert_eq!(
+        held.hover_text(0),
+        "held \u{2014} Waiting for room in the budget\nWhy: Reserved for a request that has waited longer"
+    );
+    assert_eq!(
+        held.budget.as_ref().and_then(|b| b.held_for.clone()),
+        Some(HeldFor::Task("plain".into()))
+    );
+    assert!(g.nodes[1].budget.is_none(), "Ready 를 떠난 task");
+    assert!(g.nodes[2].budget.is_none());
+    assert_eq!(g.nodes[2].status_label(0), WorkflowStatus::Ready.label());
+}

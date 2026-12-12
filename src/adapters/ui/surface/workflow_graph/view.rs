@@ -268,6 +268,7 @@ fn present(
         tasks,
         workflows: summaries,
         runs,
+        budget_waits,
         runner: (running, crashed),
     } = snapshot;
 
@@ -295,6 +296,7 @@ fn present(
             .strip_prefix("w:")
             .and_then(|run_id| runs.iter().find(|r| r.run_id == run_id));
         let mut graph = build_graph(summary, &subset, run);
+        super::model::apply_budget_waits(&mut graph, &budget_waits);
         // 순환 관계가 있어도 그래프는 그린다. 배너에 표시할 경로만 추가로 찾으며
         // 그룹 밖 의존성 오류는 순환 경고로 처리하지 않는다.
         graph.cycle = if summary.has_cycle {
@@ -416,6 +418,7 @@ mod tests {
                 tasks: Vec::new(),
                 workflows: Vec::new(),
                 runs: Vec::new(),
+                budget_waits: Vec::new(),
                 runner: (false, false),
             },
         ]));
@@ -454,6 +457,7 @@ mod tests {
                     tasks: Vec::new(),
                     workflows: Vec::new(),
                     runs: Vec::new(),
+                    budget_waits: Vec::new(),
                     runner: (false, false),
                 },
             ]));
@@ -644,6 +648,7 @@ mod tests {
                     job: None,
                     wait: None,
                     wait_closed: None,
+                    budget: None,
                 })
                 .collect(),
             edges: (1..nodes.len())

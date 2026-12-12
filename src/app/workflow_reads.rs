@@ -69,6 +69,8 @@ pub(crate) struct WorkflowReads {
     stopping: Arc<AtomicBool>,
     wake: tasty_terminal::Waker,
     cursor: usize,
+    /// 예산 대기 사유를 읽을 때 쓰는 예산과 메모리 측정기. App 이 읽기를 시작할 때 넣는다.
+    budget: Arc<tasty_task_runtime::budget::BudgetRuntime>,
 }
 impl WorkflowReads {
     pub(crate) fn new(wake: tasty_terminal::Waker) -> Self {
@@ -77,6 +79,7 @@ impl WorkflowReads {
             stopping: Arc::new(AtomicBool::new(false)),
             wake,
             cursor: 0,
+            budget: Arc::default(),
         }
     }
     fn available(&self, engine: EngineId) -> bool {
@@ -100,11 +103,18 @@ impl WorkflowReads {
         let wake = self.wake.clone();
         let ticket = request.ticket();
         let workspaces = request.workspaces.clone();
+        let budget = self.budget.clone();
         let (sender, receiver) = mpsc::sync_channel(1);
         match std::thread::Builder::new()
             .name("workflow-read".into())
             .spawn(move || {
-                let result = read(&ticket, &workspaces, &memory, &sequence, stopping.as_ref());
+                let result = read(
+                    &ticket,
+                    &workspaces,
+                    &memory,
+                    (&sequence, &budget),
+                    stopping.as_ref(),
+                );
                 if sender.send(result).is_err() {
                     tracing::debug!("Workflow read owner closed before completion");
                 }
@@ -162,7 +172,31 @@ type WorkspaceGroups = (
     Vec<tasty_agent::Task>,
     Vec<tasty_agent::WorkflowSummary>,
     Vec<tasty_agent::task::RunView>,
+    Vec<tasty_agent::budget::TaskWait>,
 );
+
+/// 예산이 있을 때의 장부 조회 모양. 예산이 없으면 대기 사유가 생기지 않아 읽지 않는다. 장부를 읽지
+/// 못하면 사유 없이 그린다(그래프 읽기를 실패시키지 않는다).
+fn budget_view(
+    mem: &mut dyn tasty_memory::MemoryStorage,
+    rt: &tasty_task_runtime::budget::BudgetRuntime,
+    now_ms: u64,
+) -> Option<tasty_agent::budget::LedgerView> {
+    let budget = rt.budget();
+    if budget.is_unlimited() {
+        return None;
+    }
+    let ledger = tasty_agent::budget::LedgerStore::new(mem, tasty_memory::HOST_OWNER)
+        .load()
+        .ok()?;
+    let ctx = tasty_agent::budget::Context {
+        budget,
+        now_ms,
+        pressure: rt.pressure(budget),
+        probe: &tasty_agent::budget::SystemProbe,
+    };
+    Some(tasty_agent::budget::view(&ledger, &ctx))
+}
 
 /// 화면 workflow 목록을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
 /// 기다림을 그만둔다. 요청은 읽기만 하므로 결과를 버려도 남는 것이 없다. writer 가 멈춰 있어도
@@ -171,24 +205,31 @@ fn read(
     ticket: &ReadTicket,
     workspaces: &[u32],
     memory: &tasty_memory::writer::MemoryAccess,
-    sequence: &Arc<AtomicU64>,
+    (sequence, budget): (
+        &Arc<AtomicU64>,
+        &Arc<tasty_task_runtime::budget::BudgetRuntime>,
+    ),
     stopping: &AtomicBool,
 ) -> Option<ReadResult> {
     let live = || !stopping.load(Ordering::Acquire) && ticket.is_live();
     if !live() {
         return None;
     }
-    let (ids, seq) = (workspaces.to_vec(), sequence.clone());
+    let (ids, seq, rt) = (workspaces.to_vec(), sequence.clone(), budget.clone());
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
     let request = tasty_memory::writer::MemoryRequest::unit(0, move |mem| {
+        let ledger = budget_view(&mut *mem, &rt, now_ms);
         Ok(ids
             .iter()
             .map(|workspace| {
+                let waits = ledger.as_ref().map_or_else(Vec::new, |view| {
+                    tasty_agent::budget::task_waits(view, *workspace)
+                });
                 tasty_agent::TaskStore::new(&mut *mem, tasty_memory::HOST_OWNER, seq.as_ref())
                     .workflow_groups_with_runs(*workspace, now_ms)
-                    .map(|(tasks, workflows, runs)| (*workspace, tasks, workflows, runs))
+                    .map(|(tasks, workflows, runs)| (*workspace, tasks, workflows, runs, waits))
                     .map_err(|error| error.to_string())
             })
             .collect::<Result<Vec<_>, String>>())
@@ -216,13 +257,16 @@ fn read(
     let snapshots = match listed {
         Ok(listed) => listed
             .into_iter()
-            .map(|(id, tasks, workflows, runs)| WorkspaceSnapshot {
-                id,
-                tasks,
-                workflows,
-                runs,
-                runner: (false, false),
-            })
+            .map(
+                |(id, tasks, workflows, runs, budget_waits)| WorkspaceSnapshot {
+                    id,
+                    tasks,
+                    workflows,
+                    runs,
+                    budget_waits,
+                    runner: (false, false),
+                },
+            )
             .collect(),
         Err(error) => return Some(Err(error.into())),
     };
@@ -230,6 +274,7 @@ fn read(
 }
 impl super::App {
     pub(crate) fn poll_workflow_reads(&mut self) {
+        self.workflow_reads.budget = self.services.tasks.budget().clone();
         let registry = &self.engines;
         let completed = self.workflow_reads.reap(|old| {
             (target(registry, old.workspace).as_ref() == Some(old)).then(|| {

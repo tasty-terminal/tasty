@@ -33,6 +33,7 @@ fn node(id: &str, status: WorkflowStatus) -> WorkflowNodeData {
         job: None,
         wait: None,
         wait_closed: None,
+        budget: None,
     }
 }
 
