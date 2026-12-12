@@ -5325,8 +5325,8 @@ fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
     let applied = app.call(
         "debug.settings.apply",
         json!({"settings":{"keybindings":{
-            "select_all":["f9"], "copy":["f10"], "paste":["f11"],
-            "explorer_trash":["f12"], "new_tab":["f8"]
+            "select_all":["ctrl+shift+a"], "copy":["ctrl+shift+c"], "paste":["ctrl+shift+v"],
+            "explorer_trash":["ctrl+shift+x"], "new_tab":["ctrl+shift+t"]
         }}}),
     );
     assert_eq!(applied["applied"], true);
@@ -5374,38 +5374,39 @@ fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
     let (destination_sid, destination_tab) = open(&destination);
     xdo(&["windowfocus", "--sync", &window]);
 
-    // 대조: 일반 탐색기에서 파일을 고르고 복사해 다른 일반 탐색기에 붙여 넣는다. 탭을 바꾼 직후의 키는 닿지 않을 수
-    // 있어 이 묶음만 다시 시도한다. 여기서 클립보드에 파일이 있음이 확인된다.
-    let copied = (0..3).any(|_| {
-        show(source_tab, source_sid);
-        key("F9");
-        key("F10");
-        show(first_tab, first_sid);
-        key("F11");
-        tasty_utils::test_wait::holds_by_every(
-            std::time::Instant::now() + Duration::from_secs(6),
-            Duration::from_millis(50),
-            |_| first.join("a.txt").exists(),
-        )
+    // X11 키와 IPC 탭 전환은 서로 다른 큐를 거친다. 복사 뒤 같은 입력 경로로 새 탭을 열고,
+    // 그 결과가 보인 다음에만 IPC로 붙여넣을 탐색기를 고른다.
+    show(source_tab, source_sid);
+    let before_copy = tabs();
+    xdo(&[
+        "key",
+        "--clearmodifiers",
+        "--delay",
+        "100",
+        "ctrl+shift+a",
+        "ctrl+shift+c",
+        "ctrl+shift+t",
+    ]);
+    tracing::debug!("post-copy: {}", app.call("ui.state", json!({})));
+    until("복사 뒤 새 탭", || tabs() == before_copy + 1);
+    show(first_tab, first_sid);
+    key("ctrl+shift+v");
+    until("일반 탐색기의 복사·붙여넣기", || {
+        first.join("a.txt").exists()
     });
-    assert!(
-        copied,
-        "일반 탐색기의 복사·붙여넣기: 원본 남음 {}\n{}",
-        source.join("a.txt").exists(),
-        app.stderr_tail()
-    );
+    assert!(source.join("a.txt").exists());
 
     // 붙여넣기: 최소화 중에는 0건, 일반으로 돌린 뒤 1건.
     show(destination_tab, destination_sid);
     settle(destination_sid, "minimized");
-    key("F11");
+    key("ctrl+shift+v");
     std::thread::sleep(Duration::from_millis(800));
     assert!(
         !destination.join("a.txt").exists(),
         "최소화한 탐색기에 붙여 넣었다"
     );
     settle(destination_sid, "normal");
-    key("F11");
+    key("ctrl+shift+v");
     until("일반으로 돌린 탐색기의 붙여넣기", || {
         destination.join("a.txt").exists()
     });
@@ -5413,18 +5414,18 @@ fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
     // 휴지통: 최소화 중에는 0건이고 창 단위 단축키는 실행된다. 일반으로 돌린 뒤 1건.
     show(source_tab, source_sid);
     settle(source_sid, "minimized");
-    key("F12");
+    key("ctrl+shift+x");
     std::thread::sleep(Duration::from_millis(800));
     assert!(
         source.join("a.txt").exists(),
         "최소화한 탐색기에서 휴지통으로 옮겼다"
     );
     let before = tabs();
-    key("F8");
+    key("ctrl+shift+t");
     until("창 단위 단축키(새 탭)", || tabs() == before + 1);
     show(source_tab, source_sid);
     settle(source_sid, "normal");
-    key("F12");
+    key("ctrl+shift+x");
     until("일반 탐색기의 휴지통", || {
         !source.join("a.txt").exists()
     });
