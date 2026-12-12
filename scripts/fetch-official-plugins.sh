@@ -122,8 +122,11 @@ rc=0
 tool check --lock "$lock" || rc=$?
 [[ "$rc" -eq 0 ]] || pass_code "$rc" usage
 
-plan_file="$(mktemp)"
-verify_log="$(mktemp)"
+# 이유: macOS 의 mktemp 는 틀을 주지 않으면 TMPDIR 에 만들지 못할 때 다른 자리에 조용히 만든다. 틀을 주어
+# 어느 OS 에서나 TMPDIR 에 만들고, 만들지 못하면 환경 오류로 끝낸다.
+tmp_base="${TMPDIR:-/tmp}"
+plan_file="$(mktemp "${tmp_base%/}/tasty-fetch-official-plugins.XXXXXX")"
+verify_log="$(mktemp "${tmp_base%/}/tasty-fetch-official-plugins.XXXXXX")"
 trap 'rm -f "$plan_file" "$verify_log"' EXIT
 tool plan --lock "$lock" --platform "$platform" ${all:+"$all"} > "$plan_file" || rc=$?
 [[ "$rc" -eq 0 ]] || pass_code "$rc" usage
