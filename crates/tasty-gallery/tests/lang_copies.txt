@@ -518,6 +518,8 @@ src/catalog/components/settings.rs	Theme	settings.appearance.subtab.theme
 src/catalog/components/settings_appearance_colors.rs	Default	settings.appearance.colors.default
 src/catalog/components/settings_appearance_colors.rs	Reset all	settings.appearance.colors.reset_all
 src/catalog/components/settings_appearance_colors.rs	disabled	settings.file_handler.common.disabled
+src/catalog/components/settings_budget.rs	counts as 0	settings.budget.unset
+src/catalog/components/settings_budget.rs	{}	remote.size_sync.names
 src/catalog/components/settings_file_handlers.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,transfer.progress.cancel
 src/catalog/components/settings_file_handlers/copy.rs	IPC	settings.file_handler.handlers.action_ipc
 src/catalog/components/settings_file_handlers/copy.rs	Id	settings.file_handler.detectors.field_id

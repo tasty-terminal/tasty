@@ -181,6 +181,11 @@ impl SettingsView {
         self.settings_ui_state.bar_badges = badges;
     }
 
+    /// Resource budget 페이지가 보이는 잰 값을 넣는다. App 이 창을 열 때 부른다.
+    pub(crate) fn set_budget_facts(&mut self, facts: crate::settings_ui::BudgetFacts) {
+        self.settings_ui_state.budget_facts = facts;
+    }
+
     /// Plugin 이 contribute 한 settings sub-page 스냅샷을 주입한다. 모달 오픈 직전에
     /// host App 이 호출. 빈 vec 으로 호출하면 plugin sub-tab 이 사라진다.
     pub fn set_plugin_settings_pages(&mut self, pages: Vec<tasty_host_plugin::SettingsPageEntry>) {

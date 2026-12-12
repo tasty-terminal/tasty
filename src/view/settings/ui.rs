@@ -10,7 +10,7 @@ mod tab_focus;
 mod tabs;
 
 pub(crate) use crate::view::file_chooser;
-pub(crate) use tabs::{BarBadges, install_monitor_probe};
+pub(crate) use tabs::{BarBadges, BudgetFacts, install_monitor_probe};
 
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
 
@@ -183,6 +183,8 @@ pub(crate) enum MiscSubTab {
     TaskPipeline,
     AnomalyDetection,
     ChildGraph,
+    /// 장비 예산과 세션 종류별 사용량 값. 목록의 마지막이다.
+    Budget,
 }
 
 /// Active L1 tab in the settings window. 디자인 2-level IA 의 상단 7탭.
@@ -289,6 +291,8 @@ pub struct SettingsUiState {
     /// 본체 바가 지금 그리는 배지(Plugins 배지 수, 알림 미확인 개수). App이 창 사건마다 넣는다. Bars가 가로 시작 길이를
     /// 잴 때 쓴다.
     pub(crate) bar_badges: BarBadges,
+    /// Resource budget 페이지가 보이는 잰 값. App 이 창을 열 때 넣는다.
+    pub(crate) budget_facts: BudgetFacts,
     /// 직전 패스에 그린 섹션. 바뀌면 섹션의 편집 상태와 열린 팝업을 닫는다.
     shown_section: Option<(SettingsTab, AppearanceSubTab)>,
 }
@@ -448,6 +452,7 @@ impl SettingsUiState {
                     "task_pipeline" | "task-pipeline" => MiscSubTab::TaskPipeline,
                     "child_graph" | "child-graph" => MiscSubTab::ChildGraph,
                     "anomaly_detection" | "anomaly-detection" => MiscSubTab::AnomalyDetection,
+                    "budget" | "resource_budget" | "resource-budget" => MiscSubTab::Budget,
                     _ => return false,
                 };
                 true
@@ -500,6 +505,7 @@ impl SettingsUiState {
             bars: Default::default(),
             toolbars: Default::default(),
             bar_badges: Default::default(),
+            budget_facts: Default::default(),
             shown_section: None,
         }
     }
@@ -1242,6 +1248,13 @@ fn build_l2_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
                 selected: cur == MiscSubTab::ChildGraph,
                 select: L2Select::Misc(MiscSubTab::ChildGraph),
             });
+            sections.push(L2Section {
+                label: t("settings.misc.subtab.budget").to_owned(),
+                is_plugin: false,
+                separated: false,
+                selected: cur == MiscSubTab::Budget,
+                select: L2Select::Misc(MiscSubTab::Budget),
+            });
             sections
         }
         SettingsTab::Plugins => build_plugin_sections(ui_state),
@@ -1923,6 +1936,7 @@ fn draw_misc_content(ui: &mut egui::Ui, draft: &mut Settings, ui_state: &mut Set
             );
             ui.label(t("settings.child_graph.show_full_tree_desc"));
         }
+        MiscSubTab::Budget => draw_budget_tab(ui, draft, &ui_state.budget_facts),
     }
 }
 

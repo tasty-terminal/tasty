@@ -34,6 +34,22 @@ pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_s
     ));
 }
 
+/// 설정 창의 Resource budget 페이지가 보이는 잰 값. 창을 열 때 한 번 읽는다.
+#[cfg(feature = "gui")]
+pub(crate) fn facts() -> crate::settings_ui::BudgetFacts {
+    use tasty_agent::budget::PressureReading;
+    use tasty_task_runtime::budget::MemoryProbe as _;
+    let memory_mib = match tasty_task_runtime::budget::SystemMemory.read() {
+        PressureReading::Measured { total_mib, .. } => Some(total_mib),
+        PressureReading::Unmeasured => None,
+    };
+    crate::settings_ui::BudgetFacts {
+        cores: std::thread::available_parallelism().ok().map(|n| n.get()),
+        memory_mib,
+        ..Default::default()
+    }
+}
+
 /// 부팅 때의 [`apply`]. 이어서 첫 엔진이 복원한 surface 를 장부에 알려, 이전 실행에서 닫히지 못하고
 /// 남은 세션 항목을 지우게 한다.
 pub(crate) fn apply_at_boot(

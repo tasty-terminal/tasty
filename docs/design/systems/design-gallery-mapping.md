@@ -1165,6 +1165,26 @@ General L1 의 6번째 L2 서브탭이다(Remote transfer 다음, macOS 전용 D
 
 <a id="file-picker-overlays--gallery-first-반영-완료-본체-배선됨"></a>
 
+## Settings › Misc › Resource budget
+
+Misc L1 의 마지막 L2 서브탭 "Resource budget" — 장비 예산(CPU·메모리)과 세션 종류별 사용량 값
+(`AgentSettings::{budget_cpu_millicores, budget_memory_mib, budget_sessions}`) 편집. 디자인은
+`gallery/overlays-windows/settings-budget.jsx` + kit `ui_kits/terminal/overlays/settings_budget.jsx`(`BudgetSubtab`) +
+`budget_copy.js` 다. 새 토큰은 없다.
+
+| 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
+|---|---|---|
+| `BudgetSubtab` (안내 · 경고 상자 · 두 구획) | `src/view/settings/ui/tabs/budget.rs::draw_budget_tab`. 잰 값은 App 이 창을 열 때 `budget_settings::facts` 로 읽어 `SettingsView::set_budget_facts` 로 넣는다 | `components/settings_budget.rs` 의 `draw`·`draw_values`·`draw_bounds`·`draw_other_instance`·`draw_sessions`·`draw_narrow` (`settings-budget*` spec 여섯) |
+| `BField` + `Measured` + `Line` (칸 · 칸 뒤의 말 · 읽기 전용 줄 · 범위 줄 · 0 경고 줄) | 공용 `tasty_ui_widgets::budget_field`. 읽기와 확정은 `budget.rs::{look, settle, field}` 가 `tasty_agent::budget::units::read_field` 로 한다 | 같은 `budget_field`. 읽기는 kit `parseCpu`·`parseMem` 과 같은 규칙의 `settings_budget.rs::read` |
+| `BRow` (행마다의 쌓임 규칙) | 공용 `SettingsRow::show` | 같은 `SettingsRow::show` |
+| 안내 · `BudgetWarn` | 공용 `settings_apply_note` · `warning_callout` | 같은 두 함수 |
+
+**디자인과 구현의 차이**
+
+- **확정한 값의 표기**: 시안은 확정한 글자를 친 그대로 둔다(상한으로 맞출 때 CPU 는 친 표기를 유지). 본체는 저장 형식이 밀리코어·MiB 정수라 확정한 칸이 저장 값의 표기(`format_cpu`·`format_memory`)로 돌아온다. `2.0` 은 `2` 로, `2048Mi` 는 `2Gi` 로 보인다.
+- **CPU 0**: 시안의 kit 은 1m 미만을 읽을 수 없는 글자로 본다. 본체 단위 규칙은 `0` 을 값으로 읽으므로 장비 예산 CPU 에 `0` 을 적으면 저장되고 0 경고 줄이 붙는다.
+- **언어별 표본**: 시안 `settings-budget-narrow-and-languages` 의 네 언어 표본은 갤러리에 없다. 갤러리는 실행 언어로 그리고, 네 언어의 키 일치는 번역 파일 시험이 맡는다.
+
 ## Settings › Misc › Task pipeline
 
 Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 의 두 크기 상한

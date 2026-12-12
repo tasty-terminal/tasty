@@ -157,6 +157,34 @@ pub fn parse_memory(text: &str, rounding: Rounding) -> Result<u32, String> {
     Ok(mib as u32)
 }
 
+/// 설정 칸에 친 글자를 읽은 결과.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FieldRead {
+    /// 빈 칸. 값 없음이다(예산은 제한 없음, 세션 사용량은 0).
+    Empty,
+    /// 읽을 수 없는 글자. 칸은 마지막 값을 그대로 둔다.
+    Unreadable,
+    /// 꼴은 맞지만 상한을 넘는다. 칸은 상한으로 맞춰 저장한다.
+    Above,
+    Value(u32),
+}
+
+/// 설정 칸의 글자를 [`parse_cpu`]·[`parse_memory`] 로 읽는다. 상한을 넘는 값을 읽을 수 없는 글자와 가른다.
+pub fn read_field(
+    text: &str,
+    parse: fn(&str, Rounding) -> Result<u32, String>,
+    rounding: Rounding,
+) -> FieldRead {
+    if text.trim().is_empty() {
+        return FieldRead::Empty;
+    }
+    match parse(text, rounding) {
+        Ok(v) => FieldRead::Value(v),
+        Err(e) if e.contains(": above ") => FieldRead::Above,
+        Err(_) => FieldRead::Unreadable,
+    }
+}
+
 /// task `metadata.resources` 또는 예약 요청의 `{cpu?, memory?}` 를 요구량으로 바꾼다(올림).
 /// 없는 축은 0 이다. `limit` 같은 다른 필드는 받지 않는다.
 pub fn parse_request(value: &serde_json::Value) -> Result<Amount, String> {

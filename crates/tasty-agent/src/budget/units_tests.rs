@@ -152,3 +152,20 @@ fn amounts_format_back_to_readable_values() {
     assert_eq!(format_memory(100), "100Mi");
     assert_eq!(format_memory(0), "0Mi");
 }
+
+/// 설정 칸은 상한을 넘는 값을 상한으로 맞추고 읽을 수 없는 글자는 버리므로, 둘을 갈라 읽는다.
+#[test]
+fn a_settings_field_tells_an_over_cap_value_from_unreadable_text() {
+    let cpu = |t| read_field(t, parse_cpu, Rounding::Down);
+    let mem = |t| read_field(t, parse_memory, Rounding::Down);
+    assert_eq!(cpu("  "), FieldRead::Empty);
+    assert_eq!(cpu("1500m"), FieldRead::Value(1500));
+    assert_eq!(cpu("2000"), FieldRead::Above);
+    assert_eq!(cpu("1000001m"), FieldRead::Above);
+    assert_eq!(cpu("4 cores"), FieldRead::Unreadable);
+    assert_eq!(cpu("0.0001"), FieldRead::Unreadable);
+    assert_eq!(mem("48Gi"), FieldRead::Value(48 * 1024));
+    assert_eq!(mem("512Ki"), FieldRead::Value(0));
+    assert_eq!(mem("4294967296Mi"), FieldRead::Above);
+    assert_eq!(mem("5Ti5"), FieldRead::Unreadable);
+}

@@ -1946,6 +1946,42 @@ pub fn pages() -> Vec<Page> {
                             components::settings_task_pipeline::draw,
                         ),
                         spec(
+                            "settings-budget",
+                            "Misc › Resource budget — no budget, nothing measured per session yet",
+                            Some("안내 한 줄 · Machine budget(CPU · Memory) · Per-session amounts(Claude · Codex) · 칸 아래 읽기 전용 잰 값"),
+                            components::settings_budget::draw,
+                        ),
+                        spec(
+                            "settings-budget-values-and-measured",
+                            "Resource budget — values per axis · this machine · measurement unavailable",
+                            Some("축마다 따로 설정 · 설정한 칸 뒤에는 아무것도 없다 · 잴 수 없으면 그 사실을 적는다"),
+                            components::settings_budget::draw_values,
+                        ),
+                        spec(
+                            "settings-budget-bounds",
+                            "Resource budget — over the maximum, a typo, a value that rounds to 0",
+                            Some("상한 초과는 invalid 테두리와 범위 줄 · 읽을 수 없는 글자는 줄 없음 · 0 으로 내림되면 경고 한 줄"),
+                            components::settings_budget::draw_bounds,
+                        ),
+                        spec(
+                            "settings-budget-another-instance",
+                            "Resource budget — another Tasty on this machine runs with a budget",
+                            Some("안내 아래 경고 상자 · 칸은 그대로 고칠 수 있다"),
+                            components::settings_budget::draw_other_instance,
+                        ),
+                        spec(
+                            "settings-budget-sessions",
+                            "Resource budget — per-session amounts: set, empty, measured average, none yet",
+                            Some("세션 종류마다 CPU · Memory · 빈 칸은 0 으로 계산 · 잰 평균은 칸을 채우지 않는다"),
+                            components::settings_budget::draw_sessions,
+                        ),
+                        spec(
+                            "settings-budget-narrow",
+                            "Resource budget — narrow page",
+                            Some("행마다 쌓임 규칙을 따로 따른다 · 줄은 칸 아래에서 줄을 바꾼다"),
+                            components::settings_budget::draw_narrow,
+                        ),
+                        spec(
                             "settings-anomaly",
                             "Misc › Anomaly detection",
                             Some("Memory growth · Repeated calls · Call bursts · nine fields · notify off keeps numbers editable"),

@@ -109,6 +109,7 @@ mod select;
 mod selectable_text;
 mod sequence_editor;
 mod settings_anomaly;
+mod settings_budget;
 mod settings_display;
 mod settings_frame_rate;
 mod settings_relation;
@@ -408,6 +409,10 @@ pub use select::{
 pub use selectable_text::{TextWrap, selectable_label, selectable_text};
 pub use sequence_editor::{
     SequenceEditorAction, SequenceEditorError, SequenceEditorView, sequence_editor,
+};
+pub use settings_budget::{
+    BudgetFieldCopy, BudgetFieldRead, BudgetMeasured, budget_field, budget_measured_line,
+    budget_section_caption,
 };
 pub use settings_display::{
     DISPLAY_CARD_HEIGHT, DISPLAY_CARD_WIDTH, DisplayCopy, ScaleChoice, display_scale_card,

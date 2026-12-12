@@ -108,6 +108,7 @@ impl App {
         modal.set_plugin_bundle_context(self.plugin_bundle_context());
         modal.set_plugin_settings_pages(init.plugin_pages);
         modal.set_bar_badges(self.bar_badges());
+        modal.set_budget_facts(crate::app::budget_settings::facts());
         self.apply_pending_tab_overrides(&mut modal);
         crate::view::ui::present_first_frame(&mut modal);
         self.open_modal(
