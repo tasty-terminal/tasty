@@ -753,6 +753,7 @@ mod runs {
         for (delivery, reason) in [
             (PasteDelivery::TargetRetired, PasteRejection::TargetRetired),
             (PasteDelivery::HardOccupied, PasteRejection::HardOccupied),
+            (PasteDelivery::Minimized, PasteRejection::Unsupported),
             (PasteDelivery::InputClosed, PasteRejection::InputClosed),
             (PasteDelivery::OriginClosed, PasteRejection::Shutdown),
         ] {
