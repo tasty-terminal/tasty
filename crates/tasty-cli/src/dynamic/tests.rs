@@ -718,10 +718,10 @@ fn claude_hook_args_carry_the_stop_failure_error_from_stdin() {
     assert_eq!(params.get("agent_id"), Some(&Value::String("sub-1".into())));
 }
 
-/// Stop payload 의 배열·bool 필드가 모양을 바꾸지 않고 plugin 인자로 넘어가는지 확인한다.
+/// Stop payload에서 매니페스트가 선언한 배열만 원래 모양으로 넘긴다.
 /// plugin 은 background_tasks 배열의 항목 status 로 백그라운드 대기 Stop 을 가린다.
 #[test]
-fn claude_hook_args_carry_background_work_fields_from_stdin_unchanged() {
+fn claude_hook_args_forward_background_tasks_and_ignore_the_removed_waiting_flag() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../tasty-test-support/fixtures/official-plugins/com.tasty.claude");
     let manifest =
@@ -751,13 +751,10 @@ fn claude_hook_args_carry_background_work_fields_from_stdin_unchanged() {
         "background_tasks": background,
         "waiting_on_background_work": true,
     });
-    merge_stdin_params(&mut params, group, &stdin).expect("array and bool pass through");
+    merge_stdin_params(&mut params, group, &stdin).expect("declared fields pass through");
 
     assert_eq!(params.get("background_tasks"), Some(&background));
-    assert_eq!(
-        params.get("waiting_on_background_work"),
-        Some(&Value::Bool(true))
-    );
+    assert!(!params.contains_key("waiting_on_background_work"));
 
     // 필드가 없는 옛 payload 에서는 인자도 생기지 않는다.
     let mut params = Map::new();
