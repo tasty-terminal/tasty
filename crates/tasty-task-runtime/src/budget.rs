@@ -17,8 +17,10 @@ pub(crate) mod sessions;
 #[cfg(test)]
 #[path = "budget/sessions_tests.rs"]
 mod sessions_tests;
+mod usage;
 pub(crate) use boot::boot_id;
 pub use memory::SystemMemory;
+pub use usage::{SessionUsage, session_averages};
 
 /// 이 장비의 메모리를 잰다. 시험은 가짜 값을 넣는다.
 pub trait MemoryProbe: Send + Sync {

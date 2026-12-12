@@ -108,7 +108,9 @@ impl App {
         modal.set_plugin_bundle_context(self.plugin_bundle_context());
         modal.set_plugin_settings_pages(init.plugin_pages);
         modal.set_bar_badges(self.bar_badges());
-        modal.set_budget_facts(crate::app::budget_settings::facts());
+        modal.set_budget_facts(crate::app::budget_settings::facts(
+            &self.live_session_processes(),
+        ));
         self.apply_pending_tab_overrides(&mut modal);
         crate::view::ui::present_first_frame(&mut modal);
         self.open_modal(
@@ -135,6 +137,23 @@ impl App {
     }
 
     /// 포커스 창의 설정·레지스트리를 사용한다. 없으면 설정 파일을 읽고 빈 파일 레지스트리를 만든다.
+    /// 떠 있는 세션의 `(종류, 세션 프로세스 pid)`. PTY 가 없거나 pid 를 모르는 세션은 뺀다.
+    fn live_session_processes(&self) -> Vec<(String, u32)> {
+        let Some((_, engine)) = self.focused_pair() else {
+            return Vec::new();
+        };
+        self.services
+            .tasks
+            .budget()
+            .live_sessions()
+            .into_iter()
+            .filter_map(|(surface, kind)| {
+                let pid = engine.runtime.terminals.pty(surface)?.process_id()?;
+                Some((kind, pid))
+            })
+            .collect()
+    }
+
     fn resolve_settings_init_data(&self) -> SettingsInitData {
         let settings = if let Some((_, engine)) = self.focused_pair() {
             engine.runtime.settings.clone()

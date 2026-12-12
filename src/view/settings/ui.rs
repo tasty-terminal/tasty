@@ -10,7 +10,7 @@ mod tab_focus;
 mod tabs;
 
 pub(crate) use crate::view::file_chooser;
-pub(crate) use tabs::{BarBadges, BudgetFacts, install_monitor_probe};
+pub(crate) use tabs::{BarBadges, BudgetFacts, SessionAverage, install_monitor_probe};
 
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
 

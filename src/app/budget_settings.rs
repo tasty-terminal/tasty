@@ -81,9 +81,10 @@ pub(crate) fn other_instances() -> Vec<tasty_agent::budget::instances::InstanceR
     })
 }
 
-/// 설정 창의 Resource budget 페이지가 보이는 잰 값. 창을 열 때 한 번 읽는다.
+/// 설정 창의 Resource budget 페이지가 보이는 잰 값. 창을 열 때 한 번 읽는다. `sessions` 는 떠 있는
+/// 세션의 `(종류, 세션 프로세스 pid)` 다.
 #[cfg(feature = "gui")]
-pub(crate) fn facts() -> crate::settings_ui::BudgetFacts {
+pub(crate) fn facts(sessions: &[(String, u32)]) -> crate::settings_ui::BudgetFacts {
     use tasty_agent::budget::PressureReading;
     use tasty_task_runtime::budget::MemoryProbe as _;
     let memory_mib = match tasty_task_runtime::budget::SystemMemory.read() {
@@ -94,7 +95,16 @@ pub(crate) fn facts() -> crate::settings_ui::BudgetFacts {
         cores: std::thread::available_parallelism().ok().map(|n| n.get()),
         memory_mib,
         other_instance: !other_instances().is_empty(),
-        ..Default::default()
+        averages: tasty_task_runtime::budget::session_averages(sessions)
+            .into_iter()
+            .map(|(kind, usage)| {
+                let average = crate::settings_ui::SessionAverage {
+                    cpu_millis: usage.cpu_millis,
+                    memory_mib: usage.memory_mib,
+                };
+                (kind, average)
+            })
+            .collect(),
     }
 }
 

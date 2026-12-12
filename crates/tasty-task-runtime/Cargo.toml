@@ -14,6 +14,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.9"
 tracing = "0.1"
+# 세션 프로세스 트리의 사용량을 재고, Linux 밖 OS 에서 메모리 압박 보류에 쓸 가용 메모리를 읽는다.
+sysinfo = { version = "0.35", default-features = false, features = ["system"] }
 
 [features]
 # 다른 크레이트의 시험이 러너 스레드 상태를 조회하는 함수. dev-dependency로 켠다. 제품 빌드에는 없다.
@@ -24,10 +26,6 @@ libc = "0.2"
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 tasty-reaper = { path = "../tasty-reaper" }
-
-# Linux 밖 OS 에서 메모리 압박 보류에 쓸 가용 메모리를 읽는다.
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-sysinfo = { version = "0.35", default-features = false, features = ["system"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [

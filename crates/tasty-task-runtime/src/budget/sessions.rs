@@ -33,6 +33,9 @@ pub(super) struct Sessions {
     next_seq: u64,
     pending: VecDeque<(u64, SessionEvent)>,
     amounts: HashMap<String, Amount>,
+    /// 이 실행에서 열린 것을 본 세션의 surface 와 종류. 사용량을 잴 대상을 고르는 데만 쓴다(장부가
+    /// 아니다). 재시작 전에 열린 세션은 다시 열리기 전까지 없다.
+    live: HashMap<u32, String>,
 }
 
 impl Sessions {
@@ -66,6 +69,10 @@ impl BudgetRuntime {
             .as_deref()
             .and_then(|k| s.amounts.get(k).copied())
             .unwrap_or_default();
+        match &kind {
+            Some(kind) => s.live.insert(surface, kind.clone()),
+            None => s.live.remove(&surface),
+        };
         s.push(SessionEvent::Opened {
             surface,
             generation,
@@ -76,7 +83,18 @@ impl BudgetRuntime {
 
     /// surface 가 없어졌다. 세션 항목이 없는 surface 면 반영 때 아무것도 지우지 않는다.
     pub fn session_closed(&self, surface: u32) {
-        lock(&self.sessions).push(SessionEvent::Closed { surface });
+        let mut s = lock(&self.sessions);
+        s.live.remove(&surface);
+        s.push(SessionEvent::Closed { surface });
+    }
+
+    /// 이 실행에서 열린 것을 본, 지금 떠 있는 세션의 `(surface, 종류)`.
+    pub fn live_sessions(&self) -> Vec<(u32, String)> {
+        let s = lock(&self.sessions);
+        s.live
+            .iter()
+            .map(|(id, kind)| (*id, kind.clone()))
+            .collect()
     }
 
     /// 재시작 뒤 남아 있는 surface 전부를 알린다. 그 밖의 세션 항목은 지운다.
