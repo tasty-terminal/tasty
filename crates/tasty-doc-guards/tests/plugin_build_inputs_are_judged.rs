@@ -95,21 +95,15 @@ const EXCEPTIONS: &[Exception] = &[
     },
     Exception {
         includer: "crates/tasty-ui-widgets",
-        target: Target::File("assets/icons/icon_256.png"),
+        target: Target::File("assets/icons/tasty-icon.svg"),
         kind: Kind::OutsideClosure,
-        why: "LOGO_PNG. 이 레포에는 매니페스트 플러그인이 없어 폐포가 비었다. 플러그인이 생겨 tasty-ui-widgets가 폐포에 들어오면 링크 여부를 다시 잰다",
+        why: "LOGO_SVG. 이 레포에는 매니페스트 플러그인이 없어 폐포가 비었다. 플러그인이 생겨 tasty-ui-widgets가 폐포에 들어오면 링크 여부를 다시 잰다",
     },
     Exception {
         includer: "crates/tasty-gallery",
         target: Target::Dir("lang"),
         kind: Kind::OutsideClosure,
         why: "갤러리 앱의 번역표",
-    },
-    Exception {
-        includer: "crates/tasty-gallery",
-        target: Target::Dir("assets/icons"),
-        kind: Kind::OutsideClosure,
-        why: "갤러리 앱의 아이콘",
     },
     Exception {
         includer: "crates/tasty-platform",

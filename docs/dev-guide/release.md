@@ -554,7 +554,7 @@ pre-push는 Git이 전달한 원격·로컬 SHA를 비교한다. 원격 객체�
 다시 측정할 조건은 사람이 확인한다. 지금 표에는 이 근거의 예외가 없다.
 다른 하나는 읽는 크레이트가 플러그인 폐포 밖이라는 것이다. 이 예외는 그 크레이트가 매니페스트 플러그인의
 normal·build 폐포(모든 target)에 들어오면 실패한다. 폐포는 Cargo.lock과 각 매니페스트로 구한다.
-루트 `lang/`(`tasty-i18n`)과 `tasty-ui-widgets`의 `LOGO_PNG`(`assets/icons/icon_256.png`)도 이 근거의 예외다.
+루트 `lang/`(`tasty-i18n`)과 `tasty-ui-widgets`의 `LOGO_SVG`(`assets/icons/tasty-icon.svg`)도 이 근거의 예외다.
 `build.rs`가 `rerun-if-changed` 없이 직접 읽는 파일과 크레이트 루트가 아닌 빌드 스크립트(매니페스트의 `build = "..."`)도 모으지 않는다.
 
 Cargo.toml과 매니페스트 버전은 함께 맞추고 Cargo.lock도 갱신해 같은 커밋에 넣는다.

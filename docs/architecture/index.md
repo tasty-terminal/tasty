@@ -193,7 +193,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 |---|---|
 | `tasty-i18n` | `lang/`의 내장 번역 |
 | `tasty-i18n`, `tasty-egui-theme` | `crates/tasty-font-assets/assets/D2Coding-ligature-Regular.ttf` |
-| `tasty-ui-widgets` | `assets/icons/icon_256.png` |
+| `tasty-ui-widgets` | `assets/icons/tasty-icon.svg` |
 
 `include_str!`, `include_bytes!`, `concat!` 또는 빌드 스크립트의 `rerun-if-changed`로 크레이트 밖의 입력을 추가하거나 옮기면 공식 플러그인 저장소의 [추가 입력 목록](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/scripts/lib/tasty-extra-inputs.txt)도 갱신한다. 제품 입력은 `use`, 시험 전용은 이유를 적고 `ignore`로 등록한다. 등록되지 않은 외부 입력을 발견하면 기준 커밋 변경에 따른 [버전 검사](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/ci.md#plugin-version-check)가 중단된다.
 

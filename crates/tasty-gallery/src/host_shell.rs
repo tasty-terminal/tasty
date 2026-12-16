@@ -84,8 +84,6 @@ pub struct GalleryState {
     pub needs_reapply: bool,
     /// 배치 캡처의 본문 스크롤 위치. 일반 실행은 None이다.
     pub shot_scroll: Option<f32>,
-    /// 좌상단 brand 로고 텍스처 (앱 아이콘 PNG 디코드 결과, 1회 캐시).
-    brand_logo: Option<egui::TextureHandle>,
 }
 
 impl GalleryState {
@@ -100,7 +98,6 @@ impl GalleryState {
             specs_on: false,
             needs_reapply: true,
             shot_scroll: None,
-            brand_logo: None,
         }
     }
 
@@ -213,8 +210,6 @@ fn header_ui(ui: &mut egui::Ui, state: &mut GalleryState) {
     let mut act_specs: Option<bool> = None;
     let mut act_scale: Option<f32> = None;
 
-    let logo_tex = brand_logo_texture(ui.ctx(), &mut state.brand_logo);
-
     ui.horizontal_centered(|ui| {
         ui.allocate_ui_with_layout(
             egui::vec2(NAV_WIDTH.value(), HEADER_HEIGHT.value()),
@@ -222,10 +217,7 @@ fn header_ui(ui: &mut egui::Ui, state: &mut GalleryState) {
             |ui| {
                 ui.add_space(pad_lg);
                 let (r, _) = ui.allocate_exact_size(egui::vec2(logo, logo), egui::Sense::hover());
-                // 디자인의 앱 아이콘 크기와 모양을 유지한다.
-                egui::Image::from_texture(&logo_tex)
-                    .fit_to_exact_size(egui::vec2(logo, logo))
-                    .paint_at(ui, r);
+                tasty_ui_widgets::brand::logo_image(state.theme.sidebar_logo_size).paint_at(ui, r);
                 ui.add_space(pad_sm);
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.label(
@@ -306,35 +298,6 @@ fn header_ui(ui: &mut egui::Ui, state: &mut GalleryState) {
         state.ui_scale = s;
         state.needs_reapply = true;
     }
-}
-
-/// 좌상단 brand 로고 텍스처를 1회 디코드/업로드 후 캐시에서 핸들 반환.
-fn brand_logo_texture(
-    ctx: &egui::Context,
-    cache: &mut Option<egui::TextureHandle>,
-) -> egui::TextureHandle {
-    cache
-        .get_or_insert_with(|| {
-            ctx.load_texture(
-                "brand_logo",
-                decode_brand_logo(),
-                egui::TextureOptions::LINEAR,
-            )
-        })
-        .clone()
-}
-
-/// 임베드한 256×256 앱 아이콘 PNG 를 egui 이미지로 디코드 (cwd 무관).
-fn decode_brand_logo() -> egui::ColorImage {
-    static ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/icon_256.png");
-    let decoder = png::Decoder::new(std::io::Cursor::new(ICON_PNG));
-    let mut reader = decoder.read_info().expect("builtin brand icon PNG decodes");
-    let mut buf = vec![0u8; reader.output_buffer_size().expect("brand icon buffer size")];
-    let info = reader
-        .next_frame(&mut buf)
-        .expect("brand icon frame decodes");
-    buf.truncate(info.buffer_size());
-    egui::ColorImage::from_rgba_unmultiplied([info.width as usize, info.height as usize], &buf)
 }
 
 /// 페이지 목록과 현재 페이지의 구역 앵커를 표시한다.

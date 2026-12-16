@@ -130,7 +130,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 ## 구현
 
 - `src/adapters/ui/sidebar/full.rs` (사이드바), `src/adapters/ui/sidebar/reopen.rs` (다시 여는 탭), `src/adapters/ui/draw.rs` (보임 분기와 접기 버튼 높이 기록), `crates/tasty-sidebar/src/view.rs` (props·action 타입), `crates/tasty-sidebar/src/widgets/` (펼친 쪽의 헤더/목록/하단 위젯 — 카테고리 on 시 섹션 헤더는 `workspaces.rs`), `src/adapters/ui/sidebar/tools.rs` (도구 버튼 → 도구 메뉴).
-- 헤더 로고: `assets/icons/icon_256.png`. 하단 버튼 아이콘: `icons::{TOOLS, PLUG, SETTINGS}`.
+- 헤더 로고: `assets/icons/tasty-icon.svg`. 하단 버튼 아이콘: `icons::{TOOLS, PLUG, SETTINGS}`.
 
 ## 화면
 
@@ -179,7 +179,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 
 ### UI 요소 인벤토리
 
-- **헤더**: 워드마크 `tasty` + 귤색 키캡 로고(`icon_256.png`) + **접기 버튼**(사이드바 숨기기).
+- **헤더**: 워드마크 `tasty` + 귤색 키캡 로고(`tasty-icon.svg`) + **접기 버튼**(사이드바 숨기기).
 - **워크스페이스 영역** (남는 높이): 토글 off — `Workspaces` heading → 워크스페이스 카드 목록 → `New workspace` 버튼. 토글 on — **카테고리 섹션**(헤더 + 소속 카드)으로 그룹. → [`features/workspace-category/`](../workspace-category/index.md)
   - 카드: 클릭=전환, 드래그=재정렬(토글 on 이면 다른 섹션 드롭 = 카테고리 이동), 점유 중이면 인디케이터.
   - `New workspace`(+) 버튼은 **워크스페이스 카테고리 토글 off 일 때만** 표시. on 이면 카테고리 헤더 메뉴의 Add workspace 로 생성 (배경 우클릭은 새 카테고리·원격 워크스페이스 추가). → [`features/workspace-category/`](../workspace-category/index.md)
