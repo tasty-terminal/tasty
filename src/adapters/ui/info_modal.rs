@@ -9,10 +9,11 @@ use crate::i18n::t;
 use crate::state::MainViewState;
 use crate::theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{ButtonVariant, InfoModalView};
+use tasty_ui_widgets::{ButtonVariant, InfoModalStyle, InfoModalView};
 
 #[derive(Debug, Clone)]
 pub enum InfoModalButtonAction {
+    OpenLink(&'static str),
     /// Tasty의 권한 화면(설정 > 일반 > 권한)을 연다. 이 버튼을 눌러도 안내 모달은 열린
     /// 채로 남고 [확인]으로만 닫힌다. 설정 창은 별도 창이라 안내를 가릴 수 있어서, 창을
     /// 닫은 뒤에도 무엇을 왜 허용해야 하는지 다시 읽을 수 있어야 하기 때문이다.
@@ -37,9 +38,7 @@ pub struct InfoModal {
     pub body: String,
     /// 닫기 버튼 왼쪽에 그려지는 추가 버튼들. 비어 있으면 닫기 버튼 하나만 나온다.
     pub extra_buttons: Vec<InfoModalButton>,
-    /// 본문의 강조 표기(`**도입부**` · `*경로*` · `` `명령` ``)를 해석한다. 강조를 직접 쓴
-    /// 메시지(현재 macOS 권한 안내)만 켠다.
-    pub emphasis: bool,
+    pub style: InfoModalStyle,
 }
 
 pub const INFO_MODAL_ID: &str = "info_modal";
@@ -87,6 +86,44 @@ pub fn show_info_modal(state: &mut MainViewState, modal: InfoModal) {
     state.dispatch_intent(crate::intent::UiIntent::OpenPopup(open).from_user_menu("info_modal"));
 }
 
+/// 같은 안내를 여러 번 넣지 않는다. 다른 안내가 먼저 열려 있으면 그 차례를 지킨다.
+pub(crate) fn show_about(state: &mut MainViewState) {
+    let position = state
+        .popups
+        .instances_of(INFO_MODAL_ID)
+        .find_map(|p| InfoModalQueue::of(&p.payload))
+        .and_then(|queue| {
+            queue
+                .items
+                .iter()
+                .position(|m| matches!(m.style, InfoModalStyle::About(_)))
+        });
+    if let Some(index) = position {
+        if index == 0 {
+            state.popups.set_focused(INFO_MODAL_ID, true);
+        }
+        return;
+    }
+    show_info_modal(
+        state,
+        InfoModal {
+            title: t("about.title").to_owned(),
+            body: t("about.description").to_owned(),
+            style: InfoModalStyle::About(env!("CARGO_PKG_VERSION")),
+            extra_buttons: vec![
+                InfoModalButton {
+                    label: t("about.website").to_owned(),
+                    action: InfoModalButtonAction::OpenLink("https://tasty.zilhak.org/"),
+                },
+                InfoModalButton {
+                    label: t("about.repository").to_owned(),
+                    action: InfoModalButtonAction::OpenLink(env!("CARGO_PKG_REPOSITORY")),
+                },
+            ],
+        },
+    );
+}
+
 pub fn info_modal_title(
     _state: &MainViewState,
     _engine: &crate::runtime::engine_read::EngineRead<'_>,
@@ -108,6 +145,16 @@ pub fn info_modal_sizer(
     let th = theme::theme();
     let queue = InfoModalQueue::of(payload);
     let body_h = queue.and_then(|q| q.body_height).unwrap_or_else(|| {
+        if queue
+            .and_then(|q| q.items.front())
+            .is_some_and(|m| matches!(m.style, InfoModalStyle::About(_)))
+        {
+            return th.spacing_md * 2.0
+                + th.loading_screen_wordmark_icon_size()
+                + th.spacing_sm
+                + th.info_modal_para_gap()
+                + LogicalPx(th.font_size_body.value() * th.line_height_ui * 2.0);
+        }
         let (chars, paragraphs) = queue
             .and_then(|q| q.items.front())
             .map(|m| (m.body.chars().count(), m.body.split("\n\n").count()))
@@ -177,7 +224,11 @@ pub fn draw_info_modal(
         })
         .collect();
     buttons.push(tasty_ui_widgets::InfoModalButton {
-        label: t("button.ok"),
+        label: if matches!(current.style, InfoModalStyle::About(_)) {
+            t("about.close")
+        } else {
+            t("button.ok")
+        },
         variant: ButtonVariant::Primary,
     });
     let out = tasty_ui_widgets::info_modal(
@@ -187,7 +238,7 @@ pub fn draw_info_modal(
             // 다음 메시지가 앞 메시지의 스크롤 위치를 물려받지 않도록 메시지마다 id를 바꾼다.
             id_salt: egui::Id::new(INFO_MODAL_ID).with((&current.title, &current.body)),
             body: &current.body,
-            emphasis: current.emphasis,
+            style: current.style,
             buttons: &buttons,
             scroll_to: None,
         },
@@ -200,17 +251,15 @@ pub fn draw_info_modal(
     // passive로 열린 안내는 다른 팝업·surface에서 누른 키로 닫히지 않는다(통로가 키 주인에게만 준다).
     let confirm =
         out.clicked == Some(dismiss_idx) || cx.keys.consume(popup::keys::BasicKey::Confirm);
-    let mut open_permission_settings = false;
     if let Some(i) = out.clicked
         && let Some(button) = current.extra_buttons.get(i)
     {
         match button.action {
-            InfoModalButtonAction::OpenPermissionSettings => open_permission_settings = true,
+            InfoModalButtonAction::OpenPermissionSettings => *permission_settings_requested = true,
+            InfoModalButtonAction::OpenLink(url) => {
+                crate::terminal_link::open_uri(url);
+            }
         }
-    }
-
-    if open_permission_settings {
-        *permission_settings_requested = true;
     }
 
     // 닫기 훅이 맨 앞 안내를 꺼내고 다음 안내를 그 출처로 다시 연다.

@@ -297,8 +297,8 @@ pub use icon_button::{
 };
 pub use info_modal::{
     InfoModalButton, InfoModalOutput, InfoModalParagraph, InfoModalParagraphKind, InfoModalSpan,
-    InfoModalSpanKind, InfoModalView, footer_height as info_modal_footer_height, info_modal,
-    parse_emphasis as info_modal_parse, shell_height as info_modal_shell_height,
+    InfoModalSpanKind, InfoModalStyle, InfoModalView, footer_height as info_modal_footer_height,
+    info_modal, parse_emphasis as info_modal_parse, shell_height as info_modal_shell_height,
 };
 pub use input::Input;
 pub use kb_ie_notice::{

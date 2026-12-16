@@ -619,7 +619,7 @@ fn info_modal_entry(body: &str) -> InfoModal {
         title: "Boot".to_string(),
         body: body.to_string(),
         extra_buttons: Vec::new(),
-        emphasis: false,
+        style: tasty_ui_widgets::InfoModalStyle::Plain,
     }
 }
 

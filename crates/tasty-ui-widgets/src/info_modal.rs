@@ -62,14 +62,21 @@ pub struct InfoModalButton<'a> {
     pub variant: ButtonVariant,
 }
 
+/// 안내 본문의 표시 방식. 프로그램 정보는 빌드한 앱의 버전을 받는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InfoModalStyle {
+    Plain,
+    Emphasis,
+    About(&'static str),
+}
+
 /// 셸 본문과 버튼 행의 입력.
 pub struct InfoModalView<'a> {
     /// 스크롤 상태를 구분하는 id. 한 화면에 여러 셸을 그리는 갤러리는 각각 달라야 한다.
     pub id_salt: egui::Id,
     /// 빈 줄로 문단을 나눈 본문.
     pub body: &'a str,
-    /// true면 본문의 강조 표기를 해석한다. false면 표기 문자도 그대로 보인다.
-    pub emphasis: bool,
+    pub style: InfoModalStyle,
     pub buttons: &'a [InfoModalButton<'a>],
     /// 스크롤 위치를 0(맨 위)..1(맨 끝) 비율로 고정한다. 갤러리 전용이며 본체는 `None`이다.
     pub scroll_to: Option<f32>,
@@ -276,7 +283,7 @@ pub fn info_modal(ui: &mut egui::Ui, theme: &Theme, view: &InfoModalView<'_>) ->
     let pad_x = theme.spacing_lg.value();
     let pad_y = theme.spacing_md.value();
     let para_gap = theme.info_modal_para_gap().value();
-    let paragraphs = parse_emphasis(view.body, view.emphasis);
+    let paragraphs = parse_emphasis(view.body, view.style == InfoModalStyle::Emphasis);
 
     let mut body_ui = ui.new_child(egui::UiBuilder::new().max_rect(body_rect));
     let mut scroll = egui::ScrollArea::vertical()
@@ -296,6 +303,33 @@ pub fn info_modal(ui: &mut egui::Ui, theme: &Theme, view: &InfoModalView<'_>) ->
         ui.spacing_mut().item_spacing.y = 0.0;
         ui.add_space(pad_y);
         let wrap = (ui.available_width() - pad_x * 2.0).max(0.0);
+        if let InfoModalStyle::About(version) = view.style {
+            ui.vertical_centered(|ui| {
+                crate::brand::draw_wordmark(
+                    ui,
+                    theme,
+                    theme.loading_screen_wordmark_icon_size(),
+                    theme.loading_screen_wordmark_font_size(),
+                    theme.loading_lockup_tracking(),
+                );
+                ui.add_space(theme.spacing_sm.value());
+                ui.label(
+                    egui::RichText::new(format!("v{version}"))
+                        .monospace()
+                        .size(theme.font_size_body.value())
+                        .color(theme.text_primary().to_egui()),
+                );
+                ui.add_space(para_gap);
+                ui.set_max_width(wrap);
+                ui.label(
+                    egui::RichText::new(view.body)
+                        .size(theme.font_size_body.value())
+                        .color(theme.text_secondary().to_egui()),
+                );
+            });
+            ui.add_space(pad_y);
+            return;
+        }
         let indent = theme.spacing_xl.value();
         for (i, para) in paragraphs.iter().enumerate() {
             if i > 0 {

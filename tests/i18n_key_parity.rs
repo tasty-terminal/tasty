@@ -15,6 +15,11 @@ const LANGS: &[&str] = &tasty_i18n::BUILTIN_CODES;
 /// 영어와 같은 값이 필요한 키·언어·사유다. 기호·약어 등 형태로 인정하는 값은 따로 등록하지 않는다.
 const SAME_AS_ENGLISH_ALLOWLIST: &[(&str, &[&str], &str)] = &[
     (
+        "about.repository",
+        &["ko", "ja", "zh-Hans"],
+        "GitHub는 서비스 이름이다.",
+    ),
+    (
         "notification_panel.source_host",
         &["ko", "ja", "zh-Hans"],
         "Tasty는 제품 이름이다.",

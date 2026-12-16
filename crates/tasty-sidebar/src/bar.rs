@@ -98,6 +98,7 @@ pub struct BarProps<'a> {
 /// 가로 바가 돌려주는 사용자 동작.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BarAction {
+    About,
     Collapse,
     Plugins,
     Settings,
@@ -413,7 +414,7 @@ fn draw_widgets(
         );
         child.set_clip_rect(slot.intersect(ui.clip_rect()));
         match widget.kind {
-            BarWidgetKind::Logo => draw_logo(&mut child, th),
+            BarWidgetKind::Logo => draw_logo(&mut child, th, result),
             BarWidgetKind::Notifications => draw_notifications(&mut child, props, result),
             BarWidgetKind::Toolbar => draw_toolbar(&mut child, props, index, widget.items, result),
         }
@@ -421,15 +422,13 @@ fn draw_widgets(
 }
 
 /// 로고: 마크와 워드마크 한 줄, 가로 여백 `space-sm`, 바 높이 가운데(정본 `LogoWidget` 가로).
-fn draw_logo(ui: &mut egui::Ui, th: &Theme) {
+fn draw_logo(ui: &mut egui::Ui, th: &Theme, result: &mut BarDrawResult) {
     tasty_ui_widgets::hspace(ui, th.spacing_sm);
-    tasty_ui_widgets::brand::draw_wordmark(
-        ui,
-        th,
-        th.sidebar_logo_size,
-        th.sidebar_wordmark_font_size,
-        th.sidebar_wordmark_tracking(th.sidebar_wordmark_font_size),
-    );
+    let response = tasty_ui_widgets::brand::wordmark_button(ui, th);
+    result.resize_priority_hovered |= response.hovered();
+    if response.clicked() {
+        result.actions.push(BarAction::About);
+    }
 }
 
 /// 알림: 1행 요약, 위젯 여백 `space-xs`, 요약 자체의 가로선 없음(정본 `NotificationsWidget` 가로).

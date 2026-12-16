@@ -60,13 +60,11 @@ fn draw_sidebar_header(
     let mut hovered = false;
     ui.horizontal(|ui| {
         hspace(ui, th.spacing_md);
-        brand::draw_wordmark(
-            ui,
-            th,
-            th.sidebar_logo_size,
-            th.sidebar_wordmark_font_size,
-            th.sidebar_wordmark_tracking(th.sidebar_wordmark_font_size),
-        );
+        let logo = brand::wordmark_button(ui, th);
+        sink.resize_priority_hovered |= logo.hovered();
+        if logo.clicked() {
+            sink.actions.push(SidebarFullAction::About);
+        }
 
         if !with_collapse {
             return;

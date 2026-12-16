@@ -14,6 +14,36 @@ pub fn logo_image(size: LogicalPx) -> egui::Image<'static> {
     egui::Image::from_bytes(LOGO_URI, LOGO_SVG).fit_to_exact_size(egui::Vec2::splat(size.value()))
 }
 
+/// 바의 마크와 글자, 사이 여백을 하나의 포인터 전용 버튼으로 그린다.
+pub fn wordmark_button(ui: &mut egui::Ui, theme: &Theme) -> egui::Response {
+    let icon = theme.sidebar_logo_size;
+    let font = theme.sidebar_wordmark_font_size;
+    let tracking = theme.sidebar_wordmark_tracking(font);
+    let galley = wordmark_galley(ui, theme, font, tracking);
+    let icon_size = egui::Vec2::splat(icon.value());
+    let size = wordmark_content_size(icon_size, theme.spacing_sm.value(), &galley);
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let hit = rect
+        .expand(theme.spacing_xs.value())
+        .intersect(ui.clip_rect());
+    let response = ui
+        .interact(hit, ui.next_auto_id().with("wordmark"), egui::Sense::CLICK)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    crate::paint_icon_button_state(
+        ui.painter(),
+        theme,
+        hit,
+        crate::IconButtonState::ghost(response.hovered(), response.is_pointer_button_down_on()),
+    );
+    // 선택 가능한 Label이 버튼의 글자 부분에서 클릭을 가로채지 않게 직접 그린다.
+    let image_rect = egui::Align2::LEFT_CENTER.anchor_size(rect.left_center(), icon_size);
+    logo_image(icon).paint_at(ui, image_rect);
+    let text = egui::Align2::RIGHT_CENTER.anchor_size(rect.right_center(), galley.size());
+    ui.painter()
+        .galley(text.min, galley, theme.text_primary().to_egui());
+    response
+}
+
 /// 귤색 키캡과 tasty 글자를 가로로 배치한다. 호출자가 크기·자간과 정렬 위치를 정한다.
 /// 자간은 사이드바가 `sidebar_wordmark_tracking`, 로딩·셸 설정 화면이 `loading_lockup_tracking`이다.
 pub fn draw_wordmark(

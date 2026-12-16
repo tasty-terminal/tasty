@@ -705,7 +705,7 @@ impl App {
                 title: crate::i18n::t(target.title_key()).to_string(),
                 body: body.clone(),
                 extra_buttons: Vec::new(),
-                emphasis: false,
+                style: tasty_ui_widgets::InfoModalStyle::Plain,
             };
             crate::adapters::ui::info_modal::show_info_modal(&mut view.state, modal);
         } else {
@@ -742,7 +742,7 @@ pub(super) fn build_theme_fallback_modal(
         title: crate::i18n::t("theme_error.title").to_string(),
         body: crate::i18n::t_fmt("theme_error.body", invalid_theme_name),
         extra_buttons: Vec::new(),
-        emphasis: false,
+        style: tasty_ui_widgets::InfoModalStyle::Plain,
     }
 }
 

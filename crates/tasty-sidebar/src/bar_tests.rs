@@ -153,6 +153,41 @@ fn run_reading<T>(
     (result.expect("ran"), output, seen.expect("ran"))
 }
 
+#[test]
+fn brand_click_opens_about_on_either_bar_without_taking_focus() {
+    for (bar, work_area) in [
+        ("top", WorkAreaSide::Below),
+        ("bottom", WorkAreaSide::Above),
+    ] {
+        let th = theme(1.0);
+        let ctx = context(&th);
+        let list = widgets([100.0, 232.0, 272.0]);
+        let props = BarProps {
+            bar,
+            work_area,
+            ..props(&th, &list)
+        };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 32.0));
+        let at = egui::pos2(
+            th.band_pad_x().value() + th.spacing_sm.value() + th.sidebar_logo_size.value() / 2.0,
+            rect.center().y,
+        );
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&ctx, rect, &props, Vec::new());
+        run(&ctx, rect, &props, vec![egui::Event::PointerMoved(at)]);
+        run(&ctx, rect, &props, vec![press(true)]);
+        let (result, _) = run(&ctx, rect, &props, vec![press(false)]);
+        assert_eq!(result.actions, [BarAction::About]);
+        assert!(result.resize_priority_hovered);
+        assert_eq!(ctx.memory(|m| m.focused()), None);
+    }
+}
+
 /// 자리는 양 끝 `band-pad-x`와 위젯 사이 1px 선을 위젯 길이와 따로 차지한다. 선은 위젯 수 − 1이다.
 #[test]
 fn widgets_stand_from_the_start_with_the_pad_and_the_splits_apart() {

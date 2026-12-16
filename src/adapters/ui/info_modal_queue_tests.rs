@@ -15,7 +15,7 @@ fn modal(body: &str) -> InfoModal {
         title: "Notice".to_string(),
         body: body.to_string(),
         extra_buttons: Vec::new(),
-        emphasis: false,
+        style: tasty_ui_widgets::InfoModalStyle::Plain,
     }
 }
 
@@ -645,6 +645,36 @@ fn info_modals_shown_while_one_is_open_wait_in_its_queue() {
         .map(|q| q.items.iter().map(|m| m.body.clone()).collect())
         .unwrap_or_default();
     assert_eq!(bodies, ["a", "b", "c"]);
+}
+
+#[test]
+fn about_keeps_one_copy_and_preserves_the_notice_in_front() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    for def in crate::adapters::ui::popup::defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    super::show_info_modal(&mut state, modal("first"));
+    for _ in 0..2 {
+        super::show_about(&mut state);
+        for intent in state.take_pending_intents() {
+            crate::intent::popup::handle(&mut state, &mut engine, &intent);
+        }
+    }
+    let queue = state
+        .popups
+        .topmost_payload(INFO_MODAL_ID)
+        .and_then(super::InfoModalQueue::of)
+        .expect("notice queue");
+    assert_eq!(queue.items.len(), 2);
+    assert_eq!(queue.items[0].body, "first");
+    let about = &queue.items[1];
+    assert_eq!(
+        about.style,
+        tasty_ui_widgets::InfoModalStyle::About(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(about.extra_buttons.len(), 2);
 }
 
 /// 키 주인 안내 본문을 `held` 를 붙인 Enter 한 프레임으로 그리고 닫는지 돌려준다.

@@ -6,6 +6,13 @@ name = "English"
 [app]
 name = "Tasty"
 
+[about]
+title = "About Tasty"
+description = "GPU-accelerated terminal emulator"
+website = "Website"
+close = "Close"
+repository = "GitHub"
+
 [button]
 ok = "OK"
 cancel = "Cancel"

@@ -6,6 +6,13 @@ name = "한국어"
 [app]
 name = "Tasty"
 
+[about]
+title = "Tasty 정보"
+description = "GPU 가속 터미널 에뮬레이터"
+website = "홈페이지"
+close = "닫기"
+repository = "GitHub"
+
 [button]
 ok = "확인"
 cancel = "취소"

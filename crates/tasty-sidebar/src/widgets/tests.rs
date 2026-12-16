@@ -384,6 +384,23 @@ fn clicks_reach_the_widgets_and_carry_the_clicked_rect() {
     let inside = |label: &str| still.text_pos(label) + egui::vec2(2.0, 2.0);
     let primary = egui::PointerButton::Primary;
 
+    // 로고·사이 여백·글자는 모두 같은 버튼이다.
+    let text = still.text_pos("tasty");
+    let gap = theme.spacing_sm.value();
+    for dx in [
+        -gap - theme.sidebar_logo_size.value() / 2.0,
+        -gap / 2.0,
+        gap,
+    ] {
+        let at = text + egui::vec2(dx, theme.sidebar_wordmark_font_size.value() / 2.0);
+        let drawn = click(&ctx, &props, HEIGHT, at, primary);
+        assert!(
+            matches!(drawn.actions.as_slice(), [SidebarFullAction::About]),
+            "{at:?} {:?}",
+            drawn.actions
+        );
+    }
+
     let pos = inside("Tools");
     let drawn = click(&ctx, &props, HEIGHT, pos, primary);
     let [SidebarFullAction::ToolsClicked(rect, _)] = drawn.actions.as_slice() else {

@@ -6,6 +6,13 @@ name = "日本語"
 [app]
 name = "Tasty"
 
+[about]
+title = "Tasty について"
+description = "GPU アクセラレーション対応のターミナルエミュレーター"
+website = "公式サイト"
+close = "閉じる"
+repository = "GitHub"
+
 [button]
 ok = "OK"
 cancel = "キャンセル"

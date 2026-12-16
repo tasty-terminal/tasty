@@ -8,7 +8,8 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    ButtonVariant, InfoModalButton, InfoModalView, info_modal, info_modal_shell_height,
+    ButtonVariant, InfoModalButton, InfoModalStyle, InfoModalView, info_modal,
+    info_modal_shell_height,
 };
 
 use crate::catalog::popup_frame::{self, TITLE_BAR_HEIGHT, TitleButtons};
@@ -54,7 +55,7 @@ fn modal(
     key: &str,
     title: &str,
     body: &str,
-    emphasis: bool,
+    style: InfoModalStyle,
     buttons: &[InfoModalButton<'_>],
     scroll_to: Option<f32>,
 ) {
@@ -120,7 +121,7 @@ fn modal(
         &InfoModalView {
             id_salt: id,
             body,
-            emphasis,
+            style,
             buttons,
             scroll_to,
         },
@@ -138,7 +139,7 @@ fn shell_cluster(ui: &mut egui::Ui, theme: &Theme, key: &str, label: &str, db: b
                 key,
                 crate::i18n::t("db_error.title"),
                 DB_LOCKED,
-                false,
+                InfoModalStyle::Plain,
                 QUIT,
                 None,
             );
@@ -149,7 +150,7 @@ fn shell_cluster(ui: &mut egui::Ui, theme: &Theme, key: &str, label: &str, db: b
                 key,
                 "Theme not found",
                 THEME_NOT_FOUND,
-                false,
+                InfoModalStyle::Plain,
                 OK,
                 None,
             );
@@ -189,6 +190,37 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "Database initialization error — Latte",
                 true,
             );
+        });
+        ui.horizontal(|ui| {
+            use crate::i18n::t;
+            ui.spacing_mut().item_spacing.x = theme.spacing_lg.value();
+            for (key, th) in [("about", theme), ("about-latte", &latte)] {
+                spec::cluster(ui, th, t("about.title"), |ui| {
+                    modal(
+                        ui,
+                        th,
+                        key,
+                        t("about.title"),
+                        t("about.description"),
+                        InfoModalStyle::About("x.y.z"),
+                        &[
+                            InfoModalButton {
+                                label: t("about.website"),
+                                variant: ButtonVariant::Secondary,
+                            },
+                            InfoModalButton {
+                                label: t("about.repository"),
+                                variant: ButtonVariant::Secondary,
+                            },
+                            InfoModalButton {
+                                label: t("about.close"),
+                                variant: ButtonVariant::Primary,
+                            },
+                        ],
+                        None,
+                    );
+                });
+            }
         });
     });
 
@@ -406,7 +438,7 @@ pub fn draw_permissions(ui: &mut egui::Ui, theme: &Theme) {
                             key,
                             crate::i18n::t("macos_permissions.notice.title"),
                             &permissions_notice(fda),
-                            true,
+                            InfoModalStyle::Emphasis,
                             &permissions_buttons(),
                             Some(scroll),
                         );
@@ -504,7 +536,7 @@ pub fn draw_permission_branches(ui: &mut egui::Ui, theme: &Theme) {
                             key,
                             crate::i18n::t("macos_permissions.notice.title"),
                             &permissions_notice(fda),
-                            true,
+                            InfoModalStyle::Emphasis,
                             &permissions_buttons(),
                             Some(1.0),
                         );

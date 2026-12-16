@@ -162,6 +162,7 @@ pub struct DragSnapshot {
 /// Full sidebar view 가 보고하는 사용자 의도. wrapper 가 state mutation 으로 변환.
 #[derive(Debug, Clone)]
 pub enum SidebarFullAction {
+    About,
     Collapse,
     Plugins,
     Settings,

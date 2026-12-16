@@ -528,7 +528,7 @@ impl App {
                     title: crate::i18n::t("theme_error.title").to_string(),
                     body: crate::i18n::t_fmt("theme_error.body", &invalid),
                     extra_buttons: Vec::new(),
-                    emphasis: false,
+                    style: tasty_ui_widgets::InfoModalStyle::Plain,
                 },
             );
         }
@@ -553,7 +553,7 @@ impl App {
                     crate::i18n::t,
                 ),
                 extra_buttons: permission_notice_buttons(),
-                emphasis: true,
+                style: tasty_ui_widgets::InfoModalStyle::Emphasis,
             },
         );
     }

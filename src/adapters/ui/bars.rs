@@ -353,6 +353,7 @@ fn draw_band(
 
     for action in result.actions {
         match action {
+            BarAction::About => crate::adapters::ui::info_modal::show_about(state),
             BarAction::Collapse => {
                 // 배치는 다음 프레임 앞에서 다시 계산한다.
                 match side {

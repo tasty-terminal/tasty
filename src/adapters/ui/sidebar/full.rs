@@ -274,6 +274,7 @@ pub fn draw_full_sidebar(
 
     for action in deferred_actions {
         match action {
+            SidebarFullAction::About => crate::adapters::ui::info_modal::show_about(state),
             SidebarFullAction::Collapse => result.collapse_clicked = true,
             SidebarFullAction::Plugins => result.plugins_clicked = true,
             SidebarFullAction::Settings => result.settings_clicked = true,
