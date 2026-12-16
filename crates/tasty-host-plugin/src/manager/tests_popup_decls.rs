@@ -439,6 +439,25 @@ fn only_the_live_input_callback_or_host_command_can_open_a_banner() {
 }
 
 #[test]
+fn a_key_focus_move_can_open_a_banner_while_its_callback_runs() {
+    use tasty_plugin_protocol::EventScope;
+    let (mut mgr, tap) = manager();
+    let payload = json!({ "surface_id": 3, "prev_surface_id": null });
+    mgr.emit_host_event_to_plugin(PLUGIN, "surface.focused", &payload, EventScope::System);
+    let focus = tap.try_recv().unwrap().id;
+    assert!(mgr.has_banner_input(PLUGIN, Some(focus)));
+    assert!(!mgr.has_banner_input("other", Some(focus)));
+    mgr.emit_host_event_to_plugin(
+        PLUGIN,
+        "surface.title_changed",
+        &payload,
+        EventScope::System,
+    );
+    let title = tap.try_recv().unwrap().id;
+    assert!(!mgr.has_banner_input(PLUGIN, Some(title)));
+}
+
+#[test]
 fn banner_click_requires_a_matching_press_and_cannot_be_reused() {
     use tasty_plugin_protocol::{PointerButtonWire, RawInputEventWire, SurfaceSetContextParams};
     let (mgr, tap) = manager();

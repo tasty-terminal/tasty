@@ -439,13 +439,20 @@ impl PluginManager {
         match proc.try_send_request(req) {
             // 응답 전 발행에 hop 하한을 적용할 수 있도록 보낸 dispatch를 기록한다.
             Ok(()) => {
-                if d.envelope.key == "command.invoked"
+                // 명령 실행과 키 포커스 이동은 사용자 동작이라 그 콜백에서 배너를 열 수 있다.
+                let user_action = match d.envelope.key.as_str() {
+                    "command.invoked" => {
+                        d.envelope.payload.get("plugin_id").and_then(|v| v.as_str())
+                            == Some(d.plugin_id.as_str())
+                    }
+                    "surface.focused" => true,
+                    _ => false,
+                };
+                if user_action
                     && matches!(
                         d.envelope.meta.origin,
                         tasty_plugin_protocol::EventOrigin::Host
                     )
-                    && d.envelope.payload.get("plugin_id").and_then(|v| v.as_str())
-                        == Some(d.plugin_id.as_str())
                 {
                     self.note_banner_input(&d.plugin_id, request_id);
                 }

@@ -14,6 +14,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `surface.focused`를 처리하는 콜백에서도 배너를 열 수 있다. `surface` 범위의 배너는 자기 surface뿐 아니라 터미널에도 열 수 있다.
+
 ## [0.16.2] - 2026-12-16
 
 ### Changed

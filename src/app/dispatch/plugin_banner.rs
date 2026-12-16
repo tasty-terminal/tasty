@@ -27,10 +27,14 @@ fn scope(target: BannerTarget) -> BannerScope {
 
 fn owner(engine: &EngineRef<'_>, target: BannerTarget, caller: Option<&str>) -> Option<String> {
     match target {
-        BannerTarget::Surface(id) => {
-            let plugin = plugin_surface_owner_in(engine, id)?;
-            return caller.is_none_or(|p| p == plugin).then_some(plugin);
-        }
+        BannerTarget::Surface(id) => match plugin_surface_owner_in(engine, id) {
+            Some(plugin) => return caller.is_none_or(|p| p == plugin).then_some(plugin),
+            // 터미널은 소유 플러그인이 없다. 탭·패인처럼 호출한 플러그인의 배너를 받는다.
+            None => {
+                engine.find_terminal_by_id(id)?;
+                return caller.map(String::from);
+            }
+        },
         BannerTarget::Workspace(id) => engine.node_of_workspace(id)?,
         BannerTarget::Pane(id) => engine.node_of_pane(id)?,
         BannerTarget::Tab(id) => engine.node_of_tab(id)?,
@@ -145,7 +149,10 @@ impl App {
                     BannerScope::Surface(id) => {
                         engine.has_surface(id)
                             && b.plugin().is_none_or(|p| {
-                                plugin_surface_owner_in(engine, id).as_deref() == Some(p)
+                                match plugin_surface_owner_in(engine, id) {
+                                    Some(owner) => owner == p,
+                                    None => engine.find_terminal_by_id(id).is_some(),
+                                }
                             })
                     }
                 }
