@@ -109,7 +109,7 @@ pub const OS_MACOS_MIN: HexColor = HexColor::from_rgb(0xf4, 0xbf, 0x4f);
 #[allow(clippy::disallowed_methods)] // reason: OS 고정 리터럴 색 — 테마 무관
 pub const OS_MACOS_ZOOM: HexColor = HexColor::from_rgb(0x61, 0xc5, 0x54);
 
-/// 워터멜론 브랜드(수박) 마크 색. OS 신호등처럼 테마 불변 브랜드 고정 리터럴
+/// 사이트 강조색. OS 신호등처럼 테마 불변 브랜드 고정 리터럴
 /// (`--tasty-color-melon-flesh` = `#f25d6b`, primitives.css). mocha/latte 동일값.
 #[allow(clippy::disallowed_methods)] // reason: 브랜드 고정 리터럴 색 — 테마 무관
 pub const BRAND_MELON_FLESH: HexColor = HexColor::from_rgb(0xf2, 0x5d, 0x6b);
@@ -287,11 +287,11 @@ pub struct ThemeSizing {
     /// 대응하는 DTCG 치수 토큰은 없다.
     pub icon_glyph_size_row_action: LogicalPx,
     // ── Sidebar 전용 (host UI zoom 영향 받음) ──
-    /// Full sidebar 헤더의 수박 로고 크기.
+    /// Full sidebar 헤더의 귤색 키캡 로고 크기.
     pub sidebar_logo_size: LogicalPx,
-    /// Collapsed sidebar 헤더의 수박 로고 크기.
+    /// Collapsed sidebar 헤더의 귤색 키캡 로고 크기.
     pub sidebar_logo_collapsed_size: LogicalPx,
-    /// `tasty.` 워드마크 mono 폰트 크기.
+    /// `tasty` 워드마크 mono 폰트 크기.
     pub sidebar_wordmark_font_size: LogicalPx,
     /// "WORKSPACES" 섹션 헤딩 mono 폰트 크기.
     pub sidebar_section_heading_font_size: LogicalPx,
@@ -1644,7 +1644,7 @@ impl Theme {
         OS_MACOS_ZOOM
     }
 
-    /// 워터멜론 브랜드(수박) 마크 색 (테마 불변 브랜드 리터럴).
+    /// 사이트 강조색 (테마 불변 브랜드 리터럴).
     #[inline]
     pub fn brand_melon_flesh(&self) -> HexColor {
         BRAND_MELON_FLESH

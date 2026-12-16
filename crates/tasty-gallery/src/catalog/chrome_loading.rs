@@ -95,11 +95,6 @@ pub fn draw_default(ui: &mut egui::Ui, theme: &Theme) {
                 "spinner arc",
                 theme.accent_primary().to_egui(),
             ),
-            TokenChip::new(
-                "brand-melon-flesh",
-                "wordmark dot",
-                theme.brand_melon_flesh().to_egui(),
-            ),
             TokenChip::without_color("spinner-duration", "900ms rotation"),
             TokenChip::without_color("space-xl / -lg", "stack gaps"),
         ],

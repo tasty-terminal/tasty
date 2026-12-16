@@ -98,7 +98,7 @@ hidden 창은 `RedrawRequested` 를 못 받을 수 있으므로 첫 프레임은
 가 이벤트 대기 없이 직접 그리고, 이후는 `about_to_wait` 의 WaitUntil 워치독이
 스텝을 보장한다.
 
-- **워드마크** — 수박 마크(64px) + `tasty.` mono(38px, `.` 는 `--tasty-brand-melon-flesh`)
+- **워드마크** — 귤색 키캡(64px) + `tasty` mono(38px)
   브랜드 락업(`guidelines/brand-logo.html` verbatim, 14px UI 폰트 상한의 sanctioned
   예외). `src/adapters/ui/brand.rs::draw_wordmark` — 사이드바 헤더(22px/17px)와
   같은 함수를 크기와 자간만 다르게 호출해 공유한다. 자간은 락업이

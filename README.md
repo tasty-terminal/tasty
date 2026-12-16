@@ -1,6 +1,6 @@
 # Tasty
 
-<img src="assets/icons/tasty-melon.svg" alt="Tasty logo" width="96" height="96" />
+<img src="assets/icons/tasty-icon.svg" alt="Tasty logo" width="96" height="96" />
 
 한국어: [README.ko.md](README.ko.md)
 

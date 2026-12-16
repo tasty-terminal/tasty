@@ -1023,7 +1023,7 @@ fn a_build_dir_under_another_name_is_still_pruned() {
 
 #[test]
 fn our_own_files_under_assets_are_scanned() {
-    for rel in ["assets/linux/tasty.desktop", "assets/icons/tasty-melon.svg"] {
+    for rel in ["assets/linux/tasty.desktop", "assets/icons/tasty-icon.svg"] {
         assert!(
             is_scan_target(rel),
             "우리가 쓴 파일이 스캔 대상에서 빠졌다: {rel}"

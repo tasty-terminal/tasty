@@ -170,12 +170,11 @@ pub fn draw(ctx: &egui::Context, state: &mut GalleryState) {
 /// 상단 헤더 — brand 블록(좌 232) + top bar(crumb + Specs/Theme/Scale 세그).
 fn header_ui(ui: &mut egui::Ui, state: &mut GalleryState) {
     // closure 안에서 state를 갱신하므로 Theme의 필요한 값을 먼저 복사한다.
-    let (primary, muted, melon, border, surf_raised, surf_active, separator) = {
+    let (primary, muted, border, surf_raised, surf_active, separator) = {
         let t = &state.theme;
         (
             egui::Color32::from(t.text_primary()),
             egui::Color32::from(t.text_muted_raised()),
-            egui::Color32::from(t.brand_melon_flesh()),
             egui::Color32::from(t.border_default()),
             egui::Color32::from(t.surface_raised()),
             egui::Color32::from(t.surface_active()),
@@ -235,7 +234,6 @@ fn header_ui(ui: &mut egui::Ui, state: &mut GalleryState) {
                         .strong()
                         .color(primary),
                 );
-                ui.label(egui::RichText::new(".").size(f_word).strong().color(melon));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.add_space(pad_lg);
                     ui.label(egui::RichText::new("gallery").size(f_micro).color(muted));

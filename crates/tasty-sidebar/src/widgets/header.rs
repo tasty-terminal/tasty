@@ -44,7 +44,7 @@ pub(crate) fn draw(
     vspace(ui, th.spacing_xs);
 }
 
-/// ui_kit 사이드바 헤더 — 워드마크 `tasty.` (`.` = 브랜드색) + 접기 버튼(작업 영역 쪽을 가리키는 chevrons).
+/// ui_kit 사이드바 헤더 — 워드마크 `tasty` + 접기 버튼(작업 영역 쪽을 가리키는 chevrons).
 /// collapse 클릭 여부 반환.
 /// 헤더의 접기 버튼 hover 여부를 두 번째 값으로 함께 보고한다 — 호출부가
 /// `resize_priority_hovered`(사이드바가 붙은 창 가장자리의 리사이즈 우선권)에 합성한다.

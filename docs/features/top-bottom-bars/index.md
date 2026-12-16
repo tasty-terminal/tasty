@@ -116,7 +116,7 @@
 ### UI 요소 인벤토리
 
 - **바**: 바탕 `bg-sidebar`, 작업 영역 쪽 변에 1px 구분선(`separator`, `border-width`), 양 끝 여백 `band-pad-x`, 위젯 사이 세로 1px 선(위아래로 `band-separator-inset` 들임).
-- **로고**: 수박 마크와 워드마크 한 줄. 접기 버튼이 없다.
+- **로고**: 귤색 키캡와 워드마크 한 줄. 접기 버튼이 없다.
 - **알림**: 1행 요약. 바 높이 가운데에 서고, 미리보기 줄과 요약 자체의 가로선이 없다. 동작은 [알림](../notifications/index.md).
 - **도구 모음**: 가로 ghost 버튼, 간격 `toolbar-item-gap-inline`.
   - Tools — 라벨 뒤 `chevronDown`(`toolbar-dropdown-glyph-size`). 메뉴가 열린 동안 그 항목만 누른 바탕. → [도구 메뉴](../tools-menu/index.md)

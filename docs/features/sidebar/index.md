@@ -65,7 +65,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 
 위젯별 내용:
 
-- **머리**: 워드마크 `tasty.` + 수박 로고 + 접기 버튼.
+- **머리**: 워드마크 `tasty` + 귤색 키캡 로고 + 접기 버튼.
 - **워크스페이스**: "Workspaces" heading + 워크스페이스 카드 목록 + New workspace 버튼.
   - **카테고리 토글 on** (설정 → 일반 → "워크스페이스 카테고리", `workspace_categories_enabled`): 같은 영역이 **카테고리 섹션으로 그룹 렌더**된다 — 카테고리 헤더 + 소속 카드 — 그리고 New workspace 버튼은 숨는다. 섹션·헤더의 동작과 시각은 [`features/workspace-category/`](../workspace-category/index.md) 가 정의한다.
 - **알림과 도구 모음**: 현재 창의 미확인 알림 요약, 구분선 아래 그 도구 모음의 항목 버튼(기본 도구 / 플러그인 / 설정). 알림 요약은 레벨별 숫자와 최신 미확인 제목을 표시한다. 워크스페이스 attention 배지와 별도이며 [알림](../notifications/index.md)에서 동작을 정의한다.
@@ -145,7 +145,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 
 ```
 ┌──────────────────┐
-│ tasty.   [접기]   │  헤더 — 워드마크 + 수박 로고 + 접기 버튼
+│ tasty    [접기]   │  헤더 — 워드마크 + 귤색 키캡 로고 + 접기 버튼
 │ Workspaces       │  ← 섹션 heading (위에 위젯 사이 선 없음, 아래에 제 선)
 │ ┌──────────────┐ │
 │ │ workspace A  │ │  워크스페이스 카드 (클릭 전환 / 드래그 재정렬 /
@@ -179,7 +179,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 
 ### UI 요소 인벤토리
 
-- **헤더**: 워드마크 `tasty.` + 수박 로고(`icon_256.png`) + **접기 버튼**(사이드바 숨기기).
+- **헤더**: 워드마크 `tasty` + 귤색 키캡 로고(`icon_256.png`) + **접기 버튼**(사이드바 숨기기).
 - **워크스페이스 영역** (남는 높이): 토글 off — `Workspaces` heading → 워크스페이스 카드 목록 → `New workspace` 버튼. 토글 on — **카테고리 섹션**(헤더 + 소속 카드)으로 그룹. → [`features/workspace-category/`](../workspace-category/index.md)
   - 카드: 클릭=전환, 드래그=재정렬(토글 on 이면 다른 섹션 드롭 = 카테고리 이동), 점유 중이면 인디케이터.
   - `New workspace`(+) 버튼은 **워크스페이스 카테고리 토글 off 일 때만** 표시. on 이면 카테고리 헤더 메뉴의 Add workspace 로 생성 (배경 우클릭은 새 카테고리·원격 워크스페이스 추가). → [`features/workspace-category/`](../workspace-category/index.md)
