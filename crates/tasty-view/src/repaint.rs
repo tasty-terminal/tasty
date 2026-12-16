@@ -266,6 +266,11 @@ impl RepaintGate {
         report
     }
 
+    /// 방금 기록한 연속 실패에서 surface를 다시 구성해야 하는가.
+    pub fn surface_rebuild_due(&self) -> bool {
+        self.retry.rebuild_due()
+    }
+
     pub fn cancel_surface_retry(&mut self) {
         self.retry.recovered();
         self.deferred_until = None;

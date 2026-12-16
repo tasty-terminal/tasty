@@ -411,6 +411,11 @@ impl MainView {
             }
             Err(e) => {
                 self.report_surface_error(&e);
+                // 멈춘 swapchain은 같은 것으로 다시 획득해도 계속 Timeout이 난다.
+                if self.base.state.repaint.surface_rebuild_due() {
+                    tracing::warn!("surface error persists: {e}; rebuilding the swapchain");
+                    self.base.gpu.reconfigure(self.base.winit.inner_size());
+                }
                 false
             }
         };

@@ -26,6 +26,12 @@ impl SurfaceRetry {
         (at, self.failures.is_power_of_two())
     }
 
+    /// 연속 실패가 이어져 swapchain을 다시 만들 차례다. 4번째에 처음 만들고, 그 뒤에는
+    /// 16의 배수 번째마다 다시 만든다. 한두 번의 일시적 실패에는 만들지 않는다.
+    pub(super) fn rebuild_due(&self) -> bool {
+        self.failures == 4 || (self.failures > 0 && self.failures.is_multiple_of(16))
+    }
+
     pub(super) fn recovered(&mut self) {
         *self = Self::default();
     }
@@ -64,6 +70,26 @@ mod tests {
             now = due;
         }
         assert_eq!(logged, 14);
+    }
+
+    #[test]
+    fn persistent_failures_keep_rebuilding_and_success_restarts_the_count() {
+        let now = Instant::now();
+        let mut retry = SurfaceRetry::default();
+        assert!(!retry.rebuild_due());
+        let mut rebuilt = Vec::new();
+        for n in 1..=50 {
+            retry.failed(now);
+            if retry.rebuild_due() {
+                rebuilt.push(n);
+            }
+        }
+        assert_eq!(rebuilt, [4, 16, 32, 48]);
+        retry.recovered();
+        for _ in 0..3 {
+            retry.failed(now);
+            assert!(!retry.rebuild_due());
+        }
     }
 
     #[test]
