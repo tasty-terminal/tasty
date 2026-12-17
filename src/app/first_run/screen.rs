@@ -14,6 +14,7 @@ use crate::{
         settings_change::{self, SettingsOutcome, SettingsPoll, SettingsWait},
     },
     settings::Settings,
+    view::hub_themes::{Finished, HubThemes},
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use tasty_i18n::{t, t_fmt};
@@ -23,7 +24,9 @@ type JobResult = Result<(Bundle, Option<ExternalEffect>), String>;
 
 pub(crate) struct Screen {
     wizard: SetupWizard,
-    themes: Option<[tasty_type_appearance::theme::Theme; 2]>,
+    /// 고를 수 있는 테마. 테마 폴더가 바뀌면 비우고 다음에 그릴 때 다시 만든다.
+    themes: Option<Vec<draw::ThemeChoice>>,
+    hub: Option<HubThemes>,
     reviewing: Option<usize>,
     settings_ui: Option<Box<crate::settings_ui::SettingsUiState>>,
     original_language: &'static str,
@@ -60,6 +63,7 @@ impl SettingsOwnerPort for Owner<'_> {
 impl Screen {
     pub fn new(origin: WizardOrigin, base: Settings) -> Self {
         Self {
+            hub: HubThemes::new(&base.hub.address, &base.appearance.theme),
             wizard: SetupWizard::new(origin, base),
             themes: None,
             reviewing: None,

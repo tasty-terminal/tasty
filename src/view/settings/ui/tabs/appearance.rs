@@ -6,6 +6,7 @@ use crate::i18n::t;
 use crate::settings::{
     ActiveTabIndicator, EffectiveFont, FontOverride, FontSettings, HexColor, Settings,
 };
+use crate::view::hub_themes::HubThemes;
 use tasty_host_plugin::SettingsPageEntry;
 use tasty_plugin_manifest::{SettingsItemDecl, SettingsPageContribute};
 use tasty_type_appearance::theme::{
@@ -15,7 +16,7 @@ use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, Input, OverrideCell, SearchableSelect,
     SearchableSelectLabels, SearchableSelectOption, SearchableSelectResponse, SettingsRow,
-    override_row, override_row_with_error, settings_label_column, vspace,
+    hub_themes_rule, override_row, override_row_with_error, settings_label_column, vspace,
 };
 
 /// plugin ID와 page ID를 함께 비교해 다른 plugin의 같은 이름 페이지와 구분한다.
@@ -37,16 +38,17 @@ pub fn draw_appearance_tab(
     font_families: &mut Option<Vec<String>>,
     preview_fonts: &mut PreviewFonts,
     (settings_pages, relation): super::plugin::PluginPages<'_>,
-    (bars, toolbars, badges): (
+    (bars, toolbars, badges, hub): (
         &mut tasty_sidebar::bars_editor::BarsPaneState,
         &mut tasty_sidebar::bars_editor::ToolbarsPaneState,
         super::bars::BarBadges,
+        Option<&mut HubThemes>,
     ),
 ) {
     use crate::settings_ui::AppearanceSubTab;
     match sub_tab {
         AppearanceSubTab::Theme => {
-            draw_appearance_theme(ui, settings);
+            draw_appearance_theme(ui, settings, hub);
         }
         AppearanceSubTab::Colors => {
             draw_appearance_colors(ui, settings);
@@ -88,9 +90,9 @@ pub fn draw_appearance_tab(
     }
 }
 
-/// Appearance > Theme: preset selection + note. Font settings live in
+/// Appearance > Theme: preset selection + note, then the Tasty Hub themes. Font settings live in
 /// Appearance › General.
-fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings) {
+fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option<&mut HubThemes>) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
 
@@ -122,6 +124,17 @@ fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings) {
             .small()
             .color(th.text_muted()),
     );
+
+    if let Some(hub) = hub {
+        let gap = th.spacing_md + th.spacing_xs;
+        vspace(ui, gap);
+        hub_themes_rule(ui, &th);
+        vspace(ui, gap);
+        let heading = egui::RichText::new(t("hub.themes.title"))
+            .strong()
+            .color(th.text_primary());
+        hub.show(ui, &th, heading, &settings.appearance.theme);
+    }
 }
 
 /// 한 테마의 대표 5색 `[bg, surface, accent, accent_alt, success]` 을 `ThemeFile`
@@ -186,13 +199,19 @@ fn draw_theme_swatch(
         painter.rect_filled(seg, 0.0, color.to_egui());
     }
 
-    // 라벨 (스트라이프 하단).
-    painter.text(
-        egui::pos2(rect.min.x + pad, stripe_rect.max.y + gap),
-        egui::Align2::LEFT_TOP,
-        label,
+    // 라벨 (스트라이프 하단). 이름이 길면 카드 안에서 말줄임한다.
+    let ink = th.text_primary().to_egui();
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        label.to_owned(),
         egui::FontId::proportional(th.font_size_body.value()),
-        th.text_primary().to_egui(),
+        ink,
+    );
+    job.wrap = egui::text::TextWrapping::truncate_at_width(stripe_rect.width());
+    let galley = painter.layout_job(job);
+    painter.galley(
+        egui::pos2(rect.min.x + pad, stripe_rect.max.y + gap),
+        galley,
+        ink,
     );
 
     // 보더 — 활성: accent 보더 + 1px inner ring. 비활성: border-default(hover 시 강조).

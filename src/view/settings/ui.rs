@@ -10,6 +10,7 @@ mod tab_focus;
 mod tabs;
 
 pub(crate) use crate::view::file_chooser;
+use crate::view::hub_themes::{Finished, HubThemes, reload_colors};
 pub(crate) use tabs::{BarBadges, BudgetFacts, SessionAverage, install_monitor_probe};
 
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
@@ -296,6 +297,8 @@ pub struct SettingsUiState {
     pub(crate) bar_badges: BarBadges,
     /// Resource budget 페이지가 보이는 잰 값. App 이 창을 열 때 넣는다.
     pub(crate) budget_facts: BudgetFacts,
+    /// Appearance › Theme의 Tasty Hub 영역. 창을 열 때 만들며 쓸 수 있는 hub 주소가 없으면 `None`이다.
+    hub_themes: Option<HubThemes>,
     /// 직전 패스에 그린 섹션. 바뀌면 섹션의 편집 상태와 열린 팝업을 닫는다.
     shown_section: Option<(SettingsTab, AppearanceSubTab)>,
 }
@@ -514,6 +517,7 @@ impl SettingsUiState {
             toolbars: Default::default(),
             bar_badges: Default::default(),
             budget_facts: Default::default(),
+            hub_themes: None,
             shown_section: None,
         }
     }
@@ -698,6 +702,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     let widget_keys = ui_state.popups.window_widget_takes_keys(ctx);
     if ui_state.draft.is_none() {
         ui_state.draft = Some(settings.clone());
+        ui_state.hub_themes = HubThemes::new(&settings.hub.address, &settings.appearance.theme);
         // 새 오픈마다 Scripts 관리 창 상호작용 상태·changed 캐시 리셋(다음 draw 에서
         // 디스크 해시 재계산).
         ui_state.scripts = ScriptsUiState::default();
@@ -1837,6 +1842,12 @@ fn draw_active_content(
     file_format: &FileFormatRegistry,
     file_handler: &FileHandlerRegistry,
 ) {
+    // 다른 섹션을 보는 동안 끝난 설치도 거둔다.
+    if let Some(Finished::Installed(theme)) = ui_state.hub_themes.as_mut().and_then(HubThemes::poll)
+        && theme == draft.appearance.theme
+    {
+        reload_colors(&mut draft.appearance);
+    }
     match ui_state.active_tab {
         SettingsTab::General => match ui_state.general_sub_tab {
             GeneralSubTab::General => {
@@ -1905,6 +1916,7 @@ fn draw_active_content(
                 &mut ui_state.bars,
                 &mut ui_state.toolbars,
                 ui_state.bar_badges,
+                ui_state.hub_themes.as_mut(),
             ),
         ),
         SettingsTab::Keybindings => {

@@ -1,11 +1,12 @@
 use super::super::{plugins_step::AuthState, wizard::SetupEdit};
-use super::{Screen, SetupAction, SetupStep, WizardOrigin, t, t_fmt};
+use super::{Finished, HubThemes, Screen, SetupAction, SetupStep, WizardOrigin, t, t_fmt};
 use egui::Ui;
 use tasty_host_plugin::install_approval::AuthResult;
 use tasty_settings::{KeybindingSettings, ShellIntegrationStatus, ShellPathStatus};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Ground, Input, SetupPanel, checkbox, setup_choice, setup_wizard_panel, setup_wizard_size,
+    Ground, Input, SetupPanel, checkbox, hub_themes_rule, setup_choice, setup_theme_card,
+    setup_wizard_panel, setup_wizard_size,
 };
 
 const STEPS: [&str; 7] = [
@@ -29,6 +30,7 @@ const COPY: [(&str, &str); 7] = [
 
 impl Screen {
     pub fn draw(&mut self, ui: &mut Ui) {
+        self.poll_hub();
         let th = crate::theme::theme();
         let area = ui.available_rect_before_wrap();
         let rect =
@@ -173,62 +175,58 @@ impl Screen {
         if let Some(code) = selected {
             self.edit(SetupEdit::Language(code.clone()));
             tasty_i18n::preview_language(&code);
+            self.themes = None;
             ui.ctx().request_repaint();
+        }
+    }
+    /// 끝난 테마 설치·제거를 거둔다. 설치한 테마는 바로 고른다.
+    fn poll_hub(&mut self) {
+        let Some(finished) = self.hub.as_mut().and_then(HubThemes::poll) else {
+            return;
+        };
+        self.themes = None;
+        if let Finished::Installed(theme) = finished
+            && !self.wizard.is_pending()
+        {
+            self.edit(SetupEdit::Theme(theme));
         }
     }
     fn appearance(&mut self, ui: &mut Ui, th: &Theme) {
         let mut appearance = self.wizard.preview().appearance;
         ui.label(t("setup.theme_label"));
-        let themes = self.themes.get_or_insert_with(|| {
-            [tasty_themes::MOCHA_TOML_TEXT, tasty_themes::LATTE_TOML_TEXT].map(|text| {
-                let file = tasty_themes::ThemeFile::parse(text).expect("embedded theme");
-                let (partial, light) = file.to_partial();
-                let mut colors = tasty_themes::mocha_fallback_colors();
-                colors.apply_partial(&partial);
-                Theme::with_colors(colors, light.unwrap_or_default())
-            })
-        });
+        let themes = self.themes.get_or_insert_with(theme_choices);
         let mut picked = None;
-        ui.columns(2, |columns| {
-            for (i, (id, key)) in [
-                ("mocha", "settings.appearance.theme.dark"),
-                ("latte", "settings.appearance.theme.light"),
-            ]
-            .iter()
-            .enumerate()
-            {
-                let preview = &themes[i];
-                let column = &mut columns[i];
-                let (r, hit) = column.allocate_exact_size(
-                    egui::vec2(column.available_width(), th.setup_gap().value() * 5.0),
-                    egui::Sense::click(),
-                );
-                column.painter().rect_filled(
-                    r,
-                    th.corner_radius.value(),
-                    preview.bg_app().to_egui(),
-                );
-                column.painter().text(
-                    r.center(),
-                    egui::Align2::CENTER_CENTER,
-                    "~ $",
-                    egui::FontId::monospace(th.font_size_caption.value()),
-                    preview.text_primary().to_egui(),
-                );
-                if setup_choice(column, th, t(key), appearance.theme == *id).clicked()
-                    || hit.clicked()
-                {
-                    picked = Some(*id);
-                }
-            }
-        });
+        for (row, pair) in themes.chunks(2).enumerate() {
+            ui.push_id(row, |ui| {
+                ui.columns(2, |columns| {
+                    for (column, choice) in columns.iter_mut().zip(pair) {
+                        let on = appearance.theme == choice.id;
+                        if setup_theme_card(column, th, &choice.label, &choice.theme, on) {
+                            picked = Some(choice.id.clone());
+                        }
+                    }
+                });
+            });
+        }
         let before = appearance.default_font.clone();
-        let preview = &themes[usize::from(appearance.theme == "latte")];
+        let preview = themes
+            .iter()
+            .find(|choice| choice.id == appearance.theme)
+            .unwrap_or(&themes[0]);
         self.settings_ui
             .get_or_insert_with(|| Box::new(crate::settings_ui::SettingsUiState::new()))
-            .draw_setup_font(ui, &mut appearance, preview);
+            .draw_setup_font(ui, &mut appearance, &preview.theme);
+        if let Some(hub) = &mut self.hub {
+            // 줄 사이 간격과 합쳐 선 위아래로 spacing_md를 둔다.
+            let gap = (th.spacing_md - th.setup_gap()).value();
+            ui.add_space(gap);
+            hub_themes_rule(ui, th);
+            ui.add_space(gap);
+            let heading = egui::RichText::new(t("hub.themes.title"));
+            hub.show(ui, th, heading, &appearance.theme);
+        }
         if let Some(id) = picked {
-            self.edit(SetupEdit::Theme(id.into()));
+            self.edit(SetupEdit::Theme(id));
         }
         if before.font_size != appearance.default_font.font_size {
             self.edit(SetupEdit::FontSize(appearance.default_font.font_size));
@@ -494,6 +492,59 @@ impl Screen {
             ui.label(t("setup.install_later"));
         }
     }
+}
+
+/// 외관 단계의 테마 카드 하나.
+pub(super) struct ThemeChoice {
+    id: String,
+    label: String,
+    /// 그 테마의 색으로 만든 표본.
+    theme: Theme,
+}
+
+/// 내장 테마 둘과 테마 폴더의 나머지 테마. 첫 실행에는 폴더가 비어 있으므로 내장 테마는 앱에 든 것을 쓴다.
+fn theme_choices() -> Vec<ThemeChoice> {
+    let builtin = [
+        (
+            tasty_themes::BUILTIN_MOCHA_ID,
+            "settings.appearance.theme.dark",
+            tasty_themes::MOCHA_TOML_TEXT,
+        ),
+        (
+            tasty_themes::BUILTIN_LATTE_ID,
+            "settings.appearance.theme.light",
+            tasty_themes::LATTE_TOML_TEXT,
+        ),
+    ];
+    let mut choices = builtin
+        .map(|(id, label, text)| {
+            let file = tasty_themes::ThemeFile::parse(text).expect("embedded theme");
+            ThemeChoice {
+                id: id.to_owned(),
+                label: t(label).to_owned(),
+                theme: theme_sample(&file),
+            }
+        })
+        .into_iter()
+        .collect::<Vec<_>>();
+    choices.extend(
+        tasty_themes::scan_themes()
+            .into_iter()
+            .filter(|entry| builtin.iter().all(|(id, ..)| *id != entry.id))
+            .map(|entry| ThemeChoice {
+                theme: theme_sample(&entry.file),
+                id: entry.id,
+                label: entry.label,
+            }),
+    );
+    choices
+}
+
+fn theme_sample(file: &tasty_themes::ThemeFile) -> Theme {
+    let (partial, light) = file.to_partial();
+    let mut colors = tasty_themes::mocha_fallback_colors();
+    colors.apply_partial(&partial);
+    Theme::with_colors(colors, light.unwrap_or_default())
 }
 
 #[cfg(test)]

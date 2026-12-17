@@ -3,6 +3,7 @@
 
 pub(crate) mod base;
 pub(crate) mod file_chooser;
+pub(crate) mod hub_themes;
 pub(crate) mod judged_event;
 pub(crate) mod main;
 pub(crate) mod modal;
