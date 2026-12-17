@@ -1613,6 +1613,18 @@ pub fn pages() -> Vec<Page> {
                             components::settings::draw_controls,
                         ),
                         spec(
+                            "settings-hub-themes-list",
+                            "Appearance › Theme — themes on Tasty Hub",
+                            "closed until asked · search line keeps its place · loading, no match, no themes, not loaded",
+                            components::hub_themes::draw,
+                        ),
+                        spec(
+                            "settings-hub-themes-row",
+                            "Themes on Tasty Hub — one theme, every state",
+                            "Install · Update · Remove · one at a time · a failure adds one line under its row",
+                            components::hub_themes::draw_rows,
+                        ),
+                        spec(
                             "settings-appearance-colour-rows",
                             "Appearance › colour rows — the Default hex is read-only, not disabled",
                             "Default hex = Input readOnly (neutral box, text-secondary value, focusable, copyable) · override = normal Input",
@@ -2590,6 +2602,12 @@ pub fn pages() -> Vec<Page> {
                         tasty_i18n::t("setup.language_title"),
                         Some("First of seven steps"),
                         chrome_loading::draw_setup_wizard,
+                    ),
+                    spec(
+                        "setup-wizard-hub-themes",
+                        "Appearance step — themes from Tasty Hub",
+                        "last in the step · an installed theme is selected at once",
+                        components::hub_themes::draw_setup,
                     )],
                 ),
                 section(

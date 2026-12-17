@@ -1653,6 +1653,22 @@ Enter는 확정, 더블클릭/오른쪽 화살표는 진입, 재클릭/빈 곳 �
 
 tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardPanel과 LanguageBody는 Chrome 페이지의 `setup-language`에서 확인한다. 갤러리의 `chrome_loading::draw_setup_wizard`가 공용 `tasty_ui_widgets::setup_wizard`를 연다. 왼쪽 단계 목록은 진행 상태만 표시한다. 오른쪽 본문만 스크롤하고 하단 버튼과 승인 대기 문구는 본문 밖에 둔다.
 
+## Tasty Hub 테마
+
+`vendor/ui_kits/terminal/overlays/hub_themes.jsx`의 `HubThemes`는 공용 `tasty_ui_widgets::hub_themes`다. 설정 창의 Appearance › Theme과 마법사의 외관 단계가 `src/view/hub_themes.rs`를 거쳐 같은 함수를 부른다.
+
+| 디자인 표본 | 갤러리 표본 |
+|---|---|
+| `settings-hub-themes-list` (닫힘, 불러오는 중, 결과 없음, 테마 없음, 실패) | Overlays `settings-hub-themes-list` (`components/hub_themes.rs::draw`) |
+| `settings-hub-themes-row` (행의 모든 상태) | Overlays `settings-hub-themes-row` (`draw_rows`) |
+| `setup-wizard-hub-themes` | Chrome `setup-wizard-hub-themes` (`draw_setup`). 테마 카드는 공용 `setup_theme_card`다 |
+
+디자인과 다른 점은 다음과 같다.
+
+- 영역 제목은 앱의 같은 화면에 있는 다른 제목의 글자를 따른다. 설정에서는 body 크기 `text-primary`, 마법사에서는 기본 라벨이다.
+- 설정의 테마 카드는 2열이 아니라 한 줄에 하나다. 카드 순서는 설치 순서가 아니라 이름 순서다.
+- 작업 중 표시는 공용 `busy_caption`이며 스피너와 글자 사이가 `space-sm`이다.
+
 ## 설치 승인 복구
 
 `gallery/overlays-windows/plugin-approval.jsx`의 승인 없음, 파일 변경, 승인 기록 읽기 실패와 현재 파일 승인 확인은 Overlays의 `plugin-recovery-actions`에 있다. `PluginRecoveryBar`가 두 복구 동작과 확인 단계를 그린다.

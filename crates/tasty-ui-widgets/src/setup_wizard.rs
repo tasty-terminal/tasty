@@ -108,17 +108,49 @@ pub fn choice(ui: &mut Ui, t: &Theme, name: &str, on: bool) -> egui::Response {
         }
         t.text_secondary()
     };
-    ui.painter().text(
-        pos2(rect.left() + pad, rect.center().y),
-        Align2::LEFT_CENTER,
-        name,
+    // 체크 표시 자리를 남기고 한 줄에 넣는다. 설치한 테마의 이름은 길이를 알 수 없다.
+    let mut job = egui::text::LayoutJob::simple_singleline(
+        name.to_owned(),
         FontId::proportional(t.font_size_body.value()),
         fg.to_egui(),
     );
+    let check = t.icon_glyph_size_sm.value() + pad;
+    job.wrap =
+        egui::text::TextWrapping::truncate_at_width((rect.width() - pad * 2.0 - check).max(0.0));
+    let galley = ui.painter().layout_job(job);
+    let elided = galley.elided;
+    ui.painter().galley(
+        pos2(rect.left() + pad, rect.center().y - galley.size().y * 0.5),
+        galley,
+        fg.to_egui(),
+    );
+    let response = if elided {
+        response.on_hover_text(name)
+    } else {
+        response
+    };
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::WidgetType::RadioButton, ui.is_enabled(), on, name)
     });
     response
+}
+
+/// 테마 하나를 그 테마의 색으로 그린 표본과 이름. 표본이나 이름을 누르면 참이다.
+pub fn theme_card(ui: &mut Ui, t: &Theme, name: &str, sample: &Theme, on: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(ui.available_width(), t.setup_gap().value() * 5.0),
+        Sense::click(),
+    );
+    ui.painter()
+        .rect_filled(rect, t.corner_radius.value(), sample.bg_app().to_egui());
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        "~ $",
+        FontId::monospace(t.font_size_caption.value()),
+        sample.text_primary().to_egui(),
+    );
+    choice(ui, t, name, on).clicked() || response.clicked()
 }
 
 pub fn draw(ui: &mut Ui, t: &Theme, p: &Panel<'_>, body: impl FnOnce(&mut Ui)) -> Action {
@@ -145,9 +177,10 @@ pub fn draw(ui: &mut Ui, t: &Theme, p: &Panel<'_>, body: impl FnOnce(&mut Ui)) -
                 .size(t.font_size_caption.value()),
         );
     }
+    // 스크롤 막대가 내용을 덮지 않게 오른쪽 여백까지 스크롤 영역에 넣고 내용 폭에서 그만큼 뺀다.
     let content = Rect::from_min_max(
         pos2(x + pad, area.top() + pad),
-        pos2(area.right() - pad, end - pad),
+        pos2(area.right(), end - pad),
     );
     let mut column = ui.new_child(
         UiBuilder::new()
@@ -156,10 +189,11 @@ pub fn draw(ui: &mut Ui, t: &Theme, p: &Panel<'_>, body: impl FnOnce(&mut Ui)) -
     );
     column.set_clip_rect(content.intersect(ui.clip_rect()));
     egui::ScrollArea::vertical()
+        .auto_shrink([false, true])
         .drag_to_scroll(false)
         .id_salt(("setup", p.step))
         .show(&mut column, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(ui.available_width() - pad);
             ui.spacing_mut().item_spacing.y = gap;
             ui.horizontal_top(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Min), |ui| {

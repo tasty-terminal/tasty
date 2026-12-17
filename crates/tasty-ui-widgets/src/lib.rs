@@ -65,6 +65,7 @@ mod html_receive_state;
 mod html_remote_banner;
 mod html_script_banner;
 mod html_size_banner;
+mod hub_themes;
 mod icon_button;
 mod info_modal;
 mod input;
@@ -121,7 +122,7 @@ mod settings_row_stack;
 mod setup_wizard;
 pub use setup_wizard::{
     Action as SetupAction, Panel as SetupPanel, choice as setup_choice, draw as setup_wizard_panel,
-    size as setup_wizard_size,
+    size as setup_wizard_size, theme_card as setup_theme_card,
 };
 mod shell_setup;
 mod spacing;
@@ -286,6 +287,10 @@ pub use html_script_banner::{
 };
 pub use html_size_banner::{
     HtmlSizeAction, HtmlSizeBannerOutput, HtmlSizeBannerView, HtmlSizeDetail, html_size_banner,
+};
+pub use hub_themes::{
+    HubThemeFailure, HubThemeRow, HubThemesAction, HubThemesContent, HubThemesLabels,
+    HubThemesView, hub_themes, hub_themes_rule,
 };
 pub use icon_button::{
     IconButton, IconButtonState, IconButtonVariant, IconPainter, paint_icon_button_state,
