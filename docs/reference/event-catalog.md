@@ -103,6 +103,7 @@ agent
 | `surface.unfocused` | 화면에 낸 프레임에서 host 키 포커스가 plugin surface를 떠남 | `surface_id, next_surface_id`(null일 수 있음) | Stable |
 | `surface.resized` | 크기 변경(쓰로틀) | `surface_id, width_px, height_px` | Stable |
 | `surface.title_changed` | 표시 이름 변경 | `surface_id, title` | Stable |
+| `surface.file_step_requested` | 이미지·Markdown에서 이전 또는 다음 파일 이동 요청 | `surface_id, kind, forward` | Experimental |
 | `surface.refresh_requested` | 사용자가 공통 새로고침 실행 | `surface_id, kind, trigger(shortcut/palette)` | Experimental |
 | `surface.zoom_requested` | 사용자가 plugin kind surface 에서 확대·축소·되돌리기 실행 | `surface_id, kind, change(in/out/reset), trigger(shortcut/palette), zoom`(null일 수 있음) | Experimental |
 

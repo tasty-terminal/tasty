@@ -85,6 +85,8 @@ HTML / 웹 콘텐츠를 보는 **`html` surface 종류**를 제공한다. `rende
 
 ## 주소 표시줄
 
+왼쪽의 뒤로·앞으로는 방문 기록을 따른다. 오른쪽의 [이전·목록·다음](../../features/keybindings/index.md#같은-폴더의-이전다음-파일)은 현재 로컬 파일과 같은 폴더의 HTML·HTM·SVG 파일을 대상으로 한다. HTTP·HTTPS 페이지에서는 파일 이동을 비활성화한다. 폴더를 바꾸거나 새로고침 버튼을 누르면 작업 스레드가 목록을 다시 읽는다.
+
 html surface 위쪽에 host가 주소 띠를 그린다. 주소 띠는 leaf 맨 위 포커스 띠 행 아래에서 시작한다([포커스 표현](../../design/policies/focus.md#surface-포커스-표현)). 띠는 공용 view `tasty_ui_widgets::html_address_bar`이고 갤러리와 같은 코드다([UI widgets](../../architecture/ui-widgets-crate.md#html-address-band-primitive)). 연결은 `src/adapters/ui/surface/html_address.rs`가 맡는다. 플러그인은 바뀌지 않고, 문서 DOM에 아무것도 넣지 않는다.
 
 - **구성** — 뒤로·앞으로·새로고침 버튼과 주소 입력란. Go 버튼은 없고 Enter로 연다. 버튼은 사용자 탐색 큐(`WebViewUserNav::Back`·`Forward`·`Reload`)에 넣고, 뒤로·앞으로의 비활성은 `can_go_back`·`can_go_forward`가 정한다. 로딩 중에는 새로고침 자리에 Spinner가 보이고 누를 수 없다. surface 폭이 `banner_narrow_below`(440) 미만이면 앞으로 버튼을 숨긴다.

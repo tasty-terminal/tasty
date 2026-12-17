@@ -82,6 +82,14 @@ impl MainView {
         if Self::match_rename_bindings(state, engine, t, commands) {
             return true;
         }
+        for action in ["viewer_prev", "viewer_next"] {
+            if commands.has(action)
+                && (super::surface_actions::held_for_draft(state, engine, t, action)
+                    || super::file_step(state, engine, t, action))
+            {
+                return true;
+            }
+        }
         if commands.has("refresh")
             && (super::surface_actions::held_for_draft(state, engine, t, "refresh")
                 || super::request_target_surface_refresh(

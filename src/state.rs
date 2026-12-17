@@ -772,7 +772,8 @@ impl RequestContext {
         let open = self
             .popups
             .is_open(crate::adapters::ui::rename_popup::RENAME_POPUP_ID)
-            || self.plugin_popup_open;
+            || self.plugin_popup_open
+            || self.html_address.file_menu_open();
         // 무대가 열려도 OS 자식 WebView는 그대로 남으므로 표시를 명시적으로 꺼야 한다.
         open || self.popups.has_visible_open()
             || self.fullscreen_stage.is_some()

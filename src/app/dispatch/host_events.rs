@@ -27,7 +27,8 @@ pub(crate) fn take_current_host_events(engine: &mut EngineMut<'_>) -> Vec<Pendin
             .runtime
             .terminals
             .matches_generation(*surface_id, *generation),
-        PendingHostEvent::SurfaceRefreshRequested { target, kind, .. }
+        PendingHostEvent::FileStepRequested { target, kind, .. }
+        | PendingHostEvent::SurfaceRefreshRequested { target, kind, .. }
         | PendingHostEvent::SurfaceZoomRequested { target, kind, .. } => {
             crate::core::host_event::refresh_target_current(&engine.as_ref(), target, kind)
         }
@@ -210,6 +211,22 @@ impl App {
                     plugin_id,
                     window_id,
                 } => misc::emit_plugin_window_declared(mgr, plugin_id, window_id),
+                PendingHostEvent::FileStepRequested {
+                    target,
+                    kind,
+                    forward,
+                } => {
+                    let payload = serde_json::json!({
+                        "surface_id": target.surface_id(),
+                        "kind": kind,
+                        "forward": forward,
+                    });
+                    mgr.emit_host_event(
+                        "surface.file_step_requested",
+                        &payload,
+                        tasty_plugin_protocol::EventScope::Surface,
+                    );
+                }
                 PendingHostEvent::SurfaceRefreshRequested {
                     target,
                     kind,

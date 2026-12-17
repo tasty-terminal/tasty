@@ -172,6 +172,12 @@ pub enum PendingHostEvent {
         plugin_id: String,
         window_id: String,
     },
+    #[cfg(feature = "gui")]
+    FileStepRequested {
+        target: crate::runtime::surface_binding::SurfaceBinding,
+        kind: String,
+        forward: bool,
+    },
     /// 사용자가 surface 에 보낸 새로고침 요청. 전달 직전에 같은 세대·kind 인지 다시 확인한다.
     #[cfg(feature = "gui")]
     SurfaceRefreshRequested {

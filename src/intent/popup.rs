@@ -78,6 +78,25 @@ pub fn handle(
             UiIntent::TogglePopup(request) => {
                 toggle(state, request, intent.origin.is_user());
             }
+            UiIntent::RequestFileStep {
+                target,
+                kind,
+                forward,
+            } => {
+                if intent.origin.is_user()
+                    && crate::core::host_event::refresh_target_current(
+                        &engine.as_ref(),
+                        target,
+                        kind,
+                    )
+                {
+                    engine.enqueue_host_event(crate::state::PendingHostEvent::FileStepRequested {
+                        target: target.clone(),
+                        kind: kind.clone(),
+                        forward: *forward,
+                    });
+                }
+            }
             UiIntent::RequestSurfaceRefresh {
                 target,
                 kind,

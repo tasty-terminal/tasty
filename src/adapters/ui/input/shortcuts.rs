@@ -379,3 +379,51 @@ pub(crate) fn request_surface_refresh(
     );
     true
 }
+
+fn file_step(
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    command: &CommandTarget,
+    action: &str,
+) -> bool {
+    let Some(sid) = command.surface_id() else {
+        return false;
+    };
+    file_step_on(state, engine, sid, action)
+}
+fn file_step_on(
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    sid: u32,
+    action: &str,
+) -> bool {
+    let Some(surface) = engine.find_surface_by_id(sid) else {
+        return false;
+    };
+    if engine.is_mirror_surface(sid) {
+        return false;
+    }
+    let forward = action == "viewer_next";
+    if surface.kind() == "html" {
+        return state.html_address.step(sid, forward);
+    }
+    if !matches!(surface.kind(), "image" | "markdown") {
+        return false;
+    }
+    let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid) else {
+        return false;
+    };
+    state.dispatch_intent(
+        crate::intent::UiIntent::RequestFileStep {
+            target,
+            kind: surface.kind().to_owned(),
+            forward,
+        }
+        .from_user_shortcut(if forward {
+            "viewer_next"
+        } else {
+            "viewer_prev"
+        }),
+    );
+    true
+}

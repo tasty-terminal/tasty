@@ -409,3 +409,39 @@ fn a_published_remote_body_shows_loading_until_the_page_loads() {
         NavState::Loading
     ));
 }
+
+#[test]
+fn local_files_wrap_and_switching_to_http_discards_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("a #1.htm");
+    let last = dir.path().join("z.HTML");
+    for path in [&first, &last, &dir.path().join("ignore.md")] {
+        std::fs::write(path, "").unwrap();
+    }
+    std::fs::create_dir(dir.path().join("ignored.html")).unwrap();
+    let info = tasty_model::WebViewNavInfo {
+        url: Some(file_url(&last)),
+        ..Default::default()
+    };
+    let src = source(&info, None);
+    let ctx = egui::Context::default();
+    let mut bands = HtmlAddressBands::default();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        run(&ctx, &mut bands, &src, vec![]);
+        if bands.step(3, true) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(
+        matches!(run(&ctx,&mut bands,&src,vec![]).nav,Some(WebViewUserNav::Open(url)) if url==file_url(&first))
+    );
+    let web = tasty_model::WebViewNavInfo {
+        url: Some("https://example.org/b.html".to_owned()),
+        ..Default::default()
+    };
+    run(&ctx, &mut bands, &source(&web, None), vec![]);
+    assert!(!bands.step(3, false));
+}

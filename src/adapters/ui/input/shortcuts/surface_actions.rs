@@ -143,6 +143,8 @@ const SURFACE_ACTIONS: &[(&str, Takes)] = &[
     ("find", Takes::Only(&["terminal", "explorer"])),
     ("convert_surface", Takes::Any),
     ("convert_to_explorer", Takes::Any),
+    ("viewer_prev", Takes::Only(&["image", "markdown", "html"])),
+    ("viewer_next", Takes::Only(&["image", "markdown", "html"])),
     ("refresh", Takes::Any),
     ("enter_copy_mode", Takes::Only(&["terminal"])),
     ("select_all", EXPLORER),
@@ -298,6 +300,7 @@ pub(crate) fn run_surface_action(
             convert_to_explorer(state, sid, id);
             Ran::Done
         }
+        "viewer_prev" | "viewer_next" => ran(super::file_step_on(state, engine, sid, id)),
         "refresh" => ran(super::request_surface_refresh(state, engine, sid, trigger)),
         "select_all" => ran(state
             .explorer_views

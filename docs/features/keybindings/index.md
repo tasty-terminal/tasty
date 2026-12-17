@@ -52,6 +52,14 @@ plugin 도구의 단축키는 `[[contributes.commands]]`로 선언하고 Plugins
 
 `open_preset_window`(도구 메뉴의 **프리셋** 윈도우 열기)와 `apply_workspace_preset`/`apply_tab_preset`/`apply_pane_preset`(레이아웃 프리셋 **적용** picker)은 다른 것이다. 이름이 비슷해 섞기 쉬우므로 설정 화면에서도 서브탭이 갈린다 — 앞은 General, 뒤 셋은 대상 스코프를 따라 Workspace/Tab/Pane 이다.
 
+### 같은 폴더의 이전·다음 파일
+
+이미지, Markdown, HTML에서 `viewer_prev`와 `viewer_next`는 현재 화면에 같은 폴더의 이전·다음 파일을 연다. 네 프리셋 모두 기본값은 `alt+shift+left`와 `alt+shift+right`다. 설정 → 단축키 → Surface에서 바꿀 수 있다. macOS의 `alt`는 기본 설정에서 Command다.
+
+도구 모음의 목록을 열면 현재 파일이 표시된다. 파일을 클릭하거나 ↑·↓로 고른 뒤 Enter를 누른다. Esc로 목록을 닫는다. 각 뷰어가 지원하는 파일을 이름순으로 나열하며 처음과 끝은 서로 이어진다. 새로고침 버튼은 현재 파일과 폴더 목록을 함께 읽는다.
+
+이미지와 Markdown은 호스트가 대상 화면을 확인한 뒤 `surface.file_step_requested`를 발행한다. 구독자는 자기 화면의 요청만 처리하며 `forward`가 참이면 다음 파일을 연다. HTML은 호스트가 현재 확정된 파일 주소로 이동 대상을 결정한다.
+
 ### 공통 새로고침 — `refresh`
 
 `refresh` 는 특정 surface 구현에 묶이지 않은 전역 동작이다. 네 프리셋 모두 기본값은 `f5` 이며 설정의 **Surface** 서브탭에 있다. 키를 누르면 host 가 그 시점의 대상 surface 로 [`surface.refresh_requested`](../../reference/event-catalog.md#surface-scopesurface) 신호를 한 번 발행한다. 신호 발행은 요청 접수이고, 갱신할지와 무엇을 갱신할지는 그 surface 의 처리자가 정한다.

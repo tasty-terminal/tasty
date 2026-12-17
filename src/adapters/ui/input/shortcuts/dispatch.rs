@@ -289,6 +289,9 @@ impl MainView {
                     }
                 }
             }
+            "viewer_prev" | "viewer_next" => {
+                super::file_step(state, engine, target, action_id);
+            }
             "refresh" => {
                 super::request_target_surface_refresh(
                     state,

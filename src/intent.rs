@@ -326,6 +326,12 @@ pub enum UiIntent {
         scope: Option<PopupScope>,
     },
     TogglePopup(OpenRequest),
+    #[cfg(feature = "gui")]
+    RequestFileStep {
+        target: crate::runtime::surface_binding::SurfaceBinding,
+        kind: String,
+        forward: bool,
+    },
     /// 사용자가 고른 surface 에 새로고침 요청 신호를 보낸다. 대상과 kind 는 키를 누른 시점에 고정한다.
     /// 처리 시점에 같은 세대·kind 가 아니면 버린다(닫기·변환 뒤 다른 대상에 보내지 않는다).
     #[cfg(feature = "gui")]

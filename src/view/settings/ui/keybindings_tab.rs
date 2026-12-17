@@ -174,6 +174,8 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
         KeybindingsSubTab::Surface,
         Some("settings.keybindings.refresh_desc"),
     ),
+    ("viewer_prev", KeybindingsSubTab::Surface, None),
+    ("viewer_next", KeybindingsSubTab::Surface, None),
     ("find", KeybindingsSubTab::Surface, None),
     ("explorer_focus_address", KeybindingsSubTab::Surface, None),
     ("close_surface", KeybindingsSubTab::Surface, None),

@@ -5,6 +5,7 @@
 //! 확정 주소(backend가 관측한 commit 주소)와 시도 주소(로드 중·실패한 주소)를 나눠 기록한다.
 //! 로컬 파일 확인은 그리기 밖의 작업 스레드가 하고, 결과가 오기 전에 입력이 바뀌면 버린다.
 
+mod files;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -44,6 +45,7 @@ pub(crate) struct HtmlAddressBands {
 
 #[derive(Default)]
 struct Band {
+    files: files::Files,
     field: HtmlAddressState,
     attempt: Option<Attempt>,
     lookup: Option<Lookup>,
@@ -344,10 +346,19 @@ impl HtmlAddressBands {
         self.focused.is_some_and(|(s, _)| s == sid)
     }
 
+    pub(crate) fn file_menu_open(&self) -> bool {
+        self.bands.values().any(|b| b.files.open)
+    }
+
     /// 한 프레임의 띠를 다 그린 뒤 부른다. 포커스를 가진 띠를 그리지 않았으면 포커스를 놓는다.
     pub(crate) fn finish_frame(&mut self) {
         if self.focused.is_some_and(|(s, _)| !self.drawn.contains(&s)) {
             self.focused = None;
+        }
+        for (sid, band) in &mut self.bands {
+            if !self.drawn.contains(sid) {
+                band.files.open = false;
+            }
         }
         self.drawn.clear();
     }
@@ -451,6 +462,17 @@ impl HtmlAddressBands {
         };
         let mut child = ui.new_child(egui::UiBuilder::new().id_salt(id).max_rect(rect));
         child.set_clip_rect(ui.clip_rect().intersect(rect));
+        band.files.observe(
+            ui,
+            committed.filter(|_| !source.mirror && source.received.is_none()),
+        );
+        let (rect, pick) =
+            if source.mirror || source.received.is_some() || source.remote_marker.is_some() {
+                (rect, None)
+            } else {
+                band.files.draw(&mut child, theme, rect)
+            };
+        child.set_clip_rect(child.clip_rect().intersect(rect));
         let out = html_address_bar(
             &mut child,
             theme,
@@ -461,15 +483,22 @@ impl HtmlAddressBands {
         );
         if released_before {
             // 입력 시점의 소유권은 이미 놓았다. 앞 몫의 키를 받은 입력칸이 소유권을 다시 얻지 않는다.
-        } else if out.has_keyboard_focus {
+        } else if out.has_keyboard_focus || band.files.open {
             self.focused = Some((sid, !had_focus));
         } else if had_focus {
             self.focused = None;
         }
         let nav = match out.action {
+            HtmlAddressAction::None if pick.is_some() => {
+                band.lookup = None;
+                pick.map(|url| band.admit(url))
+            }
             HtmlAddressAction::Back => Some(WebViewUserNav::Back),
             HtmlAddressAction::Forward => Some(WebViewUserNav::Forward),
-            HtmlAddressAction::Reload => Some(WebViewUserNav::Reload),
+            HtmlAddressAction::Reload => {
+                band.files = Default::default();
+                Some(WebViewUserNav::Reload)
+            }
             HtmlAddressAction::Revert => {
                 band.lookup = None;
                 None
