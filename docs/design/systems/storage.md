@@ -15,6 +15,7 @@ tasty 의 영속 데이터는 텍스트 파일과 SQLite에 나눠 저장된다.
 | `remote-profiles.toml` (+ `passkeys.toml`) | TOML | 원격 접속 프로필(`ssh`/`tasty-attach` kind) + 자격증명 — `config.toml` 과 분리해 손편집 보존 | 사용자 | `crates/tasty-remote-profiles/` |
 | `file-handlers.toml` | TOML | 파일 detector / handler / 확장자 매핑 | 사용자 | `crates/tasty-file-handler/src/` |
 | `themes/<id>.toml` | TOML | 테마 (id = 파일명 stem) | 사용자 / 앱 | `crates/tasty-themes/src/store.rs` |
+| `themes/hub-installed.json` | JSON | Tasty Hub에서 받은 테마의 기록(테마 id마다 hub 주소·항목·버전·파일 SHA-256) | 앱 | `crates/tasty-hub/src/installed.rs` |
 | `bashrc.default` | 쉘 스크립트 | 컴파일된 빌트인 rc(빌트인 앞부분 + 사용자 셸 rc + 빌트인 프롬프트 훅) — bash를 `--rcfile` 로 띄움 | 앱 (빌드 산출물) | `crates/tasty-settings/src/general.rs` |
 | `presets/{workspace,tab,pane}/<name>.toml` | TOML | 레이아웃 프리셋 (탭/페인/서피스 구조) | 사용자 / 앱 | `crates/tasty-presets/` |
 

@@ -331,6 +331,7 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 | `hook-handlers.toml` | hook registry가 사용자 snapshot 접수, file writer가 교체 | file writer | 예(공용 교체, fsync 없음) | 참여자 잠금·원본 fingerprint/링크 대상 비교 |
 | `file-handlers.toml` | `FileRules::submit`이 합친 snapshot 접수, file writer가 교체 | file writer | 예(공용 교체, fsync 없음) | 참여자 잠금·원본 fingerprint/링크 대상 비교 |
 | `themes/mocha.toml`·`themes/latte.toml` | `ThemeFiles` 초기 seed·sync·명시 복구 | 첫 로딩 프레임 전 bootstrap barrier | 예(공용 안전 교체, fsync 없음) | 참여 잠금·관측한 원본/링크 비교. 읽기·UTF-8 실패 원본 보호. runtime fallback은 내장 색상만 적용 |
+| `themes/hub-installed.json`와 hub에서 받은 `themes/<id>.toml` | `InstalledThemes::install`·`remove` | 설정 창과 첫 실행 마법사의 작업 스레드 | 예(공용 교체, fsync 없음) | 기록 파일의 참여 잠금 안에서 테마 파일 다음에 기록을 쓴다. 파일의 SHA-256이 기록과 다르면 사용자 파일로 보고 덮어쓰거나 지우지 않는다. 두 파일 사이 transaction은 없음 |
 | `known-plugins.toml` | `file_persistence::update_known`·`KnownPlugins::save` | 런타임 설치·신뢰·제거는 같은 file worker; 동기 경계는 아래 설명 | 예(공용 안전 교체·sync) | 참여 잠금 안에서 최신 신뢰 문서를 ID별 병합. 조건부 undo는 이후 선택을 보존하며 두 plugin 파일 사이 transaction은 없음 |
 | `debug.log`·crash/hang 보고·`launch.log`·observer file sink | 로그 기록 | 각 기록 스레드 | append | `launch.log`는 두 번째 프로세스가 파일 잠금 안에서 쓴다 |
 

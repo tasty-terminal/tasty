@@ -1,0 +1,25 @@
+[package]
+name = "tasty-hub"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Tasty Hub client: lists themes, downloads them and keeps track of the installed ones"
+
+[dependencies]
+tasty-themes = { path = "../tasty-themes" }
+tasty-utils = { path = "../tasty-utils" }
+
+reqwest = { version = "=0.13.4", default-features = false, features = ["rustls"] }
+tokio = { version = "=1.54.1", features = ["rt", "time", "net"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+base64 = "0.22"
+thiserror = "2"
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

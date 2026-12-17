@@ -1,0 +1,37 @@
+#![forbid(unsafe_code)]
+
+//! Tasty Hub에서 테마를 찾아 받고, 받은 테마를 기록한다.
+//!
+//! - [`HubAddress`]: 설정에서 온 hub 주소. https이거나 이 컴퓨터의 http만 받는다.
+//! - [`Client`]: 목록과 파일을 읽는다. 호출은 응답이 올 때까지 막으므로 작업 스레드에서 부른다.
+//! - [`InstalledThemes`]: 테마 폴더에 파일을 두고 어느 항목의 어느 버전인지 기록한다.
+//!
+//! 받을 주소는 이 크레이트가 hub 주소로 만든다. 응답에 든 주소는 쓰지 않는다.
+
+mod address;
+mod client;
+mod installed;
+
+pub use address::{AddressError, HubAddress};
+pub use client::{Client, PAGE_SIZE, ThemeDownload, ThemePage, ThemeSummary};
+pub use installed::{InstalledTheme, InstalledThemes};
+
+/// 사용자에게 사유를 보일 수 있도록 나눈 실패.
+#[derive(Debug, thiserror::Error)]
+pub enum HubError {
+    /// 주소를 찾지 못했거나 연결·응답이 시간 안에 오지 않았다.
+    #[error("could not reach the hub: {0}")]
+    Unreachable(String),
+    /// hub가 오류나 읽을 수 없는 응답을 돌려줬다.
+    #[error("the hub gave an unusable answer: {0}")]
+    Server(String),
+    /// 받은 파일이 hub의 기록과 다르다.
+    #[error("the file does not match the hub's record")]
+    Mismatch,
+    /// 이 버전의 Tasty가 읽을 수 없는 테마다.
+    #[error("this version of Tasty cannot read the theme: {0}")]
+    Unreadable(String),
+    /// 파일을 저장하거나 지우지 못했다.
+    #[error("could not change the theme folder: {0}")]
+    Storage(#[from] std::io::Error),
+}

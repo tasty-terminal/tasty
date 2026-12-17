@@ -5708,6 +5708,7 @@ dependencies = [
  "tasty-hooks",
  "tasty-host-plugin",
  "tasty-html-script",
+ "tasty-hub",
  "tasty-i18n",
  "tasty-icons",
  "tasty-ipc",
@@ -6097,6 +6098,23 @@ version = "0.1.0"
 dependencies = [
  "sha2 0.10.9",
  "url",
+]
+
+[[package]]
+name = "tasty-hub"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tasty-themes",
+ "tasty-utils",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

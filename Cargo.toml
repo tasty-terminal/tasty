@@ -178,6 +178,7 @@ tasty-platform = { path = "crates/tasty-platform" }
 # headless에 winit을 포함하지 않도록 GUI 키 매칭은 선택 의존성으로 둔다.
 tasty-key-match = { path = "crates/tasty-key-match", optional = true }
 tasty-themes = { path = "crates/tasty-themes" }
+tasty-hub = { path = "crates/tasty-hub" }
 # headless에서는 egui 테마 변환을 사용하지 않는다.
 tasty-egui-theme = { path = "crates/tasty-egui-theme", optional = true }
 # egui 렌더링 기능은 아래 gui feature에서만 활성화한다.
