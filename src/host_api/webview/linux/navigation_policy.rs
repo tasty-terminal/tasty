@@ -8,14 +8,13 @@ pub(super) fn install(
     entry_source: &Option<EntryResponseSource>,
     http: Option<Rc<RefCell<std::sync::Arc<crate::app::http_session::HttpSession>>>>,
     remote: &RemoteBlock,
-    pending_navigations: &Rc<RefCell<Vec<PendingNavigation>>>,
+    on_attempt: impl Fn(PendingNavigation) + 'static,
     script_gate: &Rc<RefCell<Option<ScriptGate>>>,
     surface_id: u32,
 ) {
     {
         let entry = entry_source.clone();
         let remote = remote.clone();
-        let pending_nav = pending_navigations.clone();
         let gate = script_gate.clone();
         webview.connect_decide_policy(move |wv, decision, decision_type| {
             let uri = match decision_type {
@@ -80,7 +79,7 @@ pub(super) fn install(
                     .downcast_ref::<NavigationPolicyDecision>()
                     .and_then(|d| d.navigation_action())
                     .is_some_and(|a| a.is_user_gesture());
-                pending_nav.borrow_mut().push(PendingNavigation {
+                on_attempt(PendingNavigation {
                     url: uri.as_str().to_string(),
                     user_gesture,
                 });

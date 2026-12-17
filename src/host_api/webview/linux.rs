@@ -307,16 +307,6 @@ impl PlatformWebView {
         );
         let pending_navigations = Rc::new(RefCell::new(Vec::new()));
         let script_gate: Rc<RefCell<Option<ScriptGate>>> = Rc::new(RefCell::new(None));
-        navigation_policy::install(
-            &webview,
-            &entry_source,
-            http.as_ref().map(|document| document.session_slot()),
-            &remote,
-            &pending_navigations,
-            &script_gate,
-            surface_id,
-        );
-
         // 실패 후 Finished가 와도 Failed를 Done으로 덮지 않는다.
         let nav_state = Rc::new(Cell::new(NavState::Idle));
         let content_process_ended = Rc::new(Cell::new(false));
@@ -349,6 +339,27 @@ impl PlatformWebView {
                             flush(wake_display);
                         }
                     };
+        navigation_policy::install(
+            &webview,
+            &entry_source,
+            http.as_ref().map(|document| document.session_slot()),
+            &remote,
+            {
+                let queue = pending_navigations.clone();
+                move |attempt| {
+                    // 페이지 안에서만 일어난 클릭은 다음 창 입력까지 동기화가 없을 수 있다.
+                    // 첫 요청에서 한 번 깨우면 동기화가 대기 중인 요청을 모두 전달한다.
+                    let mut pending = queue.borrow_mut();
+                    pending.push(attempt);
+                    if pending.len() == 1 {
+                        wake();
+                    }
+                }
+            },
+            &script_gate,
+            surface_id,
+        );
+
         let page_feedback = super::copy_feedback::Feedback::default();
         copy_feedback::install_page_feedback(&webview, &page_feedback, wake);
         let edit_guard = edit::EditGuard::with_wake(wake);
