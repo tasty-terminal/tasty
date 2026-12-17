@@ -728,7 +728,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                     .setup_installs
                     .extend(setup.installed_ids().cloned());
                 ui_state.setup = None;
-                ui_state.draft = Some(*next);
+                let mut next = *next;
+                apply_wizard_theme(&settings.appearance.theme, &mut next.appearance);
+                ui_state.draft = Some(next);
                 let mut result = None;
                 commit_settings_save(settings, ui_state, &mut result);
                 return result;
@@ -1791,6 +1793,16 @@ fn commit_settings_save(
         *settings = draft.clone();
     }
     *result = Some(true);
+}
+
+/// 마법사는 테마 id만 정한다. 그 테마의 색을 설정에 넣는다. 테마를 바꾸지 않았으면 고친 색을 남긴다.
+fn apply_wizard_theme(previous: &str, appearance: &mut crate::settings::AppearanceSettings) {
+    if appearance.theme == previous {
+        reload_colors(appearance);
+    } else {
+        let theme = appearance.theme.clone();
+        tasty_themes::apply_theme(appearance, &theme);
+    }
 }
 
 impl SettingsUiState {

@@ -23,6 +23,10 @@
 
 - 설정의 Appearance › Theme과 첫 실행 마법사의 외관 단계에서 [Tasty Hub](https://hub.tasty.zilhak.org)의 테마를 찾아 설치·업데이트·제거한다. 버튼을 누르기 전에는 접속하지 않는다. `config.toml`의 `[hub] address`를 비우면 이 영역을 숨긴다. 받은 테마의 출처와 버전은 `themes/hub-installed.json`에 적는다. 자세한 동작은 [테마 문서](docs/features/themes/index.md#tasty-hub에서-받기)에 있다.
 
+### Fixed
+
+- 설정에서 다시 연 첫 실행 마법사로 테마를 바꾸면 재시작하지 않아도 색이 바로 바뀐다.
+
 ## [0.16.2] - 2026-12-16
 
 ### Added
