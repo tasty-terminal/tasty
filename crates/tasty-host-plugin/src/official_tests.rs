@@ -12,7 +12,7 @@ fn an_unknown_reserved_id_is_refused() {
 
 #[test]
 fn every_official_id_is_admitted() {
-    assert_eq!(OFFICIAL_PLUGIN_IDS.len(), 9);
+    assert_eq!(OFFICIAL_PLUGIN_IDS.len(), 11);
     for id in OFFICIAL_PLUGIN_IDS {
         assert_eq!(admit_plugin_id(id), Ok(()), "{id}");
     }
@@ -20,11 +20,13 @@ fn every_official_id_is_admitted() {
     assert!(OFFICIAL_PLUGIN_IDS.contains(&"com.tasty.agent-stream"));
 }
 
-/// pi 플러그인은 번들하지 않고 따로 받아 설치하는 공식 플러그인이다. id가 목록에 있어야 설치된다.
+/// 별도 설치하는 에이전트도 예약 ID 검사를 통과해야 한다.
 #[test]
-fn the_pi_plugin_id_is_official_and_admitted() {
-    assert!(OFFICIAL_PLUGIN_IDS.contains(&"com.tasty.pi"));
-    assert_eq!(admit_plugin_id("com.tasty.pi"), Ok(()));
+fn separately_installed_agent_ids_are_official() {
+    for id in ["com.tasty.omp", "com.tasty.opencode", "com.tasty.pi"] {
+        assert!(OFFICIAL_PLUGIN_IDS.contains(&id));
+        assert_eq!(admit_plugin_id(id), Ok(()));
+    }
 }
 
 /// 지운 시범 플러그인의 id는 공식 목록에 없어 예약 id로 거부된다. 남은 설치 폴더는 확인 필요 탭으로 간다.

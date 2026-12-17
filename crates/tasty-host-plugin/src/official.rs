@@ -19,6 +19,8 @@ pub const OFFICIAL_PLUGIN_IDS: &[&str] = &[
     "com.tasty.html",
     "com.tasty.image",
     "com.tasty.markdown",
+    "com.tasty.omp",
+    "com.tasty.opencode",
     "com.tasty.pi",
 ];
 
