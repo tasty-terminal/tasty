@@ -16,7 +16,7 @@ use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, Input, OverrideCell, SearchableSelect,
     SearchableSelectLabels, SearchableSelectOption, SearchableSelectResponse, SettingsRow,
-    hub_themes_rule, override_row, override_row_with_error, settings_label_column, vspace,
+    override_row, override_row_with_error, settings_label_column, vspace,
 };
 
 /// plugin ID와 page ID를 함께 비교해 다른 plugin의 같은 이름 페이지와 구분한다.
@@ -126,14 +126,7 @@ fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option
     );
 
     if let Some(hub) = hub {
-        let gap = th.spacing_md + th.spacing_xs;
-        vspace(ui, gap);
-        hub_themes_rule(ui, &th);
-        vspace(ui, gap);
-        let heading = egui::RichText::new(t("hub.themes.title"))
-            .strong()
-            .color(th.text_primary());
-        hub.show(ui, &th, heading, &settings.appearance.theme);
+        hub.show_in_settings(ui, &th, &settings.appearance.theme);
     }
 }
 
@@ -192,10 +185,8 @@ fn draw_theme_swatch(
     );
     let seg_w = stripe_rect.width() / swatch.len() as f32;
     for (i, color) in swatch.iter().enumerate() {
-        let seg = egui::Rect::from_min_size(
-            egui::pos2(stripe_rect.min.x + seg_w * i as f32, stripe_rect.min.y),
-            egui::vec2(seg_w, stripe_h),
-        );
+        let left_top = stripe_rect.min + egui::vec2(seg_w * i as f32, 0.0);
+        let seg = egui::Rect::from_min_size(left_top, egui::vec2(seg_w, stripe_h));
         painter.rect_filled(seg, 0.0, color.to_egui());
     }
 
@@ -208,42 +199,38 @@ fn draw_theme_swatch(
     );
     job.wrap = egui::text::TextWrapping::truncate_at_width(stripe_rect.width());
     let galley = painter.layout_job(job);
-    painter.galley(
-        egui::pos2(rect.min.x + pad, stripe_rect.max.y + gap),
-        galley,
-        ink,
-    );
+    let label_at = stripe_rect.left_bottom() + egui::vec2(0.0, gap);
+    painter.galley(label_at, galley, ink);
 
     // 보더 — 활성: accent 보더 + 1px inner ring. 비활성: border-default(hover 시 강조).
-    if is_current {
-        painter.rect_stroke(
-            rect,
-            corner,
-            egui::Stroke::new(th.border_width.value(), th.accent_primary().to_egui()),
-            egui::StrokeKind::Inside,
-        );
-        let inner = rect.shrink(th.spacing_xs.value() / 2.0);
-        painter.rect_stroke(
-            inner,
-            (corner - 1.0).max(0.0),
-            egui::Stroke::new(th.border_width.value(), th.accent_primary().to_egui()),
-            egui::StrokeKind::Inside,
-        );
+    let border = if is_current {
+        th.accent_primary()
+    } else if resp.hovered() {
+        th.border_strong()
     } else {
-        let border = if resp.hovered() {
-            th.border_strong().to_egui()
-        } else {
-            th.border_default().to_egui()
-        };
-        painter.rect_stroke(
-            rect,
-            corner,
-            egui::Stroke::new(th.border_width.value(), border),
-            egui::StrokeKind::Inside,
-        );
+        th.border_default()
+    };
+    let stroke = egui::Stroke::new(th.border_width.value(), border.to_egui());
+    painter.rect_stroke(rect, corner, stroke, egui::StrokeKind::Inside);
+    if is_current {
+        let inner = rect.shrink(th.spacing_xs.value() / 2.0);
+        let corner = (corner - 1.0).max(0.0);
+        painter.rect_stroke(inner, corner, stroke, egui::StrokeKind::Inside);
     }
 
     resp.clicked()
+}
+
+/// 구역의 제목과 그 아래 설명.
+fn section_intro(ui: &mut egui::Ui, th: &Theme, heading: &str, hint: &str) {
+    ui.label(
+        egui::RichText::new(heading)
+            .strong()
+            .color(th.text_primary()),
+    );
+    vspace(ui, th.spacing_xs);
+    ui.label(egui::RichText::new(hint).small().color(th.text_muted()));
+    vspace(ui, th.spacing_sm);
 }
 
 /// Convert FontSettings → EffectiveFont (used for default-font preview).
@@ -268,18 +255,12 @@ fn draw_appearance_general(
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
 
-    ui.label(
-        egui::RichText::new(t("settings.appearance.font.default_heading"))
-            .strong()
-            .color(th.text_primary()),
+    section_intro(
+        ui,
+        &th,
+        t("settings.appearance.font.default_heading"),
+        t("settings.appearance.font.default_hint"),
     );
-    vspace(ui, th.spacing_xs);
-    ui.label(
-        egui::RichText::new(t("settings.appearance.font.default_hint"))
-            .small()
-            .color(th.text_muted()),
-    );
-    vspace(ui, th.spacing_sm);
 
     // 글꼴 격자와 아래 합자·배경 투명도 행이 한 서브탭의 라벨 열을 같이 쓴다.
     let ligatures = SettingsRow::new(t("settings.appearance.ligatures_label"));
@@ -347,18 +328,12 @@ fn draw_appearance_tasty(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
 
-    ui.label(
-        egui::RichText::new(t("settings.appearance.tasty.heading"))
-            .strong()
-            .color(th.text_primary()),
+    section_intro(
+        ui,
+        &th,
+        t("settings.appearance.tasty.heading"),
+        t("settings.appearance.tasty.hint"),
     );
-    vspace(ui, th.spacing_xs);
-    ui.label(
-        egui::RichText::new(t("settings.appearance.tasty.hint"))
-            .small()
-            .color(th.text_muted()),
-    );
-    vspace(ui, th.spacing_sm);
 
     // ── Accent → theme_overrides.blue ──
     draw_tasty_color_row(
@@ -721,18 +696,12 @@ fn surface_bg_base(base: &ThemeColors, field: SurfaceBgField) -> HexColor {
 fn draw_terminal_surface_colors(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
-    ui.label(
-        egui::RichText::new(t("settings.appearance.terminal.surface_heading"))
-            .strong()
-            .color(th.text_primary()),
+    section_intro(
+        ui,
+        &th,
+        t("settings.appearance.terminal.surface_heading"),
+        t("settings.appearance.terminal.surface_hint"),
     );
-    vspace(ui, th.spacing_xs);
-    ui.label(
-        egui::RichText::new(t("settings.appearance.terminal.surface_hint"))
-            .small()
-            .color(th.text_muted()),
-    );
-    vspace(ui, th.spacing_sm);
     draw_surface_bg_row(
         ui,
         &th,
@@ -832,18 +801,12 @@ fn draw_surface_font_section(
 ) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_xs);
-    ui.label(
-        egui::RichText::new(t("settings.appearance.font.override_heading"))
-            .strong()
-            .color(th.text_primary()),
+    section_intro(
+        ui,
+        &th,
+        t("settings.appearance.font.override_heading"),
+        t("settings.appearance.font.override_hint"),
     );
-    vspace(ui, th.spacing_xs);
-    ui.label(
-        egui::RichText::new(t("settings.appearance.font.override_hint"))
-            .small()
-            .color(th.text_muted()),
-    );
-    vspace(ui, th.spacing_sm);
 
     // 미리보기는 창 폭과 관계없이 격자 아래에 둔다 — 옆 열이 없으니 좁은 폭에서도 겹치지 않는다.
     let default_font = settings.appearance.default_font.clone();

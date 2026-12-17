@@ -10,7 +10,7 @@ mod tab_focus;
 mod tabs;
 
 pub(crate) use crate::view::file_chooser;
-use crate::view::hub_themes::{Finished, HubThemes, reload_colors};
+use crate::view::hub_themes::{HubThemes, apply_wizard_theme};
 pub(crate) use tabs::{BarBadges, BudgetFacts, SessionAverage, install_monitor_probe};
 
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
@@ -1795,16 +1795,6 @@ fn commit_settings_save(
     *result = Some(true);
 }
 
-/// 마법사는 테마 id만 정한다. 그 테마의 색을 설정에 넣는다. 테마를 바꾸지 않았으면 고친 색을 남긴다.
-fn apply_wizard_theme(previous: &str, appearance: &mut crate::settings::AppearanceSettings) {
-    if appearance.theme == previous {
-        reload_colors(appearance);
-    } else {
-        let theme = appearance.theme.clone();
-        tasty_themes::apply_theme(appearance, &theme);
-    }
-}
-
 impl SettingsUiState {
     pub(crate) fn take_execution_edits(
         &mut self,
@@ -1855,10 +1845,8 @@ fn draw_active_content(
     file_handler: &FileHandlerRegistry,
 ) {
     // 다른 섹션을 보는 동안 끝난 설치도 거둔다.
-    if let Some(Finished::Installed(theme)) = ui_state.hub_themes.as_mut().and_then(HubThemes::poll)
-        && theme == draft.appearance.theme
-    {
-        reload_colors(&mut draft.appearance);
+    if let Some(hub) = &mut ui_state.hub_themes {
+        hub.poll_for_settings(&mut draft.appearance);
     }
     match ui_state.active_tab {
         SettingsTab::General => match ui_state.general_sub_tab {

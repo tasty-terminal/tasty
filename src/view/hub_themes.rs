@@ -12,7 +12,7 @@ use tasty_i18n::{t, t_fmt};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     HubThemeFailure, HubThemeRow, HubThemesAction, HubThemesContent, HubThemesLabels,
-    HubThemesView, hub_themes,
+    HubThemesView, hub_themes, hub_themes_rule, vspace,
 };
 
 type Installed = BTreeMap<String, InstalledTheme>;
@@ -120,6 +120,27 @@ impl HubThemes {
                 HubThemesAction::Remove(item) => self.change(&item, Change::Remove, &ctx),
             }
             ctx.request_repaint();
+        }
+    }
+
+    /// 설정 창의 Theme 화면 아래에 구분선과 함께 그린다.
+    pub(crate) fn show_in_settings(&mut self, ui: &mut egui::Ui, theme: &Theme, selected: &str) {
+        let gap = theme.spacing_md + theme.spacing_xs;
+        vspace(ui, gap);
+        hub_themes_rule(ui, theme);
+        vspace(ui, gap);
+        let heading = egui::RichText::new(t("hub.themes.title"))
+            .strong()
+            .color(theme.text_primary());
+        self.show(ui, theme, heading, selected);
+    }
+
+    /// 끝난 작업을 거둔다. 초안이 쓰는 테마의 파일이 바뀌었으면 새 색을 초안에 넣는다.
+    pub(crate) fn poll_for_settings(&mut self, draft: &mut tasty_settings::AppearanceSettings) {
+        if let Some(Finished::Installed(theme)) = self.poll()
+            && theme == draft.theme
+        {
+            reload_colors(draft);
         }
     }
 
@@ -345,12 +366,25 @@ fn labels() -> HubThemesLabels<'static> {
 }
 
 /// 테마의 파일이 바뀐 뒤 그 색을 설정에 다시 넣는다. 같은 테마이므로 사용자가 고친 색은 남긴다.
-pub(crate) fn reload_colors(appearance: &mut tasty_settings::AppearanceSettings) {
+fn reload_colors(appearance: &mut tasty_settings::AppearanceSettings) {
     let overrides = appearance.theme_overrides.clone();
     let theme = appearance.theme.clone();
     tasty_themes::apply_theme(appearance, &theme);
     if appearance.theme == theme {
         appearance.theme_overrides = overrides;
+    }
+}
+
+/// 마법사는 테마 id만 정한다. 그 테마의 색을 설정에 넣는다. 테마를 바꾸지 않았으면 고친 색을 남긴다.
+pub(crate) fn apply_wizard_theme(
+    previous: &str,
+    appearance: &mut tasty_settings::AppearanceSettings,
+) {
+    if appearance.theme == previous {
+        reload_colors(appearance);
+    } else {
+        let theme = appearance.theme.clone();
+        tasty_themes::apply_theme(appearance, &theme);
     }
 }
 
