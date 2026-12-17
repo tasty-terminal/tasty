@@ -1,6 +1,5 @@
 //! `com.tasty.` id 이름 공간은 Tasty 공식 플러그인 전용이다.
-//! 공식 id 목록은 번들 목록([`crate::builtin`]의 `BUILTINS`)과 따로 두며 번들 목록보다 크다.
-//! 번들하지 않고 내려받아 설치하는 공식 플러그인(`com.tasty.pi`)도 이 목록으로 판정한다.
+//! 공식 id 등록과 번들 대상은 별도로 관리한다. 배포 시에는 잠금 파일의 bundle 값도 확인한다.
 //! 이 판정은 id만 본다. 내용이 공식인지는 서명·신뢰 판정([`crate::trust_verdict`])이 정한다.
 //! 규칙: `docs/principles/plugins.md`의 "인증과 설치 경고" 절.
 

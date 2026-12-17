@@ -1,11 +1,11 @@
 manifest_version = 1
 id = "com.tasty.codex"
 name = "Codex"
-version = "0.3.85"
+version = "0.3.90"
 description = "Codex CLI integration for Tasty"
 api_version = "1"
 lang_dir = "lang"
-min_tasty_version = "0.16.2"
+min_tasty_version = "0.16.3"
 
 [entry]
 type = "process"
@@ -373,5 +373,5 @@ flags = [
 
 [[contributes.tool]]
 id = "accounts"
-label_i18n_key = "picker.title"
+label_i18n_key = "codex.accounts.menu_label"
 action = { kind = "open_popup", popup_id = "com.tasty.codex/accounts" }

@@ -223,7 +223,7 @@ impl Drop for EnvVarGuard {
 
 /// 상속 환경변수 제거(`tasty_utils::process::is_stripped_inherited_env`) 시험이 공유하는 키 목록.
 /// 터미널 셸·surface 훅·전역 훅·hook_handler·작업 자식 경로의 시험이 같은 목록을 쓴다.
-/// 제품 세션 변수의 목록은 번들 Claude·Codex 매니페스트가 정본이며, 시험은
+/// 제품 세션 변수의 목록은 번들 Claude·Codex·Pi 매니페스트가 정본이며, 시험은
 /// [`install_bundled_plugin_rules`] 로 그 선언을 설치·활성 상태처럼 공용 표에 올린다.
 /// 출하 크레이트 밖에 두어 목록을 고쳐도 번들 플러그인의 배포 내용이 바뀌지 않는다.
 pub mod strip_env_keys {
@@ -252,6 +252,12 @@ pub mod strip_env_keys {
         "CLAUDE_CODE_INVOKED_SKILLS",
         "CLAUDE_CODE_BRIDGE_SESSION_ID",
         "CODEX_THREAD_ID",
+        "PI_SESSION_ID",
+        "PI_SESSION_FILE",
+        "PI_PROVIDER",
+        "PI_MODEL",
+        "PI_REASONING_LEVEL",
+        "PI_CODING_AGENT",
         "CLAUDE_PLUGIN_OPTION_API_KEY",
         "CMUX_SOCKET_PATH",
         "AI_AGENT",
@@ -272,6 +278,7 @@ pub mod strip_env_keys {
         "ANTHROPIC_API_KEY",
         "MY_CLAUDECODE",
         "CODEX_HOME",
+        "PI_CODING_AGENT_DIR",
     ];
 
     /// `AI_AGENT` 에 Claude Code 2.1.291 이 Bash 자식에 넣는 형태의 값을 준다.
@@ -295,9 +302,9 @@ pub mod strip_env_keys {
             .collect()
     }
 
-    /// 번들 Claude·Codex 매니페스트의 제거 선언. 키는 매니페스트 id 다.
+    /// 번들 Claude·Codex·Pi 매니페스트의 제거 선언. 키는 매니페스트 id 다.
     pub fn bundled_plugin_rules() -> BTreeMap<String, InheritedEnvRules> {
-        ["com.tasty.claude", "com.tasty.codex"]
+        ["com.tasty.claude", "com.tasty.codex", "com.tasty.pi"]
             .into_iter()
             .map(|id| {
                 let m = tasty_plugin_manifest::Manifest::load(&crate::official_plugin_dir(id))
@@ -307,7 +314,7 @@ pub mod strip_env_keys {
             .collect()
     }
 
-    /// 번들 두 플러그인이 설치·활성인 상태처럼 공용 표에 선언을 올린다. 같은 시험 바이너리의
+    /// 번들 에이전트 플러그인이 설치·활성인 상태처럼 공용 표에 선언을 올린다. 같은 시험 바이너리의
     /// 다른 시험에도 보이므로, 번들 키가 남는지 보는 시험은 이 표 대신 [`bundled_plugin_rules`] 의
     /// 규칙으로 직접 판정한다.
     pub fn install_bundled_plugin_rules() {
@@ -362,21 +369,20 @@ pub mod strip_env_keys {
         #[test]
         fn each_product_key_belongs_to_its_own_plugin_only() {
             let rules = bundled_plugin_rules();
-            let claude = &rules["com.tasty.claude"];
-            let codex = &rules["com.tasty.codex"];
             for key in STRIPPED.iter().filter(|k| **k != "CMUX_SOCKET_PATH") {
                 let v = OsStr::new(super::value_for(key));
-                let by_codex = codex.matches(key, v);
-                let by_claude = claude.matches(key, v);
-                assert!(
-                    by_claude ^ by_codex,
-                    "{key}: claude={by_claude} codex={by_codex}"
-                );
-                assert_eq!(by_codex, *key == "CODEX_THREAD_ID", "{key}");
+                let expected = match *key {
+                    "CODEX_THREAD_ID" => "com.tasty.codex",
+                    k if k.starts_with("PI_") => "com.tasty.pi",
+                    _ => "com.tasty.claude",
+                };
+                for (id, rule) in &rules {
+                    assert_eq!(rule.matches(key, v), id == expected, "{key}: {id}");
+                }
             }
             for key in KEPT {
                 let v = OsStr::new(super::value_for(key));
-                assert!(!claude.matches(key, v) && !codex.matches(key, v), "{key}");
+                assert!(rules.values().all(|rule| !rule.matches(key, v)), "{key}");
             }
         }
     }

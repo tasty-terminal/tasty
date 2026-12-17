@@ -28,6 +28,13 @@ pub(crate) const BUILTINS: &[BuiltinSpec] = &[
         id: "com.tasty.claude",
     },
     BuiltinSpec {
+        id: "com.tasty.omp",
+    },
+    BuiltinSpec {
+        id: "com.tasty.opencode",
+    },
+    BuiltinSpec { id: "com.tasty.pi" },
+    BuiltinSpec {
         id: "com.tasty.image",
     },
     BuiltinSpec {

@@ -20,11 +20,12 @@ fn every_official_id_is_admitted() {
     assert!(OFFICIAL_PLUGIN_IDS.contains(&"com.tasty.agent-stream"));
 }
 
-/// 별도 설치하는 에이전트도 예약 ID 검사를 통과해야 한다.
+/// 동봉한 에이전트는 공식 ID와 내장 목록에 모두 등록한다.
 #[test]
-fn separately_installed_agent_ids_are_official() {
+fn bundled_agent_ids_are_official_and_builtin() {
     for id in ["com.tasty.omp", "com.tasty.opencode", "com.tasty.pi"] {
         assert!(OFFICIAL_PLUGIN_IDS.contains(&id));
+        assert!(crate::builtin::is_builtin_plugin(id));
         assert_eq!(admit_plugin_id(id), Ok(()));
     }
 }
@@ -72,7 +73,7 @@ fn repository_plugin_manifests_are_official() {
         let manifest = tasty_plugin_manifest::Manifest::load(dir).expect("manifest");
         assert_eq!(admit_plugin_id(&manifest.id), Ok(()), "{}", dir.display());
     }
-    assert_eq!(dirs.len(), 9, "bundled plugin manifests: {dirs:?}");
+    assert_eq!(dirs.len(), 11, "bundled plugin manifests: {dirs:?}");
 }
 
 #[test]

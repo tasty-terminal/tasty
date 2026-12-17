@@ -22,6 +22,7 @@ pub fn read(rel: &str) -> String {
 fn ids_in(block: &str) -> BTreeSet<String> {
     block
         .lines()
+        .flat_map(|line| line.split('{'))
         .filter_map(|line| field(line.trim(), "id:"))
         .collect()
 }
@@ -132,4 +133,26 @@ pub fn catalog_ids() -> BTreeSet<String> {
                 .find(|t| t.starts_with(ID_PREFIX))
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_inline_and_multiline_builtin_specs_after_rustfmt() {
+        let src = r#"
+const BUILTINS: &[BuiltinSpec] = &[
+    BuiltinSpec { id: "short" },
+    // BuiltinSpec { id: "removed" },
+    BuiltinSpec {
+        id: "long",
+    },
+];
+"#;
+        assert_eq!(
+            builtin_tables_in(src),
+            vec![BTreeSet::from(["short".to_owned(), "long".to_owned()])]
+        );
+    }
 }
