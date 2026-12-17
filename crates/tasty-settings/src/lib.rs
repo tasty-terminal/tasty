@@ -17,6 +17,7 @@ pub mod terminal_input;
 mod types;
 
 pub mod general;
+mod hub;
 pub mod testing;
 pub mod webhook_port_file;
 
@@ -42,6 +43,8 @@ pub use bars::{
     ContentLength, LengthChoice, PlaceRefusal, add_refusal, fixed_start, move_refusal, no_content,
     start_length,
 };
+pub use hub::{DEFAULT_HUB_ADDRESS, HubSettings};
+
 pub use general::{
     DEFAULT_WHEEL_LINE_SCROLL, GeneralSettings, IntegratedShell, LinkModifier,
     ShellIntegrationStatus,
@@ -111,6 +114,8 @@ pub struct Settings {
     pub bars: BarsSettings,
     /// 웹훅 리스너의 외부 수신 허용. `#[serde(default)]`로 누락 시 loopback만 받는다.
     pub webhook: WebhookSettings,
+    /// 테마를 받아 오는 Tasty Hub. 누락 시 공식 주소다.
+    pub hub: HubSettings,
     /// 작업 파이프라인의 report 상한. 누락 시 기본값이다.
     pub task_pipeline: TaskPipelineSettings,
     /// agent 협업 설정(장비 예산). 누락 시 예산 없음(제한 없음)이다.
