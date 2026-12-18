@@ -8,21 +8,17 @@ Claude의 훅 설치는 [완료 알림 mod](https://github.com/tasty-terminal/ta
 
 claude·codex 는 attach 로 연결한 원격 워크스페이스에도 자식을 만들고 관리한다. 두 plugin 이 같은 방식을 쓰므로 [원격 attach 자식](remote-attach-children.md)에 함께 적는다. 자식 쪽 Tasty 에 설치한 기존 훅이 그대로 완료를 보고한다.
 
-## 별도 설치
-
-[pi](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/pi/index.md)는 CLI와 IPC로 에이전트를 실행하고 관리하는 공식 플러그인이다. `com.tasty.pi`는 배포 패키지와 자동 설치 목록에 들어 있지 않다. [공식 플러그인 릴리즈](https://github.com/tasty-terminal/tasty-official-plugins/releases)에서 운영체제와 CPU에 맞는 파일을 받아 압축을 풀고, [플러그인 관리](../features/plugin-system/index.md)에서 해당 폴더를 설치한다.
-
 ## 카탈로그 (`BUILTINS`)
 
 | 플러그인 (id) | 무엇 | 주요 기여 |
 |---------------|------|-----------|
 | [markdown](../surfaces/markdown/index.md) — `com.tasty.markdown` | 마크다운 뷰어 | surface_kind(webview) · 파일 핸들러 · cli · settings_page |
 | [image](../surfaces/image/index.md) — `com.tasty.image` | 이미지 뷰어 / 그림판 | surface_kind(egui-mesh) · 파일 핸들러 · cli |
-| [html](../surfaces/html/index.md) — `com.tasty.html` | HTML 뷰어 | surface_kind(webview) · 파일 핸들러 · cli |
+| [html](../surfaces/html/index.md) — `com.tasty.html` | HTML 뷰어 | surface_kind(webview) · 파일 핸들러 · cli · settings_page |
 | [clipboard-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/clipboard-viewer/index.md) — `com.tasty.clipboard-viewer` | 클립보드 뷰어(현재 내용) | 도구 메뉴 · popup |
 | [git-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/git-viewer/index.md) — `com.tasty.git-viewer` | git status/log/diff 뷰어 | 도구 메뉴 · popup |
-| [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md) — `com.tasty.claude` | Claude Code CLI 통합 · spawn 전용 모델·effort 선택과 같은 세션 복원 · Shift+Enter 입력 기본값 | cli · ipc · 멀티에이전트 |
-| [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md) — `com.tasty.codex` | Codex CLI 통합 | cli · ipc · 멀티에이전트 · 부모 대화 자동 반환 · 호출자 실행 경로 보존 · 일반 명령·선택기 실행의 터미널별 세션 복원 · 부팅 IPC 준비 대기 · 큰 Codex 응답의 원문 중계 · spawn 자식별 model/effort 지정 |
+| [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md) — `com.tasty.claude` | Claude Code CLI 통합 · spawn 전용 모델·effort 선택과 같은 세션 복원 · Shift+Enter 입력 기본값 | cli · ipc · 멀티에이전트 · 도구 메뉴 · popup · banner · settings_page |
+| [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md) — `com.tasty.codex` | Codex CLI 통합 | cli · ipc · 멀티에이전트 · 도구 메뉴 · popup · settings_page · 부모 대화 자동 반환 · 호출자 실행 경로 보존 · 일반 명령·선택기 실행의 터미널별 세션 복원 · 부팅 IPC 준비 대기 · 큰 Codex 응답의 원문 중계 · spawn 자식별 model/effort 지정 |
 | [omp](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/omp/index.md) — `com.tasty.omp` | Oh My Pi 통합 | cli · ipc · 멀티에이전트 |
 | [opencode](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/opencode/index.md) — `com.tasty.opencode` | OpenCode 통합 | cli · ipc · 멀티에이전트 |
 | [pi](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/pi/index.md) — `com.tasty.pi` | pi 코딩 에이전트 통합 | cli · ipc · 멀티에이전트 |

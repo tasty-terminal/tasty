@@ -122,9 +122,9 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 | (d) | `epaint_version` | `Cargo.lock`의 epaint |
 | (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 사본 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`). 릴리스 검사만 본다 |
 
-(e)축의 사정: 계약 행은 `Cargo.lock`의 epaint 포크 출처 하나를 그 포크 epaint 소스의 사본 트리 id에 잇는다([의존성 이슈](dep-issues.md)). 지금 잠금 릴리스는 이 저장소에 있던 epaint 사본(트리 `37251c43…`)으로 빌드됐다. 행이 포크와 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_contract_row`가 develop에서 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 표지를 되돌린 뒤 행의 목록과 비교하고 빌드 입력까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
+(e)축의 사정: 계약 행은 `Cargo.lock`의 epaint 포크 출처 하나를 그 포크 epaint 소스의 사본 트리 id에 잇는다([의존성 이슈](dep-issues.md)). 행이 포크와 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_contract_row`가 develop에서 본다. 그 시험은 포크 커밋의 epaint 소스를 Git 객체로 읽어 표지를 되돌린 뒤 행의 목록과 비교하고 빌드 입력까지 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
 
-포크 rev를 올린 커밋부터 그 rev로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`(그 릴리스가 빌드에 쓴 트리)와 행의 트리가 다르다. 그 구간에도 develop이 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다. 지금 행의 트리는 `06bada4c…`이고 잠금의 트리는 `37251c43…`이라, 잠금을 행의 포크 rev로 빌드한 릴리스로 올리기 전까지 릴리스 검사는 (e)축에서 실패한다.
+포크 rev를 올린 커밋부터 그 rev로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`(그 릴리스가 빌드에 쓴 트리)와 행의 트리가 다르다. 그 구간에도 develop이 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다. 지금은 행과 잠금의 트리가 모두 `06bada4c…`다.
 
 릴리스 검사: `bash scripts/release-epaint-check.sh`. 먼저 `cargo fetch --locked`로 포크 Git 객체를 준비하고(실패하면 그 사유로 끝난다), `official_plugins_lock`의 ignored 시험 `the_release_fork_and_lock_match_the_contract_row`를 그 이름으로 골라 돌리고, 그 시험이 정확히 한 번 통과해야 성공한다. 시험은 행과 포크 소스를 다시 대조하고 잠금의 `epaint_patch_tree`가 행의 트리인지 본다. 도는 곳:
 
@@ -197,7 +197,7 @@ bash scripts/sync-official-plugin-fixtures.sh --check [--shared-cache] # 받은 
 
 ## 첫 실행 마법사의 설치 요청
 
-마법사 6단계 모델은 작업 종류와 요청 경로, 플러그인 ID별 버전을 한 요청에 담는다. 인증 창용 요약은 바이트 한도 안에서 항목 단위로 줄인다. 설치 포트에는 전체 ID와 버전을 전달한다. 취소 후 재시도하면 선택이 같아도 이전 요청의 응답을 무시한다. 이 연결은 프로세스 안에서만 유효하다. 현재 시험 대역으로 검증하며 OS 인증 창과 실제 묶음 설치 연결은 남아 있다.
+마법사 6단계 모델은 작업 종류와 요청 경로, 플러그인 ID별 버전을 한 요청에 담는다. 인증 창용 요약은 바이트 한도 안에서 항목 단위로 줄인다. 설치 포트에는 전체 ID와 버전을 전달한다. 취소 후 재시도하면 선택이 같아도 이전 요청의 응답을 무시한다. 이 연결은 프로세스 안에서만 유효하다. `src/app/first_run/bundle.rs`의 `Bundle`이 동봉 폴더에서 아직 설치되지 않은 공식 플러그인을 찾고, OS 승인을 받은 뒤에만 파일과 승인 기록을 저장한다.
 
 ## 서명
 
@@ -288,7 +288,7 @@ dist 스크립트는 플러그인을 빌드하지 않는다. 서명 키를 준�
 - MSI의 루트 인벤토리 검사는 `bin\plugins\` 밖의 `THIRD_PARTY_LICENSES.md`만 센다. PE 검사의 실행 파일 수는 본체 하나와 스테이징 폴더의 `<id>` 폴더 수다.
 - 플러그인 레포가 새 릴리스에서 파일을 더하거나 빼도 패키징 설정은 고치지 않는다. 잠금 파일만 갱신한다([잠금 파일 갱신](#잠금-파일-갱신)).
 
-새 공식 플러그인을 번들에 넣을 때 tasty에서 고칠 곳은 잠금 파일(`generate`), `builtin.rs::BUILTINS`(windows·non-windows 두 벌), [공식 id 목록](#공식-id-목록)이다.
+새 공식 플러그인을 번들에 넣을 때 tasty에서 고칠 곳은 잠금 파일(`generate`), `builtin.rs::BUILTINS`, [공식 id 목록](#공식-id-목록)이다.
 
 비-staging(번들 산출물 아님): `~/.tasty/known-plugins.toml`(사용자 trust DB, 런타임 생성) · `.pub` sidecar(번들 plugin 은 없음 — 공개키는 호스트 바이너리 embed. 커스텀 plugin 은 위 서명 표).
 

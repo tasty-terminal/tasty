@@ -22,6 +22,7 @@ GUI에서 플러그인을 끄거나 제거하거나 연결이 끊기면 해당 �
 배포 빌드에서는 부팅할 때 플러그인을 자동으로 복사하거나 교체하지 않는다. 새로 설치할 때는 파일을 임시 폴더에 준비한다. 매니페스트 서명을 검사하고, 인증되지 않은 패키지는 설치자가 위험을 확인한 경우에만 OS 승인을 요청한다. GUI는 설치·업데이트·제거 요청을 작업 스레드에서 처리한다. 설치와 업데이트가 끝나면 플러그인별로 승인 기록을 저장한다.
 
 - Linux GUI는 Tasty의 프로세스 ID와 시작 시각, 사용자 ID를 지정해 `pkcheck`로 polkit 승인을 요청한다. 대기 중에 호스트가 종료되면 Linux가 이 자식 프로세스에 SIGTERM을 보낸다. 인증 에이전트가 연결을 끊거나 요청이 실패하면 파일과 승인 기록을 저장하지 않는다.
+- macOS GUI는 Authorization Services로 관리자 승인을, Windows는 GUI와 CLI 모두 UAC 승인을 요청한다. Linux·macOS CLI는 자기 터미널에서 `sudo`로 승인을 요청하며 대화형 터미널이 필요하다. 어느 방식도 플러그인 파일을 관리자 권한으로 쓰지 않는다.
 - 설치할 때는 승인 전후에 상대 경로, 크기, SHA-256을 대조하고 설치본을 다시 확인한다. 승인하지 않았거나 파일이 바뀌었으면 기록을 만들지 않는다.
 - 번들 업데이트는 변경 후보를 한 요청에 묶는다. GUI에서는 대상과 제외 사유를 검토한 뒤 시스템 승인으로 넘어간다. Tasty 내부에서 확인 버튼을 눌러야 한다. 창을 닫거나 120초 안에 확인하지 않으면 취소한다. 후보가 모두 제외된 경우 오류가 있는 항목은 CLI 종료 코드에도 반영한다. 승인 전에는 기존 프로세스를 종료하거나 제거 표시를 지우지 않는다. 변경이 없는 항목에는 새 기록을 만들지 않는다.
 - 제거할 때는 승인 후에 비활성화, 프로세스 종료, 설치 폴더와 승인 기록 삭제를 진행한다. GUI는 프로세스 종료 후 삭제 직전에 승인한 파일 목록과 내용을 다시 대조한다. 그 사이 파일이 바뀌거나 다른 작업이 쓰기 잠금을 보유하면 플러그인은 비활성 상태로 남고 폴더와 승인 기록은 보존된다. 단순히 끄거나 켤 때는 승인을 요청하지 않는다.
@@ -68,7 +69,7 @@ Codex의 설정 파일은 훅을 기록할 프로필을 정한다. **codex 명�
 
 ### CLI (`tasty plugin …`)
 
-`list` / `show <id>` / `install <path>` / `remove <id>` / `enable <id>` / `disable <id>` 등. CLI install 은 설치한 뒤 비활성 표시가 없으면 바로 켜고 시작한다.
+`list` / `show <id>` / `install <path>` / `remove <id>` / `enable <id>` / `disable <id>` / `upgrade-builtins` / `logs <id>` / `doctor <id>` 등. CLI install 은 설치한 뒤 비활성 표시가 없으면 바로 켜고 시작한다.
 
 설치(GUI Add 탭·`plugin.install`)는 설치본을 확정하기 전에 신뢰 판정을 한다. 키로 출처를 확인하지 못한 미인증 플러그인은 호출자가 명시적으로 고른 경우에만 설치한다. 판정에서 거부되면 플러그인 폴더·명령·번역·신뢰 DB를 하나도 쓰지 않고, 실패 응답에 실제 원인(서명 없음·모르는 키·공개 키 파일 없음·공개 키 불일치·검증 오류)을 담는다. 미인증이라 거부한 `plugin.install` 오류(`-32000`)는 `data`에 `{"unverified": "<원인>", "plugin_id": "<id>"}`를 싣는다. 원인 이름은 `unknown-key` · `missing-pubkey` · `unsigned`다. 매니페스트 서명이 맞지 않으면 이전 미인증 선택과 `--allow-unverified`를 적용하지 않고 거절한다. 복사한 뒤 패키지 목록에 들어가지 않으면 복사한 폴더와 이번 시도가 바꾼 신뢰 DB 항목을 되돌리고, 그 거부 사유로 실패한다. 같은 ID에 이미 있던 신뢰 기록·비활성 표시와 다른 플러그인의 기록은 그대로 남는다. 그래서 비활성 표시가 있어도 등록되지 않은 설치를 성공으로 알리지 않고, 신뢰 판정에서 거부된 뒤 고친 플러그인을 다시 설치하면 `already installed`로 막히지 않는다. 되돌림 범위는 신뢰 판정·등록 거부까지다. 등록한 뒤 활성화(`enable after install failed`)가 실패하면 설치 폴더는 남고 오류만 돌려준다. 공개 키를 신뢰하고 설치할 때는 그 키로 서명이 검증되는지 먼저 확인하고, 다르면 신뢰 DB에 쓰지 않고 실패한다. GUI 의 추가·신뢰·미인증 선택과 확인 필요 탭의 등록은 화면이 보인 매니페스트의 SHA-256 을 싣는다. 설치 시점의 매니페스트가 그 값과 다르면(예: Verify 뒤 같은 키로 다시 서명한 경우) 신뢰·선택을 기록하지 않고 다시 확인하라는 오류로 끝난다. 판정한 뒤 복사하는 사이에 원본이 바뀌어도 복사본의 매니페스트를 판정한 값과 대조해 되돌린다. CLI 설치는 미리보기가 없어 명령 시점의 내용을 판정한다.
 
@@ -139,7 +140,7 @@ kind 대기 placeholder 로 두었다가 다시 켜면 채운다.
 ## 인터페이스
 
 - **사용자(GUI)**: 사이드바 플러그인 버튼 → 관리 창. 탭 전환, 토글/설치/제거.
-- **AI Agent(CLI)**: `tasty plugin {list,show,install,remove,enable,disable}`.
+- **AI Agent(CLI)**: `tasty plugin {list,show,install,remove,enable,disable,upgrade-builtins,logs,doctor}`.
 - **연결**:
   - 플러그인 설정 → [`features/settings/`](../settings/index.md) (Plugins 탭)
   - 플러그인 제작/호스트 호출/민감데이터 → [plugin-development](../../dev-guide/plugin-development.md) · [plugin-permissions](../../dev-guide/plugin-permissions.md) · [plugin-development 민감 데이터](../../dev-guide/plugin-development.md#민감-데이터--regular--secret--keyring-선택)

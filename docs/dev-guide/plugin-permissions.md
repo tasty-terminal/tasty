@@ -79,10 +79,10 @@ alias는 canonical 이름으로 판정·집계한다.
 | `agent` | `agent.*` 협업 primitive(턴 보고 하나만 아래 `agent.turn_report` 행) · `session.issue` · `session.revoke` | — |
 | `agent.turn_report` | `agent.task_turn_report` **하나뿐** | 핸들러가 호출자가 보고하는 provider namespace 를 소유한 플러그인인지 확인하므로 Agent 호출은 이 토큰이 있어도 `-32001` 로 끝난다. provider 자격은 토큰이 아니라 namespace 소유와 활성 상태로 정한다([작업 러너 §agent task](agent-runner.md#agent-task)) |
 | `ui.tool_item` | 없음 | 없음 |
-| `ui.popup` | `popup.declare` · `popup.show` · `popup.close` | — |
-| `ui.banner` | `banner.declare` · `banner.open` · `banner.close` | — |
+| `ui.popup` | `popup.declare` · `popup.show` · `popup.close` | 모두 `plugin_only` 라 Agent 호출은 이 토큰이 있어도 `-32016` 으로 끝난다 |
+| `ui.banner` | `banner.declare` · `banner.open` · `banner.close` | `ui.popup` 과 같다 |
 | `ui.settings_page` | `settings.get_plugin_setting` · `settings.initialize_input_rule` | 입력 기본값은 호출자/앱별 최초 등록만 허용하며 기존 규칙·사용자 삭제를 덮어쓰지 않음. plugin 의 입력 기본값은 `on_start` 안에서만(밖이면 `-32024`) |
-| `window.spawn` | `window.declare` · `window.undeclare` · `window.open` | — |
+| `window.spawn` | `window.declare` · `window.undeclare` · `window.open` | `ui.popup` 과 같다 |
 | `file_handler.define` | 없음 | 없음 |
 | `hook_handler.define` | 없음 | 없음 |
 | `completion_strategy.define` | 없음 | 없음 |
@@ -151,7 +151,7 @@ plugin 은 다른 plugin 의 namespace 를 토큰 없이 부르고, 자기 names
 "surface.my_new_method" => plugin(&[Permission::SurfaceWrite]),
 ```
 
-누락 메서드는 `method_meta` 가 `None` → plugin 호출 시 자동 `UnknownMethod` 거부(Local 은 fallthrough 통과). debug/호스트 자체 메서드(`plugin.*`/`window.*`)는 `local_only()`.
+누락 메서드는 `method_meta` 가 `None` → plugin 호출 시 자동 `UnknownMethod` 거부(Local 은 fallthrough 통과). debug 메서드와 호스트 관리 메서드(`plugin.install`·`window.create` 등)는 `local_only()`, 플러그인 진입부만 처리하는 메서드(`popup.*`·`banner.*`·`window.declare/undeclare/open` 등)는 `plugin_only()`로 등록한다.
 
 **권한은 "무엇을 실제로 건드리는가"로 정한다** — Surface 트리를 건드리면 `Surface*` 가 섞이고, 순수 PTY IO 만 하면 `Terminal*` 만 쓴다. headless PTY primitive(`pty.*`, [터미널 (Terminal)](../surfaces/terminal/index.md))가 이 규칙의 예시다 — 새 `Pty*` 토큰 없이 기존 `Terminal*` 3종만 재사용한다:
 
@@ -180,7 +180,7 @@ plugin 은 다른 plugin 의 namespace 를 토큰 없이 부르고, 자기 names
 
 `event_subscribe`·`event_publish` 는 권한이 아니라 계약 선언이다. 선언이 덮지 않는 구독·발행은 계약 위반으로 거절한다([구독·발행 선언 패턴](../reference/event-catalog.md#구독발행-선언-패턴)).
 
-실행 중 플러그인이 팝업을 선언하고 열 때는 `ui.popup` 권한이 필요하다. `popup.show`가 surface를 지목하면 호스트는 요청한 플러그인이 그 surface를 소유한 창을 찾아 팝업을 연다. 명령·도구 메뉴의 `open_popup`은 실행 중 등록된 팝업 ID를 사용한다.
+실행 중 플러그인은 권한 토큰 없이 팝업을 선언하고 연다. `popup.show`가 surface를 지목하면 호스트는 요청한 플러그인이 그 surface를 소유한 창을 찾아 팝업을 연다. 명령·도구 메뉴의 `open_popup`은 실행 중 등록된 팝업 ID를 사용한다.
 
 ## Agent caller — session token + temp grants
 

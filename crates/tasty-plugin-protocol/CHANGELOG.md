@@ -22,6 +22,9 @@
 - 플러그인 설정에 정수 범위와 항목 간 조건을 선언하고 입력 중 오류를 표시할 수 있다. 호스트 API를 `1.1`로 올려 이 설정 선언과 기존 `settings_check` 호출 제거를 함께 기록한다. API `1` 플러그인도 계속 사용할 수 있다.
 - 플러그인은 `lazy_webview`로 첫 표시까지 WebView 생성을 미루고 `release_hidden_webview`로 숨은 탭의 뷰를 해제할 수 있다. 생성할 때마다 소유 플러그인에 `surface.webview_created`를 보낸다.
 - WebView가 드러났을 때와 테마·단축키 변경 뒤 첫 표시 때 `surface.shown`을 발행한다. GUI에서 소유 플러그인의 `webview.set_url` 응답에 선택 필드 `surface_shown`을 더했다. [사건 목록](../../docs/reference/event-catalog.md)과 [API](../../docs/reference/api.md)를 참고한다.
+- 플러그인이 자기 창을 선언하고 여는 타입 `window::{Declaration, Owner, Opened}`를 추가했다. 메서드는 `window.declare`·`window.open`·`window.undeclare`다. [plugin 개발](../../docs/dev-guide/plugin-development.md)을 참고한다.
+- 연결된 창 사이에 전달한 사용자 동작을 알리는 payload `events::payloads::WindowRelayed`와 `RelayDirection`·`RelayEvent`를 추가했다.
+- 종료 사유에 `LifecycleReason::OwnerClosed`·`PluginStopped`, `PopupCloseReason::PluginStopped`, `BannerCloseReason::PluginStopped`를 추가했다.
 
 ## [0.16.2] - 2026-12-16
 

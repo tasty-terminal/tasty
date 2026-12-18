@@ -14,14 +14,14 @@
 | **webview surface** | [html](../surfaces/html/index.md) · [markdown](../surfaces/markdown/index.md)(+파일 핸들러·settings, docs/design/systems/webview.md) | ★★ |
 | **도구 메뉴 항목 + popup** | [git-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/git-viewer/index.md)(view/logic 분리) · [clipboard-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/clipboard-viewer/index.md)(master-detail) | ★★ |
 | **CLI + IPC namespace** | [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md) · [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md) | ★★★ |
-| **이벤트 구독 / 훅 / 외부 설치** | [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)(`surface.closed`·Claude 훅·install) | ★★★ |
+| **이벤트 구독 / 훅 / 외부 설치** | [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)(`surface.focused`·Claude 훅·install) | ★★★ |
 | **agent task provider (턴 결과를 작업 결과로)** | [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md) · [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md) (namespace 소유) | ★★★ |
 | **CLI 호출자(다른 프로그램의 대화) 알아보기** | [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md)(`caller_context`) · [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)(`requires_caller_context`) (매니페스트만) | ★ |
 | **Tasty bash·zsh 셸에 넣는 셸 함수** | [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md)(`install`이 쓰는 `codex` 함수) | ★ |
 | **Tasty 자식에서 지울 상속 환경변수** | [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md#tasty-자식에서-지우는-세션-변수) · [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md#tasty-자식에서-지우는-세션-변수) (매니페스트만) | ★ |
 | **wasm 플러그인** (frozen POC) | `crates/tasty-plugin-sdk-wasm`(workspace-exclude harness) — [호스트 호출 계약](plugin-permissions.md) | ★★ |
 
-전부 `crates/tasty-plugin-<name>/` 에 있다.
+wasm 을 뺀 나머지는 공식 플러그인 저장소의 `crates/tasty-plugin-<name>/` 에 있다.
 
 ## 설치 후 연동 옵션
 
@@ -111,7 +111,7 @@ remote·webview surface 를 연 채 플러그인 프로세스가 바뀌면(disab
 
 surface kind 선언에는 host 가 kind-agnostic 하게 소비하는 메타가 함께 실린다 — host 본체에 `if kind == "..."` 를 박지 않기 위한 것들이다:
 
-- **`icon`** — 탭/프리셋 leading 아이콘의 **이름**. host 가 자기 아이콘 세트에서 `icons::from_name` 으로 glyph 에 매핑한다(현재 이름: `markdown`/`folder`/`image`/`html`/`terminal`/`file`; 미지의 이름은 `file` 로 fallback). 예: markdown 의 `icon = "markdown"`.
+- **`icon`** — 탭/프리셋 leading 아이콘의 **이름**. host 가 자기 아이콘 세트에서 `icons::from_name` 으로 glyph 에 매핑한다(현재 이름: `markdown`/`folder`/`image`/`html`/`terminal`/`git_tree`/`list`/`port`/`file`; 미지의 이름은 `file` 로 fallback). 예: markdown 의 `icon = "markdown"`.
 - **`preset_fields`** — 프리셋 편집기가 이 kind 를 편집할 때 노출할 입력 필드 스키마. `required = true` 인 `param_key` 는 surface 생성 IPC(`pane.split`/`workspace.new`)의 **필수 파라미터**로도 쓰인다(공통 선언). 예: markdown 은 `file` 필드 하나(required).
 - **`param_aliases`** — 옛 caller 가 넘기는 alias 키 → canonical 키 매핑. host 가 convert 경로에서 정규화한다. 예: markdown 의 `{ file_path = "file" }`.
 - **`default_params`** — surface 생성 시 params 에 없으면 host 가 주입하는 기본값(키 → 리터럴 또는 정책 토큰). 정책 토큰: `@settings.explorer_view_mode`(Settings 의 마지막 explorer view mode), `@home`(홈 디렉토리 — **새 탭 생성 fresh-context 에서만** 해석; split/preset/workspace 처럼 cwd 를 상속·carry 하는 경로에선 건너뛴다). 예: explorer(builtin)의 `{ view_mode = "@settings.explorer_view_mode", path = "@home" }`.
@@ -228,7 +228,7 @@ Tasty가 주입하는 bash·zsh 프롬프트 함수는 OSC 133 D·A를 보낸 �
 
 ### 도구 메뉴 항목 + popup
 
-- `[[contributes.tool]]` — [도구 메뉴](../features/tools-menu/index.md)에 항목. `action.kind`: `event`(Event Bus 발화) / `open_surface`(탭 추가) / `open_popup`(`popup_id = <plugin_id>/<id>`). `order_hint` 오름차순(빌트인 0..99).
+- `[[contributes.tool]]` — [도구 메뉴](../features/tools-menu/index.md)에 항목. `action.kind`: `event`(Event Bus 발화) / `open_surface`(탭 추가) / `open_popup`(`popup_id = <plugin_id>/<id>`) / `open_window`(`window_id`, 플러그인이 선언한 창). `order_hint` 오름차순(빌트인 0..99).
 플러그인은 시작 시 `HostHandle::declare_popup`으로 팝업의 ID, 범위와 크기를 등록한다. 매니페스트 명령이나 도구 메뉴는 `action.kind = "open_popup"`과 `popup_id`로 창·surface 팝업을 연다. 플러그인이 직접 열 때는 `show_popup`에 대상을 전달한다. 콘텐츠는 `paint_popup`에서 그린다. [팝업 선언과 범위](../design/systems/popup.md)
 
 ### CLI + IPC namespace
@@ -327,7 +327,7 @@ self-loop·backoff로 건너뛸 hook은 시작하지 않고 소유자 기동 실
 - `scope = "surface"` — 이 플러그인이 만든 surface(`RemoteSurface`)에 포커스가 있을 때만 발화. 단일 키(F5 등)도 허용.
 - 포커스된 plugin surface 가 있으면(어떤 plugin 이든) 그 plugin 의 커맨드가 scope 무관하게 최우선 후보가 된다 — "그 plugin surface 가 포커스되어 있다"는 조건 자체가 `surface` scope 의 조건을 이미 만족하기 때문. 포커스된 plugin surface 가 없을 때는 등록된 모든 plugin 의 `global` 커맨드만 후보가 된다. 호스트 `KeybindingSettings` 와 같은 키가 겹치면 **plugin 이 항상 우선**(자세한 우선순위 규칙은 [`key-mapping.md`](../design/policies/key-mapping.md#plugin-커맨드-단축키-우선순위)).
 
-**동작 방식(`action` vs `handle_command`)**: `action` 을 선언하면 호스트가 `[[contributes.tool]]` 과 동일하게 그 액션(`event`/`open_surface`/`open_popup`)을 직접 실행하고, 옛 `command.invoke` IPC(SDK `handle_command`)는 이 커맨드에 대해 발사되지 않는다 — popup 을 여는 것뿐인 커맨드라면 `handle_command` 를 구현할 필요가 없다. `action` 을 선언하지 않으면 기존처럼 `command.invoke` → SDK `handle_command` 왕복 경로를 쓴다. Event Bus `command.invoked` owner-unicast 통지는 명령을 실행할 때 `action` 유무와 무관하게 발사된다(관찰용, 구독 안 해도 무방). attach 생성 대기 초안이 대상이면 걸어 두는 명령(popup 열기, 새 pane 초안의 `open_surface`)은 생성된 surface 에서 실행할 때 통지하고, 생성이 실패해 버리면 통지하지 않는다. 새 탭·surface 분할 초안의 `open_surface` 는 초안이 기댄 기존 pane 에 바로 열고 그때 통지한다. 실행할 수 없는 명령은 알리지 않는다: `action` 이 `scope = "surface"` popup 을 여는데 대상 surface 도 초안도 없거나(단축키·팔레트), 팔레트 요청을 처리할 때 그 창이 사라졌거나, 고른 surface·생성된 surface 가 실행 전에 사라졌거나, 팔레트에서 초안을 대상으로 고른 명령이 입력 뒤 걸어 둘 명령으로 바뀌었거나, 팔레트의 `open_surface` 를 처리할 때 대상 초안이 이미 끝났거나, `open_surface` 를 열 pane(입력 때 정한 pane)이 그 사이 사라졌으면 실행도 통지도 하지 않는다. pane 이 사라졌을 때 다른 pane 으로 바꾸어 열지 않는다.
+**동작 방식(`action` vs `handle_command`)**: `action` 을 선언하면 호스트가 `[[contributes.tool]]` 과 동일하게 그 액션(`event`/`open_surface`/`open_popup`/`open_window`)을 직접 실행하고, 옛 `command.invoke` IPC(SDK `handle_command`)는 이 커맨드에 대해 발사되지 않는다 — popup 을 여는 것뿐인 커맨드라면 `handle_command` 를 구현할 필요가 없다. `action` 을 선언하지 않으면 기존처럼 `command.invoke` → SDK `handle_command` 왕복 경로를 쓴다. Event Bus `command.invoked` owner-unicast 통지는 명령을 실행할 때 `action` 유무와 무관하게 발사된다(관찰용, 구독 안 해도 무방). attach 생성 대기 초안이 대상이면 걸어 두는 명령(popup 열기, 새 pane 초안의 `open_surface`)은 생성된 surface 에서 실행할 때 통지하고, 생성이 실패해 버리면 통지하지 않는다. 새 탭·surface 분할 초안의 `open_surface` 는 초안이 기댄 기존 pane 에 바로 열고 그때 통지한다. 실행할 수 없는 명령은 알리지 않는다: `action` 이 `scope = "surface"` popup 을 여는데 대상 surface 도 초안도 없거나(단축키·팔레트), 팔레트 요청을 처리할 때 그 창이 사라졌거나, 고른 surface·생성된 surface 가 실행 전에 사라졌거나, 팔레트에서 초안을 대상으로 고른 명령이 입력 뒤 걸어 둘 명령으로 바뀌었거나, 팔레트의 `open_surface` 를 처리할 때 대상 초안이 이미 끝났거나, `open_surface` 를 열 pane(입력 때 정한 pane)이 그 사이 사라졌으면 실행도 통지도 하지 않는다. pane 이 사라졌을 때 다른 pane 으로 바꾸어 열지 않는다.
 
 ### 설정 페이지
 
@@ -377,7 +377,7 @@ host 는 plugin 프로세스를 띄울 때마다(시작 때, enable·설치, 재
 
 ### 이벤트 구독 / 윈도우 / 확장
 
-- **event_subscribe** — `event_subscribe = ["surface.closed"]` + `on_start` 에서 `bus.subscribe(...)`. `on_event` 로 envelope 수신(`reason`: user/ipc/crash). 예: [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)/[codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md).
+- **event_subscribe** — `event_subscribe = ["surface.closed"]` + `on_start` 에서 `bus.subscribe(...)`. `on_event` 로 envelope 수신(`reason`: user/ipc/crash). 예: [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)(`surface.focused`) · [image](../surfaces/image/index.md).
   - **선언하지 않은 구독·발행은 거절된다.** `event_subscribe` 가 덮지 않는 `bus.subscribe`, `event_publish` 가 덮지 않는 `bus.publish` 는 호스트가 거절한다. plugin 은 에러를 받지 않으므로 이벤트가 오지 않거나 발행이 퍼지지 않으면 호스트 로그를 본다. 거절 줄에는 plugin id, 패턴·키, 매니페스트에 선언된 목록, 추가할 패턴이 적힌다. 호스트 전용 namespace(`surface.*` 등)에 발행한 경우는 선언으로 고칠 수 없다고 적힌다([구독·발행 선언 패턴](../reference/event-catalog.md#구독발행-선언-패턴)).
   - **공통 새로고침 받기**: 사용자의 새로고침 키를 자기 surface 의 갱신에 쓰려면 `event_subscribe` 에 `surface.refresh_requested` 를 넣고 `on_start` 에서 구독한다. 신호는 구독자 모두에게 가므로 `on_event` 에서 payload 의 `surface_id` 가 자기가 연 surface 인지(필요하면 `kind` 도) 확인한 뒤에만 갱신한다. 신호는 사용자 요청이므로 사용자 출처로 처리한다. 예는 markdown plugin 의 `on_refresh_requested` 이고, 계약은 [공통 새로고침](../features/keybindings/index.md#공통-새로고침--refresh)에 있다. 단축키를 따로 `[[contributes.commands]]` 로 등록할 필요는 없다. 같은 키를 plugin 명령으로 등록하면 plugin 명령이 먼저 가져가 신호가 나지 않는다.
   - **zoom 요청 받기**: `zoomable = true` 로 선언한 kind 의 surface 에서 사용자가 확대·축소·되돌리기를 실행하면 host 는 설정 값을 바꾸지 않고 `surface.zoom_requested` 를 보낸다. 받으려면 `event_subscribe` 에 그 키를 넣고 `on_start` 에서 구독한다. 새로고침과 같이 구독자 모두에게 가므로 `surface_id` 로 거른다. 배율·단계·유지 기간은 plugin 이 정한다: surface 마다 임시값을 들고, 값이 아직 없으면 payload 의 `zoom` 에서 시작해 도착한 순서대로 각 `change` 를 누적한다. 이벤트는 유실될 수 있다. WebView kind 는 그 값을 `webview.set_zoom` 으로 host 에 넘기고(`null` 이면 설정 값으로 돌아간다), 직접 그리는 kind 는 자기 화면에 적용한다. payload·전달 규칙은 [이벤트 목록](../reference/event-catalog.md), 메서드는 [API](../reference/api.md).
@@ -644,7 +644,7 @@ enable·swap 응답은 자식을 만들었다는 뜻이며 연결 완료를 보�
 - 연결 결과는 그 프로세스를 띄운 세대에만 기록한다. 앞 기동의 늦은 실패는 뒤 기동의 결과를 바꾸지 않는다.
 - 결과가 나기 전에 disable·remove(disable 을 거친다)·swap 이 겹치면 그 세대는 `cancelled`로 끝난다. 대기 상태로 남지 않는다.
 - `plugin.list`·`plugin.show`는 `auto_disabled`(자동 비활성화 여부), `last_failure: {kind, message, generation}`(마지막 기동 실패, 이후 연결해도 남는다), `start`(가장 최근 기동)를 함께 싣는다. `kind`는 `spawn_failed`(프로세스를 띄우지 못함)·`connect_failed`(핸드셰이크 전에 끝났거나 시간 안에 연결하지 않음)다. 기존 `enabled`·`running`의 뜻은 그대로다.
-- 매니저는 실패를 호스트 알림 보고로 쌓고 GUI·헤드리스 pump 가 꺼내 `NotificationStore`에 남긴다(`app/plugin_failure_notice.rs`, gui feature 없는 헤드리스 빌드에도 들어간다, `source: "plugin"`). 서로 다른 사건이라 `NotificationStore::add_separate`로 넣어 병합 창 안에 이어 나와도 합치지 않는다. `notification.create`·OSC 알림의 병합(`add_with_level`)은 그대로다. 한 번의 실패는 경고, 자동 비활성화는 오류다. 같은 plugin 의 실패는 실패 창(10 초) 안에서 첫 실패 한 건만 경고로 남기고, 자동 비활성화는 따로 한 건 남긴다. 연결에 성공하거나 사용자가 다시 켜면 묶음이 끝난다. 알림을 남길 workspace 가 없으면 꺼내지 않으므로 부팅 중 실패는 첫 workspace 가 생긴 뒤 남는다. 사용자가 끈 plugin 은 기동하지 않아 보고가 없다. 알림은 plugin 을 ID 로 가리키고 매니페스트 문구를 싣지 않는다. Event Bus 의 `plugin.error`와 Plugins 창의 실행 오류 항목은 그대로다.
+- 매니저는 실패를 호스트 알림 보고로 쌓고 GUI·헤드리스 pump 가 꺼내 `NotificationStore`에 남긴다(`app/plugin_failure_notice.rs`, gui feature 없는 헤드리스 빌드에도 들어간다, `source: "plugin"`). 서로 다른 사건이라 `NotificationStore::add_separate_with_ipc_body`로 넣어 병합 창 안에 이어 나와도 합치지 않는다. `notification.create`·OSC 알림의 병합(`add_with_level`)은 그대로다. 한 번의 실패는 경고, 자동 비활성화는 오류다. 같은 plugin 의 실패는 실패 창(10 초) 안에서 첫 실패 한 건만 경고로 남기고, 자동 비활성화는 따로 한 건 남긴다. 연결에 성공하거나 사용자가 다시 켜면 묶음이 끝난다. 알림 저장소가 준비되면 작업 공간이 없어도 옮긴다. GUI는 창의 engine이 생긴 뒤 꺼내므로 그 전의 부팅 중 실패는 그때 남는다. 사용자가 끈 plugin 은 기동하지 않아 보고가 없다. 알림은 plugin 을 ID 로 가리키고 매니페스트 문구를 싣지 않는다. Event Bus 의 `plugin.error`와 Plugins 창의 실행 오류 항목은 그대로다.
 
 #### 초기화 단계 (`on_start`)
 

@@ -167,7 +167,7 @@ picker에서 고른 핸들러는 이번 한 번만 실행한다. 형식별 기�
 
 | 경로 | 최종 결과 |
 |------|-----------|
-| `OpenSurface` 핸들러 | 탭 생성([열 수 없는 자리](#열-수-없는-자리)면 새 workspace 생성) journal 완료로 `succeeded`("surface N is ready", `surface_id`). 생성 오류는 `failed`(오류 문장, `code`). 새 workspace 로 보낼 경로를 절대화하지 못하면 생성 요청 전에 `failed`(실패 이유, `code` 없음) |
+| `OpenSurface` 핸들러 | 열기 위치 설정에 따른 탭·화면 분할·페인 분할·workspace 생성([열 수 없는 자리](#열-수-없는-자리)면 새 로컬 workspace 생성) journal 완료로 `succeeded`("surface N is ready", `surface_id`). 생성 오류는 `failed`(오류 문장, `code`). 새 workspace 로 보낼 경로를 절대화하지 못하면 생성 요청 전에 `failed`(실패 이유, `code` 없음) |
 | `System` 핸들러 | OS opener에 넘기면 `succeeded`("handed to the OS opener"). 외부 프로그램의 작업 완료는 판정하지 않는다. 넘기지 못하면 `failed` |
 | `Ipc` 핸들러 | plugin 응답이 오면 `succeeded`("<method> answered", `response`), 오류 응답은 `failed`("<method> failed: <message>", `code`). plugin manager가 없거나 응답 없이 채널이 닫히면 `failed` |
 | `markdown.navigate` | 변환 journal 완료로 `succeeded`(같은 `surface_id`). 접수 뒤 대상 surface가 사라지는 등 변환 오류는 `failed`(오류 문장, `code`) |
