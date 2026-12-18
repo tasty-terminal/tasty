@@ -40,7 +40,7 @@ pane을 합치는 구조 명령은 없다. pane을 줄이는 방법은 닫기뿐
 | 조합 | 판정 | 이유 |
 |---|---|---|
 | 두 pane이 각자 선택 탭을 동시에 표시 | 가능 | 선택은 pane마다 있다 |
-| 포커스 pane 둘 | 불가 | `panes`는 workspace당 하나다 |
+| 포커스 pane 둘 | 불가 | Workspace 노드의 pane 선택 칸은 하나다 |
 | View마다 다른 포커스 pane | 가능 | 선택은 창마다 따로인 세션 트리의 노드 칸에 있다 |
 | 탭이 0개인 pane | 불가 | [tab](tab.md#가능한-조합과-적용되지-않는-조합) |
 | pane이 0개인 workspace | 불가 | 마지막 pane 닫기는 거절되고 surface 닫기는 workspace 닫기로 올라간다 |

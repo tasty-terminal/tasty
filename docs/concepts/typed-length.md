@@ -69,7 +69,7 @@ egui::FontId::proportional(th.font_size_body.value());
 
 DPI 가드는 `src`·`crates`를 검사한다. `ALLOWED`는 변환 API 본체, WebView bounds 변환, 폰트 배율 계산을 사유·건수로 관리한다. `PENDING_PORT`는 아직 변환 API로 옮기지 못한 코드용이며 현재 비어 있다. 허용 파일 안에서 같은 건수를 유지한 채 식이 바뀌면 건수 검사만으로는 구분할 수 없다. 줄 번호 고정은 무관한 편집에도 실패하므로 쓰지 않으며, 정규화된 식 비교는 아직 도입하지 않았다.
 
-선언 가드의 검사 범위는 `src/`, `crates/tasty-gallery/`, `crates/tasty-platform/`이다. 갤러리는 잔여 0을 요구한다. 현재 예외로 남은 선언은 `src/app/modal/shake.rs`와 `crates/tasty-platform/src/window_chrome.rs`의 f64 경계 값 각 하나다. winit의 f64 좌표와 직접 계산하는 곳이며, 상세 이유와 건수는 가드의 `FRONTIERS`가 관리한다. 기존 UI 디렉터리 전체를 예외로 허용하는 규칙은 없다.
+선언 가드의 검사 범위는 `src/`, `crates/tasty-gallery/`, `crates/tasty-platform/`, `crates/tasty-sidebar/`이다. 갤러리는 잔여 0을 요구한다. 현재 예외로 남은 선언은 `src/app/modal/shake.rs`와 `crates/tasty-platform/src/window_chrome.rs`의 f64 경계 값 각 하나다. winit의 f64 좌표와 직접 계산하는 곳이며, 상세 이유와 건수는 가드의 `FRONTIERS`가 관리한다. 기존 UI 디렉터리 전체를 예외로 허용하는 규칙은 없다.
 
 잔여 건수는 범위별 상한을 넘을 수 없다. 줄어든 것은 실패가 아니며, 모두 전환한 범위는 `FRONTIERS`에서 지운다. 검사 목록에 없는 크레이트는 아직 확인하지 않은 범위이며 위반 0으로 보고하지 않는다. 경로 오타로 검사할 파일이 없어지는 경우도 별도 테스트가 잡는다. 테스트 코드, 배율·시간처럼 보이는 이름, 0보다 크고 1보다 작은 값, static·let 선언은 이 검사의 한계로 남는다.
 
@@ -98,6 +98,5 @@ DPI 가드는 `src`·`crates`를 검사한다. `ALLOWED`는 변환 API 본체, W
 
 ## 관련
 
-- 좌표계와 변환 경계 결정
 - [테마와 UI 배율](../design/systems/theme.md)
 - [DPI 화면 검증](../ai-verification/dpi-scale-verification.md)

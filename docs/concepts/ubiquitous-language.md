@@ -26,7 +26,7 @@
 - **로컬 사용자** — 이 머신에서 GUI 를 직접 쓰는 사람. 포커스의 주인. 점유 불필요. GUI로 점유를 강제로 끊을 수 있다. 에이전트와 원격 접속 사용자도 같은 엔진 경로의 IPC·CLI로 끊는다.
 - **AI Agent** — IPC·CLI로 Tasty를 조작하는 AI. 사람이 실행한 CLI에도 같은 요청 규칙이 적용된다. 대상을 ID로 지정하며 사용자의 포커스·히스토리·선택을 바꾸지 않는다. 점유 없이 작업하는 것이 기본이며 필요하면 soft/hard 점유를 사용한다. child-terminal의 soft 점유가 한 예다.
 - **원격 접속 사용자** — SSH로 접속한 사람. 에이전트와 같은 동작 권한을 가지며 SSH 셸·터널로 CLI·IPC를 쓸 수 있다. 로컬 GUI 입력은 쓰지 않는다. attach 스트림으로 화면을 조작할 때는 hard 점유한 대상만 조작한다.
-- **점유(occupation)** — 원격 사용자나 AI가 surface/workspace를 사용 중임을 표시하는 관계. soft는 입력을 제한하지 않는 표시, hard는 다른 주체를 읽기 전용으로 제한하는 점유다(docs/dev-guide/attach-behavior.md). 같은 계층(soft 또는 hard) 안에서 한 대상의 점유자는 하나이고 한 주체는 여러 대상을 점유할 수 있다. 계층이 다르면 soft 위에 hard가 함께 있을 수 있다. 현재 동작과 근거는 [주체](actors.md#점유-occupation-모델)에 있다. 본인의 self-release나 force-detach(로컬 사용자의 GUI 조작, 같은 경로를 쓰는 IPC·CLI)로 해제한다.
+- **점유(occupation)** — 원격 사용자나 AI가 surface/workspace를 사용 중임을 표시하는 관계. soft는 입력을 제한하지 않는 표시, hard는 다른 주체를 읽기 전용으로 제한하는 점유다(docs/dev-guide/attach-behavior.md). 같은 계층(soft 또는 hard) 안에서 한 대상의 점유자는 하나이고 한 주체는 여러 대상을 점유할 수 있다. soft와 hard는 한 대상에 함께 걸리지 않는다. 현재 동작과 근거는 [주체](actors.md#점유-occupation-모델)에 있다. 본인의 self-release나 force-detach(로컬 사용자의 GUI 조작, 같은 경로를 쓰는 IPC·CLI)로 해제한다.
 
 ### 원격 연결 (→ [features/remote-profiles](../features/remote-profiles/index.md))
 
@@ -43,7 +43,7 @@
 - **Engine** — EngineSession이 소유하는 도메인·실행 범위. CoreState projection, LiveDomainState, EngineRuntime과 task·hook·remote 범위를 포함한다. headless도 App과 EngineSession을 실행하되 로컬 View는 없다.
 - **Window** — winit OS 창 자원(`winit::window::Window`). tasty 쪽 `Window` 타입은 **없다** — 이 단어는 OS 창만 가리킨다.
 - **View** — tasty 쪽 윈도우 표현(종류+콘텐츠+행동). winit Window 를 소유. **1 View : 1 Window.** `MainView`/`SettingsView`/… 가 구현체.
-- **CoreState** — 확정된 로컬 구조의 읽기 projection과 별도 mirror 트리. 로컬 writer는 journal projection 적용기다. 실행 인스턴스는 EngineRuntime이 소유한다. 사용자 선택은 노드의 선택 칸에 있고 View의 navigation 연산만 쓴다.
+- **CoreState** — 확정된 로컬 구조의 읽기 projection과 별도 mirror 트리. 로컬 writer는 journal projection 적용기다. 트리 leaf는 실행 surface 객체 칸을 들고 Terminal·PTY는 EngineRuntime이 소유한다. 사용자 선택은 노드의 선택 칸에 있고 View의 navigation 연산만 쓴다.
 - **Workspace** — 도메인 최상위 컨테이너. 사이드바에서 전환.
 - **Workspace Category(카테고리/사이드바 폴더)** — 워크스페이스를 묶는 **그룹 계층**(사이드바 섹션). `workspace_categories_enabled` 설정으로 on/off. 예약 카테고리 **`normal`**(id `0`, `categories[0]` 위치 고정, rename/delete 불가)가 항상 존재하고, 미지정 워크스페이스의 기본 소속이다. 카테고리 *CRUD·reorder·소속 변경*은 에이전트 작업(IPC/CLI 양면, release) — *선택(active)·접힘 토글*은 사용자 UI 상태(IPC 노출 안 함). 정본 [`features/workspace-category`](../features/workspace-category/index.md).
 - **Pane** — 독립 탭 바를 가진 영역. **상위 레이아웃**이 위치 결정(탭 무관 고정). tasty 고유.
@@ -117,7 +117,7 @@
 
 - **server / client** — 서버는 PTY를 관리하며 점유 요청을 받고, loopback 주소에서만 연결을 받는다. 클라이언트는 서버에 연결해 대상을 점유하고 입력·출력을 전달한다. "로컬/원격"은 **클라이언트에서 서버에 연결하는 방식**을 구분하는 말이다.
 - **mirror** — client 가 받은 출력으로 PTY 없이 재구성한 복제 화면. GUI mirror = 원격 워크스페이스를 로컬 GUI 에 일반 워크스페이스로 띄운 것.
-- **remote** — client 가 SSH 너머인 경우. tasty 는 자체 원격 프로토콜 없이 SSH 에 위임 → release CLI `tasty remote attach`. (로컬 self-attach 는 debug 전용, [원격 접속 프로필 + Passkey (remote_tool)](../features/remote-profiles/index.md).)
+- **remote** — client 가 SSH 너머인 경우. 암호화와 접속 허용은 SSH 에 위임하고 attach 연결은 연결 토큰과 기기 서명으로 확인한다 → release CLI `tasty remote attach`. (로컬 self-attach 는 debug 전용, [원격 접속 프로필 + Passkey (remote_tool)](../features/remote-profiles/index.md).)
 - **SSH 위임(SSH delegation)** — 시스템 `ssh` 바이너리에 원격 연결을 맡기는 기능. 프로세스 실행, 터널 수명, 원격 포트 찾기, 재시도 간격, 취소를 `tasty_remote::ssh`가 담당하며 CLI와 GUI가 함께 사용한다. 포트 찾기·프로필 재감지·대화형 접속은 터널 기능과 구분한다.
 - **원격 인스턴스 능력(remote capability)** — 원격 Tasty의 워크스페이스를 조회하고 만드는 기능. `tasty-remote`가 담당한다. `tasty_remote::ssh`는 연결 방법, `tasty-remote`는 연결 후의 작업, `tasty-remote-profiles`는 이름으로 관리하는 연결 설정을 담당한다.
 

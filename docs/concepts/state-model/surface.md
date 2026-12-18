@@ -72,16 +72,16 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 
 | 사건 | 조건 | 결과 | 실패·거절 |
 |---|---|---|---|
-| soft 획득 `acquire_soft` | 같은 parent의 soft가 있거나 soft가 없음 | soft 항목 기록(같은 parent면 라벨·순번 갱신) | 다른 parent의 soft가 있으면 `AlreadyOccupied`. hard 점유 대상의 거절은 진입점이 한다(아래 문단) |
+| soft 획득 `acquire_soft` | 같은 parent의 soft가 있거나 soft가 없음 | soft 항목 기록(같은 parent면 라벨·순번 갱신) | 다른 parent의 soft가 있으면 `AlreadyOccupied`. 살아 있는 hard holder가 있으면 `HardOccupied`, workspace soft 점유의 멤버면 `WorkspaceOccupied` |
 | soft 해제 `release_soft` | 기록된 parent와 같음 | 항목 제거 | 항목 없음 `NotOccupied`, parent 불일치 `NotHolder` |
-| hard 획득 `acquire` | 같은 client이거나 lock이 없거나 기존 holder가 끊김 표시됨 | surface lock 기록 | 살아 있는 다른 holder가 있으면 `AlreadyAttached` |
+| hard 획득 `acquire` | 같은 client이거나 lock이 없거나 기존 holder가 끊김 표시됨 | surface lock 기록 | 살아 있는 다른 holder가 있으면 `AlreadyAttached`. surface soft가 있거나 workspace soft 점유의 멤버면 `SoftOccupied` |
 | hard 해제 `release` | 실제 holder | lock 제거 | `NotAttached`, `NotHolder` |
 | 연결 종료 `release_all_for_client` | 그 client의 lock | 그 client의 surface·workspace lock과 멤버 매핑 제거 | — |
-| 강제 해제 `release_occupancy` | 로컬 사용자 GUI 조작 | workspace 멤버면 workspace 점유 전체, 아니면 hard, 그것도 없으면 soft 제거 | IPC `attach.force_detach`도 같은 `force_detach`로 hard 점유를 푼다(workspace 멤버면 workspace 점유 전체). soft 점유는 풀지 않는다 |
+| 강제 해제 `release_occupancy` | 로컬 사용자 GUI 조작 | workspace 멤버면 workspace 점유 전체, 아니면 hard, 그것도 없으면 soft 제거(workspace soft 점유의 멤버면 그 workspace soft 전체) | IPC `attach.force_detach`도 같은 `force_detach`로 hard 점유를 푼다(workspace 멤버면 workspace 점유 전체). soft 점유는 풀지 않는다 |
 | surface 닫기 `forget_closed_surface` | 닫힌 surface | 그 surface의 lock·멤버 매핑·soft 제거. 같은 workspace의 다른 멤버는 유지 | — |
 | 사용자 포커스 `reconcile_soft_occupancy_on_focus` | 대표 점유가 soft이고 parent surface가 트리에 없음 | soft 제거 | External parent는 이 경로로 정리하지 않는다 |
 
-점유를 거는 획득 함수(`acquire_soft`·`acquire`·`acquire_workspace`)는 다른 tier의 표를 보지 않는다. 대표 점유 조회 `occupancy_of`는 두 표를 함께 읽고, `forget_closed_surface`는 두 표에서 그 surface를 지운다. 진입점별 tier 사이 검사, soft와 hard가 함께 있게 되는 순서, 그때의 대표 점유·입력 제한·정리와 해제는 [주체](../actors.md#점유-occupation-모델)가 정본이다. 자식 spawn은 새로 만든 surface에 soft를 건다(`src/runtime/effect_runner/installation.rs`).
+점유를 거는 획득 함수(`acquire_soft`·`acquire`·`acquire_workspace`·`occupy_workspace_soft`)는 다른 tier의 표도 확인하고, 다른 점유자나 다른 tier의 점유와 충돌하면 거절한다. 같은 점유자가 이미 가진 점유를 다시 요청하면 성공한다. 그래서 한 surface에 soft와 hard가 함께 걸리지 않는다. 대표 점유 조회 `occupancy_of`는 hard, workspace soft, surface soft 순서로 읽고, `forget_closed_surface`는 모든 표에서 그 surface를 지운다. 점유 규칙은 [주체](../actors.md#점유-occupation-모델)가 정본이다. 자식 spawn은 새로 만든 surface에 soft를 건다(`src/runtime/effect_runner/installation.rs`).
 
 ### 자식 상태
 
@@ -93,7 +93,7 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 
 ### 공통 표시 모드
 
-최소화한 surface는 이 창에서 종류별 본문을 그리지 않고 바탕만 칠한다. 요약 화면은 아직 없다. 실행과 원격 쪽은 그대로다.
+최소화한 surface는 이 창에서 종류별 본문 대신 요약(상태 문구, 탭 이름, 전원이 꺼진 surface면 그 종류, 경로가 있으면 경로)을 그린다(`src/adapters/ui/egui_panels.rs`). 실행과 원격 쪽은 그대로다.
 
 - 그리지 않는 것: terminal의 로컬 paint 대상(캡처와 합성), mesh의 이 창 합성(로컬 plugin과 attach로 받은 원격 surface 모두), WebView의 native 표시(활성 표시 집합에서 빠지고 숨기기 전 키를 회수한다), egui 본문. 선택은 `src/gfx/gpu/surface_frame.rs`·`src/app/webview_sync.rs`·`src/adapters/ui/egui_panels.rs`가 한다.
 - 그대로인 것: 레이아웃·resize, PTY·VT 상태·질의 응답, mesh 프레임 요청과 attach로 받은 프레임의 디코드, WebView 등록과 페이지, attach 전송, 점유 판정(`is_content_hidden`). 탭 바·사이드바·팝업·배너·토스트는 숨기지 않는다.
@@ -133,7 +133,7 @@ PTY·busy·자식 상태는 terminal의 축이다. 다른 kind에는 필수 공�
 | soft 점유 + 자식 상태 `Idle` | 가능 | soft는 표시이며 자식 상태 계산에 들어가지 않는다. child-terminal 자식은 보통 이 상태로 기다린다 |
 | hard 점유 + attention `NeedsInput` | 가능 | 테두리는 입력 요청선 하나만 그린다. 로컬 사용자는 확인 해제할 수 없고 holder만 해제한다. 입력은 holder만 할 수 있다 |
 | hard 점유 + attention `Completion` | 가능 | 테두리는 점유선을 그리고 완료선은 그리지 않는다 |
-| soft + hard 동시 | 가능 | soft 뒤에 hard attach가 오면 생긴다([주체](../actors.md#점유-occupation-모델)) |
+| soft + hard 동시 | 불가 | 획득 함수가 다른 tier의 점유를 거절한다([주체](../actors.md#점유-occupation-모델)) |
 | 다른 parent 둘의 soft | 불가 | `acquire_soft`가 거절한다 |
 | 살아 있는 holder 둘의 hard | 불가 | `acquire`가 거절한다 |
 | 활성화 `Ready` + PTY 없음 | 가능 | `Ready`는 활성화 기록이다. 현재 프로세스 생존을 뜻하지 않는다 |

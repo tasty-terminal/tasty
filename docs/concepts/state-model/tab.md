@@ -66,7 +66,7 @@ Tab은 구조 트리에서 하위 레이아웃 하나와 이름, 그리고 구�
 | 선택되지 않은 탭 + busy 점 | 가능 | 집계는 선택과 무관하다 |
 | 선택되지 않은 surface의 attention이 탭 제목색을 정함 | 가능 | 탭의 모든 surface를 모은다 |
 | 두 pane에 각각 선택 탭 | 가능 | 선택은 pane마다 하나다 |
-| 한 pane에 선택 탭 둘 | 불가 | `selected_tabs`는 pane당 하나다 |
+| 한 pane에 선택 탭 둘 | 불가 | Pane 노드의 tab 선택 칸은 하나다 |
 | 탭이 0개인 pane | 불가 | 마지막 탭 닫기는 거절되고 surface 닫기는 pane 닫기로 올라간다 |
 | 탭 자체의 점유·busy 저장 값 | N/A | 저장하지 않는다 |
 | headless에서 선택 탭 | N/A | 로컬 View가 없다. 명령 기본 문맥만 있다 |

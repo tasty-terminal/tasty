@@ -11,7 +11,7 @@ Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 
 | 선택 | View마다 workspace 하나 | 트리 뿌리(`CoreState`)의 workspace 선택 칸. View의 `NavigationState` 연산이 쓴다 | 메모리 | View 선택 | 로컬 사용자 |
 | 연결 세션 단계 | `Connected`, `Reconnecting`, `Disconnected` | `tasty_remote::client_session::SessionState`(`crates/tasty-remote/src/client_session.rs`) | 메모리 | 연결 관측 | 연결·재연결·끊기 처리 |
 | 원격 행 상태 | 아래 표의 6개 문자열 | 계산(`row_state_name`, `src/app/auto_attach/row_use.rs`) | 메모리(engine마다 `row_states`) | 파생 | 세션 단계, 진행 중 시도, 실패 표지, 소켓 생존 |
-| 점유 | 없음, soft, hard(workspace lock) | `LiveDomainState.occupancy`의 workspace lock(`src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs`) | 메모리 | 관계 기록 | 원격 attach, 연결 종료, 강제 해제(로컬 사용자 GUI, IPC·CLI) |
+| 점유 | 없음, soft, hard(workspace lock) | `LiveDomainState.occupancy`의 workspace soft 표(`src/core/attach/soft_workspace.rs`)와 workspace lock(`crates/tasty-attach-host/src/attach.rs`) | 메모리 | 관계 기록 | soft는 `attach.occupy_workspace`·`attach.release_workspace`, hard는 원격 attach, 연결 종료, 강제 해제(로컬 사용자 GUI, IPC·CLI) |
 | busy | 개수 | 계산(`busy_count`) | 저장하지 않음 | 하위 surface busy 개수 | surface busy 변화 |
 | attention | kind별 개수 | 계산(사이드바 행) | 저장하지 않음 | 하위 surface attention 개수 | surface attention 변화 |
 
@@ -41,7 +41,7 @@ Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 
 
 workspace soft 점유는 현재 하위 화면에 같은 점유 표시를 적용한다. 로컬 쓰기나 렌더를 막지 않는다. 같은 주체의 재요청은 멱등이며 다른 주체가 중복 점유하거나 하위에 점유가 있을 때 상위 점유를 새로 획득할 수 없다.
 
-workspace hard 점유(`acquire_workspace`)는 workspace lock을 기록하고, 그 workspace의 터미널에는 같은 holder의 surface lock을, 나머지 멤버에는 소속 매핑을 등록한다. 그래서 터미널은 입력이 막히고(`is_hard_occupied`), 비터미널 멤버는 입력 판정에서는 점유가 아니지만 렌더에서 내용이 가려진다(`is_content_hidden`). 강제 해제(`force_detach_workspace`)와 연결 종료는 workspace lock과 멤버의 lock·매핑을 함께 지운다. 서버 로컬의 비-holder가 점유 workspace의 구조를 바꾸는 IPC는 거절한다([원격 attach](../../features/remote-attach/index.md#서버피점유측-비-holder-구조-변경-차단)). soft 점유는 workspace 단위가 없다.
+workspace hard 점유(`acquire_workspace`)는 workspace lock을 기록하고, 그 workspace의 터미널에는 같은 holder의 surface lock을, 나머지 멤버에는 소속 매핑을 등록한다. 그래서 터미널은 입력이 막히고(`is_hard_occupied`), 비터미널 멤버는 입력 판정에서는 점유가 아니지만 렌더에서 내용이 가려진다(`is_content_hidden`). 강제 해제(`force_detach_workspace`)와 연결 종료는 workspace lock과 멤버의 lock·매핑을 함께 지운다. 서버 로컬의 비-holder가 점유 workspace의 구조를 바꾸는 IPC는 거절한다. 원본 장비에서 레이아웃 공유를 켜면 그 점유 동안에는 양쪽이 구조를 바꿀 수 있다([원격 attach](../../features/remote-attach/index.md#서버피점유측-비-holder-구조-변경-차단)).
 
 ### busy와 attention 집계
 
