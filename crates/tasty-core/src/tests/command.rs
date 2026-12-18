@@ -435,3 +435,43 @@ fn a_remote_projection_keeps_the_saved_row_name_and_binding() {
     assert_eq!(ws.category, 3);
     assert_eq!(ws.remote_row.as_ref(), Some(&binding));
 }
+
+#[test]
+fn paired_mirror_transfer_checks_the_destination_before_detaching() {
+    let mut src = initial();
+    structure_only(&mut src);
+    let dst = src.clone();
+    set_row(&mut src, 50, None, 0);
+    let plan = |model: &JournalModel, cmd| {
+        let decision = decide_structure(model, &cmd).unwrap();
+        batch(100, model.applied.revision.unwrap(), &decision.events)
+    };
+    let out = plan(&src, StructuralCommand::RemoveRemoteRow { id: 50 });
+    let incoming = plan(
+        &dst,
+        StructuralCommand::SetRemoteRow {
+            id: 50,
+            row: remote_row(None, 0),
+        },
+    );
+    let mut source = CoreState::new_base();
+    projection::bootstrap::initialize(&mut source, &src).unwrap();
+    let mut target = CoreState::new_base();
+    let mut retired = Vec::new();
+    let mut transfer = |source: &mut CoreState, target: &mut CoreState, init| {
+        projection::apply_mirror_transfer(
+            (source, &src, &out),
+            (target, &dst, &incoming),
+            50,
+            init,
+            &mut retired,
+        )
+    };
+    assert!(transfer(&mut source, &mut target, false).is_err());
+    assert_eq!(source.mirror_workspaces().len(), 1);
+    assert!(transfer(&mut source, &mut target, true).unwrap().is_empty());
+    assert!(source.mirror_workspaces().is_empty());
+    let row = &target.mirror_workspaces()[0];
+    assert_eq!(row.id, 50);
+    assert_eq!(row.remote_row.as_ref().unwrap().profile, "mac");
+}

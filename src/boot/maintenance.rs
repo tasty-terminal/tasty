@@ -27,15 +27,7 @@ fn truncate_wal(store: &mut tasty_memory::MemoryStore) {
     }
 }
 
-/// 런타임과 같은 로그 보존 정책을 적용하고 필요하면 VACUUM·WAL 축소를 시도한다.
-pub(super) fn maintain_memory_at_boot(
-    arc: &std::sync::Arc<std::sync::Mutex<tasty_memory::MemoryStore>>,
-) {
-    let mut store = crate::poison::recover_mutex(
-        arc.lock(),
-        crate::core::MEMORY_WHAT,
-        &crate::core::MEMORY_POISONED,
-    );
+pub(super) fn maintain(store: &mut tasty_memory::MemoryStore) {
     // memory 값 상한이 task 결과 몫을 남기지 못하면 부팅 때 한 번 알린다.
     tasty_agent::task::record_limit::warn_if_no_result_room(store.config().entry_max_bytes);
     let now_ms = tasty_utils::time::unix_millis(tasty_utils::time::now_system())
@@ -43,8 +35,8 @@ pub(super) fn maintain_memory_at_boot(
         .unwrap_or(0);
     let mut pruned = 0u64;
     for policy in &crate::store::log_retention::ALL {
-        pruned += policy.enforce(&mut *store, now_ms);
+        pruned += policy.enforce(store, now_ms);
     }
-    vacuum_if_needed(&mut store, pruned);
-    truncate_wal(&mut store);
+    vacuum_if_needed(store, pruned);
+    truncate_wal(store);
 }

@@ -49,7 +49,15 @@ use crate::App;
 use crate::runtime::engine_access::EngineMut;
 use crate::{cli, hooks};
 
-use maintenance::maintain_memory_at_boot;
+/// 런타임과 같은 로그 보존 정책을 적용하고 필요하면 VACUUM·WAL 축소를 시도한다.
+fn maintain_memory_at_boot(arc: &std::sync::Arc<std::sync::Mutex<tasty_memory::MemoryStore>>) {
+    let mut store = crate::poison::recover_mutex(
+        arc.lock(),
+        crate::core::MEMORY_WHAT,
+        &crate::core::MEMORY_POISONED,
+    );
+    maintenance::maintain(&mut store);
+}
 
 /// 플러그인이 더 높은 Tasty를 요구할 때의 처리. release(`debug_build == false`)는 거절한다.
 /// debug(develop 개발 빌드)는 경고만 한다. develop의 루트 버전은 마지막 릴리스 값에 머물지만
