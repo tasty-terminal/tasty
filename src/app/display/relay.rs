@@ -9,6 +9,7 @@ use winit::window::WindowId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Origin {
     User,
+    #[cfg(any(debug_assertions, test))]
     Script,
     Reaction,
 }
