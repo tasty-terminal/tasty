@@ -1,12 +1,12 @@
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 use crate::state::terminal_view::TerminalPaintRegion;
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 use tasty_view::terminal_pass::{self, TerminalOverlays, TerminalPassCost, TerminalTarget};
 
 use super::GpuState;
 
 impl GpuState {
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     #[allow(clippy::too_many_arguments)] // reason: 터미널 렌더 컨텍스트 전체
     pub(super) fn render_terminals(
         &mut self,

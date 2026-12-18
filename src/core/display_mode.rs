@@ -49,6 +49,7 @@ pub(crate) struct DisplayModes {
 
 impl DisplayModes {
     /// 창 사이로 surface를 옮길 때 표시 모드도 함께 넘긴다.
+    #[cfg(any(feature = "gui", debug_assertions, test))]
     pub(crate) fn get(&self, surface_id: u32) -> SurfaceDisplayMode {
         self.modes.get(&surface_id).copied().unwrap_or_default()
     }
