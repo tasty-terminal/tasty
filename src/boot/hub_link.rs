@@ -8,23 +8,26 @@ use tasty_ipc::instance_file::{self, InstanceState};
 
 static LINK: Mutex<Option<String>> = Mutex::new(None);
 
+fn queue() -> std::sync::MutexGuard<'static, Option<String>> {
+    static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    crate::poison::recover_mutex(LINK.lock(), "Hub install link queue", &REPORTED)
+}
+
 pub(crate) fn enqueue(url: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         url.starts_with("tasty://") && url.len() <= 1024,
         "invalid install link"
     );
-    let mut slot = LINK
-        .lock()
-        .map_err(|_| anyhow::anyhow!("review queue unavailable"))?;
+    let mut slot = queue();
     anyhow::ensure!(slot.is_none(), "another review is pending");
     *slot = Some(url.to_owned());
     Ok(())
 }
 pub(crate) fn pending() -> bool {
-    LINK.lock().is_ok_and(|slot| slot.is_some())
+    queue().is_some()
 }
 pub(crate) fn take() -> Option<String> {
-    LINK.lock().ok()?.take()
+    queue().take()
 }
 
 pub(super) fn forward(home: &Path) -> anyhow::Result<std::process::ExitCode> {
