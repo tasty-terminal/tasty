@@ -36,6 +36,20 @@ fn workflow_submit_reads_the_file_fills_job_workspaces_and_sends_a_request_key()
     let tasks = &r.params["workflow"]["jobs"][0]["graph"]["tasks"];
     assert_eq!(tasks[0]["command"]["workspace_id"], 3);
     assert!(tasks[1]["command"].get("workspace_id").is_none());
+    let check = req(&[
+        "tasty",
+        "agent",
+        "workflow-submit",
+        "--workspace",
+        "3",
+        file,
+        "--dry-run",
+        "--request-key",
+        "same",
+    ]);
+    assert_eq!(check.method, "agent.workflow_validate");
+    assert_eq!(check.params, r.params);
+    assert!(check.idempotency_key.is_none());
     let generated = r.idempotency_key.expect("a key is always sent");
     assert!(!generated.is_empty());
 

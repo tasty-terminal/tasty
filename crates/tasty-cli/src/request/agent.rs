@@ -113,6 +113,7 @@ pub(super) fn agent_command_to_method_params(
             ("agent.workflow_list", p)
         }
         WorkflowSubmit {
+            dry_run,
             workspace_id,
             file,
             inputs,
@@ -121,6 +122,7 @@ pub(super) fn agent_command_to_method_params(
             task,
             ..
         } => workflow_submit(
+            *dry_run,
             *workspace_id,
             file,
             &text_inputs(inputs, file_inputs),
@@ -128,6 +130,7 @@ pub(super) fn agent_command_to_method_params(
             task.as_deref(),
         ),
         WorkflowRun {
+            dry_run,
             workspace_id,
             definition,
             inputs,
@@ -136,6 +139,7 @@ pub(super) fn agent_command_to_method_params(
             task,
             ..
         } => workflow_submit(
+            *dry_run,
             *workspace_id,
             &stored_definition(definition),
             &text_inputs(inputs, file_inputs),

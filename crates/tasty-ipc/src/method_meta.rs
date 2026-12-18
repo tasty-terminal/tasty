@@ -547,6 +547,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("agent.task_graph", plugin(Read, &[AgentManage])),
         ("agent.task_graph_validate", plugin(Read, &[AgentManage])),
         ("agent.task_graph_submit", plugin(Mutate, &[AgentManage])),
+        ("agent.workflow_validate", plugin(Read, &[AgentManage])),
         ("agent.workflow_submit", plugin(Mutate, &[AgentManage])),
         ("agent.workflow_delete", plugin(Mutate, &[AgentManage])),
         ("agent.workflow_list", plugin(Read, &[AgentManage])),

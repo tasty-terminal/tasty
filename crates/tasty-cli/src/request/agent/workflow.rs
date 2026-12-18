@@ -3,6 +3,7 @@
 use super::{inject_graph_workspace_id, put_caller_surface, put_cli_warnings};
 
 pub(super) fn workflow_submit(
+    dry_run: bool,
     workspace_id: u32,
     file: &str,
     inputs: &[(String, String)],
@@ -13,7 +14,14 @@ pub(super) fn workflow_submit(
     if let Some(task) = task {
         p["task"] = serde_json::Value::from(task);
     }
-    (method, p)
+    (
+        if dry_run {
+            "agent.workflow_validate"
+        } else {
+            method
+        },
+        p,
+    )
 }
 
 /// `--input` 값 뒤에 `--input-file` 이 가리킨 파일의 글을 문자열 입력으로 잇는다. 파일은 지금 읽고,

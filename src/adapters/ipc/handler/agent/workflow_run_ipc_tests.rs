@@ -610,3 +610,25 @@ fn the_list_and_the_report_cover_a_run_a_keyed_group_and_a_connected_group() {
     );
     assert_eq!(gone.error.expect("unknown id").code, -32602);
 }
+
+#[test]
+fn workflow_validation_does_not_create_runs_and_rejects_invalid_graphs() {
+    let mut core = core();
+    let mut body = json!({"workspace_id": 1, "workflow": workflow()});
+    let plan = ok(call(&mut core, "agent.workflow_validate", body.clone()));
+    assert_eq!(plan["activated"], false);
+    assert_eq!(plan["tasks"], 2);
+    assert!(plan.get("run_id").is_none());
+    body["workflow"]["jobs"][1]["needs"] = json!(["missing"]);
+    assert!(
+        call(&mut core, "agent.workflow_validate", body)
+            .error
+            .is_some()
+    );
+    let list = ok(call(
+        &mut core,
+        "agent.workflow_list",
+        json!({"workspace_id":1}),
+    ));
+    assert_eq!(list["workflows"], json!([]));
+}

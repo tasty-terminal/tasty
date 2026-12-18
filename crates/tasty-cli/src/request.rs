@@ -441,8 +441,16 @@ pub fn command_to_request(command: &Commands) -> JsonRpcRequest {
     // workflow 제출은 늘 멱등 키를 싣는다. 실행 머리에 남아 응답을 잃은 호출자가 실행을 찾는다.
     if let Commands::Agent {
         command:
-            crate::commands::AgentCommands::WorkflowSubmit { request_key, .. }
-            | crate::commands::AgentCommands::WorkflowRun { request_key, .. },
+            crate::commands::AgentCommands::WorkflowSubmit {
+                request_key,
+                dry_run: false,
+                ..
+            }
+            | crate::commands::AgentCommands::WorkflowRun {
+                request_key,
+                dry_run: false,
+                ..
+            },
     } = command
     {
         request.idempotency_key = Some(agent::workflow_submit_key(request_key.as_deref()));

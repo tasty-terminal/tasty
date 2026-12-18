@@ -19,6 +19,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- [Workflow](docs/dev-guide/agent-runner.md#workflow-실행) 정의를 `workflow-submit`과 `workflow-run`의 `--dry-run`으로 실행 없이 검사할 수 있다.
+
 ## [0.17.0] - 2026-12-18
 
 ### Added

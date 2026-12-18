@@ -191,6 +191,9 @@ pub enum AgentCommands {
     /// run is stored. Run and agent commands without a `workspace_id` get
     /// `--workspace`, as in `task-graph-submit`.
     WorkflowSubmit {
+        /// Validate without storing or executing the workflow.
+        #[arg(long)]
+        dry_run: bool,
         /// Workspace id (focus-independent — required).
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: u32,
@@ -225,6 +228,9 @@ pub enum AgentCommands {
     /// Run a saved workflow definition. Works like `workflow-submit` with the
     /// file that `workflow-def-save` stored.
     WorkflowRun {
+        /// Validate without storing or executing the workflow.
+        #[arg(long)]
+        dry_run: bool,
         /// Workspace id (focus-independent — required).
         #[arg(long = "workspace", visible_alias = "workspace-id")]
         workspace_id: u32,

@@ -1022,7 +1022,9 @@ fn route_engine_handler(
         "agent.task_graph_submit" => {
             agent::handle_task_graph_submit(core, engine, caller, id, &request.params)
         }
-        "agent.workflow_submit" => agent::handle_workflow_submit(core, engine, caller, id, request),
+        "agent.workflow_validate" | "agent.workflow_submit" => {
+            agent::handle_workflow_submit(core, engine, caller, id, request)
+        }
         "agent.workflow_delete" => {
             agent::handle_workflow_delete(core, engine, caller, id, &request.params)
         }

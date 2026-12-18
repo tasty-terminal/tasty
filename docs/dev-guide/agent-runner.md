@@ -1173,6 +1173,8 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
 
 ### workflow 실행
 
+`workflow-submit`과 `workflow-run`의 `--dry-run`은 읽기 전용 `agent.workflow_validate`를 호출한다. 제출과 같은 정적 검사를 수행하고 `valid`, `activated: false`, `jobs`와 `tasks` 개수, `warnings`를 반환한다. 실행 ID를 발급하거나 요청 키를 제출에 사용하지 않는다.
+
 사전 검사 범위와 실행 중 오류 처리의 기준은 [Workflow 엔진의 책임](../principles/performance-and-settings.md#workflow-엔진의-책임)을 따른다. 아래는 현재 제출과 실행에 적용되는 계약이다.
 
 `agent.workflow_submit`(CLI `tasty agent workflow-submit --workspace N <file|->`)은 job 여러 개를 실행 하나로 접수한다. job 은 그래프 제출의 그래프 하나이고, 앞 job 이 끝나고 시작 조건이 참이면 열린다.

@@ -39,6 +39,7 @@ pub fn handle_workflow_submit(
         Ok(spec) => spec,
         Err(e) => return agent_err_to_response(id, e),
     };
+    let dry_run = request.method == "agent.workflow_validate";
     spec.created_by_surface = crate::adapters::ipc::handler::caller_surface_id(params);
     spec.request_key = request.idempotency_key.clone();
     spec.input_values = params.get("inputs").cloned();
@@ -47,11 +48,20 @@ pub fn handle_workflow_submit(
         core,
         id,
         params,
-        move |tx| tx.workflow_admit(&scope, workspace_id, spec.clone(), false, now_ms()),
+        move |tx| tx.workflow_admit(&scope, workspace_id, spec.clone(), dry_run, now_ms()),
         move |core, id, plan| {
             let Some(plan) = plan else {
                 return JsonRpcResponse::success(id, json!({"admission":"busy"}));
             };
+            if dry_run {
+                return JsonRpcResponse::success(
+                    id,
+                    json!({
+                        "valid": true, "activated": false, "jobs": plan.jobs.len(),
+                        "tasks": plan.tasks().count(), "warnings": plan.warnings,
+                    }),
+                );
+            }
             let jobs: Vec<Value> = plan
                 .jobs
                 .iter()
