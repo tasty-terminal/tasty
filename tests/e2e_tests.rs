@@ -3845,7 +3845,8 @@ fn publish_cli_connection(
 ) -> tasty_ipc::connection_record::RecordPublication {
     use tasty_ipc::connection_record::{read_record, record_path_for};
     let record = read_record(&tasty.connection_record_path()).expect("read harness connection");
-    std::fs::write(home.join_local("tasty.port"), tasty.port().to_string()).expect("write CLI port");
+    std::fs::write(home.join_local("tasty.port"), tasty.port().to_string())
+        .expect("write CLI port");
     record
         .publish(&record_path_for(&home.join_local("tasty.port")))
         .expect("publish isolated CLI connection")
