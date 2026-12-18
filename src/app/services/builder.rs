@@ -209,6 +209,8 @@ impl AppServicesBuilder {
                 ),
             ),
             #[cfg(feature = "gui")]
+            requests: Default::default(),
+            #[cfg(feature = "gui")]
             reverse_offer: None,
             approval_store: Arc::new(tasty_approval::ApprovalStore::new()),
             telemetry_seq: Arc::new(tasty_telemetry::TelemetrySeq::new()),

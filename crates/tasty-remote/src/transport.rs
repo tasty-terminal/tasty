@@ -33,6 +33,7 @@ use tasty_ipc::stream::{self, StreamControl, StreamTag};
 /// 버리면 SSH 터널 회수가 터널 종료를 기다릴 수 있으므로 UI 스레드에서는
 /// [`super::outbound::Remote::retire_endpoint`]로 넘긴다.
 pub struct AttachEndpoint {
+    verified: Option<crate::ssh::OfferKey>,
     route: Route,
     port: u16,
     /// 이 끝점에서 만날 원격 인스턴스 ID. 목록 조회·생성에 쓴 터널과 연결이 따로 열리는 경로(팝업,
@@ -78,6 +79,7 @@ impl AttachEndpoint {
                 record: record_path.map(std::path::Path::to_path_buf),
             },
             port,
+            verified: None,
             expect_instance: None,
         }
     }
@@ -95,6 +97,7 @@ impl AttachEndpoint {
         Self {
             route: Route::Profile(profile),
             port: SSH_ENDPOINT_PORT,
+            verified: None,
             expect_instance: None,
         }
     }
@@ -114,6 +117,7 @@ impl AttachEndpoint {
                 first: Some(Box::new(connection.channel)),
             },
             port: SSH_ENDPOINT_PORT,
+            verified: None,
             expect_instance: None,
         }
     }
@@ -126,6 +130,7 @@ impl AttachEndpoint {
                 first: None,
             },
             port,
+            verified: None,
             expect_instance: None,
         }
     }
@@ -252,7 +257,8 @@ impl AttachEndpoint {
                 };
             }
             Route::Ssh(route) => {
-                let connection = crate::ssh::connect_attach(route, cancel)?;
+                let (connection, key) = crate::ssh::connect_with_identity(route, cancel)?;
+                self.verified = key;
                 self.route = Route::Ready {
                     endpoint: connection.endpoint,
                     first: Some(Box::new(connection.channel)),
@@ -310,9 +316,12 @@ impl AttachWay {
     pub fn open(self, cancel: &remote_link::AttemptCancel) -> anyhow::Result<AttachEndpoint> {
         match self {
             Self::Loopback(port) => Ok(AttachEndpoint::direct(port, None)),
-            Self::Ssh(route) => Ok(AttachEndpoint::over_ssh(crate::ssh::connect_attach(
-                &route, cancel,
-            )?)),
+            Self::Ssh(route) => {
+                let (connection, key) = crate::ssh::connect_with_identity(&route, cancel)?;
+                let mut ep = AttachEndpoint::over_ssh(connection);
+                ep.verified = key;
+                Ok(ep)
+            }
         }
     }
 
@@ -323,6 +332,7 @@ impl AttachWay {
             Self::Ssh(route) => AttachEndpoint {
                 route: Route::Ssh(route),
                 port: SSH_ENDPOINT_PORT,
+                verified: None,
                 expect_instance: None,
             },
         }
@@ -1302,7 +1312,8 @@ impl PreparedConnection {
             &cancel,
             heartbeat_timeout,
         )?;
-        Ok(Self::start(
+        let identity = endpoint.verified.take();
+        let mut prepared = Self::start(
             handshake,
             endpoint.port,
             endpoint.into_endpoint(),
@@ -1310,7 +1321,9 @@ impl PreparedConnection {
             wake,
             decode,
             heartbeat_timeout,
-        ))
+        );
+        prepared.transport.offer_key = identity;
+        Ok(prepared)
     }
 
     /// Called off the UI thread only after the accepting user approved the link.
@@ -1441,6 +1454,8 @@ impl PreparedConnection {
             tree,
             resize_acks,
             transport: super::client_session::ClientTransport {
+                offer_key: None,
+                offer_queries: Vec::new(),
                 workers,
                 output,
                 end,

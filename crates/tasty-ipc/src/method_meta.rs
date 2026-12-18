@@ -674,6 +674,11 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
             "remote.offer_surface",
             local_only(Mutate).kept_by_app_layer(),
         ),
+        ("remote.offer_trust", local_only(Mutate).kept_by_app_layer()),
+        (
+            "remote.request_offer",
+            local_only(Mutate).kept_by_app_layer(),
+        ),
         (
             "remote.offer_workspace",
             local_only(Mutate).kept_by_app_layer(),

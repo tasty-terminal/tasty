@@ -30,6 +30,8 @@ const MIN_HEADLESS_METHODS: usize = 8;
 
 /// 창·GPU 등이 필요해 헤드리스에서 지원하지 않는 메서드의 개별 근거.
 const NOT_IN_HEADLESS: &[(&str, &str)] = &[
+    ("remote.offer_trust", "자동 승인은 GUI에서만 등록한다"),
+    ("remote.request_offer", "원본 GUI에서 승인할 역점유 요청"),
     (
         "remote.offer_surface",
         "단독 터미널 제안은 로컬 GUI의 승인 처리와 연결된다",

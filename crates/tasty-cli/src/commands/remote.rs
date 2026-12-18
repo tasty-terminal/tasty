@@ -5,6 +5,27 @@ use clap::Subcommand;
 
 #[derive(Subcommand)]
 pub enum RemoteCommands {
+    /// List or revoke SSH peers approved for this app session
+    OfferTrust {
+        /// Remove one saved profile from the session allowlist
+        #[arg(long)]
+        remove: Option<String>,
+    },
+    /// Ask an attached peer to list or offer its own resources
+    RequestOffer {
+        /// Holder ID in attach.list
+        #[arg(long)]
+        client: u32,
+        /// Request a workspace by ID
+        #[arg(long,conflicts_with_all=["surface","cancel"])]
+        workspace: Option<u32>,
+        /// Request a terminal by ID
+        #[arg(long, conflicts_with = "cancel")]
+        surface: Option<u32>,
+        /// Cancel an outstanding request by run ID
+        #[arg(long)]
+        cancel: Option<u64>,
+    },
     /// Clear an individual soft marker while preserving its child relationship.
     ReleaseMarker {
         /// Local surface ID

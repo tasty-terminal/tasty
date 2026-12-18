@@ -50,6 +50,9 @@ pub(super) fn mirror_event_from_control(payload: &[u8]) -> Option<MirrorEvent> {
         Ok(StreamControl::Attention { surface_id, kind }) => {
             Some(MirrorEvent::Attention(surface_id, kind))
         }
+        Ok(StreamControl::RequestOffer { request_id, action }) => {
+            Some(MirrorEvent::OfferQuery(request_id, action))
+        }
         Ok(StreamControl::NotificationSound { surface_id }) => {
             Some(MirrorEvent::NotificationSound(surface_id))
         }

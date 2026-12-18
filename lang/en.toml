@@ -2091,6 +2091,12 @@ share_layout = "Share layout"
 stop_sharing_layout = "Stop sharing layout"
 share_layout_hint = "Allow local layout changes. The attached client keeps exclusive terminal input."
 disconnected_summary = "Disconnected"
+request_offer_trust = "Trust until exit"
+request_offer_warning = "Trust the entire peer computer to request any local terminal or workspace until Tasty exits."
+request_offer_title = "Share with a connected peer?"
+request_offer_list = "A peer requests your workspace and terminal IDs."
+request_offer_workspace = "A peer requests control of workspace {}."
+request_offer_terminal = "A peer requests control of terminal {}."
 offer_title = "View a remote workspace or terminal?"
 offer_body = "Device {} wants to share a workspace or terminal here. Allow once?"
 offer_allow = "Allow once"
@@ -3384,6 +3390,27 @@ help = "URL (for html type)"
 
 [cli.help._root.remote]
 about = "Remote (SSH) attach to a surface/workspace on another host — `remote attach`"
+
+[cli.help._root.remote.offer-trust]
+about = "List or revoke SSH peers approved for this app session"
+
+[cli.help._root.remote.offer-trust.arg.remove]
+help = "Remove one saved profile from the session allowlist"
+
+[cli.help._root.remote.request-offer]
+about = "Ask an attached peer to list or offer its own resources"
+
+[cli.help._root.remote.request-offer.arg.client]
+help = "Holder ID in attach.list"
+
+[cli.help._root.remote.request-offer.arg.workspace]
+help = "Request a workspace by ID"
+
+[cli.help._root.remote.request-offer.arg.surface]
+help = "Request a terminal by ID"
+
+[cli.help._root.remote.request-offer.arg.cancel]
+help = "Cancel an outstanding request by run ID"
 
 [cli.help._root.remote.release-marker]
 about = "Clear an individual soft marker while preserving its child relationship"

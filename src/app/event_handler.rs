@@ -641,6 +641,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_pending_info_modal_requests();
         self.dispatch_pending_file_picker_results();
         self.poll_reverse_offers();
+        self.poll_offer_queries();
         self.dispatch_pending_script_confirm();
         self.dispatch_plugin_popup_events();
         self.process_plugins_window_actions();
@@ -1717,6 +1718,9 @@ impl App {
             );
         }
         // attention 해제는 저장 대상이 아니므로 레이아웃 저장은 예약하지 않는다.
+        for (client, reply) in outcome.offer_replies.drain(..) {
+            self.services.requests.receive(client, reply, hub);
+        }
         for (client_id, remote_surface_id) in outcome.attention_clear_requests.drain(..) {
             self.apply_on_first_engine(|engine| {
                 engine.apply_attached_attention_clear(client_id, remote_surface_id)

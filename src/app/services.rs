@@ -39,6 +39,8 @@ pub(crate) struct AppServices {
     pub(crate) file_clipboard: crate::clipboard::files::Handle,
     pub(crate) profile_detections: tasty_remote::profile_detection::ProfileDetections,
     #[cfg(feature = "gui")]
+    pub(crate) requests: crate::app::attach_client::solicit::Broker,
+    #[cfg(feature = "gui")]
     pub(crate) reverse_offer: Option<crate::app::attach_client::offers::Prompt>,
     pub(crate) approval_store: Arc<tasty_approval::ApprovalStore>,
     pub(crate) telemetry_seq: Arc<tasty_telemetry::TelemetrySeq>,

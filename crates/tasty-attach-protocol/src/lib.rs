@@ -8,8 +8,8 @@
 
 mod descriptor;
 mod inherit_cwd;
-mod overview;
 pub mod outbound;
+mod overview;
 pub mod reply;
 pub mod rpc;
 
@@ -193,17 +193,41 @@ fn string_or_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
     Ok(value.as_str().unwrap_or_default().to_string())
 }
 
+/// A request cannot provide a route, credentials, or the requester's identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OfferQuery {
+    List,
+    Workspace { id: u32 },
+    Terminal { id: u32 },
+    Cancel,
+}
+
 /// 세션 중 전달하는 event 태그 기반 Control 메시지. handshake descriptor는 별도 JSON이다.
 /// 모르는 variant는 역직렬화에 실패하고 소비자가 무시한다. Loss를 보내는 경로는 둘이다
 /// (각 경로는 [`StreamControl::Loss`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum StreamControl {
+    RequestOffer {
+        request_id: u64,
+        action: OfferQuery,
+    },
+    OfferReply {
+        request_id: u64,
+        status: String,
+        workspaces: Vec<u32>,
+        terminals: Vec<u32>,
+    },
     /// Client→server: an ordered boundary after previously queued Data/MeshInput.
-    InputCheckpoint { sequence: u64 },
+    InputCheckpoint {
+        sequence: u64,
+    },
     /// Server→client: the main loop dispatched the input preceding this boundary.
     /// Rejected input still follows its existing error path; receipt is not success.
-    InputProcessed { sequence: u64 },
+    InputProcessed {
+        sequence: u64,
+    },
     /// 클라이언트→서버: 이 연결에서 접수 회신 붙여넣기를 쓰겠다고 밝힌다. 서버는 받은 순간 이 연결의 지금
     /// 터미널 구독마다 [`StreamControl::InputTarget`]을 보내고, 이후 새 구독에도 보낸다. 표시는 연결이 끝나면
     /// 사라진다. 밝히지 않은 연결(CLI attach, 구 client)은 토큰을 받지 않고, 그 연결의 요청은
@@ -257,7 +281,9 @@ pub enum StreamControl {
         rows: usize,
     },
     /// Only emitted once the underlying PTY has actually changed size.
-    ResizeRedraw { surface_id: u32 },
+    ResizeRedraw {
+        surface_id: u32,
+    },
     /// 서버→클라이언트: 원격 surface의 busy/idle 상태. mirror의 활동 표시에 사용한다.
     /// 서버는 1Hz 조회에서 바뀐 값을 보낸다. 송신 전에 변화 캐시가 갱신되므로
     /// 버려진 프레임을 다음 tick이 같은 값으로 다시 보내지는 않는다.
@@ -366,7 +392,9 @@ pub enum StreamControl {
     /// [`StreamControl::BulkResult`] 로 원격 절대경로(또는 실패사유)를 회신한다.
     ///
     /// Direction: **client→server**.
-    BulkCommit { transfer_id: u64 },
+    BulkCommit {
+        transfer_id: u64,
+    },
     /// bulk 전송 결과. `ok=true` 면 `path` 에 원격 파일시스템 절대경로, `ok=false` 면
     /// `reason` 에 실패사유(용량 초과·미인가·저장 실패 등). 소비자(mirror 터미널 이미지 붙여넣기 업로드 · 전송 진행/실패 팝업)가 이 경로를
     /// 대화형 스트림에 삽입하거나 진행 UI 에 표시한다.
@@ -416,9 +444,14 @@ pub enum StreamControl {
     /// 클라이언트→서버: frame_seq가 끊겼을 때 전체 텍스처를 다시 요청한다.
     /// 서버는 다음 set_context에 need_full_textures를 켠다. 별도 ack 대신
     /// 해당 surface의 full_textures=true인 MeshData가 도착했는지 확인한다.
-    MeshFullResendRequest { surface_id: u32 },
+    MeshFullResendRequest {
+        surface_id: u32,
+    },
     /// The server and current plugin accept surface edit requests.
-    MeshEditSupport { surface_id: u32, enabled: bool },
+    MeshEditSupport {
+        surface_id: u32,
+        enabled: bool,
+    },
     /// UTF-8 chunks. Only an explicit negative result permits replay.
     MeshEditOutcome {
         surface_id: u32,
@@ -475,7 +508,10 @@ pub enum StreamControl {
     },
     /// 서버→클라이언트: mesh mirror가 불가능한 surface의 오류.
     /// 대상 부재·지원 kind 아님·플러그인 미실행 등의 reason을 보낸다.
-    MeshError { surface_id: u32, reason: String },
+    MeshError {
+        surface_id: u32,
+        reason: String,
+    },
     /// 서버→클라이언트: 이 연결에서 프레임이 유실됐다. 보내는 경로가 둘이고 조건이 다르다.
     /// - StreamHub 송신 큐의 누적 손실: client의 명시 선언(ClientLossNotify)으로 게이트한다. 선언한 연결에만 보내며
     ///   새 출력보다 먼저 큐에 넣는다. 유실 뒤에 선언하면 그전의 누적 손실도 알린다.

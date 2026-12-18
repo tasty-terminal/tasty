@@ -108,6 +108,8 @@ pub(crate) fn test_session_with_frames(
     .into_parts();
     let session = AttachClientSession {
         transport: ClientTransport {
+            offer_key: None,
+            offer_queries: Vec::new(),
             workers: tasty_remote::transport::ConnectionWorkers::new(control, Vec::new()),
             output: MirrorOutbox::new(tx.epoch()),
             end: Arc::new(tasty_remote::transport_end::TransportEnd::new()),

@@ -115,6 +115,28 @@ impl App {
             self.ipc_dispatch_remote_workspaces(cmd);
             return IpcStep::Handled;
         }
+        if cmd.request.method == "remote.offer_trust" {
+            let id = cmd.request.id.clone().unwrap_or_default();
+            let response = match self
+                .services
+                .requests
+                .permissions(&cmd.request.params, caller)
+            {
+                Ok(value) => host_ipc::protocol::JsonRpcResponse::success(id, value),
+                Err(reason) => host_ipc::protocol::JsonRpcResponse::invalid_params(id, reason),
+            };
+            send_response(&cmd.response_tx, response);
+            return IpcStep::Handled;
+        }
+        if cmd.request.method == "remote.request_offer" {
+            let id = cmd.request.id.clone().unwrap_or_default();
+            let response = match self.request_offer(&cmd.request.params, caller) {
+                Ok(value) => host_ipc::protocol::JsonRpcResponse::success(id, value),
+                Err(reason) => host_ipc::protocol::JsonRpcResponse::invalid_params(id, reason),
+            };
+            send_response(&cmd.response_tx, response);
+            return IpcStep::Handled;
+        }
         if cmd.request.method == "remote.offer_surface" {
             self.ipc_dispatch_offer_workspace(cmd, caller, true);
             return IpcStep::Handled;

@@ -50,6 +50,7 @@ pub enum MirrorEvent {
     /// None이면 원격 attention 해제다. 로컬 완료 감지와 별도로 반영한다.
     Attention(u32, Option<tasty_ipc::stream::AttentionKindWire>),
     /// 서버가 넘긴 알림음 한 번. 원격 surface ID이며 0은 workspace 알림이다.
+    OfferQuery(u64, tasty_ipc::stream::OfferQuery),
     NotificationSound(u32),
     /// 원격 cwd. 로컬 파일시스템 경로로 사용하지 않으며 None이면 값을 지운다.
     Cwd(u32, Option<String>),
@@ -316,6 +317,8 @@ pub struct AttachClientSession {
     pub transport: ClientTransport,
 }
 pub struct ClientTransport {
+    pub offer_key: Option<crate::ssh::OfferKey>,
+    pub offer_queries: Vec<(u64, tasty_ipc::stream::OfferQuery)>,
     pub workers: crate::transport::ConnectionWorkers,
     pub output: MirrorOutbox,
     /// 이 연결의 끝. reader·쓰기 스레드·로컬 해제 가운데 하나만 확정한다. App 은 회차 관측에서만

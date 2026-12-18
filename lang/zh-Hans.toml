@@ -2044,6 +2044,12 @@ share_layout = "共享布局"
 stop_sharing_layout = "停止共享布局"
 share_layout_hint = "允许在本机修改布局。只有已连接的客户端可以向终端输入。"
 disconnected_summary = "连接已断开"
+request_offer_trust = "允许到退出"
+request_offer_warning = "退出 Tasty 前信任对端整台计算机，自动允许其控制任何本地终端或工作区。"
+request_offer_title = "与已连接的对端共享吗？"
+request_offer_list = "对端请求工作区与终端编号列表。"
+request_offer_workspace = "对端请求控制工作区 {}。"
+request_offer_terminal = "对端请求控制终端 {}。"
 offer_title = "显示远程工作区或终端？"
 offer_body = "设备 {} 请求共享工作区或终端。允许本次连接吗？"
 offer_allow = "仅允许一次"
@@ -3370,6 +3376,27 @@ help = "URL（用于 html 类型）"
 
 [cli.help._root.remote]
 about = "通过远程（SSH）附加到其他主机上的 Surface/工作区——`remote attach`"
+
+[cli.help._root.remote.offer-trust]
+about = "列出或移除本次运行中已授权的对端"
+
+[cli.help._root.remote.offer-trust.arg.remove]
+help = "要移除的配置"
+
+[cli.help._root.remote.request-offer]
+about = "向已连接的对端请求列表或共享"
+
+[cli.help._root.remote.request-offer.arg.client]
+help = "attach.list 中的占用者 ID"
+
+[cli.help._root.remote.request-offer.arg.workspace]
+help = "工作区 ID"
+
+[cli.help._root.remote.request-offer.arg.surface]
+help = "终端 ID"
+
+[cli.help._root.remote.request-offer.arg.cancel]
+help = "取消的请求编号"
 
 [cli.help._root.remote.release-marker]
 about = "保留父子关系并清除单个占用标记"

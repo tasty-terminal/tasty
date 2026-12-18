@@ -443,6 +443,18 @@ pub fn listener_absent_port(error: &anyhow::Error) -> Option<u16> {
     })
 }
 
+mod offer_key;
+pub use offer_key::OfferKey;
+pub(crate) fn connect_with_identity(
+    route: &AttachRoute,
+    cancel: &tasty_net_transport::AttemptCancel,
+) -> Result<(tasty_net_transport::Connection, Option<OfferKey>)> {
+    let Some((fixed, identity, _snapshot)) = offer_key::pinned_identity(route) else {
+        return Ok((connect_attach(route, cancel)?, None));
+    };
+    Ok((connect_attach(&fixed, cancel)?, Some(identity)))
+}
+
 /// SSH로 원격 Tasty의 연결 레코드를 찾고, 포트 발견과 터널의 대상이 같은지 본 뒤 터널을 띄우고 첫
 /// 채널을 연다(라이브러리 `SshTransport::connect_with`). 터널은 돌려준 연결의 끝점과 그 위 채널들이
 /// 쥐며, 마지막 것이 놓이면 라이브러리가 회수한다. 블로킹한다.

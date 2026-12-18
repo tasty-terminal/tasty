@@ -39,6 +39,7 @@ pub(crate) struct Incoming {
 }
 
 pub(crate) fn answer(core: &mut AppServices, id: &ApprovalId, choice: &str) {
+    core.requests.answer(id, choice);
     if core
         .reverse_offer
         .as_ref()
@@ -55,7 +56,7 @@ pub(crate) fn answer(core: &mut AppServices, id: &ApprovalId, choice: &str) {
     }
 }
 
-fn request(device: &str, remaining: Duration) -> ApprovalRequest {
+pub(super) fn request(device: &str, remaining: Duration) -> ApprovalRequest {
     ApprovalRequest {
         id: ApprovalId::generate(),
         requester: Requester::User,

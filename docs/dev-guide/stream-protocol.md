@@ -53,6 +53,8 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
 - `mesh_ime_cursor`
 - `attention`
 - `notification_sound`
+- `request_offer`
+- `offer_reply`
 - `cwd`
 - `foreground`
 - `mesh_error`

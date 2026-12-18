@@ -955,3 +955,21 @@ fn receipted_paste_messages_roundtrip_with_their_event_tags() {
     assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), rejected);
     assert_eq!(INPUT_RECEIPT_UNSUPPORTED, "unsupported");
 }
+
+#[test]
+fn offer_queries_do_not_accept_requester_credentials_or_routes() {
+    let wire = serde_json::json!({"event":"request_offer","request_id":19,"action":{"kind":"workspace","id":3}});
+    let parsed = serde_json::from_value::<StreamControl>(wire.clone()).unwrap();
+    assert_eq!(
+        parsed,
+        StreamControl::RequestOffer {
+            request_id: 19,
+            action: OfferQuery::Workspace { id: 3 }
+        }
+    );
+    for bad in ["device_id", "profile", "host_key", "address"] {
+        let mut forged = wire.clone();
+        forged["action"][bad] = "forged".into();
+        assert!(serde_json::from_value::<StreamControl>(forged).is_err());
+    }
+}

@@ -2037,6 +2037,12 @@ share_layout = "レイアウトを共有"
 stop_sharing_layout = "レイアウトの共有を停止"
 share_layout_hint = "この端末でもレイアウトを変更できます。ターミナル入力は接続した端末に限られます。"
 disconnected_summary = "接続が切れました"
+request_offer_trust = "終了まで許可"
+request_offer_warning = "Tasty 終了まで相手のコンピュータ全体を信頼し、すべての端末とワークスペースの操作を自動で許可します。"
+request_offer_title = "接続相手と共有しますか？"
+request_offer_list = "相手がワークスペースと端末の番号一覧を要求しています。"
+request_offer_workspace = "相手がワークスペース {} の操作を要求しています。"
+request_offer_terminal = "相手が端末 {} の操作を要求しています。"
 offer_title = "リモートのワークスペースまたは端末を表示しますか？"
 offer_body = "デバイス {} がワークスペースまたは端末を共有しようとしています。今回の接続を許可しますか？"
 offer_allow = "今回のみ許可"
@@ -3309,6 +3315,27 @@ help = "URL（html 種別のとき）"
 
 [cli.help._root.remote]
 about = "別ホストのサーフェス・ワークスペースにリモート（SSH）で attach する — `remote attach`"
+
+[cli.help._root.remote.offer-trust]
+about = "終了まで許可した相手を表示または削除します"
+
+[cli.help._root.remote.offer-trust.arg.remove]
+help = "削除するプロファイル"
+
+[cli.help._root.remote.request-offer]
+about = "接続相手に一覧または共有を要求"
+
+[cli.help._root.remote.request-offer.arg.client]
+help = "attach.list の占有者 ID"
+
+[cli.help._root.remote.request-offer.arg.workspace]
+help = "ワークスペース ID"
+
+[cli.help._root.remote.request-offer.arg.surface]
+help = "ターミナル ID"
+
+[cli.help._root.remote.request-offer.arg.cancel]
+help = "取り消す要求番号"
 
 [cli.help._root.remote.release-marker]
 about = "親子関係を維持して個別の占有表示を消します"

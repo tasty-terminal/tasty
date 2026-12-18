@@ -28,6 +28,7 @@ mod projection;
 mod resize_sync;
 mod resources;
 pub(crate) mod round_intake;
+pub(crate) mod solicit;
 mod survivors;
 mod terminal_read;
 

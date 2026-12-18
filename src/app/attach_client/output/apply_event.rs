@@ -33,6 +33,7 @@ pub(super) fn apply_one_mirror_event(
     ev: MirrorEvent,
 ) {
     match ev {
+        MirrorEvent::OfferQuery(id, action) => super::super::solicit::enqueue(sess, id, action),
         MirrorEvent::Html(reply) => super::super::html::receive(sess, reply),
         MirrorEvent::Http(reply) => {
             #[cfg(all(

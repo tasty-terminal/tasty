@@ -862,3 +862,18 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 `gallery/layouts-loading-prelayout.jsx`는 생성 선행 배치와 응답 대기 표시의 시각 소스다. dot/워크스페이스 항목은 사이드바 시각 소스, mirror 타일은 작업영역 시각 소스를 따른다. 점유/mirror 는 *상태*일 뿐 새 레이아웃이 아니다.
 
 확정 구조 변경은 영향받은 workspace에만 변경 통지를 예약한다. 이동은 이전과 이후 소속을 모두 포함하고 삭제는 이전 소속으로 판단한다. 같은 holder에 같은 트리를 보냈으면 중복 전송을 생략하며, 점유 해제·연결 종료 시 해당 전송 캐시를 제거한다. Result→Delta→tap 순서는 유지한다.
+
+## 이미 연결한 상대에게 역점유 요청하기
+
+기존 워크스페이스를 점유한 쪽만 요청을 받는다. 서버에서 IPC `attach.list`의 holder 번호를 사용한다. 역점유 요청은 원본 측이 직접 제공을 시작하기 전까지 권한을 바꾸지 않는다. 원본에서 승인하고 요청한 쪽에서 수신을 확인하면 기존 미러와 별개로 열린다.
+
+- `tasty remote request-offer --client 1`은 번호 목록을 요청한다. 상대가 승인하면 `run.result`의 workspaces와 terminals에 원본 ID만 온다. 미러는 제외한다.
+- `--workspace 513` 또는 `--surface 513`으로 대상 하나를 지정한다. 후자는 터미널에 사용한다. 응답 offering은 제공 요청을 시작했다는 뜻이다. 실제 제어권은 attach.list로 확인한다.
+- `--cancel 7`은 대기 중인 요청 7을 철회한다. 이미 수락된 연결은 별도로 해제한다. 한 연결에 한 건만 대기한다. 기본 승인 제한은 60초다.
+- 로컬 전용 IPC `remote.request_offer`는 client와 선택 인자 workspace_id, surface_id, cancel 중 최대 하나를 받는다. 목록 및 제공 요청은 run을, 철회는 cancelled를 돌려준다. 기존 채널에서 request_offer와 offer_reply를 주고받는다. 전송이 끊기거나 응답이 없으면 성공으로 간주하지 않는다.
+
+### SSH 프로필의 자동 승인
+
+기본값은 매번 수동 승인이다. 연결을 연 쪽에서 요청 창의 프로필·사용자와 호스트·SHA256 지문을 확인하고 종료 전까지 허용을 직접 선택한다. 이 선택은 해당 컴퓨터 전체를 신뢰하며 그 상대의 목록과 모든 로컬 워크스페이스·터미널 요청에 적용된다. Tasty를 종료하면 등록이 사라진다. `tasty remote offer-trust`로 목록을 보고 `--remove 프로필명`으로 해제한다. 로컬 IPC `remote.offer_trust`의 선택 인자 remove도 같다. IPC로 등록하지 않는다.
+
+자동 승인은 사용자와 호스트가 명시되고 SSH 프로필이 단일 Ed25519 호스트 키를 고정한 경우에만 제공한다. extra_options에 StrictHostKeyChecking=yes, 단일 호스트 키 파일의 절대 경로를 지정한 UserKnownHostsFile, GlobalKnownHostsFile=none, KnownHostsCommand=none, VerifyHostKeyDNS=no, ControlPath=none, UpdateHostKeys=no, HostKeyAlgorithms=ssh-ed25519가 명시된 경우다. 키 파일을 읽을 때와 연결할 때 같은 내용을 쓴다. 조직의 별도 검증 설정이 필요하면 기존 설정과 수동 승인을 유지한다. 지문·접속 대상·프로필 중 하나라도 달라지면 자동 승인하지 않는다. SSH 자체의 접속 거부는 그대로 유지한다.

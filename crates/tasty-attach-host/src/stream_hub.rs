@@ -77,6 +77,7 @@ pub struct PumpOutcome {
     pub resize_requests: Vec<(StreamClientId, u32, usize, usize)>,
     /// mirror 사용자의 attention 해제 요청. holder를 확인한 뒤 원격 상태를 지운다.
     /// 이후 attention 변경 통지가 mirror에 반영된다.
+    pub offer_replies: Vec<(StreamClientId, crate::stream::StreamControl)>,
     pub attention_clear_requests: Vec<(StreamClientId, u32)>,
     /// `(client_id, surface_id)` explicit full-texture-resend requests
     /// ([`StreamControl::MeshFullResendRequest`](crate::stream::StreamControl)),
@@ -969,6 +970,9 @@ impl StreamHub {
                                 }) => {
                                     out.resize_requests
                                         .push((client_id, surface_id, cols, rows));
+                                }
+                                Ok(reply @ crate::stream::StreamControl::OfferReply { .. }) => {
+                                    out.offer_replies.push((client_id, reply))
                                 }
                                 Ok(crate::stream::StreamControl::ClientAttentionClear {
                                     surface_id,

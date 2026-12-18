@@ -23,6 +23,7 @@ base64 = "0.22"
 url = "2"
 flate2 = "=1.1.9"
 sha2 = "0.10"
+tempfile = "3"
 httparse = "=1.10.1"
 tokio = { version = "=1.54.1", features = ["io-util", "time"] }
 

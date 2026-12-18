@@ -50,6 +50,31 @@ pub(crate) const WEBHOOK_CONFIG_DEPRECATED: &str =
 /// `--into-gui`(원격 GUI mirror 위임)뿐이다.
 fn remote_command_to_method_params(command: &RemoteCommands) -> (&'static str, serde_json::Value) {
     match command {
+        RemoteCommands::OfferTrust { remove } => (
+            "remote.offer_trust",
+            remove.as_ref().map_or_else(
+                || serde_json::json!({}),
+                |p| serde_json::json!({"remove":p}),
+            ),
+        ),
+        RemoteCommands::RequestOffer {
+            client,
+            workspace,
+            surface,
+            cancel,
+        } => {
+            let mut p = serde_json::json!({"client":client});
+            if let Some(w) = workspace {
+                p["workspace_id"] = (*w).into();
+            }
+            if let Some(s) = surface {
+                p["surface_id"] = (*s).into();
+            }
+            if let Some(c) = cancel {
+                p["cancel"] = (*c).into();
+            }
+            ("remote.request_offer", p)
+        }
         RemoteCommands::Attach {
             reverse: true,
             surface,
