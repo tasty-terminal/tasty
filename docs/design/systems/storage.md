@@ -61,6 +61,10 @@ CREATE TABLE meta (              -- 스키마 메타데이터 (key-value)
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE recent_markdown (   -- 레거시 호환. 최초 로드 때 한 번 이관
+    path TEXT PRIMARY KEY,
+    opened_at INTEGER NOT NULL
+);
 CREATE TABLE recent_files (      -- 종류별 최근 경로
     kind TEXT NOT NULL,
     path TEXT NOT NULL,
@@ -85,9 +89,9 @@ CREATE TABLE recent_file_order ( -- 종류별 목록 순서(rank 0이 최신)
   저장은 그 종류의 목록 전체를 다시 쓰므로 같은 키의 옛 행이 남지 않는다. 마이그레이션 체인이
   없는 fresh-start 정책이라 GUI 부팅의 한 번 읽기가 같은 transaction 안에서 레거시 이관과
   정규화 dedup으로 기존 중복을 접는다. 상한 밖의 옛 행은 그 종류의 첫 저장이 정리한다.
-- **기록 진입점**: markdown-open 이 수렴하는 인텐트 계층(`Intent::NewTab`/
-  `ConvertSurface`, file-dispatch 직접 `CreateTab`)에서 `MainViewState::record_recent`
-  로 1회 기록한다 — 파일-열기 팝업·주소창 navigate·링크 클릭이 모두 반영된다.
+- **기록 진입점**: surface kind의 `records_recent`가 참이고 생성 인자에 `file`이 있으면, 생성이 확정될 때
+  `src/app/journal/commands/create.rs`가 `RecentFiles::add`로 기록한다. 탐색기는 사용자가 폴더를 옮길 때
+  `src/adapters/ui/egui_panels.rs`에서 `directory` kind로 기록한다.
 
 ### 최근 목록의 창 간 일관성
 
@@ -279,7 +283,7 @@ target/release/examples/commit_baseline <빈 디렉터리> <결과.jsonl>
 
 ### 저장 실행기 측정
 
-memory writer를 도입한 뒤 2026-10-12 같은 컴퓨터(20코어, 1분 부하 평균 3.8~10.4)에서 도입 전 harness(직접 잠금 시나리오만)와 도입 후 harness를 3회씩 번갈아 실행했다. writer는 호스트처럼 `SharedStore`로 저장소에 닿고 대리 메인 루프는 같은 잠금을 직접 잡는다. `submit`은 호출 스레드가 접수에서 돌아오기까지, `completion`은 접수부터 결과가 준비되기까지의 시간이다. 값은 3회의 범위다.
+memory writer를 도입한 뒤 2026-10-12 같은 컴퓨터(20코어, 1분 부하 평균 3.8~10.4)에서 도입 전 harness(직접 잠금 시나리오만)와 도입 후 harness를 3회씩 번갈아 실행했다. writer는 시험 구성인 `WriterStore::shared`로 저장소에 닿고 대리 메인 루프는 같은 잠금을 직접 잡는다. `submit`은 호출 스레드가 접수에서 돌아오기까지, `completion`은 접수부터 결과가 준비되기까지의 시간이다. 값은 3회의 범위다.
 
 직접 잠금 시나리오는 두 harness에서 같은 코드다. 전후 범위가 겹쳐 writer 코드가 직접 경로를 느리게 하지 않았음을 보인다.
 
@@ -390,17 +394,17 @@ memory·state·file writer의 공통 관측은 [저장 실행기 관측](storage
 
 ## 텍스트 파일을 SQLite 로 옮기지 않는 이유
 
-`config.toml` / `remote-profiles.toml` / `file-handlers.toml` / `themes/*.toml` 는 **사용자 편집·버전관리 대상**이다. 주석·diff 추적에 텍스트가 적합하고 앱이 자동으로 덮어쓰지 않으므로 SQLite 로 옮길 이점이 없다. 반대로 최근 파일처럼 앱이 자동 누적하는 데이터는 SQLite 가 맞다.
+`config.toml` / `remote-profiles.toml` / `file-handlers.toml` / `themes/*.toml` 는 **사용자 편집·버전관리 대상**이다. 주석·diff 추적에 텍스트가 적합하다. 앱은 설정을 저장할 때 `config.toml` 을 다시 쓰고 부팅 때 빌트인 테마 파일을 임베드 원본과 맞추지만([테마 시스템](theme.md)), 사용자가 만든 테마 파일은 자동으로 덮어쓰지 않는다. 이 파일들은 앱이 사용 중에 데이터를 쌓는 곳이 아니므로 SQLite 로 옮길 이점이 없다. 반대로 최근 파일처럼 앱이 자동 누적하는 데이터는 SQLite 가 맞다.
 
 ## 백업
 
 `state.db` 는 WAL 덕분에 단일 프로세스 종료 시점에 일관성이 보장된다. 별도 주기 백업은 만들지 않는다. 수동 백업은 앱이 종료된 일관된 상태에서 `state.db`, `state.db-wal`, `state.db-shm` 세 파일을 함께 복사한다.
 
-**해석하지 못한 사용자 파일은 덮어쓰기 전에 보존한다.** `config.toml` 과 `layouts/NN.json` 은 앱이 다시 쓰는 파일이라, 파싱에 실패한 뒤 기본값으로 폴백하면 다음 저장이 원본을 지운다. 그래서 **저장 직전에** 원본을 `<파일명>.bak`(중복이면 `.bak.2` … `.bak.9`)으로 **rename** 해 자리를 비운 뒤 쓴다. copy 가 아니라 rename 인 이유는 원본이 자리를 떠야 이어지는 write 가 데이터를 지우지 않기 때문이다.
+**해석하지 못한 사용자 파일은 덮어쓰기 전에 보존한다.** `config.toml` 은 앱이 다시 쓰는 파일이라, 파싱에 실패한 뒤 기본값으로 폴백하면 다음 저장이 원본을 지운다. 그래서 **저장 직전에** 원본을 `<파일명>.bak`(중복이면 `.bak.2` … `.bak.9`)으로 **rename** 해 자리를 비운 뒤 쓴다. copy 가 아니라 rename 인 이유는 원본이 자리를 떠야 이어지는 write 가 데이터를 지우지 않기 때문이다. 레이아웃은 journal worker 가 `structure/journal.db` 에 저장한다. 옛 `layouts/NN.json` 은 최초 이관 입력으로만 읽고 다시 쓰지 않으므로 이 백업을 거치지 않는다([레이아웃 영속화](../../features/layout-persistence/index.md#저장-시점과-legacy-파일)).
 
 `gc_scrollback_orphans_all_slots_in`은 참조 집합을 확정하지 못하면 그 회차의 scrollback GC를 건너뛴다. `layouts/` 목록을 읽지 못했거나 개별 항목 오류로 목록이 불완전할 수 있을 때, 열거된 슬롯 하나라도 읽거나 해석하지 못했을 때, 아직 이관되지 않은 옛 `layout.json`을 읽거나 해석하지 못했을 때가 해당한다. 참조를 알 수 없는 원본의 `.bin`을 지우지 않기 위한 처리다. 자세한 범위는 [레이아웃 영속화](../../features/layout-persistence/index.md#surface-내용-복원-현재-터미널-scrollback)를 참고한다.
 
-**보존 시점은 로드가 아니라 저장이다.** 로드는 "해석하지 못했다" 는 사실만 값에 실어 돌려주고 파일은 그대로 둔다. 부팅 중 같은 파일을 읽는 곳이 여럿이고(설정은 런처와 GUI 가 각각, 레이아웃 슬롯은 scrollback GC 와 engine 이 각각) 그 둘은 별개 프로세스라, 읽는 쪽이 파일을 옮기면 나중에 읽는 쪽은 "파일 없음" 만 보게 된다 — 사용자에게 알릴 주체가 사건을 모르게 되고, 나중에 읽은 쪽이 잘못된 이유로 저장을 금지할 수도 있다.
+**보존 시점은 로드가 아니라 저장이다.** 로드는 "해석하지 못했다" 는 사실만 값에 실어 돌려주고 파일은 그대로 둔다. 부팅 중 같은 파일을 읽는 곳이 여럿이고(설정은 런처와 GUI 가 각각) 그 둘은 별개 프로세스라, 읽는 쪽이 파일을 옮기면 나중에 읽는 쪽은 "파일 없음" 만 보게 된다 — 사용자에게 알릴 주체가 사건을 모르게 되고, 나중에 읽은 쪽이 잘못된 이유로 저장을 금지할 수도 있다.
 
 보존이 실패했거나 **읽기가 실패한**(권한 · IO) 경우에는 파일을 건드리지 않고 그 대상에 대한 저장을 막는다. 내용을 확인하지 못한 파일을 옮기면 일시적 오류에도 사용자 데이터가 자리를 뜨기 때문이다. 공용 헬퍼는 `tasty_utils::path::preserve_corrupt_file`.
 

@@ -92,7 +92,7 @@ regular와 secret의 대응 메서드는 같은 인자를 받는다. secret의 �
 
 **goal** 은 surface(=에이전트 세션) 단위 단일 목표 문장이다 — 에이전트가 받은 goal 을 소비자(Stop-훅 게이트 등)가 읽을 수 있도록 키를 코드에 고정한 자리. prefix 가 아니라 완전한 단일 키인 것은 surface 당 하나뿐이라는 요구에서 따라온다. 상속은 없다(부모 surface 의 goal 이 자식에 보이지 않는다 — 자식이 자기 subtask 를 끝내고도 부모 goal 을 이유로 계속 도는 것을 막는다). 빈/공백-only goal 은 등록 시점에 거부한다.
 
-goal 에 TTL 이 없는 이유: surface 스코프 데이터는 surface 가 닫힐 때(`purge_surface_memory_scope`) scope 통째로 삭제된다. 이 경로는 키 필터가 없어 goal 도 자동 포함되므로 **goal 수명 = surface 수명** 이다. 앱 시작 시 복원되지 않은 surface 의 scope 를 지우는 경로는 없다(`SurfaceMetaStore::purge_dead_surfaces` 는 시험 전용이다). 닫힌 surface 의 scope 에 새 항목이 생기지 않도록 쓰기(put · secret.put · import)가 열린 surface 만 받는다.
+goal 에 TTL 이 없는 이유: surface 스코프 데이터는 surface 가 닫힐 때(은퇴 정리의 `purge_scope`, `src/runtime/resource_retirement.rs`) scope 통째로 삭제된다. 이 경로는 키 필터가 없어 goal 도 자동 포함되므로 **goal 수명 = surface 수명** 이다. 앱 시작 시 복원되지 않은 surface 의 scope 를 지우는 경로는 없다(`SurfaceMetaStore::purge_dead_surfaces` 는 시험 전용이다). 닫힌 surface 의 scope 에 새 항목이 생기지 않도록 쓰기(put · secret.put · import)가 열린 surface 만 받는다.
 
 스코프 인자는 IPC params 필수값이다 — 활성 workspace/surface 를 참조하지 않는다([focus](../policies/focus.md)). CLI 의 `tasty memory goal` 만 `--surface` 생략 시 caller 의 `TASTY_SURFACE_ID` env 로 채운다(에이전트가 자기 자신에 대해 호출하는 것이 주 용례).
 

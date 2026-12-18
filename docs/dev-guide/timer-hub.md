@@ -159,9 +159,13 @@ waker가 보호하는 값은 다음 데드라인과 정지 플래그다. 임계�
 ```rust
 for key in self.timers.drain_due(Instant::now()) {
     match key {
-        Tick::Busy => { poll_busy_states(); poll_global_hooks(); poll_idle_timeout_hooks(); }
+        Tick::Busy => {
+            poll_busy_states(); poll_global_hooks(); poll_idle_timeout_hooks();
+            poll_shell_integration_hints();
+        }
         Tick::AttachView => poll_attach_views(),
         Tick::NativeMenu => {}   // 깨어나는 것 자체가 목적
+        // ... 나머지 키 ...
     }
 }
 // ... 파이프라인 ...
@@ -232,6 +236,7 @@ headless(`recv_timeout` 앞) 양쪽이 같은 합성을 한다.
 | `PluginTick::Ping` | 15s | Strict | ping 송신 + **비응답 재시작 판정** |
 | `PluginTick::Rss` | 30s | Lax(slack 15s) | 관측용 — 스스로 wakeup 을 만들지 않고 ping 때 함께 실행 |
 | `PluginTick::AutoReload` | 2s | Strict | **flag on 일 때만 등록** — 꺼진 기능은 데드라인에 기여하지 않는다 |
+| `PluginTick::Retire` | 50ms(`CHILD_EXIT_POLL_INTERVAL`) | Strict | 종료를 기다리는 plugin 프로세스가 있을 때만 등록 |
 | `PluginTick::Respawn` | 일회성(`once_at`) | Strict | 자동 재시작의 기동이 실패해 재시도를 기다리는 plugin 이 있을 때만, 가장 이른 재시도 시각에 등록 |
 
 `HEALTHCHECK_TIMEOUT`(60s)은 인터벌이 아니라 "답하지 않은 가장 오래된 ping 을 보낸 뒤의
@@ -323,7 +328,8 @@ surface id 를 그대로 들고 있게 된다(실제로 `if !requests.is_empty()
 
 workflow 목록 popup 은 surface 에 매이지 않으므로 `Tick::WorkflowListPopup` 로 키가 따로다
 (같은 `WorkflowGraphView` 를 쓰지만 수명 주체가 다르다). popup 이 닫히면 `None` 을
-넘겨 취소한다.
+넘겨 취소한다. 자식 그래프도 같은 두 키를 쓴다. surface 는 `Tick::WorkflowGraph(surface_id)`,
+popup 은 `Tick::WorkflowListPopup` 이다(`src/app/event_handler.rs` 의 `sync_workflow_poll_timers`).
 
 탐색기 외부 변경 확인은 창 전체에서 가장 이른 확인 시각 하나로 `Tick::ExplorerPoll` 을 건다
 (`sync_explorer_poll_timer`). 확인 대상 표시도 workflow 와 같은 원리로, 패널을 그리기 전에
@@ -358,6 +364,7 @@ workflow 목록 popup 은 surface 에 매이지 않으므로 `Tick::WorkflowList
 | `WorkflowListPopup` | `last_list_poll + 폴링주기` | `POLL_INTERVAL` |
 | `ExplorerPoll` | 포커스 창의 포커스 탭 탐색기의 마지막 확인 시각 + 확인 주기 | `EXTERNAL_POLL_INTERVAL` |
 | `Reconnect(anchor)` | `slot.next_attempt` | `RECONNECT_MIN_BACKOFF` |
+| `AttachResizeAck` | 응답을 기다리는 mirror 크기 요청 중 가장 이른 응답 마감 | `ATTACH_RESIZE_ACK_RECHECK` |
 
 `NativeMenu` · `WebviewKeyPoll` · `EguiRepaint(창)` 은 예외인데, 그건 파생이 아니라 `once_after(주기)` = **상대 지연**이라
 정의상 과거가 될 수 없기 때문이다. 새 키가 절대시각을 쓴다면 예외가 아니다.
@@ -374,12 +381,13 @@ workflow 목록 popup 은 surface 에 매이지 않으므로 `Tick::WorkflowList
 주기당 1회씩 영원히 깨어난다. 그래서 애초에 "그 데드라인이 해소될 수 있는가" 를
 등록 전에 판정한다.
 
-레이아웃 flush 가 그 사례다. `restore_layout=false` 이거나 슬롯이 없는 engine 은
-`apply_save_layout_now` 가 저장을 건너뛰면서 `layout_dirty` 를 **clear 하지 않는다**
+레이아웃 flush 가 그 사례다. `restore_layout=false` 이거나 영속 레이아웃(메인 슬롯이나
+디스플레이 레이아웃)이 없는 engine 은 저장을 건너뛰면서 dirty 를 **clear 하지 않는다**
 — dirty 가 영원히 남는다. 그래서 `App::earliest_layout_dirty_since` 는 dirty 여부만
-보지 않고 `schedulable_dirty_since(restore_layout, has_slot, dirty_since)` 로
-"실제로 저장될 dirty" 만 골라 넘긴다(판정식은 `apply_save_layout_now` 의 저장 조건과
-같은 것이어야 한다 — 어긋나면 그 차이가 그대로 누수/스핀이 된다).
+보지 않고 `schedulable_dirty_since(restore_layout, has_layout_stream, slot_protected, dirty_since)` 로
+"실제로 저장될 dirty" 만 골라 넘긴다(`src/app/persistence.rs`). 판정식은 저장을 접수하는
+`JournalApplication::queue_surface_capture`(`src/app/journal/capture.rs`)의 조건과
+같은 것이어야 한다 — 어긋나면 그 차이가 그대로 누수/스핀이 된다.
 
 dirty 자체는 지우지 않는다. 사용자가 세션 중에 `restore_layout` 을 다시 켜면 그때까지
 쌓인 변경이 그대로 flush 되어야 하기 때문이다.
@@ -411,6 +419,9 @@ egui의 `request_repaint_after`는 `Tick::EguiRepaint(창)`으로 예약돼 그 
 주기 작업이 정리 중이거나 아직 구성되지 않은 상태를 건드리지 않는다. 두 가드는 각자
 자기 `ControlFlow`(프레임 워치독)를 직접 설정하고 빠져나가므로 말미의
 `sync_timer_control_flow` 와 합성되지 않는다.
+
+구조 journal 이 멈췄거나(`is_halted`) 관측을 미루는 동안(`pauses_observation`)에도 `about_to_wait` 은
+`drain_due` 앞에서 return 하므로 타이머가 함께 멈춘다.
 
 가드가 풀리면 밀린 타이머는 **한 번만** 실행하고 위상이 재정렬된다(허브는 실행을
 큐잉하지 않는다).
@@ -515,7 +526,7 @@ Strict는 `next_due`, Lax는 `next_due + slack`으로 계산하며 미래 시각
 
 | 위치 | 성격 |
 |---|---|
-| `src/app/window_lifecycle.rs` 부팅 deadline 대기 | 1회성 동기 대기 |
+| `src/app/boot_machine.rs` `PLUGIN_WAIT_DEADLINE` | 부팅과 새 창 열기에서 plugin kind 등록을 기다리는 1회성 상한. 루프가 돌 때마다 시각만 비교한다 |
 | `src/app/shutdown_machine.rs` `HEADLESS_POLL_INTERVAL` | 창 없는 종료의 블로킹 스텝 — 의도적으로 이벤트 루프에 안 맡긴 코드 |
 | `src/adapters/production/tcp_ipc_server.rs` accept 재시도 | IO 재시도 |
 | `src/webhook/abuse.rs` | 시각 비교(순수 함수). 실행 스케줄 없음 |

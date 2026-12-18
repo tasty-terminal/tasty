@@ -75,8 +75,7 @@ tasty 가 단일라인 tell 을 본문과 제출 `\r` 을 **한 문자열(`"{msg
   `src/adapters/ipc/handler/terminal.rs` 의 `handle_tell` 이 맡는다. 이 경로가 유일한 구현이다.
 - `claude`/`codex` 플러그인의 `tell` 은 자체 페이로드 조립 로직을 갖지 않고 `terminal.tell`
   IPC 를 그대로 호출해 위임한다(`tasty-official-plugins/crates/tasty-plugin-claude/src/handlers.rs`,
-  `tasty-official-plugins/crates/tasty-plugin-codex/src/handlers.rs` 의 `handle_tell` — 둘 다 `host_call(host,
-  "terminal.tell", …)` 한 줄). `terminal.spawn` 의 초기 command 주입도 같은 `tell_payload` 를
+  `tasty-official-plugins/crates/tasty-plugin-codex/src/handlers.rs` 의 `handle_tell`). `terminal.spawn` 의 초기 command 주입도 같은 `tell_payload` 를
   거친다.
 - 호스트 `terminal.broadcast` 도 동일 함정을 피한다 — `src/app/terminal_input.rs` 의
   `broadcast_payload` 가 호출자가 넣은 trailing `\r`(제출 의도)을 본문에서 분리해, 본문은
@@ -136,7 +135,7 @@ plugin writer와 부모의 PTY는 같은 값을 받는다. release·debug 경로
 Claude의 정지 알림도 같은 파일에 쓰며 기준은 [Claude 정지 알림](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md#정지-알림-claude-error-stalled--부모-completion-log)을 따른다.
 idle 체크 줄도 같은 파일에 쓴다(공식 Claude 플러그인 0.3.6부터, [Claude idle 체크](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md#idle-체크-claudeidle_check--부모-completion-log)).
 완료 줄의 기록 구현은 `tasty-utils::notify::append_notice`(타입을 받는다), 호출자는 Claude의 `handle_notify_done`·`handle_notify_error`·`handle_notify_stop_failure`·`handle_notify_quiet_release`·원격 결과 저장과
-Codex의 `handle_notify_caller`·원격 결과 저장이다.
+Codex의 `handle_notify_caller`·원격 결과 저장, pi와 terminal-agent 플러그인의 완료 알림이다.
 
 #### 큐 도착 줄 — `[queue]`
 
@@ -315,8 +314,8 @@ Monitor의 전달은 외부 도구 동작에 의존한다. 기존 관측에는 i
   모든 hook 셸 커맨드에 적용된다. **스코프**: self-binary 디렉토리 하나만 추가하며, 로그인쉘(`$SHELL -lc`)
   이나 사용자 커스텀 PATH(nvm/rbenv/cargo bin 등)를 복제하지는 않는다.
 - **공유 헬퍼**: 실제 PATH 계산은 `tasty_utils::process::path_prepending_self_dir` 하나로 통일돼,
-  hook 셸(`hook_shell_command`)과 PTY 셸(`crates/tasty-terminal/src/pty.rs::build_shell_command`, conductor 자신의
-  인터랙티브 터미널이 `tasty` CLI 를 찾는 것도 이 경로 덕분)이 **동일 로직**을 쓴다. 구분자(`:`/`;`)는
+  hook 셸(`hook_shell_command`)과 PTY 셸(`crates/tasty-terminal/src/pty.rs::build_shell_command`, 부모 에이전트
+  세션의 인터랙티브 터미널이 `tasty` CLI 를 찾는 것도 이 경로 덕분)이 **동일 로직**을 쓴다. 구분자(`:`/`;`)는
   `std::env::{split_paths,join_paths}` 로 크로스플랫폼 처리.
 - **회귀 방어**: `crates/tasty-utils/src/process.rs` 의 `prepends_self_binary_dir_to_minimal_path`
   (순수 함수, 최소 PATH prepend 검증) + `src/hook_runtime/trigger.rs` 의
@@ -327,9 +326,9 @@ Monitor의 전달은 외부 도구 동작에 의존한다. 기존 관측에는 i
 
 - 수신 세션 상태(busy/idle)에 의존하는 PTY 입력 주입은 완료 알림의 **단일 경로로 부적합**하다.
   파일 append + 수신 측 감시(Claude 완료 알림 mod, 또는 대체 경로인 Monitor tail)가 상태 독립적이다.
-- writer(plugin)와 reader(conductor)가 같은 파일을 가리키려면 기준 경로를 하나로 정하고,
+- writer(plugin)와 reader(부모 세션)가 같은 파일을 가리키려면 기준 경로를 하나로 정하고,
   호스트가 **양쪽 프로세스 모두**에 부모 루트를 env 로 내려줘야 한다 — plugin spawn
-  (`tasty-host-plugin`)뿐 아니라 conductor를 실행한 터미널 PTY spawn
+  (`tasty-host-plugin`)뿐 아니라 부모 세션을 실행한 터미널 PTY spawn
   (`tasty-terminal` `Terminal::new`)에도. 한쪽만 전파하면 다른 쪽이 debug/release 루트를
   판별하지 못해 경로가 어긋난다.
 - **부모 경로를 알리는 변수와 자식 데이터 루트를 지정하는 `TASTY_HOME`을 구분한다.**

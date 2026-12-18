@@ -12,7 +12,7 @@ plugin 전용 `webview.set_zoom`도 두 빌드에서 같은 확인과 응답으�
 
 헤드리스도 명시된 호스트 대상 ID가 존재하는지 핸들러 실행 전에 확인한다. 검사는 호스트 예약 namespace에만 적용하고 GUI와 같은 대상 판정 함수를 쓴다. 플러그인 namespace의 ID 공간까지 호스트가 가정하지 않는다. 아직 설치되지 않은 플러그인 목록을 미리 읽어 전체 요청을 분류하는 방식은 깨끗한 홈에서 성립하지 않는다. 예약 namespace의 범위가 바뀌거나 헤드리스에 여러 engine이 생기면 대상 라우팅을 다시 검토한다.
 
-헤드리스의 `plugin.enable`과 `plugin.disable`은 GUI와 공용 핸들러를 사용한다. metadata 초기화 후 지정한 플러그인만 켜며 전체 플러그인 기동 함수를 사용하지 않는다. 헤드리스는 토글이 만드는 `PluginEnableToggled`와 `PluginUnloaded`만 처리한다. 다른 설치·삭제 기능은 이 지원에 포함되지 않는다. 새 이벤트가 생기면 소비자를 먼저 정한다. 창이 없는 GUI에서는 토글 이벤트가 발행되지 않지만 헤드리스에서는 발행되는 차이가 있다. 구독 플러그인의 실제 사용에서 이 차이가 문제가 되면 양쪽을 비교해 수정 범위를 정한다.
+헤드리스의 `plugin.enable`과 `plugin.disable`은 GUI와 공용 핸들러를 사용한다. metadata 초기화 후 지정한 플러그인만 켜며 전체 플러그인 기동 함수를 사용하지 않는다. 헤드리스는 토글이 만드는 `PluginEnableToggled`와 `PluginUnloaded`만 처리한다. 다른 설치·삭제 기능은 이 지원에 포함되지 않는다. 새 이벤트가 생기면 소비자를 먼저 정한다. GUI는 창이 없어도 같은 이벤트를 발행하며, 두 빌드의 차이는 발행 시점이다(아래 "수명주기 토글").
 
 ## memory writer 응답
 
@@ -31,13 +31,16 @@ plugin 전용 `webview.set_zoom`도 두 빌드에서 같은 확인과 응답으�
 
 gui 는 5-step 라우터(`src/app/ipc.rs`)를 쓴다. 헤드리스 pump(`src/boot/headless_dispatch.rs`)
 는 caller 해석 → **권한 경계** → engine handler 직결로 간소화하되, **`App` 층 상태를 읽어야만
-답할 수 있는 것**만 그 앞에서 가로챈다. 현재 가로채는 것은 다섯이다.
+답할 수 있는 것**과 워커에서 기다릴 요청을 그 앞에서 가로챈다(`intercept_app_layer`). 현재 가로채는 것은 다음과 같다.
 
 - `timer.list` — `App` 의 TimerHub 를 읽는다.
 - 읽기 전용 `plugin.*` 조회 — `App.plugin_manager` 를 읽는다.
 - `plugin.enable` / `plugin.disable` — `App.plugin_manager` 를 쓴다(아래 "수명주기 토글").
 - `plugin.request_permission` — `state`·`engine` 만 읽는다(아래 "권한 경계").
 - `events.fetch` — `App.plugin_manager` 가 소유한 이벤트 버스의 링을 읽는다.
+- `plugin.rescan` — 헤드리스 CLI가 파일을 바꾼 뒤 `App.plugin_manager` 에 다시 읽기를 요청한다(아래 "CLI가 파일을 바꾸는 기능").
+- `clipboard.set_text` · `remote.workspaces` · `agent.task_await` · `approval.await` · `system.shutdown`(debug 전용) — 아래 "app 층 메서드" 절.
+- debug 빌드의 `debug.*` 일곱 — `intercept_debug_app_layer`, 아래 "`debug.*`" 절.
 
 ### 권한 경계는 가로채기보다 **앞**이다
 
@@ -54,8 +57,7 @@ GUI 외부 IPC와 plugin host-call도 같은 경계를 사용한다.
 가졌는가.** 헤드리스는 engine 이 하나라 라우팅할 곳이 없지만, 그 판정이 없으면 대상을
 잘못 적은 요청이 그대로 실행된다(핸들러가 그 키를 안 읽으면 성공까지 돌아온다). gui 와
 같은 코드를 쓰고, **호스트 예약 prefix 에 한정한다** — 예약되지 않은 prefix 는 plugin 이
-답할 수 있어서 제외하면 plugin으로 전달할 요청까지 거절된다. 근거는
-이 문서.
+답할 수 있어서 제외하지 않으면 plugin으로 전달할 요청까지 거절된다.
 
 읽기 전용 plugin 조회는 GUI와 헤드리스 모두
 `crate::adapters::ipc::handler::plugin::READONLY_METHODS`와 `dispatch_readonly`를 쓴다.
@@ -65,7 +67,7 @@ GUI 외부 IPC와 plugin host-call도 같은 경계를 사용한다.
 
 "어떤 surface kind 가 등록됐는가" 는 `surface.kinds` 가 답한다. 그 핸들러는 `CoreState`
 하나만 읽어 **공용 engine handler** 에 있고, 헤드리스 pump 는 가로채지 않고 그대로
-통과시킨다 — 즉 이 메서드는 위 두 가로채기 어디에도 등재되지 않는데 헤드리스에서 답한다.
+통과시킨다 — 즉 이 메서드는 위 가로채기 어디에도 등재되지 않는데 헤드리스에서 답한다.
 그것이 이 문서가 가르는 축(창이 필요한가)에서 옳은 자리다: registry 는 `App` 도 창도
 아니고 engine 의 것이다.
 
@@ -84,7 +86,7 @@ markdown 활성화 뒤 다섯, 당시 번들 9개가 실행된 뒤 여덟(`html`
 `tab.create`·`pane.split`·`workspace.create`가 plugin kind를 요청하면
 `headless_plugins::ensure_plugin_for_surface_kind`가 매니페스트와 `plugins.toml`을 확인하고
 활성화된 소유 plugin 하나만 시작한다. 시작 전에 그 plugin의 번역 namespace를 등록하므로 새 탭의 기본 이름(`surface.kind.html` → `HTML`)은 attach 전에도 번역된 값으로 저장된다([i18n](i18n.md#plugin-네임스페이스)). 없는 kind나 비활성화된 plugin의 kind는
-기동 대기 없이 `unknown surface kind`로 거절한다. 헤드리스 메인 루프가 하나이므로
+기동 대기 없이 `surface kind <kind> is not registered`로 거절한다. 헤드리스 메인 루프가 하나이므로
 시작할 수 없는 plugin을 기다리면 다른 IPC 요청도 지연된다.
 namespace forward도 소유 plugin만 준비하되, 매칭 IPC hook이 있으면 해당 active
 extension을 함께 준비한다([플러그인 제작 가이드](plugin-development.md)).
@@ -98,7 +100,7 @@ params는 바꾸지 않고, 소유자의 답은 호출자에게 같은 call id�
 이 전달이 없으면 호출이 호스트 처리기로 가서 `-32601`로 끝난다. 시험은 매니저의 전달 판정과
 헤드리스 dispatch의 왕복을 stub plugin으로 잰다.
 
-## `plugin.*` — 19 개 메서드의 판정
+## `plugin.*` — 17 개 메서드의 판정
 
 ### 답한다 — 읽기 (6)
 
@@ -123,16 +125,14 @@ params는 바꾸지 않고, 소유자의 답은 호출자에게 같은 call id�
 (`src/adapters/ipc/handler/plugin.rs`). 파라미터 이름·응답 칸 이름·오류 문구는
 에이전트가 보는 계약이라 한 자리에만 둔다. 이 함수는 메서드 분류·파라미터 decode·오류 코드
 매핑만 하고, 매니저 변경과 surface kind 철회는 `src/app/plugin_lifecycle.rs`의 실행 함수가
-맡는다. gui 의 `App::plugin_enable` / `App::plugin_disable` 도 같은 실행 함수의 얇은 위임이다.
+맡는다. 설정 파일 저장은 공용 파일 writer가 처리하고, 응답은 그 결과를 거둔 뒤 나간다.
 
-**갈리는 것은 낸 이벤트의 소비처 하나다.** gui 는 첫 main window 의 `PendingHostEvent`
-큐에 넣어 `app/dispatch/host_events.rs` 가 다음 drain 에 event bus 로 보내고, 창이 하나도
-없으면 **아무것도 발행하지 않는다**. 헤드리스는 창이 없어 그 큐를 못 쓰므로
-`cascade_toggle_events_headless` 가 매니저를 직접 들고 그 자리에서 낸다. 발행하는 이벤트
+**갈리는 것은 이벤트를 내는 시점 하나다.** gui 는 `App` 의 `pending_host_events` 큐에 넣어
+`app/dispatch/host_events.rs` 가 다음 drain 에 event bus 로 보낸다. 이 큐는 창에 속하지 않으므로
+창이 하나도 없어도 발행된다. 헤드리스는 `cascade_toggle_events_headless` 가 매니저를 직접 들고
+그 자리에서 낸다. 발행하는 이벤트
 키와 payload 자체(`plugin.enabled` / `plugin.disabled` / `plugin.unloaded`)는 두 경로가
 `src/app/plugin_events.rs`의 같은 함수를 부른다. hook 이벤트 등록 해제도 gui 의 `cascade_plugin_unloaded` 와 같다.
-
-근거·대안·재검토 조건은 이 문서.
 
 **매니저는 메타데이터 층까지만 세운다** (`ensure_plugin_manager_metadata`). 번들 설치는
 부팅이 이미 했고(`src/boot.rs`), `PluginManager::enable` 은 그 package 표에서 **지목한
@@ -149,22 +149,43 @@ params는 바꾸지 않고, 소유자의 답은 호출자에게 같은 call id�
 
 <a id="아직-없다--app-이분이-선행이다-6"></a>
 
-### 아직 없다 — 별도 lifecycle 계약이 필요한 기능 (4)
+### CLI가 파일을 바꾸는 기능 (3) 과 동기화 요청 (1)
 
-plugin의 GUI lifecycle 통지는 `src/app/dispatch_domain.rs`가 처리하며 headless 일반 plugin bus는 제공하지 않는다. enable·disable은 지정 plugin의 실행 경계로 처리한다. 설치·삭제를 headless에 추가하는 일은 각각의 공개 오류·완료 계약과 이 문서에 따라 판단한다.
+`plugin.install` · `plugin.remove` · `plugin.upgrade_builtins`는 헤드리스 서버가 IPC로 실행하지 않고
+`-32017`로 거절한다. 응답 메시지에는 같은 일을 하는 CLI 명령을 함께 적는다(`explain_plugin_approval`).
+release 헤드리스 CLI의 `tasty plugin install`·`remove`·`upgrade-builtins`는 명령을 부른 터미널에서
+사용자 승인을 받고 파일을 직접 바꾼다(`src/boot/plugin_terminal.rs`).
 
-`plugin.install` · `plugin.remove` ·
-`plugin.upgrade_builtins` · `plugin.audit_follow`
+그 CLI는 파일 작업 앞뒤에 `plugin.rescan`을 보낸다. 시작할 때는 빈 ID 목록으로 보내 서버가 이 메서드를 지원하는지만 확인한다. 이 요청은 설정과 패키지를 다시 읽지 않는다.
+
+파일 작업이 끝나면 대상 plugin의 ID를 넘겨 재탐색을 요청한다. 서버는 플러그인 설정과 패키지를 다시 읽고 받은 ID를 하나씩 처리한다.
+
+- 실행 중인데 패키지가 없어졌거나 승인 기록이 바뀐 plugin은 종료한다. `restart_running`이 참이고 활성 상태로 남아 있으면 다시 시작하도록 예약한다.
+- 서버가 처음 보는 활성 plugin은 시작한다.
+- Windows에서 파일을 바꾸기 전에 `retire_for_write`로 정리한 plugin은 `restart_running`이 참이고 활성 상태로 남아 있으면 다시 시작하도록 요청한다.
+- 그 밖에 이미 알고 있지만 실행 중이 아닌 plugin은 시작하지 않는다.
+
+응답의 `restarting`은 시작이나 재시작을 요청한 ID와 그 전의 시작 세대를 짝지은 맵이다. 요청했다는 표지일 뿐 성공했다는 뜻이 아니므로
+`plugin.list`에서 새 세대의 실행과 연결을 확인한다.
+
+Windows의 `retire_for_write` 요청은 파일을 바꾸기 전에 보내는 준비 요청이다. 기존 프로세스만 정리하고 설정과 패키지를 다시 읽지 않으며 plugin을 시작하지도 않는다.
+이 응답의 `restarting`에는 정리가 끝나지 않은 ID가 값 0으로 들어간다. CLI는 맵이 빌 때까지 최대 10초 동안 같은 요청을 되풀이하고, 비지 않으면 파일을 바꾸지 않는다.
+
+이 메서드는 헤드리스에만 있고 GUI는 처리하지 않는다.
+자세한 계약은 [플러그인 시스템](../features/plugin-system/index.md)에 있다.
+
+### 아직 없다 — 스트리밍 (1)
 
 `plugin.audit_follow`는 `Core`의 데이터를 읽는 스트리밍 API다. 헤드리스에서 지원하려면
-구독을 언제 종료할지도 위 결정과 함께 정해야 한다.
+구독을 언제 종료할지 함께 정해야 한다.
 
 ### 창이 없어도 답이 정의되는 것 (1)
 
 `plugin.request_permission`은 approval 레코드를 만든다. GUI에서는 창이 있을 때
 승인 popup을 함께 표시하고, 헤드리스에서는 `approval.await`·`approval.list`·
 `approval.respond`로 레코드를 처리한다. `publish_capability_elevation`의 popup 표시만
-GUI 조건에 따른다. 창이 없다는 이유로 권한 요청 자체를 막지 않는다.
+GUI 조건에 따른다. 헤드리스는 창이 없다는 이유로 권한 요청 자체를 막지 않는다. GUI는 메인 창이
+하나도 없으면 `-32603 no main window available for elevation popup`으로 거절한다.
 
 ## 조회는 plugin 을 기동하지 않는다
 
@@ -187,7 +208,7 @@ GUI 조건에 따른다. 창이 없다는 이유로 권한 요청 자체를 막�
 | `-32000 plugin manager not initialized` | 매니저를 세우지 못했다(예: waker factory 부재) |
 | `{"plugins": []}` | 매니저는 있고, 디스크에 설치된 plugin 이 없다 |
 
-`Option<&PluginManager>`를 받는 네 핸들러는 `None`에 같은 오류를 반환한다.
+`Option<&PluginManager>`를 받는 세 핸들러(`plugin.list`·`plugin.show`·`plugin.extension.list`)는 `None`에 같은 오류를 반환한다.
 `src/adapters/ipc/handler/plugin.rs`의 단위 테스트가 이를 함께 비교한다.
 
 ## app 층 메서드 — 무엇이 답하고 무엇이 왜 없는가
@@ -213,9 +234,9 @@ GUI 조건에 따른다. 창이 없다는 이유로 권한 요청 자체를 막�
 | `events.fetch` | `App.plugin_manager` 의 이벤트 버스 링. `wait_ms` 대기는 워커로 나가 dispatch 루프를 안 막는다. **이벤트를 넣는 경로도 필요하다** — `agent` 사건 큐를 버스로 옮기는 드레인이 데몬 루프(`run_headless`)의 맨 위에도 있어야 하고, 두 조합이 같은 함수를 쓴다(`app::agent_events`) |
 | `system.shutdown` | 데몬을 멈춘다(debug 전용). 응답을 먼저 보내고 run loop 를 끊는다 |
 
-### 없는 것이 정답 (13)
+### 없는 것이 정답
 
-이 메서드들은 `App.view`를 사용하지만, 헤드리스에는 그 필드가 없다
+이 메서드들은 `App.view`나 GUI에만 있는 attach 클라이언트를 사용한다. 헤드리스에는 `App.view` 필드가 없다
 (`src/app.rs`에서 `gui`로 제한). 아래 표는 각 메서드가 창이나 GUI 상태를 필요로 하는
 이유다. 앞서 다룬, 창이 없어도 구현할 수 있지만 아직 지원하지 않는 메서드와 구분한다.
 
@@ -225,10 +246,15 @@ GUI 조건에 따른다. 창이 없다는 이유로 권한 요청 자체를 막�
 | `window.close` / `view.close` | `App.view.views` 에서 창을 닫는다. 그 레지스트리가 없다 |
 | `window.focus` / `view.focus` | 포커스 전환이라 애초에 debug 격리(docs/dev-guide/plugin-permissions.md)이고, 대상도 창이다 |
 | `window.list` / `view.list` | 빈 목록이 아니라 **개념이 없다** — `[]` 를 주면 "창이 0 개인 GUI" 로 읽혀 호출자가 `window.create` 를 시도한다 |
+| `window.tree` | GUI 창과 보관 레이아웃의 트리를 모은다(`tasty list tree --all`이 쓴다). 헤드리스에는 둘 다 없다 |
+| `pin.list` | 메인 창과 디스플레이 창 사이의 탭 고정을 읽는다. 헤드리스에는 그 관계가 없다 |
 | `ui.screenshot` | 창의 화면을 캡처해 파일로 쓴다. 캡처할 창이 필요하다 |
 | `remote.attach` | mirror workspace 를 띄울 창이 필요하다 |
 | `remote.refusals` | 거절을 기록하는 `remote.attach` 와 자동 attach 가 GUI 에만 있다 |
 | `remote.disconnect` | 떼어 낼 mirror 를 만드는 `remote.attach` 와 attach 세션이 GUI 에만 있다 |
+| `remote.connect` | 연결할 저장된 원격 행과 그 attach 세션이 GUI 에만 있다 |
+| `remote.offer_workspace` · `remote.offer_surface` | 로컬 화면을 원격에 제안하고 승인·거절을 처리하는 역방향 연결이 GUI 에만 있다 |
+| `remote.request_offer` · `remote.offer_trust` | 제안 요청의 승인과 자동 승인 등록을 원본 GUI 가 처리한다 |
 | `system.hub_review` | 설치 확인 창이 필요하다 |
 | `system.gpu_stats` | 창마다의 GpuState 와 wgpu 전역 리포트를 센다. GPU 컨텍스트가 없다 |
 
@@ -241,9 +267,9 @@ GUI 조건에 따른다. 창이 없다는 이유로 권한 요청 자체를 막�
 | `attach.force_detach` | surface 의 hard 점유를 푼다. workspace 점유의 멤버면 그 workspace 점유 전체를 푼다. `{force_detached, surface_id, workspace_id?, holder, notified}` |
 | `attach.force_detach_workspace` | workspace 점유와 멤버 제한을 푼다. `{force_detached, workspace_id, holder, notified}` |
 
-`attach.into_gui` 는 위 표의 메서드와 달리 창이 아니라 mirror 큐의 소비자가 GUI 에만 있다. GUI 는 app 층이 가로채 다른 포트를 거쳐 자기 자신에 닿는지 워커에서 확인한 뒤 응답한다. 헤드리스에는 큐를 비워 mirror 를 만드는 쪽이 없으므로 engine 처리기에 arm 을 두지 않는다. 접수하면 처리하지 않을 요청을 성공처럼 답하게 되므로 자기 포트를 포함한 모든 요청을 `-32017`(메서드 이름 포함)로 거절한다. plugin host-call 도 같은 engine 처리기에 닿아 같은 거절을 받는다. 소스 검사의 `NOT_IN_HEADLESS` 에는 이 사유로 등록돼 있다. 아래 "census 뒤에 게이트된 arm" 표에도 같은 거절 모양으로 적는다.
+`attach.into_gui` 는 위 표의 메서드와 달리 창이 아니라 mirror 큐의 소비자가 GUI 에만 있다. GUI 는 app 층이 가로채 다른 포트를 거쳐 자기 자신에 닿는지 워커에서 확인한 뒤 응답한다. 헤드리스에는 큐를 비워 mirror 를 만드는 쪽이 없으므로 engine 처리기에 arm 을 두지 않는다. 접수하면 처리하지 않을 요청을 성공처럼 답하게 되므로 자기 포트를 포함한 모든 요청을 `-32017`(메서드 이름 포함)로 거절한다. plugin host-call 도 같은 engine 처리기에 닿아 같은 거절을 받는다. 소스 검사의 `NOT_IN_HEADLESS` 에는 이 사유로 등록돼 있다. 아래 "그 밖에 gui 로 게이트된 arm" 표에도 같은 거절 모양으로 적는다.
 
-`plugin.*`의 현재 분류는 위 "`plugin.*` — 19 개 메서드의 판정" 절을 따른다.
+`plugin.*`의 현재 분류는 위 "`plugin.*` — 17 개 메서드의 판정" 절을 따른다.
 
 <a id="dispatch-arm-이-gui-로-게이트된-표면"></a>
 
@@ -253,19 +279,13 @@ GUI 조건에 따른다. 창이 없다는 이유로 권한 요청 자체를 막�
 의 dispatch arm 이 `#[cfg(feature = "gui")]` 인 경우와, gui 라우터의 debug step
 (`src/app/ipc/debug_methods.rs`)에만 있는 경우 둘이다.
 
-아래에는 2026-09-05에 `METHOD_TABLE` 276개와 `DEBUG_METHODS` 50개, 총 326개를
-GUI와 헤드리스에서 같은 인자로 호출한 조사와 이후 확인한 예외를 정리한다. 당시 두 표는
-겹치지 않았다. 이 조사 수치를 현재 전체 메서드 수로 사용하지 않는다.
-
 등록된 이름이 현재 빌드에 구현되지 않았을 때의 코드는 `-32017`, 알 수 없는 이름은
 `-32601`이다([CLI / IPC API 규약 — 명명 + 안정성](api-conventions.md)).
-구 조사에서는 두 경우를 `-32601`로 응답했으므로 과거 로그를 읽을 때 구분한다.
 
 ### 갈리는 축이 조합 하나가 아니다 — 플랫폼도 같은 자리에서 자른다
 
-이 절의 census 는 `-32017`(이 조합에 arm 이 없다)과 `-32601`(이름이 틀렸다) 둘로만 갈린다.
-그런데 dispatch 층에는 **세 번째 코드**가 있고, 그 코드가 붙는 이름은 이 문서의 어느 표에도
-없었다. 헤드리스 실측(2026-09-07, linux):
+`-32017`(이 조합에 arm 이 없다)과 `-32601`(이름이 틀렸다) 말고 dispatch 층에는
+**세 번째 코드**가 있다. 헤드리스 실측(2026-09-07, linux):
 
 | 메서드 | 응답 |
 |--------|------|
@@ -278,22 +298,11 @@ GUI와 헤드리스에서 같은 인자로 호출한 조사와 이후 확인한 
 
 두 메서드의 실제 조건은 `#[cfg(all(target_os = "macos", feature = "gui"))]`다.
 따라서 Linux 헤드리스의 `-32015`만으로 OS와 GUI 중 어느 조건 때문인지 나눌 수 없다.
-macOS GUI·헤드리스 비교 측정은 없으므로 아래 집계에 포함하지 않는다.
+macOS GUI·헤드리스 비교 측정은 없다.
 
-다음은 기존 조사 이후 plugin 지원 변경을 반영한 집계 기록이다. 현재 지원 여부는
-각 메서드 표를 기준으로 확인한다.
+### 헤드리스 구현 없음 — 파일 화면
 
-| 부류 | 건수 | 어디서 판정하나 |
-|------|------|-----------------|
-| 창 축(`window.*` · `view.*` · `ui.screenshot` · `remote.attach` · `remote.refusals` · `system.gpu_stats` · `system.hub_review`) | 13 | 위 "app 층 메서드" 절 |
-| `plugin.*` | 9 | 위 "`plugin.*` — 19 개 메서드의 판정" 절 (census 시점 12 → 그 뒤 셋이 열렸다) |
-| `debug.*` | 36 | 이 절 |
-| 그 밖 | 6 | 이 절 |
-| **합** | **62** | |
-
-### 헤드리스 구현 없음 (그 밖 2)
-
-image 요청은 host arm까지 전달되지만 헤드리스 구현이 없어 거절된다.
+파일 화면 요청은 헤드리스 구현이 없어 거절된다.
 
 | 메서드 | 헤드리스 실측 | 분류 |
 |--------|---------------|------|
@@ -310,48 +319,46 @@ image 요청은 host arm까지 전달되지만 헤드리스 구현이 없어 거
 `theme.query`는 `src/adapters/ipc/handler/theme.rs`, `settings.get_keybinding`은 `src/adapters/ipc/handler/keybinding.rs`에서 두 빌드가 같은 함수를 사용한다.
 전역 Theme와 설정만 읽으므로 창이 필요하지 않다.
 
-### 아직 없다 — `App` 이분이 선행이다 (그 밖 1)
+### 아직 없다 — `App` 이분이 선행이다
 
 | 메서드 | 왜 |
 |--------|-----|
-| `markdown.navigate` | host arm(`src/adapters/ipc/handler.rs` 의 `"markdown.navigate" =>`)이 `#[cfg(feature = "gui")]` 다 — `file_picker.trigger` 와 같은 구성이다. 핸들러 자체(`handler/markdown.rs::handle_navigate`)는 `CoreState`(mirror 여부)와 `IpcWindow`(팝업의 사용자 입력 기록)만 읽고 `ConvertSurface` intent 를 발행할 뿐 `App.view` 를 안 본다. 이 문서의 역할 분리에 따라 GUI와 core의 책임을 나누면 headless에서 이 host arm을 제공할 여지가 있다. 그래서 이것은 창이 없어서가 아니라 **경계가 아직 안 열려서** 없는 것이다 |
+| `markdown.navigate` | host arm(`src/adapters/ipc/handler.rs` 의 `"markdown.navigate" =>`)이 `#[cfg(feature = "gui")]` 다 — `file_picker.trigger` 와 같은 구성이다. 핸들러 자체(`handler/markdown.rs::handle_navigate`)는 `CoreState`(mirror 여부)와 `IpcWindow`(팝업의 사용자 입력 기록)만 읽고 `ConvertSurface` intent 를 발행할 뿐 `App.view` 를 안 본다. GUI와 core의 책임을 나누면 headless에서 이 host arm을 제공할 여지가 있다. 그래서 이것은 창이 없어서가 아니라 **경계가 아직 안 열려서** 없는 것이다 |
 
 헤드리스에서 부르면 응답이 한 겹 감싸여 온다 — `-32017 host call 'call#N' failed: method
 'markdown.navigate' is registered but this binary has no dispatch arm for it`. 번들
 markdown plugin 이 그 namespace 를 점유해 host 로 되돌리기 때문이다.
 
-### 없는 것이 정답 (그 밖 2)
+### 없는 것이 정답 — 파일 피커
 
 | 메서드 | 왜 |
 |--------|-----|
 | `file_picker.trigger` | 범위 안의 창 안 파일 피커 popup 인스턴스를 연다. 그릴 창이 없다 |
 
-### census 뒤에 게이트된 arm
-
-위 표의 건수는 census 시점 값이라 그 뒤에 `gui` 로 게이트된 arm 은 거기 안 들어간다. 이름만 여기 세운다.
+### 그 밖에 `gui` 로 게이트된 arm
 
 | 메서드 | 왜 |
 |--------|-----|
 | `file_handler.dispatch` | 요청을 적용할 identify worker 와 결과를 여는 창이 gui 에만 있다. arm 이 헤드리스에 있던 동안은 `{"accepted": true}` 로 답하고 요청을 버렸다 — `mirror.git.query` 와 같은 모양이다. 근거 [파일 핸들러 (File handler)](../features/file-handler/index.md). 같은 namespace 의 `file_handler.reload` · `file_handler.detectors` 는 헤드리스에서도 답한다 |
-| `mirror.git.query` · `mirror.content.request` | 요청을 큐에 넣고 `request_id` 만 답한 뒤 결과를 attach 채널로 받아 오는 비동기 accept 다. 큐를 비워 보내는 쪽이 gui 의 `about_to_wait` 에만 있어, arm 이 헤드리스에 있던 동안은 수락해 놓고 결과가 영영 안 왔다. `-32017` 문구가 메서드 이름을 실어 두 거절이 갈린다. 같은 줄의 셋째 forward(mirror 구조 op)는 메서드가 아니라 대상이 mirror 인지로 갈려 arm 을 못 뺀다 — headless의 명시 mirror 대상 해소가 거절한다(이 문서). 시험 `tests/e2e_tests.rs` 의 `mirror_forward_requests_are_refused_by_name_in_a_headless_daemon` |
+| `mirror.git.query` · `mirror.content.request` | 요청을 큐에 넣고 `request_id` 만 답한 뒤 결과를 attach 채널로 받아 오는 비동기 accept 다. 큐를 비워 보내는 쪽이 gui 의 `about_to_wait` 에만 있어, arm 이 헤드리스에 있던 동안은 수락해 놓고 결과가 영영 안 왔다. `-32017` 문구가 메서드 이름을 실어 두 거절이 갈린다. 같은 줄의 셋째 forward(mirror 구조 op)는 메서드가 아니라 대상이 mirror 인지로 갈려 arm 을 못 뺀다 — headless의 명시 mirror 대상 해소가 거절한다. 시험 `tests/e2e_tests.rs` 의 `mirror_forward_requests_are_refused_by_name_in_a_headless_daemon` |
 | `attach.into_gui` | 접수한 요청을 비워 mirror 를 만드는 쪽이 gui 의 `about_to_wait` 에만 있다. arm 이 헤드리스에 있던 동안은 자기 포트만 거절하고 `{queued:true}` 로 답한 뒤 요청을 처리하지 않았다. 지금은 engine 처리기에 arm 이 없어 자기 포트를 포함해 `-32017` 로 거절한다. GUI 는 app 층이 먼저 답하므로 이 arm 에 닿지 않는다. 시험 `tests/attach_silent_disconnect.rs` 의 `a_headless_daemon_refuses_gui_attach_without_taking_occupancy` |
 | `surface.html_back` · `surface.html_forward` · `surface.html_reload` | 이동을 실행하는 것이 gui 전용인 네이티브 WebView와 그것을 매 프레임 동기화하는 창이다. 헤드리스에는 html surface의 WebView가 없어 큐를 소비할 쪽이 없다 |
 | `surface.html_nav` | 읽는 주소와 히스토리 정보가 gui 전용인 네이티브 WebView에서 프레임마다 옮겨진다. 헤드리스에는 html surface의 WebView가 없어 답할 상태가 없다 |
 | `surface.script_gate_allow` · `surface.html_remote_allow` | 허용 뒤 재로드를 실행하는 것이 gui 전용인 네이티브 WebView와 그것을 매 프레임 동기화하는 창이다. 헤드리스에는 html surface의 WebView가 없어 허용할 문서가 없다 |
 | `surface.script_gate` | 읽는 스크립트 상태가 gui 전용인 네이티브 WebView의 탐색 콜백에서만 채워진다. 헤드리스에는 html surface의 WebView가 없어 답할 상태가 없다 |
 
-### `debug.*` 36 건
+### `debug.*`
 
 debug API는 에이전트가 팝업 표시, 훅 실행, 이벤트 버스 구독 등을 검증할 때 쓴다.
 창 없이 확인할 수 있는 동작은 헤드리스 debug 빌드에서도 조회할 수 있어야 한다.
 이는 release에 API를 제공한다는 뜻이 아니다. `DEBUG_METHODS`는 release에서 비어 있으며,
-release 헤드리스 실행에서도 아래 다섯 메서드가 모두 `-32601`을 반환하는지 확인한다.
+release 헤드리스 실행에서도 아래 app 층 일곱 메서드가 모두 `-32601`을 반환하는지 확인한다.
 
-모수는 **호출마다 새 인스턴스를 띄우는** census 로 쟀다(2026-09-05). 한 인스턴스에서
+여러 debug 메서드를 시험할 때는 **호출마다 새 인스턴스를 띄운다.** 한 인스턴스에서
 순차로 부르면 앞쪽의 파괴적 호출이 뒤쪽 호출의 라우팅 대상을 없애고, 그러면 멀쩡한
-메서드가 `Method not found` 로 보인다. 36 = 답한다 7 + 없는 것이 정답 29, 애매한 것 0.
+메서드가 `Method not found` 로 보인다.
 
-#### 답한다 (7)
+#### 답한다 — app 층 (7)
 
 읽는 것이 `App` 의 `lua_engine` / `plugin_manager`, 그리고 gui 무관 정적 표뿐이다. 창·렌더러·egui 입력 큐를 하나도
 안 본다. 자리가 없어서 사라졌던 것이라 헤드리스 pump 에 자리를 만들었고, 본체는 두 조합이
@@ -372,14 +379,31 @@ release 헤드리스 실행에서도 아래 다섯 메서드가 모두 `-32601`�
 | `debug.fullscreen.list` | `src/fullscreen_stages.rs` 의 gui 무관 무대 메타(id·제목 키). **조회만이다** — 같은 갈래의 `open`/`close`/`state` 는 창을 지목해야 해서 아래 표에 있다 |
 
 event bus 두 건은 매니저를 **메타데이터 층까지만** 세운다 — 조회가 plugin 프로세스를
-띄우면 관측이 자기 대상을 바꾼다(이 문서).
+띄우면 관측이 자기 대상을 바꾼다.
 그래서 아무 plugin 도 안 뜬 데몬에서는 구독자가 0 으로 나오고, 그것이 그 시점의 사실이다.
 
-#### 없는 것이 정답 (35)
+#### 답한다 — 공용 engine 처리기 (9)
+
+`src/adapters/ipc/handler.rs` 의 `route_debug_handler` 에서 두 빌드가 같은 함수를 쓴다.
+
+| 메서드 | 하는 일 |
+|--------|---------|
+| `debug.cell_info` · `debug.screen_attrs` · `debug.glyph_color` · `debug.feed_bytes` | 터미널 그리드를 읽거나 바이트를 넣는다 |
+| `debug.settings.apply` | 설정 patch를 적용한다 |
+| `debug.close_workspace` · `debug.switch_workspace` · `debug.switch_tab` | 워크스페이스 닫기와 워크스페이스·탭 전환을 재현한다 |
+| `debug.surface.set_display_mode` | surface 표시 모드를 바꾼다 |
+
+#### 없는 것이 정답 (55)
 
 | 메서드 | 왜 |
 |--------|-----|
 | `debug.info` · `debug.focused_surface` · `debug.surface_rect` · `debug.selection` · `debug.pending_menu` · `debug.pending_move` | 창 하나의 렌더 상태(셀 크기·포커스·화면 배치·선택·대기 중 native 메뉴·이동 대기 슬롯)를 읽는다 |
+| `debug.display.*` (9) | 디스플레이 창의 열기·닫기·연결·탭 고정과 보관 목록을 다룬다. GUI 창과 그 보관 장부가 없다 |
+| `debug.modal.close_request` | 활성 모달 창에 닫기 요청을 보낸다. 모달 창이 없다 |
+| `debug.toast` | 토스트 스택은 창마다 따로 있다. 창이 없다 |
+| `debug.remote_download.*` (3) | 다운로드는 attach 클라이언트 연결로 오가고 받은 파일은 창에서 연다. 헤드리스에는 둘 다 없다 |
+| `debug.webview.history` · `debug.webview.overlay` · `debug.webview.snapshot` | 창마다 있는 네이티브 WebView를 다룬다 |
+| `debug.layout.loading` · `debug.surface.set_empty_reason` | 레이아웃 대기 표시와 빈 자리의 사유를 화면에 재현한다. 그릴 창이 없다 |
 | `debug.window.list` | 메인 창과 보조 창을 `self.view.views` 에서 나열한다. 창이 없다 |
 | `debug.native_menu.answer` | 창이 여는 native 메뉴의 응답이다. 메뉴를 여는 창이 없다 |
 | `debug.settings.open` | `AppEvent::OpenSettings` 를 winit proxy 로 보낸다. 헤드리스엔 proxy 가 없다 |
@@ -396,7 +420,7 @@ event bus 두 건은 매니저를 **메타데이터 층까지만** 세운다 —
 `crates/tasty-doc-guards/src/source_guards/headless_app_layer_coverage.rs` 가 이 표와 두 라우터의 정합을 강제한다 —
 app 층 step 과 debug step 두 쌍을 같은 규약으로 본다.
 
-헤드리스 쪽에서 검사 범위는 dispatch 함수 명부다(`pump_ipc` ·
+헤드리스 쪽에서 검사 범위는 dispatch 함수 명부다(`explain_plugin_approval` · `pump_ipc` ·
 `intercept_app_layer` · `intercept_debug_app_layer`) — 파일 전체가 아니다. 답하지 않는
 헬퍼가 이름을 문자열로 들면 파일 전체를 검사하면 그것까지 답으로 세기 때문이다. 명부 밖에 답하는 함수가 추가되는 것을 놓치지 않도록, 같은 가드가
 *테스트 전용 코드와 주석을 제외한 파일 전체*의 이름이 명부 합집합과 같은지를 따로 잰다
@@ -420,10 +444,10 @@ dispatch 에 새 헬퍼를 만들어 거기서 메서드 이름에 답하려면 
 
 ## 나머지 메서드의 지원 여부
 
-`debug.*` 36 건의 판정은 위 "`debug.*` 36 건" 절에 있다.
+`debug.*`의 판정은 위 "`debug.*`" 절에 있다.
 
 `surface.file.open`·`surface.file.list`는 GUI 호스트 전용이므로 헤드리스에서 `-32017`로 거절된다. 라우팅 도달 여부와 기능 지원
-여부를 구분한다. 두 메서드는 위 "헤드리스 구현 없음 (그 밖 2)" 표에 있다.
+여부를 구분한다. 두 메서드는 위 "헤드리스 구현 없음 — 파일 화면" 표에 있다.
 
 ## PTY 실행 종료
 

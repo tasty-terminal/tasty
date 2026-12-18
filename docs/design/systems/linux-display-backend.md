@@ -1,6 +1,6 @@
 # Linux 디스플레이 백엔드 선택
 
-- **Status**: Implemented. 네이티브 Wayland 경로는 `DISPLAY`가 없는 환경에만 쓰이며 아래 한계가 있다. XWayland 경로는 GNOME 실험 기능의 논리 배율에서 흐리게 보이는 한계가 있다([XWayland 경로의 한계](#xwayland-경로의-한계)).
+- **Status**: Implemented. 네이티브 Wayland 경로는 `DISPLAY`가 없거나 그 X 서버에 시험 연결하지 못한 환경에만 쓰이며 아래 한계가 있다. XWayland 경로는 GNOME 실험 기능의 논리 배율에서 흐리게 보이는 한계가 있다([XWayland 경로의 한계](#xwayland-경로의-한계)).
 - **주체**: 로컬 사용자
 - **코드**: 판정 `src/boot/display_backend.rs`, 데이터 장치 `src/file/drag/wayland.rs`·`src/file/drag/wayland/`, egui 연결 `src/gfx/gpu/text_selection.rs`, 터미널 연결 `src/clipboard/terminal.rs`·`src/view/main/clipboard.rs`, 호출 `src/boot/event_loop.rs`, 두 번째 실행이 보내는 값 `src/boot/single_instance/second.rs`, GTK 초기화 결과 `crates/tasty-platform/src/gtk_init.rs`, 안내 타일 `crates/tasty-ui-widgets/src/webview_page_tile.rs`
 
@@ -15,6 +15,7 @@
 | 없음 | 있음 | 시험 연결 없음 | 네이티브 Wayland |
 | 없음 | 없음 | 고정하지 않음 | winit 오류로 시작 실패다 |
 
+- 빈 값은 없는 것으로 본다. `WAYLAND_SOCKET`이 있으면 `WAYLAND_DISPLAY`가 있는 것과 같게 판정한다.
 - 시험 연결은 이벤트 루프를 만들 때까지 유지한다. 그 틈에 XWayland가 내려가지 않게 하기 위해서다.
 - GDK는 `gdk_set_allowed_backends`로 맞춘다. 환경 변수를 쓰지 않으므로 터미널 자식과 플러그인이 받는 `DISPLAY`·`WAYLAND_DISPLAY`는 세션 값 그대로이고 `GDK_BACKEND`가 추가되지 않는다.
 - 사용자가 Tasty 실행 환경에 x11을 허용하지 않는 `GDK_BACKEND`(`wayland`·`broadway` 등)를 직접 설정하면 창은 X11이고 GTK 초기화가 실패한다. 이때 트레이 아이콘과 WebView를 만들지 못하고 html·markdown surface가 원인과 해결책을 안내한다(아래 "표시 경로 안내"). 우클릭하면 Tasty가 같은 항목을 창 안에 그린다. Tasty는 이 값을 읽기만 하고 지우거나 덮지 않는다. 지우면 터미널 자식과 플러그인이 사용자가 정한 값과 다른 환경을 받기 때문이다.
@@ -30,11 +31,11 @@
 | `scale-monitor-framebuffer` 실험 기능, 배율 2 | 1600x1000 | 96 | 1.0 | 1280x720 | 컴포지터가 확대해 흐리다 |
 | `scale-monitor-framebuffer` 실험 기능, 배율 1.5 | 2136x1335 | 96 | 1.0 | 1280x720 | 컴포지터가 확대한다 |
 
-GNOME 기본값에서는 정수 배율만 고를 수 있다. 배율 1과 표의 세 경우에 X 입력(`xdotool`, XTEST)을 넣으면 메뉴가 클릭 지점에 뜨고 내부 끌기가 대상 행에 놓인다. WebView는 창 기하와 캡처에서 주소창 아래 표시 영역과 맞는다. XTEST는 X 좌표를 바로 넣으므로 컴포지터 포인터가 X 좌표로 옮겨지는 경로를 재지 않는다. 실제 포인터 입력으로 메뉴를 확인한 것은 배율 1뿐이고, 배율 2와 논리 레이아웃의 실제 포인터 경로는 미측정이다. 실험 기능을 켠 경우 네이티브 Wayland는 배율 2.0을 받아 선명하지만 이 환경에서도 `DISPLAY`가 있으면 X11을 고른다.
+GNOME 기본값에서는 정수 배율만 고를 수 있다. 배율 1과 표의 세 경우에 X 입력(`xdotool`, XTEST)을 넣으면 메뉴가 클릭 지점에 뜨고 내부 끌기가 대상 행에 놓인다. WebView는 창 기하와 캡처에서 주소창 아래 표시 영역과 맞는다. XTEST는 X 좌표를 바로 넣으므로 컴포지터 포인터가 X 좌표로 옮겨지는 경로를 재지 않는다. 실제 포인터 입력으로 메뉴를 확인한 것은 배율 1뿐이고, 배율 2와 논리 레이아웃의 실제 포인터 경로는 미측정이다. 실험 기능을 켠 경우 네이티브 Wayland는 배율 2.0을 받아 선명하지만 이 환경에서도 X 서버 시험 연결에 성공하면 X11을 고른다.
 
 ## XWayland 경로의 한계
 
-`DISPLAY`가 있으면 Wayland 세션에서도 X11(XWayland)을 고르는 규칙은 GNOME의 `scale-monitor-framebuffer` 실험 기능으로 논리·분수 배율을 쓰는 환경에서도 그대로다. 이 환경에서 Tasty는 배율 1.0을 받고 컴포지터가 창을 확대한다. 배율 2에서 잰 글자는 흐리다(위 표). 같은 설정에서 네이티브 Wayland는 선명하지만 고치지 않는 알려진 한계로 둔다. 네이티브 Wayland에서는 네이티브 메뉴, html·markdown WebView, 터미널 primary selection(`"*`), Explorer 파일 복사·붙여넣기의 외부 앱 교환, 원격 웹주소 등 [네이티브 Wayland의 범위](#네이티브-wayland의-범위) 표의 기능이 동작하지 않기 때문이다.
+Wayland 세션에서도 `DISPLAY`의 X 서버 시험 연결에 성공하면 X11(XWayland)을 고르는 규칙은 GNOME의 `scale-monitor-framebuffer` 실험 기능으로 논리·분수 배율을 쓰는 환경에서도 그대로다. 이 환경에서 Tasty는 배율 1.0을 받고 컴포지터가 창을 확대한다. 배율 2에서 잰 글자는 흐리다(위 표). 같은 설정에서 네이티브 Wayland는 선명하지만 고치지 않는 알려진 한계로 둔다. 네이티브 Wayland에서는 네이티브 메뉴, html·markdown WebView, 터미널 primary selection(`"*`), Explorer 파일 복사·붙여넣기의 외부 앱 교환, 원격 웹주소 등 [네이티브 Wayland의 범위](#네이티브-wayland의-범위) 표의 기능이 동작하지 않기 때문이다.
 
 - GNOME 기본값에서는 정수 배율만 고를 수 있고 X 화면과 `Xft.dpi`가 배율을 따르므로 선명하다. 흐림은 실험 기능을 켜고 논리·분수 배율을 고른 경우에만 생긴다.
 - 확인한 범위는 격리 GNOME Shell 46의 3200x2000 가상 모니터와 컴포지터 캡처다. KDE·Sway·Hyprland, 물리 패널, 배율 2와 논리 레이아웃의 실제 포인터 경로는 측정하지 않았다.
@@ -75,7 +76,7 @@ GNOME 기본값에서는 정수 배율만 고를 수 있다. 배율 1과 표의 
 
 ## 표시 경로 안내
 
-WebView를 만들 수 없는 표시 경로면 html·markdown·html mirror surface의 페이지 영역이 그 이유를 안내한다. 안내는 무엇이 꺼졌는지와 원인을 제목에, 해결책을 그 아래 줄에 둔다. 버튼·링크는 없다. 디자인은 tasty-page 정본 `HtmlPageState`의 표시 백엔드 kind이고 문구는 정본 `display_backend_copy.js`의 값이다.
+WebView를 만들 수 없는 표시 경로면 html·markdown·html mirror surface의 페이지 영역이 그 이유를 안내한다. 안내는 무엇이 꺼졌는지와 원인을 제목에, 해결책을 그 아래 줄에 둔다. `gtk-init`에는 해결책 줄이 없다. 버튼·링크는 없다. 디자인은 tasty-page 정본 `HtmlPageState`의 표시 백엔드 kind이고 문구는 정본 `display_backend_copy.js`의 값이다.
 
 판정은 세 값으로 한다. 시작 때 고른 백엔드(이벤트 루프를 만들 때 프로세스에 한 번 남긴다), 시작 환경의 `GDK_BACKEND`가 x11을 허용하는지, GTK 초기화 결과다. GTK 초기화는 트레이·네이티브 메뉴·WebView·원격 웹주소가 같은 함수로 묻고, 첫 결과를 프로세스 수명 동안 보관한다. 초기화 실패는 대개 시작 환경에서 오지만 기본 main context를 얻지 못한 경우처럼 실행 중 상황에서 오는 실패도 있다. 그래도 다시 시도하지 않는다. 실패를 본 surface는 WebView 생성을 영구 실패로 멈추고 원격 웹주소를 쓸 수 있는지도 창을 만들 때 정하므로, GTK만 나중에 살아나면 안내가 사라진 빈 화면이 남기 때문이다. 첫 결과를 고정해 안내와 surface 상태가 같은 사실을 가리키게 한다.
 
