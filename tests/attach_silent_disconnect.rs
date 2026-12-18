@@ -10,6 +10,7 @@ mod attach_common;
 mod common;
 
 use std::time::{Duration, Instant};
+#[cfg(feature = "gui")]
 use tasty_utils::local_path::LocalPathExt as _;
 
 use attach_common::open_surface_attach;

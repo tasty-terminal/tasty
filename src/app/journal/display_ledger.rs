@@ -105,6 +105,7 @@ impl DisplayLedger {
     }
 
     /// 은퇴하지 않은 모든 디스플레이 번호(손상 포함). 원본을 지우지 않을 범위다.
+    #[cfg(any(feature = "gui", test))]
     pub(crate) fn live(&self) -> impl Iterator<Item = DisplayId> + '_ {
         self.entries
             .iter()

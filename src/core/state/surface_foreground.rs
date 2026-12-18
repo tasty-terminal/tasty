@@ -261,7 +261,7 @@ mod tests {
         for name in ["opencode.exe", "opencode"] {
             e.set_mirror_surface_foreground(42, Some(name.into()));
             e.refresh_busy_surfaces();
-            assert_eq!(e.foreground_name(42), Some(name));
+            assert_eq!(e.as_ref().foreground_name(42), Some(name));
             assert!(e.is_surface_mouse_capture_disabled(42));
         }
         e.set_mirror_surface_foreground(42, Some("vim".into()));

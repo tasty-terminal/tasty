@@ -30,6 +30,7 @@ impl SoftWorkspaces {
     pub(super) fn forget(&mut self, surface: SurfaceId) {
         self.members.remove(&surface);
     }
+    #[cfg(any(feature = "gui", test))]
     pub(super) fn clear_member_scope(&mut self, surface: SurfaceId) -> bool {
         let Some(&workspace) = self.members.get(&surface) else {
             return false;

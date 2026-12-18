@@ -58,6 +58,8 @@ impl HomeEnvGuard {
         unsafe { std::env::set_var("HOME", dir.path()) };
         // SAFETY: 상동.
         unsafe { std::env::remove_var("TASTY_HOME") };
+        // The process keeps its initial OS home. Isolate that input on this thread too.
+        tasty_utils::path_resolve::push_os_home_override(Some(dir.path().to_owned()));
         Self {
             dir,
             mode: GuardMode::Env {
@@ -83,6 +85,7 @@ impl Drop for HomeEnvGuard {
                 prev_tasty_home,
                 ..
             } => {
+                tasty_utils::path_resolve::pop_os_home_override();
                 restore("HOME", prev_home.as_ref());
                 restore("TASTY_HOME", prev_tasty_home.as_ref());
             }
@@ -143,7 +146,7 @@ mod tests {
             assert!(std::env::var_os("TASTY_HOME").is_none());
 
             // Unix는 HOME에서 데이터 루트를 계산하지만 Windows는 OS 사용자 프로필을 조회한다.
-            // 이 단언은 Unix의 실제 환경 변수 폴백을 시험하므로 thread-local override로 대체하지 않는다.
+            // 프로세스 시작 때 고정된 OS 홈을 가드로 격리하고 설정 폴더 이름까지 확인한다.
             #[cfg(unix)]
             {
                 let expected = g.path().join_local(if cfg!(debug_assertions) {

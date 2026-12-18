@@ -549,7 +549,6 @@ impl<'a> SurfaceRead<'a> {
                 .load(std::sync::atomic::Ordering::Acquire),
         ))
     }
-    #[cfg(feature = "gui")]
     pub(crate) fn empty(&self) -> Option<&'a crate::model::EmptySurface> {
         self.inner.as_any().downcast_ref()
     }

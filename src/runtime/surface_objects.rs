@@ -39,9 +39,6 @@ impl EngineMut<'_> {
             .or_else(|| unplaced_object(&self.runtime.unplaced_mirror_objects, id))
     }
 
-    #[cfg(any(feature = "gui", test))]
-    // 이유: headless 시험 빌드에는 이 입구를 부르는 gui 코드가 없다.
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub(crate) fn surface_object_mut(&mut self, id: u32) -> Option<&mut (dyn Surface + 'static)> {
         if self.core.has_leaf_object(id) {
             return self.core.leaf_object_mut(id);

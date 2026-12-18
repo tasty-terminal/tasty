@@ -157,6 +157,7 @@ impl OccupancyRegistry {
     }
 
     /// 주체 확인 없이 soft 표시만 지운다. 연결 통지는 보내지 않는다.
+    #[cfg(any(feature = "gui", test))]
     pub fn clear_soft(&mut self, surface_id: SurfaceId) -> bool {
         self.soft_workspaces.clear_member_scope(surface_id)
             || self.soft.remove(&surface_id).is_some()

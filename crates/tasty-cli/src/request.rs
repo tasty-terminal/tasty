@@ -1127,14 +1127,17 @@ mod tests {
     }
 
     #[test]
-    fn tree_only_sends_all_when_requested() {
-        for (all, expected) in [
-            (false, serde_json::json!({})),
-            (true, serde_json::json!({"all":true})),
+    fn tree_only_reads_saved_layouts_when_requested() {
+        for (args, expected) in [
+            (&["tasty", "list", "tree"][..], "tree"),
+            (&["tasty", "list", "tree", "--all"][..], "window.tree"),
         ] {
+            let Commands::List { command } = parsed(args) else {
+                panic!("expected list")
+            };
             assert_eq!(
-                list_command_to_method_params(&ListCommands::Tree { all }),
-                ("tree", expected)
+                list_command_to_method_params(&command),
+                (expected, serde_json::json!({}))
             );
         }
     }

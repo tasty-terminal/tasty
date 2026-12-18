@@ -105,10 +105,7 @@ mod tests {
     fn only_the_holder_may_edit_the_server_replica() {
         use tasty_ipc::favorites::{Change, Favorite};
         let list = crate::core::shared_list::SharedList::<ExplorerFavorites>::default();
-        let path = std::env::current_dir()
-            .unwrap()
-            .to_string_lossy()
-            .into_owned();
+        let path = env!("CARGO_MANIFEST_DIR").to_owned();
         let add = Change::Add(Favorite {
             path: path.clone(),
             label: "remote".into(),
