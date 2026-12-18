@@ -18,7 +18,7 @@
 │ [원격 접속 프로필] [Attach] [Passkey]│  상단 3탭
 ├──────────────────────────────────┤
 │ [⊕ 프로필 추가]            [⤓필터]│  add-bar (필터는 프로필 탭 전용)
-│ ▸ prod-box   user@host:22   [✎][⌫]│  목록 — 편집/삭제
+│ ▸ prod-box   user@host   [↻][✎][⌫]│  목록 — 재감지(ssh)/편집/삭제
 │ ▸ staging    …                   │
 │ ─── SSH 설정에 등록된 호스트    4│  읽기 전용 섹션 (프로필 탭 전용) · 헤더에 ~/.ssh/config 경로
 │   host                            │  2줄 행 — alias
@@ -53,11 +53,11 @@
 - **행 삭제 글리프 (3탭 공통)**: `trash`. `x` 는 닫기·해제·필드 제거에만 쓴다.
 - **목록 행 셸 (3탭 공통)**: 세 탭의 행은 같은 틀을 쓴다. 위아래 `space-md`·좌우 `space-xs` 안쪽 여백, 아래 1px `separator` 선. 첫 줄은 이름(body, text-primary — 시안의 굵기 600은 색으로 근사) 뒤에 `(label)`(text-muted)과 type·방식·kind Tag 를 두고, 이름이 길면 끝을 말줄임한다. 오른쪽 동작 버튼(Sm, 간격 `size-1`)은 행 오른쪽 끝에 고정돼 긴 이름·값이 밀어내지 않는다.
 - **표시 글자 (3탭 공통)**: 행의 이름·요약, 섹션 제목, 폼 라벨, 안내 문구는 선택 가능한 표시 텍스트다. 드래그로 선택해 복사할 수 있고, 클릭해도 입력 캐럿이 생기지 않으며 키 입력이 들어가지 않는다([선택 가능한 표시 텍스트](../../../architecture/ui-widgets-crate.md#선택-가능한-표시-텍스트)).
-- **경고 배지 (3탭 공통)**: 모르는 type·kind, passkey 없음, 비활성, 프로필 없음은 경고 글리프와 라벨 글꼴 micro 글자를 담은 pill(accent-warning 글자, 12% 채움, 40% 테두리)로 그린다. 마우스를 올리면 설명 툴팁이 뜬다.
+- **경고 배지 (3탭 공통)**: 모르는 type·kind, passkey 없음, 비활성, 프로필 없음은 경고 글리프와 라벨 글꼴 micro 글자를 담은 pill(accent-warning-raised 글자, accent-warning 12% 채움·36% 테두리)로 그린다. 마우스를 올리면 설명 툴팁이 뜬다.
 
 - **프로토콜 필터** (원격 접속 프로필 탭 전용): add-bar 우측의 `Filter` 버튼(funnel 아이콘). 현재 프로필에 존재하는 프로토콜(`kind`, tasty-attach 제외)이 2종 이상일 때만 표시. 클릭 시 드롭다운이 열린다. 드롭다운은 네 구획으로 나뉘고 구획 사이에 `menu-separator` 선이 있다: 대문자 `font-label` 제목(`프로토콜 필터`), 체크박스 목록(높이 상한 168, 넘치면 스크롤), accent 색 글자 버튼 `모두 선택` · `모두 해제`, 왼쪽 `초기화`(ghost sm)와 오른쪽 `적용`(primary sm). 구획마다 위아래 `space-sm`, 좌우 `space-md` 여백을 두고 프레임 자체에는 안쪽 여백이 없다. 드롭다운 폭은 테두리를 포함해 `remote-filter-dropdown-width`(240)다. Apply-on-confirm(적용 눌러야 반영), 선택된 프로토콜만 목록에 표시. 결과 0건이면 "선택한 프로토콜에 해당하는 프로필이 없습니다" 빈 상태. 필터 상태는 **세션 한정·비영속**(popup 재오픈에는 유지, tasty 재시작 시 전체 선택으로 리셋).
-- **프로필 목록**: 각 행 = 이름 + 요약(user@host:port) + 편집/삭제. **tasty-attach kind 는 이 목록에 나오지 않는다**(Attach 탭 전담).
-- **추가/편집 폼 (ssh)**: name · host · user · port · label 텍스트 입력 + **shell**(콤보박스, 선택 가능 셸 목록 + `auto`) + **passkey**(저장된 passkey 선택 드롭다운, `passkey_ref`) + 저장/취소 — **순수 연결정보만**(remote_tasty 는 Attach 탭으로 이관, docs/features/remote-profiles/index.md). (라벨 키 `field_name`/`field_host`/`field_user`/`field_port`/`field_label`/`field_shell`/`field_passkey`.)
+- **프로필 목록**: 각 행 = 이름 + 요약(user@host[:port], port 22 생략) + 편집/삭제. ssh 행에는 편집 왼쪽에 재감지(`refresh`) 버튼이 있고 감지 중에는 비활성이다. **tasty-attach kind 는 이 목록에 나오지 않는다**(Attach 탭 전담).
+- **추가/편집 폼 (ssh)**: name · host · user · port · label 텍스트 입력 + **shell**(콤보박스, 선택 가능 셸 목록 + `auto`) + **passkey**(저장된 passkey 선택 드롭다운, `passkey_ref`) + 저장/취소 — **순수 연결정보만**(remote_tasty 는 Attach 탭에서 정한다, docs/features/remote-profiles/index.md). (라벨 키 `field_name`/`field_host`/`field_user`/`field_port`/`field_label`/`field_shell`/`field_passkey`.)
   - **인증 = passkey**: GUI 폼에 `identity_file` 입력은 없다 — passkey 를 고르면 실제 ssh `-i` 경로는 내부에서 `passkey_ref → Passkey.path` 로 resolve 한다(`crates/tasty-remote/src/ssh/mod.rs`).
   - **`port_mode` 는 ssh 폼 입력이 아니다**: shell 선택에서 자동 도출되는 내부 필드(`shell_to_port_mode`). `auto`면 저장 후 worker가 도달성을 확인하고 `detect_failed`만 갱신한다. 감지한 port mode는 파일에 쓰지 않는다. (attach 가 명시 override 하려면 Attach 폼의 Port mode.)
   - `extra_options`와 `remote_command`는 파일에서 직접 편집한다. SSH 프로필에 `remote_tasty`가 있으면 연결 감지 시에만 그 값을 읽는다. 실제 attach에 쓸 실행 파일과 포트 모드는 Attach 폼에서 정한다.
@@ -70,7 +70,7 @@
   - 둘째 줄의 `[User@]HostName[:Port]` 는 그 Host 블록에 직접 적힌 **표시 전용 hint** 다. `Host *`/`Match` 가 실제 접속 시 덮어쓸 수 있어 정확성이 보장되지 않으며 저장에는 쓰지 않는다. 세 성분은 **적혀 있는 것만** 넣는다 — 없는 값을 ssh 기본값(`22` 등)으로 채우면 파일에 없는 것을 파일이 말한 것처럼 보인다. `HostName` 이 없으면 ssh 가 alias 를 호스트로 쓰므로 alias 를, 셋 다 없으면 `—` 를 보인다.
   - **가져오기** = 프로필 폼을 프리필로 여는 것이다(별도 모달 없음): `kind=ssh` · `name=alias`(바꿀 수 있다) · `host=alias` · `shell=auto`, **user/port 는 공란**. 값을 펼쳐 담으면 ssh config 위임이 깨진다. 저장 경로·이름 중복 검증은 기존 폼 그대로 쓴다(폼 저장이므로 `shell=auto` 감지 프로브도 기존과 동일하게 돈다 — 목록에서 바로 저장되지 않고 사용자가 저장을 누른 뒤다).
   - 이미 가져온 alias(= `kind=ssh` 프로필의 `fields.host` 가 그 alias)는 `등록됨` Tag 를 달고 액션이 없다. **그 프로필의 이름은 이 행에 보이지 않는다** — 행이 2줄이고 그 둘이 alias 와 target 이라 이름을 놓을 자리가 없다. 어느 프로필인지는 같은 화면 위쪽 목록에서 보면 된다.
-  - 빈 상태 문구는 원인 3갈래를 가른다 — 파일이 없으면 `~/.ssh/config 파일이 없습니다.`, 있는데 읽지 못하면(권한 거부, 그 밖의 open 오류, 정규 파일이 아님(디렉터리), UTF-8 이 아님) `~/.ssh/config 파일을 읽을 수 없습니다. 파일과 권한을 확인하세요.`, 읽었는데 alias 가 0건이면 `~/.ssh/config에 호스트가 없습니다.` 못 읽음 문구는 원인을 나누지 않는다 — UI 가 모든 open 오류에 정확한 이름을 붙일 수 없고, 디렉터리에 "권한 없음"이라고 하면 틀린 말이 된다. 셋은 사용자가 할 일이 각각 다르다(만들기 / 파일·권한 고치기 / Host 적기). UTF-8 이 아닌 파일을 호스트 0건으로 보이면 "호스트가 없다"는 틀린 말이 되므로 못 읽음으로 분류한다. 어느 경우에도 섹션 자체를 숨기지 않는다(기능의 존재를 알린다). 세 문구 다 `text-muted` 한 줄이고 **경고 톤이 아니다** — 설정이 없는 것은 오류가 아니다.
+  - 빈 상태 문구는 원인 3갈래를 가른다 — 파일이 없으면 `~/.ssh/config 파일이 없습니다.`, 있는데 읽지 못하면(권한 거부, 그 밖의 open 오류, 정규 파일이 아님(디렉터리), UTF-8 이 아님) `~/.ssh/config를 읽을 수 없습니다. 파일과 권한을 확인하세요.`, 읽었는데 alias 가 0건이면 `~/.ssh/config에 호스트가 없습니다.` 못 읽음 문구는 원인을 나누지 않는다 — UI 가 모든 open 오류에 정확한 이름을 붙일 수 없고, 디렉터리에 "권한 없음"이라고 하면 틀린 말이 된다. 셋은 사용자가 할 일이 각각 다르다(만들기 / 파일·권한 고치기 / Host 적기). UTF-8 이 아닌 파일을 호스트 0건으로 보이면 "호스트가 없다"는 틀린 말이 되므로 못 읽음으로 분류한다. 어느 경우에도 섹션 자체를 숨기지 않는다(기능의 존재를 알린다). 세 문구 다 `text-muted` 한 줄이고 **경고 톤이 아니다** — 설정이 없는 것은 오류가 아니다.
   - **파일 읽기는 popup 을 열 때 1회**다. egui 는 매 프레임 목록을 다시 그리므로 캐시하지 않으면 프레임마다 config + Include 를 통째로 읽는다. 캐시는 `UI_MEMORY_ID` 에 있어 popup 이 닫히면 함께 사라진다. **다시 읽는 길은 popup 을 다시 여는 것 하나다** — 섹션 헤더에 새로고침 아이콘이 없다(확정 시안이 이 섹션에서 아이콘 버튼을 두지 않는다).
 
 ### Attach 탭 (가운데)

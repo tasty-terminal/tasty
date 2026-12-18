@@ -29,7 +29,7 @@
   - **가져오기(CLI/IPC)는 셸을 감지하지 않는다.** 감지는 실제 SSH 접속이라 목록에서 여러 건을 가져오면 접속이 연쇄로 일어난다 — 가져온 뒤 `tasty tool remote-profile detect --name <n>` 로 사용자가 돌린다(`add-ssh` 와 다른 점). **GUI 는 다르다** — 가져오기가 alias 프리필 폼을 여는 방식이라, 그 폼을 사용자가 저장하는 시점에 `shell="auto"` 인 프로필은 다른 저장과 똑같이 1회 감지 프로브를 탄다(연쇄가 아니라 사용자가 한 건씩 확인하며 저장하는 경로라 문제되지 않는다).
   - 이름이 겹치면 **거부**한다(덮어쓰기 없음). 없는 alias 를 가리켜도 거부한다.
   - **GUI** 는 같은 목록을 Remote profiles 탭의 프로필 목록 **아래 같은 스크롤의 별도 섹션**으로 보여준다(읽기 전용 — 행 액션은 ghost `프로필 추가` 하나, 이미 등록된 호스트는 `등록됨` Tag). 섹션 헤더에 새로고침 아이콘은 없다 — 다시 읽으려면 popup 을 다시 연다. 프로토콜 필터는 이 섹션에 적용되지 않고(ssh config 항목엔 `kind` 가 없다), 프로필이 0건이어도 섹션은 그대로 뜬다. 가져오기는 프로필 폼을 alias 프리필로 여는 방식이라 이름 변경·중복 검증이 기존 폼 그대로다. 상세: [remote-tool 화면](screens/remote-tool.md).
-- **소비자 분리** — attach 는 **tasty-attach kind** 프로필을 읽는 소비자(docs/features/remote-profiles/index.md). tasty-attach 는 ssh 프로필을 `ssh_ref` 로 참조하거나 인라인 연결을 갖는다. "주소 저장(ssh)"과 "attach 스펙(tasty-attach)"이 분리됐다(→ [remote-attach](../remote-attach/index.md)).
+- **소비자 분리** — attach 는 **tasty-attach kind** 프로필을 읽는 소비자(docs/features/remote-profiles/index.md). tasty-attach 는 ssh 프로필을 `ssh_ref` 로 참조하거나 인라인 연결을 갖는다. "주소 저장(ssh)"과 "attach 스펙(tasty-attach)"은 서로 다른 프로필이다(→ [remote-attach](../remote-attach/index.md)).
 - **입력 격리** — 팝업이 터미널 위에 떠 있어도 팝업 위 클릭/스크롤은 팝업이 소비하며, 뒤 터미널의 포커스·선택·스크롤을 건드리지 않는다. remote_tool 고유 규칙이 아니라 모든 팝업에 적용되는 입력 레이어 계약(Layer 3 = Popup, "팝업 위면 터미널 무시")을 따른 것이다(→ [input-layer](../../architecture/input-layer.md)).
 
 ## 인터페이스
@@ -55,7 +55,7 @@
 
 ## 마이그레이션
 
-없음. 구 `ssh-profiles.toml → remote-profiles.toml` 자동 마이그레이션은 이 문서(하위호환 제거)로 삭제됐다. 기존 프로필에 남은 `remote_tasty`/`port_mode` 필드는 열린 스키마라 무시되며 크래시하지 않는다 — attach 하려면 `tool remote-profile add-attach` 로 tasty-attach 프로필을 새로 만든다.
+없음. 구 `ssh-profiles.toml` 은 읽지 않으며 `remote-profiles.toml` 로 자동으로 옮기지도 않는다. ssh 프로필에 남은 `remote_tasty`/`port_mode` 필드는 열린 스키마라 그대로 보존되지만 attach 는 쓰지 않는다(`remote_tasty` 는 연결 감지에서만 읽는다) — attach 하려면 `tool remote-profile add-attach` 로 tasty-attach 프로필을 새로 만든다.
 
 ## 파일 참여자 API와 standalone CLI 저장
 

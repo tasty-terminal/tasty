@@ -12,10 +12,10 @@ attach 로 연결한 원격 워크스페이스(mirror)에 `tasty claude spawn` /
 
 | plugin | `methods`(S 에서 holder 대신 실행) | `receive`(C 에서 원격 결과 수신) | `relay_meta`(S→C 로 옮기는 메타) |
 |---|---|---|---|
-| claude | `spawn`·`tell`·`kill` | `remote_receive` | `claude-last-stop-failure`·`claude-background-wait`·`claude-background-quiet`·`claude-stall-notice`·`claude-activity-seq` |
-| codex | `spawn`·`tell`·`kill` | `remote_receive` | `codex-activity-seq` |
+| claude | `spawn`·`tell`·`kill`·`spawn_account`·`accounts_list`·`accounts_resume_targets`·`accounts_resume_with` | `remote_receive` | `claude-last-stop-failure`·`claude-background-wait`·`claude-background-quiet`·`claude-stall-notice`·`claude-activity-seq` |
+| codex | `spawn`·`tell`·`kill`·`accounts_resume_targets`·`accounts_resume_with` | `remote_receive` | `codex-activity-seq`·`codex-sandbox-fail-seq` |
 
-`relay_meta` 는 C 의 완료 알림이 L 에서 읽는 메타다. `*-activity-seq` 는 새 활동마다 1 오르는 순번으로, spawn·tell 뒤 이 순번이 오른 다음의 턴 종료만 완료로 세는 데 쓴다. 나머지 claude 키는 완료 알림 문구(`notify-done`·`notify-stop-failure`)가 읽는다. 중계되는 훅 이벤트는 각 plugin 의 `[[contributes.hook_events]]` 와 host 가 만드는 `process-exit` 뿐이다.
+`relay_meta` 는 C 의 완료 알림이 L 에서 읽는 메타다. `*-activity-seq` 는 새 활동마다 1 오르는 순번으로, spawn·tell 뒤 이 순번이 오른 다음의 턴 종료만 완료로 세는 데 쓴다. 나머지 claude 키는 완료 알림 문구(`notify-done`·`notify-stop-failure`)가 읽는다. `codex-sandbox-fail-seq` 는 도구 결과에 샌드박스 초기화 실패가 있던 활동의 순번이며, 완료 줄에 안내를 붙일지 정하는 데 쓴다. 중계되는 훅 이벤트는 각 plugin 의 `[[contributes.hook_events]]` 와 host 가 만드는 `process-exit` 뿐이다.
 
 ## 누가 무엇을 하나
 
@@ -33,7 +33,7 @@ attach 로 연결한 원격 워크스페이스(mirror)에 `tasty claude spawn` /
 
 - **spawn**: `--workspace`(숫자 id)나 `--pane` 이 mirror 면 `attach.agent_target` 으로 확인한 뒤 `attach.agent_call{method: spawn}` 을 보낸다. mirror 가 아니면 기존 로컬 spawn 이다. workspace 이름으로는 mirror 를 고르지 않는다.
   - 서버가 기능을 모르면(`capable=false`) 아무것도 만들지 않고 오류로 끝난다.
-  - 보내는 인자는 허용 목록뿐이다. claude: `cwd`·`prompt`·`profile`·`profile_file`·`permission_mode`·`model`·`effort`. codex: `cwd`·`prompt`·spawn 옵션·승인 정책. 부모가 있으면(Codex 대화든 물리 surface 든) 둘 다 `return_route`(route 토큰)를 붙인다. `_tasty_context`·부모·수신처·`caller_surface` 는 보내지 않는다.
+  - 보내는 인자는 허용 목록뿐이다. claude: `cwd`·`prompt`·`profile`·`profile_file`·`permission_mode`·`model`·`effort`. 계정을 고른 claude spawn 은 `spawn_account` 로 보낸다. codex: `cwd`·`prompt`·`model`·`effort`·`approval`·`sandbox`·`full_auto`·`account`. 계정은 ID 나 `system` 만 보내고 서버의 계정 저장소에서 찾는다. 부모가 있으면(Codex 대화든 물리 surface 든) 둘 다 `return_route`(route 토큰)를 붙인다. `_tasty_context`·부모·수신처·`caller_surface` 는 보내지 않는다.
   - route 토큰은 C plugin 이 spawn·tell 하나마다 새로 발급하는 불투명 값이다. C 는 토큰과 그때의 수신처를 영속 기록하고, 서버에는 토큰만 보낸다. 수신처는 Codex 대화(receiver id)이거나 물리 surface 부모(surface id 와 발급 때 그 surface 의 `claude-session-id` 메타)다. 이 기록은 경로를 풀거나 다른 부모로 다시 묶어도 지우지 않는다. claude 는 발급 뒤 7일이 지난 기록을 지우고 4096개를 넘으면 오래된 것부터 지운다. codex 는 수정 시각으로 30일이 지난 기록을 지우며 개수 상한은 없다. 지워진 토큰의 결과는 `rejected` 다.
   - 사용자가 명시한 `--cwd`·`--profile-file` 경로와 `--profile` 이름은 서버가 해석하고 확인한다. 원격 spawn 의 두 경로는 서버 기준 절대 경로만 받는다. 상대 경로를 서버 프로세스의 작업 위치로 풀면 의도하지 않은 파일을 실행할 수 있기 때문이다. 서버 plugin 은 터미널을 만들기 전에 절대 경로인지, `cwd` 는 디렉터리로·`profile_file` 은 파일로 서버에 있는지 확인하고 아니면 거절한다. C 에서 해석한 설정 경로(기본 프로필·plugin 설정)를 대신 넣어 보내지는 않는다. 로컬 spawn 의 상대 경로 처리는 그대로다.
   - 응답을 받으면 L 에 기존 경로를 묶는다(물리 부모: 완료 알림 훅, Codex 부모: 결과 경로). 묶기에 성공한 뒤에만 `attach.agent_commit` 을 부른다. commit 전에는 서버가 그 자식의 통지를 보내지 않으므로 첫 완료가 수신처 없이 지나가지 않는다. 묶기에 실패하면 commit 하지 않고 그 자식을 원격 kill 로 닫은 뒤 오류로 끝난다.

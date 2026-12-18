@@ -22,7 +22,7 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
 
 - 서버·GUI·CLI는 `tasty_attach_protocol::decode_control`로 공통 메시지를 읽는다. 공통 형식으로 읽히지 않으면 각 방향의 확장을 시도하고 모르는 사건은 무시한다. `outbound::ServerReply`는 송신 필드를 결정하고 `reply::AttachReply`는 이전 버전에서 빠질 수 있는 필드를 처리한다. 거절 응답의 holder와 목록의 volume은 모르면 null이다. 캡처에 이미지 결과가 없으면 image 키를 생략한다.
 - `rpc.rs`는 workspace.list, attach.list, workspace.create, system.info의 엔진 정보 형식을 정의한다. system.info의 capabilities는 이름과 버전을 가진 객체 목록이다. descriptor의 stream_capabilities는 연결에서 쓸 수 있는 이름 목록이다. loss는 수신 측 선언을 별도로 요구하며 workspace-close와 HTML 계열은 descriptor에서 확인한다. 새 연결에서는 다시 협상한다.
-- 일반 점유에서 holder가 연결을 다시 시도한다. 역점유 요청은 아직 지원하지 않으며 역할을 바꾸더라도 descriptor는 제공자 쪽에서 보낸다. mirror를 다시 점유해 중계하지 않는다.
+- 일반 점유에서 holder가 연결을 다시 시도한다. 제공자는 이미 연결한 holder에게 `request_offer`로 역점유를 요청할 수 있고 응답은 `offer_reply`로 받는다([역점유 요청](../features/remote-attach/index.md#이미-연결한-상대에게-역점유-요청하기)). 요청만으로 점유가 바뀌지 않으며 역할을 바꾸더라도 descriptor는 제공자 쪽에서 보낸다. mirror를 다시 점유해 중계하지 않는다.
 - 새 호스트는 `tests/attach_common/conformance.rs`에 전송 계층을 통과한 프레임을 제공한다. 첫 응답은 workspace_opening_frame으로, 분할 성공과 뒤따르는 전체 트리는 split_frames로 대조한다. 시간 제한은 호출자가 정한다. 분할 트리 기준 파일은 `crates/tasty-model/src/layout/split.golden.json`이다. 트리 구성과 표시 상태는 모델에 두고 메시지 계층에는 완성된 JSON만 전달한다.
 
 ## Control 사건
@@ -102,6 +102,8 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
 - `ipc.idempotency-key`
 - `ipc.workspace-overview`
 
+다른 파일이 정의하는 이름도 있다. 탐색기 즐겨찾기의 `ipc.stream.explorer-favorites`는 `crates/tasty-attach-protocol/src/favorites.rs`, 프로세스 사이 트리·workflow 조회의 `ipc.stream.graph-hop`과 `ipc.stream.graph-hop.workflow`는 `crates/tasty-attach-host/src/graph_hop.rs`에 있다. `ipc.stream.loss-notify`는 system.info의 지원 목록(`crates/tasty-ipc/src/capability.rs`)에만 있다.
+
 ## 조회와 파일 작업
 
 - **`list_dir_request`/`list_dir_result`**(docs/features/remote-attach/index.md) — 원격 디렉토리 나열(file picker). host popup
@@ -152,7 +154,7 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
     `{"report":{"report","truncated"}}`, 이름 변경·새 항목의 `{"simple":{"error"}}`, 시작하지 않은
     `{"refused":{"reason"}}`(`not_holder`·`busy`·`invalid`·`unavailable`) 중 하나다. 항목별 결과가 700 KiB 를
     넘으면 되돌리기 단계와 남은 원본을 빼고 목록을 반씩 줄여 `truncated: true` 로 보낸다. client 는 줄인 결과의
-    Retry 에 줄인 목록이 아니라 자기가 보냈던 경로와 남은 원본(`Report::resend`)을 그대로 다시 보낸다.
+    Retry 에 줄인 목록이 아니라 자기가 보냈던 경로와 남은 원본(`Report`의 `resend` 필드)을 그대로 다시 보낸다.
   - **인가**: 디렉토리 조회와 같이 `client_holds_workspace(client_id)` 하나다. 경로를 점유 workspace 안으로
     제한하지 않는다. SSH 로 그 호스트에 셸을 쓸 수 있는 사용자가 이미 할 수 있는 일이다. 서버 사용자의 파일
     권한이 그대로 적용되고 권한 거부는 항목별 실패가 된다.
