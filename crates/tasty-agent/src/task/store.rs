@@ -406,6 +406,10 @@ impl<'a> TaskStore<'a> {
         if task.state.is_terminal() {
             return Err(AgentError::AlreadyTerminal(task.state.name().to_string()));
         }
+        if matches!(&task.command,TaskCommand::Custom{ipc_method,..} if ipc_method==super::workflow::call::METHOD)
+        {
+            return self.cancel_call(&task, now_ms);
+        }
         self.set_state(workspace_id, id, TaskState::Cancelled, now_ms)
     }
 }
@@ -564,6 +568,7 @@ mod retry;
 mod sweep;
 pub use sweep::{TaskDeleteOpts, TaskDeleteReport, TaskPurgeFilter, TaskSweepPlan};
 mod transition;
+mod workflow_call;
 mod workflow_judge;
 pub use workflow_judge::JudgeReport;
 mod workflow_submit;

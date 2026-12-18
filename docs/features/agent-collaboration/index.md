@@ -74,6 +74,10 @@ v2 의 int64 값은 내부에서는 정수로 들고, 직렬화할 때(저장·I
 
 그래프 안의 v2 task 는 `transitions` 로 성공한 출력에 따라 후속 task 를 고른다. 조건은 출력의 한 위치와 상수를 비교하거나(`compare`), 값 목록에 드는지 보거나(`in`), 이를 `all`·`any`·`not` 으로 묶는다. 제출할 때 출력 타입으로 검사한다. 기본은 참인 case 가 하나여야 하는 `exclusive` 이고 `all_matches` 는 참인 case 를 모두 고른다. 맞는 case 가 없을 때의 처리(`otherwise` 또는 `no_match: "finish"`)를 반드시 적는다. 고른 경로는 결과와 함께 task 의 `route` 에 저장한다. 고르지 않은 대상과 그 아래로만 이어진 task 는 실패가 아니라 `skip.reason: branch_not_selected` 로 끝나고, 합류 task 는 선택된 경로만 기다린다. 선택되지 않을 수 있는 task 의 출력을 필수 입력으로 읽는 정의는 거절하며 `one_of`·optional 로 적게 한다. workflow 요약은 이를 `not_selected` 로 세고 성공으로 집계한다. 형식과 판정 규칙은 [작업 러너 §전이 조건과 경로 선택](../../dev-guide/agent-runner.md#전이-조건과-경로-선택).
 
+#### 하위 workflow
+
+[하위 workflow 호출](../../dev-guide/agent-runner.md#하위-workflow-호출)은 같은 workspace에서 정의 하나를 실행한다. 지정한 job의 결과로 분기하거나 조건을 만족할 때까지 반복하고, 입력 목록의 항목별로 독립 실행을 만들 수도 있다. `workflow-get --format json`은 부모와 자식의 연결을 보여 준다. 호출 task를 취소하면 그 회차의 진행 중인 하위 실행도 취소한다.
+
 #### 작업·workflow 조회
 
 `workflow-submit`과 `workflow-run`에 `--dry-run`을 주면 `agent.workflow_validate`가 정의와 입력을 검사하고 job 수와 task 수를 반환한다. 실행 환경은 검사하지 않는다. 실행 때 정하는 작업 폴더와 입력 연결은 [입력 binding](../../dev-guide/agent-runner.md#입력-binding)을 따른다.

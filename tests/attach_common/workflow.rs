@@ -189,3 +189,49 @@ fn a_preprocess_runs_before_the_command_and_stops_it_when_it_fails() {
         "{task}"
     );
 }
+
+#[test]
+fn a_workflow_call_passes_a_directory_and_returns_the_child_job_document() {
+    let server = TastyInstance::spawn();
+    let ws = runner(&server);
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join_local("working folder");
+    let child = json!({"contract_version":2,"inputs":{"dir":{"type":"string"}},"jobs":[
+        {"id":"read","graph":{"tasks":[{"id":"check",
+            "command":{"kind":"run","workspace_id":ws,"command":["sh","-c","test -f marker"]},
+            "input_schema":{"type":"object","fields":{"dir":{"type":"string"}}},
+            "bindings":{"dir":{"from_input":"dir"}},"input_mapping":{"cwd":"/dir"}}]},
+         "result":{"code":{"from_task":"check"}}}
+    ]});
+    let body = json!({"workspace_id":ws,"workflow":{"contract_version":2,"jobs":[
+        {"id":"parent","graph":{"tasks":[{"id":"call",
+            "command":{"kind":"workflow","definition":child,"job":"read"},
+            "input_schema":{"type":"object","fields":{"dir":{"type":"string"}}},
+            "bindings":{"dir":{"literal":dir}}}]},
+        "result":{"code":{"from_task":"call","pointer":"/outputs/code"}}}
+    ]}});
+    let plan = server.call("agent.workflow_validate", body.clone());
+    assert_eq!(plan["activated"], false);
+    assert_eq!(
+        server.call("agent.workflow_list", json!({"workspace_id":ws}))["total"],
+        0
+    );
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join_local("marker"), "").unwrap();
+    let submitted = server.call("agent.workflow_submit", body);
+    let parent = finished_run(&server, ws, &submitted);
+    assert_eq!(
+        parent["jobs"][0]["result"]["outputs"]["code"], 0,
+        "{parent}"
+    );
+    let child = parent["children"]
+        .as_object()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()[0]
+        .as_str()
+        .unwrap();
+    let nested = finished_run(&server, ws, &json!({"id":format!("w:{child}")}));
+    assert_eq!(nested["parent"]["run_id"], submitted["run_id"]);
+}

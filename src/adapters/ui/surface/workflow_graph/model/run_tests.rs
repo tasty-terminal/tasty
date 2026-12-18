@@ -78,6 +78,8 @@ fn job(id: &str, state: JobState, needs: &[&str], tasks: &[&str]) -> JobView {
 
 fn run_view(jobs: Vec<JobView>) -> RunView {
     RunView {
+        parent: None,
+        children: Default::default(),
         run_id: "r1".to_string(),
         name: Some("release".to_string()),
         state: RunState::Open,

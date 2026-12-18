@@ -1215,6 +1215,28 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
 - 기존 명령: 아직 열리지 않은 job 의 task 는 취소·재시도·상태 변경을 `job_not_open`, 끝난 job 의 task 는 재시도·상태 변경을 `job_result_frozen` 으로 거절한다. 실행의 task 는 하나씩 지우지 않는다(`workflow_owned`, cascade·`--force` 포함, Running·종료 대기 거절보다 먼저 판정한다). `task_get`·`task_list` 는 실행 task 에 `workflow_run`(`run_id`·`job_id`·`job_state`)을 싣는다(job 기록을 읽지 못하면 그 task 만 `job_state` 가 `null`). purge 와 자동 GC 는 실행이 끝났고 그 task 가 모두 조건을 채우고 정리 중이 아니며 실행 밖에서 참조하지 않을 때만 실행 전체를 지운다. 남기는 실행은 task 전체를 보고하고, 실행 기록을 읽지 못한 실행은 남긴 채 나머지를 정리한다. `agent.workflow_delete`(CLI `tasty agent workflow-delete --workspace N <실행 id> [--dry-run]`)는 끝난 실행의 task·job 기록·실행 기록을 원자 묶음 하나로 지우고 task 가 사라진 job 그래프 레코드도 정리한다. 거절 코드는 `-32023` 이고 `error.data.reason` 에 사유가 실린다(`crates/tasty-agent/src/task/store/workflow_own.rs`).
 - 조회: `agent.workflow_get` 에 `w:<실행 id>` 를 주면 응답에 job 층 `run` 이 붙는다(job 상태·시작 조건·시작하지 않은 이유·결과 문서·`waiting_on`·`judgment_pending`)과 실행 집계 `job_state_counts`(job 상태별 job 수). 요약의 `state_counts` 는 지금처럼 task 수다. `judgment_pending` 은 판정을 메모리에서만 돌려 계산하고 쓰지 않는다. 형식은 [API 레퍼런스](../reference/api.md#에이전트-협업-agent)에 있다.
 
+### 하위 workflow 호출
+
+`kind: workflow`인 task는 같은 workspace에 하위 실행을 만들고, 모든 job이 끝나면 지정한 job의 결과 문서를 출력한다. 다음은 CLI가 읽는 상위 정의의 예다. `check@1`은 `path` 문자열 입력과 `verify` job을 선언한 저장 정의다.
+
+```json
+{"contract_version":2,"jobs":[{"id":"batch","graph":{"tasks":[
+  {"id":"check_files",
+   "input_schema":{"type":"object","fields":{"paths":{"type":"list","items":{"type":"string"}}}},
+   "bindings":{"paths":{"literal":["a.txt","b.txt"]}},
+   "command":{"kind":"workflow","definition":"check@1","job":"verify",
+              "foreach":{"field":"paths","item":"path","concurrency":2}}}
+]}}]}
+```
+
+- CLI는 제출할 때 `definition`에 적은 이름이나 `이름@버전`을 로컬 저장소에서 찾아 정의 객체로 바꾼다. 참조가 순환하면 경로를 표시한다. 정의 객체를 직접 적어도 된다. IPC는 객체를 받는다. 이미 제출한 실행은 저장 정의를 다시 읽지 않는다. 외부 파일의 내용까지 보관하지는 않는다.
+- 호출 task의 object 입력을 그대로 하위 실행에 넘긴다. 입력이 없으면 빈 객체를 넘긴다. `input_mapping`, `postprocess`, `output_schema`는 호출에 쓰지 않는다. 출력 타입은 선택한 job의 `state`, `outputs`, `output_missing`에서 정한다. 하위 job의 실패·취소나 선택한 job의 미실행은 호출 실패다. 업무 판정은 결과의 값으로 전달한다.
+- `foreach`는 입력에서 `field` 목록을 빼고 각 원소를 `item` 이름으로 넣는다. 나머지 입력은 모든 호출에 전달한다. `concurrency`는 동시에 열어 둘 실행 수다. 생략하면 모든 항목을 배정할 수 있다. 출력은 입력 순서의 결과 문서 목록이며 빈 입력은 빈 목록이다. 실패한 항목이 있어도 독립 항목을 끝까지 처리한다. 호출이 실패하면 오류에 항목 순번과 실행 ID가 남고 각 실행의 결과는 따로 조회할 수 있다.
+- `repeat`는 하위 실행마다 결과 문서를 [전이 조건](#전이-조건과-경로-선택)과 같은 문법의 `until`로 판정한다. 첫 실행도 `max_iterations`에 포함한다. 조건을 만족하면 `exhausted: false`, 횟수를 다 써도 만족하지 못하면 `exhausted: true`를 마지막 결과 문서에 추가한다. `previous`를 지정하면 두 번째부터 직전 결과를 그 이름의 입력으로 넘긴다. 첫 회에는 생략할 수 있는 입력을 사용한다. 실행 실패를 자동 반복하지 않는다.
+- 예를 들어 `"repeat":{"max_iterations":3,"previous":"prior","until":{"compare":{"path":"/outputs/verdict","op":"eq","value":"pass"}}}`로 판정한다. `foreach`와 `repeat`는 한 명령에 함께 쓸 수 없다. 항목마다 반복하려면 목록이 호출하는 정의 안에 반복 task를 둔다.
+- `workflow-get --format json`의 `run.children`은 호출 task의 회차 ID별 하위 실행 ID 목록이다. 하위 실행의 `run.parent`에는 부모 실행·task·회차 ID와 0부터 센 순번이 있다. 조회할 때 실행 ID 앞에 `w:`를 붙인다. 대기 중인 부모가 쓰는 결과는 삭제할 수 없다.
+- 호출은 저장된 조회 handle로 진행한다. 하위 실행과 양쪽 연결을 한 묶음에 저장하므로 러너를 다시 시작해도 같은 회차의 기존 자식을 이어 기다린다. 호출 task를 취소하면 해당 회차가 실행 중인 하위 작업과 아직 열리지 않은 job까지 취소한다. 외부 변경은 되돌리지 않는다.
+
 ### 전이 조건과 경로 선택
 
 생산자 task 의 `transitions` 는 성공한 출력으로 후속 task 를 고른다. 대상이 함께 제출돼야 하므로 그래프 제출로만 정한다. 저장소의 단건 생성(`TaskStore::create_typed`)은 전이가 든 계약을 거절한다.

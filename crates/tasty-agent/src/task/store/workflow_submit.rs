@@ -53,7 +53,10 @@ impl WorkflowPlan {
     }
 }
 
-fn workflow_error(message: impl Into<String>, location: impl Into<String>) -> AgentError {
+pub(super) fn workflow_error(
+    message: impl Into<String>,
+    location: impl Into<String>,
+) -> AgentError {
     AgentError::TypeContract(Box::new(TaskFailure {
         location: Some(location.into()),
         ..TaskFailure::new(FailureStage::Input, message)
@@ -79,6 +82,16 @@ impl TaskStore<'_> {
         workspace_id: WorkspaceId,
         spec: WorkflowSpec,
         now_ms: u64,
+    ) -> Result<WorkflowPlan> {
+        self.plan_definition(workspace_id, spec, now_ms, false)
+    }
+
+    pub(super) fn plan_definition(
+        &self,
+        workspace_id: WorkspaceId,
+        spec: WorkflowSpec,
+        now_ms: u64,
+        template: bool,
     ) -> Result<WorkflowPlan> {
         if spec.contract_version != contract::TASK_CONTRACT_V2 {
             return Err(workflow_error(
@@ -116,7 +129,7 @@ impl TaskStore<'_> {
             crate::component_key(JOB_KEY_PREFIX, "job record", &format!("{run_id}.{}", j.id))?;
         }
 
-        let (inputs_type, inputs) = workflow_inputs(&spec)?;
+        let (inputs_type, inputs) = workflow_inputs(&spec, template)?;
         let existing = self.list(workspace_id)?;
         let mut taken: HashSet<TaskId> = HashSet::new();
         let mut doc_types = JobDocTypes::new();
@@ -126,13 +139,14 @@ impl TaskStore<'_> {
             let job = &spec.jobs[i];
             let at = format!("/jobs/{i}");
             let needed = run::needed_doc_types(&doc_types, &job.needs);
-            let graph_spec = TaskGraphSpec {
+            let mut graph_spec = TaskGraphSpec {
                 contract_version: spec.contract_version,
                 types: spec.types.clone(),
                 tasks: job.graph.tasks.clone(),
                 durability: spec.durability,
                 created_by_surface: spec.created_by_surface,
             };
+            self.prepare_calls(workspace_id, now_ms, &mut graph_spec, &at)?;
             let scope = PlanScope {
                 existing: &existing,
                 taken: &taken,
@@ -146,6 +160,7 @@ impl TaskStore<'_> {
             let graph = self
                 .plan_graph_in(workspace_id, graph_spec, now_ms, &scope)
                 .map_err(|e| under_job(e, &at))?;
+            super::workflow_call::check_repeat_conditions(&graph.tasks, &at)?;
             let outputs = result_types(&graph.tasks, &job.result, &at)?;
             doc_types.insert(job.id.clone(), run::result_doc_type(outputs));
             for t in &graph.tasks {
@@ -234,11 +249,14 @@ impl TaskStore<'_> {
 
 /// workflow 입력의 타입(object)과 이 실행의 값. 값은 선언한 타입으로 검증하고 기본값을 채운다.
 /// 선언이 없으면 값도 받지 않는다.
-fn workflow_inputs(spec: &WorkflowSpec) -> Result<(TypeSchema, Value)> {
+fn workflow_inputs(spec: &WorkflowSpec, template: bool) -> Result<(TypeSchema, Value)> {
     let defs = TypeDefs::new(spec.types.clone());
     let schema = TypeSchema::from_json(&json!({"type": "object", "fields": spec.inputs}))
         .and_then(|s| defs.check_schema_at(&s, "").map(|()| s))
         .map_err(|e| workflow_error(format!("inputs: {e}"), format!("/inputs{}", e.path)))?;
+    if template {
+        return Ok((schema, Value::Null));
+    }
     let given = spec.input_values.clone().unwrap_or_else(|| json!({}));
     if spec.inputs.is_empty() {
         return match given.as_object() {
@@ -323,7 +341,7 @@ fn check_jobs(jobs: &[JobSpec]) -> Result<()> {
 }
 
 /// `result` 의 이름별 타입. source 는 같은 job 의 task 여야 하고 pointer 는 그 출력 타입 안이어야 한다.
-fn result_types(
+pub(super) fn result_types(
     tasks: &[Task],
     result: &BTreeMap<String, ResultSource>,
     at: &str,

@@ -517,7 +517,7 @@ fn now_ms() -> u64 {
 /// ShellProcess는 PID가 없을 때만 저장된 종료 결과를 확인한다. PID 생존은 같은 자식임을 보장하지 않는다.
 /// PolledDispatch·BarrierPoll은 복원하며 즉시 완료 handle은 삭제 대상으로 본다.
 /// AwaitExternal은 reload 당시 만료됐으면 실패 처리하고, 미만료면 복원하면서 기한을 공유 대기에 다시 건다.
-fn reload_persistent_handles(
+pub(crate) fn reload_persistent_handles(
     ctx: &RunnerContext,
     workspace_id: u32,
 ) -> Vec<(TaskId, DispatchHandle)> {

@@ -84,6 +84,8 @@ impl TaskStore<'_> {
                 inputs: plan.inputs.clone(),
                 state: RunState::Open,
                 finished_at: None,
+                parent: None,
+                children: Default::default(),
                 jobs: plan
                     .jobs
                     .iter()

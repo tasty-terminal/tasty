@@ -44,6 +44,11 @@ pub struct RunHead {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
     pub jobs: Vec<HeadJob>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<super::call::Parent>,
+    /// Attempt id to child runs, in item or iteration order.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub children: BTreeMap<String, Vec<String>>,
 }
 
 /// 머리에 싣는 job 정의 요약. 모르는 필드는 버린다: 0.15.2 가 쓴 머리에는 지금은 없는

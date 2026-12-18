@@ -304,7 +304,7 @@ fn operand_schema<'a>(
     Ok((defs, schema))
 }
 
-fn check_condition<'a>(
+pub(crate) fn check_condition<'a>(
     task: &Task,
     cond: &Condition,
     loc: &str,
@@ -519,7 +519,7 @@ pub fn decide_route(
     }))
 }
 
-fn eval(
+pub(crate) fn eval(
     task: &Task,
     output: &TypedValue,
     cond: &Condition,

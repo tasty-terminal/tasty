@@ -323,6 +323,21 @@ impl HostExecutor {
                 poll,
             } => {
                 let params = typed_inputs::custom_params(task, params);
+                if ipc_method == tasty_agent::task::workflow::call::METHOD {
+                    let attempt = dispatch_attempt(task).ok_or_else(|| {
+                        DispatchFailure::Permanent("workflow call needs a typed task".into())
+                    })?;
+                    return Ok(DispatchHandle::PolledDispatch {
+                        workspace_id: task.workspace_id,
+                        poll_method: ipc_method.clone(),
+                        poll_params: json!(attempt),
+                        state_field: "state".into(),
+                        terminal_states: vec!["succeeded".into()],
+                        failure_states: vec!["failed".into()],
+                        interval_ms: 250,
+                        deadline_ms: None,
+                    });
+                }
                 if ipc_method == tasty_agent::task::workflow::placed::RUN_METHOD {
                     return self
                         .place_on_network(task, params)

@@ -164,7 +164,10 @@ impl TaskStore<'_> {
                 continue;
             }
             let finished = match record::read_head(&*self.mem, workspace_id, run) {
-                Ok(head) => head.is_some_and(|h| h.state == RunState::Finished),
+                Ok(Some(head)) => {
+                    head.state == RunState::Finished && !self.parent_waits(workspace_id, &head)?
+                }
+                Ok(None) => false,
                 Err(error) => {
                     tracing::warn!(
                         %error,
@@ -207,6 +210,15 @@ impl TaskStore<'_> {
                 format!("no workflow run {run_id} in workspace {workspace_id}"),
             )
         })?;
+        if self.parent_waits(workspace_id, &head)? {
+            return Err(refused(
+                run_id,
+                None,
+                None,
+                WorkflowRefusal::WorkflowNotFinished,
+                format!("workflow run {run_id} still supplies a parent call"),
+            ));
+        }
         if head.state != RunState::Finished {
             return Err(refused(
                 run_id,

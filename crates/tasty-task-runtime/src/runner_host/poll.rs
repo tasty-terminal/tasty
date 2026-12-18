@@ -29,6 +29,27 @@ impl HostExecutor {
         else {
             return self.poll_handle(handle);
         };
+        if poll_method == tasty_agent::task::workflow::call::METHOD {
+            let (seq, id, ws, attempt) = (
+                self.ctx.agent_seq.clone(),
+                task_id.clone(),
+                *workspace_id,
+                poll_params.as_str().unwrap_or_default().to_owned(),
+            );
+            let now = now_ms();
+            return match self.ctx.with_memory(move |mem| {
+                tasty_agent::TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                    .poll_workflow_call(ws, &id, &attempt, now)
+            }) {
+                Ok(None) => PollOutcome::Active,
+                Ok(Some(value)) => PollOutcome::Done(TaskResult {
+                    exit_code: None,
+                    output: Some(value),
+                    error: None,
+                }),
+                Err(e) => PollOutcome::Failed(format!("workflow call {task_id}: {e}")),
+            };
+        }
         // 배치를 맡긴 task 는 IPC 로 묻지 않고 그 task 의 스레드가 적어 둔 상태를 읽는다.
         if poll_method == tasty_agent::task::workflow::placed::RUN_METHOD {
             return self.poll_network(task_id, *workspace_id, poll_params);

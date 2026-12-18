@@ -21,6 +21,7 @@
 
 ### Added
 
+- [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)를 호출하고 지정한 잡의 결과를 받는다. 조건에 따라 반복하거나 목록 항목별로 병렬 실행할 수 있다.
 - [Workflow](docs/dev-guide/agent-runner.md#workflow-실행) 정의를 `workflow-submit`과 `workflow-run`의 `--dry-run`으로 실행 없이 검사할 수 있다. `input_mapping.cwd`로 앞 작업이 만든 경로에서 명령이나 새 에이전트 세션을 시작할 수 있다.
 
 ## [0.17.0] - 2026-12-18

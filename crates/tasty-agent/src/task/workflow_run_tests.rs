@@ -711,3 +711,27 @@ fn an_outside_fallback_of_mark_finishing_does_not_rejudge_a_run_main_downstream(
     finish(&mut store, &decoy.id, TaskState::Succeeded, 20);
     assert_eq!(state_of(&store, "down"), TaskState::Waiting);
 }
+
+#[test]
+fn nested_definition_errors_point_into_the_child() {
+    let (_td, mut mem, seq) = fresh();
+    let store = TaskStore::new(&mut mem, tasty_memory::HOST_OWNER, &seq);
+    let mut root = json!({"contract_version":2,"jobs":[{"id":"root","graph":{"tasks":[{
+        "id":"invoke","command":{"kind":"workflow","job":"check","definition":{
+            "contract_version":2,"jobs":[{"id":"check","needs":["missing"],"graph":{"tasks":[{"id":"ping","command":custom()}]}}]
+        }}
+    }]}}]});
+    let location = |def: &Value| {
+        failure(
+            store
+                .plan_workflow(1, WorkflowSpec::from_json(def).unwrap(), 1)
+                .unwrap_err(),
+        )
+        .location
+        .unwrap()
+    };
+    assert!(location(&root).starts_with("/jobs/0/graph/tasks/0/command/definition/jobs/0/needs"));
+    root["jobs"][0]["graph"]["tasks"][0]["command"]["definition"]["jobs"][0]["needs"] = json!([]);
+    root["jobs"][0]["graph"]["tasks"][0]["command"]["job"] = json!("no_such_job");
+    assert_eq!(location(&root), "/jobs/0/graph/tasks/0/command/job");
+}

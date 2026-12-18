@@ -379,3 +379,164 @@ fn mapped_cwd_is_resolved_when_the_task_runs() {
         );
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn workflow_call_repeat_and_foreach_use_actual_commands() {
+    for (max_rounds, command, expected) in [
+        (2, "grep -q previous || test \"$1\" = B", "succeeded"),
+        (1, "test \"$1\" = B", "skipped"),
+        (2, "test \"$1\" = B || exit 2", "failed"),
+    ] {
+        run_nested_batch(max_rounds, command, expected);
+    }
+}
+
+#[cfg(unix)]
+fn run_nested_batch(max_rounds: usize, command: &str, expected: &str) {
+    use tasty_agent::task::workflow::run::WorkflowSpec;
+    let (_td, ctx) = fresh_ctx();
+    let child = json!({"contract_version":2,"inputs":{"value":{"type":"string"},"previous":{"type":"json","optional":true}},
+        "jobs":[{"id":"out","graph":{"tasks":[{"id":"check",
+        "command":{"kind":"run","workspace_id":1,"command":["sh","-c",command,"check"]},
+        "input_schema":{"type":"object","fields":{"value":{"type":"string"},"previous":{"type":"json","optional":true}}},
+        "bindings":{"value":{"from_input":"value"},"previous":{"from_input":"previous"}},
+        "input_mapping":{"args":["/value"],"stdin":true},"allowed_exit_codes":[0,1]}]},
+        "result":{"code":{"from_task":"check"}}}]});
+    let cycle = json!({"contract_version":2,"inputs":{"value":{"type":"string"}},"jobs":[{"id":"middle","graph":{"tasks":[{
+        "id":"loop","command":{"kind":"workflow","job":"out","definition":child,
+        "repeat":{"max_iterations":max_rounds,"previous":"previous","until":{"compare":{"path":"/outputs/code","op":"eq","value":0}}}},
+        "input_schema":{"type":"object","fields":{"value":{"type":"string"}}},"bindings":{"value":{"from_input":"value"}}
+    }]},"result":{"code":{"from_task":"loop","pointer":"/outputs/code"},"exhausted":{"from_task":"loop","pointer":"/exhausted"}}}]});
+    let parent = json!({"contract_version":2,"jobs":[{"id":"all","graph":{"tasks":[{
+        "id":"batch","command":{"kind":"workflow","definition":cycle,"job":"middle","foreach":{"field":"items","item":"value","concurrency":2}},
+        "input_schema":{"type":"object","fields":{"items":{"type":"list","items":{"type":"string"}}}},
+        "bindings":{"items":{"literal":["A","B"]}},
+        "transitions":{"cases":[{"when":{"all":[
+            {"compare":{"path":"/0/outputs/exhausted","op":"eq","value":false}},
+            {"compare":{"path":"/1/outputs/exhausted","op":"eq","value":false}}
+        ]},"to":["c"]}],"no_match":"finish"}
+    },{"id":"c","command":{"kind":"run","workspace_id":1,"command":["true"]}}]}}]});
+    let id = store_op(&ctx, |s| {
+        let plan = s
+            .plan_workflow(1, WorkflowSpec::from_json(&parent).unwrap(), 1)
+            .unwrap();
+        s.submit_workflow(&plan).unwrap();
+        s.judge_workflow_run(1, &plan.run_id, 2).unwrap();
+        format!("{}.batch", plan.run_id)
+    });
+    let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+    let mut restored = false;
+    let c_id = id.replace(".batch", ".c");
+    for n in 1..220 {
+        tick(&ctx, &mut runner, 100 + n);
+        crate::workflow_run::judge_open_runs(&ctx, 1);
+        if !restored
+            && expected == "succeeded"
+            && store_op(&ctx, |s| {
+                s.list(1)
+                    .unwrap()
+                    .iter()
+                    .filter(|t| t.id.ends_with(".check"))
+                    .count()
+            }) == 3
+        {
+            let mut resumed = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+            resumed
+                .running
+                .extend(crate::runner_thread::reload_persistent_handles(&ctx, 1));
+            assert!(resumed.running.contains_key(&id));
+            runner = resumed;
+            restored = true;
+        }
+        if get(&ctx, &c_id).state.is_terminal() {
+            break;
+        }
+        tasty_utils::time::sleep(Duration::from_millis(15));
+    }
+    let task = get(&ctx, &id);
+    let tasks = store_op(&ctx, |s| s.list(1).unwrap());
+
+    let c = get(&ctx, &c_id);
+    if expected == "failed" {
+        assert_eq!(task.state.name(), "failed", "{:?}", task.result);
+        assert!(c.started_at.is_none());
+        assert!(
+            tasks
+                .iter()
+                .any(|t| t.id.ends_with(".check") && t.state == TaskState::Succeeded)
+        );
+        return;
+    }
+    assert_eq!(task.state, TaskState::Succeeded, "{:?}", task.result);
+    assert_eq!(c.state.name(), expected);
+    assert_eq!(restored, expected == "succeeded");
+    assert_eq!(
+        tasks.iter().filter(|t| t.id.ends_with(".check")).count(),
+        max_rounds + 1
+    );
+    let result = task.result.unwrap().output.unwrap();
+    assert_eq!(result[0]["outputs"]["exhausted"], max_rounds == 1);
+    assert_eq!(result[1]["outputs"]["exhausted"], false);
+}
+
+#[test]
+fn workflow_call_cancellation_only_closes_its_own_children() {
+    use tasty_agent::task::workflow::run::WorkflowSpec;
+    let (_td, ctx) = fresh_ctx();
+    let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+    let child = json!({"contract_version":2,"inputs":{"n":{"type":"string"}},"jobs":[
+        {"id":"first","graph":{"tasks":[{"id":"q","command":{"kind":"human_input","prompt":"choose"}}]}},
+        {"id":"last","needs":["first"],"start_when":"all_finished","graph":{"tasks":[
+            {"id":"end","command":{"kind":"human_input","prompt":"end"}}]},"result":{"answer":{"from_task":"end"}}}
+    ]});
+    let start = |items: Value| {
+        store_op(&ctx, |s| {
+            let def = json!({"contract_version":2,"jobs":[{"id":"top","graph":{"tasks":[
+                {"id":"batch","command":{"kind":"workflow","definition":child,"job":"last","foreach":{"field":"items","item":"n","concurrency":1}},
+                 "input_schema":{"type":"object","fields":{"items":{"type":"list","items":{"type":"string"}}}},
+                 "bindings":{"items":{"literal":items}}}
+            ]}}]});
+            let plan = s
+                .plan_workflow(1, WorkflowSpec::from_json(&def).unwrap(), 1)
+                .unwrap();
+            s.submit_workflow(&plan).unwrap();
+            s.judge_workflow_run(1, &plan.run_id, 2).unwrap();
+            plan.run_id
+        })
+    };
+    let first = start(json!(["A", "B"]));
+    let other = start(json!(["X"]));
+    let empty = start(json!([]));
+    for n in 1..6 {
+        tick(&ctx, &mut runner, 100 + n);
+    }
+    let batch = |run: &str| format!("{run}.batch");
+    assert_eq!(
+        get(&ctx, &batch(&empty)).result.unwrap().output,
+        Some(json!([]))
+    );
+    let child_id = |run: &str| {
+        store_op(&ctx, |s| {
+            let (_, _, view) = s.workflow_run_view(1, run, 120).unwrap().unwrap();
+            let ids = view.children.values().next().unwrap();
+            assert_eq!(ids.len(), 1);
+            let (_, _, child) = s.workflow_run_view(1, &ids[0], 120).unwrap().unwrap();
+            assert_eq!(child.parent.unwrap().run_id, run);
+            ids[0].clone()
+        })
+    };
+    let a = child_id(&first);
+    let x = child_id(&other);
+    store_op(&ctx, |s| s.cancel(1, &batch(&first), 130).unwrap());
+    tick(&ctx, &mut runner, 140);
+    assert_eq!(child_id(&first), a);
+    for name in ["q", "end"] {
+        assert_eq!(
+            get(&ctx, &format!("{a}.{name}")).state,
+            TaskState::Cancelled
+        );
+    }
+    assert_eq!(get(&ctx, &batch(&other)).state, TaskState::Running);
+    assert!(!get(&ctx, &format!("{x}.q")).state.is_terminal());
+}

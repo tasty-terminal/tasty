@@ -32,6 +32,10 @@ pub struct RunView {
     /// job 상태별 job 수. 상태 여섯을 모두 싣는다. 실행 집계는 task 수가 아니라 이것이다.
     pub job_state_counts: BTreeMap<&'static str, usize>,
     pub jobs: Vec<JobView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<super::super::workflow::call::Parent>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub children: BTreeMap<String, Vec<String>>,
 }
 
 /// 실행에 속한 task 의 소속과 그 job 의 지금 상태. task 목록·단건 조회에 함께 싣는다.
@@ -194,6 +198,8 @@ impl TaskStore<'_> {
             durability: head.durability,
             request_key: head.request_key,
             inputs: head.inputs,
+            parent: head.parent,
+            children: head.children,
             jobs,
         };
         Ok(view)
