@@ -49,9 +49,7 @@ fn hub(bodies: Vec<String>) -> HubAddress {
             .expect("write");
         }
     });
-    HubAddress::parse(&format!("http://127.0.0.1:{port}"))
-        .expect("valid")
-        .expect("not empty")
+    HubAddress::parse(&format!("http://127.0.0.1:{port}")).expect("valid")
 }
 
 /// 진행 중인 작업이 끝날 때까지 거둔다.
@@ -128,12 +126,9 @@ fn failures_stay_where_they_happened() {
 }
 
 #[test]
-fn an_empty_or_unusable_address_has_no_area() {
+fn the_area_exists_without_any_setting() {
     let _home = tasty_test_support::IsolatedHome::new();
-    for address in ["", "  ", "http://hub.example.test", "not an address"] {
-        assert!(HubThemes::new(address, "mocha").is_none(), "{address:?}");
-    }
-    assert!(HubThemes::new("https://hub.example.test", "mocha").is_some());
+    assert!(HubThemes::new("mocha").is_some());
 }
 
 /// 받은 파일이 바뀌어도 같은 테마면 사용자가 고친 색은 남는다.

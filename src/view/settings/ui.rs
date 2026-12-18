@@ -297,7 +297,7 @@ pub struct SettingsUiState {
     pub(crate) bar_badges: BarBadges,
     /// Resource budget 페이지가 보이는 잰 값. App 이 창을 열 때 넣는다.
     pub(crate) budget_facts: BudgetFacts,
-    /// Appearance › Theme의 Tasty Hub 영역. 창을 열 때 만들며 쓸 수 있는 hub 주소가 없으면 `None`이다.
+    /// Appearance › Theme의 Tasty Hub 영역. 창을 열 때 만들며 테마 폴더를 정할 수 없으면 `None`이다.
     hub_themes: Option<HubThemes>,
     /// 직전 패스에 그린 섹션. 바뀌면 섹션의 편집 상태와 열린 팝업을 닫는다.
     shown_section: Option<(SettingsTab, AppearanceSubTab)>,
@@ -702,7 +702,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     let widget_keys = ui_state.popups.window_widget_takes_keys(ctx);
     if ui_state.draft.is_none() {
         ui_state.draft = Some(settings.clone());
-        ui_state.hub_themes = HubThemes::new(&settings.hub.address, &settings.appearance.theme);
+        ui_state.hub_themes = HubThemes::new(&settings.appearance.theme);
         // 새 오픈마다 Scripts 관리 창 상호작용 상태·changed 캐시 리셋(다음 draw 에서
         // 디스크 해시 재계산).
         ui_state.scripts = ScriptsUiState::default();

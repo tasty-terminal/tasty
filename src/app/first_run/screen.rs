@@ -63,7 +63,7 @@ impl SettingsOwnerPort for Owner<'_> {
 impl Screen {
     pub fn new(origin: WizardOrigin, base: Settings) -> Self {
         Self {
-            hub: HubThemes::new(&base.hub.address, &base.appearance.theme),
+            hub: HubThemes::new(&base.appearance.theme),
             wizard: SetupWizard::new(origin, base),
             themes: None,
             reviewing: None,

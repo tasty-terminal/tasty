@@ -1,9 +1,16 @@
-//! 설정에 적힌 hub 주소의 검사.
+//! hub 주소. 공식 주소 하나로 정해져 있고 사용자가 바꿀 수 없다.
 
 use std::net::IpAddr;
 
 use reqwest::Url;
 use thiserror::Error;
+
+/// 공식 Tasty Hub.
+const OFFICIAL: &str = "https://hub.tasty.zilhak.org";
+
+/// 디버그 빌드에서만 읽는 환경 변수. 개발 중에 다른 hub로 시험할 때 쓴다.
+#[cfg(debug_assertions)]
+const DEBUG_OVERRIDE: &str = "TASTY_HUB_ADDRESS";
 
 /// 검사를 통과한 hub 주소. 경로 없는 출처(`https://host[:port]`)다.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,13 +28,22 @@ pub enum AddressError {
 }
 
 impl HubAddress {
-    /// 빈 값은 hub를 쓰지 않는다는 뜻이라 `None`이다.
-    pub fn parse(text: &str) -> Result<Option<Self>, AddressError> {
-        let text = text.trim();
-        if text.is_empty() {
-            return Ok(None);
+    /// 앱이 쓰는 hub. 배포 빌드에서는 언제나 공식 주소다. 디버그 빌드에서는 환경 변수
+    /// `TASTY_HUB_ADDRESS`에 쓸 수 있는 주소가 있으면 그 주소다.
+    pub fn official() -> Self {
+        #[cfg(debug_assertions)]
+        if let Ok(text) = std::env::var(DEBUG_OVERRIDE) {
+            match Self::parse(&text) {
+                Ok(address) => return address,
+                Err(error) => tracing::warn!("{DEBUG_OVERRIDE} is not usable: {error}"),
+            }
         }
-        let url = Url::parse(text).map_err(|_| AddressError::NotUrl)?;
+        Self::parse(OFFICIAL).expect("the official address is valid")
+    }
+
+    /// https이거나 이 컴퓨터의 http인 출처만 받는다.
+    pub fn parse(text: &str) -> Result<Self, AddressError> {
+        let url = Url::parse(text.trim()).map_err(|_| AddressError::NotUrl)?;
         match url.scheme() {
             "https" if url.host().is_some() => {}
             "http" if is_this_computer(&url) => {}
@@ -42,7 +58,7 @@ impl HubAddress {
         if !bare {
             return Err(AddressError::NotOrigin);
         }
-        Ok(Some(Self(url)))
+        Ok(Self(url))
     }
 
     /// 설치 기록에 적는 값. 끝에 `/`가 없다.
@@ -84,20 +100,23 @@ mod tests {
             ("http://127.0.0.1:8080/", "http://127.0.0.1:8080"),
             ("http://[::1]:8080", "http://[::1]:8080"),
         ] {
-            let address = HubAddress::parse(text).expect(text).expect(text);
+            let address = HubAddress::parse(text).expect(text);
             assert_eq!(address.origin(), origin);
         }
     }
 
     #[test]
-    fn an_empty_value_turns_the_hub_off() {
-        assert_eq!(HubAddress::parse(""), Ok(None));
-        assert_eq!(HubAddress::parse("  "), Ok(None));
+    fn the_official_address_is_usable() {
+        assert_eq!(
+            HubAddress::parse(OFFICIAL).map(|address| address.origin()),
+            Ok(OFFICIAL.to_owned())
+        );
     }
 
     #[test]
     fn refuses_other_addresses() {
         for (text, error) in [
+            ("", AddressError::NotUrl),
             ("hub.example.test", AddressError::NotUrl),
             ("file:///etc/passwd", AddressError::NotUrl),
             ("http://hub.example.test", AddressError::NotSecure),
@@ -112,9 +131,7 @@ mod tests {
 
     #[test]
     fn a_segment_cannot_leave_its_place() {
-        let address = HubAddress::parse("https://hub.example.test")
-            .expect("valid")
-            .expect("not empty");
+        let address = HubAddress::parse("https://hub.example.test").expect("valid");
         assert_eq!(
             address.join(&["api", "a/../b?c"]).as_str(),
             "https://hub.example.test/api/a%2F..%2Fb%3Fc"

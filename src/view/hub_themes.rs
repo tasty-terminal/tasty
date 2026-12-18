@@ -66,15 +66,9 @@ pub(crate) struct HubThemes {
 }
 
 impl HubThemes {
-    /// 설정에 쓸 수 있는 hub 주소가 없으면 `None`이고 화면에 영역을 두지 않는다.
-    pub(crate) fn new(address: &str, current_theme: &str) -> Option<Self> {
-        let address = match HubAddress::parse(address) {
-            Ok(address) => address?,
-            Err(error) => {
-                tracing::warn!("hub.address is not usable: {error}");
-                return None;
-            }
-        };
+    /// 테마 폴더를 정할 수 없으면 `None`이고 화면에 영역을 두지 않는다.
+    pub(crate) fn new(current_theme: &str) -> Option<Self> {
+        let address = HubAddress::official();
         match tasty_themes::themes_dir() {
             Ok(dir) => Some(Self::with_dir(address, dir, current_theme.to_owned())),
             Err(error) => {

@@ -61,9 +61,7 @@ fn serve(replies: Vec<Reply>) -> (Client, std::thread::JoinHandle<Vec<String>>) 
             })
             .collect()
     });
-    let address = HubAddress::parse(&format!("http://127.0.0.1:{port}"))
-        .expect("valid")
-        .expect("not empty");
+    let address = HubAddress::parse(&format!("http://127.0.0.1:{port}")).expect("valid");
     (Client::new(address, "0.0.0"), server)
 }
 
@@ -191,9 +189,7 @@ fn errors_say_whether_the_hub_answered() {
         .and_then(|listener| listener.local_addr())
         .expect("a free port")
         .port();
-    let address = HubAddress::parse(&format!("http://127.0.0.1:{port}"))
-        .expect("valid")
-        .expect("not empty");
+    let address = HubAddress::parse(&format!("http://127.0.0.1:{port}")).expect("valid");
     assert!(matches!(
         Client::new(address, "0.0.0").themes("", 1),
         Err(HubError::Unreachable(_))

@@ -257,7 +257,7 @@ mod tests {
     }
 
     fn themes(dir: &Path, hub: &str) -> InstalledThemes {
-        let hub = HubAddress::parse(hub).expect("valid").expect("not empty");
+        let hub = HubAddress::parse(hub).expect("valid");
         InstalledThemes::new(dir.join("themes"), &hub)
     }
 
