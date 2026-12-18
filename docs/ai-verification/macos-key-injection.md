@@ -1,10 +1,10 @@
 # macOS 키 주입 측정의 권한
 
-macOS에서 OS가 만든 키 입력으로 측정하려면 손쉬운 사용 권한이 필요하다. `CGEvent`를 게시하는 스크립트, `osascript`의 System Events, debug의 `surface.raw_key`가 여기에 해당한다. 이 문서는 원격 child가 그런 측정을 할 때 권한을 확인하고 요청하는 절차를 설명한다. 권한 자체의 설계는 [macOS 권한](../features/macos-permissions/index.md)에 있다.
+macOS에서 OS가 만든 키 입력으로 측정하려면 손쉬운 사용 권한이 필요하다. `CGEvent`를 게시하는 스크립트, `osascript`의 System Events, debug의 `surface.raw_key`가 여기에 해당한다. 이 문서는 원격 Mac의 Tasty에서 실행한 자식 에이전트가 그런 측정을 할 때 권한을 확인하고 요청하는 절차를 설명한다. 권한 자체의 설계는 [macOS 권한](../features/macos-permissions/index.md)에 있다.
 
 ## 권한을 받는 앱
 
-macOS는 셸에서 실행한 프로세스의 보호 리소스 접근을 그 셸을 띄운 GUI 앱(responsible process)의 권한으로 판단한다([macOS 권한](../features/macos-permissions/index.md)). 원격 attach mirror로 띄운 child는 대상 Mac에서 실행 중인 Tasty 안의 셸에서 동작한다. 따라서 child가 실행한 키 입력 스크립트는 그 Tasty.app의 손쉬운 사용 권한으로 판정된다. 격리 debug 인스턴스의 권한이나 스크립트 파일 자체의 권한으로 판정하지 않는다.
+macOS는 셸에서 실행한 프로세스의 보호 리소스 접근을 그 셸을 띄운 GUI 앱(responsible process)의 권한으로 판단한다([macOS 권한](../features/macos-permissions/index.md)). 원격 attach mirror에서 띄운 자식 에이전트는 대상 Mac에서 실행 중인 Tasty 안의 셸에서 동작한다. 따라서 자식 에이전트가 실행한 키 입력 스크립트는 그 Tasty.app의 손쉬운 사용 권한으로 판정된다. 격리 debug 인스턴스의 권한이나 스크립트 파일 자체의 권한으로 판정하지 않는다.
 
 그래서 측정은 [macOS 키 입력 도우미](../dev-guide/build.md#macos-키-입력-도우미)로 한다. 도우미를 `open`으로 띄우면 도우미 앱이 책임 프로세스가 되므로, Tasty.app이 아니라 도우미 하나에만 손쉬운 사용을 허용한다.
 
@@ -35,7 +35,7 @@ print("CGPreflightPostEventAccess=\(CGPreflightPostEventAccess()) AXIsProcessTru
 
 ## 권한 요청 함수
 
-권한이 없을 때 대화상자를 띄우고 손쉬운 사용 목록에 앱을 올리는 함수는 두 가지다. 키 입력 도우미는 `open`으로 띄웠다고 판정한 경우에만 `request-access`와 권한 없이 `key`·마우스 단계가 든 명령 파일에서 이 두 함수를 부른다([macOS 키 입력 도우미](../dev-guide/build.md#macos-키-입력-도우미)). 판정은 부모가 launchd(PID 1)인지로 한다. 그래서 부모 셸이 먼저 끝나 launchd로 옮겨진 직접 실행(`nohup … &` 뒤 셸 종료, 이중 fork, `setsid`·`disown`)도 `open` 실행으로 판정되고, 그때는 요청이 셸을 띄운 앱에 붙을 수 있다. 직접 실행은 포그라운드로 한다. 셸에서 실행 파일을 직접 실행하면 요청이 셸을 띄운 앱에 붙으므로, 직접 실행은 조회 전용이다. 직접 실행에서는 `request-access`와 명령 파일(빈 파일 포함)을 권한과 관계없이 종료 코드 2로 거부하고 요청하지 않는다. 그 밖의 앱에서는 사용자가 요청한 경우에만 호출한다. 대화상자는 사용자가 직접 허용하며, child는 누르거나 닫지 않는다. `tccutil reset`은 도우미 요청 창을 다시 띄울 때 도우미 번들 ID(`io.github.tasty-terminal.tasty.input-helper`)에만 쓴다. 사용자 Tasty.app 항목은 초기화하지 않는다.
+권한이 없을 때 대화상자를 띄우고 손쉬운 사용 목록에 앱을 올리는 함수는 두 가지다. 키 입력 도우미는 `open`으로 띄웠다고 판정한 경우에만 `request-access`와 권한 없이 `key`·마우스 단계가 든 명령 파일에서 이 두 함수를 부른다([macOS 키 입력 도우미](../dev-guide/build.md#macos-키-입력-도우미)). 판정은 부모가 launchd(PID 1)인지로 한다. 그래서 부모 셸이 먼저 끝나 launchd로 옮겨진 직접 실행(`nohup … &` 뒤 셸 종료, 이중 fork, `setsid`·`disown`)도 `open` 실행으로 판정되고, 그때는 요청이 셸을 띄운 앱에 붙을 수 있다. 직접 실행은 포그라운드로 한다. 셸에서 실행 파일을 직접 실행하면 요청이 셸을 띄운 앱에 붙으므로, 직접 실행은 조회 전용이다. 직접 실행에서는 `request-access`와 명령 파일(빈 파일 포함)을 권한과 관계없이 종료 코드 2로 거부하고 요청하지 않는다. 그 밖의 앱에서는 사용자가 요청한 경우에만 호출한다. 대화상자는 사용자가 직접 허용하며, 에이전트는 누르거나 닫지 않는다. `tccutil reset`은 도우미 요청 창을 다시 띄울 때 도우미 번들 ID(`io.github.tasty-terminal.tasty.input-helper`)에만 쓴다. 사용자 Tasty.app 항목은 초기화하지 않는다.
 
 - `CGRequestPostEventAccess()`: 이벤트 게시 권한을 요청한다.
 - `AXIsProcessTrustedWithOptions`에 `kAXTrustedCheckOptionPrompt: true`를 넘긴다. 손쉬운 사용 권한을 요청한다.

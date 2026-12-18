@@ -35,7 +35,7 @@ Tasty 를 개발하는 환경이 곧 Tasty 다 (dogfooding). 보통 사용자·�
 |------|---------|-------|
 | IPC 포트 파일 | `~/.tasty/tasty.port` | `~/.tasty-debug/tasty.port` |
 | scrollback | `~/.tasty/scrollback/` | `~/.tasty-debug/scrollback/` |
-| layout | `~/.tasty/layouts/NN.json` | `~/.tasty-debug/layouts/NN.json` |
+| layout | `~/.tasty/structure/journal.db` | `~/.tasty-debug/structure/journal.db` |
 
 - 파일명은 양쪽 모두 동일(`tasty.port` 등) — 구분은 **루트** 가 한다. (`-debug` 파일명 접미사는 쓰지 않는다.)
 - 웹훅 리스너 포트는 포트를 정하지 않으면 28429부터 비어 있는 포트를 찾으므로, 사용자 인스턴스가 떠 있어도 검증 인스턴스는 다음 빈 포트에 웹훅 리스너를 띄운다. 실제 포트는 `tasty webhook port`로 확인한다. 고정 포트가 필요하면 `--webhook-port <빈 포트>`로 실행한다. 그 포트가 막혀 있으면 리스너 없이 실행되고 경고 알림이 남는다([리스너 주소와 포트](../features/webhook/index.md#리스너-주소와-포트)).
@@ -160,7 +160,7 @@ plugin enable은 지목한 플러그인, surface kind 생성은 활성 소유자
 
 - **PTY 입출력**: `send text` → `read screen` 으로 echo/명령 결과 확인. `read screen`(`surface.screen_text`/`pty.read`)은 dim(ghost-suggestion, 예: Claude Code CLI 가 그리는 미제출 자동완성 제안) 셀을 기본 제외한다 — 제안 텍스트가 실제 입력된 것처럼 오독되는 걸 막기 위함. 제안까지 보고 싶으면 `--show-dim`.
   - `--lines N` 은 **내용 기준 마지막 N 줄**이다 — grid 하단 N 행이 아니다. 내용 아래의 공백 행은 건너뛰고, 화면 내용이 N 에 모자라면 스크롤백에서 채운다. 따라서 N 의 크기와 무관하게 의미가 같고, 빈 결과만으로 surface 종료를 판단하지 말고 `--lines` 없는 전체 화면과 대조한다.
-- **레이아웃 저장/복원**: dirty 트리거 발생 → 슬롯 파일 확인(debug 검증이면 `~/.tasty-debug/layouts/NN.json`) → kill → 재시작 → `read screen` 으로 복원 확인.
+- **레이아웃 저장/복원**: dirty 트리거 발생 → 디바운스(500ms) 뒤 `sqlite3 -readonly ~/.tasty-debug/structure/journal.db "SELECT restore_key, runtime_epoch, sequence FROM restore_manifests"` 로 그 창의 `view:slot-<슬롯 번호>` 행에서 `sequence` 가 늘었는지 확인(슬롯 번호는 `tasty list windows` 의 `layout_slot`) → kill → 재시작 → `list tree` · `read screen` 으로 복원 확인. `layouts/NN.json` 은 최초 이관 때만 읽고 저장하지 않으므로 저장 확인에 쓰지 않는다([레이아웃 영속화](../features/layout-persistence/index.md)).
 - **Surface meta**: `surface-meta set/get/list` 로 키-값 확인.
 - **Hook/플러그인**: `tasty list hooks` · `tasty plugin list` 로 등록 상태, 호출 결과는 plugin 로그(`<tasty_home>/plugins-logs/`).
 - **레이아웃 트리 변형**: split/close/new → `list tree` 로 구조 변화 확인.
@@ -193,6 +193,7 @@ PATH 설치 여부를 가정하지 말고 검증할 파일의 경로를 명시�
 
 종료 IPC system.shutdown은 debug 전용이며 CLI 명령은 없다.
 격리 인스턴스의 포트로 raw JSON-RPC를 보내거나 소유가 확인된 PID를 회수한다.
+raw JSON-RPC 연결의 첫 요청에는 그 인스턴스의 `connection_token`이 필요하다(`tasty port --record`, [IPC 사용](../ai-verification/ipc-usage.md)).
 공용 ~/.tasty-debug/tasty.port를 임의로 삭제하지 않는다.
 
 #### 빌드 후 재시작

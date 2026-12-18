@@ -63,8 +63,8 @@ tasty screenshot --path /abs/win.png --window 2
    정확히 하나일 때뿐**이고, 모달로 폴백하지도 포커스를 보지도 않는다([포커스 정책](../design/policies/focus.md)).
    자동 선택이 "사용자가 무엇을 열어두었는가" 에 의존하기 시작하면 같은 명령이 실행할
    때마다 다른 것을 찍는다.
-2. **캡처는 읽기이지 행동이 아니다.** `window.list` 와 `window.close` 는 종전대로 main 창만
-   다룬다 — 모달 · preset 은 사용자 조작 영역이라 에이전트 **행동** 대상이 아니다. 캡처가
+2. **캡처는 읽기이지 행동이 아니다.** `window.list` 와 `window.close` 는 작업 공간 창(메인 ·
+   디스플레이)만 다룬다 — 모달 · preset 은 사용자 조작 영역이라 에이전트 **행동** 대상이 아니다. 캡처가
    가능해져도 그 집합은 넓어지지 않는다.
 
 [포커스 정책](../design/policies/focus.md)은 에이전트 행동의 부수효과가 **사용자 상태**(포커스 / 닫은 항목 히스토리 / 선택 ·
@@ -110,7 +110,7 @@ border)만 그려진 상태로 찍히면 "mesh 가 안 온다" 로 오진한다 
 
 ### 모달 창의 ID 를 얻는 법
 
-`list windows`(`window.list`)는 위 2 번 때문에 **main 창만** 열거한다. 설정·Preset·Plugins·종료
+`list windows`(`window.list`)는 위 2 번 때문에 **작업 공간 창(메인 · 디스플레이)만** 열거한다. 설정·Preset·Plugins·종료
 확인 같은 보조 창의 id 는 debug 빌드의 `tasty debug windows`(`debug.window.list`)로 얻는다.
 OS 창 목록을 거치지 않으므로 X11·macOS·Windows 에서 같은 절차다.
 
@@ -210,8 +210,8 @@ macOS에서도 기록한 PID와 이번 실행 기록, 실행 파일 경로로 �
 
 루트의 `cargo build`만으로 플러그인 실행 파일이 다시 만들어지지는 않는다. 공식 플러그인은 `just build-plugins`가 `target/<profile>/builtin-plugins/<id>/`에 놓는다. 기본은 잠금 파일의 릴리스 산출물이고, 플러그인 코드를 고친 검증은 공식 플러그인 레포 체크아웃에서 `--from-checkout`으로 빌드해 놓는다(호스트 계약도 바꿨다면 `--with-local-tasty`, [build.md](../dev-guide/build.md#plugin-빌드--스테이징)).
 
-여기에 스테이징이 겹친다. host 는 부팅할 때 번들을 갱신하지 않고 스테이징한 그대로 쓴다. 모든 프로필은 번들에서 `<TASTY_HOME>/plugins/` 로
-sync 한다(`crates/tasty-host-plugin/src/builtin.rs`). 이 sync 는 버전이 같으면 내용으로 판정하고 mtime 은 보지 않는다.
+여기에 스테이징이 겹친다. host 는 부팅할 때 번들을 갱신하지 않고 스테이징한 그대로 쓴다. debug 빌드는 부팅할 때 번들에서
+`<TASTY_HOME>/plugins/` 로 sync 하고, release·dist 빌드는 하지 않는다(`crates/tasty-host-plugin/src/builtin.rs` 의 `install_builtins_if_needed`). 이 sync 는 버전이 같으면 내용으로 판정하고 mtime 은 보지 않는다.
 빌드하지 않은 바이너리는 스테이징이 정상이어도 이전 코드다. 빌드 완료와 스테이징 완료를 따로 확인한다.
 시험 통과는 플러그인 실행 파일 빌드와 번들 준비를 대신하지 않는다. 플러그인 실행 파일을 실행하는 검증은 그 실행 파일을 명시적으로 빌드한 뒤 한다. 다시 빌드됐는지는 `Compiling` 줄이 아니라 소스, 빌드 전 실행 파일, 빌드 후 실행 파일의 mtime 세 값으로 판정한다.
 

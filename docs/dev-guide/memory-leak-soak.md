@@ -192,4 +192,4 @@ surface 를 열고 닫은 전후로 두 번 찍어 `textures/buffers.allocated` 
 - [gpu-rendering 성능 측정](gpu-rendering.md#성능-측정) — 렌더 성능 측정 (RSS/GPU 메모리는 그쪽 범위 밖, 여기가 담당)
 - [model-view-split](model-view-split.md) — `drop_view` 누락이 만드는 L2/L3 누수의 설계 차원 방지
 - [e2e-tests](e2e-tests.md) — soak 이 재활용하는 `TastyInstance` 격리 하네스
-- docs/surfaces/terminal/index.md — Job Object 방어(과거 사례는 대체된 docs/surfaces/terminal/index.md)
+- docs/surfaces/terminal/index.md — Job Object 방어

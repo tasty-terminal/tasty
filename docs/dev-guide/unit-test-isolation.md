@@ -264,6 +264,7 @@ descriptor의 HTML entry·resource 항목도 포함하며 GUI와 headless 시험
 
 ### 자식 CLI의 실제 argv를 확인하는 시험
 
+이 시험들은 [공식 플러그인 저장소](https://github.com/tasty-terminal/tasty-official-plugins)에 있다.
 Codex의 `session/spawn_runtime_tests.rs`는 TUI 명령의 인자를 Python mock에 전달하고,
 개별 실행 검증 helper에서 새 세션의 옵션과 resume 설정을 대조한다.
 Claude의 `session_options/tests.rs`는 임시 CLI를 실행하는 helper와 종료 코드 42를
@@ -561,14 +562,14 @@ CI 는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡이 �
   부하 반복으로는 재현되지 않았다. 지금은 실제 시간이 닿지 않는 한도(1시간)를 쓰고 `now + 한도`를 넘겨
   회수하므로 시험이 넘긴 시각만 판정을 정한다.
   판정이 여러 경로에서 벽시계를 따로 읽으면 경로마다 시각 인자를 넘기는 대신 시각의 출처를 시험이 정한다.
-  codex 플러그인의 attach 결과 재질문과 전달 재시도는 `store::now_ms`로 다음 시각을 정하고 판정한다. 시험은
+  공식 플러그인 저장소의 codex 플러그인에서 attach 결과 재질문과 전달 재시도는 `store::now_ms`로 다음 시각을 정하고 판정한다. 시험은
   "다음 시각 전에는 묻지 않는다"를 바로 다음 호출로 단정했다. 그래서 두 호출 사이가 1초(`backoff(1)`)를 넘으면
   재질문이 먼저 나갔고, 기록을 저장하는 fsync도 이 시간에 들어갔다. fsync마다 200 ms를 쉬게 하면 한 시험의
   서로 다른 단정이 5회 모두 실패했고(지연에 따라 실패 줄이 달랐다), 600 ms로 패키지 전체를 돌리면 세 시험이
   실패했다. 지금은 `store::test_clock::freeze`가 시험 스레드의 시각을 멈추고, 시험이 `advance`로 재시도 시각
   1 ms 전과 그 시각을 각각 만들어 묻지 않음과 물음을 단정한다. 다음 시각을 저장하는 값을 없애거나 두 배로
-  늘리는 변이와 "시각 전" 판정을 없애는 변이에서 시험이 실패한다. 이 시계는 호출한 스레드만 멈추므로 판정이
-  시험 스레드에서 도는 시험에만 쓴다.
+  늘리는 변이와 "시각 전" 판정을 없애는 변이에서 시험이 실패한다. `freeze`는 호출한 스레드만 멈추므로 판정이
+  시험 스레드에서 도는 시험에만 쓴다. 판정이 다른 스레드에서 돌면 `test_clock::Shared`를 그 스레드에 `attach`한다.
 - **타임아웃 상향은 처방이 아니다** — 발생 빈도만 낮추고(확률 저감) 부하가 그 상한을 넘는
   날 다시 깨진다. 근거는 유닛 테스트 격리.
 

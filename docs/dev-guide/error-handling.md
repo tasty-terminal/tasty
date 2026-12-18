@@ -240,15 +240,15 @@ plugin 이 `host.call(...)` 로 호스트를 부르다 실패했을 때 그 실�
 
 | 핸들러 | 호출 뒤 로컬 작업 | 판정 |
 |---|---|---|
-| `tasty-plugin-claude` 의 `handle_claude_hook` | `checklist::remove_state_for_session` · `profile_attach::mark_ended`/`store`/`sweep` — 파일시스템만 만져 surface 없이도 정의된다 | 전부 최선노력(`deliver` 가 `warn!` 하고 계속) |
-| `tasty-plugin-codex` 의 `handle_hook` | 없다(이어지는 `fire_hook` 자체가 최선노력) | `terminal.set_state` 만 전파 |
+| `tasty-plugin-claude` 의 `handle_claude_hook` | 세션 종료 정리(`end_session` 의 체크리스트·게이트 회차 상태 삭제와 프로필 종료 표시) — surface 없이도 정의된다 | 전부 최선노력(`deliver_all` 이 실패를 세고 계속) |
+| `tasty-plugin-codex` 의 `handle_hook` | 상태 갱신 뒤의 알림은 최선노력으로 세고 계속한다(`apply_hook_side_effects`) | `terminal.set_state` 만 전파 |
 
 그래서 **두 핸들러가 죽은 surface 에 다르게 답하는 것은 의도된 차이**
 이다 — 같은 훅 이벤트에 claude 는 `ok` 를, codex 는 `-32602` 를 낸다.
 
-죽은 surface 에 훅이 도착하는 것 자체는 close 순서 때문에 가능하다 — 호스트가
-레이아웃에서 surface 를 먼저 지우고(`close_surface_by_id_inner`) 그 다음 PTY 를
-떨구므로(`cleanup_surface` → `drop_terminal`), PTY 사망 뒤에 도착하는 훅은 이미 없는
+죽은 surface 에 훅이 도착하는 것 자체는 close 순서 때문에 가능하다 — 닫기가
+확정되면 호스트가 surface 와 터미널을 먼저 엔진에서 떼고(`ResourceRetirement::capture`) 그 다음 PTY 를
+회수하므로(`src/runtime/resource_retirement.rs`), PTY 사망 뒤에 도착하는 훅은 이미 없는
 surface 를 가리킨다.
 
 호출 실패가 드물어도 뒤따르는 로컬 정리는 필요하다. 훅 명령은 `|| true`로 감싸져
