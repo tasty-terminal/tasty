@@ -24,7 +24,7 @@ DPI 수동 변환 검사는 `src/`와 `crates/`의 파일 수 하한을 각각 �
 | headless 컴파일 · 갤러리를 제외한 전체 스위트 · lint(debug·release) | `cargo check --workspace --exclude tasty-gallery --no-default-features --locked` · `cargo test --workspace --exclude tasty-gallery --no-default-features --locked --no-fail-fast` · `cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --locked -- -D warnings` · `cargo clippy --workspace --exclude tasty-gallery --all-targets --no-default-features --release --locked -- -D warnings`(스텝 `cargo clippy (headless, release)` — debug_assertions가 꺼진 headless 코드의 lint, `target/release`를 써서 다른 스텝의 `target/debug`와 분리된다, [실측]) | `crossplatform-check.yml` 의 `check-headless` (Linux, `[X64-check]`) | develop·release·main push(문서 제외) · PR · 수동 | [배선] |
 | Linux gui lint · 단위테스트 · 갤러리 · 관측용 E2E | `cargo clippy --workspace --all-targets --locked -- -D warnings`(스텝 `cargo clippy (linux, gui)` — 기본 feature, Linux에서만 컴파일되는 gui 코드의 lint) · `xvfb-run … cargo test --workspace --lib --bins --locked --no-fail-fast`(스텝 `cargo test (linux, gui, unit)` — 기본 feature, Xvfb 안에서 실행, 아래 [gui 단위 단계의 Xvfb](#gui-단위-단계의-xvfb)) · [갤러리 패키지 검사](#linux-갤러리-검사) · **관측(비차단)** `xvfb-run … cargo test --workspace --locked --no-fail-fast --test e2e_tests -- multi_window_owner_routing --exact`(스텝 `cargo test (linux, gui, e2e — 관측용)`, `continue-on-error: true` — 헤드리스 조합에서 컴파일하지 않는 이 시험을 돌리되 실패해도 잡을 차단하지 않는다) | `crossplatform-check.yml` 의 `check-linux-gui` (Linux, `[X64-check]`) | develop·release·main push(문서 제외) · PR · 수동 | [배선] |
 | **not-debug(release) 컴파일 · gui** | `cargo check --workspace --release --locked` · `cargo clippy -p tasty-cell-renderer --features gpu --all-targets --release --locked -- -D warnings`(셀 렌더러 GPU 경로, [배선]) | `crossplatform-check.yml` 의 `check-release` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
-| Android 터미널 코어·attach 프로토콜 컴파일 | `cargo check -p tasty-terminal -p tasty-terminal-link -p tasty-attach-protocol --target aarch64-linux-android --locked` (x64 Linux 러너에서 교차 컴파일, NDK 없음, 링크·실행 없음, 세 크레이트만. `tasty-attach-protocol`은 [배선]) | `crossplatform-check.yml` 의 `check-android` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
+| Android 터미널 코어·attach 프로토콜 컴파일 | `cargo check -p tasty-terminal -p tasty-terminal-link -p tasty-attach-protocol -p tasty-attach-client -p tasty-attach-host --target aarch64-linux-android --locked` (x64 Linux 러너에서 교차 컴파일, NDK 없음, 링크·실행 없음, 다섯 크레이트만) · `bash scripts/check-attach-host-deps.sh` · `bash scripts/check-attach-client-deps.sh`(attach 크레이트의 의존 그래프 검사) | `crossplatform-check.yml` 의 `check-android` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | 문서·순수 소스 가드 | `cargo test -p tasty-doc-guards --locked --no-fail-fast` | `doc-guards.yml` (ubuntu-latest) | develop·release·main push · PR · 수동 — **경로 필터 없음**([가드 검증](guard-verification.md)) | [실측] |
 | 파일 SLOC | `bash scripts/check-file-size.sh` | `complexity-check.yml` (Linux X64-check) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
 | 동결 총합 래칫 | `bash scripts/check-frozen-sum-ratchet.sh` | `complexity-check.yml` (Linux X64-check, 같은 잡) | develop·release·main push(문서 제외) · PR · 수동 | [실측] |
@@ -142,7 +142,7 @@ CI에 해당 캐시가 없었다면 그 실행으로 캐시가 있는 환경까�
 
 - 픽스처 대조: `check-headless`는 `cargo test (headless)` 바로 뒤 `check official plugin fixtures` 단계(작업 트리 준비가 성공했으면 앞 단계가 실패해도 돈다)에서 `bash scripts/sync-official-plugin-fixtures.sh --check --shared-cache`를 실행한다. `stage official plugins` 단계가 받은 압축 파일을 전용 폴더로 복사해 다시 검증하고 풀어, 호스트 시험 픽스처가 잠금 산출물과 바이트로 같은지 본다. 다르면 단계가 실패한다. headless 시험 뒤에 두어 픽스처가 어긋난 변경에서도 호스트 시험 결과가 남는다([플러그인 패키징](plugin-packaging.md#호스트-시험-픽스처)).
 - 네트워크: 이 단계는 GitHub 릴리스에서 산출물을 받는다. 받기나 SHA-256 대조가 실패하면 단계가 실패하고 잡이 실패한다.
-- 캐시: `actions/cache`를 쓰지 않는다. 받은 압축 파일은 `target/official-plugins/<tag>/<platform>/`에 두고 해시가 맞으면 다시 받지 않는다. 러너가 `target`을 남긴 실행에서는 이 파일을 SHA-256 대조 뒤 재사용하고, `target`을 지운 실행에서는 다시 받는다. 받아 푼 `builtin-plugins`는 잡마다 새로 놓는다([러너의 빌드 캐시](#러너의-빌드-캐시)). 산출물은 8개 압축 파일이다.
+- 캐시: `actions/cache`를 쓰지 않는다. 받은 압축 파일은 `target/official-plugins/<tag>/<platform>/`에 두고 해시가 맞으면 다시 받지 않는다. 러너가 `target`을 남긴 실행에서는 이 파일을 SHA-256 대조 뒤 재사용하고, `target`을 지운 실행에서는 다시 받는다. 받아 푼 `builtin-plugins`는 잡마다 새로 놓는다([러너의 빌드 캐시](#러너의-빌드-캐시)). 산출물은 잠금 파일의 플러그인 11개 압축 파일이다.
 - 계약 차이: 받은 산출물은 공식 플러그인 레포가 기준으로 삼은 tasty 커밋의 SDK·protocol로 빌드됐다. 이 레포가 그 뒤 계약을 바꿨다면 새 계약에 기대는 통합 시험은 받은 번들로 통과하지 않는다. 그런 시험은 공식 플러그인 레포가 새 계약으로 릴리스하고 잠금 파일을 갱신한 뒤에 켠다. 로컬에서는 `just build-plugins --from-checkout <체크아웃> --with-local-tasty`로 먼저 확인할 수 있다([build.md](build.md#plugin-빌드--스테이징)).
 
 #### 간헐 실패를 조사할 때
@@ -311,92 +311,58 @@ macOS와 Windows의 평상시 release 검사는 workspace 전체와 headless 조
 
 상한은 성공·실패로 끝난 실행 가운데 가장 긴 시간에 배수를 곱해 5분 단위로 올리고, 10분보다
 작으면 10분으로 둔다. 배수는 3이다. 표본이 5회 미만이거나 같은 명령을 같은 러너(또는 같은
-호스트의 다른 러너)에서 실행하는 다른 잡의 실측을 대신 쓰는 잡은 5다. 2026-11-22에 잰 실행은 checkout이 `target/`을 지운 뒤 처음부터
-빌드했으므로 실측값에 콜드 빌드가 이미 들어 있다. 캐시를 지운 실행도 상한 안에 들어야 하므로, 다시 잴 때는
+호스트의 다른 러너)에서 실행하는 다른 잡의 실측을 대신 쓰는 잡은 5다. 캐시를 지운 실행도 상한 안에 들어야 하므로, 다시 잴 때는
 준비 스텝 로그가 `action=wipe` 또는 `action=none`인 실행만 표본으로 쓴다([러너의 빌드 캐시](#러너의-빌드-캐시)). 배수는 공유 러너의 부하 차이를 흡수한다.
 
 - 실측: `gh run list --workflow=<파일>`로 실행을 고르고 `gh run view <run-id> --json jobs`의
   `startedAt`·`completedAt`으로 잡 시간을 잰다. 단계가 하나도 없는 취소 잡은 러너를 기다리다
   취소된 것이라 제외한다. 취소된 잡은 끝까지 실행되지 않았으므로 최대에 넣지 않는다.
-  2026-11-22에 다시 잰 행은 run마다 최신 시도의 잡 결과를 하나씩 세고, 분은 소수 첫째 자리 아래를 버린다.
-- 측정 범위(2026-11-22에 다시 잰 행):
-  - crossplatform-check는 develop push 완료 run 최근 30회(44436328087~44977329827, 2026-11-19~2026-11-22),
-    test는 같은 조건의 30회(44444702379~44977329851)다. crossplatform-check의 30회는 스텝 구성이 run마다 다르다.
-    check-headless의 앞 20회에는 지금은 없는 WebView 레이아웃 관측 스텝이 있었고(최대 run 44488326649·44502227024 포함),
-    `check official plugin fixtures`는 마지막 10회, `cargo clippy (linux, gui)`는 마지막 7회,
-    `cargo clippy (headless, release)`와 check-windows의 `cargo clippy (headless)`는 마지막 2회에만 있다.
-    check-windows의 `cargo clippy (release)`는 이 30회 뒤에 더해 표본에 없고, check-windows 행은 아래 2026-12-09 측정으로 다시 쟀다.
-    잡 전체 시간을 그대로 쓴다.
-  - 2026-12-16 재측정은 12월 10일에 추가한 release 단계가 모두 있는 실행에서 준비 로그가 `action=wipe`인 잡만 골랐다.
-    check-macos 4회(49298719827·49328083376·49419559345·49437333757)의 release 검사는 78~80초, headless release 검사는 14~15초였다.
-    check-windows 1회(49328083380)의 release lint는 187초, headless release lint는 85초였다. 두 잡 모두 표본이 5개 미만이므로 배수 5를 쓴다.
-    build-check는 실행 49437343498의 처음부터 빌드한 세 잡을 썼다(macOS 1157초, Windows 2150초, Linux 1197초).
-  - 이전 build-check 표본은 Windows 러너 배치 뒤의 수동 실행 2회(42752143294·42784461025, 2026-11-10)다.
-    두 run 모두 같은 호스트의 두 Windows 빌드가 겹쳐 돌았다(42784461025에서 build-windows 28.7분은
-    build-windows-arm64 36.3분 안에 들어간다).
-  - release는 태그 실행 5회(36279099619~42742216381, v0.11.0~v0.14.0)다.
-  - 이때의 build-check·release 패키징 수치는 그 뒤 바뀐 패키징 스크립트 이전 값이다. 표본 run 이후
-    `scripts/build-windows.ps1`·`scripts/build-linux.sh`가 잠금 파일의 공식 플러그인 산출물 받기, PDB 동봉,
-    RPM Requires 생성 방식 등으로 바뀌었다.
-- 이전 측정 범위(2026-12-09 check-windows): `cargo clippy (release)`를 더한 뒤의 develop push 완료 run 64회
-  (45614745873~48207670328, 2026-11-25~2026-12-09) 가운데 준비 스텝 로그가 `action=wipe`인 15회(성공 14, 실패 1)다.
-  최대는 31.4분(46105621503)이고, 그 15회의 `cargo clippy (release)` 스텝은 2.5~3.3분이었다. 표본에서 뺀 `action=keep`
-  49회는 잡 최대 20.8분(47085695909), 같은 스텝 0.0~2.7분이었다(2.7분은 `target/release`를 처음 만든 45614745873).
-- 측정 범위(옛 값을 유지한 행): supply-chain-check는 2026-09-17~2026-10-08의 전체 실행, 나머지는
-  2026-10-07~2026-10-08의 최근 30회다. 이 행들은 2026-11-22에 develop push 최근 10회로 다시 계산해도
-  상한이 바뀌지 않아 표를 그대로 두었다.
-- 대리:
-  - release build-windows는 현재 배치에서 build-windows-arm64와 같은 호스트에서 겹쳐 돈다. 태그 실행 5회는 두 Windows
-    빌드가 `tasty-win-runner` 한 러너에서 차례로 돈 옛 배치의 값(최대 25.9분)이라 쓰지 않는다. 태그 release의 현재
-    배치에서 두 Windows 빌드가 겹칠 때의 시간은 미측정이고, 두 빌드가 겹쳐 돈 build-check의 실측(42752143294·
-    42784461025 가운데 최대 29.9분)을 대리로 쓴다. 이 대리값에는 release의 자산 업로드와 측정 뒤 바뀐 패키징
-    비용이 들어 있지 않다. 현재 배치에서 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
-  - release build-windows-arm64는 현재 배치(전용 러너 `win-arm64`)의 태그 실행이 없어 같은 스크립트를 같은
-    러너에서 실행하던 build-check build-windows-arm64(2026-11-30 제거)의 실측을 쓴다. 전용 러너로 옮기기 전 x64 러너에서 잰
-    자기 실측(3회, 최대 25.8분)은 다른 배치의 값이라 쓰지 않는다. 이 대리값에는 release의 자산 업로드와
-    측정 뒤 바뀐 패키징 비용이 들어 있지 않다. 현재 배치에서 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
-  - test-linux-x64는 수동 실행 전용이고 수동 실행 기록이 없다. 이 행은 같은 명령을 실행하는 잡이라는 대리 조건의
-    예외다. 같은 x64 러너에서 headless workspace 시험과 gui 단위 시험을 함께 실행한 check-headless의 잡 전체 시간을
-    쓰며, 기본 feature 전체 시험을 실행하는 이 잡과 명령이 다르다. 대리값 36.9분을 잰 run 44488326649의
-    분할 전 check-headless는 `cargo clippy (headless)`와 WebView 레이아웃 관측 스텝을 포함했다.
-    처음 수동 실행되면 자기 실측으로 바꾼다.
-- 2026-11-30 X64 고정 전 공유 라벨이던 잡([Linux 러너 배치](#linux-러너-배치))은 두 러너 가운데 긴 쪽을 실측 최대로 쓰고, 표가 잡마다 한
-  행이므로 그 칸에 러너별 값을 함께 적는다(예: `36.9 (x64) / 35.0 (arm64)`). 한 러너에서만 돈 잡은 그 러너를 적는다.
-  check-file-size·script-gates·cargo-deny·version-bump는 표의 기존 x64 값과 측정 범위를 유지한 행이다.
-  2026-11-22 develop push 최근 10회에서는 두 러너 모두 표본이 있었고(x64/arm64 최대 32/24초, 38/36초, 30/34초,
-  25/20초), 그 값으로 계산한 상한도 지금 값과 같다.
-
-- Linux의 `check-headless`와 `check-linux-gui`는 분할 뒤 잡별 실행을 재기 전까지 통합 잡의 115분 상한을 사용한다.
-  이전 30회 통합 잡의 최대는 x64 36.9분, arm64 35.0분이었다.
-
-- release.yml의 macOS dist 상한은 기존 값을 유지한다. 아래 build-check의 macOS 실측은 배포 전 패키징 검사 시간이다.
-- release `create-release`의 실측 최대 0.2분은 릴리스 검사 스텝(`scripts/release-epaint-check.sh`)을 넣기 전 값이다. 그 스텝의 러너 실측이 아직 없어, 빈 target 폴더로 같은 스크립트를 빌드 머신에서 돌린 시간 8초(2026-12-10, 1회)를 대리로 더한다. 더한 값 0.34분 × 3도 10분 아래라 상한은 그대로다. 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
-- release의 `build-macos`·`build-windows`·`build-linux-x64`가 Build Check 패키지를 받아 올리는 경로([Build Check 패키지 재사용](release.md#build-check-패키지-재사용))의 잡 시간은 미측정이다. 받지 못하면 빌드하므로 상한은 빌드 경로의 값을 그대로 둔다. build-check 세 잡의 실측은 아티팩트 올리기 스텝을 넣기 전 값이다.
-- release의 Linux ARM64 패키징 잡(`build-linux-arm64`, GitHub 호스트 러너 `ubuntu-24.04-arm`)은 그 러너의 release 실행이 아직 없어, 같은 스크립트·설치 스텝을 같은 러너 라벨에서 실행한 build-check 수동 실행 1회(46363813746, 2026-11-30, 시험 브랜치, 33.3분, 설치 스텝 포함)를 대리로 쓴다. 대리값에는 release의 자산 업로드가 들어 있지 않다. 첫 태그 실행이 끝나면 자기 실측으로 바꾼다.
+  run마다 최신 시도의 잡 결과를 하나씩 세고, 분은 소수 첫째 자리 아래를 버린다.
+- 측정 범위(2026-12-18 측정):
+  - release는 태그 실행 12회(36279099619~49725029567, v0.11.0~v0.16.2)다. 패키징 잡은 지금의 러너 배치에서 처음부터 빌드한
+    실행만 센다. build-windows·build-windows-arm64·build-macos·build-linux-x64는 v0.14.1부터, GitHub 호스트 러너를 쓰는
+    build-linux-arm64는 v0.14.2 뒤의 실행이다. 세 x64·macOS 잡의 v0.16.2 실행은 Build Check 패키지를 받아 올린 것이라 뺐다.
+  - build-check는 완료 run 10회다. 짧게 실패한 잡도 실패 칸에 센다.
+  - crossplatform-check와 crossplatform-check-macos는 2026-12-12~2026-12-18의 완료 run
+    (48955066580~50256349931, 48955066409~50256349866)이다. check-windows·check-headless·check-linux-gui·check-macos는
+    준비 스텝 로그가 `action=wipe` 또는 `action=none`인 잡만 센다.
+  - 나머지 워크플로와 check-release·check-android는 캐시를 쓴 실행도 함께 센 최근 실행이다. check-file-size·doc-guards·fmt·
+    version-bump·script-gates 잡은 최근 20회(표의 합계가 19인 잡은 러너를 기다리다 취소된 1회를 뺐다), check-release·check-android는 55회다.
+  - supply-chain-check와 test의 semver-guards는 2026-09-17~2026-10-08과 2026-11-19~2026-11-22에 잰 값을 유지한다.
+    2026-12-18에 최근 20회로 다시 잰 최대(0.4분, 1.3분)는 이 값보다 크지 않다.
+- 대리: test-linux-x64는 수동 실행 전용이고 수동 실행 기록이 없다. 이 행은 같은 명령을 실행하는 잡이라는 대리 조건의
+  예외다. 같은 x64 러너에서 headless workspace 시험과 gui 단위 시험을 함께 실행한 분할 전 check-headless의 잡 전체 시간
+  (36.9분, run 44488326649)을 쓰며, 기본 feature 전체 시험을 실행하는 이 잡과 명령이 다르다.
+  처음 수동 실행되면 자기 실측으로 바꾼다.
+- 지금 상한과 규칙값의 차이: 이 표본에 규칙을 적용한 값이 상한보다 큰 잡은 release build-linux-x64(75분),
+  check-release(20분), check-android·doc-guards·version-bump(각 15분)다. 실측 최대는 모두 상한 안에 있다. 그 밖의 잡은
+  상한이 규칙값과 같거나 더 크다.
+- release의 `build-macos`·`build-windows`·`build-linux-x64`가 Build Check 패키지를 받아 올리면([Build Check 패키지 재사용](release.md#build-check-패키지-재사용))
+  v0.16.2 실행에서 1.0·1.8·3.3분이 걸렸다. 받지 못하면 빌드하므로 상한은 빌드 경로를 기준으로 둔다.
 
 | 워크플로 | 잡 | 성공 | 실패 | 실측 최대(분) | 배수 | timeout-minutes |
 |---|---|---|---|---|---|---|
-| build-check.yml | build-macos | 1 | 0 | 19.2 | 5 | 100 |
-| build-check.yml | build-windows | 1 | 0 | 35.8 | 5 | 180 |
-| build-check.yml | build-linux-x64 | 1 | 0 | 19.9 | 5 | 100 |
-| complexity-check.yml | check-file-size | 24 | 0 | 0.3 | 3 | 10 |
-| crossplatform-check-macos.yml | check-macos | 4 | 0 | 17.3 | 5 | 90 |
-| crossplatform-check.yml | check-windows | 1 | 0 | 33.9 | 5 | 170 |
-| crossplatform-check.yml | check-headless | 0 | 0 | 미측정(분할 뒤 실행) | 미측정 | 115 |
-| crossplatform-check.yml | check-linux-gui | 0 | 0 | 미측정(분할 뒤 실행) | 미측정 | 115 |
-| crossplatform-check.yml | check-release | 30 | 0 | 2.9 (x64) | 3 | 10 |
-| crossplatform-check.yml | check-android | 30 | 0 | 1.7 (arm64) / 1.2 (x64) | 3 | 10 |
-| doc-guards.yml | doc-guards | 29 | 0 | 1.8 | 3 | 10 |
-| format-check.yml | fmt | 30 | 0 | 0.4 | 3 | 10 |
-| plugin-version-check.yml | version-bump | 25 | 0 | 0.4 | 3 | 10 |
-| release.yml | create-release | 5 | 0 | 0.2 (arm64) | 3 | 10 |
-| release.yml | build-macos | 0 | 0 | 미측정(전용 러너에서 GH 잡 실행 0회) | 미측정(전용 러너에서 GH 잡 실행 0회) | 180 |
-| release.yml | build-windows | 0 | 0 | 29.9 (build-check 대리) | 5 | 150 |
-| release.yml | build-windows-arm64 | 0 | 0 | 36.3 (build-check 대리) | 5 | 185 |
-| release.yml | build-linux-x64 | 5 | 0 | 18.1 | 3 | 55 |
-| release.yml | build-linux-arm64 | 0 | 0 | 33.3 (build-check 대리) | 5 | 170 |
-| release.yml | publish-release | 5 | 0 | 0.2 (arm64) | 3 | 10 |
-| script-gates.yml | script-gates | 22 | 0 | 1.0 | 3 | 10 |
+| build-check.yml | build-macos | 9 | 1 | 31.8 | 3 | 100 |
+| build-check.yml | build-windows | 9 | 1 | 43.2 | 3 | 180 |
+| build-check.yml | build-linux-x64 | 9 | 1 | 21.8 | 3 | 100 |
+| complexity-check.yml | check-file-size | 19 | 0 | 0.8 | 3 | 10 |
+| crossplatform-check-macos.yml | check-macos | 17 | 2 | 28.2 | 3 | 90 |
+| crossplatform-check.yml | check-windows | 7 | 0 | 44.6 | 3 | 170 |
+| crossplatform-check.yml | check-headless | 3 | 1 | 19.2 | 5 | 115 |
+| crossplatform-check.yml | check-linux-gui | 8 | 1 | 19.9 | 3 | 115 |
+| crossplatform-check.yml | check-release | 55 | 0 | 5.6 | 3 | 10 |
+| crossplatform-check.yml | check-android | 55 | 0 | 4.7 | 3 | 10 |
+| doc-guards.yml | doc-guards | 20 | 0 | 4.6 | 3 | 10 |
+| format-check.yml | fmt | 20 | 0 | 0.6 | 3 | 10 |
+| plugin-version-check.yml | version-bump | 19 | 0 | 4.6 | 3 | 10 |
+| release.yml | create-release | 12 | 0 | 0.4 | 3 | 10 |
+| release.yml | build-macos | 6 | 0 | 30.9 | 3 | 180 |
+| release.yml | build-windows | 6 | 0 | 39.5 | 3 | 150 |
+| release.yml | build-windows-arm64 | 7 | 0 | 51.0 | 3 | 185 |
+| release.yml | build-linux-x64 | 6 | 0 | 23.3 | 3 | 55 |
+| release.yml | build-linux-arm64 | 5 | 0 | 33.1 | 3 | 170 |
+| release.yml | publish-release | 12 | 0 | 0.2 | 3 | 10 |
+| script-gates.yml | script-gates | 20 | 0 | 2.4 | 3 | 10 |
 | supply-chain-check.yml | cargo-deny | 2 | 73 | 0.4 | 3 | 10 |
 | test.yml | semver-guards | 29 | 1 | 5.6 (x64) / 4.8 (arm64) | 3 | 20 |
 | test.yml | test-linux-x64 | 0 | 0 | 36.9 (check-headless x64 대리) | 5 | 185 |
@@ -415,7 +381,7 @@ macOS와 Windows의 평상시 release 검사는 workspace 전체와 headless 조
 `${{ github.event_name == 'pull_request' }}`라서 PR에서는 이전 실행을 취소하고, develop·release·main push와
 수동 실행에서는 실행 중인 run을 끝까지 둔다.
 
-- 이유: Windows·headless 잡은 18~37분 걸리고 develop push 간격은 그보다 짧은 경우가 많다.
+- 이유: 처음부터 빌드하면 headless 잡은 최대 19분, Windows 잡은 최대 45분 걸리고 develop push 간격은 그보다 짧은 경우가 많다.
   모두 취소하면 끝까지 가는 run이 거의 남지 않는다.
 - 대기(GitHub Actions 문서 기준): 그룹마다 실행 중 run 하나와 대기 run 하나를 둔다. 새 push가 오면
   대기 run이 새 run으로 바뀌므로 대기열은 쌓이지 않는다. 그래서 끝난 run의 다음 실행은 그때의
@@ -835,7 +801,7 @@ ASCII 중심 `strings`는 한글 이름을 놓친다. 로그에서 ignored와 �
 
 ### 크레이트를 지목한 clippy 는 push 와 다른 feature 집합을 잰다
 
-위 표의 "기본 조합 clippy" 행은 워크스페이스 **전체**를 말한다. lane 이 시간을 아끼려고
+위 표의 "기본 조합 clippy" 행은 워크스페이스 **전체**를 말한다. 시간을 아끼려고
 `cargo clippy -p <크레이트>` 로 좁히면 다른 물음에 답하게 된다 — cargo 는 `--workspace` 일
 때 워크스페이스 전체의 feature 를 통합하고, `-p` 일 때는 그 크레이트의 의존 폐포 안에서만
 통합한다. **그 차이가 판정을 가르면 패키지 검사에서는 통과한 함수가 push 검사에서 실패할 수 있다.**
@@ -1095,8 +1061,8 @@ App preset 저장의 함수·메서드 한정 예외를 합성 반례로 확인�
 - 기존 이름 지표는 같은 개수의 추가·삭제가 상쇄될 수 있다. 합계 감소만으로 제품 경계 개선을 단정하지 않는다.
 - private compiler 경계, 실제 publication barrier 및 resource receipt의 동작은 별도 compile/source/실행 검증 대상이다.
 
-병렬 lane을 합칠 때는 기준 파일을 텍스트로 병합하지 않는다. 기준 파일이 병합에서 충돌하거나,
-이 검사 도입 전에 갈라진 lane이 함수 이름을 바꿔 "기준에 없는 함수"로 실패하면 병합된 트리에서
+병렬 브랜치를 합칠 때는 기준 파일을 텍스트로 병합하지 않는다. 기준 파일이 병합에서 충돌하거나,
+이 검사 도입 전에 갈라진 브랜치가 함수 이름을 바꿔 "기준에 없는 함수"로 실패하면 병합된 트리에서
 writer가 옮겨졌을 뿐인지 확인한 뒤 `--write-baseline`으로 기준을 다시 만든다. 합계가 늘었으면 이 명령이 거절한다.
 다만 `--write-baseline`은 지표 합계만 비교하므로 writer 하나를 지우고 다른 곳에 새 writer 하나를 만든 변경도 받아들인다.
 이동인지 새 writer인지는 사람이 검토해야 한다.
@@ -1214,7 +1180,7 @@ allow 검사에는 cfg_attr 안의 allow와 한글 `이유:` 표지도 포함한
 | pre-push | 플러그인 버전 `--range <원격 tip> <로컬 tip>`(B.9) | ✅ plugin-version-check.yml과 같은 스크립트다. Git이 전달한 두 tip을 사용하며 비교 범위를 알 수 없으면 실패한다. 커밋 훅에는 플러그인 버전 검사가 없다([커밋 시점에서 push 시점으로 옮긴 검사](git-hooks.md#커밋-시점에서-push-시점으로-옮긴-검사)). |
 | pre-push | `cargo clippy --workspace --all-targets -- -D warnings` | 부분 — 훅은 실행하는 호스트의 기본 feature·기본 타깃으로 잰다. Linux 호스트에서 타깃·Cargo 설정이 같으면 `check-linux-gui` 의 `cargo clippy (linux, gui)` 스텝과 같은 조합이고 차이는 `--locked` 뿐이다. Windows 잡과는 OS·타깃에 따라 컴파일되는 코드가 다르다. 둘 다 `--workspace` 라 feature 를 워크스페이스 전체로 통합하지만, `tracing/log` 같은 갈래를 켜는 의존이 생기면 Windows 잡이 그 갈래를 보는지는 그 타깃의 의존 그래프에 달린다. 지금은 켜는 의존이 없다([크레이트를 지목한 clippy](#크레이트를-지목한-clippy-는-push-와-다른-feature-집합을-잰다)) |
 | pre-push | `cargo check --no-default-features` | 부분 — `check-headless` 의 `cargo check (headless)` 는 `cargo check --workspace --exclude tasty-gallery --no-default-features --locked` 다. 훅(B.6)은 루트에서 `--workspace` 없이 돌고 루트 `Cargo.toml` 에 `default-members` 가 없어 루트 패키지 `tasty` 와 그 의존만 컴파일하며 `--locked` 가 없다. 두 명령 모두 루트의 기본 `gui`를 끈다. CI는 갤러리를 제외한 나머지 workspace 멤버를 함께 선택하고, 훅은 루트의 일반·빌드 의존성만 선택한다. CI는 갤러리 lib·bin을 [별도 단계](#linux-갤러리-검사)에서 컴파일한다 |
-| pre-push | `cargo test -p tasty-doc-guards` | ✅ `doc-guards.yml` — **같은 크레이트를 부른다**. 훅은 push 하는 머신(원격 확장이 있으면 확장이 고른 빌드 머신)에서만 돌아 worker 머신엔 이 채널이 없다. 로컬 티켓 인용 시험(`no_todo_file_citation`)도 이 크레이트에 있다 |
+| pre-push | `cargo test -p tasty-doc-guards` | ✅ `doc-guards.yml` — **같은 크레이트를 부른다**. 훅은 push 하는 머신(원격 확장이 있으면 확장이 고른 빌드 머신)에서만 돌고 다른 머신엔 이 채널이 없다. 로컬 티켓 인용 시험(`no_todo_file_citation`)도 이 크레이트에 있다 |
 | pre-push | `cargo check --workspace --release --locked` | ✅ crossplatform-check.yml의 check-release와 같은 명령이다. debug 검사와 별도로 실행하며 bin 하나로 좁히지 않는다. |
 | pre-push | 파일 SLOC·동결 총합 래칫(B.12·B.13) | ✅ `complexity-check.yml`과 같은 스크립트다. 판정기는 B.11이 먼저 빌드한다. |
 | pre-push | Intent 규율·allow 사유·공용 순회·구조 writer 래칫·셸 자산(B.14~B.18) | ✅ `script-gates.yml`과 같은 스크립트다. 셸 자산은 추적 파일 전체를 보며, CI와 달리 shellcheck를 받지 않아 도구가 없으면 실패한다. |

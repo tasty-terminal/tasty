@@ -2,7 +2,7 @@
 
 ## 원칙과 현재 동작
 
-[플랫폼 원칙](../principles/platform-and-compatibility.md)은 Windows ARM을 1급 지원·릴리스 대상으로 포함한다. 릴리스 워크플로는 Windows x64와 ARM64 산출물을 함께 만들어 올리도록 구성돼 있으며, 빌드 방법과 확인 범위는 아래 [Windows ARM64](#windows-arm64)에 있다. Windows x64 개발 환경과 태그 없는 CI에서 두 아키텍처의 배포물 생성·검사를 확인했다. Windows ARM 기기의 설치·실행은 미측정이며, 태그 없는 빌드 검증은 실제 Release 게시와 구분한다. 0.12.2 이하 릴리스에는 Windows ARM64 자산이 없다.
+[플랫폼 원칙](../principles/platform-and-compatibility.md)은 Windows ARM을 1급 지원·릴리스 대상으로 포함한다. 릴리스 워크플로는 Windows x64와 ARM64 산출물을 함께 만들어 올리도록 구성돼 있으며, 빌드 방법과 확인 범위는 아래 [Windows ARM64](#windows-arm64)에 있다. 두 아키텍처의 자산은 GitHub Release에 올라간다. Windows ARM 기기의 설치·실행은 미측정이다. 0.12.2 이하 릴리스에는 Windows ARM64 자산이 없다.
 
 릴리스는 `main`에 붙인 **Git 태그 push** 로 트리거된다(`.github/workflows/release.yml`). `develop`·`release`·`main`의 뜻과 승격·hotfix 순서는 [브랜치 전략](branching.md)이 정본이다. 버전 형식은 `MAJOR.MINOR.PATCH`. 버전 정책은 아래 "버전 정책" 절이고, 나머지는 절차다.
 
@@ -31,7 +31,7 @@
 - 주석만 바뀐 경우에도 보수적으로 버전 증가를 요구할 수 있다. 사유를 확인하고 처리한다.
 - Cargo.toml, 매니페스트, Cargo.lock을 함께 갱신해 같은 커밋에 넣는다.
 - 여러 플러그인이 영향을 받으면 각각 적용한다. minor/major는 사용자가 정한다.
-- 병렬 lane 작업 트리에서는 lane이 버전 줄을 건드리지 않는다. 병합 단계가 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. 절차는 [Git 훅](git-hooks.md) "lane 작업 트리의 플러그인 버전 증가"에 있다.
+- 여러 작업 브랜치를 병렬로 진행할 때는 작업 브랜치에서 버전 줄을 건드리지 않는다. 병합할 때 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. 절차는 [Git 훅](git-hooks.md) "작업 브랜치의 플러그인 버전 증가"에 있다.
 - 서명 파일은 빌드 산출물이며 커밋하지 않는다.
 - 나누어 push할 때는(배포 여부와 관계없이 develop push 포함) 이미 원격에 발행된 버전과 현재 내용을 다시 비교한다. 커밋 시점의 staged 검사를 직접 돌렸더라도 최종 배포 버전 검사를 대신하지 않는다.
 
@@ -43,7 +43,7 @@
 위 "버전 정책"의 운영 형태:
 
 - **본체** (`Cargo.toml` 루트): `develop`의 버전 커밋에서 올린다. `release`와 `main`은 그 커밋으로 fast-forward한다.([브랜치 전략](branching.md#버전)) 사용자가 *빌드를 요청* 했고, 마지막 빌드 이후 새 커밋이 있으며, 사용자가 막지 않았으면 **patch +1**. AI 자체 검증 빌드(`cargo build`/`test`)는 올리지 않는다.
-- **Plugin** (`crates/tasty-plugin-*/Cargo.toml`, 매니페스트 id가 잠금 파일에 있는 공식 플러그인 제외): 위 "버전 정책"의 Plugin 절이 정한 조건이면 **patch +1 을 같은 커밋에** 포함. 여러 plugin 변경 시 각각 독립 적용. 본체 규칙과 독립. 병렬 lane 작업 트리에서는 lane이 버전 줄을 건드리지 않고, 병합 단계가 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. `develop`에 반영된 커밋이 증가를 함께 담는다는 점은 같다([git-hooks](git-hooks.md#lane-작업-트리의-플러그인-버전-증가)).
+- **Plugin** (`crates/tasty-plugin-*/Cargo.toml`, 매니페스트 id가 잠금 파일에 있는 공식 플러그인 제외): 위 "버전 정책"의 Plugin 절이 정한 조건이면 **patch +1 을 같은 커밋에** 포함. 여러 plugin 변경 시 각각 독립 적용. 본체 규칙과 독립. 여러 작업 브랜치를 병렬로 진행할 때는 작업 브랜치에서 버전 줄을 건드리지 않고, 병합할 때 `scripts/plugin-bump-fixup.sh`로 커밋마다 붙인다. `develop`에 반영된 커밋이 증가를 함께 담는다는 점은 같다([git-hooks](git-hooks.md#작업-브랜치의-플러그인-버전-증가)).
 - **Plugin 매니페스트 lockstep** (`crates/tasty-plugin-*/tasty-plugin.toml`): 위 patch +1 과 함께 매니페스트 `version` 을 **동일 값**으로 맞춰 같은 커밋에 포함(`.sig` 는 `.gitignore` 된 빌드 산출물이라 커밋하지 않는다). Cargo.toml 만 올리면 `plugin.list`·업그레이드 판정이 노출·비교하는 매니페스트 version 이 어긋난다(version drift). `crates/tasty-doc-guards/tests/plugin_manifest_version_parity.rs` 가 정합을 강제한다(채널은 [ci-gates](ci-gates.md)). 자동 잡은 push 된 커밋만 보므로 커밋 전에는 직접 돌린다.
 - **minor / major**: 사용자가 직접 지정. AI 가 임의로 올리지 않는다.
 
@@ -127,14 +127,14 @@ fast-forward가 거부되면 `release`에 `develop`에 없는 커밋이 있는 �
 기능 설명이나 버전이 바뀌지 않는 변경(문구, 메타데이터 등)은 릴리스와 무관하게 바로 게시한다([8. 사이트 게시](#8-사이트-게시)).
 태그를 만들기 전에 tasty-page `develop`을 준비한다.
 
-1. **기획서 반영:** 로컬 지침이 정한 홈페이지 기획서가 tasty-page `develop`의 랜딩, 디자인 소개, 사용자 가이드에 반영됐는지 확인하고 명령어·설정 키·메뉴 이름을 이번 버전과 대조한다.
+1. **기획서 반영:** 홈페이지 기획서가 tasty-page `develop`의 랜딩, 디자인 소개, 사용자 가이드에 반영됐는지 확인하고 명령어·설정 키·메뉴 이름을 이번 버전과 대조한다.
 2. **검사:** tasty-page `develop`의 최신 커밋에서 그 레포의 CI가 통과했는지 확인한다. 이 검사는 사용자 가이드를 Tasty `develop`과 대조한다. Tasty `release`에만 있는 변경(버전 커밋, 릴리스 버그 수정)과의 대조는 태그 전에 여기서 하지 않는다. 그 대조는 [8. 사이트 게시](#8-사이트-게시)의 1번에서 tasty-page `develop`을 그 레포의 `release`로 승격할 때 그 레포의 `release` 검사가 Tasty `release`와 비교해 잡는다. 사용자 가이드와 본체의 대조는 그 레포의 `checks.yml`이 하며, 워크플로 이름과 브랜치마다 본체를 받는 ref는 [tasty-page 사이트 개발 문서](https://github.com/tasty-terminal/tasty-page/blob/develop/docs/dev/site.md)를 따른다.
 
 기획서를 읽을 수 없거나 tasty-page `develop`의 CI가 실패하면 태그를 만들지 않고 사용자에게 알린다. 태그 뒤 승격에서 tasty-page `release` 검사가 실패하면 게시를 멈추고, 원인이 Tasty `release`의 변경이면 tasty-page를 고친 뒤 다시 승격한다.
 
 ### 4. 커밋 — body 로 릴리스 노트를 만든다
 
-`release` 브랜치에서 `Cargo.toml` + `Cargo.lock` 을 함께 커밋한다. **커밋 body에 변경 내용을 영어 평문으로 적는다** — 워크플로가 `scripts/release-notes.sh` 로 태그 커밋의 body를 GitHub Release 노트로 만든다.
+`develop` 브랜치에서 `Cargo.toml` + `Cargo.lock` + 두 README + §1에서 고친 CHANGELOG 파일을 함께 커밋한다. **커밋 body에 변경 내용을 영어 평문으로 적는다** — 워크플로가 `scripts/release-notes.sh` 로 태그 커밋의 body를 GitHub Release 노트로 만든다.
 스크립트는 `git interpret-trailers` 가 찾은 끝의 트레일러 블록에서 트레일러 줄(`Co-Authored-By` 등)을 빼고, 남은 본문의 `<`·`>`·`&` 를 HTML 엔터티로 바꾼다. CRLF 줄 끝도 줄 끝으로 읽는다. 흔한 본문(문단, 목록, 인용, 제목, 표, 코드 스팬, 코드 펜스, 들여쓴 코드 블록)은 코드 표기 밖만 바꾸고 코드는 GitHub에서처럼 적은 그대로 보인다. 코드 표기는 GitHub처럼 목록·인용 안에서도 찾고, 코드 스팬은 블록(문단, 목록 항목, 제목, 표 칸) 하나 안에서만 짝짓는다. 흔한 본문 안에서도 GitHub와 블록·스팬 해석이 어긋날 수 있는 블록은 그 블록 전체를 코드 안까지 엔터티로 바꾼다. 짝 없는 백틱이 있는 블록, 둘째 줄 이후에 `<div>`·`<!--` 같은 HTML 블록 시작 꼴 줄이 있는 블록, 참조 정의로 시작하는 문단(뒤의 밑줄 모양 줄·들여쓴 줄 포함), 칸 수가 다른 표, 링크 목적지·제목 안이나 자동 링크(`www.`, `://`) 끝에 백틱이 있는 블록이 그렇다. 본문에 드문 표지가 하나라도 있으면 블록을 읽지 않고 본문 전체를 코드 안까지 엔터티로 바꾼다. 이때는 Markdown 이스케이프도 읽지 않고 `<`·`>`·`&` 밖의 글자(백슬래시 포함)를 적은 그대로 둔다. 그래서 코드 안의 `\<s>` 는 `\&lt;s&gt;` 로 보이고, 코드 밖에 `\<s>` 처럼 이스케이프를 적으면 `&lt;s>` 로 보인다. 드문 표지는 각주 정의 꼴 `[^이름]:` 이 있는 줄, 탭, CRLF를 LF로 바꾼 뒤에도 남는 CR, 수직 탭(VT)·폼 피드(FF), 4개 이상 이어진 백틱이나 물결표, 표 구분 행 꼴 줄이 있는 블록(빈 줄 사이, 코드 펜스 안의 줄은 빼고. 들여쓰거나 목록·인용 안에 있는 펜스 꼴 줄이 있으면 펜스 안 줄도 센다) 안의 백슬래시, 한 줄에서 목록·인용 표지를 10개 이상 여는 줄이다. 본문에 적은 HTML 블록도 블록으로 두지 않고 글자로 보이게 바꾼다. 엔터티로 바꾼 코드에는 엔터티 철자가 보인다. 두 방식 모두 `<s>` 같은 자리표시를 평문으로 적어도 GitHub가 HTML 태그로 읽지 않게 하려는 것이다.
 본문의 `&` 도 적은 글자 그대로 보이므로 `&amp;` 같은 HTML 엔터티를 쓰지 않는다. 쓰면 엔터티 철자가 그대로 보인다. 예외는 위에서 코드 안까지 엔터티로 바꾸는 블록과 본문이다. 그 코드 안에서는 `&`·`<`·`>` 가 `&amp;`·`&lt;`·`&gt;` 철자로 보인다.
 body의 끝 문단이 `Word: text` 꼴의 줄로만 되어 있으면 Git이 트레일러로 보아 노트에서 빠진다.
@@ -325,11 +325,11 @@ Windows 호스트(x64)에는 러너가 둘 있다.
 | 맡는 잡 | `runs-on: [self-hosted, Windows]` 잡(x64 빌드, `check-windows`) | `runs-on: [win-arm64]` 잡 하나: release 의 `build-windows-arm64` |
 | 실행 방식 | 서비스 | 서비스가 아니라 로그온 시 실행되는 예약 작업 |
 
-전용 러너는 같은 호스트에서 같은 계정·Rust·MSVC·WiX 환경을 쓰고 ARM64 산출물을 교차 빌드한다([Windows ARM64](#windows-arm64)). 라벨이 `win-arm64` 하나라 일반 `[self-hosted, Windows]` 잡은 이 러너로 오지 않고, arm64 잡도 일반 러너로 가지 않는다. 그래서 두 Windows 릴리스 빌드는 서로 다른 러너에서 병렬로 돌 수 있다. 같은 스크립트를 쓰던 수동 build-check 실행(42752143294·42784461025, build-check 의 arm64 잡은 2026-11-30 제거)에서는 두 빌드가 겹쳐 돌았고 그때 잡 시간은 build-windows 최대 29.9분, build-windows-arm64 최대 36.3분이었다. 태그 release 의 현재 배치에서 두 빌드가 겹친 실행은 아직 없어 그 시간은 미측정이다. 잡 시간 상한은 build-check 의 이 실측을 대리로 쓴다([잡 시간 상한](ci-gates.md#잡-시간-상한)).
+전용 러너는 같은 호스트에서 같은 계정·Rust·MSVC·WiX 환경을 쓰고 ARM64 산출물을 교차 빌드한다([Windows ARM64](#windows-arm64)). 라벨이 `win-arm64` 하나라 일반 `[self-hosted, Windows]` 잡은 이 러너로 오지 않고, arm64 잡도 일반 러너로 가지 않는다. 그래서 두 Windows 릴리스 빌드는 서로 다른 러너에서 병렬로 돌 수 있다. 태그 실행 49424515717(v0.16.1)에서 두 빌드가 18분 동안 겹쳐 돌았고, 잡 시간은 build-windows 39.5분, build-windows-arm64 51.0분이었다. 잡 시간 상한은 [잡 시간 상한](ci-gates.md#잡-시간-상한)에 있다.
 
 예약 작업은 호스트에 로그온한 동안만 러너를 띄운다. 로그온하지 않았거나 예약 작업이 멈추면 이 러너는 offline 이고, `build-windows-arm64` 잡은 다른 러너로 넘어가지 않고 러너가 돌아올 때까지 Queued 상태로 머문다. `timeout-minutes` 는 이 대기 시간을 세지 않고, 24시간 넘게 러너를 기다린 잡은 GitHub 가 취소한다. release 실행에서 `build-windows-arm64` 가 취소되면 `publish-release` 는 `needs` 에 이 잡을 두고 `if` 에 `always()` 가 없어 건너뛰므로, 릴리스는 일부 자산만 올라간 draft 로 남고 공개되지 않는다. 복구는 [트러블슈팅](#트러블슈팅)에 있다.
 
-같은 Windows 러너를 `.github/workflows/crossplatform-check.yml` 이, macOS 러너를 `.github/workflows/crossplatform-check-macos.yml` 이 재사용한다 — dist 빌드 없이 컴파일 정합성만 확인하는 가벼운 가드다. **언제 도는가**: `develop`·`release`·`main` 에 push 될 때(문서·사이트·마크다운만 바뀐 push 는 제외) · 세 브랜치 대상 PR · 수동 dispatch. 작업 브랜치는 PR 없이 `develop` 에 직접 반영하는 흐름이라 push 가 실효 트리거이고, PR 트리거는 외부 기여 PR 과 hotfix·릴리스 PR 을 검사한다(선택 근거는 워크플로 파일 상단 주석). **무엇을 도는가**: 잡은 다섯(`check-windows` · `check-headless` · `check-linux-gui` · `check-release` · `check-android`)이고, macOS 잡 `check-macos` 는 같은 트리거의 `.github/workflows/crossplatform-check-macos.yml` 에 따로 있다. 잡별 명령은 [ci-gates](ci-gates.md) 의 표가 정본이다. `check-windows` 와 `check-macos` 는 러너의 네이티브 host 타깃(`x86_64-pc-windows-msvc` / `aarch64-apple-darwin`)으로 돌아 `--target` 을 지정하지 않는다. `check-macos` 는 debug 컴파일·단위 시험 뒤에 gui·headless release 컴파일(`cargo check --release`)도 본다. 배포 패키징이 빌드하는 두 조합이다. Windows ARM64 검사는 이 워크플로에 없다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)). `check-android` 는 x64 Linux 러너에서 `--target aarch64-linux-android` 로 터미널 코어(`tasty-terminal` · `tasty-terminal-link`)와 attach 프로토콜(`tasty-attach-protocol`)을 교차 check 만 한다. 같은 ref 의 앞선 실행을 취소하는 조건은 두 워크플로가 다르다([연속 push와 실행 취소](ci-gates.md#연속-push와-실행-취소)). (무거운 dist 빌드 검증은 `build-check.yml` 이 `release` push 와 수동 실행에서 한다. [릴리스 단계](#릴리스-단계).)
+같은 Windows 러너를 `.github/workflows/crossplatform-check.yml` 이, macOS 러너를 `.github/workflows/crossplatform-check-macos.yml` 이 재사용한다 — dist 빌드 없이 컴파일 정합성만 확인하는 가벼운 가드다. **언제 도는가**: `develop`·`release`·`main` 에 push 될 때(문서·사이트·마크다운만 바뀐 push 는 제외) · 세 브랜치 대상 PR · 수동 dispatch. 작업 브랜치는 PR 없이 `develop` 에 직접 반영하는 흐름이라 push 가 실효 트리거이고, PR 트리거는 외부 기여 PR 과 hotfix·릴리스 PR 을 검사한다(선택 근거는 워크플로 파일 상단 주석). **무엇을 도는가**: 잡은 다섯(`check-windows` · `check-headless` · `check-linux-gui` · `check-release` · `check-android`)이고, macOS 잡 `check-macos` 는 같은 트리거의 `.github/workflows/crossplatform-check-macos.yml` 에 따로 있다. 잡별 명령은 [ci-gates](ci-gates.md) 의 표가 정본이다. `check-windows` 와 `check-macos` 는 러너의 네이티브 host 타깃(`x86_64-pc-windows-msvc` / `aarch64-apple-darwin`)으로 돌아 `--target` 을 지정하지 않는다. `check-macos` 는 debug 컴파일·단위 시험 뒤에 gui·headless release 컴파일(`cargo check --release`)도 본다. 배포 패키징이 빌드하는 두 조합이다. Windows ARM64 검사는 이 워크플로에 없다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)). `check-android` 는 x64 Linux 러너에서 `--target aarch64-linux-android` 로 터미널 코어(`tasty-terminal` · `tasty-terminal-link`)와 attach 크레이트(`tasty-attach-protocol` · `tasty-attach-client` · `tasty-attach-host`)를 교차 check 하고, `scripts/check-attach-host-deps.sh`·`scripts/check-attach-client-deps.sh` 로 두 크레이트의 의존을 검사한다. 같은 ref 의 앞선 실행을 취소하는 조건은 두 워크플로가 다르다([연속 push와 실행 취소](ci-gates.md#연속-push와-실행-취소)). (무거운 dist 빌드 검증은 `build-check.yml` 이 `release` push 와 수동 실행에서 한다. [릴리스 단계](#릴리스-단계).)
 
 ### 1회 도구 설치 (러너 추가 / 새 도구 의존성 시)
 
@@ -393,7 +393,7 @@ Windows ARM64 산출물은 x64 Windows 호스트에 두 번째로 등록한 전�
   - 체크섬 파일을 다시 읽어 그 아키텍처의 배포물 전부를 담는지와 각 해시가 맞는지 확인하고, 산출물 명부(이름과 크기)를 출력한다. staging 디렉터리는 `dist\tasty-windows-<arch>`처럼 아키텍처별이라 같은 dist에서 두 아키텍처를 만들어도 서로 덮지 않는다.
 - 평상시 CI(push·PR·수동 점검)에는 Windows ARM64 검사가 없다. ARM64 타깃의 컴파일·링크·패키징은 release 의 `build-windows-arm64` 에서만 확인한다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)).
 - 확인 범위: Windows x64 개발 환경에서 두 아키텍처의 GUI ZIP·MSI·헤드리스 ZIP 생성, 본체·번들 plugin의 PE, 고지 세트와 체크섬을 확인했다. 같은 dist에 양쪽 배포물과 두 체크섬 명부가 함께 유지되는 것도 확인했다. 두 아키텍처의 패키징·산출물 검사는 CI의 태그 없는 실행에서도 확인했으며, ARM64 교차 컴파일·링크와 cargo-wix의 MSI 생성·`dark.exe` 추출을 포함한다.
-- 미측정: Windows ARM 기기에서 설치·실행·제거는 확인하지 않았다. MSI 파일 추출·내용 검사는 실기기의 설치와 custom action 실행 검증을 대신하지 않는다. 제거 체크박스를 켠 삭제는 x64 Windows 11에서 시험 계정으로 확인했고, 제거 절차는 [build](build.md)의 Windows MSI 절에 있다. 실제 Release 자산 업로드도 별도 릴리스 단계의 확인 대상이다. 검증 환경이 없다는 이유로 ARM64 산출물을 제외하지 않는다.
+- 미측정: Windows ARM 기기에서 설치·실행·제거는 확인하지 않았다. MSI 파일 추출·내용 검사는 실기기의 설치와 custom action 실행 검증을 대신하지 않는다. 제거 체크박스를 켠 삭제는 x64 Windows 11에서 시험 계정으로 확인했고, 제거 절차는 [build](build.md)의 Windows MSI 절에 있다. 검증 환경이 없다는 이유로 ARM64 산출물을 제외하지 않는다.
 - 실제 릴리스 뒤에는 받은 산출물의 PE 머신 타입을 `dumpbin /headers` 등으로 다시 확인한다. ARM64 Windows 기기를 쓸 수 있으면 설치·실행·제거를 확인하고, 없으면 미측정으로 기록한다.
 
 ### CI PATH 매핑
@@ -412,7 +412,7 @@ cargo install 도구는 PATH 변경 불필요. 별도 다운로드 도구는 `~/
 ### 운영 명령
 
 ```bash
-# 러너 머신에서 실행한다. RUNNER_SERVICE는 위 표의 systemd 서비스 이름이다.
+# 러너 머신에서 실행한다. RUNNER_SERVICE는 그 머신에 등록한 러너의 systemd 서비스 이름이다.
 RUNNER_SERVICE=...
 systemctl status "$RUNNER_SERVICE"
 sudo systemctl restart "$RUNNER_SERVICE"   # stop·start도 같은 꼴

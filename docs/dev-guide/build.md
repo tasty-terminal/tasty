@@ -168,7 +168,7 @@ cargo tree --no-default-features --edges normal -i wgpu
 코드(`src/boot/locale_font.rs` 의 `family_path`)가 그 타입을 실제로 쓴다. 빼려면 폰트 DB 를
 여는 수단 자체를 바꿔야 하고 그것은 **동작 변경**이다.
 
-gui 전용 심볼(`MainViewState.toasts` 등)을 `#[cfg(feature = "gui")]` 게이팅 없이 쓰면 gui 빌드는 통과하지만 headless 빌드만 깨진다. 이 회귀는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡(`cargo check --workspace --no-default-features --locked`)이 `develop`·`release`·`main` push 마다 자동 검출한다(문서만 바뀐 push 는 제외).
+gui 전용 심볼(`MainViewState.toasts` 등)을 `#[cfg(feature = "gui")]` 게이팅 없이 쓰면 gui 빌드는 통과하지만 headless 빌드만 깨진다. 이 회귀는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡(`cargo check --workspace --exclude tasty-gallery --no-default-features --locked`)이 `develop`·`release`·`main` push 마다 자동 검출한다(문서만 바뀐 push 는 제외).
 
 #### 공용 모듈 안의 GUI 전용 정의
 
@@ -189,7 +189,7 @@ reason)`)와 그것을 재는 여덟 칸이 거기 있다. 아래 표는 이 빌
 [crash-diagnostics](crash-diagnostics.md), 저장소 접근은
 [storage](../design/systems/storage.md)를 따른다.
 
-본체+플러그인을 한 번에 다루는 래퍼가 있다. `just build` 는 빌드·스테이징만(실행 X), `just run` 은 빌드 후 호스트까지 실행한다. 둘 다 먼저 `just build-plugins` 로 개발 번들을 준비한다(아래 "Plugin 빌드 / 스테이징"). 호스트는 부팅 시 builtin 을 동기화하므로(버전으로 갈래를 고르고 같은 버전이면 내용이 다른 파일만 옮긴다 — 설치본이 더 높으면 건너뛴다) 새로 스테이징한 플러그인이 (`just build` 면 다음 실행 시, `just run` 이면 그 실행에서) 반영된다.
+본체+플러그인을 한 번에 다루는 래퍼가 있다. `just build` 는 빌드·스테이징만(실행 X), `just run` 은 빌드 후 호스트까지 실행한다. 둘 다 먼저 `just build-plugins` 로 개발 번들을 준비한다(아래 "Plugin 빌드 / 스테이징"). debug 빌드의 호스트는 부팅 시 builtin 을 동기화하므로(버전으로 갈래를 고르고 같은 버전이면 내용이 다른 파일만 옮긴다 — 설치본이 더 높으면 건너뛴다) 새로 스테이징한 플러그인이 (`just build` 면 다음 실행 시, `just run` 이면 그 실행에서) 반영된다. release·dist 빌드는 부팅 시 동기화하지 않는다. `tasty plugin upgrade-builtins` 나 플러그인 창에서 설치·업데이트하고 OS 승인을 받는다([설치 승인과 실행 전 대조](../features/plugin-system/index.md#설치-승인과-실행-전-대조)).
 
 ```bash
 just build                  # 본체 debug 빌드 + 개발 번들 준비 (실행 X)
@@ -211,13 +211,21 @@ dev 워크플로에 openssl 의존 미부과). dist 스크립트(`build-*.{sh,ps
 
 ## 빌드 스크립트 (`build.rs`)
 
-루트 크레이트의 `build.rs` 가 하는 일은 하나다 — **Windows 실행 파일에 아이콘을 넣는 것.**
-본문은 통째로 `#[cfg(windows)]` 안에 있고, `winresource` 는 `[target.'cfg(windows)'.build-dependencies]`
-에만 선언돼 있어 **Linux · macOS 호스트의 빌드는 그 크레이트를 받지도 않고 스크립트 본문이 빈 `main`** 이다.
+루트 크레이트의 `build.rs` 가 하는 일은 둘이다.
+
+- **Windows 실행 파일에 아이콘을 넣는다.** 이 부분은 `#[cfg(windows)]` 안에 있고, `winresource` 는
+  `[target.'cfg(windows)'.build-dependencies]` 에만 선언돼 있어 Linux · macOS 호스트의 빌드는 그 크레이트를 받지도 않는다.
+- **Linux WebView 의 web process 확장을 빌드한다.** 대상이 Linux 이고 `gui` feature 가 켜졌을 때만
+  `webkit_selection_extension()` 이 `src/host_api/webview/linux/` 의 C 소스를 시스템 C 컴파일러로 빌드해 `OUT_DIR` 에
+  `libtasty-webkit-selection.so` 와 시험용 실행 파일 `tasty-edit-arms-probe` 를 만든다. 헤더와 라이브러리는 pkg-config 의
+  `webkit2gtk-web-extension-4.1`(`libwebkit2gtk-4.1-dev`)로 찾고, 없으면 빌드가 실패한다.
+  확장이 하는 일은 [WebView](../design/systems/webview.md)에 있다.
+
+### Windows 아이콘은 빌드 호스트가 정한다
 
 **여기서 `windows` 는 빌드 대상이 아니라 빌드 호스트다.** 빌드 스크립트는 호스트용으로 컴파일되므로
 그 안의 `#[cfg(windows)]` 는 호스트 OS 로 갈린다. 대상 OS 는 스크립트가 실행 중에
-`CARGO_CFG_TARGET_OS` 로 읽어야만 보이는데, 이 스크립트는 그것을 안 읽는다. `winresource`
+`CARGO_CFG_TARGET_OS` 로 읽어야만 보이는데, 아이콘 부분은 그것을 보지 않는다(확장 빌드만 본다). `winresource`
 build-dependency 도 호스트가 Windows 일 때만 해석된다. 실측(2026-09-21, Linux aarch64 호스트에서
 `cargo check -p tasty --target x86_64-pc-windows-gnu -vv`): 스크립트는 `CARGO_CFG_TARGET_OS=windows`
 로 **돌았지만**, 내보낸 것은 `rerun-if-changed` 두 줄뿐이었다. `OUT_DIR` 은 비었고 `winresource` 는 한 번도
@@ -234,12 +242,14 @@ exe 는 컴파일·시험 확인용으로만 쓰고 배포물로 쓰지 않는�
 
 스크립트는 자기 입력을 `cargo:rerun-if-changed` 로 선언한다. **하나라도 선언하면 cargo 는
 "패키지 안의 아무 파일이나 바뀌면 다시 돈다" 는 기본값을 버리고 선언한 것만 본다.** 그래서
-목록에서 빠진 입력은 바뀌어도 재실행을 일으키지 못한다. 지금 선언된 입력은 둘이다.
+목록에서 빠진 입력은 바뀌어도 재실행을 일으키지 못한다. 아래에서 앞의 둘은 언제나 선언하고, C 소스 셋은
+확장을 빌드할 때만 선언한다.
 
 | 입력 | 누가 읽나 |
 |---|---|
 | `assets/icons/icon.ico` | 스크립트 자신(`set_icon`) |
 | `Cargo.toml` | `winresource` — `WindowsResource::new()` 가 `parse_cargo_toml` 을 부른다 |
+| `src/host_api/webview/linux/{selection_extension.c, edit_arms.h, edit_arms_probe.c}` | C 컴파일러 — 확장과 시험용 실행 파일 |
 
 **`Cargo.toml` 이 입력인 것은 `[package.metadata.winresource]` 섹션 때문이 아니다.** 그 섹션은
 지금 없다. 그래도 같은 함수가 exe VERSIONINFO 의 기본값(패키지 이름·버전)을 그 파일에서 읽으므로
@@ -251,8 +261,8 @@ feature 이고 이 저장소는 `default-features` 를 끄지 않는다(`Cargo.l
 
 **`cargo:warning` 출력만으로 재실행을 판단하지 않는다** — cargo 는 스크립트가 fresh 여서 안 돌았을
 때도 캐시된 warning 을 다시 찍기 때문에 양쪽이 똑같아 보인다. 스크립트가 파일에 한 줄씩
-append 하게 해서 **실행 횟수**를 세야 갈린다. 저장소 밖 임시 디렉토리에 최소 크레이트 둘(선언
-있음 / 없음)을 만들어 재면 이렇게 나온다.
+append 하게 해서 **실행 횟수**를 세야 갈린다. 저장소 밖 임시 디렉토리에 아이콘과 `Cargo.toml` 만 입력으로 둔
+최소 크레이트 둘(선언 있음 / 없음)을 만들어 재면 이렇게 나온다.
 
 | | 최초 | 무관한 `src` 편집 후 | `Cargo.toml` 편집 후 | 아이콘 편집 후 |
 |---|---|---|---|---|
@@ -275,7 +285,7 @@ append 하게 해서 **실행 횟수**를 세야 갈린다. 저장소 밖 임시
 
 | 스크립트 | 선언 | 한 번 돌 때 나가는 줄 수 |
 |---|---|---|
-| `build.rs` | 아이콘 · `Cargo.toml` | 2 |
+| `build.rs` | 아이콘 · `Cargo.toml`. Linux 대상의 `gui` 빌드는 확장의 C 소스 셋도 | 2(Linux `gui` 는 5) |
 | `crates/tasty-host-plugin/build.rs` | `keys` 디렉토리 · `PROFILE` env | 2 |
 | `crates/tasty-i18n/build.rs` | `lang/*.toml` 을 하나씩 | 디스크의 `lang/*.toml` 수만큼 |
 | `crates/tasty-doc-guards/build.rs` | `src` 디렉토리 통째 | 1 |
@@ -332,7 +342,7 @@ Cargo에는 별도 의존성 설치 단계가 없고 build/test 때 필요한 �
 
 ## Plugin 빌드 / 스테이징
 
-공식 플러그인 11개(`bundle = false`인 agent-stream 포함)는 공식 플러그인 레포에서 얻는다. 이 workspace 는 번들 플러그인을 빌드하지 않는다. `just build-plugins`(`scripts/stage-dev-plugins.sh`)가 그 산출물을 `${CARGO_TARGET_DIR:-target}/<profile>/builtin-plugins/<id>/` 에 스테이징한다. 번들 plugin 은 부팅 시 `install_builtins_if_needed` 가 `~/.tasty/plugins/<id>/` 로 자동 sync 한다. `bundle_root()` fallback 이 `<exe_dir>/builtin-plugins/`(= `target/<profile>/builtin-plugins/`)라, **그 경로에 스테이징만 해두면** 부팅 시 user dir 까지 흐른다.
+공식 플러그인 11개(`bundle = false`인 agent-stream 포함)는 공식 플러그인 레포에서 얻는다. 이 workspace 는 번들 플러그인을 빌드하지 않는다. `just build-plugins`(`scripts/stage-dev-plugins.sh`)가 그 산출물을 `${CARGO_TARGET_DIR:-target}/<profile>/builtin-plugins/<id>/` 에 스테이징한다. debug 빌드에서는 부팅 시 `install_builtins_if_needed` 가 번들 plugin 을 `~/.tasty/plugins/<id>/` 로 자동 sync 한다. release·dist 빌드에서는 이 함수가 바로 돌아오고, 설치·업데이트는 OS 승인을 거친다([설치 승인과 실행 전 대조](../features/plugin-system/index.md#설치-승인과-실행-전-대조)). `bundle_root()` fallback 이 `<exe_dir>/builtin-plugins/`(= `target/<profile>/builtin-plugins/`)라, debug 빌드는 **그 경로에 스테이징만 해두면** 부팅 시 user dir 까지 흐른다.
 
 ```bash
 PROFILE=debug just build-plugins                       # 잠금 파일의 릴리스 산출물 받기 (기본)
@@ -372,14 +382,14 @@ just build-all                                          # 번들 준비 + 본체
   | `NSRemovableVolumesUsageDescription` | 마운트된 이동식 볼륨(USB·SD) 접근 시 |
   | `NSNetworkVolumesUsageDescription` | 마운트된 네트워크 볼륨 접근 시 |
 
-  문구는 "터미널이 사용자가 친 명령을 대신 실행한다" 는 tasty 의 실제 접근 이유를 담는다. `t()` i18n 을 타지 않는다 — plist 문자열은 OS 가 표시하며, 다국어화는 `Contents/Resources/*.lproj/InfoPlist.strings` 라는 별개 메커니즘이 필요하다(현재 미도입, 영어 단일). `NSAppleEventsUsageDescription` 은 넣지 않는다 — tasty 자신은 Apple Events 를 보내지 않고(소스 전체에 `osascript`/`NSAppleScript` 호출 0건), 셸 자식 프로세스가 `osascript` 를 실행할 때 Automation 승인이 tasty 로 귀속되는지는 실 기기 확인이 필요한 별건이다. 키 누락 회귀는 `tests/macos_bundle_codesign.rs` 의 정적 검사가 막는다(스크립트 heredoc 을 직접 파싱하므로 Linux CI 에서도 돈다).
+  문구는 "터미널이 사용자가 친 명령을 대신 실행한다" 는 tasty 의 실제 접근 이유를 담는다. `t()` i18n 을 타지 않는다 — plist 문자열은 OS 가 표시하며, 다국어화는 `Contents/Resources/*.lproj/InfoPlist.strings` 라는 별개 메커니즘이 필요하다(현재 미도입, 영어 단일). `NSAppleEventsUsageDescription` 은 넣지 않는다 — tasty 소스가 직접 부르는 `osascript`/`NSAppleScript` 는 없지만, 파일을 휴지통에 보낼 때 `trash` 크레이트가 `osascript` 로 Finder 에 삭제를 요청한다(`src/app/file_jobs/os_trash.rs`). 이 요청과 셸 자식 프로세스의 `osascript` 실행에서 Automation 승인이 tasty 로 귀속되는지는 미측정이다. 키 누락 회귀는 `tests/macos_bundle_codesign.rs` 의 정적 검사가 막는다(스크립트 heredoc 을 직접 파싱하므로 Linux CI 에서도 돈다).
 - **macOS 개발 중 권한 프롬프트가 매번 다시 뜬다면** — ad-hoc 서명은 designated requirement 가 cdhash 뿐이라 재빌드마다 macOS 가 다른 앱으로 보고 TCC 승인을 버린다. `./scripts/macos-codesign-identity.sh --create` 로 self-signed 인증서(`Tasty Dev`)를 한 번 발급해두면, 이후 `./scripts/install-macos.sh` 가 키체인에서 그것을 자동으로 집어 서명하므로 재빌드해도 승인이 유지된다. DR 이 cdhash 대신 `identifier "io.github.tasty-terminal.tasty" and certificate leaf` 가 되기 때문이다. 자동 선택은 로컬 설치 빌드(`NO_DMG=1`)에서만 동작한다 — DMG 배포본은 그 인증서를 신뢰하지 않는 머신으로 가므로 ad-hoc 을 유지한다. 다른 identity 를 쓰려면 `TASTY_CODESIGN_IDENTITY` 로 지정한다.
 - **macOS Full Disk Access는 서명 identity와 묶여 있다.** 권한을 부여해도 ad-hoc 서명 빌드는 재빌드할 때마다 권한이 초기화된다. designated requirement가 cdhash뿐이라 macOS가 매번 다른 앱으로 보기 때문이다. 직접 빌드해 쓰면서 이 권한을 유지하려면 위의 `Tasty Dev` 인증서 발급이 먼저다. 권한을 줬는데 다시 초기화됐다는 문제는 대부분 이것이 원인이라, 앱의 권한 안내 문구도 이 조건을 함께 알린다([macOS 권한](../features/macos-permissions/index.md)).
 - **Linux** `.deb`/`.rpm` 은 `cargo-deb` / `cargo-generate-rpm`, `.AppImage` 는 `linuxdeploy`(ELF 의존 라이브러리를 번들 + rpath `$ORIGIN`. glibc 등 linuxdeploy가 제외하는 시스템 라이브러리는 번들하지 않아 실행하는 시스템의 glibc 2.39 이상이 필요하다). 패키지 메타데이터는 `Cargo.toml` 의 `[package.metadata.deb]` / `[package.metadata.generate-rpm]`. rpm 의 자동 Requires 는 `scripts/build-linux.sh` 가 `cargo generate-rpm --auto-req find-requires` 로 정한다. 빌드 머신의 `/usr/lib/rpm/find-requires`(rpm 의 rpmdeps)가 payload ELF 의 직접 의존만 soname capability(`libgtk-3.so.0()(64bit)` 같은 형식)와 심볼 버전 요구로 낸다. soname capability 는 배포판마다 패키지 이름이 달라도 맞는다. 인자를 빼면 cargo-generate-rpm 은 find-requires 가 없는 머신에서 ldd 로 전이 의존까지 넣는 방식으로 바뀌어, 빌드 머신 배포판의 라이브러리 버전(ICU 등)에 묶인다. 이 방식에는 대체 경로가 없으므로 find-requires 가 없는 머신에서는 빌드가 멈춘다.
 - **Windows** MSI 는 `cargo-wix` + `wix/main.wxs`. **UpgradeCode GUID 는 절대 변경 금지** — 바뀌면 새 제품으로 인식되어 구버전과 공존.
 - CI: `.github/workflows/release.yml` (self-hosted runner, Linux x64 라벨·Windows. Linux arm64 는 GitHub 호스트 러너 `ubuntu-24.04-arm`). `workflow_dispatch` 로 태그 없는 수동 검증 빌드 가능.
 
-현재 머신에 바로 설치하려면 `just install` — 본체를 dist 빌드하고 잠금 파일의 공식 플러그인을 받아 현재 OS 에 설치한다 (자동 감지). macOS 는 `scripts/install-macos.sh` 가 `build-macos-dmg.sh` 를 `NO_DMG=1` 로 재사용해 `dist/Tasty.app` 만 조립한 뒤 `/Applications/Tasty.app` 을 덮어쓴다. 번들 플러그인은 앱 실행 시 `~/.tasty/plugins` 로 동기화된다(설치본 버전이 더 높으면 건너뛴다). (Linux/Windows 자동 설치는 미구현 — `just dist-linux`/`dist-windows` 산출물로 수동 설치.)
+현재 머신에 바로 설치하려면 `just install` — 본체를 dist 빌드하고 잠금 파일의 공식 플러그인을 받아 현재 OS 에 설치한다 (자동 감지). macOS 는 `scripts/install-macos.sh` 가 `build-macos-dmg.sh` 를 `NO_DMG=1` 로 재사용해 `dist/Tasty.app` 만 조립한 뒤 `/Applications/Tasty.app` 을 덮어쓴다. 번들 플러그인은 앱 실행 시 자동으로 설치되거나 교체되지 않는다. 첫 실행 설정은 아직 없는 플러그인만 설치하고 이미 있는 플러그인은 건너뛴다. 설치된 플러그인의 업데이트는 플러그인 창이나 `tasty plugin upgrade-builtins` 로 하며, 이 둘로도 없는 플러그인을 설치할 수 있다. 어느 경로든 OS 승인을 받는다. (Linux/Windows 자동 설치는 미구현 — `just dist-linux`/`dist-windows` 산출물로 수동 설치.)
 
 `just install` 은 개발용 명령이 아니라 설치용이므로 빌드 대상 크레이트에서 cap 이 적용되는 rustc lint 를 무시한다. `install-macos.sh` 가 `--cap-lints=allow` 를 `RUSTFLAGS` 끝에 붙여(호출자가 준 값은 앞에 보존) workspace 의 deny lint 가 대상 크레이트 빌드를 멈추지 않는다. cargo 는 `CARGO_ENCODED_RUSTFLAGS` 가 설정돼 있으면(빈 값이어도) `RUSTFLAGS` 를 무시하므로, 그때는 `CARGO_ENCODED_RUSTFLAGS` 에 붙인다. 기존 값이 있으면 그 끝에 구분자 `\x1f` 와 함께 붙이고, 빈 값이면 구분자 없이 `--cap-lints=allow` 만 넘긴다. 어느 쪽이든 config 파일(저장소 `.cargo/config.toml` 과 사용자 `~/.cargo/config.toml`)의 `target.<triple>.rustflags` 와 `build.rustflags` 를 가린다. 저장소 config 에는 macOS target 용 값이 없다. 범위 밖인 것도 있다. `build-macos-dmg.sh` 는 `--target` 을 주고 빌드하므로 host 산출물인 build script(`build.rs`)에는 cap 이 적용되지 않는다. workspace lint 를 상속하는 `build.rs` 에 deny lint 위반이 있으면 `just install` 도 멈추고, 그 경고도 출력된다. 호출자 플래그에 `--force-warn` 으로 지정한 lint 는 cap 을 받지 않아 그대로 경고한다. cargo 자체 경고(future-incompat 보고 등)도 그대로 출력된다. `just dist`·`build-macos-dmg.sh` 직접 호출·CI 는 lint 를 그대로 적용한다.
 
@@ -414,7 +424,7 @@ cargo build --profile dist        # 워크스페이스 컴파일
 ./scripts/build-macos-dmg.sh      # .app 번들 + .dmg
 ```
 
-산출물: `dist/Tasty.app/...`(`CFBundleVersion` = Cargo version) · `dist/Tasty-{version}-macos-arm64.dmg`. `build-macos-dmg.sh` 마지막에 자동 sanity check(`tasty --version` / Mach-O / `CFBundleVersion` 일치 / DMG 존재) — 실패 시 빌드 fail. 고지 세트는 `Contents/Resources/` 에 codesign **전에** 스테이징되고(`scripts/lib/notice-set.sh`), `.app` · DMG 스테이징 트리 · 만든 DMG 를 읽기 전용으로 붙인 트리 세 곳에서 저장소 사본과 바이트 대조한다. 이 확인 코드는 구현돼 있지만 macOS 빌더에서 돈 적은 아직 없다(미측정). DMG 다음에 헤드리스 `tasty-headless-{version}-macos-arm64.tar.gz` 를 만든다(`NO_DMG=1` 이면 생략, [헤드리스 산출물](release.md#헤드리스-산출물)). 이 단계도 macOS 빌더에서 돈 적이 없다(미측정). `dist` 는 `release` 를 상속해 `strip = "debuginfo"` 이므로 디버그 정보는 없고 함수 이름 표는 남는다. `nm` 에 tasty 함수 심볼이 보여야 한다.
+산출물: `dist/Tasty.app/...`(`CFBundleVersion` = Cargo version) · `dist/Tasty-{version}-macos-arm64.dmg`. `build-macos-dmg.sh` 마지막에 자동 sanity check(`tasty --version` / Mach-O / `CFBundleVersion` 일치 / DMG 존재) — 실패 시 빌드 fail. 고지 세트는 `Contents/Resources/` 에 codesign **전에** 스테이징되고(`scripts/lib/notice-set.sh`), `.app` · DMG 스테이징 트리 · 만든 DMG 를 읽기 전용으로 붙인 트리 세 곳에서 저장소 사본과 바이트 대조한다. 릴리스의 `build-macos` 잡이 이 대조를 실행한다. DMG 다음에 헤드리스 `tasty-headless-{version}-macos-arm64.tar.gz` 를 만든다(`NO_DMG=1` 이면 생략, [헤드리스 산출물](release.md#헤드리스-산출물)). 이 파일도 같은 잡이 만들고 검사한다. `dist` 는 `release` 를 상속해 `strip = "debuginfo"` 이므로 디버그 정보는 없고 함수 이름 표는 남는다. `nm` 에 tasty 함수 심볼이 보여야 한다.
 
 **서명은 ad-hoc, 공증은 범위 밖** — `build-macos-dmg.sh` 가 `codesign --sign -` 로 ad-hoc 서명한다(Apple Silicon 의 "손상됨" 하드 블록 완화). 인증서 서명이 아니라 Gatekeeper 는 여전히 rejected 이므로(`spctl -a` 로 확인) 사용자는 Finder 우클릭→열기로 우회. 번들 plugin 은 `Contents/Resources/plugins/` 에 staging 해야 서명이 통과한다 — `Contents/MacOS/` 하위면 codesign 이 그 디렉터리를 nested bundle 로 파싱하려다 실패한다([build.md](#배포-패키징)). 산출물은 **Apple Silicon(arm64) 전용**이다 — dist 는 full LTO 라 타깃을 하나 더 얹으면 빌드 시간이 배로 늘고, Intel Mac 은 macOS 26 이 마지막 지원 릴리스라 배포 대상에서 뺐다. Intel 에서 쓰려면 `--target x86_64-apple-darwin` 으로 직접 빌드한다.
 

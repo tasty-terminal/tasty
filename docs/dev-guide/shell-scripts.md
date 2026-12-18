@@ -77,20 +77,20 @@ producer 가 SIGPIPE 로 죽어 141 을 남기고, `set -o pipefail` 이 그것�
 ### 실현 조건은 자리마다 다르다 — 일괄로 보지 않는다
 
 `pipefail` 이 켜져 있어야 SIGPIPE 의 141 이 파이프라인 rc 로 올라온다. 그 조건이 갈래마다
-다르고, 같은 갈래 안에서도 다르다(2026-09-05 실측).
+다르고, 같은 갈래 안에서도 다르다.
 
 | 자리 | `pipefail` | 증상 |
 |---|---|---|
-| `scripts/` 16 개 중 14 | `set -euo pipefail` | 대입·단독이면 종료, `if`/`\|\|` 면 조건이 뒤집힌다 |
-| `scripts/check-plugin-version-bump.sh` | `set -uo pipefail` (`-e` 없음) | rc 는 올라오지만 안 죽는다 — 읽는 자리에서만 드러난다 |
-| `scripts/plugin-bump-fixup.sh` (위 16 개 측정 뒤 추가) | `set -uo pipefail` (`-e` 없음) | 위와 같다 |
-| `scripts/dev-setup.sh` | `set -e` 만 | 미실현 |
+| `scripts/` 대부분 | `set -euo pipefail` 또는 `set -e -o pipefail` | 대입·단독이면 종료, `if`/`\|\|` 면 조건이 뒤집힌다 |
+| `scripts/check-plugin-version-bump.sh` · `plugin-bump-fixup.sh` · `release-fork-check.sh` · `release-reuse-packages.sh` | `set -uo pipefail` (`-e` 없음) | rc 는 올라오지만 안 죽는다 — 읽는 자리에서만 드러난다 |
+| `scripts/dev-setup.sh` · `what-sees-this-change.sh` | 없음(`set -e` 만 · `set -u` 만) | 미실현 |
 | `.githooks/pre-commit` · `pre-merge-commit` | `set -e` 만 | 지금은 미실현 — 한 줄 추가로 되살아난다 |
 | `.githooks/pre-push` | `set -e -o pipefail` | rc 가 올라온다 — `if`/`\|\|` 면 조건이 뒤집힌다 |
 | `Justfile` 레시피 | 레시피마다 `#!/bin/bash` + `set -euo pipefail` | **성립한다.** 대입이라 종료 |
-| 워크플로 `run:` | GitHub 기본 셸이 `bash -e {0}` 라 없음 | 미실현 — `shell: bash` 한 줄이면 켜진다 |
+| 워크플로 `run:` (`shell:` 없음) | GitHub 기본 셸이 `bash -e {0}` 라 없음 | 미실현 — `shell: bash` 한 줄이면 켜진다 |
+| 워크플로 `run:` (`shell: bash`) | GitHub 가 `bash --noprofile --norc -eo pipefail {0}` 로 돌린다 | **성립한다.** 대입이면 종료, `if`/`\|\|` 면 조건이 뒤집힌다 |
 
-**그래서 판정에는 `pipefail` 을 안 넣는다.** 켜는 것이 언제나 한 줄이고, 그 한 줄이
+**그래서 조기 종료 판정에는 `pipefail` 을 안 넣는다.** 켜는 것이 언제나 한 줄이고, 그 한 줄이
 조용히 위반을 되살린다. 미실현인 자리도 같이 고치는 이유도 같다 — 한 파일 안에 두
 형태가 공존하면 다음 사람이 "이 형태는 괜찮다" 로 읽는다.
 
@@ -100,8 +100,10 @@ producer 가 SIGPIPE 로 죽어 141 을 남기고, `set -o pipefail` 이 그것�
   파일에도 없다. 실제로 그 형태로 피해가 났다 — 변이 스크립트가 되돌리기 단계 전에
   SIGPIPE 로 죽어 작업 트리에 변이 코드가 남았고, 이때 `pipefail` 은 무관하다(producer 가
   죽는 것 자체가 피해다). **자동 검사 없음** — 이 축은 절차로만 지킨다.
-- **`pipefail` 이 켜져 있는가.** 실현 조건이지만 판정에 넣지 않는다. 켜는 것은 언제든
-  일어나는 한 줄짜리 변경이고, 그때 위반이 조용히 되살아난다.
+- **조기 종료 위반에서 `pipefail` 이 켜져 있는가.** 실현 조건이지만 판정에 넣지 않는다. 켜는 것은
+  언제든 일어나는 한 줄짜리 변경이고, 그때 위반이 조용히 되살아난다. 같은 파일의 별도 시험은
+  `if`·`elif`·`while`·`until` 로 시작하는 파이프가 있는 스크립트에 `pipefail` 이 적혀 있는지만 본다.
+  Justfile 과 워크플로는 그 시험의 대상이 아니다.
 - **`sed`/`awk` 의 조기 종료.** `q` · `exit` 라는 낱말로 보는 근사다.
 - **`set -e` 아래에서 죽은 진단 분기.** `v=$(pipeline)` 뒤에 `[ -z "$v" ]` 로 진단을
   달아 둔 형태는, 그 pipeline 이 실패할 수 있으면 대입 자리에서 먼저 죽어 진단이 **영영

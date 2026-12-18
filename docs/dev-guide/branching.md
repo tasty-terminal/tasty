@@ -20,7 +20,7 @@
 
 - 작업 브랜치는 `develop`에서 갈라 `develop` 위로 rebase한다. 반영은 `git merge --ff-only <작업-브랜치>`로 한다. 작업 브랜치를 merge 커밋으로 합치지 않는다.
 - 외부 기여 PR의 base는 `develop`이다.
-- 플러그인 patch 증가는 `develop`에 반영하는 커밋에 들어간다. 병렬 작업 트리에서 병합 단계가 붙이는 방법은 [lane 작업 트리의 플러그인 버전 증가](git-hooks.md#lane-작업-트리의-플러그인-버전-증가)에 있다.
+- 플러그인 patch 증가는 `develop`에 반영하는 커밋에 들어간다. 여러 작업 브랜치를 병렬로 진행할 때 병합하면서 붙이는 방법은 [작업 브랜치의 플러그인 버전 증가](git-hooks.md#작업-브랜치의-플러그인-버전-증가)에 있다.
 
 ## release 승격
 
@@ -66,7 +66,7 @@
 
 ## CI
 
-`develop`·`release`·`main` push와 이 세 브랜치를 base로 한 PR에서 같은 검사가 돈다. 예외로 `release` push는 패키징 빌드(`build-check.yml`의 Build Check 세 잡)도 시작한다([CI 가이드](ci-gates.md#사람이-실행하는-검사)의 dist 빌드 행, [릴리스 단계](release.md#릴리스-단계)). 같은 커밋을 `develop`에서 `release`, `main`으로 fast-forward하면 그 커밋의 검사가 브랜치마다 한 번씩 다시 돈다. 실행 그룹은 ref마다 나뉘므로 한 브랜치의 push가 다른 브랜치의 실행을 취소하지 않는다. 트리거별 검사 목록은 [CI 가이드](ci-gates.md)에 있다.
+`develop`·`release`·`main` push와 이 세 브랜치를 base로 한 PR에서 같은 검사가 돈다. 예외로 `test.yml`의 `semver-guards`는 PR에서는 돌지 않고 push와 수동 실행에서만 돈다. `release` push는 패키징 빌드(`build-check.yml`의 Build Check 세 잡)도 시작한다([CI 가이드](ci-gates.md#사람이-실행하는-검사)의 dist 빌드 행, [릴리스 단계](release.md#릴리스-단계)). 같은 커밋을 `develop`에서 `release`, `main`으로 fast-forward하면 그 커밋의 검사가 브랜치마다 한 번씩 다시 돈다. 실행 그룹은 ref마다 나뉘므로 한 브랜치의 push가 다른 브랜치의 실행을 취소하지 않는다. 트리거별 검사 목록은 [CI 가이드](ci-gates.md)에 있다.
 
 ## tasty-page와의 관계
 
