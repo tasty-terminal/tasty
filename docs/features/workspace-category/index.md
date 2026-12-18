@@ -13,7 +13,7 @@
 ## 내부 동작 (headless-valid)
 
 - **데이터**: 각 `Workspace` 는 소속 카테고리 id(`category`)를 갖는다. `CoreState.categories: Vec<WorkspaceCategory>` 가 카테고리 목록이며 **Vec 순서 = 사이드바 섹션 순서**.
-- **`normal` 예약**: id `0`, 이름 `normal`, **`categories[0]` 위치 고정**. rename/delete 불가, 생성 시 이름으로 사용 불가(대소문자 무시). 미지정 워크스페이스의 기본 소속. `ensure_normal_category` 가 생성/복원 직후 이 불변식(0번 고정 + ID 발급 하한 + 없는 카테고리 소속 정리)을 보장한다.
+- **`normal` 예약**: id `0`, 이름 `normal`, **`categories[0]` 위치 고정**. rename/delete 불가, 생성 시 이름으로 사용 불가(대소문자 무시). 미지정 워크스페이스의 기본 소속. engine 을 열 때 구조에 id `0`이 없으면 만들고(`StructuralCommand::OpenEngine`), 카테고리 명령은 id `0`의 이름 변경·삭제·이동과 0번 자리로의 이동을 거절한다(`crates/tasty-core/src/command/metadata.rs`).
 - **이름 규칙**: trim 후 빈 이름 거부, `normal`(대소문자 무시) 예약어 거부, 기존 이름과 대소문자 무시 중복 거부.
 - **삭제**: 카테고리를 지우면 그 안의 워크스페이스는 **순서를 보존하며** `normal` 로 귀속한다. 워크스페이스의 전역 인덱스는 불변이므로 사용자 active 는 영향받지 않는다([포커스 정책](../../design/policies/focus.md)).
 - **reorder**: `categories` Vec 순서 변경. **from/to == 0 거부**(normal 0번 고정).
@@ -29,12 +29,12 @@
   워크스페이스 오버레이와 **modifier-exclusive** — 서로 다른 조합이라 동시에 그려지지 않는다(같은 조합을 갖는 상태는 설정 충돌 차단으로 저장 불가).
   기본값 `ctrl+shift` 는 macOS 스크린샷 예약(`⌘⇧3/4/5`)과 겹치지 않는다.
   번호는 카테고리 순서대로 reserved `normal`("Workspaces")=1, 1–9 then 0(10th), 11번째+ 는 키캡 없음(작동 안 할 숫자는 칠하지 않음).
-  전환 시 (1) 대상이 접혀 있으면 `UiIntent::SetCategoryCollapsed`(`collapsed: false`)로 **자동 확장**하고 슬롯 파일에 영속, (2) 그 카테고리의 **last-active** 워크스페이스로 이동(방문 이력 없으면 첫 워크스페이스).
+  전환 시 (1) 대상이 접혀 있으면 `UiIntent::SetCategoryCollapsed`(`collapsed: false`)로 **자동 확장**하고 그 상태를 저장, (2) 그 카테고리의 **last-active** 워크스페이스로 이동(방문 이력 없으면 첫 워크스페이스).
   last-active 는 `MainViewState.category_last_active: HashMap<WorkspaceCategoryId, WorkspaceId>` 에 `switch_workspace` 마다 기록된다.
   슬롯 키는 `KeybindingSettings.category_switch_slot_keys`(기본 `["1".."9","0"]`).
   오버레이 modifier 는 egui raw_input(사용자 키)만 보므로 IPC/CLI 로는 유발 불가(사용자 조작 재현은 release 에 없다).
   전 기능은 folders 토글 on 게이트.
-- **영속**: 슬롯 파일(`~/.tasty/layouts/NN.json`)에 `categories`(이름·접힘 상태) + 각 워크스페이스의 `category` 가 저장된다. 둘 다 `#[serde(default)]` — 구버전 스냅샷은 카테고리 없이 로드되어 `normal` 단일로 무손실 마이그레이션된다.
+- **영속**: 카테고리 이름·순서와 각 워크스페이스의 소속은 구조 journal 에, 접힘 상태는 창의 View 기록(`collapsed_categories`)에 저장된다([layout-persistence](../layout-persistence/index.md)). 이관하는 legacy 슬롯 파일에 카테고리가 없으면 모든 워크스페이스를 `normal` 로 읽는다.
 - **토글 마이그레이션**: `workspace_categories_enabled` on→off 시 normal 외 모든 카테고리를 제거하고 워크스페이스를 normal 로 귀속한다(전역 인덱스·active 불변).
 
 ## 인터페이스
@@ -84,13 +84,13 @@ workspace의 카테고리를 이어받는다. parked 상태나 workspace가 없�
 - Given 카테고리 A 에 워크스페이스 존재 When `workspace_category.delete A` Then 워크스페이스는 normal 로 이동, active 전역 인덱스 불변.
 - Given `workspace_category.move {from_index:0}` 또는 `{to_index:0}` Then 거부(normal 0번 고정).
 - Given 토글 on Then 사이드바가 카테고리 섹션(chevron 헤더 + 소속 행)으로 그룹 렌더, 토글 off 면 평면 렌더(회귀 없음).
-- Given 카테고리 헤더 클릭 When 접힘 토글 Then 접힘 상태가 슬롯 파일에 영속.
+- Given 카테고리 헤더 클릭 When 접힘 토글 Then 접힘 상태가 저장되어 복원 뒤에도 유지된다.
 - Given `toggle_categories_collapsed` 바인딩 When 하나라도 펼쳐진 상태에서 누름 Then 전부 접힘, 다시 누르면 전부 펴짐(normal 포함). 카테고리 토글 off 면 no-op(키 흐름).
 - Given 워크스페이스를 다른 카테고리 섹션으로 드래그 Then 소속이 그 카테고리로 변경(전역 인덱스 불변).
 - Given 카테고리 생성/이름변경 다이얼로그 When 빈/normal/중복 입력 Then 인라인 danger 에러 + 확인 비활성.
 - Given 카테고리 삭제 When destructive confirm 확인 Then 카테고리 제거 + 워크스페이스 normal 귀속.
 - Given 토글 on When 카테고리 조합(기본 Ctrl+Shift) 홀드 Then 카테고리 헤더에 숫자 키캡, 워크스페이스 행은 status dot 유지(modifier-exclusive). 토글 off 면 키캡·역할 없음.
-- Given 카테고리 조합+숫자 When 대상 카테고리가 접힘 Then 자동 확장(슬롯 파일 영속) 후 그 카테고리 last-active 워크스페이스로 전환, 방문 이력 없으면 첫 워크스페이스.
+- Given 카테고리 조합+숫자 When 대상 카테고리가 접힘 Then 자동 확장(상태 저장) 후 그 카테고리 last-active 워크스페이스로 전환, 방문 이력 없으면 첫 워크스페이스.
 - Given folders on When modifier-hint 패널에서 카테고리 조합 홀드 Then "카테고리 전환" 역할 행(폴더 글리프) 노출, off 면 없음.
 - Given `workspace_switch_crosses_category` off(기본) Then 워크스페이스 next/prev 는 카테고리 로컬 wrap 유지(회귀 없음).
 - Given `workspace_switch_crosses_category` on Then 카테고리 마지막 워크스페이스에서 next → 다음 카테고리 첫 워크스페이스, 첫 워크스페이스에서 prev → 이전 카테고리 마지막 워크스페이스로 이동하며 카테고리 목록도 wrap.

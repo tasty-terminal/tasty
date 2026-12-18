@@ -107,7 +107,7 @@ pub struct SolvedStack { pub spans: Vec<StackSpan>, pub content: LogicalPx, pub 
 - `reopen_area`는 `work_area`를 상태바 높이 0으로 불러, 상태바 줄까지 포함한 작업 영역을 egui
   좌표로 낸다. 숨긴 사이드바를 다시 여는 탭이 이 영역에서 사이드바가 있던 변에 선다.
 - 첫 터미널은 `initial_terminal_area`에서 격자를 잰다. 부팅과 첫 프레임 모두 `window_work_area`에서 타이틀바·Bay·상태바를 빼고, 터미널은 탭 줄 아래에서 시작한다.
-  뺀다. GPU 경로와 GPU가 아직 없는 경로(`BootFont::grid`)가 이 사각형의 폭과 높이를 함께 쓰므로 두 경로의 첫
+  GPU 경로와 GPU가 아직 없는 경로(`BootFont::grid`)가 이 사각형의 폭과 높이를 함께 쓰므로 두 경로의 첫
   격자가 같은 바 배치를 반영한다.
 - 메인 창의 최소 크기는 `MIN_WINDOW_SIZE`(640×480 논리 px)이고 첫 창과 새 창이 같은 상수를 쓴다. 좌·우에 wide
   사이드바를 함께 두고 상·하 바를 가장 큰 UI 배율의 두께로 더해도 가운데가 남는 크기다.

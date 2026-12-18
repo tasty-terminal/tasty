@@ -21,9 +21,11 @@
 - **AddTab** — 우측 `+` → 새 탭. `+` 우클릭은 **OpenNewTabButtonContextMenu**(프리셋으로 탭/페인 생성).
 - 스트립 오른쪽 끝의 두 칸은 버튼 없이 비워 둔다. 누름은 탭 없는 빈 영역과 같다(좌클릭 **FocusPane**, 우클릭 **OpenPaneContextMenu**).
 - **ScrollLeft / ScrollRight** — 탭이 넘치면 좌우 스크롤 화살표(가로 스크롤 `scroll_offset`).
+- **AutoScrollToActiveTab** — 활성 탭이 뷰포트 밖으로 밀려나면 보이게 스크롤을 보정한다([work-area](../work-area/index.md#pane--상위-레이아웃-탭-무관)).
 - **FocusPane** — 탭이 없는 빈 영역 primary click → 탭 전환 없이 그 Pane 으로 focus 만 이동.
 - **DragStart / DragUpdate / DragEnd** — 탭 드래그로 순서 변경(`TabDragState`, drop 위치는 `compute_drop_index`). UI 전용 상태(영속 안 함).
 - **OpenContextMenu** / **OpenPaneContextMenu** — 탭 우클릭 / Pane 우클릭 컨텍스트 메뉴.
+- **ShowHtmlScriptBanner** — html 스크립트 표지의 lock 클릭 → 그 surface 의 스크립트 안내 배너를 다시 보인다([HTML Viewer](../../surfaces/html/index.md)).
 
 ### 클릭 → Pane focus 이동
 

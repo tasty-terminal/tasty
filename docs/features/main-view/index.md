@@ -14,7 +14,7 @@ tasty 의 주 윈도우. 워크스페이스를 호스팅하고 사이드바·탭
 
 ### 무엇을 호스팅하나
 
-`MainView` 는 UI 상태(`MainViewState`)를 보유하고, 창에 연결된 도메인 트리(`CoreState` — Workspace › Pane › Tab › Surface)를 표시한다. `CoreState` 는 App 이 소유하며 창 ID 로 찾아 MainView 에 넘긴다. 한 MainView 가 **여러 Workspace** 를 갖고 사이드바에서 전환한다 (계층·두 레벨 레이아웃은 [hierarchy](../../concepts/hierarchy.md)).
+`MainView` 는 UI 상태(`MainViewState`)를 보유하고, 창에 연결된 도메인 트리(`CoreState` — Workspace › Pane › Tab › Surface)를 표시한다. `CoreState` 는 App 이 소유하며 창 ID 로 찾아 MainView 에 넘긴다. 메인 창은 **여러 Workspace** 를 갖고 사이드바에서 전환하며, 디스플레이 윈도우는 같은 MainView 로 Workspace 하나만 보여 주고 사이드바와 상·하 바가 없다([창 역할](../../architecture/multi-window.md#창-역할)) (계층·두 레벨 레이아웃은 [hierarchy](../../concepts/hierarchy.md)).
 
 ### 모듈 경계와 실행 스레드
 
@@ -88,7 +88,7 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 ## 구현
 
 - struct: `src/view/main.rs` `MainView` (`ViewBase` + `MainViewState` + 입력 상태). 연결된 `CoreState` 는 `src/app/engine_registry.rs` 의 `EngineRegistry` 가 소유한다.
-- 렌더: `src/view/main/redraw.rs` (`handle_redraw` 경로. `View::render` 는 trait 호환용 빈 구현).
+- 렌더: `src/app/view_frame.rs` `App::redraw_main_window` 가 `src/view/main/redraw.rs` 의 `prepare_redraw` · `prepare_render_inputs` · `finish_redraw` 를 순서대로 부른다(`View::render` 는 trait 호환용 빈 구현).
 - 멀티 윈도우 생성: `src/app/window_lifecycle.rs` `create_new_window` → `views.insert`.
 - 다시 실행 요청 처리: `src/app/external_activation.rs`(실행 중 쪽), `src/boot/single_instance/`(두 번째 프로세스·인스턴스 파일·D-Bus).
 - 사이드바/크롬: `src/adapters/ui/sidebar/`(래퍼), `src/adapters/ui/bars.rs`(상단바·하단바 래퍼), `crates/tasty-sidebar/`(뷰와 위젯).
@@ -122,7 +122,7 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 
 - **타이틀바** (최상단, OS별 CSD) → [`features/window-chrome/`](../window-chrome/index.md)
 - **상단바** (타이틀바 아래, 켰을 때만) → [`features/top-bottom-bars/`](../top-bottom-bars/index.md)
-- **사이드바** (좌측 또는 우측) → [`features/sidebar/`](../sidebar/index.md). 세로 길이는 모서리 소유를 따른다: 사이드바가 모서리를 가지면(기본) 타이틀바 아래부터 창 아래 끝까지이고, 상·하 바가 모서리를 가지면 그 바 사이다.
+- **사이드바** (좌측·우측, 켠 변마다) → [`features/sidebar/`](../sidebar/index.md). 세로 길이는 모서리 소유를 따른다: 사이드바가 모서리를 가지면(기본) 타이틀바 아래부터 창 아래 끝까지이고, 상·하 바가 모서리를 가지면 그 바 사이다.
 - **작업 영역** (중앙) — Workspace/Pane/Tab/Surface 도메인 + 두 레벨 레이아웃 → [`features/work-area/`](../work-area/index.md). 탭 스트립 시각은 [`features/workspace-tabs/`](../workspace-tabs/index.md).
 - **상태바** (작업 영역 하단. 하단바가 있으면 그 바로 위) → [`features/workspace-status-bar/`](../workspace-status-bar/index.md)
 - **하단바** (창 맨 아래, 켰을 때만) → [`features/top-bottom-bars/`](../top-bottom-bars/index.md)
