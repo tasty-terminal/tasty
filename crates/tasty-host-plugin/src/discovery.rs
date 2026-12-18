@@ -23,7 +23,7 @@ pub struct Discovered {
     /// 설치 목록(`PluginManager::packages`)은 lifecycle이 이 값으로 갱신한다.
     pub trusted: Vec<PluginPackage>,
     /// trust gate 에서 거부된 plugin(서명 미신뢰 / 검증 실패). UI 의 "확인 필요"
-    /// 목록과 사이드바 경고 배지가 소비한다. 개발 빌드도 일치하지 않는 증명은 거절한다.
+    /// 목록과 사이드바 경고 배지가 소비한다. 개발 빌드도 일치하지 않는 매니페스트 서명은 거절한다.
     pub rejected: Vec<RejectedPlugin>,
     /// 공식 목록에 없는 `com.tasty.*` 폴더. 모든 빌드에서 등록하지 않는다.
     pub reserved: Vec<ReservedIdBlocked>,
@@ -62,6 +62,14 @@ pub fn discover_all() -> Discovered {
     dedup_packages_by_id(&mut found.trusted);
     found.reserved.sort_by(|a, b| a.dir.cmp(&b.dir));
     found
+}
+
+/// Recheck only the failed installation. A concurrent replacement may already
+/// have restored it, or the folder may now describe a different plugin.
+pub(crate) fn rejection_at_launch(pkg: &PluginPackage) -> Option<RejectedPlugin> {
+    let mut found = Discovered::default();
+    classify_discovery_entry(pkg.dir.clone(), &mut found);
+    found.rejected.into_iter().find(|r| r.id == pkg.manifest.id)
 }
 
 /// 한 디렉토리 항목을 검사해 id 이름 공간과 trust gate 판정에 따라 분류한다.
@@ -170,7 +178,7 @@ enum TrustOutcome {
 }
 
 /// [`crate::trust_verdict::judge`] 로 이 디렉토리 plugin 을 자동 로드해도 되는지 정한다.
-/// debug 빌드에서는 서명 없이 개발할 수 있지만 위조·손상된 증명은 거절한다.
+/// debug 빌드에서는 서명 없이 개발할 수 있지만 위조·손상된 매니페스트 서명은 거절한다.
 /// 설치·등록 경로는 debug 에서도 같은 판정을 쓴다.
 ///
 /// release 빌드:
@@ -208,7 +216,7 @@ fn trust_outcome(
                 RejectionReason::ApprovalRequired(reason),
                 None,
                 Some(reason.to_string()),
-                (!dir.join("tasty-artifact.json").is_file()).then_some("uncertified"),
+                Some("uncertified"),
             ),
         };
     }

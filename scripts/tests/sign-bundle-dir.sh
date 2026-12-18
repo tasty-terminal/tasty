@@ -120,16 +120,6 @@ rc=0
 bash "$sign" --key "$key" --dir "$stage" --manifest "$stage/com.example.a/tasty-plugin.toml" > "$work/out5" 2>&1 || rc=$?
 expect 2 "$rc" "--dir 와 --manifest 동시 지정"
 
-# 증명 파일이 있는 폴더의 파일 집합은 바꾸지 않는다. 증명 검증은 fetch가 맡는다.
-printf '%s' '{}' > "$stage/com.example.a/tasty-artifact.json"
-rc=0
-bash "$sign" --key "$key" --dir "$stage" > "$work/proof" 2>&1 || rc=$?
-expect 0 "$rc" "기존 증명 보존"
-if [ -e "$stage/com.example.a/tasty-plugin.toml.sig" ] || [ ! -s "$stage/com.example.b/tasty-plugin.toml.sig" ]; then
-    echo "FAIL 증명 있는 폴더만 서명을 생략해야 한다" >&2
-    failures=$((failures + 1))
-fi
-
 if [ "$failures" -ne 0 ]; then
     echo "$failures 건 실패" >&2
     exit 1

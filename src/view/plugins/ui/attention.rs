@@ -480,9 +480,7 @@ fn draw_reason_detail(ui: &mut egui::Ui, th: &theme::Theme, entry: &AttentionEnt
         }
         AttentionKind::ApprovalRequired(_) => {
             if entry.unverified.is_some() {
-                ui.label(t("setup.plugin_uncertified_note"));
-            } else {
-                ui.label(t("setup.plugin_certified"));
+                ui.label(t("plugins.artifact_uncertified"));
             }
         }
         AttentionKind::HealthError => {

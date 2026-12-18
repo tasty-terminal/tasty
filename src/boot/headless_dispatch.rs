@@ -177,7 +177,10 @@ fn dispatch_command(
     );
     crate::intent::headless::drain_pending_host_events(&app.services, engine);
     match handled {
-        crate::ipc::handler::Handled::Now(response) => send_response(&cmd.response_tx, response),
+        crate::ipc::handler::Handled::Now(mut response) => {
+            explain_plugin_approval(&cmd.request.method, &mut response);
+            send_response(&cmd.response_tx, response);
+        }
         crate::ipc::handler::Handled::Later(deferred) => app.services.defer_reply(
             deferred,
             crate::ipc::handler::ReplyTo::Ipc(cmd.response_tx.clone()),
@@ -188,6 +191,24 @@ fn dispatch_command(
         }
     }
     std::ops::ControlFlow::Continue(())
+}
+
+/// Keep the dispatch result and code. Only the invoking terminal can authorize
+/// these operations in a release headless build.
+fn explain_plugin_approval(method: &str, response: &mut crate::ipc::protocol::JsonRpcResponse) {
+    let Some(error) = response.error.as_mut().filter(|e| e.code == -32017) else {
+        return;
+    };
+    let command = match method {
+        "plugin.install" => "tasty plugin install",
+        "plugin.upgrade_builtins" => "tasty plugin upgrade-builtins",
+        "plugin.remove" => "tasty plugin remove",
+        _ => return,
+    };
+    error.message.push(' ');
+    error
+        .message
+        .push_str(&tasty_i18n::t_fmt("plugin_auth.headless_cli", command));
 }
 
 fn park(
@@ -679,6 +700,35 @@ mod app_layer_reply_tests {
             app.services.expect_no_parked_reply();
             let answered = answer(&app, &rx);
             assert!(answered.error.is_none(), "{method}: {answered:?}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod approval_hint_tests {
+    use super::explain_plugin_approval;
+    use crate::ipc::protocol::JsonRpcResponse;
+    use serde_json::json;
+
+    #[test]
+    fn only_unrouted_plugin_file_changes_get_the_terminal_hint() {
+        for (method, command) in [
+            ("plugin.install", "tasty plugin install"),
+            ("plugin.remove", "tasty plugin remove"),
+            ("plugin.upgrade_builtins", "tasty plugin upgrade-builtins"),
+        ] {
+            let mut reply = JsonRpcResponse::unrouted_for_external_caller(json!(7), method);
+            explain_plugin_approval(method, &mut reply);
+            assert_eq!(reply.id, json!(7));
+            let error = reply.error.unwrap();
+            assert_eq!(error.code, -32017);
+            assert!(error.message.contains(command), "{}", error.message);
+            assert!(error.message.contains(method));
+        }
+        for (method, code) in [("plugin.list", -32017), ("plugin.install", -32602)] {
+            let mut reply = JsonRpcResponse::error(json!(1), code, "unchanged");
+            explain_plugin_approval(method, &mut reply);
+            assert_eq!(reply.error.unwrap().message, "unchanged");
         }
     }
 }

@@ -280,8 +280,6 @@ impl PluginProcess {
                 .ok_or_else(|| anyhow::anyhow!("plugin directory unavailable"))?;
             Some(crate::install_approval::file_lock(home, false)?)
         };
-        crate::package_files::certificate::verify(&package.dir)
-            .map_err(|error| anyhow::anyhow!("plugin artifact mismatch: {error:#}"))?;
         crate::install_approval::record::require_current(&package.dir, &package.manifest.id)?;
         let approval_revision = if let Some(home) = package
             .dir

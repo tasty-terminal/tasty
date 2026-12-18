@@ -37,7 +37,7 @@ fn read_setup_install(home: &std::path::Path, id: &str) -> anyhow::Result<Instal
     let _guard = install_approval::file_lock(home, false)?;
     let dir = home.join("plugins").join(id);
     anyhow::ensure!(
-        matches!(check(home, &dir, id), Status::Approved(_)),
+        matches!(check(home, &dir, id), Status::Approved),
         "setup installation requires review: {id}"
     );
     let manifest = Manifest::load_for_host(&dir)?;
@@ -275,18 +275,17 @@ impl InstallRequest {
         id: &str,
         authorize: impl FnOnce(install_approval::Request) -> install_approval::ApprovalReply,
     ) -> anyhow::Result<Approved> {
-        use tasty_host_plugin::package_files::certificate::Certification;
         let (review, refused) =
             Review::prepare(Operation::Install, Origin::Host, [source.to_owned()])?;
         if let Some(item) = refused.first() {
             anyhow::bail!("{}", item.reason);
         }
         let review = review.ok_or_else(|| anyhow::anyhow!("no package to approve"))?;
-        let cert = review
-            .certification(id)
-            .ok_or_else(|| anyhow::anyhow!("plugin identity changed during review"))?;
-        if *cert == Certification::Uncertified && matches!(self.choice, InstallChoice::VerifiedOnly)
-        {
+        anyhow::ensure!(
+            review.request().packages().contains_key(id),
+            "plugin identity changed during review"
+        );
+        if matches!(self.choice, InstallChoice::VerifiedOnly) {
             return Err(UnverifiedRefused {
                 plugin_id: id.into(),
                 cause: tasty_host_plugin::trust_verdict::UnverifiedCause::Uncertified,
@@ -687,7 +686,7 @@ command="unused"
         assert_eq!(fs::read(dest.join("unused")).unwrap(), b"restored");
         assert!(matches!(
             install_approval::record::check(home, &dest, id),
-            install_approval::record::Status::Approved(_)
+            install_approval::record::Status::Approved
         ));
     }
 
@@ -721,7 +720,7 @@ command="unused"
         approved.persist(home.path(), &req.source).unwrap();
         assert!(matches!(
             install_approval::record::check(home.path(), &req.source, id),
-            install_approval::record::Status::Approved(_)
+            install_approval::record::Status::Approved
         ));
     }
 
@@ -742,22 +741,20 @@ command="unused"
         assert_eq!(text, original);
     }
     #[test]
-    fn a_broken_proof_is_refused_even_if_the_user_accepts_unsigned_plugins() {
-        for sidecar in ["tasty-artifact.json", "tasty-plugin.toml.sig"] {
-            let home = tempfile::tempdir().unwrap();
-            let req = request(home.path(), InstallChoice::AllowUnverified);
-            std::fs::write(req.source.join(sidecar), b"invalid").unwrap();
-            let error = req.execute().err().expect("reject broken proof");
-            assert!(error.message.contains("signature mismatch"), "{error:?}");
-            assert!(error.details.get("unverified").is_none());
-            assert!(
-                !home
-                    .path()
-                    .join("plugins/com.example.worker-install")
-                    .exists()
-            );
-            assert!(!home.path().join("known-plugins.toml").exists());
-        }
+    fn a_broken_manifest_signature_is_refused_even_if_the_user_accepts_unsigned_plugins() {
+        let home = tempfile::tempdir().unwrap();
+        let req = request(home.path(), InstallChoice::AllowUnverified);
+        std::fs::write(req.source.join("tasty-plugin.toml.sig"), b"invalid").unwrap();
+        let error = req.execute().err().expect("reject broken signature");
+        assert!(error.message.contains("signature mismatch"), "{error:?}");
+        assert!(error.details.get("unverified").is_none());
+        assert!(
+            !home
+                .path()
+                .join("plugins/com.example.worker-install")
+                .exists()
+        );
+        assert!(!home.path().join("known-plugins.toml").exists());
     }
     #[test]
     fn refused_unverified_install_leaves_no_owned_directory_or_trust_approval() {

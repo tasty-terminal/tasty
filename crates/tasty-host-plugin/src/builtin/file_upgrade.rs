@@ -211,12 +211,10 @@ fn approve_writes(
         }
     }
     for (id, version) in review.request().packages() {
-        if let Some(cert) = review.certification(id) {
-            lines.push(tasty_i18n::t_args(
-                "cli.plugin.review_update",
-                &[id, version, cert.description()],
-            ));
-        }
+        lines.push(tasty_i18n::t_args(
+            "cli.plugin.review_update",
+            &[id, version],
+        ));
     }
     anyhow::ensure!(report(&lines), "{}", tasty_i18n::t("plugin_auth.canceled"));
     let reply = authorize(review.request().clone());
@@ -474,19 +472,6 @@ pub(super) fn verify_trust(
             id: spec.id.into(),
             action: BuiltinUpgradeAction::Failed { reason },
         });
-    }
-    use crate::package_files::certificate::{Certification, verify};
-    match verify(src) {
-        Ok(Certification::Certified(_)) => return Ok(()),
-        Ok(Certification::Uncertified) => {}
-        Err(error) => {
-            return Err(BuiltinUpgradeItem {
-                id: spec.id.into(),
-                action: BuiltinUpgradeAction::Failed {
-                    reason: format!("artifact mismatch: {error:#}"),
-                },
-            });
-        }
     }
     #[cfg(not(debug_assertions))]
     {

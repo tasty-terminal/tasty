@@ -51,6 +51,15 @@ const FIELDS: &[Field] = &[
         min_entries: 4,
     },
     Field {
+        name: "시스템 대화상자",
+        doc: Some(DocTable {
+            file: "docs/dev-guide/clippy-policy.md",
+            heading: "## 시스템 대화상자",
+        }),
+        mode: CoordMode::FullPath,
+        min_entries: 20,
+    },
+    Field {
         name: "경로",
         doc: Some(DocTable {
             file: "docs/concepts/path-resolution.md",
@@ -602,7 +611,7 @@ mod disallowed_mutations {
     #[test]
     fn the_real_manifest_has_every_field_marker_and_the_color_floor() {
         let names: Vec<&str> = FIELDS.iter().map(|field| field.name).collect();
-        assert_eq!(names, ["색", "경로", "시간"]);
+        assert_eq!(names, ["색", "시스템 대화상자", "경로", "시간"]);
         let sections = real_sections();
         assert!(sections.iter().all(|section| section.seen));
         assert!(

@@ -22,6 +22,11 @@ use tasty_ui_widgets::SetupAction;
 
 type JobResult = Result<(Bundle, Option<ExternalEffect>), String>;
 
+enum PluginJob {
+    Scan,
+    Install,
+}
+
 pub(crate) struct Screen {
     wizard: SetupWizard,
     /// 고를 수 있는 테마. 테마 폴더가 바뀌면 비우고 다음에 그릴 때 다시 만든다.
@@ -35,7 +40,7 @@ pub(crate) struct Screen {
     wait: Option<(CommitTicket, SettingsWait)>,
     error: Option<String>,
     bundle: Option<Bundle>,
-    loading: Option<Receiver<JobResult>>,
+    loading: Option<(PluginJob, Receiver<JobResult>)>,
     cli: Option<command_line::Plan>,
 }
 
@@ -109,6 +114,11 @@ impl Screen {
         let root = tasty_host_plugin::bundle_root();
         let bundle = if install { self.bundle.take() } else { None };
 
+        let job = if bundle.is_some() {
+            PluginJob::Install
+        } else {
+            PluginJob::Scan
+        };
         let (tx, rx) = mpsc::sync_channel(1);
         let started = std::thread::Builder::new()
             .name("setup-plugins".into())
@@ -129,7 +139,7 @@ impl Screen {
                 }
             });
         match started {
-            Ok(_) => self.loading = Some(rx),
+            Ok(_) => self.loading = Some((job, rx)),
             Err(e) => self.error = Some(e.to_string()),
         }
     }
@@ -164,7 +174,7 @@ impl Screen {
         services: Option<&mut AppServices>,
         wake: std::sync::Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Box<Settings>> {
-        if let Some(rx) = &self.loading {
+        if let Some((_, rx)) = &self.loading {
             let result = match rx.try_recv() {
                 Ok(r) => r,
                 Err(TryRecvError::Empty) => return None,

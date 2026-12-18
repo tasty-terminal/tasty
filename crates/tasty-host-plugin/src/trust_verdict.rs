@@ -34,7 +34,7 @@ pub enum UnverifiedCause {
     },
     /// 서명 파일이 없다.
     Unsigned,
-    /// 매니페스트 서명과 별개로 전체 파일을 증명하는 인증서가 없다.
+    /// 로컬 설치는 파일 출처를 확인할 수 없다.
     Uncertified,
 }
 
@@ -73,7 +73,7 @@ pub enum TrustVerdict {
     AcceptedUnverified,
     /// 키로 확인하지 못했고 사용자 선택 기록도 없다.
     Unverified(UnverifiedCause),
-    /// 서명이나 증명이 파일과 일치하지 않으면 미인증 선택 기록도 적용하지 않는다.
+    /// 서명이 매니페스트와 일치하지 않으면 미인증 선택 기록도 적용하지 않는다.
     Mismatch(String),
 }
 
@@ -97,12 +97,6 @@ pub fn judge_signature(dir: &Path) -> TrustVerdict {
 }
 
 pub fn judge_signature_with(dir: &Path, known: &KnownPlugins) -> TrustVerdict {
-    use crate::package_files::certificate::{Certification, verify};
-    match verify(dir) {
-        Ok(Certification::Certified(_)) => return TrustVerdict::Trusted,
-        Ok(Certification::Uncertified) => {}
-        Err(reason) => return TrustVerdict::Mismatch(format!("{reason:#}")),
-    }
     match crate::bundle_sig::verify_bundle_signature_with(dir, known) {
         Ok(TrustDecision::Trusted) => TrustVerdict::Trusted,
         Ok(TrustDecision::Untrusted { fingerprint, .. }) => unknown_key_verdict(dir, fingerprint),

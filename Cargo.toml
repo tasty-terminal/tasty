@@ -28,6 +28,7 @@ let_underscore_must_use = "warn"
 # clippy.toml의 disallowed-methods 목록에 든 함수는 직접 부르지 않고, 필요한 예외는 위치별 allow와 이유를 적는다.
 # 목록은 분야별 구획으로 나뉜다. 기준: docs/dev-guide/clippy-policy.md
 disallowed_methods = "deny"
+disallowed_types = "deny"
 # 공개 unsafe 함수는 호출자가 지켜야 할 조건을 # Safety 절에 적는다.
 missing_safety_doc = "deny"
 
@@ -60,8 +61,7 @@ terminal programmatically alongside human use."""
 depends = "$auto, libfreetype6, libfontconfig1"
 # Vulkan은 동적 로딩하므로 $auto의 ELF 의존성 검사로 찾지 못한다.
 # 다른 GPU 백엔드를 사용할 수 있어 필수 의존성 대신 권장 패키지로 둔다.
-# zenity는 이미 실행 중인 Tasty에 요청을 넘기지 못했을 때 띄우는 메시지 상자다. 없으면 데스크톱 알림을 쓴다.
-recommends = "libvulkan1, zenity"
+recommends = "libvulkan1"
 section = "utils"
 priority = "optional"
 assets = [
@@ -120,7 +120,6 @@ fontconfig = "*"
 # 그대로 Recommends 이름으로 쓴다.
 [package.metadata.generate-rpm.recommends]
 vulkan-loader = "*"
-zenity = "*"
 "libayatana-appindicator3.so.1()(64bit)" = "*"
 
 # 모듈과 공개 API는 lib에, 실행 진입점은 bin에 둔다.
@@ -268,8 +267,6 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 
 libc = "0.2"
 
-rfd = { version = "0.18", optional = true }
-
 directories = "6"
 
 tempfile = "3"
@@ -381,7 +378,6 @@ gui = [
     "dep:arboard",
     "dep:png",
     "dep:image",
-    "dep:rfd",
     "dep:pulldown-cmark",
     "dep:objc2",
     "dep:objc2-foundation",

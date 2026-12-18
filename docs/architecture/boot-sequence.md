@@ -30,7 +30,7 @@ finish_boot
 
 - `App::new` 실패(데이터 홈 부재, `structure-journal` worker·`TerminalSpawner` 스레드 생성 실패): 이벤트 루프는 프로세스당 하나뿐이므로 이미 만든 루프로 부팅 오류 화면(`boot.app_error.*`)을 띄운다(`home_in_use::run_screen_on`).
 - `assemble_app_state` 실패: 부팅 창과 GPU가 준비돼 있으므로 엔진 오류와 같은 부팅 오류 화면 모드로 넘긴다. 문구는 `boot.app_error.*`다.
-- 오류 화면용 창이나 GPU를 만들지 못하면 같은 문구를 OS 메시지 상자로 보인다. Linux는 zenity가 없으면 데스크톱 알림이다(`single_instance::second::show_notice`). 데이터 폴더 사용 중 화면도 같은 폴백을 쓴다.
+- 오류 화면용 창이나 GPU를 만들지 못하면 같은 문구를 표준 오류와 로그에 남긴다. 데이터 폴더 사용 중 화면도 같은 폴백을 쓴다.
 - debug 빌드는 `TASTY_DEBUG_BOOT_FAULT=app_new|assemble`로 두 실패를 주입할 수 있다(`src/boot/debug_boot_fault.rs`). release에는 이 경로가 없다.
 
 GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 첫 창의 GPU와 셸 복구 창의 이벤트 처리 경로로 [구성 마법사](../features/settings/index.md#첫-실행-설정)를 먼저 연다. 경로 상태를 모르는 경우 임의로 새 설정을 시작하지 않는다. 마법사는 설정 저장 완료를 기다린 뒤 같은 창으로 부팅을 이어간다. 이 부팅은 개발 빌드에서도 번들을 다시 동기화하지 않는다. 이후 일반 개발 부팅은 기존 개발 번들 동기화 정책을 따른다.

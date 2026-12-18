@@ -235,7 +235,7 @@ pub enum AddTrustState {
     MissingPubkey { fingerprint: String },
     /// 미인증 — 서명 파일이 없다.
     Unsigned,
-    /// 서명 또는 산출물 증명 불일치. 원인을 표시하고 설치를 거절한다.
+    /// 매니페스트 서명 불일치. 원인을 표시하고 설치를 거절한다.
     SignatureError(String),
 }
 

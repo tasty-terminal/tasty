@@ -12,6 +12,7 @@ use crate::state::{Queued, RequestContext};
 
 fn modal(body: &str) -> InfoModal {
     InfoModal {
+        review: None,
         title: "Notice".to_string(),
         body: body.to_string(),
         extra_buttons: Vec::new(),
@@ -725,4 +726,39 @@ fn modified_enter_is_ignored_by_the_info_modal() {
     for held in crate::adapters::ui::popup::window_input_test_support::Held::ALL {
         assert!(!info_closes_on_enter(Some(held)), "{held:?}");
     }
+}
+
+#[test]
+fn closing_review_without_confirmation_disconnects_worker_and_preserves_next_notice() {
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    for def in crate::adapters::ui::popup::defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    let mut first = modal("review");
+    first.review = Some(super::Review {
+        reply,
+        deadline: std::time::Instant::now() + std::time::Duration::from_secs(10),
+    });
+    let items = [first, modal("next")]
+        .into_iter()
+        .map(|item| Queued {
+            item,
+            origin: origin(true),
+        })
+        .collect();
+    open_then_close(
+        &mut state,
+        &mut engine,
+        INFO_MODAL_ID,
+        true,
+        info_payload(items),
+        on_close_info_modal,
+    );
+    assert_eq!(
+        answer.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Disconnected)
+    );
+    assert_eq!(front_body(&state).as_deref(), Some("next"));
 }

@@ -128,6 +128,26 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::OpenSettings => {
                 self.open_settings_modal(event_loop);
             }
+            AppEvent::ReviewPluginUpgrade {
+                body,
+                reply,
+                deadline,
+            } => {
+                use crate::adapters::ui::info_modal::{InfoModal, Review, show_info_modal};
+                if let Some(view) = self.notice_window_mut() {
+                    show_info_modal(
+                        &mut view.state,
+                        InfoModal {
+                            title: crate::i18n::t("plugins.title").to_owned(),
+                            body,
+                            extra_buttons: Vec::new(),
+                            style: tasty_ui_widgets::InfoModalStyle::Plain,
+                            review: Some(Review { reply, deadline }),
+                        },
+                    );
+                    view.mark_dirty();
+                }
+            }
             AppEvent::OpenPlugins => {
                 self.open_plugins_modal(event_loop);
             }

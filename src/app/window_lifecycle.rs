@@ -776,6 +776,7 @@ impl App {
 
         if let Some(view) = self.notice_window_mut() {
             let modal = crate::adapters::ui::info_modal::InfoModal {
+                review: None,
                 title: crate::i18n::t(target.title_key()).to_string(),
                 body: body.clone(),
                 extra_buttons: Vec::new(),
@@ -813,6 +814,7 @@ pub(super) fn build_theme_fallback_modal(
     invalid_theme_name: &str,
 ) -> crate::adapters::ui::info_modal::InfoModal {
     crate::adapters::ui::info_modal::InfoModal {
+        review: None,
         title: crate::i18n::t("theme_error.title").to_string(),
         body: crate::i18n::t_fmt("theme_error.body", invalid_theme_name),
         extra_buttons: Vec::new(),

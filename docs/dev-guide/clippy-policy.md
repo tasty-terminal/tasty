@@ -15,6 +15,7 @@ rustc와 Clippy lint는 모두 멤버가 `[lints] workspace = true`로 상속한
 | 〃 | `result_large_err = "allow"` | 도메인 Error enum ↔ IPC fault path 1:1 매핑이라 일괄 allow ([documentation-model](../documentation-model.md)) — 사유가 자리 수에 안 기대므로 이 셀은 수를 적지 않는다 |
 | 〃 | `let_underscore_must_use = "warn"` | `Result` 등 must-use 값이나 `#[must_use]` 함수·메서드의 호출 결과를 버리는 `let _ =`에 경고할 수 있다(발동 기준은 [error-handling › 의도적 무시](error-handling.md#의도적-무시)). 주석의 사유는 검사하지 않아 사유를 주석으로만 남기면 lint가 발동할 수 있다. lint가 발동해 문장 단위 `expect`의 기대가 충족되면 진단이 억제되고, 더 이상 발동하지 않으면 `unfulfilled_lint_expectations`가 보고된다. 자동 clippy 단계와 pre-push는 `-D warnings`로 돌아 이 경고도 실패로 올린다. 사유 주석의 유무는 `let_underscore_documented` 가드가 검사한다 ([error-handling](error-handling.md)) |
 | 〃 | `disallowed_methods = "deny"` | 아래 `clippy.toml` 목록에 든 함수의 호출을 막는 **레벨**. 금지 목록의 호출은 빌드를 실패시킨다 |
+| 〃 | `disallowed_types = "deny"` | 시스템 메시지 창 타입 사용을 막는다 |
 | 〃 | `missing_safety_doc = "deny"` | 모든 `pub unsafe fn` 에 `# Safety` 절 강제 — `undocumented_unsafe_blocks` 의 블록 축과 대칭인 **호출자 계약** 축 ([아래 unsafe 절](#unsafe--safety-주석)) |
 | `Cargo.toml [workspace.lints.rust]` | `unsafe_op_in_unsafe_fn = "deny"` | `unsafe fn` 안에서도 명시적 unsafe 블록을 요구한다. edition 2024의 기본값은 `warn`이며, 이 프로젝트는 워크스페이스에서 `deny`로 강화한다 |
 | 〃 | `function_casts_as_integer = "deny"` | `f as usize` 금지 → `f as *const () as usize` |
@@ -31,7 +32,7 @@ rustc와 Clippy lint는 모두 멤버가 `[lints] workspace = true`로 상속한
 
 `[workspace.lints]` 가 정하는 것은 **레벨**이고, `clippy.toml` 이 정하는 것은 그 레벨을 적용할 **대상과 임계값**이다. 이름이 겹쳐 보이는 자리가 있어 갈라 적는다 — 위 표의 `disallowed_methods`(밑줄)는 **레벨**이고, 아래 `disallowed-methods`(하이픈)는 그 레벨을 적용할 **목록**이다. 서로 다른 것이고 한쪽만 있어도 다른 쪽은 아무 일도 안 한다.
 
-- `disallowed-methods` — 직접 호출을 막는 함수의 목록. 색·경로·시간 분야의 구획으로 나뉘고, 항목이 있는 분야의 구획은 그 분야의 문서 표와 같아야 한다. 대조는 `crates/tasty-doc-guards/tests/disallowed_methods_doc_lists_the_same_set.rs`가 한다. 색 분야의 표는 [theme › 색 생성 정책](../design/systems/theme.md#색-생성-정책)에 있다.
+- `disallowed-methods` — 직접 호출을 막는 함수의 목록. 색·시스템 대화상자·경로·시간 분야의 구획으로 나뉘고, 항목이 있는 분야의 구획은 그 분야의 문서 표와 같아야 한다. 대조는 `crates/tasty-doc-guards/tests/disallowed_methods_doc_lists_the_same_set.rs`가 한다. 색 분야의 표는 [theme › 색 생성 정책](../design/systems/theme.md#색-생성-정책)에 있다.
 - `cognitive-complexity-threshold` — `cognitive_complexity` 가 발동하는 임계값. 복잡도 게이트의 함수 축이 쓴다 ([complexity-gate](complexity-gate.md)).
 
 clippy 내장 threshold config(`type-complexity-threshold`, `too-many-arguments-threshold` 등)는 **위반을 봐주려고 느슨하게 풀지 않는다**(원칙 #3) — 위반은 소스 개선(struct/type alias) 또는 위치별 attr 로 처리한다. 이는 threshold 를 *올려 신규 위반까지 은폐하는* 것을 금하는 것이며, 복잡도 상한 강제 자체를 배제하지 않는다. 복잡도 상한은 별도의 **복잡도 게이트**(아래)가 담당한다 — 두 축은 독립이다.
@@ -127,3 +128,30 @@ unsafe { (xlib.XMapWindow)(display, x11_window); }
 | `rust::unsafe_op_in_unsafe_fn` | `deny` (프로젝트 설정; edition 2024 기본은 `warn`) |
 
 리뷰어는 코드보다 **SAFETY 본문(invariant) 검증을 우선** 한다. OS 문서 링크가 있으면 SAFETY 에 포함(장기 변동 대응).
+
+## 시스템 대화상자
+
+[앱 내부 대화상자 원칙](../principles/feedback-and-recovery.md#앱-내부-대화상자)에 따라 `disallowed_types = "deny"`로 메시지 창 타입을, `disallowed_methods`로 아래 호출을 막는다. 현재 빌드에 없는 의존성의 경로만 미해결 상태로 허용한다. 다른 플랫폼의 코드와 별칭 import도 `tasty-doc-guards`의 `system_dialogs`에서 검사한다.
+
+| 금지 호출 | 대체 |
+|---|---|
+| `rfd::MessageDialog::new` | Tasty UI |
+| `rfd::MessageDialog::show` | Tasty UI |
+| `rfd::AsyncMessageDialog::new` | Tasty UI |
+| `rfd::AsyncMessageDialog::show` | Tasty UI |
+| `windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA` | Tasty UI |
+| `windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW` | Tasty UI |
+| `windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxExA` | Tasty UI |
+| `windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxExW` | Tasty UI |
+| `windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxIndirectA` | Tasty UI |
+| `windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxIndirectW` | Tasty UI |
+| `windows_sys::Win32::UI::Controls::TaskDialog` | Tasty UI |
+| `windows_sys::Win32::UI::Controls::TaskDialogIndirect` | Tasty UI |
+| `windows::Win32::UI::WindowsAndMessaging::MessageBoxA` | Tasty UI |
+| `windows::Win32::UI::WindowsAndMessaging::MessageBoxW` | Tasty UI |
+| `windows::Win32::UI::WindowsAndMessaging::MessageBoxExA` | Tasty UI |
+| `windows::Win32::UI::WindowsAndMessaging::MessageBoxExW` | Tasty UI |
+| `windows::Win32::UI::WindowsAndMessaging::MessageBoxIndirectA` | Tasty UI |
+| `windows::Win32::UI::WindowsAndMessaging::MessageBoxIndirectW` | Tasty UI |
+| `windows::Win32::UI::Controls::TaskDialog` | Tasty UI |
+| `windows::Win32::UI::Controls::TaskDialogIndirect` | Tasty UI |

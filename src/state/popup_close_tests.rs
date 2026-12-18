@@ -616,6 +616,7 @@ fn port_scanner_outside_click_close_preserves_scan_results() {
 
 fn info_modal_entry(body: &str) -> InfoModal {
     InfoModal {
+        review: None,
         title: "Boot".to_string(),
         body: body.to_string(),
         extra_buttons: Vec::new(),

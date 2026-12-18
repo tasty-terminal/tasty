@@ -525,6 +525,7 @@ impl App {
             crate::adapters::ui::info_modal::show_info_modal(
                 state,
                 crate::adapters::ui::info_modal::InfoModal {
+                    review: None,
                     title: crate::i18n::t("theme_error.title").to_string(),
                     body: crate::i18n::t_fmt("theme_error.body", &invalid),
                     extra_buttons: Vec::new(),
@@ -547,6 +548,7 @@ impl App {
         crate::adapters::ui::info_modal::show_info_modal(
             state,
             crate::adapters::ui::info_modal::InfoModal {
+                review: None,
                 title: crate::i18n::t("macos_permissions.notice.title").to_string(),
                 body: crate::macos_permissions::permission_notice_body(
                     crate::macos_permissions::notice_inputs(),

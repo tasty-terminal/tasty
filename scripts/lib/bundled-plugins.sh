@@ -69,13 +69,19 @@ verify_bundled_plugin_listing() {
 
 # 풀린 트리의 plugins 폴더가 스테이징 폴더와 파일 집합·내용 모두 같은지 본다.
 verify_bundled_plugin_tree() {
-    local root="$1" label="$2" want got diff f
+    local root="$1" label="$2" want got diff f invalid
     want=$(bundled_plugin_files) || return 1
-    if [[ ! -d "$root" ]]; then
+    if [[ ! -d "$root" || -L "$root" ]]; then
         echo "Error: $label has no plugins folder ($root)" >&2
         return 1
     fi
-    got=$(cd "$root" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+    # find -type f만으로는 압축 안에 추가된 링크나 특수 파일이 목록에서 빠진다.
+    invalid=$(cd "$root" && find . ! -type d \( ! -type f -o -links +1 \) -print) || return 1
+    if [[ -n "$invalid" ]]; then
+        echo "Error: unexpected plugin entry in $label: $invalid" >&2
+        return 1
+    fi
+    got=$(cd "$root" && find . -type f | sed 's|^\./||' | LC_ALL=C sort) || return 1
     diff=$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") || true)
     if [[ -n "$diff" ]]; then
         echo "Error: bundled plugins in $label differ from $BUNDLED_PLUGINS_DIR (< missing, > extra):" >&2

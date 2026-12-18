@@ -21,6 +21,7 @@ pub fn shipped(src: &str) -> &str {
 pub const HEADLESS_PUMP: &str = "src/boot/headless_dispatch.rs";
 /// 헤드리스에서 이름을 수집하는 함수들. pump_ipc도 다시 분기가 추가될 수 있어 포함하고 모든 함수의 존재를 확인한다.
 pub const HEADLESS_DISPATCH_FNS: &[&str] = &[
+    "fn explain_plugin_approval(",
     "fn pump_ipc(",
     "fn intercept_app_layer(",
     "fn intercept_debug_app_layer(",

@@ -31,7 +31,7 @@ pub(crate) fn error_info(home: &Path) -> BootErrorInfo {
 }
 
 /// 오류 화면만 띄우는 이벤트 루프를 돌리고 사용자가 닫으면 종료 코드 1을 돌려준다.
-/// 창이나 GPU를 만들지 못하면 OS 메시지 상자로 같은 문구를 보이고 같은 코드로 끝낸다.
+/// 창이나 GPU를 만들지 못하면 표준 오류에 같은 문구를 쓰고 같은 코드로 끝낸다.
 pub(crate) fn run(home: &Path) -> anyhow::Result<std::process::ExitCode> {
     crate::boot::locale::init();
     run_screen(error_info(home))
@@ -44,7 +44,7 @@ pub(crate) fn run_screen(info: BootErrorInfo) -> anyhow::Result<std::process::Ex
 }
 
 /// 이미 만든 이벤트 루프로 오류 화면을 띄운다. 이벤트 루프는 프로세스당 하나만 만들 수 있으므로
-/// 루프를 만든 뒤의 부팅 실패는 이 함수를 쓴다. 창이나 GPU를 만들지 못하면 OS 메시지 상자로 알린다.
+/// 루프를 만든 뒤의 부팅 실패는 이 함수를 쓴다. 창이나 GPU를 만들지 못하면 표준 오류에 남긴다.
 pub(crate) fn run_screen_on(
     event_loop: winit::event_loop::EventLoop<AppEvent>,
     proxy: EventLoopProxy<AppEvent>,
@@ -79,11 +79,12 @@ struct HomeInUseScreen {
 }
 
 impl HomeInUseScreen {
-    /// 창으로 보일 수 없을 때 같은 문구를 OS 메시지 상자(Linux는 zenity 또는 데스크톱 알림)로 보인다.
     fn show_without_window(&self) {
-        let body = format!("{}\n\n{}", self.info.body, self.info.hint);
-        let shown = crate::boot::single_instance::second::show_notice(&self.info.title, &body);
-        tracing::error!("boot error shown without a window: {shown}");
+        let info = &self.info;
+        let message = format!("{}\n{}\n{}", info.title, info.body, info.hint);
+        // 부팅 초기에 tracing 구독자가 아직 없어도 기존 홈의 로그 파일을 열지 않고 알린다.
+        crate::boot::single_instance::launch_log::LaunchLog::new(None).line(&message);
+        tracing::error!("boot error without a window: {message}");
     }
 
     fn create_gpu(&mut self, window: &Arc<Window>) -> anyhow::Result<GpuState> {

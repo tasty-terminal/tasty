@@ -167,29 +167,6 @@ pub(crate) fn activate(
     Ok(())
 }
 
-/// 데스크톱 알림. 메시지 상자를 띄우지 못했을 때 쓴다.
-pub(crate) fn notify(summary: &str, body: &str) -> zbus::Result<()> {
-    let connection = connect(Duration::from_secs(3))?;
-    let hints: HashMap<&str, zbus::Variant<'_>> = HashMap::new();
-    zbus::block_on(connection.call_method(
-        Some("org.freedesktop.Notifications"),
-        "/org/freedesktop/Notifications",
-        Some("org.freedesktop.Notifications"),
-        "Notify",
-        &(
-            "Tasty",
-            0u32,
-            "",
-            summary,
-            body,
-            Vec::<&str>::new(),
-            hints,
-            -1i32,
-        ),
-    ))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

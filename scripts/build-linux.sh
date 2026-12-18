@@ -438,6 +438,7 @@ if [[ -n "$DEB_FILE" ]]; then
         echo "Error: cannot extract $DEB_FILE" >&2
         exit 1
     }
+    verify_bundled_plugin_tree "$VERIFY_TMP/usr/lib/tasty/plugins" "$DEB_FILE" || exit 1
     verify_symbol_table "$VERIFY_TMP/usr/bin/tasty" "$DEB_FILE" || {
         rm -rf "$VERIFY_TMP"
         exit 1
@@ -486,7 +487,7 @@ if [[ -n "$RPM_FILE" ]]; then
     }
     rm -rf "$VERIFY_TMP"
 fi
-# AppImage는 실행하지 않고 파일 종류와 패키징 입력 AppDir만 확인한다.
+# 최종 AppImage의 런타임으로 파일을 추출한다. AppRun이나 Tasty GUI는 실행하지 않는다.
 if [[ -n "$APPIMAGE_FILE" ]]; then
     [[ -f "$APPIMAGE_FILE" ]] || {
         echo "Error: AppImage missing: $APPIMAGE_FILE" >&2
@@ -497,11 +498,19 @@ if [[ -n "$APPIMAGE_FILE" ]]; then
         echo "Error: AppImage is not an ELF binary: $APPIMAGE_FILE" >&2
         exit 1
     }
-    # 완성 AppImage 내부가 아니라 linuxdeploy에 넘긴 AppDir의 notice 파일을 검사한다.
-    verify_notice_tree "$APPDIR/usr/share/licenses/tasty" "$APPDIR" || exit 1
-    verify_bundled_plugin_tree "$APPDIR/usr/bin/plugins" "$APPDIR" || exit 1
-    # linuxdeploy는 AppDir 안에서 strip하므로 AppDir의 바이너리가 AppImage에 들어간 것과 같다.
-    verify_symbol_table "$APPDIR/usr/bin/tasty" "$APPIMAGE_FILE" || exit 1
+    VERIFY_TMP=$(mktemp -d)
+    BUILD_TEMP_DIRS+=("$VERIFY_TMP")
+    # 일부 러너에서는 linuxdeploy용 환경 변수가 추출 대신 실행을 요청한다.
+    image="$PWD/$APPIMAGE_FILE"
+    if ! (cd "$VERIFY_TMP" && unset APPIMAGE_EXTRACT_AND_RUN && "$image" --appimage-extract >/dev/null); then
+        echo "Error: cannot extract $APPIMAGE_FILE" >&2
+        exit 1
+    fi
+    payload="$VERIFY_TMP/squashfs-root/usr"
+    verify_notice_tree "$payload/share/licenses/tasty" "$APPIMAGE_FILE" || exit 1
+    verify_bundled_plugin_tree "$payload/bin/plugins" "$APPIMAGE_FILE" || exit 1
+    verify_symbol_table "$payload/bin/tasty" "$APPIMAGE_FILE" || exit 1
+    rm -rf "$VERIFY_TMP"
 fi
 
 SHASUMS_FILE="SHA256SUMS-linux-${ARCH}.txt"

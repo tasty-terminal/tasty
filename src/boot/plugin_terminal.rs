@@ -11,7 +11,7 @@ use tasty_host_plugin::{
     PluginManager, PluginsConfig,
     file_persistence::ConfigUpdate,
     install_approval::{self, Operation, Origin, Request, record::Review},
-    package_files::{PackageFiles, certificate::Certification, copy_dir_recursive},
+    package_files::{PackageFiles, copy_dir_recursive},
 };
 use tasty_plugin_manifest::Manifest;
 
@@ -77,8 +77,12 @@ pub(super) fn run(command: &PluginCommands, port: Option<&str>) -> Result<()> {
         }
         _ => anyhow::bail!("unsupported terminal plugin operation"),
     };
-    rescan_headless_plugins(&[id], false)
+    let starts = rescan_headless_plugins(&[id], false)
         .context("plugin files committed, server rescan failed")?;
+    ensure!(
+        starts.values().all(|connected| *connected),
+        "plugin files committed, but the installed plugin did not connect"
+    );
     tasty_cli::out::line(format_args!("{result}"))?;
     Ok(())
 }
@@ -209,30 +213,26 @@ fn install(
         anyhow::bail!("{}", item.reason);
     }
     let review = review.context("no package to approve")?;
-    let cert = review
-        .certification(&id)
-        .context("plugin identity changed")?;
+    ensure!(
+        review.request().packages().get(&id) == Some(&manifest.version),
+        "plugin identity changed"
+    );
     tasty_cli::out::err_line(format_args!(
         "{}",
-        tasty_i18n::t_args(
-            "cli.plugin.review_install",
-            &[&id, &manifest.version, cert.description()]
-        )
+        tasty_i18n::t_args("cli.plugin.review_install", &[&id, &manifest.version])
     ));
-    if *cert == Certification::Uncertified {
-        ensure!(
-            allow_unverified,
-            "{}",
-            tasty_i18n::t_args(
-                "cli.plugin.unverified_refused",
-                &[
-                    &id,
-                    tasty_i18n::t("plugins.artifact_uncertified"),
-                    &source.display().to_string()
-                ]
-            )
-        );
-    }
+    ensure!(
+        allow_unverified,
+        "{}",
+        tasty_i18n::t_args(
+            "cli.plugin.unverified_refused",
+            &[
+                &id,
+                tasty_i18n::t("plugins.artifact_uncertified"),
+                &source.display().to_string()
+            ]
+        )
+    );
     let reply = authorize(review.request().clone());
     let approved = review.complete(reply)?.pop().context("nothing approved")?;
     let _guard = install_approval::file_lock(home, true)?;
@@ -358,6 +358,13 @@ pub(super) fn rescan(
         return Ok(restarting);
     }
     let _guard = install_approval::file_lock(home, false)?;
+    // Start only newly accepted packages. Rescanning an already trusted,
+    // idle plugin must not turn into an implicit start request.
+    let known: std::collections::HashSet<_> = manager
+        .packages()
+        .iter()
+        .map(|p| p.manifest.id.clone())
+        .collect();
     manager.config = PluginsConfig::load();
     manager.refresh_packages();
     for id in &ids {
@@ -370,6 +377,17 @@ pub(super) fn rescan(
             let previous = manager.start_status(id).map_or(0, |s| s.generation);
             if manager.retire_replaced_installation(id, restart_running) {
                 restarting.insert(id.clone(), previous);
+            }
+        } else if !known.contains(id)
+            && manager.packages().iter().any(|p| p.manifest.id == *id)
+            && !manager.config.is_disabled(id)
+            && !manager.is_auto_disabled(id)
+        {
+            let previous = manager.start_status(id).map_or(0, |s| s.generation);
+            if manager.start_one_enabled(id) {
+                restarting.insert(id.clone(), previous);
+            } else {
+                anyhow::bail!("installed plugin {id} could not start");
             }
         }
     }
@@ -420,7 +438,7 @@ command = "example"
         drop(launch);
         assert_eq!(install(home, &source, true, approve).unwrap(), id);
         use install_approval::record::{Status, check};
-        assert!(matches!(check(home, &dest, id), Status::Approved(_)));
+        assert!(matches!(check(home, &dest, id), Status::Approved));
         assert!(remove(home, id, |r| r.finish(AuthResult::Cancelled)).is_err());
         assert!(
             remove(home, id, |r| {
@@ -431,7 +449,7 @@ command = "example"
         );
         assert_eq!(check(home, &dest, id), Status::Changed);
         assert_eq!(install(home, &dest, true, approve).unwrap(), id);
-        assert!(matches!(check(home, &dest, id), Status::Approved(_)));
+        assert!(matches!(check(home, &dest, id), Status::Approved));
         assert!(fs::read_dir(home).unwrap().all(|e| {
             !e.unwrap()
                 .file_name()

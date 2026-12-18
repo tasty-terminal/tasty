@@ -1,6 +1,5 @@
 //! File inventory for comparing a plugin folder with its installed copy.
 //! The inventory describes bytes, not a publisher or an authorization decision.
-pub mod certificate;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read};

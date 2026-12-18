@@ -516,3 +516,46 @@ fn a_swap_during_an_unresponsive_retire_restores_the_restart_on_an_unchanged_fai
         shut_down(&mut mgr);
     }
 }
+
+#[test]
+#[cfg(not(debug_assertions))]
+fn changed_files_during_restart_requires_review_without_retrying() {
+    let home = HomeEnvGuard::tasty_home();
+    let pkg = write_plugin(&home.path().join("plugins").join(ID), CONNECTS);
+    let mut mgr = manager(&pkg);
+    mgr.begin_respawn_streak(ID);
+    use crate::install_approval::{AuthResult, Operation, Origin, record::Review};
+    let review = Review::prepare(Operation::Install, Origin::Host, [pkg.dir.clone()])
+        .unwrap()
+        .0
+        .unwrap();
+    let reply = review.request().clone().finish(AuthResult::Approved);
+    review
+        .complete(reply)
+        .unwrap()
+        .pop()
+        .unwrap()
+        .persist(home.path(), &pkg.dir)
+        .unwrap();
+    crate::install_approval::record::require_current(&pkg.dir, ID).unwrap();
+    let changed = CONNECTS.replace("exec cat", "exec tee");
+    assert_eq!(changed.len(), CONNECTS.len());
+    std::fs::write(pkg.dir.join("entry.sh"), changed).unwrap();
+    mgr.start_plugin_internal(&pkg);
+    assert!(!mgr.is_running(ID));
+    assert!(!mgr.is_auto_disabled(ID));
+    assert!(mgr.packages().is_empty());
+    assert_eq!(mgr.attention_count(), 1);
+    assert_eq!(mgr.rejected[0].id, ID);
+    assert_eq!(
+        mgr.rejected[0].reason,
+        crate::discovery::RejectionReason::ApprovalRequired(
+            crate::install_approval::record::Problem::Changed
+        )
+    );
+    assert!(!mgr.respawn_streaks.contains_key(ID));
+    assert!(!mgr.spawn_failures.contains_key(ID));
+    assert!(mgr.enable(ID).is_err());
+    assert!(mgr.last_failure(ID).is_some());
+    shut_down(&mut mgr);
+}

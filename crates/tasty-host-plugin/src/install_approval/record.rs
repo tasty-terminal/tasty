@@ -1,10 +1,7 @@
 //! A staged package can produce an install record only after its own prompt succeeds.
 //! The caller owns the directory swap. Persist after the swap, before enabling the plugin.
 use super::{ApprovalReply, Operation, Origin, Request};
-use crate::package_files::{
-    PackageFiles,
-    certificate::{self, Certification},
-};
+use crate::package_files::PackageFiles;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -28,14 +25,12 @@ enum Action {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Record {
     format: u32,
     action: Action,
     plugin_id: String,
     version: String,
     target: String,
-    certification: Certification,
     approved_unix_seconds: u64,
     files: PackageFiles,
 }
@@ -53,7 +48,6 @@ struct Staged {
     dir: PathBuf,
     version: String,
     files: PackageFiles,
-    certification: Certification,
 }
 
 pub struct Review {
@@ -74,7 +68,6 @@ impl Staged {
         let files = PackageFiles::capture(dir)?;
         let manifest = Manifest::load_for_host(dir)?;
         crate::official::admit_plugin_id(&manifest.id)?;
-        let certification = certificate::verify(dir)?;
         if let crate::trust_verdict::TrustVerdict::Mismatch(reason) =
             crate::trust_verdict::judge_signature_with(
                 dir,
@@ -93,7 +86,6 @@ impl Staged {
                 dir: dir.to_owned(),
                 version: manifest.version,
                 files,
-                certification,
             },
         ))
     }
@@ -180,10 +172,6 @@ impl Review {
         &self.request
     }
 
-    pub fn certification(&self, id: &str) -> Option<&Certification> {
-        self.staged.get(id).map(|item| &item.certification)
-    }
-
     /// Consume this review. A retry must start with a new capture and a new OS prompt.
     pub fn complete(self, reply: ApprovalReply) -> Result<Vec<Approved>> {
         self.request.require_approved(reply)?;
@@ -203,7 +191,6 @@ impl Review {
                         plugin_id: id,
                         version: item.version,
                         target: TARGET.into(),
-                        certification: item.certification,
                         approved_unix_seconds,
                         files: item.files,
                     },
@@ -316,7 +303,7 @@ pub enum Status {
     Missing,
     Damaged,
     Changed,
-    Approved(Certification),
+    Approved,
 }
 
 /// A missing or malformed record is never reconstructed from the files it would approve.
@@ -348,10 +335,7 @@ pub fn check(home: &Path, dir: &Path, id: &str) -> Status {
     {
         return Status::Changed;
     }
-    match certificate::verify(dir) {
-        Ok(cert) if cert == record.certification => Status::Approved(cert),
-        _ => Status::Damaged,
-    }
+    Status::Approved
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,7 +366,7 @@ pub fn require_current(dir: &Path, id: &str) -> Result<(), Problem> {
         .and_then(Path::parent)
         .ok_or(Problem::Damaged)?;
     match check(home, dir, id) {
-        Status::Approved(_) => Ok(()),
+        Status::Approved => Ok(()),
         Status::Missing => Err(Problem::Missing),
         Status::Changed => Err(Problem::Changed),
         Status::Damaged => Err(Problem::Damaged),

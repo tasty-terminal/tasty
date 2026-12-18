@@ -22,21 +22,23 @@ struct Upgrade {
     finish: Finish,
 }
 
-/// The OS prompt may not show plugin names. Review the frozen batch first, on
-/// the same worker as the OS call, before any restoration flag or file changes.
-fn confirm_upgrade(lines: &[String]) -> bool {
-    use tasty_i18n::t;
-    rfd::MessageDialog::new()
-        .set_title(t("plugins.title"))
-        .set_description(format!(
+/// Only the file worker waits. A closed window, discarded event or timeout cancels the batch.
+fn confirm_upgrade(
+    proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
+    lines: &[String],
+) -> bool {
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    let timeout = std::time::Duration::from_secs(120);
+    let event = crate::AppEvent::ReviewPluginUpgrade {
+        body: format!(
             "{}\n\n{}",
             lines.join("\n"),
-            t("plugin_auth.needs_confirm")
-        ))
-        .set_level(rfd::MessageLevel::Info)
-        .set_buttons(rfd::MessageButtons::OkCancel)
-        .show()
-        == rfd::MessageDialogResult::Ok
+            tasty_i18n::t("plugin_auth.needs_confirm")
+        ),
+        reply,
+        deadline: std::time::Instant::now() + timeout,
+    };
+    proxy.send_event(event).is_ok() && answer.recv_timeout(timeout).is_ok()
 }
 
 impl Upgrade {
@@ -98,10 +100,11 @@ impl App {
             };
             let bytes = crate::app::file_writer::command::value_bytes(&config)
                 + restore.iter().map(String::len).sum::<usize>();
+            let proxy = app.view.proxy.clone();
             app.run_plugin_file(
                 (bytes,0),
                 move || {
-                    file_upgrade::prepare_for(root, bundle, known, config,(force,&restore,all),tasty_host_plugin::install_approval::Origin::Host,confirm_upgrade)
+                    file_upgrade::prepare_for(root, bundle, known, config,(force,&restore,all),tasty_host_plugin::install_approval::Origin::Host,|lines| confirm_upgrade(&proxy, lines))
                         .map_err(|e| e.to_string())
                 },
                 |result| match result {
@@ -251,6 +254,15 @@ impl App {
         {
             mgr.restore_respawn_retry(&written.item.id, retry);
         }
+        // A fresh installation has no process to swap. Only newly accepted
+        // packages may start here without a previous restart reservation.
+        let newly_enabled = written.changed
+            && !mgr.config.is_disabled(&written.item.id)
+            && !mgr.is_auto_disabled(&written.item.id)
+            && !mgr
+                .packages()
+                .iter()
+                .any(|p| p.manifest.id == written.item.id);
         if let Some(package) = written.package {
             mgr.replace_committed_package(&written.item.id, Some(package));
         }
@@ -258,7 +270,7 @@ impl App {
             stopping,
             written.uncertain || !validated,
             swap,
-            pending_restart,
+            pending_restart || newly_enabled,
             || mgr.finish_file_swap(&written.item.id),
         );
         match &mut written.item.action {

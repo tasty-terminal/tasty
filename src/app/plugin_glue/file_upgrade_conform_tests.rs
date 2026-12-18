@@ -203,3 +203,46 @@ fn an_upgraded_bundle_warns_with_its_new_translation() {
     );
     gui::shut_down(&mut app);
 }
+
+#[test]
+fn a_new_bundle_starts_without_a_swap_only_when_enabled() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_new_bundle_starts_without_a_swap_only_when_enabled",
+    ) {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    let home = tasty_utils::path::tasty_home().expect("isolated home");
+    let event_loop = crate::x11_test_loop::x11_event_loop::<crate::AppEvent>();
+    for enabled in [false, true] {
+        let dir = tempfile::tempdir().expect("plugin dir");
+        let mut app = gui::app(&event_loop, &home);
+        let manager = gui::manager(&app);
+        let mut config = manager.config.clone();
+        if !enabled {
+            config.disable(ID);
+        }
+        app.plugin_manager = Some(manager);
+        let written = Written {
+            item: BuiltinUpgradeItem {
+                id: ID.into(),
+                action: BuiltinUpgradeAction::Reinstalled {
+                    version: "1.0.0".into(),
+                    was_restarted: false,
+                    restart_error: None,
+                },
+            },
+            package: Some(plugin::write_plugin(dir.path(), 50)),
+            config,
+            changed: true,
+            uncertain: false,
+        };
+        let item = app.apply_builtin_written(written, false, false, None);
+        assert!(matches!(item.action, BuiltinUpgradeAction::Reinstalled {
+            was_restarted, restart_error: None, ..
+        } if was_restarted == enabled));
+        assert_eq!(app.plugin_manager.as_ref().unwrap().is_running(ID), enabled);
+        gui::shut_down(&mut app);
+    }
+}

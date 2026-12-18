@@ -257,6 +257,7 @@ fn every_scan_unit_contributes_at_least_one_file() {
 }
 
 mod scan_unit_mutations;
+mod system_dialogs;
 
 mod scan_population;
 

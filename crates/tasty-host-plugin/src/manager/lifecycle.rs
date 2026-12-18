@@ -654,6 +654,24 @@ impl PluginManager {
             self.emit_host_event("plugin.error", &payload, EventScope::System);
         }
         let now = Instant::now();
+        // A changed approval cannot be repaired by retrying the same executable.
+        if e.is::<crate::install_approval::record::Problem>()
+            && let Some(rejected) = self
+                .packages
+                .iter()
+                .find(|p| p.manifest.id == plugin_id)
+                .and_then(crate::discovery::rejection_at_launch)
+        {
+            self.end_respawn_streak(plugin_id);
+            self.spawn_failures.remove(plugin_id);
+            self.replace_committed_package(plugin_id, None);
+            self.rejected.push(rejected);
+            self.command_registry.unregister_plugin(plugin_id);
+            self.recompute_extensions();
+            self.start_tracker
+                .failed(plugin_id, kind, e.to_string(), None, now);
+            return;
+        }
         let mut auto_disabled = self.record_spawn_failure(plugin_id);
         // 자동 재시작의 기동이면 한도 전까지 다시 띄우고, 한도에 닿으면 자동 비활성화한다.
         if let Some(n) = self.note_respawn_failure(plugin_id, auto_disabled.is_some(), now) {

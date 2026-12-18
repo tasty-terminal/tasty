@@ -8,7 +8,7 @@
 //!   쪽이 끝나 잠금을 얻으면 평소처럼 부팅한다.
 //! - 요청을 썼지만 기한 안에 확인을 못 받았고 실행 중인 쪽이 살아 있으면 경고만 남기고 성공으로 끝낸다.
 //!   늦게라도 그쪽이 처리한다.
-//! - 요청을 넘기지 못했고 잠금도 얻지 못하면 Tasty 창 없이 OS 메시지 상자로 알리고 종료한다.
+//! - 요청을 넘기지 못했고 잠금도 얻지 못하면 Tasty 부팅 오류 화면으로 알리고 종료한다.
 //! - `--webhook-port`로 실행했는데 실행 중인 쪽의 웹훅 포트와 다르면 넘기지 않고 같은 방법으로 알린 뒤
 //!   종료 코드 1로 끝낸다. 같으면 평소처럼 넘긴다. 실행 중인 쪽의 포트를 조회하지 못하면 평소처럼 넘긴다.
 
@@ -661,7 +661,7 @@ fn running_webhook_port(record: &InstanceRecord) -> Result<Option<u16>, String> 
         .and_then(|p| u16::try_from(p).ok()))
 }
 
-/// `--webhook-port`가 실행 중인 쪽과 달라 넘기지 않고 끝낸다. launch.log(표준 오류 사본 포함)와 메시지 상자로 알린다.
+/// `--webhook-port`가 실행 중인 쪽과 달라 넘기지 않고 끝낸다. launch.log(표준 오류 사본 포함)와 Tasty 부팅 오류 화면으로 알린다.
 fn refuse_webhook_port(log: &LaunchLog, wanted: u16, running: Option<u16>) -> ExitCode {
     crate::boot::locale::init();
     let title = crate::i18n::t("boot.webhook_port.title").to_string();
@@ -682,7 +682,7 @@ fn refuse_webhook_port(log: &LaunchLog, wanted: u16, running: Option<u16>) -> Ex
     ExitCode::from(FALLBACK_EXIT)
 }
 
-/// Tasty 창 없이 원인을 알리고 끝낸다. 문구는 하나이고 상세는 launch.log에 있다.
+/// Tasty 부팅 오류 화면으로 원인을 알리고 끝낸다. 문구는 하나이고 상세는 launch.log에 있다.
 fn fallback(log: &LaunchLog, reason: &str) -> ExitCode {
     log.line(&format!("fallback: {reason}"));
     crate::boot::locale::init();
@@ -693,38 +693,16 @@ fn fallback(log: &LaunchLog, reason: &str) -> ExitCode {
     ExitCode::from(FALLBACK_EXIT)
 }
 
-/// 메시지 상자를 띄운다. Linux 메시지 상자는 외부 프로그램 zenity에 기대므로 없으면 데스크톱 알림으로 바꾼다.
-/// 창을 만들 수 없는 부팅 실패도 이 경로로 원인을 보인다. 반환값은 실제로 쓴 표시 수단이다.
-pub(crate) fn show_notice(title: &str, body: &str) -> String {
-    #[cfg(target_os = "linux")]
-    {
-        if !program_on_path("zenity") {
-            return match super::dbus::notify(title, body) {
-                Ok(()) => "desktop notification (zenity not found)".to_string(),
-                Err(e) => format!("not shown: zenity not found and notification failed: {e}"),
-            };
-        }
+fn show_notice(title: &str, body: &str) -> String {
+    let info = crate::gpu::BootErrorInfo {
+        title: title.to_owned(),
+        body: body.to_owned(),
+        hint: String::new(),
+    };
+    match crate::boot::home_in_use::run_screen(info) {
+        Ok(_) => "boot error screen finished".to_owned(),
+        Err(error) => format!("boot error screen failed: {error}: {body}"),
     }
-    let result = rfd::MessageDialog::new()
-        .set_title(title)
-        .set_description(body)
-        .set_level(rfd::MessageLevel::Info)
-        .set_buttons(rfd::MessageButtons::Ok)
-        .show();
-    format!("message box ({result:?})")
-}
-
-#[cfg(target_os = "linux")]
-fn program_on_path(name: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|paths| {
-        std::env::split_paths(&paths).any(|dir| {
-            let candidate = dir.join(name);
-            std::fs::metadata(&candidate).is_ok_and(|m| {
-                use std::os::unix::fs::PermissionsExt;
-                m.is_file() && m.permissions().mode() & 0o111 != 0
-            })
-        })
-    })
 }
 
 #[cfg(test)]

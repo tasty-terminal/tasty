@@ -117,6 +117,12 @@ pub(crate) enum AppEvent {
     OpenSettings,
     #[cfg(feature = "gui")]
     OpenPlugins,
+    #[cfg(feature = "gui")]
+    ReviewPluginUpgrade {
+        body: String,
+        reply: std::sync::mpsc::SyncSender<()>,
+        deadline: std::time::Instant,
+    },
     #[cfg_attr(
         not(feature = "gui"),
         expect(

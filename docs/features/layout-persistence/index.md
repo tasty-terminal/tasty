@@ -130,7 +130,7 @@ release GUI는 같은 홈에 프로세스 하나만 두고 두 번째 실행의 
 - Given 인스턴스 파일이 없거나 포트가 없거나 PID·시작 시각이 맞지 않을 때, When release GUI를 실행하면, Then 잠금 재시도 뒤 20초까지 기다린다. 그 사이 잠금이 풀리면 평소처럼 부팅한다.
 - Given 넘기는 중에 연결이 끊기거나 D-Bus 이름 소유자가 사라졌을 때, When 기록의 프로세스가 더 이상 살아 있지 않으면, Then 두 번째 프로세스는 기한을 기다리지 않고 기록과 writer 잠금을 다시 확인하고, 잠금을 얻으면 평소처럼 부팅한다(실행 요청이 사라지지 않는다).
 - Given `window.create`나 D-Bus `Activate`를 보냈지만 기한 안에 응답이 없을 때, When 실행 중인 인스턴스가 살아 있으면, Then 메시지 상자 없이 `launch.log`에 경고 한 줄만 남기고 종료 코드 0으로 끝난다. 실행 중인 쪽이 늦게라도 처리한다. 기능 확인 요청에 답하지 않아 `window.create`를 보내지 못한 경우는 "보냈다"로 보지 않는다.
-- Given 요청을 넘기지 못했고(기다림 초과, 세션 버스·D-Bus 이름 없음, IPC 연결 실패) 다시 확인해도 잠금을 얻지 못했을 때, When 두 번째 프로세스가 끝나면, Then Tasty 창 없이 OS 메시지 상자(`app.name`, `boot.already_running.body`)를 띄우고 종료 코드 1로 끝난다. Linux에서 `zenity`가 없으면 데스크톱 알림으로 대신한다.
+- Given 요청을 넘기지 못했고(기다림 초과, 세션 버스·D-Bus 이름 없음, IPC 연결 실패) 다시 확인해도 잠금을 얻지 못했을 때, When 두 번째 프로세스가 끝나면, Then Tasty 부팅 오류 화면에 `app.name`과 `boot.already_running.body`를 표시하고 종료 코드 1로 끝난다.
 - Given 두 번째 실행이 있을 때, Then 그 과정이 `<홈>/launch.log`(256 KiB 상한, `launch.log.lock`으로 직렬화)와 stderr에 한 줄씩 남는다. 증거는 종류만 남기고 값은 남기지 않는다. 실행 중인 인스턴스의 `debug.log`는 열지 않는다.
 
 증거 판정과 포커스 규칙은 [포커스 정책](../../design/policies/focus.md#같은-홈으로-다시-실행했을-때-release-단일-실행), 근거와 한계는 [포커스 정책 (운영 상세)](../../design/policies/focus.md)에 있다.

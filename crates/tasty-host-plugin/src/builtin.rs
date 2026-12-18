@@ -338,10 +338,6 @@ fn install_builtin_bundle_step(
         Ok(None) => return false,
         Err(_) => return true,
     };
-    if let Err(reason) = crate::package_files::certificate::verify(&src) {
-        tracing::warn!(plugin=spec.id, %reason, "refused inconsistent bundled plugin");
-        return true;
-    }
     if let Err(e) = std::fs::create_dir_all(dest_root) {
         tracing::warn!(
             "install_builtins: mkdir {} failed: {e}",

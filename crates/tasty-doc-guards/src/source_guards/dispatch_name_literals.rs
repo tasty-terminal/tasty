@@ -196,6 +196,7 @@ const DELEGATED_PARAM: &str = "method";
 
 /// method 인자로 분기하는 함수 목록. delegated_routers로 독립 수집한 결과와 비교한다.
 const DELEGATED_ROUTERS: &[(&str, &str)] = &[
+    ("src/boot/headless_dispatch.rs", "explain_plugin_approval"),
     ("src/app/dispatch/list_global.rs", "for_method"),
     ("src/core/request_target.rs", "request_resource_id"),
     (

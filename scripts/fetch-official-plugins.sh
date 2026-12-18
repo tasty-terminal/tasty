@@ -198,22 +198,8 @@ tool unpack --lock "$lock" --dir "$cache" --out "$out" --platform "$platform" "$
 
 # 현재 호스트의 매니페스트 파서·검증기로 읽는다(api_version·manifest_version·권한 이름 포함).
 declare -a staged=()
-artifact_verifier=""
-while IFS=$'\t' read -r id _version file _rest; do
+while IFS=$'\t' read -r id _version _file _rest; do
     staged+=("$out/$id")
-    # 잠금 해시와 압축 항목 검사를 통과한 뒤, 증명이 있으면 원본과 풀린 파일을 함께 대조한다.
-    if [[ -e "$out/$id/tasty-artifact.json" ]]; then
-        if [[ -z "$artifact_verifier" ]]; then
-            if ! build_json=$(cargo build --locked --message-format=json-render-diagnostics \
-                    --manifest-path "$root/Cargo.toml" -p tasty-host-plugin --example verify-plugin-artifact); then
-                echo "Error: could not build the plugin artifact verifier" >&2
-                exit 3
-            fi
-            artifact_verifier=$(_official_plugin_tool_path "$build_json" verify-plugin-artifact example)
-            [[ -x "$artifact_verifier" ]] || exit 3
-        fi
-        "$artifact_verifier" "$platform" "$cache/$file" "$out/$id" || exit 1
-    fi
 done < "$plan_file"
 # 배포 패키징(--all 없음)은 이 판이 읽지 못할 플러그인을 받지 않고, 서명 없이 왔는지도 본다(대소문자를 가리지 않는
 # official-plugins presigned 판정). 개발 스테이징·픽스처 동기화는 스키마만 본다.

@@ -33,7 +33,14 @@ pub struct InfoModalButton {
 }
 
 #[derive(Debug, Clone)]
+pub(crate) struct Review {
+    pub reply: std::sync::mpsc::SyncSender<()>,
+    pub deadline: std::time::Instant,
+}
+
+#[derive(Debug, Clone)]
 pub struct InfoModal {
+    pub(crate) review: Option<Review>,
     pub title: String,
     pub body: String,
     /// 닫기 버튼 왼쪽에 그려지는 추가 버튼들. 비어 있으면 닫기 버튼 하나만 나온다.
@@ -107,6 +114,7 @@ pub(crate) fn show_about(state: &mut MainViewState) {
     show_info_modal(
         state,
         InfoModal {
+            review: None,
             title: t("about.title").to_owned(),
             body: t("about.description").to_owned(),
             style: InfoModalStyle::About(env!("CARGO_PKG_VERSION")),
@@ -223,6 +231,19 @@ pub fn draw_info_modal(
             variant: ButtonVariant::Secondary,
         })
         .collect();
+    if let Some(review) = &current.review {
+        let remaining = review
+            .deadline
+            .saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return PopupAction::Close;
+        }
+        ui.ctx().request_repaint_after(remaining);
+        buttons.push(tasty_ui_widgets::InfoModalButton {
+            label: t("button.cancel"),
+            variant: ButtonVariant::Secondary,
+        });
+    }
     buttons.push(tasty_ui_widgets::InfoModalButton {
         label: if matches!(current.style, InfoModalStyle::About(_)) {
             t("about.close")
@@ -248,6 +269,20 @@ pub fn draw_info_modal(
     }
 
     let dismiss_idx = buttons.len() - 1;
+    // 터미널에서 누른 Enter가 검토를 통과시키지 않도록 확인 버튼만 응답한다.
+    if let Some(review) = current.review {
+        if out.clicked == Some(dismiss_idx)
+            && std::time::Instant::now() < review.deadline
+            && review.reply.try_send(()).is_err()
+        {
+            tracing::debug!("plugin review is no longer pending");
+        }
+        return if out.clicked.is_some() {
+            PopupAction::Close
+        } else {
+            PopupAction::None
+        };
+    }
     // passive로 열린 안내는 다른 팝업·surface에서 누른 키로 닫히지 않는다(통로가 키 주인에게만 준다).
     let confirm =
         out.clicked == Some(dismiss_idx) || cx.keys.consume(popup::keys::BasicKey::Confirm);

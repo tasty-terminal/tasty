@@ -12,7 +12,7 @@ use tasty_host_plugin::{
         self, ApprovalReply, Operation, Origin, Request,
         record::{Approved, Review},
     },
-    package_files::{certificate::Certification, copy_dir_recursive},
+    package_files::copy_dir_recursive,
 };
 use tasty_plugin_manifest::Manifest;
 
@@ -76,13 +76,6 @@ impl Bundle {
             pages: Vec::new(),
             home,
         })
-    }
-
-    pub fn certified(&self, id: &str) -> bool {
-        matches!(
-            self.review.as_ref().and_then(|r| r.certification(id)),
-            Some(Certification::Certified(_))
-        )
     }
 
     /// Called on the file worker. Only a matching OS reply may reach the commit.
@@ -235,7 +228,7 @@ command = "viewer"
         assert!(matches!(effect,Some(ExternalEffect::PluginsInstalled(ids)) if ids.len()==2));
         for id in b.step.installed() {
             let dir = home.path().join("plugins").join(id);
-            assert!(matches!(check(home.path(), &dir, id), Status::Approved(_)));
+            assert!(matches!(check(home.path(), &dir, id), Status::Approved));
         }
         assert!(b.apply(|_| panic!("already committed")).unwrap().is_none());
     }

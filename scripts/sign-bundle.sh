@@ -117,15 +117,6 @@ trap 'rm -rf "$TMPDIR_SIGN"' EXIT
 
 SIGNED=0
 for manifest in "${MANIFESTS[@]}"; do
-    if [[ -e "$(dirname "$manifest")/tasty-artifact.json" ]]; then
-        # 파일을 추가하면 발급자가 증명한 목록과 달라진다. 동봉 산출물은 fetch 단계에서 검증한다.
-        if [[ -z "$STAGE_DIR" ]]; then
-            echo "Error: cannot add a manifest signature to a plugin with an artifact proof" >&2
-            exit 1
-        fi
-        echo "  preserved package with artifact proof: $manifest"
-        continue
-    fi
     sig_path="${manifest}.sig"
     digest_path="$TMPDIR_SIGN/$(basename "$(dirname "$manifest")").sha256"
 

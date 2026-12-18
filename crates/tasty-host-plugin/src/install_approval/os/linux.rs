@@ -47,7 +47,8 @@ pub(super) fn authorize() -> AuthResult {
     let Some(process) = subject() else {
         return AuthResult::Unavailable("cannot identify the process for polkit".into());
     };
-    let result = Command::new("/usr/bin/pkcheck")
+    let mut command = Command::new("/usr/bin/pkcheck");
+    command
         .args([
             "--action-id",
             "org.freedesktop.policykit.exec",
@@ -58,8 +59,10 @@ pub(super) fn authorize() -> AuthResult {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .env("LC_ALL", "C")
-        .stderr(Stdio::piped())
-        .output();
+        .stderr(Stdio::piped());
+    // Do not leave a pending authentication request behind if the host exits.
+    let result =
+        tasty_reaper::spawn_bound_to_host(command).and_then(std::process::Child::wait_with_output);
     match result {
         Ok(output) => reported_outcome(output.status.code(), &output.stderr),
         Err(error) => AuthResult::Unavailable(format!("pkcheck: {error}")),
@@ -69,6 +72,67 @@ pub(super) fn authorize() -> AuthResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pending_pkcheck_disconnects_when_the_host_is_killed() {
+        use std::io::Read;
+        use std::os::unix::net::UnixListener;
+        use std::time::{Duration, Instant};
+
+        // Only the helper gets the private socket address. No request reaches system polkit.
+        const CHILD: &str = "TASTY_TEST_PKCHECK_SOCKET";
+        if let Some(socket) = std::env::var_os(CHILD) {
+            assert_eq!(std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS"), Some(socket));
+            assert!(!matches!(authorize(), AuthResult::Approved));
+            return;
+        }
+        if !std::path::Path::new("/usr/bin/pkcheck").exists() {
+            return;
+        }
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("bus");
+        let listener = UnixListener::bind(&path).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = format!("unix:path={}", path.display());
+        let mut host = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                concat!(
+                    module_path!(),
+                    "::pending_pkcheck_disconnects_when_the_host_is_killed"
+                )
+                .split_once("::")
+                .unwrap()
+                .1,
+            ])
+            .env(CHILD, &address)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", &address)
+            .spawn()
+            .unwrap();
+        let timeout = Duration::from_secs(5);
+        let mut connection = None;
+        tasty_utils::test_wait::holds_by(Instant::now() + timeout, || {
+            connection = listener.accept().ok();
+            connection.is_some() || host.try_wait().unwrap().is_some()
+        });
+        // The socket stays open until the actual pkcheck process exits.
+        let mut handshake = [0; 256];
+        let read = connection.as_mut().map(|(stream, _)| {
+            stream.set_read_timeout(Some(timeout))?;
+            stream.read(&mut handshake)
+        });
+        host.kill().unwrap();
+        host.wait().unwrap();
+        assert!(
+            matches!(read, Some(Ok(n)) if n > 0),
+            "missing D-Bus handshake: {read:?}"
+        );
+        let (mut stream, _) = connection.unwrap();
+        let mut rest = Vec::new();
+        stream
+            .read_to_end(&mut rest)
+            .expect("pkcheck must close the socket after host death");
+    }
+
     #[test]
     fn uses_real_process_identity_even_with_punctuation_in_the_command_name() {
         let fields = (4..=23)

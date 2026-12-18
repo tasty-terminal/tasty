@@ -18,9 +18,40 @@ disallowed-methods = [
     { path = "egui::Color32::from_rgba_premultiplied", reason = "테마 색은 theme().X.to_egui_premultiplied()로 변환하세요." },
     { path = "egui::Color32::from_gray", reason = "테마에 정의된 회색을 사용하세요." },
 
+    # 분야: 시스템 대화상자
+    { path = "rfd::MessageDialog::new", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "rfd::MessageDialog::show", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "rfd::AsyncMessageDialog::new", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "rfd::AsyncMessageDialog::show", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxExA", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxExW", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxIndirectA", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxIndirectW", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::Controls::TaskDialog", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows_sys::Win32::UI::Controls::TaskDialogIndirect", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::WindowsAndMessaging::MessageBoxA", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::WindowsAndMessaging::MessageBoxW", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::WindowsAndMessaging::MessageBoxExA", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::WindowsAndMessaging::MessageBoxExW", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::WindowsAndMessaging::MessageBoxIndirectA", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::WindowsAndMessaging::MessageBoxIndirectW", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::Controls::TaskDialog", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+    { path = "windows::Win32::UI::Controls::TaskDialogIndirect", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
+
     # 분야: 경로
     # 항목은 이 구획에 더한다.
 
     # 분야: 시간
     # 항목은 이 구획에 더한다.
+]
+
+# 운영체제 인증을 제외한 대화상자는 Tasty UI에서 그린다.
+disallowed-types = [
+    { path = "rfd::MessageDialog", reason = "Tasty 내부 확인창을 사용하세요.", allow-invalid = true },
+    { path = "rfd::AsyncMessageDialog", reason = "Tasty 내부 확인창을 사용하세요.", allow-invalid = true },
+    { path = "gtk::MessageDialog", reason = "Tasty 내부 확인창을 사용하세요.", allow-invalid = true },
+    { path = "gtk::AlertDialog", reason = "Tasty 내부 확인창을 사용하세요.", allow-invalid = true },
+    { path = "objc2_app_kit::NSAlert", reason = "Tasty 내부 확인창을 사용하세요.", allow-invalid = true },
 ]

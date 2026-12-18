@@ -42,7 +42,7 @@ fn only_valid_items_reach_the_prompt_and_empty_batches_do_not_prompt() {
     let good = stage(home.path(), "org.example.good");
     let bad = stage(home.path(), "org.example.bad");
     let reserved = stage(home.path(), "com.tasty.unknown");
-    fs::write(bad.join("tasty-artifact.json"), "{}").unwrap();
+    fs::write(bad.join("tasty-plugin.toml.sig"), "{}").unwrap();
     let (item, refused) = Review::prepare(
         Operation::Update,
         Origin::CliTerminal,
@@ -52,10 +52,7 @@ fn only_valid_items_reach_the_prompt_and_empty_batches_do_not_prompt() {
     let item = item.unwrap();
     assert_eq!(refused.len(), 2);
     assert_eq!(item.request().summary(200), "org.example.good 1.0.0");
-    assert_eq!(
-        item.certification("org.example.good"),
-        Some(&Certification::Uncertified)
-    );
+
     assert!(
         Review::prepare(Operation::Install, Origin::Host, [bad, reserved])
             .unwrap()
@@ -111,11 +108,16 @@ fn corruption_is_isolated_and_a_mismatch_never_rewrites_history() {
     let dir = home.join("plugins").join(id);
     let record = location(home, id);
     let original = fs::read(&record).unwrap();
-    assert_eq!(
-        check(home, &dir, id),
-        Status::Approved(Certification::Uncertified)
-    );
+    assert_eq!(check(home, &dir, id), Status::Approved);
     fs::write(dir.join("viewer"), "replaced").unwrap();
+    assert_eq!(check(home, &dir, id), Status::Changed);
+    assert_eq!(fs::read(&record).unwrap(), original);
+    fs::write(dir.join("viewer"), "original").unwrap();
+    assert_eq!(check(home, &dir, id), Status::Approved);
+    fs::write(dir.join("added"), "extra").unwrap();
+    assert_eq!(check(home, &dir, id), Status::Changed);
+    fs::remove_file(dir.join("added")).unwrap();
+    fs::remove_file(dir.join("viewer")).unwrap();
     assert_eq!(check(home, &dir, id), Status::Changed);
     assert_eq!(fs::read(&record).unwrap(), original);
     fs::write(dir.join("viewer"), "original").unwrap();
@@ -125,7 +127,7 @@ fn corruption_is_isolated_and_a_mismatch_never_rewrites_history() {
         assert_eq!(fs::read(&record).unwrap(), data);
         assert_eq!(
             check(home, &home.join("plugins").join(second), second),
-            Status::Approved(Certification::Uncertified)
+            Status::Approved
         );
     }
 }

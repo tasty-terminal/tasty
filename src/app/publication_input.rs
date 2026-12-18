@@ -176,6 +176,8 @@ fn weight(event: &DeferredEvent) -> usize {
                 + std::mem::size_of_val(targets.as_slice())
         }
         #[cfg(feature = "gui")]
+        DeferredEvent::App(AppEvent::ReviewPluginUpgrade { body, .. }) => base + body.len(),
+        #[cfg(feature = "gui")]
         DeferredEvent::App(AppEvent::RunLuaScript { source, name, .. }) => {
             base + source.len() + name.len()
         }

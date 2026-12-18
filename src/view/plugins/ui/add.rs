@@ -459,12 +459,7 @@ fn compute_trust_state(dir: &std::path::Path) -> AddTrustState {
 
     let verdict = judge_signature(dir);
     if !cfg!(debug_assertions) && !matches!(verdict, TrustVerdict::Mismatch(_)) {
-        use tasty_host_plugin::package_files::certificate::{Certification, verify};
-        return match verify(dir) {
-            Ok(Certification::Uncertified) => AddTrustState::Unsigned,
-            Ok(Certification::Certified(_)) => AddTrustState::Trusted,
-            Err(reason) => AddTrustState::SignatureError(reason.to_string()),
-        };
+        return AddTrustState::Unsigned;
     }
     match verdict {
         TrustVerdict::Trusted | TrustVerdict::AcceptedUnverified => AddTrustState::Trusted,

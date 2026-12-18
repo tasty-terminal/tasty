@@ -92,8 +92,11 @@ impl Screen {
         };
         let status = if self.wizard.is_pending() {
             Some(t("setup.saving"))
-        } else if self.loading.is_some() {
-            Some(t("plugin_auth.waiting"))
+        } else if let Some((job, _)) = &self.loading {
+            Some(match job {
+                super::PluginJob::Scan => t("setup.plugins_checking"),
+                super::PluginJob::Install => t("plugin_auth.waiting"),
+            })
         } else if install {
             Some(t("plugin_auth.needs_confirm"))
         } else {
@@ -414,27 +417,12 @@ impl Screen {
         for (id, version) in items {
             let installed = bundle.step.installed().contains(&id);
             let mut selected = bundle.step.selected(&id);
-            let cert = if installed {
-                t("setup.plugin_installed")
-            } else if bundle.certified(&id) {
-                t("setup.plugin_certified")
-            } else {
-                t("setup.plugin_uncertified")
-            };
-            if checkbox(
-                ui,
-                th,
-                &mut selected,
-                &format!("{id} {version} · {cert}"),
-                !installed,
-                Ground::Panel,
-            )
-            .changed()
-            {
-                bundle.step.set_selected(&id, selected);
+            let mut label = format!("{id} {version}");
+            if installed {
+                label.push_str(&format!(" · {}", t("setup.plugin_installed")));
             }
-            if !installed && !bundle.certified(&id) {
-                ui.small(t("setup.plugin_uncertified_note"));
+            if checkbox(ui, th, &mut selected, &label, !installed, Ground::Panel).changed() {
+                bundle.step.set_selected(&id, selected);
             }
         }
     }

@@ -1,6 +1,6 @@
 # Plugin 패키징 — 서명 + staging 동기화 + 생태계 정책
 
-release·dist 빌드는 잠금 파일에 지정된 공식 플러그인을 받고 증명을 검증한다. 증명이 없는 기존 번들은 매니페스트에 서명한다. 패키지별로 파일을 배치하고 원본과 대조한다. 설치 승인과 업데이트과 작성 형식·신뢰·호환성 정책은 아래 [생태계 정책](#생태계-정책--업데이트--호환성-분류) 절, 제작은 [plugin-development](plugin-development.md).
+release·dist 빌드는 잠금 파일에 지정된 공식 플러그인을 받아 SHA-256을 대조하고 매니페스트에 서명한다. 패키지별로 파일을 배치하고 원본과 대조한다. 설치 승인과 업데이트, 작성 형식·신뢰·호환성 정책은 아래 [생태계 정책](#생태계-정책--업데이트--호환성-분류) 절, 제작은 [plugin-development](plugin-development.md).
 
 ## 번들 plugin 목록 (SoT)
 
@@ -30,7 +30,7 @@ release·dist 빌드는 잠금 파일에 지정된 공식 플러그인을 받고
 - 이 목록과 `BUILTINS`가 잠금 파일의 id 집합과 맺는 관계는 doc-guards `bundled_lock_entries_are_builtins_and_builtins_are_locked`가 본다([계약 호환 가드](#계약-호환-가드)).
 - 번들 설치·갱신은 번들 폴더 매니페스트의 `id`가 폴더 이름(`BuiltinSpec::id`)과 같은지 복사 전에 확인한다. 다르면 복사 없이 실패로 남긴다.
 
-배포 패키지의 plugin 폴더(`plugins/<id>/`)에는 받은 산출물 폴더가 통째로 들어가고, non-debug 패키징이 `tasty-plugin.toml.sig`(서명 sidecar)를 더한다: `<bin>`(Windows `.exe`) · Windows는 그 exe와 짝인 `.pdb` · `tasty-plugin.toml`(매니페스트) · `lang/*.toml` · 고지 파일(`LICENSE` 등, 릴리스마다 다를 수 있다) · `tasty-plugin.toml.sig`.
+배포 패키지의 플러그인 폴더(`plugins/<id>/`)에는 실행 파일(Windows는 `.exe`와 해당 `.pdb`), `tasty-plugin.toml`, `lang/*.toml`, 고지 파일 등 받은 산출물을 그대로 넣는다. 패키징 단계에서 매니페스트 서명 `tasty-plugin.toml.sig`를 더한다.
 
 ### 배포 제외 플래그 (`bundle = false`)
 
@@ -275,11 +275,13 @@ dist 스크립트는 플러그인을 빌드하지 않는다. 서명 키를 준�
 | 패키지 | plugin 폴더 | 목록의 원천 | 대조 |
 |---|---|---|---|
 | Linux `.tar.gz`·헤드리스 `.tar.gz` | `plugins/` | 스테이징 폴더 복사 | 목록의 파일 집합, 푼 트리의 바이트 |
-| Linux `.deb`·`.rpm` | `/usr/lib/tasty/plugins/` | `Cargo.toml` assets의 `target/bundled-plugins/**/*` glob 하나. rpm은 `build-linux.sh`가 그 파일들의 조상 폴더 항목을 덧붙인다 | 패키지 목록의 파일 집합. rpm은 헤더 목록의 일반 파일로 비교하고 payload를 풀어 파일 내용까지 대조하며 폴더 소유도 확인한다 |
-| Linux `.AppImage` | `usr/bin/plugins/` | 스테이징 폴더 복사 | linuxdeploy에 넘긴 AppDir의 바이트 |
+| Linux `.deb`·`.rpm` | `/usr/lib/tasty/plugins/` | `Cargo.toml` assets의 `target/bundled-plugins/**/*` glob 하나. rpm은 `build-linux.sh`가 그 파일들의 조상 폴더 항목을 덧붙인다 | 목록과 압축 해제 후 파일 내용. rpm은 폴더 소유도 확인한다 |
+| Linux `.AppImage` | `usr/bin/plugins/` | 스테이징 폴더 복사 | 완성된 AppImage에서 추출한 파일 집합과 바이트 |
 | macOS `Tasty.app`·`.dmg`·헤드리스 `.tar.gz` | `Contents/Resources/plugins/`, 헤드리스는 `plugins/` | 스테이징 폴더 복사(앱 codesign 전) | 앱·마운트한 DMG·푼 헤드리스 트리의 바이트, 헤드리스 목록의 파일 집합 |
 | Windows `.zip`·헤드리스 `.zip` | `plugins\` | 스테이징 폴더 복사 | 푼 트리의 파일 집합·SHA256 |
 | Windows `.msi` | `bin\plugins\` | 빌드 때 만드는 `target\bundled-plugins.wxs` | 관리 설치(또는 `dark.exe -x`) 트리의 파일 집합·SHA256 |
+
+최종 패키지를 풀어 상대 경로의 대소문자와 내용을 대조한다. 설치할 때 거부되는 하드 링크와 심볼릭 링크, Windows의 정션 등 재분석 지점도 패키지 검사에서 거부한다. Windows에서는 `pwsh -NoProfile -File scripts/tests/bundled-plugins.ps1`로 경로 변경, 파일 누락, 링크와 내용 변경을 시험한다. Unix에서는 `cargo test --locked -p tasty-doc-guards --test bundled_plugin_tree`를 실행한다.
 
 - deb·rpm assets는 mode를 적지 않아 파일 권한을 그대로 싣는다. rpm의 폴더 항목만 권한 755를 명시한다. `build-linux.sh`가 서명 뒤 실행 권한이 있는 파일은 755, 나머지는 644로 맞춘다. 두 도구는 `--profile <p>`를 받으면 assets의 `target/release/` 접두를 `target/<p>/`로 바꿔 읽고, `target/bundled-plugins`는 그대로 읽는다.
 - MSI fragment는 받은 폴더를 그대로 옮긴 `DirectoryRef Id='PluginsDir'`와 `ComponentGroup Id='BundledPlugins'`다. Directory·Component·File Id는 상대 경로의 SHA-256 앞 24자리라 폴더 구성이 같으면 같다. `wix/main.wxs`는 `Bin` 아래에 빈 `PluginsDir`만 두고 `Binaries` 기능이 그 그룹을 담는다. `cargo wix --include`로 fragment를 넘긴다. doc-guards `wix_takes_bundled_plugins_from_the_generated_group`가 `main.wxs`에 플러그인 파일이 남지 않았는지와 이 연결을 확인한다. 생성 결과는 MSI를 만든 뒤 위 대조가 확인한다.
@@ -300,13 +302,13 @@ plugin 시스템의 작성 형식·배포·신뢰·호환성·hot reload 정책�
 |------|-----------|------------------|
 | 작성 형식 | 별도 OS 프로세스. Rust SDK 제공. WASM 실험은 보류 | 다른 언어·강제 격리가 필요한 실제 소비자 |
 | 배포 | 로컬 경로 설치와 앱 동봉 번들. 공개 마켓플레이스 미지원 | 외부 플러그인의 배포·독립 업데이트 요구 |
-| 신뢰 | 매니페스트 서명 판정·미인증 설치 선택. 설치 뒤에는 권한 제한 없음 | OS 접근까지 제한해야 하는 요구 |
+| 신뢰 | 배포 파일 해시 대조, 미인증 설치 경고, OS 승인과 실행 전 대조. 실행 뒤에는 별도 샌드박스 없음 | OS 접근까지 제한해야 하는 요구 |
 | 호환 | HOST_API_VERSION 메이저 일치. 추가 필드는 optional+default. 매니페스트의 선택 키 `min_tasty_version`으로 받아들일 가장 낮은 Tasty 버전을 적는다. 이 판정은 서명·선언 검사보다 먼저 하고, debug 빌드는 경고만 한다([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전)) | 기존 필드의 의미나 필수 조건 변경 |
 | 재적재 | disable→enable 또는 아래 개발용 자동 reload | 상태를 잃지 않는 교체가 실제로 필요할 때 |
 
 플러그인의 직접 파일·네트워크 접근은 제한하지 않는다.
 OS 샌드박스는 아직 제공하지 않으며 WASM도 지원 기능으로 안내하지 않는다.
-제품의 보안 기준은 [플러그인 원칙](../principles/plugins.md)의 인증, 미인증 설치 경고, [설치 승인](../principles/plugins.md#설치-승인)이다. 현재 구현은 설치 승인(OS 인증과 실행 때 대조)을 하지 않는다. 마켓플레이스의 도입 조건으로 OS 샌드박스나 설치 후 권한 제약을 요구하지 않는다. 현재 release의 매니페스트 서명 거절·신뢰 DB 검사는 새 인증 제도와 다르며 원칙을 충족한 구현으로 설명하지 않는다.
+[플러그인 원칙](../principles/plugins.md)에 따라 배포 빌드는 산출물 인증과 설치 승인을 구분한다. 미인증 패키지는 경고를 확인한 뒤 OS 승인을 요청할 수 있다. 매니페스트 서명이 일치하지 않는 패키지는 승인 전에 거부한다. 마켓플레이스의 도입 조건으로 OS 샌드박스나 설치 후 권한 제약을 요구하지 않는다.
 Lua는 호스트에 등록한 사용자 스크립트 실행 기능이며 플러그인 실행 형식과 별개다.
 
 ### 프로토콜 호환성
@@ -328,9 +330,9 @@ BUILTINS 각 항목에 대해 bundle vs 설치본 매니페스트 version 비교
 
 #### bundle signature 검증
 
-매니페스트의 `.sig`와 전체 파일을 대상으로 하는 [배포 증명](release.md#전체-배포-파일의-증명)은 별개다. 매니페스트 서명만으로 산출물을 인증하지 않는다. 서명이나 증명이 일치하지 않는 항목은 설치와 업데이트에서 제외한다. 배포 빌드는 실행 전에도 승인 기록과 설치본을 대조한다.
+매니페스트 서명만으로 산출물을 인증하지 않는다. 매니페스트 서명이 일치하지 않는 항목은 설치와 업데이트에서 제외한다. 배포 빌드는 실행 전에도 승인 기록과 설치본을 대조한다.
 
-#### 수동 재설치 — `tasty plugin upgrade-builtins`
+#### 개발 빌드의 수동 재설치 — `tasty plugin upgrade-builtins`
 
 - `--force` — 동일/하위 버전도 강제 덮어쓰기(corruption 복구).
 - `--restore-removed <ID>`(반복) / `--restore-removed-all` — `tasty plugin remove` 로 `removed_builtins` 에 박힌 항목을 unmark 해 재설치 대상화. 부팅 자동 install 경로는 절대 unmark 하지 않음 — 이 flag 만 진입점.
@@ -358,7 +360,7 @@ plugin 의 `lang/` 키는 **plugin id prefix** 권장(`com.example.explorer.menu
 
 | 증상 | 조치 |
 |------|------|
-| `Skipped { signature-invalid }` 로 builtin 미설치 | non-debug 인데 `.sig` 부재. 패키징본(exe-relative `plugins/`)은 `sign-bundle.sh` 후 재빌드. workspace 산출물 직접 실행(`target/<profile>/tasty.exe`)은 non-debug 에서 dev bundle 동기화를 안 하므로, `PROFILE=<profile> just build-plugins`(서명 + `.sig` 스테이징)로 `target/<profile>/builtin-plugins/` 를 다시 채운다 |
+| 번들 업데이트에서 매니페스트 서명 불일치로 제외됨 | 잠금 파일과 일치하는 원본을 다시 받는다. 서명 뒤 매니페스트가 바뀌지 않았는지 확인한다. |
 | 로컬 release 에서 dev key 서명 검증 실패 | `dev-pubkey.bin` 이 사용 private key 와 불일치 → `gen-dev-key.sh` 로 두 파일 함께 갱신 |
 | Windows `candle could not be found` | WiX 3.x 미설치/`WIX` env 누락 → `winget install WiXToolset.WiXToolset` |
 

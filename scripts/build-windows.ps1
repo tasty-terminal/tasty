@@ -237,35 +237,9 @@ function Stage-Plugins {
     Copy-Item -Recurse -Force -Path (Join-Path $BundledPluginsDir "*") -Destination $PluginsDir
 }
 
-# 폴더 아래 파일의 상대 경로(\ 구분)를 낸다.
-function Get-BundledPluginFiles([string]$Root) {
-    $base = (Resolve-Path $Root).Path.TrimEnd('\') + '\'
-    return @(Get-ChildItem -Path $Root -Recurse -File -Force | ForEach-Object { $_.FullName.Substring($base.Length) })
-}
-
-# 풀린 트리의 plugins 폴더가 스테이징 폴더와 파일 집합·SHA256 모두 같은지 본다.
+. (Join-Path $PSScriptRoot "lib\bundled-plugins.ps1")
 function Test-BundledPluginTree([string]$Root, [string]$Label) {
-    if (-not (Test-Path $Root)) {
-        Write-Error "$Label has no plugins folder ($Root)"
-        exit 1
-    }
-    $want = Get-BundledPluginFiles $BundledPluginsDir
-    $got = Get-BundledPluginFiles $Root
-    $missing = @($want | Where-Object { $got -notcontains $_ })
-    $extra = @($got | Where-Object { $want -notcontains $_ })
-    if ($missing.Count -gt 0 -or $extra.Count -gt 0) {
-        Write-Error "bundled plugins in $Label differ from $BundledPluginsDir; missing: $($missing -join ', '); extra: $($extra -join ', ')"
-        exit 1
-    }
-    foreach ($f in $want) {
-        $a = (Get-FileHash (Join-Path $BundledPluginsDir $f) -Algorithm SHA256).Hash
-        $b = (Get-FileHash (Join-Path $Root $f) -Algorithm SHA256).Hash
-        if ($a -ne $b) {
-            Write-Error "$f in $Label differs from $BundledPluginsDir"
-            exit 1
-        }
-    }
-    Write-Host "  plugins $Label :: $($want.Count) files match $BundledPluginsDir"
+    Assert-BundledPluginFiles $BundledPluginsDir $Root $Label
     Test-PluginPdbPairs $Root $Label
 }
 
