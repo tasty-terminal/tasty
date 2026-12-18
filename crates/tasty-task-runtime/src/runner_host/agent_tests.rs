@@ -992,3 +992,37 @@ fn the_instruction_tells_how_to_ask_for_input() {
 
 #[path = "agent_session_tests.rs"]
 mod session;
+
+#[test]
+fn mapped_cwd_and_structured_submission_work_for_both_providers() {
+    for name in ["claude", "codex"] {
+        let (_td, ctx) = fresh_ctx();
+        let fake = FakeProvider::install(&ctx, "active");
+        let mut exec = HostExecutor::new(ctx.clone());
+        let session = serde_json::from_value(json!({"kind":"new"})).unwrap();
+        let mut task = create(
+            &ctx,
+            session,
+            contract(json!({"contract_version":2,
+           "input_schema":{"type":"object","fields":{"dir":{"type":"string"}}},
+           "output_schema":{"type":"enum","values":["pass","revise"]},
+           "bindings":{"dir":{"literal":"my work dir"}},"input_mapping":{"cwd":"/dir"}})),
+        );
+        if let TaskCommand::Agent { provider, .. } = &mut task.command {
+            *provider = name.into();
+        }
+        let h = dispatch(&mut exec, &ctx, &task);
+        wait_spawned(&mut exec, &ctx, &task, &h);
+        assert_eq!(fake.sent(&format!("{name}.spawn"))[0]["cwd"], "my work dir");
+        let turn = ctx.agent_turns.get(42).unwrap();
+        ctx.agent_turns
+            .submit(1, &task.id, &turn.attempt, &turn.token, json!("pass"))
+            .unwrap();
+        ctx.agent_turns
+            .report(42, name, TurnEvent::Ended(TurnEnd::Answer(None)));
+        let PollOutcome::Done(result) = exec.poll(&h) else {
+            panic!("expected {name} completion")
+        };
+        assert_eq!(result.output.unwrap()[report::SUBMITTED], "pass");
+    }
+}

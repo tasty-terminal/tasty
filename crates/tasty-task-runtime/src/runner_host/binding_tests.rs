@@ -343,3 +343,39 @@ fn a_file_argument_passes_an_existing_readable_path_and_refuses_the_rest() {
     // Tasty 는 파일을 만들거나 지우지 않는다.
     assert_eq!(std::fs::read_to_string(&data).unwrap(), "file body");
 }
+
+#[cfg(unix)]
+#[test]
+fn mapped_cwd_is_resolved_when_the_task_runs() {
+    let (td, ctx) = fresh_ctx();
+    let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+    let dir = td.path().join_local("new $(dir)");
+    let task = |id: &str| {
+        json!({"id":id,
+        "command":{"kind":"run","workspace_id":1,"command":["sh","-c","test -f marker"]},
+        "input_schema":{"type":"object","fields":{"path":{"type":"string"}}},
+        "bindings":{"path":{"literal":dir}},"input_mapping":{"cwd":"/path"}})
+    };
+    let mut graph = json!({"contract_version":2,"tasks":[task("mapped")]});
+    graph["tasks"][0]["command"]["cwd"] = json!(".");
+    assert!(store_op(&ctx, |s| s.plan_graph(1, spec(graph), 0)).is_err());
+    for (id, expected) in [("mapped", "succeeded"), ("missing", "failed")] {
+        store_op(&ctx, |s| {
+            s.submit_graph(1, spec(json!({"contract_version":2,"tasks":[task(id)]})), 0)
+                .unwrap()
+        });
+        if id == "mapped" {
+            std::fs::create_dir(&dir).unwrap();
+            std::fs::write(dir.join_local("marker"), "").unwrap();
+        } else {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        tick_until_terminal(&ctx, &mut runner, id);
+        let result = get(&ctx, id);
+        assert_eq!(result.state.name(), expected, "{:?}", result.result);
+        assert_eq!(
+            result.input_snapshot.unwrap().execution.cwd.as_deref(),
+            dir.to_str()
+        );
+    }
+}

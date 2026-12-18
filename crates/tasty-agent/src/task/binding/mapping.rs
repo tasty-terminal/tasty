@@ -31,6 +31,8 @@ pub struct InputMapping {
     /// `name` 과 함께 쓸 수 없다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub barrier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 /// run argv 요소 하나의 출처.
@@ -66,6 +68,7 @@ impl InputMapping {
             && self.params.is_empty()
             && !self.input_block
             && self.barrier.is_none()
+            && self.cwd.is_none()
     }
 }
 
@@ -87,6 +90,8 @@ pub struct ResolvedExecution {
     /// wait_barrier 가 입력에서 받은 barrier 이름.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub barrier: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 impl ResolvedExecution {
@@ -96,6 +101,7 @@ impl ResolvedExecution {
             && self.params.is_none()
             && self.instruction.is_none()
             && self.barrier.is_none()
+            && self.cwd.is_none()
     }
 }
 
@@ -152,7 +158,12 @@ pub(super) fn check_mapping(
             ..
         }
     );
-    if !input_is_unit && is_agent && !mapping.input_block && !selects_session {
+    if !input_is_unit
+        && is_agent
+        && !mapping.input_block
+        && !selects_session
+        && mapping.cwd.is_none()
+    {
         return Err(fail(
             "agent input reaches the session only through input_mapping input_block".into(),
             loc,
@@ -222,6 +233,29 @@ pub(super) fn check_mapping(
                 ),
                 l,
             ));
+        }
+    }
+    if let Some(pointer) = &mapping.cwd {
+        let l = format!("{loc}/cwd");
+        if !matches!(
+            command,
+            TaskCommand::Run { cwd: None, .. }
+                | TaskCommand::Agent {
+                    session: crate::task::agent::AgentSession::New { cwd: None, .. },
+                    ..
+                }
+        ) {
+            return Err(fail(
+                "cwd mapping requires run or a new agent session without a fixed cwd".into(),
+                l,
+            ));
+        }
+        let schema = present_at(pointer, l.clone())?;
+        let r = defs
+            .resolve(&schema)
+            .map_err(|e| typed_failure(Some(task_id), e, l.clone(), None))?;
+        if !matches!(r.kind, TypeKind::String { .. }) || r.nullable {
+            return Err(fail(format!("cwd at '{pointer}' must be a string"), l));
         }
     }
     if let Some(pointer) = &mapping.barrier {
@@ -334,7 +368,19 @@ pub(super) fn resolve_execution(
         stdin: mapping.stdin,
         ..Default::default()
     };
+    if let Some(pointer) = &mapping.cwd {
+        let Some(Value::String(dir)) = value_at(&internal, pointer) else {
+            return Err(fail(
+                format!("cwd at '{pointer}' must be a string"),
+                "/input_mapping/cwd".into(),
+            ));
+        };
+        out.cwd = Some(dir.clone());
+    }
     let cwd = match &task.command {
+        TaskCommand::Run { .. } if out.cwd.is_some() => {
+            out.cwd.as_deref().map(std::path::Path::new)
+        }
         TaskCommand::Run { cwd, .. } => cwd.as_deref(),
         _ => None,
     };

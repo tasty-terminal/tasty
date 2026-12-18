@@ -76,7 +76,7 @@ v2 의 int64 값은 내부에서는 정수로 들고, 직렬화할 때(저장·I
 
 #### 작업·workflow 조회
 
-`workflow-submit`과 `workflow-run`에 `--dry-run`을 주면 `agent.workflow_validate`가 정의와 입력을 검사하고 job 수와 task 수를 반환한다. 실행 환경은 검사하지 않는다.
+`workflow-submit`과 `workflow-run`에 `--dry-run`을 주면 `agent.workflow_validate`가 정의와 입력을 검사하고 job 수와 task 수를 반환한다. 실행 환경은 검사하지 않는다. 실행 때 정하는 작업 폴더와 입력 연결은 [입력 binding](../../dev-guide/agent-runner.md#입력-binding)을 따른다.
 
 `task_get`의 CLI 출력에는 command 종류, `depends_on`, `on_failure`, `metadata`가 포함된다. v2 task 는 회차(`attempt:`), 레코드 revision(`revision:`), 입력 출처(`input: <필드> <- <원본 task><포인터> (attempt <원본 회차>)`), 최종 출력(`output: <값> (from <출력 자리>)`)을 더한다. 출력이 없으면 `output: none` 과 실패 단계·코드를 적어(`error: execution/result_missing: ...`) 결과를 내지 않고 끝난 task 가 성공처럼 보이지 않는다. `task_graph`의 노드는 `command_kind`·`on_failure_kind`·`skip` 을, 엣지는 `depends_on`·`fallback`·`reduce`·`binding`(v2 입력 binding 의 원본 → 받는 task)·`transition`(전이, `selection` 포함) 종류를 제공한다. 같은 원본에서 `depends_on` 과 `binding` 이 함께 오면 JSON 엣지는 둘 다 내고, dot 과 workflow 화면은 `binding` 한 줄만 그린다. dot 에서는 depends_on 실선, fallback 주황 파선, reduce 파랑 점선, binding 청록 파선, transition 남보라 파선이고 전이는 선택 상태를 라벨로 붙여 선택된 간선은 굵게, 선택되지 않았거나 쓸 수 없는 간선은 반투명으로 그린다. dot 노드는 상태를 라벨로 적고, 갈래에서 선택되지 않아 건너뛴 노드(`skip.reason: branch_not_selected`)는 `not selected` 라벨과 파선 테두리로 앞 작업 때문에 건너뛴 노드(`skipped`)와 구분한다. JSON·dot·workflow 화면은 같은 수집기에서 간선을 얻고, dot 과 workflow 화면만 같은 쌍의 depends_on 을 binding 한 줄로 줄여 그린다. workflow 화면의 표시는 [workflow 그래프 surface](../../surfaces/workflow-graph/index.md)에 있다.
 

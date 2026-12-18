@@ -55,6 +55,17 @@ impl HostExecutor {
         if let Some(f) = &snapshot.failure {
             return Err(format!("input: {}", f.message));
         }
+        // Only change the dispatch copy. Keep the declared command intact for retries.
+        if let Some(dir) = &snapshot.execution.cwd {
+            match &mut task.command {
+                TaskCommand::Run { cwd, .. } => *cwd = Some(dir.into()),
+                TaskCommand::Agent {
+                    session: tasty_agent::task::agent::AgentSession::New { cwd, .. },
+                    ..
+                } => *cwd = Some(dir.clone()),
+                _ => unreachable!("validated cwd mapping"),
+            }
+        }
         task.input_snapshot = Some(snapshot);
         Ok(())
     }
