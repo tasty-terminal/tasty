@@ -83,7 +83,7 @@ terminal tell·broadcast·respawn 실행 함수는 `EngineMut` 대신 `TerminalI
 | `memory` | View 필드 아님. AppServices/EngineRuntime의 실행 저장소 | process/engine | App·runtime adapter → 저장 서비스 | EngineRuntime 사용 |
 | `pending_lifecycle_events` | View 필드 아님. EngineRuntime 완료 큐 | engine 요청 | retirement 완료 → plugin 통지 | EngineRuntime 사용 |
 | `pending_host_events` | View 필드 아님. EngineRuntime 및 AppState의 별도 큐 | engine/process 요청 | 확정 결과·표시 관측 → Event Bus, hook 완료 | EngineRuntime drain |
-| `last_focused_surface_id` · `last_active_workspace_id` · `last_focused_tab` · `last_tab_locations` | 실행 자원 (변화 감지 기준값) | 세션 | GUI tick 의 감지 → 같은 자리 | 없음 |
+| `last_focused_surface_id` · `last_active_workspace_id` · `last_focused_tab` | 실행 자원 (변화 감지 기준값) | 세션 | GUI tick 의 감지 → 같은 자리 | 없음 |
 | `explorer_views` · `workflow_graph_views` | 사용자 view 상태 | 열림 (surface 수명) | surface 그리기 → surface 닫힘 | 없음 |
 | `explorer_clipboard` | 사용자 view 상태. AppServices 공용 슬롯의 핸들로 모든 창이 같은 값을 본다 | 세션 (process) | 어느 창의 explorer 복사·잘라내기 → 잘라내기 붙여넣기 성공(붙여넣은 창이나 surface 가 그 사이 닫혔어도 App 이 공용 슬롯에서 정리) | 없음 |
 | `branch_cache` | 사용자 view 상태 (상태바 표시 cache) | 세션 | busy tick 이 포커스 surface 로 갱신 → 다음 busy tick 이 덮어씀 | 없음 |
@@ -93,7 +93,7 @@ terminal tell·broadcast·respawn 실행 함수는 `EngineMut` 대신 `TerminalI
 | `pending_handler_ipc` | 실행 자원 (큐) | 요청 | 파일 핸들러 dispatch → 메인 루프 | 없음 (넣는 자리 `file::dispatch` 의 핸들러 실행도 GUI 다) |
 | `file_handler_recent` | 사용자 선택 기록 | 영속 | 창 생성 시 디스크 로드·picker 선택 → — | 없음 |
 | `drop_hover` · `pending_file_drops` | 사용자 view 상태 | 열림·요청 | OS drag&drop → frame end | 없음 |
-| `plugin_popup_closes` · `plugin_popup_focus_bumps` · `plugin_banner_closes` | 실행 자원 (큐) | 요청 | egui 패스 → 메인 루프가 plugin 에 통지 | 없음 |
+| `plugin_popup_closes` · `plugin_popup_focus_bumps` | 실행 자원 (큐) | 요청 | egui 패스 → 메인 루프가 plugin 에 통지 | 없음 |
 | `plugin_mesh_popup_regions` · `plugin_popup_ime_cursor_area` | 사용자 view 상태 | 프레임 | egui 패스 → 합성·IME | 없음 |
 | `plugin_mesh_popup_forward` · `plugin_mesh_banner_forward` | 사용자 view 상태 | 열림 | egui 패스 → 합성 | 없음 |
 | `plugin_mesh_banner_regions` | 사용자 view 상태 | 프레임 | egui 패스 → 합성 | 없음 |

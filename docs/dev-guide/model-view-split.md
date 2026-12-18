@@ -2,14 +2,14 @@
 
 `tasty-model` 의 surface 모델은 GUI에 의존하지 않는다(egui/wgpu 직접 사용 금지). 휘발성 GUI 상태(텍스처·캐시·편집 세션·스크롤·팝업 버퍼)는 호스트 측 **View** 구조체에 둔다. host 가 egui 로 직접 그리는 내장 surface 에 뷰 상태를 더할 때 이 패턴을 따른다.
 
-`tasty-model` 이 의존하는 type-\* crate 는 `tasty-type-geometry`(LogicalPx/PhysicalPx)와 `tasty-type-appearance` 다 — 둘 다 GUI 타입을 들이지 않는다.
+`tasty-model` 이 의존하는 type-\* crate 는 `tasty-type-geometry`(LogicalPx/PhysicalPx)·`tasty-type-appearance`·`tasty-type-attach` 다 — 모두 GUI 타입을 들이지 않는다.
 
 
 공통 창 상태는 `crates/tasty-view/src/state.rs`의 `ViewState`, OS 창과 GPU는 `ViewBase`, MainView 전용 선택·viewport·popup 데이터는 `MainViewState`에 둔다. 비동기 구조 완료가 화면 선택을 바꿀 때는 originating View identity와 NavigationState의 선택 세대를 확인한다. 선택 값 자체는 그 View가 읽는 세션 트리 노드의 선택 칸에 있다. EngineSession의 kind 인스턴스는 구조 트리 leaf의 객체 칸에서 engine 입구(`surface_object` 등)로 빌리며, 구조 트리의 SurfaceDescriptor를 실행 객체로 downcast하지 않는다.
 
 ## View에 제공하는 조회와 실행 요청
 
-`EngineRead::find_surface_by_id`는 내부 실행 객체를 숨긴 `SurfaceRead`를 반환한다. 이 wrapper는 `as_any`나 `Deref`로 원 `dyn Surface`를 꺼내는 출구를 제공하지 않는다. ID·kind·표시 이름·CWD 같은 조회와 내장 Empty·Explorer·workflow의 불변 표시 참조를 사용한다. 이 타입들은 값을 보유하며 변경에는 실행 owner의 가변 차용이 필요하다. mesh의 표시 정보도 실행 binding과 구분한다. `remote_webview()`는 kind·URL·NavState만 제공하며 RemoteSurface의 writer Arc나 sender를 노출하지 않는다.
+`EngineRead::find_surface_by_id`는 내부 실행 객체를 숨긴 `SurfaceRead`를 반환한다. 이 wrapper는 `as_any`나 `Deref`로 원 `dyn Surface`를 꺼내는 출구를 제공하지 않는다. ID·kind·표시 이름·CWD 같은 조회와 내장 Empty·Explorer·child graph·workflow의 불변 표시 참조를 사용한다. 이 타입들은 값을 보유하며 변경에는 실행 owner의 가변 차용이 필요하다. mesh의 표시 정보도 실행 binding과 구분한다. `remote_webview()`는 kind·URL·NavState만 제공하며 RemoteSurface의 writer Arc나 sender를 노출하지 않는다.
 
 View는 로컬 표시 상태를 직접 바꾸고, 실행 변경은 고정 대상의 `EngineAction`(일반 명령)·`FrameEffect`(프레임 단계 효과), Explorer 파일 요청 또는 journal 요청으로 App에 반환한다. App이 원 binding을 대조한 뒤 Engine 실행 owner를 빌려 적용한다. 읽기 위해 전체 surface 모델을 복제하거나, 화면 store를 빌리기 위해 도메인 writer를 View에 전달하지 않는다.
 
@@ -23,7 +23,7 @@ View에서 캡처하는 `runtime::surface_binding`과 HTML 요청 계약은 `gui
 - **테스트 용이성** — 모델 단위 테스트가 GUI 컨텍스트 없이 가능.
 - **정리 일관성** — View 가 store 에 모이면 surface 닫힘 시 한 곳에서 일괄 해제.
 
-> 적용 대상은 **host 내장 surface**(host 가 egui 로 그리는 surface, 현재 explorer·workflow_graph·empty)다. `image` 같은 **egui-mesh plugin surface** 와 `html`/`markdown`([WebView 호스트 계약](../design/systems/webview.md)) 같은 **webview plugin surface** 는 plugin 프로세스가 자기 상태를 들고 그리므로 이 패턴 밖이다 (→ [concepts/plugins](../concepts/plugins.md)).
+> 적용 대상은 **host 내장 surface**(host 가 egui 로 그리는 surface, 현재 explorer·child_graph·workflow_graph·empty)다. `image` 같은 **egui-mesh plugin surface** 와 `html`/`markdown`([WebView 호스트 계약](../design/systems/webview.md)) 같은 **webview plugin surface** 는 plugin 프로세스가 자기 상태를 들고 그리므로 이 패턴 밖이다 (→ [concepts/plugins](../concepts/plugins.md)).
 
 ## 어디에 무엇을 두나
 
@@ -32,7 +32,7 @@ View에서 캡처하는 `runtime::surface_binding`과 HTML 요청 계약은 `gui
 | 식별 정보 | model | `id`, `tabs`, `active`, `workflow_id` |
 | 직렬화 영속 상태 | model | mtime, 트리 구조 |
 | egui 타입 | view | `egui::ColorImage`, `TextureHandle` |
-| 편집 세션 머신 | view | `EditState`, `DragState`, `ActionHistory` |
+| 편집 세션 머신 | view | `DragState` |
 | 휘발성 UI 버퍼 | view | popup 텍스트 버퍼, scroll offset, brush 설정 |
 
 판단 기준: **"이 상태를 plugin 프로세스가 들고 있을 이유가 있는가?"** 없으면 view, 있으면 model.
@@ -67,7 +67,7 @@ impl FooViewStore {
 }
 ```
 
-### 3. MainViewState 등록 + 정리 (`src/state.rs`)
+### 3. MainViewState 등록 + 정리 (`src/state/main.rs`, `src/state.rs`)
 
 ```rust
 pub struct MainViewState { /* ... */ pub(crate) foo_views: FooViewStore }
@@ -106,7 +106,8 @@ state.foo_views = foo_views;   // 반드시 복원 (이후 state 접근 전에)
 
 | Model | View | Store |
 |-------|------|-------|
-| `ExplorerPanel` (id, tabs, active) | `ExplorerView` (entries, …) | `MainViewState::explorer_views` |
+| `ExplorerPanel` (id, tabs, active, preview, show_hidden) | `ExplorerView` (entries, …) | `MainViewState::explorer_views` |
+| `ChildGraphSurface` (id, base, full_tree) | `ChildView` | `MainViewState::child_graph_views` |
 | `WorkflowGraphSurface` (id, workflow_id, workspace_id, direction) | `WorkflowGraphView` (`source`: 조회·스냅샷, `canvas`: 공통 `GraphView` 배율·선택·layout cache) | `MainViewState::workflow_graph_views` |
 | `TerminalSurface` / `EmptySurface` | (없음 — GPU 렌더 또는 id-only) | — |
 

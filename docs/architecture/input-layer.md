@@ -21,7 +21,7 @@ z-order 최상위부터 hit-test 한다. 좌표가 어떤 레이어 영역 안�
 | 2 | Popup | `MainViewState::pointer_layer` 가 `PointerLayer::Popup` = 직전 프레임에 놓인 팝업 노드 중 그 좌표의 맨 위 대상(`MainViewState::popup_pointer_target`: host 상자·범위로 자른 접힌 버튼·자식 드롭다운 오버레이, plugin 상자, 덮는 팝업의 덮는 사각형을 host·plugin 합친 z 순서로 본다) | 팝업 노드 위면 소비(터미널 무시). 누름도 이 판정으로 순서 2c·3 보다 먼저 가린다 |
 | 2b | 포커스를 받지 않는 팝업(Modifier-hint·복원 안내) | 순서 2 와 같다 | 창 팝업 인스턴스라 Popup 과 같은 판정이다. 드래그/그립 크기 조절/X·안내 버튼 클릭이 하위 surface 포커스로 새지 않는다 |
 | 2c | **Divider press** (좌클릭 press) | `!egui_consumed && !banner_hovered` 이고 `find_*_divider_at` | 포커스를 바꾸지 않고 드래그 시작 — 비활성 surface 쪽 hit 띠도 첫 press 부터(아래 참고) |
-| 3 | **비활성 surface 전환** (좌클릭 press) | `surface_id_at_position != focused` | 첫 클릭은 surface 전환이 소비 — 그 위 배너/egui 위젯과 무관(아래 참고) |
+| 3 | **비활성 surface 전환** (좌클릭 press) | 포인터 아래 surface 노드가 선택된 surface 노드가 아님(`PointerRoute::Activate`) | 첫 클릭은 surface 전환이 소비 — 그 위 배너/egui 위젯과 무관(아래 참고) |
 | 4 | egui 위젯 (타이틀바·사이드바·상단바·하단바·탭바·오버레이) | `egui_consumed`, 좌클릭 press 는 `left_press_on_titlebar` 도 | egui 가 소비하면 종료. 직전 패스에 그린 타이틀바 패널 위 좌클릭 press 도 여기서 끝난다(아래 참고) |
 | 5 | Banner | `state.banner_hovered` | 배너 위면 소비(터미널 무시) — **단 비활성 surface 전환에는 적용되지 않음** |
 | 6 | Divider | `find_*_divider_at`(threshold) | 분할 경계 안이면 소비(드래그 시작) |
@@ -46,10 +46,9 @@ hit 띠는 분할선 양쪽 surface 안쪽까지 겹친다. 전환을 먼저 보
 배율 2 에서 html pane 아래 분할선을 잡을 때 이 경로로 분할선이 움직이지 않는 것을 관측했다.
 
 **진행 중인 divider 드래그는 surface 콘텐츠보다 우선한다(순서 6 > 순서 7).**
-egui-mesh surface는 포인터 이동과 버튼 이벤트를 `egui_mesh_target_at` 경로로 plugin에 전달한다.
+egui-mesh surface는 포인터 이동을 `forward_mesh_move`로, 버튼 이벤트를 `try_forward_mesh_button`으로 plugin에 전달한다.
 이는 콘텐츠 처리이므로 `dragging_divider.is_some()`일 때는 건너뛴다.
-`handle_cursor_moved`와 `handle_mouse_input`의 forward 조건에 모두
-`dragging_divider.is_none()`이 필요하다. 이 조건이 없으면 커서가 mesh 영역에 들어갈 때
+이동과 버튼의 forward 조건에 모두 분할선 드래그 중이 아닌지 확인하는 판정이 필요하다. 이 조건이 없으면 커서가 mesh 영역에 들어갈 때
 divider 갱신이 멈추고, release도 plugin이 소비해 드래그가 끝나지 않는다.
 터미널과 explorer surface는 이 mesh 전달 경로를 사용하지 않는다.
 
@@ -69,17 +68,17 @@ winit 쪽은 직전 프레임에 그린 사각형으로 판정한다(`pointer_la
 
 `settings_open_requested`는 설정 창이 열려 있는 동안 유지되는 값이 아니다.
 egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을 설정하고,
-다음 프레임의 `MainView::handle_redraw` 첫 단계인 `dispatch_pending_modal_opens`가 지운다.
+다음 프레임의 그리기 준비인 `MainView::prepare_redraw`가 부르는 `dispatch_pending_modal_opens`가 지운다.
 따라서 버튼을 누른 뒤 실제 모달 창이 생기기 전까지의 입력을 막는다.
 `MainViewState::keyboard_overlay_open`도 같은 값을 같은 용도로 사용한다.
 
 설정 창은 별도 winit 창이며, 열린 뒤에는 메인 창이 입력을 받지 않는다.
 모달의 지속적인 활성 상태가 필요한 호출자는 `view::View::is_modal_active()`를 쓴다.
 `crates/tasty-doc-guards/tests/fullscreen_stage_render_gate.rs`는 위 호출 순서를 소스에서
-검사한다. 순서가 뒤집히면 요청을 읽는 네 지점에서 값이 항상 false가 될 수 있다.
+검사한다. 순서가 뒤집히면 요청을 읽는 지점에서 값이 항상 false가 될 수 있다.
 이 프레임 사이 동작을 런타임으로 측정하는 시험은 없다.
 
-**키보드는 별도로 처리한다.** 마우스 계층과 달리 키보드에는 `handle_keyboard_input` 파이프라인의 **0단계 게이트**가 있다(double-tap 1~3단계보다 앞). 무대 중 ESC 는 그 자리에서 무대만 닫고 즉시 `return` 하므로 4단계(settings/notifications 닫기)에 도달하지 않는다 — "무대 종료 ESC 는 뒤로 전파되지 않는다" 는 입력 규칙이다. 입력 계약 전체(IME·진입 시 정리·OS 레벨 UI·모달과의 공존)는 [fullscreen-stage.md § 입력 계약](../design/systems/fullscreen-stage.md#입력-계약).
+**키보드는 별도로 처리한다.** 마우스 계층과 달리 키보드는 `handle_keyboard_input` 이 설정 열기 요청 처리(`key_ends_at_latch`) → 무대 게이트(`try_consume_fullscreen_stage_key`, 이 문서의 **0단계 게이트**) → double-tap → Esc 처리(`apply_escape_key_event`) 순서로 본다. 무대 중 ESC 는 무대 게이트에서 무대만 닫고 즉시 `return` 하므로 뒤의 Esc 처리(settings/notifications 닫기)에 도달하지 않는다 — "무대 종료 ESC 는 뒤로 전파되지 않는다" 는 입력 규칙이다. 입력 계약 전체(IME·진입 시 정리·OS 레벨 UI·모달과의 공존)는 [fullscreen-stage.md § 입력 계약](../design/systems/fullscreen-stage.md#입력-계약).
 
 ### 비활성 surface 클릭 = 전환 우선 (click-to-activate swallow)
 
@@ -89,7 +88,7 @@ egui 패스(`src/adapters/ui/draw.rs`)가 프레임 N에서 이 열기 요청을
 - Banner 소비(순서 5)는 *동작*(action 위젯·마우스 리포트 차단)에는 적용되나 *비활성 surface 포커스 전환*에는 적용되지 않는다 — 배너 카드를 클릭해도 소속 surface 로 포커스가 간다. 이로써 마우스-캡쳐 배너 같은 persistent 배너가 떠 있어도 surface 전환이 막히지 않는다.
 - **트레이드오프**: 비활성 surface 첫 클릭은 전환에만 쓰이고 그 자리 selection/cursor/마우스 리포트로 흐르지 않는다(한 번 더 클릭). 배경 캡쳐 TUI 로 마우스가 새는 것을 막는다.
 - 분할선 hit 띠 안의 press 는 이 단계 전에 드래그로 소비된다(순서 2c). 띠 밖만 전환 대상이다.
-- gating 은 `surface_id_at_position(x,y) != focused_surface_id` — 이미 활성인 surface 안 클릭은 전환 단계를 건너뛰어 정상(selection/리포트/divider)으로 흐른다. egui 크롬(사이드바·탭바)은 surface rect 밖이라 `surface_id_at_position == None` → 전환 대상 아님 → `egui_consumed` 로 소비.
+- gating 은 포인터 아래 surface 노드와 선택된 surface 노드(`pointer::selected_leaf`)의 키 비교 — 이미 활성인 surface 안 클릭은 전환 단계를 건너뛰어 정상(selection/리포트/divider)으로 흐른다. egui 크롬(사이드바·탭바)은 surface rect 밖이라 hit 노드가 창(`PointerHit::Window`) → 전환 대상 아님 → `egui_consumed` 로 소비.
 
 **타이틀바 좌클릭 press 는 사건 좌표로 가린다.** `egui_consumed` 는 egui 가 직전 패스에 받은 포인터 위치로 정한다(`wants_pointer_input`). 포인터 이동과 press 가 프레임 사이에 함께 오면 타이틀바 버튼 위 press 도 소비되지 않은 것으로 나와 터미널 클릭(선택, 클릭 커서 이동)이 돈다. egui 는 다음 패스에 같은 press 를 처리하므로 한 press 를 두 곳이 받는다. 그래서 타이틀바를 그릴 때 패널 배치 영역을 그 패스 배율로 물리 좌표에 옮겨 `MainViewState::titlebar_rect` 에 두고, 좌클릭 press 의 물리 사건 좌표가 그 안이며 지금 창 안이면 위에 남긴다(`left_press_on_titlebar`, 위·왼쪽 포함, 아래·오른쪽 제외). 짝 release 는 다른 위 press 와 같이 포인터 잡기 표(`Grab::Above`)로 위에 남는다. 전체화면 무대처럼 타이틀바를 그리지 않는 패스는 그 영역을 지운다. 판정은 egui 판정을 다시 계산하지 않는 라우팅 규칙이다. 배율이 바뀌면(`Resized`·`ScaleFactorChanged` 처리에서 `sync_scale_factor` 가 바뀐 배율을 알리면) 옛 배율로 적은 영역을 지운다. 다음 패스가 새 배율로 다시 적을 때까지는 egui 판정만 쓴다. 이 판정보다 앞선 단계(메뉴 닫기, OS 테두리 리사이즈, 분할선 우선 press, click-to-activate)는 그대로 먼저 본다.
 
@@ -137,7 +136,7 @@ egui 는 `egui::Order` enum(`Background` / `Middle` / `Foreground` / `Tooltip` /
 
 `src/gfx/gpu/egui_bridge.rs::enforce_foreground_z_order`(`run_egui_frame` 안 `ui::draw_popups` 직후, 매 프레임 1회 호출)가 Foreground tier 안 Banner/egui위젯(상태바·탭바)의 상대 순서를 강제한다. (b)의 한계 — `move_to_top` 반복 호출로는 계층을 못 만든다 — 때문에, 실제로는 `Context::set_sublayer(parent, child)`(`end_pass` 가 안정 정렬 *이후* child 를 parent 위치 바로 뒤로 splice — 등록 시점과 무관한 강제 인접 배치, egui 내부적으로 `Window` 안 하위 `Area` 배치에 쓰는 것과 같은 API)를 조합한다:
 
-- `banner_layer` 를 부모로, `status_bar`/각 pane 의 `tab_bar` 를 자식으로 묶어 **Banner < {상태바, 탭바}** 를 등록 시점과 무관하게 고정한다.
+- `banner_layer` 를 부모로, `status_bar`/각 pane 의 `tab_bar` 를 자식으로 묶어 **Banner < {상태바, 탭바}** 를 등록 시점과 무관하게 고정한다. 사이드바를 다시 여는 탭은 같은 부모의 자식으로 올린 뒤 `Areas::place_above`로 상태바·탭바 위에 둔다.
 - `set_sublayer` 는 **1단 들여쓰기만** 지원한다. parent 가 다른 sublayer 의 child 이면 동작이 egui 문서상 unspecified 다(실측: `Areas::end_pass` 가 `sublayers` HashMap 을 순회하는 순서에 좌우돼 비결정적으로 깨질 수 있음). 그래서 다른 그룹을 이 체인에 엮지 않는다.
 
 **Modifier-hint < Popup** 은 팝업 관리자(`PopupManager::draw`)가 정한다. 포커스를 받지 않는 팝업(modifier-hint·복원 안내)을 그리기 순서 맨 앞에 두고 `restack_layers` 로 egui 순서를 맞춘다. egui 는 누른 영역을 맨 위로 올리므로, 포커스를 받지 않는 팝업을 누른 프레임에는 모든 팝업 레이어를 함께 올려 순서를 지킨다. 덮는 범위를 막는 레이어를 누른 프레임과, 팝업 상자 안이지만 콘텐츠 Area 밖(제목줄·테두리 띠)을 누른 프레임도 같다. 그 자리는 egui가 상자 아래 막는 레이어를 누른 영역으로 보고 올리므로, 함께 올리지 않으면 막는 레이어가 본문을 덮어 본문이 포인터를 받지 못한다. modifier-hint 는 사용자가 modifier 를 처음 누르는 프레임에야 등록되므로 배너보다 늘 늦게 등록되고, 안정 정렬에서 배너 위에 남는다.
@@ -190,9 +189,9 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 
 | 정의 | 조합 | 묻는 질문 |
 |------|------|-----------|
-| `MainViewState::keyboard_overlay_open()` (`src/state.rs`, 순수 술어는 같은 파일 하단) | settings + 포커스 노드인 input dialog + focused host popup + 키 주인 plugin popup | 키/IME 를 host egui 로 들여보낼지(= 터미널 포워딩을 막을지). 경로 키는 이 값 대신 [키 경로의 수신자](#키-경로와-수신자)로 정한다 |
+| `MainViewState::keyboard_overlay_open()` (`src/state.rs`, 순수 술어는 같은 파일 하단) | settings + 포커스 노드인 input dialog + focused host popup(튜토리얼·복원 안내의 키 포커스 포함) + 키 주인 plugin popup + 키 포커스를 가진 html 주소 입력칸 | 키/IME 를 host egui 로 들여보낼지(= 터미널 포워딩을 막을지). 경로 키는 이 값 대신 [키 경로의 수신자](#키-경로와-수신자)로 정한다 |
 | `MainView::mouse_overlay_open()` (`src/view/main/mouse.rs`) | settings + **무대** | 메인 화면의 좌표로 마우스를 처리할지 |
-| `MainViewState::has_egui_overlay_open()` (`src/state.rs`) | dialog + plugin popup + popup(visible) + **무대** + tutorial | WebView(OS 네이티브 자식 뷰) 위에 대상 오버레이가 있는지. 숨길지는 이 값과 별도의 오버레이 모드(`state::webview_overlay`)가 정한다. 모드가 숨김이면 모두 숨기고, 아니면 보인 채 대상 영역을 backend 에 넘긴다([WebView](../design/systems/webview.md#모드-결정)). 토스트는 여기에 들어가지 않고 카드와 겹치는 WebView 중 키를 받지 않는 것만 숨긴다([토스트](../design/systems/toast.md#native-webview-위의-토스트)) |
+| `MainViewState::has_egui_overlay_open()` (`src/state.rs`) | dialog + plugin popup + html 주소의 파일 메뉴 + popup(visible) + **무대** + tutorial | WebView(OS 네이티브 자식 뷰) 위에 대상 오버레이가 있는지. 숨길지는 이 값과 별도의 오버레이 모드(`state::webview_overlay`)가 정한다. 모드가 숨김이면 모두 숨기고, 아니면 보인 채 대상 영역을 backend 에 넘긴다([WebView](../design/systems/webview.md#모드-결정)). 토스트는 여기에 들어가지 않고 카드와 겹치는 WebView 중 키를 받지 않는 것만 숨긴다([토스트](../design/systems/toast.md#native-webview-위의-토스트)) |
 
 왜 조합이 다른가:
 
@@ -213,8 +212,8 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 |---|------|--------|------|
 | 1 | `window_keys_to_overlay` 정의(`src/state.rs`) | 정의에 포함 | 아래 3의 지점이 모두 이 함수를 부른다 |
 | 2 | `src/state/popup_key_owner.rs` `window_holds_terminal_keys`(경로 키가 아닌 사건의 터미널 포워딩 게이트). 호출부는 같은 파일의 `window_key_holds_terminal` 이고, 그 함수를 `handle_keyboard_input`(`src/view/main/keyboard.rs`)이 부른다 | **없음** | 호출부 함수 **앞**의 0단계 게이트(`try_consume_fullscreen_stage_key`)가 무대 사건을 먼저 처리하고, 그 게이트가 넘기는 키는 그 함수가 정본이다. 그 게이트가 사라지면 이 식도 무대 항이 필요해진다 |
-| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 지연된 터미널 붙여넣기의 대상 검사(`src/view/main/clipboard.rs`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_target`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 지연된 터미널 붙여넣기·편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
-| 4 | `mouse_overlay_open()` 정의 | 정의에 포함 | 마우스 다섯 호출부 전부가 이 하나를 본다 |
+| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 지연된 터미널 붙여넣기의 대상 검사(`src/view/main/clipboard.rs`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`), 시험 전용 판정 `plugin_key_gate_open`(`src/adapters/ui/input/key_nodes.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_target`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 지연된 터미널 붙여넣기·편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
+| 4 | `mouse_overlay_open()` 정의 | 정의에 포함 | 마우스 층 판정(`pointer_layer`)·OS 가장자리 리사이즈·가려진 잡기 정리가 모두 이 하나를 본다 |
 | 5 | `has_egui_overlay_open()` 정의 | 정의에 포함 | WebView 가 무대 위로 뚫고 나오지 못하게 |
 
 무대를 `keyboard_overlay_open()` 안에 넣지 않은 이유는 2 다 — 그 지점은 무대에 대해 다른
@@ -352,7 +351,8 @@ plugin surface 편집 대상도 없다. App 의 plugin surface 편집 보류 정
 `plugin_bridge::PluginKeyBindings`, 장면은 `popup_render.rs`의 `a_repeat_after_a_focus_move_stays_with_the_popup_that_took_the_press`·
 `a_release_while_the_scope_is_hidden_reaches_the_popup_that_took_the_press`). 지금 키 주인은 남의
 누름의 뗌을 받지 않는다.
-egui 에 싣지 않은 누름(터미널·egui-mesh 는 누름만 받는다)의 뗌은 egui 로 보내지 않는다. 그래서 단축키가 포커스를 옮긴
+egui 에 싣지 않은 누름(터미널·egui-mesh surface 로 간 누름)의 뗌은 egui 로 보내지 않는다. 터미널은 누름만 받고,
+egui-mesh 의 뗌은 그 누름을 받은 surface 로 보낸다(`release_mesh_key`). 그래서 단축키가 포커스를 옮긴
 뒤의 뗌이 원래 수신자의 눌림을 푼다. OS 포커스를 잃을 때(`WindowEvent::Focused(false)`, X11·Windows 의 합성 짝뗌은 App 이
 거른다)와 모달이 열릴 때(`App::open_modal`, 모달 중 뗌은 단계 0·1 에서 막힌다)는 뗌 사건을 기다리지 않고 기록한 눌림을
 그 자리에서 모두 푸는 뗌을 egui 입력 끝에 싣는다. 그 뗌도 같은 수집 규칙으로 누름을 받은 팝업에 한 번 간다. 다음 첫 누름은

@@ -2,7 +2,7 @@
 
 입력·출력·IPC·알림·설정이 모듈 사이를 이동하는 경로를 파일과 함수로 설명한다. Intent 큐의 처리 구조는 [action-dispatch](../design/flows/action-dispatch.md)를 참고한다.
 
-`src/boot.rs::run()`은 winit 이벤트와 `AppEvent`의 TerminalOutput·IpcReady·StreamReady를 처리한다. 이벤트에 따른 큐 처리는 `dispatch_pending_*`에서, 시간에 따른 작업은 중앙 타이머 허브에서 관리한다. GUI의 `about_to_wait`와 헤드리스의 `recv_timeout` 루프는 실행 시각이 된 키만 처리한다([타이머 허브](../dev-guide/timer-hub.md)).
+`src/boot.rs`의 `run`이 GUI(`run_gui`)와 헤드리스(`run_headless`)를 나눈다. GUI는 winit 이벤트와 `AppEvent`의 SessionOutputReady·IpcReady·StreamReady를 `src/app/event_handler.rs`에서, 헤드리스는 TerminalOutput·IpcReady·StreamReady를 `src/boot.rs`의 루프에서 처리한다. GUI의 창 스레드가 이벤트를 기다리거나 화면을 제출하는 동안에는 세션 스레드(`src/app/native_owner.rs`)가 출력과 IPC를 처리한다. 이벤트에 따른 큐 처리는 `dispatch_pending_*`에서, 시간에 따른 작업은 중앙 타이머 허브에서 관리한다. GUI의 `about_to_wait`와 헤드리스의 `recv_timeout` 루프는 실행 시각이 된 키만 처리한다([타이머 허브](../dev-guide/timer-hub.md)).
 
 ---
 
@@ -16,11 +16,11 @@ winit KeyEvent / Ime
       ├── 단축키·vi·escape 매칭 → origin과 원 대상을 담은 Intent 값
       └── 그 외 키 → 포커스 surface 로 분배:
           ├── Terminal → 원 surface/generation에 묶인 입력 요청 → App/Engine 실행 → PTY stdin → 셸
-          └── egui-mesh(image, 그리고 markdown 의 확인 팝업 2개) → egui_mesh_push_key/text/ime
+          └── egui-mesh(image, 그리고 markdown 의 팝업 3개) → egui_mesh_push_key/text/ime
               → set_context.raw_input forward → plugin egui TextEdit (egui-mesh-channel)
 ```
 
-셸 출력은 비동기로 돌아온다(흐름 2). View는 입력 값을 만들고 App/Engine adapter가 원 binding을 검사해 Terminal 또는 plugin에 전달한다. 단축키의 구조 변경과 고빈도 raw 입력은 같은 영속 사건으로 취급하지 않는다. (`markdown` 은 [WebView 호스트 계약](../design/systems/webview.md) 로 webview 전환됨 — 본문은 `set_context`/`paint` 를 아예 받지 않고, 네이티브 WebView 가 자체적으로 입력을 처리한다. 위 경로는 markdown 의 대용량/파일열기 확인 팝업 2개에만 해당.)
+셸 출력은 비동기로 돌아온다(흐름 2). View는 입력 값을 만들고 App/Engine adapter가 원 binding을 검사해 Terminal 또는 plugin에 전달한다. 단축키의 구조 변경과 고빈도 raw 입력은 같은 영속 사건으로 취급하지 않는다. (`markdown` 은 [WebView 호스트 계약](../design/systems/webview.md) 로 webview 전환됨 — 본문은 `set_context`/`paint` 를 아예 받지 않고, 네이티브 WebView 가 자체적으로 입력을 처리한다. 위 경로는 markdown 의 `file-open`·`file-convert`·`large-file-confirm` 팝업 3개에만 해당.)
 
 ---
 
@@ -30,9 +30,10 @@ winit KeyEvent / Ime
 PTY stdout
   → Pty reader → 원 resource generation의 TerminalIngest
   → TerminalState 잠금 안에서 termwiz Parser → vte_handler/ (CSI/OSC/ESC 처리)
-  → dirty/waker → AppEvent::TerminalOutput(id) → App의 도메인 관측
+  → dirty/waker → GUI: AppEvent::SessionOutputReady(창 깨움)와 세션 스레드 깨움
+                  headless: AppEvent::TerminalOutput(id) → App의 도메인 관측
           └── osc.rs: OSC 7(cwd) · OSC 133(prompt boundary) · 알림 OSC → TerminalEvent
-  → view/main/redraw.rs (handle_redraw)
+  → app/view_frame.rs가 프레임 진행 → view/main/redraw.rs (prepare_redraw → prepare_surface_frame → submit_gpu_frame → finish_redraw)
   → gfx/gpu/render_pass.rs — accumulator 렌더 (단일 pass):
       begin_frame() → 각 surface append_terminal_viewport() → flush_buffers() → render_all()
       → wgpu submit + present
@@ -48,7 +49,7 @@ accumulator 모델(surface 별 submit 아님)·scissor·multi-page atlas 상세�
 tasty-cli (또는 외부 프로그램)
   → TCP 연결 (~/.tasty/tasty.port)
   → hub IPC 서버 (수신 스레드) → JSON-RPC 파싱 → mpsc → AppEvent::IpcReady
-  → boot.rs 메인 루프 → app/ipc.rs (process_ipc)
+  → GUI: app/ipc.rs (process_ipc) 또는 세션 스레드(app/native_owner/ipc.rs) · headless: boot/headless_dispatch.rs (pump_ipc)
       → adapters/ipc/handler/ (도메인별 핸들러 + 권한 게이트 + audit)
       → RequestScope로 대상 해소; 구조 변경은 journal admission/commit/publication, 실행은 EngineMut adapter (origin=Agent)
       → JsonRpcResponse → TCP 회신
@@ -68,7 +69,9 @@ tasty-cli (또는 외부 프로그램)
 두면 지속 부하에서 채널에 적체가 쌓여 같은 채널의 plugin·PTY wake 가 그 뒤에서 굶는다
 ([IPC 서버](ipc-server.md)). 예산은 명령 사이에서만 보므로 **이미 실행 중인 handler 는 끊지 못한다.**
 
-gui 에서는 회차가 `about_to_wait`(iteration 마다 한 번)와 `IpcReady` 사용자 이벤트 두 자리에서 돈다.
+gui 의 창 스레드에서는 회차가 `about_to_wait`(iteration 마다 한 번)와 `IpcReady` 사용자 이벤트 두 자리에서 돈다.
+창 스레드가 이벤트를 기다리는 동안에는 세션 스레드가 같은 `IpcRound` 예산으로 회차를 돌고(`src/app/native_owner/ipc.rs` `poll_ipc`),
+창 스레드가 도메인을 되찾으면 명령 사이에서 멈춘다.
 winit 은 사용자 이벤트를 큐가 빌 때까지 처리한 뒤에야 `about_to_wait` 로 넘어가므로, 사용자 이벤트가
 늘 회차를 열면 지속 부하에서 타이머·입력·렌더가 굶는다. 그래서 사용자 이벤트는 직전 회차가 끝난 뒤
 한 회차 예산이 지났을 때만 회차를 열고(`app::ipc::IpcPacer`), 예산에서 멈춘 회차는 루프를 스스로 한
@@ -136,7 +139,7 @@ surface별 gate로, IPC는 `IpcPacer` 로 같은 문제를 막는다.
   └── 프로세스 종료 → ProcessExited
 
 수집/저장:
-  → core 가 이벤트 수집 → store/notification.rs (NotificationStore::add)
+  → app/services/impl_pty.rs 가 이벤트 수집 → store/notification.rs (NotificationStore::add)
       ├── 병합: 같은 소스 coalesce 윈도우 내 → body 합치기
       └── FIFO 상한 초과 시 pop_front
   → tasty-hooks (Notification 이벤트 훅)

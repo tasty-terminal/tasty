@@ -12,7 +12,7 @@ tasty-ui-widgets     layout / 위젯 primitive (본 문서)
    tasty (본체)    tasty-gallery
 ```
 
-- 의존: `egui`, `egui_extras`, `tasty-icons`, `tasty-egui-theme`, `tasty-type-appearance`(Theme schema), `tasty-type-geometry`(`LogicalPx`/`PhysicalPx`), `tasty-dag-layout`(공통 그래프 뷰의 레이어 배치), `icu_normalizer`·`unicode-segmentation`(표시용 NFC와 원문 강조 범위 대응).
+- 의존: `egui`, `egui_extras`, `tasty-icons`, `tasty-egui-theme`, `tasty-design-tokens`(굵은 UI 글꼴 선택), `tasty-type-appearance`(Theme schema), `tasty-type-geometry`(`LogicalPx`/`PhysicalPx`), `tasty-dag-layout`(공통 그래프 뷰의 레이어 배치), `icu_normalizer`·`unicode-segmentation`(표시용 NFC와 원문 강조 범위 대응).
 - **본체(`tasty`) 미의존** — widgets crate 는 본체 state·plugin·전역 `theme()` 를 모른다. 그리기 함수는 `&Theme` 을 **명시적 인자**로 받는다.
 - 갤러리는 본체 빌드와 분리 — `cargo build` 기본 타깃이 `tasty-gallery` 를 의존하지 않는다. `cargo run -p tasty-gallery` 로만 실행되는 standalone 데모.
 
@@ -153,7 +153,7 @@ if let Some(new) = selected_new { *sub_tab = new; }
 
 `Table::selectable(true)`는 본문 셀에서 기본 라벨 텍스트 선택을 끈다. 파일 이름 글자 위에서도 행 선택·우클릭·더블클릭이 작동해야 하기 때문이다. 헤더의 명시적인 정렬 클릭은 유지한다. 행 선택을 사용하지 않는 `selectable(false)` 표는 기본 텍스트 선택을 유지한다.
 
-Table 빌더의 길이 setter(`header_pad_x`·`header_pad_right`·`header_height`·`row_height`·`max_scroll_height`)는 `TableColumnWidth`와 같이 `LogicalPx`를 받으며, egui에 넘기는 경계에서만 숫자로 꺼낸다. 높이를 지정하지 않은 표는 헤더와 본문 행 모두 `table_cell_height`(28)를 쓴다. 표 안에서는 세로 `item_spacing`을 0으로 둔다. egui_extras는 행 사이에 부모의 세로 간격을 두고 선택·줄무늬 배경을 그 간격까지 넓히기 때문이다. 그래서 `row_height`·`header_height`로 준 값이 곧 보이는 행 높이다. 표 뒤의 위젯에는 부모의 간격이 그대로 적용된다. 선택 행 배경은 `table_row_bg_selected`(surface-active), 행 선택 표의 hover 행 배경은 `table_row_bg_hover`(overlay-hover)다. egui_extras는 선택 행을 텍스트 선택색으로, hover 행을 위젯 hover 색으로 칠하므로 표가 행에만 두 색을 넣고, 셀 안의 텍스트 선택색과 위젯 hover 색은 그대로 둔다. 회귀 검사는 `crates/tasty-ui-widgets/tests/table_row_click.rs`의 `unsized_rows_and_header_use_table_cell_height`, `selected_row_fill_is_table_row_bg_selected`, `hovered_row_fill_is_table_row_bg_hover`다. egui_extras는 선택·hover·줄무늬 띠를 가로로도 `item_spacing.x`의 절반씩 셀 밖으로 넓힌다. 표는 열 사이 간격은 그대로 두고, 표를 둔 영역의 좌우 끝을 넘는 부분만 clip으로 잘라 띠가 표 폭 안에 머물게 한다. 표는 셀의 기본 글자색(`override_text_color`)을 시안대로 정한다. 행에서는 `table_row_fg`(text-secondary), 선택 행과 행 선택 표의 hover 행에서는 `text_primary`다. egui_extras가 선택 행 셀에 거는 선택 테두리색(accent)도 이 값으로 덮는다. hover 행은 egui_extras처럼 앞 프레임에서 포인터가 있던 행이며, egui_extras가 그 값을 밖에 내주지 않아 표가 따로 기억한다. 색을 명시한 RichText는 영향을 받지 않는다. 사용처는 kit 이 따로 색을 정한 셀(mono·strong 열의 text-primary, 대시·메타의 text-muted)만 색을 명시하고 나머지 셀은 이 계약에 맡긴다. 본체 포트 스캐너의 Workspace·Tab 셀이 그런 셀이다. 탐색기 Detail 표는 kit `DetailRow` 가 hover 행에서도 이름을 table-row-fg 로 두므로 이름 색을 직접 정한다(쉬는 행·hover 행 table-row-fg, 선택 행 text-primary, 잘라내기 대기 행은 50% 디밍). 회귀 검사는 `crates/tasty-ui-widgets/tests/table_band_and_ink.rs`의 `the_selected_band_stays_inside_the_table_area`, `an_uncoloured_label_in_the_selected_row_uses_text_primary`, `an_uncoloured_label_uses_table_row_fg_and_text_primary_when_hovered`다. `header_pad_right`는 `TableAlign::Right` 헤더 셀에만 오른쪽 여백을 준다. 본문 셀이 오른쪽에 같은 여백을 두는 열(탐색기 Size)에서 제목 끝을 값 끝과 맞추는 데 쓴다. 회귀 검사는 `header_pad_right_moves_right_aligned_titles_in`이다.
+Table 빌더의 길이 setter(`header_pad_x`·`header_pad_right`·`header_height`·`row_height`·`max_scroll_height`)는 `TableColumnWidth`와 같이 `LogicalPx`를 받으며, egui에 넘기는 경계에서만 숫자로 꺼낸다. 높이를 지정하지 않은 표는 헤더와 본문 행 모두 `table_cell_height`(28)를 쓴다. 표 안에서는 세로 `item_spacing`을 0으로 둔다. egui_extras는 행 사이에 부모의 세로 간격을 두고 선택·줄무늬 배경을 그 간격까지 넓히기 때문이다. 그래서 `row_height`·`header_height`로 준 값이 곧 보이는 행 높이다. 표 뒤의 위젯에는 부모의 간격이 그대로 적용된다. 선택 행 배경은 `table_row_bg_selected`(surface-active), 행 선택 표의 hover 행 배경은 `table_row_bg_hover`(overlay-hover)다. egui_extras는 선택 행을 텍스트 선택색으로, hover 행을 위젯 hover 색으로 칠하므로 표가 행에만 두 색을 넣고, 셀 안의 텍스트 선택색과 위젯 hover 색은 그대로 둔다. 회귀 검사는 `crates/tasty-ui-widgets/tests/table_row_click.rs`의 `unsized_rows_and_header_use_table_cell_height`, `selected_row_fill_is_table_row_bg_selected`, `hovered_row_fill_is_table_row_bg_hover`다. egui_extras는 선택·hover·줄무늬 띠를 가로로도 `item_spacing.x`의 절반씩 셀 밖으로 넓힌다. 표는 열 사이 간격은 그대로 두고, 표를 둔 영역의 좌우 끝을 넘는 부분만 clip으로 잘라 띠가 표 폭 안에 머물게 한다. 표는 셀의 기본 글자색(`override_text_color`)을 시안대로 정한다. 행에서는 `table_row_fg`(text-secondary), 선택 행에서는 `table_row_fg_selected`, 행 선택 표의 hover 행에서는 `text_secondary_raised`다. egui_extras가 선택 행 셀에 거는 선택 테두리색(accent)도 이 값으로 덮는다. hover 행은 egui_extras처럼 앞 프레임에서 포인터가 있던 행이며, egui_extras가 그 값을 밖에 내주지 않아 표가 따로 기억한다. 색을 명시한 RichText는 영향을 받지 않는다. 사용처는 kit 이 따로 색을 정한 셀(mono·strong 열의 text-primary, 대시·메타의 text-muted)만 색을 명시하고 나머지 셀은 이 계약에 맡긴다. 본체 포트 스캐너의 Workspace·Tab 셀이 그런 셀이다. 탐색기 Detail 표는 이름 색을 직접 정한다(`src/adapters/ui/surface/explorer/entry_style.rs`의 `RowInk`). 쉬는 행에서는 잘라내기 대기면 cut-pending-fg, 숨김 항목이면 explorer-hidden-fg, 아니면 보기가 정한 색이고, 선택 행과 hover 행에서는 공용 행 잉크(`RowState::label`)가 앞선다. 회귀 검사는 `crates/tasty-ui-widgets/tests/table_band_and_ink.rs`의 `the_selected_band_stays_inside_the_table_area`, `an_uncoloured_label_in_the_selected_row_uses_the_selected_ink`, `an_uncoloured_label_uses_table_row_fg_and_the_raised_band_when_hovered`다. `header_pad_right`는 `TableAlign::Right` 헤더 셀에만 오른쪽 여백을 준다. 본문 셀이 오른쪽에 같은 여백을 두는 열(탐색기 Size)에서 제목 끝을 값 끝과 맞추는 데 쓴다. 회귀 검사는 `header_pad_right_moves_right_aligned_titles_in`이다.
 
 행 선택 표에서 복사가 필요하면 행 메뉴에 경로·주소 등 필요한 값의 복사 기능을 제공한다. 이 규칙은 본문 라벨의 기본 sense를 바꾸는 것이며, 셀에 명시적으로 넣은 버튼 등 다른 위젯의 입력까지 무효로 만들지는 않는다. 회귀 검사는 `crates/tasty-ui-widgets/tests/table_row_click.rs`에 있다.
 
@@ -165,7 +165,7 @@ Table 빌더의 길이 setter(`header_pad_x`·`header_pad_right`·`header_height
 
 `TableColumnWidth::Flex { min_width }`는 시안 Table 열 옵션 `minWidth`에 대응한다. 열은 남는 폭을 받지만 `min_width` 아래로 줄지 않는다. 시안처럼 고정 열(`Exact`)은 그 폭이 곧 하한이다. 가로 스크롤 표(`horizontal_scroll(true)`)에서는 그리기 전에 `resolve_scroll_widths`가 Flex 열의 폭을 정한다. 열 하한과 열 사이 간격의 합(`fixed_total_width`)이 표 폭보다 작으면 남는 폭을 Flex 열에 똑같이 나누고, 크거나 같으면 Flex 열도 하한을 유지해 본문이 스크롤한다. 표 폭에서는 본문의 세로 스크롤바 폭을 미리 뺀다. 고정 폭 열 위에 바가 겹쳐 그려지기 때문이며 이 문서의 폭 예약 예외에 해당한다. Flex 열이 없는 표는 열 폭을 바꾸지 않는다. 가로 스크롤을 쓰지 않는 표에서 Flex 열은 egui_extras remainder 열(최소 폭·clip)이 된다. 긴 셀 내용의 말줄임은 셀을 그리는 쪽이 맡는다. 회귀 검사는 `table.rs`의 `flex_keeps_its_floor_when_the_table_is_narrower_than_the_floors`, `spare_width_is_shared_equally_by_flex_columns_only`, `tables_without_flex_columns_keep_their_widths`다.
 
-표는 색을 명시하지 않은 셀 글자를 선택 행에서 `table_row_fg_selected()`로 그린다. 색을 명시하는 셀은 `table_cell_ink(ui, theme, rest)`로 글자색을 정하고, 글자 외 분기는 `in_selected_table_row(ui)`로 판단한다. `checkbox_with_label_color`는 채움이 정해진 행에 놓이는 체크박스의 라벨 색을 받는다.
+표는 색을 명시하지 않은 셀 글자를 선택 행에서 `table_row_fg_selected()`로 그린다. 색을 명시하는 셀은 `table_cell_ink(ui, theme, rest)`로 글자색을 정하고, 글자 외 분기는 `in_selected_table_row(ui)`로, hover 행 분기는 `in_hovered_table_row(ui)`로 판단한다. `checkbox_with_label_color`는 채움이 정해진 행에 놓이는 체크박스의 라벨 색을 받는다.
 
 포트 스캐너 표의 열 정의는 `ports_table.rs`의 `PortsColumn`이다. 열별 하한·가변 여부·정렬, 표 꾸밈(`ports_table`: 행 선택·가로 스크롤·헤더 배경·헤더 왼쪽 여백), Process 셀(`ports_process_cell`: 이름만 말줄임하고 PID Tag 는 유지)을 본체 popup 과 갤러리 예제가 함께 쓴다.
 
@@ -199,8 +199,9 @@ The host HTML surface calls it from `src/adapters/ui/surface/html_address.rs`.
 the field focus after an open or when the native page takes the keyboard.
 
 `webview_page_tile` draws the host tile under a native WebView: Loading (Spinner and title),
-Failed (alert glyph, title and mono URL line), the empty notice (page glyph, title and hint)
-and the bare boundary. It fills the whole region without a border and
+Failed (alert glyph, title and mono URL line), the empty notice (page glyph, title and hint),
+the display-backend notice (info glyph, cause title and fix line, `DisplayNotice`) and the
+bare boundary. It fills the whole region without a border and
 clips glyphs and text to the native content rect. A passed empty hint is drawn only under
 the empty notice, but its row stays in the vertical layout for every state. Callers pass translated strings, the URL
 line and the background, so the main app keeps the focus decision (`WebviewTile`) and the
@@ -214,9 +215,9 @@ Loading replaces Reload with a noninteractive Spinner. Tooltips open above the b
 The idle address text uses html-address-value-fg, editing uses input-fg and the mirror
 read-only field keeps input-readonly-fg; placeholder and disabled keep their Input roles.
 A mirror field is read-only with Reload alone; a mirror placeholder allocates no band.
-`html_address_content_inset` combines measured banner heights in size-before-script order:
-first top margin, then each banner and its following gap. With no banners it returns only
-the band height. Hosts must use the same measured lengths for native WebView placement.
+Only the address band lowers the top of the page. The host passes the drawn band height to
+native WebView placement through `MainViewState::html_content_insets`
+(`src/adapters/ui/egui_panels.rs`); banners are drawn over the page and do not move it.
 
 HtmlAddressState keeps an editing/rejected draft across external address updates. Enter
 emits an Open action without discarding the draft; the caller accepts or rejects the result.

@@ -5,12 +5,13 @@
 ## 시퀀스
 
 ```text
-resumed → 숨긴 Window/GPU 준비 → begin_boot
-  App.boot: BootResources(window, gpu, worker receiver, pending events)
-  App.state.boot: BootProgress(settings, phase, restore presentation)
+resumed → 숨긴 Window 준비 → begin_boot
+  state.db·테마 준비, 설정 저장 제출, GPU 준비
+  App.state.boot: BootWork(progress, worker receiver, IPC 시작 자원)
+  App.boot: BootResources(window, gpu, pending events)
   첫 loading present 뒤 Window 표시
 
-GpuInit → WaitingEngine
+GpuInit → 설정 저장 완료 대기 → WaitingEngine
   worker가 EngineSession과 PluginManager를 준비
   결과를 pending engine 관계에 설치
 WaitingJournal
@@ -18,13 +19,13 @@ WaitingJournal
   → WaitingPlugins(필요한 경우) → WaitingJournal로 복귀
   → 선택한 자료의 activation/복원 완료를 poll
 RestoringLayout
-  native/plugin 복원 응답을 관측 → finish_boot
+  native/plugin 복원 응답을 관측 → agent 기록 정리 → IPC 서버 시작 → finish_boot
 finish_boot
-  MainViewState 조립 → IPC 서버와 window 등록 → startup_complete
+  MainViewState 조립 → window 등록 → startup_complete
   → 보류된 AppEvent 처리 → 정상 프레임
 ```
 
-`BootResources`의 handle과 `BootProgress`의 값은 소유자가 다르다. worker 반환형도 CoreState 한 개가 아니라 EngineSession과 PluginManager다. journal의 초기 projection만 재생하는 단계와 실제 자원 activation을 구분한다. 오류 화면을 만들 수 있는 Window/GPU가 있으면 진단을 표시하고, 초기 View 조립 실패로 기존 journal stream을 삭제하지 않는다.
+`BootResources`의 창 자원과 `BootWork`의 진행 값은 소유자가 다르다. `BootWork::advance`(`src/app/boot_machine/work.rs`)는 창 자원을 빌리지 않으므로, 창 스레드가 GPU를 준비하거나 로딩 프레임을 그리는 동안에는 세션 스레드가 같은 단계를 진행한다(`src/app/native_owner.rs`). worker 반환형도 CoreState 한 개가 아니라 EngineSession과 PluginManager다. journal의 초기 projection만 재생하는 단계와 실제 자원 activation을 구분한다. 오류 화면을 만들 수 있는 Window/GPU가 있으면 진단을 표시하고, 초기 View 조립 실패로 기존 journal stream을 삭제하지 않는다.
 
 복구 가능한 journal 실패는 아래 임시 상태 경로로 계속한다. App·그래픽 초기화처럼 계속할 세션을 만들 수 없는 내부 실패는 원인을 보이고 실패 코드 1로 끝낸다. 같은 내용은 error 로그에 남고, 이 실행이 쓴 instance 파일(`tasty.instance`)은 끝나기 전에 지운다.
 
@@ -60,8 +61,8 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
 - **게시 중 보류** 시 `PublicationInputs`는 같은 창의 즉시 갱신 요청을 하나로 합치고
   지연 갱신은 가장 이른 시각만 보존한다. 부팅 완료 후에도 같은 규칙을 적용한다.
   내부 깨우기 요청만 거절되면 입력 손실 알림은 표시하지 않는다.
-- **IPC** 는 서버 자체가 `finish_boot` 에서 시작하므로 부팅 중 유입이 구조적으로
-  없다. `about_to_wait` 의 steady-state 파이프라인(plugin pump / intent drain 등)도
+- **IPC** 는 복원이 끝나 첫 엔진이 준비된 뒤 `BootWork::advance`가 서버를 시작하므로 그 전에는
+  유입이 없다. 서버는 `finish_boot`의 창 등록보다 먼저 열린다. `about_to_wait` 의 steady-state 파이프라인(plugin pump / intent drain 등)도
   부팅 미완 동안 타지 않는다.
 - `resumed()` 재진입(macOS 등)은 `boot.is_some()` 가드로 창 중복 생성을 막는다.
 
@@ -80,7 +81,7 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
 | 개발 빌드의 번들 plugin 설치 (`install_builtins_if_needed`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/window_lifecycle.rs`) |
 | namespace 소유 표 설치 (`install_namespace_table`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/window_lifecycle.rs`) |
 | 공용 표 반영: 상속 환경변수 제거 규칙·namespace 소유 상태 (`publish_shared_tables`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/window_lifecycle.rs`) |
-| agent 재시작 기록 정리·핸들 재적재 (`purge_stale_agent_state_on_boot`) | `bootstrap_engine` (`src/boot.rs`) | `finish_boot` (`src/app/boot_machine.rs`) |
+| agent 재시작 기록 정리·핸들 재적재 (`purge_stale_agent_state_on_boot`) | `bootstrap_engine` (`src/boot.rs`) | `advance` (`src/app/boot_machine/work.rs`) |
 
 소유 표 설치는 `PluginManager`가 사용하는 표의 핸들을 `tasty-ipc`에 전달하는 작업이다. 두 크레이트는 같은 표를 읽으며, `refresh_packages`가 설치된 매니페스트에서 표 내용을 갱신한다. 표를 복사하지 않는 이유는 [플러그인 제작 가이드](../dev-guide/plugin-development.md)에 있다.
 
@@ -100,16 +101,16 @@ hidden 창은 `RedrawRequested` 를 못 받을 수 있으므로 첫 프레임은
 
 - **워드마크** — 귤색 키캡(64px) + `tasty` mono(38px)
   브랜드 락업(`guidelines/brand-logo.html` verbatim, 14px UI 폰트 상한의 sanctioned
-  예외). `src/adapters/ui/brand.rs::draw_wordmark` — 사이드바 헤더(22px/17px)와
+  예외). `crates/tasty-ui-widgets/src/brand.rs`의 `draw_wordmark` — 사이드바 헤더(22px/17px)와
   같은 함수를 크기와 자간만 다르게 호출해 공유한다. 자간은 락업이
   `loading_lockup_tracking`(−1px, UI 배율을 따른다), 사이드바가
   `sidebar_wordmark_tracking`(0)이다.
 - **스피너** — `tasty-ui-widgets::Spinner`(공용 위젯) 재사용, 크기 32(기본
   16→boot hero), 색 `accent_primary()` 명시 지정(미지정 시 기본은
-  `text_muted()`). 부팅 시작 `Instant` 가 아니라 egui `ctx().input(|i| i.time)`
+  `spinner_indicator()`). 부팅 시작 `Instant` 가 아니라 egui `ctx().input(|i| i.time)`
   경과 기반 등속 회전 — 프레임 드랍에도 각도는 시간에 비례한다.
 - **phase 문구** — `BootPhase` → i18n 키 매핑(`boot_phase_text_key`,
-  `GpuInit`/`WaitingEngine` 은 문구 공유): `boot.phase_gpu_init`("Initializing graphics…") /
+  `GpuInit`/`WaitingEngine`, `WaitingJournal`/`RestoringLayout` 은 문구 공유): `boot.phase_gpu_init`("Initializing graphics…") /
   `boot.phase_waiting_plugins`("Loading plugins…") /
   `boot.phase_restoring_layout`("Restoring layout…"). 스피너 아래 고정 높이
   슬롯(16px)에 그려 문구 유무와 무관하게 레이아웃이 흔들리지 않는다(첫 설치는
@@ -129,8 +130,8 @@ hidden 창은 `RedrawRequested` 를 못 받을 수 있으므로 첫 프레임은
   종료 상태 머신도 같은 함수로 같은 락업을 그린다(문구만 다르다). 종료 쪽은
   [shutdown-sequence "종료 화면"](shutdown-sequence.md) · [종료 시퀀스 — 종료 cascade + Drop tail](shutdown-sequence.md).
 - 갤러리 specimen: `crates/tasty-gallery/src/catalog/chrome_loading.rs`
-  (Chrome 카테고리) — 부팅 5종(기본/최소창/phase 문구 3종/문구 없음/Latte) +
-  종료 2종(기본/phase 문구 4종) + 첫 실행 셸 설정 화면 14장(Windows 판정 4종, macOS 4종 — 파일 없음·디렉터리·실행 권한 없음·fish 확정, Latte 2장, 저장값이 거부되고 기본 위치에 Git Bash가 있는 Windows 4장)
+  (Chrome 카테고리) — 부팅 6종(기본/최소창/phase 문구 3종/문구 없음/스피너 크기/Latte) +
+  종료 2종(기본/phase 문구 4종) + 첫 실행 셸 설정 화면 15장(Windows 판정 4종, macOS 4종 — 파일 없음·디렉터리·실행 권한 없음·fish 확정, Latte 2장, 저장값이 거부되고 기본 위치에 Git Bash가 있는 Windows 5장)
   + 부팅 오류 화면 4장(엔진 오류, 데이터 폴더 사용 중, 웹훅 포트, Latte 데이터 폴더 사용 중).
   웹훅 포트 장은 디자인 시안 순서를 지키는 긴 CLI 안내 문구 예시이며, 본체는 이 경우 화면을 띄우지 않는다.
 - **첫 실행 셸 설정 화면** — `render_shell_setup` 은 공용 view
@@ -150,7 +151,8 @@ hidden 창은 `RedrawRequested` 를 못 받을 수 있으므로 첫 프레임은
     입력란은 설정한 셸 경로로 채워 열리므로 판정 줄이 곧바로 원인을 보인다. 빈 설정이면 빈 칸이다.
     Windows 안내 줄은 항상 보인다. 기본 위치에서 Git Bash 를 찾지 못했으면 "Git Bash was not found in the
     default install locations. Install Git for Windows, or enter the path to bash.exe if it is elsewhere.", 찾았으면
-    "On Windows, Tasty runs only Git Bash. Enter the path to its bash.exe." 다. 이 탐색 결과만 따르므로 입력 중에
+    "On Windows, Tasty runs only Git Bash. Enter the path to its bash.exe. Git Bash found in default install
+    locations: {찾은 경로}" 다. 이 탐색 결과만 따르므로 입력 중에
     판정이 바뀌어도 그대로다.
   - 버튼은 공용 `Button` Secondary "Quit"(앱 종료)과 Primary "Use this shell"(md)이다.
     판정이 유효할 때만 확인이 활성이며 Enter 확인도 같은 조건을 따른다. disabled 모양은
@@ -195,14 +197,13 @@ warn 이라 콘솔 노이즈는 없다. release 검증은 `TASTY_LOG=info` 로 �
 |------|------|
 | T1 window_create | `resumed()` 진입 → `create_window` 반환 (hidden) |
 | T2 gpu_init | `create_gpu_state` |
-| T2.5 db_theme | `begin_boot` 진입 → 첫 로딩 프레임 직전 (db::init + theme apply) |
+| T2.5 db_theme | `begin_boot` 안의 state.db 열기와 테마 적용 |
 | T2.9 window_visible | 부팅 시작 → `set_visible(true)` (첫 로딩 프레임 present 후) |
 | resumed_total | `resumed()` 전체 (T1~T2.5 + 첫 프레임 — 메인 스레드 점유 구간) |
 | T2.6 engine_init | EngineSession 실행 owner 준비 (**부팅 워커 스레드**에서 계측; journal 선택·복원은 별도 대기) |
 | T3a/T3b | plugin discovery(엔진 생성 전) / spawn(엔진 생성 뒤) (**부팅 워커 스레드**) |
 | T2.7 engine_wait | `WaitingEngine` 체류 — 메인이 워커 결과를 기다린 시간. `frames` 필드 = 그 동안 돈 로딩 프레임 스텝 수(로딩 프레임이 실제로 갱신됐다는 계측 증거) |
 | T4 layout_wait_plugins | WaitingPlugins 체류 (탈출 사유 satisfied/deadline) |
-| T5 layout_apply | ApplyPendingLayoutRestore |
 | T6 remote_surface_wait | RestoringLayout 체류 (탈출 사유 satisfied/deadline) |
 | boot_total | 부팅 시작 → Ready |
 | T7 first_paint | Ready → 첫 실 UI present (`src/boot/trace.rs` 원샷) |

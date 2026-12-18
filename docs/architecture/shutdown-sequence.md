@@ -3,14 +3,14 @@
 마지막 윈도우를 닫을 때 종료 여부를 묻도록 설정하면 확인창이 처음 보인 시각부터 30초를 센다. 그동안 응답이 없으면 확인창을 닫고 정상 종료를 시작한다. 포커스 이동이나 journal 일시 정지·중단은 기한을 바꾸지 않는다. 취소·최소화·창 닫기로 확인창이 사라지면 기한도 사라진다. 새 확인창은 다시 30초를 센다.
 
 
-GUI 종료는 일반 종료의 `App::begin_shutdown`과 오류 종료의 `begin_error_shutdown`이 공유하는 `start_shutdown`에서 `ShutdownPhase` 상태 머신을 설치해 진행한다. 표시할 윈도우가 있으면 대기 단계 사이에 종료 화면을 그리며, 없으면 같은 단계를 블로킹 루프로 실행한다. 프로세스 kill·wait처럼 동기 대기가 있는 단계에서는 렌더링도 기다릴 수 있다. 선택 이유는 종료 설계를 따른다.
+GUI 종료는 `App::begin_shutdown`이 부르는 `start_shutdown`에서 `ShutdownPhase` 상태 머신을 설치해 진행한다. 표시할 윈도우가 있으면 대기 단계 사이에 종료 화면을 그리며, 없으면 같은 단계를 블로킹 루프로 실행한다. 프로세스 kill·wait처럼 동기 대기가 있는 단계에서는 렌더링도 기다릴 수 있다.
 
 계측은 `event_loop.exit()`까지의 종료 단계와 `run_app` 반환 뒤 `App`을 drop하는 정리 구간(Drop tail)을 나눈다. 후자는 종료 화면을 더 그리지 않는 구간이며, App 해제까지의 소요는 `shutdown_total_with_drop`으로 확인한다.
 
 ## 시퀀스
 
 ```text
-begin_shutdown / begin_error_shutdown → start_shutdown
+begin_shutdown → start_shutdown
   AppState에 ShutdownState 설치; native webview 숨김
   원 task scope stop·profile/port scan/screenshot·plugin 파일 신규 admission 중단
 SavingLayout
@@ -19,14 +19,15 @@ SavingLayout
 ReclaimingBootWorker
   부팅 중 worker 결과를 회수할 기회 제공
 ClosingSurfaces
-  원 runner receipt 관측 → shutdown 통지 → surface lifecycle 정리
-  접수된 plugin 파일 pipeline 완료/기한 관측 → observer sender 종료 → plugin shutdown 요청
+  접수된 plugin 파일 pipeline 완료/기한 관측 → 원 runner receipt 관측
+  → shutdown 통지 → surface lifecycle 정리 → observer sender 종료
+  → Remote 종료 시작 → plugin shutdown 요청
 StoppingPlugins
   observer 완료 worker polling(5s); 대기 사이 렌더링과 종료 오류 응답 계속
+  port scan/profile/screenshot worker와 파일·이미지·workflow 조회 worker의 실제 남은 수
   Remote의 socket/SSH 실제 retirement receipt
-  profile/port/screenshot worker의 실제 남은 수
   plugin shutdown/kill/wait 관측
-  memory writer와 state.db writer 각각 접수 중단 → 마지막 flush → join 관측(각자 첫 대기부터 5s 기한)
+  memory·state.db·file writer 각각 접수 중단 → 마지막 flush → join 관측(각자 첫 대기부터 5s 기한)
 Done → event_loop.exit()
 run_app 반환 → drop_app_with_trace → shutdown_total_with_drop → display owner 해제
 ```
@@ -40,8 +41,7 @@ Remote의 established tunnel과 늦은 연결 결과는 retirement worker가 chi
 - 이미 종료 중이면 중복 요청은 바로 반환하며 단계가 처음으로 돌아가지 않는다.
 - 상태 머신으로 나눴다고 모든 단계가 짧게 끝나는 것은 아니다. checkpoint 완료 대기, 강제 종료 뒤 wait 등의 실제 대기를 함께 측정한다.
 - S4에서 프로세스 목록을 비웠다면 `PluginProcess::drop`에 남은 대상은 없다. 예외 경로에서 남은 대상의 drop은 kill과 wait를 수행할 수 있다.
-- 정상 GUI 종료와 DB 오류 안내 모달의 종료는 App 상태 머신을 거쳐 `event_loop.exit()`로 요청한다. 오류 모달은 종료 상태만 요청하고 프로세스를 직접 끝내지 않는다.
-- 오류 모달로 종료할 때는 fallback 표시 상태로 마지막 checkpoint를 덮어쓰지 않도록 새 layout 저장을 생략한다. 이미 접수한 journal 작업과 자원 회수는 계속 처리한다. `App` Drop 뒤 boot가 요청된 종료 코드를 반환한다.
+- GUI 종료는 App 상태 머신을 거쳐 `event_loop.exit()`로 요청하며, `App` Drop 뒤 boot가 종료 코드를 반환한다. 부팅 오류 화면은 상태 머신을 거치지 않고 종료 코드 1로 끝낸다([부팅 시퀀스](boot-sequence.md)).
 
 ## 파일 저장 완료와 원 요청 응답
 
@@ -67,8 +67,8 @@ Wayland의 GLES/EGL 정리는 surface에서 빌린 display를 다시 사용하�
 정상 반환은 `drop_app_with_trace(app)` 뒤에 display owner를 명시적으로 해제한다.
 지역 변수는 선언 역순으로 해제되므로 `run_app` 오류의 `?` 반환이나 panic unwind에서도
 나중에 선언한 `app`이 먼저 해제된다. `App::new`가 실패하면 생성 도중의 자원이
-먼저 정리되고 display owner가 해제된다. App을 구성한 뒤의 부팅 실패·오류 모달도
-같은 소유 범위에 있다. abort나 OS 강제 종료는 Rust destructor 실행 범위가 아니다.
+먼저 정리되고 display owner가 해제된다. App을 구성한 뒤의 부팅 오류 화면
+종료는 `std::process::exit`를 쓰므로 abort나 OS 강제 종료와 같이 Rust destructor 실행 범위가 아니다.
 
 `shutdown_total_with_drop`은 App 해제까지의 계측이며 마지막 display owner 해제는
 포함하지 않는다. 종료 검증에서는 IPC 성공이나 이 로그만으로 정상 종료를 판정하지 않는다.
@@ -133,7 +133,7 @@ present 한다. **부팅과 같은 렌더 함수와 화면 구성**이고 다른
 | `SavingLayout` | `shutdown.phase_saving_layout` | publication·공개 뒤 정리(child CR·교체한 이전 owner의 receipt)·닫기 정리·View 저장·retirement가 남으면 Waiting으로 다음 회차에서 관측. 닫기 정리의 receipt 대기는 관측을 멈추지 않지만 종료는 이를 기다린다. 이 대기 동안 plugin pump가 돌지 않으므로 이 단계가 plugin 회수 응답을 직접 처리한다. 닫기의 상한은 receipt 시한(5초)이며, 시한이 지나면 닫기는 `Uncertain`으로 기록되고 한 번 응답한 뒤 종료가 이어진다. publication 대기와 그 뒤의 View 저장·retirement 대기는 이 단계 전체에 하나인 15초 기한을 넘지 않는다. 기한은 첫 대기 때 정하고 이후 회차는 늘리지 않는다. 기한이 지나면 journal 실행을 중단하고 미완 operation을 다음 시작의 Recovery에 남긴 채 진행한다. 이때 저장하지 못하는 것은 [자원 회수](resource-recovery.md)의 종료 기한 문단에 있다 |
 | `ReclaimingBootWorker` | `shutdown.phase_stopping_background_worker` | 예 (부팅 중 종료 전용) |
 | `ClosingSurfaces` | `shutdown.phase_closing_surfaces` | runner stop의 실제 join 관측 등이 남으면 기한까지 Waiting. 완료 또는 명시한 미회수 처리 뒤 다음 단계로 진행 |
-| `StoppingPlugins` | `shutdown.phase_stopping_plugins` | 남은 대상이 있으면 다음 회차에서 확인. kill·wait는 동기 호출. plugin 정리 뒤 memory writer나 state.db writer의 join이 남으면 기한까지 Waiting. 두 writer는 한쪽 대기와 관계없이 매 회차 함께 진행한다 |
+| `StoppingPlugins` | `shutdown.phase_stopping_plugins` | 남은 대상이 있으면 다음 회차에서 확인. kill·wait는 동기 호출. plugin 정리 뒤 memory·state.db·file writer의 join이 남으면 기한까지 Waiting. 세 writer는 한쪽 대기와 관계없이 매 회차 함께 진행한다 |
 
 SavingLayout과 ClosingSurfaces가 1ms 미만으로 끝난 측정은 아래 조건의 관측값이며 단계의 시간 제한은 아니다.
 
@@ -164,11 +164,12 @@ SavingLayout과 ClosingSurfaces가 1ms 미만으로 끝난 측정은 아래 조�
 
 ## 헤드리스와의 비대칭
 
-헤드리스 빌드(`--no-default-features`)의 `AppEvent::Shutdown` 은 `rx.recv()` 루프를
-`break` 할 뿐 `shutdown_all` 을 호출하지 않는다(`src/boot.rs` 의 `run_headless`).
-plugin 정리는 `PluginProcess::drop` 의 즉시 kill 로만 이뤄지므로 graceful 2s 대기가
-없고, 이 문서의 종료 cascade 계측(S1~S4)도 기록하지 않는다. GUI 종료 상태 머신을
-헤드리스에도 적용한 것으로 이해하면 안 된다.
+헤드리스 빌드(`--no-default-features`)는 `AppEvent::Shutdown` 을 받으면 `run_headless`(`src/boot.rs`)의
+루프를 끝내고 `finish_headless_shutdown` 을 부른다. 이 함수는 닫기의 receipt 대기를 끝내고, runner·profile
+조회·엔진 자원의 회수를 한 5초 기한 안에서 관측한 뒤 observer·file·memory writer를 순서대로 비운다.
+`shutdown_all` 은 호출하지 않는다. plugin 정리는 `PluginProcess::drop` 의 즉시 kill 로만 이뤄지므로
+graceful 2s 대기가 없고, 이 문서의 종료 cascade 계측 중 S1~S4는 기록하지 않는다(S3b는 기록한다).
+GUI 종료 상태 머신을 헤드리스에도 적용한 것으로 이해하면 안 된다.
 
 ## 종료 계측 (target: `tasty::shutdown`)
 
@@ -269,9 +270,8 @@ S4a 는 세 회 모두 plugin 마다 1.6~3.8 ms 였다.
 - [boot-sequence](boot-sequence.md) — 대칭 구조인 부팅 상태 머신 + 부팅 계측(T1~T7)
 - [`docs/dev-guide/error-handling.md`](../dev-guide/error-handling.md) — 로그 레벨 선택 기준
 - [`docs/dev-guide/self-verification.md`](../dev-guide/self-verification.md) — debug 인스턴스로 시나리오 재현
-- 이 문서 — 종료를 프레임 구동으로 전개하고 로딩 화면을 씌운 결정
 
-일반 종료와 오류 모달 종료가 같은 이벤트 회차에 겹치면 오류 종료 코드와 최종 화면 저장 생략을 우선한다. workflow 조회 워커는 종료 시작부터 새 요청을 받지 않으며 View I/O 회수 단계에서 완료를 기다린다.
+workflow 조회 워커는 종료 시작부터 새 요청을 받지 않으며 View I/O 회수 단계에서 완료를 기다린다.
 
 ## Observer sink 종료
 

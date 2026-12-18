@@ -1,6 +1,6 @@
 # 멀티 윈도우 아키텍처
 
-tasty 는 **단일 프로세스 · 메인 스레드 단일 winit 이벤트 루프**로 여러 OS 윈도우(모달 포함)를 돌린다. `App`(winit `ApplicationHandler`)이 도메인·외부통신·GUI 세 부분을 합성한다.
+tasty 는 **단일 프로세스 · 메인 스레드 단일 winit 이벤트 루프**로 여러 OS 윈도우(모달 포함)를 돌린다. 창 스레드가 네이티브 이벤트를 기다리거나 화면을 제출하는 동안에는 세션 스레드(`tasty-session-owner`, `src/app/native_owner.rs`)가 engine·journal·공유 서비스·플러그인 관리자·IPC 서버를 넘겨받아 요청과 출력을 처리하고, 창 콜백이 시작될 때 돌려준다. 소유자는 언제나 한 스레드다. `App`(winit `ApplicationHandler`)이 도메인·외부통신·GUI 세 부분을 합성한다.
 
 ## 구조
 
@@ -9,7 +9,7 @@ App (프로세스 실행 조정; GUI에서는 winit ApplicationHandler)
 ├── services: AppServices       공유 저장소·registry·TaskService·port
 ├── state: AppState             boot/shutdown·요청 진행 값
 ├── hub: Hub                    IPC 서버·포트 파일
-├── journal: JournalApplication CommandExecutor worker와 완료·publication 조정
+├── journal: JournalApplication journal worker와 완료·publication 조정
 ├── remote: Remote              GUI attach client·SSH 시도와 실제 연결 자원
 ├── engines: EngineRegistry     GUI engine의 단일 소유 표와 관계
 │   └── EngineSession          CoreState + live/runtime/task/hook/remote/receipt
@@ -44,13 +44,13 @@ View (sealed trait, : sealed::Sealed + std::any::Any)
 
 ## 창 역할
 
-MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `Main`은 메인 창, `Display`는 디스플레이 윈도우다. 디스플레이 윈도우도 MainView를 그대로 쓰고 역할만 다르다. 창을 만들 때 영속 레이아웃의 종류로 역할을 정한다. `window.list`와 `view.list`의 `kind`는 `main` 또는 `display`다. 디스플레이 창에는 `display_id`와 워크스페이스 하나가 있고 Bay가 없다. 메인 창의 `display_id`는 null이다. 디버그 빌드에서 로컬 IPC `debug.display.open`으로 새 창을 열거나 `display_id`를 지정해 보관한 레이아웃을 연다. `debug.display.kept`는 상태와 요약을 반환한다. 창은 `window.close`로 닫고 보관된 항목은 `debug.display.delete`로 지운다. 모달·preset 창은 역할이 없다(`View::window_role`이 `None`).
+MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `Main`은 메인 창, `Display`는 디스플레이 윈도우다. 디스플레이 윈도우도 MainView를 그대로 쓰고 역할만 다르다. 창을 만들 때 영속 레이아웃의 종류로 역할을 정한다. `window.list`와 `view.list`의 `kind`는 `main` 또는 `display`다. 디스플레이 창에는 `display_id`와 워크스페이스 하나가 있고 Bay가 없다. 메인 창의 `display_id`는 null이다. 사용자는 도구 메뉴·단축키·탭 메뉴로 새 디스플레이를 열고 목록 팝업에서 보관한 레이아웃을 다시 열거나 지운다(`src/app/display/mod.rs`의 `Request`). 디버그 빌드에서는 로컬 IPC `debug.display.open`이 새 창을 열거나 `display_id`로 지정한 보관 레이아웃을 열고, `debug.display.kept`가 상태와 요약을 반환하며, `debug.display.delete`가 보관된 항목을 지운다. 창은 `window.close`로 닫는다. 플러그인이 선언해 연 창(`src/app/plugin_windows.rs`)도 MainView를 쓰며 보관·복원하지 않는다([플러그인 창](../dev-guide/plugin-development.md#플러그인-창)). 모달·preset 창은 역할이 없다(`View::window_role`이 `None`).
 
 창을 고르거나 세는 자리는 범위(`RoleScope`)를 밝힌다. MainView를 빌려 그 창 자신에게 일을 하는 자리(그리기·입력·그 창의 토스트)는 역할과 관계없다.
 
 - **메인 창만**(`RoleScope::MainOnly`): `App::main_window_count`, 마지막 창을 닫을 때 park할지(`close_self_requesting_window`, 마지막 메인 창만 park), 대상 없는 스크린샷의 기본 창.
 - **작업 공간 창 전부**(`RoleScope::Workspace`): `App::workspace_window_count`. 대상 없는 IPC 요청이 여러 창 중 하나를 골라야 하는지(GUI 경로와 native owner 경로)가 이 셈을 쓴다. 여러 창 가운데 하나를 찾는 자리(클립보드 전달 창, WebView를 가진 창, 결과를 받을 창 등)는 `View::main_in(RoleScope::Workspace)`로 고른다.
-- **닫은 뒤 남는 창**: `App::remaining_workspace_windows_after_close(target)`는 작업 공간 창 수에서 대상이 작업 공간 창이면 1을 뺀 값이다. 닫기 버튼·OS 닫기·halt 중 닫기는 이 값이 0이면 종료 흐름으로 가고, IPC `window.close`는 거절한다(`App::close_keeps_a_workspace_window`). 이 판정은 창 맵에 있는 창의 닫기 요청에만 적용된다. 이미 닫힌 창의 요청은 셈을 하기 전에 버린다(`App::close_request_targets_an_open_window`).
+- **닫은 뒤 남는 창**: `App::remaining_workspace_windows_after_close(target)`는 작업 공간 창 수에서 대상이 작업 공간 창이면 1을, 그리고 대상에 연결돼 함께 닫히는 디스플레이 창 수(`linked_windows`)를 뺀 값이다. 닫기 전에 계산하며, 대상이 주인이라 함께 닫힐 플러그인 창은 빼지 않는다. 닫기 버튼·OS 닫기·halt 중 닫기는 이 값이 0이면 종료 흐름으로 가고, IPC `window.close`는 거절한다(`App::close_keeps_a_workspace_window`). 단 halt 중이 아닐 때 사용자가 플러그인 창을 닫으면 이 값과 관계없이 종료 흐름으로 가지 않는다(`App::request_close_window`). 그 창이 주인인 플러그인 창은 함께 닫힌다. IPC `window.close`와 halt 중 닫기에는 이 예외가 없다. 이 판정은 창 맵에 있는 창의 닫기 요청에만 적용된다. 이미 닫힌 창의 요청은 셈을 하기 전에 버린다(`App::close_request_targets_an_open_window`).
 - 안내·설정 결과 토스트·트레이 Show의 대상은 포커스 창이 작업 공간 창이면 그 창, 아니면 첫 메인 창이다(`role::focused_or_first_main`). 포커스 창이 닫히면 포커스는 메인 창 먼저, 없으면 다른 작업 공간 창으로 간다(`role::focus_after_close`).
 
 ## 모달 (Modal modality)
@@ -92,18 +92,18 @@ TaskScope Drop은 task 취소나 OS 자식 종료를 새로 요청하지 않는�
 |------|------|
 | 창 등록 | 임시 engine을 창 관계로 옮긴다(`register_window`). |
 | park | 창 관계를 parked로 바꾸고 View 복원 자료(MainViewState)를 뒤에 붙인다. 마지막 창 닫기와 macOS 최소화가 쓴다. |
-| unpark | 가장 먼저 보관한 parked engine을 임시 관계로 옮긴다. 새 창이 이어받는다. |
+| unpark | 가장 먼저 보관한 메인 창의 parked engine이나 지정한 parked engine을 임시 관계로 옮긴다. 새 창이 이어받는다. |
 | 은퇴 | 창 관계를 retiring으로 옮긴다. 보존 checkpoint 또는 stream retirement와 수락된 작업을 정리한 뒤 Releasing에서 원 runner·물리 자원 receipt를 기다린다. 완료한 owner만 제거한다. |
 
 parked 상태에서도 engine은 살아 있으므로 레이아웃 슬롯 점유를 유지한다. 종료 때 저장은 창 engine과 parked engine을 한 번씩 본다. `App.engines`는 `App.view` 바로 뒤에 있어 프로세스 종료 때 모든 창 View가 먼저, 그 뒤 engine이 drop된다.
 
 ### engine 탐색
 
-engine만 다루는 App의 순회는 `src/app/window_access.rs`의 `EngineScan`(읽기)·`EngineScanMut`(쓰기)를 거친다. 이 두 핸들은 `App::engines`/`App::engines_mut`로 얻고, 같은 함수에서 `App.services` 같은 다른 필드를 함께 빌려야 하면 `engines_mut!` 매크로로 `views`와 `engines` 필드만 빌린다. 창 View 작업(다시 그리기 표시, toast 등)이 함께 필요한 창 루프는 MainView와 그 engine을 쌍으로 주는 `window_pairs`를, 창 ID로 고른 접근(`find_main_with_*`의 결과 등)은 `window_pair`를 쓴다. engine 기준 요청(`DispatchSource::Engine`)은 `resolve`가 MainViewState·engine과 창이 있으면 그 창의 `ViewBase`를 함께 돌려준다.
+engine만 다루는 App의 순회는 `src/app/window_access.rs`의 `EngineScan`(읽기)·`EngineScanMut`(쓰기)를 거친다. 이 두 핸들은 `App::engines`/`App::engines_mut`로 얻고, 같은 함수에서 `App.services` 같은 다른 필드를 함께 빌려야 하면 `engines_mut!` 매크로로 `views`와 `engines` 필드만 빌린다. 창 View 작업(다시 그리기 표시, toast 등)이 함께 필요한 창 루프는 MainView와 그 engine을 쌍으로 주는 `window_pairs`를, 창 ID로 고른 접근(`find_main_with_surface`·`find_main_with_workspace` 등의 결과)은 `window_pair`를 쓴다. engine 기준 요청(`DispatchSource::Engine`)은 `resolve`가 MainViewState·engine과 창이 있으면 그 창의 `ViewBase`를 함께 돌려준다.
 
 - 방문 순서는 창(`views` 순회 순서) → parked(보관 순서) → 임시 engine이다. 호출부가 필요한 관계만 고른다(`windowed_and_parked`, `windows_and_pending`, `primary` 등). 창 목록의 순서는 `HashMap` 순회 순서라 고정된 의미가 없다. 창 관계가 있어도 `views`에 View가 없으면 창 순회에 나오지 않는다.
 - `EngineScan::all`은 창·parked·pending을 읽으며 retiring을 포함하지 않는다. 반면 `EngineRegistry::all_sessions`는 실제 owner 전체를 순회한다. 슬롯 점유·종료·미완 receipt를 다루는 코드는 후자를 사용한다. 탐색 API의 이름만으로 같은 집합이라고 가정하지 않는다.
-- parked 보관과 복원은 `park`(뒤에 붙인다)·`unpark_first`(가장 먼저 보관한 항목)로 한다.
+- parked 보관과 복원은 `park`(뒤에 붙인다)·`unpark_first_main`(가장 먼저 보관한 메인 창 engine)·`unpark_engine`(지정한 engine)으로 한다.
 - engine 은 생성할 때 받은 `EngineId` 를 관계가 바뀌어도 유지한다. engine 기준 요청과 특정 parked engine 은 보관 위치가 아니라 이 id 로 찾는다(`parked_session`, `DispatchSource::Engine`, attach mirror 출력 대상). 다른 engine 을 보관하거나 꺼내 위치가 바뀌어도 같은 engine 을 가리킨다.
 
 engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. 창이 없다는 이유만으로 원격 attach 세션을 끊으면 안 된다. mirror 이벤트도 parked engine에 적용하며 창을 복원하면 그 상태를 표시한다([원격 세션 수명](../features/remote-attach/index.md#창-없는-상태parked에서의-세션-수명), [Attach 메커니즘](../dev-guide/attach-behavior.md)).
@@ -134,11 +134,11 @@ engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. �
 - 각 View 는 자체 wgpu surface + egui 컨텍스트 보유(`ViewBase.gpu`). wgpu adapter/device 는 공유.
 - 윈도우 간 직접 통신 없음 — 모두 도메인(Core)·Intent 큐를 경유.
 
-## 단일 프로세스 · 단일 스레드 근거
+## 단일 프로세스 · 단일 이벤트 루프 근거
 
 | 관점 | 근거 |
 |------|------|
-| 상태 접근 | 메인 루프가 engine을 대여하고 공유 서비스는 필요한 Arc/Mutex를 사용한다. 창끼리 구조 사본을 동기화하는 IPC는 없다 |
+| 상태 접근 | engine을 가진 스레드(창 스레드 또는 세션 스레드) 하나가 engine을 대여하고 공유 서비스는 필요한 Arc/Mutex를 사용한다. 창끼리 구조 사본을 동기화하는 IPC는 없다 |
 | GPU 리소스 | wgpu adapter/device 윈도우 간 공유 가능 |
 | winit 호환 | winit 은 프로세스당 이벤트 루프 1개를 전제 |
 | 크래시 격리 | 셸은 이미 별도 OS 프로세스(PTY) — 셸 크래시가 tasty 로 전파 안 됨 |

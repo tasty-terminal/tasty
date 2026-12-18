@@ -25,8 +25,8 @@ Tasty는 본 바이너리(`src/`)와 65 개 크레이트(`crates/*`)로 구성�
 |---|---|---|
 | AppServices | process 공유 port·저장소·registry·TaskService | GUI/headless 공용 |
 | AppState | 시작·종료·요청 진행 값 | GUI 값은 cfg로 구분 |
-| Hub | IPC 서버·포트 파일 | GUI/headless 공용 |
-| JournalApplication | CommandExecutor worker·batch publication·응답/효과 조정 | GUI/headless 공용 |
+| Hub | IPC 서버·포트 파일·선점한 웹훅 소켓 | GUI/headless 공용 |
+| JournalApplication | journal worker·batch publication·응답/효과 조정 | GUI/headless 공용 |
 | EngineSession | CoreState projection·live/runtime/task/hook/remote와 원 자원 receipt | GUI에서는 EngineRegistry, headless에서는 실행 루프가 소유 |
 | ViewRegistry | View 목록·active_modal·focused_view_id | gui 전용 |
 
@@ -75,7 +75,7 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 `architecture_crate_list_complete`가 `crates/*/`의 전체 이름과 개수를 비교한다. `doc-guards.yml`이 경로 필터 없이 develop·release·main push·PR에서 두 검사를 실행하며, 크레이트를 추가할 때는 push 전에 직접 확인한다([CI 가이드](../dev-guide/ci-gates.md)).
 
 ### type-\* / primitive (leaf)
-`tasty-type-attach`(연결 대상과 작업 주체) · `tasty-type-geometry`(길이·도형 타입: LogicalPx·PhysicalPx·Rect, 의존 없음) · `tasty-type-appearance`(색·테마 스키마·ToastKind. 그리기와 이벤트 처리에서 같은 타입 사용. egui 변환은 egui-compat, → type-geometry) · `tasty-design-tokens`(DTCG 디자인 토큰 사본·코드 생성, → type-geometry) · `tasty-utils`(경로 등 공용 함수, 저장소별 전담 writer가 공유하는 접수·묶음·완료·종료 실행기 `batch_writer`) · `tasty-cell-width`(렌더러·선택·링크가 공유하는 코드포인트별 셀 폭, 의존 없음) · `tasty-ansi`(CSI·OSC 제거 정규식. terminal의 strip-ansi와 output 파서가 공유, → regex, docs/architecture/index.md) · `tasty-timer`(주기 작업을 키로 등록하고 drain_due로 실행. 다음 기한까지 기다리는 waker 스레드 1개, → utils) · `tasty-font-assets`(번들 D2Coding 글꼴 바이트. 글꼴 레지스트리·egui 테마·플러그인이 공유, 의존 없음) · `tasty-shm`(공유 메모리와 FD/HANDLE 전달. POSIX shm·SCM_RIGHTS·Windows DuplicateHandle, workspace 및 외부 의존 없음)
+`tasty-type-attach`(연결 대상과 작업 주체) · `tasty-type-geometry`(길이·도형 타입: LogicalPx·PhysicalPx·Rect, 의존 없음) · `tasty-type-appearance`(색·테마 스키마·ToastKind. 그리기와 이벤트 처리에서 같은 타입 사용. egui 변환은 egui-compat, → type-geometry) · `tasty-design-tokens`(DTCG 디자인 토큰 사본·코드 생성, → type-geometry/utils) · `tasty-utils`(경로 등 공용 함수, 저장소별 전담 writer가 공유하는 접수·묶음·완료·종료 실행기 `batch_writer`) · `tasty-cell-width`(렌더러·선택·링크가 공유하는 코드포인트별 셀 폭, 의존 없음) · `tasty-ansi`(CSI·OSC 제거 정규식. terminal의 strip-ansi와 output 파서가 공유, → regex, docs/architecture/index.md) · `tasty-timer`(주기 작업을 키로 등록하고 drain_due로 실행. 다음 기한까지 기다리는 waker 스레드 1개, → utils) · `tasty-font-assets`(번들 D2Coding 글꼴 바이트. 글꼴 레지스트리·egui 테마·플러그인이 공유, 의존 없음) · `tasty-shm`(공유 메모리와 FD/HANDLE 전달. POSIX shm·SCM_RIGHTS·Windows DuplicateHandle, workspace 및 외부 의존 없음)
 
 이 절 안에서만 의존 가능("type-\*" 는 절 이름이고 규칙의 단위는 **절 소속**이다 — `tasty-utils`·`tasty-ansi`·`tasty-timer`·`tasty-design-tokens` 처럼 이름이 `tasty-type-` 으로 시작하지 않는 것도 이 절이다). 도메인/IO crate 의존 금지(그룹 내 순환도 금지). — [typed-length](../concepts/typed-length.md)
 
@@ -87,7 +87,7 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 프로토콜 정의와 레지스트리 조회 trait은 기초 타입에만 의존한다. 파일 형식과 핸들러 크레이트에서 조회 trait을 구현하므로 전송 타입에서 레지스트리를 참조할 필요가 없다.
 
 ### 도메인-IO
-`tasty-hub`(테마 목록·다운로드와 설치 기록, → themes/utils) · `tasty-attach-client`(연결 상태·응답 대기·크기 재시도·mirror ID) · `tasty-themes`(전역 Theme·TOML IO) · `tasty-settings`(설정 스키마·직렬화) · `tasty-font`(글리프 atlas, → font-assets/type-geometry/utils) · `tasty-terminal`(PTY·termwiz) · `tasty-hooks`(Surface Hook) · `tasty-memory`(memory.db와 그 전담 writer 실행기 `writer`, → utils) · `tasty-event-store`(SQLite event journal 저장 계약. bootstrap 제품 연결, workspace 의존 없음) · `tasty-telemetry`(사용량·진단, → memory) · `tasty-output`(출력 파서) · `tasty-approval`(승인) · `tasty-agent`(세션·수명, → memory) · `tasty-presets`(레이아웃 프리셋) · `tasty-portscan`(포트 조회) · `tasty-reaper`(자식 정리. 호스트 수명 결속은 Windows Job Object와 Linux `spawn_bound_to_host`의 PDEATHSIG이고 다른 OS에는 없다. `terminate_process_group`은 Unix에서 그룹 리더로 띄운 자식의 그룹을 SIGTERM 뒤 SIGKILL로 끝내고 Windows에서는 자식을 바로 끝낸다. `defer_termination_signals`는 Unix에서 소유한 자식을 정리하는 동안 SIGINT·SIGHUP·SIGTERM을 기록만 하게 한다) · `tasty-lua`(격리 워커·고정 host API, docs/features/hooks/index.md) · `tasty-i18n`(번역) · `tasty-remote-profiles`(연결 프로필·passkey. attach·explorer·plugin이 공유, docs/features/remote-profiles/index.md) · `tasty-machines`(요청을 보낼 수 있는 머신 목록 `machines.json`과 그 머신의 Tasty로 가는 JSON-RPC 통로·한도와 사용량 조회. 머신에서 무엇을 실행하는지는 모른다, → remote/utils) · `tasty-remote`(원격 workspace 조회·생성 및 연결/session·송수신·SSH 시도 수명. App/View 의존 없음, → tasty-net-ssh/tasty-net-identity/ipc/remote-profiles/model/html-script/utils, docs/architecture/index.md) · `tasty-html-script`(html 문서의 스크립트·원격 참조 감지와 문서 단위 허용 판정, workspace 의존 없음) · `tasty-model`(workspace·pane·tab·surface 모델, GUI·PTY 의존 없음, → type-appearance/type-geometry/html-script/utils) · `tasty-core`(구조 Command/Event·JournalModel·codec·decide/evolve 및 CoreState의 committed projection·순수 조회·canonical 비교. GUI·PTY·이벤트 저장소 의존 없음, → model) · `tasty-dag-layout`(Sugiyama 방식의 DAG 좌표 계산. 본체·갤러리 공용, egui·Theme 의존 없음, → type-geometry. [설명](../dev-guide/dag-layout.md)) · `tasty-bay-layout`(창의 네 변 자리와 가운데 영역의 사각형 계산. egui·Theme·설정 의존 없음, → type-geometry. [설명](../dev-guide/bay-layout.md)) · `tasty-git-core`(git2 조회와 workflow feature의 Git 인계. repo·status·log·diff·worktrees, 원격 host와 git-viewer 공용, → utils, docs/features/remote-attach/index.md) · `tasty-file-format`(detector·규칙·Lua·구조 평가. 호스트·GUI·IPC 구현 의존 없음, → utils/plugin-protocol) · `tasty-file-handler`(detector와 handler 연결·사용자 설정·plugin 등록·최근 선택. 호스트·GUI·IPC 구현 의존 없음, → utils/file-format/plugin-protocol) · `tasty-selection`(격자 선택·픽셀 변환·적중 판정·텍스트 추출. 렌더러·View 공용, → terminal/type-geometry/cell-width) · `tasty-terminal-link`(URL·파일 경로·여러 줄 링크와 강조 범위 계산. 실제 열기는 호스트 GUI에서 처리, → terminal/type-appearance/cell-width)
+`tasty-hub`(테마 목록·다운로드와 설치 기록, → themes/utils) · `tasty-attach-client`(연결 상태·응답 대기·크기 재시도·mirror ID) · `tasty-themes`(전역 Theme·TOML IO) · `tasty-settings`(설정 스키마·직렬화) · `tasty-font`(글리프 atlas, → font-assets/type-geometry/utils) · `tasty-terminal`(PTY·termwiz) · `tasty-hooks`(Surface Hook) · `tasty-memory`(memory.db와 그 전담 writer 실행기 `writer`, → utils) · `tasty-event-store`(SQLite event journal 저장 계약. bootstrap 제품 연결, workspace 의존 없음) · `tasty-telemetry`(사용량·진단, → memory/utils) · `tasty-output`(출력 파서) · `tasty-approval`(승인) · `tasty-agent`(세션·수명, → memory/utils) · `tasty-presets`(레이아웃 프리셋) · `tasty-portscan`(포트 조회) · `tasty-reaper`(자식 정리. 호스트 수명 결속은 Windows Job Object와 Linux `spawn_bound_to_host`의 PDEATHSIG이고 다른 OS에는 없다. `terminate_process_group`은 Unix에서 그룹 리더로 띄운 자식의 그룹을 SIGTERM 뒤 SIGKILL로 끝내고 Windows에서는 자식을 바로 끝낸다. `defer_termination_signals`는 Unix에서 소유한 자식을 정리하는 동안 SIGINT·SIGHUP·SIGTERM을 기록만 하게 한다) · `tasty-lua`(격리 워커·고정 host API, docs/features/hooks/index.md) · `tasty-i18n`(번역) · `tasty-remote-profiles`(연결 프로필·passkey. attach·explorer·plugin이 공유, docs/features/remote-profiles/index.md) · `tasty-machines`(요청을 보낼 수 있는 머신 목록 `machines.json`과 그 머신의 Tasty로 가는 JSON-RPC 통로·한도와 사용량 조회. 머신에서 무엇을 실행하는지는 모른다, → remote/utils) · `tasty-remote`(원격 workspace 조회·생성 및 연결/session·송수신·SSH 시도 수명. App/View 의존 없음, → tasty-net-ssh/tasty-net-identity/tasty-net-transport/ipc/attach-client/remote-profiles/html-script/reaper/i18n/utils, docs/architecture/index.md) · `tasty-html-script`(html 문서의 스크립트·원격 참조 감지와 문서 단위 허용 판정, workspace 의존 없음) · `tasty-model`(workspace·pane·tab·surface 모델, GUI·PTY 의존 없음, → type-attach/type-appearance/type-geometry/html-script/utils) · `tasty-core`(구조 Command/Event·JournalModel·codec·decide/evolve 및 CoreState의 committed projection·순수 조회·canonical 비교. GUI·PTY·이벤트 저장소 의존 없음, → model) · `tasty-dag-layout`(Sugiyama 방식의 DAG 좌표 계산. 본체·갤러리 공용, egui·Theme 의존 없음, → type-geometry. [설명](../dev-guide/dag-layout.md)) · `tasty-bay-layout`(창의 네 변 자리와 가운데 영역의 사각형 계산. egui·Theme·설정 의존 없음, → type-geometry. [설명](../dev-guide/bay-layout.md)) · `tasty-git-core`(git2 조회와 workflow feature의 Git 인계. repo·status·log·diff·worktrees, 원격 host와 git-viewer 공용, → utils, docs/features/remote-attach/index.md) · `tasty-file-format`(detector·규칙·Lua·구조 평가. 호스트·GUI·IPC 구현 의존 없음, → utils/plugin-protocol) · `tasty-file-handler`(detector와 handler 연결·사용자 설정·plugin 등록·최근 선택. 호스트·GUI·IPC 구현 의존 없음, → utils/file-format/plugin-protocol) · `tasty-selection`(격자 선택·픽셀 변환·적중 판정·텍스트 추출. 렌더러·View 공용, → terminal/type-geometry/cell-width) · `tasty-terminal-link`(URL·파일 경로·여러 줄 링크와 강조 범위 계산. 실제 열기는 호스트 GUI에서 처리, → terminal/type-appearance/cell-width/utils)
 
 이 절과 하위 계층에 의존한다. `tasty-remote`는 연결 요청을 전달하기 위해 plugin host의 `tasty-ipc`에 의존한다. SSH 설정과 연결 구현은 tasty-remote의 ssh 모듈에서 관리한다.
 이 절의 다른 크레이트에는 예외가 없다.
@@ -109,7 +109,7 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 
 CoreState의 로컬 트리는 `local_workspaces`, 원격 mirror 트리는 `mirror_workspaces`에 별도로 있다. 렌더·입력·IPC는 빌린 합성 목록을 조회하고 로컬 저장·digest는 로컬 목록만 읽는다. 혼합 표시 순서는 비영속 projection으로 관리한다([Attach 메커니즘](../dev-guide/attach-behavior.md)).
 
-앱 진행 값은 `app::state::AppState`, 공유 저장소·OS port·작업 실행 서비스는 `app::services::AppServices`가 소유한다. 부팅 phase와 복원 요청값은 `BootProgress`, OS 창·GPU·engine worker receiver는 `BootResources`로 분리한다. 열린 View와 engine 연결 관계는 기존 registry가 원본이며 AppState에 ID 목록을 복제하지 않는다.
+앱 진행 값은 `app::state::AppState`, 공유 저장소·OS port·작업 실행 서비스는 `app::services::AppServices`가 소유한다. 부팅 phase와 복원 요청값(`BootProgress`)·engine worker receiver는 `BootWork`, OS 창·GPU는 `BootResources`로 분리한다. 열린 View와 engine 연결 관계는 기존 registry가 원본이며 AppState에 ID 목록을 복제하지 않는다.
 
 `SurfaceLayout::Leaf`는 `SurfaceLeaf`이고, ID·kind·확정 activation을 가진 `SurfaceDescriptor`와 실행 kind 객체 칸을 든다. 실행 kind 객체는 그 id 잎의 칸 하나에 있고(철거·준비 중에는 그 보관 자리), Terminal/Pty 원본은 같은 engine의 TerminalStore에 있다. waker와 개별 실행 자원은 EngineRuntime에 속한다. kind·파일 형식·파일 처리기·plugin hook event 등록부는 AppServices.registries가 단일 Arc를 소유하고 EngineRuntime과 PluginManager가 같은 인스턴스를 공유한다. 전역 등록·철회는 첫 View나 살아 있는 Engine을 요구하지 않는다. `LiveDomainState`는 점유·busy·attention·입력/출력 관측을 담으며, 점유 값 변경 자체는 전송하지 않는다. Remote 모듈이 허브와 전송 큐를 맡고 로컬 readonly Terminal 표시는 EngineRuntime에 남는다. 외부 client session은 Remote가 소유하며 session 값과 sender/outbox/SSH tunnel 자원을 구분한다. socket handshake·reader/writer·heartbeat와 connection/session owner는 기존 `tasty-remote` 크레이트에 있고 App을 참조하지 않는 wake 콜백을 받는다. App은 명시 엔진/표시 대상에 수신 값을 적용한다. mirror의 논리 ID는 로컬 구조 명령과 같은 홈 journal 예약 권한에서 받는다. 실행 측에는 미리 확정된 범위만 두고 부족하면 원 Engine·연결 세대에 묶인 continuation이 기다린다. 아직 발급하지 않은 lease suffix만 같은 bank에 돌려주며 사용한 ID는 되돌리지 않는다. 연결 sender는 교체 슬롯이 아니라 고정 epoch에 묶이며 재연결 전 입력·응답 큐를 새 연결로 재해소하지 않는다. 송신 큐 압력은 연결 종료로 관측하며 남은 입력을 재전송하지 않는다. Terminal의 외부 sink는 그 bounded sender를 직접 호출하므로 별도 무제한 입력 forwarder 큐를 두지 않는다. 연결의 I/O/SSH worker는 Remote가 join 수명을 보관하고, 종료 관측은 join·실패·기한 초과를 구별한다. 연결 종료는 수신자 해제와 worker 회수를 구별하며, 기한 초과를 join 완료로 취급하지 않는다.
 
@@ -133,7 +133,7 @@ App의 저장 타이머와 종료 요청은 worker에 활성 surface의 불변 c
 - 엔진의 구조 stream 이름을 레이아웃 슬롯 번호로 정한다(`structure:slot-<번호>`). 저장 batch에서 엔진 구조 stream 이벤트만 stream별로 해석해 도메인 batch를 만들고, 도메인 이벤트 본문을 저장 봉투에 담는다. 전체 로그 replay와 snapshot+tail 재구성은 모든 엔진에서 같은 모델·ID·revision을 만든다. snapshot 하나가 모든 엔진 모델과 그 surface 자료 참조를 함께 pin한다.
 - decide 계약에 대해 generic한 command executor: 재시도 키 조회를 대상 해소보다 먼저 하고, 새 요청만 decide한 뒤 명령·이벤트·effect를 한 transaction으로 확정한다. 확정에 성공한 뒤에만 메모리 상태에 적용하고 응답한다. 확정이 실패하면 상태를 바꾸지 않고 응답하지 않는다. revision 충돌이면 저장소에서 상태를 다시 읽어 정해진 횟수까지 다시 decide한다. 같은 프로세스에서 진행 중인 같은 키는 첫 실행에 합류하고 다른 요청이면 충돌로 거절한다. writer 잠금을 잃거나 fencing되면 이후 쓰기를 멈춘다. 공개 구조 요청의 도메인 거절은 이벤트·효과 없이 Failed 명령과 원래 wire 오류를 확정한다. 공개 응답 계약 없는 내부 판단 API의 거절은 저장하지 않는다.
 
-순수 명령은 metadata·명시 ID 재정렬·대상 leaf를 대조하는 split 비율과 종류별 생성 준비·설치 완료를 결정한다. operation 준비/결과·activation·kind 변환·capture 세대는 별도 확정 사실이며 같은 activation의 늦은 capture도 거절한다. snapshot 모델은 v4이며 이전 버전의 선택 필드는 기본값으로 보완한다. 생성 준비는 activation high-water를 소비하고 단일 outbox claim 아래 설치·이전 owner 정리를 계속한다. 준비 성공 batch와 최종 완료 batch를 구분하며, 최종 commit 전에는 새 surface를 트리에 공개하지 않고 convert·restore의 기존 activation을 유지한다. 예약 generation과 claim은 operation에 귀속되며 원 명령은 InProgress다. `live_projection`은 기존 kind 객체와 분할 노드 키를 보존하며 확정 사실을 적용한다. `effect_runner`는 고정된 launch input으로 비공개 후보를 만들고 설치한다. 터미널 후보의 PTY 시작은 bounded 전용 준비 스레드가 맡고, 결과는 App이 claim 때의 대상과 대조한 뒤 후보에 붙인다([자원 회수](resource-recovery.md#생성의-완료-조건)). GUI/headless bootstrap과 workspace/tab/split 생성·변환·respawn·standalone 채택은 이 경계를 사용한다. 생성 명령의 고정 입력·공개 응답 틀은 command resolution에, 진행 상태와 먼저 완료한 부분 응답은 InProgress 기록에 보존한다. 최종 wire는 모든 부분이 끝나야 확정되며 재시도에서 live tree로 다시 만들지 않는다. 비저널 입력·관측 서비스와 구조 명령을 구별하며, 복구 시 미확정 외부 결과를 성공이나 실패로 추정하지 않는다. 미확정 생성 continuation은 이미 설치된 owner와 거절 후보의 폐기 receipt를 배타적인 소유 값으로 보관한다. 설치 도중 실패한 후보는 owner를 바꾸기 전이면 알려진 거절로 폐기하고, 그 뒤면 미공개 새 owner를 회수한 receipt와 함께 유지하며 최종 engine release에 각 원 receipt를 넘긴다. 교체한 이전 owner의 회수는 구조 공개 뒤에 관측하며 원 명령 응답만 그 회수를 기다린다([자원 회수](resource-recovery.md#생성의-완료-조건)).
+순수 명령은 metadata·명시 ID 재정렬·대상 leaf를 대조하는 split 비율과 종류별 생성 준비·설치 완료를 결정한다. operation 준비/결과·activation·kind 변환·capture 세대는 별도 확정 사실이며 같은 activation의 늦은 capture도 거절한다. snapshot 모델은 v4이며 이전 버전의 선택 필드는 기본값으로 보완한다. 생성 준비는 activation high-water를 소비하고 단일 outbox claim 아래 설치·이전 owner 정리를 계속한다. 준비 성공 batch와 최종 완료 batch를 구분하며, 최종 commit 전에는 새 surface를 트리에 공개하지 않고 convert·restore의 기존 activation을 유지한다. 예약 generation과 claim은 operation에 귀속되며 원 명령은 InProgress다. `tasty-core`의 `transform::projection`은 분할 노드 키를 보존하며 확정 사실을 적용한다. `effect_runner`는 고정된 launch input으로 비공개 후보를 만들고 설치한다. 터미널 후보의 PTY 시작은 bounded 전용 준비 스레드가 맡고, 결과는 App이 claim 때의 대상과 대조한 뒤 후보에 붙인다([자원 회수](resource-recovery.md#생성의-완료-조건)). GUI/headless bootstrap과 workspace/tab/split 생성·변환·respawn·standalone 채택은 이 경계를 사용한다. 생성 명령의 고정 입력·공개 응답 틀은 command resolution에, 진행 상태와 먼저 완료한 부분 응답은 InProgress 기록에 보존한다. 최종 wire는 모든 부분이 끝나야 확정되며 재시도에서 live tree로 다시 만들지 않는다. 비저널 입력·관측 서비스와 구조 명령을 구별하며, 복구 시 미확정 외부 결과를 성공이나 실패로 추정하지 않는다. 미확정 생성 continuation은 이미 설치된 owner와 거절 후보의 폐기 receipt를 배타적인 소유 값으로 보관한다. 설치 도중 실패한 후보는 owner를 바꾸기 전이면 알려진 거절로 폐기하고, 그 뒤면 미공개 새 owner를 회수한 receipt와 함께 유지하며 최종 engine release에 각 원 receipt를 넘긴다. 교체한 이전 owner의 회수는 구조 공개 뒤에 관측하며 원 명령 응답만 그 회수를 기다린다([자원 회수](resource-recovery.md#생성의-완료-조건)).
 
 standalone 채택은 같은 Terminal/Pty와 physical generation을 operation에 잠시 옮긴다. 설치 직전 종료를 다시 확인하고, 취소되면 원 키·standalone metadata·scrollback 참조를 복구한다. child terminal 생성은 같은 구조 생성 경계에서 관계·soft 점유를 설치한다. child 명령 본문은 현재 bounded 요청 continuation에만 보관하며 journal에는 hash와 입력 존재 여부만 남긴다. 이전 runtime의 채택이나 일회 child 입력을 재시작 때 자동 실행하지 않는다. 자원 교체 없는 child interrupt·tell·관계 연결은 비저널 서비스다.
 
@@ -164,15 +164,15 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 
 ### GUI 기능
 
-`tasty-tutorial`(인앱 튜토리얼 주제·실습 판정·화면. 본체와 갤러리가 단계 목록을 공유한다.) · `tasty-sidebar`(앱 상태 없이 사이드바를 그리는 뷰와 위젯 목록. → ui-widgets/bay-layout/settings)
+`tasty-tutorial`(인앱 튜토리얼 주제·실습 판정·화면. 본체와 갤러리가 단계 목록을 공유한다.) · `tasty-sidebar`(앱 상태 없이 사이드바를 그리는 뷰와 위젯 목록. → ui-widgets/egui-theme/icons/bay-layout/settings/i18n/type-appearance/type-geometry/utils)
 
 ### OS 경계
-`tasty-platform`(panic·hang 진단, 호스트 로그, 네이티브 메뉴, 트레이, jump list, 전원 재개, 창 크롬, OS 화면 캡처, macOS 권한·Dock·메뉴바, 이벤트 루프 watchdog. App 해석은 호출자가 callback으로 전달. 창·GTK·AppKit·트레이는 gui feature 뒤이며 headless에는 crash 진단이 포함됨, → i18n/settings/utils, 이 문서)
+`tasty-platform`(panic·hang 진단, 호스트 로그, 네이티브 메뉴, 트레이, jump list, 전원 재개, 창 크롬, OS 화면 캡처, macOS 권한·Dock·메뉴바, 이벤트 루프 watchdog. App 해석은 호출자가 callback으로 전달. 창·GTK·AppKit·트레이는 gui feature 뒤이며 headless에는 crash 진단이 포함됨, → i18n/settings/type-geometry/utils, Linux에서는 type-appearance도, 이 문서)
 
 `tasty-platform`은 본 바이너리가 사용하고 도메인-IO와 primitive 계층에만 의존한다. 네이티브 메뉴·트레이는 egui 위젯이 아니므로 본체·갤러리 공용 UI 계층과 구분한다.
 
 ### plugin protocol / SDK (프로토콜·프로세스 경계)
-`tasty-plugin-sdk`(외부 plugin SDK, → protocol/type-geometry/shm/utils/i18n) · `tasty-plugin-sdk-wasm`(WASM 타깃 SDK)
+`tasty-plugin-sdk`(외부 plugin SDK, → protocol/type-geometry/shm/utils/i18n, `egui-mesh` feature는 ui-widgets도) · `tasty-plugin-sdk-wasm`(WASM 타깃 SDK)
 
 이 계층은 protocol·SDK를 통해 호스트와 통신하며 도메인-IO에 직접 의존하지 않는다. 이 경계가 OS 샌드박스를 뜻하지는 않는다. **예외 하나** — `tasty-plugin-sdk` → `tasty-i18n`: 호스트와 SDK 가 설치·사용자 plugin 카탈로그 로딩을 공유한다.
 
@@ -180,7 +180,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 `tasty-plugin-manifest`(매니페스트 스키마·파서) · `tasty-ipc`(JSON-RPC 메시지·caller·audit·method_meta·port trait·클라이언트 연결·HostIpcInjector·StreamHub. 프레임 코덱은 tasty-network 의 `tasty-net-frame` 을 다시 내보낸다. 연결 레코드(`connection_record`)의 경로·게시·권한 검사 읽기는 `tasty-net-identity` 를 쓴다. TCP 소켓 처리는 본체 tcp_ipc_server adapter, 이 문서) · `tasty-host-plugin`(호스트의 plugin manager·process·event bus·registry)
 
 ### 실행 runtime
-`tasty-task-runtime`(TaskService/TaskScope·runner thread·작업 실행·완료 대기 hub/feed와 hook wait. task 원본은 tasty-agent/MemoryStorage이며 App/Core/View 의존 없음, → agent/memory/ipc/machines/utils). App은 실제 completion registry resolver와 명시 workflow 대상 값을 주입한다. runner stop, task 취소, OS child 종료는 별개 계약이다.
+`tasty-task-runtime`(TaskService/TaskScope·runner thread·작업 실행·완료 대기 hub/feed와 hook wait. task 원본은 tasty-agent/MemoryStorage이며 App/Core/View 의존 없음, → agent/memory/ipc/machines/utils, Windows·Linux에서는 reaper도). App은 실제 completion registry resolver와 명시 workflow 대상 값을 주입한다. runner stop, task 취소, OS child 종료는 별개 계약이다.
 
 ### 번들 plugin
 
@@ -200,10 +200,10 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 `tasty-tui-simulator`(E2E TUI 시뮬레이터, lib + `tasty-tui-sim` binary — 로직은 lib 공유, debug 빌드에선 `tasty debug sim` 으로도 노출) · `tasty-gallery`(ui-widgets 데모 바이너리, `cargo run -p tasty-gallery` — 본체 빌드와 분리)
 
 ### CLI client
-`tasty-cli`(clap CLI — request/format/transport/dynamic plugin subcommand. → ipc/host-plugin/terminal/approval/remote-profiles/remote/ssh/i18n/plugin-manifest/plugin-protocol/tui-simulator/utils)
+`tasty-cli`(clap CLI — request/format/transport/dynamic plugin subcommand. → ipc/host-plugin/agent/terminal/approval/settings/machines/remote-profiles/remote/i18n/plugin-manifest/plugin-protocol/tui-simulator/utils)
 
 ### 테스트·가드 전용 (제품 산출물 밖)
-`tasty-latency-control`(CPU 작업 또는 자식 프로세스 시작으로 지연의 대조군 제공. 실패 메시지는 사용한 종류를 표시. 의존 없음, dev-dependencies로만 사용, [수정 후 자체 검증 (Self-verification)](../dev-guide/self-verification.md)) · `tasty-doc-guards`(문서·소스·workflow를 대조. 의존 없이 빠르게 실행해 문서만 바뀐 브랜치 push도 검사, [가드 검증](../dev-guide/guard-verification.md)) · `tasty-test-support`(테스트 동안 전역 env·TASTY_HOME을 바꾸고 Drop에서 복원하는 RAII 가드, ETXTBSY 없이 시험용 실행 파일을 쓰는 `write_executable`(unix), `/proc/<pid>/stat`으로 프로세스 종료를 읽는 `proc_stat_reads_finished`, 시험 하나를 자기 바이너리의 새 프로세스에서 혼자 다시 실행하는 `rerun_alone`과 그 자식 안인지 확인하는 `is_rerun_alone`, → utils/tempfile. dev-dependencies로만 사용)
+`tasty-latency-control`(CPU 작업 또는 자식 프로세스 시작으로 지연의 대조군 제공. 실패 메시지는 사용한 종류를 표시. 의존 없음, dev-dependencies로만 사용, [수정 후 자체 검증 (Self-verification)](../dev-guide/self-verification.md)) · `tasty-doc-guards`(문서·소스·workflow를 대조. 의존 없이 빠르게 실행해 문서만 바뀐 브랜치 push도 검사, [가드 검증](../dev-guide/guard-verification.md)) · `tasty-test-support`(테스트 동안 전역 env·TASTY_HOME을 바꾸고 Drop에서 복원하는 RAII 가드, ETXTBSY 없이 시험용 실행 파일을 쓰는 `write_executable`(unix), `/proc/<pid>/stat`으로 프로세스 종료를 읽는 `proc_stat_reads_finished`, 시험 하나를 자기 바이너리의 새 프로세스에서 혼자 다시 실행하는 `rerun_alone`과 그 자식 안인지 확인하는 `is_rerun_alone`, → utils/plugin-manifest/tempfile. dev-dependencies로만 사용)
 
 ### 본 바이너리 (`tasty`)
 위 크레이트를 의존하며 App/View/GPU/IPC 라우터/부팅을 제공.
@@ -214,21 +214,26 @@ ports-and-adapters 배치:
 
 | 모듈 | 역할 |
 |------|------|
-| `boot/` | `fn main` 부팅 시퀀스(`run()` 진입점) — event_loop, headless_{dispatch,stream,plugins}, cli_routing, wiring, locale, trace(부팅 계측) |
+| `boot/` | `fn main` 부팅 시퀀스(`run()` 진입점) — event_loop, headless_{dispatch,stream,plugins}, cli_routing, wiring, locale, home_lock·single_instance(홈 잠금과 중복 실행 판정), trace(부팅 계측) |
 | `app/` | `App`(winit `ApplicationHandler`) — window_lifecycle, boot_machine(첫 윈도우 부팅 상태 머신 — [boot-sequence](boot-sequence.md)), shutdown_cascade(종료 cascade — [shutdown-sequence](shutdown-sequence.md)), modal, ipc dispatch, attach, journal admission/publication·retirement receipt — [close-sequence](close-sequence.md) |
 | `core/` | 호스트 측 도메인 adapter·live 정책·legacy layout 이관. 순수 구조 원본과 projection은 tasty-core에 있다 |
 | `runtime/` | EngineSession, EngineRead/EngineRef/EngineMut, TerminalStore, effect·자원 receipt, journal worker adapter. tasty-core과 tasty-event-store 사이의 batch 변환·replay·snapshot·command executor·projection 연결 |
 | `remote/` | engine별 attach 구독·표시·전송 adapter. socket/SSH owner는 tasty-remote |
-| `hub.rs` | **외부 통신**(`Hub`) — IPC 서버, 포트 파일 |
+| `hub.rs` | **외부 통신**(`Hub`) — IPC 서버, 포트 파일, 부팅 초기에 선점한 웹훅 소켓 |
+| `webhook/` | 외부 HTTP 요청을 등록된 IPC 시퀀스로 전달하는 웹훅 리스너·등록 목록 |
 | `view/` | **GUI**(gui-gated) — `View` sealed trait 계층 + MainView/SettingsView/QuitView/PluginsView/PresetView. — [multi-window](multi-window.md) |
 | `state/` | View별 navigation·viewport·편집·표시 상태. Headless는 별도 CommandContext를 사용하고 요청 presentation은 RequestScope가 빌린다 |
 | `gfx/` | GPU — `GpuState`, 렌더 입력 조립, screenshot, perf. — [gpu-rendering](../dev-guide/gpu-rendering.md) |
 | `adapters/` | 외부 경계 구현 — `ui`(egui 컴포넌트·popup), `ipc`(handler), `production`/`test`(port 구현체), `cli`, `plugin` |
-| `ports/` | **의존성 역전 trait** — ipc_server, clipboard, clock, home, notification_sound (production/test adapter 가 구현 → headless·테스트 교체). 도메인의 일부다 |
+| `ports/` | **의존성 역전 trait** — ipc_server, clipboard, clock, directory, home, notification_sound (production/test adapter 가 구현 → headless·테스트 교체). 도메인의 일부다 |
 | `intent/` | **Intent 큐** — 호스트 내부 동작 디스패치. — [action-dispatch](../design/flows/action-dispatch.md) |
 | `host_api/` | 호스트가 외부(plugin/agent)에 제공하는 인터페이스 — Lua hooks, webview |
 | `hook_runtime/` | 엔진별 훅 등록·감시 상태(`HookRuntimeState` — surface 훅·전역 훅)와 발화한 훅의 실행(바인딩 실행 · 셸 명령 공유 실행기(surface 훅 셸·수동 셸 dispatch·전역 훅) · IpcSequence worker). 공유 handler 정의 registry는 `hook_handler/` |
+| `hook_handler/` | 내부 훅과 웹훅이 함께 쓰는 handler 정의 registry와 실행 부품 |
+| `file_command.rs` | 파일 worker에 명령을 접수하고 결과를 받는 계약(`Port`·`Receipt`). worker는 소유하지 않는다 |
+| `completion_strategy/` | 작업 완료 판정 전략의 선언·등록·병합·이름 해석. — [작업 러너](../dev-guide/agent-runner.md) |
 | `plugin_bridge/` | 호스트 측 plugin 라우팅 facade |
+| `input/` | 창의 레이아웃·팝업 노드를 따라 입력을 전달하는 트리. — [input-layer](input-layer.md) |
 | `store/` | 인메모리 스토어 — notification, state.db 수명의 창 간 공유 recent_files |
 | `db/` | SQLite `state.db`. — [storage](../design/systems/storage.md) |
 | `file/` · `clipboard/` | 파일 핸들러/디스패치(형식 식별 자체는 `tasty-file-format`) · 클립보드. OS 경계(crash_report·native menu 등)는 `src/` 를 떠나 `tasty-platform` 크레이트에 있고, 본체는 `crate::platform::…` 별칭으로 부른다 |
@@ -242,7 +247,7 @@ ports-and-adapters 배치:
 | 문서 | 설명 |
 |------|------|
 | [boot-sequence](boot-sequence.md) | 첫 윈도우 부팅 상태 머신(BootPhase) — hidden 생성→로딩 프레임→표시, 로딩 중 OS 포커스 보존과 화면 갱신 요청 처리, 프레임 구동 대기, 헤드리스 메모리 초기화 모듈, 부팅 계측(T1~T7) |
-| [shutdown-sequence](shutdown-sequence.md) | 정상·오류 모달의 공통 종료와 exit status, native webview 숨김·cascade·Drop tail, observer의 일반 retirement 완료 대기·앱 종료 비동기 회수와 timeout, writer별 실제 flush·join과 cut 이후 시간 관측·debug 콜백 raw 표본, GPU 해제까지 유지하는 native display 수명, 종료 계측(S1~S5), file receipt·C1 live effect·preset·plugin continuation과 원 요청 응답 순서 |
+| [shutdown-sequence](shutdown-sequence.md) | 종료 단계와 종료 코드, native webview 숨김·cascade·Drop tail, observer의 일반 retirement 완료 대기·앱 종료 비동기 회수와 timeout, writer별 실제 flush·join과 cut 이후 시간 관측·debug 콜백 raw 표본, GPU 해제까지 유지하는 native display 수명, 종료 계측(S1~S5), file receipt·C1 live effect·preset·plugin continuation과 원 요청 응답 순서 |
 | [close-sequence](close-sequence.md) | 확정 닫기 · 원 자원 retirement receipt · 불명 결과와 명령 완료 · engine/슬롯 해제 |
 | [event-store](event-store.md) | 구조 journal 저장 계약의 수치·보조 규칙 — 요청별 savepoint·물리 transaction 공유·private SQL 조회 실패의 전체 rollback·batch별 ACK·최초 엔진 binding의 고정 metadata 제출, 실제 SQL commit·worker 구간 계측, import 전송 identity, 잠금 없는 쓰기, ID 예약 경계, 로그 보존, projection 출력, 신규 admission 예산·쓰기 크기 상한, 구조 journal의 App 연결 |
 | [journal-metrics](journal-metrics.md) | GUI/headless system.pressure journal cache: Work/queue/bytes estimates, actual SQL COMMIT counters, fixed histograms and pending/publication ages |
@@ -269,11 +274,11 @@ ports-and-adapters 배치:
 
 ### View 명령 출구와 구조 writer 이행
 
-구조 생성·이동·닫기의 제품 원본은 journal 명령 경계이며 옛 `structural_exec`/`CascadeWindow`와 AppServices의 직접 구조 writer는 제거했다. AppServices의 `apply_live`는 비저널 입력·관측·알림만 처리한다. View는 고정 pane/surface 대상으로 생성·변경 요청을 만들고, App이 확정 결과를 받은 뒤 원 View identity와 선택 세대를 대조하여 팝업·포커스만 갱신한다. 이미 요청한 이미지 생성 등 실행 의무는 이 표시 continuation과 분리한다.
+구조 생성·이동·닫기의 제품 원본은 journal 명령 경계이며 AppServices에는 직접 구조 writer가 없다. AppServices의 `apply_live`는 비저널 입력·관측·알림만 처리한다. View는 고정 pane/surface 대상으로 생성·변경 요청을 만들고, App이 확정 결과를 받은 뒤 원 View identity와 선택 세대를 대조하여 팝업·포커스만 갱신한다. 이미 요청한 이미지 생성 등 실행 의무는 이 표시 continuation과 분리한다.
 
 탭의 OSC/CWD 제목 관측은 Engine의 LiveDomainState가 보유한다. 순수 Tab은 명시 이름·기본 이름을 가지고, 조회 때 별도로 받은 관측 값을 합성한다. 지연 surface 준비는 표시 중인 IDs를 받은 App materialization에서 실행하며 View가 PTY/factory를 직접 만들지 않는다. `surface.file.open`은 GUI 호스트가 지정한 종류의 파일 필드를 확인한 뒤 journal을 통해 대상 화면을 교체한다.
 
-ViewCtx는 Core/Live 관측과 표시용 query를 빌리는 EngineRead를 받는다. surface 조회는 내부 실행 객체를 숨긴 SurfaceRead를 반환하며 Any downcast를 제공하지 않는다. 내장 값 모델의 불변 표시 참조와 RemoteSurface의 URL·탐색 상태 getter만 열고, HTML gate와 native navigation 실행은 App adapter가 EngineMut와 View의 native handle을 함께 빌려 수행한다. TerminalRead는 PTY 소유자·입력·resize·tap 쓰기를 노출하지 않으며 workflow는 목록·runner 상태 값만 조회한다. kind catalog는 등록 시 만든 immutable metadata Arc와 불투명 등록 identity만 제공하고 factory·등록·철회는 실행 owner에 남긴다. RequestContext의 저장소 잠금 bridge는 제거했다. IPC engine handler는 동기 RequestScope의 borrowed 선택·권한 근거와 요청별 출력 큐를 사용하고 GUI/debug 조작은 별도 경로다. 설정 editor는 편집값만 반환하며 App이 모달을 열 때 잡은 registry owner로 저장한다. PluginManager 표시 조회는 PluginDisplay로 제한하고 전송 요청은 App의 프레임 효과(FrameEffect) 출구로 보낸다. preset editor는 값 초안과 비교 후 저장 요청만 보유하며 App이 저장한다. lazy preset capture는 원 payload read lease를 유지한 worker 읽기와 App 저장 완료를 거쳐 응답한다. capture/export는 고정된 원본과 payload lease를 사용하고 Recovery는 원 자원 회수 증거와 미확정 결과를 구별한다. 이러한 연결과 개별 검증이 모든 OS·장애 조합의 실행 검증을 뜻하지는 않는다.
+ViewCtx는 Core/Live 관측과 표시용 query를 빌리는 EngineRead를 받는다. surface 조회는 내부 실행 객체를 숨긴 SurfaceRead를 반환하며 Any downcast를 제공하지 않는다. 내장 값 모델의 불변 표시 참조와 RemoteSurface의 URL·탐색 상태 getter만 열고, HTML gate와 native navigation 실행은 App adapter가 EngineMut와 View의 native handle을 함께 빌려 수행한다. TerminalRead는 PTY 소유자·입력·resize·tap 쓰기를 노출하지 않으며 workflow는 목록·runner 상태 값만 조회한다. kind catalog는 등록 시 만든 immutable metadata Arc와 불투명 등록 identity만 제공하고 factory·등록·철회는 실행 owner에 남긴다. IPC engine handler는 동기 RequestScope의 borrowed 선택·권한 근거와 요청별 출력 큐를 사용하고 GUI/debug 조작은 별도 경로다. 설정 editor는 편집값만 반환하며 App이 모달을 열 때 잡은 registry owner로 저장한다. PluginManager 표시 조회는 PluginDisplay로 제한하고 전송 요청은 App의 프레임 효과(FrameEffect) 출구로 보낸다. preset editor는 값 초안과 비교 후 저장 요청만 보유하며 App이 저장한다. lazy preset capture는 원 payload read lease를 유지한 worker 읽기와 App 저장 완료를 거쳐 응답한다. capture/export는 고정된 원본과 payload lease를 사용하고 Recovery는 원 자원 회수 증거와 미확정 결과를 구별한다. 이러한 연결과 개별 검증이 모든 OS·장애 조합의 실행 검증을 뜻하지는 않는다.
 
 지연 입력과 attach도 App이 materialization 완료를 기다린 뒤 실행한다. public wake의 완료와 메모리에만 남는 원 입력을 구별하며, 입력은 원 Engine/PTY generation과 현재 점유를 다시 확인한다. terminal tell·broadcast와 cwd 없는 respawn은 요청 시점에 IPC 봉투가 wire를 해석하고, App의 `PreparedTerminalInput`(`src/app/terminal_input.rs`)이 대상(child의 부모·index·mirror 연결)과 본문·옵션을 값으로 고정해 보관한다. 재개 때 원 요청은 호출자 확인과 응답 봉투로만 쓰며 params를 다시 해석하지 않는다. 본문 사본은 대기 무게에 포함한다. 실행 함수는 typed 값과 입력에 필요한 능력만 여는 `TerminalInputAccess`를 받고 결과를 IPC가 기존 응답·오류로 바꾼다. 그 밖의 surface 입력은 원 요청을 일반 요청 경로로 다시 실행한다. terminal tell의 body-ack/settle/CR은 Engine이 보유하고 App deadline에서 진행한다. child 생성의 일회 입력도 같은 body-ack/settle 시계(`PendingSubmit`)를 쓰지만, 구조를 공개한 뒤 생성 continuation이 CR을 보내고 그 결과를 원 요청 응답에 반영한다. attach는 연결 registration과 grant readiness를 보관하여 초기 descriptor보다 delta/입력이 앞서지 않게 한다. 이 대기 관계는 journal의 구조 원본이나 과거 raw 입력 재생 목록이 아니다.
 
