@@ -75,8 +75,17 @@ fn render_and_capture_terminal_pixels_without_an_engine_session() {
             show_cursor: false,
         },
     };
-    tasty_view::window_pass::clear(&gpu.device, &gpu.queue, &target, 1.);
-    gpu.render_terminals(&target, vec![region], true, None, None, None, None, None);
+    gpu.render_terminals(
+        &target,
+        vec![region],
+        1.,
+        true,
+        None,
+        None,
+        None,
+        None,
+        None,
+    );
     let dir = tempfile::tempdir().unwrap();
     let frame = dir.path().join("frame.png");
     let capture = dir.path().join("capture.png");

@@ -1,10 +1,6 @@
 //! Native main and overlay window drawing. The caller supplies the target and ordered
 //! primitives, including any clipping applied around plugin popup bodies.
 pub fn clear(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureView, opacity: f32) {
-    let bg_alpha = f64::from(opacity);
-    let th = tasty_themes::theme();
-    let bg = th.bg_panel().to_gpu_rgba();
-
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("clear_pass"),
     });
@@ -15,12 +11,7 @@ pub fn clear(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureVie
                 view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: bg.r() as f64,
-                        g: bg.g() as f64,
-                        b: bg.b() as f64,
-                        a: bg_alpha,
-                    }),
+                    load: wgpu::LoadOp::Clear(background(opacity)),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -77,4 +68,14 @@ pub fn egui(
     }
 
     crate::terminal_pass::submit_commands(queue, std::iter::once(egui_encoder.finish()));
+}
+
+pub(crate) fn background(opacity: f32) -> wgpu::Color {
+    let bg = tasty_themes::theme().bg_panel().to_gpu_rgba();
+    wgpu::Color {
+        r: bg.r() as f64,
+        g: bg.g() as f64,
+        b: bg.b() as f64,
+        a: f64::from(opacity),
+    }
 }

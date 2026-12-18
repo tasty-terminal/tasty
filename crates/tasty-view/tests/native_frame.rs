@@ -22,6 +22,7 @@ struct Canvas {
     pixels: Vec<u8>,
 }
 impl WindowLayers for Canvas {
+    type Terminals = Vec<TerminalPaintRegion>;
     type Image = wgpu::Texture;
     fn device_queue(&self) -> (&wgpu::Device, &wgpu::Queue) {
         (&self.device, &self.queue)
@@ -30,6 +31,7 @@ impl WindowLayers for Canvas {
         &mut self,
         view: &wgpu::TextureView,
         regions: Vec<TerminalPaintRegion>,
+        opacity: f32,
     ) -> TerminalPassCost {
         self.layers.push("terminals");
         terminal_pass::render_terminals(
@@ -38,6 +40,7 @@ impl WindowLayers for Canvas {
                 device: &self.device,
                 queue: &self.queue,
                 view,
+                opacity,
                 size: PhysicalSize::new(WIDTH, HEIGHT),
             },
             regions,

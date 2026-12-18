@@ -21,7 +21,7 @@ const SITES: &[(&str, &str, &[&str])] = &[
     ),
     (
         "crates/tasty-view/src/terminal_pass.rs",
-        "fn render_terminals",
+        "fn prepare_terminals",
         &[
             "let paint = region.focus;",
             "let is_focused = paint.bed_focused;",

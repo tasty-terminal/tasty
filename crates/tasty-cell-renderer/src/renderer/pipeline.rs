@@ -299,6 +299,7 @@ impl CellRenderer {
             last_frame_glyph_draws: std::cell::Cell::new(0),
             changes: Default::default(),
             tracked_surface: None,
+            reuse: Default::default(),
             #[cfg(debug_assertions)]
             font_updates: 0,
         }
@@ -313,6 +314,7 @@ impl CellRenderer {
             self.font_updates += 1;
         }
         self.atlas = GlyphAtlas::new(device);
+        self.reuse = Default::default();
 
         let glyph_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

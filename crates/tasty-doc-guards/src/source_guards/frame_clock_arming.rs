@@ -21,7 +21,7 @@ const ARM_CALL: &str = ".begin_frame(";
 const APPEND_CALL: &str = ".append_terminal_viewport(";
 const ATLAS_CALL: &str = ".atlas.get_or_insert(";
 const GUARD_DIRS: &[&str] = &["src/source_guards/", "crates/tasty-doc-guards/"];
-const FRAME_ENTRY_FNS: &[&str] = &["capture_surface_to_png", "render_terminals"];
+const FRAME_ENTRY_FNS: &[&str] = &["capture_surface_to_png", "prepare_terminals"];
 const ATLAS_TOUCHING_FNS: &[&str] = &[
     "append_preedit_overlay",
     "push_cell_glyph",

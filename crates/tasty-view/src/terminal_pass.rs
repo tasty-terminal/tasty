@@ -83,6 +83,7 @@ pub struct TerminalTarget<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub view: &'a wgpu::TextureView,
+    pub opacity: f32,
     pub size: winit::dpi::PhysicalSize<u32>,
 }
 
@@ -102,13 +103,28 @@ pub fn render_terminals(
     overlays: TerminalOverlays<'_>,
     measure_changes: bool,
 ) -> TerminalPassCost {
-    let TerminalTarget {
-        renderer,
-        device,
-        queue,
-        view,
-        size,
-    } = target;
+    let prepared = prepare_terminals(
+        target.renderer,
+        target.device,
+        target.queue,
+        regions,
+        reverse_screen_enabled,
+        overlays,
+        measure_changes,
+    );
+    submit_terminals(target, prepared)
+}
+
+/// Build and upload before a drawable is held. The same renderer must submit this batch.
+pub fn prepare_terminals(
+    renderer: &mut CellRenderer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    regions: Vec<TerminalPaintRegion>,
+    reverse_screen_enabled: bool,
+    overlays: TerminalOverlays<'_>,
+    measure_changes: bool,
+) -> TerminalPassCost {
     let TerminalOverlays {
         selection,
         vi_cursor,
@@ -230,6 +246,27 @@ pub fn render_terminals(
     // Single buffer upload (auto-grows if needed) + single encoder/submit.
     renderer.flush_buffers(device, queue);
 
+    TerminalPassCost {
+        build_ms,
+        submit_ms: submit_start.elapsed().as_secs_f64() * 1000.,
+        changes,
+        cursor_restore_pending,
+    }
+}
+
+pub fn submit_terminals(
+    target: TerminalTarget<'_>,
+    mut cost: TerminalPassCost,
+) -> TerminalPassCost {
+    let TerminalTarget {
+        renderer,
+        device,
+        queue,
+        view,
+        opacity,
+        size,
+    } = target;
+    let submit_start = Instant::now();
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("terminal_pass"),
     });
@@ -240,7 +277,7 @@ pub fn render_terminals(
                 view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Load,
+                    load: wgpu::LoadOp::Clear(crate::window_pass::background(opacity)),
                     store: wgpu::StoreOp::Store,
                 },
             })],
@@ -251,12 +288,8 @@ pub fn render_terminals(
         renderer.render_all(&mut render_pass, size.width, size.height);
     }
     submit_commands(queue, std::iter::once(encoder.finish()));
-    TerminalPassCost {
-        build_ms,
-        submit_ms: submit_start.elapsed().as_secs_f64() * 1000.0,
-        changes,
-        cursor_restore_pending,
-    }
+    cost.submit_ms += submit_start.elapsed().as_secs_f64() * 1000.;
+    cost
 }
 
 pub fn submit_commands(

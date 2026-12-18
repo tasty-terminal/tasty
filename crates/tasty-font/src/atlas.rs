@@ -75,6 +75,7 @@ pub struct GlyphAtlas {
     /// Monotonic count of page evictions since atlas construction. Surfaced
     /// via `eviction_count()` for perf logging; never read by atlas logic.
     eviction_count: u64,
+    deferred: bool,
 }
 
 impl GlyphAtlas {
@@ -127,6 +128,7 @@ impl GlyphAtlas {
             active_page: 0,
             frame: FrameClock::default(),
             eviction_count: 0,
+            deferred: false,
         }
     }
 
@@ -136,6 +138,20 @@ impl GlyphAtlas {
     /// drops every glyph that would need another eviction.
     pub fn begin_frame(&mut self) {
         self.frame.begin_frame();
+        self.deferred = false;
+    }
+
+    /// Replayed glyph instances own their UVs through the end of this pass.
+    pub fn touch_pages(&mut self, mask: u32) {
+        for (i, page) in self.pages.iter_mut().enumerate() {
+            if mask & (1u32 << i) != 0 {
+                page.last_access_frame = self.frame.now();
+            }
+        }
+    }
+
+    pub fn cacheable_since(&self, generation: u64) -> bool {
+        self.eviction_count == generation && !self.deferred
     }
 
     /// Monotonic eviction count since construction. Diagnostic only.
@@ -195,6 +211,7 @@ impl GlyphAtlas {
         }
         // All pages full — evict the LRU non-active page (at most once per frame).
         if self.frame.evicted_this_frame() {
+            self.deferred = true;
             tracing::warn!(
                 "glyph atlas: second eviction skipped in frame {}; glyph deferred",
                 self.frame.now()
@@ -202,6 +219,10 @@ impl GlyphAtlas {
             return None;
         }
         let victim = pick_lru_victim(&self.pages, self.active_page)?;
+        if self.pages[victim as usize].last_access_frame == self.frame.now() {
+            self.deferred = true;
+            return None;
+        }
         tracing::warn!(
             "evicting atlas page {} ({} entries, last_access_frame={})",
             victim,

@@ -299,7 +299,7 @@ impl MainView {
         surface: Option<crate::gpu::NativeSurface>,
         engine: &EngineRead<'_>,
         plugin_manager: Option<PluginDisplay<'_>>,
-    ) -> Option<Result<crate::gpu::PreparedFrame, wgpu::SurfaceError>> {
+    ) -> Option<crate::gpu::PreparedFrame> {
         let Some(surface) = surface else {
             self.state.finish_frame_key_focus(engine, false);
             return None;
@@ -364,32 +364,31 @@ impl MainView {
         ))
     }
 
-    pub(crate) fn submit_gpu_frame(
-        &mut self,
-        frame: Result<crate::gpu::PreparedFrame, wgpu::SurfaceError>,
-    ) -> bool {
-        let shown = match frame {
-            Ok(frame) => {
-                let active_sel = self.active_text_selection();
-                let vi_cursor = self
-                    .presentation
-                    .selection
-                    .vi
-                    .as_ref()
-                    .map(|v| (v.surface_id, v.cursor));
-                let link_hover = self
-                    .hovered_link
-                    .as_ref()
-                    .map(|h| (h.surface_id, &h.highlight));
-                self.base.gpu.submit_frame(
-                    &mut self.state,
-                    &self.base.winit,
-                    frame,
-                    active_sel.as_ref(),
-                    vi_cursor,
-                    self.presentation.ime_preedit.as_ref(),
-                    link_hover,
-                );
+    pub(crate) fn submit_gpu_frame(&mut self, frame: crate::gpu::PreparedFrame) -> bool {
+        let result = {
+            let active_sel = self.active_text_selection();
+            let vi_cursor = self
+                .presentation
+                .selection
+                .vi
+                .as_ref()
+                .map(|v| (v.surface_id, v.cursor));
+            let link_hover = self
+                .hovered_link
+                .as_ref()
+                .map(|h| (h.surface_id, &h.highlight));
+            self.base.gpu.submit_frame(
+                &mut self.state,
+                &self.base.winit,
+                frame,
+                active_sel.as_ref(),
+                vi_cursor,
+                self.presentation.ime_preedit.as_ref(),
+                link_hover,
+            )
+        };
+        let shown = match result {
+            Ok(()) => {
                 self.base.surface_presented();
                 // 실제 present에 성공한 첫 시각만 부팅 계측에 기록한다.
                 crate::boot::trace::mark_first_paint();

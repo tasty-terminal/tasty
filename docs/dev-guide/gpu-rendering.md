@@ -103,10 +103,16 @@ for surface in surfaces {                      // ② 각 surface 인스턴스�
     let frame = display.frame();
     renderer.append_terminal_viewport(&frame, queue, &viewport, ansi, ...);
 }
-renderer.flush_buffers(device, queue);         // ③ 누적분을 버퍼에 1회 write
+renderer.flush_buffers(device, queue);         // ③ 누적분을 버퍼에 1회 write (drawable 획득 전)
 // 단일 render pass 안에서:
 renderer.render_all(&mut render_pass, w, h);   // ④ 배경 → 밑줄 → 글리프 → 취소선·윗줄, surface 별 scissor
 ```
+
+### 연속 프레임의 인스턴스 재사용
+
+`CellRenderer`는 직전 프레임의 CPU 버퍼와 surface별 배경·글자·장식선 구간을 한 프레임 동안 유지한다. 같은 surface ID의 내용 세대와 revision, 보이는 줄, 격자와 물리 영역, 팔레트와 전경·배경, 커서 및 반전 상태, atlas eviction 수가 모두 같을 때만 복사한다. 선택·vi 커서·IME·링크·검색 강조가 있거나 일부 이력을 읽지 못한 프레임은 다시 계산한다. 글꼴 재설정은 버퍼와 키를 함께 폐기한다. 매 프레임 GPU 업로드는 유지한다.
+
+복사한 글자 페이지도 현재 프레임의 접근으로 표시한다. 이미 사용 중인 페이지는 해당 프레임에서 재활용하지 않는다. 할당을 미룬 경우 그 결과의 재사용도 막는다. 계측 중에는 동일한 칸과 바이트 서명을 넘기고 계측을 막 켠 프레임은 다시 계산한다. 별도 surface 캡처는 화면용 ID를 지정하지 않아 기록을 공유하지 않으며 전체 화면 무대에서는 터미널 pass를 생략한다.
 
 ### ① `begin_frame()`
 
@@ -199,8 +205,10 @@ per-surface 위치 정보가 인스턴스에 들어가 있으므로 uniform 은 
 ### 반환된 surface 오류의 재시도
 
 MainView는 GPU 시도 직전에 dirty만 소비하고, `GpuState::submit_frame`이 실제 present를 마친
-`Ok`에서 repaint의 성공 기준 시각을 갱신한다. acquire는 egui frame의 texture delta를
-소비하기 전에 수행한다. 획득 실패로 이번 폰트·텍스처 갱신을 잃지 않도록 하기 위해서다.
+`Ok`에서 repaint의 성공 기준 시각을 갱신한다. 일반 프레임은 egui의 글꼴과 탭 높이를 확정한 뒤 터미널 인스턴스 누적과 업로드를 끝내고 drawable을 획득한다.
+획득 실패 시에도 이번 egui texture delta를 적용하고 해제 목록을 처리한다. 이미 사용한 입력은 다시 처리하지 않는다.
+성공한 일반 프레임은 터미널이 없어도 terminal pass의 첫 attachment를 배경색으로 지운다.
+전체 화면 무대는 기존 독립 clear pass를 유지한다. 커서 복원 예약은 획득한 프레임에서만 갱신한다.
 
 Timeout과 그 밖의 비치명적 오류는 dirty를 복구하고 창별 `RepaintGate`에 단 하나의
 지연 예약을 둔다. 첫 간격은 16ms이고 연속 실패마다 두 배로 늘려 최대 1초로 제한한다.
@@ -329,14 +337,14 @@ GPU 렌더 파이프라인(단일 render pass batching + multi-page atlas — �
 | 변수 | 의미 |
 |------|------|
 | `terminals_ms` | `begin_frame` + N×`append_terminal_viewport` + `flush_buffers` + `render_all`. 핵심 영역 |
-| `terminals_build_ms` | `terminals_ms` 중 인스턴스를 쌓는 구간. `render_terminals` 첫머리(테마·ANSI 팔레트 조회 전)에서 시작해, 마지막 `append_terminal_viewport` 뒤 바뀐 칸 집계를 마무리하는 `finish_change_frame()`까지다. 바뀐 칸 집계가 켜진 프레임은 칸 서명 계산과 직전 프레임 비교를 포함한다 |
+| `terminals_build_ms` | `terminals_ms` 중 인스턴스를 쌓는 구간. `prepare_terminals` 첫머리(테마·ANSI 팔레트 조회 전)에서 시작해, 마지막 `append_terminal_viewport` 뒤 바뀐 칸 집계를 마무리하는 `finish_change_frame()`까지다. 바뀐 칸 집계가 켜진 프레임은 칸 서명 계산과 직전 프레임 비교를 포함한다 |
 | `terminals_submit_ms` | `terminals_ms` 중 `flush_buffers`(업로드)·`render_all`(draw 기록)·제출 |
 | `acquire_ms` | `surface.get_current_texture()` 대기. 창이 보이지 않거나 compositor가 늦으면 여기서 기다린다 |
 | `overlay_acquire_ms` | WebView 오버레이 창의 `get_current_texture()` 대기. 오버레이가 없으면 0이고 `acquire_ms`에 들어가지 않는다(`other`에 들어간다) |
 | `egui_frame_ms` | egui UI 실행(`run_egui_frame`) |
 | `post_egui_ms` | egui 프레임 뒤 처리. 프레임마다 부르는 `tasty_egui_theme::apply_theme_to_egui`와 터미널 글꼴 갱신이 여기에 들어간다 |
-| `tessellate_ms` / `clear_ms` / `egui_pass_ms` / `present_ms` | egui 도형 분할, 바탕 지우기 pass, egui pass(mesh 팝업 포함), 화면 캡처 처리와 present |
-| `gpu_total_ms` | `render()` 전체(layout + acquire + egui + tessellate + clear + terminals + egui_pass + present + other) |
+| `tessellate_ms` / `clear_ms` / `egui_pass_ms` / `present_ms` | egui 도형 분할, 화면 영역 산출과 텍스처 뷰 생성, egui pass(mesh 팝업 포함), 화면 캡처 처리와 present |
+| `gpu_total_ms` | 일반 프레임 전체. 터미널 준비와 제출 사이의 acquire 시간은 별도로 센다 |
 | `other` | `gpu_total_ms`에서 나머지 구간 합을 뺀 값. 글꼴 갱신, mesh surface·WebView 오버레이·배너 합성처럼 따로 재지 않는 구간이다. 이 값이 크면 계측하지 않은 구간이 느린 것이다 |
 | `draw_calls_total` | `RenderPass::draw()` 호출 수(`set_pipeline`/`set_scissor_rect` 별도; 장식이 있는 surface마다 밑줄과 취소선·윗줄에 각각 최대 1회 추가) |
 | `surfaces` | 활성(bg/glyph range 비어있지 않은) surface 수 |

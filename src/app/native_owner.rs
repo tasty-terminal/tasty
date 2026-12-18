@@ -419,7 +419,7 @@ impl super::App {
     pub(super) fn present_owned_frame(
         &mut self,
         window: WindowId,
-        frame: Result<crate::gpu::PreparedFrame, wgpu::SurfaceError>,
+        frame: crate::gpu::PreparedFrame,
     ) -> bool {
         self.with_native_view(window, |main| main.submit_gpu_frame(frame))
             .unwrap_or(false)

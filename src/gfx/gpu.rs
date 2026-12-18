@@ -149,14 +149,11 @@ pub(crate) struct SurfaceCapture {
 
 pub(crate) struct NativeSurface {
     pub(crate) popup_bodies: Vec<u64>,
-    output: Result<wgpu::SurfaceTexture, wgpu::SurfaceError>,
-    acquired_ms: f64,
     started: std::time::Instant,
 }
 
 /// Native frame and immutable draw inputs. This can be submitted without borrowing a session.
 pub(crate) struct PreparedFrame {
-    output: wgpu::SurfaceTexture,
     platform: egui::PlatformOutput,
     ime_allowed: bool,
     font: Option<tasty_font::FontRequest>,
@@ -541,8 +538,16 @@ impl GpuState {
         cursor || (resweep && window_drawn)
     }
 
-    pub(crate) fn acquire_native_surface(&mut self, window: &Window) -> NativeSurface {
-        let started = std::time::Instant::now();
+    pub(crate) fn begin_native_frame(&self) -> NativeSurface {
+        NativeSurface {
+            popup_bodies: Vec::new(),
+            started: std::time::Instant::now(),
+        }
+    }
+    fn acquire_prepared(
+        &mut self,
+        window: &Window,
+    ) -> Result<wgpu::SurfaceTexture, wgpu::SurfaceError> {
         stall_watchdog::set_phase(stall_watchdog::Phase::Acquire);
         stall_watchdog::StallSite::Acquire.take();
         #[cfg(debug_assertions)]
@@ -554,12 +559,7 @@ impl GpuState {
             let _window = window;
             self.acquire_surface()
         };
-        NativeSurface {
-            popup_bodies: Vec::new(),
-            output,
-            acquired_ms: started.elapsed().as_secs_f64() * 1000.0,
-            started,
-        }
+        output
     }
 
     /// Process this frame's input and capture the visible surfaces before submission.
@@ -571,7 +571,7 @@ impl GpuState {
         window: &Window,
         link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
         plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
-    ) -> Result<PreparedFrame, wgpu::SurfaceError> {
+    ) -> PreparedFrame {
         let layout_start = std::time::Instant::now();
         let render_start = surface.started;
         self.overlay_acquire_ms = 0.0;
@@ -585,7 +585,6 @@ impl GpuState {
         let (pane_rects, dividers, key_focus) = self.prepare_layout(state, engine, terminal_rect);
 
         let mut timing = frame_timing::FrameBreakdown {
-            acquire_ms: surface.acquired_ms,
             layout_ms: layout_start.elapsed().as_secs_f64() * 1000.0,
             ..Default::default()
         };
@@ -597,7 +596,6 @@ impl GpuState {
             &mut self.surface_font_state,
         );
 
-        let output = surface.output?;
         let t0 = std::time::Instant::now();
         let mut full_output = self.run_egui_frame(
             state,
@@ -664,8 +662,7 @@ impl GpuState {
                 })
                 .collect(),
         });
-        Ok(PreparedFrame {
-            output,
+        PreparedFrame {
             font,
             ime_allowed,
             platform: full_output.platform_output,
@@ -677,7 +674,7 @@ impl GpuState {
             meshes,
             started: render_start,
             timing,
-        })
+        }
     }
 
     /// Uploads, screenshot readback, and present consume the captured visible cells and mesh frames.
@@ -691,9 +688,8 @@ impl GpuState {
         vi_cursor: Option<(u32, tasty_selection::SelectionPoint)>,
         preedit: Option<&ImePreeditState>,
         link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
-    ) {
+    ) -> Result<(), wgpu::SurfaceError> {
         let PreparedFrame {
-            output,
             platform,
             ime_allowed,
             font,
@@ -719,17 +715,48 @@ impl GpuState {
             self.prepare_plugin_surfaces(&meshes.surfaces);
             self.prepare_plugin_banners(&state.plugin_mesh_banner_regions, &meshes.banners);
         }
-        let regions = surfaces
-            .as_mut()
-            .map(|surfaces| std::mem::take(&mut surfaces.terminals));
+        let regions = surfaces.as_mut().map(|s| {
+            tasty_view::terminal_pass::prepare_terminals(
+                &mut self.renderer,
+                &self.device,
+                &self.queue,
+                std::mem::take(&mut s.terminals),
+                s.reverse_screen,
+                tasty_view::terminal_pass::TerminalOverlays {
+                    selection,
+                    vi_cursor,
+                    preedit,
+                    link_hover,
+                    search: (!state.search.matches.is_empty()).then_some(&state.search),
+                },
+                crate::gfx::perf::changes_enabled(),
+            )
+        });
+        let preparation = regions
+            .as_ref()
+            .map_or(0., |cost| cost.build_ms + cost.submit_ms);
+        let acquire = std::time::Instant::now();
+        let output = match self.acquire_prepared(window) {
+            Ok(output) => output,
+            Err(error) => {
+                // egui input is consumed once. Preserve font atlas and incremental texture changes even on a missed present.
+                for (id, delta) in &textures.set {
+                    self.egui_renderer
+                        .update_texture(&self.device, &self.queue, *id, delta);
+                }
+                self.free_egui_textures(&textures);
+                if let Some(surfaces) = surfaces {
+                    self.layout_resweep_pending |= surfaces.needs_resweep;
+                }
+                return Err(error);
+            }
+        };
+        timing.acquire_ms = acquire.elapsed().as_secs_f64() * 1000.;
+        tracing::debug!(target:"tasty::gpu::surface",phase="frame_acquired",prepare_ms=preparation);
         let mut layers = window_layers::MainWindowLayers {
             gpu: self,
             state,
             surfaces: surfaces.as_ref(),
-            selection,
-            vi_cursor,
-            preedit,
-            link_hover,
             overlay_job: None,
         };
         stall_watchdog::set_phase(stall_watchdog::Phase::Submit);
@@ -743,13 +770,13 @@ impl GpuState {
             tasty_view::main_view::MainView::paint(&mut layers, output, paint, regions)
         else {
             self.presented_instances = (0, 0);
-            return;
+            return Ok(());
         };
         let surfaces = surfaces.expect("normal frame");
         self.layout_resweep_pending |= surfaces.needs_resweep;
         let terminal_capture_ms = surfaces.terminal_capture_ms;
         timing.clear_ms = surfaces.layout_ms + cost.clear_ms;
-        timing.terminals_ms = terminal_capture_ms + cost.terminals_ms;
+        timing.terminals_ms = terminal_capture_ms + preparation + cost.terminals_ms;
         timing.egui_pass_ms = cost.egui_ms;
         timing.present_ms = cost.present_ms;
         let terminal_cost = cost.terminal;
@@ -782,6 +809,7 @@ impl GpuState {
             atlas_active_pages: atlas.active_pages,
             atlas_entry_count_sum: atlas.entry_count_sum,
         });
+        Ok(())
     }
 
     /// Pending offscreen surface screenshot(agent action, focus-independent) 소비.
@@ -854,9 +882,8 @@ impl GpuState {
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         window: &Window,
         surface: NativeSurface,
-    ) -> Result<PreparedFrame, wgpu::SurfaceError> {
+    ) -> PreparedFrame {
         // 무대에서도 입력을 소비해 나간 뒤 한꺼번에 전달되지 않게 한다.
-        let output = surface.output?;
         let egui::FullOutput {
             platform_output,
             textures_delta,
@@ -885,8 +912,7 @@ impl GpuState {
             pixels_per_point,
         };
 
-        Ok(PreparedFrame {
-            output,
+        PreparedFrame {
             platform: platform_output,
             font: None,
             ime_allowed,
@@ -896,9 +922,9 @@ impl GpuState {
             surfaces: None,
             meshes: None,
             background_opacity: engine.settings.appearance.background_opacity,
-            started: std::time::Instant::now(),
+            started: surface.started,
             timing: Default::default(),
-        })
+        }
     }
 
     /// 다음 입력의 IME 허용은 창의 지금 포커스 노드로 정한다(`ime_permission::window_ime_allowed`).

@@ -52,6 +52,19 @@ pub(crate) struct ChangeTracker {
 }
 
 impl ChangeTracker {
+    /// A hit preserves the last measured signatures, including line bytes.
+    /// After enabling metrics, populate them through the ordinary path once.
+    pub(super) fn reuse(&mut self, id: u32) -> bool {
+        if !self.enabled {
+            return true;
+        }
+        let Some(prev) = self.previous.remove(&id) else {
+            return false;
+        };
+        self.next.insert(id, prev);
+        true
+    }
+
     /// 프레임을 시작한다. 꺼져 있으면 직전 프레임 사본을 버리고 이 프레임에서 아무것도 보관하지 않는다.
     pub(crate) fn begin_frame(&mut self, enabled: bool) {
         self.enabled = enabled;

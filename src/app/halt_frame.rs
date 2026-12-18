@@ -127,9 +127,7 @@ impl App {
                 main.base.state.dirty = true;
                 // halt 화면은 `prepare_redraw`를 거치지 않는다. PTY 격자와 기본 격자는 그대로 두고 배치만 정한다.
                 main.state.settle_bay_layout(engine.settings);
-                let surface = main
-                    .ready_for_surface()
-                    .then(|| main.acquire_surface_frame());
+                let surface = main.ready_for_surface().then(|| main.begin_native_frame());
                 if let Some(frame) = main.prepare_surface_frame(surface, &engine, None) {
                     let shown = main.submit_gpu_frame(frame);
                     main.finish_surface_frame(&engine, shown);

@@ -206,7 +206,7 @@ impl App {
                 (bodies, frames)
             });
             self.with_native_view(id, |main| {
-                let mut output = main.acquire_surface_frame();
+                let mut output = main.begin_native_frame();
                 if let Some(capture) = capture {
                     main.base.gpu.capture_surface(capture);
                 }
@@ -226,7 +226,7 @@ impl App {
             return;
         };
         // Geometry and input above belong to this precise projection. A durable change
-        // during acquisition schedules a fresh frame before egui consumes pending input.
+        // during native popup preparation schedules a fresh frame before egui consumes pending input.
         if self.journal.pauses_observation()
             || self.journal.is_halted()
             || session.core_state.committed_structure_revision() != revision

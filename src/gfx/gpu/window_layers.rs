@@ -1,20 +1,15 @@
-use super::{
-    GpuState, ImePreeditState, MainViewState, stall_watchdog, surface_frame::SurfaceFrame,
-};
+use super::{GpuState, MainViewState, stall_watchdog, surface_frame::SurfaceFrame};
 use tasty_view::composition::{WindowLayers, WindowPaint};
-use tasty_view::terminal_pass::{TerminalPaintRegion, TerminalPassCost};
+use tasty_view::terminal_pass::{TerminalPassCost, TerminalTarget};
 
 pub(super) struct MainWindowLayers<'a> {
     pub gpu: &'a mut GpuState,
     pub state: &'a mut MainViewState,
     pub surfaces: Option<&'a SurfaceFrame>,
-    pub selection: Option<&'a tasty_selection::TextSelection>,
-    pub vi_cursor: Option<(u32, tasty_selection::SelectionPoint)>,
-    pub preedit: Option<&'a ImePreeditState>,
-    pub link_hover: Option<(u32, &'a tasty_terminal_link::LinkHighlight)>,
     pub overlay_job: Option<crate::state::webview_overlay::OverlayPaintJob>,
 }
 impl WindowLayers for MainWindowLayers<'_> {
+    type Terminals = TerminalPassCost;
     type Image = wgpu::SurfaceTexture;
     fn device_queue(&self) -> (&wgpu::Device, &wgpu::Queue) {
         (&self.gpu.device, &self.gpu.queue)
@@ -22,18 +17,20 @@ impl WindowLayers for MainWindowLayers<'_> {
     fn terminals(
         &mut self,
         view: &wgpu::TextureView,
-        regions: Vec<TerminalPaintRegion>,
+        prepared: TerminalPassCost,
+        opacity: f32,
     ) -> TerminalPassCost {
-        let search = (!self.state.search.matches.is_empty()).then_some(&self.state.search);
-        self.gpu.render_terminals(
-            view,
-            regions,
-            self.surfaces.expect("normal frame").reverse_screen,
-            self.selection,
-            self.vi_cursor,
-            self.preedit,
-            self.link_hover,
-            search,
+        self.gpu.terminal_cursor_restore_pending = prepared.cursor_restore_pending;
+        tasty_view::terminal_pass::submit_terminals(
+            TerminalTarget {
+                renderer: &mut self.gpu.renderer,
+                device: &self.gpu.device,
+                queue: &self.gpu.queue,
+                view,
+                opacity,
+                size: self.gpu.size,
+            },
+            prepared,
         )
     }
     fn meshes(&mut self, view: &wgpu::TextureView) {

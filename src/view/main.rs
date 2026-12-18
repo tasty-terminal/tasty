@@ -756,8 +756,8 @@ impl MainView {
         self.base.state.dirty && self.base.ready_to_draw()
     }
 
-    pub(crate) fn acquire_surface_frame(&mut self) -> crate::gpu::NativeSurface {
-        self.base.gpu.acquire_native_surface(&self.base.winit)
+    pub(crate) fn begin_native_frame(&mut self) -> crate::gpu::NativeSurface {
+        self.base.gpu.begin_native_frame()
     }
 
     pub(crate) fn sync_terminal_scale(&mut self, font: &crate::settings::EffectiveFont) -> bool {

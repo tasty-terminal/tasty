@@ -10,6 +10,7 @@ mod decoration_batch;
 mod line_render;
 mod overlay;
 mod pipeline;
+mod reuse;
 mod search_paint;
 mod shaders;
 mod types;
@@ -135,6 +136,7 @@ pub struct CellRenderer {
     changes: change_track::ChangeTracker,
     /// 다음 `append_terminal_viewport`를 비교할 surface. 화면 캡처처럼 지정하지 않은 호출은 세지 않는다.
     tracked_surface: Option<u32>,
+    reuse: reuse::Cache,
     /// 생성 뒤 `update_font` 호출 수. 저장값이 생성 때 적용됐는지 실행 중에 확인하는 데 쓴다.
     /// debug IPC(`debug info`)만 읽으므로 debug 빌드에만 둔다.
     #[cfg(debug_assertions)]
@@ -159,6 +161,7 @@ impl CellRenderer {
     /// Reset per-frame accumulators. Call once at the start of `render_terminals`.
     /// Bumps the atlas frame counter so per-page LRU stamps stay coherent.
     pub fn begin_frame(&mut self) {
+        self.rotate_instances();
         self.bg_instances.clear();
         self.decorations.under.clear();
         self.decorations.over.clear();
@@ -219,205 +222,272 @@ impl CellRenderer {
     ) {
         let bg_start = self.bg_instances.len() as u32;
         let glyph_start = self.glyph_instances.len() as u32;
-        self.current_viewport_offset = [viewport.x.value(), viewport.y.value()];
-        self.current_line_geometry = LineGeometry::for_grid(
-            PhysicalPx(self.font_config.metrics.cell_height),
-            PhysicalPx(self.font_config.metrics.baseline),
-        );
-
-        // Rows, modes and cursor come from one content cut.
-        {
-            let epoch = view.viewport.cut.epoch;
-            let selection =
-                selection.filter(|(s, ..)| s.start.epoch == epoch && s.end.epoch == epoch);
-            let vi_cursor = vi_cursor.filter(|(p, ..)| p.epoch == epoch);
-            let link = link.filter(|l| l.epoch == epoch);
-            let preedit = preedit.filter(|p| p.anchor.epoch == epoch);
-            let ScreenPaint {
-                search,
-                selection_ink,
-                default_bg,
-                default_fg,
-            } = screen_paint(
-                epoch,
-                reverse_screen_enabled && view.reversed,
-                search,
-                selection.map(|(.., ink)| *ink),
-                default_bg,
-                default_fg,
+        let under_start = self.decorations.under.instances.len();
+        let over_start = self.decorations.over.instances.len();
+        let tracked = self.tracked_surface.take();
+        let cacheable = tracked.filter(|_| {
+            reuse::eligible(
+                selection.is_some(),
+                vi_cursor.is_some(),
+                preedit.is_some(),
+                link.is_some(),
+                search.is_some(),
+                view.matches(view.viewport),
+            )
+        });
+        let key = cacheable.map(|id| {
+            (
+                id,
+                reuse::Key {
+                    cut: view.viewport.cut,
+                    top: view.viewport.top_row,
+                    bounds: [
+                        viewport.x.value(),
+                        viewport.y.value(),
+                        viewport.width.value(),
+                        viewport.height.value(),
+                    ],
+                    grid: [
+                        self.font_config.metrics.cell_width,
+                        self.font_config.metrics.cell_height,
+                        self.font_config.metrics.baseline,
+                    ],
+                    ansi: *ansi,
+                    bg: default_bg,
+                    fg: default_fg,
+                    cursor: view.cursor,
+                    shown: show_cursor,
+                    reversed: view.reversed,
+                    reverse_enabled: reverse_screen_enabled,
+                    eviction: self.atlas.eviction_count(),
+                },
+            )
+        });
+        let hit = key.is_some_and(|(id, key)| self.reuse_instances(id, &key, *viewport));
+        if !hit {
+            self.current_viewport_offset = [viewport.x.value(), viewport.y.value()];
+            self.current_line_geometry = LineGeometry::for_grid(
+                PhysicalPx(self.font_config.metrics.cell_height),
+                PhysicalPx(self.font_config.metrics.baseline),
             );
-            let overlays = CellOverlays {
-                selection,
-                selection_ink,
-                vi_cursor,
-                link,
-                search: search.as_ref(),
-                preedit,
-            };
-            let cursor = if let Some((cx, cy, shape)) = view.cursor
-                && show_cursor
-                && view.viewport.scroll_offset() == 0
-            {
-                let wide = view
-                    .screen
-                    .get(cy)
-                    .and_then(|line| {
-                        line.visible_cells()
-                            .find(|cell| cell.cell_index() == cx)
-                            .map(|cell| {
-                                let ch = cell.str().chars().next().unwrap_or(' ');
-                                unicode_width(ch) > 1
-                            })
-                    })
-                    .unwrap_or(false);
-                Some((cx, cy, wide, CursorPaint::from_shape(shape)))
-            } else {
-                None
-            };
 
-            let (cols, rows) = view.dimensions();
-            if let Some(id) = self.tracked_surface.take() {
-                self.changes
-                    .begin_surface(id, view.viewport.cut.revision, cols, rows);
-            }
-            let sign = self.changes.recording().then_some(change_track::SignInput {
-                default_bg,
-                default_fg,
-                ansi,
-                cursor: if view.viewport.scroll_offset() == 0 {
-                    cursor
+            // Rows, modes and cursor come from one content cut.
+            {
+                let epoch = view.viewport.cut.epoch;
+                let selection =
+                    selection.filter(|(s, ..)| s.start.epoch == epoch && s.end.epoch == epoch);
+                let vi_cursor = vi_cursor.filter(|(p, ..)| p.epoch == epoch);
+                let link = link.filter(|l| l.epoch == epoch);
+                let preedit = preedit.filter(|p| p.anchor.epoch == epoch);
+                let ScreenPaint {
+                    search,
+                    selection_ink,
+                    default_bg,
+                    default_fg,
+                } = screen_paint(
+                    epoch,
+                    reverse_screen_enabled && view.reversed,
+                    search,
+                    selection.map(|(.., ink)| *ink),
+                    default_bg,
+                    default_fg,
+                );
+                let overlays = CellOverlays {
+                    selection,
+                    selection_ink,
+                    vi_cursor,
+                    link,
+                    search: search.as_ref(),
+                    preedit,
+                };
+                let cursor = if let Some((cx, cy, shape)) = view.cursor
+                    && show_cursor
+                    && view.viewport.scroll_offset() == 0
+                {
+                    let wide = view
+                        .screen
+                        .get(cy)
+                        .and_then(|line| {
+                            line.visible_cells()
+                                .find(|cell| cell.cell_index() == cx)
+                                .map(|cell| {
+                                    let ch = cell.str().chars().next().unwrap_or(' ');
+                                    unicode_width(ch) > 1
+                                })
+                        })
+                        .unwrap_or(false);
+                    Some((cx, cy, wide, CursorPaint::from_shape(shape)))
                 } else {
                     None
-                },
-                overlays,
-                cols,
-                rows,
-            });
+                };
 
-            if view.viewport.scroll_offset() == 0 {
-                let row_offset = view.viewport.cut.screen_start;
-                if let Some(sign) = &sign {
-                    change_track::sign_live_screen(
-                        &mut self.changes,
-                        sign,
-                        &view.screen,
-                        row_offset,
-                    );
-                    change_track::sign_overlays(
-                        &mut self.changes,
-                        sign,
-                        preedit,
-                        view.viewport.top_row,
-                    );
+                let (cols, rows) = view.dimensions();
+                if let Some(id) = tracked {
+                    self.changes
+                        .begin_surface(id, view.viewport.cut.revision, cols, rows);
                 }
-                self.fill_surface(
-                    view, queue, default_bg, default_fg, ansi, cursor, row_offset, overlays,
-                );
-                self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport.top_row);
-            } else {
-                let scroll_offset = view.viewport.scroll_offset();
-                let scrollback_len = view.viewport.cut.screen_start;
-                let surface_lines = &view.screen;
-                let history_start = view.viewport.top_row;
-                let history = &view.history;
-                if let Some(sign) = &sign {
-                    self.sign_scrolled_rows(sign, view);
-                    change_track::sign_overlays(
-                        &mut self.changes,
-                        sign,
-                        preedit,
-                        view.viewport.top_row,
-                    );
-                }
-
-                for row_idx in 0..rows {
-                    let source_line =
-                        scrollback_len as isize - scroll_offset as isize + row_idx as isize;
-
-                    if source_line < 0 {
-                        let off = self.current_viewport_offset;
-                        for col_idx in 0..cols {
-                            self.bg_instances.push(BgInstance {
-                                pos: [col_idx as f32, row_idx as f32],
-                                viewport_offset: off,
-                                bg_color: default_bg,
-                            });
-                        }
-                        continue;
-                    }
-                    let source_line = source_line as usize;
-
-                    if source_line < scrollback_len {
-                        if let Some(line) = history
-                            .get(source_line - history_start)
-                            .and_then(Option::as_ref)
-                        {
-                            self.render_scrollback_line(
-                                line,
-                                row_idx,
-                                cols,
-                                default_bg,
-                                default_fg,
-                                ansi,
-                                queue,
-                                source_line,
-                                overlays,
-                            );
-                        }
+                let sign = self.changes.recording().then_some(change_track::SignInput {
+                    default_bg,
+                    default_fg,
+                    ansi,
+                    cursor: if view.viewport.scroll_offset() == 0 {
+                        cursor
                     } else {
-                        let surface_row = source_line - scrollback_len;
-                        if surface_row < surface_lines.len() {
-                            self.render_surface_line(
-                                &surface_lines[surface_row],
-                                row_idx,
-                                cols,
-                                default_bg,
-                                default_fg,
-                                ansi,
-                                queue,
-                                source_line,
-                                overlays,
-                            );
+                        None
+                    },
+                    overlays,
+                    cols,
+                    rows,
+                });
+
+                if view.viewport.scroll_offset() == 0 {
+                    let row_offset = view.viewport.cut.screen_start;
+                    if let Some(sign) = &sign {
+                        change_track::sign_live_screen(
+                            &mut self.changes,
+                            sign,
+                            &view.screen,
+                            row_offset,
+                        );
+                        change_track::sign_overlays(
+                            &mut self.changes,
+                            sign,
+                            preedit,
+                            view.viewport.top_row,
+                        );
+                    }
+                    self.fill_surface(
+                        view, queue, default_bg, default_fg, ansi, cursor, row_offset, overlays,
+                    );
+                    self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport.top_row);
+                } else {
+                    let scroll_offset = view.viewport.scroll_offset();
+                    let scrollback_len = view.viewport.cut.screen_start;
+                    let surface_lines = &view.screen;
+                    let history_start = view.viewport.top_row;
+                    let history = &view.history;
+                    if let Some(sign) = &sign {
+                        self.sign_scrolled_rows(sign, view);
+                        change_track::sign_overlays(
+                            &mut self.changes,
+                            sign,
+                            preedit,
+                            view.viewport.top_row,
+                        );
+                    }
+
+                    for row_idx in 0..rows {
+                        let source_line =
+                            scrollback_len as isize - scroll_offset as isize + row_idx as isize;
+
+                        if source_line < 0 {
+                            let off = self.current_viewport_offset;
+                            for col_idx in 0..cols {
+                                self.bg_instances.push(BgInstance {
+                                    pos: [col_idx as f32, row_idx as f32],
+                                    viewport_offset: off,
+                                    bg_color: default_bg,
+                                });
+                            }
+                            continue;
+                        }
+                        let source_line = source_line as usize;
+
+                        if source_line < scrollback_len {
+                            if let Some(line) = history
+                                .get(source_line - history_start)
+                                .and_then(Option::as_ref)
+                            {
+                                self.render_scrollback_line(
+                                    line,
+                                    row_idx,
+                                    cols,
+                                    default_bg,
+                                    default_fg,
+                                    ansi,
+                                    queue,
+                                    source_line,
+                                    overlays,
+                                );
+                            }
+                        } else {
+                            let surface_row = source_line - scrollback_len;
+                            if surface_row < surface_lines.len() {
+                                self.render_surface_line(
+                                    &surface_lines[surface_row],
+                                    row_idx,
+                                    cols,
+                                    default_bg,
+                                    default_fg,
+                                    ansi,
+                                    queue,
+                                    source_line,
+                                    overlays,
+                                );
+                            }
                         }
                     }
-                }
 
-                let off = self.current_viewport_offset;
-                for row_idx in 0..rows {
-                    self.bg_instances.push(BgInstance {
-                        pos: [cols as f32, row_idx as f32],
-                        viewport_offset: off,
-                        bg_color: default_bg,
-                    });
-                }
-                for col_idx in 0..=cols {
-                    self.bg_instances.push(BgInstance {
-                        pos: [col_idx as f32, rows as f32],
-                        viewport_offset: off,
-                        bg_color: default_bg,
-                    });
-                }
+                    let off = self.current_viewport_offset;
+                    for row_idx in 0..rows {
+                        self.bg_instances.push(BgInstance {
+                            pos: [cols as f32, row_idx as f32],
+                            viewport_offset: off,
+                            bg_color: default_bg,
+                        });
+                    }
+                    for col_idx in 0..=cols {
+                        self.bg_instances.push(BgInstance {
+                            pos: [col_idx as f32, rows as f32],
+                            viewport_offset: off,
+                            bg_color: default_bg,
+                        });
+                    }
 
-                self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport.top_row);
+                    self.append_preedit_overlay(preedit, queue, cols, rows, view.viewport.top_row);
+                }
             }
-        }
 
-        let under = self.decorations.under.finish_surface(*viewport);
-        let over = self.decorations.over.finish_surface(*viewport);
-        let bg_range = bg_start..self.bg_instances.len() as u32;
-        let glyph_range = glyph_start..self.glyph_instances.len() as u32;
-        if self.changes.recording() {
-            self.changes.record_lines(under, over);
-            self.changes.end_surface(
-                bytemuck::cast_slice(&self.bg_instances[bg_start as usize..]),
-                bytemuck::cast_slice(&self.glyph_instances[glyph_start as usize..]),
-                (
-                    std::mem::size_of::<BgInstance>(),
-                    std::mem::size_of::<GlyphInstance>(),
-                ),
+            let under = self.decorations.under.finish_surface(*viewport);
+            let over = self.decorations.over.finish_surface(*viewport);
+            let bg_range = bg_start..self.bg_instances.len() as u32;
+            let glyph_range = glyph_start..self.glyph_instances.len() as u32;
+            if self.changes.recording() {
+                self.changes.record_lines(under, over);
+                self.changes.end_surface(
+                    bytemuck::cast_slice(&self.bg_instances[bg_start as usize..]),
+                    bytemuck::cast_slice(&self.glyph_instances[glyph_start as usize..]),
+                    (
+                        std::mem::size_of::<BgInstance>(),
+                        std::mem::size_of::<GlyphInstance>(),
+                    ),
+                );
+            }
+            self.surface_ranges.push((*viewport, bg_range, glyph_range));
+        }
+        if let Some((id, key)) = key
+            && self.atlas.cacheable_since(key.eviction)
+        {
+            let glyphs = glyph_start as usize..self.glyph_instances.len();
+            let pages = if hit {
+                self.reuse.previous[&id].pages
+            } else {
+                self.glyph_instances[glyphs.clone()]
+                    .iter()
+                    .fold(0, |mask, g| mask | (1u32 << g.page))
+            };
+            self.reuse.next.insert(
+                id,
+                reuse::Slice {
+                    key,
+                    pages,
+                    glyphs,
+                    bg: bg_start as usize..self.bg_instances.len(),
+                    under: under_start..self.decorations.under.instances.len(),
+                    over: over_start..self.decorations.over.instances.len(),
+                },
             );
         }
-        self.surface_ranges.push((*viewport, bg_range, glyph_range));
     }
 
     /// 스크롤한 위치의 칸 서명을 낸다. 렌더가 꺼내 쓰기 전의 기록 줄을 읽는다.

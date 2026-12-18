@@ -1,14 +1,18 @@
+#[cfg(test)]
 use crate::state::terminal_view::TerminalPaintRegion;
+#[cfg(test)]
 use tasty_view::terminal_pass::{self, TerminalOverlays, TerminalPassCost, TerminalTarget};
 
 use super::GpuState;
 
 impl GpuState {
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)] // reason: 터미널 렌더 컨텍스트 전체
     pub(super) fn render_terminals(
         &mut self,
         view: &wgpu::TextureView,
         regions: Vec<TerminalPaintRegion>,
+        opacity: f32,
         reverse_screen_enabled: bool,
         selection: Option<&tasty_selection::TextSelection>,
         vi_cursor: Option<(u32, tasty_selection::SelectionPoint)>,
@@ -22,6 +26,7 @@ impl GpuState {
                 device: &self.device,
                 queue: &self.queue,
                 view,
+                opacity,
                 size: self.size,
             },
             regions,

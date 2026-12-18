@@ -1,7 +1,7 @@
 //! Main-window composition. The target can be a swapchain image or an offscreen
 //! texture. Application-specific mesh, overlay and capture adapters run synchronously.
 use crate::main_view::MainView;
-use crate::terminal_pass::{TerminalPaintRegion, TerminalPassCost};
+use crate::terminal_pass::TerminalPassCost;
 use std::time::Instant;
 
 pub trait FrameImage {
@@ -27,11 +27,13 @@ pub struct WindowPaint<'a> {
 
 pub trait WindowLayers {
     type Image: FrameImage;
+    type Terminals;
     fn device_queue(&self) -> (&wgpu::Device, &wgpu::Queue);
     fn terminals(
         &mut self,
         view: &wgpu::TextureView,
-        regions: Vec<TerminalPaintRegion>,
+        regions: Self::Terminals,
+        opacity: f32,
     ) -> TerminalPassCost;
     fn meshes(&mut self, view: &wgpu::TextureView);
     fn egui(&mut self, view: &wgpu::TextureView, paint: &WindowPaint<'_>, stage: bool);
@@ -53,21 +55,21 @@ impl MainView {
         layers: &mut L,
         output: L::Image,
         paint: WindowPaint<'_>,
-        regions: Option<Vec<TerminalPaintRegion>>,
+        regions: Option<L::Terminals>,
     ) -> Option<PaintCost> {
         let start = Instant::now();
         let view = output.texture().create_view(&Default::default());
-        let (device, queue) = layers.device_queue();
-        crate::window_pass::clear(device, queue, &view, paint.opacity);
         let clear_ms = start.elapsed().as_secs_f64() * 1000.;
         let Some(regions) = regions else {
+            let (device, queue) = layers.device_queue();
+            crate::window_pass::clear(device, queue, &view, paint.opacity);
             layers.egui(&view, &paint, true);
             layers.free_textures(paint.textures);
             layers.capture_and_present(output, true);
             return None;
         };
         let start = Instant::now();
-        let terminal = layers.terminals(&view, regions);
+        let terminal = layers.terminals(&view, regions, paint.opacity);
         let terminals_ms = start.elapsed().as_secs_f64() * 1000.;
         layers.meshes(&view);
         let start = Instant::now();

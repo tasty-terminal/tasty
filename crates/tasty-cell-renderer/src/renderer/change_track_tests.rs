@@ -234,3 +234,27 @@ fn line_bytes_are_tracked_separately_across_layers() {
     assert_eq!(record(&line, &[]), 0);
     assert_eq!(record(&line, &line), bytes);
 }
+
+#[test]
+fn cache_hit_carries_measurements_only_between_consecutive_observed_frames() {
+    let mut tracker = ChangeTracker::default();
+    tracker.begin_frame(true);
+    assert!(!tracker.reuse(42));
+    tracker.begin_surface(42, 18, 1, 1);
+    tracker.note(0..1, 0, 23);
+    tracker.end_surface(&[1, 2], &[], (1, 1));
+    tracker.finish_frame();
+    tracker.begin_frame(true);
+    assert!(tracker.reuse(42));
+    assert_eq!(tracker.finish_frame().unwrap().cells, 0);
+    tracker.begin_frame(true);
+    tracker.begin_surface(42, 19, 1, 1);
+    tracker.note(0..1, 0, 24);
+    tracker.end_surface(&[1, 3], &[], (1, 1));
+    let delta = tracker.finish_frame().unwrap();
+    assert_eq!((delta.cells, delta.instance_bytes), (1, 1));
+    tracker.begin_frame(false);
+    tracker.finish_frame();
+    tracker.begin_frame(true);
+    assert!(!tracker.reuse(42));
+}
