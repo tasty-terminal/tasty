@@ -47,6 +47,7 @@ const ROUTERS: &[&str] = &[
     "src/adapters/ipc/handler/terminal/fixed_input.rs",
     "src/adapters/ipc/handler/gate.rs",
     "src/adapters/ipc/handler.rs",
+    "src/adapters/ipc/handler/agent/workflow_run.rs",
     "src/app/dispatch/list_global.rs",
     "src/app/ipc/app_methods.rs",
     "src/app/native_owner/ipc.rs",
