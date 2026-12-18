@@ -759,8 +759,8 @@ Spec 설명 문장의 `--webhook-port`도 같은 위젯으로 그린다. 세 번
 | `background: var(--tasty-tint-warning-bg)` | `accent-warning`.gamma_multiply(`tint_fill_alpha()`) | `warning_callout` fill |
 | 라운드 박스 | `corner_radius` | Frame corner_radius |
 | padding | `spacing_md`(x) / `spacing_sm`(y) | Frame inner_margin |
-| 삼각 경고 아이콘 | `icon_glyph_size_sm` + `accent-warning-glyph`(시안은 `accent-warning-raised`) | `IconPainter` 주입(`ALERT_TRIANGLE`) |
-| 본문 문구 | `font_size_caption` + `text-primary`(시안은 `text-secondary`) | wrapping `Label` |
+| 삼각 경고 아이콘 | `icon_glyph_size_sm` + `accent-warning-raised` | `IconPainter` 주입(`ALERT_TRIANGLE`) |
+| 본문 문구 | `font_size_caption` + `text-secondary` | wrapping `Label` |
 
 아이콘은 crate 경계상 위젯이 직접 못 그린다 → `IconPainter` 클로저로 외부 주입(본체
 `icons::ALERT_TRIANGLE`, 갤러리 `catalog::icons::ALERT_TRIANGLE`). color-mix 는
@@ -1084,7 +1084,7 @@ General L1 의 첫 L2 "General". 디자인: `ui_kits/terminal/overlays/settings_
 - 라벨 열: 서브탭의 가장 긴 라벨 폭을 `settings-label-width`(150) … `settings-label-max-width`(240)로 clamp 한다. 더 긴 라벨은 열 안에서 줄을 바꾼다(en·ja 웹훅 라벨). 열은 언어마다 그 화면을 그릴 때 잰다. 라벨은 본문 크기 `text-secondary` 다.
 - 행 아래 caption 과 callout 은 행과 `settings-row-caption-gap`(4) 만큼 떨어지고 폭은 `measure-md` 까지다. 창이 그보다 좁으면 남은 폭에서 줄을 바꾼다. callout 은 스위치 상태와 관계없이 항상 그린다. caption 글자는 `font-size-caption` · `text-muted` 다(언어 재시작 안내도 같은 caption 이다).
 - 행 사이는 `settings-row-gap`(12)이다. 섹션 헤딩·행·행 사이 구분선이 한 세로 흐름에 있는 서브탭(Remote transfer · Task pipeline)은 그 셋 사이도 모두 이 간격이다.
-- 토큰: `settings-label-width` · `settings-label-max-width` · `settings-label-gap` · `settings-row-gap` · `settings-row-caption-gap` · `settings-row-min-height` · `measure-md` · `accent-warning`.
+- 토큰: `settings-label-width` · `settings-label-max-width` · `settings-label-gap` · `settings-row-gap` · `settings-row-caption-gap` · `settings-row-min-height` · `measure-md` · `accent-warning` · `accent-warning-raised`.
 
 ## Settings › General › Overlay — toast duration
 

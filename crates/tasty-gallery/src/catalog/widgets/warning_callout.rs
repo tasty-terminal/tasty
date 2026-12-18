@@ -50,10 +50,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("background", "accent-warning 12% tint"),
         ],
         &[
+            TokenChip::new("accent-warning", "border", theme.accent_warning().to_egui()),
             TokenChip::new(
-                "accent-warning",
-                "border · glyph",
-                theme.accent_warning().to_egui(),
+                "accent-warning-raised",
+                "glyph",
+                theme.accent_warning_raised().to_egui(),
             ),
             TokenChip::new(
                 "warning-bg",

@@ -253,8 +253,13 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             TokenChip::without_color("settings-row-caption-gap", "row → caption 4"),
             TokenChip::new(
                 "accent-warning",
-                "callout edge + icon",
+                "callout edge",
                 theme.accent_warning().to_egui(),
+            ),
+            TokenChip::new(
+                "accent-warning-raised",
+                "callout icon",
+                theme.accent_warning_raised().to_egui(),
             ),
             TokenChip::without_color("measure-md", "caption / callout width"),
         ],
