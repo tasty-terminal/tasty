@@ -57,6 +57,8 @@ pub(crate) fn build() -> anyhow::Result<(EventLoop<AppEvent>, EventLoopProxy<App
     #[cfg(target_os = "linux")]
     drop(x_connection);
     let proxy = event_loop.create_proxy();
+    #[cfg(target_os = "macos")]
+    super::hub_link::macos::register(proxy.clone());
     #[cfg(windows)]
     if ACTIVATE_PROXY.set(proxy.clone()).is_err() {
         tracing::warn!("event loop proxy for the activate message was already set");

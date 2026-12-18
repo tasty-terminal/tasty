@@ -40,7 +40,7 @@ impl<'a> SearchHighlights<'a> {
             inactive_bg: theme.search_match_bg.to_gpu_rgba(),
             active_bg: theme.search_match_active_bg.to_gpu_rgba(),
             active_fg: if focused {
-                theme.search_match_active_fg.to_gpu_rgba()
+                theme.active_match_ink().to_gpu_rgba()
             } else {
                 theme.search_match_active_unfocused_fg().to_gpu_rgba()
             },

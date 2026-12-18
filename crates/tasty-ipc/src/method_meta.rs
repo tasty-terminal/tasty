@@ -818,6 +818,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("plugin.audit_summary", local_only(Read)),
         ("plugin.audit_follow", local_only(Read)),
         ("plugin.audit_clear", local_only(Idempotent)),
+        ("system.hub_review", local_only(Mutate).kept_by_app_layer()),
         ("window.create", local_only(Mutate).kept_by_app_layer()),
         ("window.close", local_only(Idempotent)),
         ("window.list", local_only(Read)),

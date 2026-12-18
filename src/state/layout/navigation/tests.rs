@@ -540,3 +540,88 @@ fn removed_category_presentation_is_reclaimed() {
     assert!(!state.navigation.collapsed_categories.contains(&2));
     assert!(!state.tab_bar_scroll.contains_key(&u32::MAX));
 }
+
+#[test]
+fn closing_multiple_split_leaves_prefers_the_next_survivor_then_previous() {
+    for (selected, removed, expected) in [
+        (1001, vec![1001, 1002], 1003),
+        (1003, vec![1002, 1003], 1001),
+        (1002, vec![1000, 1003], 1002),
+    ] {
+        let mut tree = Tree::new(
+            vec![1],
+            vec![split(1000, 1001), split(1001, 1002), split(1002, 1003)],
+        );
+        let mut nav = NavigationState::default();
+        let tab = &tree.core().find_pane_by_id(10).unwrap().tabs[0];
+        nav.select_surface(&tree.core().workspaces(), tab, selected);
+        tree.apply(
+            removed
+                .into_iter()
+                .map(|id| E::SurfaceClosed { id })
+                .collect(),
+        );
+        let tab = &tree.core().find_pane_by_id(10).unwrap().tabs[0];
+        assert_eq!(nav.surface_id(tab), Some(expected));
+        nav.reconcile(&tree.core().workspaces());
+        assert_eq!(nav.surface_id(tab), Some(expected));
+    }
+}
+
+#[test]
+fn closing_a_container_enters_the_first_descendant_even_with_history() {
+    for level in 0..3 {
+        let mut tree = Tree::new(
+            vec![1, 2, 3],
+            vec![
+                E::PaneSplit {
+                    target: 30,
+                    pane: 31,
+                    split: SplitSpec {
+                        direction: SplitDirection::Horizontal,
+                        ratio: Ratio::from_f32(0.5),
+                        placement: Placement::After,
+                    },
+                },
+                tab(310, 31, 0, 3100),
+                tab(311, 31, 1, 3110),
+                split(3100, 3101),
+                tab(301, 30, 1, 3010),
+                split(3000, 3001),
+                split(3010, 3011),
+            ],
+        );
+        let mut nav = NavigationState::default();
+        let core = tree.core();
+        nav.reconcile(&core.workspaces());
+        let ws = core.workspace_at(2).unwrap();
+        let pane = core.find_pane_by_id(30).unwrap();
+        let next = core.find_pane_by_id(31).unwrap();
+        nav.select_pane(&core.workspaces(), ws, if level == 0 { 31 } else { 30 });
+        nav.select_tab(&core.workspaces(), pane, if level == 2 { 300 } else { 301 });
+        nav.select_tab(&core.workspaces(), next, 311);
+        for (tab, id) in [
+            (&pane.tabs[0], 3001),
+            (&pane.tabs[1], 3011),
+            (&next.tabs[0], 3101),
+        ] {
+            nav.select_surface(&core.workspaces(), tab, id);
+        }
+        nav.select_workspace(&core.workspaces(), if level == 0 { 2 } else { 3 });
+        tree.apply(vec![match level {
+            0 => E::WorkspaceClosed { id: 2 },
+            1 => E::PaneClosed { id: 30 },
+            _ => E::TabClosed { id: 300 },
+        }]);
+        let core = tree.core();
+        nav.reconcile(&core.workspaces());
+        assert_eq!(nav.workspace_id(&core.workspaces()), Some(3));
+        let ws = core.workspaces().iter().find(|ws| ws.id == 3).unwrap();
+        let pane = core.find_pane_by_id(nav.pane_id(ws).unwrap()).unwrap();
+        assert_eq!(nav.tab_index(pane), 0);
+        assert_eq!(
+            nav.surface_id(&pane.tabs[0]),
+            Some([3000, 3100, 3010][level])
+        );
+    }
+}

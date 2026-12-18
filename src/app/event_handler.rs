@@ -153,6 +153,12 @@ impl ApplicationHandler<AppEvent> for App {
             }
             AppEvent::SessionOutputReady => self.deliver_terminal_wakes(),
             AppEvent::IpcReady => {
+                #[cfg(target_os = "macos")]
+                if crate::boot::hub_link::pending()
+                    && let Some(view) = self.notice_window_mut()
+                {
+                    view.mark_dirty();
+                }
                 // IPC 연속 이벤트가 타이머·입력·렌더 처리를 막지 않도록 회차 간격을 지킨다.
                 if self
                     .ipc_pacer
@@ -2398,8 +2404,8 @@ impl App {
 
         let mut active: Vec<(u32, std::time::Instant)> = Vec::new();
         let mut popup_next: Option<std::time::Instant> = None;
-        for w in self.view.views.values() {
-            let Some(main) = w.as_main() else {
+        for w in self.view.views.values_mut() {
+            let Some(main) = w.as_main_mut() else {
                 continue;
             };
             active.extend(
@@ -2411,13 +2417,16 @@ impl App {
             for p in main
                 .state
                 .popups
-                .instances_of(crate::adapters::ui::popup::child_graph::ID)
+                .entries_of_mut(crate::adapters::ui::popup::child_graph::ID)
             {
-                if p.is_showing_body()
-                    && let crate::adapters::ui::popup::PopupPayload::ChildGraph(v) = &p.payload
-                {
-                    let at = v.visible_until.unwrap_or(now);
-                    popup_next = Some(popup_next.map_or(at, |other| other.min(at)));
+                let showing = p.is_showing_body();
+                if let crate::adapters::ui::popup::PopupPayload::ChildGraph(v) = &mut p.payload {
+                    if showing {
+                        let at = v.visible_until.unwrap_or(now);
+                        popup_next = Some(popup_next.map_or(at, |other| other.min(at)));
+                    } else {
+                        v.hide();
+                    }
                 }
             }
             active.extend(main.state.workflow_graph_views.pending_poll_deadlines(now));

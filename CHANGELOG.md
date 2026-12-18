@@ -27,6 +27,8 @@
 ### Added
 
 - 설정의 Appearance › Theme과 첫 실행 마법사의 외관 단계에서 [Tasty Hub](https://hub.tasty.zilhak.org)의 테마를 찾아 설치·업데이트·제거한다. 버튼을 누르기 전에는 접속하지 않는다. 받은 테마의 출처와 버전은 `themes/hub-installed.json`에 적는다. 자세한 동작은 [테마 문서](docs/features/themes/index.md#tasty-hub에서-받기)에 있다.
+- 브라우저에서 [Tasty Hub 설치 링크](docs/installation.md#tasty-hub-설치-링크)를 열면 Tasty에서 테마·언어팩·스크립트의 지정 버전을 확인하고 설치할 수 있다. 기존 파일을 바꾸려면 덮어쓰기를 선택한다.
+- 설정의 Appearance › Theme과 첫 실행 마법사의 외관 단계에서 [Tasty Hub](https://hub.tasty.zilhak.org)의 테마를 찾아 설치·업데이트·제거한다. 버튼을 누르기 전에는 접속하지 않는다. `config.toml`의 `[hub] address`를 비우면 이 영역을 숨긴다. 받은 테마의 출처와 버전은 `themes/hub-installed.json`에 적는다. 자세한 동작은 [테마 문서](docs/features/themes/index.md#tasty-hub에서-받기)에 있다.
 
 ### Fixed
 
@@ -41,6 +43,10 @@
 - 플러그인 제거를 승인한 뒤 프로세스를 종료하는 동안 설치 파일이 바뀌면 삭제를 중단하고 승인 기록을 보존한다.
 - 헤드리스 서버에 IPC로 플러그인 설치·업데이트·제거를 요청하면 승인에 필요한 헤드리스 CLI 명령을 오류 메시지에 표시한다.
 - 실행 직전 승인 기록이나 서명 검증에서 거절된 플러그인을 반복해서 재시작하던 문제를 고쳤다. 파일 변경 등 거절 사유를 플러그인 창의 **확인 필요** 탭과 `tasty plugin list`에서 확인할 수 있다.
+
+### Fixed
+
+- 첫 실행 설정에서 셸 초기화 파일이나 Windows 사용자 Path에 경로를 추가한 뒤 완료 화면에 ‘미설정’으로 표시되던 문제를 고쳤다.
 
 ## [0.16.2] - 2026-12-16
 

@@ -45,6 +45,9 @@ fn read_user_defined() -> UserColors {
 }
 
 fn merge(theme: &mut Theme, kind: &str, manifest: &PartialSurfaceTheme, user: &UserColors) {
+    if theme.apply_manifest_fields(kind, manifest) {
+        return;
+    }
     let mut colors = tasty_type_appearance::theme::SurfaceTheme::default();
     colors.apply_partial(manifest);
     if let Some(fields) = user.file.get(kind) {

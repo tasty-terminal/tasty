@@ -136,7 +136,7 @@ kind 대기 placeholder 로 두었다가 다시 켜면 채운다.
 ## 비-목표
 
 - 플러그인 *제작*(SDK·매니페스트·호스트 호출 계약·서명) — dev-guide.
-- 마켓플레이스(registry/install-by-id) — 현재 미도입(보류, [플러그인 원칙](../../principles/plugins.md#배포)).
+- [Tasty Hub 설치 링크](../../installation.md#tasty-hub-설치-링크)는 테마·언어팩·스크립트를 지원한다. 플러그인은 [인증 산출물](../../principles/plugins.md#배포)이 준비될 때까지 링크로 설치할 수 없다.
 
 ## Acceptance Criteria
 

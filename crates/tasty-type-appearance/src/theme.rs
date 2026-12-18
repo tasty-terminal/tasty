@@ -471,10 +471,27 @@ pub const SIZING: ThemeSizing = ThemeSizing {
 //  ThemeColors / PartialColors — 직렬화 표현
 // ============================================================================
 
+/// 설정 파일과 수신한 색에서 명시된 키를 보존한다.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FieldSources {
+    names: std::collections::BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) manifest: std::collections::BTreeSet<String>,
+}
+
+impl FieldSources {
+    pub fn contains(&self, key: &str) -> bool {
+        self.names.contains(key)
+    }
+}
+
 /// 저장 가능한 전체 색상 집합. 파생 오버레이 색은 Theme에 따로 둔다.
 /// GPU 변환에는 to_gpu_rgba/to_gpu_rgb를 사용하고 종류별 색상은 surface_themes에 담는다.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ThemeColors {
+    /// 키를 보낸 이전 호스트는 출처 표가 없으므로 받은 값 그대로 쓴다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub explicit_fields: Option<Box<FieldSources>>,
     // ── Surfaces (low → high elevation) ──
     pub crust: HexColor,
     pub mantle: HexColor,
@@ -517,8 +534,8 @@ pub struct ThemeColors {
     pub search_match_active_bg: HexColor,
     /// 현재(active) 검색 매치 안 셀의 글리프 색. 그 칸에서만 SGR 글자색을 덮어쓴다.
     /// 값이 없는 직렬화(이전 host)는 Theme 을 만들 때 도출한다.
-    #[serde(default = "crate::search_ink::unset_search_match_active_fg")]
-    pub search_match_active_fg: HexColor,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search_match_active_fg: Option<HexColor>,
 
     // ── ANSI 16 ──
     pub ansi_black: HexColor,
@@ -663,149 +680,109 @@ impl PartialColors {
 }
 
 impl ThemeColors {
+    /// 첫 사용자 테마에 기본 팔레트를 제공하되 파일에 없는 필드까지 명시값으로 만들지 않는다.
+    pub fn as_seed(mut self) -> Self {
+        self.explicit_fields = Some(Default::default());
+        self.search_match_active_fg = None;
+        self
+    }
+
+    fn fill_surface_inks(&mut self, light: bool) {
+        let Some(keys) = &self.explicit_fields else {
+            return;
+        };
+        for kind in ["terminal", "markdown"] {
+            let colors = self.surface_themes.entry(kind.to_owned()).or_default();
+            let missing = |field: &str| {
+                let key = format!("surfaces.{kind}.{field}");
+                !keys.names.contains(&key) && !keys.manifest.contains(&key)
+            };
+            if missing("focused_fg") {
+                colors.focused_fg = self.text;
+            }
+            if missing("unfocused_fg") {
+                colors.unfocused_fg = if light { self.subtext1 } else { self.subtext0 };
+            }
+        }
+    }
+
     /// `Some(v)` 인 필드만 자기 자신에 덮어쓴다. (None 은 보존)
     #[allow(clippy::cognitive_complexity)] // complexity-exempt: 평면 per-필드 Option 병합 — 색 필드 수만큼 동일 if-let 반복, 중첩 없음(clippy 과대계상)
     pub fn apply_partial(&mut self, p: &PartialColors) {
-        if let Some(v) = p.crust {
-            self.crust = v;
+        macro_rules! merge {
+            ($($key:ident),*) => {
+                $(if let Some(value) = p.$key {
+                    self.$key = value;
+                    if let Some(keys)=&mut self.explicit_fields {
+                        keys.names.insert(stringify!($key).to_owned());
+                    }
+                })*
+            };
         }
-        if let Some(v) = p.mantle {
-            self.mantle = v;
+        merge!(
+            crust,
+            mantle,
+            base,
+            surface0,
+            surface1,
+            surface2,
+            overlay0,
+            overlay1,
+            overlay2,
+            text,
+            subtext1,
+            subtext0,
+            placeholder,
+            blue,
+            green,
+            red,
+            yellow,
+            peach,
+            mauve,
+            teal,
+            sky,
+            lavender,
+            flamingo,
+            pink,
+            maroon,
+            rosewater,
+            selection_bg,
+            vi_cursor_bg,
+            search_match_bg,
+            search_match_active_bg,
+            ansi_black,
+            ansi_red,
+            ansi_green,
+            ansi_yellow,
+            ansi_blue,
+            ansi_magenta,
+            ansi_cyan,
+            ansi_white,
+            ansi_bright_black,
+            ansi_bright_red,
+            ansi_bright_green,
+            ansi_bright_yellow,
+            ansi_bright_blue,
+            ansi_bright_magenta,
+            ansi_bright_cyan,
+            ansi_bright_white
+        );
+        if p.search_match_active_fg.is_some() {
+            self.search_match_active_fg = p.search_match_active_fg;
         }
-        if let Some(v) = p.base {
-            self.base = v;
-        }
-        if let Some(v) = p.surface0 {
-            self.surface0 = v;
-        }
-        if let Some(v) = p.surface1 {
-            self.surface1 = v;
-        }
-        if let Some(v) = p.surface2 {
-            self.surface2 = v;
-        }
-        if let Some(v) = p.overlay0 {
-            self.overlay0 = v;
-        }
-        if let Some(v) = p.overlay1 {
-            self.overlay1 = v;
-        }
-        if let Some(v) = p.overlay2 {
-            self.overlay2 = v;
-        }
-        if let Some(v) = p.text {
-            self.text = v;
-        }
-        if let Some(v) = p.subtext1 {
-            self.subtext1 = v;
-        }
-        if let Some(v) = p.subtext0 {
-            self.subtext0 = v;
-        }
-        if let Some(v) = p.placeholder {
-            self.placeholder = v;
-        }
-        if let Some(v) = p.blue {
-            self.blue = v;
-        }
-        if let Some(v) = p.green {
-            self.green = v;
-        }
-        if let Some(v) = p.red {
-            self.red = v;
-        }
-        if let Some(v) = p.yellow {
-            self.yellow = v;
-        }
-        if let Some(v) = p.peach {
-            self.peach = v;
-        }
-        if let Some(v) = p.mauve {
-            self.mauve = v;
-        }
-        if let Some(v) = p.teal {
-            self.teal = v;
-        }
-        if let Some(v) = p.sky {
-            self.sky = v;
-        }
-        if let Some(v) = p.lavender {
-            self.lavender = v;
-        }
-        if let Some(v) = p.flamingo {
-            self.flamingo = v;
-        }
-        if let Some(v) = p.pink {
-            self.pink = v;
-        }
-        if let Some(v) = p.maroon {
-            self.maroon = v;
-        }
-        if let Some(v) = p.rosewater {
-            self.rosewater = v;
-        }
-        if let Some(v) = p.selection_bg {
-            self.selection_bg = v;
-        }
-        if let Some(v) = p.vi_cursor_bg {
-            self.vi_cursor_bg = v;
-        }
-        if let Some(v) = p.search_match_bg {
-            self.search_match_bg = v;
-        }
-        if let Some(v) = p.search_match_active_bg {
-            self.search_match_active_bg = v;
-        }
-        if let Some(v) = p.search_match_active_fg {
-            self.search_match_active_fg = v;
-        }
-        if let Some(v) = p.ansi_black {
-            self.ansi_black = v;
-        }
-        if let Some(v) = p.ansi_red {
-            self.ansi_red = v;
-        }
-        if let Some(v) = p.ansi_green {
-            self.ansi_green = v;
-        }
-        if let Some(v) = p.ansi_yellow {
-            self.ansi_yellow = v;
-        }
-        if let Some(v) = p.ansi_blue {
-            self.ansi_blue = v;
-        }
-        if let Some(v) = p.ansi_magenta {
-            self.ansi_magenta = v;
-        }
-        if let Some(v) = p.ansi_cyan {
-            self.ansi_cyan = v;
-        }
-        if let Some(v) = p.ansi_white {
-            self.ansi_white = v;
-        }
-        if let Some(v) = p.ansi_bright_black {
-            self.ansi_bright_black = v;
-        }
-        if let Some(v) = p.ansi_bright_red {
-            self.ansi_bright_red = v;
-        }
-        if let Some(v) = p.ansi_bright_green {
-            self.ansi_bright_green = v;
-        }
-        if let Some(v) = p.ansi_bright_yellow {
-            self.ansi_bright_yellow = v;
-        }
-        if let Some(v) = p.ansi_bright_blue {
-            self.ansi_bright_blue = v;
-        }
-        if let Some(v) = p.ansi_bright_magenta {
-            self.ansi_bright_magenta = v;
-        }
-        if let Some(v) = p.ansi_bright_cyan {
-            self.ansi_bright_cyan = v;
-        }
-        if let Some(v) = p.ansi_bright_white {
-            self.ansi_bright_white = v;
+        if let Some(keys) = &mut self.explicit_fields {
+            for (kind, fields) in &p.surface_themes {
+                for (name, value) in [
+                    ("focused_bg", fields.focused_bg),
+                    ("unfocused_bg", fields.unfocused_bg),
+                    ("focused_fg", fields.focused_fg),
+                    ("unfocused_fg", fields.unfocused_fg),
+                ] {
+                    if value.is_some() {
+                        keys.names.insert(format!("surfaces.{kind}.{name}"));
+                    }
+                }
+            }
         }
         // surface_themes: entry 단위 merge. base 에 없는 id 면 default 위에 partial 적용.
         for (id, partial_st) in &p.surface_themes {
@@ -824,6 +801,8 @@ impl ThemeColors {
 /// 그리기에 필요한 색·치수·배율·모션 설정. 종류별 색은 surface로 조회한다.
 #[derive(Debug, Clone)]
 pub struct Theme {
+    pub(crate) explicit_fields: Option<Box<FieldSources>>,
+    pub(crate) search_ink_set: bool,
     // ── ThemeColors 와 동일 필드 (펼친 형태) ──
     pub crust: HexColor,
     pub mantle: HexColor,
@@ -1079,7 +1058,8 @@ impl Theme {
 
     /// 색상과 밝기 모드에 UI 배율을 적용한다. 배율 적용 치수는 반올림한다.
     /// 제외 필드는 각 필드 설명과 zoom_exempt_fields_guard의 EXEMPT 목록을 따른다.
-    pub fn with_colors_and_zoom(c: ThemeColors, is_light: bool, ui_zoom: f32) -> Self {
+    pub fn with_colors_and_zoom(mut c: ThemeColors, is_light: bool, ui_zoom: f32) -> Self {
+        c.fill_surface_inks(is_light);
         let (hover_overlay, active_overlay, separator) = derive_overlays(is_light);
         let zoomed = |px: LogicalPx| LogicalPx((px.value() * ui_zoom).round());
         let mut theme = Self {
@@ -1114,6 +1094,8 @@ impl Theme {
             search_match_bg: c.search_match_bg,
             search_match_active_bg: c.search_match_active_bg,
             search_match_active_fg: c.resolved_search_match_active_fg(),
+            search_ink_set: c.search_match_active_fg.is_some(),
+            explicit_fields: c.explicit_fields,
             ansi_black: c.ansi_black,
             ansi_red: c.ansi_red,
             ansi_green: c.ansi_green,
@@ -1229,9 +1211,45 @@ impl Theme {
         theme
     }
 
+    /// 사용자 파일 및 이전 테마에서 이어진 값은 유지하고 이전 manifest만 교체한다.
+    pub fn apply_manifest_fields(&mut self, kind: &str, fields: &PartialSurfaceTheme) -> bool {
+        let Some(keys) = &mut self.explicit_fields else {
+            return false;
+        };
+        let mut next = SurfaceTheme::default();
+        if matches!(kind, "terminal" | "markdown") {
+            next.focused_fg = self.text;
+            next.unfocused_fg = if self.is_light {
+                self.subtext1
+            } else {
+                self.subtext0
+            };
+        }
+        let old = self.surface_themes.get(kind).unwrap_or(&FALLBACK_SURFACE);
+        macro_rules! replace {
+            ($($field:ident),*) => {$(
+                let key=format!("surfaces.{kind}.{}",stringify!($field));
+                keys.manifest.remove(&key);
+                if keys.contains(&key) {
+                    next.$field=old.$field;
+                } else if let Some(value)=fields.$field {
+                    next.$field=value;
+                    keys.manifest.insert(key);
+                }
+            )*};
+        }
+        replace!(focused_fg, unfocused_fg, focused_bg, unfocused_bg);
+        self.surface_themes.insert(kind.to_owned(), next);
+        true
+    }
+
     /// 서피스 종류의 색을 조회한다. 등록되지 않은 ID는 FALLBACK_SURFACE를 사용한다.
     pub fn surface(&self, id: &str) -> &SurfaceTheme {
-        self.surface_themes.get(id).unwrap_or(&FALLBACK_SURFACE)
+        self.ink_fit
+            .surfaces
+            .get(id)
+            .or_else(|| self.surface_themes.get(id))
+            .unwrap_or(&FALLBACK_SURFACE)
     }
 
     /// 현재 색상 스냅샷을 `ThemeColors` 로 추출.
@@ -1267,7 +1285,8 @@ impl Theme {
             vi_cursor_bg: self.vi_cursor_bg,
             search_match_bg: self.search_match_bg,
             search_match_active_bg: self.search_match_active_bg,
-            search_match_active_fg: self.search_match_active_fg,
+            explicit_fields: self.explicit_fields.clone(),
+            search_match_active_fg: self.search_ink_set.then_some(self.search_match_active_fg),
             ansi_black: self.ansi_black,
             ansi_red: self.ansi_red,
             ansi_green: self.ansi_green,
@@ -1302,6 +1321,11 @@ impl Theme {
         self.hover_overlay = h;
         self.active_overlay = a;
         self.separator = s;
+        if self.explicit_fields.is_some() {
+            let mut colors = self.to_colors();
+            colors.fill_surface_inks(is_light);
+            self.surface_themes = colors.surface_themes;
+        }
         self.refit_inks();
     }
 
@@ -1338,7 +1362,8 @@ impl Theme {
             vi_cursor_bg: self.vi_cursor_bg,
             search_match_bg: self.search_match_bg,
             search_match_active_bg: self.search_match_active_bg,
-            search_match_active_fg: self.search_match_active_fg,
+            explicit_fields: self.explicit_fields.clone(),
+            search_match_active_fg: self.search_ink_set.then_some(self.search_match_active_fg),
             ansi_black: self.ansi_black,
             ansi_red: self.ansi_red,
             ansi_green: self.ansi_green,
@@ -1892,14 +1917,14 @@ impl Theme {
 // ============================================================================
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     // 색상 병합·변환 자체를 검사하므로 합성 색상 사용을 허용한다.
     #![allow(clippy::disallowed_methods)]
 
     use super::*;
 
     /// 모든 필드에 같은 색을 넣어 팔레트와 독립적으로 병합·변환을 검사한다.
-    fn dummy_colors() -> ThemeColors {
+    pub(crate) fn dummy_colors() -> ThemeColors {
         let c = HexColor::from_rgb(0x12, 0x34, 0x56);
         ThemeColors {
             crust: c,
@@ -1932,7 +1957,8 @@ mod tests {
             vi_cursor_bg: c,
             search_match_bg: c,
             search_match_active_bg: c,
-            search_match_active_fg: c,
+            explicit_fields: None,
+            search_match_active_fg: Some(c),
             ansi_black: c,
             ansi_red: c,
             ansi_green: c,

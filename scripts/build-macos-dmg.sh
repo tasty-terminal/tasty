@@ -142,6 +142,11 @@ cat > "$APP_DIR/Contents/Info.plist" << PLIST
     <string>$VERSION</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
+    <key>CFBundleURLTypes</key>
+    <array><dict>
+        <key>CFBundleURLName</key><string>$BUNDLE_ID.install</string>
+        <key>CFBundleURLSchemes</key><array><string>tasty</string></array>
+    </dict></array>
     <key>CFBundleExecutable</key>
     <string>tasty</string>
     <key>CFBundleIconFile</key>

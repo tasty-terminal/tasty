@@ -1041,3 +1041,17 @@ fn the_palette_bar_toggles_call_the_shared_state_change() {
         );
     }
 }
+
+#[test]
+fn child_graph_does_not_use_the_terminal_behind_a_pending_draft() {
+    let (mut state, session) = two_tabs();
+    let read = session.read();
+    let active = state.command_target(&read);
+    MainView::toggle_child_graph_popup(&mut state, &read, &active);
+    assert_eq!(state.take_pending_intents().len(), 1);
+    let _draft = select_pending_draft(&mut state, &read);
+    let draft = state.command_target(&read);
+    assert!(draft.surface_id().is_none());
+    MainView::toggle_child_graph_popup(&mut state, &read, &draft);
+    assert!(state.take_pending_intents().is_empty());
+}

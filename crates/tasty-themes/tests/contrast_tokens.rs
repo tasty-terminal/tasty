@@ -124,7 +124,7 @@ fn mocha_file_and_fallback_agree_on_the_active_match_ink() {
     let (partial, _) = file.to_partial();
     assert_eq!(
         partial.search_match_active_fg,
-        Some(tasty_themes::mocha_fallback_colors().search_match_active_fg)
+        tasty_themes::mocha_fallback_colors().search_match_active_fg
     );
 }
 

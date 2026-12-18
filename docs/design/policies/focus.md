@@ -207,8 +207,8 @@ telemetry.record와 record_batch는 workspace_id를 생략하면 활성 workspac
 세션 트리 노드의 선택 칸이 workspace ID(트리 뿌리), workspace별 pane ID, pane별 tab ID, tab별 surface ID를 든다. 쓰기는 `MainViewState.navigation`의 연산이 한다. 기존 응답의 index는 현재 구조에서 계산한다.
 
 - 살아 있는 선택 ID는 앞쪽 항목 삭제나 재정렬로 바뀌지 않는다.
-- 선택한 workspace/tab이 사라지면 이전 순서의 다음 생존 ID, 없으면 직전 생존 ID를 고른다. 여러 항목이 함께 삭제된 snapshot에도 같은 규칙을 쓴다.
-- pane/surface 선택이 삭제되면 첫 생존 대상을 고른다. 구조 replace가 대상 B를 A로 대체했다면 그 결과의 ID 대응으로 B의 선택을 A에 연결한다.
+- 선택한 workspace·pane·탭·surface가 현재 부모에서 사라지면 이전 순서의 다음 생존 ID, 없으면 직전 생존 ID를 고른다. 여러 항목이 함께 삭제된 snapshot에도 같은 규칙을 쓴다.
+- 이동은 원래 부모에서 삭제처럼 처리하고, 같은 부모 안의 재정렬은 살아 있는 선택을 유지한다. 분할은 첫 갈래부터 깊이 우선으로 센다. 연쇄 삭제 때는 가장 높은 사라진 계층의 형제를 택한 뒤 그 안의 첫 pane·첫 탭·첫 surface로 내려간다. 이때 대체 항목의 과거 선택은 복원하지 않는다. 구조 replace가 대상 B를 A로 대체했다면 그 결과의 ID 대응으로 B의 선택을 A에 연결한다.
 - 이 보정은 origin과 무관하다. 사용자 생성 결과를 새로 선택하는 continuation과 삭제 보정은 별개다.
 - category 복귀 기록은 workspace ID다. 조회할 때 현재 소속을 검사하고 없으면 카테고리의 첫 workspace를 고른다.
 - 삭제된 pane의 탭바 offset, category 표시 자료, split hint는 결과 적용 시 회수한다.

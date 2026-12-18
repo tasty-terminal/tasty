@@ -489,3 +489,31 @@ fn layout_tab_label(
         galley
     }
 }
+
+#[cfg(test)]
+mod raised_ink_tests {
+    use super::*;
+
+    #[test]
+    fn inactive_title_follows_the_raised_strip() {
+        let theme = tasty_type_appearance::theme::Theme::with_colors(
+            tasty_themes::mocha_fallback_colors(),
+            true,
+        );
+        assert_ne!(theme.tab_fg(), theme.tab_fg_raised());
+        egui::__run_test_ui(|ui| {
+            let bg = theme.tab_bg_raised();
+            let (fill, ink) = tab_fill_and_ink(
+                ui,
+                &theme,
+                egui::Id::new("inactive"),
+                bg,
+                false,
+                false,
+                None,
+            );
+            assert_eq!(fill, bg);
+            assert_eq!(ink, theme.tab_fg_raised());
+        });
+    }
+}

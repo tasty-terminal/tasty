@@ -2,7 +2,7 @@
 //! choices are a local View's selection or the defaults of a headless command context. Selection
 //! operations write node cells only; reconciling never changes structure or the tree index.
 //!
-//! A parent node holds which child it shows (see `tasty_model::IdCell` and friends). Nodes that
+//! A parent node holds which child it shows (see `tasty_model::SelectionCell` and friends). Nodes that
 //! share a domain id share one choice, as the former id-keyed maps did: a single choice is written
 //! to every node with that id, and operations that read and write many entries run the former map
 //! algorithm on a [`SelectionScratch`] loaded from the tree and store it back to every node.
@@ -78,9 +78,13 @@ impl NavigationState {
             .workspace_selection()
             .write_selection(scratch.workspace);
         for workspace in nodes.workspaces {
-            workspace
-                .pane_selection()
-                .write_selection(scratch.panes.get(&workspace.id).copied());
+            workspace.pane_selection().write_selection(
+                scratch
+                    .panes
+                    .get(&workspace.id)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
         }
         for pane in nodes.panes {
             pane.tab_selection().write_selection(
@@ -93,7 +97,7 @@ impl NavigationState {
         }
         for tab in nodes.tabs {
             tab.surface_selection()
-                .write_selection(scratch.surfaces.get(&tab.id).copied());
+                .write_selection(scratch.surfaces.get(&tab.id).cloned().unwrap_or_default());
         }
         for split in nodes.splits {
             split
@@ -145,7 +149,10 @@ impl NavigationState {
     }
 
     pub(crate) fn pane_id(&self, workspace: &Workspace) -> Option<u32> {
-        resolve_pane(workspace, workspace.pane_selection().get())
+        let cell = workspace.pane_selection();
+        cell.selected()
+            .filter(|id| workspace.pane_layout().find_pane(*id).is_some())
+            .or_else(|| cell.resolve(&workspace.pane_layout().all_pane_ids()))
     }
 
     pub(crate) fn tab_id(&self, pane: &Pane) -> Option<u32> {
@@ -157,7 +164,10 @@ impl NavigationState {
     }
 
     pub(crate) fn surface_id(&self, tab: &Tab) -> Option<SurfaceId> {
-        resolve_surface(tab, tab.surface_selection().get())
+        let cell = tab.surface_selection();
+        cell.selected()
+            .filter(|id| tab.contains_surface(*id))
+            .or_else(|| cell.resolve(&surface_ids(tab)))
     }
 
     #[cfg(any(feature = "gui", debug_assertions, test))]
@@ -186,7 +196,10 @@ impl NavigationState {
         let changed = self.pane_id(workspace) != Some(id);
         for node in workspaces.selection_nodes().workspaces {
             if node.id == workspace.id {
-                node.pane_selection().write_selection(Some(id));
+                node.pane_selection().write_selection(ChildSelection {
+                    selected: Some(id),
+                    previous_order: workspace.pane_layout().all_pane_ids(),
+                });
             }
         }
         self.note_selection_change(workspaces, changed)
@@ -222,7 +235,10 @@ impl NavigationState {
         let changed = self.surface_id(tab) != Some(id);
         for node in workspaces.selection_nodes().tabs {
             if node.id == tab.id {
-                node.surface_selection().write_selection(Some(id));
+                node.surface_selection().write_selection(ChildSelection {
+                    selected: Some(id),
+                    previous_order: surface_ids(tab),
+                });
             }
         }
         self.note_selection_change(workspaces, changed)
@@ -259,8 +275,8 @@ impl NavigationState {
         self.store(workspaces, scratch);
     }
 
-    /// Apply the current structural result. Surviving IDs are retained; missing
-    /// selections alone are replaced. New children are initialized without
+    /// Apply the current structural result. Surviving siblings retain their selection. Replaced
+    /// containers enter their first descendants. Initialize new children without
     /// selecting them in their already existing parent.
     pub(crate) fn reconcile(&mut self, workspaces: &WorkspaceRead<'_>) {
         let mut scratch = SelectionScratch::load(workspaces);
@@ -276,9 +292,9 @@ impl NavigationState {
 #[derive(Debug, Default)]
 pub(crate) struct SelectionScratch {
     workspace: ChildSelection,
-    panes: HashMap<WorkspaceId, u32>,
+    panes: HashMap<WorkspaceId, ChildSelection>,
     selected_tabs: HashMap<u32, ChildSelection>,
-    surfaces: HashMap<u32, SurfaceId>,
+    surfaces: HashMap<u32, ChildSelection>,
     split_hints: HashMap<NodeKey, bool>,
     /// A selection operation reported a change; the generation is renewed once on store.
     #[cfg(feature = "gui")]
@@ -296,8 +312,8 @@ impl SelectionScratch {
         let mut seen = HashMap::new();
         for workspace in nodes.workspaces {
             let value = workspace.pane_selection().get();
-            same_as_seen(&mut seen, ("workspace", workspace.id), value);
-            if let Some(value) = value {
+            same_as_seen(&mut seen, ("workspace", workspace.id), value.clone());
+            if !value.is_empty() {
                 scratch.panes.insert(workspace.id, value);
             }
         }
@@ -312,8 +328,8 @@ impl SelectionScratch {
         let mut seen = HashMap::new();
         for tab in nodes.tabs {
             let value = tab.surface_selection().get();
-            same_as_seen(&mut seen, tab.id, value);
-            if let Some(value) = value {
+            same_as_seen(&mut seen, tab.id, value.clone());
+            if !value.is_empty() {
                 scratch.surfaces.insert(tab.id, value);
             }
         }
@@ -382,12 +398,20 @@ impl SelectionScratch {
         }
     }
 
+    #[cfg(feature = "gui")]
     pub(crate) fn pane_id(&self, workspace: &Workspace) -> Option<u32> {
-        resolve_pane(workspace, self.panes.get(&workspace.id).copied())
+        self.panes
+            .get(&workspace.id)
+            .and_then(|choice| choice.resolve(&workspace.pane_layout().all_pane_ids()))
+            .or_else(|| workspace.pane_layout().all_pane_ids().first().copied())
     }
 
+    #[cfg(feature = "gui")]
     pub(crate) fn surface_id(&self, tab: &Tab) -> Option<SurfaceId> {
-        resolve_surface(tab, self.surfaces.get(&tab.id).copied())
+        self.surfaces
+            .get(&tab.id)
+            .and_then(|choice| choice.resolve(&surface_ids(tab)))
+            .or_else(|| surface_ids(tab).first().copied())
     }
 
     #[cfg(feature = "gui")]
@@ -427,7 +451,10 @@ impl SelectionScratch {
             return false;
         }
         let changed = self.pane_id(workspace) != Some(id);
-        self.panes.insert(workspace.id, id);
+        self.panes
+            .entry(workspace.id)
+            .or_default()
+            .select(id, workspace.pane_layout().all_pane_ids());
         self.note(changed)
     }
 
@@ -447,41 +474,63 @@ impl SelectionScratch {
             return false;
         }
         let changed = self.surface_id(tab) != Some(id);
-        self.surfaces.insert(tab.id, id);
+        self.surfaces
+            .entry(tab.id)
+            .or_default()
+            .select(id, surface_ids(tab));
         self.note(changed)
     }
 
-    // Mirror snapshots initialize only missing/deleted selections from the wire.
-    // Surviving local choices win; a pending user close may then choose its neighbour.
-    #[cfg(feature = "gui")]
-    pub(crate) fn initialize_pane(&mut self, workspace: &Workspace, pane: u32) {
-        if self
-            .panes
-            .get(&workspace.id)
-            .is_none_or(|id| workspace.pane_layout().find_pane(*id).is_none())
-        {
-            self.select_pane(workspace, pane);
-        }
-    }
-    #[cfg(feature = "gui")]
-    pub(crate) fn initialize_tab(&mut self, pane: &Pane, index: usize) {
-        let selection = self.selected_tabs.entry(pane.id).or_default();
-        if !selection
-            .selected
-            .is_some_and(|id| pane.tabs.iter().any(|tab| tab.id == id))
-            && let Some(tab) = pane.tabs.get(index)
-        {
-            selection.select(tab.id, tab_ids(pane));
-        }
-    }
+    // The wire supplies the initial selection. Later snapshots repair the local path
+    // bottom-up, so a replaced container can reset the entire path beneath it.
     #[cfg(feature = "gui")]
     pub(crate) fn initialize_surface(&mut self, tab: &Tab, surface: u32) {
-        if !self
-            .surfaces
-            .get(&tab.id)
-            .is_some_and(|id| tab.contains_surface(*id))
+        let choice = self.surfaces.entry(tab.id).or_default();
+        choice.selected.get_or_insert(surface);
+        choice.reconcile(surface_ids(tab));
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn initialize_tab(&mut self, pane: &Pane, index: usize) {
+        let choice = self.selected_tabs.entry(pane.id).or_default();
+        if choice.selected.is_none() {
+            choice.selected = pane.tabs.get(index).map(|tab| tab.id);
+        }
+        self.repair_tab(pane, false);
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn initialize_pane(&mut self, workspace: &Workspace, pane: u32) {
+        let choice = self.panes.entry(workspace.id).or_default();
+        // A saved, disconnected remote row has a synthetic pane 0. Attaching
+        // it for the first time must respect the server's initial selection.
+        if choice.selected.is_none() || choice.selected == Some(0) {
+            choice.selected = Some(pane);
+        }
+        if let Some(id) = self.repair_pane(workspace, false)
+            && let Some(target) = workspace.pane_layout().find_pane(id)
         {
-            self.select_surface(tab, surface);
+            self.repair_tab(target, true);
+        }
+    }
+
+    /// Return the pane whose descendants must be entered from the beginning.
+    fn repair_pane(&mut self, ws: &Workspace, first: bool) -> Option<u32> {
+        let choice = self.panes.entry(ws.id).or_default();
+        let replaced = repair(choice, ws.pane_layout().all_pane_ids(), first);
+        choice.selected.filter(|_| replaced)
+    }
+
+    fn repair_tab(&mut self, pane: &Pane, first: bool) {
+        let choice = self.selected_tabs.entry(pane.id).or_default();
+        if repair(choice, tab_ids(pane), first)
+            && let Some(tab) = pane.tabs.iter().find(|tab| Some(tab.id) == choice.selected)
+        {
+            repair(
+                self.surfaces.entry(tab.id).or_default(),
+                surface_ids(tab),
+                true,
+            );
         }
     }
     /// The default-focus hint of a split node being built.
@@ -492,8 +541,8 @@ impl SelectionScratch {
 
     fn remap_surface_selection(&mut self, removed: u32, replacement: u32) {
         for selected in self.surfaces.values_mut() {
-            if *selected == removed {
-                *selected = replacement;
+            if selected.selected == Some(removed) {
+                selected.selected = Some(replacement);
             }
         }
     }
@@ -506,42 +555,36 @@ impl SelectionScratch {
     }
     fn remap_pane_selection(&mut self, removed: u32, replacement: u32) {
         for selected in self.panes.values_mut() {
-            if *selected == removed {
-                *selected = replacement;
+            if selected.selected == Some(removed) {
+                selected.selected = Some(replacement);
             }
         }
     }
 
     fn reconcile(&mut self, workspaces: &WorkspaceRead<'_>) {
-        self.workspace.reconcile(workspace_ids(workspaces));
+        let replaced = repair(&mut self.workspace, workspace_ids(workspaces), false);
         self.panes
             .retain(|ws, _| workspaces.iter().any(|w| w.id == *ws));
         let mut pane_ids = Vec::new();
         let mut live_tabs = Vec::new();
         let mut split_nodes = Vec::new();
         for ws in workspaces {
-            if let Some(id) = self.pane_id(ws) {
-                self.panes.insert(ws.id, id);
-            }
+            let enter = self.repair_pane(ws, replaced && self.workspace.selected == Some(ws.id));
             for id in ws.pane_layout().all_pane_ids() {
                 let Some(pane) = ws.pane_layout().find_pane(id) else {
                     continue;
                 };
                 pane_ids.push(id);
-                self.selected_tabs
-                    .entry(id)
-                    .or_default()
-                    .reconcile(tab_ids(pane));
+                self.repair_tab(pane, enter == Some(id));
                 for tab in &pane.tabs {
                     live_tabs.push(tab.id);
                     if let Some(layout) = tab.layout_if_initialized() {
                         layout.split_node_ids(&mut split_nodes);
                     }
-                    if let Some(id) = self.surface_id(tab) {
-                        self.surfaces.insert(tab.id, id);
-                    } else {
-                        self.surfaces.remove(&tab.id);
-                    }
+                    self.surfaces
+                        .entry(tab.id)
+                        .or_default()
+                        .reconcile(surface_ids(tab));
                 }
             }
         }
@@ -568,10 +611,14 @@ where
     }
 }
 
-fn resolve_pane(workspace: &Workspace, selected: Option<u32>) -> Option<u32> {
-    selected
-        .filter(|id| workspace.pane_layout().find_pane(*id).is_some())
-        .or_else(|| workspace.pane_layout().first_pane().map(|pane| pane.id))
+/// Only a lost selection resets descendants. Initial selection and reorder keep history.
+fn repair(choice: &mut ChildSelection, order: Vec<u32>, first: bool) -> bool {
+    let lost = choice.selected.is_some_and(|id| !order.contains(&id));
+    if first {
+        choice.selected = order.first().copied();
+    }
+    choice.reconcile(order);
+    lost || first
 }
 
 fn resolve_tab(pane: &Pane, selection: &ChildSelection) -> Option<u32> {
@@ -585,10 +632,10 @@ fn tab_index(pane: &Pane, id: Option<u32>) -> usize {
         .unwrap_or(0)
 }
 
-fn resolve_surface(tab: &Tab, selected: Option<SurfaceId>) -> Option<SurfaceId> {
-    selected
-        .filter(|id| tab.contains_surface(*id))
-        .or_else(|| tab.layout_if_initialized()?.first_surface_id())
+fn surface_ids(tab: &Tab) -> Vec<SurfaceId> {
+    tab.layout_if_initialized()
+        .map(|layout| layout.all_surface_ids())
+        .unwrap_or_default()
 }
 
 fn workspace_ids(workspaces: &WorkspaceRead<'_>) -> Vec<u32> {

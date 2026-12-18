@@ -834,6 +834,7 @@ impl MainView {
         t: &CommandTarget,
     ) {
         let Some(sid) = t.surface_id() else {
+            tracing::warn!("cannot open child graph without a focused surface");
             return;
         };
         state.dispatch_intent(

@@ -882,12 +882,22 @@ fn emit_dim_accessor(set: &TokenSet, token: &Token, acc: &DimAccessor) -> String
 }
 
 /// 색 접근자 하나의 `impl Theme` 메서드 텍스트.
-fn emit_color_accessor(set: &TokenSet, token: &Token, acc: &ColorAccessor) -> String {
+fn emit_color_accessor(
+    set: &TokenSet,
+    token: &Token,
+    acc: &ColorAccessor,
+    ink: Option<&String>,
+) -> String {
     let fn_name = accessor_fn_name(&token.name);
     let body = match acc {
         ColorAccessor::SemanticExpr(expr) => format!("self.{expr}"),
         ColorAccessor::Chain(target_fn) => format!("self.{target_fn}()"),
     };
+    // 바탕에도 쓰는 강조색은 잉크로 등급을 받은 component에서만 보정한다.
+    let body = ink.map_or_else(
+        || body.clone(),
+        |field| format!("self.field_ink({field:?}, {body})"),
+    );
     let ret = if chain_reaches_premultiplied(set, token) {
         "PremulColor"
     } else {
@@ -902,7 +912,10 @@ fn emit_color_accessor(set: &TokenSet, token: &Token, acc: &ColorAccessor) -> St
 
 /// component 접근자는 Theme가 있는 type-appearance에 쓴다.
 /// design-tokens가 type-appearance에 런타임 의존성을 갖지 않도록 한다.
-pub(super) fn generate_component_accessors(set: &TokenSet) -> (String, Vec<String>) {
+pub(super) fn generate_component_accessors(
+    set: &TokenSet,
+    inks: &std::collections::BTreeMap<String, String>,
+) -> (String, Vec<String>) {
     let mut skips = Vec::new();
     let mut body = String::new();
 
@@ -941,7 +954,12 @@ pub(super) fn generate_component_accessors(set: &TokenSet) -> (String, Vec<Strin
                     continue;
                 }
                 match resolve_color_accessor(set, token) {
-                    Ok(acc) => body.push_str(&emit_color_accessor(set, token, &acc)),
+                    Ok(acc) => body.push_str(&emit_color_accessor(
+                        set,
+                        token,
+                        &acc,
+                        inks.get(&token.name),
+                    )),
                     Err(reason) => skips.push(reason),
                 }
             }
@@ -985,8 +1003,14 @@ pub(super) fn generate_component_accessors(set: &TokenSet) -> (String, Vec<Strin
 
 /// semantic 색 접근자 하나의 `impl Theme` 메서드 텍스트.
 fn emit_semantic_color_accessor(token: &Token, fn_name: &str, field: &str) -> String {
+    let read = match fn_name {
+        "text_primary" | "text_secondary" | "text_placeholder" => {
+            format!("self.field_ink({field:?}, self.{field})")
+        }
+        _ => format!("self.{field}"),
+    };
     format!(
-        "\n    /// `{}` → `{}`\n    #[inline]\n    pub fn {fn_name}(&self) -> HexColor {{\n        self.{field}\n    }}\n",
+        "\n    /// `{}` → `{}`\n    #[inline]\n    pub fn {fn_name}(&self) -> HexColor {{\n        {read}\n    }}\n",
         token.path(),
         token.value,
     )

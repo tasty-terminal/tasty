@@ -436,11 +436,10 @@ impl Screen {
             .copied()
             .unwrap_or("—");
         let font = preview.appearance.default_font;
-        let status = if self.cli.as_ref().is_some_and(|plan| plan.ready()) {
-            t("setup.summary_cli_ready")
-        } else {
-            t("setup.summary_cli_not_set")
-        };
+        let status = t(self
+            .cli
+            .as_ref()
+            .map_or("setup.summary_cli_not_set", |plan| plan.summary_key()));
         let (done, skipped) = self
             .bundle
             .as_ref()

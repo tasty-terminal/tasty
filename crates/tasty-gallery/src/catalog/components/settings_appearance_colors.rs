@@ -200,7 +200,7 @@ fn terminal_bases(th: &Theme) -> Vec<String> {
         c.vi_cursor_bg,
         c.search_match_bg,
         c.search_match_active_bg,
-        c.search_match_active_fg,
+        c.resolved_search_match_active_fg(),
     ]
     .map(|v| v.to_hex())
     .to_vec()

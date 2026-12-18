@@ -1220,6 +1220,21 @@ mod tests {
 
     /// 창 세션이 있으면 먼저 오래된 세션이 parked여도 창 세션을 고른다. 창이 없으면 parked, 임시 순이다.
     #[test]
+    fn child_graph_keeps_parked_windows_in_order_and_excludes_pending_engines() {
+        let mut reg = EngineRegistry::default();
+        let a = open_window(&mut reg, wid(1), test_engine(Some(1)).1);
+        let b = open_window(&mut reg, wid(2), test_engine(Some(2)).1);
+        reg.park(wid(1), test_engine(None).0);
+        let _pending = reg
+            .insert_pending(test_engine(Some(3)).1)
+            .unwrap_or_else(|_| panic!("pending engine"));
+        assert_eq!(
+            reg.graph_sessions().map(|s| s.id).collect::<Vec<_>>(),
+            vec![a, b]
+        );
+    }
+
+    #[test]
     fn window_first_session_prefers_a_window_over_an_older_parked_session() {
         let mut reg = EngineRegistry::default();
         assert!(reg.window_first_session_mut().is_none());

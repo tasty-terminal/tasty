@@ -37,8 +37,8 @@ pub struct Workspace {
     /// 이 워크스페이스가 속한 카테고리(사이드바 폴더) id. 기본값은 예약된
     /// `normal`([`NORMAL_CATEGORY_ID`]). layout.json 으로 영속(`SavedWorkspace.category`).
     pub category: WorkspaceCategoryId,
-    /// 이 workspace가 보이는 pane. 구조가 아닌 선택 칸이다([`crate::IdCell`]).
-    pane_selection: crate::IdCell,
+    /// 이 workspace가 보이는 pane. 구조가 아닌 선택 칸이다([`crate::SelectionCell`]).
+    pane_selection: crate::SelectionCell,
     /// 이 노드의 노드 키. 값을 만들 때 한 번 받고 값과 함께 옮겨진다. 저장·비교·wire에 싣지 않는다.
     key: crate::OwnedNodeKey,
 }
@@ -63,7 +63,7 @@ impl Workspace {
             mirror: false,
             remote_row: None,
             category: NORMAL_CATEGORY_ID,
-            pane_selection: crate::IdCell::default(),
+            pane_selection: crate::SelectionCell::default(),
             key: crate::OwnedNodeKey::allocate(),
         }
     }
@@ -79,7 +79,7 @@ impl Workspace {
     }
 
     /// The selected pane cell. Readers resolve it against this workspace's panes.
-    pub fn pane_selection(&self) -> &crate::IdCell {
+    pub fn pane_selection(&self) -> &crate::SelectionCell {
         &self.pane_selection
     }
 
@@ -122,7 +122,7 @@ impl Workspace {
             mirror: false,
             remote_row: None,
             category: NORMAL_CATEGORY_ID,
-            pane_selection: crate::IdCell::default(),
+            pane_selection: crate::SelectionCell::default(),
             key: crate::OwnedNodeKey::allocate(),
         }
     }
@@ -143,7 +143,7 @@ impl Workspace {
             mirror: false,
             remote_row: None,
             category: NORMAL_CATEGORY_ID,
-            pane_selection: crate::IdCell::default(),
+            pane_selection: crate::SelectionCell::default(),
             key: crate::OwnedNodeKey::allocate(),
         }
     }

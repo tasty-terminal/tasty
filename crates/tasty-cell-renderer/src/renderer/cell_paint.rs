@@ -56,11 +56,15 @@ pub(super) fn paint_cell(
         std::mem::swap(&mut bg, &mut fg);
         cursor_cell = true;
     }
+    let vi = overlays
+        .vi_cursor
+        .filter(|(pt, ..)| pt.col == col && pt.absolute_row == absolute_row);
     let selection = overlays
         .selection
         .filter(|(sel, ..)| tasty_selection::is_selected(col, absolute_row, sel));
     if let Some((_, sel_bg, _)) = selection
         && !block_cursor
+        && vi.is_none()
     {
         bg = composite_over(*sel_bg, bg);
         if let Some(ink) = overlays.selection_ink
@@ -70,10 +74,7 @@ pub(super) fn paint_cell(
             fg = ink;
         }
     }
-    if let Some((pt, cursor_bg, cursor_fg)) = overlays.vi_cursor
-        && pt.col == col
-        && pt.absolute_row == absolute_row
-    {
+    if let Some((_, cursor_bg, cursor_fg)) = vi {
         bg = composite_over(*cursor_bg, bg);
         fg = *cursor_fg;
         cursor_cell = true;

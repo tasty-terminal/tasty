@@ -293,6 +293,18 @@ fn glob_match(pattern: &str, text: &str) -> bool {
     true
 }
 
+/// Compare literal entries like process names. A glob retains its full pattern.
+pub fn mouse_capture_pattern(pattern: &str) -> String {
+    let pat = pattern.trim().to_ascii_lowercase();
+    if pat.contains('*') {
+        pat
+    } else if pat == ".exe" {
+        String::new()
+    } else {
+        tasty_utils::program_stem(&pat).to_owned()
+    }
+}
+
 /// `list` 에 `fg_name` 이 매칭되는지 판정하는 공용 헬퍼 — 마우스 캡처 블랙리스트와
 /// 배너 억제 블랙리스트가 동일한 매칭 규칙(소문자화·`.exe` 제거 후 substring 또는
 /// `*` glob)을 공유하므로 여기서 한 번만 구현한다. 빈 리스트면 항상 false.
@@ -301,9 +313,9 @@ fn matches_blacklist(list: &[String], fg_name: &str) -> bool {
         return false;
     }
     let lower = fg_name.to_ascii_lowercase();
-    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    let stem = tasty_utils::program_stem(&lower);
     list.iter().any(|pat| {
-        let pat = pat.trim().to_ascii_lowercase();
+        let pat = mouse_capture_pattern(pat);
         if pat.is_empty() {
             return false;
         }
@@ -871,6 +883,33 @@ mod tests {
         let g = settings_with_blacklist(&["HTOP"]);
         assert!(g.mouse_capture_disabled_for("htop"));
         assert!(g.mouse_capture_disabled_for("HTOP"));
+    }
+
+    #[test]
+    fn mouse_capture_literal_and_glob_suffixes() {
+        for (pat, name, expected) in [
+            (" OpenCode.EXE ", "opencode", true),
+            ("opencode.exe", "opencode.exe", true),
+            ("tool.exe", "tool.exe.exe", true),
+            ("tool.exe.exe", "tool.exe", false),
+            ("tool.exe.exe", "tool.exe.exe", true),
+            ("*.exe", "vim", false),
+            (".exe", "vim", false),
+            (".exe", ".exe", false),
+        ] {
+            let mut settings = settings_with_blacklist(&[pat]);
+            settings.mouse_capture_banner_blacklist = vec![pat.into()];
+            assert_eq!(
+                settings.mouse_capture_disabled_for(name),
+                expected,
+                "{pat} {name}"
+            );
+            assert_eq!(
+                settings.mouse_capture_banner_disabled_for(name),
+                expected,
+                "{pat} {name}"
+            );
+        }
     }
 
     #[test]

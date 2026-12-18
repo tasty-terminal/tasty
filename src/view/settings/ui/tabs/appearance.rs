@@ -953,7 +953,12 @@ fn color_groups() -> Vec<ColorGroupDef> {
                 color_row!(search_match_bg),
                 color_row!(search_match_active_bg),
                 // 활성 매치 글자색은 그 바탕색 바로 뒤에 두어 둘을 함께 보며 고르게 한다.
-                color_row!(search_match_active_fg),
+                ColorRowDef {
+                    name: "search_match_active_fg",
+                    base: |c| c.resolved_search_match_active_fg(),
+                    get: |p| p.search_match_active_fg,
+                    set: |p, v| p.search_match_active_fg = v,
+                },
             ],
         },
         ColorGroupDef {

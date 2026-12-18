@@ -30,6 +30,7 @@ const POPUP_SPECIMENS: &[(&str, &str)] = &[
     ("file_picker", "components/file_picker.rs"),
     ("port_scanner", "components/port_scanner.rs"),
     ("command_palette", "components/command_palette.rs"),
+    ("hub_install", "components/hub_install.rs"),
     ("child_graph", "components/workflow/child.rs"),
     ("workflow_list", "components/workflow/window.rs"),
     ("remote_tool", "components/remote.rs"),

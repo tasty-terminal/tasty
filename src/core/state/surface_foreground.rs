@@ -253,6 +253,17 @@ mod tests {
         let mut e_session = engine();
         let mut e = e_session.borrow_mut();
         e.runtime.settings.general.mouse_capture_blacklist = vec!["vim".to_string()];
+        e.runtime
+            .settings
+            .general
+            .mouse_capture_blacklist
+            .push("opencode.exe".into());
+        for name in ["opencode.exe", "opencode"] {
+            e.set_mirror_surface_foreground(42, Some(name.into()));
+            e.refresh_busy_surfaces();
+            assert_eq!(e.foreground_name(42), Some(name));
+            assert!(e.is_surface_mouse_capture_disabled(42));
+        }
         e.set_mirror_surface_foreground(42, Some("vim".into()));
         e.set_mirror_surface_foreground(43, Some("htop".into()));
         e.refresh_busy_surfaces();

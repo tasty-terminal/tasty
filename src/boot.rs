@@ -25,6 +25,8 @@ pub(crate) mod headless_stream;
 #[cfg(feature = "gui")]
 pub(crate) mod home_in_use;
 mod home_lock;
+#[cfg(feature = "gui")]
+pub(crate) mod hub_link;
 pub(crate) mod locale;
 pub(crate) mod locale_font;
 #[cfg(not(feature = "gui"))]
@@ -162,6 +164,10 @@ pub fn run() -> anyhow::Result<std::process::ExitCode> {
                 #[cfg(not(feature = "gui"))]
                 home_lock::HomeWriterLock::Acquired { lock } => Some(lock),
                 #[cfg(feature = "gui")]
+                home_lock::HomeWriterLock::Held(home) if hub_link::pending() => {
+                    return hub_link::forward(&home);
+                }
+                #[cfg(feature="gui")]
                 home_lock::HomeWriterLock::Held(home) if cfg!(debug_assertions) => {
                     return home_in_use::run(&home);
                 }

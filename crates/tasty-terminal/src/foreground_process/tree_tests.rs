@@ -22,7 +22,7 @@ fn picks_shallowest_non_shell_over_deep_helpers() {
         (302, 200, "rg.exe"),
     ]);
     let info = snap.resolve(100).expect("resolve");
-    assert_eq!(info.name, "node");
+    assert_eq!(info.name, "node.exe");
     assert_eq!(info.pid, 200);
 }
 
@@ -36,7 +36,7 @@ fn walks_through_nested_shell() {
         (300, 200, "node.exe"),
     ]);
     let info = snap.resolve(100).expect("resolve");
-    assert_eq!(info.name, "node");
+    assert_eq!(info.name, "node.exe");
     assert_eq!(info.pid, 300);
 }
 
@@ -45,7 +45,7 @@ fn walks_through_nested_shell() {
 fn falls_back_to_shell_when_no_descendant() {
     let snap = snapshot(&[(100, 1, "bash.exe")]);
     let info = snap.resolve(100).expect("resolve");
-    assert_eq!(info.name, "bash");
+    assert_eq!(info.name, "bash.exe");
     assert_eq!(info.pid, 100);
 }
 
@@ -60,7 +60,7 @@ fn ties_break_by_lowest_pid() {
     ]);
     let info = snap.resolve(100).expect("resolve");
     assert_eq!(info.pid, 300);
-    assert_eq!(info.name, "node");
+    assert_eq!(info.name, "node.exe");
 }
 
 /// Resolve on a helper thread so a walk that never ends fails the test instead of hanging it.
@@ -81,7 +81,7 @@ fn resolve_within(rows: &[(u32, u32, &str)], shell_pid: u32) -> Option<Foregroun
 #[test]
 fn a_self_parented_shell_resolves_to_itself() {
     let info = resolve_within(&[(100, 100, "bash.exe")], 100).expect("resolve");
-    assert_eq!((info.name.as_str(), info.pid), ("bash", 100));
+    assert_eq!((info.name.as_str(), info.pid), ("bash.exe", 100));
 }
 
 // A reused PID can make the shell a descendant of its own child. The walk still
@@ -98,7 +98,7 @@ fn a_shell_inside_a_parent_cycle_still_finds_its_child() {
         100,
     )
     .expect("resolve");
-    assert_eq!((info.name.as_str(), info.pid), ("node", 400));
+    assert_eq!((info.name.as_str(), info.pid), ("node.exe", 400));
 }
 
 // A cycle of shells only falls back to the deepest shell reached before the cycle closes.
@@ -113,7 +113,7 @@ fn a_cycle_of_shells_resolves_to_the_deepest_one_reached() {
         100,
     )
     .expect("resolve");
-    assert_eq!((info.name.as_str(), info.pid), ("zsh", 300));
+    assert_eq!((info.name.as_str(), info.pid), ("zsh.exe", 300));
 }
 
 // A PID listed twice can close a cycle below the shell without the shell in it.
@@ -130,7 +130,7 @@ fn a_cycle_below_the_shell_is_walked_once() {
         100,
     )
     .expect("resolve");
-    assert_eq!((info.name.as_str(), info.pid), ("cargo", 500));
+    assert_eq!((info.name.as_str(), info.pid), ("cargo.exe", 500));
 }
 
 // A very long chain of nested shells ends at its single program.
@@ -140,7 +140,7 @@ fn a_long_shell_chain_reaches_its_program() {
     let mut rows: Vec<(u32, u32, &str)> = (1..=depth).map(|i| (i + 1, i, "cmd.exe")).collect();
     rows.push((depth + 2, depth + 1, "node.exe"));
     let info = resolve_within(&rows, 1).expect("resolve");
-    assert_eq!((info.name.as_str(), info.pid), ("node", depth + 2));
+    assert_eq!((info.name.as_str(), info.pid), ("node.exe", depth + 2));
 }
 
 // The host's own parent exited and a shell descendant took its PID, so the host
@@ -158,5 +158,16 @@ fn the_host_reached_through_its_reused_parent_pid_is_not_chosen() {
         .excluding_host(10)
         .resolve(100)
         .expect("resolve");
-    assert_eq!((info.name.as_str(), info.pid), ("cmd", 900));
+    assert_eq!((info.name.as_str(), info.pid), ("cmd.exe", 900));
+}
+
+#[test]
+fn preserves_doubled_suffix() {
+    assert_eq!(
+        snapshot(&[(100, 1, "x.exe.exe")])
+            .resolve(100)
+            .unwrap()
+            .name,
+        "x.exe.exe"
+    );
 }

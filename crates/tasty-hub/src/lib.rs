@@ -11,9 +11,12 @@
 mod address;
 mod client;
 mod installed;
+mod link;
+pub use link::{InstallLink, Kind, LinkError};
 
 pub use address::{AddressError, HubAddress};
 pub use client::{Client, PAGE_SIZE, ThemeDownload, ThemePage, ThemeSummary};
+pub use client::{Finding, Proposal, ReviewedDownload, ScriptReview, Warning};
 pub use installed::{InstalledTheme, InstalledThemes};
 
 /// 사용자에게 사유를 보일 수 있도록 나눈 실패.

@@ -511,6 +511,8 @@ mirror 터미널은 로컬 PTY가 없어 `TerminalStore::cwd`에서 OS PID 조�
 
 ## 전경 이름 전파
 
+서버와 클라이언트는 프로세스 이름 원문을 유지한다. 상태 표시줄과 마우스 캡처 안내 메뉴에서만 끝의 `.exe` 하나를 대소문자 구분 없이 생략한다. 접미사만 있는 이름은 그대로 표시한다.
+
 mirror 터미널은 로컬 PTY 가 없어 1Hz `refresh_busy_surfaces` 가 전경 프로세스 이름을 얻지 못한다. 이름을 쓰는 기능(앱별 Shift+Enter 규칙, 상태바 프로그램 이름, 마우스 캡처 목록과 배너 더보기 메뉴, 프로그램이 바뀔 때 배너 닫기, 자식 생존 판정의 셸 복귀, 클릭 커서 이동, `surface.foreground_process`)이 mirror 에서도 로컬과 같게 동작하도록 **서버가 이름을 push** 한다(server→client 단방향).
 
 - **서버측 계산·forward**: 같은 1Hz `Tick::Busy` 에서 `EngineMut::forward_surface_foreground`(`remote/server.rs`)가 `surface_foreground_forwards`(`core/state/surface_foreground.rs`)의 결과를 `StreamControl::Foreground{surface_id, name}` 로 holder 에 push 한다. 값은 서버의 `EngineRef::foreground_name` 이다. 연결 지점은 busy·attention·cwd 와 같은 3 곳(`src/app/busy.rs` 의 main window·parked engine, `src/boot.rs` 의 headless)이고, 준비 전 점유는 후보에서 빠져 descriptor 를 앞지르지 않는다(`src/app/attach_activation/order_tests.rs`).

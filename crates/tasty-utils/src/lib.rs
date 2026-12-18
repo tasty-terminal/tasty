@@ -23,6 +23,28 @@ pub mod plugin_id;
 pub mod plugin_namespaces;
 pub mod poison;
 pub mod process;
+
+/// Strip one executable suffix, preserving names made up of the suffix alone.
+pub fn program_stem(name: &str) -> &str {
+    if name.len() > 4 && name.as_bytes()[name.len() - 4..].eq_ignore_ascii_case(b".exe") {
+        &name[..name.len() - 4]
+    } else {
+        name
+    }
+}
+
+#[test]
+fn program_stem_only_removes_one_suffix() {
+    for (name, expected) in [
+        ("한글.ExE", "한글"),
+        ("foo.exe.exe", "foo.exe"),
+        (".exe", ".exe"),
+        ("test.exe.bak", "test.exe.bak"),
+        ("", ""),
+    ] {
+        assert_eq!(program_stem(name), expected);
+    }
+}
 pub mod shell_family;
 pub mod socket_inherit;
 pub mod socket_wake;

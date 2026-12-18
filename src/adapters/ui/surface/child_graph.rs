@@ -65,6 +65,16 @@ impl ChildView {
     pub(crate) fn take_reconnect(&mut self) -> Option<crate::intent::Intent> {
         self.reconnect.request.take()
     }
+    /// 숨긴 그래프가 읽기 큐의 자리를 계속 잡지 않게 한다. 탐색 위치는 보존한다.
+    pub(crate) fn hide(&mut self) {
+        self.visible_until = None;
+        self.next_read = None;
+        self.query = None;
+        if let Page::Workflow { view, .. } = &mut self.page {
+            view.source.invalidate_poll();
+        }
+    }
+
     pub fn takes_escape(&self) -> bool {
         !matches!(self.page, Page::Children) || self.graph.selected.is_some()
     }
@@ -423,5 +433,38 @@ impl ChildView {
             None => {}
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+
+    #[test]
+    fn hiding_cancels_the_read_and_reopening_can_refresh_immediately() {
+        let (_, engine) = crate::state::tests::test_state();
+        let id = engine.core_state.workspace_at(0).unwrap().id;
+        let mut graph = ChildView::new(Some(77), true);
+        graph.visible_until = Some(Instant::now());
+        graph.poll_workflows(&engine.read(), &[id]);
+        let take = || {
+            engine
+                .runtime
+                .workflow_reads
+                .take(engine.journal_binding.as_ref())
+        };
+        let first = take().unwrap();
+        graph.poll_workflows(&engine.read(), &[id]);
+        assert!(take().is_none());
+        assert!(first.is_live());
+        graph.hide();
+        assert!(!first.is_live());
+        assert!(graph.visible_until.is_none() && graph.next_read.is_none());
+        assert_eq!(graph.base, Some(77));
+        graph.poll_workflows(&engine.read(), &[id]);
+        let second = take().unwrap();
+        assert!(second.is_live());
+        drop(graph);
+        assert!(!second.is_live());
     }
 }

@@ -53,7 +53,7 @@ fn pane(id: u32, tabs: Vec<Value>) -> Value {
 }
 
 #[test]
-fn removed_local_pane_uses_remote_default_and_mapping_drops_deleted_ids() {
+fn removed_local_pane_uses_next_sibling_and_mapping_drops_deleted_ids() {
     let mut f = Fixture::default();
     let before = f.rebuild(serde_json::json!({"focused_pane": 10, "panes": [
         pane(10, vec![tab(100, 1, true)]),
@@ -63,7 +63,7 @@ fn removed_local_pane_uses_remote_default_and_mapping_drops_deleted_ids() {
     assert!(set_focus_to_surface(&mut f.navigation, &before, 102));
     let a_id = f.structure_ids.panes[&10];
     let c_id = f.structure_ids.panes[&30];
-    let after = f.rebuild(serde_json::json!({"focused_pane": 30, "panes": [
+    let after = f.rebuild(serde_json::json!({"focused_pane": 10, "panes": [
         pane(10, vec![tab(100, 1, true)]),
         pane(30, vec![tab(300, 3, true)])
     ]}));
@@ -86,7 +86,7 @@ fn removed_local_pane_uses_remote_default_and_mapping_drops_deleted_ids() {
 }
 
 #[test]
-fn removed_tab_and_surface_use_wire_defaults_but_live_choices_survive() {
+fn removed_tab_and_surface_prefer_surviving_neighbours_over_wire_defaults() {
     let mut f = Fixture::default();
     let before = f.rebuild(
         serde_json::json!({"focused_pane": 10, "panes": [pane(10, vec![
@@ -96,7 +96,7 @@ fn removed_tab_and_surface_use_wire_defaults_but_live_choices_survive() {
     set_focus_to_surface(&mut f.navigation, &before, 102);
     let after = f.rebuild(
         serde_json::json!({"focused_pane": 10, "panes": [pane(10, vec![
-            tab(100, 1, false), tab(300, 3, true)
+            tab(100, 1, true), tab(300, 3, false)
         ])]}),
     );
     let p = after.pane_layout().first_pane().unwrap();
@@ -133,7 +133,33 @@ fn removed_tab_and_surface_use_wire_defaults_but_live_choices_survive() {
     let t = &deleted.pane_layout().first_pane().unwrap().tabs[0];
     assert_eq!(
         f.navigation.surface_id(t),
-        Some(105),
-        "deleted local leaf uses wire, not first"
+        Some(104),
+        "the next surviving leaf wins over the wire default"
     );
+}
+
+#[test]
+fn moving_the_selected_leaf_to_another_tab_keeps_focus_at_the_source() {
+    let mut f = Fixture::default();
+    let split = |left, right| {
+        serde_json::json!({
+            "type":"Split", "direction":"horizontal", "ratio":0.5, "focus_second":false,
+            "first":{"type":"Leaf","id":left,"kind":"empty"},
+            "second":{"type":"Leaf","id":right,"kind":"empty"}
+        })
+    };
+    let mut source = tab(100, 1, true);
+    source["layout"] = split(1, 2);
+    let before = f.rebuild(
+        serde_json::json!({"focused_pane":10,"panes":[pane(10,vec![source,tab(200,3,false)])]}),
+    );
+    assert!(set_focus_to_surface(&mut f.navigation, &before, 101));
+    let mut dest = tab(200, 1, true);
+    dest["layout"] = split(3, 1);
+    let after = f.rebuild(
+        serde_json::json!({"focused_pane":10,"panes":[pane(10,vec![tab(100,2,false),dest])]}),
+    );
+    let pane = after.pane_layout().first_pane().unwrap();
+    assert_eq!(f.navigation.tab_index(pane), 0);
+    assert_eq!(f.navigation.surface_id(&pane.tabs[0]), Some(102));
 }

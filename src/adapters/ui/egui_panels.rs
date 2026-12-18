@@ -692,6 +692,11 @@ pub fn draw_egui_panels(
         scale_factor,
     );
 
+    for view in state.child_graph_views.values_mut() {
+        if view.visible_until.is_none() {
+            view.hide();
+        }
+    }
     state.explorer_views = explorer_views;
     state.workflow_graph_views = workflow_views;
     state.html_content_insets = html_content_insets;

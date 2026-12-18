@@ -61,6 +61,17 @@ impl App {
         if self.journal.is_halted() || self.journal.pauses_observation() {
             return;
         }
+        if crate::boot::hub_link::pending()
+            && let Some(main) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut())
+            && !main
+                .state
+                .popups
+                .is_open(crate::adapters::ui::popup::hub_install::ID)
+            && let Some(url) = crate::boot::hub_link::take()
+        {
+            crate::adapters::ui::popup::hub_install::open(&mut main.state, url);
+            self.dispatch_pending_intents();
+        }
         self.poll_port_scans();
         self.refresh_approval_presentations();
         // 보류가 풀린 편집 키는 이 프레임이 입력을 가져가기 전에 평소 경로로 재생한다.

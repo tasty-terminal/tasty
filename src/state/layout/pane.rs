@@ -86,32 +86,15 @@ impl RequestContext {
         pane: &crate::model::Pane,
         closing_tab_index: usize,
     ) -> Vec<u32> {
-        let n = pane.tabs.len();
-        if n <= 1 {
+        let Some((before, after)) = pane.tabs.split_at_checked(closing_tab_index) else {
             return Vec::new();
-        }
-        let primary = if closing_tab_index + 1 < n {
-            closing_tab_index + 1
-        } else {
-            closing_tab_index.wrapping_sub(1)
         };
-        let mut out = Vec::new();
-        if let Some(sid) = pane
-            .tabs
-            .get(primary)
-            .and_then(|t| self.navigation.surface_id(t))
-        {
-            out.push(sid);
-        }
-        for (idx, tab) in pane.tabs.iter().enumerate() {
-            if idx == closing_tab_index || idx == primary {
-                continue;
-            }
-            if let Some(sid) = self.navigation.surface_id(tab) {
-                out.push(sid);
-            }
-        }
-        out
+        after
+            .iter()
+            .skip(1)
+            .chain(before.iter().rev())
+            .filter_map(|tab| tab.first_surface_id())
+            .collect()
     }
 
     /// 같은 분할 탭의 다른 surface를 순서대로 후보에 넣는다.
@@ -127,12 +110,14 @@ impl RequestContext {
             return Vec::new();
         };
         if tab.is_split() {
-            tab.layout_opt
-                .as_ref()
-                .map(|l| l.all_surface_ids())
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|&sid| sid != surface_id)
+            let ids = tab.all_surface_ids();
+            let Some(index) = ids.iter().position(|id| *id == surface_id) else {
+                return Vec::new();
+            };
+            ids[index + 1..]
+                .iter()
+                .chain(ids[..index].iter().rev())
+                .copied()
                 .collect()
         } else {
             self.pane_sibling_tab_focus_candidates(pane, tab_index)

@@ -48,7 +48,12 @@ pub fn draw_status_bar(
     let grid = surface_id
         .and_then(|sid| engine.terminals.get(sid))
         .map(|term| (term.cols(), term.rows()));
-    let shell = surface_id.and_then(|sid| engine.foreground_name(sid).map(str::to_owned));
+    let shell = surface_id.and_then(|sid| {
+        engine
+            .foreground_name(sid)
+            .map(tasty_utils::program_stem)
+            .map(str::to_owned)
+    });
     let branch = surface_id
         .and_then(|sid| state.status_bar_branch(sid))
         .map(head_display);

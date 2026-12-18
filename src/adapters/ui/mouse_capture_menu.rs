@@ -138,6 +138,7 @@ pub(crate) fn known_app_name<'a>(
 ) -> Option<&'a str> {
     engine
         .foreground_name(surface_id)
+        .map(tasty_utils::program_stem)
         .filter(|name| !name.trim().is_empty())
 }
 
@@ -238,7 +239,9 @@ pub(crate) fn draw_menu<'a>(
         let _rows = draw_unknown_rows(ui, &th);
         return PopupChoice::Stay;
     }
-    let app_name = foreground_name(surface_id).unwrap_or("");
+    let app_name = foreground_name(surface_id)
+        .map(tasty_utils::program_stem)
+        .unwrap_or("");
     let (suppress_resp, disable_resp) = draw_menu_rows(ui, &th, row_labels(app_name));
 
     if suppress_resp.clicked() {
@@ -532,24 +535,34 @@ mod tests {
     /// 아래 이름 없음 시험의 클릭이 실제로 행에 닿는다는 근거다.
     #[test]
     fn a_known_foreground_name_is_saved_by_each_menu_row() {
-        let (mut state, mut session) = crate::state::tests::test_state();
-        let e = session.borrow_mut();
-        e.live.foreground_names.insert(42, "vimtest".into());
-        for row in 0..2 {
-            let intents = click_menu_row(&mut state, &e.read(), 42, row);
-            assert_eq!(apply_patches(&intents, &mut e.runtime.settings), 1);
+        for (raw, displayed) in [
+            ("vimtest", "vimtest"),
+            ("opencode.ExE", "opencode"),
+            ("tool.exe.exe", "tool.exe"),
+        ] {
+            let (mut state, mut session) = crate::state::tests::test_state();
+            let e = session.borrow_mut();
+            e.live.foreground_names.insert(42, raw.into());
+            assert_eq!(known_app_name(&e.read(), 42), Some(displayed));
+            assert_eq!(e.foreground_name(42), Some(raw));
+            for row in 0..2 {
+                let intents = click_menu_row(&mut state, &e.read(), 42, row);
+                assert_eq!(apply_patches(&intents, &mut e.runtime.settings), 1);
+            }
+            let general = &e.runtime.settings.general;
+            assert!(
+                general
+                    .mouse_capture_banner_blacklist
+                    .iter()
+                    .any(|n| n == displayed)
+            );
+            assert!(
+                general
+                    .mouse_capture_blacklist
+                    .iter()
+                    .any(|n| n == displayed)
+            );
         }
-        let general = &e.runtime.settings.general;
-        assert!(
-            general
-                .mouse_capture_banner_blacklist
-                .contains(&"vimtest".to_string())
-        );
-        assert!(
-            general
-                .mouse_capture_blacklist
-                .contains(&"vimtest".to_string())
-        );
     }
 
     /// 메뉴를 실제처럼 연다. `open` 이 이름으로 형태(정상·이름 미상)와 크기를 정한다.

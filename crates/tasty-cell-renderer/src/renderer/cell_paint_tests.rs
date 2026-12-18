@@ -686,3 +686,32 @@ fn an_explicit_underline_color_survives_selection_and_dim_but_yields_to_a_block_
     );
     assert_eq!(selected(&attrs, true, true).program_ink, None);
 }
+
+#[test]
+fn translucent_vi_cursor_replaces_selection_before_compositing() {
+    let sel = selection();
+    let fill = GpuRgba::dangerously_force_from_array([0.9, 0.5, 0.2, 0.5]);
+    let vi = (point(0), fill, cursor_ink());
+    let paint = |col| {
+        paint_cell(
+            col,
+            0,
+            &attrs_of(""),
+            bed(),
+            cell_ink(),
+            &ansi(),
+            None,
+            &CellOverlays {
+                selection: Some(&sel),
+                selection_ink: Some(sel_ink()),
+                vi_cursor: Some(&vi),
+                link: None,
+                search: None,
+                preedit: None,
+            },
+        )
+    };
+    assert_eq!(paint(0).bg, composite_over(fill, bed()));
+    assert_eq!(paint(0).fg, cursor_ink());
+    assert_eq!(paint(1).bg, sel_bg());
+}

@@ -451,7 +451,37 @@ fn grounds(
 }
 
 /// 등급 있는 (잉크 토큰, 바탕 id, 등급) 칸 전부. matrix의 금지 칸과 등급 없는 역할은 뺀다.
-fn graded_cells(rules: &Value) -> Result<Vec<(String, String, f64)>, String> {
+struct Cell<'a> {
+    ink: &'a str,
+    ground: &'a str,
+    grade: f64,
+    host: Option<&'a str>,
+    markdown: bool,
+}
+
+pub(super) fn component_ink_fields(set: &TokenSet) -> Result<BTreeMap<String, String>, String> {
+    let rules: Value = serde_json::from_str(crate::GROUND_INK_JSON).map_err(|e| e.to_string())?;
+    let mut fields = BTreeMap::new();
+    for row in graded_cells(&rules)? {
+        let Some(token) = find_token(set, row.ink) else {
+            continue;
+        };
+        if token.tier != Tier::Component {
+            continue;
+        }
+        let name = end_name(set, row.ink)?;
+        if let Some((_, _, field)) = SEMANTIC_COLOR_ACCESSOR_GEN
+            .iter()
+            .find(|(_, accessor, _)| *accessor == name)
+            && matches!(*field, "blue" | "green" | "red" | "lavender" | "mauve")
+        {
+            fields.insert(token.name.clone(), (*field).to_owned());
+        }
+    }
+    Ok(fields)
+}
+
+fn graded_cells(rules: &Value) -> Result<Vec<Cell<'_>>, String> {
     let grades: BTreeMap<&str, Option<f64>> = rules["roles"]
         .as_array()
         .ok_or("roles 배열이 없다")?
@@ -470,7 +500,17 @@ fn graded_cells(rules: &Value) -> Result<Vec<(String, String, f64)>, String> {
             };
             let grade = str_of(c, "role").and_then(|r| grades.get(r).copied().flatten());
             if let (Some(g), false) = (grade, ink == "forbidden") {
-                out.push((ink.to_string(), ground.to_string(), g));
+                out.push(Cell {
+                    ink,
+                    ground,
+                    grade: g,
+                    host: if key == "components" {
+                        Some(str_of(c, "host").ok_or("component host missing")?)
+                    } else {
+                        None
+                    },
+                    markdown: str_of(c, "component") == Some("Markdown document"),
+                });
             }
         }
     }
@@ -489,8 +529,11 @@ fn variant(name: &str) -> String {
 }
 
 /// 표 본문: 대상 칸 (대상 순번, 바탕 순번, 등급).
+type FieldRow = (String, usize, String, Option<usize>, &'static str);
 struct Tables {
+    fields: BTreeSet<FieldRow>,
     cells: BTreeSet<(usize, usize, String)>,
+    measurements: BTreeSet<(usize, usize, String, Option<usize>, &'static str)>,
 }
 
 fn tables(set: &TokenSet, rules: &Value, grounds: &[Ground]) -> Result<Tables, String> {
@@ -500,19 +543,97 @@ fn tables(set: &TokenSet, rules: &Value, grounds: &[Ground]) -> Result<Tables, S
         .map(|(i, g)| (g.id.as_str(), i))
         .collect();
     let mut t = Tables {
+        fields: BTreeSet::new(),
         cells: BTreeSet::new(),
+        measurements: BTreeSet::new(),
     };
-    for (ink, ground, grade) in graded_cells(rules)? {
+    for Cell {
+        ink,
+        ground,
+        grade,
+        host,
+        markdown,
+    } in graded_cells(rules)?
+    {
         let gi = *index
-            .get(ground.as_str())
+            .get(ground)
             .ok_or_else(|| format!("{ground}: 바탕이 없다"))?;
         let grade = format!("{grade:?}");
-        if let Some(target) = classify(&end_name(set, &ink)?)? {
+        let name = end_name(set, ink)?;
+        let ti = if let Some(target) = classify(&name)? {
             let ti = INK_FIT_TARGETS
                 .iter()
                 .position(|n| *n == target)
                 .unwrap_or(0);
-            t.cells.insert((ti, gi, grade));
+            t.cells.insert((ti, gi, grade.clone()));
+            Some(ti)
+        } else {
+            None
+        };
+        {
+            let mut stack = vec![ground];
+            let mut current = gi;
+            while let Some(parent) = grounds[current].parent.as_deref() {
+                if stack.contains(&parent) {
+                    return Err(format!("cyclic ground: {ground}"));
+                }
+                stack.push(parent);
+                current = *index
+                    .get(parent)
+                    .ok_or_else(|| format!("unknown ground: {parent}"))?;
+            }
+            let root = grounds[current].id.as_str();
+            let extra = host.filter(|h| !stack.contains(h));
+            let mut add = |backing: Option<&str>, bed| -> Result<(), String> {
+                let backing = backing
+                    .map(|id| {
+                        index
+                            .get(id)
+                            .copied()
+                            .ok_or_else(|| format!("unknown host: {id}"))
+                    })
+                    .transpose()?;
+                if let Some(ti) = ti {
+                    t.measurements.insert((ti, gi, grade.clone(), backing, bed));
+                } else {
+                    let field = match name.as_str() {
+                        "text_primary" => "text",
+                        "text_secondary" => "subtext1",
+                        "text_placeholder" => "placeholder",
+                        "accent_primary" | "attention_completion" | "border_focus" => "blue",
+                        "accent_success" => "green",
+                        "accent_danger" => "red",
+                        "accent_agent" => "mauve",
+                        "border_attached" | "accent_route" => "lavender",
+                        "surface_terminal_focused_fg" => "surfaces.terminal.focused_fg",
+                        "surface_terminal_unfocused_fg" => "surfaces.terminal.unfocused_fg",
+                        _ => name.as_str(),
+                    };
+                    t.fields
+                        .insert((field.to_owned(), gi, grade.clone(), backing, bed));
+                }
+                Ok(())
+            };
+            if host.is_none() && matches!(root, "term-selection" | "term-cursor") {
+                for bed in ["term", "term-unfocused"] {
+                    add(Some(bed), "Terminal")?;
+                }
+            } else {
+                let terminal = ink.starts_with("surface-terminal-")
+                    || stack.iter().any(|g| {
+                        matches!(*g, "term-selection" | "term-cursor")
+                            || g.starts_with("match@")
+                            || g.starts_with("match-active@")
+                    });
+                let bed = if terminal {
+                    "Terminal"
+                } else if markdown {
+                    "Markdown"
+                } else {
+                    "Token"
+                };
+                add(extra, bed)?;
+            }
         }
     }
     Ok(t)
@@ -611,6 +732,37 @@ fn emit_cells(out: &mut String, t: &Tables) {
     for (ti, gi, grade) in &t.cells {
         let target = format!("InkTarget::{}", variant(INK_FIT_TARGETS[*ti]));
         out.push_str(&tuple_row(&[target, gi.to_string(), grade.clone()]));
+    }
+    out.push_str("];\n");
+    out.push_str("\nuse crate::ink_fit::{Bed, Measurement};\n");
+    out.push_str(&format!(
+        "pub const MEASUREMENTS: [Measurement; {}] = [\n",
+        t.measurements.len()
+    ));
+    for (ti, gi, grade, host, bed) in &t.measurements {
+        let target = format!("InkTarget::{}", variant(INK_FIT_TARGETS[*ti]));
+        out.push_str(&tuple_row(&[
+            target,
+            gi.to_string(),
+            grade.clone(),
+            format!("{host:?}"),
+            format!("Bed::{bed}"),
+        ]));
+    }
+    out.push_str("];\n");
+    out.push_str("\nuse crate::ink_fit::FieldMeasurement;\n");
+    out.push_str(&format!(
+        "pub(crate) const FIELD_MEASUREMENTS: [FieldMeasurement; {}] = [\n",
+        t.fields.len()
+    ));
+    for (name, gi, grade, host, bed) in &t.fields {
+        out.push_str(&tuple_row(&[
+            format!("{name:?}"),
+            gi.to_string(),
+            grade.clone(),
+            format!("{host:?}"),
+            format!("Bed::{bed}"),
+        ]));
     }
     out.push_str("];\n");
 }

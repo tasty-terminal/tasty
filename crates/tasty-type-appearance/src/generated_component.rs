@@ -1003,7 +1003,7 @@ impl crate::theme::Theme {
     /// `component.center-state-error-fg` → `{semantic.accent-danger}`
     #[inline]
     pub fn center_state_error_fg(&self) -> HexColor {
-        self.accent_danger()
+        self.field_ink("red", self.accent_danger())
     }
 
     /// `component.center-state-gap` → `{semantic.space-sm}` = 8px
@@ -2307,7 +2307,7 @@ impl crate::theme::Theme {
     /// `component.html-address-error-glyph` → `{semantic.accent-danger}`
     #[inline]
     pub fn html_address_error_glyph(&self) -> HexColor {
-        self.accent_danger()
+        self.field_ink("red", self.accent_danger())
     }
 
     /// `component.html-address-error-height` → `{primitive.size-24}` = 24px
@@ -2625,7 +2625,7 @@ impl crate::theme::Theme {
     /// `component.input-border-invalid` → `{semantic.accent-danger}`
     #[inline]
     pub fn input_border_invalid(&self) -> HexColor {
-        self.accent_danger()
+        self.field_ink("red", self.accent_danger())
     }
 
     /// `component.input-fg` → `{semantic.text-primary}`
@@ -3939,7 +3939,7 @@ impl crate::theme::Theme {
     /// `component.notification-item-error-glyph` → `{semantic.notify-error}`
     #[inline]
     pub fn notification_item_error_glyph(&self) -> HexColor {
-        self.accent_danger()
+        self.field_ink("red", self.accent_danger())
     }
 
     /// `component.notification-item-fg-selected` → `{semantic.text-on-active}`
@@ -3963,7 +3963,7 @@ impl crate::theme::Theme {
     /// `component.notification-item-info-glyph` → `{semantic.notify-info}`
     #[inline]
     pub fn notification_item_info_glyph(&self) -> HexColor {
-        self.attention_completion()
+        self.field_ink("blue", self.attention_completion())
     }
 
     /// `component.notification-item-line-gap` → `{semantic.label-detail-gap}` = 2px
@@ -4017,7 +4017,7 @@ impl crate::theme::Theme {
     /// `component.notification-item-unread-dot` → `{semantic.notify-unread}`
     #[inline]
     pub fn notification_item_unread_dot(&self) -> HexColor {
-        self.accent_primary()
+        self.field_ink("blue", self.accent_primary())
     }
 
     /// `component.notification-item-unread-dot-selected` → `{semantic.accent-primary-on-active}`
@@ -4809,7 +4809,7 @@ impl crate::theme::Theme {
     /// `component.progress-fill-bg` → `{semantic.accent-primary}`
     #[inline]
     pub fn progress_fill_bg(&self) -> HexColor {
-        self.accent_primary()
+        self.field_ink("blue", self.accent_primary())
     }
 
     /// `component.progress-height` → `{primitive.size-4}` = 4px
@@ -6127,7 +6127,7 @@ impl crate::theme::Theme {
     /// `component.tab-indicator` → `{semantic.accent-primary}`
     #[inline]
     pub fn tab_indicator(&self) -> HexColor {
-        self.accent_primary()
+        self.field_ink("blue", self.accent_primary())
     }
 
     /// `component.tab-indicator-dot-size` → `{primitive.size-4}` = 4px
@@ -6545,13 +6545,13 @@ impl crate::theme::Theme {
     /// `component.toast-accent-agent` → `{semantic.accent-agent}`
     #[inline]
     pub fn toast_accent_agent(&self) -> HexColor {
-        self.accent_agent()
+        self.field_ink("mauve", self.accent_agent())
     }
 
     /// `component.toast-accent-danger` → `{semantic.accent-danger}`
     #[inline]
     pub fn toast_accent_danger(&self) -> HexColor {
-        self.accent_danger()
+        self.field_ink("red", self.accent_danger())
     }
 
     /// `component.toast-accent-info` → `{semantic.accent-info-raised}`

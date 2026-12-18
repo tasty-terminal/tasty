@@ -25,7 +25,7 @@ pub fn normalize_app(app: &str) -> String {
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();
-    name.strip_suffix(".exe").unwrap_or(&name).to_owned()
+    tasty_utils::program_stem(&name).to_owned()
 }
 
 impl TerminalInputSettings {

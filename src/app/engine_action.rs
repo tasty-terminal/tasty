@@ -90,10 +90,11 @@ impl SettingsPatch {
 /// 두 경우 모두 목록을 바꾸지 않는다.
 fn add_app_pattern(list: &mut Vec<String>, name: &str) {
     let name = name.trim();
-    if name.is_empty()
+    let key = tasty_settings::general::mouse_capture_pattern(name);
+    if key.is_empty()
         || list
             .iter()
-            .any(|existing| existing.trim().eq_ignore_ascii_case(name))
+            .any(|existing| tasty_settings::general::mouse_capture_pattern(existing) == key)
     {
         return;
     }
@@ -521,6 +522,14 @@ mod tests {
             banner_before
         );
         assert_eq!(settings.general.mouse_capture_blacklist, capture_before);
+    }
+
+    #[test]
+    fn mouse_capture_deduplicates_literals_but_not_globs() {
+        let mut list = vec!["OpenCode.EXE".to_owned(), "*".to_owned()];
+        super::add_app_pattern(&mut list, "opencode");
+        super::add_app_pattern(&mut list, "*.exe");
+        assert_eq!(list, ["OpenCode.EXE", "*", "*.exe"]);
     }
 
     #[test]

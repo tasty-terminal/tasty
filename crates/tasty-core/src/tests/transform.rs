@@ -237,7 +237,11 @@ fn selection_writes_do_not_change_the_canonical_or_the_batch_comparison() {
                     previous_order: vec![rng.next() as u32],
                 });
             for ws in nodes.workspaces {
-                ws.pane_selection().write_selection(any(&mut rng));
+                ws.pane_selection()
+                    .write_selection(tasty_model::ChildSelection {
+                        selected: any(&mut rng),
+                        previous_order: vec![],
+                    });
             }
             for pane in nodes.panes {
                 pane.tab_selection()
@@ -247,7 +251,11 @@ fn selection_writes_do_not_change_the_canonical_or_the_batch_comparison() {
                     });
             }
             for tab in nodes.tabs {
-                tab.surface_selection().write_selection(any(&mut rng));
+                tab.surface_selection()
+                    .write_selection(tasty_model::ChildSelection {
+                        selected: any(&mut rng),
+                        previous_order: vec![],
+                    });
             }
             for node in nodes.splits {
                 node.hint()

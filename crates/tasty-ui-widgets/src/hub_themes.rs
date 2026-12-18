@@ -528,3 +528,71 @@ fn caption(theme: &Theme, text: &str) -> egui::RichText {
         .size(theme.font_size_caption.value())
         .color(theme.text_muted().to_egui())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn keyboard_install_returns_focus_to_the_same_row() {
+        let theme = tasty_themes::mocha_fallback();
+        let ctx = egui::Context::default();
+        let labels = HubThemesLabels {
+            intro: "intro",
+            find: "find",
+            search_placeholder: "search_placeholder",
+            loading: "loading",
+            no_match_title: "no_match_title",
+            no_match_hint: "no_match_hint",
+            empty_title: "empty_title",
+            load_failed: "load_failed",
+            try_again: "try_again",
+            previous_page: "previous_page",
+            next_page: "next_page",
+            install: "install",
+            update: "update",
+            remove: "remove",
+            installed: "installed",
+            in_use: "in_use",
+            in_use_hint: "in_use_hint",
+        };
+        let mut actions = Vec::new();
+        for n in 0..10 {
+            let mut raw = egui::RawInput::default();
+            if matches!(n, 1..=4 | 8 | 9) {
+                raw.events.push(egui::Event::Key {
+                    key: if n < 3 {
+                        egui::Key::Tab
+                    } else {
+                        egui::Key::Enter
+                    },
+                    physical_key: None,
+                    pressed: matches!(n, 1 | 3 | 8),
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let _output = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let rows = ["first", "second"].map(|id| HubThemeRow {
+                        id,
+                        name: id,
+                        version: "1",
+                        summary: "",
+                        author: "",
+                        installed: (id == "first" && n >= 7).then_some("1"),
+                        in_use: false,
+                        busy: (id == "first" && (4..7).contains(&n)).then_some("busy"),
+                        failed: None,
+                    });
+                    if let Some(action) = list(ui, &theme, &labels, &rows) {
+                        actions.push(action);
+                    }
+                });
+            });
+        }
+        assert!(
+            matches!(&actions[..],[HubThemesAction::Install(a),HubThemesAction::Remove(b)] if a=="first" && b=="first"),
+            "{actions:?}"
+        );
+    }
+}

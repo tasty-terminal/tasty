@@ -39,7 +39,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("settings", 8),
     // 입력 재현 메서드는 release에서 제외된 debug 표에 있어 이 개수에 포함되지 않는다(docs/dev-guide/plugin-permissions.md).
     ("surface", 43),
-    ("system", 3),
+    ("system", 4),
     ("tab", 4),
     ("telemetry", 12),
     ("terminal", 13),

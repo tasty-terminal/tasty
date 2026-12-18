@@ -39,6 +39,30 @@ impl App {
             crate::shortcuts::send_app_event(&self.view.proxy, AppEvent::Shutdown);
             return IpcStep::Shutdown;
         }
+        if cmd.request.method == "system.hub_review" {
+            use crate::view::ui::View as _;
+            let id = cmd.request.id.clone().unwrap_or_default();
+            let url = cmd
+                .request
+                .params
+                .get("url")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let response = match crate::boot::hub_link::enqueue(url) {
+                Ok(()) => {
+                    if let Some(view) = self.notice_window_mut() {
+                        view.mark_dirty();
+                    }
+                    host_ipc::protocol::JsonRpcResponse::success(
+                        id,
+                        serde_json::json!({"queued":true}),
+                    )
+                }
+                Err(e) => host_ipc::protocol::JsonRpcResponse::invalid_params(id, e.to_string()),
+            };
+            send_response(&cmd.response_tx, response);
+            return IpcStep::Handled;
+        }
         if cmd.request.method == "system.gpu_stats" {
             return self.ipc_handle_system_gpu_stats(cmd);
         }

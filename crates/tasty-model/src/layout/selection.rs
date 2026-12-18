@@ -76,11 +76,15 @@ impl IdCell {
     }
 }
 
-/// A selected child id with its repair order (workspace forest, pane → tab).
+/// A selected child id with its repair order at any level of the layout.
 #[derive(Debug, Default)]
 pub struct SelectionCell(RefCell<ChildSelection>);
 
 impl SelectionCell {
+    pub fn selected(&self) -> Option<u32> {
+        self.0.borrow().selected
+    }
+
     pub fn get(&self) -> ChildSelection {
         self.0.borrow().clone()
     }

@@ -485,6 +485,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: None,
             },
             // 소속 워크스페이스는 여는 시점의 WithScope에서 지정한다.
+            super::hub_install::definition(&unzoomed),
             super::child_graph::definition(&unzoomed),
             PopupDef {
                 id: super::workflow_list::WORKFLOW_LIST_POPUP_ID,

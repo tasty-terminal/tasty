@@ -1,5 +1,7 @@
 //! hub API를 읽는 클라이언트. 로그인과 쿠키를 쓰지 않는다.
 
+mod install;
+pub use install::{Finding, Proposal, ReviewedDownload, ScriptReview, Warning};
 use std::time::Duration;
 
 use base64::Engine;
@@ -221,7 +223,14 @@ impl Client {
                 .map(str::to_owned)
         };
         let digest = header("repr-digest");
-        let yanked = header("tasty-yanked").is_some();
+        let yanked = response
+            .headers()
+            .get_all("tasty-yanked")
+            .iter()
+            .any(|v| v != "false");
+        if response.headers().get_all("repr-digest").iter().count() > 1 {
+            return Err(HubError::Server("ambiguous digest".into()));
+        }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
             if bytes.len() + chunk.len() > limit {

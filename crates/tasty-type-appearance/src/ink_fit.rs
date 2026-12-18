@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use crate::color::{HexColor, PremulColor};
 pub use crate::generated_ink_grounds::InkTarget;
-use crate::generated_ink_grounds::{CELLS, GROUNDS};
+use crate::generated_ink_grounds::{GROUNDS, MEASUREMENTS};
 use crate::state_ink::{BLACK, CSS_TRANSPARENT, SEARCH_MATCH_ACTIVE_SELECTED_LATTE_PERCENT, WHITE};
 use crate::theme::{
     PRESET_SPLIT_ZONE_FILL_PERCENT, TINT_FILL_ALPHA, Theme, ThemeColors, whole_percent,
@@ -228,6 +228,8 @@ pub struct InkFitEntry {
 pub(crate) struct InkFit {
     values: [Option<HexColor>; TARGET_COUNT],
     record: Vec<InkFitEntry>,
+    fields: std::collections::BTreeMap<&'static str, HexColor>,
+    pub(crate) surfaces: std::collections::BTreeMap<String, crate::theme::SurfaceTheme>,
 }
 
 impl InkFit {
@@ -235,6 +237,8 @@ impl InkFit {
         Self {
             values: [None; TARGET_COUNT],
             record: Vec::new(),
+            fields: std::collections::BTreeMap::new(),
+            surfaces: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -318,34 +322,65 @@ fn layer_paint(theme: &Theme, layer: Layer, alpha: Alpha) -> (HexColor, u32) {
     }
 }
 
-/// 바탕 하나를 위층부터 처음 만나는 불투명 층까지 합성한다. 불투명 층이 없으면 `None`이다.
-fn ground_color(theme: &Theme, ground: u16, alpha: Alpha) -> Option<HexColor> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bed {
+    Token,
+    Terminal,
+    Markdown,
+}
+
+pub(crate) type FieldMeasurement = (&'static str, u16, f64, Option<u16>, Bed);
+pub type Measurement = (InkTarget, u16, f64, Option<u16>, Bed);
+
+fn ground_color(
+    theme: &Theme,
+    ground: u16,
+    alpha: Alpha,
+    mut host: Option<u16>,
+    bed: Bed,
+) -> Option<HexColor> {
     let mut stack = [(CSS_TRANSPARENT, 0); MAX_GROUND_DEPTH];
     let mut depth = 0;
-    let mut cur = Some(ground);
-    while let Some(g) = cur {
-        let (_, layer, parent) = GROUNDS[usize::from(g)];
-        let top = layer_paint(theme, layer, alpha);
-        if top.0.a() == u8::MAX && top.1 >= ALPHA_UNIT {
+    let mut g = ground;
+    loop {
+        let (id, layer, parent) = GROUNDS[usize::from(g)];
+        let top = match (id, bed) {
+            ("term" | "term-unfocused", Bed::Terminal | Bed::Markdown) => {
+                let surface = theme.surface(if bed == Bed::Terminal {
+                    "terminal"
+                } else {
+                    "markdown"
+                });
+                let color = if id == "term" {
+                    surface.focused_bg
+                } else {
+                    surface.unfocused_bg
+                };
+                (color, byte_alpha(color.a()))
+            }
+            _ => layer_paint(theme, layer, alpha),
+        };
+        let next = parent.or_else(|| host.take());
+        if next.is_none() || top.1 >= ALPHA_UNIT {
             return Some(
                 stack[..depth]
                     .iter()
                     .rev()
-                    .fold(top.0, |under, &(c, a)| over_alpha(c, a, under)),
+                    .fold(top.0.with_alpha(255), |under, &(c, a)| {
+                        over_alpha(c, a, under)
+                    }),
             );
         }
         *stack.get_mut(depth)? = top;
         depth += 1;
-        cur = parent;
+        g = next?;
     }
-    None
 }
 
-/// 바탕 하나의 잴 색. 토큰 알파 합성, 그와 다르면 n/255 합성도 담는다. 불투명 층이 없으면 빈 목록이다.
-fn ground_colors(theme: &Theme, ground: u16) -> Vec<HexColor> {
+fn ground_colors(theme: &Theme, ground: u16, host: Option<u16>, bed: Bed) -> Vec<HexColor> {
     let mut out = Vec::with_capacity(2);
     for alpha in [Alpha::Token, Alpha::Rounded] {
-        if let Some(c) = ground_color(theme, ground, alpha)
+        if let Some(c) = ground_color(theme, ground, alpha, host, bed)
             && !out.contains(&c)
         {
             out.push(c);
@@ -354,15 +389,30 @@ fn ground_colors(theme: &Theme, ground: u16) -> Vec<HexColor> {
     out
 }
 
+fn follows_palette(theme: &Theme, field: &str) -> bool {
+    theme
+        .explicit_fields
+        .as_ref()
+        .is_some_and(|keys| !keys.contains(field) && !keys.manifest.contains(field))
+}
+
 /// 대상 하나를 맞춰 `fit`에 쓴다. 바탕은 보정 전 정본 값으로 잰다.
 fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget) {
     let v = canonical(target, theme);
     // 칸마다 (바탕, 잴 색들, 등급). 소수 알파 바탕은 토큰 알파와 n/255 두 색을 모두 잰다.
-    let cells: Vec<(u16, Vec<HexColor>, f64)> = CELLS
+    let mut cells: Vec<(u16, Vec<HexColor>, f64)> = MEASUREMENTS
         .iter()
-        .filter(|(t, _, _)| *t == target)
-        .map(|&(_, g, grade)| (g, ground_colors(theme, g), grade))
+        .filter(|(t, ..)| *t == target)
+        .map(|&(_, g, grade, host, bed)| (g, ground_colors(theme, g, host, bed), grade))
         .collect();
+    if target == InkTarget::TextMuted && follows_palette(theme, "surfaces.terminal.unfocused_fg") {
+        cells.extend(
+            crate::generated_ink_grounds::FIELD_MEASUREMENTS
+                .iter()
+                .filter(|r| r.0 == "surfaces.terminal.unfocused_fg")
+                .map(|&(_, g, grade, host, bed)| (g, ground_colors(theme, g, host, bed), grade)),
+        );
+    }
     let measured: Vec<(HexColor, f64)> = cells
         .iter()
         .flat_map(|(_, colors, grade)| colors.iter().map(|&c| (c, *grade)))
@@ -380,12 +430,16 @@ fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget) {
             }
         }
         None => InkFitOutcome::Failed {
+            // 같은 등급과 바탕을 여러 host에서 측정해도 진단은 한 번만 남긴다.
             below: cells
                 .iter()
                 .filter(|(_, colors, grade)| {
                     colors.iter().any(|&c| !passes(contrast(v, c), *grade))
                 })
-                .map(|&(g, _, _)| GROUNDS[usize::from(g)].0)
+                .map(|(g, _, grade)| (*g, grade.to_bits()))
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .map(|(g, _)| GROUNDS[usize::from(g)].0)
                 .collect(),
         },
     };
@@ -396,6 +450,94 @@ fn fit_target(theme: &Theme, fit: &mut InkFit, target: InkTarget) {
     });
 }
 
+/// 필드가 명시되지 않은 경우에만 원래 문맥별 칸을 모아 측정한다.
+fn fit_fields(theme: &Theme, fit: &mut InkFit) {
+    use crate::generated_ink_grounds::FIELD_MEASUREMENTS;
+    let set = |name: &str| {
+        theme
+            .explicit_fields
+            .as_ref()
+            .is_none_or(|keys| keys.contains(name))
+    };
+    let manifest = |name: &str| {
+        theme
+            .explicit_fields
+            .as_ref()
+            .is_some_and(|keys| keys.manifest.contains(name))
+    };
+    let terminal = theme.surface("terminal");
+    for (name, value) in [
+        ("text", theme.text),
+        ("subtext1", theme.subtext1),
+        ("placeholder", theme.placeholder),
+        ("blue", theme.blue),
+        ("green", theme.green),
+        ("red", theme.red),
+        ("mauve", theme.mauve),
+        ("lavender", theme.lavender),
+        ("search_match_active_fg", theme.search_match_active_fg),
+        ("surfaces.terminal.focused_fg", terminal.focused_fg),
+        ("surfaces.terminal.unfocused_fg", terminal.unfocused_fg),
+    ] {
+        let explicit = if name == "search_match_active_fg" {
+            theme.search_ink_set
+        } else {
+            set(name)
+        };
+        if explicit || (name.starts_with("surfaces.terminal.") && follows_palette(theme, name)) {
+            continue;
+        }
+        let cells: Vec<_> = FIELD_MEASUREMENTS
+            .iter()
+            .filter(|r| {
+                r.0 == name
+                    || (name == "text"
+                        && r.0 == "surfaces.terminal.focused_fg"
+                        && follows_palette(theme, r.0))
+            })
+            .flat_map(|&(_, g, grade, host, bed)| {
+                ground_colors(theme, g, host, bed)
+                    .into_iter()
+                    .map(move |c| (c, grade))
+            })
+            .collect();
+        if !fits(value, &cells)
+            && let Some(found) = search(value, &cells, theme.is_light)
+        {
+            fit.fields.insert(name, found.value);
+        }
+    }
+    for kind in ["terminal", "markdown"] {
+        let mut surface = theme.surface(kind).clone();
+        let before = surface.clone();
+        if kind == "terminal" {
+            if follows_palette(theme, "surfaces.terminal.focused_fg") {
+                surface.focused_fg = fit.fields.get("text").copied().unwrap_or(theme.text);
+            } else if let Some(c) = fit.fields.get("surfaces.terminal.focused_fg") {
+                surface.focused_fg = *c;
+            }
+            if follows_palette(theme, "surfaces.terminal.unfocused_fg") {
+                surface.unfocused_fg =
+                    fit.values[InkTarget::TextMuted as usize].unwrap_or(surface.unfocused_fg);
+            } else if let Some(c) = fit.fields.get("surfaces.terminal.unfocused_fg") {
+                surface.unfocused_fg = *c;
+            }
+        } else {
+            if !set("surfaces.markdown.focused_fg") && !manifest("surfaces.markdown.focused_fg") {
+                surface.focused_fg = fit.fields.get("text").copied().unwrap_or(theme.text);
+            }
+            if !set("surfaces.markdown.unfocused_fg") && !manifest("surfaces.markdown.unfocused_fg")
+            {
+                surface.unfocused_fg =
+                    fit.values[InkTarget::TextMuted as usize].unwrap_or(surface.unfocused_fg);
+            }
+        }
+        if surface != before {
+            fit.surfaces.insert(kind.to_owned(), surface);
+        }
+    }
+}
+
 /// 대상 전부를 맞춘다. 바탕은 모두 정본 값이라 맞추는 순서는 결과를 바꾸지 않는다.
 fn measure(theme: &Theme) -> InkFit {
     MEASURED.fetch_add(1, Ordering::Relaxed);
@@ -403,6 +545,7 @@ fn measure(theme: &Theme) -> InkFit {
     for t in InkTarget::ALL {
         fit_target(theme, &mut fit, t);
     }
+    fit_fields(theme, &mut fit);
     fit
 }
 
@@ -470,7 +613,17 @@ pub fn measured_count() -> usize {
 impl Theme {
     /// 파생 잉크 대비를 지금 색으로 다시 맞춘다. 색이나 밝기를 바꾼 뒤 부른다.
     pub fn refit_inks(&mut self) {
+        self.ink_fit = InkFit::empty();
         self.ink_fit = fit(self);
+    }
+
+    /// 바탕·파생식과 달리 잉크 사용처는 보정한 필드를 읽는다.
+    pub fn field_ink(&self, name: &str, canonical: HexColor) -> HexColor {
+        self.ink_fit.fields.get(name).copied().unwrap_or(canonical)
+    }
+
+    pub fn active_match_ink(&self) -> HexColor {
+        self.field_ink("search_match_active_fg", self.search_match_active_fg)
     }
 
     /// 정본이 미달이던 대상의 맞춤 기록(맞춘 것과 맞추지 못한 것). 시험·진단용이다.
@@ -489,8 +642,8 @@ impl Theme {
         let g = GROUNDS.iter().position(|(gid, _, _)| *gid == id)?;
         let g = u16::try_from(g).ok()?;
         Some((
-            ground_color(self, g, Alpha::Token)?,
-            ground_color(self, g, Alpha::Rounded)?,
+            ground_color(self, g, Alpha::Token, None, Bed::Token)?,
+            ground_color(self, g, Alpha::Rounded, None, Bed::Token)?,
         ))
     }
 
@@ -594,6 +747,33 @@ mod tests {
 
     /// Mocha 강조색을 알파 31로 bg-panel에 올리면 8비트 straight 합성이 (43, 48, 71)이다.
     /// egui premultiplied 경로는 (43, 48, 70)이라 이 값으로 두 경로가 갈린다.
+    #[test]
+    fn component_backings_use_the_matching_bed_under_the_translucent_layer() {
+        let mut c = crate::theme::tests::dummy_colors();
+        c.blue = crate::hex!("#00000080");
+        c.vi_cursor_bg = c.blue;
+        let term = c.surface_themes.entry("terminal".into()).or_default();
+        term.focused_bg = crate::hex!("#00000000");
+        term.unfocused_bg = crate::hex!("#ffffff22");
+        let md = c.surface_themes.entry("markdown".into()).or_default();
+        md.focused_bg = crate::hex!("#ff000088");
+        md.unfocused_bg = crate::hex!("#00ff0044");
+        let theme = Theme::with_colors(c, false);
+        let measured = |target, layer: &str| {
+            MEASUREMENTS
+                .iter()
+                .filter(|&&(t, g, ..)| t == target && GROUNDS[g as usize].0 == layer)
+                .flat_map(|&(_, g, _, host, bed)| ground_colors(&theme, g, host, bed))
+                .collect::<Vec<_>>()
+        };
+        let cursor = measured(InkTarget::ViCursorFg, "term-cursor");
+        assert!(cursor.contains(&crate::hex!("#000000")));
+        assert!(cursor.contains(&crate::hex!("#7f7f7f")));
+        let fills = measured(InkTarget::TextOnAccent, "fill-primary");
+        assert!(fills.contains(&crate::hex!("#7f0000")));
+        assert!(fills.contains(&crate::hex!("#007f00")));
+    }
+
     #[test]
     fn over_rounds_each_straight_channel() {
         // 알파 31(0x1f).

@@ -5,7 +5,7 @@ use crate::fallback::mocha_fallback_colors;
 use crate::file::ThemeFile;
 use crate::global::set_theme;
 use crate::scan::{ThemeEntry, scan_themes};
-use crate::store::BUILTIN_MOCHA_ID;
+use crate::store::{BUILTIN_LATTE_ID, BUILTIN_MOCHA_ID};
 use tasty_type_appearance::theme::Theme;
 
 /// 테마 색 파일과 별도로 설정에서 전달해야 하는 UI 배율·모션 설정.
@@ -57,7 +57,7 @@ pub fn install_global_with_runtime<C: ThemeApplyContext + ?Sized>(ctx: &C, rt: T
 }
 
 /// 캐시에서 테마를 찾아 기본 색에 병합하고 사용자 변경분을 비운다.
-/// 없는 ID는 Mocha로 대체하며 Mocha도 없으면 파일을 고치지 않고 내장 값을 사용한다.
+/// 기본 테마의 파일이 없으면 같은 테마의 내장 색을 쓴다. 그 밖의 없는 ID는 Mocha로 대체한다.
 /// ID와 파일에 명시된 밝기 모드도 갱신한다. 전역 테마 설치는 별도로 호출해야 한다.
 pub fn apply_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C, id: &str) {
     let entries = scan_themes();
@@ -82,10 +82,14 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
         return id.to_string();
     }
 
-    if id == BUILTIN_MOCHA_ID {
+    if matches!(id, BUILTIN_MOCHA_ID | BUILTIN_LATTE_ID) {
         // Runtime fallback is pure: preserve the file and use embedded colors immediately.
-        let const_file = ThemeFile::parse(crate::MOCHA_TOML_TEXT)
-            .expect("embedded mocha.toml must be valid TOML");
+        let text = if id == BUILTIN_LATTE_ID {
+            crate::LATTE_TOML_TEXT
+        } else {
+            crate::MOCHA_TOML_TEXT
+        };
+        let const_file = ThemeFile::parse(text).expect("embedded theme must be valid TOML");
         crate::plugin_defaults::record_user_fields(const_file.surfaces.clone());
         let (partial, is_light) = const_file.to_partial();
         // 현재 기본 색을 내장 전체 색상으로 먼저 초기화한다.
@@ -96,7 +100,7 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
         } else {
             ctx.set_theme_is_light(false);
         }
-        return BUILTIN_MOCHA_ID.to_string();
+        return id.to_owned();
     }
 
     tracing::warn!("theme '{id}' not found; falling back to mocha");
@@ -171,6 +175,25 @@ pub(crate) mod tests {
         );
         assert_eq!(ctx.base, mocha_fallback_colors());
         assert!(!ctx.is_light);
+    }
+
+    #[test]
+    fn light_stays_light_without_a_latte_file() {
+        let _guard = crate::plugin_defaults::test_guard();
+        let mut ctx = TestCtx::mocha();
+        assert_eq!(
+            apply_inner(&mut ctx, BUILTIN_LATTE_ID, true, &[]),
+            BUILTIN_LATTE_ID
+        );
+        assert!(ctx.is_light);
+        let mut colors = mocha_fallback_colors();
+        colors.apply_partial(
+            &ThemeFile::parse(crate::LATTE_TOML_TEXT)
+                .unwrap()
+                .to_partial()
+                .0,
+        );
+        assert_eq!(ctx.base, colors);
     }
 
     /// 설정에서 전달한 모션 감소 값이 Theme에 반영되는지 확인한다.

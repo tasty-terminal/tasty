@@ -645,10 +645,14 @@ pub fn generate(set: &TokenSet) -> Generated {
     let (semantic_color_accessors, semantic_color_skips) = generate_semantic_color_accessors(set);
     skips.extend(semantic_color_skips);
 
-    let (component_accessors, accessor_skips) = generate_component_accessors(set);
+    let mut errors = Vec::new();
+    let inks = ink_grounds::component_ink_fields(set).unwrap_or_else(|e| {
+        errors.push(e);
+        Default::default()
+    });
+    let (component_accessors, accessor_skips) = generate_component_accessors(set, &inks);
     skips.extend(accessor_skips);
 
-    let mut errors = Vec::new();
     let ink_grounds = ink_grounds::generate_ink_grounds(
         set,
         crate::GROUND_INK_JSON,

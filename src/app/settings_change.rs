@@ -14,6 +14,12 @@ use tasty_settings::Settings;
 /// 실행 시점 설정에 적용할 변경.
 #[derive(Debug, Clone)]
 pub(crate) enum SettingsChange {
+    #[cfg(feature = "gui")]
+    HubScript {
+        name: String,
+        path: std::path::PathBuf,
+        sha256: String,
+    },
     /// 지정한 필드만 바꾼다.
     RemoteTransfer {
         dir: Option<String>,
@@ -51,6 +57,23 @@ impl SettingsChange {
     /// `settings`에 적용하고 바뀐 것이 있는지 돌려준다. `false`면 저장하지 않는다.
     pub(crate) fn apply(&self, settings: &mut Settings) -> Result<bool, String> {
         match self {
+            #[cfg(feature = "gui")]
+            Self::HubScript { name, path, sha256 } => {
+                let old = settings
+                    .scripts
+                    .iter()
+                    .find(|s| s.path == *path)
+                    .map(|s| s.id.clone());
+                if let Some(id) = old {
+                    settings.scripts.rename(&id, name.clone());
+                    settings.scripts.update_hash(&id, sha256.clone());
+                    return Ok(true);
+                }
+                settings
+                    .scripts
+                    .add(name.clone(), path.clone(), sha256.clone());
+                Ok(true)
+            }
             Self::RemoteTransfer { dir, max_mb } => {
                 if let Some(dir) = dir {
                     settings.remote_transfer.dir = dir.clone();

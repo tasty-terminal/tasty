@@ -20,6 +20,16 @@ pub(crate) fn parse_or_route() -> anyhow::Result<Routed> {
     // UTF-8이 아닌 인자는 도움말·명령 해석·호스트 시작보다 먼저 사용 오류로 끝낸다.
     // 번역 초기화 뒤라 설정한 언어로 알린다.
     let args = cli::process_args_or_exit();
+    #[cfg(feature = "gui")]
+    let args = if args.len() == 2 && args[1].starts_with("tasty://") {
+        #[cfg(windows)]
+        super::hub_link::enqueue(&super::hub_link::from_windows_shell(&args[1]))?;
+        #[cfg(not(windows))]
+        super::hub_link::enqueue(&args[1])?;
+        vec![args[0].clone()]
+    } else {
+        args
+    };
 
     // tasty-cli 라이브러리 버전 대신 실행 바이너리의 버전을 표시한다.
     let cmd = cli::localized_command().version(env!("CARGO_PKG_VERSION"));
@@ -64,6 +74,8 @@ pub(crate) fn parse_or_route() -> anyhow::Result<Routed> {
     let forced_launch = cli.launch;
     #[cfg(not(debug_assertions))]
     let forced_launch = false;
+    #[cfg(feature = "gui")]
+    let forced_launch = forced_launch || super::hub_link::pending();
     if !forced_launch && std::env::var("TASTY_SURFACE_ID").is_ok() {
         return Ok(Routed::AugmentedHelp);
     }

@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 
 use tasty_themes::{LATTE_TOML_TEXT, MOCHA_TOML_TEXT, ThemeFile, mocha_fallback_colors};
 use tasty_type_appearance::color::HexColor;
-use tasty_type_appearance::generated_ink_grounds::{CELLS, GROUNDS};
+use tasty_type_appearance::generated_ink_grounds::{GROUNDS, MEASUREMENTS};
+use tasty_type_appearance::ink_fit::Bed;
 use tasty_type_appearance::ink_fit::{InkFitOutcome, InkTarget, Layer, Pole};
 use tasty_type_appearance::theme::{Theme, ThemeColors};
 
@@ -130,12 +131,18 @@ fn four(ratio: f64) -> String {
 /// 바탕 하나: 위층부터 처음 만나는 불투명 층까지 합성한다. 바탕이기도 한 대상은 보정 전 정본 값이다
 /// (page `RULES.md` §11 Order).
 /// `token`이 참이면 소수 알파 층을 토큰 알파 그대로, 거짓이면 그리는 값(n/255)으로 합성한다.
-fn ground_with(th: &Theme, ground: u16, token: bool) -> Option<HexColor> {
+fn ground_with(
+    th: &Theme,
+    ground: u16,
+    token: bool,
+    mut host: Option<u16>,
+    bed: Bed,
+) -> Option<HexColor> {
     let mut layers: Vec<(HexColor, Option<u8>)> = Vec::new();
     let mut cur = Some(ground);
     for _ in 0..MAX_DEPTH {
-        let (_, layer, parent) = GROUNDS[usize::from(cur?)];
-        let top = match layer {
+        let (name, layer, parent) = GROUNDS[usize::from(cur?)];
+        let mut top = match layer {
             Layer::Read(read) => (read(th), None),
             Layer::Mix(read, _) if !token => (read(th), None),
             Layer::Mix(_, mix) => {
@@ -144,29 +151,39 @@ fn ground_with(th: &Theme, ground: u16, token: bool) -> Option<HexColor> {
             }
             Layer::Target(t) => (th.canonical_ink(t), None),
         };
-        if top.0.a() == u8::MAX && top.1.is_none_or(|p| p >= 100) {
-            return Some(
-                layers
-                    .into_iter()
-                    .rev()
-                    .fold(top.0, |under, (t, a)| match a {
-                        Some(p) => over_fraction(t, t.a(), p, under),
-                        None => over(t, under),
-                    }),
-            );
+        let surface = match bed {
+            Bed::Token => None,
+            Bed::Terminal => Some(th.surface("terminal")),
+            Bed::Markdown => Some(th.surface("markdown")),
+        };
+        if let Some(colors) = surface {
+            match name {
+                "term" => top = (colors.focused_bg, None),
+                "term-unfocused" => top = (colors.unfocused_bg, None),
+                _ => {}
+            }
+        }
+        cur = parent.or_else(|| host.take());
+        if cur.is_none() || (top.0.a() == u8::MAX && top.1.is_none_or(|p| p >= 100)) {
+            return Some(layers.into_iter().rev().fold(
+                top.0.with_alpha(255),
+                |under, (t, a)| match a {
+                    Some(p) => over_fraction(t, t.a(), p, under),
+                    None => over(t, under),
+                },
+            ));
         }
         layers.push(top);
-        cur = parent;
     }
     None
 }
 
 /// 바탕 하나의 잴 색: 토큰 알파 합성과, 그와 다르면 n/255 합성.
-fn ground(th: &Theme, ground: u16) -> Vec<HexColor> {
+fn ground(th: &Theme, ground: u16, host: Option<u16>, bed: Bed) -> Vec<HexColor> {
     let mut out = Vec::new();
     for c in [true, false]
         .into_iter()
-        .filter_map(|t| ground_with(th, ground, t))
+        .filter_map(|t| ground_with(th, ground, t, host, bed))
     {
         if !out.contains(&c) {
             out.push(c);
@@ -177,7 +194,7 @@ fn ground(th: &Theme, ground: u16) -> Vec<HexColor> {
 
 /// 불투명 바탕(층이 하나뿐이라 두 알파가 같다)의 색.
 fn opaque(th: &Theme, ground: u16) -> Option<HexColor> {
-    ground_with(th, ground, true)
+    ground_with(th, ground, true, None, Bed::Token)
 }
 
 fn ground_id(id: &str) -> u16 {
@@ -188,12 +205,16 @@ fn ground_id(id: &str) -> u16 {
     u16::try_from(i).expect("ground index")
 }
 
-/// 대상의 칸: (바탕 index, 합성 바탕, 등급). 불투명 층이 없는 칸은 재지 않는다.
+/// 대상의 칸: (바탕 index, 합성 바탕, 등급). 맨 아래 층의 RGB를 불투명하게 읽는다.
 fn cells(th: &Theme, target: InkTarget) -> Vec<(u16, HexColor, f64)> {
-    CELLS
+    MEASUREMENTS
         .iter()
-        .filter(|(t, _, _)| *t == target)
-        .flat_map(|&(_, g, grade)| ground(th, g).into_iter().map(move |c| (g, c, grade)))
+        .filter(|(t, ..)| *t == target)
+        .flat_map(|&(_, g, grade, host, bed)| {
+            ground(th, g, host, bed)
+                .into_iter()
+                .map(move |c| (g, c, grade))
+        })
         .collect()
 }
 
@@ -302,7 +323,7 @@ fn distinct_colors() -> ThemeColors {
         &mut c.vi_cursor_bg,
         &mut c.search_match_bg,
         &mut c.search_match_active_bg,
-        &mut c.search_match_active_fg,
+        c.search_match_active_fg.as_mut().unwrap(),
         &mut c.ansi_black,
         &mut c.ansi_red,
         &mut c.ansi_green,
@@ -594,7 +615,7 @@ fn the_success_ink_reads_on_its_tint() {
     let th = u3();
     let tint = over(th.tint_success_bg(), th.bg_app());
     assert!(contrast(th.accent_success_raised(), tint) >= 4.5);
-    let grounds = ground(&th, ground_id("tint-success@crust"));
+    let grounds = ground(&th, ground_id("tint-success@crust"), None, Bed::Token);
     assert!(grounds.contains(&tint));
     for g in grounds {
         assert!(contrast(th.accent_success_raised(), g) >= 4.5);
@@ -853,4 +874,34 @@ fn the_independent_composite_rounds_an_exact_half_step_up() {
         "{}",
         four(contrast(candidate, token))
     );
+}
+
+#[test]
+fn component_backings_and_both_cursor_beds_keep_their_own_colors() {
+    let mut colors = mocha_colors();
+    colors.blue = hex("#00000080");
+    colors.vi_cursor_bg = hex("#00000080");
+    let terminal = colors.surface_themes.get_mut("terminal").unwrap();
+    terminal.focused_bg = hex("#00000022");
+    terminal.unfocused_bg = hex("#ffffff11");
+    let markdown = colors.surface_themes.get_mut("markdown").unwrap();
+    markdown.focused_bg = hex("#00ff0022");
+    markdown.unfocused_bg = hex("#ff000033");
+    let theme = Theme::with_colors(colors, false);
+    let rows = |target| {
+        cells(&theme, target)
+            .into_iter()
+            .map(|(_, c, _)| c)
+            .collect::<Vec<_>>()
+    };
+    let cursor = rows(InkTarget::ViCursorFg);
+    assert!(cursor.contains(&hex("#000000")));
+    assert!(cursor.contains(&hex("#7f7f7f")));
+    let find = rows(InkTarget::TextOnAccent);
+    assert!(find.contains(&hex("#007f00")));
+    assert!(find.contains(&hex("#7f0000")));
+    let body = rows(InkTarget::TextMuted);
+    assert!(body.contains(&hex("#00ff00")));
+    assert!(body.contains(&hex("#ff0000")));
+    assert_eq!(theme.ink_ground("fill-primary").unwrap().0, hex("#000000"));
 }

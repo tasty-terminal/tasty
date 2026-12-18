@@ -133,3 +133,21 @@ tasty list info       # GUI 인스턴스가 떠 있을 때 시스템 정보 IPC
 ## 패키지 빌드 (메인테이너)
 
 [dev-guide/build](dev-guide/build.md) · [dev-guide/build › dist 빌드 명령](dev-guide/build.md#dist-빌드-명령-카탈로그) · [dev-guide/release › 러너](dev-guide/release.md#러너).
+
+## Tasty Hub 설치 링크
+
+브라우저에서 Tasty로 열면 설치할 항목의 이름과 제작자, 종류, 버전, 저장 경로가 표시된다. 표시된 정보를 확인하고 설치를 누른다. 이미 파일이 있으면 덮어쓰기를 선택해야 한다. 확인 중 파일이 바뀌면 링크를 다시 연다. 취소하면 파일을 저장하지 않는다.
+
+- 테마는 `themes/<slug>.toml`에 저장한다. 설정에서 직접 선택한다. [설정 창에서 목록을 보고 설치](features/themes/index.md#tasty-hub에서-받기)할 때 쓰는 업데이트 기록에는 추가하지 않는다.
+- 언어팩은 기존 언어를 보완하면 `lang/<code>.toml`, 새 언어이면 `lang/<code>/pack.toml`에 저장한다. 재시작 후 언어를 선택한다.
+- 스크립트는 `scripts/<slug>.lua`에 저장하고 스크립트 관리자에 등록한다. 경고가 없어도 실행하기 전에 코드를 확인한다. 자동 실행 조건이 걸린 파일은 조건을 해제해야 교체할 수 있다.
+
+Windows MSI와 macOS 앱 번들은 링크 처리기를 포함한다. Linux deb와 rpm은 데스크톱 항목을 설치한다. AppImage는 데스크톱 통합 도구로 등록하거나 사용자 applications 디렉터리에 실행 파일의 절대 경로 뒤에 `%u`를 붙인 `Exec`과 `MimeType=x-scheme-handler/tasty;`를 지정한 데스크톱 항목을 등록한다. 브라우저에서 외부 앱을 물으면 Tasty를 선택한다.
+
+### 링크 계약
+
+Windows에서 셸이 install 뒤에 빈 경로를 나타내는 슬래시 하나를 덧붙여도 같은 설치 링크로 처리한다. macOS는 앱을 시작할 때와 실행 중일 때 모두 앱 델리게이트에서 링크를 받는다.
+
+`tasty://install?v=1&kind=theme&slug=night&version=1.0.0`은 형식 예시다. 네 키는 각각 한 번만 허용한다. 종류는 `theme`, `language-pack`, `script`이고 버전은 빌드 메타데이터를 뺀 SemVer다. 링크에 주소나 파일 경로를 추가할 수 없다.
+
+Tasty는 `config.toml`의 `[hub]`에 설정한 `address`로만 익명 요청을 보낸다. 기본 주소는 https://hub.tasty.zilhak.org 이다. 주소를 비우면 다운로드가 꺼진다. 링크를 열면 승인 전에 내용을 메모리로 받아 확인한다. 철회된 버전이나 SHA-256이 버전 정보와 응답의 `Repr-Digest` 중 하나라도 일치하지 않는 파일은 거부한다.

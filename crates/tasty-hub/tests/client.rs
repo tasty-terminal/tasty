@@ -195,3 +195,162 @@ fn errors_say_whether_the_hub_answered() {
         Err(HubError::Unreachable(_))
     ));
 }
+
+fn link(kind: &str) -> tasty_hub::InstallLink {
+    tasty_hub::InstallLink::parse(&format!(
+        "tasty://install?v=1&kind={kind}&slug=night&version=1.0.0"
+    ))
+    .unwrap()
+}
+
+fn version(text: &str) -> serde_json::Value {
+    serde_json::json!({"version":"1.0.0","yanked":false,"file":{"name":"../../unsafe","sha256":format!("{:x}",Sha256::digest(text.as_bytes()))}})
+}
+
+fn item(kind: &str, v: serde_json::Value) -> Reply {
+    Reply::json(&serde_json::json!({"id":"night","kind":kind,"name":"Night","owner":{"displayName":"Author"},"latestVersion":v}).to_string())
+}
+
+#[test]
+fn an_old_version_is_selected_exactly_and_ignores_the_download_name() {
+    let text = "label='verified'";
+    let mut latest = version(text);
+    latest["version"] = "1.0.1".into();
+    let history = Reply::json(&serde_json::json!({"versions":[version(text)]}).to_string());
+    let (hub, worker) = serve(vec![
+        item("theme", latest),
+        Reply::json(r#"{"versions":[],"next":"abc&extra=1"}"#),
+        history,
+        Reply::file(text, text),
+    ]);
+    let reviewed = hub.review(link("theme")).unwrap();
+    assert_eq!(reviewed.name(), "Night");
+    assert_eq!(reviewed.owner(), "Author");
+    assert_eq!(
+        reviewed.relative_path(),
+        std::path::Path::new("themes/night.toml")
+    );
+    let requests = worker.join().unwrap();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[2].contains("/versions?after=abc%26extra%3D1 "));
+    assert!(requests[3].contains("/theme/night/versions/1.0.0/download "));
+}
+
+#[test]
+fn either_yank_signal_or_a_mismatched_digest_blocks_the_review() {
+    let text = "label='verified'";
+    let mut v = version(text);
+    v["yanked"] = true.into();
+    let (hub, worker) = serve(vec![item("theme", v)]);
+    assert!(
+        matches!(hub.review(link("theme")),Err(HubError::Server(message)) if message.contains("withdrawn"))
+    );
+    worker.join().unwrap();
+    let mut withdrawn = Reply::file(text, text);
+    withdrawn.headers.push_str("Tasty-Yanked: true\r\n");
+    let mut missing = Reply::file(text, text);
+    missing.headers.clear();
+    for file in [
+        withdrawn,
+        missing,
+        Reply::file(text, "wrong"),
+        Reply::file("other", "other"),
+    ] {
+        let (hub, worker) = serve(vec![item("theme", version(text)), file]);
+        assert!(hub.review(link("theme")).is_err());
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn script_warnings_belong_to_the_selected_version_even_at_level_none() {
+    let text = "-- test";
+    let mut v = version(text);
+    v["warningLevel"] = "none".into();
+    v["warningFindings"] = serde_json::json!([{"level":"info","rule":"sample","line":4}]);
+    v["warningFindingsTruncated"] = true.into();
+    let (hub, worker) = serve(vec![item("script", v), Reply::file(text, text)]);
+    let reviewed = hub.review(link("script")).unwrap();
+    let review = reviewed.warnings().unwrap();
+    assert!(matches!(review.level, tasty_hub::Warning::None));
+    assert!(review.truncated);
+    assert_eq!(review.findings[0].line, 4);
+    worker.join().unwrap();
+}
+
+#[test]
+#[ignore = "requires a configured anonymous catalog and published install link"]
+fn review_published_version_without_installing() {
+    let origin = HubAddress::parse(&std::env::var("TASTY_TEST_CATALOG").unwrap())
+        .unwrap();
+    let link =
+        tasty_hub::InstallLink::parse(&std::env::var("TASTY_TEST_INSTALL_URL").unwrap()).unwrap();
+    let reviewed = Client::new(origin, "0.16.2").review(link).unwrap();
+    assert!(!reviewed.bytes().is_empty());
+    assert_eq!(reviewed.digest().len(), 64);
+}
+
+#[test]
+fn a_review_alone_does_not_install_and_approval_is_bound_to_the_previous_file() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("themes/night.toml");
+    let text = "label='night'";
+    let review = || {
+        let (hub, worker) = serve(vec![item("theme", version(text)), Reply::file(text, text)]);
+        let response = hub.review(link("theme")).unwrap();
+        worker.join().unwrap();
+        tasty_hub::Proposal::new(response, home.path().to_owned()).unwrap()
+    };
+    let proposal = review();
+    assert!(!path.exists());
+    assert_eq!(proposal.install(false).unwrap(), path);
+    assert!(review().install(false).is_err());
+    let approved = review();
+    std::fs::write(&path, "changed").unwrap();
+    assert!(approved.install(true).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "changed");
+    review().install(true).unwrap();
+    assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+}
+
+#[test]
+fn every_file_kind_is_written_only_to_its_own_destination() {
+    for (kind, code, form, path) in [
+        ("language-pack", "ko", "override", "lang/ko.toml"),
+        ("language-pack", "fr", "new", "lang/fr/pack.toml"),
+        ("script", "", "", "scripts/night.lua"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let text = "a = 1";
+        let mut v = version(text);
+        if kind == "script" {
+            v["warningLevel"] = "caution".into();
+            v["warningFindings"] = serde_json::json!([]);
+            v["warningFindingsTruncated"] = false.into();
+        } else {
+            v["languageCode"] = code.into();
+            v["languagePackForm"] = form.into();
+        }
+        let mut file = Reply::file(text, text);
+        file.headers.push_str("Tasty-Yanked: false\r\n");
+        let (hub, worker) = serve(vec![item(kind, v), file]);
+        let proposal =
+            tasty_hub::Proposal::new(hub.review(link(kind)).unwrap(), home.path().to_owned())
+                .unwrap();
+        worker.join().unwrap();
+        let expected = home.path().join(path);
+        assert!(!expected.exists());
+        assert_eq!(proposal.install(false).unwrap(), expected);
+        assert_eq!(std::fs::read_to_string(expected).unwrap(), text);
+    }
+}
+
+#[test]
+fn metadata_digest_cannot_be_replaced_by_a_matching_response_header() {
+    let (hub, worker) = serve(vec![
+        item("theme", version(THEME)),
+        Reply::file("label='altered'", "label='altered'"),
+    ]);
+    assert!(matches!(hub.review(link("theme")), Err(HubError::Mismatch)));
+    worker.join().unwrap();
+}

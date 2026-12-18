@@ -1,7 +1,8 @@
 [Desktop Entry]
 Name=Tasty
 Comment=Cross-platform GPU-accelerated terminal emulator
-Exec=tasty
+Exec=tasty %u
+MimeType=x-scheme-handler/tasty;
 Icon=tasty
 Terminal=false
 StartupNotify=true

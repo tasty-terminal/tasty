@@ -126,6 +126,9 @@
                                 System='yes'/>
                         </Component>
                         <Component Id='binary0' Guid='*'>
+                            <RegistryValue Root='HKLM' Key='Software\Classes\tasty' Type='string' Value='URL:Tasty'/>
+                            <RegistryValue Root='HKLM' Key='Software\Classes\tasty' Name='URL Protocol' Type='string' Value=''/>
+                            <RegistryValue Root='HKLM' Key='Software\Classes\tasty\shell\open\command' Type='string' Value='&quot;[#exe0]&quot; &quot;%1&quot;'/>
                             <File
                                 Id='exe0'
                                 Name='tasty.exe'

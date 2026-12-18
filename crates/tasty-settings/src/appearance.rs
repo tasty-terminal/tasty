@@ -187,7 +187,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme: "mocha".to_string(),
-            theme_base: mocha_fallback_colors(),
+            theme_base: mocha_fallback_colors().as_seed(),
             theme_overrides: PartialColors::default(),
             theme_is_light: false,
             background_opacity: 1.0,

@@ -15,8 +15,8 @@ pub(super) struct Plan {
 }
 
 impl Plan {
-    pub fn ready(&self) -> bool {
-        self.status == Status::AlreadyOnPath
+    pub(super) fn summary_key(&self) -> &'static str {
+        summary_key(&self.status)
     }
     pub fn detect(shell: &str) -> Self {
         Self::probe(shell).unwrap_or_else(|e| Self {
@@ -183,6 +183,49 @@ impl Plan {
                 *self = Self::detect(&wizard.preview().general.shell);
             }
             Err(reason) => self.status = Status::Failed(reason),
+        }
+    }
+}
+
+fn summary_key(status: &Status) -> &'static str {
+    match status {
+        Status::AlreadyOnPath => "setup.summary_cli_ready",
+        #[cfg(unix)]
+        Status::RcLineUnobserved(_) => "setup.summary_cli_saved",
+        #[cfg(any(windows, test))]
+        Status::UserPathUnobserved => "setup.summary_cli_saved",
+        _ => "setup.summary_cli_not_set",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finish_distinguishes_saved_path_from_ready_and_unregistered() {
+        assert_eq!(
+            summary_key(&Status::AlreadyOnPath),
+            "setup.summary_cli_ready"
+        );
+        assert_eq!(
+            summary_key(&Status::Unregistered),
+            "setup.summary_cli_not_set"
+        );
+        assert_eq!(
+            summary_key(&Status::UserPathUnobserved),
+            "setup.summary_cli_saved"
+        );
+        #[cfg(unix)]
+        {
+            assert_eq!(
+                summary_key(&Status::RcLineUnobserved(".zshrc".into())),
+                "setup.summary_cli_saved"
+            );
+            assert_eq!(
+                summary_key(&Status::LinkedNotOnPath),
+                "setup.summary_cli_not_set"
+            );
         }
     }
 }

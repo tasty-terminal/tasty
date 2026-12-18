@@ -29,7 +29,7 @@ use super::agent_origin;
 use super::connection::find_parked_with_workspace;
 use super::deliver_git_query_result;
 use super::mirror_objects::MirrorObjects;
-use super::navigation::{capture_focused_remote, restore_focus_after_delta, set_focus_to_surface};
+use super::navigation::{capture_focused_remote, set_focus_to_surface};
 use super::projection::{build_mirror_workspace, lease_mirror_ids, mirror_id_needs};
 use super::resources::{
     install_mirror_fallbacks, push_markdown_changed, push_markdown_content_result,
@@ -819,30 +819,24 @@ fn apply_mirror_structural_delta(
             ws.mirror = true;
 
             // 사용자가 새 surface를 만들었다면 옛 포커스 복원보다 새 surface 선택을 우선한다.
-            let mut focus_handled = false;
             if matches!(pending_focus, Some(PendingOpFocus::NewResource))
                 && newly_created_remote_ids.len() == 1
                 && let Some(&new_local) = newly_created_remote_ids
                     .first()
                     .and_then(|rid| sess.state.remote_to_local.get(rid))
             {
-                focus_handled = set_focus_to_surface(&mut scratch, &ws, new_local);
-            }
-            if !focus_handled {
-                let restored = restore_focus_after_delta(
-                    &mut scratch,
-                    &mut ws,
-                    old_focused_remote,
-                    &sess.state.remote_to_local,
-                );
-                // 옛 포커스가 사라졌으면 닫기 전에 구한 인접 후보를 시도한다. 후보도 없으면 원격 값을 유지한다.
-                if !restored && let Some(PendingOpFocus::Close { candidates }) = &pending_focus {
-                    for &remote_cand in candidates {
-                        if let Some(&local_cand) = sess.state.remote_to_local.get(&remote_cand)
-                            && set_focus_to_surface(&mut scratch, &ws, local_cand)
-                        {
-                            break;
-                        }
+                set_focus_to_surface(&mut scratch, &ws, new_local);
+            } else if old_focused_remote.is_none()
+                && let Some(PendingOpFocus::Close { candidates }) = &pending_focus
+            {
+                // An unmapped placeholder has no remote focus history. Otherwise the
+                // rebuilt local path already selected its surviving neighbour. Looking
+                // up the old surface globally would follow a move to another parent.
+                for remote in candidates {
+                    if let Some(&local) = sess.state.remote_to_local.get(remote)
+                        && set_focus_to_surface(&mut scratch, &ws, local)
+                    {
+                        break;
                     }
                 }
             }

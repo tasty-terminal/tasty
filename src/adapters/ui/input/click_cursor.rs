@@ -157,9 +157,19 @@ pub fn count_arrows(
 /// Check if a process name is a known shell.
 pub fn is_shell_process(name: &str) -> bool {
     matches!(
-        name,
+        tasty_utils::program_stem(name)
+            .to_ascii_lowercase()
+            .as_str(),
         "zsh" | "bash" | "fish" | "sh" | "dash" | "ksh" | "tcsh" | "csh" | "pwsh" | "powershell"
     )
+}
+
+#[test]
+fn windows_shell_suffixes() {
+    assert!(is_shell_process("bash.exe"));
+    assert!(is_shell_process("PWSH.EXE"));
+    assert!(!is_shell_process("node.exe"));
+    assert!(!is_shell_process("cmd.exe"));
 }
 
 /// Convert pixel coordinates to grid (col, row) within a terminal viewport.

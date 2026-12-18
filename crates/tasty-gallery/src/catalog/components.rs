@@ -40,6 +40,7 @@ pub mod glyph;
 pub mod html_address;
 pub mod html_chrome;
 pub mod html_display_backend;
+pub mod hub_install;
 pub mod hub_themes;
 pub mod image_viewer;
 pub mod info_modal;

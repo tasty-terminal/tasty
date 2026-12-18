@@ -47,19 +47,19 @@ impl crate::theme::Theme {
     /// `semantic.text-primary` → `{primitive.color-neutral-1100}`
     #[inline]
     pub fn text_primary(&self) -> HexColor {
-        self.text
+        self.field_ink("text", self.text)
     }
 
     /// `semantic.text-secondary` → `{primitive.color-neutral-1000}`
     #[inline]
     pub fn text_secondary(&self) -> HexColor {
-        self.subtext1
+        self.field_ink("subtext1", self.subtext1)
     }
 
     /// `semantic.text-placeholder` → `{primitive.color-neutral-900}`
     #[inline]
     pub fn text_placeholder(&self) -> HexColor {
-        self.placeholder
+        self.field_ink("placeholder", self.placeholder)
     }
 
     /// `semantic.accent-primary` → `{primitive.color-blue}`

@@ -16,7 +16,7 @@ pub struct ForegroundProcessInfo {
 /// than a user-launched program.
 pub fn is_known_shell_name(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    let stem = lower.strip_suffix(".exe").unwrap_or(&lower);
+    let stem = tasty_utils::program_stem(&lower);
     matches!(
         stem,
         "bash"

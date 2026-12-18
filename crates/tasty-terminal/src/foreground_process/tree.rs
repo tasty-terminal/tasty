@@ -90,7 +90,7 @@ impl ProcessSnapshot {
             }
         }
 
-        let (pid, raw_name) = if let Some((pid, name, _)) = shallowest_non_shell {
+        let (pid, name) = if let Some((pid, name, _)) = shallowest_non_shell {
             (pid, name)
         } else if found_descendant {
             // Only nested/leaf shells under this shell — show the deepest one.
@@ -103,15 +103,6 @@ impl ProcessSnapshot {
             (*pid, name.clone())
         };
 
-        let name = raw_name
-            .strip_suffix(".exe")
-            .or_else(|| raw_name.strip_suffix(".EXE"))
-            .unwrap_or(&raw_name)
-            .to_string();
-
-        if name.is_empty() {
-            return None;
-        }
         Some(ForegroundProcessInfo { name, pid })
     }
 }

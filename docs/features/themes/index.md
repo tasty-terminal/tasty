@@ -16,7 +16,7 @@
 
 `~/.tasty/themes/<id>.toml`(폴더 고정, 다른 경로 무시). 빌트인은 **앱 소유** — 부팅 시 임베드 정본과 동기화된다([design/systems/theme](../../design/systems/theme.md) "빌트인 테마 정책"):
 - `mocha`: 항상 정본 보장(누락/파싱 실패/내용 불일치 시 임베드로 덮어씀).
-- `latte`: first-run(빈 폴더)에만 자동 시드, 이후 파일 있으면 동기화·지우면 존중.
+- `latte`: first-run(빈 폴더)에만 자동 시드, 이후 파일 있으면 동기화·지우면 존중. 파일이 없는 상태에서 마법사의 Light를 고르면 파일을 다시 쓰지 않고 내장 Latte 색을 사용한다.
 - 사용자 테마: 자동 동기화/복구 없음, 로드 실패 시 mocha fallback.
 
 ### TOML 포맷

@@ -1968,6 +1968,9 @@ pub fn pages() -> Vec<Page> {
                     ],
                 ),
                 single(
+                    "hub-install", "Tasty Hub", "Install a script", None, components::hub_install::draw,
+                ),
+                single(
                     "script-confirm",
                     "Script changed confirm",
                     "TOFU gate — run the changed script?",

@@ -34,6 +34,7 @@ pub enum PopupPayload {
     /// 점유를 강제로 풀지 확인할 workspace.
     ConfirmForceDetach(crate::model::WorkspaceId),
     /// 원격에서 닫기 전 확인을 기다리는 닫기 요청.
+    HubInstall(Box<super::hub_install::Review>),
     ConfirmCloseRemote(Box<super::confirm_close_remote::PendingCloseRemote>),
     /// 도구 메뉴 셸 안쪽 폭. 열 때와 그릴 때 가장 넓은 라벨로 잰다.
     ToolsMenu {
@@ -156,6 +157,7 @@ impl std::fmt::Debug for PopupPayload {
                 .field("inner_width", inner_width)
                 .finish(),
             Self::ScriptConfirm(p) => f.debug_tuple("ScriptConfirm").field(&p.script_id).finish(),
+            Self::HubInstall(_) => f.write_str("HubInstall"),
             Self::ChildGraph(_) => f.write_str("ChildGraph"),
             Self::WorkflowList(_) => f.write_str("WorkflowList"),
             Self::Approval(a) => f.debug_tuple("Approval").field(a).finish(),

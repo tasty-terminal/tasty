@@ -456,6 +456,6 @@ component duration 접근자는 `Millis`를 반환한다. egui에는 `to_secs_f3
 
 ## 터미널 셀 강조색 합성
 
-선택·vi 커서·링크·검색 강조는 이 순서로 현재 셀 배경 위에 합성한다. `renderer/overlay.rs::composite_over`가 source-over 색을 계산하며 `fill_surface`와 `render_cell` 모두 이를 사용한다. 새 강조를 추가할 때 두 경로를 확인한다.
+vi 커서가 있는 칸에서는 선택 채움을 건너뛰고 셀 배경에 커서 채움을 합성한다. 그 밖의 선택 칸에는 선택 채움을 쓴다. 링크와 검색 강조는 그 뒤에 처리한다. `renderer/overlay.rs::composite_over`가 source-over 색을 계산하며 `fill_surface`와 `render_cell` 모두 이를 사용한다. 새 강조를 추가할 때 두 경로를 확인한다.
 
 불투명 강조색은 원래 값과 같고, 불투명 셀 배경 위에 반투명 강조를 합성해도 결과는 불투명하다. alpha는 창 아래를 비추는 값이 아니다. 셀 기본색·SGR 배경·block 커서는 이 강조 합성의 대상이 아니며, 별도 quad인 IME preedit도 포함하지 않는다. GPU 셀 배경 파이프라인은 REPLACE를 유지한다.

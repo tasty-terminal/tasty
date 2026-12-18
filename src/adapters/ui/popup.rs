@@ -32,6 +32,7 @@ mod focus_owner_tests;
 pub(crate) mod frame;
 pub(crate) mod frame_keys;
 pub(crate) mod header_drag;
+pub(crate) mod hub_install;
 pub(crate) mod keys;
 #[cfg(test)]
 #[path = "popup/level_filter_tests.rs"]
