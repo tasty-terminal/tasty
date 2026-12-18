@@ -47,7 +47,7 @@ Details: [`docs/features/agent-collaboration/index.md`](docs/features/agent-coll
 - Plugins are set up to exit when the host exits, using a Job Object on Windows, a parent-death signal on Linux, and an SDK watchdog on macOS.
 - A plugin can add CLI subcommands, IPC namespaces, its own surface types (rendered by the plugin itself or shown in a web view), popups and tool menu entries, file handlers, settings pages, hook events, and completion rules for workflow tasks.
 - The manifest is the plugin's contract with the host. It declares what the plugin adds and which events it subscribes to and publishes, and the host checks it for conflicts and duplicates at install and load time. Manifests are signed with ed25519, and a plugin with an unknown key or without verification asks for confirmation before it is installed.
-- The Markdown, Image, HTML, Git, and Clipboard viewers and the Claude Code and Codex integrations that ship with Tasty are plugins built on the same SDK as third-party ones.
+- The Markdown, Image, HTML, Git, and Clipboard viewers and the Claude Code, Codex, Pi, Oh My Pi (OMP), and OpenCode integrations that ship with Tasty are plugins built on the same SDK as third-party ones.
 
 Details: [`docs/features/plugin-system/index.md`](docs/features/plugin-system/index.md), [`docs/dev-guide/plugin-development.md`](docs/dev-guide/plugin-development.md)
 
@@ -56,7 +56,7 @@ Details: [`docs/features/plugin-system/index.md`](docs/features/plugin-system/in
 - Connect to a Tasty instance already running on another machine and keep working in its workspaces from your own window. A single surface or a whole workspace can be attached. It appears locally as a mirror, and your input goes to the remote PTY.
 - One client holds an attached surface at a time. A second attach is refused and told who the holder is, and input from the remote machine's own keyboard and agents is blocked while the hold lasts.
 - The hold is released when the connection closes or when heartbeats stop (sent every 5 seconds, declared dead after 30 by default, configurable). The user at the remote machine can force a detach at any time.
-- Tasty adds no network protocol, authentication, or encryption of its own. The server listens on loopback only, and the client reaches it through a tunnel opened with the system `ssh`.
+- Tasty adds no encryption of its own and opens no port to the network for attach. The IPC server that accepts attach connections listens on loopback only, and the client reaches it through a tunnel opened with the system `ssh`. Each attach connection is then checked with a connection token and a device signature.
 - A local workspace can be mapped to a remote profile and workspace, and then it attaches automatically when it is activated.
 
 Details: [`docs/features/remote-attach/index.md`](docs/features/remote-attach/index.md), [`docs/features/remote-profiles/index.md`](docs/features/remote-profiles/index.md)

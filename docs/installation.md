@@ -105,7 +105,7 @@ Authenticode 서명이 없어 첫 실행 시 "Windows의 PC 보호" 경고가 �
 
 복구와 변경도 앱 목록의 **수정** 이나 `.msi` 재실행으로 한다. 앱 목록에는 Windows Installer 가 등록한 기본 항목이 그대로 보인다.
 
-> `.zip` 은 설치 개념이 없으므로 압축 해제한 폴더를 지우면 끝. 단 `~/.tasty/` 사용자 데이터는 수동 삭제해야 한다.
+> `.zip` 은 설치 개념이 없으므로 압축 해제한 폴더를 지우면 끝. 첫 실행 설정에서 사용자 Path 등록에 동의했다면 그 항목도 직접 지운다. `~/.tasty/` 사용자 데이터는 수동 삭제해야 한다.
 
 빌드 측면은 [dev-guide/build](dev-guide/build.md) "Windows MSI".
 
@@ -150,4 +150,4 @@ Windows에서 셸이 install 뒤에 빈 경로를 나타내는 슬래시 하나�
 
 `tasty://install?v=1&kind=theme&slug=night&version=1.0.0`은 형식 예시다. 네 키는 각각 한 번만 허용한다. 종류는 `theme`, `language-pack`, `script`이고 버전은 빌드 메타데이터를 뺀 SemVer다. 링크에 주소나 파일 경로를 추가할 수 없다.
 
-Tasty는 `config.toml`의 `[hub]`에 설정한 `address`로만 익명 요청을 보낸다. 기본 주소는 https://hub.tasty.zilhak.org 이다. 주소를 비우면 다운로드가 꺼진다. 링크를 열면 승인 전에 내용을 메모리로 받아 확인한다. 철회된 버전이나 SHA-256이 버전 정보와 응답의 `Repr-Digest` 중 하나라도 일치하지 않는 파일은 거부한다.
+배포 빌드의 Tasty는 공식 주소 https://hub.tasty.zilhak.org 로만 익명 요청을 보내며 이 주소를 바꿀 수 없다. 디버그 빌드는 환경 변수 `TASTY_HUB_ADDRESS`에 쓸 수 있는 주소가 있으면 그 주소로 보낸다. 링크를 열면 승인 전에 내용을 메모리로 받아 확인한다. 철회된 버전이나 SHA-256이 버전 정보와 응답의 `Repr-Digest` 중 하나라도 일치하지 않는 파일은 거부한다.

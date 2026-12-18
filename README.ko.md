@@ -47,7 +47,7 @@ Tasty 의 모든 API 는 **사용자 행동**(키보드/마우스/OS 네이티�
 - 호스트가 종료되면 플러그인도 종료하도록 Windows의 Job Object, Linux의 부모 종료 시그널, macOS SDK의 watchdog을 사용한다.
 - 플러그인은 CLI 서브커맨드, IPC 네임스페이스, 자체 서피스 종류(플러그인이 직접 렌더하거나 웹뷰로 표시), 팝업과 도구 메뉴 항목, 파일 핸들러, 설정 페이지, 훅 이벤트, workflow 작업의 완료 판정 규칙을 추가할 수 있다.
 - 매니페스트는 플러그인과 호스트의 계약이다. 플러그인이 더하는 기능과 구독·발행할 이벤트를 선언하고, 호스트는 설치·로드 때 충돌과 중복을 검사한다. 매니페스트는 ed25519 로 서명하며, 서명 키를 모르거나 인증되지 않은 플러그인은 설치하기 전에 확인을 받는다.
-- 기본으로 들어 있는 Markdown, Image, HTML, Git, Clipboard 뷰어와 Claude Code, Codex 연동은 모두 외부 플러그인과 같은 SDK 로 만든 플러그인이다.
+- 기본으로 들어 있는 Markdown, Image, HTML, Git, Clipboard 뷰어와 Claude Code, Codex, Pi, Oh My Pi(OMP), OpenCode 연동은 모두 외부 플러그인과 같은 SDK 로 만든 플러그인이다.
 
 자세한 내용: [`docs/features/plugin-system/index.md`](docs/features/plugin-system/index.md), [`docs/dev-guide/plugin-development.md`](docs/dev-guide/plugin-development.md)
 
@@ -56,7 +56,7 @@ Tasty 의 모든 API 는 **사용자 행동**(키보드/마우스/OS 네이티�
 - 다른 컴퓨터에서 이미 실행 중인 Tasty 에 연결해, 그쪽 워크스페이스에서 하던 작업을 내 창에서 이어 간다. 서피스 하나 또는 워크스페이스 전체를 attach 할 수 있다. attach 한 대상은 내 쪽에 mirror 로 나타나고 입력은 원격 PTY 로 전달된다.
 - attach 된 서피스는 한 번에 한 클라이언트만 점유한다. 두 번째 attach 는 거부되면서 현재 점유자를 알려 주고, 점유 중에는 원격 컴퓨터 쪽의 키보드와 에이전트 입력이 차단된다.
 - 연결이 닫히거나 heartbeat 가 끊기면(5초마다 전송, 기본 30초 동안 없으면 끊긴 것으로 판단, 설정으로 변경 가능) 점유가 풀린다. 원격 컴퓨터 앞의 사용자는 언제든 강제로 detach 할 수 있다.
-- 네트워크 프로토콜, 인증, 암호화를 따로 만들지 않았다. 서버는 loopback 에서만 listen 하고, 클라이언트는 시스템 `ssh` 로 연 터널을 통해 접속한다.
+- 암호화를 따로 만들지 않았고 attach 를 위해 외부에 포트를 열지 않는다. attach 연결을 받는 IPC 서버는 loopback 에서만 listen 하고, 클라이언트는 시스템 `ssh` 로 연 터널을 통해 접속한다. 그 위에서 attach 연결마다 연결 토큰과 기기 서명을 확인한다.
 - 로컬 워크스페이스를 원격 프로필과 원격 워크스페이스에 연결해 두면, 그 워크스페이스를 활성화할 때 자동으로 attach 된다.
 
 자세한 내용: [`docs/features/remote-attach/index.md`](docs/features/remote-attach/index.md), [`docs/features/remote-profiles/index.md`](docs/features/remote-profiles/index.md)
