@@ -26,4 +26,6 @@ Tasty가 그리는 메뉴·컨트롤의 비활성 모양은 [테마 시스템](.
 - Explorer의 들어 있는 폴더에서 보기(`show_in_folder_row`, `src/view/main/explorer_show_in_folder.rs`).
 - 터미널 우클릭 메뉴의 복사·줄바꿈 없이 복사(`terminal_selection_items`).
 - 로컬 workspace 메뉴의 강제 끊기(`force_detach_items`). 저장된 원격 행·에이전트 mirror는 다른 client가 점유할 수 없어 종류 기준으로 숨긴다.
-- 서피스·탭·페인을 이곳으로 이동(`push_surface_move_items`, `push_tab_move_items`, `src/view/main/move_menu.rs`).
+- 탭 메뉴의 왼쪽·오른쪽 이동(`build_tab_context_menu_items`)과 workspace 메뉴의 위·아래 이동(`build_workspace_context_menu_items`, 둘 다 `src/view/main/redraw.rs`).
+- 디스플레이 창 탭 메뉴의 고정 해제와 메인 창에 붙이기(`append`, `src/view/main/display_menu.rs`).
+- 서피스·탭·페인을 이곳으로 이동(`push_surface_move_items`, `push_tab_move_items`, `src/view/main/move_menu.rs`)과 workspace를 이곳으로 이동(`build_workspace_context_menu_items`).

@@ -19,7 +19,7 @@ busy는 이전에 확인한 상태를 기억한다. 입력 직후 에코만 있�
 
 (3)의 재그리기 구간은 Tasty가 OS PTY 크기를 바꾼 뒤의 출력이다. 창 크기 변경, 숨은 터미널이 보이게 될 때의 적용, 절전 복귀가 해당한다. 입력 에코처럼 idle을 busy로 바꾸지 않고 이미 busy인 상태는 유지한다. 구간 길이 700ms는 사용자 결정(2026-11-24)이며 Codex의 약 500ms resize debounce 측정이 근거다. 규칙과 구현 위치는 [그릴 때 적용](render-on-draw.md#적용이-일으킨-출력)에 있다.
 
-(3)의 입력 에코 구간은 화면 다시 그리기 상한도 쓴다. 이 구간의 출력이 일으킨 다시 그리기는 출력 상한이 아니라 입력 상한을 따른다. 판정 함수는 하나다(`crates/tasty-terminal/src/accessors.rs` `is_input_echo`). 규칙은 [GPU 렌더링 — 유발원과 상한 적용](../../dev-guide/gpu-rendering.md#유발원과-상한-적용)에 있다.
+(3)의 입력 에코 구간은 화면 다시 그리기 상한도 쓴다. 이 구간의 출력이 일으킨 다시 그리기는 출력 상한이 아니라 입력 상한을 따른다. 두 곳은 출력이 도착할 때 `TerminalState::record_activity`(`crates/tasty-terminal/src/lib.rs`)가 기록한 같은 값을 읽는다. 화면 다시 그리기는 `Terminal::last_output_is_input_echo`(`crates/tasty-terminal/src/accessors.rs`)로 조회한다. 규칙은 [GPU 렌더링 — 유발원과 상한 적용](../../dev-guide/gpu-rendering.md#유발원과-상한-적용)에 있다.
 
 busy를 해제하는 조건은 (1)과 (2)다. 입력은 해제 조건이 아니다. 입력 이전의 프로그램 출력은 뒤따른 입력 때문에 에코로 바뀌지 않는다.
 
@@ -84,7 +84,7 @@ PTY 전경 프로세스는 매 프레임이 아닌 약 1초마다 조회한다(`
 
 프로세스 조회는 fork 없이 시스템 호출이나 파일 읽기로 처리한다. Windows는 한 번의 폴링에서 시스템 프로세스 스냅샷을 만들고 모든 surface가 공유한다. 중첩 셸은 건너뛰고 가장 얕은 비셸 자손을 골라 짧게 실행되는 보조 프로세스 때문에 이름이 자주 바뀌는 것을 줄인다. Windows는 PID를 재사용하므로 부모 PID 연결이 순환할 수 있다(셸 자신이 순환에 들어가는 경우 포함). 탐색은 PID마다 한 번만 펼쳐 스냅샷 크기 안에서 끝나고, 이미 지난 PID로 돌아오는 연결은 무시한 채 나머지 자손에서 같은 규칙으로 고른다. Tasty 자신의 PID는 탐색에서 뺀다. Tasty가 모든 셸의 부모이므로 셸 아래에 Tasty가 보이는 것은 종료된 Tasty 부모의 PID를 셸 자손이 물려받은 경우뿐이다.
 
-StatusBar의 프로세스명도 이 1Hz 캐시(`CoreState::foreground_name`)를 읽으므로 표시가 최대 1초 늦을 수 있다.
+StatusBar의 프로세스명도 이 1Hz 캐시(`EngineRead::foreground_name`)를 읽으므로 표시가 최대 1초 늦을 수 있다.
 
 ## CLI/IPC
 

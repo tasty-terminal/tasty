@@ -215,7 +215,7 @@ mirror 가 서버의 이름을 아직 받지 못했거나 이름을 보내지 �
 한 스코프 상단에는 **한 번에 1개만 표시**, 나머지는 **큐** 에 대기한다.
 
 - **한 종류(고유 id)당 하나만**:
-  - 표시 중인 배너와 **동일 id** 가 다시 발생 → **카운트다운 초기화**(카운트다운 없는 배너면 무시).
+  - 표시 중인 배너와 **동일 id** 가 다시 발생 → **카운트다운 초기화**(카운트다운 없는 배너면 무시). 단, 배너를 부른 전경 프로세스의 세대(`origin_generation`)가 다르면 새 배너로 교체한다(`Replaced`).
   - 큐에 있는 배너와 **동일 id** → **무시**.
 - 표시 중 배너가 닫히면 큐에서 **하나씩 꺼내** 표시한다.
 - 큐 **최대 5개**. 꽉 찬 상태에서 새 배너 발생 시 **무조건 무시**.
@@ -249,6 +249,8 @@ mirror 가 서버의 이름을 아직 받지 못했거나 이름을 보내지 �
 | `shell-integration-missing` | Surface | 사용자가 직접 연 로컬 셸 surface가 출력은 있는데 PromptBoundary를 받지 못할 때. 로컬 PTY가 없는 원격 attach mirror에는 띄우지 않는다 | 정적 `content_fn` + 카운트다운·닫기. 동작이 없어 TTL 10초 뒤 닫힌다. TTL은 디자인 고정값이며 설정으로 노출하지 않는다 |
 | `attach-size-sync` | Workspace | 사용자가 연결한 활성 mirror에서 크기 변경이 자동 재시도 뒤에도 실패했을 때. 같은 세션의 재연결은 처음 연결한 출처를 유지한다 | `BannerContentSource::AttachSizeSync`(탭 이름·다시 시도 중 여부)를 `tasty_ui_widgets::attach_size_sync_banner_content`로 그린다. 다시 시도·닫기 버튼이 내용 안에 있어 모서리 닫기 슬롯을 쓰지 않으며, 좁으면 다시 시도만 아래 줄로 내린다. 버튼은 App 이 그 세션에 적용하고 × 는 실패 목록을 비운다. 상세는 [attach 동작](../../dev-guide/attach-behavior.md#크기-요청의-응답과-재시도) |
 
+html 문서 안내인 `html-size`·`html-remote`·`html-script`도 Surface 범위 호스트 배너이며 동작은 앞의 html 안내 설명을 따른다.
+
 ## IPC / debug
 
 - `surface.read_since_mark` 등 터미널 읽기에는 배너 텍스트를 넣지 않는다. 배너는 egui의 `Order::Foreground`로 그려지며 termwiz 그리드와 분리돼 있다. 별도 텍스트 필터는 필요 없다.
@@ -258,7 +260,8 @@ mirror 가 서버의 이름을 아직 받지 못했거나 이름을 보내지 �
     셸 rect 의 출처는 hover 판정이 쓰는 것과 같은 `card_rects` 라 **직전 프레임 실측**이고,
     그래서 뜬 직후 첫 프레임에는 없다 — 배너는 popup 과 달리 자기 좌표를 모델에 들고
     있지 않고 컨테이너가 매 프레임 배치한다.
-  - `debug.banner.show` (`show --banner-id <id> --scope <token> [--origin user|agent|system]`) — 배너 발생. `outcome`(`Shown`/`Refused`/`Queued`/`ResetCountdown`/`Ignored`) 반환.
+  - `debug.banner.show` (`show --banner-id <id> --scope <token> [--origin user|agent|system]`) — 배너 발생. `outcome`(`Shown`/`Refused`/`Queued`/`ResetCountdown`/`Ignored`/`Replaced`) 반환.
+  - `debug.banner.open` (`open --banner-id <id> [--surface <id>]`) — plugin 이 기여한 배너를 강제로 띄운다.
   - `debug.banner.close_instance` (`close-instance --instance-id <id>`)는 표시 중이거나 대기 중인 인스턴스 하나만 닫는다. `list`의 `last_closed`에서 최근에 닫힌 인스턴스의 ID, 범위와 사유를 확인한다.
   - `debug.banner.close` (`close --banner-id <id>`) — id 로 닫기(표시 중이면 큐 head 승격).
   - `debug.banner.set_countdown` (`set-countdown --scope <token> --seconds <n>`) — 표시 중 TTL 배너 남은 시간 강제 설정.
@@ -270,7 +273,7 @@ mirror 가 서버의 이름을 아직 받지 못했거나 이름을 보내지 �
 
 | 타입 | 역할 |
 |---|---|
-| `BannerDecl` | 호스트 배너 3종과 플러그인이 함께 쓰는 범위 종류·TTL·크기 힌트다. 열 때 선언 값으로 초기화한 뒤 인스턴스마다 남은 시간을 관리한다. |
+| `BannerDecl` | 호스트 배너와 플러그인이 함께 쓰는 범위 종류·TTL·크기 힌트다. 열 때 선언 값으로 초기화한 뒤 인스턴스마다 남은 시간을 관리한다. |
 | `BannerDef` | 호스트의 정적 콘텐츠 두 종류에 쓰는 고유 ID, `BannerDecl`, 그리기 함수다. `defs::all_defs()`·`defs::find(&str)`로 조회 |
 | `BannerState` | id·scope·ttl_ms·remaining_ms·content를 담는 표시 상태. `persistent`·`with_ttl`·`plugin_mesh`로 생성 |
 | `BannerInstance` | 창의 관리자가 수락할 때 발급한 `BannerInstanceId`, 출처와 표시 상태를 보관한다. 대기열에서 표시로 옮길 때도 같은 ID를 쓴다. |
@@ -290,10 +293,10 @@ mirror 가 서버의 이름을 아직 받지 못했거나 이름을 보내지 �
 
 큐와 TTL 처리인 `push`·`close_shown`·`advance`는 egui 없이 단위 테스트로 확인한다. plugin 배너도 같은 수명 관리를 사용하며 채널 규칙은 [egui-mesh 가이드](../../dev-guide/egui-mesh-channel.md)의 banner 절을 따른다.
 
-`draw()`는 `LayoutContext`에서 배치 영역을 계산한다. 호출자가 더보기 메뉴가 열린 scope 목록을 `more_menu_open_for: &[BannerScope]`로 전달하며(surface마다 메뉴가 따로 열린다), BannerManager가 팝업을 직접 조회하지는 않는다. 반환값은 `BannerDrawResult { hovered, more_clicked }`다.
+`draw()`는 `LayoutContext`에서 배치 영역을 계산한다. 호출자가 더보기 메뉴가 열린 scope 목록을 `more_menu_open_for: &[BannerScope]`로 전달하며(surface마다 메뉴가 따로 열린다), BannerManager가 팝업을 직접 조회하지는 않는다. 반환값은 `BannerDrawResult`이며 호출자가 주로 쓰는 값은 다음과 같다.
 
 - `hovered`는 `MainViewState.banner_hovered`를 통해 [입력 계층](../../architecture/input-layer.md)에 전달한다.
-- `more_clicked: Option<(BannerScope, egui::Rect)>`는 버튼의 scope와 사각형이다. 호출자가 이 값으로 대상 필드를 채우고 컨텍스트 메뉴를 연다.
+- `more_clicked: Vec<(BannerScope, egui::Rect)>`는 누른 버튼마다 scope와 사각형을 담는다. 호출자가 이 값으로 대상 필드를 채우고 컨텍스트 메뉴를 연다.
 
 마우스는 scope 전체가 아니라 실제 카드 영역에서만 소비한다. 그렇지 않으면 배너 아래 터미널 클릭까지 막힌다. 배치 영역(`banner_zone`)과 입력 영역(`card_rects`)을 구분하며, 카드 영역은 직전 프레임 값을 사용해 1프레임 늦게 반영된다. 위치가 고정된 persistent 배너에서는 이 지연이 드러나지 않는다.
 

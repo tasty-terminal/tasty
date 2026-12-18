@@ -26,6 +26,7 @@ tasty 에는 팝업을 만드는 경로가 **둘** 있다. 아래 문서 나머�
 
 - `large-file-confirm` — 대용량 파일 열기 확인. 크기 감지·확인 로직이 plugin in-process 소유(host 는 파일 크기를 stat 하지 않는다). 플러그인이 대상 surface를 지정해 `popup.show`를 호출한다.
 - `file-open` — markdown 파일 경로 입력 폼(경로 필드 + 찾아보기 + 열기/취소). `scope = "surface"` 라 대상 surface 가 보일 때만 그 영역 안에 뜬다. host 가 surface-kind capability `convert_input_popup="file-open"` 를 보고 convert/open 진입점에서 연다. 찾아보기는 host 소유 file_picker popup(`file_picker.trigger`, [내부 팝업 시스템](../design/systems/popup.md))으로 위임하고 팝업을 띄운 surface 의 폴더에서 출발시킨다, 열기 확정 시 context 의 `surface_id` 유무로 제자리 변환(`markdown.navigate`)/새 탭(`file_handler.dispatch`) 분기. 새 탭 쪽은 `owner_popup_instance` 에 자기 popup 을 실어 사용자 조작임을 알린다 — 빠지면 host 가 에이전트 요청으로 받아 새 탭을 선택하지 않고, 매칭 핸들러가 없어도 fallback picker 를 열지 않는다([파일 핸들러 (File handler)](../features/file-handler/index.md)). 상세: [markdown surface](../surfaces/markdown/index.md).
+- `file-convert` — `file-open` 과 같은 입력 폼. 명령 `convert_to_markdown` 이 `open_popup` 으로 열고, 확정하면 context 의 `origin_surface_id` surface 를 제자리 변환한다. 이 값이 없으면 폼을 만들지 않고 warn 로그만 남긴다.
 
 plugin 팝업 제작 절차는 [plugin-development](plugin-development.md) · [egui-mesh-channel](egui-mesh-channel.md) 참조. 갤러리 specimen 은 host-side 미러로 유지한다(gallery-completeness — plugin egui-mesh 를 갤러리가 직접 렌더하지 않으므로 폼/토큰/구조만 정합).
 
@@ -64,6 +65,7 @@ pub fn draw_my_popup(
 ```rust
 PopupDef {
     id: "my_popup",
+    keymap: None,                    // 현재 팝업에서 먼저 판정할 본문 바인딩이 있으면 Some(fn)
     decl: PopupDecl {
         outside_click: PopupOutsideClick::Unfocus, // Close = 바깥 클릭에 닫힘
         sticky_focus: false,                       // 포커스 판정이 읽지 않는 선언 값
@@ -83,6 +85,8 @@ PopupDef {
     draw_fn: |ui, _, _, cx| super::my_popup::draw_my_popup(ui, cx),
     on_open: None,                   // 새 인스턴스를 열기 직전에 할 일이 있으면 Some(fn)
     on_close: None,                  // 상태를 가지면 Some(정리 fn) (아래 "닫힘 정리")
+    #[cfg(debug_assertions)]
+    debug_payload: None,             // debug 열기에 실을 인스턴스 데이터가 있으면 Some(fn)
 }
 ```
 
@@ -110,6 +114,7 @@ state.dispatch_intent(
 | 필드 | 타입 | 설명 |
 |------|------|------|
 | `id` | `PopupId`(`&'static str`) | 고유 식별자 |
+| `keymap` | `Option<PopupKeymap>` | 이 팝업이 키 경로의 출발 노드일 때 조상의 단축키보다 먼저 판정하는 본문 바인딩. `search_bar`·`file_picker`·`tools_menu` 가 쓴다 |
 | `decl` | `PopupDecl` | 공통 선언. 팝업 사이 동작 차이는 이 값으로만 정한다(아래 "`PopupDecl` 속성") |
 | `title_key` | `&'static str` | i18n 키 → 타이틀바 |
 | `title_fn` | `Option<fn(&MainViewState, &EngineRead, &PopupPayload) -> String>` | 동적 제목. 설정 시 `title_key` 대신 매 프레임 인스턴스마다 호출하며 그 인스턴스의 데이터를 받는다. 길이 걱정 없이 원본 문자열 반환 — 폭 초과 시 elide 는 `draw.rs`가 공통 처리(아래 "타이틀 길이 처리" 참고) |
@@ -134,11 +139,11 @@ state.dispatch_intent(
 | `instances` | Single / PerScopeTarget / Multi / Queue | PerScopeTarget | host `PopupManager::instance_for`가 열기·다시 열기 요청이 쓸 인스턴스를 고를 때 읽는다 |
 | `covers_scope` | bool | true | 덮는 노드인지(`PopupState::covers`, 창 위로 펼친 팝업도 덮는다). 덮으면 scrim 을 깔고(`PopupManager::draw`) 배치 범위의 포인터 입력을 모두 가진다(`popup::press`, [덮는 팝업과 포인터](../design/systems/popup.md#덮는-팝업과-포인터)) |
 | `fit` | Collapse / Shrink | Collapse | 범위보다 클 때. `Collapse` 는 보기 버튼으로 접고 누르면 창 위로 펼친다(`popup::display`, [좁은 범위](../design/systems/popup.md#좁은-범위-접기와-펼침)). `Shrink` 는 범위에 맞춰 줄인다. `search_bar` 만 `Shrink` 다. 창 범위 팝업은 접지 않는다 |
-| `anchor` | ScopeCenter / ScopeTop / AtPoint / Cursor / Column | ScopeCenter | `Column` 과 `ScopeTop` 만 읽는다. `Column` 인스턴스는 호출자가 `set_notice_column` 으로 정한 안내 열에 연 순서로 위에서부터 쌓이고(폭은 열의 폭, 높이는 직전 프레임의 크기), 그리기 결과의 `column_rect` 가 차지한 사각형의 합이다. `ScopeTop` 인 보이는 팝업의 사각형은 `reserved_top_bands` 가 다른 배치가 피할 띠로 돌려준다. 나머지 값의 위치는 여는 쪽 `OpenRequest` 의 `placement` 가 정한다. 범위 가운데가 아닌 곳에 붙는 5개(`tools_menu`·`search_bar`·배너 더보기 메뉴·`modifier_hint`·`restore_notice`)만 다른 값을 적었다. 메인 창은 프레임마다 팝업을 그리기 전에 창 범위 배너와 `reserved_top_bands` 아래로 안내 열을 정하고, `column_rect` 를 attach 대기 칩이 이어 붙을 자리로 쓴다 |
+| `anchor` | ScopeCenter / ScopeTop / AtPoint / Cursor / Column | ScopeCenter | `Column` 과 `ScopeTop` 만 읽는다. `Column` 인스턴스는 호출자가 `set_notice_column` 으로 정한 안내 열에 연 순서로 위에서부터 쌓이고(폭은 열의 폭, 높이는 직전 프레임의 크기), 그리기 결과의 `column_rect` 가 차지한 사각형의 합이다. `ScopeTop` 인 보이는 팝업의 사각형은 `reserved_top_bands` 가 다른 배치가 피할 띠로 돌려준다. 나머지 값의 위치는 여는 쪽 `OpenRequest` 의 `placement` 가 정한다. 범위 가운데가 아닌 곳에 붙는 6개(`tools_menu`·`fallback_menu`·`search_bar`·배너 더보기 메뉴·`modifier_hint`·`restore_notice`)만 다른 값을 적었다. 메인 창은 프레임마다 팝업을 그리기 전에 창 범위 배너와 `reserved_top_bands` 아래로 안내 열을 정하고, `column_rect` 를 attach 대기 칩이 이어 붙을 자리로 쓴다 |
 | `scope_inset` | bool | true | 접힘 판정 경계에만 쓴다(`popup::display`). 배치 경계의 Surface 범위 안쪽 여백은 범위 종류로 정하고 원격 행 팝업만 범위 사각형을 그대로 쓴다. 원격 행 팝업은 선언 하나(`remote_row`)이고, 열 때 정하는 덮음 값(`OpenRequest::covers_scope`)으로 범위를 덮는 모양(마지막 화면 위)과 덮지 않는 모양을 고른다 |
-| `focus_on_open` | bool | true | 없음. 포커스는 여는 쪽 `OpenRequest` 의 `focus` 와 요청 출처가 정한다. 값은 사용자가 여는 주 경로가 포커스를 주는지를 적었다. 포커스 없이 여는 `transfer_progress`·`download_run_progress`, 에이전트 요청으로만 열리는 `approval`, 원격 행 팝업 `remote_row` 가 false 다. `notifications` 는 true 지만 단축키로 열 때는 지금 포커스를 가져가지 않는다(사이드바 클릭과 열기 경로가 다르다) |
-| `keyboard` | None / Keys / Text | Keys | 관리자는 `None` 인지만 읽는다. `None` 인 팝업은 열거나 눌러도 키보드 포커스를 받지 않고 다른 팝업의 포커스도 바꾸지 않으며, 맨 앞으로 올라오지 않고 다른 팝업 아래에 그린다. 키 주인(포커스 노드)도 되지 않는다. 본문 키 통로(`PopupCx.keys`)는 `None` 이면 키를 주지 않는다. `Keys`·`Text` 의 차이는 그 통로의 소비 집합(`popup::keys::consumes_key`)이고, 창의 키 경로도 같은 집합으로 그 팝업이 키를 받을지 정한다(`key_route::route_key`). 집합 밖 키는 팝업이 붙은 범위의 단축키로 오른다. `Text` 팝업의 명령 키 규칙은 `key_route::text_or_up`에 있다. 글자를 편집하는 입력칸이 있는 팝업이 `Text` 다: `rename`·`search_bar`·`command_palette`·`port_scanner`·`workflow_list`·`approval`·`remote_tool`·`file_picker`(저장 모드 이름 칸, 창의 파일 선택도 이 정의의 인스턴스). 키 주인이 아닌 `Keys`·`Text` 인스턴스(영역과 그 자식 레이어)의 텍스트 입력칸이 egui 포커스를 가지면 관리자가 모든 인스턴스를 그린 뒤 그 포커스를 놓는다(`popup::draw::text_focus`). 이번 패스 누름으로 얻은 포커스, 텍스트 입력칸이 아닌 위젯(버튼), `None` 인스턴스(복원 안내의 안쪽 포커스)는 남긴다 |
-| `escape` | Close / Unfocus / Ignore | Close | Esc 경로(`key_route::route_escape`), 창의 Esc 적용(`state::escape_gate`)과 팝업 층 중앙 단계(`popup::escape_step`)가 읽는다. 창은 수식키 없는 Esc 만 받는다(`RouteKey::bare_escape`, 논리 키가 없으면 물리 키). `Close`·`Unfocus` 키 주인이면 창이 그 Esc 를 본문에 넘기고 포커스를 푼다(푸는지는 `PopupState::receive_escape`). 본문이 그 Esc 를 쓰지 않았으면 `Close` 는 그 패스 중앙 단계가 사유 `Escape` 로 닫고, 펼친 팝업은 닫지 않고 다시 접는다. 썼는지는 `popup::escape_step`(`central_close`·`central_refold`)이 정본이다. `Ignore` 팝업은 Esc 수신자가 되지 않아 그 Esc 는 부모 경로로 간다(`key_route::route_escape`). `Unfocus` 는 `approval` 과 원격 행 팝업 `remote_row`, `Ignore` 는 explorer 충돌 질문 `explorer_conflict` 다(Esc 로 답하지도 닫히지도 않고, 그 Esc 는 아래 경로로 간다). 하위 화면이 있는 팝업은 `Close` 이고 하위 화면에서는 본문이 Esc 를 소비해 하위 화면만 닫는다(`workflow_list` 상세 보기는 목록으로, `remote_tool` 양식은 앞 화면으로). 별도 창(설정 창 등)도 같은 수신자 함수와 넘김 기록, 같은 중앙 단계를 쓴다([별도 창 입력 패스](../architecture/input-layer.md#별도-창-입력-패스)). 장면은 `workflow_list_escape_tests.rs`·`remote_tool.rs`·`file_chooser_popup_tests.rs` 시험이 정본이다 |
+| `focus_on_open` | bool | true | 없음. 포커스는 여는 쪽 `OpenRequest` 의 `focus` 와 요청 출처가 정한다. 값은 사용자가 여는 주 경로가 포커스를 주는지를 적었다. 포커스 없이 여는 `transfer_progress`·`download_run_progress`, 에이전트 요청으로만 열리는 `approval`, 원격 행 팝업 `remote_row`, 포커스를 받지 않는 `modifier_hint`·`restore_notice` 가 false 다. `notifications` 는 true 지만 단축키로 열 때는 지금 포커스를 가져가지 않는다(사이드바 클릭과 열기 경로가 다르다) |
+| `keyboard` | None / Keys / Text | Keys | 관리자는 `None` 인지만 읽는다. `None` 인 팝업은 열거나 눌러도 키보드 포커스를 받지 않고 다른 팝업의 포커스도 바꾸지 않으며, 맨 앞으로 올라오지 않고 다른 팝업 아래에 그린다. 키 주인(포커스 노드)도 되지 않는다. 본문 키 통로(`PopupCx.keys`)는 `None` 이면 키를 주지 않는다. `Keys`·`Text` 의 차이는 그 통로의 소비 집합(`popup::keys::consumes_key`)이고, 창의 키 경로도 같은 집합으로 그 팝업이 키를 받을지 정한다(`key_route::route_key`). 집합 밖 키는 팝업이 붙은 범위의 단축키로 오른다. `Text` 팝업이 소비 집합 밖의 명령 키를 받으면 경로에 맞는 단축키가 있을 때는 단축키로, 없을 때는 그 팝업으로 간다(`src/input/tree/handlers.rs`의 `content`·`finish`). 글자를 편집하는 입력칸이 있는 팝업이 `Text` 다: `rename`·`search_bar`·`command_palette`·`port_scanner`·`child_graph`·`workflow_list`·`approval`·`remote_tool`·`file_picker`(저장 모드 이름 칸, 창의 파일 선택도 이 정의의 인스턴스). 키 주인이 아닌 `Keys`·`Text` 인스턴스(영역과 그 자식 레이어)의 텍스트 입력칸이 egui 포커스를 가지면 관리자가 모든 인스턴스를 그린 뒤 그 포커스를 놓는다(`popup::draw::text_focus`). 이번 패스 누름으로 얻은 포커스, 텍스트 입력칸이 아닌 위젯(버튼), `None` 인스턴스(복원 안내의 안쪽 포커스)는 남긴다 |
+| `escape` | Close / Unfocus / Ignore | Close | Esc 경로(`key_route::route_escape`), 창의 Esc 적용(`state::escape_gate`)과 팝업 층 중앙 단계(`popup::escape_step`)가 읽는다. 창은 수식키 없는 Esc 만 받는다(`RouteKey::bare_escape`, 논리 키가 없으면 물리 키). `Close`·`Unfocus` 키 주인이면 창이 그 Esc 를 본문에 넘기고 포커스를 푼다(푸는지는 `PopupState::receive_escape`). 본문이 그 Esc 를 쓰지 않았으면 `Close` 는 그 패스 중앙 단계가 사유 `Escape` 로 닫고, 펼친 팝업은 닫지 않고 다시 접는다. 썼는지는 `popup::escape_step`(`central_close`·`central_refold`)이 정본이다. `Ignore` 팝업은 Esc 수신자가 되지 않아 그 Esc 는 부모 경로로 간다(`key_route::route_escape`). `Unfocus` 는 `approval` 과 원격 행 팝업 `remote_row`, `Ignore` 는 explorer 충돌 질문 `explorer_conflict`(Esc 로 답하지도 닫히지도 않고, 그 Esc 는 아래 경로로 간다)와 포커스를 받지 않는 `modifier_hint`·`restore_notice` 다. 하위 화면이 있는 팝업은 `Close` 이고 하위 화면에서는 본문이 Esc 를 소비해 하위 화면만 닫는다(`workflow_list` 상세 보기는 목록으로, `remote_tool` 양식은 앞 화면으로). 별도 창(설정 창 등)도 같은 수신자 함수와 넘김 기록, 같은 중앙 단계를 쓴다([별도 창 입력 패스](../architecture/input-layer.md#별도-창-입력-패스)). 장면은 `workflow_list_escape_tests.rs`·`remote_tool.rs`·`file_chooser_popup_tests.rs` 시험이 정본이다 |
 | `outside_click` | Close / Unfocus / Ignore | Unfocus | 바깥 클릭에 닫을지(`Close`) 포커스만 놓을지 |
 | `sticky_focus` | bool | false | 없음. 포커스 노드 판정이 읽지 않는다. 바깥 누름은 늘 포커스를 옮긴다([popup 설계](../design/systems/popup.md#sticky_focus)) |
 | `chrome` | TitleBar / Headless | TitleBar | 공통 타이틀바·닫기 버튼을 그릴지 |
@@ -151,7 +156,7 @@ state.dispatch_intent(
 | `shadow` | Modal / Popover | Modal | 셸 그림자 토큰(`draw::shadow_token`) |
 | `content_margin` | Default / None | Default | 콘텐츠 둘레 공통 여백(`space-xs`). 구역별 여백을 직접 두는 팝업은 `None` |
 
-"없음" 인 속성은 선언 값과 실제 동작이 다를 수 있다. 그때 동작은 오른쪽 칸이 적은 코드가 정한다. `decl_table_tests.rs` 가 등록된 팝업 35개(정의 34개와 설정 창의 단축키 충돌 확인)의 scrim·그림자·여백·셸 색과 `keyboard`·`escape`·`outside_click`·`focus_on_open` 값을 표로 고정한다. 팝업 공용 코드(`popup.rs`, `popup/` 바로 아래의 공용 파일)에서 팝업 id 를 비교해 그리기 값을 정하면 `popup_attributes_are_declared` 가 실패한다.
+"없음" 인 속성은 선언 값과 실제 동작이 다를 수 있다. 그때 동작은 오른쪽 칸이 적은 코드가 정한다. `decl_table_tests.rs` 가 등록된 팝업 39개(정의 38개와 설정 창의 단축키 충돌 확인)의 scrim·그림자·여백·셸 색과 `keyboard`·`escape`·`outside_click`·`focus_on_open` 값을 표로 고정한다. 팝업 공용 코드(`popup.rs`, `popup/` 바로 아래의 공용 파일)에서 팝업 id 를 비교해 그리기 값을 정하면 `popup_attributes_are_declared` 가 실패한다.
 
 등록 함수는 각 본문에 그릴 데이터와 허용한 동작만 넘긴다. 프리셋 선택과 다운로드 확인처럼 결정을 내리면 닫는 본문은 `PopupChoice<T>`로 선택값을 돌려준다. `Submit`은 선택한 작업을 한 번 실행하고 팝업을 닫는다. 포트 즐겨찾기처럼 같은 화면에서 값을 바꾸는 `Update`는 작업 뒤에도 팝업을 열어 둔다. 다운로드 확인은 사용자가 확인한 파일 요청을 함께 넘긴다.
 
@@ -262,7 +267,7 @@ scrim 이 덮는 rect 는 그 팝업의 `PopupScope` rect 다 — `Surface` 범�
 
 ## 본문의 키
 
-- 본문은 egui 입력을 직접 읽지 않고 키 통로 `cx.keys`(`popup::keys::PopupKeys`)로만 읽는다. 소스 가드 `source_guards::popup_body_key_gate::popup_layer_reads_no_keys_directly` 가 팝업 층 파일 출하 줄의 직접 읽기(`key_pressed(`·`consume_key(`·`Event::Key` 등)를 `파일:줄:형태` 로 막는다. 예외는 키 통로 파일 넷(`keys.rs`·`body_keys.rs`·`frame_keys.rs`·`window_input_test_support.rs`)과 plugin mesh 입력을 직렬화하는 `popup_render.rs::collect_mesh_popup_input` 하나다.
+- 본문은 egui 입력을 직접 읽지 않고 키 통로 `cx.keys`(`popup::keys::PopupKeys`)로만 읽는다. 소스 가드 `source_guards::popup_body_key_gate::popup_layer_reads_no_keys_directly` 가 팝업 층 파일 출하 줄의 직접 읽기(`key_pressed(`·`consume_key(`·`Event::Key` 등)를 `파일:줄:형태` 로 막는다. 예외는 키 통로 파일 넷(`keys.rs`·`body_keys.rs`·`frame_keys.rs`·`window_input_test_support.rs`)과 plugin mesh 입력을 직렬화하는 `popup_render.rs::collect_mesh_popup_input`, plugin 키 결속이 읽을 키 사건을 모으는 `popup_render/plugin_keys.rs::pass_keys` 다.
 - 기본 조작은 `BasicKey`(Escape·Confirm·Expand·화살표·Tab·BackTab)로 읽는다. 바인딩은 설정에 노출하지 않는 고정 값(`enter`, `shift+tab` 등)이고 수식키까지 정확히 같아야 맞는다. 그래서 Ctrl+Enter 는 `Confirm` 이 아니다. `consume` 은 누름을 입력에서 지우고, `pressed` 는 지우지 않고 본다(포커스된 버튼·입력칸이 같은 Enter 를 써야 하는 충돌 카드, 전송 오류, 이름 바꾸기).
 - 수식키가 붙은 조합은 `consume_key(수식키, 키)`(정확 일치, 소비 집합 안), 글자 단축키는 `consume_physical(후보)`(물리 키), egui 논리 일치를 쓰는 노드 키맵은 `take_keymap_presses`(파일 피커 목록 키 — 누름마다 조작으로 맞추고 피커 몫만 지운다)·`consume_keymap_binding`(검색 find)으로 읽는다.
 - 키 주인이 아닌 인스턴스와 선언 `keyboard = None` 은 모든 조회에서 빈 값을 받는다. 소비 집합 밖 누름도 빈 값이고 입력에 남는다. 창은 bare Esc가 아닌 경로 키 가운데 그 팝업이 쓰는 키만 egui에 싣고, 쓰지 않는 키는 붙은 범위와 그 위 level의 단축키로 보낸다([입력 계층의 키 입력 경로](../architecture/input-layer.md#키-입력-경로)). 덮는 팝업이 포커스면 덮인 범위 level의 단축키는 돌지 않는다.

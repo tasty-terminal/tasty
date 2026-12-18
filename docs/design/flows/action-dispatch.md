@@ -34,13 +34,13 @@ Intent는 동작을 요청할 때 사용한다. 처리 결과나 중간 데이�
 
 ### 사용자 입력 대기 = 반드시 2 Intent 분리
 
-확인 팝업의 사용자 응답을 한 Intent 안에서 기다리지 않는다. 첫 Intent는 팝업을 열고 대기 상태를 저장한 뒤 끝낸다. 응답이 오면 두 번째 Intent가 저장된 상태를 읽어 실행하거나 취소한다.
+확인 팝업의 사용자 응답을 한 Intent 안에서 기다리지 않는다. 첫 Intent는 팝업을 열고 끝낸다. 대기 중인 대상은 `state.dialogs`에 저장한다. 사용자가 확인하면 저장된 대상으로 두 번째 Intent를 보내고, 취소하면 팝업만 닫는다.
 
 ```rust
-Intent::PresetApplyRequest{kind,name} → handler: state.dialogs.pending_preset_apply = Some(ctx);
-                                                  state.dispatch_intent(OpenPopup{"confirm_preset_apply"});
-Intent::PresetApplyConfirmed → handler: let Some(ctx)=…take() else {return}; apply(ctx);
-Intent::PresetApplyCancelled → handler: …pending_preset_apply = None;
+open_preset_apply_popup → state.dialogs.preset_apply_targets에 대상 저장, 팝업 열기 Intent
+확인(submit_preset)     → Intent::ApplyPreset{kind,name,category,target_pane_id}
+                            .from_user_menu("preset_apply_popup")
+취소                    → 팝업 닫기(저장한 대상도 지움)
 ```
 
 사용자는 언제 응답할지 정해져 있지 않다. 그동안 큐를 막지 않아야 하며, 창 닫기나 설정 변경도 처리해야 한다. 대기 상태를 별도로 저장하면 진행 중인 작업도 확인할 수 있다. 사용자 대기 없이 끝나는 내부 후속 작업은 핸들러에서 추가 Intent를 등록하면 된다.
@@ -54,13 +54,16 @@ Intent::PresetApplyCancelled → handler: …pending_preset_apply = None;
 이름 변경 팝업은 workspace 이름·부제목과 탭 이름을 `Intent::DirectRename`으로 넣는다. App의 journal 명령 경로가 commit·projection 뒤 `user_direct`를 담은 완료 통지를 만든다. Domain 큐의 후속 처리는 이 표시를 싣지 않는다.
 
 ```rust
-pub struct DispatchedIntent { pub body: Intent, pub origin: IntentOrigin, pub trace_id: Option<String> }
+pub struct DispatchedIntent {
+    pub admitted: Instant, pub body: Intent, pub origin: IntentOrigin,
+    pub trace_id: Option<String>, pub completion: Option<u64>,
+}
 pub enum IntentOrigin { User { source: UserSource }, Agent { source: AgentSource }, System }
 //   UserSource: Shortcut(&str) / Menu(&str) / ContextMenu
 //   AgentSource: Ipc / Plugin(String) / Cli / Remote
 ```
 
-`System`은 OSC 등 자동 후속 처리다. `Remote`는 원격 client가 forward한 요청의 출처다. 로컬 View 포커스를 바꾸지 않으며 user/agent wire 표지는 원격 닫기 기록 정책에 사용한다. 구조 명령 admission(`src/app/journal/commands`)은 원 origin과 대상 ID를 유지한다. 구조 요청의 호출자는 `IntentOrigin`이 아니라 admission이 남기는 `actor`·`origin`이 기록한다. `actor`는 호출자 범위(`local`·`plugin:<id>`·`agent:<id>`)이고 `origin`은 유입 경로(`ipc`·`plugin`·`remote-structure`)다. 비구조 IPC 핸들러는 호출자가 plugin이어도 `Ipc`를 싣는다.
+`System`은 OSC 등 자동 후속 처리다. `Remote`는 원격 client가 forward한 요청의 출처다. 로컬 View 포커스를 바꾸지 않으며 user/agent wire 표지는 원격 닫기 기록 정책에 사용한다. 구조 명령 admission(`src/app/journal/commands`)은 원 origin과 대상 ID를 유지한다. 구조 요청의 호출자는 `IntentOrigin`이 아니라 admission이 남기는 `actor`·`origin`이 기록한다. `actor`는 호출자 범위(`local`·`plugin:<id>`·`agent:<id>`)이고 `origin`은 유입 경로(`ipc`·`plugin`·`remote-structure`)다. 창에서 나온 Intent는 `actor`가 `user`·`agent`·`system`이고 `origin`이 `intent:` 뒤에 `IntentOrigin`을 적은 값이다(`src/app/journal/commands/intents.rs`). 비구조 IPC 핸들러는 호출자가 plugin이어도 `Ipc`를 싣는다.
 
 팝업 A의 처리에서 B를 열면 B에도 A의 origin을 전달한다. 별도의 Cascade 출처를 만들지 않는다. `DispatchedIntent.trace_id`는 현재 생성자에서 `None`이며 Event Bus의 `trace_id`와는 별개다.
 
@@ -70,15 +73,16 @@ pub enum IntentOrigin { User { source: UserSource }, Agent { source: AgentSource
 
 `state.dispatch_intent(dispatched)`는 요청을 큐에 넣는다. 요청 출처를 붙이는 빌더로 `.from_user_shortcut("…")`, `.from_user_menu("…")`, `.cascaded_from(intent)`를 사용한다.
 
-IPC 엔진 핸들러는 창 대신 요청별 `IntentOutbox`를 받는다. 핸들러는 `out.push(dispatched)`로 요청을 넣고, 진입점의 게이트·`dispatch_routed`·`record_plugin_rss_samples`가 요청 종료 시 창 큐로 옮긴다. 한 요청 안에서는 추가한 순서를 유지하므로 게이트가 만든 Intent가 먼저 처리된다. [App·Engine·View 상태 소유권](../../dev-guide/app-state-ownership.md)를 따른다(대체: [App·Engine·View 상태 소유권](../../dev-guide/app-state-ownership.md), 이행 중).
+IPC 엔진 핸들러는 창 대신 요청별 `IntentOutbox`를 받는다. 핸들러는 `out.push(dispatched)`로 요청을 넣고, 요청이 끝날 때 `RequestScope::finish_with`가 모은 결과를 `RequestOutputs::apply`가 창 큐로 옮긴다(`src/adapters/ipc/request_scope.rs`). 핸들러가 넣은 Intent를 넣은 순서대로 먼저 옮기고, 게이트가 만든 알림 Intent를 그 뒤에 붙인다. [App·Engine·View 상태 소유권](../../dev-guide/app-state-ownership.md)를 따른다.
 
 GUI의 `App::dispatch_pending_intents`는 창과 parked state의 큐를 처리한다. 전체 등록 순서를 그대로 따르지는 않으며 `classify_intent`가 정한 종류별로 처리한다.
 
 | 종류 | 처리 순서 |
 |---|---|
 | `Immediate` | 같은 state에서 FIFO로 즉시 처리 |
-| `Intent::Domain` | 단계 C인 `run_domain_cascade`에서 FIFO로 처리 |
-| `PatchSettings` | 원 kind/plugin과 상대 변경을 고정하고 App settings 적용에서 순서대로 처리 |
+| `Domain` | `run_domain_cascade`에서 FIFO로 처리. `Intent::Domain`과 구조 생성·프리셋·원격 전달·설정 변경처럼 App 전체가 필요한 Intent가 여기에 든다 |
+
+`PatchSettings`도 `Domain`이며 원 kind/plugin과 상대 변경을 고정하고 App settings 적용에서 순서대로 처리한다.
 
 Domain 처리는 App 전체를 대여하므로 state별 처리 뒤로 분리한다. 큐를 `mem::take`로 꺼낸 뒤 순회하며, 처리 중 새로 등록한 Intent는 재진입을 피하기 위해 다음 프레임에 처리한다. journal admission·완료 오류는 원 요청의 engine 및 View binding을 확인해 표시한다. 그래서 사용자 메뉴에서 고른 mirror 차단 이동도 차단 toast를 띄운다.
 
@@ -88,7 +92,7 @@ Domain 처리는 App 전체를 대여하므로 state별 처리 뒤로 분리한�
 |---|---|---|---|
 | prepare_redraw 뒤 | `FramePhase::Geometry` | `GeometryEffect`: `DefaultGrid`, `Resize` | 입력 context와 IME가 새 grid를 본다(grid → tap → 입력) |
 | prepare_render_inputs 뒤 | `FramePhase::Inputs` | `InputEffect`: `FocusObserved`, `LocalMesh`, `RemoteMesh` | mesh 중계와 draw 전에 포커스 관측과 mesh context를 전달한다 |
-| render_if_dirty 뒤, finish_redraw와 native webview 동기화 전 | `FramePhase::Draw` | `DrawEffect`: `Html`, `PluginDisplay`, `RemoteMeshFull` | 이번 프레임의 HTML 배너 결정이 native reload·동기화 전에 gate에 반영된다 |
+| surface 프레임을 준비하고 제시한 뒤(`prepare_surface_frame`·`finish_surface_frame`), `finish_redraw`와 native webview 동기화 전 | `FramePhase::Draw` | `DrawEffect`: `Html`, `HtmlReceive`, `PluginDisplay`, `RemoteMeshFull` | 이번 프레임의 HTML 배너 결정이 native reload·동기화 전에 gate에 반영된다 |
 
 세 지점 모두 private 함수 `apply_frame_effects`에 도달한 단계를 넘긴다. 이 함수는 단계가 도달한 단계 이하인 `Intent::Frame`만 그 자리에서 원 요청의 `IntentOrigin`과 함께 적용한다. 일반 명령과 아직 오지 않은 단계의 효과는 출처 봉투를 그대로 둔 채 원래 순서로 큐에 되돌린다. 뒤 단계 효과는 같은 프레임의 해당 drain이, 일반 명령은 다음 일반 처리(`about_to_wait` 또는 다음 프레임 시작)가 처리한다. 그래서 draw 중 egui가 낸 탐색기 변경·원격 목록 조회·즐겨찾기·이미지 업로드 같은 일반 명령은 finish_redraw 전에 실행되지 않는다. 이 지점은 `classify_intent`와 debug intent 관측을 거치지 않는다. 단계 순서는 호출 위치와 넘기는 단계가 함께 정하며 `crates/tasty-doc-guards/src/source_guards/frame_phase_order.rs`가 소스 순서를 검사한다.
 
@@ -154,7 +158,7 @@ rustfmt가 `state` / `.popups` / `.open(`처럼 여러 줄로 나눈 호출도 �
 
 ## dedup
 
-같은 처리 주기에 같은 popup ID의 OpenPopup이 중복되면 핸들러가 `state.popups.is_open(id)`로 두 번째 요청을 무시한다. 큐에 넣는 시점에는 origin과 trace_id가 다른 요청을 같은 것으로 판단하지 않는다.
+OpenPopup 핸들러는 팝업 선언의 인스턴스 정책과 요청 범위로 이미 열린 인스턴스를 찾는다(`src/intent/popup.rs`의 `opened_for`). 있으면 새로 열지 않고, 큐 팝업이면 요청의 항목만 그 큐 뒤에 잇는다([popup 인스턴스](../systems/popup.md#인스턴스)). 큐에 넣는 시점에는 origin과 trace_id가 다른 요청을 같은 것으로 판단하지 않는다.
 
 ## 관련
 
@@ -172,6 +176,6 @@ entry는 별도의 core-writer guard가 명시 호출 위치로 검사하며, �
 
 ## 구조 명령의 확정과 실행
 
-App은 명시 대상과 원 요청 identity를 고정하고 데이터 홈 journal worker에 제출한다. CommandExecutor는 멱등 키 조회 뒤 순수 decide를 호출하며 EventStore가 사건·명령 결과·effect 의무를 함께 commit한다. App의 publication은 모든 대상 CoreState projection을 같은 cut으로 공개하고 ACK한다. EffectRunner와 SurfaceRestorer는 확정된 의무에 따라 실행 owner를 준비·회수하며 원 요청은 필요한 완료까지 보존된다. replay는 이 외부 실행을 반복하지 않는다.
+App은 명시 대상과 원 요청 identity를 고정하고 데이터 홈 journal worker에 제출한다. `JournalWorker`(`src/runtime/journal_product.rs`)는 멱등 키 조회 뒤 순수 decide를 호출하며 EventStore가 사건·명령 결과·effect 의무를 함께 commit한다. App의 publication은 모든 대상 CoreState projection을 같은 cut으로 공개하고 ACK한다. EffectRunner와 SurfaceRestorer는 확정된 의무에 따라 실행 owner를 준비·회수하며 원 요청은 필요한 완료까지 보존된다. replay는 이 외부 실행을 반복하지 않는다.
 
 비저널 입력·관측은 기존 intent/host event 경계로 처리한다. terminal tell·broadcast·respawn 입력은 App의 typed 실행 함수가 요청 처리 안에서 바로 쓴다. broadcast·respawn의 write는 `apply_live`의 `SendToSurface`를 큐 없이 적용하고, tell은 본문을 쓴 뒤 CR 제출을 Engine의 ack 대기에 예약한다. wire 해석과 응답·오류 변환은 IPC 봉투에 남는다. 이 큐의 drain이나 메시지 전달 성공은 구조 commit·자원 회수의 완료 조건을 대신하지 않는다. 상세 공개·Recovery 계약은 [자원 회수](../../architecture/resource-recovery.md), 저장 원본은 [저장소](../systems/storage.md)를 따른다.

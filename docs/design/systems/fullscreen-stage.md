@@ -9,7 +9,7 @@
 [concepts/ubiquitous-language](../../concepts/ubiquitous-language.md), 독립 무대와 창별 소유의 이유는 아래 설계 기준에 있다. 이 문서는 시스템 *동작 모델* 이고, 끝의 [기능 명세](#기능-명세--상태--인터페이스--acceptance-criteria) 절이 상태 · 인터페이스 · Acceptance Criteria 를 담는다.
 
 구현: `src/adapters/ui/fullscreen.rs`(무대 셸·닫힘 훅 처리) + `.../fullscreen/defs.rs`(정적
-테이블) + `src/fullscreen_stages.rs`(gui 무관 메타) + `MainViewState`(상태) + `Gpu::render`(렌더 분기).
+테이블) + `src/fullscreen_stages.rs`(gui 무관 메타) + `MainViewState`(상태) + `Gpu::prepare_frame`(렌더 분기).
 
 ## 모델
 
@@ -59,11 +59,16 @@
 열린 채 남는다** — 무대가 덮을 뿐이다. 두 정적 테이블(popup / 무대)의 id 정합은 단위 테스트가
 강제한다.
 
-첫 소비자는 **알림 무대**(`notifications`)다: popup 의 형상 함수
-(`notification::draw_notification_content_inner`)가 `PopupState` 기하에 의존하지 않아 무대가
+popup 버튼으로 여는 무대는 **알림 무대**(`notifications`)다: popup 의 형상 함수
+(`notification::draw_notification_content`)가 `PopupState` 기하에 의존하지 않아 무대가
 그대로 호출할 수 있고, 목록형이라 넓은 화면에서 실익이 있다. 무대의 자체 상태는 목록 스크롤
 위치뿐이며(셸이 콘텐츠 Ui 를 무대 id 로 salt 하므로 popup 쪽과 다른 egui state 를 쓴다),
 `on_close` 가 그것을 지운다.
+
+연속 캡처의 **영역 선택 무대**(`screenshot_selector`, `src/adapters/ui/capture_queue/selector.rs`)는 popup 버튼을
+거치지 않는다. 연속 캡처 시작 명령(`screenshot_queue_start`, 기본 키 없음)으로 화면 캡처가 끝나면, 그 창에
+다른 무대가 없을 때 `App::drain_screenshot_capture_results`(`src/app/screenshot_capture.rs`)가 연다. 기능 설명은
+[클립보드](../../features/clipboard/index.md)에 있다.
 
 ## 디자인 소스 — 신규 시안 없이 만든 이유
 
@@ -71,7 +76,7 @@
 
 - 글리프: 디자인의 `icons.json`에 있는 `close`·`fit`
 - 종료 버튼: ghost·md `IconButton`
-- 색·치수: 바깥 여백 `space-xl`, 제목 `font-size-heading`, 배경 `scrim`, 콘텐츠 프레임 `surface-raised`와 1px `border-strong`, 글리프 선 굵기 `icon-stroke-width`
+- 색·치수: 바깥 여백 `space-xl`, 제목 `font-size-heading`, 배경 `scrim`, 콘텐츠 프레임 `bg-panel`과 1px `border-strong`, 글리프 선 굵기 `icon-stroke-width`
 
 제목·종료 버튼 위치와 콘텐츠 inset은 구현에서 이 토큰을 조합한 것이다. 디자인이 별도로 지정한 배치값이라고 설명하지 않는다. 고유 그리드·새 글리프·새 색 역할·전용 창 장식처럼 기존 토큰만으로 표현되지 않는 요소가 필요하면 [디자인 변경 절차](../../dev-guide/design-change-workflow.md)를 따른다.
 
@@ -105,18 +110,18 @@
 
 ## 렌더 파이프라인과 무대 분기 위치
 
-무대 분기는 `Gpu::render` 안, **offscreen surface 스크린샷 처리 뒤 · 레이아웃/렌더 패스 앞**에
-있다. 이것은 "조기 반환" 이 아니라 background live-frame 과 stage frame 의 **분리**다:
+무대 분기는 `Gpu::prepare_frame` 안, **offscreen surface 스크린샷 처리 뒤 · 레이아웃/렌더 패스 앞**에
+있다. 프레임 순서는 `App::redraw_main_window`(`src/app/view_frame.rs`)가 정한다. 이것은 "조기 반환" 이 아니라 background live-frame 과 stage frame 의 **분리**다:
 
-1. offscreen surface 캡처 — 무대와 무관하게 항상
-2. 비시각 relay(egui-mesh forward · attach mesh relay) — 무대와 무관하게 항상
+1. attach mesh relay(`relay_subscribed_mesh`) — 무대와 무관하게 항상
+2. offscreen surface 캡처(`capture_surface`) — 무대와 무관하게 항상
 3. **분기** — 무대면 clear + 무대 콘텐츠만, 아니면 기존 합성 전부
 4. window 스크린샷 캡처 + `present` — **양쪽 경로 모두**
 
 | 잘못된 위치 | 발생하는 문제 |
 |-------------|---------|
-| `MainView::render_if_dirty` 조기 반환 | attach mesh relay. 로컬 전체화면이 원격 사용자 화면의 갱신을 멈춘다(주체 간 비침범 위반) |
-| `Gpu::render` 최상단 | `ui.screenshot --surface <id>`(offscreen)가 영구 대기 |
+| `App::redraw_main_window` 에서 relay 앞 조기 반환 | attach mesh relay. 로컬 전체화면이 원격 사용자 화면의 갱신을 멈춘다(주체 간 비침범 위반) |
+| offscreen 캡처 앞 | `ui.screenshot --surface <id>`(offscreen)가 영구 대기 |
 | capture+present 를 건너뜀 | `ui.screenshot`(window)이 영구 대기 — 무대 검증 수단 자체가 사라진다 |
 | 레이아웃/`resize_all` 뒤 | 무대 중 PTY grid 재계산 → "원본 그대로" 계약 파괴 |
 
@@ -136,7 +141,7 @@
 
 `MainView`는 매 프레임 `fullscreen_stage_active()`를 읽어 OS 창 상태를 맞춘다. MainViewState의 열기·닫기 함수가 winit 핸들을 직접 다루지는 않는다. WebView 표시를 맞추는 `sync_webviews`와 같은 방식이며, 새 진입 경로마다 OS 전환 호출을 추가할 필요가 없다.
 
-호출은 `handle_redraw`의 render 뒤에 둔다. 무대가 자기 그리기에서 `StageAction::Close`를 반환할 수 있어, 그보다 앞에서 확인하면 창 복원이 다음 프레임까지 늦어진다.
+호출은 render 뒤에 도는 `MainView::finish_redraw`에 둔다. 무대가 자기 그리기에서 `StageAction::Close`를 반환할 수 있어, 그보다 앞에서 확인하면 창 복원이 다음 프레임까지 늦어진다.
 
 **`Borderless` 를 쓴다.** `Exclusive(VideoMode)` 는 모니터 해상도 자체를 바꾸는 게임용 모드라
 다른 창들의 배치를 흐트러뜨리고 복귀 시 원래 배치가 돌아오지 않는다. 터미널은 해상도를 바꿀
@@ -181,7 +186,7 @@ grid 로 돌아온다.
 
 `set_fullscreen` 은 사용자가 보는 창을 바꾸므로 `docs/principles/control-and-data.md`의 주체별 기준 의 사용자 상태다.
 release IPC/CLI 에 창 전환 API 를 노출하지 않는다 — 전환은 무대 상태를 따라갈 뿐이고, 무대
-진입 경로(사용자 버튼 / debug 전용 `debug.fullscreen.open`)만이 그 전환을 부른다. 터미널 이스케이프로 창을 조작하는
+진입 경로(popup 버튼 / 연속 캡처 시작 / debug 전용 `debug.fullscreen.open`)만이 그 전환을 부른다. 터미널 이스케이프로 창을 조작하는
 경로도 없다([터미널 (Terminal)](../../surfaces/terminal/index.md) 의 거부 결정 그대로).
 
 ### 플랫폼별 확인 결과
@@ -215,7 +220,7 @@ release IPC/CLI 에 창 전환 API 를 노출하지 않는다 — 전환은 무�
 
 WebView 는 OS 네이티브 자식 뷰(macOS `WKWebView` / Windows WebView2 / Linux WebKitGTK)이고
 wgpu 렌더 표면 **위**에 있다. 그리지 않아도 화면에 남으므로 반드시 `set_visible(false)` 가
-필요하다. 무대는 `MainViewState::has_egui_overlay_open()` 에 참여하고, `MainView::sync_webviews` 가
+필요하다. 무대는 `MainViewState::has_egui_overlay_open()` 에 참여하고, `sync_webviews`(`src/app/webview_sync.rs`)가
 그 값으로 reveal 을 결정한다 — popup 이 열렸을 때와 **같은 게이트**를 그대로 쓴다.
 
 ## 입력 계약
@@ -229,15 +234,15 @@ wgpu 렌더 표면 **위**에 있다. 그리지 않아도 화면에 남으므로
 
 ### 키보드 — 0단계
 
-`handle_keyboard_input` 의 **맨 앞**(double-tap 1~3단계보다 앞)에 무대 게이트가 있다.
-4단계 앞이 아니라 맨 앞인 이유: 무대는 뒤 콘텐츠와 로직상 무관하므로 뒤 콘텐츠의 어떤
+`handle_keyboard_input` 에서 설정 열기 요청 처리(`key_ends_at_latch`) 바로 뒤, double-tap 처리보다 앞에
+무대 게이트(`try_consume_fullscreen_stage_key`)가 있다. ESC 처리 앞이 아니라 double-tap 보다도 앞인 이유: 무대는 뒤 콘텐츠와 로직상 무관하므로 뒤 콘텐츠의 어떤
 단축키도(double-tap 포함) 무대 중에 발화하면 안 된다.
 
-- **종료 키(기본 ESC)는 무대만 닫는다.** 4단계(`apply_escape_key_event`, settings 모달·
+- **종료 키(기본 ESC)는 무대만 닫는다.** ESC 처리(`apply_escape_key_event`, settings 모달·
   notifications 팝업 닫기)에 **도달하지 않는다** — 사용자 확정 계약이자 브라우저 Fullscreen
   API 와 같은 동작(UA 가 ESC 를 처리하고 페이지 `keydown` 으로 전파하지 않는다).
-- 그 외 키는 무대가 소비한다 — 뒤 화면의 단축키(6단계)·vi copy-mode(7단계)·터미널
-  forward(9단계) 어디로도 내려가지 않는다. 예외는 무대가 쓰지 않는 키 가운데 Engine level 단축키
+- 그 외 키는 무대가 소비한다 — 뒤 화면의 단축키·vi copy-mode·터미널
+  forward 어디로도 내려가지 않는다. 예외는 무대가 쓰지 않는 키 가운데 Engine level 단축키
   (level은 `key_level::KEYBINDING_LEVELS`)에 맞는 키다. 무대 노드의 키 경로는 engine 으로 바로 이어지므로
   ([입력 계층의 키 입력 경로](../../architecture/input-layer.md#키-입력-경로)) 그 키는 단축키 단계로 넘어가고,
   뒤 화면 범위의 단축키는 매칭하지 않는다. 판정의 정본은 `key_route::route_key`와 `key_nodes_tests.rs`의 무대 장면이다.
@@ -274,7 +279,7 @@ click-to-activate press 가드, OS 가장자리 리사이즈 양보, 링크 hove
 
 ### 진입 시 제스처 종료와 상태 보존
 
-`MainView::sync_fullscreen_stage_transition`은 `handle_redraw` 시작에서 무대가 비활성에서 활성으로 바뀌었는지 확인한다. 열기 API는 MainViewState만 받아 View의 제스처 상태를 직접 바꿀 수 없으므로 공통 프레임 경로에서 정리한다.
+`MainView::sync_fullscreen_stage_transition`은 `MainView::prepare_redraw`에서 무대가 비활성에서 활성으로 바뀌었는지 확인한다. 열기 API는 MainViewState만 받아 View의 제스처 상태를 직접 바꿀 수 없으므로 공통 프레임 경로에서 정리한다.
 
 | 대상 | 처리 | 이유 |
 |------|------|------|
@@ -324,7 +329,7 @@ OS 가 직접 띄우는 UI 는 wgpu 표면 **위**에 있어 무대가 덮지 �
 
 | 대상 | 처리 | 근거 |
 |------|------|------|
-| **OS 인터랙티브 스크린샷**(`screenshot_to_clipboard`) | **차단** — 등록 단축키라 0단계 게이트가 자동으로 막는다 | 이 단축키는 OS 네이티브 영역 선택 UI 를 띄우고 **사용자가 선택을 마칠 때까지 앱을 블록**한다. 무대 위에 뜨는 데다 그 UI 의 ESC 가 무대 종료 ESC 와 겹쳐 "무엇을 취소하는 ESC 인가" 가 사용자에게 모호해진다. 무대를 찍고 싶으면 `tasty screenshot`(`ui.screenshot`, swapchain 캡처)이 무대를 그대로 담는다 — 대체 수단이 있고 그쪽이 무대 검증의 정규 경로다 |
+| **OS 인터랙티브 스크린샷**(`screenshot_to_clipboard`) | **차단** — Surface level 단축키라 Engine level만 찾는 무대 키 경로에서 매칭되지 않는다 | 이 단축키는 OS 네이티브 영역 선택 UI 를 띄우고 **사용자가 선택을 마칠 때까지 앱을 블록**한다. 무대 위에 뜨는 데다 그 UI 의 ESC 가 무대 종료 ESC 와 겹쳐 "무엇을 취소하는 ESC 인가" 가 사용자에게 모호해진다. 무대를 찍고 싶으면 `tasty screenshot`(`ui.screenshot`, swapchain 캡처)이 무대를 그대로 담는다 — 대체 수단이 있고 그쪽이 무대 검증의 정규 경로다 |
 | **네이티브 컨텍스트 메뉴** | 진입 시 dismiss, 무대 중 신규 요청 폐기 | 요청을 슬롯에 남기면 무대를 나온 뒤 사용자가 우클릭한 적 없는 자리에 메뉴가 뜬다. **폴링(`poll_pending_native_menu`)은 계속 돈다** — dismiss 의 결과 회수가 그 경로라 끊으면 슬롯이 영원히 차 있게 된다 |
 | **네이티브 파일 드래그** | 진입 시 `cancel_outbound_drag` 로 취소, 무대 중에는 `poll_outbound_drag` 가 새 드래그를 시작하지 않고 취소 | 드래그는 마우스를 누른 채 시작하는 제스처인데 무대가 그 경로를 이미 끊었다. 큐에 남겼다 나중에 시작하면 아무도 누르고 있지 않은 드래그가 뜬다 |
 | **별도 OS 모달 창**(Settings/Plugins/Quit) | **공존** — 무대 진입을 거절하지 않는다 | 아래 |
@@ -354,9 +359,9 @@ API 는 `#[cfg(feature = "gui")]` 안에 있고, `MainViewState::fullscreen_stag
 
 ## 기능 명세 — 상태 · 인터페이스 · Acceptance Criteria
 
-- **Status**: Partial — 무대 코어(상태 · 정의 테이블 · 렌더 파이프라인 게이트) + OS 창 전체화면 전환 + 첫 콘텐츠(알림 무대) + 사용자 진입 경로(popup 타이틀바 전체화면 버튼) + 셸 종료 버튼 + 입력 라우팅 게이트 + 설정 가능한 종료 단축키(`fullscreen_stage_exit`, 기본 ESC) + 에이전트 진입/조회(debug 전용 IPC/CLI)까지 있다. release 표면은 없다.
+- **Status**: Partial — 무대 코어(상태 · 정의 테이블 · 렌더 파이프라인 게이트) + OS 창 전체화면 전환 + 첫 콘텐츠(알림 무대) + 연속 캡처 영역 선택 무대 + 사용자 진입 경로(popup 타이틀바 전체화면 버튼, 연속 캡처 시작 명령) + 셸 종료 버튼 + 입력 라우팅 게이트 + 설정 가능한 종료 단축키(`fullscreen_stage_exit`, 기본 ESC) + 에이전트 진입/조회(debug 전용 IPC/CLI)까지 있다. release 표면은 없다.
 - **주체**: 로컬 사용자
-- **코드**: `src/adapters/ui/fullscreen.rs` · `src/adapters/ui/fullscreen/defs.rs` · `src/adapters/ui/fullscreen/notifications.rs` · `src/adapters/ui/popup/draw.rs`(진입 버튼) · `src/state.rs` · `src/gfx/gpu.rs` · `src/view/main/redraw.rs` · `src/view/main/keyboard.rs` · `src/view/main/mouse.rs` · `src/view/main/fullscreen_window.rs`(OS 창 전환 + 상태 덤프) · `src/app/ipc/debug_methods.rs`(debug IPC) · `crates/tasty-settings/src/keybindings.rs`(종료 바인딩)
+- **코드**: `src/adapters/ui/fullscreen.rs` · `src/adapters/ui/fullscreen/defs.rs` · `src/adapters/ui/fullscreen/notifications.rs` · `src/adapters/ui/capture_queue/selector.rs` · `src/adapters/ui/popup/draw.rs`(진입 버튼) · `src/state.rs` · `src/gfx/gpu.rs` · `src/app/view_frame.rs` · `src/view/main/redraw.rs` · `src/view/main/keyboard.rs` · `src/view/main/mouse.rs` · `src/view/main/fullscreen_window.rs`(OS 창 전환 + 상태 덤프) · `src/app/ipc/debug_methods.rs`(debug IPC) · `crates/tasty-settings/src/keybindings.rs`(종료 바인딩)
 - **화면**: 없음 — 무대 자체가 화면이다. 동작 모델은 이 문서 위 절들
 
 ### 목적
@@ -365,7 +370,7 @@ API 는 `#[cfg(feature = "gui")]` 안에 있고, `MainViewState::fullscreen_stag
 
 ### 내부 동작
 
-상태는 창별 `MainViewState.fullscreen_stage: Option<StageState>`이며 영속화하지 않는다. `fullscreen::defs::all_defs()`에 등록된 `blank`(셸 확인용)와 `notifications`(알림)를 열 수 있다.
+상태는 창별 `MainViewState.fullscreen_stage: Option<StageState>`이며 영속화하지 않는다. `fullscreen::defs::all_defs()`에 등록된 `blank`(셸 확인용), `notifications`(알림), `screenshot_selector`(연속 캡처 영역 선택)를 열 수 있다.
 
 열기·닫기와 훅 처리, 렌더·입력·WebView 동작은 위 절을 따른다. 알림 목록 스크롤은 원본 팝업과 별도 상태로 관리하고 무대 종료 시 지운다. `fullscreen_stage_exit`은 네 프리셋 모두 기본값이 `escape`이며, 변경하면 새 키만 종료에 사용한다. 빈값이어도 셸 종료 버튼은 남는다. [프리셋 표](../../features/keybindings/index.md#프리셋-바인딩--네-프리셋의-기본값)를 참고한다.
 
@@ -380,9 +385,9 @@ API 는 `#[cfg(feature = "gui")]` 안에 있고, `MainViewState::fullscreen_stag
   조용히 폴백하지 않는다). 파라미터·응답 상세는
   [`dev-guide/debug-ipc.md`](../../dev-guide/debug-ipc.md).
 - **사용자 트리거**: 무대를 선언한 popup(`PopupDef.fullscreen_stage`)의 타이틀바 전체화면
-  버튼 — 현재 알림 popup. 누르면 무대가 뜨고 **원본 popup 은 열린 채 남는다**. 종료는 무대
-  우측 상단의 종료 버튼 또는 `fullscreen_stage_exit` 단축키(기본 ESC). 진입 단축키는 아직
-  없다 — 무대를 여는 것은 popup 타이틀바 버튼뿐이다.
+  버튼(현재 알림 popup)과 연속 캡처 시작 명령(영역 선택 무대). 버튼을 누르면 무대가 뜨고 **원본 popup 은 열린 채 남는다**. 종료는 무대
+  우측 상단의 종료 버튼 또는 `fullscreen_stage_exit` 단축키(기본 ESC). 알림 무대의 진입
+  단축키는 없다.
 - **설정 UI**: 설정 > 단축키 > 일반에 "전체화면 무대 종료" 엔트리로 노출된다. 발견성 때문에
   노출한다 — 무대에는 메뉴도 CSD 타이틀바도 없어 종료 버튼 외에는 이 엔트리가 종료 수단을
   알 수 있는 유일한 자리다. 다만 녹화 버튼에서 ESC 는 "슬롯 비우기" 로 예약돼 있어 ESC 를
