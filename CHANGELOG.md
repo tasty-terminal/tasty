@@ -24,6 +24,10 @@
 - [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)를 호출하고 지정한 잡의 결과를 받는다. 조건에 따라 반복하거나 목록 항목별로 병렬 실행할 수 있다.
 - [Workflow](docs/dev-guide/agent-runner.md#workflow-실행) 정의를 `workflow-submit`과 `workflow-run`의 `--dry-run`으로 실행 없이 검사할 수 있다. `input_mapping.cwd`로 앞 작업이 만든 경로에서 명령이나 새 에이전트 세션을 시작할 수 있다.
 
+### Fixed
+
+- macOS에서 2벌식을 켠 채 Tasty를 처음 활성화하면 첫 한글 글자의 자음이 따로 입력되던 문제를 고쳤다. 고쳐진 조건은 [빌드 가이드](docs/dev-guide/build.md#격리-인스턴스에서-측정할-때)에 있다.
+
 ## [0.17.0] - 2026-12-18
 
 ### Added
