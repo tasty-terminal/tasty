@@ -1,6 +1,6 @@
 # Explorer 파일 작업 — 대상과 결과의 계약
 
-- **Status**: Partial — 새 폴더·새 파일·이름 변경·복사·잘라내기·붙여넣기·휴지통 이동·드래그 놓기·충돌 선택·진행 취소·실행 취소·다시 실행은 구현돼 있다. `DISPLAY`가 없는 네이티브 Wayland의 메뉴와 조합 종료 키 전달에는 아래 Linux 한계가 남아 있다. 속성 조회·미리보기 패널·Grid 썸네일·찾기(거르기와 하위 폴더 검색)는 파일을 바꾸지 않는 읽기로 동작한다. 복사·잘라내기·붙여넣기는 OS 파일 클립보드와 이어진다(Linux 는 X11 선택, Wayland 세션은 XWayland 경유. GNOME Files 와 양방향 확인. Windows·macOS 는 실 기기 미측정). 원격(mirror) explorer 에서도 그 서버가 원격 쓰기를 알리면 새 폴더·새 파일·이름 변경·휴지통 이동·같은 연결 안의 붙여넣기·드래그 놓기·충돌 선택·진행 취소·결과 카드의 Retry·Undo 가 동작한다. 원격 작업의 실행 취소 이력과 이 컴퓨터와 원격 사이의 전송은 없다. 로컬 Explorer는 Windows OLE·macOS AppKit·Linux X11/Wayland에서 외부 앱으로 Copy 드래그를 시작한다. Windows·macOS는 크로스 타깃 컴파일 확인, 실 기기 동작 미측정이다.
+- **Status**: Partial — 새 폴더·새 파일·이름 변경·복사·잘라내기·붙여넣기·휴지통 이동·드래그 놓기·충돌 선택·진행 취소·실행 취소·다시 실행은 구현돼 있다. 네이티브 Wayland의 조합 종료 키 전달에는 아래 Linux 한계가 남아 있다. 속성 조회·미리보기 패널·Grid 썸네일·찾기(거르기와 하위 폴더 검색)는 파일을 바꾸지 않는 읽기로 동작한다. 복사·잘라내기·붙여넣기는 OS 파일 클립보드와 이어진다(Linux 는 X11 선택, Wayland 세션은 XWayland 경유. GNOME Files 와 양방향 확인. Windows·macOS 는 실 기기 미측정). 원격(mirror) explorer 에서도 그 서버가 원격 쓰기를 알리면 새 폴더·새 파일·이름 변경·휴지통 이동·같은 연결 안의 붙여넣기·드래그 놓기·충돌 선택·진행 취소·결과 카드의 Retry·Undo 가 동작한다. 원격 작업의 실행 취소 이력과 이 컴퓨터와 원격 사이의 전송은 없다. 로컬 Explorer는 Windows OLE·macOS AppKit·Linux X11/Wayland에서 외부 앱으로 Copy 드래그를 시작한다. Windows·macOS는 크로스 타깃 컴파일 확인, 실 기기 동작 미측정이다.
 - **주체**: 로컬 사용자 ([주체](../../concepts/actors.md)). 에이전트(IPC/CLI)는 이 문서의 파일 작업을 호출하지 않는다.
 - **설계**: [원격 attach (Remote attach)](../../features/remote-attach/index.md) (mirror explorer 의 파일 작업은 원격 server 가 실행한다), 이 문서 (OS 파일 클립보드 공유와 나중 복사 우선)
 - **코드**: 메뉴 구성 `build_explorer_context_menu`·메뉴 핸들러 `explorer_menu_*` (`src/view/main/redraw.rs`), 단축키·Command Palette 진입 `handle_explorer_shortcut`·`run_explorer_action_on` (`src/adapters/ui/input/shortcuts/copy_paste.rs`), 실행 worker `src/app/explorer_files.rs`·`src/app/file_jobs/ops.rs`·작업 엔진 `src/app/file_jobs/job.rs`·화면 동기화 `src/app/explorer_files/ui_sync.rs`·원격 요청 `src/app/explorer_files/remote.rs`·원격 server 실행 `src/app/file_jobs/remote.rs`, 새 항목 입력 `src/adapters/ui/surface/explorer/create.rs`·툴바 More 메뉴 `src/view/main/explorer_create.rs`, 찾기 `src/adapters/ui/surface/explorer/find.rs`, 칸 표시 `src/adapters/ui/surface/explorer/view/ops.rs`·드래그 `src/adapters/ui/surface/explorer/view/drag.rs`·충돌 popup `src/adapters/ui/popup/explorer_conflict.rs`, OS 파일 드롭 `src/view/main/file_drop.rs`, OS 파일 클립보드 `src/clipboard/files.rs`·창 목록과의 조정 `src/state/explorer_os_clipboard.rs`
@@ -8,17 +8,17 @@
 
 ## 확인된 Linux 범위와 한계
 
-`DISPLAY`가 있으면 Tasty는 X11로 뜬다. Wayland 세션의 기본 경로는 XWayland이고 네이티브 Wayland는 `DISPLAY`가 없는 환경의 경로다([백엔드 선택](../../design/systems/linux-display-backend.md)).
+Wayland 세션에서 `DISPLAY`도 있으면 Tasty는 X 서버에 시험 연결해 성공할 때 X11(XWayland)로 뜬다. 네이티브 Wayland는 `DISPLAY`가 없거나 시험 연결에 실패한 환경의 경로다([백엔드 선택](../../design/systems/linux-display-backend.md)).
 
 - 격리 X11과 rootful XWayland에서 네이티브 항목·빈 영역 메뉴, Undo 사유 툴팁·단축키, OS 파일 클립보드 왕복과 잘라내기 한 번 소비, 내부·외부 DnD, 링크 휴지통의 대상 보존, 복사 metadata, 작업 중 마지막 창 닫기와 앱 Quit를 확인했다. 작업 중 추가 창만 닫고 원래 창에서 복사를 계속하는 경로도 두 환경에서 확인했다.
 - 일반 이름 변경은 네이티브 Wayland에서 Enter 확정·Esc 취소, rootful XWayland와 X11에서 Enter·Save 확정·Esc 취소를 확인했다. 네이티브 Wayland의 Save도 실제 포인터 입력으로 확인했다. rootful XWayland의 실제 한글 조합에서는 조합을 끝내는 Enter가 팝업을 열어 둔 채 글자만 확정하고, 다음 별도 Enter·Save로 저장하거나 Esc로 취소하는 것을 확인했다.
 - X11과 rootful XWayland의 실제 IBus 한글 조합에서 목록 Down·Delete·Enter·Esc와 Find Down·Esc, 팝업의 Delete 우선 처리를 확인했다. 조합 종료 누름과 그다음 별도 누름을 구분한 범위이며, 다른 OS·입력기의 확인을 대신하지 않는다.
 - 네이티브 Wayland에서는 실제 포인터 전달, 새 폴더 Enter, 내부 DnD, 내부 클립보드의 copy/cut·Undo/Redo와 metadata, 링크 휴지통의 대상 보존, 일반 외부 변경 표시·Find·Properties, GTK 앱으로 내보내는 COPY를 확인했다. Properties는 별도로 지정한 단축키로 열었다. 내부 클립보드와 외부 COPY는 OS 파일 클립보드 왕복의 확인이 아니다.
 - 네이티브 Wayland(X 서버 없는 격리 GNOME Shell 46)에서 GNOME Files의 파일을 explorer 칸으로 끌어 놓으면 끄는 동안 칸 링과 "Copy to" 칩이 보이고 놓은 폴더에 복사되는 것을 확인했다.
-- 네이티브 Wayland의 항목·빈 영역 컨텍스트 메뉴와 툴바 More 메뉴는 미지원이고 화면 안내는 없다. 포인터는 앱에 전달되지만 `crates/tasty-platform/src/native_menu/linux.rs`의 `show_context_menu`가 Xlib 윈도우만 받으므로, 메뉴 행·Undo 사유·단축키 열의 확인은 이 환경에서 완료되지 않았다.
+- 네이티브 Wayland의 항목·빈 영역 컨텍스트 메뉴와 툴바 More 메뉴는 창 안의 `fallback_menu` 팝업으로 뜬다. `crates/tasty-platform/src/native_menu/linux.rs`의 `show_context_menu`가 Xlib 윈도우만 받으므로, `MainView::open_native_menu`(`src/view/main/redraw.rs`)가 같은 항목을 팝업으로 그린다([컨텍스트 메뉴](../../dev-guide/context-menu.md)). 메뉴 행·Undo 사유·단축키 열의 실제 화면 확인은 이 환경에서 완료되지 않았다.
 - 네이티브 Wayland에서는 실제 한글 조합을 끝내는 Down·Delete·Enter·Esc가 같은 누름의 목록 동작으로 이어지고, Find의 Down·Esc도 항목 선택·검색어 지우기로 이어지는 결함이 남아 있다. X11의 물리 키 소유권 처리는 이 Wayland 경로에 적용되지 않는다. 현재 text-input·keyboard 이벤트에는 조합 확정과 전달된 물리 누름을 연결하는 원인 식별자가 없어, 같은 이벤트 묶음이나 시간 간격만으로 다음 정상 키와 안전하게 구분할 수 없다.
 - GNOME 통합 rootless XWayland의 격리 세션([측정 방법](../../ai-verification/gnome-session-verification.md))에서 우클릭 메뉴와 항목 선택, GNOME Files와 OS 파일 클립보드 왕복, GNOME Files와 GTK 앱으로 끌어내기, 내부 끌기, 실제 IBus 한글 조합의 목록 Down·Delete와 Find Down·Esc를 확인했다. 툴바 More 메뉴와 조합 종료 Enter의 목록 동작은 이 환경에서 재지 않았다. 실제 사용자 GNOME 세션과 물리 화면의 확인을 대신하지 않는다.
-- 밖에서 끌어온 파일은 창 위 포인터 좌표를 winit이 아직 받지 못했으면 `file drop with no cursor position` 경고와 함께 버려진다. 파일 관리자에서 포인터가 들어오는 일반 경로가 여기에 걸린다.
+- 밖에서 끌어온 파일은 놓은 위치도, 창이 기억하는 포인터 위치도 없으면 `file drop with no cursor position` 경고와 함께 버려진다. X11에서는 별도 연결의 위치 조회가 첫 응답을 주기 전에 놓거나 조회가 실패하고, 그 창이 포인터 위치를 받은 적도 없을 때다(아래 "OS 파일").
 - 일반 로컬 외부 변경 표시와 Properties의 OS metadata 대조는 확인했다. 느린 매체의 외부 변경 지연과 네이티브 Wayland 대용량 작업 중 앱 종료는 미측정이다. 네이티브 Wayland에서 X 서버 없이 OS 파일 클립보드를 지원하지 않는 현재 계약은 아래 절과 같다.
 
 ### Windows·macOS 확인 범위
@@ -143,7 +143,7 @@ Windows에서 파일 식별 유틸리티·IPC publication과 Explorer 선택·HT
 - **응답하지 않는 소유자**: Linux 에서 다른 프로그램이 클립보드를 가졌는데 읽기 한도 안에 내용을 주지 않으면, 그 프로그램이 나중에 복사한 것으로 본다. Tasty 목록을 버리고 붙여넣지 않는다. 메뉴의 붙여넣기 행은 꺼지고, 단축키·Command Palette 는 `explorer.state.os_paste_unreadable` 토스트를 띄운다. 복사 직후 읽었을 때도 같은 소유자가 응답하지 않았다면 바뀐 것이 없으므로 Tasty 목록을 쓴다.
 - **원격 출처**: mirror explorer 에서 복사한 경로는 OS 클립보드에 올리지 않는다. 다른 앱이 같은 문자열을 로컬 파일로 읽지 않게 하기 위해서다. OS 쪽 목록이 나중이면 로컬 파일이므로 mirror explorer 칸에서는 붙여넣기 행이 꺼지고 단축키는 `explorer.state.cross_computer_paste_unsupported` 토스트를 띄운다. OS 쪽 목록에 로컬 파일이 아닌 항목(다른 호스트의 `file://`, `sftp://`, macOS pasteboard 의 웹 주소 등, 절대 경로가 아닌 항목)이 하나라도 있으면 일부만 붙여넣지 않는다. 메뉴의 붙여넣기 행은 꺼지고, 단축키·Command Palette 는 `explorer.state.os_paste_not_local` 토스트를 띄운다.
 - **잘라내기 소비**: 잘라낸 목록을 모두 옮기면 OS 클립보드가 아직 그 목록일 때만 비운다. 비교는 그 OS 에서 읽히는 모양으로 한다 — macOS 는 표지 없이 복사로 읽히므로 경로만 같으면 비운다. 다른 앱이 같은 파일을 다시 붙여넣지 못하게 하고, 그 사이 새로 복사한 내용은 지키기 위해서다. 다른 앱이 Tasty 가 올린 잘라내기를 붙여넣어 옮긴 뒤 클립보드를 바꾸면, Tasty 목록은 위 우선순위에 따라 버려진다.
-- **수명**: Linux 에서 올린 목록은 Tasty 프로세스가 내준다. X11 요청 한도를 넘으면 INCR로 나눠 보내며 한 수신자가 멈춰도 다른 요청에 답한다. 다른 앱이 클립보드를 가져가면 내주기를 멈추고, Tasty 가 끝나면 사라진다(클립보드 관리자가 따로 보관하지 않는 한). 한 X11 요청보다 큰 목록은 내주지 않는다(INCR 분할 송신 없음, 읽기는 INCR 를 받는다).
+- **수명**: Linux 에서 올린 목록은 Tasty 프로세스가 내준다. X11 요청 한도를 넘으면 INCR로 나눠 보내며 한 수신자가 멈춰도 다른 요청에 답한다. 다른 앱이 클립보드를 가져가면 내주기를 멈추고, Tasty 가 끝나면 사라진다(클립보드 관리자가 따로 보관하지 않는 한). 읽기도 INCR 를 받는다.
 - **창 사이**: Tasty 목록은 앱에 하나이고 모든 창이 같은 목록을 쓴다. 한 창에서 복사·잘라내기한 목록은 OS 클립보드 없이도 다른 창에서 붙여넣으며, 원격 출처 표시도 그대로 따라간다(다른 창의 로컬 explorer 에도 붙여넣지 않는다). 한 창에서 잘라낸 목록을 다른 창에서 옮기면 목록이 비고, 다른 창의 흐린 표시도 그 창을 다시 그릴 때 사라진다. 붙여넣은 창이나 대상 surface 가 작업 중에 닫혀도 끝난 잘라내기는 공용 목록과 OS 클립보드에서 지운다. 나중 복사 판정도 같은 목록 하나로 한다.
 - **읽기 시점**: 붙여넣기와 메뉴를 열 때 UI 스레드에서 읽는다. Linux 는 읽기 한 번 전체(형식 목록·내용·INCR 조각 모두)를 500ms 안에 끝내지 못하면 위 "응답하지 않는 소유자" 로 본다. 메뉴를 열 때와 붙여넣을 때 한 번씩 읽으므로 응답하지 않는 소유자 앞에서 붙여넣기 한 번은 UI 를 최대 약 1초 멈춘다.
 
@@ -317,7 +317,7 @@ explorer 칸마다 최근 10 단계(`history::MAX_STEPS`)의 되돌리기 이력
 - Given 원격 쓰기를 알리지 않는 옛 server 의 mirror explorer 다, When `cut` 또는 `paste` 를 누른다, Then 어느 파일시스템도 바뀌지 않고 그 칸에 "Update Tasty on {host} to change remote files." info 토스트가 뜬다.
 - Given 원격 쓰기를 알린 server 의 mirror explorer 다, When 새 폴더를 만들거나 이름을 바꾸거나 휴지통으로 보낸다, Then 원격 호스트의 파일이 바뀌고 같은 연결의 explorer 가 그 폴더를 다시 읽으며 로컬 파일시스템은 바뀌지 않는다.
 - Given 원격 붙여넣기가 이름 충돌로 멈췄다, When 충돌 popup 에서 답한다, Then server 의 작업이 그 답으로 이어지고 결과 카드가 이 칸에 뜬다.
-- Given 원격 작업이 실행 중이다, When 연결이 끊긴다, Then server 는 작업을 멈추고 이 칸에는 결과를 모른다는 토스트가 뜬다.
+- Given 원격 작업이 실행 중이다, When 연결이 끊긴다, Then server 는 작업을 멈추고 이 칸에는 결과를 모른다는 경고 카드가 남는다.
 - Given 로컬 explorer 에서 항목을 복사했다, When mirror explorer 에서 `paste` 를 누르거나 그 항목을 mirror explorer 로 끈다, Then 아무것도 바뀌지 않고 다른 컴퓨터라는 이유를 보인다.
 - Given 두 윈도우에서 같은 폴더를 연 로컬 explorer 가 있다, When 한쪽에서 항목을 휴지통으로 보낸다, Then 두 explorer 모두 그 폴더를 다시 읽어 항목이 사라진다.
 - Given 한 explorer 가 폴더 A 안을 보고 있다, When 다른 explorer 에서 A 를 휴지통으로 보낸다, Then 앞의 explorer 는 읽기 오류 화면을 보이고 경로는 A 안 그대로다.

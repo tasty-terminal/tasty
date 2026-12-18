@@ -41,7 +41,7 @@ surface 가 없으면 그 workspace 에서 이 창이 선택한 surface(없으�
 - **Tools 메뉴·단축키**(`src/adapters/ui/file_open_tool.rs::open`): 출발 surface 는 focus surface,
   없으면 활성 workspace 다.
 - **탭 스트립 빈 곳 메뉴의 새 HTML...**(`src/adapters/ui/new_tab_picker.rs::open`): 메뉴를 연 pane 의
-  선택 탭 cwd 에서 로컬로 출발하고, 필터는 `html`·`htm`·`svg` 다. 메뉴를 연 pane 이 mirror workspace 에
+  선택 탭 cwd 에서 출발하고(로컬 pane 은 로컬, mirror workspace 의 pane 은 그 원격 목록), 필터는 `html`·`htm`·`svg` 다. 메뉴를 연 pane 이 mirror workspace 에
   속하고 그 연결이 HTML entry viewer 를 협상하지 않았거나 client 에 등록된 그 kind 가 `opens_url`·`mirror_viewer` 중
   하나라도 선언하지 않았으면 피커를 열지 않고 `explorer.state.remote_open_unsupported` 토스트만 띄운다. 그 상태의 html 은 mirror 에서
   내용이 보이지 않아(원격 파일 열기가 같은 조건에서 html 핸들러를 거절하는 [원격 attach (Remote attach)](../remote-attach/index.md)와
@@ -117,7 +117,7 @@ forward/tap 도 동반 — file picker 뿐 아니라 mirror 연결 자체가 끊
 | 호출자 | 결과 처리 | 위치 |
 |---|---|---|
 | Tools 메뉴·단축키 | 로컬 경로마다 `DomainIntent::DispatchFile { depth: Deep, origin_surface_id: None, dispatch_origin: User, result_place: Pane(<피커를 연 pane>) }` 를 `from_user_menu("file_picker_confirm")` 로 보내 파일 핸들러로 연다. 결과 탭은 피커를 열 때의 pane 에 열린다. 피커가 열린 동안 포커스가 옮겨져도 그 pane 이고, 그 pane 이 닫혔으면 열지 않는다. 그 pane 이 mirror workspace 의 pane 이면 탭 대신 새 로컬 workspace 에 연다([파일 핸들러의 열 수 없는 자리](../file-handler/index.md#열-수-없는-자리)). 원격 경로는 위치 확정 때 정한 mirror surface 를 `origin_surface_id` 로 실은 같은 `DispatchFile` 로 원격 파일을 연다(원격 탐색기 더블클릭과 같은 경로). 원격에 열 수 있는 핸들러가 없으면 기존 안내가 뜬다. 클립보드는 바꾸지 않는다. | `src/adapters/ui/file_open_tool.rs::apply_outcome` |
-| 탭 스트립 "새 HTML..." | 경로마다 `DomainIntent::CreateTab { pane_id, kind: "html", surface_params: {"url": 경로}, activate: true }` 를 사용자 컨텍스트 메뉴 출처로 보낸다. pane 은 ID 로 고정하므로 피커가 열린 동안 활성 pane·탭·workspace 가 바뀌어도 메뉴를 연 pane 에 만든다. 그 pane 이 닫혔으면 아무것도 만들지 않는다. | `src/adapters/ui/new_tab_picker.rs::apply_outcome` |
+| 탭 스트립 "새 HTML..." | 경로마다 `DomainIntent::CreateTab { pane_id, kind: "html", surface_params: {"url": 경로}, activate: true }` 를 사용자 컨텍스트 메뉴 출처로 보낸다. pane 은 ID 로 고정하므로 피커가 열린 동안 활성 pane·탭·workspace 가 바뀌어도 메뉴를 연 pane 에 만든다. 그 pane 이 닫혔거나 원격 pane 의 mirror projection 이 바뀌었으면 아무것도 만들지 않는다. | `src/adapters/ui/new_tab_picker.rs::apply_outcome` |
 | plugin `file_picker.trigger` | 요청한 plugin 에 `"file_picker.result"` 만 보낸다. 호스트는 경로로 아무것도 열지 않는다. | `src/adapters/ipc/handler/file_picker.rs::deliver_result` |
 | 설정 창 파일 선택 | 연 화면(`consumer`)이 경로를 받아 입력칸 채우기·내보내기·가져오기에 쓴다. | `src/view/settings/ui.rs::apply_file_chooser_outcomes` |
 
@@ -193,7 +193,7 @@ forward/tap 도 동반 — file picker 뿐 아니라 mirror 연결 자체가 끊
 ### 창 구성 — 헤더는 하나다
 
 본체 file picker popup 은 셸 타이틀바 없이(`headless`) 뷰가 그린 헤더 한 줄로 시작한다. 헤더는
-파일 글리프 · 제목 · 원격이면 host 배지 · 닫기 ✕ 다. host 배지는 연결의 호스트 글자(attach 프로필 이름, mono)이고, 프로필 이름이 없는 attach(빈 호스트)는 `attach.mirror_pill_label` 낱말을 font-label 로 쓴다. 채움·테두리는 `accent-info` 틴트, 글리프(13)와 글자 잉크는 `accent-info-raised`, 글리프와 글자 사이는 5 다. 원격 여부는 열 때부터 알므로(mirror workspace) 열 때 보낸 목록 요청의 응답 전 로딩에서도 배지를 그리고, 본문은 원격 로딩 문구(`filepicker.loading_body_remote`)다. 권한 거부가 아닌 원격 오류 응답·시간 초과·세션 끊김에서도 배지는 그대로 두고, 본문은 연결 오류 제목(`filepicker.error_conn.title`)과 사유, Reconnect 다. 사유는 세션 끊김이면 `filepicker.error_conn.session_lost`, 시간 초과면 `filepicker.error_conn.timeout`, 원격의 오류 응답이면 원격이 보낸 사유다. 사유가 권한 거부(`permission denied`)인 오류 응답은 `ErrorPerm` 이 되어 권한 오류 제목(`filepicker.error_perm.title`)과 그 사유, Retry 를 그린다(배지는 그대로). 로딩 문구는 이 경우들에 쓰지 않는다. 호스트 글자는 열려 있는 동안 그리는 프레임마다 그 mirror 의 위치 값에서 읽는다(빈 호스트로 연 뒤 이름이 게시되거나 이름이 바뀌어도 따라간다). 위치 값이 빠지면 마지막으로 본 값을 쓴다. 처음부터 없으면(동기화 전) 호스트를 정하지 않은 채 낱말 Remote 를 그리고, 위치 값이나 피커가 기다리던 요청의 성공한 목록 응답이 채운다(오류 응답은 로딩 상태만 바꾸고 호스트는 바꾸지 않는다 — 권한 거부 뒤 Retry 가 성공해도 채운다). 이 헤더 줄이 이동 손잡이다 — 뷰가 그린 헤더
+파일 글리프 · 제목 · 원격이면 host 배지 · 닫기 ✕ 다. host 배지는 연결의 호스트 글자(attach 프로필 이름, mono)이고, 프로필 이름이 없는 attach(빈 호스트)는 `attach.mirror_pill_label` 낱말을 font-label 로 쓴다. 채움·테두리는 `accent-info` 틴트, 글리프(13)와 글자 잉크는 `accent-remote-raised`, 글리프와 글자 사이는 5 다. 원격 여부는 열 때부터 알므로(mirror workspace) 열 때 보낸 목록 요청의 응답 전 로딩에서도 배지를 그리고, 본문은 원격 로딩 문구(`filepicker.loading_body_remote`)다. 권한 거부가 아닌 원격 오류 응답·시간 초과·세션 끊김에서도 배지는 그대로 두고, 본문은 연결 오류 제목(`filepicker.error_conn.title`)과 사유, Reconnect 다. 사유는 세션 끊김이면 `filepicker.error_conn.session_lost`, 시간 초과면 `filepicker.error_conn.timeout`, 원격의 오류 응답이면 원격이 보낸 사유다. 사유가 권한 거부(`permission denied`)인 오류 응답은 `ErrorPerm` 이 되어 권한 오류 제목(`filepicker.error_perm.title`)과 그 사유, Retry 를 그린다(배지는 그대로). 로딩 문구는 이 경우들에 쓰지 않는다. 호스트 글자는 열려 있는 동안 그리는 프레임마다 그 mirror 의 위치 값에서 읽는다(빈 호스트로 연 뒤 이름이 게시되거나 이름이 바뀌어도 따라간다). 위치 값이 빠지면 마지막으로 본 값을 쓴다. 처음부터 없으면(동기화 전) 호스트를 정하지 않은 채 낱말 Remote 를 그리고, 위치 값이나 피커가 기다리던 요청의 성공한 목록 응답이 채운다(오류 응답은 로딩 상태만 바꾸고 호스트는 바꾸지 않는다 — 권한 거부 뒤 Retry 가 성공해도 채운다). 이 헤더 줄이 이동 손잡이다 — 뷰가 그린 헤더
 사각형을 매니저에 보고하고(`DragHandle::Region`), 빈 곳을 끌면 popup 이 움직인다. 헤더 안의 ✕ 는
 드래그보다 먼저 입력을 받는다. 닫는 길은 헤더 ✕ · Cancel · Esc 이고 셋 다 `Cancelled` 를 남긴다.
 
@@ -224,8 +224,8 @@ micro 대문자로 쓰고, 열 위치는 행과 같은 계산을 써서 값 바�
 
 - **path bar**: 상위 폴더·새로고침 버튼이 오른쪽 끝을 먼저 차지하고(경로·버튼 사이는 `fp-section-gap`), breadcrumb 은 남은 폭 안에서만
   그려지고 그 밖은 잘린다. 가로 스크롤은 없다.
-  원격 피커의 출처 mirror 워크스페이스가 사라지면(세션 소실) 상위 폴더 버튼은 비활성 IconButton 으로 그리고, 상위 폴더 키도
-  아무것도 하지 않는다. 버튼·키·적용 단계가 `file_picker::up_enabled` 하나를 읽는다.
+  원격 피커의 출처 mirror 워크스페이스가 사라지면(세션 소실) 상위 폴더·새로고침 버튼, 경로 링크와 `…`, 연결 오류 화면의
+  재시도 버튼을 비활성으로 그리고, 상위 폴더 키도 아무것도 하지 않는다. 버튼·키·적용 단계가 `file_picker::up_enabled` 하나를 읽는다.
 - **가운데 생략**: 전체 breadcrumb 이 그 폭에 안 들어가면 `crumb_alloc::plan`(`crates/tasty-ui-widgets/src/crumb_alloc.rs`)
   순서로 줄인다 — 조상 한 칸씩 `…` 로 → 부모 축소 → 현재 폴더 축소 → `root › … › current` → `… › current`. 들어가면 접지 않는다. 성분 하나는 180px 에서 말줄임한다.
 - **`…` 메뉴**: `…` 를 누르면 숨긴 조상들이 메뉴로 나열되고, 고르면 그 폴더로 이동한다. 행은 다른 메뉴처럼
@@ -245,9 +245,10 @@ micro 대문자로 쓰고, 열 위치는 행과 같은 계산을 써서 값 바�
 
 ### 원격 경로 구분자(POSIX/Windows)
 
-원격 host 의 OS 는 client 가 사전에 알 수 없다 — `path_ancestors`/`join_dir`/`crumb_label` 은
-서버가 돌려준 경로 문자열 자체에 `\` 가 있는지로 Windows 스타일(`C:\Users\alice`, 드라이브 루트
-보존)과 POSIX(`/`)를 구분한다(`is_windows_style_remote_path`).
+`path_ancestors`/`join_dir`/`crumb_label` 은 연결의 원격 경로 문법(`RemoteSyntax`,
+`crates/tasty-remote/src/remote_path_syntax.rs`)으로 Windows(`C:\Users\alice`, 드라이브·공유 루트 보존)와
+POSIX(`/`)를 구분한다. 문법은 attach descriptor 의 `path_syntax`, 없으면 `pty_input` 으로 정하고, 서버가 둘 다
+알리지 않았을 때만 경로마다 모양으로 추정한다(`PathSyntax::guess`).
 
 <a id="plugin-트리거docs/dev-guide/headless-ipc-surface.md--즉시-ack--이벤트-push"></a>
 
@@ -364,7 +365,8 @@ Surface 부모가 보이지 않으면 자식도 paint/hit/Esc/키 게이트에�
 기존 요청의 결과는 원래 호출자가 한 번만 받는다. 그 결과를 꺼낸 뒤 새로 연 요청은 다른 ID를 쓰므로
 이전 결과가 늦게 와도 새 요청에 적용하지 않는다. 숨은 plugin 자식 피커도 같은 규칙으로 보호한다.
 
-**요청 주체 기록**: 피커를 여는 `OpenPopup`은 plugin 요청이면 `Intent::from_agent_plugin(plugin_id)`로,
+**요청 주체 기록**: 피커를 여는 `OpenPopup`은 plugin 요청이면 `Intent::from_agent_plugin(plugin_id)`로, 사용자 navigation 이 확인된 plugin 요청이면
+`from_user_menu("plugin_page")`로,
 탭 스트립 메뉴 "새 HTML..."이면 `from_user_context_menu`로, Tools 메뉴·단축키는
 `from_user_menu("tools_menu")`로 기록한다. 호출자가 넘긴 `FilePickerOpenedBy` 로 정한다(`popup::file_picker::open`). IPC 요청을 사용자 메뉴 조작으로 기록하지 않는다.
 
@@ -387,8 +389,8 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
 - **블로킹의 성질**: 읽기는 worker 에서 하므로 느리거나 응답하지 않는 파일시스템이어도 설정 창 프레임은
   기다리지 않고 `Loading` 을 표시한다 — 메인 피커의 로컬 경로와 같다. OS 네이티브 다이얼로그는 쓰지 않는다(포털 없는 Linux 에서
   끝나지 않는다, docs/features/file-handler/index.md).
-- **모드**: `Open`(기존 파일 하나) · `Save { default_name }`(디렉토리를 고르고 파일명을 정한다).
-  view 는 `FilePickerMode` 로 두 모드를 함께 그린다. 저장 모드는 파일명을 정할 뿐 파일을 만들지 않는다.
+- **모드**: `Open`(기존 파일 하나) · `Save { default_name }`(디렉토리를 고르고 파일명을 정한다) · `Folder`(폴더 하나,
+  [독립 View의 폴더 선택](#독립-view의-폴더-선택)). view 는 `FilePickerMode` 로 세 모드를 함께 그린다. 저장 모드는 파일명을 정할 뿐 파일을 만들지 않는다.
 - **저장 모드의 확정 수단은 하나다**: footer 의 이름 칸이 편집 가능해지고 footer primary 버튼만이
   확정한다 — view 아래에 덧붙는 행은 없다. 버튼은 **이름 칸만** 읽는다.
   - 목록에서 **파일** 행을 고르면 확정이 아니라 그 이름이 이름 칸에 들어가고 그 행이 선택된다.
@@ -414,8 +416,8 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   `take_outcome` 해 메인 피커와 같은 경로 문자열 배열 `Confirmed(Vec<String>)` 또는 `Cancelled` 를 1 회
   가져간다. 단일 선택이라 확정 배열은 경로 하나다. 헤더 ✕ · Cancel · Esc 로
   닫히면 취소로 남는다.
-- **Esc**: 설정 창 popup 중 열려 있는 것의 z 순서가 가장 높은 하나만 받는다
-  (`PopupManager::draw_view_local` 이 그리기 함수에 Esc 주인인지 알린다). 파일 선택이 충돌 확인 popup 위에 떠 있으면 충돌 popup 의 키 처리
+- **Esc**: 설정 창 popup 중 포커스 위치인 하나만 받는다
+  (`PopupManager::draw_view_local` 이 그리기 함수에 키 주인인지 알린다). 파일 선택이 충돌 확인 popup 위에 떠 있으면 충돌 popup 의 키 처리
   (Enter/Y/Esc/N)는 돌지 않는다. Esc 는 설정 창 자체를 닫지 않는다.
 - **호출처**: 설정 › 기타 › 스크립트의 Add card **Browse…**(`Open`, `lua` 필터) · Keybindings ›
   Import / Export 의 **Export…**(`Save`, `toml` 필터) · **Import…**(`Open`, `toml` 필터).

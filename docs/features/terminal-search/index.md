@@ -9,7 +9,7 @@
 ## 목적
 
 일반 화면에서는 **스크롤백 + 화면 전체**를 텍스트 검색한다. vim·less 같은 프로그램의
-대체 화면에서는 그 화면의 현재 grid만 검색하며, 숨겨진 기본 화면의 기록은 결과에 섞지 않는다. GPU 렌더러가 매치를 하이라이트하며 현재 매치(active)와 나머지(inactive)를 다른 색으로 구분한다. 일반 매치 안의 기본 글자는 `text-primary`로, 프로그램이 색을 고른 글자는 그 색으로 그린다([터미널 색상](../../surfaces/terminal/index.md#색상--폰트)). 두 색(테마 `search_match_active_bg` · `search_match_bg`)은 alpha 로 구분되고, 그 alpha 는 매치 칸의 배경 위에 합성된다([테마 시스템 (운영 상세)](../../design/systems/theme.md)). 현재 매치 칸의 글리프는 셀 자신의 글자색(SGR 포함) 대신 테마 `search_match_active_fg` 로 그린다. 일반 매치에서 자기 글자색을 유지하는 셀은 프로그램이 색을 고른 셀이다. 내장 값은 Mocha 가 노랑 70% + base 잉크, Latte 가 노랑 50% + text 잉크다(bg-panel 위 대비 Mocha 6.95 · Latte 4.68). 테마 파일에 이 키가 없으면 Mocha 기본값 `#1e1e2e` 를 쓴다. 설정 › 외관의 색 조정 목록에는 아직 이 키가 없다. 선택과 겹친 매치의 글자와 바탕은 [터미널 색상](../../surfaces/terminal/index.md#색상--폰트)에 따로 있다.
+대체 화면에서는 그 화면의 현재 grid만 검색하며, 숨겨진 기본 화면의 기록은 결과에 섞지 않는다. GPU 렌더러가 매치를 하이라이트하며 현재 매치(active)와 나머지(inactive)를 다른 색으로 구분한다. 일반 매치 안의 기본 글자는 `text-primary`로, 프로그램이 색을 고른 글자는 그 색으로 그린다([터미널 색상](../../surfaces/terminal/index.md#색상--폰트)). 두 색(테마 `search_match_active_bg` · `search_match_bg`)은 alpha 로 구분되고, 그 alpha 는 매치 칸의 배경 위에 합성된다([테마 시스템 (운영 상세)](../../design/systems/theme.md)). 현재 매치 칸의 글리프는 셀 자신의 글자색(SGR 포함) 대신 테마 `search_match_active_fg` 로 그린다. 비포커스 바탕에서는 `search_match_active_unfocused_fg()` 로 그린다. 일반 매치에서 자기 글자색을 유지하는 셀은 프로그램이 색을 고른 셀이다. 내장 값은 Mocha 가 노랑 70% + base 잉크, Latte 가 노랑 50% + text 잉크다(bg-panel 위 대비 Mocha 6.95 · Latte 4.68). 테마 파일에 이 키가 없으면 앞서 적용한 테마가 정한 값을 유지하고, 정한 값이 없으면 `base` 와 `text` 중 활성 매치 바탕 위에서 대비가 큰 색을 쓴다(내장 Mocha 색에서는 `base` 인 `#1e1e2e`). 설정 › 외관의 색 조정 목록에서 `search_match_active_bg` 바로 아래 행으로 바꿀 수 있다. 선택과 겹친 매치의 글자와 바탕은 [터미널 색상](../../surfaces/terminal/index.md#색상--폰트)에 따로 있다.
 
 ## 내부 동작
 
@@ -29,7 +29,7 @@
 
 명령 팔레트의 찾기로도 검색 바를 열거나 이미 열린 검색 바에 다시 포커스를 줄 수 있고, explorer 포커스면 단축키처럼 그 explorer 의 Find 바를 연다.
 
-**Escape**: 검색 바가 *포커스된 상태일 때만* 닫기 + 하이라이트 clear + 터미널 복귀. 터미널 포커스 상태의 Escape 는 그대로 PTY 로 전달(검색 바 안 닫음). **Enter**/**Shift+Enter**/**↑↓**: 다음/이전 매치(검색 바 포커스 시). 우측 끝 divider 뒤 **close(X) 버튼**을 마우스로 클릭해도 Escape 와 동일하게 닫힌다(하이라이트 clear 포함) — 바깥 클릭(터미널 본문 누름 포함)은 검색어와 검색 바를 남긴 채 포커스만 넘기고 닫지 않으므로(선언 `outside_click: Unfocus`) 마우스만 쓰는 사용자를 위한 유일한 클릭 close 수단이다.
+**Escape**: 검색 바가 *포커스된 상태일 때만* 닫기 + 하이라이트 clear + 터미널 복귀. 터미널 포커스 상태의 Escape 는 그대로 PTY 로 전달(검색 바 안 닫음). **Enter**/**Shift+Enter**/**↑↓**: 다음/이전 매치(검색 바의 입력 칸 포커스 시). **Tab**/**Shift+Tab**은 검색 바 안에서 입력 칸과 버튼 사이를 돌고 바깥 위젯으로 나가지 않는다. 버튼에 포커스가 있으면 Enter는 그 버튼을 누른다. 우측 끝 divider 뒤 **close(X) 버튼**을 마우스로 클릭해도 Escape 와 동일하게 닫힌다(하이라이트 clear 포함) — 바깥 클릭(터미널 본문 누름 포함)은 검색어와 검색 바를 남긴 채 포커스만 넘기고 닫지 않으므로(선언 `outside_click: Unfocus`) 마우스만 쓰는 사용자를 위한 유일한 클릭 close 수단이다.
 
 ### 검색 옵션 & 표시
 

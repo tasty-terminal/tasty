@@ -31,7 +31,7 @@
 
 ## 생성·갱신·종료
 
-- **빈 자리**: `tasty new tab --pane <P> --type empty` 또는 `tasty split ... --type empty`로 만든다. 필수 params는 없다. attach client는 mirror 워크스페이스에서 대응하는 로컬 객체가 없는 leaf를 빈 자리로 채운다(`install_mirror_fallbacks`, `src/app/attach_client/survivors.rs`).
+- **빈 자리**: `tasty new tab --pane <P> --type empty` 또는 `tasty split ... --type empty`로 만든다. 필수 params는 없다. attach client는 mirror 워크스페이스에서 대응하는 로컬 객체가 없는 leaf를 빈 자리로 채운다(`install_mirror_fallbacks`, `src/app/attach_client/resources.rs`).
 - **plugin 대기 자리**: attach client가 원격 문서 leaf(원문 mirror나 viewer)를 받았는데 descriptor가 알린 `kind`가 로컬에 아직 등록되지 않았을 때 만든다(`DocumentMirror::materialize`, `src/app/attach_client/documents.rs`). kind가 등록된 뒤 화면에 보이면, 그 kind가 처음 받은 role의 능력을 선언했을 때만 그 kind의 `restore`로 바뀐다(`reify_displayed_mirror_resources`). 이 자리는 로컬 journal에 들어가지 않는다.
 - **복원 자리**: journal 복원 때 `initialize_instances`가 실행 객체가 없는 모든 surface에 하나씩 만든다. 활성화는 별도 확정 작업이다.
   - 부팅 단계(`poll_restore_bootstrap`)는 복원한 View에서 선택된 터미널과 kind가 이미 등록된 non-terminal surface를 활성화한다. 선택되지 않은 터미널과 아직 등록되지 않은 kind는 자리로 남는다. 부팅은 복원 자리가 기다리는 plugin kind의 등록을 기한 안에서 기다린다(`boot_required_plugin_kinds`).
@@ -43,7 +43,7 @@
 
 ## 저장·복원
 
-- 빈 자리의 저장 자료는 빈 JSON 객체다. 복원하면 cwd 없이 새 빈 자리가 된다.
+- 빈 자리의 저장 자료는 빈 JSON 객체다. 복원하면 cwd 없이 새 빈 자리가 된다. 꺼진 자리는 원래 kind와 복원 자료를 `power_v1`에 저장하고, 복원해도 꺼진 자리로 남는다.
 - 빈 자리가 된 사유는 저장하지 않는다. 재시작하면 빈 자리와 대기 자리 모두 사유 없이 복원된다.
 - 복원 자리는 저장 대상이 아니라 목표 kind의 저장 자료를 가리킨다. 활성화 전에 다시 저장해도 원래 kind의 자료 참조를 유지한다([이벤트 저장소](../../architecture/event-store.md)).
 
@@ -79,8 +79,8 @@
 ### UI 요소 인벤토리
 
 - **배경** — 포커스 바탕 쌍(`surface-bed-focused`·`-unfocused`)으로 칸 전체를 칠한다. 값은 [포커스 표현](../../design/policies/focus.md#surface-포커스-표현)의 판정을 따른다.
-- **변환 버튼** — Button secondary md(높이 `button-height`)에 라벨 `convert_popup.title`. 누르면 이 surface를 대상으로 [surface 변환](../../features/convert-surface/index.md) popup을 연다. 사유가 있든 없든 같은 버튼이다.
-- **사유 문장** — 빈 자리가 된 사유가 있을 때만 버튼 위에 있다. 사유 종류마다 한 문장(`empty_surface.reason_plugin_disabled`·`reason_plugin_removed`·`reason_plugin_disconnected`)이고 `{}`에 plugin 표시 이름이 들어간다. 그릴 때 현재 언어로 번역한다. 정보만 보이며 다른 버튼은 없다.
+- **변환 버튼** — Button secondary md(높이 `button-height`)에 라벨 `convert_popup.title`. 누르면 이 surface를 대상으로 [surface 변환](../../features/convert-surface/index.md) popup을 연다. 사유가 있든 없든 같은 버튼이다. 꺼진 자리에서는 같은 버튼의 라벨이 `empty_surface.power_on`이고 누르면 그 자리를 켠다.
+- **사유 문장** — 빈 자리가 된 사유가 있을 때만 버튼 위에 있다. 사유 종류마다 한 문장(`empty_surface.reason_plugin_disabled`·`reason_plugin_removed`·`reason_plugin_disconnected`)이고 `{}`에 plugin 표시 이름이 들어간다. 그릴 때 현재 언어로 번역한다. 정보만 보이며 다른 버튼은 없다. 꺼진 자리에서는 이 위치에 `empty_surface.powered_off` 문장(`{}`는 원래 kind)을 보인다.
 
 ### 배치
 

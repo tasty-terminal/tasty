@@ -56,8 +56,8 @@ arboard다. 성공하면 호출한 쪽이 고른 성공 알림(`CopyToast`)을, 
   동작한다. 메인 창 밖의 창과 화면은 각자 `TerminalClipboard`와 토스트 스택을 가진다. 토스트
   수명은 설정의 토스트 표시 시간이고, 설정 snapshot이 없으면 기본 수명(2000ms)이다.
 - **플러그인 팝업 입력칸**: egui-mesh 플러그인 팝업이 복사·잘라내기로 낸 텍스트는 플러그인이
-  호스트에 알리고 App이 같은 공통 함수로 쓴다. 토스트는 창 범위의 `toast.copied`이고 잘라내기도
-  같다. 아래 [플러그인 팝업 입력칸](#플러그인-팝업-입력칸의-붙여넣기복사잘라내기) 절.
+  호스트에 알리고 App이 같은 공통 함수로 쓴다. 토스트는 창 범위이고, 회신으로 실행이 확인된 잘라내기는 `toast.cut`,
+  그 밖에는 `toast.copied`다. 아래 [플러그인 팝업 입력칸](#플러그인-팝업-입력칸의-붙여넣기복사잘라내기) 절.
 - **홈 사용 중 화면**: App 밖의 독립 이벤트 루프라 그 루프가 egui repaint 요청을 받아 토스트
   페이드를 돌리고, 네이티브 Wayland 선택의 큐도 직접 돌린다. 그래서 입력이 없어도 토스트가
   사라지고, 이 화면에서 복사한 글자를 다른 앱에서 붙여넣을 수 있다. 이 화면의 붙여넣기는 Wayland 선택을 읽지
@@ -109,7 +109,7 @@ X11·XWayland의 터미널 붙여넣기는 별도 스레드에서 텍스트와 �
 읽는 도중 새 요청이 들어오면 가장 최근 요청만 처리한다. 결과가 오기 전에 창이나 터미널의 포커스가 바뀌거나
 터미널이 교체되면 결과를 버린다. 실제로 전달된 요청만 입력 활동으로 기록한다.
 
-Linux 호스트가 X11·XWayland로 떴으면 터미널 텍스트와 Explorer 파일 전송은 X11 경로다. 네이티브 Wayland로 떴으면 터미널 텍스트는 아래 data device로 오가고 Explorer 파일은 여전히 X11 경로만 쓴다. `DISPLAY`가 있으면 Tasty는
+Linux 호스트가 X11·XWayland로 떴으면 터미널 텍스트와 Explorer 파일 전송은 X11 경로다. 네이티브 Wayland로 떴으면 터미널 텍스트는 아래 data device로 오가고 Explorer 파일은 여전히 X11 경로만 쓴다. Wayland 세션에서 `DISPLAY`의 X 서버에 연결할 수 있으면 Tasty는
 X11로 뜨고([백엔드 선택](../../design/systems/linux-display-backend.md)) Wayland 앱과의 왕복은 XWayland가 잇는다. 격리 GNOME 세션에서
 GTK 앱·GNOME Files와 양방향으로 확인했고 실제 사용자 세션의 확인을 대신하지는 않는다([측정 한계](../../ai-verification/gnome-session-verification.md#정리와-한계)). 네이티브 Wayland(`DISPLAY`가 없거나
 그 X 서버에 연결하지 못함)에서는 터미널 복사·붙여넣기와 egui 입력 위젯이 Tasty의 data device로 외부 앱과
@@ -177,7 +177,7 @@ IME preedit와 OS 후보창 위치도 같은 epoch·행 좌표를 사용한다. 
 | 터미널 없음 | 포커스된 surface가 없거나 terminal이 아니다 | `toast.vi_copy_needs_terminal`. 키를 받는 WebView에서는 카드 영역만 비운다 |
 | 대체 화면 | terminal이 alternate screen(DECSET 1049 등)을 쓰고 있다 | `toast.vi_copy_blocked_alt_screen` |
 
-진입 토스트의 키는 복사 모드 키 처리(`src/view/main/vi_copy.rs`의 `handle_vi_key`)에 고정된 vi 키이며 `KeybindingSettings`로 바꾸지 않는다. 토스트는 입력을 받지 않으므로 이후 키는 그대로 복사 모드가 처리한다. 대체 화면 판정은 OS 윈도우의 최대화·전체 화면과 무관하다.
+진입 토스트의 키는 복사 모드 키 처리(`crates/tasty-view/src/vi_copy.rs`의 `handle_vi_key`)에 고정된 vi 키이며 `KeybindingSettings`로 바꾸지 않는다. 토스트는 입력을 받지 않으므로 이후 키는 그대로 복사 모드가 처리한다. 대체 화면 판정은 OS 윈도우의 최대화·전체 화면과 무관하다.
 
 모달, 포커스된 팝업, fullscreen stage처럼 단축키 처리보다 먼저 키를 가져가는 입력 격리 상태에서는 요청 자체가 접수되지 않아 토스트도 없다. OS나 IME가 키 이벤트를 앱에 전달하지 않은 경우도 같다.
 
@@ -208,7 +208,7 @@ plugin 쪽(`tasty-plugin-sdk`)은 이 wire 이벤트를 `egui::Event::Copy` 로 
 
 ### egui-mesh plugin 의 붙여넣기 (`egui_paste` capability)
 
-회신을 약속하지 않은 plugin 이 매니페스트에서 `egui_paste = true` 를 선언한 kind 에 포커스가 있으면, paste 단축키(위 `KeybindingSettings` 바인딩)와 팔레트의 붙여넣기는 터미널로 가지 않고 그 surface 에 `Paste` wire 이벤트로 전달된다(`src/adapters/ui/input/shortcuts/copy_paste.rs` `run_paste_on` → `src/view/main/egui_mesh.rs`). 이벤트에는 클립보드 내용이 없다. plugin 이 이 이벤트를 보고 필요한 형식을 **자기 프로세스에서 직접** 읽는다(위 복사와 같은 docs/dev-guide/plugin-permissions.md 근거). 현재 이를 선언하는 번들 plugin 은 image 다.
+매니페스트에서 `egui_paste = true` 를 선언한 kind 에 포커스가 있고 그 plugin 이 편집 결과 회신을 약속하지 않았으면, paste 단축키(위 `KeybindingSettings` 바인딩)와 팔레트의 붙여넣기는 터미널로 가지 않고 그 surface 에 `Paste` wire 이벤트로 전달된다(`src/adapters/ui/input/shortcuts/copy_paste.rs` `run_paste_on` → `src/view/main/egui_mesh.rs`). 이벤트에는 클립보드 내용이 없다. plugin 이 이 이벤트를 보고 필요한 형식을 **자기 프로세스에서 직접** 읽는다(위 복사와 같은 docs/dev-guide/plugin-permissions.md 근거). 현재 이 capability 를 선언하는 번들 plugin 은 image 이며, image 는 회신을 약속하므로 이 이벤트 대신 편집 요청을 받는다([surface 입력칸](#egui-mesh-surface-입력칸의-붙여넣기복사잘라내기)).
 
 ### egui-mesh plugin 의 편집 결과 회신
 
@@ -216,17 +216,17 @@ plugin 이 hello 에 `edit_outcome`을 알리면 호스트는 복사·잘라내�
 실행 여부(`acted`·`not_acted`·`unknown`)와 복사 글자를 한 메시지로 회신한다. 호스트는 그 회신으로 원래 키의 소비·재생을
 정하고, 소비한 편집의 복사 글자는 그 창의 복사 문으로 쓴다([편집 키 판정 — 플러그인 입력칸](../../design/policies/key-mapping.md#플러그인-입력칸)).
 SDK 는 입력칸 어댑터 `EditField`로 잘라내기·붙여넣기 결과를 정한다([플러그인 개발 — 편집 결과 회신](../../dev-guide/plugin-development.md#편집-결과-회신)).
-번들 plugin 은 아직 알리지 않는다. 요청은 플러그인 팝업 입력칸과 egui-mesh surface 입력칸에 보낸다(아래 두 절).
+번들 plugin 중에서는 image 가 알린다. 요청은 플러그인 팝업 입력칸과 egui-mesh surface 입력칸에 보낸다(아래 두 절).
 
 ### 플러그인 팝업 입력칸의 붙여넣기·복사·잘라내기
 
 egui-mesh 플러그인 팝업(markdown 파일 열기의 경로 입력칸 등)이 키를 받는 동안의 붙여넣기·복사·잘라내기 키는 [편집 키 판정](../../design/policies/key-mapping.md#편집-키-판정) 원칙을 따른다. 사용자 단축키 설정(`KeybindingSettings` 의 `copy`·`cut`·`paste`)에 바인딩한 키는 동작할 수 있으면 동작하고 Tasty 가 소비한다. 바인딩하지 않았거나 동작하지 못한 키는 원래 키 그대로 egui-winit 에 넘긴다.
 
-- **키를 받는 팝업**: 보이는 host·plugin 팝업 중 순번(`z_seq`)이 가장 큰 하나다. 숨은 범위의 팝업은 후보가 아니다. 플러그인 팝업 렌더가 키를 전달할 팝업을 고를 때와 창의 키 처리가 편집 키를 판정할 때 같은 판정(`MainViewState::popup_key_owner`)을 쓴다. host 후보는 지금 열린 host 팝업이고 plugin 후보는 직전 프레임에 배치한 팝업이다. 그래서 plugin 팝업을 연 뒤 첫 렌더 전의 키는 그 팝업이 받지 않는다. host 팝업이 위에 있으면 host egui 입력칸의 판정이 적용된다.
+- **키를 받는 팝업**: 창의 포커스 노드인 팝업 하나다. 닫혔거나 범위가 숨은 팝업은 받지 않는다. 플러그인 팝업 렌더가 키를 전달할 팝업을 고를 때와 창의 키 처리가 편집 키를 판정할 때 같은 판정(`MainViewState::popup_key_owner`)을 쓴다. 사용자가 연 plugin 팝업은 열릴 때 포커스 노드가 되므로 첫 렌더 전의 키도 그 팝업이 받는다. host 팝업이 포커스 노드면 host egui 입력칸의 판정이 적용된다.
 - **바인딩한 키**: 판정은 egui-winit 보다 먼저 한 번 한다(`src/view/main/plugin_popup_keys.rs`). 호스트는 팝업 안 입력칸의 선택을 모르므로 미리 소비하지 않는다. 한 키가 여러 바인딩에 겹치면 복사, 잘라내기, 붙여넣기 순으로 하나만 고른다.
   - 붙여넣기인데 그 창의 클립보드에 글자가 없으면 할 수 없음을 알아 원래 키를 넘긴다. 선택 읽기 오류도 경고 로그를 남기고 원래 키를 넘긴다.
   - 네이티브 Wayland 에서 다른 앱의 선택을 읽는 중이면, 회신을 약속한 플러그인의 팝업은 원래 키를 붙잡고 읽기를 기다린다. 글자가 오면 `paste_text` 요청을 보내 회신으로 소비·재생을 정하고, 비었거나 실패하거나 3.5초 안에 끝나지 않으면 원래 키를 넘긴다. 기다리는 동안 그 창의 키는 줄을 서고, 팝업이 닫히거나 키를 잃거나 포인터를 누르거나 창이 포커스를 잃으면 원래 키 없이 끝난다. 약속하지 않은 플러그인의 팝업은 기다리지 않고 원래 키를 넘긴다(egui-winit 기본 붙여넣기 키면 egui-winit 경로가 다시 읽어 붙여넣는다). 정본은 [플러그인 입력칸](../../design/policies/key-mapping.md#플러그인-입력칸)이다.
-  - 그 밖에는 원래 키를 App 에 맡긴다. 팝업의 플러그인이 회신을 약속했으면(hello 의 `edit_outcome`) 요청 id 를 붙인 편집 요청(복사·잘라내기, 붙여넣기는 클립보드 글자를 실은 `paste_text`)을 그 팝업에 보내고 원래 키를 붙잡는다. 회신으로 소비·재생을 정한다([플러그인 입력칸](../../design/policies/key-mapping.md#플러그인-입력칸)). 약속하지 않았으면 원래 키를 그대로 넘긴다. 번들 플러그인은 지금 모두 약속하지 않으므로 바인딩한 키도 넘긴 키처럼 동작한다.
+  - 그 밖에는 원래 키를 App 에 맡긴다. 팝업의 플러그인이 회신을 약속했으면(hello 의 `edit_outcome`) 요청 id 를 붙인 편집 요청(복사·잘라내기, 붙여넣기는 클립보드 글자를 실은 `paste_text`)을 그 팝업에 보내고 원래 키를 붙잡는다. 회신으로 소비·재생을 정한다([플러그인 입력칸](../../design/policies/key-mapping.md#플러그인-입력칸)). 약속하지 않았으면 원래 키를 그대로 넘긴다. 팝업을 여는 번들 플러그인은 지금 모두 약속하지 않으므로 그 팝업에서는 바인딩한 키도 넘긴 키처럼 동작한다.
 - **넘긴 키와 바인딩하지 않은 키**: egui-winit 기본 처리로 간다. OS 기본 편집 키(Ctrl·⌘+C·X·V, Windows Shift+Insert·Ctrl+Insert·Shift+Delete 등)는 egui-winit 이 `Cut`·`Copy`·`Paste(클립보드 텍스트)` 로 바꿔 팝업에 간다. 그 밖의 키는 글자 입력 등 원래 효과를 낸다(예: 약속하지 않은 플러그인의 팝업에서 `paste` 에 묶은 Alt+V 는 `v` 를 입력한다). 바인딩에서 Ctrl+V 를 지워도 egui-winit 기본 붙여넣기로 붙여넣어진다. host egui 입력칸, HTML 주소 띠와 같다.
 - **전달**: 키를 받는 팝업에만 보낸다([egui-mesh 채널](../../dev-guide/egui-mesh-channel.md)). egui 의 `Paste(text)`(빈 값 제외)·`Copy`·`Cut` 은 `PasteText`·`Copy`·`Cut` 으로, 편집 요청은 `EditRequest` 로 간다. 플러그인 SDK 가 egui `Paste`·`Copy`·`Cut` 으로 바꿔 `TextEdit` 이 처리한다.
 - **복사 결과**: 편집 요청의 회신에 실린 복사 글자는 키를 보낸 창의 공통 복사 함수가 쓴다. 요청 없이 보낸 `Copy`·`Cut` 의 결과(`CopyText`)는 App 이 pump 직후 꺼낸다. 그 팝업에 복사·잘라내기를 가장 최근에 보낸 창이 받고, 결과를 보낸 플러그인이 지금 열린 그 팝업의 주인일 때만 그 창의 공통 복사 함수로 쓴다. 보낸 창이 없거나 팝업이 닫혔거나 주인이 다르면 쓰지 않고 debug 로그만 남긴다. 클립보드 쓰기가 성공하면 실행이 확인된 잘라내기는 `toast.cut`, 복사와 결과가 불확실한 편집 및 `CopyText`는 `toast.copied`를 표시한다. 쓰기가 실패하면 실패 알림만 보인다. 팝업은 창에, 일반 입력칸과 원격 미러는 해당 surface에 한 장을 띄운다.
@@ -238,10 +238,10 @@ egui-mesh 플러그인 팝업(markdown 파일 열기의 경로 입력칸 등)이
 egui-mesh 플러그인 surface 가 키를 받는 동안의 편집 키도 [편집 키 판정](../../design/policies/key-mapping.md#편집-키-판정) 원칙을 따른다. 판정은 팝업 판정 다음, 호스트 입력칸 판정 앞에서 한 번 한다(`src/view/main/plugin_surface_keys.rs`). 호스트 팝업·모달·무대가 키를 받는 동안은 판정하지 않는다.
 
 - **회신을 약속한 플러그인의 surface**: 팝업과 같다. 빈 클립보드의 붙여넣기는 원래 키를 넘기고(플러그인에 `Key`로 간다), 그 밖에는 요청 id 를 붙인 편집 요청을 그 surface 의 다음 입력에 보내고 원래 키를 붙잡는다. 회신으로 소비·재생을 정한다. 예를 들어 선택이 없는 입력칸에서 Alt+C 에 묶은 복사는 `not_acted`로 끝나 원래 키가 재생되고 `c`가 입력된다. 예외로 `egui_paste` kind 의 surface 는 클립보드에 글자가 없어도 플러그인이 이미지 같은 다른 형식을 붙일 수 있으므로, 내용 없는 형식 붙여넣기 요청(`paste`)을 보내고 원래 키를 붙잡는다. 붙일 형식이 없으면 플러그인이 `not_acted`로 회신해 원래 키가 재생된다. 글자가 있으면 글자 붙여넣기 요청(`paste_text`) 하나만 보낸다. 네이티브 Wayland 에서 다른 앱의 선택을 읽는 중이면 팝업과 같이 원래 키를 붙잡고 기다린다. 글자 없이 끝나면 `egui_paste` kind 의 surface 는 형식 붙여넣기 요청을 보내고, 그 밖의 surface 는 원래 키를 넘긴다.
-- **회신을 약속하지 않은 플러그인의 surface**: 판정하지 않는다. 바인딩한 키는 기존 단축키 경로로 가서 `egui_copy` kind 에는 `Copy`, `egui_paste` kind 에는 `Paste` 를 보낸다(위 두 절). 번들 image 가 지금 이 경로다.
+- **회신을 약속하지 않은 플러그인의 surface**: 판정하지 않는다. 바인딩한 키는 기존 단축키 경로로 가서 `egui_copy` kind 에는 `Copy`, `egui_paste` kind 에는 `Paste` 를 보낸다(위 두 절).
 - **원격 mesh**에서 편집 결과를 회신하는 플러그인은 요청한 창으로만 복사한 글자를 보낸다. 붙여넣기는 해당 창에서 읽은 글자를 사용한다. 형식 붙여넣기와 편집 회신 미지원 조합은 원래 키를 넘긴다.
 - **명령 팔레트**: 포커스 surface 가 회신을 약속한 플러그인의 로컬 surface 이면 팔레트의 복사·잘라내기·붙여넣기는 그 플러그인에 편집 요청을 보낸다. 빈 클립보드의 붙여넣기는 `egui_paste` kind 의 surface 에는 형식 붙여넣기 요청으로 보내고, 그 밖의 surface 에는 보내지 않고 끝나며 어느 쪽이든 터미널로 가지 않는다. 붙잡을 키가 없으므로 회신의 복사 글자만 쓴다. 네이티브 Wayland 에서 다른 앱의 선택을 읽는 중이면 그 창의 입력을 줄 세우고 읽기를 기다린 뒤 보낸다.
-- **복사 결과**: 편집 요청 회신의 복사 글자는 요청을 보낸 창의 공통 복사 함수가 쓴다. 요청 없이 플러그인이 보낸 `CopyText` 는 App 이 pump 직후 꺼내, 결과를 보낸 플러그인이 그 surface 를 직전 렌더에 그렸고 지금도 그 창의 엔진에서 그 surface 의 mesh 를 소유할 때만 그 창의 공통 복사 함수로 쓴다. 그린 창이 없거나, 그린 플러그인이 다르거나, 그 사이에 surface 가 닫혔으면 쓰지 않고 warn 로그만 남긴다. 어느 쪽이든 쓰기 결과는 그 surface 범위의 `toast.copied` 또는 실패 토스트 한 장이다.
+- **복사 결과**: 편집 요청 회신의 복사 글자는 요청을 보낸 창의 공통 복사 함수가 쓴다. 요청 없이 플러그인이 보낸 `CopyText` 는 App 이 pump 직후 꺼내, 결과를 보낸 플러그인이 그 surface 를 직전 렌더에 그렸고 지금도 그 창의 엔진에서 그 surface 의 mesh 를 소유할 때만 그 창의 공통 복사 함수로 쓴다. 그린 창이 없거나, 그린 플러그인이 다르거나, 그 사이에 surface 가 닫혔으면 쓰지 않고 warn 로그만 남긴다. 쓰기 결과는 그 surface 범위의 토스트 한 장이다. 종류는 팝업과 같다(실행이 확인된 잘라내기는 `toast.cut`, 그 밖의 성공은 `toast.copied`, 실패는 실패 토스트).
 - **대상 surface 가 키를 잃음**: 회신을 기다리는 중에 그 창의 키를 다른 surface 나 호스트 팝업이 받게 되거나 surface 가 닫히면 보류를 바로 끝낸다. 원래 키는 재생하지 않고 복사 글자도 쓰지 않는다.
 
 ### 현재 클립보드 뷰어

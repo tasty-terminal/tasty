@@ -138,7 +138,7 @@ clear는 알림 패널의 읽음 상태를 바꾸지 않는다.
 
 상태와 정책은 `src/core/state/attention.rs`, IPC는 `src/adapters/ipc/handler/surface/{completion,attention}.rs`에 있다.
 핸들러가 owner engine에 직접 적용해 headless에서도 동작하고 GUI 후처리는 redraw를 요청한다.
-렌더 확인은 `src/gfx/gpu.rs`, 화면 표시는 divider·tab_bar·sidebar가 담당한다.
+렌더 확인은 `src/view/main/redraw.rs`의 `focus_observed_effect`, 화면 표시는 divider·tab_bar·sidebar가 담당한다.
 원격 전달은 `forward_attention`, holder 확인은 `apply_attached_attention_clear`를 사용한다.
 
 검증은 상태 단위 테스트, `tests/e2e_tests.rs`의 IPC 왕복, `tests/attach_attention_loopback.rs`의 서버 wire 왕복으로 나뉜다.
