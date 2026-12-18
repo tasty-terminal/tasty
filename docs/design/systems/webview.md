@@ -25,7 +25,7 @@ PlatformWebView는 OS별 타입 중 cfg가 하나를 선택한다. 공통 호출
 
 | 연산 | 입력 | 출력 | 백엔드 차이 |
 |------|------|------|-------------|
-| `new` | 부모 창 handle · `WebViewBounds` · `scale_factor` · `surface_id` · `Rc<dyn WebViewKeySink>` · `Option<EntryResponseSource>` | `Result<Self, WebViewCreateError>` | Linux 만 `HasDisplayHandle` 을 추가로 요구한다(X11 display 포인터). macOS 는 실패 셋을 전부 `Permanent` 로 분류한다 |
+| `new` | 부모 창 handle · `WebViewBounds` · `scale_factor` · `surface_id` · `Rc<dyn WebViewKeySink>` · `Option<EntryResponseSource>` | `Result<Self, WebViewCreateError>` | Linux 만 `HasDisplayHandle` 을 추가로 요구한다(X11 display 포인터). macOS 는 sink 자리에 `Rc<WebViewKeyBridge>` 를 받고 실패 셋을 전부 `Permanent` 로 분류한다 |
 | `set_bounds` | `WebViewBounds` · `scale_factor` | — | macOS 는 Cocoa 가 논리 좌표를 그대로 받아 물리 변환을 쓰지 않는다 |
 | `set_visible` | `bool` | — | |
 | `release_keyboard_focus` | — | — | 회수는 조건부다 — 아래 "포커스" |
@@ -48,7 +48,7 @@ PlatformWebView는 OS별 타입 중 cfg가 하나를 선택한다. 공통 호출
 ## 생성 — 부모 handle 과 실패 분류
 
 부모 창은 raw-window-handle로 전달한다. Linux는 Xlib만, macOS는 AppKit ns_view,
-Windows는 Win32 hwnd를 받는다. 지원하지 않는 handle은 Permanent 오류다. Linux는 `DISPLAY`가 있으면 X11로 뜨므로([백엔드 선택](linux-display-backend.md)) Wayland 세션에서도 XWayland로 WebView를 표시한다. `DISPLAY`가 없는 네이티브 Wayland는 미지원이고 화면 안내 없이 빈 화면이다.
+Windows는 Win32 hwnd를 받는다. 지원하지 않는 handle은 Permanent 오류다. Linux는 X11(XWayland 포함)로 떴을 때 WebView를 표시한다. 어느 쪽으로 뜨는지는 [선택 규칙](linux-display-backend.md#선택-규칙)이 정한다. 네이티브 Wayland로 떴거나 GTK 초기화에 실패하면 WebView를 만들지 못하고 페이지 영역에 안내가 나온다. 안내의 종류는 [표시 경로 안내](linux-display-backend.md#표시-경로-안내)에 있다.
 
 Linux는 winit Xlib 연결에서 자식창을 만든 뒤 XSync로 서버 처리를 기다리고 별도 GDK 연결에서 조회한다.
 XFlush만으로는 연결 사이 순서가 보장되지 않는다.
@@ -147,7 +147,7 @@ PlatformWebView의 Drop이 OS 자원을 정리하며 부모 winit 창이 먼저 
   trap은 push 이후의 요청만 잡는다. drop 직전 `set_visible(false)`의 hide처럼 trap 전에 낸 GDK 요청도 이 sync가 파괴보다 먼저 처리시킨다.
   남은 X 오류는 warning으로 기록한다. trap만 두고 순서를 생략하지 않는다.
 - macOS: removeFromSuperview 뒤 ARC가 자원을 정리한다.
-- Windows: 자식 창을 숨기고 입력을 끊은 뒤(view 안의 키 포커스는 부모 창으로 옮긴다) `about:blank`로 탐색하고 3초 타이머를 건다. 그 탐색이 성공으로 끝나거나, 탐색이 끝났는지와 관계없이 타이머가 울리면 controller.Close 뒤 DestroyWindow를 호출한다(탐색이 실패·취소로 끝나면 타이머를 기다린다)([원격 콘텐츠 차단](../../surfaces/html/index.md#원격-콘텐츠-차단)이 닫는 순간에도 유지되게 하는 순서다. 빈 문서로 바뀐 뒤 닫는 경우에만 그렇다). 탐색을 시작하지 못하거나 타이머를 걸지 못하면 기다리지 않고 바로 Close 뒤 DestroyWindow를 호출한다. 기다리는 동안 부모 창이 먼저 파괴되면(창 닫기) 자식 창 파괴 알림에서 바로 Close한다. 앱 종료가 시작된 뒤 닫는 view는 event loop가 끝나 탐색 완료·타이머가 오지 않으므로 기다리지 않고 바로 Close 뒤 DestroyWindow를 호출한다. 이미 닫힌 경우는 trace로 기록한다.
+- Windows: 자식 창을 숨기고 입력을 끊은 뒤(view 안의 키 포커스는 부모 창으로 옮긴다) `about:blank`로 탐색하고 3초 타이머를 건다. 그 탐색이 성공으로 끝나거나, 탐색이 끝났는지와 관계없이 타이머가 울리면 controller.Close 뒤 DestroyWindow를 호출한다(탐색이 실패·취소로 끝나면 타이머를 기다린다)([원격 콘텐츠 차단](../../surfaces/html/index.md#원격-콘텐츠-차단)이 닫는 순간에도 유지되게 하는 순서다. 빈 문서로 바뀐 뒤 닫는 경우에만 그렇다). 탐색을 시작하지 못하거나 타이머를 걸지 못하면 기다리지 않고 바로 Close 뒤 DestroyWindow를 호출한다. 기다리는 자식 창은 메시지 전용 창(`HWND_MESSAGE`) 밑으로 옮기므로 부모 창이 먼저 파괴되어도(창 닫기) 빈 문서 완료나 타이머까지 기다린다. 옮기지 못하면 warning으로 기록하고, 자식 창이 부모와 함께 파괴될 때 그 파괴 알림에서 바로 Close한다. 앱 종료가 시작된 뒤 닫는 view는 event loop가 끝나 탐색 완료·타이머가 오지 않으므로 기다리지 않고 바로 Close 뒤 DestroyWindow를 호출한다. 이미 닫힌 경우는 trace로 기록한다.
 
 종료 회귀를 재현할 때는 실제 native webview가 생성된 것을 먼저 확인하고 탭 닫기와 창 닫기를 구별한다.
 보이던 webview가 overlay 없이 곧바로 제거되는 경로(원격 attach mirror의 surface 변환처럼 구조 변경이 왕복 뒤에 도착하는 경우)도 따로 확인한다.
@@ -209,7 +209,7 @@ macOS와 Windows의 native keycode·문자·modifier 변환은 각 플랫폼의 
 
 native 자식 창의 키는 winit으로 자동 전달되지 않는다. 각 backend가 논리 키·PhysicalKey·modifier를
 WebViewKeySink에 보내고 공통 bridge가 소비 여부를 동기 반환한다. 소비한 키는 페이지로 보내지 않는다.
-편집 명령은 키를 받은 callback 안에서 그 WebView에 요청하고(아래 편집 액션), host가 가져간 조합은 bridge의
+Linux의 편집 명령은 키를 받은 WebView에서 처리하고(아래 편집 액션), macOS·Windows의 native WebView가 받은 편집 키와 host가 가져간 조합은 bridge의
 native 입력 대기열에 넣어 호스트 루프 회차 끝에 처리한다(`webview_keys::consume_native_inputs`).
 
 | 메서드 | 역할 |
@@ -270,7 +270,7 @@ view를 지울 때의 펌프)는 그 직전에 지금 상태로 게시한다(`ke
 전달 키의 효과는 예측하지 않는다(그 키를 소비한 자리의 게시가 정한다). 이 예측은 임시 장치이고 입력 순서 경계가
 정해지면 바뀐다.
 
-backend는 Rc<dyn WebViewKeySink>만 받는다. 정책 교체와 큐 관리는 구체 bridge가 맡는다.
+Linux·Windows backend는 Rc<dyn WebViewKeySink>를, macOS backend는 Rc<WebViewKeyBridge>를 받는다. 정책 교체와 큐 관리는 구체 bridge가 맡는다.
 callback은 main thread에서 실행하므로 Rc·RefCell을 사용한다.
 HostShortcutPolicy는 ShortcutSources의 host·page_reserved·plugin·address·refresh 목록을 받는다.
 address(주소창 포커스 `explorer_focus_address`)는 bridge가 받은 주소 띠 surface 목록(mirror가 아닌 html)에서만 가져가고, markdown 같은 다른 WebView 페이지에는 남긴다.
@@ -282,7 +282,7 @@ find·copy·cut·paste·select_all·page_undo·page_redo는 host 액션 field에
 ### 편집 액션
 
 `copy`·`cut`·`paste`·`select_all`·`page_undo`·`page_redo`의 현재 바인딩은 `ShortcutSources::edit`로 들어간다. backend는 `forward_key`보다
-먼저 `edit_action`을 묻는다. Linux는 키를 WebKit 입력 큐에 넘기고 웹 확장이 입력 순서대로 받았다고 알린 뒤 실행한다. 순서 경로를 쓸 수 없을 때만 Copy·Cut 이외의 명령을 콜백 안에서 바로 실행한다.
+먼저 `edit_action`을 묻는다. Linux는 키를 WebKit 입력 큐에 넘기고 웹 확장이 입력 순서대로 받았다고 알린 뒤 실행한다. 순서 경로를 쓸 수 없으면 Copy·Cut·Paste는 실행하지 않고 키를 엔진과 페이지로 보내며, 나머지 명령만 콜백 안에서 바로 실행한다.
 
 macOS와 Windows에서 native WebView가 받은 편집 키는 다른 전달 키와 같은 대기열에 넣는다. 맨 앞 키에 대해서만 포커스된 문서의 선택 유무와 편집 가능한 항목인지 묻는다. 같은 출처의 하위 프레임과 열린 shadow root도 따라간다. 답을 기다릴 때만 화면의 키 처리 타이머를 예약한다. 복사할 범위가 없거나 읽기 전용 입력에 붙여넣으려 할 때처럼 실행할 수 없으면 원래 키를 돌려준다. 250ms 안에 답하지 못해도 원래 키를 돌려주고 늦은 답은 쓰지 않는다. 문서가 바뀌거나 포커스를 잃으면 키를 버린다.
 
@@ -377,7 +377,7 @@ WebKitGTK의 기본 Copy는 선택이 없어도 빈 내용으로 클립보드를
   2.40부터 deprecated지만, 스크립트가 꺼지면 `window-object-cleared`가 오지 않아 script world로 frame을 얻을 수 없다(측정).
 - 메시지는 nonce·page id·keyCode·수정자 비트·Copy·Cut 여부·선택 여부·닫힘 회차만 담는다. 선택 내용은 보내거나 기록하지 않고 클립보드를 읽지 않는다.
 - 실패 시 닫힘: 새 문서가 commit되면 그 문서의 리스너 준비 알림이 올 때까지, 또는 키를 keyCode로 옮길 수 없으면 키 경로의
-  Copy·Cut은 실행하지 않고 키를 소비한다(엔진의 빈 복사를 막는다). keyCode는 WebKitGTK가 keydown에 넣는 Windows 가상
+  Copy·Cut·Paste는 실행하지 않고 키를 엔진과 페이지로 보낸다. keyCode는 WebKitGTK가 keydown에 넣는 Windows 가상
   키 코드이며, UI는 바인딩으로 받을 수 있는 keyval을 WebKitGTK 2.50 `windowsKeyCodeForGdkKeyCode` 표와 같은 값으로 옮긴다.
   대상은 글자·숫자, Shift를 누른 숫자 기호(`!`→1 등)와 US 배치 기호 쌍(`;:`·`=+`·`,<`·`-_`·`.>`·`/?`·`` `~ ``·`[{`·`\|`·
   `]}`·`'"`), Tab·Enter·Escape·Space·Backspace·Insert·Delete·Home·End·PageUp·PageDown·방향키(keypad 이동 keyval 포함),
@@ -386,10 +386,11 @@ WebKitGTK의 기본 Copy는 선택이 없어도 빈 내용으로 클립보드를
   ASCII가 아닌 Unicode가 있으면 그 code point로 맞춘다. 바인딩 인식은 그대로 물리 US 위치로 한다. Unicode가 없는 키(dead
   key 등)는 확장이 DOM에서 같은 키로 알아볼 수 없으므로 순서 경로에 넣지 않는다. IME 조합·AltGr 단계·Wayland는 측정하지
   않았다. 다른 명령은 바로 실행한다. 확장이 없으면 준비
-  알림이 오지 않으므로 Copy·Cut·Paste 키는 엔진과 페이지로 보낸다. 본문을 그대로 복사하는 대체 경로는 없다.
+  알림이 오지 않으므로 계속 이 경로를 쓴다. 본문을 그대로 복사하는 대체 경로는 없다.
 - 무효화(`EditGuard`): 응답 page가 다르거나, 무장 뒤 그 WebView에 클릭·포커스 이탈·숨김·호스트의 로드·재로드·뒤로·앞으로·
   문서 로드 시작·commit이 있었거나 WebView를 버렸으면 실행하지 않는다. 뒤의 키는 무효로 하지 않는다(큐가 정렬한다). 응답
-  시점에 같은 키로 `blocks_edit_key`를 다시 물어 host 모달이 열렸거나 그 surface가 키 쥘 곳이 아니게 되었으면 실행하지 않는다. 소유한 키는 확장이 기본
+  시점에 `edit_reply_blocked`를 물어 host 모달이 열렸거나 창 전체가 막혔거나 덮개가 그 surface를 덮었으면 실행하지 않는다. 키 쥘 곳이
+  옮겨 간 것만으로는 버리지 않는다. 소유한 키는 확장이 기본
   동작을 막아 처리된 키가 되므로 WebKit이 UI로 다시 보내지 않는다. 같은 X 시각에 연달아 누른 키도 각각 무장한다.
 - host가 키 없이 요청한 Copy·Cut(팔레트·IPC)은 포커스 frame의 선택을 직접 묻는다. nonce·page id가 맞고, 그 사이 새 키나
   위 무효화가 없을 때만 실행한다. 확장이 없거나(`Unavailable`) 1초 안에 답하지 않으면 실행하지 않고 warn 로그를 남긴다.
@@ -455,7 +456,7 @@ host가 페이지에 남긴 modifier 없는 키도 `find` 바인딩이면 markdo
 대소문자와 modifier 순서는 실제 binding parser로 비교한다.
 다른 host 액션에 사용자가 같은 조합을 준 경우까지 추가 제외하지는 않는다.
 plugin 조합은 키를 받은 surface의 실행 범위로 거른다. plugin surface(`RemoteSurface`)에서는 그 plugin의 Global·Surface
-명령 조합만, 다른 WebView에서는 모든 plugin의 Global 명령 조합만 가져간다(`dispatch_plugin_shortcut_key`와 같은 범위).
+명령 조합만, 다른 WebView에서는 모든 plugin의 Global 명령 조합만 가져간다(`match_plugin_shortcut`·`match_global_shortcut`과 같은 범위).
 bridge는 동기화 때 WebView surface와 소유 plugin 목록을 받는다(`set_surface_owners`). 비활성 plugin은 제외한다.
 
 동작하지 않은 키: Tasty 단축키가 동작하지 않은 키는 페이지·엔진으로 넘긴다([웹 화면의 키 처리 원칙](../policies/key-mapping.md#웹-화면의-키-처리-원칙)).
@@ -552,7 +553,8 @@ native 콜백은 가져갈지를 동기로 정하고 실행은 나중에 host �
   `native_*`)에, 붙잡은 사본은 `key_hold::KeyHold`에 있다. 열린 누름의 결정을 개수로 밀어내지 않는다
   (`windows_decided_limit_is_not_kept`).
   판단 전에 포커스를 옮겨도 그 키는 원래 웹 화면에 들어간다: 포커스 변화는 누름과 사본을 바꾸지 않고, 늦게 온 결과는 키를 받은
-  view에 평소대로 다시 넘긴다. 앞 누름의 key-up을 보지 못한 채 같은 키를 새로 누르면 앞 누름을 닫고 새 누름을 연다. 앞 누름은
+  view에 평소대로 다시 넘긴다. 창이 OS 포커스를 잃을 때는 예외로, 페이지에 도달했고 아직 떼지 않은 키에 key-up을 보내 끝낸다
+  (`PlatformWebView::release_page_keys`). 뗌이 다른 앱으로 갈 수 있기 때문이다. 앞 누름의 key-up을 보지 못한 채 같은 키를 새로 누르면 앞 누름을 닫고 새 누름을 연다. 앞 누름은
   뒤 반복·key-up을 받지 않고 이미 붙잡은 이벤트만 그 결과대로 넘기거나 버린다. 다른 view가 받은 같은 키는 그 view의 누름이다
   (`a_new_down_on_c_keeps_b_copy_and_order`). WebView를 다시 만들면 붙잡은 키와 그 view의 누름이 함께 사라져 옛 결과는 아무것도
   넘기지 않는다.

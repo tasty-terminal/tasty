@@ -18,7 +18,7 @@
 - **목차(TOC)** — heading 이 하나 이상이면 주소창 바로 아래, 본문 위에 접을 수 있는 `<nav>` 로
   삽입된다(문서 자체에 내장, host egui 위젯 아님). heading 이 없으면 렌더되지 않는다.
 - **검색 바** — 문서 자체에 내장(host egui 위젯 아님), 기본 숨김. 문서에 포커스가 있을 때
-  `Ctrl+F`/`Cmd+F` 로 우상단에 뜬다(아래 "문서 내 검색(find-in-page)" 절).
+  `find` 단축키로 우상단에 뜬다(아래 "문서 내 검색(find-in-page)" 절).
 - 탭 표시명은 파일명.
 
 ## 상태별 시각
@@ -42,7 +42,7 @@
 `tasty-official-plugins/crates/tasty-plugin-markdown/assets/mermaid.min.js` + `NOTICE.md`)로 렌더된다. 문서에 mermaid
 블록이 하나도 없으면 이 스크립트는 아예 삽입되지 않는다(수 MB 번들이라 불필요한 문서에 매번
 인라인하는 낭비를 피함). 테마는 `Theme.is_light` 에 따라 mermaid 내장 `default`/`dark` 팔레트로
-매핑되며, 테마 전환 시 문서 전체가 재생성되므로(`reload_all_webviews`) 별도 런타임 재테마
+매핑되며, 테마 전환 뒤 문서 전체가 재생성되므로([Theme parity](../index.md#내부-동작)) 별도 런타임 재테마
 로직 없이 자동 반영된다. 초기화·렌더 실패는 console error로 기록한다. 실패한 다이어그램이 언제나 원본 코드로 복원된다고 보장하지 않는다.
 
 ## 수식(Math/LaTeX) 렌더링
@@ -71,7 +71,7 @@ class="math math-display">`(원본 LaTeX 소스가 HTML-escape된 텍스트)로 
   self-contained되어 있다 — 런타임에 상대 폰트 URL이 참조할 수 있는 "plugin assets 디렉토리"가
   디스크에 따로 존재하지 않는다(`include_str!`/`include_bytes!`가 바이너리에 포함하며, 아무것도
   디스크에 다시 써지지 않는다). 문서에는 `<base href>`가 아예 없어서(문서 안 앵커가 다른
-  URL로 풀리기 때문 — 아래 기능 계약)
+  URL로 풀리기 때문)
   상대 폰트 URL을 풀어 줄 기준 자체가 없다. 그래서
   `render.rs::katex_css_with_embedded_fonts`가 `katex.min.css`의 각 `@font-face`
   `src:`(원래 `woff2`/`woff`/`ttf` 3-format 상대경로 리스트)를 vendored `woff2` bytes를
@@ -428,8 +428,8 @@ CSS/스크롤 동기화 복잡도를 늘리지 않기 위한 설계 결정). 각
 참조/복귀)를 잡아 기본 navigation 을 취소하고 목적지 id 를 `scrollIntoView` 한다. 그래서 같은 항목을
 연달아 눌러도 매번 이동하고(같은 hash 재대입은 엔진에게 무동작이다), 세 백엔드가 fragment navigation
 을 어떻게 다루든 결과가 같다. `#tasty-nav:` 로 시작하는 href 는 이 리스너가 건드리지 않는다 — 그쪽은
-host 신호 채널이라 `decide-policy` 까지 가야 한다. 문서에 `<base href>` 가 없는 것도 같은 이유다
-(아래 기능 계약). 레벨별 들여쓰기는 `.tasty-toc-l1`..`l6`
+host 신호 채널이라 `decide-policy` 까지 가야 한다. 문서에 `<base href>` 가 없는 것도 같은 이유다.
+레벨별 들여쓰기는 `.tasty-toc-l1`..`l6`
 CSS 클래스(`--md-space-sm` 배수)로 표현된다. 접기/펼치기는 `nav_script`(신뢰된 스크립트, 사용자
 콘텐츠 아님)의 최소 JS 가 `#tasty-toc-toggle` 클릭 시 `#tasty-toc` 에 `tasty-toc-collapsed` 클래스를
 토글하는 것으로 구현되며, 목록은 `max-height:280px;overflow-y:auto` 로 heading 이 많은 문서에서도
@@ -440,7 +440,7 @@ CSS 클래스(`--md-space-sm` 배수)로 표현된다. 접기/펼치기는 `nav_
 반대로 `html` 높이가 확정되지 않으면 짧은 문서의 `body`가 화면 높이를 채우지 못할 수 있다.
 
 `stylesheet_lets_body_grow_while_html_stays_definite`와
-`bar_height_is_declared_once_and_read_by_four_rules`는 생성 CSS의 선언만 검사한다.
+`bar_height_is_declared_once_and_read_by_three_rules`는 생성 CSS의 선언만 검사한다.
 엔진의 실제 배치는 Linux 전용 시험 `render::webview_layout_tests::address_bar_stays_on_top_in_webkitgtk`가
 화면 밖 WebKitGTK 창(본체와 같은 webkit2gtk 4.1)에서 `getBoundingClientRect()`로 잰다.
 하네스는 같은 HTML을 같은 엔진의 기본 설정으로 배치한다. 호스트가 WebView에 주는 zoom·JS 게이트·콘텐츠 필터는 재현하지 않는다.
@@ -535,7 +535,7 @@ macOS·Windows의 실제 실행 결과는 확인되지 않았다.
 찾기로 가로채지 않는다. `F3`·`Shift+F3` 같은 기능 키는 어디서나 찾기를 연다. 찾기 키는 문서 스크립트가 window capture 단계에서
 받아 기본 동작과 이후 전파를 막는다. 이 스크립트보다 먼저 등록된 window capture 처리기만 그 keydown 을 받는다. 조회에 실패하면 경고를 남기고 기본 프리셋 값(`ctrl+f`·`alt+f`)을
 쓴다. 사용자가 설정을 저장해 `find`의 조합이나 물리 키가 바뀌면 host 가 `command.host_shortcut_changed`
-(`action_ids` 에 `find`)를 발행하고 plugin 은 열린 문서를 모두 다시 만든다. 검색 자체는
+(`action_ids` 에 `find`)를 발행하고 plugin 은 열린 문서를 다시 만든다(시점은 [Theme parity](../index.md#내부-동작)와 같다). 검색 자체는
 markdown plugin 문서에 내장된 신뢰 스크립트만으로 동작한다(네이티브 find API
 (`WebKitFindController`/`WKWebView.find`/WebView2 `Find`)는 세 엔진이 정규식/전체단어 지원이
 서로 달라 채택하지 않았고, 매치 카운트를 host 로 되돌려받으려면 백엔드별 비동기 신호 처리가
@@ -564,9 +564,10 @@ debounce, `compositionend` 시 즉시)마다 이전 `<mark>` 를 먼저 원문�
 않으므로**, 사용자의 `find` 조합은 위 kind 게이트 이전에 이미 페이지로 간다. 페이지 스크립트도
 같은 `find` 바인딩을 판정하므로 둘은 같은 조합을 본다. `find` 에서 뺀 조합(예: `ctrl+f`)을 다른 host
 동작에 주면 host 가 그 조합을 가져가고 페이지는 더 이상 그 조합으로 검색 바를 열지 않는다. 한 조합을
-두 동작이 갖는 상태는 단축키 탭의 충돌 확인을 거쳐야 저장되므로 조용히 겹치지 않는다. 검색 바 입력창에 커서가 있을 때의 타이핑도
-안전하다: 포워딩 대상은 `ctrl`/`alt`/`option` 을 가진 콤보뿐이라 문자키·`shift+문자`·
-`Esc`/`Enter`/`Shift+Enter` 는 전부 페이지가 그대로 받는다.
+두 동작이 갖는 상태는 단축키 탭의 충돌 확인을 거쳐야 저장되므로 조용히 겹치지 않는다. 검색 바 입력창에 커서가 있을 때도
+host 동작에 할당하지 않은 문자키·`shift+문자`·`Esc`·`Enter`·`Shift+Enter` 는 페이지가 그대로 받는다.
+host 는 modifier 유무와 관계없이 할당된 조합을 가져간다. 설정의 키 캡처는 modifier 없는 글자 키를 받지 않지만, 설정 파일로
+할당한 글자 키는 그 글자 입력을 대신한다.
 
 ## 앱 문구의 한자 형태
 

@@ -1,6 +1,6 @@
 # HTML entry 전송 계약
 
-attach 서버의 HTML 전송과 client entry viewer를 설명한다. Linux·Windows·macOS GUI client는 파일 entry 본문과 협상된 같은 root의 하위 파일을 받아 별도 native context에서 표시한다. HTTP(S) 실행은 지원하지 않으며 client 파일·네트워크로 대체하지 않는다. [HTML surface](../surfaces/html/index.md), [attach 동작](attach-behavior.md)을 함께 본다.
+attach 서버의 HTML 전송과 client entry viewer를 설명한다. Linux·Windows·macOS GUI client는 파일 entry 본문과 협상된 같은 root의 하위 파일을 받아 별도 native context에서 표시한다. client는 GUI 빌드의 OS가 이 셋 중 하나이면 viewer를 지원한다고 알린다. viewer 협상은 연결마다 하며 서버와 client가 모두 지원할 때만 성립한다. 성립하지 않은 구 peer 연결은 placeholder를 유지한다. 협상이 성립해도 표시 경로에 따라 페이지를 그리지 못할 수 있다. Linux에서 네이티브 Wayland로 실행됐으면(`DISPLAY`가 없거나, 있어도 X 서버 시험 연결에 실패해 Wayland로 내려간 경우) WebView를 만들 수 없어 페이지 영역에 안내를 그린다([표시 경로 안내](../design/systems/linux-display-backend.md#표시-경로-안내)). HTTP(S) source는 이 파일 전송이 아니라 따로 협상하는 [HTTP bridge](html-http-bridge.md)가 원격 호스트를 거쳐 싣는다. 어느 쪽도 client 파일·네트워크로 대체하지 않는다. [HTML surface](../surfaces/html/index.md), [attach 동작](attach-behavior.md)을 함께 본다.
 
 ## source와 협상
 
@@ -8,16 +8,16 @@ attach 서버의 HTML 전송과 client entry viewer를 설명한다. Linux·Wind
 
 `HtmlSource`는 File/Http/Inline/Unsupported다. file URL은 percent decoding 뒤 해당 서버 OS의 절대 경로로 해석한다. 문자열 DTO로 손실 없이 표현할 수 없는 경로는 Unsupported로 거절한다. File source는 읽기 경로와 정규화한 file URL을 따로 보관하여 query·fragment를 잃지 않는다. 둘 다 서버의 주소이며 client가 자기 파일 URI로 직접 탐색하지 않는다. HTTP(S)·raw HTML은 파일로 읽지 않는다. 생성·복원 인자는 파일 경로를 받을 수 있지만, `webview.set_url`의 주소가 아닌 문자열은 native 로드 규칙에 따라 일반 텍스트도 Inline으로 기록한다. 파일 source의 부모를 root·cwd로 사용하고, 그 외 source는 상속 cwd를 보관한다. 이 cwd는 세션 저장 자료에 함께 담겨 복원 뒤에도 남는다.
 
-handshake 판(`remote_link::PROTO`), 기존 tag와 `MAX_FRAME_LEN=1MiB`는 유지한다. workspace descriptor는 `ipc.stream.html-transfer-v1`을 광고한다. 새 client는 이 광고가 있는 연결에만 `html_capabilities`로 같은 capability를 선언하고 서버는 해당 registration에 지원 여부를 기록한다. 생략하면 구 peer다. 서버 광고만으로 새 메시지를 보내지 않는다. `ipc.stream.html-entry-v1`은 entry viewer capability다. 서버는 두 capability와 하위 파일용 `ipc.stream.html-resources-v1`을 광고한다. Linux GUI client는 서버가 광고한 기능만 선언하며 구 서버와는 entry 전용으로 동작한다. 실제 attach handshake에서 파싱한 `HtmlSession`을 연결에 그대로 전달하여 capability를 잃지 않는다. 서버는 두 선언을 모두 받은 registration에만, 소유 plugin이 kind에 `mirror_viewer`·`remote_http_serve`·`address_band`를 모두 선언한 leaf의 `html` role과 source metadata를 보낸다. descriptor는 서버 surface의 `kind`와 `plugin_id`도 싣는다. role 이름 `html`은 빌드 시기가 다른 양쪽이 짝을 맞추도록 그대로 둔 wire 값이다. 구 peer·미지원 client·셋 중 하나라도 선언하지 않은 kind에는 placeholder를 유지한다. 출처는 `address_band`일 때만 기록되고 문서·하위 파일·HTTP 응답은 `remote_http_serve`일 때만 제공되므로, 그 없이 viewer로 알리면 client에 빈 viewer가 생긴다. terminal·markdown 경로는 기존 방식이다.
+handshake 판(`remote_link::PROTO`), 기존 tag와 `MAX_FRAME_LEN=1MiB`는 유지한다. workspace descriptor는 `ipc.stream.html-transfer-v1`을 광고한다. 새 client는 이 광고가 있는 연결에만 `html_capabilities`로 같은 capability를 선언하고 서버는 해당 registration에 지원 여부를 기록한다. 생략하면 구 peer다. 서버 광고만으로 새 메시지를 보내지 않는다. `ipc.stream.html-entry-v1`은 entry viewer capability다. 서버는 두 capability와 하위 파일용 `ipc.stream.html-resources-v1`을 광고한다. GUI client는 세 OS 모두 서버가 광고한 기능만 선언하며 구 서버와는 entry 전용으로 동작한다. 실제 attach handshake에서 파싱한 `HtmlSession`을 연결에 그대로 전달하여 capability를 잃지 않는다. 서버는 두 선언을 모두 받은 registration에만, 소유 plugin이 kind에 `mirror_viewer`·`remote_http_serve`·`address_band`를 모두 선언한 leaf의 `html` role과 source metadata를 보낸다. descriptor는 서버 surface의 `kind`와 `plugin_id`도 싣는다. role 이름 `html`은 빌드 시기가 다른 양쪽이 짝을 맞추도록 그대로 둔 wire 값이다. 구 peer·미지원 client·셋 중 하나라도 선언하지 않은 kind에는 placeholder를 유지한다. 출처는 `address_band`일 때만 기록되고 문서·하위 파일·HTTP 응답은 `remote_http_serve`일 때만 제공되므로, 그 없이 viewer로 알리면 client에 빈 viewer가 생긴다. terminal·markdown 경로는 기존 방식이다.
 
 ## metadata, allowance와 credit
 
-새 file 요청의 request·transfer는 registration마다 함께 단조 증가해야 한다. `StreamHub::admit_html_request`가 실제 binding과 두 high-watermark를 같은 lock에서 검사한다. 거절은 어느 counter도 올리지 않으며, 새 registration은 새 cursor를 갖는다. credit·cancel·body 재사용은 새 요청을 할당하지 않는다. 이 allocator는 이후 HTTP Begin도 공유하되 기존 HTTP 요청의 중복 판정을 먼저 한다.
+새 file 요청의 request·transfer는 registration마다 함께 단조 증가해야 한다. `StreamHub::admit_html_request`가 실제 binding과 두 high-watermark를 같은 lock에서 검사한다. 거절은 어느 counter도 올리지 않으며, 새 registration은 새 cursor를 갖는다. credit·cancel·body 재사용은 새 요청을 할당하지 않는다. 이 allocator는 HTTP Begin도 공유하되 기존 HTTP 요청의 중복 판정을 먼저 한다.
 
 wire DTO는 `crates/tasty-attach-host/src/html_transfer.rs`에 있다. 모든 요청/응답은 Control JSON이며 각 응답을 직렬화한 뒤 전체 payload 상한을 검사한다.
 
 1. `html_entry_request`는 서버 surface ID와 transfer identity를 받는다. client가 파일 경로를 지정하는 필드는 없다. 서버가 현재 HTML source를 결정한다.
-2. worker가 정규 파일 여부·크기·root를 열린 handle로 확인하고 `html_metadata`를 보낸다. metadata에는 typed source, source generation, root, cwd, size, regular가 있다. HTTP source는 regular=false metadata 뒤 proxy 미지원 실패로 끝나며 HTTP 실행이나 client network fallback이 없다. 파일 종류·경로 확인 실패는 oversized로 분류하지 않는다.
+2. worker가 정규 파일 여부·크기·root를 열린 handle로 확인하고 `html_metadata`를 보낸다. metadata에는 typed source, source generation, root, cwd, size, regular가 있다. 이 전송으로 HTTP source를 요청하면 regular=false metadata 뒤 실패로 끝나며 client network fallback이 없다. HTTP source의 문서는 [HTTP bridge](html-http-bridge.md)로 요청한다. 파일 종류·경로 확인 실패는 oversized로 분류하지 않는다.
 3. `html_read`는 정확한 다음 raw offset과 allowance를 보낸다. 100000 bytes 이하는 별도 크기 허용 없이 credit을 발급한다. 초과 파일은 metadata 뒤 Allow를 기다린다. 살아 있는 transfer의 Decline은 cancel이다. 처음 보낼 때도 metadata와 body를 분리한다.
 4. credit 하나는 최대 48KiB raw bytes의 base64 `html_chunk` 하나를 허용한다. 마지막 chunk 뒤 `html_complete`가 온다. 빈 파일은 credit 뒤 complete만 온다. 큰 본문 전체를 JSON 하나로 만들지 않는다.
 5. `html_cancel`, source 교체·surface 수명 종료·connection retirement·30초 credit 무응답은 worker의 handle과 buffer를 해제한다. 취소는 credit queue를 기다리지 않고 atomic 표지를 설정한다. 명시적 취소는 `html_cancelled`, 파일 판 변경이나 timeout은 `html_failure`다. 끊긴 registration에 대한 응답을 새 registration으로 넘기지 않는다.
@@ -26,7 +26,7 @@ entry는 attach workspace holder만 요청한다. markdown 조회와 같은 SSH 
 
 ## 파일 경계
 
-`src/remote/html_files.rs`와 `src/remote/html_transfer.rs`가 파일 경로 확인과 읽기를 worker에서 수행한다. entry root 밖 symlink·directory·FIFO·device는 거절한다. client는 절대 하위경로나 percent-encoded traversal을 요청 경로로 보낼 수 없다. 서버의 `html_resource_request`는 최초 entry identity·source generation과 decoded root 상대 경로를 받는다. Linux viewer는 하위 파일 capability를 협상한 연결에서 이 채널을 native GET 요청에 연결한다. 서버는 원 entry가 연 directory handle을 문서 수명 동안 보관하고 모든 resource를 그 root에서 연다. 문서 root는 engine당 최대256개이며 새 entry·원 grant/registration/source 소멸·entry cancel로 이전 root와 하위 worker를 취소한다. 상대 경로의 빈 component·`.`·`..`·절대 경로·backslash·NUL은 거절하고, root 안 symlink도 canonical target이 원 root 안에 남고 no-follow 상대 open이 성공할 때만 읽는다. 각 credit 전후 원 entry와 resource 모두 변경되지 않았는지 검사한다.
+`src/remote/html_files.rs`와 `src/remote/html_transfer.rs`가 파일 경로 확인과 읽기를 worker에서 수행한다. entry root 밖 symlink·directory·FIFO·device는 거절한다. client는 절대 하위경로나 percent-encoded traversal을 요청 경로로 보낼 수 없다. 서버의 `html_resource_request`는 최초 entry identity·source generation과 decoded root 상대 경로를 받는다. native viewer는 하위 파일 capability를 협상한 연결에서 이 채널을 native GET 요청에 연결한다. 서버는 원 entry가 연 directory handle을 문서 수명 동안 보관하고 모든 resource를 그 root에서 연다. 문서 root는 engine당 최대256개이며 새 entry·원 grant/registration/source 소멸·entry cancel로 이전 root와 하위 worker를 취소한다. 상대 경로의 빈 component·`.`·`..`·절대 경로·backslash·NUL은 거절하고, root 안 symlink도 canonical target이 원 root 안에 남고 no-follow 상대 open이 성공할 때만 읽는다. 각 credit 전후 원 entry와 resource 모두 변경되지 않았는지 검사한다.
 
 Unix는 `/`부터 각 root component를 directory handle의 `openat`·`O_NOFOLLOW`로 열어 최초 directory handle과 device/inode를 보관한다. canonical target이 그 root 안에 있는지 확인한 뒤 파일도 최초 directory handle 기준으로 연다. 이후 source 검사에서 새 root를 인가하지 않는다. 최종 파일도 no-follow·nonblocking으로 열고 handle metadata로 정규 파일 여부를 다시 검사한다. canonicalize 이후 경로가 symlink로 교체되면 열지 않는다. root 안을 가리키는 symlink는 canonical target을 통해 읽을 수 있다. Windows는 canonical root를 `NtCreateFile`의 `OBJ_DONT_REPARSE`로 열어 root와 ancestor의 junction 교체를 거절하고, 최초 root handle과 volume/file identity를 전송 수명 동안 유지한다. entry는 그 handle을 `RootDirectory`로 지정한 상대 경로로 열며 모든 component의 reparse를 거절한다. 각 source 검사도 같은 root identity를 확인하고 최초 handle에서 파일을 다시 연다. 교체된 root/file의 최종 pathname끼리 비교하여 새 root를 인가하지 않는다. 기존 handle의 소유권·identity 조회 방식은 유지한다. [OBJECT_ATTRIBUTES](https://learn.microsoft.com/en-us/windows/win32/api/ntdef/ns-ntdef-_object_attributes)와 [NtCreateFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntcreatefile)의 root-relative·no-reparse 계약을 사용한다.
 
@@ -34,7 +34,7 @@ Unix는 `/`부터 각 root component를 directory handle의 `openat`·`O_NOFOLLO
 
 metadata의 선택적 `file`은 원 인가 root 상대 경로와 MIME을 전달한다. 생략한 구 서버 metadata도 entry viewer가 해석한다. native 경로에는 이 상대 경로를 component별로 encode하고 source query·fragment를 보존하며 서버 절대 경로는 포함하지 않는다. 비 HTML/SVG 응답은 script 감지 대상으로 취급하지 않는다.
 
-`html_navigate_request`는 원 entry identity·source generation과 같은 epoch/surface/binding, 더 큰 document generation을 요구한다. 원 root handle을 유지한 채 이전 문서와 하위 worker를 취소한다. `html_file_entry_request`는 현재 서버 source를 새로 인가하여 root 상대 문서를 다시 연다. 이 요청은 하위 문서 Reload용이며 client 경로를 읽는 명령이 아니다. query·fragment는 경로 open에 사용하지 않고 provenance에만 보존한다. Linux native viewer는 실제 main-resource identity로 분류한 주 문서 이동에 이 채널을 사용한다.
+`html_navigate_request`는 원 entry identity·source generation과 같은 epoch/surface/binding, 더 큰 document generation을 요구한다. 원 root handle을 유지한 채 이전 문서와 하위 worker를 취소한다. `html_file_entry_request`는 현재 서버 source를 새로 인가하여 root 상대 문서를 다시 연다. 이 요청은 하위 문서 Reload용이며 client 경로를 읽는 명령이 아니다. query·fragment는 경로 open에 사용하지 않고 provenance에만 보존한다. native viewer는 세 OS 모두 주 문서 이동으로 판정한 탐색에 이 채널을 사용한다.
 
 ## client 문서 모델
 
@@ -69,7 +69,7 @@ client는 descriptor의 `kind`가 `mirror_viewer`를 선언했으면 그 kind로
 
 ## Native 하위 응답 대기와 재사용 API
 
-공유 body store는 기본적으로 하위 리소스를 비활성화한다. Linux viewer는 서버와 하위 파일 capability를 협상한 경우에만 이 API를 연결한다. native 요청은 원 entry의 scheme·origin·여섯 부분 identity 경로 안에서만 대기할 수 있다. 경로는 한 번 decode하고 traversal·encoded separator·NUL을 거절한다. 파일이나 네트워크를 client에서 열지 않는다.
+공유 body store는 기본적으로 하위 리소스를 비활성화한다. native viewer는 서버와 하위 파일 capability를 협상한 경우에만 이 API를 연결한다. native 요청은 원 entry의 scheme·origin·여섯 부분 identity 경로 안에서만 대기할 수 있다. 경로는 한 번 decode하고 traversal·encoded separator·NUL을 거절한다. 파일이나 네트워크를 client에서 열지 않는다.
 
 문서당 URI slot256개와 URI당 대기자32개로 요청 메타데이터를 제한한다. 같은 URI의 fragment 변화와 재요청은 한 immutable 응답 할당을 공유하며 새 transfer나 누적량을 만들지 않는다. 원 request identity는 실패 뒤에도 tombstone으로 남아 다른 URI에 재할당할 수 없다. 대기자 또는 producer 소멸은 취소로 끝나며 문서 교체가 원 응답 게시 권한을 회수한다. 마지막 native 대기자가 사라진 큐 항목도 전송 admission 없이 취소 상태로 끝낸다. 아직 transfer ID가 없는 항목은 transport cancel을 만들지 않으며, 같은 URI에 살아 있는 다른 대기자가 있으면 그 요청은 유지한다. disconnect는 미완 대기자를 끝내고 새 요청을 거절하되 완료한 cache를 보존한다. MIME·provenance를 보존하고 source generation·전체 transfer ID가 맞는 완료 body만 게시한다. Linux callback은 GLib main context에서 응답을 비동기로 기다린다. native 대기 task도256개로 제한하고 소멸 때 abort하여 대기자 소유권을 회수한다. 완료 시 같은 native source owner를 다시 검사한 뒤 응답하며 파일·네트워크 I/O를 UI 스레드에서 실행하지 않는다.
 

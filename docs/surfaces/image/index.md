@@ -11,11 +11,11 @@
 
 ## 목적
 
-이미지를 보고 **임시로** 그리는 **`image` surface 종류**(뷰어 + 그림판)를 제공한다. 변경을 파일로 저장하는 것은 그 위에 얹은 부가 기능이다 — 필수 기능은 아니다(아래 기능 계약). `rendering = "egui-mesh"` — plugin 이 비트맵을 자기 egui `Context` 의 텍스처로 올려(폰트 atlas 와 동일 `TexturesDelta` 채널) chrome 과 함께 mesh 로 tessellate 하고, host 가 합성한다. 별도 Canvas 레이어는 없다([egui-mesh 렌더 채널](../../dev-guide/egui-mesh-channel.md)).
+이미지를 보고 **임시로** 그리는 **`image` surface 종류**(뷰어 + 그림판)를 제공한다. 변경을 파일로 저장하는 것은 그 위에 얹은 부가 기능이다 — 필수 기능은 아니다. `rendering = "egui-mesh"` — plugin 이 비트맵을 자기 egui `Context` 의 텍스처로 올려(폰트 atlas 와 동일 `TexturesDelta` 채널) chrome 과 함께 mesh 로 tessellate 하고, host 가 합성한다. 별도 Canvas 레이어는 없다([egui-mesh 렌더 채널](../../dev-guide/egui-mesh-channel.md)).
 
 ## 내부 동작
 
-이미지 플러그인 0.2.26부터 도구 모음과 캔버스 바탕을 분리한다. 도구 모음 배경은 플러그인이 그리고 캔버스 아래에는 호스트가 그 창의 포커스와 원격 점유에 맞는 바탕을 깐다. 캔버스를 불투명하게 그리는 이전 버전에서는 호스트 바탕이 보이지 않는다.
+도구 모음 배경은 플러그인이 그리고 캔버스 아래에는 호스트가 그 창의 포커스와 원격 점유에 맞는 바탕을 깐다.
 
 - **surface_kind `image` (egui-mesh)** — plugin(`ImageDoc`)이 픽셀·편집 상태·zoom/pan 을 소유하고, 원본 이미지 + 편집 오버레이 + floating selection 을 텍스처로 올려 viewer/paint chrome(control bar·paint bar·8 handles·zoom)과 함께 그린다. host `EguiMeshSurface` stand-in 은 파일·display_name·영속화만. 파일 로드 또는 빈 캔버스(그림판 모드 진입).
 - **파일 핸들러** — `detector "image"`(확장자 규칙) + `handler` `open_surface{surface_kind:"image"}`. 이미지 파일 열기 시 이 surface.
@@ -47,7 +47,7 @@
 
 - surface 배치/생성 도메인 — [work-area](../../features/work-area/index.md).
 - 그림판 편집 도구 상세 — design-system / 구현.
-- **저장하지 않은 편집의 복원** — 복원은 디스크에 저장된 것만 대상으로 한다. 미저장 편집은 복원하지 않고, 복원 시점에 알리지도 않는다 (아래 기능 계약).
+- **저장하지 않은 편집의 복원** — 복원은 디스크에 저장된 것만 대상으로 한다. 미저장 편집은 복원하지 않고, 복원 시점에 알리지도 않는다.
 
 ## Acceptance Criteria
 
@@ -64,7 +64,8 @@
 
 폴더 버튼은 OS 대화상자 대신 Tasty 파일 선택 창의 저장 모드를 연다. PNG 필터와 현재 입력의 파일명
 (없으면 `image.png`)을 사용하고, 입력 경로·원본 이미지의 절대 부모 폴더 순서로 출발한다. 둘 다 절대 부모가
-없으면 플러그인 작업 폴더를 사용한다. 확정은 입력칸만 바꾸며 실제 쓰기는 카드의 [저장]이 한다.
+없으면 호스트를 실행한 폴더를 사용하고, 그 폴더를 알 수 없으면 시작 폴더를 지정하지 않는다. 저장과 내보내기의
+상대 경로도 호스트를 실행한 폴더 기준으로 해석한다. 확정은 입력칸만 바꾸며 실제 쓰기는 카드의 [저장]이 한다.
 기존 `.png` 보충과 명시 경로 덮어쓰기 규칙은 유지한다. 피커에서 기존 파일을 고르면 덮어쓰기 경고를
 보지만, 이후 카드 입력을 다른 기존 파일로 바꾸는 동작에 별도 경고를 추가하지는 않는다.
 

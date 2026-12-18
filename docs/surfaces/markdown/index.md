@@ -3,9 +3,9 @@
 - **Status**: Implemented (bundled plugin)
 - **주체**: 로컬 사용자 (GUI surface) · AI Agent (`tasty markdown` CLI)
 - **배포/통합**: bundled · surface_kind(webview) · 파일 핸들러 — [plugins 개념](../../concepts/plugins.md)
-- **코드**: `tasty-official-plugins/crates/tasty-plugin-markdown/`(`tasty-official-plugins/crates/tasty-plugin-markdown/src/render.rs` = `pulldown-cmark` → sanitize(`ammonia`) → CSS 주입 HTML 문서 생성, `tasty-official-plugins/crates/tasty-plugin-markdown/src/main.rs` surface 라이프사이클/네비게이션, `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs` egui-mesh 팝업(file-open/large-file-confirm),
+- **코드**: `tasty-official-plugins/crates/tasty-plugin-markdown/`(`tasty-official-plugins/crates/tasty-plugin-markdown/src/render.rs` = `pulldown-cmark` → sanitize(`ammonia`) → CSS 주입 HTML 문서 생성, `tasty-official-plugins/crates/tasty-plugin-markdown/src/main.rs` surface 라이프사이클/네비게이션, `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs` egui-mesh 팝업(file-open/file-convert/large-file-confirm),
   idle 자동 리로드는 SDK 공용 `crates/tasty-plugin-sdk/src/file_watch.rs`) — [WebView 호스트 계약](../../design/systems/webview.md)(EguiMesh→Webview 전환 결정) · [egui-mesh 렌더 채널](../../dev-guide/egui-mesh-channel.md)(egui-mesh 채널, 팝업만 계속 사용)
-- **화면**: [screens/markdown.md](screens/viewer.md)
+- **화면**: [screens/viewer.md](screens/viewer.md)
 
 > **예제로서**: webview surface(plugin 이 sanitize 된 HTML 문서를 생성, host native WebView 가 렌더) + **파일 detector/handler** + cli + settings_page 를 한 플러그인에 모은 예제 → [plugin-development](../../dev-guide/plugin-development.md#파일-핸들러-detector--handler).
 
@@ -16,7 +16,7 @@
 ## 내부 동작
 
 - **surface_kind `markdown` (webview)** — plugin 이 `MdDoc`(파일 경로·내용·base_dir·load_error)를 소유하고, `render::render_document` 가 완전한 `<!doctype html>` 문서 하나를 생성한다: `<style>`(CSS custom property, Theme→토큰) + 주소창 `<input>`+`<button>` + 목차 `<nav>` + 본문(sanitize 된 HTML) + 신뢰된 인라인 `<script>`(주소창 Go/Enter + 문서 안 앵커 스크롤 + 스크롤 복원).
-  **`<base href>` 는 없다** — 이 파이프라인이 내보내는 것 중 상대 URL 을 푸는 자리가 없고(이미지는 인라인, **마크다운 링크** destination 은 anchor-only 가 아닌 한 전부 nav fragment), base 가 있으면 fragment-only `href` 가 base URL 기준으로 풀려 목차 클릭이 다른 문서로 나가 버린다(아래 기능 계약).
+  **`<base href>` 는 없다** — 이 파이프라인이 내보내는 것 중 상대 URL 을 푸는 자리가 없고(이미지는 인라인, **마크다운 링크** destination 은 anchor-only 가 아닌 한 전부 nav fragment), base 가 있으면 fragment-only `href` 가 base URL 기준으로 풀려 목차 클릭이 다른 문서로 나가 버린다.
   저자가 직접 쓴 raw HTML `<a href="x.md">` 는 rewrite 대상이 아니라 상대 href 로 남지만, base 가 없으면 그것은 **파일로 풀리지 않는다**(클릭했을 때 엔진이 무엇을 하는지는 세 백엔드 어디에서도 측정되지 않았다).
   display_name 은 파일명.
   - **제목 크기**: `render::style::heading_sizes_px` 가 `font-size-prose-h1`(h1)↔`font-size-body`(h6) 사이를 5단계 **선형보간**한다 — CSS 라 라이브러리 제약 없이 이 보간 자체가 plugin 의 디자인 선택이다(원하면 per-level 값을 자유롭게 override 가능).
@@ -30,17 +30,17 @@
 - **명시적 새로고침과 자동 갱신** — 공통 새로고침과 `markdown.reload`(CLI·에이전트 포함), 대용량 문서 열기 확인, mirror 문서의 Reload 버튼처럼 명시적으로 요청한 경우 플러그인은 `webview.set_url`에 `explicit_reload: true`를 넣는다. mirror에서는 명시적 요청이 성공했을 때만 넣는다. 다시 만든 HTML이 지금 실린 본문과 같아도 호스트는 [native WebView를 새로 만들어](../../design/systems/webview.md#탐색-상태와-실행-소유) 문서를 처음부터 보여 준다. 파일 감시나 테마 변경은 이 표지를 보내지 않으므로 같은 본문이면 다시 싣지 않는다. 본문이 다르면 어느 쪽이든 기존 WebView에 문서 전체를 다시 싣는다. 문서를 다시 실으면 주소칸 초안, 검색 바와 검색어, 선택, 진행 중인 IME 조합이 초기화된다. 계약은 [공통 새로고침](../../features/keybindings/index.md#공통-새로고침--refresh)에 있다.
 - **입력 없는 자동 갱신**: 별도 스레드가 SDK의 `file_watch`를 사용한다([플러그인 개발 가이드](../../dev-guide/plugin-development.md)). 검사 사이의 대기는 `RELOAD_CHECK_INTERVAL_SECS`(1초)이며 조회·읽기 시간을 포함한 전체 갱신 상한은 아니다. 감시에서도 파일을 읽어 내용 해시를 비교하고, 바뀌면 `self_invoke`로 워커의 `markdown.reload`를 요청한다. 자기 namespace를 `host.call`로 부르면 호스트 구현으로 전달되므로 플러그인 내부 호출에는 사용하지 않는다.
 - **콘텐츠 전달** — surface 생성 시 host 가 `surface.create{file}` 를 plugin 에 보낸다. plugin 이 자기 프로세스에서 파일을 직접 읽는다.
-- **Theme parity** — webview-kind surface 는 Theme 이 자동으로 push 되지 않으므로(egui-mesh 의 `set_context.theme` 와 달리), plugin 이 문서를 (재)생성할 때마다 host 의 read-only **`theme.query`** IPC 로 현재 색+`is_light`+UI zoom 을 직접 조회한다. 이후 테마 ID·기본 색·색 override·라이트 여부·UI 배율 중 하나라도 바뀌면 host 가 발행하는 **`theme.changed`** 이벤트(매니페스트 `event_subscribe`)를 구독해 열려 있는 모든 markdown 문서를 재생성한다. 색 override 나 UI 배율만 바뀐 경우에도 이벤트가 오므로, 문서는 다음 재생성을 기다리지 않고 바로 새 색과 zoom 을 따른다. host 는 새 설정의 전역 Theme 를 설치한 뒤에 `theme.changed` 를 발행하므로, 수신 후 호출한 `theme.query` 는 새 테마를 반환한다. `src/app/dispatch_domain/theme_order.rs` 의 시험은 테마를 여러 번 왕복하며 `install_theme_then` 이 설치를 마친 뒤에 발행 클로저를 실행하는지 확인한다. 소스 가드 `crates/tasty-doc-guards/src/source_guards/theme_changed_after_install.rs` 는 본체 `src/` 의 `"theme.changed"` 리터럴이 모두 `announce_settings_change` 안에 있고, 그 호출이 모두 `install_theme_then` 의 클로저 인자 안에 있는지, 발행이 `if appearance_changed {` 블록 안에 있는지 텍스트로 확인한다. 어떤 변경이 발행 대상인지는 같은 파일의 `appearance_changed` 시험이 확인한다. 가드는 클로저를 변수로 받아 넘기는 형태, 상수나 매크로로 키를 감춘 발행, `crates/` 의 발행, 클로저 안의 실제 실행 여부는 판정하지 않는다.
+- **Theme parity** — webview-kind surface 는 Theme 이 자동으로 push 되지 않으므로(egui-mesh 의 `set_context.theme` 와 달리), plugin 이 문서를 (재)생성할 때마다 host 의 read-only **`theme.query`** IPC 로 현재 색+`is_light`+UI zoom 을 직접 조회한다. 이후 테마 ID·기본 색·색 override·라이트 여부·UI 배율 중 하나라도 바뀌면 host 가 발행하는 **`theme.changed`** 이벤트(매니페스트 `event_subscribe`)를 구독해 열려 있는 markdown 문서를 재생성한다. 색 override 나 UI 배율만 바뀐 경우에도 이벤트가 온다. 호스트가 `webview.set_url` 응답에 `surface_shown: true` 를 주거나 `surface.shown` 을 보낸 적이 있으면 문서를 재생성 대기로 표시하고, 그 surface 의 `surface.shown` 을 받을 때 한 번 재생성한다. 그런 신호를 주지 않는 호스트에서는 모든 문서를 바로 재생성한다(`style_changed`·`shown`). host 는 새 설정의 전역 Theme 를 설치한 뒤에 `theme.changed` 를 발행하므로, 수신 후 호출한 `theme.query` 는 새 테마를 반환한다. `src/app/dispatch_domain/theme_order.rs` 의 시험은 테마를 여러 번 왕복하며 `install_theme_then` 이 설치를 마친 뒤에 발행 클로저를 실행하는지 확인한다. 소스 가드 `crates/tasty-doc-guards/src/source_guards/theme_changed_after_install.rs` 는 본체 `src/` 의 `"theme.changed"` 리터럴이 모두 `announce_settings_change` 안에 있고, 그 호출이 모두 `install_theme_then` 의 클로저 인자 안에 있는지, 발행이 `if appearance_changed {` 블록 안에 있는지 텍스트로 확인한다. 어떤 변경이 발행 대상인지는 같은 파일의 `appearance_changed` 시험이 확인한다. 가드는 클로저를 변수로 받아 넘기는 형태, 상수나 매크로로 키를 감춘 발행, `crates/` 의 발행, 클로저 안의 실제 실행 여부는 판정하지 않는다.
 - **JS 는 기본 허용** — host 의 webview 설정 기본값은 plugin 마다 다르다: html 플러그인은 JS 기본 차단(임의 원격 콘텐츠를 열 수 있어서), markdown 은 **기본 허용**(매니페스트 `[surface_kinds.webview_defaults] sandbox_scripts = false`, [WebView 호스트 계약 "설정 출처"](../../design/systems/webview.md#설정-출처--kind-를-등록한-plugin)) — 신뢰된 주소창/네비게이션 스크립트가 항상 실행돼야 하고, 실제 markdown 콘텐츠 자체는 이미 별도로 sanitize 되므로 플러그인이 추가하는 신뢰 스크립트와 저자가 작성한 본문을 구분한다. sanitize가 모든 스크립트 위험을 없앤다고 보장하지 않는다.
 - **인라인 이미지**: 정리한 본문의 로컬 `<img src>`를 플러그인이 읽어 `data:` URI로 넣는다. 상대 경로, scheme 없는 절대 경로와 raw HTML 이미지에 같은 처리를 적용한다. WebView가 로컬 파일 경로를 직접 열지 않아도 되게 하기 위한 방식이다.
   `canonicalize`한 경로가 문서 디렉터리 안에 있고 확장자가 PNG/APNG/JPEG/GIF/WebP/AVIF/BMP/ICO/SVG 목록에 있어야 한다. 파일을 읽기 전 metadata 길이로 한 장 4 MiB·문서 총합 16 MiB 기준을 확인한다. 경로 확인·metadata 조회·읽기는 별도 작업이므로 그 사이 파일이나 심볼릭 링크가 바뀌는 경우까지 막는 보장은 아니다. 읽지 못한 이미지의 `src`는 제거해 실패 표시 대상으로 둔다.
-  원격 `http(s)` 이미지는 그대로 두며 호스트의 `allow_remote_content` 설정을 따른다. 기본값은 꺼짐이고 Settings › Appearance › Markdown에서 바꾼다. 세 백엔드에 차단 구현이 있으며 실제 차단·허용 비교는 Linux/WebKitGTK에서 확인했다. 다른 OS 실행은 확인하지 않았다. 선택 이유는 아래 기능 계약에 있다.
+  원격 `http(s)` 이미지는 그대로 두며 호스트의 `allow_remote_content` 설정을 따른다. 기본값은 꺼짐이고 Settings › Appearance › Markdown에서 바꾼다. 세 백엔드에 차단 구현이 있으며 실제 차단·허용 비교는 Linux/WebKitGTK에서 확인했다. 다른 OS 실행은 확인하지 않았다.
 - **파일 핸들러** — `detector "markdown"`(확장자 매핑) + `handler` action `open_surface{surface_kind:"markdown"}`. 마크다운 파일 열기 시 이 surface 로 뜬다.
-- **파일 열기와 대용량 확인 팝업** — 매니페스트에 `file-open`과 `large-file-confirm`을 등록하며 egui-mesh로 그린다. 파일 열기 팝업은 경로 입력, 찾아보기, 열기/취소로 구성한다.
+- **파일 열기와 대용량 확인 팝업** — 플러그인이 시작할 때 `file-open`·`file-convert`(420×170)와 `large-file-confirm`(360×150)을 선언하며(`popup_decls`) egui-mesh로 그린다. 팝업 ID마다 인스턴스가 하나만 열리고 셋 다 바깥 클릭으로 닫힌다. `file-open`과 `file-convert`는 같은 파일 열기 화면을 쓰며 경로 입력, 찾아보기, 열기/취소로 구성한다.
 
-  `file-open`은 `scope = "surface"`다. host가 연결한 대상 surface가 보일 때 그 영역 가운데에 뜬다. 제자리 변환은 그 surface를, 새 탭 열기는 당시 포커스된 surface를 대상으로 삼는다. 다른 workspace나 탭으로 이동하면 숨고 돌아오면 복원된다. [팝업의 범위](../../design/systems/popup.md)
+  `file-open`과 `file-convert`는 surface 범위다. host가 연결한 대상 surface가 보일 때 그 영역 가운데에 뜬다. 제자리 변환은 그 surface를, 새 탭 열기는 당시 포커스된 surface를 대상으로 삼는다. 다른 workspace나 탭으로 이동하면 숨고 돌아오면 복원된다. [팝업의 범위](../../design/systems/popup.md)
 
-  `large-file-confirm`도 `scope = "surface"`다. 대용량 파일을 연 markdown surface 가 `surface_id`를 실은 surface 이벤트를 발행하므로, 확인 팝업은 그 surface 영역 가운데에 뜨고 scrim도 그 surface 만 덮는다. surface 가 팝업 선언 크기(360×150)보다 좁거나 낮으면 surface 안의 보기 버튼으로 접히고, 누르면 창 위로 펼친다([좁은 범위](../../design/systems/popup.md#좁은-범위-접기와-펼침)). host 는 대상이 이 플러그인의 surface 일 때만 연다.
+  `large-file-confirm`도 surface 범위다. 플러그인이 대용량 파일을 연 markdown surface 를 대상으로 직접 열므로(`show_large_confirm`), 확인 팝업은 그 surface 영역 가운데에 뜨고 scrim도 그 surface 만 덮는다. surface 가 팝업 선언 크기(360×150)보다 좁거나 낮으면 surface 안의 보기 버튼으로 접히고, 누르면 창 위로 펼친다([좁은 범위](../../design/systems/popup.md#좁은-범위-접기와-펼침)). host 는 대상이 이 플러그인의 surface 일 때만 연다.
 
   크기 기준은 `LARGE_FILE_LIMIT_BYTES`(1 MiB)를 넘는 파일이다. 생성·복원뿐 아니라 `markdown.reload`와 파일 감시도 같은 확인을 거친다(`reload_step`).
 
@@ -57,6 +57,8 @@
   | 열기 경로 | 동작 |
   |---|---|
   | `convert_input_popup = "file-open"` | host가 convert 팝업, context menu에서 `open_popup_instance`로 연다. |
+  | 명령 `open_markdown` | `file-open`을 열어 새 탭으로 연다. |
+  | 명령 `convert_to_markdown` | `file-convert`를 열어 context의 `origin_surface_id` surface를 제자리 변환한다. 이 값이 없으면 파일 열기 화면을 만들지 않고 warn 로그만 남긴다. |
 
   **찾아보기**는 `file_picker.trigger {filters,owner_popup_instance?,start_dir?,origin_surface_id?} → {request_id}`로 host의 파일 피커를 연다. 선택 결과는 `file_picker.result` 이벤트로 비동기 도착한다. host는 고른 경로로 파일을 열거나 클립보드에 쓰지 않는다. markdown이 받은 경로를 경로 입력칸에 채우고, 열기는 사용자가 팝업에서 확정할 때 한다. 주소창 폴더 버튼은 같은 피커를 팝업 없이 열고 고른 파일로 지금 surface 를 바로 바꾼다(아래 주소창 절).
 
@@ -64,19 +66,19 @@
 
   `owner_popup_instance`에 file-open 자신의 인스턴스를 넣어 두 팝업을 부모·자식으로 연결한다. 피커가 떠 있는 동안 부모는 바깥 클릭으로 닫히지 않는다. Esc는 위쪽 피커부터 닫으며, 부모가 먼저 닫히면 피커도 함께 정리한다([내부 팝업 시스템](../../design/systems/popup.md)).
 
-  **열기를 확정하면** 먼저 입력 경로를 정리한 뒤 open context의 `surface_id` 유무에 따라 처리한다.
+  **열기를 확정하면** 먼저 입력 경로를 정리한 뒤 변환 대상 surface 유무에 따라 처리한다. 대상은 `file-open`이면 open context의 `surface_id`, `file-convert`이면 `origin_surface_id`다.
 
   - 상대경로는 팝업을 띄운 surface의 셸 cwd 기준 절대경로로 만든다. 찾아보기의 시작 폴더와 같은 값을 쓴다. mirror이면 `remote_cwd`, 로컬이면 `observed_cwd`다. host의 `inherit_cwd` 설정을 따르는 `cwd` 키는 쓰지 않는다.
   - 이미 절대경로면 그대로 보낸다. mirror에서는 로컬 OS 규칙 대신 `/`·`\`·드라이브 문자(`C:`) 접두어로 판정한다. 드라이브 상대경로(`C:a.md`)도 원격 OS가 해석하도록 그대로 둔다.
   - 원격 경로의 구분자는 `remote_cwd`의 모양으로 고른다. 드라이브 문자나 `\\`로 시작하면 `\`, 그 밖은 `/`다. 로컬 `Path::join`을 쓰면 Windows와 Unix가 섞인 attach에서 원격에 맞지 않는 구분자가 붙기 때문이다. 로컬 surface는 로컬 OS의 `Path::join`을 쓴다.
   - cwd를 알 수 없으면(context에 해당 키가 없거나 비어 있음) 조합하지 않고 입력 그대로 보낸다. 짐작한 폴더로 조합하면 사용자가 보지 않은 위치의 파일을 열 수 있고, 거절을 팝업 안에 표시하려면 디자인이 먼저 필요하다. 이때 상대경로는 이전처럼 실제로 파일을 읽는 프로세스의 cwd 기준으로 해석된다.
   - `~`로 시작하는 경로는 조합하지도 확장하지도 않고 그대로 보낸다. `.`·`..`는 정규화하지 않고 읽는 쪽 OS에 맡긴다.
-  - 이 규칙은 file-open 팝업의 확정(제자리 변환과 새 탭 열기)에만 적용한다. 주소창 이동과 외부 `markdown.navigate`는 입력을 그대로 보낸다.
+  - 이 규칙은 파일 열기 팝업의 확정(제자리 변환과 새 탭 열기)에만 적용한다. 주소창 이동과 외부 `markdown.navigate`는 입력을 그대로 보낸다.
 
   | 조건 | 호출 |
   |---|---|
-  | `surface_id` 있음 | `markdown.navigate {surface_id,path,owner_popup_instance}`로 해당 surface를 제자리 변환. host는 로컬 surface이면 로컬 파일 존재를 확인하고, mirror surface이면 원격 경로로 보고 확인 없이 원격에 전달한다. 원격은 그 경로에 파일이 없으면 변환하지 않고 `path not found: <경로>` 로 거절한다. 응답 `{accepted, run}`의 `run`으로 `run.result`가 변환 결과를 돌려준다([파일 핸들러](../../features/file-handler/index.md#접수-뒤-최종-결과)). |
-  | `surface_id` 없음 | `file_handler.dispatch {path,depth:"deep",owner_popup_instance}`로 새 탭 열기. 활성 workspace 가 mirror 면 새 로컬 workspace 에 연다([파일 핸들러의 열 수 없는 자리](../../features/file-handler/index.md#열-수-없는-자리)) |
+  | 변환 대상 있음 | `markdown.navigate {surface_id,path,owner_popup_instance}`로 해당 surface를 제자리 변환. host는 로컬 surface이면 로컬 파일 존재를 확인하고, mirror surface이면 원격 경로로 보고 확인 없이 원격에 전달한다. 원격은 그 경로에 파일이 없으면 변환하지 않고 `path not found: <경로>` 로 거절한다. 응답 `{accepted, run}`의 `run`으로 `run.result`가 변환 결과를 돌려준다([파일 핸들러](../../features/file-handler/index.md#접수-뒤-최종-결과)). |
+  | 변환 대상 없음 | `file_handler.dispatch {path,depth:"deep",owner_popup_instance}`로 새 탭 열기. 활성 workspace 가 mirror 면 새 로컬 workspace 에 연다([파일 핸들러의 열 수 없는 자리](../../features/file-handler/index.md#열-수-없는-자리)) |
 
   두 확정 요청의 `owner_popup_instance`도 file-open 자신의 인스턴스다. host는 `file_handler.dispatch`와 같은 규칙으로 사용자가 조작한 팝업의 요청임을 확인한다. 사용자 요청이면 새 탭을 선택하고, mirror 제자리 변환의 원격 실패를 toast로 알린다. 빠지면 에이전트 요청으로 처리한다. 새 탭을 선택하지 않고 원격 실패도 warn 로그로만 남긴다. 매칭 핸들러가 없어도 fallback picker 를 열지 않는다([파일 핸들러 (File handler)](../../features/file-handler/index.md)).
 
@@ -86,13 +88,14 @@
   fragment 만 바뀌는 same-document navigation 은 (a) WebKitGTK 의 `decide-policy` 와 Windows 의 `HistoryChanged`([WebView §탐색](../../design/systems/webview.md))로 캡처되지만(→ host 가 `webview.navigation_attempt` 이벤트로 forward) (b) 실제 페이지 리로드는 일으키지 않는다(실측 검증됨) — 이 성질로 "클릭을 가로채되 화면은 안 깨지는" 신호 채널을 만든다.
   plugin 의 `on_webview_navigation_attempt` 핸들러가 그 이벤트를 받아 `render::parse_nav_fragment`+`classify_link` 로 판정한다:
   - **상대 경로**(`docs/index.md`, `../sibling.md`)는 **현재 마크다운 파일의 폴더(base_dir) 기준**으로 절대화(프로세스 cwd 아님). 절대 경로는 그대로. `javascript:` 는 무조건 무시(sanitize 와 별개의 2차 방어).
-  - **외부 URL**(`http(s)://`·`mailto:`·`data:`)은 host `webview.open_external {surface_id,url}` 로 보내고, host 가 OS 기본 핸들러로 연다. **이 plugin 은 OS 열기를 직접 하지 않는다**(OS 열기 크레이트를 링크하지 않는다) — host 한 자리로 모아야 debug 스위치(`TASTY_DEBUG_OS_OPEN_LOG`, [유닛 테스트 격리 — 사용자 환경을 읽지 않는다](../../dev-guide/unit-test-isolation.md))가 이 열기도 기록한다. host 는 호출 plugin 이 `surface_id` 의 소유자이고 URL 에 스킴이 있으며 `javascript:` 가 아닐 때만 연다. 클릭하면 확인 없이 기본 브라우저가 열리는 사용자 동작은 그대로다(아래 기능 계약).
+  - **외부 URL**(`http(s)://`·`mailto:`·`data:`)은 host `webview.open_external {surface_id,url}` 로 보내고, host 가 OS 기본 핸들러로 연다. **이 plugin 은 OS 열기를 직접 하지 않는다**(OS 열기 크레이트를 링크하지 않는다) — host 한 자리로 모아야 debug 스위치(`TASTY_DEBUG_OS_OPEN_LOG`, [유닛 테스트 격리 — 사용자 환경을 읽지 않는다](../../dev-guide/unit-test-isolation.md))가 이 열기도 기록한다. host 는 호출 plugin 이 `surface_id` 의 소유자이고 URL 에 스킴이 있으며 `javascript:` 가 아닐 때만 연다. 클릭하면 확인 없이 기본 브라우저가 열리는 사용자 동작은 그대로다.
   - 파일 링크는 host `file_handler.dispatch` 로 보낸다(Explorer "파일 열기" 와 동일한 `DispatchFile` 경로 — 그 surface 가 속한 **Pane 의 새 탭**). 통지받은 navigation 의 URL 을 `user_navigation_url` 로 그대로 되대고(`file_link_params`), host 가 직접 본 두 사실(엔진의 사용자 제스처 보고 · 그 문서 페이지를 이 plugin 이 썼다)로 그 호출을 사용자 행동으로 판정하면 새 탭이 선택된다 — Linux 는 실측했다. Windows 는 로컬 문서의 파일 링크를 합성 Enter 로 눌러 새 탭이 선택되는 결과를 쟀고, 링크의 마우스 클릭은 재지 않았다. macOS 는 엔진 대신 WebView 가 받은 OS 클릭으로 제스처를 정한다([WebView 탐색](../../design/systems/webview.md#탐색-상태와-실행-소유)). macOS 실제 클릭 결과는 측정하지 않았다. plugin 은 판정하지 않는다([파일 핸들러 (File handler)](../../features/file-handler/index.md)).
-- **주소창** — 문서 안의 HTML 띠로 만든다(`render/address.rs`, 디자인 갤러리 `markdown-address-bar`·`markdown-address-folder`·`markdown-address-failures`·`markdown-address-narrow`). 로컬 문서는 [Folder · 필드 · Go], mirror 문서는 [Folder · Reload · 필드 · Go]다.
+- **주소창** — 문서 안의 HTML 띠로 만든다(`render/address.rs`, 디자인 갤러리 `markdown-address-bar`·`markdown-address-folder`·`markdown-address-failures`·`markdown-address-narrow`). 로컬 문서는 [Folder · 이전 · 목록 · 다음 · Reload · 필드 · Go], mirror 문서는 [Folder · Reload · 필드 · Go]다.
   - 버튼은 IconButton ghost sm 과 같은 상자(`icon-button-size-sm`, 글리프 `icon-size-md`)이고 글리프는 CSS mask 라 hover·disabled 글자색을 따른다. 필드는 PathField 상자(`input-height`)에 kind 글리프(로컬 file, 원격 remote)와 고정폭 경로를 둔다. 포커스가 없을 때는 경로를 `md-address-value-fg` 로 그리고 앞쪽부터 말줄임해 파일 이름이 보인다. 치수·색은 모두 `md-address-*`·`input-*`·`icon-button-*` 토큰에서 읽는다.
-  - **키보드** — 단축키 설정 `explorer_focus_address`(주소창으로 이동, 기본 `Alt+L`, macOS `⌘L`)를 plugin 이 `settings.get_keybinding` 으로 읽어 문서에 넣는다. 페이지 어디서 누르든 `#tasty-addr-input` 에 포커스를 주고 값 전체만 고른다. 이미 편집 중이어도 다시 고르며, 연결이 끊긴 읽기 전용 경로도 고르고 복사할 수 있다. host 는 markdown 페이지에서 이 키를 가져가지 않는다. 바인딩이나 `find` 를 바꾸면 `command.host_shortcut_changed` 로 문서를 다시 만들어 새 키만 동작한다. 다시 만들면 주소칸·검색칸에 쓰던 입력과 IME 조합은 사라진다. 스크롤 위치는 아래 스크롤 위치 보존(best-effort)을 따르며 복원을 약속하지 않는다. Enter·Go 는 같은 이동을 한 번 보내고(읽기 전용이면 보내지 않는다), Esc 는 로컬·원격 모두 입력을 지금 경로로 되돌리고 포커스를 놓으며 이동하지 않는다. IME 조합 중의 Enter·Esc 는 이동·취소로 쓰지 않는다. 주소칸의 Esc 는 열린 검색 바를 함께 닫지 않는다. 복사·잘라내기·붙여넣기·전체 선택과 실행 취소·단어 이동은 [WebView 편집 액션](../../design/systems/webview.md#편집-액션)이 포커스된 입력란(주소·검색)이나 본문에 실행한다. 주소 띠와 검색 바는 입력란만 고를 수 있어 본문 전체 선택·복사에 경로 표시나 버튼 글자가 섞이지 않는다. 검색 바를 닫으면 열기 전에 포커스가 있던 요소(주소칸 등)로 포커스를 돌려준다.
+  - **키보드** — 단축키 설정 `explorer_focus_address`(주소창으로 이동, 기본 `Alt+L`, macOS `⌘L`)를 plugin 이 `settings.get_keybinding` 으로 읽어 문서에 넣는다. 페이지 어디서 누르든 `#tasty-addr-input` 에 포커스를 주고 값 전체만 고른다. 이미 편집 중이어도 다시 고르며, 연결이 끊긴 읽기 전용 경로도 고르고 복사할 수 있다. host 는 markdown 페이지에서 이 키를 가져가지 않는다. 바인딩이나 `find` 를 바꾸면 `command.host_shortcut_changed` 를 받아 위 Theme parity 와 같은 시점에 문서를 다시 만들고, 그 뒤에는 새 키만 동작한다. 다시 만들면 주소칸·검색칸에 쓰던 입력과 IME 조합은 사라진다. 스크롤 위치는 아래 스크롤 위치 보존(best-effort)을 따르며 복원을 약속하지 않는다. Enter·Go 는 같은 이동을 한 번 보내고(읽기 전용이면 보내지 않는다), Esc 는 로컬·원격 모두 입력을 지금 경로로 되돌리고 포커스를 놓으며 이동하지 않는다. IME 조합 중의 Enter·Esc 는 이동·취소로 쓰지 않는다. 주소칸의 Esc 는 열린 검색 바를 함께 닫지 않는다. 복사·잘라내기·붙여넣기·전체 선택과 실행 취소·단어 이동은 [WebView 편집 액션](../../design/systems/webview.md#편집-액션)이 포커스된 입력란(주소·검색)이나 본문에 실행한다. 주소 띠와 검색 바는 입력란만 고를 수 있어 본문 전체 선택·복사에 경로 표시나 버튼 글자가 섞이지 않는다. 검색 바를 닫으면 열기 전에 포커스가 있던 요소(주소칸 등)로 포커스를 돌려준다.
+  - 로컬 문서의 이전·목록·다음은 같은 폴더의 `.md`·`.markdown` 파일로 같은 surface 를 바꾼다. 이동할 파일이 없으면 disabled 다. 이전·다음 파일 단축키는 `surface.file_step_requested` 구독으로 같은 이동을 한다. 로컬 Reload 는 명시적 새로고침이며 폴더 목록도 다시 읽는다([같은 폴더의 이전·다음 파일](../../features/keybindings/index.md#같은-폴더의-이전다음-파일)).
   - 로컬 필드에만 이 머신의 최근 경로를 native `<datalist>`(`tasty-addr-recent`)로 붙인다. 원격 경로 칸에 로컬 경로를 제안하면 안 되므로 mirror 문서에는 내지 않는다.
-  - 페이지 폭에서 필드가 `md-address-go-hide-below` 아래로 줄어들 때 Go 만 숨긴다(media query, 경계 폭은 토큰으로 계산). Enter 는 그대로 이동하고 Folder·Reload 는 숨지 않는다. 필드는 `md-address-field-min-width` 아래로 줄지 않으며 더 좁으면 띠 끝이 잘린다.
+  - 페이지 폭에서 필드가 `md-address-go-hide-below` 아래로 줄어들 때 Go 만 숨긴다(media query, 경계 폭은 토큰으로 계산). Enter 는 그대로 이동하고 나머지 버튼은 숨지 않는다. 필드는 `md-address-field-min-width` 아래로 줄지 않으며 더 좁으면 띠 끝이 잘린다.
   - **폴더 버튼**(`#tasty-browse`, 글리프 folderOpen, 툴팁 `markdown.address.open` / 원격 `markdown.address.open_remote`)은 `#tasty-nav:browse:<nonce>` 를 보낸다. plugin 은 팝업 없이 `file_picker.trigger {filters:["md","markdown"], start_dir, origin_surface_id, user_navigation_url}` 로 host 피커를 연다(`browse.rs`).
     - `user_navigation_url` 은 버튼 클릭이 낸 navigation URL 이다. host 가 파일 링크와 같은 규칙으로 사용자 조작을 확인하면 피커를 사용자 요청으로 열어 키보드 포커스를 준다. 이 피커는 일반 대상 팝업이라 WebView 는 오버레이 모드를 따른다. 불투명이면 페이지를 보인 채 피커 상자만 가리고, 숨김이면 페이지를 숨긴다([WebView §egui 오버레이와 native WebView](../../design/systems/webview.md#egui-오버레이와-native-webview)). 확인하지 못하면 포커스 없는 passive 피커가 되고, 방금 눌러 키를 받는 이 문서 페이지가 피커를 덮는다([내부 팝업 시스템](../../design/systems/popup.md#passive-팝업)). Linux 는 실측했고 Windows 는 [합성 입력 범위](../../design/systems/webview.md#플랫폼별-검증-한계)에서 쟀다. macOS 는 버튼을 누른 OS 클릭으로 확인한다([WebView 탐색](../../design/systems/webview.md#탐색-상태와-실행-소유)). 입력 없이 스크립트가 낸 이동은 어느 OS에서도 사용자 조작으로 보지 않는다. 키보드로 누른 버튼(Enter·Space)은 Linux 엔진과 Windows host 입력 경로에서 사용자 조작이고 macOS에서는 아니다. macOS 27.2에서 마우스로 누른 버튼은 사용자 요청 피커로 열려 문서 위에 바로 보였고, 시작 폴더·필터·같은 surface 열기·취소를 실측했다.
     - 시작 폴더는 문서 폴더다. 로컬은 열린 파일의 부모 폴더, mirror 는 원격 경로의 부모(드라이브 문자나 `\\` 로 시작하면 `\`, 그 밖은 `/` 로 나눔)다. host 의 surface cwd 대신 명시하는 이유는 mirror surface 의 cwd 가 서버가 push 한 셸 cwd 일 수 있어 문서 폴더와 다를 수 있기 때문이다. 원격 폴더 목록과 존재 판정은 원격이 한다.
@@ -130,7 +133,7 @@
   - **테마 변경**은 받아 둔 원문으로 다시 그릴 뿐 요청하지 않는다. mirror 문서는 host 의 파일 핸들러를 거치지 않으므로 최근목록에도 기록되지 않는다.
 - **최근목록 조회** — host 의 generic **`recent.query {kind}`** IPC 가 그 kind 의 최근 연 파일을 **최신순 최대 10개** 반환한다(`{recent:[{path,file_name}]}`). markdown plugin 은 `kind:"markdown"` 을 채워 호출해 위 주소창 `<datalist>` 를 채운다. **읽기 전용** — host의 모든 창이 공유하는 `MainViewState.recent_files` 캐시를 필터 없이 조회할 뿐 사용자 상태를 바꾸지 않는다([포커스 정책](../../design/policies/focus.md)). Agent 호출은 **`surface.read`** 권한이 필요하고 plugin 호출은 권한 토큰 없이 부른다. recent 기록 대상 여부는 매니페스트 `records_recent` capability 로 판정. mirror surface 를 변환하거나 mirror pane 에 새 탭을 열 때는 경로가 원격 파일이라 기록하지 않는다. 새 탭은 탭이 만들어질 pane 이 mirror workspace 에 속하는지로 판정하며, 구조 변경을 원격에 forward 하는 판정과 같은 기준이다.
 - **스크롤 위치 보존(best-effort)** — 같은 본문을 명시적으로 새로고침하면 새 WebView의 세션 저장소가 비어 있어 맨 위에서 시작한다. 본문이 바뀌어 기존 WebView에서 `load_html`로 문서를 교체할 때는 스크롤 복원을 시도한다. `render::nav_script` 가 `sessionStorage`(파일 경로로 키잉, `scroll` 이벤트 150ms 디바운스 저장 + 로드시 복원)로 이를 완화한다. same-origin 스코프 의존이라 `load_html` 반복 호출이 origin identity 를 유지하는지는 webview 엔진(WebKitGTK/WKWebView/WebView2)마다 다를 수 있어 3 종 전체 검증되지 않았다 — 실패하면 스크롤 위치가 복원되지 않으며 별도 오류는 표시하지 않는다. Linux(WebKitGTK)에서는 바인딩 변경과 내용이 바뀐 새로고침으로 다시 만든 문서가 맨 위에서 시작하는 것을 확인했다.
-- **cli** — `tasty markdown recent`(최근목록 조회 — plugin CLI 서브커맨드가 `recent.query` 로 trampoline). reload 등도 plugin CLI.
+- **cli** — `tasty markdown recent`(최근목록 조회 — plugin CLI 서브커맨드가 `recent.query` 로 trampoline), `tasty markdown reload --surface <ID>`(명시적 새로고침).
 - **settings_page** — `markdown` 페이지.
 
 ## 인터페이스
@@ -159,7 +162,7 @@
 
 ## 화면
 
-- [screens/markdown.md](screens/viewer.md) — 마크다운 렌더 surface.
+- [screens/viewer.md](screens/viewer.md) — 마크다운 렌더 surface.
 
 ### 문서 우클릭
 
