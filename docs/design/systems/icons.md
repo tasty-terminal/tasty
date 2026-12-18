@@ -14,7 +14,7 @@ tasty 의 라인/필 아이콘 세트 규칙. 지오메트리(SVG path)의 **단
 `icons.json` 매니페스트에서 옮긴 것이다. 이 매니페스트는 디자인의 `components/core/Icon.jsx` 안 `ICON_PATHS`와 일치해야 한다. 레포에는 매니페스트 사본·코드 생성물·생성
 스크립트가 없다 — const 자체가 정적 소스다.
 
-## `Icon` 구조 + 2 소비 경로
+## `Icon` 구조 + 3 소비 경로
 
 ```rust
 pub struct Icon {
@@ -25,7 +25,7 @@ pub struct Icon {
 }
 ```
 
-한 `Icon` 을 두 소비 경로가 공유한다. 두 경로가 **바이트 동일한 같은 `<svg>` 문자열**을
+한 `Icon` 을 세 소비 경로가 공유한다. 세 경로가 **같은 const 의 도형**을
 쓰는 것이 정합의 핵심이다.
 
 1. **host / gallery 런타임** — `feature = "egui"` 를 켜고 [`Icon::image(size, tint)`] 로
@@ -35,6 +35,8 @@ pub struct Icon {
 2. **plugin build.rs 빌드타임** — `[build-dependencies]` 로 이 크레이트를 **egui 없이**
    링크해 `Icon::svg` / `Icon::body` 를 usvg로 읽어 선분 데이터로 바꾼다. egui optional·default off
    구조라 build-dependency 로 붙어도 egui 가 링크되지 않는다.
+3. **네이티브 메뉴** — `crates/tasty-platform/src/native_menu/icon.rs` 의 `MenuIcon::from_svg` 가 `Icon::svg` 와
+   논리 크기를 보관하고, 메뉴를 표시할 때 `MenuIcon::rasterize` 가 OS 배율에 맞춰 egui 없이 resvg 로 래스터한다.
 
 ### 색: currentColor → white + tint
 
@@ -72,7 +74,7 @@ egui 0.31의 기본 텍스처 로더는 uri와 `TextureOptions`만 캐시 키로
 ## 크기 소유 — 호출측
 
 `tasty-icons` 는 **크기를 소유하지 않는다**. `Icon::image(size, tint)` 의 `size` 는 호출측이
-`Theme.icon_glyph_size_{xs,sm,md}`(`LogicalPx`) 로 전달한다. 4px 그리드·14px 폰트 상한 등
+`Theme.icon_glyph_size_{xs,sm,md,lg,row_action}`(`LogicalPx`) 로 전달한다. 4px 그리드·14px 폰트 상한 등
 치수 규율은 [theme.md](theme.md) 를 따른다.
 
 ## 소비 구조
@@ -81,9 +83,10 @@ egui 0.31의 기본 텍스처 로더는 uri와 `TextureOptions`만 캐시 키로
 |---|---|---|
 | 본체 `src/adapters/ui/icons.rs` | `pub use tasty_icons::*` shim + host 로컬 이름 별칭(`LAYOUT_DETAIL as DETAIL` 등) + `from_name` 이름→글리프 매핑 | 없음(재노출) |
 | 갤러리 `crates/tasty-gallery/src/catalog/icons.rs` | `tasty_icons::*` 재노출 + 카탈로그 페이지 전시(글리프 전시 창구) | 없음(재노출) |
-| 위젯 `crates/tasty-ui-widgets/` | `tasty_icons::CHEVRON_LEFT/RIGHT` · `PLUS` · `FUNNEL` · `SUN` · `THEME` · `GIT_BRANCH` 직접 참조 | 없음(직접 참조) |
+| 위젯 `crates/tasty-ui-widgets/` · 사이드바 `crates/tasty-sidebar/` · 튜토리얼 `crates/tasty-tutorial/` | `tasty_icons` 의 const 직접 참조(`feature = "egui"`) | 없음(직접 참조) |
+| 네이티브 메뉴 `crates/tasty-platform/` | `Icon::svg` 를 받아 래스터(egui 없음) | 없음(직접 참조) |
 
-세 소비처 모두 지오메트리를 재정의하지 않는다 — 정의는 오직 `tasty-icons`. `IconButton`
+어느 소비처도 지오메트리를 재정의하지 않는다 — 정의는 오직 `tasty-icons`. `IconButton`
 (`icon_button.rs`)은 `IconPainter` 클로저 주입 방식이라 아이콘 소스에 비의존이며, 이 설계는
 그대로 유지된다.
 
@@ -107,6 +110,7 @@ egui 0.31의 기본 텍스처 로더는 uri와 `TextureOptions`만 캐시 키로
 ## 알려진 한계
 
 - `assets/icons/chevron-{left,right}.svg`는 코드에서 사용하지 않는 파일이다.
+- `crates/tasty-ui-widgets/src/help_hint.rs`의 물음표 글리프는 `HELP_CIRCLE` SVG가 아니라 painter로 따로 그린다. 디자인의 도형이 바뀌면 두 곳을 함께 고친다.
 
 ### 플러그인에서 선 아이콘을 그릴 때
 

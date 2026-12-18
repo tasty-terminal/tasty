@@ -5,7 +5,7 @@
 ## 순서 (필수)
 
 ### 0. 디자인 확보 (acquisition)
-디자인에 없는 새 요소(디자인에 없는 컴포넌트를 추가하거나, 디자인과 다른 형태로 바꾸는 것)라면 **소스부터 고치지 않는다.** [디자인 변경 워크플로](design-change-workflow.md)대로 디자인 요청문서를 작성하고, 디자이너 세션이 tasty-page 갤러리(`vendor/gallery/`)에 디자인을 먼저 반영하게 한다. tasty-page 갤러리에 디자인이 있어야 1단계로 간다. (이 단계는 디자인을 *확보*하는 것이고, 받은 디자인을 소스 구조로 옮기는 *구조 전사*는 1 단계다 — 아래 참고.)
+디자인에 없는 새 요소(디자인에 없는 컴포넌트를 추가하거나, 디자인과 다른 형태로 바꾸는 것)라면 **소스부터 고치지 않는다.** [디자인 변경 워크플로](design-change-workflow.md)대로 디자인 변경 요청을 작성하고, tasty-page 갤러리(`vendor/gallery/`)에 디자인을 먼저 반영한다. tasty-page 갤러리에 디자인이 있어야 1단계로 간다. (이 단계는 디자인을 *확보*하는 것이고, 받은 디자인을 소스 구조로 옮기는 *구조 전사*는 1 단계다 — 아래 참고.)
 
 > 디자인에 *이미 있는데* 소스만 못 따라간 경우(구현 누락/불일치)는 디자인 변경 불필요 — 1 단계로 바로 간다.
 
@@ -21,7 +21,7 @@
 
 ## 디자인에 맞출 때
 
-디자인은 구현 세션이 정하지 않는다. 디자인 정본, 디자이너 세션의 역할, 앱이 따르는 디자인 판(`crates/tasty-design-tokens/dtcg/SOURCE`)은 [디자인 변경 워크플로](design-change-workflow.md)에 있다. 갤러리와 본체는 같은 컴포넌트 소스를 쓰므로 모양만 바꾸는 변경은 갤러리 단계에서 본체에도 반영된다.
+디자인 값은 구현하면서 정하지 않는다. 디자인 정본, 디자인을 정하는 곳, 앱이 따르는 디자인 판(`crates/tasty-design-tokens/dtcg/SOURCE`)은 [디자인 변경 워크플로](design-change-workflow.md)에 있다. 갤러리와 본체는 같은 컴포넌트 소스를 쓰므로 모양만 바꾸는 변경은 갤러리 단계에서 본체에도 반영된다.
 
 UI를 디자인에 맞출 때는 구조와 토큰을 모두 확인한다.
 
@@ -103,9 +103,9 @@ gallery-first 이전에 만들어져 본체 binary 에만 있는 view 는 갤러
 
 ## 관련
 
-- [design-change-workflow](design-change-workflow.md) — 0단계 "디자인 확보"의 전체 절차(요청문서→시안→정합 루프).
+- [design-change-workflow](design-change-workflow.md) — 0단계 "디자인 확보"의 전체 절차(변경 요청→시안→정합 루프).
 - [테마 시스템 (운영 상세)](../design/systems/theme.md) — cut 금지 + gallery-first 결정 근거.
 - [design/policies/gallery-completeness](../design/policies/gallery-completeness.md) — 갤러리 완전성 운영 상태.
 - [popup-implementation](popup-implementation.md) — 본체 팝업 추가(`PopupDef`).
 - [architecture/ui-widgets-crate › 무엇을 공용 위젯으로](../architecture/ui-widgets-crate.md#무엇을-공용-위젯으로) · [model-view-split](model-view-split.md) — 부품 단위 공용화 + view 분리.
-- [design/systems/design-gallery-mapping §공용 crate view specimen](../design/systems/design-gallery-mapping.md) — 이미 이 경로로 올라간 항목 목록.
+- [design/systems/design-gallery-mapping §공용 그리기 함수를 사용하는 예제](../design/systems/design-gallery-mapping.md#공용-crate-view-specimen-복제-0--본체와-같은-함수-호출) — 이미 이 경로로 올라간 항목 목록.

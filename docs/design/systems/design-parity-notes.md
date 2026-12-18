@@ -92,13 +92,13 @@ sizer가 있는 팝업은 등록 시 default_size에 UI 배율을 곱하지 않�
 
 본문 테이블이 팝업보다 넓어져도 footer가 밀려나서는 안 된다. 열별 최소폭과 가변 여부는 공용 `PortsColumn`(`crates/tasty-ui-widgets/src/ports_table.rs`)이 정한다. 가변 열은 Process 하나이며 공용 Table 의 `TableColumnWidth::Flex`로 넘겨 남은 폭을 모두 받는다. Address 는 `port-addr-col-min-width` 폭에 고정된다. 최소폭 합이 본문보다 크면 `Table::horizontal_scroll(true)`로 본문만 가로 스크롤한다. 시안 Table 의 열 옵션 `minWidth`(고정 열은 `width`가 곧 하한)를 옮긴 것이다.
 
-footer는 팝업 전체폭 사각형에 고정하고 sticky 헤더는 스크롤 콘텐츠와 수평으로 함께 이동한다. 과거의 최소폭 제거·무조건 말줄임 방식은 현재 규칙이 아니다. 열별 값은 `ports_table.rs`, 배치는 `src/adapters/ui/popup/port_scanner.rs`를 따른다.
+footer는 팝업 전체폭 사각형에 고정하고 sticky 헤더는 스크롤 콘텐츠와 수평으로 함께 이동한다. 열별 값은 `ports_table.rs`, 배치는 `src/adapters/ui/popup/port_scanner.rs`를 따른다.
 
 <a id="port_scanner--테이블-헤더-th-배경mantle은-painter-로-직접-칠한다"></a>
 
 ## port_scanner — 헤더 배경
 
-egui_extras Table의 헤더 배경은 별도로 그린다. TableBuilder 전에 `cursor.top`부터 `header_h`까지 전체폭 사각형을 계산해 `bg-sidebar`(mantle)로 채우고, 그 위에 sticky 헤더 텍스트를 표시한다.
+egui_extras Table의 헤더 배경은 공용 `Table`(`crates/tasty-ui-widgets/src/table.rs`)이 따로 그린다. TableBuilder 전에 `cursor().top()`부터 `header_h`까지 전체폭 사각형을 계산해 호출자가 준 `header_fill`(`bg-sidebar`, mantle)로 채우고, 그 위에 sticky 헤더 텍스트를 표시한다.
 
 <a id="port_scanner--테이블-셀-정렬패딩--footer-가-ui-폭-확장에-밀린다"></a>
 
@@ -114,7 +114,7 @@ egui_extras Table의 헤더 배경은 별도로 그린다. TableBuilder 전에 `
 
 같은 폰트 크기라도 D2Coding과 디자인 미리보기 글꼴의 글자 폭은 다르다. 예를 들어 디자인의 88px 열에 맞는 `127.0.0.1`이 실제 폰트와 좌우 패딩 24px를 적용하면 잘릴 수 있다.
 
-현재 열 너비는 `PortsColumn`의 최소폭과 가로 스크롤 규칙을 따른다. 과거 측정에서 사용한 Tab 열 62→56 보정은 현재 코드에 적용할 처방이 아니다. 긴 문자열은 실제 글꼴로 배치한 결과를 확인한다.
+현재 열 너비는 `PortsColumn`의 최소폭과 가로 스크롤 규칙을 따른다. 긴 문자열은 실제 글꼴로 배치한 결과를 확인한다.
 
 <a id="egui-ui-의-mono-한-칸은-6px-다--공칭-advance-가-아니라-깔리는-advance"></a>
 
@@ -182,12 +182,11 @@ rest/hover/active/focus/disabled **정지 상태가 canonical** — 파리티는
 ## port_scanner — State 컬럼 140px 에 가장 긴 라벨(ESTABLISHED)이 들어간다
 
 State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px proportional 라벨)이고, 폭은
-`PortsColumn` 의 **최소폭** 140 이다(공용 Table 이 남는 폭을 flex 열에 나누고, 최소폭
-합이 넘치면 가로 스크롤 — 위 전환 항목). 가장 긴 상태값 `ESTABLISHED` 는 egui 기본 proportional
-폰트(Ubuntu-Light) advance 로 11px 에서 66.6px, 셀 전체 약 79px 이다. 1.2 배율(caption 13, 점 10, 간격 5)에서도
-약 94px 라 140 안에 들어간다. 재는 법: `epaint_default_fonts` 의 `Ubuntu-Light.ttf` 로 문자열 advance
-를 잰다(예: PIL `ImageFont.truetype(path, px).getlength("ESTABLISHED")`). 셀 폰트나 라벨 크기가
-바뀌면 다시 잰다.
+`PortsColumn::State` 의 고정 폭 `port_state_col_width()` 140 이다(배율 적용. 최소폭 합이 넘치면 본문을
+가로 스크롤한다 — 위 "열 최소폭과 가로 스크롤" 절). 라벨은 UI 기본 글꼴인 번들 D2Coding 이고 배율 1 의 11px 에서
+글자 하나가 6px 를 차지하므로(위 "문자 폭은 실제 레이아웃으로 측정한다" 절), 가장 긴 상태값 `ESTABLISHED`
+11 자는 66px 안팎, 점과 간격을 더한 셀은 78px 안팎이라 140 안에 들어간다. 셀 폰트나 라벨 크기가
+바뀌면 실제 배치로 다시 잰다.
 
 <a id="spinner--egui-엔-prefers-reduced-motion-매체-질의-없음--theme-이-실어-나름"></a>
 
@@ -197,10 +196,9 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   쓰는데, egui 엔 그 매체 질의가 없다.
 - **처방**: 설정값(`accessibility.reduced_motion`)을 `Theme.reduced_motion` 에 실어 나르고,
   `Spinner` 의 **기본 동작이 그것을 읽는다**. true 면 정지 3-dot. 빌더
-  `Spinner::reduced_motion(bool)` 은 남아 있지만 이제 **설정을 무시하는 override** 이며,
+  `Spinner::reduced_motion(bool)` 은 **설정을 무시하는 override** 이며,
   두 상태를 나란히 보여야 하는 갤러리 specimen 전용이다.
-- **왜 파라미터가 아닌가**: 종전엔 호출부 파라미터였고, 그러자 실제로 넘기는 자리가 레포
-  전체에 하나도 없어 설정을 켜도 스피너가 돌았다([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md)).
+- **왜 파라미터가 아닌가**: 호출부 파라미터로 두면 넘기지 않은 자리에서 설정을 켜도 스피너가 돈다([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md)).
 - **근거**: `crates/tasty-ui-widgets/src/spinner.rs`.
 
 ## CenterState — 가운데 계산과 시안 밖 요소
@@ -223,11 +221,13 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   `space-md` + `center-state-action-gap` + `button-height-sm` = 48 이라 블록은 가운데에 남고, 액션은
   할당 영역 아래 끝에서 `space-md` 위에서 끝난다. 자연 높이는 블록 + 2 × 12, 액션이 있으면
   블록 + 2 × 48 이고 다음 위젯으로 넘치지 않는다. 글리프 위 36 의 빈 공간은 시안이 받아들인 값이다.
-  지금 이 경로를 쓰는 호출부(Settings › Misc › Scripts)는 빈 상태뿐이라 액션이 없다.
+  본체에서 이 경로를 쓰는 자리는 Settings › Misc › Scripts 의 빈 상태(액션 없음)와 공용 hub 테마
+  목록(`crates/tasty-ui-widgets/src/hub_themes.rs`)의 로딩·빈 상태·검색 결과 없음·오류이며, 오류만
+  다시 시도 액션을 단다.
 - **글리프 선택**: 크기와 색은 위젯이 정한다. 오류 글리프도 부품이 정한다 — 모든 호스트에서
   `alertTriangle`(`CENTER_STATE_ERROR_GLYPH`)이고 `CenterState::error` 는 글리프를 받지 않는다.
   호스트는 빈 상태 글리프만 고른다(file picker `FOLDER_OPEN`, Scripts `SCRIPT`, remote attach
-  초기 상태 `REMOTE`).
+  초기 상태 `REMOTE`, hub 테마 목록의 빈 상태 `THEME`·검색 결과 없음 `SEARCH`).
 - **굵기와 배율**: 제목은 시안에 굵기 지정이 없어 기본 굵기다. 글리프 크기는 `ui_scale`
   0.85 / 1 / 1.2 에서 20 / 24 / 29 다. 시안 표기 20.4 / 28.8 과의 차이는 Theme 배율 반올림이다.
 - **근거**: `crates/tasty-ui-widgets/src/center_state.rs`, `crates/tasty-ui-widgets/tests/center_state.rs`.
@@ -277,7 +277,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 - **증상**: Appearance › General 의 글꼴 콤보 칸이 `field_width_lg` 보다 좁아지면(좁은 설정 창) 트리거
   오른쪽 끝(chevron)이 행 밖으로 나가고, 그 자리를 다른 위젯이 덮으면 클릭이 그쪽으로 가 목록이 열리지
-  않는다. 예전 egui `ComboBox::width` 는 최소 폭일 뿐이라 선택된 이름 폭만큼 늘어났다.
+  않는다. egui `ComboBox::width` 는 최소 폭일 뿐이라 선택된 이름 폭만큼 늘어난다.
 - **처방**: 트리거 폭을 `field_width_lg` 와 남은 폭 중 작은 값으로 정한다. `SearchableSelect` 트리거는 긴
   이름을 말줄임하고 늘어나지 않는다. egui `TextEdit` 은 원래 남은 폭을 넘지 않아 같은 줄의 입력칸은 손대지
   않는다. 미리보기는 옆 열이 아니라 글꼴 행 아래에 있다.
@@ -297,8 +297,8 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 ## 타이포그래피 — font-weight 세분화 미지원 (letter-spacing · line-height 는 지원된다)
 
-- **증상**: 디자인 토큰엔 letter-spacing(ui 0 / caps 0.04em)·line-height(tight 1.0 / term 1.2
-  / ui 1.4 / prose 1.6)·세분 font-weight 가 있다. 셋 중 **막힌 것은 weight 하나**다 — egui 는
+- **증상**: 디자인 토큰엔 letter-spacing(ui 0 / caps 0.04em / caps-wide 0.07em)·line-height(tight 1.0 /
+  term 1.2 / ui 1.4)·세분 font-weight 가 있다. 셋 중 **막힌 것은 weight 하나**다 — egui 는
   별도 bold family 없이 굵기를 재현하지 못한다(위 "공용 위젯 레이어 — 폰트 weight" 항목).
 - **앞의 둘은 API가 있다**: `RichText::extra_letter_spacing` / `RichText::line_height` 와
   `TextFormat` 의 같은 이름 필드. 둘 다 px 를 받으므로 em·배수 토큰은 폰트 크기를 곱해
@@ -310,21 +310,18 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   `text-primary` 색으로만 본문과 구분하며, 디자인이 이 근사를 받아들였다. 굵은 UI family
   (`tasty-ui-bold`, D2Coding Bold)는 등록돼 있지만 이 자리들은 regular이고, 다른 regular
   자리도 같은 근사를 쓴다.
-- **근거**: `crates/tasty-gallery/src/catalog/typography.rs` — specimen 은 지금 weight 축만
-  기록하고 letter-spacing·line-height 토큰 값은 아직 싣지 않는다.
+- **근거**: `crates/tasty-gallery/src/catalog/typography.rs` — specimen 은 크기·weight 와 섹션 제목의 자간
+  (`sidebar_section_heading_tracking`)을 보여 준다. line-height 토큰 값은 싣지 않는다.
 
 ## settings_window — 디자인 flex Row 의 gap 은 모든 자식 사이에 적용된다
 
-- **증상**: settings 폼 Row(`Accent:` 등)에서 Input↔색스와치 간격을 `add_space(space-sm)` 로
-  주면 디자인보다 좁다(또는 row item_spacing 과 겹쳐 과넓음).
-- **원인**: 디자인 `Row` 는 `display:flex; gap:16` 이고 children 이 fragment(`<Input/><span
-  swatch/>`)면 **label·Input·swatch 가 전부 형제 flex 자식** → 셋 사이 간격이 모두 16. 한
-  쌍만 좁게 본 것은 오독.
-- **처방**: row 진입 시 `ui.spacing_mut().item_spacing.x = space-lg(16)` 한 번만 설정하고
-  형제 위젯 사이엔 `add_space` 를 추가하지 않는다(item_spacing 이 곧 flex gap). label 은
-  `allocate_exact_size(150)` 고정컬럼 + `painter().text` 로 그려도 다음 위젯에 item_spacing 이
-  붙는다.
-- **근거**: `crates/tasty-gallery/src/catalog/widgets/layout_2depth.rs` 2026-06-24. settings_window.jsx `Row`.
+- **원인**: 디자인 `Row`(`ui_kits/terminal/overlays/settings_window.jsx`)는 `display:flex` 에 `gap` 이
+  `settings-label-gap`(16)이다. children 이 fragment 면 **라벨과 모든 자식이 형제 flex 자식**이라 사이 간격이
+  전부 16 이다. 한 쌍만 좁게 두면 디자인과 다르다.
+- **처방**: 라벨 열과 컨트롤 사이는 `settings_label_gap` 이 정한다(위 "설정 라벨 열" 절). 이 함수는 가로 줄의
+  `item_spacing.x` 를 빼고 띄우므로 자동 간격과 겹치지 않는다. 형제 컨트롤 사이를 따로 띄울 때도
+  `item_spacing.x` 와 `add_space` 를 겹쳐 쓰지 않는다.
+- **근거**: `crates/tasty-ui-widgets/src/settings_row.rs`.
 
 ## gallery — specimen 라벨과 본체 문구 사본
 
@@ -364,7 +361,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   마지막에 한 번 반올림한다. `mix_srgb_premultiplied` 도 같은 타입으로 계산한다.
 - **근거**: 호출자는 `theme.rs`(`plugin_avatar_*`·`preset_split_zone_bg`·`explorer_drop_target_bg`·
   `file_drop_overlay_*`)·`state_ink.rs`(`tint()`·`tint_border()` 포함)·`workflow_mix.rs`·`notification_ink.rs`·
-  `approval_danger.rs`·`explorer_marquee.rs` 다.
+  `approval_danger.rs`·`explorer_marquee.rs`·`tutorial_mix.rs`·`ink_fit.rs` 다.
   최종 변환 `HexColor::to_egui`(`crates/tasty-type-appearance/src/color.rs`)가
   sRGB 바이트에 알파를 곱해 premultiplied 색을 만든다. egui 렌더러가 sRGB 바이트 공간에서 합성하므로 CSS
   `color-mix(in srgb …, transparent)` 를 배경에 올린 값과 같다. 선형 공간에서 곱하는
@@ -405,47 +402,45 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 - **증상**: "modifier 를 누르고 있는 동안" 만 보이는 오버레이는 (a) 무엇으로 modifier 상태를
   읽을지, (b) 다른 키 입력 없이 modifier press/release 만으로 redraw 가 도는지가 관건.
 - **원인/사실(검증)**:
-  - tasty 는 `WindowEvent::ModifiersChanged` 를 egui 에 전달하고(`src/view/main.rs` 의 그 분기),
-    egui 가 반환하는 `repaint` 가 true 면 `mark_dirty()` → RedrawRequested → `run_egui_frame`.
-    즉 **bare Ctrl press/release 도 redraw 를 유발**한다(별도 배선 불필요). focus 상실 시
-    `base.modifiers = empty()` (`src/view/main.rs`) 로도 정리되고 egui 도 동일.
-  - draw 단계 modifier 소스는 **egui `ctx.input(|i| i.modifiers)`** 가 가장 깔끔. winit→egui
-    raw_input 으로 들어온 **실제 사용자 입력만** 반영 → IPC/에이전트가 raw_input에 사용자 입력을 주입하는 release API는 없다. tasty `base.modifiers`(MainView) 를 draw 까지
-    따로 전달할 필요는 없다.
+  - `src/view/main.rs` 의 `MainInput::Modifiers` 처리가 `self.base.state.modifiers` 를 갱신하고
+    `update_switch_overlay` 로 오버레이 스냅샷을 다시 정한다. 스냅샷이 바뀌면 `mark_dirty()` 를 부르므로
+    **다른 키 없이 Ctrl 만 누르거나 떼도 다시 그린다.** 창이 포커스를 잃으면 `MainInput::Focus` 처리가
+    modifier 를 비우고 `clear_switch_overlay()` 를 부른다.
+  - 사이드바는 draw 단계에서 **egui `ctx.input(|i| i.modifiers)`** 를 읽는다. winit→egui raw_input 으로 들어온
+    **실제 사용자 입력만** 반영하며, IPC/에이전트가 raw_input에 사용자 입력을 주입하는 release API는 없다.
+    egui 는 비-macOS 의 Win·Super 를 모르므로 그 상태는 `tasty_key_match::super_held` 로 따로 받는다.
 - **처방**: 공통 모듈 `src/adapters/ui/switch_overlay.rs` 에 ① modifier↔대상 판정
-  (`switch_target_for`, numeric.rs 규칙 1:1; 사이드바용 얇은 래퍼 `workspace_switch_held`) ②
-  키캡 painter(`paint_keycap`) 를 모은다. wrapper 가 **순수 view props 로 전달**(view 는 settings
+  (`switch_target_for`, 단축키 처리와 같은 함수; 사이드바용 얇은 래퍼 `workspace_switch_held`·
+  `category_switch_held`) ② 탭 바용 키캡 painter(`paint_keycap`·`appear_fade`) 를 모은다. wrapper 가 **순수 view props 로 전달**(view 는 settings
   비의존 유지, model-view-split).
 - **focused pane 한정(탭)**: 탭 전환 단축키는 focused pane 의 탭만 전환하므로, 키캡도 focused
   pane 의 탭바에만 그린다. `tab_bar.rs` wrapper 는 `ctx.input` 대신 `state.switch_overlay()`
   스냅샷(`Tab` 대상일 때 focused pane id 동봉)에서 `switch_overlay_pane: Option<u32>` 를 뽑아
-  `PaneTabBarsProps` 로 넘기고, view 는 `tab_keycap_for(switch_overlay_pane, pane_id, i)` 로 매칭되는
+  `PaneTabBarsProps` 로 넘기고, view 는 `tab_keycap_for(kb, switch_overlay_pane, pane_id, i)` 로 매칭되는
   pane 에서만 키캡(비-focused pane 은 held 여도 아이콘 유지). 사이드바는 워크스페이스 전역 전환이라
-  pane 한정이 없어 `ctx.input` modifier → `workspace_switch_held` bool 직접 사용.
-- **근거(2026-06-27)**: `tab_bar.rs` (`PaneTabBarsProps.switch_overlay_pane`), `accessors.rs`
-  (`switch_overlay()`), `switch_overlay.rs` (`tab_keycap_for`). P2b 사이드바도 같은 모듈의
-  `workspace_switch_held`/`workspace_digit`/`paint_keycap` 재사용.
-- **현재 위치**: 사이드바 뷰가 `crates/tasty-sidebar`로 나간 뒤 `workspace_digit`·`category_digit`는
-  `crates/tasty-sidebar/src/keycap.rs`에 있고, 사이드바는 `tasty_ui_widgets::paint_num_keycap`을 직접 부른다.
-  `switch_overlay.rs`에는 보조키 판정과 탭 바용 `paint_keycap`·`appear_fade` 래퍼가 남았다.
+  pane 한정이 없어 `src/adapters/ui/sidebar/full.rs` 가 `workspace_switch_held` bool 을 구해 넘긴다.
+- **근거**: `tab_bar.rs` (`PaneTabBarsProps.switch_overlay_pane`), `src/state/layout/accessors.rs`
+  (`switch_overlay()`·`update_switch_overlay()`), `switch_overlay.rs` (`tab_keycap_for`). 사이드바의
+  `workspace_digit`·`category_digit` 는 `crates/tasty-sidebar/src/keycap.rs` 에 있고, 사이드바는
+  `tasty_ui_widgets::paint_num_keycap` 을 직접 부른다.
 
 ---
 
 ## command_palette — 키캡은 본체·갤러리가 **같은 `Kbd` 함수**를 부른다
 
-본체의 `draw_keycaps`와 갤러리의 `menu_item_kbd`는 공용 `tasty-ui-widgets::kbd_parts_at`을 호출한다. 이 함수는 `kbd_parts`와 같은 토큰 및 `kbd_item_widths` 계산을 사용한다.
+본체(`src/adapters/ui/popup/command_palette.rs`)와 갤러리는 같은 공용 `tasty_ui_widgets::menu_item_kbd`로 행을 그린다. 키캡은 그 안의 좌표 기반 함수가 그리며, inline `kbd_parts`와 같은 토큰 및 `kbd_item_widths` 계산을 사용한다.
 
-일반 메뉴의 고정폭 단축키 텍스트는 `menu_item`, 키캡 조합은 `menu_item_kbd`로 구분한다. 기존 텍스트 호출자의 인자 형식을 바꾸지 않는다. 키캡은 `kbd-size` 16·`kbd-padding-x` 4·`kbd-gap` 3·`kbd-font-size` 10을 따르며 28px 행의 높이와 정렬을 유지한다.
+일반 메뉴의 고정폭 단축키 텍스트는 `menu_item`, 키캡 조합은 `menu_item_kbd`로 구분한다. 기존 텍스트 호출자의 인자 형식을 바꾸지 않는다. 키캡은 `kbd-size` 16·`kbd-padding-x` 4·`kbd-gap` 4·`kbd-font-size` 10을 따르며 28px 행의 높이와 정렬을 유지한다.
 
 <a id="sidebar-카테고리-헤더--패딩-대칭화--고아-구분선-제거-2026-07-02-디자인-변경-반영"></a>
 
 ## sidebar — 카테고리 헤더와 구분선
 
-카테고리 헤더는 상하 `spacing_xs`(4)로 대칭 배치한다. 그룹 컨테이너의 위 패딩은 `spacing_sm`(8), 첫 그룹을 제외한 그룹 간 간격도 8이다. 그룹 목록은 헤더 아래의 상단 구분선만 그리고 평면 모드는 상·하 구분선을 유지한다.
+카테고리 헤더는 상하 `sidebar-category-header-pad-y`(space-sm 8)로 대칭 배치한다. 그룹 컨테이너의 위 패딩은 `spacing_sm`(8), 첫 그룹을 제외한 그룹 간 간격은 `spacing_md`(12)다. 카테고리 헤더 띠가 자기 위·아래 구분선을 그리므로 그룹 목록은 첫 행 위와 마지막 행 아래에 선을 따로 두지 않는다. 평면 모드는 목록 상·하 구분선을 그린다.
 
-`draw_category_header`와 그룹 루프가 이를 적용한다. 섹션 시작 위치를 기록한 뒤 그룹 간 간격을 추가해 해당 간격도 드롭 영역에 포함한다. 스크롤 시작의 8px와 New Workspace 앞의 4px도 유지한다. 사이드바 헤더 패널은 위 `spacing_md`(12), 아래 `spacing_xs`(4)를 사용하며 첫 카테고리 헤더 위 간격은 12다.
+`draw_category_header`와 그룹 루프가 이를 적용한다. 섹션 시작 위치를 기록한 뒤 그룹 간 간격을 추가해 해당 간격도 드롭 영역에 포함한다. 목록 시작의 8px와 목록 뒤의 4px를 둔다. New Workspace 버튼은 카테고리를 쓰지 않을 때만 있다. 사이드바 헤더 패널은 위 `spacing_md`(12), 아래 `spacing_xs`(4)를 사용하며 첫 카테고리 헤더 위 간격은 12다.
 
-갤러리 `full_categories`도 같은 헤더 패딩·그룹 간격·상단 1px 구분선을 표시한다.
+갤러리 `full_categories`는 본체와 같은 공용 사이드바 뷰를 부르므로 헤더 패딩·그룹 간격·구분선이 같다.
 
 ## preset 편집기 — 정적 specimen 은 존/× hover·crosshair 를 재현 못 한다
 
@@ -461,11 +456,11 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   보여준다. crosshair 커서는 정적에서 표현하지 않아 생략(밴드+2px 분할선 시각만 전사). 색·치수는
   본체와 **동일 토큰**(`preset_split_zone_bg/border`, `overlay_active/hover`, 14×14 ×, 22×20 +,
   30% 밴드)이라 구조·토큰 축은 정합하고, 오직 "입력 상태 전이"만 정적↔live 로 갈린다.
-- **근거**: `gallery/preset_editor.jsx` (`SurfaceBox`/`pickZone`/`AddTabBtn`).
+- **근거**: `gallery/overlays-windows/preset-editor.jsx` (`SurfaceBox`/`pickZone`/`AddTabBtn`).
 
 ## preset 편집기 surface 설정 화면 — 시안과 다르게 둔 자리
 
-시안은 `gallery/preset_editor.jsx` 의 `SurfaceSettings` 다. 구조(세 상자 · 한 열 폼 · 고정 footer)와
+시안은 `gallery/overlays-windows/preset-editor.jsx` 의 `SurfaceSettings` 다. 구조(세 상자 · 한 열 폼 · 고정 footer)와
 토큰(`preset-cfg-*` 8종)은 그대로 전사했고, 아래만 갈린다.
 
 - **kind 전환은 값을 지우지 않는다.** 시안의 `switchKind` 는 새 kind 가 선언하지 않은 키를 비운다.
@@ -493,9 +488,9 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 - **4px 그리드로 맞춘 간격.** 헤더 unsaved 묶음, mini tab 아이콘↔라벨, 미리보기 pane 사이
   split 공백은 시안과 같이 `space-xs`(4)를 쓴다. unsaved 점은 `status-dot-size-compact`(6),
   라벨↔입력 `gap: 3` 은 `STRUCT_GAP_3`, 선택 leaf 핸들 사이 `gap: 2` 는 `STRUCT_GAP_2` 다.
-  시안 편집 툴바는 "saved automatically" 앞에 `accent-success` 체크 글리프를 `space-xs` 간격으로
+  시안 편집 툴바는 "saved automatically" 앞에 `accent-success-raised` 체크 글리프를 `space-xs` 간격으로
   그린다. 본체 툴바는 문구만 그리고 갤러리에는 이 툴바 예제가 없어 이 간격이 적용될 자리가 없다.
-- **근거**: `gallery/preset_editor.jsx` (`SurfaceSettings`/`useSurfaceCfg`/`switchKind`/`normalize`).
+- **근거**: `gallery/overlays-windows/preset-editor.jsx` (`SurfaceSettings`/`useSurfaceCfg`/`switchKind`/`normalize`).
 - **결정 근거**: kind 전환 · default 선채움 · autofocus 없음 · 저장 실패 시 화면 유지 · 더블클릭 범위의
   근거 · 대안 · 재검토 조건은 [레이아웃 프리셋 (Layout presets)](../../features/layout-presets/index.md).
 
@@ -507,7 +502,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 칸 폭은 `explorer-grid-cell-width`(80) 토큰이고 UI 배율을 따른다. 배율 1에서 유효 라벨 폭은 72다. 줄 높이 `round(11×1.3)`인 14를 3줄 예약해 짧은 이름도 같은 셀 높이를 사용한다. 아이콘과 라벨 간격은 `spacing_xs`(4), 블록 상하 간격은 `spacing_sm`(8)이다.
 
-아이콘은 `icon_glyph_size_md`(16), 라벨은 `font_size_caption`(11)을 사용하고 사용자 Explorer 글꼴 크기도 caption 상한으로 제한한다. 선택한 라벨은 `text_on_active`, 나머지는 `text_secondary`다. 폴더·파일 글리프는 text-muted이고 선택 행에서는 행 잉크다. 이미지는 `accent_info_raised`이고 선택 행에서는 `accent_info_on_active`다. 호버·잘라내기 표시는 기존 규칙을 따른다.
+아이콘은 `icon_glyph_size_md`(16), 라벨은 `font_size_caption`(11)을 사용하고 사용자 Explorer 글꼴 크기도 caption 상한으로 제한한다. 선택한 라벨은 `text_on_active`, 나머지는 `text_secondary`다. 폴더·파일 글리프는 `text_secondary`이고 선택 행에서는 행 잉크다. 이미지는 `accent_info_raised`이고 선택 행에서는 `accent_info_on_active`다. 호버·잘라내기 표시는 기존 규칙을 따른다.
 
 `Galley::text()`는 원문이므로 말줄임 여부를 확인할 수 없다. 실제 배치 결과의 `galley.rows[].glyphs[].chr`와 캡처를 확인한다. 구현은 `src/adapters/ui/surface/explorer.rs`와 갤러리 `explorer_view_cells.rs`의 `grid_cell()`에 있다.
 
@@ -516,7 +511,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 갤러리 `explorer-context`의 search result 메뉴는 시안대로 Open · 들어 있는 폴더에서 보기(`folderOpen` 글리프) · 구분선 · Copy path를 그린다. 본체의 검색 결과 메뉴는 같은 순서로 열기 · 들어 있는 폴더에서 보기 · 구분선을 맨 앞에 둔다(`src/view/main/explorer_show_in_folder.rs`). 차이는 셋이다.
 
 - **글리프**: 본체 메뉴는 네이티브 메뉴라서 행에 글리프가 없다.
-- **나머지 행**: 본체는 구분선 뒤에 Copy path부터 이어지는 일반 파일 메뉴의 행을 그대로 둔다. 시안 표본은 Copy path 한 행만 그린다. 네이티브 메뉴에서 나머지 행을 남길지는 디자인 요청 중이며, 답을 받기 전까지 본체는 행을 줄이지 않는다.
+- **나머지 행**: 본체는 구분선 뒤에 Copy path부터 이어지는 일반 파일 메뉴의 행을 그대로 둔다. 시안 표본은 Copy path 한 행만 그리지만, 시안(`gallery/explorer-ops/remaining-states.jsx`)은 네이티브 메뉴에서 이 나머지 행을 두고 글리프를 쓰지 않는 것으로 정했다. 그래서 글리프와 나머지 행은 본체를 고칠 차이가 아니다.
 - **현재 항목**: 갤러리 meta 의 "selects + current item"과 달리 본체는 항목을 고르고 그 자리로 스크롤하지만 키보드 현재 항목은 바꾸지 않는다([탐색기](../../surfaces/explorer/index.md)의 들어 있는 폴더에서 보기).
 
 대상이 사라진 링크는 본체와 갤러리 "link · target gone" 메뉴 모두 꺼진 들어 있는 폴더에서 보기와 구분선을 맨 앞에 두고 열기를 두지 않는다. 꺼진 행은 `explorer.state.broken_link` 문구와 링크 대상 경로를 이유로 단다(본체는 툴팁, Windows 네이티브 메뉴에는 툴팁이 없다).
@@ -528,12 +523,12 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 시안 `gallery/explorer-ops/remote-writes.jsx` 의 D1 은 쓸 수 없는 원격의 이유를 둘로 나눈다. 원격 쓰기를 알리지 않는 옛 Tasty(`explorer.remote.write_needs_update`)와 그 밖의 거절(연결 정보가 없거나 닫는 중, `explorer.state.remote_write_unsupported`)이다. 본체도 같은 둘을 쓴다(`EngineRead::explorer_write_refusal`). 갤러리 D1 표본은 앞의 것만 그린다. 프로필 이름이 없는 attach(빈 호스트)의 옛 Tasty 이유는 자리표시 없는 `explorer.remote.write_needs_update_no_host` 다(시안 View `remote-write-reason-no-profile`).
 
 - **화면 없는 server**: headless 부팅도 attach holder 가 보낸 explorer 파일 작업을 GUI 와 같은 `remote_file_jobs` 로 실행한다(`src/boot/headless_stream.rs` 의 `apply_explorer_ops`). 그래서 attach descriptor 는 원격 쓰기 capability 를 늘 싣고, 화면 없는 server 라서 쓰기를 거절하는 상태가 없다. `write_headless` 키와 그 상태를 알릴 신호는 두지 않는다. 쓰지 않는 키는 `i18n_key_parity` 가 미사용으로 잡는다.
-- **D2 이름 변경 팝업**: 시안은 rename 팝업을 dialog 로 보고 바탕을 dialog-bg(bg-panel)로 두며, 입력은 그 위 공용 Input 의 기본 바탕 모양이다(평소 input-bg·input-border, 대기 중 input-readonly-bg·border·fg). raised 바탕 변형은 surface-raised 위 칸에만 쓴다. 본체 rename 팝업(workspace·탭·카테고리·탐색기 항목·즐겨찾기 추가 공용)의 바탕도 dialog-bg 다. 콘텐츠는 본체와 갤러리 예제가 함께 부르는 공용 view(`tasty_ui_widgets::rename_popup`)가 그린다. 입력은 공용 Input(input-height 28 · 좌우 input-padding-x · 세로 가운데, 대기 중 readOnly, 검증 오류 시 invalid 테두리)이라 글자·선택·caret 이 상자 테두리와 안쪽 여백을 침범하지 않는다. 치수는 대상별 시안을 따른다. 워크스페이스·부제·탭·카테고리는 `RenameFrame`·`CategoryEditFrame`(네 변과 입력 → 버튼 사이 size-14, 버튼 md, 오류 줄 caption accent-danger), 탐색기 항목·즐겨찾기 추가는 `RenamePending`(위아래 space-md · 좌우 size-14, 행 사이 space-sm, 버튼 sm)이다. 폭은 두 시안 모두 `size-360` 으로, 역할 토큰이 없어 화면 전용 고정 치수에 UI 배율을 곱한다. size-14 는 디자인 토큰 `explorer-props-padding-x` 를 쓴다(토큰 주석이 이 popup 계열 — Properties · 충돌 · rename — 의 안쪽 여백으로 정의). `CategoryEditFrame` 의 오류 줄 위 6px(`overlays-shared.jsx` `CategoryEditFrame` 의 `marginTop: 6`)는 대응하는 역할 토큰이 없어 본체의 기존 space-xs(4)를 유지한다. 높이는 직전 프레임에 그린 콘텐츠 높이에 타이틀바를 더한다(첫 프레임은 오류·대기 줄이 없는 높이). 오류·대기 줄이 생기거나 사라지면 그 프레임에 다시 그려 저장/취소 버튼이 잘리거나 빈 자리가 남지 않는다. 공통 popup 내부 여백은 적용하지 않는다. 시안 `RenameFrame`·`RenamePending` 평소 팝업의 Kbd 안내 줄("Press ↵ to confirm, Esc to cancel.")은 본체 rename 팝업에 없으며, `explorer-rename-popup-ground` 예제도 본체를 따라 그리지 않는다.
+- **D2 이름 변경 팝업**: 시안은 rename 팝업을 dialog 로 보고 바탕을 dialog-bg(bg-panel)로 두며, 입력은 그 위 공용 Input 의 기본 바탕 모양이다(평소 input-bg·input-border, 대기 중 input-readonly-bg·border·fg). raised 바탕 변형은 surface-raised 위 칸에만 쓴다. 본체 rename 팝업(workspace·탭·카테고리·탐색기 항목·즐겨찾기 추가 공용)의 바탕도 dialog-bg 다. 콘텐츠는 본체와 갤러리 예제가 함께 부르는 공용 view(`tasty_ui_widgets::rename_popup`)가 그린다. 입력은 공용 Input(input-height 28 · 좌우 input-padding-x · 세로 가운데, 대기 중 readOnly, 검증 오류 시 invalid 테두리)이라 글자·선택·caret 이 상자 테두리와 안쪽 여백을 침범하지 않는다. 치수는 대상별 시안을 따른다. 워크스페이스·부제·탭·카테고리는 `RenameFrame`·`CategoryEditFrame`(네 변과 입력 → 버튼 사이 size-14, 버튼 md, 오류 줄 caption accent-danger-raised), 탐색기 항목·즐겨찾기 추가는 `RenamePending`(위아래 space-md · 좌우 size-14, 행 사이 space-sm, 버튼 sm)이다. 폭은 두 시안 모두 `size-360` 으로, 역할 토큰이 없어 화면 전용 고정 치수에 UI 배율을 곱한다. size-14 는 디자인 토큰 `explorer-props-padding-x` 를 쓴다(토큰 주석이 이 popup 계열 — Properties · 충돌 · rename — 의 안쪽 여백으로 정의). `CategoryEditFrame` 의 오류 줄 위 6px(`gallery/parts/overlay-frames.jsx` `CategoryEditFrame` 의 `marginTop: 6`)는 대응하는 역할 토큰이 없어 본체의 기존 space-xs(4)를 유지한다. 높이는 직전 프레임에 그린 콘텐츠 높이에 타이틀바를 더한다(첫 프레임은 오류·대기 줄이 없는 높이). 오류·대기 줄이 생기거나 사라지면 그 프레임에 다시 그려 저장/취소 버튼이 잘리거나 빈 자리가 남지 않는다. 공통 popup 내부 여백은 적용하지 않는다. 시안 `RenameFrame`·`RenamePending` 평소 팝업의 Kbd 안내 줄("Press ↵ to confirm, Esc to cancel.")은 본체 rename 팝업에 없으며, `explorer-rename-popup-ground` 예제도 본체를 따라 그리지 않는다.
 - **D2 입력 줄**: List·Detail 은 입력 칸을 Spinner 자리(space-sm + icon-size-sm)만큼 줄이고 그 뒤에 Spinner 를 둔다. 폴더 안 만들기의 caption 은 Spinner 뒤로 밀린다. Grid 칸에는 Spinner 자리가 없어 입력 칸 오른쪽 밖에 그린다.
 
 ## Explorer — 남은 임시 폴더 카드
 
-시안 `gallery/explorer-ops-staging.jsx`(#stagingleft)는 준비용 임시 폴더를 지우지 못한 카드의 규칙을 Meta 로 정한다: 종류는 항목 결과와 Warning 중 높은 쪽, 제목은 항목 결과 그대로, 폴더 줄은 항목 줄 뒤에 오고 "and N more" 에 센다, 동작은 Copy paths(폴더 포함)·허용될 때 Undo 이며 폴더를 Retry 하지 않는다. 본체와 갤러리는 이 규칙을 따르며 표본과 다른 점은 다음이다.
+시안 `gallery/explorer-ops/staging-left.jsx`(#stagingleft)는 준비용 임시 폴더를 지우지 못한 카드의 규칙을 Meta 로 정한다: 종류는 항목 결과와 Warning 중 높은 쪽, 제목은 항목 결과 그대로, 폴더 줄은 항목 줄 뒤에 오고 "and N more" 에 센다, 동작은 Copy paths(폴더 포함)·허용될 때 Undo 이며 폴더를 Retry 하지 않는다. 본체와 갤러리는 이 규칙을 따르며 표본과 다른 점은 다음이다.
 
 - **부분 실패 카드**: 실패 줄 셋이 줄 상한 3을 채우면 폴더 줄은 "and 1 more" 에 든다. 표본은 같은 제목("3 failed")에서 폴더 줄을 보이고 실패 하나를 줄였다. 규칙 문장과 표본이 다르므로 규칙을 따랐다.
 - **취소 카드**: 본체 Retry 는 취소로 하지 않은 항목을 센다(`Report::retryable`). 그래서 표본에 없는 Retry 28 이 붙는다.
@@ -544,20 +539,18 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 ## PathField — 편집·이동·원복
 
-- **무엇**: 두 주소창(Explorer / Markdown)이 공유할 편집형 경로 필드를 `tasty-ui-widgets` 에
-  신설(`path_field.rs`). 디자인 `plugins.jsx` `PathField`(:59) 전사 — 트리거 = `AutoComplete`
+- **무엇**: 주소창이 공유하는 편집형 경로 필드다(`crates/tasty-ui-widgets/src/path_field.rs`). 디자인
+  `PathField`(`gallery/parts/explorer-kit.jsx`)를 옮겼다 — 트리거 = `AutoComplete`
   (Input 언어 + 후보 드롭다운) + 우측 Go `IconButton`(sm, arrow-right). idle=mono text-secondary,
   editing=text-primary + focus ring + caret(Input 기본).
 - **구조 축**: 디자인 `PathField` 는 `editing && candidates` 면 `<AutoComplete withGo …/>`, 아니면
-  필드 div + `<IconButton Go/>` 두 브랜치다. 소스 `AutoComplete` 에는 `withGo` 가 없어(markdown 이
-  Go 를 따로 그렸음) PathField 가 **AutoComplete + Go IconButton 을 `ui.horizontal` 한 행에** 합성
-  한다: 필드폭 = 총폭 − control-height(sm 28) − `spacing_sm` 간격. 드롭다운은 트리거 rect 아래
+  필드 div + `<IconButton Go/>` 두 브랜치다. 공용 `AutoComplete` 에는 `withGo` 가 없어 PathField 가 **AutoComplete + Go IconButton 을 `ui.horizontal` 한 행에** 합성
+  한다: 필드폭 = 총폭 − `ControlSize::Sm` 높이(24) − `spacing_sm` 간격. 드롭다운은 트리거 rect 아래
   floating(AutoComplete 소유)이라 Go 버튼과 겹치지 않는다.
 - **토큰 축**: 색·간격·행높이 전부 `theme.*` accessor — 필드 fill=`surface-raised`(input-bg),
-  idle=`text-secondary`, editing=`text-primary`, match=`accent-primary`, Go 버튼=`IconButton`(sm)
-  자체 토큰. raw px/`from_rgb` 0. 신규 Theme 필드 0(AutoComplete/IconButton 토큰 재사용).
-- **결정 로직 포팅**: markdown `addr_outcome(action, lost_focus)` → 위젯 순수함수 `decide(action,
-  lost_focus, go_clicked)`. 우선순위 **Esc(Cancel) > Pick(행 확정) > Submit(버퍼) > Go 클릭 >
+  idle=`text-secondary`, editing=`text-primary`, match=`accent-primary-strong`, Go 버튼=`IconButton`(sm)
+  자체 토큰. PathField 전용 Theme 필드는 없다(AutoComplete/IconButton 토큰 재사용).
+- **결정 로직**: 위젯 순수함수 `decide(action, lost_focus, go_clicked)`. 우선순위 **Esc(Cancel) > Pick(행 확정) > Submit(버퍼) > Go 클릭 >
   확정없는 blur(원복) > None**. Go 클릭은 같은 프레임 `lost_focus` 를 유발하지만 이동 확정이므로
   blur-원복보다 앞선다(이 순서가 회귀 방지 핵심 — 단위테스트 `decide_go_click_navigates_buffer_over_blur_revert`).
   상태(buffer/editing/active)는 호출측 소유, 위젯이 매 프레임 `&mut` 갱신(글로벌 상태 0).
@@ -565,7 +558,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   specimen 은 focus 테두리를 못 고정한다. `prim_path_field` 는 idle/editing+list 를 정적 전사(필드
   행 + `autocomplete_dropdown`)하되, 실제 편집·포커스링·키내비·이동/원복은 **라이브 `PathField`
   인스턴스**(context 별 click-to-edit)로 노출한다(gallery-first).
-- **근거**: 디자인 `gallery/plugins.jsx` `PathField`(:59). 소스
+- **근거**: 디자인 `gallery/parts/explorer-kit.jsx` `PathField`. 소스
   `crates/tasty-ui-widgets/src/path_field.rs`, specimen
   `crates/tasty-gallery/src/catalog/components/prim_path_field.rs`. 소비 화면에서는 상태와 이동 처리를 별도로 연결한다.
 
@@ -589,25 +582,19 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 ## PluginAvatar — 카테고리와 글자 크기 제한
 
-디자인 `plugins_window.jsx` 의 `PluginAvatar` 를 전사하면서 **의도적으로 갈린 두 자리**다.
-전사 자체는 구조·토큰 두 축 모두 디자인을 따른다(사각 `size`, `radius`,
-`color-mix` 배경/보더, mono 머리글자).
+디자인 `ui_kits/terminal/overlays/plugins_window.jsx` 의 `PluginAvatar` 를 옮긴 것이다. 구조(사각 `size`,
+`radius`, mono 머리글자)와 토큰(`plugin-avatar-*`)이 모두 디자인과 같다.
 
-- **색 — 카테고리 갈래가 도달 불가**: 디자인은 배경·보더·글자를 `CAT_COLOR[plugin.cat]`
-  으로 칠하고, 그 표에 없으면 `var(--tasty-accent-primary)` 로 떨어진다. tasty 매니페스트
-  스키마(`crates/tasty-plugin-manifest/src/types.rs` 의 `Manifest`)에는 **카테고리 필드가
-  없다** — `id` · `name` · `version` · `authors` · `description` · `homepage` 뿐이다. 그래서
-  일곱 카테고리 색 중 어느 것도 도달할 수 없고 fallback 갈래 하나만 남는다. 위젯이 색을
-  인자로 받지 않는 이유가 그것이다: 부를 수 있는 값이 하나뿐인 인자는 호출부 넷에서 같은
-  상수를 다시 적게 만든다. 매니페스트에 카테고리가 생기면 바뀌는 것은 두 `Theme` 접근자와
-  위젯 시그니처뿐이다.
-- **글자 색**: 머리글자는 `plugin_avatar_fg()`(= `accent-primary` fallback 갈래)로 칠한다.
+- **색**: 모든 플러그인이 같은 색이다. 디자인도 `plugin-avatar-*` 토큰 한 벌만 쓰고, 매니페스트
+  (`crates/tasty-plugin-manifest/src/types.rs` 의 `Manifest`)에도 카테고리 필드가 없다. 그래서 위젯은 색을
+  인자로 받지 않는다.
+- **글자 색**: 머리글자는 `plugin_avatar_fg()`(= `accent-primary-strong`)로 칠한다.
 - **글리프 크기와 굵기**: 머리글자는 목록 `plugin-avatar-initial-font-size-sm`
   (→ `font-size-body` 13)과 상세 `plugin-avatar-initial-font-size-lg`(→ `font-size-max` 14)를
   토큰 접근자 `plugin_avatar_initial_font_size_sm()`·`_lg()` 로 읽는다. 둘 다 UI 폰트 상한 14
   안이라 상한 예외가 없다. 굵기 토큰 `plugin-avatar-initial-weight` 는 `font-weight-normal` 이고
   위젯도 보통 굵기 mono 로 그린다. 사각형 한 변 46 은 그대로다
   (docs/design/systems/theme.md 대로 44 · 48 로 스냅하지 않는다).
-- **근거**: `crates/tasty-ui-widgets/src/plugin_avatar.rs` (위젯 · 두 갈래의 유일한 구현부),
+- **근거**: `crates/tasty-ui-widgets/src/plugin_avatar.rs` (목록·상세가 함께 쓰는 위젯),
   `crates/tasty-type-appearance/src/theme.rs` 의 `plugin_avatar_bg` · `plugin_avatar_border`
   (위 color-mix 절의 처방 그대로 — 둘 다 `mix_srgb_premultiplied`, `transparent` 항은 `CSS_TRANSPARENT`).

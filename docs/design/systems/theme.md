@@ -42,7 +42,7 @@ UI의 색·글꼴 크기·간격은 `Theme`에서 읽는다. 이 문서는 테�
 | `tasty-type-appearance::theme` | `Theme` · `ThemeColors` · `PartialColors` · `ThemeSizing`/`SIZING` · `SurfaceTheme`/`FALLBACK_SURFACE` · `derive_overlays` · `Theme::surface(id)` | 없음 |
 | `tasty-themes` | 전역 `RwLock<Theme>` + `theme()/set_theme()` · `ThemeFile`(TOML) · mocha/latte 임베드 · scan/load/apply/resolve/install · `first_run_init`/`sync_builtin_themes` | `~/.tasty/themes/` |
 | `tasty-settings::appearance` | `AppearanceSettings.{theme,theme_base,theme_overrides,theme_is_light,ui_scale}` | settings IO |
-| `tasty-design-tokens` | 디자인 DTCG export vendor(`dtcg/tasty.tokens.json`, 1278 토큰 — 수는 `crates/tasty-design-tokens/tests/freshness.rs` 가 고정) + 치수 const 생성(`crates/tasty-design-tokens/src/generated/` — primitive 는 `pub(crate)` 로 3-tier 규율 강제) + **component tier 접근자 생성**(`tasty-type-appearance/src/generated_component.rs` 로 산출 — `&Theme` 경유 치수·색 접근자, 아래 "Component tier 접근자") + freshness/`SIZING` 정합/mocha·latte 색 드리프트 가드 테스트. 생성 const 는 초기값·정합용 — 런타임 소비는 `&Theme` 경유(zoom 우회 금지). vendor 갱신 절차는 crate README | 없음 |
+| `tasty-design-tokens` | 디자인 DTCG export vendor(`dtcg/tasty.tokens.json`, 토큰 수는 `crates/tasty-design-tokens/tests/freshness.rs` 가 고정) + 치수 const 생성(`crates/tasty-design-tokens/src/generated/` — primitive 는 `pub(crate)` 로 3-tier 규율 강제) + **component tier 접근자 생성**(`tasty-type-appearance/src/generated_component.rs` 로 산출 — `&Theme` 경유 치수·색 접근자, 아래 "Component tier 접근자") + freshness/`SIZING` 정합/mocha·latte 색 드리프트 가드 테스트. 생성 const 는 초기값·정합용 — 런타임 소비는 `&Theme` 경유(zoom 우회 금지). vendor 갱신 절차는 crate README | 없음 |
 
 의존 방향은 `type-geometry ← type-appearance ← tasty-themes ← tasty-settings`다. `tasty-design-tokens` 는 `type-geometry` 만 런타임 의존(정합 테스트만 dev-deps 로 type-appearance/themes 참조) — 본체·egui 미의존.
 
@@ -51,7 +51,7 @@ UI의 색·글꼴 크기·간격은 `Theme`에서 읽는다. 이 문서는 테�
 빌트인 테마 파일은 **앱 소유**다. 부팅 시 `sync_builtin_themes()` 가 디스크 복사본을 임베드 정본과 맞춘다 — 빌트인 색/스키마가 바뀌면 이미 풀려있던 옛 파일도 자동 갱신된다. 사용자 색 변경은 파일이 아니라 `theme_overrides` 에 있으므로 동기화가 사용자 커스터마이징을 덮어쓰지 않는다.
 
 - **mocha**: 메모리에서 항상 내장 fallback 보장. 임베드 `MOCHA_TOML_TEXT` + `mocha_fallback_colors()`. 부팅 시 sync 가 누락/파싱 실패/**내용 불일치** 면 임베드로 덮어쓴다. 읽기·UTF-8 실패 원본은 보호하고 메모리에서는 내장 색상을 쓴다. runtime 적용은 파일 복구를 호출하지 않는다. unit test 가 `parse(MOCHA_TOML_TEXT) == mocha_fallback_colors()` 강제.
-- **latte**: first-run(themes 폴더에 TOML이 없는 경우)에 자동 풀림. 이후엔 **파일이 있으면 임베드와 동기화**, 사용자가 지우면 존중하고 다시 풀지 않음(fallback 없음).
+- **latte**: first-run(themes 폴더에 TOML이 없는 경우)에 자동 풀림. 이후엔 **파일이 있으면 임베드와 동기화**, 사용자가 지우면 존중하고 다시 풀지 않음. 파일이 없는 채로 `latte`가 선택되어 있으면 파일을 만들지 않고 임베드 `LATTE_TOML_TEXT`의 색을 쓴다.
   - `subtext0` 은 upstream catppuccin latte(`#6c6f85`)가 아니라 `#63667c` 다 — upstream 값은 `base`(`#eff1f5`) 위에서 4.37:1 이라 아래 "텍스트 대비" 4.5:1 규칙을 못 넘긴다. subtext0→subtext1 램프 위에서 내려 `base` 4.99:1 / `mantle` 4.64:1 을 확보한 값이다. mocha 는 같은 토큰이 이미 7.37:1 이라 손대지 않았다. 남은 미달 조합은 아래 "latte 중성 램프 대비 — 알려진 예외" 참고.
 - **사용자 테마**: 자동 동기화/복구 없음. 로드 실패 시 mocha fallback.
 - **"사용자 의도 존중" 의 범위 = 파일 삭제(부재)뿐.** 읽을 수 있는 빌트인 파일의 *내용* 은 존중 대상이 아니다 — 사용자가 손으로 고쳐도 다음 부팅에 정본으로 되돌아간다(편집 경로가 아님, 커스터마이징은 `theme_overrides`).
@@ -77,7 +77,7 @@ is_light = false      # 선택. 없으면 이전 is_light 보존
 - `hover_overlay`/`active_overlay`/`separator` 같은 반투명 의미색은 TOML 에 없다 — `is_light` 로부터 자동 도출(라이트=검정 +8%/+12%, 다크=흰색 +8%/+12%).
 - UI 크기/간격(`spacing_*`/`border_width`/`item_height_*`/`font_size_*`)도 TOML 에 없다 — 모든 테마 공통 `SIZING` const.
 - **HexColor**: `#RGB` / `#RRGGBB`(alpha=255) / `#RRGGBBAA`. 직렬화는 alpha=255 면 6자리, 아니면 8자리.
-- `[terminal]` 강조색(`selection_bg` · `vi_cursor_bg` · `search_match_bg` · `search_match_active_bg`)의 alpha 는 **그 셀의 배경 위에 합성**된다 — 창 아래가 비치는 것이 아니다(이 문서). `search_match_active_fg` 는 불투명 글자색으로, 현재 검색 매치 칸에서만 셀 글자색을 덮어쓴다. 테마 파일에 키가 없으면 Mocha 기본값을 쓰고, 이 키가 없는 직렬화 색 집합(이 필드 이전 host 가 plugin 에 보낸 테마 스냅샷)은 Theme 을 만들 때 base·text 중 active 채움(base 위 합성) 위에서 대비가 큰 색으로 도출한다.
+- `[terminal]` 강조색(`selection_bg` · `vi_cursor_bg` · `search_match_bg` · `search_match_active_bg`)의 alpha 는 **그 셀의 배경 위에 합성**된다 — 창 아래가 비치는 것이 아니다(이 문서). `search_match_active_fg` 는 불투명 글자색으로, 현재 검색 매치 칸에서만 셀 글자색을 덮어쓴다. 테마 파일에 키가 없으면 앞서 적용한 테마가 정한 값을 유지한다. 정한 값이 없거나 이 키가 없는 직렬화 색 집합(이 필드 이전 host 가 plugin 에 보낸 테마 스냅샷)이면 Theme 을 만들 때 base·text 중 active 채움(base 위 합성) 위에서 대비가 큰 색으로 도출한다.
 - 파생 잉크의 대비 맞춤은 Theme 을 만들 때(`with_colors_and_zoom`)와 밝기·plugin surface 색을 바꿀 때 `crates/tasty-type-appearance/src/ink_fit.rs` 가 한다. 대상과 칸은 생성 표 `generated_ink_grounds.rs`, 동작은 `crates/tasty-themes/tests/derived_ink_grades.rs` 시험이 정한다.
 - **빌트인(`mocha`/`latte`) 파일은 직접 편집하지 말 것** — 앱 소유라 부팅 시 임베드 정본으로 되돌아간다. 커스텀 테마는 별도 id(예: `my-theme.toml`)로 만들고, 기존 테마 위 색 조정은 settings 의 `theme_overrides` 로 한다.
 
@@ -85,7 +85,7 @@ is_light = false      # 선택. 없으면 이전 is_light 보존
 
 `first_run_init()`(TOML이 없는 폴더면 mocha+latte 시드) → `sync_builtin_themes()`(빌트인을 임베드 정본과 동기화) → `rescan()` → `apply_theme(요청 id)`(실패 시 mocha) → `install_global_with_runtime(&settings.appearance, settings.theme_runtime())`. 요청 id ≠ 적용 id 면 InfoModal 로 알림.
 
-이 초기 준비는 첫 로딩 프레임 전 완료 barrier이며 같은 디렉터리 안전 교체와 관측한 원본/링크 비교를 사용한다. 읽을 수 없는 파일을 덮어쓰지 않는다. 실행 중 fallback은 캐시 또는 내장 Mocha만 사용하고 파일을 쓰거나 다시 스캔하지 않는다. 추가 창도 초기 seed/sync를 반복하지 않는다. 설정의 명시 rescan은 읽기 전용이다.
+이 초기 준비는 첫 로딩 프레임 전 완료 barrier이며 같은 디렉터리 안전 교체와 관측한 원본/링크 비교를 사용한다. 읽을 수 없는 파일을 덮어쓰지 않는다. 실행 중 fallback은 캐시 또는 내장 Mocha·Latte만 사용하고 파일을 쓰거나 다시 스캔하지 않는다. 추가 창도 초기 seed/sync를 반복하지 않는다. 설정의 명시 rescan은 읽기 전용이다.
 
 ## UI 코드의 색상 접근
 
@@ -238,9 +238,9 @@ DTCG component tier(치수+색) 토큰은 `crates/tasty-type-appearance/src/gene
 | 라벨 글꼴 | 번역 문구를 그리는 작은 라벨은 `font-label`(`label_font`)을 읽는다. `ja`·`zh`는 UI sans(행 높이와 baseline은 같은 크기 mono의 값), 그 밖은 mono다. 값(경로·ID·버전·크기·시각·숫자·키캡)은 모든 언어에서 mono이고 값을 담은 Tag는 `tag_mono`다. [i18n](../../dev-guide/i18n.md) |
 | 폰트 상한 | UI는 14px. 콘텐츠 폰트는 별도이며 브랜드 워드마크 17·부트 락업 38은 승인된 예외다. |
 | 보더 | `border_width` 1px. |
-| 점선 테두리 | 1px 점선은 대시 `border_dash` 4 · 간격 `border_dash_gap` 4(배율 제외)다. 대시는 곧은 변에만 두고 각 변이 대시로 시작해 대시로 끝나도록 남는 길이를 간격에 고르게 나눈다. 모서리는 실선 호다. 공용 `tasty_ui_widgets::paint_dashed_outline` 으로 그린다. 쓰는 곳: Add plugin 빈 안내 상자, Scripts Add trigger… |
+| 점선 테두리 | 1px 점선은 대시 `border_dash` 4 · 간격 `border_dash_gap` 4(배율 제외)다. 대시는 곧은 변에만 두고 각 변이 대시로 시작해 대시로 끝나도록 남는 길이를 간격에 고르게 나눈다. 모서리는 실선 호다. 공용 `tasty_ui_widgets::paint_dashed_outline` 으로 그린다. 쓰는 곳: Add plugin 빈 안내 상자, Scripts Add trigger…, 설정 Bars 그림에서 꺼진 변 |
 | 지목 링 | 대상을 감싸는 획은 `focus_ring_width` 2px. 색은 용도에 맞는 semantic 색을 고른다. |
-| 한쪽 선택 바 | 선택 항목의 한쪽 변 띠는 하나의 역할 `selection_edge_width` 2px(hairline, 배율 제외)다. 탭 밑줄은 `tab_indicator_width()`, 활성 워크스페이스 행은 `workspace_row_active_bar_width()`, 목록 행 선택 바(ListCtrl · file handler picker · git viewer 커밋·파일 행)는 `listctrl_selected_bar_width()`로 읽고 모두 이 역할을 가리킨다. remote attach·preset 목록 행과 갤러리 switch overlay·file picker 선택 행은 `selection_edge_width`를 직접 읽는다. 토스트 바는 `toast_accent_width` 3px로 별도 역할이다. 선택 표시가 아닌 한쪽 변 2px 선은 각자의 토큰을 읽는다: preset 분할 영역의 분할선 `preset_split_divider_width()`, markdown 인용 막대 `md_quote_bar_width()`(둘 다 `selection_edge_width`를 가리킨다), tinted 강조 상자(갤러리 Do / Don't 콜아웃)의 앞쪽 변 `tint_edge_width`(hairline, 배율 제외). |
+| 한쪽 선택 바 | 선택 항목의 한쪽 변 띠는 하나의 역할 `selection_edge_width` 2px(hairline, 배율 제외)다. 탭 밑줄은 `tab_indicator_width()`, 활성 워크스페이스 행은 `workspace_row_active_bar_width()`, 목록 행 선택 바(ListCtrl · file handler picker · git viewer 커밋·파일 행)는 `listctrl_selected_bar_width()`로 읽고 모두 이 역할을 가리킨다. remote attach·preset 목록 행, 파일 피커 선택 행, Plugins Attention 행, 첫 실행 설정의 선택 행과 갤러리 switch overlay는 `selection_edge_width`를 직접 읽는다. 토스트 바는 `toast_accent_width` 2px로 별도 역할이고 배율을 적용한다. 선택 표시가 아닌 한쪽 변 2px 선은 각자의 토큰을 읽는다: preset 분할 영역의 분할선 `preset_split_divider_width()`, markdown 인용 막대 `md_quote_bar_width()`(둘 다 `selection_edge_width`를 가리킨다), tinted 강조 상자(갤러리 Do / Don't 콜아웃)의 앞쪽 변 `tint_edge_width`(hairline, 배율 제외). |
 | painter 아이콘 | close X·chevron·트리 가지 등의 선은 `icon_stroke_width` 1.5px. |
 | 반경 | `corner_radius_sm` 2, 기본 4, `_lg` 8. 반경이 없으면 `CornerRadius::ZERO`. |
 | hover·active | `hover_overlay` 8%, `active_overlay` 12%. 밝은 테마는 검정, 어두운 테마는 흰색에서 만든다. |
@@ -290,13 +290,13 @@ DTCG component tier(치수+색) 토큰은 `crates/tasty-type-appearance/src/gene
 | 활성 탭 위치 마커 | 4. 상태 종류를 표시하는 점과 다른 역할. |
 | attached ring | 폭 2 + offset 2. offset은 점 바깥 경계부터 ring 안쪽 경계까지다. |
 
-워크스페이스 행의 attached 점은 일반 점 8을 쓰므로 ring까지 포함한 전체 폭이 16이다. 행은 attached 여부와 무관하게 `workspace_dot_slot()` 슬롯을 모든 행에 예약하고 점을 슬롯 가운데에 둔다. 슬롯 폭은 반올림한 점 지름에 반올림한 ring 폭과 offset의 두 배를 더해 만든다. 슬롯을 따로 반올림하면 0.85에서 ring(15)이 슬롯(14)을 넘기 때문이다. 그래서 슬롯은 0.85·1·1.2에서 15·16·18이고, 생성 접근자가 아닌 `theme.rs`의 수기 접근자다. 슬롯 높이는 제목 라벨이 실제로 차지하는 한 줄 높이라 슬롯이 행을 키우지 않는다. 왼쪽 inset은 `workspace_row_padding_x()` 8이고, 슬롯 뒤에 `workspace_running_count_gap()` 2, 실행 중 개수 칸, `workspace_dot_gap()` 4가 온다. 칸 폭은 `workspace_running_count_min_width()`와 숫자 글꼴의 `00` 실제 폭 중 큰 값이며 값이 0이어도 비워 둔다. 제목·REMOTE 줄·부제·설명은 `workspace_row_body_offset()` 뒤에서 함께 시작하고, 값이 100 이상인 행만 칸이 `99+` 폭으로 늘어나 함께 밀린다. 활성 행의 accent bar는 `workspace_row_active_bar_width()` 2(hairline)라 배율과 무관하게 2다. compact 점과 ring의 전체 폭 14는 24px chrome에 맞춘 값이며 현재 소비처가 없다. Plugins Attention의 7, 색 override·튜토리얼의 5 같은 남은 별도 값은 임의로 맞추지 않는다. 4px 간격 그리드는 점 지름 규칙이 아니다.
+워크스페이스 행의 attached 점은 일반 점 8을 쓰므로 ring까지 포함한 전체 폭이 16이다. 행은 attached 여부와 무관하게 `workspace_dot_slot()` 슬롯을 모든 행에 예약하고 점을 슬롯 가운데에 둔다. 슬롯 폭은 반올림한 점 지름에 반올림한 ring 폭과 offset의 두 배를 더해 만든다. 슬롯을 따로 반올림하면 0.85에서 ring(15)이 슬롯(14)을 넘기 때문이다. 그래서 슬롯은 0.85·1·1.2에서 15·16·18이고, 생성 접근자가 아닌 `theme.rs`의 수기 접근자다. 슬롯 높이는 제목 라벨이 실제로 차지하는 한 줄 높이라 슬롯이 행을 키우지 않는다. 왼쪽 inset은 `workspace_row_padding_x()` 8이고, 슬롯 뒤에 `workspace_running_count_gap()` 2, 실행 중 개수 칸, `workspace_dot_gap()` 4가 온다. 칸 폭은 `workspace_running_count_min_width()`와 숫자 글꼴의 `00` 실제 폭 중 큰 값이며 값이 0이어도 비워 둔다. 제목·REMOTE 줄·부제·설명은 `workspace_row_body_offset()` 뒤에서 함께 시작하고, 값이 100 이상인 행만 칸이 `99+` 폭으로 늘어나 함께 밀린다. 활성 행의 accent bar는 `workspace_row_active_bar_width()` 2(hairline)라 배율과 무관하게 2다. compact 점과 ring의 전체 폭 14는 24px chrome에 맞춘 값이며 현재 소비처가 없다. 색 override·튜토리얼의 5 같은 남은 별도 값은 임의로 맞추지 않는다. 4px 간격 그리드는 점 지름 규칙이 아니다.
 
 accent 채움과 테두리를 함께 쓰는 표현은 `tint_fill_alpha()` 0.12와 `tint_border_alpha()` 0.36을 사용한다. 승인된 채움만 사용과 테두리만 사용도 같은 값을 쓴다. 다만 별도 역할의 경고 테두리처럼 이 조합이 아닌 값은 사유가 있는 상수다. 같은 숫자라도 역할이 다르면 opacity 토큰으로 바꾸지 않는다.
 
 ### 경고 알림 배지
 
-`notify-warning-fill`과 `notify-warning-fg`는 미확인 개수 배지 전용 역할이다. Mocha는 기존 yellow와 text-on-accent를 사용한다. Latte는 yellow 50%와 white를 sRGB로 혼합한 채움에 neutral-1100 글자를 올린다. 숫자와 글리프가 같은 전경을 쓰며 기본 팔레트의 대비는 약 5.01:1이다. `notification_ink.rs`의 Theme 접근자가 갤러리와 본체의 공용 배지 위젯에 같은 색을 전달한다. 상세 목록의 warning 글리프와 다른 강조색의 전경 역할은 별개다.
+`notify-warning-fill`과 `notify-warning-fg`는 미확인 개수 배지 전용 역할이다. Mocha는 기존 yellow와 text-on-accent를 사용한다. Latte는 yellow 50%와 white를 sRGB로 혼합한 채움에 neutral-1100 글자를 올린다. 숫자와 글리프가 같은 전경을 쓰며 기본 팔레트의 대비는 약 5.03:1이다. `notification_ink.rs`의 Theme 접근자가 갤러리와 본체의 공용 배지 위젯에 같은 색을 전달한다. 상세 목록의 warning 글리프와 다른 강조색의 전경 역할은 별개다.
 
 `accent-warning-glyph`는 밝은 배경 위 경고 글리프 역할이다. Mocha는 yellow를 그대로 쓰고, Latte는 yellow 50%와 neutral-1100을 sRGB로 혼합한다. Plugins 창 신뢰 상자의 warning 글리프 토큰(`plugin-trust-glyph-warning`, 지금은 이 톤을 쓰는 신뢰 판정이 없다)과 알림 목록의 warning 글리프(`notification-item-warning-glyph`)가 이 역할을 참조한다. 기본 Latte에서 목록 글리프의 지정색 대비는 base 위 약 3.99:1, hover 바이트 합성 배경 위 약 3.35:1이며 읽음 여부로 색이 바뀌지 않는다. Mocha는 기존 yellow를 유지한다. 접근자는 `notification_ink.rs`에 수기로 두며 생성기는 component 토큰 접근자만 만든다.
 
@@ -415,9 +415,8 @@ disabled 컨트롤은 opacity로 흐리게 그리지 않는다. 변형과 관계
 
 | 형태 | 토큰 | 현재 예 |
 |---|---|---|
-| 콘텐츠 위에 붙는 anchored·scrim 없는 표면 | `shadow_popover()` | 배너, tooltip, 자동완성·Select 메뉴, modifier hint, tools menu·배너 더보기·search bar |
+| 콘텐츠 위에 붙는 anchored·scrim 없는 표면 | `shadow_popover()` | 배너, tooltip, 자동완성·Select 메뉴, modifier hint, tools menu·배너 더보기·search bar, 알림 패널, 승인 팝업, 복원 안내 |
 | 화면 중앙을 차지하는 표면 | `shadow_modal()` | host·plugin popup 셸, tutorial callout, 부팅 셸 설정, 부팅 오류 카드 |
-| 위 둘에 속하지 않음 | 없음 | 사용자가 옮기는 창 형태의 알림 패널 |
 | 불투명 모드 WebView 페이지와 겹친 팝업·드롭다운 상자 | `shadow_none()` | [WebView 위 팝업](webview.md#egui-오버레이와-native-webview)의 불투명 모드. 모서리도 `webview_opaque_radius()`(0)로 바꾸고 1px 테두리만 남긴다 |
 
 search bar는 범위 상단 중앙에 있어도 scrim 없이 콘텐츠 위에 놓이므로 popover에 속한다. 좌표를 계산한 방식만으로 종류를 정하지 않는다. 갤러리 공용 셸도 `frame_card`·`frame_card_popover`·`frame_card_flat`으로 같은 구분을 사용한다. Settings 창 셸, image surface의 pane 콘텐츠, 다른 표면 안의 섹션은 flat이다.
@@ -456,6 +455,6 @@ component duration 접근자는 `Millis`를 반환한다. egui에는 `to_secs_f3
 
 ## 터미널 셀 강조색 합성
 
-vi 커서가 있는 칸에서는 선택 채움을 건너뛰고 셀 배경에 커서 채움을 합성한다. 그 밖의 선택 칸에는 선택 채움을 쓴다. 링크와 검색 강조는 그 뒤에 처리한다. `renderer/overlay.rs::composite_over`가 source-over 색을 계산하며 `fill_surface`와 `render_cell` 모두 이를 사용한다. 새 강조를 추가할 때 두 경로를 확인한다.
+vi 커서가 있는 칸에서는 선택 채움을 건너뛰고 셀 배경에 커서 채움을 합성한다. 그 밖의 선택 칸에는 선택 채움을 쓴다. 링크와 검색 강조는 그 뒤에 처리한다. `crates/tasty-cell-renderer/src/renderer/cell_paint.rs`의 `paint_cell`이 이 순서를 정하고 `renderer/overlay.rs::composite_over`가 source-over 색을 계산한다. 현재 화면(`fill_surface`)과 scrollback(`render_cell`)이 같은 `paint_cell`을 부른다. 글자가 없는 행 끝의 vi 커서 칸은 두 경로가 각자 `composite_over`로 칠하므로 새 강조를 추가할 때 함께 확인한다.
 
 불투명 강조색은 원래 값과 같고, 불투명 셀 배경 위에 반투명 강조를 합성해도 결과는 불투명하다. alpha는 창 아래를 비추는 값이 아니다. 셀 기본색·SGR 배경·block 커서는 이 강조 합성의 대상이 아니며, 별도 quad인 IME preedit도 포함하지 않는다. GPU 셀 배경 파이프라인은 REPLACE를 유지한다.
