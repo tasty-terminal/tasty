@@ -92,6 +92,21 @@ class CurrentEntryBoundary(unittest.TestCase):
     def hits(self, source, path):
         return list(scan.boundary_violations(path, source, scan.functions(source)))
 
+    def test_transfer_calls_are_paired_with_their_own_publication_entry(self):
+        for kind in ("transfer", "mirror_transfer"):
+            path = f"src/app/journal/{kind}.rs"
+            call = f"projection::apply_{kind}(a, b, c);"
+            self.assertFalse(self.hits(f"fn publish_{kind}() {{ {call} }}", path))
+            self.assertEqual(len(self.hits(f"fn publish_{kind}() {{ {call} {call} }}", path)), 1)
+            self.assertEqual(len(self.hits(f"fn paint() {{ {call} }}", path)), 1)
+
+    def test_layout_reader_may_only_bootstrap_once(self):
+        path = "src/runtime/journal_product/worker/layout_trees.rs"
+        call = "projection::bootstrap::initialize(core, model);"
+        self.assertFalse(self.hits(f"fn rows() {{ {call} }}", path))
+        self.assertEqual(len(self.hits(f"fn rows() {{ {call} {call} }}", path)), 1)
+        self.assertEqual(len(self.hits("fn rows() { projection::apply(a,b,c,d); }", path)), 1)
+
     def test_view_cannot_apply_committed_projection(self):
         self.assertEqual(len(self.hits("fn paint() { projection::apply(core, before, batch, retired); }", "src/view/main.rs")), 1)
 

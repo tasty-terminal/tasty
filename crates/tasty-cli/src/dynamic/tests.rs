@@ -887,6 +887,7 @@ fn a_path_for_an_attach_mirror_is_sent_unchanged_for_the_server_to_check() {
 }
 
 #[test]
+// reason: 시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
@@ -912,6 +913,7 @@ fn a_path_for_a_local_target_is_still_resolved_and_checked_here() {
 }
 
 #[test]
+// reason: 시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
@@ -934,6 +936,7 @@ fn the_host_is_not_asked_without_a_path_or_a_numeric_placement() {
 }
 
 #[test]
+// reason: 시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"

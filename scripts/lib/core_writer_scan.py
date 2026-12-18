@@ -88,7 +88,7 @@ DIRECT_STRUCTURAL_EXTRA = [
 # These are call-site ceilings, not whole-file exemptions. Canonical value evolution is
 # permitted only at replay/decision/publication; mirror writes remain a separate live projection.
 BOUNDARY_CALLS = re.compile(
-    r"(?<!fn )\b(evolve_streams|evolve|projection\s*::\s*apply|"
+    r"(?<!fn )\b(evolve_streams|evolve|projection\s*::\s*(?:apply|apply_mirror_transfer|apply_transfer)|"
     r"projection\s*::\s*bootstrap\s*::\s*initialize|push_mirror_workspace|"
     r"replace_mirror_workspace|remove_mirror_workspace|apply_workspace_display_order)\s*\(")
 BOUNDARY_LIMITS = {
@@ -119,7 +119,14 @@ BOUNDARY_LIMITS = {
     # Canonical crate's pure batch validation and live projection validation.
     ("crates/tasty-core/src/command.rs", "decide_structure", "evolve"): 1,
     ("crates/tasty-core/src/command/assembly.rs", "decide", "evolve"): 1,
-    ("crates/tasty-core/src/transform/projection.rs", "apply", "evolve"): 1,
+    # Both transfer types must enter through the publication pump. Only the paired
+    # mirror transfer may detach and reinstall a live remote row in core.
+    ("src/app/journal/transfer.rs", "publish_transfer", "projection::apply_transfer"): 1,
+    ("src/app/journal/mirror_transfer.rs", "publish_mirror_transfer", "projection::apply_mirror_transfer"): 1,
+    ("crates/tasty-core/src/transform/projection/transfer.rs", "apply_mirror_transfer", "remove_mirror_workspace"): 1,
+    ("crates/tasty-core/src/transform/projection/transfer.rs", "apply_mirror_transfer", "push_mirror_workspace"): 1,
+    # Read-only reconstruction on a temporary CoreState, never the live session.
+    ("src/runtime/journal_product/worker/layout_trees.rs", "rows", "projection::bootstrap::initialize"): 1,
     ("crates/tasty-core/src/transform/projection.rs", "preflight", "evolve"): 1,
     ("crates/tasty-core/src/streams.rs", "evolve_streams", "evolve"): 1,
 }

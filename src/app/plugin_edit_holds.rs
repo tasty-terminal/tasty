@@ -103,6 +103,7 @@ impl PluginEditHolds {
 
     /// 이 창의 플러그인 편집 보류 줄과 붙여넣기 기다림 줄에 선 입력 가운데 가장 먼저 창에 도착한 시각(X11 관찰 정리,
     /// `explorer_ime`).
+    // reason: 읽는 곳인 X11 관찰 정리(`explorer_ime`)는 Linux 에서만 빌드한다
     #[allow(
         dead_code,
         reason = "읽는 곳인 X11 관찰 정리(`explorer_ime`)는 Linux 에서만 빌드한다"

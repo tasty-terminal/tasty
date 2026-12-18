@@ -120,7 +120,7 @@ impl App {
                 });
                 before = next;
                 if let Some(focus) = changes.focus {
-                    for (pane, tab) in changes.tabs {
+                    for (pane, tab) in changes.selected_tabs {
                         if let Some(pane) = child.core.find_pane_by_id(pane) {
                             view.state
                                 .navigation

@@ -9,6 +9,7 @@ pub trait LocalPathExt {
 
 impl LocalPathExt for Path {
     #[inline]
+    // reason: 로컬 경로를 결합하는 단일 구현
     #[allow(clippy::disallowed_methods, reason = "로컬 경로를 결합하는 단일 구현")]
     fn join_local(&self, child: impl AsRef<Path>) -> PathBuf {
         self.join(child)
@@ -20,6 +21,7 @@ mod tests {
     use super::*;
 
     #[test]
+    // reason: 표준 경로 결합 결과를 기준으로 검증
     #[allow(
         clippy::disallowed_methods,
         reason = "표준 경로 결합 결과를 기준으로 검증"

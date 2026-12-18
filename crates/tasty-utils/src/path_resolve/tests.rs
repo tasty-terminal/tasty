@@ -225,6 +225,7 @@ mod unix {
     /// macOS APFS는 UTF-8이 아닌 이름의 폴더를 만들지 못하므로 Linux에서만 돈다.
     #[cfg(target_os = "linux")]
     #[test]
+    // reason: 표준 라이브러리와 바이트 단위로 대조하는 시험
     #[allow(
         clippy::disallowed_methods,
         reason = "표준 라이브러리와 바이트 단위로 대조하는 시험"

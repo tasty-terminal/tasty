@@ -814,6 +814,7 @@ impl super::GpuState {
 
     /// When the earliest window event still waiting in this window's lines reached the window
     /// (`EditKeyState::oldest_waiting`).
+    // reason: the only reader, the X11 observation cleanup (`explorer_ime`), is built on Linux only
     #[allow(
         dead_code,
         reason = "the only reader, the X11 observation cleanup (`explorer_ime`), is built on Linux only"

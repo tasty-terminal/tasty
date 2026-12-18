@@ -18,6 +18,7 @@ pub(crate) struct CwdGuard {
 
 impl CwdGuard {
     /// 락을 잡고 cwd를 `dir` 로 바꾼다. 가드가 사라질 때 이전 cwd로 되돌린다.
+    // reason: 시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조
     #[allow(
         clippy::disallowed_methods,
         reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
@@ -313,6 +314,7 @@ mod tests {
     }
 
     #[test]
+    // reason: 시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조
     #[allow(
         clippy::disallowed_methods,
         reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"

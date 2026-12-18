@@ -573,6 +573,7 @@ fn io(what: &str, path: &Path, e: std::io::Error) -> Stop {
 
 const TMP_NAME: &str = ".official-plugins-unpack";
 
+// reason: 호스트 초기화와 무관한 독립 빌드 도구로 작업 폴더 기준을 보존
 #[allow(
     clippy::disallowed_methods,
     reason = "호스트 초기화와 무관한 독립 빌드 도구로 작업 폴더 기준을 보존"

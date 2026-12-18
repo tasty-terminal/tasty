@@ -8,12 +8,14 @@ use jiff::civil::DateTime;
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use std::time::SystemTime;
 
+// reason: jiff 현재 시각 진입점
 #[allow(clippy::disallowed_methods, reason = "jiff 현재 시각 진입점")]
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
 /// 이 컴퓨터의 시간대. 알아낼 수 없으면 UTC처럼 동작하는 값이다.
+// reason: 시스템 시간대 진입점
 #[allow(clippy::disallowed_methods, reason = "시스템 시간대 진입점")]
 pub(crate) fn local_zone() -> TimeZone {
     TimeZone::system()

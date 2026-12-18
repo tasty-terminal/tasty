@@ -28,6 +28,7 @@ src/app/attach_client.rs
 src/app/attach_client/survivors.rs
 src/app/event_handler.rs
 src/remote/server.rs
+src/remote/server/descriptor.rs
 src/remote/server/content_queries.rs
 src/view/main/mouse.rs
 

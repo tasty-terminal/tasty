@@ -24,6 +24,7 @@ pub fn shutdown_both_and_wake(stream: &TcpStream) -> io::Result<()> {
 
 /// 취소할 요청이 없었던 경우(`ERROR_NOT_FOUND`)는 성공으로 본다.
 #[cfg(windows)]
+// reason: std has no way to cancel a recv blocked in another thread on Windows; the FFI call borrows the socket and is bounded to this function
 #[allow(
     unsafe_code,
     reason = "std has no way to cancel a recv blocked in another thread on Windows; the FFI call borrows the socket and is bounded to this function"

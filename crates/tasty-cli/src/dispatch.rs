@@ -45,7 +45,7 @@ impl Commands {
 /// 클라이언트 주도 명령이면 그 실행 단위를, 아니면 `None`(= 단발 RPC)을 돌려준다.
 ///
 /// arm 순서가 의미를 갖는다 — 앞선 arm 이 이긴다.
-#[allow(clippy::too_many_lines)] // 평면 라우팅 표 — 쪼개면 "어디로 가는가" 를 한눈에 못 본다
+#[allow(clippy::too_many_lines)] // reason: 평면 라우팅 표 — 쪼개면 "어디로 가는가" 를 한눈에 못 본다
 fn classify(command: &Commands) -> Result<Option<Box<dyn ClientCommand + '_>>> {
     let driven: Box<dyn ClientCommand + '_> = match command {
         // ── 로컬 파일/프로세스 (통신 없음) ──────────────────────────────────

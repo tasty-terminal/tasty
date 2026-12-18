@@ -48,8 +48,7 @@ pub(crate) struct DisplayModes {
 }
 
 impl DisplayModes {
-    /// 질의. 지금은 debug 진입과 시험이 읽고, 그리기·입력 경계는 [`Self::is_minimized`]를 읽는다.
-    #[cfg(any(debug_assertions, test))]
+    /// 창 사이로 surface를 옮길 때 표시 모드도 함께 넘긴다.
     pub(crate) fn get(&self, surface_id: u32) -> SurfaceDisplayMode {
         self.modes.get(&surface_id).copied().unwrap_or_default()
     }

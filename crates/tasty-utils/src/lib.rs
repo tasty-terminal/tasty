@@ -56,6 +56,7 @@ pub mod test_wait;
 pub mod time;
 /// Full Windows file identity captured from a borrowed live file handle.
 #[cfg(windows)]
+// reason: stable std lacks full Windows file IDs; this module bounds the native query behind a safe borrowed-file API
 #[allow(
     unsafe_code,
     reason = "stable std lacks full Windows file IDs; this module bounds the native query behind a safe borrowed-file API"
@@ -63,6 +64,7 @@ pub mod time;
 pub mod windows_file_identity;
 /// Windows private-file checks (owner and DACL) on a handle opened without following links.
 #[cfg(windows)]
+// reason: stable std lacks owner and DACL queries; this module bounds the native security calls behind a safe borrowed-file API
 #[allow(
     unsafe_code,
     reason = "stable std lacks owner and DACL queries; this module bounds the native security calls behind a safe borrowed-file API"

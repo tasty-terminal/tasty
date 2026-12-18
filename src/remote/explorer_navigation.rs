@@ -107,8 +107,11 @@ pub(crate) fn receive(engine: &mut EngineMut<'_>, client: u32, msg: &ExplorerNav
     let Some(next) = restore(*id, state) else {
         return false;
     };
-    panel.tabs = next.tabs;
-    panel.active = next.active;
+    *panel = ExplorerPanel {
+        preview: panel.preview,
+        show_hidden: panel.show_hidden,
+        ..next
+    };
     engine.mark_layout_dirty();
     true
 }

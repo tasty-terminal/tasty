@@ -8,7 +8,7 @@ mod layout;
 mod replacement;
 mod structure;
 mod transfer;
-pub use transfer::apply_transfer;
+pub use transfer::{apply_mirror_transfer, apply_transfer};
 
 use crate::{DomainBatch, DomainEvent, JournalModel};
 
@@ -68,17 +68,24 @@ pub fn apply(
     batch: &DomainBatch,
     retired: &mut Vec<Retired>,
 ) -> Result<()> {
-    preflight(engine, before, batch)?;
+    let after = preflight(engine, before, batch)?;
+    apply_checked(engine, batch, retired, &after)
+}
+
+fn apply_checked(
+    engine: &mut CoreState,
+    batch: &DomainBatch,
+    retired: &mut Vec<Retired>,
+    after: &JournalModel,
+) -> Result<()> {
     for recorded in &batch.events {
         structure::apply_event(engine, &recorded.event, retired)?;
     }
-    verify_after(engine, before, batch)
+    verify_after(engine, after)
 }
 
-fn verify_after(engine: &mut CoreState, before: &JournalModel, batch: &DomainBatch) -> Result<()> {
-    let mut after = before.clone();
-    crate::evolve(&mut after, batch).map_err(|error| error.to_string())?;
-    if live::core_canonical(engine) != Canonical::of_journal(&after, &SkipData) {
+fn verify_after(engine: &mut CoreState, after: &JournalModel) -> Result<()> {
+    if live::core_canonical(engine) != Canonical::of_journal(after, &SkipData) {
         return Err("committed live projection differs from the canonical result".into());
     }
     engine.committed_structure_revision = after.applied.revision;
@@ -91,13 +98,17 @@ fn verify_after(engine: &mut CoreState, before: &JournalModel, batch: &DomainBat
     Ok(())
 }
 
-fn preflight(engine: &CoreState, before: &JournalModel, batch: &DomainBatch) -> Result<()> {
+fn preflight(
+    engine: &CoreState,
+    before: &JournalModel,
+    batch: &DomainBatch,
+) -> Result<JournalModel> {
     if live::core_canonical(engine) != Canonical::of_journal(before, &SkipData) {
         return Err("live projection is not at the command's committed predecessor".into());
     }
     let mut after = before.clone();
     crate::evolve(&mut after, batch).map_err(|error| error.to_string())?;
-    Ok(())
+    Ok(after)
 }
 
 fn workspace(engine: &mut CoreState, id: u32) -> Result<&mut Workspace> {

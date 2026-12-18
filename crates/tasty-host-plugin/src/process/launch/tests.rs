@@ -56,6 +56,7 @@ fn relative_install_matrix() {
     );
 }
 
+// reason: 시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
@@ -77,6 +78,7 @@ fn sdk() {
     );
 }
 
+// reason: 시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"

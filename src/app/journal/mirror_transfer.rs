@@ -39,31 +39,29 @@ impl JournalApplication {
         let src = before.get(from).ok_or("missing mirror source")?;
         let dst = before.get(to).ok_or("missing mirror destination")?;
         let layout = LayoutStream::parse(to).ok_or("missing mirror destination layout")?;
-        if target.journal_binding.is_none() {
+        let initialize_target = target.journal_binding.is_none();
+        if initialize_target {
             self.bind_popout(source, target, layout)?;
-            projection::bootstrap::initialize(&mut target.core_state, dst)?;
         }
-        let mut mirror = source
-            .core_state
-            .remove_mirror_workspace(row)
-            .ok_or("departing mirror missing")?;
-        let ids = mirror.all_surface_ids();
+        let mut retired = Vec::new();
+        self.capture_batch_obligations(target, &arrival, to)?;
+        let ids = projection::apply_mirror_transfer(
+            (&mut source.core_state, src, &out),
+            (&mut target.core_state, dst, &arrival),
+            row,
+            initialize_target,
+            &mut retired,
+        )?;
         source
             .remote
             .client
             .move_row(&mut target.remote.client, row, &ids);
-        let mut retired = Vec::new();
-        self.capture_batch_obligations(target, &arrival, to)?;
-        projection::apply(&mut source.core_state, src, &out, &mut retired)?;
-        projection::apply(&mut target.core_state, dst, &arrival, &mut retired)?;
         for mut old in retired {
             target.runtime.orphan_objects.extend(old.take_objects());
         }
         for &id in &ids {
             super::transfer::move_runtime(source, target, id)?;
         }
-        mirror.category = 0;
-        target.core_state.push_mirror_workspace(mirror);
         self.record_published_session(source, src, &out.events, from, batch.batch_id)?;
         self.record_published_session(target, dst, &arrival.events, to, batch.batch_id)?;
         self.mirror_moves.push((row, source.id, target.id));

@@ -200,6 +200,7 @@ pub mod seam {
 }
 
 #[cfg(windows)]
+// reason: std has no API to change a socket handle's inherit flag; each FFI call borrows the socket for one synchronous call
 #[allow(
     unsafe_code,
     reason = "std has no API to change a socket handle's inherit flag; each FFI call borrows the socket for one synchronous call"

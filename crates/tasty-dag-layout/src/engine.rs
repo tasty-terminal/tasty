@@ -210,7 +210,7 @@ fn solve(
 }
 
 /// 라이브러리 호출 한 지점. 패닉이 호출자(= GUI 프레임)로 새지 않게 가둔다.
-#[allow(clippy::type_complexity)] // 라이브러리가 정한 반환 형태 그대로다
+#[allow(clippy::type_complexity)] // reason: 라이브러리가 정한 반환 형태 그대로다
 fn call_library(
     n: usize,
     edges: &[(usize, usize)],
@@ -340,7 +340,7 @@ fn place_components(
 
 /// 레이아웃 엔진을 신뢰할 수 없을 때의 최후 배치. 정사각형에 가까운 격자.
 fn grid_fallback(n: usize, m: &Metrics) -> Vec<Placed> {
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // n > 0 → sqrt >= 1
+    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)] // reason: n > 0 → sqrt >= 1
     let columns = ((n as f32).sqrt().ceil() as usize).max(1);
     (0..n)
         .map(|i| Placed {

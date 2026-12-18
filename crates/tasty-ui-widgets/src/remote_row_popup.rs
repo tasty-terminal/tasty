@@ -213,7 +213,7 @@ pub fn remote_row_tag_line(
 /// 글리프와 info Tag 이고, 연결되지 않은 저장 원격 행은 중립 Tag 뒤에 상태어를 붙이고 글리프도
 /// Tag 글자색으로 낮춘다. 본체 사이드바와 갤러리 표본이 이 함수를 함께 부른다. `word`는 상태어
 /// 키를 호출자의 번역 문장으로 바꾼다.
-#[allow(clippy::too_many_arguments)] // 행 상태·색 선택에 필요한 입력을 한 번에 받는 공용 그리기 함수다.
+#[allow(clippy::too_many_arguments)] // reason: 행 상태·색 선택에 필요한 입력을 한 번에 받는 공용 그리기 함수다.
 pub fn remote_row_line(
     ui: &mut egui::Ui,
     theme: &Theme,

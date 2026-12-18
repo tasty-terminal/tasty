@@ -56,6 +56,7 @@ fn run(program: &Path) -> String {
 }
 
 #[test]
+// reason: 독립 빌드 도구의 fixture와 실제 절대 경로 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "독립 빌드 도구의 fixture와 실제 절대 경로 대조"

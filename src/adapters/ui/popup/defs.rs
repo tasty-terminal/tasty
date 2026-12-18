@@ -66,11 +66,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     covers_scope:false,
                     outside_click:PopupOutsideClick::Unfocus,
-                    sticky_focus:false,
                     chrome:PopupChrome::TitleBar,
                     drag_handle:PopupDragHandle::TitleBar,
-                    resizable:false,
-                    min_size:None,
                     shell:PopupShell::Panel,
                     shadow:PopupShadow::Popover,
                     content_margin:PopupContentMargin::None,
@@ -93,11 +90,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     shell: PopupShell::Panel,
                     shadow: PopupShadow::Popover,
                     content_margin: PopupContentMargin::None,
@@ -126,11 +120,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     shell: PopupShell::Panel,
                     // surface마다 따로 연다. 대상과 선택은 인스턴스 데이터다.
                     instances: PopupInstances::PerScopeTarget,
@@ -154,11 +145,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     content_margin: PopupContentMargin::None,
                     escape: PopupEscape::Ignore,
                     // 질문을 띄운 칸마다 따로 연다. 칸은 인스턴스 데이터다.
@@ -185,11 +173,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     content_margin: PopupContentMargin::None,
                     ..host_decl(popup_size(super::script_confirm::script_confirm_default_size()))
                 },
@@ -209,11 +194,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     // dialog 라 dialog-bg 다. 그 위라야 읽기 전용 이름 칸의 상자가 보인다.
                     shell: PopupShell::Dialog,
                     content_margin: PopupContentMargin::None,
@@ -242,11 +224,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     // 시안 바탕이 bg-panel 이고 읽기 실패 화면의 Retry 가 Secondary 버튼이다.
                     shell: PopupShell::Panel,
                     escape: PopupEscape::Close,
@@ -275,11 +254,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     // 검색 바 테두리는 search-bar-border 다.
                     shell: PopupShell::SearchBar,
                     shadow: PopupShadow::Popover,
@@ -308,11 +284,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap:None,
                 decl: PopupDecl {
                     outside_click:PopupOutsideClick::Unfocus,
-                    sticky_focus:false,
                     chrome:PopupChrome::TitleBar,
                     drag_handle:PopupDragHandle::TitleBar,
-                    resizable:false,
-                    min_size:None,
                     shell:PopupShell::InfoPanel,
                     content_margin:PopupContentMargin::None,
                     ..host_decl(popup_size(egui::vec2(440.0,240.0)))
@@ -331,11 +304,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     // 제목줄 아래 선은 info modal 셸 규칙(info-modal-title-edge)을 따른다.
                     shell: PopupShell::InfoPanel,
                     content_margin: PopupContentMargin::None,
@@ -360,11 +330,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     escape: PopupEscape::Unfocus,
                     focus_on_open: false,
                     // 의견 입력칸이 글자를 편집한다.
@@ -398,11 +365,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     // scrim 클릭으로는 안 닫힌다 — 닫힘은 Esc 와 Cancel 뿐이다.
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::Region,
-                    resizable: false,
-                    min_size: None,
                     // 배경은 default Tag 채움색과 달라야 한다(popup_shell_fill_keeps_the_default_tag_visible).
                     shell: PopupShell::Panel,
                     // 선택 대상과 기다리는 요청은 인스턴스 데이터다. 범위마다 따로 연다.
@@ -426,12 +390,9 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: Some(super::file_picker::list_keys::keymap),
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     // 위젯이 제목·닫기 헤더를 직접 그리므로 셸 타이틀바를 두지 않는다.
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::Region,
-                    resizable: false,
-                    min_size: None,
                     // 오류 상태의 Secondary 버튼(surface-raised)이 묻히지 않도록 시안 창 배경 bg-panel 을 쓴다.
                     shell: PopupShell::Panel,
                     content_margin: PopupContentMargin::None,
@@ -457,7 +418,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::Region,
                     resizable: true,
@@ -490,8 +450,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                     sticky_focus: true,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     content_margin: PopupContentMargin::None,
                     // 검색어 입력칸이 글자를 편집한다.
                     keyboard: PopupKeyboard::Text,
@@ -522,7 +480,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                     // 그래프 pan 드래그가 창 밖에서 끝나는 일이 흔하다 — 바깥 클릭으로
                     // 닫으면 보던 그래프가 사라진다.
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
                     resizable: true,
@@ -556,7 +513,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::Region,
                     resizable: true,
@@ -585,11 +541,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     shell: PopupShell::Panel,
                     content_margin: PopupContentMargin::None,
                     ..host_decl(remote_picker_size)
@@ -620,11 +573,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     instances: PopupInstances::PerScopeTarget,
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     shell: PopupShell::Panel,
                     content_margin: PopupContentMargin::None,
                     escape: PopupEscape::Close,
@@ -649,11 +599,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     shell: PopupShell::Panel,
                     content_margin: PopupContentMargin::None,
                     // 실패 여럿을 차례로 보인다. 다음 실패는 닫힌 팝업의 출처로 연다.
@@ -679,11 +626,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(super::download_run::download_run_default_size()))
                 },
                 title_key: "download_run.dialog.title",
@@ -704,11 +648,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(super::download_run::download_run_default_size()))
                 },
                 title_key: "download_run.large.title",
@@ -729,11 +670,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     escape: PopupEscape::Close,
                     // 수신을 시작하면 open_centered로 열려 포커스를 받지 않는다.
                     focus_on_open: false,
@@ -755,11 +693,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(egui::vec2(360.0, 320.0)))
                 },
                 title_key: "preset.popup.apply_workspace_title",
@@ -783,11 +718,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(egui::vec2(360.0, 320.0)))
                 },
                 title_key: "preset.popup.apply_tab_title",
@@ -811,11 +743,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::TitleBar,
                     drag_handle: PopupDragHandle::TitleBar,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(egui::vec2(360.0, 320.0)))
                 },
                 title_key: "preset.popup.apply_pane_title",
@@ -840,11 +769,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     // 메뉴형 셸은 egui 팝오버와 같은 menu-border 를 쓴다.
                     shell: PopupShell::Menu,
                     shadow: PopupShadow::Popover,
@@ -873,11 +799,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     shell: PopupShell::Menu,
                     shadow: PopupShadow::Popover,
                     anchor: PopupAnchor::AtPoint,
@@ -900,11 +823,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     covers_scope: false,
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     // 배너 더보기 메뉴의 테두리는 banner-more-menu-border 다.
                     shell: PopupShell::BannerMenu,
                     shadow: PopupShadow::Popover,
@@ -931,11 +851,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(super::confirm_delete_category::confirm_delete_category_default_size()))
                 },
                 title_key: "workspace_category.delete_confirm_title",
@@ -954,11 +871,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(super::confirm_force_detach_workspace::confirm_force_detach_workspace_default_size()))
                 },
                 title_key: "attach.force_detach_confirm_title",
@@ -988,11 +902,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 decl: PopupDecl {
                     // 파괴적 확인이라 Esc·Cancel 로만 닫는다. 바깥 클릭은 무시한다.
                     outside_click: PopupOutsideClick::Unfocus,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     ..host_decl(popup_size(super::confirm_close_remote::confirm_close_remote_default_size()))
                 },
                 title_key: "remote.row.close_remote.confirm",
@@ -1017,11 +928,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                 keymap: None,
                 decl: PopupDecl {
                     outside_click: PopupOutsideClick::Close,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     shell: PopupShell::Panel,
                     ..host_decl(popup_size(crate::adapters::ui::tutorial::topic_popup::tutorial_topics_default_size()))
                 },
@@ -1051,7 +959,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                     escape: PopupEscape::Ignore,
                     outside_click: PopupOutsideClick::Ignore,
                     focus_on_open: false,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     // 위쪽 띠(닫기 버튼 폭 제외)로 옮기고 오른쪽 아래 그립으로만 크기를 바꾼다.
                     drag_handle: PopupDragHandle::Region,
@@ -1093,11 +1000,8 @@ pub fn all_defs() -> &'static [PopupDef] {
                     escape: PopupEscape::Ignore,
                     outside_click: PopupOutsideClick::Ignore,
                     focus_on_open: false,
-                    sticky_focus: false,
                     chrome: PopupChrome::Headless,
                     drag_handle: PopupDragHandle::None,
-                    resizable: false,
-                    min_size: None,
                     covers_scope: false,
                     // 카드·그림자·테두리는 콘텐츠가 그린다.
                     shell: PopupShell::Content,

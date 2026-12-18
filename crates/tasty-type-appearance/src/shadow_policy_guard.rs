@@ -17,6 +17,7 @@ const SCAN_FILE_FLOOR: usize = 800;
 /// 기하 재대입을 추적할 접근자 목록. 실제 Theme 접근자와도 대조한다.
 const SHADOW_ACCESSORS: &[&str] = &["shadow_popover", "shadow_modal", "shadow_none"];
 
+// reason: 빌드 시 정한 소스 루트의 실제 경로를 검사하는 독립 시험
 #[allow(
     clippy::disallowed_methods,
     reason = "빌드 시 정한 소스 루트의 실제 경로를 검사하는 독립 시험"

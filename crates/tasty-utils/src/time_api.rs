@@ -1,6 +1,7 @@
 //! 벽시계와 단조 시계를 구분한다. epoch 이전의 값은 오류로 돌려준다.
 use std::time::{Duration, Instant, SystemTime, SystemTimeError, UNIX_EPOCH};
 
+// reason: 운영체제 벽시계 진입점
 #[allow(clippy::disallowed_methods, reason = "운영체제 벽시계 진입점")]
 /// 운영체제의 벽시계를 읽는다.
 pub fn now_system() -> SystemTime {
@@ -12,6 +13,7 @@ pub fn monotonic_now() -> Instant {
     Instant::now()
 }
 
+// reason: 벽시계 역행 오류를 호출자에게 전달
 #[allow(
     clippy::disallowed_methods,
     reason = "벽시계 역행 오류를 호출자에게 전달"
@@ -41,6 +43,7 @@ pub fn unix_seconds(at: SystemTime) -> Result<u64, SystemTimeError> {
     since_epoch(at).map(|d| d.as_secs())
 }
 
+// reason: 동기식 대기 진입점
 #[allow(clippy::disallowed_methods, reason = "동기식 대기 진입점")]
 /// 현재 스레드를 지정한 시간 동안 정지한다.
 pub fn sleep(duration: Duration) {

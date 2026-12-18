@@ -146,6 +146,7 @@ fn launch_dir_from_env(value: Option<&OsStr>) -> LaunchDir {
     }
 }
 
+// reason: 프로세스 시작 시 작업 디렉터리를 한 번만 읽는 경계
 #[allow(
     clippy::disallowed_methods,
     reason = "프로세스 시작 시 작업 디렉터리를 한 번만 읽는 경계"
@@ -678,6 +679,7 @@ pub fn canonical(resolved: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// OS 파일 API와 경로 경계 검사에서 사용하는 실제 경로. Windows verbatim 접두사를 보존한다.
+// reason: 실제 파일 경로를 얻는 공통 구현
 #[allow(clippy::disallowed_methods, reason = "실제 파일 경로를 얻는 공통 구현")]
 pub fn canonical_native(resolved: impl AsRef<Path>) -> std::io::Result<PathBuf> {
     std::fs::canonicalize(resolved)

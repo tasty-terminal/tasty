@@ -14,6 +14,7 @@ fn band(left: f32, right: f32) -> Rect {
 
 impl GpuState {
     /// Pixel readback assertion for window-system test harnesses.
+    // reason: the isolated native window runner is available on X11
     #[allow(
         dead_code,
         reason = "the isolated native window runner is available on X11"

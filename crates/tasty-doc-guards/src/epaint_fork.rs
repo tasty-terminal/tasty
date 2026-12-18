@@ -620,6 +620,7 @@ fn resolve_git_dir(given: &Path) -> Result<PathBuf, String> {
     Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
 }
 
+// reason: 호스트와 독립된 빌드 도구에서 Cargo 홈 규칙 사용
 #[allow(
     clippy::disallowed_methods,
     reason = "호스트와 독립된 빌드 도구에서 Cargo 홈 규칙 사용"

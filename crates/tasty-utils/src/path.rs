@@ -106,6 +106,7 @@ pub fn os_home_dir() -> Option<PathBuf> {
     crate::path_resolve::os_home()
 }
 
+// reason: 프로세스 초기화에서만 실제 OS 홈을 읽는 경계
 #[allow(
     clippy::disallowed_methods,
     reason = "프로세스 초기화에서만 실제 OS 홈을 읽는 경계"

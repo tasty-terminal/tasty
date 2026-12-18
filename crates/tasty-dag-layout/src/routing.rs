@@ -55,7 +55,7 @@ pub(crate) fn route(
     while layer != i64::from(to_layer) {
         let t = (layer - i64::from(from_layer)) as f32 / span as f32;
         let target = from_cross + (to_cross - from_cross) * t;
-        #[allow(clippy::cast_sign_loss)] // layer 는 두 u32 사이를 오가므로 항상 >= 0
+        #[allow(clippy::cast_sign_loss)] // reason: layer 는 두 u32 사이를 오가므로 항상 >= 0
         let l = layer as u32;
         let occupied = channels.get(&l).map_or(&[][..], Vec::as_slice);
         points.push((free_channel(occupied, target, m), along_center(l, m)));

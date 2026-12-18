@@ -40,7 +40,7 @@ struct Pin {
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(crate) struct Changes {
-    pub(crate) tabs: BTreeMap<u32, u32>,
+    pub(crate) selected_tabs: BTreeMap<u32, u32>,
     pub(crate) focus: Option<u32>,
 }
 
@@ -120,20 +120,24 @@ impl Pins {
                     continue;
                 }
                 let current = changes
-                    .tabs
+                    .selected_tabs
                     .get(&p.pane)
                     .copied()
                     .or_else(|| selected(p.pane));
                 if current != Some(p.tab) {
-                    changes.tabs.insert(p.pane, p.tab);
+                    changes.selected_tabs.insert(p.pane, p.tab);
                     last.insert(p.pane, (stage, seq));
                 }
             }
         }
         changes
-            .tabs
+            .selected_tabs
             .retain(|pane, tab| selected(*pane) != Some(*tab));
-        changes.focus = changes.tabs.keys().max_by_key(|pane| last[pane]).copied();
+        changes.focus = changes
+            .selected_tabs
+            .keys()
+            .max_by_key(|pane| last[pane])
+            .copied();
         changes
     }
 }
@@ -157,7 +161,7 @@ mod tests {
         assert_eq!(
             run(&pins),
             Changes {
-                tabs: BTreeMap::from([(5, 30), (6, 20)]),
+                selected_tabs: BTreeMap::from([(5, 30), (6, 20)]),
                 focus: Some(5)
             }
         );
@@ -167,7 +171,7 @@ mod tests {
         assert_eq!(
             run(&pins),
             Changes {
-                tabs: BTreeMap::from([(6, 20)]),
+                selected_tabs: BTreeMap::from([(6, 20)]),
                 focus: Some(6)
             }
         );

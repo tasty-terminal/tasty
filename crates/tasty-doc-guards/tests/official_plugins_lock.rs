@@ -1284,6 +1284,7 @@ fn harness_rc_in(
 /// `staging` 대상이 루트로 들어간 뒤 `$root`를 다시 풀어 스텁을 찾지 못한다(RC 127).
 #[cfg(unix)]
 #[test]
+// reason: 독립 빌드 도구의 fixture와 실제 절대 경로 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "독립 빌드 도구의 fixture와 실제 절대 경로 대조"
@@ -1319,6 +1320,7 @@ fn the_harness_runs_the_same_under_a_relative_tmpdir() {
 /// source한 저장소 루트에서 상대 경로로 빌드·서명·스테이징을 잇기 때문이다.
 #[cfg(unix)]
 #[test]
+// reason: 독립 빌드 도구의 fixture와 실제 절대 경로 대조
 #[allow(
     clippy::disallowed_methods,
     reason = "독립 빌드 도구의 fixture와 실제 절대 경로 대조"

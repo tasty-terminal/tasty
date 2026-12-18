@@ -502,7 +502,7 @@ pub(super) fn agent_command_to_method_params(
     }
 }
 
-#[allow(clippy::too_many_arguments)] // CLI 인자 하나당 파라미터 하나 — 묶으면 오히려 추적이 어려워짐
+#[allow(clippy::too_many_arguments)] // reason: CLI 인자 하나당 파라미터 하나 — 묶으면 오히려 추적이 어려워짐
 fn build_task_create_params(
     workspace_id: u32,
     name: &str,

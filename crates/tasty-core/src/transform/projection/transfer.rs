@@ -2,6 +2,45 @@
 //! Both live predecessors and the exact committed cut are checked before detaching anything.
 use super::*;
 
+/// Transfer a saved remote row only after validating both committed projections.
+/// The live mirror owns the surface instances, so detach it before applying removal.
+pub fn apply_mirror_transfer(
+    from: (&mut CoreState, &JournalModel, &DomainBatch),
+    to: (&mut CoreState, &JournalModel, &DomainBatch),
+    row: u32,
+    initialize_target: bool,
+    retired: &mut Vec<Retired>,
+) -> Result<Vec<u32>> {
+    let (source, before, out) = from;
+    let (target, previous, incoming) = to;
+    if out.batch_id != incoming.batch_id
+        || !out
+            .events
+            .iter()
+            .any(|e| matches!(e.event, DomainEvent::RemoteRowRemoved {id} if id == row))
+        || !incoming
+            .events
+            .iter()
+            .any(|e| matches!(e.event, DomainEvent::RemoteRowSet {id,..} if id == row))
+    {
+        return Err("invalid mirror transfer pair".into());
+    }
+    let departed = preflight(source, before, out)?;
+    if initialize_target {
+        bootstrap::initialize(target, previous)?;
+    }
+    let next = preflight(target, previous, incoming)?;
+    let mut mirror = source
+        .remove_mirror_workspace(row)
+        .ok_or("departing mirror missing")?;
+    let ids = mirror.all_surface_ids();
+    apply_checked(source, out, retired, &departed)?;
+    apply_checked(target, incoming, retired, &next)?;
+    mirror.set_category(0);
+    target.push_mirror_workspace(mirror);
+    Ok(ids)
+}
+
 pub fn apply_transfer(
     from: (&mut CoreState, &JournalModel, &DomainBatch),
     to: (&mut CoreState, &JournalModel, &DomainBatch),
@@ -9,14 +48,14 @@ pub fn apply_transfer(
 ) -> Result<()> {
     let (source, before, out) = from;
     let (target, previous, incoming) = to;
-    preflight(source, before, out)?;
+    let departed = preflight(source, before, out)?;
     if previous.engine_incarnation == 0
         && previous.applied.revision.is_none()
         && target.workspaces().is_empty()
     {
         bootstrap::initialize(target, previous)?;
     }
-    preflight(target, previous, incoming)?;
+    let next = preflight(target, previous, incoming)?;
     let sent = match out.events.as_slice() {
         [sent] => sent,
         [sent, created] if matches!(&created.event,DomainEvent::OperationPrepared{operation} if operation.creation.is_some()) => {
@@ -39,12 +78,10 @@ pub fn apply_transfer(
         {
             return Err("invalid pop-out pair".into());
         }
-        let mut next = previous.clone();
-        crate::evolve(&mut next, incoming).map_err(|e| e.to_string())?;
         bootstrap::initialize(target, &next)?;
         install_root(source, target, root)?;
-        verify_after(source, before, out)?;
-        return verify_after(target, previous, incoming);
+        verify_after(source, &departed)?;
+        return verify_after(target, &next);
     }
     let [received, prepared, replaced] = incoming.events.as_slice() else {
         return Err("unexpected transfer destination facts".into());
@@ -83,8 +120,8 @@ pub fn apply_transfer(
     {
         source.insert_local_workspace(at, target.remove_workspace_at(index));
     }
-    verify_after(source, before, out)?;
-    verify_after(target, previous, incoming)
+    verify_after(source, &departed)?;
+    verify_after(target, &next)
 }
 
 fn install_root(
