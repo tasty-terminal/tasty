@@ -193,14 +193,14 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 
 #### † plugin-only — 외부 호출자는 무엇을 받는가
 
-위 표에서 †plugin-only 로 표시한 아홉(`banner.declare` · `banner.open` · `banner.close` · `popup.declare` ·
+위 표에서 †plugin-only 로 표시한 메서드(`window.declare` · `window.open` · `window.undeclare` · `banner.declare` · `banner.open` · `banner.close` · `popup.declare` ·
 `popup.show` · `popup.close` · `webview.open_external` · `webview.post_message` · `webview.set_zoom` · `host.shared_buffer.create`)은 **CLI 명령뿐 아니라 외부 dispatch arm도
 없다.** plugin host-call 진입부가 직접 인터셉트하기 때문이다. 나머지 행들은 사정이 다르다 —
 `mirror.git.query` · `markdown.navigate` · `settings.get_plugin_setting` 같은 것은 외부에서
 호출하면 실제로 라우팅되어 인자 오류나 plugin 의 답이 돌아온다. 두 부류가 같은 표에 있는 것은 이
 표가 **CLI 진입점 유무**를 분류하기 때문이다.
 
-이 아홉은 `METHOD_TABLE` 에 `plugin_only(&[…])` 로 등재되고, 외부 호출자는 `-32601`("그런
+이 메서드들은 `METHOD_TABLE` 에 `plugin_only(&[…])` 로 등재되고, 외부 호출자는 `-32601`("그런
 메서드 없다")이 아니라 다음을 받는다:
 
     -32016  method '<name>' is plugin-only: only the plugin host-call path dispatches it,
@@ -244,8 +244,10 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 |---|---|---|
 | `-32003` | plugin.* | 대상 plugin이 설치돼 있지 않다 |
 | `-32003` | plugin namespace 로 넘기는 호출 | plugin에 요청을 보내지 못했다 |
+| `-32003` | attach.agent_call | 원격 워크스페이스가 아직 준비되지 않았거나 원격 인스턴스에서 plugin 이 실행 중이 아니다 |
 | `-32004` | agent.*, memory.*, popup.show 등 | 대상이 없다(not found). `popup.show` 는 없는 창·surface, 포커스된 창 없음 |
 | `-32005` | memory.* | 버전 비교 쓰기 충돌(cas_conflict) |
+| `-32005` | attach.agent_call | 진행 중인 원격 호출이 상한에 닿았다 |
 | `-32006` | memory.* | 다른 소유자의 값이다(owned_by_other) |
 | `-32007` | memory.* | 용량·크기 상한 초과(quota_exceeded·value_too_large) |
 | `-32007` | 권한 상승 게이트(전 메서드) | 정책이 막았다(cap_blocked) |
@@ -253,6 +255,8 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32009` | agent.* | lease 충돌 |
 | `-32009` | memory.* | 이미 있다(already_exists) |
 | `-32010` | agent.* | task 를 다른 task 가 참조한다(`data.referenced_by`) |
+| `-32010` | approval.* | 이미 응답한 요청이다(already_responded) |
+| `-32010` | attach.agent_call | 원격 호출의 결과를 알 수 없다(`ERR_OUTCOME_UNKNOWN`) |
 | `-32010` | rate limit 게이트(전 메서드) | 호출자의 `ipc_calls` 버킷이 비었다 |
 | `-32011` | agent.* | task 가 실행 중이라 삭제할 수 없다 |
 | `-32011` | approval.* | 요청자가 스스로 응답했다(self_response_forbidden) |
@@ -273,7 +277,7 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32050` | remote 조회 | 원격 호출이 실패했다 |
 
 - 새 도메인 오류를 만들 때는 이 표에서 뜻이 같은 코드를 쓰고, 같은 뜻이 없으면 표에 없는 코드를 새로 잡는다. 이미 다른 뜻으로 쓰이는 코드를 다시 쓰지 않는다.
-- 표에서 같은 코드가 두 줄인 것(`-32003`·`-32007`·`-32009`·`-32010`·`-32011`·`-32012`)은 이 규칙 전에 생긴 겹침이다. 호출자는 코드와 함께 메서드 namespace 와 메시지로 구별한다. 겹침을 없애는 것은 배포된 응답을 바꾸므로 따로 정한다.
+- 표에서 같은 코드가 여러 줄인 것(`-32003`·`-32005`·`-32007`·`-32009`·`-32010`·`-32011`·`-32012`)은 이 규칙 전에 생긴 겹침이다. 호출자는 코드와 함께 메서드 namespace 와 메시지로 구별한다. 겹침을 없애는 것은 배포된 응답을 바꾸므로 따로 정한다.
 - 코드를 추가·변경하면 이 표를 같은 커밋에서 고친다.
 
 ### 전송 계층이 직접 내는 코드 — `-32060..-32069`

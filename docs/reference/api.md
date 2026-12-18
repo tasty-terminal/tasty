@@ -87,7 +87,7 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 저장소 자체가 실패하면 `-32603 memory db error: …` 이고 `error.data.storage_failure` 가 원인을 싣는다(`busy` · `disk_full` · `io` · `corrupt` · `permission_denied` · `other`) — 실패한 쓰기는 quota 도 변경 알림도 남기지 않는다([storage](../design/systems/storage.md) "저장 실패의 의미").
 부팅이 `memory.db` 를 못 열어 in-memory 대체로 떴으면 쓰기 계열의 성공 응답에 `durable: false` 가 더해진다(`ok` 는 그대로, 정상 저장소에서는 칸 없음 — [저장 계약과 writer 명부](../design/systems/storage-contract.md)).
 같은 저장소에 쓰는 `agent.*` · `approval.*` · `surface.meta.*` · `telemetry.*` · `session.*` 의 쓰기 응답도 같다([저장 계약과 writer 명부](../design/systems/storage-contract.md)).
-`memory.*` · `memory.secret.*` · `surface.meta.*` · `approval.*`(기록을 쓰거나 읽는 메서드)와 에이전트 협업·task 의 `agent.barrier_*` · `agent.semaphore_*` · `agent.lease_*` · `agent.budget_*`(`budget_set` 제외) · `agent.rate_limit_*` · `agent.task_*` · `agent.task_graph_*` · `agent.workflow_*` · `agent.report_append` · `agent.task_submit`, telemetry 조회·cap 관리(`telemetry.summary` · `telemetry.timeseries` · `telemetry.top` · `telemetry.session_summary` · `telemetry.anomaly.list` · `telemetry.cap.*`), 감사 조회(`plugin.audit_query` · `plugin.audit_summary`), 세션(`session.*` · `plugin.grant_agent_permission` · `plugin.revoke_agent_permission` · `plugin.list_agent_permissions`), 명령 기록 조회(`surface.commands` · `surface.last_command` · `surface.command_at`) 는 memory writer 가 commit 한 뒤 응답한다. 응답 시한이 지나거나 연결이 끊겨도 이미 접수한 요청은 취소되지 않는다. 같은 `idempotency_key` 의 Mutate 요청을 결과 전에 다시 보내면 `-32061` 로 답한다. writer 를 거치며 생기는 경우의 응답은 다음과 같다([storage-contract](../design/systems/storage-contract.md#ipc-응답)).
+`memory.*` · `memory.secret.*` · `surface.meta.*` · `approval.*`(기록을 쓰거나 읽는 메서드)와 에이전트 협업·task 의 `agent.barrier_*` · `agent.semaphore_*` · `agent.lease_*` · `agent.budget_*`(`budget_set` 제외) · `agent.rate_limit_*` · `agent.task_*` · `agent.task_graph_*` · `agent.workflow_*` · `agent.report_append`, telemetry 조회·cap 관리(`telemetry.summary` · `telemetry.timeseries` · `telemetry.top` · `telemetry.session_summary` · `telemetry.anomaly.list` · `telemetry.cap.*`), 감사 조회(`plugin.audit_query` · `plugin.audit_summary`), 세션(`session.*` · `plugin.grant_agent_permission` · `plugin.revoke_agent_permission` · `plugin.list_agent_permissions`), 명령 기록 조회(`surface.commands` · `surface.last_command` · `surface.command_at`) 는 memory writer 가 commit 한 뒤 응답한다. 응답 시한이 지나거나 연결이 끊겨도 이미 접수한 요청은 취소되지 않는다. 같은 `idempotency_key` 의 Mutate 요청을 결과 전에 다시 보내면 `-32061` 로 답한다. writer 를 거치며 생기는 경우의 응답은 다음과 같다([storage-contract](../design/systems/storage-contract.md#ipc-응답)).
 
 | 경우 | 코드 | 메시지 | `error.data` |
 |---|---|---|---|
@@ -189,7 +189,7 @@ CLI는 `tasty events fetch`와 `tasty events follow`다. `follow`는 다시 연�
 - 요청 결과: `run.result {run}` — `file_handler.dispatch`·`markdown.navigate`·`attach.into_gui`·기존 워크스페이스 `remote.attach`·`remote.connect` 접수의 진행·최종 결과(`state`: `running`/`succeeded`/`failed`/`cancelled`/`unknown`, `result` 영어 한 줄. `unknown`은 mirror 대상 요청을 보낸 뒤 원격 결과 전에 연결이 끝난 경우). plugin 도 권한 토큰 없이 부를 수 있고 자기가 시작한 run 만 읽는다 — [file-handler](../features/file-handler/index.md#접수-뒤-최종-결과)
 - 훅 핸들러: `hook_handler.{list,get,upsert,remove,reload,dispatch,result}` (local-only) — 훅/웹훅 공유 핸들러 레지스트리 조회(비활성 포함)·단건 조회(action 본문 포함)·user 핸들러 제자리 수정/제거·user config(`~/.tasty/hook-handlers.toml`) 재로드·id로 수동 실행(IpcSequence/ShellCommand). `get` 의 `action` 과 `upsert` 의 `action` 은 같은 모양이라 왕복한다. upsert/remove 는 성공 시 user config 를 즉시 atomic write 하고, 쓰기에 실패하면 성공으로 보고하지 않는다. dispatch 응답은 접수(`accepted`, `run`)이고 최종 결과는 `result {run}` 으로 조회한다(`state`: `succeeded`/`partial`/`failed`/`unknown`). 실행기 대기열이 찼으면 접수 전에 `-32603`으로 거절한다 — [hooks](../features/hooks/index.md#수동-dispatch의-최종-결과), [셸 명령 실행 상한](../features/hooks/index.md#셸-명령-실행-상한)
 - 완료 판정 전략: `completion_strategy.list` (local-only) — `agent.task_create` 의 `Custom.poll` 이름 참조가 가리키는 완료 판정 전략 레지스트리 조회(비활성 포함). reload/dispatch 대응물 없음(판정 함수이지 실행할 작업이 아님) — [agent-runner](../dev-guide/agent-runner.md)
-- 이미지: `image.{open,save,export_png,next,prev,paste,list}` — [image plugin](../surfaces/image/index.md)
+- 이미지: `image.{save,export_png,next,prev,paste,reload,list}`(열기는 아래 `surface.file.open {kind: "image"}`) — [image plugin](../surfaces/image/index.md)
 - 저장된 원격 행 연결: `remote.connect {workspace_id}` → `{attaching, workspace_id, run}` — 저장된 원격 행(로컬 workspace id)을 명시적으로 연결한다. 사용자가 끊은 행과 서버가 강제로 끊은 행도 그 표지를 지우고 붙는다. 이미 연결된 행이면 연결을 시작하지 않아 표지를 지우지 않고 `attaching: false` 와 성공으로 끝난 `run`, 연결 중인 행이면 그 시도에 합류한 `run` 을 준다. 결과는 `run.result` 로 읽는다. 준비된 연결이 설치되기 전에 서버가 강제로 끊었고 그 끊김이 출력 회차의 관측 때 이미 확정돼 있으면 그 `run` 과 합류한 `run` 은 `failed` 로 끝나고, `result` 는 그 행을 쓰는 요청의 `server_detached` 거절과 같은 문장(`the remote Tasty force-detached this remote workspace; connect it with remote.connect (tasty remote connect --workspace <id>) or from the remote workspace row`)이다. 관측 뒤에 확정된 끊김은 이 실패로 끝내지 않고 그 회차의 평소 설치 판정을 받는다. 실제로 설치되면 `run` 은 성공으로 끝나고 다음 회차에 행이 강제 끊김으로 멈춘다. 그 판정이 버리거나 실패로 끝낸 시도는 그 결과로 끝나고, 미룬 시도는 유효한 동안 남고, 강제 끊김이 확정되고 그 연결의 준비 결과가 거둬진 뒤의 관측에서 위의 실패로 끝난다. 시도가 그 전에 취소되거나 버려지거나 실패로 끝나지 않으면, 준비 결과가 아직 거둬지지 않은 회차는 다시 미룬다. 바로 거절하는 경우는 `-32000` 과 `data.reason`(`not_a_saved_row`(로컬 workspace·에이전트 mirror·없는 id)·`remote_workspace_missing`·`window_parked`)이다. 목록 조회(`remote.workspaces`·`remote.refusals`)는 행을 연결하지 않는다. 포커스는 옮기지 않는다. GUI 전용, 멱등 분류 Idempotent — [저장된 원격 행을 쓰는 요청](../features/remote-attach/index.md#저장된-원격-행을-쓰는-요청)
 - 원격 연결 프로필: `remote.profile.{list,get,add,detect,remove,list_local,import}`(`list_local`=로컬 `~/.ssh/config` alias 열거·읽기 전용, `import`=그 alias 를 ssh 프로필로 등록·셸 감지 없음)(구 `tool.ssh.*`/`ssh.profile.*`는 alias로 한시 호환) — [remote-profiles](../features/remote-profiles/index.md)
 - webview: `webview.set_url {surface_id, url, label?, explicit_reload?}` — GUI 호스트가 소유 플러그인에 돌려주는 `surface_shown: true`는 [표시 사건](event-catalog.md) 지원을 뜻한다. 이 값이 없을 때는 사건을 기다리지 않는다. `url`이 `http(s)://`·`file://`이면 그 주소를, 아니면 raw HTML로 싣는다. `label`은 WebView가 숨겨졌을 때 host chrome이 보일 이름이며, 빼면 지운다. label이 없으면 chrome은 탐색 가능한 URL만 보이고 raw HTML은 보이지 않는다 — [html plugin](../surfaces/html/index.md#상태별-시각). 선택 인자 `explicit_reload`(bool, 생략·`null`·`false`는 일반 요청, 그 밖의 값은 invalid params)는 명시적 새로고침의 요청임을 알린다. 보낸 `url`이 GUI가 그 surface에 마지막으로 실은 HTML 본문과 같으면 native WebView를 새로 만들어 그 본문을 다시 싣는다. 주소 요청, 원문 entry 주소를 싣는 attach html viewer mirror 문서, HTTP 세션 문서는 대상이 아니다. attach markdown mirror처럼 plugin이 본문을 보내는 문서는 대상이다. 뒤에 온 일반 요청이 앞선 명시적 요청을 대신한다. 응답 `ok`는 접수이며 로드와 재생성은 다음 동기화에서 한다. 같은 명시적 요청을 다시 보내면 view가 다시 만들어질 수 있으나 보이는 본문은 같다(멱등 분류 Idempotent). 헤드리스는 요청 URL만 기록한다. 구 서버는 이 인자를 무시하고 성공으로 답한다. 지원하지 않는 호스트에서 대체 동작이 필요하면 플러그인은 `ipc.webview-explicit-reload` capability를 먼저 확인한다. 인자를 무시해도 기존 동작이면 충분한 플러그인은 조회 없이 보낼 수 있다 — [WebView 탐색 상태](../design/systems/webview.md#탐색-상태와-실행-소유)
@@ -208,7 +208,7 @@ CLI는 `tasty events fetch`와 `tasty events follow`다. `follow`는 다시 연�
 
 `system.info`는 시스템 정보를, `system.pressure`는 요청 압력을 반환한다. `system.pressure`는 local-only다.
 
-응답은 `queue_before_gate` · `handler_after_gate` · `plugin_round_trip` · `db` · `connections` · `db_pragmas` · `stream_push` · `queue_admission` · `queue_dispatch` · `keyed_requests` · `slow_requests` · `gate_refusals` · `memory_writer` · `state_writer` · `state_db` · `file_writer` · `file_writes` · `file_snapshots` · `file_commands` · `file_operations` · `journal` 항목이며 각각 세는 대상이 다르다.
+응답은 `queue_before_gate` · `handler_after_gate` · `plugin_round_trip` · `db` · `connections` · `db_pragmas` · `stream_push` · `queue_admission` · `queue_dispatch` · `keyed_requests` · `slow_requests` · `gate_refusals` · `memory_writer` · `state_writer` · `state_db` · `state_snapshots` · `file_writer` · `file_writes` · `file_snapshots` · `file_commands` · `file_operations` · `webhook_registry`([webhook](../features/webhook/index.md)) · `journal` 항목이며 각각 세는 대상이 다르다.
 
 - **큐 대기(`queue_before_gate`)**: 권한 검사 전에 기록하므로 뒤에 거부될 요청도 센다. `waits`는 대기를 기록한 명령 수로 `wait_us_mean` 의 분모이며 `wait_us_hist.counts` 의 합과 같다. `commands` 는 회차가 끝날 때 오르므로 조회 순간에는 아직 도는 회차만큼 `waits` 보다 작다 — [IPC 서버](../architecture/ipc-server.md).
 
@@ -258,7 +258,7 @@ CLI는 `tasty events fetch`와 `tasty events follow`다. `follow`는 다시 연�
   `queue_before_gate`와 `handler_after_gate`의 차이를 거부 수로 읽으면 안 된다 — 게이트를 통과하고도 app 층에서 답하고 돌아가는 갈래가 있다.
   거부된 수는 `gate_refusals` 에 센 값으로 있다.
 
-관측이 없는 평균은 `null`이다. 시간 항목 셋에는 `*_hist` 가 붙어 같은 관측의 분포를 싣는다 — `bounds_us`(10 µs~1 s 의 반-십진 열한 칸, `le`)와 `counts`(한 칸 더 길고 **누적이 아니다** — 합이 관측 수, 마지막 칸은 상한을 넘은 것들). 분위수는 호스트가 계산하지 않는다. `db` · `connections` · `stream_push` 와 마지막 다섯 항목에는 분포가 없다.
+관측이 없는 평균은 `null`이다. 시간 항목 셋에는 `*_hist` 가 붙어 같은 관측의 분포를 싣는다 — `bounds_us`(10 µs~1 s 의 반-십진 열한 칸, `le`)와 `counts`(한 칸 더 길고 **누적이 아니다** — 합이 관측 수, 마지막 칸은 상한을 넘은 것들). 분위수는 호스트가 계산하지 않는다. `db` · `connections` · `stream_push` · `queue_admission` · `queue_dispatch` · `keyed_requests` · `slow_requests` · `gate_refusals` 에는 시간 분포가 없다.
 
 CLI는 `tasty list pressure`다. 자세한 기준은 [telemetry](../features/telemetry/index.md)를 따른다.
 
@@ -271,7 +271,7 @@ CLI는 `tasty list pressure`다. 자세한 기준은 [telemetry](../features/tel
 - 원격 전송 저장 정책: `settings.get_remote_transfer` / `settings.set_remote_transfer {dir?, max_mb?}` (local-only, focus 독립 — 전역 설정) — 원격 bulk 파일 전송 수신측 저장 폴더(`dir`, 빈 값=기본 `~/.tasty/transfers/`)와 폴더 최대 용량(`max_mb`, MiB). set 은 지정 필드만 실행 시점의 설정에 적용하고 메모리 적용과 `config.toml` 저장이 끝난 뒤 응답한다. 응답 `remote_transfer`는 적용 뒤의 값이며, 저장 실패는 `-32603`(`data.saved: false`)이다([완료 의미](../architecture/data-flows.md#에이전트plugin-설정-변경-요청의-완료-의미)). CLI `tasty settings {get-remote-transfer,set-remote-transfer}`. — [remote-attach](../features/remote-attach/index.md)
 
 ### Plugin 관리 (`plugin.*`, local-only)
-`list,show,install,remove,enable,disable,upgrade_builtins` · `grant_agent_permission`/`revoke_agent_permission`/`list_agent_permissions` · `request_permission`(Agent caller 는 자기 자신만 대상, 다른 `agent_id` 는 `-32602`) · `audit_{query,summary,follow,clear}`(**deny 만 기록된다** — allow 는 저장하지 않으므로 평시 조회 결과는 비어 있는 것이 정상이다, [저장소 시스템 (Storage System)](../design/systems/storage.md)) · `extension.list`. [plugin-system](../features/plugin-system/index.md) · [capability-elevation](../features/capability-elevation/index.md).
+`list,show,install,remove,enable,disable,upgrade_builtins` · `grant_agent_permission`/`revoke_agent_permission`/`list_agent_permissions`(조회는 plugin·Agent 도 부른다) · `request_permission`(`approval` 권한으로 plugin·Agent 도 부른다. Agent caller 는 자기 자신만 대상, 다른 `agent_id` 는 `-32602`) · `audit_{query,summary,follow,clear}`(**deny 만 기록된다** — allow 는 저장하지 않으므로 평시 조회 결과는 비어 있는 것이 정상이다, [저장소 시스템 (Storage System)](../design/systems/storage.md)) · `extension.list`. [plugin-system](../features/plugin-system/index.md) · [capability-elevation](../features/capability-elevation/index.md).
 
 ### Lua 스크립트
 release IPC 없음 — 등록한 스크립트를 단축키 또는 이벤트 트리거로 실행한다(docs/features/hooks/index.md). 임의 Lua 주입은 debug 빌드 전용 `debug.lua.eval`. [lua-hooks](../features/lua-hooks/index.md).
@@ -282,7 +282,7 @@ plugin 이 `[[contributes.ipc_namespace]]` 로 prefix 를 선언하면 `<prefix>
 ### Debug 전용 (debug 빌드만, `DEBUG_METHODS`)
 `ui.state` · `debug.{info,cell_info,screen_attrs,glyph_color,feed_bytes,inject_mouse,inject_key,tool.*,popup.*,event_bus.*,extension.invoke_hook}` · `window.focus`/`view.focus` · `system.shutdown`. release 미노출 → [debug-ipc](../dev-guide/debug-ipc.md).
 
-(`ui.screenshot` 은 focus-독립 정식 기능으로 승격 — 위 "기타 호스트" 참조. [screenshot-methods](../ai-verification/screenshot-methods.md).)
+(`ui.screenshot` 은 debug 전용이 아니라 focus 독립 정식 기능이다 — 위 "기타 호스트" 참조. [screenshot-methods](../ai-verification/screenshot-methods.md).)
 
 ## CLI 매핑
 
@@ -312,7 +312,7 @@ SSH 너머의 attach 상대가 자기 자신인지 판정하는 데 쓴다. `sys
 이 필드를 모르는 client는 무시할 수 있다. 서버 기능이므로 `system.info`에만 포함하고
 `window.list`에는 반복하지 않는다([CLI / IPC API 규약 — 명명 + 안정성](../dev-guide/api-conventions.md)).
 
-`window.list`에는 각 main 창의 `id`, `focused`, `title`과 함께 같은 engine 조회 필드가
+`window.list`에는 각 작업 공간 창(메인·디스플레이)의 `id`, `focused`, `title`과 함께 같은 engine 조회 필드가
 들어간다. parked engine은 OS 창 ID가 없어 목록에 포함하지 않는다. `workspace.list`는
 parked engine까지 포함한 전체 workspace 목록이며 그 길이가 전체 개수다.
 이 조회를 위해 포커스를 바꿀 필요는 없다.

@@ -23,8 +23,8 @@
 | `meta.origin` | `{kind:host}` 또는 `{kind:plugin, plugin_id}` |
 | `meta.scope` | `system`(전역) 또는 `surface`(대상 id 는 payload 필드로) |
 
-- **Lifecycle `reason`** (종료 계열 `*.closed` / `plugin.unloaded`): `user`(사용자 직접) / `ipc`(CLI·plugin 자동화) / `crash`(비정상). cascade 별도 분류 없음 — 부모를 닫은 주체가 자식 reason 에 전파.
-- **쓰로틀**: `surface.resized`(키별), `split.ratio_changed`(group 별)는 150ms leading+trailing. drag 시작·종료엔 무조건 1 회.
+- **Lifecycle `reason`** (종료 계열 `*.closed` / `plugin.unloaded`): `user`(사용자 직접) / `ipc`(CLI·plugin 자동화) / `crash`(비정상) / `owner_closed`(소유 창이 닫혀 함께 닫힘) / `plugin_stopped`(플러그인 종료로 호스트가 창을 회수). cascade 별도 분류는 없고 부모를 닫은 사유가 자식 reason 에 전파된다(메인 창에 연결된 디스플레이 창 등). 예외로 소유 창이 닫혀 함께 닫히는 플러그인 창의 사유는 원래 사유와 관계없이 `owner_closed` 다.
+- **쓰로틀**: `surface.resized`(키별), `split.ratio_changed`(group 별)는 150ms leading+trailing. drag 시작·종료엔 무조건 1 회. 두 키는 아직 발행하지 않으므로 발행할 때의 규칙이다.
 
 ### 재발행과 응답
 
@@ -92,6 +92,8 @@ agent
 - **Experimental** — 개발자 판단에 따라 변경 가능. **경고일 뿐 구독 조건이 아니다** — 구독 조건은 등급과 무관하게 매니페스트 `event_subscribe` 패턴이 요청 패턴을 덮는가 하나다.
 - **Internal** — debug 빌드 전용.
 
+다음 키는 payload 타입만 정해져 있고 호스트가 아직 발행하지 않는다. 표에 *(미발행)* 으로 표시하며, 구독해도 오지 않는다: `surface.resized`, `split.ratio_changed`, `process.started`, `extension.activated`, `extension.pending`, `extension.conflict`, `tool.invoked`, `ime.composition_start`, `ime.composition_end`, `notification.dismissed`.
+
 ## 카탈로그
 
 ### Surface (scope=surface)
@@ -101,7 +103,7 @@ agent
 | `surface.closed` | 종료 직전 | `surface_id, kind, reason` | Stable |
 | `surface.focused` | 화면에 낸(제출에 성공한) 프레임에서 host 키 포커스가 surface로 들어옴 | `surface_id, prev_surface_id`(null일 수 있음) | Stable |
 | `surface.unfocused` | 화면에 낸 프레임에서 host 키 포커스가 plugin surface를 떠남 | `surface_id, next_surface_id`(null일 수 있음) | Stable |
-| `surface.resized` | 크기 변경(쓰로틀) | `surface_id, width_px, height_px` | Stable |
+| `surface.resized` *(미발행)* | 크기 변경(쓰로틀) | `surface_id, width_px, height_px` | Stable |
 | `surface.title_changed` | 표시 이름 변경 | `surface_id, title` | Stable |
 | `surface.file_step_requested` | 이미지·Markdown에서 이전 또는 다음 파일 이동 요청 | `surface_id, kind, forward` | Experimental |
 | `surface.webview_created` | 지연 생성 WebView를 처음 만들거나 다시 만들었을 때 소유 플러그인에만 전달 | `surface_id` | Experimental |
@@ -138,7 +140,7 @@ agent
 | `pane.created` | `pane_id, parent_pane_group?, workspace_id` |
 | `pane.closed` | `pane_id, reason` |
 | `pane.split` | `original_pane, new_pane, direction` |
-| `split.ratio_changed` (쓰로틀) | `group_id, level(pane/surface), ratio` |
+| `split.ratio_changed` (쓰로틀) *(미발행)* | `group_id, level(pane/surface), ratio` |
 
 ### Workspace / Window (scope=system)
 | 키 | payload |
@@ -159,8 +161,8 @@ agent
 ### Process (scope 표시)
 | 키 | scope | payload |
 |----|-------|---------|
-| `process.started` | surface | `surface_id, pid, command` |
-| `process.exited` | surface | `surface_id, exit_code?` |
+| `process.started` *(미발행)* | surface | `surface_id, pid, command` |
+| `process.exited` | surface | `surface_id, exit_code?`(지금은 `exit_code` 를 싣지 않는다) |
 
 ### Plugin / Extension / Tool (scope=system)
 | 키 | payload |
@@ -169,12 +171,13 @@ agent
 | `plugin.unloaded` | `plugin_id, reason` |
 | `plugin.error` | `plugin_id, error_kind, message` |
 | `plugin.enabled` / `plugin.disabled` | `plugin_id` |
+| `plugin.installed` / `plugin.removed` | `plugin_id, detail` — 설치는 `detail.version`, 제거는 `detail` 이 `null` |
 | `plugin.surface_kind_registered` | `plugin_id, kind, rendering` |
 | `plugin.settings_changed` | `changed, removed` — **owner unicast**(broadcast 아님), 받는 plugin 자신의 설정만. Experimental |
-| `extension.activated` | `extension_id, target_id` |
-| `extension.pending` | `extension_id, target_id, reason` |
-| `extension.conflict` | `extension_id, target_id, conflicting_id` |
-| `tool.invoked` | `tool_id, source(builtin/plugin)` |
+| `extension.activated` *(미발행)* | `extension_id, target_id` |
+| `extension.pending` *(미발행)* | `extension_id, target_id, reason` |
+| `extension.conflict` *(미발행)* | `extension_id, target_id, conflicting_id` |
+| `tool.invoked` *(미발행)* | `tool_id, source(builtin/plugin)` |
 
 `plugin.settings_changed` 는 설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>` 가 바뀌었을 때 그 plugin 에만 한 번 보낸다. `changed` 는 새로 생기거나 바뀐 키와 새 값, `removed` 는 지운 키다. 구독 선언 없이 오고, 실행 중이 아니거나 송신 큐가 차면 버린다. 종료가 시작된 뒤 확정된 변경은 보내지 않는다. payload 는 `tasty_plugin_protocol::events::payloads::PluginSettingsChanged`, 계약은 [plugin 개발 — 자기 설정 변경 이벤트](../dev-guide/plugin-development.md#자기-설정-변경-이벤트).
 
@@ -214,12 +217,12 @@ scope=global command 단축키는 조합키만, scope=surface 는 단일 키도 
 ### IME / Theme / Language / Notification / Hook / System
 | 키 | scope | 등급 | payload |
 |----|-------|------|---------|
-| `ime.composition_start` / `_end` | surface | Experimental | `surface_id` / `surface_id, committed_text` |
+| `ime.composition_start` / `_end` *(미발행)* | surface | Experimental | `surface_id` / `surface_id, committed_text` |
 | `theme.changed` | system | Stable | `theme_id` |
 | `language.changed` | system | Stable | `language_code` |
 | `notification.created` | system | Stable | `id, level, title, body, source` |
 | `notification.dismissed` | system | **Planned**(예약, 아직 발행하지 않음) | `id` |
-| `hook.fired` | surface/system | Experimental | `hook_id, event_kind, surface_id?, payload` |
+| `hook.fired` | surface/system | Experimental | `hook_id, event_kind, surface_id?, payload`(지금은 항상 `null`) |
 | `system.startup_complete` | system | Stable | `{}` |
 | `system.shutdown_initiated` | system | Stable | `reason` |
 | `debug.*` | system | Internal | (가변, debug 빌드만) |

@@ -18,8 +18,8 @@
 | `exit_code` | ✓ | 한 줄 | `code: i32` |
 | `compile_error` | ✗ | 여러 줄 | `tool(rustc/gcc/tsc), severity, code, message, path, line_number, column` |
 | `stack_trace` | ✗ | 여러 줄 | `language(python/rust/node/java), frames, exception?, message?, thread?` |
-| `test_result` | ✗ | 한 줄 | `framework(cargo/pytest/jest), status, counts, duration_seconds?` |
-| `progress` | ✗ | 한 줄 | `style(bar/size/percent), percent, current/total/unit` |
+| `test_result` | ✗ | 한 줄 | `framework(cargo/pytest/jest), status`, pytest·jest 는 `counts`, cargo 는 `passed, failed, ignored, measured, filtered`, cargo·pytest 는 `duration_seconds?` |
+| `progress` | ✗ | 한 줄 | `style(bar/size/percent), percent`, `size` 는 `current, current_unit, total, total_unit` |
 | `osc_link` | ✗ | 한 줄 | `url, text, params`(OSC 8) |
 | `osc_notification` | ✗ | 한 줄 | `osc(9/777), title?, message, action?` |
 

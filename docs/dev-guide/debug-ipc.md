@@ -14,10 +14,10 @@
 
 ## 라우팅
 
-JSON-RPC 라우터는 공통 요청 게이트(`src/adapters/ipc/handler/gate.rs`)의 권한·cap·rate 검사와 사용량 집계를 마친 요청만 `src/adapters/ipc/handler.rs::handle_checked_request`에 넘기고, 핸들러 탐색은 그 안의 `dispatch_routed` 가 한다:
+JSON-RPC 라우터는 공통 요청 게이트(`src/adapters/ipc/handler/gate.rs`)의 권한·cap·rate 검사와 사용량 집계를 마친 요청만 `src/adapters/ipc/handler.rs::handle_checked_request`에 넘기고, 핸들러 탐색은 그 안의 `route_checked_request` 가 한다:
 
-`dispatch_routed`는 `RequestScope`와 `IntentOutbox`로 요청별 결과를 모아 적용하고,
-공통 엔진 핸들러가 처리하지 않은 요청을 GUI의 `route_window_handler`, debug의
+`dispatch_engine`이 `RequestScope`와 `IntentOutbox`로 요청별 결과를 모으고, `route_checked_request`가 그 결과를 적용한다.
+공통 엔진 핸들러가 처리하지 않은 요청은 `dispatch_window`가 GUI의 `route_window_handler`, debug의
 `route_debug_handler` 순서로 전달한다. 두 분기는 각각 feature/debug 조건으로 제한한다.
 
 엔진 debug 진입점은 `src/adapters/ipc/handler.rs`의 `route_debug_handler`다.
@@ -32,7 +32,7 @@ JSON-RPC 라우터는 공통 요청 게이트(`src/adapters/ipc/handler/gate.rs`
 
 `debug.fullscreen.*` 도 같은 곳에서 처리되지만 이유는 또 다르다 — **창을 골라야 하기 때문**이다. `route_debug_handler` 는 `MainViewState`(=`MainView` 하나)만 받아 다른 창을 볼 수 없는데, 전체화면 무대는 창 단위 상태라([fullscreen-stage](../design/systems/fullscreen-stage.md)) `window_id` 로 대상을 지목하지 못하면 "창 2 개에 각각 무대를 띄운 뒤 한쪽만 닫는다" 같은 시나리오 자체가 구동 불가다. `self.view.views` 순회는 App 레벨에서만 가능하다. `window_id` 해석은 `ui.screenshot` 과 동형 — 지정하면 그 창, 미지정이고 창이 하나면 그 창, 여럿이면 `-32000` 에러다. 포커스된 창으로 조용히 폴백하지 않는다([focus](../design/policies/focus.md)).
 
-`debug.settings.open` 도 같은 `ipc_step_debug` 에서 처리되지만 이유는 또 다르다 — 설정 모달은 `AppEvent::OpenSettings`(event-loop proxy → `open_settings_modal`) 로만 열리는 **별도 winit 윈도우**라, `MainViewState` 핸들러가 아니라 `App` 의 `self.view.proxy` 가 필요하다(`window.create` 와 동일 패턴). 사용자 단축키/버튼 클릭과 같은 진입점을 그대로 호출하므로, 모달 생성 이후에는 일반 동작과 같은 경로를 따른다. `tab`·`subtab` 인자는 설정 창이 없을 때만 `App.pending_settings_tab`·`pending_settings_subtab`(debug 전용 필드)에 1회성으로 실려 `open_settings_modal` 이 소비한다. 설정 창이 이미 열려 있으면 예약하지 않고 그 창의 상태에 바로 적용하며, 다른 모달이 열려 있으면 거절해 소비되지 않을 예약을 남기지 않는다. 두 경로는 같은 적용 함수(상위 탭 다음 하위 탭)를 쓴다. 처리는 `src/app/ipc/debug_settings.rs` 에 있다.
+`debug.settings.open` 도 같은 `ipc_step_debug` 에서 처리되지만 이유는 또 다르다 — 설정 모달은 `AppEvent::OpenSettings`(event-loop proxy → `open_settings_modal`) 로만 열리는 **별도 winit 윈도우**라, `MainViewState` 핸들러가 아니라 `App` 의 `self.view.proxy` 가 필요하다(`window.create` 와 동일 패턴). 사용자 단축키/버튼 클릭과 같은 진입점을 그대로 호출하므로, 모달 생성 이후에는 일반 동작과 같은 경로를 따른다. `tab`·`subtab` 인자는 설정 창이 없을 때만 `AppState`의 `pending_settings_tab`·`pending_settings_subtab`(debug 전용 필드)에 1회성으로 실려 `open_settings_modal` 이 소비한다. 설정 창이 이미 열려 있으면 예약하지 않고 그 창의 상태에 바로 적용하며, 다른 모달이 열려 있으면 거절해 소비되지 않을 예약을 남기지 않는다. 두 경로는 같은 적용 함수(상위 탭 다음 하위 탭)를 쓴다. 처리는 `src/app/ipc/debug_settings.rs` 에 있다.
 
 ## 메서드 목록
 
@@ -58,11 +58,18 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 | `debug.pending_menu` | `{}` | 대기 중 컨텍스트 메뉴 read-only 덤프(`present`·`kind`·`surface_id?`). live pending 우선, 없으면 주입 포획본(`debug_captured_menu`). 응답(`debug.native_menu.answer`)으로 끝난 메뉴는 남지 않아 `present:false`다. 우클릭 라우팅 회귀 관찰용 |
 | `debug.native_menu.answer` | `menu`(필수) + `item` · `label` · `dismiss: true` 중 하나 | 포커스된 창이 **다음에 여는 `menu` 종류의** native 메뉴 하나를 OS 팝업 없이 지정 항목을 고른 것으로 끝낸다(`menu`는 `debug.pending_menu`의 `kind`와 같은 이름, `item`은 항목 id, `label`은 표시 문구, `dismiss`는 고르지 않고 닫기). 다른 종류의 메뉴에는 쓰지 않는다. 응답은 그 종류의 메뉴가 열릴 때까지 남아 있고 새 응답이 덮어쓴다. 결과는 `armed: true`와, 덮어쓴 응답이 있었으면 그 종류(`replaced`, 없으면 `null`)다. 아래 [native 메뉴 항목 선택 재현](#native-메뉴-항목-선택-재현-debugnative_menuanswer) |
 | `debug.pending_move` | `{}` | 포커스된 창의 이동 대기 슬롯 read-only 덤프(`present`·`kind` = `surface`/`tab`/`pane`·`id`) |
-| `debug.window.list` | `{}` | 메인 창과 보조 창(설정·Preset·Plugins·종료 확인)을 모두 나열한다. release `window.list` 는 메인 창만 다룬다([스크린샷 방법](../ai-verification/screenshot-methods.md)). 응답 `windows[]` 는 `window_id`·`kind`(`main`·`settings`·`preset`·`plugins`·`quit`)·`title`(winit 이 제목을 돌려주는 플랫폼에서만, X11·Wayland 는 `null`)·`inner_size`(물리 px `width`·`height`)·`inner_position`(창 내용 영역의 화면 좌표, 물리 px `x`·`y`. 플랫폼이 알려 주지 않으면 `null` — Wayland)·`scale_factor`·`focused`·`modal` 이며 `window_id` 오름차순이다. `inner_position` 은 native WebView 처럼 주입 경로가 닿지 않는 곳을 OS 수준 입력으로 누를 때 화면 좌표를 계산하는 데 쓴다. 보조 창의 id 는 `window_id` 를 받는 debug 메서드(`debug.inject_egui_*`·`debug.toast`)와 `ui.screenshot` 에 넘기는 값이다. 조회만 한다. CLI 는 `tasty debug windows`. gui 빌드 전용 |
+| `debug.window.list` | `{}` | 작업 공간 창(메인·디스플레이)과 보조 창(설정·Preset·Plugins·종료 확인)을 모두 나열한다. release `window.list` 는 작업 공간 창만 다룬다([스크린샷 방법](../ai-verification/screenshot-methods.md)). 응답 `windows[]` 는 `window_id`·`kind`(`main`·`display`·`settings`·`preset`·`plugins`·`quit`, 그 밖은 `unknown`)·`title`(winit 이 제목을 돌려주는 플랫폼에서만, X11·Wayland 는 `null`)·`inner_size`(물리 px `width`·`height`)·`inner_position`(창 내용 영역의 화면 좌표, 물리 px `x`·`y`. 플랫폼이 알려 주지 않으면 `null` — Wayland)·`scale_factor`·`focused`·`modal` 이며 `window_id` 오름차순이다. `inner_position` 은 native WebView 처럼 주입 경로가 닿지 않는 곳을 OS 수준 입력으로 누를 때 화면 좌표를 계산하는 데 쓴다. 보조 창의 id 는 `window_id` 를 받는 debug 메서드(`debug.inject_egui_*`·`debug.toast`)와 `ui.screenshot` 에 넘기는 값이다. 조회만 한다. CLI 는 `tasty debug windows`. gui 빌드 전용 |
+| `debug.display.open` | `display_id?` | 디스플레이 윈도우를 연다. `display_id`를 생략하면 새로 만들고, 주면 보관 중인 그 디스플레이를 연다. 양의 정수가 아니면 `-32602` |
+| `debug.display.close` | `id` | 창 ID로 작업 공간 창을 닫는다. `window.close`와 같은 처리(`ipc_handle_window_close`)라 남는 작업 공간 창이 없으면 `-32000` |
+| `debug.display.kept` | `{}` | 보관 목록의 디스플레이를 `display_id`·`state`(`open`·`opening`·`parked`·`preserving`·`deleting`·`kept`)·`summary` 배열로 돌려준다 |
+| `debug.display.delete` | `display_id` | 보관한 디스플레이를 지운다 |
+| `debug.display.attach` · `debug.display.detach` | `display`, `main`(attach만) | 디스플레이 윈도우를 메인 창에 연결하거나 연결을 푼다. 값은 창 ID다. 없는 창·역할이 다른 창이거나 이미 다른 메인 창에 연결돼 있으면 `-32602` |
+| `debug.display.relations` | `{}` | 연결 목록을 `main`·`display` 창 ID 쌍의 배열로 돌려준다 |
+| `debug.display.pin` · `debug.display.unpin` | `display`(창 ID), `tab`, `stage`(pin만: `workspace`·`pane`·`tab`·`surface`) | 연결된 디스플레이의 탭을 메인 창의 현재 선택(그 단계)에 묶거나 푼다. 연결되지 않은 디스플레이, 그 디스플레이에 없는 탭, 모르는 `stage`는 `-32602` |
 | `debug.focused_surface` | `{}` | 현재 포커스된 surface id read-only 덤프(`surface_id`, 없으면 null). `surface.list` 가 노출 않는 view-layer 포커스를 관찰 — click-to-activate 라우팅 회귀 net 용 |
 | `debug.surface_rect` | `surface_id` | 활성 탭에 있는 surface 의 화면 사각형 read-only 덤프(`rect` = 물리 px `x`·`y`·`width`·`height`, 화면에 없으면 null, `scale_factor`, 띠 kind면 포커스 띠 행 아래 경계 `edge_bottom`(물리 px, 아니면 null), 주소 띠·배너 높이 `content_top`(물리 px)). 터미널이 아닌 surface 도 같은 leaf rect 다. native WebView 창이 surface 를 채우는지 재는 기준값 |
 | `debug.switch_workspace` | `index` (0-based) | 활성 워크스페이스 전환 — 사용자 포커스 조작 재현. **`index` 는 포커스된 창 안의 순번이라 포커스 독립성을 만족하지 않는다** — 사용자가 보고 있는 창에서 전환하는 것이 이 메서드의 뜻이므로 그것이 정답이다(`surface.ime_*` 와 같은 부류) |
-| `debug.close_workspace` | `index` (0-based) | 워크스페이스 컨텍스트 메뉴 "Close workspace" 재현 — 워크스페이스 안 **모든** surface + closed_item 스냅샷까지 한 번에 닫는다. release `surface.close` 는 cascade 특성상 마지막 한 surface 만 정리하므로 "탭 많은 워크스페이스 통째 close" 비용([close-sequence](../architecture/close-sequence.md) `path="gui"`)은 이 메서드로만 재현된다. 마지막 workspace 는 거절(0개가 되면 다음 redraw 가 패닉). **`index` 는 포커스된 창 안의 순번이라 포커스 독립성을 만족하지 않는다.** 셋 중 유일하게 상태를 **파괴**하므로, 창 둘에 각각 워크스페이스를 두고 한쪽만 닫는 시나리오가 필요해지면 `debug.fullscreen.*` 처럼 App 레벨로 올려 `window_id` 를 받아야 한다 — 지금은 그 시나리오가 없어 `route_debug_handler`(창 하나만 본다)에 남아 있다 |
+| `debug.close_workspace` | `index` (0-based) | 워크스페이스 컨텍스트 메뉴 "Close workspace" 재현 — 워크스페이스 안 **모든** surface + closed_item 스냅샷까지 한 번에 닫는다. release `workspace.close` 는 에이전트 출처라 복원 기록을 남기지 않으므로, 사용자 출처로 워크스페이스를 통째로 닫는 경로([닫기와 실행 자원 회수](../architecture/close-sequence.md))는 이 메서드로 재현한다. 마지막 workspace 는 거절(실제 메뉴와 달리 창 종료는 재현하지 않는다). **`index` 는 포커스된 창 안의 순번이라 포커스 독립성을 만족하지 않는다.** 셋 중 유일하게 상태를 **파괴**하므로, 창 둘에 각각 워크스페이스를 두고 한쪽만 닫는 시나리오가 필요해지면 `debug.fullscreen.*` 처럼 App 레벨로 올려 `window_id` 를 받아야 한다 — 지금은 그 시나리오가 없어 `route_debug_handler`(창 하나만 본다)에 남아 있다 |
 | `debug.switch_tab` | `index` (0-based) | 포커스 pane 의 활성 탭 전환 — 사용자 탭 클릭 재현 (egui-mesh 탭 가시성 시나리오 검증 등). **대상이 포커스된 창의 포커스된 pane 이라 포커스 독립성을 만족하지 않는다** — 재현하려는 클릭 자체가 그 pane 에서 일어나므로 그것이 정답이다. 응답은 세 갈래다 — 옮겼으면 `switched:true`, **이미 그 탭을 보고 있었으면 성공에 `switched:false`**(정상이고 바뀔 것이 없었을 뿐이다), 그런 탭이 없으면 실패에 실제 탭 수를 실어 보낸다. 앞의 둘을 하나로 누르면 범위 안 인덱스가 "out of range" 로 나가고, 그 문구를 믿은 호출자가 대상을 의심하는 대신 없는 탭을 찾는다 |
 | `debug.surface.set_display_mode` | `surface_id`, `mode`(`normal`·`minimized`) | surface 공통 표시 모드를 바꾼다 — 사용자 명령(메뉴·단축키·CLI) 재현이고 공개 진입은 아직 없다. 상태는 저장하지 않아 재시작하면 일반이다. 최소화가 끊는 것은 [Surface 상태 모델](../concepts/state-model/surface.md#공통-표시-모드)에 있다. 응답 `{surface_id, mode, previous}` 의 `previous` 는 요청을 받은 시점 값이고 새 값은 의도 큐를 처리한 뒤 적용된다. 없는 surface 와 모르는 `mode` 는 `-32602` |
 | `debug.tool.list` | `{}` | 도구 메뉴 항목 전체를 표시 순서대로 |
@@ -77,7 +84,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 | `debug.modifier_hint.state` | `{}` | 오버레이 렌더 상태를 draw 경로와 동일 로직으로 재평가해 덤프: `held{ctrl,alt,option,shift}\|null` · `hold_elapsed_ms` · `dismissed` · `reveal_delay_ms`(기본값: Shift 단독 1200ms, 그 외 500ms) · `visible` · `alpha` · `header_combo`(전체 조합 키캡) · `sections[{combo,rows,roles,empty}]`(눌린 조합으로 좁혀진 섹션 — `combo`=섹션 헤더의 조합 전체 키캡, `rows`=각 행의 **leaf 키캡만**(`Ctrl+K` 가 아니라 `K` — modifier 는 섹션 헤더가 담당), `roles`=역할 설명 키, `empty`=바인딩·역할 모두 없는 조합(draw 가 "바인딩 없음" 플레이스홀더로 렌더, docs/design/policies/key-mapping.md)). 스크린샷 없이 좁힘·즉시갱신·지연·빈-플레이스홀더 자동 단정용 |
 | `debug.settings.open` | `tab?`, `subtab?` | 설정 모달 강제 open (사용자 클릭/단축키 우회, 시각 검증용). `tab` = L1 `general`/`terminal`/`appearance`/`keybindings`/`file_handler`/`misc`/`plugins` (생략 시 `general`). `subtab` = 선택한 L1 의 L2 섹션 키(아래 표), 생략·미지정 키면 해당 L1 의 기본 L2 유지. `AppEvent::OpenSettings` 발행 → 별도 모달 윈도우 생성. 응답 `{scheduled:true, tab, subtab}`. **설정 창이 이미 열려 있으면** 새로 열지 않고 그 창의 탭·하위 탭을 바꾼다 — 응답 `{scheduled:false, window_id, tab, subtab, tab_applied, subtab_applied}`(지정하지 않은 쪽 `null`, 알 수 없는 키 `false` 이고 그 단계는 현재 선택 유지). `subtab` 만 주면 지금 보고 있는 L1 안에서 바꾼다. 다른 모달(Plugins·종료 확인)이 열려 있으면 `-32000` 으로 거절한다 |
 | `debug.settings.close` | `{}` | 설정 모달만 닫는다. 바닥글 Save 를 누르지 않은 상태로 닫으므로 편집은 저장하지 않는다(Cancel 과 같다). 응답 `closed` — 닫았으면 `true` 와 `window_id`, 설정 창이 없으면 `false`, 다른 모달이 열려 있으면 그 모달은 두고 `false` 와 `active_modal_kind`. CLI `tasty debug settings close`. gui 빌드 전용 |
-| `debug.modal.close_request` | `{}` | 활성 모달에 **창 닫기 요청**을 흘린다 — 사용자가 창 닫기 버튼을 누른 것의 재현. 응답 `closed` 는 실제로 닫은 모달이 있었는지(없었으면 `false`). release `window.close` 가 main view 만 대상으로 두고 모달을 명시적으로 뺀 것과 같은 범위를 따른다. **WM 없는 Xvfb 에서는 이 경로가 유일하다** — 창은 `WM_DELETE_WINDOW` 를 광고하지만 `xdotool windowclose` 는 그것을 안 쓰고 `XDestroyWindow` 를 불러 winit 이 `GetGeometry` 에서 패닉하고, `wmctrl -i -c` 가 보내는 `_NET_CLOSE_WINDOW` 는 WM 이 없으면 아무도 처리하지 않는다(rc 0, 무효과) |
+| `debug.modal.close_request` | `{}` | 활성 모달에 **창 닫기 요청**을 흘린다 — 사용자가 창 닫기 버튼을 누른 것의 재현. 응답 `closed` 는 실제로 닫은 모달이 있었는지(없었으면 `false`). 작업 공간 창(메인·디스플레이)은 닫지 않는다. 그 창은 release `window.close` 가 닫고, `window.close` 는 모달을 닫지 않는다. **WM 없는 Xvfb 에서는 이 경로가 유일하다** — 창은 `WM_DELETE_WINDOW` 를 광고하지만 `xdotool windowclose` 는 그것을 안 쓰고 `XDestroyWindow` 를 불러 winit 이 `GetGeometry` 에서 패닉하고, `wmctrl -i -c` 가 보내는 `_NET_CLOSE_WINDOW` 는 WM 이 없으면 아무도 처리하지 않는다(rc 0, 무효과) |
 | `debug.settings.apply` | `settings` (object) | 부분(또는 전체) 설정 patch 를 **라이브 settings 직렬화 복사본** 위에 재귀 deep-merge 한 뒤 완성된 전체 `Settings` 로 교체하는 `ChangeSettings` 를 dispatch 하고 적용·저장이 끝난 뒤 응답한다 — 설정 모달 저장과 **동일 적용 경로**라 collapse·theme·`config.toml` save 까지 cascade 가 처리한다(모달/proxy 불요). 라이브를 pre-mutate 하지 않으므로 cascade 의 prev≠new 비교가 살아 collapse 분기가 정상 발화. `appearance.theme` 이 바뀌면 dispatch 전에 설정 모달·상태바 토글과 같은 `tasty_themes::apply_theme` 으로 그 테마의 색 세트와 밝기를 적용하고 색 override 를 비운다 — id 만 바꾸면 이전 색 세트로 Theme 가 설치돼 화면이 그대로다. 그래서 한 patch 에서 `theme` 과 `theme_overrides`·`theme_is_light` 를 함께 바꾸면 theme 적용이 뒤의 두 값을 덮는다 — theme 을 먼저 apply 하고 override·밝기는 다음 apply 로 나눠 보낸다. **알 수 없는 키는 조용히 무시(no-op)** — `Settings` 가 `deny_unknown_fields` 가 아니라 `#[serde(default)]` 이므로 오타 키는 변화 없이 통과한다(검증자 혼동 주의). 타입 불일치/비-object 는 `-32602` 로 거부되고 라이브는 불변. gui 게이트 없이 headless 에서도 동작 |
 | `debug.remote_download.start` | `workspace_id`(mirror 의 로컬 workspace id), `path`(원격 호스트 경로) | 원격 파일 하나의 "다운로드 후 실행" 을 대화상자 없이 시작한다. 창의 대화상자·확인·진행 팝업을 거치지 않으므로 확인 대기는 이 IPC 의 `confirm` 으로 답한다. 응답 `download_id`, 시작 단계 실패면 `refused`(`Unsupported`·`Disconnected`). mirror 가 아닌 workspace 는 `-32602`. 진행·결과는 로그(`remote file download …`)로 보고, 다 받으면 로컬 핸들러로 연다. CLI 는 `tasty debug remote-download start --workspace <id> --path <원격 경로>`. gui 빌드 전용 |
 | `debug.remote_download.confirm` | `download_id` | 1 MiB 를 넘어 확인을 기다리는 다운로드를 이어 받는다. 확인 대기가 아니면 아무것도 하지 않는다. CLI 는 `tasty debug remote-download confirm --id <id>` |
@@ -136,7 +143,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 | `general` | `general` · `notifications` · `accessibility` · `overlay` · `remote_transfer` · `remote_attach` · `display`(macOS 전용 UI — 키 자체는 크로스플랫폼으로 강제 선택 가능) · `macos_permissions` |
 | `terminal` | `general` · `input` · `mouse_capture` · `tui` · `performance` · `frame_rate` / `frame-rate` |
 | `appearance` | `theme` · `colors` · `general` · `display` · `bars` · `toolbars` · `tasty` · `terminal` · `explorer` |
-| `keybindings` | `general` · `workspace` · `pane` · `tab` · `surface` · `clipboard` · `zoom` · `explorer` · `scripts` · `preset` · `plugins` · `import_export` |
+| `keybindings` | `general` · `workspace` · `pane` · `tab` · `surface` · `clipboard` · `zoom` · `explorer` · `sub_events` · `scripts` · `preset` · `alt_key`(macOS 빌드에만 있다) · `plugins` · `import_export` |
 | `file_handler` | `extension_mapping` · `detectors` · `handlers` · `hook_handlers` |
 | `misc` | `scripts` · `task_pipeline` / `task-pipeline` · `anomaly_detection` / `anomaly-detection` · `child_graph` / `child-graph` · `budget` / `resource_budget` / `resource-budget` |
 | `plugins` | — (L2 가 plugin contribute page 라 정적 키 없음; 무시) |
@@ -146,7 +153,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 > 다른 표를 넣는 형식까지 검사하려면 별도 파서가 필요하다. 검사 도입 기준은
 > [duplicated-sets](duplicated-sets.md)를 따른다.
 
-† **런타임 추가 게이트** — `debug.inject_mouse` · `debug.inject_key` · `surface.raw_key` · `surface.switch_input_source` 는 `--enable-input-simulation` 으로 띄운 인스턴스에서만 동작한다(`engine.input_simulation_enabled`). 안 켜져 있으면 `-32001` 로 거부. 앞의 둘은 대상 surface 의 PTY 에, 뒤의 둘은 **tasty 프로세스 밖 OS 전역 입력 상태**에 작용해 cfg 격리만으로는 부족하다고 봤다. 반면 **게이트 없이 cfg 격리만 받는 입력 재현이 여섯 있다** — `surface.ime_*` 와 `debug.inject_window_mouse` · `debug.inject_egui_mouse` · `debug.inject_egui_key` · `debug.inject_egui_text` · `debug.inject_egui_clipboard`. 여섯 다 tasty 프로세스 **안**의 창 상태(IME 조합 / winit·egui 입력 큐)만 바꾸는 in-process 시뮬레이션이라, 인스턴스를 debug 로 띄운 사람 밖으로 효과가 나가지 않는다. 위 넷과 갈리는 기준이 PTY·OS 전역이냐 in-process 냐이므로 이쪽은 cfg 격리로 충분하다. 근거는 [호스트 호출 계약](plugin-permissions.md). `surface.raw_key`는 tasty 프로세스가 `CGEventPost`를 부르므로 그 인스턴스(그리고 그 인스턴스를 띄운 터미널 앱)의 손쉬운 사용 권한으로 판정된다. 권한을 따로 받은 앱에서 키를 보내려면 [macOS 키 입력 도우미](build.md#macos-키-입력-도우미)를 쓴다.
+† **런타임 추가 게이트** — `debug.inject_mouse` · `debug.inject_key` · `surface.raw_key` · `surface.switch_input_source` 는 `--enable-input-simulation` 으로 띄운 인스턴스에서만 동작한다(`EngineRuntime::input_simulation_enabled`). 안 켜져 있으면 `-32001` 로 거부. 앞의 둘은 대상 surface 의 PTY 에, 뒤의 둘은 **tasty 프로세스 밖 OS 전역 입력 상태**에 작용해 cfg 격리만으로는 부족하다고 봤다. 반면 **게이트 없이 cfg 격리만 받는 입력 재현이 여섯 있다** — `surface.ime_*` 와 `debug.inject_window_mouse` · `debug.inject_egui_mouse` · `debug.inject_egui_key` · `debug.inject_egui_text` · `debug.inject_egui_clipboard`. 여섯 다 tasty 프로세스 **안**의 창 상태(IME 조합 / winit·egui 입력 큐)만 바꾸는 in-process 시뮬레이션이라, 인스턴스를 debug 로 띄운 사람 밖으로 효과가 나가지 않는다. 위 넷과 갈리는 기준이 PTY·OS 전역이냐 in-process 냐이므로 이쪽은 cfg 격리로 충분하다. 근거는 [호스트 호출 계약](plugin-permissions.md). `surface.raw_key`는 tasty 프로세스가 `CGEventPost`를 부르므로 그 인스턴스(그리고 그 인스턴스를 띄운 터미널 앱)의 손쉬운 사용 권한으로 판정된다. 권한을 따로 받은 앱에서 키를 보내려면 [macOS 키 입력 도우미](build.md#macos-키-입력-도우미)를 쓴다.
 
 ‡ **다른 플랫폼의 답은 `-32601` 이 아니다.** 위 둘은 등재(`DEBUG_METHODS`)와 CLI 서브커맨드에 플랫폼 조건이 없다 — 이 저장소에서 그 두 층은 플랫폼 균일하고(실측 2026-09-05: `crates/tasty-cli/src/` 와 `crates/tasty-ipc/src/method_meta.rs` 에 `target_os` 게이트 0 건) 차이는 dispatch 층에만 둔다. 그래서 macOS gui 가 아닌 조합에서는 상보 arm 이 **`-32015` 와 사유**로 답한다("이 플랫폼엔 `CGEventPost`/`TISSelectInputSource` 대응물이 없다"). `-32601`("그런 메서드 없음")로 답하면 이름이 틀렸다는 뜻이 되어 호출자가 오타를 의심하게 되는데, 이름은 맞고 표에도 있다 — 고칠 방향이 달라진다. 짝이 빠지지 않게 `crates/tasty-doc-guards/src/source_guards/platform_gated_dispatch_complement.rs` 가 강제한다. 근거는 [CLI / IPC API 규약 — 명명 + 안정성](api-conventions.md).
 
@@ -180,7 +187,7 @@ tasty debug inject window-mouse --surface <SID> --fx 0.5 --fy 0.5 --event-type r
 
 tasty 가 OS 기본 핸들러에 무언가를 넘기는 자리 — 링크·`System` 파일 핸들러(`directory-system` 등)·plugin 의 `webview.open_external`(markdown 외부 링크)이 부르는 `terminal_link::open_uri`, explorer "OS 기본 앱으로 열기" 의 `platform::reveal::open_path`, macOS 전체 디스크 접근 설정 패널 — 는 격리 `TASTY_HOME` 과 전용 디스플레이로 격리되지 않는다. 브라우저는 이미 떠 있는 자기 인스턴스에 URL 을 넘기는 원격 제어 채널(DBus · 소켓 · LaunchServices)을 가져서, 검증 인스턴스가 연 것이 **사용자 브라우저의 탭**으로 나타난다.
 
-`TASTY_DEBUG_OS_OPEN_LOG=<파일>` 로 띄우면 그 자리들이 프로세스를 띄우지 않고 `<via>\t<대상>` 한 줄을 그 파일에 붙인다(`via` ∈ `open_uri` · `open_path` · `open_settings`). 무엇이 열리려 했는지는 그 줄로 판정한다. 변수가 **있기만 하면** 억제한다 — 값이 비었거나 파일에 못 쓰면 경고 로그만 남기고 여전히 열지 않는다. 호출부는 성공으로 돌아가므로 뒤따르는 동작(recent 기록 등)은 실제로 연 것과 같다. e2e 하네스 셋(`tests/common` · `tests/gui_common` · `tests/webhook_common`)이 격리 홈 아래 `os-open.log` 로 이것을 켠다.
+`TASTY_DEBUG_OS_OPEN_LOG=<파일>` 로 띄우면 그 자리들이 프로세스를 띄우지 않고 `<via>\t<대상>` 한 줄을 그 파일에 붙인다(`via` ∈ `open_uri` · `open_path` · `reveal_path` · `open_settings`). 무엇이 열리려 했는지는 그 줄로 판정한다. 변수가 **있기만 하면** 억제한다 — 값이 비었거나 파일에 못 쓰면 경고 로그만 남기고 여전히 열지 않는다. 호출부는 성공으로 돌아가므로 뒤따르는 동작(recent 기록 등)은 실제로 연 것과 같다. e2e 하네스 셋(`tests/common` · `tests/gui_common` · `tests/webhook_common`)이 격리 홈 아래 `os-open.log` 로 이것을 켠다.
 
 덮지 **않는** 것: tasty 가 띄운 **다른 프로세스**가 스스로 여는 것 — PTY 안의 셸이 부른 `xdg-open`, plugin 프로세스가 스스로 부르는 OS 열기(번들 plugin 에는 없다 — markdown 외부 링크는 host 를 거친다, [플러그인 제작 가이드](plugin-development.md)). 그쪽은 [self-verification](self-verification.md) 의 가짜 브라우저 절차로 막는다. e2e 하네스는 같은 파일에 기록하는 가짜 `BROWSER` 를 준다(Linux·BSD 한정, [e2e-tests](e2e-tests.md) §3). 구현은 `crates/tasty-platform/src/debug_os_open.rs`(모듈 선언에 `#[cfg(debug_assertions)]`), 근거는 [유닛 테스트 격리 — 사용자 환경을 읽지 않는다](unit-test-isolation.md). debug 격리, release 미노출.
 
@@ -385,16 +392,17 @@ debug 메서드의 메타(`local_only()`)는 `crates/tasty-ipc/src/method_meta.r
 
 기준 한 줄: *"이 코드를 통째로 지우고 컴파일 에러 몇 줄만 정리하면 디버그 기능이 깨끗이 사라지는가?"* 이를 만족해야 격리된 것으로 본다.
 
-- **debug 핸들러는 별도 파일에 모은다** — `src/adapters/ipc/handler/` 의 `debug.rs`(inject/host-popup/modifier-hint/banner 등 gui 상태) · `debug_plugin.rs`(event_bus/extension) · `tool.rs` · `popup.rs` · `input_source.rs`(macOS raw_key/switch_input_source) · `ime.rs`(surface.ime_*) 가 각각 `#[cfg(...)]` 로 모듈 선언된다. **파일 이름에 `debug` 가 들어갈 필요는 없다** — 기준은 "그 파일이 debug 핸들러만 담고 모듈 선언에 cfg 가 붙어 있는가" 다. 일반 핸들러 파일(`pane.rs`, `surface.rs` 등) 중간에 `#[cfg(debug_assertions)] fn debug_xxx()` 를 끼우지 않는다.
+- **debug 핸들러는 별도 파일에 모은다** — `src/adapters/ipc/handler/` 의 `debug.rs`(inject/host-popup/modifier-hint/banner 등 gui 상태) · `debug_plugin.rs`(event_bus/extension) · `debug_empty_reason.rs`(빈 자리 사유) · `debug_html_script.rs`(`debug.webview.history`) · `debug_webview_overlay.rs`(`debug.webview.overlay`) · `tool.rs` · `popup.rs` · `input_source.rs`(macOS raw_key/switch_input_source) · `ime.rs`(surface.ime_*) 가 각각 `#[cfg(...)]` 로 모듈 선언된다. **파일 이름에 `debug` 가 들어갈 필요는 없다** — 기준은 "그 파일이 debug 핸들러만 담고 모듈 선언에 cfg 가 붙어 있는가" 다. 일반 핸들러 파일(`pane.rs`, `surface.rs` 등) 중간에 `#[cfg(debug_assertions)] fn debug_xxx()` 를 끼우지 않는다.
   - **GUI 없이 실행하는 debug 핸들러**는 `#[cfg(debug_assertions)]`만 붙인 형제 모듈에 둔다.
     `debug.rs`는 `#[cfg(all(debug_assertions, feature = "gui"))]`로 제한하며,
     `state.popups` / `state.banners` / `state.modifier_hint` 등 GUI 전용 필드를 사용한다.
-    현재 GUI 없이 실행하는 핸들러는 다음 세 모듈에 있다.
+    `route_debug_handler`가 GUI 없이 실행하는 핸들러는 다음 네 모듈에 있다.
 
     | 모듈 | 핸들러 |
     |---|---|
     | `debug_state.rs` | `ui.state`의 `handle_ui_state`, `debug.settings.apply`의 `handle_debug_settings_apply` |
     | `debug_nav.rs` | 워크스페이스·탭 전환 3종 |
+    | `debug_display_mode.rs` | `debug.surface.set_display_mode`의 `handle_set_display_mode` |
     | `debug_terminal.rs` | 터미널 그리드 4종: `cell_info` / `screen_attrs` / `feed_bytes` / `glyph_color` |
 
     GUI 제한 여부는 핸들러가 실제로 사용하는 타입과 상태로 판단한다. 사용자 조작을
