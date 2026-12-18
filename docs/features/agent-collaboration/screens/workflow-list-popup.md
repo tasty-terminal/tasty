@@ -30,10 +30,10 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 | 영역 | 요소 |
 |------|------|
 | 타이틀바 | gitTree 아이콘 · "Workflows" · 닫기. 드래그 핸들 |
-| 검색·필터 줄 | 검색 입력(이름 / workspace 이름) · 상태 **다중선택** 드롭다운(rollup 6 종) |
+| 검색·필터 줄 | 검색 입력(이름 / workspace 이름) · 상태 **다중선택** 드롭다운(rollup 7 종) |
 | 토글 줄 | "이 워크스페이스만" 체크박스 |
-| 목록 | workflow 행(스크롤). 비면 빈 상태 2 종 |
-| 푸터 | `보이는 수 of 전체 수 workflows`(mono) · 닫기 버튼 |
+| 목록 | workflow 행(스크롤). 비면 빈 상태 3 종 |
+| 푸터 | `보이는 수 of 전체 수 workflows`(caption) · 닫기 버튼 |
 | 디테일 | back bar(← + workflow 이름 + actions 슬롯에 줌 클러스터 · 러너 배지) + [그래프 화면 한 벌](../../../surfaces/workflow-graph/screens/graph.md)의 캔버스·시트 |
 
 ### 목록 행
@@ -41,15 +41,18 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 `ListCtrl` 행 하나 = gitTree 아이콘 + workflow 이름 + `workspace · 마지막 갱신` 설명 +
 trailing 클러스터. trailing 은 왼쪽부터 네 조각이다:
 
-- **출처 태그** — `kind == "connected"` 일 때만. 저장된 실행이나 사용자가 `metadata.workflow` 로
-  선언한 그룹이 아니라 의존 연결성에서 도출됐다는 표시다(묶는 규칙은 [부모 기획](../index.md)).
+- **출처 태그** — 모든 행에 묶음의 종류를 적는다. `run` 은 저장된 실행, `keyed` 는 사용자가
+  `metadata.workflow` 로 선언한 그룹, `connected` 는 의존 연결성에서 도출한 그룹이다(묶는 규칙은
+  [부모 기획](../index.md)).
 - **입력 대기 수** — agent 세션이 사람의 입력을 기다리는 task(`state_counts.awaiting_input`)가
-  있을 때만 rollup 앞에 고정폭 caption 으로 `! {n} needs input`(`workflow_list.awaiting`)을
+  있을 때만 rollup 앞에 caption 크기로 `! {n} need input`(`workflow_list.awaiting`, 1개면 `needs`)을
   `workflow-phase-awaiting-label` 색으로 붙인다. rollup 은 그대로 실행 중이다.
 - **rollup 상태** — 노드와 같은 글리프·상태 이름을 쓴다. workflow의 대표 상태는 아래의
   7종이다. 작은 글자의 대비를 4.5:1로 유지하도록 라벨 색은 상태 accent 대신
   `-label` 색상에서 읽는다.
-- **`완료/전체`** — 고정폭 숫자로 정확한 수를 보여준다. 진행 막대는 쓰지 않는다.
+- **`완료/전체`** — 정확한 수를 보여준다. 진행 막대는 쓰지 않는다. 저장된 실행은 task 대신 job 을 세어
+  `{done}/{total} jobs` 로 적고 뒤에 시작하지 않은 job 이 있으면 그 수, 이어서 실행의 상태 값(`open`·`closed`)을 붙인다.
+  아래 규칙은 task 를 세는 행에 적용한다.
   완료 수에는 성공뿐 아니라 실패·취소·건너뜀처럼 더 이상 진행되지 않는 task도 포함한다.
   건너뛴 task 가 있으면 같은 글자 뒤에 ` · {n} skipped ({k} not selected)` 를 붙인다. 괄호는
   경로가 선택되지 않아 건너뛴 task(`state_counts.not_selected`)가 있을 때만 붙고, 누를 수 없다.
@@ -133,7 +136,7 @@ popup 은 workspace 범위를 덮으므로 포커스를 쥔 동안 덮인 범위
 디테일은 surface와 같은 `draw_workflow_graph`를 사용하고, 대상 `workflow_id`와 `direction`은
 popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽 288px를 덮고 본문 폭 480px 미만에서는 캔버스 전체를 덮는다. `Esc`를 누르면 노드 상세가 먼저 닫힌다. 그래프에서 다시 누르면 목록으로 돌아간다.
 
-`WorkflowChrome::BackBar`에서는 그래프 헤더와 캔버스의 줌 버튼을 숨기고 back bar에 줌 버튼과
+`WorkflowChrome::Popup`에서는 그래프 헤더와 캔버스의 줌 버튼을 숨기고 back bar에 줌 버튼과
 러너 배지를 배치한다. back bar는 본문보다 먼저 그리므로 조작 결과를 같은 프레임에
 본문에 전달한다. 대상 workflow는 목록에서 이미 골랐으므로 디테일에는 workflow 선택기가 없다.
 
@@ -144,7 +147,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 | workflow 가 하나도 없음 | gitTree 글리프 + "No workflows yet" + 의존 관계로 묶인 task 가 여기 나타난다는 안내. 워크스페이스 id 가 든 명령은 넣지 않는다 |
 | 검색어에 맞는 workflow 가 없음 | search 글리프 + "No workflows match “{검색어}”" + 필터를 지우거나 범위를 모든 워크스페이스로 넓히라는 안내 |
 | 검색어 없이 상태 필터·"이 워크스페이스만" 범위로 전부 걸러냄 | filter(funnel) 글리프 + "No workflows match the current filters"(`workflow.popup.no_match_filtered`) + 검색 무매치와 같은 안내(`workflow.popup.no_match_hint`). 공백뿐인 검색어도 검색어 없음으로 본다 |
-| 목록 폴링 실패 | 마지막으로 성공한 목록을 그대로 둔다(그래프 폴링과 같은 계약) |
+| 목록 폴링 실패 | 마지막으로 성공한 목록을 그대로 둔다. workspace가 사라졌거나 소유 세대가 바뀌었으면 목록을 비우고 이유를 적는다(그래프 폴링과 같은 계약) |
 | 다른 workspace 활성 | popup 자체가 그려지지 않는다. 복귀 시 상태 그대로 다시 뜬다 |
 | 디테일 안의 상태들 | [그래프 surface 문서](../../../surfaces/workflow-graph/screens/graph.md#상태별-시각) 와 동일 |
 
@@ -152,9 +155,8 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 
 ## 갱신과 비용
 
-목록과 그래프 모두 **0.5 초** 주기로 다시 읽는다(runner tick 과 같은 주기). 열려 있는 동안만
-`request_repaint_after` 를 걸고, 스코프 밖 workspace 에서는 draw 자체가 돌지 않으므로 예약도
-남지 않는다. 그래프 쪽 폴링 게이트는 surface 와 **같은 함수**(`GraphSource::poll_if_stale` 의 workflow 구현 `WorkflowGraphSource`)를
+목록과 그래프 모두 **0.5 초** 주기로 다시 읽는다(runner tick 과 같은 주기). 다음 조회는 타이머 허브의
+`Tick::WorkflowListPopup` 으로 예약한다([타이머 허브](../../../dev-guide/timer-hub.md#파라미터화된-키는-수명을-반드시-동기화한다)). 그래프 쪽 폴링 게이트는 surface 와 **같은 함수**(`GraphSource::poll_if_stale` 의 workflow 구현 `WorkflowGraphSource`)를
 쓴다 — 주기와 실패 처리가 두 경로에서 갈라질 수 없게 한 지점으로 모았다.
 
 목록도 [그래프의 App 조회 서비스](../../../surfaces/workflow-graph/index.md#조회-소유와-취소)를 사용한다.
@@ -175,7 +177,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 
 디테일 뷰의 배치는 시안과 같다 — 헤더 없음, back bar actions 슬롯이 줌 클러스터와 러너
 배지를 든다. 렌더는 여전히 그래프 화면 한 벌이고, **헤더와 조작 버튼의 위치**만 `WorkflowChrome` 두
-갈래로 갈린다(탭 surface = `Own`, popup 디테일 = `BackBar`).
+갈래로 갈린다(탭 surface = `Surface`, popup 디테일 = `Popup`).
 
 ## 갤러리 specimen
 

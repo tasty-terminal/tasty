@@ -29,8 +29,10 @@ placeholder의 형태를 유지하는 것은 정보 손실을 허용하는 뜻�
 ## 완료 알림의 대칭과 의도된 차이
 
 두 plugin의 spawn/tell은 caller와 target에 대한 완료 hook을 등록한다. 각각
-idle·needs-input·process-exit의 once hook을 사용하며, 실행 후 같은 target과
-command를 가진 형제를 정리한다. target이 살아 있으면 다시 등록한다.
+idle·needs-input·process-exit의 once hook을 사용하며, 명령은 이벤트마다 다르다. 명령에는
+이벤트, 완료로 셀 활동 순번의 문턱, 등록 id가 들어간다. 새 spawn/tell은 같은 caller와
+target의 이전 hook을 지우고 새로 등록한다. hook은 실행된 뒤 필요할 때 자기 이벤트의 hook만
+다시 등록하고, 같은 등록의 다른 hook은 그대로 둔다. target을 조회할 수 없으면 남은 hook을 지운다.
 
 | 관심사 | Claude | Codex |
 |---|---|---|
@@ -38,16 +40,18 @@ command를 가진 형제를 정리한다. target이 살아 있으면 다시 등�
 | 입력 대기 이벤트 | `needs-input`: Notification/PreToolUse 경로 | `needs-input`: PermissionRequest 경로 |
 | 종료 이벤트 | host의 `process-exit` | host의 `process-exit` |
 | 알림 수신 경로 | completion-log append | completion-log append |
-| 추가 관측 | 별도 상시 `claude-error-stalled` hook과 scanner, idle 체크(`claude.idle_check`, 0.3.6부터) | notify 때 샌드박스 실패 화면 힌트 조회 |
+| 추가 관측 | 별도 상시 `claude-error-stalled` hook과 scanner, idle 체크(`claude.idle_check`, 0.3.6부터) | 턴 종료를 알릴 때 그 활동 이후의 도구 결과에 샌드박스 실패 기록이 있는지 조회 |
 
 완료 알림은 caller의 PTY에 새 입력을 보내지 않는다. 일반 `tell`이 대상 PTY에
 메시지를 보내는 것과 구분한다. 경로·로그 소비 계약은
 [child 완료 알림](external-interaction.md#child-완료-알림--completion-log)을 따른다.
 
-등록 루프는 공용 `host_call::register_completion_hooks`이고 이벤트 목록은 각 plugin의
-매니페스트가 근거다. Codex에도 needs-input이 있으므로 이벤트 부재를 비대칭의
-이유로 쓰지 않는다. `siblings_to_unset`·`rearm_if_still_alive` 관련 시험은 그룹 격리와
-재등록을 검사하며, 실제 셸 hook 실행·로그 도착은 아래 실행 검증의 별도 범위다.
+등록과 판정은 공용 `completion_gate`(`arm`·`evaluate`·`finish`)가 하고 이벤트 목록은 각 plugin의
+매니페스트가 근거다. 문턱을 알려 주지 않는 이전 버전 원격 서버의 자식에는
+`host_call::register_completion_hooks`가 세 이벤트에 같은 명령을 건다.
+Codex에도 needs-input이 있으므로 이벤트 부재를 비대칭의 이유로 쓰지 않는다.
+`completion_gate` 시험은 완료 판정과 재등록을, `siblings_to_unset` 시험은 명령이 같은 이전 형식
+hook의 그룹 격리를 검사하며, 실제 셸 hook 실행·로그 도착은 아래 실행 검증의 별도 범위다.
 
 ## 기동·재시작 검증
 

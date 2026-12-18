@@ -4,7 +4,8 @@ Task DAG 를 화면에 그리기 전에 필요한 **"어느 노드를 어디에 
 만들고 아무것도 그리지 않는다.
 
 - crate: [`crates/tasty-dag-layout`](../../crates/tasty-dag-layout)
-- 공개 API: `layout_dag(node_ids, edges, cfg) -> GraphLayout`, `layout_run(node_ids, edges, shape, cfg) -> GraphLayout`
+- 공개 API: `layout_dag(node_ids, edges, cfg) -> GraphLayout`, `layout_run(node_ids, edges, shape, cfg) -> GraphLayout`,
+  `layout_ordered_tree(ids, edges, cfg) -> GraphLayout`
 - 소비처: workflow surface / popup / 미니맵 / 갤러리 specimen (렌더는 이 crate 밖)
 
 ## 공개 API
@@ -22,6 +23,8 @@ pub struct GraphLayout {
     pub width: LogicalPx,          // 노드 + 폴리라인 전체 경계 상자
     pub height: LogicalPx,
     pub has_cycle: bool,           // 사이클 배너용
+    pub frames: Vec<FrameBox>,     // `layout_run` 만 채운다
+    pub frame_edges: Vec<FrameEdgeRoute>,
 }
 
 pub struct NodePosition { pub id: String, pub x: LogicalPx, pub y: LogicalPx, pub layer: u32 }
@@ -43,6 +46,10 @@ workflow 실행은 task 를 job 틀로 묶어 놓는다. `layout_run` 은 `RunSh
 - 치수는 `LayoutConfig::run`(`RunLayoutConfig`: 틀 안쪽 여백 · 머리 띠 높이 · needs 선과 job 결과 선의 꺾임 거리 · 꺾임 사이 간격 · 카드 변과 틀 변에서 띄우는 거리)에서 읽는다.
 - 틀에서 나가는 선은 층 사이 틈에서만 꺾인다. 한 틈을 지나는 선이 많으면 선마다 자리를 하나씩 받고 틈이 그만큼 넓어진다(배치를 두 번 한다: 넉넉한 틈으로 경로를 세고, 쓴 자리 수로 다시 놓는다).
 - `shape.jobs` 에 속하지 않은 노드가 하나라도 있으면 틀 없이 `layout_dag` 결과를 돌려준다.
+
+### 순서 있는 트리 배치 (`layout_ordered_tree`)
+
+형제 엣지의 입력 순서를 지켜 숲을 놓는다. 잎마다 한 줄을 차지하고 부모는 첫 자식과 마지막 자식의 가운데에 선다. 부모가 둘인 노드처럼 트리가 아닌 입력은 `layout_dag` 와 같은 배치로 돌려준다. 자식 그래프(`crates/tasty-ui-widgets/src/child_graph.rs`)가 쓴다.
 
 ### 계약
 

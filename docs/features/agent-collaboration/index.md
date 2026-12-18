@@ -76,18 +76,6 @@ v2 의 int64 값은 내부에서는 정수로 들고, 직렬화할 때(저장·I
 
 #### 작업·workflow 조회
 
-#### agent task
-
-v2 `agent` task 는 provider 세션(새로 띄우거나 이미 열린 세션. 번들은 Claude·Codex)에 지시 하나를 보내고 그 턴의 끝을 결과로 받는다. provider 는 고정 목록이 아니라 그 이름의 IPC namespace 를 소유한 설치 플러그인이 활성인지로 판정하며, 자격이 없으면 생성과 실행 직전에 원인(소유자 없음·비활성·정보 미발행)을 구분해 거절한다. 기본 출력은 최종 답변 string 이고, 다른 출력 타입은 에이전트가 같은 회차에 `agent.task_submit_result`(CLI `tasty agent task-submit`)로 낸 값이다. 제출은 도착할 때 타입을 검사하고 턴이 끝날 때 확정하며, 같은 회차의 다른 값은 거절한다. 턴 경계는 provider 플러그인이 훅에서 `agent.task_turn_report` 로 알린다. 이미 열린 세션은 idle 이고 다른 task 가 쥐지 않았을 때만 지시를 받고, 같은 세션의 task 는 차례로 실행된다. idle 만으로는 성공하지 않으며 결과 없음·턴 오류·세션 종료·시간 초과·provider 사용 불가를 `typed_result.error.code` 로 구별한다. 이미 열린 세션에 보낸 지시(`<provider>.tell`)가 5초 안에 답하지 않으면 실행되지 않았음이 확실할 때만 다시 보내고, 시작된 지시는 다시 보내지 않고 늦은 응답을 기다린다. 전달 여부를 알 수 없게 되면 `failed` 가 아니라 `unknown`(`dispatch outcome unknown: …`)이다. 새 세션의 spawn 응답(최대 30초)은 러너 스레드 밖에서 기다리므로 그동안 다른 task 가 진행된다. 입력 대기는 Running 의 `awaiting_input` phase 다. task 는 세션을 닫지 않는다. 형식과 규칙은 [작업 러너 §agent task](../../dev-guide/agent-runner.md#agent-task).
-
-#### 후처리 CLI
-
-v2 run·custom task 는 계약의 `postprocess` 로 본 작업 뒤 CLI 하나를 실행해 그 stdout 을 최종 출력으로 받을 수 있다. 명령은 셸 없이 직접 실행하고, 입력 snapshot·본 작업 원본에서 고른 값을 JSON 문서 하나로 stdin 에 쓴다. stdout 은 JSON 값 하나(선택 pointer) 또는 UTF-8 text 이고 출력 타입으로 검증한다. 후처리가 끝날 때까지 task 는 Running 이고 permit 을 쥐며 하류는 기다린다. 실패 원인(종료 코드·시작 실패·시간 초과·취소·형식 오류 등)을 구분해 기록하고, 명시한 횟수만큼 저장한 본 작업 결과로 후처리만 다시 실행한다. 시작했지만 결과를 받지 못한 실행은 재시작 뒤 다시 실행하지 않는다. `task_get` 은 이 단계의 task 에 `phase`(`postprocessing`·`retry_wait`)를 싣고, CLI `task-get` 은 단계와 실행 번호, 끝난 뒤에는 마지막 실행의 원인·종료 코드와 재시도로 넘어간 실행의 원인을 줄로 보인다. 후처리 자식은 활성 플러그인이 선언한 바깥 제품 세션 변수와 바깥 Tasty 인스턴스의 신원 변수를 받지 않는다. 앱을 정상 종료하면 진행 중인 후처리 그룹을 끝내고 보고를 저장할 때까지 짧게 기다린다. 형식과 규칙은 [작업 러너 §후처리 CLI](../../dev-guide/agent-runner.md#후처리-cli-postprocess).
-
-#### report
-
-v2 workflow 는 사람이 읽는 실행 기록인 report 를 가진다(`agent.workflow_report`, CLI `tasty agent workflow-report <workflow> [--task <id> [--attempt <n>]] [--include-raw]`). task 마다 레코드가 남아 있는 동안 조회 때 만들고 retry 로 닫힌 회차는 그때 한 번 굳혀 두는 자동 항목(종결 상태·시작·끝 시각·실제 입력·출력·실패 단계와 사유·skip 사유, 종류별로 run 종료 코드·agent provider 와 세션·custom 의 IPC 메서드·reduce 전략과 입력 수·barrier 이름)과 회차별 custom 기록을 싣는다. 표준 출력·오류는 `--include-raw` 일 때만 싣는다. custom 기록은 실행 중인 회차만 쓸 수 있다. run·후처리·custom reduce 셸은 환경의 `TASTY_TASK_REPORT` 로 `tasty agent report append '<text>'` 를 부르고, run 은 stderr 에 `::tasty-report::<text>` 줄을 써도 된다. agent 는 지시문 끝의 사용법 명령(`tasty agent report usage`)과 주소를 받는다. 기록 한 건과 회차 블록에는 크기 상한(설정 › 기타 › 작업 파이프라인)이 있고, 넘으면 자르거나 세기만 하며 호출은 실패하지 않는다. 회차가 끝나면 블록이 닫혀 이후 기록은 거절된다. retry 는 새 회차 블록을 따로 만들고, task 를 지우면 블록도 지운다. report 는 binding 입력으로 쓸 수 없다. 형식과 규칙은 [작업 러너 §workflow report](../../dev-guide/agent-runner.md#workflow-report).
-
 `task_get`의 CLI 출력에는 command 종류, `depends_on`, `on_failure`, `metadata`가 포함된다. v2 task 는 회차(`attempt:`), 레코드 revision(`revision:`), 입력 출처(`input: <필드> <- <원본 task><포인터> (attempt <원본 회차>)`), 최종 출력(`output: <값> (from <출력 자리>)`)을 더한다. 출력이 없으면 `output: none` 과 실패 단계·코드를 적어(`error: execution/result_missing: ...`) 결과를 내지 않고 끝난 task 가 성공처럼 보이지 않는다. `task_graph`의 노드는 `command_kind`·`on_failure_kind`·`skip` 을, 엣지는 `depends_on`·`fallback`·`reduce`·`binding`(v2 입력 binding 의 원본 → 받는 task)·`transition`(전이, `selection` 포함) 종류를 제공한다. 같은 원본에서 `depends_on` 과 `binding` 이 함께 오면 JSON 엣지는 둘 다 내고, dot 과 workflow 화면은 `binding` 한 줄만 그린다. dot 에서는 depends_on 실선, fallback 주황 파선, reduce 파랑 점선, binding 청록 파선, transition 남보라 파선이고 전이는 선택 상태를 라벨로 붙여 선택된 간선은 굵게, 선택되지 않았거나 쓸 수 없는 간선은 반투명으로 그린다. dot 노드는 상태를 라벨로 적고, 갈래에서 선택되지 않아 건너뛴 노드(`skip.reason: branch_not_selected`)는 `not selected` 라벨과 파선 테두리로 앞 작업 때문에 건너뛴 노드(`skipped`)와 구분한다. JSON·dot·workflow 화면은 같은 수집기에서 간선을 얻고, dot 과 workflow 화면만 같은 쌍의 depends_on 을 binding 한 줄로 줄여 그린다. workflow 화면의 표시는 [workflow 그래프 surface](../../surfaces/workflow-graph/index.md)에 있다.
 
 **fallback 참조는 사이클 검사 대상이 아니다.** `detect_cycles()`·`TaskGraph::dfs_cycle`은 `depends_on`과 `Reduce.inputs`만 순회한다. A와 F가 서로를 fallback으로 참조해도 존재 검사만 통과하면 저장된다. 그래프에는 보이지만 `-32602`로 차단되지 않는다.
@@ -108,6 +96,20 @@ ID는 `run`의 `w:<실행 id>`, `keyed`의 `m:<metadata.workflow 값>`, `connect
 
 workspace_id를 생략하면 살아 있는 모든 workspace를 조회하고 `scope: "live_workspaces"`로 범위를 알린다. 삭제된 workspace의 고아 작업은 제외하며 부팅 GC가 정리한다. `workflow_get`은 선택한 workflow의 부분집합으로 `task_graph`와 같은 nodes·edges 또는 dot을 만든다. CLI `task-graph`·`workflow-get`의 기본 출력은 이 응답의 `nodes`·`edges`로 CLI가 만든 [부모 ID 표](../../dev-guide/cli-structure.md#부모-id-표-formatparent_tablers)이고, IPC 응답과 `--format json|dot`은 그대로다.
 
+#### agent task
+
+v2 `agent` task 는 provider 세션(새로 띄우거나 이미 열린 세션. 번들은 Claude·Codex)에 지시 하나를 보내고 그 턴의 끝을 결과로 받는다. provider 는 고정 목록이 아니라 그 이름의 IPC namespace 를 소유한 설치 플러그인이 활성인지로 판정하며, 자격이 없으면 생성과 실행 직전에 원인(소유자 없음·비활성·정보 미발행)을 구분해 거절한다. 기본 출력은 최종 답변 string 이고, 다른 출력 타입은 에이전트가 같은 회차에 `agent.task_submit_result`(CLI `tasty agent task-submit`)로 낸 값이다. 제출은 도착할 때 타입을 검사하고 턴이 끝날 때 확정하며, 같은 회차의 다른 값은 거절한다. 턴 경계는 provider 플러그인이 훅에서 `agent.task_turn_report` 로 알린다. 이미 열린 세션은 idle 이고 다른 task 가 쥐지 않았을 때만 지시를 받고, 같은 세션의 task 는 차례로 실행된다. idle 만으로는 성공하지 않으며 결과 없음·턴 오류·세션 종료·시간 초과·provider 사용 불가를 `typed_result.error.code` 로 구별한다. 이미 열린 세션에 보낸 지시(`<provider>.tell`)가 5초 안에 답하지 않으면 실행되지 않았음이 확실할 때만 다시 보내고, 시작된 지시는 다시 보내지 않고 늦은 응답을 기다린다. 전달 여부를 알 수 없게 되면 `failed` 가 아니라 `unknown`(`dispatch outcome unknown: …`)이다. 새 세션의 spawn 응답(최대 30초)은 러너 스레드 밖에서 기다리므로 그동안 다른 task 가 진행된다. 입력 대기는 Running 의 `awaiting_input` phase 다. task 가 끝나도 세션은 닫지 않는다. `close_when_done: true` 로 새로 연 세션만 task 가 끝날 때 닫고, 이미 열린 세션은 닫지 않는다. 형식과 규칙은 [작업 러너 §agent task](../../dev-guide/agent-runner.md#agent-task).
+
+#### 후처리 CLI
+
+v2 run·agent task 는 본 작업 앞에 `preprocess` 로 CLI 하나를 실행할 수 있다. 실패하면 본 작업을 시작하지 않는다([전처리 CLI](../../dev-guide/agent-runner.md#전처리-cli-preprocess)).
+
+v2 run·custom task 는 계약의 `postprocess` 로 본 작업 뒤 CLI 하나를 실행해 그 stdout 을 최종 출력으로 받을 수 있다. 명령은 셸 없이 직접 실행하고, 입력 snapshot·본 작업 원본에서 고른 값을 JSON 문서 하나로 stdin 에 쓴다. stdout 은 JSON 값 하나(선택 pointer) 또는 UTF-8 text 이고 출력 타입으로 검증한다. 후처리가 끝날 때까지 task 는 Running 이고 permit 을 쥐며 하류는 기다린다. 실패 원인(종료 코드·시작 실패·시간 초과·취소·형식 오류 등)을 구분해 기록하고, 명시한 횟수만큼 저장한 본 작업 결과로 후처리만 다시 실행한다. 시작했지만 결과를 받지 못한 실행은 재시작 뒤 다시 실행하지 않는다. `task_get` 은 이 단계의 task 에 `phase`(`postprocessing`·`retry_wait`)를 싣고, CLI `task-get` 은 단계와 실행 번호, 끝난 뒤에는 마지막 실행의 원인·종료 코드와 재시도로 넘어간 실행의 원인을 줄로 보인다. 후처리 자식은 활성 플러그인이 선언한 바깥 제품 세션 변수와 바깥 Tasty 인스턴스의 신원 변수를 받지 않는다. 앱을 정상 종료하면 진행 중인 후처리 그룹을 끝내고 보고를 저장할 때까지 짧게 기다린다. 형식과 규칙은 [작업 러너 §후처리 CLI](../../dev-guide/agent-runner.md#후처리-cli-postprocess).
+
+#### report
+
+v2 workflow 는 사람이 읽는 실행 기록인 report 를 가진다(`agent.workflow_report`, CLI `tasty agent workflow-report <workflow> [--task <id> [--attempt <n>]] [--include-raw]`). task 마다 레코드가 남아 있는 동안 조회 때 만들고 retry 로 닫힌 회차는 그때 한 번 굳혀 두는 자동 항목(종결 상태·시작·끝 시각·실제 입력·출력·실패 단계와 사유·skip 사유, 종류별로 run 종료 코드·agent provider 와 세션·custom 의 IPC 메서드·reduce 전략과 입력 수·barrier 이름)과 회차별 custom 기록을 싣는다. 표준 출력·오류는 `--include-raw` 일 때만 싣는다. custom 기록은 실행 중인 회차만 쓸 수 있다. run·후처리·custom reduce 셸은 환경의 `TASTY_TASK_REPORT` 로 `tasty agent report append '<text>'` 를 부르고, run 은 stderr 에 `::tasty-report::<text>` 줄을 써도 된다. agent 는 지시문 끝의 사용법 명령(`tasty agent report usage`)과 주소를 받는다. 기록 한 건과 회차 블록에는 크기 상한(설정 › 기타 › 작업 파이프라인)이 있고, 넘으면 자르거나 세기만 하며 호출은 실패하지 않는다. 회차가 끝나면 블록이 닫혀 이후 기록은 거절된다. retry 는 새 회차 블록을 따로 만들고, task 를 지우면 블록도 지운다. report 는 binding 입력으로 쓸 수 없다. 형식과 규칙은 [작업 러너 §workflow report](../../dev-guide/agent-runner.md#workflow-report).
+
 #### 작업 삭제
 
 `task_delete`는 다른 작업이 `depends_on`·`Fallback.task`·`Reduce.inputs`로 참조하면 `-32010`과 `error.data.referenced_by` 목록을 반환한다. `cascade:true`는 이를 참조하는 작업들을 재귀적으로 함께 지우고, `force:true`는 참조 검사만 생략한다. force 사용 뒤 끊어진 참조는 호출자가 처리해야 한다.
@@ -124,7 +126,7 @@ N회 signal을 받으면 닫힌다. `timeout_ms`가 지났는지는 signal·stat
 
 N개 permit으로 동시 점유를 제한한다. 같은 holder의 재획득은 중복 점유를 만들지 않고 `acquired_at`·`expires_at`을 갱신한다. permit은 holder가 반납하거나 명시한 `--ttl-ms`가 만료될 때 회수한다. 기본은 만료 없음이다. 작업의 `metadata.semaphore.ttl_ms` 는 러너가 permit 을 쥔 동안 TTL 의 절반마다 갱신한다(lease 와 같다). 정상 작업 도중 permit을 회수하면 다른 작업이 같은 자원에 들어갈 수 있기 때문이다.
 
-`semaphore-set-permits`로 한도를 줄여도 기존 holder는 강제로 회수하지 않는다. 반납될 때까지 새 획득을 거절한다(이 문서).
+`semaphore-set-permits`로 한도를 줄여도 기존 holder는 강제로 회수하지 않는다. 반납될 때까지 새 획득을 거절한다.
 
 `task.metadata.semaphore = { name }`인 작업은 permit 수만큼 Running이 되고 나머지는 Ready로 기다린다. `task-create --concurrency-limit <name>`으로 지정할 수 있다([동시성 제한](../../dev-guide/agent-runner.md#동시성-제한-concurrency-limit)).
 
@@ -133,6 +135,8 @@ N개 permit으로 동시 점유를 제한한다. 같은 holder의 재획득은 �
 TTL이 있는 협조적 자원 점유 표시이며 OS 잠금은 아니다. 충돌 시 mode `fail`은 `-32009`, `block`은 `acquired:false`를 반환한다. 만료된 항목은 list·acquire 때 정리한다. 작업의 `metadata.lease.ttl_ms` 는 러너가 그 lease 를 쥔 동안 TTL 의 절반마다 갱신해, 실행 중인 작업의 lease 가 TTL 뒤 다른 holder 에게 넘어가지 않는다. 재시작 뒤 이어서 지켜보는 작업도 같다. TTL 은 1초 이상이어야 하며 더 짧으면 작업 생성·제출을 거절한다. 갱신하기 전에 TTL 이 지나 다른 holder 가 가져가면 작업은 계속 실행되고 `task-get` 에 `warning:` 줄(IPC `holding_warnings`)로 남는다. 러너가 꺼진 동안에는 갱신하지 않는다([agent runner 가이드](../../dev-guide/agent-runner.md#dispatch-게이트-lease--semaphore)).
 
 풀 모드는 `task.metadata.lease.candidates`에서 하나를 배정한다. 실제 자원은 `${lease.resource}`를 치환해 Run.cwd·Custom.params에 전달한다. 기본 fixed 모드는 후보 안에서만 선택한다. 명시적으로 elastic을 켜면 소진 시 `overflow_prefix+N` 후보를 원자적으로 만들며, `fail` 모드에서 풀을 사용할 수 없으면 `-32012`를 반환한다([자원 풀](../../dev-guide/agent-runner.md#자원-풀-배정-lease-pool--candidateselastic)).
+
+장비 예산(`agent.budget_*`)은 CPU·메모리 요구량을 장부에 예약해 작업의 동시 실행량을 제한한다([장비 예산](../../dev-guide/agent-runner.md#장비-예산)).
 
 #### Reducer
 
@@ -214,7 +218,7 @@ plugin 이 아닌 쪽은 `events.fetch` 로 같은 사건을 **위치로** 읽�
 
 ## 인터페이스
 
-- **AI Agent / CLI**: `tasty agent {task-create,task-list,...,workflow-submit,workflow-run,workflow-def-save,workflow-def-list,workflow-def-delete,workflow-list,workflow-get,workflow-report,workflow-delete,report append,barrier-*,semaphore-*,lease-*,task-reduce,rate-limit-*}`. `--command`/`--metadata` 는 인라인 JSON 또는 `@path`. 전체 표 → [reference/api](../../reference/api.md#에이전트-협업-agent).
+- **AI Agent / CLI**: `tasty agent {task-create,task-graph-submit,task-list,...,task-submit,task-answer,task-await-input,workflow-submit,workflow-run,workflow-def-save,workflow-def-list,workflow-def-delete,workflow-list,workflow-get,workflow-report,workflow-delete,report append,barrier-*,semaphore-*,budget-*,lease-*,task-reduce,rate-limit-*}`. `--command`/`--metadata` 는 인라인 JSON 또는 `@path`. 전체 표 → [reference/api](../../reference/api.md#에이전트-협업-agent).
 - **state 필터는 콤마 다중값** — `task-list --state`(단수) 와 `task-purge --states`(복수)는 플래그 이름만 다를 뿐 같은 파싱을 쓴다: `--state waiting,ready,running` 처럼 여러 state 를 OR 로 매칭하고, 단일값도 그대로 동작한다. "아직 안 끝난 task 가 남았는가" 를 한 번의 조회로 판정하는 완료 감지의 기본 패턴. 예시 → [dev-guide/agent-runner §CLI 예](../../dev-guide/agent-runner.md#cli-예).
 
 ## 재시작 동작
@@ -234,7 +238,7 @@ task 는 영속되지만(`Scope::Workspace`) runner thread 는 in-memory 다 —
 
 ## 에러 코드
 
-`-32004`(not found) · `-32008`(already terminal) · `-32009`(lease conflict) · `-32010`(task 참조 중 — `task_delete` 기본 거부, `error.data.referenced_by` 에 참조자 목록) · `-32011`(task 가 `running` — 삭제 불가, `cancel` 선행 필요) · `-32012`(lease pool 소진 — fixed 전부 점유 중이거나 elastic `max_candidates` 상한 도달, mode `fail`) · `-32018`(회차 결과 거절 — 완료 보고는 다른 실행 회차의 보고이거나 이미 끝난 회차에 다른 보고, agent task 결과 제출은 `not_running`·`stale_attempt`·`conflict`·`turn_ended`·`not_the_session`. `error.data` 에 `reason`·`attempt_id`·`current_attempt_id`. report append 는 `token_mismatch`·`closed`·`not_the_session` 이고 `error.data` 에 `reason`·`task_id`·`attempt`·`state`) · `-32602`(사이클/미존재 dep(`depends_on`/`Fallback.task`/`Reduce.inputs`)/잘못된 strategy/`depends_on` 밖을 가리키거나 문법이 깨진 `${task.<id>.output…}` 참조, 결과 전 레코드 상한(기본 768 KiB, memory 값 상한에 맞춘다)을 넘는 task 정의 등) · `-32603`(internal).
+`-32004`(not found) · `-32008`(already terminal) · `-32009`(lease conflict) · `-32010`(task 참조 중 — `task_delete` 기본 거부, `error.data.referenced_by` 에 참조자 목록) · `-32011`(task 가 `running` — 삭제 불가, `cancel` 선행 필요) · `-32012`(lease pool 소진 — fixed 전부 점유 중이거나 elastic `max_candidates` 상한 도달, mode `fail`) · `-32018`(회차 결과 거절 — 완료 보고는 다른 실행 회차의 보고이거나 이미 끝난 회차에 다른 보고, agent task 결과 제출은 `not_running`·`stale_attempt`·`conflict`·`turn_ended`·`not_the_session`. `error.data` 에 `reason`·`attempt_id`·`current_attempt_id`. report append 는 `token_mismatch`·`closed`·`not_the_session` 이고 `error.data` 에 `reason`·`task_id`·`attempt`·`state`) · `-32023`(workflow 실행이 요청을 받지 않음. `error.data` 에 `reason`·`run_id`·`job_id`·`task_id`) · `-32025`(입력 대기의 답이나 선언을 받지 않음. `error.data` 에 `reason`·`task_id`) · `-32602`(사이클/미존재 dep(`depends_on`/`Fallback.task`/`Reduce.inputs`)/잘못된 strategy/`depends_on` 밖을 가리키거나 문법이 깨진 `${task.<id>.output…}` 참조, 결과 전 레코드 상한(기본 768 KiB, memory 값 상한에 맞춘다)을 넘는 task 정의 등) · `-32603`(internal).
 
 **이름·id 의 문자 규칙.** semaphore·barrier 의 `name`, task 의 `id`, rate-limit 의 `id` 는 그대로 memory 키의 한 조각이 되므로 memory 키 규칙([design/systems/memory](../../design/systems/memory.md) — 소문자 `a-z`·`0-9`·`.`·`_`·`-`, 접두사 포함 256 바이트)을 따른다. 어기면 `-32602` 이고, 메시지는 **호출자가 준 값 기준** 문자 좌표(0 부터)와 그 문자로 무엇이 틀렸는지 말한다(`semaphore name "v6S": invalid char at 2: 'S' (allowed: …; at most 234 bytes)` — 다바이트 문자도 입력한 그대로, `aé` 면 `invalid char at 1: 'é'`) — 상한 바이트 수는 종류마다 접두사 길이만큼 다르다. 판정은 생성뿐 아니라 그 값으로 키를 만드는 모든 호출(acquire·release·delete·get 등)에서 같다. lease 의 `resource` 는 키에 넣기 전에 인코딩하므로 이 규칙이 없다.
 
@@ -243,6 +247,5 @@ task 는 영속되지만(`Scope::Workspace`) runner thread 는 in-memory 다 —
 - [telemetry](../telemetry/index.md) — rate-limit vs cap 구분 · [human-handoff](../human-handoff/index.md) — approval
 - [design/systems/memory](../../design/systems/memory.md) — 영속 backing store
 - [dev-guide/agent-runner](../../dev-guide/agent-runner.md) — task runner 내부 동작(dispatch/poll, 완료 판정 전략 레지스트리)
-- 이 문서 — task graph를 화면 두 곳에서 제공하고 host 내장 기능으로 구현한 이유
 
 workflow 화면의 비동기 조회·대상 세대 검증·취소 규약은 [그래프 surface](../../surfaces/workflow-graph/index.md#조회-소유와-취소)에 있다. 목록 popup도 같은 App 조회 서비스를 쓴다.

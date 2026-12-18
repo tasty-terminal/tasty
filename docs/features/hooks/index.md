@@ -12,7 +12,7 @@
 
 ## 목적
 
-특정 이벤트 발생 시 동작을 자동 실행하는 훅. surface 별 이벤트 훅(`hook.*`)과 surface 무관 글로벌 훅(`global_hook.*`)이 있다. "에이전트가 에이전트를 제어하는 자동화" 의 토대(conductor 가 polling 없이 자식 완료를 감지).
+특정 이벤트 발생 시 동작을 자동 실행하는 훅. surface 별 이벤트 훅(`hook.*`)과 surface 무관 글로벌 훅(`global_hook.*`)이 있다. "에이전트가 에이전트를 제어하는 자동화" 의 토대(부모 에이전트가 polling 없이 자식 완료를 감지).
 
 surface hook 은 셸 명령 문자열 대신 **공유 훅 핸들러 레지스트리**(`src/hook_handler/`)의 핸들러를 참조한다 — 웹훅과 훅이 같은 핸들러 정의를 공유하는 구조다. 기존 `--command` 인라인 셸은 하위호환을 위해 **익명 hook 핸들러**로 감싸 그대로 실행된다.
 
@@ -232,7 +232,7 @@ Plugin 선언에는 ShellCommand variant가 없어 매니페스트 파싱 단계
 - **최소 한 필드**는 있어야 한다. 아무 필드도 없는 upsert 는 아무것도 안 고친 채 성공으로 보고되므로 거부한다. 형식이 틀린 `action` 도 같은 이유로 조용히 무시하지 않는다.
 - **이미 등록된 웹훅은 안 따라온다.** 웹훅 엔트리는 등록 시점의 `calls` 스냅샷을 직접 소유하고 발생 시 그것을 실행한다 — `--handler <id>` 로 바인딩한 것도 마찬가지다. 바뀐 시퀀스를 외부 URL 에도 적용하려면 그 웹훅을 다시 등록한다. owner 가 등록 시 흐름을 고정한다는 [웹훅 (Inbound webhook listener)](../webhook/index.md) 의 규칙이다.
 - **`remove` 는 user 기여분만** 지운다. host/plugin 이 같은 id 에 기본값을 심어 뒀으면 그것이 다시 드러나므로, 응답의 `still_present` 가 기본값이 남아 있는지를 알려준다.
-- **병합 순서는 출처 순서다** — 한 id 에 모인 contribution 은 설치 순서와 무관하게 Host → Plugin → User 순서로 병합한다. 원 출처(host 또는 plugin)가 base 가 되고, user 설정은 적은 필드만 그 위에 덮는다. 그래서 `hook-handlers.toml` 로 plugin 핸들러를 patch 하면, 부팅이 user 설정을 plugin 보다 먼저 읽든(headless 는 plugin 을 필요할 때 띄운다) plugin 을 껐다 켜든 reload 없이 user 값을 우선한다. host 와 plugin 은 id 가 `host/<short>` 와 `<plugin_id>/<short>` 로 갈려 한 id 에 함께 오지 않는다(이 문서).
+- **병합 순서는 출처 순서다** — 한 id 에 모인 contribution 은 설치 순서와 무관하게 Host → Plugin → User 순서로 병합한다. 원 출처(host 또는 plugin)가 base 가 되고, user 설정은 적은 필드만 그 위에 덮는다. 그래서 `hook-handlers.toml` 로 plugin 핸들러를 patch 하면, 부팅이 user 설정을 plugin 보다 먼저 읽든(headless 는 plugin 을 필요할 때 띄운다) plugin 을 껐다 켜든 reload 없이 user 값을 우선한다. host 와 plugin 은 id 가 `host/<short>` 와 `<plugin_id>/<short>` 로 갈려 한 id 에 함께 오지 않는다.
 - **TOML에는 null이 없다.** `IpcSequence` 호출의 params 자체가 null이면 `params` 키를 쓰지 않고, 읽을 때 null로 채운다. params 안쪽에 null이 있으면(예: `{"a":null}`) 그 호출만 params 전체를 JSON 문자열 키 `params_json`으로 쓰고 읽을 때 되돌린다. null이 없는 params는 TOML 표 `params`로 쓰므로 이 규칙 이전의 파일도 그대로 읽힌다. 한 호출에 `params`와 `params_json`이 함께 있거나 `params_json`이 JSON이 아니면 파일 전체를 파싱 실패로 보고 이전 사용자 설정을 유지한다. null 키를 지우지 않는 것은 받는 IPC 메서드가 키의 존재 여부로 동작을 가를 수 있어서다. IPC 계약은 바뀌지 않는다(IPC 요청은 JSON이라 null을 그대로 받는다).
   - 한 파일 안에 params 표기가 두 가지가 되고, `params_json`은 JSON 문자열이라 TOML 편집기의 구조 표시와 검증을 받지 못한다. `params_json` 오류의 위치는 그 호출을 담은 action 표다(호출이 인라인 배열 안에 있다).
   - 파일 전체를 JSON으로 바꾸는 안은 기존 TOML 파일의 이관과 두 형식의 공존 기간이 필요하고 다른 사용자 설정(config.toml·preset)과 표기가 갈라져 택하지 않았다. 모든 params를 JSON 문자열로 쓰는 안은 손으로 쓴 파일의 모양이 바뀌고 TOML 편집의 이점을 모든 호출에서 잃는다.

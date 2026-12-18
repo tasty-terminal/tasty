@@ -22,7 +22,7 @@ workspace 의 workflow 를 노드/엣지 그래프로 관찰하는 surface 다. 
 ### 조회 소유와 취소
 
 View는 `EngineRead::workflow_source()`로 읽기 요청을 등록하고 완료된 스냅샷만 받는다.
-공유 task store의 잠금 획득·조회·workflow 집계는 App 소유 워커가 수행한다.
+App 소유 워커가 task 조회와 workflow 집계를 메모리 저장 실행기(`tasty_memory::writer`)에 요청 하나로 넣고 결과를 기다린다.
 동시에 실행하는 워커는 App 전체 4개, engine별 1개이며 대기 큐는 engine별 16개다.
 큐가 가득 차면 View의 수신 핸들이 요청을 보존해 다음 폴링에 다시 등록한다.
 
@@ -31,10 +31,11 @@ View는 `EngineRead::workflow_source()`로 읽기 요청을 등록하고 완료�
 러너 표시도 그 소유자의 상태를 사용한다. View는 요청을 낸 engine과 표시 대상 workflow를
 대조한다. surface activation 변경·숨김·닫힘은 진행 중인 수신 핸들을 버린다.
 
-같은 대상의 일시적인 조회 실패는 마지막 정상 화면을 유지한다. 소유 세대가 바뀌거나
-workspace가 사라진 응답은 기존 데이터를 지운다. 저장소 잠금을 기다리는 워커도
-수신 핸들 취소나 App 종료를 관측하면 잠금 해제를 기다리지 않고 반환한다.
-이미 실행 중인 저장소 호출은 강제로 중단하지 않으며 App의 종료 대기 기한을 따른다.
+같은 대상의 일시적인 조회 실패는 마지막 정상 화면을 유지한다. 응답에 대상 workspace가
+빠진 경우도 조회 실패로 보아 화면을 유지한다. workspace가 사라졌거나 소유 세대가 바뀐 경우(`ReadError::Retired`)에는
+기존 데이터를 지운다. 지정한 mirror를 찾지 못한 경우는 아래 [headless·원격 제약](#headless원격-제약)을 따른다. 저장 실행기의 결과를 기다리는 워커도
+수신 핸들 취소나 App 종료를 관측하면 결과를 기다리지 않고 반환한다.
+이미 실행 중인 저장소 요청은 강제로 중단하지 않는다.
 
 ## 생성·갱신·종료
 
@@ -73,5 +74,5 @@ workspace가 사라진 응답은 기존 데이터를 지운다. 저장소 잠금
 - Given 특정 `workflow_id` 를 관찰하는 surface When 그 workflow 가 지워진다 Then "workflow not found" 상태가 되고 다른 workflow 로 자동 전환하지 않는다.
 - Given 그래프를 보여 주는 surface When 조회가 일시적으로 실패한다 Then 마지막으로 성공한 그래프가 그대로 남는다(`src/adapters/ui/surface/workflow_graph/view.rs` 의 `changing_workflow_target_discards_the_old_read_and_same_target_failure_keeps_its_snapshot`).
 - Given 조회가 진행 중인 surface When 다른 탭으로 가려지거나 닫힌다 Then 진행 중인 수신 핸들을 버리고, 가려진 surface 는 다시 보일 때 새로 조회한다(`retired_workspace_and_replaced_activation_clear_display_and_cancel_pending_reads`).
-- Given 노드를 선택한 그래프 When 포인터를 캔버스 위에 두고 `Esc` 를 누른다 Then 선택이 해제된다. 이 키는 `KeybindingSettings` 를 거치지 않는다([화면 문서](screens/graph.md#상호작용)).
+- Given 노드를 선택한 포커스된 그래프 When `Esc` 를 누른다 Then 포인터 위치와 무관하게 선택이 해제된다. 이 키는 `KeybindingSettings` 를 거치지 않는다([화면 문서](screens/graph.md#상호작용)).
 - Given 서버의 mirror workspace 에 `workflow_id` 를 지정한 `workflow_graph` 가 있다 When client 가 그 workspace 를 attach 한다 Then client 에도 같은 `workflow_id` 와 방향의 workflow 그래프 surface 가 생기고, 그 mirror workspace 의 workflow 를 graph-hop 원격 조회로 읽는다(`src/app/attach_client/survivors/tests.rs` 의 `a_workflow_graph_placeholder_restores_its_target_and_the_old_names_do_not`).

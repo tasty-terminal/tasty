@@ -158,23 +158,24 @@ tasty split --level surface --surface <SID> --type workflow_graph
 
 | 상태 | 화면 |
 |------|------|
-| 첫 폴링 전 | 캔버스 배경만. 0.5 초짜리 스피너 깜빡임을 만들지 않는다 |
+| 첫 폴링 전 | 캔버스 배경만. 0.5 초짜리 스피너 깜빡임을 만들지 않는다. 보여 줄 데이터가 없는 채로 조회가 실패하면 이유 문구를 함께 적는다 |
 | workspace 에 task 없음 | "No tasks in this workspace" + 해당 workspace id 가 박힌 `task-create` 명령 |
 | 지정한 workflow 가 사라짐 | "workflow not found: `<id>`" + 헤더에서 다른 workflow 를 고르라는 안내. **다른 workflow 로 자동 전환하지 않는다** |
 | 사이클 | 배너 + 사이클 노드 테두리 경고색. 그래프는 그대로 그린다(레이아웃 엔진이 역엣지를 걷어내고 배치한다) |
 | 죽은 경로 | 실패/취소/스킵의 하류 중 아직 terminal 이 아닌 노드는 흐리게, 그 엣지는 불투명도 없이 `workflow-edge-dim` 잉크로. `fallback` 엣지는 상류 실패가 발동 조건이라 전파하지 않는다 |
-| 폴링 실패 | 마지막으로 성공한 그래프를 그대로 둔다(일시적 실패로 그래프가 사라졌다 나타나면 더 혼란스럽다) |
+| 폴링 실패 | 마지막으로 성공한 그래프를 그대로 둔다(일시적 실패로 그래프가 사라졌다 나타나면 더 혼란스럽다). workspace가 사라졌거나 소유 세대가 바뀌었으면 그래프를 지우고 이유를 적는다 |
 
 task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::paint_workflow_empty`로 그린다. 갤러리 `workflow-states` 예제도 같은 함수와 같은 문구 키를 쓴다. 글리프(24, glyph-dim. 두 바탕과 popup이 같은 잉크) · 제목(body, text-secondary) · 안내(caption, text-muted, measure-sm 폭 줄바꿈)를 `spacing_sm` 간격으로 가운데에 쌓고, 안내의 백틱 구간은 code run으로 그린다. 안내는 줄마다 가운데에 맞추므로 다음 줄로 넘어간 명령도 가운데에 온다.
 
 ## 갱신과 비용
 
 - **폴링 0.5 초.** runner tick 과 같은 주기다. 캔버스가 보이는 동안에만
-  `request_repaint_after` 를 걸므로 배경 탭은 프레임을 소모하지 않는다.
+  타이머 허브의 `Tick::WorkflowGraph` 를 예약하므로 배경 탭은 프레임을 소모하지 않는다
+  ([타이머 허브](../../../dev-guide/timer-hub.md#파라미터화된-키는-수명을-반드시-동기화한다)).
 - **사용자 조작은 주기를 기다리지 않는다.** 헤더에서 다른 workflow 를 고르거나 새로고침을
   누르면 폴링 캐시를 무효화해 **다음 프레임에 즉시** 다시 읽는다. 기다리게 두면 고른
   workflow 대신 이전 그래프가 최대 0.5 초 더 남아, 선택이 반영되지 않은 것처럼 보인다.
-- **레이아웃 캐시 키는 `(노드 id 나열, 엣지 나열, 방향, 치수)`.** `TaskState` 는 키에 들어가지
+- **레이아웃 캐시 키는 `(workflow id, 노드 id 나열, 엣지 나열, 실행의 job 구조, 방향, 치수)`.** `TaskState` 는 키에 들어가지
   않는다 — 상태만 바뀌었는데 좌표를 다시 계산하면 0.5 초마다 노드가 미세하게 튄다. 좌표
   계산은 [`dag-layout`](../../../dev-guide/dag-layout.md) 이 한다.
 - **auto-fit 은 `(workflow, 방향, 뷰포트 버킷)` 조합마다 한 번.** 폴링은 이 키의 어느 성분도
@@ -192,13 +193,14 @@ task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::pa
 ## 갤러리 specimen
 
 `cargo run -p tasty-gallery` → **Layouts** 페이지의 `Workflows · canvas & nodes` /
-`Workflows · runs and jobs` / `Workflows · input waits` / `Workflows · budget wait` /
+`Workflows · running phase & unknown reason` / `Workflows · runs and jobs` / `Workflows · input waits` / `Workflows · budget wait` /
 `Workflows · chrome, detail & surface` 섹션. 캔버스 · 노드 8 상태 · 종류 5 · LOD 3 티어 ·
 엣지 5 관계 · 전이 선택 4 상태와 미선택 노드 · 줌 클러스터 + 미니맵 · 러너 배지 5 상태 · 노드 상세 · 빈 상태와 사이클 배너 ·
 풀탭 서피스(넓은/320px) · 실행의 job 틀과 job 선 · job 상세 · 답 대기 출처별 상세 를 전시한다.
 
-갤러리는 main 바이너리를 의존할 수 없어 이 화면의 specimen 은 **별도 구현**이다(좌표 계산만은
-`tasty-dag-layout` 을 직접 불러 본체와 같은 코드를 쓴다). 미러가 본체와 어긋난 지점,
+캔버스 · 카드 · 미니맵 · 줌 클러스터 · 상세 자리는 본체와 같은 공통 그래프 뷰(`crates/tasty-ui-widgets/src/graph_view/`)를
+부른다. 갤러리는 main 바이너리를 의존할 수 없어 workflow 헤더 · 러너 배지 · 사이클 배너 · 상세 내용 · 엣지 잉크 규칙은
+**별도 구현**이다. 미러가 본체와 어긋난 지점,
 시안 대비 의도적 차이(글리프 치환 · 재개 힌트 문구 · 기본 방향)는
 [design-gallery-mapping](../../../design/systems/design-gallery-mapping.md#workflows--surface--canvas--node-layouts)
 의 3자 매핑 표에 기록한다.

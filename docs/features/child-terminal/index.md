@@ -45,8 +45,8 @@ surface로 남는다([attach 동작](../../dev-guide/attach-behavior.md#출처))
 읽기에서만 하고, 그 뒤 윈도우·headless engine이 만든 원격 출처 자식은 지우지 않는다.
 
 프로세스의 registry 하나가 시작할 때 이 파일을 읽고, 윈도우마다 engine 이 그 값을 나눠 받아 따로
-고친다. 저장은 명령마다 파일을 다시 읽어 합친다(아래 "저장"). 항목마다 그 surface 가 속한 레이아웃 슬롯을 함께
-저장한다(`slot_of`). surface 는 한 engine 에만 있으므로 engine 은 자기 슬롯의 항목과, 자기가
+고친다. 저장은 명령마다 파일을 다시 읽어 합친다(아래 "저장"). 항목마다 그 surface 가 속한 레이아웃을 함께
+저장한다. 메인 윈도우면 레이아웃 슬롯(`slot_of`), 디스플레이 윈도우면 그 디스플레이 레이아웃(`display_of`)이다. surface 는 한 engine 에만 있으므로 engine 은 자기 레이아웃의 항목과, 자기가
 등록·변경·해제했거나 살아 있는 것을 본 surface 의 항목만 소유한다. 슬롯이 없는 headless engine 은
 하나뿐이므로 읽은 항목을 모두 소유한다.
 
@@ -58,10 +58,11 @@ surface로 남는다([attach 동작](../../dev-guide/attach-behavior.md#출처))
 - **시작할 때**: `restore_layout = false` 이면 첫 engine 을 만들기 전에 파일의 관계를 모두 버린다(이전
   실행의 surface 는 어느 윈도우에도 돌아오지 않는다). 켜져 있으면 시작 복원(journal bootstrap)이 슬롯을
   정한 뒤, 복원한 engine 을 그 슬롯에 다시 묶고 다시 열 수 있는 슬롯(journal 이 아는 은퇴하지 않은
-  슬롯)과 열린 슬롯 밖의 항목을 지운다. 슬롯 표시가 없는 이전 형식의 항목은 첫 복원 윈도우의 슬롯에
+  슬롯)·디스플레이 레이아웃과 지금 열린 것 밖의 항목을 지운다. 슬롯 표시가 없는 이전 형식의 항목은 첫 복원 윈도우의 슬롯에
   속한 것으로 본다.
 - **윈도우를 닫을 때**: `restore_layout = false` 라 슬롯을 다시 열지 않으면 그 윈도우가 소유한 항목(빈
-  부모 목록·다음 번호 포함)을 지운다. 켜져 있으면 윈도우를 다시 열 수 있으므로 그대로 둔다.
+  부모 목록·다음 번호 포함)을 지운다. 켜져 있으면 윈도우를 다시 열 수 있으므로 그대로 둔다. 디스플레이 윈도우는
+  이 설정과 관계없이 workspace 가 하나도 남지 않았을 때만 지운다. 플러그인 창은 이 설정과 관계없이 지운다.
 
 ### External 부모
 
@@ -103,28 +104,28 @@ spawn은 지정한 workspace의 pane에 `terminal` 탭을 만들고 registry에 
 진행한다. Codex·Claude 플러그인은 이 ID를 받은 뒤 session token과 surface ID를 포함한
 명령을 구성해 `surface.send`로 보낸다. 호스트는 지정된 명령 문자열을 그대로 전송한다.
 
-점유 처리는 내부 함수 `occupy_soft(child, parent)`, `release_occupancy(child)`,
-`release_soft_occupancy(child, parent)`를 사용한다. 외부 `occupancy.*` IPC는 없다
+점유는 부모를 기록하며 설정하고(`occupy_soft`·`acquire_soft`), 같은 부모를 확인한 뒤 해제한다(`release_soft_occupancy`·`release_soft`). 부모를 확인하지 않는 `release_occupancy(child)`는 사용자가 직접 점유를 풀 때만 쓴다. 외부 `occupancy.*` IPC는 없다
 ([Attach 메커니즘](../../dev-guide/attach-behavior.md)).
 
 ### adopt와 release
 
 adopt는 새 PTY를 만들지 않고 기존 surface를 자식으로 등록한다. 대상 존재, 자기 자신인지,
-이미 등록됐는지, 부모의 조상인지, hard 점유 중인지를 순서대로 검사하고 soft 점유를 시도한다.
+이미 등록됐는지, 부모의 조상인지, hard 점유 중인지, 다른 부모가 soft 점유했는지를 순서대로 검사한다.
 부모-자식 관계는 트리이므로 대상이 부모의 surface 부모 사슬에 있으면 순환이 생겨 거절한다. registry가
 관계를 파일에 쓰는 자리도 같은 순환을 거절하므로 원격 spawn 결과 등록 같은 다른 adopt 경로도 순환을 만들지
 못한다. 이미 저장된 순환은 끊지 않는다. 시작 읽기가 그 surface를 경고 로그로 남기고, 사슬을 걷는 쪽이
-지난 surface를 기억해 멈춘다. 다른 부모의
-soft 점유 때문에 실패하면 registry는 변경하지 않는다. spawn과 달리 점유를 먼저 확보해
-자식 목록과 점유 목록이 어긋나지 않게 한다.
+지난 surface를 기억해 멈춘다. 검사에서 거절하면 registry는 변경하지 않는다. 통과하면 관계를 파일에 저장하고,
+저장이 끝난 뒤 soft 점유를 설정하고 답한다. 저장이 실패하면 점유하지 않고 오류로 답한다. 저장하는 사이
+대상이 닫히거나 바뀌었으면 관계만 저장됐다는 오류로 답한다(`src/runtime/child_terminal/effects.rs`).
 
-release는 자식 관계와 soft 점유만 제거하고 탭은 남긴다. registry에서 제거한 뒤 저장하며,
-점유는 부모까지 확인하는 `release_soft_occupancy(child, parent)`로 해제한다. 따라서 hard
+release는 자식 관계와 soft 점유만 제거하고 탭은 남긴다. registry에서 제거해 저장하고,
+저장이 끝난 뒤 부모까지 확인하는 `release_soft(child, parent)`로 점유를 해제한다. 따라서 hard
 점유를 해제하지 않는다. 점유가 이미 풀려 있어 해제에 실패하더라도 경고만 기록하고
-관계 제거는 성공한다. kill은 같은 방식으로 관계와 soft 점유를 제거한 뒤 surface도 닫는다.
+관계 제거는 성공한다. kill은 surface를 닫고, 닫힌 surface를 정리하면서 관계와 soft 점유를 제거한다.
 kill도 hard 점유는 해제하지 않는다. child가 원격 attach로 hard 점유되어 있으면 `surface.close`와
 같은 사유로 거절하고 관계·점유·탭을 그대로 둔다. 점유를 강제로 풀면 holder가 workspace 전체에서
-분리되기 때문이다.
+분리되기 때문이다. 예외로 원격 holder가 만든 자식(`attach:o<n>` 부모)을 그 holder의 호출을 처리하는 plugin이
+kill하면 holder가 스스로 닫은 것으로 처리한다(`src/app/journal/commands/close.rs`의 `attach_child_kill`).
 
 Claude의 PTY 오류 스캐너는 `terminal.parent`로 관계가 남아 있는지 확인한다. release 후에도
 surface는 살아 있으므로 `surface.locate`로 대신 판단하면 감시를 끝낼 수 없다.
@@ -389,7 +390,8 @@ surface_id 로 자동 해석하지 않고, **인자 의미는 index 로 고정�
 | 그 외(오타·범위 밖·이미 정리됨) | `… (valid child indices: 0, 2; 2 children)` |
 | 그 외 + 등록된 child 가 0 | `… (no children registered under surface 9000)` |
 
-kill/release/respawn/set-nickname 네 경로가 같은 메시지를 쓴다. 실패는 `exit=1` + stderr 이므로, 일괄
+release, set-nickname, `--cwd` 없는 respawn이 이 메시지를 쓴다. kill과 `--cwd`를 준 respawn은 안내 없이
+`child <n> not found for parent <id>`, `child <n> not found under surface <id>`로만 답한다. 실패는 `exit=1` + stderr 이므로, 일괄
 처리 스크립트는 **호출당 종료코드를 확인해야 한다** — 버리면 전건 실패를 성공으로 오인한다.
 
 ### `--surface` 생략과 다중 윈도우

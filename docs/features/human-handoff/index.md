@@ -64,7 +64,7 @@ key·scope·직렬화와 기록 제출은 app 기능 모듈 `approval_records` �
 ## 인터페이스
 
 - **AI Agent**: `approval.request`(`Approval` 권한) → `approval.await`. capability elevation·cap require_approval 도 같은 메커니즘 위에 얹힌다([capability-elevation](../capability-elevation/index.md), [telemetry](../telemetry/index.md)).
-- **사용자**: popup 응답 / `tasty approval {request,respond,await,get,list,history,summary}`.
+- **사용자**: popup 응답 / `tasty approval {request,respond,cancel,await,get,list,history,summary}`.
 
 ## 관련
 
