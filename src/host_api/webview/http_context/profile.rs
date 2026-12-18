@@ -7,6 +7,9 @@ mod lease;
 mod process;
 mod reclaim;
 mod record;
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -82,7 +85,7 @@ impl PreparedProfile {
         }
         let owner = process::Identity::current()?;
         let (name, dir) = namespace.create_root()?;
-        let root = parent.join(&name);
+        let root = parent.join_local(&name);
         let record = record::Record::new(&namespace, &dir, root.clone(), owner);
         let cleanup_record = record.clone();
         let result = (|| {
@@ -92,8 +95,8 @@ impl PreparedProfile {
             namespace.validate()?;
             dir.check_link(&namespace.dir, &name)?;
             Ok(Self(Arc::new(Paths {
-                data: root.join("data"),
-                cache: root.join("cache"),
+                data: root.join_local("data"),
+                cache: root.join_local("cache"),
                 root,
                 record,
             })))

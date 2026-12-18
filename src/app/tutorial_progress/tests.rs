@@ -2,6 +2,7 @@ use super::*;
 use crate::adapters::ui::tutorial::History;
 use std::time::{Duration, Instant};
 use tasty_tutorial::TutorialRuntime;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn writer() -> (
     tempfile::TempDir,
@@ -9,7 +10,7 @@ fn writer() -> (
     StateQueue,
 ) {
     let dir = tempfile::tempdir().unwrap();
-    let db = crate::db::Db::open(&dir.path().join("state.db")).unwrap();
+    let db = crate::db::Db::open(&dir.path().join_local("state.db")).unwrap();
     let (parts, shared) = crate::db::writer::start(
         db,
         tasty_utils::batch_writer::Limits::default(),
@@ -30,7 +31,7 @@ fn poll_until_settled(history: &mut History, runtime: &mut TutorialRuntime) {
             if last || std::mem::replace(&mut started, true) {
                 history.poll_progress(runtime);
                 if !last {
-                    std::thread::sleep(Duration::from_millis(1));
+                    tasty_utils::time::sleep(Duration::from_millis(1));
                 }
             }
             history.pending_progress_is_empty()
@@ -95,7 +96,7 @@ fn a_resume_step_saved_under_the_old_inspect_id_resumes_at_the_workflow_step() {
         .position(|step| step.id == "inspect_workflow")
         .expect("inspect_workflow step");
     assert_ne!(step, 0, "the renamed step is not the first step");
-    let conn = rusqlite::Connection::open(dir.path().join("state.db")).unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join_local("state.db")).unwrap();
     conn.execute(
         "INSERT INTO tutorial_progress(topic_id, revision, resume_step, row_version) VALUES(?1, ?2, 'inspect_dag', 3)",
         rusqlite::params![pipeline.id, pipeline.revision],

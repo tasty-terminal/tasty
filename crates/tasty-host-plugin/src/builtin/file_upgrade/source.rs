@@ -5,6 +5,7 @@ use std::{
     io,
     path::{Path, PathBuf},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(super) struct PreparedSource {
     canonical: PathBuf,
@@ -22,16 +23,16 @@ impl PreparedSource {
         id: &str,
     ) -> io::Result<Self> {
         Ok(Self {
-            canonical: source.canonicalize()?,
+            canonical: tasty_utils::path_resolve::canonical_native(source)?,
             known_path: known_path.to_path_buf(),
-            manifest: required_digest(&source.join("tasty-plugin.toml"))?,
-            signature: optional_digest(&source.join("tasty-plugin.toml.sig"))?,
+            manifest: required_digest(&source.join_local("tasty-plugin.toml"))?,
+            signature: optional_digest(&source.join_local("tasty-plugin.toml.sig"))?,
             key: known.lookup(id).cloned(),
             choice: known.unverified_choice(id).cloned(),
         })
     }
     pub(super) fn validate(&self, source: &Path, id: &str) -> io::Result<KnownPlugins> {
-        if source.canonicalize()? != self.canonical {
+        if tasty_utils::path_resolve::canonical_native(source)? != self.canonical {
             return Err(changed());
         }
         self.validate_manifest(source)?;
@@ -44,8 +45,8 @@ impl PreparedSource {
         Ok(known)
     }
     pub(super) fn validate_manifest(&self, directory: &Path) -> io::Result<()> {
-        if required_digest(&directory.join("tasty-plugin.toml"))? != self.manifest
-            || optional_digest(&directory.join("tasty-plugin.toml.sig"))? != self.signature
+        if required_digest(&directory.join_local("tasty-plugin.toml"))? != self.manifest
+            || optional_digest(&directory.join_local("tasty-plugin.toml.sig"))? != self.signature
         {
             return Err(changed());
         }

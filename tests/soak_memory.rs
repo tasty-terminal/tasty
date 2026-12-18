@@ -17,10 +17,12 @@
 
 mod common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use common::TastyInstance;
 use serde_json::{Value, json};
@@ -33,8 +35,7 @@ fn env_u64(key: &str, default: u64) -> u64 {
 }
 
 fn now_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+    tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
 }
@@ -154,7 +155,7 @@ fn cycle_tab_churn(inst: &TastyInstance, pane_id: u64) {
         "S1: surface {surface_id} never became ready"
     );
     inst.call("tab.close", json!({ "tab_id": tab_id }));
-    std::thread::sleep(Duration::from_millis(100));
+    tasty_utils::time::sleep(Duration::from_millis(100));
 }
 
 fn cycle_split_churn(inst: &TastyInstance, surface0: u64) {
@@ -174,7 +175,7 @@ fn cycle_split_churn(inst: &TastyInstance, surface0: u64) {
         "S2: surface {new_sid} never became ready"
     );
     inst.call("surface.close", json!({ "surface_id": new_sid }));
-    std::thread::sleep(Duration::from_millis(100));
+    tasty_utils::time::sleep(Duration::from_millis(100));
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -259,10 +260,10 @@ fn cycle_plugin_view_churn(inst: &TastyInstance, surface0: u64, kind: ViewKind) 
                 "S6: {kind:?} surface {new_sid} resource count did not increase (count {now}, before {before})"
             );
         }
-        None => std::thread::sleep(Duration::from_millis(700)),
+        None => tasty_utils::time::sleep(Duration::from_millis(700)),
     }
     inst.call("surface.close", json!({ "surface_id": new_sid }));
-    std::thread::sleep(Duration::from_millis(100));
+    tasty_utils::time::sleep(Duration::from_millis(100));
 }
 
 /// not found 출력이 나온 재시도 횟수다. 입력 유실의 단서로 기록하지만 이 문자열만으로 첫 바이트 유실을 확정하지는 않는다.
@@ -293,7 +294,7 @@ fn wait_heavy_output(limit: Duration, mut read: impl FnMut() -> String) -> Heavy
         }
         past = start.elapsed() >= limit;
         if !past {
-            std::thread::sleep(Duration::from_millis(50));
+            tasty_utils::time::sleep(Duration::from_millis(50));
         }
     }
 }
@@ -308,7 +309,7 @@ fn cycle_heavy_output(inst: &TastyInstance, surface_id: u64) {
             HeavyOutput::InputLost => {
                 INPUT_INCIDENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 eprintln!("S4: input-loss incident (attempt {attempt}) — first byte dropped");
-                std::thread::sleep(Duration::from_millis(500));
+                tasty_utils::time::sleep(Duration::from_millis(500));
             }
         }
     }
@@ -323,12 +324,12 @@ fn cycle_ipc_churn(inst: &TastyInstance) {
 }
 
 fn cycle_idle() {
-    std::thread::sleep(Duration::from_secs(30));
+    tasty_utils::time::sleep(Duration::from_secs(30));
 }
 
 fn checkpoint(inst: &TastyInstance, scenario: &str, cycle: u64) -> Value {
     // 지연 정리가 반영될 시간을 둔다. 고정 대기이므로 정리 완료를 동기화하지는 않는다.
-    std::thread::sleep(Duration::from_secs(2));
+    tasty_utils::time::sleep(Duration::from_secs(2));
     let gpu = inst.call("system.gpu_stats", json!({}));
     let surfaces = inst
         .call("surface.list", json!({}))
@@ -358,11 +359,11 @@ fn soak() {
     let out_dir = std::env::var_os("SOAK_OUT_DIR")
         .map(PathBuf::from)
         // 이유: 수동 실행의 공용 기본 출력 폴더다. 파일명은 시나리오와 초 단위 시각이므로 같은 시나리오를 동시에 실행하면 충돌할 수 있다.
-        .unwrap_or_else(|| std::env::temp_dir().join("tasty-soak"));
+        .unwrap_or_else(|| std::env::temp_dir().join_local("tasty-soak"));
 
     std::fs::create_dir_all(&out_dir).expect("failed to create SOAK_OUT_DIR");
     let out_path = out_dir
-        .join(format!("soak-{}-{}.jsonl", scenario, now_epoch() as u64))
+        .join_local(format!("soak-{}-{}.jsonl", scenario, now_epoch() as u64))
         .display()
         .to_string();
     let mut out = std::fs::File::create(&out_path).expect("failed to create output file");
@@ -402,7 +403,7 @@ fn soak() {
                 3 => cycle_heavy_output(&inst, surface0),
                 4 => cycle_plugin_view_churn(&inst, surface0, ViewKind::nth(cycle / 8)),
                 5 | 6 => cycle_ipc_churn(&inst),
-                _ => std::thread::sleep(Duration::from_secs(5)),
+                _ => tasty_utils::time::sleep(Duration::from_secs(5)),
             },
             other => panic!("unknown SOAK_SCENARIO '{other}' (s1|s2|s4|s6|s7|s8|s9)"),
         }

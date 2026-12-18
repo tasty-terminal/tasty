@@ -68,7 +68,7 @@ mod tests {
             tasty_utils::test_wait::holds_by_every(deadline, Duration::ZERO, |last| {
                 if last || std::mem::replace(&mut started, true) {
                     if !last {
-                        std::thread::sleep(Duration::from_millis(10));
+                        tasty_utils::time::sleep(Duration::from_millis(10));
                     }
                     core.memory_access().reap_detached();
                 }

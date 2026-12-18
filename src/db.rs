@@ -10,6 +10,9 @@ mod migrations;
 pub(crate) mod writer;
 
 #[cfg(any(feature = "gui", test))]
+use tasty_utils::local_path::LocalPathExt as _;
+
+#[cfg(any(feature = "gui", test))]
 use std::io;
 #[cfg(any(feature = "gui", test))]
 use std::path::{Path, PathBuf};
@@ -151,7 +154,7 @@ static SHARED: std::sync::OnceLock<writer::SharedState> = std::sync::OnceLock::n
 
 #[cfg(feature = "gui")]
 pub fn default_db_path() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|d| d.join("state.db"))
+    tasty_utils::path::tasty_home().map(|d| d.join_local("state.db"))
 }
 
 /// 이번 실행에서 초기화를 이미 시도했는지. 실패한 뒤 창마다 다시 열어 안내가 쌓이지 않게 한다.
@@ -235,7 +238,7 @@ mod tests {
     #[test]
     fn journal_size_limit_matches_the_memory_store() {
         let tmp = tempfile::tempdir().unwrap();
-        let db = Db::open(&tmp.path().join("state.db")).unwrap();
+        let db = Db::open(&tmp.path().join_local("state.db")).unwrap();
         let limit: i64 = db
             .conn
             .query_row("PRAGMA journal_size_limit", [], |r| r.get(0))
@@ -247,7 +250,7 @@ mod tests {
     #[test]
     fn a_failed_open_is_reported_once_and_leaves_the_file_untouched() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("state.db");
+        let path = tmp.path().join_local("state.db");
         let junk = b"not a sqlite database, just bytes".repeat(64);
         std::fs::write(&path, &junk).unwrap();
         let attempted = std::sync::atomic::AtomicBool::new(false);
@@ -271,7 +274,7 @@ mod tests {
     #[test]
     fn a_successful_open_hands_over_the_connection_once() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("state.db");
+        let path = tmp.path().join_local("state.db");
         let attempted = std::sync::atomic::AtomicBool::new(false);
         let opened = init_once(&attempted, || Db::open(&path).map(|db| (path.clone(), db)));
         let InitOutcome::Opened(db) = opened else {

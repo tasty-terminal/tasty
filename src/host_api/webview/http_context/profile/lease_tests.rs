@@ -71,12 +71,12 @@ impl DeadRoot {
         let mut owner = OwnedChild::start(parent.path(), false);
         owner.finish();
         let root = owner.root.clone();
-        disk::write(root.join("data/first"), FIRST).unwrap();
-        disk::write(root.join("data/target"), target_content()).unwrap();
+        disk::write(root.join_local("data/first"), FIRST).unwrap();
+        disk::write(root.join_local("data/target"), target_content()).unwrap();
         Self { parent, root }
     }
     fn path(&self, name: &str) -> PathBuf {
-        self.root.join(name)
+        self.root.join_local(name)
     }
     #[track_caller]
     fn assert_retained_intact(&self) {
@@ -205,7 +205,7 @@ impl Holder {
     fn table(&self) -> tempfile::TempDir {
         let table = namespace();
         let pid = self.process.file_name().unwrap();
-        std::os::unix::fs::symlink(&self.process, table.path().join(pid)).unwrap();
+        std::os::unix::fs::symlink(&self.process, table.path().join_local(pid)).unwrap();
         table
     }
     /// Reports whether it was alive when asked to finish, so what was seen was a live process.
@@ -426,7 +426,7 @@ fn an_exhausted_walk_still_retains_a_root_a_denied_process_holds() {
 #[test]
 fn a_file_replaced_after_inspection_is_not_leased_or_removed() {
     let outside = namespace();
-    let sentinel = outside.path().join("sentinel");
+    let sentinel = outside.path().join_local("sentinel");
     disk::write(&sentinel, b"untouched").unwrap();
     let replacements: [&dyn Fn(&Path); 2] = [
         &|path| std::os::unix::fs::symlink(&sentinel, path).unwrap(),
@@ -479,7 +479,7 @@ fn a_file_that_cannot_be_opened_retains_the_root() {
 fn the_file_modes_webkit_creates_do_not_retain_the_root() {
     let dead = DeadRoot::new();
     for (name, mode) in [("a", 0o644), ("b", 0o664), ("c", 0o600), ("d", 0o400)] {
-        let path = dead.path("cache").join(name);
+        let path = dead.path("cache").join_local(name);
         disk::write(&path, b"cache entry").unwrap();
         disk::set_permissions(&path, disk::Permissions::from_mode(mode)).unwrap();
     }
@@ -619,7 +619,7 @@ fn the_lease_break_handler_is_not_inherited_by_children() {
     run_alone("handler_inheritance_alone");
 }
 fn signal_set(status_of: &Path, field: &str) -> u64 {
-    let status = disk::read_to_string(status_of.join("status")).unwrap();
+    let status = disk::read_to_string(status_of.join_local("status")).unwrap();
     let value = status
         .lines()
         .find_map(|line| line.strip_prefix(field))
@@ -817,7 +817,7 @@ fn a_visible_process_holding_an_unlinked_file_retains_the_root() {
     dead.assert_removed_after(audit);
 }
 fn with_recorded_owner(root: &Path, change: impl FnOnce(&mut serde_json::Value)) {
-    let path = root.join(record::NAME);
+    let path = root.join_local(record::NAME);
     let mut value: serde_json::Value = serde_json::from_slice(&disk::read(&path).unwrap()).unwrap();
     change(&mut value["owner"]);
     disk::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
@@ -980,7 +980,7 @@ fn a_root_beyond_the_descriptor_limit_is_retained_without_raising_the_limit() {
 fn descriptor_limit_alone() {
     let dead = DeadRoot::new();
     for index in 0..200 {
-        disk::write(dead.path("cache").join(format!("{index}")), b"entry").unwrap();
+        disk::write(dead.path("cache").join_local(format!("{index}")), b"entry").unwrap();
     }
     let original = descriptor_limit();
     let open = disk::read_dir("/proc/self/fd").unwrap().count() as u64;

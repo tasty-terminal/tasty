@@ -382,6 +382,7 @@ fn normalize_optional_font_scale_mode(opt: &mut Option<String>, label: &str, cha
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 정수 변형 플러그인 설정은 파일에 TOML 정수로 적히고 그대로 읽힌다(2^53 밖·i64 양 끝 포함).
     #[test]
@@ -636,7 +637,7 @@ ui_scale = "large"
     #[test]
     fn unparsable_settings_file_is_left_in_place_by_load() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("config.toml");
+        let path = tmp.path().join_local("config.toml");
         std::fs::write(&path, "this is not = valid toml [[[").unwrap();
 
         for _ in 0..2 {
@@ -652,7 +653,7 @@ ui_scale = "large"
             "this is not = valid toml [[[",
             "로드는 원본을 옮기지 않는다"
         );
-        assert!(!tmp.path().join("config.toml.bak").exists());
+        assert!(!tmp.path().join_local("config.toml.bak").exists());
     }
 
     /// 보존은 실제로 덮어쓰는 순간에 일어난다. 저장 뒤 원본은 `.bak` 에, 새 값은 원래
@@ -660,13 +661,13 @@ ui_scale = "large"
     #[test]
     fn saving_over_an_unparsable_file_preserves_it_first() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("config.toml");
+        let path = tmp.path().join_local("config.toml");
         std::fs::write(&path, "this is not = valid toml [[[").unwrap();
 
         let loaded = Settings::load_from_path(&path);
         loaded.save_to_path(&path).unwrap();
 
-        let backup = tmp.path().join("config.toml.bak");
+        let backup = tmp.path().join_local("config.toml.bak");
         assert_eq!(
             std::fs::read_to_string(&backup).unwrap(),
             "this is not = valid toml [[[",
@@ -678,14 +679,14 @@ ui_scale = "large"
         );
         // 두 번째 저장은 방금 쓴 정상 파일을 백업으로 옮기지 않는다.
         loaded.save_to_path(&path).unwrap();
-        assert!(!tmp.path().join("config.toml.bak.2").exists());
+        assert!(!tmp.path().join_local("config.toml.bak.2").exists());
     }
 
     /// 파일이 없는 것은 정상이다 — 첫 실행. 저장을 막을 이유가 없다.
     #[test]
     fn missing_settings_file_is_clean() {
         let tmp = tempfile::tempdir().unwrap();
-        let loaded = Settings::load_from_path(&tmp.path().join("config.toml"));
+        let loaded = Settings::load_from_path(&tmp.path().join_local("config.toml"));
         assert_eq!(loaded.origin, SettingsOrigin::Clean);
     }
 
@@ -695,7 +696,7 @@ ui_scale = "large"
     fn unreadable_settings_file_blocks_save_and_is_left_in_place() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("config.toml");
+        let path = tmp.path().join_local("config.toml");
         std::fs::write(&path, "[general]\nshell = \"/bin/zsh\"\n").unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
 
@@ -707,7 +708,7 @@ ui_scale = "large"
         );
 
         // OS 쓰기 권한이 아닌 origin 검사로 거절하는지 보려고 쓰기 가능한 경로에도 저장한다.
-        let writable = tmp.path().join("elsewhere.toml");
+        let writable = tmp.path().join_local("elsewhere.toml");
         assert!(
             loaded.save_to_path(&writable).is_err(),
             "쓸 수 있는 자리라도 거부해야 한다 — 거부의 근거는 파일 권한이 아니라 \
@@ -727,7 +728,7 @@ ui_scale = "large"
             "원본이 그대로 있어야 한다"
         );
         assert!(
-            !tmp.path().join("config.toml.bak").exists(),
+            !tmp.path().join_local("config.toml.bak").exists(),
             "백업도 만들지 않는다"
         );
     }
@@ -735,7 +736,7 @@ ui_scale = "large"
     #[test]
     fn valid_settings_file_stays_clean() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("config.toml");
+        let path = tmp.path().join_local("config.toml");
         std::fs::write(&path, "[general]\nshell = \"/bin/zsh\"\n").unwrap();
         let loaded = Settings::load_from_path(&path);
         assert_eq!(loaded.origin, SettingsOrigin::Clean);

@@ -229,3 +229,27 @@ fn card_fields_use_the_raised_box() {
         "두 상자가 같으면 이 시험은 구분하지 못한다"
     );
 }
+
+#[test]
+fn only_surface_actions_show_the_destination_control() {
+    let format = format_catalog();
+    let handlers = handler_catalog();
+    let mut fh = FileHandlerEditDraft::default();
+    fh.add_handler_form.open = true;
+    let h = Harness::new();
+    let label = t("settings.file_handler.handlers.field_placement");
+    for kind in [
+        AddHandlerActionKind::System,
+        AddHandlerActionKind::OpenSurface,
+        AddHandlerActionKind::Ipc,
+    ] {
+        fh.add_handler_form.action_kind = kind;
+        let p = h.frame(Vec::new(), &mut |ui| {
+            draw_handlers(ui, &mut fh, &format, &handlers)
+        });
+        assert_eq!(
+            p.has(label),
+            matches!(kind, AddHandlerActionKind::OpenSurface)
+        );
+    }
+}

@@ -5,6 +5,7 @@
 //! 동등한 다른 논리식을 모두 인정하거나 응답의 오류 코드·실제 도달 여부를 검증하는 것은 아니다.
 //! 플랫폼 조건이 없는 다른 분기가 있어도 정확한 반대 조건의 짝을 요구한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::match_arms::Source;
@@ -17,7 +18,7 @@ const DISPATCH_SOURCES: &[&str] = &["src/adapters/ipc/handler.rs"];
 const MIN_PLATFORM_ARMS: usize = 2;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(repo_root().join(rel))
+    std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n")
 }
@@ -266,10 +267,10 @@ mod platform_uniform_layers {
         let root = repo_root();
         let mut files = Vec::new();
         for t in UNIFORM_TREES {
-            rs_files(&root.join(t), &mut files);
+            rs_files(&root.join_local(t), &mut files);
         }
         for f in UNIFORM_FILES {
-            files.push(root.join(f));
+            files.push(root.join_local(f));
         }
         files.sort();
         assert!(

@@ -15,6 +15,7 @@ tasty-type-geometry = { path = "../tasty-type-geometry" }
 tasty-ui-widgets = { path = "../tasty-ui-widgets" }
 
 [dev-dependencies]
+tasty-utils = { path = "../tasty-utils" }
 tasty-themes = { path = "../tasty-themes" }
 toml = "0.8"
 

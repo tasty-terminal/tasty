@@ -81,6 +81,7 @@ fn both_split_axes_use_normal_geometry_and_only_clip_real_resources() {
             let view = Arc::new(());
             let op = if pane_split {
                 StructuralOp::SplitPane {
+                    placement: Default::default(),
                     anchor_surface_id: anchor,
                     direction,
                     surface_kind: "terminal".into(),
@@ -89,6 +90,7 @@ fn both_split_axes_use_normal_geometry_and_only_clip_real_resources() {
                 }
             } else {
                 StructuralOp::SplitSurface {
+                    placement: Default::default(),
                     surface_id: anchor,
                     direction,
                     surface_kind: "terminal".into(),
@@ -758,6 +760,7 @@ fn local_split_before_keeps_its_bounds_after_failure() {
     let core = &engine.core_state;
     let view = Arc::new(());
     let op = StructuralOp::SplitSurface {
+        placement: tasty_ipc::stream::SplitPlacement::Before,
         surface_id: 201,
         direction: SplitAxis::Vertical,
         surface_kind: "terminal".into(),

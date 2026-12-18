@@ -31,9 +31,8 @@ pub fn record(
         return;
     }
 
-    let ts_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    let ts_ms = tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0);
     let kind = AuditCallerKind::from_caller(caller);
     let agent = caller.agent_id();

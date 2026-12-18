@@ -1,15 +1,16 @@
 use tasty_i18n::plugin_catalog::{load, override_path};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn paths_preserve_plugin_and_locale_boundaries() {
     let root = std::path::Path::new("language-root");
     assert_eq!(
         override_path(root, "com.example.viewer", "ko").unwrap(),
-        root.join("plugins/com.example.viewer/ko.toml")
+        root.join_local("plugins/com.example.viewer/ko.toml")
     );
     assert_eq!(
         override_path(root, "com.example.viewer", "fr-CA").unwrap(),
-        root.join("fr-CA/plugins/com.example.viewer.toml")
+        root.join_local("fr-CA/plugins/com.example.viewer.toml")
     );
     for id in [
         "",
@@ -34,10 +35,14 @@ fn paths_preserve_plugin_and_locale_boundaries() {
 #[test]
 fn oversized_overrides_keep_the_installed_translation() {
     let dir = tempfile::tempdir().unwrap();
-    let installed = dir.path().join("installed");
+    let installed = dir.path().join_local("installed");
     std::fs::create_dir(&installed).unwrap();
-    std::fs::write(installed.join("en.toml"), "[viewer]\nlabel='installed'").unwrap();
-    let user = dir.path().join("user");
+    std::fs::write(
+        installed.join_local("en.toml"),
+        "[viewer]\nlabel='installed'",
+    )
+    .unwrap();
+    let user = dir.path().join_local("user");
     let override_file = override_path(&user, "com.example.viewer", "en").unwrap();
     std::fs::create_dir_all(override_file.parent().unwrap()).unwrap();
     std::fs::write(

@@ -173,6 +173,7 @@ mod tests {
         use super::ShellPathStatus;
         use std::ffi::OsStr;
         use std::os::unix::fs::PermissionsExt;
+        use tasty_utils::local_path::LocalPathExt as _;
 
         #[test]
         fn a_missing_path_falls_back() {
@@ -181,7 +182,7 @@ mod tests {
         }
 
         fn file_with_mode(dir: &std::path::Path, name: &str, mode: u32) -> String {
-            let path = dir.join(name);
+            let path = dir.join_local(name);
             std::fs::write(&path, "#!/bin/sh\n").expect("write fixture");
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))
                 .expect("chmod fixture");
@@ -239,15 +240,15 @@ mod tests {
         #[test]
         fn relative_values_are_judged_at_the_launch_dir() {
             let launch = Launch::new();
-            exec(&launch.path().join("sh"));
-            exec(&launch.path().join("rel/sh"));
+            exec(&launch.path().join_local("sh"));
+            exec(&launch.path().join_local("rel/sh"));
             let base = launch.path().file_name().expect("name").to_string_lossy();
             for (raw, expected) in [
-                ("./sh".to_string(), launch.path().join("sh")),
-                ("rel/sh".to_string(), launch.path().join("rel/sh")),
+                ("./sh".to_string(), launch.path().join_local("sh")),
+                ("rel/sh".to_string(), launch.path().join_local("rel/sh")),
                 (
                     format!("../{base}/sh"),
-                    launch.path().join(format!("../{base}/sh")),
+                    launch.path().join_local(format!("../{base}/sh")),
                 ),
             ] {
                 let resolved = ResolvedShell::with_search_path(&raw, OsStr::new("/nonexistent"));
@@ -260,12 +261,12 @@ mod tests {
         #[test]
         fn a_bare_name_is_judged_by_the_file_found_on_path() {
             let launch = Launch::new();
-            let bin = launch.path().join("bin");
-            exec(&launch.path().join("zsh"));
-            exec(&bin.join("zsh"));
+            let bin = launch.path().join_local("bin");
+            exec(&launch.path().join_local("zsh"));
+            exec(&bin.join_local("zsh"));
             let resolved = ResolvedShell::with_search_path("zsh", bin.as_os_str());
             assert_eq!(resolved.status, ShellPathStatus::Usable);
-            assert_eq!(resolved.path, Some(bin.join("zsh")));
+            assert_eq!(resolved.path, Some(bin.join_local("zsh")));
 
             let missing = ResolvedShell::with_search_path("zsh", OsStr::new("/nonexistent"));
             assert_eq!(missing.status, ShellPathStatus::Missing);
@@ -277,9 +278,9 @@ mod tests {
         #[test]
         fn a_relative_path_entry_is_anchored_at_the_launch_dir() {
             let launch = Launch::new();
-            exec(&launch.path().join("rel/sh"));
+            exec(&launch.path().join_local("rel/sh"));
             let resolved = ResolvedShell::with_search_path("sh", OsStr::new("rel"));
-            assert_eq!(resolved.path, Some(launch.path().join("rel/sh")));
+            assert_eq!(resolved.path, Some(launch.path().join_local("rel/sh")));
             assert_eq!(resolved.status, ShellPathStatus::Usable);
         }
 
@@ -290,8 +291,8 @@ mod tests {
         fn a_path_under_a_non_utf8_launch_dir_is_not_usable() {
             use std::os::unix::ffi::OsStrExt;
             let root = tempfile::tempdir().expect("tempdir");
-            let launch = root.path().join(OsStr::from_bytes(b"\xff-launch"));
-            exec(&launch.join("sh"));
+            let launch = root.path().join_local(OsStr::from_bytes(b"\xff-launch"));
+            exec(&launch.join_local("sh"));
             tasty_utils::path_resolve::push_launch_dir_override(
                 tasty_utils::path_resolve::LaunchDir::Known(launch.clone()),
             );
@@ -305,7 +306,7 @@ mod tests {
         #[test]
         fn unusable_relative_values_keep_their_cause() {
             let launch = Launch::new();
-            std::fs::create_dir(launch.path().join("shdir")).expect("dir");
+            std::fs::create_dir(launch.path().join_local("shdir")).expect("dir");
             file_with_mode(launch.path(), "plain", 0o644);
             let dir = ResolvedShell::with_search_path("./shdir", OsStr::new(""));
             assert_eq!(dir.status, ShellPathStatus::Directory);
@@ -313,7 +314,7 @@ mod tests {
             assert_eq!(plain.status, ShellPathStatus::NotExecutable);
             let gone = ResolvedShell::with_search_path("./gone", OsStr::new(""));
             assert_eq!(gone.status, ShellPathStatus::Missing);
-            assert_eq!(gone.path, Some(launch.path().join("gone")));
+            assert_eq!(gone.path, Some(launch.path().join_local("gone")));
         }
 
         #[test]
@@ -328,11 +329,12 @@ mod tests {
     #[cfg(windows)]
     mod windows {
         use super::ShellPathStatus;
+        use tasty_utils::local_path::LocalPathExt as _;
         use tasty_utils::shell_family::ShellFamily;
 
         fn files(root: &std::path::Path, names: &[&str]) {
             for name in names {
-                let path = root.join(name);
+                let path = root.join_local(name);
                 std::fs::create_dir_all(path.parent().expect("parent")).expect("fixture dir");
                 std::fs::write(&path, "").expect("write fixture");
             }
@@ -345,7 +347,7 @@ mod tests {
         #[test]
         fn only_a_git_for_windows_layout_is_usable() {
             let dir = tempfile::tempdir().expect("tempdir");
-            let root = dir.path().join("other place").join("PG");
+            let root = dir.path().join_local("other place").join_local("PG");
             files(
                 &root,
                 &[
@@ -356,12 +358,24 @@ mod tests {
                     "git-bash.exe",
                 ],
             );
-            assert_eq!(of(&root.join("bin/bash.exe")), ShellPathStatus::Usable);
-            assert_eq!(of(&root.join(r"bin\bash.exe")), ShellPathStatus::Usable);
-            assert_eq!(of(&root.join("usr/bin/bash.exe")), ShellPathStatus::Usable);
-            assert_eq!(of(&root.join("git-bash.exe")), ShellPathStatus::NotShell);
+            assert_eq!(
+                of(&root.join_local("bin/bash.exe")),
+                ShellPathStatus::Usable
+            );
+            assert_eq!(
+                of(&root.join_local(r"bin\bash.exe")),
+                ShellPathStatus::Usable
+            );
+            assert_eq!(
+                of(&root.join_local("usr/bin/bash.exe")),
+                ShellPathStatus::Usable
+            );
+            assert_eq!(
+                of(&root.join_local("git-bash.exe")),
+                ShellPathStatus::NotShell
+            );
 
-            let msys2 = dir.path().join("msys64");
+            let msys2 = dir.path().join_local("msys64");
             files(
                 &msys2,
                 &[
@@ -371,15 +385,15 @@ mod tests {
                 ],
             );
             assert_eq!(
-                of(&msys2.join("usr/bin/bash.exe")),
+                of(&msys2.join_local("usr/bin/bash.exe")),
                 ShellPathStatus::NotShell
             );
             assert_eq!(
-                of(&msys2.join("usr/bin/zsh.exe")),
+                of(&msys2.join_local("usr/bin/zsh.exe")),
                 ShellPathStatus::NotShell
             );
 
-            let system32 = dir.path().join("System32");
+            let system32 = dir.path().join_local("System32");
             files(
                 &system32,
                 &[
@@ -398,13 +412,13 @@ mod tests {
                 "nu.exe",
             ] {
                 assert_eq!(
-                    of(&system32.join(name)),
+                    of(&system32.join_local(name)),
                     ShellPathStatus::NotShell,
                     "{name}"
                 );
             }
 
-            let folder = dir.path().join("folder").join("bash.exe");
+            let folder = dir.path().join_local("folder").join_local("bash.exe");
             std::fs::create_dir_all(&folder).expect("fixture dir");
             assert_eq!(of(&folder), ShellPathStatus::NotShell);
         }
@@ -417,7 +431,7 @@ mod tests {
                 dir.path(),
                 &["BIN/BASH.EXE", "cmd/git.exe", "usr/bin/msys-2.0.dll"],
             );
-            let shell = dir.path().join("BIN/BASH.EXE");
+            let shell = dir.path().join_local("BIN/BASH.EXE");
             assert_eq!(of(&shell), ShellPathStatus::Usable);
             assert_eq!(
                 ShellFamily::detect(&shell.to_string_lossy()),
@@ -440,8 +454,11 @@ mod tests {
             // 없는 경로는 머신의 드라이브 루트 상태에 기대지 않게 격리한 임시 폴더 아래에 둔다.
             let dir = tempfile::tempdir().expect("tempdir");
             for missing in [
-                dir.path().join("bin").join("zsh"),
-                dir.path().join("Git").join("bin").join("bash.exe"),
+                dir.path().join_local("bin").join_local("zsh"),
+                dir.path()
+                    .join_local("Git")
+                    .join_local("bin")
+                    .join_local("bash.exe"),
             ] {
                 let status = of(&missing);
                 assert_eq!(status, ShellPathStatus::Missing, "{}", missing.display());
@@ -479,13 +496,14 @@ mod tests {
         fn rooted_and_drive_relative_values_are_judged_at_the_resolved_file() {
             use crate::shell_path::ResolvedShell;
             let dir = tempfile::tempdir().expect("tempdir");
-            let root = dir.path().join("PG");
+            let root = dir.path().join_local("PG");
             files(
                 &root,
                 &["bin/bash.exe", "cmd/git.exe", "usr/bin/msys-2.0.dll"],
             );
-            std::fs::create_dir_all(root.join("folder").join("bash.exe")).expect("fixture dir");
-            let bash = root.join("bin").join("bash.exe");
+            std::fs::create_dir_all(root.join_local("folder").join_local("bash.exe"))
+                .expect("fixture dir");
+            let bash = root.join_local("bin").join_local("bash.exe");
             let text = bash.to_str().expect("utf-8 tempdir");
             let (drive, rooted) = text.split_at(2);
             assert!(drive.ends_with(':'), "{text}");
@@ -505,7 +523,7 @@ mod tests {
                 assert_eq!(missing.status, ShellPathStatus::Missing);
                 assert_eq!(
                     missing.path.as_deref(),
-                    Some(root.join("none").join("bash.exe").as_path())
+                    Some(root.join_local("none").join_local("bash.exe").as_path())
                 );
             }
             {

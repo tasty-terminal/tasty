@@ -62,6 +62,7 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
     use crate::temp_scratch::Scratch;
     use std::path::Path;
 
@@ -87,7 +88,7 @@ mod tests {
     /// 넘기는 것과 같은 형태다. 시험 프로세스 자신의 환경은 바꾸지 않는다.
     fn leaking(program: Command, outer: &Path) -> Command {
         let mut cmd = program;
-        cmd.env("GIT_DIR", outer.join(".git"));
+        cmd.env("GIT_DIR", outer.join_local(".git"));
         cmd
     }
 
@@ -101,20 +102,20 @@ mod tests {
 
     fn outer_repo(tag: &str) -> Outer {
         let scratch = Scratch::new(tag);
-        let root = scratch.path().join("outer");
-        let child = scratch.path().join("child");
+        let root = scratch.path().join_local("outer");
+        let child = scratch.path().join_local("child");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::create_dir_all(&child).unwrap();
         git(command("git"), &root, &["init", "-q"]);
-        std::fs::write(root.join("f"), "outer\n").unwrap();
+        std::fs::write(root.join_local("f"), "outer\n").unwrap();
         git(command("git"), &root, &["add", "f"]);
         git(
             command("git"),
             &root,
             &["-c", "commit.gpgsign=false", "commit", "-qm", "outer"],
         );
-        let config = std::fs::read(root.join(".git/config")).unwrap();
-        let index = std::fs::read(root.join(".git/index")).unwrap();
+        let config = std::fs::read(root.join_local(".git/config")).unwrap();
+        let index = std::fs::read(root.join_local(".git/index")).unwrap();
         Outer {
             _scratch: scratch,
             root,
@@ -126,8 +127,8 @@ mod tests {
 
     impl Outer {
         fn unchanged(&self) -> bool {
-            std::fs::read(self.root.join(".git/config")).unwrap() == self.config
-                && std::fs::read(self.root.join(".git/index")).unwrap() == self.index
+            std::fs::read(self.root.join_local(".git/config")).unwrap() == self.config
+                && std::fs::read(self.root.join_local(".git/index")).unwrap() == self.index
         }
     }
 
@@ -156,7 +157,7 @@ mod tests {
         git(work, &o.child, &["config", "core.bare", "false"]);
         assert!(o.unchanged(), "바깥 저장소의 config·index 가 바뀌었다");
         assert!(
-            o.child.join("config").is_file(),
+            o.child.join_local("config").is_file(),
             "자식 저장소가 만들어지지 않았다"
         );
     }
@@ -171,6 +172,6 @@ mod tests {
             &["init", "-q", "--bare"],
         );
         assert!(!o.unchanged(), "넘어온 GIT_DIR 로도 바깥 저장소가 그대로다");
-        assert!(!o.child.join("config").exists());
+        assert!(!o.child.join_local("config").exists());
     }
 }

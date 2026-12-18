@@ -5,6 +5,8 @@ use tasty_agent::TaskState;
 use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::contract::FailureStage;
 use tasty_agent::task::{TaskGraphSpec, TaskStore};
+#[cfg(unix)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::tests::fresh_ctx;
 use super::*;
@@ -45,7 +47,7 @@ fn tick_until_terminal(ctx: &RunnerContext, runner: &mut RunnerLoop<HostExecutor
         if get(ctx, id).state.is_terminal() {
             return;
         }
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
     // 마지막 sleep 뒤 러너를 더 돌리지 않고 한 번 더 읽는다.
     let state = get(ctx, id).state;
@@ -271,9 +273,9 @@ fn run_with_file_arg(path: &str, cwd: Option<&std::path::Path>, marker: &std::pa
 #[test]
 fn a_file_argument_passes_an_existing_readable_path_and_refuses_the_rest() {
     let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("in.txt");
+    let data = dir.path().join_local("in.txt");
     std::fs::write(&data, "file body").unwrap();
-    let marker = dir.path().join("ran");
+    let marker = dir.path().join_local("ran");
     let cases: Vec<(&str, Value, Option<&str>)> = vec![
         (
             "abs",
@@ -287,7 +289,11 @@ fn a_file_argument_passes_an_existing_readable_path_and_refuses_the_rest() {
         ),
         (
             "missing",
-            run_with_file_arg(dir.path().join("nope").to_str().unwrap(), None, &marker),
+            run_with_file_arg(
+                dir.path().join_local("nope").to_str().unwrap(),
+                None,
+                &marker,
+            ),
             Some("cannot be read"),
         ),
         (

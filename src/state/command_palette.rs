@@ -94,11 +94,15 @@ pub fn search<'a>(
 /// 매칭 시 점수를 반환. 없으면 None.
 ///
 /// 점수 룰:
+/// - 명령 이름 전체 일치: 2000
 /// - 정확 substring 매칭: 1000 + (단어 시작 위치면 +500) - 시작 인덱스
 /// - 부분 시퀀스 매칭: 100 - 매칭 간격 합
 fn match_score(query: &str, text: &str) -> Option<i32> {
     if query.is_empty() {
         return Some(0);
+    }
+    if query == text {
+        return Some(2000);
     }
     if let Some(idx) = text.find(query) {
         let mut score = 1000 - (idx as i32);
@@ -207,6 +211,14 @@ mod tests {
         let labels = vec!["new tab".to_string(), "renew tab".to_string()];
         let results = search("new", &cmds, &labels);
         assert_eq!(results.first().unwrap().1, &cmds[0]);
+    }
+
+    #[test]
+    fn exact_paste_precedes_queued_screenshot_commands_in_any_registration_order() {
+        let cmds = vec![host("screenshot_queue_paste_one"), host("paste")];
+        let labels = vec!["Paste next queued screenshot".into(), "Paste".into()];
+        assert_eq!(search(" paste ", &cmds, &labels)[0].1, &cmds[1]);
+        assert_eq!(search("paste next", &cmds, &labels)[0].1, &cmds[0]);
     }
 
     #[test]

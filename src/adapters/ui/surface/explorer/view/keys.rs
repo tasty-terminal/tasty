@@ -18,6 +18,13 @@ impl ExplorerView {
     /// 파일만 골랐으면 목록 순서대로 하나씩 연다. 폴더가 섞여 있으면 폴더가 하나일 때만 그
     /// 폴더로 들어가고 함께 고른 파일은 열지 않는다. 폴더가 둘 이상이면 아무것도 하지 않는다.
     pub(crate) fn open_selected_actions(&self) -> Vec<ExplorerAction> {
+        if self.selected.parent {
+            return self
+                .visible_parent()
+                .map(|p| ExplorerAction::Navigate(p.to_owned()))
+                .into_iter()
+                .collect();
+        }
         let picked: Vec<&DirEntryInfo> = self
             .shown()
             .filter(|e| self.selected.contains(&e.path))
@@ -34,12 +41,13 @@ impl ExplorerView {
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use super::*;
 
     fn entry(name: &str, is_dir: bool) -> DirEntryInfo {
         DirEntryInfo {
-            path: PathBuf::from("/w").join(name),
+            path: PathBuf::from("/w").join_local(name),
             name: name.to_string(),
             is_dir,
             ..Default::default()
@@ -67,9 +75,12 @@ mod tests {
     fn a_folder_is_entered_and_a_file_is_opened() {
         let mut v = view(vec![entry("docs", true), entry("a.txt", false)]);
         v.select_only(Path::new("/w/docs"));
-        assert_eq!(opened(&v), [("go", PathBuf::from("/w").join("docs"))]);
+        assert_eq!(opened(&v), [("go", PathBuf::from("/w").join_local("docs"))]);
         v.select_only(Path::new("/w/a.txt"));
-        assert_eq!(opened(&v), [("open", PathBuf::from("/w").join("a.txt"))]);
+        assert_eq!(
+            opened(&v),
+            [("open", PathBuf::from("/w").join_local("a.txt"))]
+        );
     }
 
     /// 문서의 여러 항목 규칙: 파일만이면 모두 열고, 폴더 하나가 섞이면 그 폴더로만 가고, 폴더가
@@ -87,12 +98,12 @@ mod tests {
         assert_eq!(
             opened(&v),
             [
-                ("open", PathBuf::from("/w").join("a.txt")),
-                ("open", PathBuf::from("/w").join("b.txt"))
+                ("open", PathBuf::from("/w").join_local("a.txt")),
+                ("open", PathBuf::from("/w").join_local("b.txt"))
             ]
         );
         v.toggle_select(Path::new("/w/docs"));
-        assert_eq!(opened(&v), [("go", PathBuf::from("/w").join("docs"))]);
+        assert_eq!(opened(&v), [("go", PathBuf::from("/w").join_local("docs"))]);
         v.toggle_select(Path::new("/w/src"));
         assert!(opened(&v).is_empty());
     }

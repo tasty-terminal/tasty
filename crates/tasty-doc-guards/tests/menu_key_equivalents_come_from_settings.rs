@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 /// 설정에서 키를 뽑는 변환 함수. 이 이름을 거친 값만 "설정에서 왔다" 로 센다.
@@ -121,8 +122,8 @@ fn sites_in(text: &str) -> Vec<(usize, Source)> {
 fn every_menu_key_equivalent_is_empty_or_from_settings() {
     let root = repo_root();
     let mut files = Vec::new();
-    rs_files(&root.join("src"), &mut files);
-    rs_files(&root.join("crates/tasty-platform/src"), &mut files);
+    rs_files(&root.join_local("src"), &mut files);
+    rs_files(&root.join_local("crates/tasty-platform/src"), &mut files);
 
     let mut seen = 0usize;
     let mut violations = Vec::new();
@@ -188,8 +189,8 @@ fn a_binding_after_the_call_does_not_count() {
 fn the_registration_sites_are_the_two_macos_menus() {
     let root = repo_root();
     let mut files = Vec::new();
-    rs_files(&root.join("src"), &mut files);
-    rs_files(&root.join("crates/tasty-platform/src"), &mut files);
+    rs_files(&root.join_local("src"), &mut files);
+    rs_files(&root.join_local("crates/tasty-platform/src"), &mut files);
     let mut owners = BTreeSet::new();
     for file in &files {
         let Ok(text) = std::fs::read_to_string(file) else {
@@ -225,19 +226,23 @@ fn the_registration_sites_are_the_two_macos_menus() {
 fn the_walk_recurses_and_takes_only_rust_files() {
     let probe = Scratch::new("menu-key-walk");
     let dir = probe.path();
-    std::fs::create_dir_all(dir.join("deep/deeper")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local("deep/deeper")).expect("합성 트리를 만들지 못했다");
 
-    std::fs::write(dir.join("top.rs"), "// zeta\n").expect("합성 .rs 실패");
-    std::fs::write(dir.join("deep/mid.rs"), "// omega\n").expect("합성 하위 .rs 실패");
-    std::fs::write(dir.join("deep/deeper/leaf.rs"), "// sigma\n").expect("합성 말단 .rs 실패");
+    std::fs::write(dir.join_local("top.rs"), "// zeta\n").expect("합성 .rs 실패");
+    std::fs::write(dir.join_local("deep/mid.rs"), "// omega\n").expect("합성 하위 .rs 실패");
+    std::fs::write(dir.join_local("deep/deeper/leaf.rs"), "// sigma\n")
+        .expect("합성 말단 .rs 실패");
     std::fs::write(
-        dir.join("notes.md"),
+        dir.join_local("notes.md"),
         "setKeyEquivalent(\"x\") 를 설명하는 문서\n",
     )
     .expect("합성 문서 실패");
-    std::fs::write(dir.join("deep/table.txt"), "setKeyEquivalent(\"y\")\n")
-        .expect("합성 잡파일 실패");
-    std::fs::write(dir.join("Makefile"), "all:\n").expect("합성 무확장자 실패");
+    std::fs::write(
+        dir.join_local("deep/table.txt"),
+        "setKeyEquivalent(\"y\")\n",
+    )
+    .expect("합성 잡파일 실패");
+    std::fs::write(dir.join_local("Makefile"), "all:\n").expect("합성 무확장자 실패");
 
     let mut found = Vec::new();
     rs_files(dir, &mut found);
@@ -271,7 +276,7 @@ fn the_walk_recurses_and_takes_only_rust_files() {
     );
 
     let mut dead = Vec::new();
-    rs_files(&dir.join("nonexistent-zeta"), &mut dead);
+    rs_files(&dir.join_local("nonexistent-zeta"), &mut dead);
     assert!(
         dead.is_empty(),
         "없는 뿌리에서 무언가를 모았다 — 순회가 다른 자리를 보고 있다"

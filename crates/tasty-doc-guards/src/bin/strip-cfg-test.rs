@@ -31,6 +31,7 @@
 //! 함께 고친다. tests/strip_cfg_test_bin.rs의 계약 시험이 이름·종료 코드를 고정한다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::cfg_predicate::blank_gated_lines;
 use tasty_doc_guards::shipping_scope::test_only_files;
@@ -68,7 +69,7 @@ fn main() {
 
     let mut files = Vec::new();
     for scan in &args[2..] {
-        let dir = root.join(scan);
+        let dir = root.join_local(scan);
         if !dir.is_dir() {
             eprintln!("스캔 루트가 없다: {}", dir.display());
             std::process::exit(2);
@@ -104,7 +105,7 @@ fn main() {
     };
 
     for (rel, src) in &sources {
-        let dst = out_dir.join(rel);
+        let dst = out_dir.join_local(rel);
         if let Some(parent) = dst.parent()
             && let Err(e) = std::fs::create_dir_all(parent)
         {

@@ -10,6 +10,7 @@
 
 use std::path::Path;
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, normalized_rel, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 주석·코드에서 모두 찾을 직접 크레이트 경로.
 const FORBIDDEN: &str = "tasty_cli::";
@@ -55,8 +56,8 @@ fn declared_under_cfg_test(rel: &str, root: &Path) -> Result<(), String> {
     };
     let dir = path.parent().unwrap_or(Path::new(""));
     let candidates = [
-        root.join(dir).with_extension("rs"),
-        root.join(dir).join("mod.rs"),
+        root.join_local(dir).with_extension("rs"),
+        root.join_local(dir).join_local("mod.rs"),
     ];
     let Some((parent_rel, src)) = candidates.iter().find_map(|c| {
         std::fs::read_to_string(c)
@@ -155,7 +156,7 @@ fn is_scan_target(found: &Walked) -> bool {
 
 /// 임의 이름의 CARGO_TARGET_DIR도 제외하도록 빌드 캐시 표식을 사용하는 순회다.
 fn walk_src(root: &Path) -> Result<Vec<Walked>, String> {
-    walk_src_under(&root.join("src"), root, &SRC_FLOOR)
+    walk_src_under(&root.join_local("src"), root, &SRC_FLOOR)
 }
 
 /// 작은 합성 트리도 같은 순회로 확인할 수 있도록 경로·하한을 인자로 받는다.
@@ -377,7 +378,7 @@ fn the_population_checks_separate_a_walked_tree_from_an_empty_one() {
 
     // 없는 경로는 공용 순회가 거부해야 한다. 깊이·앵커 판정에는 빈 목록을 직접 넘긴다.
     let dead = walk_with_floor(
-        &root.join("src-no-such-directory"),
+        &root.join_local("src-no-such-directory"),
         root,
         &SRC_FLOOR,
         Descend::SkipBuildCaches,
@@ -417,12 +418,12 @@ fn the_population_checks_separate_a_walked_tree_from_an_empty_one() {
 fn the_router_reports_a_planted_reference_and_routes_the_rest_away() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("router-probe");
     let root = scratch.path().to_path_buf();
-    let src = root.join("src");
-    std::fs::create_dir_all(src.join("zone/a/b")).expect("합성 트리를 만들지 못했다");
-    std::fs::create_dir_all(src.join("adapters")).expect("합성 트리를 만들지 못했다");
+    let src = root.join_local("src");
+    std::fs::create_dir_all(src.join_local("zone/a/b")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(src.join_local("adapters")).expect("합성 트리를 만들지 못했다");
 
     let write = |rel: &str, body: &str| {
-        std::fs::write(src.join(rel), body).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        std::fs::write(src.join_local(rel), body).unwrap_or_else(|e| panic!("{rel}: {e}"));
     };
     write("main.rs", "fn main() {}\n");
     write("adapters/cli.rs", "pub use tasty_cli::Command;\n");

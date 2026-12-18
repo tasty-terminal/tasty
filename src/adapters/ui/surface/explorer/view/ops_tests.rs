@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::explorer_files::job::{Failure, Resend};
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn report(kind: OpKind, total: usize, done: usize) -> Report {
     Report {
@@ -190,9 +191,9 @@ fn a_cancelled_job_with_nothing_left_goes_away_on_time_without_retry() {
 #[test]
 fn a_cancelled_move_still_retries_its_leftovers_through_the_copy_check() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let source = dir.path().join("a.txt");
+    let source = dir.path().join_local("a.txt");
     std::fs::write(&source, "original").expect("write");
-    let copy = dir.path().join("dst").join("a.txt");
+    let copy = dir.path().join_local("dst").join_local("a.txt");
     let mut r = report(OpKind::Move, 3, 1);
     r.undo.clear();
     r.cancelled = true;
@@ -201,10 +202,10 @@ fn a_cancelled_move_still_retries_its_leftovers_through_the_copy_check() {
         reason: Reason::SourceNotRemoved("Permission denied".into()),
     }];
     r.leftovers = vec![Leftover::before_remove(&source, &copy)];
-    r.unprocessed = vec![dir.path().join("b.txt")];
+    r.unprocessed = vec![dir.path().join_local("b.txt")];
     assert!(!result_is_timed(&r));
     let text = card_text(&card(r));
-    assert_eq!(text.retry, [dir.path().join("b.txt")]);
+    assert_eq!(text.retry, [dir.path().join_local("b.txt")]);
     assert_eq!(text.leftovers.len(), 1);
     assert_eq!(labels(&text)[0], t_fmt("explorer.result.retry", "2"));
 

@@ -245,6 +245,7 @@ pub(super) fn create(
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Security::{
         DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetFileSecurityW,
@@ -286,7 +287,7 @@ mod tests {
     #[test]
     fn protected_security_descriptor_is_present_before_payload_and_after_replace() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("controlled");
+        let path = dir.path().join_local("controlled");
         std::fs::write(&path, b"old").unwrap();
         let mut initial = descriptor(&path);
         let name = wide(&path);
@@ -403,7 +404,7 @@ mod tests {
 
     fn integrity_label_survives_or_replacement_is_rejected(level: &str) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("controlled-label");
+        let path = dir.path().join_local("controlled-label");
         std::fs::write(&path, b"old").unwrap();
         let output = std::process::Command::new("icacls")
             .arg(&path)
@@ -457,8 +458,8 @@ mod tests {
     #[test]
     fn changed_integrity_label_is_rejected_before_payload() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("source");
-        let temp = dir.path().join("target");
+        let path = dir.path().join_local("source");
+        let temp = dir.path().join_local("target");
         std::fs::write(&path, b"old").unwrap();
         let output = std::process::Command::new("icacls")
             .arg(&path)

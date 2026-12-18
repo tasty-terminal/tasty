@@ -219,6 +219,7 @@ fn hook_shell_command(
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 훅 셸은 터미널 셸과 같은 판정으로 활성 플러그인이 선언한 세션 키와 CMUX_* 를 지우고,
     /// 바깥 인스턴스의 신원 변수도 지운다. 나머지는 남긴다.
@@ -260,7 +261,7 @@ mod tests {
     #[test]
     fn inline_shell_binding_spawns_and_runs() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("hook-ran.txt");
+        let marker = dir.path().join_local("hook-ran.txt");
         // 이 검사는 임시 경로에 공백이 없다는 전제로 리다이렉트 문자열을 만든다.
         let cmd = format!("echo ok > {}", marker.display());
 
@@ -274,7 +275,7 @@ mod tests {
 
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline && !marker.exists() {
-            std::thread::sleep(Duration::from_millis(25));
+            tasty_utils::time::sleep(Duration::from_millis(25));
         }
         assert!(
             marker.exists(),
@@ -285,7 +286,7 @@ mod tests {
     #[test]
     fn shell_binding_receives_hook_env() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("hook-env.txt");
+        let marker = dir.path().join_local("hook-env.txt");
         // cmd는 > 바로 앞 숫자를 fd로 해석하므로 공백을 두고 출력은 trim한다.
         let cmd = if cfg!(windows) {
             format!(
@@ -342,7 +343,7 @@ mod tests {
     #[test]
     fn hook_shell_stdio_is_null() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("fds");
+        let marker = dir.path().join_local("fds");
         let cmd = format!(
             "a=$(readlink /proc/$$/fd/0); b=$(readlink /proc/$$/fd/1); c=$(readlink /proc/$$/fd/2); \
              echo \"$a $b $c\" > {}",
@@ -364,7 +365,7 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("resolved.txt");
+        let marker = dir.path().join_local("resolved.txt");
         // --list는 목록만 출력하므로 자식에서 검사가 재귀 실행되지 않는다.
         let cmd = format!("{basename} --list > {}", marker.display());
 
@@ -536,7 +537,7 @@ mod tests {
     #[test]
     fn shell_binding_receives_command_completed_exit_code_env() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("exit-code.txt");
+        let marker = dir.path().join_local("exit-code.txt");
         let cmd = if cfg!(windows) {
             format!("echo %TASTY_HOOK_EXIT_CODE% > {}", marker.display())
         } else {

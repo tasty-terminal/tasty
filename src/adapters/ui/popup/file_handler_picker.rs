@@ -1045,9 +1045,8 @@ pub fn draw_file_handler_picker(
     };
 
     let th = theme::theme();
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+    let now = tasty_utils::time::unix_seconds(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0);
     let empty_label = t("attach.mirror_pill_label");
     let word = t("status_bar.remote_reconnecting");

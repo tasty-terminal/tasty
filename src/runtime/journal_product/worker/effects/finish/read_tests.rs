@@ -1,6 +1,7 @@
 //! Actual SQLite fault through the production completion builder and private executor staging.
 use super::*;
 use crate::runtime::command_executor::{ExecError, Executor, GroupCommand};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn category(id: u32) -> ExecuteRequest<ResolvedCommand> {
     ExecuteRequest {
@@ -28,7 +29,7 @@ fn category(id: u32) -> ExecuteRequest<ResolvedCommand> {
 
 fn run(read_fault: bool, swallow_error: bool) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("journal.db");
+    let path = dir.path().join_local("journal.db");
     let store = EventStore::open(&path, "completion-read-test").unwrap();
     let executor = Executor::open(StructureDecider::default(), store).unwrap();
     if read_fault {

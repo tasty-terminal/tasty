@@ -36,7 +36,7 @@ fn private_permissions_unique_paths_and_memory_only_native_lifetime() {
         assert_eq!(m.mode() & 0o7777, 0o700);
         assert_eq!(m.uid(), fs::uid());
     }
-    let m = disk::metadata(root.join(record::NAME)).unwrap();
+    let m = disk::metadata(root.join_local(record::NAME)).unwrap();
     assert_eq!(m.mode() & 0o7777, 0o600);
     let lease = std::thread::spawn(move || prepared.into_native())
         .join()
@@ -48,7 +48,7 @@ fn private_permissions_unique_paths_and_memory_only_native_lifetime() {
     drop(lease);
     drop(clone);
     assert!(root.is_dir());
-    assert!(root.join(record::NAME).is_file());
+    assert!(root.join_local(record::NAME).is_file());
     let second = admitted(|| PreparedProfile::create(parent.path(), 3)).unwrap();
     assert_ne!(second.root(), root);
     discard(second).unwrap();
@@ -63,16 +63,16 @@ fn private_permissions_unique_paths_and_memory_only_native_lifetime() {
 fn explicit_unpublished_discard_removes_only_owned_root() {
     let parent = namespace();
     let outside = namespace();
-    disk::write(outside.path().join("sentinel"), b"outside").unwrap();
+    disk::write(outside.path().join_local("sentinel"), b"outside").unwrap();
     let p = admitted(|| PreparedProfile::create(parent.path(), 2)).unwrap();
     let root = p.root().to_owned();
-    disk::write(p.data_dir().join("file"), b"owned").unwrap();
+    disk::write(p.data_dir().join_local("file"), b"owned").unwrap();
     std::thread::spawn(move || discard(p).unwrap())
         .join()
         .unwrap();
     assert!(!root.exists());
     assert_eq!(
-        disk::read(outside.path().join("sentinel")).unwrap(),
+        disk::read(outside.path().join_local("sentinel")).unwrap(),
         b"outside"
     );
 }
@@ -103,7 +103,7 @@ fn capacity_counts_unclassified_entries_and_parallel_owners() {
     for p in roots {
         discard(p).unwrap();
     }
-    disk::write(parent.path().join("unknown"), b"unclassified").unwrap();
+    disk::write(parent.path().join_local("unknown"), b"unclassified").unwrap();
     assert!(matches!(
         admitted(|| PreparedProfile::create(parent.path(), 1)),
         Err(ProfileError::Capacity)
@@ -121,7 +121,7 @@ fn capacity_counts_unclassified_entries_and_parallel_owners() {
 #[test]
 fn rejects_missing_relative_symlink_and_unsafe_ancestry_without_creating_fallback() {
     let parent = namespace();
-    let missing = parent.path().join("missing");
+    let missing = parent.path().join_local("missing");
     assert!(
         matches!(PreparedProfile::create(&missing,1),Err(ProfileError::Io(e)) if e.kind()==std::io::ErrorKind::NotFound)
     );
@@ -131,14 +131,14 @@ fn rejects_missing_relative_symlink_and_unsafe_ancestry_without_creating_fallbac
         Err(ProfileError::Invalid)
     ));
     let outside = namespace();
-    let alias = parent.path().join("alias");
+    let alias = parent.path().join_local("alias");
     std::os::unix::fs::symlink(outside.path(), &alias).unwrap();
     assert!(admitted(|| PreparedProfile::create(&alias, 1)).is_err());
     assert_eq!(disk::read_dir(outside.path()).unwrap().count(), 0);
-    let unsafe_dir = parent.path().join("writable");
+    let unsafe_dir = parent.path().join_local("writable");
     disk::create_dir(&unsafe_dir).unwrap();
     disk::set_permissions(&unsafe_dir, disk::Permissions::from_mode(0o775)).unwrap();
-    let leaf = unsafe_dir.join("private");
+    let leaf = unsafe_dir.join_local("private");
     disk::create_dir(&leaf).unwrap();
     disk::set_permissions(&leaf, disk::Permissions::from_mode(0o700)).unwrap();
     assert!(matches!(
@@ -153,12 +153,12 @@ fn non_utf8_namespace_is_recorded_exactly() {
     let base = namespace();
     let parent = base
         .path()
-        .join(std::ffi::OsString::from_vec(b"private-\xff".to_vec()));
+        .join_local(std::ffi::OsString::from_vec(b"private-\xff".to_vec()));
     disk::create_dir(&parent).unwrap();
     disk::set_permissions(&parent, disk::Permissions::from_mode(0o700)).unwrap();
     let p = admitted(|| PreparedProfile::create(&parent, 1)).unwrap();
     let data: serde_json::Value =
-        serde_json::from_slice(&disk::read(p.root().join(record::NAME)).unwrap()).unwrap();
+        serde_json::from_slice(&disk::read(p.root().join_local(record::NAME)).unwrap()).unwrap();
     let bytes: Vec<u8> = serde_json::from_value(data["root_path"].clone()).unwrap();
     assert_eq!(bytes, p.root().as_os_str().as_bytes());
     discard(p).unwrap();
@@ -167,24 +167,27 @@ fn non_utf8_namespace_is_recorded_exactly() {
 fn root_inode_replacement_and_symlinks_never_delete_outside_sentinels() {
     let parent = namespace();
     let outside = namespace();
-    let sentinel = outside.path().join("sentinel");
+    let sentinel = outside.path().join_local("sentinel");
     disk::write(&sentinel, b"untouched").unwrap();
     let p = admitted(|| PreparedProfile::create(parent.path(), 3)).unwrap();
     let root = p.root().to_owned();
-    let saved = parent.path().join("saved");
+    let saved = parent.path().join_local("saved");
     disk::rename(&root, &saved).unwrap();
     disk::create_dir(&root).unwrap();
     disk::set_permissions(&root, disk::Permissions::from_mode(0o700)).unwrap();
-    disk::write(root.join("sentinel"), b"replacement").unwrap();
+    disk::write(root.join_local("sentinel"), b"replacement").unwrap();
     assert!(matches!(discard(p), Err(ProfileError::Ownership)));
-    assert_eq!(disk::read(root.join("sentinel")).unwrap(), b"replacement");
+    assert_eq!(
+        disk::read(root.join_local("sentinel")).unwrap(),
+        b"replacement"
+    );
     let r = reclaim_positive(parent.path(), 3);
     assert_eq!((r.inspected, r.removed, r.kept_uncertain), (2, 0, 2));
     let parent = namespace();
     let p = admitted(|| PreparedProfile::create(parent.path(), 1)).unwrap();
     let root = p.root().to_owned();
     drop(p);
-    disk::rename(&root, parent.path().join("saved")).unwrap();
+    disk::rename(&root, parent.path().join_local("saved")).unwrap();
     std::os::unix::fs::symlink(outside.path(), &root).unwrap();
     let r = reclaim_positive(parent.path(), 4);
     assert_eq!(r.removed, 0);
@@ -195,15 +198,15 @@ fn root_inode_replacement_and_symlinks_never_delete_outside_sentinels() {
 fn prepared_discard_rejects_inner_symlink_before_any_deletion() {
     let parent = namespace();
     let outside = namespace();
-    disk::write(outside.path().join("sentinel"), b"outside").unwrap();
+    disk::write(outside.path().join_local("sentinel"), b"outside").unwrap();
     let p = admitted(|| PreparedProfile::create(parent.path(), 1)).unwrap();
     let root = p.root().to_owned();
-    std::os::unix::fs::symlink(outside.path(), p.data_dir().join("escape")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), p.data_dir().join_local("escape")).unwrap();
     assert!(discard(p).is_err());
-    assert!(root.join(record::NAME).exists());
-    assert!(root.join("cache").exists());
+    assert!(root.join_local(record::NAME).exists());
+    assert!(root.join_local("cache").exists());
     assert_eq!(
-        disk::read(outside.path().join("sentinel")).unwrap(),
+        disk::read(outside.path().join_local("sentinel")).unwrap(),
         b"outside"
     );
 }
@@ -213,7 +216,7 @@ fn malformed_foreign_record_inode_start_and_record_symlink_are_retained() {
         let parent = namespace();
         let p = admitted(|| PreparedProfile::create(parent.path(), 1)).unwrap();
         let root = p.root().to_owned();
-        let path = root.join(record::NAME);
+        let path = root.join_local(record::NAME);
         drop(p);
         let mut value: serde_json::Value =
             serde_json::from_slice(&disk::read(&path).unwrap()).unwrap();
@@ -239,7 +242,7 @@ fn malformed_foreign_record_inode_start_and_record_symlink_are_retained() {
                 disk::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
             }
             _ => {
-                let saved = root.join("saved-record");
+                let saved = root.join_local("saved-record");
                 disk::rename(&path, &saved).unwrap();
                 std::os::unix::fs::symlink(saved, &path).unwrap();
             }
@@ -269,7 +272,7 @@ fn bounded_sweep_retains_live_roots_and_reports_remaining_entries() {
 fn preflight_then_root_replacement_is_detected_before_removal() {
     let parent = namespace();
     let outside = namespace();
-    disk::write(outside.path().join("sentinel"), b"untouched").unwrap();
+    disk::write(outside.path().join_local("sentinel"), b"untouched").unwrap();
     let p = admitted(|| PreparedProfile::create(parent.path(), 1)).unwrap();
     let root = p.root().to_owned();
     drop(p);
@@ -277,11 +280,11 @@ fn preflight_then_root_replacement_is_detected_before_removal() {
     let name = root.file_name().unwrap();
     let original_record = record::Record::read(&ns.dir.open_dir(name).unwrap()).unwrap();
     let tree = reclaim::Tree::inspect(ns.dir.open_dir(name).unwrap()).unwrap();
-    disk::rename(&root, parent.path().join("moved")).unwrap();
+    disk::rename(&root, parent.path().join_local("moved")).unwrap();
     std::os::unix::fs::symlink(outside.path(), &root).unwrap();
     assert!(tree.dispose(&ns, name, &original_record).is_err());
     assert_eq!(
-        disk::read(outside.path().join("sentinel")).unwrap(),
+        disk::read(outside.path().join_local("sentinel")).unwrap(),
         b"untouched"
     );
 }
@@ -475,13 +478,13 @@ fn restrictive_child_umask_still_creates_explicit_private_permissions() {
     let mut child = OwnedChild::start(parent.path(), true);
     for p in [
         child.root.clone(),
-        child.root.join("data"),
-        child.root.join("cache"),
+        child.root.join_local("data"),
+        child.root.join_local("cache"),
     ] {
         assert_eq!(disk::metadata(p).unwrap().mode() & 0o7777, 0o700);
     }
     assert_eq!(
-        disk::metadata(child.root.join(record::NAME))
+        disk::metadata(child.root.join_local(record::NAME))
             .unwrap()
             .mode()
             & 0o7777,
@@ -533,7 +536,7 @@ fn child_identity_proof_alone() {
     drop(dir);
     let r = reclaim_positive(parent.path(), 1);
     assert_eq!((r.kept_live, r.removed), (1, 0));
-    let file_path = child.root.join("data/open");
+    let file_path = child.root.join_local("data/open");
     let mut file = disk::OpenOptions::new()
         .create_new(true)
         .read(true)
@@ -606,23 +609,23 @@ fn deletion_error_retains_ownership_record_for_remaining_root() {
     let original_record = record::Record::read(&namespace.dir.open_dir(name).unwrap()).unwrap();
     let tree = reclaim::Tree::inspect(namespace.dir.open_dir(name).unwrap()).unwrap();
     disk::write(
-        root.join("late-owned-file"),
+        root.join_local("late-owned-file"),
         b"must remain after failed rmdir",
     )
     .unwrap();
     assert!(tree.dispose(&namespace, name, &original_record).is_err());
     assert!(
-        root.join(record::NAME).exists(),
+        root.join_local(record::NAME).exists(),
         "failed cleanup must retain the exact ownership record"
     );
     assert_eq!(
-        disk::read(root.join("late-owned-file")).unwrap(),
+        disk::read(root.join_local("late-owned-file")).unwrap(),
         b"must remain after failed rmdir"
     );
     assert!(
         record::Record::read(&namespace.dir.open_dir(name).unwrap()).unwrap() == original_record
     );
-    disk::remove_file(root.join("late-owned-file")).unwrap();
+    disk::remove_file(root.join_local("late-owned-file")).unwrap();
     discard(p).unwrap();
 }
 
@@ -643,7 +646,7 @@ pub(super) fn admitted<T>(
     loop {
         match operation() {
             Err(ProfileError::Busy) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(2))
+                tasty_utils::time::sleep(std::time::Duration::from_millis(2))
             }
             other => return other,
         }
@@ -690,7 +693,7 @@ pub(super) fn until_removed(
                 retention_diagnosis(parent)
             );
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
     }
 }
 /// What holds each root under `parent`: the owner pid of its record, a lease tried on each of its
@@ -721,7 +724,7 @@ fn retention_diagnosis(parent: &Path) -> String {
             continue;
         }
         writeln!(out, "root {}", root.display()).unwrap();
-        match disk::read(root.join(record::NAME)) {
+        match disk::read(root.join_local(record::NAME)) {
             Ok(text) => {
                 let owner = serde_json::from_slice::<record::Record>(&text)
                     .ok()
@@ -813,7 +816,7 @@ fn holding_processes(
         }
         let mut seen = Vec::new();
         let mut denied = Vec::new();
-        match disk::read_dir(process.join("fd")) {
+        match disk::read_dir(process.join_local("fd")) {
             Ok(fds) => {
                 for fd in fds.flatten() {
                     if shows(fd.path()) {
@@ -823,7 +826,7 @@ fn holding_processes(
             }
             Err(error) => denied.push(format!("fd: {error}")),
         }
-        match disk::read_to_string(process.join("maps")) {
+        match disk::read_to_string(process.join_local("maps")) {
             Ok(maps) => {
                 let root_text = root.to_string_lossy();
                 let mapped = maps.lines().filter(|line| {
@@ -835,7 +838,7 @@ fn holding_processes(
             Err(error) => denied.push(format!("maps: {error}")),
         }
         for link in ["cwd", "root", "exe"] {
-            if shows(process.join(link)) {
+            if shows(process.join_local(link)) {
                 seen.push(link.to_owned());
             }
         }
@@ -843,14 +846,14 @@ fn holding_processes(
             continue;
         }
         found += 1;
-        let stat = disk::read_to_string(process.join("stat")).unwrap_or_default();
+        let stat = disk::read_to_string(process.join_local("stat")).unwrap_or_default();
         // comm is parenthesized and may hold spaces, so the fields after it start at its last ')'.
         let (comm, rest) = stat.rsplit_once(')').unwrap_or((&stat, ""));
         let comm = comm.split_once('(').map_or("", |c| c.1);
         let mut rest = rest.split_whitespace();
         let state = rest.next().unwrap_or("?");
         let ppid = rest.next().unwrap_or("?");
-        let exe = disk::read_link(process.join("exe"))
+        let exe = disk::read_link(process.join_local("exe"))
             .map_or_else(|e| format!("<{e}>"), |p| p.display().to_string());
         writeln!(
             out,

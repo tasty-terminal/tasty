@@ -6,15 +6,9 @@ use tasty_type_geometry::length::LogicalPx;
 
 use crate::table::{TableAlign, TableColumn, TableColumnWidth};
 
-/// 디자인 `DetailRow` 의 `gridTemplateColumns: 1fr 80px 132px 92px` 와 각 열의 최소 폭.
-/// 이름 열 하한과 크기·날짜·종류 열 폭은 같은 역할의 토큰(`explorer_detail_*` 접근자)이 있다.
-/// 접근자는 ui_zoom을 따르므로 바꾸면 열 폭이 배율에 따라 달라진다. 그 전환은 별도 작업이라 리터럴로 둔다.
-const NAME_MIN: LogicalPx = LogicalPx(140.0);
-const SIZE_W: LogicalPx = LogicalPx(80.0);
+// 열의 최소 폭은 좁은 창에서 내용을 알아볼 수 있도록 유지한다.
 const SIZE_MIN: LogicalPx = LogicalPx(64.0);
-const DATE_W: LogicalPx = LogicalPx(132.0);
 const DATE_MIN: LogicalPx = LogicalPx(108.0);
-const TYPE_W: LogicalPx = LogicalPx(92.0);
 const TYPE_MIN: LogicalPx = LogicalPx(72.0);
 
 /// 상세 보기 열 제목과 정렬 키.
@@ -35,7 +29,7 @@ pub fn explorer_detail_columns<'a, K>(
     let mut columns = vec![TableColumn {
         title: heads.name.0,
         width: TableColumnWidth::Remainder {
-            at_least: NAME_MIN,
+            at_least: theme.explorer_detail_name_col_min_width(),
             clip: true,
         },
         align: TableAlign::Left,
@@ -52,7 +46,7 @@ pub fn explorer_detail_columns<'a, K>(
     columns.push(TableColumn {
         title: heads.size.0,
         width: TableColumnWidth::Initial {
-            initial: SIZE_W,
+            initial: theme.explorer_detail_size_col_width(),
             at_least: SIZE_MIN,
         },
         align: TableAlign::Right,
@@ -61,7 +55,7 @@ pub fn explorer_detail_columns<'a, K>(
     columns.push(TableColumn {
         title: heads.modified.0,
         width: TableColumnWidth::Initial {
-            initial: DATE_W,
+            initial: theme.explorer_detail_date_col_width(),
             at_least: DATE_MIN,
         },
         align: TableAlign::Left,
@@ -71,7 +65,7 @@ pub fn explorer_detail_columns<'a, K>(
         columns.push(TableColumn {
             title: heads.kind.0,
             width: TableColumnWidth::Initial {
-                initial: TYPE_W,
+                initial: theme.explorer_detail_type_col_width(),
                 at_least: TYPE_MIN,
             },
             align: TableAlign::Left,
@@ -83,10 +77,52 @@ pub fn explorer_detail_columns<'a, K>(
 
 /// 이름 열을 뺀 상세 열 폭의 합. 이름 열 끝을 알아야 하는 편집 줄이 쓴다.
 pub fn explorer_detail_tail_width(search: bool, theme: &Theme) -> f32 {
-    let tail = SIZE_W.value() + DATE_W.value();
+    let tail = theme.explorer_detail_size_col_width().value()
+        + theme.explorer_detail_date_col_width().value();
     if search {
         tail + theme.explorer_search_folder_col_width().value()
     } else {
-        tail + TYPE_W.value()
+        tail + theme.explorer_detail_type_col_width().value()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_and_header_use_the_same_zoomed_tail() {
+        for zoom in [1.0, 1.5, 2.0] {
+            let theme =
+                Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
+            for folder in [None, Some("folder")] {
+                let columns = explorer_detail_columns(
+                    &theme,
+                    ExplorerDetailHeads {
+                        name: ("name", ()),
+                        size: ("size", ()),
+                        modified: ("date", ()),
+                        kind: ("type", ()),
+                        folder,
+                    },
+                );
+                assert!(
+                    matches!(columns[0].width, TableColumnWidth::Remainder { at_least, .. } if at_least.value() == 140.0 * zoom)
+                );
+                let tail: f32 = columns
+                    .iter()
+                    .skip(1)
+                    .map(|column| match column.width {
+                        TableColumnWidth::Initial { initial, .. } => initial.value(),
+                        TableColumnWidth::Exact(width) => width.value(),
+                        _ => panic!("unexpected flexible tail"),
+                    })
+                    .sum();
+                assert_eq!(tail, explorer_detail_tail_width(folder.is_some(), &theme));
+                if folder.is_none() {
+                    assert_eq!(tail, 304.0 * zoom);
+                }
+            }
+        }
     }
 }

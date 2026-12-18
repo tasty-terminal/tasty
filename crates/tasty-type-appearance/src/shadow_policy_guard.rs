@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 경로 오류나 불완전한 수집을 잡는 최소 파일 수. 파일 재구성에 여유를 둔 하한이다.
 const SCAN_FILE_FLOOR: usize = 800;
@@ -16,6 +17,10 @@ const SCAN_FILE_FLOOR: usize = 800;
 /// 기하 재대입을 추적할 접근자 목록. 실제 Theme 접근자와도 대조한다.
 const SHADOW_ACCESSORS: &[&str] = &["shadow_popover", "shadow_modal", "shadow_none"];
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "빌드 시 정한 소스 루트의 실제 경로를 검사하는 독립 시험"
+)]
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
@@ -41,10 +46,10 @@ fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
 fn scan_files() -> Vec<PathBuf> {
     let root = repo_root();
     let mut files = Vec::new();
-    collect_rs(&root.join("src"), &mut files);
-    if let Ok(cr) = fs::read_dir(root.join("crates")) {
+    collect_rs(&root.join_local("src"), &mut files);
+    if let Ok(cr) = fs::read_dir(root.join_local("crates")) {
         for e in cr.flatten() {
-            let src = e.path().join("src");
+            let src = e.path().join_local("src");
             if src.is_dir() {
                 collect_rs(&src, &mut files);
             }
@@ -52,7 +57,8 @@ fn scan_files() -> Vec<PathBuf> {
     }
     // 이 파일의 합성 위반 코드가 실제 위반으로 잡히므로 제외한다.
     // 제외가 필요한지는 합성 검사로 확인하며 이 파일에 제품 렌더 코드를 추가하지 않는다.
-    let self_file = repo_root().join("crates/tasty-type-appearance/src/shadow_policy_guard.rs");
+    let self_file =
+        repo_root().join_local("crates/tasty-type-appearance/src/shadow_policy_guard.rs");
     files.retain(|f| f != &self_file);
     files
 }
@@ -172,7 +178,7 @@ fn shadow_creation_is_confined_to_the_token_converter() {
         SCAN_FILE_FLOOR
     );
 
-    let theme_rs = root.join("crates/tasty-type-appearance/src/theme.rs");
+    let theme_rs = root.join_local("crates/tasty-type-appearance/src/theme.rs");
     let theme_src = fs::read_to_string(&theme_rs).expect("theme.rs");
     let range = to_egui_range(&theme_src);
 
@@ -240,7 +246,7 @@ fn mutation_discriminates_when_converter_moves_out_of_range() {
 #[test]
 fn shadow_accessor_list_matches_theme_accessors() {
     let theme_src =
-        fs::read_to_string(repo_root().join("crates/tasty-type-appearance/src/theme.rs"))
+        fs::read_to_string(repo_root().join_local("crates/tasty-type-appearance/src/theme.rs"))
             .expect("theme.rs");
     let mut found: Vec<String> = Vec::new();
     for line in theme_src.lines() {
@@ -326,7 +332,7 @@ fn mutation_geometry_comparison_is_not_a_reassignment() {
 fn mutation_self_file_is_excluded_but_would_otherwise_flag() {
     // 합성 위반을 포함한 이 파일은 그대로 검사하면 오탐하므로 제외한다.
     let self_src = fs::read_to_string(
-        repo_root().join("crates/tasty-type-appearance/src/shadow_policy_guard.rs"),
+        repo_root().join_local("crates/tasty-type-appearance/src/shadow_policy_guard.rs"),
     )
     .expect("self 파일 읽기");
     let (v, _) = shadow_literal_violations("self.rs", &self_src, None);

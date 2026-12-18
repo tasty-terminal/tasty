@@ -2,6 +2,7 @@
 //! 비교는 [`check_min_tasty_version_source`]를 버전을 직접 넣어 잰다(전역 본체 버전을 쓰지 않는다).
 
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn source_with(line: &str) -> String {
     format!(
@@ -145,11 +146,11 @@ fn source_that_is_not_toml_is_left_to_load() {
 #[test]
 fn locked_official_plugin_manifests_load() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../tasty-test-support/fixtures/official-plugins");
+        .join_local("../tasty-test-support/fixtures/official-plugins");
     let mut seen = 0;
     for entry in std::fs::read_dir(&root).expect("fixtures") {
         let dir = entry.expect("entry").path();
-        let path = dir.join("tasty-plugin.toml");
+        let path = dir.join_local("tasty-plugin.toml");
         if !path.exists() {
             continue;
         }
@@ -221,7 +222,7 @@ fn load_for_host_reports_the_version_before_a_contract_this_tasty_does_not_know(
         source.contains("wasm"),
         "fixture must use an unknown entry type"
     );
-    std::fs::write(dir.path().join("tasty-plugin.toml"), source).expect("write");
+    std::fs::write(dir.path().join_local("tasty-plugin.toml"), source).expect("write");
     assert!(
         Manifest::load(dir.path()).is_err(),
         "this Tasty cannot read it"
@@ -230,7 +231,7 @@ fn load_for_host_reports_the_version_before_a_contract_this_tasty_does_not_know(
     assert!(err.is::<TastyVersionTooOld>(), "{err}");
     let ok = tempfile::tempdir().expect("tempdir");
     std::fs::write(
-        ok.path().join("tasty-plugin.toml"),
+        ok.path().join_local("tasty-plugin.toml"),
         source_with(r#"min_tasty_version = "1.0.0""#),
     )
     .expect("write");
@@ -243,7 +244,7 @@ fn load_for_host_reads_the_manifest_once() {
     set_host_tasty_version("1.0.0", VersionShortfall::Refuse).expect("host version");
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(
-        dir.path().join("tasty-plugin.toml"),
+        dir.path().join_local("tasty-plugin.toml"),
         source_with(r#"min_tasty_version = "1.0.0""#),
     )
     .expect("write");
@@ -263,7 +264,7 @@ fn a_bundle_manifest_that_is_not_toml_is_refused_before_copy() {
         source.parse::<toml::Table>().is_err(),
         "fixture must not be TOML"
     );
-    std::fs::write(dir.path().join("tasty-plugin.toml"), source).expect("write");
+    std::fs::write(dir.path().join_local("tasty-plugin.toml"), source).expect("write");
     let err = Manifest::admit_bundle_host_tasty(dir.path()).expect_err("refused");
     assert!(err.to_string().contains("invalid manifest"), "{err}");
     assert!(Manifest::admit_host_tasty(dir.path()).is_ok());
@@ -276,7 +277,7 @@ fn a_bundle_manifest_that_is_not_utf8_is_refused_and_a_missing_one_passes() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut bytes = source_with("").into_bytes();
     bytes.extend_from_slice(b"description = \"\xff\xfe\"\n");
-    std::fs::write(dir.path().join("tasty-plugin.toml"), bytes).expect("write");
+    std::fs::write(dir.path().join_local("tasty-plugin.toml"), bytes).expect("write");
     let err = Manifest::admit_bundle_host_tasty(dir.path()).expect_err("refused");
     assert!(err.to_string().contains("cannot read"), "{err}");
     let empty = tempfile::tempdir().expect("tempdir");
@@ -288,7 +289,7 @@ fn a_bundle_manifest_that_is_not_utf8_is_refused_and_a_missing_one_passes() {
 fn a_bundle_manifest_that_cannot_be_read_is_refused() {
     set_host_tasty_version("1.0.0", VersionShortfall::Refuse).expect("host version");
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(dir.path().join("tasty-plugin.toml")).expect("dir");
+    std::fs::create_dir(dir.path().join_local("tasty-plugin.toml")).expect("dir");
     let err = Manifest::admit_bundle_host_tasty(dir.path()).expect_err("refused");
     assert!(err.to_string().contains("cannot read"), "{err}");
 }
@@ -299,16 +300,16 @@ fn a_bundle_manifest_that_cannot_be_read_is_refused() {
 fn load_for_host_keeps_the_read_error_apart_from_a_refusal() {
     set_host_tasty_version("1.0.0", VersionShortfall::Refuse).expect("host version");
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(dir.path().join("tasty-plugin.toml")).expect("dir");
+    std::fs::create_dir(dir.path().join_local("tasty-plugin.toml")).expect("dir");
     let err = Manifest::load_for_host(dir.path()).expect_err("cannot read");
     let io = err.downcast_ref::<std::io::Error>().expect("io cause");
-    let path = dir.path().join("tasty-plugin.toml");
+    let path = dir.path().join_local("tasty-plugin.toml");
     assert_eq!(
         err.to_string(),
         format!("cannot read {}: {io}", path.display())
     );
     let bad = tempfile::tempdir().expect("tempdir");
-    std::fs::write(bad.path().join("tasty-plugin.toml"), "not = [toml").expect("write");
+    std::fs::write(bad.path().join_local("tasty-plugin.toml"), "not = [toml").expect("write");
     let err = Manifest::load_for_host(bad.path()).expect_err("refused");
     assert!(err.downcast_ref::<std::io::Error>().is_none(), "{err}");
 }

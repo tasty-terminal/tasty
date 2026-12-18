@@ -4,6 +4,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -16,7 +18,13 @@ use serde_json::{Value, json};
 fn fake_host(home: &Path, result: Value) -> Receiver<Value> {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
-    std::fs::write(home.join("tasty.port"), port.to_string()).expect("port file");
+    std::fs::write(home.join_local("tasty.port"), port.to_string()).expect("port file");
+    tasty_ipc::connection_record::PublishedRecord::publish(
+        tasty_ipc::connection_record::InstanceIdentity::issue().unwrap(),
+        port,
+        &tasty_ipc::connection_record::record_path_for(&home.join_local("tasty.port")),
+    )
+    .expect("test listener record");
     let (sent, received) = channel();
     std::thread::spawn(move || {
         while let Ok((stream, _)) = listener.accept() {
@@ -150,7 +158,7 @@ fn terminal_children_prints_the_table_by_default() {
 
 /// 표를 선언한 `list` 와 선언하지 않은 `other` 를 가진 플러그인을 임시 홈에 둔다.
 fn install_plugin(home: &Path) {
-    let dir = home.join("plugins").join("com.example.table");
+    let dir = home.join_local("plugins").join_local("com.example.table");
     std::fs::create_dir_all(&dir).expect("plugin dir");
     let manifest = r#"
 manifest_version = 1
@@ -178,7 +186,7 @@ flags = [
   { name = "format", type = "string", flag = "--format", required = false },
 ]
 "#;
-    std::fs::write(dir.join("tasty-plugin.toml"), manifest).expect("manifest");
+    std::fs::write(dir.join_local("tasty-plugin.toml"), manifest).expect("manifest");
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! history held by a lazy tab that was never activated while the setting was off.
 use super::stall_budget::StallBudget;
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const MARKER: &str = "MARKER-OLD";
 
@@ -37,11 +38,11 @@ fn import_marked_slot() -> Vec<u32> {
         &old.screen_snapshot_lines(),
     ));
     let home = tasty_utils::path::tasty_home().unwrap();
-    let directory = home.join("structure");
+    let directory = home.join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     let journal_id = "journal-abcdef1234567890abcdef1234567890";
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":journal_id,"phase":"Preparing"}),
         )
@@ -51,7 +52,8 @@ fn import_marked_slot() -> Vec<u32> {
     let tabs:Vec<_> = (0..3).map(|index|serde_json::json!({"name":format!("terminal-{index}"),"explicit_name":null,"surface":{"Leaf":{"Terminal":{"cwd":home.to_string_lossy(),"restore_command":"printf 'RESTORE-%s\\n' READY; exec sleep 60","scrollback_ref":"saved"}}}})).collect();
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"restore","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":tabs,"active_tab":1}}}]});
     let mut store =
-        tasty_event_store::EventStore::open(&directory.join("journal.db"), journal_id).unwrap();
+        tasty_event_store::EventStore::open(&directory.join_local("journal.db"), journal_id)
+            .unwrap();
     let epoch = store.acquire_writer().unwrap();
     crate::core::layout_persistence::import::import_slot(
         &mut store,

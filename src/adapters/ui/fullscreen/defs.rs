@@ -18,6 +18,11 @@ pub fn all_defs() -> &'static [StageDef] {
         #[allow(unused_mut)] // reason: 테스트 빌드에서만 push 한다.
         let mut defs = vec![
             StageDef {
+                meta: meta(crate::adapters::ui::capture_queue::selector::ID),
+                draw_fn: crate::adapters::ui::capture_queue::selector::draw,
+                on_close: None,
+            },
+            StageDef {
                 meta: meta("blank"),
                 draw_fn: draw_blank_stage,
                 on_close: None,

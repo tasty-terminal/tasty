@@ -51,7 +51,7 @@ pub(in crate::adapters::ipc::handler::surface) fn state_with_html_tab() -> (
             Box::new(
                 RemoteSurface::new(sid, kind, format!("com.tasty.{kind}"), kind.into())
                     .with_capabilities(
-                        crate::runtime::surface_registry::KindCapabilities::undeclared(
+                        crate::runtime::surface_registry::KindCapabilities::fixture(
                             kind,
                             &format!("com.tasty.{kind}"),
                         ),

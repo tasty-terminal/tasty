@@ -43,6 +43,7 @@
 //! - 4에서: 위젯의 메서드 호출(`SearchableSelect::show`, `Input::new()` 사슬 등), 위젯 함수를 다른 이름으로 다시
 //!   내보내 부르는 경로, 위젯 크레이트 안의 키 읽기, 위젯이 받은 클로저 안의 키 읽기.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 
 use crate::floored_walk::{CountedOn, Descend, Floor, Walked, walk_with_floor};
@@ -53,7 +54,7 @@ const HOME: &str = "src/adapters/ui/popup/draw.rs";
 const FRAME: &str = "src/adapters/ui/popup/frame.rs";
 
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     strip_comments(
         &std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
@@ -576,7 +577,7 @@ fn scanned_sources() -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (dir, floor) in &ROOTS {
         let walked = walk_with_floor(
-            &root.join(dir),
+            &root.join_local(dir),
             &root,
             floor,
             Descend::Everything,
@@ -589,7 +590,7 @@ fn scanned_sources() -> Vec<(String, String)> {
         }
     }
     for rel in FILES {
-        let text = source_text(&root.join(rel), rel);
+        let text = source_text(&root.join_local(rel), rel);
         out.push((rel.to_string(), text));
     }
     out.into_iter()

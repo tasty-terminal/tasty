@@ -22,3 +22,6 @@ egui = { version = "0.31", optional = true }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tasty-utils = { path = "../tasty-utils" }

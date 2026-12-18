@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 use tasty_utils::batch_writer::ManualClock;
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Clone, Default)]
 struct Receipt {
@@ -23,11 +24,9 @@ fn fixture() -> (
     Arc<Mutex<Vec<Receipt>>>,
 ) {
     let root = tempfile::tempdir().unwrap();
-    let (_, document) =
-        Document::load_with(
-            root.path().join("registry.toml"),
-            |_| Ok(toml::Table::new()),
-        );
+    let (_, document) = Document::load_with(root.path().join_local("registry.toml"), |_| {
+        Ok(toml::Table::new())
+    });
     let clock = Arc::new(ManualClock::default());
     let tracker = Tracker::loaded_with_clock("test:dirty-age", document, 7, clock.clone());
     let receipts = Arc::new(Mutex::new(Vec::new()));

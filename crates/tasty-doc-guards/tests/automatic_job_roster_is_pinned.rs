@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
 use tasty_doc_guards::workflow_triggers::{automatic_job_names, job_headers};
@@ -67,7 +68,7 @@ const LIVENESS: Floor = Floor {
 type JobCell = (String, String);
 
 fn measured() -> (BTreeSet<JobCell>, BTreeSet<JobCell>) {
-    let dir = repo_root().join(".github/workflows");
+    let dir = repo_root().join_local(".github/workflows");
     let walked = walk_with_floor(&dir, &dir, &LIVENESS, Descend::Everything, &|w| {
         w.rel.ends_with(".yml")
     })

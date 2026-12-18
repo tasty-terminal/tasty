@@ -5,6 +5,7 @@
 
 use std::io::ErrorKind;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_plugin_manifest::Manifest;
 
@@ -60,7 +61,7 @@ pub fn remove_reserved_folder(root: &Path, dir: &Path) -> Result<(), ReservedRem
 
 /// 매니페스트가 없거나 여전히 예약 id 를 선언하면 true.
 fn still_reserved(dir: &Path) -> Result<bool, ReservedRemovalError> {
-    let manifest = dir.join("tasty-plugin.toml");
+    let manifest = dir.join_local("tasty-plugin.toml");
     match std::fs::symlink_metadata(&manifest) {
         Ok(_) => {}
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(true),

@@ -312,7 +312,7 @@ fn spawn_parent_death_watchdog() {
         .name("plugin-parent-watchdog".into())
         .spawn(move || {
             loop {
-                std::thread::sleep(std::time::Duration::from_millis(500));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(500));
                 // SAFETY: getppid 는 부작용 없는 안전한 호출이다.
                 let ppid = unsafe { libc::getppid() };
                 if ppid != host_pid {

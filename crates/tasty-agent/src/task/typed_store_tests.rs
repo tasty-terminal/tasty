@@ -1,6 +1,7 @@
 //! v2 task 의 저장 namespace·envelope, v1 레코드 호환, 결과 확정 흐름.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::{ListOpts, MemoryStore, MemoryValue, PutOpts, Scope};
@@ -12,7 +13,7 @@ use super::*;
 
 fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 
@@ -390,7 +391,7 @@ fn int64_extremes_survive_the_memory_store_exactly() {
         t.id
     };
     drop(mem);
-    let mut mem = MemoryStore::open(&td.path().join("mem.db")).expect("reopen");
+    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("reopen");
     let store = TaskStore::new(&mut mem, "_host", &seq);
     let t = store.get(1, &id).unwrap().unwrap();
     // 읽은 task 의 값은 내부 표현(정수)이다.

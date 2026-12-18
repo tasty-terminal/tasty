@@ -363,7 +363,7 @@ fn item_facts_with_meta(path: &Path) -> io::Result<(ItemFacts, std::fs::Metadata
     let link = own.file_type().is_symlink();
     let kind = if link {
         let target = std::fs::read_link(path)?;
-        let state = match std::fs::canonicalize(path)
+        let state = match tasty_utils::path_resolve::canonical_native(path)
             .and_then(|resolved| std::fs::metadata(&resolved).map(|meta| (resolved, meta)))
         {
             Ok((path, meta)) => LinkTarget::Readable {
@@ -382,7 +382,7 @@ fn item_facts_with_meta(path: &Path) -> io::Result<(ItemFacts, std::fs::Metadata
         ItemKind::File
     };
     let item = ItemFacts {
-        path: std::path::absolute(path)?,
+        path: tasty_utils::path_resolve::absolute_native(path)?,
         size: if own.is_dir() || link { 0 } else { own.len() },
         kind,
         modified: (!link).then(|| own.modified().ok()).flatten(),
@@ -523,6 +523,7 @@ fn add_file_size(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 아래 링크·권한 시험은 Unix 에서만 만들 수 있다.
     #[cfg(unix)]
@@ -535,10 +536,10 @@ mod tests {
     fn link_properties_resolve_relative_chains_and_distinguish_missing_from_errors() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("target.md");
+        let target = dir.path().join_local("target.md");
         std::fs::write(&target, "target contents").unwrap();
-        symlink("target.md", dir.path().join("middle")).unwrap();
-        let link = dir.path().join("alias.txt");
+        symlink("target.md", dir.path().join_local("middle")).unwrap();
+        let link = dir.path().join_local("alias.txt");
         symlink("middle", &link).unwrap();
         let facts = item_facts(&link).unwrap();
         assert_eq!(facts.path, link);
@@ -556,7 +557,10 @@ mod tests {
                     },
             } => {
                 assert_eq!(raw, PathBuf::from("middle"));
-                assert_eq!(path, target.canonicalize().unwrap());
+                assert_eq!(
+                    path,
+                    tasty_utils::path_resolve::canonical_native(&target).unwrap()
+                );
                 let meta = std::fs::metadata(&target).unwrap();
                 assert!(!is_dir);
                 assert_eq!(size, meta.len());
@@ -564,7 +568,7 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let broken = dir.path().join("broken");
+        let broken = dir.path().join_local("broken");
         symlink("absent", &broken).unwrap();
         assert!(matches!(
             item_facts(&broken).unwrap().kind,
@@ -573,16 +577,16 @@ mod tests {
                 ..
             }
         ));
-        let cycle = dir.path().join("cycle");
+        let cycle = dir.path().join_local("cycle");
         symlink("cycle", &cycle).unwrap();
         assert!(
             item_facts(&cycle).is_err(),
             "a link loop is not a missing target"
         );
-        let private = dir.path().join("private");
+        let private = dir.path().join_local("private");
         std::fs::create_dir(&private).unwrap();
-        std::fs::write(private.join("file"), "secret").unwrap();
-        let denied = dir.path().join("denied");
+        std::fs::write(private.join_local("file"), "secret").unwrap();
+        let denied = dir.path().join_local("denied");
         symlink("private/file", &denied).unwrap();
         let _restore = tasty_test_support::DirModeRestore::of([&private]);
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o0)).unwrap();
@@ -596,11 +600,11 @@ mod tests {
     fn partial_folder_counts_skip_unreadable_children_and_never_follow_links() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("plain"), "ab").unwrap();
-        symlink(".", dir.path().join("loop")).unwrap();
-        let private = dir.path().join("private");
+        std::fs::write(dir.path().join_local("plain"), "ab").unwrap();
+        symlink(".", dir.path().join_local("loop")).unwrap();
+        let private = dir.path().join_local("private");
         std::fs::create_dir(&private).unwrap();
-        std::fs::write(private.join("hidden"), "not counted").unwrap();
+        std::fs::write(private.join_local("hidden"), "not counted").unwrap();
         let _restore = tasty_test_support::DirModeRestore::of([&private]);
         std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o0)).unwrap();
         let count = FolderCount::default();
@@ -646,20 +650,20 @@ mod tests {
     #[test]
     fn preview_reads_text_and_refuses_a_file_over_the_limit() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let small = dir.path().join("notes.md");
+        let small = dir.path().join_local("notes.md");
         std::fs::write(&small, "# Notes\n").expect("write");
         assert!(
             matches!(read_preview(&small, PREVIEW_TEXTURE_SIDE), Ok(PreviewData::Text(t)) if t == "# Notes\n")
         );
 
-        let big = dir.path().join("server.log");
+        let big = dir.path().join_local("server.log");
         std::fs::write(&big, vec![b'a'; PREVIEW_MAX_BYTES as usize + 1]).expect("write");
         assert!(matches!(
             read_preview(&big, PREVIEW_TEXTURE_SIDE),
             Ok(PreviewData::TooLarge(TooLarge::Bytes))
         ));
 
-        let bin = dir.path().join("blob.bin");
+        let bin = dir.path().join_local("blob.bin");
         std::fs::write(&bin, [0u8, 1, 2]).expect("write");
         assert!(matches!(
             read_preview(&bin, PREVIEW_TEXTURE_SIDE),
@@ -679,7 +683,7 @@ mod tests {
     fn a_wide_image_is_shrunk_under_the_texture_side_and_keeps_its_size() {
         let dir = tempfile::tempdir().expect("tempdir");
         for (w, h) in [(9000, 16), (2560, 1440), (16, 9000)] {
-            let path = dir.path().join(format!("{w}x{h}.png"));
+            let path = dir.path().join_local(format!("{w}x{h}.png"));
             write_png(&path, w, h);
             let Ok(PreviewData::Image { image, size }) = read_preview(&path, PREVIEW_TEXTURE_SIDE)
             else {
@@ -702,7 +706,7 @@ mod tests {
     #[test]
     fn a_preview_image_is_fitted_to_the_panel_width_and_never_enlarged() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let wide = dir.path().join("wide.png");
+        let wide = dir.path().join_local("wide.png");
         write_png(&wide, 2560, 1440);
         let Ok(PreviewData::Image { image, size }) = read_preview(&wide, 436) else {
             panic!("should preview as an image");
@@ -710,7 +714,7 @@ mod tests {
         assert_eq!(size, [2560, 1440]);
         assert_eq!(image.size, [436, 245]);
 
-        let small = dir.path().join("small.png");
+        let small = dir.path().join_local("small.png");
         write_png(&small, 120, 80);
         let Ok(PreviewData::Image { image, .. }) = read_preview(&small, 436) else {
             panic!("should preview as an image");
@@ -721,7 +725,7 @@ mod tests {
     #[test]
     fn an_image_over_the_pixel_limits_is_refused_before_decoding() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("wide.png");
+        let path = dir.path().join_local("wide.png");
         write_png(&path, MAX_IMAGE_SIDE + 1, 1);
         assert!(matches!(
             read_preview(&path, PREVIEW_TEXTURE_SIDE),
@@ -735,7 +739,7 @@ mod tests {
     fn a_fifo_is_not_opened() {
         use std::os::unix::ffi::OsStrExt;
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("pipe.png");
+        let path = dir.path().join_local("pipe.png");
         let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("c path");
         // SAFETY: c_path 는 NUL 로 끝나는 유효한 경로 문자열이다.
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
@@ -754,7 +758,7 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(5))
             .expect("a FIFO read must not block");
         assert_eq!(got, (true, true));
-        let txt = dir.path().join("pipe.txt");
+        let txt = dir.path().join_local("pipe.txt");
         std::fs::rename(&path, &txt).expect("rename");
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -773,7 +777,7 @@ mod tests {
     #[test]
     fn properties_without_folders_are_done_before_delivery() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("plain.txt");
+        let file = dir.path().join_local("plain.txt");
         for exists in [false, true] {
             if exists {
                 std::fs::write(&file, "abc").unwrap();
@@ -795,10 +799,10 @@ mod tests {
     #[test]
     fn properties_count_a_folder_and_stop_when_cancelled() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let sub = dir.path().join("sub");
+        let sub = dir.path().join_local("sub");
         std::fs::create_dir(&sub).expect("mkdir");
-        std::fs::write(sub.join("a.txt"), "abc").expect("write");
-        std::fs::write(dir.path().join("b.txt"), "de").expect("write");
+        std::fs::write(sub.join_local("a.txt"), "abc").expect("write");
+        std::fs::write(dir.path().join_local("b.txt"), "de").expect("write");
 
         let count = Arc::new(FolderCount::default());
         let mut got = None;
@@ -844,16 +848,16 @@ mod tests {
     #[test]
     fn a_vanished_item_among_readable_ones_keeps_their_values_and_records_why() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let file = dir.path().join("a.txt");
+        let file = dir.path().join_local("a.txt");
         std::fs::write(&file, "abcd").expect("write");
-        let gone = dir.path().join("gone.txt");
+        let gone = dir.path().join_local("gone.txt");
         let (facts, _) = read_all(&[file.clone(), gone.clone()]);
         let facts = facts.expect("one item is readable");
         assert_eq!(facts.items.len(), 1);
         assert_eq!(facts.file_bytes, 4);
         assert_eq!(facts.failed, [(gone.clone(), io::ErrorKind::NotFound)]);
 
-        let (facts, _) = read_all(&[gone.clone(), dir.path().join("also-gone")]);
+        let (facts, _) = read_all(&[gone.clone(), dir.path().join_local("also-gone")]);
         assert_eq!(
             facts.expect_err("nothing is readable").kind(),
             io::ErrorKind::NotFound
@@ -867,11 +871,11 @@ mod tests {
     fn an_item_behind_a_folder_without_search_permission_is_reported_as_denied() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
-        let file = dir.path().join("ok.txt");
+        let file = dir.path().join_local("ok.txt");
         std::fs::write(&file, "xy").expect("write");
-        let locked = dir.path().join("d");
+        let locked = dir.path().join_local("d");
         std::fs::create_dir(&locked).expect("mkdir");
-        let hidden = locked.join("x");
+        let hidden = locked.join_local("x");
         std::fs::write(&hidden, "secret").expect("write");
         let _restore = tasty_test_support::DirModeRestore::of([&locked]);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o600)).expect("chmod");
@@ -894,9 +898,9 @@ mod tests {
     #[test]
     fn a_folder_and_a_file_inside_it_count_the_file_once_like_file_jobs() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let folder = dir.path().join("a");
+        let folder = dir.path().join_local("a");
         std::fs::create_dir(&folder).expect("mkdir");
-        let inner = folder.join("f");
+        let inner = folder.join_local("f");
         std::fs::write(&inner, vec![0u8; 1024]).expect("write");
         let chosen = [folder.clone(), inner.clone()];
         assert_eq!(
@@ -918,18 +922,18 @@ mod tests {
     #[test]
     fn hard_links_add_their_size_once() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let a = dir.path().join("a.bin");
+        let a = dir.path().join_local("a.bin");
         std::fs::write(&a, vec![0u8; 1000]).expect("write");
-        let b = dir.path().join("b.bin");
+        let b = dir.path().join_local("b.bin");
         std::fs::hard_link(&a, &b).expect("link");
         let (facts, _) = read_all(&[a.clone(), b.clone()]);
         assert_eq!(facts.expect("readable").file_bytes, 1000);
 
         // 폴더 안의 두 이름도, 고른 파일과 폴더 안의 이름도 한 번만 더한다. 항목 수는 이름마다 센다.
-        let folder = dir.path().join("sub");
+        let folder = dir.path().join_local("sub");
         std::fs::create_dir(&folder).expect("mkdir");
-        std::fs::hard_link(&a, folder.join("c.bin")).expect("link");
-        std::fs::hard_link(&a, folder.join("d.bin")).expect("link");
+        std::fs::hard_link(&a, folder.join_local("c.bin")).expect("link");
+        std::fs::hard_link(&a, folder.join_local("d.bin")).expect("link");
         let (_, count) = read_all(std::slice::from_ref(&folder));
         assert_eq!(count.items.load(Ordering::Relaxed), 2);
         assert_eq!(count.bytes.load(Ordering::Relaxed), 1000);
@@ -958,9 +962,9 @@ mod tests {
             .unwrap_or(20_000);
         let dir = tempfile::tempdir().expect("tempdir");
         for i in 0..files {
-            let sub = dir.path().join(format!("d{}", i % 100));
+            let sub = dir.path().join_local(format!("d{}", i % 100));
             std::fs::create_dir_all(&sub).expect("mkdir");
-            std::fs::write(sub.join(format!("f{i}")), b"x").expect("write");
+            std::fs::write(sub.join_local(format!("f{i}")), b"x").expect("write");
         }
         let walk_without_ids = || {
             let mut stack = vec![dir.path().to_path_buf()];

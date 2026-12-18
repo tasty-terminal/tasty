@@ -206,6 +206,7 @@ fn saved_layout_without_categories_field_is_empty() {
 
 mod slots {
     use std::path::Path;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use super::super::schema::{
         SavedLayout, SavedPane, SavedPaneNode, SavedSurface, SavedSurfaceLayout, SavedTab,
@@ -264,11 +265,11 @@ mod slots {
 
     fn touch_bin(dir: &Path, id: &str) {
         std::fs::create_dir_all(dir).unwrap();
-        std::fs::write(dir.join(format!("{id}.bin")), b"x").unwrap();
+        std::fs::write(dir.join_local(format!("{id}.bin")), b"x").unwrap();
     }
 
     fn bin_exists(dir: &Path, id: &str) -> bool {
-        dir.join(format!("{id}.bin")).exists()
+        dir.join_local(format!("{id}.bin")).exists()
     }
 
     #[test]
@@ -276,7 +277,7 @@ mod slots {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         for name in ["01.json", "02.json", "10.json", "notes.txt", "01.json.tmp"] {
-            std::fs::write(dir.join(name), "{}").unwrap();
+            std::fs::write(dir.join_local(name), "{}").unwrap();
         }
         assert_eq!(list_slots_in(dir).slots, vec![1, 2, 10]);
     }
@@ -286,7 +287,7 @@ mod slots {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         for name in ["1.json", "01.json"] {
-            std::fs::write(dir.join(name), "{}").unwrap();
+            std::fs::write(dir.join_local(name), "{}").unwrap();
         }
         assert_eq!(list_slots_in(dir).slots, vec![1]);
     }
@@ -295,22 +296,22 @@ mod slots {
     fn an_unreadable_entry_marks_the_slot_list_incomplete() {
         let dir = Path::new("layouts");
         let entries = vec![
-            Ok(dir.join("02.json")),
+            Ok(dir.join_local("02.json")),
             Err(std::io::Error::other("injected entry failure")),
-            Ok(dir.join("01.json")),
+            Ok(dir.join_local("01.json")),
         ];
         let listed = collect_slots(dir, entries.into_iter());
         assert_eq!(listed.slots, vec![1, 2], "읽은 항목은 그대로 모은다");
         assert!(!listed.complete, "빠진 항목이 있을 수 있으면 불완전이다");
 
-        let listed = collect_slots(dir, vec![Ok(dir.join("01.json"))].into_iter());
+        let listed = collect_slots(dir, vec![Ok(dir.join_local("01.json"))].into_iter());
         assert!(listed.complete);
     }
 
     #[test]
     fn list_slots_is_empty_when_the_dir_does_not_exist() {
         let tmp = tempfile::tempdir().unwrap();
-        let listed = list_slots_in(&tmp.path().join("layouts"));
+        let listed = list_slots_in(&tmp.path().join_local("layouts"));
         assert!(listed.slots.is_empty());
         assert!(listed.complete, "디렉터리가 없으면 슬롯이 없다고 확정한다");
     }
@@ -319,7 +320,7 @@ mod slots {
     fn migrate_legacy_moves_layout_json_to_slot_one() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
-        let legacy = home.join("layout.json");
+        let legacy = home.join_local("layout.json");
         std::fs::write(
             &legacy,
             serde_json::to_string_pretty(&layout_with("legacy-ws", None)).unwrap(),
@@ -328,7 +329,7 @@ mod slots {
 
         migrate_legacy_in(home);
 
-        let layouts = home.join("layouts");
+        let layouts = home.join_local("layouts");
         assert!(!legacy.exists(), "레거시 파일은 복사가 아니라 이동이다");
         assert!(slot_path_in(&layouts, 1).exists());
         let restored = expect_loaded(&layouts, 1);
@@ -349,13 +350,13 @@ mod slots {
     fn migrate_legacy_is_noop_when_slot_files_already_exist() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
-        let legacy = home.join("layout.json");
+        let legacy = home.join_local("layout.json");
         std::fs::write(
             &legacy,
             serde_json::to_string_pretty(&layout_with("legacy-ws", None)).unwrap(),
         )
         .unwrap();
-        let layouts = home.join("layouts");
+        let layouts = home.join_local("layouts");
         write_slot(&layouts, 2, &layout_with("slot-ws", None));
 
         migrate_legacy_in(home);
@@ -365,7 +366,7 @@ mod slots {
     }
 
     fn write_legacy(home: &Path, scrollback_ref: Option<&str>) -> std::path::PathBuf {
-        let legacy = home.join("layout.json");
+        let legacy = home.join_local("layout.json");
         std::fs::write(
             &legacy,
             serde_json::to_string_pretty(&layout_with("legacy-ws", scrollback_ref)).unwrap(),
@@ -385,8 +386,8 @@ mod slots {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
         let legacy = write_legacy(home, Some("aaa"));
-        let layouts = home.join("layouts");
-        let scrollback = home.join("scrollback");
+        let layouts = home.join_local("layouts");
+        let scrollback = home.join_local("scrollback");
         for id in ["aaa", "zzz"] {
             touch_bin(&scrollback, id);
         }
@@ -427,8 +428,8 @@ mod slots {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
         let legacy = write_legacy(home, Some("aaa"));
-        let layouts = home.join("layouts");
-        let scrollback = home.join("scrollback");
+        let layouts = home.join_local("layouts");
+        let scrollback = home.join_local("scrollback");
         write_slot(&layouts, 2, &layout_with("w2", Some("bbb")));
         for id in ["aaa", "bbb", "zzz"] {
             touch_bin(&scrollback, id);
@@ -447,12 +448,12 @@ mod slots {
     fn gc_skips_when_the_legacy_layout_cannot_be_parsed() {
         let tmp = tempfile::tempdir().unwrap();
         let home = tmp.path();
-        let legacy = home.join("layout.json");
+        let legacy = home.join_local("layout.json");
         std::fs::write(&legacy, "{ truncated").unwrap();
-        let scrollback = home.join("scrollback");
+        let scrollback = home.join_local("scrollback");
         touch_bin(&scrollback, "aaa");
 
-        gc_scrollback_orphans_all_slots_in(&home.join("layouts"), &legacy, &scrollback);
+        gc_scrollback_orphans_all_slots_in(&home.join_local("layouts"), &legacy, &scrollback);
 
         assert!(bin_exists(&scrollback, "aaa"));
     }
@@ -463,8 +464,8 @@ mod slots {
     fn gc_skips_when_the_layouts_dir_cannot_be_listed() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
-        let scrollback = tmp.path().join("scrollback");
+        let layouts = tmp.path().join_local("layouts");
+        let scrollback = tmp.path().join_local("scrollback");
         write_slot(&layouts, 1, &layout_with("w1", Some("aaa")));
         for id in ["aaa", "zzz"] {
             touch_bin(&scrollback, id);
@@ -474,7 +475,11 @@ mod slots {
         let unreadable = std::fs::read_dir(&layouts).is_err();
 
         let listed = list_slots_in(&layouts);
-        gc_scrollback_orphans_all_slots_in(&layouts, &tmp.path().join("layout.json"), &scrollback);
+        gc_scrollback_orphans_all_slots_in(
+            &layouts,
+            &tmp.path().join_local("layout.json"),
+            &scrollback,
+        );
         std::fs::set_permissions(&layouts, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         assert!(
@@ -492,7 +497,7 @@ mod slots {
     #[test]
     fn delete_slot_removes_the_file_and_is_idempotent() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("layouts");
+        let dir = tmp.path().join_local("layouts");
         write_slot(&dir, 2, &layout_with("a", None));
         delete_slot_in(&dir, 2);
         assert!(matches!(load_slot_in(&dir, 2), SlotLoad::Absent));
@@ -502,15 +507,19 @@ mod slots {
     #[test]
     fn gc_union_keeps_refs_from_every_slot() {
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
-        let scrollback = tmp.path().join("scrollback");
+        let layouts = tmp.path().join_local("layouts");
+        let scrollback = tmp.path().join_local("scrollback");
         write_slot(&layouts, 1, &layout_with("w1", Some("aaa")));
         write_slot(&layouts, 2, &layout_with("w2", Some("bbb")));
         for id in ["aaa", "bbb", "ccc"] {
             touch_bin(&scrollback, id);
         }
 
-        gc_scrollback_orphans_all_slots_in(&layouts, &tmp.path().join("layout.json"), &scrollback);
+        gc_scrollback_orphans_all_slots_in(
+            &layouts,
+            &tmp.path().join_local("layout.json"),
+            &scrollback,
+        );
 
         assert!(bin_exists(&scrollback, "aaa"));
         assert!(
@@ -526,15 +535,19 @@ mod slots {
     #[test]
     fn gc_skips_entirely_when_any_slot_fails_to_parse() {
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
-        let scrollback = tmp.path().join("scrollback");
+        let layouts = tmp.path().join_local("layouts");
+        let scrollback = tmp.path().join_local("scrollback");
         write_slot(&layouts, 1, &layout_with("w1", Some("aaa")));
         std::fs::write(slot_path_in(&layouts, 2), "{ truncated").unwrap();
         for id in ["aaa", "zzz"] {
             touch_bin(&scrollback, id);
         }
 
-        gc_scrollback_orphans_all_slots_in(&layouts, &tmp.path().join("layout.json"), &scrollback);
+        gc_scrollback_orphans_all_slots_in(
+            &layouts,
+            &tmp.path().join_local("layout.json"),
+            &scrollback,
+        );
 
         assert!(bin_exists(&scrollback, "aaa"));
         assert!(
@@ -546,12 +559,12 @@ mod slots {
     #[test]
     fn gc_with_no_slots_treats_everything_as_orphan() {
         let tmp = tempfile::tempdir().unwrap();
-        let scrollback = tmp.path().join("scrollback");
+        let scrollback = tmp.path().join_local("scrollback");
         touch_bin(&scrollback, "aaa");
 
         gc_scrollback_orphans_all_slots_in(
-            &tmp.path().join("layouts"),
-            &tmp.path().join("layout.json"),
+            &tmp.path().join_local("layouts"),
+            &tmp.path().join_local("layout.json"),
             &scrollback,
         );
 
@@ -561,22 +574,26 @@ mod slots {
     #[test]
     fn slot_newer_than_supported_version_is_unreadable_and_blocks_gc() {
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
-        let scrollback = tmp.path().join("scrollback");
+        let layouts = tmp.path().join_local("layouts");
+        let scrollback = tmp.path().join_local("scrollback");
         let mut future = layout_with("w1", None);
         future.version = LAYOUT_VERSION + 1;
         write_slot(&layouts, 1, &future);
         touch_bin(&scrollback, "aaa");
 
         assert!(matches!(load_slot_in(&layouts, 1), SlotLoad::Unreadable));
-        gc_scrollback_orphans_all_slots_in(&layouts, &tmp.path().join("layout.json"), &scrollback);
+        gc_scrollback_orphans_all_slots_in(
+            &layouts,
+            &tmp.path().join_local("layout.json"),
+            &scrollback,
+        );
         assert!(bin_exists(&scrollback, "aaa"));
     }
 
     #[test]
     fn future_version_slot_file_is_left_in_place() {
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
+        let layouts = tmp.path().join_local("layouts");
         let mut future = layout_with("w1", None);
         future.version = LAYOUT_VERSION + 1;
         write_slot(&layouts, 1, &future);
@@ -597,7 +614,7 @@ mod slots {
     #[test]
     fn unparsable_slot_is_left_in_place_by_load() {
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
+        let layouts = tmp.path().join_local("layouts");
         std::fs::create_dir_all(&layouts).unwrap();
         let path = slot_path_in(&layouts, 1);
         std::fs::write(&path, "{ this is not valid json").unwrap();
@@ -611,13 +628,13 @@ mod slots {
             "{ this is not valid json",
             "읽기는 원본을 옮기지 않는다"
         );
-        assert!(!layouts.join("01.json.bak").exists());
+        assert!(!layouts.join_local("01.json.bak").exists());
     }
 
     #[test]
     fn preserving_an_unparsable_slot_moves_it_aside() {
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
+        let layouts = tmp.path().join_local("layouts");
         std::fs::create_dir_all(&layouts).unwrap();
         let path = slot_path_in(&layouts, 1);
         std::fs::write(&path, "first corrupt").unwrap();
@@ -625,18 +642,18 @@ mod slots {
         assert!(preserve_unparsable_slot(&layouts, 1));
         assert!(!path.exists(), "원래 경로에는 파일이 남지 않아야 한다");
         assert_eq!(
-            std::fs::read_to_string(layouts.join("01.json.bak")).unwrap(),
+            std::fs::read_to_string(layouts.join_local("01.json.bak")).unwrap(),
             "first corrupt"
         );
 
         std::fs::write(&path, "second corrupt").unwrap();
         assert!(preserve_unparsable_slot(&layouts, 1));
         assert_eq!(
-            std::fs::read_to_string(layouts.join("01.json.bak")).unwrap(),
+            std::fs::read_to_string(layouts.join_local("01.json.bak")).unwrap(),
             "first corrupt"
         );
         assert_eq!(
-            std::fs::read_to_string(layouts.join("01.json.bak.2")).unwrap(),
+            std::fs::read_to_string(layouts.join_local("01.json.bak.2")).unwrap(),
             "second corrupt"
         );
 
@@ -648,7 +665,7 @@ mod slots {
     fn unreadable_slot_is_left_in_place_and_locked() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let layouts = tmp.path().join("layouts");
+        let layouts = tmp.path().join_local("layouts");
         write_slot(&layouts, 1, &layout_with("mine", None));
         let path = slot_path_in(&layouts, 1);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -667,7 +684,7 @@ mod slots {
             "권한을 되돌리면 원본이 그대로 있어야 한다"
         );
         assert!(
-            !layouts.join("01.json.bak").exists(),
+            !layouts.join_local("01.json.bak").exists(),
             "백업을 만들지 않는다"
         );
     }

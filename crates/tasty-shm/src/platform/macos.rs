@@ -7,7 +7,6 @@ use std::ffi::CString;
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
 use std::ptr;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{PeerPid, ReceivedPayload, SendableHandle, SharedMemory, ShmError};
 
@@ -56,8 +55,7 @@ impl PlatformPayload {
 
 fn unique_shm_name() -> CString {
     let pid = std::process::id();
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+    let nanos = crate::clock_api::since_epoch(crate::clock_api::now_system())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let mono = crate::next_unique_id();

@@ -1,5 +1,6 @@
 //! 번들 플러그인 가드에서 읽는 BUILTINS 명부와 문서 표.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 
 use crate::repo_root;
@@ -14,7 +15,7 @@ const CATALOG_TABLE_HEAD: &str = "| 플러그인 (id) | 무엇 | 주요 기여 |
 pub const ID_PREFIX: &str = concat!("com.", "tasty.");
 
 pub fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
 }
 

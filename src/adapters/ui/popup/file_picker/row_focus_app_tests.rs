@@ -3,6 +3,7 @@
 use super::list_keys_app_tests::{App, load, open_picker, some, tree};
 use super::*;
 use crate::adapters::ui::popup::window_input_test_support::{click_widget_at, layer_pass};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 팝업 층 한 프레임을 그려 행 포커스 링(행 높이 · `fp-row-focus-ring-width` · `radius-sm` 선)의 사각형을 모은다.
 fn rings(app: &mut App<'_>) -> Vec<egui::Rect> {
@@ -37,7 +38,8 @@ fn glyph_rects(app: &mut App<'_>) -> Vec<egui::Rect> {
 }
 
 fn same_dir(a: &str, b: &std::path::Path) -> bool {
-    std::path::Path::new(a).canonicalize().ok() == b.canonicalize().ok()
+    tasty_utils::path_resolve::canonical_native(std::path::Path::new(a)).ok()
+        == tasty_utils::path_resolve::canonical_native(b).ok()
 }
 
 /// [Alt+↑ · Backspace] 세션 소실(출처 mirror 워크스페이스 없음)이면 두 키 모두 아무것도 하지 않는다. 세 모드가 같고,
@@ -51,7 +53,7 @@ fn a_lost_session_leaves_alt_up_and_backspace_idle() {
         ] {
             let (mut state, mut session) = crate::state::tests::two_pane_fixture();
             let dir = tree(&["a-dir"], &[]);
-            let inner = dir.path().join("a-dir");
+            let inner = dir.path().join_local("a-dir");
             open_picker(&mut state, &mut session.borrow_mut(), mode, &inner);
             let engine = session.borrow_mut();
             let read = engine.read();
@@ -75,7 +77,7 @@ fn a_lost_session_leaves_alt_up_and_backspace_idle() {
 fn a_crumb_refresh_and_finished_load_leave_no_selection_or_ring() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let dir = tree(&["a-dir"], &["b.txt"]);
-    let inner = dir.path().join("a-dir");
+    let inner = dir.path().join_local("a-dir");
     open_picker(&mut state, &mut session.borrow_mut(), "open", &inner);
     let engine = session.borrow_mut();
     let read = engine.read();

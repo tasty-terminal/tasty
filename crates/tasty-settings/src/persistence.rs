@@ -2,6 +2,7 @@
 use crate::{Settings, SettingsOrigin};
 use anyhow::Result;
 use std::{collections::HashSet, fs, path::PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::path::tasty_home;
 
 #[derive(Debug)]
@@ -16,7 +17,7 @@ pub struct FileObservation {
 impl Settings {
     /// tasty_home 아래 config.toml 경로. TASTY_HOME과 debug/release 구분을 따른다.
     pub fn config_path() -> Option<PathBuf> {
-        tasty_home().map(|dir| dir.join("config.toml"))
+        tasty_home().map(|dir| dir.join_local("config.toml"))
     }
 
     /// Ensure the config directory exists.
@@ -264,7 +265,7 @@ mod tests {
     #[test]
     fn queued_snapshots_share_own_progress_but_reject_an_external_edit() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
+        let path = dir.path().join_local("config.toml");
         let mut first = Settings::load_from_path(&path);
         let mut second = first.clone();
         first.remote_transfer.max_mb = 111;
@@ -286,7 +287,7 @@ mod tests {
     #[test]
     fn independent_loads_cannot_silently_overwrite_each_other() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
+        let path = dir.path().join_local("config.toml");
         Settings::default().save_to_path(&path).unwrap();
         let mut first = Settings::load_from_path(&path);
         let mut second = Settings::load_from_path(&path);

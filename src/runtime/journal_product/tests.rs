@@ -7,6 +7,8 @@ mod observability;
 mod pressure;
 mod retirement;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::stall_budget::StallBudget;
 use super::*;
 use tasty_core::{StructuralCommand, StructureModels, evolve_streams};
@@ -247,14 +249,14 @@ fn shutdown_unblocks_a_worker_waiting_for_bootstrap_ack() {
 fn an_active_binding_never_recreates_a_lost_database() {
     let home = tempfile::tempdir().unwrap();
     drop(start(home.path()));
-    std::fs::remove_file(home.path().join("structure/journal.db")).unwrap();
+    std::fs::remove_file(home.path().join_local("structure/journal.db")).unwrap();
     let worker = JournalWorker::spawn(home.path().to_owned(), Arc::new(|| {})).unwrap();
     let Completion::StartupFailed(error) = receive(&worker) else {
         panic!("must refuse lost database")
     };
     assert!(!error.is_home_in_use());
     assert!(error.to_string().contains("refusing to recreate"));
-    assert!(!home.path().join("structure/journal.db").exists());
+    assert!(!home.path().join_local("structure/journal.db").exists());
 }
 
 /// 선점은 잠금이 잡혀 있으면 writer 잠금 재시도 구간 동안 다시 시도한다. 다른 테스트의 PTY fork 자식이
@@ -284,14 +286,14 @@ fn a_held_writer_lock_is_reported_as_home_in_use() {
 #[test]
 fn a_held_binding_lock_is_reported_as_home_in_use() {
     let home = tempfile::tempdir().unwrap();
-    let structure = home.path().join("structure");
+    let structure = home.path().join_local("structure");
     std::fs::create_dir_all(&structure).unwrap();
     let binding = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(structure.join("journal.binding-lock"))
+        .open(structure.join_local("journal.binding-lock"))
         .unwrap();
     binding.try_lock().unwrap();
     let worker = JournalWorker::spawn(home.path().to_owned(), Arc::new(|| {})).unwrap();
@@ -322,10 +324,10 @@ fn a_preempted_writer_lock_lets_the_worker_open_and_keeps_others_out() {
 #[test]
 fn interrupted_first_initialization_keeps_its_explicit_identity() {
     let home = tempfile::tempdir().unwrap();
-    std::fs::create_dir(home.path().join("structure")).unwrap();
+    std::fs::create_dir(home.path().join_local("structure")).unwrap();
     let id = "journal-0123456789abcdef0123456789abcdef";
     std::fs::write(
-        home.path().join("structure/journal.json"),
+        home.path().join_local("structure/journal.json"),
         serde_json::to_vec(&serde_json::json!({
             "version": 1, "journal_id": id, "phase": "Preparing"
         }))
@@ -338,9 +340,10 @@ fn interrupted_first_initialization_keeps_its_explicit_identity() {
     };
     assert_eq!(journal_id, id);
     worker.acknowledge(0, Ok(())).unwrap();
-    let binding: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(home.path().join("structure/journal.json")).unwrap())
-            .unwrap();
+    let binding: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(home.path().join_local("structure/journal.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(binding["phase"], "Ready");
 }
 

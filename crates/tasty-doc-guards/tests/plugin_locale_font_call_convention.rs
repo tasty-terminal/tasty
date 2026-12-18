@@ -4,6 +4,7 @@
 //! egui 플러그인 소스의 같은 규약은 공식 플러그인 레포가 검사한다.
 
 use std::path::Path;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{CountedOn, Descend, Floor, normalized_rel, walk_with_floor};
 use tasty_doc_guards::repo_root;
@@ -33,7 +34,7 @@ const FACE_FROM_THE_HOST: &str = "face:tasty_egui_theme::locale_font_face_from_e
 const FACE_PASSED_THROUGH: &str = "install_locale_font_fallback(&mutfonts,pack.path,pack.face)";
 
 fn compact(file: &str) -> String {
-    let src = std::fs::read_to_string(repo_root().join(file))
+    let src = std::fs::read_to_string(repo_root().join_local(file))
         .unwrap_or_else(|e| panic!("cannot read {file}: {e}"));
     src.chars().filter(|c| !c.is_whitespace()).collect()
 }

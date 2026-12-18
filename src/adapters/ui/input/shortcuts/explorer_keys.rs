@@ -164,7 +164,8 @@ pub(crate) fn explorer_takes_clear_selection(
 fn takes_clear_selection_on(state: &crate::state::MainViewState, sid: u32) -> bool {
     !state.key_event_dragging
         && state.explorer_views.get(sid).is_some_and(|v| {
-            !v.text_input_active() && (v.marquee.active() || !v.selected.is_empty())
+            !v.text_input_active()
+                && (v.marquee.active() || v.selected.parent || !v.selected.is_empty())
         })
 }
 

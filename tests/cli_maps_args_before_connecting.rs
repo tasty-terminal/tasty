@@ -4,6 +4,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -54,7 +56,7 @@ fn a_broken_json_argument_is_reported_before_connecting() {
 #[test]
 fn a_missing_cwd_is_reported_before_connecting() {
     let home = tempfile::tempdir().expect("tempdir");
-    let missing = home.path().join("no-such-dir");
+    let missing = home.path().join_local("no-such-dir");
     let missing = missing.to_str().expect("utf-8 path");
     let (code, stderr) = run(home.path(), &["new", "workspace", "--cwd", missing]);
     assert!(stderr.contains("--cwd"), "{stderr}");

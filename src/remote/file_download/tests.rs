@@ -4,6 +4,7 @@ use std::path::Path;
 use tasty_ipc::file_download::{
     CHUNK_BYTES, DownloadOp, DownloadOutcome, DownloadRefusal, FileIdentity,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn stat(path: &Path) -> Result<(String, FileIdentity), DownloadRefusal> {
     match answer(path, &DownloadOp::Stat) {
@@ -47,7 +48,7 @@ fn fetch(path: &Path) -> Result<Vec<u8>, DownloadRefusal> {
 #[test]
 fn a_regular_file_arrives_whole_across_several_chunks() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("big.bin");
+    let path = dir.path().join_local("big.bin");
     let content: Vec<u8> = (0..(CHUNK_BYTES * 2 + 17))
         .map(|i| (i % 251) as u8)
         .collect();
@@ -61,7 +62,7 @@ fn a_regular_file_arrives_whole_across_several_chunks() {
 #[test]
 fn an_empty_file_is_one_final_empty_chunk() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("empty");
+    let path = dir.path().join_local("empty");
     std::fs::write(&path, b"").unwrap();
     assert_eq!(fetch(&path).unwrap(), Vec::<u8>::new());
 }
@@ -72,7 +73,7 @@ fn folders_and_links_to_folders_are_refused_before_reading() {
     assert_eq!(stat(dir.path()), Err(DownloadRefusal::Directory));
     #[cfg(unix)]
     {
-        let link = dir.path().join("to-dir");
+        let link = dir.path().join_local("to-dir");
         std::os::unix::fs::symlink(dir.path(), &link).unwrap();
         assert_eq!(stat(&link), Err(DownloadRefusal::Directory));
     }
@@ -82,9 +83,9 @@ fn folders_and_links_to_folders_are_refused_before_reading() {
 #[test]
 fn a_link_to_a_file_sends_the_target_under_the_link_name() {
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("target.txt");
+    let target = dir.path().join_local("target.txt");
     std::fs::write(&target, b"linked content").unwrap();
-    let link = dir.path().join("alias.txt");
+    let link = dir.path().join_local("alias.txt");
     std::os::unix::fs::symlink(&target, &link).unwrap();
     let (name, identity) = stat(&link).unwrap();
     assert_eq!(name, "alias.txt");
@@ -96,7 +97,7 @@ fn a_link_to_a_file_sends_the_target_under_the_link_name() {
 #[test]
 fn a_fifo_is_refused_without_blocking() {
     let dir = tempfile::tempdir().unwrap();
-    let fifo = dir.path().join("pipe");
+    let fifo = dir.path().join_local("pipe");
     let made = std::process::Command::new("mkfifo")
         .arg(&fifo)
         .status()
@@ -127,7 +128,7 @@ fn a_fifo_is_refused_without_blocking() {
 fn a_missing_path_is_not_found() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(
-        stat(&dir.path().join("nope")),
+        stat(&dir.path().join_local("nope")),
         Err(DownloadRefusal::NotFound)
     );
 }
@@ -135,7 +136,7 @@ fn a_missing_path_is_not_found() {
 #[test]
 fn a_file_changed_or_replaced_after_stat_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("f.txt");
+    let path = dir.path().join_local("f.txt");
     std::fs::write(&path, b"first").unwrap();
     let (_, identity) = stat(&path).unwrap();
     let read = |identity: &FileIdentity| {
@@ -157,7 +158,7 @@ fn a_file_changed_or_replaced_after_stat_is_refused() {
     );
     // 같은 크기의 다른 파일로 교체된 경우.
     let (_, identity) = stat(&path).unwrap();
-    let other = dir.path().join("other.txt");
+    let other = dir.path().join_local("other.txt");
     std::fs::write(&other, b"FIRST AND MORE").unwrap();
     std::fs::rename(&other, &path).unwrap();
     if cfg!(unix) {
@@ -185,6 +186,7 @@ mod worker {
     use std::time::{Duration, Instant};
     use tasty_ipc::file_download::{DownloadOp, DownloadOutcome, DownloadRefusal, FileDownloadMsg};
     use tasty_ipc::stream_hub::StreamHub;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     static ENTERED: AtomicBool = AtomicBool::new(false);
     static RELEASE: AtomicBool = AtomicBool::new(false);
@@ -193,7 +195,7 @@ mod worker {
     fn hanging_reader(_: &std::path::Path, _: &DownloadOp) -> DownloadOutcome {
         ENTERED.store(true, Ordering::Release);
         while !RELEASE.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         }
         DownloadOutcome::Refused {
             reason: DownloadRefusal::NotFound,
@@ -224,7 +226,7 @@ mod worker {
         let rx = hub.register(41);
         // 처리 함수가 읽기를 기다리면 시험이 멈추지 않고 아래 단언으로 실패하도록 3초 뒤 풀어 준다.
         let watchdog = std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_secs(3));
+            tasty_utils::time::sleep(Duration::from_secs(3));
             RELEASE.store(true, Ordering::Release);
         });
         let begun = Instant::now();
@@ -233,7 +235,7 @@ mod worker {
         let waited = begun.elapsed();
         let deadline = Instant::now() + Duration::from_secs(5);
         while !ENTERED.load(Ordering::Acquire) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         }
         assert!(ENTERED.load(Ordering::Acquire), "the worker never started");
         assert!(waited < Duration::from_secs(1), "handle waited {waited:?}");
@@ -255,7 +257,7 @@ mod worker {
     #[test]
     fn a_real_read_answers_through_the_worker_and_a_non_holder_is_refused_at_once() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("f.txt");
+        let path = dir.path().join_local("f.txt");
         std::fs::write(&path, b"abc").unwrap();
         let hub = StreamHub::new();
         let rx = hub.register(42);
@@ -284,7 +286,7 @@ mod worker {
 #[test]
 fn a_different_creation_time_is_a_changed_file() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("f.txt");
+    let path = dir.path().join_local("f.txt");
     std::fs::write(&path, b"same").unwrap();
     let (_, identity) = stat(&path).unwrap();
     // 서버가 OS 의 생성 시각을 그대로 싣는다(파일시스템이 주지 않으면 둘 다 비어 있다).

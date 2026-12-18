@@ -1,6 +1,7 @@
 //! 후처리 단계의 저장소 경계 — 본 작업 성공 뒤 Running 유지, 재시도 예약, 마지막 보고에서만 종결.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::MemoryStore;
@@ -14,7 +15,7 @@ use crate::{AgentError, CompletionRejection};
 
 fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 

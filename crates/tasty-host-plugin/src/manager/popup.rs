@@ -10,6 +10,18 @@ use crate::protocol::{self, PluginRequest};
 use super::{PendingRequest, PendingRequestKind, PluginManager, PopupInstance};
 
 impl PluginManager {
+    /// Resolve the issuing surface before a focus change can retarget the command.
+    pub fn active_command_surface(&self, plugin: &str, request: Option<u64>) -> Option<u32> {
+        let pending = self.pending_requests.get(&request?)?;
+        if pending.to != plugin || !self.has_banner_input(plugin, request) {
+            return None;
+        }
+        match &pending.kind {
+            PendingRequestKind::CommandInvoke { surface_id, .. } => Some(*surface_id),
+            _ => None,
+        }
+    }
+
     pub(super) fn send_surface_request(
         &mut self,
         plugin_id: &str,

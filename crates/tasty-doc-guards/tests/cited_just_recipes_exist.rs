@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
 use tasty_doc_guards::temp_scratch::Scratch;
@@ -33,7 +34,7 @@ fn repo_root() -> PathBuf {
 
 /// 변수 선언(:=)을 recipe로 오해하지 않도록 제외한다.
 fn recipes(root: &Path) -> BTreeSet<String> {
-    let text = std::fs::read_to_string(root.join(JUSTFILE))
+    let text = std::fs::read_to_string(root.join_local(JUSTFILE))
         .unwrap_or_else(|e| panic!("{JUSTFILE} 을 읽지 못했다 — {e}"));
     let mut out = BTreeSet::new();
     for line in text.lines() {
@@ -202,10 +203,10 @@ fn the_extractor_reads_command_position_only() {
 fn the_recipe_and_citation_readers_answer_on_a_substituted_tree() {
     let probe = Scratch::new("just-citation");
     let dir = probe.path();
-    std::fs::create_dir_all(dir.join("sub")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local("sub")).expect("합성 트리를 만들지 못했다");
 
     std::fs::write(
-        dir.join(JUSTFILE),
+        dir.join_local(JUSTFILE),
         "zeta-build:\n    cargo build\n\
          omega_probe: zeta-build\n    echo hi\n\
          SIGMA := \"변수라 recipe 가 아니다\"\n\
@@ -242,7 +243,7 @@ fn the_recipe_and_citation_readers_answer_on_a_substituted_tree() {
     );
 
     std::fs::write(
-        dir.join("top.md"),
+        dir.join_local("top.md"),
         "산문에서 just 는 부사다.\n\
          인라인은 `just zeta-build` 로 적는다.\n\
          ```sh\n\
@@ -250,10 +251,16 @@ fn the_recipe_and_citation_readers_answer_on_a_substituted_tree() {
          ```\n",
     )
     .expect("합성 문서 실패");
-    std::fs::write(dir.join("sub/deep.md"), "```sh\n$ just tau-run\n```\n")
-        .expect("합성 하위 문서 실패");
-    std::fs::write(dir.join("notes.txt"), "```sh\njust sigma-decoy\n```\n")
-        .expect("합성 잡파일 실패");
+    std::fs::write(
+        dir.join_local("sub/deep.md"),
+        "```sh\n$ just tau-run\n```\n",
+    )
+    .expect("합성 하위 문서 실패");
+    std::fs::write(
+        dir.join_local("notes.txt"),
+        "```sh\njust sigma-decoy\n```\n",
+    )
+    .expect("합성 잡파일 실패");
 
     let fixture_floor = Floor {
         min: 2,

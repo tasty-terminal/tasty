@@ -3,6 +3,7 @@
 use super::*;
 use crate::app::journal::stall_budget::StallBudget;
 use crate::core::layout_persistence::import::surface_data::SurfaceData;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const LIMIT: usize = tasty_ipc::admission::QUEUED_BYTES_LIMIT;
 const SMALL_MARKER: &str = "small-terminal-history";
@@ -249,7 +250,7 @@ fn finish(journal: &mut JournalApplication, session: &mut EngineSession) -> Json
 /// The disk file holding `surface`'s spilled rows, found by its owner and exact size.
 fn disk_file(surface: u32, records: u64) -> std::path::PathBuf {
     // reason: reads the shared disk scrollback directory; the file is picked by owner and size.
-    let directory = std::env::temp_dir().join("tasty-scrollback-debug");
+    let directory = std::env::temp_dir().join_local("tasty-scrollback-debug");
     let prefix = format!("surface-{}-{surface}-", std::process::id());
     let found: Vec<_> = std::fs::read_dir(&directory)
         .unwrap()
@@ -470,8 +471,10 @@ fn a_remote_user_close_takes_the_same_history_budget() {
                 binding: std::sync::Weak::new(),
                 user,
                 restore: false,
+                creates_workspace: false,
                 closes_workspace: false,
                 converted: None,
+                before: false,
                 inherit_cwd: None,
             });
         assert_eq!(resolve(&mut journal, &mut session), ticket);

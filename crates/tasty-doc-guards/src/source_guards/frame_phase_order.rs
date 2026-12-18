@@ -4,6 +4,7 @@
 //! 텍스트의 호출 위치를 앞에서부터 차례로 찾으며 조건 분기의 실제 실행 여부는 판단하지 않는다.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 const HOME: &str = "src/app/view_frame.rs";
 const FRAME_FN: &str = "fn redraw_main_window(";
@@ -29,7 +30,7 @@ const STEPS: &[&str] = &[
 ];
 
 fn frame_body() -> String {
-    let path = repo_root().join(HOME);
+    let path = repo_root().join_local(HOME);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{HOME} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");

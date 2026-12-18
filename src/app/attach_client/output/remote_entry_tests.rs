@@ -1,6 +1,7 @@
 //! 원격 항목의 OS 숨김 표시와 링크 상태가 탐색기의 판정까지 닿는지 본다.
 
 use tasty_remote::client_session::{RemoteDirEntry, RemoteLink};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::remote_entry::from_remote;
 use crate::explorer_ui::view::hidden::is_hidden;
@@ -70,9 +71,9 @@ fn a_remote_link_state_reaches_the_explorer_listing() {
     let request_id = view.drain_outbox().pop().expect("list request").request_id;
     assert!(view.apply_remote_list_dir_result(request_id, &panel, Ok(entries)));
     let srv = std::path::Path::new("/srv");
-    assert!(view.is_broken_link(&srv.join("gone")));
-    assert!(!view.is_broken_link(&srv.join("notes.md")));
-    assert!(!view.is_broken_link(&srv.join("plain.txt")));
+    assert!(view.is_broken_link(&srv.join_local("gone")));
+    assert!(!view.is_broken_link(&srv.join_local("notes.md")));
+    assert!(!view.is_broken_link(&srv.join_local("plain.txt")));
     let tree: Vec<String> = view
         .tree_children_of(srv, Some(7))
         .iter()

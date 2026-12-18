@@ -177,7 +177,7 @@ impl App {
             self.reject_pending_ipc();
             match self.shutdown_step() {
                 StepOutcome::Advanced => {}
-                StepOutcome::Waiting => std::thread::sleep(HEADLESS_POLL_INTERVAL),
+                StepOutcome::Waiting => tasty_utils::time::sleep(HEADLESS_POLL_INTERVAL),
                 StepOutcome::Finished => break,
             }
         }

@@ -8,6 +8,8 @@
 mod marker_wait;
 mod webhook_common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::time::{Duration, Instant};
 
 use marker_wait::wait_file_content;
@@ -162,7 +164,7 @@ fn integration_flow(inst: &WebhookInstance) {
 
     {
         let (id, _url) = register_notify_webhook(inst, json!({ "ttl_secs": 1 }));
-        std::thread::sleep(Duration::from_secs(2));
+        tasty_utils::time::sleep(Duration::from_secs(2));
         let (code, body) = inst.post(&id, r#"{"message":"expired"}"#);
         assert_eq!(code, 410, "expired time-limited webhook must be 410 Gone");
         assert_eq!(body, "gone");
@@ -370,7 +372,7 @@ fn integration_flow(inst: &WebhookInstance) {
 
     {
         // 앞의 쿨다운이 다음 인증 실패 검사를 가리지 않도록 해제 시간을 기다린다.
-        std::thread::sleep(Duration::from_secs(ABUSE_COOLDOWN_SECS + 2));
+        tasty_utils::time::sleep(Duration::from_secs(ABUSE_COOLDOWN_SECS + 2));
 
         // 인증 실패는 웹훅 횟수 예산을 소비하지 않지만 반복 인증 시도 제한에는 집계돼야 한다.
         let (id, _url) = register_notify_webhook(
@@ -411,8 +413,8 @@ fn hook_env_setup() -> HookEnvSetup {
         .prefix("tasty-hookenv-")
         .tempdir()
         .unwrap();
-    let hook_marker = markers.path().join("hookenv.txt");
-    let dispatch_marker = markers.path().join("dispenv.txt");
+    let hook_marker = markers.path().join_local("hookenv.txt");
+    let dispatch_marker = markers.path().join_local("dispenv.txt");
 
     // cmd가 > 앞 숫자를 파일 디스크립터로 해석하지 않도록 공백을 넣고 출력의 끝 공백은 trim한다.
     let (hook_cmd, dispatch_shell, dispatch_flag, dispatch_line) = if cfg!(windows) {
@@ -503,7 +505,7 @@ fn unique_home() -> (tempfile::TempDir, std::path::PathBuf) {
         .prefix("tasty-wh-family-home-")
         .tempdir()
         .unwrap();
-    let home = owned.path().join("home");
+    let home = owned.path().join_local("home");
     (owned, home)
 }
 
@@ -579,7 +581,7 @@ fn webhook_family() {
         hook_env_flow(&inst, &hook_env);
     }
 
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
 
     {
         // URL 유지가 검증 대상이라 재시작에서는 기존 포트를 바꾸지 않는다.

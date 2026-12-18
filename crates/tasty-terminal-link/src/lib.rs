@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use regex::Regex;
 use termwiz::cell::CellAttributes;
@@ -564,7 +565,7 @@ fn resolve_link_target(candidate: &str, cwd: Option<&Path>, mirror: bool) -> Opt
     let abs: PathBuf = if is_abs {
         p.to_path_buf()
     } else {
-        cwd?.join(p)
+        cwd?.join_local(p)
     };
     // canonicalize로 심볼릭 링크나 Windows UNC 표기를 바꾸지 않고 원래 경로를 URI로 만든다.
     if !mirror && !abs.exists() {
@@ -661,7 +662,7 @@ fn resolve_selection_path_candidate(
     let abs: PathBuf = if is_abs {
         p.to_path_buf()
     } else {
-        cwd?.join(p)
+        cwd?.join_local(p)
     };
     if !mirror && !abs.exists() {
         return None;
@@ -919,27 +920,27 @@ mod tests {
     fn selection_path_full_candidate_used_when_it_exists() {
         let cwd = Path::new(env!("CARGO_MANIFEST_DIR"));
         let result = longest_existing_selection_path("Cargo.toml", Some(cwd), false);
-        assert_eq!(result, Some(cwd.join("Cargo.toml")));
+        assert_eq!(result, Some(cwd.join_local("Cargo.toml")));
     }
 
     #[test]
     fn selection_path_trims_back_to_last_slash_when_full_candidate_missing() {
         // 저장소 배치와 무관하게, 존재하는 경로 뒤의 비ASCII 부분을 자르는지 확인한다.
         let tmp = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir(tmp.path().join("notes")).expect("fixture dir");
+        std::fs::create_dir(tmp.path().join_local("notes")).expect("fixture dir");
         let cwd = tmp.path();
         let result = longest_existing_selection_path("notes/에", Some(cwd), false);
-        assert_eq!(result, Some(cwd.join("notes")));
+        assert_eq!(result, Some(cwd.join_local("notes")));
     }
 
     #[test]
     fn selection_path_trims_repeatedly_across_multiple_slash_boundaries() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir_all(tmp.path().join("a/b/c")).expect("fixture dirs");
+        std::fs::create_dir_all(tmp.path().join_local("a/b/c")).expect("fixture dirs");
         let cwd = tmp.path();
         // 존재하는 a/b/c에 도달하려면 끝의 두 부분을 잘라야 한다.
         let result = longest_existing_selection_path("a/b/c/bogus_one/bogus_two", Some(cwd), false);
-        assert_eq!(result, Some(cwd.join("a/b/c")));
+        assert_eq!(result, Some(cwd.join_local("a/b/c")));
     }
 
     #[test]
@@ -958,6 +959,6 @@ mod tests {
     fn selection_path_mirror_skips_exists_check_like_resolve_link_target() {
         let cwd = Path::new("/remote/project");
         let result = longest_existing_selection_path("src/main.rs", Some(cwd), true);
-        assert_eq!(result, Some(cwd.join("src/main.rs")));
+        assert_eq!(result, Some(cwd.join_local("src/main.rs")));
     }
 }

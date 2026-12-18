@@ -219,6 +219,7 @@ fn simple_glob_match(pattern: &str, name: &str) -> bool {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn target(p: &str) -> FileTarget {
         FileTarget::new(PathBuf::from(p))
@@ -341,7 +342,7 @@ mod tests {
     }
 
     fn write_tmp(dir: &tempfile::TempDir, name: &str, bytes: &[u8]) -> PathBuf {
-        let p = dir.path().join(name);
+        let p = dir.path().join_local(name);
         std::fs::write(&p, bytes).expect("write tmp");
         p
     }

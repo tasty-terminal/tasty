@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_settings::PluginSettingValue;
 
@@ -176,7 +177,7 @@ fn a_plugin_enable_start_warns_with_the_plugins_translation() {
     const LABEL_KEY: &str = "x.start_conform_i18n_label";
     const LABEL: &str = "Start conform limit";
     let mut fx = fixture(false);
-    let dir = plugin::current_home().join("plugins").join(OWN);
+    let dir = plugin::current_home().join_local("plugins").join_local(OWN);
     plugin::write_plugin(&dir, 10);
     let manifest = plugin::manifest(10)
         .replace(&format!("id = \"{ID}\""), &format!("id = \"{OWN}\""))
@@ -184,10 +185,10 @@ fn a_plugin_enable_start_warns_with_the_plugins_translation() {
             "label_key = \"x.n\"",
             &format!("label_key = \"{LABEL_KEY}\""),
         );
-    std::fs::write(dir.join("tasty-plugin.toml"), manifest).expect("manifest");
-    std::fs::create_dir_all(dir.join("lang")).expect("lang dir");
+    std::fs::write(dir.join_local("tasty-plugin.toml"), manifest).expect("manifest");
+    std::fs::create_dir_all(dir.join_local("lang")).expect("lang dir");
     std::fs::write(
-        dir.join("lang").join("en.toml"),
+        dir.join_local("lang").join_local("en.toml"),
         format!("[x]\nstart_conform_i18n_label = \"{LABEL}\"\n"),
     )
     .expect("en.toml");

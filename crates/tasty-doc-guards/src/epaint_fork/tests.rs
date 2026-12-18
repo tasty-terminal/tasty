@@ -2,7 +2,7 @@ use super::*;
 use crate::repo_root;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(repo_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+    std::fs::read_to_string(repo_root().join_local(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
 /// 실제 저장소의 lock → 행 → 포크 커밋의 객체 → 재현한 사본 트리. 공식 플러그인 잠금 값과의 대조는
@@ -380,17 +380,17 @@ fn replace_refs_do_not_change_what_the_pinned_sha_reads() {
         );
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
-    let src = dir.join("crates/epaint/src");
+    let src = dir.join_local("crates/epaint/src");
     std::fs::create_dir_all(&src).unwrap();
     run(&["init", "-q"]);
     // 대조군이 사용자 전역 설정과 상관없이 대체 객체를 따르게 한다.
     run(&["config", "core.useReplaceRefs", "true"]);
-    std::fs::write(src.join("lib.rs"), "original\n").unwrap();
+    std::fs::write(src.join_local("lib.rs"), "original\n").unwrap();
     run(&["add", "-A"]);
     run(&["-c", "commit.gpgsign=false", "commit", "-qm", "pinned"]);
     let pinned = run(&["rev-parse", "HEAD"]);
     let blob = run(&["rev-parse", "HEAD:crates/epaint/src/lib.rs"]);
-    std::fs::write(src.join("lib.rs"), "replaced\n").unwrap();
+    std::fs::write(src.join_local("lib.rs"), "replaced\n").unwrap();
     run(&["-c", "commit.gpgsign=false", "commit", "-qam", "other"]);
     let other = run(&["rev-parse", "HEAD"]);
     let other_blob = run(&["rev-parse", "HEAD:crates/epaint/src/lib.rs"]);
@@ -399,7 +399,7 @@ fn replace_refs_do_not_change_what_the_pinned_sha_reads() {
     assert_eq!(run(&["cat-file", "blob", &blob]), "replaced");
 
     let fork = GitFork {
-        git_dir: dir.join(".git"),
+        git_dir: dir.join_local(".git"),
         sha: pinned,
     };
     let listed = fork.list("crates/epaint/src", true).unwrap();

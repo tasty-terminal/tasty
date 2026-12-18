@@ -3,6 +3,7 @@ use serde_json::Value;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::time::Instant;
+use tasty_utils::local_path::LocalPathExt as _;
 
 // A shell can write before the native window and its first presentation
 // have been published. Keep that setup time outside the measured stall.
@@ -22,16 +23,43 @@ fn wait_for_window(app: &TastyInstance) {
     );
 }
 
-fn connect(port: u16) -> BufReader<TcpStream> {
+struct Connection {
+    reader: BufReader<TcpStream>,
+    token: Option<tasty_ipc::connection_record::ConnectionToken>,
+}
+impl Connection {
+    fn send(&mut self, request: &Value) {
+        let mut wire = request.clone();
+        if let Some(token) = self.token.take() {
+            wire["connection_token"] = token.expose_hex().into();
+        }
+        writeln!(self.reader.get_mut(), "{wire}").unwrap();
+    }
+}
+impl std::ops::Deref for Connection {
+    type Target = BufReader<TcpStream>;
+    fn deref(&self) -> &Self::Target {
+        &self.reader
+    }
+}
+impl std::ops::DerefMut for Connection {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.reader
+    }
+}
+fn connect(port: u16) -> Connection {
     let socket = TcpStream::connect(("127.0.0.1", port)).unwrap();
     socket
         .set_read_timeout(Some(Duration::from_secs(15)))
         .unwrap();
-    BufReader::new(socket)
+    Connection {
+        reader: BufReader::new(socket),
+        token: Some(super::common::connection_token(port).unwrap()),
+    }
 }
 
-fn envelope(socket: &mut BufReader<TcpStream>, request: &Value) -> Value {
-    writeln!(socket.get_mut(), "{request}").unwrap();
+fn envelope(socket: &mut Connection, request: &Value) -> Value {
+    socket.send(request);
     let mut line = String::new();
     socket.read_line(&mut line).unwrap();
     let answer: Value = serde_json::from_str(&line).unwrap();
@@ -39,7 +67,7 @@ fn envelope(socket: &mut BufReader<TcpStream>, request: &Value) -> Value {
     answer
 }
 
-fn exchange(socket: &mut BufReader<TcpStream>, request: &Value) -> Value {
+fn exchange(socket: &mut Connection, request: &Value) -> Value {
     let answer = envelope(socket, request);
     answer
         .get("result")
@@ -47,7 +75,7 @@ fn exchange(socket: &mut BufReader<TcpStream>, request: &Value) -> Value {
         .clone()
 }
 
-fn list_existing(socket: &mut BufReader<TcpStream>, pane: u64, id: u32) -> Vec<Value> {
+fn list_existing(socket: &mut Connection, pane: u64, id: u32) -> Vec<Value> {
     let request = json!({"jsonrpc":"2.0","id":id,"method":"tab.list","params":{"pane_id":pane}});
     exchange(socket, &request)["tabs"]
         .as_array()
@@ -115,7 +143,7 @@ fn queue_native_stats(
     startup: bool,
     deadline: Instant,
     logged: &impl Fn(&str) -> bool,
-) -> BufReader<TcpStream> {
+) -> Connection {
     if !startup {
         let windows = app.call("window.list", json!({}));
         assert!(windows.as_array().unwrap().iter().any(|window| {
@@ -132,7 +160,7 @@ fn queue_native_stats(
     );
     let mut stats = connect(app.port());
     let request = json!({"jsonrpc":"2.0","id":8,"method":"system.gpu_stats","params":{}});
-    writeln!(stats.get_mut(), "{request}").unwrap();
+    stats.send(&request);
     assert!(tasty_utils::test_wait::holds_by_every(
         deadline,
         Duration::from_millis(5),
@@ -164,7 +192,7 @@ fn exercise_native_stall(site: &str, entry: &str) {
     let original = list_existing(&mut socket, pane, 1);
     app.set_mark(terminal);
     let dir = tempfile::tempdir().unwrap();
-    let image = dir.path().join("terminal.png");
+    let image = dir.path().join_local("terminal.png");
 
     let hold = Duration::from_millis(if startup { 6500 } else { 3500 });
     // The renderer enters after arming. This earlier deadline cannot count post-resume work.
@@ -188,8 +216,8 @@ fn exercise_native_stall(site: &str, entry: &str) {
     let mut initial_capture = (site == "readback").then(|| connect(app.port()));
     if let Some(socket) = initial_capture.as_mut() {
         let request = json!({"jsonrpc":"2.0","id":6,"method":"ui.screenshot",
-            "params":{"surface_id":terminal,"path":dir.path().join("initial.png")}});
-        writeln!(socket.get_mut(), "{request}").unwrap();
+            "params":{"surface_id":terminal,"path":dir.path().join_local("initial.png")}});
+        socket.send(&request);
     }
     #[cfg(target_os = "linux")]
     if let Some(window) = window {
@@ -216,7 +244,7 @@ fn exercise_native_stall(site: &str, entry: &str) {
         let mut capture = connect(app.port());
         let request = json!({"jsonrpc":"2.0","id":7,"method":"ui.screenshot",
             "params":{"surface_id":terminal,"path":image}});
-        writeln!(capture.get_mut(), "{request}").unwrap();
+        capture.send(&request);
         let pixels = s.spawn(move || {
             let mut line = String::new();
             capture.read_line(&mut line).unwrap();
@@ -370,7 +398,7 @@ fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() 
         .as_u64()
         .unwrap();
     app.wait_for_shell(sid);
-    let path = app.tasty_home().join("observer.jsonl");
+    let path = app.tasty_home().join_local("observer.jsonl");
     app.call(
         "output.observe_start",
         json!({"surface_id":sid, "parsers":["path"],
@@ -427,7 +455,7 @@ fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() 
 fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall() {
     use super::common::SharedHome;
     let home = SharedHome::new();
-    let config = home.tasty_home().join("config.toml");
+    let config = home.tasty_home().join_local("config.toml");
     let settings = std::fs::read_to_string(&config).unwrap();
     std::fs::write(
         &config,

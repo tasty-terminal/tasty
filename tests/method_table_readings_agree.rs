@@ -2,11 +2,12 @@
 //! doc-guards는 tasty_ipc에 의존하지 않으므로 이 루트 타깃에서 두 목록과 plugin_callable 값을 비교한다.
 
 use std::collections::BTreeSet;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_ipc::method_meta::METHOD_TABLE;
 
 fn parsed() -> std::collections::BTreeMap<String, Option<Vec<String>>> {
-    let path = tasty_doc_guards::repo_root().join("crates/tasty-ipc/src/method_meta.rs");
+    let path = tasty_doc_guards::repo_root().join_local("crates/tasty-ipc/src/method_meta.rs");
     let src =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     tasty_doc_guards::method_table(&src)

@@ -9,8 +9,7 @@
 pub(super) fn list_dir_entry_wire(e: &crate::core::fs_list::DirEntryInfo) -> serde_json::Value {
     let modified_unix = e
         .modified
-        .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs());
+        .and_then(|m| tasty_utils::time::unix_seconds(m).ok());
     let mut wire = serde_json::json!({
         "name": e.name,
         "is_dir": e.is_dir,
@@ -89,6 +88,8 @@ pub(super) fn listing_volume(_dir: &str) -> Option<u64> {
 mod tests {
     use super::*;
     use crate::core::fs_list::DirEntryInfo;
+    #[cfg(unix)]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn entry(name: &str) -> DirEntryInfo {
         DirEntryInfo {
@@ -140,11 +141,11 @@ mod tests {
     fn listed_links_go_out_with_their_kind_and_state() {
         let tmp = tempfile::tempdir().unwrap();
         let d = tmp.path();
-        std::fs::create_dir(d.join("dir")).unwrap();
-        std::fs::write(d.join("file.txt"), b"x").unwrap();
-        std::os::unix::fs::symlink(d.join("dir"), d.join("dir-link")).unwrap();
-        std::os::unix::fs::symlink(d.join("file.txt"), d.join("file-link")).unwrap();
-        std::os::unix::fs::symlink(d.join("missing"), d.join("gone")).unwrap();
+        std::fs::create_dir(d.join_local("dir")).unwrap();
+        std::fs::write(d.join_local("file.txt"), b"x").unwrap();
+        std::os::unix::fs::symlink(d.join_local("dir"), d.join_local("dir-link")).unwrap();
+        std::os::unix::fs::symlink(d.join_local("file.txt"), d.join_local("file-link")).unwrap();
+        std::os::unix::fs::symlink(d.join_local("missing"), d.join_local("gone")).unwrap();
         let mut entries = crate::core::fs_list::read_dir_entries(d).unwrap();
         entries.sort_by(|a, b| a.name.cmp(&b.name));
         let wire: Vec<(String, bool, Option<String>)> = entries
@@ -205,17 +206,18 @@ mod tests {
 #[cfg(all(test, unix))]
 mod volume_tests {
     use super::listing_volume;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn folders_on_one_volume_report_the_same_id() {
         let dir = tempfile::tempdir().unwrap();
-        let a = dir.path().join("a");
+        let a = dir.path().join_local("a");
         std::fs::create_dir(&a).unwrap();
         let root = listing_volume(&dir.path().to_string_lossy());
         assert!(root.is_some());
         assert_eq!(listing_volume(&a.to_string_lossy()), root);
         assert_eq!(
-            listing_volume(&dir.path().join("missing").to_string_lossy()),
+            listing_volume(&dir.path().join_local("missing").to_string_lossy()),
             None
         );
     }

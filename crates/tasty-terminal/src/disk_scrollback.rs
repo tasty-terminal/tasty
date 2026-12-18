@@ -1,6 +1,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use termwiz::cell::{Blink, CellAttributes, Underline};
 use termwiz::color::ColorAttribute;
@@ -115,7 +116,7 @@ impl DiskScrollback {
             SUBDIRS[1]
         };
         // reason: shared directory only; create_instance_file uses a unique create_new path per owner.
-        let dir = std::env::temp_dir().join(subdir);
+        let dir = std::env::temp_dir().join_local(subdir);
         std::fs::create_dir_all(&dir)?;
         let (file_path, mut f) = create_instance_file(&dir, surface_id)?;
         let mut owner = Self {
@@ -535,7 +536,7 @@ fn create_instance_file(
                 next.checked_add(1)
             })
             .map_err(|_| std::io::Error::other("scrollback instance file identity exhausted"))?;
-        let path = directory.join(format!(
+        let path = directory.join_local(format!(
             "surface-{}-{surface_id}-{nonce}.scrollback",
             std::process::id()
         ));

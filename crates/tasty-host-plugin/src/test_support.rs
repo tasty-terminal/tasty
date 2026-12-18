@@ -113,6 +113,7 @@ pub(crate) fn host_tasty_1_0_0() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 두 진입점이 실제로 `tasty_home()` 을 임시 루트로 옮기고, 스코프를 벗어나면
     /// 실행 환경의 원값이 그대로 돌아오는지.
@@ -145,7 +146,7 @@ mod tests {
             // 이 단언은 Unix의 실제 환경 변수 폴백을 시험하므로 thread-local override로 대체하지 않는다.
             #[cfg(unix)]
             {
-                let expected = g.path().join(if cfg!(debug_assertions) {
+                let expected = g.path().join_local(if cfg!(debug_assertions) {
                     ".tasty-debug"
                 } else {
                     ".tasty"
@@ -181,7 +182,7 @@ mod tests {
 
     #[test]
     fn home_env_is_only_touched_through_this_module() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src");
         let mut offenders = Vec::new();
         let mut scanned = 0usize;
         visit(&root, &mut offenders, &mut scanned);
@@ -229,7 +230,7 @@ mod tests {
     /// 위반 시 docs/dev-guide/unit-test-isolation.md의 격리 방식을 다시 검토해야 한다.
     #[test]
     fn spawned_thread_bodies_do_not_read_tasty_home() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src");
         let mut offenders = Vec::new();
         let mut scanned = 0usize;
         visit_spawn(&root, &mut offenders, &mut scanned);
@@ -324,7 +325,7 @@ mod tests {
     /// 다른 홈 잠금과 같은 시험 바이너리에 포함되면 두 잠금이 서로를 보호하지 못한다.
     #[test]
     fn the_module_declaration_stays_test_only() {
-        let lib_rs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs");
+        let lib_rs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src/lib.rs");
         let text = std::fs::read_to_string(&lib_rs)
             .unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", lib_rs.display()));
         let lines: Vec<&str> = text.lines().collect();

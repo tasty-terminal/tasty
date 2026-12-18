@@ -7,6 +7,7 @@
 //! 문서의 분류 사유가 맞는지는 판단하지 않는다.
 
 use std::collections::BTreeSet;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const DOC: &str = "docs/dev-guide/plugin-permissions.md";
 
@@ -24,13 +25,13 @@ fn code_spans(cell: &str) -> Vec<String> {
 }
 
 fn doc_text() -> String {
-    let path = tasty_doc_guards::repo_root().join(DOC);
+    let path = tasty_doc_guards::repo_root().join_local(DOC);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {DOC}: {e}"))
 }
 
 /// `METHOD_TABLE` 판독 — 메서드 → (plugin 이 부를 수 있으면) 요구 variant 목록.
 fn method_table() -> std::collections::BTreeMap<String, Option<Vec<String>>> {
-    let path = tasty_doc_guards::repo_root().join("crates/tasty-ipc/src/method_meta.rs");
+    let path = tasty_doc_guards::repo_root().join_local("crates/tasty-ipc/src/method_meta.rs");
     let src =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     tasty_doc_guards::method_table(&src)

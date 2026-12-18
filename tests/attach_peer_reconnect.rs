@@ -62,7 +62,7 @@ fn authenticated_peer_round_trip() {
                 start.elapsed() < Duration::from_secs(10),
                 "peer kept the workspace"
             );
-            std::thread::sleep(Duration::from_millis(50));
+            tasty_utils::time::sleep(Duration::from_millis(50));
         }
     }
 }

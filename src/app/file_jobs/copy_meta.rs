@@ -4,6 +4,7 @@
 use std::fs::{File, Metadata, Permissions};
 use std::io;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 내용을 다 쓴 사본 파일에 원본의 권한과 수정 시각을 옮긴다. 쓰기가 수정 시각을 바꾸므로 쓴 뒤에 부른다.
 /// 수정 시각은 열린 핸들로 바꾸므로 읽기 전용 권한을 먼저 걸어도 된다. 수정 시각을 바꾸지 못하는
@@ -36,7 +37,7 @@ impl FolderModes {
             let Ok(rest) = path.strip_prefix(staged) else {
                 continue;
             };
-            let target = published.join(rest);
+            let target = published.join_local(rest);
             if let Err(error) = std::fs::set_permissions(&target, perms) {
                 tracing::warn!(%error, path = %target.display(), "explorer copy: folder permissions not kept");
             }

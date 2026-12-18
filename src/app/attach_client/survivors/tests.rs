@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::attach_client::projection::build_mirror_workspace;
+use tasty_utils::local_path::LocalPathExt as _;
 const MARKDOWN_MIRROR_KIND: &str = "markdown";
 use crate::app::attach_client::tests::{
     MARKDOWN_PLUGIN_ID, created_surfaces, markdown_descriptor, merge_through_unplaced,
@@ -759,7 +760,7 @@ fn explorer_survivor_preserves_all_tabs_and_view_state_after_client_navigation()
     for index in 0..3 {
         panel.active = index;
         let name = format!("tab{index}.txt");
-        let path = panel.current_root().join(&name);
+        let path = panel.current_root().join_local(&name);
         let view = views.get_or_init(panel, Some(7));
         let request = view.drain_outbox().pop().unwrap().request_id;
         assert!(view.apply_remote_list_dir_result(
@@ -799,7 +800,7 @@ fn explorer_survivor_preserves_all_tabs_and_view_state_after_client_navigation()
     for index in 0..3 {
         panel.active = index;
         let name = format!("tab{index}.txt");
-        let path = panel.current_root().join(&name);
+        let path = panel.current_root().join_local(&name);
         let view = views.get_or_init(panel, Some(7));
         assert_eq!(view.state, LoadState::Ok);
         assert!(view.drain_outbox().is_empty());
@@ -827,7 +828,7 @@ fn explorer_server_root_change_replaces_tabs_and_discards_old_view_receipts() {
     let mut views = ExplorerViewStore::default();
     let view = views.get_or_init(panel, Some(7));
     let pending = view.drain_outbox().pop().unwrap().request_id;
-    view.select_only(&panel.current_root().join("old"));
+    view.select_only(&panel.current_root().join_local("old"));
     view.open_find();
     // A client may already be looking at the new server root: compare server-to-server.
     let changed = vec![
@@ -856,7 +857,7 @@ fn explorer_new_connection_epoch_replaces_same_root_tabs_and_old_requests() {
     let mut views = ExplorerViewStore::default();
     let view = views.get_or_init(panel, Some(7));
     let pending = view.drain_outbox().pop().unwrap().request_id;
-    view.select_only(&panel.current_root().join("old"));
+    view.select_only(&panel.current_root().join_local("old"));
     view.open_find();
     old_tx.retire();
     let (new_tx, _rx) = tasty_remote::connection::channel();

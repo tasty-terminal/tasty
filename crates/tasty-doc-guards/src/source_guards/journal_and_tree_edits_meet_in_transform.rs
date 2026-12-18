@@ -15,6 +15,7 @@
 //! 같은 파일의 `journal_only_data_stays_in_the_journal_model`은 화면 쪽 노드 타입의 칸 이름이 허용 목록과 같고
 //! journal 전용 자료(위치·레코드·저장 순서) 이름이 없는지 본다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -310,7 +311,8 @@ fn the_tree_write_list_covers_every_mutable_core_method() {
 #[test]
 fn the_checked_node_handle_can_only_borrow_the_leaf_payload() {
     let src =
-        std::fs::read_to_string(repo_root().join("crates/tasty-core/src/tree/address.rs")).unwrap();
+        std::fs::read_to_string(repo_root().join_local("crates/tasty-core/src/tree/address.rs"))
+            .unwrap();
     let masked = mask_non_code(&src);
     let at = masked.find("pub struct NodeMut<").unwrap();
     let (open, close) = block_after(&masked, at).unwrap();
@@ -357,7 +359,7 @@ fn the_function_marks_split_store_delegation_and_tree_writes() {
 
 /// 구조체(또는 enum 변형) 본문의 칸 이름과 타입.
 fn fields(rel: &str, header: &str) -> Vec<(String, String)> {
-    let src = std::fs::read_to_string(repo_root().join(rel))
+    let src = std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"));
     let masked = mask_non_code(&src);
     let at = masked

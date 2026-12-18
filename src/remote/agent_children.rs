@@ -605,6 +605,8 @@ pub(crate) fn pending_summary() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(all(unix, feature = "gui"))]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 다시 보내도 바뀌지 않는 거절은 오류가 아니라 rejected 다. 오류면 plugin 이 끝없이 다시 보낸다.
     #[test]
@@ -658,7 +660,7 @@ mod tests {
 
         let path = tasty_utils::path::tasty_home()
             .unwrap()
-            .join("child-terminals.json");
+            .join_local("child-terminals.json");
         let child = |id: u32| json!({ "child_surface_id": id, "index": 0 });
         let saved = json!({
             "children": { "1": [child(2)] },

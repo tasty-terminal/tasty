@@ -21,6 +21,7 @@
 //! 스크립트의 복사는 Rust 호출이 아니라 이 검사 범위 밖이다(`docs/features/clipboard/index.md` 의
 //! 예외 표).
 
+use crate::local_path::LocalPathExt as _;
 use crate::source_text::mask_non_code;
 
 /// 쓰기 호출 형태 하나와 그 형태를 쓸 수 있는 자리.
@@ -549,8 +550,9 @@ fn clipboard_text_is_only_written_through_its_one_door() {
 /// egui 출력은 복사를 꺼낸 뒤에만 egui-winit 에 넘긴다. 꺼내기를 빼면 egui-winit 이 다시 직접 쓴다.
 #[test]
 fn egui_output_reaches_egui_winit_only_after_its_copies_are_taken() {
-    let src = std::fs::read_to_string(super::repo_root().join("src/gfx/gpu/text_selection.rs"))
-        .expect("text_selection.rs is readable");
+    let src =
+        std::fs::read_to_string(super::repo_root().join_local("src/gfx/gpu/text_selection.rs"))
+            .expect("text_selection.rs is readable");
     let body =
         super::fn_body(&src, "fn apply_egui_output(").expect("apply_egui_output is defined once");
     let body = mask_non_code(&body);

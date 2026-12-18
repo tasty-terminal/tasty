@@ -58,7 +58,7 @@ impl WakeProbe {
                     if rx.recv_timeout(Duration::from_millis(10)).is_ok() {
                         latch.acknowledge();
                         rounds += 1;
-                        thread::sleep(round);
+                        tasty_utils::time::sleep(round);
                     }
                 }
                 rounds
@@ -97,7 +97,7 @@ impl StoreAccess for SlowAccess {
         self.inner.with_store(|s| {
             let r = f(s);
             if let Some(d) = delay {
-                thread::sleep(d);
+                tasty_utils::time::sleep(d);
             }
             r
         })
@@ -157,7 +157,7 @@ pub fn run(
     let t = Instant::now();
     writer.begin_shutdown();
     while writer.poll_shutdown() != 0 {
-        thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
     }
     v["shutdown_us"] = json!(us(t.elapsed()));
     v["wake"] = probe.finish();
@@ -226,7 +226,7 @@ pub fn inflow(handle: &MemHandle, store: &Arc<Mutex<dyn MemoryStorage>>, tag: &s
             while !stop.load(Ordering::Relaxed) {
                 let now = Instant::now();
                 if now < next {
-                    thread::sleep(next - now);
+                    tasty_utils::time::sleep(next - now);
                 }
                 late.push(Instant::now().saturating_duration_since(next));
                 let t = Instant::now();
@@ -260,7 +260,7 @@ pub fn inflow(handle: &MemHandle, store: &Arc<Mutex<dyn MemoryStorage>>, tag: &s
         submit.push(t.elapsed());
         tx.send((t, receipt)).expect("collector alive");
         i += 1;
-        thread::sleep(INFLOW_GAP);
+        tasty_utils::time::sleep(INFLOW_GAP);
     }
     drop(tx);
     let mut done = collector.join().expect("collector");
@@ -296,7 +296,7 @@ pub fn gate_inflow(handle: &MemHandle, tag: &str) -> Value {
             while !stop.load(Ordering::Relaxed) {
                 let now = Instant::now();
                 if now < next {
-                    thread::sleep(next - now);
+                    tasty_utils::time::sleep(next - now);
                 }
                 late.push(Instant::now().saturating_duration_since(next));
                 let t = Instant::now();
@@ -356,7 +356,7 @@ pub fn gate_inflow(handle: &MemHandle, tag: &str) -> Value {
             .expect("submit");
         tx.send(receipt).expect("collector alive");
         i += 1;
-        thread::sleep(INFLOW_GAP);
+        tasty_utils::time::sleep(INFLOW_GAP);
     }
     drop(tx);
     collector.join().expect("collector");

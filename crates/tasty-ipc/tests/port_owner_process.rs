@@ -6,6 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tasty_ipc::port_file::publish_port_file_to;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn wait_for(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -17,14 +18,14 @@ fn wait_for(path: &Path) {
 }
 
 fn writer(root: &Path) {
-    let path = root.join("tasty.port");
+    let path = root.join_local("tasty.port");
     let lock = tasty_utils::file_replace::lock(&path).unwrap();
-    fs::write(root.join("locked"), b"ready").unwrap();
-    wait_for(&root.join("release"));
+    fs::write(root.join_local("locked"), b"ready").unwrap();
+    wait_for(&root.join_local("release"));
     drop(lock);
     let latest = publish_port_file_to(4242, Some(&path)).unwrap();
-    fs::write(root.join("published"), b"ready").unwrap();
-    wait_for(&root.join("cleanup"));
+    fs::write(root.join_local("published"), b"ready").unwrap();
+    wait_for(&root.join_local("cleanup"));
     assert!(latest.cleanup_if_owned().unwrap());
 }
 
@@ -46,9 +47,9 @@ impl Drop for OwnedChild {
 fn parent() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let path = root.join("tasty.port");
+    let path = root.join_local("tasty.port");
     let old = publish_port_file_to(4242, Some(&path)).unwrap();
-    let log = fs::File::create(root.join("child.log")).unwrap();
+    let log = fs::File::create(root.join_local("child.log")).unwrap();
     let mut child = OwnedChild(
         Command::new(std::env::current_exe().unwrap())
             .arg("writer")
@@ -58,19 +59,19 @@ fn parent() {
             .spawn()
             .unwrap(),
     );
-    wait_for(&root.join("locked"));
+    wait_for(&root.join_local("locked"));
     assert!(!old.cleanup_if_owned().unwrap());
     assert_eq!(fs::read(&path).unwrap(), b"4242");
-    fs::write(root.join("release"), b"go").unwrap();
-    wait_for(&root.join("published"));
+    fs::write(root.join_local("release"), b"go").unwrap();
+    wait_for(&root.join_local("published"));
     assert!(!old.cleanup_if_owned().unwrap());
     assert_eq!(fs::read(&path).unwrap(), b"4242");
-    fs::write(root.join("cleanup"), b"go").unwrap();
+    fs::write(root.join_local("cleanup"), b"go").unwrap();
     let status = child.0.wait().unwrap();
     assert!(
         status.success(),
         "{}",
-        fs::read_to_string(root.join("child.log")).unwrap()
+        fs::read_to_string(root.join_local("child.log")).unwrap()
     );
     assert!(!path.exists());
     tracing::info!(

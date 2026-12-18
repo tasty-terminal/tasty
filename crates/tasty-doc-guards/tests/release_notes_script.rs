@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::repo_root;
 
 /// Windows의 시스템 bash.exe는 배포판 없는 WSL 실행기일 수 있어 Git의 Bash를 쓴다.
@@ -17,7 +18,7 @@ fn bash() -> PathBuf {
         Path::new(String::from_utf8_lossy(&shell.stdout).trim())
             .parent()
             .expect("GIT_SHELL_PATH has a directory")
-            .join("bash.exe")
+            .join_local("bash.exe")
     } else {
         PathBuf::from("bash")
     }
@@ -49,7 +50,7 @@ fn release_notes_drop_trailers_and_escape_html_outside_code() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("release-notes");
     let output = bash_command()
         .arg(shell_path(
-            &repo_root().join("scripts/tests/release-notes.sh"),
+            &repo_root().join_local("scripts/tests/release-notes.sh"),
         ))
         .arg(shell_path(&repo_root()))
         .arg(shell_path(scratch.path()))

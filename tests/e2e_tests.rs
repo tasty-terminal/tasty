@@ -32,6 +32,8 @@ mod windows_webview_input;
 #[path = "e2e_tests/windows_window.rs"]
 mod windows_window;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use common::{TastyInstance, TestWorkspace};
 use serde_json::json;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -101,6 +103,28 @@ fn scenario(
 }
 
 #[test]
+fn tree_all_reports_the_owning_session() {
+    let (tasty, ws, _sid, _pid, _lane) = scenario("e2e-tree-all");
+    let tree = tasty.call("tree", json!({}));
+    let tree_arr = tree.as_array().unwrap();
+    assert!(tree_arr[0].get("window_id").is_none());
+    let extended = tasty.call("tree", json!({"all": true}));
+    let row = extended
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == ws.id)
+        .unwrap();
+    assert!(
+        matches!(row["state"].as_str(), Some("headless" | "open" | "parked")),
+        "{row}"
+    );
+    for field in ["window_id", "window_kind", "layout_slot", "display_id"] {
+        assert!(row.get(field).is_some(), "{row}");
+    }
+}
+
+#[test]
 fn read_only_queries() {
     let (tasty, _ws, sid, pid, _lane) = scenario("e2e-read-only");
 
@@ -115,7 +139,6 @@ fn read_only_queries() {
     let tree_arr = tree.as_array().unwrap();
     assert!(!tree_arr.is_empty());
     assert!(tree_arr[0].get("name").is_some());
-
     let ui = tasty.call("ui.state", json!({}));
     assert_eq!(ui["settings_open_requested"], false);
     // 키가 빠진 경우와 명시적인 null을 구별한다.
@@ -264,7 +287,7 @@ fn an_osc7_cwd_becomes_the_tab_name() {
     let tasty = common::shared();
     let shell_dir = tempfile::tempdir().expect("wrapper shell dir");
     // 이름을 bash로 지으면 --rcfile 통합 경로로 바뀌므로 sh로 짓는다. exec 대상은 절대 경로라 자기 자신을 부르지 않는다.
-    let shell = shell_dir.path().join("sh");
+    let shell = shell_dir.path().join_local("sh");
     std::fs::write(
         &shell,
         format!(
@@ -363,7 +386,7 @@ fn an_osc7_cwd_becomes_the_tab_name() {
     let settle = std::time::Instant::now() + Duration::from_secs(2);
     while std::time::Instant::now() < settle {
         check_name(&shown());
-        std::thread::sleep(Duration::from_millis(100));
+        tasty_utils::time::sleep(Duration::from_millis(100));
     }
     // 마지막 표본 뒤에 반영된 제목과, 원본 이름(Shell)과 같아 표시 이름으로는 드러나지 않는 제목을
     // OSC 7을 보내기 직전에 한 번 더 본다. 이 검사는 표시 이름과 관계없이 원문의 제목을 본다.
@@ -568,7 +591,7 @@ fn terminal_scan_cursor_is_separate_from_the_agent_mark() {
                 start.elapsed() < Duration::from_secs(10),
                 "scan 커서에서 '{needle}' 를 못 봤다. 본 것:\n{seen}"
             );
-            std::thread::sleep(Duration::from_millis(50));
+            tasty_utils::time::sleep(Duration::from_millis(50));
         }
     };
     let echo = |marker: &str| {
@@ -880,7 +903,7 @@ fn dim_sgr2_survives_to_the_renderer() {
     tasty.set_mark(sid);
     tasty.send_text(sid, "clear; printf '\\033[2mD\\033[0mN\\n'\n");
     tasty.wait_for_output(sid, "DN", Duration::from_secs(5));
-    std::thread::sleep(Duration::from_millis(200));
+    tasty_utils::time::sleep(Duration::from_millis(200));
 
     // 기본 조회는 dim 셀을 숨기므로 검사할 D가 포함되도록 show_dim을 켠다.
     let text = tasty.call(
@@ -1290,7 +1313,7 @@ fn headless_pty_spawn_write_wait_kill() {
         if read_start.elapsed() > Duration::from_secs(5) {
             panic!("pty.read 가 echo 출력을 반영하지 못함: {r:?}");
         }
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
     }
 
     tasty.call("pty.write", json!({ "id": pty_id, "text": "exit 5\n" }));
@@ -1324,7 +1347,7 @@ fn headless_pty_spawn_write_wait_kill() {
                 tail.escape_default(),
             );
         }
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
     };
     assert_eq!(exited["exit_code"].as_i64(), Some(5), "진짜 exit-code 회수");
     assert_eq!(exited["success"], false);
@@ -1441,7 +1464,7 @@ fn a_new_window_whose_first_workspace_fails_is_refused_and_the_app_keeps_running
     let _restore = RestoreShell(tasty);
     // 없는 경로는 실행 시 탐지한 셸로 대신하므로, 셸 이름을 가진 실행 불가 파일을 둔다.
     let shell_dir = tempfile::tempdir().expect("shell dir");
-    let shell = shell_dir.path().join("bash");
+    let shell = shell_dir.path().join_local("bash");
     std::fs::write(&shell, "").expect("non-executable shell file");
     tasty.call(
         "debug.settings.apply",
@@ -1973,7 +1996,7 @@ fn a_headless_daemon_warns_at_boot_that_restore_layout_is_ignored() {
 fn directory_dispatch_is_recorded_instead_of_opened_under_the_harness() {
     let _lane = lane();
     let tasty = common::shared();
-    let dir = tasty.tasty_home().join("os-open-probe-dir");
+    let dir = tasty.tasty_home().join_local("os-open-probe-dir");
     std::fs::create_dir_all(&dir).expect("create probe dir");
     let resp = tasty.call_raw(
         "file_handler.dispatch",
@@ -2004,7 +2027,7 @@ fn directory_dispatch_is_recorded_instead_of_opened_under_the_harness() {
 fn file_handler_reload_reports_the_entries_it_dropped() {
     let _lane = exclusive_lane();
     let tasty = common::shared();
-    let path = tasty.tasty_home().join("file-handlers.toml");
+    let path = tasty.tasty_home().join_local("file-handlers.toml");
     assert!(
         !path.exists(),
         "격리 홈에 user 설정이 이미 있으면 복원 기준이 없다: {}",
@@ -2065,7 +2088,7 @@ priority = 10
 fn file_handler_detectors_reports_the_merged_state_and_each_source() {
     let _lane = exclusive_lane();
     let tasty = common::shared();
-    let path = tasty.tasty_home().join("file-handlers.toml");
+    let path = tasty.tasty_home().join_local("file-handlers.toml");
     assert!(
         !path.exists(),
         "격리 홈에 user 설정이 이미 있으면 복원 기준이 없다: {}",
@@ -2201,7 +2224,7 @@ fn settled_plugin_round_trips(tasty: &TastyInstance) -> u64 {
     // 새 조회를 열어야 하고, 이미 뜬 표본만으로는 안정을 관측할 수 없다.
     let mut last = read();
     loop {
-        std::thread::sleep(Duration::from_millis(500));
+        tasty_utils::time::sleep(Duration::from_millis(500));
         let now = read();
         if now == last {
             return now;
@@ -2648,7 +2671,7 @@ fn concurrent_requests_are_all_answered_when_every_round_is_cut() {
                     stream
                         .set_read_timeout(Some(ANSWER_BOUND))
                         .map_err(|e| format!("timeout: {e}"))?;
-                    let line = json!({"jsonrpc": "2.0", "id": i, "method": "workspace.list", "params": {}});
+                    let line = json!({"connection_token":common::connection_token(port).unwrap().expose_hex(),"jsonrpc": "2.0", "id": i, "method": "workspace.list", "params": {}});
                     writeln!(stream, "{line}").map_err(|e| format!("write: {e}"))?;
                     let mut got = String::new();
                     BufReader::new(stream)
@@ -2885,7 +2908,9 @@ fn webview_page_viewport_fills_its_native_window_under_gtk_scale_two() {
         .expect("X11 디스플레이가 필요하다(inherit + Wayland 는 측정하지 않는다)");
     let tasty =
         TastyInstance::spawn_with_env(&[("GDK_SCALE", "2"), ("WINIT_X11_SCALE_FACTOR", "2")]);
-    let page = tasty.tasty_home().join("webview-viewport-marker.html");
+    let page = tasty
+        .tasty_home()
+        .join_local("webview-viewport-marker.html");
     std::fs::write(
         &page,
         "<!doctype html><html><head><style>\
@@ -3054,7 +3079,7 @@ fn x11_pointer(display: &str, steps: &[Pointer]) -> Result<(), String> {
         };
         // SAFETY: dpy 는 열린 연결이다. 보낸 가짜 이벤트를 서버로 내보낸다.
         unsafe { (x.XFlush)(dpy) };
-        std::thread::sleep(Duration::from_millis(150));
+        tasty_utils::time::sleep(Duration::from_millis(150));
     }
     // SAFETY: 열린 연결을 닫고 이후 dpy 를 쓰지 않는다.
     unsafe { (x.XCloseDisplay)(dpy) };
@@ -3121,7 +3146,7 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
     let display = x11_harness_display()
         .expect("X11 디스플레이가 필요하다(inherit + Wayland 는 측정하지 않는다)");
     let tasty = TastyInstance::spawn_with_env(&[]);
-    let page = tasty.tasty_home().join("webview-input.html");
+    let page = tasty.tasty_home().join_local("webview-input.html");
     std::fs::write(
         &page,
         "<!doctype html><html><head><style>html,body{margin:0;height:100%;background:#000080}\
@@ -3173,7 +3198,7 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
         let (_, _, w, h) = c.child;
         c.child_at(w / 2, h / 2) == LINK
     });
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
     let c = x11_capture_webview(&display, window).unwrap().unwrap();
     let top = assert_webview_fills_surface(&tasty, html, &c);
     // html 띠 행을 눌러 html에 포커스를 주고, 터미널을 눌러 포커스를 옮긴다. 두 상태 모두 페이지 위 끝은 그대로다.
@@ -3197,14 +3222,14 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
         .expect("click");
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while focused(&tasty) != json!(target) && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(100));
+            tasty_utils::time::sleep(Duration::from_millis(100));
         }
         assert_eq!(
             focused(&tasty),
             json!(target),
             "surface {target} 를 눌러도 포커스가 옮지 않았다"
         );
-        std::thread::sleep(Duration::from_millis(500));
+        tasty_utils::time::sleep(Duration::from_millis(500));
         let c = x11_capture_webview(&display, window).unwrap().unwrap();
         assert_eq!(
             assert_webview_fills_surface(&tasty, html, &c),
@@ -3304,7 +3329,7 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
         "WebView 위 분할선 드래그가 분할선을 옮기지 않았다",
         &|c| c.child.0 < cx - 50,
     );
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
     assert_webview_fills_surface(
         &tasty,
         html,
@@ -3317,7 +3342,7 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
         "왼쪽 pane 을 닫은 뒤 WebView 가 넓어지지 않았다",
         &|c| c.child.0 < cx - 200,
     );
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
     let c = x11_capture_webview(&display, window).unwrap().unwrap();
     assert_webview_fills_surface(&tasty, html, &c);
     let (_, _, w, h) = c.child;
@@ -3349,7 +3374,7 @@ fn webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host() {
          { kind = \"logo\", length = 40 }, { kind = \"workspaces\", length = \"fill\" }, \
          { kind = \"notifications\", length = 60 }, { kind = \"toolbar\", n = 1, length = 92 }]\n",
     );
-    let page = tasty.tasty_home().join("webview-input.html");
+    let page = tasty.tasty_home().join_local("webview-input.html");
     std::fs::write(
         &page,
         "<!doctype html><html><head><style>html,body{margin:0;height:100%;background:#000080}\
@@ -3390,7 +3415,7 @@ fn webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host() {
         "30 초 안에 단일 pane WebView 가 창 왼쪽 끝에서 그려지지 않았다: {:?}",
         seen.as_ref().map(|c| c.child)
     );
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
     let c = x11_capture_webview(&display, window).unwrap().unwrap();
     assert_webview_fills_surface(&tasty, html, &c);
     let (_, _, w, h) = c.child;
@@ -3425,7 +3450,7 @@ fn webview_lets_the_first_press_drag_the_pane_divider_below_it_at_scale_two() {
         .expect("X11 디스플레이가 필요하다(inherit + Wayland 는 측정하지 않는다)");
     let tasty =
         TastyInstance::spawn_with_env(&[("GDK_SCALE", "2"), ("WINIT_X11_SCALE_FACTOR", "2")]);
-    let page = tasty.tasty_home().join("webview-stack.html");
+    let page = tasty.tasty_home().join_local("webview-stack.html");
     std::fs::write(
         &page,
         "<!doctype html><html><head><style>html,body{margin:0;height:100%;background:#808000}\
@@ -3487,7 +3512,7 @@ fn webview_lets_the_first_press_drag_the_pane_divider_below_it_at_scale_two() {
         "창 크기를 바꾼 뒤 WebView 가 따라오지 않았다",
         &|c| c.child.2 < 1300,
     );
-    std::thread::sleep(Duration::from_millis(800));
+    tasty_utils::time::sleep(Duration::from_millis(800));
     let c = x11_capture_webview(&display, window).unwrap().unwrap();
     assert_webview_fills_surface(&tasty, html, &c);
     let (_, _, w, h) = c.child;
@@ -3675,8 +3700,11 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     // CLI 전용 TASTY_HOME 에 하네스 인스턴스의 port 를 적어 같은 인스턴스에 붙인다.
     // 인스턴스를 새로 띄우지 않으므로 부팅용 port 파일 인자는 쓰지 않는다.
     let cli_home = tempfile::tempdir().expect("cli home");
-    std::fs::write(cli_home.path().join("tasty.port"), tasty.port().to_string())
-        .expect("write port file");
+    std::fs::write(
+        cli_home.path().join_local("tasty.port"),
+        tasty.port().to_string(),
+    )
+    .expect("write port file");
     let out = std::process::Command::new(common::spawn_diag::instance_bin())
         .env("TASTY_HOME", cli_home.path())
         .env_remove("TASTY_SURFACE_ID")
@@ -3826,8 +3854,11 @@ fn cli_graph_submit(
     dry_run: bool,
 ) -> (bool, String) {
     let cli_home = tempfile::tempdir().expect("cli home");
-    std::fs::write(cli_home.path().join("tasty.port"), tasty.port().to_string())
-        .expect("write port file");
+    std::fs::write(
+        cli_home.path().join_local("tasty.port"),
+        tasty.port().to_string(),
+    )
+    .expect("write port file");
     let mut cmd = std::process::Command::new(common::spawn_diag::instance_bin());
     cmd.env("TASTY_HOME", cli_home.path())
         .env_remove("TASTY_SURFACE_ID")
@@ -3894,14 +3925,14 @@ fn stopped_runner_holds_an_active_graph(tasty: &TastyInstance, ws: u64, dir: &st
         "agent.task_run",
         json!({"workspace_id": ws, "action": "stop"}),
     );
-    let later_log = dir.join("later.log");
+    let later_log = dir.join_local("later.log");
     let script = format!("echo once >> '{}'", later_log.display());
     tasty.call(
         "agent.task_graph_submit",
         json!({"workspace_id": ws, "graph": {"contract_version": 2, "tasks": [
             {"id": "later", "command": graph_run(ws, json!(["sh", "-c", script]))}]}}),
     );
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
     let later = tasty.call("agent.task_get", json!({"workspace_id": ws, "id": "later"}));
     assert_eq!(later["state"]["kind"], json!("ready"), "{later}");
     assert!(!later_log.exists());
@@ -3924,8 +3955,8 @@ fn typed_task_graphs_submit_atomically_and_pass_inputs_by_value() {
     let tasty = common::shared();
     let ws = tasty.create_workspace("typed-graph").id;
     let out = tempfile::tempdir().expect("out dir");
-    let args_log = out.path().join("args.log");
-    let stdin_log = out.path().join("stdin.log");
+    let args_log = out.path().join_local("args.log");
+    let stdin_log = out.path().join_local("stdin.log");
     let started = tasty.call(
         "agent.task_run",
         json!({"workspace_id": ws, "action": "start"}),
@@ -3988,7 +4019,7 @@ type HomeFiles = std::collections::BTreeMap<String, (Vec<u8>, Option<std::time::
 /// 없으면 아무것도 넣지 않는다.
 #[cfg(not(feature = "gui"))]
 fn collect_home_files(home: &std::path::Path, rel: &str, out: &mut HomeFiles) {
-    let path = home.join(rel);
+    let path = home.join_local(rel);
     let Ok(meta) = std::fs::metadata(&path) else {
         return;
     };
@@ -4036,11 +4067,11 @@ fn untouched_home_files(home: &std::path::Path) -> HomeFiles {
 /// 실행 중인 호스트의 로그 파일(debug는 debug-dev.log, release는 debug.log).
 #[cfg(any(not(feature = "gui"), all(unix, debug_assertions)))]
 fn host_log(home: &std::path::Path) -> std::path::PathBuf {
-    let dev = home.join("debug-dev.log");
+    let dev = home.join_local("debug-dev.log");
     if dev.exists() {
         dev
     } else {
-        home.join("debug.log")
+        home.join_local("debug.log")
     }
 }
 
@@ -4123,7 +4154,7 @@ fn settled_home_files(home: &std::path::Path) -> HomeFiles {
     let mut before = untouched_home_files(home);
     let settle = std::time::Instant::now() + Duration::from_secs(10);
     loop {
-        std::thread::sleep(Duration::from_millis(500));
+        tasty_utils::time::sleep(Duration::from_millis(500));
         let again = untouched_home_files(home);
         if again == before {
             return again;
@@ -4189,26 +4220,30 @@ fn a_second_headless_host_on_a_held_home_leaves_it_untouched() {
     let _lane = lane();
     let shared = common::SharedHome::new();
     let home = shared.tasty_home();
-    let notify = home.join("notify");
+    let notify = home.join_local("notify");
 
     // 첫 부팅은 남아 있던 완료 로그를 지운다(회귀 확인).
     std::fs::create_dir_all(&notify).unwrap();
-    std::fs::write(notify.join("7.log"), "stale line from a previous host\n").unwrap();
+    std::fs::write(
+        notify.join_local("7.log"),
+        "stale line from a previous host\n",
+    )
+    .unwrap();
     let (first, mut first_stderr, port, first_id) = start_first_host(&shared);
     assert!(
-        !notify.join("7.log").exists(),
+        !notify.join_local("7.log").exists(),
         "첫 부팅이 남은 완료 로그를 지우지 않았다"
     );
 
-    let wal = home.join("memory.db-wal");
+    let wal = home.join_local("memory.db-wal");
     assert!(
         fill_memory_wal(port, &wal) > 0,
         "시험 전제: B 직전 memory.db-wal 이 비어 있지 않아야 한다"
     );
     // 첫 부팅이 `notify/`를 폴더째 지웠으므로 다시 만든다.
     std::fs::create_dir_all(&notify).unwrap();
-    std::fs::write(notify.join("42.log"), "line one of a live host\n").unwrap();
-    std::fs::write(notify.join("42.log.meta"), "retention_start=0\n").unwrap();
+    std::fs::write(notify.join_local("42.log"), "line one of a live host\n").unwrap();
+    std::fs::write(notify.join_local("42.log.meta"), "retention_start=0\n").unwrap();
     let before = settled_home_files(&home);
     let log_path = host_log(&home);
     let log_before = std::fs::read_to_string(&log_path).expect("host log");
@@ -4268,8 +4303,9 @@ mod ipc_first_line {
 
     const CLOSE_WAIT: Duration = Duration::from_secs(10);
 
-    fn put_line(key: &str, value: &str) -> String {
+    fn put_line(port: u16, key: &str, value: &str) -> String {
         json!({
+            "connection_token":crate::common::connection_token(port).unwrap().expose_hex(),
             "jsonrpc": "2.0",
             "id": 7,
             "method": "memory.put",
@@ -4323,7 +4359,10 @@ mod ipc_first_line {
         let garbage = format!("ipc-first-line-garbage-{pid}");
         let allowed = format!("ipc-first-line-allowed-{pid}");
 
-        let got = send_and_wait_closed(tasty.port(), &http_request(&put_line(&refused, "x")));
+        let got = send_and_wait_closed(
+            tasty.port(),
+            &http_request(&put_line(tasty.port(), &refused, "x")),
+        );
         assert!(
             got.is_empty(),
             "an HTTP client was answered: {:?}",
@@ -4331,7 +4370,7 @@ mod ipc_first_line {
         );
         let got = send_and_wait_closed(
             tasty.port(),
-            format!("not a request\n{}\n", put_line(&garbage, "x")).as_bytes(),
+            format!("not a request\n{}\n", put_line(tasty.port(), &garbage, "x")).as_bytes(),
         );
         assert_eq!(
             String::from_utf8_lossy(&got).lines().count(),
@@ -4347,7 +4386,7 @@ mod ipc_first_line {
             .set_read_timeout(Some(crate::common::RESPONSE_WAIT))
             .expect("timeout");
         stream
-            .write_all(format!("{}\n", put_line(&allowed, "y")).as_bytes())
+            .write_all(format!("{}\n", put_line(tasty.port(), &allowed, "y")).as_bytes())
             .expect("send");
         let mut line = String::new();
         BufReader::new(&stream).read_line(&mut line).expect("read");
@@ -4619,7 +4658,7 @@ fn webview_resumes_page_editing_after_the_keyboard_opened_popup_closes() {
     );
     assert_eq!(settings["applied"], true);
     let dir = tempfile::tempdir_in(app.tasty_home()).unwrap();
-    let page = dir.path().join("popup-focus.html");
+    let page = dir.path().join_local("popup-focus.html");
     std::fs::write(
         &page,
         r#"<!doctype html><style>
@@ -5146,7 +5185,7 @@ fn popup_edit_keys_act_in_the_field_then_return_the_keyboard_to_the_pty() {
     };
     let key = |combo: &str| {
         xdo(&["key", "--clearmodifiers", combo]);
-        std::thread::sleep(Duration::from_millis(100));
+        tasty_utils::time::sleep(Duration::from_millis(100));
     };
     xdo(&["windowfocus", "--sync", &window]);
     // Capture even Ctrl+Z and Escape literally. A leaked popup key shifts this five-byte read.
@@ -5214,7 +5253,7 @@ fn popup_edit_keys_act_in_the_field_then_return_the_keyboard_to_the_pty() {
     );
 
     // TextEdit checkpoints the selected text after its undo stabilization interval.
-    std::thread::sleep(Duration::from_millis(1100));
+    tasty_utils::time::sleep(Duration::from_millis(1100));
     app.call("clipboard.set_text", json!({"text":"before cut"}));
     key("ctrl+k");
     expect_clip(sample);
@@ -5307,7 +5346,7 @@ fn a_paste_binding_puts_nothing_into_a_minimized_terminal() {
     settle("minimized");
     app.set_mark(sid);
     xdo(&["key", "--clearmodifiers", "ctrl+j"]);
-    std::thread::sleep(Duration::from_millis(800));
+    tasty_utils::time::sleep(Duration::from_millis(800));
     let out = app.read_since_mark(sid);
     assert!(
         !out.contains(mark),
@@ -5375,13 +5414,13 @@ fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
     );
     assert_eq!(applied["applied"], true);
 
-    let source = app.user_home().join("minimized-explorer-source");
-    let first = app.user_home().join("minimized-explorer-first");
-    let destination = app.user_home().join("minimized-explorer-destination");
+    let source = app.user_home().join_local("minimized-explorer-source");
+    let first = app.user_home().join_local("minimized-explorer-first");
+    let destination = app.user_home().join_local("minimized-explorer-destination");
     for dir in [&source, &first, &destination] {
         std::fs::create_dir_all(dir).unwrap();
     }
-    std::fs::write(source.join("a.txt"), b"a").unwrap();
+    std::fs::write(source.join_local("a.txt"), b"a").unwrap();
     let pane = app.first_pane_id();
     let tabs = || {
         app.call("tab.list", json!({"pane_id": pane}))["tabs"]
@@ -5411,7 +5450,7 @@ fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
             app.call("ui.state", json!({}))["focus_node"]
                 == json!({"kind": "surface", "surface": sid})
         });
-        std::thread::sleep(Duration::from_millis(300));
+        tasty_utils::time::sleep(Duration::from_millis(300));
     };
     let (source_sid, source_tab) = open(&source);
     let (first_sid, first_tab) = open(&first);
@@ -5436,32 +5475,32 @@ fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
     show(first_tab, first_sid);
     key("ctrl+shift+v");
     until("일반 탐색기의 복사·붙여넣기", || {
-        first.join("a.txt").exists()
+        first.join_local("a.txt").exists()
     });
-    assert!(source.join("a.txt").exists());
+    assert!(source.join_local("a.txt").exists());
 
     // 붙여넣기: 최소화 중에는 0건, 일반으로 돌린 뒤 1건.
     show(destination_tab, destination_sid);
     settle(destination_sid, "minimized");
     key("ctrl+shift+v");
-    std::thread::sleep(Duration::from_millis(800));
+    tasty_utils::time::sleep(Duration::from_millis(800));
     assert!(
-        !destination.join("a.txt").exists(),
+        !destination.join_local("a.txt").exists(),
         "최소화한 탐색기에 붙여 넣었다"
     );
     settle(destination_sid, "normal");
     key("ctrl+shift+v");
     until("일반으로 돌린 탐색기의 붙여넣기", || {
-        destination.join("a.txt").exists()
+        destination.join_local("a.txt").exists()
     });
 
     // 휴지통: 최소화 중에는 0건이고 창 단위 단축키는 실행된다. 일반으로 돌린 뒤 1건.
     show(source_tab, source_sid);
     settle(source_sid, "minimized");
     key("ctrl+shift+x");
-    std::thread::sleep(Duration::from_millis(800));
+    tasty_utils::time::sleep(Duration::from_millis(800));
     assert!(
-        source.join("a.txt").exists(),
+        source.join_local("a.txt").exists(),
         "최소화한 탐색기에서 휴지통으로 옮겼다"
     );
     let before = tabs();
@@ -5471,7 +5510,7 @@ fn explorer_keys_on_a_minimized_explorer_request_no_file_work() {
     settle(source_sid, "normal");
     key("ctrl+shift+x");
     until("일반 탐색기의 휴지통", || {
-        !source.join("a.txt").exists()
+        !source.join_local("a.txt").exists()
     });
 }
 

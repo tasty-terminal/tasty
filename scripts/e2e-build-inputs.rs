@@ -1,3 +1,8 @@
+// Cargo 밖에서 실행하는 도구도 같은 시간 변환을 사용한다.
+extern crate self as tasty_utils;
+#[path = "../crates/tasty-utils/src/time_api.rs"]
+pub mod time;
+
 #[path = "../tests/spawn_diag/build_inputs.rs"]
 mod build_inputs;
 

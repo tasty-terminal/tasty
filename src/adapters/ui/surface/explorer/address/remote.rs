@@ -1,12 +1,14 @@
 //! 원격 주소 입력의 `~` 풀이와 `.`·`..` 정리. 원격 경로는 로컬 OS의 `Path` 규칙으로 다루지 않는다.
-//! 구분자는 원격 현재 경로를 따른다(`\` 나 드라이브 접두가 있으면 Windows 형식). 규칙은
+//! 연결에서 확인한 문법을 우선하고, 모르는 경우에만 경로 모양으로 추정한다. 규칙은
 //! docs/surfaces/explorer/index.md의 "주소 입력" 절에 있다.
 
 use std::path::PathBuf;
 
 use super::super::view::{ExplorerView, ExplorerViewStore};
 use super::Host;
-use crate::adapters::ui::popup::file_picker::join_dir;
+#[cfg(test)]
+use tasty_utils::host_path::PathSyntax;
+use tasty_utils::host_path::RemotePath;
 
 impl ExplorerView {
     /// 주소창 입력을 해석할 파일시스템. 원격이면 연결 때 조회한 홈을 함께 넘긴다.
@@ -14,6 +16,7 @@ impl ExplorerView {
         if remote {
             Host::Remote {
                 home: self.remote_home.as_deref(),
+                syntax: self.remote_syntax(),
             }
         } else {
             Host::Local
@@ -46,104 +49,23 @@ impl ExplorerViewStore {
     }
 }
 
-/// `~` 또는 `~/…`·`~\…`면 홈 아래의 나머지를 돌려준다. 원격 OS를 모르므로 두 구분자를 모두 받는다.
-/// `~name`은 다른 사용자의 홈을 뜻할 수 있어 펼치지 않는다.
-pub(super) fn home_relative(input: &str) -> Option<&str> {
-    let rest = input.strip_prefix('~')?;
-    if rest.is_empty() {
-        return Some("");
-    }
-    rest.strip_prefix('/').or_else(|| rest.strip_prefix('\\'))
+#[cfg(test)]
+fn normalize(path: &str) -> String {
+    RemotePath::new(PathSyntax::guess(path), path)
+        .normalize()
+        .wire()
+        .to_owned()
 }
 
-/// 홈 기준 입력을 홈 경로의 구분자로 잇는다.
-pub(super) fn under_home(home: &str, rest: &str) -> String {
-    if rest.is_empty() {
-        home.to_string()
-    } else {
-        join_dir(true, home, rest)
-    }
-}
-
-/// 드라이브 접두(`C:`)나 `\` 가 있으면 Windows 형식으로 본다.
-pub(crate) fn is_windows_style(path: &str) -> bool {
-    let b = path.as_bytes();
-    path.contains('\\') || (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':')
-}
-
-/// 경로를 루트와 나머지로 나눈다. Windows 형식이면 드라이브 루트(`C:\`)와 UNC 공유(`\\host\share\`)를
-/// 루트로 본다.
-fn split_root(path: &str, windows: bool) -> (String, &str) {
-    if !windows {
-        return match path.strip_prefix('/') {
-            Some(rest) => ("/".to_string(), rest),
-            None => (String::new(), path),
-        };
-    }
-    let is_sep = |c: char| c == '\\' || c == '/';
-    let b = path.as_bytes();
-    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        return (format!("{}:\\", &path[..1]), &path[2..]);
-    }
-    if let Some(rest) = path
-        .strip_prefix("\\\\")
-        .or_else(|| path.strip_prefix("//"))
-    {
-        let mut parts = rest.splitn(3, is_sep);
-        if let (Some(host), Some(share)) = (parts.next(), parts.next())
-            && !host.is_empty()
-            && !share.is_empty()
-        {
-            return (format!("\\\\{host}\\{share}\\"), parts.next().unwrap_or(""));
-        }
-    }
-    match path.strip_prefix(is_sep) {
-        Some(rest) => ("\\".to_string(), rest),
-        None => (String::new(), path),
-    }
-}
-
-/// `.`·`..`를 글자 그대로 정리한다. 원격 링크는 풀지 않으므로 링크 폴더 안의 `..`는 링크의 부모다.
-/// 루트 위의 `..`는 루트에 머문다. 빈 구간과 끝의 구분자는 없앤다.
-pub(super) fn normalize(path: &str) -> String {
-    let windows = is_windows_style(path);
-    let (root, rest) = split_root(path, windows);
-    let sep = if windows { "\\" } else { "/" };
-    let mut parts: Vec<&str> = Vec::new();
-    for seg in rest.split(|c: char| c == '/' || (windows && c == '\\')) {
-        match seg {
-            "" | "." => {}
-            ".." => {
-                if parts.last().is_some_and(|p| *p != "..") {
-                    parts.pop();
-                } else if root.is_empty() {
-                    parts.push("..");
-                }
-            }
-            name => parts.push(name),
-        }
-    }
-    let body = parts.join(sep);
-    if root.is_empty() && body.is_empty() {
-        ".".to_string()
-    } else {
-        format!("{root}{body}")
-    }
-}
-
-/// 정리한 원격 경로를 부모 폴더와 마지막 이름으로 나눈다. 루트이거나 루트 없는 한 구간이면 None이다.
-/// 빈 경로를 보내면 서버가 홈을 읽으므로 부모가 빈 문자열이 되는 경우는 만들지 않는다.
-pub(super) fn parent_and_name(path: &str) -> Option<(String, String)> {
-    let windows = is_windows_style(path);
-    let (root, rest) = split_root(path, windows);
-    let is_sep = |c: char| c == '/' || (windows && c == '\\');
-    let rest = rest.trim_matches(is_sep);
-    let (head, name) = match rest.rfind(is_sep) {
-        Some(i) => (&rest[..i], &rest[i + 1..]),
-        None => ("", rest),
-    };
-    let parent = format!("{root}{head}");
-    (!name.is_empty() && !parent.is_empty()).then(|| (parent, name.to_string()))
+pub(super) fn parent_and_name(
+    path: &str,
+    syntax: tasty_remote::remote_path_syntax::RemoteSyntax,
+) -> Option<(String, String)> {
+    let path = RemotePath::new(syntax.for_path(path), path);
+    Some((
+        path.parent()?.wire().to_owned(),
+        path.file_name()?.to_owned(),
+    ))
 }
 
 #[cfg(test)]
@@ -178,7 +100,12 @@ mod tests {
 
     #[test]
     fn a_remote_path_splits_into_its_folder_and_name_by_the_remote_format() {
-        let split = parent_and_name;
+        let split = |path| {
+            parent_and_name(
+                path,
+                tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
+            )
+        };
         assert_eq!(
             split("/srv/a/notes.md"),
             Some(("/srv/a".into(), "notes.md".into()))
@@ -203,19 +130,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_bare_tilde_or_one_before_a_separator_is_the_home() {
-        assert_eq!(home_relative("~"), Some(""));
-        assert_eq!(home_relative("~/docs"), Some("docs"));
-        assert_eq!(home_relative(r"~\docs"), Some("docs"));
-        assert_eq!(home_relative("~other"), None);
-        assert_eq!(home_relative("docs"), None);
-    }
-
-    #[test]
-    fn the_rest_joins_the_home_with_the_home_separator() {
-        assert_eq!(under_home("/home/u", ""), "/home/u");
-        assert_eq!(under_home("/home/u", "docs"), "/home/u/docs");
-        assert_eq!(under_home(r"C:\Users\u", "docs"), r"C:\Users\u\docs");
+    fn drive_relative_and_posix_backslash_names_keep_their_syntax() {
+        assert_eq!(normalize("C:docs"), "C:docs");
+        assert_eq!(
+            parent_and_name(
+                r"/a/b\c",
+                tasty_remote::remote_path_syntax::RemoteSyntax::Unknown
+            ),
+            Some(("/a".into(), r"b\c".into()))
+        );
     }
 
     #[test]
@@ -243,12 +166,12 @@ mod tests {
         let view = store.get_or_init(&panel, Some(7));
         assert!(matches!(
             view.address_host(true),
-            Host::Remote { home: Some(h) } if h == std::path::Path::new("/home/r")
+            Host::Remote { home: Some(h), .. } if h == std::path::Path::new("/home/r")
         ));
         let view = store.get_or_init(&panel, Some(8));
         assert!(matches!(
             view.address_host(true),
-            Host::Remote { home: None }
+            Host::Remote { home: None, .. }
         ));
         let view = store.get_or_init(&panel, None);
         assert!(matches!(view.address_host(false), Host::Local));

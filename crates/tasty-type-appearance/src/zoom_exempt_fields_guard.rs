@@ -6,14 +6,15 @@
 
 use std::fs;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 수집한 전체 LogicalPx 필드의 최소 수. 면제 건수와는 다르다.
 const FIELD_FLOOR: usize = 40;
 
 fn theme_source() -> String {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("src")
-        .join("theme.rs");
+        .join_local("src")
+        .join_local("theme.rs");
     fs::read_to_string(p).unwrap_or_default()
 }
 

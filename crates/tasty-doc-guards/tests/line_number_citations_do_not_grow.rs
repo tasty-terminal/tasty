@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, normalized_rel, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 인용 수의 상한.
 const CAP: usize = 4;
@@ -105,8 +106,14 @@ fn count_in(rel: &str, text: &str) -> usize {
 
 fn walk(dir: &str, floor: &Floor, keep: &dyn Fn(&Walked) -> bool) -> Vec<Walked> {
     let root = root();
-    walk_with_floor(&root.join(dir), root, floor, Descend::SkipBuildCaches, keep)
-        .unwrap_or_else(|why| panic!("{why}"))
+    walk_with_floor(
+        &root.join_local(dir),
+        root,
+        floor,
+        Descend::SkipBuildCaches,
+        keep,
+    )
+    .unwrap_or_else(|why| panic!("{why}"))
 }
 
 fn population() -> Vec<(String, PathBuf)> {
@@ -129,7 +136,7 @@ fn population() -> Vec<(String, PathBuf)> {
     }
 
     for name in ["README.md", "README.ko.md", "CLAUDE.md", "CHANGELOG.md"] {
-        let p = root().join(name);
+        let p = root().join_local(name);
         if p.is_file() {
             files.push((normalized_rel(&p, root()), p));
         }

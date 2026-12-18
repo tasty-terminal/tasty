@@ -2,10 +2,11 @@
 //! 셸 rect는 논리 좌표, plugin mesh 콘텐츠는 물리 좌표이므로 응답에서 구별해야 한다.
 //! 헤드리스에서도 검사하려고 소스를 읽으며, 실제 JSON 응답이나 문자열의 함수 소속까지 검증하지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 const DEBUG_HANDLER: &str = "src/adapters/ipc/handler/debug.rs";
 
 fn handler_src() -> String {
-    let path = super::repo_root().join(DEBUG_HANDLER);
+    let path = super::repo_root().join_local(DEBUG_HANDLER);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{DEBUG_HANDLER} 읽기 실패: {e}"))
 }
 

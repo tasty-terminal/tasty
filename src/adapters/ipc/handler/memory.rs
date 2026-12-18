@@ -675,6 +675,7 @@ mod tests {
     use std::sync::Arc;
     use tasty_ipc::caller::CallerContext;
     use tasty_memory::{MemoryEntry, MemoryValue, Scope};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn plugin() -> CallerContext {
         CallerContext::Plugin {
@@ -765,7 +766,7 @@ mod tests {
         let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         for dir in ["src", "crates"] {
-            collect_rs(&root.join(dir), &mut files);
+            collect_rs(&root.join_local(dir), &mut files);
         }
         assert!(files.len() > 500, "스캔 파일이 {}개뿐이다", files.len());
 

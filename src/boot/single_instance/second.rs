@@ -15,6 +15,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::evidence::{self, LaunchEvidence};
 use super::instance_file::{self, InstanceRecord, InstanceState};
@@ -98,7 +99,8 @@ fn display_backend() -> &'static str {
 pub(crate) fn handle_held(home: &Path, webhook_port: Option<u16>) -> HeldOutcome {
     let started = Instant::now();
     let log = LaunchLog::new(Some(home));
-    let canonical = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let canonical =
+        tasty_utils::path_resolve::canonical_native(home).unwrap_or_else(|_| home.to_path_buf());
     let evidence = evidence::take();
     log.line(&format!(
         "second launch: version={} home={} os={} backend={} evidence={:?}",
@@ -195,7 +197,7 @@ fn hand_over(
             started.elapsed().as_millis()
         ));
         if let Some(wanted) = webhook_port {
-            match running_webhook_port(&record) {
+            match running_webhook_port(home, &record) {
                 Ok(running) if running == Some(wanted) => {
                     log.line(&format!(
                         "webhook port {wanted} matches the running instance"
@@ -296,7 +298,7 @@ fn wait_for_instance(home: &Path, log: &LaunchLog) -> Waited {
             Ok(tasty_event_store::WriterPreempt::Held) => {}
             Err(e) => {
                 log.line(&format!("writer lock check failed: {e}"));
-                std::thread::sleep(Duration::from_millis(200));
+                tasty_utils::time::sleep(Duration::from_millis(200));
             }
         }
     }
@@ -327,7 +329,7 @@ impl RetryClock for WallClock {
     }
 
     fn pause(&self, duration: Duration) {
-        std::thread::sleep(duration);
+        tasty_utils::time::sleep(duration);
     }
 }
 
@@ -357,7 +359,7 @@ fn request_new_view_within(
                 ),
             });
         }
-        let transport_error = match send_window_create(port, &key, left) {
+        let transport_error = match send_window_create(home, port, &key, left) {
             Ok(value) => {
                 return value
                     .get("window_id")
@@ -414,7 +416,19 @@ fn new_key() -> String {
     )
 }
 
+fn local_connection(
+    home: &Path,
+    stream: std::net::TcpStream,
+) -> Result<tasty_ipc::client::IpcConnection, String> {
+    use tasty_ipc::connection_record::{read_record, record_path_for};
+    let path = record_path_for(&home.join_local("tasty.port"));
+    let record =
+        read_record(&path).map_err(|_| "private connection record unavailable".to_owned())?;
+    tasty_ipc::client::IpcConnection::local(stream, record).map_err(|e| e.to_string())
+}
+
 fn send_window_create(
+    home: &Path,
     port: u16,
     key: &str,
     left: Duration,
@@ -430,8 +444,7 @@ fn send_window_create(
         .set_write_timeout(Some(left))
         .map_err(|e| SendError::Unreachable(e.to_string()))?;
     let unreachable = |e: &dyn std::fmt::Display| SendError::Unreachable(e.to_string());
-    let mut connection =
-        tasty_ipc::client::IpcConnection::new(stream).map_err(|e| unreachable(&e))?;
+    let mut connection = local_connection(home, stream).map_err(|e| unreachable(&e))?;
     // `send_idempotent`는 먼저 기능 확인 요청을 보내고 응답을 기다린다. 멈춘 인스턴스는 여기서 막히므로
     // 따로 먼저 불러 "본 요청을 아직 보내지 않음"과 "보낸 뒤 실패"를 가른다. 결과는 연결에 저장된다.
     connection
@@ -479,7 +492,7 @@ fn dbus_activate(
         match super::dbus::name_has_owner(&connection, &name) {
             Ok(true) => break,
             Ok(false) if Instant::now() < deadline && is_running(home, record) => {
-                std::thread::sleep(Duration::from_millis(100))
+                tasty_utils::time::sleep(Duration::from_millis(100))
             }
             Ok(false) => {
                 return Err(Undelivered::lost(format!("D-Bus name {name} has no owner")));
@@ -614,13 +627,13 @@ fn activation_turn(home: &Path) -> std::io::Result<std::fs::File> {
         .create(true)
         .truncate(false)
         .write(true)
-        .open(home.join("activation.lock"))?;
+        .open(home.join_local("activation.lock"))?;
     let deadline = Instant::now() + IPC_DEADLINE;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
             Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(50));
+                tasty_utils::time::sleep(Duration::from_millis(50));
             }
             Err(std::fs::TryLockError::WouldBlock) => {
                 return Err(std::io::Error::new(
@@ -634,7 +647,7 @@ fn activation_turn(home: &Path) -> std::io::Result<std::fs::File> {
 }
 
 /// 실행 중인 쪽의 리스너 포트를 `webhook.config` 조회로 묻는다. 리스너가 없으면 `Ok(None)`이다.
-fn running_webhook_port(record: &InstanceRecord) -> Result<Option<u16>, String> {
+fn running_webhook_port(home: &Path, record: &InstanceRecord) -> Result<Option<u16>, String> {
     let port = record.port.ok_or("instance record has no port")?;
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let stream =
@@ -642,8 +655,7 @@ fn running_webhook_port(record: &InstanceRecord) -> Result<Option<u16>, String> 
     stream
         .set_read_timeout(Some(IPC_DEADLINE))
         .map_err(|e| e.to_string())?;
-    let mut connection =
-        tasty_ipc::client::IpcConnection::new(stream).map_err(|e| e.to_string())?;
+    let mut connection = local_connection(home, stream).map_err(|e| e.to_string())?;
     let request = tasty_ipc::protocol::JsonRpcRequest {
         caller_agent_id: None,
         jsonrpc: "2.0".to_string(),
@@ -785,6 +797,13 @@ mod tests {
 
     /// 이 프로세스(살아 있음)를 가리키는 기록을 홈에 쓴다.
     fn publish_self(home: &Path, port: u16) -> InstanceRecord {
+        use tasty_ipc::connection_record::{InstanceIdentity, PublishedRecord, record_path_for};
+        let _published = PublishedRecord::publish(
+            InstanceIdentity::issue().unwrap(),
+            port,
+            &record_path_for(&home.join_local("tasty.port")),
+        )
+        .unwrap();
         let pid = std::process::id();
         let record = InstanceRecord {
             pid,
@@ -880,7 +899,7 @@ mod tests {
         // 리뷰 재현의 시험판: 실행 중인 A가 잠금을 쥐고 요청을 받아 둔 채(멈춤) 강제 종료된다.
         // B는 기한(10초)을 기다리지 않고 기록·잠금을 다시 확인해 스스로 부팅해야 한다(유실 0).
         let home = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(home.path().join("structure")).unwrap();
+        std::fs::create_dir_all(home.path().join_local("structure")).unwrap();
         let database = crate::runtime::journal_product::journal_database_path(home.path());
         let Ok(tasty_event_store::WriterPreempt::Acquired(lock)) =
             tasty_event_store::preempt_writer_lock(&database)

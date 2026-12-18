@@ -72,7 +72,7 @@ impl MainView {
         if Self::match_convert_bindings(state, engine, t, commands) {
             return true;
         }
-        if Self::match_capture_bindings(state, engine, t, commands) {
+        if Self::match_capture_bindings(state, engine, t, commands, proxy) {
             return true;
         }
         if Self::match_window_tab_bindings(state, engine, t, commands, terminal_rect, cells, proxy)
@@ -454,7 +454,18 @@ impl MainView {
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         t: &CommandTarget,
         commands: NodeCommands<'_>,
+        proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
+        for action in [
+            "screenshot_queue_start",
+            "screenshot_queue_paste_one",
+            "screenshot_queue_paste_all",
+        ] {
+            if commands.has(action) {
+                Self::queue_capture_command(state, engine, t, proxy, action);
+                return true;
+            }
+        }
         if commands.has("screenshot_to_clipboard") {
             Self::queue_screenshot_to_clipboard(state, engine, t);
             return true;
@@ -864,6 +875,43 @@ impl MainView {
                 .focused(),
             )
             .from_user_shortcut("toggle_workflow_list"),
+        );
+    }
+
+    pub(super) fn queue_capture_command(
+        state: &crate::state::MainViewState,
+        engine: &EngineRead<'_>,
+        target: &CommandTarget,
+        proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
+        action: &str,
+    ) {
+        use crate::app::screenshot_queue::run::PasteMode;
+        if target.draft.is_some() {
+            return;
+        }
+        let mode = match action {
+            "screenshot_queue_start" => None,
+            "screenshot_queue_paste_one" => Some(PasteMode::One),
+            "screenshot_queue_paste_all" => Some(PasteMode::All),
+            _ => return,
+        };
+        let paste = match mode {
+            None => None,
+            Some(mode) => {
+                let Some(target) = target.surface_id().and_then(|sid| {
+                    crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
+                }) else {
+                    return;
+                };
+                Some((mode, target))
+            }
+        };
+        send_app_event(
+            proxy,
+            crate::AppEvent::ScreenshotQueueCommand {
+                origin: state.webview_identity.clone(),
+                paste,
+            },
         );
     }
 

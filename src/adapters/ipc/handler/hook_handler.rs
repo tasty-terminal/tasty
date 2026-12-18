@@ -418,6 +418,7 @@ fn string_map(
 mod tests {
     use super::*;
     use serde_json::json;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn receive_hook_file_reply(
         registry: &hook_handler::registry::HookHandlerRegistry,
@@ -452,7 +453,7 @@ mod tests {
         };
         use tasty_utils::{batch_writer, file_replace};
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("hooks.toml");
+        let path = dir.path().join_local("hooks.toml");
         let registry = hook_handler::registry::HookHandlerRegistry::new();
         registry.install_user_config(&path);
         let writer = crate::app::file_writer::start(

@@ -3,7 +3,6 @@
 
 use std::io;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -143,15 +142,15 @@ fn tmp_path_for(path: &Path) -> std::path::PathBuf {
 }
 
 fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+    tasty_utils::time::unix_seconds(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn hid(s: &str) -> HandlerId {
         HandlerId::new(s)
@@ -200,7 +199,7 @@ mod tests {
     #[test]
     fn save_and_load_roundtrip() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("recent.json");
+        let path = dir.path().join_local("recent.json");
         let mut rp = RecentPicks::with_cap(5);
         rp.record_at(&hid("com.tasty.markdown/viewer"), 100);
         rp.record_at(&hid("user/my-pdf"), 200);
@@ -218,7 +217,7 @@ mod tests {
     #[test]
     fn load_missing_file_is_empty() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("does-not-exist.json");
+        let path = dir.path().join_local("does-not-exist.json");
         let rp = RecentPicks::load(&path);
         assert!(rp.list().is_empty());
     }
@@ -226,7 +225,7 @@ mod tests {
     #[test]
     fn load_garbage_warns_and_returns_empty() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("garbage.json");
+        let path = dir.path().join_local("garbage.json");
         std::fs::write(&path, "this is not json").unwrap();
         let rp = RecentPicks::load(&path);
         assert!(rp.list().is_empty());
@@ -235,7 +234,7 @@ mod tests {
     #[test]
     fn atomic_write_no_tmp_leftover() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("recent.json");
+        let path = dir.path().join_local("recent.json");
         let mut rp = RecentPicks::default();
         rp.record_at(&hid("host/x"), 1);
         rp.save_atomic(&path).expect("save");

@@ -640,7 +640,7 @@ mod app_layer_reply_tests {
                 if last || std::mem::replace(&mut started, true) {
                     app.services.poll_memory_replies(None);
                     if !last {
-                        std::thread::sleep(std::time::Duration::from_millis(1));
+                        tasty_utils::time::sleep(std::time::Duration::from_millis(1));
                     }
                 }
                 reply = rx.try_recv().ok();

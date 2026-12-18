@@ -9,6 +9,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const INVENTORY: &str = "THIRD_PARTY_LICENSES.md";
 const TEXTS_DIR: &str = "LICENSES";
@@ -38,7 +39,7 @@ fn classify_texts(dir: &Path) -> (BTreeSet<String>, Vec<String>) {
 
 /// `LICENSES/` 바로 아래 일반 파일 이름. 받지 않는 항목이 있으면 실패한다.
 fn license_files(root: &Path) -> BTreeSet<String> {
-    let (files, rejected) = classify_texts(&root.join(TEXTS_DIR));
+    let (files, rejected) = classify_texts(&root.join_local(TEXTS_DIR));
     assert!(
         rejected.is_empty(),
         "{TEXTS_DIR}/ 에는 라이선스 본문 파일만 둔다. 패키징 스크립트가 거부하는 항목: {rejected:?}"
@@ -110,7 +111,7 @@ fn the_inventory_links_every_license_text_and_nothing_else() {
         !files.is_empty(),
         "{TEXTS_DIR}/ 에 라이선스 본문이 없다. 배포물에 제3자 고지가 빠진다"
     );
-    let text = std::fs::read_to_string(root.join(INVENTORY))
+    let text = std::fs::read_to_string(root.join_local(INVENTORY))
         .unwrap_or_else(|e| panic!("{INVENTORY} 을 읽지 못했다: {e}"));
     let links = linked_texts(&text);
     let unlinked: Vec<_> = files.difference(&links).collect();
@@ -126,7 +127,7 @@ fn the_inventory_links_every_license_text_and_nothing_else() {
 fn the_msi_installs_every_license_text() {
     let root = tasty_doc_guards::repo_root();
     let files = license_files(&root);
-    let wxs = std::fs::read_to_string(root.join(WXS))
+    let wxs = std::fs::read_to_string(root.join_local(WXS))
         .unwrap_or_else(|e| panic!("{WXS} 을 읽지 못했다: {e}"));
     let components = wix_notice_components(&wxs);
     let declared: BTreeSet<String> = components.iter().map(|(n, _)| n.clone()).collect();
@@ -169,12 +170,12 @@ fn wix_reader_pairs_files_with_their_component() {
 fn hidden_entries_folders_and_links_are_not_license_texts() {
     let dir = tasty_doc_guards::temp_scratch::Scratch::new("notice-classify");
     let root = dir.path();
-    std::fs::write(root.join("a.txt"), "a").expect("a");
-    std::fs::write(root.join(".DS_Store"), "x").expect("dot file");
-    std::fs::create_dir(root.join(".sub")).expect("hidden dir");
-    std::fs::create_dir(root.join("sub")).expect("dir");
-    std::os::unix::fs::symlink("a.txt", root.join(".link")).expect("hidden link");
-    std::os::unix::fs::symlink("a.txt", root.join("link.txt")).expect("link");
+    std::fs::write(root.join_local("a.txt"), "a").expect("a");
+    std::fs::write(root.join_local(".DS_Store"), "x").expect("dot file");
+    std::fs::create_dir(root.join_local(".sub")).expect("hidden dir");
+    std::fs::create_dir(root.join_local("sub")).expect("dir");
+    std::os::unix::fs::symlink("a.txt", root.join_local(".link")).expect("hidden link");
+    std::os::unix::fs::symlink("a.txt", root.join_local("link.txt")).expect("link");
     let (files, rejected) = classify_texts(root);
     assert_eq!(files, BTreeSet::from(["a.txt".to_string()]));
     assert_eq!(

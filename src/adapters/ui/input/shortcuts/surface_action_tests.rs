@@ -254,7 +254,7 @@ fn html_tab() -> (
 ) {
     webview_tab(
         "html",
-        crate::runtime::surface_registry::KindCapabilities::undeclared("html", "com.tasty.html"),
+        crate::runtime::surface_registry::KindCapabilities::fixture("html", "com.tasty.html"),
     )
 }
 

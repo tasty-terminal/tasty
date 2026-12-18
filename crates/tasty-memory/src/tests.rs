@@ -2,6 +2,8 @@
 
 mod expired_rows;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::*;
 
 fn store() -> MemoryStore {
@@ -1275,7 +1277,7 @@ fn each_purge_and_prune_that_deletes_counts_one_commit() {
 // WAL 파일 회수 시험은 in-memory가 아닌 임시 파일 DB를 사용한다.
 
 fn disk_store(dir: &std::path::Path) -> (MemoryStore, std::path::PathBuf) {
-    let path = dir.join("memory.db");
+    let path = dir.join_local("memory.db");
     let s = MemoryStore::open(&path).unwrap();
     (s, path)
 }
@@ -1375,7 +1377,7 @@ fn a_read_only_database_says_that_the_requested_pragmas_did_not_take() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("readonly.db");
+    let path = tmp.path().join_local("readonly.db");
     // 먼저 평범하게 만든다 — 이 시점의 journal_mode 는 SQLite 기본값(delete)이다.
     rusqlite::Connection::open(&path).unwrap();
 
@@ -1402,7 +1404,7 @@ fn a_healthy_database_logs_nothing_while_setting_its_pragmas() {
         return;
     }
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("healthy.db");
+    let path = tmp.path().join_local("healthy.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
     let log = captured_log(|| {
         crate::pragma::apply_connection_pragmas(&conn, &path);
@@ -1608,7 +1610,7 @@ fn an_open_store_carries_the_pragmas_that_took_in_each_mode() {
 #[test]
 fn a_read_only_database_reports_itself_degraded() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("readonly.db");
+    let path = tmp.path().join_local("readonly.db");
     rusqlite::Connection::open(&path).unwrap();
     let conn =
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
@@ -1626,7 +1628,7 @@ fn a_read_only_database_reports_itself_degraded() {
 #[test]
 fn a_file_database_in_memory_journal_mode_is_degraded() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("m.db");
+    let path = tmp.path().join_local("m.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
     // 파일 DB 에 직접 memory 모드를 건다 — 그 뒤 WAL 요청은 거절되지 않고 받아들여지므로,
     // 판정 함수만 떼어 대조한다.
@@ -1726,7 +1728,7 @@ fn a_refused_request_is_not_a_storage_failure() {
 #[test]
 fn opening_a_file_that_is_not_a_database_is_classified_as_corrupt() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("memory.db");
+    let path = tmp.path().join_local("memory.db");
     std::fs::write(&path, vec![0xAB; 8192]).unwrap();
     let err = match MemoryStore::open(&path) {
         Ok(_) => panic!("SQLite 가 아닌 파일이 열렸다"),

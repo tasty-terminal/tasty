@@ -1,6 +1,7 @@
 use super::*;
 use tasty_host_plugin::known_plugins::KnownPlugins;
 use tasty_host_plugin::trust_verdict::{judge, sign_manifest_for_tests};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const ID: &str = "com.example.install-trust";
 
@@ -23,7 +24,7 @@ impl Drop for TempHome {
 fn plugin_dir() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(
-        dir.path().join("tasty-plugin.toml"),
+        dir.path().join_local("tasty-plugin.toml"),
         format!("id = \"{ID}\"\n"),
     )
     .expect("manifest");
@@ -83,9 +84,9 @@ fn trusting_a_key_that_did_not_sign_the_manifest_fails_before_anything_is_saved(
     let _home = TempHome::new();
     let dir = plugin_dir();
     let real = sign_manifest_for_tests(dir.path(), [21; 32]).expect("sign");
-    std::fs::write(dir.path().join("tasty-plugin.toml.pub"), real).expect("pub");
+    std::fs::write(dir.path().join_local("tasty-plugin.toml.pub"), real).expect("pub");
     let other = tempfile::tempdir().expect("tempdir");
-    std::fs::write(other.path().join("tasty-plugin.toml"), "id = \"x\"\n").expect("manifest");
+    std::fs::write(other.path().join_local("tasty-plugin.toml"), "id = \"x\"\n").expect("manifest");
     let wrong = sign_manifest_for_tests(other.path(), [22; 32]).expect("sign other");
 
     let err = authorize(
@@ -108,7 +109,7 @@ fn trusting_the_signing_key_records_its_real_fingerprint() {
     let _home = TempHome::new();
     let dir = plugin_dir();
     let pubkey = sign_manifest_for_tests(dir.path(), [23; 32]).expect("sign");
-    std::fs::write(dir.path().join("tasty-plugin.toml.pub"), pubkey).expect("pub");
+    std::fs::write(dir.path().join_local("tasty-plugin.toml.pub"), pubkey).expect("pub");
 
     let undo = authorize(
         dir.path(),
@@ -136,7 +137,7 @@ fn a_bad_signature_cannot_reuse_or_create_an_unverified_choice() {
     let _home = TempHome::new();
     let dir = plugin_dir();
     authorize(dir.path(), ID, &InstallChoice::AllowUnverified).unwrap();
-    std::fs::write(dir.path().join("tasty-plugin.toml.sig"), b"invalid").unwrap();
+    std::fs::write(dir.path().join_local("tasty-plugin.toml.sig"), b"invalid").unwrap();
     assert!(matches!(judge(dir.path()), TrustVerdict::Mismatch(_)));
     for choice in [
         InstallChoice::VerifiedOnly,

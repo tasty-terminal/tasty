@@ -10,6 +10,7 @@
 //! `Test-BundledPluginTree`가 설치 트리와 받은 폴더를 대조해 확인한다. 이 시험은 MSI를 만들지 않는다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -20,7 +21,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 

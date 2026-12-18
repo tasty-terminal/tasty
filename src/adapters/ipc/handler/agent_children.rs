@@ -166,6 +166,12 @@ fn parse_parent(params: &Value) -> Result<Option<ParentKey>, String> {
     let Some(parent) = params.get("parent").filter(|p| !p.is_null()) else {
         return Ok(None);
     };
+    if parent.get("surface").is_some() && parent.get("external").is_some() {
+        return Err("only one child parent may be specified".into());
+    }
+    if parent.get("origin_surface").is_some() && opt_u32(parent, "origin_surface").is_none() {
+        return Err("invalid origin_surface".into());
+    }
     if let Some(surface) = opt_u32(parent, "surface") {
         return Ok(Some(ParentKey::Surface(surface)));
     }
@@ -220,6 +226,21 @@ fn call(
             None => None,
         };
         let parent = parse_parent(params)?;
+        if method == "spawn" {
+            let source = match &parent {
+                Some(ParentKey::Surface(surface)) => Some(*surface),
+                Some(ParentKey::External(_)) => params
+                    .get("parent")
+                    .and_then(|p| opt_u32(p, "origin_surface")),
+                None => None,
+            };
+            if let Some(surface) = source {
+                engine
+                    .runtime
+                    .child_terminals
+                    .check_spawn_target(surface, workspace)?;
+            }
+        }
         let call_id = client.next_call_id();
         let str_field = |k: &str| params.get(k).and_then(Value::as_str).map(str::to_owned);
         client.calls.insert(

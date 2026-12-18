@@ -5,6 +5,8 @@
 mod marker_wait;
 mod webhook_common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::time::Duration;
 
 use marker_wait::wait_file_content;
@@ -18,8 +20,8 @@ fn shell_handlers_receive_tasty_hook_env() {
         .prefix("tasty-hookenv-")
         .tempdir()
         .unwrap();
-    let hook_marker = markers.path().join("hookenv.txt");
-    let dispatch_marker = markers.path().join("dispenv.txt");
+    let hook_marker = markers.path().join_local("hookenv.txt");
+    let dispatch_marker = markers.path().join_local("dispenv.txt");
 
     // cmd는 > 앞 숫자를 파일 디스크립터로 해석할 수 있어 공백을 넣고 결과의 끝 공백은 trim한다.
     let (hook_cmd, dispatch_shell, dispatch_flag, dispatch_line) = if cfg!(windows) {

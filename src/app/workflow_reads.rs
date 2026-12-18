@@ -216,8 +216,7 @@ fn read(
         return None;
     }
     let (ids, seq, rt) = (workspaces.to_vec(), sequence.clone(), budget.clone());
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let now_ms = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map_or(0, |d| d.as_millis() as u64);
     let request = tasty_memory::writer::MemoryRequest::unit(0, move |mem| {
         let ledger = budget_view(&mut *mem, &rt, now_ms);

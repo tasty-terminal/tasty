@@ -5,6 +5,7 @@
 
 use std::net::IpAddr;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +24,7 @@ pub struct PortFavorites {
 
 impl PortFavorites {
     pub fn config_path() -> Option<PathBuf> {
-        tasty_utils::path::tasty_home().map(|dir| dir.join("port-favorites.toml"))
+        tasty_utils::path::tasty_home().map(|dir| dir.join_local("port-favorites.toml"))
     }
 
     /// 같은 주소·포트면 라벨을 갱신한다. 저장은 호출자가 맡는다.

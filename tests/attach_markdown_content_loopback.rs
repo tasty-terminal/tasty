@@ -7,6 +7,8 @@
 mod attach_common;
 mod common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::time::{Duration, Instant};
 
 use attach_common::{
@@ -28,7 +30,7 @@ fn write_doc_with_body(tag: &str, body: &str) -> (tempfile::TempDir, std::path::
         .prefix(&format!("tasty_md_content_loopback_{tag}_"))
         .tempdir()
         .unwrap();
-    let file = dir.path().join("remote-content-fixture.md");
+    let file = dir.path().join_local("remote-content-fixture.md");
     std::fs::write(&file, body).unwrap();
     (dir, file)
 }
@@ -77,7 +79,7 @@ fn attach_when_descriptor_has_file(
             last = entry;
             drop(stream); // 점유를 놓고 다시 붙는다 — snapshot 이 아직 안 왔다.
         }
-        std::thread::sleep(Duration::from_millis(250));
+        tasty_utils::time::sleep(Duration::from_millis(250));
     }
     panic!("markdown 디스크립터에 file 이 끝내 실리지 않았다: {last:?}");
 }
@@ -289,7 +291,7 @@ fn markdown_content_request_is_authorized_engine_wide_not_per_workspace() {
             Instant::now() < deadline,
             "다른 워크스페이스 점유를 끝내 얻지 못했다"
         );
-        std::thread::sleep(Duration::from_millis(250));
+        tasty_utils::time::sleep(Duration::from_millis(250));
     };
 
     write_control_frame(

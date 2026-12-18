@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, mpsc},
     thread::JoinHandle,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 mod file_info;
 pub(crate) use file_info::{
@@ -232,9 +233,9 @@ fn can_write(path: &std::path::Path) -> bool {
 fn directory_creation_checks_both_rights_and_leaves_unknown_paths_enabled() {
     let root = tempfile::tempdir().unwrap();
     assert!(can_write(root.path()));
-    assert!(can_write(&root.path().join("missing")));
+    assert!(can_write(&root.path().join_local("missing")));
     for right in ["WD", "AD"] {
-        let path = root.path().join(right);
+        let path = root.path().join_local(right);
         std::fs::create_dir(&path).unwrap();
         assert!(can_write(&path));
         let output = std::process::Command::new("icacls.exe")
@@ -437,13 +438,13 @@ impl Drop for LocalReads {
 pub(crate) fn git_branch(cwd: &std::path::Path) -> Option<HeadState> {
     let mut dir = Some(cwd);
     while let Some(d) = dir {
-        let dot_git = d.join(".git");
-        if let Ok(content) = std::fs::read_to_string(dot_git.join("HEAD")) {
+        let dot_git = d.join_local(".git");
+        if let Ok(content) = std::fs::read_to_string(dot_git.join_local("HEAD")) {
             return crate::state::branch::parse_head(&content);
         }
         if let Ok(content) = std::fs::read_to_string(&dot_git)
             && let Some(gitdir) = crate::state::branch::resolve_gitdir_file(d, &content)
-            && let Ok(head) = std::fs::read_to_string(gitdir.join("HEAD"))
+            && let Ok(head) = std::fs::read_to_string(gitdir.join_local("HEAD"))
         {
             return crate::state::branch::parse_head(&head);
         }
@@ -475,12 +476,12 @@ mod tests {
     #[test]
     fn replaced_directory_receipt_cannot_publish_its_old_result() {
         let dir = tempfile::tempdir().unwrap();
-        let a = dir.path().join("a");
-        let b = dir.path().join("b");
+        let a = dir.path().join_local("a");
+        let b = dir.path().join_local("b");
         std::fs::create_dir(&a).unwrap();
         std::fs::create_dir(&b).unwrap();
-        std::fs::write(a.join("old"), b"old").unwrap();
-        std::fs::write(b.join("new"), b"new").unwrap();
+        std::fs::write(a.join_local("old"), b"old").unwrap();
+        std::fs::write(b.join_local("new"), b"new").unwrap();
         let mut owner = LocalReads::default();
         let mut query = DirectoryRead::new(a);
         let mut requests = owner.requests();
@@ -497,7 +498,7 @@ mod tests {
     #[test]
     fn script_reads_accept_the_budget_and_reject_one_extra_byte() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("script.sh");
+        let path = dir.path().join_local("script.sh");
         let mut owner = LocalReads::default();
         for size in [MAX_SCRIPT_BYTES - 1, MAX_SCRIPT_BYTES, MAX_SCRIPT_BYTES + 1] {
             std::fs::write(&path, vec![b'x'; size as usize]).unwrap();
@@ -543,7 +544,7 @@ mod tests {
     #[test]
     fn a_missing_folder_names_its_nearest_existing_ancestor() {
         let dir = tempfile::tempdir().unwrap();
-        let gone = dir.path().join("gone").join("inner");
+        let gone = dir.path().join_local("gone").join_local("inner");
         let text = std::fs::read_dir(&gone).unwrap_err().to_string();
         let mut owner = LocalReads::default();
         let mut query = DirectoryRead::new(gone.clone());

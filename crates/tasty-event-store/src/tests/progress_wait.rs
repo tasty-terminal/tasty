@@ -14,6 +14,8 @@
 use std::fmt::Debug;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+#[cfg(target_os = "linux")]
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 지켜볼 스레드의 실행 상태를 읽는 자리.
 pub(super) struct ThreadState {
@@ -26,7 +28,7 @@ impl ThreadState {
         #[cfg(target_os = "linux")]
         let stat = std::fs::read_link("/proc/thread-self")
             .ok()
-            .map(|task| PathBuf::from("/proc").join(task).join("stat"));
+            .map(|task| PathBuf::from("/proc").join_local(task).join_local("stat"));
         #[cfg(not(target_os = "linux"))]
         let stat = None;
         Self { stat }

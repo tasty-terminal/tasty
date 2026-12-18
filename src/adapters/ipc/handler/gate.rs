@@ -51,6 +51,7 @@ pub(crate) struct GateProgress {
     lookups: Option<LookupFetch>,
     looked_up: Option<Lookups>,
     rewritten: bool,
+    origin_failed: bool,
     judged: bool,
     record: Option<RecordFetch>,
     outcome: Option<RecordOutcome>,
@@ -203,8 +204,31 @@ fn prepare_with(
             return Step::Pending;
         }
         if let Some(lookups) = &progress.looked_up {
-            if !std::mem::replace(&mut progress.rewritten, true)
-                && let Some((nick, sid)) = &lookups.nickname
+            if std::mem::replace(&mut progress.rewritten, true) {
+                return Step::Ready(());
+            }
+            if external_session(request).is_some() {
+                match lookups.origin {
+                    Some(Ok(Some(surface))) => {
+                        let dest = if request.method == "attach.agent_call" {
+                            &mut request.params["parent"]
+                        } else {
+                            &mut request.params
+                        };
+                        if dest
+                            .get("origin_surface")
+                            .is_some_and(|v| v.as_u64() != Some(u64::from(surface)))
+                        {
+                            progress.origin_failed = true;
+                        } else {
+                            dest["origin_surface"] = json!(surface);
+                        }
+                    }
+                    Some(Ok(None)) => {}
+                    _ => progress.origin_failed = true,
+                }
+            }
+            if let Some((nick, sid)) = &lookups.nickname
                 && let Some(target) = request.params.get_mut("target_surface")
                 && target.as_str() == Some(nick.as_str())
             {
@@ -214,11 +238,12 @@ fn prepare_with(
         }
         let wants_caps = caller.is_plugin();
         let nickname = nickname_wanted(request);
-        if !wants_caps && nickname.is_none() {
+        let external = external_session(request);
+        if !wants_caps && nickname.is_none() && external.is_none() {
             progress.looked_up = Some(Lookups::default());
             continue;
         }
-        match LookupFetch::begin(core, wants_caps, nickname) {
+        match LookupFetch::begin(core, wants_caps, nickname, external) {
             Ok(fetch) => progress.lookups = Some(fetch),
             Err(error) => {
                 tracing::warn!(%error, "request gate lookups were not accepted; caps are not enforced for this call");
@@ -283,6 +308,12 @@ fn decide_with<'a>(
             // 기록 결과를 이미 거둔 요청이 다시 들어오지 않는 한 닿지 않는다.
             progress.outcome = Some(RecordOutcome::passed());
             continue;
+        }
+        if progress.origin_failed {
+            return Step::Ready(Err(JsonRpcResponse::invalid_params(
+                request.id.clone().unwrap_or(Value::Null),
+                "cannot resolve a unique parent surface for this child spawn",
+            )));
         }
         let caps = progress
             .looked_up
@@ -485,14 +516,48 @@ impl SessionFetch {
     }
 }
 
+// A bound external parent keeps its external registry key. Resolve the helper
+// independently for legacy clients and raw IPC before selecting the target engine.
+fn external_session(request: &JsonRpcRequest) -> Option<String> {
+    let key = match request.method.as_str() {
+        "terminal.spawn" => request.params.get("parent_external")?,
+        "attach.agent_call" if request.params.get("method")?.as_str()? == "spawn" => {
+            request.params.get("parent")?.get("external")?
+        }
+        _ => return None,
+    };
+    let thread = key.as_str()?.strip_prefix("codex:")?;
+    (!thread.is_empty()).then(|| thread.to_ascii_lowercase())
+}
+
+fn bound_surface(mem: &dyn tasty_memory::MemoryStorage, thread: &str) -> Result<Option<u32>, ()> {
+    use tasty_memory::{MemoryValue, Scope};
+    let mut found = None;
+    for token in mem.scopes().map_err(|_| ())? {
+        let Ok(scope @ Scope::Surface(id)) = Scope::parse(&token) else {
+            continue;
+        };
+        if let Some(entry) = mem.get(&scope, "codex-session-id").map_err(|_| ())?
+            && let MemoryValue::Text(value) = entry.value
+            && value.eq_ignore_ascii_case(thread)
+            && found.replace(id).is_some()
+        {
+            return Err(());
+        }
+    }
+    Ok(found)
+}
+
 /// 판정에 쓰는 저장 값. 읽지 못한 값은 None이다.
 #[derive(Default)]
 struct Lookups {
+    origin: Option<Result<Option<u32>, ()>>,
     caps: Option<Vec<CostCap>>,
     nickname: Option<(String, u32)>,
 }
 
 struct LookupBody {
+    origin: Option<Result<Option<u32>, ()>>,
     caps: Option<Result<Vec<CostCap>, String>>,
     nickname: Option<(String, Option<u32>)>,
 }
@@ -506,12 +571,17 @@ impl LookupFetch {
         core: &AppServices,
         wants_caps: bool,
         nickname: Option<String>,
+        external: Option<String>,
     ) -> Result<Self, SubmitError> {
-        let bytes = nickname.as_ref().map_or(0, String::len);
+        let bytes = nickname
+            .as_ref()
+            .map_or(0, String::len)
+            .saturating_add(external.as_ref().map_or(0, String::len));
         let ticket = core
             .memory_access()
             .submit(MemoryRequest::read(bytes, move |s| {
                 Ok(LookupBody {
+                    origin: external.as_deref().map(|thread| bound_surface(s, thread)),
                     caps: wants_caps.then(|| telemetry::load_all_caps(s)),
                     nickname: nickname.as_ref().map(|nick| {
                         (
@@ -551,7 +621,11 @@ impl LookupFetch {
         let nickname = body
             .nickname
             .and_then(|(nick, sid)| sid.map(|sid| (nick, sid)));
-        Some(Lookups { caps, nickname })
+        Some(Lookups {
+            caps,
+            nickname,
+            origin: body.origin,
+        })
     }
 }
 

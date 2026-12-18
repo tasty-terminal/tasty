@@ -26,7 +26,7 @@ fn tab(h: &mut Harness, st: &mut SettingsUiState, shift: bool) {
 /// 선택기 시작 폴더. 만들지도 읽지도 않는다(읽기는 빈 목록으로 채운다, `loaded_chooser`).
 fn start_dir() -> std::path::PathBuf {
     // 사유: 만들지도 읽지도 않는 경로라 동시 실행이 덮어쓸 것이 없다.
-    std::env::temp_dir().join("tasty-covered-focus-start")
+    std::env::temp_dir().join_local("tasty-covered-focus-start")
 }
 
 fn covered() -> (Harness, Panel, SettingsUiState, egui::FullOutput) {

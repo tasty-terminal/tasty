@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn open_folder_picker(
     state: &mut crate::state::RequestContext,
@@ -40,7 +41,7 @@ fn confirming_without_a_selection_returns_the_current_folder() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let mut engine = session.borrow_mut();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.md"), b"").unwrap();
+    std::fs::write(dir.path().join_local("a.md"), b"").unwrap();
     open_folder_picker(&mut state, &mut engine, dir.path());
     assert!(matches!(
         crate::adapters::ui::popup::file_picker::instances::apply_to_current(
@@ -62,7 +63,7 @@ fn confirming_a_selected_subfolder_returns_it_without_entering() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let mut engine = session.borrow_mut();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("proj")).unwrap();
+    std::fs::create_dir(dir.path().join_local("proj")).unwrap();
     open_folder_picker(&mut state, &mut engine, dir.path());
     let current = crate::adapters::ui::popup::file_picker::instances::current(&mut state)
         .unwrap()
@@ -83,7 +84,7 @@ fn confirming_a_selected_subfolder_returns_it_without_entering() {
     ));
     assert_eq!(
         confirmed(&state),
-        Some(vec![join_dir(false, &current, "proj")])
+        Some(vec![join_dir(None, &current, "proj")])
     );
 }
 
@@ -92,7 +93,7 @@ fn a_file_entry_never_confirms_in_folder_mode() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let mut engine = session.borrow_mut();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a.md"), b"").unwrap();
+    std::fs::write(dir.path().join_local("a.md"), b"").unwrap();
     open_folder_picker(&mut state, &mut engine, dir.path());
     crate::adapters::ui::popup::file_picker::instances::apply_to_current(
         &mut state,
@@ -337,7 +338,7 @@ fn a_window_alt_up_on_the_folder_picker_goes_to_the_parent_folder() {
         "경쟁 창 단축키 `{competitor}` 가 물리 Alt+↑ 에 맞는다"
     );
     let dir = tempfile::tempdir().unwrap();
-    let child = dir.path().join("child");
+    let child = dir.path().join_local("child");
     std::fs::create_dir(&child).unwrap();
     {
         let mut engine = session.borrow_mut();
@@ -382,8 +383,8 @@ fn a_window_alt_up_on_the_folder_picker_goes_to_the_parent_folder() {
         .clone();
     assert_ne!(after, before, "상위 폴더로 갔다");
     assert_eq!(
-        std::path::Path::new(&after).canonicalize().unwrap(),
-        dir.path().canonicalize().unwrap()
+        tasty_utils::path_resolve::canonical_native(std::path::Path::new(&after)).unwrap(),
+        tasty_utils::path_resolve::canonical_native(dir.path()).unwrap()
     );
 }
 

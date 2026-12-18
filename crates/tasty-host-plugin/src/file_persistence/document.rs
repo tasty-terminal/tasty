@@ -5,6 +5,7 @@ use std::{
     sync::Mutex,
 };
 use tasty_utils::file_replace::{self, Fingerprint, Options};
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(crate) struct Origin {
     pub(crate) path: PathBuf,
@@ -119,11 +120,13 @@ fn resolved_target(path: &Path) -> io::Result<PathBuf> {
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    Ok(parent.canonicalize()?.join(
-        target
-            .file_name()
-            .ok_or_else(|| io::Error::other("plugin file has no name"))?,
-    ))
+    Ok(
+        tasty_utils::path_resolve::canonical_native(parent)?.join_local(
+            target
+                .file_name()
+                .ok_or_else(|| io::Error::other("plugin file has no name"))?,
+        ),
+    )
 }
 
 pub(crate) fn at<'a>(table: &'a toml::Table, path: &[&str]) -> Option<&'a toml::Value> {

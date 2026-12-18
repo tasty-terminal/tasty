@@ -3,12 +3,14 @@
 //! 통과 줄이 정확히 하나인지, 준비 실패·객체 없음이 3이고 mismatch만 1인지 본다. Unix에서만 돈다.
 
 #[cfg(unix)]
+use tasty_doc_guards::local_path::LocalPathExt as _;
+#[cfg(unix)]
 #[test]
 fn the_fork_check_wrapper_needs_one_pass_and_tells_defects_from_environment() {
     use tasty_doc_guards::repo_root;
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("release-fork-check");
     let output = tasty_doc_guards::git_env::command("bash")
-        .arg(repo_root().join("scripts/tests/release-fork-check.sh"))
+        .arg(repo_root().join_local("scripts/tests/release-fork-check.sh"))
         .arg(repo_root())
         .arg(scratch.path())
         .output()

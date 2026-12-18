@@ -200,6 +200,7 @@ mod notice_tests {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 첫 실행 화면은 설정 판정과 같은 결론을 낸다. 허용하지 않는 값은 확정할 수 없다.
     /// 이름만 쓴 값은 PATH에서 찾으므로 찾으면 `NotShell`, 못 찾으면 `Missing`이다. 시험이 PATH를 정하지 않으므로
@@ -207,9 +208,9 @@ mod windows_tests {
     #[test]
     fn the_setup_check_rejects_what_the_settings_judgement_rejects() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let cmd = dir.path().join("cmd.exe");
+        let cmd = dir.path().join_local("cmd.exe");
         std::fs::write(&cmd, "").expect("write fixture");
-        let absent = dir.path().join("absent").join("bash.exe");
+        let absent = dir.path().join_local("absent").join_local("bash.exe");
         assert_eq!(shell_check(""), ShellSetupCheck::Empty);
         let bare = match ShellPathStatus::of("cmd.exe") {
             ShellPathStatus::Missing => ShellSetupCheck::Missing,
@@ -231,16 +232,17 @@ mod windows_tests {
 #[cfg(all(test, not(windows)))]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 첫 실행 화면은 설정 판정과 같은 결론을 낸다. macOS·Linux는 bash·zsh가 아닌 셸도 확정할 수 있다.
     #[test]
     fn the_setup_check_follows_the_settings_judgement() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
-        let fish = dir.path().join("fish");
+        let fish = dir.path().join_local("fish");
         std::fs::write(&fish, "#!/bin/sh\n").expect("write fixture");
         std::fs::set_permissions(&fish, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        let plain = dir.path().join("bash");
+        let plain = dir.path().join_local("bash");
         std::fs::write(&plain, "").expect("write fixture");
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).expect("chmod");
         let s = |p: &std::path::Path| p.to_string_lossy().into_owned();

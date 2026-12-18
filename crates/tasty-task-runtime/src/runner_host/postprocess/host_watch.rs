@@ -26,6 +26,8 @@ use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
+#[cfg(target_os = "macos")]
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 감시자를 실행하는 셸. 없으면 Linux 는 호출자가 리더만 호스트 수명에 묶고, macOS 는 묶지 않는다.
 const SHELL: &str = "/bin/sh";
@@ -403,7 +405,7 @@ fn channel() -> io::Result<(File, File)> {
     use std::os::unix::fs::OpenOptionsExt;
 
     let dir = channel_dir()?;
-    let fifo = dir.join("release");
+    let fifo = dir.join_local("release");
     let opened = std::ffi::CString::new(fifo.as_os_str().as_bytes())
         .map_err(io::Error::other)
         .and_then(|path| {
@@ -446,7 +448,7 @@ thread_local! {
 
 #[cfg(target_os = "macos")]
 fn channel_dir_name(n: u64) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
+    std::env::temp_dir().join_local(format!(
         "tasty-postprocess-watch-{}-{n}",
         std::process::id()
     ))

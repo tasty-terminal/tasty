@@ -54,12 +54,10 @@ impl Host {
             "com.tasty.html".into(),
             "fixture".into(),
         )
-        .with_capabilities(
-            crate::runtime::surface_registry::KindCapabilities::undeclared(
-                "html",
-                "com.tasty.html",
-            ),
-        );
+        .with_capabilities(crate::runtime::surface_registry::KindCapabilities::fixture(
+            "html",
+            "com.tasty.html",
+        ));
         surface.set_webview_url(Some(url.into()), None, true);
         session.install_surface_object_in_new_leaf(1, Box::new(surface));
         session

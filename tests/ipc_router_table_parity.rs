@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::match_arms::{Source, matching_close};
 use tasty_ipc::method_meta::method_meta;
@@ -109,7 +110,7 @@ fn every_router_arm_is_registered_in_method_table() {
 
     let mut sources: Vec<String> = ROUTER_SOURCES.iter().map(|s| s.to_string()).collect();
     for dir in ROUTER_DIRS {
-        let abs = root.join(dir);
+        let abs = root.join_local(dir);
         let entries = std::fs::read_dir(&abs)
             .unwrap_or_else(|e| panic!("라우터 디렉토리를 읽을 수 없다: {dir}: {e}"));
         for entry in entries {
@@ -125,7 +126,7 @@ fn every_router_arm_is_registered_in_method_table() {
     sources.dedup();
 
     for rel in &sources {
-        let path = root.join(rel);
+        let path = root.join_local(rel);
         let src = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("라우터 소스를 읽을 수 없다: {rel}: {e}"));
         let judged_arms = match_arm_methods(&src);

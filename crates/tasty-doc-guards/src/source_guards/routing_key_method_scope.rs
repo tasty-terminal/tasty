@@ -6,6 +6,7 @@
 //! routing_key_coverage와 함께 사용한다. 타입 해석과 임의의 간접 호출은 지원하지 않는다.
 //! 범용 키·메서드 한정 키·비대상 키·PAIR_EXEMPT 중 어디에 속하는지와 오래된 예외를 확인한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -158,8 +159,8 @@ fn module_of(rel: &str) -> Vec<String> {
 pub(super) fn handler_sources() -> Vec<(String, String)> {
     let root = repo_root();
     let mut paths = Vec::new();
-    gather_rs(&root.join(HANDLER_DIR), &mut paths);
-    paths.push(root.join(HANDLER_ROOT));
+    gather_rs(&root.join_local(HANDLER_DIR), &mut paths);
+    paths.push(root.join_local(HANDLER_ROOT));
     paths.sort();
     paths
         .into_iter()
@@ -511,7 +512,7 @@ pub(super) fn literals(fragment: &str) -> BTreeSet<String> {
 }
 
 pub(super) fn routing_source() -> String {
-    let path = repo_root().join(ROUTING_SOURCE);
+    let path = repo_root().join_local(ROUTING_SOURCE);
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{ROUTING_SOURCE}: {e}"));
     let production = src.split("#[cfg(test)]").next().unwrap_or(&src).to_string();
     super::strip_comments(&production.replace("\r\n", "\n"))

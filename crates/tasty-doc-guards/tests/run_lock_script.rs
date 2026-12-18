@@ -13,10 +13,11 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 fn script() -> PathBuf {
-    tasty_doc_guards::repo_root().join("scripts/lib/run-lock.sh")
+    tasty_doc_guards::repo_root().join_local("scripts/lib/run-lock.sh")
 }
 
 /// `root`를 cwd로 도우미를 source한 뒤 `body`를 실행한다. (종료 코드, stdout, stderr).
@@ -55,14 +56,14 @@ fn acquiring_a_missing_lock_makes_a_file_naming_an_existing_token() {
     assert_eq!(rc, 0, "{err}");
     let (r, token) = out.split_once('|').expect("출력 형식");
     assert_eq!(r, "0", "없는 잠금을 잡지 못했다: {err}");
-    let lock = dir.path().join("L");
+    let lock = dir.path().join_local("L");
     assert!(lock.is_file(), "잠금이 일반 파일이 아니다");
     assert_eq!(
         std::fs::read_to_string(&lock).expect("잠금 읽기"),
         format!("{token}\n"),
         "잠금 내용이 표지 경로가 아니다"
     );
-    assert!(dir.path().join(token).is_file(), "표지 파일이 없다");
+    assert!(dir.path().join_local(token).is_file(), "표지 파일이 없다");
 }
 
 #[test]
@@ -70,7 +71,7 @@ fn a_held_lock_is_reported_as_existing_and_left_alone() {
     let dir = Scratch::new("run-lock-held");
     let (rc, _, err) = run(dir.path(), "run_lock_acquire L");
     assert_eq!(rc, 0, "{err}");
-    let before = std::fs::read(dir.path().join("L")).expect("잠금 읽기");
+    let before = std::fs::read(dir.path().join_local("L")).expect("잠금 읽기");
     let listed = names(dir.path());
     let (rc, out, err) = run(
         dir.path(),
@@ -81,14 +82,17 @@ fn a_held_lock_is_reported_as_existing_and_left_alone() {
         (0, "1"),
         "잡힌 잠금을 다시 잡았다: {err}"
     );
-    assert_eq!(std::fs::read(dir.path().join("L")).expect("잠금"), before);
+    assert_eq!(
+        std::fs::read(dir.path().join_local("L")).expect("잠금"),
+        before
+    );
     assert_eq!(names(dir.path()), listed, "실패한 잡기가 파일을 남겼다");
 }
 
 #[test]
 fn an_old_lock_folder_is_reported_as_existing() {
     let dir = Scratch::new("run-lock-folder");
-    std::fs::create_dir(dir.path().join("L")).expect("옛 잠금 폴더");
+    std::fs::create_dir(dir.path().join_local("L")).expect("옛 잠금 폴더");
     let (_, out, err) = run(
         dir.path(),
         "r=0; run_lock_acquire L || r=$?; printf '%s' \"$r\"",
@@ -207,7 +211,7 @@ printf '%s %s' "$both" "$none"
     let out = Command::new("bash")
         .args(["-c", DRIVER, "contend"])
         .arg(script())
-        .arg(dir.join("w"))
+        .arg(dir.join_local("w"))
         .arg(rounds.to_string())
         .arg(path_prefix)
         .output()
@@ -227,9 +231,9 @@ fn two_shells_racing_for_the_same_lock_get_exactly_one_holder() {
     let dir = Scratch::new("run-lock-race");
     assert_eq!(contend(dir.path(), 300, ""), (0, 0), "PATH 그대로");
     // 늘 0으로 끝나는 가짜 mkdir. 잠금이 mkdir에 기대면 두 쪽 모두 잡는다.
-    let fake = dir.path().join("fake");
+    let fake = dir.path().join_local("fake");
     std::fs::create_dir(&fake).expect("가짜 폴더");
-    write_executable(&fake.join("mkdir"), "#!/bin/sh\nexit 0\n");
+    write_executable(&fake.join_local("mkdir"), "#!/bin/sh\nexit 0\n");
     let prefix = format!("{}:", fake.display());
     assert_eq!(contend(dir.path(), 300, &prefix), (0, 0), "가짜 mkdir 앞");
 }
@@ -295,7 +299,7 @@ fn spawn_caller(dir: &Path, mode: &str, pause: &str) -> Child {
         .arg(dir)
         .arg(mode)
         .arg(pause)
-        .stderr(std::fs::File::create(dir.join("err")).expect("stderr 파일"))
+        .stderr(std::fs::File::create(dir.join_local("err")).expect("stderr 파일"))
         .process_group(0)
         .spawn()
         .expect("bash 실행")
@@ -326,7 +330,7 @@ fn wait_for(child: &mut Child, path: &Path) {
             child.wait().expect("강제 종료한 셸 거두기");
             panic!("{} 를 기다리다 시간이 지났다", path.display());
         }
-        std::thread::sleep(Duration::from_millis(1));
+        clock_api::sleep(Duration::from_millis(1));
     }
 }
 
@@ -346,7 +350,7 @@ fn finish(child: &mut Child, sig: Option<&str>) -> i32 {
             child.wait().expect("강제 종료한 셸 거두기");
             panic!("호출자 셸이 끝나지 않았다");
         }
-        std::thread::sleep(Duration::from_millis(50));
+        clock_api::sleep(Duration::from_millis(50));
         if let Some(sig) = sig {
             signal_group(child, sig);
         }
@@ -359,7 +363,7 @@ fn jitter(i: u32) -> Duration {
 }
 
 fn round_dir(base: &Path, i: u32) -> PathBuf {
-    let d = base.join(format!("r{i}"));
+    let d = base.join_local(format!("r{i}"));
     std::fs::create_dir(&d).expect("회차 폴더");
     d
 }
@@ -377,11 +381,11 @@ fn term_while_taking_and_releasing_leaves_no_lock_or_token() {
     for i in 0..60 {
         let d = round_dir(dir.path(), i);
         let mut child = spawn_caller(&d, "own", "");
-        wait_for(&mut child, &d.join("ready"));
-        std::thread::sleep(jitter(i));
+        wait_for(&mut child, &d.join_local("ready"));
+        clock_api::sleep(jitter(i));
         signal_group(&child, "TERM");
         let rc = finish(&mut child, Some("TERM"));
-        let err = std::fs::read_to_string(d.join("err")).unwrap_or_default();
+        let err = std::fs::read_to_string(d.join_local("err")).unwrap_or_default();
         assert_eq!(rc, 143, "회차 {i}: {err}");
         assert!(
             left(&d).is_empty(),
@@ -400,7 +404,7 @@ fn the_cleanup_reports_noclobber_the_caller_left_on() {
     let d = round_dir(dir.path(), 0);
     let mut child = spawn_caller(&d, "noclobber", "");
     assert_eq!(finish(&mut child, None), 0);
-    let err = std::fs::read_to_string(d.join("err")).unwrap_or_default();
+    let err = std::fs::read_to_string(d.join_local("err")).unwrap_or_default();
     assert!(err.contains("noclobber left on"), "{err}");
     assert!(left(&d).is_empty(), "남은 파일 {:?}", left(&d));
 }
@@ -410,16 +414,16 @@ fn term_while_another_run_holds_the_lock_leaves_that_lock_alone() {
     let dir = Scratch::new("run-lock-term-other");
     for i in 0..40 {
         let d = round_dir(dir.path(), i);
-        std::fs::write(d.join("L"), "other\n").expect("남의 잠금");
+        std::fs::write(d.join_local("L"), "other\n").expect("남의 잠금");
         let mut child = spawn_caller(&d, "other", "");
-        wait_for(&mut child, &d.join("ready"));
-        std::thread::sleep(jitter(i));
+        wait_for(&mut child, &d.join_local("ready"));
+        clock_api::sleep(jitter(i));
         signal_group(&child, "TERM");
         let rc = finish(&mut child, Some("TERM"));
         assert_eq!(rc, 143, "회차 {i}");
         assert_eq!(left(&d), vec!["L"], "회차 {i}");
         assert_eq!(
-            std::fs::read_to_string(d.join("L")).expect("잠금"),
+            std::fs::read_to_string(d.join_local("L")).expect("잠금"),
             "other\n"
         );
     }
@@ -431,7 +435,7 @@ fn int_while_holding_and_int_during_cleanup_end_with_130_and_no_lock() {
     // 잡고 대기하는 중 INT 한 번.
     let d = round_dir(dir.path(), 0);
     let mut child = spawn_caller(&d, "hold", "");
-    wait_for(&mut child, &d.join("held"));
+    wait_for(&mut child, &d.join_local("held"));
     signal_group(&child, "INT");
     assert_eq!(finish(&mut child, None), 130);
     assert!(left(&d).is_empty(), "남은 파일 {:?}", left(&d));
@@ -439,11 +443,11 @@ fn int_while_holding_and_int_during_cleanup_end_with_130_and_no_lock() {
     // INT는 늘 정리 도중에 닿는다. 정리를 마치고 130으로 끝난다.
     let d = round_dir(dir.path(), 1);
     let mut child = spawn_caller(&d, "hold", "wait");
-    wait_for(&mut child, &d.join("held"));
+    wait_for(&mut child, &d.join_local("held"));
     signal_group(&child, "TERM");
-    wait_for(&mut child, &d.join("cleaning"));
+    wait_for(&mut child, &d.join_local("cleaning"));
     signal_group(&child, "INT");
-    std::fs::write(d.join("resume"), "").expect("resume 표지");
+    std::fs::write(d.join_local("resume"), "").expect("resume 표지");
     assert_eq!(finish(&mut child, None), 130);
     assert!(left(&d).is_empty(), "남은 파일 {:?}", left(&d));
 }
@@ -454,31 +458,32 @@ fn int_while_holding_and_int_during_cleanup_end_with_130_and_no_lock() {
 #[test]
 fn staging_refuses_a_held_lock_with_the_existing_message() {
     let dir = Scratch::new("run-lock-stage");
-    let root = dir.path().join("root");
-    std::fs::create_dir_all(root.join("scripts/lib")).expect("scripts 폴더");
+    let root = dir.path().join_local("root");
+    std::fs::create_dir_all(root.join_local("scripts/lib")).expect("scripts 폴더");
     let repo = tasty_doc_guards::repo_root();
     for rel in ["scripts/stage-dev-plugins.sh", "scripts/lib/run-lock.sh"] {
-        std::fs::copy(repo.join(rel), root.join(rel)).unwrap_or_else(|e| panic!("{rel} 복사: {e}"));
+        std::fs::copy(repo.join_local(rel), root.join_local(rel))
+            .unwrap_or_else(|e| panic!("{rel} 복사: {e}"));
     }
-    let fetched = dir.path().join("fetched");
+    let fetched = dir.path().join_local("fetched");
     write_executable(
-        &root.join("scripts/fetch-official-plugins.sh"),
+        &root.join_local("scripts/fetch-official-plugins.sh"),
         &format!("#!/bin/sh\n: > '{}'\nexit 1\n", fetched.display()),
     );
-    let target = dir.path().join("target");
-    let profile = target.join("debug");
+    let target = dir.path().join_local("target");
+    let profile = target.join_local("debug");
     std::fs::create_dir_all(&profile).expect("프로필 폴더");
-    let lock = profile.join("builtin-plugins.lock");
+    let lock = profile.join_local("builtin-plugins.lock");
     std::fs::write(&lock, "other\n").expect("남의 잠금");
     let out = Command::new("bash")
-        .arg(root.join("scripts/stage-dev-plugins.sh"))
+        .arg(root.join_local("scripts/stage-dev-plugins.sh"))
         .args(["--platform", "linux-x64"])
         .env("CARGO_TARGET_DIR", &target)
         .output()
         .expect("bash 실행");
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(1), "{err}");
-    let bundle = profile.join("builtin-plugins");
+    let bundle = profile.join_local("builtin-plugins");
     for line in [
         format!(
             "Error: another run is staging into {} ({} exists).",
@@ -504,3 +509,8 @@ fn staging_refuses_a_held_lock_with_the_existing_message() {
         "다른 파일을 남겼다"
     );
 }
+
+// 표준 라이브러리만 필요한 시간 경계는 의존성을 추가하지 않고 공유한다.
+#[doc(hidden)]
+#[path = "../../tasty-utils/src/time_api.rs"]
+pub mod clock_api;

@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn tasty(home: &Path) -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_tasty"));
@@ -37,7 +38,7 @@ fn run_with_open_stdout(mut cmd: Command) -> (ExitStatus, String) {
 }
 
 fn crash_report_count(home: &Path) -> usize {
-    std::fs::read_dir(home.join("crash-reports"))
+    std::fs::read_dir(home.join_local("crash-reports"))
         .map(|d| d.count())
         .unwrap_or(0)
 }
@@ -60,7 +61,7 @@ fn assert_quiet_exit_zero(label: &str, home: &Path, status: ExitStatus, stderr: 
         crash_report_count(home),
         0,
         "{label}: crash report 가 생성됨 ({})",
-        home.join("crash-reports").display()
+        home.join_local("crash-reports").display()
     );
 }
 
@@ -153,7 +154,7 @@ fn check_stderr_command(label: &str, args: &[&str]) {
         crash_report_count(home),
         0,
         "{label}: crash report 가 생성됨 ({})",
-        home.join("crash-reports").display()
+        home.join_local("crash-reports").display()
     );
 }
 
@@ -173,7 +174,7 @@ fn unreachable_host_with_closed_stderr_keeps_its_exit_code() {
 
 #[test]
 fn cli_crate_has_no_direct_stdout_print() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/tasty-cli/src");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("crates/tasty-cli/src");
     let mut files = Vec::new();
     collect_rs(&root, &mut files);
     assert!(
@@ -204,7 +205,7 @@ fn cli_crate_has_no_direct_stdout_print() {
 
 #[test]
 fn cli_crate_has_no_direct_stderr_print() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/tasty-cli/src");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("crates/tasty-cli/src");
     let mut files = Vec::new();
     collect_rs(&root, &mut files);
     assert!(

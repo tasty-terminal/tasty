@@ -50,59 +50,62 @@ fn spawn_transfer(
 #[test]
 fn keep_both_is_the_default_and_never_overwrites() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "incoming").expect("write");
-    std::fs::write(dst.join("a.txt"), "existing").expect("write");
+    std::fs::write(src.join_local("a.txt"), "incoming").expect("write");
+    std::fs::write(dst.join_local("a.txt"), "existing").expect("write");
 
     let report = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[src.join("a.txt")],
+        &[src.join_local("a.txt")],
         &dst,
         false,
     );
 
     assert_eq!(report.done, 1);
     assert!(report.failed.is_empty());
-    assert_eq!(read(&dst.join("a.txt")), "existing");
-    assert_eq!(read(&dst.join("a (copy).txt")), "incoming");
+    assert_eq!(read(&dst.join_local("a.txt")), "existing");
+    assert_eq!(read(&dst.join_local("a (copy).txt")), "incoming");
     assert_eq!(names(&dst), ["a (copy).txt", "a.txt"]);
-    let dst = dst.canonicalize().expect("canonical");
-    assert_eq!(report.undo, [UndoStep::created(dst.join("a (copy).txt"))]);
+    let dst = tasty_utils::path_resolve::canonical_native(&dst).expect("canonical");
+    assert_eq!(
+        report.undo,
+        [UndoStep::created(dst.join_local("a (copy).txt"))]
+    );
 }
 
 #[test]
 fn replace_overwrites_files_but_never_folders() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
-    std::fs::create_dir_all(src.join("assets")).expect("mkdir");
-    std::fs::create_dir_all(dst.join("assets")).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "incoming").expect("write");
-    std::fs::write(dst.join("a.txt"), "existing").expect("write");
-    std::fs::write(src.join("assets/new.txt"), "n").expect("write");
-    std::fs::write(dst.join("assets/old.txt"), "o").expect("write");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
+    std::fs::create_dir_all(src.join_local("assets")).expect("mkdir");
+    std::fs::create_dir_all(dst.join_local("assets")).expect("mkdir");
+    std::fs::write(src.join_local("a.txt"), "incoming").expect("write");
+    std::fs::write(dst.join_local("a.txt"), "existing").expect("write");
+    std::fs::write(src.join_local("assets/new.txt"), "n").expect("write");
+    std::fs::write(dst.join_local("assets/old.txt"), "o").expect("write");
 
     let report = run_transfer(
         &Shared::fixed(Choice::Replace),
-        &[src.join("a.txt"), src.join("assets")],
+        &[src.join_local("a.txt"), src.join_local("assets")],
         &dst,
         false,
     );
 
     assert_eq!(report.done, 2);
-    assert_eq!(read(&dst.join("a.txt")), "incoming");
+    assert_eq!(read(&dst.join_local("a.txt")), "incoming");
     // 폴더는 합치지도 바꾸지도 않고 Keep both 로 둔다.
-    assert_eq!(names(&dst.join("assets")), ["old.txt"]);
-    assert_eq!(names(&dst.join("assets (copy)")), ["new.txt"]);
-    let dst = dst.canonicalize().expect("canonical");
+    assert_eq!(names(&dst.join_local("assets")), ["old.txt"]);
+    assert_eq!(names(&dst.join_local("assets (copy)")), ["new.txt"]);
+    let dst = tasty_utils::path_resolve::canonical_native(&dst).expect("canonical");
     assert_eq!(
         report.undo,
         [
-            UndoStep::Replaced(dst.join("a.txt")),
-            UndoStep::created(dst.join("assets (copy)")),
+            UndoStep::Replaced(dst.join_local("a.txt")),
+            UndoStep::created(dst.join_local("assets (copy)")),
         ]
     );
 }
@@ -110,18 +113,22 @@ fn replace_overwrites_files_but_never_folders() {
 #[test]
 fn apply_all_answers_the_remaining_conflicts_once() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
     for name in ["a.txt", "b.txt", "c.txt"] {
-        std::fs::write(src.join(name), "incoming").expect("write");
-        std::fs::write(dst.join(name), "existing").expect("write");
+        std::fs::write(src.join_local(name), "incoming").expect("write");
+        std::fs::write(dst.join_local(name), "existing").expect("write");
     }
     let shared = Arc::new(Shared::interactive(|| {}));
     let worker = spawn_transfer(
         &shared,
-        vec![src.join("a.txt"), src.join("b.txt"), src.join("c.txt")],
+        vec![
+            src.join_local("a.txt"),
+            src.join_local("b.txt"),
+            src.join_local("c.txt"),
+        ],
         &dst,
         false,
     );
@@ -139,7 +146,7 @@ fn apply_all_answers_the_remaining_conflicts_once() {
     assert_eq!(report.skipped.len(), 3);
     assert_eq!(report.done, 0);
     for name in ["a.txt", "b.txt", "c.txt"] {
-        assert_eq!(read(&dst.join(name)), "existing");
+        assert_eq!(read(&dst.join_local(name)), "existing");
     }
     assert_eq!(names(&dst), ["a.txt", "b.txt", "c.txt"]);
     assert_eq!(report.retryable().len(), 3);
@@ -148,16 +155,16 @@ fn apply_all_answers_the_remaining_conflicts_once() {
 #[test]
 fn replace_for_all_still_asks_again_on_a_folder_conflict() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
-    std::fs::create_dir_all(src.join("assets")).expect("mkdir");
-    std::fs::create_dir_all(dst.join("assets")).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "incoming").expect("write");
-    std::fs::write(dst.join("a.txt"), "existing").expect("write");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
+    std::fs::create_dir_all(src.join_local("assets")).expect("mkdir");
+    std::fs::create_dir_all(dst.join_local("assets")).expect("mkdir");
+    std::fs::write(src.join_local("a.txt"), "incoming").expect("write");
+    std::fs::write(dst.join_local("a.txt"), "existing").expect("write");
     let shared = Arc::new(Shared::interactive(|| {}));
     let worker = spawn_transfer(
         &shared,
-        vec![src.join("a.txt"), src.join("assets")],
+        vec![src.join_local("a.txt"), src.join_local("assets")],
         &dst,
         false,
     );
@@ -184,22 +191,22 @@ fn replace_for_all_still_asks_again_on_a_folder_conflict() {
     });
     let report = worker.join().expect("worker");
 
-    assert_eq!(read(&dst.join("a.txt")), "incoming");
-    assert_eq!(report.skipped, [src.join("assets")]);
+    assert_eq!(read(&dst.join_local("a.txt")), "incoming");
+    assert_eq!(report.skipped, [src.join_local("assets")]);
     assert_eq!(names(&dst), ["a.txt", "assets"]);
 }
 
 #[test]
 fn cancel_while_waiting_for_an_answer_changes_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "incoming").expect("write");
-    std::fs::write(dst.join("a.txt"), "existing").expect("write");
+    std::fs::write(src.join_local("a.txt"), "incoming").expect("write");
+    std::fs::write(dst.join_local("a.txt"), "existing").expect("write");
     let shared = Arc::new(Shared::interactive(|| {}));
-    let worker = spawn_transfer(&shared, vec![src.join("a.txt")], &dst, true);
+    let worker = spawn_transfer(&shared, vec![src.join_local("a.txt")], &dst, true);
 
     wait_ask(&shared);
     shared.cancel();
@@ -207,8 +214,8 @@ fn cancel_while_waiting_for_an_answer_changes_nothing() {
 
     assert!(report.cancelled);
     assert_eq!(report.done, 0);
-    assert_eq!(read(&dst.join("a.txt")), "existing");
-    assert_eq!(read(&src.join("a.txt")), "incoming");
+    assert_eq!(read(&dst.join_local("a.txt")), "existing");
+    assert_eq!(read(&src.join_local("a.txt")), "incoming");
     assert_eq!(names(&dst), ["a.txt"]);
 }
 
@@ -216,16 +223,20 @@ fn cancel_while_waiting_for_an_answer_changes_nothing() {
 #[test]
 fn cancel_records_the_item_it_stopped_and_the_rest_as_not_done() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
     for name in ["a.txt", "b.txt", "c.txt"] {
-        std::fs::write(src.join(name), name).expect("write");
+        std::fs::write(src.join_local(name), name).expect("write");
     }
-    std::fs::write(dst.join("b.txt"), "existing").expect("write");
+    std::fs::write(dst.join_local("b.txt"), "existing").expect("write");
     let shared = Arc::new(Shared::interactive(|| {}));
-    let sources = vec![src.join("a.txt"), src.join("b.txt"), src.join("c.txt")];
+    let sources = vec![
+        src.join_local("a.txt"),
+        src.join_local("b.txt"),
+        src.join_local("c.txt"),
+    ];
     let worker = spawn_transfer(&shared, sources, &dst, false);
 
     wait_ask(&shared);
@@ -234,17 +245,23 @@ fn cancel_records_the_item_it_stopped_and_the_rest_as_not_done() {
 
     assert!(report.cancelled);
     assert_eq!(report.done, 1);
-    assert_eq!(report.unprocessed, [src.join("b.txt"), src.join("c.txt")]);
-    assert_eq!(report.retryable(), [src.join("b.txt"), src.join("c.txt")]);
+    assert_eq!(
+        report.unprocessed,
+        [src.join_local("b.txt"), src.join_local("c.txt")]
+    );
+    assert_eq!(
+        report.retryable(),
+        [src.join_local("b.txt"), src.join_local("c.txt")]
+    );
     assert_eq!(names(&dst), ["a.txt", "b.txt"]);
-    assert_eq!(read(&dst.join("b.txt")), "existing");
+    assert_eq!(read(&dst.join_local("b.txt")), "existing");
 }
 
 #[test]
 fn cancel_during_a_copy_leaves_no_partial_entry() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("big.bin");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("big.bin");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&dst).expect("mkdir");
     std::fs::write(&src, vec![7u8; COPY_CHUNK * 4]).expect("write");
     // 첫 진행 알림에서 취소한다. 알림은 시작 뒤 WAKE_INTERVAL 이 지나야 나가므로 그만큼 기다린 뒤 시작한다.
@@ -256,7 +273,7 @@ fn cancel_during_a_copy_leaves_no_partial_entry() {
         }
     }));
     assert!(me.set(Arc::downgrade(&shared)).is_ok());
-    std::thread::sleep(WAKE_INTERVAL + Duration::from_millis(50));
+    tasty_utils::time::sleep(WAKE_INTERVAL + Duration::from_millis(50));
 
     let report = run_transfer(&shared, std::slice::from_ref(&src), &dst, false);
 
@@ -277,10 +294,10 @@ fn cancel_during_a_copy_leaves_no_partial_entry() {
 #[test]
 fn moving_into_the_same_folder_changes_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+    std::fs::write(dir.path().join_local("a.txt"), "a").expect("write");
     let report = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[dir.path().join("a.txt")],
+        &[dir.path().join_local("a.txt")],
         dir.path(),
         true,
     );
@@ -292,30 +309,30 @@ fn moving_into_the_same_folder_changes_nothing() {
 #[test]
 fn a_folder_cannot_go_inside_itself() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let folder = dir.path().join("f");
-    std::fs::create_dir_all(folder.join("sub")).expect("mkdir");
+    let folder = dir.path().join_local("f");
+    std::fs::create_dir_all(folder.join_local("sub")).expect("mkdir");
     for cut in [false, true] {
         let report = run_transfer(
             &Shared::fixed(Choice::KeepBoth),
             std::slice::from_ref(&folder),
-            &folder.join("sub"),
+            &folder.join_local("sub"),
             cut,
         );
         assert_eq!(report.failed.len(), 1);
         assert_eq!(report.failed[0].reason, Reason::IntoItself);
-        assert_eq!(names(&folder.join("sub")), Vec::<String>::new());
+        assert_eq!(names(&folder.join_local("sub")), Vec::<String>::new());
     }
 }
 
 #[test]
 fn undo_puts_a_moved_entry_back() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let dst = dir.path().join("dst");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(dir.path().join("a.txt"), "a").expect("write");
+    std::fs::write(dir.path().join_local("a.txt"), "a").expect("write");
     let moved = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[dir.path().join("a.txt")],
+        &[dir.path().join_local("a.txt")],
         &dst,
         true,
     );
@@ -325,38 +342,38 @@ fn undo_puts_a_moved_entry_back() {
 
     assert_eq!(undone.done, 1);
     assert!(undone.failed.is_empty());
-    assert_eq!(read(&dir.path().join("a.txt")), "a");
+    assert_eq!(read(&dir.path().join_local("a.txt")), "a");
     assert!(names(&dst).is_empty());
 }
 
 #[test]
 fn undo_leaves_a_newer_entry_in_place() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let dst = dir.path().join("dst");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(dir.path().join("a.txt"), "old").expect("write");
+    std::fs::write(dir.path().join_local("a.txt"), "old").expect("write");
     let moved = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[dir.path().join("a.txt")],
+        &[dir.path().join_local("a.txt")],
         &dst,
         true,
     );
-    std::fs::write(dir.path().join("a.txt"), "newer").expect("write");
+    std::fs::write(dir.path().join_local("a.txt"), "newer").expect("write");
 
     let undone = run_undo(&Shared::fixed(Choice::KeepBoth), &moved.undo);
 
     assert_eq!(undone.done, 0);
     assert_eq!(undone.failed[0].reason, Reason::NewerThere);
-    assert_eq!(read(&dir.path().join("a.txt")), "newer");
-    assert_eq!(read(&dst.join("a.txt")), "old");
+    assert_eq!(read(&dir.path().join_local("a.txt")), "newer");
+    assert_eq!(read(&dst.join_local("a.txt")), "old");
 }
 
 #[test]
 fn undo_reports_what_it_cannot_restore() {
     let dir = tempfile::tempdir().expect("tempdir");
     let steps = [
-        UndoStep::Replaced(dir.path().join("r.txt")),
-        UndoStep::Created(dir.path().join("gone.txt"), None),
+        UndoStep::Replaced(dir.path().join_local("r.txt")),
+        UndoStep::Created(dir.path().join_local("gone.txt"), None),
     ];
     let undone = run_undo(&Shared::fixed(Choice::KeepBoth), &steps);
     // 뒤에서부터 되돌린다.
@@ -364,11 +381,11 @@ fn undo_reports_what_it_cannot_restore() {
         undone.failed,
         [
             Failure {
-                path: dir.path().join("gone.txt"),
+                path: dir.path().join_local("gone.txt"),
                 reason: Reason::Gone,
             },
             Failure {
-                path: dir.path().join("r.txt"),
+                path: dir.path().join_local("r.txt"),
                 reason: Reason::Replaced,
             },
         ]
@@ -398,22 +415,22 @@ fn retry_skips_entries_whose_copy_already_exists() {
 #[test]
 fn copy_reports_bytes_and_keeps_links_as_links() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("tree");
-    let dst = dir.path().join("dst");
-    std::fs::create_dir_all(src.join("inner")).expect("mkdir");
+    let src = dir.path().join_local("tree");
+    let dst = dir.path().join_local("dst");
+    std::fs::create_dir_all(src.join_local("inner")).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("inner/x.txt"), "12345").expect("write");
+    std::fs::write(src.join_local("inner/x.txt"), "12345").expect("write");
     #[cfg(unix)]
-    std::os::unix::fs::symlink("inner/x.txt", src.join("link")).expect("symlink");
+    std::os::unix::fs::symlink("inner/x.txt", src.join_local("link")).expect("symlink");
     let shared = Shared::fixed(Choice::KeepBoth);
 
     let report = run_transfer(&shared, std::slice::from_ref(&src), &dst, false);
 
     assert_eq!(report.done, 1);
-    assert_eq!(read(&dst.join("tree/inner/x.txt")), "12345");
+    assert_eq!(read(&dst.join_local("tree/inner/x.txt")), "12345");
     #[cfg(unix)]
     assert!(
-        dst.join("tree/link")
+        dst.join_local("tree/link")
             .symlink_metadata()
             .expect("link")
             .file_type()
@@ -452,41 +469,41 @@ pub(super) fn with_item<R>(
 #[test]
 fn publishing_never_overwrites_a_name_that_appears_late() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "incoming").expect("write");
-    std::fs::write(src.join("b.txt"), "moving").expect("write");
+    std::fs::write(src.join_local("a.txt"), "incoming").expect("write");
+    std::fs::write(src.join_local("b.txt"), "moving").expect("write");
     // 다른 프로그램이 확인 뒤에 만든 항목.
-    std::fs::write(dst.join("a.txt"), "late").expect("write");
-    std::fs::write(dst.join("b.txt"), "late").expect("write");
+    std::fs::write(dst.join_local("a.txt"), "late").expect("write");
+    std::fs::write(dst.join_local("b.txt"), "late").expect("write");
     let shared = Shared::fixed(Choice::KeepBoth);
 
-    let a = src.join("a.txt");
+    let a = src.join_local("a.txt");
     let meta = a.symlink_metadata().expect("meta");
     let copied = with_item(&shared, &dst, false, |item| {
-        item.copy(&a, &meta, dst.join("a.txt"), Publish::NoReplace)
+        item.copy(&a, &meta, dst.join_local("a.txt"), Publish::NoReplace)
     });
     assert!(matches!(
         copied,
-        Ok(Outcome::Done(UndoStep::Created(ref p, _))) if *p == dst.join("a (copy).txt")
+        Ok(Outcome::Done(UndoStep::Created(ref p, _))) if *p == dst.join_local("a (copy).txt")
     ));
 
-    let mut target = dst.join("b.txt");
+    let mut target = dst.join_local("b.txt");
     let moved = with_item(&shared, &dst, true, |item| {
-        item.rename(&src.join("b.txt"), &mut target, Publish::NoReplace)
+        item.rename(&src.join_local("b.txt"), &mut target, Publish::NoReplace)
     });
     assert!(matches!(
         moved,
         Ok(Some(Outcome::Done(UndoStep::Moved { .. })))
     ));
-    assert_eq!(target, dst.join("b (copy).txt"));
+    assert_eq!(target, dst.join_local("b (copy).txt"));
 
-    assert_eq!(read(&dst.join("a.txt")), "late");
-    assert_eq!(read(&dst.join("b.txt")), "late");
-    assert_eq!(read(&dst.join("a (copy).txt")), "incoming");
-    assert_eq!(read(&dst.join("b (copy).txt")), "moving");
+    assert_eq!(read(&dst.join_local("a.txt")), "late");
+    assert_eq!(read(&dst.join_local("b.txt")), "late");
+    assert_eq!(read(&dst.join_local("a (copy).txt")), "incoming");
+    assert_eq!(read(&dst.join_local("b (copy).txt")), "moving");
 }
 
 /// 다른 디스크 이동에서 원본을 일부만 지웠으면 사본은 하나뿐인 온전한 자료다.
@@ -501,29 +518,37 @@ fn a_partly_removed_source_keeps_the_copy_out_of_undo() {
         return;
     }
     let dir = tempfile::tempdir().expect("tempdir");
-    let payload = dir.path().join("src").join("payload");
-    let dst = dir.path().join("dst");
-    std::fs::create_dir_all(payload.join("ro")).expect("mkdir");
+    let payload = dir.path().join_local("src").join_local("payload");
+    let dst = dir.path().join_local("dst");
+    std::fs::create_dir_all(payload.join_local("ro")).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
     for name in ["a1.txt", "a2.txt", "a3.txt"] {
-        std::fs::write(payload.join(name), name).expect("write");
+        std::fs::write(payload.join_local(name), name).expect("write");
     }
-    std::fs::write(payload.join("ro").join("b.txt"), "b").expect("write");
+    std::fs::write(payload.join_local("ro").join_local("b.txt"), "b").expect("write");
     // 사본 dst/payload/ro도 복사로 0o555가 되므로 복사 전에 함께 등록한다.
     let _restore = tasty_test_support::DirModeRestore::of([
-        payload.join("ro"),
-        dst.join("payload").join("ro"),
+        payload.join_local("ro"),
+        dst.join_local("payload").join_local("ro"),
     ]);
     let lock = |mode| {
-        std::fs::set_permissions(payload.join("ro"), std::fs::Permissions::from_mode(mode))
-            .expect("chmod")
+        std::fs::set_permissions(
+            payload.join_local("ro"),
+            std::fs::Permissions::from_mode(mode),
+        )
+        .expect("chmod")
     };
     lock(0o555);
 
     let shared = Shared::fixed(Choice::KeepBoth);
     let meta = payload.symlink_metadata().expect("meta");
     let result = with_item(&shared, &dst, true, |item| {
-        item.copy(&payload, &meta, dst.join("payload"), Publish::NoReplace)
+        item.copy(
+            &payload,
+            &meta,
+            dst.join_local("payload"),
+            Publish::NoReplace,
+        )
     });
     let mut report = Report::new(OpKind::Move, Some(dst.clone()), 1);
     let flow = record(&mut report, &shared, &payload, result);
@@ -545,35 +570,40 @@ fn a_partly_removed_source_keeps_the_copy_out_of_undo() {
     assert!(report.retryable().is_empty());
     // 사본은 온전하다. 원본은 지우지 못한 ro 를 포함해 남는다(그 밖에 얼마나 지워졌는지는 읽는 순서에 달렸다).
     assert_eq!(
-        names(&dst.join("payload")),
+        names(&dst.join_local("payload")),
         ["a1.txt", "a2.txt", "a3.txt", "ro"]
     );
-    assert_eq!(names(&dst.join("payload").join("ro")), ["b.txt"]);
-    assert_eq!(names(&payload.join("ro")), ["b.txt"]);
+    assert_eq!(
+        names(&dst.join_local("payload").join_local("ro")),
+        ["b.txt"]
+    );
+    assert_eq!(names(&payload.join_local("ro")), ["b.txt"]);
     assert!(run_undo(&shared, &report.undo).failed.is_empty());
-    assert_eq!(names(&dst.join("payload")).len(), 4);
+    assert_eq!(names(&dst.join_local("payload")).len(), 4);
 }
 
 /// 작업 뒤 수정 시각이 바뀐 사본은 사용자가 고친 것으로 보고 되돌리기에서 남긴다.
 #[test]
 fn undo_keeps_a_copy_changed_after_the_job() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "copied").expect("write");
+    std::fs::write(src.join_local("a.txt"), "copied").expect("write");
     let report = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[src.join("a.txt")],
+        &[src.join_local("a.txt")],
         &dst,
         false,
     );
-    let copy = dst.canonicalize().expect("canonical").join("a.txt");
+    let copy = tasty_utils::path_resolve::canonical_native(&dst)
+        .expect("canonical")
+        .join_local("a.txt");
     assert!(matches!(report.undo.as_slice(), [UndoStep::Created(p, Some(_))] if *p == copy));
 
     std::fs::write(&copy, "edited").expect("edit the copy");
-    let later = SystemTime::now() + Duration::from_secs(60);
+    let later = tasty_utils::time::now_system() + Duration::from_secs(60);
     std::fs::File::options()
         .write(true)
         .open(&copy)
@@ -594,14 +624,14 @@ fn undo_keeps_a_copy_changed_after_the_job() {
 #[test]
 fn transfer_counts_nested_files_without_changing_top_level_results() {
     let root = tempfile::tempdir().unwrap();
-    let src = root.path().join("source");
-    let nested = src.join("nested");
-    let dest = root.path().join("dest");
+    let src = root.path().join_local("source");
+    let nested = src.join_local("nested");
+    let dest = root.path().join_local("dest");
     std::fs::create_dir_all(&nested).unwrap();
     std::fs::create_dir(&dest).unwrap();
-    std::fs::write(src.join("one.txt"), "abc").unwrap();
-    std::fs::write(nested.join("two.txt"), "de").unwrap();
-    std::fs::write(nested.join("empty.txt"), "").unwrap();
+    std::fs::write(src.join_local("one.txt"), "abc").unwrap();
+    std::fs::write(nested.join_local("two.txt"), "de").unwrap();
+    std::fs::write(nested.join_local("empty.txt"), "").unwrap();
     let shared = Shared::fixed(Choice::KeepBoth);
     let report = run_transfer(&shared, std::slice::from_ref(&src), &dest, false);
     assert_eq!(report.done, 1);
@@ -622,11 +652,11 @@ fn transfer_counts_nested_files_without_changing_top_level_results() {
         "one.txt" | "two.txt" | "empty.txt"
     ));
     assert_eq!(
-        std::fs::read(dest.join("source/nested/two.txt")).unwrap(),
+        std::fs::read(dest.join_local("source/nested/two.txt")).unwrap(),
         b"de"
     );
 
-    let moved = root.path().join("moved");
+    let moved = root.path().join_local("moved");
     std::fs::create_dir(&moved).unwrap();
     let shared = Shared::fixed(Choice::KeepBoth);
     let report = run_transfer(&shared, std::slice::from_ref(&src), &moved, true);
@@ -640,13 +670,13 @@ fn transfer_counts_nested_files_without_changing_top_level_results() {
 fn zero_byte_files_and_links_have_file_progress_without_following_targets() {
     use std::os::unix::fs::symlink;
     let root = tempfile::tempdir().unwrap();
-    let src = root.path().join("source");
-    let dest = root.path().join("dest");
+    let src = root.path().join_local("source");
+    let dest = root.path().join_local("dest");
     std::fs::create_dir(&src).unwrap();
     std::fs::create_dir(&dest).unwrap();
-    std::fs::write(src.join("empty"), "").unwrap();
-    symlink(".", src.join("cycle")).unwrap();
-    symlink("absent", src.join("broken")).unwrap();
+    std::fs::write(src.join_local("empty"), "").unwrap();
+    symlink(".", src.join_local("cycle")).unwrap();
+    symlink("absent", src.join_local("broken")).unwrap();
     let shared = Shared::fixed(Choice::KeepBoth);
     let report = run_transfer(&shared, &[src], &dest, false);
     assert_eq!(report.done, 1);
@@ -661,7 +691,7 @@ fn zero_byte_files_and_links_have_file_progress_without_following_targets() {
         })
     );
     assert_eq!(
-        std::fs::read_link(dest.join("source/cycle")).unwrap(),
+        std::fs::read_link(dest.join_local("source/cycle")).unwrap(),
         PathBuf::from(".")
     );
 }
@@ -670,11 +700,11 @@ fn zero_byte_files_and_links_have_file_progress_without_following_targets() {
 fn the_counting_phase_is_published_before_any_transfer_and_can_be_cancelled() {
     use std::sync::Arc;
     let root = tempfile::tempdir().unwrap();
-    let src = root.path().join("source");
-    let dest = root.path().join("dest");
+    let src = root.path().join_local("source");
+    let dest = root.path().join_local("dest");
     std::fs::create_dir(&src).unwrap();
     std::fs::create_dir(&dest).unwrap();
-    std::fs::write(src.join("file"), "unchanged").unwrap();
+    std::fs::write(src.join_local("file"), "unchanged").unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let shared: Arc<Shared> = Arc::new_cyclic(|weak: &std::sync::Weak<Shared>| {
         let weak = weak.clone();
@@ -696,18 +726,18 @@ fn the_counting_phase_is_published_before_any_transfer_and_can_be_cancelled() {
     assert_eq!(report.unprocessed, std::slice::from_ref(&src));
     assert_eq!(seen.lock().unwrap().len(), 1);
     assert_eq!(std::fs::read_dir(dest).unwrap().count(), 0);
-    assert_eq!(std::fs::read(src.join("file")).unwrap(), b"unchanged");
+    assert_eq!(std::fs::read(src.join_local("file")).unwrap(), b"unchanged");
 }
 
 #[test]
 fn skipping_a_nested_source_finishes_its_file_progress_but_keeps_the_skip_result() {
     let root = tempfile::tempdir().unwrap();
-    let src = root.path().join("source");
-    let dest = root.path().join("dest");
+    let src = root.path().join_local("source");
+    let dest = root.path().join_local("dest");
     std::fs::create_dir(&src).unwrap();
-    std::fs::create_dir_all(dest.join("source")).unwrap();
-    std::fs::write(src.join("first"), "a").unwrap();
-    std::fs::write(src.join("second"), "b").unwrap();
+    std::fs::create_dir_all(dest.join_local("source")).unwrap();
+    std::fs::write(src.join_local("first"), "a").unwrap();
+    std::fs::write(src.join_local("second"), "b").unwrap();
     let shared = Shared::fixed(Choice::Skip);
     let report = run_transfer(&shared, std::slice::from_ref(&src), &dest, false);
     assert_eq!(report.done, 0);
@@ -728,30 +758,30 @@ fn skipping_a_nested_source_finishes_its_file_progress_but_keeps_the_skip_result
 #[test]
 fn a_folder_and_its_own_entries_are_transferred_once() {
     let root = tempfile::tempdir().unwrap();
-    let src = root.path().join("source");
-    std::fs::create_dir_all(src.join("inner")).unwrap();
-    std::fs::write(src.join("top.txt"), "t").unwrap();
-    std::fs::write(src.join("inner/deep.txt"), "d").unwrap();
+    let src = root.path().join_local("source");
+    std::fs::create_dir_all(src.join_local("inner")).unwrap();
+    std::fs::write(src.join_local("top.txt"), "t").unwrap();
+    std::fs::write(src.join_local("inner/deep.txt"), "d").unwrap();
     let selected = vec![
-        src.join("inner/deep.txt"),
+        src.join_local("inner/deep.txt"),
         src.clone(),
-        src.join("top.txt"),
+        src.join_local("top.txt"),
         src.clone(),
     ];
 
-    let copied = root.path().join("copied");
+    let copied = root.path().join_local("copied");
     std::fs::create_dir(&copied).unwrap();
     let shared = Shared::fixed(Choice::KeepBoth);
     let report = run_transfer(&shared, &selected, &copied, false);
     assert_eq!((report.done, report.total), (1, 1));
     assert!(report.failed.is_empty() && report.skipped.is_empty());
     assert_eq!(names(&copied), ["source"]);
-    assert_eq!(read(&copied.join("source/inner/deep.txt")), "d");
+    assert_eq!(read(&copied.join_local("source/inner/deep.txt")), "d");
     let snap = shared.snapshot();
     assert_eq!((snap.items_done, snap.items_total), (1, 1));
     assert_eq!(snap.files.map(|f| (f.done, f.total)), Some((2, 2)));
 
-    let moved = root.path().join("moved");
+    let moved = root.path().join_local("moved");
     std::fs::create_dir(&moved).unwrap();
     let report = run_transfer(&Shared::fixed(Choice::KeepBoth), &selected, &moved, true);
     assert_eq!((report.done, report.total), (1, 1));
@@ -766,22 +796,27 @@ fn a_folder_and_its_own_entries_are_transferred_once() {
 #[test]
 fn an_entry_reached_through_a_selected_link_is_still_transferred() {
     let root = tempfile::tempdir().unwrap();
-    let target = root.path().join("target");
+    let target = root.path().join_local("target");
     std::fs::create_dir(&target).unwrap();
-    std::fs::write(target.join("inside.txt"), "i").unwrap();
-    let link = root.path().join("link");
+    std::fs::write(target.join_local("inside.txt"), "i").unwrap();
+    let link = root.path().join_local("link");
     std::os::unix::fs::symlink(&target, &link).unwrap();
-    let dest = root.path().join("dest");
+    let dest = root.path().join_local("dest");
     std::fs::create_dir(&dest).unwrap();
     let report = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[link.clone(), link.join("inside.txt")],
+        &[link.clone(), link.join_local("inside.txt")],
         &dest,
         false,
     );
     assert_eq!((report.done, report.total), (2, 2));
     assert_eq!(names(&dest), ["inside.txt", "link"]);
-    assert!(dest.join("link").symlink_metadata().unwrap().is_symlink());
+    assert!(
+        dest.join_local("link")
+            .symlink_metadata()
+            .unwrap()
+            .is_symlink()
+    );
 }
 
 /// 복사 도중 worker 를 세워 두는 주입 지점. 첫 바이트를 쓴 뒤 처음 깨우는 자리에서 `reached` 를 보내고
@@ -808,7 +843,7 @@ pub(crate) fn paused_mid_copy() -> MidCopy {
             let counted = snap.files.as_ref().is_some_and(|f| !f.counting);
             if counted && snap.bytes_done == 0 && !slept.swap(true, Ordering::AcqRel) {
                 // 다음 진행 깨움이 간격 제한을 넘도록 집계가 끝난 깨움에서 한 번 쉰다.
-                std::thread::sleep(WAKE_INTERVAL + Duration::from_millis(50));
+                tasty_utils::time::sleep(WAKE_INTERVAL + Duration::from_millis(50));
             } else if snap.bytes_done > 0
                 && let Some(tx) = reached_tx.lock().unwrap().take()
             {
@@ -826,9 +861,9 @@ pub(crate) fn paused_mid_copy() -> MidCopy {
 
 /// 여러 버퍼에 걸쳐 복사되는 파일 하나를 담은 폴더.
 pub(crate) fn folder_with_a_large_file(root: &Path) -> PathBuf {
-    let src = root.join("source");
+    let src = root.join_local("source");
     std::fs::create_dir(&src).unwrap();
-    std::fs::write(src.join("large.bin"), vec![7u8; COPY_CHUNK * 3]).unwrap();
+    std::fs::write(src.join_local("large.bin"), vec![7u8; COPY_CHUNK * 3]).unwrap();
     src
 }
 
@@ -839,9 +874,9 @@ fn a_staging_folder_that_cannot_be_removed_is_reported() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     let src = folder_with_a_large_file(root.path());
-    let dest = root.path().join("dest");
+    let dest = root.path().join_local("dest");
     std::fs::create_dir(&dest).unwrap();
-    let dest = dest.canonicalize().unwrap();
+    let dest = tasty_utils::path_resolve::canonical_native(&dest).unwrap();
     let pause = paused_mid_copy();
     let worker = spawn_transfer(&pause.shared, vec![src.clone()], &dest, false);
     pause.reached.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -855,7 +890,7 @@ fn a_staging_folder_that_cannot_be_removed_is_reported() {
                 .starts_with(".tasty-copy-")
         })
         .expect("a staging folder while copying");
-    let entry = staging.join("entry");
+    let entry = staging.join_local("entry");
     let _restore = tasty_test_support::DirModeRestore::of([&entry]);
     // 안의 파일을 지울 수 없게 해 정리를 실패시킨다.
     std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o555)).unwrap();
@@ -882,7 +917,7 @@ fn a_staging_folder_that_cannot_be_removed_is_reported() {
 fn a_cancelled_copy_removes_its_staging_folder_and_reports_nothing_left() {
     let root = tempfile::tempdir().unwrap();
     let src = folder_with_a_large_file(root.path());
-    let dest = root.path().join("dest");
+    let dest = root.path().join_local("dest");
     std::fs::create_dir(&dest).unwrap();
     let pause = paused_mid_copy();
     let worker = spawn_transfer(&pause.shared, vec![src], &dest, false);
@@ -909,10 +944,10 @@ const TRASH_PROBE_DONE: &str = "isolated-trash-probe-done";
 pub(crate) fn run_with_isolated_trash(probe: &str) {
     let exe = std::env::current_exe().expect("current_exe");
     let dir = tempfile::tempdir().expect("tempdir");
-    let marker = dir.path().join("probe-done");
+    let marker = dir.path().join_local("probe-done");
     let output = std::process::Command::new(exe)
         .args([probe, "--exact", "--test-threads=1", "--nocapture"])
-        .env("XDG_DATA_HOME", dir.path().join("data"))
+        .env("XDG_DATA_HOME", dir.path().join_local("data"))
         .env(TRASH_PROBE_ENV, &marker)
         .output()
         .expect("spawn probe");
@@ -939,7 +974,7 @@ pub(crate) fn in_isolated_trash(body: impl FnOnce(&Path)) {
     ) else {
         return;
     };
-    body(&Path::new(&data).join("Trash/files"));
+    body(&Path::new(&data).join_local("Trash/files"));
     std::fs::write(marker, TRASH_PROBE_DONE).expect("write the probe marker");
 }
 
@@ -971,15 +1006,15 @@ fn trashing_a_link_keeps_what_it_points_to() {
 fn trashing_a_link_keeps_what_it_points_to_probe() {
     in_isolated_trash(|trash| {
         let root = tempfile::tempdir().unwrap();
-        let real = root.path().join("real");
+        let real = root.path().join_local("real");
         std::fs::create_dir(&real).unwrap();
-        std::fs::write(real.join("keep.txt"), "k").unwrap();
-        let folder_link = root.path().join("folder-link");
-        let file_link = root.path().join("file-link");
-        let broken = root.path().join("broken");
+        std::fs::write(real.join_local("keep.txt"), "k").unwrap();
+        let folder_link = root.path().join_local("folder-link");
+        let file_link = root.path().join_local("file-link");
+        let broken = root.path().join_local("broken");
         std::os::unix::fs::symlink(&real, &folder_link).unwrap();
-        std::os::unix::fs::symlink(real.join("keep.txt"), &file_link).unwrap();
-        std::os::unix::fs::symlink(root.path().join("missing"), &broken).unwrap();
+        std::os::unix::fs::symlink(real.join_local("keep.txt"), &file_link).unwrap();
+        std::os::unix::fs::symlink(root.path().join_local("missing"), &broken).unwrap();
         let shared = Shared::fixed(Choice::KeepBoth);
         let report = run_trash(
             &shared,
@@ -987,13 +1022,16 @@ fn trashing_a_link_keeps_what_it_points_to_probe() {
         );
         assert_eq!((report.done, report.total), (3, 3), "{:?}", report.failed);
         assert_eq!(names(root.path()), ["real"]);
-        assert_eq!(read(&real.join("keep.txt")), "k");
+        assert_eq!(read(&real.join_local("keep.txt")), "k");
         assert_eq!(names(trash), ["broken", "file-link", "folder-link"]);
         for name in ["broken", "file-link", "folder-link"] {
-            let meta = trash.join(name).symlink_metadata().unwrap();
+            let meta = trash.join_local(name).symlink_metadata().unwrap();
             assert!(meta.file_type().is_symlink(), "{name} stays a link");
         }
-        assert_eq!(std::fs::read_link(trash.join("folder-link")).unwrap(), real);
+        assert_eq!(
+            std::fs::read_link(trash.join_local("folder-link")).unwrap(),
+            real
+        );
     });
 }
 
@@ -1013,21 +1051,21 @@ fn trashing_a_folder_with_its_own_entries_sends_the_folder_once() {
 fn trashing_a_folder_with_its_own_entries_sends_the_folder_once_probe() {
     in_isolated_trash(|trash| {
         let root = tempfile::tempdir().unwrap();
-        let folder = root.path().join("folder");
-        std::fs::create_dir_all(folder.join("inner")).unwrap();
-        std::fs::write(folder.join("inner/a.txt"), "a").unwrap();
+        let folder = root.path().join_local("folder");
+        std::fs::create_dir_all(folder.join_local("inner")).unwrap();
+        std::fs::write(folder.join_local("inner/a.txt"), "a").unwrap();
         let report = run_trash(
             &Shared::fixed(Choice::KeepBoth),
             &[
-                folder.join("inner/a.txt"),
+                folder.join_local("inner/a.txt"),
                 folder.clone(),
-                folder.join("inner"),
+                folder.join_local("inner"),
             ],
         );
         assert_eq!((report.done, report.total), (1, 1), "{:?}", report.failed);
         assert!(report.failed.is_empty());
         assert!(!folder.exists());
         assert_eq!(names(trash), ["folder"]);
-        assert_eq!(read(&trash.join("folder/inner/a.txt")), "a");
+        assert_eq!(read(&trash.join_local("folder/inner/a.txt")), "a");
     });
 }

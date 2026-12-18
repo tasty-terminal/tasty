@@ -1,5 +1,6 @@
 use super::*;
 use crate::{CommandKey, CommandLookup, CommandStatus, NewCommand};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn request(epoch: WriterEpoch) -> CommitRequest {
     let mut request = CommitRequest::new(epoch);
@@ -21,7 +22,8 @@ fn request(epoch: WriterEpoch) -> CommitRequest {
 fn every_private_read_sql_failure_prevents_commit_of_a_valid_prefix() {
     for reader in ["command", "lookup", "effect", "batch"] {
         let dir = tempfile::tempdir().unwrap();
-        let mut store = EventStore::open(&dir.path().join("journal.db"), "read-fault").unwrap();
+        let mut store =
+            EventStore::open(&dir.path().join_local("journal.db"), "read-fault").unwrap();
         let epoch = store.acquire_writer().unwrap();
         let before = store.commit_statistics();
         let request = request(epoch);
@@ -68,7 +70,7 @@ fn every_private_read_sql_failure_prevents_commit_of_a_valid_prefix() {
 #[test]
 fn missing_records_and_digest_mismatch_leave_the_valid_prefix_committable() {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = EventStore::open(&dir.path().join("journal.db"), "read-control").unwrap();
+    let mut store = EventStore::open(&dir.path().join_local("journal.db"), "read-control").unwrap();
     let epoch = store.acquire_writer().unwrap();
     let request = request(epoch);
     let mut group = store.begin_commit_group(epoch).unwrap();

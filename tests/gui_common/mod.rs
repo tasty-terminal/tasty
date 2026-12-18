@@ -14,6 +14,8 @@ mod spawn_diag;
 #[cfg(all(test, target_os = "linux"))]
 mod stderr_tests;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use spawn_diag::{STDERR_TAIL_LINES, StderrCapture};
 
 use std::io::{BufRead, BufReader, Write};
@@ -120,16 +122,35 @@ const GUI_SPAWN_PORT_TIMEOUT: Duration = Duration::from_secs(15);
 
 impl GuiTestInstance {
     pub fn spawn() -> Self {
+        Self::spawn_with_intent_log(false)
+    }
+
+    pub fn diag_tail(&self) -> String {
+        self.stderr.tail()
+    }
+    pub fn last_tab_request(&self) -> Option<String> {
+        self.stderr
+            .tail()
+            .lines()
+            .rev()
+            .find(|s| s.contains("NewTab {"))
+            .map(str::to_owned)
+    }
+
+    pub fn spawn_with_intent_log(watch: bool) -> Self {
         // 경로를 정한 즉시 시험 루트를 소유한다. 아래 spawn·포트 대기 중 panic해도 자식 회수(ChildReaper) 뒤 지운다.
         let root = spawn_diag::owned_root(&format!("tasty-gui-test-{}-", std::process::id()));
         // 서버가 포트 파일 옆에 만드는 레코드·잠금 파일도 루트 안에 남도록 전용 폴더에 둔다. 권한은 예전 경로
         // (임시 폴더 바로 아래)의 게시 여부를 따른다.
         // 이유: 만들지 않는 경로다. 예전 위치였다면 서버가 연결 레코드를 게시했을지 판정하는 데만 쓴다.
-        let legacy_port_file = std::env::temp_dir().join("tasty-gui-test.port");
+        let legacy_port_file = std::env::temp_dir().join_local("tasty-gui-test.port");
         let port_file = spawn_diag::private_port_dir(root.path(), &legacy_port_file)
-            .join("tasty-gui-test.port");
+            .join_local("tasty-gui-test.port");
         // 데이터 루트는 포트 파일 폴더와 다른 하위 폴더다(서버가 포트 파일 폴더가 데이터 루트면 notify를 지운다).
-        let isolated_home = root.path().join("home");
+        let isolated_home = root.path().join_local("home");
+        // 이 시험은 첫 실행 안내가 끝난 기본 설정 창에서 시작한다.
+        std::fs::create_dir_all(&isolated_home).unwrap();
+        std::fs::write(isolated_home.join_local("config.toml"), "").unwrap();
 
         // debug 기록 모드로 native 메뉴를 실제로 열지 않고 IPC에서 확인한다.
         let mut command = Command::new(env!("CARGO_BIN_EXE_tasty"));
@@ -147,6 +168,9 @@ impl GuiTestInstance {
             .env_remove("TASTY_SESSION_TOKEN")
             .stderr(std::process::Stdio::piped());
 
+        if watch {
+            command.env(spawn_diag::LOG_ENV, "warn,tasty::intent::watch=debug");
+        }
         // OS 열기가 기존 사용자 프로세스에 전달되지 않도록 기록 모드를 사용한다.
         spawn_diag::apply_os_open_record(&mut command, &isolated_home);
         // 번들 사용 여부와 준비는 spawn_diag의 공통 목록을 따른다.
@@ -201,8 +225,6 @@ impl GuiTestInstance {
         #[cfg(target_os = "windows")]
         let hwnd = Self::wait_for_window("Tasty", Duration::from_secs(15));
 
-        std::thread::sleep(Duration::from_millis(1500));
-
         let enigo = Enigo::new(&EnigoSettings::default()).expect("failed to create enigo instance");
 
         let instance = Self {
@@ -216,8 +238,31 @@ impl GuiTestInstance {
             root,
         };
 
-        instance.focus();
-        std::thread::sleep(Duration::from_millis(300));
+        instance.wait_for_ui("initial workspace", Duration::from_secs(15), |state| {
+            state.workspace_count > 0
+        });
+        let main_ready = |focused: bool| {
+            instance.call("debug.window.list", serde_json::json!({}))["windows"]
+                .as_array()
+                .is_some_and(|windows| {
+                    windows
+                        .iter()
+                        .any(|w| w["kind"] == "main" && (!focused || w["focused"] == true))
+                })
+        };
+        for focused in [false, true] {
+            if focused {
+                instance.focus();
+            }
+            assert!(
+                tasty_utils::test_wait::holds_by_every(
+                    Instant::now() + Duration::from_secs(15),
+                    Duration::from_millis(50),
+                    |_| main_ready(focused)
+                ),
+                "main window readiness (focused={focused})"
+            );
+        }
 
         instance
     }
@@ -243,7 +288,7 @@ impl GuiTestInstance {
         }
         #[cfg(target_os = "linux")]
         self.focus_x11();
-        std::thread::sleep(Duration::from_millis(100));
+        tasty_utils::time::sleep(Duration::from_millis(100));
     }
 
     /// WM 없는 Xvfb에서도 입력이 도달하도록 windowfocus로 직접 포커스를 준다.
@@ -264,7 +309,7 @@ impl GuiTestInstance {
                 "모달 창 {modal}에 포커스를 주지 못해 입력 대상을 확인할 수 없다.\nxdotool stderr: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             );
-            std::thread::sleep(Duration::from_millis(50));
+            tasty_utils::time::sleep(Duration::from_millis(50));
             return;
         }
         self.focus_main_window_x11();
@@ -327,7 +372,13 @@ impl GuiTestInstance {
             .unwrap_or_else(|e| self.fail(format_args!("failed to connect for '{method}': {e}")));
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
 
+        let record = tasty_ipc::connection_record::read_record(
+            &tasty_ipc::connection_record::record_path_for(&self.port_file),
+        )
+        .unwrap();
+        assert_eq!(record.port, self.port);
         let request = serde_json::json!({
+            "connection_token":record.token.expose_hex(),
             "jsonrpc": "2.0",
             "method": method,
             "params": params,
@@ -510,127 +561,127 @@ impl GuiTestInstance {
         self.focus_main_window_x11();
         #[cfg(not(target_os = "linux"))]
         self.focus();
-        std::thread::sleep(Duration::from_millis(150));
+        tasty_utils::time::sleep(Duration::from_millis(150));
         self.enigo.text(text).expect("text input failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     pub fn press_key(&mut self, key: Key) {
         self.focus();
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         self.enigo
             .key(key, Direction::Click)
             .expect("key press failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     pub fn press_ctrl(&mut self, key: Key) {
         self.focus();
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         self.enigo
             .key(Key::Control, Direction::Press)
             .expect("ctrl press failed");
-        std::thread::sleep(Duration::from_millis(30));
+        tasty_utils::time::sleep(Duration::from_millis(30));
         self.enigo
             .key(key, Direction::Click)
             .expect("key click failed");
-        std::thread::sleep(Duration::from_millis(30));
+        tasty_utils::time::sleep(Duration::from_millis(30));
         self.enigo
             .key(Key::Control, Direction::Release)
             .expect("ctrl release failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     pub fn press_ctrl_shift(&mut self, key: Key) {
         self.focus();
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         self.enigo
             .key(Key::Control, Direction::Press)
             .expect("ctrl press failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(Key::Shift, Direction::Press)
             .expect("shift press failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(key, Direction::Click)
             .expect("key click failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(Key::Shift, Direction::Release)
             .expect("shift release failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(Key::Control, Direction::Release)
             .expect("ctrl release failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     /// Alt+Shift 입력은 소문자 key를 받는다. 대문자 Unicode 키만으로 Shift 수정자 입력을 대신할 수 없다.
     pub fn press_alt_shift(&mut self, key: Key) {
         self.focus();
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         self.enigo
             .key(Key::Alt, Direction::Press)
             .expect("alt press failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(Key::Shift, Direction::Press)
             .expect("shift press failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(key, Direction::Click)
             .expect("key click failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(Key::Shift, Direction::Release)
             .expect("shift release failed");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         self.enigo
             .key(Key::Alt, Direction::Release)
             .expect("alt release failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     pub fn press_alt(&mut self, key: Key) {
         self.focus();
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         self.enigo
             .key(Key::Alt, Direction::Press)
             .expect("alt press failed");
-        std::thread::sleep(Duration::from_millis(30));
+        tasty_utils::time::sleep(Duration::from_millis(30));
         self.enigo
             .key(key, Direction::Click)
             .expect("key click failed");
-        std::thread::sleep(Duration::from_millis(30));
+        tasty_utils::time::sleep(Duration::from_millis(30));
         self.enigo
             .key(Key::Alt, Direction::Release)
             .expect("alt release failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     pub fn type_text(&mut self, text: &str) {
         self.focus();
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         self.enigo.text(text).expect("text input failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     #[allow(dead_code)]
     pub fn click_at(&mut self, x: i32, y: i32) {
         self.focus();
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
 
         let (screen_x, screen_y) = self.client_to_screen(x, y);
 
         self.enigo
             .move_mouse(screen_x, screen_y, Coordinate::Abs)
             .expect("mouse move failed");
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         self.enigo
             .button(enigo::Button::Left, Direction::Click)
             .expect("mouse click failed");
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
     }
 
     #[cfg(target_os = "windows")]

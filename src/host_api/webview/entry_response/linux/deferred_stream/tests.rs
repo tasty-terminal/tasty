@@ -16,7 +16,7 @@ fn drain_until(context: &glib::MainContext, mut done: impl FnMut() -> bool) {
             while context.pending() {
                 context.iteration(false);
             }
-            std::thread::sleep(Duration::from_millis(1));
+            tasty_utils::time::sleep(Duration::from_millis(1));
         }
         done()
     });

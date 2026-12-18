@@ -2,6 +2,7 @@
 //! 확정한다. 줄이지 않으면 같은 보고를 계속 다시 내며 task 가 Running 에 머문다.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::MemoryStore;
@@ -131,7 +132,7 @@ fn assert_failed_as_too_large(task: &Task) {
 #[test]
 fn a_collected_report_too_large_even_without_the_main_copy_settles_as_result_too_large() {
     let td = tempfile::tempdir().expect("tempdir");
-    let mut mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     let seq = AtomicU64::new(0);
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     submit(&mut store, 300 * KIB);
@@ -155,7 +156,7 @@ fn a_collected_report_too_large_even_without_the_main_copy_settles_as_result_too
 #[test]
 fn a_collected_report_drops_the_main_result_copy_and_still_succeeds() {
     let td = tempfile::tempdir().expect("tempdir");
-    let mut mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     let seq = AtomicU64::new(0);
     let mut store = TaskStore::new(&mut mem, "_host", &seq);
     submit(&mut store, 760 * KIB);

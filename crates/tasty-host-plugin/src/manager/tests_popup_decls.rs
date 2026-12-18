@@ -55,6 +55,20 @@ fn surface_decl() -> PopupDecl {
 }
 
 #[test]
+fn legacy_api_one_can_open_both_kinds_of_dynamic_ui() {
+    use tasty_plugin_protocol::{BannerDecl, BannerTarget};
+    let (mut mgr, _tap) = manager_with("", "1");
+    mgr.declare_popup(PLUGIN, "confirm", surface_decl())
+        .unwrap();
+    mgr.open_popup_instance(PLUGIN, "confirm", json!({"surface_id": 7}))
+        .unwrap();
+    let decl: BannerDecl =
+        serde_json::from_value(json!({"scope_kind":"pane","ttl_seconds":3})).unwrap();
+    mgr.declare_banner(PLUGIN, "notice", decl).unwrap();
+    assert!(mgr.send_banner_open(PLUGIN, "notice", BannerTarget::Pane(10), 1, 7));
+}
+
+#[test]
 fn a_plugin_without_manifest_popups_declares_and_opens_one() {
     let (mut mgr, _tap) = manager();
     assert!(mgr.popup_decl(PLUGIN, "confirm").is_none());
@@ -482,4 +496,32 @@ fn banner_click_requires_a_matching_press_and_cannot_be_reused() {
     assert!(input(2, true));
     assert!(input(2, false));
     assert!(!input(2, false));
+}
+
+#[test]
+fn stopped_owner_releases_both_kinds_of_ui_once() {
+    use tasty_plugin_protocol::{BannerDecl, BannerTarget};
+    let (mut mgr, _tap) = manager();
+    mgr.declare_popup(PLUGIN, "confirm", surface_decl())
+        .unwrap();
+    let popup = mgr
+        .open_popup_instance(PLUGIN, "confirm", json!({"surface_id": 7}))
+        .unwrap();
+    let decl: BannerDecl =
+        serde_json::from_value(json!({"scope_kind":"pane","ttl_seconds":3})).unwrap();
+    mgr.declare_banner(PLUGIN, "notice", decl).unwrap();
+    assert!(mgr.send_banner_open(PLUGIN, "notice", BannerTarget::Pane(10), 1, 7));
+    mgr.stop_owner("com.other");
+    assert!(mgr.popup_instance(popup).is_some());
+    mgr.stop_owner(PLUGIN);
+    mgr.stop_owner(PLUGIN);
+    assert!(mgr.popup_instance(popup).is_none());
+    assert!(
+        mgr.banner_decl(PLUGIN, "notice", BannerTarget::Pane(10))
+            .is_none()
+    );
+    assert!(mgr.popup_decl(PLUGIN, "confirm").is_none());
+    assert_eq!(mgr.take_retired_banners().len(), 1);
+    assert_eq!(mgr.take_stopped_owners()[PLUGIN], vec![popup]);
+    assert!(mgr.take_stopped_owners().is_empty());
 }

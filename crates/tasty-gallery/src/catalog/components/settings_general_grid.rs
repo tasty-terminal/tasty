@@ -35,6 +35,7 @@ thread_local! {
         restore: true,
         explorer_details: false,
         close: 0,
+        history: "10".to_owned(),
         wheel: "50".to_owned(),
         language: 0,
         time_format: 0,
@@ -46,6 +47,7 @@ struct State {
     restore: bool,
     explorer_details: bool,
     close: usize,
+    history: String,
     wheel: String,
     language: usize,
     time_format: usize,
@@ -108,6 +110,8 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                         .caption(wheel_caption()),
                     SettingsRow::new("Language:").caption(language_caption()),
                     SettingsRow::new(crate::i18n::t("settings.general.props_time_format_label")),
+                    SettingsRow::new(crate::i18n::t("settings.general.screenshot_history_label"))
+                        .caption(crate::i18n::t("settings.general.screenshot_history_desc")),
                     SettingsRow::new(crate::i18n::t(
                         "settings.general.webhook_allow_external_label",
                     ))
@@ -121,6 +125,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     wheel,
                     language,
                     time_format,
+                    history,
                     webhook,
                 ] = rows;
                 STATE.with(|s| {
@@ -189,6 +194,13 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                             );
                         });
                         time_caption(ui, theme, st.time_format);
+                    });
+                    history.show(ui, theme, col, |ui| {
+                        Input::new()
+                            .mono(true)
+                            .align(egui::Align::Max)
+                            .width(theme.field_width_xs.value())
+                            .show(ui, theme, &mut st.history);
                     });
                     webhook.show(ui, theme, col, |ui| {
                         switch(ui, theme, &mut st.external, None, true);

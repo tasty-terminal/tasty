@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -19,7 +20,7 @@ const DEFAULT_VERSION: &str = "1";
 
 /// 정의 저장 폴더. 데이터 홈을 정할 수 없으면 없다.
 pub fn library_dir() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|home| home.join("workflows"))
+    tasty_utils::path::tasty_home().map(|home| home.join_local("workflows"))
 }
 
 fn library() -> Result<PathBuf> {
@@ -104,25 +105,25 @@ pub fn save(
     let mut stored = fields.clone();
     stored.insert("name".into(), json!(name));
     stored.insert("version".into(), json!(version));
-    let dir = root.join(name);
+    let dir = root.join_local(name);
     std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{version}.json"));
+    let path = dir.join_local(format!("{version}.json"));
     let text = serde_json::to_string_pretty(&Value::Object(stored))?;
     // 옆에 쓰고 바꿔 넣어, 쓰다 끊겨도 읽는 쪽이 반쪽 파일을 보지 않는다.
-    let partial = dir.join(format!(".{version}.json.partial"));
+    let partial = dir.join_local(format!(".{version}.json.partial"));
     std::fs::write(&partial, text + "\n")?;
     std::fs::rename(&partial, &path)?;
     Ok(Stored {
         name: name.to_string(),
         version: version.to_string(),
-        saved: SystemTime::now(),
+        saved: tasty_utils::time::now_system(),
         path,
     })
 }
 
 /// 이름 하나의 저장된 버전. 오래 저장한 것부터다(마지막이 가장 최근).
 fn versions(root: &Path, name: &str) -> Vec<Stored> {
-    let mut out: Vec<Stored> = std::fs::read_dir(root.join(name))
+    let mut out: Vec<Stored> = std::fs::read_dir(root.join_local(name))
         .into_iter()
         .flatten()
         .flatten()
@@ -205,7 +206,7 @@ pub fn delete(root: &Path, reference: &str, all: bool) -> Result<Vec<Stored>> {
         std::fs::remove_file(&stored.path)?;
     }
     // 버전이 하나도 남지 않은 이름 폴더는 지운다. 다른 파일이 남아 있으면 그대로 둔다.
-    if std::fs::remove_dir(root.join(name)).is_err() {
+    if std::fs::remove_dir(root.join_local(name)).is_err() {
         tracing::debug!(name, "workflow definition folder kept");
     }
     Ok(targets)
@@ -273,8 +274,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let first = save(root, &definition("1"), None, None).unwrap();
-        assert_eq!(first.path, root.join("build-check").join("1.json"));
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        assert_eq!(
+            first.path,
+            root.join_local("build-check").join_local("1.json")
+        );
+        tasty_utils::time::sleep(std::time::Duration::from_millis(20));
         save(root, &definition("2"), None, None).unwrap();
         let listed: Vec<(String, String)> = list(root)
             .into_iter()
@@ -334,6 +338,6 @@ mod tests {
         assert_eq!(delete(root, "build-check@1", false).unwrap().len(), 1);
         assert_eq!(delete(root, "build-check", true).unwrap().len(), 1);
         assert!(list(root).is_empty());
-        assert!(!root.join("build-check").exists());
+        assert!(!root.join_local("build-check").exists());
     }
 }

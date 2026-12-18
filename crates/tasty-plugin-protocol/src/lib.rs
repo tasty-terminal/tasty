@@ -18,6 +18,7 @@ pub mod popup_spec;
 pub mod protocol;
 pub mod start;
 pub mod task_turn;
+pub mod window;
 
 pub use edit::{CAPABILITY_EDIT_OUTCOME, EditRequestWire, EditResultWire};
 pub use events::{EventEnvelope, EventMeta, EventOrigin, EventScope, LifecycleReason, MAX_HOP};

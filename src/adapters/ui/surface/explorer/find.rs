@@ -673,6 +673,9 @@ impl ExplorerView {
 
     /// 실제 보이는 결과에서 선택을 남긴다. 확장자 조건으로 빠진 폴더에도 명령이 닿지 않는다.
     fn retain_shown_selection(&mut self) {
+        if self.selected.parent && self.visible_parent().is_none() {
+            self.clear_selection();
+        }
         if self.selected.is_empty() && self.anchor.is_none() {
             return;
         }

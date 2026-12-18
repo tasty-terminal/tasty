@@ -3,6 +3,7 @@
 //! ab_glyph로 검증한 뒤 경로를 환경변수로 전달하며 실패해도 문자열 언어는 유지한다.
 
 use std::path::{Component, Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::i18n::{FontDecl, LoadOutcome};
 
@@ -36,7 +37,7 @@ fn resolve_file(pack_dir: &Path, rel: &str) -> FontResolution {
             detail: format!("[font] file must stay inside the pack directory: {rel}"),
         };
     }
-    let full = pack_dir.join(relp);
+    let full = pack_dir.join_local(relp);
     match validate(&full, 0) {
         Ok(()) => FontResolution::Resolved {
             path: full,
@@ -122,7 +123,7 @@ mod tests {
 
     fn pack(dir: &Path, font: FontDecl) -> LoadOutcome {
         LoadOutcome::Pack {
-            path: dir.join("pack.toml"),
+            path: dir.join_local("pack.toml"),
             font,
         }
     }
@@ -140,13 +141,17 @@ mod tests {
     #[test]
     fn valid_bundled_font_file_resolves() {
         let (_owned, dir) = tmp_pack("valid");
-        let fonts_dir = dir.join("fonts");
+        let fonts_dir = dir.join_local("fonts");
         std::fs::create_dir_all(&fonts_dir).unwrap();
-        std::fs::write(fonts_dir.join("x.ttf"), crate::font::D2CODING_REGULAR_TTF).unwrap();
+        std::fs::write(
+            fonts_dir.join_local("x.ttf"),
+            crate::font::D2CODING_REGULAR_TTF,
+        )
+        .unwrap();
         let out = pack(&dir, FontDecl::File("fonts/x.ttf".to_string()));
         match resolve(&out) {
             FontResolution::Resolved { path, face } => {
-                assert_eq!(path, dir.join("fonts/x.ttf"));
+                assert_eq!(path, dir.join_local("fonts/x.ttf"));
                 assert_eq!(face, 0);
             }
             other => panic!("expected Resolved, got {:?}", ResolutionDbg(&other)),
@@ -182,7 +187,7 @@ mod tests {
     #[test]
     fn garbage_bytes_fail_not_panics() {
         let (_owned, dir) = tmp_pack("garbage");
-        std::fs::write(dir.join("bad.ttf"), b"definitely not a font").unwrap();
+        std::fs::write(dir.join_local("bad.ttf"), b"definitely not a font").unwrap();
         assert!(matches!(
             resolve(&pack(&dir, FontDecl::File("bad.ttf".to_string()))),
             FontResolution::Failed { .. }

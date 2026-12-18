@@ -1,4 +1,5 @@
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn split(target: Value) -> JsonRpcRequest {
     serde_json::from_value(json!({
@@ -146,7 +147,11 @@ fn triggered_cap(agent: &str, action: tasty_telemetry::CapAction) -> tasty_telem
     }
 }
 
-fn gate(core: &mut AppServices, request: &JsonRpcRequest, caller: &CallerContext) -> Option<i32> {
+fn test_gate_response(
+    core: &mut AppServices,
+    request: &JsonRpcRequest,
+    caller: &CallerContext,
+) -> Option<i32> {
     let (mut state, mut session) = crate::state::tests::test_state();
     let mut engine = session.borrow_mut();
     check_request(core, &mut state, &mut engine, request, caller)
@@ -191,7 +196,7 @@ fn a_session_that_cannot_be_read_at_all_is_denied_as_before() {
 #[test]
 fn a_failed_neighbour_in_the_same_batch_does_not_deny_the_session() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("memory.db");
+    let path = dir.path().join_local("memory.db");
     let store = tasty_memory::MemoryStore::open(&path).expect("file store");
     rusqlite::Connection::open(&path)
         .expect("second connection")
@@ -289,15 +294,21 @@ fn a_cap_read_failure_keeps_the_plugin_call_open() {
     let mut request = split(json!(3));
     request.method = "surface.list".into();
     request.params = json!({});
-    assert_eq!(gate(&mut core, &request, &plugin), Some(-32007));
+    assert_eq!(
+        test_gate_response(&mut core, &request, &plugin),
+        Some(-32007)
+    );
     Faults::arm(&faults.prefix_lists, 1);
     assert_eq!(
-        gate(&mut core, &request, &plugin),
+        test_gate_response(&mut core, &request, &plugin),
         None,
         "a cap read failure must not block the call"
     );
     assert_eq!(faults.prefix_lists.load(Ordering::SeqCst), 0);
-    assert_eq!(gate(&mut core, &request, &plugin), Some(-32007));
+    assert_eq!(
+        test_gate_response(&mut core, &request, &plugin),
+        Some(-32007)
+    );
 }
 
 #[test]
@@ -317,14 +328,17 @@ fn a_failed_record_lets_the_call_through_without_consuming_its_budget() {
     let caller = resolve_caller_waiting(&core, &request).expect("caller");
     Faults::arm(&faults.units_before_body, 1);
     assert_eq!(
-        gate(&mut core, &request, &caller),
+        test_gate_response(&mut core, &request, &caller),
         None,
         "a record failure must not refuse the call"
     );
     assert_eq!(faults.units_before_body.load(Ordering::SeqCst), 0);
     // 실패한 기록은 토큰을 쓰지 않았다. 남은 한 번을 쓰고 다음 호출이 제한된다.
-    assert_eq!(gate(&mut core, &request, &caller), None);
-    assert_eq!(gate(&mut core, &request, &caller), Some(-32010));
+    assert_eq!(test_gate_response(&mut core, &request, &caller), None);
+    assert_eq!(
+        test_gate_response(&mut core, &request, &caller),
+        Some(-32010)
+    );
 }
 
 #[test]
@@ -529,4 +543,23 @@ fn admission_on_the_engine_thread_denies_an_unprivileged_tab_creation() {
         view.approval_inbox.front().unwrap().request.id.as_str(),
         data["approval_id"].as_str().unwrap()
     );
+}
+
+#[test]
+fn external_spawn_resolves_a_single_bound_session_without_changing_the_parent_key() {
+    let mut mem = tasty_memory::testing::InMemoryStorage::default();
+    let mut request = split(Value::Null);
+    request.method = "terminal.spawn".to_owned();
+    request.params = json!({"parent_external":"codex:Case"});
+    assert_eq!(external_session(&request).as_deref(), Some("case"));
+    assert_eq!(bound_surface(&mem, "case"), Ok(None));
+    crate::surface_meta::SurfaceMetaStore::set(&mut mem, 8, "codex-session-id", "case").unwrap();
+    assert_eq!(bound_surface(&mem, "case"), Ok(Some(8)));
+    request.method = "attach.agent_call".to_owned();
+    request.params = json!({"method":"spawn","parent":{"external":"codex:Case"}});
+    assert_eq!(external_session(&request).as_deref(), Some("case"));
+    crate::surface_meta::SurfaceMetaStore::set(&mut mem, 9, "codex-session-id", "case").unwrap();
+    assert!(bound_surface(&mem, "case").is_err());
+    request.params["method"] = json!("tell");
+    assert_eq!(external_session(&request), None);
 }

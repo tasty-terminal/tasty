@@ -5,13 +5,14 @@ use std::{
     time::{Duration, Instant},
 };
 use tasty_presets::OwnedPreset;
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 
 #[test]
 fn preset_save_answers_original_caller_once_after_receipt_and_cache() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir(root.path().join("workspace")).unwrap();
-    let path = root.path().join("workspace/dev.toml");
+    std::fs::create_dir(root.path().join_local("workspace")).unwrap();
+    let path = root.path().join_local("workspace/dev.toml");
     let cache = Arc::new(Mutex::new(tasty_presets::PresetStore::load_from(
         root.path().into(),
     )));

@@ -101,21 +101,35 @@ pub(super) fn local_op(
                     inherit_cwd: selected(pane),
                 }),
                 super::create_spec::Destination::Pane {
-                    target, direction, ..
+                    target,
+                    direction,
+                    placement,
+                    ..
                 } => Some(StructuralOp::SplitPane {
                     anchor_surface_id: pane_anchor(target)?,
                     direction: axis(direction),
                     surface_kind: spec.kind,
                     params: spec.params,
+                    placement: match placement {
+                        tasty_core::Placement::Before => tasty_ipc::stream::SplitPlacement::Before,
+                        tasty_core::Placement::After => tasty_ipc::stream::SplitPlacement::After,
+                    },
                     inherit_cwd: selected(target),
                 }),
                 super::create_spec::Destination::Surface {
-                    target, direction, ..
+                    target,
+                    direction,
+                    placement,
+                    ..
                 } => Some(StructuralOp::SplitSurface {
                     surface_id: target,
                     direction: axis(direction),
                     surface_kind: spec.kind,
                     params: spec.params,
+                    placement: match placement {
+                        tasty_core::Placement::Before => tasty_ipc::stream::SplitPlacement::Before,
+                        tasty_core::Placement::After => tasty_ipc::stream::SplitPlacement::After,
+                    },
                     inherit_cwd: source(Some(target)),
                 }),
                 super::create_spec::Destination::Convert {

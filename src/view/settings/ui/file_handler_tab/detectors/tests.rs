@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::settings_edit::apply_registry_edit;
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 type Reg = Arc<tasty_file_format::FileFormatRegistry>;
 
@@ -297,7 +298,7 @@ fn a_switch_change_on_a_new_detector_survives_save() {
 fn a_user_rule_shared_with_a_plugin_keeps_the_user_origin_and_remove_button() {
     let (reg, catalog) = registry();
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("file-formats.toml");
+    let path = dir.path().join_local("file-formats.toml");
     std::fs::write(
         &path,
         "[[detector]]\nid = \"markdown\"\nicon = \"u\"\n\

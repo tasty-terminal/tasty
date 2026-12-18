@@ -12,7 +12,10 @@ impl Scope {
     }
 
     fn known(dir: &Path) -> Self {
-        Self::new(LaunchDir::Known(dir.to_path_buf()), Some(dir.join("home")))
+        Self::new(
+            LaunchDir::Known(dir.to_path_buf()),
+            Some(dir.join_local("home")),
+        )
     }
 }
 
@@ -125,12 +128,12 @@ mod unix {
     #[test]
     fn relative_inputs_are_anchored_at_the_launch_dir() {
         let _s = Scope::known(&d());
-        assert_eq!(resolve_path("./x"), Ok(d().join("x")));
+        assert_eq!(resolve_path("./x"), Ok(d().join_local("x")));
         assert_eq!(
             resolve_path("../y/x"),
             Ok(PathBuf::from("/launch/d/../y/x"))
         );
-        assert_eq!(resolve_path("rel/x"), Ok(d().join("rel/x")));
+        assert_eq!(resolve_path("rel/x"), Ok(d().join_local("rel/x")));
         assert_eq!(resolve_path("."), Ok(d()));
         assert_eq!(resolve_path(".."), Ok(PathBuf::from("/launch/d/..")));
     }
@@ -139,7 +142,7 @@ mod unix {
     #[test]
     fn a_bare_file_name_is_a_launch_dir_path_not_a_path_search() {
         let _s = Scope::known(&d());
-        assert_eq!(resolve_path("a.md"), Ok(d().join("a.md")));
+        assert_eq!(resolve_path("a.md"), Ok(d().join_local("a.md")));
         assert_eq!(
             resolve_command("a.md"),
             Ok(CommandTarget::Search("a.md".into()))
@@ -159,8 +162,8 @@ mod unix {
         let _s = Scope::new(LaunchDir::Known(d()), Some(PathBuf::from("/home/u")));
         assert_eq!(resolve_path("~"), Ok(PathBuf::from("/home/u")));
         assert_eq!(resolve_path("~/x"), Ok(PathBuf::from("/home/u/x")));
-        assert_eq!(resolve_path("~user"), Ok(d().join("~user")));
-        assert_eq!(resolve_path(r"~\x"), Ok(d().join(r"~\x")));
+        assert_eq!(resolve_path("~user"), Ok(d().join_local("~user")));
+        assert_eq!(resolve_path(r"~\x"), Ok(d().join_local(r"~\x")));
         assert_eq!(
             resolve_command("~"),
             Ok(CommandTarget::Path(PathBuf::from("/home/u")))
@@ -175,9 +178,9 @@ mod unix {
     #[test]
     fn an_os_path_keeps_its_tilde_as_a_name() {
         let _s = Scope::new(LaunchDir::Known(d()), Some(PathBuf::from("/home/u")));
-        assert_eq!(resolve_os_path("~"), Ok(d().join("~")));
-        assert_eq!(resolve_os_path("~/x"), Ok(d().join("~/x")));
-        assert_eq!(resolve_os_path("./x"), Ok(d().join("x")));
+        assert_eq!(resolve_os_path("~"), Ok(d().join_local("~")));
+        assert_eq!(resolve_os_path("~/x"), Ok(d().join_local("~/x")));
+        assert_eq!(resolve_os_path("./x"), Ok(d().join_local("x")));
         assert_eq!(resolve_os_path("/a/./b"), Ok(PathBuf::from("/a/b")));
         assert_eq!(resolve_os_path(""), Err(PathResolveError::Empty));
     }
@@ -215,13 +218,17 @@ mod unix {
             LaunchDir::Known(dir.clone())
         );
         let _s = Scope::known(&dir);
-        assert_eq!(resolve_path("./sh"), Ok(dir.join("sh")));
+        assert_eq!(resolve_path("./sh"), Ok(dir.join_local("sh")));
     }
 
     /// `canonical`도 실제 경로를 바이트 그대로 돌려준다.
     /// macOS APFS는 UTF-8이 아닌 이름의 폴더를 만들지 못하므로 Linux에서만 돈다.
     #[cfg(target_os = "linux")]
     #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "표준 라이브러리와 바이트 단위로 대조하는 시험"
+    )]
     fn canonical_keeps_a_non_utf8_real_path() {
         use std::os::unix::ffi::OsStrExt;
         let root = tempfile::tempdir().expect("tempdir");
@@ -270,11 +277,11 @@ mod unix {
         );
         assert_eq!(
             resolve_command("./sh"),
-            Ok(CommandTarget::Path(d().join("sh")))
+            Ok(CommandTarget::Path(d().join_local("sh")))
         );
         assert_eq!(
             resolve_command("rel/sh"),
-            Ok(CommandTarget::Path(d().join("rel/sh")))
+            Ok(CommandTarget::Path(d().join_local("rel/sh")))
         );
         assert_eq!(resolve_command("."), Ok(CommandTarget::Path(d())));
         assert_eq!(
@@ -288,7 +295,7 @@ mod unix {
         let _s = Scope::known(&d());
         assert_eq!(
             resolve_path_against("x.md", Path::new("docs")),
-            Ok(d().join("docs/x.md"))
+            Ok(d().join_local("docs/x.md"))
         );
         assert_eq!(
             resolve_path_against("x.md", Path::new("/abs")),
@@ -310,24 +317,24 @@ mod unix {
     #[test]
     fn a_bare_name_is_found_on_path_not_in_the_launch_dir() {
         let root = tempfile::tempdir().expect("tempdir");
-        let launch = root.path().join("launch");
-        let opt = root.path().join("opt");
-        exec(&launch.join("zsh"));
-        exec(&opt.join("zsh"));
+        let launch = root.path().join_local("launch");
+        let opt = root.path().join_local("opt");
+        exec(&launch.join_local("zsh"));
+        exec(&opt.join_local("zsh"));
         let _s = Scope::known(&launch);
         let target = resolve_command("zsh").expect("classify");
         let path = join(&[&opt, Path::new("/usr/bin")]);
-        assert_eq!(locate_command_in(&target, &path), Ok(opt.join("zsh")));
+        assert_eq!(locate_command_in(&target, &path), Ok(opt.join_local("zsh")));
     }
 
     #[test]
     fn a_name_missing_from_path_is_not_taken_from_the_launch_dir() {
         let root = tempfile::tempdir().expect("tempdir");
-        let launch = root.path().join("launch");
-        exec(&launch.join("tasty-no-such-shell"));
+        let launch = root.path().join_local("launch");
+        exec(&launch.join_local("tasty-no-such-shell"));
         let _s = Scope::known(&launch);
         let target = resolve_command("tasty-no-such-shell").expect("classify");
-        let path = join(&[&root.path().join("empty")]);
+        let path = join(&[&root.path().join_local("empty")]);
         assert_eq!(
             locate_command_in(&target, &path),
             Err(LocateError::NotFoundInPath("tasty-no-such-shell".into()))
@@ -337,24 +344,24 @@ mod unix {
     #[test]
     fn relative_and_empty_path_entries_are_anchored_at_the_launch_dir() {
         let root = tempfile::tempdir().expect("tempdir");
-        let launch = root.path().join("launch");
-        exec(&launch.join("rel/sh"));
-        exec(&launch.join("only-here"));
+        let launch = root.path().join_local("launch");
+        exec(&launch.join_local("rel/sh"));
+        exec(&launch.join_local("only-here"));
         let _s = Scope::known(&launch);
         let sh = resolve_command("sh").expect("classify");
         assert_eq!(
             locate_command_in(&sh, OsStr::new("rel")),
-            Ok(launch.join("rel/sh"))
+            Ok(launch.join_local("rel/sh"))
         );
         let here = resolve_command("only-here").expect("classify");
         assert_eq!(
             locate_command_in(&here, OsStr::new("/nonexistent-tasty-dir:")),
-            Ok(launch.join("only-here"))
+            Ok(launch.join_local("only-here"))
         );
         // 기준을 명시하는 판은 실행 폴더 대신 그 기준을 쓴다.
         assert_eq!(
             locate_command_in_against(&sh, OsStr::new("rel"), &launch),
-            Ok(launch.join("rel/sh"))
+            Ok(launch.join_local("rel/sh"))
         );
     }
 
@@ -362,20 +369,20 @@ mod unix {
     fn directories_and_non_executable_files_are_skipped() {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().expect("tempdir");
-        let a = root.path().join("a");
-        let b = root.path().join("b");
-        let c = root.path().join("c");
-        std::fs::create_dir_all(a.join("sh")).expect("dir");
+        let a = root.path().join_local("a");
+        let b = root.path().join_local("b");
+        let c = root.path().join_local("c");
+        std::fs::create_dir_all(a.join_local("sh")).expect("dir");
         std::fs::create_dir_all(&b).expect("dir");
-        std::fs::write(b.join("sh"), "").expect("write");
-        std::fs::set_permissions(b.join("sh"), std::fs::Permissions::from_mode(0o644))
+        std::fs::write(b.join_local("sh"), "").expect("write");
+        std::fs::set_permissions(b.join_local("sh"), std::fs::Permissions::from_mode(0o644))
             .expect("chmod");
-        exec(&c.join("sh"));
+        exec(&c.join_local("sh"));
         let _s = Scope::known(root.path());
         let target = CommandTarget::Search("sh".into());
         assert_eq!(
             locate_command_in(&target, &join(&[&a, &b, &c])),
-            Ok(c.join("sh"))
+            Ok(c.join_local("sh"))
         );
     }
 
@@ -401,7 +408,7 @@ fn the_fixed_launch_dir_gives_the_same_result_everywhere() {
         assert_eq!(t.join().expect("thread"), first);
     }
     // 절대화 결과는 대상 파일이 생기거나 지워져도 바뀌지 않는다.
-    let target = root.path().join("made");
+    let target = root.path().join_local("made");
     let raw = target.to_str().expect("utf-8 temp path").to_owned();
     let before = resolve_path(&raw);
     std::fs::write(&target, "").expect("write");
@@ -486,8 +493,8 @@ mod windows_platform {
     /// `dirs` 아래 폴더마다 bash.exe를 둔다.
     fn bash_in(root: &Path, dirs: &[&str]) {
         for sub in dirs {
-            std::fs::create_dir_all(root.join(sub)).expect("mkdir");
-            std::fs::write(root.join(sub).join("bash.exe"), "").expect("write");
+            std::fs::create_dir_all(root.join_local(sub)).expect("mkdir");
+            std::fs::write(root.join_local(sub).join_local("bash.exe"), "").expect("write");
         }
     }
 
@@ -680,11 +687,12 @@ mod windows_platform {
     /// `root` 아래 `own`과 `next` 두 폴더에 bash.exe를 두고 PATH를 `[entry, root\\next]`로 찾는다.
     fn search_with_entry(root: &Path, entry: &str) -> PathBuf {
         for sub in ["own", "next"] {
-            std::fs::create_dir_all(root.join(sub)).expect("mkdir");
-            std::fs::write(root.join(sub).join("bash.exe"), "").expect("write");
+            std::fs::create_dir_all(root.join_local(sub)).expect("mkdir");
+            std::fs::write(root.join_local(sub).join_local("bash.exe"), "").expect("write");
         }
         let target = resolve_command("bash.exe").expect("classify");
-        let path = std::env::join_paths([PathBuf::from(entry), root.join("next")]).expect("join");
+        let path =
+            std::env::join_paths([PathBuf::from(entry), root.join_local("next")]).expect("join");
         locate_command_in(&target, &path).expect("found")
     }
 
@@ -696,7 +704,7 @@ mod windows_platform {
         let text = root.path().to_str().expect("unicode tempdir");
         let found = search_with_entry(root.path(), &format!("{}own", &text[..2]));
         assert!(found.is_absolute());
-        assert_eq!(found, root.path().join("own").join("bash.exe"));
+        assert_eq!(found, root.path().join_local("own").join_local("bash.exe"));
     }
 
     /// 루트 상대 PATH 항목(`\\…\\own`)은 실행 폴더의 루트 아래에서 찾고 뒤 항목보다 앞선다.
@@ -704,12 +712,12 @@ mod windows_platform {
     fn a_rooted_path_entry_is_searched() {
         let root = tempfile::tempdir().expect("tempdir");
         let _s = Scope::known(root.path());
-        let text = root.path().join("own");
+        let text = root.path().join_local("own");
         let text = text.to_str().expect("unicode tempdir");
         assert!(text.as_bytes()[1] == b':', "{text}");
         let found = search_with_entry(root.path(), &text[2..]);
         assert!(found.is_absolute());
-        assert_eq!(found, root.path().join("own").join("bash.exe"));
+        assert_eq!(found, root.path().join_local("own").join_local("bash.exe"));
     }
 
     /// 드라이브·UNC가 아닌 verbatim 명시 기준(`\\?\Volume{…}\dir`)은 루트를 꺼낼 수 없다. 루트 상대 입력과
@@ -718,8 +726,8 @@ mod windows_platform {
     fn an_explicit_verbatim_volume_base_has_no_root() {
         let root = tempfile::tempdir().expect("tempdir");
         for sub in ["own", "next"] {
-            std::fs::create_dir_all(root.path().join(sub)).expect("mkdir");
-            std::fs::write(root.path().join(sub).join("bash.exe"), "").expect("write");
+            std::fs::create_dir_all(root.path().join_local(sub)).expect("mkdir");
+            std::fs::write(root.path().join_local(sub).join_local("bash.exe"), "").expect("write");
         }
         let _s = Scope::known(root.path());
         let base = Path::new(r"\\?\Volume{00000000-0000-0000-0000-000000000000}\dir");
@@ -729,16 +737,16 @@ mod windows_platform {
             resolve_command_against(r"\bin\bash.exe", base),
             Err(PathResolveError::LaunchDirUnavailable(_))
         ));
-        assert_eq!(resolve_path_against("x", base), Ok(base.join("x")));
-        let own = root.path().join("own");
+        assert_eq!(resolve_path_against("x", base), Ok(base.join_local("x")));
+        let own = root.path().join_local("own");
         let own = own.to_str().expect("unicode tempdir");
         assert!(own.as_bytes()[1] == b':', "{own}");
-        let path = std::env::join_paths([PathBuf::from(&own[2..]), root.path().join("next")])
+        let path = std::env::join_paths([PathBuf::from(&own[2..]), root.path().join_local("next")])
             .expect("join");
         let target = resolve_command("bash.exe").expect("classify");
         assert_eq!(
             locate_command_in_against(&target, &path, base).expect("found"),
-            root.path().join("next").join("bash.exe")
+            root.path().join_local("next").join_local("bash.exe")
         );
     }
 
@@ -749,15 +757,15 @@ mod windows_platform {
         use std::os::windows::ffi::OsStringExt;
         let root = tempfile::tempdir().expect("tempdir");
         for sub in ["other", "abs"] {
-            std::fs::create_dir_all(root.path().join(sub)).expect("mkdir");
-            std::fs::write(root.path().join(sub).join("bash.exe"), "").expect("write");
+            std::fs::create_dir_all(root.path().join_local(sub)).expect("mkdir");
+            std::fs::write(root.path().join_local(sub).join_local("bash.exe"), "").expect("write");
         }
-        let _s = Scope::known(&root.path().join("other"));
+        let _s = Scope::known(&root.path().join_local("other"));
         let wide: Vec<u16> = r"E:\base".encode_utf16().chain([0xD800]).collect();
         let odd = PathBuf::from(std::ffi::OsString::from_wide(&wide));
-        let other = root.path().join("other");
+        let other = root.path().join_local("other");
         let other = other.to_str().expect("unicode tempdir");
-        let abs = root.path().join("abs");
+        let abs = root.path().join_local("abs");
         let path = std::env::join_paths([
             PathBuf::from(&other[..2]),
             PathBuf::from(&other[2..]),
@@ -765,7 +773,7 @@ mod windows_platform {
             abs.clone(),
         ])
         .expect("join");
-        let expected = abs.join("bash.exe");
+        let expected = abs.join_local("bash.exe");
         let target = resolve_command("bash.exe").expect("classify");
         assert_eq!(
             locate_command_in_against(&target, &path, &odd).expect("found"),
@@ -784,21 +792,24 @@ mod windows_platform {
     fn a_path_entry_on_another_drive_follows_its_table_cell() {
         let root = tempfile::tempdir().expect("tempdir");
         bash_in(root.path(), &["own", "next", r"launch\own"]);
-        let _s = Scope::known(&root.path().join("launch"));
+        let _s = Scope::known(&root.path().join_local("launch"));
         let other = other_drive(drive_of(root.path()));
         let root_text = root.path().to_str().expect("unicode tempdir");
         let entry = PathBuf::from(format!("{other}:own"));
-        let next = root.path().join("next");
+        let next = root.path().join_local("next");
         {
             let _d = Drives::new(&[(other, root_text)]);
             assert_eq!(
                 search(&[entry.clone(), next.clone()]),
-                Ok(root.path().join("own").join("bash.exe"))
+                Ok(root.path().join_local("own").join_local("bash.exe"))
             );
         }
         {
             let _d = Drives::set(DriveDirs::from_pairs(&[]).with_unknown(other, "unreadable"));
-            assert_eq!(search(&[entry, next.clone()]), Ok(next.join("bash.exe")));
+            assert_eq!(
+                search(&[entry, next.clone()]),
+                Ok(next.join_local("bash.exe"))
+            );
         }
     }
 
@@ -807,11 +818,15 @@ mod windows_platform {
     fn locating_against_a_valid_base_uses_that_base() {
         let root = tempfile::tempdir().expect("tempdir");
         bash_in(root.path(), &[r"launch\rel", r"base\rel"]);
-        let _s = Scope::known(&root.path().join("launch"));
+        let _s = Scope::known(&root.path().join_local("launch"));
         let target = resolve_command("bash.exe").expect("classify");
         assert_eq!(
-            locate_command_in_against(&target, OsStr::new("rel"), &root.path().join("base")),
-            Ok(root.path().join("base").join("rel").join("bash.exe"))
+            locate_command_in_against(&target, OsStr::new("rel"), &root.path().join_local("base")),
+            Ok(root
+                .path()
+                .join_local("base")
+                .join_local("rel")
+                .join_local("bash.exe"))
         );
     }
 
@@ -822,24 +837,24 @@ mod windows_platform {
         let root = tempfile::tempdir().expect("tempdir");
         bash_in(root.path(), &[r"base\own", "rooted", "next"]);
         let _s = Scope::new(LaunchDir::Unavailable("gone".into()), None);
-        let base = root.path().join("base");
+        let base = root.path().join_local("base");
         let drive = drive_of(&base);
         let target = resolve_command("bash.exe").expect("classify");
-        let next = root.path().join("next");
+        let next = root.path().join_local("next");
         let drive_relative =
             std::env::join_paths([PathBuf::from(format!("{drive}:own")), next.clone()])
                 .expect("join");
         assert_eq!(
             locate_command_in_against(&target, &drive_relative, &base),
-            Ok(base.join("own").join("bash.exe"))
+            Ok(base.join_local("own").join_local("bash.exe"))
         );
-        let rooted = root.path().join("rooted");
+        let rooted = root.path().join_local("rooted");
         let rooted = rooted.to_str().expect("unicode tempdir");
         let rooted =
             std::env::join_paths([PathBuf::from(&rooted[2..]), next.clone()]).expect("join");
         assert_eq!(
             locate_command_in_against(&target, &rooted, &base),
-            Ok(root.path().join("rooted").join("bash.exe"))
+            Ok(root.path().join_local("rooted").join_local("bash.exe"))
         );
     }
 
@@ -849,18 +864,21 @@ mod windows_platform {
         use std::os::windows::ffi::OsStringExt;
         let root = tempfile::tempdir().expect("tempdir");
         let name: Vec<u16> = "odd".encode_utf16().chain([0xD800]).collect();
-        let odd = root.path().join(std::ffi::OsString::from_wide(&name));
+        let odd = root.path().join_local(std::ffi::OsString::from_wide(&name));
         bash_in(&odd, &["", "rel"]);
         let _s = Scope::known(&odd);
-        let empty = root.path().join("empty");
+        let empty = root.path().join_local("empty");
         std::fs::create_dir_all(&empty).expect("mkdir");
         assert_eq!(
             search(&[PathBuf::from("rel"), empty.clone()]),
-            Ok(odd.join("rel").join("bash.exe"))
+            Ok(odd.join_local("rel").join_local("bash.exe"))
         );
         let target = resolve_command("bash.exe").expect("classify");
         let path = std::ffi::OsString::from(format!(";{}", empty.display()));
-        assert_eq!(locate_command_in(&target, &path), Ok(odd.join("bash.exe")));
+        assert_eq!(
+            locate_command_in(&target, &path),
+            Ok(odd.join_local("bash.exe"))
+        );
     }
 
     /// PATH 항목 `~`는 홈으로 펴지 않고 기준 아래 이름이 `~`인 폴더다.
@@ -869,12 +887,16 @@ mod windows_platform {
         let root = tempfile::tempdir().expect("tempdir");
         bash_in(root.path(), &[r"launch\~", "home"]);
         let _s = Scope::new(
-            LaunchDir::Known(root.path().join("launch")),
-            Some(root.path().join("home")),
+            LaunchDir::Known(root.path().join_local("launch")),
+            Some(root.path().join_local("home")),
         );
         assert_eq!(
             search(&[PathBuf::from("~")]),
-            Ok(root.path().join("launch").join("~").join("bash.exe"))
+            Ok(root
+                .path()
+                .join_local("launch")
+                .join_local("~")
+                .join_local("bash.exe"))
         );
     }
 
@@ -930,7 +952,7 @@ mod windows_platform {
     #[test]
     fn a_bare_name_gets_executable_extensions_on_path() {
         let root = tempfile::tempdir().expect("tempdir");
-        std::fs::write(root.path().join("bash.exe"), "").expect("write");
+        std::fs::write(root.path().join_local("bash.exe"), "").expect("write");
         let _s = Scope::known(root.path());
         let target = resolve_command("bash").expect("classify");
         let found = locate_command_in(&target, root.path().as_os_str()).expect("found");
@@ -943,4 +965,33 @@ mod windows_platform {
             .expect("utf-8 name");
         assert!(name.eq_ignore_ascii_case("bash.exe"), "{name}");
     }
+}
+
+#[test]
+fn fixed_os_home_and_display_use_the_same_override() {
+    let root = tempfile::tempdir().unwrap();
+    let _scope = Scope::known(root.path());
+    let home = root.path().join_local("home");
+    assert_eq!(crate::path::os_home_dir().as_ref(), Some(&home));
+    assert_eq!(resolve_path("~").unwrap(), home);
+    assert_eq!(crate::path::tilde_abbreviate(&home), "~/");
+}
+
+#[cfg(unix)]
+#[test]
+fn absolute_native_keeps_parent_traversal_after_a_link() {
+    use std::os::unix::fs::symlink;
+    let root = tempfile::tempdir().unwrap();
+    let _scope = Scope::known(root.path());
+    let dir = root.path().join_local("target");
+    let nested = dir.join_local("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    symlink(&nested, root.path().join_local("link")).unwrap();
+    let path = absolute_native("link/..").unwrap();
+    assert_eq!(path, root.path().join_local("link/.."));
+    assert_eq!(
+        canonical_native(path).unwrap(),
+        canonical_native(dir).unwrap()
+    );
+    assert!(absolute_native("").is_err());
 }

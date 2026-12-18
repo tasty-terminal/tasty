@@ -299,7 +299,7 @@ fn install_source(engine: &mut crate::runtime::engine_access::EngineMut<'_>, sid
                 "source".into(),
             )
             .with_capabilities(
-                crate::runtime::surface_registry::KindCapabilities::undeclared("markdown", PLUGIN),
+                crate::runtime::surface_registry::KindCapabilities::fixture("markdown", PLUGIN),
             ),
         ),
     );

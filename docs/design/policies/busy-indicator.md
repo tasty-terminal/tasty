@@ -98,3 +98,19 @@ StatusBar의 프로세스명도 이 1Hz 캐시(`CoreState::foreground_name`)를 
 ## 관련
 
 - [focus](focus.md) · [notifications](../../features/notifications/index.md) · [terminal](../../surfaces/terminal/index.md)
+
+## 명시적인 작업 보고
+
+`tasty surface set-busy --surface 123 --busy true`로 시작을 보고하고 같은 대상에 `--busy false`를 보낸다. 대상 ID는 필수다. 읽기는 탭·사이드바·트리·`surface.list`가 공유한다. 응답의 `busy`는 적용 직후의 합산 결과다.
+
+|대상|허용하는 호출|거절 문구|
+|---|---|---|
+|로컬 터미널|CLI·허가된 에이전트 및 플러그인|해당 없음|
+|플러그인 WebView·RemoteSurface·egui mesh|해당 surface 소유 플러그인만|`only the owning plugin may report busy`|
+|내장 탐색기·그래프·빈 자리|없음|`unsupported surface`|
+|실체가 없는 복원 대기 또는 닫힌 대상|없음|`no live surface`|
+|attach 미러|없음|`remote mirror is read-only`|
+
+거절 문구 앞에 `surface.set_busy: `가 붙는다. `busy`는 JSON 불리언이다. 각 플러그인은 자기 ID의 보고만 바꾼다. CLI와 에이전트는 터미널마다 한 값을 공유한다. 작업 보고가 하나라도 남거나 전경 판정이 참이면 켜진다. 따라서 false로 보고한 뒤에도 다른 원인이 남아 있으면 응답은 true다. 작업 원인이 여러 개여도 사이드바에서 한 번만 센다.
+
+보고는 저장하지 않는다. 닫으면 그 surface의 보고를 지우고, GUI 플러그인 내림 시 해당 플러그인의 보고를 지운다. GUI와 헤드리스 모두 폴링 때 실행 중인 플러그인만 남긴다. 종료와 재시작이 폴링 사이에 일어나고 내림 사건이 없으면 같은 ID의 값이 남을 수 있다. 셸의 보고에는 만료 시간이 없으므로 종료 처리에서도 false를 보낸다.

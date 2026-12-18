@@ -11,6 +11,7 @@
 //! (`WindowInput::key_events`)를 거친다. 패스마다 프레임 키 포커스를 먼저 채운다(제품의 다시 그리기 첫머리와 같다).
 
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use egui::Event;
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey, SmolStr};
@@ -214,10 +215,10 @@ fn scene() -> TwoScene {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     for name in ["apple.txt", "banana.txt", "cherry.txt"] {
-        std::fs::write(a.path().join(name), b"").unwrap();
+        std::fs::write(a.path().join_local(name), b"").unwrap();
     }
     for name in ["xray.txt", "yak.txt", "zebra.txt"] {
-        std::fs::write(b.path().join(name), b"").unwrap();
+        std::fs::write(b.path().join_local(name), b"").unwrap();
     }
     let (state, session) = engine_scene(a.path(), b.path());
     let mut s = TwoScene {
@@ -237,7 +238,7 @@ fn scene() -> TwoScene {
         if !shown(&s, SURFACE_L).is_empty() && !shown(&s, SURFACE_R).is_empty() {
             break;
         }
-        std::thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
     }
     pass(&mut s);
     assert_eq!(

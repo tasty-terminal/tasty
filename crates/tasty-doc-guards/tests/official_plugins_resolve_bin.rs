@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::process::{Command, Output};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::epaint_fork::ACTIVE;
 use tasty_doc_guards::official_plugins::{PLATFORMS, TSV_HEADER, artifact_file, parse_lock};
@@ -35,15 +36,15 @@ fn write(path: &Path, body: &str) {
 /// 계약 값·계약 행·BUILTINS(a, b, s)만 가진 합성 체크아웃.
 fn fake_root(root: &Path) {
     write(
-        &root.join("crates/tasty-plugin-manifest/src/types.rs"),
+        &root.join_local("crates/tasty-plugin-manifest/src/types.rs"),
         "pub const HOST_API_VERSION: &str = \"1\";\npub const MANIFEST_VERSION: u32 = 1;\n",
     );
     write(
-        &root.join("crates/tasty-plugin-protocol/Cargo.toml"),
+        &root.join_local("crates/tasty-plugin-protocol/Cargo.toml"),
         "[package]\nname = \"tasty-plugin-protocol\"\nversion = \"0.2.16\"\n",
     );
     write(
-        &root.join("Cargo.lock"),
+        &root.join_local("Cargo.lock"),
         &format!(
             "version = 4\n\n[[package]]\nname = \"epaint\"\nversion = \"{}\"\nsource = \"{}\"\n",
             ACTIVE.version, ACTIVE.source
@@ -57,7 +58,7 @@ fn fake_root(root: &Path) {
     }
     builtin.push_str("];\n");
     write(
-        &root.join("crates/tasty-host-plugin/src/builtin.rs"),
+        &root.join_local("crates/tasty-host-plugin/src/builtin.rs"),
         &builtin,
     );
 }
@@ -92,12 +93,12 @@ fn candidate(dir: &Path, tag: &str, tree: &str) {
             t.push_str(&format!("{id}\t{v}\t{p}\t{file}\t{sha}\n"));
             assets.push_str(&format!("{file}\tsha256:{sha}\n"));
         }
-        write(&dir.join(format!("plugins-{p}.tsv")), &t);
+        write(&dir.join_local(format!("plugins-{p}.tsv")), &t);
         assets.push_str(&format!("plugins-{p}.tsv\tsha256:00\n"));
     }
-    write(&dir.join("release-meta.toml"), &meta);
-    write(&dir.join("assets.tsv"), &assets);
-    write(&dir.join("tag-commit"), &format!("{COMMIT}\n"));
+    write(&dir.join_local("release-meta.toml"), &meta);
+    write(&dir.join_local("assets.tsv"), &assets);
+    write(&dir.join_local("tag-commit"), &format!("{COMMIT}\n"));
 }
 
 fn run(args: &[&str]) -> Output {
@@ -108,22 +109,22 @@ fn run(args: &[&str]) -> Output {
 fn resolve_writes_the_bundled_lock_for_each_passing_candidate() {
     let scratch = Scratch::new("official-plugins-resolve");
     let work = scratch.path();
-    fake_root(&work.join("root"));
-    let c = work.join("candidates");
-    candidate(&c.join("v0.1.7"), "v0.1.7", &"0".repeat(40));
-    candidate(&c.join("v0.1.6"), "v0.1.6", ACTIVE.vendor_tree);
+    fake_root(&work.join_local("root"));
+    let c = work.join_local("candidates");
+    candidate(&c.join_local("v0.1.7"), "v0.1.7", &"0".repeat(40));
+    candidate(&c.join_local("v0.1.6"), "v0.1.6", ACTIVE.vendor_tree);
     write(
-        &work.join("releases.tsv"),
+        &work.join_local("releases.tsv"),
         "v0.1.6\tfalse\ttrue\nv0.1.7\tfalse\ttrue\nv0.1.8\ttrue\tfalse\nnightly\tfalse\ttrue\n",
     );
     write(
-        &work.join("floor.tsv"),
+        &work.join_local("floor.tsv"),
         "com.tasty.a\t0.1.9\ncom.tasty.z\t1.0.0\n",
     );
-    let out_dir = work.join("out");
-    let releases = work.join("releases.tsv");
-    let root = work.join("root");
-    let floor_path = work.join("floor.tsv");
+    let out_dir = work.join_local("out");
+    let releases = work.join_local("releases.tsv");
+    let root = work.join_local("root");
+    let floor_path = work.join_local("floor.tsv");
     let base = [
         "resolve",
         "--releases",
@@ -158,20 +159,20 @@ fn resolve_writes_the_bundled_lock_for_each_passing_candidate() {
         "{stdout}"
     );
     assert_eq!(lines.len(), 3, "draft v0.1.8 is not a candidate: {stdout}");
-    let lock =
-        std::fs::read_to_string(out_dir.join("v0.1.6/official-plugins.lock.toml")).expect("lock");
+    let lock = std::fs::read_to_string(out_dir.join_local("v0.1.6/official-plugins.lock.toml"))
+        .expect("lock");
     let lock = parse_lock(&lock).expect("parse");
     let ids: Vec<&str> = lock.plugins.iter().map(|p| p.id.as_str()).collect();
     assert_eq!(ids, ["com.tasty.a", "com.tasty.b"]);
-    assert!(!out_dir.join("v0.1.7").exists());
-    let floor = std::fs::read_to_string(out_dir.join("v0.1.6/floor.tsv")).expect("floor");
+    assert!(!out_dir.join_local("v0.1.7").exists());
+    let floor = std::fs::read_to_string(out_dir.join_local("v0.1.6/floor.tsv")).expect("floor");
     assert_eq!(
         floor,
         "com.tasty.a\t0.2.0\ncom.tasty.b\t0.3.0\ncom.tasty.z\t1.0.0\n"
     );
 
     // 하한이 통과 후보를 떨어뜨리면 통과 후보가 없어 1이다.
-    write(&work.join("floor.tsv"), "com.tasty.b\t0.3.1\n");
+    write(&work.join_local("floor.tsv"), "com.tasty.b\t0.3.1\n");
     let out = run(&args);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(
@@ -181,11 +182,11 @@ fn resolve_writes_the_bundled_lock_for_each_passing_candidate() {
     );
 
     // 받은 파일을 읽지 못하면(파일 자리에 폴더) 바이트의 결함이 아니라 환경 오류다(3).
-    std::fs::remove_file(c.join("v0.1.6/plugins-linux-x64.tsv")).expect("rm");
-    std::fs::create_dir(c.join("v0.1.6/plugins-linux-x64.tsv")).expect("mkdir");
+    std::fs::remove_file(c.join_local("v0.1.6/plugins-linux-x64.tsv")).expect("rm");
+    std::fs::create_dir(c.join_local("v0.1.6/plugins-linux-x64.tsv")).expect("mkdir");
     let out = run(&base);
     assert_eq!(out.status.code(), Some(3), "{}", text(&out));
-    std::fs::remove_dir(c.join("v0.1.6/plugins-linux-x64.tsv")).expect("rmdir");
+    std::fs::remove_dir(c.join_local("v0.1.6/plugins-linux-x64.tsv")).expect("rmdir");
 
     // 받은 파일이 빠진 후보 폴더는 입력 오류다(2).
     let out = run(&base);
@@ -196,7 +197,7 @@ fn resolve_writes_the_bundled_lock_for_each_passing_candidate() {
 fn floor_sources_and_floor_read_the_previous_release() {
     let scratch = Scratch::new("official-plugins-floor");
     let work = scratch.path();
-    let list = work.join("tasty-releases.tsv");
+    let list = work.join_local("tasty-releases.tsv");
     write(
         &list,
         "v0.15.1\tfalse\tfalse\nv0.15.0\tfalse\tfalse\nv0.14.9\tfalse\ttrue\nv0.15.2\ttrue\tfalse\n",
@@ -215,7 +216,7 @@ fn floor_sources_and_floor_read_the_previous_release() {
     );
 
     // 전환 전 판: 잠금이 없는 태그는 건너뛰고 bundle = true 항목의 판을 모은다.
-    let sources = work.join("sources");
+    let sources = work.join_local("sources");
     let lock = |v: &str| {
         let mut t = format!(
             "schema = 1\n\n[release]\nrepository = \"o/p\"\ntag = \"v0.1.3\"\ncommit = \"{COMMIT}\"\n\
@@ -226,8 +227,8 @@ fn floor_sources_and_floor_read_the_previous_release() {
         t.push_str("\n[[plugin]]\nid = \"com.tasty.s\"\nversion = \"9.9.9\"\nbundle = false\n");
         t
     };
-    write(&sources.join("v0.15.1.lock.toml"), &lock("0.2.5"));
-    let floor_out = work.join("floor.tsv");
+    write(&sources.join_local("v0.15.1.lock.toml"), &lock("0.2.5"));
+    let floor_out = work.join_local("floor.tsv");
     let args = [
         "floor",
         "--tasty-releases",
@@ -251,7 +252,7 @@ fn floor_sources_and_floor_read_the_previous_release() {
         "com.tasty.a\t0.2.5\n"
     );
     // 읽히지 않는 옛 잠금은 본체 기록 결함이다.
-    write(&sources.join("v0.15.0.lock.toml"), "schema = [\n");
+    write(&sources.join_local("v0.15.0.lock.toml"), "schema = [\n");
     let out = run(&args);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
 
@@ -272,7 +273,7 @@ fn floor_sources_and_floor_read_the_previous_release() {
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(text(&out).contains("하한 기록 결함"), "{}", text(&out));
     write(
-        &sources.join("v0.15.2.resolution.txt"),
+        &sources.join_local("v0.15.2.resolution.txt"),
         "resolution\t1\nfloor\tcom.tasty.a\t0.3.0\n",
     );
     let out = run(&args3);

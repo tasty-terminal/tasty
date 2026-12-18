@@ -4,6 +4,7 @@ use crate::{
     registry_state::{PluginsConfig, ShortcutOverride},
 };
 use std::{sync::mpsc, time::Duration};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn entry(n: u8) -> KnownPluginEntry {
     KnownPluginEntry {
@@ -15,7 +16,7 @@ fn entry(n: u8) -> KnownPluginEntry {
 #[test]
 fn independent_config_updates_merge_latest_ids_shortcuts_and_foreign_tables() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     // 옛 `[grants]` 표는 읽지 않지만 저장해도 지우지 않는다.
     std::fs::write(
         &path,
@@ -50,7 +51,7 @@ fn independent_config_updates_merge_latest_ids_shortcuts_and_foreign_tables() {
 #[test]
 fn same_field_external_edit_is_a_conflict_and_invalid_original_stays_protected() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     let before = PluginsConfig::load_from(path.clone());
     let mut after = before.clone();
     after.set_shortcut_override("p", "open", ShortcutOverride::None);
@@ -74,7 +75,7 @@ fn same_field_external_edit_is_a_conflict_and_invalid_original_stays_protected()
 #[test]
 fn snapshots_own_their_values_and_wait_outside_the_caller_for_the_common_lock() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     let before = PluginsConfig::load_from(path.clone());
     let mut after = before.clone();
     after.disable("first");
@@ -96,7 +97,7 @@ fn snapshots_own_their_values_and_wait_outside_the_caller_for_the_common_lock() 
 #[test]
 fn trust_updates_and_legacy_observed_saves_do_not_lose_other_callers() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("known-plugins.toml");
+    let path = home.path().join_local("known-plugins.toml");
     std::fs::write(&path, "[foreign]\nvalue='keep'\n").unwrap();
     let mut a = KnownPlugins::load_from(path.clone()).unwrap();
     let mut b = KnownPlugins::load_from(path.clone()).unwrap();
@@ -135,7 +136,7 @@ fn trust_updates_and_legacy_observed_saves_do_not_lose_other_callers() {
 #[test]
 fn failed_edit_and_unreadable_original_leave_no_replacement_temp() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("known-plugins.toml");
+    let path = home.path().join_local("known-plugins.toml");
     std::fs::write(&path, "# original\n").unwrap();
     assert!(
         update_known(&path, |db| {
@@ -145,7 +146,7 @@ fn failed_edit_and_unreadable_original_leave_no_replacement_temp() {
         .is_err()
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "# original\n");
-    let directory = home.path().join("directory.toml");
+    let directory = home.path().join_local("directory.toml");
     std::fs::create_dir(&directory).unwrap();
     assert!(update_known(&directory, |_| Ok(())).is_err());
     assert!(
@@ -161,8 +162,8 @@ fn failed_edit_and_unreadable_original_leave_no_replacement_temp() {
 fn aliases_share_updates_and_preserve_symlinks_and_existing_mode() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let home = tempfile::tempdir().unwrap();
-    let target = home.path().join("actual.toml");
-    let alias = home.path().join("alias.toml");
+    let target = home.path().join_local("actual.toml");
+    let alias = home.path().join_local("alias.toml");
     std::fs::write(&target, "").unwrap();
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
     symlink(&target, &alias).unwrap();
@@ -195,7 +196,7 @@ fn aliases_share_updates_and_preserve_symlinks_and_existing_mode() {
 #[test]
 fn coalesced_snapshots_retain_all_pending_fields_and_can_reverse_an_unsaved_edit() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     let a = PluginsConfig::load_from(path.clone());
     let mut b = a.clone();
     b.disable("one");
@@ -210,7 +211,7 @@ fn coalesced_snapshots_retain_all_pending_fields_and_can_reverse_an_unsaved_edit
     assert!(!committed.is_disabled("one"));
     assert!(committed.is_disabled("two"));
     assert!(!PluginsConfig::load_from(path.clone()).is_disabled("one"));
-    let unrelated = PluginsConfig::load_from(home.path().join("other.toml"));
+    let unrelated = PluginsConfig::load_from(home.path().join_local("other.toml"));
     assert!(
         ConfigUpdate::between(&a, &b)
             .unwrap()
@@ -222,7 +223,7 @@ fn coalesced_snapshots_retain_all_pending_fields_and_can_reverse_an_unsaved_edit
 #[test]
 fn trust_rollback_targets_its_owned_path_and_never_clobbers_a_later_choice() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("known-plugins.toml");
+    let path = home.path().join_local("known-plugins.toml");
     let undo = crate::trust_verdict::record_trusted_key_in(path.clone(), "one", entry(1)).unwrap();
     update_known(&path, |db| {
         db.add("two".into(), entry(2));
@@ -249,7 +250,7 @@ fn trust_rollback_targets_its_owned_path_and_never_clobbers_a_later_choice() {
 #[test]
 fn config_and_trust_edits_preserve_comments_unknown_fields_and_inline_tables() {
     let home = tempfile::tempdir().unwrap();
-    let config = home.path().join("plugins.toml");
+    let config = home.path().join_local("plugins.toml");
     std::fs::write(&config,"# heading\n[grants.p] # granted tools\ngranted = ['fs.read'] # caller comment\nfuture = { nested = 7 } # foreign\n\n[foreign]\nvalue = 'keep' # formatting\n").unwrap();
     let before = PluginsConfig::load_from(config.clone());
     let mut after = before.clone();
@@ -268,7 +269,7 @@ fn config_and_trust_edits_preserve_comments_unknown_fields_and_inline_tables() {
     ] {
         assert!(text.contains(comment), "{text}");
     }
-    let path = home.path().join("known-plugins.toml");
+    let path = home.path().join_local("known-plugins.toml");
     std::fs::write(&path,"# trust\nunverified = { p = { manifest_sha256 = 'old', cause = 'unsigned', accepted_at = 'then', future = 7 } } # inline\n").unwrap();
     update_known(&path, |db| {
         db.add("other".into(), entry(4));
@@ -297,7 +298,7 @@ fn config_and_trust_edits_preserve_comments_unknown_fields_and_inline_tables() {
 #[test]
 fn explicit_commands_override_stale_cache_noops_without_losing_other_actors() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     let cached = PluginsConfig::load_from(path.clone());
     // The command is a no-op in this cache, but not in the latest file.
     let enable = ConfigUpdate::between(&cached, &cached)
@@ -316,7 +317,7 @@ fn explicit_commands_override_stale_cache_noops_without_losing_other_actors() {
 #[test]
 fn explicit_restore_uses_latest_and_cannot_coalesce() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     let cached = PluginsConfig::load_from(path.clone());
     let plain = || ConfigUpdate::between(&cached, &cached).unwrap();
     let restore = plain().with_restore_builtins_intent(&[], true);

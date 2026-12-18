@@ -2,6 +2,7 @@
 //! OnceLock and parent-home environment cannot affect another test or instance.
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -13,7 +14,7 @@ fn write(path: &Path, text: &str) {
 fn assert_host_and_sdk_agree(root: &Path, code: &str, expected: &str) {
     tasty_i18n::init(code);
     let env = tasty_plugin_sdk::PluginEnv::load().unwrap();
-    tasty_i18n::register_namespace(&env.plugin_id, &root.join("plugin/lang"));
+    tasty_i18n::register_namespace(&env.plugin_id, &root.join_local("plugin/lang"));
     let sdk = tasty_plugin_sdk::i18n::Translator::from_plugin_env(&env);
     assert_eq!(tasty_i18n::t("viewer.label"), expected);
     assert_eq!(sdk.t("viewer.label"), expected);
@@ -49,7 +50,7 @@ fn run_child(root: &Path, home: &Path, code: &str, expected: &str) {
         .env("TASTY_HOME", home)
         .env("TASTY_PARENT_HOME", home)
         .env("TASTY_PLUGIN_ID", "com.example.viewer")
-        .env("TASTY_PLUGIN_DIR", root.join("plugin"))
+        .env("TASTY_PLUGIN_DIR", root.join_local("plugin"))
         .env("TASTY_PLUGIN_TOKEN", "fake-test-token")
         .env("TASTY_HOST_IPC_PORT", "1")
         .env("TASTY_LOCALE", code)
@@ -76,20 +77,20 @@ fn host_and_sdk_read_the_same_user_file() {
     }
 
     let root = tempfile::tempdir().unwrap();
-    let home = root.path().join("host");
-    let langs = home.join("lang");
+    let home = root.path().join_local("host");
+    let langs = home.join_local("lang");
     write(
-        &root.path().join("plugin/lang/en.toml"),
+        &root.path().join_local("plugin/lang/en.toml"),
         "[viewer]\nlabel='installed en'\ninternal='installed en'\nkept='installed en'\nenglish_only='English fallback'\n",
     );
     write(
-        &root.path().join("plugin/lang/ko.toml"),
+        &root.path().join_local("plugin/lang/ko.toml"),
         "[viewer]\nlabel='installed ko'\ninternal='installed ko'\nkept='installed ko'\nenglish_only='  '\n",
     );
-    write(&langs.join("zz/pack.toml"), "[font]\nbuiltin=true\n");
+    write(&langs.join_local("zz/pack.toml"), "[font]\nbuiltin=true\n");
     // A tempting sibling must never affect this plugin's catalog.
     write(
-        &langs.join("plugins/com.example.other/ko.toml"),
+        &langs.join_local("plugins/com.example.other/ko.toml"),
         "[viewer]\nlabel='wrong plugin'\n",
     );
 
@@ -141,11 +142,13 @@ fn sdk_without_a_parent_root_does_not_read_its_own_home() {
     }
     let root = tempfile::tempdir().unwrap();
     write(
-        &root.path().join("plugin/lang/en.toml"),
+        &root.path().join_local("plugin/lang/en.toml"),
         "[viewer]\nlabel='installed'\n",
     );
     write(
-        &root.path().join("lang/plugins/com.example.viewer/en.toml"),
+        &root
+            .path()
+            .join_local("lang/plugins/com.example.viewer/en.toml"),
         "[viewer]\nlabel='wrong home'\n",
     );
     let output = std::process::Command::new(std::env::current_exe().unwrap())
@@ -157,7 +160,7 @@ fn sdk_without_a_parent_root_does_not_read_its_own_home() {
         .env("TASTY_HOME", root.path())
         .env_remove("TASTY_PARENT_HOME")
         .env("TASTY_PLUGIN_ID", "com.example.viewer")
-        .env("TASTY_PLUGIN_DIR", root.path().join("plugin"))
+        .env("TASTY_PLUGIN_DIR", root.path().join_local("plugin"))
         .env("TASTY_PLUGIN_TOKEN", "fake-test-token")
         .env("TASTY_HOST_IPC_PORT", "1")
         .env("TASTY_LOCALE", "en")

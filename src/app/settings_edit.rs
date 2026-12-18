@@ -12,6 +12,7 @@ pub(crate) enum RegistryEdit {
     DetectorEnabled(DetectorId, bool),
     RemoveDetector(DetectorId),
     AddDetector(DetectorDecl),
+    HandlerPlacement(HandlerId, Option<tasty_file_handler::OpenPlacement>),
     HandlerEnabled(HandlerId, bool),
     RemoveHandler(HandlerId),
     AddHandler(UserHandlerUpsertDecl),
@@ -89,6 +90,10 @@ pub(crate) fn apply_registry_edit(
             if let Err(error) = format.upsert_user_detector(value) {
                 report_registry_edit_failure(error, "settings detector edit failed");
             }
+            (true, false)
+        }
+        RegistryEdit::HandlerPlacement(id, place) => {
+            handler.set_user_open_placement(&id, place);
             (true, false)
         }
         RegistryEdit::HandlerEnabled(id, enabled) => {

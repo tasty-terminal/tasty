@@ -44,6 +44,7 @@ fn set_mode(_perms: &mut std::fs::Permissions, _bits: u32) -> Result<(), String>
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn mode(path: &Path) -> u32 {
         std::fs::symlink_metadata(path)
@@ -56,10 +57,10 @@ mod tests {
     #[test]
     fn the_nine_bits_change_and_special_bits_are_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let shared = dir.path().join("shared");
+        let shared = dir.path().join_local("shared");
         std::fs::create_dir(&shared).unwrap();
         std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o1775)).unwrap();
-        let inner = shared.join("inner.txt");
+        let inner = shared.join_local("inner.txt");
         std::fs::write(&inner, b"x").unwrap();
         std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o644)).unwrap();
 
@@ -71,10 +72,10 @@ mod tests {
     #[test]
     fn a_link_is_refused_and_its_target_is_untouched() {
         let dir = tempfile::tempdir().unwrap();
-        let target = dir.path().join("t.txt");
+        let target = dir.path().join_local("t.txt");
         std::fs::write(&target, b"x").unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o644)).unwrap();
-        let link = dir.path().join("l");
+        let link = dir.path().join_local("l");
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(apply(&link, PermChange::Mode(0o600)).is_err());
         assert_eq!(mode(&target), 0o644);
@@ -83,7 +84,7 @@ mod tests {
     #[test]
     fn a_missing_item_reports_the_os_error() {
         let dir = tempfile::tempdir().unwrap();
-        let gone = dir.path().join("gone");
+        let gone = dir.path().join_local("gone");
         let err = apply(&gone, PermChange::Mode(0o600)).unwrap_err();
         assert_eq!(
             err,
@@ -95,11 +96,12 @@ mod tests {
 #[cfg(all(test, windows))]
 mod windows_tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn the_read_only_attribute_turns_on_and_off() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("report.docx");
+        let file = dir.path().join_local("report.docx");
         std::fs::write(&file, b"x").unwrap();
         apply(&file, PermChange::ReadOnly(true)).unwrap();
         assert!(std::fs::metadata(&file).unwrap().permissions().readonly());

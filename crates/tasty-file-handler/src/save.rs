@@ -51,13 +51,14 @@ mod tests {
     use super::*;
     use crate::FileHandlerRegistry;
     use tasty_file_format::FileFormatRegistry;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn empty_registries_write_empty_file() {
         let fmt = FileFormatRegistry::new();
         let hnd = FileHandlerRegistry::new();
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("file-handlers.toml");
+        let path = dir.path().join_local("file-handlers.toml");
         save_combined_user_config(&fmt, &hnd, &path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.is_empty());
@@ -87,7 +88,7 @@ rule = [{ kind = "extension", values = ["md"] }]
         );
         let hnd = FileHandlerRegistry::new();
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("file-handlers.toml");
+        let path = dir.path().join_local("file-handlers.toml");
         save_combined_user_config(&fmt, &hnd, &path).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("extension_priority"));

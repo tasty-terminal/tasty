@@ -3,6 +3,7 @@
 //! draw_shell은 본문 확인용으로만 찾으며 그 호출 순서는 이 검사에서 요구하지 않는다.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 const HOME: &str = "src/adapters/ui/modifier_hint_overlay.rs";
 const DRAW_FN: &str = "fn draw_hint_popup";
@@ -10,7 +11,7 @@ const CONTENT: &str = "draw_content(";
 const BORDER: &str = "draw_shell_border(";
 
 fn draw_body() -> String {
-    let path = repo_root().join(HOME);
+    let path = repo_root().join_local(HOME);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{HOME} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");

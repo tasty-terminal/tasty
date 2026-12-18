@@ -34,9 +34,9 @@ pub(crate) fn attach(registries: &RuntimeRegistries, queue: Handle<FileExecutor>
     if let Some(rules) = &registries.file_rules {
         rules.install_sink(sink.clone());
     }
+    registries.explorer_favorites.install_sink(sink.clone());
     #[cfg(feature = "gui")]
     {
-        registries.explorer_favorites.install_sink(sink.clone());
         registries.port_favorites.install_sink(sink.clone());
         registries.remote_force_detached.install_sink(sink);
     }
@@ -51,12 +51,12 @@ pub(crate) fn poll(registries: &RuntimeRegistries) {
     if let Some(rules) = &registries.file_rules {
         report("file-handlers.toml", rules.poll());
     }
+    report(
+        "explorer-favorites.toml",
+        registries.explorer_favorites.poll(),
+    );
     #[cfg(feature = "gui")]
     {
-        report(
-            "explorer-favorites.toml",
-            registries.explorer_favorites.poll(),
-        );
         report("port-favorites.toml", registries.port_favorites.poll());
         report(
             "remote-force-detached.toml",
@@ -86,9 +86,9 @@ pub(crate) fn before_shutdown(registries: &RuntimeRegistries) {
     if let Some(rules) = &registries.file_rules {
         rules.before_shutdown();
     }
+    registries.explorer_favorites.retry_latest_before_shutdown();
     #[cfg(feature = "gui")]
     {
-        registries.explorer_favorites.retry_latest_before_shutdown();
         registries.port_favorites.retry_latest_before_shutdown();
         registries
             .remote_force_detached
@@ -110,12 +110,12 @@ pub(crate) fn after_shutdown(registries: &RuntimeRegistries) {
             .as_ref()
             .and_then(|rules| rules.finish_shutdown()),
     );
+    report_shutdown(
+        "explorer-favorites.toml",
+        registries.explorer_favorites.finish_shutdown(),
+    );
     #[cfg(feature = "gui")]
     {
-        report_shutdown(
-            "explorer-favorites.toml",
-            registries.explorer_favorites.finish_shutdown(),
-        );
         report_shutdown(
             "port-favorites.toml",
             registries.port_favorites.finish_shutdown(),

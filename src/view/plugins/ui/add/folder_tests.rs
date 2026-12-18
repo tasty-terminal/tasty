@@ -19,17 +19,17 @@ fn selected_plugin_folder_runs_existing_validation_and_cancel_preserves_input() 
     assert!(matches!(state.add_error, Some(AddError::Read(_))));
     assert!(state.add_preview.is_none());
     std::fs::copy(
-        tasty_test_support::official_plugin_dir("com.tasty.image").join("tasty-plugin.toml"),
-        directory.path().join("tasty-plugin.toml"),
+        tasty_test_support::official_plugin_dir("com.tasty.image").join_local("tasty-plugin.toml"),
+        directory.path().join_local("tasty-plugin.toml"),
     )
     .unwrap();
     std::fs::write(
-        directory.path().join("tasty-plugin-image"),
+        directory.path().join_local("tasty-plugin-image"),
         b"validation fixture, never executed",
     )
     .unwrap();
     std::fs::write(
-        directory.path().join("tasty-plugin-image.exe"),
+        directory.path().join_local("tasty-plugin-image.exe"),
         b"validation fixture, never executed",
     )
     .unwrap();
@@ -49,17 +49,17 @@ fn an_unknown_reserved_id_shows_the_invalid_box_without_a_preview() {
     let mut state = PluginsUiState::default();
     let snapshot = PluginsSnapshot::default();
     let image = std::fs::read_to_string(
-        tasty_test_support::official_plugin_dir("com.tasty.image").join("tasty-plugin.toml"),
+        tasty_test_support::official_plugin_dir("com.tasty.image").join_local("tasty-plugin.toml"),
     )
     .unwrap();
     std::fs::write(
-        directory.path().join("tasty-plugin.toml"),
+        directory.path().join_local("tasty-plugin.toml"),
         image.replace("com.tasty.image", "com.tasty.fake"),
     )
     .unwrap();
     for exe in ["tasty-plugin-image", "tasty-plugin-image.exe"] {
         std::fs::write(
-            directory.path().join(exe),
+            directory.path().join_local(exe),
             b"validation fixture, never executed",
         )
         .unwrap();

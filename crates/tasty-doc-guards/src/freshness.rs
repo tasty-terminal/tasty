@@ -2,6 +2,7 @@
 //! mtime은 내용이 같아도 Git 작업으로 달라질 수 있어 라이브러리 지문과 소스 내용을 비교한다.
 //! 각 바이너리 소스는 별도로 비교하므로 다른 바이너리 추가가 공통 지문을 바꾸지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::Path;
 
 // 빌드 스크립트와 같은 지문 계산 소스를 include한다.
@@ -24,7 +25,7 @@ pub enum Freshness {
 /// 라이브러리 지문과 바이너리의 소스를 비교한다.
 /// own_rel은 저장소 상대 경로, own_text는 include_str!로 빌드에 포함한 원문이다.
 pub fn check(root: &Path, own_rel: &str, own_text: &str) -> Freshness {
-    let lib_dir = root.join("crates/tasty-doc-guards/src");
+    let lib_dir = root.join_local("crates/tasty-doc-guards/src");
     if !lib_dir.is_dir() {
         return Freshness::Undecidable;
     }
@@ -36,7 +37,7 @@ pub fn check(root: &Path, own_rel: &str, own_text: &str) -> Freshness {
             "라이브러리 소스가 빌드된 내용과 다르다 (빌드 지문 {LIB_FINGERPRINT}, 현재 지문 {on_disk})"
         ));
     }
-    let own_path = root.join(own_rel);
+    let own_path = root.join_local(own_rel);
     let Ok(disk_text) = std::fs::read_to_string(&own_path) else {
         // 라이브러리는 있지만 해당 바이너리 소스만 없으면 불일치다.
         return Freshness::Stale(format!("바이너리 소스를 읽을 수 없다: {own_rel}"));
@@ -55,7 +56,7 @@ mod tests {
     #[test]
     fn the_baked_fingerprint_matches_this_tree() {
         let root = crate::repo_root();
-        let lib_dir = root.join("crates/tasty-doc-guards/src");
+        let lib_dir = root.join_local("crates/tasty-doc-guards/src");
         assert!(
             lib_dir.is_dir(),
             "판정기 소스가 없다: {}",

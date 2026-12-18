@@ -6,6 +6,7 @@ license = "MIT"
 description = "Vendored DTCG design tokens + codegen for Tasty. Parses the design system's W3C DTCG export (dtcg/tasty.tokens.json) and generates dimension consts (src/generated/). Runtime deps: tasty-type-geometry only — must not depend on tasty-type-appearance, tasty-themes, egui, or any app crate (those may only appear as dev-dependencies for parity tests)."
 
 [dependencies]
+tasty-utils = { path = "../tasty-utils" }
 tasty-type-geometry = { path = "../tasty-type-geometry" }
 
 serde_json = "1"

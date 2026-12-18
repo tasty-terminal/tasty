@@ -7,6 +7,7 @@ use tasty_remote_profiles::{
     MutationReason, MutationStage, PasskeyCommand, Passkeys, RemoteFileStore,
 };
 use tasty_utils::file_replace::{FileOperationMetrics, observe_operations};
+use tasty_utils::local_path::LocalPathExt as _;
 fn inline(name: &str, secret: &str) -> PasskeyCommand {
     PasskeyCommand::Inline {
         name: name.into(),
@@ -27,7 +28,7 @@ fn duplicate_names_refuse_before_materialization_and_preserve_the_existing_entry
             }
         };
         store.passkey(existing).unwrap();
-        let list = dir.path().join("passkeys.toml");
+        let list = dir.path().join_local("passkeys.toml");
         let before = fs::read(&list).unwrap();
         let counts = Arc::new(FileOperationMetrics::default());
         let _scope = observe_operations(counts.clone());
@@ -39,7 +40,7 @@ fn duplicate_names_refuse_before_materialization_and_preserve_the_existing_entry
         assert!(failure.secret_written.is_none());
         assert!(!failure.passkeys_saved);
         assert_eq!(fs::read(&list).unwrap(), before);
-        let secret = dir.path().join("passkeys/owned");
+        let secret = dir.path().join_local("passkeys/owned");
         if managed {
             assert_eq!(
                 fs::read_to_string(secret).unwrap(),
@@ -71,11 +72,12 @@ fn new_inline_and_path_creation_use_existing_owned_outcomes() {
     assert!(!second.replaced);
     assert!(second.secret_written.is_none());
     let keys: Passkeys =
-        toml::from_str(&fs::read_to_string(dir.path().join("passkeys.toml")).unwrap()).unwrap();
+        toml::from_str(&fs::read_to_string(dir.path().join_local("passkeys.toml")).unwrap())
+            .unwrap();
     assert_eq!(keys.passkeys.len(), 2);
     assert_eq!(keys.get("reference").unwrap().path, "owned-user-file");
     assert_eq!(
-        fs::read_to_string(dir.path().join("passkeys/owned")).unwrap(),
+        fs::read_to_string(dir.path().join_local("passkeys/owned")).unwrap(),
         "private-fixture"
     );
 }
@@ -95,9 +97,9 @@ fn remove_and_invalid_names_are_refused_before_opening_a_list() {
             .insert_passkey(inline("../invalid", "private-fixture"))
             .is_err()
     );
-    assert!(!dir.path().join("passkeys.toml").exists());
-    assert!(!dir.path().join("passkeys.toml.lock").exists());
-    assert!(!dir.path().join("passkeys").exists());
+    assert!(!dir.path().join_local("passkeys.toml").exists());
+    assert!(!dir.path().join_local("passkeys.toml.lock").exists());
+    assert!(!dir.path().join_local("passkeys").exists());
 }
 #[test]
 fn concurrent_new_name_has_one_winner_and_no_losing_secret_side_effect() {
@@ -140,11 +142,12 @@ fn concurrent_new_name_has_one_winner_and_no_losing_secret_side_effect() {
     assert!(failure.secret_written.is_none());
     assert!(!failure.passkeys_saved);
     assert_eq!(
-        fs::read_to_string(dir.path().join("passkeys/owned")).unwrap(),
+        fs::read_to_string(dir.path().join_local("passkeys/owned")).unwrap(),
         *winner
     );
     let keys: Passkeys =
-        toml::from_str(&fs::read_to_string(dir.path().join("passkeys.toml")).unwrap()).unwrap();
+        toml::from_str(&fs::read_to_string(dir.path().join_local("passkeys.toml")).unwrap())
+            .unwrap();
     assert_eq!(keys.passkeys.len(), 1);
     assert_eq!(keys.passkeys[0].name, "owned");
 }

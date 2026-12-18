@@ -4,8 +4,8 @@
 
 ## 정책
 
-- `HOST_API_VERSION`은 메이저 버전 단위로 호스트와 plugin 사이에 매치된다 (`crates/tasty-plugin-manifest/src/types.rs::HOST_API_VERSION`).
-- minor 추가는 같은 `api_version` 내에서 호환되어야 한다. 새 필드는 **optional + default**, 새 enum variant는 `#[serde(other)]`로 fallback 가능한 형태로만 허용한다.
+- `HOST_API_VERSION`은 같은 메이저에서 호스트가 제공하는 마이너까지 지원한다 (`crates/tasty-plugin-manifest/src/types.rs::HOST_API_VERSION`).
+- 마이너 추가는 같은 메이저의 이전 플러그인과 호환되어야 한다. 새 필드는 **optional + default**, 새 enum variant는 `#[serde(other)]`로 fallback 가능한 형태로만 허용한다.
 - major 증가가 필요한 변경은 별도 RFC가 동반되어야 한다 (필드 의미 변경/제거, required 필드 추가, 에러 코드 의미 변경 등).
 - 본체와 공식 플러그인은 다른 커밋에서 빌드된다. 번들 플러그인은 루트 `official-plugins.lock.toml`이 가리키는 공식 플러그인 레포 릴리스이고, 그 릴리스는 잠금 파일의 `tasty_rev`에서 빌드됐다. 그래서 호스트는 `tasty_rev`부터 현재까지의 protocol과 호환돼야 하고, 플러그인은 그 뒤에 더해진 필드·변형을 모르는 채로 동작한다. 잠금 파일의 계약 호환 가드는 이 크레이트의 버전 값만 비교하므로 버전을 그대로 둔 schema 변경은 잡지 못한다([플러그인 패키징 — 계약 호환 가드](../../docs/dev-guide/plugin-packaging.md#계약-호환-가드)). 아래 과거 항목 중 "in-tree 재빌드"나 "본체와 함께 재빌드"를 근거로 구버전 조합의 영향을 생략한 문장은 분리 전 사실이며 지금은 성립하지 않는다.
 - 자세한 break 분류와 deprecation 절차는 [docs/dev-guide/plugin-packaging.md#생태계-정책--업데이트--호환성-분류 §4](../../docs/dev-guide/plugin-packaging.md#생태계-정책--업데이트--호환성-분류) + [docs/dev-guide/api-conventions.md](../../docs/dev-guide/api-conventions.md) 의 "안정성 정책" 절 참조.
@@ -17,6 +17,14 @@
 ### Added
 
 - `surface.focused`를 처리하는 콜백에서도 배너를 열 수 있다. `surface` 범위의 배너는 자기 surface뿐 아니라 터미널에도 열 수 있다.
+
+### Added
+
+- 플러그인 설정에 정수 범위와 항목 간 조건을 선언하고 입력 중 오류를 표시할 수 있다. 호스트 API를 `1.1`로 올려 이 설정 선언과 기존 `settings_check` 호출 제거를 함께 기록한다. API `1` 플러그인도 계속 사용할 수 있다.
+
+- 플러그인은 `lazy_webview`로 첫 표시까지 WebView 생성을 미루고 `release_hidden_webview`로 숨은 탭의 뷰를 해제할 수 있다. 생성할 때마다 소유 플러그인에 `surface.webview_created`를 보낸다.
+
+- WebView가 드러났을 때와 테마·단축키 변경 뒤 첫 표시 때 `surface.shown`을 발행한다. GUI에서 소유 플러그인의 `webview.set_url` 응답에 선택 필드 `surface_shown`을 더했다. [사건 목록](../../docs/reference/event-catalog.md)과 [API](../../docs/reference/api.md)를 참고한다.
 
 ## [0.16.2] - 2026-12-16
 
@@ -33,7 +41,7 @@
 
 ### Removed
 
-- (BREAK) 모듈 `settings_check` 를 제거했다. 타입 `SettingsCheckParams`·`SettingsCheckSource`·`SettingsCheckResponse`·`SettingsCheckItem`·`SettingsCheckVerdict`, 함수 `settings_check_method(namespace)`, 상수 `SETTINGS_CHECK_METHOD_SUFFIX` 가 함께 없어진다. host 는 `<namespace>.settings_check` 를 보내지 않고 매니페스트 `[contributes.settings_check]` 표를 읽지 않는다(남아 있어도 오류 없이 무시한다). 0.15.0과 0.15.1의 host 에는 이 호출을 시작하는 화면이 없었다. 이벤트 `plugin.settings_changed` 와 payload `events::payloads::PluginSettingsChanged { changed, removed }` 는 그대로이고 `api_version` 은 유지한다. [plugin 개발 — 설정 페이지](../../docs/dev-guide/plugin-development.md#설정-페이지).
+- (BREAK) 모듈 `settings_check` 를 제거했다. 타입 `SettingsCheckParams`·`SettingsCheckSource`·`SettingsCheckResponse`·`SettingsCheckItem`·`SettingsCheckVerdict`, 함수 `settings_check_method(namespace)`, 상수 `SETTINGS_CHECK_METHOD_SUFFIX` 가 함께 없어진다. host 는 `<namespace>.settings_check` 를 보내지 않고 매니페스트 `[contributes.settings_check]` 표를 읽지 않는다(남아 있어도 오류 없이 무시한다). 0.15.0과 0.15.1의 host 에는 이 호출을 시작하는 화면이 없었다. 이벤트 `plugin.settings_changed` 와 payload `events::payloads::PluginSettingsChanged { changed, removed }` 는 그대로다. 이 변경은 이후 호스트 API `1.1`의 설정 선언과 함께 버전 이력에 반영했다. [plugin 개발 — 설정 페이지](../../docs/dev-guide/plugin-development.md#설정-페이지).
 
 ## [0.15.0] - 2026-12-06
 

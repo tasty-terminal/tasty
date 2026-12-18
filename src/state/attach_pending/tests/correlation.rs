@@ -177,99 +177,125 @@ fn same_anchor_delta_never_collapses_an_unsent_request() {
 
 #[test]
 fn an_old_peer_creation_needs_the_matching_kind_and_anchor_shape() {
-    for creation in [
-        Creation::Tab,
-        Creation::Surface(SplitDirection::Vertical),
-        Creation::Surface(SplitDirection::Horizontal),
-        Creation::Pane(SplitDirection::Vertical),
-        Creation::Pane(SplitDirection::Horizontal),
-    ] {
-        let op = match creation {
-            Creation::Tab => tab(100),
-            Creation::Surface(d) => StructuralOp::SplitSurface {
-                surface_id: 100,
-                direction: if d == SplitDirection::Vertical {
-                    SplitAxis::Vertical
-                } else {
-                    SplitAxis::Horizontal
+    for before_split in [false, true] {
+        for creation in [
+            Creation::Tab,
+            Creation::Surface(SplitDirection::Vertical),
+            Creation::Surface(SplitDirection::Horizontal),
+            Creation::Pane(SplitDirection::Vertical),
+            Creation::Pane(SplitDirection::Horizontal),
+        ] {
+            let op = match creation {
+                Creation::Tab => tab(100),
+                Creation::Surface(d) => StructuralOp::SplitSurface {
+                    placement: if before_split {
+                        tasty_ipc::stream::SplitPlacement::Before
+                    } else {
+                        Default::default()
+                    },
+                    surface_id: 100,
+                    direction: if d == SplitDirection::Vertical {
+                        SplitAxis::Vertical
+                    } else {
+                        SplitAxis::Horizontal
+                    },
+                    surface_kind: "terminal".into(),
+                    params: serde_json::json!({}),
+                    inherit_cwd: None,
                 },
-                surface_kind: "terminal".into(),
-                params: serde_json::json!({}),
-                inherit_cwd: None,
-            },
-            Creation::Pane(d) => StructuralOp::SplitPane {
-                anchor_surface_id: 100,
-                direction: if d == SplitDirection::Vertical {
-                    SplitAxis::Vertical
-                } else {
-                    SplitAxis::Horizontal
+                Creation::Pane(d) => StructuralOp::SplitPane {
+                    placement: if before_split {
+                        tasty_ipc::stream::SplitPlacement::Before
+                    } else {
+                        Default::default()
+                    },
+                    anchor_surface_id: 100,
+                    direction: if d == SplitDirection::Vertical {
+                        SplitAxis::Vertical
+                    } else {
+                        SplitAxis::Horizontal
+                    },
+                    surface_kind: "terminal".into(),
+                    params: serde_json::json!({}),
+                    inherit_cwd: None,
                 },
-                surface_kind: "terminal".into(),
-                params: serde_json::json!({}),
-                inherit_cwd: None,
-            },
-        };
-        let changes = match creation {
-            Creation::Tab => vec![new_tab(10, 300)],
-            Creation::Surface(d) => vec![E::SurfaceSplit {
-                target: 100,
-                surface: SurfaceSpec {
-                    id: 300,
-                    kind: "terminal".into(),
-                    data: None,
-                },
-                split: split(d),
-            }],
-            Creation::Pane(d) => vec![
-                E::PaneSplit {
-                    target: 10,
-                    pane: 30,
-                    split: split(d),
-                },
-                E::TabCreated {
-                    id: 300,
-                    pane: 30,
-                    index: 0,
-                    name: "Shell".into(),
+            };
+            let changes = match creation {
+                Creation::Tab => vec![new_tab(10, 300)],
+                Creation::Surface(d) => vec![E::SurfaceSplit {
+                    target: 100,
                     surface: SurfaceSpec {
                         id: 300,
                         kind: "terminal".into(),
                         data: None,
                     },
-                },
-            ],
-        };
-        let (mut state, before) = fixture(vec![]);
-        let (_, after) = fixture(changes);
-        let (sender, _) = tasty_remote::connection::channel();
-        let view = Arc::new(());
-        let identity = Arc::downgrade(&view);
-        let r = state
-            .attach_pending
-            .begin(
-                &before.core_state,
-                &state.navigation,
-                &op,
-                sender.epoch(),
-                identity.clone(),
-                std::time::Instant::now(),
-            )
-            .unwrap();
-        r.bind(0);
-        r.result(None);
-        assert_eq!(
-            state.attach_pending.applied(
-                &after.core_state,
-                &state.navigation,
-                &sender.epoch(),
-                Some(&identity),
-                &[(900, 300)].into_iter().collect(),
-                &[900]
-            ),
-            Some(300),
-            "{creation:?}"
-        );
-        assert!(r.finished());
+                    split: SplitSpec {
+                        placement: if before_split {
+                            Placement::Before
+                        } else {
+                            Placement::After
+                        },
+                        ..split(d)
+                    },
+                }],
+                Creation::Pane(d) => vec![
+                    E::PaneSplit {
+                        target: 10,
+                        pane: 30,
+                        split: SplitSpec {
+                            placement: if before_split {
+                                Placement::Before
+                            } else {
+                                Placement::After
+                            },
+                            ..split(d)
+                        },
+                    },
+                    E::TabCreated {
+                        id: 300,
+                        pane: 30,
+                        index: 0,
+                        name: "Shell".into(),
+                        surface: SurfaceSpec {
+                            id: 300,
+                            kind: "terminal".into(),
+                            data: None,
+                        },
+                    },
+                ],
+            };
+            let (mut state, before) = fixture(vec![]);
+            let (_, after) = fixture(changes);
+            let (sender, _) = tasty_remote::connection::channel();
+            let view = Arc::new(());
+            let identity = Arc::downgrade(&view);
+            let r = state
+                .attach_pending
+                .begin(
+                    &before.core_state,
+                    &state.navigation,
+                    &op,
+                    sender.epoch(),
+                    identity.clone(),
+                    std::time::Instant::now(),
+                )
+                .unwrap();
+            r.bind(0);
+            r.result(None);
+            assert_eq!(
+                state.attach_pending.applied(
+                    &after.core_state,
+                    &state.navigation,
+                    &sender.epoch(),
+                    Some(&identity),
+                    &[(900, 300)].into_iter().collect(),
+                    &[900]
+                ),
+                Some(300),
+                "{creation:?}"
+            );
+            assert!(r.finished());
+        }
     }
 }
 #[test]
@@ -354,6 +380,7 @@ fn a_different_creation_shape_cannot_complete_a_surface_split() {
     let view = Arc::new(());
     let identity = Arc::downgrade(&view);
     let op = StructuralOp::SplitSurface {
+        placement: Default::default(),
         surface_id: 100,
         direction: SplitAxis::Vertical,
         surface_kind: "terminal".into(),

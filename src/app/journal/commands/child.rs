@@ -129,6 +129,20 @@ pub(super) fn resolve_spawn(
         }
     };
     let workspace = target.id;
+    let source_surface = match &parent {
+        crate::core::child_parent::ParentKey::Surface(surface) => Some(*surface),
+        crate::core::child_parent::ParentKey::External(_) if attach_parent.is_none() => {
+            params::optional_u32(input, "origin_surface", &id)?
+        }
+        _ => None,
+    };
+    if let Some(surface) = source_surface {
+        session
+            .runtime
+            .child_terminals
+            .check_spawn_target(surface, workspace)
+            .map_err(bad)?;
+    }
     let tab_index = pane_value.tabs.len();
     let cwd = optional_str(input, "cwd");
     // 원격 holder 의 경로는 그 client 에서 바꾸지 않고 오므로, 상대 경로를 이 프로세스 cwd 로 풀지 않는다.
@@ -157,7 +171,7 @@ pub(super) fn resolve_spawn(
     let receipt = session
         .runtime
         .child_terminals
-        .reserve(&parent)
+        .reserve_at(&parent, source_surface, workspace)
         .map_err(|reason| JsonRpcResponse::internal_error(id.clone(), reason))?;
     let index = 0;
     let command = optional_str(input, "command");

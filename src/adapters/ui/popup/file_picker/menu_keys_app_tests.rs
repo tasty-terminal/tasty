@@ -2,15 +2,16 @@
 //! 경로와 팝업 층 프레임으로 본다. 하네스는 [`super::list_keys_app_tests`] 의 것이다.
 use super::list_keys_app_tests::{App, load, open_picker};
 use crate::adapters::ui::popup::window_input_test_support::click_widget_at;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 경로가 피커 폭에 들어가지 않아 `…` 로 접히는 깊은 폴더. 맨 안쪽 폴더 경로를 돌려준다.
 fn deep_tree(root: &std::path::Path) -> std::path::PathBuf {
     let mut dir = root.to_path_buf();
     for i in 0..12 {
-        dir = dir.join(format!("a-long-folder-segment-{i:02}"));
+        dir = dir.join_local(format!("a-long-folder-segment-{i:02}"));
     }
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("c.txt"), b"").unwrap();
+    std::fs::write(dir.join_local("c.txt"), b"").unwrap();
     dir
 }
 
@@ -164,8 +165,8 @@ fn check_menu_order(before_enter: bool, reverse: bool) {
 /// 로컬 `dir` 경로 막대의 루트 크럼 글자. paths.rs 가 만드는 표기(Unix `/`, Windows 드라이브·UNC 루트)다.
 fn root_label(dir: &std::path::Path) -> String {
     let dir = dir.to_string_lossy();
-    let ancestors = super::paths::path_ancestors(false, &dir);
-    super::paths::crumb_label(false, &ancestors[0])
+    let ancestors = super::paths::path_ancestors(None, &dir);
+    super::paths::crumb_label(None, &ancestors[0])
 }
 
 /// [priority] 열린 `…` 메뉴가 키를 갖는다: 메뉴가 열린 채 다른 패스의 Shift+Tab 으로 포커스가 메뉴 밖 루트 링크로 가도,

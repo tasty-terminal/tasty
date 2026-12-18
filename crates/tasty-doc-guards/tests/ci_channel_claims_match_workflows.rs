@@ -23,6 +23,7 @@
 #![allow(clippy::let_underscore_must_use)]
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, normalized_rel, walk_with_floor};
 use tasty_doc_guards::temp_scratch::Scratch;
@@ -346,10 +347,13 @@ fn invocation(tail: String) -> (Combo, String) {
 
 /// 자동 잡의 `cargo test` 호출들 — (조합, 인자 꼬리).
 fn automatic_test_invocations(root: &Path) -> Vec<(Combo, String)> {
-    automatic_cargo_tails_of_dir(&root.join(".github/workflows"), &CALLER_SUPPLIED_FLOOR)
-        .into_iter()
-        .map(invocation)
-        .collect()
+    automatic_cargo_tails_of_dir(
+        &root.join_local(".github/workflows"),
+        &CALLER_SUPPLIED_FLOOR,
+    )
+    .into_iter()
+    .map(invocation)
+    .collect()
 }
 
 /// 모든 패키지를 고른 호출이 없으면 실제로 도는 통합 타깃만 보고한다.
@@ -432,11 +436,11 @@ fn toml_array(block: &str, key: &str) -> Vec<String> {
 
 /// 워크스페이스의 매니페스트 경로들 — 루트 + `crates/*`.
 fn manifests(root: &Path) -> Vec<PathBuf> {
-    let mut out = vec![root.join("Cargo.toml")];
-    if let Ok(entries) = std::fs::read_dir(root.join("crates")) {
+    let mut out = vec![root.join_local("Cargo.toml")];
+    if let Ok(entries) = std::fs::read_dir(root.join_local("crates")) {
         let mut found: Vec<PathBuf> = entries
             .flatten()
-            .map(|e| e.path().join("Cargo.toml"))
+            .map(|e| e.path().join_local("Cargo.toml"))
             .filter(|m| m.is_file())
             .collect();
         found.sort();
@@ -630,12 +634,15 @@ fn gui_pass_counts_missing_marker(text: &str, marker: &str) -> Vec<usize> {
 
 /// 통합 테스트 타깃 이름 -> 그 소스 경로.
 fn integration_target_path(root: &Path, name: &str) -> Option<PathBuf> {
-    let direct = root.join("tests").join(format!("{name}.rs"));
+    let direct = root.join_local("tests").join_local(format!("{name}.rs"));
     if direct.is_file() {
         return Some(direct);
     }
-    for entry in std::fs::read_dir(root.join("crates")).ok()?.flatten() {
-        let path = entry.path().join("tests").join(format!("{name}.rs"));
+    for entry in std::fs::read_dir(root.join_local("crates")).ok()?.flatten() {
+        let path = entry
+            .path()
+            .join_local("tests")
+            .join_local(format!("{name}.rs"));
         if path.is_file() {
             return Some(path);
         }
@@ -666,10 +673,15 @@ fn owning_package(root: &Path, source: &Path) -> Option<String> {
         .components()
         .map(|c| c.as_os_str().to_string_lossy().to_string());
     match parts.next()?.as_str() {
-        "tests" => package_name(&root.join("Cargo.toml")),
+        "tests" => package_name(&root.join_local("Cargo.toml")),
         "crates" => {
             let dir = parts.next()?;
-            package_name(&root.join("crates").join(dir).join("Cargo.toml"))
+            package_name(
+                &root
+                    .join_local("crates")
+                    .join_local(dir)
+                    .join_local("Cargo.toml"),
+            )
         }
         _ => None,
     }
@@ -743,7 +755,7 @@ fn integration_target_channels(
 
 /// 자동 잡의 호출이 본체 lib 테스트를 포함하는지 워크플로에서 확인한다.
 fn lib_tests_run_automatically(root: &Path) -> bool {
-    let main = package_name(&root.join("Cargo.toml"));
+    let main = package_name(&root.join_local("Cargo.toml"));
     automatic_test_invocations(root).iter().any(|(_, tail)| {
         // `-p <다른 패키지>` 로 좁힌 잡은 본체의 lib 유닛을 안 돌린다.
         if !selects_package(tail, main.as_deref()) {
@@ -1517,7 +1529,7 @@ fn the_gui_ignored_layer_has_no_single_value() {
     const CLAIM_DOC: &str = "docs/dev-guide/ci-gates.md";
     let root = repo_root();
 
-    let common = root.join("tests/gui_common/mod.rs");
+    let common = root.join_local("tests/gui_common/mod.rs");
     let common_text = std::fs::read_to_string(&common).expect("tests/gui_common/mod.rs 가 없다");
     let (a_live, b_live) = gui_amplifiers_live(&common_text).expect(
         "GUI 공유 인스턴스 구조를 찾지 못해 판정할 수 없다. gui_amplifiers_live와 실제 하네스를 대조한다.",
@@ -1574,7 +1586,8 @@ fn the_gui_suite_channel_claim_points_the_same_way_as_the_workflows() {
     const CLAIM_DOC: &str = "docs/dev-guide/ci-gates.md";
     let root = repo_root();
 
-    let calls = automatic_cargo_tails_of_dir(&root.join(".github/workflows"), &WORKFLOW_FLOOR);
+    let calls =
+        automatic_cargo_tails_of_dir(&root.join_local(".github/workflows"), &WORKFLOW_FLOOR);
     assert!(
         calls.len() >= 8,
         "자동 시험 호출을 {}개만 읽었다. 수집이 누락되면 ignored 실행 플래그의 부재를 잘못 판단할 수 있다.",
@@ -1588,7 +1601,7 @@ fn the_gui_suite_channel_claim_points_the_same_way_as_the_workflows() {
         .filter(|c| can_reach_gui_tests(c))
         .collect();
 
-    let doc_text = std::fs::read_to_string(root.join(CLAIM_DOC))
+    let doc_text = std::fs::read_to_string(root.join_local(CLAIM_DOC))
         .unwrap_or_else(|e| panic!("{CLAIM_DOC} 를 읽지 못했다: {e}"));
     assert!(
         doc_text.contains("gui_tests"),
@@ -1714,7 +1727,7 @@ fn theme_channel_claims(text: &str, target: &str, channels: &[String]) -> (usize
 fn theme_target_workflows(root: &Path, target: &str) -> Vec<String> {
     let features = test_target_features(root);
     let mut channels = Vec::new();
-    for workflow in workflow_files(&root.join(".github/workflows"), &WORKFLOW_FLOOR) {
+    for workflow in workflow_files(&root.join_local(".github/workflows"), &WORKFLOW_FLOOR) {
         let text = std::fs::read_to_string(&workflow.path).expect("워크플로를 읽지 못했다");
         if !has_automatic_trigger(&text) {
             continue;
@@ -1741,7 +1754,7 @@ fn theme_target_workflows(root: &Path, target: &str) -> Vec<String> {
 #[test]
 fn the_theme_table_keeps_the_two_channels_apart() {
     let root = repo_root();
-    let path = root.join("docs/design/systems/theme.md");
+    let path = root.join_local("docs/design/systems/theme.md");
     let text = std::fs::read_to_string(&path).expect("theme.md 를 읽지 못했다");
     let target = "design_token_adherence";
     assert!(
@@ -2155,7 +2168,7 @@ fn workflow_dir(name: &str, files: &[(&str, &str)]) -> Scratch {
     let dir = probe.path();
     std::fs::create_dir_all(dir).expect("합성 워크플로 디렉토리를 만들지 못했다");
     for (file, body) in files {
-        std::fs::write(dir.join(file), body).expect("합성 워크플로를 쓰지 못했다");
+        std::fs::write(dir.join_local(file), body).expect("합성 워크플로를 쓰지 못했다");
     }
     probe
 }
@@ -2164,13 +2177,15 @@ fn workflow_dir(name: &str, files: &[(&str, &str)]) -> Scratch {
 fn fake_repo(name: &str, targets: &[(&str, &str)], workflows: &[(&str, &str)]) -> Scratch {
     let probe = Scratch::new(&format!("ci-repo-{name}"));
     let dir = probe.path();
-    std::fs::create_dir_all(dir.join("tests")).expect("합성 tests/ 를 만들지 못했다");
-    std::fs::create_dir_all(dir.join(".github/workflows")).expect("합성 워크플로를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local("tests")).expect("합성 tests/ 를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local(".github/workflows"))
+        .expect("합성 워크플로를 만들지 못했다");
     for (file, body) in targets {
-        std::fs::write(dir.join("tests").join(file), body).expect("합성 타깃을 쓰지 못했다");
+        std::fs::write(dir.join_local("tests").join_local(file), body)
+            .expect("합성 타깃을 쓰지 못했다");
     }
     for (file, body) in workflows {
-        std::fs::write(dir.join(".github/workflows").join(file), body)
+        std::fs::write(dir.join_local(".github/workflows").join_local(file), body)
             .expect("합성 워크플로를 쓰지 못했다");
     }
     probe
@@ -2235,13 +2250,19 @@ fn an_example_command_inside_an_explanation_is_not_a_claim() {
 fn fake_two_package_repo(name: &str) -> Scratch {
     let probe = fake_repo(name, &[("root_side.rs", &one_test("a"))], &[]);
     let dir = probe.path();
-    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"rootpkg\"\n")
-        .expect("루트 매니페스트를 쓰지 못했다");
-    let sub = dir.join("crates/subpkg");
-    std::fs::create_dir_all(sub.join("tests")).expect("합성 크레이트를 만들지 못했다");
-    std::fs::write(sub.join("Cargo.toml"), "[package]\nname = \"subpkg\"\n")
-        .expect("크레이트 매니페스트를 쓰지 못했다");
-    std::fs::write(sub.join("tests/sub_side.rs"), one_test("b"))
+    std::fs::write(
+        dir.join_local("Cargo.toml"),
+        "[package]\nname = \"rootpkg\"\n",
+    )
+    .expect("루트 매니페스트를 쓰지 못했다");
+    let sub = dir.join_local("crates/subpkg");
+    std::fs::create_dir_all(sub.join_local("tests")).expect("합성 크레이트를 만들지 못했다");
+    std::fs::write(
+        sub.join_local("Cargo.toml"),
+        "[package]\nname = \"subpkg\"\n",
+    )
+    .expect("크레이트 매니페스트를 쓰지 못했다");
+    std::fs::write(sub.join_local("tests/sub_side.rs"), one_test("b"))
         .expect("크레이트 타깃을 쓰지 못했다");
     probe
 }
@@ -2278,7 +2299,7 @@ fn a_package_narrowed_job_does_not_reach_another_package() {
 fn a_workspace_exclusion_requires_another_call_for_that_packages_targets() {
     let probe = fake_two_package_repo("pkgexclude");
     let root = probe.path();
-    let workflow = root.join(".github/workflows/only-sub.yml");
+    let workflow = root.join_local(".github/workflows/only-sub.yml");
     let mut files = Vec::new();
     collect_files(root, &mut files);
     let excluded = AUTOMATIC_FULL.replace("--workspace", "--workspace --exclude=subpkg");
@@ -2302,14 +2323,14 @@ fn a_package_narrowed_job_is_not_a_lib_channel() {
     let dir_probe = fake_two_package_repo("pkglib");
     let dir = dir_probe.path();
     std::fs::write(
-        dir.join(".github/workflows/only-sub.yml"),
+        dir.join_local(".github/workflows/only-sub.yml"),
         "on:\n  push:\n    branches: [main]\njobs:\n  j:\n    steps:\n      - run: cargo test -p subpkg --locked\n",
     )
     .expect("합성 워크플로를 쓰지 못했다");
     assert!(!lib_tests_run_automatically(dir));
 
     std::fs::write(
-        dir.join(".github/workflows/only-sub.yml"),
+        dir.join_local(".github/workflows/only-sub.yml"),
         "on:\n  push:\n    branches: [main]\njobs:\n  j:\n    steps:\n      - run: cargo test -p rootpkg --locked\n",
     )
     .expect("합성 워크플로를 쓰지 못했다");
@@ -2852,7 +2873,7 @@ struct GateListAudit {
 
 /// 실제 문서와 합성 트리가 같은 순회·문장 분류·목록 대조를 사용한다.
 fn gate_list_audit(root: &Path, floor: &Floor) -> GateListAudit {
-    let index = gate_scripts_by_workflow(&root.join(".github/workflows"), floor);
+    let index = gate_scripts_by_workflow(&root.join_local(".github/workflows"), floor);
     assert!(
         !index.is_empty(),
         "게이트 스크립트를 호출하는 워크플로를 찾지 못했다. 문서 판정 전에 워크플로 수집·명령 추출을 확인한다."
@@ -3087,7 +3108,8 @@ fn gate_list_audit_checks_complete_partial_single_and_empty_claims() {
     ];
     for (name, text, mentions, named, none, judged, missing, wrong) in cases {
         let probe = fake_repo(name, &[], &[("alpha.yml", ALPHA), ("beta.yml", BETA)]);
-        std::fs::write(probe.path().join("README.md"), text).expect("합성 설명을 쓰지 못했다");
+        std::fs::write(probe.path().join_local("README.md"), text)
+            .expect("합성 설명을 쓰지 못했다");
         let got = gate_list_audit(probe.path(), &CALLER_SUPPLIED_FLOOR);
         assert_eq!(
             (
@@ -3194,7 +3216,7 @@ const PROTECTED_STEPS: usize = 14;
 
 fn workflow_texts() -> Vec<(String, String)> {
     let root = repo_root();
-    workflow_files(&root.join(".github/workflows"), &WORKFLOW_FLOOR)
+    workflow_files(&root.join_local(".github/workflows"), &WORKFLOW_FLOOR)
         .into_iter()
         .map(|w| {
             let name = w
@@ -3220,7 +3242,9 @@ const GALLERY_WORKFLOW: &str = "crossplatform-check.yml";
 const PREPARE_SUCCESS: &str = "${{ !cancelled() && steps.prepare.outcome == 'success' }}";
 
 fn gallery_workflow() -> String {
-    let path = repo_root().join(".github/workflows").join(GALLERY_WORKFLOW);
+    let path = repo_root()
+        .join_local(".github/workflows")
+        .join_local(GALLERY_WORKFLOW);
     std::fs::read_to_string(path).expect("워크플로를 읽는다")
 }
 

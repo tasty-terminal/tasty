@@ -4,12 +4,13 @@
 //! 여부와 이 목록 밖의 창은 판단하지 않는다. 계약: `docs/design/policies/key-mapping.md`의 "편집 키 판정".
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 /// egui-winit에 이벤트를 넘기는 호출. 판정은 이보다 앞에 있어야 한다.
 const EGUI_WINIT: &str = "handle_egui_event(";
 
 fn body(rel: &str, signature: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
@@ -156,7 +157,7 @@ fn auxiliary_windows_go_through_the_judged_event_flow() {
         "src/view/preset.rs",
         "src/view/plugins.rs",
     ] {
-        let src = std::fs::read_to_string(repo_root().join(rel))
+        let src = std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"));
         assert!(
             !strip_comments(&src).contains("handle_egui_event"),
@@ -189,7 +190,7 @@ fn auxiliary_windows_go_through_the_judged_event_flow() {
 #[test]
 fn the_address_band_hears_that_the_edit_key_passed() {
     let read = |rel: &str| {
-        std::fs::read_to_string(repo_root().join(rel))
+        std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n")
     };

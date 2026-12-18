@@ -1,5 +1,8 @@
 //! File inventory for comparing a plugin folder with its installed copy.
 //! The inventory describes bytes, not a publisher or an authorization decision.
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 use sha2::{Digest, Sha256};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -118,7 +121,7 @@ pub fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let ty = entry.file_type()?;
-        let dest_path = dst.join(entry.file_name());
+        let dest_path = dst.join_local(entry.file_name());
         if ty.is_dir() {
             copy_dir_recursive(&entry.path(), &dest_path)?;
         } else if ty.is_file() {
@@ -138,29 +141,29 @@ mod tests {
     fn content_names_and_membership_are_compared_even_for_unchanged_manifest() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        fs::write(root.join("tasty-plugin.toml"), "manifest").unwrap();
-        fs::create_dir(root.join("lang")).unwrap();
-        fs::write(root.join("lang/en.toml"), "one").unwrap();
+        fs::write(root.join_local("tasty-plugin.toml"), "manifest").unwrap();
+        fs::create_dir(root.join_local("lang")).unwrap();
+        fs::write(root.join_local("lang/en.toml"), "one").unwrap();
         let original = PackageFiles::capture(root).unwrap();
         assert_eq!(original.0[0].name, "lang/en.toml");
-        fs::create_dir(root.join("empty")).unwrap();
+        fs::create_dir(root.join_local("empty")).unwrap();
         assert_eq!(original, PackageFiles::capture(root).unwrap());
-        fs::write(root.join("lang/en.toml"), "two").unwrap();
+        fs::write(root.join_local("lang/en.toml"), "two").unwrap();
         assert_ne!(original, PackageFiles::capture(root).unwrap());
-        fs::remove_file(root.join("lang/en.toml")).unwrap();
+        fs::remove_file(root.join_local("lang/en.toml")).unwrap();
         assert_ne!(original, PackageFiles::capture(root).unwrap());
-        fs::write(root.join("lang/other.toml"), "one").unwrap();
+        fs::write(root.join_local("lang/other.toml"), "one").unwrap();
         assert_ne!(original, PackageFiles::capture(root).unwrap());
-        fs::write(root.join("lang/en.toml"), "one").unwrap();
+        fs::write(root.join_local("lang/en.toml"), "one").unwrap();
         assert_ne!(original, PackageFiles::capture(root).unwrap());
     }
 
     #[test]
     fn hard_links_are_not_inventory_entries() {
         let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("file");
+        let file = tmp.path().join_local("file");
         fs::write(&file, "text").unwrap();
-        fs::hard_link(file, tmp.path().join("other")).unwrap();
+        fs::hard_link(file, tmp.path().join_local("other")).unwrap();
         assert!(PackageFiles::capture(tmp.path()).is_err());
     }
 
@@ -168,7 +171,7 @@ mod tests {
     #[test]
     fn linked_directories_are_not_followed() {
         let tmp = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink(tmp.path(), tmp.path().join("back")).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), tmp.path().join_local("back")).unwrap();
         assert!(PackageFiles::capture(tmp.path()).is_err());
     }
 }

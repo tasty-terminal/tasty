@@ -7,6 +7,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::{DispatchOutcome, TaskExecutor};
 use tasty_agent::task::TaskCreateOpts;
@@ -23,7 +24,7 @@ const DB: &str = "/";
 
 fn ctx() -> (tempfile::TempDir, RunnerContext) {
     let td = tempfile::tempdir().unwrap();
-    let mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
     let ctx = RunnerContext {
         scope_stopping: Arc::new(AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
@@ -69,8 +70,7 @@ fn sleeper_with(ctx: &RunnerContext, metadata: serde_json::Value) -> tasty_agent
 }
 
 fn now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .unwrap()
         .as_millis() as u64
 }
@@ -164,7 +164,7 @@ fn a_running_task_keeps_its_ttl_lease_while_the_runner_watches_it() {
     // 없이 읽는 관측으로는 완료를 볼 수 없다. 기한 검사는 이미 읽기 뒤·maintain 앞에 있다.
     while db_holder(&ctx).is_some() && Instant::now() < deadline {
         exec.maintain();
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert_eq!(db_holder(&ctx), None);
 }
@@ -350,7 +350,7 @@ fn a_running_task_keeps_its_ttl_permit_while_the_runner_watches_it() {
     // 없이 읽는 관측으로는 완료를 볼 수 없다. 기한 검사는 이미 읽기 뒤·maintain 앞에 있다.
     while !gpu_holder(&ctx).is_empty() && Instant::now() < deadline {
         exec.maintain();
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(gpu_holder(&ctx).is_empty());
 }

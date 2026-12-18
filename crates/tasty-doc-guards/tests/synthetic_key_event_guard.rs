@@ -7,9 +7,10 @@
 //! 이 가드는 실행 동작 대신 소스의 문자열 위치를 비교한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = tasty_doc_guards::repo_root().join(rel);
+    let p: PathBuf = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 

@@ -76,7 +76,8 @@ const BY_CONTENT: (Tok, Tok, Tok) = (Tok::Transparent, Tok::Transparent, Tok::Tr
 
 /// 공통 정의와 Linux 전용 폴백 메뉴, 설정 창의 단축키 충돌 팝업.
 const EXPECTED: &[Row] = &[
-    row("notifications", false, false, true, PANEL),
+    row("screenshot_queue", false, true, true, PANEL),
+    row("notifications", false, true, true, PANEL),
     row("convert_surface", true, false, false, PANEL),
     row("explorer_conflict", true, false, true, RAISED),
     row("script_changed_confirm", true, false, true, RAISED),
@@ -135,7 +136,6 @@ const EXPECTED: &[Row] = &[
         false,
         (Tok::SurfaceRaised, Tok::MenuBorder, Tok::BorderFrame),
     ),
-    #[cfg(target_os = "linux")]
     row(
         "fallback_menu",
         false,
@@ -157,7 +157,7 @@ const EXPECTED: &[Row] = &[
     row("confirm_delete_category", true, false, false, RAISED),
     row("confirm_force_detach_workspace", true, false, false, RAISED),
     row("confirm_close_remote", true, false, false, RAISED),
-    row("remote_row", false, true, false, RAISED),
+    row("remote_row", false, true, false, PANEL),
     row("tutorial_topics", true, false, false, PANEL),
     // 단축키 도움말은 옛 명부에 없던 정의다. 셸은 콘텐츠가 modhint 토큰으로 그린다.
     row("modifier_hint", false, true, true, BY_CONTENT),
@@ -224,7 +224,7 @@ fn the_table_covers_every_declared_popup_once() {
     let ids: Vec<&str> = declared().iter().map(|(id, _)| *id).collect();
     assert_eq!(
         ids.len(),
-        36 + usize::from(cfg!(target_os = "linux")),
+        38 + usize::from(cfg!(target_os = "linux")),
         "공통 정의와 Linux 전용 메뉴 및 설정 창의 단축키 충돌 확인"
     );
     let mut sorted = ids.clone();
@@ -309,6 +309,7 @@ const INPUT_EXPECTED: &[(&str, PopupKeyboard, PopupEscape, PopupOutsideClick, bo
     use PopupKeyboard::{Keys, Text};
     use PopupOutsideClick::{Close as OutClose, Unfocus as OutUnfocus};
     &[
+        ("screenshot_queue", Keys, EscClose, OutUnfocus, true),
         ("notifications", Keys, EscClose, OutUnfocus, true),
         ("convert_surface", Keys, EscClose, OutClose, true),
         ("explorer_conflict", Keys, EscIgnore, OutUnfocus, true),
@@ -337,7 +338,6 @@ const INPUT_EXPECTED: &[(&str, PopupKeyboard, PopupEscape, PopupOutsideClick, bo
         ("apply_tab_preset", Keys, EscClose, OutClose, true),
         ("apply_pane_preset", Keys, EscClose, OutClose, true),
         ("tools_menu", Keys, EscClose, OutClose, true),
-        #[cfg(target_os = "linux")]
         ("fallback_menu", Keys, EscClose, OutClose, true),
         ("mouse_capture_banner_menu", Keys, EscClose, OutClose, true),
         ("confirm_delete_category", Keys, EscClose, OutClose, true),
@@ -410,13 +410,13 @@ fn only_attached_menus_and_notices_leave_their_scope_uncovered() {
         bare,
         [
             "approval",
-            #[cfg(target_os = "linux")]
             "fallback_menu",
             "modifier_hint",
             "mouse_capture_banner_menu",
             "notifications",
             "remote_row",
             "restore_notice",
+            "screenshot_queue",
             "search_bar",
             "tools_menu",
         ]
@@ -503,7 +503,7 @@ fn a_fresh_copy_keeps_the_declared_escape_and_keyboard() {
     );
 }
 
-/// T-4a3-J2: 덮지 않고 키를 받는 정의(`covers_scope` 거짓, `keyboard` 가 None 이 아님)는 알려진 여섯이다. 그 여섯은
+/// T-4a3-J2: 덮지 않고 키를 받는 정의(`covers_scope` 거짓, `keyboard` 가 None 이 아님)는 아래와 같다. 이들은
 /// 내용이 Esc 를 쓰고 닫지 않는 갈래가 없어 사건 시점 해제 뒤 포커스를 되돌리지 않는다. 연결 팝업(remote_row)은 열 때
 /// 덮을지 정하고 선언은 덮지 않는 모양이다.
 #[test]
@@ -518,11 +518,11 @@ fn non_covering_popups_match_the_known_set() {
         ids,
         [
             "approval",
-            #[cfg(target_os = "linux")]
             "fallback_menu",
             "mouse_capture_banner_menu",
             "notifications",
             "remote_row",
+            "screenshot_queue",
             "search_bar",
             "tools_menu",
         ],

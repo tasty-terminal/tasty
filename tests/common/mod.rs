@@ -15,6 +15,9 @@
 pub mod spawn_diag;
 
 mod startup;
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 use startup::{StartupFailure, StartupTimeline};
 
 /// 일부 스위트가 직접 붙이는 번들 준비 실패 진단.
@@ -103,6 +106,24 @@ pub struct TestWorkspace {
 
 /// 공용 인스턴스의 포트 파일 이름. 격리 홈(`tasty-test-home-<pid>-<무작위>`) 바로 아래에 있다.
 pub const TEST_PORT_FILE: &str = "tasty-test.port";
+// 이 프로세스가 직접 띄운 호스트만 기록한다. 가짜 TCP 서버 시험에는 레코드가 없다.
+static RECORDS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<u16, PathBuf>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn register_port(port: u16, path: &std::path::Path) {
+    RECORDS
+        .lock()
+        .expect("test connection registry poisoned")
+        .insert(port, tasty_ipc::connection_record::record_path_for(path));
+}
+
+pub fn connection_token(port: u16) -> Option<tasty_ipc::connection_record::ConnectionToken> {
+    let path = RECORDS.lock().ok()?.get(&port)?.clone();
+    tasty_ipc::connection_record::read_record(&path)
+        .ok()
+        .filter(|r| r.port == port)
+        .map(|r| r.token)
+}
 
 pub struct TastyInstance {
     process: Child,
@@ -131,7 +152,7 @@ fn write_isolated_config(
     restore_layout: bool,
     extra: &str,
 ) {
-    let tasty_dir = isolated_home.join(".tasty");
+    let tasty_dir = isolated_home.join_local(".tasty");
     std::fs::create_dir_all(&tasty_dir).expect("failed to create isolated .tasty dir");
 
     let shell_path = ISOLATED_SHELL;
@@ -155,7 +176,7 @@ link_click_modifier = "ctrl"
         inherit_cwd = inherit_cwd,
         restore_layout = restore_layout
     );
-    std::fs::write(tasty_dir.join("config.toml"), config + extra)
+    std::fs::write(tasty_dir.join_local("config.toml"), config + extra)
         .expect("failed to write isolated config.toml");
 }
 
@@ -178,18 +199,21 @@ pub fn exchange(port: u16, method: &str, params: &Value, wait: Duration) -> Resu
             Err(e) if attempt == 2 => {
                 return Err(format!("failed to connect for '{}': {}", method, e));
             }
-            Err(_) => std::thread::sleep(Duration::from_millis(500)),
+            Err(_) => tasty_utils::time::sleep(Duration::from_millis(500)),
         }
     }
     let mut stream = connected.expect("the loop returns or connects");
     stream.set_read_timeout(Some(wait)).ok();
 
-    let request = serde_json::json!({
+    let mut request = serde_json::json!({
         "jsonrpc": "2.0",
         "method": method,
         "params": params,
         "id": 1
     });
+    if let Some(token) = connection_token(port) {
+        request["connection_token"] = token.expose_hex().into();
+    }
     let mut msg = serde_json::to_string(&request).unwrap();
     msg.push('\n');
     let unanswered = "the request may have run, so it was not sent again";
@@ -246,7 +270,7 @@ impl TastyInstance {
             spawn_diag::owned_root(&format!("tasty-test-home-{}-", std::process::id()));
         let isolated_home = home_owner.path().to_path_buf();
         // 서버는 포트 파일 옆에 연결 레코드를 게시한다. 사용자 지정 포트 파일의 폴더는 권한을 바꾸지 않고,
-        // 남에게 열려 있으면 레코드 없이 뜬다. 그래서 공용 temp 폴더가 아니라 이 실행만의 홈 안에 두고,
+        // 남에게 열려 있으면 시작하지 않는다. 그래서 공용 temp 폴더가 아니라 이 실행만의 홈 안에 두고,
         // 그 홈을 소유자 전용으로 만든다. 데이터 루트(`.tasty`) 밖이다.
         #[cfg(unix)]
         {
@@ -254,10 +278,10 @@ impl TastyInstance {
             std::fs::set_permissions(&isolated_home, std::fs::Permissions::from_mode(0o700))
                 .expect("failed to make the isolated home private");
         }
-        let port_file = isolated_home.join(TEST_PORT_FILE);
+        let port_file = isolated_home.join_local(TEST_PORT_FILE);
         // ZDOTDIR이 가리키는 격리 홈에 빈 셸 설정을 둔다.
-        std::fs::write(isolated_home.join(".zshrc"), "").ok();
-        std::fs::write(isolated_home.join(".bashrc"), "").ok();
+        std::fs::write(isolated_home.join_local(".zshrc"), "").ok();
+        std::fs::write(isolated_home.join_local(".bashrc"), "").ok();
 
         // 셸을 명시한 설정을 미리 써 사용자 환경의 자동 탐지를 피한다.
         write_isolated_config(&isolated_home, inherit_cwd, restore_layout, extra_config);
@@ -268,7 +292,7 @@ impl TastyInstance {
             .arg(port_file.to_str().unwrap())
             .env("HOME", &isolated_home)
             // Windows 경로 해석은 HOME만으로 격리되지 않아 TASTY_HOME도 명시한다.
-            .env("TASTY_HOME", isolated_home.join(".tasty"))
+            .env("TASTY_HOME", isolated_home.join_local(".tasty"))
             .env("ZDOTDIR", &isolated_home)
             .env_remove("OH_MY_ZSH")
             .env_remove("ZSH")
@@ -282,7 +306,7 @@ impl TastyInstance {
         // 시험이 사용자 데스크톱에서 브라우저·파일 관리자를 열지 않도록 기록 모드를 사용한다.
         spawn_diag::apply_os_open_record(&mut command, &isolated_home);
         // 번들 사용을 선언한 시험만 번들을 준비한다. 나머지는 빈 번들로 시작한다.
-        spawn_diag::apply_bundle_opt_in(&mut command, &isolated_home.join(".tasty"));
+        spawn_diag::apply_bundle_opt_in(&mut command, &isolated_home.join_local(".tasty"));
         // 사용자가 보고 있는 디스플레이를 그대로 물려받지 않도록 시험용 화면 설정을 적용한다.
         spawn_diag::apply_display_policy(&mut command);
         // 부모가 종료돼 Drop이 실행되지 않는 경우의 자식 정리는 spawn_child가 맡는다. Self 생성 전 panic도 process 소유 객체가 처리한다.
@@ -349,6 +373,7 @@ impl TastyInstance {
         startup.port_found();
         let port = published.expect("written implies a parsed port");
 
+        register_port(port, &port_file);
         let instance = Self {
             process: process.release(),
             port,
@@ -541,7 +566,7 @@ impl TastyInstance {
     pub fn loopback_profile(&self, port: u16) -> String {
         use std::io::Write;
         let name = format!("loopback-{port}");
-        let file = self.tasty_home().join("remote-profiles.toml");
+        let file = self.tasty_home().join_local("remote-profiles.toml");
         let _held = tasty_utils::file_replace::lock(&file).unwrap();
         if !std::fs::read_to_string(&file)
             .unwrap_or_default()
@@ -563,13 +588,13 @@ impl TastyInstance {
     /// 설정 변경·reload 시험에 쓰는 격리 TASTY_HOME.
     #[allow(dead_code)] // 일부 test binary 만 사용
     pub fn tasty_home(&self) -> PathBuf {
-        self.isolated_home.join(".tasty")
+        self.isolated_home.join_local(".tasty")
     }
 
     /// 실제로 실행하지 않고 기록한 OS 열기 요청의 파일.
     #[allow(dead_code)] // 일부 test binary 만 사용
     pub fn os_open_log(&self) -> PathBuf {
-        self.isolated_home.join(spawn_diag::OS_OPEN_LOG_FILE)
+        self.isolated_home.join_local(spawn_diag::OS_OPEN_LOG_FILE)
     }
 
     /// 이 인스턴스가 포트 파일 옆에 게시한 연결 레코드의 경로.
@@ -599,6 +624,7 @@ impl TastyInstance {
         stream.set_read_timeout(Some(Duration::from_secs(5))).ok();
         let request = serde_json::json!({
             "jsonrpc": "2.0",
+            "connection_token":connection_token(self.port).as_ref().map(|t|t.expose_hex()),
             "method": "system.shutdown",
             "params": {},
             "id": 1
@@ -623,7 +649,7 @@ impl TastyInstance {
         let reaped = spawn_diag::reap_or_kill(self.process.id(), Duration::from_millis(200));
         #[cfg(not(unix))]
         let reaped = {
-            std::thread::sleep(Duration::from_millis(200));
+            tasty_utils::time::sleep(Duration::from_millis(200));
             // taskkill /F /T 는 끝날 때까지 기다린다.
             force_kill(self.process.id());
             true
@@ -639,7 +665,7 @@ impl TastyInstance {
 impl Drop for TastyInstance {
     fn drop(&mut self) {
         self.shutdown();
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
         force_kill(self.process.id());
         let _ = self.process.wait();
         // 자식이 종료돼야 stderr EOF가 오므로 종료 뒤 배출 스레드를 join한다.
@@ -665,11 +691,11 @@ impl SharedHome {
         let owner =
             spawn_diag::owned_root(&format!("tasty-test-shared-home-{}-", std::process::id()));
         let root = owner.path().to_path_buf();
-        std::fs::write(root.join(".zshrc"), "").ok();
-        std::fs::write(root.join(".bashrc"), "").ok();
+        std::fs::write(root.join_local(".zshrc"), "").ok();
+        std::fs::write(root.join_local(".bashrc"), "").ok();
         write_isolated_config(&root, false, false, "");
         let mut probe = Command::new("tasty-bundle-env-probe");
-        spawn_diag::apply_bundle_opt_in(&mut probe, &root.join(".tasty"));
+        spawn_diag::apply_bundle_opt_in(&mut probe, &root.join_local(".tasty"));
         let bundle_env = probe
             .get_envs()
             .map(|(k, v)| (k.to_owned(), v.map(|v| v.to_owned())))
@@ -683,16 +709,15 @@ impl SharedHome {
 
     /// 호스트가 쓰는 데이터 홈(`TASTY_HOME`).
     pub fn tasty_home(&self) -> PathBuf {
-        self.root.join(".tasty")
+        self.root.join_local(".tasty")
     }
 
     /// 기본 포트 파일에 적힌 포트. 파일이 없거나 숫자가 아니면 `None`.
     pub fn published_port(&self) -> Option<u16> {
-        std::fs::read_to_string(self.tasty_home().join("tasty.port"))
-            .ok()?
-            .trim()
-            .parse()
-            .ok()
+        let path = self.tasty_home().join_local("tasty.port");
+        let port = std::fs::read_to_string(&path).ok()?.trim().parse().ok()?;
+        register_port(port, &path);
+        Some(port)
     }
 
     /// 이 홈으로 호스트를 실행할 명령. stderr는 호출자가 읽도록 파이프로 둔다.

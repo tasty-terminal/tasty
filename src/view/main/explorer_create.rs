@@ -213,6 +213,8 @@ impl crate::state::MainViewState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn more_rows_name_the_action_they_take() {
@@ -240,8 +242,8 @@ mod tests {
         let (mut state, engine) = crate::state::tests::test_state();
         let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
         let dir = tempfile::tempdir().unwrap();
-        let locked = dir.path().join("locked");
-        let open = dir.path().join("open");
+        let locked = dir.path().join_local("locked");
+        let open = dir.path().join_local("open");
         std::fs::create_dir(&locked).unwrap();
         std::fs::create_dir(&open).unwrap();
         let _restore = tasty_test_support::DirModeRestore::of([&locked]);

@@ -38,18 +38,18 @@ const EXPECTED: &[(&str, usize)] = &[
     ("session", 3),
     ("settings", 8),
     // 입력 재현 메서드는 release에서 제외된 debug 표에 있어 이 개수에 포함되지 않는다(docs/dev-guide/plugin-permissions.md).
-    ("surface", 43),
+    ("surface", 44),
     ("system", 4),
     ("tab", 4),
     ("telemetry", 12),
-    ("terminal", 13),
+    ("terminal", 14),
     ("theme", 1),
     ("timer", 1),
     ("ui", 1),
     ("view", 3),
     ("webhook", 6),
-    ("webview", 3), // + webview.open_external·webview.set_zoom — plugin 전용, CLI 진입점 없음
-    ("window", 4),
+    ("webview", 4), // + webview.open_external·webview.set_zoom·webview.post_message — plugin 전용, CLI 진입점 없음
+    ("window", 6),
     ("workspace", 6),
     ("workspace_category", 5),
 ];

@@ -150,8 +150,10 @@ fn a_workspace_close_that_did_not_close_is_returned_as_a_failure() {
         binding: hub.client_binding(client).expect("registered client"),
         user: true,
         restore: false,
+        creates_workspace: false,
         closes_workspace: true,
         converted: None,
+        before: false,
         inherit_cwd: None,
     };
     let outcome = |rx: &tasty_ipc::stream_hub::SinkReceiver| {
@@ -267,8 +269,10 @@ fn a_surface_close_reply_marks_only_the_close_that_removed_its_workspace() {
         binding: hub.client_binding(client).expect("registered client"),
         user: false,
         restore: false,
+        creates_workspace: false,
         closes_workspace: false,
         converted: None,
+        before: false,
         inherit_cwd: None,
     };
     let marked = |rx: &tasty_ipc::stream_hub::SinkReceiver| {

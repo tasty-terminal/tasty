@@ -6,6 +6,7 @@ license = "MIT"
 description = "Cross-platform TCP listening port enumeration for tasty"
 
 [dependencies]
+tasty-utils = { path = "../tasty-utils" }
 tracing = "0.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]

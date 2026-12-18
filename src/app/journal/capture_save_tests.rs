@@ -3,13 +3,14 @@ use std::{
     sync::{Arc, Mutex, mpsc},
     time::{Duration, Instant},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 
 #[test]
 fn journal_capture_handoff_waits_for_file_receipt_before_original_response() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir(root.path().join("workspace")).unwrap();
-    let path = root.path().join("workspace/captured.toml");
+    std::fs::create_dir(root.path().join_local("workspace")).unwrap();
+    let path = root.path().join_local("workspace/captured.toml");
     let cache = Arc::new(Mutex::new(tasty_presets::PresetStore::load_from(
         root.path().into(),
     )));

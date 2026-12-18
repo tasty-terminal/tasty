@@ -5,6 +5,7 @@ use super::{FILE_PICKER_POPUP_ID, FilePickerAction, locate};
 use crate::core::origin::{AgentSource, IntentOrigin, UserSource};
 use crate::intent::{DispatchedIntent, Intent, UiIntent};
 use crate::state::{FilePickerLocation, FilePickerRequestId, FilePickerRequester, RequestContext};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn open_popup_requests(intents: &[DispatchedIntent]) -> Vec<&DispatchedIntent> {
     intents
@@ -92,7 +93,7 @@ fn confirming_picker_only_records_paths_and_dispatches_nothing() {
             crate::app::dispatch::file_picker::take_outcome(&mut state).expect("result");
 
         let expected = std::path::Path::new("/x")
-            .join("a.md")
+            .join_local("a.md")
             .to_string_lossy()
             .into_owned();
         assert_eq!(outcome.paths, vec![expected], "{caller}");

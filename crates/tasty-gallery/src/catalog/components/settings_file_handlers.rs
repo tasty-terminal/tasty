@@ -686,9 +686,9 @@ pub fn draw_file_handlers(ui: &mut egui::Ui, theme: &Theme) {
     spec::spec(
         ui,
         theme,
-        "Registered rows — two lines, no table",
+        "Registered handlers and opening locations",
         Some(
-            "Line 1: id · origin Tag · prio N · Switch · trailing slot. Line 2: <detector> → <action>. Rows are in run order.",
+            "Handlers appear in run order. Each row shows its source and action. Open surface handlers also show an Open in selector below the action.",
         ),
     );
     pane(ui, theme, "hdl-list", false, Seed::default());
@@ -869,6 +869,23 @@ pub fn draw_file_handlers(ui: &mut egui::Ui, theme: &Theme) {
         false,
         Seed {
             pending: true,
+            ..Seed::default()
+        },
+    );
+
+    spec::spec(
+        ui,
+        theme,
+        "Open in · pending new tab and saved plugin workspace",
+        None,
+    );
+    pane(
+        ui,
+        theme,
+        "hdl-locations",
+        false,
+        Seed {
+            locations: true,
             ..Seed::default()
         },
     );

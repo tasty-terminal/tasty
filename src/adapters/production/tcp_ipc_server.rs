@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod stream_bytes_tests;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -192,6 +194,7 @@ impl Drop for ConnectionSlot {
 
 /// 연결 스레드가 stream.open 연결에 쓰는 것: StreamHub 문맥과 원격 attach 수락 설정.
 struct StreamSide {
+    local_token: connection_record::ConnectionToken,
     ctx: StreamContext,
     /// 원격 attach 신원이 없으면(기기 키를 쓸 수 없음) 없다. 그때 stream.open 연결은 닫는다.
     remote: Option<stream_accept::RemoteAccept>,
@@ -280,15 +283,14 @@ impl TcpIpcServer {
 
         listener.set_nonblocking(true)?;
         let home = tasty_utils::path::tasty_home();
-        let identity = remote_identity(home.as_deref());
+        let identity = InstanceIdentity::issue()
+            .map_err(|_| anyhow::anyhow!("could not issue IPC identity"))?;
+        let local_token = identity.token().clone();
         #[cfg(feature = "gui")]
         let (offers_tx, offers) = mpsc::sync_channel(4);
-        let remote = identity.as_ref().map(|(identity, key)| {
-            let accept = stream_accept::RemoteAccept::new(
-                key.clone(),
-                identity.token().clone(),
-                stream_ctx.hub.clone(),
-            );
+        let remote = remote_key(home.as_deref()).map(|key| {
+            let accept =
+                stream_accept::RemoteAccept::new(key, local_token.clone(), stream_ctx.hub.clone());
             #[cfg(feature = "gui")]
             let accept = accept.with_offers(offers_tx.clone(), stream_ctx.waker.clone());
             accept
@@ -300,7 +302,7 @@ impl TcpIpcServer {
             Self::notify_dir_to_clear(home, custom_port_file.as_deref()),
             port,
             custom_port_file.as_deref(),
-            identity.map(|(identity, _)| identity),
+            Some(identity),
         )?;
 
         // 채널 자체는 무제한이다. 앞단에서 바이트·개수 제한을 검사해 대기 대신 거절한다.
@@ -349,6 +351,7 @@ impl TcpIpcServer {
                             let waker = waker.clone();
                             let stream_ctx = stream_ctx.clone();
                             let remote = remote.clone();
+                            let local_token = local_token.clone();
                             thread::spawn(move || {
                                 Self::handle_connection(
                                     stream,
@@ -356,6 +359,7 @@ impl TcpIpcServer {
                                     waker,
                                     StreamSide {
                                         ctx: stream_ctx,
+                                        local_token,
                                         remote,
                                     },
                                     slot,
@@ -365,7 +369,7 @@ impl TcpIpcServer {
                         }
                         Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                             clock.saw_empty(std::time::Instant::now());
-                            thread::sleep(Duration::from_millis(100));
+                            tasty_utils::time::sleep(Duration::from_millis(100));
                         }
                         Err(e) => {
                             tracing::warn!("IPC accept error: {}", e);
@@ -407,8 +411,7 @@ impl TcpIpcServer {
     /// 레코드와 숫자 포트 파일은 숫자 포트 파일의 게시 잠금 하나 아래서 차례로 쓴다.
     /// 먼저 그 경로의 이전 레코드를 옆에 옮겨 두고, 레코드를 숫자 포트 파일보다 먼저 쓴다. 그래서 새 숫자는
     /// 새 레코드보다 먼저 보이지 않는다. 다만 이전 레코드를 옮겨 둔 뒤 새 레코드를 쓰기 전까지는 레코드 없이
-    /// 이전 숫자만 보인다. 레코드를 쓰지 못하거나 신원이 없으면 경고만 남기고 숫자 포트로 계속 뜨며, 이전
-    /// 레코드는 되돌리지 않아 새 숫자와 짝을 이루지 않는다. 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로
+    /// 이전 숫자만 보인다. 신원이나 레코드가 없으면 숫자를 게시하지 않는다. 숫자 포트 파일을 쓰지 못하면 시작이 실패하므로
     /// 같은 잠금 안에서 이미 쓴 레코드를 지우고 이전 레코드를 되돌린 뒤 쓰기 오류를 돌려준다. 이 되돌림이
     /// 실패하면 경고 로그만 남기므로 새 레코드나 숨은 이름의 이전 레코드가 남을 수 있다. 이전 레코드를 옮기지
     /// 못하면 숫자를 쓰지 않고 시작이 실패한다.
@@ -426,31 +429,25 @@ impl TcpIpcServer {
                 port,
                 custom_port_file,
                 || {
-                    let publish = record_path.as_deref().is_some_and(|path| {
-                        custom_port_file.is_none() || custom_parent_stays(path)
-                    });
-                    let aside = match &record_path {
-                        Some(path) => match RecordAside::take(path) {
-                            Ok(aside) => Some(aside),
-                            // 게시하지 않을 레코드는 옮겨 둘 이전 레코드가 없으면(끊어진 링크 등 레코드로
-                            // 다루지 않는 자리 포함) 그 잠금을 열지 못해도 숫자 포트만으로 뜬다(사용자 지정
-                            // 폴더의 경고 + 숫자 포트).
-                            Err(_) if !publish && no_record_to_set_aside(path) => None,
-                            Err(error) => {
-                                return Err(anyhow::anyhow!(
-                                    "the previous connection record at {} could not be set aside: {error}",
-                                    path.display()
-                                ));
-                            }
-                        },
-                        None => None,
-                    };
-                    let record = match (identity, &record_path) {
-                        (Some(identity), Some(path)) if publish => {
-                            publish_record(identity, port, path)
-                        }
-                        _ => None,
-                    };
+                    let identity =
+                        identity.ok_or_else(|| anyhow::anyhow!("IPC identity unavailable"))?;
+                    let path = record_path
+                        .as_deref()
+                        .ok_or_else(|| anyhow::anyhow!("IPC record path unavailable"))?;
+                    if custom_port_file.is_some() && !custom_parent_stays(path) {
+                        anyhow::bail!("a private directory is required for IPC");
+                    }
+                    let aside = Some(RecordAside::take(path).map_err(|error| {
+                        anyhow::anyhow!(
+                            "the previous connection record at {} could not be set aside: {error}",
+                            path.display()
+                        )
+                    })?);
+                    let record = publish_record(identity, port, path);
+                    if record.is_none() {
+                        undo_record_step(aside, None);
+                        anyhow::bail!("could not publish a private IPC connection record");
+                    }
                     Ok((aside, record))
                 },
                 // 숫자 게시 잠금을 쥔 채 되돌린다. 잠금을 놓은 뒤라면 그사이 게시한 다른 인스턴스의
@@ -485,8 +482,8 @@ impl TcpIpcServer {
                 _ => std::path::Path::new("."),
             };
             let same = match (
-                std::fs::canonicalize(port_dir),
-                std::fs::canonicalize(&root),
+                tasty_utils::path_resolve::canonical_native(port_dir),
+                tasty_utils::path_resolve::canonical_native(&root),
             ) {
                 (Ok(a), Ok(b)) => a == b,
                 _ => port_dir == root.as_path(),
@@ -502,7 +499,7 @@ impl TcpIpcServer {
                 return None;
             }
         }
-        Some(root.join("notify"))
+        Some(root.join_local("notify"))
     }
 
     /// 정리 후 발행한다. 시험은 발행 시점에 정리가 끝났는지 확인한다.
@@ -588,6 +585,11 @@ impl TcpIpcServer {
             return;
         }
 
+        let Some(req) = tasty_ipc::local_auth::verify_first(&line, &side.local_token) else {
+            tracing::warn!("IPC first request authentication failed");
+            return;
+        };
+        line.clear();
         Self::arm_response_write_timeout(&writer);
         Self::run_request_response_loop(
             &mut reader,
@@ -1623,7 +1625,11 @@ mod admission_tests {
         let (done_tx, done_rx) = mpsc::channel();
         std::thread::spawn(move || {
             // 이 시험은 stream.open을 보내지 않는다. 원격 attach 수락 설정은 필요 없다.
-            let side = StreamSide { ctx, remote: None };
+            let side = StreamSide {
+                ctx,
+                local_token: test_token(),
+                remote: None,
+            };
             TcpIpcServer::handle_connection(server_side, queue, None, side, slot, first_line_idle);
             // 받는 쪽이 이미 실패해 사라졌을 수 있다 — 그때 시험은 다른 실패문으로 끝난다.
             let _ = done_tx.send(());
@@ -1632,7 +1638,7 @@ mod admission_tests {
     }
 
     const WAITING_REQUEST: &[u8] =
-        b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"workspace.list\"}\n";
+        b"{\"connection_token\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"workspace.list\"}\n";
 
     // 주 스레드가 응답하지 않는 동안 클라이언트가 요청을 보내고 끊는다. 연결 스레드는 응답을
     // 기다리지 않고 끝나 자리를 돌려줘야 한다. 그러지 않으면 이런 클라이언트가 쌓여 상한에 닿는다.
@@ -1666,7 +1672,7 @@ mod admission_tests {
             serve_one_watching_queue(Duration::from_secs(20));
         client
             .write_all(
-                b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"workspace.list\"}\n\
+                b"{\"connection_token\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"workspace.list\"}\n\
                   {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"workspace.list\"}\n\
                   not json\n\
                   {\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"workspace.list\"}",
@@ -1701,7 +1707,9 @@ mod admission_tests {
         let cmd = cmd_rx
             .recv_timeout(Duration::from_secs(5))
             .expect("the request reached the queue");
-        std::thread::sleep(response_wait::PEER_CHECK_INTERVAL * 2 + Duration::from_millis(200));
+        tasty_utils::time::sleep(
+            response_wait::PEER_CHECK_INTERVAL * 2 + Duration::from_millis(200),
+        );
         assert!(
             done.try_recv().is_err(),
             "the connection ended while its client was still waiting"
@@ -1763,7 +1771,7 @@ mod admission_tests {
         client.write_all(WAITING_REQUEST).expect("first line");
         let first = answer_one(&cmd_rx, &mut reader, serde_json::json!("first"));
         assert_eq!(first.result, Some(serde_json::json!("first")));
-        std::thread::sleep(Duration::from_millis(400));
+        tasty_utils::time::sleep(Duration::from_millis(400));
         assert!(
             done.try_recv().is_err(),
             "the connection closed during a pause after its first line"
@@ -1892,17 +1900,17 @@ mod notify_cleanup_tests {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(
             TcpIpcServer::notify_dir_to_clear(Some(tmp.path().to_path_buf()), None),
-            Some(tmp.path().join("notify"))
+            Some(tmp.path().join_local("notify"))
         );
     }
 
     #[test]
     fn a_port_file_inside_the_data_root_keeps_the_cleanup() {
         let tmp = tempfile::tempdir().unwrap();
-        let port_file = tmp.path().join("other-name.port");
+        let port_file = tmp.path().join_local("other-name.port");
         assert_eq!(
             TcpIpcServer::notify_dir_to_clear(Some(tmp.path().to_path_buf()), Some(&port_file)),
-            Some(tmp.path().join("notify"))
+            Some(tmp.path().join_local("notify"))
         );
     }
 
@@ -1910,11 +1918,11 @@ mod notify_cleanup_tests {
     #[test]
     fn a_port_file_outside_the_data_root_leaves_the_notify_dir_alone() {
         let home = tempfile::tempdir().unwrap();
-        let elsewhere = tempfile::tempdir().unwrap();
-        let live = home.path().join("notify").join("9.log");
+        let elsewhere = super::record_tests::private_dir();
+        let live = home.path().join_local("notify").join_local("9.log");
         std::fs::create_dir_all(live.parent().unwrap()).unwrap();
         std::fs::write(&live, b"surface 9 task complete (via spawn)\n").unwrap();
-        let port_file = elsewhere.path().join("tasty.port");
+        let port_file = elsewhere.path().join_local("tasty.port");
 
         let target =
             TcpIpcServer::notify_dir_to_clear(Some(home.path().to_path_buf()), Some(&port_file));
@@ -1941,7 +1949,7 @@ mod notify_cleanup_tests {
     fn an_unresolved_data_root_has_nothing_to_clear() {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(
-            TcpIpcServer::notify_dir_to_clear(None, Some(&tmp.path().join("tasty.port"))),
+            TcpIpcServer::notify_dir_to_clear(None, Some(&tmp.path().join_local("tasty.port"))),
             None
         );
     }
@@ -1949,10 +1957,10 @@ mod notify_cleanup_tests {
     #[test]
     fn clear_removes_populated_notify_dir() {
         let tmp = tempfile::tempdir().unwrap();
-        let notify = tmp.path().join("notify");
+        let notify = tmp.path().join_local("notify");
         std::fs::create_dir_all(&notify).unwrap();
         for id in ["11.log", "42.log", "1337.log"] {
-            std::fs::write(notify.join(id), b"spawn done\n").unwrap();
+            std::fs::write(notify.join_local(id), b"spawn done\n").unwrap();
         }
         assert!(notify.exists());
 
@@ -1964,7 +1972,7 @@ mod notify_cleanup_tests {
     #[test]
     fn clear_is_noop_when_dir_absent() {
         let tmp = tempfile::tempdir().unwrap();
-        let notify = tmp.path().join("notify");
+        let notify = tmp.path().join_local("notify");
         assert!(!notify.exists());
 
         TcpIpcServer::clear_notify_dir(&notify);
@@ -1975,13 +1983,13 @@ mod notify_cleanup_tests {
     // 정리와 포트 파일 발행이 모두 끝난 뒤의 상태를 확인한다. 순서는 아래 시험이 별도로 검사한다.
     #[test]
     fn the_notify_dir_is_cleared_before_the_port_file_is_published() {
-        let tmp = tempfile::tempdir().unwrap();
-        let notify = tmp.path().join("notify");
+        let tmp = super::record_tests::private_dir();
+        let notify = tmp.path().join_local("notify");
         std::fs::create_dir_all(&notify).unwrap();
         for i in 0..512 {
-            std::fs::write(notify.join(format!("{i}.log")), b"surface done\n").unwrap();
+            std::fs::write(notify.join_local(format!("{i}.log")), b"surface done\n").unwrap();
         }
-        let port_file = tmp.path().join("tasty.port");
+        let port_file = tmp.path().join_local("tasty.port");
 
         TcpIpcServer::clear_notify_then_publish_port(
             Some(notify.clone()),
@@ -2002,10 +2010,10 @@ mod notify_cleanup_tests {
     #[test]
     fn the_cleanup_has_already_finished_when_the_publish_step_runs() {
         let tmp = tempfile::tempdir().unwrap();
-        let notify = tmp.path().join("notify");
+        let notify = tmp.path().join_local("notify");
         std::fs::create_dir_all(&notify).unwrap();
         for i in 0..512 {
-            std::fs::write(notify.join(format!("{i}.log")), b"surface done\n").unwrap();
+            std::fs::write(notify.join_local(format!("{i}.log")), b"surface done\n").unwrap();
         }
 
         let mut notify_seen_at_publish = None;
@@ -2025,10 +2033,10 @@ mod notify_cleanup_tests {
     #[test]
     fn failed_publication_keeps_the_original_and_does_not_report_startup_success() {
         let tmp = tempfile::tempdir().unwrap();
-        let notify = tmp.path().join("notify");
+        let notify = tmp.path().join_local("notify");
         std::fs::create_dir(&notify).unwrap();
-        std::fs::write(notify.join("1.log"), b"stale").unwrap();
-        let path = tmp.path().join("tasty.port");
+        std::fs::write(notify.join_local("1.log"), b"stale").unwrap();
+        let path = tmp.path().join_local("tasty.port");
         std::fs::create_dir(&path).unwrap();
         assert!(
             TcpIpcServer::clear_notify_then_publish_port(
@@ -2058,7 +2066,7 @@ mod notify_cleanup_tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         }
-        let path = tmp.path().join("tasty.port");
+        let path = tmp.path().join_local("tasty.port");
         let record_path = tasty_ipc::connection_record::record_path_for(&path);
         let paired = || {
             let numeric = std::fs::read_to_string(&path).unwrap();
@@ -2098,16 +2106,11 @@ mod notify_cleanup_tests {
             assert!(paired().is_none());
         }
 
-        // 신원 없이 뜬 뒤 호스트: 숫자는 뒤 호스트이고 앞 호스트의 레코드는 남지 않는다.
+        // 신원이 없는 재시작은 기존 세대를 교체하지 않는다.
         let _first = publish(4244, InstanceIdentity::issue().ok()).expect("first host");
+        assert!(publish(4245, None).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4244");
         assert_eq!(paired().map(|(same, _)| same), Some(true));
-        let second = publish(4245, None).expect("second host without an identity");
-        assert!(second.record.is_none());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4245");
-        assert!(
-            paired().is_none(),
-            "the first host's record outlived its port"
-        );
         // 옮겨 둔 이전 레코드도 남지 않는다.
         let left: Vec<_> = std::fs::read_dir(tmp.path())
             .unwrap()
@@ -2117,9 +2120,7 @@ mod notify_cleanup_tests {
         assert!(left.is_empty(), "{left:?}");
     }
 
-    /// 사용자가 고른 포트 파일의 폴더가 다른 사용자에게 열려 있거나(0755·0775·0757) 소유자 rwx가
-    /// 모두 있지 않으면(0300) 그 권한을 바꾸지 않고, 레코드 없이 숫자 포트 파일로만 뜨며 경고를 남긴다
-    /// (경고는 판정이 `Open`일 때 나간다). 대조: 0700 폴더에는 레코드를 쓴다.
+    /// 지정 폴더의 모드를 그대로 두며 전용 폴더에서만 게시한다.
     #[cfg(unix)]
     #[test]
     fn a_custom_port_file_folder_keeps_its_mode_and_an_open_one_gets_no_record() {
@@ -2134,26 +2135,30 @@ mod notify_cleanup_tests {
             (0o300, false),
             (0o700, true),
         ] {
-            let dir = tmp.path().join(format!("p{mode:o}"));
+            let dir = tmp.path().join_local(format!("p{mode:o}"));
             std::fs::create_dir(&dir).unwrap();
             restore.add(&dir);
             std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
-            let path = dir.join("tasty.port");
+            let path = dir.join_local("tasty.port");
             let published = TcpIpcServer::clear_notify_then_publish_port(
                 None,
                 4242,
                 Some(&path),
                 InstanceIdentity::issue().ok(),
-            )
-            .expect("the numeric port is published");
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242", "{mode:o}");
+            );
+            assert_eq!(published.is_ok(), recorded, "{mode:o}");
+            assert_eq!(path.exists(), recorded);
+            if recorded {
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242", "{mode:o}");
+            }
             assert_eq!(
                 std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777,
                 mode,
                 "the folder mode changed"
             );
             let record_path = tasty_ipc::connection_record::record_path_for(&path);
-            assert_eq!(published.record.is_some(), recorded, "{mode:o}");
+            let published = published.ok().and_then(|p| p.record);
+            assert_eq!(published.is_some(), recorded);
             assert_eq!(record_path.exists(), recorded, "{mode:o}");
             let expected = if recorded {
                 CustomParent::Stays
@@ -2161,29 +2166,25 @@ mod notify_cleanup_tests {
                 CustomParent::Open
             };
             assert_eq!(custom_parent_verdict(&record_path), expected, "{mode:o}");
-            if let Some(record) = published.record {
+            if let Some(record) = published {
                 record.retire().unwrap();
             }
         }
     }
 
-    /// Given 남에게 열린(0755) 사용자 지정 폴더에 레코드 게시 잠금 경로가 폴더로 남아 있고 이전 레코드는
-    /// 없을 때, When 시작하면, Then 그 잠금을 열지 못해도 레코드 없이 숫자 포트로 뜬다(경고 + 숫자 포트).
-    /// 대조: 옮겨 둘 이전 레코드가 남아 있으면 잠금 없이 옮기지 못하므로 시작이 실패하고 둘 다 그대로다.
     #[cfg(unix)]
     #[test]
-    fn an_open_custom_folder_whose_record_lock_cannot_open_still_publishes_the_port() {
+    fn an_open_custom_folder_whose_record_lock_cannot_open_refuses_publication() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("open");
+        let dir = tmp.path().join_local("open");
         std::fs::create_dir(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = dir.join("tasty.port");
+        let path = dir.join_local("tasty.port");
         let record = tasty_ipc::connection_record::record_path_for(&path);
-        let mut lock = dir
-            .canonicalize()
+        let mut lock = tasty_utils::path_resolve::canonical_native(&dir)
             .unwrap()
-            .join(record.file_name().unwrap())
+            .join_local(record.file_name().unwrap())
             .into_os_string();
         lock.push(".lock");
         std::fs::create_dir(&lock).unwrap();
@@ -2192,11 +2193,10 @@ mod notify_cleanup_tests {
             4242,
             Some(&path),
             InstanceIdentity::issue().ok(),
-        )
-        .expect("the numeric port is published");
-        assert!(published.record.is_none());
+        );
+        assert!(published.is_err());
         assert!(!record.exists());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+        assert!(!path.exists());
         assert_eq!(
             std::fs::metadata(&dir).unwrap().permissions().mode() & 0o7777,
             0o755
@@ -2213,48 +2213,41 @@ mod notify_cleanup_tests {
             .is_err()
         );
         assert_eq!(std::fs::read(&record).unwrap(), b"previous");
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+        assert!(!path.exists());
     }
 
-    /// Given 남에게 열린(0755) 사용자 지정 폴더의 레코드 자리가 끊어진 링크일 때, When 시작하면, Then 레코드
-    /// 게시 잠금을 열지 못해도(링크 대상의 폴더가 없다) 레코드로 다루지 않는 자리라 숫자 포트로 뜨고 링크는
-    /// 그대로다(경고 + 숫자 포트).
     #[cfg(unix)]
     #[test]
-    fn an_open_custom_folder_whose_record_is_a_broken_link_still_publishes_the_port() {
+    fn an_open_custom_folder_whose_record_is_a_broken_link_refuses_publication() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("open");
+        let dir = tmp.path().join_local("open");
         std::fs::create_dir(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = dir.join("tasty.port");
+        let path = dir.join_local("tasty.port");
         let record = tasty_ipc::connection_record::record_path_for(&path);
-        let gone = tmp.path().join("gone").join("record");
+        let gone = tmp.path().join_local("gone").join_local("record");
         std::os::unix::fs::symlink(&gone, &record).unwrap();
         let published = TcpIpcServer::clear_notify_then_publish_port(
             None,
             4242,
             Some(&path),
             InstanceIdentity::issue().ok(),
-        )
-        .expect("the numeric port is published");
-        assert!(published.record.is_none());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+        );
+        assert!(published.is_err());
+        assert!(!path.exists());
         assert_eq!(std::fs::read_link(&record).unwrap(), gone);
     }
 
-    /// Given 남에게 열린(0755) 사용자 지정 폴더의 레코드 자리가 자기 자신을 가리키는 링크일 때, When 시작하면,
-    /// Then 같은 위치 판정이 그 고리 때문에 시작을 막지 않고, 레코드로 다루지 않는 자리라 숫자 포트로 뜨며
-    /// 링크는 그대로다(경고 + 숫자 포트).
     #[cfg(unix)]
     #[test]
-    fn an_open_custom_folder_whose_record_links_to_itself_still_publishes_the_port() {
+    fn an_open_custom_folder_whose_record_links_to_itself_refuses_publication() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("open");
+        let dir = tmp.path().join_local("open");
         std::fs::create_dir(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = dir.join("tasty.port");
+        let path = dir.join_local("tasty.port");
         let record = tasty_ipc::connection_record::record_path_for(&path);
         std::os::unix::fs::symlink(&record, &record).unwrap();
         let published = TcpIpcServer::clear_notify_then_publish_port(
@@ -2262,14 +2255,12 @@ mod notify_cleanup_tests {
             4242,
             Some(&path),
             InstanceIdentity::issue().ok(),
-        )
-        .expect("the numeric port is published");
-        assert!(published.record.is_none());
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "4242");
+        );
+        assert!(published.is_err());
+        assert!(!path.exists());
         assert_eq!(std::fs::read_link(&record).unwrap(), record);
     }
 
-    /// 기본(Tasty 관리) 경로는 지금처럼 게시가 부모 폴더를 0700으로 둔다.
     #[cfg(unix)]
     #[test]
     fn the_default_port_file_folder_is_still_made_private() {
@@ -2303,8 +2294,8 @@ mod notify_cleanup_tests {
 
     #[test]
     fn an_unresolved_home_skips_the_cleanup_and_still_publishes_the_port() {
-        let tmp = tempfile::tempdir().unwrap();
-        let port_file = tmp.path().join("tasty.port");
+        let tmp = super::record_tests::private_dir();
+        let port_file = tmp.path().join_local("tasty.port");
 
         TcpIpcServer::clear_notify_then_publish_port(
             None,
@@ -2338,15 +2329,14 @@ fn record_path(custom_port_file: Option<&std::path::Path>) -> Option<std::path::
 }
 
 /// 사용자가 고른 포트 파일 옆에 레코드를 써도 그 폴더 권한이 그대로인지. 게시가 폴더를 좁혀야 하면
-/// (다른 사용자에게 열려 있거나 소유자 비트가 빠짐) 경고만 남기고 거짓이다. 그때 호스트는 레코드 없이
-/// 숫자 포트 파일로만 뜬다. 기본(Tasty 관리) 경로는 이 검사 없이 게시해 부모를 0700으로 둔다.
+/// (다른 사용자에게 열려 있거나 소유자 비트가 빠짐) 경고만 남기고 거짓이다. 그때 시작을 중단한다. 기본(Tasty 관리) 경로는 이 검사 없이 게시해 부모를 0700으로 둔다.
 fn custom_parent_stays(record: &std::path::Path) -> bool {
     match custom_parent_verdict(record) {
         CustomParent::Stays => true,
         CustomParent::Open => {
             tracing::warn!(
                 path = %record.display(),
-                "connection record not published: the folder of the custom port file is open to other users or not fully owned, and its permissions are kept; local IPC uses the numeric port and remote attach through this port file is not available"
+                "connection record not published: the folder of the custom port file is open to other users or not fully owned, and its permissions are kept; a private directory is required for IPC"
             );
             false
         }
@@ -2354,15 +2344,6 @@ fn custom_parent_stays(record: &std::path::Path) -> bool {
             tracing::warn!(path = %record.display(), %error, "connection record not published: the folder of the custom port file could not be checked");
             false
         }
-    }
-}
-
-/// `path`에 옮겨 둘 이전 레코드가 없는지. 일반 파일이 아닌 자리(링크·끊어진 링크·폴더)는
-/// `RecordAside::take`와 레코드 읽기가 레코드로 다루지 않으므로 없는 것으로 본다.
-fn no_record_to_set_aside(path: &std::path::Path) -> bool {
-    match std::fs::symlink_metadata(path) {
-        Ok(meta) => !meta.file_type().is_file(),
-        Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     }
 }
 
@@ -2404,30 +2385,18 @@ fn publish_record(
     }
 }
 
-/// 원격 attach 신원: 레코드 토큰과 기기 키. 둘 중 하나라도 없으면 원격 attach를 받지 않고 레코드도
-/// 게시하지 않는다. 로컬 IPC는 그대로 뜬다(로컬 기능을 원격 신원 오류에 묶지 않는다). 기기 키는
-/// 데이터 루트(`home`)에 있다.
-fn remote_identity(
-    home: Option<&std::path::Path>,
-) -> Option<(InstanceIdentity, remote_link::DeviceKey)> {
-    let Some(home) = home else {
-        tracing::warn!("remote attach is off: the data root is unknown");
-        return None;
-    };
-    let key = match remote_link::device_key_in(home) {
-        Ok(key) => key,
-        Err(error) => {
-            tracing::warn!(%error, "remote attach is off and no connection record is published");
-            return None;
-        }
-    };
-    match InstanceIdentity::issue() {
-        Ok(identity) => Some((identity, key)),
-        Err(error) => {
-            tracing::warn!(%error, "remote attach is off: no connection token");
-            None
-        }
-    }
+/// 로컬 인증은 원격 기기 키를 사용할 수 없어도 유지한다.
+fn remote_key(home: Option<&std::path::Path>) -> Option<remote_link::DeviceKey> {
+    remote_link::device_key_in(home?)
+        .map_err(|error| {
+            tracing::warn!(%error,"remote attach is off");
+        })
+        .ok()
+}
+
+#[cfg(test)]
+fn test_token() -> connection_record::ConnectionToken {
+    "a".repeat(64).parse().expect("fixture token")
 }
 
 /// 숫자 포트 파일을 쓰지 못한 시작의 레코드 단계를 되돌린다: 새 레코드를 지우고 옮겨 둔 이전 레코드를

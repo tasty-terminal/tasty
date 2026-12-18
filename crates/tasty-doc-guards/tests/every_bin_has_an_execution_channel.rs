@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const CRATE_DIR: &str = "crates/tasty-doc-guards";
 
@@ -26,7 +27,7 @@ fn reads_output(text: &str) -> bool {
 
 fn repo_root() -> PathBuf {
     let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    while !dir.join(".git").exists() {
+    while !dir.join_local(".git").exists() {
         if !dir.pop() {
             panic!("레포 루트를 못 찾았다");
         }
@@ -36,7 +37,7 @@ fn repo_root() -> PathBuf {
 
 /// `src/bin/` 의 바이너리 이름들 — 파일 stem 이 곧 cargo 가 쓰는 이름이다.
 fn bin_names(crate_dir: &Path) -> BTreeSet<String> {
-    let dir = crate_dir.join("src/bin");
+    let dir = crate_dir.join_local("src/bin");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         panic!("`{}` 를 읽지 못했다", dir.display());
     };
@@ -73,7 +74,7 @@ fn handles_in(source: &str) -> BTreeSet<String> {
 
 /// bin 이름별로 해당 경로 환경 변수 이름이 나오는 테스트 파일을 모은다.
 fn executors(crate_dir: &Path) -> BTreeMap<String, Vec<String>> {
-    let dir = crate_dir.join("tests");
+    let dir = crate_dir.join_local("tests");
     let Ok(entries) = std::fs::read_dir(&dir) else {
         panic!("`{}` 를 읽지 못했다", dir.display());
     };
@@ -96,7 +97,7 @@ fn executors(crate_dir: &Path) -> BTreeMap<String, Vec<String>> {
 
 #[test]
 fn every_bin_is_run_by_some_test() {
-    let crate_dir = repo_root().join(CRATE_DIR);
+    let crate_dir = repo_root().join_local(CRATE_DIR);
     let bins = bin_names(&crate_dir);
     assert!(
         bins.len() >= MIN_BINS,
@@ -119,7 +120,7 @@ fn every_bin_is_run_by_some_test() {
 
 #[test]
 fn no_executor_runs_the_bin_and_looks_away() {
-    let crate_dir = repo_root().join(CRATE_DIR);
+    let crate_dir = repo_root().join_local(CRATE_DIR);
     let runs = executors(&crate_dir);
     assert!(
         !runs.is_empty(),
@@ -129,7 +130,7 @@ fn no_executor_runs_the_bin_and_looks_away() {
     let mut blind = Vec::new();
     for (bin, files) in &runs {
         for file in files {
-            let path = crate_dir.join("tests").join(file);
+            let path = crate_dir.join_local("tests").join_local(file);
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
@@ -224,10 +225,10 @@ fn running_a_bin_without_looking_is_not_reading_output() {
 /// 합성 트리를 만든다. 반환값이 drop될 때 지워진다.
 fn with_bins(tag: &str, names: &[&str]) -> tasty_doc_guards::temp_scratch::Scratch {
     let root = tasty_doc_guards::temp_scratch::Scratch::new(&format!("binfloor-{tag}"));
-    let bin = root.path().join("src/bin");
+    let bin = root.path().join_local("src/bin");
     std::fs::create_dir_all(&bin).expect("임시 디렉토리를 못 만들었다");
     for n in names {
-        std::fs::write(bin.join(format!("{n}.rs")), "fn main() {}\n").expect("쓰기 실패");
+        std::fs::write(bin.join_local(format!("{n}.rs")), "fn main() {}\n").expect("쓰기 실패");
     }
     root
 }

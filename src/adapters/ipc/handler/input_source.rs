@@ -73,7 +73,7 @@ pub fn handle_raw_key(
         "release" => post_key_event(keycode, false),
         _ => {
             post_key_event(keycode, true);
-            std::thread::sleep(std::time::Duration::from_millis(30));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(30));
             post_key_event(keycode, false);
         }
     }

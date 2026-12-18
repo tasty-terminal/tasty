@@ -336,6 +336,67 @@ impl<'a> FhLine<'a> {
     }
 }
 
+/// Shared handler destination selector. Index zero clears an explicit override.
+pub fn fh_placement(
+    t: fn(&'static str) -> &'static str,
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    ground: Ground,
+    index: &mut usize,
+) -> bool {
+    let options = [
+        t("settings.file_handler.handlers.placement_default"),
+        t("settings.file_handler.handlers.placement_tab"),
+        t("settings.file_handler.handlers.placement_workspace"),
+        t("settings.file_handler.handlers.placement_surface_up"),
+        t("settings.file_handler.handlers.placement_surface_down"),
+        t("settings.file_handler.handlers.placement_surface_left"),
+        t("settings.file_handler.handlers.placement_surface_right"),
+        t("settings.file_handler.handlers.placement_pane_up"),
+        t("settings.file_handler.handlers.placement_pane_down"),
+        t("settings.file_handler.handlers.placement_pane_left"),
+        t("settings.file_handler.handlers.placement_pane_right"),
+    ];
+    let mut changed = false;
+    let hint = if *index == 2 {
+        FhLine::Caption(t("settings.file_handler.handlers.placement_remote"))
+    } else {
+        FhLine::None
+    };
+    let label = t("settings.file_handler.handlers.field_placement");
+    let mut draw = |ui: &mut egui::Ui| {
+        let width = theme
+            .file_handler_select_width()
+            .min(LogicalPx(ui.available_width()))
+            .value();
+        changed = crate::select_on(
+            ui,
+            theme,
+            ground,
+            "open_placement",
+            index,
+            &options,
+            width,
+            true,
+        );
+    };
+    if matches!(ground, Ground::Panel) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+            ui.label(
+                egui::RichText::new(label)
+                    .size(theme.font_size_caption.value())
+                    .color(theme.text_secondary().to_egui()),
+            );
+            draw(ui);
+        });
+        fh_line(ui, theme, hint);
+    } else {
+        fh_field(ui, theme, label, hint, draw);
+    }
+    changed
+}
+
 /// 카드 필드 행 하나. 라벨 열 settings-label-width(줄바꿈) · gap settings-label-gap · 컨트롤 열.
 /// 카드가 라벨 열 + gap + field-width-lg보다 좁으면 컨트롤 열이 라벨 아래로 내려간다.
 pub fn fh_field(
@@ -521,6 +582,16 @@ pub fn fh_card(
 
 /// 목록 행. 위아래 space-sm, 좌우 space-xs, 두 줄 사이 space-xs, 아래 1px 구분선.
 pub fn fh_row(ui: &mut egui::Ui, theme: &Theme, view: &FhRowView<'_>) -> FhRowEvents {
+    fh_row_with_control(ui, theme, view, None::<fn(&mut egui::Ui)>)
+}
+
+/// Place the optional handler control inside the row, above its separator.
+pub fn fh_row_with_control(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    view: &FhRowView<'_>,
+    control: Option<impl FnOnce(&mut egui::Ui)>,
+) -> FhRowEvents {
     let mut ev = FhRowEvents::default();
     let pad_x = theme.spacing_xs;
     let pad_y = theme.spacing_sm;
@@ -583,6 +654,21 @@ pub fn fh_row(ui: &mut egui::Ui, theme: &Theme, view: &FhRowView<'_>) -> FhRowEv
         ui.add_space(pad_x.value());
         summary_line(ui, theme, view, dim, inner_w);
     });
+    if let Some(control) = control {
+        ui.add_space(theme.spacing_xs.value());
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 0.;
+            ui.add_space(pad_x.value());
+            ui.allocate_ui_with_layout(
+                egui::vec2(inner_w.value(), 0.),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(inner_w.value());
+                    control(ui);
+                },
+            );
+        });
+    }
     ui.add_space(pad_y.value());
     let rect = egui::Rect::from_min_max(
         egui::pos2(ui.min_rect().left(), top),

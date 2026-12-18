@@ -1963,7 +1963,7 @@ fn alive_check_throttled_within_window() {
     );
 
     // After the window elapses the check runs (and re-stamps) again.
-    std::thread::sleep(ALIVE_CHECK_INTERVAL + std::time::Duration::from_millis(100));
+    tasty_utils::time::sleep(ALIVE_CHECK_INTERVAL + std::time::Duration::from_millis(100));
     process_pair(&mut t, &mut pty);
     assert!(
         pty.state.last_alive_check > first,
@@ -2231,7 +2231,7 @@ fn output_appended_stops_after_gate_turned_off() {
 fn detached_terminal_never_emits_process_exited() {
     let mut t = Terminal::new_detached(40, 12);
     t.process();
-    std::thread::sleep(ALIVE_CHECK_INTERVAL + std::time::Duration::from_millis(50));
+    tasty_utils::time::sleep(ALIVE_CHECK_INTERVAL + std::time::Duration::from_millis(50));
     t.process();
     assert!(
         !t.lock_state()

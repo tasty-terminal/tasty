@@ -1,6 +1,7 @@
 //! 실행 단위·쓰기 묶음 시험. 실제 파일 DB의 저장 실패와 시험용 저장소 대조를 포함한다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 use crate::testing::InMemoryStorage;
@@ -17,7 +18,7 @@ fn text(s: &str) -> MemoryValue {
 }
 
 fn disk_store(dir: &Path) -> (MemoryStore, PathBuf) {
-    let path = dir.join("memory.db");
+    let path = dir.join_local("memory.db");
     (MemoryStore::open(&path).unwrap(), path)
 }
 

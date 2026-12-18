@@ -92,13 +92,18 @@ pub(crate) fn register_executable(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn no_consent_skips_the_registry_even_for_a_portable_layout() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("tasty.exe");
+        let exe = dir.path().join_local("tasty.exe");
         std::fs::write(&exe, b"fixture").unwrap();
-        std::fs::write(dir.path().join("tasty-zip.layout"), b"Tasty GUI ZIP 1").unwrap();
+        std::fs::write(
+            dir.path().join_local("tasty-zip.layout"),
+            b"Tasty GUI ZIP 1",
+        )
+        .unwrap();
         assert_eq!(InstallSource::detect(&exe), InstallSource::Zip);
         assert_eq!(register_executable(&exe, PathConsent::NotGranted), Ok(None));
     }

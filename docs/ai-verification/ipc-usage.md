@@ -3,12 +3,14 @@
 Tasty가 실행되면 로컬 IPC 서버의 포트 파일로 접속할 수 있다. 기본 release 포트 파일은 `~/.tasty/tasty.port`이며, 전체 메서드는 [API 문서](../reference/api.md)에 있다.
 
 ```python
-import socket, json, os
-port = int(open(os.path.expanduser("~/.tasty/tasty.port")).read().strip())
-s = socket.socket(); s.connect(('127.0.0.1', port))
+import socket, json, subprocess
 def call(method, params=None):
-    s.sendall((json.dumps({"jsonrpc":"2.0","id":1,"method":method,"params":params or {}})+'\n').encode())
-    return json.loads(s.makefile('rb').readline())
+    record = json.loads(subprocess.check_output(["tasty", "port", "--record"]))
+    req = {"connection_token": record["token"], "jsonrpc": "2.0", "id": 1,
+           "method": method, "params": params or {}}
+    with socket.create_connection(("127.0.0.1", record["port"]), timeout=5) as s:
+        s.sendall((json.dumps(req) + '\n').encode())
+        return json.loads(s.makefile('rb').readline())
 ```
 
 ```bash

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 use crate::app::file_jobs::job::{Answer, Ask, EntryFacts, OpKind as Kind, Report, Snapshot};
@@ -426,7 +427,7 @@ fn a_waiting_create_or_rename_resumes_editing_once_its_request_is_gone() {
             &engine.read(),
             sid,
             Operation::Rename {
-                path: dir.join("a"),
+                path: dir.join_local("a"),
                 name: "b".into(),
             },
             user(),

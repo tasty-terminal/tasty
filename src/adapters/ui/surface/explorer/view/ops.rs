@@ -176,7 +176,7 @@ fn name_of(path: Option<&Path>) -> String {
 
 /// 홈 아래 경로를 `~` 로 줄여 보인다.
 pub(crate) fn home_tilde(path: &Path) -> String {
-    let home = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf());
+    let home = tasty_utils::path::os_home_dir();
     match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
         Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
         Some(rest) => format!("~{}{}", std::path::MAIN_SEPARATOR, rest.display()),

@@ -1,5 +1,6 @@
 //! 미설치 plugin 토글은 메모리 상태와 설정 파일을 바꾸지 않는다.
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::PluginManager;
 use crate::test_support::HomeEnvGuard;
@@ -23,7 +24,7 @@ fn unknown_toggles_do_not_create_a_config_file() {
             format!("plugin '{MISSING}' not installed")
         );
         assert_eq!(toml::to_string(&mgr.config).unwrap(), before);
-        assert!(!home.path().join("plugins.toml").exists());
+        assert!(!home.path().join_local("plugins.toml").exists());
         assert!(!mgr.is_running(MISSING));
     }
 }
@@ -31,7 +32,7 @@ fn unknown_toggles_do_not_create_a_config_file() {
 #[test]
 fn unknown_toggles_preserve_existing_config_and_recovery_state() {
     let home = HomeEnvGuard::tasty_home();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     // Preserve even an old dangling disabled mark; rejection is not a cleanup command.
     let bytes = format!(
         "# user formatting stays intact\n[disabled]\nids = [\"{MISSING}\", \"com.example.other\"]\n"
@@ -70,7 +71,7 @@ command="unused"
     )
     .unwrap();
     mgr.set_packages_for_tests(vec![crate::PluginPackage {
-        dir: home.path().join("plugin"),
+        dir: home.path().join_local("plugin"),
         manifest,
     }]);
     mgr
@@ -95,7 +96,7 @@ fn prepared_config_change_waits_for_receipt_and_failure_keeps_cache_unchanged() 
     };
     let request = mgr.prepare_config_change(&change).unwrap();
     assert!(!cleared(&mgr));
-    assert!(!home.path().join("plugins.toml").exists());
+    assert!(!home.path().join_local("plugins.toml").exists());
     let committed = std::thread::spawn(move || request.execute())
         .join()
         .unwrap()
@@ -104,7 +105,7 @@ fn prepared_config_change_waits_for_receipt_and_failure_keeps_cache_unchanged() 
     mgr.apply_config_change(committed, &change).unwrap();
     assert!(cleared(&mgr));
     let before = toml::to_string(&mgr.config).unwrap();
-    std::fs::write(home.path().join("plugins.toml"), "PRIVATE = [[[\n").unwrap();
+    std::fs::write(home.path().join_local("plugins.toml"), "PRIVATE = [[[\n").unwrap();
     let disabled = ConfigChange::Enabled {
         id: "com.example.test".into(),
         enabled: false,
@@ -124,7 +125,7 @@ fn failed_legacy_toggle_does_not_mutate_live_state_or_recovery_flags() {
     let home = HomeEnvGuard::tasty_home();
     let mut mgr = installed(&home);
     mgr.auto_disabled.insert("com.example.test".into());
-    std::fs::create_dir(home.path().join("plugins.toml")).unwrap();
+    std::fs::create_dir(home.path().join_local("plugins.toml")).unwrap();
     assert!(mgr.disable("com.example.test").is_err());
     assert!(!mgr.config.is_disabled("com.example.test"));
     assert!(mgr.is_auto_disabled("com.example.test"));

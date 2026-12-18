@@ -2,6 +2,7 @@
 
 use super::*;
 use tasty_file_format::DetectorId;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn load_host(reg: &FileHandlerRegistry) {
     reg.install_host_defaults(include_str!("defaults/default-file-handlers.toml"));
@@ -71,7 +72,7 @@ fn user_can_disable_plugin_handler() {
     "#
     );
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
     let v = reg.handlers_for(&DetectorId("markdown".into()));
@@ -107,7 +108,7 @@ fn reload_user_config_replaces_user_handlers_keeps_plugin() {
     load_host(&reg);
     install_markdown_plugin(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         format!(
@@ -148,7 +149,7 @@ fn reload_user_config_parse_error_keeps_previous_state() {
     let reg = FileHandlerRegistry::new();
     load_host(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         r#"
@@ -202,7 +203,7 @@ fn handlers_for_priority_tiebreak_uses_owner_order() {
         kind = "system"
     "#;
     let dir = tempfile::tempdir().unwrap();
-    let pth = dir.path().join("file-handlers.toml");
+    let pth = dir.path().join_local("file-handlers.toml");
     std::fs::write(&pth, user_toml).unwrap();
     reg.install_user_config(&pth);
 
@@ -234,7 +235,7 @@ use tasty_file_format::{DetectDepth, FileFormatRegistry, FileTarget};
 
 fn make_user_toml(toml_text: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, toml_text).unwrap();
     dir
 }
@@ -262,7 +263,7 @@ fn user_pdf_detector_and_handler_round_trip() {
         kind = "system"
     "#;
     let dir = make_user_toml(user_toml);
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     formats.install_user_config(&p);
     handlers.install_user_config(&p);
 
@@ -299,7 +300,7 @@ fn export_user_handler_emits_only_user_origin() {
     "#
     );
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -334,7 +335,7 @@ fn export_user_handler_round_trip() {
         param_key = "file"
     "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -342,7 +343,7 @@ fn export_user_handler_round_trip() {
 
     let reg2 = FileHandlerRegistry::new();
     load_host(&reg2);
-    let p2 = dir.path().join("re-emit.toml");
+    let p2 = dir.path().join_local("re-emit.toml");
     std::fs::write(&p2, &exported).unwrap();
     reg2.install_user_config(&p2);
 
@@ -370,11 +371,11 @@ fn save_user_handler_atomic_write() {
         kind = "system"
     "#;
     let dir = tempfile::tempdir().unwrap();
-    let src = dir.path().join("src.toml");
+    let src = dir.path().join_local("src.toml");
     std::fs::write(&src, user_toml).unwrap();
     reg.install_user_config(&src);
 
-    let dst = dir.path().join("subdir").join("dst.toml");
+    let dst = dir.path().join_local("subdir").join_local("dst.toml");
     reg.save_user_config(&dst).unwrap();
     assert!(dst.exists());
     let written = std::fs::read_to_string(&dst).unwrap();
@@ -569,7 +570,7 @@ fn reload_user_config_reports_the_entries_it_dropped() {
     let reg = FileHandlerRegistry::new();
     load_host(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         r#"
@@ -632,7 +633,7 @@ fn reload_user_config_reports_nothing_when_nothing_was_dropped() {
     let reg = FileHandlerRegistry::new();
     load_host(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         r#"
@@ -671,7 +672,7 @@ fn a_patch_whose_plugin_has_not_contributed_is_reported_as_target_not_contribute
     let reg = FileHandlerRegistry::new();
     load_host(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         format!(
@@ -710,7 +711,7 @@ fn a_patch_leaves_the_report_once_its_plugin_contributes() {
     let reg = FileHandlerRegistry::new();
     load_host(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         format!(
@@ -756,7 +757,7 @@ fn a_user_patch_wins_over_a_plugin_installed_after_the_boot_load() {
     let reg = FileHandlerRegistry::new();
     load_host(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         format!(
@@ -786,7 +787,7 @@ fn a_user_patch_wins_over_a_plugin_that_contributes_later_without_a_reload() {
     load_host(&reg);
     install_markdown_plugin(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         format!(

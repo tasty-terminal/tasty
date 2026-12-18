@@ -7,6 +7,7 @@
 //! README 밖의 아키텍처 문서 개수는 architecture_crate_list_complete에서 검사한다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 버전 배지 값의 끝은 뒤따르는 색상 앞의 하이픈이다.
 const VERSION_PREFIX: &str = "badge/version-";
@@ -77,13 +78,13 @@ fn lines_with(contents: &str, needle: &str) -> Vec<String> {
 #[test]
 fn readme_version_badge_matches_cargo_version() {
     let root = repo_root();
-    let version = package_version(&read(&root.join("Cargo.toml")));
+    let version = package_version(&read(&root.join_local("Cargo.toml")));
     // 하이픈까지 비교해야 0.1을 0.10.2의 일부로 잘못 인정하지 않는다.
     let expected = format!("{VERSION_PREFIX}{version}-");
 
     let mut problems: Vec<String> = Vec::new();
     for name in READMES {
-        let path = root.join(name);
+        let path = root.join_local(name);
         let contents = read(&path);
         let lines = lines_with(&contents, VERSION_PREFIX);
         let matches = contents.matches(expected.as_str()).count();
@@ -124,7 +125,7 @@ fn readme_workspace_badge_matches_crate_directories() {
 
     let mut problems: Vec<String> = Vec::new();
     for name in READMES {
-        let contents = read(&root.join(name));
+        let contents = read(&root.join_local(name));
 
         let badges = lines_with(&contents, WORKSPACE_PREFIX);
         if badges.len() != 1 {

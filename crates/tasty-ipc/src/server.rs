@@ -409,7 +409,7 @@ mod tests {
     fn a_command_past_its_deadline_is_expired_by_the_taker() {
         let (c, _rx) = cmd(Some(1));
         let waiter = c.lifecycle();
-        std::thread::sleep(Duration::from_millis(5));
+        tasty_utils::time::sleep(Duration::from_millis(5));
         match c.claim(&stats()) {
             Claim::Expired { waited, bound } => {
                 assert_eq!(bound, Duration::from_millis(1));
@@ -455,7 +455,7 @@ mod tests {
     fn no_bound_or_zero_means_no_deadline() {
         for bound in [None, Some(0)] {
             let (c, _rx) = cmd(bound);
-            std::thread::sleep(Duration::from_millis(2));
+            tasty_utils::time::sleep(Duration::from_millis(2));
             assert_eq!(c.claim(&stats()), Claim::Run, "{bound:?}");
         }
     }

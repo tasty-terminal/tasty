@@ -24,11 +24,14 @@ pub(crate) mod http_native;
 #[cfg(any(windows, target_os = "macos"))]
 #[path = "webview/http_native/proxy_front.rs"]
 pub(crate) mod http_native;
+#[cfg(any(windows, test))]
+pub(crate) mod http_profile;
 pub mod key_give;
 #[cfg(any(windows, target_os = "macos", test))]
 mod key_hold;
 pub mod keys;
 mod load_generation;
+mod message;
 pub mod overlay;
 pub(crate) mod overlay_host;
 #[cfg(any(target_os = "macos", test))]

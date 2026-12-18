@@ -6,10 +6,11 @@
 //! 않는다). 잡지 못하는 것: 갈래 안에서 보내는 함수의 쓰기 자체.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
     strip_comments(
-        &std::fs::read_to_string(repo_root().join(rel))
+        &std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n"),
     )

@@ -523,6 +523,7 @@ impl super::input_pass::InputPassHost<MainViewState> for MainPass<'_> {
 mod tests {
     use super::*;
     use tasty_type_geometry::length::PhysicalPx;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 헤드리스 `egui::Context` 에 지정한 rect 로 interactable Foreground Area 를
     /// 하나 등록한다. `ctx.run(...)` 클로저 안에서 호출해야 한다.
@@ -725,6 +726,7 @@ mod tests {
                 &read,
                 &state.navigation,
                 &crate::ipc::stream::StructuralOp::SplitPane {
+                    placement: Default::default(),
                     anchor_surface_id: anchor,
                     direction: crate::ipc::stream::SplitAxis::Vertical,
                     surface_kind: "terminal".into(),
@@ -883,7 +885,7 @@ mod tests {
     #[test]
     fn a_new_window_applies_the_saved_font_before_the_first_frame() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("wide.ttf");
+        let path = dir.path().join_local("wide.ttf");
         std::fs::write(&path, wide_renamed_font()).unwrap();
         let saved = format!(
             "[default_font]\nfont_family = \"D2Codinh ligature\"\ncustom_font_path = {:?}\nline_height = 1.5\n",

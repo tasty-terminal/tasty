@@ -476,13 +476,29 @@ pub fn execute_handler_action(
             // 이유: 파일 크기 확인은 plugin이 맡으므로 호환 인자를 여기서는 사용하지 않는다.
             let _ = ignore_size_limit;
 
-            let place = placement::local(
-                handler.open_placement,
-                state,
-                engine,
-                origin_surface_id,
-                result_place,
-            );
+            let place = handler.open_placement;
+            if place == crate::file::handler::OpenPlacement::NewWorkspace
+                && let Some(anchor) = placement::remote_workspace_anchor(
+                    state,
+                    engine,
+                    origin_surface_id,
+                    result_place,
+                )
+            {
+                let intent = crate::app::command::DomainIntent::OpenRemoteWorkspace {
+                    anchor,
+                    kind: surface_kind.clone(),
+                    params: open_surface_params(param_key, target),
+                };
+                state.dispatch_intent(
+                    match dispatch_origin {
+                        FileDispatchOrigin::User => intent.from_user_menu("file_dispatch"),
+                        FileDispatchOrigin::Agent => intent.from_agent_ipc(),
+                    }
+                    .with_completion(run),
+                );
+                return true;
+            }
             if (origin_surface_id.is_none()
                 && cannot_open_here(state, engine, target, result_place))
                 || place == crate::file::handler::OpenPlacement::NewWorkspace
@@ -749,14 +765,15 @@ fn open_in_new_local_workspace(
     dispatch_origin: FileDispatchOrigin,
     run: Option<u64>,
 ) -> bool {
-    let (target, cwd) = match new_workspace_target(target, std::path::absolute) {
-        Ok(resolved) => resolved,
-        Err(message) => {
-            tracing::warn!("{message}");
-            fail_run(run, message);
-            return false;
-        }
-    };
+    let (target, cwd) =
+        match new_workspace_target(target, tasty_utils::path_resolve::absolute_native) {
+            Ok(resolved) => resolved,
+            Err(message) => {
+                tracing::warn!("{message}");
+                fail_run(run, message);
+                return false;
+            }
+        };
     let params = open_surface_params(param_key, &target);
     let intent = crate::app::command::DomainIntent::CreateWorkspace {
         cwd,
@@ -816,6 +833,8 @@ fn path_to_file_uri(abs: &std::path::Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "gui")]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 절대화하지 못한 파일은 상대 경로로 새 workspace 를 만들지 않고 이유를 돌려준다. 절대화한 파일은 인자와
     /// cwd 가 같은 경로를 가리키고, URL 은 절대화 없이 cwd 가 없다.
@@ -825,7 +844,7 @@ mod tests {
         // 구분자를 플랫폼 것으로 조립해 기대값과 같은 문자열이 되게 한다(Windows 에서 `/` 로 이은 상대 경로를 join
         // 하면 `/` 가 남아 문자열이 달라진다).
         let relative = DispatchTarget::File(crate::file::format::FileTarget::new(
-            std::path::Path::new("docs").join("notes.md"),
+            std::path::Path::new("docs").join_local("notes.md"),
         ));
         let failed = new_workspace_target(&relative, |_| {
             Err(std::io::Error::other("no current directory"))
@@ -839,11 +858,13 @@ mod tests {
         // 이유: 파일을 만들지 않고 절대 경로의 기준으로만 쓴다.
         let base = std::env::temp_dir();
         let (resolved, cwd) =
-            new_workspace_target(&relative, |path| Ok(base.join(path))).expect("absolute");
-        assert_eq!(cwd, Some(base.join("docs")));
+            new_workspace_target(&relative, |path| Ok(base.join_local(path))).expect("absolute");
+        assert_eq!(cwd, Some(base.join_local("docs")));
         assert_eq!(
             resolved.surface_param_value(),
-            base.join("docs").join("notes.md").to_string_lossy()
+            base.join_local("docs")
+                .join_local("notes.md")
+                .to_string_lossy()
         );
 
         let url = DispatchTarget::Url("https://example.com/a".into());

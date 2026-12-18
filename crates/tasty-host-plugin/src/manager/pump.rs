@@ -424,7 +424,13 @@ impl PluginManager {
                 match proc.event_rx.try_recv() {
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        out.disconnected.push(id.clone());
+                        // 끊긴 채널은 매 회차 Disconnected를 돌려준다. 프로세스마다 한 번만 정리한다.
+                        if !proc
+                            .disconnect_reported
+                            .swap(true, std::sync::atomic::Ordering::Relaxed)
+                        {
+                            out.disconnected.push(id.clone());
+                        }
                         break;
                     }
                     Ok(ev) => self.classify_event(id, ev, &mut out),
@@ -648,15 +654,28 @@ impl PluginManager {
         } = collected;
 
         self.clear_dead_plugin_frames(&disconnected);
+        let mut to_register = to_register;
+        to_register.retain(|id| !disconnected.contains(id));
+        let mut new_calls = new_calls;
+        new_calls.retain(|call| !disconnected.contains(&call.plugin_id));
         for (surface_id, frame) in new_paint_frames {
+            if disconnected.contains(&frame.plugin_id) {
+                continue;
+            }
             self.egui_mesh_frames.insert(surface_id, frame);
             self.fresh_frame_surfaces.insert(surface_id);
         }
         for (instance_id, frame) in new_popup_paint_frames {
+            if disconnected.contains(&frame.plugin_id) {
+                continue;
+            }
             self.popup_mesh_frames.insert(instance_id, frame);
             self.fresh_frame_popups.insert(instance_id);
         }
         for (instance_id, frame) in new_banner_paint_frames {
+            if disconnected.contains(&frame.plugin_id) {
+                continue;
+            }
             if self.owns_banner(&frame.plugin_id, instance_id) {
                 self.banner_mesh_frames.insert(instance_id, frame);
             } else {
@@ -700,19 +719,12 @@ impl PluginManager {
     /// 연결이 종료된 플러그인의 프레임을 제거한다.
     fn clear_dead_plugin_frames(&mut self, disconnected: &[String]) {
         for dead in disconnected {
-            self.forget_copied_texts(dead);
-            self.forget_edit_requests(dead);
-            self.forget_popup_decls(dead);
-            self.forget_banners(dead);
-            self.egui_mesh_frames.retain(|_, f| &f.plugin_id != dead);
-            self.popup_mesh_frames.retain(|_, f| &f.plugin_id != dead);
-            self.banner_mesh_frames.retain(|_, f| &f.plugin_id != dead);
+            self.stop_owner(dead);
         }
-        self.forget_fresh_frames_without_a_frame();
     }
 
     /// 프레임을 지운 surface의 새 frame 기록도 지운다. 기록은 프레임이 남은 surface만 가리킨다.
-    fn forget_fresh_frames_without_a_frame(&mut self) {
+    pub(super) fn forget_fresh_frames_without_a_frame(&mut self) {
         let frames = &self.egui_mesh_frames;
         self.fresh_frame_surfaces
             .retain(|sid| frames.contains_key(sid));
@@ -1041,6 +1053,7 @@ fn publication_weight(command: &HostCmd) -> usize {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use tasty_terminal::waker_factory::NoopWakerFactory;
 
@@ -1349,6 +1362,29 @@ mod tests {
         );
     }
 
+    #[test]
+    fn disconnect_beats_a_last_frame_in_the_same_pump() {
+        let mut mgr = mgr();
+        let mut out = CollectedPluginEvents::default();
+        mgr.classify_event(
+            "com.tasty.image",
+            PluginEvent::PaintFrame {
+                surface_id: 5,
+                buffer_id: SharedBufferId(5),
+                generation: 1,
+                frame_seq: 1,
+                full_textures: true,
+                byte_len: 0,
+                ime_cursor: None,
+            },
+            &mut out,
+        );
+        out.disconnected.push("com.tasty.image".into());
+        mgr.apply_collected_events(out);
+        assert!(!mgr.egui_mesh_frames.contains_key(&5));
+        assert!(mgr.take_fresh_frame_surfaces().is_empty());
+    }
+
     fn record_fresh_frames(mgr: &mut PluginManager, plugin: &str, surfaces: &[u32]) {
         let mut out = CollectedPluginEvents::default();
         for &surface_id in surfaces {
@@ -1598,7 +1634,7 @@ mod tests {
         let plugin_id = "com.example.test";
         // disable 은 설치된 패키지에만 적용된다. 이 시험의 대상도 설치 목록에 둔다.
         mgr.set_packages_for_tests(vec![tasty_plugin_manifest::PluginPackage {
-            dir: home.path().join("plugin"),
+            dir: home.path().join_local("plugin"),
             manifest: toml::from_str(
                 r#"
 manifest_version = 1

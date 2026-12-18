@@ -1,12 +1,13 @@
 //! Revision equality is necessary but does not replace semantic stream equality.
 use tasty_core::StructureModels;
 use tasty_event_store::{CommitRequest, ExpectedRevision, NewSnapshot, StreamAppend, StreamId};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn maintenance_rebases_only_an_identical_decoded_stream_and_preserves_selection() {
     let dir = tempfile::tempdir().unwrap();
     let mut store =
-        tasty_event_store::EventStore::open(&dir.path().join("journal.db"), "test").unwrap();
+        tasty_event_store::EventStore::open(&dir.path().join_local("journal.db"), "test").unwrap();
     let epoch = store.acquire_writer().unwrap();
     let mut models = StructureModels::default();
     for batch in 1..=2 {

@@ -11,6 +11,8 @@
 
 mod gate_env;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::fs;
 use std::path::Path;
 
@@ -28,11 +30,11 @@ fn synth_root() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
     let root = dir.path();
     let here = env!("CARGO_MANIFEST_DIR");
-    fs::create_dir_all(root.join("scripts/lib")).expect("scripts/lib");
-    fs::copy(gate_src(), root.join("scripts/check-allow-reason.sh")).expect("게이트 복사");
+    fs::create_dir_all(root.join_local("scripts/lib")).expect("scripts/lib");
+    fs::copy(gate_src(), root.join_local("scripts/check-allow-reason.sh")).expect("게이트 복사");
     fs::copy(
         format!("{here}/scripts/lib/judge-bin.sh"),
-        root.join("scripts/lib/judge-bin.sh"),
+        root.join_local("scripts/lib/judge-bin.sh"),
     )
     .expect("판정기 찾기 공용 복사");
     write_file(root, "src/zz_quiet.rs", "fn f() {}\n");
@@ -45,7 +47,7 @@ fn synth_root() -> tempfile::TempDir {
 
 /// 합성 트리는 파일이 몇 개뿐이라 수집 하한을 시험마다 정한다.
 fn set_floor(root: &Path, floor: usize) {
-    let p = root.join("scripts/check-allow-reason.sh");
+    let p = root.join_local("scripts/check-allow-reason.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let lowered = text.replace("MIN_SCANNED=1500", &format!("MIN_SCANNED={floor}"));
     assert_ne!(
@@ -58,7 +60,7 @@ fn set_floor(root: &Path, floor: usize) {
 #[test]
 fn a_scan_below_the_floor_is_undecidable() {
     let d = synth_root();
-    let p = d.path().join("scripts/check-allow-reason.sh");
+    let p = d.path().join_local("scripts/check-allow-reason.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     fs::write(&p, text.replace("MIN_SCANNED=1\n", "MIN_SCANNED=3\n")).expect("게이트 사본 쓰기");
     let (code, text) = run(d.path());
@@ -86,14 +88,14 @@ fn git(root: &Path, args: &[&str]) {
 }
 
 fn write_file(root: &Path, rel: &str, body: &str) {
-    let f = root.join(rel);
+    let f = root.join_local(rel);
     fs::create_dir_all(f.parent().expect("부모")).expect("디렉토리");
     fs::write(&f, body).expect("파일 쓰기");
 }
 
 /// 시험 안에서 Cargo를 다시 빌드하면 바깥 빌드와 잠금을 기다릴 수 있어 마스킹 스텁을 쓴다. 원문을 그대로 복사하지 않고 입력에 필요한 문자열·주석을 가린다.
 fn install_stub_masker(root: &Path) -> std::path::PathBuf {
-    let bin = root.join("stub-mask-source");
+    let bin = root.join_local("stub-mask-source");
     tasty_test_support::write_executable(
         &bin,
         "#!/bin/sh\n\
@@ -118,9 +120,9 @@ fn install_stub_masker(root: &Path) -> std::path::PathBuf {
 
 /// 호스트의 rg 설치 여부와 무관하게 rg 분기를 실행하도록 스텁을 앞 PATH에 둔다.
 fn install_stub_rg(root: &Path) -> std::path::PathBuf {
-    let dir = root.join("stubbin");
+    let dir = root.join_local("stubbin");
     fs::create_dir_all(&dir).expect("스텁 디렉토리");
-    let bin = dir.join("rg");
+    let bin = dir.join_local("rg");
     tasty_test_support::write_executable(
         &bin,
         "#!/bin/sh\n\
@@ -139,7 +141,7 @@ fn run_inner(root: &Path, with_rg: bool) -> (i32, String) {
         "bash", "git", "dirname", "wc", "mktemp", "rm", "mkdir", "cp", "find", "sed", "awk",
     ]);
     let mut cmd = git_env::command("bash");
-    cmd.arg(root.join("scripts/check-allow-reason.sh"))
+    cmd.arg(root.join_local("scripts/check-allow-reason.sh"))
         .current_dir(root)
         .env("TASTY_MASK_SOURCE_BIN", &stub)
         .env("PATH", tools.path());
@@ -167,7 +169,7 @@ fn widen_and_cap(root: &Path, cap: usize) {
 
 /// 수집 범위 확장 전후를 비교할 수 있도록 기록값만 먼저 맞춘다.
 fn set_cap(root: &Path, cap: usize) {
-    let p = root.join("scripts/check-allow-reason.sh");
+    let p = root.join_local("scripts/check-allow-reason.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let capped = text.replace("CAP=124", &format!("CAP={cap}"));
     assert_ne!(
@@ -178,7 +180,7 @@ fn set_cap(root: &Path, cap: usize) {
 }
 
 fn widen_only(root: &Path) {
-    let p = root.join("scripts/check-allow-reason.sh");
+    let p = root.join_local("scripts/check-allow-reason.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let widened = text.replace(
         "SCAN_SPECS=('crates/*.rs' 'src/*.rs')",
@@ -441,7 +443,7 @@ fn a_safety_with_a_colon_is_a_reason() {
 fn an_empty_left_side_is_undecidable() {
     let d = synth_root();
     for rel in ["src/zz_quiet.rs", "crates/zz/src/zz_quiet.rs"] {
-        fs::remove_file(d.path().join(rel)).expect("프로브 제거");
+        fs::remove_file(d.path().join_local(rel)).expect("프로브 제거");
     }
     git(d.path(), &["add", "-A"]);
     let (code, text) = run(d.path());

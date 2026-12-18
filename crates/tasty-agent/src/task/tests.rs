@@ -2,11 +2,12 @@ use super::*;
 use crate::AgentError;
 use std::sync::atomic::AtomicU64;
 use tasty_memory::MemoryStore;
+use tasty_utils::local_path::LocalPathExt as _;
 use tempfile::TempDir;
 
 fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 

@@ -8,6 +8,7 @@
 //! 이 검사는 호출 문자열의 개수·순서와 requests.is_empty 사용 여부를 확인한다.
 //! 함수 본문이나 제어 흐름을 완전히 해석하지는 않는다.
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 /// 주석으로 시작하는 줄만 제외한다. 문자열 내부까지 구분하지는 않는다.
 fn code_lines(src: &str) -> impl Iterator<Item = (usize, &str)> {
     src.lines().enumerate().filter_map(|(i, l)| {
@@ -21,7 +22,7 @@ fn code_lines(src: &str) -> impl Iterator<Item = (usize, &str)> {
 }
 
 fn read(rel: &str) -> String {
-    let p = tasty_doc_guards::repo_root().join(rel);
+    let p = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 

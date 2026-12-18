@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_ipc::method_meta::{METHOD_TABLE, method_meta};
 
@@ -181,7 +182,7 @@ fn declared_test_only(root: &Path, files: &[PathBuf]) -> BTreeSet<PathBuf> {
         .collect();
     tasty_doc_guards::shipping_scope::test_only_files(root, &sources)
         .into_iter()
-        .map(|rel| root.join(rel))
+        .map(|rel| root.join_local(rel))
         .collect()
 }
 
@@ -196,10 +197,12 @@ fn rel_of(file: &Path, root: &Path) -> String {
 fn every_cli_method_string_is_registered_in_method_table() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
 
-    let mut request_files: Vec<PathBuf> =
-        CLI_REQUEST_SOURCES.iter().map(|s| root.join(s)).collect();
+    let mut request_files: Vec<PathBuf> = CLI_REQUEST_SOURCES
+        .iter()
+        .map(|s| root.join_local(s))
+        .collect();
     for dir in CLI_REQUEST_DIRS {
-        gather_rs(&root.join(dir), &mut request_files);
+        gather_rs(&root.join_local(dir), &mut request_files);
     }
     request_files.sort();
     request_files.dedup();
@@ -222,7 +225,7 @@ fn every_cli_method_string_is_registered_in_method_table() {
     }
 
     let mut all_files = Vec::new();
-    gather_rs(&root.join(CLI_CRATE_ROOT), &mut all_files);
+    gather_rs(&root.join_local(CLI_CRATE_ROOT), &mut all_files);
     all_files.sort();
     let declared_test_only = declared_test_only(root, &all_files);
     for path in &all_files {
@@ -287,10 +290,12 @@ fn every_cli_method_string_is_registered_in_method_table() {
 #[test]
 fn root_level_methods_are_reachable_from_the_cli() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut request_files: Vec<PathBuf> =
-        CLI_REQUEST_SOURCES.iter().map(|s| root.join(s)).collect();
+    let mut request_files: Vec<PathBuf> = CLI_REQUEST_SOURCES
+        .iter()
+        .map(|s| root.join_local(s))
+        .collect();
     for dir in CLI_REQUEST_DIRS {
-        gather_rs(&root.join(dir), &mut request_files);
+        gather_rs(&root.join_local(dir), &mut request_files);
     }
     let corpus: String = request_files
         .iter()
@@ -340,10 +345,12 @@ fn code_spans(cell: &str) -> Vec<String> {
 fn cli_reachable_methods(root: &Path) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
 
-    let mut request_files: Vec<PathBuf> =
-        CLI_REQUEST_SOURCES.iter().map(|s| root.join(s)).collect();
+    let mut request_files: Vec<PathBuf> = CLI_REQUEST_SOURCES
+        .iter()
+        .map(|s| root.join_local(s))
+        .collect();
     for dir in CLI_REQUEST_DIRS {
-        gather_rs(&root.join(dir), &mut request_files);
+        gather_rs(&root.join_local(dir), &mut request_files);
     }
     for path in &request_files {
         let Ok(src) = std::fs::read_to_string(path) else {
@@ -362,7 +369,7 @@ fn cli_reachable_methods(root: &Path) -> std::collections::BTreeSet<String> {
     }
 
     let mut all_files = Vec::new();
-    gather_rs(&root.join(CLI_CRATE_ROOT), &mut all_files);
+    gather_rs(&root.join_local(CLI_CRATE_ROOT), &mut all_files);
     for path in &all_files {
         let Ok(src) = std::fs::read_to_string(path) else {
             continue;
@@ -409,7 +416,7 @@ fn cli_reachable_methods(root: &Path) -> std::collections::BTreeSet<String> {
 fn bundled_manifests() -> Vec<PathBuf> {
     tasty_test_support::bundled_plugin_manifest_dirs()
         .into_iter()
-        .map(|dir| dir.join("tasty-plugin.toml"))
+        .map(|dir| dir.join_local("tasty-plugin.toml"))
         .collect()
 }
 
@@ -505,7 +512,7 @@ fn methods_without_a_cli_entry_point_are_documented() {
         .filter(|name| !reachable.contains(name))
         .collect();
 
-    let text = std::fs::read_to_string(root.join(CLI_GAP_DOC))
+    let text = std::fs::read_to_string(root.join_local(CLI_GAP_DOC))
         .unwrap_or_else(|e| panic!("read {CLI_GAP_DOC}: {e}"));
     let marker = format!("총 {}개.", actual.len());
     assert_documented(
@@ -529,7 +536,7 @@ fn debug_methods_without_a_cli_entry_point_are_documented() {
         .filter(|name| !reachable.contains(name))
         .collect();
 
-    let text = std::fs::read_to_string(root.join(CLI_GAP_DOC))
+    let text = std::fs::read_to_string(root.join_local(CLI_GAP_DOC))
         .unwrap_or_else(|e| panic!("read {CLI_GAP_DOC}: {e}"));
     let marker = format!("debug 표 기준 총 {}개.", actual.len());
     assert_documented(
@@ -542,7 +549,7 @@ fn debug_methods_without_a_cli_entry_point_are_documented() {
 }
 
 fn top_level_commands(root: &Path) -> std::collections::BTreeSet<String> {
-    let src = std::fs::read_to_string(root.join("crates/tasty-cli/src/lib.rs"))
+    let src = std::fs::read_to_string(root.join_local("crates/tasty-cli/src/lib.rs"))
         .expect("crates/tasty-cli/src/lib.rs 를 읽지 못했다");
     let start = src
         .find("pub enum Commands {")
@@ -620,7 +627,7 @@ fn commands_cited_as_alternatives_exist() {
         "최상위 명령을 {}개만 추출했다. 선언 형식과 수집 범위를 확인한다.",
         known.len()
     );
-    let text = std::fs::read_to_string(root.join(CLI_GAP_DOC))
+    let text = std::fs::read_to_string(root.join_local(CLI_GAP_DOC))
         .unwrap_or_else(|e| panic!("read {CLI_GAP_DOC}: {e}"));
 
     // 없는 명령을 예로 설명한 일반 산문을 오인하지 않도록 사유 열만 읽는다.

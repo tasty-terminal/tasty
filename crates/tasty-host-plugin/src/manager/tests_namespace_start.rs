@@ -1,5 +1,6 @@
 //! Namespace admission rejects before allocating a listener or starting a process.
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::PluginManager;
 use crate::test_support::HomeEnvGuard;
@@ -54,7 +55,7 @@ fn disabled_and_auto_disabled_owners_remain_stopped() {
     let home = HomeEnvGuard::tasty_home();
     let mut mgr = owner_manager();
     mgr.disable("com.example.owner").unwrap();
-    let path = home.path().join("plugins.toml");
+    let path = home.path().join_local("plugins.toml");
     let saved = std::fs::read(&path).unwrap();
     assert_eq!(
         mgr.validate_namespace_call("owner.echo", None)

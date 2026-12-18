@@ -244,7 +244,7 @@ mod tests {
                         .expect("fake host: write ack");
                     stream.flush().expect("fake host: flush ack");
                     // 메시지 루프 빠져나가지 않도록 잠시 대기.
-                    thread::sleep(Duration::from_millis(200));
+                    tasty_utils::time::sleep(Duration::from_millis(200));
                 }
                 FakeHostBehavior::AckReject(reason) => {
                     writeln!(
@@ -253,11 +253,11 @@ mod tests {
                     )
                     .expect("fake host: write reject");
                     stream.flush().expect("fake host: flush reject");
-                    thread::sleep(Duration::from_millis(50));
+                    tasty_utils::time::sleep(Duration::from_millis(50));
                 }
                 FakeHostBehavior::DropWithoutAck => {
                     // 아무것도 보내지 않고 잠시 보관 (SDK가 read_timeout으로 끊을 때까지).
-                    thread::sleep(Duration::from_millis(400));
+                    tasty_utils::time::sleep(Duration::from_millis(400));
                 }
             }
         });
@@ -362,12 +362,12 @@ mod tests {
             stream.flush().expect("fake host: flush ack");
             for (i, chunk) in [&bytes[..cut], &bytes[cut..]].into_iter().enumerate() {
                 if i > 0 {
-                    thread::sleep(RUN_READ_TIMEOUT * 3);
+                    tasty_utils::time::sleep(RUN_READ_TIMEOUT * 3);
                 }
                 stream.write_all(chunk).expect("fake host: write chunk");
                 stream.flush().expect("fake host: flush chunk");
             }
-            thread::sleep(Duration::from_millis(200));
+            tasty_utils::time::sleep(Duration::from_millis(200));
         });
         let env = env_for(port);
         let mut conn = Connection::connect_and_authenticate(&env).expect("ok");
@@ -466,7 +466,7 @@ mod tests {
             reader.read_line(&mut line).expect("fake host: read auth");
             writeln!(stream, "not-json garbage").expect("fake host: write garbage");
             stream.flush().expect("fake host: flush garbage");
-            thread::sleep(Duration::from_millis(50));
+            tasty_utils::time::sleep(Duration::from_millis(50));
         });
         let env = env_for(port);
         let mut conn = Connection::connect(&env).expect("connect");

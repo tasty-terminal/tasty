@@ -1,6 +1,7 @@
 //! `surface.*` IPC 핸들러 도메인 sub-module 모음.
 
 mod attention;
+pub(super) mod busy;
 mod commands;
 mod completion;
 pub(crate) mod cwd;

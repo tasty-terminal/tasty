@@ -1,5 +1,6 @@
 //! Persisted content/OS/headless owners must not regain user viewport fields.
 //! This lexical guard checks named struct bodies and types, not aliases or call graphs.
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::{repo_root, source_text::mask_non_code};
 
 fn body(source: &str, name: &str) -> String {
@@ -47,13 +48,13 @@ fn content_pty_and_headless_owners_do_not_store_user_viewports() {
         ("src/state/command.rs", "CommandContext"),
     ];
     for (path, name) in owners {
-        let source = std::fs::read_to_string(root.join(path)).unwrap();
+        let source = std::fs::read_to_string(root.join_local(path)).unwrap();
         assert!(
             !contains_viewport(&body(&source, name)),
             "{name} regained display state in {path}"
         );
     }
-    let view = std::fs::read_to_string(root.join("src/state/main.rs")).unwrap();
+    let view = std::fs::read_to_string(root.join_local("src/state/main.rs")).unwrap();
     assert!(
         contains_viewport(&body(&view, "MainViewState")),
         "GUI owner is missing its viewport"

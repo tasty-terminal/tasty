@@ -234,7 +234,7 @@ fn eventually(what: &str, cond: impl FnMut() -> bool) {
 fn stays(what: &str, mut cond: impl FnMut() -> bool) {
     for _ in 0..30 {
         assert!(cond(), "{what}");
-        std::thread::sleep(Duration::from_millis(1));
+        crate::time::sleep(Duration::from_millis(1));
     }
 }
 

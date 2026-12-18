@@ -154,6 +154,18 @@ pub enum TerminalCommands {
         #[arg(long)]
         nickname: Option<String>,
     },
+    /// List, restrict or clear workspace IDs for new children of a surface
+    SpawnTargets {
+        /// Parent surface ID
+        #[arg(long)]
+        surface: u32,
+        /// Allowed workspace IDs, comma separated
+        #[arg(long, value_delimiter = ',', conflicts_with = "clear")]
+        workspaces: Vec<u32>,
+        /// Remove the restriction
+        #[arg(long)]
+        clear: bool,
+    },
     /// Set or clear the nickname of a running child without restarting it.
     ///
     /// Changes only the nickname that `terminal children` shows; the child's

@@ -35,6 +35,8 @@ pub(super) fn attach_params(command: &RemoteCommands) -> serde_json::Value {
 mod tests {
     use clap::Parser;
     use serde_json::json;
+    #[cfg(debug_assertions)]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use crate::request::command_to_request;
     use crate::{Cli, Commands};
@@ -169,11 +171,11 @@ mod tests {
             LaunchDir, pop_launch_dir_override, push_launch_dir_override,
         };
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("port.record-v2"), "{}").unwrap();
+        std::fs::write(dir.path().join_local("port.record-v2"), "{}").unwrap();
         push_launch_dir_override(LaunchDir::Known(dir.path().to_path_buf()));
         let expected = dir
             .path()
-            .join("port.record-v2")
+            .join_local("port.record-v2")
             .to_string_lossy()
             .into_owned();
         let (method, params) = sent(&[
@@ -206,10 +208,13 @@ mod tests {
     fn a_record_given_as_a_link_is_sent_unresolved_and_refused_by_the_reader() {
         use tasty_ipc::connection_record::{InstanceIdentity, PublishedRecord, read_record};
         let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real").join("tasty.port.record-v2");
+        let real = dir
+            .path()
+            .join_local("real")
+            .join_local("tasty.port.record-v2");
         let published =
             PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 45123, &real).unwrap();
-        let link = dir.path().join("link.record-v2");
+        let link = dir.path().join_local("link.record-v2");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         let (method, params) = sent(&[
             "tasty",

@@ -2,6 +2,7 @@
 //! 다시 판정.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::{MemoryConfig, MemoryStore, Scope};
@@ -191,7 +192,7 @@ fn a_job_with_an_unknown_task_stays_open_even_beside_an_unrecovered_failure() {
 #[test]
 fn the_successor_opens_once_across_a_restart_after_the_results_were_stored() {
     let td = tempfile::tempdir().unwrap();
-    let path = td.path().join("mem.db");
+    let path = td.path().join_local("mem.db");
     let seq = AtomicU64::new(0);
     let run = {
         let mut mem = MemoryStore::open(&path).unwrap();

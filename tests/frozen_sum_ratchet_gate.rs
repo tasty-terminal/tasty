@@ -6,6 +6,8 @@
 
 mod gate_env;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -36,12 +38,12 @@ fn write_sibling_with_judge_flags(
 ) {
     let mut body = sibling_head(threshold, scan_dirs);
     body.push_str(&format!("SHIPPING_JUDGE_FLAGS=({judge_flags})\n"));
-    fs::write(root.join("scripts/check-file-size.sh"), body).expect("자매 게이트 스텁");
+    fs::write(root.join_local("scripts/check-file-size.sh"), body).expect("자매 게이트 스텁");
 }
 
 fn write_sibling_without_judge_flags(root: &Path, threshold: Option<i64>, scan_dirs: Option<&str>) {
     let body = sibling_head(threshold, scan_dirs);
-    fs::write(root.join("scripts/check-file-size.sh"), body).expect("자매 게이트 스텁");
+    fs::write(root.join_local("scripts/check-file-size.sh"), body).expect("자매 게이트 스텁");
 }
 
 fn sibling_head(threshold: Option<i64>, scan_dirs: Option<&str>) -> String {
@@ -66,22 +68,22 @@ fn root_with_bias(
 ) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
     let root = dir.path();
-    fs::create_dir_all(root.join("scripts")).expect("scripts");
+    fs::create_dir_all(root.join_local("scripts")).expect("scripts");
     let here = env!("CARGO_MANIFEST_DIR");
     fs::copy(
         format!("{here}/scripts/check-frozen-sum-ratchet.sh"),
-        root.join("scripts/check-frozen-sum-ratchet.sh"),
+        root.join_local("scripts/check-frozen-sum-ratchet.sh"),
     )
     .expect("게이트 복사");
-    fs::create_dir_all(root.join("scripts/lib")).expect("scripts/lib");
+    fs::create_dir_all(root.join_local("scripts/lib")).expect("scripts/lib");
     fs::copy(
         format!("{here}/scripts/lib/judge-bin.sh"),
-        root.join("scripts/lib/judge-bin.sh"),
+        root.join_local("scripts/lib/judge-bin.sh"),
     )
     .expect("판정기 찾기 공용 복사");
     fs::copy(
         format!("{here}/scripts/lib/frozen_corpus.py"),
-        root.join("scripts/lib/frozen_corpus.py"),
+        root.join_local("scripts/lib/frozen_corpus.py"),
     )
     .expect("동결 명부 검증기 복사");
     write_sibling(root, Some(SLACK), Some("src crates"));
@@ -97,14 +99,14 @@ fn root_with_bias(
         al.push_str(e);
         al.push('\n');
     }
-    fs::write(root.join(".complexity-file-allowlist"), al).expect("allowlist");
+    fs::write(root.join_local(".complexity-file-allowlist"), al).expect("allowlist");
     fs::write(
-        root.join(".complexity-frozen-files"),
+        root.join_local(".complexity-frozen-files"),
         format!("{}\n", entries.join("\n")),
     )
     .expect("frozen corpus");
     for entry in entries {
-        let path = root.join(entry);
+        let path = root.join_local(entry);
         fs::create_dir_all(path.parent().expect("명부 경로 부모")).expect("명부 디렉터리");
         fs::write(path, "fn fixture() {}\n").expect("실재하는 동결 파일");
     }
@@ -117,10 +119,10 @@ const EAT_FLAGS: &str = "while [ \"${1#--}\" != \"$1\" ]; do shift; done\n";
 fn run(root: &Path, tokei_body: &str) -> gate_env::GateRun {
     let bin = tempfile::tempdir().expect("스텁 디렉토리");
     write_exec(
-        &bin.path().join("tokei"),
+        &bin.path().join_local("tokei"),
         &format!("#!/bin/sh\n{tokei_body}\n"),
     );
-    let strip = bin.path().join("strip-cfg-test");
+    let strip = bin.path().join_local("strip-cfg-test");
     write_exec(
         &strip,
         &format!("#!/bin/sh\n{EAT_FLAGS}mkdir -p \"$1\"\nexit 0\n"),
@@ -131,7 +133,7 @@ fn run(root: &Path, tokei_body: &str) -> gate_env::GateRun {
         std::env::var("PATH").unwrap_or_default()
     );
     Command::new("bash")
-        .arg(root.join("scripts/check-frozen-sum-ratchet.sh"))
+        .arg(root.join_local("scripts/check-frozen-sum-ratchet.sh"))
         .env("PATH", path)
         .env("TASTY_STRIP_CFG_TEST_BIN", &strip)
         .current_dir(root)
@@ -247,8 +249,8 @@ fn an_empty_report_is_a_measurement_failure() {
 fn a_listed_file_that_exists_but_is_unreported_is_a_measurement_failure() {
     // 실재하는 파일의 보고 누락은 삭제와 구별해야 한다. 누락을 0으로 세면 예산을 잘못 낮추게 된다.
     let d = root_with(Some(BUDGET), &[P, "src/frozen_two.rs"]);
-    fs::create_dir_all(d.path().join("src")).expect("src");
-    fs::write(d.path().join("src/frozen_two.rs"), "fn a() {}\n").expect("파일");
+    fs::create_dir_all(d.path().join_local("src")).expect("src");
+    fs::write(d.path().join_local("src/frozen_two.rs"), "fn a() {}\n").expect("파일");
     assert_eq!(
         run(d.path(), &reports(P, BUDGET)),
         2,
@@ -259,7 +261,7 @@ fn a_listed_file_that_exists_but_is_unreported_is_a_measurement_failure() {
 #[test]
 fn a_deleted_frozen_file_is_undecidable() {
     let d = root_with(Some(BUDGET), &[P, "src/frozen_gone.rs"]);
-    fs::remove_file(d.path().join("src/frozen_gone.rs")).expect("명부 파일 삭제");
+    fs::remove_file(d.path().join_local("src/frozen_gone.rs")).expect("명부 파일 삭제");
     let output = run(d.path(), &reports(P, BUDGET));
     assert_eq!(
         output, 2,
@@ -282,7 +284,11 @@ fn a_deleted_frozen_file_is_undecidable() {
 #[test]
 fn a_file_exemption_outside_the_frozen_corpus_is_undecidable() {
     let d = root_with(Some(BUDGET), &[P, "src/extra_exempt.rs"]);
-    fs::write(d.path().join(".complexity-frozen-files"), format!("{P}\n")).expect("불완전 명부");
+    fs::write(
+        d.path().join_local(".complexity-frozen-files"),
+        format!("{P}\n"),
+    )
+    .expect("불완전 명부");
     let output = run(d.path(), &reports(P, BUDGET));
     assert_eq!(
         output, 2,
@@ -299,7 +305,7 @@ fn a_file_exemption_outside_the_frozen_corpus_is_undecidable() {
 #[test]
 fn removing_a_file_exemption_keeps_its_frozen_measurement() {
     let d = root_with(Some(BUDGET), &[P]);
-    let path = d.path().join(".complexity-file-allowlist");
+    let path = d.path().join_local(".complexity-file-allowlist");
     let old = fs::read_to_string(&path).expect("예외 목록");
     fs::write(path, old.replace(&format!("{P}\n"), "")).expect("예외 해제");
     assert_eq!(
@@ -368,7 +374,7 @@ fn the_scan_dirs_reach_the_stripper() {
     write_sibling(d.path(), Some(SLACK), Some("src crates extra"));
     // 수집 범위의 디렉터리를 모두 만든다. 그래야 범위 전달 대신 디렉터리 부재 오류를 검사하지 않는다.
     for (rel, n) in [(P, BUDGET), ("extra/e.rs", 100), ("crates/zz/src/z.rs", 1)] {
-        let f = d.path().join(rel);
+        let f = d.path().join_local(rel);
         fs::create_dir_all(f.parent().expect("부모")).expect("디렉토리");
         let body: String = (0..n).map(|i| format!("fn f{i}() {{}}\n")).collect();
         fs::write(&f, body).expect("실물 소스");
@@ -376,7 +382,7 @@ fn the_scan_dirs_reach_the_stripper() {
 
     let bin = tempfile::tempdir().expect("스텁 디렉토리");
     write_exec(
-        &bin.path().join("tokei"),
+        &bin.path().join_local("tokei"),
         "#!/bin/sh\n\
          shift 2\n\
          for d in \"$@\"; do [ -d \"$d\" ] || exit 1; done\n\
@@ -391,7 +397,7 @@ fn the_scan_dirs_reach_the_stripper() {
          done\n\
          printf ']}}'\n",
     );
-    let strip = bin.path().join("strip-cfg-test");
+    let strip = bin.path().join_local("strip-cfg-test");
     write_exec(
         &strip,
         "#!/bin/sh\n\
@@ -411,7 +417,7 @@ fn the_scan_dirs_reach_the_stripper() {
         std::env::var("PATH").unwrap_or_default()
     );
     let out = Command::new("bash")
-        .arg(d.path().join("scripts/check-frozen-sum-ratchet.sh"))
+        .arg(d.path().join_local("scripts/check-frozen-sum-ratchet.sh"))
         .env("PATH", path)
         .env("TASTY_STRIP_CFG_TEST_BIN", &strip)
         .current_dir(d.path())
@@ -437,10 +443,10 @@ fn the_reported_headroom_is_the_ceiling_minus_the_sum() {
     write_sibling(d.path(), Some(SLACK), Some("src crates"));
     let bin = tempfile::tempdir().expect("스텁 디렉토리");
     write_exec(
-        &bin.path().join("tokei"),
+        &bin.path().join_local("tokei"),
         &format!("#!/bin/sh\n{}\n", reports(P, sum)),
     );
-    let strip = bin.path().join("strip-cfg-test");
+    let strip = bin.path().join_local("strip-cfg-test");
     write_exec(
         &strip,
         &format!("#!/bin/sh\n{EAT_FLAGS}mkdir -p \"$1\"\nexit 0\n"),
@@ -451,7 +457,7 @@ fn the_reported_headroom_is_the_ceiling_minus_the_sum() {
         std::env::var("PATH").unwrap_or_default()
     );
     let out = Command::new("bash")
-        .arg(d.path().join("scripts/check-frozen-sum-ratchet.sh"))
+        .arg(d.path().join_local("scripts/check-frozen-sum-ratchet.sh"))
         .env("PATH", path)
         .env("TASTY_STRIP_CFG_TEST_BIN", &strip)
         .current_dir(d.path())
@@ -482,9 +488,12 @@ fn run_bare(
 ) -> (i32, String) {
     let bin = tempfile::tempdir().expect("스텁 디렉토리");
     if let Some(body) = tokei {
-        write_exec(&bin.path().join("tokei"), &format!("#!/bin/sh\n{body}\n"));
+        write_exec(
+            &bin.path().join_local("tokei"),
+            &format!("#!/bin/sh\n{body}\n"),
+        );
     }
-    let strip = bin.path().join("strip-cfg-test");
+    let strip = bin.path().join_local("strip-cfg-test");
     write_exec(&strip, strip_body);
     let held;
     let tail = match keep {
@@ -495,7 +504,7 @@ fn run_bare(
         None => std::env::var("PATH").unwrap_or_default(),
     };
     let out = Command::new("bash")
-        .arg(root.join("scripts/check-frozen-sum-ratchet.sh"))
+        .arg(root.join_local("scripts/check-frozen-sum-ratchet.sh"))
         .env("PATH", format!("{}:{}", bin.path().display(), tail))
         .env("TASTY_STRIP_CFG_TEST_BIN", &strip)
         .current_dir(root)
@@ -628,10 +637,10 @@ fn the_under_budget_branch_does_not_name_a_cause() {
     write_sibling(d.path(), Some(SLACK), Some("src crates"));
     let bin = tempfile::tempdir().expect("스텁 디렉토리");
     write_exec(
-        &bin.path().join("tokei"),
+        &bin.path().join_local("tokei"),
         &format!("#!/bin/sh\n{}\n", reports(P, BUDGET - 1)),
     );
-    let strip = bin.path().join("strip-cfg-test");
+    let strip = bin.path().join_local("strip-cfg-test");
     write_exec(
         &strip,
         &format!("#!/bin/sh\n{EAT_FLAGS}mkdir -p \"$1\"\nexit 0\n"),
@@ -642,7 +651,7 @@ fn the_under_budget_branch_does_not_name_a_cause() {
         std::env::var("PATH").unwrap_or_default()
     );
     let out = Command::new("bash")
-        .arg(d.path().join("scripts/check-frozen-sum-ratchet.sh"))
+        .arg(d.path().join_local("scripts/check-frozen-sum-ratchet.sh"))
         .env("PATH", path)
         .env("TASTY_STRIP_CFG_TEST_BIN", &strip)
         .current_dir(d.path())

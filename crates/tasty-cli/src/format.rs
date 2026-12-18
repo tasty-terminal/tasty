@@ -597,6 +597,22 @@ fn format_list_output(command: &ListCommands, result: &serde_json::Value) -> Res
 fn format_tree(result: &serde_json::Value) -> Result<()> {
     if let Some(workspaces) = result.as_array() {
         for ws in workspaces {
+            if let Some(state) = ws["state"].as_str() {
+                outln!(
+                    "[{} {} window={} slot={} display={}]",
+                    ws["window_kind"].as_str().unwrap_or("-"),
+                    state,
+                    ws["window_id"],
+                    ws["layout_slot"],
+                    ws["display_id"]
+                )?;
+                if state == "saved" {
+                    if let Some(name) = ws["name"].as_str() {
+                        outln!("  {}", name)?;
+                    }
+                    continue;
+                }
+            }
             let ws_id = ws.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
             let name = ws.get("name").and_then(|v| v.as_str()).unwrap_or("?");
             let active = ws.get("active").and_then(|v| v.as_bool()).unwrap_or(false);

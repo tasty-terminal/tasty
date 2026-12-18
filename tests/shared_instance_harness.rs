@@ -3,6 +3,8 @@
 
 mod common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use common::spawn_diag;
 
 use std::sync::Mutex;
@@ -22,7 +24,7 @@ fn a_blocked_boot_costs_one_spawn_attempt_no_matter_how_many_tests_ask() {
     }
     // 시계 해상도 대신 PID와 카운터로 없는 경로 이름을 구별한다.
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let missing = std::env::temp_dir().join(format!(
+    let missing = std::env::temp_dir().join_local(format!(
         "tasty-no-such-binary-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)

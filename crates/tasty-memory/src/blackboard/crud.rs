@@ -5,8 +5,8 @@ use crate::{
 };
 
 use super::{
-    BB_KEY_PREFIX, BlackboardMeta, bb_snapshot_list, field_key, meta_key, now_ms_local,
-    snapshot_key, validate_bb_name, validate_field_name,
+    BB_KEY_PREFIX, BlackboardMeta, bb_snapshot_list, field_key, meta_key, snapshot_key,
+    validate_bb_name, validate_field_name,
 };
 
 pub fn bb_create(
@@ -28,7 +28,7 @@ pub fn bb_create(
     let meta = BlackboardMeta {
         name: bb.to_string(),
         schema,
-        created_at: now_ms_local(),
+        created_at: crate::unix_ms_now(),
         created_by: owner.to_string(),
     };
     let value = MemoryValue::Json(

@@ -169,10 +169,13 @@ impl super::GpuState {
         #[cfg(not(windows))]
         let (output, view) = {
             let acquire_start = std::time::Instant::now();
+            crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Acquire);
             let acquired = match overlay.surface.get_current_texture() {
                 Ok(o) => Ok(o),
                 Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated) => {
                     overlay.surface.configure(&self.device, &overlay.config);
+                    #[cfg(target_os = "macos")]
+                    super::drawable::overlay(&*overlay.host);
                     overlay
                         .surface
                         .get_current_texture()
@@ -180,6 +183,7 @@ impl super::GpuState {
                 }
                 Err(e) => Err(format!("overlay surface failed: {e}")),
             };
+            crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::None);
             self.overlay_acquire_ms += acquire_start.elapsed().as_secs_f64() * 1000.0;
             let output = match acquired {
                 Ok(o) => o,

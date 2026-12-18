@@ -150,6 +150,12 @@ pub struct KeybindingSettings {
     /// 원격 클립보드에 기록한다. 필드가 없으면 default_screenshot_to_clipboard를 사용한다.
     #[serde(default = "default_screenshot_to_clipboard")]
     pub screenshot_to_clipboard: Vec<String>,
+    #[serde(default)]
+    pub screenshot_queue_start: Vec<String>,
+    #[serde(default)]
+    pub screenshot_queue_paste_one: Vec<String>,
+    #[serde(default)]
+    pub screenshot_queue_paste_all: Vec<String>,
     /// Open terminal text search bar.
     pub find: Vec<String>,
     /// Copy the selection of the focused surface: terminal text, an egui Copy event, or the

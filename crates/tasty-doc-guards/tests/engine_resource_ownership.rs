@@ -1,4 +1,5 @@
 //! Checks named ownership fields and direct references, not aliases or transitive dependencies.
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::{repo_root, source_text::mask_non_code};
 
 fn fields(source: &str, name: &str) -> String {
@@ -56,7 +57,8 @@ fn has_execution_owner(fields: &str) -> bool {
 #[test]
 fn core_state_does_not_regain_the_moved_resource_families() {
     let source =
-        std::fs::read_to_string(repo_root().join("crates/tasty-core/src/tree/state.rs")).unwrap();
+        std::fs::read_to_string(repo_root().join_local("crates/tasty-core/src/tree/state.rs"))
+            .unwrap();
     assert!(!has_execution_owner(&fields(&source, "CoreState")));
     // Other unnamed service handles and Surface instances remain outside this guard's claim.
 }
@@ -64,7 +66,8 @@ fn core_state_does_not_regain_the_moved_resource_families() {
 #[test]
 fn session_is_the_owner_and_execution_contexts_only_borrow() {
     let root = repo_root();
-    let session = std::fs::read_to_string(root.join("src/runtime/engine_session.rs")).unwrap();
+    let session =
+        std::fs::read_to_string(root.join_local("src/runtime/engine_session.rs")).unwrap();
     let body = fields(&session, "EngineSession");
     for ty in [
         "EngineRuntime",
@@ -77,7 +80,7 @@ fn session_is_the_owner_and_execution_contexts_only_borrow() {
     ] {
         assert!(body.contains(ty), "Session lost {ty}");
     }
-    let access = std::fs::read_to_string(root.join("src/runtime/engine_access.rs")).unwrap();
+    let access = std::fs::read_to_string(root.join_local("src/runtime/engine_access.rs")).unwrap();
     for ty in ["EngineRef", "EngineMut"] {
         let body = fields(&access, ty);
         let types: Vec<_> = body
@@ -92,7 +95,8 @@ fn session_is_the_owner_and_execution_contexts_only_borrow() {
             );
         }
     }
-    let runtime = std::fs::read_to_string(root.join("src/runtime/engine_runtime.rs")).unwrap();
+    let runtime =
+        std::fs::read_to_string(root.join_local("src/runtime/engine_runtime.rs")).unwrap();
     assert!(fields(&runtime, "EngineRuntime").contains("readonly_views"));
 }
 
@@ -124,7 +128,7 @@ fn session_has_no_implicit_or_test_only_deref_to_a_domain_state() {
         "src/runtime/engine_session/tests.rs",
     ];
     for path in paths {
-        let source = std::fs::read_to_string(root.join(path)).unwrap();
+        let source = std::fs::read_to_string(root.join_local(path)).unwrap();
         assert!(
             !has_session_deref(&source),
             "Session type differs in {path}"
@@ -169,14 +173,15 @@ fn terminal_owns_os_resource(source: &str) -> bool {
 #[test]
 fn content_and_physical_resources_are_owned_separately_without_an_external_watcher() {
     let root = repo_root();
-    let terminal = std::fs::read_to_string(root.join("crates/tasty-terminal/src/lib.rs")).unwrap();
+    let terminal =
+        std::fs::read_to_string(root.join_local("crates/tasty-terminal/src/lib.rs")).unwrap();
     assert!(!terminal_owns_os_resource(&terminal));
-    let pty = std::fs::read_to_string(root.join("crates/tasty-terminal/src/pty.rs")).unwrap();
+    let pty = std::fs::read_to_string(root.join_local("crates/tasty-terminal/src/pty.rs")).unwrap();
     let physical = fields(&pty, "Pty");
     assert!(physical.contains("Child") && physical.contains("MasterPty"));
     assert!(!mask_non_code(&pty).contains("fn take_child"));
-    assert!(!root.join("src/core/pty_registry.rs").exists());
-    let store = std::fs::read_to_string(root.join("src/runtime/terminal_store.rs")).unwrap();
+    assert!(!root.join_local("src/core/pty_registry.rs").exists());
+    let store = std::fs::read_to_string(root.join_local("src/runtime/terminal_store.rs")).unwrap();
     assert!(fields(&store, "TerminalStore").contains("HashMap<SurfaceId, TerminalEntry>"));
     let entry = fields(&store, "TerminalEntry");
     assert!(entry.contains("terminal: Terminal,") && entry.contains("pty: Option<Pty>,"));

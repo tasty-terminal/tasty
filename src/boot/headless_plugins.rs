@@ -264,7 +264,7 @@ fn wait_for_kind_registration(
     let connect_give_up = std::time::Instant::now() + connect_limit;
     let mut seen = poll();
     while seen == OwnerPoll::Connecting && std::time::Instant::now() < connect_give_up {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
         seen = poll();
     }
     if seen != OwnerPoll::Connected {
@@ -272,7 +272,7 @@ fn wait_for_kind_registration(
     }
     let deadline = std::time::Instant::now() + registration_wait;
     while std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
         seen = poll();
         if seen != OwnerPoll::Connected {
             return seen;
@@ -627,6 +627,17 @@ pub(crate) fn dispatch_plugin_call(
                     Err(e) => (None, Some(e)),
                 };
             mgr.send_plugin_call_result(&call, result, error, None);
+        }
+        return;
+    }
+    if call.method == "webview.post_message" {
+        if let Some(mgr) = app.plugin_manager.as_mut() {
+            mgr.send_plugin_call_result(
+                &call,
+                None,
+                Some("webview.post_message requires a live WebView".into()),
+                Some(-32000),
+            );
         }
         return;
     }

@@ -61,7 +61,7 @@ URL 대상의 picker 헤더에는 **URL 전용 형태가 따로 없다** — det
 - 1순위가 원격에 열 수 없고 다른 후보가 있으면 사용자 요청은 기존 핸들러 picker 를 띄운다. 후보와 최근 목록에는 원격에 열 수 있는 핸들러만 남기고, 1순위가 목록에 없으므로 기본 핸들러 표시는 두지 않는다. fallback 표시(전체 핸들러 그룹·1 회성 띠)도 쓰지 않는다. picker 에서 고른 핸들러도 같은 조건을 다시 확인한 뒤 원격 새 탭으로 실행한다.
 - Agent 요청은 로컬과 마찬가지로 사용자 화면에 picker 를 띄우지 않는다. 우선순위 순서로 원격에 열 수 있는 첫 핸들러를 실행한다.
 - "다운로드 후 실행"으로 받은 파일은 로컬 파일이라 origin 없이 연다. 실행할 핸들러(1순위나 picker 선택)가 `OpenSurface` 이면 받기를 요청한 자리가 mirror 이므로 늘 새 로컬 workspace 에 연다. 받는 동안 활성 workspace 를 로컬로 옮겼어도 같다([다운로드 후 실행](../remote-attach/index.md#원격-파일-다운로드-후-실행), 아래 [열 수 없는 자리](#열-수-없는-자리)).
-- 실행한 `CreateTab` 은 원격 `StructuralOp::NewTab` 으로 forward 된다. 이 forward 는 실패가 아니며 `file_dispatch CreateTab failed` 경고를 남기지 않는다. 사용자 요청은 client 가 새 탭을 선택하고, 원격(서버)은 자기 선택을 유지한다(공통 forward 경로가 서버 쪽 선택을 바꾸지 않는다). Agent 요청은 client 선택도 유지하고 원격 실패를 warn 로그로만 남긴다.
+- 새 워크스페이스는 원격 `NewWorkspace`로, 탭 열기는 원격 `NewTab`으로, 화면 분할과 페인 분할은 각각 `SplitSurface`와 `SplitPane`으로 전달한다. 이 forward 는 실패가 아니며 `file_dispatch CreateTab failed` 경고를 남기지 않는다. 사용자 요청은 client 가 새 화면을 선택하고, 원격(서버)은 자기 선택을 유지한다(공통 forward 경로가 서버 쪽 선택을 바꾸지 않는다). Agent 요청은 client 선택도 유지하고 원격 실패를 warn 로그로만 남긴다.
 - 원격에 열 수 있는 핸들러가 하나도 없으면(`System`·`Ipc` 뿐, 허용되지 않은 kind, 매칭 없음) picker 를 띄우지 않는다. 사용자 요청은 입구(경로 링크·이름으로 연 경로)와 관계없이 [다운로드 후 실행](../remote-attach/index.md#원격-파일-다운로드-후-실행) 대화상자로 묻는다. 다운로드는 사용자가 Download and run 을 누를 때만 시작한다. Agent 요청은 사용자 화면에 팝업을 만들지 않으므로 warn 로그로 끝난다.
 - 원격 경로는 로컬 최근 목록에 기록하지 않는다.
 - 터미널 링크 우클릭의 "연결 동작"(`file::dispatch::remote::open_remote_link_picker`)은 식별·자동 실행 없이 원격에 열 수 있는 핸들러 전체를 picker 로 연다. 로컬 링크의 "연결 동작"이 전체 핸들러를 보여 주는 것과 같다. 최근 목록도 같은 조건으로 거르고 기본 핸들러 표시는 두지 않는다. 그런 핸들러가 하나도 없으면 빈 picker 대신 같은 "다운로드 후 실행" 대화상자로 묻는다.
@@ -171,7 +171,7 @@ picker에서 고른 핸들러는 이번 한 번만 실행한다. 형식별 기�
 | `System` 핸들러 | OS opener에 넘기면 `succeeded`("handed to the OS opener"). 외부 프로그램의 작업 완료는 판정하지 않는다. 넘기지 못하면 `failed` |
 | `Ipc` 핸들러 | plugin 응답이 오면 `succeeded`("<method> answered", `response`), 오류 응답은 `failed`("<method> failed: <message>", `code`). plugin manager가 없거나 응답 없이 채널이 닫히면 `failed` |
 | `markdown.navigate` | 변환 journal 완료로 `succeeded`(같은 `surface_id`). 접수 뒤 대상 surface가 사라지는 등 변환 오류는 `failed`(오류 문장, `code`) |
-| mirror 대상(원격 `NewTab`·변환 forward) | 원격 큐 접수(`forwarded`)는 결과가 아니다. run은 보낸 연결과 op_id로 원격 `StructuralResult`를 기다린다(`src/app/attach_client/op_runs.rs`). 원격 성공은 `succeeded`이며 원격이 알린 `created_surface_id`를 다음 delta에서 로컬 ID로 바꿔 `surface_id`(로컬)·`remote_surface_id`로 싣는다. 그 delta에 없는 surface는 로컬 ID 없이 끝낸다. 원격 실패는 `failed`("the remote could not apply the change: <원격 사유>")이며 사유 원문을 `remote_reason` 에도 싣는다(사유가 없거나 비면 싣지 않는다). 원격이 없는 파일로 markdown surface 를 바꾸려는 변환을 거절하면(사유 `path not found: <경로>`) 결과에 `reason_code: "not_found"` 를 함께 싣는다. 호출자는 문구를 해석하지 않고 이 값으로 파일 없음을 구분한다. 보내기 전에 연결이나 매핑이 바뀌면 `cancelled`, 보내기 전에 journal이 멈추면 `failed`("the remote change was not sent because the journal stopped: <원인>"), 보낸 뒤 결과 전에 연결이 끝나면(재연결 포함) 원격 적용 여부를 모르므로 `unknown`이다 |
+| mirror 대상(원격 탭·분할·변환 forward) | 원격 큐 접수(`forwarded`)는 결과가 아니다. run은 보낸 연결과 op_id로 원격 `StructuralResult`를 기다린다(`src/app/attach_client/op_runs.rs`). 원격 성공은 `succeeded`이며 원격이 알린 `created_surface_id`를 다음 delta에서 로컬 ID로 바꿔 `surface_id`(로컬)·`remote_surface_id`로 싣는다. 그 delta에 없는 surface는 로컬 ID 없이 끝낸다. 원격 실패는 `failed`("the remote could not apply the change: <원격 사유>")이며 사유 원문을 `remote_reason` 에도 싣는다(사유가 없거나 비면 싣지 않는다). 원격이 없는 파일로 markdown surface 를 바꾸려는 변환을 거절하면(사유 `path not found: <경로>`) 결과에 `reason_code: "not_found"` 를 함께 싣는다. 호출자는 문구를 해석하지 않고 이 값으로 파일 없음을 구분한다. 보내기 전에 연결이나 매핑이 바뀌면 `cancelled`, 보내기 전에 journal이 멈추면 `failed`("the remote change was not sent because the journal stopped: <원인>"), 보낸 뒤 결과 전에 연결이 끝나면(재연결 포함) 원격 적용 여부를 모르므로 `unknown`이다 |
 | 실행 전 실패 | 맞는 핸들러 없음(Agent), 접수 뒤 origin pane 소멸, 원격에서 열 수 없음, 핸들러가 대상을 받지 않음, 식별 worker 없음, picker에서 고른 핸들러가 사라짐, origin 없는 요청의 식별이 끝났을 때 포커스된 창이 없음(마지막 창 park·닫힘 등, "no window was focused to open the file in")은 모두 `failed`와 그 이유다 |
 
 - 실행한 핸들러는 결과의 `handler`와 `action`(`open_surface`·`ipc`·`system`)에 실린다.
@@ -210,7 +210,7 @@ open_placement = "surface_right"
 
 `OpenSurface` 동작에만 적용한다. 위치만 덮어써도 원래 핸들러 소유자와 실행 순서는 유지한다. 위치를 지우고 다시 불러오면 기본값으로 돌아간다. 모르는 값은 다시 불러오기를 거절하고 직전 설정을 유지한다.
 
-분할 기준은 요청한 화면이다. 요청 화면을 생략했으면 입력 때 지정한 페인의 선택 화면을 사용하고, 페인도 지정하지 않았으면 현재 포커스된 화면을 사용한다. 지정한 대상이 사라지면 다른 화면으로 바꾸지 않는다. [열 수 없는 자리](#열-수-없는-자리)에서는 새 로컬 워크스페이스가 우선한다. 원격 파일은 기존 원격 탭 동작을 유지한다. 이 설정으로 에이전트에게 선택을 바꿀 권한이 생기지 않는다.
+분할 기준은 요청한 화면이다. 요청 화면을 생략했으면 입력 때 지정한 페인의 선택 화면을 사용하고, 페인도 지정하지 않았으면 현재 포커스된 화면을 사용한다. 지정한 대상이 사라지면 다른 화면으로 바꾸지 않는다. [열 수 없는 자리](#열-수-없는-자리)에서는 새 로컬 워크스페이스가 우선한다. 원격 파일에서도 방향과 분할 단위를 적용한다. 원격에서 새 워크스페이스를 지정하면 서버가 파일을 첫 화면으로 연 작업 공간을 만들고 요청한 클라이언트가 별도 미러로 연결한다. 서버의 선택과 기존 미러는 유지한다. 서버가 `ipc.stream.file-workspace`를 지원하지 않으면 생성을 거절한다. 왼쪽과 위쪽 분할은 서버가 `ipc.stream.split-placement`를 지원할 때만 보낸다. 구버전 서버에서는 안내를 표시하고 요청을 중단한다. 이 설정으로 에이전트에게 선택을 바꿀 권한이 생기지 않는다.
 
 기본값인 새 탭에서 origin과 결과 자리(`FileResultPlace`)는 다른 값이다. origin은 파일을 읽을 곳(로컬·원격)이고, 결과 자리는 결과 탭을 열 곳이다.
 사용자 입력은 결과 자리를 입력 때 정한다. 파일 열기 피커(Tools 메뉴·단축키)·끌어 놓기·터미널 로컬 링크와 그 연결 동작은

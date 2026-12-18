@@ -4,6 +4,7 @@
 
 use egui::{Event, PointerButton, pos2, vec2};
 use tasty_type_geometry::length::PhysicalPx;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::adapters::ui::surface::explorer::view::LoadState;
 use crate::model::{ExplorerPanel, ExplorerTab, PhysicalRect};
@@ -216,7 +217,7 @@ fn the_fallback_alone_opens_the_empty_area_menu_unless_the_folder_is_permission_
 #[test]
 fn tree_rows_and_favorites_keep_their_menus_on_a_permission_denied_folder() {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
-    let favorite = root.join("fav");
+    let favorite = root.join_local("fav");
     session.runtime.explorer_favorites = crate::core::shared_list::Replica::new(
         std::sync::Arc::new(crate::core::shared_list::SharedList::from(
             crate::core::explorer_favorites::ExplorerFavorites {
@@ -252,7 +253,7 @@ fn tree_rows_and_favorites_keep_their_menus_on_a_permission_denied_folder() {
 #[test]
 fn the_first_frame_on_a_permission_denied_inner_tab_opens_no_menu() {
     let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
-    let other = root.join("other");
+    let other = root.join_local("other");
     *panel_mut(&mut session, sid) = ExplorerPanel::from_tabs(
         sid,
         vec![

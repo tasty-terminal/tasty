@@ -9,6 +9,8 @@
 
 use std::path::Path;
 use std::time::SystemTime;
+#[cfg(feature = "gui")]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::job::leftover::same_file_id;
 use super::job::{Reason, UndoStep};
@@ -20,7 +22,7 @@ pub(crate) fn rename(path: &Path, name: &str) -> Result<Option<UndoStep>, String
     let Some(parent) = path.parent() else {
         return Ok(None);
     };
-    let to = parent.join(name);
+    let to = parent.join_local(name);
     if to == path {
         return Ok(None);
     }
@@ -36,7 +38,7 @@ pub(crate) fn rename(path: &Path, name: &str) -> Result<Option<UndoStep>, String
 #[cfg(feature = "gui")]
 pub(crate) fn create(dir: &Path, name: &str, folder: bool) -> Result<Option<UndoStep>, String> {
     super::ops::create_entry(dir, name, folder).map_err(|e| e.to_string())?;
-    let path = dir.join(name);
+    let path = dir.join_local(name);
     let made = super::job::modified_at(&path);
     Ok(Some(UndoStep::Made(path, made)))
 }

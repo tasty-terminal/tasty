@@ -181,7 +181,7 @@ fn wait_spawned(
         tasty_utils::test_wait::holds_by_every(until, Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
                 assert!(matches!(exec.poll(h), PollOutcome::Active));
-                std::thread::sleep(Duration::from_millis(5));
+                tasty_utils::time::sleep(Duration::from_millis(5));
             }
             turn = load_dispatch_handle(ctx, task.workspace_id, &task.id)
                 .filter(|d| matches!(d, DispatchHandle::AgentTurn { .. }));
@@ -566,7 +566,7 @@ fn a_slow_spawn_still_binds_the_new_session() {
         "bound before the spawn answered"
     );
     // 일반 호출의 상한보다 오래 지난 뒤 답한다.
-    std::thread::sleep(general + Duration::from_millis(500));
+    tasty_utils::time::sleep(general + Duration::from_millis(500));
     FakeProvider::answer_spawn(spawn);
     wait_spawned(&mut exec, &ctx, &task, &h);
     assert_eq!(ctx.agent_turns.holder(42), Some(task.id.clone()));

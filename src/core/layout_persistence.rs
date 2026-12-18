@@ -7,6 +7,8 @@ pub(crate) mod schema;
 #[cfg(test)]
 mod tests;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -23,12 +25,12 @@ const SLOT_EXT: &str = "json";
 /// 홈 선택·격리는 tasty_home에 맡기고 그 아래 layouts를 쓴다.
 #[cfg(feature = "gui")]
 fn layouts_dir() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|d| d.join(LAYOUTS_SUBDIR))
+    tasty_utils::path::tasty_home().map(|d| d.join_local(LAYOUTS_SUBDIR))
 }
 
 /// 두 자리 이상 숫자 파일명. 슬롯 정렬은 문자열이 아니라 번호로 한다.
 fn slot_path_in(dir: &Path, slot: LayoutSlotId) -> PathBuf {
-    dir.join(format!("{slot:02}.{SLOT_EXT}"))
+    dir.join_local(format!("{slot:02}.{SLOT_EXT}"))
 }
 
 /// 슬롯 번호 목록과, 디렉터리를 끝까지 읽었는지 여부.
@@ -262,11 +264,11 @@ fn migrate_legacy_with(
     home: &Path,
     mover: impl FnOnce(&Path, &Path) -> std::io::Result<()>,
 ) -> LegacyMigration {
-    let legacy = home.join(LEGACY_LAYOUT_FILE);
+    let legacy = home.join_local(LEGACY_LAYOUT_FILE);
     if !legacy.exists() {
         return LegacyMigration::NoLegacy;
     }
-    let dir = home.join(LAYOUTS_SUBDIR);
+    let dir = home.join_local(LAYOUTS_SUBDIR);
     if dir.exists() {
         let listed = list_slots_in(&dir);
         if !(listed.complete && listed.slots.is_empty()) {
@@ -385,8 +387,8 @@ fn gc_scrollback_orphans_all_slots(home: &Path) {
         return;
     };
     gc_scrollback_orphans_all_slots_in(
-        &home.join(LAYOUTS_SUBDIR),
-        &home.join(LEGACY_LAYOUT_FILE),
+        &home.join_local(LAYOUTS_SUBDIR),
+        &home.join_local(LEGACY_LAYOUT_FILE),
         &scrollback,
     );
 }

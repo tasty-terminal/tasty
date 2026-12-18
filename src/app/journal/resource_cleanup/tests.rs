@@ -251,7 +251,7 @@ fn a_pending_scope_purge_keeps_the_retirement_running_until_its_result() {
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, std::time::Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(5));
                 journal
                     .poll_resource_cleanup(&mut [&mut engine.session], None)
                     .expect("poll");
@@ -296,7 +296,7 @@ fn a_reconciling_retirement_waits_for_its_resubmitted_purge() {
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, std::time::Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(5));
                 for entry in journal.resource_cleanups.values_mut() {
                     entry.next_reconcile = std::time::Instant::now();
                 }

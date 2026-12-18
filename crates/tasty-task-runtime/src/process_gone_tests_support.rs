@@ -5,6 +5,7 @@
 use std::process::{Child, ExitStatus};
 #[cfg(target_os = "linux")]
 use std::process::{ChildStdin, Command};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 끝났거나 회수를 기다리거나 회수되는 중이다. `/proc`가 없는 macOS는 `kill(pid, 0)`으로 보므로
 /// 좀비를 남았다고 본다.
@@ -228,7 +229,7 @@ fn dropping_an_unreaped_group_leader_ends_the_rest_of_its_group() {
     use std::os::unix::process::CommandExt;
     use std::time::{Duration, Instant};
     let dir = tempfile::tempdir().expect("tempdir");
-    let member_f = dir.path().join("member");
+    let member_f = dir.path().join_local("member");
     let script = format!(
         "sleep 297 & echo $! > '{0}.tmp'; mv '{0}.tmp' '{0}'; wait",
         member_f.display()
@@ -298,7 +299,7 @@ fn read_pid_by(dir: &std::path::Path, name: &str) -> Option<u32> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut pid = None;
     tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
-        pid = std::fs::read_to_string(dir.join(name))
+        pid = std::fs::read_to_string(dir.join_local(name))
             .ok()
             .and_then(|s| s.trim().parse::<u32>().ok());
         pid.is_some()
@@ -314,7 +315,7 @@ fn host_role_sh(dir: &std::path::Path, script: &str) -> HostRole {
         .current_dir(dir)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    HostRole::spawn(cmd, dir.join("group"))
+    HostRole::spawn(cmd, dir.join_local("group"))
 }
 
 /// 호스트 역할을 버리면, 호스트가 아직 회수하지 않은 리더의 후처리 그룹을 끝낸다.
@@ -356,11 +357,11 @@ fn dropping_a_host_role_leaves_the_group_of_a_leader_it_reaped() {
     let deadline = Instant::now() + Duration::from_secs(10);
     let reaped =
         tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(20), |_| {
-            dir.path().join("reaped").exists()
+            dir.path().join_local("reaped").exists()
         });
     drop(host);
     // 신호는 비동기로 처리되므로 끝났다면 드러날 시간을 둔다.
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     let member_alive = !gone(member);
     drop(leftovers);
     assert!(reaped, "the host never reaped the leader");

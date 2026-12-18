@@ -29,6 +29,9 @@ impl WriteAck {
     /// 다시 보지 않고 그 한 번의 대기가 시간 초과였는지만 돌려준다. 그래서 poison 뒤 가짜 깨어남이
     /// 카운터가 안 올랐는데도 완료로 보이거나, 남은 시간을 기다리지 않고 끝날 수 있다.
     pub fn wait(&self, timeout: Duration) -> bool {
+        self.wait_observed(timeout, || {})
+    }
+    fn wait_observed(&self, timeout: Duration, mut before_wait: impl FnMut()) -> bool {
         let (lock, cvar) = &*self.progress;
         let deadline = Instant::now().checked_add(timeout);
         let mut guard = sink::lock_write_progress(lock);
@@ -43,6 +46,7 @@ impl WriteAck {
             if remaining.is_zero() {
                 return false;
             }
+            before_wait();
             guard = recover_wait(
                 cvar.wait_timeout(guard, remaining),
                 sink::WRITE_PROGRESS_WHAT,
@@ -406,6 +410,7 @@ mod tests {
     fn a_poison_can_arrive_while_the_waiter_is_parked() {
         let progress: WriteProgress = Arc::new((Mutex::new(0), Condvar::new()));
 
+        let (entered, observed) = std::sync::mpsc::channel();
         let for_waiter = Arc::clone(&progress);
         let waiter = std::thread::spawn(move || {
             let ack = WriteAck {
@@ -413,11 +418,16 @@ mod tests {
                 target: 1,
             };
             // 카운터를 올리지 않으므로 반환값은 시간 초과다.
-            ack.wait(Duration::from_millis(600))
+            let mut first = Some(entered);
+            ack.wait_observed(Duration::from_millis(600), || {
+                if let Some(tx) = first.take() {
+                    tx.send(()).unwrap();
+                }
+            })
         });
 
-        // 대기자가 Condvar 대기에서 락을 놓고 잠들 시간을 준다.
-        std::thread::sleep(Duration::from_millis(100));
+        // 신호는 같은 락을 쥔 채 보낸다. poisoner는 Condvar가 락을 놓은 뒤에만 진입한다.
+        observed.recv_timeout(Duration::from_secs(3)).unwrap();
 
         let poisoner = Arc::clone(&progress);
         std::thread::spawn(move || {
@@ -455,7 +465,7 @@ mod tests {
             std::thread::spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
                     progress.1.notify_all();
-                    std::thread::sleep(Duration::from_millis(1));
+                    tasty_utils::time::sleep(Duration::from_millis(1));
                 }
             })
         };

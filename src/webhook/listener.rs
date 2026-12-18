@@ -372,11 +372,12 @@ mod body_tests;
 #[cfg(test)]
 mod receipt_tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
     #[test]
     fn a_refused_registry_mutation_returns_fixed_503_without_consumption_or_execution() {
         use crate::webhook::{Lifetime, Limit, Persistence, WebhookEntry};
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("webhooks.toml");
+        let path = root.path().join_local("webhooks.toml");
         let registry = registry::Registry::new(None, path.clone());
         registry.restore_entry(WebhookEntry {
             id: "1122334455667788".into(),

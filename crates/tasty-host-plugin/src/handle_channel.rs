@@ -9,8 +9,10 @@ use std::io::{self, Write};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, mpsc};
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 use std::time::Duration;
+#[cfg(unix)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_plugin_protocol::HandleChannelMessage;
 use tasty_plugin_protocol::{AuthAck, AuthAckEnvelope, AuthMessage};
@@ -260,7 +262,6 @@ impl HandleListener {
     pub fn bind() -> io::Result<Self> {
         use std::os::unix::net::UnixListener;
         use std::sync::atomic::{AtomicU64, Ordering};
-        use std::time::SystemTime;
 
         // 같은 프로세스의 동시 bind는 단조 seq로 구분한다.
         // nanos는 PID가 재사용된 뒤 예전 소켓 경로와 충돌할 가능성을 줄인다.
@@ -269,11 +270,10 @@ impl HandleListener {
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
 
         let pid = std::process::id();
-        let nanos = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
+        let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let socket_path = std::env::temp_dir().join(format!(
+        let socket_path = std::env::temp_dir().join_local(format!(
             "{}{pid}-{:x}-{seq}{}",
             socket_file::SOCKET_PREFIX,
             nanos as u64,
@@ -354,19 +354,6 @@ impl HandleListener {
         &self.endpoint
     }
 
-    /// 해당 token으로 connect할 plugin의 stream을 기다린다. `timeout` 안에 안 오면 `None`.
-    #[cfg(test)]
-    pub fn expect_connection(&self, token: &str, timeout: Duration) -> Option<HandleStream> {
-        let rx = self.register_token(token);
-        match rx.recv_timeout(timeout) {
-            Ok(stream) => Some(stream),
-            Err(_) => {
-                self.cancel_token(token);
-                None
-            }
-        }
-    }
-
     /// 토큰의 대기 채널을 등록하고 receiver를 즉시 반환한다.
     /// 사용하지 않으면 cancel_token으로 지운다. receiver만 버리면 다음 연결의 송신 실패 때 정리된다.
     pub fn register_token(&self, token: &str) -> mpsc::Receiver<HandleStream> {
@@ -380,7 +367,7 @@ impl HandleListener {
         rx
     }
 
-    /// 미사용 mailbox 명시적 제거. expect_connection 의 timeout cleanup 경로.
+    /// 미사용 mailbox 명시적 제거.
     #[cfg(test)]
     pub fn cancel_token(&self, token: &str) {
         if let Ok(mut p) = self.pending.lock() {

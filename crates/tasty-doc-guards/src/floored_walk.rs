@@ -374,6 +374,7 @@ pub fn normalized_rel(path: &Path, rel_base: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
 
     /// 루트 경로와 그 폴더를 소유하는 Scratch. 파일을 쓰기 전에 루트를 소유해 쓰기가 실패해도 지운다.
     struct Tree {
@@ -386,15 +387,15 @@ mod tests {
             let scratch = crate::temp_scratch::Scratch::new("floored-walk");
             let base = scratch.path().to_path_buf();
             for rel in files {
-                let path = base.join(rel);
+                let path = base.join_local(rel);
                 std::fs::create_dir_all(path.parent().expect("파일에 부모가 없다")).unwrap();
                 std::fs::write(&path, b"x").unwrap();
             }
             for rel in cache_dirs {
-                let dir = base.join(rel);
+                let dir = base.join_local(rel);
                 std::fs::create_dir_all(&dir).unwrap();
                 std::fs::write(
-                    dir.join("CACHEDIR.TAG"),
+                    dir.join_local("CACHEDIR.TAG"),
                     b"Signature: 8a477f597d28d172789f06886806bc55",
                 )
                 .unwrap();
@@ -530,7 +531,7 @@ mod tests {
     fn symlinks_are_not_followed_out_of_the_tree() {
         let outside = Tree::new(&["beyond.rs"], &[]);
         let inside = Tree::new(&["here.rs"], &[]);
-        std::os::unix::fs::symlink(&outside.root, inside.root.join("link")).unwrap();
+        std::os::unix::fs::symlink(&outside.root, inside.root.join_local("link")).unwrap();
 
         let got = walk_with_floor(
             &inside.root,

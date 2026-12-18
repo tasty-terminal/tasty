@@ -23,6 +23,14 @@
 
 전부 `crates/tasty-plugin-<name>/` 에 있다.
 
+## 설치 후 연동 옵션
+
+패키지 설치와 OS 승인은 호스트가 처리한다. 설치가 끝난 뒤 별도 설정이 필요한 플러그인은 도구 메뉴에서 사용자가 여는 창 범위 팝업을 선언할 수 있다. 시작하거나 자동 갱신할 때 이 창을 열지 않는다. 옵션을 제공하지 않는 플러그인은 기존 설치 과정을 그대로 쓴다.
+
+공식 플러그인 저장소의 `crates/tasty-setup-panel`과 `examples/preview`가 예제다. `[[contributes.tool]]`에서 `label_i18n_key`와 `action = { kind = "open_popup", popup_id = "org.example.preview/setup" }`을 지정하고 시작할 때 팝업을 선언한다. 열 때마다 해당 플러그인의 현재 값을 읽어 필드 키, 이름, 설명, 형식과 초기값을 넘긴다. 설명에 필요한 기능과 선택을 해제했을 때의 효과를 적는다.
+
+텍스트는 입력값 그대로, 체크박스는 `on` 또는 `off`로 전달한다. 팝업과 CLI는 같은 검증·저장 함수를 사용한다. 닫을 때 초안을 버리고 적용 중에는 중복 제출을 막는다. 일부 작업만 성공했다면 저장된 범위와 실패 사유를 나눠 표시하고 재시도에서 이미 마친 작업을 반복하지 않는다. 플러그인 데이터 폴더에 저장할 값과 외부 프로필에 기록할 값을 구분한다.
+
 ## 개요
 
 플러그인은 **별도 OS 프로세스**로 실행되어 호스트와 TCP+NDJSON 으로 통신한다. 호스트는 `~/.tasty/plugins/<id>/`의 매니페스트로 소유권을 등록한다. GUI 부팅과 headless 요청별 시작 정책은 아래 수명주기 절을 따른다. 작성자는 SDK(`tasty-plugin-sdk`)의 `Plugin` trait 을 구현하고 `run()` 을 호출하면 SDK가 핸드셰이크(토큰 인증, AuthAck 5초 대기)·NDJSON 직렬화·dispatch loop·ping/shutdown을 처리한다.
@@ -92,7 +100,8 @@ contribute 한 항목에 대응하는 콜백만 채우면 된다 — surface 가
 
 ### Surface kind — `rendering` 3 종
 
-- **`rendering = "egui-mesh"`** (번들 예: image, 그리고 markdown 의 확인 팝업 2 개): 플러그인이 **자기 프로세스에서 egui 를 tessellate** 한 mesh 를 host 가 전용 `egui_wgpu::Renderer` 로 합성. SDK 를 `features=["egui-mesh"]` 로 받아 `paint_surface` 에서 `EguiMeshSurface::paint(...)` 호출. 커스텀 plugin 도 번들 plugin 과 같은 조건(api_version 일치, host 내장·다른 plugin 의 kind 이름과 충돌 없음)으로 등록한다. 조건과 이름 충돌 규칙은 [egui-mesh-channel "개방 정책"](egui-mesh-channel.md#개방-정책).
+- **`rendering = "egui-mesh"`** (번들 예: image, 그리고 markdown 의 확인 팝업 2 개): 플러그인이 **자기 프로세스에서 egui 를 tessellate** 한 mesh 를 host 가 전용 `egui_wgpu::Renderer` 로 합성. SDK 를 `features=["egui-mesh"]` 로 받아 `paint_surface` 에서 `EguiMeshSurface::paint(...)` 호출. 커스텀 plugin 도 번들 plugin 과 같은 조건(api_version 호환, host 내장·다른 plugin 의 kind 이름과 충돌 없음)으로 등록한다. 조건과 이름 충돌 규칙은 [egui-mesh-channel "개방 정책"](egui-mesh-channel.md#개방-정책).
+- `[[surface_kinds]]`의 `lazy_webview = true`는 `rendering = "webview"`일 때만 허용한다. 기본값은 false다. 숨긴 탭의 뷰도 해제하려면 소유 플러그인의 설정에서 `release_hidden_webview`를 true로 저장한다. 다시 생성될 때의 상태 복원에는 [이벤트](../reference/event-catalog.md) `surface.webview_created`를 구독한다.
 - **`rendering = "webview"`** (html, markdown — [WebView 호스트 계약](../design/systems/webview.md)): host 의 네이티브 WebView 오버레이로 그림. html 은 surface 의 URL 을 host 가 동기화하고, markdown 은 plugin 이 직접 sanitize 된 HTML 문서를 생성해 로드시킨다. WebView 의 zoom·JS·원격 콘텐츠·색 구성표는 kind 를 등록한 plugin 의 `plugin_settings` 에서 읽으므로 커스텀 plugin 도 설정 페이지에 같은 `storage_key`(`zoom`·`sandbox_scripts`·`allow_remote_content`·`color_scheme`)를 선언해 사용자 설정을 받을 수 있다. 설정 창에 두지 않을 기본값은 kind 선언의 `[surface_kinds.webview_defaults]`(같은 키, webview kind 전용)로 정한다. 우선순위와 `script_gate` 를 선언한 kind 의 문서별 스크립트 게이트의 차이는 [WebView 호스트 계약 "설정 출처"](../design/systems/webview.md#설정-출처--kind-를-등록한-plugin).
 - **`rendering = "remote"` (기본)**: webview 와 같은 `RemoteSurface` stand-in 등록만 하는 marker — host 는 이 kind 의 콘텐츠를 그리지 않는다. `snapshot_surface`/`restore_surface` 로 세션 복원.
 
@@ -121,7 +130,7 @@ surface kind 선언에는 host 가 kind-agnostic 하게 소비하는 메타가 �
 - **`convert_requires_input`**(기본 false) + **`convert_input_popup`** — 이 kind 로 convert 하려면 host 가 먼저 "파일 입력 팝업"을 띄워야 하는지, 그리고 그때 열 이 plugin 의 팝업 **local id**. host 는 kind 이름·event key 하드코딩 없이 이 데이터만 따라 `<plugin_id>/<popup_id>` 팝업을 `open_popup_instance` 로 연다(payload 의 `surface_id` 로 제자리 변환 / 새 탭 분기). 예: markdown 은 `convert_requires_input = true`, `convert_input_popup = "file-open"`([파일 핸들러 (File handler)](../features/file-handler/index.md)). 미선언이면 빈 params 즉시 변환.
 - **host 기능 능력**(`[[surface_kinds]]` 의 bool 키) — host 가 특정 문서 kind 를 위해 제공하는 기능을 켠다. host 는 kind 이름이나 plugin ID 로 판정하지 않는다. 등록 때 값을 한 번 정해(`KindCapabilities::resolve`, `src/runtime/surface_registry/capabilities.rs`) kind 정의와 그 정의로 만든 surface 에 싣는다:
   - **`address_band`** — host 가 그리는 주소 띠(주소 입력·뒤로·앞으로·새로고침, attach 로 받는 문서의 수신 표시)와 주소창 포커스 단축키, 그리고 같은 일을 하는 에이전트 IPC(`surface.html_nav`·`surface.html_back`·`surface.html_forward`·`surface.html_reload`).
-  - **`inset_notices`** — 페이지 위에 쌓는 안내 카드 중 스크립트 게이트가 맡지 않는 것(attach 로 받는 문서의 크기 안내). 주소 띠와 독립이다. 해석된 `inset_notices` 가 false 이면 크기 안내를 그리지 않는다(키를 생략하면 아래 이름 규칙으로 정한다).
+  - **`inset_notices`** — 페이지 위에 쌓는 안내 카드 중 스크립트 게이트가 맡지 않는 것(attach 로 받는 문서의 크기 안내). 주소 띠와 독립이다. 해석된 `inset_notices` 가 false 이면 크기 안내를 그리지 않는다.
   - **`script_gate`** — 문서마다 스크립트와 원격 콘텐츠를 판정하는 게이트(`attach_script_gate`), 그 차단 안내 카드(스크립트·원격 콘텐츠, 허용 버튼 포함)와 허용·조회 IPC(`surface.script_gate`·`surface.script_gate_allow`·`surface.html_remote_allow`). 안내 카드는 `inset_notices` 선언과 관계없이 그린다. 게이트를 붙이고 허용 수단을 주지 않는 조합을 만들지 않기 위해서다.
   - **`opens_url`** — mirror workspace 의 새 HTML 피커가 고른 원격 파일을 이 kind 로 연다. `mirror_viewer` 도 함께 선언해야 한다.
   - **`remote_http_serve`** — attach 서버가 이 kind 문서의 하위 파일과 HTTP 응답을 client 에 제공한다([HTML 전송](html-transfer.md)). 원격 파일 열기는 viewer 를 협상한 연결에서만 이 kind 를 고른다.
@@ -130,7 +139,7 @@ surface kind 선언에는 host 가 kind-agnostic 하게 소비하는 메타가 �
   - **`mirror_mesh`** false면 등록된 egui-mesh도 원격 전송에서 제외한다. 생략하면 현재 소유자가 등록한 활성 mesh만 허용한다. 원문과 mesh를 모두 제공할 수 있으면 워크스페이스 연결은 원문을 우선한다. 선택할 수 없을 때는 원본을 유지하고 상대 쪽 자리를 placeholder로 보낸다. 기존 host는 새 키를 무시하므로 구버전 host에서 이 키를 접근 제어 수단으로 사용하지 않는다.
   - **`mirror_content`** — attach mirror 에서 서버가 준 원문을 이 kind 가 다시 그린다(`remote.file`). 원격 파일 열기의 대상이 된다([attach 동작](attach-behavior.md#markdown-content-채널)).
   - **`bed_focus`** — 바탕 포커스 상태를 받는다([포커스 정책](../design/policies/focus.md#surface-포커스-표현)). 페이지가 바탕을 host 테마 값으로 칠한다는 약속이다. 선언하지 않은 kind 는 host 가 leaf 위쪽에 포커스 띠를 그리고 페이지·프레임을 그 아래에 둔다. 선언한 kind 에는 띠가 없어, 페이지가 약속을 지키지 않으면 포커스가 보이지 않는다.
-  - 선언한 키는 kind 이름과 상관없이 그 값을 쓴다. 선언하지 않은 키는 배포된 번들 manifest 가 아직 이 키들을 선언하지 않아 기능이 꺼지지 않게 이름으로 정한다. `address_band`·`inset_notices`·`script_gate` 는 kind 이름이 `html` 이면, `opens_url`·`remote_http_serve`·`mirror_viewer` 는 `com.tasty.html` 의 `html` 이면, `mirror_content` 는 `com.tasty.markdown` 의 `markdown` 이면, `bed_focus` 는 `com.tasty.markdown` 의 `markdown` 이나 `com.tasty.image` 의 `image` 면 true 다. 이 이름 규칙은 그 함수 밖에 두지 않는다.
+  - 모든 기능의 기본값은 false 다. 공식 플러그인과 같은 이름이나 ID를 써도 선언한 기능만 켜진다.
   - attach mirror 의 client 는 서버 descriptor 가 알린 `kind` 를 자기 쪽에서 찾는다. 서버와 client 에 같은 이름의 kind 가 같은 능력을 선언해야 mirror 가 문서를 보인다.
 
 변환 입력 popup 요청은 pending popup queue로 전달해 렌더 중 직접 상태를 변경하지 않는다.
@@ -374,7 +383,7 @@ host 는 plugin 프로세스를 띄울 때마다(시작 때, enable·설치, 재
   - **zoom 요청 받기**: `zoomable = true` 로 선언한 kind 의 surface 에서 사용자가 확대·축소·되돌리기를 실행하면 host 는 설정 값을 바꾸지 않고 `surface.zoom_requested` 를 보낸다. 받으려면 `event_subscribe` 에 그 키를 넣고 `on_start` 에서 구독한다. 새로고침과 같이 구독자 모두에게 가므로 `surface_id` 로 거른다. 배율·단계·유지 기간은 plugin 이 정한다: surface 마다 임시값을 들고, 값이 아직 없으면 payload 의 `zoom` 에서 시작해 도착한 순서대로 각 `change` 를 누적한다. 이벤트는 유실될 수 있다. WebView kind 는 그 값을 `webview.set_zoom` 으로 host 에 넘기고(`null` 이면 설정 값으로 돌아간다), 직접 그리는 kind 는 자기 화면에 적용한다. payload·전달 규칙은 [이벤트 목록](../reference/event-catalog.md), 메서드는 [API](../reference/api.md).
   - **모르는 키는 무시한다.** `surface.*` 같은 와일드카드 구독은 뒤에 호스트가 더한 키(예: `surface.unfocused`)도 받는다. SDK 는 키와 무관하게 envelope 를 `on_event` 에 넘기고 응답하므로(`crates/tasty-plugin-sdk/src/runtime_tests.rs` `an_event_key_the_plugin_does_not_know_is_handed_over_and_answered`), `on_event` 는 아는 키만 처리하고 나머지는 버린다. 포커스를 따로 보이는 plugin surface 는 `surface.focused`·`surface.unfocused` 를 함께 구독한다([이벤트 목록](../reference/event-catalog.md)).
   - **`event.dispatch` 에 응답하라.** 호스트는 그 응답을 기다리지 않지만, 응답이 오기 전까지 그 dispatch 의 hop 을 기억해 그 사이 이 plugin 이 publish 하는 사건의 hop 하한으로 쓴다. 응답하지 않으면 그 기억이 재시작 전까지 남아, hop 이 높은 사건을 한 번 받은 뒤의 publish 가 무엇이든 `MAX_HOP` 으로 거절될 수 있다. SDK 는 `on_event` 를 마친 뒤 자동으로 응답한다 — SDK 없이 프로토콜을 직접 구현할 때의 계약이다. 근거는 [Event Bus 1.0 카탈로그](../reference/event-catalog.md).
-- **window** — `[[contributes.window]]`. 현재는 schema + 등록 stub 까지(실 spawn 은 별도 영역).
+- **window** — 실행 중 [플러그인 창](#플러그인-창)을 선언하고 연다.
 - **extension** — 다른 플러그인의 IPC/event 흐름을 가로채기. `[extends]` + `handle_extension_hook`. mode: `transform`/`filter`/`observe`. target 당 활성 1개(나머지 `Conflict`). fail-open(timeout/에러 시 원래 값 사용).
 
 ### 열린 파일의 외부 변경 감지 (SDK `file_watch`)
@@ -582,7 +591,7 @@ CLI도 설치 영어 → 선택 언어 → host 홈의 사용자 plugin 파일 �
 | `TASTY_PLUGIN_DATA_DIR` / `TASTY_PLUGIN_CONFIG_PATH` / `TASTY_PLUGIN_LOG_PATH` | 데이터·설정·로그 경로 |
 | `TASTY_HOST_IPC_PORT` | 호스트 listener 포트 |
 | `TASTY_PLUGIN_TOKEN` | 핸드셰이크 토큰(1 회용) |
-| `TASTY_HOST_API_VERSION` | 호스트 protocol 메이저 |
+| `TASTY_HOST_API_VERSION` | 호스트의 플러그인 API 버전(현재 1.1) |
 | `TASTY_PLUGIN_HANDLE_ENDPOINT` | handle 채널 엔드포인트(있을 때) |
 | `TASTY_LOCALE` | 활성 로케일(`general.language`) — host 본 바이너리가 부팅 시 자기 프로세스 env 에 set 하고(`src/boot/locale.rs`) spawn 시 그대로 propagate 한다(host-plugin 은 `tasty-i18n` 비의존). SDK `Translator` 가 소비. spawn 시점 고정 — 언어 변경은 재시작 후 반영([국제화 (i18n)](i18n.md)) |
 | `TASTY_LOCALE_FONT` | 언어팩이 제공하는 폰트 파일의 절대경로 — **언어팩 폰트가 resolve 됐을 때만** 주입(내장 폰트 · 미제공이면 미설정, 셸에서 상속된 값도 자식에서 제거). 출처와 고정 시점은 `TASTY_LOCALE` 과 같다 |
@@ -598,6 +607,9 @@ CLI도 설치 영어 → 선택 언어 → host 홈의 사용자 plugin 파일 �
 SDK가 자기 CWD에서 절대화하여 이 경계를 대신하지 않는다.
 
 ### 생명주기 (healthcheck / 자동 재시작·비활성화)
+
+GUI에서 플러그인을 끄거나 제거하거나 연결이 끊기면 해당 프로세스의 팝업과 배너를 닫는다. 모든 창과 창이 없는 엔진에서 해당 화면을 사유가 표시된 빈 자리로 바꾼다. 화면 ID, 종류, 마지막 스냅샷과 작업 폴더를 보관한다. 같은 플러그인이 같은 종류를 다시 등록하면 원래 자리에서 복원한다. 사용자가 다른 종류로 바꾼 자리는 복원하지 않는다.
+
 
 번들 설치·패키지 등록·부팅 정리는 GUI와 headless의 명시적 부팅 경로에서 수행한다.
 플러그인을 쓰지 않아도 필요한 작업을 첫 namespace 호출에만 의존시키지 않는다.
@@ -912,3 +924,44 @@ SDK의 `Plugin::create_surface_with_focus`와 `Plugin::restore_surface_with_focu
 이후 `surface.focused`와 `surface.unfocused`를 모두 구독하고 각 이벤트의 `surface_id`로 상태를 관리한다. 닫힘은 `surface.closed`에서 정리한다. 키 포커스는 창마다 독립적이다. 테마의 `surface_bed_focused()`와 `surface_bed_unfocused()`로 바탕색을 읽을 수 있다. 바탕 변경은 선택 사항이다. 바탕 포커스를 선언하지 않은 종류는 호스트가 띠를 그린다. 원격 점유에 따른 바탕 표시와 키 입력 가능 여부는 다를 수 있다.
 
 `bed_focus`를 선언한 egui mesh 플러그인은 바탕을 보일 영역을 투명하게 남길 수 있다. 호스트는 egui 기본 폰트 텍스처가 있는 프레임에 로컬 바탕을 먼저 그린다. 서버와 mirror는 같은 도형을 받아도 각 창의 포커스와 점유 상태를 적용한다. 숨겨진 탭을 다시 열 때도 포커스에 따라 합성 캐시를 갱신하므로 새 플러그인 프레임을 기다리지 않는다.
+
+## Surface 문맥 메뉴
+
+플러그인이 등록한 종류에 명령을 추가할 때 같은 매니페스트에 항목을 선언한다. 아래 예시는 해당 플러그인이 `viewer`를 선언한 경우다.
+
+```toml
+[[contributes.commands]]
+id = "viewer.inspect"
+title_i18n_key = "viewer.inspect"
+scope = "surface"
+
+[[contributes.menu_items]]
+menu = "surface"
+when = "kind=viewer"
+command = "viewer.inspect"
+```
+
+표시 이름은 명령의 번역 키에서 가져온다. 종류가 일치하는 로컬 surface에만 표시한다. 다른 플러그인 소유 종류, 선언하지 않은 명령, 전역 명령, host action, 중복 항목은 거절한다. 선택하면 소유 플러그인의 `handle_command`에 원래 surface ID와 명령 ID를 전달한다. 선택 전에 종류가 해제되거나 대상이 사라지면 실행하지 않는다. mirror에서 로컬 플러그인의 명령을 실행하지 않는다.
+
+WebView에서 복사를 제공하고, 로컬 mesh에서 플러그인이 기여한 항목이 있으면 메뉴가 우클릭을 먼저 받는다. 나머지 mesh 입력과 터미널의 마우스 보고 규칙은 유지한다.
+
+## 플러그인 창
+
+호스트가 일반 Tasty 창의 제목 표시줄, 앱 아이콘, 크기와 닫기 동작을 관리한다. 플러그인은 시작할 때마다 `HostHandle::declare_window`로 자기 프로세스가 소유한 surface 종류를 등록한다. `window.declare`의 예시는 다음과 같다.
+
+```json
+{"id":"document","kind":"viewer","title_i18n_key":"viewer.document","default_size":[900,640],"min_size":[480,320],"resizable":true,"multi_instance":false,"owner":"window"}
+```
+
+크기는 논리 픽셀 단위다. 생략하면 본체 새 창의 크기를 쓴다. `owner`의 기본값은 `none`이다. `window`이면 요청을 받은 창을 닫을 때 함께 닫힌다. 같은 ID로 선언을 다시 보내면 앞으로 여는 창에 적용된다. `window.undeclare`는 `{"id":"document"}`를 받아 새로 열기를 중단한다.
+
+`host.open_window("document", json!({"file":path}))`는 창 ID를 돌려준다. 응답 시점에 첫 surface 준비는 진행 중일 수 있다. 명령을 처리하는 동안 SDK가 현재 요청 번호를 함께 보내면 호스트가 입력 출처를 확인한다. 다른 스레드나 타이머에서 열면 포커스를 옮기지 않는다. 단일 인스턴스에서 다시 열면 같은 ID를 돌려주며 기존 문서 내용은 유지한다.
+
+```toml
+[[contributes.tool]]
+id = "document"
+label_i18n_key = "viewer.document"
+action = { kind = "open_window", window_id = "document" }
+```
+
+도구 항목을 누르면 빈 인자로 새 문서를 연다. 파일이 필요한 경우 surface 문맥 메뉴 명령에서 `open_window`를 호출한다. 창 종료는 `window.closed`를 구독해 확인한다. 플러그인 프로세스가 끝나면 창과 선언이 사라진다. 현재 모델리스 창만 제공하며 재시작 복원은 지원하지 않는다.

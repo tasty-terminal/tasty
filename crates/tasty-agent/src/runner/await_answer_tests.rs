@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::json;
 use tasty_memory::MemoryStore;
@@ -44,7 +45,7 @@ struct Bench {
 
 fn bench(timeout_ms: Option<u64>) -> Bench {
     let td = tempfile::tempdir().expect("tempdir");
-    let mut mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     let seq = AtomicU64::new(0);
     let mut command = json!({"kind": "human_input", "prompt": "Go?"});
     if let Some(t) = timeout_ms {

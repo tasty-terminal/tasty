@@ -3,6 +3,7 @@
 //! 자동 잡 분류도 공유 파서의 모델을 따른다. 워크플로의 변경은 docs/dev-guide/ci-gates.md와 함께 검토한다.
 
 use std::path::Path;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
 use tasty_doc_guards::repo_root;
@@ -32,7 +33,10 @@ fn parse_jobs(file: &str, yaml: &str) -> Vec<(String, JobCargoTests)> {
 }
 
 fn automatic_jobs() -> Vec<(String, JobCargoTests)> {
-    automatic_jobs_under(&repo_root().join(".github/workflows"), &WORKFLOW_FLOOR)
+    automatic_jobs_under(
+        &repo_root().join_local(".github/workflows"),
+        &WORKFLOW_FLOOR,
+    )
 }
 
 /// 작은 합성 디렉터리도 같은 수집을 사용하도록 경로·하한을 인자로 받는다. .yml만 읽는다.

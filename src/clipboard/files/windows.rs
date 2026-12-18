@@ -88,7 +88,7 @@ impl Opened {
                 Ok(()) => return Ok(Self),
                 Err(e) => last = e.to_string(),
             }
-            std::thread::sleep(OPEN_RETRY);
+            tasty_utils::time::sleep(OPEN_RETRY);
         }
         Err(format!("OpenClipboard failed: {last}"))
     }

@@ -66,8 +66,8 @@ pub(super) fn apply_action(
             PopupAction::None
         }
         FilePickerAction::NavigateInto(name) => {
-            navigate(d, dispatch, engine, |dir, is_remote| {
-                join_dir(is_remote, dir, &name)
+            navigate(d, dispatch, engine, |dir, syntax| {
+                join_dir(syntax, dir, &name)
             });
             PopupAction::None
         }
@@ -79,8 +79,8 @@ pub(super) fn apply_action(
             PopupAction::None
         }
         FilePickerAction::NavigateTo(idx) => {
-            let is_remote = d.mirror_ws_id.is_some();
-            let targets = path_ancestors(is_remote, &d.current_dir);
+            let syntax = engine.picker_syntax(d.mirror_ws_id);
+            let targets = path_ancestors(syntax, &d.current_dir);
             if let Some(target) = targets.get(idx).cloned() {
                 navigate(d, dispatch, engine, move |_dir, _is_remote| target.clone());
             }
@@ -88,8 +88,8 @@ pub(super) fn apply_action(
         }
 
         FilePickerAction::NavigateUp => {
-            let is_remote = d.mirror_ws_id.is_some();
-            let targets = path_ancestors(is_remote, &d.current_dir);
+            let syntax = engine.picker_syntax(d.mirror_ws_id);
+            let targets = path_ancestors(syntax, &d.current_dir);
             if targets.len() > 1 {
                 let parent = targets[targets.len() - 2].clone();
                 navigate(d, dispatch, engine, move |_dir, _is_remote| parent.clone());
@@ -105,7 +105,7 @@ pub(super) fn apply_action(
                 if !matches!(d.load, FpLoadState::Loaded | FpLoadState::Empty) {
                     return PopupAction::None;
                 }
-                let path = folder::target(d);
+                let path = folder::target(d, engine.picker_syntax(d.mirror_ws_id));
                 d.result = Some(FilePickerResult::Confirmed { paths: vec![path] });
                 return PopupAction::Close;
             }
@@ -135,12 +135,12 @@ pub(super) fn apply_action(
                 _ => None,
             };
             if let Some(name) = folder {
-                navigate(d, dispatch, engine, |dir, is_remote| {
-                    join_dir(is_remote, dir, &name)
+                navigate(d, dispatch, engine, |dir, syntax| {
+                    join_dir(syntax, dir, &name)
                 });
                 return PopupAction::None;
             }
-            let is_remote = d.mirror_ws_id.is_some();
+            let syntax = engine.picker_syntax(d.mirror_ws_id);
             // 화면의 활성화 검사와 별개로 디렉터리를 파일로 확정하지 않게 재확인한다.
             let all_files = d.selected.iter().all(|name| {
                 d.entries
@@ -151,7 +151,7 @@ pub(super) fn apply_action(
             let paths: Vec<String> = d
                 .selected
                 .iter()
-                .map(|name| join_dir(is_remote, &d.current_dir, name))
+                .map(|name| join_dir(syntax, &d.current_dir, name))
                 .collect();
             if all_files && !paths.is_empty() {
                 d.result = Some(FilePickerResult::Confirmed { paths });
@@ -163,8 +163,8 @@ pub(super) fn apply_action(
             if d.folder || d.save_name.is_some() {
                 return apply_action(d, dispatch, engine, FilePickerAction::Select(name));
             }
-            let is_remote = d.mirror_ws_id.is_some();
-            let path = join_dir(is_remote, &d.current_dir, &name);
+            let syntax = engine.picker_syntax(d.mirror_ws_id);
+            let path = join_dir(syntax, &d.current_dir, &name);
             d.result = Some(FilePickerResult::Confirmed { paths: vec![path] });
             PopupAction::Close
         }

@@ -14,9 +14,9 @@ impl Fixture {
         // 키나 마우스 입력은 보내지 않는다. 실제 하네스의 필드만 초기화한다.
         let enigo = Enigo::new(&EnigoSettings::default()).expect("isolated display required");
         let root = tempfile::tempdir().expect("fixture directory");
-        let isolated_home = root.path().join("home");
+        let isolated_home = root.path().join_local("home");
         std::fs::create_dir(&isolated_home).expect("fixture home");
-        let port_file = root.path().join("instance.port");
+        let port_file = root.path().join_local("instance.port");
         std::fs::write(&port_file, "0").expect("fixture port file");
         let mut child = spawn_diag::ChildReaper::new(
             Command::new("/bin/sh")
@@ -67,19 +67,21 @@ impl Fixture {
         );
     }
 
-    fn reply_once(&mut self, response: &'static str) -> std::thread::JoinHandle<()> {
+    fn reply(&mut self, reads: usize, response: &'static str) -> std::thread::JoinHandle<()> {
         let listener = TcpListener::bind("127.0.0.1:0").expect("fake IPC listener");
         self.instance.port = listener.local_addr().expect("address").port();
         std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().expect("fake IPC connection");
-            stream
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("read timeout");
-            let mut request = String::new();
-            BufReader::new(&stream)
-                .read_line(&mut request)
-                .expect("request");
-            writeln!(stream, "{response}").expect("response");
+            for _ in 0..reads {
+                let (mut stream, _) = listener.accept().expect("fake IPC connection");
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .expect("read timeout");
+                let mut request = String::new();
+                BufReader::new(&stream)
+                    .read_line(&mut request)
+                    .expect("request");
+                writeln!(stream, "{response}").expect("response");
+            }
         })
     }
 }
@@ -97,7 +99,10 @@ fn panic_text(result: std::thread::Result<()>) -> String {
 fn post_boot_ipc_failure_keeps_stderr_and_drop_reaps_child() {
     let mut fixture = Fixture::new();
     fixture.write_after_boot("post-boot IPC evidence");
-    let server = fixture.reply_once(r#"{"error":{"code":-32601,"message":"synthetic failure"}}"#);
+    let server = fixture.reply(
+        1,
+        r#"{"error":{"code":-32601,"message":"synthetic failure"}}"#,
+    );
     let text = panic_text(catch_unwind(AssertUnwindSafe(|| {
         fixture.instance.call("fake.method", serde_json::json!({}));
     })));
@@ -110,7 +115,7 @@ fn post_boot_ipc_failure_keeps_stderr_and_drop_reaps_child() {
     assert!(text.contains("last 30 lines"), "{text}");
 
     let pid = fixture.instance.process.id();
-    let home = fixture.instance.root.path().join("home");
+    let home = fixture.instance.root.path().join_local("home");
     let port_file = fixture.instance.port_file.clone();
     let Fixture {
         instance,
@@ -132,7 +137,8 @@ fn post_boot_ipc_failure_keeps_stderr_and_drop_reaps_child() {
 fn post_boot_ui_timeout_keeps_stderr_and_state() {
     let mut fixture = Fixture::new();
     fixture.write_after_boot("post-boot UI evidence");
-    let server = fixture.reply_once(r#"{"result":{"workspace_count":7}}"#);
+    // holds_by_every는 0초 제한에서도 최초 관측과 기한이 지난 뒤 마지막 관측을 한다.
+    let server = fixture.reply(2, r#"{"result":{"workspace_count":7}}"#);
     let text = panic_text(catch_unwind(AssertUnwindSafe(|| {
         fixture
             .instance

@@ -17,9 +17,7 @@ pub(crate) fn folder_size() -> egui::Vec2 {
 }
 
 pub(crate) fn start_directory(value: &str) -> PathBuf {
-    let home = directories::BaseDirs::new()
-        .map(|d| d.home_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let home = tasty_utils::path::os_home_dir().unwrap_or_else(|| PathBuf::from("/"));
     let Ok(path) = tasty_utils::path_resolve::resolve_path(value) else {
         return home;
     };

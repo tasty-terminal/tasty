@@ -1,5 +1,6 @@
 //! Separate processes keep host CWD and SDK environment changes out of the test runner.
 use std::{ffi::OsStr, path::Path, process::Command};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::command;
 use tasty_plugin_manifest::PluginPackage;
@@ -55,6 +56,10 @@ fn relative_install_matrix() {
     );
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+)]
 fn sdk() {
     let env = tasty_plugin_sdk::PluginEnv::load().unwrap();
     assert!(env.plugin_dir.as_ref().unwrap().is_absolute());
@@ -72,6 +77,10 @@ fn sdk() {
     );
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+)]
 fn host() {
     let root = std::env::current_dir().unwrap();
     let install = root.join("home/plugins/launch");
@@ -207,7 +216,7 @@ fn place_user_override(user_path: &Path, user: &str) {
 fn place_shadow(shadow: bool, wrong_install: &Path, wrong_user: &Path, effective: &str) {
     if shadow {
         write(
-            &wrong_install.join(format!("{effective}.toml")),
+            &wrong_install.join_local(format!("{effective}.toml")),
             "[launch]\nlabel='WRONG INSTALL'\nfallback='WRONG FALLBACK'\n",
         );
         write(wrong_user, "[launch]\nlabel='WRONG USER'\n");
@@ -237,11 +246,13 @@ fn run_case(case: &Case) -> serde_json::Value {
         user,
     } = *case;
     let user_path =
-        tasty_i18n::plugin_catalog::override_path(&root.join("home/lang"), ID, effective).unwrap();
+        tasty_i18n::plugin_catalog::override_path(&root.join_local("home/lang"), ID, effective)
+            .unwrap();
     place_user_override(&user_path, user);
-    let wrong_install = cwd.join("home/plugins/launch/lang");
+    let wrong_install = cwd.join_local("home/plugins/launch/lang");
     let wrong_user =
-        tasty_i18n::plugin_catalog::override_path(&cwd.join("home/lang"), ID, effective).unwrap();
+        tasty_i18n::plugin_catalog::override_path(&cwd.join_local("home/lang"), ID, effective)
+            .unwrap();
     place_shadow(shadow, &wrong_install, &wrong_user, effective);
     let expected = if user == "override" {
         "User override".to_owned()
@@ -249,10 +260,10 @@ fn run_case(case: &Case) -> serde_json::Value {
         format!("installed {effective}")
     };
     let host_catalog = tasty_i18n::plugin_catalog::load(
-        &dir.join("lang"),
+        &dir.join_local("lang"),
         effective,
         ID,
-        Some(&root.join("home/lang")),
+        Some(&root.join_local("home/lang")),
     );
     assert_eq!(host_catalog.get("launch.label"), Some(&expected));
     let mut cmd = command(pkg).unwrap();
@@ -263,7 +274,7 @@ fn run_case(case: &Case) -> serde_json::Value {
         .env("INSTALL_TEST_MODE", "sdk")
         .env("INSTALL_EXPECTED", &expected)
         .env("INSTALL_CWD", cwd)
-        .env("TASTY_PARENT_HOME", root.join("home"))
+        .env("TASTY_PARENT_HOME", root.join_local("home"))
         .env("TASTY_PLUGIN_ID", ID)
         .env("TASTY_PLUGIN_TOKEN", "test")
         .env("TASTY_HOST_IPC_PORT", "1")
@@ -299,7 +310,7 @@ fn path_fallback_and_missing_or_nonexecutable_entries_keep_os_errors() {
             std::io::ErrorKind::NotFound
         );
     }
-    let missing_absolute = root.path().join("missing-absolute");
+    let missing_absolute = root.path().join_local("missing-absolute");
     let mut cmd = command(&package(root.path(), missing_absolute.to_str().unwrap())).unwrap();
     assert_eq!(cmd.get_program(), missing_absolute.as_os_str());
     assert_eq!(
@@ -307,7 +318,7 @@ fn path_fallback_and_missing_or_nonexecutable_entries_keep_os_errors() {
         std::io::ErrorKind::NotFound
     );
     write(
-        &root.path().join("not-executable"),
+        &root.path().join_local("not-executable"),
         "no executable permission",
     );
     assert_eq!(
@@ -319,7 +330,7 @@ fn path_fallback_and_missing_or_nonexecutable_entries_keep_os_errors() {
         std::io::ErrorKind::PermissionDenied
     );
     // The command retains the symbolic installation name; only the OS resolves it.
-    let alias = root.path().join("alias");
+    let alias = root.path().join_local("alias");
     std::os::unix::fs::symlink(root.path(), &alias).unwrap();
     let cmd = command(&package(&alias, "/bin/sh")).unwrap();
     assert_eq!(cmd.get_current_dir(), Some(alias.as_path()));
@@ -331,7 +342,7 @@ fn launch_anchor_is_distinct_from_the_installation_directory() {
         LAUNCH_DIR_ENV, LaunchDir, pop_launch_dir_override, push_launch_dir_override,
     };
     let dir = tempfile::tempdir().unwrap();
-    let install = dir.path().join("installed");
+    let install = dir.path().join_local("installed");
     for anchor in [Some(dir.path()), None] {
         push_launch_dir_override(anchor.map_or_else(
             || LaunchDir::Unavailable("missing".into()),

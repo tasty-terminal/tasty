@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_utils::path::os_home_dir;
 
@@ -31,7 +32,7 @@ pub struct SshConfigHost {
 
 /// 사용자 홈의 .ssh/config 경로. 시스템 설정이나 명령별 override를 열거하는 API는 아니다.
 pub fn user_config_path() -> Option<PathBuf> {
-    os_home_dir().map(|home| home.join(".ssh").join("config"))
+    os_home_dir().map(|home| home.join_local(".ssh").join_local("config"))
 }
 
 /// 최상위 설정 파일의 존재·열기 가능 여부. Include 파일은 별도로 검사하지 않는다.
@@ -102,7 +103,8 @@ impl Scan {
             );
             return;
         }
-        let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let key = tasty_utils::path_resolve::canonical_native(path)
+            .unwrap_or_else(|_| path.to_path_buf());
         if !self.visited.insert(key) {
             // 순환(a → b → a)이나 같은 파일 중복 Include. 이미 읽었으므로 조용히 끝낸다.
             return;
@@ -204,7 +206,7 @@ impl Scan {
         let full = if expanded.is_absolute() {
             expanded
         } else {
-            self.base_dir.join(expanded)
+            self.base_dir.join_local(expanded)
         };
         expand_glob(&full)
     }
@@ -237,7 +239,7 @@ fn expand_tilde(arg: &str) -> PathBuf {
         .or_else(|| arg.strip_prefix("~\\"))
         .or_else(|| if arg == "~" { Some("") } else { None });
     match (rest, os_home_dir()) {
-        (Some(rest), Some(home)) => home.join(rest),
+        (Some(rest), Some(home)) => home.join_local(rest),
         // ~user 형태는 확장하지 않는다.
         _ => PathBuf::from(arg),
     }
@@ -463,7 +465,7 @@ Host devbox
     }
 
     fn write(dir: &Path, name: &str, body: &str) -> PathBuf {
-        let p = dir.join(name);
+        let p = dir.join_local(name);
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent).expect("parent dir");
         }
@@ -512,7 +514,7 @@ Host devbox
         let hosts = enumerate_hosts_at(&main);
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].alias, "work");
-        assert_eq!(hosts[0].source, dir.path().join("extra.conf"));
+        assert_eq!(hosts[0].source, dir.path().join_local("extra.conf"));
     }
 
     #[test]
@@ -545,7 +547,7 @@ Host devbox
     #[test]
     fn missing_config_returns_empty_not_error() {
         let dir = tmpdir("missing");
-        let hosts = enumerate_hosts_at(&dir.path().join("nope").join("config"));
+        let hosts = enumerate_hosts_at(&dir.path().join_local("nope").join_local("config"));
         assert!(hosts.is_empty());
     }
 
@@ -706,7 +708,7 @@ Host devbox
     #[test]
     fn config_availability_reports_missing_file_and_no_home() {
         let dir = tmpdir("avail-missing");
-        let a = config_availability(Some(&dir.path().join("nope")));
+        let a = config_availability(Some(&dir.path().join_local("nope")));
         assert!(!a.exists);
         assert!(!a.readable);
         assert_eq!(config_availability(None), ConfigAvailability::default());
@@ -738,7 +740,7 @@ Host devbox
     #[test]
     fn config_availability_treats_a_directory_as_unreadable() {
         let dir = tmpdir("avail-dir");
-        let as_config = dir.path().join("config");
+        let as_config = dir.path().join_local("config");
         std::fs::create_dir(&as_config).expect("디렉토리 생성");
         let a = config_availability(Some(&as_config));
         assert!(a.exists, "경로에 무언가 있긴 하다");
@@ -752,7 +754,7 @@ Host devbox
     #[test]
     fn config_availability_treats_invalid_utf8_as_unreadable() {
         let dir = tmpdir("avail-utf8");
-        let p = dir.path().join("config");
+        let p = dir.path().join_local("config");
         std::fs::write(&p, b"Host a\n\xff\xfe\n").expect("비 UTF-8 픽스처");
         let a = config_availability(Some(&p));
         assert!(a.exists, "파일은 그대로 있다");

@@ -228,7 +228,7 @@ fn apply_theme_style(theme: &Theme, ctx: &egui::Context) {
 pub const SYSTEM_CJK_FONT_KEY: &str = "system_cjk";
 
 /// 시스템 CJK 칸마다 쓰는 키. 칸 수는 OS 표에서 가장 긴 줄보다 짧으면 안 된다.
-pub const SYSTEM_CJK_FONT_KEYS: &[&str] = &[SYSTEM_CJK_FONT_KEY, "system_cjk_2"];
+pub const SYSTEM_CJK_FONT_KEYS: &[&str] = &[SYSTEM_CJK_FONT_KEY, "system_cjk_2", "system_cjk_3"];
 
 /// 시스템 CJK 글꼴 한 칸. 후보 파일 중 처음 읽히는 파일 하나를 쓴다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,9 +242,10 @@ struct CjkSlot {
 /// 간체 UI 언어. 별칭(`zh`, `zh-CN`)은 언어 코드로 받지 않으므로 여기서도 정확히 비교한다.
 const SIMPLIFIED_CHINESE_LOCALE: &str = "zh-Hans";
 
-/// OS의 시스템 CJK 칸 순서. 간체 UI와 그 밖의 언어를 따로 둔다.
+/// OS의 시스템 CJK 칸 순서. 일본어·간체 UI의 우선순위를 따로 둔다.
 #[derive(Debug, Clone, Copy)]
 struct CjkStack {
+    japanese: Option<&'static [CjkSlot]>,
     simplified_chinese: &'static [CjkSlot],
     other: &'static [CjkSlot],
 }
@@ -253,6 +254,8 @@ impl CjkStack {
     fn slots_for(&self, locale: &str) -> &'static [CjkSlot] {
         if locale == SIMPLIFIED_CHINESE_LOCALE {
             self.simplified_chinese
+        } else if locale == "ja" {
+            self.japanese.unwrap_or(self.other)
         } else {
             self.other
         }
@@ -278,6 +281,7 @@ const LINUX_NOTO: &[&str] = &[
 /// 언어는 0번을 유지해 기존 사용자의 한자 형태를 바꾸지 않는다. 묶음에 한글과 가나도
 /// 들어 있어 간체 UI에서 다른 문자가 □가 되지 않는다.
 const LINUX_STACK: CjkStack = CjkStack {
+    japanese: None,
     simplified_chinese: &[CjkSlot {
         candidates: LINUX_NOTO,
         families: &[NOTO_SIMPLIFIED_CHINESE_FACE],
@@ -308,11 +312,18 @@ const MACOS_SIMPLIFIED: CjkSlot = CjkSlot {
     families: &["Hiragino Sans GB", "Heiti SC"],
 };
 
+/// 일본어 한자와 가나가 한 줄에서 다른 글꼴로 갈리지 않도록 일본어 시스템 면을 먼저 쓴다.
+const MACOS_JAPANESE: CjkSlot = CjkSlot {
+    candidates: &["/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc"],
+    families: &["Hiragino Sans"],
+};
+
 /// Apple SD Gothic Neo는 GB2312 1급 3,755자 중 1,669자(`简`·`体` 포함)가 없고 공용
 /// 한자를 KR 형태로 그린다. Hiragino Sans GB에는 한글이 없다. 간체 UI는 간체 칸을 앞에
-/// 두어 공용 한자를 SC 형태로 그리고, 다른 언어는 Apple SD Gothic Neo를 앞에 두어 기존
+/// 두어 공용 한자를 SC 형태로 그리고, 일본어 외 나머지 언어는 Apple SD Gothic Neo를 앞에 두어 기존
 /// 한자 형태를 유지하고 없는 글자만 간체 칸으로 채운다.
 const MACOS_STACK: CjkStack = CjkStack {
+    japanese: Some(&[MACOS_JAPANESE, MACOS_HANGUL, MACOS_SIMPLIFIED]),
     simplified_chinese: &[MACOS_SIMPLIFIED, MACOS_HANGUL],
     other: &[MACOS_HANGUL, MACOS_SIMPLIFIED],
 };
@@ -332,11 +343,13 @@ const WINDOWS_MALGUN: CjkSlot = CjkSlot {
 /// 간체 UI는 YaHei를 앞에 두어 공용 한자를 SC 형태로 그린다. 다른 언어는 맑은 고딕을
 /// 앞에 두어 기존 한자 형태를 유지하고, 맑은 고딕에 없는 간체만 YaHei로 채운다.
 const WINDOWS_STACK: CjkStack = CjkStack {
+    japanese: None,
     simplified_chinese: &[WINDOWS_YAHEI, WINDOWS_MALGUN],
     other: &[WINDOWS_MALGUN, WINDOWS_YAHEI],
 };
 
 const NO_STACK: CjkStack = CjkStack {
+    japanese: None,
     simplified_chinese: &[],
     other: &[],
 };
@@ -543,6 +556,7 @@ pub fn install_locale_font_fallback(
 #[cfg(test)]
 mod system_cjk_tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     const D2CODING: &[u8] =
         include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
@@ -551,10 +565,13 @@ mod system_cjk_tests {
     #[test]
     fn a_missing_or_broken_candidate_gives_way_to_the_next() {
         let dir = tempfile::tempdir().unwrap();
-        let (broken, valid) = (dir.path().join("broken.ttf"), dir.path().join("valid.ttf"));
+        let (broken, valid) = (
+            dir.path().join_local("broken.ttf"),
+            dir.path().join_local("valid.ttf"),
+        );
         std::fs::write(&broken, b"not a font").unwrap();
         std::fs::write(&valid, D2CODING).unwrap();
-        let missing = dir.path().join("missing.ttf");
+        let missing = dir.path().join_local("missing.ttf");
 
         let found =
             first_usable_cjk_font([missing.as_path(), broken.as_path(), valid.as_path()], &[])
@@ -566,9 +583,9 @@ mod system_cjk_tests {
     #[test]
     fn no_usable_candidate_finds_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let broken = dir.path().join("broken.ttf");
+        let broken = dir.path().join_local("broken.ttf");
         std::fs::write(&broken, b"not a font").unwrap();
-        let missing = dir.path().join("missing.ttf");
+        let missing = dir.path().join_local("missing.ttf");
 
         assert!(first_usable_cjk_font([missing.as_path(), broken.as_path()], &[]).is_none());
     }
@@ -594,7 +611,7 @@ mod system_cjk_tests {
     #[test]
     fn the_same_path_shares_one_copy_of_its_bytes() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("shared.ttf");
+        let path = dir.path().join_local("shared.ttf");
         std::fs::write(&path, D2CODING).unwrap();
 
         let first = first_usable_cjk_font([path.as_path()], &[]).unwrap();
@@ -616,7 +633,7 @@ mod system_cjk_tests {
     #[test]
     fn a_file_that_failed_is_read_again_on_the_next_call() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("later.ttf");
+        let path = dir.path().join_local("later.ttf");
 
         assert!(first_usable_cjk_font([path.as_path()], &[]).is_none());
         std::fs::write(&path, b"not a font").unwrap();
@@ -630,7 +647,7 @@ mod system_cjk_tests {
     fn every_stack_has_a_font_key_for_each_slot() {
         for os in ["windows", "macos", "linux", "freebsd"] {
             let stack = cjk_stack_for_os(os);
-            for slots in [stack.simplified_chinese, stack.other] {
+            for slots in [stack.simplified_chinese, stack.slots_for("ja"), stack.other] {
                 assert!(slots.len() <= SYSTEM_CJK_FONT_KEYS.len(), "{os}");
             }
         }
@@ -699,7 +716,8 @@ mod system_cjk_tests {
             stack.slots_for(SIMPLIFIED_CHINESE_LOCALE),
             [simplified, hangul]
         );
-        for other in OTHER_LOCALES {
+        assert_eq!(stack.slots_for("ja"), [MACOS_JAPANESE, hangul, simplified]);
+        for other in ["en", "ko", "zh-CN", "", "ja_JP"] {
             assert_eq!(stack.slots_for(other), [hangul, simplified], "{other}");
         }
     }
@@ -761,7 +779,32 @@ mod system_cjk_tests {
         );
     }
 
-    /// 이 Mac에 설치된 두 칸이 언어 이름·가나·대표 간체를 모두 그리는지 잰다.
+    /// 실제 레이블에서 같은 줄의 한자와 가나가 같은 면에 있고, 높이 차이가 작은지 확인한다.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn japanese_labels_keep_one_face_and_consistent_ink_height() {
+        use ab_glyph::{Font as _, FontRef};
+        let fonts = usable_cjk_fonts(MACOS_STACK.slots_for("ja"));
+        let face = FontRef::try_from_slice_and_index(fonts[0].bytes, fonts[0].face).unwrap();
+        for label in ["名前を変更", "お気に入り", "選択横"] {
+            let heights: Vec<_> = label
+                .chars()
+                .map(|ch| {
+                    let id = face.glyph_id(ch);
+                    assert_ne!(id.0, 0, "{ch} left the first Japanese face");
+                    face.outline_glyph(id.with_scale(14.0))
+                        .unwrap()
+                        .px_bounds()
+                        .height()
+                })
+                .collect();
+            let min = heights.iter().copied().fold(f32::INFINITY, f32::min);
+            let max = heights.iter().copied().fold(0.0, f32::max);
+            assert!(max - min <= 3.0, "{label}: {heights:?}");
+        }
+    }
+
+    /// 이 Mac에 설치된 시스템 글꼴이 언어 이름·가나·대표 간체를 모두 그리는지 잰다.
     #[cfg(target_os = "macos")]
     #[test]
     fn the_installed_macos_fonts_draw_every_language_name() {
@@ -773,7 +816,7 @@ mod system_cjk_tests {
         for locale in [SIMPLIFIED_CHINESE_LOCALE, "en", "ko", "ja"] {
             let slots = cjk_stack_for_os("macos").slots_for(locale);
             let fonts = usable_cjk_fonts(slots);
-            assert_eq!(fonts.len(), 2, "{locale}: both slots should find a font");
+            assert_eq!(fonts.len(), slots.len(), "{locale}: missing system font");
             let parsed: Vec<_> = fonts
                 .iter()
                 .map(|f| ab_glyph::FontRef::try_from_slice_and_index(f.bytes, f.face).unwrap())
@@ -811,6 +854,7 @@ mod system_cjk_tests {
 #[cfg(test)]
 mod locale_font_tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn validated_bytes_are_appended_without_reordering_existing_fonts() {
@@ -818,7 +862,7 @@ mod locale_font_tests {
             .prefix("tasty-locale-font-valid-")
             .tempdir()
             .unwrap();
-        let path = valid_dir.path().join("valid.ttf");
+        let path = valid_dir.path().join_local("valid.ttf");
         let bytes = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
         std::fs::write(&path, bytes).unwrap();
         let mut fonts = egui::FontDefinitions::default();
@@ -858,7 +902,7 @@ mod locale_font_tests {
     #[test]
     fn the_locale_font_face_number_reaches_egui() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("collection.ttc");
+        let path = dir.path().join_local("collection.ttc");
         let font = include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf");
         std::fs::write(&path, collection_of_two(font)).unwrap();
         let mut fonts = egui::FontDefinitions::default();
@@ -869,7 +913,7 @@ mod locale_font_tests {
     #[test]
     fn a_face_past_the_end_of_the_file_is_refused() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("valid.ttf");
+        let path = dir.path().join_local("valid.ttf");
         std::fs::write(
             &path,
             include_bytes!("../../tasty-font-assets/assets/D2Coding-ligature-Regular.ttf"),
@@ -897,7 +941,7 @@ mod locale_font_tests {
             .prefix("tasty-locale-font-")
             .tempdir()
             .unwrap();
-        let path = dir.path().join("garbage.ttf");
+        let path = dir.path().join_local("garbage.ttf");
         std::fs::write(&path, b"not a font at all").unwrap();
         let mut fonts = egui::FontDefinitions::default();
         let err = install_locale_font_fallback(&mut fonts, &path, 0);

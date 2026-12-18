@@ -27,6 +27,7 @@ png = { version = "0.18", optional = true }
 tray-icon = { version = "0.22", default-features = false, optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tempfile = "3"
 # macOS 권한 조회도 본체와 같은 홈 디렉터리 해석을 사용한다.
 directories = { version = "6", optional = true }
 objc2 = { version = "0.6", optional = true }

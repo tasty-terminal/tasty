@@ -55,33 +55,61 @@ impl CreationBaseline {
             Some(Creation::Surface(direction)) => {
                 pane_id == entry.pane
                     && tab.id == entry.tab
-                    && surface_sibling(tab.layout(), entry.anchor, surface, direction)
+                    && surface_sibling(tab.layout(), entry.anchor, surface, direction, entry.before)
             }
             Some(Creation::Pane(direction)) => {
                 !self.panes.contains(&pane_id)
                     && pane.tabs.len() == 1
                     && tab.layout().leaf_id() == Some(surface)
-                    && pane_sibling(workspace.pane_layout(), entry.pane, pane_id, direction)
+                    && pane_sibling(
+                        workspace.pane_layout(),
+                        entry.pane,
+                        pane_id,
+                        direction,
+                        entry.before,
+                    )
             }
             None => false,
         }
     }
 }
-fn surface_sibling(tree: &SurfaceLayout, anchor: u32, new: u32, axis: SplitDirection) -> bool {
+fn surface_sibling(
+    tree: &SurfaceLayout,
+    anchor: u32,
+    new: u32,
+    axis: SplitDirection,
+    before: bool,
+) -> bool {
     let Some((direction, _, first, second)) = tree.split_parts() else {
         return false;
     };
-    (direction == axis && first.contains_surface(anchor) && second.leaf_id() == Some(new))
-        || surface_sibling(first, anchor, new, axis)
-        || surface_sibling(second, anchor, new, axis)
+    let (existing, added) = if before {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    (direction == axis && existing.contains_surface(anchor) && added.leaf_id() == Some(new))
+        || surface_sibling(first, anchor, new, axis, before)
+        || surface_sibling(second, anchor, new, axis, before)
 }
-fn pane_sibling(tree: &PaneNode, anchor: u32, new: u32, axis: SplitDirection) -> bool {
+fn pane_sibling(
+    tree: &PaneNode,
+    anchor: u32,
+    new: u32,
+    axis: SplitDirection,
+    before: bool,
+) -> bool {
     let Some((direction, _, first, second)) = tree.split_parts() else {
         return false;
     };
-    (direction == axis && first.find_pane(anchor).is_some() && second.leaf_id() == Some(new))
-        || pane_sibling(first, anchor, new, axis)
-        || pane_sibling(second, anchor, new, axis)
+    let (existing, added) = if before {
+        (second, first)
+    } else {
+        (first, second)
+    };
+    (direction == axis && existing.find_pane(anchor).is_some() && added.leaf_id() == Some(new))
+        || pane_sibling(first, anchor, new, axis, before)
+        || pane_sibling(second, anchor, new, axis, before)
 }
 
 #[derive(Default)]

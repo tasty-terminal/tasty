@@ -10,6 +10,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const FILE_NAME: &str = "launch.log";
 const LOCK_NAME: &str = "launch.log.lock";
@@ -54,14 +55,14 @@ impl LaunchLog {
         if let Err(e) = append(home, line.as_bytes(), self.max_bytes) {
             eprintln!(
                 "tasty launch: could not write {}: {e}",
-                home.join(FILE_NAME).display()
+                home.join_local(FILE_NAME).display()
             );
         }
     }
 }
 
 pub(crate) fn path(home: &Path) -> PathBuf {
-    home.join(FILE_NAME)
+    home.join_local(FILE_NAME)
 }
 
 fn lock(home: &Path) -> std::io::Result<File> {
@@ -69,13 +70,13 @@ fn lock(home: &Path) -> std::io::Result<File> {
         .create(true)
         .truncate(false)
         .write(true)
-        .open(home.join(LOCK_NAME))?;
+        .open(home.join_local(LOCK_NAME))?;
     let deadline = Instant::now() + LOCK_WAIT;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
             Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5));
+                tasty_utils::time::sleep(Duration::from_millis(5));
             }
             Err(std::fs::TryLockError::WouldBlock) => {
                 return Err(std::io::Error::new(
@@ -183,9 +184,9 @@ mod tests {
         let floor_ms = |t: jiff::Timestamp| {
             jiff::Timestamp::from_millisecond(t.as_millisecond()).expect("representable")
         };
-        let before = floor_ms(jiff::Timestamp::now());
+        let before = floor_ms(crate::clock::now());
         LaunchLog::with_max_bytes(home.path(), 400).line("stamp");
-        let after = floor_ms(jiff::Timestamp::now());
+        let after = floor_ms(crate::clock::now());
         let text = std::fs::read_to_string(path(home.path())).unwrap();
         let stamp = text.split(' ').next().unwrap();
         assert_eq!(stamp.len(), 24, "{stamp}");

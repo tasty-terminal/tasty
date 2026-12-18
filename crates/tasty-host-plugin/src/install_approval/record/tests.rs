@@ -2,10 +2,10 @@ use super::*;
 use crate::install_approval::AuthResult;
 
 fn stage(home: &Path, id: &str) -> PathBuf {
-    let dir = home.join("staging").join(id);
+    let dir = home.join_local("staging").join_local(id);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
-        dir.join("tasty-plugin.toml"),
+        dir.join_local("tasty-plugin.toml"),
         format!(
             r#"manifest_version = 1
 id = "{id}"
@@ -20,7 +20,7 @@ command = "viewer"
         ),
     )
     .unwrap();
-    fs::write(dir.join("viewer"), "original").unwrap();
+    fs::write(dir.join_local("viewer"), "original").unwrap();
     dir
 }
 
@@ -42,7 +42,7 @@ fn only_valid_items_reach_the_prompt_and_empty_batches_do_not_prompt() {
     let good = stage(home.path(), "org.example.good");
     let bad = stage(home.path(), "org.example.bad");
     let reserved = stage(home.path(), "com.tasty.unknown");
-    fs::write(bad.join("tasty-plugin.toml.sig"), "{}").unwrap();
+    fs::write(bad.join_local("tasty-plugin.toml.sig"), "{}").unwrap();
     let (item, refused) = Review::prepare(
         Operation::Update,
         Origin::CliTerminal,
@@ -79,10 +79,10 @@ fn old_replies_cancellation_and_both_kinds_of_file_changes_leave_no_record() {
     }
     let item = review(&dir);
     let reply = item.request().clone().finish(AuthResult::Approved);
-    fs::write(dir.join("viewer"), "replaced").unwrap();
+    fs::write(dir.join_local("viewer"), "replaced").unwrap();
     assert!(item.complete(reply).is_err());
     let item = accept(review(&dir)).pop().unwrap();
-    fs::write(dir.join("extra"), "not reviewed").unwrap();
+    fs::write(dir.join_local("extra"), "not reviewed").unwrap();
     assert!(item.persist(home.path(), &dir).is_err());
     assert_eq!(check(home.path(), &dir, id), Status::Missing);
 }
@@ -100,33 +100,33 @@ fn corruption_is_isolated_and_a_mismatch_never_rewrites_history() {
         .0
         .unwrap();
     for item in accept(batch) {
-        let dest = home.join("plugins").join(item.id());
+        let dest = home.join_local("plugins").join_local(item.id());
         fs::create_dir_all(dest.parent().unwrap()).unwrap();
         fs::rename(item.staged(), &dest).unwrap();
         item.persist(home, &dest).unwrap();
     }
-    let dir = home.join("plugins").join(id);
+    let dir = home.join_local("plugins").join_local(id);
     let record = location(home, id);
     let original = fs::read(&record).unwrap();
     assert_eq!(check(home, &dir, id), Status::Approved);
-    fs::write(dir.join("viewer"), "replaced").unwrap();
+    fs::write(dir.join_local("viewer"), "replaced").unwrap();
     assert_eq!(check(home, &dir, id), Status::Changed);
     assert_eq!(fs::read(&record).unwrap(), original);
-    fs::write(dir.join("viewer"), "original").unwrap();
+    fs::write(dir.join_local("viewer"), "original").unwrap();
     assert_eq!(check(home, &dir, id), Status::Approved);
-    fs::write(dir.join("added"), "extra").unwrap();
+    fs::write(dir.join_local("added"), "extra").unwrap();
     assert_eq!(check(home, &dir, id), Status::Changed);
-    fs::remove_file(dir.join("added")).unwrap();
-    fs::remove_file(dir.join("viewer")).unwrap();
+    fs::remove_file(dir.join_local("added")).unwrap();
+    fs::remove_file(dir.join_local("viewer")).unwrap();
     assert_eq!(check(home, &dir, id), Status::Changed);
     assert_eq!(fs::read(&record).unwrap(), original);
-    fs::write(dir.join("viewer"), "original").unwrap();
+    fs::write(dir.join_local("viewer"), "original").unwrap();
     for data in [b"{}".to_vec(), fs::read(location(home, second)).unwrap()] {
         fs::write(&record, &data).unwrap();
         assert_eq!(check(home, &dir, id), Status::Damaged);
         assert_eq!(fs::read(&record).unwrap(), data);
         assert_eq!(
-            check(home, &home.join("plugins").join(second), second),
+            check(home, &home.join_local("plugins").join_local(second), second),
             Status::Approved
         );
     }
@@ -140,7 +140,7 @@ fn a_later_bundle_failure_restores_old_records_and_removes_only_new_ones() {
     for id in ["org.example.a", "org.example.b", "org.example.c"] {
         let source = stage(home, id);
         batch.extend(accept(review(&source)));
-        let dest = home.join("plugins").join(id);
+        let dest = home.join_local("plugins").join_local(id);
         fs::create_dir_all(dest.parent().unwrap()).unwrap();
         fs::rename(source, dest).unwrap();
     }

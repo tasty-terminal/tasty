@@ -14,6 +14,7 @@ use tasty_host_plugin::{
     package_files::{PackageFiles, copy_dir_recursive},
 };
 use tasty_plugin_manifest::Manifest;
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(super) fn handles(command: &PluginCommands) -> bool {
     matches!(
@@ -38,7 +39,7 @@ pub(super) fn run(command: &PluginCommands, port: Option<&str>) -> Result<()> {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(home.join("plugin-terminal.lock"))?;
+        .open(home.join_local("plugin-terminal.lock"))?;
     writer
         .try_lock()
         .context("another plugin operation is in progress")?;
@@ -93,9 +94,9 @@ fn upgrade(home: &Path, force: bool, restore: &[String], all: bool, restart: boo
         file_upgrade::{self, Entry},
     };
     let plan = file_upgrade::prepare_for(
-        home.join("plugins"),
+        home.join_local("plugins"),
         tasty_host_plugin::bundle_root(),
-        home.join("known-plugins.toml"),
+        home.join_local("known-plugins.toml"),
         PluginsConfig::load(),
         (force, restore, all),
         Origin::CliTerminal,
@@ -186,7 +187,8 @@ fn install(
 ) -> Result<String> {
     let files = PackageFiles::capture(source)?;
     ensure!(
-        !home.canonicalize()?.starts_with(source.canonicalize()?),
+        !tasty_utils::path_resolve::canonical_native(home)?
+            .starts_with(tasty_utils::path_resolve::canonical_native(source)?),
         "plugin source contains the home directory"
     );
     let stage = tempfile::Builder::new()
@@ -201,8 +203,10 @@ fn install(
     crate::plugin_bridge::manifest_validate::validate_bin_extras(&manifest)?;
     let id = manifest.id;
     ensure!(valid_id(&id), "invalid plugin ID");
-    let dest = home.join("plugins").join(&id);
-    let reapprove = dest.try_exists()? && dest.canonicalize()? == source.canonicalize()?;
+    let dest = home.join_local("plugins").join_local(&id);
+    let reapprove = dest.try_exists()?
+        && tasty_utils::path_resolve::canonical_native(&dest)?
+            == tasty_utils::path_resolve::canonical_native(source)?;
     ensure!(reapprove || !dest.try_exists()?, "plugin already installed");
     let (review, refused) = Review::prepare(
         Operation::Install,
@@ -239,7 +243,7 @@ fn install(
     if reapprove {
         approved.persist(home, &dest)?;
     } else {
-        fs::create_dir_all(home.join("plugins"))?;
+        fs::create_dir_all(home.join_local("plugins"))?;
         fs::create_dir(&dest)?;
         if let Err(error) = copy_dir_recursive(stage.path(), &dest)
             .map_err(anyhow::Error::from)
@@ -259,7 +263,7 @@ fn remove(
     authorize: impl FnOnce(Request) -> install_approval::ApprovalReply,
 ) -> Result<()> {
     ensure!(valid_id(id), "invalid plugin ID");
-    let dir = home.join("plugins").join(id);
+    let dir = home.join_local("plugins").join_local(id);
     let files = PackageFiles::capture(&dir)?;
     let manifest = Manifest::load(&dir)?;
     ensure!(manifest.id == id, "plugin identity changed");
@@ -294,7 +298,7 @@ fn remove(
     fs::remove_dir_all(&dir)?;
     install_approval::record::forget(home, id)?;
     tasty_host_plugin::trust_verdict::forget_unverified_choice_in(
-        &home.join("known-plugins.toml"),
+        &home.join_local("known-plugins.toml"),
         id,
     )?;
     config.execute()?;
@@ -342,7 +346,7 @@ pub(super) fn rescan(
         ensure!(!restart_running, "cannot restart before file commit");
         let file = fs::OpenOptions::new()
             .read(true)
-            .open(home.join("plugin-files.lock"))?;
+            .open(home.join_local("plugin-files.lock"))?;
         ensure!(
             matches!(
                 file.try_lock_shared(),
@@ -399,10 +403,10 @@ mod tests {
     use super::*;
     use install_approval::AuthResult;
     fn package(home: &Path) -> std::path::PathBuf {
-        let dir = home.join("src");
+        let dir = home.join_local("src");
         fs::create_dir(&dir).unwrap();
         fs::write(
-            dir.join("tasty-plugin.toml"),
+            dir.join_local("tasty-plugin.toml"),
             r#"manifest_version = 1
 id = "org.example.cli"
 name = "Example"
@@ -414,7 +418,7 @@ command = "example"
 "#,
         )
         .unwrap();
-        fs::write(dir.join("example"), "first").unwrap();
+        fs::write(dir.join_local("example"), "first").unwrap();
         dir
     }
     #[test]
@@ -423,11 +427,11 @@ command = "example"
         let home = tmp.path();
         let source = package(home);
         let id = "org.example.cli";
-        let dest = home.join("plugins").join(id);
+        let dest = home.join_local("plugins").join_local(id);
         assert!(install(home, &source, false, |_| panic!()).is_err());
         assert!(install(home, &source, true, |r| r.finish(AuthResult::Cancelled)).is_err());
         assert!(!dest.exists());
-        assert!(!home.join("plugin-approvals").exists());
+        assert!(!home.join_local("plugin-approvals").exists());
         let approve = |r: Request| {
             assert_eq!(r.origin(), Origin::CliTerminal);
             r.finish(AuthResult::Approved)
@@ -442,7 +446,7 @@ command = "example"
         assert!(remove(home, id, |r| r.finish(AuthResult::Cancelled)).is_err());
         assert!(
             remove(home, id, |r| {
-                fs::write(dest.join("example"), "second").unwrap();
+                fs::write(dest.join_local("example"), "second").unwrap();
                 approve(r)
             })
             .is_err()

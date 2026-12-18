@@ -1,3 +1,4 @@
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
@@ -22,7 +23,8 @@ fn gui_coordinator_calls(yaml: &str) -> usize {
 #[test]
 fn linux_gui_keeps_the_delegated_test_and_clippy() {
     let root = repo_root();
-    let yaml = std::fs::read_to_string(root.join(WORKFLOW_DIR).join(CROSS_CHECK)).unwrap();
+    let yaml =
+        std::fs::read_to_string(root.join_local(WORKFLOW_DIR).join_local(CROSS_CHECK)).unwrap();
     assert_eq!(gui_coordinator_calls(&yaml), 1);
     assert_eq!(
         gui_coordinator_calls(&yaml.replace(GUI_COORDINATOR, "other.py")),
@@ -38,7 +40,7 @@ fn check_gui_process_argv(script: &str) -> Result<(), String> {
     use std::process::Command;
 
     let scratch = Scratch::new("linux-gui-argv");
-    let path = scratch.path().join("coordinator.py");
+    let path = scratch.path().join_local("coordinator.py");
     std::fs::write(&path, script).unwrap();
     // Run the coordinator with a stand-in at Popen. Compare the actual argv
     // there, including the executable and any arguments added before launch.
@@ -108,7 +110,7 @@ if rc != 0 or argv != expected:
         ])
         .arg(path)
         .env("RUNNER_TEMP", scratch.path())
-        .env("GITHUB_OUTPUT", scratch.path().join("outputs"))
+        .env("GITHUB_OUTPUT", scratch.path().join_local("outputs"))
         .output()
         .expect("python3 실행");
     if result.status.success() {
@@ -120,7 +122,7 @@ if rc != 0 or argv != expected:
 
 #[cfg(target_os = "linux")]
 fn check_delegated_gui_execution(root: &Path) {
-    let script = std::fs::read_to_string(root.join(GUI_COORDINATOR)).unwrap();
+    let script = std::fs::read_to_string(root.join_local(GUI_COORDINATOR)).unwrap();
     check_gui_process_argv(&script).unwrap();
     assert_eq!(scanned_workflows()[CROSS_CHECK] + 1, 6);
     for (label, original, replacement) in [
@@ -171,7 +173,7 @@ fn check_delegated_gui_execution(root: &Path) {
 
 #[test]
 fn every_workflow_step_that_runs_tests_uses_no_fail_fast() {
-    let dir = repo_root().join(WORKFLOW_DIR);
+    let dir = repo_root().join_local(WORKFLOW_DIR);
     let entries = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("워크플로 디렉토리를 읽지 못했다: {}: {e}", dir.display()));
     let (mut files, mut invocations, mut violations) = (0usize, 0usize, Vec::new());
@@ -260,7 +262,7 @@ fn git_listed_workflows() -> BTreeSet<String> {
         .lines()
         .filter(|line| line.ends_with(".yml") || line.ends_with(".yaml"))
         .filter_map(|line| line.rsplit('/').next().map(str::to_owned))
-        .filter(|name| root.join(WORKFLOW_DIR).join(name).is_file())
+        .filter(|name| root.join_local(WORKFLOW_DIR).join_local(name).is_file())
         .collect();
     assert!(
         listed.len() >= MIN_GIT_LISTED_WORKFLOWS,
@@ -271,7 +273,7 @@ fn git_listed_workflows() -> BTreeSet<String> {
 }
 
 fn scanned_workflows() -> BTreeMap<String, usize> {
-    let dir = repo_root().join(WORKFLOW_DIR);
+    let dir = repo_root().join_local(WORKFLOW_DIR);
     let entries = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("워크플로 디렉토리를 읽지 못했다: {}: {e}", dir.display()));
     let mut out = BTreeMap::new();

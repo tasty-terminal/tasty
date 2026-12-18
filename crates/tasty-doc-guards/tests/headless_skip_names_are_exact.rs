@@ -6,6 +6,7 @@
 //! workspace exclude 경로는 매니페스트에서 읽어 제외한다.
 //! 모듈 이름과도 일치하면 전체 경로의 제외 수를 복원하지 못하므로 오류로 처리한다.
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::source_text::mask_non_code;
 
 use std::fs;
@@ -24,7 +25,7 @@ fn repo_root() -> PathBuf {
 /// 워크플로의 헤드리스 스텝에서 skip 인자를 읽는다. 스텝을 못 찾으면 실패한다.
 /// 지금은 비어 있어야 한다(`the_headless_step_skips_nothing`).
 fn skips_from_workflow() -> Vec<String> {
-    let text = fs::read_to_string(repo_root().join(WORKFLOW))
+    let text = fs::read_to_string(repo_root().join_local(WORKFLOW))
         .unwrap_or_else(|e| panic!("{WORKFLOW} 를 읽을 수 없다: {e}"));
     skips_in_step(&text)
 }
@@ -65,7 +66,7 @@ fn skips_in_step(text: &str) -> Vec<String> {
 fn workspace_sources() -> Vec<(PathBuf, String)> {
     let root = repo_root();
     let manifest =
-        fs::read_to_string(root.join("Cargo.toml")).expect("루트 Cargo.toml 을 읽어야 한다");
+        fs::read_to_string(root.join_local("Cargo.toml")).expect("루트 Cargo.toml 을 읽어야 한다");
     let excluded: Vec<String> = manifest
         .lines()
         .find(|l| l.trim_start().starts_with("exclude"))
@@ -251,8 +252,8 @@ fn every_named_skip_matches_exactly_one_test() {
 fn the_parser_reads_the_workflow_rather_than_a_hardcoded_list() {
     // 워크플로의 skip 이름을 이 검사 소스에 복제하지 않았는지 확인한다.
     let skips = skips_from_workflow();
-    let own_source =
-        fs::read_to_string(repo_root().join(SELF_PATH)).expect("자기 소스를 읽을 수 있어야 한다");
+    let own_source = fs::read_to_string(repo_root().join_local(SELF_PATH))
+        .expect("자기 소스를 읽을 수 있어야 한다");
     for s in &skips {
         assert!(
             !own_source.contains(s.as_str()),
@@ -345,7 +346,7 @@ fn the_assets_name_exemption_still_covers_nothing() {
 
     // 같은 순회가 src의 파일은 찾는지 확인해 빈 결과와 수집 실패를 구별한다.
     let mut any = Vec::new();
-    scan(&root.join("src"), true, &mut any);
+    scan(&root.join_local("src"), true, &mut any);
     assert!(
         any.len() > 100,
         "스캐너가 `.rs` 를 {} 개밖에 못 찾았다 — 0 이 면제의 성질이 아니라 측정 실패다",
@@ -362,8 +363,8 @@ fn the_assets_name_exemption_still_covers_nothing() {
 
 #[test]
 fn the_fixtures_in_this_file_are_not_counted_as_tests() {
-    let raw =
-        fs::read_to_string(repo_root().join(SELF_PATH)).expect("자기 소스를 읽을 수 있어야 한다");
+    let raw = fs::read_to_string(repo_root().join_local(SELF_PATH))
+        .expect("자기 소스를 읽을 수 있어야 한다");
     let fixture = "sweeps_the_thing";
     assert!(
         raw.contains(fixture),

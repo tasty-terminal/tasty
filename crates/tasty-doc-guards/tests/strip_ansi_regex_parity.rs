@@ -2,6 +2,7 @@
 //! src와 crates에서 대상 리터럴의 위치·개수를 비교해 소비자가 별도 사본을 만들지 못하게 한다.
 //! 정규식의 모든 동등한 표현을 찾는 검사는 아니며 아래 표기 형식을 기준으로 검색한다.
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 const EXPECTED: [&str; 1] = ["crates/tasty-ansi/src/lib.rs"];
@@ -56,7 +57,7 @@ fn the_ansi_escape_regex_has_exactly_one_home() {
     let root = root_buf.as_path();
     let mut found = Vec::new();
     for (name, floor) in MIN_SCANNED {
-        let scanned = collect(&root.join(name), &mut found);
+        let scanned = collect(&root.join_local(name), &mut found);
         println!("[ANSI 정규식 한 집] 뿌리 {name} 아래 .rs {scanned} · 하한 {floor}");
         assert!(
             scanned >= floor,
@@ -113,18 +114,21 @@ fn the_ansi_escape_regex_has_exactly_one_home() {
 fn a_dead_root_scans_zero_and_only_rs_files_count() {
     let probe = Scratch::new("ansi-parity");
     let dir = probe.path();
-    std::fs::create_dir_all(dir.join("nested")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local("nested")).expect("합성 트리를 만들지 못했다");
 
     // 검출 표지를 조립해 합성 입력 자체가 추가 사본으로 세어지지 않게 한다.
     let needle = format!("{}{}", r"\x1b", r"\[");
     std::fs::write(
-        dir.join("alpha.rs"),
+        dir.join_local("alpha.rs"),
         format!("const P: &str = r\"{needle}0-9;m\";\n"),
     )
     .expect("합성 소스를 쓰지 못했다");
-    std::fs::write(dir.join("nested").join("beta.rs"), "fn f() {}\n")
-        .expect("합성 소스를 쓰지 못했다");
-    std::fs::write(dir.join("gamma.txt"), format!("r\"{needle}\"\n"))
+    std::fs::write(
+        dir.join_local("nested").join_local("beta.rs"),
+        "fn f() {}\n",
+    )
+    .expect("합성 소스를 쓰지 못했다");
+    std::fs::write(dir.join_local("gamma.txt"), format!("r\"{needle}\"\n"))
         .expect("합성 소스를 쓰지 못했다");
 
     let mut found = Vec::new();
@@ -141,7 +145,7 @@ fn a_dead_root_scans_zero_and_only_rs_files_count() {
 
     let mut none = Vec::new();
     assert_eq!(
-        collect(&dir.join("does-not-exist"), &mut none),
+        collect(&dir.join_local("does-not-exist"), &mut none),
         0,
         "없는 경로의 수집 결과가 0개가 아니다"
     );

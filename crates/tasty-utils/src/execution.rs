@@ -1,5 +1,6 @@
 //! 실행 파일과 그 런처가 사용할 PATH를 호출 시점에 고정한다. 프로세스 전역 환경은 바꾸지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,13 @@ impl ExecutionContext {
     /// 상대 PATH 항목은 원래 cwd 기준으로 고정한다. symlink는 유지하여 설치 관리자의 경로를 쓴다.
     pub fn resolve(name: &str, path: &OsStr, cwd: &Path) -> io::Result<Self> {
         let dirs: Vec<_> = std::env::split_paths(path)
-            .map(|p| if p.is_absolute() { p } else { cwd.join(p) })
+            .map(|p| {
+                if p.is_absolute() {
+                    p
+                } else {
+                    cwd.join_local(p)
+                }
+            })
             .collect();
         let search_path = std::env::join_paths(&dirs)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
@@ -43,7 +50,7 @@ impl ExecutionContext {
         let names = [name.to_owned()];
         for dir in dirs {
             for name in &names {
-                let executable = dir.join(name);
+                let executable = dir.join_local(name);
                 if executable_file(&executable) {
                     return Self::from_parts(executable, search_path);
                 }

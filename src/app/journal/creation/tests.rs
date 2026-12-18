@@ -79,7 +79,7 @@ fn uncertain_discard_release_retains_the_exact_pty_generation() {
             std::time::Instant::now() < deadline,
             "exact child did not reap"
         );
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(2));
     }
 }
 
@@ -188,7 +188,7 @@ fn synthesized_uncertain_discard_keeps_one_outstanding_request_per_creation() {
             .answered(&worker, &mut session, &spawner, executed())
             .unwrap()
     );
-    std::thread::sleep(std::time::Duration::from_millis(1100));
+    tasty_utils::time::sleep(std::time::Duration::from_millis(1100));
     creation
         .poll_cleanup(&worker, view.clone(), &mut session)
         .unwrap();

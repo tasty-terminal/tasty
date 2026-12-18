@@ -16,6 +16,7 @@
 //! 팝업 모듈이 자기 id나 닫을 대상 id를 비교하는 것은 조회·열기 대상 지정이라 허용한다.
 
 use std::path::Path;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{CountedOn, Floor, entries_with_floor};
 use tasty_doc_guards::repo_root;
@@ -172,10 +173,10 @@ fn defines_own_popup_id(src: &str) -> bool {
 }
 
 fn scanned_files(root: &Path) -> Vec<(String, String)> {
-    let entries = entries_with_floor(&root.join(POPUP_DIR), root, &POPUP_DIR_FLOOR, 120)
+    let entries = entries_with_floor(&root.join_local(POPUP_DIR), root, &POPUP_DIR_FLOOR, 120)
         .unwrap_or_else(|why| panic!("{why}"));
     let mut out = Vec::new();
-    let root_file = std::fs::read_to_string(root.join(POPUP_ROOT_FILE))
+    let root_file = std::fs::read_to_string(root.join_local(POPUP_ROOT_FILE))
         .unwrap_or_else(|e| panic!("{POPUP_ROOT_FILE} 를 읽을 수 없다: {e}"));
     out.push((POPUP_ROOT_FILE.to_owned(), root_file));
     for w in entries {

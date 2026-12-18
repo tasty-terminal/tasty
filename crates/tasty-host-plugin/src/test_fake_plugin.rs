@@ -2,6 +2,7 @@
 #![cfg(unix)]
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 가짜 plugin 의 id — 매니페스트의 `id` 와 같다.
 pub(crate) const ID: &str = "com.example.test";
@@ -26,8 +27,8 @@ exec cat <&3 >/dev/null
 /// `dir` 에 매니페스트와 실행 파일을 쓴다.
 pub(crate) fn write(dir: &Path) {
     std::fs::create_dir_all(dir).expect("plugin dir");
-    std::fs::write(dir.join("tasty-plugin.toml"), MANIFEST).expect("manifest");
-    let entry = dir.join("fake.sh");
+    std::fs::write(dir.join_local("tasty-plugin.toml"), MANIFEST).expect("manifest");
+    let entry = dir.join_local("fake.sh");
     tasty_test_support::write_executable(&entry, ENTRY).expect("entry");
 }
 

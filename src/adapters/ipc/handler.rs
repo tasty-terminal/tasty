@@ -646,6 +646,9 @@ fn route_engine_handler(
         "terminal.respawn" => terminal::handle_respawn(engine, id, &request.params),
         "terminal.broadcast" => terminal::handle_broadcast(engine, id, &request.params),
         "terminal.set_state" => terminal::handle_set_state(core, engine, id, &request.params),
+        "terminal.spawn_targets" => {
+            terminal::handle_spawn_targets(core, engine, id, &request.params)
+        }
         "terminal.set_nickname" => terminal::handle_set_nickname(core, engine, id, &request.params),
         "terminal.adopt" => terminal::handle_adopt(core, engine, id, &request.params),
         "terminal.release" => terminal::handle_release(core, engine, id, &request.params),
@@ -715,6 +718,7 @@ fn route_engine_handler(
         "surface.foreground_process" => {
             surface::handle_foreground_process(&engine.as_ref(), id, &request.params)
         }
+        "surface.set_busy" => surface::busy::handle(engine, caller, id, &request.params),
         "surface.locate" => surface::handle_surface_locate(engine, id, &request.params),
         "surface.is_typing" => handle_is_typing(&engine.as_ref(), id, &request.params),
         "surface.send_wait_idle" => handle_send_wait_idle(engine, id, &request.params),
@@ -779,7 +783,7 @@ fn route_engine_handler(
         "theme.query" => theme::handle_query(&engine.read(), id),
         // WebView 페이지가 직접 처리하는 동작(find 등)의 조합을 문서에 넣을 때 읽는다.
         "settings.get_keybinding" => keybinding::handle_query(&engine.read(), id, &request.params),
-        "tree" => handle_tree(window, &engine.read(), id),
+        "tree" => handle_tree(window, &engine.read(), id, &request.params),
         "message.send" => message::handle_message_send(core, engine, id, &request.params),
         "message.read" => message::handle_message_read(core, engine, id, &request.params),
         "message.count" => message::handle_message_count(engine, id, &request.params),
@@ -1423,15 +1427,26 @@ fn handle_tree(
     window: &dyn IpcWindow,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     id: serde_json::Value,
+    params: &serde_json::Value,
 ) -> JsonRpcResponse {
-    JsonRpcResponse::success(
-        id,
-        json!(build_engine_tree(
-            window.presentation(),
-            window.active_workspace_index(engine),
-            engine
-        )),
-    )
+    if params.get("all").is_some_and(|v| !v.is_boolean()) {
+        return JsonRpcResponse::invalid_params(id, "all must be a boolean");
+    }
+    let mut rows = build_engine_tree(
+        window.presentation(),
+        window.active_workspace_index(engine),
+        engine,
+    );
+    if params.get("all").and_then(serde_json::Value::as_bool) == Some(true) {
+        for row in &mut rows {
+            row["state"] = json!("headless");
+            row["window_id"] = json!(null);
+            row["window_kind"] = json!(null);
+            row["layout_slot"] = json!(engine.layout_slot);
+            row["display_id"] = json!(null);
+        }
+    }
+    JsonRpcResponse::success(id, serde_json::Value::Array(rows))
 }
 
 /// IPC와 Lua 스냅샷이 같은 트리 필드를 사용하도록 공통 JSON을 만든다.
@@ -1453,7 +1468,18 @@ pub(crate) fn build_engine_tree(
             });
             t["active"] = json!(i == active_workspace);
             t["busy_count"] = json!(engine.busy_count(&ws.all_surface_ids()));
-            tree_busy::annotate_tree_busy(&mut t, &|sid| engine.is_surface_busy(sid));
+            tree_busy::annotate_tree_busy(
+                &mut t,
+                &|sid| engine.is_surface_busy(sid),
+                &|sid, node| {
+                    if let Some(empty) = engine
+                        .find_surface_by_id(sid)
+                        .and_then(|surface| surface.empty())
+                    {
+                        empty.write_reason_fields(node);
+                    }
+                },
+            );
             t
         })
         .collect()

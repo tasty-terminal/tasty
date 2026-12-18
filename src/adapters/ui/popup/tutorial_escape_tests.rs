@@ -17,6 +17,7 @@ use crate::gfx::gpu::text_selection::HeldPastes;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::RequestContext;
 use crate::state::focus_node::FocusNode;
+use tasty_utils::local_path::LocalPathExt as _;
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
 fn register(state: &mut RequestContext) {
@@ -315,7 +316,7 @@ fn an_escape_the_explorer_uses_keeps_the_tutorial() {
         .explorer_views
         .get_mut(sid)
         .expect("탐색기 view")
-        .select_only(&root.join("a.txt"));
+        .select_only(&root.join_local("a.txt"));
     let engine = session.borrow_mut();
     let read = engine.read();
     let ctx = egui::Context::default();

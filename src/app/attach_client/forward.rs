@@ -513,6 +513,13 @@ pub(crate) fn close_class(op: &StructuralOp, saved_row: bool, confirmed: bool) -
     }
 }
 
+pub(super) fn unsupported_split(
+    session: &tasty_remote::client_session::AttachClientSession,
+    op: &StructuralOp,
+) -> bool {
+    op.is_before_split() && !session.transport.split_placement
+}
+
 /// 이 연결로 닫기를 보내지 않을 이유. 명시 workspace 닫기는 연결·capability·기다리는 닫기를 본다. 마지막
 /// surface 닫기는 서버의 workspace 닫기 capability와 상관없이 보내고, 같은 mirror의 닫기 회신을 기다리는
 /// 동안 두 번째 것만 막는다. 그 밖의 요청은 막지 않는다.
@@ -587,6 +594,15 @@ impl App {
             .0;
         let wire = remote_structural_op(op, remote_anchor, &session.state.remote_to_local)
             .map_err(|reason| anyhow::anyhow!(reason))?;
+        let new_workspace = matches!(wire, StructuralOp::NewWorkspace { .. });
+        if new_workspace
+            && (!session.transport.file_workspace || session.transport.endpoint.is_none())
+        {
+            anyhow::bail!("this connection does not support a new remote file workspace");
+        }
+        if unsupported_split(session, &wire) {
+            anyhow::bail!("the remote server does not support splitting before the anchor");
+        }
         if wire.inherit_cwd() == Some(&InheritCwd::NoInherit) && !session.transport.inherit_cwd {
             tracing::info!(
                 "structural forward: the remote instance predates inherit_cwd and inherits by its own selection"
@@ -600,9 +616,12 @@ impl App {
         session.state.op_seq = op_id
             .checked_add(1)
             .ok_or_else(|| anyhow::anyhow!("remote operation sequence exhausted"))?;
-        let focus = user
-            .then(|| pending_op_focus_for(op, candidates, &session.state.remote_to_local))
-            .flatten();
+        let focus = if new_workspace {
+            Some(tasty_remote::client_session::PendingOpFocus::OpenWorkspace { activate: user })
+        } else {
+            user.then(|| pending_op_focus_for(op, candidates, &session.state.remote_to_local))
+                .flatten()
+        };
         let payload = structural_op_payload(op_id, wire, user);
         Ok(crate::app::journal::forward::Draft {
             engine,

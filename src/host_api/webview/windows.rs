@@ -68,11 +68,13 @@ pub struct PlatformWebView {
     entry_source: Option<EntryResponseSource>,
     entry_pending: Rc<RefCell<Vec<entry_adapter::PendingResponse>>>,
     _entry_profile: Option<tempfile::TempDir>,
+    http_profile: Option<super::http_profile::Profile>,
     /// The remote HTTP document this view shows through its endpoint proxy.
     http: Option<Rc<super::http_native::NativeDocument>>,
     allow_remote: Rc<Cell<bool>>,
     /// 원격 차단 중 연 top-level 탐색(remote_block).
     top_level: Rc<RefCell<TopLevelAdmission>>,
+    messages: Rc<super::message::Channel>,
     nav_state: Rc<Cell<NavState>>,
     /// 렌더 process가 끝났고 동기화 루프가 아직 꺼내 가지 않았다.
     content_process_ended: Rc<Cell<bool>>,
@@ -286,6 +288,28 @@ impl PlatformWebView {
 
             // 브라우저 자체 accelerator가 페이지의 찾기 키 등을 먼저 소비하지 않도록 끈다.
             // 구형 API나 호출 실패는 로그 후 계속하므로 그 경우 기존 accelerator가 남을 수 있다.
+            if let Ok(web11) = webview.cast::<ICoreWebView2_11>() {
+                let bridge = key_bridge.clone();
+                let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        args.SetHandled(true)?;
+                        let mut pos = POINT::default();
+                        args.Location(&mut pos)?;
+                        bridge.context_menu(surface_id, f64::from(pos.x), f64::from(pos.y));
+                    }
+                    Ok(())
+                }));
+                let mut token = 0;
+                web11
+                    .add_ContextMenuRequested(&handler, &mut token)
+                    .map_err(perm)?;
+            } else {
+                webview
+                    .Settings()
+                    .map_err(perm)?
+                    .SetAreDefaultContextMenusEnabled(false)
+                    .map_err(perm)?;
+            }
             match webview.Settings() {
                 Ok(settings) => match settings.cast::<ICoreWebView2Settings3>() {
                     Ok(settings3) => {
@@ -302,6 +326,7 @@ impl PlatformWebView {
                 Err(e) => tracing::warn!("WebView2 Settings() failed: {e}"),
             }
 
+            let messages = Rc::new(super::message::Channel::default());
             let nav_state = Rc::new(Cell::new(NavState::Idle));
             let host_documents: Rc<RefCell<HostDocuments>> = Rc::default();
             let content_process_ended = Rc::new(Cell::new(false));
@@ -469,6 +494,7 @@ impl PlatformWebView {
             let docs_start = host_documents.clone();
             let host_load: Rc<Cell<u64>> = Rc::default();
             let load_start = host_load.clone();
+            let started = messages.clone();
             let h_start = NavigationStartingEventHandler::create(Box::new(
                 move |sender, args| -> windows::core::Result<()> {
                     // 호스트가 보내지 않은 host 전용 주소 탐색(본문 안 상대 링크 등)은 chrome을 바꾸기 전에 취소한다.
@@ -485,6 +511,7 @@ impl PlatformWebView {
                         return Ok(());
                     }
                     tracing::debug!("WebView surface {surface_id}: load started");
+                    started.started();
                     nav_start.set(NavState::Loading);
                     if let Some(args) = args {
                         let mut id = 0u64;
@@ -942,12 +969,12 @@ impl PlatformWebView {
                 _environment: env,
                 entry_source,
                 entry_pending,
-                _entry_profile: entry_environment
-                    .map(|entry| entry.profile)
-                    .or(http_environment.map(|http| http.profile)),
+                _entry_profile: entry_environment.map(|entry| entry.profile),
+                http_profile: http_environment.map(|http| http.profile),
                 http,
                 allow_remote,
                 top_level,
+                messages,
                 nav_state,
                 content_process_ended,
                 closing,
@@ -1167,7 +1194,35 @@ impl Drop for PlatformWebView {
             self.controller.clone(),
             &self.webview,
             self.surface_id,
+            self.http_profile.take(),
         );
+    }
+}
+
+impl PlatformWebView {
+    pub(super) fn messages(&self) -> &Rc<super::message::Channel> {
+        &self.messages
+    }
+    pub(crate) fn message_scripts_allowed(&self) -> bool {
+        self.script_gate
+            .borrow()
+            .as_ref()
+            .is_none_or(ScriptGate::effective_js)
+    }
+    pub(super) fn evaluate_message(&self, source: &str, done: impl Fn(bool) + 'static) {
+        let completed = ExecuteScriptCompletedHandler::create(Box::new(move |result, json| {
+            done(result.is_ok() && json == "true");
+            Ok(())
+        }));
+        // SAFETY: the controller and script live through this main-thread invocation.
+        if unsafe {
+            self.webview
+                .ExecuteScript(&HSTRING::from(source), &completed)
+        }
+        .is_err()
+        {
+            tracing::warn!("WebView message script could not be submitted");
+        }
     }
 }
 

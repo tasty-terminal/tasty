@@ -69,7 +69,12 @@ impl ClientCommand for BudgetReserveWait {
             };
             outln!("{}", text.unwrap_or_default())
         };
-        match follow(connect, &self.request, Pace::default(), emit) {
+        match follow(connect, &self.request, Pace::default(), emit, |stream| {
+            IpcConnection::local(
+                stream,
+                crate::port_file::read_matching_record(ctx.port_file)?,
+            )
+        }) {
             Ok(true) => Ok(()),
             Ok(false) => std::process::exit(1),
             Err(e) => crate::rpc_error::exit_with(&e),
@@ -104,12 +109,13 @@ fn follow(
     request: &JsonRpcRequest,
     pace: Pace,
     mut emit: impl FnMut(&Value) -> Result<()>,
+    authenticate: impl Fn(TcpStream) -> Result<IpcConnection>,
 ) -> Result<bool> {
     // 공용 client 는 읽기 기한을 두지 않는다. 이 명령이 여는 연결에만 건다.
     let mut connect = || -> Result<IpcConnection> {
         let stream = connect()?;
         stream.set_read_timeout(Some(pace.read_deadline))?;
-        IpcConnection::new(stream)
+        authenticate(stream)
     };
     let key = registration_key(request);
     let (mut conn, first) = register(&mut connect, request, &key, pace)?;
@@ -128,7 +134,7 @@ fn follow(
     let poll = heartbeat_request(request, &rid);
     let mut answered_at = Instant::now();
     loop {
-        std::thread::sleep(pace.heartbeat);
+        tasty_utils::time::sleep(pace.heartbeat);
         let sent = match conn.as_mut() {
             Some(c) => c.send(&poll),
             None => connect().and_then(|mut c| {
@@ -197,7 +203,7 @@ fn register(
     let mut last = None;
     for attempt in 0..REGISTER_ATTEMPTS {
         if attempt > 0 {
-            std::thread::sleep(pace.retry);
+            tasty_utils::time::sleep(pace.retry);
         }
         let mut conn = match connect() {
             Ok(c) => c,

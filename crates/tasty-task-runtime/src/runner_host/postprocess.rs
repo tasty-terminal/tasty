@@ -121,7 +121,7 @@ impl Drop for PostprocessRuns {
         let deadline = std::time::Instant::now() + RUNNER_STOP_WAIT;
         let mut left = pending();
         while left != 0 && std::time::Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
             left = pending();
         }
         if left != 0 {

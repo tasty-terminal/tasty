@@ -230,6 +230,7 @@ fn attach_value(f: &AttachForm, validate: bool) -> Result<RemoteProfile, String>
 mod tests {
     use super::*;
     use tasty_remote_profiles::{FieldValue, RemoteFileStore, RemoteProfiles};
+    use tasty_utils::local_path::LocalPathExt as _;
     #[test]
     fn late_form_save_keeps_latest_unedited_fields_and_list_values() {
         let dir = tempfile::tempdir().unwrap();
@@ -265,7 +266,7 @@ mod tests {
         };
         store.profile(*command, None).unwrap();
         let result: RemoteProfiles = toml::from_str(
-            &std::fs::read_to_string(dir.path().join("remote-profiles.toml")).unwrap(),
+            &std::fs::read_to_string(dir.path().join_local("remote-profiles.toml")).unwrap(),
         )
         .unwrap();
         let actual = result.get("owned").unwrap();

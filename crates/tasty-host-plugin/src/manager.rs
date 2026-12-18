@@ -482,6 +482,8 @@ pub struct PluginManager {
     /// 입력 없이도 재그리기가 필요한 popup의 요청. pump가 넣고 take_invalidated_popups가 가져간다.
     pub(super) invalidated_popups: Vec<u64>,
     /// 입력 없이도 재그리기가 필요한 banner의 요청. pump가 넣고 take_invalidated_banners가 가져간다.
+    // 소비 전에 새 프로세스가 같은 id로 시작해도 이전 인스턴스만 폐기한다.
+    pub(super) stopped_owners: std::collections::BTreeMap<String, Vec<u64>>,
     pub(super) retired_banners: Vec<(u64, u64)>,
     pub(super) invalidated_banners: Vec<u64>,
     /// 플러그인 egui의 복사 결과. pump가 넣고 take_copied_texts가 꺼낸다. 덮어쓰지 않는 일회성 큐다.

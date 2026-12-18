@@ -2,6 +2,7 @@
 //! inline fallback, workflow 요약의 생성자 집합과 그 집합으로 고른 workflow 목록을 본다.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::{MemoryStore, Scope};
@@ -11,7 +12,7 @@ use super::*;
 
 fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 

@@ -91,6 +91,12 @@ fn has_drive(raw: &str) -> bool {
 }
 
 /// 원격 Tasty의 경로. 이 컴퓨터의 파일시스템에 쓰지 않는다.
+///
+/// ```compile_fail
+/// use tasty_utils::host_path::{RemotePath,PathSyntax};
+/// let path = RemotePath::new(PathSyntax::Posix, "/srv");
+/// let _ = std::fs::metadata(path);
+/// ```
 /// `AsRef<Path>`·`Into<PathBuf>`·`Deref`를 구현하지 않아 로컬 경로 연산으로 새지 않는다.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RemotePath {
@@ -121,16 +127,22 @@ impl RemotePath {
         &self.raw
     }
 
+    /// Windows drive-relative paths depend on the remote drive's current directory.
+    pub fn is_drive_relative(&self) -> bool {
+        self.syntax == PathSyntax::Windows && has_drive(&self.raw) && !self.is_absolute()
+    }
+
     /// 폴더 아래의 이름을 원격 문법의 구분자로 잇는다. `name`은 상대 이름이다.
     /// 빈 경로에 이으면 이름만 남는다.
     pub fn join(&self, name: &str) -> Self {
         let raw = if self.raw.is_empty() {
             name.to_string()
-        } else if self
-            .raw
-            .chars()
-            .next_back()
-            .is_some_and(|c| self.syntax.is_separator(c))
+        } else if (self.raw.len() == 2 && self.is_drive_relative())
+            || self
+                .raw
+                .chars()
+                .next_back()
+                .is_some_and(|c| self.syntax.is_separator(c))
         {
             format!("{}{name}", self.raw)
         } else {
@@ -227,7 +239,13 @@ fn split_root(path: &str, syntax: PathSyntax) -> (String, &str) {
     }
     let is_sep = |c: char| syntax.is_separator(c);
     if has_drive(path) {
-        return (format!("{}:\\", &path[..1]), &path[2..]);
+        let (prefix, rest) = path.split_at(2);
+        let root = if rest.starts_with(is_sep) {
+            format!("{prefix}\\")
+        } else {
+            prefix.to_owned()
+        };
+        return (root, rest);
     }
     if let Some(rest) = path
         .strip_prefix("\\\\")
@@ -257,7 +275,9 @@ fn components(path: &str, syntax: PathSyntax) -> (String, Vec<&str>) {
             ".." => {
                 if parts.last().is_some_and(|p| *p != "..") {
                     parts.pop();
-                } else if root.is_empty() {
+                } else if root.is_empty()
+                    || (syntax == PathSyntax::Windows && root.len() == 2 && has_drive(&root))
+                {
                     parts.push("..");
                 }
             }

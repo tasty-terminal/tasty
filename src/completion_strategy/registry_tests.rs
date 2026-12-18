@@ -547,7 +547,7 @@ fn user_override_patches_priority_only() {
     let decls = parse_strategy_section(&poll_toml("patchme", 100, "acme.wait", "")).expect("parse");
     reg.install_plugin_strategies("acme", &decls);
 
-    let p = dir.path().join("completion-strategies.toml");
+    let p = dir.path().join_local("completion-strategies.toml");
     std::fs::write(
         &p,
         r#"

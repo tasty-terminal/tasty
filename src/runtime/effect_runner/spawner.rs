@@ -237,7 +237,7 @@ impl Worker {
             self.forget_reaped();
         }
         while !self.abandoned.is_empty() {
-            std::thread::sleep(REAP_POLL);
+            tasty_utils::time::sleep(REAP_POLL);
             self.forget_reaped();
         }
     }

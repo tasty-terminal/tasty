@@ -38,14 +38,14 @@ fn parent_home_matrix() {
         _ => {}
     }
     let root = tempfile::tempdir().unwrap();
-    let root = root.path().canonicalize().unwrap();
-    let home = root.join("host-home");
-    let plugin = root.join("installed-plugin");
-    let other = root.join("other-cwd");
+    let root = tasty_utils::path_resolve::canonical_native(root.path()).unwrap();
+    let home = root.join_local("host-home");
+    let plugin = root.join_local("installed-plugin");
+    let other = root.join_local("other-cwd");
     std::fs::create_dir_all(&other).unwrap();
     for code in tasty_i18n::BUILTIN_CODES.iter().copied().chain(["zz"]) {
         write(
-            &plugin.join(format!("lang/{code}.toml")),
+            &plugin.join_local(format!("lang/{code}.toml")),
             &format!(
                 "[viewer]\nlabel='installed {code}'\n{}",
                 if code == "en" {
@@ -56,7 +56,10 @@ fn parent_home_matrix() {
             ),
         );
     }
-    write(&home.join("lang/zz/pack.toml"), "[font]\nbuiltin=true\n");
+    write(
+        &home.join_local("lang/zz/pack.toml"),
+        "[font]\nbuiltin=true\n",
+    );
     let mut cases = 0;
     for absolute in [false, true] {
         for cwd in [&plugin, &other] {
@@ -88,10 +91,14 @@ fn check_sdk() {
     assert_eq!(sdk.t("viewer.english"), "English fallback");
     let home = std::path::PathBuf::from(std::env::var_os("TASTY_PARENT_HOME").unwrap());
     assert!(home.is_absolute());
-    assert_eq!(env.data_dir.unwrap(), home.join("plugin-data").join(ID));
+    assert_eq!(
+        env.data_dir.unwrap(),
+        home.join_local("plugin-data").join_local(ID)
+    );
     assert_eq!(
         env.config_path.unwrap(),
-        home.join("plugin-config").join(format!("{ID}.toml"))
+        home.join_local("plugin-config")
+            .join_local(format!("{ID}.toml"))
     );
 }
 
@@ -101,7 +108,7 @@ fn check_host() {
     let code = std::env::var("PARENT_HOME_CODE").unwrap();
     let report = tasty_i18n::init(&code);
     let plugin = std::path::PathBuf::from(std::env::var_os("PARENT_HOME_PLUGIN").unwrap());
-    tasty_i18n::register_namespace(ID, &plugin.join("lang"));
+    tasty_i18n::register_namespace(ID, &plugin.join_local("lang"));
     assert_eq!(tasty_i18n::t("viewer.label"), expected);
     assert_eq!(tasty_i18n::t("viewer.english"), "English fallback");
     assert_eq!(
@@ -120,7 +127,7 @@ fn check_host() {
         .env("TASTY_PLUGIN_TOKEN", "test")
         .env("TASTY_HOST_IPC_PORT", "1")
         .env("TASTY_LOCALE", report.effective);
-    inject_plugin_data_env(&mut cmd, &package, &package.dir.join("test.log")).unwrap();
+    inject_plugin_data_env(&mut cmd, &package, &package.dir.join_local("test.log")).unwrap();
     run(&mut cmd);
 }
 
@@ -132,13 +139,13 @@ fn check_case(
     shadow: bool,
     override_present: bool,
 ) {
-    let home = root.join("host-home");
-    let plugin = root.join("installed-plugin");
+    let home = root.join_local("host-home");
+    let plugin = root.join_local("installed-plugin");
     let effective = if code == "missing" { "en" } else { code };
     let relative =
         tasty_i18n::plugin_catalog::override_path(Path::new("lang"), ID, effective).unwrap();
-    let user = home.join(&relative);
-    let wrong = cwd.join("host-home").join(&relative);
+    let user = home.join_local(&relative);
+    let wrong = cwd.join_local("host-home").join_local(&relative);
     for (path, present, value) in [
         (&user, override_present, "user choice"),
         (&wrong, shadow, "WRONG_CWD_OVERRIDE"),

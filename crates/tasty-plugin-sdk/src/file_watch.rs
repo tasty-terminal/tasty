@@ -111,7 +111,7 @@ impl StatGatedDigest {
     /// stat 조회 결과가 없으면 기한도 만들지 않는다.
     fn arm_settle(stat: Option<(u64, std::time::SystemTime)>) -> Option<Instant> {
         let (_, mtime) = stat?;
-        match std::time::SystemTime::now().duration_since(mtime) {
+        match tasty_utils::time::duration_since(tasty_utils::time::now_system(), mtime) {
             Ok(age) if age >= COARSEST_OBSERVED_MTIME_TICK => None,
             _ => Some(Instant::now() + COARSEST_OBSERVED_MTIME_TICK),
         }
@@ -240,6 +240,7 @@ fn poll_changed<P: EntryProbe>(watched: &mut HashMap<u32, WatchEntry<P>>) -> Vec
 #[allow(clippy::let_underscore_must_use)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 감시 대상 후보 하나. `ContentDigest` 로 고정한다 — 판정자 교체는 그 판정자를
     /// 가진 쪽에서 시험한다.
@@ -251,7 +252,7 @@ mod tests {
             .prefix(&format!("tasty-watch-{what}-"))
             .tempdir()
             .unwrap();
-        let path = dir.path().join("probe.md");
+        let path = dir.path().join_local("probe.md");
         (dir, path)
     }
 
@@ -352,7 +353,7 @@ mod tests {
 
     #[test]
     fn arm_settle_opens_for_a_fresh_write_and_stays_shut_for_an_old_one() {
-        let fresh = Some((1, std::time::SystemTime::now()));
+        let fresh = Some((1, tasty_utils::time::now_system()));
         assert!(
             StatGatedDigest::arm_settle(fresh).is_some(),
             "최근 수정된 파일은 추가 내용 검사를 예약해야 한다"

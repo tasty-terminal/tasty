@@ -1,6 +1,7 @@
 //! Shared topic content and the gallery tutorial specimens.
 
 use super::{BASICS_STEPS, COMPOSITE_WHEN};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn screen_structure_points_at_sidebar_widgets() {
@@ -13,7 +14,7 @@ fn screen_structure_points_at_sidebar_widgets() {
 
 #[test]
 fn basics_step_keys_exist_in_app_lang() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lang/en.toml");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("../../lang/en.toml");
     let value: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let mut flat = std::collections::HashMap::new();
     tasty_i18n::flatten_catalog_toml("", &value, &mut flat);
@@ -274,8 +275,8 @@ fn edge_fades_cover_the_stage(
 /// `lang/<code>.toml` 을 점 키로 펼친 표. 갤러리 번역표는 프로세스에 한 번만 정해지므로 언어마다 따로 읽는다.
 fn lang_table(code: &str) -> std::collections::HashMap<String, String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../lang")
-        .join(format!("{code}.toml"));
+        .join_local("../../lang")
+        .join_local(format!("{code}.toml"));
     let value: toml::Value = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     let mut flat = std::collections::HashMap::new();
     tasty_i18n::flatten_catalog_toml("", &value, &mut flat);

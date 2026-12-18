@@ -77,6 +77,11 @@ pub(super) struct PipeServerStream {
     event: OwnedHandle,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static PENDING_IO: std::cell::Cell<Option<std::sync::mpsc::Sender<()>>> = const { std::cell::Cell::new(None) };
+}
+
 impl PipeServerStream {
     fn new(handle: OwnedHandle) -> io::Result<Self> {
         let event = make_event()?;
@@ -107,6 +112,13 @@ impl PipeServerStream {
             }
             if err != ERROR_IO_PENDING {
                 return Err(io::Error::from_raw_os_error(err as i32));
+            }
+            // OVERLAPPED가 살아 있는 동안 관찰자가 사라져도 반드시 완료 대기로 간다.
+            #[cfg(test)]
+            if let Some(observer) = PENDING_IO.take()
+                && observer.send(()).is_err()
+            {
+                tracing::debug!("pending IO observer dropped");
             }
             // 완료 대기(bWait=TRUE).
             // SAFETY: 유효 핸들·OVERLAPPED. transferred out param.

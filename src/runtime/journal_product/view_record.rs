@@ -4,6 +4,7 @@ use crate::core::layout_persistence::import::ImportedView;
 use crate::runtime::layout_stream::LayoutStream;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct StoredView {
@@ -18,9 +19,9 @@ fn path(home: &Path, binding: &EngineBinding) -> Result<Option<PathBuf>, String>
         return Ok(None);
     };
     Ok(Some(
-        home.join("structure/views")
-            .join(layout.view_folder())
-            .join(format!("incarnation-{}.json", binding.incarnation)),
+        home.join_local("structure/views")
+            .join_local(layout.view_folder())
+            .join_local(format!("incarnation-{}.json", binding.incarnation)),
     ))
 }
 
@@ -110,7 +111,10 @@ impl Unreadable {
         };
         if files.is_empty() {
             // 복사할 본문 행이 없다. 남은 기록은 저장소에 그대로 있다.
-            return Ok(home.join("structure/journal.db").display().to_string());
+            return Ok(home
+                .join_local("structure/journal.db")
+                .display()
+                .to_string());
         }
         let directory = damaged_directory(home);
         std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
@@ -135,7 +139,7 @@ impl Unreadable {
                 files.iter().all(|(extension, bytes)| {
                     let file = format!("{stem}{extension}");
                     !present.contains(std::ffi::OsStr::new(&file))
-                        || existing_copy(&directory.join(file), bytes).is_some()
+                        || existing_copy(&directory.join_local(file), bytes).is_some()
                 })
             })
             .ok_or("no free name for the preserved View copy")?;
@@ -144,7 +148,7 @@ impl Unreadable {
             .map(|(extension, bytes)| (format!("{stem}{extension}"), bytes))
             .collect();
         for (file, bytes) in &files {
-            let path = directory.join(file);
+            let path = directory.join_local(file);
             if existing_copy(&path, bytes) == Some(true) {
                 continue;
             }
@@ -159,7 +163,7 @@ impl Unreadable {
                 .persist_noclobber(&path)
                 .map_err(|error| error.to_string())?;
         }
-        Ok(directory.join(&files[0].0).display().to_string())
+        Ok(directory.join_local(&files[0].0).display().to_string())
     }
 }
 
@@ -175,7 +179,7 @@ fn existing_copy(path: &Path, bytes: &[u8]) -> Option<bool> {
 
 /// 읽지 못한 View 원본의 보존 위치.
 pub(crate) fn damaged_directory(home: &Path) -> PathBuf {
-    home.join("structure/damaged")
+    home.join_local("structure/damaged")
 }
 
 /// 보존할 본문들을 함께 구분하는 짧은 이름. 각 본문의 길이를 앞에 붙여 경계를 나눈다.
@@ -513,11 +517,11 @@ mod preserve_tests {
         let home = tempfile::tempdir().unwrap();
         let directory = damaged_directory(home.path());
         std::fs::create_dir_all(&directory).unwrap();
-        std::fs::write(directory.join("kept"), b"kept").unwrap();
+        std::fs::write(directory.join_local("kept"), b"kept").unwrap();
         let _restore = tasty_test_support::DirModeRestore::of([&directory]);
         for mode in [0o000, 0o600] {
             std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(mode)).unwrap();
-            if std::fs::read(directory.join("kept")).is_ok() {
+            if std::fs::read(directory.join_local("kept")).is_ok() {
                 // Running as root ignores file modes; the case cannot be produced here.
                 break;
             }
@@ -525,7 +529,10 @@ mod preserve_tests {
             assert!(result.is_err(), "mode {mode:o}: {result:?}");
         }
         std::fs::set_permissions(&directory, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(std::fs::read(directory.join("kept")).unwrap(), b"kept");
+        assert_eq!(
+            std::fs::read(directory.join_local("kept")).unwrap(),
+            b"kept"
+        );
         let path = preserve_within(home.path()).unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"view");
     }
@@ -540,9 +547,9 @@ mod display_view_tests {
     #[test]
     fn unreadable_display_view_is_preserved_and_reported_for_that_display() {
         let home = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(home.path().join("structure")).unwrap();
+        std::fs::create_dir_all(home.path().join_local("structure")).unwrap();
         let store = tasty_event_store::EventStore::open(
-            &home.path().join("structure/journal.db"),
+            &home.path().join_local("structure/journal.db"),
             "journal",
         )
         .unwrap();
@@ -557,9 +564,9 @@ mod display_view_tests {
         };
         let sidecar = home
             .path()
-            .join("structure/views")
-            .join(layout.view_folder())
-            .join("incarnation-1.json");
+            .join_local("structure/views")
+            .join_local(layout.view_folder())
+            .join_local("incarnation-1.json");
         std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
         std::fs::write(&sidecar, b"{unreadable display View}").unwrap();
 

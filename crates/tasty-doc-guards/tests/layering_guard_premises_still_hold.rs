@@ -11,6 +11,7 @@
 
 use std::fs;
 use tasty_doc_guards::cargo_manifest::{declared_deps, sections_declaring};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::repo_root;
 use tasty_doc_guards::shipping_scope::test_only_files;
 use tasty_doc_guards::source_text::rust_sources;
@@ -22,7 +23,7 @@ const MIN_ROOT_DEPS: usize = 60;
 const CLI_CRATE: &str = concat!("tasty", "-cli");
 
 fn root_manifest() -> String {
-    let path = repo_root().join("Cargo.toml");
+    let path = repo_root().join_local("Cargo.toml");
     fs::read_to_string(&path)
         .unwrap_or_else(|why| panic!("루트 매니페스트를 읽지 못했다({}): {why}", path.display()))
 }

@@ -88,7 +88,7 @@ fn concurrent_creation_completions_do_not_double_submit_read_command() {
     for _ in 0..8 {
         let polled = journal.poll_bootstrap(&mut [&mut first, &mut second], None);
         assert!(polled.is_ok(), "journal halted: {polled:?}");
-        std::thread::sleep(Duration::from_millis(5));
+        tasty_utils::time::sleep(Duration::from_millis(5));
     }
     assert!(!journal.is_halted());
     for (receiver, received) in receivers.iter().zip(responses.iter_mut()) {

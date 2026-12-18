@@ -34,7 +34,16 @@ ownership and certificate map. Only the front differs:
 
 Each HTTP document view has its own user-data folder under
 `webview/http` in the Tasty home and an InPrivate controller. Cookies therefore
-live only as long as that view. The environment uses these browser arguments:
+live only as long as that view.
+
+The controller holds an exclusive lease in its profile directory until retirement.
+WebView2 can still hold files after the controller closes. Tasty attempts removal
+on release and retries at GUI shutdown with up to 1.57 seconds of backoff.
+After a forced exit, the next GUI startup sweeps abandoned profiles in the same
+home. A locked profile or a legacy directory without the ownership marker is
+left intact. The cleanup only removes the managed data subtree.
+
+The environment uses these browser arguments:
 
 - `--proxy-server=http://127.0.0.1:<port>` sends every scheme to the endpoint.
 - `--proxy-bypass-list=<-loopback>` removes Chromium's implicit loopback bypass, so

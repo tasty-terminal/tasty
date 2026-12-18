@@ -3,7 +3,7 @@ name: Test
 # semver-guards는 develop·release·main push와 수동 실행에서 API 호환성·변경 기록·CLI 명칭을 검사한다.
 # IPC와 문서 가드 패키지의 시험 타깃을 직접 실행한다.
 # test-linux-x64는 기본 feature의 전체 테스트를 수동으로만 실행한다.
-# GUI 테스트에 필요한 러너 환경을 확인한 뒤 자동 실행 여부를 결정한다.
+# 수동 실행에서는 격리한 Xvfb에서 GUI 시험도 순서대로 실행한다.
 # PR 실행은 self-hosted 러너의 다른 작업과 경합하므로 현재 등록하지 않는다.
 # 실행 조건과 범위: docs/dev-guide/ci-gates.md
 on:
@@ -101,3 +101,6 @@ jobs:
           export TASTY_PAGE_DIR
           env -u WAYLAND_DISPLAY xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" \
             sh -c 'TASTY_E2E_DISPLAY="$DISPLAY" cargo test --workspace --locked --no-fail-fast'
+
+      - name: Run isolated GUI tests
+        run: bash scripts/ci-gui-tests.sh

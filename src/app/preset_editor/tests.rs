@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::preset_commands::tests::value;
+use tasty_utils::local_path::LocalPathExt as _;
 fn workspace(subtitle: &str) -> tasty_presets::WorkspacePreset {
     let tasty_presets::OwnedPreset::Workspace(value) = value(subtitle) else {
         unreachable!()
@@ -83,6 +84,6 @@ fn batch_failure_keeps_committed_prefix_and_does_not_execute_later_edits() {
     assert_eq!(output.completed_edits, 1);
     assert_eq!(output.changes.len(), 1);
     assert_eq!(store.list(PresetKind::Workspace), ["first"]);
-    assert!(root.path().join("workspace/first.toml").is_file());
-    assert!(!root.path().join("workspace/last.toml").exists());
+    assert!(root.path().join_local("workspace/first.toml").is_file());
+    assert!(!root.path().join_local("workspace/last.toml").exists());
 }

@@ -15,6 +15,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::OnceLock,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 fn uid() -> u32 {
     // SAFETY: geteuid has no arguments or memory preconditions.
     unsafe { libc::geteuid() }
@@ -145,7 +146,7 @@ fn existing(path: &Path, name: &OsStr) -> Result<PathBuf, ProfileError> {
     if (m.dev(), m.ino()) != (again.dev(), again.ino()) {
         return Err(ProfileError::Ownership);
     }
-    Ok(path.join(name))
+    Ok(path.join_local(name))
 }
 
 fn create(data_home: &Path, name: &OsStr, exact_private: bool) -> Result<PathBuf, ProfileError> {
@@ -190,5 +191,5 @@ fn create(data_home: &Path, name: &OsStr, exact_private: bool) -> Result<PathBuf
     {
         return Err(ProfileError::Ownership);
     }
-    Ok(data_home.join(name))
+    Ok(data_home.join_local(name))
 }

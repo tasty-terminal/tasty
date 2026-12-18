@@ -544,7 +544,7 @@ fn flood_mode(rate_ms: u64, cols: u16, rows: u16, frames: u64, inline: bool) {
             break;
         }
         if rate_ms != 0 {
-            std::thread::sleep(Duration::from_millis(rate_ms));
+            crate::clock_api::sleep(Duration::from_millis(rate_ms));
         }
     }
 
@@ -760,3 +760,8 @@ fn scenario_scroll_region(exit: bool) {
     )]
     let _ = finish(&mut out, "SCROLL_TEST_DONE", exit); // 마지막 문 — peer 가 이미 사라졌으면 결과 무의미(best-effort)
 }
+
+// 표준 라이브러리만 필요한 시간 경계는 의존성을 추가하지 않고 공유한다.
+#[doc(hidden)]
+#[path = "../../tasty-utils/src/time_api.rs"]
+pub mod clock_api;

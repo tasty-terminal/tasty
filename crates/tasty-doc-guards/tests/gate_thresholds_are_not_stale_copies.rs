@@ -11,6 +11,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 정본 — (파일, 값이 뒤에 붙는 접두).
 const COGNITIVE_SOURCE: (&str, &str) = ("clippy.toml", "cognitive-complexity-threshold = ");
@@ -230,7 +231,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("읽을 수 없다: {} — {e}", path.display()))
 }
@@ -355,7 +356,7 @@ fn mentioning_files(value: &str, vocab: &[&str]) -> BTreeSet<String> {
         panic!("{note}");
     }
     for rel in files {
-        let path = root.join(rel.split('/').collect::<PathBuf>());
+        let path = root.join_local(rel.split('/').collect::<PathBuf>());
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };

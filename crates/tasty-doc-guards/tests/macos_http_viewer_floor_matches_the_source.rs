@@ -11,6 +11,7 @@
 //! `macOS 27 이상`·`27 or later` 같은 지원 표기와 `macOS 14–26` 같은 다른 시작점의 범위는 검사하지 않는다.
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 하한 상수가 있는 소스. 이 파일이 실물 기준이다.
 const SOURCE: &str = "src/host_api/webview/macos/http.rs";
@@ -87,13 +88,13 @@ fn ranges(contents: &str) -> Vec<(usize, u32)> {
 #[test]
 fn macos_http_viewer_floor_matches_the_source() {
     let root = &tasty_doc_guards::repo_root();
-    let source = std::fs::read_to_string(root.join(SOURCE))
+    let source = std::fs::read_to_string(root.join_local(SOURCE))
         .unwrap_or_else(|e| panic!("{SOURCE}를 읽지 못했다: {e}"));
     let floor = first_measured(&source).unwrap_or_else(|why| panic!("{why}"));
     let expected = floor - 1;
 
     let files = walk_with_floor(
-        &root.join("docs"),
+        &root.join_local("docs"),
         root,
         &DOCS_FLOOR,
         Descend::Everything,

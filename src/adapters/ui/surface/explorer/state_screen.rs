@@ -77,7 +77,11 @@ pub(super) fn show_for(
             sub: None,
             reason: Some(msg),
             actions: Some(ReadErrorActions {
-                go_up: root.parent().is_some(),
+                go_up: if view.is_remote() {
+                    view.remote_path(root).parent().is_some()
+                } else {
+                    root.parent().is_some()
+                },
             }),
         },
         LoadState::Loading => StateScreen {

@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_event_store::{
     ActivationClaim, CommandKey, CommandLookup, CommandStatus, CommitOutcome, CommitRequest,
@@ -36,11 +37,11 @@ fn role() -> String {
 }
 
 fn db_path(dir: &Path) -> PathBuf {
-    dir.join("journal.db")
+    dir.join_local("journal.db")
 }
 
 fn marker(dir: &Path, role: &str) -> PathBuf {
-    dir.join(format!("reached-{role}"))
+    dir.join_local(format!("reached-{role}"))
 }
 
 /// 도달 표시를 남기고 소멸자 없이 프로세스를 끝낸다.
@@ -51,7 +52,7 @@ fn reach_and_abort(dir: &Path, note: &str) -> ! {
 
 /// 자식의 stdout·stderr 를 모으는 파일. 부모 시험의 출력에 자식의 줄이 섞이지 않게 한다.
 fn child_log(dir: &Path, role: &str) -> PathBuf {
-    dir.join(format!("child{role}.out"))
+    dir.join_local(format!("child{role}.out"))
 }
 
 fn spawn_child(test: &str, dir: &Path, role: &str) -> Child {
@@ -81,7 +82,7 @@ fn wait_child(mut child: Child) -> ExitStatus {
             child.kill().expect("kill stuck child");
             panic!("child did not finish within {CHILD_TIMEOUT:?}");
         }
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
 }
 
@@ -411,12 +412,12 @@ const GO_FILE: &str = "go";
 fn wait_for_go(dir: &Path) {
     let deadline = Instant::now() + CHILD_TIMEOUT;
     // 거짓을 읽은 뒤 기한이 지났으면 한 번 더 읽고 판정한다.
-    while !dir.join(GO_FILE).exists() {
+    while !dir.join_local(GO_FILE).exists() {
         if Instant::now() >= deadline {
-            assert!(dir.join(GO_FILE).exists(), "parent never said go");
+            assert!(dir.join_local(GO_FILE).exists(), "parent never said go");
             break;
         }
-        std::thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
     }
 }
 
@@ -447,7 +448,7 @@ fn two_processes_opening_an_empty_file_at_once_leave_a_valid_journal() {
         .into_iter()
         .map(|role| (role, spawn_child(TEST, dir.path(), role)))
         .collect();
-    std::fs::write(dir.path().join(GO_FILE), b"").expect("go");
+    std::fs::write(dir.path().join_local(GO_FILE), b"").expect("go");
     let notes: Vec<_> = children
         .into_iter()
         .map(|(role, child)| {

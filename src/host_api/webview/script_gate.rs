@@ -562,6 +562,7 @@ fn open_without_blocking(path: &std::path::Path) -> std::io::Result<std::fs::Fil
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[cfg(unix)]
     #[test]
@@ -604,11 +605,11 @@ mod tests {
             .tempdir()
             .expect("dir");
         let dir = owned.path();
-        let path = dir.join("doc.html");
+        let path = dir.join_local("doc.html");
         std::fs::write(&path, "<button onclick=x()>b</button>").expect("write");
         let s = scan_file(&path).expect("scan");
         assert_eq!(s.detection, tasty_html_script::ScriptDetection::Scripts);
-        assert!(scan_file(&dir.join("missing.html")).is_err());
+        assert!(scan_file(&dir.join_local("missing.html")).is_err());
     }
 
     #[cfg(unix)]
@@ -618,7 +619,7 @@ mod tests {
             .prefix("tasty-html-fifo-")
             .tempdir()
             .expect("dir");
-        let fifo = owned.path().join("pipe.html");
+        let fifo = owned.path().join_local("pipe.html");
         let status = std::process::Command::new("mkfifo")
             .arg(&fifo)
             .status()
@@ -648,7 +649,7 @@ mod tests {
             .tempdir()
             .expect("dir");
         let dir = owned.path().to_path_buf();
-        let path = dir.join("doc.html");
+        let path = dir.join_local("doc.html");
         std::fs::write(&path, body).expect("write");
         let url = format!("file://{}", path.to_string_lossy().replace('\\', "/"));
         let url = if url.starts_with("file:///") {
@@ -691,7 +692,7 @@ mod tests {
         assert!(gate.is_fragment_move(&format!("{url}#sec")));
         assert!(!gate.is_fragment_move(&url));
         // 허용 뒤 파일이 바뀌면 재로드에서 켜지 않는다(로드 때 지문과 다르다).
-        std::fs::write(dir.join("doc.html"), "<script>b()</script>").expect("rewrite");
+        std::fs::write(dir.join_local("doc.html"), "<script>b()</script>").expect("rewrite");
         gate.load_started();
         assert_eq!(decide(&gate, &url), Some(false));
     }
@@ -733,7 +734,7 @@ mod tests {
         assert!(gate.document_remote());
         // 파일이 바뀌면 다음 로드에서 풀린다.
         std::fs::write(
-            dir.join("doc.html"),
+            dir.join_local("doc.html"),
             r#"<img src="https://e.example/b.png">"#,
         )
         .expect("rewrite");
@@ -943,7 +944,7 @@ mod tests {
         let mut body = vec![b' '; SCAN_LIMIT_BYTES + 1024];
         body.extend_from_slice(b"<script>tail()</script>");
         let (gate, rx, dir, url, _owned) = gate_with_doc("large", "");
-        std::fs::write(dir.join("doc.html"), &body).expect("write large");
+        std::fs::write(dir.join_local("doc.html"), &body).expect("write large");
         gate.load_started();
         assert!(matches!(gate.main_response(&url), Response::Decided(false)));
         gate.committed(Some(&url));
@@ -951,7 +952,7 @@ mod tests {
         let first = gate.lock().current().and_then(|d| d.scan).expect("scan");
         assert_eq!(first.detection, tasty_html_script::ScriptDetection::None);
         body.extend_from_slice(b"<script>more()</script>");
-        std::fs::write(dir.join("doc.html"), &body).expect("append");
+        std::fs::write(dir.join_local("doc.html"), &body).expect("append");
         gate.load_started();
         assert!(matches!(gate.main_response(&url), Response::Decided(false)));
         gate.committed(Some(&url));

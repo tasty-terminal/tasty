@@ -2,6 +2,7 @@ use crate::file::{format::FileFormatRegistry, handler::FileHandlerRegistry};
 use crate::hook_handler::registry::HookHandlerRegistry;
 use crate::runtime::registries::file_rules::FileRules;
 use std::sync::{Arc, Mutex};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Clone)]
 struct Buffer(Arc<Mutex<Vec<u8>>>);
@@ -37,9 +38,9 @@ fn warnings(run: impl FnOnce()) -> String {
     String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap()
 }
 fn load(home: &std::path::Path) {
-    HookHandlerRegistry::new().install_user_config(&home.join("hook-handlers.toml"));
+    HookHandlerRegistry::new().install_user_config(&home.join_local("hook-handlers.toml"));
     FileRules::load(
-        &home.join("file-handlers.toml"),
+        &home.join_local("file-handlers.toml"),
         &FileFormatRegistry::new(),
         &FileHandlerRegistry::new(),
     );
@@ -67,8 +68,8 @@ fn initial_registry_parse_diagnostics_identify_files_without_parser_excerpts() {
     let home = tempfile::tempdir().unwrap();
     let hook = "[[handler]]\nid='user/test'\npriority='HOOK_PRIVATE_SENTINEL_082'\n";
     let file = "[[handler]]\nid='host/test'\ndisabled='FILE_PRIVATE_SENTINEL_082'\n";
-    std::fs::write(home.path().join("hook-handlers.toml"), hook).unwrap();
-    std::fs::write(home.path().join("file-handlers.toml"), file).unwrap();
+    std::fs::write(home.path().join_local("hook-handlers.toml"), hook).unwrap();
+    std::fs::write(home.path().join_local("file-handlers.toml"), file).unwrap();
     let logs = warnings(|| load(home.path()));
     assert_both(&logs, "file parse failed");
     assert!(!logs.contains("PRIVATE_SENTINEL"), "{logs}");
@@ -79,11 +80,11 @@ fn initial_registry_parse_diagnostics_identify_files_without_parser_excerpts() {
         "filename only"
     );
     assert_eq!(
-        std::fs::read_to_string(home.path().join("hook-handlers.toml")).unwrap(),
+        std::fs::read_to_string(home.path().join_local("hook-handlers.toml")).unwrap(),
         hook
     );
     assert_eq!(
-        std::fs::read_to_string(home.path().join("file-handlers.toml")).unwrap(),
+        std::fs::read_to_string(home.path().join_local("file-handlers.toml")).unwrap(),
         file
     );
 }
@@ -97,16 +98,16 @@ fn initial_registry_read_errors_name_files_and_preserve_unreadable_originals() {
     }
     let home = tempfile::tempdir().unwrap();
     for file in ["hook-handlers.toml", "file-handlers.toml"] {
-        let path = home.path().join(file);
+        let path = home.path().join_local(file);
         std::fs::create_dir(&path).unwrap();
-        std::fs::write(path.join("original"), "READ_PRIVATE_SENTINEL_082").unwrap();
+        std::fs::write(path.join_local("original"), "READ_PRIVATE_SENTINEL_082").unwrap();
     }
     let logs = warnings(|| load(home.path()));
     assert_both(&logs, "file could not be read");
     assert!(!logs.contains("PRIVATE_SENTINEL"));
     for file in ["hook-handlers.toml", "file-handlers.toml"] {
         assert_eq!(
-            std::fs::read_to_string(home.path().join(file).join("original")).unwrap(),
+            std::fs::read_to_string(home.path().join_local(file).join_local("original")).unwrap(),
             "READ_PRIVATE_SENTINEL_082"
         );
     }
@@ -121,6 +122,6 @@ fn missing_registry_files_use_defaults_without_false_load_warnings() {
     }
     let home = tempfile::tempdir().unwrap();
     assert!(warnings(|| load(home.path())).is_empty());
-    assert!(!home.path().join("hook-handlers.toml").exists());
-    assert!(!home.path().join("file-handlers.toml").exists());
+    assert!(!home.path().join_local("hook-handlers.toml").exists());
+    assert!(!home.path().join_local("file-handlers.toml").exists());
 }

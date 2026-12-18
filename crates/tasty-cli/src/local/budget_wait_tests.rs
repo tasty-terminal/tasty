@@ -42,7 +42,7 @@ fn host(scripts: Vec<Script>) -> (u16, Arc<Mutex<Vec<Value>>>, std::thread::Join
                     Close => break,
                     Silent => {
                         std::thread::spawn(move || {
-                            std::thread::sleep(SILENT_HOLD);
+                            tasty_utils::time::sleep(SILENT_HOLD);
                             drop(w);
                         });
                         break;
@@ -105,7 +105,7 @@ fn a_lost_registration_answer_is_sent_again_with_the_same_key() {
         ],
     ]);
     let mut out = Vec::new();
-    let ok = follow(connector(port), &reserve_request(false), quick(), |v| {
+    let ok = follow_fake(connector(port), &reserve_request(false), quick(), |v| {
         out.push(v.clone());
         Ok(())
     })
@@ -140,7 +140,7 @@ fn a_wait_that_becomes_no_candidate_returns_its_reservation_and_fails() {
         ("agent.budget_release", Answer(json!({"released": true}))),
     ]]);
     let mut out = Vec::new();
-    let ok = follow(connector(port), &reserve_request(true), quick(), |v| {
+    let ok = follow_fake(connector(port), &reserve_request(true), quick(), |v| {
         out.push(v.clone());
         Ok(())
     })
@@ -169,7 +169,7 @@ fn a_lost_heartbeat_answer_reconnects_and_keeps_the_id() {
         )],
     ]);
     let mut out = Vec::new();
-    let ok = follow(connector(port), &reserve_request(true), quick(), |v| {
+    let ok = follow_fake(connector(port), &reserve_request(true), quick(), |v| {
         out.push(v.clone());
         Ok(())
     })
@@ -204,7 +204,7 @@ fn a_registration_answer_that_never_comes_is_sent_again_with_the_same_key() {
     ]);
     let started = Instant::now();
     let mut out = Vec::new();
-    let ok = follow(connector(port), &reserve_request(false), quick(), |v| {
+    let ok = follow_fake(connector(port), &reserve_request(false), quick(), |v| {
         out.push(v.clone());
         Ok(())
     })
@@ -244,7 +244,7 @@ fn a_heartbeat_answer_that_never_comes_is_asked_again_with_the_same_id() {
     ]);
     let started = Instant::now();
     let mut out = Vec::new();
-    let ok = follow(connector(port), &reserve_request(true), quick(), |v| {
+    let ok = follow_fake(connector(port), &reserve_request(true), quick(), |v| {
         out.push(v.clone());
         Ok(())
     })
@@ -283,4 +283,13 @@ fn the_heartbeat_keeps_the_caller_identity() {
     assert_eq!(poll.params, json!({ "id": "b1", "heartbeat": true }));
     assert_eq!(poll.session_token.as_deref(), Some("t"));
     assert_eq!(poll.caller_agent_id.as_deref(), Some("a"));
+}
+
+fn follow_fake(
+    connect: impl FnMut() -> Result<TcpStream>,
+    request: &JsonRpcRequest,
+    pace: Pace,
+    emit: impl FnMut(&Value) -> Result<()>,
+) -> Result<bool> {
+    follow(connect, request, pace, emit, IpcConnection::new)
 }

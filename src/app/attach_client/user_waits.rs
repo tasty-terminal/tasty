@@ -151,6 +151,28 @@ impl App {
         mut continuation: Option<crate::app::journal::commands::IntentViewContinuation>,
         candidates: Vec<u32>,
     ) {
+        if self.remote.sessions.iter().any(|session| {
+            super::forward::unsupported_split(session, &op)
+                && session
+                    .state
+                    .remote_to_local
+                    .values()
+                    .any(|id| *id == op.anchor_surface_id())
+        }) {
+            tracing::warn!("mirror server does not support splitting before the anchor");
+            if origin.is_user()
+                && let Some(context) = self.engines_mut().resolve(engine)
+                && let Some(view) = context.view
+            {
+                context.state.toasts.push(
+                    crate::i18n::t("attach.toast.split_before_unsupported").to_string(),
+                    crate::adapters::ui::ToastKind::Warning,
+                    crate::adapters::ui::ToastScope::Window,
+                );
+                view.mark_dirty();
+            }
+            return;
+        }
         let receipt = self.begin_attach_request(engine, &op, origin, admitted);
         if let Some(view) = continuation.as_mut() {
             view.remote_request = receipt;

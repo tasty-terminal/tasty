@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, RunnerLoop, TaskExecutor};
 use tasty_agent::task::TaskCreateOpts;
@@ -22,7 +23,7 @@ use tempfile::TempDir;
 
 fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 
@@ -600,7 +601,7 @@ fn tick_semaphore_exec(
 #[test]
 fn semaphore_gated_dispatch_serializes_two_tasks() {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     let mem = Rc::new(RefCell::new(mem));
     let seq = AtomicU64::new(0);
 
@@ -796,7 +797,7 @@ fn tick_barrier_exec(
 #[test]
 fn wait_barrier_task_succeeds_after_signals() {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     let mem = Rc::new(RefCell::new(mem));
     let seq = AtomicU64::new(0);
 
@@ -1006,7 +1007,7 @@ fn tick_lease_exec(
 #[test]
 fn lease_gated_dispatch_serializes_two_tasks() {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     let mem = Rc::new(RefCell::new(mem));
     let seq = AtomicU64::new(0);
 

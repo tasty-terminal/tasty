@@ -325,6 +325,20 @@ field_short_name = "短い名前"
 field_detector = "ディテクター"
 field_detector_select = "detector を選択…"
 field_priority = "優先度"
+field_placement = "開く位置"
+placement_default = "既定 (新しいタブ)"
+placement_tab = "新しいタブ"
+placement_workspace = "新しいワークスペース"
+placement_surface_up = "サーフェスを上に分割"
+placement_surface_down = "サーフェスを下に分割"
+placement_surface_left = "サーフェスを左に分割"
+placement_surface_right = "サーフェスを右に分割"
+placement_pane_up = "ペインを上に分割"
+placement_pane_down = "ペインを下に分割"
+placement_pane_left = "ペインを左に分割"
+placement_pane_right = "ペインを右に分割"
+placement_changed = "保存時に位置変更"
+placement_remote = "リモートファイルは現在のリモートワークスペースの新しいタブで開きます。"
 field_action_kind = "動作"
 field_surface_kind = "サーフェスの種類"
 field_param_key = "パラメーターキー"
@@ -413,6 +427,8 @@ props_time_format_seconds = "秒まで"
 props_time_format_seconds_offset = "秒＋UTCオフセット"
 language_label = "言語:"
 language_restart_notice = "言語の変更は再起動後に適用されます。"
+screenshot_history_label = "スクリーンショット履歴の保存件数:"
+screenshot_history_desc = "貼り付けたスクリーンショットを履歴に残す枚数を 0〜100 枚で設定します。履歴はメモリにのみ保持されるため、Tasty を終了すると消えます。履歴から項目を削除した場合や、保存件数の上限を超えて項目が履歴から外れた場合は、該当するスクリーンショットの画像ファイルを削除します。履歴の項目をキューに戻すと、画像ファイルは残ります。0 にすると履歴は無効になります。"
 webhook_allow_external_label = "他のコンピューターからの Webhook 呼び出しを受け付ける:"
 webhook_allow_external_notice = "オンにすると Webhook リスナーがすべてのネットワークインターフェースで待ち受けるため、そのポートに到達できる誰でも登録済みの Webhook を呼び出せます。オフにするとこのコンピューター上のプログラムだけが呼び出せます。次回の起動から適用されます。"
 language_missing_suffix = "(見つかりません)"
@@ -686,6 +702,9 @@ explorer_extend_page_down_label = "1 画面下まで選択を広げる:"
 explorer_open_label = "開く:"
 explorer_clear_selection_label = "選択を解除:"
 explorer_extend_desc = "エクスプローラーにフォーカスがあるときだけ動作します。最初に選択した項目から新しい現在の項目まですべて選択します。"
+screenshot_queue_start_label = "連続キャプチャを開始:"
+screenshot_queue_paste_one_label = "キューの次のスクリーンショットを貼り付け:"
+screenshot_queue_paste_all_label = "キューのすべてのスクリーンショットを貼り付け:"
 screenshot_to_clipboard_label = "スクリーンショットをクリップボードへ:"
 find_label = "検索:"
 close_pane_label = "ペインを閉じる:"
@@ -1502,6 +1521,8 @@ no_image = "画像が読み込まれていません"
 
 [toast]
 workspace_cut = "置き換えるワークスペースを右クリックして「ワークスペースをここに移動」を選択します。"
+surface_turn_off_failed = "サーフェスをオフにできませんでした。引き続き動作しています。エラー：{}"
+surface_turn_on_failed = "サーフェスをオンにできませんでした。オフのままです。エラー：{}"
 font_rejected = "フォントを読み込めませんでした: {}。別のフォントで表示します。"
 action_failed = "要求された操作を完了できませんでした。"
 layout_failed = "レイアウトの変更を適用できませんでした。"
@@ -1535,6 +1556,13 @@ ctrl_c_ignored_after_paste = "貼り付け直後のCtrl+Cを無視しました"
 # 권한이 없는 경우에만 표시한다. 사용자가 캡처를 취소하면 토스트를 띄우지 않는다.
 screen_recording_permission_required = "画面収録の権限が必要です。システム設定 > プライバシーとセキュリティ > 画面とシステムオーディオの収録で Tasty をオンにしてください。"
 # 스크린샷 단축키 결과. 요청한 윈도우에만 표시한다. {} 에는 경로나 영어 오류 사유가 들어간다.
+screenshot_queue_added = "スクリーンショットをキューに追加しました。キューには {} 枚あります。"
+screenshot_queue_empty = "スクリーンショットキューは空です。"
+screenshot_queue_busy = "キュー内のスクリーンショットを貼り付け中です。"
+screenshot_queue_unsupported = "このリモートターミナルではスクリーンショットの貼り付けを確認できないため、貼り付けをスキップしました。スクリーンショットはキューに残っています。"
+screenshot_queue_stopped_unknown = "前回の貼り付けを確認できなかったスクリーンショットで停止しました。ターミナルにそのスクリーンショットがない場合に限り、「キューの次のスクリーンショットを貼り付け」を使ってください。"
+screenshot_queue_start_failed = "連続キャプチャを開始できませんでした: {}"
+screenshot_queue_paste_failed = "スクリーンショットを貼り付けられませんでした（このスクリーンショット以降はキューに残ります）: {}"
 screenshot_copied = "スクリーンショットの画像とパスをクリップボードにコピーしました。"
 screenshot_path_only = "スクリーンショットのパスをクリップボードにコピーしました。画像はコピーできませんでした: {}"
 screenshot_copy_failed = "スクリーンショットを保存しましたが、クリップボードにコピーできませんでした: {}"
@@ -2091,6 +2119,7 @@ workspace_closed_on_server = "リモートの Tasty でワークスペースを�
 # 接続がないか再接続中なので閉じる要求を送っていない。サーバーは変わっていない。
 workspace_close_reconnecting = "リモート接続を使えないため、サーバーのワークスペースを閉じませんでした。"
 # リモートの Tasty がワークスペースを閉じる機能を持たない古い版。何も送っていない。
+split_before_unsupported = "左または上に分割するにはリモートの Tasty を更新してください。"
 workspace_close_unsupported = "リモートの Tasty はワークスペースを閉じる操作に対応していません。リモートの Tasty を更新するか、ワークスペースの接続を切るを使ってください。"
 # 同じワークスペースを閉じる要求がサーバーの応答を待っている。
 workspace_close_pending = "このワークスペースを閉じる要求はすでにサーバーの応答を待っています。"
@@ -3699,6 +3728,15 @@ long = "ターミナルサーフェスの現在のフォアグラウンドプロ
 
 [cli.help._root.surface.foreground-process.arg.surface]
 help = "サーフェスID（必須）"
+
+[cli.help._root.surface.set-busy]
+about = "サーフェスの作業状況を報告"
+
+[cli.help._root.surface.set-busy.arg.surface]
+help = "サーフェス ID"
+
+[cli.help._root.surface.set-busy.arg.busy]
+help = "作業中は true、終了時は false"
 
 [cli.help._root.surface.locate]
 about = "サーフェスの所属ペインとツリー内に残っているかを出力"
@@ -7877,7 +7915,7 @@ caption = "エージェントが判定ウィンドウ内で同じ呼び出し (�
 
 [settings.anomaly.call_burst]
 title = "呼び出しの急増"
-caption = "エージェントが判定ウィンドウ内で種類を問わず非常に多くの呼び出しを行うと知らせます。"
+caption = "同じエージェントによる同じメソッドの呼び出しを全サーフェスで合計し、しきい値以上の間は一度だけ通知します。"
 
 [settings.anomaly.rss_surge_samples]
 label = "連続増加サンプル:"
@@ -8209,3 +8247,62 @@ done = "インストールしました。設定で項目を選択してくださ
 overwrite = "既存ファイルを上書きする"
 script_failed = "ファイルを保存しましたが、スクリプトの登録を確認できませんでした。"
 bound = "このスクリプトを上書きする前に自動実行の条件を解除してください。"
+
+[screenshot_queue]
+capture_title = "連続キャプチャ"
+capture_hint = "ポップアップの外側をドラッグすると、キャプチャする範囲を選択できます。"
+capture_empty = "キューにはまだスクリーンショットがありません。"
+queue_count = "キュー: {} 枚"
+end_capture = "連続キャプチャを終了"
+delete = "削除"
+in_flight = "このスクリーンショットを貼り付けています。貼り付けが終わると、削除や移動ができます。"
+result_unknown = "リモートターミナルでの貼り付けを確認する前に接続が切れました。このスクリーンショットはキューに残っていますが、ターミナルにはすでに貼り付けられている可能性があります。「キューのすべてのスクリーンショットを貼り付け」はここで停止します。再度貼り付けるには「キューの次のスクリーンショットを貼り付け」を使います。"
+viewer_title_queue = "キュー: {} / {}"
+viewer_title_history = "履歴: {} / {}"
+menu_item = "スクリーンショットキュー…"
+title = "スクリーンショットキュー"
+queue_heading = "キュー"
+history_heading = "履歴"
+queue_empty = "キャプチャしたスクリーンショットが貼り付け順にここに表示されます。"
+history_empty = "貼り付けたスクリーンショットがここに表示されます。"
+history_off = "スクリーンショットの履歴は無効です。スクリーンショットは貼り付け直後に削除されます。履歴を有効にするには、設定 > 一般で保存件数を 1 以上に設定します。"
+
+[surface_state]
+minimized_title = "ローカル描画の一時停止"
+minimized_body = "サーフェスは動作を続け、リモート接続も維持されます。"
+show_screen = "読み取り専用で表示"
+stop_remote_display = "リモート表示を停止"
+minimize_display = "ローカル描画を一時停止"
+disconnected_title = "接続が切れました"
+disconnected_body = "別のコンピューター上のサーフェスは動作を続けます。"
+off_title = "オフ"
+off_body = "オンにすると、保存した情報を使ってサーフェスを起動します。"
+turn_on = "オンにする"
+turn_off = "オフにする"
+turning_on = "オンにしています…"
+turning_off = "オフにしています…"
+create_failed_title = "このサーフェスを初期化できませんでした"
+
+[cli.help._root.terminal.spawn-targets]
+about = "新しい子端末を作成できるワークスペース ID の表示・制限・解除"
+
+[cli.help._root.terminal.spawn-targets.arg.surface]
+help = "親サーフェス ID"
+
+[cli.help._root.terminal.spawn-targets.arg.workspaces]
+help = "許可するワークスペース ID（カンマ区切り）"
+
+[cli.help._root.terminal.spawn-targets.arg.clear]
+help = "制限を解除"
+
+[gallery_plugin_setup]
+title = "Codex 連携設定"
+description = "選択したプロファイルにフックを入れます。Codex の /hooks で確認し、承認してください。"
+file = "Codex 設定ファイル"
+shell = "codex コマンドを上書き"
+help = "Tasty 端末で直接実行した codex のセッションを自動復元するには必要です。オフにすると全プロファイルのラッパーを削除します。Tasty からの起動は引き続きヘルパーを使います。"
+apply = "適用"
+written = "フックを保存しました。/hooks で確認してください。新しいシェルから反映され、既存の関数や別名が優先されます。復元は未確認です。"
+partial = "フックは保存されましたが、シェルの変更に失敗しました。{}"
+close = "閉じる"
+home_absolute = "Codex homeには絶対ディレクトリパスを指定してください"

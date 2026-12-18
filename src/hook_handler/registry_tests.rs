@@ -32,7 +32,7 @@ fn plugin_ipc(
 }
 
 fn write_user_toml(dir: &tempfile::TempDir, body: &str) -> std::path::PathBuf {
-    let p = dir.path().join("hook-handlers.toml");
+    let p = dir.path().join_local("hook-handlers.toml");
     std::fs::write(&p, body).unwrap();
     p
 }
@@ -764,7 +764,7 @@ fn export_round_trip_preserves_user_handler() {
 
     let reg2 = HookHandlerRegistry::new();
     load_host(&reg2);
-    let p2 = dir.path().join("re-emit.toml");
+    let p2 = dir.path().join_local("re-emit.toml");
     std::fs::write(&p2, &exported).unwrap();
     reg2.install_user_config(&p2);
 
@@ -803,7 +803,7 @@ fn export_keeps_a_sequence_whose_calls_have_no_params() {
     .unwrap();
     let exported = reg.export_user_config();
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("re-emit.toml");
+    let p = dir.path().join_local("re-emit.toml");
     std::fs::write(&p, &exported).unwrap();
     let reg2 = HookHandlerRegistry::new();
     load_host(&reg2);
@@ -836,7 +836,7 @@ fn save_user_config_atomic_write_creates_parent() {
         "#,
     );
     reg.install_user_config(&src);
-    let dst = dir.path().join("subdir").join("dst.toml");
+    let dst = dir.path().join_local("subdir").join_local("dst.toml");
     reg.save_user_config(&dst).unwrap();
     assert!(dst.exists());
     let written = std::fs::read_to_string(&dst).unwrap();
@@ -962,7 +962,7 @@ fn inner_null_params_survive_a_save_and_reload() {
     reg.upsert_user_handler(ipc_user_handler("user/nulls", params.clone()))
         .expect("upsert ok");
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("hook-handlers.toml");
+    let path = dir.path().join_local("hook-handlers.toml");
     reg.save_user_config(&path).expect("save ok");
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(
@@ -980,7 +980,7 @@ fn inner_null_params_survive_a_save_and_reload() {
 fn inner_null_params_survive_a_resave_after_an_unrelated_edit() {
     let params = serde_json::json!({ "a": null });
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("hook-handlers.toml");
+    let path = dir.path().join_local("hook-handlers.toml");
     let reg = HookHandlerRegistry::new();
     reg.upsert_user_handler(ipc_user_handler("user/nulls", params.clone()))
         .expect("upsert ok");

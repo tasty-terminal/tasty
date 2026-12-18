@@ -327,10 +327,11 @@ pub(crate) mod fixtures {
 mod tests {
     use super::fixtures::*;
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn file_rejected(renderer: FontRenderer, bytes: &[u8]) -> bool {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, bytes).unwrap();
         let mut lookup = FontLookup::default();
         judge_font(renderer, "", &path.display().to_string(), &mut lookup)
@@ -376,7 +377,7 @@ mod tests {
             LaunchDir, pop_launch_dir_override, push_launch_dir_override,
         };
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("relative.ttf"), VALID).unwrap();
+        std::fs::write(dir.path().join_local("relative.ttf"), VALID).unwrap();
         push_launch_dir_override(LaunchDir::Known(dir.path().to_owned()));
         let ui = load_ui_custom("relative.ttf", "");
         let terminal = judge_terminal_file("relative.ttf", "");
@@ -388,7 +389,7 @@ mod tests {
     #[test]
     fn a_missing_path_and_a_folder_are_rejected_by_both() {
         let dir = tempfile::tempdir().unwrap();
-        let missing = dir.path().join("no-such.ttf").display().to_string();
+        let missing = dir.path().join_local("no-such.ttf").display().to_string();
         let folder = dir.path().display().to_string();
         let mut lookup = FontLookup::default();
         for renderer in [FontRenderer::Ui, FontRenderer::Terminal] {
@@ -417,7 +418,7 @@ mod tests {
     #[test]
     fn a_normal_file_the_terminal_does_not_use_is_no_error() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, VALID).unwrap();
         let path = path.display().to_string();
         let mut lookup = FontLookup::default();
@@ -440,7 +441,7 @@ mod tests {
     #[test]
     fn a_family_the_rows_file_provides_passes_both() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, renamed(VALID.to_vec())).unwrap();
         let path = path.display().to_string();
         let mut lookup = FontLookup::default();
@@ -454,7 +455,7 @@ mod tests {
     #[test]
     fn a_family_from_another_rows_file_does_not_pass() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, renamed(VALID.to_vec())).unwrap();
         let path = path.display().to_string();
         let mut lookup = FontLookup::default();
@@ -469,7 +470,7 @@ mod tests {
     #[test]
     fn a_terminal_family_whose_file_cannot_draw_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, renamed(without_table(b"cmap"))).unwrap();
         let path = path.display().to_string();
         let mut lookup = FontLookup::default();

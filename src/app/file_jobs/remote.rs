@@ -347,7 +347,7 @@ impl Drop for RemoteJobs {
         let workers = std::mem::take(&mut *lock(&self.workers));
         for worker in workers {
             while !worker.is_finished() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(20));
+                tasty_utils::time::sleep(Duration::from_millis(20));
             }
             if worker.is_finished() {
                 if worker.join().is_err() {
@@ -357,6 +357,23 @@ impl Drop for RemoteJobs {
                 tracing::warn!("remote explorer worker still running at shutdown");
             }
         }
+    }
+}
+
+pub(crate) fn serve_favorites(
+    hub: &StreamHub,
+    client: StreamClientId,
+    holder: bool,
+    list: &crate::core::shared_list::SharedList<crate::core::explorer_favorites::ExplorerFavorites>,
+    request: tasty_ipc::favorites::Request,
+) {
+    use tasty_ipc::favorites::{Reply, Request};
+    let Request::ExplorerFavorites { change } = request;
+    let reply = Reply::ExplorerFavoritesResult {
+        result: crate::core::explorer_favorites::remote(list, holder, change),
+    };
+    if let Ok(bytes) = serde_json::to_vec(&reply) {
+        send(hub, client, bytes);
     }
 }
 
@@ -372,6 +389,19 @@ impl crate::app::App {
         let (mut outcome, cut) = self
             .stream_hub
             .pump_inbound_budgeted(&self.stream_inbound_rx, budget);
+        for (client, request) in std::mem::take(&mut outcome.favorite_requests) {
+            let holder = self
+                .engines()
+                .windowed_and_parked()
+                .any(|engine| engine.live.occupancy.client_holds_workspace(client));
+            serve_favorites(
+                &self.stream_hub,
+                client,
+                holder,
+                &self.services.registries.explorer_favorites,
+                request,
+            );
+        }
         for (client_id, msg) in std::mem::take(&mut outcome.explorer_ops) {
             let holder = self
                 .engines()

@@ -3,6 +3,7 @@
 
 use super::*;
 use serde_json::json;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 트리가 비어 있는 동안 워커를 붙잡는다. 기본 기한(5초) 안에 풀어야 한다.
 const HOLD: &str = "while #tasty.tree() == 0 do end";
@@ -139,7 +140,7 @@ fn failed_and_timed_out_jobs_are_settled() {
 /// 다른 스레드가 장벽을 푼다. 푸는 시점은 단언에 영향을 주지 않는다.
 #[test]
 fn dropping_the_engine_settles_every_job() {
-    let engine = LuaEngine::new().expect("init");
+    let mut engine = LuaEngine::new().expect("init");
     engine.run_script(HOLD, None);
     for _ in 0..3 {
         engine.run_script("local x = 1", None);
@@ -147,8 +148,11 @@ fn dropping_the_engine_settles_every_job() {
     let pending = engine.pending_jobs.clone();
     assert_eq!(pending.load(Ordering::SeqCst), 4);
     let snapshot = engine.snapshot.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    engine.shutdown_sent = Some(tx);
     let releaser = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
+        rx.recv_timeout(Duration::from_secs(3))
+            .expect("shutdown queued");
         *snapshot.lock().unwrap() = Arc::new(LuaSnapshot {
             tree: vec![json!({})],
         });
@@ -193,7 +197,7 @@ fn publishing_is_counted() {
 #[test]
 fn a_finalizer_at_vm_close_cannot_read_the_tree() {
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let path = std::env::temp_dir().join(format!(
+    let path = std::env::temp_dir().join_local(format!(
         "tasty-lua-gc-{}-{}",
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)

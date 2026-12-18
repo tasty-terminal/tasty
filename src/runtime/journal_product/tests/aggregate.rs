@@ -313,10 +313,10 @@ fn assert_restart_preserves_progress(
         "old unknown work cannot be reexecuted"
     );
     let identity: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(home.join("structure/journal.json")).unwrap())
+        serde_json::from_slice(&std::fs::read(home.join_local("structure/journal.json")).unwrap())
             .unwrap();
     let store = tasty_event_store::EventStore::open(
-        &home.join("structure/journal.db"),
+        &home.join_local("structure/journal.db"),
         identity["journal_id"].as_str().unwrap(),
     )
     .unwrap();

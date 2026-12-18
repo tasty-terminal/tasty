@@ -95,7 +95,7 @@ impl BootWork {
                         #[cfg(debug_assertions)]
                         if let Some(ms) = std::env::var("TASTY_DEBUG_BOOT_ENGINE_DELAY_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
                             tracing::warn!(target:"tasty::boot", ms, "debug delay before building initial engine");
-                            std::thread::sleep(std::time::Duration::from_millis(ms.min(60_000)));
+                            tasty_utils::time::sleep(std::time::Duration::from_millis(ms.min(60_000)));
                         }
                         let built =
                             crate::app::window_lifecycle::build_engine_and_plugins(spec, gauges);

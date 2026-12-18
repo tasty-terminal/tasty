@@ -4,6 +4,7 @@ use super::*;
 use crate::adapters::ui::font_judge::fixtures::{
     RENAMED_FAMILY, VALID, negative_height, not_a_font, renamed, without_table,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn file_text() -> &'static str {
     t("settings.appearance.font.custom_font_rejected")
@@ -48,7 +49,7 @@ impl Harness {
     }
 
     fn file(&self, bytes: &[u8]) -> String {
-        let path = self.dir.path().join("x.ttf");
+        let path = self.dir.path().join_local("x.ttf");
         std::fs::write(&path, bytes).unwrap();
         path.display().to_string()
     }

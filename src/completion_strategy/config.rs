@@ -92,6 +92,7 @@ pub fn global_id(owner: &CompletionStrategyOwner, short: &str) -> CompletionStra
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[derive(Deserialize, Debug)]
     struct Wrap {
@@ -178,7 +179,8 @@ mod tests {
     }
 
     fn load_bundled_completion_strategies(plugin_id: &str) -> Vec<CompletionStrategyDecl> {
-        let path = tasty_test_support::official_plugin_dir(plugin_id).join("tasty-plugin.toml");
+        let path =
+            tasty_test_support::official_plugin_dir(plugin_id).join_local("tasty-plugin.toml");
         let s = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{} read 실패: {e}", path.display()));
         let parsed: BundledManifestProbe =

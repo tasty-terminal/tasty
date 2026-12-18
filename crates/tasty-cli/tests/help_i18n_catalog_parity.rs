@@ -3,6 +3,7 @@
 use clap::{CommandFactory, Parser};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -29,7 +30,7 @@ fn is_debug_only(key: &str) -> bool {
 
 /// `lang/en.toml` 에서 `cli.help.` 로 시작하는 키만 평평하게 꺼낸다. release 조합에서는 debug 전용 키를 뺀다.
 fn english_catalog() -> BTreeMap<String, String> {
-    let path = repo_root().join("lang/en.toml");
+    let path = repo_root().join_local("lang/en.toml");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 읽지 못했다 — {e}", path.display()));
     let value: toml::Value = text
@@ -135,7 +136,7 @@ fn group_headings_and_start_lines_exist_in_every_language() {
     let keys = tasty_cli::help_groups::text_keys();
     assert!(keys.len() > 10, "{keys:?}");
     for lang in tasty_i18n::BUILTIN_CODES {
-        let path = repo_root().join(format!("lang/{lang}.toml"));
+        let path = repo_root().join_local(format!("lang/{lang}.toml"));
         let value: toml::Value = std::fs::read_to_string(&path).unwrap().parse().unwrap();
         let mut flat = BTreeMap::new();
         flatten(&value, String::new(), &mut flat);

@@ -44,12 +44,7 @@ impl EngineMut<'_> {
     /// 로컬 폴링 결과와 원격 push 결과의 합집합.
     #[cfg(test)]
     fn is_locally_or_mirror_busy(&self, surface_id: u32) -> bool {
-        self.live.busy_surfaces.contains(&surface_id)
-            || self
-                .remote
-                .client
-                .mirror_busy_surfaces
-                .contains(&surface_id)
+        self.read().is_surface_busy(surface_id)
     }
 
     #[cfg(test)]
@@ -97,7 +92,10 @@ impl EngineMut<'_> {
             .retain(|sid, _| occupied.contains(sid));
         let mut out = Vec::new();
         for (sid, lock) in locks {
-            let record = (lock.holder, self.live.busy_surfaces.contains(&sid));
+            let record = (
+                lock.holder,
+                self.live.busy_surfaces.contains(&sid) || self.live.busy_reports.contains(sid),
+            );
             if self.remote.host.last_forwarded_busy.get(&sid) != Some(&record) {
                 self.remote.host.last_forwarded_busy.insert(sid, record);
                 out.push((record.0, sid, record.1));
@@ -182,7 +180,7 @@ impl EngineMut<'_> {
 
         self.live.mouse_capture_disabled_surfaces = mouse_capture_disabled;
         self.live.foreground_names = names;
-        let changed = self.live.busy_surfaces != busy;
+        let changed = self.live.busy_reports.take_changed() || self.live.busy_surfaces != busy;
         self.live.busy_surfaces = busy;
         changed
     }

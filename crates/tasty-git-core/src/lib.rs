@@ -2,6 +2,7 @@
 //! 로컬은 git2를 호출하고 원격 결과는 같은 타입으로 역직렬화한다. 표시 문구는 소비자가 정한다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::{Context, Result};
 use git2::{Repository, StatusOptions, WorktreeLockStatus};
@@ -33,7 +34,13 @@ pub struct LogEntry {
     pub summary: String,
     /// 작성자 이름. 없으면 빈 문자열.
     pub author: String,
+    /// 구버전 클라이언트에 보내는 UTC 분 단위 표시값.
     pub time: String,
+    /// 커미터 시각. 이전 서버에서 읽은 경우만 값이 없다.
+    #[serde(default)]
+    pub unix_secs: Option<i64>,
+    #[serde(default)]
+    pub offset_minutes: Option<i32>,
     pub refs: Vec<String>,
 }
 
@@ -94,7 +101,7 @@ pub struct WorktreeEntry {
 
 /// 경로 동등 비교용 정규화. canonicalize 실패(경로 소실 등) 시 원본 반환.
 fn canon(p: &Path) -> PathBuf {
-    std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
+    tasty_utils::path_resolve::canonical_native(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
 /// 표시·재열기용 경로 — Windows verbatim prefix(`\\?\`) 제거.
@@ -136,12 +143,12 @@ fn derive_main_workdir(repo: &Repository) -> Option<PathBuf> {
 }
 
 fn main_workdir_via_commondir(git_dir: &Path) -> Option<PathBuf> {
-    let rel = std::fs::read_to_string(git_dir.join("commondir")).ok()?;
+    let rel = std::fs::read_to_string(git_dir.join_local("commondir")).ok()?;
     let rel = rel.trim();
     if rel.is_empty() {
         return None;
     }
-    let shared_git = canon(&git_dir.join(rel));
+    let shared_git = canon(&git_dir.join_local(rel));
     shared_git.parent().map(|p| p.to_path_buf())
 }
 
@@ -359,13 +366,15 @@ pub fn collect_log(repo: &Repository, limit: usize) -> Result<Vec<LogEntry>> {
             .to_string();
         let author = commit.author();
         let author_name = author.name().unwrap_or_default().to_string();
-        let time = format_time(commit.time());
+        let time = commit.time();
         let refs = ref_map.get(&oid).cloned().unwrap_or_default();
         out.push(LogEntry {
             oid_short: format!("{:.7}", oid),
             summary,
             author: author_name,
-            time,
+            time: format_time(time),
+            unix_secs: Some(time.seconds()),
+            offset_minutes: Some(time.offset_minutes()),
             refs,
         });
     }
@@ -436,30 +445,43 @@ pub fn collect_diff(repo: &Repository, path: &str) -> Result<DiffData> {
 fn format_time(t: git2::Time) -> String {
     let secs = t.seconds().max(0) as u64;
     let days = secs / 86_400;
-    let (y, m, d) = civil_from_days(days as i64);
+    let (y, m, d) = tasty_utils::time::civil_from_days(days as i64);
     let tod = secs % 86_400;
     let hh = tod / 3600;
     let mm = (tod % 3600) / 60;
     format!("{y:04}-{m:02}-{d:02} {hh:02}:{mm:02}")
 }
 
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = if m <= 2 { y + 1 } else { y };
-    (y, m, d)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_preserves_committer_seconds_and_signed_offset() {
+        for (secs, offset, legacy) in [
+            (1_794_961_800, 540, "2026-11-18 00:30"),
+            (-60, -240, "1970-01-01 00:00"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let repo = Repository::init(dir.path()).unwrap();
+            // libgit2의 서명 쓰기 경로는 음수 초를 unsigned로 바꾸므로 실제 원문을 넣는다.
+            let tree = repo.treebuilder(None).unwrap().write().unwrap();
+            let zone = if offset == 540 { "+0900" } else { "-0400" };
+            let raw = format!(
+                "tree {tree}\nauthor A <a@example.org> 0 +0000\ncommitter B <b@example.org> {secs} {zone}\n\ntest\n"
+            );
+            let oid = repo
+                .odb()
+                .unwrap()
+                .write(git2::ObjectType::Commit, raw.as_bytes())
+                .unwrap();
+            repo.set_head_detached(oid).unwrap();
+            let entry = &collect_log(&repo, 1).unwrap()[0];
+            assert_eq!(entry.unix_secs, Some(secs));
+            assert_eq!(entry.offset_minutes, Some(offset));
+            assert_eq!(entry.time, legacy);
+        }
+    }
 
     #[test]
     fn collect_log_leaves_missing_summary_and_author_empty() {
@@ -500,7 +522,7 @@ mod tests {
     #[test]
     fn collect_worktrees_lists_main_and_linked() {
         let tmp = tempfile::tempdir().unwrap();
-        let main_dir = tmp.path().join("main");
+        let main_dir = tmp.path().join_local("main");
         std::fs::create_dir_all(&main_dir).unwrap();
 
         let repo = Repository::init(&main_dir).unwrap();
@@ -509,7 +531,7 @@ mod tests {
             cfg.set_str("user.name", "test").unwrap();
             cfg.set_str("user.email", "test@example.com").unwrap();
         }
-        std::fs::write(main_dir.join("a.txt"), "hello").unwrap();
+        std::fs::write(main_dir.join_local("a.txt"), "hello").unwrap();
         let sig = git2::Signature::now("test", "test@example.com").unwrap();
         let tree_oid = {
             let mut idx = repo.index().unwrap();
@@ -521,7 +543,7 @@ mod tests {
         repo.commit(Some("HEAD"), &sig, &sig, "init", &tree, &[])
             .unwrap();
 
-        let wt_dir = tmp.path().join("linked-wt");
+        let wt_dir = tmp.path().join_local("linked-wt");
         repo.worktree("linked-wt", &wt_dir, None).unwrap();
 
         let main_wd = repo.workdir().unwrap().to_path_buf();
@@ -555,7 +577,7 @@ mod tests {
     #[test]
     fn collect_worktrees_result_invariants_with_multiple_linked() {
         let tmp = tempfile::tempdir().unwrap();
-        let main_dir = tmp.path().join("main");
+        let main_dir = tmp.path().join_local("main");
         std::fs::create_dir_all(&main_dir).unwrap();
 
         let repo = Repository::init(&main_dir).unwrap();
@@ -564,7 +586,7 @@ mod tests {
             cfg.set_str("user.name", "test").unwrap();
             cfg.set_str("user.email", "test@example.com").unwrap();
         }
-        std::fs::write(main_dir.join("a.txt"), "hello").unwrap();
+        std::fs::write(main_dir.join_local("a.txt"), "hello").unwrap();
         let sig = git2::Signature::now("test", "test@example.com").unwrap();
         let tree_oid = {
             let mut idx = repo.index().unwrap();
@@ -578,7 +600,8 @@ mod tests {
 
         let names = ["wt-a", "wt-b", "wt-c"];
         for name in names {
-            repo.worktree(name, &tmp.path().join(name), None).unwrap();
+            repo.worktree(name, &tmp.path().join_local(name), None)
+                .unwrap();
         }
 
         let main_wd = repo.workdir().unwrap().to_path_buf();

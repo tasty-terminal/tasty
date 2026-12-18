@@ -1,6 +1,7 @@
 use super::stall_budget::StallBudget;
 use super::*;
 use crate::runtime::journal_product::view_record::StoredView;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn poll_until(
     journal: &mut JournalApplication,
@@ -42,10 +43,10 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     )
     .unwrap();
     let home = tasty_utils::path::tasty_home().unwrap();
-    std::fs::create_dir(home.join("layouts")).unwrap();
+    std::fs::create_dir(home.join_local("layouts")).unwrap();
     let tabs:Vec<_>=(0..2).map(|i|serde_json::json!({"name":format!("tab-{i}"),"explicit_name":null,"surface":{"Leaf":{"Generic":{"kind":"empty","data":{}}}}})).collect();
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"View checkpoint","subtitle":"","description":"","focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":tabs,"active_tab":0}}}]});
-    std::fs::write(home.join("layouts/01.json"), layout.to_string()).unwrap();
+    std::fs::write(home.join_local("layouts/01.json"), layout.to_string()).unwrap();
     let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
     journal
         .begin_engine(
@@ -96,7 +97,7 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     });
     assert!(!journal.view_writes.has_failures());
     let store = tasty_event_store::EventStore::open(
-        &home.join("structure/journal.db"),
+        &home.join_local("structure/journal.db"),
         &binding.journal_id,
     )
     .unwrap();
@@ -111,7 +112,11 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     );
     drop(journal);
     seed_legacy_scopes(&mut memory.lock().unwrap());
-    std::fs::write(home.join("layouts/01.json"), "invalid legacy positions").unwrap();
+    std::fs::write(
+        home.join_local("layouts/01.json"),
+        "invalid legacy positions",
+    )
+    .unwrap();
     // Reset only the test projection; retained runtime owners still belong to this session.
     session.core_state = crate::core::CoreState::new_base();
     session.journal_binding = None;
@@ -136,9 +141,9 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     drop(journal);
     seed_legacy_scopes(&mut memory.lock().unwrap());
     // A reset did not select old View data, including a newer/unreadable sidecar schema.
-    std::fs::create_dir_all(home.join("structure/views/slot-1")).unwrap();
+    std::fs::create_dir_all(home.join_local("structure/views/slot-1")).unwrap();
     std::fs::write(
-        home.join("structure/views/slot-1/incarnation-1.json"),
+        home.join_local("structure/views/slot-1/incarnation-1.json"),
         "{unreadable old View}",
     )
     .unwrap();
@@ -170,14 +175,16 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
             .contains(&0)
     );
     assert_eq!(
-        std::fs::read_to_string(home.join("structure/views/slot-1/incarnation-1.json")).unwrap(),
+        std::fs::read_to_string(home.join_local("structure/views/slot-1/incarnation-1.json"))
+            .unwrap(),
         "{unreadable old View}"
     );
     let stale = StoredView::capture(binding, &session.core_state, None, &choice);
     assert_stale_view_rejected(&journal, stale);
 
     assert_eq!(
-        std::fs::read_to_string(home.join("structure/views/slot-1/incarnation-1.json")).unwrap(),
+        std::fs::read_to_string(home.join_local("structure/views/slot-1/incarnation-1.json"))
+            .unwrap(),
         "{unreadable old View}"
     );
     let current = session.journal_binding.clone().unwrap();
@@ -192,7 +199,7 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     });
     assert!(!journal.view_writes.has_failures());
     let store = tasty_event_store::EventStore::open(
-        &home.join("structure/journal.db"),
+        &home.join_local("structure/journal.db"),
         &current.journal_id,
     )
     .unwrap();
@@ -204,7 +211,8 @@ fn latest_view_supersedes_pending_tick_and_resume_ignores_legacy_positions() {
     assert_eq!(saved["sequence"], manifest.sequence);
 
     assert_eq!(
-        std::fs::read_to_string(home.join("structure/views/slot-1/incarnation-1.json")).unwrap(),
+        std::fs::read_to_string(home.join_local("structure/views/slot-1/incarnation-1.json"))
+            .unwrap(),
         "{unreadable old View}"
     );
 }
@@ -246,7 +254,7 @@ fn failed_view_write_retains_the_checkpoint_and_marks_its_engine_dirty() {
     });
     let home = tasty_utils::path::tasty_home().unwrap();
     let binding = session.journal_binding.clone().unwrap();
-    let path = home.join("structure/views/slot-1/incarnation-1.json");
+    let path = home.join_local("structure/views/slot-1/incarnation-1.json");
     // A fresh slot has no View manifest, so a valid sidecar holding a newer selection still blocks
     // an older save. A sidecar rejected when opening (unreadable or unsupported) would not.
     let choice = crate::model::StructurePresentationSnapshot::default();
@@ -288,7 +296,7 @@ fn failed_view_write_retains_the_checkpoint_and_marks_its_engine_dirty() {
     });
     assert!(!journal.view_writes.has_failures());
     let store = tasty_event_store::EventStore::open(
-        &home.join("structure/journal.db"),
+        &home.join_local("structure/journal.db"),
         &binding.journal_id,
     )
     .unwrap();
@@ -368,8 +376,8 @@ fn failed_legacy_import_keeps_regular_and_secret_scopes() {
     )
     .unwrap();
     let home = tasty_utils::path::tasty_home().unwrap();
-    std::fs::create_dir(home.join("layouts")).unwrap();
-    std::fs::write(home.join("layouts/01.json"), "invalid legacy layout").unwrap();
+    std::fs::create_dir(home.join_local("layouts")).unwrap();
+    std::fs::write(home.join_local("layouts/01.json"), "invalid legacy layout").unwrap();
     let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
     journal
         .begin_engine(
@@ -395,7 +403,7 @@ fn failed_legacy_import_keeps_regular_and_secret_scopes() {
         crate::notification::NotificationLevel::Warning
     );
     assert_eq!(
-        std::fs::read(home.join("layouts/01.json")).unwrap(),
+        std::fs::read(home.join_local("layouts/01.json")).unwrap(),
         b"invalid legacy layout",
         "the legacy file is kept"
     );

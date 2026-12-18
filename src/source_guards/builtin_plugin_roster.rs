@@ -3,6 +3,7 @@
 //! 개수뿐 아니라 집합을 비교해 다른 플러그인으로 바뀐 경우도 찾는다.
 
 use std::collections::BTreeSet;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::repo_root;
 use tasty_doc_guards::builtin_source::{
@@ -14,7 +15,7 @@ const PLUGIN_CRATE_PREFIX: &str = "tasty-plugin-";
 /// 매니페스트 폴더의 최상위 `id`. 매니페스트가 없으면 None이다(번들 대상이 아닌 라이브러리 크레이트).
 /// 호스트와 같은 해석기(`Manifest::read`)로 읽어 공백·인용 표기에 따라 id를 놓치지 않는다.
 fn manifest_id(dir: &std::path::Path) -> Option<String> {
-    if !dir.join("tasty-plugin.toml").is_file() {
+    if !dir.join_local("tasty-plugin.toml").is_file() {
         return None;
     }
     let manifest = tasty_plugin_manifest::Manifest::read(dir)
@@ -43,7 +44,7 @@ fn manifest_specs() -> BTreeSet<(String, String)> {
         by_id.insert(id, (crate_dir, path));
     }
     let mut by_id = std::collections::BTreeMap::new();
-    let crates = repo_root().join("crates");
+    let crates = repo_root().join_local("crates");
     let entries = std::fs::read_dir(&crates).expect("crates/ 를 읽지 못했다");
     for e in entries.flatten() {
         let dir = e.file_name().to_string_lossy().to_string();
@@ -82,7 +83,7 @@ fn manifest_specs() -> BTreeSet<(String, String)> {
 
 /// 잠금 파일의 `bundle = false` id. 이 가운데 `BUILTINS` 밖인 것은 따로 받아 설치하는 공식 플러그인이다.
 fn unbundled_locked_ids() -> BTreeSet<String> {
-    let path = repo_root().join(LOCK_FILE);
+    let path = repo_root().join_local(LOCK_FILE);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", path.display()));
     let lock = parse_lock(&text)

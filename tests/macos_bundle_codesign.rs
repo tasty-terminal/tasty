@@ -3,6 +3,7 @@
 //! 실제 codesign 검사는 macOS에서만 실행할 수 있으며 이 자동 경로의 Linux 실행에는 포함되지 않는다.
 
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -10,7 +11,7 @@ fn repo_root() -> PathBuf {
 
 /// PLUGINS_DIR 할당의 $APP_DIR 뒤 경로를 읽어 빌드 스크립트와 같은 위치를 검사한다.
 fn staged_plugins_rel_path() -> String {
-    let script_path = repo_root().join("scripts/build-macos-dmg.sh");
+    let script_path = repo_root().join_local("scripts/build-macos-dmg.sh");
     let script = std::fs::read_to_string(&script_path).expect("build-macos-dmg.sh read 실패");
     for line in script.lines() {
         let Some(rest) = line.trim_start().strip_prefix("PLUGINS_DIR=") else {
@@ -31,7 +32,7 @@ fn staged_plugins_rel_path() -> String {
 
 /// 키 존재와 문자열만 검사하므로 셸 변수를 치환하지 않고 Info.plist heredoc을 읽는다.
 fn info_plist_template() -> String {
-    let script_path = repo_root().join("scripts/build-macos-dmg.sh");
+    let script_path = repo_root().join_local("scripts/build-macos-dmg.sh");
     let script = std::fs::read_to_string(&script_path).expect("build-macos-dmg.sh read 실패");
     let mut body = String::new();
     let mut inside = false;
@@ -153,18 +154,21 @@ fn staged_layout_is_codesignable() {
     const DONOR_BIN: &str = "/bin/echo";
 
     let tmp = tempfile::tempdir().expect("tempdir 생성 실패");
-    let app = tmp.path().join("Probe.app");
-    let contents = app.join("Contents");
-    std::fs::create_dir_all(contents.join("MacOS")).expect("Contents/MacOS 생성 실패");
-    std::fs::copy(DONOR_BIN, contents.join("MacOS/probe")).expect("메인 실행 파일 복사 실패");
-    std::fs::write(contents.join("Info.plist"), PROBE_INFO_PLIST).expect("Info.plist 쓰기 실패");
+    let app = tmp.path().join_local("Probe.app");
+    let contents = app.join_local("Contents");
+    std::fs::create_dir_all(contents.join_local("MacOS")).expect("Contents/MacOS 생성 실패");
+    std::fs::copy(DONOR_BIN, contents.join_local("MacOS/probe")).expect("메인 실행 파일 복사 실패");
+    std::fs::write(contents.join_local("Info.plist"), PROBE_INFO_PLIST)
+        .expect("Info.plist 쓰기 실패");
 
-    let plugin_dir = app.join(staged_plugins_rel_path()).join("com.tasty.probe");
+    let plugin_dir = app
+        .join_local(staged_plugins_rel_path())
+        .join_local("com.tasty.probe");
     std::fs::create_dir_all(&plugin_dir).expect("plugin staging 디렉터리 생성 실패");
-    std::fs::copy(DONOR_BIN, plugin_dir.join("tasty-plugin-probe"))
+    std::fs::copy(DONOR_BIN, plugin_dir.join_local("tasty-plugin-probe"))
         .expect("plugin 바이너리 복사 실패");
     std::fs::write(
-        plugin_dir.join("tasty-plugin.toml"),
+        plugin_dir.join_local("tasty-plugin.toml"),
         "id = \"com.tasty.probe\"\n",
     )
     .expect("plugin 매니페스트 쓰기 실패");
@@ -174,7 +178,7 @@ fn staged_layout_is_codesignable() {
 
     // 링커의 자동 서명과 구별하도록 _CodeSignature 생성도 확인한다.
     assert!(
-        contents.join("_CodeSignature").is_dir(),
+        contents.join_local("_CodeSignature").is_dir(),
         "codesign 이 성공했다는데 _CodeSignature/ 가 없다"
     );
 }

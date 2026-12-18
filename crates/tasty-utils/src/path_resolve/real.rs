@@ -1,6 +1,7 @@
 //! 같은 값 계약 밖의 파일시스템 단계: 아직 없는 이름을 포함한 경로의 실제 위치, 같은 위치인가.
 //! 규칙은 docs/concepts/path-resolution.md의 '실제 위치'에 있다.
 
+use crate::local_path::LocalPathExt as _;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -65,7 +66,7 @@ impl Walk {
     }
 
     fn step_name(&mut self, name: &OsStr) -> io::Result<()> {
-        let candidate = self.real.join(name);
+        let candidate = self.real.join_local(name);
         if self.missing > 0 {
             self.real = candidate;
             self.missing += 1;

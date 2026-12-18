@@ -1,5 +1,6 @@
 //! 번들 플러그인과 접두사를 공유하는 호스트 메서드의 처리 명부를 대조한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -48,7 +49,7 @@ fn dispatch_method_literals(src: &str) -> BTreeSet<String> {
 }
 
 fn dispatch_root() -> PathBuf {
-    super::repo_root().join(DISPATCH_ROOT)
+    super::repo_root().join_local(DISPATCH_ROOT)
 }
 
 #[test]

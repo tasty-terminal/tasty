@@ -217,7 +217,7 @@ pub fn callout_frame(theme: &Theme) -> egui::Frame {
             theme.border_width.value(),
             theme.border_frame().to_egui(),
         ))
-        .corner_radius(theme.corner_radius_lg.value())
+        .corner_radius(theme.corner_radius.value())
         .shadow(theme.shadow_modal().to_egui())
         .inner_margin(tasty_ui_widgets::margin_sym(
             theme.spacing_lg,
@@ -565,6 +565,10 @@ mod tests {
             let frame = callout_frame(&th);
             assert_eq!(frame.stroke.color, th.border_frame().to_egui());
             assert_eq!(frame.shadow, th.shadow_modal().to_egui());
+            assert_eq!(
+                frame.corner_radius,
+                egui::CornerRadius::from(th.corner_radius.value())
+            );
         }
     }
 

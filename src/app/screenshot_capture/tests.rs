@@ -1,6 +1,7 @@
 //! 단축키 캡처 결과가 어떤 안내가 되는지 확인한다.
 
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn cancel_and_missing_output_have_distinct_info_messages() {
@@ -149,7 +150,7 @@ fn tiny_png() -> Vec<u8> {
 #[test]
 fn a_queue_file_must_decode_and_a_broken_one_is_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let good = dir.path().join("good.png");
+    let good = dir.path().join_local("good.png");
     std::fs::write(&good, tiny_png()).expect("written");
     let prepared = prepare_queue_file(good.clone()).expect("decodes");
     assert!(matches!(prepared.payload, CapturePayload::Queue(_)));
@@ -158,7 +159,7 @@ fn a_queue_file_must_decode_and_a_broken_one_is_removed() {
     assert!(!good.exists(), "dropped before admission");
 
     // 서명과 끝 표지만 맞는 깨진 PNG.
-    let broken = dir.path().join("broken.png");
+    let broken = dir.path().join_local("broken.png");
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.extend_from_slice(b"\0\0\0\0IEND\xaeB`\x82");
     std::fs::write(&broken, bytes).expect("written");
@@ -192,7 +193,7 @@ fn queue_outcome(path: std::path::PathBuf) -> ScreenshotCaptureOutcome {
 #[test]
 fn a_queue_capture_that_cannot_be_sent_is_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("shot.png");
+    let path = dir.path().join_local("shot.png");
     std::fs::write(&path, tiny_png()).expect("written");
     let (tx, rx) = std::sync::mpsc::channel();
     drop(rx);
@@ -204,7 +205,7 @@ fn a_queue_capture_that_cannot_be_sent_is_removed() {
 #[test]
 fn a_queue_capture_left_in_the_channel_is_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("shot.png");
+    let path = dir.path().join_local("shot.png");
     std::fs::write(&path, tiny_png()).expect("written");
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(queue_outcome(path.clone())).expect("queued");
@@ -286,4 +287,38 @@ fn region_style_resolves_the_palette_and_scaled_drag_threshold() {
             .all(|v| v.as_str().is_some_and(|s| s.len() == 7))
     );
     assert_eq!(style["words"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn screenshot_crop_keeps_original_pixels_across_a_display_boundary() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "screenshot_crop_keeps_original_pixels_across_a_display_boundary",
+    ) {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    // An oversized desktop has a reduced preview. Its left and right displays
+    // meet at 1920 in the original bitmap, even if the left display is at -1920.
+    let pixels = image::RgbaImage::from_fn(4480, 64, |x, y| {
+        image::Rgba([if x < 1920 { 31 } else { 212 }, x as u8, y as u8, 255])
+    });
+    for region in [[1900, 15, 80, 30], [0, 0, 10, 20], [4460, 44, 20, 20]] {
+        let [x, y, width, height] = region;
+        let file = crop_desktop(&pixels, region).expect("queue image");
+        let path = file.path.clone();
+        let saved = image::open(&path).expect("read cropped PNG").to_rgba8();
+        assert_eq!(
+            saved,
+            image::imageops::crop_imm(&pixels, x, y, width, height).to_image()
+        );
+        drop(file);
+        assert!(!path.exists());
+    }
+    for invalid in [[0, 0, 0, 1], [4479, 0, 2, 1], [0, u32::MAX, 1, 2]] {
+        assert!(matches!(
+            crop_desktop(&pixels, invalid),
+            Err(CaptureError::Cancelled)
+        ));
+    }
 }

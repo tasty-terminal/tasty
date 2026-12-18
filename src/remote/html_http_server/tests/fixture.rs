@@ -37,7 +37,7 @@ impl Fixture {
                 match l.accept() {
                     Ok((stream, _)) => serve(stream, length, chunked, gzip, bad_gzip, &c, &b),
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(1))
+                        tasty_utils::time::sleep(Duration::from_millis(1))
                     }
                     Err(_) => break,
                 }

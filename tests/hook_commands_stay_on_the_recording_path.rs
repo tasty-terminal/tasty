@@ -4,6 +4,7 @@
 //! 관련 검사는 hook_failure_reason_stays_english에 있다.
 
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_cli::hook_failure::is_hook_method;
 use tasty_plugin_manifest::{CliSubcommandDecl, Manifest};
@@ -22,7 +23,7 @@ fn dispatch_without_recording(sub: &CliSubcommandDecl) -> Option<&'static str> {
 fn manifest_paths() -> Vec<PathBuf> {
     tasty_test_support::bundled_plugin_manifest_dirs()
         .into_iter()
-        .map(|dir| dir.join("tasty-plugin.toml"))
+        .map(|dir| dir.join_local("tasty-plugin.toml"))
         .collect()
 }
 

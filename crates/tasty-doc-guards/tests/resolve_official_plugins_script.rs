@@ -5,13 +5,15 @@
 //! 실행 비트와 스텁 실행에 기대므로 Unix에서만 돈다.
 
 #[cfg(unix)]
+use tasty_doc_guards::local_path::LocalPathExt as _;
+#[cfg(unix)]
 #[test]
 fn the_resolver_picks_classifies_and_records() {
     use tasty_doc_guards::epaint_fork::ACTIVE;
     use tasty_doc_guards::repo_root;
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("resolve-official-plugins");
     let output = tasty_doc_guards::git_env::command("bash")
-        .arg(repo_root().join("scripts/tests/resolve-official-plugins.sh"))
+        .arg(repo_root().join_local("scripts/tests/resolve-official-plugins.sh"))
         .arg(repo_root())
         .arg(scratch.path())
         .env(

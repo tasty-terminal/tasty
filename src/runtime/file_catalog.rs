@@ -46,6 +46,12 @@ impl HandlerCatalog {
     pub(crate) fn handler(&self, id: &HandlerId) -> Option<FileHandler> {
         self.0.handler(id)
     }
+    pub(crate) fn user_open_placement(
+        &self,
+        id: &HandlerId,
+    ) -> Option<tasty_file_handler::OpenPlacement> {
+        self.0.user_open_placement(id)
+    }
     pub(crate) fn list_handlers(&self) -> Vec<HandlerId> {
         self.0.list_handlers()
     }

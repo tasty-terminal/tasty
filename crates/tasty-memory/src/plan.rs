@@ -212,7 +212,7 @@ pub fn plan_create(
     title: &str,
     steps: Vec<PlanStep>,
 ) -> Result<u64> {
-    let now = now_ms_local();
+    let now = crate::unix_ms_now();
     let plan = Plan {
         id: plan_id.to_string(),
         title: title.to_string(),
@@ -406,7 +406,7 @@ where
         })?;
     let mut plan = plan_from_entry(&entry)?;
     mutate(&mut plan)?;
-    plan.updated_at = now_ms_local();
+    plan.updated_at = crate::unix_ms_now();
     validate_plan(&plan)?;
     let value = MemoryValue::Json(
         serde_json::to_value(&plan)
@@ -417,14 +417,6 @@ where
         cas,
     };
     store.put(owner, &scope, &key, &value, &opts)
-}
-
-fn now_ms_local() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

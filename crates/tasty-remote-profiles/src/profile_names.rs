@@ -60,6 +60,7 @@ pub(super) fn persist(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn names_are_exact_shared_and_stable_and_preserve_unknown_fields() {
@@ -105,7 +106,7 @@ name = " Mac"
             ]
         );
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("remote-profiles.toml");
+        let path = dir.path().join_local("remote-profiles.toml");
         std::fs::write(&path, raw).unwrap();
         {
             let _busy = tasty_utils::file_replace::lock(&path).unwrap();

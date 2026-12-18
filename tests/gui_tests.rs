@@ -5,6 +5,9 @@
 
 mod gui_common;
 
+#[cfg(unix)]
+use tasty_utils::local_path::LocalPathExt as _;
+
 use enigo::Key;
 use gui_common::shared;
 use serde_json::json;
@@ -94,7 +97,7 @@ fn test_the_toggle_binding_closes_the_settings_modal_and_escape_does_not() {
     });
 
     inst.press_key(Key::Escape);
-    std::thread::sleep(Duration::from_millis(600));
+    tasty_utils::time::sleep(Duration::from_millis(600));
     assert!(
         inst.ui_state().settings_modal_is_up(),
         "Escape 로 설정 모달이 닫혔다 — 동작이 바뀐 것이다. 이 시험과 그 근거 주석을 \
@@ -519,7 +522,7 @@ fn test_keyboard_not_sent_to_terminal_when_settings_open() {
 
     // 모달이 입력을 받는 경우와 구별하도록 본창에 직접 입력해 본창의 차단을 확인한다.
     inst.type_text_into_main_window("hello_should_not_appear");
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
 
     let result = inst.call(
         "surface.read_since_mark",
@@ -542,7 +545,7 @@ fn test_keyboard_not_sent_to_terminal_when_settings_open() {
     inst.call("surface.set_mark", serde_json::json!({ "surface_id": sid }));
     inst.type_text("echo overlay_control_marker");
     inst.press_key(Key::Return);
-    std::thread::sleep(Duration::from_millis(1000));
+    tasty_utils::time::sleep(Duration::from_millis(1000));
     let control = inst.call(
         "surface.read_since_mark",
         serde_json::json!({ "surface_id": sid, "strip_ansi": true }),
@@ -565,7 +568,7 @@ fn test_keyboard_sent_to_terminal_when_no_overlay() {
         s.workspace_count == initial_ws + 1
     });
 
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
 
     // 새 워크스페이스를 만든 뒤 포커스된 ID를 얻어 이전 터미널에 입력하지 않도록 한다.
     let sid = inst
@@ -577,7 +580,7 @@ fn test_keyboard_sent_to_terminal_when_no_overlay() {
     inst.type_text("echo gui_test_marker");
     inst.press_key(Key::Return);
 
-    std::thread::sleep(Duration::from_millis(1000));
+    tasty_utils::time::sleep(Duration::from_millis(1000));
 
     let result = inst.call(
         "surface.read_since_mark",
@@ -606,7 +609,7 @@ fn test_settings_window_is_interactive() {
         s.settings_modal_is_up()
     });
 
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
 
     inst.close_active_modal();
     inst.wait_for_ui("settings modal is gone", Duration::from_secs(3), |s| {
@@ -836,7 +839,13 @@ fn test_ime_preedit_flushed_on_non_popup_shortcut() {
     inst.wait_for_ui("ws created", Duration::from_secs(3), |s| {
         s.workspace_count == initial_ws + 1
     });
-    std::thread::sleep(Duration::from_millis(500)); // shell ready
+    wait_for_input_result("new shell prompt", || {
+        inst.debug_focused_surface().is_some_and(|sid| {
+            inst.call("surface.screen_text", json!({"surface_id":sid}))["text"]
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty())
+        })
+    });
 
     let pre = inst.call("surface.ime_preedit", serde_json::json!({ "text": "한" }));
     let sid = pre["surface_id"]
@@ -847,18 +856,11 @@ fn test_ime_preedit_flushed_on_non_popup_shortcut() {
     // preedit 자체는 화면에 에코되지 않아 mark 이후 출력으로 단축키의 전송을 확인한다.
     inst.call("surface.set_mark", serde_json::json!({ "surface_id": sid }));
 
-    inst.press_ctrl(Key::Unicode('b'));
-    std::thread::sleep(Duration::from_millis(500));
-
-    let out = inst.call(
-        "surface.read_since_mark",
-        serde_json::json!({ "surface_id": sid, "strip_ansi": true }),
-    );
-    let text = out["text"].as_str().unwrap_or("");
-    assert!(
-        text.contains("한"),
-        "flush: 조합 중 문자는 단축키 시 PTY 로 확정 전송돼야 한다. Got: {text:?}"
-    );
+    // Ctrl+B는 이제 셸로 전달된다. 양쪽 프리셋의 확대 초기화 단축키를 사용한다.
+    inst.press_alt(Key::Unicode('0'));
+    wait_for_input_result("preedit committed to the PTY", || {
+        read_since_mark(&inst, sid).contains('한')
+    });
     let status = inst.call("surface.ime_status", serde_json::json!({}));
     assert_eq!(
         status["has_preedit"],
@@ -866,7 +868,6 @@ fn test_ime_preedit_flushed_on_non_popup_shortcut() {
         "flush 후 preedit 은 비워져야 한다"
     );
 
-    inst.press_ctrl(Key::Unicode('b'));
     inst.press_alt_shift(Key::Unicode('w'));
     inst.wait_for_ui("ws closed", Duration::from_secs(3), |s| {
         s.workspace_count == initial_ws
@@ -883,13 +884,13 @@ fn test_ime_preedit_cleared_on_popup_focus_shortcut() {
     inst.wait_for_ui("ws created", Duration::from_secs(3), |s| {
         s.workspace_count == initial_ws + 1
     });
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
 
     inst.press_ctrl(Key::Unicode('f'));
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     let (w, h) = inst.client_size();
     inst.click_at(w / 2, h * 3 / 4); // 상단 앵커 search_bar 를 피해 터미널 영역 클릭
-    std::thread::sleep(Duration::from_millis(200));
+    tasty_utils::time::sleep(Duration::from_millis(200));
 
     // 팝업이 열리지 않아도 뒤의 부정 단정이 통과할 수 있어 먼저 열림 상태를 확인한다.
     let popups = inst.call("debug.host_popup.list", serde_json::json!({}));
@@ -920,7 +921,7 @@ fn test_ime_preedit_cleared_on_popup_focus_shortcut() {
     inst.call("surface.set_mark", serde_json::json!({ "surface_id": sid }));
 
     inst.press_ctrl(Key::Unicode('f'));
-    std::thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
 
     let out = inst.call(
         "surface.read_since_mark",
@@ -944,9 +945,21 @@ fn test_ime_preedit_cleared_on_popup_focus_shortcut() {
 // 포인터는 debug IPC로 winit·egui 입력 경로에 주입한다. GUI 인스턴스와 디스플레이는 필요하다.
 // 레이아웃 좌표가 있는 활성 워크스페이스를 사용한다. IPC로 만든 워크스페이스는 자동 활성화되지 않는다.
 
-/// 주입 후 상태 반영을 기다리는 고정 간격이다. 반영 완료를 직접 동기화하지는 않는다.
+fn wait_for_input_result(description: &str, mut observed: impl FnMut() -> bool) {
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_secs(4),
+            Duration::from_millis(20),
+            |_| observed()
+        ),
+        "{description}"
+    );
+}
+
+/// 입력이 오지 않았음이나 이전 제스처 종료를 직접 알리는 응답이 없는 경우의 관측 간격이다.
+/// 이 대기만으로 이벤트 경로가 끝났다고 단정하지 않는다.
 fn settle() {
-    std::thread::sleep(Duration::from_millis(150));
+    tasty_utils::time::sleep(Duration::from_millis(150));
 }
 
 #[test]
@@ -979,7 +992,9 @@ fn click_to_activate_moves_focus() {
 
     inst.inject_mouse(new_sid, 0.5, 0.5, "press", 0);
     inst.inject_mouse(new_sid, 0.5, 0.5, "release", 0);
-    settle();
+    wait_for_input_result("clicked surface focus", || {
+        inst.debug_focused_surface() == Some(new_sid)
+    });
 
     assert_eq!(
         inst.debug_focused_surface(),
@@ -1004,7 +1019,12 @@ fn drag_creates_local_selection() {
     inst.inject_mouse(sid, 0.5, 0.4, "move", 0);
     inst.inject_mouse(sid, 0.7, 0.6, "move", 0);
     inst.inject_mouse(sid, 0.7, 0.6, "release", 0);
-    settle();
+    wait_for_input_result("completed drag", || {
+        let selection = inst.debug_selection();
+        selection["present"] == true
+            && selection["empty"] == false
+            && selection["dragging"] == false
+    });
 
     let sel = inst.debug_selection();
     assert_eq!(sel["present"], json!(true), "selection should be present");
@@ -1040,7 +1060,9 @@ fn right_click_opens_terminal_menu() {
     inst.inject_mouse(sid, 0.5, 0.5, "press", 2);
     // Linux에서는 컨텍스트 메뉴를 release에서 열므로 press와 release를 모두 보낸다.
     inst.inject_mouse(sid, 0.5, 0.5, "release", 2);
-    settle();
+    wait_for_input_result("terminal context menu", || {
+        inst.debug_pending_menu()["present"] == true
+    });
 
     let menu = inst.debug_pending_menu();
     assert_eq!(
@@ -1297,8 +1319,8 @@ fn right_click_on_a_permission_denied_explorer_opens_no_menu() {
     use std::os::unix::fs::PermissionsExt;
 
     let base = tempfile::tempdir().expect("create temp folder");
-    let locked = base.path().join("locked");
-    let open = base.path().join("open");
+    let locked = base.path().join_local("locked");
+    let open = base.path().join_local("open");
     std::fs::create_dir_all(&locked).expect("create locked folder");
     std::fs::create_dir_all(&open).expect("create open folder");
     let _restore_on_drop = tasty_test_support::DirModeRestore::of([&locked]);
@@ -1468,7 +1490,9 @@ fn mouse_test_terminal(inst: &gui_common::GuiTestInstance) -> u64 {
     let sid = created["surface_id"].as_u64().expect("created terminal");
     let index = created["tab_count"].as_u64().expect("created tab count") - 1;
     inst.call("debug.switch_tab", json!({"index":index}));
-    settle();
+    wait_for_input_result("terminal tab focus", || {
+        inst.debug_focused_surface() == Some(sid)
+    });
     assert_eq!(
         inst.debug_focused_surface(),
         Some(sid),
@@ -1493,7 +1517,7 @@ fn enable_mouse_tracking(inst: &gui_common::GuiTestInstance, sid: u64, mode: &st
             "printf '\\e[?1000l\\e[?1002l\\e[?1003l{enable}\\e[?1006h%s%s\\n' '__TASTY_MOUSE_' '{mode}_READY__'; cat -v\n"
         ) }),
     );
-    std::thread::sleep(Duration::from_millis(400));
+    tasty_utils::time::sleep(Duration::from_millis(400));
     let output = read_since_mark(inst, sid);
     assert!(
         output.contains(&format!("__TASTY_MOUSE_{mode}_READY__")),
@@ -1540,7 +1564,7 @@ fn hover_motion_reported_only_for_mode_1003() {
         "surface.send",
         json!({ "surface_id": sid, "text": "\u{3}" }),
     );
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     enable_mouse_tracking(&inst, sid, "1002");
     inst.call("surface.set_mark", json!({ "surface_id": sid }));
     for fx in [0.30_f32, 0.45, 0.60] {
@@ -1588,12 +1612,12 @@ fn hover_motion_never_reaches_a_non_focused_surface() {
         "surface.send",
         json!({ "surface_id": focused, "text": "\u{3}" }),
     );
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     inst.call(
         "surface.send",
         json!({ "surface_id": focused, "text": "printf '\\e[?1003l\\e[?1006l'\n" }),
     );
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     inst.call("surface.set_mark", json!({ "surface_id": focused }));
 
     enable_mouse_tracking(&inst, other, "1003");
@@ -1653,7 +1677,7 @@ fn drag_motion_carries_the_pressed_button() {
         "surface.send",
         json!({ "surface_id": sid, "text": "\u{3}" }),
     );
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     enable_mouse_tracking(&inst, sid, "off");
     // A prior tracking gesture need not erase an existing local selection.
     // Establish the empty-selection precondition using the ordinary local click path.
@@ -1712,9 +1736,9 @@ fn test_palette_paste_records_user_typing() {
         "debug.host_popup.open",
         json!({ "popup_id": "command_palette" }),
     );
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     inst.call("debug.inject_egui_text", json!({ "text": "paste" }));
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     inst.call("debug.inject_egui_key", json!({ "key": "Enter" }));
 
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -1788,14 +1812,18 @@ fn assert_paste_carries_the_clipboard_text(
         assert_eq!(r["injected"], json!(true), "{params} -> {r}");
         r["pushed"].as_str().unwrap_or_default().to_string()
     };
-    let settle = || std::thread::sleep(Duration::from_millis(300));
+    let settle = || tasty_utils::time::sleep(Duration::from_millis(300));
 
     inst.call("clipboard.set_text", json!({ "text": mark }));
     inst.call(
         "debug.host_popup.open",
         json!({ "popup_id": "command_palette" }),
     );
-    settle();
+    inst.wait_for_ui(
+        "command palette ready for paste",
+        Duration::from_secs(3),
+        |s| s.gate_terms.host_popup_focused,
+    );
     assert_eq!(key("V", true, Some(&["command"])), "paste");
     key("V", false, None);
     settle();
@@ -1810,16 +1838,26 @@ fn assert_paste_carries_the_clipboard_text(
     settle();
     key("Escape", true, None);
     key("Escape", false, None);
-    settle();
+    inst.wait_for_ui(
+        "palette closed after copying",
+        Duration::from_secs(3),
+        |s| !s.gate_terms.host_popup_focused,
+    );
 
     inst.call(
         "debug.host_popup.open",
         json!({ "popup_id": "command_palette" }),
     );
-    settle();
+    inst.wait_for_ui("palette ready for command", Duration::from_secs(3), |s| {
+        s.gate_terms.host_popup_focused
+    });
     inst.call("debug.inject_egui_text", json!({ "text": "paste" }));
     settle();
-    inst.call("debug.inject_egui_key", json!({ "key": "Enter" }));
+    key("Enter", true, Some(&[]));
+    key("Enter", false, None);
+    inst.wait_for_ui("palette command executed", Duration::from_secs(3), |s| {
+        !s.gate_terms.host_popup_focused
+    });
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut screen = String::new();
     tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(100), |_| {
@@ -1847,7 +1885,7 @@ fn assert_paste_carries_the_clipboard_text(
 #[test]
 #[ignore]
 fn test_egui_key_injection_uses_each_windows_own_egui_state() {
-    let inst = shared();
+    let inst = gui_common::GuiTestInstance::spawn();
     let pushed = |params: serde_json::Value| -> String {
         let r = inst.call("debug.inject_egui_key", params.clone());
         assert_eq!(r["injected"], json!(true), "{params} -> {r}");
@@ -1901,6 +1939,7 @@ fn test_egui_key_injection_uses_each_windows_own_egui_state() {
     inst.wait_for_ui("settings modal is gone", Duration::from_secs(3), |s| {
         !s.settings_modal_is_up()
     });
+    inst.focus();
     // 창 지정 입구의 붙여넣기 글자도 클립보드 값 그대로다.
     assert_paste_carries_the_clipboard_text(&inst, Some(main), "EGUI_WINDOW_PASTE_MARK");
     // 메인 창 붙여넣기가 터미널 입력줄에 닿았을 수 있어 다음 시험을 위해 줄을 비운다.
@@ -1941,10 +1980,26 @@ fn late_new_tab_with_press(
     press: Option<u64>,
 ) -> (bool, Option<u64>, Option<u64>, u64) {
     let before = surface_ids(inst);
-    inst.press_alt(Key::Unicode('t'));
-    // X 키 사건이 IPC 누름보다 먼저 처리되게 기다린다. 부하 아래 생성은 그보다 오래 걸리고, 그 안에 끝난 회차는
-    // 반환값으로 가른다.
-    std::thread::sleep(Duration::from_millis(600));
+    // press_alt waits after the chord. That wait can exceed the entire creation, so send
+    // the chord directly and use the new tab's pane below to verify event ordering.
+    use enigo::{Direction, Keyboard};
+    let previous = inst.last_tab_request();
+    inst.enigo.key(Key::Alt, Direction::Press).unwrap();
+    inst.enigo.key(Key::Unicode('t'), Direction::Click).unwrap();
+    inst.enigo.key(Key::Alt, Direction::Release).unwrap();
+    // The IPC press must follow dispatch of this specific X key. An early press can
+    // otherwise precede capture of the navigation generation even in the same pane.
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_secs(4),
+            Duration::from_millis(1),
+            |_| inst
+                .last_tab_request()
+                .is_some_and(|line| Some(&line) != previous.as_ref())
+        ),
+        "missing Alt+T dispatch {}",
+        inst.diag_tail()
+    );
     let existed = surface_ids(inst).len() > before.len();
     if let Some(target) = press {
         inst.inject_mouse(target, 0.5, 0.5, "press", 0);
@@ -1958,9 +2013,9 @@ fn late_new_tab_with_press(
             break *new;
         }
         assert!(Instant::now() < deadline, "새 탭이 10초 안에 생기지 않았다");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     };
-    std::thread::sleep(Duration::from_secs(1));
+    tasty_utils::time::sleep(Duration::from_secs(1));
     (existed, after_press, inst.debug_focused_surface(), created)
 }
 
@@ -1971,7 +2026,7 @@ fn late_new_tab_with_press(
 #[test]
 #[ignore]
 fn late_new_tab_and_an_intervening_press_baseline() {
-    let mut inst = shared();
+    let mut inst = gui_common::GuiTestInstance::spawn_with_intent_log(true);
     let initial_ws = inst.ui_state().workspace_count;
     inst.press_alt(Key::Unicode('n'));
     inst.wait_for_ui("ws created", Duration::from_secs(3), |s| {
@@ -2013,7 +2068,7 @@ fn late_new_tab_and_an_intervening_press_baseline() {
                 "surface.send",
                 json!({ "surface_id": b, "text": "seq 1 300000\r" }),
             );
-            std::thread::sleep(Duration::from_millis(300));
+            tasty_utils::time::sleep(Duration::from_millis(300));
             let (existed, after_press, end, created) = late_new_tab_with_press(&mut inst, press);
             // 새 탭이 A 의 pane 에 생겼으면 Alt+T 를 누름보다 먼저 처리했다. B 의 pane 이면 키보다 IPC 누름이
             // 먼저 처리된 회차라 장면이 성립하지 않는다.

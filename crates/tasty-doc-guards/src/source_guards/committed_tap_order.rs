@@ -3,9 +3,11 @@
 //! delivery, binding validity, or every possible tap producer. Runtime stream tests remain separate.
 
 use super::{fn_body, mask_non_code, repo_root};
+use crate::local_path::LocalPathExt as _;
 
 fn body(path: &str, function: &str) -> String {
-    let source = std::fs::read_to_string(repo_root().join(path)).expect("tap producer source");
+    let source =
+        std::fs::read_to_string(repo_root().join_local(path)).expect("tap producer source");
     fn_body(&mask_non_code(&source), function)
         .expect("tap producer body")
         .split_whitespace()
@@ -25,7 +27,7 @@ fn ordered(source: &str, tokens: &[&str]) -> bool {
 
 const RESULT_ORDER: &[&str] = &[
     "matches_client_binding(",
-    "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,history_omitted(&response),undo_failure(&response),workspace_closed(&response),)",
+    "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,created_workspace,history_omitted(&response),undo_failure(&response),workspace_closed(&response),)",
     "response.idempotent_replay",
     "workspace_holder(remote.workspace)",
     "StreamControl::StructuralDelta",
@@ -98,7 +100,7 @@ fn moving_taps_ahead_of_delta_or_out_of_sent_is_detected() {
     ));
     assert!(!ordered(
         &source.replace(
-            "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,history_omitted(&response),undo_failure(&response),workspace_closed(&response),)",
+            "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,created_workspace,history_omitted(&response),undo_failure(&response),workspace_closed(&response),)",
             "if!removed()"
         ),
         RESULT_ORDER

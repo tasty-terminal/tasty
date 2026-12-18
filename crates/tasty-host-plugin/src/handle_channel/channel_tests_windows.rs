@@ -44,7 +44,7 @@ impl RawClient {
             if h != INVALID_HANDLE_VALUE && !h.is_null() {
                 return Self(h);
             }
-            thread::sleep(Duration::from_millis(20));
+            tasty_utils::time::sleep(Duration::from_millis(20));
         }
         panic!("RawClient: could not connect to {name}");
     }
@@ -138,7 +138,7 @@ fn windows_handle_channel_round_trip() {
             .send((slice[0], slice[1], slice[2]))
             .expect("send result");
         // mem 을 살려둔 채 잠시 대기 — host 가 먼저 drop 해도 매핑이 유효함을 보인다.
-        thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
     });
 
     // host: 등록된 mailbox 로 stream 수령.
@@ -191,6 +191,8 @@ fn windows_handle_channel_concurrent_read_write_no_deadlock() {
     let (attached_tx, attached_rx) = mpsc::channel::<u64>();
     let ep = endpoint.clone();
     let tok = token.to_string();
+    let (received_tx, received_rx) = mpsc::channel();
+    let (pending_tx, pending_rx) = mpsc::channel();
     let client = thread::spawn(move || {
         let c = RawClient::connect(&ep);
         c.write_line(&format!("{{\"plugin_id\":\"p\",\"token\":\"{tok}\"}}"));
@@ -203,8 +205,16 @@ fn windows_handle_channel_concurrent_read_write_no_deadlock() {
         };
         attached_tx.send(handle).expect("report attach");
         // host reader 가 blocking read 에서 풀리도록 Dirty 한 줄 보낸다.
-        c.write_line("{\"kind\":\"dirty\"}");
-        thread::sleep(Duration::from_millis(50));
+        c.write_line(
+            &serde_json::to_string(&HandleChannelMessage::Dirty {
+                id: SharedBufferId(1),
+                rect: None,
+            })
+            .unwrap(),
+        );
+        received_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("Dirty consumed");
     });
 
     let stream = rx
@@ -217,11 +227,21 @@ fn windows_handle_channel_concurrent_read_write_no_deadlock() {
     let reader_thread = thread::spawn(move || {
         let mut reader = reader;
         // Dirty 를 받을 때까지 blocking read. write 가 데드락하면 이건 영영 안 온다.
-        let _ = reader.recv_message();
-        read_done_tx.send(()).ok();
+        super::windows::PENDING_IO.set(Some(pending_tx));
+        let (reply, _) = reader.recv_message().expect("decode Dirty");
+        assert!(matches!(
+            reply,
+            HandleChannelMessage::Dirty {
+                id: SharedBufferId(1),
+                rect: None
+            }
+        ));
+        received_tx.send(()).expect("release client");
+        read_done_tx.send(()).expect("report read");
     });
-    // reader가 읽기를 시작할 기회를 준다. 진입 완료를 확인하는 동기화는 아니다.
-    thread::sleep(Duration::from_millis(100));
+    pending_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("ReadFile returned ERROR_IO_PENDING");
 
     // 이 write 는 reader 의 pending read 뒤에서 직렬화되면 데드락한다(동기 핸들). overlapped
     // 라면 즉시 완료. 별도 스레드에서 수행하고 타임아웃으로 데드락을 감지한다.

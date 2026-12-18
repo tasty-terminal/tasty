@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
 
@@ -68,7 +69,7 @@ fn walk(dir: &Path, floor: &Floor, keep: &dyn Fn(&Walked) -> bool) -> Vec<Walked
 
 /// 줄 주석과 die() 정의를 빼고 한 줄의 die 큰따옴표 문자열을 읽는다. 완전한 셸 구문 분석은 아니다.
 fn refusals() -> Vec<Refusal> {
-    let dir = root().join("scripts");
+    let dir = root().join_local("scripts");
     let mut out = Vec::new();
     for w in walk(&dir, &SCRIPT_FLOOR, &|w: &Walked| w.rel.ends_with(".sh")) {
         if NOT_A_GATE.iter().any(|(name, _)| w.rel.ends_with(name)) {
@@ -136,8 +137,8 @@ fn literals_in(line: &str) -> Vec<String> {
 /// 다른 게이트의 같은 문구를 증거로 쓰지 않도록 해당 스크립트 이름을 포함하는 시험 파일에서 찾는다.
 fn test_sources() -> Vec<(String, Vec<String>)> {
     let r = root();
-    let root_tests = r.join("tests");
-    let crate_tests = r.join("crates");
+    let root_tests = r.join_local("tests");
+    let crate_tests = r.join_local("crates");
 
     let mut files = walk(&root_tests, &ROOT_TESTS_FLOOR, &|w: &Walked| {
         w.rel.ends_with(".rs") && !w.rel.contains('/')
@@ -193,7 +194,8 @@ fn evidence<'a>(r: &Refusal, all: &[Refusal], lits: &'a [String], rest: &str) ->
 }
 
 fn body_without_messages(script: &str, all: &[Refusal]) -> String {
-    let mut body = fs::read_to_string(root().join("scripts").join(script)).unwrap_or_default();
+    let mut body =
+        fs::read_to_string(root().join_local("scripts").join_local(script)).unwrap_or_default();
     for r in all.iter().filter(|r| r.script == script) {
         body = body.replace(&r.message, "");
     }
@@ -259,7 +261,7 @@ fn refusals_without_words_of_their_own_stay_capped() {
 
 #[test]
 fn the_non_gate_list_names_real_scripts_with_reasons() {
-    let dir = root().join("scripts");
+    let dir = root().join_local("scripts");
     let scripts = walk(&dir, &SCRIPT_FLOOR, &|w: &Walked| w.rel.ends_with(".sh"));
     for (name, why) in NOT_A_GATE {
         assert!(

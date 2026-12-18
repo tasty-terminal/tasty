@@ -6,6 +6,8 @@ pub(super) mod field;
 mod probe;
 pub(super) mod remote;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 pub(super) use probe::AddressProbe;
 
 use std::path::{Component, Path, PathBuf};
@@ -14,7 +16,10 @@ use std::path::{Component, Path, PathBuf};
 #[derive(Clone, Copy, Debug)]
 pub enum Host<'a> {
     Local,
-    Remote { home: Option<&'a Path> },
+    Remote {
+        home: Option<&'a Path>,
+        syntax: tasty_remote::remote_path_syntax::RemoteSyntax,
+    },
 }
 
 /// 주소 입력이 가리키는 이동 대상.
@@ -69,10 +74,10 @@ pub fn resolve(
     if input.is_empty() {
         return None;
     }
-    if let Host::Remote { home } = host {
-        return Some(remote_target(input, current, home).map(AddressTarget::Remote));
+    if let Host::Remote { home, syntax } = host {
+        return Some(remote_target(input, current, home, syntax).map(AddressTarget::Remote));
     }
-    let home = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf());
+    let home = tasty_utils::path::os_home_dir();
     Some(local_path(input, current, home.as_deref()).and_then(check_local))
 }
 
@@ -85,7 +90,7 @@ fn local_path(
     home: Option<&Path>,
 ) -> Result<PathBuf, AddressRejection> {
     let raw = if let Some(rest) = home_relative(input) {
-        home.ok_or(AddressRejection::NoHome)?.join(rest)
+        home.ok_or(AddressRejection::NoHome)?.join_local(rest)
     } else {
         #[cfg(windows)]
         {
@@ -97,7 +102,7 @@ fn local_path(
             })?
         }
         #[cfg(not(windows))]
-        current.join(input)
+        current.join_local(input)
     };
     Ok(normalize(&raw))
 }
@@ -170,29 +175,32 @@ fn remote_target(
     input: &str,
     current: &Path,
     home: Option<&Path>,
+    source: tasty_remote::remote_path_syntax::RemoteSyntax,
 ) -> Result<PathBuf, AddressRejection> {
-    let bytes = input.as_bytes();
-    let windows_absolute = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'\\' | b'/');
-    let raw = if let Some(rest) = remote::home_relative(input) {
-        let home = home.ok_or(AddressRejection::RemoteHome)?;
-        remote::under_home(&home.to_string_lossy(), rest)
-    } else if input.starts_with('/') || input.starts_with('\\') || windows_absolute {
-        input.to_string()
+    use tasty_utils::host_path::RemotePath;
+    let dir = current.to_string_lossy();
+    let syntax = source.for_path(&dir);
+    let raw = if let Some(rest) = syntax.home_relative(input) {
+        let home = home.ok_or(AddressRejection::RemoteHome)?.to_string_lossy();
+        RemotePath::new(syntax, home).under_home(rest)
     } else {
-        let dir = current.to_string_lossy();
-        crate::adapters::ui::popup::file_picker::join_dir(true, &dir, input)
+        let path = RemotePath::new(source.for_path(input), input);
+        if path.is_absolute() || path.is_drive_relative() {
+            return Ok(path.normalize().wire().into());
+        }
+        RemotePath::new(syntax, dir).join(input)
     };
-    Ok(remote::normalize(&raw).into())
+    Ok(raw.normalize().wire().into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const NO_HOME: Host<'static> = Host::Remote { home: None };
+    const NO_HOME: Host<'static> = Host::Remote {
+        home: None,
+        syntax: tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
+    };
 
     fn remote_with_home(input: &str, current: &str, home: &str) -> PathBuf {
         let target = resolve(
@@ -200,6 +208,7 @@ mod tests {
             Path::new(current),
             Host::Remote {
                 home: Some(Path::new(home)),
+                syntax: tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
             },
         )
         .unwrap()
@@ -278,10 +287,10 @@ mod tests {
     #[test]
     fn a_file_path_opens_its_folder_and_picks_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("file.txt");
+        let file = dir.path().join_local("file.txt");
         std::fs::write(&file, b"x").unwrap();
-        std::fs::create_dir(dir.path().join("sub")).unwrap();
-        std::fs::write(dir.path().join("sub/한글 파일.md"), b"x").unwrap();
+        std::fs::create_dir(dir.path().join_local("sub")).unwrap();
+        std::fs::write(dir.path().join_local("sub/한글 파일.md"), b"x").unwrap();
         let cur = dir.path();
         assert_eq!(
             resolve(" file.txt ", cur, Host::Local),
@@ -293,8 +302,8 @@ mod tests {
         assert_eq!(
             resolve("sub/./한글 파일.md", cur, Host::Local),
             Some(Ok(AddressTarget::File {
-                dir: cur.join("sub"),
-                file: cur.join("sub/한글 파일.md")
+                dir: cur.join_local("sub"),
+                file: cur.join_local("sub/한글 파일.md")
             }))
         );
     }
@@ -305,12 +314,12 @@ mod tests {
         let cur = dir.path();
         assert_eq!(
             resolve("missing", cur, Host::Local),
-            Some(Err(AddressRejection::NotFound(cur.join("missing"))))
+            Some(Err(AddressRejection::NotFound(cur.join_local("missing"))))
         );
-        std::fs::create_dir(cur.join("sub")).unwrap();
+        std::fs::create_dir(cur.join_local("sub")).unwrap();
         assert_eq!(
             resolve("sub", cur, Host::Local),
-            Some(Ok(AddressTarget::Folder(cur.join("sub"))))
+            Some(Ok(AddressTarget::Folder(cur.join_local("sub"))))
         );
     }
 
@@ -319,28 +328,29 @@ mod tests {
     fn a_link_is_not_resolved_and_a_broken_link_is_picked_in_its_folder() {
         let dir = tempfile::tempdir().unwrap();
         let cur = dir.path();
-        std::fs::create_dir(cur.join("real")).unwrap();
-        std::fs::write(cur.join("real/notes.md"), b"n").unwrap();
-        std::os::unix::fs::symlink(cur.join("real"), cur.join("link")).unwrap();
-        std::os::unix::fs::symlink(cur.join("real/notes.md"), cur.join("note-link")).unwrap();
-        std::os::unix::fs::symlink(cur.join("gone"), cur.join("broken")).unwrap();
+        std::fs::create_dir(cur.join_local("real")).unwrap();
+        std::fs::write(cur.join_local("real/notes.md"), b"n").unwrap();
+        std::os::unix::fs::symlink(cur.join_local("real"), cur.join_local("link")).unwrap();
+        std::os::unix::fs::symlink(cur.join_local("real/notes.md"), cur.join_local("note-link"))
+            .unwrap();
+        std::os::unix::fs::symlink(cur.join_local("gone"), cur.join_local("broken")).unwrap();
         assert_eq!(
             resolve("link", cur, Host::Local),
-            Some(Ok(AddressTarget::Folder(cur.join("link"))))
+            Some(Ok(AddressTarget::Folder(cur.join_local("link"))))
         );
         // 파일 링크는 대상이 든 폴더가 아니라 링크가 든 폴더에서 링크를 고른다.
         assert_eq!(
             resolve("note-link", cur, Host::Local),
             Some(Ok(AddressTarget::File {
                 dir: cur.to_path_buf(),
-                file: cur.join("note-link")
+                file: cur.join_local("note-link")
             }))
         );
         assert_eq!(
             resolve("link/notes.md", cur, Host::Local),
             Some(Ok(AddressTarget::File {
-                dir: cur.join("link"),
-                file: cur.join("link/notes.md")
+                dir: cur.join_local("link"),
+                file: cur.join_local("link/notes.md")
             }))
         );
         // 대상이 없는 링크도 목록에 항목으로 보이므로 링크가 든 폴더에서 고른다.
@@ -348,7 +358,7 @@ mod tests {
             resolve("broken", cur, Host::Local),
             Some(Ok(AddressTarget::File {
                 dir: cur.to_path_buf(),
-                file: cur.join("broken")
+                file: cur.join_local("broken")
             }))
         );
     }
@@ -372,6 +382,27 @@ mod tests {
             resolve("~/x", Path::new("/srv"), NO_HOME),
             Some(Err(AddressRejection::RemoteHome))
         );
+    }
+
+    #[test]
+    fn announced_syntax_wins_over_drive_and_separator_heuristics() {
+        use tasty_remote::remote_path_syntax::RemoteSyntax;
+        use tasty_utils::host_path::PathSyntax;
+        for (syntax, input, expected) in [
+            (PathSyntax::Posix, r"C:\notes", r"/srv/C:\notes"),
+            (PathSyntax::Posix, r"~\docs", r"/srv/~\docs"),
+            (PathSyntax::Windows, r"C:notes", r"C:notes"),
+            (PathSyntax::Windows, r"\\nas\share\..\x", r"\\nas\share\x"),
+        ] {
+            let host = Host::Remote {
+                home: None,
+                syntax: RemoteSyntax::Announced(syntax),
+            };
+            assert_eq!(
+                resolve(input, Path::new("/srv"), host),
+                Some(Ok(AddressTarget::Remote(expected.into())))
+            );
+        }
     }
 
     #[test]

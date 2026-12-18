@@ -2,6 +2,7 @@
 use super::EntryResponseSource;
 use std::{cell::RefCell, sync::Arc, task::Poll};
 use tasty_remote::html_body::{NativeBodyResponse, ResponseWait};
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(in crate::host_api::webview) struct PendingResponse {
     args: ICoreWebView2WebResourceRequestedEventArgs,
@@ -26,7 +27,7 @@ impl EntryEnvironment {
     pub fn new() -> std::io::Result<Self> {
         let root = tasty_utils::path::tasty_home()
             .ok_or_else(|| std::io::Error::other("Tasty home is unavailable"))?
-            .join("webview/entries");
+            .join_local("webview/entries");
         std::fs::create_dir_all(&root)?;
         let profile = tempfile::Builder::new().prefix("entry-").tempdir_in(root)?;
         use std::os::windows::ffi::OsStrExt;

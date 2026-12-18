@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect};
 use tasty_model::{ExplorerPanel, ExplorerViewMode};
@@ -32,6 +33,7 @@ struct Harness {
     /// 마지막 프레임이 낸 동작.
     action: Option<super::ExplorerAction>,
     /// 마지막 프레임이 그린 글자 전부.
+    parent_rect: Option<Rect>,
     texts: Vec<String>,
     cell: Rect,
     /// 마지막 프레임이 칠한 사각형의 채움색.
@@ -69,6 +71,7 @@ impl Harness {
             view,
             focused: false,
             action: None,
+            parent_rect: None,
             texts: Vec::new(),
             cell: CELL,
             fills: Vec::new(),
@@ -125,6 +128,15 @@ impl Harness {
                 _ => None,
             })
             .collect();
+        self.parent_rect = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t)
+                if t.galley.text() == ".."
+                    && s.clip_rect.contains(t.visual_bounding_rect().center()) =>
+            {
+                Some(t.visual_bounding_rect())
+            }
+            _ => None,
+        });
         self.texts = out
             .shapes
             .iter()
@@ -443,7 +455,7 @@ fn a_remote_name_stays_read_only_in_place_until_the_server_answers() {
         let waiting = |h: &Harness| h.view.create.as_ref().and_then(|c| c.waiting_path());
         assert_eq!(
             waiting(&h),
-            Some(PathBuf::from(DIR).join("New folder")),
+            Some(PathBuf::from(DIR).join_local("New folder")),
             "{mode:?}: the row stays and waits"
         );
         // 기다리는 동안 Esc·포커스 잃음·글자 입력은 줄을 닫거나 바꾸지 않는다.

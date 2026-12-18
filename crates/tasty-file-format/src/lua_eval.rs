@@ -118,10 +118,11 @@ mod tests {
     use super::*;
     use crate::evaluator::DeepCtx;
     use std::path::PathBuf;
+    use tasty_utils::local_path::LocalPathExt as _;
     use tempfile::TempDir;
 
     fn write_tmp(dir: &TempDir, name: &str, bytes: &[u8]) -> PathBuf {
-        let p = dir.path().join(name);
+        let p = dir.path().join_local(name);
         std::fs::write(&p, bytes).expect("write tmp");
         p
     }

@@ -17,7 +17,7 @@ impl PluginManager {
             .iter()
             .find(|p| p.manifest.id == plugin_id)
             .ok_or_else(|| format!("plugin '{plugin_id}' is not installed"))?;
-        if pkg.manifest.api_version != tasty_plugin_manifest::HOST_API_VERSION {
+        if !tasty_plugin_manifest::supports_api(&pkg.manifest.api_version) {
             return Err(format!(
                 "plugin '{plugin_id}' has api_version '{}' incompatible with host '{}'",
                 pkg.manifest.api_version,
@@ -30,7 +30,7 @@ impl PluginManager {
     /// 실행 중인 plugin의 팝업 선언을 등록한다. 같은 id가 있으면 바꾼다.
     ///
     /// 이미 열린 인스턴스는 연 때의 선언을 유지하고, 새 선언은 다음 열기부터 쓴다.
-    /// 실행 중 선언은 egui-mesh로 그리므로 매니페스트 `api_version`이 host와 같아야 한다.
+    /// 실행 중 선언은 egui-mesh로 그리므로 매니페스트 `api_version`이 host와 호환돼야 한다.
     pub fn declare_popup(
         &mut self,
         plugin_id: &str,

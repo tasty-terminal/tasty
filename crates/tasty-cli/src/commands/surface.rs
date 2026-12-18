@@ -13,6 +13,15 @@ pub enum SurfaceCommands {
         #[arg(value_parser=["on","off"])]
         state: String,
     },
+    /// Report work in progress on a surface
+    SetBusy {
+        /// Surface ID
+        #[arg(long)]
+        surface: u32,
+        /// Whether work is in progress
+        #[arg(long, action = clap::ArgAction::Set)]
+        busy: bool,
+    },
     /// Open a file in an existing surface using a registered kind
     OpenFile {
         /// Target surface ID

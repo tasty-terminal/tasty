@@ -5,6 +5,7 @@ use crate::state::surface_focus::TerminalFocusPaint;
 use crate::state::terminal_view::{TerminalDisplay, TerminalPaintRegion};
 use std::sync::Arc;
 use tasty_terminal::{Terminal, TerminalViewport};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 #[ignore = "requires an isolated X11 display and GPU adapter"]
@@ -87,8 +88,8 @@ fn render_and_capture_terminal_pixels_without_an_engine_session() {
         None,
     );
     let dir = tempfile::tempdir().unwrap();
-    let frame = dir.path().join("frame.png");
-    let capture = dir.path().join("capture.png");
+    let frame = dir.path().join_local("frame.png");
+    let capture = dir.path().join_local("capture.png");
     gpu.capture_frame_to_png(&texture, gpu.size.width, gpu.size.height, &frame);
     gpu.capture_surface_to_png(screenshot, true, &capture);
     let line = gpu.renderer.cell_height() as u32;

@@ -205,7 +205,7 @@ fn assert_rejection_closes(
             std::time::Instant::now() < deadline,
             "the server kept accepting body bytes after the rejection"
         );
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
 }
 

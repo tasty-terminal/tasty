@@ -47,10 +47,6 @@ pub(crate) enum TicketOutcome {
     Accepted,
     Rejected(PasteRejection),
     /// 보낸 뒤 받았는지 모르게 끝났다(mirror 회신 전 단절).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "produced by the mirror receipt path")
-    )]
     Unknown,
 }
 
@@ -62,6 +58,7 @@ pub(crate) struct TicketEnd {
 
 /// 진행 중인 실행. 대상과 engine은 시작 때 고정한다.
 pub(crate) struct PasteRun {
+    remote: Option<super::remote::Destination>,
     ticket: Ticket,
     item: ItemId,
     mode: PasteMode,
@@ -74,7 +71,6 @@ pub(crate) struct PasteRun {
 #[derive(Clone, Debug)]
 pub(crate) struct Issue {
     pub(crate) ticket: Ticket,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the queue paste keys"))]
     pub(crate) item: ItemId,
     pub(crate) engine: EngineId,
     pub(crate) target: SurfaceBinding,
@@ -86,9 +82,7 @@ pub(crate) struct Issue {
 /// 실행 시작 결과.
 #[derive(Debug)]
 pub(crate) enum StartPaste {
-    Started(
-        #[cfg_attr(not(test), expect(dead_code, reason = "sent by the queue paste keys"))] Issue,
-    ),
+    Started(Issue),
     /// 대기열이 비었다. 아무것도 보내지 않았다.
     Empty,
     /// 다른 실행이 진행 중이다(연타 포함). 아무것도 보내지 않았다.
@@ -96,9 +90,7 @@ pub(crate) enum StartPaste {
     /// 수락 회신을 받을 수 없는 mirror 대상이다.
     Unsupported,
     /// 전체 붙여넣기의 첫 항목이 결과 불명이라 보내지 않았다.
-    Stopped(
-        #[cfg_attr(not(test), expect(dead_code, reason = "shown by the queue paste keys"))] ItemId,
-    ),
+    Stopped(ItemId),
 }
 
 /// 원본 파일과 함께 engine에 넘기는 대기열 번호표. 일반 붙여넣기에는 없다.
@@ -111,21 +103,18 @@ pub(crate) struct QueueTicket {
 impl ScreenshotQueue {
     /// 실행을 시작하고 첫 항목을 고른다. 한 장 키로 결과 불명 항목을 고르면 그것이 다시 보내기다.
     /// 시작했으면 호출자가 `App::issue_queue_paste`로 보낸다.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by the queue paste keys")
-    )]
     pub(crate) fn begin_paste(
         &mut self,
         mode: PasteMode,
         engine: EngineId,
         target: SurfaceBinding,
         origin_view: std::sync::Weak<()>,
+        remote: Option<super::remote::Destination>,
     ) -> StartPaste {
         if self.run.is_some() {
             return StartPaste::Busy;
         }
-        if target.mirror_workspace().is_some() {
+        if target.mirror_workspace().is_some() != remote.is_some() {
             return StartPaste::Unsupported;
         }
         let Some(&first) = self.queue.first() else {
@@ -136,6 +125,7 @@ impl ScreenshotQueue {
         }
         let ticket = self.claim(first);
         self.run = Some(PasteRun {
+            remote,
             ticket,
             item: first,
             mode,
@@ -147,6 +137,14 @@ impl ScreenshotQueue {
             Some(issue) => StartPaste::Started(issue),
             None => StartPaste::Empty,
         }
+    }
+
+    pub(super) fn remote_issue(
+        &self,
+        ticket: Ticket,
+    ) -> Option<(Issue, super::remote::Destination)> {
+        let run = self.run.as_ref().filter(|r| r.ticket == ticket)?;
+        Some((self.issue()?, run.remote.clone()?))
     }
 
     fn claim(&mut self, id: ItemId) -> Ticket {
@@ -280,9 +278,51 @@ pub(crate) fn issue_into(engine: &mut EngineMut<'_>, issue: &Issue) -> Option<Ti
 }
 
 impl App {
+    /// Only surface the rejection of a still-current ticket to the window that started it.
+    fn settle_queue_ticket(&mut self, end: TicketEnd) -> Option<Issue> {
+        if end.outcome == TicketOutcome::Unknown
+            && let Some(run) = self
+                .screenshot_queue
+                .run
+                .as_ref()
+                .filter(|run| run.ticket == end.ticket)
+        {
+            let view = run.origin_view.clone();
+            self.toast_screenshot_origin(
+                &view,
+                crate::i18n::t("toast.screenshot_queue_stopped_unknown").to_string(),
+                crate::adapters::ui::ToastKind::Warning,
+            );
+        }
+        if let TicketOutcome::Rejected(reason) = end.outcome
+            && let Some(run) = self
+                .screenshot_queue
+                .run
+                .as_ref()
+                .filter(|run| run.ticket == end.ticket)
+        {
+            let view = run.origin_view.clone();
+            let detail = match reason {
+                PasteRejection::TargetRetired => "terminal closed or replaced",
+                PasteRejection::HardOccupied => "terminal controlled remotely",
+                PasteRejection::SaveRejected => "image worker unavailable",
+                PasteRejection::SaveFailed => "image copy failed",
+                PasteRejection::InputClosed => "terminal input closed",
+                PasteRejection::Unsupported => "target unavailable",
+                PasteRejection::Shutdown => return self.screenshot_queue.finish(end),
+            };
+            self.toast_screenshot_origin(
+                &view,
+                crate::i18n::t_fmt_fit("toast.screenshot_queue_paste_failed", detail),
+                crate::adapters::ui::ToastKind::Error,
+            );
+        }
+        self.screenshot_queue.finish(end)
+    }
+
     /// 번호표를 끝내고 전체 붙여넣기면 다음 항목을 보낸다.
     pub(crate) fn finish_queue_ticket(&mut self, end: TicketEnd) {
-        if let Some(next) = self.screenshot_queue.finish(end) {
+        if let Some(next) = self.settle_queue_ticket(end) {
             self.issue_queue_paste(next);
         }
     }
@@ -291,6 +331,15 @@ impl App {
     /// 전체 붙여넣기면 다음 항목으로 넘어간다.
     pub(crate) fn issue_queue_paste(&mut self, mut issue: Issue) {
         loop {
+            if let Some((_, dest)) = self.screenshot_queue.remote_issue(issue.ticket) {
+                if let Err(reason) = self.upload_queue_item(dest, &issue) {
+                    self.finish_queue_ticket(TicketEnd {
+                        ticket: issue.ticket,
+                        outcome: TicketOutcome::Rejected(reason),
+                    });
+                }
+                return;
+            }
             let end = match self.engines.get_mut(issue.engine) {
                 Some(mut engine) => match issue_into(&mut engine, &issue) {
                     Some(end) => end,
@@ -301,7 +350,7 @@ impl App {
                     outcome: TicketOutcome::Rejected(PasteRejection::Shutdown),
                 },
             };
-            match self.screenshot_queue.finish(end) {
+            match self.settle_queue_ticket(end) {
                 Some(next) => issue = next,
                 None => return,
             }
@@ -322,6 +371,14 @@ impl App {
     /// 함께 사라졌어도 실행이 남지 않는다. 그 뒤 도착하는 저장 결과는 이미 끝난 번호표라 무시된다.
     /// 저장소가 바뀌었으면 저장소를 보는 창을 다시 그린다.
     pub(crate) fn settle_screenshot_queue(&mut self) {
+        self.poll_remote_paste();
+        if let Some(limit) = self
+            .engines()
+            .primary()
+            .map(|e| e.runtime.settings.general.screenshot_history)
+        {
+            self.screenshot_queue.set_history_limit(limit);
+        }
         let engines = &self.engines;
         if let Some(ticket) = self
             .screenshot_queue
@@ -331,6 +388,40 @@ impl App {
                 ticket,
                 outcome: TicketOutcome::Rejected(PasteRejection::Shutdown),
             });
+        }
+        use crate::adapters::ui::capture_queue::{Action, ID};
+        for main in self.view.views.values_mut().filter_map(|v| v.as_main_mut()) {
+            match main.state.dialogs.capture_queue.action.take() {
+                Some(Action::Remove(id)) => {
+                    if let Err(error) = self.screenshot_queue.remove(id) {
+                        tracing::debug!(?error, "capture no longer removable");
+                    }
+                }
+                Some(Action::Insert(id, index)) => {
+                    match self.screenshot_queue.item(id).map(|i| i.place) {
+                        Some(Place::Queued) => {
+                            self.screenshot_queue.move_in_queue(id, index);
+                        }
+                        Some(Place::History) => {
+                            self.screenshot_queue.restore_from_history(id, index);
+                        }
+                        _ => {}
+                    }
+                }
+                None => {}
+            }
+        }
+        for main in self.view.views.values_mut().filter_map(|v| v.as_main_mut()) {
+            if (main.state.popups.is_open(ID)
+                || main.state.dialogs.capture_queue.selector.is_some())
+                && main
+                    .state
+                    .dialogs
+                    .capture_queue
+                    .sync(&self.screenshot_queue, self.screenshot_queue.history_limit)
+            {
+                crate::view::ui::View::mark_dirty(main);
+            }
         }
         if self.screenshot_queue.take_wake() {
             // 저장소는 앱 전체에 하나이므로 어느 창의 대기열·캡처 화면이든 같은 내용을 그린다.

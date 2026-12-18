@@ -478,8 +478,8 @@ mod tests {
     }
 
     fn home() -> String {
-        directories::BaseDirs::new()
-            .map(|d| d.home_dir().to_string_lossy().into_owned())
+        tasty_utils::path::os_home_dir()
+            .map(|d| d.to_string_lossy().into_owned())
             .expect("home dir")
     }
 

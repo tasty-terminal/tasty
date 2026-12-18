@@ -95,6 +95,10 @@ const BUILTIN_TOOLS: &[BuiltinTool] = &[
         label_key: "filepicker.tools_menu_item",
         action: BuiltinAction::FilePicker,
     },
+    BuiltinTool {
+        label_key: "screenshot_queue.menu_item",
+        action: BuiltinAction::Popup(super::capture_queue::ID),
+    },
 ];
 
 pub(crate) enum ToolChoice {
@@ -604,6 +608,7 @@ fn draft_run(
     target: &CommandTarget,
 ) -> Result<DraftRun, ToolBlocked> {
     match action {
+        ToolAction::OpenWindow { .. } => Ok(DraftRun::NoSurface),
         ToolAction::OpenPopup { .. } => Ok(DraftRun::Hold),
         ToolAction::Event { .. } => Ok(DraftRun::NoSurface),
         ToolAction::OpenSurface { .. } => {
@@ -722,6 +727,13 @@ pub(crate) fn invoke_tool_on(
             state.pending_tool_events.push((event_key.clone(), payload));
         }
         ToolAction::OpenSurface { surface_kind } => open_surface_at(state, surface_kind, at),
+        ToolAction::OpenWindow { window_id } => {
+            let crate::plugin::tool_registry::ToolSource::Plugin { plugin_id, .. } = &item.source;
+            state
+                .dialogs
+                .plugin_window_requests
+                .push((plugin_id.clone(), window_id.clone(), true));
+        }
         ToolAction::OpenPopup { popup_id } => {
             // plugin/id를 나누어 팝업 요청을 큐에 넣는다. 대상 surface의 cwd·mirror 정보를
             // 함께 전달하며 local_surface_id는 원격 조회 대상에 사용한다.

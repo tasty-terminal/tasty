@@ -62,6 +62,10 @@ pub enum LifecycleReason {
     Ipc,
     /// 비정상 종료. PTY 프로세스 크래시, plugin 강제 종료 등.
     Crash,
+    /// 소유 창이 닫혀서 함께 닫혔다.
+    OwnerClosed,
+    /// 플러그인이 종료되어 호스트가 창을 회수했다.
+    PluginStopped,
 }
 
 #[cfg(test)]

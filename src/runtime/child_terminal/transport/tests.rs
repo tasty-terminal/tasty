@@ -1,6 +1,8 @@
 mod nickname;
 mod state_intents;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::*;
 use crate::app::file_writer::{self, FileWriterParts};
 use std::{
@@ -21,7 +23,7 @@ impl Fixture {
     }
     fn limits(limits: Limits) -> Self {
         let root = tempfile::tempdir().unwrap();
-        let hub = Hub::new(Some(root.path().join("registry.json")));
+        let hub = Hub::new(Some(root.path().join_local("registry.json")));
         let parts = file_writer::start(
             Arc::new(tasty_settings::FileSettingsStorage),
             limits,
@@ -34,7 +36,7 @@ impl Fixture {
         Self { root, hub, parts }
     }
     fn path(&self) -> PathBuf {
-        self.root.path().join("registry.json")
+        self.root.path().join_local("registry.json")
     }
     fn disk(&self) -> RegistryData {
         persistence::read(&self.path()).unwrap()
@@ -541,4 +543,38 @@ fn late_load_of_display_tagged_file_keeps_owner() {
     assert_eq!(disk.parent_of_child(200), Some(20.into()));
     assert_eq!(disk.slot_of.get(&200), Some(&3));
     drop((first_display, first_main, main));
+}
+
+#[test]
+fn spawn_targets_are_committed_across_windows_and_checked_before_reservation() {
+    let mut f = Fixture::new();
+    let mut a = f.client();
+    let mut b = f.client();
+    let (release, gate) = f.gate();
+    let save = a.set_spawn_targets(10, Some(vec![2, 3])).unwrap();
+    let blocked = b.reserve_at(&10.into(), Some(10), 4).unwrap();
+    gate_done(release, gate);
+    assert_eq!(wait(&save), Ok(None));
+    assert!(wait(&blocked).is_err());
+    assert_eq!(b.spawn_targets(10).unwrap(), Some(vec![2, 3]));
+    assert!(!f.disk().next_index.contains_key(&10));
+    assert!(b.check_spawn_target(10, 4).is_err());
+    assert!(b.check_spawn_target(11, 4).is_ok());
+    assert_eq!(
+        wait(&b.reserve_at(&10.into(), Some(10), 3).unwrap()),
+        Ok(Some(0))
+    );
+    let external = crate::core::child_parent::ParentKey::External("codex:thread".into());
+    assert!(wait(&b.reserve_at(&external, Some(10), 4).unwrap()).is_err());
+    assert_eq!(
+        wait(&b.reserve_at(&external, None, 4).unwrap()),
+        Ok(Some(0))
+    );
+    assert_eq!(wait(&a.set_spawn_targets(10, None).unwrap()), Ok(None));
+    assert_eq!(b.spawn_targets(10).unwrap(), None);
+    assert_eq!(
+        wait(&b.reserve_at(&10.into(), Some(10), 4).unwrap()),
+        Ok(Some(1))
+    );
+    f.drain();
 }

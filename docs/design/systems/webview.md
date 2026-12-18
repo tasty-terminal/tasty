@@ -59,6 +59,12 @@ WebViewCreateError의 Permanent는 즉시 중단하고 Transient는 최대 8 회
 창 생성·파괴 이벤트가 다음 시도를 깨울 수 있어 무한 재시도를 하지 않는다.
 소스 검사는 알려진 생성→동기화→조회 순서와 NULL 처리만 확인하며 모든 X 경합이나 자원 정리를 증명하지 않는다.
 
+### 첫 표시와 숨긴 탭의 수명
+
+플러그인이 WebView kind에 `lazy_webview = true`를 선언하면 호스트는 열거나 복원한 탭이 처음 표시될 때 네이티브 뷰를 만든다. 기본값은 false다. 이 선언은 화면 생성과 복원 시점의 소유 플러그인에서 가져온다. 같은 kind를 다른 플러그인이 나중에 등록해도 기존 화면의 수명과 이벤트 수신자는 그대로다.
+
+소유 플러그인의 저장 설정 `release_hidden_webview`가 true이면 그 화면이 다른 탭이나 워크스페이스 뒤로 숨을 때 뷰를 해제한다. 팝업이 잠시 가린 화면은 유지한다. 다시 보일 때 마지막으로 요청한 주소 또는 HTML을 다시 로드하고 현재 설정과 스크립트 허용 규칙, 포커스를 적용한다. 페이지 내부 탐색 이력과 입력 중인 값은 복원을 보장하지 않는다. 플러그인은 [생성 이벤트](../../reference/event-catalog.md)를 구독해 상태를 복원할 수 있다.
+
 ## 원격 파일 entry 응답 모드
 
 `new`의 선택적 `EntryResponseSource`는 native context를 만들기 전에 정한다. `None`은 일반 WebView이고, `Some`은 원격 파일 entry의 완성된 수신 본문을 제공하는 모드다. source는 `EntryBodyStore`의 weak owner를 참조한다. 서버 파일 URL은 출처·주소 표시·스크립트 판정용이며 client 파일을 여는 명령으로 쓰지 않는다. 전송·크기·연결 계약은 [HTML 전송 계약](../../dev-guide/html-transfer.md), 문서별 스크립트 정책은 [HTML surface](../../surfaces/html/index.md)에 있다.
@@ -1251,3 +1257,11 @@ native WebView는 winit 창의 X 자식이라 포인터는 X 서버가 자식 �
 ## 원격 HTTP native backend 가용성
 
 원격 HTTP(S) viewer는 Linux X11·Windows·macOS 26 이상 GUI client에서 사용한다. Wayland 세션의 XWayland도 X11 경로다. 격리 GNOME 세션에서 가용 판정이 참인 것까지 확인했고 XWayland의 실제 attach는 미측정이다. Linux는 native factory가 받는 실제 Xlib 창·display와 X11 GDK 준비를 확인한다. Windows는 WebView2 factory가 있는 GUI 창이면 선언한다. macOS는 실측한 26 이상에서 `WKWebsiteDataStore`의 proxy 설정과 Network proxy 함수가 있을 때 선언한다. 등록한 창에서 판정하여 engine 수명에 보관하고, parked 상태에서는 해제하며 복원 때 다시 판정한다. 서버 HTTP/HTTPS/Reload protocol 지원은 GUI·headless 공통이고 client renderer 가용성과 구별한다. native Wayland와 macOS 11–25 client는 이 capability를 선언하지 않는다. 인증 proxy 앞단·인증서 확인·스크립트 정책은 [Windows HTTP context](../../dev-guide/windows-http-context.md)와 [macOS HTTP context](../../dev-guide/macos-http-context.md)에 있다. 실제 전송과 script/size consent는 기존 수신·배너 widgets를 사용하며 신규 UI나 포커스 이동은 없다. [원격 HTTP viewer](../../surfaces/html/index.md#원격-https-native-viewer)의 설정·trust boundary를 따른다.
+
+## 페이지 메시지
+
+`webview.post_message`는 소유 플러그인이 `webview.set_url`로 직접 요청한 문서의 최상위 창에 `tasty:message` 이벤트를 보낸다. 받는 페이지는 `event.detail`에서 JSON 값을 읽는다. 본문을 다시 싣거나 탐색 이력을 만들지 않는다.
+
+- 호스트는 살아 있는 로컬 WebView, 등록한 kind, 호출자와 페이지 작성자, 사용자가 저장한 설정을 적용한 JavaScript 허용 값과 문서별 게이트를 검사한다. 헤드리스, 미생성, 종료, 원격 미러, 준비 전 요청은 거절한다.
+- 주소는 URL 파싱 뒤 fragment를 빼고 비교한다. 직접 넣은 HTML은 그 요청으로 연 빈 주소의 문서에 한정한다. 첫 로드가 끝나면 문서에 난수 표식을 쓰고 성공 응답 뒤에만 요청을 받는다. 새 문서 탐색은 주소가 같아도 권한을 지운다. 문서가 유지되는 fragment 변경과 브라우저가 거절한 이동은 기존 문서에 머문다. 이벤트 실행 직전에도 표식을 대조한다.
+- WebView마다 실행 중인 요청은 최대 64개, 직렬화한 JSON의 합계는 4 MiB다. 넘치는 새 요청은 거절한다. 완료 콜백이 실행되거나 폐기되면 자리를 반환한다. 응답 후 문서가 바뀌었거나 실행이 실패해도 새 문서에 다시 보내지 않는다. 비동기 오류는 본문 없이 호스트 로그에 남긴다. 이벤트 수신 여부는 페이지가 별도로 확인해야 한다.

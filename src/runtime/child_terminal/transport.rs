@@ -206,7 +206,7 @@ impl Hub {
     /// Called only in the existing boot worker or before the headless event loop.
     pub(crate) fn wait_bootstrap(&self) {
         while !self.ready() {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(1));
         }
     }
     pub(crate) fn ready(&self) -> bool {
@@ -363,6 +363,20 @@ impl Hub {
         #[cfg(feature = "gui")]
         let drained = drained && state.retirements.is_empty();
         drained
+    }
+    // Only a completed file transaction is visible across windows. A target
+    // declaration belongs to the parent, even when the destination owns the call.
+    pub(super) fn committed_targets<T>(
+        &self,
+        f: impl FnOnce(&RegistryData) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.poll();
+        let state = self.state.lock().unwrap();
+        match &state.initial {
+            Some(data) => f(data),
+            None if state.queue.is_none() => f(&RegistryData::default()),
+            None => Err("child registry initial read is pending".into()),
+        }
     }
     pub(super) fn submit(
         self: &Arc<Self>,

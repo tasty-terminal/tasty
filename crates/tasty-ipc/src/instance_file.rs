@@ -10,6 +10,7 @@
 //! 수명 관리는 본체(`boot::single_instance::instance_file`)에 있다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +48,7 @@ pub enum BootingReason {
 }
 
 pub fn path(home: &Path) -> PathBuf {
-    home.join(FILE_NAME)
+    home.join_local(FILE_NAME)
 }
 
 /// 읽은 기록과 그 PID의 실제 시작 시각으로 상태를 정한다.

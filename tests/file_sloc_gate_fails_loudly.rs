@@ -6,6 +6,8 @@
 
 mod gate_env;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -15,7 +17,7 @@ const EAT_FLAGS: &str = "while [ \"${1#--}\" != \"$1\" ]; do shift; done\n";
 
 fn stub_dir(body: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
-    let path = dir.path().join("tokei");
+    let path = dir.path().join_local("tokei");
     tasty_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n")).expect("스텁 작성");
     dir
 }
@@ -42,7 +44,7 @@ fn run_gate_full(tokei_body: &str, strip_body: &str) -> (i32, String) {
 /// 신선도 확인 자체를 검사할 때는 그 응답까지 호출자가 지정한다.
 fn run_gate_raw(tokei_body: &str, strip_script: &str) -> (i32, String) {
     let dir = stub_dir(tokei_body);
-    let strip = dir.path().join("strip-cfg-test");
+    let strip = dir.path().join_local("strip-cfg-test");
     tasty_test_support::write_executable(&strip, format!("#!/bin/sh\n{strip_script}\n"))
         .expect("판정기 스텁 작성");
 
@@ -190,7 +192,7 @@ fn a_missing_stripper_is_not_a_pass() {
         .env("PATH", format!("{}:{}", dir.path().display(), old))
         .env(
             "TASTY_STRIP_CFG_TEST_BIN",
-            dir.path().join("__no_such_binary__"),
+            dir.path().join_local("__no_such_binary__"),
         )
         .current_dir(root)
         .output()
@@ -256,18 +258,18 @@ fn scan_synth_root() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
     let root = dir.path();
     let here = env!("CARGO_MANIFEST_DIR");
-    fs::create_dir_all(root.join("scripts/lib")).expect("scripts/lib");
+    fs::create_dir_all(root.join_local("scripts/lib")).expect("scripts/lib");
     fs::copy(
         format!("{here}/scripts/check-file-size.sh"),
-        root.join("scripts/check-file-size.sh"),
+        root.join_local("scripts/check-file-size.sh"),
     )
     .expect("게이트 복사");
     fs::copy(
         format!("{here}/scripts/lib/judge-bin.sh"),
-        root.join("scripts/lib/judge-bin.sh"),
+        root.join_local("scripts/lib/judge-bin.sh"),
     )
     .expect("판정기 찾기 공용 복사");
-    fs::write(root.join(".complexity-file-allowlist"), "").expect("빈 allowlist");
+    fs::write(root.join_local(".complexity-file-allowlist"), "").expect("빈 allowlist");
     write_rs(root, "src/zz_small.rs", 10);
     write_rs(root, "crates/zz/src/zz_small.rs", 10);
     dir
@@ -275,7 +277,7 @@ fn scan_synth_root() -> tempfile::TempDir {
 
 /// 스텁은 빈 줄이 아닌 줄을 code로 센다. 이 입력에서는 n이 측정값이다.
 fn write_rs(root: &Path, rel: &str, n: usize) {
-    let f = root.join(rel);
+    let f = root.join_local(rel);
     fs::create_dir_all(f.parent().expect("부모")).expect("디렉토리");
     let body: String = (0..n).map(|i| format!("fn f{i}() {{}}\n")).collect();
     fs::write(&f, body).expect("파일 쓰기");
@@ -284,7 +286,7 @@ fn write_rs(root: &Path, rel: &str, n: usize) {
 /// 없는 디렉터리를 받으면 실패하는 스텁으로 사본 생성 범위 누락을 확인한다.
 fn stub_tokei_reading_disk() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("스텁 디렉토리");
-    let bin = dir.path().join("tokei");
+    let bin = dir.path().join_local("tokei");
     tasty_test_support::write_executable(
         &bin,
         "#!/bin/sh\n\
@@ -308,7 +310,7 @@ fn stub_tokei_reading_disk() -> tempfile::TempDir {
 /// 실제로 복사한 .rs 수를 반환해 게이트의 사본 수 대조를 통과한다.
 fn stub_strip_copying() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("스텁 디렉토리");
-    let bin = dir.path().join("strip-cfg-test");
+    let bin = dir.path().join_local("strip-cfg-test");
     tasty_test_support::write_executable(
         &bin,
         "#!/bin/sh\n\
@@ -327,7 +329,7 @@ fn stub_strip_copying() -> tempfile::TempDir {
 }
 
 fn widen_scan_dirs(root: &Path) {
-    let p = root.join("scripts/check-file-size.sh");
+    let p = root.join_local("scripts/check-file-size.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let widened = text.replace("SCAN_DIRS=(src crates)", "SCAN_DIRS=(src crates extra)");
     assert_ne!(
@@ -345,12 +347,12 @@ fn run_scan_gate_with(root: &Path, strip: &tempfile::TempDir) -> (i32, String) {
     let tokei = stub_tokei_reading_disk();
     let path = std::env::var("PATH").unwrap_or_default();
     let out = Command::new("bash")
-        .arg(root.join("scripts/check-file-size.sh"))
+        .arg(root.join_local("scripts/check-file-size.sh"))
         .current_dir(root)
         .env("PATH", format!("{}:{path}", tokei.path().display()))
         .env(
             "TASTY_STRIP_CFG_TEST_BIN",
-            strip.path().join("strip-cfg-test"),
+            strip.path().join_local("strip-cfg-test"),
         )
         .output()
         .expect("게이트 실행");
@@ -455,7 +457,7 @@ fn a_missing_tokei_is_not_a_pass() {
 #[test]
 fn a_missing_python_is_not_a_pass() {
     let path = gate_env::only(&["bash", "dirname"]);
-    let tokei = path.path().join("tokei");
+    let tokei = path.path().join_local("tokei");
     tasty_test_support::write_executable(&tokei, "#!/bin/sh\nexit 0\n").expect("tokei 스텁");
 
     let out = Command::new("bash")
@@ -501,7 +503,7 @@ fn an_uncountable_copy_count_is_not_a_pass() {
         ),
         ("find", "#!/bin/sh\nexit 1\n".to_string()),
     ] {
-        let p = dir.path().join(name);
+        let p = dir.path().join_local(name);
         tasty_test_support::write_executable(&p, body).expect("스텁 작성");
     }
     let path = format!(
@@ -517,7 +519,7 @@ fn an_uncountable_copy_count_is_not_a_pass() {
         .env("PATH", path)
         .env(
             "TASTY_STRIP_CFG_TEST_BIN",
-            dir.path().join("strip-cfg-test"),
+            dir.path().join_local("strip-cfg-test"),
         )
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
@@ -534,7 +536,7 @@ fn an_uncountable_copy_count_is_not_a_pass() {
 /// 파일 제외를 요청하는 플래그의 전달 여부만 확인한다. 실제 선언 파서 대신 표식으로 test 전용 파일을 정한다.
 fn stub_strip_honoring_blank_flag() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("스텁 디렉토리");
-    let bin = dir.path().join("strip-cfg-test");
+    let bin = dir.path().join_local("strip-cfg-test");
     tasty_test_support::write_executable(
         &bin,
         "#!/bin/sh\n\
@@ -562,7 +564,7 @@ fn stub_strip_honoring_blank_flag() -> tempfile::TempDir {
 }
 
 fn write_test_only_rs(root: &Path, rel: &str, n: usize) {
-    let f = root.join(rel);
+    let f = root.join_local(rel);
     fs::create_dir_all(f.parent().expect("부모")).expect("디렉토리");
     let mut body = String::from("// TEST_ONLY_SENTINEL\n");
     for i in 1..n {
@@ -572,7 +574,7 @@ fn write_test_only_rs(root: &Path, rel: &str, n: usize) {
 }
 
 fn drop_whole_file_erasure(root: &Path) {
-    let p = root.join("scripts/check-file-size.sh");
+    let p = root.join_local("scripts/check-file-size.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let narrowed = text.replace(
         "SHIPPING_JUDGE_FLAGS=(--neutralize-char-literal-quotes --blank-test-only-files)",

@@ -8,6 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{CountedOn, Descend, Floor, walk_with_floor};
 
@@ -58,16 +59,17 @@ impl Root {
         let dir = tempfile::tempdir().expect("임시 작업 루트");
         let path = dir.path().to_path_buf();
         let repo = Path::new(env!("CARGO_MANIFEST_DIR"));
-        fs::create_dir_all(path.join("scripts/lib")).expect("scripts 폴더");
+        fs::create_dir_all(path.join_local("scripts/lib")).expect("scripts 폴더");
         for rel in [
             "scripts/sync-official-plugin-fixtures.sh",
             "scripts/lib/toml-scan.awk",
             "scripts/lib/run-lock.sh",
         ] {
-            fs::copy(repo.join(rel), path.join(rel)).unwrap_or_else(|e| panic!("{rel} 복사: {e}"));
+            fs::copy(repo.join_local(rel), path.join_local(rel))
+                .unwrap_or_else(|e| panic!("{rel} 복사: {e}"));
         }
         tasty_test_support::write_executable(
-            &path.join("scripts/fetch-official-plugins.sh"),
+            &path.join_local("scripts/fetch-official-plugins.sh"),
             FETCH_STUB,
         )
         .expect("fetch 스텁");
@@ -88,7 +90,7 @@ impl Root {
     }
 
     fn write(&self, rel: &str, body: &str) {
-        let p = self.path.join(rel);
+        let p = self.path.join_local(rel);
         fs::create_dir_all(p.parent().expect("부모 경로")).expect("폴더 생성");
         fs::write(&p, body).unwrap_or_else(|e| panic!("{rel} 쓰기: {e}"));
     }
@@ -99,7 +101,10 @@ impl Root {
 
     fn run_with_env(&self, args: &[&str], envs: &[(&str, std::ffi::OsString)]) -> (i32, String) {
         let out = Command::new("bash")
-            .arg(self.path.join("scripts/sync-official-plugin-fixtures.sh"))
+            .arg(
+                self.path
+                    .join_local("scripts/sync-official-plugin-fixtures.sh"),
+            )
             .args(args)
             .current_dir(&self.path)
             .env_remove("CARGO_TARGET_DIR")
@@ -117,12 +122,12 @@ impl Root {
     }
 
     fn fetch_log(&self) -> String {
-        fs::read_to_string(self.path.join("fetch.log")).unwrap_or_default()
+        fs::read_to_string(self.path.join_local("fetch.log")).unwrap_or_default()
     }
 
     /// 픽스처 트리의 (상대 경로, 바이트) 목록. 없으면 빈 목록이다.
     fn fixtures(&self) -> Vec<(String, Vec<u8>)> {
-        let base = self.path.join(FIXTURES);
+        let base = self.path.join_local(FIXTURES);
         if !base.is_dir() {
             return Vec::new();
         }
@@ -223,26 +228,32 @@ fn check_finds_a_changed_byte_and_a_stale_fixture() {
     );
     root.update_ok();
     assert!(
-        !root.path.join(FIXTURES).join("com.tasty.stale").exists(),
+        !root
+            .path
+            .join_local(FIXTURES)
+            .join_local("com.tasty.stale")
+            .exists(),
         "--update 가 잠금 파일에 없는 픽스처를 남겼다"
     );
 
     // 점으로 시작하는 폴더도 픽스처 폴더 집합에 든다(오프라인 가드와 같은 집합).
-    fs::create_dir_all(root.path.join(FIXTURES).join(".stale")).expect(".stale 폴더");
+    fs::create_dir_all(root.path.join_local(FIXTURES).join_local(".stale")).expect(".stale 폴더");
     let (code, text) = root.run(&["--check"]);
     assert_eq!(code, 1, "점으로 시작하는 옛 폴더를 놓쳤다:\n{text}");
     assert!(
         text.contains("not in the lock file: .stale"),
         "점 폴더를 말하지 않는다:\n{text}"
     );
-    fs::remove_dir(root.path.join(FIXTURES).join(".stale")).expect(".stale 지우기");
+    fs::remove_dir(root.path.join_local(FIXTURES).join_local(".stale")).expect(".stale 지우기");
 
     // 폴더를 가리키는 링크는 링크 너머를 읽지 않고 오류다.
-    let elsewhere = root.path.join("elsewhere");
+    let elsewhere = root.path.join_local("elsewhere");
     fs::create_dir_all(&elsewhere).expect("링크 대상");
     std::os::unix::fs::symlink(
         &elsewhere,
-        root.path.join(FIXTURES).join("com.tasty.linked"),
+        root.path
+            .join_local(FIXTURES)
+            .join_local("com.tasty.linked"),
     )
     .expect("링크 만들기");
     let (code, text) = root.run(&["--check"]);
@@ -251,28 +262,34 @@ fn check_finds_a_changed_byte_and_a_stale_fixture() {
         text.contains("symbolic link in the fixture root: com.tasty.linked"),
         "링크를 말하지 않는다:\n{text}"
     );
-    fs::remove_file(root.path.join(FIXTURES).join("com.tasty.linked")).expect("링크 지우기");
+    fs::remove_file(
+        root.path
+            .join_local(FIXTURES)
+            .join_local("com.tasty.linked"),
+    )
+    .expect("링크 지우기");
 
     // 잠금 id 자리가 같은 내용을 가리키는 링크여도 따라가 대조하지 않는다.
-    let fixtures = root.path.join(FIXTURES);
-    let real_alpha = root.path.join("real-alpha");
-    fs::rename(fixtures.join("com.tasty.alpha"), &real_alpha).expect("alpha 옮기기");
-    std::os::unix::fs::symlink(&real_alpha, fixtures.join("com.tasty.alpha")).expect("alpha 링크");
+    let fixtures = root.path.join_local(FIXTURES);
+    let real_alpha = root.path.join_local("real-alpha");
+    fs::rename(fixtures.join_local("com.tasty.alpha"), &real_alpha).expect("alpha 옮기기");
+    std::os::unix::fs::symlink(&real_alpha, fixtures.join_local("com.tasty.alpha"))
+        .expect("alpha 링크");
     let (code, text) = root.run(&["--check"]);
     assert_eq!(code, 1, "잠금 id 자리의 링크를 따라가 대조했다:\n{text}");
     assert!(
         text.contains("symbolic link in the fixture root: com.tasty.alpha"),
         "잠금 id 자리의 링크를 말하지 않는다:\n{text}"
     );
-    fs::remove_file(fixtures.join("com.tasty.alpha")).expect("alpha 링크 지우기");
-    fs::rename(&real_alpha, fixtures.join("com.tasty.alpha")).expect("alpha 되돌리기");
+    fs::remove_file(fixtures.join_local("com.tasty.alpha")).expect("alpha 링크 지우기");
+    fs::rename(&real_alpha, fixtures.join_local("com.tasty.alpha")).expect("alpha 되돌리기");
 
     // 픽스처 루트 자체가 링크여도 따라가지 않는다. 링크 너머에 CR 파일을 두어, CR 검사가 링크를 따라
     // 읽기 전에 멈추는지도 본다.
-    let real_root = root.path.join("real-fixtures");
+    let real_root = root.path.join_local("real-fixtures");
     fs::rename(&fixtures, &real_root).expect("루트 옮기기");
     std::os::unix::fs::symlink(&real_root, &fixtures).expect("루트 링크");
-    fs::write(real_root.join("com.tasty.alpha/cr.txt"), "a\r\n").expect("CR 파일");
+    fs::write(real_root.join_local("com.tasty.alpha/cr.txt"), "a\r\n").expect("CR 파일");
     let (code, text) = root.run(&["--check"]);
     assert_eq!(code, 1, "링크인 픽스처 루트를 따라가 대조했다:\n{text}");
     assert!(
@@ -372,7 +389,7 @@ fn a_candidate_failing_the_offline_checks_keeps_the_fixtures() {
         "payload/com.tasty.beta/tasty-plugin.toml",
         "id = \"com.tasty.beta\"\nversion = \"2.0.0\"\nbundle = false\n",
     );
-    fs::remove_file(root.path.join("payload/com.tasty.alpha/lang/en.toml")).expect("en 삭제");
+    fs::remove_file(root.path.join_local("payload/com.tasty.alpha/lang/en.toml")).expect("en 삭제");
     let (code, text) = root.run(&["--update"]);
     assert_eq!(code, 1, "lang/en.toml 이 없는 후보를 들였다:\n{text}");
     assert!(
@@ -494,7 +511,7 @@ fn shared_cache_seeds_a_private_copy_and_is_off_by_default() {
     root.write(&format!("{shared}/partial.tar.gz.part"), "x");
     // 실행마다 기록을 비워 그 실행이 받은 인자와 캐시만 본다.
     let fresh_log = |args: &[&str]| -> String {
-        let log = root.path.join("fetch.log");
+        let log = root.path.join_local("fetch.log");
         if log.exists() {
             fs::remove_file(&log).expect("fetch 기록 지우기");
         }
@@ -519,7 +536,7 @@ fn shared_cache_seeds_a_private_copy_and_is_off_by_default() {
     );
     let cache = arg_after(&on, "--cache");
     assert!(
-        !Path::new(&cache).starts_with(root.path.join("target/official-plugins")),
+        !Path::new(&cache).starts_with(root.path.join_local("target/official-plugins")),
         "fetch 에 기본 캐시를 직접 넘겼다: {cache}"
     );
     // 다 받은 같은 이름의 파일은 옮긴다. 위 부재 확인이 이름 때문에 통과한 것이 아니다.
@@ -538,18 +555,18 @@ fn links_and_unlistable_folders_inside_a_fixture_fail_the_check() {
     use std::os::unix::fs::PermissionsExt;
     let root = Root::new();
     root.update_ok();
-    let alpha = root.path.join(FIXTURES).join("com.tasty.alpha");
+    let alpha = root.path.join_local(FIXTURES).join_local("com.tasty.alpha");
 
-    let target = root.path.join("extra.toml");
+    let target = root.path.join_local("extra.toml");
     fs::write(&target, "e = \"f\"\n").expect("링크 대상");
-    std::os::unix::fs::symlink(&target, alpha.join("lang/extra.toml")).expect("링크 만들기");
+    std::os::unix::fs::symlink(&target, alpha.join_local("lang/extra.toml")).expect("링크 만들기");
     let (code, text) = root.run(&["--check"]);
     assert_eq!(code, 1, "플러그인 폴더 안의 링크를 놓쳤다:\n{text}");
     assert!(
         text.contains("symbolic link inside the fixture: com.tasty.alpha"),
         "폴더 안의 링크를 말하지 않는다:\n{text}"
     );
-    fs::remove_file(alpha.join("lang/extra.toml")).expect("링크 지우기");
+    fs::remove_file(alpha.join_local("lang/extra.toml")).expect("링크 지우기");
     root.update_ok();
 
     // root 는 권한을 무시해 폴더를 읽으므로 나열 실패를 재현할 수 없다.
@@ -557,7 +574,7 @@ fn links_and_unlistable_folders_inside_a_fixture_fail_the_check() {
     if unsafe { libc::geteuid() } == 0 {
         return;
     }
-    let locked = alpha.join("lang/locked");
+    let locked = alpha.join_local("lang/locked");
     fs::create_dir_all(&locked).expect("읽기 막을 폴더");
     let _restore = tasty_test_support::DirModeRestore::of([&locked]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("권한 막기");
@@ -588,15 +605,15 @@ fn each_file_listing_failure_fails_the_check_on_its_own() {
     let root = Root::new();
     root.update_ok();
     let real_find = std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
-        .map(|d| d.join("find"))
+        .map(|d| d.join_local("find"))
         .find(|p| {
             use std::os::unix::fs::PermissionsExt;
             fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         })
         .expect("PATH 에 실행 가능한 find 가 없다");
-    let bin = root.path.join("stub-bin");
+    let bin = root.path.join_local("stub-bin");
     fs::create_dir_all(&bin).expect("스텁 폴더");
-    tasty_test_support::write_executable(&bin.join("find"), FIND_STUB).expect("find 스텁");
+    tasty_test_support::write_executable(&bin.join_local("find"), FIND_STUB).expect("find 스텁");
     let mut path = std::ffi::OsString::from(&bin);
     path.push(":");
     path.push(std::env::var_os("PATH").expect("PATH"));
@@ -650,7 +667,7 @@ fn a_held_run_lock_refuses_both_modes_before_fetching() {
     let root = Root::new();
     let rel = "target/official-plugin-fixtures-sync.lock";
     root.write(rel, "other\n");
-    let lock = root.path.join(rel);
+    let lock = root.path.join_local(rel);
     for mode in ["--update", "--check"] {
         let (code, text) = root.run(&[mode]);
         assert_eq!(code, 2, "{mode}: 잠금이 있는데 진행했다:\n{text}");

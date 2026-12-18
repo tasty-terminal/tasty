@@ -4,6 +4,7 @@
 //! 다른 폴링 함수, 호출 관계, 실제 깨움 수는 보지 않는다. 시험 루프(X11)는 clone으로 깨지 않아 깨움 수로는 잴 수 없다.
 
 use super::{fn_body, mask_non_code, repo_root};
+use crate::local_path::LocalPathExt as _;
 
 const HOME: &str = "src/app/port_scans.rs";
 const REQUEST: &str = "take_request()";
@@ -29,7 +30,7 @@ fn clones_before_request(body: &str) -> Vec<&'static str> {
 }
 
 fn body_of(signature: &str) -> String {
-    let src = std::fs::read_to_string(repo_root().join(HOME))
+    let src = std::fs::read_to_string(repo_root().join_local(HOME))
         .unwrap_or_else(|e| panic!("{HOME}을 읽지 못했다: {e}"));
     let body = fn_body(&src, signature).unwrap_or_else(|| {
         panic!("{HOME}에서 `{signature}` 본문을 찾지 못했다. 이름·위치를 확인한다.")

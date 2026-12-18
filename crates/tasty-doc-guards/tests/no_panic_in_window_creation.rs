@@ -3,6 +3,7 @@
 //! 실제 창 생성 실패를 실행하는 검사가 아니라 지정한 소스의 형태를 검사한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::cfg_predicate::cfg_gated_lines;
 
@@ -20,7 +21,7 @@ const SCANNED: &[&str] = &[
 const INVARIANT_ALLOWLIST: &[&str] = &[];
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = tasty_doc_guards::repo_root().join(rel);
+    let p: PathBuf = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
@@ -68,7 +69,7 @@ fn window_and_modal_creation_paths_contain_no_panics() {
 #[test]
 fn the_scanned_files_all_exist() {
     for rel in SCANNED {
-        let p = tasty_doc_guards::repo_root().join(rel);
+        let p = tasty_doc_guards::repo_root().join_local(rel);
         assert!(p.is_file(), "스캔 대상이 사라졌다: {rel}");
     }
 }

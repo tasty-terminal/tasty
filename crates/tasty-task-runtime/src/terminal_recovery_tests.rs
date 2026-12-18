@@ -2,6 +2,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::task::{Completion, TaskCreateOpts};
 use tasty_agent::{OnFailure, Task, TaskCommand, TaskResult, TaskState, TaskStore};
@@ -21,8 +22,7 @@ struct Fixture {
 }
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .unwrap()
         .as_millis() as u64
 }
@@ -407,7 +407,7 @@ fn a_transient_confirmation_read_failure_is_retried_without_repeating_the_mutati
 #[test]
 fn file_backed_terminal_obligation_survives_close_and_is_acknowledged_after_reopen() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("owned-memory.db");
+    let path = dir.path().join_local("owned-memory.db");
     let mut task = fixture().task;
     task.state = TaskState::Succeeded;
     let identity = {

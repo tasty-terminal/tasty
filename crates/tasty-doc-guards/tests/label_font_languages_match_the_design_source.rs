@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use tasty_doc_guards::design_source;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const APP_FILE: &str = "crates/tasty-egui-theme/src/ui_language.rs";
 const APP_CONST: &str = "pub const LABEL_UI_SANS_LANGUAGES: &[&str] = &[";
@@ -11,7 +12,7 @@ const SOURCE_FILE: &str = "vendor/tokens/base.css";
 const TOKEN: &str = "--tasty-font-label:";
 
 fn app_set() -> BTreeSet<String> {
-    let path = tasty_doc_guards::repo_root().join(APP_FILE);
+    let path = tasty_doc_guards::repo_root().join_local(APP_FILE);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{APP_FILE}: {e}"));
     let (_, rest) = text
         .split_once(APP_CONST)

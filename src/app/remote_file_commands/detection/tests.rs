@@ -63,7 +63,7 @@ fn fresh_preparation_observes_earlier_accepted_status_before_next_expected_patch
     RemoteFileStore::at(&root)
         .profile(ProfileCommand::Insert(original.clone()), None)
         .unwrap();
-    let held = file_replace::lock(&root.join("remote-profiles.toml")).unwrap();
+    let held = file_replace::lock(&root.join_local("remote-profiles.toml")).unwrap();
     let mut writer = Writer::start();
     let sink = writer.sink();
     let mut old = accepted(
@@ -133,7 +133,7 @@ fn edited_profile_refuses_old_status_patch_without_a_physical_attempt() {
     store
         .profile(ProfileCommand::Insert(original.clone()), None)
         .unwrap();
-    let path = root.join("remote-profiles.toml");
+    let path = root.join_local("remote-profiles.toml");
     let held = file_replace::lock(&path).unwrap();
     let mut writer = Writer::start();
     let sink = writer.sink();
@@ -167,7 +167,7 @@ fn edited_profile_refuses_old_status_patch_without_a_physical_attempt() {
 #[test]
 fn malformed_preparation_returns_sanitized_failure_and_preserves_original() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("remote-profiles.toml");
+    let path = dir.path().join_local("remote-profiles.toml");
     let original = "profile=[{name='synthetic-detection-private-marker'";
     std::fs::write(&path, original).unwrap();
     let mut writer = Writer::start();

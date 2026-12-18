@@ -14,6 +14,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use tasty_doc_guards::design_source;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 앱 DTCG 의 최상위 티어 이름과, 그 티어에 대응하는 정본 CSS 파일(tasty-page 루트 기준).
 const TIERS: [(&str, &str); 3] = [
@@ -45,7 +46,7 @@ fn repo_root() -> PathBuf {
 
 /// tasty 저장소 루트 기준으로 읽는다. 정본 쪽은 `design_source::read`로 읽는다.
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 못 읽었다: {e}", path.display()))
 }
@@ -148,9 +149,9 @@ fn css_names(css: &str) -> BTreeSet<String> {
 
 #[test]
 fn the_app_json_is_the_recorded_design_source_json() {
-    let app = std::fs::read(repo_root().join(APP_JSON))
+    let app = std::fs::read(repo_root().join_local(APP_JSON))
         .unwrap_or_else(|e| panic!("{APP_JSON} 를 못 읽었다: {e}"));
-    let source = std::fs::read(design_source::root().join(SOURCE_JSON))
+    let source = std::fs::read(design_source::root().join_local(SOURCE_JSON))
         .unwrap_or_else(|e| panic!("tasty-page의 {SOURCE_JSON} 를 못 읽었다: {e}"));
     assert!(
         app == source,
@@ -162,9 +163,9 @@ fn the_app_json_is_the_recorded_design_source_json() {
 
 #[test]
 fn the_app_ground_ink_rules_are_the_recorded_design_source_rules() {
-    let app = std::fs::read(repo_root().join(APP_GROUND_INK_JSON))
+    let app = std::fs::read(repo_root().join_local(APP_GROUND_INK_JSON))
         .unwrap_or_else(|e| panic!("{APP_GROUND_INK_JSON} 를 못 읽었다: {e}"));
-    let source = std::fs::read(design_source::root().join(SOURCE_GROUND_INK_JSON))
+    let source = std::fs::read(design_source::root().join_local(SOURCE_GROUND_INK_JSON))
         .unwrap_or_else(|e| panic!("tasty-page의 {SOURCE_GROUND_INK_JSON} 를 못 읽었다: {e}"));
     assert!(
         app == source,

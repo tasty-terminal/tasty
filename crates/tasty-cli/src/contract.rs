@@ -186,6 +186,7 @@ pub(crate) fn exit_on_failure(e: anyhow::Error) -> ! {
 mod tests {
     use super::*;
     use serde_json::json;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn req(method: &str, params: serde_json::Value, timeout: Option<u64>) -> JsonRpcRequest {
         JsonRpcRequest {
@@ -323,7 +324,7 @@ mod tests {
     fn a_record_on_attach_into_gui_requires_the_record_contract() {
         use clap::Parser;
         let dir = tempfile::tempdir().unwrap();
-        let record = dir.path().join("port.record-v2");
+        let record = dir.path().join_local("port.record-v2");
         std::fs::write(&record, "{}").unwrap();
         let mut argv = vec![
             "tasty".to_string(),
@@ -439,7 +440,7 @@ mod tests {
                 match answer {
                     Some((delay, body)) => {
                         match &pace {
-                            Pace::Real => std::thread::sleep(delay),
+                            Pace::Real => tasty_utils::time::sleep(delay),
                             Pace::Fake(clock) => clock.advance(delay),
                         }
                         if writer.write_all(format!("{body}\n").as_bytes()).is_err() {

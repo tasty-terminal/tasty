@@ -595,3 +595,72 @@ fn a_window_area_first_drawn_on_the_host_expand_pass_is_blocked_on_the_next_pass
     );
     assert!(!s.on_side(), "a covered window widget took focus");
 }
+
+#[test]
+fn a_focused_partial_cover_keeps_tab_local_only_until_it_closes() {
+    use super::{SURFACE_L, WORKSPACE};
+    for scope in [
+        PopupScope::Surface(SURFACE_L),
+        PopupScope::Tab(SURFACE_L),
+        PopupScope::Pane(PANE_L),
+        PopupScope::Workspace(WORKSPACE),
+    ] {
+        let (mut state, mut session) = scene(PANE_L);
+        for def in defs::all_defs() {
+            state.popups.register_def(def, 1.0);
+        }
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let ctx = egui::Context::default();
+        let mut input = WindowInput::default();
+        let mut side = String::new();
+        let owner = state
+            .popups
+            .open_request(
+                &OpenRequest::new(COMMAND_PALETTE_POPUP_ID, scope.clone())
+                    .centered()
+                    .focused(),
+                true,
+            )
+            .unwrap();
+        // Keep the popup body on screen even in the narrow pane. The refold
+        // tests above cover the alternative with only a compact button.
+        state.popups.instance_mut(owner).unwrap().arrange.fit =
+            crate::adapters::ui::popup::PopupFit::Shrink;
+        for _ in 0..2 {
+            drain(&ctx, &mut state, &read, &mut input, &mut side);
+        }
+        assert_eq!(
+            state.popups.host_key_owner().unwrap().placement_scope(),
+            scope
+        );
+        assert!(!state.popups.instance(owner).unwrap().collapsed());
+        for reverse in [false, true, false, true] {
+            let mut event = tab();
+            if let egui::Event::Key { modifiers, .. } = &mut event {
+                modifiers.shift = reverse;
+            }
+            assert!(input.key(&mut state, &read, false, event).is_some());
+            let floor = floor_in_pass(&ctx, &mut state, &read, &mut input, &mut side);
+            assert_eq!(
+                floor,
+                Some(cover_block(COMMAND_PALETTE_POPUP_ID, owner)),
+                "{scope:?}"
+            );
+            drain(&ctx, &mut state, &read, &mut input, &mut side);
+            assert_ne!(ctx.memory(|m| m.focused()), Some(egui::Id::new(SIDE)));
+            assert!(ctx.memory(|m| m.top_modal_layer()).is_none());
+        }
+        state
+            .popups
+            .close_instance(owner, crate::adapters::ui::popup::PopupCloseReason::Command);
+        drain(&ctx, &mut state, &read, &mut input, &mut side);
+        assert!(input.key(&mut state, &read, true, tab()).is_some());
+        drain(&ctx, &mut state, &read, &mut input, &mut side);
+        assert_eq!(
+            ctx.memory(|m| m.focused()),
+            Some(egui::Id::new(SIDE)),
+            "{scope:?}"
+        );
+    }
+}

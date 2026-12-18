@@ -7,7 +7,7 @@ use crate::adapters::ui::icons;
 use crate::adapters::ui::popup::open_when::DrivenOpen;
 use crate::adapters::ui::popup::{
     PopupAction, PopupChrome, PopupDecl, PopupDef, PopupDragHandle, PopupEscape, PopupOutsideClick,
-    PopupPayload, PopupScope, PopupShadow, popup_size,
+    PopupPayload, PopupScope, PopupShadow, PopupShell, popup_size,
 };
 use crate::i18n::t;
 use crate::runtime::engine_read::EngineRead;
@@ -366,6 +366,7 @@ pub(crate) fn def() -> PopupDef {
             resizable: false,
             min_size: None,
             covers_scope: over_screen,
+            shell: PopupShell::Panel,
             shadow: if over_screen {
                 PopupShadow::Modal
             } else {

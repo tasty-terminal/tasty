@@ -33,6 +33,8 @@
   - **Appearance**: Theme / Colors(프리셋 색 개별 override picker) / General / Display(UI 스케일 전용) / Bars(메인 창 네 변의 바 배치: 바 켬·사이드바 폭·모서리·위젯 목록) / Toolbars(도구 모음 번호마다의 항목과 미리보기) / Tasty(앱 크롬 색상) / Terminal / Explorer(내장 파일 관리자 폰트) / (플러그인 기여 페이지 동적 — 예: HTML)
   - **Keybindings**: General / Workspace / Pane / Tab / Surface / Clipboard / Zoom / Explorer / Scripts / Preset / Plugins / ─ / Import / Export — 마지막 항목 위에만 1px separator 가 붙고, 필터 검색 중에는 separator 를 숨긴다
   - **FileHandler**(표시 "Handler"): File Extension Mapping / File Detectors / File Handlers / Hook Handlers(공유 훅 핸들러 레지스트리 편집 — 리스너 설정은 CLI 전용, 여기 미노출)
+  - File Handlers의 OpenSurface 행과 추가 카드에는 **열기 위치** 선택 칸이 있다. 기본값은 새 탭이다. 새 탭, 새 워크스페이스, 화면 분할 또는 페인 분할의 위·아래·왼쪽·오른쪽을 고른다. 원격에서는 새 워크스페이스를 선택해도 현재 원격 워크스페이스의 새 탭에서 연다. IPC와 시스템 열기에는 이 칸이 없다.
+  - 변경한 행에는 **위치 변경**과 Undo가 표시된다. Undo는 해당 행의 위치 변경을 취소한다. Save로 저장하고 Cancel로 초안을 버린다. 기본값을 다시 고르면 켜기 상태와 동작을 유지하며 위치 덮어쓰기만 지운다. 위치만 저장한 플러그인 행은 플러그인 출처와 자물쇠를 유지한다.
   - **Misc**: Scripts (최상단) / Task pipeline / Anomaly detection / Child graph / Resource budget.
   - **Plugins**: 플러그인 기여 설정 페이지 (동적)
 - **콘텐츠** (중앙): 선택된 L2 섹션의 설정 항목. 도메인별 내용은 해당 기능 문서에서 설명:

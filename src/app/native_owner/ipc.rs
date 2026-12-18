@@ -312,11 +312,17 @@ impl Domain {
         if let Some(list) = list {
             let rows = self.presentations.iter().filter_map(|view| {
                 Some((
+                    view.window.map(u64::from),
                     view.input.clone().begin(),
                     self.sessions.get(view.engine)?.as_ref(),
                 ))
             });
-            let answer = list.collect(request.id.clone().unwrap_or_default(), rows);
+            let answer = list.collect(
+                request.id.clone().unwrap_or_default(),
+                &request.params,
+                &self.journal,
+                rows,
+            );
             send_response(&command.response_tx, answer);
             return;
         }

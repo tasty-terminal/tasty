@@ -101,7 +101,7 @@ GUI·headless의 외부 소켓과 plugin host-call은 라우팅 전에 권한·c
 
 | 휴리스틱 | 판정 | 기본값 |
 |---|---|---|
-| `CallBurst` | (agent, method) sliding window 호출 카운트 | 60초 1000회↑, 알림 켬 |
+| `CallBurst` | (agent, method) sliding window 호출 카운트, 이어지는 폭주당 한 번 | 60초 1000회↑, 알림 켬 |
 | `SlowLoop` | (agent, method, params-hash) sliding window 반복 카운트(동일 파라미터 반복). 응답 시간은 보지 않는다 — 15초보다 짧은 주기 폴링은 정상이어도 걸린다. 이 params-hash 는 **dedup 단위이기도 하다**(아래) | 300초 20회↑, 기록만 |
 | `RssSurge` | agent 당 최근 5개 RSS 샘플의 **엄격한 단조 증가**(한 번의 급증에는 반응하지 않음, 추세만) | 5 샘플, 마지막 RSS 256MiB 이상, 알림 켬 |
 
@@ -114,6 +114,13 @@ RSS 값 소스는 caller 타입별로 다르다: **Plugin** 은 host(`tasty-host
 | `RssSurge` | `(agent, kind, "rss_bytes")` | `rss_bytes` — 키와 같다 |
 
 `SlowLoop` 만 dedup 키에 `params_hash` 를 덧붙여, 같은 method 라도 파라미터 조합이 다르면 **독립된 loop 로 취급해 각자 쿨다운을 갖는다**(`params_hash` 는 detail 에도 실린다). 여러 surface 를 주기적으로 조회하면 surface 마다 한 건씩 알릴 수 있다.
+
+`CallBurst`는 같은 에이전트가 같은 메서드를 계속 호출해 기준 이상을 유지하면 한 번만 기록한다.
+서피스별 호출이 적어도 합계가 호스트에 주는 부하를 놓치지 않도록 모든 서피스의 호출을 합산한다.
+`CallBurst`와 `SlowLoop` 모두 만료된 호출을 빼고 현재 호출까지 넣은 수로 판정한다.
+빈자리를 새 호출이 바로 채우면 같은 흐름이다. 이 수가 기준 아래로 내려가거나 창이 완전히 비어 정리되면
+이후 호출은 새 흐름이다. 설정을 저장해도 보고 표시는 유지하고 다음 호출에서 새 기준으로 판단한다.
+새 흐름도 60초 쿨다운 중에는 기록을 보류한다. 전체 호출량과 사용 한도는 계속 집계한다.
 
 `SlowLoop`는 쿨다운에 더해 루프 하나를 한 번만 기록한다. 창 안 호출 수가
 `anomaly_detection.slow_loop_threshold` 이상인 동안 다시 발화하지 않는다. 창의 호출 수가

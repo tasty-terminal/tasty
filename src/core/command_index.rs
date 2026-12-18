@@ -2,7 +2,6 @@
 //! B·C의 cmd= 값과 D의 첫 토큰(exit code)을 읽으며 다른 셸 메타데이터는 무시한다.
 
 use std::collections::HashMap;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryTicket};
@@ -85,9 +84,8 @@ struct Pending {
 }
 
 fn unix_ms_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0)
 }
 

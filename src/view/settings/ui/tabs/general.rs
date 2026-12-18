@@ -37,6 +37,8 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
             .caption(t("settings.general.language_restart_notice")),
         // caption 에 고른 형식의 예시를 mono 로 붙이므로 아래에서 직접 그린다.
         SettingsRow::new(t("settings.general.props_time_format_label")),
+        SettingsRow::new(t("settings.general.screenshot_history_label"))
+            .caption(t("settings.general.screenshot_history_desc")),
         SettingsRow::new(t("settings.general.webhook_allow_external_label"))
             .warning(t("settings.general.webhook_allow_external_notice"), &alert),
     ];
@@ -51,6 +53,7 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
         close_behavior,
         language,
         props_time,
+        history,
         webhook,
     ] = rows;
 
@@ -188,6 +191,21 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
     });
 
     // 경고 callout 은 스위치 상태와 관계없이 항상 그린다.
+    history.show(ui, &th, col, |ui| {
+        let mut limit = settings.general.screenshot_history as f64;
+        if super::number::number_field(
+            ui,
+            &th,
+            "general_screenshot_history",
+            &super::number::NumberSpec::int(
+                0.0,
+                tasty_settings::general::SCREENSHOT_HISTORY_MAX as f64,
+            ),
+            &mut limit,
+        ) {
+            settings.general.screenshot_history = limit as usize;
+        }
+    });
     webhook.show(ui, &th, col, |ui| {
         tasty_ui_widgets::switch(ui, &th, &mut settings.webhook.allow_external, None, true);
     });

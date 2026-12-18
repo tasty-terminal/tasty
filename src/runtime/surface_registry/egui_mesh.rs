@@ -108,7 +108,7 @@ fn accept_existing_registration(
 }
 
 fn check_egui_mesh_api_version(plugin_id: &str, decl: &SurfaceKindDecl, api_version: &str) -> bool {
-    if api_version == HOST_API_VERSION {
+    if tasty_plugin_manifest::supports_api(api_version) {
         return true;
     }
     tracing::warn!(
@@ -139,7 +139,7 @@ fn build_and_register_egui_mesh_kind_def(
     let i18n_key_static: &'static str = leak_str(&decl.display_name_i18n_key);
     let plugin_id_for_create = plugin_id.to_string();
     let plugin_id_for_restore = plugin_id.to_string();
-    let capabilities = super::KindCapabilities::resolve(&decl.capabilities, &decl.kind, plugin_id);
+    let capabilities = super::KindCapabilities::resolve(&decl.capabilities);
 
     registry.register(SurfaceKindDef {
         kind: kind_static,
@@ -346,6 +346,18 @@ mod tests {
         ));
         crate::runtime::surface_registry::builtins::register_builtin_kinds(&reg);
         assert!(!is_registered_egui_mesh_kind(&reg, "terminal", ""));
+    }
+
+    #[test]
+    fn register_accepts_legacy_api_one() {
+        let reg = SurfaceKindRegistry::new();
+        assert!(register_egui_mesh_kind(
+            &reg,
+            "com.example.demo",
+            &decl("demo"),
+            "1"
+        ));
+        assert!(reg.contains("demo"));
     }
 
     #[test]

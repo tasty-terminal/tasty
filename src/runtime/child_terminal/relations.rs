@@ -158,6 +158,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
     use tasty_utils::batch_writer::{Limits, SystemClock};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn entry(child: u32, index: u32) -> ChildEntry {
         ChildEntry {
@@ -293,7 +294,7 @@ mod tests {
     #[test]
     fn another_engines_saved_relation_reaches_this_engines_snapshot() {
         let root = tempfile::tempdir().unwrap();
-        let hub = Hub::new(Some(root.path().join("registry.json")));
+        let hub = Hub::new(Some(root.path().join_local("registry.json")));
         let mut parts = file_writer::start(
             Arc::new(tasty_settings::FileSettingsStorage),
             Limits::default(),

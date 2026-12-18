@@ -5,6 +5,7 @@
 //! 기록한 커밋과 다르면 panic한다. 조용히 건너뛰면 다른 판과 대조하거나 대조 없이 통과한다.
 //! CI는 `.github/workflows/doc-guards.yml`이 기록한 커밋으로 tasty-page를 받아 이 변수를 넘긴다.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -49,7 +50,7 @@ pub fn check_head(recorded: &str, head: &str) -> Result<(), String> {
 
 /// 기록한 tasty-page 커밋.
 pub fn recorded_commit() -> String {
-    let path = crate::repo_root().join(SOURCE_FILE);
+    let path = crate::repo_root().join_local(SOURCE_FILE);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 못 읽었다: {e}", path.display()));
     parse_source(&text).unwrap_or_else(|why| panic!("{why}"))
@@ -89,7 +90,7 @@ pub fn root() -> PathBuf {
         };
         let dir = PathBuf::from(dir);
         assert!(
-            dir.join("vendor").is_dir(),
+            dir.join_local("vendor").is_dir(),
             "{ENV}={}에 vendor/가 없다. tasty-page 체크아웃을 넘긴다.",
             dir.display()
         );
@@ -101,7 +102,7 @@ pub fn root() -> PathBuf {
 
 /// tasty-page 루트 기준 경로의 파일을 읽는다.
 pub fn read(rel: &str) -> String {
-    let path = root().join(rel);
+    let path = root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("tasty-page의 {rel}를 못 읽었다({}): {e}", path.display()))
 }

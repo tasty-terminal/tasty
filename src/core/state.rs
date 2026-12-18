@@ -156,7 +156,7 @@ impl EngineMut<'_> {
             return;
         }
         let cwd = self.runtime.terminals.cwd(surface);
-        let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+        let home = tasty_utils::path::os_home_dir();
         let name = cwd.as_deref().and_then(|cwd| {
             if Some(cwd) == home.as_deref() {
                 Some("~".into())

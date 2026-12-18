@@ -18,8 +18,7 @@ const AGENT: &str = "child:1";
 const PERMISSION: &str = "fs.write";
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .expect("clock")
         .as_millis() as u64
 }

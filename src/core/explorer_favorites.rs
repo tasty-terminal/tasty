@@ -3,6 +3,7 @@
 //! 프로세스의 원본은 [`crate::core::shared_list::SharedList`] 하나이고, engine은 그리기용 사본만 가진다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +22,7 @@ pub struct ExplorerFavorites {
 
 impl ExplorerFavorites {
     pub fn config_path() -> Option<PathBuf> {
-        tasty_utils::path::tasty_home().map(|dir| dir.join("explorer-favorites.toml"))
+        tasty_utils::path::tasty_home().map(|dir| dir.join_local("explorer-favorites.toml"))
     }
 
     /// 같은 경로가 있으면 라벨을 바꾼다. 비어 있는 라벨은 경로에서 만들며 저장은 호출자가 맡는다.
@@ -53,9 +54,84 @@ impl crate::core::shared_list::PersistedList for ExplorerFavorites {
     }
 }
 
+/// 원격 파일을 클라이언트의 경로로 해석하지 않는다. 서버에서만 OS 경로로 변환한다.
+pub(crate) fn remote(
+    list: &crate::core::shared_list::SharedList<ExplorerFavorites>,
+    holder: bool,
+    change: tasty_ipc::favorites::Change,
+) -> Result<Vec<tasty_ipc::favorites::Favorite>, String> {
+    use tasty_ipc::favorites::{Change, Favorite};
+    if !holder {
+        return Err("not_holder".into());
+    }
+    let valid =
+        |path: &str| path.len() <= 32768 && !path.contains('\0') && Path::new(path).is_absolute();
+    match change {
+        Change::List => {}
+        Change::Add(Favorite { path, label })
+            if valid(&path) && label.len() <= 1024 && !label.contains(['\0', '\r', '\n']) =>
+        {
+            list.update(|items| items.add(path.into(), label))
+        }
+        Change::Remove { path } if valid(&path) => {
+            list.update(|items| items.remove(Path::new(&path)))
+        }
+        _ => return Err("invalid_favorite".into()),
+    }
+    list.read(|items| {
+        let mut remaining = 512_usize * 1024;
+        items
+            .items
+            .iter()
+            .map(|item| {
+                let path = item.path.to_str().ok_or("invalid_path")?;
+                remaining = remaining
+                    .checked_sub(path.len() + item.label.len() + 32)
+                    .ok_or("favorites_too_large")?;
+                Ok(Favorite {
+                    path: path.to_owned(),
+                    label: item.label.clone(),
+                })
+            })
+            .collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_holder_may_edit_the_server_replica() {
+        use tasty_ipc::favorites::{Change, Favorite};
+        let list = crate::core::shared_list::SharedList::<ExplorerFavorites>::default();
+        let path = std::env::current_dir()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let add = Change::Add(Favorite {
+            path: path.clone(),
+            label: "remote".into(),
+        });
+        assert!(remote(&list, false, add.clone()).is_err());
+        assert!(remote(&list, true, Change::List).unwrap().is_empty());
+        assert_eq!(remote(&list, true, add).unwrap()[0].path, path);
+        assert!(
+            remote(
+                &list,
+                true,
+                Change::Remove {
+                    path: "relative".into()
+                }
+            )
+            .is_err()
+        );
+        assert!(
+            remote(&list, true, Change::Remove { path })
+                .unwrap()
+                .is_empty()
+        );
+    }
 
     #[test]
     fn add_dedups_by_path_and_updates_label() {

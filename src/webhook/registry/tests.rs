@@ -1,6 +1,7 @@
 use super::*;
 use crate::webhook::lifetime::{Limit, Persistence};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 fn lifetime(persistent: bool, limit: Limit) -> Lifetime {
     Lifetime {
@@ -57,7 +58,7 @@ impl Fixture {
     }
     fn with_limits(writer_limits: Limits, registry_limits: Limits) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("webhooks.toml");
+        let path = dir.path().join_local("webhooks.toml");
         let writer = crate::app::file_writer::start(
             Arc::new(tasty_settings::FileSettingsStorage),
             writer_limits,

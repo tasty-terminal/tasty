@@ -3,6 +3,7 @@ use crate::ipc::stream::StructuralOp;
 use std::time::Instant;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum WaitKind {
+    NewWorkspace,
     NewTab,
     SplitSurface,
     SplitPane,
@@ -25,6 +26,7 @@ pub(crate) enum WaitKind {
 impl WaitKind {
     pub fn from_op(op: &StructuralOp) -> Self {
         match op {
+            StructuralOp::NewWorkspace { .. } => Self::NewWorkspace,
             StructuralOp::NewTab { .. } => Self::NewTab,
             StructuralOp::SplitSurface { .. } => Self::SplitSurface,
             StructuralOp::SplitPane { .. } => Self::SplitPane,
@@ -40,6 +42,7 @@ impl WaitKind {
     }
     pub fn label_key(self) -> &'static str {
         match self {
+            Self::NewWorkspace => "remote_attach.new_workspace",
             Self::NewTab => "attach.pending.new_tab",
             Self::SplitSurface => "attach.pending.split_surface",
             Self::SplitPane => "attach.pending.split_pane",

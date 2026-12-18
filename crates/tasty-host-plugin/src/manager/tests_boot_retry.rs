@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_terminal::waker_factory::NoopWakerFactory;
 use tasty_utils::test_wait::holds_by_every;
@@ -48,9 +49,9 @@ const SLACK: Duration = Duration::from_secs(2);
 /// 패키지를 둔다. `entry` 가 None 이면 실행 파일이 없어 프로세스 띄우기가 곧바로 실패한다.
 fn write_plugin(dir: &Path, entry: Option<&str>) -> tasty_plugin_manifest::PluginPackage {
     std::fs::create_dir_all(dir).expect("plugin dir");
-    std::fs::write(dir.join("tasty-plugin.toml"), MANIFEST).expect("manifest");
+    std::fs::write(dir.join_local("tasty-plugin.toml"), MANIFEST).expect("manifest");
     if let Some(entry) = entry {
-        tasty_test_support::write_executable(&dir.join("entry.sh"), entry).expect("entry");
+        tasty_test_support::write_executable(&dir.join_local("entry.sh"), entry).expect("entry");
     }
     tasty_plugin_manifest::PluginPackage {
         dir: dir.to_path_buf(),
@@ -84,7 +85,7 @@ fn pump_until(mgr: &mut PluginManager, what: &str, mut done: impl FnMut(&PluginM
         holds_by_every(give_up, Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
                 mgr.pump(Instant::now());
-                std::thread::sleep(Duration::from_millis(20));
+                tasty_utils::time::sleep(Duration::from_millis(20));
             }
             done(mgr)
         }),
@@ -99,7 +100,7 @@ fn shut_down(mgr: &mut PluginManager) {
     // 기한 뒤 읽기로 쓰면 관측이 아니라 새 종료가 된다. 끝난 자식만 거두는 관측 경로가 없다.
     while !mgr.poll_shutdown_all() {
         assert!(Instant::now() < give_up, "종료가 10 초 안에 안 끝났다");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
 }
 
@@ -148,7 +149,7 @@ fn assert_auto_disabled(mgr: &mut PluginManager, kind: FailureKind) {
 #[test]
 fn a_boot_spawn_failure_is_retried_until_the_limit() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), None);
+    let pkg = write_plugin(&home.path().join_local("plugin"), None);
     let mut mgr = manager(&pkg);
     let mut failed_at = Instant::now();
     boot(&mut mgr);
@@ -167,7 +168,7 @@ fn a_boot_spawn_failure_is_retried_until_the_limit() {
 #[test]
 fn a_boot_connect_failure_is_retried_until_the_limit() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), Some(SILENT));
+    let pkg = write_plugin(&home.path().join_local("plugin"), Some(SILENT));
     let mut mgr = manager(&pkg);
     let mut failed_at = Instant::now();
     boot(&mut mgr);
@@ -200,12 +201,13 @@ fn a_boot_connect_failure_is_retried_until_the_limit() {
 fn a_boot_retry_is_dropped_when_the_plugin_is_disabled_or_removed() {
     for removed in [false, true] {
         let home = HomeEnvGuard::tasty_home();
-        let pkg = write_plugin(&home.path().join("plugin"), None);
+        let pkg = write_plugin(&home.path().join_local("plugin"), None);
         let mut mgr = manager(&pkg);
         boot(&mut mgr);
         let at = due(&mgr).expect("부팅 기동 실패 뒤 재시도 예약");
         // 파일을 채워 두어, 다시 띄우면 실제로 뜨게 한다.
-        tasty_test_support::write_executable(&pkg.dir.join("entry.sh"), CONNECTS).expect("entry");
+        tasty_test_support::write_executable(&pkg.dir.join_local("entry.sh"), CONNECTS)
+            .expect("entry");
         if removed {
             mgr.set_packages_for_tests(Vec::new());
         } else {
@@ -230,7 +232,7 @@ fn a_boot_retry_is_dropped_when_the_plugin_is_disabled_or_removed() {
 fn a_user_enable_failure_is_reported_without_a_retry() {
     for entry in [None, Some(SILENT)] {
         let home = HomeEnvGuard::tasty_home();
-        let pkg = write_plugin(&home.path().join("plugin"), entry);
+        let pkg = write_plugin(&home.path().join_local("plugin"), entry);
         let mut mgr = manager(&pkg);
         mgr.enable(ID).expect("enable");
         pump_until(&mut mgr, "사용자 기동의 실패", |m| {
@@ -261,11 +263,11 @@ fn a_user_enable_failure_is_reported_without_a_retry() {
 #[test]
 fn a_successful_boot_retry_clears_the_streak() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), None);
+    let pkg = write_plugin(&home.path().join_local("plugin"), None);
     let mut mgr = manager(&pkg);
     boot(&mut mgr);
     let at = due(&mgr).expect("부팅 기동 실패 뒤 재시도 예약");
-    tasty_test_support::write_executable(&pkg.dir.join("entry.sh"), CONNECTS).expect("entry");
+    tasty_test_support::write_executable(&pkg.dir.join_local("entry.sh"), CONNECTS).expect("entry");
     mgr.pump(at);
     assert!(mgr.is_running(ID), "재시도 시각에 다시 띄우지 않았다");
     pump_until(&mut mgr, "재시도 기동의 연결", |m| {
@@ -285,7 +287,7 @@ fn a_successful_boot_retry_clears_the_streak() {
 #[test]
 fn a_boot_pass_leaves_an_already_started_plugin_to_its_own_path() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), Some(SILENT));
+    let pkg = write_plugin(&home.path().join_local("plugin"), Some(SILENT));
     let mut mgr = manager(&pkg);
     mgr.enable(ID).expect("enable");
     assert!(
@@ -315,7 +317,7 @@ fn a_boot_pass_leaves_an_already_started_plugin_to_its_own_path() {
 #[test]
 fn a_boot_start_without_a_listener_is_retried() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), Some(CONNECTS));
+    let pkg = write_plugin(&home.path().join_local("plugin"), Some(CONNECTS));
     crate::listener::REFUSE_BIND.with(|r| r.set(true));
 
     let mut user = PluginManager::new(Arc::new(NoopWakerFactory));

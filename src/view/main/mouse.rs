@@ -226,7 +226,6 @@ impl MainView {
     ) -> bool {
         let menu_open = self.pending_menu.is_some();
         // 폴백 안의 클릭만 팝업 본문이 받는다. 바깥 클릭은 닫힌 뒤의 release까지 삼킨다.
-        #[cfg(target_os = "linux")]
         let menu_open = menu_open
             || self.fallback_cont.is_some()
                 && !self.pointer_logical().is_some_and(|pos| {
@@ -381,6 +380,14 @@ impl MainView {
             return;
         }
 
+        if button == MouseButton::Right
+            && let PointerRoute::Content(Some((sid, _))) = delivered.route
+            && let Some(pos) = self.pointer_logical()
+            && self.open_plugin_menu(engine, sid, pos)
+        {
+            self.state.pointer_grabs.press(button, Grab::Above);
+            return;
+        }
         // divider 드래그 중에는 로컬 mesh로 보내지 않는다. 아래 핸들러가 크기 변경을 확정하고 드래그 상태를 해제한다.
         if self.try_forward_mesh_button(engine, button, button_state) {
             return;

@@ -14,6 +14,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::workflow_triggers::filter_free_coverage;
 
 /// 입력 일부가 경로 필터에 걸리지만 현재 위치를 유지하는 검사와 근거.
@@ -45,7 +46,7 @@ const FILTER_FREE_DIR: &str = "crates/tasty-doc-guards/tests";
 
 /// 필터를 읽지 못한 경우와 빈 필터를 같게 취급하지 않도록 실패시킨다.
 fn ignore_globs(root: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(root.join(WORKFLOW))
+    let text = std::fs::read_to_string(root.join_local(WORKFLOW))
         .unwrap_or_else(|e| panic!("read {WORKFLOW}: {e}"));
     let mut out = Vec::new();
     let mut inside = false;
@@ -97,7 +98,7 @@ fn path_literals(root: &Path, src: &str) -> BTreeSet<String> {
             continue;
         }
         // 디렉터리 접두어가 없는 루트 파일은 실제로 존재할 때만 포함해 가상 예시와 구별한다.
-        if !part.contains('/') && part.contains('.') && root.join(part).is_file() {
+        if !part.contains('/') && part.contains('.') && root.join_local(part).is_file() {
             out.insert(part.to_string());
         }
     }
@@ -124,11 +125,11 @@ fn is_pure_source_scan(src: &str) -> bool {
 /// 매니페스트가 있는 디렉터리 이름의 하이픈을 밑줄로 바꿔 크레이트 식별자로 사용한다.
 fn workspace_crate_idents(root: &Path) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    let Ok(entries) = std::fs::read_dir(root.join("crates")) else {
+    let Ok(entries) = std::fs::read_dir(root.join_local("crates")) else {
         panic!("read crates/: 워크스페이스 크레이트 목록을 못 읽었다");
     };
     for e in entries.flatten() {
-        if e.path().join("Cargo.toml").is_file() {
+        if e.path().join_local("Cargo.toml").is_file() {
             out.insert(e.file_name().to_string_lossy().replace('-', "_"));
         }
     }
@@ -156,10 +157,10 @@ fn linked_crates(src: &str, idents: &BTreeSet<String>) -> BTreeSet<String> {
 
 fn integration_targets(root: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let mut dirs = vec![root.join("tests")];
-    if let Ok(entries) = std::fs::read_dir(root.join("crates")) {
+    let mut dirs = vec![root.join_local("tests")];
+    if let Ok(entries) = std::fs::read_dir(root.join_local("crates")) {
         for e in entries.flatten() {
-            dirs.push(e.path().join("tests"));
+            dirs.push(e.path().join_local("tests"));
         }
     }
     for d in dirs {
@@ -181,7 +182,7 @@ fn integration_targets(root: &Path) -> Vec<PathBuf> {
 fn package_of(root: &Path, target: &Path) -> String {
     let mut dir = target.parent();
     while let Some(d) = dir {
-        let manifest = d.join("Cargo.toml");
+        let manifest = d.join_local("Cargo.toml");
         if manifest.is_file()
             && let Ok(text) = std::fs::read_to_string(&manifest)
         {
@@ -213,9 +214,10 @@ fn rel(p: &Path, root: &Path) -> String {
 fn no_filtered_scan_guard_reads_only_ignored_paths() {
     let root = tasty_doc_guards::repo_root();
     let globs = ignore_globs(&root);
-    let covered = filter_free_coverage(&root.join(".github/workflows")).unwrap_or_else(|bad| {
-        panic!("판독하지 못한 워크플로가 있다 — 판정 불가는 통과가 아니다: {bad:?}")
-    });
+    let covered =
+        filter_free_coverage(&root.join_local(".github/workflows")).unwrap_or_else(|bad| {
+            panic!("판독하지 못한 워크플로가 있다 — 판정 불가는 통과가 아니다: {bad:?}")
+        });
     // 타깃 목록이나 패키지 목록 중 한쪽만 비는 구성도 가능하다.
     assert!(
         !covered.is_empty(),
@@ -340,14 +342,14 @@ fn no_filtered_scan_guard_reads_only_ignored_paths() {
 fn the_scanned_floor_sees_both_ways_it_can_die() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("scannedfloor");
     let root = scratch.path().to_path_buf();
-    std::fs::create_dir_all(root.join("tests")).expect("임시 디렉토리를 못 만들었다");
+    std::fs::create_dir_all(root.join_local("tests")).expect("임시 디렉토리를 못 만들었다");
     assert_eq!(
         integration_targets(&root).len(),
         0,
         "빈 뿌리에서 0 이 아니면 이 순회는 입력을 안 보는 것이다"
     );
 
-    std::fs::write(root.join("tests/a.rs"), "").expect("쓰기 실패");
+    std::fs::write(root.join_local("tests/a.rs"), "").expect("쓰기 실패");
     assert_eq!(
         integration_targets(&root).len(),
         1,

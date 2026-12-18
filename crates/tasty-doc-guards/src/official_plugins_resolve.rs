@@ -11,6 +11,7 @@
 //! 메타는 번들하지 않는 표의 내용이 무엇이어도 막지 않도록 값을 풀지 않은 채 표 머리와 키 줄로만 먼저
 //! 나누고, 제외가 확정되지 않은 표의 값만 푼다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -651,10 +652,10 @@ pub fn floor_from_resolution(text: &str) -> Result<BTreeMap<String, String>, Str
 /// 체크아웃 루트에서 판정 기준을 읽는다(계약 값, 계약 행 트리, BUILTINS). 하한은 비워 둔다.
 pub fn read_host(root: &Path, repository: &str) -> Result<Host, String> {
     let contract = crate::official_plugins::read_host_contract(root)?;
-    let cargo_lock = std::fs::read_to_string(root.join("Cargo.lock"))
+    let cargo_lock = std::fs::read_to_string(root.join_local("Cargo.lock"))
         .map_err(|e| format!("Cargo.lock를 읽지 못했다: {e}"))?;
     let row = crate::epaint_fork::select_row(&cargo_lock)?;
-    let builtin = std::fs::read_to_string(root.join(crate::builtin_source::BUILTIN_SRC))
+    let builtin = std::fs::read_to_string(root.join_local(crate::builtin_source::BUILTIN_SRC))
         .map_err(|e| format!("{}를 읽지 못했다: {e}", crate::builtin_source::BUILTIN_SRC))?;
     let tables = crate::builtin_source::builtin_tables_in(&builtin);
     let [builtins] = &tables[..] else {

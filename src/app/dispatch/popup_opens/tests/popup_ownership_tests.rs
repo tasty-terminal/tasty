@@ -317,3 +317,16 @@ fn seeded_mixed_changes_preserve_every_index_after_each_operation() {
     }
     assert!(visited.iter().all(|count| *count > 0), "{visited:?}");
 }
+
+#[test]
+fn only_the_view_mounting_the_invalidated_popup_schedules_a_repaint() {
+    use crate::plugin_bridge::popup_scope::queue_repaints;
+    let (mut mgr, _stub) = manager();
+    let (mut owner, _a) = fixture();
+    let (mut other, _b) = fixture();
+    let id = mount(&mut owner, &mut mgr, "viewer");
+    assert!(queue_repaints(&mut owner, &[id, u64::MAX]));
+    assert_eq!(owner.plugin_mesh_popup_pending_repaint, HashSet::from([id]));
+    assert!(!queue_repaints(&mut other, &[id]));
+    assert!(other.plugin_mesh_popup_pending_repaint.is_empty());
+}

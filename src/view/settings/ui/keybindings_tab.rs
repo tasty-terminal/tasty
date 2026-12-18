@@ -199,6 +199,17 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
         KeybindingsSubTab::Clipboard,
         None,
     ),
+    ("screenshot_queue_start", KeybindingsSubTab::Clipboard, None),
+    (
+        "screenshot_queue_paste_one",
+        KeybindingsSubTab::Clipboard,
+        None,
+    ),
+    (
+        "screenshot_queue_paste_all",
+        KeybindingsSubTab::Clipboard,
+        None,
+    ),
     ("enter_copy_mode", KeybindingsSubTab::Clipboard, None),
     // Zoom
     ("zoom_in", KeybindingsSubTab::Zoom, None),

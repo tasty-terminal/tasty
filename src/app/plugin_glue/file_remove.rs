@@ -11,6 +11,7 @@ use tasty_host_plugin::{
     PluginsConfig, file_persistence::ConfigUpdate, known_plugins::KnownPlugins,
     manager::file_config::ConfigChange, package_files::PackageFiles,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 struct ReviewedRemoval {
     files: PackageFiles,
@@ -48,7 +49,7 @@ impl App {
         if cfg!(debug_assertions) {
             return self.start_plugin_remove(id, root, known, None, finish);
         }
-        let dir = root.join(&id);
+        let dir = root.join_local(&id);
         let key = id.clone();
         self.run_plugin_file(
             (dir.as_os_str().len() + id.len(), 0),
@@ -121,7 +122,7 @@ impl App {
         self.run_plugin_file(
             (bytes, 0),
             move || {
-                remove_files(&root.join(&remove_id), &known, &remove_id, before, review.as_ref())
+                remove_files(&root.join_local(&remove_id), &known, &remove_id, before, review.as_ref())
             },
             |result| match result {
                 Ok(config) => crate::app::file_writer::command::value_bytes(config),
@@ -162,6 +163,7 @@ impl App {
         }
         mgr.replace_committed_package(&id, None);
         mgr.command_registry.unregister_plugin(&id);
+        self.mark_plugin_removed(&id);
         crate::i18n::unregister_namespace(&id);
         self.services.registries.plugin_hook_events.unregister(&id);
         self.cascade_plugin_events(vec![CoreEvent::PluginRegistryChanged {
@@ -286,10 +288,10 @@ mod tests {
     use super::*;
     use tasty_host_plugin::install_approval::{AuthResult, Operation};
     fn package(home: &std::path::Path, id: &str) -> std::path::PathBuf {
-        let dir = home.join(id);
+        let dir = home.join_local(id);
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(
-            dir.join("tasty-plugin.toml"),
+            dir.join_local("tasty-plugin.toml"),
             format!(
                 r#"manifest_version=1
 id="{id}"
@@ -325,12 +327,12 @@ command="unused""#
         }
         assert!(
             approve_remove(&dir, id, |request| {
-                std::fs::write(dir.join("unreviewed"), "new").unwrap();
+                std::fs::write(dir.join_local("unreviewed"), "new").unwrap();
                 request.finish(AuthResult::Approved)
             })
             .is_err()
         );
-        assert!(dir.join("tasty-plugin.toml").is_file());
+        assert!(dir.join_local("tasty-plugin.toml").is_file());
         assert!(approve_remove(&dir, id, |request| request.finish(AuthResult::Approved)).is_ok());
     }
 
@@ -339,7 +341,7 @@ command="unused""#
         let home = tempfile::tempdir().unwrap();
         let id = "org.example.removal";
         let dir = package(home.path(), id);
-        let file = dir.join("unused");
+        let file = dir.join_local("unused");
         std::fs::write(&file, "first").unwrap();
         use tasty_host_plugin::install_approval::{
             Origin,
@@ -359,13 +361,13 @@ command="unused""#
             .unwrap();
         assert!(matches!(check(home.path(), &dir, id), Status::Approved));
         let review = approve_remove(&dir, id, |r| r.finish(AuthResult::Approved)).unwrap();
-        let known = home.path().join("known.toml");
+        let known = home.path().join_local("known.toml");
         let remove = || {
             remove_files(
                 &dir,
                 &known,
                 id,
-                PluginsConfig::load_from(home.path().join("plugins.toml")),
+                PluginsConfig::load_from(home.path().join_local("plugins.toml")),
                 Some(&review),
             )
         };
@@ -405,27 +407,27 @@ command="unused""#
             }
         }
         let home = tempfile::tempdir().unwrap();
-        let directory = home.path().join("plugin");
+        let directory = home.path().join_local("plugin");
         std::fs::create_dir(&directory).unwrap();
         // One child per level fixes the order: the recursive walk deletes inner/owned,
         // then fails to unlink inner from the read-only parent on every directory order.
-        let protected = directory.join("protected");
+        let protected = directory.join_local("protected");
         std::fs::create_dir(&protected).unwrap();
-        let inner = protected.join("inner");
+        let inner = protected.join_local("inner");
         std::fs::create_dir(&inner).unwrap();
-        std::fs::write(inner.join("owned"), "owned").unwrap();
+        std::fs::write(inner.join_local("owned"), "owned").unwrap();
         let _restore = Restore(protected.clone());
         std::fs::set_permissions(&protected, std::fs::Permissions::from_mode(0o500)).unwrap();
         let error = remove_files(
             &directory,
-            &home.path().join("known.toml"),
+            &home.path().join_local("known.toml"),
             "p",
-            PluginsConfig::load_from(home.path().join("plugins.toml")),
+            PluginsConfig::load_from(home.path().join_local("plugins.toml")),
             None,
         )
         .unwrap_err();
         assert!(
-            !inner.join("owned").exists(),
+            !inner.join_local("owned").exists(),
             "the real recursive operation already removed one owned file"
         );
         assert!(inner.exists(), "the recursive operation stopped partway");
@@ -453,14 +455,20 @@ command="unused""#
     #[test]
     fn failed_final_config_reports_known_partial_removal_and_protects_original() {
         let home = tempfile::tempdir().unwrap();
-        let dir = home.path().join("plugin");
+        let dir = home.path().join_local("plugin");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::write(dir.join("owned"), "fixture").unwrap();
-        let path = home.path().join("plugins.toml");
+        std::fs::write(dir.join_local("owned"), "fixture").unwrap();
+        let path = home.path().join_local("plugins.toml");
         let before = PluginsConfig::load_from(path.clone());
         std::fs::write(&path, "PRIVATE = [[[\n").unwrap();
-        let error =
-            remove_files(&dir, &home.path().join("known.toml"), "p", before, None).unwrap_err();
+        let error = remove_files(
+            &dir,
+            &home.path().join_local("known.toml"),
+            "p",
+            before,
+            None,
+        )
+        .unwrap_err();
         assert!(error.applied);
         assert_eq!(error.saved, Some(false));
         assert_eq!(error.details["removed"], true);
@@ -472,16 +480,16 @@ command="unused""#
     #[test]
     fn changed_remove_path_kind_preserves_link_and_foreign_directory() {
         let home = tempfile::tempdir().unwrap();
-        let foreign = home.path().join("foreign");
+        let foreign = home.path().join_local("foreign");
         std::fs::create_dir(&foreign).unwrap();
-        std::fs::write(foreign.join("keep"), "private").unwrap();
-        let dir = home.path().join("plugin");
+        std::fs::write(foreign.join_local("keep"), "private").unwrap();
+        let dir = home.path().join_local("plugin");
         std::os::unix::fs::symlink(&foreign, &dir).unwrap();
         let error = remove_files(
             &dir,
-            &home.path().join("known.toml"),
+            &home.path().join_local("known.toml"),
             "p",
-            PluginsConfig::load_from(home.path().join("plugins.toml")),
+            PluginsConfig::load_from(home.path().join_local("plugins.toml")),
             None,
         )
         .unwrap_err();
@@ -493,7 +501,7 @@ command="unused""#
                 .is_symlink()
         );
         assert_eq!(
-            std::fs::read_to_string(foreign.join("keep")).unwrap(),
+            std::fs::read_to_string(foreign.join_local("keep")).unwrap(),
             "private"
         );
     }

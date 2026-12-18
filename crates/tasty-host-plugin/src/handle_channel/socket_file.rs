@@ -280,6 +280,7 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::os::unix::net::UnixListener;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     const DEAD: u32 = 4_000_001;
     const UNKNOWN: u32 = 4_000_002;
@@ -328,14 +329,14 @@ mod tests {
     #[test]
     fn only_sockets_of_exited_owners_are_removed() {
         let dir = tempfile::tempdir().unwrap();
-        let bind = |file: &str| UnixListener::bind(dir.path().join(file)).unwrap();
-        leave_socket_file(&dir.path().join(name(DEAD)));
+        let bind = |file: &str| UnixListener::bind(dir.path().join_local(file)).unwrap();
+        leave_socket_file(&dir.path().join_local(name(DEAD)));
         let _unknown = bind(&name(UNKNOWN));
         let _own = bind(&name(std::process::id()));
         let _other_prefix = bind(&format!("other-{DEAD}-1a2b-0{SOCKET_SUFFIX}"));
         // 이름은 같지만 소켓이 아닌 파일은 두어야 한다.
         let plain = format!("{SOCKET_PREFIX}{DEAD}-1a2b-1{SOCKET_SUFFIX}");
-        std::fs::write(dir.path().join(&plain), "x").unwrap();
+        std::fs::write(dir.path().join_local(&plain), "x").unwrap();
 
         let report = reclaim_in(dir.path(), fake_liveness, probe_listener);
 
@@ -348,14 +349,17 @@ mod tests {
                 failed: 0
             }
         );
-        assert!(!dir.path().join(name(DEAD)).exists());
+        assert!(!dir.path().join_local(name(DEAD)).exists());
         for kept in [
             name(UNKNOWN),
             name(std::process::id()),
             format!("other-{DEAD}-1a2b-0{SOCKET_SUFFIX}"),
             plain,
         ] {
-            assert!(dir.path().join(&kept).exists(), "{kept}는 남아야 한다");
+            assert!(
+                dir.path().join_local(&kept).exists(),
+                "{kept}는 남아야 한다"
+            );
         }
     }
 
@@ -363,19 +367,19 @@ mod tests {
     fn a_listening_socket_survives_even_when_its_owner_pid_is_not_found() {
         let dir = tempfile::tempdir().unwrap();
         // 다른 PID 네임스페이스의 Tasty: 이름의 pid는 여기서 보이지 않지만 듣는 쪽이 있다.
-        let live = UnixListener::bind(dir.path().join(name(DEAD))).unwrap();
+        let live = UnixListener::bind(dir.path().join_local(name(DEAD))).unwrap();
         let orphan = format!("{SOCKET_PREFIX}{DEAD}-1a2b-9{SOCKET_SUFFIX}");
-        leave_socket_file(&dir.path().join(&orphan));
+        leave_socket_file(&dir.path().join_local(&orphan));
 
         let report = reclaim_in(dir.path(), fake_liveness, probe_listener);
 
         assert!(
-            dir.path().join(name(DEAD)).exists(),
+            dir.path().join_local(name(DEAD)).exists(),
             "듣는 쪽이 있으면 남아야 한다: {report:?}, {}",
             socket_states(dir.path())
         );
         assert!(
-            !dir.path().join(&orphan).exists(),
+            !dir.path().join_local(&orphan).exists(),
             "듣는 쪽이 없으면 지워야 한다: {report:?}, {}",
             socket_states(dir.path())
         );
@@ -402,7 +406,7 @@ mod tests {
                     if e.kind() == std::io::ErrorKind::WouldBlock
                         && std::time::Instant::now() < deadline =>
                 {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    tasty_utils::time::sleep(std::time::Duration::from_millis(10));
                 }
                 other => break other,
             }
@@ -418,7 +422,7 @@ mod tests {
     #[test]
     fn a_socket_whose_listener_another_process_inherited_is_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(name(DEAD));
+        let path = dir.path().join_local(name(DEAD));
         let listener = UnixListener::bind(&path).unwrap();
         // 주인은 끝났지만 그 리스너를 물려받은 프로세스가 남은 경우: 자식의 표준 입력으로 넘기고 이쪽은 닫는다.
         let inherited = std::os::fd::OwnedFd::from(listener.try_clone().unwrap());
@@ -463,7 +467,7 @@ mod tests {
             (Probe::Unknown, true),
         ];
         for (seq, _) in (0u32..).zip(cases) {
-            leave_socket_file(&dir.path().join(seq_name(seq)));
+            leave_socket_file(&dir.path().join_local(seq_name(seq)));
         }
         let probed = RefCell::new(Vec::new());
 
@@ -484,7 +488,11 @@ mod tests {
             }
         );
         for (seq, (probe, kept)) in (0u32..).zip(cases) {
-            assert_eq!(dir.path().join(seq_name(seq)).exists(), kept, "{probe:?}");
+            assert_eq!(
+                dir.path().join_local(seq_name(seq)).exists(),
+                kept,
+                "{probe:?}"
+            );
         }
         let mut probed = probed.into_inner();
         probed.sort();
@@ -502,7 +510,7 @@ mod tests {
         let kept = [name(ALIVE), name(UNKNOWN), name(std::process::id())];
         // 듣는 쪽이 없는 소켓이라 탐침이 갔다면 거절로 판정돼 지워졌을 것이다.
         for file in &kept {
-            leave_socket_file(&dir.path().join(file));
+            leave_socket_file(&dir.path().join_local(file));
         }
         let probes = RefCell::new(0usize);
 
@@ -522,15 +530,15 @@ mod tests {
             }
         );
         for file in &kept {
-            assert!(dir.path().join(file).exists(), "{file}는 남아야 한다");
+            assert!(dir.path().join_local(file).exists(), "{file}는 남아야 한다");
         }
     }
 
     #[test]
     fn a_refused_probe_that_cannot_remove_the_file_counts_as_failed_or_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        let gone = dir.path().join(name(DEAD));
-        let folder = dir.path().join("folder");
+        let gone = dir.path().join_local(name(DEAD));
+        let folder = dir.path().join_local("folder");
         std::fs::create_dir(&folder).unwrap();
         let mut report = ReclaimReport::default();
 
@@ -550,19 +558,19 @@ mod tests {
     #[test]
     fn probe_listener_reads_the_listener_state_from_connect() {
         let dir = tempfile::tempdir().unwrap();
-        let listening = dir.path().join("listening.sock");
+        let listening = dir.path().join_local("listening.sock");
         let _listener = UnixListener::bind(&listening).unwrap();
-        let closed = dir.path().join("closed.sock");
+        let closed = dir.path().join_local("closed.sock");
         leave_socket_file(&closed);
 
         assert_eq!(probe_listener(&listening), Probe::Listening);
         assert_eq!(probe_listener(&closed), Probe::Refused);
         assert_eq!(
-            probe_listener(&dir.path().join("missing.sock")),
+            probe_listener(&dir.path().join_local("missing.sock")),
             Probe::Gone
         );
         // sun_path에 들어가지 않는 경로는 연결을 시도하지 않는다.
-        let long = dir.path().join("x".repeat(200));
+        let long = dir.path().join_local("x".repeat(200));
         assert_eq!(probe_listener(&long), Probe::Unknown);
     }
 
@@ -653,7 +661,7 @@ mod tests {
     #[test]
     fn a_bound_socket_is_removed_when_its_owner_drops() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(name(std::process::id()));
+        let path = dir.path().join_local(name(std::process::id()));
         let listener = UnixListener::bind(&path).unwrap();
         let owner = BoundSocket::new(path.clone());
         // bind 뒤 단계가 실패해 HandleListener를 만들기 전에 반환하는 경우와 같다.

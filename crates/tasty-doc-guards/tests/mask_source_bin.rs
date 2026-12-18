@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const BIN: &str = env!("CARGO_BIN_EXE_mask-source");
 
@@ -13,7 +14,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_mask-source");
 struct Tmp(PathBuf);
 impl Tmp {
     fn new(tag: &str) -> Self {
-        let d = std::env::temp_dir().join(format!("tasty-masksrc-{}-{tag}", std::process::id()));
+        let d =
+            std::env::temp_dir().join_local(format!("tasty-masksrc-{}-{tag}", std::process::id()));
         // 이전 실행의 임시 파일을 정리한다. 삭제 실패는 무시한다.
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).expect("임시 디렉토리");
@@ -32,11 +34,11 @@ impl Drop for Tmp {
 
 /// 셸 검사가 합성 입력을 실제 위반으로 세지 않도록 문자열을 조립한다.
 fn fixture(root: &Path) {
-    let src = root.join("crates/demo/src");
+    let src = root.join_local("crates/demo/src");
     std::fs::create_dir_all(&src).expect("픽스처 디렉토리");
     let discard = format!("let _ {} drop_me();", "=");
     std::fs::write(
-        src.join("lib.rs"),
+        src.join_local("lib.rs"),
         format!(
             "pub fn ship() {{}}\n\
              const MSG: &str = \"{discard}\";\n\
@@ -71,7 +73,7 @@ fn masked(flag: Option<&str>, tag: &str) -> String {
     let out = Tmp::new(&format!("{tag}-out"));
     fixture(root.path());
     run(root.path(), out.path(), flag);
-    std::fs::read_to_string(out.path().join("crates/demo/src/lib.rs")).expect("사본")
+    std::fs::read_to_string(out.path().join_local("crates/demo/src/lib.rs")).expect("사본")
 }
 
 #[test]
@@ -116,7 +118,7 @@ fn line_numbers_are_preserved_in_both_modes() {
 fn an_empty_scan_is_a_failure_not_a_success() {
     let root = Tmp::new("empty-root");
     let out = Tmp::new("empty-out");
-    std::fs::create_dir_all(root.path().join("crates")).expect("빈 스캔 루트");
+    std::fs::create_dir_all(root.path().join_local("crates")).expect("빈 스캔 루트");
     let result = Command::new(BIN)
         .arg(out.path())
         .arg(root.path())

@@ -12,6 +12,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub use tasty_net_identity::{DeviceKey, IdentityError};
 pub use tasty_net_transport::{
@@ -53,7 +54,7 @@ pub fn device_key() -> Result<DeviceKey, DeviceKeyError> {
         // 시험 빌드는 어느 스레드가 먼저 불러도 실제 데이터 루트에 키를 만들지 않는다.
         #[cfg(any(test, feature = "test-support"))]
         // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
-        return device_key_in(&std::env::temp_dir().join("tasty-test-device-key"));
+        return device_key_in(&std::env::temp_dir().join_local("tasty-test-device-key"));
         #[cfg(not(any(test, feature = "test-support")))]
         {
             let home = tasty_utils::path::tasty_home().ok_or(DeviceKeyError::NoHome)?;
@@ -299,7 +300,7 @@ pub fn direct_port_token(port: u16, record_path: Option<&Path>) -> anyhow::Resul
     }
     tasty_utils::path::known_homes()
         .into_iter()
-        .filter_map(|home| read_record(&record_path_for(&home.join("tasty.port"))).ok())
+        .filter_map(|home| read_record(&record_path_for(&home.join_local("tasty.port"))).ok())
         .find(|record| record.port == port)
         .map(|record| record.token)
         .ok_or_else(|| {

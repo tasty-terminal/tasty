@@ -151,8 +151,8 @@ impl Harness {
 #[test]
 fn a_drop_is_requested_once_even_when_the_frame_runs_again() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let file = tmp.path().join("a").join("x.txt");
-    let dest = tmp.path().join("b");
+    let file = tmp.path().join_local("a").join_local("x.txt");
+    let dest = tmp.path().join_local("b");
     std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir a");
     std::fs::create_dir_all(&dest).expect("mkdir b");
     std::fs::write(&file, b"x").expect("write");
@@ -177,8 +177,8 @@ fn a_drop_is_requested_once_even_when_the_frame_runs_again() {
 #[test]
 fn the_drop_tint_lands_under_the_row_ink_and_the_ring_over_it() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let file = tmp.path().join("a").join("x.txt");
-    let dest = tmp.path().join("b");
+    let file = tmp.path().join_local("a").join_local("x.txt");
+    let dest = tmp.path().join_local("b");
     std::fs::create_dir_all(file.parent().expect("parent")).expect("mkdir a");
     std::fs::create_dir_all(&dest).expect("mkdir b");
     std::fs::write(&file, b"x").expect("write");
@@ -213,8 +213,8 @@ fn the_drop_tint_lands_under_the_row_ink_and_the_ring_over_it() {
 #[test]
 fn escape_ends_the_drag_for_the_rest_of_the_press() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let file = tmp.path().join("x.txt");
-    let dest = tmp.path().join("b");
+    let file = tmp.path().join_local("x.txt");
+    let dest = tmp.path().join_local("b");
     std::fs::create_dir_all(&dest).expect("mkdir b");
     std::fs::write(&file, b"x").expect("write");
     let body = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 600.0));
@@ -247,25 +247,35 @@ fn escape_ends_the_drag_for_the_rest_of_the_press() {
 fn a_symlink_alias_is_judged_as_the_folder_it_points_to() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
-    let src = root.join("src");
-    let other = root.join("other");
-    std::fs::create_dir_all(src.join("sub")).expect("mkdir src");
+    let src = root.join_local("src");
+    let other = root.join_local("other");
+    std::fs::create_dir_all(src.join_local("sub")).expect("mkdir src");
     std::fs::create_dir_all(&other).expect("mkdir other");
-    std::fs::write(src.join("x.txt"), b"x").expect("write");
-    std::os::unix::fs::symlink(&src, root.join("alias")).expect("symlink");
-    std::os::unix::fs::symlink(&src, root.join("link")).expect("symlink");
+    std::fs::write(src.join_local("x.txt"), b"x").expect("write");
+    std::os::unix::fs::symlink(&src, root.join_local("alias")).expect("symlink");
+    std::os::unix::fs::symlink(&src, root.join_local("link")).expect("symlink");
     let body = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 600.0));
     let at = |row: f32| egui::pos2(20.0, 20.0 + row * 40.0);
     let spot =
         |path: PathBuf, is_dir: bool, row: f32| (path, is_dir, cell(10.0, 10.0 + row * 40.0));
     let cases = [
         // 폴더를 자기 자신의 링크 이름이나 그 아래로 넣지 않는다.
-        (src.clone(), true, root.join("alias"), false),
-        (src.clone(), true, root.join("alias").join("sub"), false),
+        (src.clone(), true, root.join_local("alias"), false),
+        (
+            src.clone(),
+            true,
+            root.join_local("alias").join_local("sub"),
+            false,
+        ),
         // 링크 이름으로 본 파일을 원래 폴더로 옮기는 것은 같은 폴더로의 이동이다.
-        (root.join("alias").join("x.txt"), false, src.clone(), false),
+        (
+            root.join_local("alias").join_local("x.txt"),
+            false,
+            src.clone(),
+            false,
+        ),
         // 링크 항목 자체는 링크가 가리키는 폴더로 옮길 수 있다(엔진도 링크를 옮긴다).
-        (root.join("link"), false, src.clone(), true),
+        (root.join_local("link"), false, src.clone(), true),
         (src.clone(), true, other.clone(), true),
     ];
     for (from, from_dir, to, allowed) in cases {
@@ -315,15 +325,19 @@ fn a_multi_item_drag_runs_to_the_end_with_the_same_content() {
     use crate::app::explorer_files::job::{Choice, Shared, run_transfer};
     for flip in [false, true] {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
-        std::fs::create_dir_all(src.join("sub")).expect("mkdir src");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
+        std::fs::create_dir_all(src.join_local("sub")).expect("mkdir src");
         std::fs::create_dir_all(&dest).expect("mkdir dest");
-        std::fs::write(src.join("a.txt"), b"alpha").expect("write");
-        std::fs::write(src.join("b.bin"), [0u8, 1, 2, 255]).expect("write");
-        std::fs::write(src.join("sub").join("c.txt"), b"gamma").expect("write");
+        std::fs::write(src.join_local("a.txt"), b"alpha").expect("write");
+        std::fs::write(src.join_local("b.bin"), [0u8, 1, 2, 255]).expect("write");
+        std::fs::write(src.join_local("sub").join_local("c.txt"), b"gamma").expect("write");
         let before = tree(&src);
-        let picked = [src.join("a.txt"), src.join("b.bin"), src.join("sub")];
+        let picked = [
+            src.join_local("a.txt"),
+            src.join_local("b.bin"),
+            src.join_local("sub"),
+        ];
         let body = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(400.0, 600.0));
         let mut items: Items = picked
             .iter()

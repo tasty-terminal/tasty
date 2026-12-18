@@ -17,11 +17,42 @@ use tasty_ui_widgets::{
 
 use super::{AddHandlerActionKind, AddHandlerForm, FileHandlerEditDraft, RowLabels, draw_fh_intro};
 
+use tasty_file_handler::OpenPlacement;
+
+fn choose_placement(
+    ui: &mut egui::Ui,
+    th: &tasty_type_appearance::theme::Theme,
+    ground: Ground,
+    value: &mut Option<OpenPlacement>,
+) -> bool {
+    use OpenPlacement::*;
+    const OPTIONS: [Option<OpenPlacement>; 11] = [
+        None,
+        Some(NewTab),
+        Some(NewWorkspace),
+        Some(SurfaceUp),
+        Some(SurfaceDown),
+        Some(SurfaceLeft),
+        Some(SurfaceRight),
+        Some(PaneUp),
+        Some(PaneDown),
+        Some(PaneLeft),
+        Some(PaneRight),
+    ];
+    let mut index = OPTIONS.iter().position(|p| p == value).unwrap_or(0);
+    if tasty_ui_widgets::fh_placement(t, ui, th, ground, &mut index) {
+        *value = OPTIONS[index];
+        return true;
+    }
+    false
+}
+
 /// 저장 전 행의 상태.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HdlPending {
     Add,
     Replace,
+    Placement,
     Remove,
 }
 
@@ -33,6 +64,8 @@ struct HdlRow {
     priority: i32,
     detector: String,
     action: String,
+    surface: bool,
+    placement: Option<OpenPlacement>,
     want_on: bool,
     pending: Option<HdlPending>,
 }
@@ -72,6 +105,8 @@ fn handler_rows(file_handler: &FileHandlerRegistry, fh: &FileHandlerEditDraft) -
         .iter()
         .filter_map(|id| file_handler.handler(id))
         .map(|h| HdlRow {
+            surface: matches!(h.action, HandlerAction::OpenSurface { .. }),
+            placement: file_handler.user_open_placement(&h.id),
             want_on: fh
                 .handler_enabled
                 .get(&h.id)
@@ -80,7 +115,12 @@ fn handler_rows(file_handler: &FileHandlerRegistry, fh: &FileHandlerEditDraft) -
             pending: fh
                 .remove_handler
                 .contains(&h.id)
-                .then_some(HdlPending::Remove),
+                .then_some(HdlPending::Remove)
+                .or_else(|| {
+                    fh.handler_placement
+                        .contains_key(&h.id)
+                        .then_some(HdlPending::Placement)
+                }),
             owner: h.owner,
             priority: h.priority,
             detector: h.detector.as_str().to_string(),
@@ -91,6 +131,8 @@ fn handler_rows(file_handler: &FileHandlerRegistry, fh: &FileHandlerEditDraft) -
     for decl in &fh.add_handler {
         let id = HandlerId(decl.id.clone());
         let next = HdlRow {
+            surface: matches!(decl.action, Some(UserHandlerActionDecl::OpenSurface { .. })),
+            placement: decl.open_placement,
             want_on: fh
                 .handler_enabled
                 .get(&id)
@@ -175,6 +217,7 @@ pub(super) fn draw_handlers(
                 }],
                 prio: Some(&prio),
                 pending: row.pending.map(|p| match p {
+                    HdlPending::Placement => t("settings.file_handler.handlers.placement_changed"),
                     HdlPending::Add => t("settings.file_handler.common.pending_added"),
                     HdlPending::Replace => t("settings.file_handler.common.pending_replaced"),
                     HdlPending::Remove => t("settings.file_handler.common.pending_removed"),
@@ -195,7 +238,25 @@ pub(super) fn draw_handlers(
             };
             let ev = ui
                 .push_id(("fh_handler_row", row.id.as_str()), |ui| {
-                    tasty_ui_widgets::fh_row(ui, &th, &view)
+                    tasty_ui_widgets::fh_row_with_control(
+                        ui,
+                        &th,
+                        &view,
+                        (row.surface && !remove).then_some(|ui: &mut egui::Ui| {
+                            let mut place = fh
+                                .handler_placement
+                                .get(&row.id)
+                                .copied()
+                                .unwrap_or(row.placement);
+                            if choose_placement(ui, &th, Ground::Panel, &mut place) {
+                                if place == row.placement {
+                                    fh.handler_placement.remove(&row.id);
+                                } else {
+                                    fh.handler_placement.insert(row.id.clone(), place);
+                                }
+                            }
+                        }),
+                    )
                 })
                 .inner;
             if let Some(on) = ev.toggled {
@@ -212,7 +273,9 @@ pub(super) fn draw_handlers(
 }
 
 fn row_trailing(row: &HdlRow) -> FhTrailing {
-    if row.owner != HandlerOwner::User {
+    if row.pending == Some(HdlPending::Placement) {
+        FhTrailing::Undo
+    } else if row.owner != HandlerOwner::User {
         FhTrailing::Lock
     } else if row.pending.is_some() {
         FhTrailing::Undo
@@ -222,7 +285,9 @@ fn row_trailing(row: &HdlRow) -> FhTrailing {
 }
 
 fn undo_handler(fh: &mut FileHandlerEditDraft, row: &HdlRow) {
+    fh.handler_placement.remove(&row.id);
     match row.pending {
+        Some(HdlPending::Placement) => {}
         Some(HdlPending::Add) => {
             fh.add_handler.retain(|d| d.id != row.id.as_str());
             fh.handler_enabled.remove(&row.id);
@@ -472,6 +537,7 @@ fn draw_add_handler_card(
                             .show(ui, &th, &mut form.action_param_key);
                     },
                 );
+                choose_placement(ui, &th, Ground::Raised, &mut form.placement);
             }
             AddHandlerActionKind::Ipc => {
                 tasty_ui_widgets::fh_field(
@@ -514,6 +580,7 @@ fn commit_handler(fh: &mut FileHandlerEditDraft, rows: &[HdlRow]) {
         return;
     };
     let id = HandlerId(decl.id.clone());
+    fh.handler_placement.remove(&id);
     fh.remove_handler.remove(&id);
     fh.add_handler.retain(|d| d.id != decl.id);
     fh.add_handler.push(decl);
@@ -549,7 +616,11 @@ fn build_add_handler_decl(form: &AddHandlerForm) -> Option<UserHandlerUpsertDecl
         AddHandlerActionKind::System => UserHandlerActionDecl::System,
     };
     Some(UserHandlerUpsertDecl {
-        open_placement: Default::default(),
+        open_placement: if matches!(action, UserHandlerActionDecl::OpenSurface { .. }) {
+            form.placement
+        } else {
+            None
+        },
         id: format!("user/{short}"),
         detector: Some(detector),
         priority: Some(priority),

@@ -2,6 +2,7 @@
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::PluginManager;
 use super::file_config::ConfigChange;
@@ -33,7 +34,7 @@ fn slow_child() -> Child {
 fn installed(home: &HomeEnvGuard) -> PluginManager {
     let mut mgr = PluginManager::new(Arc::new(NoopWakerFactory));
     mgr.set_packages_for_tests(vec![tasty_plugin_manifest::PluginPackage {
-        dir: home.path().join("plugin"),
+        dir: home.path().join_local("plugin"),
         manifest: toml::from_str(
             r#"
 manifest_version = 1
@@ -62,7 +63,7 @@ fn pump_until_retired(mgr: &mut PluginManager) -> Duration {
                 let t = Instant::now();
                 mgr.pump(Instant::now());
                 longest = longest.max(t.elapsed());
-                std::thread::sleep(Duration::from_millis(20));
+                tasty_utils::time::sleep(Duration::from_millis(20));
             }
             mgr.retiring_count() == 0
         }),
@@ -144,7 +145,7 @@ fn an_explicit_enable_during_retirement_waits_and_starts_in_place() {
     use crate::test_fake_plugin as fake;
 
     let home = HomeEnvGuard::tasty_home();
-    let dir = home.path().join("plugin");
+    let dir = home.path().join_local("plugin");
     fake::write(&dir);
     let mut mgr = PluginManager::new(Arc::new(NoopWakerFactory));
     mgr.set_packages_for_tests(vec![fake::package(&dir)]);
@@ -172,7 +173,7 @@ fn an_explicit_enable_during_retirement_waits_and_starts_in_place() {
     // 기한 뒤 읽기로 쓰면 관측이 아니라 새 종료가 된다. 끝난 자식만 거두는 관측 경로가 없다.
     while !mgr.poll_shutdown_all() {
         assert!(Instant::now() < give_up, "종료가 10 초 안에 안 끝났다");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
 }
 
@@ -183,7 +184,7 @@ fn the_start_gate_defers_a_plugin_that_is_still_retiring() {
     use crate::test_fake_plugin as fake;
 
     let home = HomeEnvGuard::tasty_home();
-    let dir = home.path().join("plugin");
+    let dir = home.path().join_local("plugin");
     fake::write(&dir);
     let mut mgr = PluginManager::new(Arc::new(NoopWakerFactory));
     mgr.set_packages_for_tests(vec![fake::package(&dir)]);
@@ -208,7 +209,7 @@ fn the_start_gate_defers_a_plugin_that_is_still_retiring() {
     // 기한 뒤 읽기로 쓰면 관측이 아니라 새 종료가 된다. 끝난 자식만 거두는 관측 경로가 없다.
     while !mgr.poll_shutdown_all() {
         assert!(Instant::now() < give_up, "종료가 10 초 안에 안 끝났다");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
 }
 

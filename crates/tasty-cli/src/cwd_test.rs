@@ -18,6 +18,10 @@ pub(crate) struct CwdGuard {
 
 impl CwdGuard {
     /// 락을 잡고 cwd를 `dir` 로 바꾼다. 가드가 사라질 때 이전 cwd로 되돌린다.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+    )]
     pub(crate) fn enter(dir: &Path) -> Self {
         // 락을 먼저 잡는다 — 아래 `current_dir()` 읽기까지 직렬화 범위에 넣는다.
         let lock = lock();
@@ -63,6 +67,7 @@ impl Drop for CwdGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 주석·문자열을 제외한 코드에서 set_current_dir 호출 줄을 센다.
     fn cwd_mutation_call_lines(text: &str) -> usize {
@@ -262,7 +267,7 @@ mod tests {
     /// 해석한 경로와 `current_dir()` 를 따로 읽어 비교하면 그 사이에 cwd가 바뀔 수 있다.
     #[test]
     fn every_test_that_reads_the_cwd_holds_the_cwd_lock() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src");
         let mut scanned = 0usize;
         let mut violations = Vec::new();
         walk_rs_sources(&src, &repo_root(), &mut |rel, text| {
@@ -308,6 +313,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+    )]
     fn hold_keeps_the_cwd_and_blocks_enter_until_released() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let held = hold();

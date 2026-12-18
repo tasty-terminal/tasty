@@ -7,6 +7,7 @@
 //! 호출이 조건 분기나 이른 반환 뒤에 있어 실행되지 않는 경우는 판단하지 않는다.
 //! SITES 두 파일 밖에서 만드는 egui Context는 보지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use crate::source_text::mask_non_code;
 
 use super::{enclosing_fn, first_arg, fn_spans, line_of, word_positions};
@@ -61,7 +62,7 @@ fn missing_installs(src: &str) -> Result<Vec<usize>, String> {
 fn every_icon_drawing_context_installs_the_icon_texture_loader() {
     let root = super::repo_root();
     for (rel, what) in SITES {
-        let src = std::fs::read_to_string(root.join(rel))
+        let src = std::fs::read_to_string(root.join_local(rel))
             .unwrap_or_else(|e| panic!("{rel}({what})를 읽지 못했다: {e}"));
         let missing = missing_installs(&src).unwrap_or_else(|e| panic!("{rel}({what}): {e}"));
         assert!(

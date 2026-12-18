@@ -6,6 +6,7 @@ mod file_reserved_remove;
 mod file_upgrade;
 pub(crate) mod install_trust;
 pub(crate) mod lifecycle;
+mod owner;
 pub(crate) mod palette_commands;
 pub(crate) mod shortcut;
 pub(crate) mod snapshot;

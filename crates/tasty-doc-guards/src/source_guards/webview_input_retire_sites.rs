@@ -2,9 +2,10 @@
 //! `popup::route::tests::webview_release` 시험이 보고, 이 검사는 제품이 그 자리를 건너뛰는 우회를 잡는다.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn body_of(rel: &str, signature: &str) -> String {
-    let src = std::fs::read_to_string(repo_root().join(rel))
+    let src = std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
     let body = fn_body(&src, signature)
@@ -95,7 +96,7 @@ fn every_webview_removal_and_page_swap_retires_its_queue_entries() {
         .iter()
         .map(|file| {
             let src: String =
-                strip_comments(&std::fs::read_to_string(repo_root().join(file)).expect(file))
+                strip_comments(&std::fs::read_to_string(repo_root().join_local(file)).expect(file))
                     .split_whitespace()
                     .collect();
             src.matches("view.webviews.remove(").count()
@@ -162,7 +163,7 @@ fn both_press_entrances_check_the_binding_before_the_press_and_its_publish() {
         "ifbound(surface_id){changed|=press_and_publish(",
         "선두 소비",
     );
-    let src = std::fs::read_to_string(repo_root().join(keys)).expect("webview_keys.rs");
+    let src = std::fs::read_to_string(repo_root().join_local(keys)).expect("webview_keys.rs");
     let app = src
         .find("impl NativeInputConsumer for App {")
         .expect("App 소비자");

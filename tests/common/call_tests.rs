@@ -29,7 +29,7 @@ fn counting_server(delay: Duration) -> (u16, mpsc::Receiver<()>) {
                 if arrived.send(()).is_err() {
                     return; // 시험이 이미 끝났다.
                 }
-                std::thread::sleep(delay);
+                tasty_utils::time::sleep(delay);
                 // 클라이언트가 먼저 끊었으면 쓰기가 실패한다. 이 시험은 받은 요청 수만 본다.
                 writeln!(
                     stream,

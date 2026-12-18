@@ -7,12 +7,14 @@
 //! 그 범위는 `crates/tasty-attach-protocol/tests/dependency_closure.rs`가 지킨다.
 
 mod descriptor;
+pub mod favorites;
 mod inherit_cwd;
 pub mod outbound;
 mod overview;
 pub mod reply;
 pub mod rpc;
 
+/// Decode the common control vocabulary first. Extensions are handled by each endpoint.
 pub fn decode_control(payload: &[u8]) -> serde_json::Result<StreamControl> {
     serde_json::from_slice(payload)
 }
@@ -346,6 +348,8 @@ pub enum StreamControl {
         /// Old peers omit/ignore this field; never infer an arbitrary ID from a merged snapshot.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         created_surface_id: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        created_workspace_id: Option<u32>,
         ok: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason: Option<String>,
@@ -548,6 +552,25 @@ pub enum StreamControl {
     ClientTerminalEffects {},
 }
 
+/// Older servers always insert after the anchor.
+pub const FILE_WORKSPACE_CAPABILITY: &str = "ipc.stream.file-workspace";
+pub const SPLIT_PLACEMENT_CAPABILITY: &str = "ipc.stream.split-placement";
+
+/// Position relative to the anchor in a split.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitPlacement {
+    Before,
+    #[default]
+    After,
+}
+
+impl SplitPlacement {
+    fn is_after(&self) -> bool {
+        *self == Self::After
+    }
+}
+
 /// The concrete structural operation carried by [`StreamControl::StructuralOp`].
 /// Every variant is anchored on remote surface id(s); the server resolves the
 /// enclosing pane/tab/workspace from its authoritative tree, so the client never
@@ -559,6 +582,8 @@ pub enum StructuralOp {
     SplitSurface {
         surface_id: u32,
         direction: SplitAxis,
+        #[serde(default, skip_serializing_if = "SplitPlacement::is_after")]
+        placement: SplitPlacement,
         /// New surface kind (`"terminal"` or a registered plugin kind).
         #[serde(default = "default_terminal_kind")]
         surface_kind: String,
@@ -572,6 +597,8 @@ pub enum StructuralOp {
     SplitPane {
         anchor_surface_id: u32,
         direction: SplitAxis,
+        #[serde(default, skip_serializing_if = "SplitPlacement::is_after")]
+        placement: SplitPlacement,
         #[serde(default = "default_terminal_kind")]
         surface_kind: String,
         #[serde(default)]
@@ -579,6 +606,12 @@ pub enum StructuralOp {
         /// cwd 상속 원본. 생략하면 서버가 자기 View 선택과 자기 설정을 쓴다([`InheritCwd`]).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         inherit_cwd: Option<InheritCwd>,
+    },
+    /// Create an independent workspace on the holder's server for a file handler.
+    NewWorkspace {
+        anchor_surface_id: u32,
+        surface_kind: String,
+        params: serde_json::Value,
     },
     /// Add a new tab to the pane containing the anchor surface.
     NewTab {
@@ -671,6 +704,20 @@ pub const STRUCTURAL_REASON_RESTORE_EMPTY: &str = "restore_empty";
 pub const STRUCTURAL_REASON_PATH_NOT_FOUND_PREFIX: &str = "path not found: ";
 
 impl StructuralOp {
+    /// Missing placement on a legacy split means after the anchor.
+    pub fn is_before_split(&self) -> bool {
+        matches!(
+            self,
+            Self::SplitSurface {
+                placement: SplitPlacement::Before,
+                ..
+            } | Self::SplitPane {
+                placement: SplitPlacement::Before,
+                ..
+            }
+        )
+    }
+
     /// The remote surface id this op is anchored on. The server uses it to locate
     /// the enclosing workspace and verify the requesting client is its attach
     /// holder before executing (only the occupier may mutate the workspace).
@@ -683,6 +730,9 @@ impl StructuralOp {
                 anchor_surface_id, ..
             }
             | StructuralOp::NewTab {
+                anchor_surface_id, ..
+            }
+            | StructuralOp::NewWorkspace {
                 anchor_surface_id, ..
             }
             | StructuralOp::CloseTab { anchor_surface_id }
@@ -705,6 +755,7 @@ impl StructuralOp {
         match self {
             StructuralOp::SplitSurface { .. } => "split_surface",
             StructuralOp::SplitPane { .. } => "split_pane",
+            StructuralOp::NewWorkspace { .. } => "new_workspace",
             StructuralOp::NewTab { .. } => "new_tab",
             StructuralOp::CloseSurface { .. } => "close_surface",
             StructuralOp::CloseTab { .. } => "close_tab",
@@ -732,6 +783,9 @@ impl StructuralOp {
                 anchor_surface_id, ..
             }
             | StructuralOp::NewTab {
+                anchor_surface_id, ..
+            }
+            | StructuralOp::NewWorkspace {
                 anchor_surface_id, ..
             }
             | StructuralOp::CloseTab { anchor_surface_id }

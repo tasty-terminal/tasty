@@ -13,6 +13,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::cargo_manifest::feature_enabled_deps;
 use tasty_doc_guards::cfg_predicate::cfg_gated_lines;
@@ -262,7 +263,7 @@ fn gui_gates_in_the_domain_are_pinned() {
 /// gui feature가 dep:로 활성화하는 optional 의존을 매니페스트에서 읽는다.
 /// 다른 크레이트의 feature를 활성화하는 항목은 제외한다. 그 크레이트는 headless에도 있어 이름만으로 GUI 사용을 구분할 수 없다.
 fn gui_crates() -> Vec<String> {
-    let manifest = std::fs::read_to_string(repo_root().join("Cargo.toml"))
+    let manifest = std::fs::read_to_string(repo_root().join_local("Cargo.toml"))
         .expect("워크스페이스 Cargo.toml 을 읽을 수 없다");
     let crates: Vec<String> = feature_enabled_deps(&manifest, "gui")
         .into_iter()

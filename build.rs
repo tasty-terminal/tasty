@@ -1,3 +1,6 @@
+#[path = "crates/tasty-utils/src/local_path.rs"]
+mod local_path;
+use crate::local_path::LocalPathExt as _;
 fn main() {
     // winresource가 Cargo.toml의 이름·버전·메타데이터도 읽으므로 변경을 추적한다.
     println!("cargo:rerun-if-changed=assets/icons/icon.ico");
@@ -39,9 +42,14 @@ fn webkit_selection_extension() {
         &library,
         &["-shared", "-fPIC"],
         SOURCE,
-        &out_dir.join("libtasty-webkit-selection.so"),
+        &out_dir.join_local("libtasty-webkit-selection.so"),
     );
-    compile_c(&library, &[], PROBE, &out_dir.join("tasty-edit-arms-probe"));
+    compile_c(
+        &library,
+        &[],
+        PROBE,
+        &out_dir.join_local("tasty-edit-arms-probe"),
+    );
 }
 
 fn compile_c(library: &pkg_config::Library, kind: &[&str], source: &str, out: &std::path::Path) {

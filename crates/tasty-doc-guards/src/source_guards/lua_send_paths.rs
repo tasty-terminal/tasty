@@ -12,6 +12,7 @@
 //! 송신 직전 발행의 동작은 `hooks::lua`와 `dispatch::lua_commands` 시험이 잰다.
 
 use super::{fn_body, mask_non_code, repo_root};
+use crate::local_path::LocalPathExt as _;
 
 /// `lua_engine` 필드를 쓰는 제품 파일. 송신이 아닌 쓰임(필드 선언, 결과·명령 회수, 깨우기 등록,
 /// headless 통로)이거나 `lua_send!`를 정의하는 파일이다.
@@ -102,7 +103,7 @@ fn lua_jobs_are_sent_through_the_publishing_path() {
 
 #[test]
 fn the_event_loop_publishes_only_for_pending_jobs() {
-    let src = std::fs::read_to_string(repo_root().join("src/app/event_handler.rs")).unwrap();
+    let src = std::fs::read_to_string(repo_root().join_local("src/app/event_handler.rs")).unwrap();
     let body = mask_non_code(&fn_body(&src, "fn about_to_wait").expect("about_to_wait 본문"));
     assert!(body.contains("self.refresh_lua_snapshot_for_pending_jobs()"));
     for direct in ["publish_snapshot(", "lua_tree("] {

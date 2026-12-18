@@ -6,14 +6,9 @@
 //! 별도 만료 타이머는 없다. 요청 시, 재시작 복원 시, 명시적 sweep에서 만료를 확인한다.
 //! 따라서 시간상 만료돼도 다음 확인까지 등록 목록에는 남을 수 있다.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 /// 현재 Unix epoch 초. 시계 오류(1970 이전 등) 시 0 으로 폴백한다.
 pub fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
+    tasty_utils::time::unix_seconds(tasty_utils::time::now_system()).unwrap_or(0)
 }
 
 /// tasty 재시작 시 유지 여부.

@@ -10,6 +10,8 @@
 mod gate_env;
 mod plugin_version_bump_locked;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::fs;
 use std::path::Path;
 
@@ -36,7 +38,7 @@ fn run_git(dir: &Path, args: &[&str]) {
 }
 
 fn write(dir: &Path, rel: &str, body: &str) {
-    let p = dir.join(rel);
+    let p = dir.join_local(rel);
     fs::create_dir_all(p.parent().expect("부모 경로")).expect("디렉토리 생성");
     fs::write(&p, body).unwrap_or_else(|e| panic!("{rel} 쓰기 실패: {e}"));
 }
@@ -80,13 +82,13 @@ fn widened_script(d: &Path, root: &str) -> String {
         "변경할 수집 루트 선언이 정확히 한 곳이어야 한다"
     );
     // 스크립트가 상대 경로로 읽는 공용 헬퍼도 함께 복사한다.
-    let gate_dir = d.join(".gate");
-    fs::create_dir_all(gate_dir.join("lib")).expect("사본 디렉토리 생성");
+    let gate_dir = d.join_local(".gate");
+    fs::create_dir_all(gate_dir.join_local("lib")).expect("사본 디렉토리 생성");
     for helper in ["judge-bin.sh", "toml-scan.awk"] {
         let src = format!("{}/scripts/lib/{helper}", env!("CARGO_MANIFEST_DIR"));
-        fs::copy(&src, gate_dir.join("lib").join(helper)).expect("공용 헬퍼 사본");
+        fs::copy(&src, gate_dir.join_local("lib").join_local(helper)).expect("공용 헬퍼 사본");
     }
-    let out = gate_dir.join("widened-gate.sh");
+    let out = gate_dir.join_local("widened-gate.sh");
     fs::write(&out, src.replace(from, &format!("\nSCAN_ROOT={root}\n"))).expect("사본 쓰기");
     out.to_string_lossy().into_owned()
 }
@@ -595,7 +597,7 @@ fn staged_mode_passes_when_only_the_bump_is_staged_after_an_unbumped_commit() {
 // 여기서는 종료 코드 계약을 검사하며 지문 계산은 공용 freshness 시험에서 확인한다.
 
 fn plant_judge(d: &Path, fresh: bool) {
-    let bin = d.join("target/debug/strip-cfg-test");
+    let bin = d.join_local("target/debug/strip-cfg-test");
     fs::create_dir_all(bin.parent().expect("부모")).expect("target 디렉토리");
     let body = if fresh {
         "#!/bin/sh\nexit 0\n"
@@ -610,8 +612,8 @@ fn plant_judge(d: &Path, fresh: bool) {
 /// 메시지가 없는 것만으로는 게이트가 다른 이유로 멈춘 경우와 구별되지 않으므로 껍데기가 불렸는지도 본다.
 /// 기록 경로는 환경 변수로 넘겨 임시 경로의 글자가 스크립트 문법에 섞이지 않게 한다.
 fn assert_judge_found_under(target_dir: &Path, call_dir: &Path, given: &str) {
-    let called = target_dir.join("called");
-    let bin = target_dir.join("debug/strip-cfg-test");
+    let called = target_dir.join_local("called");
+    let bin = target_dir.join_local("debug/strip-cfg-test");
     fs::create_dir_all(bin.parent().expect("부모")).expect("target 디렉토리");
     tasty_test_support::write_executable(
         &bin,
@@ -660,10 +662,10 @@ fn a_judge_under_cargo_target_dir_is_found() {
 fn a_relative_cargo_target_dir_is_read_from_the_calling_folder() {
     let tmp = seed_repo();
     let d = tmp.path();
-    let sub = d.join("sub");
+    let sub = d.join_local("sub");
     fs::create_dir_all(&sub).expect("하위 폴더");
     // 루트 기준으로 읽으면 없는 자리(d/judge-target)를 보게 된다.
-    assert_judge_found_under(&sub.join("judge-target"), &sub, "judge-target");
+    assert_judge_found_under(&sub.join_local("judge-target"), &sub, "judge-target");
 }
 
 /// 바깥 target의 낡은 판정기가 저장소 target의 최신 판정기를 가리지 않는다. 기점처럼 저장소 판정기를 쓴다.
@@ -672,7 +674,7 @@ fn a_stale_judge_under_cargo_target_dir_does_not_hide_a_fresh_one_in_the_repo() 
     let tmp = seed_repo();
     let d = tmp.path();
     let outside = tempfile::tempdir().expect("저장소 밖 target");
-    let stale = outside.path().join("debug/strip-cfg-test");
+    let stale = outside.path().join_local("debug/strip-cfg-test");
     fs::create_dir_all(stale.parent().expect("부모")).expect("target 디렉토리");
     tasty_test_support::write_executable(
         &stale,
@@ -680,7 +682,7 @@ fn a_stale_judge_under_cargo_target_dir_does_not_hide_a_fresh_one_in_the_repo() 
     )
     .expect("낡은 판정기 껍데기");
     let given = outside.path().to_str().expect("UTF-8 임시 경로").to_owned();
-    assert_judge_found_under(&d.join("target"), d, &given);
+    assert_judge_found_under(&d.join_local("target"), d, &given);
 }
 
 #[test]
@@ -1071,7 +1073,7 @@ fn an_unreadable_member_roster_is_undecidable_and_says_why() {
     commit_all(d, "fix(upstream): change behaviour");
 
     let stub = tempfile::tempdir().expect("스텁 디렉토리");
-    let cargo = stub.path().join("cargo");
+    let cargo = stub.path().join_local("cargo");
     tasty_test_support::write_executable(
         &cargo,
         // tree는 성공시켜 metadata 실패 전에 다른 오류가 나지 않게 한다.
@@ -1125,7 +1127,7 @@ fn an_unreadable_dependency_closure_is_undecidable_and_says_why() {
     commit_all(d, "fix(shared): change behaviour");
 
     let stub = tempfile::tempdir().expect("스텁 디렉토리");
-    let cargo = stub.path().join("cargo");
+    let cargo = stub.path().join_local("cargo");
     tasty_test_support::write_executable(
         &cargo,
         format!("#!/bin/sh\nif [ \"$1\" = tree ]; then echo {MARK} >&2; exit 101; fi\nexit 0\n"),
@@ -1354,13 +1356,13 @@ fn each_lock_and_manifest_read_failure_names_its_own_cause() {
 fn a_missing_toml_reader_is_undecidable() {
     let tmp = locked_change_repo(FIXTURE_LOCK, None);
     let gate_dir = tempfile::tempdir().expect("사본 디렉토리");
-    fs::create_dir_all(gate_dir.path().join("lib")).expect("사본 디렉토리 생성");
+    fs::create_dir_all(gate_dir.path().join_local("lib")).expect("사본 디렉토리 생성");
     fs::copy(
         format!("{}/scripts/lib/judge-bin.sh", env!("CARGO_MANIFEST_DIR")),
-        gate_dir.path().join("lib/judge-bin.sh"),
+        gate_dir.path().join_local("lib/judge-bin.sh"),
     )
     .expect("공용 헬퍼 사본");
-    let gate = gate_dir.path().join("check-plugin-version-bump.sh");
+    let gate = gate_dir.path().join_local("check-plugin-version-bump.sh");
     fs::copy(script(), &gate).expect("게이트 사본");
     assert_refused(
         "판독기 없음",
@@ -1378,7 +1380,7 @@ fn check_with_failing_git(d: &Path, pattern: &str) -> (i32, String) {
     let stub = tempfile::tempdir().expect("스텁 디렉토리");
     let dir = stub.path().display().to_string();
     tasty_test_support::write_executable(
-        &stub.path().join("git"),
+        &stub.path().join_local("git"),
         format!(
             "#!/bin/sh\ncase \"$*\" in\n  {pattern}) echo zz-git-refused >&2; exit 128 ;;\nesac\n\
              PATH=\"${{PATH#{dir}:}}\" exec git \"$@\"\n"

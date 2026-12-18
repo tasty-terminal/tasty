@@ -11,9 +11,8 @@ use crate::store::audit::{
 use tasty_ipc::protocol::JsonRpcResponse;
 
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0)
 }
 

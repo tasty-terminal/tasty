@@ -8,6 +8,7 @@
 
 use std::path::Path;
 use std::sync::OnceLock;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::types::Manifest;
 
@@ -117,7 +118,7 @@ impl Manifest {
     /// 정해진 부족 처리를 적용한다. 본체 버전이 정해지지 않았거나 파일을 읽지 못하면 통과한다
     /// (읽기 오류는 뒤의 load가 알린다).
     pub fn admit_host_tasty(dir: &Path) -> anyhow::Result<()> {
-        match read_source(&dir.join("tasty-plugin.toml")) {
+        match read_source(&dir.join_local("tasty-plugin.toml")) {
             Ok(source) => Self::admit_host_tasty_source(&source, dir),
             Err(_) => Ok(()),
         }
@@ -127,7 +128,7 @@ impl Manifest {
     /// 풀지 못하는 매니페스트, TOML로 읽히지 않는 매니페스트도 거절한다(복사한 뒤에야 load가
     /// 알리면 늦다). 파일이 없을 때만 통과하고, 그 경우는 호출자의 다음 단계가 다룬다.
     pub fn admit_bundle_host_tasty(dir: &Path) -> anyhow::Result<()> {
-        let path = dir.join("tasty-plugin.toml");
+        let path = dir.join_local("tasty-plugin.toml");
         let source = match read_source(&path) {
             Ok(source) => source,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -160,7 +161,7 @@ impl Manifest {
     /// 읽기 오류는 [`std::io::Error`]를 원인으로 남겨 `downcast_ref::<std::io::Error>()`로 거부와 가를 수 있다.
     /// 문맥 문구는 원인을 담으므로 `{}` 표시는 예전 문구와 같다.
     pub fn load_for_host(dir: &Path) -> anyhow::Result<Self> {
-        let path = dir.join("tasty-plugin.toml");
+        let path = dir.join_local("tasty-plugin.toml");
         let source = read_source(&path).map_err(|e| {
             let text = format!("cannot read {}: {e}", path.display());
             anyhow::Error::from(e).context(text)

@@ -1,6 +1,7 @@
 //! Core에 저장소와 외부 기능 구현을 주입한다. 실제 앱 조립은 boot::wiring에서 맡는다.
 
 use std::sync::{Arc, Mutex, OnceLock};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[cfg(test)]
 use tasty_memory::MemoryStorage;
@@ -179,7 +180,7 @@ impl AppServicesBuilder {
             .ok_or_else(|| anyhow::anyhow!("HomeDirectory missing"))?;
         let registry_config = home
             .tasty_config()
-            .map(|path| path.join("file-handlers.toml"));
+            .map(|path| path.join_local("file-handlers.toml"));
         let registries =
             crate::runtime::registries::RuntimeRegistries::new(registry_config.as_deref());
         if let Some(writer) = self.file_writer.as_ref() {

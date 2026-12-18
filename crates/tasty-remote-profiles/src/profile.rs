@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -198,11 +199,6 @@ impl<'a> SshView<'a> {
         self.field_str("user")
     }
 
-    /// ssh-agent 위임(기본 true — 필드 없으면 위임).
-    pub fn use_agent(&self) -> bool {
-        self.field_bool("use_agent", true)
-    }
-
     /// 추가 ssh `-o` 옵션. 스칼라로 저장된 단일 값도 1-원소 리스트로 흡수.
     pub fn extra_options(&self) -> Vec<String> {
         match self.0.fields.get("extra_options") {
@@ -274,11 +270,6 @@ impl<'a> AttachView<'a> {
         self.inline().and_then(|s| s.port())
     }
 
-    /// 인라인 ssh-agent 위임(ref 모드면 기본 true).
-    pub fn use_agent(&self) -> bool {
-        self.inline().map(|s| s.use_agent()).unwrap_or(true)
-    }
-
     /// 인라인 추가 ssh `-o` 옵션(ref 모드면 빈 vec).
     pub fn extra_options(&self) -> Vec<String> {
         self.inline().map(|s| s.extra_options()).unwrap_or_default()
@@ -329,7 +320,7 @@ pub struct RemoteProfiles {
 impl RemoteProfiles {
     /// 저장 파일 경로: `~/.tasty/remote-profiles.toml`.
     pub fn path() -> Option<PathBuf> {
-        tasty_home().map(|dir| dir.join("remote-profiles.toml"))
+        tasty_home().map(|dir| dir.join_local("remote-profiles.toml"))
     }
 
     fn ensure_dir() -> Result<()> {
@@ -476,7 +467,6 @@ mod tests {
         assert_eq!(v.port(), Some(2222));
         assert_eq!(v.ssh_destination(), "maya@box");
         assert_eq!(v.shell(), "auto");
-        assert!(v.use_agent()); // 필드 없으면 위임
         assert!(!v.is_disabled());
     }
 
@@ -587,7 +577,6 @@ mod tests {
         let v = p.as_attach().unwrap();
         assert_eq!(v.host(), None);
         assert_eq!(v.shell(), "auto");
-        assert!(v.use_agent());
     }
 
     #[test]

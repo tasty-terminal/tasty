@@ -1,4 +1,5 @@
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn collect(root: &Path, query: &str, stop: bool) -> Vec<SearchEvent> {
     collect_hidden(root, query, stop, false)
@@ -34,11 +35,11 @@ fn hits(events: &[SearchEvent]) -> Vec<String> {
 #[test]
 fn subfolders_are_searched_case_insensitively_and_the_end_is_reported() {
     let dir = tempfile::tempdir().unwrap();
-    let deep = dir.path().join("Documents").join("finance");
+    let deep = dir.path().join_local("Documents").join_local("finance");
     std::fs::create_dir_all(&deep).unwrap();
-    std::fs::write(dir.path().join("Report.pdf"), b"").unwrap();
-    std::fs::write(deep.join("q3-report.xlsx"), b"").unwrap();
-    std::fs::write(deep.join("notes.md"), b"").unwrap();
+    std::fs::write(dir.path().join_local("Report.pdf"), b"").unwrap();
+    std::fs::write(deep.join_local("q3-report.xlsx"), b"").unwrap();
+    std::fs::write(deep.join_local("notes.md"), b"").unwrap();
     let events = collect(dir.path(), "report", false);
     assert_eq!(hits(&events), ["Report.pdf", "q3-report.xlsx"]);
     assert!(matches!(
@@ -49,11 +50,14 @@ fn subfolders_are_searched_case_insensitively_and_the_end_is_reported() {
         })
     ));
     assert_eq!(
-        relative_folder(dir.path(), &deep.join("q3-report.xlsx")),
-        Path::new("Documents").join("finance").display().to_string()
+        relative_folder(dir.path(), &deep.join_local("q3-report.xlsx")),
+        Path::new("Documents")
+            .join_local("finance")
+            .display()
+            .to_string()
     );
     assert_eq!(
-        relative_folder(dir.path(), &dir.path().join("Report.pdf")),
+        relative_folder(dir.path(), &dir.path().join_local("Report.pdf")),
         "."
     );
 }
@@ -61,7 +65,7 @@ fn subfolders_are_searched_case_insensitively_and_the_end_is_reported() {
 #[test]
 fn a_stopped_search_reads_nothing_more_and_an_unreadable_start_fails() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("report"), b"").unwrap();
+    std::fs::write(dir.path().join_local("report"), b"").unwrap();
     let events = collect(dir.path(), "report", true);
     assert!(hits(&events).is_empty());
     assert!(matches!(
@@ -71,7 +75,7 @@ fn a_stopped_search_reads_nothing_more_and_an_unreadable_start_fails() {
             capped: false
         })
     ));
-    let events = collect(&dir.path().join("missing"), "report", false);
+    let events = collect(&dir.path().join_local("missing"), "report", false);
     assert!(matches!(events.as_slice(), [SearchEvent::Failed(_)]));
 }
 
@@ -80,11 +84,11 @@ fn a_stopped_search_reads_nothing_more_and_an_unreadable_start_fails() {
 fn unreadable_subfolders_are_skipped_and_linked_folders_are_not_entered() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let private = dir.path().join("private");
+    let private = dir.path().join_local("private");
     std::fs::create_dir(&private).unwrap();
-    std::fs::write(private.join("report"), b"").unwrap();
-    std::fs::write(dir.path().join("report.txt"), b"").unwrap();
-    std::os::unix::fs::symlink(dir.path(), dir.path().join("loop")).unwrap();
+    std::fs::write(private.join_local("report"), b"").unwrap();
+    std::fs::write(dir.path().join_local("report.txt"), b"").unwrap();
+    std::os::unix::fs::symlink(dir.path(), dir.path().join_local("loop")).unwrap();
     let _restore = tasty_test_support::DirModeRestore::of([&private]);
     std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o000)).unwrap();
     // root 는 권한과 관계없이 읽으므로 그때는 건너뛴 폴더가 생기지 않는다.
@@ -116,7 +120,7 @@ fn unreadable_subfolders_are_skipped_and_linked_folders_are_not_entered() {
 fn a_search_stops_at_the_hit_cap_and_keeps_what_it_found() {
     let dir = tempfile::tempdir().unwrap();
     for i in 0..=SEARCH_MAX_HITS {
-        std::fs::write(dir.path().join(format!("report-{i}")), b"").unwrap();
+        std::fs::write(dir.path().join_local(format!("report-{i}")), b"").unwrap();
     }
     let events = collect(dir.path(), "report", false);
     assert_eq!(hits(&events).len(), SEARCH_MAX_HITS);
@@ -133,7 +137,7 @@ fn a_search_stops_at_the_hit_cap_and_keeps_what_it_found() {
 fn hidden_folders_are_pruned_before_descent_and_extensions_filter_only_hits() {
     let dir = tempfile::tempdir().unwrap();
     for folder in [".hidden", "visible", "visible/.nested", "folder.rs"] {
-        std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        std::fs::create_dir_all(dir.path().join_local(folder)).unwrap();
     }
     for file in [
         ".secret.rs",
@@ -144,7 +148,7 @@ fn hidden_folders_are_pruned_before_descent_and_extensions_filter_only_hits() {
         "visible/other.txt",
         "folder.rs/child.rs",
     ] {
-        std::fs::write(dir.path().join(file), b"").unwrap();
+        std::fs::write(dir.path().join_local(file), b"").unwrap();
     }
     assert_eq!(
         hits(&collect_hidden(dir.path(), "ext:rs", false, false)),
@@ -287,7 +291,7 @@ fn a_slow_consumer_gets_every_event_in_order_under_backpressure() {
                 seen.push(path);
             }
         }
-        std::thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
     }
     worker.join().unwrap();
     assert_eq!(
@@ -302,7 +306,7 @@ fn a_slow_consumer_gets_every_event_in_order_under_backpressure() {
 fn search_hit_batches_are_bounded_independently_of_the_directory_size() {
     let dir = tempfile::tempdir().unwrap();
     for i in 0..SEARCH_BATCH_HITS * 3 + 1 {
-        std::fs::write(dir.path().join(format!("item{i}")), b"").unwrap();
+        std::fs::write(dir.path().join_local(format!("item{i}")), b"").unwrap();
     }
     let events = collect(dir.path(), "item", false);
     let sizes: Vec<_> = events

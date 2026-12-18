@@ -31,9 +31,9 @@ const UNKNOWN_FRAME_H: LogicalPx = LogicalPx(96.0);
 
 /// 정본 Stage의 상단바 폭 760.
 const STAGE_BAND_W: LogicalPx = LogicalPx(760.0);
-/// 정본 `DropFrame`의 창 480 × 400.
+/// Leave space above the anchor for the three additional 28 px tool rows.
 const DROP_W: LogicalPx = LogicalPx(480.0);
-const DROP_H: LogicalPx = LogicalPx(400.0);
+const DROP_H: LogicalPx = LogicalPx(484.0);
 
 /// 정본 `FORCE_STATES`와 드롭다운의 open.
 const STATES: [(ItemLook, &str); 4] = [

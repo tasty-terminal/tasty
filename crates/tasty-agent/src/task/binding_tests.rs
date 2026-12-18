@@ -1,4 +1,6 @@
 use serde_json::json;
+#[cfg(unix)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 
@@ -121,7 +123,7 @@ fn conversions_are_exact_and_refuse_lossy_values() {
 fn an_unreadable_file_is_not_a_file_argument() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let f = dir.path().join("secret");
+    let f = dir.path().join_local("secret");
     std::fs::write(&f, "x").unwrap();
     assert!(check_readable_file(f.to_str().unwrap(), None).is_ok());
     std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o000)).unwrap();
@@ -140,17 +142,17 @@ fn an_unreadable_file_is_not_a_file_argument() {
 #[test]
 fn a_symlink_is_judged_by_its_target() {
     let dir = tempfile::tempdir().unwrap();
-    let f = dir.path().join("data");
+    let f = dir.path().join_local("data");
     std::fs::write(&f, "x").unwrap();
     let link = |name: &str, to: &std::path::Path| {
-        let l = dir.path().join(name);
+        let l = dir.path().join_local(name);
         std::os::unix::fs::symlink(to, &l).unwrap();
         l.to_str().unwrap().to_string()
     };
     assert!(check_readable_file(&link("file-link", &f), None).is_ok());
     let d = check_readable_file(&link("dir-link", dir.path()), None).unwrap_err();
     assert!(d.contains("not a regular file"), "{d}");
-    let b = check_readable_file(&link("broken", &dir.path().join("gone")), None).unwrap_err();
+    let b = check_readable_file(&link("broken", &dir.path().join_local("gone")), None).unwrap_err();
     assert!(b.starts_with("cannot be read"), "{b}");
 }
 

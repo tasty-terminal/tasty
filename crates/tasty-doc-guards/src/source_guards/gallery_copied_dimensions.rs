@@ -9,6 +9,7 @@
 //! 본체를 언급한 상수 주석과 공용 토큰 경로도 명부와 대조한다. 등록되지 않고 본체도 언급하지 않는
 //! 새 복사본은 놓칠 수 있다. 출력 표는 --nocapture로 볼 수 있으며 통과한 시험의 기본 출력에는 숨겨진다.
 
+use crate::local_path::LocalPathExt as _;
 use crate::source_text::mask_non_code;
 
 const THEME: &str = "crates/tasty-type-appearance/src/theme.rs";
@@ -302,7 +303,7 @@ fn read(rel: &str) -> String {
 
 /// 상수에 붙은 문서 주석을 읽을 때는 마스킹하지 않은 원문이 필요하다.
 fn read_raw(rel: &str) -> String {
-    std::fs::read_to_string(super::repo_root().join(rel)).unwrap_or_default()
+    std::fs::read_to_string(super::repo_root().join_local(rel)).unwrap_or_default()
 }
 
 fn resolve(side: &Side, theme: &str, semantic: &str, primitive: &str) -> (String, f32) {

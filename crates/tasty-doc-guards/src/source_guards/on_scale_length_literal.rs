@@ -16,6 +16,7 @@
 
 use super::test_gate::blank_test_modules;
 use super::{mask_non_code, repo_root, rust_sources};
+use crate::local_path::LocalPathExt as _;
 
 const SIZE_SCALE_SOURCE: &str = "crates/tasty-design-tokens/src/generated/primitive.rs";
 
@@ -249,7 +250,8 @@ struct Hit {
 }
 
 fn size_scale() -> Vec<f32> {
-    let text = std::fs::read_to_string(repo_root().join(SIZE_SCALE_SOURCE)).unwrap_or_default();
+    let text =
+        std::fs::read_to_string(repo_root().join_local(SIZE_SCALE_SOURCE)).unwrap_or_default();
     let mut out = Vec::new();
     for line in text.lines() {
         let Some((_, rest)) = line.trim_start().split_once("const SIZE_") else {
@@ -282,7 +284,7 @@ fn theme_named_values() -> Vec<f32> {
             "LogicalPx((",
         ),
     ] {
-        let text = std::fs::read_to_string(repo_root().join(path)).unwrap_or_default();
+        let text = std::fs::read_to_string(repo_root().join_local(path)).unwrap_or_default();
         for line in text.lines() {
             let trimmed = line.trim();
             let Some(rest) = trimmed.split_once(prefix).map(|(_, r)| r) else {

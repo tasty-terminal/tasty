@@ -6,6 +6,8 @@ mod shutdown;
 #[cfg(test)]
 mod shutdown_tests;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 pub use shutdown::ShutdownProgress;
 
 use std::collections::HashMap;
@@ -14,7 +16,6 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
 use std::thread::{self, JoinHandle};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -79,9 +80,8 @@ pub enum SinkView {
 }
 
 fn unix_ms_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0)
 }
 
@@ -450,10 +450,10 @@ fn entry_to_info(id: ObserverId, entry: &ObserverEntry) -> ObserverInfo {
 fn default_file_path(id: ObserverId) -> Result<PathBuf, ObserverError> {
     let home = tasty_utils::path::tasty_home()
         .ok_or_else(|| ObserverError::InvalidPath("no $HOME / tasty home".to_string()))?;
-    let dir = home.join("observers");
+    let dir = home.join_local("observers");
     std::fs::create_dir_all(&dir)
         .map_err(|e| ObserverError::InvalidPath(format!("create_dir {dir:?}: {e}")))?;
-    Ok(dir.join(format!("{id}.jsonl")))
+    Ok(dir.join_local(format!("{id}.jsonl")))
 }
 
 fn run_file_sink(
@@ -613,7 +613,7 @@ mod tests {
     fn drop_surface_retires_worker_without_joining() {
         let dir = tempfile::tempdir().unwrap();
         let mut r = ObserverRouter::new();
-        register_file_observer(&mut r, 1, &dir.path().join("a.jsonl"));
+        register_file_observer(&mut r, 1, &dir.path().join_local("a.jsonl"));
         assert_eq!(r.retired_len(), 0);
 
         r.drop_surface(1);
@@ -627,7 +627,7 @@ mod tests {
     #[test]
     fn retired_workers_flush_everything_accepted_into_the_channel() {
         let dir = tempfile::tempdir().unwrap();
-        let sink = dir.path().join("flush.jsonl");
+        let sink = dir.path().join_local("flush.jsonl");
         let mut r = ObserverRouter::new();
         register_file_observer(&mut r, 7, &sink);
 
@@ -658,7 +658,7 @@ mod tests {
     #[test]
     fn dropping_the_router_reaps_retired_workers_even_without_s3b() {
         let dir = tempfile::tempdir().unwrap();
-        let sink = dir.path().join("dropped.jsonl");
+        let sink = dir.path().join_local("dropped.jsonl");
         let mut r = ObserverRouter::new();
         register_file_observer(&mut r, 3, &sink);
 
@@ -691,7 +691,11 @@ mod tests {
         let mut r = ObserverRouter::new();
         let sids: Vec<u32> = (1..=8).collect();
         for sid in &sids {
-            register_file_observer(&mut r, *sid, &dir.path().join(format!("s{sid}.jsonl")));
+            register_file_observer(
+                &mut r,
+                *sid,
+                &dir.path().join_local(format!("s{sid}.jsonl")),
+            );
         }
         for sid in &sids {
             for i in 0..16 {
@@ -704,7 +708,8 @@ mod tests {
         r.join_retired();
 
         for sid in &sids {
-            let body = std::fs::read_to_string(dir.path().join(format!("s{sid}.jsonl"))).unwrap();
+            let body =
+                std::fs::read_to_string(dir.path().join_local(format!("s{sid}.jsonl"))).unwrap();
             let lines: Vec<&str> = body.lines().collect();
             assert_eq!(lines.len(), 16, "surface {sid}");
             assert!(
@@ -720,7 +725,7 @@ mod tests {
     #[test]
     fn explicit_unregister_still_joins_synchronously() {
         let dir = tempfile::tempdir().unwrap();
-        let sink = dir.path().join("explicit.jsonl");
+        let sink = dir.path().join_local("explicit.jsonl");
         let mut r = ObserverRouter::new();
         let id = register_file_observer(&mut r, 3, &sink);
         r.dispatch_text(3, "/tmp/explicit-1\n");
@@ -743,7 +748,7 @@ mod tests {
                     parsers: vec!["path".into()],
                     kinds: None,
                     sink: SinkSpec::File {
-                        path: Some(dir.path().join("wild.jsonl")),
+                        path: Some(dir.path().join_local("wild.jsonl")),
                     },
                 },
                 tasty_memory::writer::MemoryAccess::inline(mem_store()),

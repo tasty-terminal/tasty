@@ -10,6 +10,9 @@ mod mutation;
 #[cfg(test)]
 mod mutation_tests;
 mod observed;
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 pub use command::{OwnedPreset, PresetChange};
 pub use mutation::PresetMutationOutcome;
 
@@ -63,7 +66,7 @@ impl PresetStore {
     /// `~/.tasty/presets/` 에서 모든 preset 을 로드. 디렉토리 없으면 빈 store.
     pub fn load_default() -> Self {
         let root = match tasty_utils::path::tasty_home() {
-            Some(home) => home.join("presets"),
+            Some(home) => home.join_local("presets"),
             None => {
                 tracing::warn!("tasty_home unavailable; preset store starts empty");
                 return Self::default();
@@ -73,9 +76,9 @@ impl PresetStore {
             root: Some(root.clone()),
             ..Default::default()
         };
-        s.workspaces = scan_workspaces(&root.join("workspace"), &mut s.observed);
-        s.tabs = scan_tabs(&root.join("tab"), &mut s.observed);
-        s.panes = scan_panes(&root.join("pane"), &mut s.observed);
+        s.workspaces = scan_workspaces(&root.join_local("workspace"), &mut s.observed);
+        s.tabs = scan_tabs(&root.join_local("tab"), &mut s.observed);
+        s.panes = scan_panes(&root.join_local("pane"), &mut s.observed);
         s
     }
 
@@ -85,9 +88,9 @@ impl PresetStore {
             root: Some(root.clone()),
             ..Default::default()
         };
-        s.workspaces = scan_workspaces(&root.join("workspace"), &mut s.observed);
-        s.tabs = scan_tabs(&root.join("tab"), &mut s.observed);
-        s.panes = scan_panes(&root.join("pane"), &mut s.observed);
+        s.workspaces = scan_workspaces(&root.join_local("workspace"), &mut s.observed);
+        s.tabs = scan_tabs(&root.join_local("tab"), &mut s.observed);
+        s.panes = scan_panes(&root.join_local("pane"), &mut s.observed);
         s
     }
 
@@ -96,7 +99,7 @@ impl PresetStore {
     }
 
     fn kind_dir(&self, kind: PresetKind) -> PresetResult<PathBuf> {
-        Ok(self.root()?.join(kind.as_str()))
+        Ok(self.root()?.join_local(kind.as_str()))
     }
 
     // ── list/get ───────────────────────────────────────────────────────
@@ -144,7 +147,7 @@ impl PresetStore {
     fn mutation_lock(&self) -> PresetResult<tasty_utils::file_replace::WriteLock> {
         let root = self.root()?;
         std::fs::create_dir_all(root)?;
-        let namespace = root.join(".preset-mutations");
+        let namespace = root.join_local(".preset-mutations");
         match std::fs::symlink_metadata(&namespace) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
@@ -152,7 +155,7 @@ impl PresetStore {
                 return Err(io::Error::other("preset mutation lock namespace is occupied").into());
             }
         }
-        match std::fs::symlink_metadata(root.join(".preset-mutations.lock")) {
+        match std::fs::symlink_metadata(root.join_local(".preset-mutations.lock")) {
             Ok(metadata) if metadata.is_symlink() => {
                 return Err(
                     io::Error::other("preset participant lock must not be a symlink").into(),
@@ -188,7 +191,7 @@ impl PresetStore {
         preset.set_name(name.clone());
         // 저장 전에 surface ID를 정규화한다.
         preset.normalize_surface_ids();
-        let path = self.kind_dir(kind)?.join(format!("{name}.toml"));
+        let path = self.kind_dir(kind)?.join_local(format!("{name}.toml"));
         let serialized = toml::to_string_pretty(preset.serialize_ref())?;
         self.observed.replace(&path, serialized.as_bytes())?;
         P::insert_into_store(self, name, preset);
@@ -438,7 +441,7 @@ mod tests {
         s.save_workspace(ws("dev")).unwrap();
         s.delete(PresetKind::Workspace, "dev").unwrap();
         assert!(s.get_workspace("dev").is_none());
-        let f = tmp.path().join("workspace/dev.toml");
+        let f = tmp.path().join_local("workspace/dev.toml");
         assert!(!f.exists());
     }
 
@@ -450,8 +453,8 @@ mod tests {
         s.rename(PresetKind::Workspace, "dev", "main").unwrap();
         assert!(s.get_workspace("dev").is_none());
         assert!(s.get_workspace("main").is_some());
-        assert!(!tmp.path().join("workspace/dev.toml").exists());
-        assert!(tmp.path().join("workspace/main.toml").exists());
+        assert!(!tmp.path().join_local("workspace/dev.toml").exists());
+        assert!(tmp.path().join_local("workspace/main.toml").exists());
         assert_eq!(s.get_workspace("main").unwrap().name, "main");
     }
 
@@ -493,18 +496,18 @@ mod tests {
     #[test]
     fn load_skips_garbage_files() {
         let tmp = tempdir().unwrap();
-        std::fs::create_dir_all(tmp.path().join("workspace")).unwrap();
+        std::fs::create_dir_all(tmp.path().join_local("workspace")).unwrap();
         std::fs::write(
-            tmp.path().join("workspace/bad.toml"),
+            tmp.path().join_local("workspace/bad.toml"),
             b"this is not toml [[[",
         )
         .unwrap();
         std::fs::write(
-            tmp.path().join("workspace/good.toml"),
+            tmp.path().join_local("workspace/good.toml"),
             toml::to_string(&ws("good")).unwrap(),
         )
         .unwrap();
-        std::fs::write(tmp.path().join("workspace/skip.txt"), b"hi").unwrap();
+        std::fs::write(tmp.path().join_local("workspace/skip.txt"), b"hi").unwrap();
 
         let s = PresetStore::load_from(tmp.path().into());
         assert_eq!(s.list(PresetKind::Workspace), vec!["good".to_string()]);
@@ -535,9 +538,9 @@ mod tests {
     #[test]
     fn missing_ids_are_assigned_on_load_and_persisted() {
         let tmp = tempdir().unwrap();
-        std::fs::create_dir_all(tmp.path().join("workspace")).unwrap();
+        std::fs::create_dir_all(tmp.path().join_local("workspace")).unwrap();
         // id 없는 구버전 TOML 을 직접 기록(ws() 는 id:None → 직렬화 시 id 생략).
-        let path = tmp.path().join("workspace/legacy.toml");
+        let path = tmp.path().join_local("workspace/legacy.toml");
         let raw = toml::to_string_pretty(&ws("legacy")).unwrap();
         assert!(!raw.contains("id"), "fixture must have no id field");
         std::fs::write(&path, raw).unwrap();
@@ -561,7 +564,7 @@ mod tests {
         let mut s = PresetStore::load_from(tmp.path().into());
         s.save_workspace(ws("dev")).unwrap();
         assert!(leaf_id(s.get_workspace("dev").unwrap()).is_some());
-        let on_disk = std::fs::read_to_string(tmp.path().join("workspace/dev.toml")).unwrap();
+        let on_disk = std::fs::read_to_string(tmp.path().join_local("workspace/dev.toml")).unwrap();
         assert!(on_disk.contains("id ="), "save writes id: {on_disk}");
     }
 
@@ -570,7 +573,7 @@ mod tests {
         let tmp = tempdir().unwrap();
         let mut s = PresetStore::load_from(tmp.path().into());
         s.save_workspace(ws("dev")).unwrap();
-        let path = tmp.path().join("workspace/dev.toml");
+        let path = tmp.path().join_local("workspace/dev.toml");
         let first = std::fs::read_to_string(&path).unwrap();
         let _ = PresetStore::load_from(tmp.path().into());
         let second = std::fs::read_to_string(&path).unwrap();

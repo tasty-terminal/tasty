@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::platform::process_start;
 use tasty_agent::runner::{DispatchOutcome, PollOutcome, TaskExecutor};
@@ -20,7 +21,9 @@ use crate::{TaskScope, TaskService};
 const WAIT: Duration = Duration::from_secs(10);
 
 fn memory(dir: &Path) -> Arc<Mutex<dyn MemoryStorage>> {
-    Arc::new(Mutex::new(MemoryStore::open(&dir.join("mem.db")).unwrap()))
+    Arc::new(Mutex::new(
+        MemoryStore::open(&dir.join_local("mem.db")).unwrap(),
+    ))
 }
 
 fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
@@ -156,7 +159,7 @@ fn a_watched_run_is_killed_with_its_children_before_its_permit_returns() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let ctx = ctx_on(mem.clone());
-    let pid_file = td.path().join("grandchild.pid");
+    let pid_file = td.path().join_local("grandchild.pid");
     let task = run_task(&mem, &ctx.agent_seq, &pid_file);
     let mut exec = HostExecutor::new(ctx.clone());
     let DispatchOutcome::Started(handle) = exec.dispatch(&task) else {
@@ -182,7 +185,7 @@ fn a_watched_run_is_killed_with_its_children_before_its_permit_returns() {
     // 없이 읽는 관측으로는 완료를 볼 수 없다. 기한 검사는 이미 읽기 뒤·maintain 앞에 있다.
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
         exec.maintain();
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(
         gpu_holders(&mem).is_empty(),
@@ -204,7 +207,7 @@ fn cancelling_with_no_runner_kills_the_run_then_returns_its_permit() {
         Arc::new(crate::completion::fixture::Resolver::default()),
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
-    let pid_file = td.path().join("grandchild.pid");
+    let pid_file = td.path().join_local("grandchild.pid");
     let task = run_task(&mem, scope.agent_seq(), &pid_file);
     let (pid, started_at, grandchild) = spawn_family(&pid_file);
     hold(&mem, scope.agent_seq(), &task.id, pid, started_at);
@@ -214,7 +217,7 @@ fn cancelling_with_no_runner_kills_the_run_then_returns_its_permit() {
     assert!(eventually_gone(grandchild), "Run 이 만든 프로세스가 남았다");
     let deadline = Instant::now() + WAIT;
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(
         gpu_holders(&mem).is_empty(),
@@ -229,7 +232,7 @@ fn a_run_cancelled_before_the_restart_cleanup_is_killed_by_it() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let ctx = ctx_on(mem.clone());
-    let pid_file = td.path().join("grandchild.pid");
+    let pid_file = td.path().join_local("grandchild.pid");
     let task = run_task(&mem, &ctx.agent_seq, &pid_file);
     let (pid, started_at, grandchild) = spawn_family(&pid_file);
     hold(&mem, &ctx.agent_seq, &task.id, pid, started_at);
@@ -258,7 +261,7 @@ fn a_reused_pid_is_neither_killed_nor_taken_for_the_run() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let ctx = ctx_on(mem.clone());
-    let pid_file = td.path().join("unused.pid");
+    let pid_file = td.path().join_local("unused.pid");
     let me = std::process::id();
     let reused = process_start::start_time(me).unwrap() + 1;
 
@@ -350,7 +353,7 @@ fn cancelling_a_run_whose_leader_ended_kills_the_members_still_holding_its_outpu
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let ctx = ctx_on(mem.clone());
-    let pid_file = td.path().join("member.pid");
+    let pid_file = td.path().join_local("member.pid");
     let mut task = run_task(&mem, &ctx.agent_seq, &pid_file);
     set_command(&mut task, leader_exits_member_holds_output(&pid_file));
     let mut exec = HostExecutor::new(ctx.clone());
@@ -373,7 +376,7 @@ fn cancelling_a_run_whose_leader_ended_kills_the_members_still_holding_its_outpu
     // 없이 읽는 관측으로는 완료를 볼 수 없다. 기한 검사는 이미 읽기 뒤·maintain 앞에 있다.
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
         exec.maintain();
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(gpu_holders(&mem).is_empty(), "반환하지 않았다");
     assert!(gone(member), "반환했는데 출력을 쥔 구성원이 살아 있다");
@@ -391,7 +394,7 @@ fn cancelling_with_no_runner_kills_the_members_left_after_the_leader() {
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
     let ctx = ctx_on(mem.clone());
-    let pid_file = td.path().join("member.pid");
+    let pid_file = td.path().join_local("member.pid");
     let mut task = run_task(&mem, scope.agent_seq(), &pid_file);
     set_command(&mut task, leader_exits_member_holds_output(&pid_file));
     {
@@ -418,7 +421,7 @@ fn cancelling_with_no_runner_kills_the_members_left_after_the_leader() {
     svc.task_cancel(&scope, 1, &task.id, 2000).unwrap();
     let deadline = Instant::now() + WAIT;
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(gpu_holders(&mem).is_empty(), "반환하지 않았다");
     assert!(gone(member), "반환했는데 출력을 쥔 구성원이 살아 있다");
@@ -440,7 +443,7 @@ fn a_restored_run_returns_its_holdings_only_after_its_group_is_empty() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let ctx = ctx_on(mem.clone());
-    let pid_file = td.path().join("grandchild.pid");
+    let pid_file = td.path().join_local("grandchild.pid");
     let task = run_task(&mem, &ctx.agent_seq, &pid_file);
     let (pid, started_at, _grandchild) = spawn_family(&pid_file);
     let mut member = spawn_member(pid);
@@ -455,7 +458,7 @@ fn a_restored_run_returns_its_holdings_only_after_its_group_is_empty() {
     // 구성원은 SIGKILL 을 받았지만 회수 전(좀비)이라 그룹이 비지 않았다.
     for _ in 0..30 {
         exec.maintain();
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert_eq!(
         gpu_holders(&mem),
@@ -468,7 +471,7 @@ fn a_restored_run_returns_its_holdings_only_after_its_group_is_empty() {
     // 없이 읽는 관측으로는 완료를 볼 수 없다. 기한 검사는 이미 읽기 뒤·maintain 앞에 있다.
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
         exec.maintain();
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(
         gpu_holders(&mem).is_empty(),
@@ -488,7 +491,7 @@ fn cancel_with_no_runner_answers_before_the_exit_is_confirmed() {
         Arc::new(crate::completion::fixture::Resolver::default()),
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
-    let pid_file = td.path().join("unused.pid");
+    let pid_file = td.path().join_local("unused.pid");
     let task = run_task(&mem, scope.agent_seq(), &pid_file);
     // 시험이 회수하기 전까지 좀비로 남아 끝난 것이 확인되지 않는 Run.
     let mut leader = std::process::Command::new("sleep")
@@ -507,7 +510,7 @@ fn cancel_with_no_runner_answers_before_the_exit_is_confirmed() {
         took < super::settle::KILL_CONFIRM_WAIT,
         "취소 응답이 종료 확인을 기다렸다: {took:?}"
     );
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     assert_eq!(
         gpu_holders(&mem),
         vec![task.id.clone()],
@@ -516,7 +519,7 @@ fn cancel_with_no_runner_answers_before_the_exit_is_confirmed() {
     leader.wait().unwrap();
     let deadline = Instant::now() + WAIT;
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(
         gpu_holders(&mem).is_empty(),
@@ -603,7 +606,7 @@ fn a_retry_waits_until_the_cancelled_attempts_group_is_confirmed_empty() {
         Arc::new(crate::completion::fixture::Resolver::default()),
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
-    let pid_file = td.path().join("new-attempt.pid");
+    let pid_file = td.path().join_local("new-attempt.pid");
     let task = run_task(&mem, scope.agent_seq(), &pid_file);
     let (pid, started_at, mut member) = spawn_unconfirmable_group();
     let old = running_attempt(&mem, scope.agent_seq(), &task.id);
@@ -623,7 +626,7 @@ fn a_retry_waits_until_the_cancelled_attempts_group_is_confirmed_empty() {
     svc.task_retry(&scope, 1, &task.id, false, 2100).unwrap();
     assert!(svc.runner_registry().start(svc.runner_context(&scope), 1));
     // 러너 시작 때 reload 정리가 2초(`KILL_CONFIRM_WAIT`) 기다린 뒤 tick 이 돈다. 그 뒤 몇 tick 을 본다.
-    std::thread::sleep(super::settle::KILL_CONFIRM_WAIT + Duration::from_millis(1500));
+    tasty_utils::time::sleep(super::settle::KILL_CONFIRM_WAIT + Duration::from_millis(1500));
     assert!(
         matches!(
             state_of(&mem, scope.agent_seq(), &task.id),
@@ -652,7 +655,7 @@ fn a_retry_waits_until_the_cancelled_attempts_group_is_confirmed_empty() {
         "새 회차가 시작하지 않았다"
     );
     // 옛 회차의 백그라운드·tick 정리가 끝날 시간을 준다.
-    std::thread::sleep(Duration::from_millis(1500));
+    tasty_utils::time::sleep(Duration::from_millis(1500));
     let new = stored_pid(&mem, &task.id).expect("새 회차의 handle 이 지워졌다");
     assert_ne!(new, pid);
     assert_eq!(
@@ -665,7 +668,7 @@ fn a_retry_waits_until_the_cancelled_attempts_group_is_confirmed_empty() {
     svc.task_cancel(&scope, 1, &task.id, 3000).unwrap();
     let deadline = Instant::now() + WAIT;
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(gpu_holders(&mem).is_empty());
     assert!(eventually_gone(new_child));
@@ -679,7 +682,7 @@ fn settling_an_attempt_leaves_another_attempts_handle_and_holdings_alone() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let ctx = ctx_on(mem.clone());
-    let pid_file = td.path().join("unused.pid");
+    let pid_file = td.path().join_local("unused.pid");
     let task = run_task(&mem, &ctx.agent_seq, &pid_file);
     running_attempt(&mem, &ctx.agent_seq, &task.id);
     assert!(
@@ -724,7 +727,7 @@ fn a_handle_the_reload_could_not_settle_is_settled_by_the_running_runner() {
         Arc::new(crate::completion::fixture::Resolver::default()),
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
-    let pid_file = td.path().join("unused.pid");
+    let pid_file = td.path().join_local("unused.pid");
     let task = run_task(&mem, scope.agent_seq(), &pid_file);
     let (pid, started_at, mut member) = spawn_unconfirmable_group();
     let attempt = running_attempt(&mem, scope.agent_seq(), &task.id);
@@ -747,7 +750,7 @@ fn a_handle_the_reload_could_not_settle_is_settled_by_the_running_runner() {
             .unwrap();
     }
     assert!(svc.runner_registry().start(svc.runner_context(&scope), 1));
-    std::thread::sleep(super::settle::KILL_CONFIRM_WAIT + Duration::from_millis(1000));
+    tasty_utils::time::sleep(super::settle::KILL_CONFIRM_WAIT + Duration::from_millis(1000));
     assert_eq!(
         gpu_holders(&mem),
         vec![task.id.clone()],
@@ -758,7 +761,7 @@ fn a_handle_the_reload_could_not_settle_is_settled_by_the_running_runner() {
     member.wait().unwrap();
     let deadline = Instant::now() + WAIT;
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(
         gpu_holders(&mem).is_empty(),
@@ -784,7 +787,7 @@ fn a_task_still_confirming_its_exit_is_kept_from_delete_and_purge() {
         Arc::new(crate::completion::fixture::Resolver::default()),
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
-    let task = run_task(&mem, scope.agent_seq(), &td.path().join("unused.pid"));
+    let task = run_task(&mem, scope.agent_seq(), &td.path().join_local("unused.pid"));
     let (pid, started_at, mut member) = spawn_unconfirmable_group();
     let attempt = running_attempt(&mem, scope.agent_seq(), &task.id);
     assert!(
@@ -843,7 +846,7 @@ fn a_task_still_confirming_its_exit_is_kept_from_delete_and_purge() {
     member.wait().unwrap();
     let deadline = Instant::now() + WAIT;
     while !gpu_holders(&mem).is_empty() && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(gpu_holders(&mem).is_empty(), "그룹이 빈 뒤 반환하지 않았다");
     assert_eq!(delete(false).unwrap().deleted, vec![task.id.clone()]);
@@ -857,7 +860,7 @@ fn a_ready_task_with_a_leftover_handle_is_waiting_for_its_previous_attempt() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let seq = AtomicU64::new(0);
-    let mut task = run_task(&mem, &seq, &td.path().join("unused.pid"));
+    let mut task = run_task(&mem, &seq, &td.path().join_local("unused.pid"));
     let handles: std::collections::HashSet<String> = [task.id.clone()].into();
     task.state = TaskState::Ready;
     assert_eq!(task_phase(&task, &handles), Some(WAITING_PREVIOUS_ATTEMPT));
@@ -880,7 +883,7 @@ fn a_cascade_delete_is_refused_when_a_referencer_is_still_confirming_its_exit() 
         Arc::new(crate::completion::fixture::Resolver::default()),
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
-    let up = run_task(&mem, scope.agent_seq(), &td.path().join("unused.pid"));
+    let up = run_task(&mem, scope.agent_seq(), &td.path().join_local("unused.pid"));
     let down = {
         let mut guard = mem.lock().unwrap();
         TaskStore::new(&mut *guard, HOST_OWNER, scope.agent_seq())

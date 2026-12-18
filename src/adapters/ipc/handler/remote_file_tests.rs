@@ -13,6 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tasty_ipc::protocol::JsonRpcResponse;
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 
 type Core = AppServices;
@@ -103,7 +104,7 @@ fn held_inline_add_and_remove_answer_original_callers_once_with_actual_operation
     let (_state, _session) = crate::state::tests::test_state();
     let mut core = core();
     let before = counts_after_bootstrap(&core);
-    let path = root().join("passkeys.toml");
+    let path = root().join_local("passkeys.toml");
     let held = file_replace::lock(&path).unwrap();
     let added = park(
         &core,
@@ -120,7 +121,7 @@ fn held_inline_add_and_remove_answer_original_callers_once_with_actual_operation
     assert_blocked_by_held_lock(&core);
     assert!(added.try_recv().is_err());
     assert!(removed.try_recv().is_err());
-    assert!(!root().join("passkeys/owned").exists());
+    assert!(!root().join_local("passkeys/owned").exists());
     assert_eq!(
         core.file_writer_stats()
             .unwrap()
@@ -149,7 +150,7 @@ fn held_inline_add_and_remove_answer_original_callers_once_with_actual_operation
             .get("owned")
             .is_none()
     );
-    assert!(!root().join("passkeys/owned").exists());
+    assert!(!root().join_local("passkeys/owned").exists());
     let counts = core.file_writer_stats().unwrap().1;
     assert_eq!(
         counts.operations.replace.succeeded - before.operations.replace.succeeded,
@@ -176,7 +177,7 @@ fn malformed_profile_keeps_secret_and_original_absent_until_safe_error_receipt()
     let _home = crate::test_support::TastyHomeGuard::new();
     let (_state, _session) = crate::state::tests::test_state();
     let mut core = core();
-    let path = root().join("remote-profiles.toml");
+    let path = root().join_local("remote-profiles.toml");
     let original = "private_field='do-not-log-fixture'\nbroken=[";
     std::fs::write(&path, original).unwrap();
     let held = file_replace::lock(&path).unwrap();
@@ -200,7 +201,7 @@ fn malformed_profile_keeps_secret_and_original_absent_until_safe_error_receipt()
     assert_eq!(data["secret_written"], false);
     assert_eq!(data["passkeys_saved"], false);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    assert!(!root().join("passkeys.toml").exists());
+    assert!(!root().join_local("passkeys.toml").exists());
     assert!(!core.profile_detections.has_pending());
     assert_eq!(
         core.file_writer_stats()
@@ -230,8 +231,8 @@ fn closed_remote_queue_refuses_without_synchronous_mutation_or_detection() {
     );
     assert_eq!(response.id, json!(874));
     assert_eq!(response.error.unwrap().data.unwrap()["saved"], false);
-    assert!(!root().join("passkeys.toml").exists());
-    assert!(!root().join("passkeys/owned").exists());
+    assert!(!root().join_local("passkeys.toml").exists());
+    assert!(!root().join_local("passkeys/owned").exists());
     assert!(core.memory_replies().take_parked().is_none());
     assert!(!core.profile_detections.has_pending());
 }
@@ -261,11 +262,11 @@ fn committed_list_and_failed_managed_cleanup_are_a_known_partial_error() {
             secret: "private-fixture".into(),
         })
         .unwrap();
-    let secret = root().join("passkeys/owned");
+    let secret = root().join_local("passkeys/owned");
     std::fs::remove_file(&secret).unwrap();
     std::fs::create_dir(&secret).unwrap();
     let mut core = core();
-    let held = file_replace::lock(&root().join("passkeys.toml")).unwrap();
+    let held = file_replace::lock(&root().join_local("passkeys.toml")).unwrap();
     let answer = park(
         &core,
         passkey::handle_remove(&core, json!(876), &json!({"name":"owned"})),
@@ -300,7 +301,7 @@ fn inline_success_before_readonly_list_failure_preserves_partial_fields_and_priv
     use std::os::unix::fs::PermissionsExt;
     let _home = crate::test_support::TastyHomeGuard::new();
     let (_state, _session) = crate::state::tests::test_state();
-    let path = root().join("passkeys.toml");
+    let path = root().join_local("passkeys.toml");
     let original = "format=7\n";
     std::fs::write(&path, original).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
@@ -327,7 +328,7 @@ fn inline_success_before_readonly_list_failure_preserves_partial_fields_and_priv
     assert_eq!(data["passkeys_saved"], false);
     assert_eq!(data["stage"], "PasskeySave");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
-    let secret = root().join("passkeys/owned");
+    let secret = root().join_local("passkeys/owned");
     assert_eq!(std::fs::read_to_string(&secret).unwrap(), "private-fixture");
     assert_eq!(
         std::fs::metadata(secret).unwrap().permissions().mode() & 0o777,
@@ -349,7 +350,7 @@ fn linked_key_commit_before_profile_failure_reports_partial_and_never_starts_det
     use std::os::unix::fs::PermissionsExt;
     let _home = crate::test_support::TastyHomeGuard::new();
     let (_state, _session) = crate::state::tests::test_state();
-    let path = root().join("remote-profiles.toml");
+    let path = root().join_local("remote-profiles.toml");
     let original = "format=7\n";
     std::fs::write(&path, original).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
@@ -404,7 +405,7 @@ fn explicit_shell_upsert_clears_previous_failure_before_original_success_reply()
         )
         .unwrap();
     let mut core = core();
-    let held = file_replace::lock(&root().join("remote-profiles.toml")).unwrap();
+    let held = file_replace::lock(&root().join_local("remote-profiles.toml")).unwrap();
     let placeholder = remote_profile::handle_add(
         &mut core,
         json!(882),

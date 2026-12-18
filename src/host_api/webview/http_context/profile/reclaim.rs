@@ -11,6 +11,7 @@ use std::{
     os::unix::fs::MetadataExt,
     path::Path,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 const TREE_ENTRIES: usize = 65_536;
 const TREE_DEPTH: usize = 64;
@@ -231,7 +232,7 @@ fn candidate(
     let prepared = (|| {
         let dir = namespace.dir.open_dir(name)?;
         let record = Record::read(&dir)?;
-        record.validate(namespace, &dir, &namespace.path.join(name))?;
+        record.validate(namespace, &dir, &namespace.path.join_local(name))?;
         Ok::<_, ProfileError>((dir, record))
     })();
     let (dir, record) = match prepared {
@@ -272,7 +273,7 @@ fn reclaim_classified(
     // Close every internal candidate descriptor before auditing all threads. Otherwise shared
     // or unshared thread FD tables cannot safely distinguish internal handles from consumers.
     drop(tree);
-    match audit(&namespace.path.join(name), &objects) {
+    match audit(&namespace.path.join_local(name), &objects) {
         Ok(false) => {}
         Ok(true) => return Ok(Outcome::Uncertain),
         Err(error) => {
@@ -293,7 +294,7 @@ fn dispose_rechecked(
         return Ok(Outcome::Uncertain);
     }
     let dir = namespace.dir.open_dir(name)?;
-    record.validate(namespace, &dir, &namespace.path.join(name))?;
+    record.validate(namespace, &dir, &namespace.path.join_local(name))?;
     let tree = Tree::inspect(dir)?;
     let mut observed = HashSet::new();
     tree.observations(&mut observed);

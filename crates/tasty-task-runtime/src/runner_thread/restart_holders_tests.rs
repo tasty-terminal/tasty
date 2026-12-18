@@ -3,6 +3,7 @@
 
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::TaskExecutor;
 use tasty_agent::task::TaskCreateOpts;
@@ -18,7 +19,7 @@ const DEAD_PID: u32 = 0xFFFF_FFFE;
 
 fn ctx() -> (tempfile::TempDir, RunnerContext) {
     let td = tempfile::tempdir().unwrap();
-    let mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
     let ctx = RunnerContext {
         scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
@@ -319,7 +320,7 @@ fn a_run_cancelled_while_the_runner_was_stopped_returns_its_holdings_on_start() 
     assert!(registry.start(ctx.clone(), 1));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while !gpu_holders(&ctx).is_empty() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(20));
     }
     registry.stop(1);
     assert!(

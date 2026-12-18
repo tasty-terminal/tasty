@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -106,11 +107,11 @@ fn downloads_from_the_configured_hub_and_installs() {
     let (client, server) = serve(vec![detail(THEME), Reply::file(THEME, THEME)]);
     let download = client.download_theme("abc").expect("download");
     let dir = tempfile::tempdir().expect("tempdir");
-    let store = InstalledThemes::new(dir.path().join("themes"), client.address());
+    let store = InstalledThemes::new(dir.path().join_local("themes"), client.address());
     assert_eq!(store.install(&download).expect("install"), "ocean");
     assert_eq!(store.list().expect("list")["abc"].version, "1.2.0");
     assert_eq!(
-        std::fs::read_to_string(dir.path().join("themes/ocean.toml")).expect("read"),
+        std::fs::read_to_string(dir.path().join_local("themes/ocean.toml")).expect("read"),
         THEME
     );
     assert_eq!(
@@ -281,8 +282,7 @@ fn script_warnings_belong_to_the_selected_version_even_at_level_none() {
 #[test]
 #[ignore = "requires a configured anonymous catalog and published install link"]
 fn review_published_version_without_installing() {
-    let origin = HubAddress::parse(&std::env::var("TASTY_TEST_CATALOG").unwrap())
-        .unwrap();
+    let origin = HubAddress::parse(&std::env::var("TASTY_TEST_CATALOG").unwrap()).unwrap();
     let link =
         tasty_hub::InstallLink::parse(&std::env::var("TASTY_TEST_INSTALL_URL").unwrap()).unwrap();
     let reviewed = Client::new(origin, "0.16.2").review(link).unwrap();
@@ -293,7 +293,7 @@ fn review_published_version_without_installing() {
 #[test]
 fn a_review_alone_does_not_install_and_approval_is_bound_to_the_previous_file() {
     let home = tempfile::tempdir().unwrap();
-    let path = home.path().join("themes/night.toml");
+    let path = home.path().join_local("themes/night.toml");
     let text = "label='night'";
     let review = || {
         let (hub, worker) = serve(vec![item("theme", version(text)), Reply::file(text, text)]);
@@ -338,7 +338,7 @@ fn every_file_kind_is_written_only_to_its_own_destination() {
             tasty_hub::Proposal::new(hub.review(link(kind)).unwrap(), home.path().to_owned())
                 .unwrap();
         worker.join().unwrap();
-        let expected = home.path().join(path);
+        let expected = home.path().join_local(path);
         assert!(!expected.exists());
         assert_eq!(proposal.install(false).unwrap(), expected);
         assert_eq!(std::fs::read_to_string(expected).unwrap(), text);

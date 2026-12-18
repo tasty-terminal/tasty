@@ -212,6 +212,7 @@ fn hook_exec_command(
 mod tests {
     use super::*;
     use serde_json::json;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 수동 dispatch Command를 시험 전용 실행기에서 돌리고 끝날 때까지 기다린다.
     fn run_and_wait(command: &str, args: Vec<String>, env: Vec<(String, String)>) {
@@ -245,7 +246,7 @@ mod tests {
     #[test]
     fn hook_exec_does_not_inherit_host_stdio() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("fds");
+        let marker = dir.path().join_local("fds");
         // 셸의 stdout은 marker로 돌리므로 stdin(0)과 stderr(2)를 기록한다.
         let script = format!(
             "for n in 0 2; do readlink /proc/$$/fd/$n; done > {}",
@@ -470,7 +471,7 @@ mod tests {
     fn dispatch_command_exposes_env_to_child() {
         use std::time::{Duration, Instant};
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("env.txt");
+        let marker = dir.path().join_local("env.txt");
         // 셸 확장을 검사하려고 셸 자체를 실행한다. 임시 경로에 공백이 없다는 전제가 있다.
         let (command, args) = if cfg!(windows) {
             (

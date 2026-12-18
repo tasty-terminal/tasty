@@ -6,6 +6,7 @@
 #![allow(clippy::let_underscore_must_use)]
 
 use tasty_doc_guards::cfg_predicate as cfg_span;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use std::path::{Path, PathBuf};
 use tasty_doc_guards::temp_scratch::Scratch;
@@ -65,7 +66,7 @@ fn conversion_sites() -> Vec<Site> {
 fn conversion_sites_under(root: &Path) -> Vec<Site> {
     let root = root.to_path_buf();
     let mut files = Vec::new();
-    gather_rs(&root.join("src"), &mut files);
+    gather_rs(&root.join_local("src"), &mut files);
     files.sort();
 
     let mut out = Vec::new();
@@ -150,8 +151,8 @@ fn no_conversion_site_freezes_the_notch_at_its_default() {
 fn a_stale_mark_or_a_dead_root_shrinks_the_population() {
     let probe = Scratch::new("wheel-notch");
     let dir = probe.path();
-    let src = dir.join("src");
-    std::fs::create_dir_all(src.join("inner")).expect("합성 트리를 만들지 못했다");
+    let src = dir.join_local("src");
+    std::fs::create_dir_all(src.join_local("inner")).expect("합성 트리를 만들지 못했다");
 
     let bodies: [(&str, String); 3] = [
         (
@@ -177,17 +178,17 @@ fn a_stale_mark_or_a_dead_root_shrinks_the_population() {
         ),
     ];
     for (name, body) in &bodies {
-        std::fs::write(src.join(name), body).expect("합성 소스를 쓰지 못했다");
+        std::fs::write(src.join_local(name), body).expect("합성 소스를 쓰지 못했다");
     }
-    std::fs::write(src.join("delta.rs"), "fn d() {}\n").expect("합성 소스를 쓰지 못했다");
+    std::fs::write(src.join_local("delta.rs"), "fn d() {}\n").expect("합성 소스를 쓰지 못했다");
     // 확장자 필터가 넓어지는 오류는 수집 하한만으로 찾지 못한다.
     std::fs::write(
-        src.join("zeta.md"),
+        src.join_local("zeta.md"),
         format!("{} {}\n", LINE_UNIT_MARKS[0], RUNTIME_SOURCE_MARKS[0]),
     )
     .expect("합성 문서를 쓰지 못했다");
     std::fs::write(
-        src.join("epsilon.rs"),
+        src.join_local("epsilon.rs"),
         format!(
             "// {} 를 여기서는 안 쓴다\nfn e() {{}}\n",
             LINE_UNIT_MARKS[0]
@@ -209,7 +210,7 @@ fn a_stale_mark_or_a_dead_root_shrinks_the_population() {
     );
 
     assert!(
-        conversion_sites_under(&dir.join("does-not-exist")).is_empty(),
+        conversion_sites_under(&dir.join_local("does-not-exist")).is_empty(),
         "없는 루트에서 환산 파일을 수집했다. 읽기 실패 때 빈 목록을 반환해야 한다."
     );
 }

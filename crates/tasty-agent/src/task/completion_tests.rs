@@ -1,6 +1,7 @@
 //! v2 완료 경계 — 회차, 한 번의 쓰기, 중복·충돌·옛 회차 보고, 쓰기 실패 뒤의 하류.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::MemoryStore;
@@ -12,7 +13,7 @@ use crate::{AgentError, CompletionRejection};
 
 fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 

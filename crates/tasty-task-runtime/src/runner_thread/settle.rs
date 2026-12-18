@@ -342,6 +342,6 @@ fn wait_until_ended(proc: RunProc, limit: Duration) -> bool {
         if Instant::now() >= deadline {
             return false;
         }
-        std::thread::sleep(KILL_CONFIRM_STEP);
+        tasty_utils::time::sleep(KILL_CONFIRM_STEP);
     }
 }

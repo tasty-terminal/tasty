@@ -3,6 +3,7 @@
 //! 닫는 괄호 뒤 조사(`플러그인({})이`)는 괄호 앞 낱말에 붙으므로 대상이 아니다.
 
 use std::collections::{BTreeMap, HashMap};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 두 형태를 괄호로 함께 적은 조사. 이 꼴은 문맥 없이 병기로 본다.
 const PAIRED: &[&str] = &[
@@ -53,7 +54,7 @@ const VARYING: &[&str] = &[
 const CLOSERS: &[char] = &['\'', '"', '”', '’', '`'];
 
 fn ko_values() -> BTreeMap<String, String> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("lang/ko.toml");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("lang/ko.toml");
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let value: toml::Value = text

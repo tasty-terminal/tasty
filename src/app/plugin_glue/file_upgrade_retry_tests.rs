@@ -7,6 +7,7 @@ use super::*;
 use std::sync::Arc;
 use std::time::Instant;
 use tasty_host_plugin::BuiltinUpgradeItem;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const ID: &str = "com.example.upgrade-retry";
 
@@ -188,7 +189,7 @@ fn a_restart_running_swap_of_a_connecting_restart_restores_it_on_validation_fail
     let dir = tempfile::tempdir().unwrap();
     // 연결하지 않고 기다리기만 한다.
     tasty_test_support::write_executable(
-        &dir.path().join("entry.sh"),
+        &dir.path().join_local("entry.sh"),
         "#!/bin/sh\nexec sleep 30\n",
     )
     .unwrap();

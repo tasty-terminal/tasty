@@ -6,6 +6,7 @@
 //! 함수 별칭이나 간접 호출은 추적하지 않는다. 제품 코드 예외는 홈 키 리터럴 부재를 확인하지만
 //! 동적으로 조립한 키까지 판별하지는 못한다.
 
+use crate::local_path::LocalPathExt as _;
 use crate::source_text::mask_non_code;
 
 const DOOR: &str = "crates/tasty-test-support/src/lib.rs";
@@ -86,7 +87,7 @@ fn tasty_home_is_only_changed_through_the_test_support_guard() {
     );
 
     for (rel, reason) in PRODUCTION_EXCEPTIONS {
-        let raw = std::fs::read_to_string(super::repo_root().join(rel)).unwrap_or_default();
+        let raw = std::fs::read_to_string(super::repo_root().join_local(rel)).unwrap_or_default();
         assert!(
             !raw.is_empty(),
             "면제로 적힌 `{rel}` 을 못 읽었다 — 파일이 옮겨졌으면 명부를 따라 옮겨라"

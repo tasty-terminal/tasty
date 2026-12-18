@@ -41,10 +41,23 @@ disallowed-methods = [
     { path = "windows::Win32::UI::Controls::TaskDialogIndirect", reason = "Tasty 내부 대화상자를 사용하세요.", allow-invalid = true },
 
     # 분야: 경로
-    # 항목은 이 구획에 더한다.
+    { path = "std::path::Path::join", reason = "로컬은 LocalPathExt::join_local, 원격은 RemotePath::join을 사용하세요." },
+    { path = "std::env::current_dir", reason = "tasty_utils::path_resolve::launch_dir를 사용하세요." },
+    { path = "std::path::absolute", reason = "tasty_utils::path_resolve::resolve_native_path를 사용하세요." },
+    { path = "std::fs::canonicalize", reason = "tasty_utils::path_resolve::canonical를 사용하세요." },
+    { path = "std::path::Path::canonicalize", reason = "tasty_utils::path_resolve::canonical를 사용하세요." },
+    { path = "std::env::home_dir", reason = "tasty_utils::path::os_home_dir를 사용하세요." },
+    { path = "directories::BaseDirs::home_dir", reason = "tasty_utils::path::os_home_dir를 사용하세요." },
 
     # 분야: 시간
-    # 항목은 이 구획에 더한다.
+    { path = "std::time::SystemTime::now", reason = "tasty_utils::time::now_system을 사용하세요." },
+    { path = "std::time::SystemTime::duration_since", reason = "tasty_utils::time::duration_since을 사용하세요." },
+    { path = "std::time::SystemTime::elapsed", reason = "tasty_utils::time::elapsed을 사용하세요." },
+    { path = "std::thread::sleep", reason = "tasty_utils::time::sleep을 사용하세요." },
+    { path = "jiff::tz::TimeZone::system", reason = "clock::local_zone을 사용하세요." },
+    { path = "jiff::tz::TimeZone::try_system", reason = "clock::local_zone을 사용하세요." },
+    { path = "jiff::Timestamp::now", reason = "clock::now을 사용하세요." },
+    { path = "jiff::ZonedDateTime::now", reason = "clock::now을 사용하세요." },
 ]
 
 # 운영체제 인증을 제외한 대화상자는 Tasty UI에서 그린다.

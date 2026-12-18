@@ -11,7 +11,7 @@ fn cleanup_after_release(publication: &PortFilePublication) -> bool {
 #[test]
 fn publication_is_complete_before_return_and_cleanup_preserves_a_foreign_value() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let publication = publish_port_file_to(4242, Some(&path)).unwrap();
     assert_eq!(
         read_port_file_from(Some(path.to_str().unwrap())).unwrap(),
@@ -29,12 +29,12 @@ fn publication_is_complete_before_return_and_cleanup_preserves_a_foreign_value()
 #[test]
 fn nonregular_target_and_failed_parent_creation_never_publish() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("directory.port");
+    let path = dir.path().join_local("directory.port");
     fs::create_dir(&path).unwrap();
     assert!(publish_port_file_to(4242, Some(&path)).is_err());
-    let parent = dir.path().join("file");
+    let parent = dir.path().join_local("file");
     fs::write(&parent, b"original").unwrap();
-    assert!(write_port_file_to(4242, Some(&parent.join("tasty.port"))).is_err());
+    assert!(write_port_file_to(4242, Some(&parent.join_local("tasty.port"))).is_err());
     assert_eq!(fs::read(parent).unwrap(), b"original");
     assert!(
         fs::read_dir(dir.path()).unwrap().all(|x| !x
@@ -50,14 +50,14 @@ fn nonregular_target_and_failed_parent_creation_never_publish() {
 fn owner_permissions_readonly_unreadable_and_live_symlink_are_preserved() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("actual");
+    let target = dir.path().join_local("actual");
     write_port_file_to(4242, Some(&target)).unwrap();
     assert_eq!(
         fs::metadata(&target).unwrap().permissions().mode() & 0o777,
         0o600
     );
     fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
-    let link = dir.path().join("tasty.port");
+    let link = dir.path().join_local("tasty.port");
     symlink("actual", &link).unwrap();
     write_port_file_to(4243, Some(&link)).unwrap();
     assert!(
@@ -91,7 +91,7 @@ fn owner_permissions_readonly_unreadable_and_live_symlink_are_preserved() {
 fn edit_after_observation_does_not_get_overwritten() {
     use tasty_utils::file_replace::{self, Fingerprint};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     fs::write(&path, b"4242").unwrap();
     let target = file_replace::resolve_link(&path).unwrap();
     let observed = Fingerprint::read(&target).unwrap();
@@ -122,7 +122,7 @@ fn edit_after_observation_does_not_get_overwritten() {
 #[test]
 fn publication_generation_same_port_replacement_belongs_to_the_new_owner() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let old = publish_port_file_to(4242, Some(&path)).unwrap();
     let new = publish_port_file_to(4242, Some(&path)).unwrap();
     assert!(
@@ -136,7 +136,7 @@ fn publication_generation_same_port_replacement_belongs_to_the_new_owner() {
 #[test]
 fn publication_generation_cleanup_leaves_a_participant_locked_file_without_waiting() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let publication = publish_port_file_to(4242, Some(&path)).unwrap();
     let held = tasty_utils::file_replace::lock(&path).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -161,7 +161,7 @@ fn publication_generation_cleanup_leaves_a_participant_locked_file_without_waiti
 #[test]
 fn publication_generation_different_port_and_repeated_recreation_preserve_latest() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let old = publish_port_file_to(4242, Some(&path)).unwrap();
     let different = publish_port_file_to(4243, Some(&path)).unwrap();
     assert!(!old.cleanup_if_owned().unwrap());
@@ -178,7 +178,7 @@ fn publication_generation_different_port_and_repeated_recreation_preserve_latest
 #[test]
 fn publication_generation_unknown_identity_never_deletes_even_matching_contents() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let mut publication = publish_port_file_to(4242, Some(&path)).unwrap();
     publication.identity = None;
     assert!(!publication.cleanup_if_owned().unwrap());
@@ -189,9 +189,9 @@ fn publication_generation_unknown_identity_never_deletes_even_matching_contents(
 #[test]
 fn publication_generation_live_symlink_keeps_new_publication_and_target_file() {
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("actual");
+    let target = dir.path().join_local("actual");
     fs::write(&target, b"4241").unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     std::os::unix::fs::symlink("actual", &path).unwrap();
     let old = publish_port_file_to(4242, Some(&path)).unwrap();
     let latest = publish_port_file_to(4242, Some(&path)).unwrap();
@@ -206,7 +206,7 @@ fn publication_generation_live_symlink_keeps_new_publication_and_target_file() {
 #[test]
 fn publication_generation_nonregular_replacement_is_preserved_without_opening_it() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let publication = publish_port_file_to(4242, Some(&path)).unwrap();
     fs::remove_file(&path).unwrap();
     assert!(
@@ -240,7 +240,7 @@ fn publication_generation_nonregular_replacement_is_preserved_without_opening_it
 fn a_port_file_leading_to_its_own_record_is_refused_before_the_record_lock() {
     use crate::connection_record::{InstanceIdentity, PublishedRecord, record_path_for};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let record = record_path_for(&path);
     let previous = PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4241, &record)
         .expect("existing record");
@@ -282,7 +282,7 @@ fn a_port_file_leading_to_its_own_record_is_refused_before_the_record_lock() {
 fn a_record_leading_to_its_own_port_file_is_refused_before_the_record_lock() {
     use crate::connection_record::record_path_for;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     fs::write(&path, b"4241").unwrap();
     let record = record_path_for(&path);
     std::os::unix::fs::symlink(path.file_name().unwrap(), &record).unwrap();
@@ -337,7 +337,7 @@ fn a_relative_port_file_publishes_through_its_record_step() {
     let dir = tempfile::tempdir().unwrap();
     let path = tasty_utils::path_resolve::canonical(dir.path())
         .unwrap()
-        .join("tasty.port");
+        .join_local("tasty.port");
     let relative = relative_from_launch_dir(&path);
     let ran = std::cell::Cell::new(false);
     publish_port_file_with(
@@ -364,7 +364,7 @@ fn a_relative_record_leading_to_its_own_port_file_is_refused_before_the_record_l
     let dir = tempfile::tempdir().unwrap();
     let path = tasty_utils::path_resolve::canonical(dir.path())
         .unwrap()
-        .join("tasty.port");
+        .join_local("tasty.port");
     fs::write(&path, b"4241").unwrap();
     std::os::unix::fs::symlink(path.file_name().unwrap(), record_path_for(&path)).unwrap();
     let relative = relative_from_launch_dir(&path);
@@ -414,7 +414,7 @@ fn a_drive_relative_or_rooted_port_file_is_judged_where_the_path_utility_resolve
         }
     }
     let dir = tempfile::tempdir().unwrap();
-    let launch = dir.path().join("launch");
+    let launch = dir.path().join_local("launch");
     fs::create_dir(&launch).unwrap();
     let text = dir.path().to_str().expect("unicode tempdir");
     assert!(
@@ -428,11 +428,11 @@ fn a_drive_relative_or_rooted_port_file_is_judged_where_the_path_utility_resolve
     let rooted = PathBuf::from(format!(r"{rest}\launch\tasty.port"));
     assert!(!drive_relative.is_absolute() && !rooted.is_absolute());
     let same = |a: &Path, b: &Path| same_publication_location(a, b).expect("a judged pair");
-    assert!(same(&drive_relative, &launch.join("tasty.port")));
-    assert!(same(&rooted, &launch.join("tasty.port")));
+    assert!(same(&drive_relative, &launch.join_local("tasty.port")));
+    assert!(same(&rooted, &launch.join_local("tasty.port")));
     assert!(same(&drive_relative, &rooted));
-    assert!(!same(&drive_relative, &dir.path().join("tasty.port")));
-    assert!(!same(&rooted, &dir.path().join("tasty.port")));
+    assert!(!same(&drive_relative, &dir.path().join_local("tasty.port")));
+    assert!(!same(&rooted, &dir.path().join_local("tasty.port")));
 }
 
 /// Given 같은 포트 파일 경로, When `publish_port_file_with`가 `before`(호스트의 레코드 게시)를 실행하는
@@ -440,7 +440,7 @@ fn a_drive_relative_or_rooted_port_file_is_judged_where_the_path_utility_resolve
 #[test]
 fn the_record_step_runs_under_the_port_publication_lock() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let (publication, held) = publish_port_file_with(
         4242,
         Some(&path),
@@ -472,7 +472,7 @@ fn the_record_step_runs_under_the_port_publication_lock() {
 fn a_failed_numeric_write_is_undone_under_the_publication_lock() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     fs::write(&path, b"4241").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
     let undone = std::cell::Cell::new(None);
@@ -498,7 +498,7 @@ fn a_failed_numeric_write_is_undone_under_the_publication_lock() {
 fn a_numeric_only_publication_ignores_a_record_leading_to_its_port_file() {
     use crate::connection_record::record_path_for;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     fs::write(&path, b"4241").unwrap();
     std::os::unix::fs::symlink(path.file_name().unwrap(), record_path_for(&path)).unwrap();
     publish_port_file_to(4242, Some(&path)).expect("a numeric only publication");
@@ -518,7 +518,7 @@ fn a_port_file_cannot_replace_the_device_key() {
     let root = tempfile::tempdir().unwrap();
     tasty_utils::path::push_home_override(root.path().to_owned());
     let _home = RestoreHome;
-    let reserved = root.path().join(tasty_net_identity::DEVICE_KEY_FILE);
+    let reserved = root.path().join_local(tasty_net_identity::DEVICE_KEY_FILE);
     assert!(publish_port_file_to(4242, Some(&reserved)).is_err());
     assert!(!reserved.exists());
     fs::write(&reserved, b"fixture").unwrap();
@@ -531,14 +531,14 @@ fn a_port_file_cannot_replace_the_device_key() {
     assert!(result.is_err());
     #[cfg(unix)]
     {
-        let alias = root.path().join("alias");
+        let alias = root.path().join_local("alias");
         std::os::unix::fs::symlink(&reserved, &alias).unwrap();
         assert!(publish_port_file_to(4242, Some(&alias)).is_err());
     }
     let other = root
         .path()
-        .join("other")
-        .join(tasty_net_identity::DEVICE_KEY_FILE);
+        .join_local("other")
+        .join_local(tasty_net_identity::DEVICE_KEY_FILE);
     let publication = publish_port_file_to(4242, Some(&other)).unwrap();
     assert!(cleanup_after_release(&publication));
     assert_eq!(fs::read(&reserved).unwrap(), b"fixture");
@@ -554,7 +554,7 @@ fn publication_and_lookup_use_the_same_launch_folder_and_literal_tilde() {
     let publication = publish_port_file_to(4321, Some(Path::new(arg)));
     let read = read_port_file_from(Some(arg));
     pop_launch_dir_override();
-    let expected = dir.path().join("~").join("custom.port");
+    let expected = dir.path().join_local("~").join_local("custom.port");
     assert_eq!(path.unwrap(), expected);
     assert_eq!(fs::read(&expected).unwrap(), b"4321");
     assert_eq!(read.unwrap(), 4321);

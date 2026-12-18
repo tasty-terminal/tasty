@@ -1,12 +1,13 @@
 //! 공식 목록에 없는 `com.tasty.*` 폴더는 서명 판정 전에, debug에서도 등록하지 않는다.
 
 use crate::test_support::HomeEnvGuard;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn write_plugin(root: &std::path::Path, folder: &str, id: &str) {
-    let dir = root.join("plugins").join(folder);
+    let dir = root.join_local("plugins").join_local(folder);
     std::fs::create_dir_all(&dir).expect("plugin dir");
     std::fs::write(
-        dir.join("tasty-plugin.toml"),
+        dir.join_local("tasty-plugin.toml"),
         format!(
             "manifest_version = 1\nid = \"{id}\"\nname = \"x\"\nversion = \"0.1.0\"\napi_version = \"1\"\n[entry]\ntype = \"process\"\ncommand = \"x\"\n"
         ),
@@ -40,7 +41,7 @@ fn a_leftover_install_of_the_removed_demo_plugin_is_reserved_not_loaded() {
     assert_eq!(ids, ["com.tasty.mesh-demo"]);
     assert!(
         home.path()
-            .join("plugins/com.tasty.mesh-demo/tasty-plugin.toml")
+            .join_local("plugins/com.tasty.mesh-demo/tasty-plugin.toml")
             .is_file(),
         "탐색이 남은 폴더를 지웠다"
     );
@@ -86,7 +87,7 @@ fn forgetting_a_folder_leaves_the_other_folder_with_its_id() {
     ));
     mgr.refresh_packages();
     assert_eq!(mgr.take_failure_reports().len(), 2);
-    mgr.forget_reserved(&home.path().join("plugins/one"));
+    mgr.forget_reserved(&home.path().join_local("plugins/one"));
     assert_eq!(mgr.attention_count(), 1);
     assert!(mgr.reserved_blocked()[0].dir.ends_with("two"));
     mgr.refresh_packages();
@@ -118,7 +119,11 @@ fn a_reserved_id_is_told_apart_from_an_unknown_id() {
         .expect("unknown")
         .to_string();
     assert!(unknown.contains("not installed"), "{unknown}");
-    assert!(home.path().join("plugins/fake/tasty-plugin.toml").exists());
+    assert!(
+        home.path()
+            .join_local("plugins/fake/tasty-plugin.toml")
+            .exists()
+    );
 }
 
 #[test]
@@ -137,7 +142,7 @@ fn the_manager_reports_a_blocked_folder_once_per_appearance() {
     );
     assert_eq!(mgr.reserved_blocked().len(), 1);
     assert!(mgr.packages().is_empty());
-    std::fs::remove_dir_all(home.path().join("plugins/fake")).expect("remove");
+    std::fs::remove_dir_all(home.path().join_local("plugins/fake")).expect("remove");
     mgr.refresh_packages();
     assert!(mgr.reserved_blocked().is_empty());
     write_plugin(home.path(), "fake", "com.tasty.fake");

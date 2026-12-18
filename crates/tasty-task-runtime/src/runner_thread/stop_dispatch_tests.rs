@@ -5,6 +5,7 @@
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_ipc::protocol::JsonRpcResponse;
 
@@ -56,7 +57,7 @@ fn release(cmd: IpcCommand) {
 fn a_stop_during_a_held_dispatch_sends_none_of_the_remaining_ready_tasks() {
     let td = tempfile::tempdir().unwrap();
     let mem: Arc<Mutex<dyn MemoryStorage>> = Arc::new(Mutex::new(
-        MemoryStore::open(&td.path().join("mem.db")).unwrap(),
+        MemoryStore::open(&td.path().join_local("mem.db")).unwrap(),
     ));
     let host_ipc = Arc::new(OnceLock::new());
     // 메인 스레드 역할: 받은 요청을 시험이 쥐고, 풀 때까지 러너는 그 dispatch 에 머문다.

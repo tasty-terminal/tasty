@@ -5,6 +5,7 @@
 //! 태그 잡에서 draft를 막는 자리, 미리 알리는 자리, 손으로 돌리는 절차를 원문에서 확인한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const SCRIPT: &str = "scripts/release-epaint-check.sh";
 const LOCK_TESTS: &str = "crates/tasty-doc-guards/tests/official_plugins_lock.rs";
@@ -26,7 +27,7 @@ fn root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
+    std::fs::read_to_string(root().join_local(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
 /// 스크립트의 `REQUIRED_TEST="<이름>"` 값.

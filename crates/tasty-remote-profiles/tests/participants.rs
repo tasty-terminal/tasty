@@ -6,6 +6,7 @@ use tasty_remote_profiles::{
     ManagedCleanup, MutationStage, PasskeyCommand, ProfileCommand, ProfilePatch, RemoteFileStore,
     RemoteProfile,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 fn put(name: &str) -> ProfileCommand {
     ProfileCommand::Put(RemoteProfile::new(name, "ssh").with_field("host", "example.invalid"))
 }
@@ -57,18 +58,19 @@ fn two_process_participants_preserve_unrelated_and_same_profile_deltas() {
     assert!(cli.wait().unwrap().success());
     assert!(host.wait().unwrap().success());
     let p: toml::Value =
-        toml::from_str(&fs::read_to_string(dir.path().join("remote-profiles.toml")).unwrap())
+        toml::from_str(&fs::read_to_string(dir.path().join_local("remote-profiles.toml")).unwrap())
             .unwrap();
     assert_eq!(p["profile"].as_array().unwrap().len(), 25);
     assert_eq!(p["profile"][0]["fields"].as_table().unwrap().len(), 25);
     let k: toml::Value =
-        toml::from_str(&fs::read_to_string(dir.path().join("passkeys.toml")).unwrap()).unwrap();
+        toml::from_str(&fs::read_to_string(dir.path().join_local("passkeys.toml")).unwrap())
+            .unwrap();
     assert_eq!(k["passkey"].as_array().unwrap().len(), 24);
 }
 #[test]
 fn unknown_invalid_fields_foreign_sections_comments_and_latest_external_edit_survive() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("remote-profiles.toml");
+    let path = dir.path().join_local("remote-profiles.toml");
     let original = "# header\nversion = 5\n[foreign]\nkeep = true\n[[profile]]\nname = 'odd'\nkind = 'future'\nextra = 17\n[profile.fields]\nport = false # invalid port retained\nfuture = { nested = 4 }\n[[profile]]\nname = 'ssh'\nkind = 'ssh'\n[profile.fields]\nhost = 'before'\n";
     fs::write(&path, original).unwrap();
     let store = RemoteFileStore::at(dir.path());
@@ -102,7 +104,7 @@ fn corrupt_unreadable_and_ambiguous_originals_are_not_overwritten() {
         b"[[profile]]\nname='x'\nkind='ssh'\n[[profile]]\nname='x'\nkind='ssh'\n",
     ] {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("remote-profiles.toml");
+        let path = dir.path().join_local("remote-profiles.toml");
         fs::write(&path, bytes).unwrap();
         assert!(
             RemoteFileStore::at(dir.path())
@@ -112,7 +114,7 @@ fn corrupt_unreadable_and_ambiguous_originals_are_not_overwritten() {
         assert_eq!(fs::read(path).unwrap(), bytes);
     }
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("remote-profiles.toml");
+    let path = dir.path().join_local("remote-profiles.toml");
     fs::create_dir(&path).unwrap();
     assert!(
         RemoteFileStore::at(dir.path())
@@ -164,7 +166,7 @@ fn delayed_detection_conflict_cannot_restore_removed_or_edited_profile() {
 fn list_commit_precedes_managed_cleanup_and_path_files_are_preserved() {
     let dir = tempfile::tempdir().unwrap();
     let store = RemoteFileStore::at(dir.path());
-    let user = dir.path().join("user-key");
+    let user = dir.path().join_local("user-key");
     fs::write(&user, "fixture").unwrap();
     store
         .passkey(PasskeyCommand::Path {
@@ -196,7 +198,7 @@ fn list_commit_precedes_managed_cleanup_and_path_files_are_preserved() {
     );
     // A managed entry pointing outside its owned name/directory must not delete that file.
     fs::write(
-        dir.path().join("passkeys.toml"),
+        dir.path().join_local("passkeys.toml"),
         format!(
             "[[passkey]]\nname='outside'\nkind='inline'\npath={}\n",
             toml::Value::String(user.to_string_lossy().into())
@@ -218,7 +220,7 @@ fn list_commit_precedes_managed_cleanup_and_path_files_are_preserved() {
 fn corrupt_list_prevents_secret_side_effect_and_reference_publication() {
     let dir = tempfile::tempdir().unwrap();
     let store = RemoteFileStore::at(dir.path());
-    let path = dir.path().join("passkeys.toml");
+    let path = dir.path().join_local("passkeys.toml");
     fs::write(&path, "broken = [").unwrap();
     let error = store
         .profile(
@@ -232,8 +234,8 @@ fn corrupt_list_prevents_secret_side_effect_and_reference_publication() {
     assert_eq!(error.stage, MutationStage::PasskeyRead);
     assert!(!error.passkeys_saved);
     assert!(error.secret_written.is_none());
-    assert!(!dir.path().join("passkeys/key").exists());
-    assert!(!dir.path().join("remote-profiles.toml").exists());
+    assert!(!dir.path().join_local("passkeys/key").exists());
+    assert!(!dir.path().join_local("remote-profiles.toml").exists());
     assert_eq!(fs::read_to_string(path).unwrap(), "broken = [");
 }
 #[test]
@@ -246,8 +248,8 @@ fn managed_cleanup_failure_is_distinct_from_saved_removal() {
             secret: "fixture".into(),
         })
         .unwrap();
-    fs::remove_file(dir.path().join("passkeys/managed")).unwrap();
-    fs::create_dir(dir.path().join("passkeys/managed")).unwrap();
+    fs::remove_file(dir.path().join_local("passkeys/managed")).unwrap();
+    fs::create_dir(dir.path().join_local("passkeys/managed")).unwrap();
     let result = store
         .passkey(PasskeyCommand::Remove {
             name: "managed".into(),
@@ -256,7 +258,7 @@ fn managed_cleanup_failure_is_distinct_from_saved_removal() {
     assert!(result.removed);
     assert!(matches!(result.cleanup, ManagedCleanup::Failed(_)));
     assert!(
-        !fs::read_to_string(dir.path().join("passkeys.toml"))
+        !fs::read_to_string(dir.path().join_local("passkeys.toml"))
             .unwrap()
             .contains("managed")
     );
@@ -266,22 +268,22 @@ fn managed_cleanup_failure_is_distinct_from_saved_removal() {
 fn registry_symlink_is_retained_and_inline_symlink_never_touches_user_file() {
     use std::os::unix::fs::symlink;
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("actual");
+    let target = dir.path().join_local("actual");
     fs::write(&target, "version=1\n").unwrap();
-    symlink(&target, dir.path().join("remote-profiles.toml")).unwrap();
+    symlink(&target, dir.path().join_local("remote-profiles.toml")).unwrap();
     RemoteFileStore::at(dir.path())
         .profile(put("x"), None)
         .unwrap();
     assert!(
-        fs::symlink_metadata(dir.path().join("remote-profiles.toml"))
+        fs::symlink_metadata(dir.path().join_local("remote-profiles.toml"))
             .unwrap()
             .file_type()
             .is_symlink()
     );
     assert!(fs::read_to_string(&target).unwrap().contains("x"));
-    let secrets = dir.path().join("passkeys");
+    let secrets = dir.path().join_local("passkeys");
     fs::create_dir(&secrets).unwrap();
-    symlink(&target, secrets.join("key")).unwrap();
+    symlink(&target, secrets.join_local("key")).unwrap();
     let original = fs::read(&target).unwrap();
     assert!(
         RemoteFileStore::at(dir.path())
@@ -300,7 +302,7 @@ fn readonly_registry_and_list_failure_preserve_bytes_and_managed_file() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let store = RemoteFileStore::at(dir.path());
-    let profile = dir.path().join("remote-profiles.toml");
+    let profile = dir.path().join_local("remote-profiles.toml");
     store.profile(put("x"), None).unwrap();
     let original = fs::read(&profile).unwrap();
     fs::set_permissions(&profile, fs::Permissions::from_mode(0o400)).unwrap();
@@ -313,7 +315,7 @@ fn readonly_registry_and_list_failure_preserve_bytes_and_managed_file() {
             secret: "fixture".into(),
         })
         .unwrap();
-    let list = dir.path().join("passkeys.toml");
+    let list = dir.path().join_local("passkeys.toml");
     let before = fs::read(&list).unwrap();
     fs::set_permissions(&list, fs::Permissions::from_mode(0o400)).unwrap();
     let e = store
@@ -321,7 +323,7 @@ fn readonly_registry_and_list_failure_preserve_bytes_and_managed_file() {
         .unwrap_err();
     assert_eq!(e.stage, MutationStage::PasskeySave);
     assert_eq!(fs::read(&list).unwrap(), before);
-    assert!(dir.path().join("passkeys/key").exists());
+    assert!(dir.path().join_local("passkeys/key").exists());
     let e = store
         .passkey(PasskeyCommand::Inline {
             name: "orphan".into(),
@@ -331,7 +333,7 @@ fn readonly_registry_and_list_failure_preserve_bytes_and_managed_file() {
     assert_eq!(e.stage, MutationStage::PasskeySave);
     assert!(e.secret_written.is_some());
     assert!(!e.passkeys_saved);
-    assert!(dir.path().join("passkeys/orphan").exists());
+    assert!(dir.path().join_local("passkeys/orphan").exists());
     fs::set_permissions(&list, fs::Permissions::from_mode(0o600)).unwrap();
 }
 #[cfg(unix)]
@@ -341,7 +343,7 @@ fn compound_profile_failure_reports_saved_key_and_never_claims_transaction() {
     let dir = tempfile::tempdir().unwrap();
     let store = RemoteFileStore::at(dir.path());
     store.profile(put("x"), None).unwrap();
-    let path = dir.path().join("remote-profiles.toml");
+    let path = dir.path().join_local("remote-profiles.toml");
     let before = fs::read(&path).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
     let mut p = RemoteProfile::new("x", "ssh");
@@ -360,7 +362,7 @@ fn compound_profile_failure_reports_saved_key_and_never_claims_transaction() {
     assert!(e.secret_written.is_some());
     assert_eq!(fs::read(&path).unwrap(), before);
     assert!(
-        fs::read_to_string(dir.path().join("passkeys.toml"))
+        fs::read_to_string(dir.path().join_local("passkeys.toml"))
             .unwrap()
             .contains("key")
     );
@@ -375,8 +377,8 @@ fn aliased_compound_registry_lock_is_rejected_before_second_acquisition() {
     let store = RemoteFileStore::at(dir.path());
     store.profile(put("x"), None).unwrap();
     symlink(
-        dir.path().join("remote-profiles.toml"),
-        dir.path().join("passkeys.toml"),
+        dir.path().join_local("remote-profiles.toml"),
+        dir.path().join_local("passkeys.toml"),
     )
     .unwrap();
     let mut p = RemoteProfile::new("x", "ssh");
@@ -396,11 +398,15 @@ fn aliased_compound_registry_lock_is_rejected_before_second_acquisition() {
 fn empty_legacy_array_is_a_valid_starting_registry() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
-        dir.path().join("remote-profiles.toml"),
+        dir.path().join_local("remote-profiles.toml"),
         "version=1\nprofile=[]\n",
     )
     .unwrap();
-    fs::write(dir.path().join("passkeys.toml"), "version=1\npasskey=[]\n").unwrap();
+    fs::write(
+        dir.path().join_local("passkeys.toml"),
+        "version=1\npasskey=[]\n",
+    )
+    .unwrap();
     let store = RemoteFileStore::at(dir.path());
     store.profile(put("x"), None).unwrap();
     store
@@ -420,7 +426,7 @@ fn insert_conflict_and_missing_patch_have_stable_owned_error_reasons() {
     store
         .profile(ProfileCommand::Insert(profile.clone()), None)
         .unwrap();
-    let before = fs::read(dir.path().join("remote-profiles.toml")).unwrap();
+    let before = fs::read(dir.path().join_local("remote-profiles.toml")).unwrap();
     assert_eq!(
         store
             .profile(ProfileCommand::Insert(profile), None)
@@ -436,7 +442,7 @@ fn insert_conflict_and_missing_patch_have_stable_owned_error_reasons() {
         MutationReason::NotFound
     );
     assert_eq!(
-        fs::read(dir.path().join("remote-profiles.toml")).unwrap(),
+        fs::read(dir.path().join_local("remote-profiles.toml")).unwrap(),
         before
     );
 }
@@ -448,10 +454,10 @@ fn registry_aliasing_inline_file_never_takes_the_same_lock_twice() {
     for registry in ["remote-profiles.toml", "passkeys.toml"] {
         let dir = tempfile::tempdir().unwrap();
         let store = RemoteFileStore::at(dir.path());
-        fs::create_dir(dir.path().join("passkeys")).unwrap();
-        let key = dir.path().join("passkeys/key");
+        fs::create_dir(dir.path().join_local("passkeys")).unwrap();
+        let key = dir.path().join_local("passkeys/key");
         fs::write(&key, "version=1\n").unwrap();
-        symlink(&key, dir.path().join(registry)).unwrap();
+        symlink(&key, dir.path().join_local(registry)).unwrap();
         let command = PasskeyCommand::Inline {
             name: "key".into(),
             secret: "fixture".into(),
@@ -476,7 +482,7 @@ fn profile_rename_preserves_raw_fields_and_rejects_name_conflicts_atomically() {
     use tasty_remote_profiles::MutationReason;
     let dir = tempfile::tempdir().unwrap();
     let store = RemoteFileStore::at(dir.path());
-    let path = dir.path().join("remote-profiles.toml");
+    let path = dir.path().join_local("remote-profiles.toml");
     fs::write(&path,"# keep\n[[profile]]\nname='old'\nkind='future'\nextra=42\n[profile.fields]\ninvalid=false\nuser='before'\n").unwrap();
     let mut delta = ProfilePatch {
         kind: Some("ssh".into()),
@@ -540,9 +546,9 @@ fn passkey_rename_commits_list_then_cleans_managed_original_and_keeps_user_paths
         )
         .unwrap();
     assert_eq!(result.cleanup, ManagedCleanup::Removed);
-    assert!(!dir.path().join("passkeys/old").exists());
-    assert!(dir.path().join("passkeys/new").exists());
-    let user = dir.path().join("user-file");
+    assert!(!dir.path().join_local("passkeys/old").exists());
+    assert!(dir.path().join_local("passkeys/new").exists());
+    let user = dir.path().join_local("user-file");
     fs::write(&user, "fixture").unwrap();
     store
         .passkey(PasskeyCommand::Path {
@@ -560,7 +566,7 @@ fn passkey_rename_commits_list_then_cleans_managed_original_and_keeps_user_paths
         )
         .unwrap();
     assert!(user.exists());
-    let before = fs::read(dir.path().join("passkeys.toml")).unwrap();
+    let before = fs::read(dir.path().join_local("passkeys.toml")).unwrap();
     let error = store
         .rename_passkey(
             "new".into(),
@@ -571,8 +577,11 @@ fn passkey_rename_commits_list_then_cleans_managed_original_and_keeps_user_paths
         )
         .unwrap_err();
     assert_eq!(error.reason, MutationReason::AlreadyExists);
-    assert_eq!(fs::read(dir.path().join("passkeys.toml")).unwrap(), before);
-    assert!(!dir.path().join("passkeys/renamed-user").exists());
+    assert_eq!(
+        fs::read(dir.path().join_local("passkeys.toml")).unwrap(),
+        before
+    );
+    assert!(!dir.path().join_local("passkeys/renamed-user").exists());
 }
 #[cfg(unix)]
 #[test]
@@ -586,7 +595,7 @@ fn rename_list_failure_keeps_original_and_reports_orphan_instead_of_cleanup() {
             secret: "fixture".into(),
         })
         .unwrap();
-    let list = dir.path().join("passkeys.toml");
+    let list = dir.path().join_local("passkeys.toml");
     let before = fs::read(&list).unwrap();
     fs::set_permissions(&list, fs::Permissions::from_mode(0o400)).unwrap();
     let error = store
@@ -601,8 +610,8 @@ fn rename_list_failure_keeps_original_and_reports_orphan_instead_of_cleanup() {
     assert_eq!(error.stage, MutationStage::PasskeySave);
     assert!(error.secret_written.is_some());
     assert_eq!(fs::read(&list).unwrap(), before);
-    assert!(dir.path().join("passkeys/old").exists());
-    assert!(dir.path().join("passkeys/new").exists());
+    assert!(dir.path().join_local("passkeys/old").exists());
+    assert!(dir.path().join_local("passkeys/new").exists());
     fs::set_permissions(list, fs::Permissions::from_mode(0o600)).unwrap();
 }
 
@@ -613,8 +622,8 @@ fn managed_cleanup_aliasing_the_registry_returns_partial_result_without_relockin
     for rename in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let store = RemoteFileStore::at(dir.path());
-        fs::create_dir(dir.path().join("passkeys")).unwrap();
-        let key = dir.path().join("passkeys/key");
+        fs::create_dir(dir.path().join_local("passkeys")).unwrap();
+        let key = dir.path().join_local("passkeys/key");
         fs::write(
             &key,
             format!(
@@ -623,7 +632,7 @@ fn managed_cleanup_aliasing_the_registry_returns_partial_result_without_relockin
             ),
         )
         .unwrap();
-        symlink(&key, dir.path().join("passkeys.toml")).unwrap();
+        symlink(&key, dir.path().join_local("passkeys.toml")).unwrap();
         let result = if rename {
             store.rename_passkey(
                 "key".into(),

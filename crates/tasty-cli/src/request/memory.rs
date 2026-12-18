@@ -246,9 +246,8 @@ pub(super) fn memory_command_to_method_params(
 }
 
 pub(super) fn ttl_to_expires_at(secs: u64) -> i64 {
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
+    let now_ms = tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0);
     let add_ms = secs.saturating_mul(1000).min(i64::MAX as u64) as i64;
     now_ms.saturating_add(add_ms)

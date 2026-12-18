@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const MODE: &str = "TASTY_STARTUP_DIAGNOSTIC_TEST_MODE";
 const PORT_FILE: &str = "TASTY_STARTUP_DIAGNOSTIC_TEST_PORT_FILE";
@@ -58,7 +59,7 @@ fn serve_requests(listener: &TcpListener, mode: &str) {
         BufReader::new(&stream).read_line(&mut line).unwrap();
         let request: serde_json::Value = serde_json::from_str(&line).unwrap();
         if first && matches!(mode, "response_delay" | "response_failure") {
-            std::thread::sleep(Duration::from_millis(200));
+            tasty_utils::time::sleep(Duration::from_millis(200));
         }
         emit_noise(burst);
         if first && mode == "response_failure" {
@@ -93,7 +94,7 @@ fn scenario_driver() {
         return;
     };
     let home = tempfile::tempdir().unwrap();
-    let port_file = home.path().join("owned.port");
+    let port_file = home.path().join_local("owned.port");
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
         .args(["--exact", "startup_tests::fake_child", "--nocapture"])
@@ -118,7 +119,7 @@ fn scenario_driver() {
     if matches!(mode.as_str(), "port_delay" | "port_delay_parent_late") {
         if mode == "port_delay_parent_late" {
             // 부모의 지연을 재현하며, 경과 시간 자체로 성공을 판단하지 않는다.
-            std::thread::sleep(Duration::from_millis(350));
+            tasty_utils::time::sleep(Duration::from_millis(350));
         }
         wait_for_event(&events, "PORT_HELD");
         assert!(!port_file.exists(), "port published before release");

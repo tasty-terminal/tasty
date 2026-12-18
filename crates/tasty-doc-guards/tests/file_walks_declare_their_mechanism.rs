@@ -5,6 +5,7 @@
 // 이유: 테스트의 반환값 무시는 제품 코드의 lint 예외 명부에 포함하지 않는다.
 #![allow(clippy::let_underscore_must_use)]
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 /// 등록된 순회 수단과 설명.
 const KNOWN_MECHANISMS: &[(&str, &str)] = &[(
     "std::fs::read_dir",
@@ -36,10 +37,10 @@ fn undeclared_mechanisms_in(src: &str) -> Vec<&'static str> {
 }
 
 fn integration_test_targets(root: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut dirs = vec![root.join("tests")];
-    if let Ok(entries) = std::fs::read_dir(root.join("crates")) {
+    let mut dirs = vec![root.join_local("tests")];
+    if let Ok(entries) = std::fs::read_dir(root.join_local("crates")) {
         for entry in entries.flatten() {
-            dirs.push(entry.path().join("tests"));
+            dirs.push(entry.path().join_local("tests"));
         }
     }
     let mut out = Vec::new();
@@ -133,23 +134,23 @@ fn the_target_floor_sees_a_collapsed_collection() {
         "뿌리가 비었는데 0 이 아니면 이 수집기는 입력을 안 보는 것이다"
     );
 
-    std::fs::create_dir_all(root.join("tests")).expect("생성 실패");
-    std::fs::write(root.join("tests/a.rs"), "").expect("쓰기 실패");
+    std::fs::create_dir_all(root.join_local("tests")).expect("생성 실패");
+    std::fs::write(root.join_local("tests/a.rs"), "").expect("쓰기 실패");
     assert_eq!(
         integration_test_targets(&root).len(),
         1,
         "루트 tests/의 Rust 타깃을 수집하지 못했다"
     );
 
-    std::fs::write(root.join("tests/notes.md"), "").expect("쓰기 실패");
+    std::fs::write(root.join_local("tests/notes.md"), "").expect("쓰기 실패");
     assert_eq!(
         integration_test_targets(&root).len(),
         1,
         "Rust 파일이 아닌 항목을 통합 타깃으로 셌다"
     );
 
-    std::fs::create_dir_all(root.join("crates/x/tests")).expect("생성 실패");
-    std::fs::write(root.join("crates/x/tests/b.rs"), "").expect("쓰기 실패");
+    std::fs::create_dir_all(root.join_local("crates/x/tests")).expect("생성 실패");
+    std::fs::write(root.join_local("crates/x/tests/b.rs"), "").expect("쓰기 실패");
     assert_eq!(
         integration_test_targets(&root).len(),
         2,

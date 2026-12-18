@@ -16,7 +16,7 @@
 //! | [`SshTunnel`] · [`SshCancel`] ([`SshCancelScope`] 는 그 반환형) | 본체 · CLI |
 //! | [`resolve_ssh_path`] · [`resolve_attach_target`] · [`discover_remote_record`] · [`launcher`] | 본체 · CLI |
 //! | [`target_from_remote_profile`] · [`target_from_attach_inline`] | 본체 · CLI |
-//! | [`detect_and_persist`] · [`tunnel_drop_totals`] | 본체 |
+//! | [`tunnel_drop_totals`] | 본체 |
 //! | [`SSH_CONNECT_TIMEOUT`] · [`PORT_DISCOVERY_STEP_TIMEOUT`] · [`PORT_DISCOVERY_TOTAL_TIMEOUT`] | 소비자가 진행 표시·문구를 같은 값에 맞추도록 노출(`docs/dev-guide/attach-behavior.md#ssh-터널-원격-client-공통`) |
 //! | [`PortDiscoveryError`] · [`PortDiscoveryFailureKind`] | 실패 원인으로 분기하려는 소비자. `Display`는 번역 문구다 |
 //! | [`PORT_COMMAND_EXITED_INSTANCE_CODE`] | `tasty port`(CLI)와 원격 포트 발견이 공유하는 종료 코드 |
@@ -209,9 +209,8 @@ pub fn run_ssh_connect(target: &SshTarget, command: &[String]) -> Result<()> {
 /// 틸드 확장이 일어나지 않으므로 `-i ~/.ssh/id_ed25519` 가 그대로 깨진다.
 fn expand_tilde(path: &str) -> String {
     if path == "~" || path.starts_with("~/") || path.starts_with("~\\") {
-        let home = std::env::var("HOME")
-            .or_else(|_| std::env::var("USERPROFILE"))
-            .ok();
+        let home = tasty_utils::path::os_home_dir()
+            .and_then(|home| home.into_os_string().into_string().ok());
         if let Some(home) = home {
             let rest = &path[1..]; // 선행 '~' 제거 → "/.ssh/..." or ""
             return format!("{home}{rest}");
@@ -605,32 +604,6 @@ pub fn detect_for_profile(profile: &RemoteProfile, passkeys: &Passkeys) -> Resul
     detect_port_mode(&ssh, &target, &remote_tasty, verify, debug)
 }
 
-/// 이름으로 ssh 프로필을 로드→재감지→저장한다(GUI 새로고침/IPC detect 워커 진입점).
-///
-/// 셸 무관하게 프로브 체인을 돌려 셸 **도달성**을 확인하고, 성공 시 `detect_failed` 해제,
-/// 실패 시 `detect_failed=true`(비활성)로 toml 을 갱신한다(detect-split: port_mode 는
-/// 저장하지 않는다 — attach 레이어가 도출). 반환 모드는 리포트용. 네트워크 I/O 블록.
-pub fn detect_and_persist(name: &str) -> Result<PortMode> {
-    let mut profiles = RemoteProfiles::load();
-    let passkeys = Passkeys::load();
-    let Some(mut p) = profiles.get(name).cloned() else {
-        bail!(
-            "{}",
-            tasty_i18n::t_fmt("cli.remote_profile.not_found", name)
-        );
-    };
-    let result = detect_for_profile(&p, &passkeys);
-    match &result {
-        Ok(_) => {
-            p.remove_field("detect_failed");
-        }
-        Err(_) => p.set_field("detect_failed", "true"),
-    }
-    profiles.upsert(p);
-    profiles.save()?;
-    result
-}
-
 #[cfg(all(test, unix))]
 pub(crate) fn write_test_script(path: &Path, script: &str) {
     let status = Command::new("sh")
@@ -653,6 +626,8 @@ pub(crate) fn write_test_script(path: &Path, script: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn ssh_target_parse_keeps_destination() {
@@ -874,13 +849,13 @@ mod tests {
             use std::sync::atomic::AtomicUsize;
             static SEQ: AtomicUsize = AtomicUsize::new(0);
             let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let root = std::env::temp_dir().join(format!(
+            let root = std::env::temp_dir().join_local(format!(
                 "tasty-ssh-remote-{}-{seq}-{name}",
                 std::process::id()
             ));
             std::fs::create_dir_all(&root).expect("fake remote folder");
             let dir = OwnedDir(root);
-            let base = dir.0.join("ssh");
+            let base = dir.0.join_local("ssh");
             let log = base.with_extension("log");
             let arm = |pattern: &str, Reply(rc, out): Reply| {
                 format!("  {pattern}) printf '%s' '{out}'; exit {rc};;\n")

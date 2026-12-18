@@ -326,6 +326,20 @@ field_short_name = "Short name"
 field_detector = "Detector"
 field_detector_select = "Select a detector…"
 field_priority = "Priority"
+field_placement = "Open in"
+placement_default = "Default (new tab)"
+placement_tab = "New tab"
+placement_workspace = "New workspace"
+placement_surface_up = "Split surface above"
+placement_surface_down = "Split surface below"
+placement_surface_left = "Split surface left"
+placement_surface_right = "Split surface right"
+placement_pane_up = "Split pane above"
+placement_pane_down = "Split pane below"
+placement_pane_left = "Split pane left"
+placement_pane_right = "Split pane right"
+placement_changed = "location changed on save"
+placement_remote = "Remote files open in a new tab in the current remote workspace."
 field_action_kind = "Action"
 field_surface_kind = "Surface kind"
 field_param_key = "Param key"
@@ -414,6 +428,8 @@ props_time_format_seconds = "Seconds"
 props_time_format_seconds_offset = "Seconds and UTC offset"
 language_label = "Language:"
 language_restart_notice = "Language change will take effect after restart."
+screenshot_history_label = "Screenshot history size:"
+screenshot_history_desc = "Set how many pasted screenshots to keep in history (0 to 100). Tasty keeps history only in memory, so it disappears when Tasty quits. Tasty deletes the screenshot’s image file when its entry is deleted from history or evicted because the limit is exceeded. Tasty keeps the image file when an entry is returned from history to the queue. Set to 0 to turn off history."
 webhook_allow_external_label = "Accept webhook calls from other computers:"
 webhook_allow_external_notice = "When on, the webhook listener takes every network interface, so anyone who can reach its port can call your registered webhooks. When off, only programs on this computer can. Applies from the next start."
 language_missing_suffix = "(not found)"
@@ -687,6 +703,9 @@ explorer_extend_page_down_label = "Extend selection a page down:"
 explorer_open_label = "Open:"
 explorer_clear_selection_label = "Clear selection:"
 explorer_extend_desc = "Works only while an Explorer has focus. Selects every item from the item you selected first to the new current item."
+screenshot_queue_start_label = "Start sequential capture:"
+screenshot_queue_paste_one_label = "Paste next queued screenshot:"
+screenshot_queue_paste_all_label = "Paste all queued screenshots:"
 screenshot_to_clipboard_label = "Screenshot to clipboard:"
 find_label = "Find:"
 close_pane_label = "Close pane:"
@@ -1550,6 +1569,8 @@ no_image = "No image loaded"
 
 [toast]
 workspace_cut = "Right-click the destination workspace and choose Move Workspace Here to replace it."
+surface_turn_off_failed = "Couldn't turn off the surface. It's still running. Error: {}"
+surface_turn_on_failed = "Couldn't turn on the surface. It's still off. Error: {}"
 font_rejected = "Could not load the font: {}. Using another font."
 action_failed = "Could not complete the requested action."
 layout_failed = "Could not apply the layout change."
@@ -1583,6 +1604,13 @@ ctrl_c_ignored_after_paste = "Ctrl+C suppressed right after paste"
 # 권한이 없는 경우에만 표시한다. 사용자가 캡처를 취소하면 토스트를 띄우지 않는다.
 screen_recording_permission_required = "Screen recording permission is required. Turn Tasty on in System Settings > Privacy & Security > Screen & System Audio Recording."
 # 스크린샷 단축키 결과. 요청한 윈도우에만 표시한다. {} 에는 경로나 영어 오류 사유가 들어간다.
+screenshot_queue_added = "Screenshot added to the queue. Total: {}"
+screenshot_queue_empty = "The screenshot queue is empty."
+screenshot_queue_busy = "A paste from the screenshot queue is already in progress."
+screenshot_queue_unsupported = "This remote terminal cannot confirm screenshot pastes, so Tasty skipped the paste. The screenshots stay in the queue."
+screenshot_queue_stopped_unknown = "Pasting stopped at a screenshot whose earlier paste was unconfirmed. Use “Paste next queued screenshot” only if it is missing from the terminal."
+screenshot_queue_start_failed = "Couldn't start sequential capture: {}"
+screenshot_queue_paste_failed = "Couldn't paste the screenshot (it and any that follow stay in the queue): {}"
 screenshot_copied = "Screenshot image and path copied to the clipboard."
 screenshot_path_only = "Screenshot path copied to the clipboard. The image couldn't be copied: {}"
 screenshot_copy_failed = "Screenshot saved, but it couldn't be copied to the clipboard: {}"
@@ -2147,6 +2175,7 @@ workspace_closed_on_server = "Closed the workspace on the remote Tasty."
 # The connection is down or reconnecting, so the close was not sent. Nothing changed on the server.
 workspace_close_reconnecting = "The remote connection is not available, so the workspace was not closed on the server."
 # The remote Tasty is an older version without workspace close. Nothing was sent.
+split_before_unsupported = "Update the remote Tasty to split to the left or above."
 workspace_close_unsupported = "The remote Tasty does not support closing a workspace. Update it, or use Disconnect Workspace."
 # A close of the same workspace is still waiting for the server's answer.
 workspace_close_pending = "Already waiting for the server to close this workspace."
@@ -3775,6 +3804,15 @@ long = "Print the process currently in the foreground of a terminal surface.\n\n
 [cli.help._root.surface.foreground-process.arg.surface]
 help = "Surface ID (required)"
 
+[cli.help._root.surface.set-busy]
+about = "Report work in progress on a surface"
+
+[cli.help._root.surface.set-busy.arg.surface]
+help = "Surface ID"
+
+[cli.help._root.surface.set-busy.arg.busy]
+help = "Whether work is in progress"
+
 [cli.help._root.surface.locate]
 about = "Print which pane a surface belongs to, and whether it is still in the tree at all"
 long = "Print which pane a surface belongs to, and whether it is still in the tree at all.\n\nUse it to check that a surface you created or are waiting on has not been closed. The target surface is always given explicitly with --surface."
@@ -4062,6 +4100,18 @@ help = "Replace the role label of the child"
 
 [cli.help._root.terminal.respawn.arg.nickname]
 help = "Replace the display nickname of the child"
+
+[cli.help._root.terminal.spawn-targets]
+about = "List, restrict or clear workspace IDs for new children of a surface"
+
+[cli.help._root.terminal.spawn-targets.arg.surface]
+help = "Parent surface ID"
+
+[cli.help._root.terminal.spawn-targets.arg.workspaces]
+help = "Allowed workspace IDs, comma separated"
+
+[cli.help._root.terminal.spawn-targets.arg.clear]
+help = "Remove the restriction"
 
 [cli.help._root.terminal.set-nickname]
 about = "Set or clear the nickname of a running child without restarting it"
@@ -7967,7 +8017,7 @@ caption = "Flags an agent that makes the same call (same method, same arguments)
 
 [settings.anomaly.call_burst]
 title = "Call bursts"
-caption = "Flags an agent that makes a very large number of calls of any kind within the window."
+caption = "Counts calls to the same method by one agent across all surfaces. Alerts once while the count stays at or above the threshold."
 
 [settings.anomaly.rss_surge_samples]
 label = "Rising samples in a row:"
@@ -8299,3 +8349,50 @@ done = "Installed. Select the item in Settings to use it."
 overwrite = "Replace the existing file"
 script_failed = "The script file was saved but registration could not be confirmed."
 bound = "Remove automatic triggers for this script before replacing it."
+
+[screenshot_queue]
+capture_title = "Sequential capture"
+capture_hint = "Drag outside this popup to select an area to capture."
+capture_empty = "The queue has no screenshots yet."
+queue_count = "Queued: {}"
+end_capture = "End capture"
+delete = "Delete"
+in_flight = "This screenshot is being pasted. You can delete or move it after the paste finishes."
+result_unknown = "The connection ended before the remote terminal confirmed the paste. This screenshot stays in the queue and may already be in the terminal. “Paste all queued screenshots” stops here. To paste this screenshot again, use “Paste next queued screenshot”."
+viewer_title_queue = "Queue: {} of {}"
+viewer_title_history = "History: {} of {}"
+menu_item = "Screenshot queue…"
+title = "Screenshot queue"
+queue_heading = "Queue"
+history_heading = "History"
+queue_empty = "Captured screenshots appear here in paste order."
+history_empty = "Pasted screenshots appear here."
+history_off = "Screenshot history is off. Tasty deletes each screenshot as soon as it is pasted. To enable history, set its size above 0 in Settings > General."
+
+[surface_state]
+minimized_title = "Local rendering paused"
+minimized_body = "The surface keeps running and the remote connection stays active."
+show_screen = "Show read-only view"
+stop_remote_display = "Stop remote display"
+minimize_display = "Pause local rendering"
+disconnected_title = "Connection lost"
+disconnected_body = "The surface on the other computer keeps running."
+off_title = "Turned off"
+off_body = "Turn on to start the surface again using saved information."
+turn_on = "Turn on"
+turn_off = "Turn off"
+turning_on = "Turning on…"
+turning_off = "Turning off…"
+create_failed_title = "Couldn't initialize this surface"
+
+[gallery_plugin_setup]
+title = "Set up Codex"
+description = "Install hooks in the selected profile. Review them in Codex with /hooks."
+file = "Codex configuration file"
+shell = "Override the codex command"
+help = "Required to restore sessions started by typing codex in a Tasty terminal. Turn it off to remove the wrapper for all profiles. Tasty launches still use the helper."
+apply = "Apply"
+written = "Hooks saved. Review /hooks. Changes affect new shells. Existing functions and aliases take precedence. Session restoration is unverified."
+partial = "Hooks saved, but the shell change failed. {}"
+close = "Close"
+home_absolute = "Codex home must be an absolute directory"

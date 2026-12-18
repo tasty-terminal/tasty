@@ -3,6 +3,7 @@
 
 use crate::runtime::engine_read::EngineRead;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::RequestContext;
 
@@ -90,7 +91,7 @@ pub(crate) fn resolve_gitdir_file(base: &Path, content: &str) -> Option<PathBuf>
     Some(if p.is_absolute() {
         p.to_path_buf()
     } else {
-        base.join(p)
+        base.join_local(p)
     })
 }
 
@@ -118,6 +119,7 @@ mod tests {
     use super::{HeadState, parse_head, resolve_gitdir_file};
     use crate::app::local_reads::git_branch;
     use std::path::Path;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn head_parsing_extracts_branch_and_rejects_detached() {
@@ -168,10 +170,14 @@ mod tests {
     #[test]
     fn git_branch_finds_branch_in_plain_repo_from_subdir() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let repo = tmp.path().join("repo");
-        std::fs::create_dir_all(repo.join(".git")).expect("mkdir .git");
-        std::fs::write(repo.join(".git").join("HEAD"), "ref: refs/heads/main\n").expect("HEAD");
-        let deep = repo.join("a").join("b");
+        let repo = tmp.path().join_local("repo");
+        std::fs::create_dir_all(repo.join_local(".git")).expect("mkdir .git");
+        std::fs::write(
+            repo.join_local(".git").join_local("HEAD"),
+            "ref: refs/heads/main\n",
+        )
+        .expect("HEAD");
+        let deep = repo.join_local("a").join_local("b");
         std::fs::create_dir_all(&deep).expect("mkdir deep");
         assert_eq!(git_branch(&deep), Some(HeadState::Branch("main".into())));
     }
@@ -181,21 +187,24 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let gitdir = tmp
             .path()
-            .join("main")
-            .join(".git")
-            .join("worktrees")
-            .join("wt");
+            .join_local("main")
+            .join_local(".git")
+            .join_local("worktrees")
+            .join_local("wt");
         std::fs::create_dir_all(&gitdir).expect("mkdir gitdir");
         std::fs::write(
-            gitdir.join("HEAD"),
+            gitdir.join_local("HEAD"),
             "ref: refs/heads/feature/worktree-support\n",
         )
         .expect("HEAD");
 
-        let wt = tmp.path().join("wt");
+        let wt = tmp.path().join_local("wt");
         std::fs::create_dir_all(&wt).expect("mkdir wt");
-        std::fs::write(wt.join(".git"), format!("gitdir: {}\n", gitdir.display()))
-            .expect(".git file");
+        std::fs::write(
+            wt.join_local(".git"),
+            format!("gitdir: {}\n", gitdir.display()),
+        )
+        .expect(".git file");
 
         assert_eq!(
             git_branch(&wt),
@@ -206,7 +215,7 @@ mod tests {
     #[test]
     fn git_branch_is_none_outside_a_repo() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let deep = tmp.path().join("x").join("y");
+        let deep = tmp.path().join_local("x").join_local("y");
         std::fs::create_dir_all(&deep).expect("mkdir");
         // tempdir의 상위에도 .git이 없다는 환경 전제다.
         assert_eq!(git_branch(&deep), None);

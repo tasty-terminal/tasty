@@ -5,6 +5,8 @@
 use super::Shared;
 use super::leftover::FileId;
 use std::path::{Path, PathBuf};
+#[cfg(any(test, target_os = "macos"))]
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// `path` 를 휴지통에 보낸다. 다시 볼 항목(`before`)이 있으면 그 항목을 읽은 경로를 보내, 휴지통이 받은
 /// 경로와 다시 읽을 경로가 같게 한다. 크레이트는 이 경로를 다시 정규화하지만 결과는 같다(`target`).
@@ -89,21 +91,23 @@ fn target(path: &Path) -> Result<PathBuf, trash::Error> {
         });
     }
     let full = if path.is_relative() {
-        let here = std::env::current_dir().map_err(|_| trash::Error::CouldNotAccess {
-            target: "[Current working directory]".into(),
+        let here = tasty_utils::path_resolve::absolute_native(".").map_err(|_| {
+            trash::Error::CouldNotAccess {
+                target: "[Current working directory]".into(),
+            }
         })?;
-        here.join(path)
+        here.join_local(path)
     } else {
         path.to_path_buf()
     };
     let parent = full.parent().ok_or(trash::Error::TargetedRoot)?;
-    let canonical = parent
-        .canonicalize()
-        .map_err(|_| trash::Error::CanonicalizePath {
+    let canonical = tasty_utils::path_resolve::canonical_native(parent).map_err(|_| {
+        trash::Error::CanonicalizePath {
             original: parent.to_path_buf(),
-        })?;
+        }
+    })?;
     Ok(match full.file_name() {
-        Some(name) => canonical.join(name),
+        Some(name) => canonical.join_local(name),
         None => canonical,
     })
 }
@@ -140,7 +144,7 @@ fn stand_in(shared: &Shared, path: &Path) -> Result<(), trash::Error> {
         // 이유: 치운 항목을 담은 폴더는 시험이 끝날 때까지 살아 있어야 한다. 지운 항목의 부모(시험이 소유한
         // 임시 폴더) 안에 생기므로 그 폴더가 drop될 때 함께 지워진다.
         let aside = tempfile::tempdir_in(parent).map_err(unknown)?.keep();
-        let moved = aside.join("entry");
+        let moved = aside.join_local("entry");
         std::fs::rename(path, &moved).map_err(unknown)?;
         // 링크 자리에는 같은 곳을 가리키는 새 링크를 둔다. 링크를 따라가 읽으면 같은 항목으로 보인다.
         if meta.is_symlink() {
@@ -171,7 +175,7 @@ fn relink(_points_to: &Path, _path: &Path) -> std::io::Result<()> {
 pub(super) fn temp_limit() -> std::path::PathBuf {
     let probe = tempfile::tempdir().expect("a temp folder");
     let temp = probe.path().parent().expect("its parent");
-    temp.canonicalize().expect("the temp folder")
+    tasty_utils::path_resolve::canonical_native(temp).expect("the temp folder")
 }
 
 /// 휴지통과 달리 되살릴 수 없으므로 `limit` 밖 경로면 항목이 있든 없든 시험을 멈춘다. 없는 항목은 휴지통처럼
@@ -193,7 +197,9 @@ pub(super) fn remove_within(limit: &Path, path: &Path) -> Result<(), trash::Erro
 #[cfg(test)]
 fn within(limit: &Path, path: &Path) -> Result<std::fs::Metadata, trash::Error> {
     let target = path.display().to_string();
-    let parent = path.parent().and_then(|parent| parent.canonicalize().ok());
+    let parent = path
+        .parent()
+        .and_then(|parent| tasty_utils::path_resolve::canonical_native(parent).ok());
     let meta = path.symlink_metadata();
     let inside = parent.as_ref().is_some_and(|p| p.starts_with(limit));
     assert!(

@@ -139,7 +139,7 @@ fn connect(port_file: Option<&str>) -> Result<IpcConnection> {
             )
         )
     })?;
-    IpcConnection::new(stream)
+    IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)
 }
 
 /// `attach.list` 응답의 한 목록에서 점유된 대상 ID를 꺼낸다.

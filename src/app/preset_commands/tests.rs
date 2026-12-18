@@ -5,6 +5,7 @@ use tasty_presets::{
     PresetPane, PresetPaneNode, PresetSurface, PresetSurfaceLayout, PresetTab, WorkspacePreset,
 };
 use tasty_utils::batch_writer::{Limits, SystemClock};
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::{holds_by, holds_by_every};
 
 pub(crate) fn value(subtitle: &str) -> OwnedPreset {
@@ -40,7 +41,7 @@ struct Fixture {
 impl Fixture {
     fn new(limits: Limits) -> Self {
         let root = tempfile::tempdir().unwrap();
-        std::fs::create_dir(root.path().join("workspace")).unwrap();
+        std::fs::create_dir(root.path().join_local("workspace")).unwrap();
         let cache = Arc::new(Mutex::new(PresetStore::load_from(root.path().into())));
         let parts = file_writer::start(
             Arc::new(tasty_settings::FileSettingsStorage),
@@ -96,7 +97,8 @@ impl Fixture {
 #[test]
 fn ordered_commands_publish_cache_before_receipt_and_do_not_coalesce() {
     let mut f = Fixture::new(Limits::default());
-    let held = tasty_utils::file_replace::lock(&f.root.path().join("workspace/a.toml")).unwrap();
+    let held =
+        tasty_utils::file_replace::lock(&f.root.path().join_local("workspace/a.toml")).unwrap();
     let first = f.save(Some("a"), false, "one");
     let second = f.save(Some("a"), true, "two");
     // intent-exempt: exercise queued rename ordering itself and verify its receipt, cache and disk.
@@ -130,7 +132,7 @@ fn ordered_commands_publish_cache_before_receipt_and_do_not_coalesce() {
     drop(cache);
     let disk = PresetStore::load_from(f.root.path().into());
     assert_eq!(disk.get_workspace("a").unwrap().subtitle, "three");
-    assert!(!f.root.path().join("workspace/b.toml").exists());
+    assert!(!f.root.path().join_local("workspace/b.toml").exists());
     f.drain();
     assert_eq!(f.parts.writer.stats().superseded, 0);
     assert_ordered_command_measurements(&f);
@@ -141,7 +143,8 @@ fn queue_full_and_closed_rejections_never_mutate_files_or_cache() {
         queue_items: 1,
         ..Limits::default()
     });
-    let held = tasty_utils::file_replace::lock(&f.root.path().join("workspace/a.toml")).unwrap();
+    let held =
+        tasty_utils::file_replace::lock(&f.root.path().join_local("workspace/a.toml")).unwrap();
     let first = f.save(Some("a"), false, "one");
     let rejected = f.save(Some("rejected"), false, "two");
     assert!(matches!(
@@ -164,14 +167,14 @@ fn queue_full_and_closed_rejections_never_mutate_files_or_cache() {
     assert_eq!(f.commands.status().accepted, 1);
     assert_eq!(f.commands.status().rejected, 2);
     assert_eq!(f.cache.lock().unwrap().list(PresetKind::Workspace), ["a"]);
-    assert!(!f.root.path().join("workspace/rejected.toml").exists());
-    assert!(!f.root.path().join("workspace/closed.toml").exists());
+    assert!(!f.root.path().join_local("workspace/rejected.toml").exists());
+    assert!(!f.root.path().join_local("workspace/closed.toml").exists());
 }
 #[test]
 fn external_edit_failure_preserves_original_cache_and_external_bytes() {
     let mut f = Fixture::new(Limits::default());
     f.collect(&f.save(Some("a"), false, "original")).unwrap();
-    let path = f.root.path().join("workspace/a.toml");
+    let path = f.root.path().join_local("workspace/a.toml");
     let held = tasty_utils::file_replace::lock(&path).unwrap();
     let ticket = f.save(Some("a"), true, "discarded");
     std::fs::write(&path, "# externally changed\n").unwrap();
@@ -200,7 +203,8 @@ fn external_edit_failure_preserves_original_cache_and_external_bytes() {
 #[test]
 fn dropped_observer_does_not_cancel_accepted_save_or_cache_publication() {
     let mut f = Fixture::new(Limits::default());
-    let held = tasty_utils::file_replace::lock(&f.root.path().join("workspace/a.toml")).unwrap();
+    let held =
+        tasty_utils::file_replace::lock(&f.root.path().join_local("workspace/a.toml")).unwrap();
     drop(f.save(Some("a"), false, "saved"));
     assert_eq!(f.commands.status().pending, 1);
     drop(held);
@@ -217,7 +221,7 @@ fn panic_after_side_effect_is_unknown_and_never_replayed() {
     let mut f = Fixture::new(Limits::default());
     let calls = Arc::new(AtomicUsize::new(0));
     let actual = calls.clone();
-    let marker = f.root.path().join("side-effect");
+    let marker = f.root.path().join_local("side-effect");
     let output = marker.clone();
     let ticket = f.commands.submit::<()>(128, move |_| {
         actual.fetch_add(1, Ordering::Relaxed);
@@ -265,14 +269,15 @@ fn dynamic_payload_is_rejected_by_byte_budget_before_execution() {
         Some(Err(PresetMutationError::Transport { unknown: false, .. }))
     ));
     assert_eq!(f.commands.status().rejected, 1);
-    assert!(!f.root.path().join("workspace/a.toml").exists());
+    assert!(!f.root.path().join_local("workspace/a.toml").exists());
     f.drain();
 }
 #[test]
 fn committed_rename_with_missing_cache_source_reports_saved_cache_failure() {
     let mut f = Fixture::new(Limits::default());
     f.collect(&f.save(Some("a"), false, "source")).unwrap();
-    let held = tasty_utils::file_replace::lock(&f.root.path().join("workspace/a.toml")).unwrap();
+    let held =
+        tasty_utils::file_replace::lock(&f.root.path().join_local("workspace/a.toml")).unwrap();
     // intent-exempt: exercise committed rename with a missing cache source and inspect saved failure.
     let ticket = f
         .commands
@@ -295,16 +300,16 @@ fn committed_rename_with_missing_cache_source_reports_saved_cache_failure() {
             ..
         })
     ));
-    assert!(f.root.path().join("workspace/b.toml").is_file());
-    assert!(!f.root.path().join("workspace/a.toml").exists());
+    assert!(f.root.path().join_local("workspace/b.toml").is_file());
+    assert!(!f.root.path().join_local("workspace/a.toml").exists());
     assert!(f.cache.lock().unwrap().get_workspace("b").is_none());
     f.drain();
 }
 #[test]
 fn actual_success_then_failed_cleanup_is_partial_not_a_single_failed_replace() {
     let mut f = Fixture::new(Limits::default());
-    let destination = f.root.path().join("destination");
-    let blocked = f.root.path().join("cannot-unlink-directory");
+    let destination = f.root.path().join_local("destination");
+    let blocked = f.root.path().join_local("cannot-unlink-directory");
     std::fs::create_dir(&blocked).unwrap();
     let output = destination.clone();
     let ticket = f.commands.submit::<()>(128, move |_| {
@@ -344,7 +349,7 @@ fn actual_success_then_failed_cleanup_is_partial_not_a_single_failed_replace() {
 #[test]
 fn opaque_successful_output_is_unclassified_until_backend_supplies_a_classifier() {
     let mut f = Fixture::new(Limits::default());
-    let path = f.root.path().join("opaque");
+    let path = f.root.path().join_local("opaque");
     let queue = f.parts.writer.handle();
     let ticket = command::submit(
         Some(&queue),

@@ -2,6 +2,7 @@
 //! restore, the damaged slot is never written and the stored rows are kept.
 use super::stall_budget::StallBudget;
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const JOURNAL_ID: &str = "journal-fedcba9876543210fedcba9876543210";
 
@@ -15,7 +16,10 @@ impl TempHome {
         Self { dir }
     }
     fn database(&self) -> std::path::PathBuf {
-        self.dir.path().join("structure").join("journal.db")
+        self.dir
+            .path()
+            .join_local("structure")
+            .join_local("journal.db")
     }
 }
 impl Drop for TempHome {
@@ -40,10 +44,10 @@ fn damaged_home() -> TempHome {
 /// undecodable.
 fn damaged_home_with(damaged: &[u32]) -> TempHome {
     let home = TempHome::new();
-    let directory = home.dir.path().join("structure");
+    let directory = home.dir.path().join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":JOURNAL_ID,"phase":"Preparing"}),
         )

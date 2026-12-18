@@ -7,6 +7,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 use toml_edit::{Item, value};
 
 #[derive(Clone, Default, Debug)]
@@ -144,7 +145,7 @@ impl RemoteFileStore {
         command: ProfileCommand,
         linked: Option<PasskeyCommand>,
     ) -> std::result::Result<ProfileOutcome, MutationFailure> {
-        let mut profiles = Registry::open(self.root.join("remote-profiles.toml"))
+        let mut profiles = Registry::open(self.root.join_local("remote-profiles.toml"))
             .map_err(|e| MutationFailure::new(MutationStage::ProfileRead, e))?;
         let mut outcome = apply_profile(&mut profiles, command)
             .map_err(|e| MutationFailure::new(MutationStage::ProfileRead, e))?;
@@ -183,14 +184,14 @@ impl RemoteFileStore {
                 ));
             }
             profiles
-                .reject_alias(&self.root.join("passkeys.toml"))
+                .reject_alias(&self.root.join_local("passkeys.toml"))
                 .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
             if let PasskeyCommand::Inline { name, .. } = &command {
                 profiles
-                    .reject_alias(&self.root.join("passkeys").join(name))
+                    .reject_alias(&self.root.join_local("passkeys").join_local(name))
                     .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
             }
-            let keys = Registry::open(self.root.join("passkeys.toml"))
+            let keys = Registry::open(self.root.join_local("passkeys.toml"))
                 .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
             linked_registry = Some(keys);
             outcome.passkey = Some(self.apply_passkey(
@@ -213,7 +214,7 @@ impl RemoteFileStore {
         &self,
         command: PasskeyCommand,
     ) -> std::result::Result<PasskeyOutcome, MutationFailure> {
-        let mut keys = Registry::open(self.root.join("passkeys.toml"))
+        let mut keys = Registry::open(self.root.join_local("passkeys.toml"))
             .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
         self.apply_passkey(&mut keys, command)
     }
@@ -237,7 +238,7 @@ impl RemoteFileStore {
                 anyhow::anyhow!("invalid passkey name"),
             ));
         }
-        let mut keys = Registry::open(self.root.join("passkeys.toml"))
+        let mut keys = Registry::open(self.root.join_local("passkeys.toml"))
             .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
         if keys
             .find("passkey", name)
@@ -258,7 +259,7 @@ impl RemoteFileStore {
         original: String,
         replacement: PasskeyCommand,
     ) -> std::result::Result<PasskeyOutcome, MutationFailure> {
-        let mut keys = Registry::open(self.root.join("passkeys.toml"))
+        let mut keys = Registry::open(self.root.join_local("passkeys.toml"))
             .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
         let result = prepare_key_rename(&mut keys, &original, &replacement)
             .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
@@ -285,7 +286,7 @@ impl RemoteFileStore {
             ));
         }
         if matches!(&command, PasskeyCommand::Inline { .. }) {
-            keys.reject_alias(&self.root.join("passkeys").join(&name))
+            keys.reject_alias(&self.root.join_local("passkeys").join_local(&name))
                 .map_err(|e| MutationFailure::new(MutationStage::PasskeyRead, e))?;
         }
         let idx = keys
@@ -315,7 +316,7 @@ impl RemoteFileStore {
                 }),
                 PasskeyCommand::Inline { name, secret } => {
                     let path = crate::passkey::materialize_inline_in(
-                        &self.root.join("passkeys"),
+                        &self.root.join_local("passkeys"),
                         &name,
                         &secret,
                     )?;
@@ -380,7 +381,7 @@ impl RemoteFileStore {
             Err(e) => return ManagedCleanup::Failed(e.to_string()),
             Ok(_) => {}
         }
-        if !managed_path(&self.root.join("passkeys"), &old.name, path) {
+        if !managed_path(&self.root.join_local("passkeys"), &old.name, path) {
             return ManagedCleanup::Failed(
                 "managed path ownership check failed; file preserved".into(),
             );
@@ -389,7 +390,7 @@ impl RemoteFileStore {
             Ok(guard) => guard,
             Err(e) => return ManagedCleanup::Failed(e.to_string()),
         };
-        if !managed_path(&self.root.join("passkeys"), &old.name, path) {
+        if !managed_path(&self.root.join_local("passkeys"), &old.name, path) {
             return ManagedCleanup::Failed(
                 "managed path changed during cleanup; file preserved".into(),
             );

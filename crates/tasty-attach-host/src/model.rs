@@ -65,7 +65,7 @@ impl InboundOp {
 }
 
 pub fn reply(hub: &StreamHub, client: u32, op_id: u64, ok: bool, reason: Option<String>) -> bool {
-    reply_with_created(hub, client, op_id, ok, reason, None, None, None, None)
+    reply_with_created(hub, client, op_id, ok, reason, None, None, None, None, None)
 }
 
 #[allow(clippy::too_many_arguments)] // reason: 프레임의 선택 필드를 그대로 받는다
@@ -76,6 +76,7 @@ pub fn reply_with_created(
     ok: bool,
     reason: Option<String>,
     created_surface_id: Option<u32>,
+    created_workspace_id: Option<u32>,
     history_omitted: Option<u32>,
     undo_save_failed: Option<bool>,
     workspace_closed: Option<bool>,
@@ -85,6 +86,7 @@ pub fn reply_with_created(
         ok,
         reason,
         created_surface_id,
+        created_workspace_id,
         history_omitted,
         undo_save_failed,
         workspace_closed,

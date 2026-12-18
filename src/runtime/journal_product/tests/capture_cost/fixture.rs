@@ -1,6 +1,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
+use tasty_utils::local_path::LocalPathExt as _;
 
 struct NoHistory;
 impl crate::core::layout_persistence::import::ScrollbackSource for NoHistory {
@@ -19,15 +20,15 @@ pub(super) fn fixture(
     u32,
 ) {
     let home = tempfile::tempdir().unwrap();
-    let dir = home.path().join("structure");
+    let dir = home.path().join_local("structure");
     std::fs::create_dir(&dir).unwrap();
     let id = "journal-00112233445566778899aabbccddeeff";
     std::fs::write(
-        dir.join("journal.json"),
+        dir.join_local("journal.json"),
         serde_json::to_vec(&json!({"version":1,"journal_id":id,"phase":"Preparing"})).unwrap(),
     )
     .unwrap();
-    let mut store = tasty_event_store::EventStore::open(&dir.join("journal.db"), id).unwrap();
+    let mut store = tasty_event_store::EventStore::open(&dir.join_local("journal.db"), id).unwrap();
     let epoch = store.acquire_writer().unwrap();
     let layout = json!({"version":2,"active_workspace":0,"workspaces":[{"name":"fixture","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"fixture","explicit_name":null,"surface":{"Leaf":{"Terminal":{"cwd":"/synthetic-capture-cost","restore_command":null,"scrollback_ref":null}}}}],"active_tab":0}}}]});
     for slot in [1, 2] {
@@ -202,7 +203,7 @@ pub(super) fn lazy_control(
 }
 pub(super) fn sql(home: &Path) -> rusqlite::Connection {
     rusqlite::Connection::open_with_flags(
-        home.join("structure/journal.db"),
+        home.join_local("structure/journal.db"),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )
     .unwrap()
@@ -267,7 +268,7 @@ pub(super) fn journal_tid() -> u32 {
         .unwrap()
         .filter_map(Result::ok)
         .filter(|e| {
-            std::fs::read_to_string(e.path().join("comm"))
+            std::fs::read_to_string(e.path().join_local("comm"))
                 .is_ok_and(|s| s.trim() == "structure-journ")
         })
         .map(|e| e.file_name().to_str().unwrap().parse().unwrap())

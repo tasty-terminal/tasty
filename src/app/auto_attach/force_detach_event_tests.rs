@@ -310,7 +310,7 @@ fn an_explicit_reconnect_after_a_stopped_loss_fails_as_an_ordinary_reconnect() {
     let mut consumed_after = Instant::now();
     while !app.state.mirror_attempts.endpoint_snapshot().is_empty() {
         assert!(Instant::now() < until, "the endpoint attempt never ended");
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
         consumed_after = Instant::now();
         app.drain_auto_attach_results();
     }

@@ -462,3 +462,9 @@ xdotool keydown 37 keydown 50 key 72 keyup 50 keyup 37
 ```
 
 같은 디스플레이에서 격리한 앱 창에 포커스를 돌리고 위 입력을 반복한다. 예를 들어 `[keybindings]`에 `toggle_left_sidebar = ["f6"]`를 지정한 경우 `debug surface-rect --surface <ID>`의 x가 바뀐다. 터미널의 `cat -v` 출력에는 키 인코딩 단계도 관여하므로 X11 수식키 판정에는 xev를 쓴다.
+
+### 전체 트리
+
+두 창을 연 뒤 `tasty list tree --all`에서 서로 다른 창 ID를 확인한다. 하나를 닫은 뒤 저장한 슬롯이 있으면 해당 행이 `saved`로 바뀐다.
+IPC `tree`의 `all: true`는 `state`, `window_id`, `window_kind`, `layout_slot`, `display_id`를 추가한다. 할당되지 않은 값은 null이다.
+`all`을 생략하거나 false로 보내면 기존 응답이며 다른 타입은 거부한다. 조회 전후 `window.list` 결과로 창과 포커스가 유지되는지도 검사한다.

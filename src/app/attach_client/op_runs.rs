@@ -43,6 +43,13 @@ pub(crate) fn watch(epoch: ConnectionEpoch, op: u64, run: RunGuard) {
     });
 }
 
+pub(crate) fn take_for_install(epoch: &ConnectionEpoch, op: u64) -> Option<RunGuard> {
+    let mut watches = watches();
+    let i = watches
+        .iter()
+        .position(|w| w.epoch.same(epoch) && w.op == op)?;
+    Some(watches.remove(i).run)
+}
 fn succeed(run: &RunGuard, local: Option<u32>, remote: Option<u32>) {
     let result = match local {
         Some(surface) => format!("surface {surface} is ready"),

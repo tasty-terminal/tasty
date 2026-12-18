@@ -59,6 +59,33 @@ fn keys_move_the_current_item_off_screen_and_scroll_to_it() {
 
         // Detail·List 의 왼쪽·오른쪽은 움직이지 않고, Grid 에서는 한 칸 간다.
         h.view.move_cursor(Step::Home, false);
+        assert!(h.view.selected.parent);
+        assert!(h.view.selected.is_empty());
+        assert!(
+            matches!(h.view.open_selected_actions().as_slice(), [super::super::ExplorerAction::Navigate(p)] if p==std::path::Path::new(super::DIR).parent().unwrap())
+        );
+        h.view.move_cursor(
+            if mode == ExplorerViewMode::Grid {
+                Step::Right
+            } else {
+                Step::Down
+            },
+            false,
+        );
+        assert_eq!(selected(&h), vec![0]);
+        h.view.move_cursor(
+            if mode == ExplorerViewMode::Grid {
+                Step::Left
+            } else {
+                Step::Up
+            },
+            false,
+        );
+        assert!(h.view.selected.parent);
+        h.view.clear_selection();
+        assert!(h.view.open_selected_actions().is_empty());
+        h.view.select_only(&path(0));
+        h.view.cursor.hide();
         h.view.move_cursor(Step::Right, false);
         let expect = if mode == ExplorerViewMode::Grid { 1 } else { 0 };
         assert_eq!(selected(&h), vec![expect], "{mode:?}: right");
@@ -139,4 +166,35 @@ fn holding_the_drag_in_the_bottom_band_scrolls_and_keeps_selecting() {
     // 처음 누른 줄(항목 0 이 있는 줄)은 화면 밖으로 나가도 선택에 남는다.
     assert_eq!(after.first(), Some(&0));
     assert!(CELL.contains(band));
+}
+
+#[test]
+fn parent_is_navigation_only_in_every_mode() {
+    for mode in MODES {
+        let mut h = Harness::new(mode);
+        h.focused = true;
+        h.frame(Vec::new());
+        h.view.select_only(&path(0));
+        h.frame(Vec::new());
+        let at = h
+            .parent_rect
+            .unwrap_or_else(|| panic!("{mode:?}: missing parent"))
+            .center();
+        h.frame(super::click(at));
+        assert!(h.action.is_none(), "{mode:?}");
+        assert!(h.view.selected.parent, "{mode:?}");
+        assert!(h.view.selected.iter().next().is_none());
+        assert!(h.view.anchor.is_none());
+        h.frame(super::click(at));
+        assert!(
+            matches!(h.action, Some(super::super::ExplorerAction::Navigate(_))),
+            "{mode:?}"
+        );
+        h.view.select_all();
+        assert!(!h.view.selected.parent);
+        assert_eq!(h.view.selected.len(), N);
+        h.view.select_parent();
+        h.view.entries = Default::default();
+        assert!(h.view.open_selected_actions().is_empty());
+    }
 }

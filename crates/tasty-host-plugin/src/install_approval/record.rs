@@ -9,10 +9,10 @@ use std::{
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
 };
 use tasty_plugin_manifest::Manifest;
 use tasty_utils::file_replace;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const FORMAT: u32 = 1;
 const TARGET: &str = env!("TASTY_ARTIFACT_TARGET");
@@ -37,7 +37,7 @@ struct Record {
 
 /// The file name is independent of the filesystem's case folding and path rules.
 fn location(home: &Path, id: &str) -> PathBuf {
-    home.join("plugin-approvals").join(format!(
+    home.join_local("plugin-approvals").join_local(format!(
         "{}.json",
         hex::encode(Sha256::digest(id.as_bytes()))
     ))
@@ -175,7 +175,8 @@ impl Review {
     /// Consume this review. A retry must start with a new capture and a new OS prompt.
     pub fn complete(self, reply: ApprovalReply) -> Result<Vec<Approved>> {
         self.request.require_approved(reply)?;
-        let approved_unix_seconds = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        let approved_unix_seconds =
+            tasty_utils::time::since_epoch(tasty_utils::time::now_system())?.as_secs();
         self.staged
             .into_iter()
             .map(|(id, item)| {
@@ -271,7 +272,7 @@ pub fn persist_bundle(home: &Path, mut items: Vec<Approved>) -> Result<()> {
                 Err(e) if e.kind() == io::ErrorKind::NotFound => None,
                 Err(e) => return Err(e.into()),
             };
-            item.write_locked(&path, &home.join("plugins").join(item.id()))?;
+            item.write_locked(&path, &home.join_local("plugins").join_local(item.id()))?;
             undo.push((path, old, guard));
         }
         Ok(())

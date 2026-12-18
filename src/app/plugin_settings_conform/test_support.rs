@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_settings::{Settings, SettingsStorage};
 
@@ -67,8 +69,8 @@ integer = true
 pub(crate) fn write_plugin(dir: &Path, max: i64) -> tasty_plugin_manifest::PluginPackage {
     std::fs::create_dir_all(dir).expect("plugin dir");
     let manifest = manifest(max);
-    std::fs::write(dir.join("tasty-plugin.toml"), &manifest).expect("manifest");
-    tasty_test_support::write_executable(&dir.join("fake.py"), FAKE).expect("entry");
+    std::fs::write(dir.join_local("tasty-plugin.toml"), &manifest).expect("manifest");
+    tasty_test_support::write_executable(&dir.join_local("fake.py"), FAKE).expect("entry");
     tasty_plugin_manifest::PluginPackage {
         dir: dir.to_path_buf(),
         manifest: toml::from_str(&manifest).expect("fixture manifest"),
@@ -80,12 +82,12 @@ pub(crate) fn write_plugin(dir: &Path, max: i64) -> tasty_plugin_manifest::Plugi
 pub(crate) fn install_in_home(home: &Path, max: i64, enabled: bool) -> PathBuf {
     if !enabled {
         std::fs::write(
-            home.join("plugins.toml"),
+            home.join_local("plugins.toml"),
             format!("[disabled]\nids = [\"{ID}\"]\n"),
         )
         .expect("plugins.toml");
     }
-    let dir = home.join("plugins").join(ID);
+    let dir = home.join_local("plugins").join_local(ID);
     write_plugin(&dir, max);
     dir
 }
@@ -99,7 +101,7 @@ pub(crate) fn current_home() -> PathBuf {
 #[cfg(unix)]
 /// 플러그인 폴더 `dir` 에서 지금까지 뜬 시험 플러그인 프로세스의 PID.
 pub(crate) fn started_pids(dir: &Path) -> Vec<u32> {
-    std::fs::read_to_string(dir.join("start-conform-pids"))
+    std::fs::read_to_string(dir.join_local("start-conform-pids"))
         .unwrap_or_default()
         .lines()
         .map(|line| line.parse().expect("pid"))
@@ -123,7 +125,7 @@ pub(crate) fn wait_started_pids(dir: &Path, count: usize) -> Vec<u32> {
 #[cfg(unix)]
 /// 홈의 플러그인 로그(`plugins-logs`) 내용. 시험 플러그인이 뜨지 않은 까닭을 실패 문구에 싣는다.
 fn plugin_logs(home: &Path) -> String {
-    let Ok(entries) = std::fs::read_dir(home.join("plugins-logs")) else {
+    let Ok(entries) = std::fs::read_dir(home.join_local("plugins-logs")) else {
         return format!("({} 에 plugins-logs 없음)", home.display());
     };
     entries

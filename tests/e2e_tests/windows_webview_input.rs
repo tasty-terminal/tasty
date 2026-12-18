@@ -4,6 +4,7 @@ use super::windows_window::{activate, aim_at, foreground};
 use enigo::{Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use serde_json::json;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::Graphics::Gdi::{ClientToScreen, GetDC, GetPixel, ReleaseDC};
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetWindowThreadProcessId};
@@ -54,7 +55,7 @@ fn run_probe(probe: Probe) {
         }}),
     );
     assert_eq!(settings["applied"], true);
-    let page = app.tasty_home().join("paste-probe.html");
+    let page = app.tasty_home().join_local("paste-probe.html");
     // Consume the paste without reading or changing the desktop clipboard.
     std::fs::write(
         &page,
@@ -227,7 +228,7 @@ fn run_probe(probe: Probe) {
             ));
         };
         switch(other, hwnd, app.pid());
-        std::thread::sleep(Duration::from_millis(550));
+        tasty_utils::time::sleep(Duration::from_millis(550));
         aim_at(hwnd, point);
         keys.button(Button::Left, Direction::Click).unwrap();
         expect_focus(sid);
@@ -236,7 +237,7 @@ fn run_probe(probe: Probe) {
         switch(hwnd, other, second.pid());
         keys.raw(0x1e, Direction::Release).unwrap();
         switch(other, hwnd, app.pid());
-        std::thread::sleep(Duration::from_millis(550));
+        tasty_utils::time::sleep(Duration::from_millis(550));
         aim_at(hwnd, point);
         keys.button(Button::Left, Direction::Click).unwrap();
         expect_focus(sid);

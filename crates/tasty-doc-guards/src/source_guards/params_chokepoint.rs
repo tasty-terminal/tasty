@@ -6,6 +6,7 @@
 //! 통한 전달은 놓칠 수 있고 바인딩의 스코프·shadowing도 해석하지 않는다.
 //! params 구현 자체와 그 밖의 크레이트는 제외하며 공용 읽기 함수의 동작은 해당 단위 시험에서 검증한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::{Path, PathBuf};
 
 use super::{mask_non_code, repo_root};
@@ -224,10 +225,10 @@ fn scanned_files() -> Vec<PathBuf> {
     let root = repo_root();
     let mut out = Vec::new();
     for dir in SCAN_DIRS {
-        gather_rs(&root.join(dir), &mut out);
+        gather_rs(&root.join_local(dir), &mut out);
     }
-    out.push(root.join(HANDLER_ROOT));
-    let skip = root.join(CHOKEPOINT);
+    out.push(root.join_local(HANDLER_ROOT));
+    let skip = root.join_local(CHOKEPOINT);
     out.retain(|p| *p != skip);
     out.sort();
     out

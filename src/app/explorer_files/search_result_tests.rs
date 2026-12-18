@@ -89,12 +89,12 @@ fn shutdown(mut owner: LocalReads) {
 /// 시작 폴더 아래 docs 폴더의 alpha.txt·keep.md, 시작 폴더의 alpha-top.txt, 빈 out 폴더.
 fn tree() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let docs = dir.path().join("docs");
+    let docs = dir.path().join_local("docs");
     std::fs::create_dir(&docs).unwrap();
-    std::fs::create_dir(dir.path().join("out")).unwrap();
-    std::fs::write(docs.join("alpha.txt"), b"alpha").unwrap();
-    std::fs::write(docs.join("keep.md"), b"").unwrap();
-    std::fs::write(dir.path().join("alpha-top.txt"), b"").unwrap();
+    std::fs::create_dir(dir.path().join_local("out")).unwrap();
+    std::fs::write(docs.join_local("alpha.txt"), b"alpha").unwrap();
+    std::fs::write(docs.join_local("keep.md"), b"").unwrap();
+    std::fs::write(dir.path().join_local("alpha-top.txt"), b"").unwrap();
     dir
 }
 
@@ -104,7 +104,7 @@ fn work_on_a_subfolder_hit_uses_its_real_path_and_refreshes_the_results_and_its_
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tree();
     let root = dir.path();
-    let docs = root.join("docs");
+    let docs = root.join_local("docs");
     let searching = ExplorerPanel::new(sid, root.into());
     let parent = ExplorerPanel::new(sid + 100, docs.clone());
     let panels = [&searching, &parent];
@@ -116,10 +116,10 @@ fn work_on_a_subfolder_hit_uses_its_real_path_and_refreshes_the_results_and_its_
         .unwrap()
         .search_subfolders("alpha");
     settle(&mut state.explorer_views, &mut owner, &panels);
-    let hit = docs.join("alpha.txt");
+    let hit = docs.join_local("alpha.txt");
     assert_eq!(
         shown(&state.explorer_views, sid),
-        [root.join("alpha-top.txt"), hit.clone()]
+        [root.join_local("alpha-top.txt"), hit.clone()]
     );
 
     // 단축키·메뉴는 선택한 경로를 그대로 작업에 넘긴다.
@@ -138,13 +138,13 @@ fn work_on_a_subfolder_hit_uses_its_real_path_and_refreshes_the_results_and_its_
         },
     );
     assert!(reloaded, "the explorer on the hit's folder reads it again");
-    let renamed = docs.join("alpha-renamed.txt");
+    let renamed = docs.join_local("alpha-renamed.txt");
     assert_eq!(std::fs::read(&renamed).unwrap(), b"alpha");
-    assert!(!root.join("alpha-renamed.txt").exists());
+    assert!(!root.join_local("alpha-renamed.txt").exists());
     settle(&mut state.explorer_views, &mut owner, &panels);
     assert_eq!(
         shown(&state.explorer_views, sid),
-        [root.join("alpha-top.txt"), renamed.clone()]
+        [root.join_local("alpha-top.txt"), renamed.clone()]
     );
     assert_eq!(
         names(&state.explorer_views, parent.id),
@@ -156,14 +156,14 @@ fn work_on_a_subfolder_hit_uses_its_real_path_and_refreshes_the_results_and_its_
         .get_mut(sid)
         .unwrap()
         .select_only(&renamed);
-    let moved = root.join("out").join("alpha-renamed.txt");
+    let moved = root.join_local("out").join_local("alpha-renamed.txt");
     assert!(run(
         &mut state,
         &engine,
         sid,
         Operation::Paste {
             paths: vec![renamed.clone()],
-            destination: root.join("out"),
+            destination: root.join_local("out"),
             cut: true,
         },
     ));
@@ -171,7 +171,7 @@ fn work_on_a_subfolder_hit_uses_its_real_path_and_refreshes_the_results_and_its_
     settle(&mut state.explorer_views, &mut owner, &panels);
     assert_eq!(
         shown(&state.explorer_views, sid),
-        [root.join("alpha-top.txt"), moved]
+        [root.join_local("alpha-top.txt"), moved]
     );
     assert_eq!(names(&state.explorer_views, parent.id), ["keep.md"]);
     shutdown(owner);
@@ -183,7 +183,7 @@ fn another_explorer_showing_results_of_an_ancestor_folder_finds_again() {
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tree();
     let root = dir.path();
-    let docs = root.join("docs");
+    let docs = root.join_local("docs");
     let working = ExplorerPanel::new(sid, docs.clone());
     let searching = ExplorerPanel::new(sid + 100, root.into());
     let panels = [&working, &searching];
@@ -195,7 +195,7 @@ fn another_explorer_showing_results_of_an_ancestor_folder_finds_again() {
         .unwrap()
         .search_subfolders("alpha");
     settle(&mut state.explorer_views, &mut owner, &panels);
-    assert!(shown(&state.explorer_views, searching.id).contains(&docs.join("alpha.txt")));
+    assert!(shown(&state.explorer_views, searching.id).contains(&docs.join_local("alpha.txt")));
 
     // 다른 칸에서 그 결과 항목의 이름을 바꾼다. 검색 칸이 보는 시작 폴더 자체는 바뀌지 않는다.
     run(
@@ -203,14 +203,17 @@ fn another_explorer_showing_results_of_an_ancestor_folder_finds_again() {
         &engine,
         sid,
         Operation::Rename {
-            path: docs.join("alpha.txt"),
+            path: docs.join_local("alpha.txt"),
             name: "alpha-2.txt".into(),
         },
     );
     settle(&mut state.explorer_views, &mut owner, &panels);
     assert_eq!(
         shown(&state.explorer_views, searching.id),
-        [root.join("alpha-top.txt"), docs.join("alpha-2.txt")]
+        [
+            root.join_local("alpha-top.txt"),
+            docs.join_local("alpha-2.txt")
+        ]
     );
     shutdown(owner);
 }
@@ -235,7 +238,7 @@ fn creating_and_pasting_while_searching_use_the_start_folder_and_reappear() {
         .explorer_views
         .get_mut(sid)
         .unwrap()
-        .select_only(&root.join("docs/alpha.txt"));
+        .select_only(&root.join_local("docs/alpha.txt"));
     for (folder, name) in [(true, "alpha-new-folder"), (false, "alpha-new-file.rs")] {
         state.start_explorer_create(&engine.read(), sid, None, folder);
         let edit = state
@@ -261,13 +264,13 @@ fn creating_and_pasting_while_searching_use_the_start_folder_and_reappear() {
             },
         );
         settle(&mut state.explorer_views, &mut owner, &panels);
-        assert!(root.join(name).exists());
-        assert!(!root.join("docs").join(name).exists());
-        assert!(shown(&state.explorer_views, sid).contains(&root.join(name)));
+        assert!(root.join_local(name).exists());
+        assert!(!root.join_local("docs").join_local(name).exists());
+        assert!(shown(&state.explorer_views, sid).contains(&root.join_local(name)));
     }
 
     let source = tempfile::tempdir().unwrap();
-    let file = source.path().join("alpha-pasted.rs");
+    let file = source.path().join_local("alpha-pasted.rs");
     std::fs::write(&file, b"pasted bytes").unwrap();
     state
         .explorer_clipboard
@@ -290,11 +293,11 @@ fn creating_and_pasting_while_searching_use_the_start_folder_and_reappear() {
     finish_requested(&mut state);
     settle(&mut state.explorer_views, &mut owner, &panels);
     assert_eq!(
-        std::fs::read(root.join("alpha-pasted.rs")).unwrap(),
+        std::fs::read(root.join_local("alpha-pasted.rs")).unwrap(),
         b"pasted bytes"
     );
     assert!(file.exists(), "copy keeps the source");
-    assert!(!root.join("docs/alpha-pasted.rs").exists());
-    assert!(shown(&state.explorer_views, sid).contains(&root.join("alpha-pasted.rs")));
+    assert!(!root.join_local("docs/alpha-pasted.rs").exists());
+    assert!(shown(&state.explorer_views, sid).contains(&root.join_local("alpha-pasted.rs")));
     shutdown(owner);
 }

@@ -73,7 +73,7 @@ fn collect_tab_surface_info(
                 "workspace_id": workspace_id,
                 "tab_index": tab_idx,
                 "type": surface.type_name(),
-                "busy": false,
+                "busy": engine.read().is_surface_busy(id),
             });
             add_restore_fields(surface, &mut entry);
             out.push(entry);

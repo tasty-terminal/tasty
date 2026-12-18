@@ -169,6 +169,7 @@ mod cjk_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 공유 함수 전에 세 진입점이 손으로 만들던 구성. 이 함수와 같아야 C1이 동작을 바꾸지 않은 것이다.
     fn hand_built(language: &str, pack: Option<(&Path, u32)>) -> (egui::FontDefinitions, bool) {
@@ -380,9 +381,9 @@ mod tests {
     #[test]
     fn a_locale_pack_goes_last_and_a_broken_one_leaves_the_build_as_it_was() {
         let dir = tempfile::tempdir().unwrap();
-        let valid = dir.path().join("valid.ttf");
+        let valid = dir.path().join_local("valid.ttf");
         std::fs::write(&valid, tasty_font_assets::D2CODING_REGULAR_TTF).unwrap();
-        let broken = dir.path().join("broken.ttf");
+        let broken = dir.path().join_local("broken.ttf");
         std::fs::write(&broken, b"not a font").unwrap();
 
         let built = app_font_definitions(

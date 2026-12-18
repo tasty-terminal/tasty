@@ -188,7 +188,9 @@ mod tests {
         );
         view.writes_allowed = false;
         view.remote_host = Some(crate::remote::state::ExplorerRemoteHost {
+            favorites_allowed: false,
             label: "build-eu".into(),
+            syntax: tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
             needs_update: true,
         });
         assert_eq!(

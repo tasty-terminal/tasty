@@ -4,6 +4,7 @@
 //! 디렉터리를 공유하고 파일명으로 구분하는 경우도 있다.
 //! 파일·경로·구분 성분·사유의 수를 각각 확인해 수집·분류 실패를 찾는다.
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::repo_root;
 use tasty_doc_guards::source_text::mask_non_code;
 use tasty_doc_guards::temp_path::{Census, census, discriminator_chains};
@@ -141,7 +142,7 @@ fn every_temp_path_is_uniquified_or_reasoned() {
 fn census_counts_all_files_and_classifies_only_real_temp_calls() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("temp-census");
     let root = scratch.path();
-    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::create_dir(root.join_local("src")).unwrap();
     for (name, source) in [
         ("plain.rs", "pub fn plain() {}\n"),
         (
@@ -161,7 +162,7 @@ fn census_counts_all_files_and_classifies_only_real_temp_calls() {
             "fn path() {\n    let p = std::env::temp_dir();\n}\n",
         ),
     ] {
-        std::fs::write(root.join("src").join(name), source).unwrap();
+        std::fs::write(root.join_local("src").join_local(name), source).unwrap();
     }
     let c = census(root, &["src"]);
     assert_eq!(c.files_scanned, 5);
@@ -472,7 +473,7 @@ mod wording {
 fn the_handle_socket_key_still_carries_all_three_components() {
     // 검사할 코드 위치와 범위는 대상 구현의 상수에서 가져오지 않는다.
     const OWNER: &str = "crates/tasty-host-plugin/src/handle_channel.rs";
-    let path = repo_root().join(OWNER);
+    let path = repo_root().join_local(OWNER);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("읽을 수 없다: {} — {e}", path.display()));
     let masked = mask_non_code(&text);
@@ -499,7 +500,7 @@ fn the_handle_socket_key_still_carries_all_three_components() {
         "{OWNER}: socket 키에서 호출별 단조 카운터가 사라졌다. 시계만으로는 해상도 때문에 경로가 겹칠 수 있다."
     );
     assert!(
-        has("SystemTime"),
+        has("now_system()"),
         "{OWNER}: socket 키에서 시계 성분이 사라졌다. 재사용된 PID와 이전 프로세스의 잔여 경로를 구분하기 위한 값이다. sticky /tmp에서는 다른 사용자의 파일을 지우지 못할 수 있다. 실수라면 복원하고, 의도한 변경이면 이 역할이 불필요한 근거와 함께 검사를 갱신한다."
     );
 }

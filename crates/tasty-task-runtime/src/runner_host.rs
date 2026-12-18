@@ -578,10 +578,11 @@ mod scripted_ipc;
 mod tests {
     use super::*;
     use tasty_memory::MemoryStore;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     pub(super) fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
         let td = tempfile::tempdir().unwrap();
-        let mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+        let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
         let ctx = RunnerContext {
             scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
@@ -787,7 +788,7 @@ mod tests {
         let mut final_outcome: Option<PollOutcome> = None;
         for _ in 0..40 {
             match exec.poll(&handle) {
-                PollOutcome::Active => std::thread::sleep(Duration::from_millis(50)),
+                PollOutcome::Active => tasty_utils::time::sleep(Duration::from_millis(50)),
                 other => {
                     final_outcome = Some(other);
                     break;
@@ -909,7 +910,7 @@ mod tests {
     ) -> PollOutcome {
         for _ in 0..max_ticks {
             match exec.poll(handle) {
-                PollOutcome::Active => std::thread::sleep(Duration::from_millis(50)),
+                PollOutcome::Active => tasty_utils::time::sleep(Duration::from_millis(50)),
                 other => return other,
             }
         }
@@ -1866,9 +1867,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dir_path = dir.path().to_str().unwrap().to_string();
         // macOS 임시 경로는 symlink를 포함할 수 있어 pwd의 결과와 비교할 때 canonicalize한다.
-        let resolved_path = dir
-            .path()
-            .canonicalize()
+        let resolved_path = tasty_utils::path_resolve::canonical_native(dir.path())
             .unwrap()
             .to_str()
             .unwrap()
@@ -2132,9 +2131,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dir_path = dir.path().to_str().unwrap().to_string();
         // pwd는 symlink를 해석한 경로를 출력한다.
-        let resolved_path = dir
-            .path()
-            .canonicalize()
+        let resolved_path = tasty_utils::path_resolve::canonical_native(dir.path())
             .unwrap()
             .to_str()
             .unwrap()

@@ -4,6 +4,8 @@
 #[path = "count.rs"]
 mod count;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -568,7 +570,7 @@ pub(crate) fn run_transfer(
     let kind = if cut { OpKind::Move } else { OpKind::Copy };
     let mut report = Report::new(kind, Some(dest_dir.to_path_buf()), sources.len());
     shared.items_total.store(sources.len(), Ordering::Release);
-    let canonical_dest = match dest_dir.canonicalize() {
+    let canonical_dest = match tasty_utils::path_resolve::canonical_native(dest_dir) {
         Ok(dest) => dest,
         Err(e) => {
             report.failed = sources
@@ -695,13 +697,13 @@ fn conflicts(source: &Path, dest: &Path, cut: bool) -> bool {
     if cut && same_parent(source, dest) {
         return false;
     }
-    dest.join(name).symlink_metadata().is_ok()
+    dest.join_local(name).symlink_metadata().is_ok()
 }
 
 fn same_parent(source: &Path, dest: &Path) -> bool {
     source
         .parent()
-        .and_then(|p| p.canonicalize().ok())
+        .and_then(|p| tasty_utils::path_resolve::canonical_native(p).ok())
         .is_some_and(|p| p == dest)
 }
 
@@ -745,13 +747,17 @@ impl Item<'_> {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?
             .to_owned();
         let meta = source.symlink_metadata()?;
-        if meta.is_dir() && self.dest.starts_with(source.canonicalize()?) {
+        if meta.is_dir()
+            && self
+                .dest
+                .starts_with(tasty_utils::path_resolve::canonical_native(source)?)
+        {
             return Err(ItemError::Failed(Reason::IntoItself));
         }
         if self.cut && same_parent(source, self.dest) {
             return Ok(Outcome::Unchanged);
         }
-        let mut target = self.dest.join(&name);
+        let mut target = self.dest.join_local(&name);
         let mut publish = Publish::NoReplace;
         if let Some(existing) = EntryFacts::read(&target) {
             let folder_conflict = existing.is_dir || meta.is_dir();
@@ -873,7 +879,7 @@ impl Item<'_> {
         mut target: PathBuf,
         publish: Publish,
     ) -> Result<Outcome, ItemError> {
-        let staged = staging.join("entry");
+        let staged = staging.join_local("entry");
         let mut copied = 0u64;
         let mut modes = FolderModes::default();
         if let Err(e) = copy_tree(
@@ -985,7 +991,7 @@ fn copy_tree(
                 shared,
                 &path,
                 &meta,
-                &dst.join(entry.file_name()),
+                &dst.join_local(entry.file_name()),
                 (copied, base),
                 modes,
             )?;
@@ -1161,7 +1167,7 @@ fn move_back(
 }
 
 fn move_back_staged(staging: &Path, to: &Path, from: &Path) -> Result<(), Reason> {
-    let staged = staging.join("entry");
+    let staged = staging.join_local("entry");
     let meta = to
         .symlink_metadata()
         .map_err(|e| Reason::Os(e.to_string()))?;

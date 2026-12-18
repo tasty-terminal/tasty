@@ -167,6 +167,7 @@ pub(crate) fn dispatch(
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use super::*;
 
@@ -176,7 +177,7 @@ mod tests {
             .prefix(&format!("tasty-autofire-{tag}-"))
             .tempdir()
             .unwrap();
-        let path = dir.path().join("s.lua");
+        let path = dir.path().join_local("s.lua");
         std::fs::write(&path, content).unwrap();
         (path, tasty_settings::hash_bytes(content.as_bytes()), dir)
     }

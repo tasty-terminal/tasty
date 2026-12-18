@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::settings_files::{SettingsFileRequest, export::PendingExport};
 use std::sync::{Arc, mpsc};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn state(file_drain: crate::app::writer_drain::WriterDrain) -> ShutdownState {
     ShutdownState {
@@ -39,7 +40,7 @@ fn accepted_export_is_collected_at_final_zero_and_timeout_even_after_view_loss()
         module_path!().split_once("::").unwrap().1
     );
     let directory = tempfile::tempdir().unwrap();
-    let marker = directory.path().join("completed");
+    let marker = directory.path().join_local("completed");
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args([test.as_str(), "--exact", "--test-threads=1"])
         .env(CHILD_ENV, &marker)
@@ -67,7 +68,7 @@ fn run_case(proxy: winit::event_loop::EventLoopProxy<crate::AppEvent>, timeout: 
     let _home = crate::test_support::IsolatedHome::new();
     let home = tasty_utils::path::tasty_home().unwrap();
     let mut app = crate::app::preset_shutdown_tests::make_gui(proxy);
-    let path = home.join("export.toml");
+    let path = home.join_local("export.toml");
     let held = tasty_utils::file_replace::lock(&path).unwrap();
     let life = Arc::new(());
     let request = SettingsFileRequest::Export {

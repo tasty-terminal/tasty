@@ -9,6 +9,7 @@ use tasty_view::main_view::MainInput;
 use winit::event::{KeyEvent, WindowEvent};
 
 pub(super) struct MainInputHost<'a, 'e> {
+    paste_before: Option<u64>,
     view: &'a mut MainView,
     engine: &'a EngineRead<'e>,
     bindings: &'a mut WindowPluginBindings,
@@ -20,6 +21,7 @@ impl<'a, 'e> MainInputHost<'a, 'e> {
         bindings: &'a mut WindowPluginBindings,
     ) -> Self {
         Self {
+            paste_before: view.terminal_paste_id(),
             view,
             engine,
             bindings,
@@ -64,6 +66,9 @@ impl MainInputPort for MainInputHost<'_, '_> {
     fn dispatch_settled_bindings(&mut self, key: &KeyEvent, judged: bool) -> bool {
         self.view
             .dispatch_settled_bindings(self.engine, key, judged, self.bindings)
+    }
+    fn binding_taken(&mut self, event: &WindowEvent) {
+        self.view.hold_terminal_paste(self.paste_before, event);
     }
     fn pointer_ownership(&mut self, event: &WindowEvent) -> (bool, bool) {
         let dismiss = self.view.begin_menu_dismiss_swallow(event);

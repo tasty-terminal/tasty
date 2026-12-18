@@ -11,6 +11,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_plugin_protocol::{HandleChannelMessage, PixelRect, SharedBufferId};
 
@@ -114,6 +115,7 @@ pub(crate) fn try_send_request<T>(
 pub struct PluginProcess {
     /// Async replies must identify this owner rather than a later process with the same plugin ID.
     reply_binding: Arc<()>,
+    pub(crate) disconnect_reported: std::sync::atomic::AtomicBool,
     pub(crate) approval_revision: Option<[u8; 32]>,
     pub plugin_id: String,
     child: Option<Child>,
@@ -223,6 +225,7 @@ impl PluginProcess {
         );
         Self {
             reply_binding: Arc::new(()),
+            disconnect_reported: std::sync::atomic::AtomicBool::new(false),
             approval_revision: None,
             plugin_id: plugin_id.into(),
             child: None,
@@ -296,7 +299,7 @@ impl PluginProcess {
         };
         let token = generate_token();
         std::fs::create_dir_all(log_dir).ok();
-        let log_path = log_dir.join(format!("{}.log", sanitize_id(&package.manifest.id)));
+        let log_path = log_dir.join_local(format!("{}.log", sanitize_id(&package.manifest.id)));
         let log_file = std::fs::File::create(&log_path)?;
         let log_clone = log_file.try_clone()?;
         let entry_path = package.entry_command_path();
@@ -326,7 +329,7 @@ impl PluginProcess {
         })?;
         let spawned_at = Instant::now();
         #[cfg(test)]
-        std::thread::sleep(AFTER_CHILD_SPAWN_DELAY.with(std::cell::Cell::get));
+        tasty_utils::time::sleep(AFTER_CHILD_SPAWN_DELAY.with(std::cell::Cell::get));
 
         // Windows Job Object 등록 실패는 경고하고 실행을 계속한다.
         if let Err(e) = reaper.adopt(&child) {
@@ -372,6 +375,7 @@ impl PluginProcess {
         };
         Ok(Self {
             reply_binding: Arc::new(()),
+            disconnect_reported: std::sync::atomic::AtomicBool::new(false),
             approval_revision,
             plugin_id: package.manifest.id.clone(),
             child: Some(child),
@@ -722,7 +726,7 @@ impl PendingShutdown {
             if let Some(outcome) = self.poll() {
                 return outcome;
             }
-            std::thread::sleep(CHILD_EXIT_POLL_INTERVAL);
+            tasty_utils::time::sleep(CHILD_EXIT_POLL_INTERVAL);
         }
     }
 
@@ -816,7 +820,7 @@ impl ShutdownBatch {
             if self.is_done() {
                 return all;
             }
-            std::thread::sleep(CHILD_EXIT_POLL_INTERVAL);
+            tasty_utils::time::sleep(CHILD_EXIT_POLL_INTERVAL);
         }
     }
 }
@@ -961,10 +965,12 @@ fn inject_plugin_data_env(
     // Resolve in the host before the child changes CWD, as tasty-settings does
     // for shell integration. No canonicalization: the home need not exist yet.
     let home = tasty_utils::path_resolve::resolve_native_path(&home).map_err(io::Error::other)?;
-    let data_dir = home.join("plugin-data").join(&package.manifest.id);
+    let data_dir = home
+        .join_local("plugin-data")
+        .join_local(&package.manifest.id);
     let config_path = home
-        .join("plugin-config")
-        .join(format!("{}.toml", &package.manifest.id));
+        .join_local("plugin-config")
+        .join_local(format!("{}.toml", &package.manifest.id));
     if let Err(e) = std::fs::create_dir_all(&data_dir) {
         tracing::warn!("plugin data dir {} create failed: {e}", data_dir.display());
     }
@@ -1217,9 +1223,7 @@ fn sanitize_id(id: &str) -> String {
 }
 
 fn generate_token() -> String {
-    use std::time::SystemTime;
-    let nanos = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     // 시각에서 계산한 토큰이며 암호학적 난수는 아니다.

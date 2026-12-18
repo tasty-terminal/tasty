@@ -12,6 +12,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::SystemTime;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::super::ops::remove_path;
 use super::{COPY_CHUNK, Failure, OpKind, Reason, Report, Shared};
@@ -339,7 +340,7 @@ fn prune_dir(shared: &Shared, source: &Path, copy: &Path, pruned: &mut Pruned) {
             }
         };
         let path = entry.path();
-        let twin = copy.join(entry.file_name());
+        let twin = copy.join_local(entry.file_name());
         let before = match stamp_apart(&path, &twin) {
             Ok(Some(before)) => before,
             Ok(None) => {

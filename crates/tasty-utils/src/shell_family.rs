@@ -1,5 +1,6 @@
 //! 실행 파일의 basename으로 bash/zsh/기타를 구분한다. tasty-settings의 셸 통합 설정에 사용한다.
 //! Other는 bashrc/zshenv 자동 주입을 적용하지 않는 계열이다.
+use crate::local_path::LocalPathExt as _;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShellFamily {
     Bash,
@@ -39,8 +40,12 @@ pub fn is_git_for_windows_bash(path: &std::path::Path) -> bool {
             .is_some_and(|f| f.eq_ignore_ascii_case(name))
     }
     fn is_git_root(root: &std::path::Path) -> bool {
-        root.join("cmd").join("git.exe").is_file()
-            && root.join("usr").join("bin").join("msys-2.0.dll").is_file()
+        root.join_local("cmd").join_local("git.exe").is_file()
+            && root
+                .join_local("usr")
+                .join_local("bin")
+                .join_local("msys-2.0.dll")
+                .is_file()
     }
     if !path.is_absolute() || !named(path, "bash.exe") || !path.is_file() {
         return false;
@@ -93,7 +98,7 @@ mod tests {
     /// 빈 파일로 배치를 만든다. 배치 판별은 파일 내용을 읽지 않아 어느 OS에서나 같은 결론을 낸다.
     fn layout(root: &std::path::Path, files: &[&str]) {
         for file in files {
-            let path = root.join(file);
+            let path = root.join_local(file);
             std::fs::create_dir_all(path.parent().expect("parent")).expect("create fixture dir");
             std::fs::write(&path, "").expect("write fixture");
         }
@@ -111,11 +116,11 @@ mod tests {
     fn a_git_for_windows_layout_is_found_wherever_it_is_installed() {
         let dir = tempfile::tempdir().expect("tempdir");
         for root in ["Program Files/Git", "other place/Tools/PG", "usr"] {
-            let root = dir.path().join(root);
+            let root = dir.path().join_local(root);
             layout(&root, GIT_FOR_WINDOWS);
-            let bin_bash = root.join("bin/bash.exe");
+            let bin_bash = root.join_local("bin/bash.exe");
             assert!(is_git_for_windows_bash(&bin_bash), "{bin_bash:?}");
-            let usr_bash = root.join("usr/bin/bash.exe");
+            let usr_bash = root.join_local("usr/bin/bash.exe");
             assert!(is_git_for_windows_bash(&usr_bash), "{usr_bash:?}");
             assert_eq!(
                 ShellFamily::detect(&bin_bash.to_string_lossy()),
@@ -131,7 +136,9 @@ mod tests {
             dir.path(),
             &["BIN/BASH.EXE", "cmd/git.exe", "usr/bin/msys-2.0.dll"],
         );
-        assert!(is_git_for_windows_bash(&dir.path().join("BIN/BASH.EXE")));
+        assert!(is_git_for_windows_bash(
+            &dir.path().join_local("BIN/BASH.EXE")
+        ));
     }
 
     #[test]
@@ -149,7 +156,10 @@ mod tests {
             "bin/zsh.exe",
             "bash.exe",
         ] {
-            assert!(!is_git_for_windows_bash(&dir.path().join(file)), "{file}");
+            assert!(
+                !is_git_for_windows_bash(&dir.path().join_local(file)),
+                "{file}"
+            );
         }
     }
 
@@ -157,39 +167,45 @@ mod tests {
     fn layouts_without_the_git_markers_are_rejected() {
         let dir = tempfile::tempdir().expect("tempdir");
         // MSYS2: usr\bin\bash.exe와 런타임은 있지만 cmd\git.exe가 없다.
-        let msys2 = dir.path().join("msys64");
+        let msys2 = dir.path().join_local("msys64");
         layout(&msys2, &["usr/bin/bash.exe", "usr/bin/msys-2.0.dll"]);
-        assert!(!is_git_for_windows_bash(&msys2.join("usr/bin/bash.exe")));
+        assert!(!is_git_for_windows_bash(
+            &msys2.join_local("usr/bin/bash.exe")
+        ));
         // MSYS2에 git 패키지를 깔아도 cmd\git.exe는 생기지 않는다.
         layout(&msys2, &["usr/bin/git.exe", "ucrt64/bin/git.exe"]);
-        assert!(!is_git_for_windows_bash(&msys2.join("usr/bin/bash.exe")));
+        assert!(!is_git_for_windows_bash(
+            &msys2.join_local("usr/bin/bash.exe")
+        ));
         // 복사본: bin\bash.exe만 있다.
-        let copy = dir.path().join("fake");
+        let copy = dir.path().join_local("fake");
         layout(&copy, &["bin/bash.exe"]);
-        assert!(!is_git_for_windows_bash(&copy.join("bin/bash.exe")));
+        assert!(!is_git_for_windows_bash(&copy.join_local("bin/bash.exe")));
         // 표식이 하나만 있어도 거부한다.
-        let half = dir.path().join("half");
+        let half = dir.path().join_local("half");
         layout(&half, &["bin/bash.exe", "cmd/git.exe"]);
-        assert!(!is_git_for_windows_bash(&half.join("bin/bash.exe")));
+        assert!(!is_git_for_windows_bash(&half.join_local("bin/bash.exe")));
     }
 
     /// System32\bash.exe(WSL)는 부모 폴더 이름에서 걸러진다. 옆에 표식이 있어도 마찬가지다.
     #[test]
     fn a_bash_outside_a_bin_folder_is_rejected() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let windows = dir.path().join("Windows");
+        let windows = dir.path().join_local("Windows");
         layout(
             &windows,
             &["System32/bash.exe", "cmd/git.exe", "usr/bin/msys-2.0.dll"],
         );
-        assert!(!is_git_for_windows_bash(&windows.join("System32/bash.exe")));
+        assert!(!is_git_for_windows_bash(
+            &windows.join_local("System32/bash.exe")
+        ));
     }
 
     #[test]
     fn a_folder_or_a_relative_path_is_rejected() {
         let dir = tempfile::tempdir().expect("tempdir");
         layout(dir.path(), &["cmd/git.exe", "usr/bin/msys-2.0.dll"]);
-        let folder = dir.path().join("bin/bash.exe");
+        let folder = dir.path().join_local("bin/bash.exe");
         std::fs::create_dir_all(&folder).expect("create folder");
         assert!(!is_git_for_windows_bash(&folder));
         assert!(!is_git_for_windows_bash(std::path::Path::new(

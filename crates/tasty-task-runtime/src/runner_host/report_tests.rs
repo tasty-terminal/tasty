@@ -117,7 +117,7 @@ mod run {
             if get(ctx, id).state.is_terminal() {
                 return get(ctx, id);
             }
-            std::thread::sleep(Duration::from_millis(20));
+            tasty_utils::time::sleep(Duration::from_millis(20));
         }
         // 마지막 sleep 뒤 러너를 더 돌리지 않고 한 번 더 읽는다.
         let task = get(ctx, id);

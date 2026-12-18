@@ -2,6 +2,8 @@
 pub(crate) mod min_version;
 mod source;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::*;
 use crate::file_persistence::ConfigUpdate;
 use crate::install_approval::{
@@ -243,7 +245,7 @@ fn plan_entry(
     config: &PluginsConfig,
     force: bool,
 ) -> Entry {
-    let dest = root.join(spec.id);
+    let dest = root.join_local(spec.id);
     if config.is_builtin_removed(spec.id) {
         return Entry::Done(BuiltinUpgradeItem {
             id: spec.id.into(),
@@ -254,7 +256,7 @@ fn plan_entry(
             },
         });
     }
-    let Some(source) = bundle.map(|b| b.join(spec.id)).filter(|p| p.is_dir()) else {
+    let Some(source) = bundle.map(|b| b.join_local(spec.id)).filter(|p| p.is_dir()) else {
         return Entry::Done(not_in_bundle_item(spec));
     };
     // 이 Tasty가 받아들이지 못할 번들은 서명 파일 읽기·id 대조보다 먼저 버전 사유로 거절한다.
@@ -546,10 +548,10 @@ pub(super) fn persist_boot_config(
 mod tests {
     use super::*;
     fn fixture(root: &Path) {
-        let dir = root.join("com.tasty.html");
+        let dir = root.join_local("com.tasty.html");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
-            dir.join("tasty-plugin.toml"),
+            dir.join_local("tasty-plugin.toml"),
             r#"
 manifest_version=1
 id="com.tasty.html"
@@ -562,16 +564,16 @@ command="unused"
 "#,
         )
         .unwrap();
-        std::fs::write(dir.join("unused"), "owned fixture").unwrap();
+        std::fs::write(dir.join_local("unused"), "owned fixture").unwrap();
     }
     fn retirement_gap_plan(home: &Path) -> (Write, PluginsConfig) {
-        let bundle = home.join("bundle");
+        let bundle = home.join_local("bundle");
         fixture(&bundle);
         let plan = prepare(
-            home.join("installed"),
+            home.join_local("installed"),
             Some(bundle),
-            home.join("known.toml"),
-            PluginsConfig::load_from(home.join("plugins.toml")),
+            home.join_local("known.toml"),
+            PluginsConfig::load_from(home.join_local("plugins.toml")),
             false,
             &[],
             false,
@@ -614,7 +616,7 @@ command="unused"
         let [Entry::Write(write)] = entries else {
             panic!("expected a write")
         };
-        std::fs::write(write.source.join("unused"), "changed").unwrap();
+        std::fs::write(write.source.join_local("unused"), "changed").unwrap();
         let result = execute(write, config);
         assert!(matches!(
             result.item.action,
@@ -627,7 +629,9 @@ command="unused"
     fn retirement_gap_source_manifest_change_cannot_publish_package() {
         let home = tempfile::tempdir().unwrap();
         let (write, config) = retirement_gap_plan(home.path());
-        let path = home.path().join("bundle/com.tasty.html/tasty-plugin.toml");
+        let path = home
+            .path()
+            .join_local("bundle/com.tasty.html/tasty-plugin.toml");
         let text = std::fs::read_to_string(&path)
             .unwrap()
             .replace(r#"name="test""#, r#"name="changed""#);
@@ -640,13 +644,13 @@ command="unused"
         assert!(written.package.is_none());
         assert!(!written.changed);
         assert!(!written.uncertain);
-        assert!(!home.path().join("installed/com.tasty.html").exists());
+        assert!(!home.path().join_local("installed/com.tasty.html").exists());
     }
     #[test]
     fn retirement_gap_same_plugin_trust_change_cannot_publish_package() {
         let home = tempfile::tempdir().unwrap();
         let (write, config) = retirement_gap_plan(home.path());
-        crate::file_persistence::update_known(&home.path().join("known.toml"), |known| {
+        crate::file_persistence::update_known(&home.path().join_local("known.toml"), |known| {
             known.add(
                 "com.tasty.html".into(),
                 crate::known_plugins::KnownPluginEntry {
@@ -666,7 +670,7 @@ command="unused"
         assert!(written.package.is_none());
         assert!(!written.changed);
         assert!(!written.uncertain);
-        assert!(!home.path().join("installed/com.tasty.html").exists());
+        assert!(!home.path().join_local("installed/com.tasty.html").exists());
     }
     #[test]
     fn retirement_gap_signature_change_cannot_publish_package() {
@@ -674,7 +678,7 @@ command="unused"
         let (write, config) = retirement_gap_plan(home.path());
         std::fs::write(
             home.path()
-                .join("bundle/com.tasty.html/tasty-plugin.toml.sig"),
+                .join_local("bundle/com.tasty.html/tasty-plugin.toml.sig"),
             [0; 64],
         )
         .unwrap();
@@ -690,9 +694,13 @@ command="unused"
     fn retirement_gap_unrelated_trust_and_unsigned_binary_changes_keep_existing_policy() {
         let home = tempfile::tempdir().unwrap();
         let (write, config) = retirement_gap_plan(home.path());
-        std::fs::write(home.path().join("known.toml"), "[foreign]\nrevision=2\n").unwrap();
         std::fs::write(
-            home.path().join("bundle/com.tasty.html/unused"),
+            home.path().join_local("known.toml"),
+            "[foreign]\nrevision=2\n",
+        )
+        .unwrap();
+        std::fs::write(
+            home.path().join_local("bundle/com.tasty.html/unused"),
             "binary outside manifest signature scope",
         )
         .unwrap();
@@ -706,7 +714,7 @@ command="unused"
         let (write, config) = retirement_gap_plan(home.path());
         let path = home
             .path()
-            .join("installed/com.tasty.html/tasty-plugin.toml");
+            .join_local("installed/com.tasty.html/tasty-plugin.toml");
         let written = execute_inner(write, config, move || {
             let text = std::fs::read_to_string(&path)
                 .unwrap()
@@ -725,7 +733,7 @@ command="unused"
     fn a_flag_saved_during_the_copy_reaches_the_returned_config() {
         let home = tempfile::tempdir().unwrap();
         let (write, config) = retirement_gap_plan(home.path());
-        let path = home.path().join("plugins.toml");
+        let path = home.path().join_local("plugins.toml");
         let written = execute_inner(write, config, move || {
             std::fs::write(path, "[disabled]\nids = [\"com.example.other\"]\n").unwrap();
         });
@@ -735,16 +743,16 @@ command="unused"
     #[test]
     fn stale_asset_unlink_is_observed_but_recursive_directory_cleanup_is_not() {
         let home = tempfile::tempdir().unwrap();
-        let source = home.path().join("source");
-        let destination = home.path().join("destination");
+        let source = home.path().join_local("source");
+        let destination = home.path().join_local("destination");
         std::fs::create_dir(&source).unwrap();
         std::fs::create_dir(&destination).unwrap();
-        std::fs::write(destination.join("stale"), "owned fixture").unwrap();
+        std::fs::write(destination.join_local("stale"), "owned fixture").unwrap();
         let metrics =
             std::sync::Arc::new(tasty_utils::file_replace::FileOperationMetrics::default());
         let _scope = tasty_utils::file_replace::observe_operations(metrics.clone());
         prune_dest_not_in_src(&source, &destination).unwrap();
-        assert!(!destination.join("stale").exists());
+        assert!(!destination.join_local("stale").exists());
         std::fs::remove_dir_all(&destination).unwrap();
         let counts = metrics.snapshot();
         assert_eq!(counts.delete.attempts, 1);
@@ -754,15 +762,15 @@ command="unused"
     #[test]
     fn protected_trust_failure_precedes_restore_and_latest_restore_is_observed() {
         let home = tempfile::tempdir().unwrap();
-        let path = home.path().join("plugins.toml");
-        let known = home.path().join("known.toml");
+        let path = home.path().join_local("plugins.toml");
+        let known = home.path().join_local("known.toml");
         let config = PluginsConfig::load_from(path.clone());
         let external = "# external\n[removed_builtins]\nids=['com.tasty.html']\n";
         std::fs::write(&path, external).unwrap();
         std::fs::write(&known, "PRIVATE = [[[\n").unwrap();
         let request = || {
             prepare(
-                home.path().join("plugins"),
+                home.path().join_local("plugins"),
                 None,
                 known.clone(),
                 config.clone(),
@@ -783,14 +791,14 @@ command="unused"
     #[test]
     fn directory_helper_failure_is_unknown_without_inventing_known_mutations() {
         let home = tempfile::tempdir().unwrap();
-        let destination = home.path().join("installed");
+        let destination = home.path().join_local("installed");
         std::fs::create_dir(&destination).unwrap();
-        let bundle = home.path().join("bundle");
+        let bundle = home.path().join_local("bundle");
         fixture(&bundle);
-        std::fs::create_dir(destination.join("unused")).unwrap();
-        let known_path = home.path().join("known.toml");
+        std::fs::create_dir(destination.join_local("unused")).unwrap();
+        let known_path = home.path().join_local("known.toml");
         let prepared = source::PreparedSource::capture(
-            &bundle.join("com.tasty.html"),
+            &bundle.join_local("com.tasty.html"),
             &known_path,
             &crate::known_plugins::KnownPlugins::default(),
             "com.tasty.html",
@@ -798,7 +806,7 @@ command="unused"
         .unwrap();
         let write = Write {
             id: "com.tasty.html".into(),
-            source: bundle.join("com.tasty.html"),
+            source: bundle.join_local("com.tasty.html"),
             destination,
             kind: Kind::Content,
             action: BuiltinUpgradeAction::Reinstalled {
@@ -811,7 +819,7 @@ command="unused"
         };
         let written = execute(
             write,
-            PluginsConfig::load_from(home.path().join("plugins.toml")),
+            PluginsConfig::load_from(home.path().join_local("plugins.toml")),
         );
         assert!(matches!(
             written.item.action,
@@ -824,11 +832,11 @@ command="unused"
     #[test]
     fn runtime_file_upgrade_has_no_live_manager_and_noop_plan_has_no_write() {
         let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("installed");
-        let bundle = home.path().join("bundle");
+        let root = home.path().join_local("installed");
+        let bundle = home.path().join_local("bundle");
         fixture(&bundle);
-        let path = home.path().join("plugins.toml");
-        let known = home.path().join("known-plugins.toml");
+        let path = home.path().join_local("plugins.toml");
+        let known = home.path().join_local("known-plugins.toml");
         let before = PluginsConfig::load_from(path.clone());
         let plan = prepare(
             root.clone(),
@@ -875,11 +883,11 @@ command="unused"
         ));
         let before = mgr.config.clone();
         mgr.config.mark_builtin_removed("p");
-        std::fs::write(home.path().join("plugins.toml"), "PRIVATE = [[[\n").unwrap();
+        std::fs::write(home.path().join_local("plugins.toml"), "PRIVATE = [[[\n").unwrap();
         assert!(persist_boot_config(&mut mgr, before).is_err());
         assert!(!mgr.config.is_builtin_removed("p"));
         std::fs::write(
-            home.path().join("plugins.toml"),
+            home.path().join_local("plugins.toml"),
             "[disabled]\nids=['external']\n",
         )
         .unwrap();
@@ -894,14 +902,14 @@ command="unused"
     #[test]
     fn runtime_file_upgrade_refuses_a_changed_destination_link() {
         let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("installed");
-        let bundle = home.path().join("bundle");
+        let root = home.path().join_local("installed");
+        let bundle = home.path().join_local("bundle");
         fixture(&bundle);
         let plan = prepare(
             root.clone(),
             Some(bundle),
-            home.path().join("known.toml"),
-            PluginsConfig::load_from(home.path().join("plugins.toml")),
+            home.path().join_local("known.toml"),
+            PluginsConfig::load_from(home.path().join_local("plugins.toml")),
             false,
             &[],
             false,
@@ -915,11 +923,11 @@ command="unused"
                 _ => None,
             })
             .unwrap();
-        let foreign = home.path().join("foreign");
+        let foreign = home.path().join_local("foreign");
         std::fs::create_dir_all(&foreign).unwrap();
-        std::fs::write(foreign.join("keep"), "private").unwrap();
+        std::fs::write(foreign.join_local("keep"), "private").unwrap();
         std::fs::create_dir_all(&root).unwrap();
-        std::os::unix::fs::symlink(&foreign, root.join("com.tasty.html")).unwrap();
+        std::os::unix::fs::symlink(&foreign, root.join_local("com.tasty.html")).unwrap();
         let written = execute(write, plan.config);
         assert!(matches!(
             written.item.action,
@@ -927,7 +935,7 @@ command="unused"
         ));
         assert!(!written.changed);
         assert_eq!(
-            std::fs::read_to_string(foreign.join("keep")).unwrap(),
+            std::fs::read_to_string(foreign.join_local("keep")).unwrap(),
             "private"
         );
     }

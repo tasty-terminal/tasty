@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::{ListeningPort, PortState, SystemListeningPort};
 
@@ -103,7 +104,7 @@ pub fn scan_all() -> io::Result<Vec<SystemListeningPort>> {
             Ok(p) => p,
             Err(_) => continue,
         };
-        let fd_dir = entry.path().join("fd");
+        let fd_dir = entry.path().join_local("fd");
         let fd_entries = match std::fs::read_dir(&fd_dir) {
             Ok(e) => e,
             Err(_) => continue, // permission denied for other users' processes

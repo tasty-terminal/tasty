@@ -10,6 +10,8 @@ mod executable;
 mod process_state;
 mod rerun_alone;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::sync::{Mutex, MutexGuard};
 
 #[cfg(unix)]
@@ -117,14 +119,14 @@ impl Default for IsolatedHome {
 /// 잠금 파일(`official-plugins.lock.toml`)이 가리키는 공식 플러그인 릴리스 산출물의 매니페스트·번역 원문 폴더.
 /// 호스트 계약 시험이 공식 매니페스트를 읽을 때 입력으로 쓴다. 갱신은 `scripts/sync-official-plugin-fixtures.sh`가 한다.
 pub fn official_plugin_dir(id: &str) -> std::path::PathBuf {
-    official_plugin_fixtures_root().join(id)
+    official_plugin_fixtures_root().join_local(id)
 }
 
 /// 공식 플러그인 픽스처 폴더들이 있는 루트(`fixtures/official-plugins`).
 pub fn official_plugin_fixtures_root() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("fixtures")
-        .join("official-plugins")
+        .join_local("fixtures")
+        .join_local("official-plugins")
 }
 
 /// 호스트 시험이 보는 번들 플러그인 매니페스트 폴더. workspace 크레이트 바로 아래의
@@ -144,7 +146,7 @@ pub fn bundled_plugin_manifest_dirs() -> Vec<std::path::PathBuf> {
                 e.unwrap_or_else(|e| panic!("{} 항목을 읽지 못했다: {e}", root.display()))
                     .path()
             })
-            .filter(|dir| dir.join("tasty-plugin.toml").is_file())
+            .filter(|dir| dir.join_local("tasty-plugin.toml").is_file())
             .collect();
         dirs.sort();
         dirs
@@ -172,7 +174,7 @@ pub fn bundled_plugin_manifest_dirs() -> Vec<std::path::PathBuf> {
         by_id
     }
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut merged = by_id(manifest_dirs_under(&here.join("..")));
+    let mut merged = by_id(manifest_dirs_under(&here.join_local("..")));
     merged.extend(by_id(manifest_dirs_under(&official_plugin_fixtures_root())));
     merged.into_values().collect()
 }

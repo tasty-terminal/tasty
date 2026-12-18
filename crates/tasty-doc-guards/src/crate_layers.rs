@@ -1,18 +1,19 @@
 //! 아키텍처 문서의 계층 목록과 매니페스트의 내부 의존성을 읽는다.
 //! 크레이트 목록은 공통 함수로 수집하며, 문서에 빠진 크레이트는 소비자 검사가 거부한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::Path;
 
 /// crates/ 바로 아래에서 Cargo.toml이 있는 디렉터리를 정렬해 반환한다.
 /// workspace exclude는 포함하고 저장소 루트 패키지는 제외한다. 문서의 크레이트 수 기준이다.
 /// 결과가 비면 panic한다. 개수 자체를 수집하는 함수라 고정된 측정값을 다시 선언하지 않는다.
 pub fn crate_dir_names(repo_root: &Path) -> Vec<String> {
-    let dir = repo_root.join("crates");
+    let dir = repo_root.join_local("crates");
     let entries =
         std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("read_dir {}: {e}", dir.display()));
     let mut names: Vec<String> = entries
         .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.path().join("Cargo.toml").is_file())
+        .filter(|entry| entry.path().join_local("Cargo.toml").is_file())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert!(

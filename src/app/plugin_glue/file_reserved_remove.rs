@@ -143,15 +143,16 @@ impl App {
 mod tests {
     use super::*;
     use crate::i18n::TOAST_MAX_CHARS;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn an_unlisted_folder_is_never_deleted() {
         let root = tempfile::tempdir().expect("root");
-        let kept = root.path().join("kept");
+        let kept = root.path().join_local("kept");
         std::fs::create_dir(&kept).expect("dir");
         assert!(unlisted_outcome(&kept).is_err());
         assert!(kept.exists());
-        assert!(unlisted_outcome(&root.path().join("gone")).is_ok());
+        assert!(unlisted_outcome(&root.path().join_local("gone")).is_ok());
     }
 
     /// 깨진 매니페스트의 오류에는 전체 경로가 들어가 제한을 넘는다. 번역 문장과 끝의 원인이 남아야 한다.
@@ -159,9 +160,9 @@ mod tests {
     fn a_long_failure_reason_keeps_its_cause_inside_the_toast_limit() {
         crate::i18n::init("en");
         let root = tempfile::tempdir().expect("root");
-        let dir = root.path().join("a".repeat(180));
+        let dir = root.path().join_local("a".repeat(180));
         std::fs::create_dir(&dir).expect("dir");
-        std::fs::write(dir.join("tasty-plugin.toml"), "not toml [").expect("manifest");
+        std::fs::write(dir.join_local("tasty-plugin.toml"), "not toml [").expect("manifest");
         let error = remove_reserved_folder(root.path(), &dir).expect_err("refused");
         assert!(dir.exists());
         let reason = error.message.clone();

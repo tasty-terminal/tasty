@@ -1,5 +1,6 @@
 use super::stall_budget::StallBudget;
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn application_bootstrap_commits_default_structure_before_installing_its_real_pty() {
@@ -89,7 +90,7 @@ fn application_bootstrap_commits_default_structure_before_installing_its_real_pt
 #[test]
 fn failed_metadata_scope_read_rejects_bootstrap_instead_of_reserving_from_zero() {
     let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("memory.db");
+    let path = directory.path().join_local("memory.db");
     let memory = Arc::new(std::sync::Mutex::new(
         tasty_memory::MemoryStore::open(&path).unwrap(),
     ));
@@ -190,7 +191,7 @@ fn resumed_bootstrap_forgets_child_relations_of_slots_that_cannot_reopen() {
     session.persistence.slot = Some(1);
     let path = tasty_utils::path::tasty_home()
         .unwrap()
-        .join("child-terminals.json");
+        .join_local("child-terminals.json");
     std::fs::write(
         &path,
         r#"{"children":{"7":[{"child_surface_id":8,"index":0}],

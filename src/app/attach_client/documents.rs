@@ -102,7 +102,7 @@ impl DocumentMirror {
 }
 
 /// 미뤄 둔 문서를 이제 만들 수 있는지. 등록된 kind가 처음 받은 role의 능력을 선언해야 한다.
-pub(super) fn deferred_available(
+pub(in crate::app) fn deferred_available(
     registry: &SurfaceKindRegistry,
     deferred: &DeferredPlugin,
 ) -> bool {

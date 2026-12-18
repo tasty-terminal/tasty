@@ -194,6 +194,7 @@ pub fn hash_bytes(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn hash_bytes_matches_known_vector() {
@@ -210,7 +211,7 @@ mod tests {
             .prefix("tasty-script-hash-")
             .tempdir()
             .unwrap();
-        let path = dir.path().join("s.lua");
+        let path = dir.path().join_local("s.lua");
         std::fs::write(&path, b"abc").unwrap();
         assert_eq!(hash_file(&path).unwrap(), hash_bytes(b"abc"));
         use tasty_utils::path_resolve::{

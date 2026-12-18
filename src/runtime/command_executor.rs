@@ -11,7 +11,6 @@ pub(crate) use group::{GroupCommand, GroupExecution};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use tasty_core::{Decider, Decision, DecisionContext};
 use tasty_event_store::{
@@ -570,7 +569,6 @@ fn loses_writer(error: &StoreError) -> bool {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+    tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }

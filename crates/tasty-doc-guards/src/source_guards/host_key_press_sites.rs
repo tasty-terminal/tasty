@@ -9,9 +9,10 @@
 //! 키의 버림은 앱에서 세 백엔드를 거쳐 사본을 실제로 지우는 데까지 이어진다. 계약: `docs/design/systems/webview.md`.
 
 use super::{fn_bodies_of, fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn source(rel: &str) -> String {
-    std::fs::read_to_string(repo_root().join(rel))
+    std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n")
 }

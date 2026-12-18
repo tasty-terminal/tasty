@@ -11,7 +11,7 @@ fn leftovers(dir: &Path) -> Vec<String> {
 #[test]
 fn a_new_file_is_created_and_an_existing_one_is_replaced_without_leftovers() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("config.toml");
+    let path = dir.path().join_local("config.toml");
     replace(&path, b"a = 1\n").unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"a = 1\n");
     replace(&path, b"a = 2\n").unwrap();
@@ -22,12 +22,12 @@ fn a_new_file_is_created_and_an_existing_one_is_replaced_without_leftovers() {
 #[test]
 fn a_failed_replace_keeps_the_original_and_removes_its_temporary_file() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("config.toml");
+    let path = dir.path().join_local("config.toml");
     fs::write(&path, b"original").unwrap();
     // 대상 이름이 디렉터리라 이름 바꾸기가 실패한다.
-    let blocked = dir.path().join("blocked");
+    let blocked = dir.path().join_local("blocked");
     fs::create_dir(&blocked).unwrap();
-    fs::write(blocked.join("inside"), b"x").unwrap();
+    fs::write(blocked.join_local("inside"), b"x").unwrap();
     assert!(replace(&blocked, b"new").is_err());
     assert!(blocked.is_dir());
     assert_eq!(fs::read(&path).unwrap(), b"original");
@@ -37,7 +37,7 @@ fn a_failed_replace_keeps_the_original_and_removes_its_temporary_file() {
 #[test]
 fn a_missing_directory_is_an_error_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("absent").join("config.toml");
+    let path = dir.path().join_local("absent").join_local("config.toml");
     let error = replace(&path, b"x").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
     assert!(!path.exists());
@@ -46,8 +46,8 @@ fn a_missing_directory_is_an_error_and_writes_nothing() {
 #[test]
 fn a_new_destination_can_inherit_source_security_without_changing_the_source() {
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("source");
-    let target = dir.path().join("destination");
+    let source = dir.path().join_local("source");
+    let target = dir.path().join_local("destination");
     fs::write(&source, b"source").unwrap();
     #[cfg(unix)]
     {
@@ -65,8 +65,15 @@ fn a_new_destination_can_inherit_source_security_without_changing_the_source() {
             0o600
         );
     }
-    let absent = dir.path().join("not-created");
-    assert!(replace_preserving(&absent, b"private", &dir.path().join("missing-source")).is_err());
+    let absent = dir.path().join_local("not-created");
+    assert!(
+        replace_preserving(
+            &absent,
+            b"private",
+            &dir.path().join_local("missing-source")
+        )
+        .is_err()
+    );
     assert!(!absent.exists());
     assert!(leftovers(dir.path()).is_empty());
 }
@@ -74,8 +81,8 @@ fn a_new_destination_can_inherit_source_security_without_changing_the_source() {
 #[test]
 fn existing_destination_keeps_its_own_security_when_a_source_is_provided() {
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("source");
-    let target = dir.path().join("destination");
+    let source = dir.path().join_local("source");
+    let target = dir.path().join_local("destination");
     fs::write(&source, b"source").unwrap();
     fs::write(&target, b"old").unwrap();
     #[cfg(unix)]
@@ -103,7 +110,7 @@ fn existing_destination_keeps_its_own_security_when_a_source_is_provided() {
 fn the_existing_mode_is_kept_and_a_new_secret_starts_private() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("hooks.toml");
+    let path = dir.path().join_local("hooks.toml");
     fs::write(&path, b"old").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
     replace(&path, b"new").unwrap();
@@ -112,7 +119,7 @@ fn the_existing_mode_is_kept_and_a_new_secret_starts_private() {
         0o640
     );
 
-    let secret = dir.path().join("passkey");
+    let secret = dir.path().join_local("passkey");
     replace_with(
         &secret,
         b"secret",
@@ -132,11 +139,11 @@ fn the_existing_mode_is_kept_and_a_new_secret_starts_private() {
 #[test]
 fn a_link_keeps_pointing_at_the_replaced_file_and_a_dangling_link_is_an_error() {
     let dir = tempfile::tempdir().unwrap();
-    let real_dir = dir.path().join("dotfiles");
+    let real_dir = dir.path().join_local("dotfiles");
     fs::create_dir(&real_dir).unwrap();
-    let real = real_dir.join("config.toml");
+    let real = real_dir.join_local("config.toml");
     fs::write(&real, b"old").unwrap();
-    let link = dir.path().join("config.toml");
+    let link = dir.path().join_local("config.toml");
     std::os::unix::fs::symlink("dotfiles/config.toml", &link).unwrap();
 
     replace(&link, b"new").unwrap();
@@ -149,17 +156,17 @@ fn a_link_keeps_pointing_at_the_replaced_file_and_a_dangling_link_is_an_error() 
     assert_eq!(fs::read(&real).unwrap(), b"new");
     assert!(leftovers(&real_dir).is_empty());
 
-    let dangling = dir.path().join("dangling.toml");
+    let dangling = dir.path().join_local("dangling.toml");
     std::os::unix::fs::symlink("dotfiles/absent.toml", &dangling).unwrap();
     let error = replace(&dangling, b"x").unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::NotFound);
-    assert!(!real_dir.join("absent.toml").exists());
+    assert!(!real_dir.join_local("absent.toml").exists());
 }
 
 #[test]
 fn the_lock_file_serializes_writers_across_replacements() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("remote-profiles.toml");
+    let path = dir.path().join_local("remote-profiles.toml");
     let held = lock(&path).unwrap();
     replace(&path, b"first").unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -182,7 +189,7 @@ fn the_lock_file_serializes_writers_across_replacements() {
 #[test]
 fn a_fingerprint_sees_content_changes_and_a_missing_file() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("webhooks.toml");
+    let path = dir.path().join_local("webhooks.toml");
     assert_eq!(Fingerprint::read(&path).unwrap(), Fingerprint::Missing);
     fs::write(&path, b"a").unwrap();
     let first = Fingerprint::read(&path).unwrap();
@@ -196,7 +203,7 @@ fn a_fingerprint_sees_content_changes_and_a_missing_file() {
 fn an_existing_secret_is_private_before_any_payload_is_written() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("secret");
+    let path = dir.path().join_local("secret");
     fs::write(&path, b"old").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
     replace_using(&path, Options::default(), |file| {
@@ -213,7 +220,7 @@ fn an_existing_secret_is_private_before_any_payload_is_written() {
 fn rename_does_not_bypass_existing_file_write_permissions() {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("readonly");
+    let path = dir.path().join_local("readonly");
     fs::write(&path, b"original").unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o400)).unwrap();
     let direct = OpenOptions::new().write(true).open(&path);
@@ -236,7 +243,7 @@ fn owner_group_extended_attributes_and_acl_survive_before_and_after_writing() {
     use rustix::fs::{XattrFlags, fgetxattr, fsetxattr};
     use std::os::unix::fs::MetadataExt;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("controlled");
+    let path = dir.path().join_local("controlled");
     fs::write(&path, b"old").unwrap();
     let source = OpenOptions::new()
         .read(true)
@@ -281,7 +288,7 @@ fn owner_group_extended_attributes_and_acl_survive_before_and_after_writing() {
     .unwrap();
     check(&File::open(&path).unwrap());
     assert_eq!(fs::read(&path).unwrap(), b"new");
-    let destination = dir.path().join("new-destination");
+    let destination = dir.path().join_local("new-destination");
     replace_using_source(&destination, Options::default(), Some(&path), |file| {
         check(file);
         assert_eq!(file.metadata()?.len(), 0);
@@ -297,7 +304,7 @@ fn owner_group_extended_attributes_and_acl_survive_before_and_after_writing() {
 #[test]
 fn a_windows_readonly_target_is_not_replaced() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("readonly");
+    let path = dir.path().join_local("readonly");
     fs::write(&path, b"original").unwrap();
     let original_permission = fs::metadata(&path).unwrap().permissions();
     let mut permission = original_permission.clone();
@@ -313,7 +320,7 @@ fn a_windows_readonly_target_is_not_replaced() {
 fn macos_custom_acl_and_extended_attribute_survive_replacement() {
     use std::process::Command;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("controlled");
+    let path = dir.path().join_local("controlled");
     fs::write(&path, b"old").unwrap();
     let identity = Command::new("id").arg("-un").output().unwrap();
     assert!(identity.status.success());
@@ -364,7 +371,7 @@ fn macos_custom_acl_and_extended_attribute_survive_replacement() {
 #[test]
 fn nonblocking_participant_lock_uses_the_blocking_namespace_and_releases_on_drop() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("settings.toml");
+    let path = dir.path().join_local("settings.toml");
     // Other parallel tests spawn OS commands: inherited descriptors can briefly retain a
     // released lock until exec. Only this test's post-release observation retries; the product
     // try_lock and the held-lock cleanup test must still return after a single attempt.
@@ -388,7 +395,7 @@ fn nonblocking_participant_lock_uses_the_blocking_namespace_and_releases_on_drop
     assert!(try_lock(&path).unwrap().is_none());
     drop(acquired);
     assert!(acquire_released().is_some());
-    let bad = dir.path().join("missing/child.toml");
+    let bad = dir.path().join_local("missing/child.toml");
     assert!(try_lock(&bad).is_err(), "path errors are not contention");
 }
 
@@ -397,7 +404,7 @@ fn nonblocking_participant_lock_uses_the_blocking_namespace_and_releases_on_drop
 #[test]
 fn dropping_the_writer_releases_the_lock_even_with_a_duplicate_descriptor() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     let writer = lock(&path).unwrap();
     let inherited = writer._file.try_clone().unwrap();
     assert!(try_lock(&path).unwrap().is_none());

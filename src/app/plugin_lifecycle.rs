@@ -168,7 +168,10 @@ impl App {
                 .withdraw_plugin(id);
         }
         #[cfg(feature = "gui")]
-        self.cascade_plugin_events(events);
+        {
+            self.drain_stopped_owners();
+            self.cascade_plugin_events(events);
+        }
         #[cfg(not(feature = "gui"))]
         crate::app::plugin_events::cascade_toggle_events_headless(
             self.plugin_manager.as_mut().expect("manager checked"),

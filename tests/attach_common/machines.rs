@@ -1,6 +1,7 @@
 use super::*;
 use common::TastyInstance;
 use tasty_machines::{Link, Usage};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 머신 통로는 실행 중인 인스턴스의 예산 한도와 지금 쓰는 양을 읽고, 그 값으로 요청을 더 받은 뒤
 /// 남는 비율을 낸다.
@@ -12,6 +13,13 @@ fn a_link_reads_the_limit_and_use_of_a_running_instance() {
         "agent.budget_reserve",
         json!({"cpu":"1","holder":"machines-test","ttl_ms":60000}),
     );
+    let _home = tasty_test_support::IsolatedHome::new();
+    let _published = tasty_ipc::connection_record::read_record(&server.connection_record_path())
+        .unwrap()
+        .publish(&tasty_ipc::connection_record::record_path_for(
+            &tasty_ipc::port_file::port_file_path().unwrap(),
+        ))
+        .unwrap();
     let link = Link::loopback(server.port());
     let capacity = link.capacity().expect("capacity");
     assert_eq!(capacity.limit.cpu_millis, Some(4000));
@@ -42,8 +50,14 @@ fn a_link_reads_the_limit_and_use_of_a_running_instance() {
 /// `central` 의 데이터 홈에 `node` 를 가리키는 프로필과 머신 목록을 쓴다.
 fn register(central: &TastyInstance, node: &TastyInstance, name: &str, labels: &[&str]) {
     let home = central.tasty_home();
+    let _published = tasty_ipc::connection_record::read_record(&node.connection_record_path())
+        .unwrap()
+        .publish(&tasty_ipc::connection_record::record_path_for(
+            &central.user_home().join_local(".tasty-debug/tasty.port"),
+        ))
+        .unwrap();
     std::fs::write(
-        home.join("remote-profiles.toml"),
+        home.join_local("remote-profiles.toml"),
         format!(
             "version = 1\n\n[[profile]]\nname = \"{name}\"\nkind = \"tasty-attach\"\n\n\
              [profile.fields]\nhost = \"127.0.0.1:{}\"\nport_mode = \"auto\"\nremote_tasty = \"tasty\"\n",
@@ -61,7 +75,8 @@ fn register(central: &TastyInstance, node: &TastyInstance, name: &str, labels: &
         },
     )
     .expect("machine");
-    list.save_to(&home.join("machines.json")).expect("list");
+    list.save_to(&home.join_local("machines.json"))
+        .expect("list");
 }
 
 fn finished(server: &TastyInstance, ws: u64, submitted: &Value) -> Value {
@@ -201,7 +216,7 @@ fn this_machine_takes_a_placed_task_only_when_it_is_on_the_list() {
         },
     )
     .expect("machine");
-    list.save_to(&central.tasty_home().join("machines.json"))
+    list.save_to(&central.tasty_home().join_local("machines.json"))
         .expect("list");
     let ws = central.create_workspace("workflow").id;
     central.call(

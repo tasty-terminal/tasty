@@ -37,6 +37,7 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 다른 스레드가 프로세스를 계속 띄우는 동안 쓰고 곧바로 실행해도 `ETXTBSY` 가 나지 않는다.
     /// 이 프로세스가 직접 쓰는 방식은 같은 조건에서 200 번에 수십 번 거부된다.
@@ -59,7 +60,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("임시 디렉터리");
         let mut busy = 0;
         for i in 0..200 {
-            let bin = dir.path().join(format!("stub{}", i % 4));
+            let bin = dir.path().join_local(format!("stub{}", i % 4));
             write_executable(&bin, "#!/bin/sh\nexit 0\n").expect("스텁 쓰기");
             match Command::new(&bin).status() {
                 Ok(status) => assert!(status.success(), "{status}"),
@@ -77,7 +78,7 @@ mod tests {
     #[test]
     fn the_written_file_has_the_body_and_runs() {
         let dir = tempfile::tempdir().expect("임시 디렉터리");
-        let bin = dir.path().join("tool");
+        let bin = dir.path().join_local("tool");
         write_executable(&bin, "#!/bin/sh\nexit 7\n").expect("쓰기");
         assert_eq!(
             std::fs::read_to_string(&bin).unwrap(),
@@ -88,6 +89,6 @@ mod tests {
         write_executable(&bin, "#!/bin/sh\nexit 0\n").expect("덮어쓰기");
         assert!(Command::new(&bin).status().unwrap().success());
         // 쓸 수 없는 경로는 오류다.
-        assert!(write_executable(&dir.path().join("no/such/dir/tool"), "x").is_err());
+        assert!(write_executable(&dir.path().join_local("no/such/dir/tool"), "x").is_err());
     }
 }

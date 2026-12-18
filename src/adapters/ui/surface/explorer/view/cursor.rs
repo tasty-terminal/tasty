@@ -74,7 +74,61 @@ impl CursorState {
     }
 }
 
+pub(crate) fn parent_response(
+    ui: &egui::Ui,
+    theme: &Theme,
+    view: &mut ExplorerView,
+    entry: &crate::core::fs_list::DirEntryInfo,
+    resp: egui::Response,
+    action: &mut Option<super::super::ExplorerAction>,
+) {
+    if view.reveal_parent() {
+        resp.scroll_to_me(Some(egui::Align::TOP));
+    }
+    view.parent_ring(ui, theme, resp.rect);
+    super::super::handle_entry_interaction(
+        ui,
+        view,
+        entry,
+        (resp.clicked(), resp.double_clicked()),
+        action,
+    );
+}
+
 impl ExplorerView {
+    pub(crate) fn visible_parent(&self) -> Option<&Path> {
+        if !matches!(self.state, super::LoadState::Ok)
+            || self.search_root().is_some()
+            || self.shown_count() == 0
+        {
+            return None;
+        }
+        self.loaded_dir()?.parent()
+    }
+
+    pub(crate) fn select_parent(&mut self) {
+        self.clear_selection();
+        self.selected.parent = self.visible_parent().is_some();
+    }
+
+    pub(crate) fn row_selected(&self, entry: &crate::core::fs_list::DirEntryInfo) -> bool {
+        if entry.name == ".." {
+            self.selected.parent
+        } else {
+            self.selected.contains(&entry.path)
+        }
+    }
+
+    pub(crate) fn parent_ring(&self, ui: &egui::Ui, theme: &Theme, rect: egui::Rect) {
+        if self.selected.parent && self.cursor.shown {
+            tasty_ui_widgets::paint_cursor_ring(ui.painter(), theme, rect);
+        }
+    }
+
+    pub(crate) fn reveal_parent(&self) -> bool {
+        self.selected.parent && self.scroll_to.is_some()
+    }
+
     /// 현재 항목을 옮기고 선택을 맞춘다. `extend` 면 기준 항목부터 새 현재 항목까지 고르고,
     /// 아니면 새 현재 항목만 고른다. 움직일 곳이 없으면(빈 목록, Detail·List 의 왼쪽·오른쪽)
     /// 아무것도 바꾸지 않는다.
@@ -97,16 +151,39 @@ impl ExplorerView {
         let from = from_path
             .as_deref()
             .and_then(|p| self.shown().position(|e| e.path == p));
-        let Some(to) = target(step, from, count, layout.as_ref(), page) else {
+        // 실제 항목의 번호와 선택 범위는 부모를 제외한다. 이동을 계산할 때만 한 칸 앞에 놓는다.
+        let parent = self.visible_parent().map(Path::to_owned);
+        let lead = usize::from(parent.is_some() && !extend);
+        let on_parent = self.selected.parent && parent.is_some();
+        let index = if on_parent && !extend {
+            Some(0)
+        } else {
+            from.map(|i| i + lead)
+        };
+        let mut layout = layout;
+        if let Some(l) = &mut layout {
+            l.lead = l.lead.saturating_sub(lead);
+        }
+        let Some(to) = target(step, index, count + lead, layout.as_ref(), page) else {
             return;
         };
+        if to < lead {
+            self.select_parent();
+            self.cursor.item = parent.clone();
+            self.cursor.scroll = parent;
+            self.cursor.shown = true;
+            return;
+        }
+        let to = to - lead;
         let Some(entry) = self.shown_range(to..to + 1).pop() else {
             return;
         };
         let path = entry.path;
         if extend {
             if self.anchor.is_none() {
-                self.anchor = from_path.or_else(|| Some(path.clone()));
+                self.anchor = from_path
+                    .filter(|_| !on_parent)
+                    .or_else(|| Some(path.clone()));
             }
             self.click_select(&path, false, true);
         } else {

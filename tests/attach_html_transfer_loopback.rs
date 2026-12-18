@@ -1,6 +1,9 @@
 //! Actual GUI/headless servers, with a handshake v2 loopback peer rather than a native HTML viewer.
 mod attach_common;
 mod common;
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 use attach_common::{
     AttachStream, try_open_workspace_attach_stream, wait_for_control_event, write_control_frame,
 };
@@ -84,7 +87,7 @@ fn html_small_and_large_exact_bytes_metadata_and_placeholder_backwards_compatibi
     let dir = tempfile::tempdir().unwrap();
     for size in [0usize, 100_000, 100_001, 1_500_000] {
         let body: Vec<_> = (0..size).map(|i| (i % 251) as u8).collect();
-        let file = dir.path().join(format!("entry-{size}.html"));
+        let file = dir.path().join_local(format!("entry-{size}.html"));
         std::fs::write(&file, &body).unwrap();
         let ws = server.create_workspace("html-transport-size");
         let sid = open(server, ws.id, file.to_str().unwrap());
@@ -94,7 +97,10 @@ fn html_small_and_large_exact_bytes_metadata_and_placeholder_backwards_compatibi
         assert_eq!(metadata["metadata"]["size"], size);
         assert_eq!(
             metadata["metadata"]["root"],
-            dir.path().canonicalize().unwrap().to_str().unwrap()
+            tasty_utils::path_resolve::canonical_native(dir.path())
+                .unwrap()
+                .to_str()
+                .unwrap()
         );
         let mut received = Vec::new();
         loop {
@@ -138,8 +144,8 @@ fn html_small_and_large_exact_bytes_metadata_and_placeholder_backwards_compatibi
 fn html_open_updates_headless_and_gui_requested_source_without_native_commit() {
     let server = server();
     let dir = tempfile::tempdir().unwrap();
-    let a = dir.path().join("a.html");
-    let b = dir.path().join("b.html");
+    let a = dir.path().join_local("a.html");
+    let b = dir.path().join_local("b.html");
     std::fs::write(&a, b"old").unwrap();
     std::fs::write(&b, b"new source").unwrap();
     let ws = server.create_workspace("html-source-update");
@@ -201,7 +207,7 @@ fn html_unattached_opt_in_peer_is_refused_and_cannot_select_a_path() {
             .contains("workspace attach")
     );
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("safe.html");
+    let source = dir.path().join_local("safe.html");
     std::fs::write(&source, b"safe body").unwrap();
     let ws = server.create_workspace("html-no-client-path");
     let sid = open(server, ws.id, source.to_str().unwrap());
@@ -246,10 +252,10 @@ fn html_unattached_opt_in_peer_is_refused_and_cannot_select_a_path() {
 fn html_resource_wire_keeps_original_root_generation_and_bounded_credit() {
     let server = server();
     let dir = tempfile::tempdir().unwrap();
-    let index = dir.path().join("index.html");
+    let index = dir.path().join_local("index.html");
     let expected: Vec<u8> = (0..300_001).map(|i| (i % 251) as u8).collect();
     std::fs::write(&index, b"entry").unwrap();
-    std::fs::write(dir.path().join("large.bin"), &expected).unwrap();
+    std::fs::write(dir.path().join_local("large.bin"), &expected).unwrap();
     let ws = server.create_workspace("html-resource-root");
     let sid = open(server, ws.id, index.to_str().unwrap());
     let (mut stream, entry) = attach(server, ws.id, sid);
@@ -416,11 +422,11 @@ fn html_resource_wire_keeps_original_root_generation_and_bounded_credit() {
 fn html_nested_navigation_and_fresh_reload_preserve_root_and_provenance() {
     let server = server();
     let dir = tempfile::tempdir().unwrap();
-    let index = dir.path().join("index.html");
+    let index = dir.path().join_local("index.html");
     std::fs::write(&index, b"entry").unwrap();
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::create_dir(dir.path().join_local("sub")).unwrap();
     let body = b"<title>NESTED</title>";
-    std::fs::write(dir.path().join("sub/next.html"), body).unwrap();
+    std::fs::write(dir.path().join_local("sub/next.html"), body).unwrap();
     let ws = server.create_workspace("html-nested-navigation");
     let sid = open(server, ws.id, index.to_str().unwrap());
     let (mut stream, entry) = attach(server, ws.id, sid);
@@ -459,7 +465,7 @@ fn html_nested_navigation_and_fresh_reload_preserve_root_and_provenance() {
     assert_eq!(metadata["metadata"]["file"]["relative"], "sub/next.html");
     assert_eq!(
         metadata["metadata"]["cwd"],
-        dir.path().join("sub").to_str().unwrap()
+        dir.path().join_local("sub").to_str().unwrap()
     );
     assert!(
         metadata["metadata"]["source"]["url"]
@@ -499,7 +505,7 @@ fn html_nested_navigation_and_fresh_reload_preserve_root_and_provenance() {
         },
     );
     event(&mut stream, "html_failure");
-    let replacement = dir.path().join("replacement");
+    let replacement = dir.path().join_local("replacement");
     std::fs::write(&replacement, b"new original").unwrap();
     std::fs::rename(replacement, &index).unwrap();
     let reload = TransferId {
@@ -568,7 +574,7 @@ fn html_expired_size_question_is_answered_by_a_fresh_allowed_request() {
     let server = server();
     let dir = tempfile::tempdir().unwrap();
     let body: Vec<_> = (0..300_000).map(|i| (i % 251) as u8).collect();
-    let file = dir.path().join("expired.html");
+    let file = dir.path().join_local("expired.html");
     std::fs::write(&file, &body).unwrap();
     let ws = server.create_workspace("html-transport-expired-question");
     let sid = open(server, ws.id, file.to_str().unwrap());

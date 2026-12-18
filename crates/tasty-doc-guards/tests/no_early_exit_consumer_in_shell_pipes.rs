@@ -13,6 +13,7 @@
 // 이유: 테스트의 값 무시를 제품 코드의 lint 목록에서 제외한다.
 #![allow(clippy::let_underscore_must_use)]
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 fn repo_root() -> PathBuf {
     tasty_doc_guards::repo_root()
@@ -259,11 +260,11 @@ fn shell_carriers(root: &Path) -> Vec<(String, Vec<(usize, String)>)> {
     let mut out: Vec<(String, Vec<(usize, String)>)> = Vec::new();
 
     // Justfile 전체를 셸로 읽으므로 레시피 밖의 문장도 검사될 수 있다.
-    if let Ok(text) = std::fs::read_to_string(root.join("Justfile")) {
+    if let Ok(text) = std::fs::read_to_string(root.join_local("Justfile")) {
         out.push(("Justfile".to_string(), violations(&text)));
     }
 
-    let wf_dir = root.join(".github").join("workflows");
+    let wf_dir = root.join_local(".github").join_local("workflows");
     let mut wf_files: Vec<PathBuf> = std::fs::read_dir(&wf_dir)
         .unwrap_or_else(|e| panic!("워크플로 디렉토리를 못 읽었다: {} ({e})", wf_dir.display()))
         .flatten()
@@ -499,7 +500,7 @@ fn a_build_dir_is_recognised_by_its_tag_not_its_name() {
     );
 
     std::fs::write(
-        dir.join("CACHEDIR.TAG"),
+        dir.join_local("CACHEDIR.TAG"),
         "Signature: 8a477f597d28d172789f06886806bc55\n",
     )
     .expect("표식 쓰기");
@@ -515,7 +516,7 @@ fn the_carrier_set_covers_the_justfile_and_every_workflow() {
     let carriers = shell_carriers(&root);
     let names: Vec<&str> = carriers.iter().map(|(n, _)| n.as_str()).collect();
     assert!(names.contains(&"Justfile"), "Justfile 이 빠졌다: {names:?}");
-    let on_disk = std::fs::read_dir(root.join(".github").join("workflows"))
+    let on_disk = std::fs::read_dir(root.join_local(".github").join_local("workflows"))
         .expect("워크플로 디렉토리")
         .flatten()
         .filter(|e| {

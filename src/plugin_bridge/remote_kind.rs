@@ -59,7 +59,8 @@ pub fn register_remote_kind(
         crate::runtime::surface_registry::PresetFieldSpec::from_decls(&decl.preset_fields);
     let preset_fields_for_create = preset_fields.clone();
     let preset_fields_for_restore = preset_fields.clone();
-    let capabilities = KindCapabilities::resolve(&decl.capabilities, &decl.kind, plugin_id);
+    let lazy = decl.lazy_webview;
+    let capabilities = KindCapabilities::resolve(&decl.capabilities);
 
     registry.register(SurfaceKindDef {
         kind: kind_static,
@@ -75,6 +76,7 @@ pub fn register_remote_kind(
                 .unwrap_or_else(|| kind_static.to_string());
             let surface =
                 RemoteSurface::new(sid, kind_static, plugin_id_for_create.clone(), initial_name)
+                    .with_lazy_webview(lazy)
                     .with_capabilities(capabilities)
                     .with_initial_file(params);
             // 선언한 파일 경로에서 얻은 cwd를 상속 cwd보다 우선한다.
@@ -113,6 +115,7 @@ pub fn register_remote_kind(
                 plugin_id_for_restore.clone(),
                 kind_static.to_string(),
             )
+            .with_lazy_webview(lazy)
             .with_capabilities(capabilities);
             // 생성과 같은 규칙으로 저장 자료의 파일에서 cwd를 얻고, 없으면 저장한 cwd를 쓴다.
             surface.set_cwd(
@@ -192,6 +195,7 @@ pub fn register_remote_kind(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn a_same_id_candidate_does_not_publish_or_mutate_the_original_before_install() {
@@ -249,7 +253,7 @@ mod tests {
     }
 
     fn absolute(name: &str) -> std::path::PathBuf {
-        std::path::PathBuf::from(if cfg!(windows) { r"C:\docs" } else { "/docs" }).join(name)
+        std::path::PathBuf::from(if cfg!(windows) { r"C:\docs" } else { "/docs" }).join_local(name)
     }
 
     #[test]
@@ -342,7 +346,7 @@ mod tests {
         for (kind, extra) in [
             (
                 "my-html",
-                serde_json::json!({"address_band": true, "script_gate": true}),
+                serde_json::json!({"address_band": true, "script_gate": true, "lazy_webview": true}),
             ),
             ("plain", serde_json::json!({})),
         ] {
@@ -370,6 +374,15 @@ mod tests {
         assert_eq!(source(created.as_ref()), (def.capabilities, true));
         let restored = (def.restore)(2, None, &params).unwrap().publish().unwrap();
         assert_eq!(source(restored.as_ref()).0, def.capabilities);
+        for surface in [&created, &restored] {
+            assert!(
+                surface
+                    .as_any()
+                    .downcast_ref::<RemoteSurface>()
+                    .unwrap()
+                    .lazy_webview
+            );
+        }
 
         let plain = registry.get_live("plain").unwrap();
         assert_eq!(plain.capabilities, KindCapabilities::default());

@@ -11,13 +11,14 @@
 
 use std::path::{Path, PathBuf};
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 fn repo_root() -> PathBuf {
     tasty_doc_guards::repo_root()
 }
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = repo_root().join(rel);
+    let p: PathBuf = repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
@@ -174,7 +175,7 @@ const PERSISTENCE_FLOOR: Floor = Floor {
 /// 모듈 파일과 같은 이름의 디렉터리를 함께 수집하도록 상위 core에서 시작해 접두어로 좁힌다.
 fn persistence_sources(root: &Path, floor: &Floor) -> Result<Vec<Walked>, String> {
     walk_with_floor(
-        &root.join("src/core"),
+        &root.join_local("src/core"),
         root,
         floor,
         Descend::SkipBuildCaches,
@@ -215,23 +216,23 @@ fn stage_state_is_not_persisted() {
 fn the_persistence_scan_reacts_to_a_planted_reference() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("persistence-scan");
     let base = scratch.path().to_path_buf();
-    let module_dir = base.join("src/core/layout_persistence");
+    let module_dir = base.join_local("src/core/layout_persistence");
     std::fs::create_dir_all(&module_dir).expect("픽스처 디렉토리");
 
     let plain = [
         (
-            base.join("src/core/layout_persistence.rs"),
+            base.join_local("src/core/layout_persistence.rs"),
             "pub mod schema;\n",
         ),
-        (module_dir.join("capture.rs"), "fn capture() {}\n"),
-        (module_dir.join("restore.rs"), "fn restore() {}\n"),
-        (module_dir.join("schema.rs"), "struct Snapshot;\n"),
+        (module_dir.join_local("capture.rs"), "fn capture() {}\n"),
+        (module_dir.join_local("restore.rs"), "fn restore() {}\n"),
+        (module_dir.join_local("schema.rs"), "struct Snapshot;\n"),
     ];
     for (path, text) in &plain {
         std::fs::write(path, text).expect("픽스처 파일");
     }
     std::fs::write(
-        base.join("src/core/state.rs"),
+        base.join_local("src/core/state.rs"),
         "let x = fullscreen_stage_active();\n",
     )
     .expect("접두사 밖 파일");
@@ -259,7 +260,7 @@ fn the_persistence_scan_reacts_to_a_planted_reference() {
     );
 
     std::fs::write(
-        module_dir.join("restore.rs"),
+        module_dir.join_local("restore.rs"),
         "fn restore(s: &Snapshot) { s.fullscreen_stage; }\n",
     )
     .expect("참조 심기");

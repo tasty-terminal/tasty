@@ -5,6 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tasty_host_plugin::manager::file_config::ConfigChange;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const ID: &str = "com.example.file-receipt";
 fn app() -> App {
@@ -46,7 +47,7 @@ fn held_file_lock_keeps_runtime_and_original_reply_pending_until_receipt() {
     let mut app = app();
     let path = tasty_utils::path::tasty_home()
         .unwrap()
-        .join("plugins.toml");
+        .join_local("plugins.toml");
     let lock = tasty_utils::file_replace::lock(&path).unwrap();
     let (tx, rx) = std::sync::mpsc::sync_channel(2);
     let response = crate::ipc::handler::plugin::dispatch_lifecycle_toggle(
@@ -58,7 +59,7 @@ fn held_file_lock_keeps_runtime_and_original_reply_pending_until_receipt() {
     .unwrap();
     app.services.send_handled(&tx, response);
     app.finish_plugin_files();
-    std::thread::sleep(Duration::from_millis(20));
+    tasty_utils::time::sleep(Duration::from_millis(20));
     app.finish_plugin_files();
     assert!(rx.try_recv().is_err());
     assert!(
@@ -110,7 +111,7 @@ fn failed_file_write_does_not_retire_or_mutate_live_plugin() {
     let mut app = app();
     let path = tasty_utils::path::tasty_home()
         .unwrap()
-        .join("plugins.toml");
+        .join_local("plugins.toml");
     std::fs::write(&path, "PRIVATE = [[[\n").unwrap();
     let reply = Reply::default();
     let done = reply.clone();
@@ -195,7 +196,7 @@ fn shutdown_admission_rejection_has_no_file_or_runtime_effect() {
     assert!(
         !tasty_utils::path::tasty_home()
             .unwrap()
-            .join("plugins.toml")
+            .join_local("plugins.toml")
             .exists()
     );
 }
@@ -247,13 +248,13 @@ fn post_commit_reply(removed: bool, config_saved: bool) {
     let _home = crate::test_support::IsolatedHome::new();
     let mut app = app();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let path = home.join("plugins.toml");
+    let path = home.join_local("plugins.toml");
     let before = tasty_host_plugin::PluginsConfig::load_from(path.clone());
     let mut after = before.clone();
     after.disable("persisted-stage");
     let update =
         tasty_host_plugin::file_persistence::ConfigUpdate::between(&before, &after).unwrap();
-    let directory = home.join("owned-post-commit");
+    let directory = home.join_local("owned-post-commit");
     if removed {
         std::fs::create_dir(&directory).unwrap();
     }

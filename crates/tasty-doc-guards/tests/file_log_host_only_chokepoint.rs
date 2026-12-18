@@ -3,6 +3,7 @@
 //! 호출 위치와 분기를 소스에서 검사한다([CLI 크레이트 내부 구조 — 세 갈래 대칭](../../../docs/dev-guide/cli-structure.md)).
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 구현 파일 전체가 아니라 파일을 여는 함수 본문만 허용한다.
 const IMPL_FILE: &str = "crates/tasty-platform/src/crash_report.rs";
@@ -77,9 +78,9 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn log_file_is_opened_from_the_host_path_only() {
     let root = repo_root();
     let mut files = Vec::new();
-    collect_rs_files(&root.join("src"), &mut files);
+    collect_rs_files(&root.join_local("src"), &mut files);
     // 로그 구현이 있는 플랫폼 크레이트도 함께 수집한다.
-    collect_rs_files(&root.join("crates/tasty-platform/src"), &mut files);
+    collect_rs_files(&root.join_local("crates/tasty-platform/src"), &mut files);
     assert!(
         !files.is_empty(),
         "src와 tasty-platform/src에서 Rust 파일을 수집하지 못했다"
@@ -127,7 +128,7 @@ fn log_file_is_opened_from_the_host_path_only() {
 
 #[test]
 fn the_call_site_sits_inside_the_host_arm() {
-    let text = std::fs::read_to_string(repo_root().join(CALL_SITE_FILE))
+    let text = std::fs::read_to_string(repo_root().join_local(CALL_SITE_FILE))
         .expect("호출처 파일을 읽을 수 있어야 한다");
     let lines: Vec<&str> = text.lines().collect();
 
@@ -162,7 +163,7 @@ fn the_call_site_sits_inside_the_host_arm() {
 /// 이 검사는 텍스트 순서만 보므로 그 함수 본문 안에 있는지까지 보장하지 않는다.
 #[test]
 fn tracing_init_does_not_open_the_log_file() {
-    let text = std::fs::read_to_string(repo_root().join(IMPL_FILE))
+    let text = std::fs::read_to_string(repo_root().join_local(IMPL_FILE))
         .expect("구현 파일을 읽을 수 있어야 한다");
     let open_fn_at = text
         .find(&format!("pub fn {OPEN_FN}"))

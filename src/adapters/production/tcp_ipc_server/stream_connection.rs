@@ -28,7 +28,7 @@ impl TcpIpcServer {
         requests: (&CommandQueue, &Option<IpcWaker>),
         peer: Option<std::net::SocketAddr>,
     ) {
-        let StreamSide { ctx, remote } = side;
+        let StreamSide { ctx, remote, .. } = side;
         let Some(remote) = remote else {
             tracing::warn!("stream client from {peer:?} closed: remote attach is off");
             return;

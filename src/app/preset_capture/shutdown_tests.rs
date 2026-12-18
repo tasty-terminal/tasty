@@ -5,6 +5,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer::FlushPoint, file_replace};
 
 struct LaterGate(Option<mpsc::Sender<()>>);
@@ -30,9 +31,9 @@ pub(crate) fn run_case(
 ) {
     let _home = crate::test_support::IsolatedHome::new();
     let home = tasty_utils::path::tasty_home().unwrap();
-    std::fs::create_dir_all(home.join("presets/workspace")).unwrap();
+    std::fs::create_dir_all(home.join_local("presets/workspace")).unwrap();
     let mut app = make_app();
-    let path = home.join("presets/workspace/captured.toml");
+    let path = home.join_local("presets/workspace/captured.toml");
     let held = file_replace::lock(&path).unwrap();
     let (sender, receiver) = mpsc::sync_channel(2);
     let completion = PresetCaptureCompletion {

@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::git_env;
 
@@ -21,15 +22,15 @@ fn synth_root() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
     let root = dir.path();
     let here = env!("CARGO_MANIFEST_DIR");
-    fs::create_dir_all(root.join("scripts/lib")).expect("scripts/lib");
+    fs::create_dir_all(root.join_local("scripts/lib")).expect("scripts/lib");
     fs::copy(
         gate_src(),
-        root.join("scripts/check-shared-walk-ratchet.sh"),
+        root.join_local("scripts/check-shared-walk-ratchet.sh"),
     )
     .expect("게이트 복사");
     fs::copy(
         format!("{here}/scripts/lib/judge-bin.sh"),
-        root.join("scripts/lib/judge-bin.sh"),
+        root.join_local("scripts/lib/judge-bin.sh"),
     )
     .expect("판정기 찾기 공용 복사");
     write_file(root, "tests/zz_quiet.rs", "fn f() {}\n");
@@ -42,7 +43,7 @@ fn synth_root() -> tempfile::TempDir {
 
 /// 합성 트리는 파일이 몇 개뿐이라 수집 하한을 시험마다 정한다.
 fn set_floor(root: &Path, floor: usize) {
-    let p = root.join("scripts/check-shared-walk-ratchet.sh");
+    let p = root.join_local("scripts/check-shared-walk-ratchet.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let lowered = text.replace("MIN_TARGETS=140", &format!("MIN_TARGETS={floor}"));
     assert_ne!(
@@ -55,7 +56,7 @@ fn set_floor(root: &Path, floor: usize) {
 #[test]
 fn a_scan_below_the_floor_is_undecidable() {
     let d = synth_root();
-    let p = d.path().join("scripts/check-shared-walk-ratchet.sh");
+    let p = d.path().join_local("scripts/check-shared-walk-ratchet.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     fs::write(&p, text.replace("MIN_TARGETS=1\n", "MIN_TARGETS=3\n")).expect("게이트 사본 쓰기");
     let (code, text) = run(d.path());
@@ -83,7 +84,7 @@ fn git(root: &Path, args: &[&str]) {
 }
 
 fn write_file(root: &Path, rel: &str, body: &str) {
-    let f = root.join(rel);
+    let f = root.join_local(rel);
     fs::create_dir_all(f.parent().expect("부모")).expect("디렉토리");
     fs::write(&f, body).expect("파일 쓰기");
 }
@@ -91,7 +92,7 @@ fn write_file(root: &Path, rel: &str, body: &str) {
 /// 중첩 Cargo 빌드 대신 스텁을 사용한다. 문자열 속 순회 이름이 입력에 있어 단순 복사만 해서는 안 된다.
 /// 스텁은 이 합성 입력에 필요한 문자열·줄 주석 제거만 수행하며 완전한 Rust 파서는 아니다.
 fn install_stub_masker(root: &Path) -> std::path::PathBuf {
-    let bin = root.join("stub-mask-source");
+    let bin = root.join_local("stub-mask-source");
     tasty_test_support::write_executable(
         &bin,
         "#!/bin/sh\n\
@@ -118,7 +119,7 @@ fn install_stub_masker(root: &Path) -> std::path::PathBuf {
 fn run(root: &Path) -> (i32, String) {
     let stub = install_stub_masker(root);
     let out = git_env::command("bash")
-        .arg(root.join("scripts/check-shared-walk-ratchet.sh"))
+        .arg(root.join_local("scripts/check-shared-walk-ratchet.sh"))
         .current_dir(root)
         .env("TASTY_MASK_SOURCE_BIN", &stub)
         .output()
@@ -134,7 +135,7 @@ fn run(root: &Path) -> (i32, String) {
 }
 
 fn widen_and_cap(root: &Path, cap: usize) {
-    let p = root.join("scripts/check-shared-walk-ratchet.sh");
+    let p = root.join_local("scripts/check-shared-walk-ratchet.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let widened = text.replace(
         "SCAN_SPECS=('tests/*.rs' 'crates/*/tests/*.rs')",
@@ -150,7 +151,7 @@ fn widen_and_cap(root: &Path, cap: usize) {
 
 /// 합성 입력에 맞춘 CAP로 비교 동작을 확인한다. 실제 저장소의 CAP가 적절한지는 이 시험에서 판단하지 않는다.
 fn set_cap(root: &Path, cap: usize) {
-    let p = root.join("scripts/check-shared-walk-ratchet.sh");
+    let p = root.join_local("scripts/check-shared-walk-ratchet.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let capped = text.replace("CAP=54", &format!("CAP={cap}"));
     assert_ne!(
@@ -271,7 +272,7 @@ fn a_count_under_the_cap_passes() {
 fn an_empty_left_side_is_undecidable() {
     let d = synth_root();
     for rel in ["tests/zz_quiet.rs", "crates/zz/tests/zz_quiet.rs"] {
-        fs::remove_file(d.path().join(rel)).expect("프로브 제거");
+        fs::remove_file(d.path().join_local(rel)).expect("프로브 제거");
     }
     git(d.path(), &["add", "-A"]);
     let (code, text) = run(d.path());

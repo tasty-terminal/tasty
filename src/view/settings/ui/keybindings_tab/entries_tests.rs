@@ -30,7 +30,7 @@ fn frame_shapes_in(
     tasty_icons::install_texture_loader(&ctx);
     let mut settings = Settings::default();
     edit(&mut settings);
-    // Clipboard 서브탭의 실제 엔트리. 라벨이 짧아 줄을 바꾸지 않으므로 행 높이가 버튼 높이다.
+    // Clipboard 서브탭의 실제 엔트리. 긴 대기열 명령도 한 줄에 들어가도록 라벨 열의 최대 폭을 쓴다.
     let entries = entries_for(KeybindingsSubTab::Clipboard);
     let mut out = None;
     // 두 번째 프레임은 첫 프레임에서 잰 글자 크기로 배치한다. 셋째 프레임은 포인터 위치의 호버를 그린다.
@@ -48,7 +48,7 @@ fn frame_shapes_in(
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let layout = RowLayout {
                         general: &settings.general,
-                        label_col: th.settings_label_width(),
+                        label_col: th.settings_label_max_width(),
                     };
                     draw_keybinding_entries(
                         ui,
@@ -141,7 +141,7 @@ fn a_narrow_subtab_stacks_rows_and_starts_buttons_at_the_row_start() {
     let wide = side(&frame_shapes());
     let narrow = side(&frame_shapes_in(260.0, |_| {}, None));
     assert!(!wide.is_empty() && !narrow.is_empty());
-    let shift = th.settings_label_width().value() + th.settings_label_gap().value();
+    let shift = th.settings_label_max_width().value() + th.settings_label_gap().value();
     for x in &narrow {
         assert!((x - narrow[0]).abs() < 0.5, "{narrow:?}");
         assert!(
@@ -325,36 +325,39 @@ fn a_row_without_bindings_is_one_none_slot_without_add() {
         .collect();
     assert_eq!(
         singles.len(),
-        1,
-        "바인딩을 지운 한 행만 슬롯이 하나다: {rects:?}"
+        4,
+        "바인딩을 지운 행과 기본 키 없는 캡처 명령 세 행은 슬롯이 하나다: {rects:?}"
     );
-    let none = singles[0];
-    let shape = slots
-        .iter()
-        .find(|r| r.rect == none)
-        .expect("None 슬롯 도형");
-    assert_eq!(
-        shape.fill,
-        egui::Color32::TRANSPARENT,
-        "None 슬롯은 채움이 없다"
-    );
-    assert_eq!(none.width(), th.kb_record_width().value(), "None 슬롯 폭");
-    let text = shapes
-        .iter()
-        .find_map(|s| match &s.shape {
-            egui::Shape::Text(t) if none.contains_rect(t.visual_bounding_rect()) => Some(t.clone()),
-            _ => None,
-        })
-        .expect("None 슬롯 글자");
-    assert_eq!(
-        text.galley.text(),
-        crate::i18n::t("settings.keybindings.hint_none")
-    );
-    assert_eq!(
-        text.fallback_color,
-        th.kb_record_empty_fg().to_egui(),
-        "None 슬롯 글자색"
-    );
+    for none in singles {
+        let shape = slots
+            .iter()
+            .find(|r| r.rect == none)
+            .expect("None 슬롯 도형");
+        assert_eq!(
+            shape.fill,
+            egui::Color32::TRANSPARENT,
+            "None 슬롯은 채움이 없다"
+        );
+        assert_eq!(none.width(), th.kb_record_width().value(), "None 슬롯 폭");
+        let text = shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if none.contains_rect(t.visual_bounding_rect()) => {
+                    Some(t.clone())
+                }
+                _ => None,
+            })
+            .expect("None 슬롯 글자");
+        assert_eq!(
+            text.galley.text(),
+            crate::i18n::t("settings.keybindings.hint_none")
+        );
+        assert_eq!(
+            text.fallback_color,
+            th.kb_record_empty_fg().to_egui(),
+            "None 슬롯 글자색"
+        );
+    }
 }
 
 #[test]

@@ -21,6 +21,7 @@ mod boot_error;
 pub mod brand;
 mod button;
 mod capture_region;
+mod capture_tile;
 mod center_state;
 mod child_graph;
 mod graph_base_picker;
@@ -173,6 +174,7 @@ pub use button::{
     keys_are_press_only, pane_button_keys_ctx, press_only_keys_ctx,
 };
 pub use capture_region::CaptureInks;
+pub use capture_tile::{capture_tile_size, paint_capture_tile};
 pub use center_state::{
     CENTER_STATE_ERROR_GLYPH, CenterState, CenterStateOutput, CenterStateVariant,
 };
@@ -199,6 +201,7 @@ pub use compact_state::{CompactStateGlyph, CompactStateRow, compact_state_row};
 pub use control::{ControlSize, Ground};
 pub use dashed_edge::paint_dashed_outline;
 pub use display_text::nfc as display_nfc;
+pub use display_windows::{Choice as DisplayChoice, DisplayRow, picker as display_picker};
 pub use drilldown::{DrillDown, DrillDownActions, DrillDownOutput, DrillDownView};
 pub use drop_target::{DropTintSlot, paint_drop_ring, paint_drop_tint};
 pub use empty_surface::{
@@ -235,7 +238,7 @@ pub use file_drop_overlay::file_drop_overlay;
 pub use file_handler_form::{
     FH_SUMMARY_SEP, FhCardEvents, FhCardLabels, FhFit, FhLine, FhOrigin, FhRowEvents, FhRowView,
     FhSummarySeg, FhTrailing, fh_card, fh_empty, fh_field, fh_fit_step, fh_intro, fh_line,
-    fh_list_head, fh_row, fh_summary_text,
+    fh_list_head, fh_placement, fh_row, fh_row_with_control, fh_summary_text,
 };
 pub use file_picker::{
     CrumbView, FilePickerAction, FilePickerEntryView, FilePickerMode, FilePickerProps, FpViewState,
@@ -296,7 +299,6 @@ pub use hub_themes::{
 pub use icon_button::{
     IconButton, IconButtonState, IconButtonVariant, IconPainter, paint_icon_button_state,
 };
-pub use display_windows::{Choice as DisplayChoice, DisplayRow, picker as display_picker};
 pub use info_modal::{
     InfoModalButton, InfoModalOutput, InfoModalParagraph, InfoModalParagraphKind, InfoModalSpan,
     InfoModalSpanKind, InfoModalStyle, InfoModalView, footer_height as info_modal_footer_height,

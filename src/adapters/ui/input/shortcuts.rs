@@ -188,6 +188,9 @@ pub(crate) fn command_target_gone(
         }
         "close_surface"
         | "screenshot_to_clipboard"
+        | "screenshot_queue_start"
+        | "screenshot_queue_paste_one"
+        | "screenshot_queue_paste_all"
         | "zoom_in"
         | "zoom_out"
         | "zoom_reset"
@@ -414,10 +417,13 @@ fn file_step_on(
         return false;
     }
     let forward = action == "viewer_next";
-    if surface.kind() == "html" {
+    let Some(kind) = engine.surface_registry.get_live(surface.kind()) else {
+        return false;
+    };
+    if kind.capabilities.address_band {
         return state.html_address.step(sid, forward);
     }
-    if !matches!(surface.kind(), "image" | "markdown") {
+    if !kind.capabilities.bed_focus {
         return false;
     }
     let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid) else {

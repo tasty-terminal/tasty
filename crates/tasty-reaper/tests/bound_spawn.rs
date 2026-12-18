@@ -4,6 +4,7 @@
 
 use std::process::Command;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 호스트 역할로 실행할 때 자식 PID를 적을 파일 경로.
 const HOST_ENV: &str = "TASTY_REAPER_BOUND_HOST";
@@ -25,7 +26,7 @@ fn wait_gone(pid: u32) -> bool {
         if Instant::now() >= deadline {
             return !alive(pid);
         }
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
     }
 }
 
@@ -38,10 +39,10 @@ fn act_as_host(pid_file: &std::ffi::OsStr) {
     })
     .join()
     .expect("spawn thread");
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     std::fs::write(pid_file, child.id().to_string()).expect("report the bound child");
     // 보통은 여기까지 오기 전에 SIGTERM을 받는다.
-    std::thread::sleep(Duration::from_secs(60));
+    tasty_utils::time::sleep(Duration::from_secs(60));
     child.kill().expect("stop the bound child");
     child.wait().expect("reap the bound child");
 }
@@ -57,7 +58,7 @@ fn a_bound_child_ends_with_its_host() {
         .prefix("tasty-reaper-bound-")
         .tempdir()
         .expect("temp dir");
-    let pid_file = dir.path().join("host.pid");
+    let pid_file = dir.path().join_local("host.pid");
     // 호스트의 stdout·stderr 는 파일로 모은다. 부모 시험의 출력에 호스트의 줄이 섞이지 않게 한다.
     let host_log = pid_file.with_extension("out");
     let out = std::fs::File::create(&host_log).expect("host log");
@@ -88,7 +89,7 @@ fn a_bound_child_ends_with_its_host() {
                 ),
             }
         }
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
     };
     assert!(
         alive(pid),

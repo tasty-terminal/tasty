@@ -246,6 +246,7 @@ fn on_macos_a_cancelled_probe_reports_the_cancel_at_the_timeout() {
     let mut remote = Remote::new();
     let active = remote.begin_attempt(None, None).unwrap();
     let (port, peer) = silent_peer();
+    let _home = crate::browse::probe_home(port);
     attempt_seam::arm(Stage::AfterRegister, |socket| {
         socket.shutdown(std::net::Shutdown::Both).unwrap();
     });
@@ -262,6 +263,7 @@ fn on_macos_a_cancelled_probe_reports_the_cancel_at_the_timeout() {
 
     let retired = remote.begin_attempt(None, None).unwrap();
     let (port, peer) = silent_peer();
+    let _home = crate::browse::probe_home(port);
     let cancel = retired.clone();
     attempt_seam::arm(Stage::AfterRegister, move |_| cancel.cancel());
     let mut result = Ok(serde_json::Value::Null);

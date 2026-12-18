@@ -51,7 +51,7 @@ fn drive_gates(app: &mut crate::app::App) {
             if !last
                 && (std::mem::replace(&mut started, true) || std::time::Instant::now() < deadline)
             {
-                std::thread::sleep(std::time::Duration::from_millis(1));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(1));
                 app.advance_request_gates(&mut crate::app::ipc::StepTally::default());
             }
             app.gate_queue.is_empty()

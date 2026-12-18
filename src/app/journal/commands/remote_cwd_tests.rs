@@ -2,6 +2,7 @@
 use super::create_spec::{CwdSource, Destination, Spec};
 use super::inbound::check_inherit_cwd;
 use tasty_ipc::stream::{InheritCwd, SplitAxis, StructuralOp};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// workspace 1: pane 10(탭 101 = A, 탭 102 = B, 탭 103 = E), pane 20(탭 201). workspace 2: pane 30(탭 301).
 /// A·B는 서로 다른 실제 폴더를 cwd로 아는 터미널이다. 나머지는 각자 실제 폴더를 root로 가진 explorer다.
@@ -73,7 +74,7 @@ fn fixture() -> Fixture {
     let dir = tempfile::tempdir().expect("temp dir");
     let mut roots = std::collections::HashMap::new();
     for id in [A, B, E, OTHER_PANE, OTHER_WORKSPACE] {
-        let root = dir.path().join(format!("s{id}"));
+        let root = dir.path().join_local(format!("s{id}"));
         std::fs::create_dir(&root).expect("root dir");
         if id == A || id == B {
             let mut terminal = tasty_terminal::Terminal::new_detached(20, 3);
@@ -276,6 +277,7 @@ fn new_tab(inherit_cwd: Option<InheritCwd>) -> StructuralOp {
 
 fn split_surface(inherit_cwd: Option<InheritCwd>) -> StructuralOp {
     StructuralOp::SplitSurface {
+        placement: Default::default(),
         surface_id: A,
         direction: SplitAxis::Vertical,
         surface_kind: "terminal".into(),
@@ -492,8 +494,8 @@ fn window_engine(
     }
     let (state, mut session) =
         crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
-    let root = dir.join(format!("e{explorer}"));
-    let cwd = dir.join(format!("t{terminal}"));
+    let root = dir.join_local(format!("e{explorer}"));
+    let cwd = dir.join_local(format!("t{terminal}"));
     std::fs::create_dir(&root).expect("explorer root");
     std::fs::create_dir(&cwd).expect("terminal cwd");
     session.install_surface_object(
@@ -514,8 +516,8 @@ fn a_workspace_create_follows_the_named_source() {
     use crate::ipc::handler::workspace::{named_source_cwd, resolve_create_cwd};
     let dir = tempfile::tempdir().expect("temp dir");
     let (state, mut session) = window_engine(1, 10, A, B, dir.path());
-    let root = dir.path().join(format!("e{A}"));
-    let terminal = dir.path().join(format!("t{B}"));
+    let root = dir.path().join_local(format!("e{A}"));
+    let terminal = dir.path().join_local(format!("t{B}"));
     let mut create = |inherit: bool, params: serde_json::Value| {
         session.runtime.settings.general.inherit_cwd = inherit;
         let focus = state.focused_surface_id(&session.core_state);
@@ -566,7 +568,7 @@ fn a_workspace_create_finds_the_named_source_in_another_window() {
     let dir = tempfile::tempdir().expect("temp dir");
     let (state, focused) = window_engine(1, 10, 101, 102, dir.path());
     let (_, other) = window_engine(2, 20, 201, 202, dir.path());
-    let other_terminal = dir.path().join("t202");
+    let other_terminal = dir.path().join_local("t202");
     let focus = state.focused_surface_id(&focused.core_state);
     let create = |params: serde_json::Value| {
         let lookup = |surface| named_source_in([focused.as_ref(), other.as_ref()], surface);
@@ -587,7 +589,7 @@ fn a_workspace_create_finds_the_named_source_in_another_window() {
     );
     assert_eq!(
         create(serde_json::json!({"inherit_cwd": {"surface": 201}})),
-        Ok(Some(dir.path().join("e201")))
+        Ok(Some(dir.path().join_local("e201")))
     );
     let missing = create(serde_json::json!({"inherit_cwd": {"surface": 9999}})).unwrap_err();
     assert!(missing.contains("no live surface 9999"), "{missing}");

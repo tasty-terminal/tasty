@@ -56,7 +56,7 @@ struct InheritedLock {
 }
 impl InheritedLock {
     fn hold(home: &Path) -> Self {
-        let namespace = home.join("native-http-profiles");
+        let namespace = home.join_local("native-http-profiles");
         std::fs::create_dir(&namespace).unwrap();
         std::fs::set_permissions(&namespace, std::fs::Permissions::from_mode(0o700)).unwrap();
         let mut lock = OpenOptions::new()
@@ -64,7 +64,7 @@ impl InheritedLock {
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(namespace.join(".profile-lock"))
+            .open(namespace.join_local(".profile-lock"))
             .unwrap();
         lock.set_permissions(std::fs::Permissions::from_mode(0o600))
             .unwrap();
@@ -80,7 +80,7 @@ impl InheritedLock {
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
-            .open(home.join("native-http-profiles/.profile-lock"))
+            .open(home.join_local("native-http-profiles/.profile-lock"))
             .unwrap();
         wait_for("namespace lock for the owned child", || {
             // SAFETY: the descriptor is owned and live; flock does not access Rust memory.
@@ -193,7 +193,7 @@ fn inherited_cloexec_lock_refuses_real_profile_work_until_owned_child_exits() {
             Err(PrepareError::AdmissionTimeout)
         ));
         assert_eq!(
-            std::fs::read_dir(home.path().join("native-http-profiles"))
+            std::fs::read_dir(home.path().join_local("native-http-profiles"))
                 .unwrap()
                 .count(),
             1
@@ -202,7 +202,7 @@ fn inherited_cloexec_lock_refuses_real_profile_work_until_owned_child_exits() {
         let profile = attempt(&runtime, home.path()).unwrap();
         tracing::info!(pid = child.pid, "owned inherited-lock child reaped");
         assert_eq!(
-            std::fs::read_dir(home.path().join("native-http-profiles"))
+            std::fs::read_dir(home.path().join_local("native-http-profiles"))
                 .unwrap()
                 .count(),
             2
@@ -222,11 +222,11 @@ fn populated_namespace_capacity_remains_terminal_in_real_worker() {
     let runtime = ready(&mut setup);
     {
         let home = private_home();
-        let namespace = home.path().join("native-http-profiles");
+        let namespace = home.path().join_local("native-http-profiles");
         std::fs::create_dir(&namespace).unwrap();
         std::fs::set_permissions(&namespace, std::fs::Permissions::from_mode(0o700)).unwrap();
         for i in 0..8 {
-            std::fs::create_dir(namespace.join(format!("unknown-{i}"))).unwrap();
+            std::fs::create_dir(namespace.join_local(format!("unknown-{i}"))).unwrap();
         }
         assert!(matches!(
             attempt(&runtime, home.path()),
@@ -285,7 +285,7 @@ fn unpublished_cleanup_outlasts_a_lock_description_kept_by_a_forked_child() {
             runtime.parts.jobs.available_permits() == 8
         });
         assert_eq!(
-            std::fs::read_dir(home.path().join("native-http-profiles"))
+            std::fs::read_dir(home.path().join_local("native-http-profiles"))
                 .unwrap()
                 .count(),
             1,

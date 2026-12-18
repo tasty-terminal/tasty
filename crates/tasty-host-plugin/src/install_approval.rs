@@ -4,6 +4,8 @@
 pub mod os;
 pub mod record;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 /// A short, nonblocking commit barrier. A prompt never holds the server's launch path.
 pub fn file_lock(home: &std::path::Path, writing: bool) -> anyhow::Result<std::fs::File> {
     let file = std::fs::OpenOptions::new()
@@ -11,7 +13,7 @@ pub fn file_lock(home: &std::path::Path, writing: bool) -> anyhow::Result<std::f
         .write(true)
         .create(true)
         .truncate(false)
-        .open(home.join("plugin-files.lock"))?;
+        .open(home.join_local("plugin-files.lock"))?;
     if writing {
         file.try_lock()?;
     } else {

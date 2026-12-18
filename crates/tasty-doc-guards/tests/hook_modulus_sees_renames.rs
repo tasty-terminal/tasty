@@ -3,6 +3,7 @@
 //! 파일을 여는 검사에 삭제된 경로를 넘기지 않도록 D는 요구하지 않는다. 삭제가 필요한 검사는 별도로 수집한다.
 //! STAGED_RS가 같은 STAGED_ALL에서 파생되고 사용되는지도 문자열로 확인한다.
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::repo_root;
 
 const HOOK: &str = ".githooks/pre-commit";
@@ -13,7 +14,7 @@ const DERIVED_ASSIGN: &str = "STAGED_RS=";
 
 #[test]
 fn the_staged_modulus_includes_renames() {
-    let path = repo_root().join(HOOK);
+    let path = repo_root().join_local(HOOK);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("훅을 읽을 수 없다: {} — {e}", path.display()));
 

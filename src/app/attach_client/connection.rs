@@ -234,6 +234,7 @@ impl App {
                     saved_row: (target.row.is_some() || (target.user && target.profile.is_some()))
                         .then_some(local_ws_id),
                     op_seq: 0,
+                    created_workspaces: Vec::new(),
                     pending_op_focus: HashMap::new(),
                     agent_requests: Default::default(),
                     next_delta_focus: None,
@@ -262,9 +263,7 @@ impl App {
                     stop_after_events: None,
                 },
             });
-            tracing::info!(
-                "gui attach: mirror workspace {local_ws_id} (remote ws {workspace})"
-            );
+            tracing::info!("gui attach: mirror workspace {local_ws_id} (remote ws {workspace})");
             self.probe_remote_home(local_ws_id);
             if target.row.is_none() && target.user && target.profile.is_some() {
                 self.journal
@@ -447,6 +446,7 @@ impl App {
             sess.state.client_id = client_id;
             sess.state.bulk_port = port;
             sess.state.pending_op_focus.clear();
+            sess.state.created_workspaces.clear();
             sess.state.agent_requests.clear();
             sess.state.next_delta_focus = None;
             // 옛 연결의 목록 요청은 다시 응답하지 않는다. 소비자는 자체 timeout으로 실패 처리한다.

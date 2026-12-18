@@ -3,6 +3,7 @@
 //! is kept.
 use super::stall_budget::StallBudget;
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const MARKER: &str = "MARKER-OLD";
 const JOURNAL_ID: &str = "journal-0123456789abcdef0123456789abcdef";
@@ -18,7 +19,10 @@ impl TempHome {
         Self { dir }
     }
     fn database(&self) -> std::path::PathBuf {
-        self.dir.path().join("structure").join("journal.db")
+        self.dir
+            .path()
+            .join_local("structure")
+            .join_local("journal.db")
     }
 }
 impl Drop for TempHome {
@@ -42,10 +46,10 @@ fn import_slot(home: &TempHome) -> Vec<(u32, tasty_core::DataRef)> {
     let history = History(tasty_terminal::disk_scrollback::serialize_lines(
         &old.screen_snapshot_lines(),
     ));
-    let directory = home.dir.path().join("structure");
+    let directory = home.dir.path().join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":JOURNAL_ID,"phase":"Preparing"}),
         )

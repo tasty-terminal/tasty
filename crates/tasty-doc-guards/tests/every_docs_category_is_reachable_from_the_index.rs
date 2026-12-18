@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
 
@@ -73,7 +74,7 @@ fn unlinked<'a>(cats: &'a BTreeSet<String>, index: &str) -> Vec<&'a String> {
 
 fn without_own_index<'a>(cats: &'a BTreeSet<String>, docs_dir: &Path) -> Vec<&'a String> {
     cats.iter()
-        .filter(|c| !docs_dir.join(c).join("index.md").is_file())
+        .filter(|c| !docs_dir.join_local(c).join_local("index.md").is_file())
         .collect()
 }
 
@@ -86,7 +87,7 @@ fn every_category_has_its_own_index() {
         "docs/에서 분류를 {}개만 찾았다(2026-09-07 실측 9). 수집 범위와 실제 문서 삭제를 확인한다.",
         cats.len()
     );
-    let missing = without_own_index(&cats, &root.join("docs"));
+    let missing = without_own_index(&cats, &root.join_local("docs"));
     assert!(
         missing.is_empty(),
         "분류 색인이 없다: {missing:?}. 해당 영역의 문서를 찾을 수 있도록 index.md를 추가한다."
@@ -97,7 +98,7 @@ fn every_category_has_its_own_index() {
 fn every_category_is_named_in_the_root_index() {
     let root = repo_root();
     let cats = categories(&root);
-    let index = std::fs::read_to_string(root.join(ROOT_INDEX))
+    let index = std::fs::read_to_string(root.join_local(ROOT_INDEX))
         .unwrap_or_else(|e| panic!("{ROOT_INDEX} 를 읽지 못했다 — {e}"));
     assert!(
         cats.len() >= MIN_CATEGORIES,
@@ -173,7 +174,7 @@ fn the_two_reports_name_the_offender_and_leave_the_rest_alone() {
         "산문 언급은 링크가 아니고, 아예 없는 것도 링크가 아니다. 링크된 것은 안 섞인다"
     );
 
-    let missing_own = without_own_index(&cats, &repo_root().join("docs"));
+    let missing_own = without_own_index(&cats, &repo_root().join_local("docs"));
     assert_eq!(
         missing_own.iter().map(|s| s.as_str()).collect::<Vec<_>>(),
         vec!["zone-mentioned", "zone-unlinked"],

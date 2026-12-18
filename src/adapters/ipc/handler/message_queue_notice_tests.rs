@@ -22,7 +22,7 @@ impl Clock for StepClock {
         *self.0.lock().unwrap()
     }
     fn now_system(&self) -> SystemTime {
-        SystemTime::now()
+        tasty_utils::time::now_system()
     }
     fn now_unix_millis(&self) -> i64 {
         0

@@ -136,7 +136,9 @@ fn wait(
             return Ok(());
         }
         value["start"] = start.clone();
-        std::thread::sleep(POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now())));
+        tasty_utils::time::sleep(
+            POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now())),
+        );
     }
     Ok(())
 }
@@ -261,7 +263,7 @@ mod tests {
                     let _read = r.read_line(&mut line);
                     held.push(s);
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                tasty_utils::time::sleep(Duration::from_millis(5));
             }
             held.len()
         });
@@ -330,7 +332,7 @@ mod tests {
             IpcConnection::new(TcpStream::connect(("127.0.0.1", port))?)
         };
         let slow = move |left| -> anyhow::Result<IpcConnection> {
-            std::thread::sleep(Duration::from_millis(300));
+            tasty_utils::time::sleep(Duration::from_millis(300));
             connect(left)
         };
         let mut value = json!({"start": {"generation": 3, "state": "starting"}});

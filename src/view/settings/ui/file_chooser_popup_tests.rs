@@ -1,6 +1,7 @@
 //! 설정 창 파일 선택기 popup 의 셸 구조. 메인 파일 선택기처럼 셸 타이틀바가 없고
 //! 뷰가 그린 헤더 한 줄이 이동 손잡이다. 설정 창 PopupManager 로 실제 등록값을 그린다.
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const CONSUMER: &str = "file_chooser_popup_test";
 
@@ -1763,8 +1764,8 @@ fn alt_up_in_the_separate_folder_chooser_goes_to_the_parent() {
     let (mut p, mut st) = plain_panel();
     let mut h = crate::view::window_input::tests::Harness::new();
     // 만들지 않는 경로다(빈 읽기로 채운다). 동시 실행과 겹치지 않게 프로세스 번호를 붙인다.
-    let start =
-        std::env::temp_dir().join(format!("tasty-folder-chooser-child-{}", std::process::id()));
+    let start = std::env::temp_dir()
+        .join_local(format!("tasty-folder-chooser-child-{}", std::process::id()));
     let parent = start.parent().expect("부모 폴더").to_path_buf();
     drop(loaded_chooser(&mut h, &mut p, &mut st, start));
     h.key_with(&mut st, egui::Key::ArrowUp, egui::Modifiers::ALT, None);

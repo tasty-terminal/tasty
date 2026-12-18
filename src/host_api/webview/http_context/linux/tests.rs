@@ -4,6 +4,7 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 #[path = "tests/cache.rs"]
 mod cache;
 #[path = "tests/direct.rs"]
@@ -59,7 +60,7 @@ fn wait(mut condition: impl FnMut() -> bool) {
             while context.pending() {
                 context.iteration(false);
             }
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         }
         condition()
     });
@@ -251,7 +252,7 @@ fn non_utf8_real_profile_fails_closed_before_native_construction_and_retains_own
     std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
     let parent = home
         .path()
-        .join(std::ffi::OsStr::from_bytes(b"private-\xff"));
+        .join_local(std::ffi::OsStr::from_bytes(b"private-\xff"));
     std::fs::DirBuilder::new()
         .mode(0o700)
         .create(&parent)

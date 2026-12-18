@@ -2,6 +2,7 @@
 //! 기준과 예외 정책은 docs/dev-guide/complexity-gate.md를 따른다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const ALLOWLIST: &str = ".complexity-file-allowlist";
 
@@ -13,7 +14,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("읽을 수 없다: {} — {e}", path.display()))
 }

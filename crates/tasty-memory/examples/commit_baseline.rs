@@ -12,6 +12,8 @@
 #[path = "commit_baseline/writer.rs"]
 mod writer;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -128,7 +130,7 @@ impl Put for MemoryStore {
 impl Put for SlowStore {
     fn put_one(&mut self, key: &str) -> u64 {
         let v = self.inner.put_one(key);
-        thread::sleep(self.delay);
+        tasty_utils::time::sleep(self.delay);
         v
     }
     fn get_one(&self, key: &str) {
@@ -166,7 +168,7 @@ impl Dist {
 }
 
 fn open(dir: &Path, name: &str) -> MemoryStore {
-    let path = dir.join(name);
+    let path = dir.join_local(name);
     MemoryStore::open_with_config(&path, MemoryConfig::default()).expect("open file memory.db")
 }
 
@@ -192,7 +194,7 @@ fn single(store: &Arc<Mutex<dyn Put>>) -> Value {
         let t = Instant::now();
         lock(store).put_one(&format!("single.{i:06}"));
         d.push(t.elapsed());
-        thread::sleep(SINGLE_GAP);
+        tasty_utils::time::sleep(SINGLE_GAP);
     }
     json!({ "latency": d.json() })
 }
@@ -260,7 +262,7 @@ fn inflow(store: &Arc<Mutex<dyn Put>>) -> Value {
             while !stop.load(Ordering::Relaxed) {
                 let now = Instant::now();
                 if now < next {
-                    thread::sleep(next - now);
+                    tasty_utils::time::sleep(next - now);
                 }
                 late.push(Instant::now().saturating_duration_since(next));
                 let t = Instant::now();
@@ -282,7 +284,7 @@ fn inflow(store: &Arc<Mutex<dyn Put>>) -> Value {
         lock(store).put_one(&format!("inflow.{i:06}"));
         lat.push(t.elapsed());
         i += 1;
-        thread::sleep(INFLOW_GAP);
+        tasty_utils::time::sleep(INFLOW_GAP);
     }
     stop.store(true, Ordering::Relaxed);
     let (mut wait, mut late) = ticker.join().expect("ticker");
@@ -387,7 +389,7 @@ fn main() {
     let lat = fast_db.db_latency();
     out.line(&json!({
             "scenario": "setup",
-            "db": dir.join("fast.db"),
+            "db": dir.join_local("fast.db"),
             "prefill": PREFILL,
             "payload_bytes": serde_json::to_vec(&match payload() {
                 MemoryValue::Json(v) => v,
@@ -524,7 +526,7 @@ fn writer_scenarios(dir: &Path, out: &mut Out) {
 
 /// WAL 파일 크기. 없으면 0이다.
 fn wal_len(dir: &Path, name: &str) -> u64 {
-    std::fs::metadata(dir.join(format!("{name}-wal")))
+    std::fs::metadata(dir.join_local(format!("{name}-wal")))
         .map(|m| m.len())
         .unwrap_or(0)
 }

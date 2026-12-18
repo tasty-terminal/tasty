@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -96,7 +97,7 @@ impl Machines {
     /// 데이터 홈의 목록 파일 경로.
     pub fn path() -> Result<PathBuf, RegistryError> {
         tasty_utils::path::tasty_home()
-            .map(|home| home.join("machines.json"))
+            .map(|home| home.join_local("machines.json"))
             .ok_or(RegistryError::NoHome)
     }
 
@@ -199,7 +200,7 @@ mod tests {
     #[test]
     fn a_saved_list_reads_back_and_a_missing_file_is_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("nested").join("machines.json");
+        let path = dir.path().join_local("nested").join_local("machines.json");
         assert!(Machines::load_from(&path).unwrap().is_empty());
         let mut list = Machines::default();
         list.add("build-box", machine("box", &["linux", "gpu", "linux"]))
@@ -235,7 +236,7 @@ mod tests {
     #[test]
     fn a_file_that_is_not_a_list_is_an_error_not_an_empty_list() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("machines.json");
+        let path = dir.path().join_local("machines.json");
         std::fs::write(&path, "[1, 2").unwrap();
         assert!(matches!(
             Machines::load_from(&path),

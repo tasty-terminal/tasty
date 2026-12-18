@@ -47,7 +47,10 @@ impl ClientCommand for InputWait {
                 )
             )
         })?;
-        let mut conn = IpcConnection::new(stream)?;
+        let mut conn = IpcConnection::local(
+            stream,
+            crate::port_file::read_matching_record(ctx.port_file)?,
+        )?;
         let ended = follow(&self.request, |request| conn.send(request), POLL)
             .unwrap_or_else(|e| crate::rpc_error::exit_with(&e));
         match ended {
@@ -80,7 +83,7 @@ fn follow(
     loop {
         let view = send(&state)?;
         match view.get("status").and_then(Value::as_str) {
-            Some("open") => std::thread::sleep(poll),
+            Some("open") => tasty_utils::time::sleep(poll),
             Some("closed") => {
                 let reason = view.get("closed").and_then(Value::as_str).unwrap_or("?");
                 return Ok(match view.get("answer") {

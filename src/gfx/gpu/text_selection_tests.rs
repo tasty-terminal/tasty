@@ -4,6 +4,7 @@ use super::{
     take_copied_text,
 };
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 use winit::keyboard::{Key, KeyCode, NamedKey, NativeKey, NativeKeyCode, PhysicalKey, SmolStr};
 
 fn ch(c: &str) -> Key {
@@ -369,7 +370,7 @@ fn only_input_egui_reads_for_focus_holds_a_paste() {
 /// focus check.
 #[test]
 fn every_egui_frame_takes_its_input_through_the_paste_check() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src");
     let mut callers = Vec::new();
     let mut dirs = vec![root.clone()];
     while let Some(dir) = dirs.pop() {

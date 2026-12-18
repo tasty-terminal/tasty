@@ -4,7 +4,7 @@
 use super::*;
 
 fn a_file(root: &Path, name: &str) -> PathBuf {
-    let path = root.join(name);
+    let path = root.join_local(name);
     std::fs::write(&path, name).expect("write");
     path
 }
@@ -77,8 +77,8 @@ fn a_trash_success_that_leaves_the_item_is_a_failure() {
 
     #[cfg(unix)]
     {
-        let link = root.path().join("dangling");
-        std::os::unix::fs::symlink(root.path().join("nowhere"), &link).expect("symlink");
+        let link = root.path().join_local("dangling");
+        std::os::unix::fs::symlink(root.path().join_local("nowhere"), &link).expect("symlink");
         let shared = Shared::fixed(Choice::KeepBoth);
         shared.keep_on_trash(&link);
         let report = run_trash(&shared, std::slice::from_ref(&link));
@@ -86,9 +86,9 @@ fn a_trash_success_that_leaves_the_item_is_a_failure() {
         assert_eq!(report.failed[0].reason, Reason::StillThere);
 
         // 끝에 `/` 가 붙어도 휴지통 크레이트처럼 링크 자신을 본다. 링크가 가리키는 곳은 보지 않는다.
-        let folder = root.path().join("folder");
+        let folder = root.path().join_local("folder");
         std::fs::create_dir(&folder).expect("mkdir");
-        let to_folder = root.path().join("to folder");
+        let to_folder = root.path().join_local("to folder");
         std::os::unix::fs::symlink(&folder, &to_folder).expect("symlink");
         for link in [&link, &to_folder] {
             let mut slashed = link.clone().into_os_string();
@@ -109,9 +109,9 @@ fn a_trash_success_that_leaves_the_item_is_a_failure() {
 #[test]
 fn a_folder_link_replaced_by_a_new_link_to_the_same_folder_is_trashed() {
     let root = tempfile::tempdir().expect("tempdir");
-    let folder = root.path().join("folder");
+    let folder = root.path().join_local("folder");
     std::fs::create_dir(&folder).expect("mkdir");
-    let link = root.path().join("to folder");
+    let link = root.path().join_local("to folder");
     std::os::unix::fs::symlink(&folder, &link).expect("symlink");
     let mut slashed = link.clone().into_os_string();
     slashed.push("/");
@@ -129,14 +129,14 @@ fn a_folder_link_replaced_by_a_new_link_to_the_same_folder_is_trashed() {
 #[test]
 fn a_mark_through_a_linked_folder_holds_for_the_canonical_path() {
     let root = tempfile::tempdir().expect("tempdir");
-    let real = root.path().join("real");
+    let real = root.path().join_local("real");
     std::fs::create_dir(&real).expect("mkdir");
-    let alias = root.path().join("alias");
+    let alias = root.path().join_local("alias");
     std::os::unix::fs::symlink(&real, &alias).expect("symlink");
     let (trashed, copy) = (a_file(&real, "a.txt"), a_file(&real, "b.txt"));
     let shared = Shared::fixed(Choice::KeepBoth);
-    shared.keep_on_trash(&alias.join("a.txt"));
-    shared.keep_on_trash(&alias.join("b.txt"));
+    shared.keep_on_trash(&alias.join_local("a.txt"));
+    shared.keep_on_trash(&alias.join_local("b.txt"));
     let report = run_trash(&shared, std::slice::from_ref(&trashed));
     assert_eq!((report.done, report.failed.len()), (0, 1), "{report:?}");
     assert_eq!(report.failed[0].reason, Reason::StillThere);
@@ -151,16 +151,21 @@ fn a_mark_through_a_linked_folder_holds_for_the_canonical_path() {
 #[test]
 fn the_trash_gets_the_path_the_check_reads() {
     let root = tempfile::tempdir().expect("tempdir");
-    let canonical = root.path().canonicalize().expect("canonical root");
-    std::fs::create_dir(root.path().join("sub")).expect("mkdir");
+    let canonical =
+        tasty_utils::path_resolve::canonical_native(root.path()).expect("canonical root");
+    std::fs::create_dir(root.path().join_local("sub")).expect("mkdir");
     a_file(root.path(), "a.txt");
-    let roundabout = root.path().join("sub").join("..").join("a.txt");
+    let roundabout = root
+        .path()
+        .join_local("sub")
+        .join_local("..")
+        .join_local("a.txt");
     let copy = a_file(root.path(), "b.txt");
     // 링크는 Unix 에서만 만든다.
     #[cfg(unix)]
     let links = {
-        let link = root.path().join("dangling");
-        std::os::unix::fs::symlink(root.path().join("nowhere"), &link).expect("symlink");
+        let link = root.path().join_local("dangling");
+        std::os::unix::fs::symlink(root.path().join_local("nowhere"), &link).expect("symlink");
         let mut slashed = link.into_os_string();
         slashed.push("/");
         vec![PathBuf::from(slashed)]
@@ -181,18 +186,22 @@ fn the_trash_gets_the_path_the_check_reads() {
     };
     let expected: Vec<_> = asked
         .iter()
-        .map(|p| canonical.join(p.file_name().expect("a name")))
+        .map(|p| canonical.join_local(p.file_name().expect("a name")))
         .collect();
     assert_eq!(spelled(shared.sent_to_trash()), spelled(expected));
 
     let shared = Shared::fixed(Choice::KeepBoth);
-    let mut roundabout = root.path().join("sub").join("..").into_os_string();
+    let mut roundabout = root
+        .path()
+        .join_local("sub")
+        .join_local("..")
+        .into_os_string();
     roundabout.push("/b.txt");
     let undone = run_undo(&shared, &[copy_of(Path::new(&roundabout))]);
     assert_eq!((undone.done, undone.failed.len()), (1, 0), "{undone:?}");
     assert_eq!(
         spelled(shared.sent_to_trash()),
-        spelled(vec![canonical.join("b.txt")])
+        spelled(vec![canonical.join_local("b.txt")])
     );
     assert!(!copy.exists());
 }
@@ -202,8 +211,12 @@ fn the_trash_gets_the_path_the_check_reads() {
 #[test]
 fn the_stand_in_fails_like_the_crate_on_a_path_it_cannot_build() {
     let root = tempfile::tempdir().expect("tempdir");
-    let no_parent = root.path().join("nowhere");
-    let asked = [PathBuf::from("/"), PathBuf::new(), no_parent.join("a.txt")];
+    let no_parent = root.path().join_local("nowhere");
+    let asked = [
+        PathBuf::from("/"),
+        PathBuf::new(),
+        no_parent.join_local("a.txt"),
+    ];
     let report = run_trash(&Shared::fixed(Choice::KeepBoth), &asked);
     let reasons: Vec<_> = report.failed.iter().map(|f| f.reason.clone()).collect();
     let os = |e: trash::Error| Reason::Os(e.to_string());
@@ -246,7 +259,7 @@ fn a_path_that_resolves_to_the_root_is_not_trashed() {
 fn an_undo_whose_copy_the_trash_left_behind_is_a_failure() {
     let root = tempfile::tempdir().expect("tempdir");
     let copy = a_file(root.path(), "b.txt");
-    let made = root.path().join("new folder");
+    let made = root.path().join_local("new folder");
     std::fs::create_dir(&made).expect("mkdir");
     let shared = Shared::fixed(Choice::KeepBoth);
     shared.keep_on_trash(&copy);
@@ -295,7 +308,7 @@ fn the_stand_in_refuses_a_path_outside_its_limit() {
     let limit = tempfile::tempdir().expect("tempdir");
     let elsewhere = tempfile::tempdir().expect("tempdir");
     let outside = a_file(elsewhere.path(), "a.txt");
-    let limit = limit.path().canonicalize().expect("canonical");
+    let limit = tasty_utils::path_resolve::canonical_native(limit.path()).expect("canonical");
     drop(os_trash::remove_within(&limit, &outside));
 }
 
@@ -306,7 +319,7 @@ fn the_stand_in_limit_is_where_temp_items_go() {
     let parent = item.path().parent().expect("its parent");
     assert_eq!(
         os_trash::temp_limit(),
-        parent.canonicalize().expect("canonical")
+        tasty_utils::path_resolve::canonical_native(parent).expect("canonical")
     );
 }
 
@@ -316,7 +329,7 @@ fn the_stand_in_limit_is_where_temp_items_go() {
 fn a_trash_call_outside_the_temp_folder_stops_the_test() {
     let limit = os_trash::temp_limit();
     let root = limit.ancestors().last().expect("the root");
-    let missing = root.join("tasty-os-trash-test-no-such-entry");
+    let missing = root.join_local("tasty-os-trash-test-no-such-entry");
     run_trash(&Shared::fixed(Choice::KeepBoth), &[missing]);
 }
 
@@ -324,8 +337,8 @@ fn a_trash_call_outside_the_temp_folder_stops_the_test() {
 #[test]
 fn the_stand_in_reports_a_missing_path_like_the_trash() {
     let root = tempfile::tempdir().expect("tempdir");
-    let limit = root.path().canonicalize().expect("canonical");
-    let missing = root.path().join("missing");
+    let limit = tasty_utils::path_resolve::canonical_native(root.path()).expect("canonical");
+    let missing = root.path().join_local("missing");
     assert!(matches!(
         os_trash::remove_within(&limit, &missing),
         Err(trash::Error::CouldNotAccess { .. })
@@ -354,7 +367,7 @@ fn a_real_trash_takes_an_undone_copy_probe() {
         assert_eq!((undone.done, undone.failed.len()), (1, 0), "{undone:?}");
         assert!(!copy.exists());
         assert_eq!(
-            std::fs::read_to_string(trash.join("b.txt")).expect("the trashed copy"),
+            std::fs::read_to_string(trash.join_local("b.txt")).expect("the trashed copy"),
             "b.txt"
         );
     });

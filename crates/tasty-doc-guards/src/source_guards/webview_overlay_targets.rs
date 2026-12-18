@@ -4,6 +4,7 @@
 //! 텍스트 위치를 비교하며 조건 분기의 실제 실행 여부는 판단하지 않는다.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 /// 종류별로 대상을 기록하는 파일. 새 종류를 더하면 여기와 `TargetKind` 를 함께 고친다.
 const SITES: &[(&str, &str)] = &[
@@ -13,7 +14,7 @@ const SITES: &[(&str, &str)] = &[
 ];
 
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");

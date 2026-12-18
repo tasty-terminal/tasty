@@ -6,6 +6,7 @@
 //! popup 등록처는 gui feature에서만 사용할 수 있고 무대 검사는 헤드리스에서도 실행된다.
 //! 출력 명부는 --nocapture로 볼 수 있으며 통과한 시험의 기본 출력에는 숨겨진다.
 
+use tasty_utils::local_path::LocalPathExt as _;
 const CATALOG_ROOT: &str = "crates/tasty-gallery/src/catalog";
 
 const CATALOG_TREE: &str = "crates/tasty-gallery/src/catalog.rs";
@@ -13,10 +14,10 @@ const CATALOG_TREE: &str = "crates/tasty-gallery/src/catalog.rs";
 /// 전송 진행·실패나 적용 범위처럼 여러 popup ID가 한 specimen을 공유할 수 있다.
 #[cfg(feature = "gui")]
 const POPUP_SPECIMENS: &[(&str, &str)] = &[
+    ("screenshot_queue", "components/capture_queue.rs"),
     ("notifications", "components/notification_panel.rs"),
     ("convert_surface", "components/convert.rs"),
     ("script_changed_confirm", "components/script_confirm.rs"),
-    #[cfg(target_os = "linux")]
     ("fallback_menu", "components/explorer_context_menu.rs"),
     ("rename", "components/rename_popup.rs"),
     ("explorer_properties", "components/explorer_file_info.rs"),
@@ -64,6 +65,7 @@ const POPUP_WITHOUT_SPECIMEN: &[(&str, &str)] = &[];
 const STAGE_SPECIMENS: &[(&str, &str)] = &[
     ("blank", "components/fullscreen_stage.rs"),
     ("notifications", "components/fullscreen_stage.rs"),
+    ("screenshot_selector", "components/capture_queue.rs"),
 ];
 
 /// specimen이 없는 무대와 미완성 사유.
@@ -97,7 +99,7 @@ fn check(
     );
 
     let root = super::repo_root();
-    let tree = std::fs::read_to_string(root.join(CATALOG_TREE)).unwrap_or_default();
+    let tree = std::fs::read_to_string(root.join_local(CATALOG_TREE)).unwrap_or_default();
     assert!(
         tree.len() > 1000,
         "카탈로그 `{CATALOG_TREE}`를 읽지 못해 모듈 경로를 확인할 수 없다"
@@ -115,7 +117,7 @@ fn check(
                 file!()
             );
         };
-        let path = root.join(CATALOG_ROOT).join(rel);
+        let path = root.join_local(CATALOG_ROOT).join_local(rel);
         assert!(
             path.is_file(),
             "{what} `{id}` 의 specimen 으로 적힌 `{rel}` 이 없다 — 파일이 옮겨졌으면 명부를 따라 옮겨라"

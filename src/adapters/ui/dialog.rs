@@ -219,10 +219,11 @@ fn explorer_name_rules(
     surface_id: u32,
     path: &std::path::Path,
 ) -> bool {
-    crate::adapters::ui::surface::explorer::create::windows_rules(
-        path,
-        engine.mirror_workspace_of(surface_id).is_some(),
-    )
+    engine
+        .explorer_syntax(surface_id, path)
+        .map_or(cfg!(windows), |syntax| {
+            syntax == tasty_utils::host_path::PathSyntax::Windows
+        })
 }
 
 /// 이름 바꾸기 대화상자의 이름 검사. 새 항목 입력과 같은 규칙(빈 이름·금지 글자·앞뒤 공백·예약 이름)이다.
@@ -301,7 +302,13 @@ fn rename_target_exists(
             binding.current_in(engine)
                 && (engine.mirror_workspace_of(*surface_id).is_some() || path.exists())
         }
-        RenameTarget::ExplorerAddFavorite { path } => path.exists(),
+        RenameTarget::ExplorerAddFavorite { path, binding } => {
+            binding.current_in(engine)
+                && match binding.mirror_workspace() {
+                    Some(ws) => engine.favorite_host(ws).is_some(),
+                    None => !engine.is_mirror_surface(binding.surface_id()) && path.exists(),
+                }
+        }
         RenameTarget::NewCategory => true,
         RenameTarget::CategoryName { cat_id } => engine.category_index(*cat_id).is_some(),
     }
@@ -333,8 +340,31 @@ fn apply_rename(
                 apply_rename_explorer_entry(state, engine, surface_id, path, buffer)
             }
         }
-        RenameTarget::ExplorerAddFavorite { path } => {
-            apply_rename_explorer_add_favorite(state, path, buffer)
+        RenameTarget::ExplorerAddFavorite { path, binding } => {
+            if !binding.current_in(engine) {
+                return;
+            }
+            if let Some(ws) = binding.mirror_workspace() {
+                if engine.favorite_host(ws).is_none() {
+                    return;
+                }
+                let Some(path) = path.to_str() else { return };
+                let change = tasty_ipc::favorites::Change::Add(tasty_ipc::favorites::Favorite {
+                    path: path.into(),
+                    label: buffer,
+                });
+                state.dispatch_intent(
+                    crate::intent::Intent::Engine(
+                        crate::app::engine_action::EngineAction::MirrorFavorite {
+                            target: binding,
+                            change,
+                        },
+                    )
+                    .from_user_context_menu(),
+                );
+            } else if !engine.is_mirror_surface(binding.surface_id()) {
+                apply_rename_explorer_add_favorite(state, path, buffer)
+            }
         }
         RenameTarget::NewCategory => apply_rename_new_category(state, buffer),
         RenameTarget::CategoryName { cat_id } => apply_rename_category_name(state, cat_id, buffer),

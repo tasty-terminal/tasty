@@ -23,8 +23,7 @@ struct Marker {
 
 fn marker() -> Marker {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|elapsed| elapsed.subsec_nanos())
         .unwrap_or_default();
     let nonce = format!(
@@ -279,7 +278,7 @@ fn a_child_is_published_before_its_command_runs_and_the_reply_waits_for_the_subm
     assert_eq!(replay.result, response.result);
     for _ in 0..50 {
         turn(&mut journal, &mut session);
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(2));
     }
     assert_eq!(
         outputs(&session, child, &marker),
@@ -319,7 +318,7 @@ fn a_child_held_after_publication_never_receives_the_late_submit() {
     assert_eq!(child_surface(&session), Some(child), "the structure stays");
     for _ in 0..50 {
         turn(&mut journal, &mut session);
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(2));
     }
     assert_eq!(
         outputs(&session, child, &marker),
@@ -364,7 +363,7 @@ fn a_held_relationship_receipt_keeps_command_and_original_reply_pending_after_pu
     // cannot have been submitted because the retained spawn has not consumed its index receipt.
     let path = tasty_utils::path::tasty_home()
         .unwrap()
-        .join("child-terminals.json");
+        .join_local("child-terminals.json");
     let parent = session.core_state.local_workspaces()[0].all_surface_ids()[0].to_string();
     loop {
         let reserved = std::fs::read(&path)

@@ -379,6 +379,7 @@ mod tests {
     };
     use std::cell::Cell;
     use std::sync::OnceLock;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn a_missing_library_name_is_not_loadable() {
@@ -560,7 +561,7 @@ mod tests {
     }
 
     fn workspace_lock() -> String {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("../../Cargo.lock");
         std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("failed to read {}: {e}", path.display()))
     }

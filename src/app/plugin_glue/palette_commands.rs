@@ -26,11 +26,17 @@ impl App {
     /// 플러그인 활성 상태가 바뀌면 갱신한다.
     /// 창 복원 때 옛 목록을 표시하지 않도록 parked 상태도 함께 갱신한다.
     pub(crate) fn refresh_palette_plugin_commands(&mut self) {
+        let menus = self
+            .plugin_manager
+            .as_ref()
+            .map(crate::view::main::plugin_menu::catalog)
+            .unwrap_or_default();
         let (commands, guides) = match self.plugin_manager.as_ref() {
             Some(mgr) => (mgr.plugin_palette_commands(), tutorial_guides(mgr)),
             None => return,
         };
         for (state, _engine) in self.engines_mut().sessions() {
+            state.dialogs.surface_menus = menus.clone();
             state.palette_plugin_commands = commands.clone();
             state.tutorial.set_plugin_guides(&guides);
         }

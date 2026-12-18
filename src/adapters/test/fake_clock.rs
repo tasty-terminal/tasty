@@ -1,6 +1,6 @@
 //! 시험용 시계를 생성 시각에 고정한다.
 
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime};
 
 use crate::ports::clock::Clock;
 
@@ -12,8 +12,8 @@ pub struct FakeClock {
 impl FakeClock {
     pub fn new() -> Self {
         Self {
-            base_instant: Instant::now(),
-            base_system: SystemTime::now(),
+            base_instant: tasty_utils::time::monotonic_now(),
+            base_system: tasty_utils::time::now_system(),
         }
     }
 }
@@ -31,12 +31,5 @@ impl Clock for FakeClock {
 
     fn now_system(&self) -> SystemTime {
         self.base_system
-    }
-
-    fn now_unix_millis(&self) -> i64 {
-        let now = self.now_system();
-        now.duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis() as i64)
-            .unwrap_or(0)
     }
 }

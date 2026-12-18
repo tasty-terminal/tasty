@@ -8,6 +8,8 @@
 mod attach_common;
 mod common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use tasty_doc_guards::git_env;
 
 use attach_common::{
@@ -39,6 +41,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
         .env("GIT_AUTHOR_EMAIL", "test@tasty.invalid")
         .env("GIT_COMMITTER_NAME", "Tasty Test")
         .env("GIT_COMMITTER_EMAIL", "test@tasty.invalid")
+        .env("GIT_COMMITTER_DATE", "1794961800 +0900")
         .output()
         .unwrap_or_else(|e| panic!("failed to run git {args:?}: {e}"));
     assert!(
@@ -56,10 +59,10 @@ fn make_test_repo(tag: &str) -> (tempfile::TempDir, std::path::PathBuf) {
         .unwrap();
     let dir = owned.path().to_path_buf();
     git(&dir, &["init", "-q", "-b", "main"]);
-    std::fs::write(dir.join("README.md"), b"hello\n").unwrap();
+    std::fs::write(dir.join_local("README.md"), b"hello\n").unwrap();
     git(&dir, &["add", "README.md"]);
     git(&dir, &["commit", "-q", "-m", "initial commit"]);
-    std::fs::write(dir.join("untracked.txt"), b"scratch\n").unwrap();
+    std::fs::write(dir.join_local("untracked.txt"), b"scratch\n").unwrap();
     (owned, dir)
 }
 
@@ -98,6 +101,9 @@ fn git_query_snapshot_matches_real_repo_over_attach_channel() {
     let log_entries = result["log_entries"].as_array().expect("log_entries array");
     assert_eq!(log_entries.len(), 1, "expected 1 commit: {log_entries:?}");
     assert_eq!(log_entries[0]["summary"], "initial commit");
+    assert_eq!(log_entries[0]["time"], "2026-11-18 00:30");
+    assert_eq!(log_entries[0]["unix_secs"], 1_794_961_800);
+    assert_eq!(log_entries[0]["offset_minutes"], 540);
 
     let status_entries = result["status_entries"]
         .as_array()
@@ -132,7 +138,7 @@ fn git_query_snapshot_reflects_new_commit_after_refresh() {
     assert_eq!(first["ok"], true);
     assert_eq!(first["log_entries"].as_array().unwrap().len(), 1);
 
-    std::fs::write(repo.join("second.txt"), b"more\n").unwrap();
+    std::fs::write(repo.join_local("second.txt"), b"more\n").unwrap();
     git(&repo, &["add", "second.txt"]);
     git(&repo, &["commit", "-q", "-m", "second commit"]);
 
@@ -163,7 +169,7 @@ fn git_query_diff_returns_hunks_for_modified_file() {
     let server = common::shared();
     let ws = server.create_workspace("git-query-diff");
     let (_owned, repo) = make_test_repo("diff");
-    std::fs::write(repo.join("README.md"), b"hello\nworld\n").unwrap();
+    std::fs::write(repo.join_local("README.md"), b"hello\nworld\n").unwrap();
 
     let mut stream = open_workspace_attach(server.port(), ws.id);
     write_control_frame(

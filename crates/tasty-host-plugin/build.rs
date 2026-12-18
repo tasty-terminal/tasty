@@ -3,6 +3,9 @@
 //! release 계열 빌드에서 두 슬롯 모두 zero로 준비되면 경고한다.
 //! 키 준비: docs/dev-guide/plugin-packaging.md.
 
+#[path = "../tasty-utils/src/local_path.rs"]
+mod local_path;
+use crate::local_path::LocalPathExt as _;
 use std::path::{Path, PathBuf};
 
 const KEY_LEN: usize = 32;
@@ -22,8 +25,8 @@ fn main() {
 
     // OUT_DIR 로 두 pubkey 를 staging. include_bytes! 가 이 경로를 참조한다.
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR not set by cargo"));
-    stage_key(release_key, &out_dir.join("release-pubkey.bin"));
-    stage_key(dev_key, &out_dir.join("dev-pubkey.bin"));
+    stage_key(release_key, &out_dir.join_local("release-pubkey.bin"));
+    stage_key(dev_key, &out_dir.join_local("dev-pubkey.bin"));
 
     let profile = std::env::var("PROFILE").unwrap_or_default();
     let is_release_like = profile == "release";

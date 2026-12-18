@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::{KNOWN_CTORS, method_table};
 
 const TOKEN_SOURCE: &str = "crates/tasty-plugin-manifest/src/types.rs";
@@ -25,7 +26,7 @@ fn root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = root().join(rel);
+    let path = root().join_local(rel);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 

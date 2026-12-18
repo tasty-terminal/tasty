@@ -42,7 +42,7 @@ fn add_second_plugin(d: &Path, deps: &str) {
 
 /// 루트 Cargo.toml의 members 앞에 두 번째 플러그인을 넣는다.
 fn add_second_member(d: &Path) {
-    let p = d.join("Cargo.toml");
+    let p = d.join_local("Cargo.toml");
     let src = fs::read_to_string(&p).expect("루트 Cargo.toml");
     assert_eq!(
         src.matches("members = [").count(),
@@ -399,7 +399,7 @@ fn a_fixture_only_change_does_not_query_the_dependency_closure() {
 
     let stub = tempfile::tempdir().expect("스텁 디렉토리");
     tasty_test_support::write_executable(
-        &stub.path().join("cargo"),
+        &stub.path().join_local("cargo"),
         "#!/bin/sh\necho zz-cargo-called >&2\nexit 101\n",
     )
     .expect("스텁 작성");
@@ -498,7 +498,7 @@ fn a_widened_root_still_reads_the_lock_file() {
 
 fn scan(body: &str) -> (i32, String) {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
-    let p = dir.path().join("in.toml");
+    let p = dir.path().join_local("in.toml");
     fs::write(&p, body).expect("입력 쓰기");
     let out = git_env::command("awk")
         .arg("-f")
@@ -669,7 +669,7 @@ fn an_outside_dependency_linked_only_by_a_locked_plugin_skips_its_closure() {
 
     let stub = tempfile::tempdir().expect("스텁 디렉토리");
     tasty_test_support::write_executable(
-        &stub.path().join("cargo"),
+        &stub.path().join_local("cargo"),
         format!(
             "#!/bin/sh\nif [ \"$1\" = tree ]; then echo zz-cargo-tree-called >&2; exit 101; fi\nexec \"{real}\" \"$@\"\n",
             real = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into())

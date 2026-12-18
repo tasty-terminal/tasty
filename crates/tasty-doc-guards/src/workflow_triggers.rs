@@ -780,9 +780,10 @@ impl FilterFreeCoverage {
 #[cfg(test)]
 mod coverage_tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
 
     fn coverage() -> FilterFreeCoverage {
-        filter_free_coverage(&crate::repo_root().join(".github/workflows"))
+        filter_free_coverage(&crate::repo_root().join_local(".github/workflows"))
             .unwrap_or_else(|bad| panic!("판독하지 못한 워크플로: {bad:?}"))
     }
 
@@ -800,7 +801,7 @@ mod coverage_tests {
     fn a_folded_scalar_narrowing_is_seen() {
         let dir = crate::temp_scratch::Scratch::new("folded-coverage");
         std::fs::write(
-            dir.path().join("fixture.yml"),
+            dir.path().join_local("fixture.yml"),
             "on:\n  push:\njobs:\n  auto:\n    steps:\n      - run: >\n          cargo test -p tasty\n          --test fixture_guard\n",
         )
         .expect("write folded workflow");
@@ -866,7 +867,7 @@ mod coverage_tests {
     /// 잡이 여럿인 실제 워크플로에서도 파일 수보다 많은 잡 본문을 읽는지 확인한다.
     #[test]
     fn the_repo_has_more_automatic_job_bodies_than_workflow_files() {
-        let dir = crate::repo_root().join(".github/workflows");
+        let dir = crate::repo_root().join_local(".github/workflows");
         let mut files = 0usize;
         let mut bodies = 0usize;
         for e in std::fs::read_dir(&dir)
@@ -1187,6 +1188,7 @@ jobs:
 #[cfg(test)]
 mod shared_reader_tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
 
     /// 이름 없는 스텝(`- run:`·`- id:`로 시작)은 앞 스텝에 합쳐지지 않고 제 순번을 받는다.
     #[test]
@@ -1294,7 +1296,7 @@ mod shared_reader_tests {
     fn scratch_workflows(what: &str, files: &[(&str, &str)]) -> crate::temp_scratch::Scratch {
         let dir = crate::temp_scratch::Scratch::new(what);
         for (name, text) in files {
-            std::fs::write(dir.path().join(name), text)
+            std::fs::write(dir.path().join_local(name), text)
                 .unwrap_or_else(|e| panic!("{name}를 못 썼다: {e}"));
         }
         dir
@@ -1327,7 +1329,7 @@ mod shared_reader_tests {
     #[test]
     fn filter_free_workspace_exclusions_apply_per_call() {
         let dir = crate::temp_scratch::Scratch::new("workflow-excludes");
-        let file = dir.path().join("ci.yml");
+        let file = dir.path().join_local("ci.yml");
         let yaml = "on:\n  push:\njobs:\n  ci:\n    steps:\n      - run: cargo test --workspace --exclude tasty-gallery\n";
         std::fs::write(&file, yaml).expect("write workflow");
         let coverage = filter_free_coverage(dir.path()).expect("parse workflow");
@@ -1351,7 +1353,7 @@ mod shared_reader_tests {
     #[test]
     fn one_run_line_can_restore_an_excluded_package() {
         let dir = crate::temp_scratch::Scratch::new("workflow-commands");
-        let file = dir.path().join("ci.yml");
+        let file = dir.path().join_local("ci.yml");
         std::fs::write(
             file,
             "on:\n  push:\njobs:\n  ci:\n    steps:\n      - run: cargo test --workspace --exclude tasty-gallery && cargo test -p tasty-gallery\n",
@@ -1366,7 +1368,7 @@ mod shared_reader_tests {
     #[test]
     fn a_named_test_does_not_narrow_the_next_workspace_call() {
         let dir = crate::temp_scratch::Scratch::new("workflow-narrowed-then-whole");
-        let file = dir.path().join("ci.yml");
+        let file = dir.path().join_local("ci.yml");
         std::fs::write(
             file,
             "on:\n  push:\njobs:\n  ci:\n    steps:\n      - run: cargo test -p tasty-gallery --test mono_metrics; cargo test --workspace\n",
@@ -1381,7 +1383,7 @@ mod shared_reader_tests {
     #[test]
     fn non_executing_cargo_mentions_leave_coverage_empty() {
         let dir = crate::temp_scratch::Scratch::new("workflow-non-execution");
-        let file = dir.path().join("ci.yml");
+        let file = dir.path().join_local("ci.yml");
         let head = "on:\n  push:\njobs:\n  ci:\n    runs-on: ubuntu-latest\n";
         let steps = "    steps:\n";
         let command = "cargo test --workspace --exclude tasty-gallery";
@@ -1416,8 +1418,12 @@ mod shared_reader_tests {
     #[test]
     fn crossplatform_workflow_keeps_its_direct_cargo_calls() {
         let file = "crossplatform-check.yml";
-        let yaml = std::fs::read_to_string(crate::repo_root().join(".github/workflows").join(file))
-            .expect("read workflow");
+        let yaml = std::fs::read_to_string(
+            crate::repo_root()
+                .join_local(".github/workflows")
+                .join_local(file),
+        )
+        .expect("read workflow");
         let calls = automatic_cargo_test_tails(file, &yaml).expect("parse workflow");
         assert_eq!(
             calls,
@@ -1462,7 +1468,7 @@ mod shared_reader_tests {
     #[test]
     fn cargo_calls_before_an_uncertain_suffix_still_count() {
         let dir = crate::temp_scratch::Scratch::new("workflow-command-prefix");
-        let file = dir.path().join("ci.yml");
+        let file = dir.path().join_local("ci.yml");
         let head = "on:\n  push:\njobs:\n  ci:\n    runs-on: ubuntu-latest\n    steps:\n";
         let case = [
             (

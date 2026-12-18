@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 pub fn ago(age: Duration) -> Instant {
     let now = Instant::now();
     now.checked_sub(age).unwrap_or_else(|| {
-        std::thread::sleep(age);
+        crate::time::sleep(age);
         now
     })
 }
@@ -24,7 +24,7 @@ pub fn holds_by(deadline: Instant, mut holds: impl FnMut() -> bool) -> bool {
         if Instant::now() >= deadline {
             return holds();
         }
-        std::thread::sleep(Duration::from_millis(2));
+        crate::time::sleep(Duration::from_millis(2));
     }
 }
 
@@ -49,7 +49,7 @@ fn pause(interval: Duration) {
     if interval.is_zero() {
         std::thread::yield_now();
     } else {
-        std::thread::sleep(interval);
+        crate::time::sleep(interval);
     }
 }
 

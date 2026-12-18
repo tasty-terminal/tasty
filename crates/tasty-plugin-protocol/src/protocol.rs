@@ -771,6 +771,8 @@ pub struct PopupSetContextParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PopupCloseReason {
+    /// 호스트가 종료된 소유자의 표시물을 거둔다.
+    PluginStopped,
     /// 사용자가 popup 바깥을 클릭했고 매니페스트가 dismiss_on_outside_click=true.
     OutsideClick,
     /// 사용자가 Esc 키를 눌렀음.
@@ -923,6 +925,8 @@ pub struct BannerSetContextParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BannerCloseReason {
+    /// 호스트가 종료된 소유자의 표시물을 거둔다.
+    PluginStopped,
     /// The layout node no longer belongs to the opening window.
     ScopeGone,
     /// TTL 카운트다운이 0 에 도달해 자동 소멸.

@@ -1,6 +1,7 @@
 use super::super::Entry;
 use super::*;
 use std::{io::Read, path::PathBuf, process::Command};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn junction(link: &Path, target: &Path) {
     let output = Command::new("cmd")
@@ -13,22 +14,27 @@ fn junction(link: &Path, target: &Path) {
 }
 fn fixture(ancestor: bool) -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let approved = dir.path().join("approved");
-    let outside = dir.path().join("outside");
+    let approved = dir.path().join_local("approved");
+    let outside = dir.path().join_local("outside");
     let suffix = if ancestor { "sub" } else { "" };
-    std::fs::create_dir_all(approved.join(suffix)).unwrap();
-    std::fs::create_dir_all(outside.join(suffix)).unwrap();
-    let source = approved.join(suffix).join("entry.html");
+    std::fs::create_dir_all(approved.join_local(suffix)).unwrap();
+    std::fs::create_dir_all(outside.join_local(suffix)).unwrap();
+    let source = approved.join_local(suffix).join_local("entry.html");
     std::fs::write(&source, b"approved entry").unwrap();
-    std::fs::write(outside.join(suffix).join("entry.html"), vec![b'X'; 49152]).unwrap();
+    std::fs::write(
+        outside.join_local(suffix).join_local("entry.html"),
+        vec![b'X'; 49152],
+    )
+    .unwrap();
     (dir, approved, outside, source)
 }
 #[test]
 fn root_and_ancestor_redirect_before_pin_are_rejected() {
     for ancestor in [false, true] {
         let (dir, approved, outside, source) = fixture(ancestor);
-        let canonical = source.parent().unwrap().canonicalize().unwrap();
-        let held = dir.path().join("held");
+        let canonical =
+            tasty_utils::path_resolve::canonical_native(source.parent().unwrap()).unwrap();
+        let held = dir.path().join_local("held");
         for _ in 0..3 {
             std::fs::rename(&approved, &held).unwrap();
             junction(&approved, &outside);
@@ -43,9 +49,10 @@ fn root_and_ancestor_redirect_before_pin_are_rejected() {
 fn original_root_survives_repeated_root_and_ancestor_redirects() {
     for ancestor in [false, true] {
         let (dir, approved, outside, source) = fixture(ancestor);
-        let canonical = source.parent().unwrap().canonicalize().unwrap();
+        let canonical =
+            tasty_utils::path_resolve::canonical_native(source.parent().unwrap()).unwrap();
         let root = Root::open(&canonical).unwrap();
-        let held = dir.path().join("held");
+        let held = dir.path().join_local("held");
         for _ in 0..3 {
             let swapped = match std::fs::rename(&approved, &held) {
                 Ok(()) => true,
@@ -76,17 +83,19 @@ fn original_root_survives_repeated_root_and_ancestor_redirects() {
 #[test]
 fn relative_intermediate_junction_and_traversal_are_rejected() {
     let (dir, approved, outside, source) = fixture(false);
-    let root = Root::open(&source.parent().unwrap().canonicalize().unwrap()).unwrap();
-    let sub = approved.join("sub");
+    let root =
+        Root::open(&tasty_utils::path_resolve::canonical_native(source.parent().unwrap()).unwrap())
+            .unwrap();
+    let sub = approved.join_local("sub");
     std::fs::create_dir(&sub).unwrap();
-    std::fs::write(sub.join("entry.html"), b"inside").unwrap();
+    std::fs::write(sub.join_local("entry.html"), b"inside").unwrap();
     let relative = Path::new(r"sub\entry.html");
     let mut control = root.open_file(relative).unwrap();
     let mut bytes = Vec::new();
     control.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"inside");
     drop(control);
-    std::fs::remove_file(sub.join("entry.html")).unwrap();
+    std::fs::remove_file(sub.join_local("entry.html")).unwrap();
     std::fs::remove_dir(&sub).unwrap();
     junction(&sub, &outside);
     assert!(root.open_file(relative).is_err());
@@ -98,7 +107,7 @@ fn relative_intermediate_junction_and_traversal_are_rejected() {
     ] {
         assert!(root.open_file(Path::new(path)).is_err());
     }
-    std::fs::remove_dir(approved.join("sub")).unwrap();
+    std::fs::remove_dir(approved.join_local("sub")).unwrap();
     drop(root);
     dir.close().unwrap();
 }
@@ -106,9 +115,9 @@ fn relative_intermediate_junction_and_traversal_are_rejected() {
 #[test]
 fn ordinary_root_replacement_does_not_reauthorize_a_new_identity() {
     let (dir, approved, _outside, source) = fixture(false);
-    let canonical = source.parent().unwrap().canonicalize().unwrap();
+    let canonical = tasty_utils::path_resolve::canonical_native(source.parent().unwrap()).unwrap();
     let root = Root::open(&canonical).unwrap();
-    let held = dir.path().join("held");
+    let held = dir.path().join_local("held");
     // Swap in the pin-to-file-open gap. Windows may refuse ancestor renames once a
     // descendant file is open, so do not rely on that additional OS restriction.
     std::fs::rename(&approved, &held).unwrap();

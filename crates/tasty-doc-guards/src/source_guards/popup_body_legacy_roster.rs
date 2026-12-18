@@ -311,6 +311,7 @@ const RETIRED: &[(&str, &str)] = &[
 const BODY_PROJECTIONS: &[&str] = &[
     "|ui,state,_,_|super::display_windows::draw(ui,&mutstate.dialogs.displays)",
     "|ui,state,engine,cx|{body(ui,|intent|state.dispatch_intent(intent),engine,cx)}",
+    "|ui,state,_,_|state.dialogs.capture_queue.draw(ui)",
     "|ui,state,engine,cx|{super::child_graph::draw(ui,state.child_graph_catalog.clone(),|sid|state.reveal_surface(engine,sid),engine,cx,)}",
     "|ui,state,engine,cx|super::explorer_properties::draw(ui,super::explorer_properties::property_view(cx.payload,&state.explorer_views),&engine.settings.general.explorer_props_time_format,cx,|action,props|action.apply(props,state,engine),)",
     "|ui,state,engine,cx|super::port_scanner::draw_port_scanner_popup(ui,&mutstate.port_scan,&mutstate.port_favorites_scan,&state.navigation,engine,cx.instance,).finish(|intent|state.dispatch_intent(intent))",

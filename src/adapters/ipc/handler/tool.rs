@@ -35,6 +35,9 @@ pub fn handle_list(
                 ToolAction::OpenSurface { surface_kind } => {
                     json!({ "kind": "open_surface", "surface_kind": surface_kind })
                 }
+                ToolAction::OpenWindow { window_id } => {
+                    json!({"kind":"open_window","window_id":window_id})
+                }
                 ToolAction::OpenPopup { popup_id } => {
                     json!({ "kind": "open_popup", "popup_id": popup_id })
                 }
@@ -66,6 +69,15 @@ pub fn handle_invoke(
     let Some(item) = state.tool_registry.find(key) else {
         return JsonRpcResponse::error(id, -32602, format!("tool item '{key}' not found"));
     };
+    if let ToolAction::OpenWindow { window_id } = &item.action {
+        let crate::plugin::tool_registry::ToolSource::Plugin { plugin_id, .. } = &item.source;
+        state.dialogs.plugin_window_requests.push((
+            plugin_id.clone(),
+            window_id.clone(),
+            params["origin"] == "user",
+        ));
+        return JsonRpcResponse::success(id, json!({"invoked":key}));
+    }
     let read = engine.read();
     let target = state.command_target(&read);
     match crate::adapters::ui::tools_menu::run_tool(state, &read, &item, &target, None, |_| {}) {

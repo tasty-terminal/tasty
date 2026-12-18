@@ -58,6 +58,7 @@ pub struct PlatformWebView {
     origin_thread: std::thread::ThreadId,
     /// 원격 차단의 실효값(전역 || 문서 허용)과 content filter.
     remote: RemoteBlock,
+    messages: Rc<super::message::Channel>,
     nav_state: Rc<Cell<NavState>>,
     /// web process가 끝났고 동기화 루프가 아직 꺼내 가지 않았다.
     content_process_ended: Rc<Cell<bool>>,
@@ -308,6 +309,7 @@ impl PlatformWebView {
         let pending_navigations = Rc::new(RefCell::new(Vec::new()));
         let script_gate: Rc<RefCell<Option<ScriptGate>>> = Rc::new(RefCell::new(None));
         // 실패 후 Finished가 와도 Failed를 Done으로 덮지 않는다.
+        let messages = Rc::new(super::message::Channel::default());
         let nav_state = Rc::new(Cell::new(NavState::Idle));
         let content_process_ended = Rc::new(Cell::new(false));
         // 비동기 선택 질의 뒤 입력·문서 교체·폐기가 있었는지 판정한다.
@@ -374,8 +376,10 @@ impl PlatformWebView {
             let committed = committed_url.clone();
             // load-changed는 main frame 로드에서만 온다(측정은 docs/surfaces/html/index.md의 OS별 적용 절). 화면 문서는 commit에서 기록한다.
             let edit_guard = edit_guard.clone();
+            let started = messages.clone();
             webview.connect_load_changed(move |wv, event| match event {
                 LoadEvent::Started => {
+                    started.started();
                     edit_guard.bump();
                     tracing::debug!("WebView surface {surface_id}: load started");
                     loads.borrow_mut().started();
@@ -482,7 +486,15 @@ impl PlatformWebView {
         {
             let bridge = key_bridge.clone();
             let edit_guard = edit_guard.clone();
+            let menu_bridge = bridge.clone();
+            webview.connect_context_menu(move |_, _, _, _| true);
             webview.connect_button_press_event(move |_wv, _ev| {
+                if _ev.button() == 3 {
+                    edit_guard.bump();
+                    let (x, y) = _ev.position();
+                    menu_bridge.context_menu(surface_id, x, y);
+                    return gtk::glib::Propagation::Stop;
+                }
                 edit_guard.bump();
                 bridge.note_press(surface_id);
                 gtk::glib::Propagation::Proceed
@@ -540,6 +552,7 @@ impl PlatformWebView {
             x11_display: display as _,
             origin_thread: std::thread::current().id(),
             remote,
+            messages,
             nav_state,
             content_process_ended,
             loads,
@@ -1163,6 +1176,27 @@ fn pump_gtk() {
 
 mod key_codes;
 use key_codes::{gdk_keyval_to_winit_key, gdk_state_to_winit_mods, x11_keycode_to_physical};
+
+impl PlatformWebView {
+    pub(super) fn messages(&self) -> &Rc<super::message::Channel> {
+        &self.messages
+    }
+    pub(crate) fn message_scripts_allowed(&self) -> bool {
+        self.script_gate
+            .borrow()
+            .as_ref()
+            .is_none_or(ScriptGate::effective_js)
+    }
+    pub(super) fn evaluate_message(&self, source: &str, done: impl Fn(bool) + 'static) {
+        self.webview.evaluate_javascript(
+            source,
+            None,
+            None,
+            gtk::gio::Cancellable::NONE,
+            move |result| done(result.is_ok()),
+        );
+    }
+}
 
 #[cfg(test)]
 mod tests {

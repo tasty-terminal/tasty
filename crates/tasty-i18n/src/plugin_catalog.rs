@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// User override for an installed plugin. `user_lang_dir` is the host's `lang`
 /// directory, not the plugin's data directory. Missing roots never fall back to
@@ -19,14 +20,14 @@ pub fn override_path(user_lang_dir: &Path, plugin_id: &str, locale: &str) -> Opt
     }
     Some(if crate::is_builtin_code(locale) {
         user_lang_dir
-            .join("plugins")
-            .join(plugin_id)
-            .join(format!("{locale}.toml"))
+            .join_local("plugins")
+            .join_local(plugin_id)
+            .join_local(format!("{locale}.toml"))
     } else {
         user_lang_dir
-            .join(locale)
-            .join("plugins")
-            .join(format!("{plugin_id}.toml"))
+            .join_local(locale)
+            .join_local("plugins")
+            .join_local(format!("{plugin_id}.toml"))
     })
 }
 
@@ -40,11 +41,11 @@ pub fn load(
     user_lang_dir: Option<&Path>,
 ) -> HashMap<String, String> {
     let mut strings = HashMap::new();
-    overlay(&mut strings, &lang_dir.join("en.toml"), false, false);
+    overlay(&mut strings, &lang_dir.join_local("en.toml"), false, false);
     if locale != "en" && crate::is_valid_code(locale) {
         overlay(
             &mut strings,
-            &lang_dir.join(format!("{locale}.toml")),
+            &lang_dir.join_local(format!("{locale}.toml")),
             true,
             false,
         );

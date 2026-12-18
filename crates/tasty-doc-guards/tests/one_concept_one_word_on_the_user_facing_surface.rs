@@ -10,6 +10,7 @@
 
 use std::path::{Path, PathBuf};
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 struct Retired {
     needle: &'static str,
@@ -51,8 +52,8 @@ const NOT_A_WINDOW: &[NotAWindow] = &[
     NotAWindow {
         path: "lang/ko.toml",
         phrase: "판정 창 안에서",
-        count: 4,
-        evidence: "settings.anomaly의 slow_loop·call_burst와 각 threshold caption은 호출을 세는 시간 구간을 뜻한다. src/app/anomaly_settings.rs의 thresholds가 slow_loop_window_secs·call_burst_window_secs를 밀리초로 변환해 detector에 전달한다.",
+        count: 3,
+        evidence: "settings.anomaly의 slow_loop 설명과 slow_loop·call_burst의 threshold caption은 호출을 세는 시간 구간을 뜻한다. src/app/anomaly_settings.rs의 thresholds가 slow_loop_window_secs·call_burst_window_secs를 밀리초로 변환해 detector에 전달한다.",
     },
     NotAWindow {
         path: "lang/ko.toml",
@@ -115,7 +116,7 @@ type Surface = (String, String);
 fn user_facing_files() -> Vec<Surface> {
     let root = repo_root();
     let mut out = collect(
-        &root.join("lang"),
+        &root.join_local("lang"),
         &root,
         &HOST_LANG_FLOOR,
         Descend::Everything,
@@ -123,7 +124,7 @@ fn user_facing_files() -> Vec<Surface> {
     );
     out.extend(
         collect(
-            &root.join("crates"),
+            &root.join_local("crates"),
             &root,
             &CRATES_TOML_FLOOR,
             Descend::SkipBuildCaches,

@@ -11,6 +11,7 @@
 //! 붙여넣기를 합친다(`GpuState::take_pass_input`). 창 키는 창처럼 egui 게이트를 거친다(`WindowInput::key_events`).
 
 use std::time::Instant;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use egui::Event;
 
@@ -269,7 +270,7 @@ fn find_scene() -> FindScene {
     crate::i18n::init("en");
     let dir = tempfile::tempdir().unwrap();
     for name in ["apple.txt", "banana.txt", "cherry.txt"] {
-        std::fs::write(dir.path().join(name), b"").unwrap();
+        std::fs::write(dir.path().join_local(name), b"").unwrap();
     }
     let (state, session) = engine_scene(dir.path());
     let mut s = FindScene {
@@ -292,7 +293,7 @@ fn find_scene() -> FindScene {
         if !shown(&s).is_empty() {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(1));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(1));
     }
     pass(&mut s, Instant::now());
     assert_eq!(shown(&s), ["apple.txt", "banana.txt", "cherry.txt"]);

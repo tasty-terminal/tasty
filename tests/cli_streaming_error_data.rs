@@ -4,6 +4,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -21,7 +23,13 @@ fn fake_host(
 ) -> std::thread::JoinHandle<Result<String, String>> {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
     let port = listener.local_addr().expect("local addr").port();
-    std::fs::write(home.join("tasty.port"), port.to_string()).expect("write port file");
+    std::fs::write(home.join_local("tasty.port"), port.to_string()).expect("write port file");
+    tasty_ipc::connection_record::PublishedRecord::publish(
+        tasty_ipc::connection_record::InstanceIdentity::issue().unwrap(),
+        port,
+        &tasty_ipc::connection_record::record_path_for(&home.join_local("tasty.port")),
+    )
+    .expect("test listener record");
     listener
         .set_nonblocking(true)
         .expect("nonblocking listener");

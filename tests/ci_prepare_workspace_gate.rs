@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::git_env::command;
 
@@ -12,7 +13,7 @@ const SCRIPT: &str = "scripts/ci-prepare-workspace.sh";
 const MARKER: &str = "target/.ci-cache-day";
 
 fn script_src() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(SCRIPT)
+    Path::new(env!("CARGO_MANIFEST_DIR")).join_local(SCRIPT)
 }
 
 fn decide(args: &[&str]) -> (i32, String) {
@@ -114,11 +115,11 @@ fn repo() -> Repo {
 /// 임시 디렉토리 아래 `rel`(공백 포함 가능)에 저장소를 만든다.
 fn repo_at(rel: &str) -> Repo {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
-    let root = dir.path().join(rel);
-    fs::create_dir_all(root.join("scripts")).expect("scripts");
-    fs::copy(script_src(), root.join(SCRIPT)).expect("스크립트 복사");
-    fs::write(root.join(".gitignore"), "target/\n*.sig\n").expect(".gitignore");
-    fs::write(root.join("tracked.txt"), "committed\n").expect("추적 파일");
+    let root = dir.path().join_local(rel);
+    fs::create_dir_all(root.join_local("scripts")).expect("scripts");
+    fs::copy(script_src(), root.join_local(SCRIPT)).expect("스크립트 복사");
+    fs::write(root.join_local(".gitignore"), "target/\n*.sig\n").expect(".gitignore");
+    fs::write(root.join_local("tracked.txt"), "committed\n").expect("추적 파일");
     git(&root, &["init", "-q"]);
     git(&root, &["add", "-A"]);
     git(
@@ -137,7 +138,7 @@ fn repo_at(rel: &str) -> Repo {
 }
 
 fn put(root: &Path, rel: &str) {
-    let p = root.join(rel);
+    let p = root.join_local(rel);
     fs::create_dir_all(p.parent().expect("부모")).expect("폴더");
     fs::write(p, "x").expect("파일");
 }
@@ -187,10 +188,10 @@ fn run_stubbed_in(
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1");
     if !stubs.is_empty() {
-        let fake_bin = root.parent().expect("부모").join("fake-bin");
+        let fake_bin = root.parent().expect("부모").join_local("fake-bin");
         fs::create_dir_all(&fake_bin).expect("fake-bin");
         for (name, body) in stubs {
-            tasty_test_support::write_executable(&fake_bin.join(name), body).expect("스텁");
+            tasty_test_support::write_executable(&fake_bin.join_local(name), body).expect("스텁");
         }
         let path = std::env::var("PATH").unwrap_or_default();
         cmd.env("PATH", format!("{}:{path}", fake_bin.display()));
@@ -211,7 +212,7 @@ fn run_stubbed_in(
 fn real_command(name: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
     std::env::split_paths(&std::env::var_os("PATH").expect("PATH"))
-        .map(|d| d.join(name))
+        .map(|d| d.join_local(name))
         .find(|p| fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
         .unwrap_or_else(|| panic!("PATH 에 실행 가능한 {name} 이 없다"))
         .display()
@@ -225,7 +226,7 @@ fn today() -> String {
 }
 
 fn marker(root: &Path) -> Option<String> {
-    fs::read_to_string(root.join(MARKER))
+    fs::read_to_string(root.join_local(MARKER))
         .ok()
         .map(|s| s.trim().to_string())
 }
@@ -238,7 +239,7 @@ fn a_cached_run_keeps_cargo_outputs_and_clears_everything_else() {
     let root = &r.root;
     let day = today();
     put(root, MARKER);
-    fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+    fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
     let kept = [
         "target/debug/deps/libfoo.rlib",
         "target/release/deps/bar",
@@ -261,7 +262,11 @@ fn a_cached_run_keeps_cargo_outputs_and_clears_everything_else() {
     for p in kept.iter().chain(cleared.iter()) {
         put(root, p);
     }
-    fs::write(root.join("tracked.txt"), "modified by an earlier job\n").expect("수정");
+    fs::write(
+        root.join_local("tracked.txt"),
+        "modified by an earlier job\n",
+    )
+    .expect("수정");
 
     let (code, log) = run(root, "0");
     // 실행 도중 날짜가 바뀌었으면 판정 대상이 아니므로 다시 준비해 한 번 더 잰다.
@@ -272,13 +277,19 @@ fn a_cached_run_keeps_cargo_outputs_and_clears_everything_else() {
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=keep reason=cached"), "{log}");
     for p in kept {
-        assert!(root.join(p).exists(), "남아야 할 {p}가 지워졌다\n{log}");
+        assert!(
+            root.join_local(p).exists(),
+            "남아야 할 {p}가 지워졌다\n{log}"
+        );
     }
     for p in cleared {
-        assert!(!root.join(p).exists(), "지워야 할 {p}가 남았다\n{log}");
+        assert!(
+            !root.join_local(p).exists(),
+            "지워야 할 {p}가 남았다\n{log}"
+        );
     }
     assert_eq!(
-        fs::read_to_string(root.join("tracked.txt")).expect("추적 파일"),
+        fs::read_to_string(root.join_local("tracked.txt")).expect("추적 파일"),
         "committed\n",
         "이전 잡이 바꾼 추적 파일이 되돌아가지 않았다"
     );
@@ -290,11 +301,11 @@ fn a_stale_marker_wipes_target_and_records_today() {
     let r = repo();
     let root = &r.root;
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), "2000-01-01\n").expect("표지");
+    fs::write(root.join_local(MARKER), "2000-01-01\n").expect("표지");
     let (code, log) = run(root, "0");
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=wipe reason=first-of-day"), "{log}");
-    assert!(!root.join("target/debug").exists(), "{log}");
+    assert!(!root.join_local("target/debug").exists(), "{log}");
     assert_eq!(marker(root), Some(today()));
 }
 
@@ -306,7 +317,7 @@ fn a_missing_marker_wipes_target() {
     let (code, log) = run(root, "0");
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=wipe reason=no-marker"), "{log}");
-    assert!(!root.join("target/debug").exists(), "{log}");
+    assert!(!root.join_local("target/debug").exists(), "{log}");
     assert_eq!(marker(root), Some(today()));
 }
 
@@ -327,7 +338,7 @@ fn low_free_space_wipes_target() {
     let root = &r.root;
     let day = today();
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+    fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
     // 어떤 볼륨의 여유도 이 값(GB)을 넘지 않는다.
     let (code, log) = run(root, "999999999");
     if today() != day {
@@ -335,7 +346,7 @@ fn low_free_space_wipes_target() {
     }
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=wipe reason=low-disk"), "{log}");
-    assert!(!root.join("target/debug").exists(), "{log}");
+    assert!(!root.join_local("target/debug").exists(), "{log}");
 }
 
 #[test]
@@ -344,14 +355,14 @@ fn a_failed_wipe_removes_the_marker_and_fails() {
     let r = repo();
     let root = &r.root;
     put(root, "target/locked/file");
-    fs::write(root.join(MARKER), "2000-01-01\n").expect("표지");
+    fs::write(root.join_local(MARKER), "2000-01-01\n").expect("표지");
     // root 는 권한을 무시해 쓰기 금지 폴더도 지우므로 이 재현을 건너뛴다.
     // 같은 계약은 rm 스텁 시험(a_stubbed_rm_failure_removes_the_marker_and_fails)이 root 에서도 잰다.
     // SAFETY: geteuid 는 인자 없이 현재 프로세스의 유효 사용자 ID 만 읽는다.
     if unsafe { libc::geteuid() } == 0 {
         return;
     }
-    let locked = root.join("target/locked");
+    let locked = root.join_local("target/locked");
     let _restore = tasty_test_support::DirModeRestore::of([&locked]);
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).expect("권한");
     let (code, log) = run(root, "0");
@@ -374,15 +385,18 @@ fn a_malformed_threshold_is_a_usage_error() {
 fn a_symlinked_target_is_refused() {
     let r = repo();
     let root = &r.root;
-    let outside = r.dir.path().join("outside");
+    let outside = r.dir.path().join_local("outside");
     put(&outside, "debug/deps/libfoo.rlib");
-    fs::write(outside.join(".ci-cache-day"), "2000-01-01\n").expect("표지");
-    std::os::unix::fs::symlink(&outside, root.join("target")).expect("링크");
+    fs::write(outside.join_local(".ci-cache-day"), "2000-01-01\n").expect("표지");
+    std::os::unix::fs::symlink(&outside, root.join_local("target")).expect("링크");
     let (code, log) = run(root, "0");
     assert_eq!(code, 2, "{log}");
-    assert!(outside.join("debug/deps/libfoo.rlib").exists(), "{log}");
+    assert!(
+        outside.join_local("debug/deps/libfoo.rlib").exists(),
+        "{log}"
+    );
     assert_eq!(
-        fs::read_to_string(outside.join(".ci-cache-day")).expect("표지"),
+        fs::read_to_string(outside.join_local(".ci-cache-day")).expect("표지"),
         "2000-01-01\n",
         "{log}"
     );
@@ -396,17 +410,20 @@ fn a_cached_run_removes_symlinked_profile_dirs_without_following_them() {
     let root = &r.root;
     let day = today();
     put(root, MARKER);
-    fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+    fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
     put(root, "target/x86_64-pc-windows-gnu/release/deps/keep");
-    let outside = r.dir.path().join("outside-profile");
+    let outside = r.dir.path().join_local("outside-profile");
     put(&outside, "builtin-plugins/id/x");
     put(&outside, "builtin-plugins.lock");
     put(&outside, "nested/builtin-plugins/id/x");
-    let outside2 = r.dir.path().join("outside-cross-profile");
+    let outside2 = r.dir.path().join_local("outside-cross-profile");
     put(&outside2, "builtin-plugins/id/x");
-    std::os::unix::fs::symlink(&outside, root.join("target/debug")).expect("링크");
-    std::os::unix::fs::symlink(&outside2, root.join("target/x86_64-pc-windows-gnu/debug"))
-        .expect("링크");
+    std::os::unix::fs::symlink(&outside, root.join_local("target/debug")).expect("링크");
+    std::os::unix::fs::symlink(
+        &outside2,
+        root.join_local("target/x86_64-pc-windows-gnu/debug"),
+    )
+    .expect("링크");
     let (code, log) = run(root, "0");
     if today() != day {
         return a_cached_run_removes_symlinked_profile_dirs_without_following_them();
@@ -418,17 +435,23 @@ fn a_cached_run_removes_symlinked_profile_dirs_without_following_them() {
         "builtin-plugins.lock",
         "nested/builtin-plugins/id/x",
     ] {
-        assert!(outside.join(p).exists(), "링크 대상의 {p}를 지웠다\n{log}");
+        assert!(
+            outside.join_local(p).exists(),
+            "링크 대상의 {p}를 지웠다\n{log}"
+        );
     }
-    assert!(outside2.join("builtin-plugins/id/x").exists(), "{log}");
+    assert!(
+        outside2.join_local("builtin-plugins/id/x").exists(),
+        "{log}"
+    );
     for link in ["target/debug", "target/x86_64-pc-windows-gnu/debug"] {
         assert!(
-            fs::symlink_metadata(root.join(link)).is_err(),
+            fs::symlink_metadata(root.join_local(link)).is_err(),
             "링크 {link}가 남았다\n{log}"
         );
     }
     assert!(
-        root.join("target/x86_64-pc-windows-gnu/release/deps/keep")
+        root.join_local("target/x86_64-pc-windows-gnu/release/deps/keep")
             .exists(),
         "{log}"
     );
@@ -442,7 +465,7 @@ fn free_space_is_read_from_the_available_column_even_with_spaces_in_names() {
     let root = &r.root;
     let day = today();
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+    fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
     let (code, log) = run_with(
         root,
         "1",
@@ -463,7 +486,7 @@ fn a_negative_available_value_wipes_target() {
     let root = &r.root;
     let day = today();
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+    fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
     let (code, log) = run_with(root, "0", Some("/dev/x 1000 1008 -8 100% /"));
     if today() != day {
         return a_negative_available_value_wipes_target();
@@ -471,7 +494,7 @@ fn a_negative_available_value_wipes_target() {
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=wipe reason=low-disk"), "{log}");
     assert!(log.contains("free_before_gb=0"), "{log}");
-    assert!(!root.join("target/debug").exists(), "{log}");
+    assert!(!root.join_local("target/debug").exists(), "{log}");
 }
 
 /// 링크인 표지는 오늘 날짜를 담고 있어도 표지로 인정하지 않는다. 링크 대상은 건드리지 않는다.
@@ -481,9 +504,9 @@ fn a_symlinked_marker_is_not_trusted() {
     let root = &r.root;
     let day = today();
     put(root, "target/debug/deps/libfoo.rlib");
-    let outside = r.dir.path().join("outside-marker");
+    let outside = r.dir.path().join_local("outside-marker");
     fs::write(&outside, format!("{day}\n")).expect("바깥 표지");
-    std::os::unix::fs::symlink(&outside, root.join(MARKER)).expect("링크");
+    std::os::unix::fs::symlink(&outside, root.join_local(MARKER)).expect("링크");
     let (code, log) = run(root, "0");
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=wipe reason=no-marker"), "{log}");
@@ -507,7 +530,7 @@ fn the_threshold_compares_bytes_at_an_odd_gigabyte() {
         let root = &r.root;
         let day = today();
         put(root, "target/debug/deps/libfoo.rlib");
-        fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+        fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
         let line = format!("/dev/x 9999999 1 {avail} 1% /");
         let (code, log) = run_with(root, "1", Some(&line));
         if today() != day {
@@ -527,14 +550,17 @@ fn assert_mount_boundary_is_refused_at(rel: &str, stubs: &[(&str, String)]) {
     let r = repo_at(rel);
     let root = &r.root;
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), "2000-01-01\n").expect("표지");
+    fs::write(root.join_local(MARKER), "2000-01-01\n").expect("표지");
     let (code, log) = run_stubbed(root, "0", stubs, &[]);
     assert_eq!(code, 2, "{log}");
     assert!(
         log.contains("a mounted build cache is not supported"),
         "{log}"
     );
-    assert!(root.join("target/debug/deps/libfoo.rlib").exists(), "{log}");
+    assert!(
+        root.join_local("target/debug/deps/libfoo.rlib").exists(),
+        "{log}"
+    );
     assert_eq!(marker(root).as_deref(), Some("2000-01-01"), "{log}");
 }
 
@@ -562,11 +588,11 @@ fn a_mount_point_inside_target_is_refused() {
 fn a_symlinked_work_tree_keeps_a_target_on_the_same_device() {
     let r = repo();
     let root = &r.root;
-    let link = r.dir.path().join("link");
+    let link = r.dir.path().join_local("link");
     std::os::unix::fs::symlink(root, &link).expect("작업 트리 링크");
     let day = today();
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+    fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
     let stat = format!(
         "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in */link) echo 2 ;; *) exec {} \"$@\" ;; esac\n",
         real_command("stat")
@@ -585,7 +611,10 @@ fn a_symlinked_work_tree_keeps_a_target_on_the_same_device() {
     }
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=keep reason=cached"), "{log}");
-    assert!(root.join("target/debug/deps/libfoo.rlib").exists(), "{log}");
+    assert!(
+        root.join_local("target/debug/deps/libfoo.rlib").exists(),
+        "{log}"
+    );
 }
 
 /// macOS(Darwin)로 보이게 하는 uname 스텁.
@@ -601,7 +630,7 @@ fn a_macos_mount_whose_path_contains_type_is_not_read_as_target() {
     let root = &r.root;
     let day = today();
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), format!("{day}\n")).expect("표지");
+    fs::write(root.join_local(MARKER), format!("{day}\n")).expect("표지");
     let mount = "#!/bin/sh\nprintf '%s\\n' '/dev/disk1s1 on / (apfs, local, journaled)' \"/dev/disk3s1 on $(pwd -P)/target type logs (apfs, local)\"\n".to_string();
     let (code, log) = run_stubbed(root, "0", &[darwin_uname(), ("mount", mount)], &[]);
     if today() != day {
@@ -609,7 +638,10 @@ fn a_macos_mount_whose_path_contains_type_is_not_read_as_target() {
     }
     assert_eq!(code, 0, "{log}");
     assert!(log.contains("action=keep reason=cached"), "{log}");
-    assert!(root.join("target/debug/deps/libfoo.rlib").exists(), "{log}");
+    assert!(
+        root.join_local("target/debug/deps/libfoo.rlib").exists(),
+        "{log}"
+    );
 }
 
 /// 작업 트리 경로에 ` type `이 있어도 macOS 형식의 target 아래 마운트를 찾아 거부한다.
@@ -635,7 +667,7 @@ fn a_stubbed_rm_failure_removes_the_marker_and_fails() {
     let r = repo();
     let root = &r.root;
     put(root, "target/debug/deps/libfoo.rlib");
-    fs::write(root.join(MARKER), "2000-01-01\n").expect("표지");
+    fs::write(root.join_local(MARKER), "2000-01-01\n").expect("표지");
     let real_rm = real_command("rm");
     let (code, log) = run_stubbed(
         root,
@@ -647,5 +679,8 @@ fn a_stubbed_rm_failure_removes_the_marker_and_fails() {
     assert!(log.contains("rm stub: refused -rf target"), "{log}");
     assert!(log.contains("The day marker was removed"), "{log}");
     assert_eq!(marker(root), None, "{log}");
-    assert!(root.join("target/debug/deps/libfoo.rlib").exists(), "{log}");
+    assert!(
+        root.join_local("target/debug/deps/libfoo.rlib").exists(),
+        "{log}"
+    );
 }

@@ -5,6 +5,7 @@
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::{CliPathStatus, PathConsent, first_on_path, same_file};
 use crate::app::first_run::wizard::ExternalEffect;
@@ -66,18 +67,18 @@ pub(crate) fn rc_target_for(shell: &str, home: &Path, env: &RcEnv) -> Option<RcT
     };
     let (path, syntax) = match name {
         "bash" if cfg!(target_os = "macos") => (bash_login_profile(home), RcSyntax::Posix),
-        "bash" => (home.join(".bashrc"), RcSyntax::Posix),
+        "bash" => (home.join_local(".bashrc"), RcSyntax::Posix),
         "zsh" => (
             non_empty(&env.zdotdir)
                 .unwrap_or_else(|| home.to_path_buf())
-                .join(".zshrc"),
+                .join_local(".zshrc"),
             RcSyntax::Posix,
         ),
         "fish" => (
             non_empty(&env.xdg_config_home)
-                .unwrap_or_else(|| home.join(".config"))
-                .join("fish")
-                .join("config.fish"),
+                .unwrap_or_else(|| home.join_local(".config"))
+                .join_local("fish")
+                .join_local("config.fish"),
             RcSyntax::Fish,
         ),
         _ => return None,
@@ -92,9 +93,9 @@ pub(crate) fn bash_login_profile(home: &Path) -> PathBuf {
     const ORDER: [&str; 3] = [".bash_profile", ".bash_login", ".profile"];
     ORDER
         .iter()
-        .map(|name| home.join(name))
+        .map(|name| home.join_local(name))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| home.join(ORDER[0]))
+        .unwrap_or_else(|| home.join_local(ORDER[0]))
 }
 
 /// 판정과 등록의 입력.
@@ -120,11 +121,11 @@ enum LinkState {
 
 impl LinkEnv {
     pub(crate) fn link_path(&self) -> PathBuf {
-        self.link_dir().join("tasty")
+        self.link_dir().join_local("tasty")
     }
 
     fn link_dir(&self) -> PathBuf {
-        self.home.join(".local").join("bin")
+        self.home.join_local(".local").join_local("bin")
     }
 
     fn link_state(&self) -> Result<LinkState, String> {
@@ -158,7 +159,7 @@ impl LinkEnv {
             let entry = if entry.is_absolute() {
                 entry
             } else {
-                self.cwd.join(entry)
+                self.cwd.join_local(entry)
             };
             entry == dir || same_file(&entry, &dir)
         })

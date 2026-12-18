@@ -8,7 +8,7 @@
 
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
+use tasty_utils::local_path::LocalPathExt as _;
 use winit::event_loop::EventLoop;
 use winit::platform::x11::EventLoopBuilderExtX11;
 
@@ -39,8 +39,7 @@ fn display_number(display: &str) -> Option<u32> {
 
 /// 연결 실패를 가를 환경 상태. `tmp` 는 X 소켓·lock 이 있는 폴더(`/tmp`)이며 시험이 바꿔 넣는다.
 fn diagnose(display: Option<&str>, xauthority: Option<&str>, tmp: &Path) -> String {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+    let now = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| format!("{}.{:03}", d.as_secs(), d.subsec_millis()))
         .unwrap_or_else(|e| format!("clock before epoch: {e}"));
     let mut lines = vec![
@@ -54,10 +53,10 @@ fn diagnose(display: Option<&str>, xauthority: Option<&str>, tmp: &Path) -> Stri
     ];
     match display.and_then(display_number) {
         Some(n) => {
-            let socket = tmp.join(".X11-unix").join(format!("X{n}"));
+            let socket = tmp.join_local(".X11-unix").join_local(format!("X{n}"));
             let state = if socket.exists() { "exists" } else { "missing" };
             lines.push(format!("socket {}: {state}", socket.display()));
-            let lock = tmp.join(format!(".X{n}-lock"));
+            let lock = tmp.join_local(format!(".X{n}-lock"));
             lines.push(format!("lock {}: {}", lock.display(), describe_lock(&lock)));
         }
         None => lines.push("socket/lock: DISPLAY has no display number".to_string()),
@@ -94,7 +93,7 @@ fn describe_lock(lock: &Path) -> String {
     };
     match text.trim().parse::<u32>() {
         Ok(pid) => {
-            let alive = Path::new("/proc").join(pid.to_string()).exists();
+            let alive = Path::new("/proc").join_local(pid.to_string()).exists();
             format!(
                 "exists, pid {pid} {}",
                 if alive { "alive" } else { "not running" }
@@ -141,7 +140,7 @@ mod tests {
     #[test]
     fn a_missing_server_is_described_without_the_cookie() {
         let tmp = tempfile::tempdir().unwrap();
-        let auth = tmp.path().join("auth");
+        let auth = tmp.path().join_local("auth");
         std::fs::write(&auth, b"SECRET-COOKIE").unwrap();
         let text = diagnose(Some(":9999"), auth.to_str(), tmp.path());
         assert!(text.contains("DISPLAY: Some(\":9999\")"), "{text}");
@@ -156,10 +155,10 @@ mod tests {
     #[test]
     fn a_stale_lock_and_a_live_socket_are_told_apart() {
         let tmp = tempfile::tempdir().unwrap();
-        std::fs::create_dir(tmp.path().join(".X11-unix")).unwrap();
-        std::fs::write(tmp.path().join(".X11-unix/X5"), b"").unwrap();
+        std::fs::create_dir(tmp.path().join_local(".X11-unix")).unwrap();
+        std::fs::write(tmp.path().join_local(".X11-unix/X5"), b"").unwrap();
         // pid_max 를 넘는 pid 는 살아 있을 수 없다.
-        std::fs::write(tmp.path().join(".X5-lock"), b"  4194305\n").unwrap();
+        std::fs::write(tmp.path().join_local(".X5-lock"), b"  4194305\n").unwrap();
         let text = diagnose(Some(":5"), Some("/nonexistent/auth"), tmp.path());
         assert!(text.contains("X11-unix/X5: exists"), "{text}");
         assert!(text.contains("pid 4194305 not running"), "{text}");

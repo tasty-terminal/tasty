@@ -2,9 +2,9 @@
 //! 원본은 [`SharedList`] 하나이고 engine은 그리기용 [`Replica`]만 가진다. 변경은 원본에만 하고
 //! 저장도 원본 전체로 한다. 사본은 원본 리비전이 바뀌면 다시 복사한다.
 
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 mod dirty_age_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "gui"))]
 mod tests;
 
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -167,6 +167,7 @@ impl<T: PersistedList> SharedList<T> {
         })
     }
 
+    #[cfg(feature = "gui")]
     pub(crate) fn revision(&self) -> u64 {
         self.lock().revision
     }
@@ -177,12 +178,14 @@ impl<T: PersistedList> SharedList<T> {
     }
 
     /// 현재 리비전과 목록 사본.
+    #[cfg(feature = "gui")]
     pub(crate) fn copy(&self) -> (u64, T) {
         let state = self.lock();
         (state.revision, state.list.clone())
     }
 
     /// `known` 리비전 뒤에 바뀌었으면 현재 리비전과 목록 사본을 돌려준다.
+    #[cfg(feature = "gui")]
     fn copy_if_newer(&self, known: u64) -> Option<(u64, T)> {
         let state = self.lock();
         (known != state.revision).then(|| (state.revision, state.list.clone()))
@@ -202,12 +205,14 @@ impl<T: Default> From<T> for SharedList<T> {
 }
 
 /// engine이 그리기에 쓰는 사본. 읽기만 `Deref`로 열고 변경은 [`Replica::change`]로 원본에 한다.
+#[cfg(feature = "gui")]
 pub(crate) struct Replica<T> {
     list: T,
     revision: u64,
     source: Arc<SharedList<T>>,
 }
 
+#[cfg(feature = "gui")]
 impl<T: PersistedList> Replica<T> {
     pub(crate) fn new(source: Arc<SharedList<T>>) -> Self {
         let (revision, list) = source.copy();
@@ -235,6 +240,7 @@ impl<T: PersistedList> Replica<T> {
     }
 }
 
+#[cfg(feature = "gui")]
 impl<T> std::ops::Deref for Replica<T> {
     type Target = T;
     fn deref(&self) -> &T {

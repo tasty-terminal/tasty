@@ -3,6 +3,7 @@
 //! 추적 파일과 무시되지 않은 미추적 파일을 함께 읽고 디스크에 없는 파일은 제외한다.
 //! Git 실행이 실패하면 비교할 수 없으므로 검사를 중단한다(docs/dev-guide/guard-verification.md).
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
@@ -32,7 +33,7 @@ fn git_listed_sources() -> BTreeSet<PathBuf> {
         .filter(|line| line.ends_with(".rs"))
         // Git의 / 구분 경로를 성분별 PathBuf로 바꿔 플랫폼별 경로와 비교한다.
         .map(|line| line.split('/').collect::<PathBuf>())
-        .filter(|rel| root.join(rel).is_file())
+        .filter(|rel| root.join_local(rel).is_file())
         .collect();
 
     assert!(

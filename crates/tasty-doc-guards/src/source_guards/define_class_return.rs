@@ -15,7 +15,6 @@ const MACROS: &[&str] = &["define_class!", "declare_class!"];
 /// 같은 파일의 블록 하나를 놓치거나 다른 블록으로 바꾸면 개수 하한을 통과할 수 있어 이름도 고정한다.
 /// 이 명부는 수동 기준이다. 파서 오류에 맞춰 갱신하지 말고 실제 선언의 변경을 먼저 확인한다.
 const EXPECTED_BLOCKS: &[(&str, &str)] = &[
-    ("src/boot/hub_link/macos.rs", "Receiver"),
     ("src/file/drag/desktop/macos.rs", "Source"),
     (
         "src/host_api/webview/entry_response/macos.rs",
@@ -218,9 +217,10 @@ fn a_violation_planted_inside_that_gated_file_is_caught() {
 
 #[test]
 fn entry_handler_catalog_membership_does_not_exempt_value_returns() {
-    let raw =
-        std::fs::read_to_string(repo_root().join("src/host_api/webview/entry_response/macos.rs"))
-            .unwrap();
+    let raw = std::fs::read_to_string(
+        repo_root().join_local("src/host_api/webview/entry_response/macos.rs"),
+    )
+    .unwrap();
     let before = scan(&mask_non_code(&raw));
     assert_eq!(before.names, ["EntryHandler"]);
     assert!(before.violations.is_empty());

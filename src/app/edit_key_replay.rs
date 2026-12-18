@@ -137,6 +137,9 @@ impl App {
         let Some(main) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut()) else {
             return false;
         };
+        if main.queue_behind_terminal_paste(event, main.base.gpu.event_arrival()) {
+            return true;
+        }
         let handed = main.state.popups.has_undrawn_handed_escape();
         main.base
             .gpu

@@ -3,6 +3,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::net::TcpStream;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::Result;
 use serde_json::{Map, Value, json};
@@ -14,7 +15,7 @@ use crate::out::{out, outln};
 
 fn log_dir() -> Result<PathBuf> {
     tasty_utils::path::tasty_home()
-        .map(|d| d.join("plugins-logs"))
+        .map(|d| d.join_local("plugins-logs"))
         .ok_or_else(|| anyhow::anyhow!("{}", tasty_i18n::t("cli.plugin.home_unresolved")))
 }
 
@@ -40,7 +41,8 @@ pub fn run_audit_follow(
             )
         )
     })?;
-    let mut conn = IpcConnection::new(stream)?;
+    let mut conn =
+        IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)?;
 
     let mut base = Map::new();
     if let Some(v) = caller_kind {
@@ -97,7 +99,7 @@ pub fn run_audit_follow(
             // 새 레코드가 없으면 tail -f처럼 계속 기다린다.
             crate::out::flush()?;
         }
-        std::thread::sleep(std::time::Duration::from_millis(interval_ms));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(interval_ms));
     }
 }
 
@@ -105,14 +107,17 @@ pub fn run_audit_follow(
 pub fn run_plugin_doctor(plugin_id: &str) -> Result<()> {
     let root = tasty_host_plugin::plugin_root()
         .ok_or_else(|| anyhow::anyhow!("{}", tasty_i18n::t("cli.plugin.root_unresolved")))?;
-    let plugin_dir = root.join(plugin_id);
-    if !plugin_dir.join("tasty-plugin.toml").exists() {
+    let plugin_dir = root.join_local(plugin_id);
+    if !plugin_dir.join_local("tasty-plugin.toml").exists() {
         anyhow::bail!(
             "{}",
             tasty_i18n::t_fmt2(
                 "cli.plugin.not_installed",
                 plugin_id,
-                &plugin_dir.join("tasty-plugin.toml").display().to_string()
+                &plugin_dir
+                    .join_local("tasty-plugin.toml")
+                    .display()
+                    .to_string()
             )
         );
     }
@@ -239,7 +244,7 @@ pub fn run_plugin_doctor(plugin_id: &str) -> Result<()> {
 }
 
 pub fn run_plugin_logs(plugin_id: &str, follow: bool) -> Result<()> {
-    let path = log_dir()?.join(format!("{plugin_id}.log"));
+    let path = log_dir()?.join_local(format!("{plugin_id}.log"));
     if !path.exists() {
         anyhow::bail!(
             "{}",
@@ -261,7 +266,7 @@ pub fn run_plugin_logs(plugin_id: &str, follow: bool) -> Result<()> {
     out!("{buf}")?;
     let mut pos = file.metadata()?.len();
     loop {
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(500));
         file.seek(SeekFrom::Start(pos))?;
         let mut chunk = String::new();
         let n = file.read_to_string(&mut chunk)? as u64;

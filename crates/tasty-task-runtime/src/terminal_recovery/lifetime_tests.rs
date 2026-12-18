@@ -452,7 +452,7 @@ fn cached_settlement_after_retry(typed: bool) {
         holders.sort();
         assert_eq!(holders, ["foreign", "p"]);
         drop(mem);
-        std::thread::sleep(Duration::from_millis(2));
+        tasty_utils::time::sleep(Duration::from_millis(2));
     }
     let current = f
         .service

@@ -6,10 +6,11 @@
 //! 잡지 못하는 것: 호출부가 함수를 부르되 결과를 버리는 다른 길을 더하는 것, 창 밖 별도 창의 누름 경로.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
     strip_comments(
-        &std::fs::read_to_string(repo_root().join(rel))
+        &std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n"),
     )

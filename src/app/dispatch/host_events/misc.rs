@@ -77,6 +77,8 @@ pub(super) fn emit_plugin_unloaded(mgr: &mut PluginManager, plugin_id: String, r
     let lr = match reason.as_str() {
         "ipc" => LifecycleReason::Ipc,
         "crash" => LifecycleReason::Crash,
+        "owner_closed" => LifecycleReason::OwnerClosed,
+        "plugin_stopped" => LifecycleReason::PluginStopped,
         _ => LifecycleReason::User,
     };
     crate::app::plugin_events::emit_unloaded(mgr, plugin_id, lr);
@@ -133,17 +135,4 @@ pub(super) fn emit_plugin_surface_kind_registered(
         &payload,
         EventScope::System,
     );
-}
-
-/// window 기여 선언을 알린다. 이 함수가 실제 창을 생성하지는 않는다.
-pub(super) fn emit_plugin_window_declared(
-    mgr: &mut PluginManager,
-    plugin_id: String,
-    window_id: String,
-) {
-    let payload = json!({
-        "plugin_id": plugin_id,
-        "window_id": window_id,
-    });
-    mgr.emit_host_event("plugin.window_declared", &payload, EventScope::System);
 }

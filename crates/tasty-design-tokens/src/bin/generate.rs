@@ -4,6 +4,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_design_tokens::{DTCG_JSON, dtcg};
 
@@ -38,7 +39,7 @@ fn main() -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/generated");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src/generated");
     if let Err(e) = fs::create_dir_all(&dir) {
         tracing::error!("{} 생성 실패: {e}", dir.display());
         return ExitCode::FAILURE;
@@ -49,7 +50,7 @@ fn main() -> ExitCode {
 
     // 런타임 의존 방향을 유지하려고 Theme 접근자는 type-appearance에 생성한다.
     let type_appearance_dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../tasty-type-appearance/src");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join_local("../tasty-type-appearance/src");
     if let Some(code) = write_generated_files(
         &type_appearance_dir,
         &generated.type_appearance_files,
@@ -71,7 +72,7 @@ fn write_generated_files(
     label: &str,
 ) -> Option<ExitCode> {
     for (name, content) in files {
-        if let Err(e) = fs::write(dir.join(name), content) {
+        if let Err(e) = fs::write(dir.join_local(name), content) {
             tracing::error!("{label}/{name} 쓰기 실패: {e}");
             return Some(ExitCode::FAILURE);
         }

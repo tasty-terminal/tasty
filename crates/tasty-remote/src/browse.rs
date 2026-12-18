@@ -84,19 +84,45 @@ pub fn resolve_endpoint(
     Ok((Some(Forwarding { _tunnel: tunnel }), local_port))
 }
 
+/// 조회와 생성에 사용하는 RPC 대상. 터널의 로컬 포트로 로컬 레코드를 찾지 않는다.
+#[derive(Clone, Copy)]
+pub struct RpcTarget<'a> {
+    port: u16,
+    token: Option<&'a tasty_ipc::connection_record::ConnectionToken>,
+}
+
+impl<'a> RpcTarget<'a> {
+    pub fn forwarded(port: u16, tunnel: Option<&'a Forwarding>) -> Self {
+        Self::new(port, tunnel.map(|route| route._tunnel.token()))
+    }
+
+    pub fn new(
+        port: u16,
+        token: Option<&'a tasty_ipc::connection_record::ConnectionToken>,
+    ) -> Self {
+        Self { port, token }
+    }
+}
+
+impl From<u16> for RpcTarget<'_> {
+    fn from(port: u16) -> Self {
+        Self::new(port, None)
+    }
+}
+
 /// 포트에 JSON-RPC 요청 한 번을 보내고 응답 한 줄을 읽는다. EOF·빈 응답은 오류다.
 /// 읽기·쓰기 timeout을 설정하지만 연결과 여러 부분 읽기를 합친 절대 기한은 없다.
 /// 호스트도 이 함수의 원래 응답을 읽어 상황별 사용자 안내를 만든다.
-pub fn probe_method(
-    port: u16,
+pub fn probe_method<'a>(
+    port: impl Into<RpcTarget<'a>>,
     method: &str,
     params: serde_json::Value,
 ) -> Result<serde_json::Value> {
     probe_method_bound(port, method, params, None)
 }
 
-pub(crate) fn probe_method_bound(
-    port: u16,
+pub(crate) fn probe_method_bound<'a>(
+    port: impl Into<RpcTarget<'a>>,
     method: &str,
     params: serde_json::Value,
     attempt: Option<&crate::outbound::AttemptToken>,
@@ -119,8 +145,8 @@ pub enum RequestError {
 
 /// 포트에 JSON-RPC 요청 한 번을 보낸다. [`probe_method`] 와 같은 교환이고, 오류 응답과 응답 없음을
 /// 구분해 돌려준다. `key` 는 같은 요청을 다시 보낼 때 상대가 한 번만 실행하게 하는 멱등 키다.
-pub fn request(
-    port: u16,
+pub fn request<'a>(
+    port: impl Into<RpcTarget<'a>>,
     method: &str,
     params: serde_json::Value,
     key: Option<&str>,
@@ -136,13 +162,15 @@ pub fn request(
 }
 
 /// 요청 한 줄을 쓰고 응답 한 줄을 읽는다.
-fn exchange(
-    port: u16,
+fn exchange<'a>(
+    port: impl Into<RpcTarget<'a>>,
     method: &str,
     params: serde_json::Value,
     attempt: Option<&crate::outbound::AttemptToken>,
     key: Option<&str>,
 ) -> Result<JsonRpcResponse> {
+    let target = port.into();
+    let port = target.port;
     let stream = TcpStream::connect(("127.0.0.1", port))
         .with_context(|| format!("터널 localport 127.0.0.1:{port} 연결 실패"))?;
     #[cfg(test)]
@@ -179,8 +207,16 @@ fn exchange(
     let mut writer = tasty_utils::socket_inherit::try_clone_uninherited(&stream)?;
     #[cfg(test)]
     crate::attempt_seam::at(crate::attempt_seam::Stage::BeforeRequest, &writer);
-    let json = serde_json::to_string(&request)?;
-    writeln!(writer, "{json}").context("IPC 요청 전송 실패")?;
+    let direct;
+    let token = if let Some(token) = target.token {
+        token
+    } else {
+        direct = tasty_ipc::remote_link::direct_port_token(port, None)?;
+        &direct
+    };
+    let mut line = tasty_ipc::local_auth::encode_first(&request, token)?;
+    line.push(10);
+    writer.write_all(&line).context("IPC 요청 전송 실패")?;
     writer.flush().context("IPC 요청 flush 실패")?;
 
     let mut reader = BufReader::new(stream);
@@ -293,6 +329,20 @@ pub struct Forwarding {
     _tunnel: SshTunnel,
 }
 #[cfg(test)]
+pub(crate) fn probe_home(port: u16) -> tasty_test_support::IsolatedHome {
+    use tasty_ipc::connection_record::{InstanceIdentity, PublishedRecord, record_path_for};
+    let home = tasty_test_support::IsolatedHome::new();
+    let file = tasty_ipc::port_file::port_file_path().unwrap();
+    let _record = PublishedRecord::publish(
+        InstanceIdentity::issue().unwrap(),
+        port,
+        &record_path_for(&file),
+    )
+    .unwrap();
+    home
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::net::TcpListener;
@@ -321,6 +371,7 @@ mod tests {
             let (sock, _) = listener.accept().unwrap();
             drop(sock);
         });
+        let _home = probe_home(port);
         let r = probe_method(port, "workspace.list", serde_json::json!({}));
         assert!(r.is_err(), "EOF 는 에러여야 한다: {r:?}");
         h.join().unwrap();
@@ -387,6 +438,7 @@ mod tests {
             sock.write_all(b"\n").unwrap();
             request
         });
+        let _home = probe_home(port);
         probe_method(port, "system.info", serde_json::json!({})).expect("probe");
         let request: serde_json::Value = serde_json::from_str(h.join().unwrap().trim()).unwrap();
         assert!(

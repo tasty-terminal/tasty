@@ -1,5 +1,8 @@
 //! Process-owned registry instances. Engines and PluginManager receive the same shared handles.
 pub(crate) mod file_rules;
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::{path::Path, sync::Arc};
 #[derive(Clone)]
 pub(crate) struct RuntimeRegistries {
@@ -9,7 +12,6 @@ pub(crate) struct RuntimeRegistries {
     pub(crate) file_format: Arc<crate::file::format::FileFormatRegistry>,
     pub(crate) file_handler: Arc<crate::file::handler::FileHandlerRegistry>,
     pub(crate) plugin_hook_events: Arc<crate::core::hook_event_registry::PluginHookEventRegistry>,
-    #[cfg(feature = "gui")]
     pub(crate) explorer_favorites: Arc<
         crate::core::shared_list::SharedList<crate::core::explorer_favorites::ExplorerFavorites>,
     >,
@@ -40,7 +42,7 @@ impl RuntimeRegistries {
         file_handler.attach_detector_info(file_format.clone());
         Self {
             child_terminals: super::child_terminal::Hub::new(
-                tasty_utils::path::tasty_home().map(|p| p.join("child-terminals.json")),
+                tasty_utils::path::tasty_home().map(|p| p.join_local("child-terminals.json")),
             ),
             file_rules,
             surface_registry: Arc::new(surface_registry),
@@ -49,7 +51,6 @@ impl RuntimeRegistries {
             plugin_hook_events: Arc::new(
                 crate::core::hook_event_registry::PluginHookEventRegistry::new(),
             ),
-            #[cfg(feature = "gui")]
             explorer_favorites: Arc::new(crate::core::shared_list::SharedList::load()),
             #[cfg(feature = "gui")]
             port_favorites: Arc::new(crate::core::shared_list::SharedList::load()),

@@ -6,6 +6,7 @@
 //! 파일이 하나도 없으면 성공으로 처리하지 않는다. 이 도구는 위반 여부를 판정하지 않는다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::source_text::{mask_literals, mask_non_code, rust_sources};
 
@@ -36,8 +37,8 @@ fn main() {
 
     let scan_roots: Vec<&str> = args[2..].iter().map(String::as_str).collect();
     for scan in &scan_roots {
-        if !root.join(scan).is_dir() {
-            eprintln!("스캔 루트가 없다: {}", root.join(scan).display());
+        if !root.join_local(scan).is_dir() {
+            eprintln!("스캔 루트가 없다: {}", root.join_local(scan).display());
             std::process::exit(2);
         }
     }
@@ -53,7 +54,7 @@ fn main() {
         } else {
             mask_non_code(src)
         };
-        let dst = out_dir.join(rel);
+        let dst = out_dir.join_local(rel);
         if let Some(parent) = dst.parent()
             && let Err(e) = std::fs::create_dir_all(parent)
         {

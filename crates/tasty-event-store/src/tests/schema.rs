@@ -2,6 +2,7 @@
 
 use crate::schema::current_version;
 use crate::{EventStore, SCHEMA_VERSION, StoreError};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::common::{JOURNAL, db_path, open, raw};
 
@@ -56,7 +57,7 @@ fn foreign_sqlite_file_is_refused_without_changes() {
     assert!(matches!(err, StoreError::NotAJournal), "{err:?}");
 
     assert_eq!(std::fs::read(&path).expect("read after"), before);
-    let wal = dir.path().join("journal.db-wal");
+    let wal = dir.path().join_local("journal.db-wal");
     assert!(!wal.exists(), "the refused open must not switch to WAL");
     let conn = raw(&path);
     let mode: String = conn

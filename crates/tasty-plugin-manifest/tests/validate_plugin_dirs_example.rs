@@ -5,6 +5,7 @@
 
 use std::path::PathBuf;
 use std::process::{Command, Output};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn example() -> PathBuf {
     let exe = std::env::current_exe().expect("current exe");
@@ -13,7 +14,7 @@ fn example() -> PathBuf {
         .parent()
         .and_then(|deps| deps.parent())
         .expect("profile dir");
-    let path = profile.join("examples").join(format!(
+    let path = profile.join_local("examples").join_local(format!(
         "validate-plugin-dirs{}",
         std::env::consts::EXE_SUFFIX
     ));
@@ -49,14 +50,14 @@ fn text(out: &Output) -> String {
 #[test]
 fn a_refused_manifest_is_one_and_an_unreadable_manifest_is_three() {
     let bad = tempfile::tempdir().expect("tempdir");
-    std::fs::write(bad.path().join("tasty-plugin.toml"), "not = [toml").expect("write");
+    std::fs::write(bad.path().join_local("tasty-plugin.toml"), "not = [toml").expect("write");
     let out = run(&[bad.path()]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(text(&out).contains("invalid\t"), "{}", text(&out));
 
     // 매니페스트 자리에 폴더가 있으면 읽기가 실패한다.
     let unreadable = tempfile::tempdir().expect("tempdir");
-    std::fs::create_dir(unreadable.path().join("tasty-plugin.toml")).expect("mkdir");
+    std::fs::create_dir(unreadable.path().join_local("tasty-plugin.toml")).expect("mkdir");
     let out = run(&[unreadable.path()]);
     assert_eq!(out.status.code(), Some(3), "{}", text(&out));
     assert!(text(&out).contains("unreadable\t"), "{}", text(&out));
@@ -68,7 +69,7 @@ fn a_refused_manifest_is_one_and_an_unreadable_manifest_is_three() {
     // UTF-8이 아닌 매니페스트는 읽은 바이트의 결함이라 거부다.
     let binary = tempfile::tempdir().expect("tempdir");
     std::fs::write(
-        binary.path().join("tasty-plugin.toml"),
+        binary.path().join_local("tasty-plugin.toml"),
         b"id = \"\xff\xfe\"\n",
     )
     .expect("write");
@@ -80,7 +81,7 @@ fn a_refused_manifest_is_one_and_an_unreadable_manifest_is_three() {
 fn plugin_dir(extra: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(
-        dir.path().join("tasty-plugin.toml"),
+        dir.path().join_local("tasty-plugin.toml"),
         format!(
             "manifest_version = 1\nid = \"com.example.x\"\nname = \"X\"\nversion = \"0.1.0\"\n\
              api_version = \"1\"\n{extra}\n[entry]\ntype = \"process\"\ncommand = \"x\"\n"

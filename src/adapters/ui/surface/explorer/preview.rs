@@ -499,6 +499,7 @@ fn pixel_size_text([w, h]: [u32; 2]) -> String {
 mod tests {
     use super::*;
     use std::time::SystemTime;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn low_panel_hides_every_body_and_separator_at_the_exact_threshold() {
@@ -714,10 +715,10 @@ mod tests {
     #[test]
     fn a_late_result_for_the_previous_target_never_replaces_the_new_one() {
         let dir = tempfile::tempdir().unwrap();
-        let a = write_text(&dir.path().join("a.txt"), "alpha", 1_000_000);
-        let b = write_text(&dir.path().join("b.txt"), "beta", 1_000_000);
-        std::fs::create_dir(dir.path().join("sub")).unwrap();
-        let sub = listed(&dir.path().join("sub"));
+        let a = write_text(&dir.path().join_local("a.txt"), "alpha", 1_000_000);
+        let b = write_text(&dir.path().join_local("b.txt"), "beta", 1_000_000);
+        std::fs::create_dir(dir.path().join_local("sub")).unwrap();
+        let sub = listed(&dir.path().join_local("sub"));
         let mut owner = LocalReads::default();
         let mut pane = PreviewPane::default();
 
@@ -746,7 +747,7 @@ mod tests {
     #[test]
     fn a_new_modified_time_reads_the_same_file_again() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.txt");
+        let path = dir.path().join_local("a.txt");
         let mut owner = LocalReads::default();
         let mut pane = PreviewPane::default();
         let old = write_text(&path, "first", 1_000_000);
@@ -769,7 +770,7 @@ mod tests {
     #[test]
     fn a_replacement_with_the_same_modified_time_and_another_size_reads_again() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.txt");
+        let path = dir.path().join_local("a.txt");
         let mut owner = LocalReads::default();
         let mut pane = PreviewPane::default();
         let mut old = write_text(&path, "first", 1_000_000);
@@ -795,14 +796,14 @@ mod tests {
     #[test]
     fn a_replacement_with_the_same_size_and_modified_time_reads_again_on_unix() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.txt");
+        let path = dir.path().join_local("a.txt");
         let mut owner = LocalReads::default();
         let mut pane = PreviewPane::default();
         let old = write_text(&path, "first", 1_000_000);
         pane.retarget(Some(&old), false, FIT);
         settle(&mut pane, &mut owner);
 
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(50));
         let new = write_text(&path, "other", 1_000_000);
         assert_eq!((old.size, old.modified), (new.size, new.modified));
         pane.retarget(Some(&new), false, FIT);
@@ -818,7 +819,7 @@ mod tests {
     #[test]
     fn a_mirror_explorer_shows_unsupported_and_never_reads_the_local_file() {
         let dir = tempfile::tempdir().unwrap();
-        let entry = write_text(&dir.path().join("a.txt"), "local", 1_000_000);
+        let entry = write_text(&dir.path().join_local("a.txt"), "local", 1_000_000);
         let mut owner = LocalReads::default();
         let mut view = ExplorerView::new();
         view.entries = vec![entry.clone()].into();
@@ -847,7 +848,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let name = "cafe\u{301} \u{1100}\u{1161}.txt";
         let body = "e\u{301} \u{1100}\u{1161}";
-        let entry = write_text(&dir.path().join(name), body, 1_000_000);
+        let entry = write_text(&dir.path().join_local(name), body, 1_000_000);
         let mut owner = LocalReads::default();
         let mut view = ExplorerView::new();
         view.entries = vec![entry.clone()].into();
@@ -874,11 +875,11 @@ mod tests {
     #[test]
     fn closing_the_tab_leaves_no_late_preview_of_its_file() {
         let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("first");
-        let second = dir.path().join("second");
+        let first = dir.path().join_local("first");
+        let second = dir.path().join_local("second");
         std::fs::create_dir(&first).unwrap();
         std::fs::create_dir(&second).unwrap();
-        let file = write_text(&first.join("a.txt"), "first tab", 1_000_000);
+        let file = write_text(&first.join_local("a.txt"), "first tab", 1_000_000);
         let mut panel = tasty_model::ExplorerPanel::new(7, first.clone());
         panel.add_tab();
         panel.active_tab_mut().navigate_to(second.clone());
@@ -918,10 +919,10 @@ mod tests {
     #[test]
     fn closing_the_explorer_drops_its_reads_and_a_new_view_starts_empty() {
         let dir = tempfile::tempdir().unwrap();
-        let image = dir.path().join("photo.png");
+        let image = dir.path().join_local("photo.png");
         image::RgbImage::new(2, 2).save(&image).unwrap();
         let image = listed(&image);
-        let text = write_text(&dir.path().join("a.txt"), "closed", 1_000_000);
+        let text = write_text(&dir.path().join_local("a.txt"), "closed", 1_000_000);
         let panel = tasty_model::ExplorerPanel::new(7, dir.path().into());
         let mut owner = LocalReads::default();
         let mut store = ExplorerViewStore::default();

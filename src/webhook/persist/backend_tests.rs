@@ -2,6 +2,7 @@
 use super::*;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const WAIT: Duration = Duration::from_secs(10);
 fn items(id: &str) -> Vec<PersistedWebhook> {
@@ -80,7 +81,7 @@ fn participant_driver(role: &str) -> (PathBuf, &'static str) {
 }
 
 fn spawn_participant(role: &str, path: &Path, directory: &Path) -> Owned {
-    let ready = directory.join(role);
+    let ready = directory.join_local(role);
     let (executable, test) = participant_driver(role);
     let child = Owned(
         Command::new(executable)
@@ -88,7 +89,7 @@ fn spawn_participant(role: &str, path: &Path, directory: &Path) -> Owned {
             .env("TASTY_WEBHOOK_FILE_CHILD", role)
             .env("TASTY_WEBHOOK_FILE_PATH", path)
             .env("TASTY_WEBHOOK_FILE_READY", &ready)
-            .env("TASTY_HOME", directory.join("home"))
+            .env("TASTY_HOME", directory.join_local("home"))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
@@ -100,7 +101,7 @@ fn spawn_participant(role: &str, path: &Path, directory: &Path) -> Owned {
 }
 
 fn assert_participants_blocked(children: &mut [Owned], path: &Path) {
-    std::thread::sleep(Duration::from_millis(100));
+    tasty_utils::time::sleep(Duration::from_millis(100));
     for child in children {
         assert!(
             child.0.try_wait().unwrap().is_none(),
@@ -134,7 +135,7 @@ fn host_and_cli_processes_read_merge_replace_under_the_same_lock() {
         .finish();
     let _subscriber = tracing::subscriber::set_default(subscriber);
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("webhooks.toml");
+    let path = dir.path().join_local("webhooks.toml");
     std::fs::write(&path, "format=2\nport=39999\n[listener]\nkeep=true\n").unwrap();
     let lock = tasty_utils::file_replace::lock(&path).unwrap();
     let mut children = Vec::new();
@@ -152,7 +153,7 @@ fn host_and_cli_processes_read_merge_replace_under_the_same_lock() {
     let lock = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .open(dir.path().join("webhooks.toml.lock"))
+        .open(dir.path().join_local("webhooks.toml.lock"))
         .unwrap();
     assert!(
         lock.try_lock().is_ok(),
@@ -163,7 +164,7 @@ fn host_and_cli_processes_read_merge_replace_under_the_same_lock() {
 #[test]
 fn actual_write_preserves_foreign_listener_port_and_auth() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("webhooks.toml");
+    let path = dir.path().join_local("webhooks.toml");
     std::fs::write(&path, "format=2\nport=40123\n[listener]\nkeep=true\n").unwrap();
     assert!(write_to(&path, &items("fixture")).is_ok());
     let table = tasty_settings::webhook_port_file::read_table(&path).unwrap();
@@ -181,7 +182,7 @@ fn actual_write_preserves_foreign_listener_port_and_auth() {
 fn owned_request_reads_latest_foreign_sections_when_executed() {
     fn owned<T: Send + 'static>(_: &T) {}
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("webhooks.toml");
+    let path = dir.path().join_local("webhooks.toml");
     std::fs::write(&path, "format=2\nport=40000\n").unwrap();
     let request = WriteRequest::new(path.clone(), items("queued"));
     owned(&request);

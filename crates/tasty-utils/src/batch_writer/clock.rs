@@ -20,13 +20,13 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now(&self) -> Instant {
-        Instant::now()
+        crate::time::monotonic_now()
     }
     fn wait_for(&self, deadline: Instant) -> Duration {
-        deadline.saturating_duration_since(Instant::now())
+        deadline.saturating_duration_since(crate::time::monotonic_now())
     }
     fn sleep(&self, d: Duration) {
-        std::thread::sleep(d);
+        crate::time::sleep(d);
     }
 }
 
@@ -44,7 +44,7 @@ pub struct ManualClock {
 impl Default for ManualClock {
     fn default() -> Self {
         Self {
-            origin: Instant::now(),
+            origin: crate::time::monotonic_now(),
             offset: Mutex::new(Duration::ZERO),
         }
     }

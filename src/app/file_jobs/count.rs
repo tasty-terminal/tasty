@@ -80,6 +80,7 @@ pub(super) fn measure(shared: &Shared, root: &Path, found: &mut usize) -> Option
 mod tests {
     use super::*;
     use crate::app::file_jobs::job::Choice;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn counting_publishes_at_most_four_updates_per_second() {
@@ -98,7 +99,7 @@ mod tests {
     fn unreadable_totals_are_unknown_and_cancelled_traversal_stops() {
         let shared = Shared::fixed(Choice::KeepBoth);
         let dir = tempfile::tempdir().unwrap();
-        let measured = measure(&shared, &dir.path().join("absent"), &mut 0).unwrap();
+        let measured = measure(&shared, &dir.path().join_local("absent"), &mut 0).unwrap();
         assert_eq!(measured.bytes, None);
         assert_eq!(measured.files, 0);
         shared.cancel();

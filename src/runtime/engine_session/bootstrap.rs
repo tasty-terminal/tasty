@@ -117,6 +117,7 @@ impl EngineSession {
                 next_ids.notification_counter(),
                 settings.notification.coalesce_ms,
             ),
+            first_plugin_surface: None,
             journal_binding: None,
             engine_release: None,
             pending_materializations: Default::default(),

@@ -96,6 +96,8 @@ pub(crate) enum AppEvent {
     CreateWindow(WindowRequestOrigin, Option<IpcCompletion>),
     #[cfg(feature = "gui")]
     Display(super::display::Request, Option<IpcCompletion>),
+    #[cfg(feature = "gui")]
+    PluginWindow(u64),
     /// CSD 닫기 버튼도 OS 닫기 이벤트와 같은 종료 경로를 사용한다.
     #[cfg(feature = "gui")]
     CloseWindow(winit::window::WindowId),
@@ -165,6 +167,14 @@ pub(crate) enum AppEvent {
     /// 완료한 화면 캡처를 결과 채널에서 받아 클립보드에 넣거나 원격으로 올린다.
     #[cfg(feature = "gui")]
     ScreenshotCaptureReady,
+    #[cfg(feature = "gui")]
+    ScreenshotQueueCommand {
+        origin: std::sync::Weak<()>,
+        paste: Option<(
+            super::screenshot_queue::run::PasteMode,
+            crate::runtime::surface_binding::SurfaceBinding,
+        )>,
+    },
     /// 원격 업로드 결과를 받아 처음 지정한 mirror surface에 경로를 붙여넣는다.
     #[cfg(feature = "gui")]
     ImageUploadReady,

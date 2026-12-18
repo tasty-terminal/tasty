@@ -277,7 +277,7 @@ fn a_client_that_only_pings_after_the_server_ended_still_frees_the_reader() {
             if stream::write_frame(&mut client, StreamTag::Ping, &[]).is_err() {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(100));
+            tasty_utils::time::sleep(Duration::from_millis(100));
         }
     });
     // drain 상한(2초) 뒤 닫힌다. 여유를 두되 서버 읽기 기한(60초)보다 훨씬 이르다.
@@ -404,7 +404,7 @@ impl BlockedRead {
             (started.elapsed(), failed)
         });
         ready_rx.recv_timeout(Self::LIMIT).expect("reader ready");
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
         Self { reader }
     }
 

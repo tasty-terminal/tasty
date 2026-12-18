@@ -6,8 +6,9 @@
 //! 팝업이 키 입력을 막기 전에 Escape를 처리하도록 오버레이 검사보다 앞에 있어야 한다.
 //! 여기서는 호출 위치·순서만 확인하며 대상 선택 동작은 adapters::ui::popup의 단위 테스트가 확인한다.
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 fn read(rel: &str) -> String {
-    let p = tasty_doc_guards::repo_root().join(rel);
+    let p = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 

@@ -57,8 +57,7 @@ fn display_keeps_tab_switch_and_main_bindings_intact() {
 }
 pub(crate) mod pins;
 
-pub(crate) type DisplayRow =
-    tasty_ui_widgets::DisplayRow<crate::runtime::layout_stream::DisplayId>;
+pub(crate) type DisplayRow = tasty_ui_widgets::DisplayRow<crate::runtime::layout_stream::DisplayId>;
 
 #[derive(Default)]
 pub(crate) struct DisplayList {

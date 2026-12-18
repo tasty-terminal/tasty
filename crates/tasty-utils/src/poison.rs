@@ -175,6 +175,7 @@ mod tests {
 /// lib 단위 시험에 두어 lib를 실행하는 CI에서도 실제 소스 검사가 수행되게 한다.
 #[cfg(test)]
 mod forbidden_lock_guard {
+    use crate::local_path::LocalPathExt as _;
     use std::path::{Path, PathBuf};
 
     /// 부분 프레임 뒤에 이어 쓰면 안 되는 락 이름과 처리 이유.
@@ -712,10 +713,10 @@ mod forbidden_lock_guard {
 
     fn rust_sources(root: &Path) -> Vec<PathBuf> {
         let mut out = Vec::new();
-        let mut stack = vec![root.join("src")];
-        if let Ok(entries) = std::fs::read_dir(root.join("crates")) {
+        let mut stack = vec![root.join_local("src")];
+        if let Ok(entries) = std::fs::read_dir(root.join_local("crates")) {
             for e in entries.flatten() {
-                stack.push(e.path().join("src"));
+                stack.push(e.path().join_local("src"));
             }
         }
         while let Some(dir) = stack.pop() {
@@ -961,11 +962,11 @@ mod forbidden_lock_guard {
             rust_sources(&root).into_iter().collect();
 
         let mut missing = Vec::new();
-        for entry in std::fs::read_dir(root.join("crates"))
+        for entry in std::fs::read_dir(root.join_local("crates"))
             .expect("crates/ 가 있어야 한다")
             .flatten()
         {
-            let src = entry.path().join("src");
+            let src = entry.path().join_local("src");
             if !src.is_dir() {
                 continue;
             }
@@ -986,7 +987,7 @@ mod forbidden_lock_guard {
             // `src/adapters/production/mod.rs` 의 `#[cfg(not(feature = "gui"))]` 안쪽.
             "src/adapters/production/headless_waker.rs",
         ] {
-            let path = root.join(anchor);
+            let path = root.join_local(anchor);
             assert!(
                 path.is_file(),
                 "앵커 파일이 옮겨졌다: {anchor} — 같은 cfg 쪽의 다른 파일로 갱신해라"

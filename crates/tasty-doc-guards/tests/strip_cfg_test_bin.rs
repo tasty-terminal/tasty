@@ -12,6 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const BIN: &str = env!("CARGO_BIN_EXE_strip-cfg-test");
 
@@ -19,7 +20,8 @@ const BIN: &str = env!("CARGO_BIN_EXE_strip-cfg-test");
 struct Tmp(PathBuf);
 impl Tmp {
     fn new(tag: &str) -> Self {
-        let d = std::env::temp_dir().join(format!("tasty-stripbin-{}-{tag}", std::process::id()));
+        let d =
+            std::env::temp_dir().join_local(format!("tasty-stripbin-{}-{tag}", std::process::id()));
         // 이전 실행의 임시 경로를 정리한다. 없어도 정상이다.
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).expect("임시 디렉토리");
@@ -38,27 +40,27 @@ impl Drop for Tmp {
 
 /// `lib.rs` 가 `helper` 는 그냥, `guard` 는 test 게이트로 선언한 최소 크레이트.
 fn fixture(root: &Path) {
-    let src = root.join("crates/demo/src");
+    let src = root.join_local("crates/demo/src");
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(
-        src.join("lib.rs"),
+        src.join_local("lib.rs"),
         "mod helper;\n#[cfg(test)]\nmod guard;\n",
     )
     .unwrap();
     std::fs::write(
-        src.join("helper.rs"),
+        src.join_local("helper.rs"),
         "pub fn ship() {}\npub fn also() {}\n",
     )
     .unwrap();
     std::fs::write(
-        src.join("guard.rs"),
+        src.join_local("guard.rs"),
         "fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n",
     )
     .unwrap();
-    std::fs::write(src.join("attrs.rs"), attrs_fixture()).unwrap();
+    std::fs::write(src.join_local("attrs.rs"), attrs_fixture()).unwrap();
     // 계측기(`tokei`)가 문자열의 시작으로 오독하는 형태 — test 전용이 아닌 코드다.
     std::fs::write(
-        src.join("quotes.rs"),
+        src.join_local("quotes.rs"),
         "pub fn q(c: char) -> u8 {\n    match c {\n        '\"' => 2,\n        _ => 1,\n    }\n}\n",
     )
     .unwrap();
@@ -87,7 +89,8 @@ fn the_flag_makes_char_literal_quotes_safe_for_the_line_counter() {
         let out = Tmp::new(&format!("quote-out-{i}"));
         fixture(root.path());
         run(root.path(), out.path(), flag);
-        let got = std::fs::read_to_string(out.path().join("crates/demo/src/quotes.rs")).unwrap();
+        let got =
+            std::fs::read_to_string(out.path().join_local("crates/demo/src/quotes.rs")).unwrap();
         if flag.is_some() {
             assert!(
                 got.contains("'x' => 2,"),
@@ -104,7 +107,7 @@ fn the_flag_makes_char_literal_quotes_safe_for_the_line_counter() {
             "제품 코드가 사라졌다: {got:?}"
         );
         let original =
-            std::fs::read_to_string(root.path().join("crates/demo/src/quotes.rs")).unwrap();
+            std::fs::read_to_string(root.path().join_local("crates/demo/src/quotes.rs")).unwrap();
         assert_eq!(
             got.split('\n').count(),
             original.split('\n').count(),
@@ -140,12 +143,13 @@ fn the_flag_blanks_a_file_that_is_declared_test_only() {
     fixture(root.path());
     run(root.path(), out.path(), Some("--blank-test-only-files"));
 
-    let guard = std::fs::read_to_string(out.path().join("crates/demo/src/guard.rs")).unwrap();
+    let guard = std::fs::read_to_string(out.path().join_local("crates/demo/src/guard.rs")).unwrap();
     assert!(
         guard.trim().is_empty(),
         "전체-테스트 파일이 안 비워졌다: {guard:?}"
     );
-    let original = std::fs::read_to_string(root.path().join("crates/demo/src/guard.rs")).unwrap();
+    let original =
+        std::fs::read_to_string(root.path().join_local("crates/demo/src/guard.rs")).unwrap();
     assert_eq!(
         guard.split('\n').count(),
         original.split('\n').count(),
@@ -160,7 +164,7 @@ fn without_the_flag_that_same_file_is_left_alone() {
     fixture(root.path());
     run(root.path(), out.path(), None);
 
-    let guard = std::fs::read_to_string(out.path().join("crates/demo/src/guard.rs")).unwrap();
+    let guard = std::fs::read_to_string(out.path().join_local("crates/demo/src/guard.rs")).unwrap();
     assert!(
         guard.contains("fn a()"),
         "기본값이 전체-테스트 파일을 건드렸다 — 플래그 없이 부르는 쪽의 계약(인라인 범위만 지운다)이 깨졌다: {guard:?}"
@@ -177,7 +181,8 @@ fn a_shipping_file_survives_either_way() {
         let out = Tmp::new(&format!("ship-out-{i}"));
         fixture(root.path());
         run(root.path(), out.path(), flag);
-        let helper = std::fs::read_to_string(out.path().join("crates/demo/src/helper.rs")).unwrap();
+        let helper =
+            std::fs::read_to_string(out.path().join_local("crates/demo/src/helper.rs")).unwrap();
         assert!(
             helper.contains("pub fn ship()"),
             "test 전용이 아닌 파일이 지워졌다 (flag={flag:?}): {helper:?}"
@@ -196,7 +201,8 @@ fn a_cfg_attr_that_requires_test_is_stripped_and_its_opposite_is_not() {
         let out = Tmp::new(&format!("attr-out-{i}"));
         fixture(root.path());
         run(root.path(), out.path(), flag);
-        let got = std::fs::read_to_string(out.path().join("crates/demo/src/attrs.rs")).unwrap();
+        let got =
+            std::fs::read_to_string(out.path().join_local("crates/demo/src/attrs.rs")).unwrap();
         assert!(
             !got.contains("cfg_attr(test"),
             "`test` 를 요구하는 속성이 test 코드를 제외한 사본에 남았다 (flag={flag:?}): {got:?}"
@@ -215,7 +221,7 @@ fn a_cfg_attr_that_requires_test_is_stripped_and_its_opposite_is_not() {
 // 외부 계약 시험: tasty-official-plugins 레포의 install-judge가 기대는 이름과 종료 코드다.
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join_local("../..")
 }
 
 fn exit_code(args: &[&std::ffi::OsStr]) -> Option<i32> {

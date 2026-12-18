@@ -83,7 +83,7 @@ mod tests {
         });
         ready_rx.recv_timeout(READ_LIMIT).expect("reader ready");
         // 준비 신호는 recv 진입의 증거가 아니다. 들어갈 시간을 더 둔다.
-        std::thread::sleep(Duration::from_millis(50));
+        crate::time::sleep(Duration::from_millis(50));
 
         let called = Instant::now();
         shutdown_both_and_wake(&socket).expect("shutdown");

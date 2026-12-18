@@ -3,6 +3,7 @@
 use super::{ClipboardContext, ClipboardError, DisplayBackend, PasteContent};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 type Content = Result<Option<PasteContent>, ClipboardError>;
 type Image = Result<Option<arboard::ImageData<'static>>, ClipboardError>;
@@ -20,7 +21,7 @@ impl Reader {
         let captures = mirror
             .then(tasty_utils::path::tasty_home)
             .flatten()
-            .map(|home| home.join("screenshots"));
+            .map(|home| home.join_local("screenshots"));
         self.submit(Box::new(move || {
             let mut host = ClipboardContext::new(DisplayBackend::Other);
             let started = Instant::now();

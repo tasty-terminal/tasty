@@ -5,6 +5,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -42,20 +44,20 @@ fn home(plugin: bool, broken: bool) -> tempfile::TempDir {
 fn home_in(language: &str, plugin: bool, broken: bool) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     write(
-        &dir.path().join("config.toml"),
+        &dir.path().join_local("config.toml"),
         &format!("[general]\nlanguage='{language}'\n"),
     );
     if plugin {
         write(
             &dir.path()
-                .join("plugins/com.example.fixture/tasty-plugin.toml"),
+                .join_local("plugins/com.example.fixture/tasty-plugin.toml"),
             FIXTURE,
         );
     }
     if broken {
         write(
             &dir.path()
-                .join("plugins/com.example.broken/tasty-plugin.toml"),
+                .join_local("plugins/com.example.broken/tasty-plugin.toml"),
             "manifest_version = [",
         );
     }
@@ -253,8 +255,8 @@ fn help_never_connects_to_the_port_file_target() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port().to_string();
-    write(&home.join("tasty.port"), &port);
-    let port_file = home.join("tasty.port");
+    write(&home.join_local("tasty.port"), &port);
+    let port_file = home.join_local("tasty.port");
     let port_file = port_file.to_str().unwrap();
     for args in [
         &["help", "fixture", "show"][..],
@@ -346,7 +348,7 @@ flags = [{name="name", type="string", flag="--name", help="help name"}]
         let dir = home_in(language, true, false);
         let home = dir.path();
         write(
-            &home.join("plugins/com.example.help/tasty-plugin.toml"),
+            &home.join_local("plugins/com.example.help/tasty-plugin.toml"),
             HELP_PLUGIN,
         );
         for args in [&["help"][..], &["-h"], &["--help"]] {

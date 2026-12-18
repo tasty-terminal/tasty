@@ -4,6 +4,7 @@
 //! determined, and names in any other format are kept.
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// Whether the process that owns a swap file is still running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ pub fn reclaim_orphans() -> ReclaimReport {
     let mut report = ReclaimReport::default();
     for subdir in super::SUBDIRS {
         // reason: shared swap folders; only names with an exited owner PID are removed.
-        let dir = std::env::temp_dir().join(subdir);
+        let dir = std::env::temp_dir().join_local(subdir);
         report.add(reclaim_in(&dir, process_liveness));
     }
     report
@@ -189,7 +190,7 @@ mod tests {
         fn new(tag: &str) -> Self {
             static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
+            let path = std::env::temp_dir().join_local(format!(
                 "tasty-reclaim-test-{}-{tag}-{n}",
                 std::process::id()
             ));
@@ -209,11 +210,11 @@ mod tests {
     }
 
     fn touch(dir: &Path, name: &str) {
-        std::fs::write(dir.join(name), b"x").unwrap();
+        std::fs::write(dir.join_local(name), b"x").unwrap();
     }
 
     fn present(dir: &Path, name: &str) -> bool {
-        dir.join(name).exists()
+        dir.join_local(name).exists()
     }
 
     #[test]
@@ -247,7 +248,7 @@ mod tests {
         for name in &names {
             touch(dir.path(), name);
         }
-        std::fs::create_dir(dir.path().join("surface-101-9-9.scrollback")).unwrap();
+        std::fs::create_dir(dir.path().join_local("surface-101-9-9.scrollback")).unwrap();
         let report = reclaim_in(dir.path(), |pid| match pid {
             101 => Liveness::Exited,
             202 => Liveness::Alive,
@@ -267,13 +268,13 @@ mod tests {
         for name in &names[1..] {
             assert!(present(dir.path(), name), "{name}");
         }
-        assert!(dir.path().join("surface-101-9-9.scrollback").is_dir());
+        assert!(dir.path().join_local("surface-101-9-9.scrollback").is_dir());
     }
 
     #[test]
     fn a_missing_folder_is_an_empty_pass() {
         let dir = TestDir::new("absent");
-        let report = reclaim_in(&dir.path().join("absent"), |_| Liveness::Exited);
+        let report = reclaim_in(&dir.path().join_local("absent"), |_| Liveness::Exited);
         assert_eq!(report, ReclaimReport::default());
     }
 

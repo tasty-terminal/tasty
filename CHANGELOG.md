@@ -48,6 +48,39 @@
 
 - 첫 실행 설정에서 셸 초기화 파일이나 Windows 사용자 Path에 경로를 추가한 뒤 완료 화면에 ‘미설정’으로 표시되던 문제를 고쳤다.
 
+### Added
+
+- 플러그인이 자기 문서를 [별도 창](docs/dev-guide/plugin-development.md#플러그인-창)으로 열 수 있다. 플러그인을 끄면 그 창도 닫힌다.
+- WebView에서 우클릭하면 Tasty에서 복사를 제공한다. 플러그인은 [자기 surface에 명령을 추가](docs/dev-guide/plugin-development.md#surface-문맥-메뉴)할 수 있다.
+
+- `tasty terminal spawn-targets`로 부모 서피스마다 새 자식 터미널을 만들 수 있는 워크스페이스를 지정할 수 있다. IPC 메서드는 `terminal.spawn_targets`다.
+
+- 소유 플러그인이 현재 WebView 문서에 JSON을 보낼 수 있다. 페이지는 다시 로드하지 않고 `tasty:message` 이벤트의 `detail`로 값을 받는다. [전달 조건](docs/design/systems/webview.md#페이지-메시지)
+
+- 플러그인 설정에 정수 범위와 항목 간 조건을 선언하고 입력 중 오류를 표시할 수 있다. 호스트 API를 `1.1`로 올려 이 설정 선언과 기존 `settings_check` 호출 제거를 함께 기록한다. API `1` 플러그인도 계속 사용할 수 있다.
+
+- 도구의 스크린샷 대기열에서 연속 캡처한 이미지를 정렬·삭제·복원하고 로컬 터미널이나 수락 회신을 지원하는 원격 터미널에 한 장씩 또는 모두 붙여넣을 수 있다. 설정에서 세 명령의 단축키와 히스토리 보관 개수를 정할 수 있다.
+
+- 플러그인은 `lazy_webview`로 첫 표시까지 WebView 생성을 미루고 `release_hidden_webview`로 숨은 탭의 뷰를 해제할 수 있다. 생성할 때마다 소유 플러그인에 `surface.webview_created`를 보낸다.
+
+- [파일 핸들러별 열기 위치](docs/features/file-handler/index.md#로컬-파일을-열-위치)를 지정해 새 탭·새 워크스페이스나 원하는 방향으로 분할한 화면에 파일을 연다.
+
+- `tasty surface set-busy --surface 123 --busy true`로 작업 중임을 표시하고 `--busy false`로 해제할 수 있다. 플러그인은 자기 화면과 로컬 터미널에서 `surface.set_busy`를 사용할 수 있다.
+- `tasty list tree --all`로 실행 중인 워크스페이스의 윈도우와 저장 슬롯을 함께 조회할 수 있다.
+
+### Fixed
+
+- 화면 일부를 덮는 팝업에 포커스가 있을 때 Tab과 Shift+Tab으로 배경 입력칸이 선택되는 문제를 고쳤다.
+
+- Windows에서 웹 문서를 불러오는 중에 윈도우를 닫아도 빈 문서로 이동하는 동안 하위 요청 차단을 유지한다. 앱 종료나 대기 실패 시의 [제한](docs/surfaces/html/index.md)은 남아 있다.
+
+- Windows에서 사용을 마친 HTTP WebView 프로필을 정리한다. 강제 종료 뒤 남은 프로필은 다음 시작 때 회수한다.
+- macOS에서 Metal 화면 버퍼 대기 시간 제한을 설정하고 시간 초과가 세 번 이어지면 화면을 다시 구성한다.
+
+### Changed
+
+- (BREAK) 로컬 IPC에 연결 인증이 필요하다. 앱과 CLI를 함께 갱신한다. 직접 만든 스크립트는 [접속 예제](docs/reference/api.md#접속)처럼 매 연결의 첫 요청에 연결 레코드의 토큰을 넣어야 한다. 이전 클라이언트에는 유예 기간을 두지 않는다.
+
 ## [0.16.2] - 2026-12-16
 
 ### Added

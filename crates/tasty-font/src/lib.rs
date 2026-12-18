@@ -650,6 +650,7 @@ pub use judge::{
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn font_config_default_monospace() {
@@ -1293,7 +1294,7 @@ mod tests {
         probe.load_font_data(readable.clone());
         let mut missing = probe.faces().next().unwrap().clone();
         let dir = tempfile::tempdir().unwrap();
-        missing.source = cosmic_text::fontdb::Source::File(dir.path().join("missing.ttf"));
+        missing.source = cosmic_text::fontdb::Source::File(dir.path().join_local("missing.ttf"));
         let missing = db.push_face_info(missing);
         let readable_id = db.load_font_source(cosmic_text::fontdb::Source::Binary(
             std::sync::Arc::new(readable.clone()),
@@ -1419,7 +1420,7 @@ mod tests {
     #[test]
     fn wgpu_stays_an_optional_dependency_of_this_crate() {
         let manifest = std::fs::read_to_string(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("Cargo.toml"),
         )
         .expect("이 크레이트의 Cargo.toml을 읽지 못했다");
 

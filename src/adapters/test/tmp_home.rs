@@ -2,6 +2,7 @@
 //! 디스크를 사용하는 시험은 TempDir 경로를 전달하거나, [`TmpHome::temp`]로 임시 폴더를 소유하게 한다.
 
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::ports::home::HomeDirectory;
 
@@ -33,7 +34,7 @@ impl HomeDirectory for TmpHome {
     }
 
     fn tasty_config(&self) -> Option<PathBuf> {
-        Some(self.base.join(".tasty"))
+        Some(self.base.join_local(".tasty"))
     }
 
     fn tasty_data(&self) -> Option<PathBuf> {
@@ -41,6 +42,6 @@ impl HomeDirectory for TmpHome {
     }
 
     fn tasty_cache(&self) -> Option<PathBuf> {
-        self.tasty_config().map(|c| c.join("cache"))
+        self.tasty_config().map(|c| c.join_local("cache"))
     }
 }

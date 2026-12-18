@@ -555,7 +555,7 @@ mod tests {
                 std::time::Instant::now() < deadline,
                 "no isolated pointer selection"
             );
-            std::thread::sleep(Duration::from_millis(10));
+            tasty_utils::time::sleep(Duration::from_millis(10));
         }
         drop(handle);
         if let Some(menu) = menu_weak.upgrade() {
@@ -626,7 +626,7 @@ mod tests {
                 std::time::Instant::now() < deadline,
                 "250ms 워치독이 5초 안에 메뉴를 걷어가지 않았다"
             );
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         };
         assert_eq!(result, None, "워치독 강제 종료는 선택 없음으로 해소된다");
         assert!(

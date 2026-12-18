@@ -407,6 +407,11 @@ fn receive_descriptor(
     if let Err(e) = conn.send(StreamTag::Control, &declare) {
         tracing::warn!("{log_prefix}: 터미널 효과 넘겨받기 선언을 보내지 못했다: {e}");
     }
+    let paste_receipts = descriptor_has_capability(&ctrl, stream::INPUT_RECEIPT_CAPABILITY);
+    if paste_receipts {
+        let declare = serde_json::to_vec(&StreamControl::InputReceiptOptIn {})?;
+        conn.send(StreamTag::Control, &declare)?;
+    }
     let html = super::html_document::HtmlSession::from_descriptor(&ctrl);
     if html.server_transfer {
         let declare = tasty_ipc::html_transfer::HtmlRequest::HtmlCapabilities {
@@ -417,9 +422,13 @@ fn receive_descriptor(
     let write_half = conn.writer();
     Ok(AttachHandshake {
         resize_acks: descriptor_has_capability(&ctrl, stream::RESIZE_ACK_CAPABILITY),
+        paste_receipts,
         input_acks: descriptor_has_capability(&ctrl, stream::INPUT_ACK_CAPABILITY),
         html,
+        favorite_support: descriptor_has_capability(&ctrl, tasty_ipc::favorites::CAPABILITY),
         explorer_write: descriptor_has_capability(&ctrl, tasty_ipc::explorer_op::CAPABILITY),
+        file_workspace: descriptor_has_capability(&ctrl, stream::FILE_WORKSPACE_CAPABILITY),
+        split_placement: descriptor_has_capability(&ctrl, stream::SPLIT_PLACEMENT_CAPABILITY),
         workspace_close: descriptor_has_capability(&ctrl, stream::WORKSPACE_CLOSE_CAPABILITY),
         agent_children: descriptor_has_capability(&ctrl, tasty_ipc::agent_child::CAPABILITY),
         graph_hop: descriptor_has_capability(&ctrl, tasty_ipc::graph_hop::CAPABILITY),
@@ -459,10 +468,15 @@ pub struct AttachHandshake {
     /// 서버가 모든 크기 요청에 응답한다. 구 서버 descriptor에는 이 기능이 없다.
     pub resize_acks: bool,
     pub input_acks: bool,
+    pub paste_receipts: bool,
     /// 서버가 원격 explorer 파일 작업을 받는다.
     pub explorer_write: bool,
+    pub favorite_support: bool,
     /// 서버가 점유한 workspace 전체 닫기를 받는다.
     pub workspace_close: bool,
+    /// Server honors Before on both kinds of split.
+    pub split_placement: bool,
+    pub file_workspace: bool,
     /// 서버가 원격 자식 에이전트 요청과 완료 통지를 지원한다.
     pub agent_children: bool,
     /// 서버가 holder 의 원본 터미널 읽기를 받는다.
@@ -741,7 +755,7 @@ fn drain_reader_then_settle(
                 settle_by_writer(write_half, &link.transport_end, wake);
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(5));
         }
     }
     write_half.close_both();
@@ -1010,8 +1024,14 @@ pub fn spawn_attach_reader_thread(
                         }
                         StreamTag::Control => {
                             use crate::control::{Event, classify};
-                            let mirror_ev = match classify(&frame.payload, |msg| cursor.accept(msg))
-                            {
+                            let mirror_ev = match classify(&frame.payload, |msg| {
+                                if frame_tx.paste_control(msg) {
+                                    (wake)();
+                                    true
+                                } else {
+                                    cursor.accept(msg)
+                                }
+                            }) {
                                 Event::End(reason) => {
                                     transport_end.raise(reason);
                                     break;
@@ -1139,7 +1159,7 @@ fn wait_while_reaper_close_held(held: &AtomicBool) {
             tracing::debug!("reaper close hold was never released");
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(2));
     }
 }
 
@@ -1256,7 +1276,7 @@ fn wait_for_workers(mut all_finished: impl FnMut() -> bool, bound: std::time::Du
         if std::time::Instant::now() >= deadline {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
     }
 }
 
@@ -1379,8 +1399,12 @@ impl PreparedConnection {
             tree,
             resize_acks,
             input_acks,
+            paste_receipts,
+            favorite_support,
             explorer_write,
             workspace_close,
+            split_placement,
+            file_workspace,
             agent_children,
             graph_hop,
             graph_hop_workflow,
@@ -1398,6 +1422,7 @@ impl PreparedConnection {
         let (reader_half, _writer, control) = conn.into_parts();
         let (frame_tx, frame_rx) = super::connection::channel();
         frame_tx.enable_input_receipts(input_acks);
+        frame_tx.enable_paste_receipts(paste_receipts);
         frame_tx.set_win32_console_input(win32_console_input);
         let end = Arc::new(TransportEnd::new());
         frame_tx.bind_failure(end.clone(), wake.clone());
@@ -1461,8 +1486,12 @@ impl PreparedConnection {
                 end,
                 frame_tx,
                 endpoint,
+                favorite_support,
+                favorites_requested: None,
                 explorer_write,
                 workspace_close,
+                split_placement,
+                file_workspace,
                 agent_children,
                 graph_hop,
                 graph_hop_workflow,

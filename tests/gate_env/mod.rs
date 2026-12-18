@@ -6,6 +6,7 @@
 
 use std::os::unix::fs::symlink;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tempfile::TempDir;
 
@@ -18,9 +19,9 @@ pub fn only(names: &[&str]) -> TempDir {
             if dir.is_empty() {
                 continue;
             }
-            let cand = Path::new(dir).join(name);
+            let cand = Path::new(dir).join_local(name);
             if cand.is_file() {
-                symlink(&cand, d.path().join(name))
+                symlink(&cand, d.path().join_local(name))
                     .unwrap_or_else(|e| panic!("{name} 심볼릭 링크 실패: {e}"));
                 break;
             }

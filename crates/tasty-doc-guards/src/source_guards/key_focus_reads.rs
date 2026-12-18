@@ -8,6 +8,7 @@
 //! 한 곳, 창 루트에 핸들을 두는 곳은 `attach_window` 하나다. 잡지 못하는 것: 칸 핸들을 다른 이름으로 옮겨 읽는 것.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 /// (파일, 함수 서명 앞부분, 본문에 있어야 할 줄들).
 const SITES: &[(&str, &str, &[&str])] = &[
@@ -94,7 +95,7 @@ fn squash(s: &str) -> String {
 }
 
 fn body(path: &str, signature: &str) -> String {
-    let src = std::fs::read_to_string(repo_root().join(path))
+    let src = std::fs::read_to_string(repo_root().join_local(path))
         .unwrap_or_else(|e| panic!("{path} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
     let body = fn_body(&src, signature)

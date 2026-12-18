@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::official_plugins::{PLATFORMS, parse_lock, render};
 use tasty_doc_guards::official_plugins_resolve::{
@@ -47,7 +48,7 @@ fn listed_file(
     if !assets.contains_key(name) {
         return Ok(None);
     }
-    let text = read_optional(&dir.join(name))?;
+    let text = read_optional(&dir.join_local(name))?;
     if text.is_none() {
         return Err(usage(format!(
             "{}: 자산 명부에 있는 {name}을 받은 파일이 없다",
@@ -59,7 +60,7 @@ fn listed_file(
 
 fn load_candidate(dir: &Path) -> Result<CandidateFiles, Stop> {
     let mut assets = BTreeMap::new();
-    for line in read(&dir.join("assets.tsv"))?.lines() {
+    for line in read(&dir.join_local("assets.tsv"))?.lines() {
         let line = line.trim_end_matches('\r');
         if line.is_empty() {
             continue;
@@ -67,7 +68,7 @@ fn load_candidate(dir: &Path) -> Result<CandidateFiles, Stop> {
         let (name, digest) = line.split_once('\t').unwrap_or((line, ""));
         assets.insert(name.to_string(), digest.to_string());
     }
-    let tag_commit = read(&dir.join("tag-commit"))?.trim().to_string();
+    let tag_commit = read(&dir.join_local("tag-commit"))?.trim().to_string();
     let meta = listed_file(dir, &assets, "release-meta.toml")?;
     let mut tsvs = BTreeMap::new();
     for p in PLATFORMS {
@@ -128,14 +129,19 @@ pub(super) fn resolve(args: &Args) -> Result<ExitCode, Stop> {
     }
     let mut passed = 0usize;
     for tag in candidate_order(&list) {
-        let files = load_candidate(&candidates.join(&tag))?;
+        let files = load_candidate(&candidates.join_local(&tag))?;
         match tasty_doc_guards::official_plugins_resolve::judge(&tag, &files, &host) {
             Verdict::Ok(lock) => {
-                let lock_path = out.join(&tag).join("official-plugins.lock.toml");
+                let lock_path = out
+                    .join_local(&tag)
+                    .join_local("official-plugins.lock.toml");
                 write(&lock_path, &render(&lock))?;
                 let mut floor = host.floor.clone();
                 merge_floor(&mut floor, &lock);
-                write(&out.join(&tag).join("floor.tsv"), &render_floor(&floor))?;
+                write(
+                    &out.join_local(&tag).join_local("floor.tsv"),
+                    &render_floor(&floor),
+                )?;
                 println!("candidate\t{tag}\tok\t{}", lock_path.display());
                 passed += 1;
             }
@@ -204,7 +210,7 @@ pub(super) fn floor(args: &Args) -> Result<ExitCode, Stop> {
         FloorSources::None => println!("floor_source\tnone"),
         FloorSources::Legacy(tags) => {
             for tag in tags {
-                let path = sources.join(format!("{tag}.lock.toml"));
+                let path = sources.join_local(format!("{tag}.lock.toml"));
                 let Some(bytes) = read_optional(&path)? else {
                     println!("floor_source\tlegacy\t{tag}\tno-lock");
                     continue;
@@ -226,7 +232,7 @@ pub(super) fn floor(args: &Args) -> Result<ExitCode, Stop> {
             }
         }
         FloorSources::Resolution(tag) => {
-            let path = sources.join(format!("{tag}.resolution.txt"));
+            let path = sources.join_local(format!("{tag}.resolution.txt"));
             let bytes = read_optional(&path)?;
             let parsed = bytes
                 .as_deref()

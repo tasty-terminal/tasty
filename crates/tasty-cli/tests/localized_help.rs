@@ -1,5 +1,6 @@
 //! Separate processes keep the i18n OnceLock and plugin home isolated.
 use std::{path::Path, process::Command};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn write(path: &Path, value: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -14,9 +15,9 @@ fn host_and_plugin_help_use_the_selected_catalog() {
     }
     let root = tempfile::tempdir().unwrap();
     let home = root.path();
-    let plugin = home.join("plugins/com.example.fixture");
+    let plugin = home.join_local("plugins/com.example.fixture");
     write(
-        &plugin.join("tasty-plugin.toml"),
+        &plugin.join_local("tasty-plugin.toml"),
         r#"
 manifest_version = 1
 id = "com.example.fixture"
@@ -45,7 +46,10 @@ flags = [
 ]
 "#,
     );
-    write(&home.join("lang/zz/pack.toml"), "[font]\nbuiltin=true\n");
+    write(
+        &home.join_local("lang/zz/pack.toml"),
+        "[font]\nbuiltin=true\n",
+    );
     for requested in tasty_i18n::BUILTIN_CODES
         .iter()
         .copied()
@@ -57,13 +61,13 @@ flags = [
             requested
         };
         write(
-            &plugin.join(format!("translations/{locale}.toml")),
+            &plugin.join_local(format!("translations/{locale}.toml")),
             &format!(
                 "[fixture]\ntop='installed top'\nsub='installed sub'\narg='installed arg'\ninstalled='installed {locale}'\n"
             ),
         );
         write(
-            &home.join(if locale == "zz" {
+            &home.join_local(if locale == "zz" {
                 "lang/zz/plugins/com.example.fixture.toml".to_owned()
             } else {
                 format!("lang/plugins/com.example.fixture/{locale}.toml")
@@ -166,7 +170,7 @@ fn assert_child_side(locale: &str) {
         assert_english_matches_clap();
     }
     let home = tasty_utils::path::tasty_home().unwrap();
-    let entries = tasty_cli::dynamic::discover_plugin_clis(&home.join("plugins"));
+    let entries = tasty_cli::dynamic::discover_plugin_clis(&home.join_local("plugins"));
     assert_eq!(entries.len(), 1);
     let mut cmd = tasty_cli::dynamic::build_augmented_cli(&entries);
     let surface = cmd.find_subcommand_mut("surface").unwrap();

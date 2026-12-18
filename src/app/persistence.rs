@@ -12,6 +12,9 @@ impl App {
         }
         let mut captures = Vec::new();
         for (window, view, engine) in self.engines().window_pairs() {
+            if self.plugin_windows.contains(window) {
+                continue;
+            }
             if engine.runtime.settings.general.restore_layout
                 && let Some(binding) = self
                     .engines
@@ -52,6 +55,9 @@ impl App {
             self.journal.queue_view(capture);
         }
         for session in self.engines.all_sessions_mut() {
+            if session.first_plugin_surface.is_some() {
+                continue;
+            }
             self.journal.queue_surface_capture(
                 session,
                 force,

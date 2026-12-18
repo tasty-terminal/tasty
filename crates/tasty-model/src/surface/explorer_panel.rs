@@ -400,7 +400,7 @@ impl Surface for ExplorerPanel {
 /// 홈, 실행 폴더, 파일시스템 루트 순으로 기본 경로를 정한다.
 /// 상대경로 문자열이 주소창·경로 복사·attach에 전달되지 않게 즉시 절대경로로 확정한다.
 pub fn default_root() -> PathBuf {
-    if let Some(home) = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf())
+    if let Some(home) = tasty_utils::path::os_home_dir()
         && home.is_absolute()
     {
         return home;

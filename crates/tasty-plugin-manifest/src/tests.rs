@@ -1,6 +1,7 @@
 //! Manifest 파싱/검증 단위 테스트.
 
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn parse(src: &str) -> anyhow::Result<Manifest> {
     let m: Manifest = toml::from_str(src)?;
@@ -794,8 +795,8 @@ fn lang_dir_custom() {
 #[test]
 fn bundled_image_plugin_manifest_validates() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("tasty-test-support/fixtures/official-plugins/com.tasty.image");
+        .join_local("..")
+        .join_local("tasty-test-support/fixtures/official-plugins/com.tasty.image");
     let m = Manifest::load(&path).expect("image plugin manifest should load");
     assert_eq!(m.id, "com.tasty.image");
     assert_eq!(m.surface_kinds.len(), 1);
@@ -815,8 +816,8 @@ fn bundled_image_plugin_manifest_validates() {
 #[test]
 fn bundled_claude_plugin_manifest_validates() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("tasty-test-support/fixtures/official-plugins/com.tasty.claude");
+        .join_local("..")
+        .join_local("tasty-test-support/fixtures/official-plugins/com.tasty.claude");
     let m = Manifest::load(&path).expect("claude plugin manifest should load");
     assert_eq!(m.id, "com.tasty.claude");
     // Claude Code 세션 변수는 Claude 플러그인이 선언한다. 사용자 설정은 선언하지 않는다.
@@ -849,8 +850,8 @@ fn bundled_claude_plugin_manifest_validates() {
 #[test]
 fn bundled_codex_plugin_manifest_validates() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("tasty-test-support/fixtures/official-plugins/com.tasty.codex");
+        .join_local("..")
+        .join_local("tasty-test-support/fixtures/official-plugins/com.tasty.codex");
     let m = Manifest::load(&path).expect("codex plugin manifest should load");
     assert_eq!(m.id, "com.tasty.codex");
     // 대화마다 바뀌는 thread ID만 지우고 사용자 설정 CODEX_HOME은 남긴다.
@@ -887,8 +888,8 @@ fn bundled_codex_plugin_manifest_validates() {
 #[test]
 fn bundled_claude_requires_the_codex_caller_context() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("tasty-test-support/fixtures/official-plugins/com.tasty.claude");
+        .join_local("..")
+        .join_local("tasty-test-support/fixtures/official-plugins/com.tasty.claude");
     let m = Manifest::load(&path).expect("claude plugin manifest should load");
     assert_eq!(m.contributes.requires_caller_context, ["codex"]);
     assert!(m.contributes.caller_context.is_empty());
@@ -2272,88 +2273,6 @@ fn surface_kind_default_colors_invalid_hex_rejected() {
     assert!(m.is_err());
 }
 
-fn window_skeleton(extra: &str) -> String {
-    format!(
-        r#"
-        manifest_version = 1
-        id = "com.example.winapp"
-        name = "WinApp"
-        version = "0.1.0"
-        api_version = "1"
-        [entry]
-        type = "process"
-        command = "winapp"
-        [contributes]
-        {extra}
-        "#,
-    )
-}
-
-#[test]
-fn window_contribute_parses_with_defaults() {
-    let s = window_skeleton(
-        r#"
-            [[contributes.window]]
-            id = "editor"
-            display_name_i18n_key = "winapp.editor"
-        "#,
-    );
-    let m = parse(&s).expect("window contribute should parse");
-    assert_eq!(m.contributes.window.len(), 1);
-    let w = &m.contributes.window[0];
-    assert_eq!(w.id, "editor");
-    assert!(!w.multi_instance);
-    assert!(w.default_size.is_none());
-}
-
-#[test]
-fn window_contribute_with_size_and_multi_instance() {
-    let s = window_skeleton(
-        r#"
-            [[contributes.window]]
-            id = "editor"
-            display_name_i18n_key = "winapp.editor"
-            multi_instance = true
-            default_size = { width = 1024, height = 768 }
-        "#,
-    );
-    let m = parse(&s).expect("window contribute with size should parse");
-    let w = &m.contributes.window[0];
-    assert!(w.multi_instance);
-    let sz = w.default_size.expect("default_size set");
-    assert_eq!(sz.width, 1024);
-    assert_eq!(sz.height, 768);
-}
-
-#[test]
-fn window_contribute_id_must_be_unique() {
-    let s = window_skeleton(
-        r#"
-            [[contributes.window]]
-            id = "dup"
-            display_name_i18n_key = "winapp.dup"
-            [[contributes.window]]
-            id = "dup"
-            display_name_i18n_key = "winapp.dup"
-        "#,
-    );
-    let err = parse(&s).unwrap_err().to_string();
-    assert!(err.contains("declared twice"), "got: {err}");
-}
-
-#[test]
-fn window_contribute_id_format_validated() {
-    let s = window_skeleton(
-        r#"
-            [[contributes.window]]
-            id = "Bad-Id"
-            display_name_i18n_key = "winapp.bad"
-        "#,
-    );
-    let err = parse(&s).unwrap_err().to_string();
-    assert!(err.contains("invalid contributes.window id"), "got: {err}");
-}
-
 #[test]
 fn example_markdown_plugin_manifest_parses() {
     // 실제 번들 Markdown 매니페스트의 호환성을 검사한다.
@@ -2979,20 +2898,6 @@ fn required_params_must_match_required_preset_field() {
 }
 
 #[test]
-fn window_contribute_zero_default_size_rejected() {
-    let s = window_skeleton(
-        r#"
-            [[contributes.window]]
-            id = "editor"
-            display_name_i18n_key = "winapp.editor"
-            default_size = { width = 0, height = 768 }
-        "#,
-    );
-    let err = parse(&s).unwrap_err().to_string();
-    assert!(err.contains("default_size"), "got: {err}");
-}
-
-#[test]
 fn auto_wait_decl_parses_with_defaults() {
     // auto_wait의 기본 인자 이름과 생략 가능한 매핑을 확인한다.
     let s = r#"
@@ -3282,6 +3187,27 @@ fn webview_kind_manifest(rendering: &str, defaults: &str) -> String {
 }
 
 #[test]
+fn lazy_webview_is_opt_in_and_only_for_webviews() {
+    let decl = |rendering, field| {
+        webview_kind_manifest(rendering, "").replace("[surface_kinds.webview_defaults]", field)
+    };
+    assert!(!parse(&decl("webview", "")).unwrap().surface_kinds[0].lazy_webview);
+    assert!(
+        parse(&decl("webview", "lazy_webview = true"))
+            .unwrap()
+            .surface_kinds[0]
+            .lazy_webview
+    );
+    assert!(
+        parse(&decl("remote", "lazy_webview = true"))
+            .unwrap_err()
+            .to_string()
+            .contains("lazy_webview")
+    );
+    assert!(parse(&decl("webview", "lazy_webview = 1")).is_err());
+}
+
+#[test]
 fn webview_defaults_parse_for_webview_kind() {
     let m = parse(&webview_kind_manifest(
         "webview",
@@ -3312,4 +3238,75 @@ fn webview_defaults_rejected_outside_webview_kind_or_range() {
         .is_err()
     );
     assert!(parse(&webview_kind_manifest("webview", "javascript = true")).is_err());
+}
+
+#[test]
+fn host_accepts_legacy_and_current_minor_only() {
+    let manifest = |api: &str| {
+        format!(
+            r#"manifest_version = 1
+id = "org.example.viewer"
+name = "Viewer"
+version = "0.1.0"
+api_version = "{api}"
+[entry]
+type = "process"
+command = "viewer"
+"#
+        )
+    };
+    for api in ["1", "1.0", "1.1"] {
+        parse(&manifest(api)).unwrap_or_else(|error| panic!("{api}: {error}"));
+    }
+    for api in [
+        "1.2",
+        "2",
+        "0",
+        "01",
+        "1.01",
+        "1.1.0",
+        "1.",
+        "+1",
+        "1. 0",
+        "1.4294967296",
+    ] {
+        assert!(parse(&manifest(api)).is_err(), "{api}");
+    }
+}
+
+#[test]
+fn menu_items_can_target_only_a_declared_surface_and_its_command() {
+    let source = r#"
+        manifest_version=1
+        id="com.example.viewer"
+        name="Viewer"
+        version="0.1"
+        api_version="1"
+        [entry]
+        type="process"
+        command="x"
+        [[surface_kinds]]
+        kind="viewer"
+        display_name_i18n_key="viewer.title"
+        [[contributes.commands]]
+        id="viewer.open"
+        title_i18n_key="viewer.open"
+        scope="surface"
+        [[contributes.menu_items]]
+        menu="surface"
+        when="kind=viewer"
+        command="viewer.open"
+    "#;
+    parse(source).unwrap();
+    for invalid in [
+        source.replace("kind=viewer", "kind=terminal"),
+        source.replace("kind=viewer", "kind=*"),
+        source.replace("scope=\"surface\"", "scope=\"global\""),
+        source.replace("command=\"viewer.open\"", "command=\"unknown\""),
+        format!(
+            "{source}\n[[contributes.menu_items]]\nmenu='surface'\nwhen='kind=viewer'\ncommand='viewer.open'"
+        ),
+    ] {
+        assert!(parse(&invalid).is_err(), "{invalid}");
+    }
 }

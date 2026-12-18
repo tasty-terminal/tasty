@@ -3,6 +3,8 @@
 
 mod settings;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -31,7 +33,7 @@ impl Manifest {
     /// `dir`의 `tasty-plugin.toml`을 읽고 파싱만 한다. 선언 검사는 [`Manifest::validate`]가 맡는다.
     /// 파일이 없거나 TOML·스키마로 읽을 수 없을 때만 실패한다.
     pub fn read(dir: &Path) -> anyhow::Result<Self> {
-        let path = dir.join("tasty-plugin.toml");
+        let path = dir.join_local("tasty-plugin.toml");
         let s = super::host_version::read_source(&path)
             .map_err(|e| anyhow::anyhow!("cannot read {}: {}", path.display(), e))?;
         Self::parse_source(&s, &path)
@@ -45,7 +47,7 @@ impl Manifest {
                 MANIFEST_VERSION
             );
         }
-        if self.api_version != HOST_API_VERSION {
+        if !crate::supports_api(&self.api_version) {
             anyhow::bail!(
                 "plugin api_version '{}' incompatible with host '{}'",
                 self.api_version,
@@ -160,7 +162,7 @@ impl Manifest {
         if let Err(e) = semver::VersionReq::parse(&decl.version_req) {
             anyhow::bail!("invalid extends.version_req '{}': {}", decl.version_req, e);
         }
-        if decl.api_version != HOST_API_VERSION {
+        if !crate::supports_api(&decl.api_version) {
             anyhow::bail!(
                 "extends.api_version '{}' incompatible with host '{}'",
                 decl.api_version,
@@ -298,7 +300,7 @@ impl Manifest {
         self.validate_contributed_cli(&seen_prefixes)?;
         self.validate_contributed_tools()?;
         self.validate_contributed_commands()?;
-        self.validate_contributed_windows()?;
+        self.validate_surface_menu()?;
         self.validate_contributed_settings_pages()?;
         self.validate_contributed_detectors()?;
         self.validate_contributed_handlers()?;
@@ -623,6 +625,9 @@ impl Manifest {
                     );
                 }
             }
+            ToolAction::OpenWindow { window_id } => {
+                anyhow::ensure!(is_valid_kind(window_id), "invalid window id")
+            }
             ToolAction::OpenPopup { popup_id } => {
                 // 여기서는 빈 값만 검사하고 아래에서 이 플러그인의 팝업 참조를 확인한다.
                 if popup_id.is_empty() {
@@ -638,6 +643,42 @@ impl Manifest {
     }
 
     /// 명령 ID·중복·상속 대상·전역 단축키·액션 형식을 검사한다.
+    fn validate_surface_menu(&self) -> anyhow::Result<()> {
+        let mut seen = HashSet::new();
+        for item in self
+            .contributes
+            .menu_items
+            .iter()
+            .filter(|i| i.menu == "surface")
+        {
+            let Some(kind) = item
+                .when
+                .as_deref()
+                .and_then(|value| value.strip_prefix("kind="))
+            else {
+                anyhow::bail!("surface menu requires when = kind=<id>");
+            };
+            anyhow::ensure!(
+                self.surface_kinds.iter().any(|decl| decl.kind == kind),
+                "surface menu kind '{kind}' is not owned by this plugin"
+            );
+            anyhow::ensure!(
+                self.contributes
+                    .commands
+                    .iter()
+                    .any(|cmd| cmd.id == item.command
+                        && cmd.scope == CommandScope::Surface
+                        && cmd.action.is_none()),
+                "surface menu requires a surface command without a host action"
+            );
+            anyhow::ensure!(
+                seen.insert((kind, item.command.as_str())),
+                "duplicate surface menu command"
+            );
+        }
+        Ok(())
+    }
+
     fn validate_contributed_commands(&self) -> anyhow::Result<()> {
         if self.contributes.commands.is_empty() {
             return Ok(());
@@ -695,41 +736,6 @@ impl Manifest {
         }
         if let Some(action) = &cmd.action {
             Self::validate_action("contributes.commands", &cmd.id, action, surface_kinds)?;
-        }
-        Ok(())
-    }
-
-    fn validate_contributed_windows(&self) -> anyhow::Result<()> {
-        if !self.contributes.window.is_empty() {
-            let mut seen_window_ids = HashSet::new();
-            for w in &self.contributes.window {
-                if !is_valid_kind(&w.id) {
-                    anyhow::bail!(
-                        "invalid contributes.window id '{}': must be lowercase ascii + '_' + digits",
-                        w.id
-                    );
-                }
-                if !seen_window_ids.insert(w.id.clone()) {
-                    anyhow::bail!(
-                        "contributes.window id '{}' declared twice in this manifest",
-                        w.id
-                    );
-                }
-                if w.display_name_i18n_key.is_empty() {
-                    anyhow::bail!(
-                        "contributes.window '{}': display_name_i18n_key must not be empty",
-                        w.id
-                    );
-                }
-                if let Some(sz) = &w.default_size
-                    && (sz.width == 0 || sz.height == 0)
-                {
-                    anyhow::bail!(
-                        "contributes.window '{}': default_size width/height must be > 0",
-                        w.id
-                    );
-                }
-            }
         }
         Ok(())
     }

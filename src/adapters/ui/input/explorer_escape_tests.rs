@@ -6,6 +6,7 @@ use super::*;
 use crate::adapters::ui::input::key_route::KeyReceiver;
 use crate::adapters::ui::popup::{PopupInstanceId, PopupScope};
 use crate::state::RequestContext;
+use tasty_utils::local_path::LocalPathExt as _;
 use winit::keyboard::{KeyCode, NamedKey, PhysicalKey};
 
 struct Scene {
@@ -108,7 +109,7 @@ fn escape_on_an_explorer_with_nothing_selected_reaches_the_attached_window_popup
 #[test]
 fn escape_used_by_explorer_clears_its_selection() {
     let mut s = scene();
-    let picked = s.root.join("a.txt");
+    let picked = s.root.join_local("a.txt");
     view(&mut s).select_only(&picked);
     let engine = s.session.borrow_mut();
     assert!(crate::shortcuts::explorer_takes_clear_selection(

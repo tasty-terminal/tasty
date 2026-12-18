@@ -237,10 +237,10 @@ fn store_showing(sid: tasty_model::SurfaceId, dir: &Path) -> super::super::Explo
 #[test]
 fn an_os_drop_at_the_cursor_goes_to_the_shown_folder() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let shown = tmp.path().join("shown");
+    let shown = tmp.path().join_local("shown");
     std::fs::create_dir_all(&shown).expect("mkdir");
     let views = store_showing(4, &shown);
-    let file = [tmp.path().join("x.txt")];
+    let file = [tmp.path().join_local("x.txt")];
     assert_eq!(
         shown_drop(&views, 4, &file),
         Some((shown.clone(), Verdict::Go(OpKind::Copy)))
@@ -275,4 +275,38 @@ fn the_hovered_os_target_is_taken_once() {
     );
     assert!(!os_hover_claimed(&views));
     assert_eq!(take_os_drop(&mut views), None);
+}
+
+#[test]
+fn remote_drop_uses_the_servers_path_components() {
+    use tasty_utils::host_path::PathSyntax::{Posix, Windows};
+    let paths = [p(r"C:\work\Notes")];
+    assert_eq!(
+        remote_verdict(&paths, Path::new("c:/WORK"), Windows, true, false),
+        Verdict::No("explorer.drag.same_folder")
+    );
+    assert_eq!(
+        remote_verdict(
+            &paths,
+            Path::new("c:/Work/NOTES/sub"),
+            Windows,
+            false,
+            false
+        ),
+        Verdict::No("explorer.drag.into_itself")
+    );
+    assert_eq!(
+        remote_verdict(
+            &[p("/docs/x")],
+            Path::new(r"/docs/x\sub"),
+            Posix,
+            true,
+            false
+        ),
+        Verdict::Go(OpKind::Move)
+    );
+    assert_eq!(
+        remote_verdict(&[p("/docs/x")], Path::new("/docs"), Posix, true, true),
+        Verdict::Go(OpKind::Copy)
+    );
 }

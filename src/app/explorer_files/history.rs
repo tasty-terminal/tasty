@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::Operation;
 use super::job::{OpKind, Reason, Report, UndoStep};
@@ -90,7 +91,7 @@ impl Source {
         match self {
             Self::Paste { paths, .. } => paths.clone(),
             Self::Rename { path, .. } => vec![path.clone()],
-            Self::Create { dir, name, .. } => vec![dir.join(name)],
+            Self::Create { dir, name, .. } => vec![dir.join_local(name)],
         }
     }
     /// 일부만 된 붙여넣기에서 된 항목만 남긴다. 실패·건너뜀·취소로 하지 않은 원본은 다시 실행에서 뺀다.

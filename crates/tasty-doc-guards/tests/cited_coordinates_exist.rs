@@ -13,6 +13,7 @@
 #![allow(clippy::let_underscore_must_use)]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 저장소 경로로 해석할 접두어. 외부 저장소 경로는 해당 저장소 이름을 앞에 붙여 구별한다.
 const ROOT_PREFIXES: &[&str] = &[
@@ -93,7 +94,7 @@ fn has_file_extension(p: &str) -> bool {
 /// Markdown 링크는 인용 문서의 디렉터리에서 해석한다.
 fn link_resolves(root: &Path, doc_rel: &str, target: &str) -> bool {
     let dir = Path::new(doc_rel).parent().unwrap_or(Path::new(""));
-    root.join(dir).join(target).exists()
+    root.join_local(dir).join_local(target).exists()
 }
 
 /// 한 줄에서 레포 경로 형태 인용을 뽑는다. 중괄호 축약(`…/{a,b}.rs`)은 뺀다.
@@ -336,7 +337,7 @@ fn crate_root_of(root: &Path, rel_doc: &str) -> Option<String> {
         if s.is_empty() {
             return None;
         }
-        if root.join(&s).join("Cargo.toml").is_file() {
+        if root.join_local(&s).join_local("Cargo.toml").is_file() {
             return Some(s);
         }
         dir = dir.parent()?;
@@ -345,23 +346,23 @@ fn crate_root_of(root: &Path, rel_doc: &str) -> Option<String> {
 
 /// 레포 루트 또는 인용 문서의 크레이트 루트 기준으로 푼다.
 fn resolve(root: &Path, rel_doc: &str, cited: &str) -> Option<PathBuf> {
-    let direct = root.join(cited);
+    let direct = root.join_local(cited);
     if direct.is_file() {
         return Some(direct);
     }
     let crate_rel = crate_root_of(root, rel_doc)?;
-    let nested = root.join(&crate_rel).join(cited);
+    let nested = root.join_local(&crate_rel).join_local(cited);
     nested.is_file().then_some(nested)
 }
 
 /// 레포 루트 또는 인용 문서의 크레이트 루트 기준으로 디렉토리를 푼다.
 fn resolve_dir(root: &Path, rel_doc: &str, cited: &str) -> Option<PathBuf> {
-    let direct = root.join(cited);
+    let direct = root.join_local(cited);
     if direct.is_dir() {
         return Some(direct);
     }
     let crate_rel = crate_root_of(root, rel_doc)?;
-    let nested = root.join(&crate_rel).join(cited);
+    let nested = root.join_local(&crate_rel).join_local(cited);
     nested.is_dir().then_some(nested)
 }
 
@@ -623,7 +624,7 @@ fn a_dead_coordinate_is_caught_and_a_live_one_is_not() {
     assert!(resolve_dir(root, "docs/x.md", "crates/tasty-doc-guards/tests").is_some());
     assert!(resolve_dir(root, "docs/x.md", "crates/tasty-doc-guards/no_such_dir").is_none());
 
-    let body = std::fs::read_to_string(root.join(live)).expect("자기 소스를 읽는다");
+    let body = std::fs::read_to_string(root.join_local(live)).expect("자기 소스를 읽는다");
     assert!(contains_token(&body, "scan_pairs"));
     // 소스 자체를 검사하므로 없는 이름을 리터럴로 적으면 그 이름이 존재하게 된다. 조각으로 조립한다.
     let absent = format!("{}{}", "scan_pairs_", "with_no_such_name");
@@ -754,7 +755,7 @@ fn a_link_is_resolved_next_to_the_document_that_cites_it() {
     assert!(link_resolves(root, "docs/dev-guide/x.md", "index.md"));
     assert!(link_resolves(root, "docs/dev-guide/x.md", "../index.md"));
 
-    assert!(root.join("CLAUDE.md").is_file());
+    assert!(root.join_local("CLAUDE.md").is_file());
     assert!(!link_resolves(root, "docs/dev-guide/x.md", "CLAUDE.md"));
 
     let absent = format!("{}{}", "0133-scan-guards-", "assert-their-population.md");
@@ -767,7 +768,7 @@ fn a_link_is_resolved_next_to_the_document_that_cites_it() {
 }
 
 fn root_has(rel: &str) -> bool {
-    tasty_doc_guards::repo_root().join(rel).is_file()
+    tasty_doc_guards::repo_root().join_local(rel).is_file()
 }
 
 #[test]
@@ -820,10 +821,10 @@ fn a_format_whose_comment_syntax_is_unknown_is_not_judged() {
 fn pruning_is_by_name_not_by_kind() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("cited-prune");
     let dir = scratch.path().to_path_buf();
-    std::fs::create_dir_all(dir.join("target")).expect("임시 디렉토리를 못 만들었다");
-    std::fs::write(dir.join("target").join("buried.md"), "x").expect("쓰기 실패");
-    std::fs::write(dir.join(".git"), "gitdir: elsewhere\n").expect("쓰기 실패");
-    std::fs::write(dir.join("keep.md"), "x").expect("쓰기 실패");
+    std::fs::create_dir_all(dir.join_local("target")).expect("임시 디렉토리를 못 만들었다");
+    std::fs::write(dir.join_local("target").join_local("buried.md"), "x").expect("쓰기 실패");
+    std::fs::write(dir.join_local(".git"), "gitdir: elsewhere\n").expect("쓰기 실패");
+    std::fs::write(dir.join_local("keep.md"), "x").expect("쓰기 실패");
 
     let mut files = Vec::new();
     gather(&dir, &mut files);
@@ -849,7 +850,7 @@ fn a_build_dir_under_another_name_is_still_pruned() {
     );
 
     std::fs::write(
-        dir.join("CACHEDIR.TAG"),
+        dir.join_local("CACHEDIR.TAG"),
         "Signature: 8a477f597d28d172789f06886806bc55\n",
     )
     .expect("표식을 못 썼다");
@@ -979,7 +980,7 @@ fn every_allowlist_entry_still_fires() {
     );
     let mut stale = Vec::new();
     for (rel, cited) in ALLOWLIST {
-        let Ok(contents) = std::fs::read_to_string(root.join(rel)) else {
+        let Ok(contents) = std::fs::read_to_string(root.join_local(rel)) else {
             stale.push(format!("  {rel} — 파일이 없다"));
             continue;
         };
@@ -1011,7 +1012,7 @@ fn the_link_floor_sees_a_collapsed_collection() {
 
     assert_eq!(docs_of(&root).len(), 0, "빈 디렉터리에서 문서가 수집됐다");
 
-    std::fs::write(root.join("a.md"), "[x](b.md)\n").expect("쓰기 실패");
+    std::fs::write(root.join_local("a.md"), "[x](b.md)\n").expect("쓰기 실패");
     assert!(
         !docs_of(&root).is_empty(),
         "합성 문서를 수집하지 못해 빈 디렉터리와 구별할 수 없다"

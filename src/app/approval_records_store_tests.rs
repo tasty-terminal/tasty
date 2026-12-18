@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_approval::{
     ApprovalChoice, ApprovalId, ApprovalRequest, ApprovalState, ApprovalStore, Requester,
@@ -61,7 +62,7 @@ fn write(access: &MemoryAccess, change: StateChange) {
 #[test]
 fn generated_ids_are_stored_and_read_back_after_reopen() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("memory.db");
+    let path = dir.path().join_local("memory.db");
     let mut expected: Vec<(ApprovalId, Option<u32>, &str)> = Vec::new();
     {
         let (memory, access) = open(&path, MemoryConfig::default());
@@ -156,7 +157,7 @@ fn generated_ids_are_stored_and_read_back_after_reopen() {
 fn a_refused_write_keeps_the_memory_transition() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (memory, access) = open(
-        &dir.path().join("memory.db"),
+        &dir.path().join_local("memory.db"),
         MemoryConfig {
             entry_max_bytes: 8,
             ..MemoryConfig::default()
@@ -206,7 +207,7 @@ fn version_of(memory: &Arc<Mutex<MemoryStore>>, scope: &Scope, id: &ApprovalId) 
 #[test]
 fn concurrent_waiters_record_one_timeout() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (memory, access) = open(&dir.path().join("memory.db"), MemoryConfig::default());
+    let (memory, access) = open(&dir.path().join_local("memory.db"), MemoryConfig::default());
     let approvals = Arc::new(ApprovalStore::new());
     let created = approvals.request(request(Some(3), None)).unwrap();
     let id = created.record.request.id.clone();
@@ -273,7 +274,7 @@ fn assert_stored_matches_live(
 #[test]
 fn a_timeout_applied_first_rejects_a_late_response_before_the_write() {
     let dir = Arc::new(tempfile::tempdir().expect("tempdir"));
-    let (memory, access) = open(&dir.path().join("memory.db"), MemoryConfig::default());
+    let (memory, access) = open(&dir.path().join_local("memory.db"), MemoryConfig::default());
     let approvals = Arc::new(ApprovalStore::new());
     let created = approvals.request(request(None, None)).unwrap();
     let id = created.record.request.id.clone();
@@ -318,7 +319,7 @@ fn a_timeout_applied_first_rejects_a_late_response_before_the_write() {
 #[test]
 fn a_response_applied_first_leaves_the_write_to_the_responder() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (memory, access) = open(&dir.path().join("memory.db"), MemoryConfig::default());
+    let (memory, access) = open(&dir.path().join_local("memory.db"), MemoryConfig::default());
     let approvals = ApprovalStore::new();
     let created = approvals.request(request(None, None)).unwrap();
     let id = created.record.request.id.clone();
@@ -344,14 +345,14 @@ fn a_response_applied_first_leaves_the_write_to_the_responder() {
 #[test]
 fn a_response_and_a_timeout_race_to_one_record() {
     let dir = Arc::new(tempfile::tempdir().expect("tempdir"));
-    let (memory, access) = open(&dir.path().join("memory.db"), MemoryConfig::default());
+    let (memory, access) = open(&dir.path().join_local("memory.db"), MemoryConfig::default());
     let approvals = Arc::new(ApprovalStore::new());
     for wait_ms in [5_000, 1] {
         let created = approvals.request(request(None, None)).unwrap();
         let id = created.record.request.id.clone();
         write(&access, created);
         let waiter = spawn_waiter(&dir, &approvals, &access, &id, wait_ms);
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         // 응답이 받아들여지면 대기 회수 전에 기록한다. 오류는 회수한 뒤에 판정한다.
         let response = approvals
             .respond(&id, "approve".into(), Responder::User, None)

@@ -7,6 +7,8 @@ mod stream_contract;
 
 pub(crate) use tasty_attach_host::router::reject_attach;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::transfer_spool::{Spool, TransferOwner};
 use crate::runtime::engine_access::EngineMut;
 
@@ -368,7 +370,7 @@ pub(crate) fn publish_capture(
 
 /// 원격 캡처를 저장하는 서버 폴더.
 pub(crate) fn capture_dir() -> Option<std::path::PathBuf> {
-    crate::paths::tasty_home().map(|h| h.join("screenshots"))
+    crate::paths::tasty_home().map(|h| h.join_local("screenshots"))
 }
 
 #[cfg(feature = "gui")]
@@ -403,13 +405,13 @@ fn save_bulk_file(
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| fallback_name.to_string());
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = dir.join(safe_name);
+    let path = dir.join_local(safe_name);
     bytes.save_to(&path)?;
     Ok(path.to_string_lossy().to_string())
 }
 
 pub(crate) fn default_bulk_transfer_dir() -> Option<std::path::PathBuf> {
-    crate::paths::tasty_home().map(|h| h.join("transfers"))
+    crate::paths::tasty_home().map(|h| h.join_local("transfers"))
 }
 
 /// 설정 경로가 비어 있으면 기본 transfers 폴더를 쓴다. begin의 사용량 계산과 commit 저장이 공유한다.
@@ -774,7 +776,11 @@ mod content_mirror_candidate_tests {
     fn content_mirror_candidates_follow_the_owner_declaration() {
         let none = serde_json::json!({});
         let reg = registry(&[
-            ("com.tasty.markdown", "markdown", none.clone()),
+            (
+                "com.tasty.markdown",
+                "markdown",
+                serde_json::json!({"mirror_content": true}),
+            ),
             ("com.tasty.html", "html", none.clone()),
             (
                 "com.example.notes",
@@ -824,7 +830,11 @@ mod content_mirror_candidate_tests {
 
     #[test]
     fn a_markdown_surface_without_a_file_is_still_a_candidate() {
-        let reg = registry(&[("com.tasty.markdown", "markdown", serde_json::json!({}))]);
+        let reg = registry(&[(
+            "com.tasty.markdown",
+            "markdown",
+            serde_json::json!({"mirror_content": true}),
+        )]);
         let class = AttachSurfaceClass {
             content_candidates: vec![(7, "markdown".into(), "com.tasty.markdown".into(), None)],
             ..Default::default()
@@ -1042,6 +1052,7 @@ mod mesh_descriptor_display_name_tests {
 #[cfg(test)]
 mod bulk_capacity_tests {
     use super::{dir_used_bytes, exceeds_capacity};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn relative_transfer_folder_uses_the_launch_directory() {
@@ -1056,11 +1067,11 @@ mod bulk_capacity_tests {
     #[test]
     fn dir_used_bytes_sums_top_level_files() {
         let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(dir.path().join("a.bin"), vec![0u8; 100]).unwrap();
-        std::fs::write(dir.path().join("b.bin"), vec![0u8; 250]).unwrap();
-        let sub = dir.path().join("sub");
+        std::fs::write(dir.path().join_local("a.bin"), vec![0u8; 100]).unwrap();
+        std::fs::write(dir.path().join_local("b.bin"), vec![0u8; 250]).unwrap();
+        let sub = dir.path().join_local("sub");
         std::fs::create_dir(&sub).unwrap();
-        std::fs::write(sub.join("c.bin"), vec![0u8; 999]).unwrap();
+        std::fs::write(sub.join_local("c.bin"), vec![0u8; 999]).unwrap();
         assert_eq!(dir_used_bytes(dir.path()), 350);
     }
 
@@ -1517,8 +1528,11 @@ fn descriptor_capabilities() -> Vec<&'static str> {
         tasty_ipc::stream::INPUT_ACK_CAPABILITY,
         tasty_ipc::stream::INPUT_RECEIPT_CAPABILITY,
         tasty_ipc::stream::WORKSPACE_CLOSE_CAPABILITY,
+        tasty_ipc::stream::SPLIT_PLACEMENT_CAPABILITY,
+        tasty_ipc::stream::FILE_WORKSPACE_CAPABILITY,
         tasty_ipc::stream::INHERIT_CWD_CAPABILITY,
         tasty_ipc::explorer_op::CAPABILITY,
+        tasty_ipc::favorites::CAPABILITY,
         tasty_ipc::agent_child::CAPABILITY,
         tasty_ipc::terminal_read::CAPABILITY,
         tasty_ipc::graph_hop::CAPABILITY,

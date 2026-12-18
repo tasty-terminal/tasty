@@ -272,12 +272,12 @@ pub(crate) fn draw_file_picker(
     // Esc 취소는 선언(`PopupEscape::Close`)대로 중앙 단계가 한다. 경로 메뉴가 열려 있으면 egui 가 그 메뉴만 닫고,
     // 펼친 묶음 안이면 중앙 단계가 묶음 뿌리부터 접는다.
 
-    let is_remote = data.mirror_ws_id.is_some();
-    let crumb_targets = path_ancestors(is_remote, &data.current_dir);
+    let syntax = engine.picker_syntax(data.mirror_ws_id);
+    let crumb_targets = path_ancestors(syntax, &data.current_dir);
     let crumbs: Vec<CrumbView> = crumb_targets
         .iter()
         .map(|full| CrumbView {
-            label: crumb_label(is_remote, full),
+            label: crumb_label(syntax, full),
         })
         .collect();
 
@@ -318,7 +318,7 @@ pub(crate) fn draw_file_picker(
         .save_name
         .as_ref()
         .is_some_and(|name| save::overwrites(name, &data.entries, &data.filters));
-    let folder_target = folder::target(data);
+    let folder_target = folder::target(data, syntax);
     let title_label = t(if data.folder {
         "picker.folder.title"
     } else if data.save_name.is_some() {
@@ -446,11 +446,7 @@ fn initial_dir(is_remote: bool, requested: Option<String>) -> String {
     requested
         .map(PathBuf::from)
         .filter(|p| p.is_absolute() && p.is_dir())
-        .unwrap_or_else(|| {
-            directories::BaseDirs::new()
-                .map(|d| d.home_dir().to_path_buf())
-                .unwrap_or_else(|| PathBuf::from("/"))
-        })
+        .unwrap_or_else(|| tasty_utils::path::os_home_dir().unwrap_or_else(|| PathBuf::from("/")))
         .to_string_lossy()
         .to_string()
 }
@@ -578,10 +574,9 @@ fn navigate(
     d: &mut crate::state::FilePickerData,
     dispatch: &mut dyn FnMut(crate::intent::DispatchedIntent),
     engine: &crate::runtime::engine_read::EngineRead<'_>,
-    target_of: impl FnOnce(&str, bool) -> String,
+    target_of: impl FnOnce(&str, Option<tasty_remote::remote_path_syntax::RemoteSyntax>) -> String,
 ) {
-    let is_remote = d.mirror_ws_id.is_some();
-    let target = target_of(&d.current_dir, is_remote);
+    let target = target_of(&d.current_dir, engine.picker_syntax(d.mirror_ws_id));
     d.current_dir = target.clone();
     d.selected.clear();
     d.row_focus = crate::state::FpRowFocus::default();
@@ -646,36 +641,64 @@ mod path_helper_tests {
         let filters = vec!["md".to_string()];
         assert!(!matches_filters(&filters, "notes.txt"));
         assert!(!matches_filters(&filters, "no_extension"));
+        assert!(!matches_filters(&filters, ".md"));
+        assert!(matches_filters(&filters, r"part\.md"));
+        assert!(!matches_filters(&filters, r"part.md\suffix"));
     }
 
     #[test]
     fn join_dir_remote_posix() {
         assert_eq!(
-            join_dir(true, "/home/alice", "notes.txt"),
+            join_dir(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "/home/alice",
+                "notes.txt"
+            ),
             "/home/alice/notes.txt"
         );
-        assert_eq!(join_dir(true, "/", "etc"), "/etc");
+        assert_eq!(
+            join_dir(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "/",
+                "etc"
+            ),
+            "/etc"
+        );
     }
 
     #[test]
     fn join_dir_remote_windows() {
         assert_eq!(
-            join_dir(true, "C:\\Users\\alice", "notes.txt"),
+            join_dir(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "C:\\Users\\alice",
+                "notes.txt"
+            ),
             "C:\\Users\\alice\\notes.txt"
         );
-        assert_eq!(join_dir(true, "C:\\", "Users"), "C:\\Users");
+        assert_eq!(
+            join_dir(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "C:\\",
+                "Users"
+            ),
+            "C:\\Users"
+        );
     }
 
     #[test]
     fn join_dir_local_uses_platform_path() {
-        let joined = join_dir(false, "/tmp/dir", "file.txt");
+        let joined = join_dir(None, "/tmp/dir", "file.txt");
         assert!(joined.ends_with("file.txt"));
     }
 
     #[test]
     fn path_ancestors_remote_posix() {
         assert_eq!(
-            path_ancestors(true, "/home/alice/proj"),
+            path_ancestors(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "/home/alice/proj"
+            ),
             vec!["/", "/home", "/home/alice", "/home/alice/proj"]
         );
     }
@@ -683,20 +706,47 @@ mod path_helper_tests {
     #[test]
     fn path_ancestors_remote_windows() {
         assert_eq!(
-            path_ancestors(true, "C:\\Users\\alice"),
+            path_ancestors(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "C:\\Users\\alice"
+            ),
             vec!["C:\\", "C:\\Users", "C:\\Users\\alice"]
         );
     }
 
     #[test]
     fn crumb_label_remote_windows_root_and_segment() {
-        assert_eq!(crumb_label(true, "C:\\"), "C:\\");
-        assert_eq!(crumb_label(true, "C:\\Users\\alice"), "alice");
+        assert_eq!(
+            crumb_label(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "C:\\"
+            ),
+            "C:\\"
+        );
+        assert_eq!(
+            crumb_label(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "C:\\Users\\alice"
+            ),
+            "alice"
+        );
     }
 
     #[test]
     fn crumb_label_remote_posix_root_and_segment() {
-        assert_eq!(crumb_label(true, "/"), "/");
-        assert_eq!(crumb_label(true, "/home/alice"), "alice");
+        assert_eq!(
+            crumb_label(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "/"
+            ),
+            "/"
+        );
+        assert_eq!(
+            crumb_label(
+                Some(tasty_remote::remote_path_syntax::RemoteSyntax::Unknown),
+                "/home/alice"
+            ),
+            "alice"
+        );
     }
 }

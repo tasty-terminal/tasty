@@ -19,6 +19,8 @@ pub struct RemoteSurface {
     /// 등록 시 프로세스 수명으로 할당한 kind 문자열.
     pub kind_static: &'static str,
     pub plugin_id: String,
+    /// Copied from the owner's declaration, independent of later kind registration.
+    pub(crate) lazy_webview: bool,
     /// 등록한 kind가 선언한 host 기능 능력. 생성·복원 때 정의에서 받는다.
     pub capabilities: crate::runtime::surface_registry::KindCapabilities,
     /// 플러그인에서 받은 snapshot. 저장·복원에 사용한다.
@@ -37,6 +39,8 @@ pub struct RemoteSurface {
     /// 사용자 navigation 판정은 소유 플러그인이 설정한 페이지에서만 허용한다.
     #[cfg(feature = "gui")]
     pub webview_page_by_owner: Arc<AtomicBool>,
+    #[cfg(feature = "gui")]
+    pub(crate) message_epoch: Arc<std::sync::atomic::AtomicU64>,
     /// 마지막 조회 뒤 URL 작성자가 외부 호출자에서 소유 플러그인으로 바뀌었는지 표시한다.
     /// 클릭 이후 페이지가 바뀌면 작성자를 잘못 판단할 수 있어 해당 프레임의 기록을 버린다.
     #[cfg(feature = "gui")]
@@ -119,6 +123,7 @@ impl RemoteSurface {
             id,
             kind_static,
             plugin_id,
+            lazy_webview: false,
             capabilities: Default::default(),
             snapshot_cache: Arc::new(Mutex::new(None)),
             display_name: Arc::new(Mutex::new(initial_name)),
@@ -129,6 +134,8 @@ impl RemoteSurface {
             webview_label: Arc::new(Mutex::new(None)),
             #[cfg(feature = "gui")]
             webview_page_by_owner: Arc::new(AtomicBool::new(false)),
+            #[cfg(feature = "gui")]
+            message_epoch: Default::default(),
             #[cfg(feature = "gui")]
             webview_owner_took_over: Arc::new(AtomicBool::new(false)),
             #[cfg(feature = "gui")]
@@ -197,6 +204,17 @@ impl RemoteSurface {
             WEBVIEW_URL_WHAT,
             &WEBVIEW_URL_POISON_REPORTED,
         );
+        #[cfg(feature = "gui")]
+        if !by_owner
+            || explicit_reload
+            || (*slot != url
+                && !url.as_deref().is_some_and(|new| {
+                    crate::model::is_same_document_fragment_move(slot.as_deref(), new)
+                }))
+        {
+            self.message_epoch
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
         *slot = url;
         #[cfg(feature = "gui")]
         self.document_revision.fetch_add(1, Ordering::Release);
@@ -340,6 +358,11 @@ impl RemoteSurface {
             DISPLAY_NAME_WHAT,
             &DISPLAY_NAME_POISON_REPORTED,
         ) = name;
+    }
+
+    pub(crate) fn with_lazy_webview(mut self, lazy: bool) -> Self {
+        self.lazy_webview = lazy;
+        self
     }
 
     /// 등록한 kind의 능력을 싣는다. 생성 인자를 읽는 [`Self::with_initial_file`]보다 먼저 부른다.

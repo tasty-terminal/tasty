@@ -40,6 +40,8 @@ pub trait MainInputPort {
     fn continue_popup_edit(&mut self, replay: bool, consumed: bool) -> bool;
     fn intercept_ime(&mut self, event: &WindowEvent) -> bool;
     fn dispatch_settled_bindings(&mut self, key: &KeyEvent, judged: bool) -> bool;
+    /// Gives a binding which started an asynchronous edit its original input.
+    fn binding_taken(&mut self, _event: &WindowEvent) {}
     fn pointer_ownership(&mut self, event: &WindowEvent) -> (bool, bool);
     fn feed_keyboard(&mut self, event: &WindowEvent, judged: bool) -> (bool, bool);
     fn feed_modifiers(&mut self, event: &WindowEvent) -> bool;
@@ -108,6 +110,7 @@ impl<H: MainInputPort> KeyEventSteps<WindowEvent> for MainEvent<'_, H> {
             && self.host.held_route() == HeldRoute::Fresh
             && self.host.dispatch_settled_bindings(key, judged.is_some())
         {
+            self.host.binding_taken(event);
             return None;
         }
         (self.dismiss, self.resize) = self.host.pointer_ownership(event);

@@ -12,6 +12,7 @@
 
 use tasty_doc_guards::cfg_predicate as cfg_span;
 use tasty_doc_guards::match_arms::Source;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use std::ops::Range;
 use std::path::Path;
@@ -39,7 +40,7 @@ fn manifest_root() -> &'static Path {
 
 #[test]
 fn debug_cli_methods_are_not_in_the_release_table() {
-    let path = manifest_root().join("crates/tasty-cli/src/request/debug.rs");
+    let path = manifest_root().join_local("crates/tasty-cli/src/request/debug.rs");
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
             "debug CLI 요청 매핑을 읽을 수 없다: {}: {e}",
@@ -112,7 +113,7 @@ fn release_table_has_no_input_reproduction_method_names() {
 /// prefix 규칙은 개별 METHOD_TABLE 항목이 아니므로 별도로 cfg를 확인한다.
 #[test]
 fn ime_prefix_rule_stays_debug_only() {
-    let path = manifest_root().join("crates/tasty-ipc/src/method_meta.rs");
+    let path = manifest_root().join_local("crates/tasty-ipc/src/method_meta.rs");
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("메서드 표 소스를 읽을 수 없다: {}: {e}", path.display()));
     let lines: Vec<&str> = src.lines().collect();
@@ -366,7 +367,7 @@ fn release_router_arms_are_registered_in_the_release_table() {
     let mut scanned = 0usize;
 
     for (rel, sig, min_arms) in RELEASE_ROUTERS {
-        let path = root.join(rel);
+        let path = root.join_local(rel);
         let src = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("라우터 소스를 읽을 수 없다: {}: {e}", path.display()));
         let arms = router_candidates(&src, sig);

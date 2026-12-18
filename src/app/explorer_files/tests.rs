@@ -185,17 +185,17 @@ fn late_selection_and_replaced_view_are_not_modified() {
     state
         .explorer_views
         .get_or_init(&panel, None)
-        .select_only(&dir.path().join("old"));
+        .select_only(&dir.path().join_local("old"));
     state.request_explorer_file(
         &engine.read(),
         sid,
-        Operation::Trash(vec![dir.path().join("old")]),
+        Operation::Trash(vec![dir.path().join_local("old")]),
         user(),
     );
     let target = state.explorer_file_requests.0.pop_front().unwrap().target;
     assert!(target.matches_view(&original));
     assert!(!target.matches_view(&crate::view::state::ViewState::default()));
-    let next = dir.path().join("new");
+    let next = dir.path().join_local("new");
     state
         .explorer_views
         .get_mut(sid)
@@ -316,11 +316,11 @@ fn a_refused_request_from_an_explorer_becomes_a_card_in_that_cell() {
 #[test]
 fn worker_copy_move_rename_preserves_partial_success() {
     let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("source");
-    let dest = dir.path().join("dest");
+    let source = dir.path().join_local("source");
+    let dest = dir.path().join_local("dest");
     std::fs::create_dir_all(&source).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    let file = source.join("value");
+    let file = source.join_local("value");
     std::fs::write(&file, b"original bytes").unwrap();
     let operation = Operation::Paste {
         paths: vec![file.clone()],
@@ -332,11 +332,14 @@ fn worker_copy_move_rename_preserves_partial_success() {
         .unwrap();
     assert!(done.success(), "{done:?}");
     assert_eq!(
-        std::fs::read(dest.join("value")).unwrap(),
+        std::fs::read(dest.join_local("value")).unwrap(),
         b"original bytes"
     );
     assert!(file.exists());
-    let operation = paste(vec![file.clone(), source.join("missing")], dest.clone());
+    let operation = paste(
+        vec![file.clone(), source.join_local("missing")],
+        dest.clone(),
+    );
     let done = std::thread::spawn(move || operation.run(&quiet()))
         .join()
         .unwrap();
@@ -347,20 +350,20 @@ fn worker_copy_move_rename_preserves_partial_success() {
     );
     assert!(!file.exists());
     assert_eq!(
-        std::fs::read(dest.join("value (copy)")).unwrap(),
+        std::fs::read(dest.join_local("value (copy)")).unwrap(),
         b"original bytes"
     );
     let operation = Operation::Rename {
-        path: dest.join("value"),
+        path: dest.join_local("value"),
         name: "renamed".into(),
     };
     let done = std::thread::spawn(move || operation.run(&quiet()))
         .join()
         .unwrap();
     assert!(done.success(), "{done:?}");
-    assert!(!dest.join("value").exists());
+    assert!(!dest.join_local("value").exists());
     assert_eq!(
-        std::fs::read(dest.join("renamed")).unwrap(),
+        std::fs::read(dest.join_local("renamed")).unwrap(),
         b"original bytes"
     );
 }
@@ -424,8 +427,8 @@ fn a_worker_left_behind_after_the_shutdown_deadline_still_cleans_its_staging() {
     let target = state.explorer_file_requests.0.pop_front().unwrap().target;
     let dir = tempfile::tempdir().unwrap();
     let src = folder_with_a_large_file(dir.path());
-    let original = std::fs::read(src.join("large.bin")).unwrap();
-    let dest = dir.path().join("dest");
+    let original = std::fs::read(src.join_local("large.bin")).unwrap();
+    let dest = dir.path().join_local("dest");
     std::fs::create_dir(&dest).unwrap();
     let pause = paused_mid_copy();
     let operation = Operation::Paste {
@@ -473,7 +476,10 @@ fn a_worker_left_behind_after_the_shutdown_deadline_still_cleans_its_staging() {
         "the detached worker ends"
     );
     assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 0);
-    assert_eq!(std::fs::read(src.join("large.bin")).unwrap(), original);
+    assert_eq!(
+        std::fs::read(src.join_local("large.bin")).unwrap(),
+        original
+    );
 }
 
 #[test]
@@ -481,7 +487,7 @@ fn failed_rename_preserves_original_selection() {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let selected = dir.path().join("original");
+    let selected = dir.path().join_local("original");
     let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
     state
         .explorer_views
@@ -562,7 +568,7 @@ fn a_finished_job_reloads_other_explorers_viewing_the_folders_it_changed() {
     let (mut state, engine) = crate::state::tests::test_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
-    let item = dir.path().join("gone.txt");
+    let item = dir.path().join_local("gone.txt");
     state.request_explorer_file(
         &engine.read(),
         sid,
@@ -629,18 +635,24 @@ fn create_makes_a_folder_or_an_empty_file_and_never_replaces_an_entry() {
         }
     );
     run(create("New folder", true)).unwrap();
-    assert!(dir.path().join("New folder").is_dir());
+    assert!(dir.path().join_local("New folder").is_dir());
     run(create("untitled.txt", false)).unwrap();
-    assert_eq!(std::fs::read(dir.path().join("untitled.txt")).unwrap(), b"");
-    std::fs::write(dir.path().join("kept"), b"bytes").unwrap();
+    assert_eq!(
+        std::fs::read(dir.path().join_local("untitled.txt")).unwrap(),
+        b""
+    );
+    std::fs::write(dir.path().join_local("kept"), b"bytes").unwrap();
     assert!(run(create("kept", false)).is_err());
     assert!(run(create("kept", true)).is_err());
-    assert_eq!(std::fs::read(dir.path().join("kept")).unwrap(), b"bytes");
+    assert_eq!(
+        std::fs::read(dir.path().join_local("kept")).unwrap(),
+        b"bytes"
+    );
     assert!(run(create("New folder", true)).is_err());
     for name in ["", ".", "..", "a/b"] {
         assert!(run(create(name, true)).is_err(), "{name:?}");
     }
-    assert!(!dir.path().join("a").exists());
+    assert!(!dir.path().join_local("a").exists());
 }
 
 #[test]
@@ -664,7 +676,7 @@ fn a_created_entry_is_selected_only_while_its_folder_is_still_shown() {
         state.explorer_file_requests.0.pop_front().unwrap().target
     };
     request(&mut state, dir.path()).finish(&mut state, true);
-    let made = dir.path().join("made");
+    let made = dir.path().join_local("made");
     assert!(
         state
             .explorer_views
@@ -673,7 +685,7 @@ fn a_created_entry_is_selected_only_while_its_folder_is_still_shown() {
             .selected
             .contains(&made)
     );
-    let elsewhere = dir.path().join("other");
+    let elsewhere = dir.path().join_local("other");
     request(&mut state, &elsewhere).finish(&mut state, true);
     assert!(
         !state
@@ -681,7 +693,7 @@ fn a_created_entry_is_selected_only_while_its_folder_is_still_shown() {
             .get(sid)
             .unwrap()
             .selected
-            .contains(&elsewhere.join("made"))
+            .contains(&elsewhere.join_local("made"))
     );
     request(&mut state, dir.path()).finish(&mut state, false);
     assert!(
@@ -712,7 +724,7 @@ fn a_created_entry_leaves_a_selection_made_after_the_request() {
         user(),
     );
     let target = state.explorer_file_requests.0.pop_front().unwrap().target;
-    let chosen = dir.path().join("chosen");
+    let chosen = dir.path().join_local("chosen");
     state
         .explorer_views
         .get_mut(sid)
@@ -983,7 +995,7 @@ fn a_finished_operation_updates_its_internal_tab_without_reloading_the_active_on
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let dir = tempfile::tempdir().unwrap();
     let mut panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
-    let a = dir.path().join("a");
+    let a = dir.path().join_local("a");
     state
         .explorer_views
         .get_or_init(&panel, None)
@@ -991,7 +1003,7 @@ fn a_finished_operation_updates_its_internal_tab_without_reloading_the_active_on
     state.request_explorer_file(&engine.read(), sid, Operation::Trash(vec![a]), user());
     let target = state.explorer_file_requests.0.pop_front().unwrap().target;
     panel.add_tab();
-    let b = dir.path().join("b");
+    let b = dir.path().join_local("b");
     let view = state.explorer_views.get_or_init(&panel, None);
     view.select_only(&b);
     view.state = crate::adapters::ui::surface::explorer::view::LoadState::Ok;

@@ -10,6 +10,7 @@
 //! 변경 검색은 주석만 지운 줄의 이름·호출 형태를 비교한다. 수신자 타입과 실행 순서는 분석하지 않는다.
 //! 갱신 순서의 정합은 lifecycle 끝의 debug_assert_extensions_fresh와 그 실행 시험에서 확인한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::PathBuf;
 
 use crate::shipping_scope;
@@ -77,7 +78,7 @@ const NAME_BLIND_TEST_ONLY_FILE: &str =
 /// 소유 크레이트 밖을 검사하지 않는 전제인 필드 비공개 여부를 확인한다.
 #[test]
 fn the_narrowed_scan_rests_on_the_fields_being_private() {
-    let src = std::fs::read_to_string(repo_root().join(FIELD_DECL_FILE))
+    let src = std::fs::read_to_string(repo_root().join_local(FIELD_DECL_FILE))
         .expect("필드 선언 파일을 읽지 못했다 — 옮겼으면 이 상수도 함께 고쳐라");
     let masked = super::mask_non_code(&src);
     // namespaces_write는 필드가 아니라 접근 함수이므로 이 선언 검사에서 제외한다.
@@ -195,7 +196,7 @@ fn the_shared_table_type_is_named_only_where_it_is_owned() {
 /// fn·->·타입 이름이 한 줄에 있는 형태만 읽으며 별칭과 여러 줄 선언은 추적하지 않는다.
 #[test]
 fn the_custody_crate_does_not_hand_the_handle_back_out_in_release() {
-    let src = std::fs::read_to_string(repo_root().join(TABLE_CUSTODY_FILE))
+    let src = std::fs::read_to_string(repo_root().join_local(TABLE_CUSTODY_FILE))
         .expect("보관 파일을 읽지 못했다 — 옮겼으면 이 상수도 함께 고쳐라");
     let masked = super::mask_non_code(&src).replace("\r\n", "\n");
     let lines: Vec<&str> = masked.lines().collect();
@@ -382,7 +383,7 @@ fn the_roster_still_carries_both_kinds() {
 fn every_derivation_home_is_a_real_file() {
     for d in DERIVED {
         assert!(
-            repo_root().join(d.home).is_file(),
+            repo_root().join_local(d.home).is_file(),
             "{} 의 유도 자리 {} 가 파일이 아니다",
             d.what,
             d.home
@@ -392,7 +393,7 @@ fn every_derivation_home_is_a_real_file() {
 
 #[test]
 fn this_file_carries_no_whole_mutation_literal() {
-    let me = repo_root().join(
+    let me = repo_root().join_local(
         "crates/tasty-doc-guards/src/source_guards/derived_plugin_tables_are_not_bypassed.rs",
     );
     let src = std::fs::read_to_string(&me).expect("이 파일을 읽어야 한다");

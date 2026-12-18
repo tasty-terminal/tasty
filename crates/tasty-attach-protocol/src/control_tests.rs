@@ -276,6 +276,7 @@ fn stream_control_structural_op_roundtrip() {
     let msg = StreamControl::StructuralOp {
         op_id: 42,
         op: StructuralOp::SplitSurface {
+            placement: Default::default(),
             surface_id: 7,
             direction: SplitAxis::Horizontal,
             surface_kind: "terminal".to_string(),
@@ -296,6 +297,7 @@ fn stream_control_structural_op_roundtrip() {
 fn stream_control_structural_op_all_kinds_roundtrip() {
     let ops = [
         StructuralOp::SplitPane {
+            placement: Default::default(),
             anchor_surface_id: 3,
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".to_string(),
@@ -408,6 +410,7 @@ fn an_unknown_origin_keeps_the_frame_and_reads_as_agent() {
 fn wire_kind_is_the_serde_tag() {
     let ops = [
         StructuralOp::SplitSurface {
+            placement: Default::default(),
             surface_id: 1,
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".to_string(),
@@ -415,6 +418,7 @@ fn wire_kind_is_the_serde_tag() {
             inherit_cwd: None,
         },
         StructuralOp::SplitPane {
+            placement: Default::default(),
             anchor_surface_id: 1,
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".to_string(),
@@ -501,6 +505,7 @@ fn convert_surface_without_cwd_key_deserializes_to_none() {
 #[test]
 fn stream_control_structural_result_roundtrip() {
     let ok = StreamControl::StructuralResult {
+        created_workspace_id: None,
         created_surface_id: None,
         op_id: 9,
         ok: true,
@@ -515,6 +520,7 @@ fn stream_control_structural_result_roundtrip() {
     assert_eq!(serde_json::from_str::<StreamControl>(&s).unwrap(), ok);
 
     let fail = StreamControl::StructuralResult {
+        created_workspace_id: None,
         created_surface_id: None,
         op_id: 9,
         ok: false,
@@ -529,6 +535,7 @@ fn stream_control_structural_result_roundtrip() {
 
     // An older client ignores the count; an older server never sends it.
     let omitted = StreamControl::StructuralResult {
+        created_workspace_id: None,
         created_surface_id: None,
         op_id: 9,
         ok: true,
@@ -554,6 +561,7 @@ fn stream_control_structural_result_roundtrip() {
 
     // An older client ignores the mark; an older server never sends it.
     let closed = StreamControl::StructuralResult {
+        created_workspace_id: None,
         created_surface_id: None,
         op_id: 9,
         ok: true,
@@ -638,6 +646,7 @@ fn structural_op_anchor_surface_id() {
 #[test]
 fn structural_op_with_anchor_surface_id() {
     let local = StructuralOp::SplitPane {
+        placement: Default::default(),
         anchor_surface_id: 5, // local mirror id
         direction: SplitAxis::Vertical,
         surface_kind: "terminal".to_string(),
@@ -972,4 +981,46 @@ fn offer_queries_do_not_accept_requester_credentials_or_routes() {
         forged["action"][bad] = "forged".into();
         assert!(serde_json::from_value::<StreamControl>(forged).is_err());
     }
+}
+
+#[test]
+fn split_placement_is_backward_compatible() {
+    for (kind, key) in [
+        ("split_surface", "surface_id"),
+        ("split_pane", "anchor_surface_id"),
+    ] {
+        let mut json = serde_json::json!({"kind":kind, (key):1, "direction":"vertical"});
+        let old: crate::StructuralOp = serde_json::from_value(json.clone()).unwrap();
+        assert!(!old.is_before_split());
+        assert!(
+            serde_json::to_value(old)
+                .unwrap()
+                .get("placement")
+                .is_none()
+        );
+        json["placement"] = "before".into();
+        let op: crate::StructuralOp = serde_json::from_value(json).unwrap();
+        assert!(op.is_before_split());
+        let round: crate::StructuralOp =
+            serde_json::from_value(serde_json::to_value(&op).unwrap()).unwrap();
+        assert_eq!(round, op);
+    }
+}
+
+#[test]
+fn file_workspace_retains_the_document_when_reanchored() {
+    let op = StructuralOp::NewWorkspace {
+        anchor_surface_id: 7,
+        surface_kind: "markdown".into(),
+        params: serde_json::json!({"file":"/notes/a.md"}),
+    };
+    let v = serde_json::to_value(op.with_anchor_surface_id(31)).unwrap();
+    assert_eq!(v["kind"], "new_workspace");
+    assert_eq!(v["params"]["file"], "/notes/a.md");
+    assert_eq!(
+        serde_json::from_value::<StructuralOp>(v)
+            .unwrap()
+            .anchor_surface_id(),
+        31
+    );
 }

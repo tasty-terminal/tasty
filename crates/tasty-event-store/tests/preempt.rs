@@ -4,6 +4,7 @@
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_event_store::{
     EventStore, StoreError, WRITER_LOCK_WAIT, WriterPreempt, preempt_writer_lock, retry_while_held,
@@ -15,7 +16,7 @@ const JOURNAL: &str = "journal-preempt";
 fn preempt_acquires_on_an_empty_home_and_the_store_becomes_writer_with_it() {
     let dir = tempfile::tempdir().unwrap();
     // 상위 디렉터리가 아직 없어도 만든다(첫 실행의 `<home>/structure`).
-    let db = dir.path().join("structure").join("journal.db");
+    let db = dir.path().join_local("structure").join_local("journal.db");
     let WriterPreempt::Acquired(lock) = preempt_writer_lock(&db).unwrap() else {
         panic!("an empty home must be free");
     };
@@ -33,7 +34,7 @@ fn preempt_acquires_on_an_empty_home_and_the_store_becomes_writer_with_it() {
 #[test]
 fn preempt_reports_held_while_another_store_is_writer() {
     let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("journal.db");
+    let db = dir.path().join_local("journal.db");
     let mut store = EventStore::open(&db, JOURNAL).unwrap();
     store.acquire_writer().unwrap();
     let started = Instant::now();
@@ -53,13 +54,13 @@ fn preempt_reports_held_while_another_store_is_writer() {
 #[test]
 fn preempt_acquires_a_lock_released_within_the_retry_window() {
     let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("journal.db");
+    let db = dir.path().join_local("journal.db");
     let mut store = EventStore::open(&db, JOURNAL).unwrap();
     store.acquire_writer().unwrap();
     // 비정상 종료한 이전 소유자의 잠금이 잠시 뒤 풀리는 경우.
     let release_after = Duration::from_millis(300);
     let owner = thread::spawn(move || {
-        thread::sleep(release_after);
+        tasty_utils::time::sleep(release_after);
         store.release_writer();
         store
     });
@@ -77,7 +78,7 @@ fn preempt_acquires_a_lock_released_within_the_retry_window() {
 #[test]
 fn a_held_preempt_lock_blocks_the_next_preempt_until_dropped() {
     let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("journal.db");
+    let db = dir.path().join_local("journal.db");
     let WriterPreempt::Acquired(lock) = preempt_writer_lock(&db).unwrap() else {
         panic!("first preempt must acquire");
     };
@@ -95,8 +96,8 @@ fn a_held_preempt_lock_blocks_the_next_preempt_until_dropped() {
 #[test]
 fn a_lock_for_another_journal_file_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let a = dir.path().join("a.db");
-    let b = dir.path().join("b.db");
+    let a = dir.path().join_local("a.db");
+    let b = dir.path().join_local("b.db");
     let WriterPreempt::Acquired(lock) = preempt_writer_lock(&a).unwrap() else {
         panic!("preempt must acquire");
     };
@@ -119,7 +120,7 @@ fn concurrent_preempts_yield_exactly_one_owner() {
     // 진 쪽은 재시도 구간을 다 쓰고 거절되므로 한 회차가 그만큼 걸린다.
     for _ in 0..3 {
         let dir = tempfile::tempdir().unwrap();
-        let db = Arc::new(dir.path().join("structure").join("journal.db"));
+        let db = Arc::new(dir.path().join_local("structure").join_local("journal.db"));
         let start = Arc::new(Barrier::new(CONTENDERS));
         let decided = Arc::new(Barrier::new(CONTENDERS));
         let handles: Vec<_> = (0..CONTENDERS)

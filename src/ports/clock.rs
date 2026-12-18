@@ -2,10 +2,11 @@
 
 use std::time::{Instant, SystemTime};
 
-#[allow(dead_code)] // 이유: 빌더와 어댑터는 있지만 제품 코드의 호출부는 없다
 pub trait Clock: Send + Sync {
     fn now_instant(&self) -> Instant;
     fn now_system(&self) -> SystemTime;
     /// Unix ms (telemetry / audit / memory entry timestamp 용).
-    fn now_unix_millis(&self) -> i64;
+    fn now_unix_millis(&self) -> i64 {
+        tasty_utils::time::unix_millis(self.now_system()).unwrap_or(0) as i64
+    }
 }

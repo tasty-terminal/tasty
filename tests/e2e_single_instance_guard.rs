@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const DOC: &str = "docs/dev-guide/e2e-tests.md (원칙 근거: docs/dev-guide/unit-test-isolation.md)";
 
@@ -139,7 +140,7 @@ fn only_one_place_decides_which_binary_the_harness_spawns() {
     let mut hits = 0usize;
     let mut violations = Vec::new();
 
-    for (rel, contents) in all_test_sources(&root.join("tests")) {
+    for (rel, contents) in all_test_sources(&root.join_local("tests")) {
         let lines = direct_binary_pick_lines(&contents);
         if lines.is_empty() {
             continue;
@@ -226,7 +227,7 @@ fn dedicated_instance_spawns_stay_within_allowlist() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut violations = Vec::new();
 
-    for (rel, contents) in test_entry_files(&root.join("tests")) {
+    for (rel, contents) in test_entry_files(&root.join_local("tests")) {
         let found = count_markers(&contents, DEDICATED_SPAWN_MARKERS);
         let allowed = ALLOWLIST_FILES
             .iter()
@@ -250,7 +251,7 @@ fn dedicated_instance_spawns_stay_within_allowlist() {
 #[test]
 fn instance_spawning_test_files_match_snapshot() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let actual: BTreeSet<String> = test_entry_files(&root.join("tests"))
+    let actual: BTreeSet<String> = test_entry_files(&root.join_local("tests"))
         .into_iter()
         .filter(|(_, contents)| count_markers(contents, INSTANCE_HARNESS_MARKERS) > 0)
         .map(|(rel, _)| rel)
@@ -288,7 +289,7 @@ fn both_allowlists_point_at_test_files_that_exist() {
 #[test]
 fn daemon_kind_roster_matches_instance_test_roster() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let src = std::fs::read_to_string(root.join("tests/spawn_diag/mod.rs"))
+    let src = std::fs::read_to_string(root.join_local("tests/spawn_diag/mod.rs"))
         .expect("spawn_diag 를 읽을 수 있어야 한다");
     let body = src
         .split_once("const HEADLESS_OK_SUITES: &[&str] = &[")
@@ -361,7 +362,7 @@ fn spawn_and_home_counts(src: &str) -> (usize, usize) {
 #[test]
 fn every_harness_spawn_gets_its_own_tasty_home() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let tests_dir = root.join("tests");
+    let tests_dir = root.join_local("tests");
     let mut total_spawns = 0usize;
     let mut offenders: Vec<String> = Vec::new();
 
@@ -437,7 +438,7 @@ const BOOTING_HARNESS_MIN: usize = 3;
 #[test]
 fn every_booting_harness_goes_through_the_bundle_opt_in() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let tests_dir = root.join("tests");
+    let tests_dir = root.join_local("tests");
     let mut booting = 0usize;
     let mut offenders: Vec<String> = Vec::new();
 
@@ -490,8 +491,8 @@ fn does_not_flag_prose_that_merely_names_the_port_file_flag() {
 fn the_quoteless_scan_markers_are_not_written_whole_in_this_file() {
     let src = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests")
-            .join(SELF_FILE),
+            .join_local("tests")
+            .join_local(SELF_FILE),
     )
     .expect("자기 소스 read 실패");
 

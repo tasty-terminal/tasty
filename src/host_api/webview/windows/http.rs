@@ -7,6 +7,7 @@ use base64::Engine;
 use sha2::{Digest, Sha256};
 use std::{ffi::c_void, rc::Weak};
 use tasty_remote::html_http_client::ReceiveState;
+use tasty_utils::local_path::LocalPathExt as _;
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler, BasicAuthenticationRequestedEventHandler,
     ClearBrowsingDataCompletedHandler, CoreWebView2EnvironmentOptions,
@@ -16,7 +17,7 @@ use windows::{Win32::System::Com::CoTaskMemFree, core::*};
 
 pub(in crate::host_api::webview) struct HttpEnvironment {
     pub options: ICoreWebView2EnvironmentOptions,
-    pub profile: tempfile::TempDir,
+    pub profile: super::super::http_profile::Profile,
     pub folder: Vec<u16>,
 }
 impl HttpEnvironment {
@@ -25,9 +26,8 @@ impl HttpEnvironment {
     pub fn new(document: &NativeDocument) -> std::io::Result<Self> {
         let root = tasty_utils::path::tasty_home()
             .ok_or_else(|| std::io::Error::other("Tasty home is unavailable"))?
-            .join("webview/http");
-        std::fs::create_dir_all(&root)?;
-        let profile = tempfile::Builder::new().prefix("http-").tempdir_in(root)?;
+            .join_local("webview/http");
+        let profile = super::super::http_profile::Profile::new(&root)?;
         use std::os::windows::ffi::OsStrExt;
         let folder = profile
             .path()

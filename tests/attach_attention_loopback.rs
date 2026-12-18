@@ -331,7 +331,7 @@ fn temp_dir(tag: &str, server_pid: u32) -> (tempfile::TempDir, std::path::PathBu
         .tempdir()
         .unwrap();
     // 서버가 보고한 cwd의 심볼릭 링크 해석과 맞추기 위해 경로를 정규화한다.
-    let dir = owned.path().canonicalize().unwrap();
+    let dir = tasty_utils::path_resolve::canonical_native(owned.path()).unwrap();
     (owned, dir)
 }
 

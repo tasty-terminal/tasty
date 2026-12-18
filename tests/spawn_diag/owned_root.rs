@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// `prefix`로 시작하는 소유자 전용 임시 루트를 만든다. 반환값이 drop될 때(panic 되감기 포함) 지워진다.
 pub fn owned_root(prefix: &str) -> tempfile::TempDir {
@@ -23,7 +24,7 @@ pub fn private_port_dir(
     root: &Path,
     #[cfg_attr(not(unix), allow(unused_variables))] legacy_port_file: &Path,
 ) -> PathBuf {
-    let dir = root.join("port");
+    let dir = root.join_local("port");
     std::fs::create_dir(&dir).expect("포트 파일 폴더를 만들지 못했다");
     #[cfg(unix)]
     {

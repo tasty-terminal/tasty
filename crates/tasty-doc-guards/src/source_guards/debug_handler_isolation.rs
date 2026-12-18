@@ -6,6 +6,7 @@
 //! 한 줄 cfg·mod 선언을 텍스트로 읽으며 매크로를 전개하지 않는다. 매크로 인자로 전달한 모듈 이름은
 //! 선언으로 읽지 못해 정상 코드도 실패할 수 있다. 파일 수 하한으로는 이런 오독을 찾을 수 없다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeMap;
 
 use crate::cfg_predicate::implies;
@@ -90,11 +91,11 @@ fn cfg_pred(attr: &str) -> Option<&str> {
 #[test]
 fn a_debug_handler_is_isolated_by_its_declaration_not_its_name() {
     let root = repo_root();
-    let dispatch = std::fs::read_to_string(root.join(DISPATCH))
+    let dispatch = std::fs::read_to_string(root.join_local(DISPATCH))
         .unwrap_or_else(|e| panic!("{DISPATCH} 를 읽을 수 없다: {e}"));
     let gated = declared_debug_gated(&dispatch);
 
-    let dir = root.join(HANDLER_DIR);
+    let dir = root.join_local(HANDLER_DIR);
     let mut scanned = 0usize;
     let mut violations: Vec<String> = Vec::new();
     for entry in std::fs::read_dir(&dir).expect("핸들러 디렉토리를 읽어야 한다") {

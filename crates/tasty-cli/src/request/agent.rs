@@ -875,8 +875,7 @@ pub(crate) fn budget_reserve_params(
 ) -> serde_json::Value {
     // 실행마다 한 번 만드는 키. CLI 는 결과를 모르는 등록을 이 키를 멱등 키로 실어 다시 보내고
     // (`local::budget_wait`), 호스트는 같은 키에 같은 항목을 돌려준다.
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     let mut p = serde_json::json!({

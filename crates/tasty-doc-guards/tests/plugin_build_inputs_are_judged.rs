@@ -24,6 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::cargo_manifest::declared_deps;
 use tasty_doc_guards::cfg_predicate::blank_gated_lines;
@@ -293,7 +294,7 @@ fn judged(root: &Path, input: &Input) -> bool {
     }
     let candidate = if input.open {
         format!("{}x", input.path)
-    } else if root.join(&input.path).is_dir() {
+    } else if root.join_local(&input.path).is_dir() {
         format!("{}/x", input.path)
     } else {
         input.path.clone()
@@ -304,12 +305,12 @@ fn judged(root: &Path, input: &Input) -> bool {
 fn crate_dirs(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     for top in ["crates", "vendor"] {
-        let dir = root.join(top);
+        let dir = root.join_local(top);
         let entries = std::fs::read_dir(&dir)
             .unwrap_or_else(|e| panic!("{} 를 읽을 수 없다: {e}", dir.display()));
         for e in entries {
             let e = e.unwrap_or_else(|err| panic!("{top} 항목을 읽을 수 없다: {err}"));
-            if e.path().join("Cargo.toml").is_file() {
+            if e.path().join_local("Cargo.toml").is_file() {
                 out.push(format!("{top}/{}", e.file_name().to_string_lossy()));
             }
         }
@@ -338,7 +339,7 @@ fn gather_rs(dir: &Path, out: &mut Vec<PathBuf>) {
 /// 크레이트 하나의 출하 소스에서 입력을 모은다. 읽지 못한 형태는 problems에 쌓는다.
 fn inputs_of(root: &Path, krate: &str, out: &mut Vec<Input>, problems: &mut Vec<String>) {
     let mut files = Vec::new();
-    gather_rs(&root.join(krate), &mut files);
+    gather_rs(&root.join_local(krate), &mut files);
     let mut sources: Vec<(PathBuf, String)> = Vec::new();
     for f in files {
         let rel = f.strip_prefix(root).expect("저장소 안").to_path_buf();
@@ -538,12 +539,12 @@ fn package_name(manifest: &str) -> Option<String> {
 /// 저장소 안 크레이트는 dev 의존으로만 선언한 이름을 Cargo.lock 간선에서 빼고, 매니페스트가 선언한
 /// normal·build 의존을 더한다(Cargo.lock 갱신 전의 매니페스트 변경도 본다).
 fn plugin_closure(root: &Path, krates: &[String]) -> BTreeSet<String> {
-    let lock = std::fs::read_to_string(root.join("Cargo.lock")).expect("Cargo.lock");
+    let lock = std::fs::read_to_string(root.join_local("Cargo.lock")).expect("Cargo.lock");
     let mut edges = lock_edges(&lock);
     let mut dir_of: BTreeMap<String, String> = BTreeMap::new();
     for k in krates {
-        let manifest =
-            std::fs::read_to_string(root.join(k).join("Cargo.toml")).expect("Cargo.toml");
+        let manifest = std::fs::read_to_string(root.join_local(k).join_local("Cargo.toml"))
+            .expect("Cargo.toml");
         let Some(name) = package_name(&manifest) else {
             continue;
         };
@@ -566,7 +567,9 @@ fn plugin_closure(root: &Path, krates: &[String]) -> BTreeSet<String> {
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut stack: Vec<String> = krates
         .iter()
-        .filter(|k| k.starts_with("crates/") && root.join(k).join("tasty-plugin.toml").is_file())
+        .filter(|k| {
+            k.starts_with("crates/") && root.join_local(k).join_local("tasty-plugin.toml").is_file()
+        })
         .map(|k| {
             dir_of
                 .iter()
@@ -669,7 +672,7 @@ fn every_build_input_is_judged_or_listed_with_a_reason() {
 #[test]
 fn the_judged_patterns_match_the_gate_script() {
     let root = tasty_doc_guards::repo_root();
-    let script = std::fs::read_to_string(root.join("scripts/check-plugin-version-bump.sh"))
+    let script = std::fs::read_to_string(root.join_local("scripts/check-plugin-version-bump.sh"))
         .expect("게이트 스크립트");
     let body = script
         .split_once("build_affecting() {")
@@ -734,7 +737,7 @@ fn the_argument_reader_covers_the_forms_in_use() {
 }
 
 fn write_fixture(root: &Path, rel: &str, body: &str) {
-    let p = root.join(rel);
+    let p = root.join_local(rel);
     std::fs::create_dir_all(p.parent().expect("부모")).expect("디렉터리");
     std::fs::write(&p, body).expect("쓰기");
 }

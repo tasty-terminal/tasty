@@ -2,12 +2,13 @@
 use super::{common::TastyInstance, debug_host_popup};
 use serde_json::json;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 #[ignore = "requires the interactive native desktop and packaged HTML plugin"]
 fn native_tab_menu_over_a_webview_opens_the_rename_editor() {
     let app = TastyInstance::spawn();
-    let page = app.tasty_home().join("menu.html");
+    let page = app.tasty_home().join_local("menu.html");
     std::fs::write(&page, "<!doctype html><input autofocus>").unwrap();
     let reply = app.call(
         "split",

@@ -129,6 +129,7 @@ pub use stream::{BulkConnection, BulkOpener, LinkHold, StreamConnection, StreamW
 
 /// A reusable IPC connection that keeps a single BufReader across multiple requests.
 pub struct IpcConnection {
+    first_token: Option<crate::connection_record::ConnectionToken>,
     writer: TcpStream,
     reader: BufReader<TcpStream>,
     /// 한 번 물어 둔 서버의 선언. 연결 수명 동안 안 바뀐다 — 그 값을 정하는 것은
@@ -152,8 +153,25 @@ impl IpcConnection {
         Ok(Self {
             writer,
             reader,
+            first_token: None,
             capabilities: None,
         })
+    }
+
+    /// 로컬 리스너의 첫 요청에만 같은 포트의 연결 레코드를 쓴다.
+    /// 원격 터널이나 임의로 지정한 다른 포트로 로컬 비밀을 보내지 않는다.
+    pub fn local(
+        stream: TcpStream,
+        record: crate::connection_record::ConnectionRecord,
+    ) -> Result<Self> {
+        let peer = stream.peer_addr()?;
+        anyhow::ensure!(
+            peer.ip().is_loopback() && peer.port() == record.port,
+            "IPC endpoint does not match the local connection record"
+        );
+        let mut connection = Self::new(stream)?;
+        connection.first_token = Some(record.token);
+        Ok(connection)
     }
 
     /// 응답을 읽는 소켓 핸들에 걸린 읽기 기한. 요청별 상한이 끝난 뒤 기한이 남지 않았는지 확인할 때 쓴다.
@@ -186,12 +204,14 @@ impl IpcConnection {
     }
 
     fn write_request(&mut self, request: &JsonRpcRequest) -> Result<()> {
-        let json = serde_json::to_string(request)?;
-        // 본문과 개행을 한 버퍼로 묶어 write_all을 한 번 호출한다.
-        let mut line = json.into_bytes();
+        let mut line = match self.first_token.as_ref() {
+            Some(token) => crate::local_auth::encode_first(request, token)?,
+            None => serde_json::to_vec(request)?,
+        };
         line.push(b'\n');
         self.writer.write_all(&line)?;
         self.writer.flush()?;
+        self.first_token = None;
         Ok(())
     }
 
@@ -514,7 +534,7 @@ mod tests {
                 {
                     return;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(70));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(70));
             }
         });
         let req = JsonRpcRequest {

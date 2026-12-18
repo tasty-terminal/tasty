@@ -39,15 +39,15 @@ impl Stuck {
             return None;
         }
         let dir = tempfile::tempdir().expect("tempdir");
-        let payload = dir.path().join("src").join("payload");
-        let dst = dir.path().join("dst");
-        std::fs::create_dir_all(payload.join("ro")).expect("mkdir");
+        let payload = dir.path().join_local("src").join_local("payload");
+        let dst = dir.path().join_local("dst");
+        std::fs::create_dir_all(payload.join_local("ro")).expect("mkdir");
         std::fs::create_dir_all(&dst).expect("mkdir");
-        std::fs::write(payload.join("a.txt"), "a").expect("write");
-        std::fs::write(payload.join("ro").join("b.txt"), "b").expect("write");
+        std::fs::write(payload.join_local("a.txt"), "a").expect("write");
+        std::fs::write(payload.join_local("ro").join_local("b.txt"), "b").expect("write");
         let stuck = Self {
             payload: payload.clone(),
-            copy: dst.join("payload"),
+            copy: dst.join_local("payload"),
             report: Report::new(OpKind::Move, Some(dst.clone()), 1),
             _dir: dir,
         };
@@ -55,7 +55,12 @@ impl Stuck {
         let shared = shared();
         let meta = payload.symlink_metadata().expect("meta");
         let result = with_item(&shared, &dst, true, |item| {
-            item.copy(&payload, &meta, dst.join("payload"), Publish::NoReplace)
+            item.copy(
+                &payload,
+                &meta,
+                dst.join_local("payload"),
+                Publish::NoReplace,
+            )
         });
         let mut stuck = stuck;
         assert!(record(&mut stuck.report, &shared, &payload, result).is_continue());
@@ -64,7 +69,7 @@ impl Stuck {
     fn lock(&self, locked: bool) {
         use std::os::unix::fs::PermissionsExt;
         let mode = if locked { 0o555 } else { 0o755 };
-        for ro in [self.payload.join("ro"), self.copy.join("ro")] {
+        for ro in [self.payload.join_local("ro"), self.copy.join_local("ro")] {
             if ro.is_dir() {
                 std::fs::set_permissions(ro, std::fs::Permissions::from_mode(mode)).expect("chmod");
             }
@@ -77,7 +82,7 @@ impl Drop for Stuck {
     fn drop(&mut self) {
         use std::os::unix::fs::PermissionsExt;
         // 되감기 중에도 돌므로 실패해도 panic하지 않는다(원래 panic을 가리지 않게).
-        for ro in [self.payload.join("ro"), self.copy.join("ro")] {
+        for ro in [self.payload.join_local("ro"), self.copy.join_local("ro")] {
             if ro.is_dir() {
                 std::fs::set_permissions(ro, std::fs::Permissions::from_mode(0o755)).ok();
             }
@@ -111,7 +116,7 @@ fn retry_removes_the_original_once_it_can() {
     assert!(report.undo.is_empty());
     assert!(stuck.payload.symlink_metadata().is_err());
     assert_eq!(names(&stuck.copy), ["a.txt", "ro"]);
-    assert_eq!(names(&stuck.copy.join("ro")), ["b.txt"]);
+    assert_eq!(names(&stuck.copy.join_local("ro")), ["b.txt"]);
 }
 
 /// 아직 지울 수 없으면 같은 사유로 남고, 한 번 더 시도할 수 있다.
@@ -128,7 +133,7 @@ fn retry_that_still_cannot_remove_keeps_the_item_for_another_retry() {
         }]
     ));
     assert_eq!(report.leftovers, stuck.report.leftovers);
-    assert_eq!(names(&stuck.payload.join("ro")), ["b.txt"]);
+    assert_eq!(names(&stuck.payload.join_local("ro")), ["b.txt"]);
 }
 
 /// 사본이 없어졌으면 하나 남은 원본을 지우지 않는다.
@@ -148,7 +153,7 @@ fn retry_keeps_the_original_when_the_copy_is_gone() {
     );
     assert_eq!(report.done, 0);
     assert!(report.leftovers.is_empty());
-    assert_eq!(names(&stuck.payload.join("ro")), ["b.txt"]);
+    assert_eq!(names(&stuck.payload.join_local("ro")), ["b.txt"]);
 }
 
 /// 사본 자리에 다른 종류의 항목이 있으면 사본이 없어진 것으로 본다.
@@ -167,15 +172,15 @@ fn retry_keeps_the_original_when_the_copy_became_another_kind() {
             ..
         }]
     ));
-    assert_eq!(names(&stuck.payload.join("ro")), ["b.txt"]);
+    assert_eq!(names(&stuck.payload.join_local("ro")), ["b.txt"]);
 }
 
 /// 원본 파일이 그 뒤 바뀌었으면 사용자가 고친 것으로 보고 남긴다.
 #[test]
 fn retry_keeps_an_original_file_changed_after_the_move() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let source = dir.path().join("a.txt");
-    let copy = dir.path().join("copy.txt");
+    let source = dir.path().join_local("a.txt");
+    let copy = dir.path().join_local("copy.txt");
     std::fs::write(&source, "old").expect("write");
     std::fs::write(&copy, "old").expect("write");
     let left = Leftover::before_remove(&source, &copy);
@@ -198,8 +203,8 @@ fn retry_keeps_an_original_file_changed_after_the_move() {
 #[test]
 fn retry_counts_an_original_already_gone_as_done() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let source = dir.path().join("a.txt");
-    let copy = dir.path().join("copy.txt");
+    let source = dir.path().join_local("a.txt");
+    let copy = dir.path().join_local("copy.txt");
     std::fs::write(&source, "x").expect("write");
     std::fs::write(&copy, "x").expect("write");
     let left = Leftover::before_remove(&source, &copy);
@@ -213,8 +218,8 @@ fn retry_counts_an_original_already_gone_as_done() {
 #[test]
 fn retry_removes_an_unchanged_original_file() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let source = dir.path().join("a.txt");
-    let copy = dir.path().join("copy.txt");
+    let source = dir.path().join_local("a.txt");
+    let copy = dir.path().join_local("copy.txt");
     std::fs::write(&source, "x").expect("write");
     std::fs::write(&copy, "x").expect("write");
     let left = Leftover::before_remove(&source, &copy);
@@ -234,12 +239,12 @@ struct Twin {
 impl Twin {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
-        let source = dir.path().join("src").join("payload");
-        let copy = dir.path().join("dst").join("payload");
+        let source = dir.path().join_local("src").join_local("payload");
+        let copy = dir.path().join_local("dst").join_local("payload");
         for root in [&source, &copy] {
-            std::fs::create_dir_all(root.join("sub")).expect("mkdir");
-            std::fs::write(root.join("a.txt"), "a").expect("write");
-            std::fs::write(root.join("sub").join("b.txt"), "b").expect("write");
+            std::fs::create_dir_all(root.join_local("sub")).expect("mkdir");
+            std::fs::write(root.join_local("a.txt"), "a").expect("write");
+            std::fs::write(root.join_local("sub").join_local("b.txt"), "b").expect("write");
         }
         Self {
             _dir: dir,
@@ -253,7 +258,7 @@ impl Twin {
     }
     fn assert_copy_untouched(&self) {
         assert_eq!(names(&self.copy), ["a.txt", "sub"]);
-        assert_eq!(names(&self.copy.join("sub")), ["b.txt"]);
+        assert_eq!(names(&self.copy.join_local("sub")), ["b.txt"]);
     }
 }
 
@@ -271,7 +276,7 @@ fn retry_removes_a_folder_original_that_matches_the_copy() {
 #[test]
 fn retry_keeps_a_file_added_to_a_folder_original_after_the_move() {
     let twin = Twin::new();
-    std::fs::write(twin.source.join("new.txt"), "added later").expect("write");
+    std::fs::write(twin.source.join_local("new.txt"), "added later").expect("write");
     let report = twin.retry();
     assert_eq!(
         report.failed,
@@ -293,7 +298,7 @@ fn retry_keeps_a_file_added_to_a_folder_original_after_the_move() {
     twin.assert_copy_untouched();
 
     // 사용자가 남은 파일을 치우면 다시 시도에서 폴더까지 지운다.
-    std::fs::remove_file(twin.source.join("new.txt")).expect("remove");
+    std::fs::remove_file(twin.source.join_local("new.txt")).expect("remove");
     let again = run_remove_leftovers(&shared(), None, &report.leftovers);
     assert_eq!((again.done, again.failed.len()), (1, 0));
     assert!(twin.source.symlink_metadata().is_err());
@@ -303,7 +308,7 @@ fn retry_keeps_a_file_added_to_a_folder_original_after_the_move() {
 #[test]
 fn retry_keeps_a_file_changed_inside_a_folder_original() {
     let twin = Twin::new();
-    std::fs::write(twin.source.join("a.txt"), "edited after the move").expect("edit");
+    std::fs::write(twin.source.join_local("a.txt"), "edited after the move").expect("edit");
     let report = twin.retry();
     assert!(matches!(
         report.failed.as_slice(),
@@ -314,7 +319,7 @@ fn retry_keeps_a_file_changed_inside_a_folder_original() {
     ));
     assert_eq!(names(&twin.source), ["a.txt"]);
     assert_eq!(
-        std::fs::read_to_string(twin.source.join("a.txt")).expect("read"),
+        std::fs::read_to_string(twin.source.join_local("a.txt")).expect("read"),
         "edited after the move"
     );
     twin.assert_copy_untouched();
@@ -324,7 +329,7 @@ fn retry_keeps_a_file_changed_inside_a_folder_original() {
 #[test]
 fn retry_keeps_a_file_added_inside_a_subfolder_of_the_original() {
     let twin = Twin::new();
-    std::fs::write(twin.source.join("sub").join("new.txt"), "added").expect("write");
+    std::fs::write(twin.source.join_local("sub").join_local("new.txt"), "added").expect("write");
     let report = twin.retry();
     assert!(matches!(
         report.failed.as_slice(),
@@ -334,7 +339,7 @@ fn retry_keeps_a_file_added_inside_a_subfolder_of_the_original() {
         }]
     ));
     assert_eq!(names(&twin.source), ["sub"]);
-    assert_eq!(names(&twin.source.join("sub")), ["new.txt"]);
+    assert_eq!(names(&twin.source.join_local("sub")), ["new.txt"]);
     twin.assert_copy_untouched();
 }
 
@@ -342,8 +347,15 @@ fn retry_keeps_a_file_added_inside_a_subfolder_of_the_original() {
 #[test]
 fn retry_keeps_a_subfolder_added_to_the_original_as_one_item() {
     let twin = Twin::new();
-    std::fs::create_dir_all(twin.source.join("later").join("deep")).expect("mkdir");
-    std::fs::write(twin.source.join("later").join("deep").join("x"), "x").expect("write");
+    std::fs::create_dir_all(twin.source.join_local("later").join_local("deep")).expect("mkdir");
+    std::fs::write(
+        twin.source
+            .join_local("later")
+            .join_local("deep")
+            .join_local("x"),
+        "x",
+    )
+    .expect("write");
     let report = twin.retry();
     assert!(matches!(
         report.failed.as_slice(),
@@ -353,7 +365,10 @@ fn retry_keeps_a_subfolder_added_to_the_original_as_one_item() {
         }]
     ));
     assert_eq!(names(&twin.source), ["later"]);
-    assert_eq!(names(&twin.source.join("later").join("deep")), ["x"]);
+    assert_eq!(
+        names(&twin.source.join_local("later").join_local("deep")),
+        ["x"]
+    );
 }
 
 /// 링크는 따라가지 않고 링크 자체로 비교한다. 대상이 같은 링크만 지우고, 링크가 가리키는 것은
@@ -363,16 +378,16 @@ fn retry_keeps_a_subfolder_added_to_the_original_as_one_item() {
 fn retry_compares_links_as_links() {
     use std::os::unix::fs::symlink;
     let twin = Twin::new();
-    let outside = twin.source.parent().unwrap().join("outside.txt");
+    let outside = twin.source.parent().unwrap().join_local("outside.txt");
     std::fs::write(&outside, "not part of the move").expect("write");
     for root in [&twin.source, &twin.copy] {
-        symlink(&outside, root.join("same")).expect("link");
-        symlink("sub", root.join("to-sub")).expect("link");
+        symlink(&outside, root.join_local("same")).expect("link");
+        symlink("sub", root.join_local("to-sub")).expect("link");
     }
-    symlink("a.txt", twin.source.join("retarget")).expect("link");
-    symlink("sub", twin.copy.join("retarget")).expect("link");
-    symlink("a.txt", twin.source.join("was-file")).expect("link");
-    std::fs::write(twin.copy.join("was-file"), "a").expect("write");
+    symlink("a.txt", twin.source.join_local("retarget")).expect("link");
+    symlink("sub", twin.copy.join_local("retarget")).expect("link");
+    symlink("a.txt", twin.source.join_local("was-file")).expect("link");
+    std::fs::write(twin.copy.join_local("was-file"), "a").expect("write");
     let report = twin.retry();
     assert!(matches!(
         report.failed.as_slice(),
@@ -386,7 +401,7 @@ fn retry_compares_links_as_links() {
         std::fs::read_to_string(&outside).expect("read"),
         "not part of the move"
     );
-    assert!(twin.copy.join("same").symlink_metadata().is_ok());
+    assert!(twin.copy.join_local("same").symlink_metadata().is_ok());
 }
 
 /// 원본이 링크 하나면 사본 링크와 대상이 같을 때만 지운다.
@@ -395,7 +410,7 @@ fn retry_compares_links_as_links() {
 fn retry_keeps_a_link_original_whose_target_changed() {
     use std::os::unix::fs::symlink;
     let dir = tempfile::tempdir().expect("tempdir");
-    let (source, copy) = (dir.path().join("l"), dir.path().join("c"));
+    let (source, copy) = (dir.path().join_local("l"), dir.path().join_local("c"));
     symlink("a", &source).expect("link");
     symlink("a", &copy).expect("link");
     let left = Leftover::before_remove(&source, &copy);
@@ -421,7 +436,7 @@ fn retry_keeps_a_link_original_whose_target_changed() {
 #[test]
 fn retry_keeps_a_same_size_file_whose_content_changed() {
     let twin = Twin::new();
-    std::fs::write(twin.source.join("a.txt"), "z").expect("edit, same size");
+    std::fs::write(twin.source.join_local("a.txt"), "z").expect("edit, same size");
     let report = twin.retry();
     assert!(matches!(
         report.failed.as_slice(),
@@ -431,7 +446,7 @@ fn retry_keeps_a_same_size_file_whose_content_changed() {
         }]
     ));
     assert_eq!(
-        std::fs::read_to_string(twin.source.join("a.txt")).expect("read"),
+        std::fs::read_to_string(twin.source.join_local("a.txt")).expect("read"),
         "z"
     );
     twin.assert_copy_untouched();
@@ -442,9 +457,9 @@ fn retry_keeps_a_same_size_file_whose_content_changed() {
 fn retry_compares_a_large_file_past_the_first_buffer() {
     let twin = Twin::new();
     let mut body = vec![7u8; COPY_CHUNK * 2 + 100];
-    std::fs::write(twin.copy.join("big.bin"), &body).expect("write");
+    std::fs::write(twin.copy.join_local("big.bin"), &body).expect("write");
     body[COPY_CHUNK + 10] = 8;
-    std::fs::write(twin.source.join("big.bin"), &body).expect("write");
+    std::fs::write(twin.source.join_local("big.bin"), &body).expect("write");
     let report = twin.retry();
     assert!(matches!(
         report.failed.as_slice(),
@@ -456,7 +471,7 @@ fn retry_compares_a_large_file_past_the_first_buffer() {
     assert_eq!(names(&twin.source), ["big.bin"]);
 
     body[COPY_CHUNK + 10] = 7;
-    std::fs::write(twin.source.join("big.bin"), &body).expect("write");
+    std::fs::write(twin.source.join_local("big.bin"), &body).expect("write");
     let again = run_remove_leftovers(&shared(), None, &report.leftovers);
     assert_eq!((again.done, again.failed.len()), (1, 0));
     assert!(twin.source.symlink_metadata().is_err());
@@ -466,8 +481,8 @@ fn retry_compares_a_large_file_past_the_first_buffer() {
 #[test]
 fn retry_keeps_an_original_file_whose_content_differs_from_the_copy() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let source = dir.path().join("a.txt");
-    let copy = dir.path().join("copy.txt");
+    let source = dir.path().join_local("a.txt");
+    let copy = dir.path().join_local("copy.txt");
     std::fs::write(&source, "old").expect("write");
     std::fs::write(&copy, "old").expect("write");
     let left = Leftover::before_remove(&source, &copy);
@@ -502,7 +517,7 @@ fn retry_keeps_a_file_it_cannot_read_for_the_comparison() {
         return;
     }
     let twin = Twin::new();
-    let locked = twin.source.join("a.txt");
+    let locked = twin.source.join_local("a.txt");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
     let report = twin.retry();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o644)).expect("chmod");
@@ -527,8 +542,8 @@ fn a_cancelled_retry_stops_comparing_and_keeps_the_rest() {
     assert!(matches!(
         same_content(
             &cancelled,
-            &twin.source.join("a.txt"),
-            &twin.copy.join("a.txt")
+            &twin.source.join_local("a.txt"),
+            &twin.copy.join_local("a.txt")
         ),
         Err(Stop::Cancelled)
     ));
@@ -556,8 +571,8 @@ fn a_cancelled_retry_lists_only_the_originals_still_there() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut lefts = Vec::new();
     for name in ["gone", "a", "b"] {
-        let source = dir.path().join(name);
-        let copy = dir.path().join(format!("{name}.copy"));
+        let source = dir.path().join_local(name);
+        let copy = dir.path().join_local(format!("{name}.copy"));
         std::fs::write(&source, name).expect("write");
         std::fs::write(&copy, name).expect("write");
         lefts.push(Leftover::before_remove(&source, &copy));
@@ -634,7 +649,7 @@ fn kept_as(report: &Report, path: &Path, reason: Reason) {
 #[test]
 fn retry_never_deletes_a_file_whose_copy_path_is_the_same_path() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let file = dir.path().join("f.txt");
+    let file = dir.path().join_local("f.txt");
     std::fs::write(&file, "only").expect("write");
     let report = retry_one(&Leftover::before_remove(&file, &file));
     kept_as(&report, &file, Reason::SameAsCopy);
@@ -647,14 +662,14 @@ fn retry_never_deletes_a_folder_whose_copy_path_is_the_same_path() {
     let report = retry_one(&Leftover::before_remove(&twin.source, &twin.source));
     kept_as(&report, &twin.source, Reason::SameAsCopy);
     assert_eq!(names(&twin.source), ["a.txt", "sub"]);
-    assert_eq!(names(&twin.source.join("sub")), ["b.txt"]);
+    assert_eq!(names(&twin.source.join_local("sub")), ["b.txt"]);
 }
 
 /// 사본 쪽 상위 폴더가 원본 폴더로 가는 링크다. 마운트로 같은 곳을 보는 경우와 결과가 같다.
 #[cfg(unix)]
 fn linked_parent(dir: &Path) -> (PathBuf, PathBuf) {
-    let src = dir.join("src");
-    let dst = dir.join("dst");
+    let src = dir.join_local("src");
+    let dst = dir.join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::os::unix::fs::symlink(&src, &dst).expect("symlink");
     (src, dst)
@@ -665,12 +680,12 @@ fn linked_parent(dir: &Path) -> (PathBuf, PathBuf) {
 fn retry_never_deletes_a_file_reached_again_through_a_linked_copy_folder() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (src, dst) = linked_parent(dir.path());
-    std::fs::write(src.join("f.txt"), "only").expect("write");
+    std::fs::write(src.join_local("f.txt"), "only").expect("write");
     let report = retry_one(&Leftover::before_remove(
-        &src.join("f.txt"),
-        &dst.join("f.txt"),
+        &src.join_local("f.txt"),
+        &dst.join_local("f.txt"),
     ));
-    kept_as(&report, &src.join("f.txt"), Reason::SameAsCopy);
+    kept_as(&report, &src.join_local("f.txt"), Reason::SameAsCopy);
     assert_eq!(names(&src), ["f.txt"]);
 }
 
@@ -679,14 +694,17 @@ fn retry_never_deletes_a_file_reached_again_through_a_linked_copy_folder() {
 fn retry_never_deletes_a_folder_reached_again_through_a_linked_copy_folder() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (src, dst) = linked_parent(dir.path());
-    let payload = src.join("payload");
-    std::fs::create_dir_all(payload.join("sub")).expect("mkdir");
-    std::fs::write(payload.join("a.txt"), "a").expect("write");
-    std::fs::write(payload.join("sub").join("b.txt"), "b").expect("write");
-    let report = retry_one(&Leftover::before_remove(&payload, &dst.join("payload")));
+    let payload = src.join_local("payload");
+    std::fs::create_dir_all(payload.join_local("sub")).expect("mkdir");
+    std::fs::write(payload.join_local("a.txt"), "a").expect("write");
+    std::fs::write(payload.join_local("sub").join_local("b.txt"), "b").expect("write");
+    let report = retry_one(&Leftover::before_remove(
+        &payload,
+        &dst.join_local("payload"),
+    ));
     kept_as(&report, &payload, Reason::SameAsCopy);
     assert_eq!(names(&payload), ["a.txt", "sub"]);
-    assert_eq!(names(&payload.join("sub")), ["b.txt"]);
+    assert_eq!(names(&payload.join_local("sub")), ["b.txt"]);
 }
 
 /// 빈 폴더는 안쪽 항목이 없어 폴더 자체의 식별자만이 지키는 경우다.
@@ -695,20 +713,23 @@ fn retry_never_deletes_a_folder_reached_again_through_a_linked_copy_folder() {
 fn retry_never_deletes_an_empty_folder_reached_again_through_a_linked_copy_folder() {
     let dir = tempfile::tempdir().expect("tempdir");
     let (src, dst) = linked_parent(dir.path());
-    std::fs::create_dir(src.join("empty")).expect("mkdir");
+    std::fs::create_dir(src.join_local("empty")).expect("mkdir");
     let report = retry_one(&Leftover::before_remove(
-        &src.join("empty"),
-        &dst.join("empty"),
+        &src.join_local("empty"),
+        &dst.join_local("empty"),
     ));
-    kept_as(&report, &src.join("empty"), Reason::SameAsCopy);
-    assert!(src.join("empty").is_dir());
+    kept_as(&report, &src.join_local("empty"), Reason::SameAsCopy);
+    assert!(src.join_local("empty").is_dir());
 }
 
 /// 하드링크는 이름만 지워도 자료가 남지만, 같은 파일이므로 지우지 않고 알린다.
 #[test]
 fn retry_keeps_a_file_whose_copy_is_a_hard_link_to_it() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (file, link) = (dir.path().join("f.txt"), dir.path().join("h.txt"));
+    let (file, link) = (
+        dir.path().join_local("f.txt"),
+        dir.path().join_local("h.txt"),
+    );
     std::fs::write(&file, "only").expect("write");
     std::fs::hard_link(&file, &link).expect("hard link");
     let report = retry_one(&Leftover::before_remove(&file, &link));
@@ -720,8 +741,12 @@ fn retry_keeps_a_file_whose_copy_is_a_hard_link_to_it() {
 #[test]
 fn retry_keeps_a_folder_item_whose_copy_is_the_same_file() {
     let twin = Twin::new();
-    std::fs::remove_file(twin.copy.join("a.txt")).expect("remove");
-    std::fs::hard_link(twin.source.join("a.txt"), twin.copy.join("a.txt")).expect("hard link");
+    std::fs::remove_file(twin.copy.join_local("a.txt")).expect("remove");
+    std::fs::hard_link(
+        twin.source.join_local("a.txt"),
+        twin.copy.join_local("a.txt"),
+    )
+    .expect("hard link");
     let report = twin.retry();
     kept_as(&report, &twin.source, Reason::SameAsCopy);
     assert_eq!(names(&twin.source), ["a.txt"], "the rest matched and went");
@@ -732,7 +757,10 @@ fn retry_keeps_a_folder_item_whose_copy_is_the_same_file() {
 #[test]
 fn retry_keeps_a_file_changed_while_it_was_compared() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (file, copy) = (dir.path().join("f.txt"), dir.path().join("copy.txt"));
+    let (file, copy) = (
+        dir.path().join_local("f.txt"),
+        dir.path().join_local("copy.txt"),
+    );
     std::fs::write(&file, "same").expect("write");
     std::fs::write(&copy, "same").expect("write");
     let left = Leftover::before_remove(&file, &copy);
@@ -745,11 +773,14 @@ fn retry_keeps_a_file_changed_while_it_was_compared() {
 #[test]
 fn retry_keeps_a_file_replaced_while_it_was_compared() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (file, copy) = (dir.path().join("f.txt"), dir.path().join("copy.txt"));
+    let (file, copy) = (
+        dir.path().join_local("f.txt"),
+        dir.path().join_local("copy.txt"),
+    );
     std::fs::write(&file, "same").expect("write");
     std::fs::write(&copy, "same").expect("write");
     let left = Leftover::before_remove(&file, &copy);
-    let spare = dir.path().join("spare.txt");
+    let spare = dir.path().join_local("spare.txt");
     let report = retry_changing(&left, move |p| {
         std::fs::write(&spare, "same").expect("write");
         std::fs::rename(&spare, p).expect("replace");
@@ -792,7 +823,10 @@ fn the_progress_says_checking_while_it_compares_and_removing_when_it_deletes() {
     assert!(twin.source.symlink_metadata().is_err());
 
     let dir = tempfile::tempdir().expect("tempdir");
-    let (file, copy) = (dir.path().join("f.txt"), dir.path().join("copy.txt"));
+    let (file, copy) = (
+        dir.path().join_local("f.txt"),
+        dir.path().join_local("copy.txt"),
+    );
     std::fs::write(&file, "same").expect("write");
     std::fs::write(&copy, "same").expect("write");
     let one = Shared::fixed(Choice::KeepBoth);

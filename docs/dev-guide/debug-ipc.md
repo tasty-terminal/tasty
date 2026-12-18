@@ -444,3 +444,7 @@ debug 메서드의 메타(`local_only()`)는 `crates/tasty-ipc/src/method_meta.r
 ## 기존 콜백의 숫자 관측
 
 Debug GUI의 `TASTY_DEBUG_LOOP_SAMPLES` 환경변수는 IPC 메서드를 추가하지 않고 기존 콜백을 bounded buffer로 관측한다. 출력 경로와 실행 환경은 자신의 격리 인스턴스에만 지정한다. raw 형식·8192개 상한·overflow·종료 export 및 시간 모집단의 한계는 [종료 계측](../architecture/shutdown-sequence.md#writer-종료-시간과-콜백-원시-표본)을 따른다. 입력 주입이나 추가 heartbeat가 아니며 release에는 포함되지 않는다.
+
+### 플러그인 창 검증
+
+실행 중 창을 등록하고 `open_window` 도구를 제공하는 시험 플러그인을 쓴다. `debug.tool.list`에서 키를 얻고 `debug.tool.invoke`로 `{"key":"com.example.viewer/document","origin":"user"}`를 보낸다. 이 출처 선택은 디버그 도구 경로에서만 가능하다. `origin` 생략 시 자동화 요청으로 처리한다. `window.list`와 `debug.window.list`로 창 ID, 크기와 포커스를 비교하고 `window.close`에 대상 ID를 전달한다. 단일 인스턴스는 두 번 호출해도 ID가 같다.

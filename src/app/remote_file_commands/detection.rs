@@ -7,6 +7,7 @@ use tasty_remote_profiles::{
     Passkeys, ProfileCommand, ProfilePatch, RemoteFileStore, RemoteProfiles,
 };
 use tasty_utils::batch_writer::Handle;
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(crate) fn sink(queue: Option<Handle<FileExecutor>>) -> Option<Submit> {
     let queue = queue?;
@@ -83,7 +84,7 @@ pub(super) fn read<T: serde::de::DeserializeOwned + Default>(
     root: &Path,
     file: &str,
 ) -> Result<T, Failure> {
-    let bytes = match std::fs::read(root.join(file)) {
+    let bytes = match std::fs::read(root.join_local(file)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(T::default()),
         Err(error) => return Err(known(format!("could not read {file}: {}", error.kind()))),

@@ -22,7 +22,7 @@ use anyhow::{Context, Result, bail};
 fn canonicalize_from_cwd(raw: &str, not_accessible_key: &str) -> Result<PathBuf> {
     let base = tasty_utils::path_resolve::resolve_path(raw)
         .with_context(|| tasty_i18n::t_fmt(not_accessible_key, raw))?;
-    base.canonicalize()
+    tasty_utils::path_resolve::canonical_native(&base)
         .with_context(|| tasty_i18n::t_fmt(not_accessible_key, raw))
 }
 
@@ -155,6 +155,7 @@ pub fn normalize_url_or_file_arg(raw: &str) -> Result<String> {
 mod tests {
     use super::*;
     use crate::cwd_test::CwdGuard;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn absolute_existing_directory_is_returned_canonicalized() {
@@ -193,10 +194,10 @@ mod tests {
     #[test]
     fn a_drive_relative_or_rooted_record_resolves_to_the_file_it_names() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let launch = tmp.path().join("launch");
+        let launch = tmp.path().join_local("launch");
         std::fs::create_dir(&launch).unwrap();
-        std::fs::write(launch.join("record.json"), b"{}").unwrap();
-        std::fs::write(tmp.path().join("rooted.json"), b"{}").unwrap();
+        std::fs::write(launch.join_local("record.json"), b"{}").unwrap();
+        std::fs::write(tmp.path().join_local("rooted.json"), b"{}").unwrap();
         let text = tmp.path().to_str().expect("unicode tempdir");
         assert!(
             text.as_bytes()[1] == b':' && text.as_bytes()[2] == b'\\',
@@ -205,26 +206,26 @@ mod tests {
         let (drive, rooted) = text.split_at(2);
         let _launch = LaunchAt::new(&launch, tmp.path());
         let out = absolute_file_arg_no_follow(&format!("{drive}record.json")).expect("ok");
-        assert_eq!(Path::new(&out), launch.join("record.json"));
+        assert_eq!(Path::new(&out), launch.join_local("record.json"));
         let out = absolute_file_arg_no_follow(&format!(r"{rooted}\rooted.json")).expect("ok");
-        assert_eq!(Path::new(&out), tmp.path().join("rooted.json"));
+        assert_eq!(Path::new(&out), tmp.path().join_local("rooted.json"));
     }
 
     /// 접두사 없는 상대 이름은 실행 폴더의 절대 경로이고, `~/x`는 홈 아래다.
     #[test]
     fn a_relative_or_home_record_is_sent_as_an_absolute_path() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let launch = tmp.path().join("launch");
-        let home = tmp.path().join("home");
+        let launch = tmp.path().join_local("launch");
+        let home = tmp.path().join_local("home");
         std::fs::create_dir(&launch).unwrap();
         std::fs::create_dir(&home).unwrap();
-        std::fs::write(launch.join("record.json"), b"{}").unwrap();
-        std::fs::write(home.join("record.json"), b"{}").unwrap();
+        std::fs::write(launch.join_local("record.json"), b"{}").unwrap();
+        std::fs::write(home.join_local("record.json"), b"{}").unwrap();
         let _launch = LaunchAt::new(&launch, &home);
         let out = absolute_file_arg_no_follow("record.json").expect("ok");
-        assert_eq!(Path::new(&out), launch.join("record.json"));
+        assert_eq!(Path::new(&out), launch.join_local("record.json"));
         let out = absolute_file_arg_no_follow("~/record.json").expect("ok");
-        assert_eq!(Path::new(&out), home.join("record.json"));
+        assert_eq!(Path::new(&out), home.join_local("record.json"));
     }
 
     /// 마지막 이름이 링크여도 따라가지 않고 링크 경로를 그대로 보낸다(레코드 reader가 링크를 거절한다).
@@ -232,12 +233,15 @@ mod tests {
     #[test]
     fn a_record_link_is_sent_without_following_it() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        std::fs::write(tmp.path().join("real.json"), b"{}").unwrap();
-        std::os::unix::fs::symlink(tmp.path().join("real.json"), tmp.path().join("link.json"))
-            .unwrap();
+        std::fs::write(tmp.path().join_local("real.json"), b"{}").unwrap();
+        std::os::unix::fs::symlink(
+            tmp.path().join_local("real.json"),
+            tmp.path().join_local("link.json"),
+        )
+        .unwrap();
         let _launch = LaunchAt::new(tmp.path(), tmp.path());
         let out = absolute_file_arg_no_follow("link.json").expect("ok");
-        assert_eq!(Path::new(&out), tmp.path().join("link.json"));
+        assert_eq!(Path::new(&out), tmp.path().join_local("link.json"));
     }
 
     /// Given 이름이 UTF-8이 아닌 실행 폴더와 그 안의 레코드, When 상대 이름을 주면, Then 글자를 바꾼 경로를
@@ -248,20 +252,22 @@ mod tests {
     fn a_record_under_a_folder_that_is_not_utf8_is_refused() {
         use std::os::unix::ffi::OsStrExt;
         let tmp = tempfile::tempdir().expect("tempdir");
-        let launch = tmp.path().join(std::ffi::OsStr::from_bytes(b"launch-\xff"));
+        let launch = tmp
+            .path()
+            .join_local(std::ffi::OsStr::from_bytes(b"launch-\xff"));
         if std::fs::create_dir(&launch).is_err() {
             return;
         }
-        std::fs::write(launch.join("record.json"), b"{}").unwrap();
+        std::fs::write(launch.join_local("record.json"), b"{}").unwrap();
         let _launch = LaunchAt::new(&launch, tmp.path());
-        assert!(launch.join("record.json").symlink_metadata().is_ok());
+        assert!(launch.join_local("record.json").symlink_metadata().is_ok());
         assert!(absolute_file_arg_no_follow("record.json").is_err());
     }
 
     #[test]
     fn relative_path_resolves_against_process_cwd() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let sub = tmp.path().join("sub");
+        let sub = tmp.path().join_local("sub");
         std::fs::create_dir(&sub).unwrap();
         let _cwd = CwdGuard::enter(tmp.path());
         let out = normalize_cwd_arg("sub").expect("ok");
@@ -278,7 +284,7 @@ mod tests {
     #[test]
     fn file_path_errors() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let file = tmp.path().join("a.txt");
+        let file = tmp.path().join_local("a.txt");
         std::fs::write(&file, "x").unwrap();
         let err = normalize_cwd_arg(file.to_str().unwrap());
         assert!(err.is_err(), "file path should be rejected");
@@ -292,7 +298,7 @@ mod tests {
     #[test]
     fn file_arg_absolute_existing_file_is_returned_canonicalized() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let file = tmp.path().join("profile.json");
+        let file = tmp.path().join_local("profile.json");
         std::fs::write(&file, "{}").unwrap();
         let out = normalize_file_arg(file.to_str().unwrap()).expect("ok");
         assert!(Path::new(&out).is_absolute());
@@ -302,7 +308,7 @@ mod tests {
     #[test]
     fn file_arg_relative_path_resolves_against_process_cwd() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let file = tmp.path().join("profile.json");
+        let file = tmp.path().join_local("profile.json");
         std::fs::write(&file, "{}").unwrap();
         let _cwd = CwdGuard::enter(tmp.path());
         let out = normalize_file_arg("profile.json").expect("ok");
@@ -342,8 +348,12 @@ mod tests {
     #[test]
     fn url_or_file_arg_resolves_a_relative_file_against_process_cwd() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir(tmp.path().join("dist")).unwrap();
-        std::fs::write(tmp.path().join("dist").join("index.html"), "<p>").unwrap();
+        std::fs::create_dir(tmp.path().join_local("dist")).unwrap();
+        std::fs::write(
+            tmp.path().join_local("dist").join_local("index.html"),
+            "<p>",
+        )
+        .unwrap();
         let _cwd = CwdGuard::enter(tmp.path());
         let out = normalize_url_or_file_arg("./dist/index.html").expect("ok");
         assert!(Path::new(&out).is_absolute(), "got {out}");

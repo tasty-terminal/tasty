@@ -122,6 +122,7 @@ impl ExplorerView {
         self.reveal_select = false;
         self.reveal_in = None;
         self.addr_probe = None;
+        self.probe_navigation = None;
         self.cancel_addr_edit();
         self.focus_address = false;
         self.marquee = Default::default();

@@ -35,6 +35,8 @@ pub(crate) struct EngineRead<'a> {
     #[cfg(feature = "gui")]
     explorer_writable: &'a HashSet<u32>,
     #[cfg(feature = "gui")]
+    remote_favorites: &'a HashMap<u32, Vec<crate::core::explorer_favorites::ExplorerFavorite>>,
+    #[cfg(feature = "gui")]
     explorer_hosts: &'a HashMap<u32, crate::remote::state::ExplorerRemoteHost>,
     #[cfg(feature = "gui")]
     mirror_workspace_ids: &'a HashMap<u32, u32>,
@@ -118,6 +120,8 @@ impl<'a> EngineRef<'a> {
             explorer_writable: &self.remote.client.explorer_writable,
             #[cfg(feature = "gui")]
             explorer_hosts: &self.remote.client.explorer_hosts,
+            #[cfg(feature = "gui")]
+            remote_favorites: &self.remote.client.remote_favorites,
             #[cfg(feature = "gui")]
             mirror_workspace_ids: &self.remote.client.mirror_workspace_ids,
             #[cfg(feature = "gui")]
@@ -265,6 +269,51 @@ impl EngineRead<'_> {
         self.mirror_capture_pastes.get(&workspace)
     }
 
+    /// 원격 창의 연결 정보가 아직 없더라도 로컬 문법으로 돌아가지 않는다.
+    pub(crate) fn picker_syntax(
+        &self,
+        mirror: Option<u32>,
+    ) -> Option<tasty_remote::remote_path_syntax::RemoteSyntax> {
+        mirror.map(|ws| {
+            self.explorer_hosts.get(&ws).map_or(
+                tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
+                |host| host.syntax,
+            )
+        })
+    }
+
+    pub(crate) fn favorites_for(
+        &self,
+        mirror: Option<u32>,
+    ) -> &[crate::core::explorer_favorites::ExplorerFavorite] {
+        match mirror {
+            None => self.explorer_favorites,
+            Some(ws) => self.remote_favorites.get(&ws).map_or(&[], Vec::as_slice),
+        }
+    }
+
+    pub(crate) fn explorer_syntax(
+        &self,
+        surface: u32,
+        path: &std::path::Path,
+    ) -> Option<tasty_utils::host_path::PathSyntax> {
+        let ws = self.mirror_workspace_of(surface)?;
+        let syntax = self.explorer_hosts.get(&ws).map_or(
+            tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
+            |host| host.syntax,
+        );
+        Some(syntax.for_path(&path.to_string_lossy()))
+    }
+
+    pub(crate) fn favorite_host(
+        &self,
+        ws: u32,
+    ) -> Option<&crate::remote::state::ExplorerRemoteHost> {
+        self.explorer_hosts
+            .get(&ws)
+            .filter(|host| host.favorites_allowed)
+    }
+
     /// 이 explorer 칸의 파일을 바꿀 수 없는가. 원격 칸인데 그 연결의 서버가 원격 쓰기를 알리지 않았거나
     /// 연결이 끊긴 때다. 로컬 칸은 false 다.
     pub(crate) fn blocks_explorer_write(&self, surface_id: u32) -> bool {
@@ -396,7 +445,9 @@ impl<'a> EngineRead<'a> {
             .and_then(crate::core::state::SurfaceCwd::into_local)
     }
     pub(crate) fn is_surface_busy(&self, id: u32) -> bool {
-        self.live.busy_surfaces.contains(&id) || self.mirror_busy.contains(&id)
+        self.live.busy_surfaces.contains(&id)
+            || self.live.busy_reports.contains(id)
+            || self.mirror_busy.contains(&id)
     }
     pub(crate) fn busy_count(&self, ids: &[u32]) -> usize {
         ids.iter().filter(|id| self.is_surface_busy(**id)).count()

@@ -19,6 +19,7 @@
 //! 실행 결과(실제로 Hidden 항목을 거부하는지)는 보장하지 않으며 그 동작은 Windows에서
 //! 함수를 실행해 확인한다.
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 const SCRIPT: &str = "scripts/build-windows.ps1";
 const NO_FUNCTION: &str = "Get-NoticeSetFiles 함수를 찾지 못했다";
 const NO_FORCE: &str = "LICENSES 를 읽는 Get-ChildItem 에 -Force 가 없다";
@@ -263,7 +264,7 @@ fn violations(src: &str) -> Vec<&'static str> {
 #[test]
 fn get_notice_set_files_keeps_the_shell_rule() {
     let root = tasty_doc_guards::repo_root();
-    let src = std::fs::read_to_string(root.join(SCRIPT))
+    let src = std::fs::read_to_string(root.join_local(SCRIPT))
         .unwrap_or_else(|e| panic!("{SCRIPT} 을 읽지 못했다: {e}"));
     let v = violations(&src);
     assert!(

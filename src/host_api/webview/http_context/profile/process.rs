@@ -9,6 +9,7 @@ use std::{
     os::unix::{ffi::OsStringExt, fs::MetadataExt},
     path::{Path, PathBuf},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -184,14 +185,14 @@ impl Walk<'_> {
             Err(e) => self.note(e),
         }
         maps(
-            &process.join("maps"),
+            &process.join_local("maps"),
             self.root,
             self.objects,
             &mut self.budget,
         )
     }
     fn tasks(&mut self, process: &Path) -> io::Result<bool> {
-        for task in std::fs::read_dir(process.join("task"))? {
+        for task in std::fs::read_dir(process.join_local("task"))? {
             spend(&mut self.budget)?;
             match task.and_then(|task| self.task(&task.path())) {
                 Ok(true) => return Ok(true),
@@ -204,13 +205,13 @@ impl Walk<'_> {
     }
     fn task(&mut self, task: &Path) -> io::Result<bool> {
         for name in ["cwd", "root", "exe"] {
-            match reference(&task.join(name), self.root, self.objects) {
+            match reference(&task.join_local(name), self.root, self.objects) {
                 Ok(true) => return Ok(true),
                 Ok(false) => {}
                 Err(e) => self.note(e),
             }
         }
-        for entry in std::fs::read_dir(task.join("fd"))? {
+        for entry in std::fs::read_dir(task.join_local("fd"))? {
             spend(&mut self.budget)?;
             match entry.and_then(|entry| reference(&entry.path(), self.root, self.objects)) {
                 Ok(true) => return Ok(true),

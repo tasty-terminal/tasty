@@ -429,7 +429,7 @@ pub(super) fn announce_shortcut_change(
     prev: Option<&crate::settings::KeybindingSettings>,
     mapping_changed: bool,
     next: &crate::settings::KeybindingSettings,
-) {
+) -> bool {
     let changed = prev
         .map(|prev| {
             crate::adapters::ipc::handler::keybinding::changed_actions(prev, next, mapping_changed)
@@ -442,6 +442,7 @@ pub(super) fn announce_shortcut_change(
             tasty_plugin_protocol::EventScope::System,
         );
     }
+    !changed.is_empty()
 }
 
 /// 시험이 설정 변경을 실행 설정에 적용하기 직전의 상태를 보려고 거는 관측점. 두 빌드의 적용 경로가 모두

@@ -325,6 +325,20 @@ field_short_name = "简称"
 field_detector = "检测器"
 field_detector_select = "选择检测器…"
 field_priority = "优先级"
+field_placement = "打开位置"
+placement_default = "默认（新标签页）"
+placement_tab = "新标签页"
+placement_workspace = "新工作区"
+placement_surface_up = "向上拆分 Surface"
+placement_surface_down = "向下拆分 Surface"
+placement_surface_left = "向左拆分 Surface"
+placement_surface_right = "向右拆分 Surface"
+placement_pane_up = "向上拆分窗格"
+placement_pane_down = "向下拆分窗格"
+placement_pane_left = "向左拆分窗格"
+placement_pane_right = "向右拆分窗格"
+placement_changed = "保存时更改位置"
+placement_remote = "远程文件将在当前远程工作区的新标签页中打开。"
 field_action_kind = "操作"
 field_surface_kind = "Surface 种类"
 field_param_key = "参数键"
@@ -413,6 +427,8 @@ props_time_format_seconds = "精确到秒"
 props_time_format_seconds_offset = "精确到秒并显示 UTC 偏移量"
 language_label = "语言："
 language_restart_notice = "语言更改将在重启后生效。"
+screenshot_history_label = "截图历史记录保留数量："
+screenshot_history_desc = "设置历史记录中保留的已粘贴截图数量，范围为 0 到 100。历史记录仅保存在内存中，退出 Tasty 时消失。条目从历史记录中删除或因超出保留上限被移出时，删除对应截图的图像文件。将历史记录条目移回队列时，保留图像文件。设为 0 可关闭历史记录。"
 webhook_allow_external_label = "接受其他计算机的 Webhook 调用："
 webhook_allow_external_notice = "启用后，Webhook 监听器会监听所有网络接口，任何能访问其端口的人都能调用已注册的 Webhook。关闭后，仅此计算机上的程序可以调用。下次启动时生效。"
 language_missing_suffix = "（未找到）"
@@ -691,6 +707,9 @@ explorer_extend_page_down_label = "向下扩展选择一页："
 explorer_open_label = "打开："
 explorer_clear_selection_label = "清除选择："
 explorer_extend_desc = "仅在文件浏览器获得焦点时生效。选中从最初选中的项到新的当前项之间的所有项。"
+screenshot_queue_start_label = "开始连续截图："
+screenshot_queue_paste_one_label = "粘贴队列中的下一张截图："
+screenshot_queue_paste_all_label = "粘贴队列中的所有截图："
 screenshot_to_clipboard_label = "截图到剪贴板："
 find_label = "查找："
 close_pane_label = "关闭窗格："
@@ -1509,6 +1528,8 @@ no_image = "未加载图像"
 
 [toast]
 workspace_cut = "右键点击要替换的工作区，选择“将工作区移至此处”。"
+surface_turn_off_failed = "Surface 关闭失败，仍在运行。错误：{}"
+surface_turn_on_failed = "Surface 开启失败，仍处于关闭状态。错误：{}"
 font_rejected = "无法加载字体：{}。已改用其他字体。"
 action_failed = "无法完成请求的操作。"
 layout_failed = "无法应用布局更改。"
@@ -1542,6 +1563,13 @@ ctrl_c_ignored_after_paste = "已阻止粘贴后立即输入的 Ctrl+C"
 # 권한이 없는 경우에만 표시한다. 사용자가 캡처를 취소하면 토스트를 띄우지 않는다.
 screen_recording_permission_required = "需要屏幕录制权限。请在系统设置 > 隐私与安全性 > 屏幕与系统音频录制中启用 Tasty。"
 # 스크린샷 단축키 결과. 요청한 윈도우에만 표시한다. {} 에는 경로나 영어 오류 사유가 들어간다.
+screenshot_queue_added = "截图已加入队列，现有 {} 张。"
+screenshot_queue_empty = "截图队列为空。"
+screenshot_queue_busy = "正在粘贴队列中的截图。"
+screenshot_queue_unsupported = "此远程终端无法确认截图粘贴，已跳过本次粘贴。截图仍在队列中。"
+screenshot_queue_stopped_unknown = "遇到上次粘贴未确认的截图，已停止粘贴。仅当终端中没有该截图时，请使用“粘贴队列中的下一张截图”。"
+screenshot_queue_start_failed = "无法开始连续截图：{}"
+screenshot_queue_paste_failed = "无法粘贴截图（该截图及其后的截图仍在队列中）：{}"
 screenshot_copied = "截图图像和路径已复制到剪贴板。"
 screenshot_path_only = "截图路径已复制到剪贴板。无法复制图像：{}"
 screenshot_copy_failed = "截图已保存，但无法复制到剪贴板：{}"
@@ -2098,6 +2126,7 @@ workspace_closed_on_server = "已关闭远程 Tasty 上的工作区。"
 # 연결이 없거나 재연결 중이라 닫기를 보내지 않았다. 서버는 바뀌지 않았다.
 workspace_close_reconnecting = "远程连接不可用，未关闭服务器上的工作区。"
 # 원격 Tasty가 워크스페이스 닫기를 지원하지 않는 옛 버전이다. 아무것도 보내지 않았다.
+split_before_unsupported = "请更新远程 Tasty 以向左或向上拆分。"
 workspace_close_unsupported = "远程 Tasty 不支持关闭工作区。请更新远程 Tasty，或使用“断开工作区连接”。"
 # 같은 워크스페이스의 닫기가 서버 응답을 기다리는 중이다.
 workspace_close_pending = "已在等待服务器关闭此工作区。"
@@ -3787,6 +3816,15 @@ long = """
 
 [cli.help._root.surface.foreground-process.arg.surface]
 help = "Surface ID（必填）"
+
+[cli.help._root.surface.set-busy]
+about = "报告界面的工作状态"
+
+[cli.help._root.surface.set-busy.arg.surface]
+help = "界面 ID"
+
+[cli.help._root.surface.set-busy.arg.busy]
+help = "工作中为 true，完成后为 false"
 
 [cli.help._root.surface.locate]
 about = "输出 Surface 所属的窗格，以及它是否仍在树中"
@@ -8159,7 +8197,7 @@ caption = "标记在统计时段内多次执行相同调用（方法和参数相
 
 [settings.anomaly.call_burst]
 title = "调用激增"
-caption = "标记在统计时段内执行大量调用的智能体，不限调用种类。"
+caption = "汇总同一智能体在所有 Surface 上对同一方法的调用。调用次数持续达到或超过阈值时仅提醒一次。"
 
 [settings.anomaly.rss_surge_samples]
 label = "连续增长采样数："
@@ -8491,3 +8529,62 @@ done = "已安装。请在设置中选择该项目。"
 overwrite = "覆盖现有文件"
 script_failed = "已保存脚本文件，但无法确认是否注册成功。"
 bound = "覆盖脚本前，请先移除该脚本的自动触发条件。"
+
+[screenshot_queue]
+capture_title = "连续截图"
+capture_hint = "在弹窗外拖动以选择截图区域。"
+capture_empty = "队列中暂无截图。"
+queue_count = "队列中：{} 张"
+end_capture = "结束连续截图"
+delete = "删除"
+in_flight = "正在粘贴此截图。粘贴结束后才能删除或移动。"
+result_unknown = "远程终端确认粘贴前，连接已断开。此截图仍在队列中，可能已粘贴到终端。“粘贴队列中的所有截图”会在此处停止。要再次粘贴此截图，请使用“粘贴队列中的下一张截图”。"
+viewer_title_queue = "队列：{} / {}"
+viewer_title_history = "历史记录：{} / {}"
+menu_item = "截图队列…"
+title = "截图队列"
+queue_heading = "队列"
+history_heading = "历史记录"
+queue_empty = "截图会按粘贴顺序显示在此处。"
+history_empty = "已粘贴的截图会显示在此处。"
+history_off = "截图历史记录已关闭。截图粘贴后立即删除。在设置 > 常规中将保留数量设为大于 0 的值即可启用。"
+
+[surface_state]
+minimized_title = "本地渲染暂停"
+minimized_body = "Surface 继续运行，远程连接保持畅通。"
+show_screen = "以只读方式显示"
+stop_remote_display = "停止远程显示"
+minimize_display = "暂停本地渲染"
+disconnected_title = "连接中断"
+disconnected_body = "另一台电脑上的 Surface 仍在运行。"
+off_title = "已关闭"
+off_body = "开启后将使用已保存的信息启动 Surface。"
+turn_on = "开启"
+turn_off = "关闭"
+turning_on = "正在开启…"
+turning_off = "正在关闭…"
+create_failed_title = "Surface 初始化失败"
+
+[cli.help._root.terminal.spawn-targets]
+about = "查看、限制或清除新建子终端的工作区 ID"
+
+[cli.help._root.terminal.spawn-targets.arg.surface]
+help = "父 Surface ID"
+
+[cli.help._root.terminal.spawn-targets.arg.workspaces]
+help = "允许的工作区 ID，用逗号分隔"
+
+[cli.help._root.terminal.spawn-targets.arg.clear]
+help = "移除限制"
+
+[gallery_plugin_setup]
+title = "设置 Codex 集成"
+description = "为选定配置安装钩子。请在 Codex 的 /hooks 中检查并批准。"
+file = "Codex 配置文件"
+shell = "覆盖 codex 命令"
+help = "自动恢复在 Tasty 终端直接运行的 codex 会话需要此选项。关闭会移除所有配置的包装函数。Tasty 启动的会话仍使用助手。"
+apply = "应用"
+written = "钩子已保存。请检查 /hooks。改动在新 shell 中生效，已有函数和别名优先。会话恢复尚未验证。"
+partial = "钩子已保存，但 shell 更改失败。{}"
+close = "关闭"
+home_absolute = "Codex 主目录必须为绝对目录路径"

@@ -7,6 +7,7 @@
 pub mod apply_preset;
 pub mod approval;
 pub mod bar_reopen;
+pub mod capture_queue;
 pub mod capture_region;
 pub mod category_dialogs;
 pub mod clipboard_viewer;

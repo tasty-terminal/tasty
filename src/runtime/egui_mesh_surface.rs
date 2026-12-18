@@ -81,6 +81,7 @@ impl Surface for EguiMeshSurface {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn surface_basics() {
@@ -90,7 +91,7 @@ mod tests {
             "markdown",
             "com.tasty.markdown".into(),
             "Readme".into(),
-            Some(docs.join("readme.md").to_string_lossy().into_owned()),
+            Some(docs.join_local("readme.md").to_string_lossy().into_owned()),
         );
         assert_eq!(s.kind(), "markdown");
         assert_eq!(s.type_name(), "EguiMesh");

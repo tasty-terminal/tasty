@@ -6,6 +6,7 @@
 //! Cargo의 표 형식 레벨처럼 파서가 모르는 값은 건너뛰지 않고 실패시킨다.
 
 use std::collections::BTreeMap;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const DOC: &str = "docs/dev-guide/clippy-policy.md";
 const MANIFEST: &str = "Cargo.toml";
@@ -26,7 +27,7 @@ const MIN_LINTS: usize = 8;
 type Levels = BTreeMap<(String, String), String>;
 
 fn read(rel: &str) -> String {
-    let path = tasty_doc_guards::repo_root().join(rel);
+    let path = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("읽을 수 없다: {} — {e}", path.display()))
 }

@@ -336,7 +336,7 @@ const LEGACY_MAX_PATH: usize = 248;
 /// absolute and verbatim; the direct call has to do the same, or a key directory deeper than
 /// MAX_PATH would fail only here.
 fn wide_path(path: &Path) -> io::Result<Vec<u16>> {
-    let absolute = std::path::absolute(path)?;
+    let absolute = crate::path_resolve::absolute_native(path)?;
     let wide: Vec<u16> = absolute.as_os_str().encode_wide().collect();
     if wide.contains(&0) {
         return Err(io::Error::new(
@@ -454,6 +454,7 @@ pub fn can_create_children(path: &Path) -> io::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
 
     /// Given a file created with the folder's inherited permissions, When its security is
     /// checked, Then it is not private (its DACL is not protected). A directory opens without
@@ -461,7 +462,7 @@ mod tests {
     #[test]
     fn an_inherited_dacl_is_not_private() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("plain");
+        let path = dir.path().join_local("plain");
         std::fs::write(&path, b"x").unwrap();
         let file = open_without_following(&path).unwrap();
         let meta = file.metadata().unwrap();

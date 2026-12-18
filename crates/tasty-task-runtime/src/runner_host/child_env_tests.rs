@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::json;
 use tasty_agent::TaskState;
@@ -29,7 +30,7 @@ fn run_task_env_helper() {
     let Some(dir) = std::env::var_os(DIR_ENV) else {
         return;
     };
-    let out = Path::new(&dir).join("env.txt");
+    let out = Path::new(&dir).join_local("env.txt");
     // 번들 Claude·Codex 플러그인이 설치·활성인 상태처럼 선언을 공용 표에 올린다.
     tasty_test_support::strip_env_keys::install_bundled_plugin_rules();
     let (_td, ctx) = fresh_ctx();
@@ -95,7 +96,7 @@ fn a_run_task_does_not_inherit_the_outer_session_identities() {
         .status()
         .expect("helper");
     assert!(status.success(), "helper failed: {status:?}");
-    let env = std::fs::read_to_string(td.path().join("env.txt")).expect("env dump");
+    let env = std::fs::read_to_string(td.path().join_local("env.txt")).expect("env dump");
     let names: Vec<&str> = env
         .lines()
         .filter_map(|l| l.split_once('=').map(|(k, _)| k))

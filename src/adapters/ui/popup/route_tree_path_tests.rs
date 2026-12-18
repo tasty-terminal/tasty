@@ -233,6 +233,7 @@ fn draft_command_targets_keep_their_recorded_coordinates() {
             inherit_cwd: None,
         },
         |anchor| StructuralOp::SplitSurface {
+            placement: Default::default(),
             surface_id: anchor,
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".into(),
@@ -240,6 +241,7 @@ fn draft_command_targets_keep_their_recorded_coordinates() {
             inherit_cwd: None,
         },
         |anchor| StructuralOp::SplitPane {
+            placement: Default::default(),
             anchor_surface_id: anchor,
             direction: SplitAxis::Horizontal,
             surface_kind: "terminal".into(),

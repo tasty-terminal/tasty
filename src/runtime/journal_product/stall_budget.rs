@@ -101,7 +101,7 @@ impl StallBudget {
             );
         }
         let napped = Instant::now();
-        std::thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
         if !self.worker.is_working() && !self.helpers.iter().any(ThreadProbe::is_working) {
             self.idle += napped.elapsed();
         }

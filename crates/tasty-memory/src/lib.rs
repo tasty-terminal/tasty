@@ -33,6 +33,8 @@ pub mod plan;
 pub mod testing;
 pub mod writer;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 pub use batch::{BatchFailure, BatchMode, BatchResult, WriteOp, WriteOutput, with_unit};
 pub use failure::StorageFailure;
 pub use fallback::InitFallback;
@@ -41,7 +43,6 @@ pub use port::{MemoryStorage, STORE_LOCK_POISONED, STORE_LOCK_WHAT};
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -1006,7 +1007,7 @@ fn classify_sql(err: rusqlite::Error, path: &Path) -> MemoryInitError {
 
 /// `memory.db` 기본 경로 (`tasty_home()/memory.db`). 홈 디렉터리 미확인 시 `None`.
 pub fn default_db_path() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|d| d.join("memory.db"))
+    tasty_utils::path::tasty_home().map(|d| d.join_local("memory.db"))
 }
 
 /// 앱 시작 시 1회. Settings.memory 에서 도출한 [`MemoryConfig`] 로 연다.
@@ -1021,9 +1022,8 @@ pub fn init_with_config(
 }
 
 pub(crate) fn unix_ms_now() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0)
 }
 

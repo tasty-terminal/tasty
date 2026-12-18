@@ -80,7 +80,7 @@ pub fn terminate_process_group(
             signal_group(group, libc::SIGTERM);
             let deadline = std::time::Instant::now() + grace;
             while std::time::Instant::now() < deadline && !exited_unreaped(child)? {
-                std::thread::sleep(std::time::Duration::from_millis(20));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(20));
             }
         }
         signal_group(group, libc::SIGKILL);
@@ -514,6 +514,8 @@ mod imp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn job_object_new_succeeds() {
@@ -551,7 +553,7 @@ mod tests {
     #[test]
     fn a_group_leader_exits_on_sigterm_within_the_grace() {
         let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("cleaned");
+        let marker = dir.path().join_local("cleaned");
         let mut child = spawn_group_leader(&format!(
             "trap 'echo done > \"{}\"; exit 0' TERM; echo ready; while :; do sleep 0.05; done",
             marker.display()
@@ -568,8 +570,8 @@ mod tests {
     #[test]
     fn a_slow_grandchild_does_not_outlive_its_group() {
         let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("inner.pid");
-        let inner_script = dir.path().join("inner.sh");
+        let pid_file = dir.path().join_local("inner.pid");
+        let inner_script = dir.path().join_local("inner.sh");
         // 손자는 신호 처리를 바꾼 뒤에 PID를 쓴다. 리더는 그 파일을 본 뒤 준비됐다고 알린다.
         std::fs::write(
             &inner_script,
@@ -592,7 +594,7 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while proc_dir.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(20));
         }
         assert!(!proc_dir.exists(), "그룹의 손자 {} 가 남았다", inner.trim());
         // 이미 끝난 자식은 회수 결과만 돌려준다.
@@ -632,7 +634,7 @@ mod tests {
     fn an_exited_leaders_group_is_signalled_before_the_leader_is_reaped() {
         use std::os::unix::process::CommandExt;
         let dir = tempfile::tempdir().unwrap();
-        let pid_file = dir.path().join("inner.pid");
+        let pid_file = dir.path().join_local("inner.pid");
         let mut child = std::process::Command::new("sh")
             .args(["-c", "sleep 20 & echo $! > \"$1\"", "leader"])
             .arg(&pid_file)
@@ -646,7 +648,7 @@ mod tests {
                 assert!(exited_unreaped(&child).unwrap(), "리더가 끝나지 않았다");
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(10));
         }
         let leader = std::path::PathBuf::from(format!("/proc/{}", child.id()));
         assert!(leader.exists(), "확인만으로 리더를 회수하면 안 된다");
@@ -658,7 +660,7 @@ mod tests {
         assert!(status.success(), "{status:?}");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         while proc_dir.exists() && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(20));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(20));
         }
         assert!(
             !proc_dir.exists(),

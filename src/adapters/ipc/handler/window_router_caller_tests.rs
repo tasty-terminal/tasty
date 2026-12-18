@@ -20,6 +20,7 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::match_arms::{Source, matching_close};
 
@@ -41,7 +42,8 @@ const WINDOW_ROUTER_CALLERS: &[(&str, WindowCallers, &str)] = &[(
 
 /// 모든 정의에서 명시된 메서드를 읽는다. match 밖의 추가 라우팅은 허용하지 않는다.
 fn window_router_arms() -> BTreeSet<String> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/adapters/ipc/handler.rs");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src/adapters/ipc/handler.rs");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 을 읽지 못했다: {e}", path.display()));
     let src = Source::new(&text);

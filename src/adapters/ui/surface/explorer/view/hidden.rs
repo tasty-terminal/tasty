@@ -139,6 +139,7 @@ impl ExplorerView {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use tasty_model::{SortColumn, SortDir};
 
@@ -146,7 +147,7 @@ mod tests {
 
     fn entry(name: &str) -> DirEntryInfo {
         DirEntryInfo {
-            path: PathBuf::from("/w").join(name),
+            path: PathBuf::from("/w").join_local(name),
             name: name.to_string(),
             is_dir: false,
             size: 0,

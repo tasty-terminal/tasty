@@ -1,6 +1,7 @@
 //! 입력을 실행 인자로 넘기는 자리(`input_mapping`) — 생성 시 검사와 실행 직전 해석.
 
 use std::collections::BTreeMap;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -305,7 +306,7 @@ pub(super) fn check_readable_file(path: &str, cwd: Option<&std::path::Path>) -> 
     let full = if p.is_absolute() {
         p.to_path_buf()
     } else if let Some(cwd) = cwd {
-        cwd.join(p)
+        cwd.join_local(p)
     } else {
         return Err("is a relative path but the run has no cwd".into());
     };

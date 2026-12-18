@@ -7,6 +7,7 @@
 //! 감춘 공유는 추적하지 않는다. 본체의 `AppServices::with_memory`는 cfg(test)라 컴파일 조건이 막고,
 //! task runtime의 같은 이름 함수는 writer 요청이라 이름으로 찾지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::PathBuf;
 
 use crate::cfg_predicate::cfg_gated_lines;
@@ -174,7 +175,7 @@ fn the_scan_skips_test_items_but_sees_shipping_lines() {
 
 #[test]
 fn extracted_headless_handoff_does_not_hide_runtime_sharing() {
-    let raw = std::fs::read_to_string(super::repo_root().join(HEADLESS_HANDOVER))
+    let raw = std::fs::read_to_string(super::repo_root().join_local(HEADLESS_HANDOVER))
         .expect("headless memory handoff source");
     let raw = raw.as_str();
     let baseline = hits_in_file(HEADLESS_HANDOVER, raw);

@@ -83,6 +83,7 @@ mod tests {
     use super::super::helpers::parse_detector_section;
     use super::*;
     use crate::types::DetectorId;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     const HOST: &str = r#"
 [[detector]]
@@ -123,7 +124,7 @@ values = ["aa"]
         let reg = FileFormatRegistry::new();
         reg.install_host_defaults(HOST);
         let dir = tempfile::tempdir().expect("tempdir");
-        let user = dir.path().join("file-handlers.toml");
+        let user = dir.path().join_local("file-handlers.toml");
         std::fs::write(&user, USER).expect("user config");
         reg.install_user_config(&user);
         let decls = parse_detector_section(PLUGIN).expect("plugin decls");

@@ -317,7 +317,7 @@ fn a_released_engine_waits_for_the_child_that_was_still_starting() {
 /// returned guard keeps the file alive.
 fn unexecutable_shell(session: &mut EngineSession) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("temp dir");
-    let shell = dir.path().join("bash");
+    let shell = dir.path().join_local("bash");
     std::fs::write(&shell, "").expect("non-executable shell file");
     session.runtime.settings.general.shell = shell.to_string_lossy().into_owned();
     dir

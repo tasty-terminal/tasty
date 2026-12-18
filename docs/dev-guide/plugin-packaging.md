@@ -116,7 +116,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 | 축 | 잠금 파일 | 현재 tasty |
 |---|---|---|
-| (a) | `host_api_version` | `crates/tasty-plugin-manifest/src/types.rs` `HOST_API_VERSION` |
+| (a) | `host_api_version` (동일 메이저, 호스트 마이너가 잠금의 마이너 이상) | `crates/tasty-plugin-manifest/src/types.rs` `HOST_API_VERSION` |
 | (b) | `protocol_version` | `crates/tasty-plugin-protocol/Cargo.toml` version |
 | (c) | `manifest_version` | `types.rs` `MANIFEST_VERSION` |
 | (d) | `epaint_version` | `Cargo.lock`의 epaint |
@@ -303,7 +303,7 @@ plugin 시스템의 작성 형식·배포·신뢰·호환성·hot reload 정책�
 | 작성 형식 | 별도 OS 프로세스. Rust SDK 제공. WASM 실험은 보류 | 다른 언어·강제 격리가 필요한 실제 소비자 |
 | 배포 | 로컬 경로 설치와 앱 동봉 번들. 공개 마켓플레이스 미지원 | 외부 플러그인의 배포·독립 업데이트 요구 |
 | 신뢰 | 배포 파일 해시 대조, 미인증 설치 경고, OS 승인과 실행 전 대조. 실행 뒤에는 별도 샌드박스 없음 | OS 접근까지 제한해야 하는 요구 |
-| 호환 | HOST_API_VERSION 메이저 일치. 추가 필드는 optional+default. 매니페스트의 선택 키 `min_tasty_version`으로 받아들일 가장 낮은 Tasty 버전을 적는다. 이 판정은 서명·선언 검사보다 먼저 하고, debug 빌드는 경고만 한다([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전)) | 기존 필드의 의미나 필수 조건 변경 |
+| 호환 | HOST_API_VERSION 메이저 일치 및 호스트 마이너가 요구 버전 이상. 추가 필드는 optional+default. 매니페스트의 선택 키 `min_tasty_version`으로 받아들일 가장 낮은 Tasty 버전을 적는다. 이 판정은 서명·선언 검사보다 먼저 하고, debug 빌드는 경고만 한다([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전)) | 기존 필드의 의미나 필수 조건 변경 |
 | 재적재 | disable→enable 또는 아래 개발용 자동 reload | 상태를 잃지 않는 교체가 실제로 필요할 때 |
 
 플러그인의 직접 파일·네트워크 접근은 제한하지 않는다.
@@ -313,7 +313,7 @@ Lua는 호스트에 등록한 사용자 스크립트 실행 기능이며 플러�
 
 ### 프로토콜 호환성
 
-현재 handshake는 HOST_API_VERSION의 메이저 일치를 검사한다. optional+default 필드 추가는 기존 reader와 양립하고, required 필드·타입·의미·enum 변경은 기존 소비자를 깨뜨릴 수 있다. 이 영향은 검토하되 패키지 버전·유예 여부를 자동으로 강제하지 않는다. [호환성 원칙](../principles/platform-and-compatibility.md)에 따라 개발자가 결정한다. 프로토콜의 현재 형식은 crates/tasty-plugin-protocol, 변경 안내는 그 CHANGELOG에 있다.
+매니페스트 로드 시 같은 메이저에서 요구 마이너가 호스트 이하인지 검사한다. optional+default 필드 추가는 기존 reader와 양립하고, required 필드·타입·의미·enum 변경은 기존 소비자를 깨뜨릴 수 있다. 이 영향은 검토하되 패키지 버전·유예 여부를 자동으로 강제하지 않는다. [호환성 원칙](../principles/platform-and-compatibility.md)에 따라 개발자가 결정한다. 프로토콜의 현재 형식은 crates/tasty-plugin-protocol, 변경 안내는 그 CHANGELOG에 있다.
 
 ### 번들 plugin 업데이트
 

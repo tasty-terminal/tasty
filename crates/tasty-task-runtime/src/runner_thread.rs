@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use tasty_agent::runner::{
     DispatchHandle, RunnerLoop, completion_retryable, shrink_too_large_completion,
@@ -469,7 +469,7 @@ impl Drop for RunnerRegistry {
         let deadline = std::time::Instant::now() + SHUTDOWN_JOIN_WAIT;
         let mut remaining = waiting();
         while remaining != 0 && std::time::Instant::now() < deadline {
-            thread::sleep(std::time::Duration::from_millis(5));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(5));
             remaining = waiting();
         }
         if remaining != 0 {
@@ -508,9 +508,8 @@ pub(crate) fn count_ready_running_in(
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0)
 }
 
@@ -1180,6 +1179,7 @@ mod tests {
     use tasty_agent::task::TaskCreateOpts;
     use tasty_agent::{OnFailure, TaskCommand};
     use tasty_memory::{MemoryStore, PutOpts};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn store_list_failure_log_is_rate_limited() {
@@ -1214,7 +1214,7 @@ mod tests {
 
     fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
         let td = tempfile::tempdir().unwrap();
-        let mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+        let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
         let ctx = RunnerContext {
             scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),

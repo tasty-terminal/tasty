@@ -35,6 +35,7 @@ pub(crate) struct EngineSession {
     pub(crate) remote: crate::remote::state::RemoteState,
     pub(crate) live: crate::core::live::LiveDomainState,
     pub(crate) engine_release: Option<crate::runtime::resource_retirement::EngineRelease>,
+    pub(crate) first_plugin_surface: Option<(String, serde_json::Value)>,
     pub(crate) journal_binding: Option<crate::runtime::journal_product::EngineBinding>,
     pub(crate) pending_resource_retirements: std::collections::HashMap<
         tasty_core::OperationId,

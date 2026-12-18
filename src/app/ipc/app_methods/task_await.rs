@@ -155,7 +155,7 @@ mod tests {
             crate::ipc::handler::agent::task::await_task_blocking(&awaiter, json!(1), &params)
         });
         // 대기자가 등록된 뒤 완료되도록 기다린다. 등록 전에 완료돼도 조회가 종결 상태를 본다.
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
         core.tasks
             .task_cancel(owner.task_scope, 2, &task_id, 2)
             .expect("cancel");

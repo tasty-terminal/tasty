@@ -2,6 +2,7 @@ use super::*;
 use crate::app::{file_consumers, file_writer};
 use crate::file::{format::DetectorId, handler::HandlerId};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 fn registries() -> (FileFormatRegistry, FileHandlerRegistry) {
     let format = FileFormatRegistry::new();
@@ -45,7 +46,7 @@ fn edit(format: &FileFormatRegistry, handler: &FileHandlerRegistry, disabled: bo
 #[test]
 fn combined_registry_burst_preserves_foreign_sections_and_rejects_reload_while_pending() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rules.toml");
+    let path = dir.path().join_local("rules.toml");
     std::fs::write(&path, "[foreign]\nvalue='keep'\n").unwrap();
     let (format, handler) = registries();
     let rules = FileRules::load(&path, &format, &handler);
@@ -87,7 +88,7 @@ fn combined_registry_burst_preserves_foreign_sections_and_rejects_reload_while_p
 #[test]
 fn external_conflict_remains_dirty_then_explicit_reload_rebases_observation_and_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rules.toml");
+    let path = dir.path().join_local("rules.toml");
     let (format, handler) = registries();
     let rules = FileRules::load(&path, &format, &handler);
     let mut parts = writer();
@@ -128,7 +129,7 @@ fn external_conflict_remains_dirty_then_explicit_reload_rebases_observation_and_
 #[test]
 fn invalid_original_is_protected_and_invalid_reload_keeps_both_registries() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rules.toml");
+    let path = dir.path().join_local("rules.toml");
     let invalid = "[[handler]]\nid='host/view'\ndisabled='invalid'\n";
     std::fs::write(&path, invalid).unwrap();
     let (format, handler) = registries();
@@ -162,7 +163,7 @@ fn invalid_original_is_protected_and_invalid_reload_keeps_both_registries() {
 #[test]
 fn admission_rejection_and_old_completion_keep_latest_dirty_for_shutdown() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("rules.toml");
+    let path = dir.path().join_local("rules.toml");
     let (format, handler) = registries();
     let rules = FileRules::load(&path, &format, &handler);
     let mut parts = file_writer::start(

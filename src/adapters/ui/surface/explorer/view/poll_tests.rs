@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::local_reads::LocalReads;
 use tasty_model::{ExplorerPanel, SortColumn, SortDir};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// `done` 이 참이 될 때까지 worker 를 돌린다. 끝난 job 을 거둬 동시 실행 상한에 막히지 않게 한다.
 fn run_until(
@@ -172,7 +173,7 @@ fn a_mirror_explorer_is_not_checked() {
 #[test]
 fn an_unchanged_folder_is_not_read_again() {
     let dir = tempfile::tempdir().expect("temp dir");
-    std::fs::write(dir.path().join("a"), b"x").expect("write");
+    std::fs::write(dir.path().join_local("a"), b"x").expect("write");
     let panel = ExplorerPanel::new(1, dir.path().into());
     let mut view = ExplorerView::new();
     let mut owner = LocalReads::default();
@@ -195,19 +196,19 @@ fn an_unchanged_folder_is_not_read_again() {
 #[test]
 fn a_changed_folder_is_reread_while_the_old_list_stays() {
     let dir = tempfile::tempdir().expect("temp dir");
-    std::fs::write(dir.path().join("keep"), b"x").expect("write");
-    std::fs::write(dir.path().join("gone"), b"x").expect("write");
+    std::fs::write(dir.path().join_local("keep"), b"x").expect("write");
+    std::fs::write(dir.path().join_local("gone"), b"x").expect("write");
     let panel = ExplorerPanel::new(1, dir.path().into());
     let mut view = ExplorerView::new();
     let mut owner = LocalReads::default();
     settle(&mut view, &panel, &mut owner);
-    view.select_only(&dir.path().join("keep"));
-    view.toggle_select(&dir.path().join("gone"));
+    view.select_only(&dir.path().join_local("keep"));
+    view.toggle_select(&dir.path().join_local("gone"));
     let generation = view.entries_gen;
 
-    std::thread::sleep(Duration::from_millis(20));
-    std::fs::remove_file(dir.path().join("gone")).expect("remove");
-    std::fs::write(dir.path().join("new"), b"x").expect("write");
+    tasty_utils::time::sleep(Duration::from_millis(20));
+    std::fs::remove_file(dir.path().join_local("gone")).expect("remove");
+    std::fs::write(dir.path().join_local("new"), b"x").expect("write");
     view.poll_external(true, Instant::now());
     assert!(
         !finish_check(&mut view, &mut owner),
@@ -225,7 +226,7 @@ fn a_changed_folder_is_reread_while_the_old_list_stays() {
     assert_eq!(names, ["keep", "new"]);
     assert_eq!(
         view.selected,
-        std::collections::HashSet::from([dir.path().join("keep")]),
+        std::collections::HashSet::from([dir.path().join_local("keep")]),
         "사라진 항목만 선택에서 빠진다"
     );
     shutdown(owner);
@@ -235,26 +236,30 @@ fn a_changed_folder_is_reread_while_the_old_list_stays() {
 fn only_a_changed_expanded_tree_folder_is_read_again() {
     let dir = tempfile::tempdir().expect("temp dir");
     for name in ["changed", "same"] {
-        std::fs::create_dir_all(dir.path().join(name).join("old")).expect("mkdir");
+        std::fs::create_dir_all(dir.path().join_local(name).join_local("old")).expect("mkdir");
     }
     let panel = ExplorerPanel::new(1, dir.path().into());
     let mut view = ExplorerView::new();
     let mut owner = LocalReads::default();
     settle(&mut view, &panel, &mut owner);
     for name in ["changed", "same"] {
-        let path = dir.path().join(name);
+        let path = dir.path().join_local(name);
         view.expanded.insert(path.clone());
         view.tree_children_of(&path, None);
     }
     settle(&mut view, &panel, &mut owner);
 
-    std::thread::sleep(Duration::from_millis(20));
-    let changed = dir.path().join("changed");
-    std::fs::create_dir(changed.join("inner")).expect("mkdir");
+    tasty_utils::time::sleep(Duration::from_millis(20));
+    let changed = dir.path().join_local("changed");
+    std::fs::create_dir(changed.join_local("inner")).expect("mkdir");
     view.poll_external(true, Instant::now());
     finish_check(&mut view, &mut owner);
     assert!(view.tree_queries.contains_key(&changed));
-    assert!(!view.tree_queries.contains_key(&dir.path().join("same")));
+    assert!(
+        !view
+            .tree_queries
+            .contains_key(&dir.path().join_local("same"))
+    );
     assert!(view.local_query.is_none(), "현재 폴더는 바뀌지 않았다");
     assert_eq!(
         tree_names(&view, &changed),
@@ -269,7 +274,7 @@ fn only_a_changed_expanded_tree_folder_is_read_again() {
 #[test]
 fn the_current_folder_in_the_tree_is_read_once_and_its_node_is_replaced_in_place() {
     let dir = tempfile::tempdir().expect("temp dir");
-    std::fs::create_dir(dir.path().join("old")).expect("mkdir");
+    std::fs::create_dir(dir.path().join_local("old")).expect("mkdir");
     let root = dir.path().to_path_buf();
     let panel = ExplorerPanel::new(1, root.clone());
     let mut view = ExplorerView::new();
@@ -279,8 +284,8 @@ fn the_current_folder_in_the_tree_is_read_once_and_its_node_is_replaced_in_place
     view.tree_children_of(&root, None);
     settle(&mut view, &panel, &mut owner);
 
-    std::thread::sleep(Duration::from_millis(20));
-    std::fs::create_dir(root.join("new")).expect("mkdir");
+    tasty_utils::time::sleep(Duration::from_millis(20));
+    std::fs::create_dir(root.join_local("new")).expect("mkdir");
     view.poll_external(true, Instant::now());
     finish_check(&mut view, &mut owner);
     assert!(view.local_query.is_some(), "목록은 다시 읽는다");
@@ -298,23 +303,23 @@ fn the_current_folder_in_the_tree_is_read_once_and_its_node_is_replaced_in_place
 fn a_refresh_rereads_the_same_folder_while_the_old_list_and_tree_stay() {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().to_path_buf();
-    std::fs::write(root.join("keep"), b"x").expect("write");
-    std::fs::write(root.join("gone"), b"x").expect("write");
-    std::fs::create_dir_all(root.join("sub").join("old")).expect("mkdir");
+    std::fs::write(root.join_local("keep"), b"x").expect("write");
+    std::fs::write(root.join_local("gone"), b"x").expect("write");
+    std::fs::create_dir_all(root.join_local("sub").join_local("old")).expect("mkdir");
     let panel = ExplorerPanel::new(1, root.clone());
     let mut view = ExplorerView::new();
     let mut owner = LocalReads::default();
     settle(&mut view, &panel, &mut owner);
-    let sub = root.join("sub");
+    let sub = root.join_local("sub");
     view.expanded.insert(sub.clone());
     view.tree_children_of(&sub, None);
     settle(&mut view, &panel, &mut owner);
-    view.select_only(&root.join("keep"));
-    view.toggle_select(&root.join("gone"));
+    view.select_only(&root.join_local("keep"));
+    view.toggle_select(&root.join_local("gone"));
     let generation = view.entries_gen;
 
-    std::fs::remove_file(root.join("gone")).expect("remove");
-    std::fs::create_dir(sub.join("inner")).expect("mkdir");
+    std::fs::remove_file(root.join_local("gone")).expect("remove");
+    std::fs::create_dir(sub.join_local("inner")).expect("mkdir");
     view.request_refresh();
     view.sync(&panel, None);
     assert!(view.local_query.is_some(), "같은 폴더를 다시 읽는다");
@@ -344,7 +349,7 @@ fn a_refresh_rereads_the_same_folder_while_the_old_list_and_tree_stay() {
     assert_eq!(tree_names(&view, &sub), ["inner", "old"]);
     assert_eq!(
         view.selected,
-        std::collections::HashSet::from([root.join("keep")]),
+        std::collections::HashSet::from([root.join_local("keep")]),
         "사라진 항목만 선택에서 빠진다"
     );
     shutdown(owner);
@@ -354,7 +359,7 @@ fn a_refresh_rereads_the_same_folder_while_the_old_list_and_tree_stay() {
 fn a_refresh_of_a_failed_folder_shows_loading_and_a_file_operation_reload_empties_the_list() {
     let dir = tempfile::tempdir().expect("temp dir");
     let root = dir.path().to_path_buf();
-    std::fs::write(root.join("a"), b"x").expect("write");
+    std::fs::write(root.join_local("a"), b"x").expect("write");
     let panel = ExplorerPanel::new(1, root.clone());
     let mut view = ExplorerView::new();
     let mut owner = LocalReads::default();
@@ -392,7 +397,9 @@ fn view_with_tree(n: usize) -> (ExplorerView, PathBuf, Vec<PathBuf>) {
     let root = PathBuf::from("/tmp/tasty-poll-cap");
     let mut view = ExplorerView::new();
     view.loaded = Some((root.clone(), SortColumn::Name, SortDir::Asc));
-    let dirs: Vec<PathBuf> = (0..n).map(|i| root.join(format!("d{i:03}"))).collect();
+    let dirs: Vec<PathBuf> = (0..n)
+        .map(|i| root.join_local(format!("d{i:03}")))
+        .collect();
     for dir in &dirs {
         view.expanded.insert(dir.clone());
         view.tree_children.insert(dir.clone(), Vec::new());
@@ -557,7 +564,7 @@ fn a_check_in_flight_survives_a_tab_switch_and_a_closed_view_leaks_no_worker() {
 #[test]
 fn file_details_are_compared_only_when_the_setting_is_on() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let file = dir.path().join("note.txt");
+    let file = dir.path().join_local("note.txt");
     std::fs::write(&file, b"x").expect("write");
     let panel = ExplorerPanel::new(1, dir.path().into());
     let mut view = ExplorerView::new();
@@ -566,7 +573,7 @@ fn file_details_are_compared_only_when_the_setting_is_on() {
     view.select_only(&file);
     let before = view.entries[0].content_key();
 
-    std::thread::sleep(Duration::from_millis(20));
+    tasty_utils::time::sleep(Duration::from_millis(20));
     std::fs::write(&file, b"longer text").expect("rewrite");
     view.poll_external(true, Instant::now());
     finish_check(&mut view, &mut owner);
@@ -606,8 +613,8 @@ fn file_details_are_compared_only_when_the_setting_is_on() {
 #[test]
 fn only_the_active_tab_starts_outside_change_checks() {
     let dir = tempfile::tempdir().expect("fixture");
-    let x = dir.path().join("x");
-    let y = dir.path().join("y");
+    let x = dir.path().join_local("x");
+    let y = dir.path().join_local("y");
     std::fs::create_dir(&x).unwrap();
     std::fs::create_dir(&y).unwrap();
     let mut owner = LocalReads::default();

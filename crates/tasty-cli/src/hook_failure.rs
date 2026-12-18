@@ -5,6 +5,7 @@
 
 use std::io::Write;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 기록 파일명. 기존 `notify/<surface>.log` 와 같은 성격(저비용 append-only)이다.
 const LOG_FILE: &str = "hook-failures.log";
@@ -19,15 +20,14 @@ pub fn is_hook_method(method: &str) -> bool {
 }
 
 fn log_path() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|d| d.join(LOG_FILE))
+    tasty_utils::path::tasty_home().map(|d| d.join_local(LOG_FILE))
 }
 
 /// UTC ISO-8601(초 단위). 외부 크레이트 없이 `SystemTime` 에서 직접 만든다 —
 /// 이 크레이트에 시간 포맷팅 의존성을 새로 들이지 않기 위함.
 fn utc_timestamp() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+    let secs = tasty_utils::time::unix_seconds(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0);
     utc_from_secs(secs)
 }
@@ -40,20 +40,7 @@ pub(crate) fn utc_from_secs(secs: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
-/// days-since-epoch → (year, month, day). Howard Hinnant 의 `civil_from_days`
-/// 알고리즘(public domain) — 윤년/윤세기를 분기 없이 처리한다.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
+use tasty_utils::time::civil_from_days;
 
 /// params.event를 로그 필드로 만든다. 부재는 -, 공백은 _로 표시한다.
 fn event_token(params: &serde_json::Value) -> String {
@@ -282,7 +269,7 @@ mod tests {
     #[test]
     fn record_appends_and_rotates() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join(LOG_FILE);
+        let path = dir.path().join_local(LOG_FILE);
 
         let stop = serde_json::json!({ "event": "stop" });
         record_at(&path, "claude.hook", &stop, None, "could not connect");
@@ -300,7 +287,10 @@ mod tests {
             None,
             "timed out",
         );
-        assert!(dir.path().join("hook-failures.log.1").exists(), "로테이션");
+        assert!(
+            dir.path().join_local("hook-failures.log.1").exists(),
+            "로테이션"
+        );
         let body = std::fs::read_to_string(&path).expect("new log");
         assert_eq!(body.lines().count(), 1, "새 파일은 새 줄만");
     }
@@ -345,7 +335,7 @@ mod tests {
     #[test]
     fn record_creates_missing_parent_dir() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let path = dir.path().join("nested").join(LOG_FILE);
+        let path = dir.path().join_local("nested").join_local(LOG_FILE);
         record_at(
             &path,
             "claude.hook",

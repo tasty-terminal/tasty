@@ -313,6 +313,16 @@ impl FileHandlerRegistry {
         inner.dirty = true;
     }
 
+    /// Read the explicit user choice, including an explicit new tab.
+    pub fn user_open_placement(&self, id: &HandlerId) -> Option<super::OpenPlacement> {
+        self.lock_read()
+            .contributions
+            .get(id)?
+            .iter()
+            .find(|row| matches!(row.owner, HandlerOwner::User))?
+            .open_placement
+    }
+
     /// Change placement without replacing an existing action, priority or disabled flag.
     pub fn set_user_open_placement(&self, id: &HandlerId, place: Option<super::OpenPlacement>) {
         let mut inner = self.lock_write();

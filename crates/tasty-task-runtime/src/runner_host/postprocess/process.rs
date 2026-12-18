@@ -180,7 +180,7 @@ impl Started {
                 let message = timeout_message("exit");
                 return self.stop(PostprocessCause::Timeout, message);
             }
-            thread::sleep(WAIT_STEP);
+            tasty_utils::time::sleep(WAIT_STEP);
         }
         // 직접 자식이 끝나도 자손이 파이프를 쥐고 있으면 EOF 가 오지 않는다. 같은 기한 안에서 기다린다.
         let stdout = match self.recv_until_deadline(&self.stdout_rx, stop) {

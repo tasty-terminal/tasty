@@ -482,6 +482,8 @@ pub trait WebViewKeySink {
     /// 그 WebView 의 실제 버튼 누름을 알린다(Linux `button-press-event`, macOS `mouseDown:`, Windows 버튼 메시지).
     /// 실제 모델 선택 변경은 host가 판단한다.
     fn note_press(&self, surface_id: u32);
+    /// Native pointer position relative to this WebView, in platform units.
+    fn context_menu(&self, surface_id: u32, x: f64, y: f64);
 
     /// 누름 없는 포커스 획득(Windows controller `GotFocus`, macOS `becomeFirstResponder`)을 알린다. Linux 는 누름만 알린다.
     #[cfg(any(windows, target_os = "macos", test))]
@@ -557,6 +559,8 @@ impl From<WebViewKeyEvent> for NativeInput {
 /// 창의 WebView들이 Rc로 공유한다. RefCell 상태는 GUI 스레드에서만 접근해야 한다.
 #[derive(Debug, Default)]
 pub struct WebViewKeyBridge {
+    menu: std::cell::Cell<Option<(u32, f64, f64)>>,
+    last_menu: std::cell::Cell<Option<std::time::Instant>>,
     #[cfg(target_os = "macos")]
     pub(crate) input_order: super::macos::input_order::WindowInputOrder,
     policy: RefCell<HostShortcutPolicy>,
@@ -707,7 +711,13 @@ impl WebViewKeyBridge {
     }
 
     /// 그 surface 가 낸 대기열 항목을 지우고 지운 전달 키의 ID 를 돌려준다.
+    pub(crate) fn take_menu(&self) -> Option<(u32, f64, f64)> {
+        self.menu.take().filter(|_| !self.modal_open.get())
+    }
     fn drain_surface(&self, surface_id: u32) -> Vec<u64> {
+        if self.menu.get().is_some_and(|(id, _, _)| id == surface_id) {
+            self.menu.set(None);
+        }
         let mut retired = Vec::new();
         self.inputs.borrow_mut().retain(|input| {
             let (sid, key) = match input {
@@ -1014,6 +1024,24 @@ pub(crate) fn route_key_down(
 }
 
 impl WebViewKeySink for WebViewKeyBridge {
+    fn context_menu(&self, surface_id: u32, x: f64, y: f64) {
+        if self.modal_open.get()
+            || self.menu.get().is_some()
+            || !x.is_finite()
+            || !y.is_finite()
+            || x < 0.0
+            || y < 0.0
+            || self
+                .last_menu
+                .get()
+                .is_some_and(|last| last.elapsed() < std::time::Duration::from_millis(500))
+        {
+            return;
+        }
+        self.menu.set(Some((surface_id, x, y)));
+        self.last_menu.set(Some(std::time::Instant::now()));
+        self.push_press(surface_id, PressKind::Click);
+    }
     #[cfg(any(target_os = "macos", windows, test))]
     fn defer_edit(
         &self,
@@ -2168,5 +2196,25 @@ mod tests {
         assert!(judge("j", ctrl, false, &mut edits));
         assert!(judge("j", ctrl, true, &mut edits));
         assert_eq!(bridge.take_pending().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod menu_tests {
+    use super::*;
+    #[test]
+    fn retired_views_and_rapid_repeats_cannot_redirect_a_menu() {
+        let bridge = WebViewKeyBridge::new();
+        bridge.context_menu(1, f64::NAN, 2.0);
+        assert!(bridge.take_menu().is_none());
+        bridge.context_menu(2, 5.0, 7.0);
+        bridge.context_menu(3, 8.0, 8.0);
+        assert_eq!(bridge.take_menu(), Some((2, 5.0, 7.0)));
+        bridge.context_menu(3, 8.0, 8.0);
+        assert!(bridge.take_menu().is_none());
+        let fresh = WebViewKeyBridge::new();
+        fresh.context_menu(4, 1.0, 1.0);
+        fresh.retire_view(4);
+        assert!(fresh.take_menu().is_none());
     }
 }

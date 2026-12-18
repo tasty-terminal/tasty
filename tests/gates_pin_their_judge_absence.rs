@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
 
@@ -34,7 +35,7 @@ fn root() -> PathBuf {
 
 /// 공백을 뺀 줄이 resolve_judge 호출로 시작하는 경우만 수집한다. 주석·echo 내부 예시는 제외된다.
 fn consumers() -> Vec<(String, String)> {
-    let dir = root().join("scripts");
+    let dir = root().join_local("scripts");
     let scripts = walk_with_floor(
         &dir,
         &dir,
@@ -71,7 +72,7 @@ fn consumers() -> Vec<(String, String)> {
 /// 없는 도구를 빌드하려는 소비자가 바깥 Cargo 잠금을 기다리지 않도록 성공하는 Cargo 스텁을 주입한다.
 fn stub_cargo() -> tempfile::TempDir {
     let d = tempfile::tempdir().expect("임시 디렉토리");
-    let p = d.path().join("cargo");
+    let p = d.path().join_local("cargo");
     tasty_test_support::write_executable(&p, "#!/bin/sh\nexit 0\n").expect("스텁 cargo");
     d
 }
@@ -83,7 +84,7 @@ fn run_blind(script: &str, env_var: &str, stub: &Path) -> (i32, String) {
         std::env::var("PATH").unwrap_or_default()
     );
     let out = Command::new("bash")
-        .arg(root().join("scripts").join(script))
+        .arg(root().join_local("scripts").join_local(script))
         .current_dir(root())
         .env(env_var, "/nonexistent/judge")
         .env("PATH", path)
@@ -169,7 +170,7 @@ fn every_judge_consumer_says_what_to_build() {
 }
 
 fn judge_name(script: &str) -> String {
-    let text = fs::read_to_string(root().join("scripts").join(script))
+    let text = fs::read_to_string(root().join_local("scripts").join_local(script))
         .unwrap_or_else(|e| panic!("{script} 를 못 읽는다: {e}"));
     for line in text.lines() {
         let t = line.trim_start();

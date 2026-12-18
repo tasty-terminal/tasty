@@ -112,12 +112,6 @@ impl HostListener {
             pending: Arc::clone(&self.pending),
         }
     }
-
-    /// 등록하고 그 자리에서 기다린다. `timeout` 내 connection 이 안 오면 `None`.
-    #[cfg(test)]
-    pub fn expect_connection(&self, token: &str, timeout: Duration) -> Option<TcpStream> {
-        self.register(token).wait(timeout)
-    }
 }
 
 /// [`HostListener::register`] 로 등록한 토큰 하나의 connection 대기.
@@ -307,11 +301,10 @@ mod tests {
         let port = listener.port();
         let token = "test-token-123".to_string();
 
-        // expect_connection in this thread (with timeout)
+        let pending = listener.register(&token);
         std::thread::scope(|s| {
             let token_clone = token.clone();
             s.spawn(move || {
-                std::thread::sleep(Duration::from_millis(100));
                 let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
                 let auth = AuthMessage {
                     plugin_id: "com.test.plugin".into(),
@@ -320,11 +313,10 @@ mod tests {
                 let line = serde_json::to_string(&auth).unwrap() + "\n";
                 stream.write_all(line.as_bytes()).unwrap();
                 stream.flush().unwrap();
-                // keep-alive to avoid premature close
-                std::thread::sleep(Duration::from_millis(200));
+                stream
             });
 
-            let stream = listener.expect_connection(&token, Duration::from_secs(2));
+            let stream = pending.wait(Duration::from_secs(2));
             assert!(stream.is_some(), "expected connection to be received");
         });
     }
@@ -377,6 +369,7 @@ mod tests {
         let listener = HostListener::bind().unwrap();
         let port = listener.port();
         let token = "nodelay-token".to_string();
+        let pending = listener.register(&token);
         std::thread::scope(|s| {
             let token_clone = token.clone();
             s.spawn(move || {
@@ -388,10 +381,10 @@ mod tests {
                 let line = serde_json::to_string(&auth).unwrap() + "\n";
                 stream.write_all(line.as_bytes()).unwrap();
                 stream.flush().unwrap();
-                std::thread::sleep(Duration::from_millis(200));
+                stream
             });
-            let stream = listener
-                .expect_connection(&token, Duration::from_secs(2))
+            let stream = pending
+                .wait(Duration::from_secs(2))
                 .expect("connection handed off");
             assert!(
                 stream.nodelay().unwrap(),
@@ -402,7 +395,7 @@ mod tests {
 
     /// 대기 맵이 poison 돼도 handshake 가 성사된다.
     ///
-    /// 조용히 버리는 구현이면 `expect_connection` 의 등록이 사라져 수락 쪽이 채널을
+    /// 조용히 버리는 구현이면 `register`의 등록이 사라져 수락 쪽이 채널을
     /// 못 찾고, 호출자에게는 원인 없는 timeout 으로만 보인다.
     #[test]
     fn poisoned_pending_map_still_completes_the_handshake() {
@@ -420,10 +413,10 @@ mod tests {
         .expect_err("패닉한 스레드는 Err 로 join 된다");
         assert!(listener.pending.is_poisoned(), "전제: 락이 poison 이다");
 
+        let pending = listener.register(&token);
         std::thread::scope(|s| {
             let token_clone = token.clone();
             s.spawn(move || {
-                std::thread::sleep(Duration::from_millis(100));
                 let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
                 let auth = AuthMessage {
                     plugin_id: "com.test.plugin".into(),
@@ -432,10 +425,10 @@ mod tests {
                 let line = serde_json::to_string(&auth).expect("serialize") + "\n";
                 stream.write_all(line.as_bytes()).expect("write");
                 stream.flush().expect("flush");
-                std::thread::sleep(Duration::from_millis(200));
+                stream
             });
 
-            let stream = listener.expect_connection(&token, Duration::from_secs(2));
+            let stream = pending.wait(Duration::from_secs(2));
             assert!(stream.is_some(), "poison 이후에도 연결이 전달돼야 한다");
         });
     }
@@ -445,9 +438,9 @@ mod tests {
         let listener = HostListener::bind().unwrap();
         let port = listener.port();
 
+        let pending = listener.register("expected-token");
         std::thread::scope(|s| {
             s.spawn(move || {
-                std::thread::sleep(Duration::from_millis(100));
                 let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
                 let auth = AuthMessage {
                     plugin_id: "com.test.plugin".into(),
@@ -458,7 +451,7 @@ mod tests {
                 stream.flush().expect("test auth flush");
             });
 
-            let stream = listener.expect_connection("expected-token", Duration::from_millis(800));
+            let stream = pending.wait(Duration::from_millis(800));
             assert!(stream.is_none(), "expected no connection (token mismatch)");
         });
     }

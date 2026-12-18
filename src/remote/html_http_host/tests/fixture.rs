@@ -39,7 +39,7 @@ impl Fixture {
         let join = std::thread::spawn(move || {
             'accept: while !s.load(Ordering::Acquire) {
                 let Ok((mut stream, _)) = listener.accept() else {
-                    std::thread::sleep(Duration::from_millis(1));
+                    tasty_utils::time::sleep(Duration::from_millis(1));
                     continue;
                 };
                 // macOS and Windows hand out accepted sockets that inherit the listener's nonblocking
@@ -99,7 +99,7 @@ impl Fixture {
                 c.fetch_add(1, Ordering::AcqRel);
                 if stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 10\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n").is_err(){continue;}
                 while !r.load(Ordering::Acquire) && !s.load(Ordering::Acquire) {
-                    std::thread::sleep(Duration::from_millis(1));
+                    tasty_utils::time::sleep(Duration::from_millis(1));
                 }
                 if !s.load(Ordering::Acquire) {
                     // Cancellation cases deliberately close the socket before this fixture writes.

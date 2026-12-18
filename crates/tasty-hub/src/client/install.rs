@@ -5,6 +5,7 @@ use base64::Engine;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -106,9 +107,11 @@ fn language_path(code: &str, form: &str) -> Result<PathBuf, HubError> {
         return Err(invalid());
     }
     match form {
-        "override" if builtin.contains(&code) => Ok(Path::new("lang").join(format!("{code}.toml"))),
+        "override" if builtin.contains(&code) => {
+            Ok(Path::new("lang").join_local(format!("{code}.toml")))
+        }
         "new" if !builtin.iter().any(|id| id.eq_ignore_ascii_case(code)) => {
-            Ok(Path::new("lang").join(code).join("pack.toml"))
+            Ok(Path::new("lang").join_local(code).join_local("pack.toml"))
         }
         _ => Err(invalid()),
     }
@@ -170,7 +173,7 @@ impl Client {
         let file = selected.file.ok_or_else(invalid)?;
         let (relative, limit, warnings) = match link.kind {
             Kind::Theme => (
-                Path::new("themes").join(format!("{slug}.toml")),
+                Path::new("themes").join_local(format!("{slug}.toml")),
                 MAX_THEME_BYTES,
                 None,
             ),
@@ -199,7 +202,7 @@ impl Client {
                     return Err(invalid());
                 }
                 (
-                    Path::new("scripts").join(format!("{slug}.lua")),
+                    Path::new("scripts").join_local(format!("{slug}.lua")),
                     1024 * 1024,
                     Some(review),
                 )
@@ -263,7 +266,7 @@ fn previous(
         match std::fs::symlink_metadata(&path) {
             Ok(m) if m.is_symlink() => return Err(invalid()),
             Ok(m) if m.is_dir() => continue,
-            Ok(m) if m.is_file() && path == root.join(relative) => {
+            Ok(m) if m.is_file() && path == root.join_local(relative) => {
                 return Ok(Some(tasty_utils::file_replace::Fingerprint::read(&path)?));
             }
             Ok(_) => return Err(invalid()),
@@ -284,7 +287,7 @@ impl Proposal {
         })
     }
     pub fn destination(&self) -> PathBuf {
-        self.root.join(&self.download.relative)
+        self.root.join_local(&self.download.relative)
     }
     pub fn download(&self) -> &ReviewedDownload {
         &self.download
@@ -298,7 +301,7 @@ impl Proposal {
         if self.replaces_existing() && !approve_replace {
             return Err(invalid());
         }
-        let target = self.root.join(&self.download.relative);
+        let target = self.root.join_local(&self.download.relative);
         if previous(&self.root, &self.download.relative)? != self.before {
             return Err(invalid());
         }

@@ -5,9 +5,9 @@ use std::process::Command;
 /// 확장 디렉터리 하나를 만든다. 실패하는 확장과 사용자 함수를 덮어쓰려는 확장을 함께 둔다.
 fn extension_home() -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
-    let dir = home.path().join("shell-integrations");
+    let dir = home.path().join_local("shell-integrations");
     std::fs::create_dir_all(&dir).unwrap();
-    let write = |name: &str, body: &str| std::fs::write(dir.join(name), body).unwrap();
+    let write = |name: &str, body: &str| std::fs::write(dir.join_local(name), body).unwrap();
     write("b.sh", "__EXT_ORDER=\"${__EXT_ORDER}b\"\nreturn 7\n");
     write("a.sh", "__EXT_ORDER=\"${__EXT_ORDER}a\"\nexport EXT_A=1\n");
     write(
@@ -15,7 +15,7 @@ fn extension_home() -> tempfile::TempDir {
         "__EXT_ORDER=\"${__EXT_ORDER}c\"\nif ! typeset -f codex > /dev/null; then\ncodex() { echo plugin; }\nfi\n",
     );
     write("ignored.txt", "__EXT_ORDER=\"${__EXT_ORDER}x\"\n");
-    std::fs::create_dir_all(dir.join("dir.sh")).unwrap();
+    std::fs::create_dir_all(dir.join_local("dir.sh")).unwrap();
     home
 }
 
@@ -99,7 +99,7 @@ fn bash_prompt_sources_every_extension_and_survives_a_failing_one() {
 #[test]
 fn extensions_load_under_a_user_noglob_and_see_the_users_options() {
     let home = extension_home();
-    let probe = home.path().join("shell-integrations/d.sh");
+    let probe = home.path().join_local("shell-integrations/d.sh");
     std::fs::write(
         &probe,
         "if [[ -o noglob ]]; then __EXT_GLOB=off; else __EXT_GLOB=on; fi\n",

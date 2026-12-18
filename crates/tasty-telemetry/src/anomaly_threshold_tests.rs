@@ -155,3 +155,52 @@ fn rss_sample_resize_and_threshold_edits_keep_reported_episode_state() {
     }
     assert!(d.record_rss_sample("a", 104, 70_004, 24).is_some());
 }
+
+#[test]
+fn a_continuous_burst_across_surfaces_is_one_episode_even_after_a_settings_save() {
+    let detector = AnomalyDetector::new();
+    let burst = |ts: u64, i: u64| {
+        detector
+            .record_call("plug", "poll", &serde_json::json!({"surface":i%31}), ts, i)
+            .iter()
+            .filter(|a| a.kind == AnomalyKind::CallBurst)
+            .count()
+    };
+    let mut emitted = 0;
+    for i in 0..15_000 {
+        if i == 5_000 {
+            detector
+                .set_thresholds(AnomalyThresholds::default())
+                .unwrap();
+        }
+        emitted += burst(i * 40, i);
+    }
+    assert_eq!(emitted, 1);
+    assert_eq!(
+        (0..1000).map(|i| burst(720_000 + i * 40, i)).sum::<usize>(),
+        1
+    );
+}
+
+#[test]
+fn filling_a_just_expired_slot_does_not_restart_a_burst() {
+    let d = AnomalyDetector::new();
+    d.set_thresholds(AnomalyThresholds {
+        call_burst_threshold: 10,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut times = Vec::new();
+    for base in [0, 60_001, 120_002] {
+        for i in 0..10 {
+            let now = base + i;
+            if d.record_call("agent", "poll", &serde_json::json!(i), now, i)
+                .iter()
+                .any(|a| a.kind == AnomalyKind::CallBurst)
+            {
+                times.push(now);
+            }
+        }
+    }
+    assert_eq!(times, [9]);
+}

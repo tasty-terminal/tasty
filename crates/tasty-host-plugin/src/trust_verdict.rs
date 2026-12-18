@@ -6,6 +6,7 @@
 //! 표에 매니페스트 SHA-256과 함께 남고, 매니페스트가 바뀌면 다시 묻는다.
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use sha2::{Digest, Sha256};
 
@@ -129,7 +130,7 @@ fn unknown_key_verdict(dir: &Path, r_fingerprint: String) -> TrustVerdict {
 
 /// 서명의 R 성분 지문. [`verify_bundle_signature`] 가 모르는 키에 붙이는 값과 같다.
 fn signature_r_fingerprint(dir: &Path) -> String {
-    match std::fs::read(dir.join("tasty-plugin.toml.sig")) {
+    match std::fs::read(dir.join_local("tasty-plugin.toml.sig")) {
         Ok(sig) if sig.len() == 64 => {
             let mut r = [0u8; 32];
             r.copy_from_slice(&sig[..32]);
@@ -141,7 +142,7 @@ fn signature_r_fingerprint(dir: &Path) -> String {
 
 /// `tasty-plugin.toml` 의 SHA-256 (hex).
 pub fn manifest_sha256(dir: &Path) -> std::io::Result<String> {
-    let bytes = std::fs::read(dir.join("tasty-plugin.toml"))?;
+    let bytes = std::fs::read(dir.join_local("tasty-plugin.toml"))?;
     Ok(Sha256::digest(&bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
@@ -297,9 +298,9 @@ pub fn forget_unverified_choice_in(path: &Path, plugin_id: &str) -> std::io::Res
 pub fn sign_manifest_for_tests(dir: &Path, seed: [u8; 32]) -> std::io::Result<[u8; 32]> {
     use ed25519_dalek::{Signer, SigningKey};
     let sk = SigningKey::from_bytes(&seed);
-    let digest = Sha256::digest(std::fs::read(dir.join("tasty-plugin.toml"))?);
+    let digest = Sha256::digest(std::fs::read(dir.join_local("tasty-plugin.toml"))?);
     std::fs::write(
-        dir.join("tasty-plugin.toml.sig"),
+        dir.join_local("tasty-plugin.toml.sig"),
         sk.sign(digest.as_slice()).to_bytes(),
     )?;
     Ok(sk.verifying_key().to_bytes())

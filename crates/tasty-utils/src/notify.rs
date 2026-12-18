@@ -27,6 +27,7 @@
 //! 데이터 파일은 알림 줄(완료 줄과 큐 줄)만 담고 보존 메타를 섞지 않는다. reader 절차와 한계는
 //! docs/dev-guide/external-interaction.md#재개하는-reader--caller_surfacelogmeta 참조.
 
+use crate::local_path::LocalPathExt as _;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -66,7 +67,8 @@ pub fn notify_log_path_under(home: &Path, surface: u32) -> PathBuf {
 
 /// 순수 경로 조립(파일시스템 접근 없음) — 단위 테스트 대상.
 fn notify_log_path_in(home: &Path, caller_surface: u32) -> PathBuf {
-    home.join("notify").join(format!("{caller_surface}.log"))
+    home.join_local("notify")
+        .join_local(format!("{caller_surface}.log"))
 }
 
 /// 완료 로그 옆의 메타 파일 경로 — `<log>.meta`. 로그 경로에서 순수하게 만든다.
@@ -263,7 +265,7 @@ impl<'a> MetaLock<'a> {
                         );
                         return Exclusive::TimedOut;
                     }
-                    std::thread::sleep(EXCLUSIVE_LOCK_RETRY);
+                    crate::time::sleep(EXCLUSIVE_LOCK_RETRY);
                 }
                 Err(std::fs::TryLockError::Error(e)) => {
                     tracing::warn!(
@@ -775,7 +777,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         append_notice_under(tmp.path(), 5, NoticeType::Queue, "surface 5: 1").unwrap();
         let path = notify_log_path_under(tmp.path(), 5);
-        assert_eq!(path, tmp.path().join("notify").join("5.log"));
+        assert_eq!(path, tmp.path().join_local("notify").join_local("5.log"));
         assert_eq!(
             std::fs::read_to_string(path).unwrap(),
             "[queue] surface 5: 1\n"
@@ -785,7 +787,7 @@ mod tests {
     #[test]
     fn append_creates_dir_and_writes_line_with_newline() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("notify").join("7.log");
+        let path = tmp.path().join_local("notify").join_local("7.log");
         append_line_to(&path, "surface 7 작업 완료 (호출 방식: spawn)", 1024).unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
         assert_eq!(content, "surface 7 작업 완료 (호출 방식: spawn)\n");
@@ -794,7 +796,7 @@ mod tests {
     #[test]
     fn append_accumulates_multiple_lines() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("a.log");
+        let path = tmp.path().join_local("a.log");
         append_line_to(&path, "first", 1024).unwrap();
         append_line_to(&path, "second", 1024).unwrap();
         let content = std::fs::read_to_string(&path).unwrap();
@@ -806,7 +808,7 @@ mod tests {
     #[test]
     fn concurrent_writers_never_leave_a_partial_line() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("race.log");
+        let path = tmp.path().join_local("race.log");
         // truncate가 쓰기 오류의 흔적을 지우지 않도록 cap을 충분히 크게 둔다.
         // 이 시험은 truncate와 append의 경합을 검사하지 않는다.
         const CAP: u64 = 1 << 30;
@@ -852,7 +854,7 @@ mod tests {
     #[test]
     fn truncate_reports_how_many_bytes_it_threw_away() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("over.log");
+        let path = tmp.path().join_local("over.log");
         std::fs::write(&path, vec![b'x'; 300]).unwrap();
         assert_eq!(truncate_over_cap(&path, 256), Some(300));
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
@@ -862,7 +864,7 @@ mod tests {
     #[test]
     fn truncate_reports_nothing_when_another_writer_already_emptied_it() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("raced.log");
+        let path = tmp.path().join_local("raced.log");
         std::fs::write(&path, b"short\n").unwrap();
         assert_eq!(truncate_over_cap(&path, 256), None);
         assert_eq!(std::fs::metadata(&path).unwrap().len(), 6);
@@ -872,7 +874,7 @@ mod tests {
     #[test]
     fn truncate_reports_nothing_when_the_file_cannot_be_opened() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("absent.log");
+        let path = tmp.path().join_local("absent.log");
         assert_eq!(truncate_over_cap(&path, 1), None);
     }
 
@@ -880,7 +882,7 @@ mod tests {
     #[test]
     fn hitting_the_cap_discards_the_whole_file_not_just_the_excess() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("whole.log");
+        let path = tmp.path().join_local("whole.log");
         for i in 0..20 {
             append_line_to(&path, &format!("unread-{i:02}"), 64).unwrap();
         }
@@ -982,7 +984,7 @@ mod tests {
     #[test]
     fn before_any_truncation_the_offset_is_the_file_position() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("notify").join("3.log");
+        let log = tmp.path().join_local("notify").join_local("3.log");
         append_line_to(&log, "one", 1024).unwrap();
         append_line_to(&log, "two", 1024).unwrap();
         let first = resume(&log, 0);
@@ -1003,7 +1005,7 @@ mod tests {
     #[test]
     fn retention_start_accumulates_what_every_truncation_threw_away() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("acc.log");
+        let log = tmp.path().join_local("acc.log");
         // cap 8: "aaaaaa\n"(7) 다음 "bbbbbb\n" 로 14 → 세 번째 append 전에 14 를 버린다.
         for l in ["aaaaaa", "bbbbbb", "cccccc", "dddddd", "eeeeee"] {
             append_line_to(&log, l, 8).unwrap();
@@ -1020,7 +1022,7 @@ mod tests {
     #[test]
     fn a_resuming_reader_is_told_exactly_how_many_bytes_it_lost() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("resume.log");
+        let log = tmp.path().join_local("resume.log");
         const CAP: u64 = 64;
         let mut written = Vec::new();
         let push = |i: usize| {
@@ -1059,7 +1061,7 @@ mod tests {
     #[test]
     fn an_unaccounted_truncation_is_reported_as_unknown_loss() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("foreign.log");
+        let log = tmp.path().join_local("foreign.log");
         append_line_to(&log, "first-line", 1024).unwrap();
         let first = resume(&log, 0);
         // 메타 없이 비운 것처럼 만든다.
@@ -1074,7 +1076,7 @@ mod tests {
     #[test]
     fn a_partial_trailing_line_is_left_for_the_next_resume() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("partial.log");
+        let log = tmp.path().join_local("partial.log");
         std::fs::write(&log, b"done\nhal").unwrap();
         let first = resume(&log, 0);
         assert_eq!(first.lines, ["done"]);
@@ -1102,7 +1104,7 @@ mod tests {
     #[test]
     fn a_waiting_truncation_stops_once_another_writer_has_emptied_the_log() {
         let tmp = tempfile::tempdir().unwrap();
-        let meta_path = tmp.path().join("stale.log.meta");
+        let meta_path = tmp.path().join_local("stale.log.meta");
         let holder = open_meta(&meta_path).unwrap();
         holder.lock_shared().unwrap();
         let contender = open_meta(&meta_path).unwrap();
@@ -1126,7 +1128,7 @@ mod tests {
     #[test]
     fn a_reader_holding_the_shared_lock_does_not_stall_a_truncating_writer() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("held.log");
+        let log = tmp.path().join_local("held.log");
         append_line_to(&log, "read-before-hold", 1 << 20).unwrap();
         let before = resume(&log, 0);
         std::fs::write(&log, vec![b'x'; 300]).unwrap();
@@ -1309,14 +1311,14 @@ mod tests {
                              (마지막: {why})"
                         );
                     }
-                    std::thread::sleep(EXCLUSIVE_LOCK_RETRY);
+                    crate::time::sleep(EXCLUSIVE_LOCK_RETRY);
                     continue;
                 }
                 if finished {
                     break;
                 }
                 // reader가 공유 잠금을 계속 차지해 배타 획득을 막지 않도록 사이에 쉰다.
-                std::thread::sleep(EXCLUSIVE_LOCK_RETRY);
+                crate::time::sleep(EXCLUSIVE_LOCK_RETRY);
             }
         }
 
@@ -1367,7 +1369,7 @@ mod tests {
     #[test]
     fn under_concurrent_writers_read_plus_skipped_equals_written() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("conc.log");
+        let log = tmp.path().join_local("conc.log");
         const CAP: u64 = 512;
         const WRITERS: usize = 6;
         const ROUNDS: usize = 1_500;
@@ -1406,7 +1408,7 @@ mod tests {
     #[test]
     fn a_forced_lock_budget_truncation_among_concurrent_writers_is_explained() {
         let tmp = tempfile::tempdir().unwrap();
-        let log = tmp.path().join("forced.log");
+        let log = tmp.path().join_local("forced.log");
         let meta_path = notify_meta_path(&log);
         const CAP: u64 = 512;
         const WRITERS: usize = 4;
@@ -1521,12 +1523,12 @@ mod tests {
         let inner_bytes = inner.len() as u64 + 1;
         for succeeds in [false, true] {
             let tmp = tempfile::tempdir().unwrap();
-            let log = tmp.path().join("overlap.log");
+            let log = tmp.path().join_local("overlap.log");
             // 로그 옆 메타 자리를 폴더로 막아 이 로그의 append가 메타를 열지 못해 공유 잠금 없이
             // 쓰게 한다.
             std::fs::create_dir(notify_meta_path(&log)).unwrap();
             // 바깥 비우기는 별도 메타 파일의 배타 잠금 아래 기존 표지를 거친다.
-            let outer_meta_path = tmp.path().join("outer.meta");
+            let outer_meta_path = tmp.path().join_local("outer.meta");
             let outer_meta = open_meta(&outer_meta_path).unwrap();
             let initial = if succeeds { CAP } else { CAP - 1 };
             std::fs::write(&log, vec![b'x'; initial as usize]).unwrap();
@@ -1571,7 +1573,7 @@ mod tests {
     #[test]
     fn append_truncates_when_over_cap() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("cap.log");
+        let path = tmp.path().join_local("cap.log");
         // cap=8: "aaaaaa\n" = 7 bytes < 8 이므로 첫 줄은 남고 다음 append 전 크기는 7.
         append_line_to(&path, "aaaaaa", 8).unwrap();
         // 이제 파일 크기 7 < 8 → 두 번째는 append. 크기 7+"bbbbbb\n"(7)=14 ≥ 8.

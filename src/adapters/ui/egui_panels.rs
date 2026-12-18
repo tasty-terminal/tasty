@@ -170,7 +170,6 @@ pub fn draw_egui_panels(
     // egui-winit 이 winit Focused 이벤트로 갱신하는 OS 창 포커스.
     let explorer_window_focused = ctx.input(|i| i.focused);
     let mut workflow_views = std::mem::take(&mut state.workflow_graph_views);
-    let explorer_favorites = engine.explorer_favorites;
     // cut 대기 경로를 어둡게 표시한다. 복사·붙여넣기 완료·취소 후에는 빈 목록으로 해제된다.
     let explorer_cut_pending: std::collections::HashSet<std::path::PathBuf> =
         state.explorer_clipboard.cut_paths();
@@ -226,7 +225,7 @@ pub fn draw_egui_panels(
     let mut html_content_insets = std::collections::HashMap::new();
     let mut html_bands = std::mem::take(&mut state.html_address);
     let mut html_navs = Vec::new();
-    let home = directories::BaseDirs::new().map(|d| d.home_dir().to_path_buf());
+    let home = tasty_utils::path::os_home_dir();
     let html_hint = engine
         .settings
         .keybindings
@@ -393,7 +392,7 @@ pub fn draw_egui_panels(
                             view,
                             &explorer_font,
                             &id_suffix,
-                            explorer_favorites,
+                            engine.favorites_for(mirror_ws_id),
                             &explorer_cut_pending,
                             &explorer_recent_dirs,
                             mirror_ws_id,
@@ -1313,6 +1312,7 @@ mod explorer_command_tests {
     use crate::app::engine_action::EngineAction;
     use crate::app::requests::explorer::ExplorerCommand as C;
     use crate::explorer_ui::{ExplorerAction as A, ExplorerMenuTarget};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 메뉴·새로고침은 화면에서 끝나고, 패널 변경만 원 surface에 묶인 사용자 실행 요청이 된다.
     #[test]
@@ -1334,7 +1334,7 @@ mod explorer_command_tests {
         assert!(state.take_pending_intents().is_empty());
         assert!(state.dialogs.pending_native_menu.is_some());
 
-        let sub = root.join("sub");
+        let sub = root.join_local("sub");
         for (act, expected) in [
             (A::Navigate(sub.clone()), C::Navigate(sub)),
             (A::GoBack, C::Back),

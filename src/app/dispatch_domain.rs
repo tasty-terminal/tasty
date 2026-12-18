@@ -469,8 +469,7 @@ impl App {
             | CoreEvent::PluginUnloaded { .. }
             | CoreEvent::PluginError { .. }
             | CoreEvent::PluginSurfaceKindRegistered { .. }
-            | CoreEvent::PluginRegistryChanged { .. }
-            | CoreEvent::PluginWindowDeclared { .. }) => self.cascade_plugin_event(plugin),
+            | CoreEvent::PluginRegistryChanged { .. }) => self.cascade_plugin_event(plugin),
         }
     }
 
@@ -507,10 +506,6 @@ impl App {
             CoreEvent::PluginRegistryChanged { plugin_id, change } => {
                 self.cascade_plugin_registry_changed(plugin_id, change)
             }
-            CoreEvent::PluginWindowDeclared {
-                plugin_id,
-                window_id,
-            } => self.cascade_plugin_window_declared(plugin_id, window_id),
             other => {
                 tracing::warn!(
                     "cascade_plugin_events: non-plugin CoreEvent received: {:?}",
@@ -525,6 +520,7 @@ impl App {
     }
 
     fn cascade_plugin_loaded(&mut self, plugin_id: String, version: String) {
+        self.restore_plugin_slots(&plugin_id);
         self.enqueue_plugin_host_event(crate::state::PendingHostEvent::PluginLoaded {
             plugin_id,
             version,
@@ -543,10 +539,19 @@ impl App {
         plugin_id: String,
         reason: tasty_plugin_protocol::events::LifecycleReason,
     ) {
+        for session in self.engines.all_sessions_mut() {
+            session
+                .borrow_mut()
+                .live
+                .busy_reports
+                .retain_plugins(|id| id != plugin_id);
+        }
         let reason_str = match reason {
             tasty_plugin_protocol::events::LifecycleReason::User => "user",
             tasty_plugin_protocol::events::LifecycleReason::Ipc => "ipc",
             tasty_plugin_protocol::events::LifecycleReason::Crash => "crash",
+            tasty_plugin_protocol::events::LifecycleReason::OwnerClosed => "owner_closed",
+            tasty_plugin_protocol::events::LifecycleReason::PluginStopped => "plugin_stopped",
         };
         // 비활성 플러그인이 선언한 훅 이벤트는 새 등록에 사용할 수 없게 한다.
         self.services
@@ -598,13 +603,6 @@ impl App {
             plugin_id,
             change_kind: change_kind.to_string(),
             detail,
-        });
-    }
-
-    fn cascade_plugin_window_declared(&mut self, plugin_id: String, window_id: String) {
-        self.enqueue_plugin_host_event(crate::state::PendingHostEvent::PluginWindowDeclared {
-            plugin_id,
-            window_id,
         });
     }
 
@@ -848,12 +846,20 @@ impl App {
                     EventScope::System,
                 );
             }
-            crate::app::settings_change::announce_shortcut_change(
+            let shortcuts_changed = crate::app::settings_change::announce_shortcut_change(
                 mgr,
                 prev_keybindings.as_ref(),
                 mapping_changed,
                 &new_settings.keybindings,
             );
+            if appearance_changed || shortcuts_changed {
+                for view in self.view.views.values_mut() {
+                    if let Some(main) = view.as_main_mut() {
+                        main.webview_announced.clear();
+                        view.mark_dirty();
+                    }
+                }
+            }
         }
     }
 

@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::{PluginManager, RESTART_FAILURE_LIMIT};
 use crate::protocol::PluginRequest;
@@ -43,8 +44,8 @@ const SILENT: &str = "#!/bin/bash\nexec sleep 30\n";
 
 fn write_plugin(dir: &Path, entry: &str) -> tasty_plugin_manifest::PluginPackage {
     std::fs::create_dir_all(dir).expect("plugin dir");
-    std::fs::write(dir.join("tasty-plugin.toml"), MANIFEST).expect("manifest");
-    let path = dir.join("entry.sh");
+    std::fs::write(dir.join_local("tasty-plugin.toml"), MANIFEST).expect("manifest");
+    let path = dir.join_local("entry.sh");
     tasty_test_support::write_executable(&path, entry).expect("entry");
     tasty_plugin_manifest::PluginPackage {
         dir: dir.to_path_buf(),
@@ -70,7 +71,7 @@ fn pump_until(mgr: &mut PluginManager, what: &str, mut done: impl FnMut(&PluginM
         holds_by_every(give_up, Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
                 mgr.pump(Instant::now());
-                std::thread::sleep(Duration::from_millis(20));
+                tasty_utils::time::sleep(Duration::from_millis(20));
             }
             done(mgr)
         }),
@@ -85,7 +86,7 @@ fn shut_down(mgr: &mut PluginManager) {
     // 기한 뒤 읽기로 쓰면 관측이 아니라 새 종료가 된다. 끝난 자식만 거두는 관측 경로가 없다.
     while !mgr.poll_shutdown_all() {
         assert!(Instant::now() < give_up, "종료가 10 초 안에 안 끝났다");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
 }
 
@@ -94,7 +95,7 @@ fn shut_down(mgr: &mut PluginManager) {
 #[test]
 fn a_start_returns_before_the_plugin_connects_and_queued_requests_reach_it() {
     let home = HomeEnvGuard::tasty_home();
-    let dir = home.path().join("plugin");
+    let dir = home.path().join_local("plugin");
     let pkg = write_plugin(&dir, GATED);
     let mut mgr = manager(&pkg, Duration::from_secs(3));
 
@@ -112,8 +113,8 @@ fn a_start_returns_before_the_plugin_connects_and_queued_requests_reach_it() {
         .try_send_request(request)
         .expect("연결 전에도 요청은 큐에 들어간다");
 
-    std::fs::write(dir.join("go"), "").expect("release the plugin");
-    let first = dir.join("first-line");
+    std::fs::write(dir.join_local("go"), "").expect("release the plugin");
+    let first = dir.join_local("first-line");
     pump_until(&mut mgr, "plugin 이 첫 요청을 받는다", |_| {
         first.exists()
     });
@@ -135,7 +136,7 @@ fn a_start_returns_before_the_plugin_connects_and_queued_requests_reach_it() {
 #[test]
 fn a_plugin_that_never_connects_is_a_spawn_failure_and_repeats_auto_disable_it() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), SILENT);
+    let pkg = write_plugin(&home.path().join_local("plugin"), SILENT);
     let mut mgr = manager(&pkg, Duration::from_millis(200));
 
     for attempt in 1..=RESTART_FAILURE_LIMIT {
@@ -165,9 +166,9 @@ fn a_plugin_that_never_connects_is_a_spawn_failure_and_repeats_auto_disable_it()
 #[test]
 fn a_connection_clears_the_failure_record() {
     let home = HomeEnvGuard::tasty_home();
-    let dir = home.path().join("plugin");
+    let dir = home.path().join_local("plugin");
     let pkg = write_plugin(&dir, GATED);
-    std::fs::write(dir.join("go"), "").expect("let the plugin connect at once");
+    std::fs::write(dir.join_local("go"), "").expect("let the plugin connect at once");
     let mut mgr = manager(&pkg, Duration::from_secs(3));
     mgr.spawn_failures
         .insert(ID.to_string(), vec![Instant::now()]);
@@ -185,9 +186,9 @@ fn a_connection_clears_the_failure_record() {
 #[test]
 fn the_connection_is_registered_before_the_child_starts() {
     let home = HomeEnvGuard::tasty_home();
-    let dir = home.path().join("plugin");
+    let dir = home.path().join_local("plugin");
     let pkg = write_plugin(&dir, GATED);
-    std::fs::write(dir.join("go"), "").expect("let the plugin connect at once");
+    std::fs::write(dir.join_local("go"), "").expect("let the plugin connect at once");
     let mut mgr = manager(&pkg, Duration::from_secs(3));
     mgr.spawn_failures
         .insert(ID.to_string(), vec![Instant::now()]);
@@ -212,7 +213,7 @@ fn the_connection_is_registered_before_the_child_starts() {
 #[test]
 fn discover_and_start_settles_connections_before_it_returns() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugins").join(ID), SILENT);
+    let pkg = write_plugin(&home.path().join_local("plugins").join_local(ID), SILENT);
     let mut mgr = manager(&pkg, Duration::from_millis(200));
 
     mgr.discover_and_start();
@@ -236,7 +237,7 @@ fn discover_and_start_settles_connections_before_it_returns() {
 fn connect_failures_are_kept_per_start_and_reported_once_then_auto_disable() {
     use super::{FailureKind, FailureReport, StartState};
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), SILENT);
+    let pkg = write_plugin(&home.path().join_local("plugin"), SILENT);
     let mut mgr = manager(&pkg, Duration::from_millis(200));
 
     for attempt in 1..=RESTART_FAILURE_LIMIT {
@@ -276,10 +277,13 @@ fn an_entry_that_cannot_run_is_a_spawn_failure_of_that_start() {
     use super::{FailureKind, FailureReport, StartState};
     use std::os::unix::fs::PermissionsExt;
     let home = HomeEnvGuard::tasty_home();
-    let dir = home.path().join("plugin");
+    let dir = home.path().join_local("plugin");
     let pkg = write_plugin(&dir, SILENT);
-    std::fs::set_permissions(dir.join("entry.sh"), std::fs::Permissions::from_mode(0o644))
-        .expect("drop the execute bit");
+    std::fs::set_permissions(
+        dir.join_local("entry.sh"),
+        std::fs::Permissions::from_mode(0o644),
+    )
+    .expect("drop the execute bit");
     let mut mgr = manager(&pkg, Duration::from_millis(200));
 
     mgr.start_plugin_internal(&pkg);
@@ -309,7 +313,7 @@ fn an_entry_that_cannot_run_is_a_spawn_failure_of_that_start() {
 fn a_connected_start_reports_nothing_and_a_disable_while_starting_cancels() {
     use super::StartState;
     let home = HomeEnvGuard::tasty_home();
-    let dir = home.path().join("plugin");
+    let dir = home.path().join_local("plugin");
     let pkg = write_plugin(&dir, GATED);
     let mut mgr = manager(&pkg, Duration::from_secs(3));
 
@@ -324,7 +328,7 @@ fn a_connected_start_reports_nothing_and_a_disable_while_starting_cancels() {
         m.retiring_count() == 0
     });
 
-    std::fs::write(dir.join("go"), "").expect("let the plugin connect at once");
+    std::fs::write(dir.join_local("go"), "").expect("let the plugin connect at once");
     mgr.enable(ID).expect("enable");
     let second = mgr.start_status(ID).expect("start").generation;
     assert_ne!(first, second);

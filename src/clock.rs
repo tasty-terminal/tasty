@@ -8,7 +8,13 @@ use jiff::civil::DateTime;
 use jiff::tz::{AmbiguousOffset, TimeZone};
 use std::time::SystemTime;
 
+#[allow(clippy::disallowed_methods, reason = "jiff 현재 시각 진입점")]
+pub(crate) fn now() -> Timestamp {
+    Timestamp::now()
+}
+
 /// 이 컴퓨터의 시간대. 알아낼 수 없으면 UTC처럼 동작하는 값이다.
+#[allow(clippy::disallowed_methods, reason = "시스템 시간대 진입점")]
 pub(crate) fn local_zone() -> TimeZone {
     TimeZone::system()
 }
@@ -99,7 +105,7 @@ pub(crate) fn civil_in(civil: DateTime, tz: &TimeZone, pattern: &str) -> Option<
 
 /// 지금 UTC 시각의 rfc3339 문자열. 초 단위이고 `Z` 로 끝난다(`2026-11-18T01:02:03Z`).
 pub(crate) fn utc_now_rfc3339() -> String {
-    utc_rfc3339(Timestamp::now())
+    utc_rfc3339(crate::clock::now())
 }
 
 fn utc_rfc3339(at: Timestamp) -> String {
@@ -109,7 +115,7 @@ fn utc_rfc3339(at: Timestamp) -> String {
 /// 지금 UTC 시각의 rfc3339 문자열. 밀리초 세 자리이고 `Z` 로 끝난다(`2026-11-18T01:02:03.456Z`).
 /// 진단 로그의 줄 머리 시각에 쓴다. 규칙은 `docs/dev-guide/crash-diagnostics.md` "로그 시각 규칙".
 pub(crate) fn utc_now_rfc3339_millis() -> String {
-    utc_rfc3339_millis(Timestamp::now())
+    utc_rfc3339_millis(crate::clock::now())
 }
 
 /// `at` 을 UTC 밀리초 rfc3339로 쓴다. 소수가 0이어도 세 자리를 쓴다(`.000Z`).

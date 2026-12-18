@@ -53,6 +53,11 @@ impl GpuState {
         crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Configure);
         crate::stall_watchdog::StallSite::Configure.take();
         self.surface.configure(&self.device, &self.config);
+        #[cfg(target_os = "macos")]
+        {
+            super::drawable::main(&self.drawable_window);
+            self.timeout_count = 0;
+        }
         self.surface_invalid = false;
         tracing::debug!(target: "tasty::gpu::surface", phase = "configure", width, height, force,
             elapsed_us = start.elapsed().as_micros() as u64);
@@ -66,7 +71,11 @@ impl GpuState {
 
     pub(super) fn acquire_surface(&mut self) -> Result<wgpu::SurfaceTexture, wgpu::SurfaceError> {
         let start = Instant::now();
+        crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Acquire);
         let result = self.surface.get_current_texture();
+        crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::None);
+        #[cfg(target_os = "macos")]
+        self.observe_timeout(result.as_ref().err());
         if matches!(
             result,
             Err(wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated)
@@ -78,6 +87,14 @@ impl GpuState {
         result
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn observe_timeout(&mut self, error: Option<&wgpu::SurfaceError>) {
+        if repeated_timeout(&mut self.timeout_count, error) {
+            tracing::warn!("reconfiguring Metal surface after three drawable timeouts");
+            self.reconfigure(self.size);
+        }
+    }
+
     pub(super) fn present_surface(&self, output: wgpu::SurfaceTexture) {
         let start = Instant::now();
         output.present();
@@ -86,8 +103,31 @@ impl GpuState {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn repeated_timeout(count: &mut u8, error: Option<&wgpu::SurfaceError>) -> bool {
+    if matches!(error, Some(wgpu::SurfaceError::Timeout)) {
+        *count = count.saturating_add(1);
+    } else {
+        *count = 0;
+    }
+    *count >= 3
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reconfigure_only_after_three_consecutive_timeouts() {
+        let mut count = 0;
+        let timeout = Some(&wgpu::SurfaceError::Timeout);
+        for reset in [None, Some(&wgpu::SurfaceError::Lost)] {
+            assert!(!repeated_timeout(&mut count, timeout));
+            assert!(!repeated_timeout(&mut count, timeout));
+            assert!(!repeated_timeout(&mut count, reset));
+        }
+        assert!(!repeated_timeout(&mut count, timeout));
+        assert!(!repeated_timeout(&mut count, timeout));
+        assert!(repeated_timeout(&mut count, timeout));
+    }
     use super::*;
     #[test]
     fn unchanged_valid_dimensions_skip_but_recovery_forces_configure() {

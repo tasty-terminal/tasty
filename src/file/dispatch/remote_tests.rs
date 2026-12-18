@@ -5,6 +5,7 @@ use crate::file::dispatch::picker_apply::tests::build_test_core;
 use crate::file::dispatch::{FileDispatchOrigin, apply_identify_result};
 use crate::file::format::{DetectDepth, DetectorId, FileTarget};
 use crate::file::handler::{FileHandler, HandlerAction, HandlerId, HandlerOwner};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_plugin_protocol::host_port::FileHandlerRegistryPort;
 
@@ -31,6 +32,8 @@ fn register_kind(
         "display_name_i18n_key": "surface.kind.markdown",
         "rendering": "webview",
         "records_recent": true,
+        "mirror_content": kind == "markdown",
+        "remote_http_serve": kind == "html",
     }))
     .expect("kind decl");
     let (host_cmd_tx, _host_cmd_rx) = std::sync::mpsc::channel();
@@ -85,6 +88,17 @@ fn apply_on_mirror(
     crate::runtime::engine_session::EngineSession,
     usize,
 ) {
+    apply_placed(origin, Default::default())
+}
+
+fn apply_placed(
+    origin: FileDispatchOrigin,
+    place: crate::file::handler::OpenPlacement,
+) -> (
+    crate::state::RequestContext,
+    crate::runtime::engine_session::EngineSession,
+    usize,
+) {
     let (mut core, _) = build_test_core();
     let (mut state, mut engine_session) = crate::state::tests::test_mirror_state();
     let mut engine = engine_session.borrow_mut();
@@ -94,6 +108,10 @@ fn apply_on_mirror(
         "com.tasty.markdown",
         serde_json::json!({"kind": "open_surface", "surface_kind": "markdown", "param_key": "file"}),
     );
+    engine
+        .runtime
+        .file_handler
+        .set_user_open_placement(&HandlerId::new("com.tasty.markdown/open"), Some(place));
     let sid = engine
         .workspace_at(0)
         .expect("workspace index is valid")
@@ -904,7 +922,7 @@ fn opens_tab(pending: &[crate::intent::DispatchedIntent]) -> bool {
         .any(|request| matches!(request.body, crate::intent::Intent::NewTab { .. }))
 }
 
-/// 플랫폼마다 절대 경로인 시험용 폴더. 제품과 같은 `std::path::absolute` 로 먼저 절대화해 두므로 제품이 다시
+/// 플랫폼마다 절대 경로인 시험용 폴더. 제품과 같은 `tasty_utils::path_resolve::absolute_native` 로 먼저 절대화해 두므로 제품이 다시
 /// 절대화해도 문자열이 그대로라 입력과 기대값에 함께 쓴다(`/tmp/..` 는 Windows 에서 드라이브 없는 루트 상대
 /// 경로이고, temp 폴더가 상대 경로이거나 `.`·중복 구분자를 담으면 절대화가 문자열을 바꾼다).
 fn fixture_dir() -> std::path::PathBuf {
@@ -913,19 +931,23 @@ fn fixture_dir() -> std::path::PathBuf {
 }
 
 fn fixture_dir_under(base: std::path::PathBuf) -> std::path::PathBuf {
-    std::path::absolute(base.join("fhfall")).expect("absolute fixture dir")
+    tasty_utils::path_resolve::absolute_native(base.join_local("fhfall"))
+        .expect("absolute fixture dir")
 }
 
 /// 픽스처 폴더는 기준 폴더가 상대 경로여도 절대 경로이고, 제품의 절대화를 다시 거쳐도 문자열이 같다.
 #[test]
 fn the_fixture_dir_is_already_absolute() {
-    let relative_base = std::path::Path::new("tmp").join(".").join("base");
+    let relative_base = std::path::Path::new("tmp")
+        .join_local(".")
+        .join_local("base");
     for dir in [fixture_dir(), fixture_dir_under(relative_base)] {
         assert!(dir.is_absolute(), "{}", dir.display());
-        let again = std::path::absolute(dir.join("a.md")).expect("absolute");
+        let again =
+            tasty_utils::path_resolve::absolute_native(dir.join_local("a.md")).expect("absolute");
         assert_eq!(
             again.to_string_lossy(),
-            dir.join("a.md").to_string_lossy(),
+            dir.join_local("a.md").to_string_lossy(),
             "{}",
             dir.display()
         );
@@ -968,8 +990,8 @@ fn a_downloaded_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() 
     // 픽스처가 데이터 홈을 테스트 폴더로 바꾸므로 경로는 픽스처를 만든 뒤 계산한다.
     let downloaded = || {
         crate::remote::file_download::client::run_root()
-            .join("run-1")
-            .join("notes.md")
+            .join_local("run-1")
+            .join_local("notes.md")
     };
     let pending = open_locally(true, downloaded, FileDispatchOrigin::User);
     assert!(!opens_tab(&pending), "{pending:?}");
@@ -977,11 +999,11 @@ fn a_downloaded_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() 
         created_workspace(&pending).expect("a new workspace");
     assert!(request.origin.is_user());
     assert_eq!(kind, "markdown");
-    let run_dir = std::path::Path::new("download-run").join("run-1");
+    let run_dir = std::path::Path::new("download-run").join_local("run-1");
     assert!(
         surface_params["file"]
             .as_str()
-            .is_some_and(|f| std::path::Path::new(f).ends_with(run_dir.join("notes.md"))),
+            .is_some_and(|f| std::path::Path::new(f).ends_with(run_dir.join_local("notes.md"))),
         "{surface_params}"
     );
     // cwd 는 파일의 상위 폴더, 이름은 자동 이름이다.
@@ -1001,7 +1023,7 @@ fn a_downloaded_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() 
 #[test]
 fn a_local_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() {
     use crate::file::dispatch::FileResultPlace;
-    let local = || fixture_dir().join("other.md");
+    let local = || fixture_dir().join_local("other.md");
     let pending = open_locally(true, local, FileDispatchOrigin::User);
     assert!(!opens_tab(&pending), "{pending:?}");
     let (request, kind, surface_params, cwd, name) =
@@ -1010,21 +1032,24 @@ fn a_local_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() {
     assert_eq!(kind, "markdown");
     assert_eq!(
         surface_params["file"],
-        fixture_dir().join("other.md").to_string_lossy().as_ref()
+        fixture_dir()
+            .join_local("other.md")
+            .to_string_lossy()
+            .as_ref()
     );
     assert_eq!(cwd, Some(fixture_dir().as_path()));
     assert!(name.is_none());
 
-    // 상대 경로는 프로세스 cwd 로 절대화해 인자와 cwd 가 같은 파일을 가리키게 한다.
+    // 상대 경로는 시작 폴더 기준으로 절대화해 인자와 cwd 가 같은 파일을 가리키게 한다.
     let pending = open_locally(true, || "docs/notes.md".into(), FileDispatchOrigin::User);
     let (_, _, surface_params, cwd, _) = created_workspace(&pending).expect("a new workspace");
-    let base = std::env::current_dir().expect("cwd");
-    assert_eq!(cwd, Some(base.join("docs").as_path()));
+    let base = tasty_utils::path_resolve::absolute_native(".").expect("launch dir");
+    assert_eq!(cwd, Some(base.join_local("docs").as_path()));
     assert_eq!(
         surface_params["file"]
             .as_str()
             .map(std::path::PathBuf::from),
-        Some(base.join("docs").join("notes.md"))
+        Some(base.join_local("docs").join_local("notes.md"))
     );
 
     let pending = open_locally(false, local, FileDispatchOrigin::User);
@@ -1052,7 +1077,7 @@ fn a_local_file_opened_on_an_active_mirror_goes_to_a_new_local_workspace() {
 /// 사용자 출처에서만 선택을 옮기므로(journal completion) 사용자 포커스는 그대로다.
 #[test]
 fn an_agent_open_on_an_active_mirror_does_not_move_focus() {
-    let local = || fixture_dir().join("agent.md");
+    let local = || fixture_dir().join_local("agent.md");
     let origin = FileDispatchOrigin::Agent;
     {
         let pending = open_locally(true, local, origin);
@@ -1081,7 +1106,7 @@ fn an_open_with_no_workspace_goes_to_a_new_workspace() {
         &mut core,
         &mut state,
         &mut engine,
-        FileTarget::new(fixture_dir().join("empty.md")),
+        FileTarget::new(fixture_dir().join_local("empty.md")),
         Some(DetectorId::new("remote-test")),
         None,
         crate::file::dispatch::FileDispatchPolicy {
@@ -1108,6 +1133,7 @@ fn a_non_tab_draft_sends_the_open_to_a_new_workspace() {
         param_key: crate::file::dispatch::URL_SURFACE_PARAM_KEY.into(),
     };
     let split_pane = |anchor| tasty_ipc::stream::StructuralOp::SplitPane {
+        placement: Default::default(),
         anchor_surface_id: anchor,
         direction: tasty_ipc::stream::SplitAxis::Vertical,
         surface_kind: "terminal".into(),
@@ -1169,7 +1195,7 @@ fn a_picked_tab_handler_for_a_local_file_on_a_mirror_pane_opens_a_new_workspace(
         &mut state,
         &mut engine,
         crate::file::dispatch::DispatchTarget::File(FileTarget::new(
-            fixture_dir().join("picked.md"),
+            fixture_dir().join_local("picked.md"),
         )),
         crate::state::FileHandlerPickerResult::Selected(HandlerId::new("com.tasty.markdown/open")),
         None,
@@ -1211,7 +1237,7 @@ fn the_place_is_judged_by_its_own_workspace_not_the_active_one() {
             engine,
             open_surface("markdown"),
             crate::file::dispatch::DispatchTarget::File(FileTarget::new(
-                fixture_dir().join("mixed.md"),
+                fixture_dir().join_local("mixed.md"),
             )),
             place,
         )
@@ -1285,8 +1311,8 @@ fn a_downloaded_file_follows_the_place_its_request_chose() {
     use crate::file::dispatch::FileResultPlace;
     let downloaded = || {
         crate::remote::file_download::client::run_root()
-            .join("run-1")
-            .join("notes.md")
+            .join_local("run-1")
+            .join_local("notes.md")
     };
     let pending = open_locally_at(false, downloaded, FileDispatchOrigin::User, |_| {
         FileResultPlace::NewLocalWorkspace
@@ -1658,4 +1684,68 @@ fn a_picker_whose_origin_surface_is_gone_reads_no_mirror_state() {
     let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == host), "{texts:?}");
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn mirror_file_open_forwards_the_requested_placement() {
+    use crate::app::services::impl_mirror::{ClientCwd, build_mirror_forward_op};
+    use crate::file::handler::OpenPlacement::*;
+    use tasty_ipc::stream::{SplitAxis, SplitPlacement, StructuralOp};
+    for place in [SurfaceRight, PaneLeft, NewWorkspace] {
+        let (state, engine, _) = apply_placed(FileDispatchOrigin::User, place);
+        let anchor = engine.core_state.workspace_at(0).unwrap().all_surface_ids()[0];
+        let wire = state
+            .pending_intents
+            .iter()
+            .find_map(|request| {
+                let crate::intent::Intent::Domain(intent) = &request.body else {
+                    return None;
+                };
+                build_mirror_forward_op(
+                    &engine.core_state,
+                    intent,
+                    &ClientCwd {
+                        presentation: None,
+                        inherit: false,
+                    },
+                )
+            })
+            .expect("forwarded file creation");
+        assert_eq!(wire.anchor_surface_id(), anchor);
+        match (place, wire) {
+            (
+                SurfaceRight,
+                StructuralOp::SplitSurface {
+                    direction: SplitAxis::Vertical,
+                    placement: SplitPlacement::After,
+                    surface_kind,
+                    params,
+                    ..
+                },
+            )
+            | (
+                PaneLeft,
+                StructuralOp::SplitPane {
+                    direction: SplitAxis::Vertical,
+                    placement: SplitPlacement::Before,
+                    surface_kind,
+                    params,
+                    ..
+                },
+            )
+            | (
+                NewWorkspace,
+                StructuralOp::NewWorkspace {
+                    surface_kind,
+                    params,
+                    ..
+                },
+            ) => {
+                assert_eq!(surface_kind, "markdown");
+                assert_eq!(params["file"], "/remote/doc.md");
+            }
+            other => panic!("wrong mirror destination {other:?}"),
+        }
+    }
 }

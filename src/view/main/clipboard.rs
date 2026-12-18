@@ -1,6 +1,10 @@
 use super::MainView;
+use crate::adapters::ui::input::edit_key::{EditKey, EditKeyHold, Outcome, Release};
 use crate::app::command::{DomainIntent, SendPayload};
 use crate::runtime::engine_read::EngineRead;
+use std::time::Instant;
+use tasty_utils::local_path::LocalPathExt as _;
+use winit::event::WindowEvent;
 
 /// bracketed paste 시작·본문·끝을 같은 큐 순서로 보낸다.
 /// mirror 입력도 원격 PTY로 전달하므로 이미지 업로드 뒤 원격 경로 삽입에 재사용한다.
@@ -69,8 +73,39 @@ pub(crate) fn dispatch_bound_paste(
 /// A terminal paste whose content is still being read. It is delivered only while the surface
 /// that was focused at the key press is still focused and still the same surface.
 pub(crate) struct PendingPaste {
+    id: u64,
+    started: Instant,
+    cancelled: bool,
     target: Option<crate::runtime::surface_binding::SurfaceBinding>,
     scope: crate::adapters::ui::ToastScope,
+}
+
+pub(super) struct PasteKey {
+    id: u64,
+    hold: EditKeyHold<WindowEvent>,
+}
+
+/// An absent result only means "still reading" while this request owns the transfer.
+fn paste_outcome<T>(
+    current: bool,
+    result: Option<T>,
+    waiting: bool,
+    expired: bool,
+    deliver: impl FnOnce(T) -> bool,
+) -> Option<Outcome> {
+    if !current {
+        return Some(Outcome::TargetGone);
+    }
+    match result {
+        Some(value) => Some(if deliver(value) {
+            Outcome::Acted
+        } else {
+            Outcome::NotActed
+        }),
+        None if !waiting => Some(Outcome::TargetGone),
+        None if expired => Some(Outcome::TimedOut),
+        None => None,
+    }
 }
 
 /// What a terminal paste did by the time it returns.
@@ -110,51 +145,117 @@ impl MainView {
                 let target = sid.and_then(|sid| {
                     crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)
                 });
-                self.pending_terminal_paste = Some(PendingPaste { target, scope });
+                use std::sync::atomic::{AtomicU64, Ordering};
+                static NEXT: AtomicU64 = AtomicU64::new(1);
+                self.pending_terminal_paste = Some(PendingPaste {
+                    id: NEXT.fetch_add(1, Ordering::Relaxed),
+                    started: Instant::now(),
+                    cancelled: false,
+                    target,
+                    scope,
+                });
                 TerminalPaste::Pending
             }
         }
     }
 
-    /// Delivers a paste read in the background. A result for a window that lost keyboard focus, or
-    /// a surface that is no longer focused or was replaced, is dropped; so is its failure toast.
-    pub(crate) fn poll_terminal_paste(&mut self, engine: &EngineRead<'_>) {
-        if self.pending_terminal_paste.is_none() {
-            return;
+    pub(super) fn terminal_paste_id(&self) -> Option<u64> {
+        self.pending_terminal_paste.as_ref().map(|p| p.id)
+    }
+
+    pub(super) fn hold_terminal_paste(&mut self, before: Option<u64>, event: &WindowEvent) {
+        if let Some(id) = self.terminal_paste_id()
+            && before != Some(id)
+            && self.terminal_paste_key.is_none()
+        {
+            self.terminal_paste_key = Some(PasteKey {
+                id,
+                hold: EditKeyHold::new(event.clone(), EditKey::Paste, true),
+            });
         }
-        let Some(result) = self.clipboard.poll_paste() else {
-            if !self.clipboard.paste_pending() {
-                self.pending_terminal_paste = None;
-            }
-            return;
-        };
-        let Some(pending) = self.pending_terminal_paste.take() else {
-            return;
-        };
-        if !pending_target_is_current(
-            &pending,
-            engine,
-            self.base.state.focused,
-            self.state.focused_surface_id(engine),
-        ) {
-            #[cfg(target_os = "linux")]
-            self.clipboard.discard_paste_image();
-            tracing::debug!("terminal paste dropped: its window or surface is no longer focused");
-            return;
+    }
+
+    pub(super) fn cancel_terminal_paste_target(&mut self) {
+        if let Some(p) = self.pending_terminal_paste.as_mut() {
+            p.cancelled = true;
         }
-        let sid = pending.target.as_ref().map(|t| t.surface_id());
-        if self.deliver_paste(engine, result, pending.scope, sid) {
-            self.record_paste_typing(engine, sid, std::time::Instant::now());
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn oldest_terminal_paste_input(&self) -> Option<Instant> {
+        self.terminal_paste_key.as_ref()?.hold.oldest_queued_at()
+    }
+
+    pub(crate) fn queue_behind_terminal_paste(
+        &mut self,
+        event: &impl crate::gfx::gpu::edit_keys::LineEntry<WindowEvent>,
+        at: Instant,
+    ) -> bool {
+        let Some(key) = self.terminal_paste_key.as_mut() else {
+            return false;
+        };
+        if !event.queues_behind_hold() && !event.is_pointer() {
+            return false;
+        }
+        key.hold.queue_item(event.line_item(at));
+        true
+    }
+
+    pub(crate) fn poll_terminal_paste(
+        &mut self,
+        engine: &EngineRead<'_>,
+    ) -> Option<Release<WindowEvent>> {
+        let outcome = if self
+            .terminal_paste_key
+            .as_ref()
+            .is_some_and(|key| Some(key.id) != self.terminal_paste_id())
+        {
+            Outcome::TargetGone
         } else {
-            tracing::debug!("background terminal paste delivered nothing");
+            self.poll_terminal_delivery(engine)?
+        };
+        self.terminal_paste_key
+            .take()
+            .map(|key| key.hold.resolve(outcome))
+    }
+
+    fn poll_terminal_delivery(&mut self, engine: &EngineRead<'_>) -> Option<Outcome> {
+        let pending = self.pending_terminal_paste.as_ref()?;
+        let current = !pending.cancelled
+            && pending_target_is_current(
+                pending,
+                engine,
+                self.base.state.focused,
+                self.state.focused_surface_id(engine),
+            )
+            && (self.terminal_paste_key.is_none() || !self.state.window_keys_to_overlay());
+        let result = self.clipboard.poll_paste();
+        let waiting = result.is_none() && self.clipboard.paste_pending();
+        let expired = pending.started.elapsed() >= crate::file::drag::PASTE_LIMIT;
+        let sid = pending.target.as_ref().map(|t| t.surface_id());
+        let scope = pending.scope.clone();
+        let outcome = paste_outcome(current, result, waiting, expired, |result| {
+            self.deliver_paste(engine, result, scope.clone(), sid)
+        })?;
+        self.pending_terminal_paste = None;
+        if outcome == Outcome::Acted {
+            self.record_paste_typing(engine, sid, Instant::now());
+        } else if outcome == Outcome::TimedOut {
+            self.state.clipboard_error_toast(
+                &crate::clipboard::error::ClipboardError::TransferFailed(
+                    "terminal clipboard timed out".into(),
+                ),
+                scope,
+            );
         }
         #[cfg(target_os = "linux")]
         self.clipboard.discard_paste_image();
+        Some(outcome)
     }
 
     /// A terminal paste is being read; the event loop keeps polling.
     pub(crate) fn terminal_paste_pending(&self) -> bool {
-        self.pending_terminal_paste.is_some()
+        self.pending_terminal_paste.is_some() || self.terminal_paste_key.is_some()
     }
 
     fn deliver_paste(
@@ -263,7 +364,7 @@ impl MainView {
         let PasteContent::Text(text) = &content else {
             return content;
         };
-        let captures = tasty_utils::path::tasty_home().map(|home| home.join("screenshots"));
+        let captures = tasty_utils::path::tasty_home().map(|home| home.join_local("screenshots"));
         if !captures.is_some_and(|dir| is_capture_path(text, &dir)) {
             return content;
         }
@@ -316,8 +417,7 @@ fn is_capture_path(text: &str, captures: &std::path::Path) -> bool {
 
 /// `paste-<ms>.png` 파일명 규약 — 로컬 temp 파일명과 원격 저장 basename 이 공유.
 fn clipboard_image_file_name() -> String {
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let timestamp = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .unwrap_or_default()
         .as_millis();
     format!("paste-{}.png", timestamp)
@@ -409,6 +509,40 @@ impl crate::state::MainViewState {
 mod tests {
     use super::*;
 
+    #[test]
+    fn terminal_paste_releases_the_key_once_and_preserves_following_input() {
+        use crate::adapters::ui::input::edit_key::LineItem;
+        let decide = |current, result, waiting, expired| {
+            paste_outcome(
+                current,
+                result,
+                waiting,
+                expired,
+                |read: Result<&str, ()>| {
+                    assert!(current);
+                    read.is_ok_and(|s| !s.is_empty())
+                },
+            )
+        };
+        assert_eq!(decide(true, None, true, false), None);
+        for (state, replay) in [
+            (decide(true, Some(Ok("")), false, false), true),
+            (decide(true, Some(Err(())), false, false), true),
+            (decide(true, None, true, true), true),
+            (decide(true, Some(Ok("abc")), false, false), false),
+            (decide(true, None, false, true), false),
+            (decide(false, Some(Ok("")), false, false), false),
+            (decide(false, None, true, true), false),
+        ] {
+            let mut key = EditKeyHold::new(1, EditKey::Paste, true);
+            let at = Instant::now();
+            key.queue_item(LineItem::Event(2, at));
+            let (original, rest) = key.resolve(state.unwrap()).split();
+            assert_eq!(original, replay.then_some((1, EditKey::Paste)));
+            assert!(matches!(rest.as_slice(), [LineItem::Event(2,t)] if *t == at));
+        }
+    }
+
     /// Given 붙여넣기를 읽는 중, When 포커스가 바뀌거나 surface가 바뀌었다, Then 늦은 결과는 버린다.
     #[test]
     fn a_late_paste_reaches_only_the_surface_still_focused() {
@@ -430,6 +564,9 @@ mod tests {
             .expect("workspace")
             .all_surface_ids()[0];
         let pending = PendingPaste {
+            id: 1,
+            started: Instant::now(),
+            cancelled: false,
             target: crate::runtime::surface_binding::SurfaceBinding::capture(&session.read(), sid),
             scope: crate::adapters::ui::ToastScope::Window,
         };
@@ -461,12 +598,15 @@ mod tests {
 
     #[test]
     fn only_a_file_directly_in_the_capture_folder_is_a_capture_path() {
-        let captures = std::path::Path::new("fixture-home").join("screenshots");
-        let shot = captures.join("screenshot-1.png");
+        let captures = std::path::Path::new("fixture-home").join_local("screenshots");
+        let shot = captures.join_local("screenshot-1.png");
         assert!(is_capture_path(&shot.to_string_lossy(), &captures));
         assert!(!is_capture_path("screenshot-1.png", &captures));
         assert!(!is_capture_path(
-            &captures.join("nested").join("a.png").to_string_lossy(),
+            &captures
+                .join_local("nested")
+                .join_local("a.png")
+                .to_string_lossy(),
             &captures
         ));
         assert!(!is_capture_path("some copied text", &captures));

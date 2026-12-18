@@ -2,6 +2,7 @@
 //! 기대 글은 lang 파일을 이 시험에서 따로 읽어 만들고, 길이·자르는 위치는 디자이너 보고서의 값이다.
 
 use std::collections::HashMap;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_appearance::toast_kind::ToastKind;
@@ -25,8 +26,8 @@ const PAGE_VIEW_NAMES: [&str; 3] = [
 /// `lang/{code}.toml`을 점 키로 펼친 표.
 fn lang_table(code: &str) -> HashMap<String, String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../lang")
-        .join(format!("{code}.toml"));
+        .join_local("../../lang")
+        .join_local(format!("{code}.toml"));
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 을 읽지 못했다: {e}", path.display()));
     let value: toml::Value = toml::from_str(&text)

@@ -1,5 +1,6 @@
 use crate::i18n::t;
 use crate::theme;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
@@ -381,7 +382,7 @@ pub(super) fn begin_reinstall(
     if entry.builtin
         && let Some(root) = tasty_host_plugin::bundle_root()
     {
-        let source = root.join(&entry.id);
+        let source = root.join_local(&entry.id);
         if source.is_dir() {
             ui_state.add_path_input = source.to_string_lossy().into_owned();
             try_validate_path(ui_state, snapshot);
@@ -890,7 +891,7 @@ mod tests {
     fn the_add_tab_judges_an_unsigned_folder_as_unverified() {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(
-            dir.path().join("tasty-plugin.toml"),
+            dir.path().join_local("tasty-plugin.toml"),
             "id = \"com.example.p\"\n",
         )
         .expect("manifest");
@@ -913,14 +914,14 @@ mod tests {
         assert_eq!(missing.title_key(), "plugins.add_read_error");
 
         // TOML로 읽을 수 없어도 읽기 실패다.
-        std::fs::write(dir.path().join("tasty-plugin.toml"), "id = ").expect("write");
+        std::fs::write(dir.path().join_local("tasty-plugin.toml"), "id = ").expect("write");
         validate(&mut ui_state);
         let broken = ui_state.add_error.clone().expect("broken toml");
         assert_eq!(broken.title_key(), "plugins.add_read_error");
 
         // 읽었지만 선언 검사에 실패하면 검증 실패이고, 둘째 줄은 검사 메시지다.
         std::fs::write(
-            dir.path().join("tasty-plugin.toml"),
+            dir.path().join_local("tasty-plugin.toml"),
             r#"
                 manifest_version = 1
                 id = "Not A Valid Id"

@@ -8,6 +8,7 @@ use crate::app::journal::{EngineSession, JournalApplication};
 use crate::runtime::journal_product::EngineSelection;
 use crate::runtime::layout_stream::DisplayId;
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn session() -> EngineSession {
     let mut settings = crate::settings::Settings::default();
@@ -141,7 +142,7 @@ fn ready_damage_only_display_id_counts_for_issue() {
     write_display_stream(&mut session, DisplayId(5));
     let database = tasty_utils::path::tasty_home()
         .unwrap()
-        .join("structure/journal.db");
+        .join_local("structure/journal.db");
     let connection = rusqlite::Connection::open(database).unwrap();
     // 닫을 때 남긴 snapshot을 이 모델 판으로 읽지 않게 해, 적재가 이벤트를 처음부터 다시 읽게 한다.
     connection

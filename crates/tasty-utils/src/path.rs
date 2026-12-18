@@ -4,6 +4,7 @@
 //! (`themes_dir`, `default_db_path`, `config_path` 등) 는 각 도메인 crate 가
 //! 이 함수를 호출해 자체 정의한다 — utils 는 *공통 기반* 만 제공.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::{Path, PathBuf};
 
 use directories::BaseDirs;
@@ -36,16 +37,16 @@ pub fn tasty_home() -> Option<PathBuf> {
     } else {
         ".tasty"
     };
-    BaseDirs::new().map(|dirs| dirs.home_dir().join(dirname))
+    os_home_dir().map(|home| home.join_local(dirname))
 }
 
 /// 같은 사용자의 알려진 데이터 루트: 지금 루트([`tasty_home`])와 release·debug 기본 루트. 겹치는
 /// 것은 한 번만 든다. 직접 포트 attach가 그 포트의 연결 레코드를 찾을 때 쓴다.
 pub fn known_homes() -> Vec<PathBuf> {
     let mut homes: Vec<PathBuf> = tasty_home().into_iter().collect();
-    if let Some(dirs) = BaseDirs::new() {
+    if let Some(root) = os_home_dir() {
         for name in [".tasty", ".tasty-debug"] {
-            let home = dirs.home_dir().join(name);
+            let home = root.join_local(name);
             if !homes.contains(&home) {
                 homes.push(home);
             }
@@ -100,7 +101,16 @@ pub fn pop_home_override() {
 /// 홈 자체가 필요한 경로(`~/.ssh/config` 등 tasty 밖의 규약 경로)에는 쓸 수 없다.
 /// 이 함수는 override 를 보지 않는다 — 다른 프로그램(ssh 등)이 읽는 경로를 계산하는
 /// 용도라, tasty 의 테스트용 루트 이동이 그 프로그램의 홈까지 옮기지는 않기 때문이다.
+/// 프로세스 시작 때 고정한 OS 홈을 쓴다. 시험용 OS 홈 override만 이 값을 대신한다.
 pub fn os_home_dir() -> Option<PathBuf> {
+    crate::path_resolve::os_home()
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "프로세스 초기화에서만 실제 OS 홈을 읽는 경계"
+)]
+pub(super) fn read_os_home() -> Option<PathBuf> {
     BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf())
 }
 
@@ -297,9 +307,9 @@ mod tests {
         let Some(home) = os_home_dir() else {
             return; // 홈을 못 찾는 환경(컨테이너 등)에서는 검증 대상 자체가 없다.
         };
-        let expected = format!("~/{}", Path::new("workspace").join("tasty").display());
+        let expected = format!("~/{}", Path::new("workspace").join_local("tasty").display());
         assert_eq!(
-            tilde_abbreviate(&home.join("workspace").join("tasty")),
+            tilde_abbreviate(&home.join_local("workspace").join_local("tasty")),
             expected
         );
     }
@@ -318,7 +328,7 @@ mod tests {
         // 루트 직하가 아닌 실제 환경에서 부모가 존재한다.
         let outside = home.parent().map_or_else(
             || PathBuf::from("/definitely-not-home"),
-            |parent| parent.join("__tasty_not_home__"),
+            |parent| parent.join_local("__tasty_not_home__"),
         );
         assert_eq!(tilde_abbreviate(&outside), outside.display().to_string());
     }
@@ -326,7 +336,7 @@ mod tests {
     #[test]
     fn tilde_abbreviate_leaves_relative_paths_untouched() {
         // 상대경로는 어떤 절대 홈으로도 strip 되지 않는다.
-        let rel = Path::new("relative").join("file.txt");
+        let rel = Path::new("relative").join_local("file.txt");
         assert_eq!(tilde_abbreviate(&rel), rel.display().to_string());
     }
 
@@ -353,15 +363,15 @@ mod tests {
     #[test]
     fn backups_do_not_clobber_each_other() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("config.toml");
+        let path = tmp.path().join_local("config.toml");
 
         std::fs::write(&path, "first").unwrap();
         let first = preserve_corrupt_file(&path).unwrap().unwrap();
-        assert_eq!(first, tmp.path().join("config.toml.bak"));
+        assert_eq!(first, tmp.path().join_local("config.toml.bak"));
 
         std::fs::write(&path, "second").unwrap();
         let second = preserve_corrupt_file(&path).unwrap().unwrap();
-        assert_eq!(second, tmp.path().join("config.toml.bak.2"));
+        assert_eq!(second, tmp.path().join_local("config.toml.bak.2"));
 
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "first");
         assert_eq!(std::fs::read_to_string(&second).unwrap(), "second");
@@ -372,7 +382,7 @@ mod tests {
     #[test]
     fn already_moved_file_is_not_a_failure() {
         let tmp = tempfile::tempdir().unwrap();
-        let missing = tmp.path().join("config.toml");
+        let missing = tmp.path().join_local("config.toml");
         assert_eq!(preserve_corrupt_file(&missing).unwrap(), None);
     }
 }

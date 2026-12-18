@@ -1,6 +1,8 @@
 //! Ask polkit about this process. No elevated command is launched.
 use super::AuthResult;
 use std::process::{Command, Stdio};
+#[cfg(test)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn start_ticks(stat: &str) -> Option<u64> {
     // Field 2 (comm) may contain spaces and right parentheses. Field 22 is starttime.
@@ -89,7 +91,7 @@ mod tests {
             return;
         }
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("bus");
+        let path = temp.path().join_local("bus");
         let listener = UnixListener::bind(&path).unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = format!("unix:path={}", path.display());

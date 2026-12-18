@@ -234,3 +234,79 @@ fn rows_follow_the_run_order_and_match_handlers_for_after_save() {
         .collect();
     assert_eq!(saved, run, "저장 뒤 목록과 실행 순서가 같다");
 }
+
+#[test]
+fn placement_draft_preserves_the_plugin_and_other_overrides() {
+    use tasty_plugin_protocol::host_port::FileHandlerRegistryPort;
+    let (reg, catalog) = registry();
+    FileHandlerRegistryPort::install_plugin_handlers(
+        reg.as_ref(),
+        "com.tasty.markdown",
+        &[
+            serde_json::json!({"id":"viewer","priority":50,"detector":"markdown","action":{"kind":"open_surface","surface_kind":"markdown","param_key":"file"}}),
+        ],
+    );
+    let id = HandlerId::new("com.tasty.markdown/viewer");
+    let mut draft = FileHandlerEditDraft::default();
+    draft
+        .handler_placement
+        .insert(id.clone(), Some(OpenPlacement::SurfaceRight));
+    let row = handler_rows(&catalog, &draft)
+        .into_iter()
+        .find(|r| r.id == id)
+        .unwrap();
+    assert!(row.surface && matches!(row.owner, HandlerOwner::Plugin(_)));
+    assert_eq!(row.pending, Some(HdlPending::Placement));
+    assert_eq!(row_trailing(&row), FhTrailing::Undo);
+    let unrelated = HandlerId::new("user/other");
+    draft
+        .handler_placement
+        .insert(unrelated.clone(), Some(OpenPlacement::PaneUp));
+    undo_handler(&mut draft, &row);
+    assert!(draft.handler_placement.contains_key(&unrelated));
+    assert!(!draft.handler_placement.contains_key(&id));
+    drop(draft);
+    assert!(reg.export_user_config().is_empty());
+    let mut draft = FileHandlerEditDraft::default();
+    draft
+        .handler_placement
+        .insert(id.clone(), Some(OpenPlacement::SurfaceRight));
+    save(&reg, draft);
+    let text = reg.export_user_config();
+    assert!(text.contains("surface_right"));
+    assert!(
+        !text.contains("action") && !text.contains("surface_kind") && !text.contains("param_key")
+    );
+    reg.replace_user_config_text(&text).unwrap();
+    let item = reg.handler(&id).unwrap();
+    assert!(
+        matches!(item.action, HandlerAction::OpenSurface { surface_kind, param_key } if surface_kind == "markdown" && param_key=="file")
+    );
+    let row = handler_rows(&catalog, &FileHandlerEditDraft::default())
+        .into_iter()
+        .find(|r| r.id == id)
+        .unwrap();
+    assert_eq!(row.placement, Some(OpenPlacement::SurfaceRight));
+    assert_eq!(row_trailing(&row), FhTrailing::Lock);
+    reg.set_user_handler_disabled(&id, true);
+    let mut reset = FileHandlerEditDraft::default();
+    reset.handler_placement.insert(id.clone(), None);
+    save(&reg, reset);
+    let item = reg.handler(&id).unwrap();
+    assert!(item.disabled);
+    assert_eq!(item.open_placement, OpenPlacement::NewTab);
+    assert!(!reg.export_user_config().contains("open_placement"));
+}
+
+#[test]
+fn only_surface_cards_save_a_destination() {
+    let mut card = form("preview", Some("markdown"));
+    card.placement = Some(OpenPlacement::PaneLeft);
+    card.action_surface_kind = "markdown".into();
+    assert_eq!(build_add_handler_decl(&card).unwrap().open_placement, None);
+    card.action_kind = AddHandlerActionKind::OpenSurface;
+    assert_eq!(
+        build_add_handler_decl(&card).unwrap().open_placement,
+        card.placement
+    );
+}

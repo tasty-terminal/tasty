@@ -13,6 +13,7 @@
 //! 줄과 글자까지 같은 줄을 같은 함수에 하나 더 넣는 자리(그 경우 자리 수가 늘어 실패한다).
 
 use super::{block_after, mask_non_code, rust_sources};
+use crate::local_path::LocalPathExt as _;
 
 const READS: [&str; 5] = [
     ".focused_surface_id(",
@@ -194,7 +195,7 @@ fn the_scan_counts_draw_code_and_skips_test_modules() {
 #[test]
 fn the_explorer_and_address_inputs_read_the_pass_key_node() {
     let src = super::strip_comments(
-        &std::fs::read_to_string(super::repo_root().join("src/adapters/ui/egui_panels.rs"))
+        &std::fs::read_to_string(super::repo_root().join_local("src/adapters/ui/egui_panels.rs"))
             .expect("egui_panels.rs"),
     );
     let code: String = src.chars().filter(|c| !c.is_whitespace()).collect();
@@ -228,8 +229,9 @@ fn the_explorer_and_address_inputs_read_the_pass_key_node() {
 /// 인자를 바꾸면 실패한다. 동작은 `adapters::ui::popup::route::tests::pass_focus::two_explorer` 가 잰다.
 #[test]
 fn one_surface_body_key_gate_wraps_every_surface_branch() {
-    let src = std::fs::read_to_string(super::repo_root().join("src/adapters/ui/egui_panels.rs"))
-        .expect("egui_panels.rs");
+    let src =
+        std::fs::read_to_string(super::repo_root().join_local("src/adapters/ui/egui_panels.rs"))
+            .expect("egui_panels.rs");
     let code: String = super::mask_non_code(&src)
         .chars()
         .filter(|c| !c.is_whitespace())

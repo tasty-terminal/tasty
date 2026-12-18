@@ -3,6 +3,8 @@
 use crate::model::{ExplorerPanel, ExplorerTab};
 use crate::runtime::engine_access::{EngineMut, EngineRef};
 use tasty_ipc::explorer_op::{ExplorerNavigation, Navigation};
+#[cfg(test)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 const MAX_TABS: usize = 128;
 const MAX_BYTES: usize = 64 * 1024;
@@ -126,7 +128,7 @@ mod tests {
             .acquire_workspace(ws, &[], &[id], 71)
             .unwrap();
         let mut state = descriptor(&engine.as_ref(), id).unwrap();
-        let path = root.join("docs").to_string_lossy().into_owned();
+        let path = root.join_local("docs").to_string_lossy().into_owned();
         state.tabs.push((root.to_string_lossy().into_owned(), path));
         state.active = 1;
         let msg = ExplorerNavigation::ExplorerNavigation {

@@ -35,7 +35,7 @@ impl Plan {
         let env = LinkEnv {
             entry_point: cli_path::current_entry_point()?,
             host_path: std::env::var_os("PATH"),
-            cwd: std::env::current_dir()?,
+            cwd: tasty_utils::path_resolve::absolute_native(".")?,
             rc: rc_target_for(shell, &home, &RcEnv::from_process()),
             home,
         };
@@ -50,7 +50,7 @@ impl Plan {
         let exe = cli_path::current_entry_point()?;
         let found = cli_path::first_on_path(
             std::env::var_os("PATH").as_deref(),
-            &std::env::current_dir()?,
+            &tasty_utils::path_resolve::absolute_native(".")?,
         );
         let folder = exe
             .parent()

@@ -88,6 +88,7 @@ pub struct PumpOutcome {
     /// 원격 디렉터리 조회. 같은 Control 채널에서 capture 메시지 다음으로 파싱한다.
     pub explorer_navigation: Vec<(StreamClientId, crate::explorer_op::ExplorerNavigation)>,
     pub list_dir_requests: Vec<(StreamClientId, ListDirRequestMsg)>,
+    pub favorite_requests: Vec<(StreamClientId, tasty_attach_protocol::favorites::Request)>,
     /// 원격 Git 조회. 별도의 event 태그를 가진 Control JSON이다.
     pub git_query_requests: Vec<(StreamClientId, GitQueryRequestMsg)>,
     /// 원격 markdown 원문 조회. 별도의 event 태그를 가진 Control JSON이다.
@@ -1095,6 +1096,10 @@ impl StreamHub {
             serde_json::from_slice::<crate::explorer_op::ExplorerNavigation>(payload)
         {
             out.explorer_navigation.push((client_id, msg));
+        } else if let Ok(msg) =
+            serde_json::from_slice::<tasty_attach_protocol::favorites::Request>(payload)
+        {
+            out.favorite_requests.push((client_id, msg));
         } else if let Ok(msg) = serde_json::from_slice::<GitQueryRequestMsg>(payload) {
             out.git_query_requests.push((client_id, msg));
         } else if let Ok(msg) = serde_json::from_slice::<MarkdownContentRequestMsg>(payload) {
@@ -2089,6 +2094,7 @@ mod tests {
         let hub = StreamHub::new();
         let (tx, inbound_rx) = mpsc::channel();
         let op = StructuralOp::SplitSurface {
+            placement: Default::default(),
             surface_id: 12,
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".to_string(),

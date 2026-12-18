@@ -4,11 +4,12 @@
 //! 공식 목록에 없는 `com.tasty.*` id는 서명 판정 전에 모든 빌드에서 거부한다([`crate::official`]).
 
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_plugin_manifest::{Manifest, PluginPackage};
 
 pub fn plugin_root() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|d| d.join("plugins"))
+    tasty_utils::path::tasty_home().map(|d| d.join_local("plugins"))
 }
 
 /// plugin을 찾아 ID순으로 정렬하고 같은 ID는 첫 항목만 남긴다.
@@ -75,7 +76,7 @@ pub(crate) fn rejection_at_launch(pkg: &PluginPackage) -> Option<RejectedPlugin>
 /// 한 디렉토리 항목을 검사해 id 이름 공간과 trust gate 판정에 따라 분류한다.
 /// plugin 디렉토리가 아니거나 매니페스트가 없으면 조용히 skip.
 fn classify_discovery_entry(dir: PathBuf, found: &mut Discovered) {
-    if !dir.is_dir() || !dir.join("tasty-plugin.toml").exists() {
+    if !dir.is_dir() || !dir.join_local("tasty-plugin.toml").exists() {
         return;
     }
     // 보일 내용을 읽기 전에 digest 를 잡는다. 확인 필요 탭의 선택은 이 내용에만 적용된다.

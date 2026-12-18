@@ -131,7 +131,7 @@ mod tests {
                 if client.write_all(b"x").is_err() {
                     break;
                 }
-                std::thread::sleep(Duration::from_millis(30));
+                tasty_utils::time::sleep(Duration::from_millis(30));
             }
         });
         let started = Instant::now();

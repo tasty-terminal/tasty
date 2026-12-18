@@ -6,6 +6,7 @@
 //! 판정에 쓰는 값이 그 밖의 표기면 "지원하지 않는 표기"로 실패한다(fail closed).
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
 use tasty_doc_guards::workflow_yaml::{
@@ -85,7 +86,7 @@ fn repo_root() -> PathBuf {
 
 /// (파일 이름, 원문) 목록.
 fn workflows() -> Vec<(String, String)> {
-    let dir = repo_root().join(".github/workflows");
+    let dir = repo_root().join_local(".github/workflows");
     let walked = walk_with_floor(&dir, &dir, &WORKFLOW_FLOOR, Descend::Everything, &|w| {
         w.rel.ends_with(".yml")
     })
@@ -518,8 +519,9 @@ fn the_workflows_keep_the_build_cache_wiring() {
 #[test]
 fn the_split_linux_jobs_require_only_the_shared_check_label() {
     let file = "crossplatform-check.yml";
-    let text = std::fs::read_to_string(repo_root().join(".github/workflows").join(file))
-        .expect("crossplatform-check.yml");
+    let text =
+        std::fs::read_to_string(repo_root().join_local(".github/workflows").join_local(file))
+            .expect("crossplatform-check.yml");
     let (jobs, problems) = parse(file, &text);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
     for name in ["check-headless", "check-linux-gui"] {

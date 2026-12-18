@@ -7,6 +7,7 @@
 //! crates의 플러그인 dispatch는 별도 범위다. 위임 함수가 다른 이름의 인자로 다시 전달하는 경로나
 //! 호출자의 지역 변수 대입은 추적하지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 
 use super::{
@@ -44,6 +45,7 @@ const ROUTERS: &[&str] = &[
     "src/app/journal/commands/close.rs",
     "src/app/journal/commands/completion.rs",
     "src/adapters/ipc/handler/terminal/fixed_input.rs",
+    "src/adapters/ipc/handler/gate.rs",
     "src/adapters/ipc/handler.rs",
     "src/app/dispatch/list_global.rs",
     "src/app/ipc/app_methods.rs",
@@ -80,7 +82,7 @@ fn has_decision_site(src: &str) -> bool {
 #[test]
 fn every_router_decides_by_a_name_the_scan_can_see() {
     for rel in ROUTERS {
-        let path = repo_root().join(rel);
+        let path = repo_root().join_local(rel);
         let src = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n");
@@ -239,7 +241,7 @@ const DELEGATED_SCAN_ROOT: &str = "src/";
 
 /// 리터럴 여부를 판별해야 하므로 문자열을 보존하고 주석만 제거한다.
 fn router_source(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");

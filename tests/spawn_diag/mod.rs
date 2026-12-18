@@ -9,6 +9,8 @@
 mod build_inputs;
 mod owned_root;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 // 공유 모듈을 포함하는 테스트 바이너리마다 쓰는 함수가 달라 재내보낸 이름을 쓰지 않는 바이너리도 있다.
 #[cfg(unix)]
 #[allow(unused_imports)]
@@ -96,7 +98,7 @@ fn effective_override(
 /// Rust 소스의 시각만 비교한다. 설정·자원 파일 변경은 이 검사에 포함되지 않는다.
 fn repo_roots() -> Vec<std::path::PathBuf> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    vec![root.join("src"), root.join("crates")]
+    vec![root.join_local("src"), root.join_local("crates")]
 }
 
 /// 바이너리 mtime 이상인 Rust 파일을 하나 찾으면 반환한다. 같은 시각은 쓰기 순서를 알 수 없어 거절한다.
@@ -579,12 +581,16 @@ mod tests {
             "번들 플러그인 목록이 너무 작다: {bundled:?}"
         );
 
-        std::fs::create_dir_all(dir.join("com.tasty.not-a-plugin")).expect("가짜 폴더");
-        std::fs::write(dir.join("com.tasty.not-a-plugin/tasty-plugin.toml"), b"x")
-            .expect("가짜 매니페스트");
+        std::fs::create_dir_all(dir.join_local("com.tasty.not-a-plugin")).expect("가짜 폴더");
+        std::fs::write(
+            dir.join_local("com.tasty.not-a-plugin/tasty-plugin.toml"),
+            b"x",
+        )
+        .expect("가짜 매니페스트");
         for id in &bundled[1..] {
-            std::fs::create_dir_all(dir.join(id)).expect("폴더");
-            std::fs::write(dir.join(id).join("tasty-plugin.toml"), b"x").expect("매니페스트");
+            std::fs::create_dir_all(dir.join_local(id)).expect("폴더");
+            std::fs::write(dir.join_local(id).join_local("tasty-plugin.toml"), b"x")
+                .expect("매니페스트");
         }
         let note = staged_bundle_note(dir, true).expect("하나가 빠졌으면 진단이 나와야 한다");
         assert!(note.contains(bundled[0]), "빠진 id를 말해야 한다: {note}");
@@ -599,8 +605,12 @@ mod tests {
             );
         }
 
-        std::fs::create_dir_all(dir.join(bundled[0])).expect("폴더");
-        std::fs::write(dir.join(bundled[0]).join("tasty-plugin.toml"), b"x").expect("매니페스트");
+        std::fs::create_dir_all(dir.join_local(bundled[0])).expect("폴더");
+        std::fs::write(
+            dir.join_local(bundled[0]).join_local("tasty-plugin.toml"),
+            b"x",
+        )
+        .expect("매니페스트");
         assert_eq!(
             staged_bundle_note(dir, true),
             None,
@@ -613,23 +623,29 @@ mod tests {
     fn the_note_inspects_the_bundle_the_child_picks() {
         let probe = Scratch::new("bundle-pick");
         let exe_dir = probe.path();
-        std::fs::create_dir_all(exe_dir.join("builtin-plugins")).expect("개발 번들");
+        std::fs::create_dir_all(exe_dir.join_local("builtin-plugins")).expect("개발 번들");
         assert_eq!(
             expected_bundle_dir(exe_dir, None),
-            exe_dir.join("builtin-plugins")
+            exe_dir.join_local("builtin-plugins")
         );
-        std::fs::create_dir_all(exe_dir.join("plugins")).expect("portable 번들");
-        assert_eq!(expected_bundle_dir(exe_dir, None), exe_dir.join("plugins"));
+        std::fs::create_dir_all(exe_dir.join_local("plugins")).expect("portable 번들");
+        assert_eq!(
+            expected_bundle_dir(exe_dir, None),
+            exe_dir.join_local("plugins")
+        );
 
-        let inherited = exe_dir.join("inherited");
+        let inherited = exe_dir.join_local("inherited");
         std::fs::create_dir_all(&inherited).expect("상속 번들");
         assert_eq!(
             expected_bundle_dir(exe_dir, Some(inherited.clone().into_os_string())),
             inherited
         );
         assert_eq!(
-            expected_bundle_dir(exe_dir, Some(exe_dir.join("missing").into_os_string())),
-            exe_dir.join("plugins"),
+            expected_bundle_dir(
+                exe_dir,
+                Some(exe_dir.join_local("missing").into_os_string())
+            ),
+            exe_dir.join_local("plugins"),
             "없는 상속 경로는 무시한다"
         );
     }
@@ -694,9 +710,9 @@ mod tests {
     fn a_stale_override_binary_is_detected_and_a_fresh_one_is_not() {
         let probe = Scratch::new("stale");
         let dir = probe.path();
-        let src = dir.join("src");
+        let src = dir.join_local("src");
         std::fs::create_dir_all(&src).expect("탐침 디렉토리를 만들 수 있어야 한다");
-        let bin = dir.join("tasty");
+        let bin = dir.join_local("tasty");
         std::fs::write(&bin, b"bin").expect("가짜 바이너리를 쓸 수 있어야 한다");
         stamp(&bin, known_stamp());
         let newer = known_stamp() + std::time::Duration::from_secs(1);
@@ -707,7 +723,7 @@ mod tests {
             "소스가 하나도 없으면 낡지 않았다"
         );
 
-        let notes = src.join("notes.md");
+        let notes = src.join_local("notes.md");
         std::fs::write(&notes, b"x").expect("문서를 쓸 수 있어야 한다");
         stamp(&notes, newer);
         assert_eq!(
@@ -716,7 +732,7 @@ mod tests {
             "이 mtime 검사는 .rs 파일만 대상으로 한다"
         );
 
-        let app = src.join("app.rs");
+        let app = src.join_local("app.rs");
         std::fs::write(&app, b"fn main() {}").expect("소스를 쓸 수 있어야 한다");
         stamp(&app, newer);
         assert_eq!(
@@ -731,11 +747,11 @@ mod tests {
     fn a_source_stamped_to_the_same_tick_is_still_seen() {
         let probe = Scratch::new("tick");
         let dir = probe.path();
-        let src = dir.join("src");
+        let src = dir.join_local("src");
         std::fs::create_dir_all(&src).expect("탐침 디렉토리를 만들 수 있어야 한다");
-        let bin = dir.join("tasty");
+        let bin = dir.join_local("tasty");
         std::fs::write(&bin, b"bin").expect("가짜 바이너리를 쓸 수 있어야 한다");
-        let app = src.join("app.rs");
+        let app = src.join_local("app.rs");
         std::fs::write(&app, b"fn main() {}").expect("소스를 쓸 수 있어야 한다");
 
         stamp(&bin, known_stamp());
@@ -1231,38 +1247,39 @@ TU: error: ../src/freedreno/vulkan/tu_knl.cc:387: failed to open device /dev/dri
     fn prefilled_home_shares_inodes_with_the_snapshot() {
         use std::os::unix::fs::MetadataExt;
         let root = tempfile::tempdir().unwrap();
-        let bundle = root.path().join("bundle");
+        let bundle = root.path().join_local("bundle");
         write(
-            &bundle.join("markdown/tasty-plugin.toml"),
+            &bundle.join_local("markdown/tasty-plugin.toml"),
             "version = \"0.1.0\"",
         );
-        write(&bundle.join("markdown/tasty-plugin-markdown"), "bin");
-        write(&bundle.join("markdown/lang/en.toml"), "k = 'v'");
-        let cache = root.path().join("cache");
-        let snapshot = cache.join("key");
+        write(&bundle.join_local("markdown/tasty-plugin-markdown"), "bin");
+        write(&bundle.join_local("markdown/lang/en.toml"), "k = 'v'");
+        let cache = root.path().join_local("cache");
+        let snapshot = cache.join_local("key");
         copy_snapshot(&bundle, &cache, &snapshot).unwrap();
-        let home = root.path().join("home/plugins");
+        let home = root.path().join_local("home/plugins");
         link_tree(&snapshot, &home).unwrap();
         for rel in [
             "markdown/tasty-plugin.toml",
             "markdown/tasty-plugin-markdown",
             "markdown/lang/en.toml",
         ] {
-            let a = std::fs::metadata(snapshot.join(rel)).unwrap();
-            let b = std::fs::metadata(home.join(rel)).unwrap();
+            let a = std::fs::metadata(snapshot.join_local(rel)).unwrap();
+            let b = std::fs::metadata(home.join_local(rel)).unwrap();
             assert_eq!(
                 (a.dev(), a.ino()),
                 (b.dev(), b.ino()),
                 "{rel} 가 hardlink 가 아니다"
             );
             assert_eq!(
-                std::fs::read(bundle.join(rel)).unwrap(),
-                std::fs::read(home.join(rel)).unwrap()
+                std::fs::read(bundle.join_local(rel)).unwrap(),
+                std::fs::read(home.join_local(rel)).unwrap()
             );
         }
         // 빌드 번들의 제자리 쓰기가 시험 홈에 전파되지 않도록 스냅숏은 원본과 inode가 달라야 한다.
-        let src = std::fs::metadata(bundle.join("markdown/tasty-plugin-markdown")).unwrap();
-        let snap = std::fs::metadata(snapshot.join("markdown/tasty-plugin-markdown")).unwrap();
+        let src = std::fs::metadata(bundle.join_local("markdown/tasty-plugin-markdown")).unwrap();
+        let snap =
+            std::fs::metadata(snapshot.join_local("markdown/tasty-plugin-markdown")).unwrap();
         assert_ne!(src.ino(), snap.ino(), "스냅숏이 번들과 inode 를 공유한다");
         let names: Vec<_> = std::fs::read_dir(&cache)
             .unwrap()
@@ -1274,21 +1291,21 @@ TU: error: ../src/freedreno/vulkan/tu_knl.cc:387: failed to open device /dev/dri
     #[test]
     fn bundle_signature_follows_the_bundle() {
         let root = tempfile::tempdir().unwrap();
-        write(&root.path().join("a/bin"), "one");
+        write(&root.path().join_local("a/bin"), "one");
         let before = bundle_signature(root.path()).unwrap();
         assert_eq!(
             before,
             bundle_signature(root.path()).unwrap(),
             "같은 번들이면 같다"
         );
-        write(&root.path().join("a/bin"), "one-longer");
+        write(&root.path().join_local("a/bin"), "one-longer");
         assert_ne!(
             before,
             bundle_signature(root.path()).unwrap(),
             "크기가 바뀌었다"
         );
         let resized = bundle_signature(root.path()).unwrap();
-        write(&root.path().join("a/lang/en.toml"), "");
+        write(&root.path().join_local("a/lang/en.toml"), "");
         assert_ne!(
             resized,
             bundle_signature(root.path()).unwrap(),
@@ -1300,7 +1317,7 @@ TU: error: ../src/freedreno/vulkan/tu_knl.cc:387: failed to open device /dev/dri
     fn prune_keeps_the_current_snapshot_and_young_builds() {
         let root = tempfile::tempdir().unwrap();
         for d in ["keep", "old", ".building-1-ff"] {
-            std::fs::create_dir_all(root.path().join(d)).unwrap();
+            std::fs::create_dir_all(root.path().join_local(d)).unwrap();
         }
         prune_old_snapshots(root.path(), "keep");
         let mut names: Vec<_> = std::fs::read_dir(root.path())
@@ -1356,7 +1373,12 @@ fn staged_bundle_note(bundle_dir: &std::path::Path, opted_in: bool) -> Option<St
         .iter()
         .copied()
         .filter(|id| tasty_host_plugin::is_builtin_plugin(id))
-        .filter(|id| !bundle_dir.join(id).join("tasty-plugin.toml").is_file())
+        .filter(|id| {
+            !bundle_dir
+                .join_local(id)
+                .join_local("tasty-plugin.toml")
+                .is_file()
+        })
         .collect();
     if missing.is_empty() {
         return None;
@@ -1374,7 +1396,7 @@ fn expected_bundle_dir(
     exe_dir: &std::path::Path,
     inherited: Option<std::ffi::OsString>,
 ) -> std::path::PathBuf {
-    pick_bundle_root(exe_dir, inherited).unwrap_or_else(|| exe_dir.join("builtin-plugins"))
+    pick_bundle_root(exe_dir, inherited).unwrap_or_else(|| exe_dir.join_local("builtin-plugins"))
 }
 
 /// 번들 누락 진단은 해당 시험이 실패했을 때 붙여 플러그인을 쓰지 않는 시험까지 막지 않는다.
@@ -1398,7 +1420,7 @@ pub fn apply_os_open_record(
     command: &mut std::process::Command,
     home: &std::path::Path,
 ) -> std::path::PathBuf {
-    let log = home.join(OS_OPEN_LOG_FILE);
+    let log = home.join_local(OS_OPEN_LOG_FILE);
     #[cfg(debug_assertions)]
     command.env(tasty_platform::debug_os_open::ENV, &log);
     apply_fake_browser(command, home);
@@ -1429,7 +1451,7 @@ pub fn apply_fake_browser(command: &mut std::process::Command, home: &std::path:
 #[cfg(unix)]
 fn write_fake_browser(home: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
     std::fs::create_dir_all(home)?;
-    let script = home.join(FAKE_BROWSER_FILE);
+    let script = home.join_local(FAKE_BROWSER_FILE);
     // 기록 경로를 스크립트 위치에서 구해 본문에 절대 경로를 삽입하지 않는다.
     let body = format!(
         "#!/bin/sh\nprintf 'BROWSER\\t%s\\n' \"$*\" >> \"$(dirname \"$0\")/{OS_OPEN_LOG_FILE}\"\n"
@@ -1449,7 +1471,7 @@ pub fn apply_bundle_opt_in(command: &mut std::process::Command, tasty_home: &std
     }
     // 이유: 내용이 없는 공용 디렉터리로 사용한다. 이 하네스는 파일을 쓰거나 지우지 않는다.
     // 디렉터리 생성이 실패하면 환경변수를 설정하지 않아 제품의 원래 번들 탐색을 따른다.
-    let empty = std::env::temp_dir().join("tasty-test-empty-plugin-bundle");
+    let empty = std::env::temp_dir().join_local("tasty-test-empty-plugin-bundle");
     if std::fs::create_dir_all(&empty).is_ok() && empty.is_dir() {
         command.env("TASTY_BUILTIN_PLUGINS_DIR", &empty);
     }
@@ -1464,7 +1486,7 @@ fn prefill_bundle_links(tasty_home: &std::path::Path) {
     let Some(snapshot) = bundle_link_snapshot() else {
         return;
     };
-    if let Err(e) = link_tree(snapshot, &tasty_home.join("plugins")) {
+    if let Err(e) = link_tree(snapshot, &tasty_home.join_local("plugins")) {
         tracing::warn!(
             "번들 hardlink 미리 채우기가 중간에 멈췄다({e}) — 못 넣은 파일은 host 가 복사로 채운다"
         );
@@ -1497,7 +1519,7 @@ fn build_bundle_link_snapshot() -> Result<std::path::PathBuf, String> {
         .parent()
         .ok_or_else(|| format!("바이너리 경로에 부모가 없다: {}", bin.display()))?;
     let source = child_bundle_root(bin_dir)?;
-    let cache_root = bin_dir.join(BUNDLE_LINK_CACHE_DIR);
+    let cache_root = bin_dir.join_local(BUNDLE_LINK_CACHE_DIR);
     std::fs::create_dir_all(&cache_root)
         .map_err(|e| format!("{} 를 못 만든다: {e}", cache_root.display()))?;
     probe_hard_link_to_temp(&cache_root)?;
@@ -1506,7 +1528,7 @@ fn build_bundle_link_snapshot() -> Result<std::path::PathBuf, String> {
         "{:016x}",
         bundle_signature(&source).map_err(|e| format!("번들 서명 실패: {e}"))?
     );
-    let snapshot = cache_root.join(&key);
+    let snapshot = cache_root.join_local(&key);
     if !snapshot.is_dir() {
         copy_snapshot(&source, &cache_root, &snapshot)?;
     }
@@ -1540,13 +1562,13 @@ fn probe_hard_link_to_temp(cache_root: &std::path::Path) -> Result<(), String> {
         std::process::id(),
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     );
-    let probe = cache_root.join(format!(".probe-{unique}"));
+    let probe = cache_root.join_local(format!(".probe-{unique}"));
     // 링크는 drop될 때 지워지는 임시 폴더 안에 건다(임시 홈과 같은 파일시스템이다).
     let link_dir = tempfile::Builder::new()
         .prefix("tasty-test-bundle-link-probe-")
         .tempdir()
         .map_err(|e| format!("탐침 폴더를 만들지 못했다: {e}"))?;
-    let linked = link_dir.path().join("probe");
+    let linked = link_dir.path().join_local("probe");
     std::fs::write(&probe, b"probe").map_err(|e| format!("probe 쓰기 실패: {e}"))?;
     let result = std::fs::hard_link(&probe, &linked);
     // 정리 실패는 무시한다. 탐침은 PID와 카운터로 구별한다.
@@ -1574,10 +1596,8 @@ fn bundle_signature(root: &std::path::Path) -> std::io::Result<u64> {
         }
     };
     for rel in files {
-        let meta = std::fs::metadata(root.join(&rel))?;
-        let mtime = meta
-            .modified()?
-            .duration_since(std::time::UNIX_EPOCH)
+        let meta = std::fs::metadata(root.join_local(&rel))?;
+        let mtime = tasty_utils::time::since_epoch(meta.modified()?)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         feed(rel.to_string_lossy().as_bytes());
@@ -1593,9 +1613,9 @@ fn collect_files(
     rel: &std::path::Path,
     out: &mut Vec<std::path::PathBuf>,
 ) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(root.join(rel))? {
+    for entry in std::fs::read_dir(root.join_local(rel))? {
         let entry = entry?;
-        let child = rel.join(entry.file_name());
+        let child = rel.join_local(entry.file_name());
         if std::fs::metadata(entry.path())?.is_dir() {
             collect_files(root, &child, out)?;
         } else {
@@ -1611,11 +1631,10 @@ fn copy_snapshot(
     cache_root: &std::path::Path,
     snapshot: &std::path::Path,
 ) -> Result<(), String> {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let building = cache_root.join(format!(".building-{}-{nanos:x}", std::process::id()));
+    let building = cache_root.join_local(format!(".building-{}-{nanos:x}", std::process::id()));
     let result = copy_tree(source, &building)
         .map_err(|e| format!("스냅숏 복사 실패: {e}"))
         .and_then(|()| match std::fs::rename(&building, snapshot) {
@@ -1634,7 +1653,7 @@ fn copy_tree(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
-        let to = dst.join(entry.file_name());
+        let to = dst.join_local(entry.file_name());
         if std::fs::metadata(entry.path())?.is_dir() {
             copy_tree(&entry.path(), &to)?;
         } else {
@@ -1661,7 +1680,7 @@ fn prune_old_snapshots(cache_root: &std::path::Path, keep: &str) {
                 .metadata()
                 .and_then(|m| m.modified())
                 .ok()
-                .and_then(|t| t.elapsed().ok())
+                .and_then(|t| tasty_utils::time::elapsed(t).ok())
                 .is_none_or(|age| age < Duration::from_secs(3600));
             if young {
                 continue;
@@ -1680,7 +1699,7 @@ fn link_tree(src: &std::path::Path, dst: &std::path::Path) -> std::io::Result<()
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
-        let to = dst.join(entry.file_name());
+        let to = dst.join_local(entry.file_name());
         if entry.file_type()?.is_dir() {
             link_tree(&entry.path(), &to)?;
         } else {

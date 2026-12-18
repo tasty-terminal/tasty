@@ -1,7 +1,14 @@
 """Legacy manual IPC scenarios for an isolated GUI instance. Uses older UI methods and a fixed screenshot directory; running it changes the connected instance and removes test_*.ppm files there."""
-import socket, json, time, os, sys
+import socket, json, time, os, sys, subprocess
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+
+# Use the same owner and permissions checks as the CLI. Never print the record.
+if not os.environ.get("TASTY_HOME") or not PORT:
+    sys.exit("Provide an isolated TASTY_HOME and its IPC port")
+record = json.loads(subprocess.check_output(["tasty", "port", "--record"]))
+if record["port"] != PORT:
+    sys.exit("The requested port does not match the isolated instance")
 
 PASS = 0
 FAIL = 0
@@ -11,7 +18,7 @@ def ipc(method, params={}):
     s = socket.socket()
     s.settimeout(10)
     s.connect(('127.0.0.1', PORT))
-    s.sendall((json.dumps({'jsonrpc':'2.0','method':method,'params':params,'id':1}) + '\n').encode())
+    s.sendall((json.dumps({'connection_token':record['token'],'jsonrpc':'2.0','method':method,'params':params,'id':1}) + '\n').encode())
     data = b''
     while b'\n' not in data:
         chunk = s.recv(4096)
@@ -27,7 +34,7 @@ def ipc_raw(method, params={}):
     s = socket.socket()
     s.settimeout(5)
     s.connect(('127.0.0.1', PORT))
-    s.sendall((json.dumps({'jsonrpc':'2.0','method':method,'params':params,'id':1}) + '\n').encode())
+    s.sendall((json.dumps({'connection_token':record['token'],'jsonrpc':'2.0','method':method,'params':params,'id':1}) + '\n').encode())
     data = b''
     while b'\n' not in data:
         chunk = s.recv(4096)

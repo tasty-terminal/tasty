@@ -14,7 +14,11 @@ use serde_json::{Value, json};
 /// - pane: `busy_count`(그 pane의 모든 tab `busy_count` 합, 선택되지 않은 tab 포함)
 ///
 /// workspace의 `busy_count`는 호출자가 모델에서 계산해 넣으므로 건드리지 않는다.
-pub(crate) fn annotate_tree_busy(workspace: &mut Value, is_busy: &dyn Fn(u32) -> bool) {
+pub(crate) fn annotate_tree_busy(
+    workspace: &mut Value,
+    is_busy: &dyn Fn(u32) -> bool,
+    add_reason: &dyn Fn(u32, &mut Value),
+) {
     let Some(panes) = workspace.get_mut("panes").and_then(Value::as_array_mut) else {
         return;
     };
@@ -22,9 +26,9 @@ pub(crate) fn annotate_tree_busy(workspace: &mut Value, is_busy: &dyn Fn(u32) ->
         let mut pane_count: u64 = 0;
         if let Some(tabs) = pane.get_mut("tabs").and_then(Value::as_array_mut) {
             for tab in tabs {
-                let tab_count = tab
-                    .get_mut("surface")
-                    .map_or(0, |surface| annotate_tab_content(surface, is_busy));
+                let tab_count = tab.get_mut("surface").map_or(0, |surface| {
+                    annotate_tab_content(surface, is_busy, add_reason)
+                });
                 if let Some(obj) = tab.as_object_mut() {
                     obj.insert("busy_count".into(), json!(tab_count));
                     obj.insert("busy".into(), json!(tab_count > 0));
@@ -39,7 +43,11 @@ pub(crate) fn annotate_tree_busy(workspace: &mut Value, is_busy: &dyn Fn(u32) ->
 }
 
 /// tab의 `surface` 값에 리프 `busy`를 붙이고 그 tab의 busy surface 수를 돌려준다.
-fn annotate_tab_content(content: &mut Value, is_busy: &dyn Fn(u32) -> bool) -> u64 {
+fn annotate_tab_content(
+    content: &mut Value,
+    is_busy: &dyn Fn(u32) -> bool,
+    add_reason: &dyn Fn(u32, &mut Value),
+) -> u64 {
     if content.get("type").and_then(Value::as_str) == Some("SplitLayout") {
         // `surfaces`는 모델의 `Tab::all_surface_ids()`다. layout이 아직 초기화되지 않아
         // 리프가 없을 때도 tab 수는 이 목록으로 센다.
@@ -53,7 +61,7 @@ fn annotate_tab_content(content: &mut Value, is_busy: &dyn Fn(u32) -> bool) -> u
                     .count() as u64
             });
         if let Some(layout) = content.get_mut("layout") {
-            annotate_layout(layout, is_busy);
+            annotate_layout(layout, is_busy, add_reason);
         }
         count
     } else {
@@ -65,10 +73,19 @@ fn annotate_tab_content(content: &mut Value, is_busy: &dyn Fn(u32) -> bool) -> u
     }
 }
 
-fn annotate_layout(node: &mut Value, is_busy: &dyn Fn(u32) -> bool) {
+fn annotate_layout(
+    node: &mut Value,
+    is_busy: &dyn Fn(u32) -> bool,
+    add_reason: &dyn Fn(u32, &mut Value),
+) {
     match node.get("type").and_then(Value::as_str) {
         Some("Leaf") => {
-            let busy = node.get("id").and_then(surface_id).is_some_and(is_busy);
+            let id = node.get("id").and_then(surface_id);
+            // 분할 트리는 단독 탭과 달리 모델에서 실제 surface의 to_tree_json을 호출하지 않는다.
+            if let Some(id) = id {
+                add_reason(id, node);
+            }
+            let busy = id.is_some_and(is_busy);
             if let Some(obj) = node.as_object_mut() {
                 obj.insert("busy".into(), json!(busy));
             }
@@ -76,7 +93,7 @@ fn annotate_layout(node: &mut Value, is_busy: &dyn Fn(u32) -> bool) {
         Some("Split") => {
             for key in ["first", "second"] {
                 if let Some(child) = node.get_mut(key) {
-                    annotate_layout(child, is_busy);
+                    annotate_layout(child, is_busy, add_reason);
                 }
             }
         }
@@ -90,7 +107,27 @@ fn surface_id(v: &Value) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::annotate_tree_busy;
+    fn annotate_tree_busy(ws: &mut serde_json::Value, busy: &dyn Fn(u32) -> bool) {
+        super::annotate_tree_busy(ws, busy, &|_, _| {});
+    }
+
+    #[test]
+    fn split_reason_does_not_change_the_leaf_shape_or_sibling() {
+        let mut ws = serde_json::json!({"panes":[{"tabs":[{"surface":{
+            "type":"SplitLayout", "surfaces":[1,2], "layout":{"type":"Split",
+            "first":{"type":"Leaf","id":1},"second":{"type":"Leaf","id":2}}
+        }}]}]});
+        super::annotate_tree_busy(&mut ws, &|id| id == 1, &|id, node| {
+            if id == 2 {
+                node["empty_reason"] = serde_json::json!("plugin_disabled");
+            }
+        });
+        let layout = &ws["panes"][0]["tabs"][0]["surface"]["layout"];
+        assert!(layout["first"].get("empty_reason").is_none());
+        assert_eq!(layout["first"]["busy"], true);
+        assert_eq!(layout["second"]["type"], "Leaf");
+        assert_eq!(layout["second"]["empty_reason"], "plugin_disabled");
+    }
     use serde_json::{Value, json};
 
     /// pane 513 = 나뉜 tab 513[surface 513 | surface 514], pane 514 = tab 514(surface 515).

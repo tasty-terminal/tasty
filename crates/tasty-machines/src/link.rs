@@ -50,7 +50,11 @@ impl Link {
 
     /// JSON-RPC 요청 하나를 보내고 결과를 받는다. 오류 응답은 `Err` 다.
     pub fn call(&self, method: &str, params: Value) -> Result<Value> {
-        tasty_remote::browse::probe_method(self.port, method, params)
+        tasty_remote::browse::probe_method(
+            tasty_remote::browse::RpcTarget::forwarded(self.port, self._tunnel.as_ref()),
+            method,
+            params,
+        )
     }
 
     /// JSON-RPC 요청 하나를 보낸다. `key` 는 같은 요청을 다시 보낼 때 그 머신이 한 번만 실행하게 하는
@@ -63,7 +67,13 @@ impl Link {
         key: Option<&str>,
     ) -> Result<Value, CallError> {
         use tasty_remote::browse::RequestError;
-        tasty_remote::browse::request(self.port, method, params, key).map_err(|error| match error {
+        tasty_remote::browse::request(
+            tasty_remote::browse::RpcTarget::forwarded(self.port, self._tunnel.as_ref()),
+            method,
+            params,
+            key,
+        )
+        .map_err(|error| match error {
             RequestError::Refused { code, message } => CallError::Refused { code, message },
             RequestError::Unanswered(why) => CallError::Unreachable(format!("{why:#}")),
         })

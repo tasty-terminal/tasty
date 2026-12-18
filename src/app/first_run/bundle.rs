@@ -15,6 +15,7 @@ use tasty_host_plugin::{
     package_files::copy_dir_recursive,
 };
 use tasty_plugin_manifest::Manifest;
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(crate) struct Bundle {
     pub step: PluginsStep,
@@ -35,7 +36,7 @@ impl Bundle {
                 }
                 let path = entry.path();
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if home.join("plugins").join(&name).try_exists()? {
+                if home.join_local("plugins").join_local(&name).try_exists()? {
                     continue;
                 }
                 let verify = || -> Result<()> {
@@ -107,10 +108,10 @@ impl Bundle {
         let effect = self.step.on_auth_result(reply, &mut port);
         if let Some(ExternalEffect::PluginsInstalled(ids)) = &effect {
             for id in ids {
-                let dir = self.home.join("plugins").join(id);
+                let dir = self.home.join_local("plugins").join_local(id);
                 let manifest = Manifest::load(&dir)?;
                 if !manifest.contributes.settings_pages.is_empty() {
-                    tasty_i18n::register_namespace(id, &dir.join(&manifest.lang_dir));
+                    tasty_i18n::register_namespace(id, &dir.join_local(&manifest.lang_dir));
                     self.pages.push((id.clone(), manifest));
                 }
             }
@@ -145,13 +146,13 @@ impl BundleInstallPort for Port<'_> {
 
 fn commit(home: &Path, items: Vec<Approved>) -> Result<Vec<String>> {
     let _lock = install_approval::file_lock(home, true)?;
-    let root = home.join("plugins");
+    let root = home.join_local("plugins");
     fs::create_dir_all(&root)?;
     let mut installed = Vec::new();
     let result = (|| -> Result<()> {
         for item in &items {
             let id = item.id().to_owned();
-            let dest = root.join(&id);
+            let dest = root.join_local(&id);
             item.verify_staged()?;
             fs::create_dir(&dest)?;
             installed.push(id);
@@ -161,7 +162,7 @@ fn commit(home: &Path, items: Vec<Approved>) -> Result<Vec<String>> {
     })();
     if let Err(mut error) = result {
         for id in &installed {
-            if let Err(e) = fs::remove_dir_all(root.join(id)) {
+            if let Err(e) = fs::remove_dir_all(root.join_local(id)) {
                 error = anyhow::anyhow!("{error}; rollback failed for {id}: {e}");
             }
         }
@@ -180,12 +181,12 @@ mod tests {
 
     fn fixture() -> (tempfile::TempDir, Bundle) {
         let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("bundle");
+        let root = home.path().join_local("bundle");
         for id in ["com.tasty.html", "com.tasty.image", "com.tasty.unknown"] {
-            let dir = root.join(id);
+            let dir = root.join_local(id);
             fs::create_dir_all(&dir).unwrap();
             fs::write(
-                dir.join("tasty-plugin.toml"),
+                dir.join_local("tasty-plugin.toml"),
                 format!(
                     r#"manifest_version = 1
 id = "{id}"
@@ -199,7 +200,7 @@ command = "viewer"
                 ),
             )
             .unwrap();
-            fs::write(dir.join("viewer"), "test").unwrap();
+            fs::write(dir.join_local("viewer"), "test").unwrap();
         }
         let bundle = Bundle::scan(home.path().to_owned(), Some(root)).unwrap();
         (home, bundle)
@@ -217,7 +218,7 @@ command = "viewer"
                 .unwrap()
                 .is_none()
         );
-        assert!(!home.path().join("plugins").exists());
+        assert!(!home.path().join_local("plugins").exists());
         let effect = b
             .apply(|r| {
                 assert_eq!(r.packages().len(), 2);
@@ -227,7 +228,7 @@ command = "viewer"
             .unwrap();
         assert!(matches!(effect,Some(ExternalEffect::PluginsInstalled(ids)) if ids.len()==2));
         for id in b.step.installed() {
-            let dir = home.path().join("plugins").join(id);
+            let dir = home.path().join_local("plugins").join_local(id);
             assert!(matches!(check(home.path(), &dir, id), Status::Approved));
         }
         assert!(b.apply(|_| panic!("already committed")).unwrap().is_none());
@@ -235,20 +236,23 @@ command = "viewer"
     #[test]
     fn changed_selection_or_failed_second_copy_never_adopts_the_previous_files() {
         let (home, mut b) = fixture();
-        let changed = home.path().join("bundle/com.tasty.html/viewer");
+        let changed = home.path().join_local("bundle/com.tasty.html/viewer");
         fs::write(&changed, "second").unwrap();
         assert!(b.apply(|_| panic!("stale review")).unwrap().is_none());
         fs::write(changed, "test").unwrap();
-        let existing = home.path().join("plugins/com.tasty.image");
+        let existing = home.path().join_local("plugins/com.tasty.image");
         fs::create_dir_all(&existing).unwrap();
-        fs::write(existing.join("original"), "original").unwrap();
+        fs::write(existing.join_local("original"), "original").unwrap();
         assert!(
             b.apply(|r| r.finish(AuthResult::Approved))
                 .unwrap()
                 .is_none()
         );
         assert!(b.step.install_error().is_some());
-        assert!(!home.path().join("plugins/com.tasty.html").exists());
-        assert_eq!(fs::read(existing.join("original")).unwrap(), b"original");
+        assert!(!home.path().join_local("plugins/com.tasty.html").exists());
+        assert_eq!(
+            fs::read(existing.join_local("original")).unwrap(),
+            b"original"
+        );
     }
 }

@@ -44,7 +44,7 @@ pub(super) fn drain(
             progress.record_outcome(started.elapsed());
             return;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
 }
 

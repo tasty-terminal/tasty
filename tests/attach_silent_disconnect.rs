@@ -10,6 +10,7 @@ mod attach_common;
 mod common;
 
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use attach_common::open_surface_attach;
 use common::TastyInstance;
@@ -132,7 +133,7 @@ fn proto_mismatch_never_takes_occupancy_and_leaves_the_workspace_attachable() {
             !is_attached(server, ws.surface_id),
             "proto 가 맞지 않는 client 는 점유를 잡으면 안 된다 — 그 점유를 쓸 수 없다"
         );
-        std::thread::sleep(Duration::from_millis(100));
+        tasty_utils::time::sleep(Duration::from_millis(100));
     }
 
     let outcome = attach_common::try_open_workspace_attach(server.port(), ws.id);
@@ -230,7 +231,7 @@ fn dispatch_completion(
 fn settle(server: &TastyInstance) {
     for _ in 0..10 {
         server.call("ui.state", json!({}));
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
     }
 }
 
@@ -241,8 +242,9 @@ fn publish_test_server_record(server: &TastyInstance) {
     PUBLISHED.call_once(|| {
         let record =
             tasty_ipc::connection_record::read_record(&server.connection_record_path()).unwrap();
-        let path =
-            tasty_ipc::connection_record::record_path_for(&server.tasty_home().join("tasty.port"));
+        let path = tasty_ipc::connection_record::record_path_for(
+            &server.tasty_home().join_local("tasty.port"),
+        );
         record.publish(&path).unwrap();
     });
 }
@@ -260,7 +262,7 @@ fn assert_handshake_refusal(server: &TastyInstance, reply: &serde_json::Value) {
             break;
         }
         assert!(start.elapsed() < Duration::from_secs(10), "{result}");
-        std::thread::sleep(Duration::from_millis(30));
+        tasty_utils::time::sleep(Duration::from_millis(30));
     }
 }
 
@@ -316,7 +318,7 @@ fn attach_into_gui_through_a_tunnel_to_itself_is_refused_by_the_handshake() {
     let mut record =
         tasty_ipc::connection_record::read_record(&server.connection_record_path()).unwrap();
     record.port = port;
-    let path = server.tasty_home().join("relay.record-v2");
+    let path = server.tasty_home().join_local("relay.record-v2");
     let publication = record.publish(&path).unwrap();
     let reply = server.call_raw(
         "attach.into_gui",
@@ -444,7 +446,7 @@ fn a_heartbeating_client_outlives_the_silence_ttl() {
     let ws = server.create_workspace("heartbeat-outlives-ttl");
     let mut stream = attach_common::open_workspace_attach(server.port(), ws.id);
 
-    std::thread::sleep(tasty_ipc::stream::DEFAULT_LINK_READ_TIMEOUT + Duration::from_secs(3));
+    tasty_utils::time::sleep(tasty_ipc::stream::DEFAULT_LINK_READ_TIMEOUT + Duration::from_secs(3));
 
     stream
         .set_read_timeout(Some(Duration::from_millis(200)))

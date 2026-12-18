@@ -209,6 +209,7 @@ fn state_fixture(
     // 플러그인 프로세스 없이 WebView kind와 오버레이 등록을 구성한다.
     let decl: tasty_plugin_manifest::SurfaceKindDecl = serde_json::from_value(serde_json::json!({
         "kind": "markdown",
+        "mirror_content": true, "bed_focus": true,
         "display_name_i18n_key": "surface.kind.markdown",
         "rendering": "webview",
         // 파일 경로에서 cwd를 구하는 실제 매니페스트 조건을 포함한다.

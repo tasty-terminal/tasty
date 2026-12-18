@@ -2,6 +2,7 @@
 //! 기다리는 task 가 진행 중으로 보이지 않는지를 저장소의 실제 상태 전이로 확인한다.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_memory::MemoryStore;
 use tempfile::TempDir;
@@ -10,7 +11,7 @@ use super::*;
 
 fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 

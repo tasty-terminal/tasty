@@ -5,7 +5,6 @@ pub(crate) mod attach;
 pub(crate) mod child_parent;
 pub(crate) mod command_index;
 pub(crate) mod display_mode;
-#[cfg(feature = "gui")]
 pub(crate) mod explorer_favorites;
 pub(crate) mod file_kind;
 pub(crate) mod file_snapshot;
@@ -21,7 +20,6 @@ pub(crate) mod param_bag;
 pub(crate) mod port_favorites;
 #[cfg(feature = "gui")]
 pub(crate) mod remote_force_detached;
-#[cfg(feature = "gui")]
 pub(crate) mod shared_list;
 pub(crate) mod state;
 

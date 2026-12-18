@@ -10,6 +10,7 @@ use std::path::Path;
 use tasty_doc_guards::floored_walk::{
     Descend, Floor, Pick, Walked, walk_dirs_with_floor, walk_with_floor,
 };
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 체크박스 자체가 필요한 렌더링 예제 등에만 파일 예외를 등록한다.
 const ALLOWLIST_FILES: &[&str] = &[];
@@ -54,7 +55,7 @@ fn is_checkbox_doc(rel: &str) -> bool {
 /// 그 전제는 docs_holds_no_prunable_directory에서 별도로 확인한다.
 fn gather_docs(root: &Path) -> Result<Vec<Walked>, String> {
     walk_with_floor(
-        &root.join("docs"),
+        &root.join_local("docs"),
         root,
         &DOCS_FLOOR,
         Descend::Everything,
@@ -164,7 +165,7 @@ fn prunable_dirs_under(root: &Path, rel_root: &Path, floor: &Floor) -> Result<Ve
 #[test]
 fn docs_holds_no_prunable_directory() {
     let root = &tasty_doc_guards::repo_root();
-    let found = prunable_dirs_under(&root.join("docs"), root, &DOCS_DIR_FLOOR)
+    let found = prunable_dirs_under(&root.join_local("docs"), root, &DOCS_DIR_FLOOR)
         .unwrap_or_else(|why| panic!("{why}"));
     assert!(
         found.is_empty(),
@@ -199,10 +200,15 @@ fn the_prunable_check_reacts_to_a_planted_tree() {
 
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("prunable-check");
     let base = scratch.path().to_path_buf();
-    let docs = base.join("docs");
-    std::fs::create_dir_all(docs.join("guide").join("target").join("deep")).unwrap();
-    std::fs::create_dir_all(docs.join(format!(".{LOCAL_HEAD}"))).unwrap();
-    std::fs::create_dir_all(docs.join("policies")).unwrap();
+    let docs = base.join_local("docs");
+    std::fs::create_dir_all(
+        docs.join_local("guide")
+            .join_local("target")
+            .join_local("deep"),
+    )
+    .unwrap();
+    std::fs::create_dir_all(docs.join_local(format!(".{LOCAL_HEAD}"))).unwrap();
+    std::fs::create_dir_all(docs.join_local("policies")).unwrap();
 
     // 같은 순회를 작은 합성 트리의 하한으로 검사한다.
     let probe_floor = Floor {

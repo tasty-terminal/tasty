@@ -11,21 +11,21 @@ fn seeded() -> (tempfile::TempDir, PresetStore) {
 #[test]
 fn rename_destination_failure_preserves_source_and_cache() {
     let (root, mut store) = seeded();
-    let source = root.path().join("workspace/old.toml");
+    let source = root.path().join_local("workspace/old.toml");
     let original = std::fs::read(&source).unwrap();
-    std::fs::create_dir(root.path().join("workspace/new.toml.lock")).unwrap();
+    std::fs::create_dir(root.path().join_local("workspace/new.toml.lock")).unwrap();
     let outcome = store.rename_command(PresetKind::Workspace, "old", "new");
     assert!(outcome.result.is_err());
     assert!(outcome.changes.is_empty());
     assert_eq!(store.list(PresetKind::Workspace), ["old"]);
     assert_eq!(std::fs::read(source).unwrap(), original);
-    assert!(!root.path().join("workspace/new.toml").exists());
+    assert!(!root.path().join_local("workspace/new.toml").exists());
 }
 
 #[test]
 fn rename_serialization_failure_does_not_remove_the_original_cached_value() {
     let (root, mut store) = seeded();
-    let path = root.path().join("workspace/old.toml");
+    let path = root.path().join_local("workspace/old.toml");
     let original = std::fs::read(&path).unwrap();
     let mut value = store.get_workspace("old").unwrap().clone();
     let crate::PresetPaneNode::Leaf { pane } = &mut value.layout else {
@@ -43,7 +43,7 @@ fn rename_serialization_failure_does_not_remove_the_original_cached_value() {
     assert!(outcome.changes.is_empty());
     assert_eq!(store.get_workspace("old"), Some(&value));
     assert_eq!(std::fs::read(path).unwrap(), original);
-    assert!(!root.path().join("workspace/new.toml").exists());
+    assert!(!root.path().join_local("workspace/new.toml").exists());
 }
 
 #[test]
@@ -81,11 +81,11 @@ fn cleanup_failure_reports_partial_commit_and_both_caches_match_restart() {
 #[test]
 fn external_source_edit_and_destination_creation_are_never_overwritten() {
     let (root, mut store) = seeded();
-    let source = root.path().join("workspace/old.toml");
+    let source = root.path().join_local("workspace/old.toml");
     std::fs::write(&source, "# external source\n").unwrap();
     let outcome = store.rename_command(PresetKind::Workspace, "old", "new");
     assert!(outcome.result.is_err() && outcome.changes.is_empty());
-    assert!(!root.path().join("workspace/new.toml").exists());
+    assert!(!root.path().join_local("workspace/new.toml").exists());
     assert!(
         store
             .delete_command(PresetKind::Workspace, "old")
@@ -96,7 +96,7 @@ fn external_source_edit_and_destination_creation_are_never_overwritten() {
         std::fs::read_to_string(source).unwrap(),
         "# external source\n"
     );
-    let target = root.path().join("workspace/new.toml");
+    let target = root.path().join_local("workspace/new.toml");
     std::fs::write(&target, "# external destination\n").unwrap();
     assert!(matches!(
         store.rename(PresetKind::Workspace, "old", "new"),
@@ -112,7 +112,7 @@ fn external_source_edit_and_destination_creation_are_never_overwritten() {
 #[test]
 fn delete_missing_is_achieved_but_unreadable_original_is_preserved() {
     let (root, mut store) = seeded();
-    let path = root.path().join("workspace/old.toml");
+    let path = root.path().join_local("workspace/old.toml");
     std::fs::remove_file(&path).unwrap();
     let outcome = store.delete_command(PresetKind::Workspace, "old");
     assert!(outcome.result.is_ok());
@@ -124,12 +124,12 @@ fn delete_missing_is_achieved_but_unreadable_original_is_preserved() {
     store.save_workspace(ws("old")).unwrap();
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    std::fs::write(path.join("keep"), "original").unwrap();
+    std::fs::write(path.join_local("keep"), "original").unwrap();
     let outcome = store.delete_command(PresetKind::Workspace, "old");
     assert!(outcome.result.is_err() && outcome.changes.is_empty());
     assert!(store.get_workspace("old").is_some());
     assert_eq!(
-        std::fs::read_to_string(path.join("keep")).unwrap(),
+        std::fs::read_to_string(path.join_local("keep")).unwrap(),
         "original"
     );
 }
@@ -167,28 +167,28 @@ fn save_rename_delete_changes_follow_order_and_match_restart() {
 fn deleting_a_preset_symlink_keeps_its_target_and_retarget_conflicts() {
     use std::os::unix::fs::symlink;
     let (root, _) = seeded();
-    let dir = root.path().join("workspace");
-    symlink("old.toml", dir.join("alias.toml")).unwrap();
+    let dir = root.path().join_local("workspace");
+    symlink("old.toml", dir.join_local("alias.toml")).unwrap();
     let mut store = PresetStore::load_from(root.path().into());
     store.delete(PresetKind::Workspace, "alias").unwrap();
-    assert!(dir.join("old.toml").exists());
-    assert!(!dir.join("alias.toml").exists());
-    symlink("old.toml", dir.join("alias.toml")).unwrap();
+    assert!(dir.join_local("old.toml").exists());
+    assert!(!dir.join_local("alias.toml").exists());
+    symlink("old.toml", dir.join_local("alias.toml")).unwrap();
     let mut store = PresetStore::load_from(root.path().into());
     std::fs::write(
-        dir.join("other.toml"),
-        std::fs::read(dir.join("old.toml")).unwrap(),
+        dir.join_local("other.toml"),
+        std::fs::read(dir.join_local("old.toml")).unwrap(),
     )
     .unwrap();
-    std::fs::remove_file(dir.join("alias.toml")).unwrap();
-    symlink("other.toml", dir.join("alias.toml")).unwrap();
+    std::fs::remove_file(dir.join_local("alias.toml")).unwrap();
+    symlink("other.toml", dir.join_local("alias.toml")).unwrap();
     assert!(store.delete(PresetKind::Workspace, "alias").is_err());
     assert!(
-        std::fs::symlink_metadata(dir.join("alias.toml"))
+        std::fs::symlink_metadata(dir.join_local("alias.toml"))
             .unwrap()
             .is_symlink()
     );
-    assert!(dir.join("other.toml").exists() && dir.join("old.toml").exists());
+    assert!(dir.join_local("other.toml").exists() && dir.join_local("old.toml").exists());
 }
 
 #[cfg(unix)]
@@ -198,11 +198,11 @@ fn lock_namespace_alias_is_rejected_before_migration_or_replacement() {
     let (root, _) = seeded();
     // The fixture is valid TOML with missing IDs so an unsafe load would also rewrite the lock.
     let raw = toml::to_string_pretty(&ws("alias")).unwrap();
-    let lock = root.path().join(".preset-mutations.lock");
+    let lock = root.path().join_local(".preset-mutations.lock");
     std::fs::write(&lock, &raw).unwrap();
     symlink(
         "../.preset-mutations.lock",
-        root.path().join("workspace/alias.toml"),
+        root.path().join_local("workspace/alias.toml"),
     )
     .unwrap();
     let mut store = PresetStore::load_from(root.path().into());
@@ -224,9 +224,9 @@ fn lock_namespace_alias_is_rejected_before_migration_or_replacement() {
 fn occupied_or_redirected_root_lock_rejects_without_touching_a_preset() {
     use std::os::unix::fs::symlink;
     let (root, mut store) = seeded();
-    let source = root.path().join("workspace/old.toml");
+    let source = root.path().join_local("workspace/old.toml");
     let original = std::fs::read(&source).unwrap();
-    let anchor = root.path().join(".preset-mutations");
+    let anchor = root.path().join_local(".preset-mutations");
     symlink("workspace/old.toml", &anchor).unwrap();
     assert!(
         store.mutation_lock().is_err(),
@@ -234,7 +234,7 @@ fn occupied_or_redirected_root_lock_rejects_without_touching_a_preset() {
     );
     assert!(store.rename(PresetKind::Workspace, "old", "new").is_err());
     std::fs::remove_file(anchor).unwrap();
-    let lock = root.path().join(".preset-mutations.lock");
+    let lock = root.path().join_local(".preset-mutations.lock");
     std::fs::remove_file(&lock).unwrap();
     symlink("workspace/old.toml", lock).unwrap();
     assert!(store.mutation_lock().is_err());
@@ -249,7 +249,7 @@ fn rename_preserves_source_private_mode_owner_and_extended_acl() {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::process::Command;
     let (root, mut store) = seeded();
-    let path = root.path().join("workspace/old.toml");
+    let path = root.path().join_local("workspace/old.toml");
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     let set = Command::new("setfacl")
         .args(["-m", "u:65534:---"])
@@ -273,7 +273,7 @@ fn rename_preserves_source_private_mode_owner_and_extended_acl() {
             || String::from_utf8_lossy(&expected).contains("nobody")
     );
     store.rename(PresetKind::Workspace, "old", "new").unwrap();
-    let target = root.path().join("workspace/new.toml");
+    let target = root.path().join_local("workspace/new.toml");
     let after = std::fs::metadata(&target).unwrap();
     assert_eq!(
         (after.uid(), after.gid(), after.permissions().mode() & 0o777),
@@ -288,7 +288,7 @@ fn ordered_rename_delta_moves_or_copies_cached_value_without_file_io() {
     let root = tempfile::tempdir().unwrap();
     let mut cache = PresetStore::load_from(root.path().into());
     cache.save_workspace(ws("old")).unwrap();
-    let path = root.path().join("workspace/old.toml");
+    let path = root.path().join_local("workspace/old.toml");
     let bytes = std::fs::read(&path).unwrap();
     cache
         .apply_change(PresetChange::Renamed {
@@ -335,5 +335,5 @@ fn ordered_rename_delta_moves_or_copies_cached_value_without_file_io() {
             .is_err()
     );
     assert_eq!(std::fs::read(path).unwrap(), bytes);
-    assert!(!root.path().join("workspace/final.toml").exists());
+    assert!(!root.path().join_local("workspace/final.toml").exists());
 }

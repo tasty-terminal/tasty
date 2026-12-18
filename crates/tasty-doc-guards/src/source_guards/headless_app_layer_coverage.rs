@@ -9,6 +9,7 @@
 //! 구조화 로그처럼 응답과 무관한 이름 리터럴은 근거를 남겨 제외한다. GUI 파일의 명부 밖 전체를
 //! 같은 방식으로 검사하지는 않는다. 따라서 양쪽 라우터의 모든 경로를 대조하는 검사는 아니다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 
 use super::{callers_of, fn_body, repo_root, strip_comments};
@@ -103,7 +104,7 @@ const NOT_IN_HEADLESS: &[(&str, &str)] = &[
 ];
 
 fn read(rel: &str) -> String {
-    let p = repo_root().join(rel);
+    let p = repo_root().join_local(rel);
     std::fs::read_to_string(&p)
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n")

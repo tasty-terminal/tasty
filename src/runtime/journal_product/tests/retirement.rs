@@ -34,8 +34,8 @@ fn stored_retirement_does_not_delete_a_reused_slots_new_export() {
     let ResultValue::Bound(first) = published_result(&worker, 1) else {
         panic!("bound");
     };
-    std::fs::create_dir(home.path().join("layouts")).unwrap();
-    let export = home.path().join("layouts/01.json");
+    std::fs::create_dir(home.path().join_local("layouts")).unwrap();
+    let export = home.path().join_local("layouts/01.json");
     std::fs::write(&export, "old incarnation").unwrap();
     submit(&worker, 2, Work::RetireEngine(first.binding.clone()));
     let ResultValue::Executed(retired) = published_result(&worker, 2) else {

@@ -590,7 +590,7 @@ mod tests {
             "abandonment without deadline does not cancel queued work"
         );
         assert_eq!(stale.request.response_timeout_ms, None);
-        thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
         assert_eq!(stale.claim(&stats()), Claim::Run, "it still runs");
         assert!(
             !stale.queue_progress_pending(),

@@ -102,6 +102,7 @@ pub(super) fn det_seed() -> Vec<Det> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum HdlPending {
+    Placement,
     Add,
     Remove,
     Replace,
@@ -113,6 +114,8 @@ pub(super) struct Hdl {
     pub(super) prio: i32,
     pub(super) origin: String,
     pub(super) det: String,
+    pub(super) saved_placement: usize,
+    pub(super) placement: usize,
     pub(super) act: String,
     pub(super) on: bool,
     pub(super) pending: Option<HdlPending>,
@@ -120,12 +123,21 @@ pub(super) struct Hdl {
 }
 
 impl Hdl {
+    pub(super) fn set_placement(&mut self, value: usize) {
+        self.placement = value;
+        if matches!(self.pending, None | Some(HdlPending::Placement)) {
+            self.pending = (value != self.saved_placement).then_some(HdlPending::Placement);
+        }
+    }
+
     pub(super) fn new(id: &str, prio: i32, origin: &str, det: &str, act: &str, on: bool) -> Self {
         Self {
             id: id.into(),
             prio,
             origin: origin.into(),
             det: det.into(),
+            saved_placement: 0,
+            placement: 0,
             act: act.into(),
             on,
             pending: None,
@@ -214,6 +226,7 @@ pub(super) struct Seed {
     pub(super) de: bool,
     /// 같은 detector·priority에 출처별 handler를 더한다(시안 `tie`).
     pub(super) tie: bool,
+    pub(super) locations: bool,
     /// 좁은 열의 대기 행 셋 — markdown·notebook 사용자 기여 삭제, log 사용자 규칙 추가(시안 `narrowSet`).
     pub(super) narrow_set: bool,
     pub(super) narrow: bool,
@@ -259,6 +272,7 @@ pub(super) struct HdlState {
     pub(super) det: Option<usize>,
     pub(super) prio: String,
     pub(super) kind: usize,
+    pub(super) placement: usize,
     pub(super) surface: String,
     pub(super) param: String,
     pub(super) method: String,
@@ -332,6 +346,20 @@ pub(super) fn hdl_state(seed: &Seed) -> HdlState {
     if seed.tie && !seed.empty {
         xs.extend(tie_hdl());
     }
+    if seed.locations && !seed.empty {
+        xs[0].set_placement(1);
+        let mut plugin = Hdl::new(
+            "md-plus/preview",
+            20,
+            "plugin:md-plus",
+            "markdown",
+            "surface:markdown_view",
+            true,
+        );
+        plugin.saved_placement = 2;
+        plugin.set_placement(2);
+        xs.push(plugin);
+    }
     if seed.pending {
         for x in &mut xs {
             if x.origin == "user" {
@@ -359,6 +387,7 @@ pub(super) fn hdl_state(seed: &Seed) -> HdlState {
         det: dets.iter().position(|d| d == seed.draft.det),
         prio: seed.draft.prio.into(),
         kind: seed.draft.kind,
+        placement: 0,
         surface: seed.draft.surface.into(),
         param: String::new(),
         method: seed.draft.method.into(),
@@ -380,4 +409,43 @@ pub(super) fn dotted(m: &str) -> bool {
                 && p.chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
         })
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::super::panes;
+    use super::*;
+    #[test]
+    fn explicit_tab_and_saved_plugin_location_have_distinct_undo_targets() {
+        let mut state = hdl_state(&Seed {
+            locations: true,
+            ..Seed::default()
+        });
+        let host = &mut state.xs[0];
+        assert_eq!(host.placement, 1);
+        assert!(host.pending == Some(HdlPending::Placement));
+        host.set_placement(host.saved_placement);
+        assert_eq!(host.placement, 0);
+        assert!(host.pending.is_none());
+        let index = state
+            .xs
+            .iter()
+            .position(|x| x.id == "md-plus/preview")
+            .unwrap();
+        let plugin = &mut state.xs[index];
+        assert!(plugin.origin.starts_with("plugin:") && plugin.pending.is_none());
+        plugin.set_placement(0);
+        assert!(plugin.pending == Some(HdlPending::Placement));
+        panes::hdl_event(
+            &mut state,
+            index,
+            tasty_ui_widgets::FhRowEvents {
+                undo: true,
+                ..Default::default()
+            },
+        );
+        let plugin = &state.xs[index];
+        assert_eq!(plugin.placement, 2);
+        assert!(plugin.pending.is_none());
+    }
 }

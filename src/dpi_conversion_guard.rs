@@ -10,6 +10,7 @@
 //! 경로는 플랫폼과 무관한 상대 경로로 비교하고 CRLF도 같은 결과여야 한다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 2026-10-04의 src 801개, crates 982개를 각각 하한 700/800과 대조한다.
 /// 파일 분리·정리에 여유를 두되 한 루트 누락을 다른 루트의 증가가 가리지 못하게 한다.
@@ -311,8 +312,8 @@ fn relative_slash(root: &Path, path: &Path) -> String {
 
 fn scan(root: &Path) -> Vec<(String, Vec<usize>)> {
     let mut files = Vec::new();
-    collect_rs(&root.join("src"), &mut files);
-    collect_rs(&root.join("crates"), &mut files);
+    collect_rs(&root.join_local("src"), &mut files);
+    collect_rs(&root.join_local("crates"), &mut files);
     files.sort();
     files
         .iter()
@@ -359,7 +360,7 @@ mod tests {
     fn the_checkable_allowed_reasons_still_hold() {
         let root = repo_root();
         let read = |rel: &str| {
-            std::fs::read_to_string(root.join(rel))
+            std::fs::read_to_string(root.join_local(rel))
                 .unwrap_or_else(|e| panic!("{rel} 을 못 읽었다: {e}"))
         };
 
@@ -384,7 +385,7 @@ mod tests {
     /// 테스트 모듈에 target_os 조건이 추가되면 플랫폼 공통이라는 근거를 다시 검토해야 한다.
     #[test]
     fn the_macos_dead_code_exemption_still_has_its_reason() {
-        let src = std::fs::read_to_string(repo_root().join("src/host_api/webview.rs"))
+        let src = std::fs::read_to_string(repo_root().join_local("src/host_api/webview.rs"))
             .expect("webview.rs 를 못 읽었다");
 
         let start = src

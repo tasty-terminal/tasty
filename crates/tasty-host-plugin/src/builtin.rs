@@ -7,6 +7,8 @@
 
 pub mod file_upgrade;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -154,7 +156,7 @@ fn sync_dir(src: &Path, dst: &Path, policy: CopyPolicy) -> std::io::Result<bool>
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let src_path = entry.path();
-        let dest_path = dst.join(entry.file_name());
+        let dest_path = dst.join_local(entry.file_name());
         if entry.file_type()?.is_dir() {
             wrote |= sync_dir(&src_path, &dest_path, policy)?;
         } else {
@@ -227,17 +229,17 @@ pub fn bundle_root_from_exe_dir(exe_dir: &Path) -> Option<PathBuf> {
             .parent()
             .filter(|_| exe_dir.file_name().is_some_and(|n| n == "MacOS"));
         if let Some(contents) = bundle_contents {
-            let in_resources = contents.join("Resources").join("plugins");
+            let in_resources = contents.join_local("Resources").join_local("plugins");
             if in_resources.is_dir() {
                 return Some(in_resources);
             }
         }
     }
-    let next_to_exe = exe_dir.join("plugins");
+    let next_to_exe = exe_dir.join_local("plugins");
     if next_to_exe.is_dir() {
         return Some(next_to_exe);
     }
-    let dev_bundle = exe_dir.join("builtin-plugins");
+    let dev_bundle = exe_dir.join_local("builtin-plugins");
     if dev_bundle.is_dir() {
         return Some(dev_bundle);
     }
@@ -257,12 +259,11 @@ fn copy_atomic(src: &Path, dest: &Path) -> std::io::Result<()> {
     })?;
     // 같은 디렉터리 안에 temp를 만들어야 rename이 cross-filesystem 에러를 안 낸다.
     let pid = std::process::id();
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
     let file_name = dest.file_name().and_then(|s| s.to_str()).unwrap_or("file");
-    let tmp = parent.join(format!(".{file_name}.tmp.{pid}.{nanos:x}"));
+    let tmp = parent.join_local(format!(".{file_name}.tmp.{pid}.{nanos:x}"));
 
     if let Err(e) = std::fs::copy(src, &tmp) {
         // tmp가 부분 생성됐을 수 있으니 best-effort 정리. NotFound는 정상.
@@ -302,7 +303,7 @@ pub fn install_builtins_if_needed(mgr: &mut PluginManager) {
     let bundle = bundle_root();
 
     for spec in BUILTINS {
-        let dest = dest_root.join(spec.id);
+        let dest = dest_root.join_local(spec.id);
         let already_present = dest.exists();
         // 항목별 실패는 이 함수가 warn 으로 남기고 다음 spec 으로 넘어간다.
         install_builtin_bundle_step(
@@ -872,7 +873,7 @@ fn process_builtin_upgrade(
     force: bool,
     restart_running: bool,
 ) -> SpecUpgrade {
-    let dest = dest_root.join(spec.id);
+    let dest = dest_root.join_local(spec.id);
 
     if mgr.config.is_builtin_removed(spec.id) {
         return SpecUpgrade {
@@ -894,7 +895,7 @@ fn process_builtin_upgrade(
             changed: false,
         };
     };
-    let src = bundle_root.join(spec.id);
+    let src = bundle_root.join_local(spec.id);
     if !src.is_dir() {
         return SpecUpgrade {
             item: not_in_bundle_item(spec),
@@ -954,7 +955,7 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let ty = entry.file_type()?;
-        let dest_path = dst.join(entry.file_name());
+        let dest_path = dst.join_local(entry.file_name());
         if ty.is_dir() {
             copy_dir_recursive(&entry.path(), &dest_path)?;
         } else {
@@ -1189,11 +1190,11 @@ mod tests {
     fn second_sync_of_the_same_bundle_writes_nothing() {
         // 같은 번들을 두 번 동기화하면 두 번째에는 복사하지 않아야 한다.
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("bin"), "content").unwrap();
-        std::fs::write(src.join("tasty-plugin.toml"), "version = \"0.1.0\"").unwrap();
+        std::fs::write(src.join_local("bin"), "content").unwrap();
+        std::fs::write(src.join_local("tasty-plugin.toml"), "version = \"0.1.0\"").unwrap();
 
         sync_dir_by_content(&src, &dest).unwrap();
         // 재복사를 놓치지 않도록 대상 시각을 과거로 설정한 뒤 비교한다.
@@ -1213,10 +1214,10 @@ mod tests {
         // 이 반환값이 `upgrade-builtins` 의 보고문과 재기동 판정을 정한다. 늘 false 면
         // 같은 버전으로 내용만 고친 plugin 이 재기동 대상에서 조용히 빠진다.
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("bin"), "one").unwrap();
+        std::fs::write(src.join_local("bin"), "one").unwrap();
 
         assert!(
             sync_dir_by_content(&src, &dest).unwrap(),
@@ -1227,7 +1228,7 @@ mod tests {
             "안 쓴 회차가 true 를 냈다"
         );
 
-        std::fs::write(src.join("bin"), "two").unwrap();
+        std::fs::write(src.join_local("bin"), "two").unwrap();
         assert!(
             sync_dir_by_content(&src, &dest).unwrap(),
             "내용이 바뀐 회차가 false 를 냈다"
@@ -1237,22 +1238,22 @@ mod tests {
     #[test]
     fn only_the_changed_file_is_rewritten() {
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("changed"), "before").unwrap();
-        std::fs::write(src.join("untouched"), "same").unwrap();
+        std::fs::write(src.join_local("changed"), "before").unwrap();
+        std::fs::write(src.join_local("untouched"), "same").unwrap();
         sync_dir_by_content(&src, &dest).unwrap();
         // 두 스냅샷을 서로 비교하지 않는다 — 같은 틱에 들어가면 다시 써도 같은 값이 나온다.
         // 대신 **알려진 옛 시각**을 기준으로 삼는다(`stale_stamp` 주석).
         stamp_all_stale(&dest);
 
-        std::fs::write(src.join("changed"), "after!").unwrap(); // 같은 크기, 다른 내용
+        std::fs::write(src.join_local("changed"), "after!").unwrap(); // 같은 크기, 다른 내용
         sync_dir_by_content(&src, &dest).unwrap();
 
         let after = mtimes(&dest);
         assert_eq!(
-            std::fs::read_to_string(dest.join("changed")).unwrap(),
+            std::fs::read_to_string(dest.join_local("changed")).unwrap(),
             "after!"
         );
         let m = |v: &[(std::ffi::OsString, std::time::SystemTime)], n: &str| {
@@ -1274,20 +1275,20 @@ mod tests {
     fn a_lying_mtime_does_not_hide_a_different_file() {
         // 크기가 같고 원본 시각이 더 오래돼도 내용이 다르면 복사한다.
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("bin"), "aaaa").unwrap();
+        std::fs::write(src.join_local("bin"), "aaaa").unwrap();
         sync_dir_by_content(&src, &dest).unwrap();
 
-        std::fs::write(src.join("bin"), "bbbb").unwrap(); // 같은 크기
+        std::fs::write(src.join_local("bin"), "bbbb").unwrap(); // 같은 크기
         let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
-        set_mtime(&src.join("bin"), old);
+        set_mtime(&src.join_local("bin"), old);
 
         sync_dir_by_content(&src, &dest).unwrap();
 
         assert_eq!(
-            std::fs::read_to_string(dest.join("bin")).unwrap(),
+            std::fs::read_to_string(dest.join_local("bin")).unwrap(),
             "bbbb",
             "src 가 더 오래된 mtime 이라고 새 내용을 건너뛰었다"
         );
@@ -1361,21 +1362,24 @@ mod tests {
     fn a_difference_past_the_first_chunk_is_still_seen() {
         // 첫 64KiB 뒤에서 바뀐 내용도 확인해야 한다.
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
 
         let mut a = vec![b'x'; 200 * 1024];
-        std::fs::write(src.join("bin"), &a).unwrap();
+        std::fs::write(src.join_local("bin"), &a).unwrap();
         sync_dir_by_content(&src, &dest).unwrap();
 
         *a.last_mut().unwrap() = b'y'; // 마지막 바이트 하나, 크기는 그대로
-        std::fs::write(src.join("bin"), &a).unwrap();
+        std::fs::write(src.join_local("bin"), &a).unwrap();
         let wrote = sync_dir_by_content(&src, &dest).unwrap();
 
         assert!(wrote, "뒤쪽 청크의 차이를 못 봤다");
         assert_eq!(
-            std::fs::read(dest.join("bin")).unwrap().last().copied(),
+            std::fs::read(dest.join_local("bin"))
+                .unwrap()
+                .last()
+                .copied(),
             Some(b'y')
         );
     }
@@ -1384,47 +1388,50 @@ mod tests {
     fn content_sync_still_removes_what_the_bundle_dropped() {
         // 청소가 복사 정책과 함께 사라지지 않았는지 — 정책이 바뀐 자리에서 다시 묻는다.
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::write(src.join("keep"), "keep").unwrap();
-        std::fs::write(src.join("dropped"), "gone soon").unwrap();
+        std::fs::write(src.join_local("keep"), "keep").unwrap();
+        std::fs::write(src.join_local("dropped"), "gone soon").unwrap();
         sync_dir_by_content(&src, &dest).unwrap();
-        assert!(dest.join("dropped").exists());
+        assert!(dest.join_local("dropped").exists());
 
-        std::fs::remove_file(src.join("dropped")).unwrap();
+        std::fs::remove_file(src.join_local("dropped")).unwrap();
         sync_dir_by_content(&src, &dest).unwrap();
 
         assert!(
-            !dest.join("dropped").exists(),
+            !dest.join_local("dropped").exists(),
             "번들에서 빠진 파일이 남았다"
         );
-        assert!(dest.join("keep").exists());
+        assert!(dest.join_local("keep").exists());
     }
 
     #[test]
     fn prune_removes_only_what_src_lacks_and_copies_nothing() {
         // 복사와 별도로 원본에 없는 항목의 삭제를 확인한다.
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
-        std::fs::create_dir_all(dest.join("gone-dir")).unwrap();
-        std::fs::write(src.join("keep"), "src-side").unwrap();
-        std::fs::write(dest.join("keep"), "dest-side").unwrap();
-        std::fs::write(dest.join("stale"), "remove me").unwrap();
-        std::fs::write(dest.join("gone-dir/inner"), "remove me too").unwrap();
+        std::fs::create_dir_all(dest.join_local("gone-dir")).unwrap();
+        std::fs::write(src.join_local("keep"), "src-side").unwrap();
+        std::fs::write(dest.join_local("keep"), "dest-side").unwrap();
+        std::fs::write(dest.join_local("stale"), "remove me").unwrap();
+        std::fs::write(dest.join_local("gone-dir/inner"), "remove me too").unwrap();
 
         prune_dest_not_in_src(&src, &dest).unwrap();
 
-        assert!(!dest.join("stale").exists(), "src 에 없는 파일이 남았다");
         assert!(
-            !dest.join("gone-dir").exists(),
+            !dest.join_local("stale").exists(),
+            "src 에 없는 파일이 남았다"
+        );
+        assert!(
+            !dest.join_local("gone-dir").exists(),
             "src 에 없는 디렉터리가 남았다"
         );
         // 청소는 **복사를 하지 않는다** — 이름이 겹치는 파일의 내용은 그대로여야 한다.
         assert_eq!(
-            std::fs::read_to_string(dest.join("keep")).unwrap(),
+            std::fs::read_to_string(dest.join_local("keep")).unwrap(),
             "dest-side"
         );
     }
@@ -1435,17 +1442,21 @@ mod tests {
     fn the_forced_overwrite_rewrites_even_when_the_content_is_identical() {
         let tmp = tempfile::tempdir().unwrap();
         let build = |label: &str| {
-            let src = tmp.path().join(label).join("src");
-            let dest = tmp.path().join(label).join("dest");
+            let src = tmp.path().join_local(label).join_local("src");
+            let dest = tmp.path().join_local(label).join_local("dest");
             std::fs::create_dir_all(&src).unwrap();
             std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(src.join("f"), "same").unwrap();
-            std::fs::write(dest.join("f"), "same").unwrap();
-            set_mtime(&dest.join("f"), stale_stamp());
+            std::fs::write(src.join_local("f"), "same").unwrap();
+            std::fs::write(dest.join_local("f"), "same").unwrap();
+            set_mtime(&dest.join_local("f"), stale_stamp());
             (src, dest)
         };
-        let mtime_of =
-            |d: &std::path::Path| std::fs::metadata(d.join("f")).unwrap().modified().unwrap();
+        let mtime_of = |d: &std::path::Path| {
+            std::fs::metadata(d.join_local("f"))
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
 
         let (src, dest) = build("forced");
         overwrite_builtin_dir(&src, &dest).unwrap();
@@ -1475,17 +1486,17 @@ mod tests {
         let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         let newer = old + std::time::Duration::from_secs(60);
         let build = |label: &str| {
-            let src = tmp.path().join(label).join("src");
-            let dest = tmp.path().join(label).join("dest");
+            let src = tmp.path().join_local(label).join_local("src");
+            let dest = tmp.path().join_local(label).join_local("dest");
             std::fs::create_dir_all(&src).unwrap();
             std::fs::create_dir_all(&dest).unwrap();
-            std::fs::write(src.join("f"), "new").unwrap();
-            std::fs::write(dest.join("f"), "old").unwrap();
-            set_mtime(&src.join("f"), old);
-            set_mtime(&dest.join("f"), newer);
+            std::fs::write(src.join_local("f"), "new").unwrap();
+            std::fs::write(dest.join_local("f"), "old").unwrap();
+            set_mtime(&src.join_local("f"), old);
+            set_mtime(&dest.join_local("f"), newer);
             (src, dest)
         };
-        let read = |d: &std::path::Path| std::fs::read_to_string(d.join("f")).unwrap();
+        let read = |d: &std::path::Path| std::fs::read_to_string(d.join_local("f")).unwrap();
 
         let (src, dest) = build("always");
         overwrite_builtin_dir(&src, &dest).unwrap();
@@ -1508,10 +1519,10 @@ mod tests {
 
         // 대상이 없으면 두 정책 모두 파일을 만들어야 한다.
         for label in ["z-always", "z-content"] {
-            let src = tmp.path().join(label).join("src");
-            let dest = tmp.path().join(label).join("dest");
+            let src = tmp.path().join_local(label).join_local("src");
+            let dest = tmp.path().join_local(label).join_local("dest");
             std::fs::create_dir_all(&src).unwrap();
-            std::fs::write(src.join("f"), "new").unwrap();
+            std::fs::write(src.join_local("f"), "new").unwrap();
             match label {
                 "z-always" => overwrite_builtin_dir(&src, &dest).unwrap(),
                 _ => {
@@ -1525,40 +1536,46 @@ mod tests {
     #[test]
     fn overwrite_builtin_dir_removes_stale_files() {
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::create_dir_all(&dest).unwrap();
-        std::fs::write(src.join("a"), "a-new").unwrap();
-        std::fs::write(src.join("b"), "b-new").unwrap();
-        std::fs::write(dest.join("a"), "a-old").unwrap();
-        std::fs::write(dest.join("b"), "b-old").unwrap();
-        std::fs::write(dest.join("stale.txt"), "remove me").unwrap();
+        std::fs::write(src.join_local("a"), "a-new").unwrap();
+        std::fs::write(src.join_local("b"), "b-new").unwrap();
+        std::fs::write(dest.join_local("a"), "a-old").unwrap();
+        std::fs::write(dest.join_local("b"), "b-old").unwrap();
+        std::fs::write(dest.join_local("stale.txt"), "remove me").unwrap();
 
         overwrite_builtin_dir(&src, &dest).unwrap();
 
-        assert_eq!(std::fs::read_to_string(dest.join("a")).unwrap(), "a-new");
-        assert_eq!(std::fs::read_to_string(dest.join("b")).unwrap(), "b-new");
-        assert!(!dest.join("stale.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(dest.join_local("a")).unwrap(),
+            "a-new"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dest.join_local("b")).unwrap(),
+            "b-new"
+        );
+        assert!(!dest.join_local("stale.txt").exists());
     }
 
     #[test]
     fn overwrite_builtin_dir_recreates_nested_dirs() {
         let tmp = tempfile::tempdir().unwrap();
-        let src = tmp.path().join("src");
-        let dest = tmp.path().join("dest");
-        std::fs::create_dir_all(src.join("lang")).unwrap();
-        std::fs::create_dir_all(dest.join("lang")).unwrap();
-        std::fs::write(src.join("lang/en.toml"), "en=new").unwrap();
-        std::fs::write(dest.join("lang/en.toml"), "en=old").unwrap();
-        std::fs::write(dest.join("lang/old.toml"), "stale").unwrap();
+        let src = tmp.path().join_local("src");
+        let dest = tmp.path().join_local("dest");
+        std::fs::create_dir_all(src.join_local("lang")).unwrap();
+        std::fs::create_dir_all(dest.join_local("lang")).unwrap();
+        std::fs::write(src.join_local("lang/en.toml"), "en=new").unwrap();
+        std::fs::write(dest.join_local("lang/en.toml"), "en=old").unwrap();
+        std::fs::write(dest.join_local("lang/old.toml"), "stale").unwrap();
 
         overwrite_builtin_dir(&src, &dest).unwrap();
 
         assert_eq!(
-            std::fs::read_to_string(dest.join("lang/en.toml")).unwrap(),
+            std::fs::read_to_string(dest.join_local("lang/en.toml")).unwrap(),
             "en=new"
         );
-        assert!(!dest.join("lang/old.toml").exists());
+        assert!(!dest.join_local("lang/old.toml").exists());
     }
 }

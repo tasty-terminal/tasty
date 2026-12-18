@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 접근자 수의 최소 하한. 수집이 줄면 파일·파서 변경 이유를 확인한 뒤 조정한다.
 const ACCESSOR_FLOOR: usize = 70;
@@ -15,7 +16,7 @@ const ACCESSOR_FLOOR: usize = 70;
 const SCAN_FILES: &[&str] = &["theme.rs", "generated_component.rs"];
 
 fn src_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join_local("src")
 }
 
 /// 접근자 하나의 판정 결과.
@@ -92,7 +93,7 @@ mod tests {
         let dir = src_dir();
         let mut all = Vec::new();
         for f in SCAN_FILES {
-            let text = fs::read_to_string(dir.join(f)).unwrap_or_default();
+            let text = fs::read_to_string(dir.join_local(f)).unwrap_or_default();
             all.extend(scan(&text));
         }
         all

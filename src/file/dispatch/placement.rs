@@ -1,4 +1,4 @@
-//! Local file handler destinations. Remote placement has no wire contract yet.
+//! File handler destinations. Remote workspaces retain their originating mirror anchor.
 use super::{
     EngineMut, FileDispatchOrigin, FileDispatchPolicy, FileResultPlace, RequestContext, fail_run,
 };
@@ -27,20 +27,13 @@ fn anchor(
     }
 }
 
-pub(super) fn local(
-    setting: OpenPlacement,
+pub(super) fn remote_workspace_anchor(
     state: &RequestContext,
     engine: &EngineMut<'_>,
     origin: Option<u32>,
     place: FileResultPlace,
-) -> OpenPlacement {
-    if setting == OpenPlacement::NewTab
-        || anchor(state, engine, origin, place).is_some_and(|id| engine.is_mirror_surface(id))
-    {
-        OpenPlacement::NewTab
-    } else {
-        setting
-    }
+) -> Option<u32> {
+    anchor(state, engine, origin, place).filter(|id| engine.is_mirror_surface(*id))
 }
 
 pub(super) struct Split {

@@ -6,6 +6,7 @@ use std::{
 };
 use tasty_cli::{Cli, Commands, ToolCommands};
 use tasty_remote_profiles::{ProfileCommand, RemoteFileStore, RemoteProfile};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn local_command_child() {
@@ -108,12 +109,13 @@ fn cli_and_host_shaped_processes_share_latest_registry_without_ssh_or_app() {
     );
     assert!(host.wait().unwrap().success());
     let p: toml::Value =
-        toml::from_str(&fs::read_to_string(dir.path().join("remote-profiles.toml")).unwrap())
+        toml::from_str(&fs::read_to_string(dir.path().join_local("remote-profiles.toml")).unwrap())
             .unwrap();
     assert_eq!(p["profile"].as_array().unwrap().len(), 16);
     let k: toml::Value =
-        toml::from_str(&fs::read_to_string(dir.path().join("passkeys.toml")).unwrap()).unwrap();
+        toml::from_str(&fs::read_to_string(dir.path().join_local("passkeys.toml")).unwrap())
+            .unwrap();
     assert_eq!(k["passkey"].as_array().unwrap().len(), 16);
-    assert!(!dir.path().join("passkeys/inline-key").exists());
+    assert!(!dir.path().join_local("passkeys/inline-key").exists());
     assert!(!String::from_utf8_lossy(&cli.stdout).contains("fixture-only-payload"));
 }

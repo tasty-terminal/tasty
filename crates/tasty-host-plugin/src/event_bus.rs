@@ -35,6 +35,8 @@ struct PluginSubscription {
 
 /// EventBus 내부 상태. 락 하나로 모든 구독 테이블을 보호.
 struct Inner {
+    #[cfg(test)]
+    waiting_at: Option<u64>,
     plugin_subs: Vec<PluginSubscription>,
     /// 매니페스트의 `event_subscribe` 패턴 (plugin_id → 패턴 목록).
     declared_subscribe: HashMap<String, Vec<String>>,
@@ -175,6 +177,8 @@ impl EventBus {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(Inner {
+                #[cfg(test)]
+                waiting_at: None,
                 plugin_subs: Vec::new(),
                 declared_subscribe: HashMap::new(),
                 declared_publish: HashMap::new(),
@@ -186,9 +190,9 @@ impl EventBus {
             })),
             published: Arc::new(Condvar::new()),
             poison_reported: Arc::new(AtomicBool::new(false)),
-            epoch: epoch_from_clock(
-                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH),
-            ),
+            epoch: epoch_from_clock(tasty_utils::time::since_epoch(
+                tasty_utils::time::now_system(),
+            )),
         }
     }
 
@@ -478,6 +482,10 @@ impl EventBus {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             if remaining.is_zero() {
                 return got;
+            }
+            #[cfg(test)]
+            {
+                inner.waiting_at = Some(inner.next_offset);
             }
             let (guard, _timeout) = self
                 .published

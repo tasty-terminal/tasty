@@ -3,7 +3,7 @@
 
 use serde::Deserialize;
 
-/// 각 키는 쓰지 않으면 `None`이다. host는 선언하지 않은 키를 자기 규칙으로 해석한다.
+/// 각 키는 쓰지 않으면 `None`이다. host는 선언하지 않은 기능을 끈다.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 pub struct SurfaceKindCapabilityDecl {
     /// Allow the existing attach transport to select client control.

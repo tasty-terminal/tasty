@@ -1,6 +1,7 @@
 //! 시험에서 쓰는 글꼴 입력. 묶음 D2Coding을 고쳐 만들어 저장소에 바이너리를 넣지 않는다.
 
 use crate::D2CODING_REGULAR_TTF as VALID;
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(crate) fn table_record(font: &[u8], tag: &[u8; 4]) -> usize {
     let tables = u16::from_be_bytes([font[4], font[5]]) as usize;
@@ -138,11 +139,11 @@ pub(crate) struct TempFont(tempfile::TempDir);
 impl TempFont {
     pub(crate) fn new(bytes: &[u8]) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("font.ttf"), bytes).unwrap();
+        std::fs::write(dir.path().join_local("font.ttf"), bytes).unwrap();
         Self(dir)
     }
 
     pub(crate) fn path(&self) -> String {
-        self.0.path().join("font.ttf").display().to_string()
+        self.0.path().join_local("font.ttf").display().to_string()
     }
 }

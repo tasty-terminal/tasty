@@ -249,7 +249,6 @@ pub(crate) fn draw_popup_layer(
         ctx,
         &mut |cx, ui| {
             // 창의 메뉴 슬롯만 넘긴다. 본문은 창 상태나 엔진을 직접 받지 않는다.
-            #[cfg(target_os = "linux")]
             if cx.id == crate::adapters::ui::fallback_menu::ID {
                 return state
                     .dialogs

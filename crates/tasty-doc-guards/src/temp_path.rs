@@ -72,7 +72,7 @@ const COUNTER_TOKENS: &[&str] = &["fetch_add", "AtomicUsize"];
 
 /// 재호출을 시계에만 맡겼는지 검사할 성분.
 /// 카운터와 함께 쓰는 시계는 pid 재사용 뒤의 잔재를 구분할 수 있어 일괄 금지하지 않는다.
-const CLOCK_TOKENS: &[&str] = &["nanos", "SystemTime"];
+const CLOCK_TOKENS: &[&str] = &["nanos", "SystemTime", "now_system"];
 
 /// 스레드 ID는 보고에만 사용한다. 같은 스레드의 재호출이나 프로세스 간 충돌을 막지 못한다.
 /// 스레드별 구분이 필요한 검사는 별도의 판정이 필요하며 현재 유일성 판정에는 포함하지 않는다.
@@ -91,6 +91,7 @@ const UNIQ_TOKENS: &[&str] = &[
     "AtomicUsize",
     "nanos",
     "SystemTime",
+    "now_system",
 ];
 
 /// 한 줄에 있는 구분 수단을 모은다.
@@ -223,7 +224,9 @@ fn path_building_lines(code: &[&str], idx: usize) -> Vec<usize> {
     let lines: Vec<usize> = (idx..=end).collect();
     let (flat, _) = flatten_with_map(code, idx, end);
     if let Some(at) = flat.find("temp_dir()")
-        && flat[at + "temp_dir()".len()..].contains(".join(")
+        && [".join(", ".join_local("]
+            .iter()
+            .any(|call| flat[at + "temp_dir()".len()..].contains(call))
     {
         return lines;
     }
@@ -238,11 +241,15 @@ fn path_building_lines(code: &[&str], idx: usize) -> Vec<usize> {
         return Vec::new();
     }
     let (flat, map) = flatten_with_map(code, end + 1, hi);
-    let pat = format!("{name}.join(");
+    let patterns = [format!("{name}.join("), format!("{name}.join_local(")];
     let bytes = flat.as_bytes();
     let mut found = Vec::new();
     let mut from = 0;
-    while let Some(rel) = flat[from..].find(&pat) {
+    while let Some(rel) = patterns
+        .iter()
+        .filter_map(|pat| flat[from..].find(pat))
+        .min()
+    {
         let at = from + rel;
         if at == 0 || !is_word_byte(bytes[at - 1]) {
             found.push(map[at]);
@@ -824,7 +831,7 @@ mod tests {
     /// 성분별로 독립된 입력을 둔다. 목록에서 픽스처를 자동 생성하면 같은 오타를 공유할 수 있다.
     #[test]
     fn every_recognized_uniquifier_is_actually_recognized() {
-        let cases: [(&str, &str); 11] = [
+        let cases: [(&str, &str); 12] = [
             (
                 "TempDir",
                 "fn f() {\n    let base = std::env::temp_dir().join(\"tasty\");\n    let d = TempDir::new_in(&base).unwrap();\n}",
@@ -864,6 +871,10 @@ mod tests {
             (
                 "nanos",
                 "fn f() {\n    let p = std::env::temp_dir().join(format!(\"tasty-{}\", nanos()));\n}",
+            ),
+            (
+                "now_system",
+                "fn f() {\n    let base = std::env::temp_dir();\n    let p = base.join_local(now_system());\n}",
             ),
             (
                 "SystemTime",

@@ -1,5 +1,6 @@
 use super::stall_budget::StallBudget;
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 struct NoScrollback;
 impl crate::core::layout_persistence::import::ScrollbackSource for NoScrollback {
@@ -28,11 +29,11 @@ fn more_than_one_channel_capacity_of_captures_are_read_without_halting_bootstrap
     )
     .unwrap();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let directory = home.join("structure");
+    let directory = home.join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     let journal_id = "journal-1234567890abcdef1234567890abcdef";
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":journal_id,"phase":"Preparing"}),
         )
@@ -41,7 +42,8 @@ fn more_than_one_channel_capacity_of_captures_are_read_without_halting_bootstrap
     .unwrap();
     let expected = {
         let mut store =
-            tasty_event_store::EventStore::open(&directory.join("journal.db"), journal_id).unwrap();
+            tasty_event_store::EventStore::open(&directory.join_local("journal.db"), journal_id)
+                .unwrap();
         let epoch = store.acquire_writer().unwrap();
         let tabs:Vec<_> = (0..100).map(|index|serde_json::json!({"name":format!("tab-{index}"),"explicit_name":null,"surface":{"Leaf":{"Generic":{"kind":"empty","data":{"index":index}}}}})).collect();
         let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"many","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":tabs,"active_tab":0}}}]});
@@ -203,11 +205,11 @@ fn selected_terminal_restores_capture_while_other_tabs_remain_resource_free() {
     )
     .unwrap();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let directory = home.join("structure");
+    let directory = home.join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     let journal_id = "journal-abcdef1234567890abcdef1234567890";
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":journal_id,"phase":"Preparing"}),
         )
@@ -218,7 +220,8 @@ fn selected_terminal_restores_capture_while_other_tabs_remain_resource_free() {
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"restore","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":tabs,"active_tab":1}}}]});
     let ids = {
         let mut store =
-            tasty_event_store::EventStore::open(&directory.join("journal.db"), journal_id).unwrap();
+            tasty_event_store::EventStore::open(&directory.join_local("journal.db"), journal_id)
+                .unwrap();
         let epoch = store.acquire_writer().unwrap();
         crate::core::layout_persistence::import::import_slot(
             &mut store,
@@ -275,7 +278,7 @@ fn selected_terminal_restores_capture_while_other_tabs_remain_resource_free() {
     // The OS reports the resolved cwd; macOS temp dirs sit behind /var -> /private/var.
     assert_eq!(
         session.runtime.terminals.cwd(ids[1]),
-        Some(home.canonicalize().unwrap())
+        Some(tasty_utils::path_resolve::canonical_native(&home).unwrap())
     );
     for sid in [ids[0], ids[2]] {
         assert!(session.runtime.terminals.get(sid).is_none());
@@ -324,11 +327,11 @@ fn large_generic_capture_waits_for_registration_and_reaches_restore_factory_unch
     )
     .unwrap();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let directory = home.join("structure");
+    let directory = home.join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     let journal_id = "journal-0123456789abcdef0123456789abcdef";
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":journal_id,"phase":"Preparing"}),
         )
@@ -340,7 +343,8 @@ fn large_generic_capture_waits_for_registration_and_reaches_restore_factory_unch
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"generic","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"large","explicit_name":null,"surface":{"Leaf":{"Generic":{"kind":"late-restore","data":data}}}}],"active_tab":0}}}]});
     let sid = {
         let mut store =
-            tasty_event_store::EventStore::open(&directory.join("journal.db"), journal_id).unwrap();
+            tasty_event_store::EventStore::open(&directory.join_local("journal.db"), journal_id)
+                .unwrap();
         let epoch = store.acquire_writer().unwrap();
         crate::core::layout_persistence::import::import_slot(
             &mut store,
@@ -454,8 +458,8 @@ fn product_slot_import_preserves_null_restore_and_does_not_reimport_modified_leg
     )
     .unwrap();
     let home = tasty_utils::path::tasty_home().unwrap();
-    std::fs::create_dir(home.join("layouts")).unwrap();
-    let slot_path = home.join("layouts/01.json");
+    std::fs::create_dir(home.join_local("layouts")).unwrap();
+    let slot_path = home.join_local("layouts/01.json");
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"imported","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"null snapshot","explicit_name":null,"surface":{"Leaf":{"Generic":{"kind":"import-null","data":null}}}}],"active_tab":0}}}]});
     std::fs::write(&slot_path, layout.to_string()).unwrap();
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -581,7 +585,7 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
     // A missing path would be replaced by the detected shell, so the shell is an existing
     // non-executable file named like a shell.
     let shell_dir = tempfile::tempdir().unwrap();
-    let shell = shell_dir.path().join("bash");
+    let shell = shell_dir.path().join_local("bash");
     std::fs::write(&shell, "").unwrap();
     let mut settings = crate::settings::Settings::default();
     settings.general.shell = shell.to_string_lossy().into_owned();
@@ -600,11 +604,11 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
     )
     .unwrap();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let directory = home.join("structure");
+    let directory = home.join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     let journal_id = "journal-fedcba0987654321fedcba0987654321";
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":journal_id,"phase":"Preparing"}),
         )
@@ -615,7 +619,8 @@ fn a_selected_restore_whose_shell_cannot_start_records_its_failure_on_the_placeh
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"restore","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[tab],"active_tab":0}}}]});
     let sid = {
         let mut store =
-            tasty_event_store::EventStore::open(&directory.join("journal.db"), journal_id).unwrap();
+            tasty_event_store::EventStore::open(&directory.join_local("journal.db"), journal_id)
+                .unwrap();
         let epoch = store.acquire_writer().unwrap();
         crate::core::layout_persistence::import::import_slot(
             &mut store,

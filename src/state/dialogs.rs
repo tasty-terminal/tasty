@@ -147,7 +147,13 @@ impl<T> std::ops::DerefMut for Queued<T> {
 
 /// 대화상자·팝업의 임시 상태. 새 항목은 RequestContext 최상위 대신 여기에 둔다.
 pub struct DialogState {
-    #[cfg(all(target_os = "linux", feature = "gui"))]
+    #[cfg(feature = "gui")]
+    pub(crate) capture_queue: crate::adapters::ui::capture_queue::Panel,
+    #[cfg(feature = "gui")]
+    pub(crate) plugin_window_requests: Vec<(String, String, bool)>,
+    #[cfg(feature = "gui")]
+    pub(crate) surface_menus: crate::view::main::plugin_menu::Catalog,
+    #[cfg(feature = "gui")]
     pub(crate) fallback_menu: Option<crate::adapters::ui::fallback_menu::Menu>,
     pub(crate) pending_native_menu: Option<PendingNativeMenu>,
     pub(crate) tab_drag: Option<TabDragState>,
@@ -225,7 +231,10 @@ pub struct WsDragState {
 impl DialogState {
     pub fn new() -> Self {
         Self {
-            #[cfg(all(target_os = "linux", feature = "gui"))]
+            #[cfg(feature = "gui")]
+            plugin_window_requests: Vec::new(),
+            surface_menus: Default::default(),
+            #[cfg(feature = "gui")]
             fallback_menu: None,
             pending_native_menu: None,
             tab_drag: None,
@@ -237,6 +246,8 @@ impl DialogState {
             pending_preset_window_selection: None,
             pending_open_setup: false,
             displays: Default::default(),
+            #[cfg(feature = "gui")]
+            capture_queue: Default::default(),
             pending_open_preset_window: false,
             preset_picker_selection: Default::default(),
             pending_enter_copy_mode: false,
@@ -588,8 +599,9 @@ pub enum RenameTarget {
         path: std::path::PathBuf,
         binding: crate::runtime::surface_binding::SurfaceBinding,
     },
-    /// 경로를 입력한 표시 이름으로 전역 즐겨찾기에 등록한다.
+    /// 확인할 때까지 처음 선택한 explorer 세대를 고정한다.
     ExplorerAddFavorite {
+        binding: crate::runtime::surface_binding::SurfaceBinding,
         path: std::path::PathBuf,
     },
     NewCategory,

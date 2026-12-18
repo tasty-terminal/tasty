@@ -17,7 +17,7 @@ fn loaded(path: &std::path::Path) -> RegistryData {
 #[test]
 fn review_counter_max_refuses_without_advancing_or_replacing() {
     let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("r.json");
+    let p = d.path().join_local("r.json");
     for parent in [ParentKey::Surface(10), ParentKey::External("e".into())] {
         let mut r = RegistryData::default();
         r.next_index.insert(10, u32::MAX);
@@ -34,7 +34,7 @@ fn review_counter_max_refuses_without_advancing_or_replacing() {
 #[test]
 fn review_stale_numeric_deletion_preserves_a_newer_reserved_counter() {
     let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("r.json");
+    let p = d.path().join_local("r.json");
     let mut r = loaded(&p);
     r.reserve_index(&10.into()).unwrap();
     r.register_child(10, entry());
@@ -50,7 +50,7 @@ fn review_stale_numeric_deletion_preserves_a_newer_reserved_counter() {
 #[test]
 fn review_external_relation_deletion_vs_stale_owned_field_edit() {
     let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("r.json");
+    let p = d.path().join_local("r.json");
     let mut r = loaded(&p);
     r.register_child(10, entry());
     r.persist(Operation::Merge).unwrap();
@@ -77,7 +77,7 @@ fn review_external_relation_deletion_vs_stale_owned_field_edit() {
 fn review_fifo_latest_read_does_not_block() {
     if std::env::var_os("REVIEW_FIFO_PATH").is_none() {
         let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("fifo.json");
+        let p = d.path().join_local("fifo.json");
         std::fs::write(&p, serde_json::to_vec(&RegistryData::default()).unwrap()).unwrap();
         let mut child = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
@@ -156,8 +156,8 @@ fn review_fifo_latest_read_does_not_block() {
 fn review_actual_command_preserves_acl_xattr_and_symlink() {
     use std::os::unix::fs::symlink;
     let d = tempfile::tempdir().unwrap();
-    let target = d.path().join("actual.json");
-    let p = d.path().join("link.json");
+    let target = d.path().join_local("actual.json");
+    let p = d.path().join_local("link.json");
     std::fs::write(
         &target,
         serde_json::to_vec(&RegistryData::default()).unwrap(),
@@ -202,7 +202,7 @@ p=sys.argv[1];s=os.stat(p);print(s.st_uid,s.st_gid,s.st_mode,[(k,os.getxattr(p,k
 #[test]
 fn review_explicit_active_report_must_override_latest_idle_even_if_cached_active() {
     let d = tempfile::tempdir().unwrap();
-    let p = d.path().join("r.json");
+    let p = d.path().join_local("r.json");
     let mut r = loaded(&p);
     r.register_child(10, entry());
     r.set_idle(100, false);
@@ -230,7 +230,7 @@ fn review_explicit_active_report_must_override_latest_idle_even_if_cached_active
 #[test]
 fn explicit_active_clears_latest_needs_input_and_preserves_external_nickname() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("registry.json");
+    let path = root.path().join_local("registry.json");
     let mut cache = loaded(&path);
     cache.register_child(10, entry());
     cache.set_idle(100, false);
@@ -254,7 +254,7 @@ fn explicit_active_clears_latest_needs_input_and_preserves_external_nickname() {
 #[test]
 fn explicit_needs_input_report_does_not_replay_an_old_idle_assignment() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("registry.json");
+    let path = root.path().join_local("registry.json");
     let mut cache = loaded(&path);
     cache.register_child(10, entry());
     cache.set_idle(100, false);
@@ -271,7 +271,7 @@ fn explicit_needs_input_report_does_not_replay_an_old_idle_assignment() {
 #[test]
 fn initial_fifo_is_protected_without_reading_contents() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("registry.json");
+    let path = root.path().join_local("registry.json");
     assert!(
         std::process::Command::new("mkfifo")
             .arg(&path)

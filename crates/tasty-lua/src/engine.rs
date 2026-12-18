@@ -166,6 +166,8 @@ pub struct LuaEngine {
     /// 보냈지만 아직 끝나지 않은 job 수. [`PendingJob`]이 센다.
     pending_jobs: Arc<AtomicUsize>,
     published: AtomicU64,
+    #[cfg(test)]
+    shutdown_sent: Option<std::sync::mpsc::Sender<()>>,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -210,6 +212,8 @@ impl LuaEngine {
             snapshot,
             pending_jobs: Arc::new(AtomicUsize::new(0)),
             published: AtomicU64::new(0),
+            #[cfg(test)]
+            shutdown_sent: None,
             worker: Some(worker),
         })
     }
@@ -378,6 +382,12 @@ impl LuaEngine {
         };
         if let Err(e) = self.job_tx.send(shutdown) {
             tracing::trace!(target: "tasty_lua", "shutdown send skipped (worker gone): {e}");
+        }
+        #[cfg(test)]
+        if let Some(notice) = self.shutdown_sent.take()
+            && notice.send(()).is_err()
+        {
+            tracing::debug!("shutdown observer gone");
         }
         if let Some(handle) = self.worker.take()
             && let Err(e) = handle.join()
@@ -1016,7 +1026,7 @@ mod tests {
         install_interrupt(&lua, deadline.clone(), hit.clone());
         let slow = lua
             .create_function(|_, ms: u64| {
-                std::thread::sleep(Duration::from_millis(ms));
+                tasty_utils::time::sleep(Duration::from_millis(ms));
                 Ok(())
             })
             .unwrap();

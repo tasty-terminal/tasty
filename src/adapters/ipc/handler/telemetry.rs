@@ -1,8 +1,6 @@
 //! 메트릭을 메모리 저장소에 기록하고 조회·집계한다.
 //! workspace_id가 있으면 해당 workspace scope, 없으면 global에 저장한다.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use serde_json::Value;
 use tasty_memory::{MemoryValue, PutOpts, Scope};
 use tasty_telemetry::{
@@ -13,9 +11,8 @@ use crate::app::services::AppServices;
 use tasty_ipc::caller::CallerContext;
 
 pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0)
 }
 

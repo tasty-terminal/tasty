@@ -6,18 +6,17 @@
 
 ## 접속
 
+대상 인스턴스와 같은 CLI와 데이터 루트를 사용한다. 격리 인스턴스는 TASTY_HOME을 맞춘다. 연결 레코드와 첫 요청 원문은 출력하거나 로그에 남기지 않는다.
+
 ```python
 import json
-import os
 import socket
-from pathlib import Path
-
-# 기본은 release 데이터 루트. debug/격리 인스턴스는 TASTY_HOME을 지정한다.
-data_root = Path(os.environ.get("TASTY_HOME") or "~/.tasty").expanduser()
-port = int((data_root / "tasty.port").read_text().strip())
+import subprocess
+record = json.loads(subprocess.check_output(["tasty", "port", "--record"]))
+port = record["port"]
 
 def call(method, params=None):
-    request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
+    request = {"connection_token": record["token"], "jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
             connection.sendall((json.dumps(request) + "\n").encode())
@@ -76,6 +75,7 @@ Agent caller 는 메서드별 권한 토큰이 필요하다(`method_meta`). Loca
 - 명령(OSC 133): `surface.{commands,last_command,command_at}`
 - 메타: `surface.meta.{set,get,unset,list}` · `surface.set_cwd`
   - 지금 열린 surface 에만 쓰고 읽는다. 닫혔거나 없는 `surface_id` 는 다른 surface 대상 요청과 같은 `-32602`(`no live surface <id> (named by '<호출한 메서드>')`)로 거절하고 저장소에 항목을 만들지 않는다. surface 를 닫으면 그 surface 의 metadata 도 함께 지운다.
+- 작업 표시: `surface.set_busy {surface_id, busy}` → `{surface_id, busy}`. 권한은 `surface.write`이며 로컬 터미널 또는 소유 플러그인의 화면에서만 가능하다. 응답은 전경 프로세스와 모든 보고를 합친 값이다. [대상과 해제 규칙](../design/policies/busy-indicator.md#명시적인-작업-보고).
 - 주의 환기(attention): `surface.completion`(발동) · `surface.attention.{get,clear}`(조회·해제). 해제는 `kind` 선택 필터를 받고, 하드 점유 중인 surface 와 mirror surface 는 거절한다(그 상태의 소유자가 다른 인스턴스다) — [surface-highlight](../features/surface-highlight/index.md)
 - 출력 옵저버: `output.observe_{start,stop,list,info}`
 - 동작·파서는 [terminal-output](../features/terminal-output/index.md), 파서 카탈로그 [output-parsers](output-parsers.md). (IME `surface.ime_*` 는 debug 빌드 전용 local-only — release 표면에 없다.)
@@ -192,7 +192,8 @@ CLI는 `tasty events fetch`와 `tasty events follow`다. `follow`는 다시 연�
 - 이미지: `image.{open,save,export_png,next,prev,paste,list}` — [image plugin](../surfaces/image/index.md)
 - 저장된 원격 행 연결: `remote.connect {workspace_id}` → `{attaching, workspace_id, run}` — 저장된 원격 행(로컬 workspace id)을 명시적으로 연결한다. 사용자가 끊은 행과 서버가 강제로 끊은 행도 그 표지를 지우고 붙는다. 이미 연결된 행이면 연결을 시작하지 않아 표지를 지우지 않고 `attaching: false` 와 성공으로 끝난 `run`, 연결 중인 행이면 그 시도에 합류한 `run` 을 준다. 결과는 `run.result` 로 읽는다. 준비된 연결이 설치되기 전에 서버가 강제로 끊었고 그 끊김이 출력 회차의 관측 때 이미 확정돼 있으면 그 `run` 과 합류한 `run` 은 `failed` 로 끝나고, `result` 는 그 행을 쓰는 요청의 `server_detached` 거절과 같은 문장(`the remote Tasty force-detached this remote workspace; connect it with remote.connect (tasty remote connect --workspace <id>) or from the remote workspace row`)이다. 관측 뒤에 확정된 끊김은 이 실패로 끝내지 않고 그 회차의 평소 설치 판정을 받는다. 실제로 설치되면 `run` 은 성공으로 끝나고 다음 회차에 행이 강제 끊김으로 멈춘다. 그 판정이 버리거나 실패로 끝낸 시도는 그 결과로 끝나고, 미룬 시도는 유효한 동안 남고, 강제 끊김이 확정되고 그 연결의 준비 결과가 거둬진 뒤의 관측에서 위의 실패로 끝난다. 시도가 그 전에 취소되거나 버려지거나 실패로 끝나지 않으면, 준비 결과가 아직 거둬지지 않은 회차는 다시 미룬다. 바로 거절하는 경우는 `-32000` 과 `data.reason`(`not_a_saved_row`(로컬 workspace·에이전트 mirror·없는 id)·`remote_workspace_missing`·`window_parked`)이다. 목록 조회(`remote.workspaces`·`remote.refusals`)는 행을 연결하지 않는다. 포커스는 옮기지 않는다. GUI 전용, 멱등 분류 Idempotent — [저장된 원격 행을 쓰는 요청](../features/remote-attach/index.md#저장된-원격-행을-쓰는-요청)
 - 원격 연결 프로필: `remote.profile.{list,get,add,detect,remove,list_local,import}`(`list_local`=로컬 `~/.ssh/config` alias 열거·읽기 전용, `import`=그 alias 를 ssh 프로필로 등록·셸 감지 없음)(구 `tool.ssh.*`/`ssh.profile.*`는 alias로 한시 호환) — [remote-profiles](../features/remote-profiles/index.md)
-- webview: `webview.set_url {surface_id, url, label?, explicit_reload?}` — `url`이 `http(s)://`·`file://`이면 그 주소를, 아니면 raw HTML로 싣는다. `label`은 WebView가 숨겨졌을 때 host chrome이 보일 이름이며, 빼면 지운다. label이 없으면 chrome은 탐색 가능한 URL만 보이고 raw HTML은 보이지 않는다 — [html plugin](../surfaces/html/index.md#상태별-시각). 선택 인자 `explicit_reload`(bool, 생략·`null`·`false`는 일반 요청, 그 밖의 값은 invalid params)는 명시적 새로고침의 요청임을 알린다. 보낸 `url`이 GUI가 그 surface에 마지막으로 실은 HTML 본문과 같으면 native WebView를 새로 만들어 그 본문을 다시 싣는다. 주소 요청, 원문 entry 주소를 싣는 attach html viewer mirror 문서, HTTP 세션 문서는 대상이 아니다. attach markdown mirror처럼 plugin이 본문을 보내는 문서는 대상이다. 뒤에 온 일반 요청이 앞선 명시적 요청을 대신한다. 응답 `ok`는 접수이며 로드와 재생성은 다음 동기화에서 한다. 같은 명시적 요청을 다시 보내면 view가 다시 만들어질 수 있으나 보이는 본문은 같다(멱등 분류 Idempotent). 헤드리스는 요청 URL만 기록한다. 구 서버는 이 인자를 무시하고 성공으로 답한다. 지원하지 않는 호스트에서 대체 동작이 필요하면 플러그인은 `ipc.webview-explicit-reload` capability를 먼저 확인한다. 인자를 무시해도 기존 동작이면 충분한 플러그인은 조회 없이 보낼 수 있다 — [WebView 탐색 상태](../design/systems/webview.md#탐색-상태와-실행-소유)
+- webview: `webview.set_url {surface_id, url, label?, explicit_reload?}` — GUI 호스트가 소유 플러그인에 돌려주는 `surface_shown: true`는 [표시 사건](event-catalog.md) 지원을 뜻한다. 이 값이 없을 때는 사건을 기다리지 않는다. `url`이 `http(s)://`·`file://`이면 그 주소를, 아니면 raw HTML로 싣는다. `label`은 WebView가 숨겨졌을 때 host chrome이 보일 이름이며, 빼면 지운다. label이 없으면 chrome은 탐색 가능한 URL만 보이고 raw HTML은 보이지 않는다 — [html plugin](../surfaces/html/index.md#상태별-시각). 선택 인자 `explicit_reload`(bool, 생략·`null`·`false`는 일반 요청, 그 밖의 값은 invalid params)는 명시적 새로고침의 요청임을 알린다. 보낸 `url`이 GUI가 그 surface에 마지막으로 실은 HTML 본문과 같으면 native WebView를 새로 만들어 그 본문을 다시 싣는다. 주소 요청, 원문 entry 주소를 싣는 attach html viewer mirror 문서, HTTP 세션 문서는 대상이 아니다. attach markdown mirror처럼 plugin이 본문을 보내는 문서는 대상이다. 뒤에 온 일반 요청이 앞선 명시적 요청을 대신한다. 응답 `ok`는 접수이며 로드와 재생성은 다음 동기화에서 한다. 같은 명시적 요청을 다시 보내면 view가 다시 만들어질 수 있으나 보이는 본문은 같다(멱등 분류 Idempotent). 헤드리스는 요청 URL만 기록한다. 구 서버는 이 인자를 무시하고 성공으로 답한다. 지원하지 않는 호스트에서 대체 동작이 필요하면 플러그인은 `ipc.webview-explicit-reload` capability를 먼저 확인한다. 인자를 무시해도 기존 동작이면 충분한 플러그인은 조회 없이 보낼 수 있다 — [WebView 탐색 상태](../design/systems/webview.md#탐색-상태와-실행-소유)
+- `webview.post_message {surface_id, data}`는 플러그인 전용이다. `data`에는 null을 포함한 JSON 값을 보낸다. 대상은 소유 플러그인이 직접 실은 현재 최상위 문서이며 스크립트를 허용해야 한다. `window.addEventListener("tasty:message", e => render(e.detail))`로 받는다. `{"ok":true}`는 비동기 실행 접수를 의미한다. 탐색·종료·실행 오류로 전달되지 않을 수 있다. 외부 호출은 -32016, 인자 오류는 -32602, 소유권·스크립트·준비·용량 조건 위반은 -32000이다. [전달 조건과 상한](../design/systems/webview.md#페이지-메시지)
 - webview: `webview.set_zoom {surface_id, zoom}` — plugin 전용(CLI·네트워크 IPC 호출자는 plugin 전용 오류 `-32016`을 받는다 — [api-conventions](../dev-guide/api-conventions.md), 권한 `surface.write`). 호출한 plugin 이 소유한 WebView surface 의 실행 중 배율(%)을 정한다. 대상 kind 가 지금 등록된 정의에서 WebView 렌더링이 아니거나 호출 plugin 이 소유자가 아니면 거절한다. `zoom` 은 생략할 수 없고, 수치면 WebView 배율 범위로 잘라 기록하며 `null` 이면 놓아 설정 값으로 돌아간다. 값은 설정 파일·snapshot 에 쓰지 않고 그 surface 객체가 없어지면 함께 없어진다. 응답 `{zoom}` 은 기록한 요청값이고 적용은 다음 동기화에서 한다(적용 결과가 아니다). 헤드리스도 같은 확인·응답으로 기록한다 — [WebView 설정 출처](../design/systems/webview.md#설정-출처--kind-를-등록한-plugin)
 - 파일 열기 `surface.file.open {kind, surface_id, path, file_base?}`는 기존 화면 ID를 유지하면서 지정한 종류로 화면을 바꾼다. 필수 파일 경로 필드를 `file`로 등록했거나 문서 원문 미러를 선언한 종류를 받는다. 로컬 상대 경로의 기준 폴더는 CLI가 보낸다. 원격에서는 원격 경로를 사용한다. 응답은 `{ok, surface_id, path}`다.
 - 파일 목록 `surface.file.list {kind}`는 모든 창에서 같은 종류의 파일 경로가 있는 화면을 모아 `{entries: [{surface_id, path}]}`로 돌려준다. 파일 열기와 목록은 GUI에서 지원한다.

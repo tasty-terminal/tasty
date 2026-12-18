@@ -8,7 +8,7 @@ fn prepare() -> (
     let (state, mut session) = crate::state::tests::test_mirror_state();
     let (workspace, pane) = {
         let mut engine = session.borrow_mut();
-        let definition = serde_json::from_value(serde_json::json!({"kind":"html", "rendering":"webview", "display_name_i18n_key":"surface.kind.html"})).unwrap();
+        let definition = serde_json::from_value(serde_json::json!({"kind":"html","opens_url":true,"mirror_viewer":true,"rendering":"webview", "display_name_i18n_key":"surface.kind.html"})).unwrap();
         let (sender, _receiver) = std::sync::mpsc::channel();
         crate::plugin_bridge::remote_kind::register_remote_kind(
             &engine.runtime.surface_registry,

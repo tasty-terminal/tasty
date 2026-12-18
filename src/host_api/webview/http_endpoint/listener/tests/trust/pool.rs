@@ -10,6 +10,8 @@ use crate::host_api::webview::{
     http_endpoint::runtime::tests::HANG_LIMIT,
 };
 #[cfg(target_os = "linux")]
+use tasty_utils::local_path::LocalPathExt as _;
+#[cfg(target_os = "linux")]
 async fn profile(home: &std::path::Path) -> NativeProfileLease {
     let (receipt, work) = Preparation::new(
         home.to_path_buf(),
@@ -42,7 +44,7 @@ async fn profile(home: &std::path::Path) -> NativeProfileLease {
 }
 #[cfg(target_os = "linux")]
 fn roots(home: &std::path::Path) -> usize {
-    std::fs::read_dir(home.join("native-http-profiles"))
+    std::fs::read_dir(home.join_local("native-http-profiles"))
         .unwrap()
         .map(|entry| entry.unwrap())
         .filter(|entry| entry.file_type().unwrap().is_dir())

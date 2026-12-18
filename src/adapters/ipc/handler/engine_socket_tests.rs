@@ -9,6 +9,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn a_tcp_read_runs_on_the_session_owner_and_returns_only_window_effects() {
@@ -24,10 +25,15 @@ fn a_tcp_read_runs_on_the_session_owner_and_returns_only_window_effects() {
         Some(services.navigation_proofs.clone()),
     );
     let tmp = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
     let (wake_tx, wake_rx) = mpsc::sync_channel(1);
     let (inbound_tx, _inbound_rx) = mpsc::channel();
     let endpoint = TcpIpcServer::start_with_port_file(
-        Some(tmp.path().join("port").to_str().unwrap().to_owned()),
+        Some(tmp.path().join_local("port").to_str().unwrap().to_owned()),
         Some(Arc::new(move || {
             let _wake = wake_tx.try_send(());
         })),
@@ -41,12 +47,16 @@ fn a_tcp_read_runs_on_the_session_owner_and_returns_only_window_effects() {
     )
     .unwrap();
     let port = endpoint.port();
+    use tasty_ipc::connection_record::{read_record, record_path_for};
+    let token = read_record(&record_path_for(&tmp.path().join_local("port")))
+        .unwrap()
+        .token;
     let journal = crate::app::journal::JournalApplication::new(Arc::new(|| {})).unwrap();
     let (response, effects) = std::thread::scope(|threads| {
         let client = threads.spawn(move || {
             let mut socket = BufReader::new(TcpStream::connect(("127.0.0.1", port)).unwrap());
             socket.get_ref().set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-            let request = serde_json::json!({"jsonrpc":"2.0","id":17,"method":"tab.list","params":{"pane_id":pane}});
+            let request = serde_json::json!({"connection_token":token.expose_hex(),"jsonrpc":"2.0","id":17,"method":"tab.list","params":{"pane_id":pane}});
             writeln!(socket.get_mut(), "{request}").unwrap();
             let mut line = String::new();
             socket.read_line(&mut line).unwrap();

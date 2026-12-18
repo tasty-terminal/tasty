@@ -58,3 +58,9 @@ Tasty가 지금 시각을 어떤 시계로 읽고, 컴퓨터 시계나 시간대
 ### 휴지통 삭제 시각 (Linux)
 
 파일을 휴지통으로 보내면 의존 크레이트 `trash`가 freedesktop 휴지통 규격대로 `.trashinfo`의 `DeletionDate`를 오프셋 없는 로컬 시각으로 쓴다. 이 크레이트는 시간대를 jiff로 읽지 못하면 `/etc/timezone`을 한 번 더 읽는다. 그래서 같은 실패에서도 Tasty 화면은 UTC+0이고 휴지통 기록은 `/etc/timezone`의 시간대일 수 있다. Tasty는 휴지통에 보내기만 하고 `.trashinfo`를 다시 읽지 않는다.
+
+## 원격 시각
+
+컴퓨터 사이에는 시각을 값으로 보내고 표시하는 쪽이 시간대를 적용해 문자열을 만든다.
+[Git 조회](../../dev-guide/attach-behavior.md)의 `unix_secs`는 이미 절대 시각이다.
+커밋 당시 오프셋을 더해 다시 변환하지 않는다. 이전 서버의 `time`만 있으면 UTC로 구분한다.

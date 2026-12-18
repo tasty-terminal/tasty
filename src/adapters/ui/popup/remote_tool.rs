@@ -2155,6 +2155,7 @@ pub(crate) fn accept_detection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// inline passkey 값 칸은 Input 칸 모양이다: 쉴 때 input-bg 채움과 input-border 테두리, 포커스면
     /// input-border-focus 테두리와 바깥 링.
@@ -2549,7 +2550,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("config");
+        let path = dir.path().join_local("config");
         std::fs::write(&path, "Host a\n").expect("write fixture");
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).expect("chmod 000");
 
@@ -2575,7 +2576,7 @@ mod tests {
     #[test]
     fn cache_marks_absent_config_missing_not_unreadable() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let cache = local_ssh_cache_at(Some(dir.path().join("nope")));
+        let cache = local_ssh_cache_at(Some(dir.path().join_local("nope")));
         assert!(!cache.exists);
         assert!(!cache.unreadable);
         assert_eq!(local_ssh_empty_key(&cache), "remote_tool.local_ssh_missing");
@@ -2590,7 +2591,7 @@ mod tests {
     #[test]
     fn cache_marks_directory_config_unreadable() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("config");
+        let path = dir.path().join_local("config");
         std::fs::create_dir(&path).expect("디렉토리 픽스처");
 
         let cache = local_ssh_cache_at(Some(path));
@@ -2609,7 +2610,7 @@ mod tests {
     #[test]
     fn cache_marks_invalid_utf8_config_unreadable() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("config");
+        let path = dir.path().join_local("config");
         std::fs::write(&path, b"Host a\n\xff\xfe\n").expect("write fixture");
 
         let cache = local_ssh_cache_at(Some(path));

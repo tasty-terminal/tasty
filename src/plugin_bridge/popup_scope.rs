@@ -281,6 +281,17 @@ pub(crate) fn sync_plugin_popup_scopes<'a>(
     state.plugin_popup_bound_scopes = bound_popup_scopes(&state.popups, instances.into_iter());
 }
 
+pub(crate) fn queue_repaints(state: &mut crate::state::MainViewState, ids: &[u64]) -> bool {
+    let mut owned = false;
+    for &id in ids {
+        if state.popups.plugin_scope(id).is_some() {
+            state.plugin_mesh_popup_pending_repaint.insert(id);
+            owned = true;
+        }
+    }
+    owned
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

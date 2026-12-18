@@ -13,7 +13,7 @@ use std::{
 fn busy_profile_work_retains_eight_job_permits_and_drop_returns_them() {
     with_runtime(|runtime| {
         let home = private_home();
-        let namespace = home.path().join("native-http-profiles");
+        let namespace = home.path().join_local("native-http-profiles");
         fs::create_dir(&namespace).unwrap();
         fs::set_permissions(&namespace, fs::Permissions::from_mode(0o700)).unwrap();
         let mut lock = OpenOptions::new()
@@ -21,7 +21,7 @@ fn busy_profile_work_retains_eight_job_permits_and_drop_returns_them() {
             .write(true)
             .create_new(true)
             .mode(0o600)
-            .open(namespace.join(".profile-lock"))
+            .open(namespace.join_local(".profile-lock"))
             .unwrap();
         lock.write_all(b"tasty-private-profile-lock-v1\n").unwrap();
         assert_eq!(
@@ -122,11 +122,11 @@ fn unpublished_cleanup_stays_charged_without_blocking_the_runtime_owner() {
     if let Err(published) = receipt.prepared() {
         panic!("the preparation published no prepared profile: {published}");
     }
-    let namespace = home.path().join("native-http-profiles");
+    let namespace = home.path().join_local("native-http-profiles");
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
-        .open(namespace.join(".profile-lock"))
+        .open(namespace.join_local(".profile-lock"))
         .unwrap();
     wait_for("namespace lock", || {
         // SAFETY: fixture owns this descriptor until the cleanup is released below.

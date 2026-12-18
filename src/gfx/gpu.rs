@@ -2,6 +2,8 @@ mod boot_error;
 #[cfg(debug_assertions)]
 mod debug_surface;
 mod delayed_repaint;
+#[cfg(target_os = "macos")]
+mod drawable;
 pub(crate) mod edit_keys;
 mod egui_bridge;
 mod egui_mesh_prepare;
@@ -175,6 +177,10 @@ struct PluginMeshes {
 pub struct GpuState {
     pub(super) surface: wgpu::Surface<'static>,
     pub(super) surface_invalid: bool,
+    #[cfg(target_os = "macos")]
+    drawable_window: Arc<Window>,
+    #[cfg(target_os = "macos")]
+    timeout_count: u8,
     #[cfg(debug_assertions)]
     surface_probe: debug_surface::Probe,
     pub(super) device: wgpu::Device,
@@ -349,6 +355,8 @@ impl GpuState {
                 .unwrap_or(wgpu::CompositeAlphaMode::Auto),
         );
         surface.configure(&device, &config);
+        #[cfg(target_os = "macos")]
+        drawable::main(&window);
 
         let (term_font, last_term_font_sig) = match font.filter(|f| f.scale == scale_factor) {
             Some(font) => (font.font, font.signature),
@@ -421,6 +429,10 @@ impl GpuState {
         Ok(Self {
             surface,
             surface_invalid: false,
+            #[cfg(target_os = "macos")]
+            drawable_window: window.clone(),
+            #[cfg(target_os = "macos")]
+            timeout_count: 0,
             #[cfg(debug_assertions)]
             surface_probe: Default::default(),
             device,

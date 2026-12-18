@@ -1,6 +1,8 @@
 //! A delayed unrelated continuation must not consume a cancellation's cleanup obligation.
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+#[cfg(target_os = "linux")]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::{AgentError, LeaseStore, SemaphoreStore, Task, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
@@ -334,8 +336,8 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
     }
     let f = Fixture::new(true);
     let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("executions");
-    let home = dir.path().join("home");
+    let marker = dir.path().join_local("executions");
+    let home = dir.path().join_local("home");
     let argv = ["-c", "printf 'once\\n' >> \"$1\"; exec sleep 60", "owned"];
     let mut command = std::process::Command::new("sh");
     command
@@ -406,7 +408,7 @@ fn queued_cancel_after_an_earlier_ack_reaps_its_owned_shell_once() {
     assert_eq!(holders[0].id, "foreign");
     if let Some(path) = std::env::var_os("TASTY_TASK_CLEANUP_EVIDENCE_DIR") {
         std::fs::write(
-            std::path::Path::new(&path).join("owned-shell.json"),
+            std::path::Path::new(&path).join_local("owned-shell.json"),
             serde_json::to_vec_pretty(&serde_json::json!({
                 "pid":pid,"started_at":started_at,"TASTY_HOME":home,
                 "owned_environment_confirmed":true,"process_reaped":true,

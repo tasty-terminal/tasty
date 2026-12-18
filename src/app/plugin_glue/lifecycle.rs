@@ -11,6 +11,8 @@ use crate::plugin::Manifest;
 use crate::plugin::PluginManager;
 use crate::plugin::PluginPackage;
 use crate::plugin::manifest::SurfaceKindRendering;
+#[cfg(test)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(super) use tasty_host_plugin::package_files::copy_dir_recursive;
 
@@ -68,22 +70,6 @@ fn register_plugin_surface_kinds(
     events
 }
 
-fn collect_window_declared_events(plugin_id: &str, pkg: &PluginPackage) -> Vec<CoreEvent> {
-    let mut events = Vec::new();
-    for w in &pkg.manifest.contributes.window {
-        tracing::info!(
-            "plugin '{}' declared window '{}' (window creation is not implemented here)",
-            plugin_id,
-            w.id
-        );
-        events.push(CoreEvent::PluginWindowDeclared {
-            plugin_id: plugin_id.to_string(),
-            window_id: w.id.clone(),
-        });
-    }
-    events
-}
-
 #[cfg(test)]
 fn copy_into_plugins(
     src: &std::path::Path,
@@ -136,7 +122,7 @@ fn register_installed(
     dir: &std::path::Path,
 ) -> anyhow::Result<Vec<CoreEvent>> {
     mgr.command_registry.register_plugin(manifest);
-    let lang_dir = dir.join(&manifest.lang_dir);
+    let lang_dir = dir.join_local(&manifest.lang_dir);
     crate::i18n::register_namespace(&manifest.id, &lang_dir);
     // 확장자는 packages에 의존하므로 등록 뒤 다시 계산한다.
     // 아래 enable은 생략될 수 있어 그 호출의 재계산에만 의존할 수 없다.
@@ -194,7 +180,7 @@ pub(crate) fn install_into(
         .map_err(|e| anyhow::anyhow!("invalid plugin at source: {e}"))?;
     let dest_root = crate::plugin::plugin_root()
         .ok_or_else(|| anyhow::anyhow!("could not resolve plugins directory"))?;
-    let dest = dest_root.join(&manifest.id);
+    let dest = dest_root.join_local(&manifest.id);
     if dest.exists() {
         anyhow::bail!(
             "plugin '{}' already installed at {}",
@@ -233,6 +219,7 @@ impl App {
     /// hello가 끝난 플러그인의 hook·surface kind를 등록하고 Loaded 이벤트를 전달한다.
     /// surface_registry가 없으면 surface 등록은 건너뛰며 이 hello 결과를 재시도용으로 보관하지 않는다.
     pub(crate) fn finalize_plugin_hello(&mut self, hello_pairs: Vec<(String, String)>) {
+        self.drain_stopped_owners();
         let events = register_plugin_hellos(
             &self.services.registries,
             self.plugin_manager.as_mut(),
@@ -287,7 +274,6 @@ pub(in crate::app) fn register_plugin_hellos(
                 events.extend(register_plugin_surface_kinds(
                     &registry, plugin_id, &pkg, &tx,
                 ));
-                events.extend(collect_window_declared_events(plugin_id, &pkg));
             }
             mgr.registered_plugins.insert(plugin_id.clone());
             events.push(CoreEvent::PluginLoaded {

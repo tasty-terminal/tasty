@@ -126,7 +126,7 @@ fn wait_for_the_endpoint_result(app: &mut App) {
     let until = Instant::now() + Duration::from_secs(10);
     while !endpoint_attempts(app).is_empty() {
         assert!(Instant::now() < until, "the endpoint attempt never ended");
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
         app.drain_auto_attach_results();
     }
 }

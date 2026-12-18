@@ -264,6 +264,7 @@ fn list_key(path: &[String]) -> Option<ItemKey> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn merge(opened: &Settings, edited: &Settings, current: &Settings) -> MergeOutcome {
         merge_settings_edit(opened, edited, current)
@@ -578,7 +579,7 @@ mod tests {
     #[test]
     fn serde_skipped_fields_match_the_carried_list() {
         let mut found = std::collections::BTreeSet::new();
-        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src");
         for file in rust_files(&src) {
             let text = std::fs::read_to_string(&file).unwrap();
             let lines: Vec<&str> = text.lines().collect();

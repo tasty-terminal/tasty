@@ -5,6 +5,7 @@ use std::{
     sync::mpsc,
     time::{Duration, Instant},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 const ID: &str = "com.example.shutdown-files";
 pub(crate) fn expired_drain() -> WriterDrain {
     let mut drain = WriterDrain::default();
@@ -50,10 +51,10 @@ pub(crate) fn remove_pipeline(
     attach(&mut app);
     let directory = tasty_utils::path::tasty_home()
         .unwrap()
-        .join("plugins")
-        .join(ID);
+        .join_local("plugins")
+        .join_local(ID);
     std::fs::create_dir_all(&directory).unwrap();
-    std::fs::write(directory.join("owned"), "owned").unwrap();
+    std::fs::write(directory.join_local("owned"), "owned").unwrap();
     let (reply, rx) = response(&mut app, 808);
     let done = reply.clone();
     #[cfg(feature = "gui")]
@@ -110,8 +111,8 @@ pub(crate) fn remove_pipeline(
     assert!(
         !tasty_utils::path::tasty_home()
             .unwrap()
-            .join("plugins")
-            .join(ID)
+            .join_local("plugins")
+            .join_local(ID)
             .exists()
     );
     assert_eq!(app.plugin_files_pending(), 0);

@@ -139,6 +139,7 @@ pub(crate) fn build_mirror_forward_op(
         D::SplitSurface {
             target_surface_id,
             direction,
+            placement,
             kind,
             surface_params,
             ..
@@ -147,21 +148,44 @@ pub(crate) fn build_mirror_forward_op(
             direction: axis(direction),
             surface_kind: kind.clone(),
             params: surface_params.clone(),
+            placement: match placement {
+                tasty_core::Placement::Before => tasty_ipc::stream::SplitPlacement::Before,
+                tasty_core::Placement::After => tasty_ipc::stream::SplitPlacement::After,
+            },
             inherit_cwd: client.of_surface(*target_surface_id),
         }),
         D::SplitPane {
             target_pane_id,
+            anchor,
             direction,
+            placement,
             kind,
             surface_params,
             cwd_source,
             ..
         } => Some(StructuralOp::SplitPane {
-            anchor_surface_id: pane_anchor(*target_pane_id)?,
+            anchor_surface_id: match anchor {
+                Some(id) if engine.find_pane_for_surface(*id) == Some(*target_pane_id) => *id,
+                Some(_) => return None,
+                None => pane_anchor(*target_pane_id)?,
+            },
             direction: axis(direction),
             surface_kind: kind.clone(),
             params: surface_params.clone(),
+            placement: match placement {
+                tasty_core::Placement::Before => tasty_ipc::stream::SplitPlacement::Before,
+                tasty_core::Placement::After => tasty_ipc::stream::SplitPlacement::After,
+            },
             inherit_cwd: client.of_source(engine, *target_pane_id, *cwd_source),
+        }),
+        D::OpenRemoteWorkspace {
+            anchor,
+            kind,
+            params,
+        } => Some(StructuralOp::NewWorkspace {
+            anchor_surface_id: *anchor,
+            surface_kind: kind.clone(),
+            params: params.clone(),
         }),
         D::CreateTab {
             pane_id,

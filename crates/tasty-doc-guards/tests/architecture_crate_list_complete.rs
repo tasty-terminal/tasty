@@ -3,6 +3,7 @@
 //! 계층 소속과 의존 방향은 architecture_layer_order_holds에서 별도로 검사한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const DOC: &str = "docs/architecture/index.md";
 const CRATES_DIR: &str = "crates";
@@ -13,7 +14,7 @@ fn root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = root().join(rel);
+    let path = root().join_local(rel);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 

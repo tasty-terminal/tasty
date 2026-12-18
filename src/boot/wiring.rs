@@ -179,13 +179,14 @@ impl crate::ports::clipboard::ClipboardSystem for NullClipboard {
 mod tests {
     use super::*;
     use tasty_memory::{MemoryValue, PutOpts, Scope};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 메모리 기본값이 아니라 실제 파일 저장소에서 읽은 pragma를 전달해야 한다.
     #[test]
     fn the_extracted_pragmas_are_the_ones_the_store_read_back() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Arc::new(Mutex::new(
-            tasty_memory::MemoryStore::open(&tmp.path().join("memory.db")).unwrap(),
+            tasty_memory::MemoryStore::open(&tmp.path().join_local("memory.db")).unwrap(),
         ));
         let pragmas = memory_pragmas_of(&store);
         assert!(!pragmas.in_memory);
@@ -206,7 +207,7 @@ mod tests {
 
         let tmp = tempfile::tempdir().unwrap();
         let file = Arc::new(Mutex::new(
-            tasty_memory::MemoryStore::open(&tmp.path().join("memory.db")).unwrap(),
+            tasty_memory::MemoryStore::open(&tmp.path().join_local("memory.db")).unwrap(),
         ));
         assert_eq!(memory_init_fallback_of(&file), None);
     }

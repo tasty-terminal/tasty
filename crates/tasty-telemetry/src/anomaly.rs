@@ -90,9 +90,7 @@ fn hash_params(params: &serde_json::Value) -> u64 {
 pub struct AnomalyDetector {
     thresholds: std::sync::Mutex<AnomalyThresholds>,
     /// (agent, method) → 1분 윈도우의 호출 시각 (ms). CallBurst 용.
-    call_windows: std::sync::Mutex<
-        std::collections::HashMap<(String, String), std::collections::VecDeque<u64>>,
-    >,
+    call_windows: std::sync::Mutex<std::collections::HashMap<(String, String), LoopWindow>>,
     /// (agent, method, params_hash) → 5분 윈도우의 호출 시각과 보고 여부. SlowLoop 용.
     loop_windows: std::sync::Mutex<std::collections::HashMap<(String, String, u64), LoopWindow>>,
     /// agent → 최근 RSS 샘플과 이 증가 추세의 보고 여부.
@@ -103,13 +101,39 @@ pub struct AnomalyDetector {
     last_sweep_ms: std::sync::atomic::AtomicU64,
 }
 
-/// SlowLoop 한 조합의 창. 감시 폴링처럼 끝나지 않는 루프가 쿨다운마다 다시 알리지 않도록
+/// CallBurst와 SlowLoop에서 각각 추적하는 한 조합의 창. 감시 폴링처럼 끝나지 않는 루프가 쿨다운마다 다시 알리지 않도록
 /// 창이 임계 이상인 동안 보고했는지를 함께 둔다.
 #[derive(Debug, Default)]
 struct LoopWindow {
     calls: std::collections::VecDeque<u64>,
     /// 이 루프를 이미 알렸는지. 창이 임계 아래로 내려가면(루프가 멈추면) 풀린다.
     reported: bool,
+}
+
+impl LoopWindow {
+    /// Count after insertion. A poll replacing one expired call keeps the episode alive.
+    fn observe(
+        &mut self,
+        now: u64,
+        span: u64,
+        threshold: usize,
+        emit: impl FnOnce() -> bool,
+    ) -> Option<usize> {
+        let cutoff = now.saturating_sub(span);
+        while self.calls.front().is_some_and(|&t| t < cutoff) {
+            self.calls.pop_front();
+        }
+        self.calls.push_back(now);
+        if self.calls.len() < threshold {
+            self.reported = false;
+            return None;
+        }
+        if self.reported || !emit() {
+            return None;
+        }
+        self.reported = true;
+        Some(self.calls.len())
+    }
 }
 
 /// RSS 추세는 시간 만료가 없다. 평탄·감소 샘플을 볼 때만 새 추세를 허용한다.
@@ -206,31 +230,18 @@ impl AnomalyDetector {
                 CALL_WINDOWS_WHAT,
                 &CALL_WINDOWS_POISONED,
             );
-            let dq = windows.entry(key).or_default();
-            dq.push_back(ts_ms);
-            let cutoff = ts_ms.saturating_sub(thresholds.call_burst_window_ms);
-            while let Some(&front) = dq.front() {
-                if front < cutoff {
-                    dq.pop_front();
-                } else {
-                    break;
-                }
-            }
-            dq.len()
+            windows.entry(key).or_default().observe(
+                ts_ms,
+                thresholds.call_burst_window_ms,
+                thresholds.call_burst_threshold,
+                || {
+                    self.try_mark_emitted(
+                        (agent.to_owned(), AnomalyKind::CallBurst, method.to_owned()),
+                        ts_ms,
+                    )
+                },
+            )?
         };
-
-        if count < thresholds.call_burst_threshold {
-            return None;
-        }
-
-        let dedup_key = (
-            agent.to_string(),
-            AnomalyKind::CallBurst,
-            method.to_string(),
-        );
-        if !self.try_mark_emitted(dedup_key, ts_ms) {
-            return None;
-        }
 
         Some(Anomaly {
             id: anomaly_id(ts_ms, id_seq),
@@ -258,41 +269,22 @@ impl AnomalyDetector {
         let key = (agent.to_string(), method.to_string(), params_hash);
         let count = {
             let mut windows = self.lock_loop_windows();
-            let w = windows.entry(key.clone()).or_default();
-            w.calls.push_back(ts_ms);
-            let cutoff = ts_ms.saturating_sub(thresholds.slow_loop_window_ms);
-            while let Some(&front) = w.calls.front() {
-                if front < cutoff {
-                    w.calls.pop_front();
-                } else {
-                    break;
-                }
-            }
-            let count = w.calls.len();
-            if count < thresholds.slow_loop_threshold {
-                w.reported = false;
-                return None;
-            }
-            // 이어지는 루프는 이미 알렸다. 쿨다운이 지나도 다시 알리지 않는다.
-            if w.reported {
-                return None;
-            }
-            count
+            windows.entry(key).or_default().observe(
+                ts_ms,
+                thresholds.slow_loop_window_ms,
+                thresholds.slow_loop_threshold,
+                || {
+                    self.try_mark_emitted(
+                        (
+                            agent.to_owned(),
+                            AnomalyKind::SlowLoop,
+                            format!("{method}#{params_hash:016x}"),
+                        ),
+                        ts_ms,
+                    )
+                },
+            )?
         };
-
-        // dedup subject 에 params_hash 를 포함 — 같은 method 라도 파라미터
-        // 조합이 다르면 독립된 loop 로 취급(각자 자기 쿨다운을 가진다).
-        let dedup_key = (
-            agent.to_string(),
-            AnomalyKind::SlowLoop,
-            format!("{method}#{params_hash:016x}"),
-        );
-        if !self.try_mark_emitted(dedup_key, ts_ms) {
-            return None;
-        }
-        if let Some(w) = self.lock_loop_windows().get_mut(&key) {
-            w.reported = true;
-        }
 
         Some(Anomaly {
             id: anomaly_id(ts_ms, id_seq),
@@ -386,7 +378,7 @@ impl AnomalyDetector {
             CALL_WINDOWS_WHAT,
             &CALL_WINDOWS_POISONED,
         )
-        .retain(|_, dq| dq.back().is_some_and(|&t| t >= burst_cutoff));
+        .retain(|_, w| w.calls.back().is_some_and(|&t| t >= burst_cutoff));
         let loop_cutoff = ts_ms.saturating_sub(thresholds.slow_loop_window_ms);
         self.lock_loop_windows()
             .retain(|_, w| w.calls.back().is_some_and(|&t| t >= loop_cutoff));

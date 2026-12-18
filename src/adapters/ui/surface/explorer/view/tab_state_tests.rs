@@ -2,6 +2,7 @@ use super::super::ExplorerViewStore;
 use super::*;
 use crate::app::local_reads::LocalReads;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// `done` 이 참이 될 때까지 worker 를 돌린다. 끝난 job 을 거둬 동시 실행 상한에 막히지 않게 한다.
 fn run_until(
@@ -47,9 +48,9 @@ fn shutdown(mut owner: LocalReads) {
 /// x: foo1 foo2 foo4 bar sub/foo3, y: only.txt
 fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let dir = tempfile::tempdir().expect("temp dir");
-    let x = dir.path().join("x");
-    let y = dir.path().join("y");
-    std::fs::create_dir_all(x.join("sub")).expect("x");
+    let x = dir.path().join_local("x");
+    let y = dir.path().join_local("y");
+    std::fs::create_dir_all(x.join_local("sub")).expect("x");
     std::fs::create_dir_all(&y).expect("y");
     for f in [
         "foo1.txt",
@@ -58,9 +59,9 @@ fn fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
         "bar.txt",
         "sub/foo3.txt",
     ] {
-        std::fs::write(x.join(f), b"").expect("file");
+        std::fs::write(x.join_local(f), b"").expect("file");
     }
-    std::fs::write(y.join("only.txt"), b"").expect("file");
+    std::fs::write(y.join_local("only.txt"), b"").expect("file");
     (dir, x, y)
 }
 
@@ -77,9 +78,9 @@ fn each_internal_tab_keeps_its_own_list_selection_and_find() {
     let mut panel = ExplorerPanel::new(1, x.clone());
     let mut view = ExplorerView::new();
     settle(&mut view, &panel, &mut owner);
-    view.click_select(&x.join("foo1.txt"), false, false);
-    view.click_select(&x.join("foo4.txt"), true, false);
-    view.click_select(&x.join("foo2.txt"), true, false);
+    view.click_select(&x.join_local("foo1.txt"), false, false);
+    view.click_select(&x.join_local("foo4.txt"), true, false);
+    view.click_select(&x.join_local("foo2.txt"), true, false);
     view.open_find();
     view.find.as_mut().expect("find").set_query("foo");
     let a = panel.active_tab().id();
@@ -90,7 +91,7 @@ fn each_internal_tab_keeps_its_own_list_selection_and_find() {
     assert_eq!(names(&view), ["only.txt"]);
     assert!(view.selected.is_empty(), "B starts without A's selection");
     assert!(view.find.is_none(), "B starts without A's Find");
-    view.select_only(&y.join("only.txt"));
+    view.select_only(&y.join_local("only.txt"));
 
     panel.add_tab();
     settle(&mut view, &panel, &mut owner);
@@ -110,14 +111,14 @@ fn each_internal_tab_keeps_its_own_list_selection_and_find() {
     );
     assert!(view.local_query.is_none(), "no new read for a kept list");
     assert_eq!(view.selected.len(), 3);
-    assert!(view.selected.contains(&x.join("foo4.txt")));
+    assert!(view.selected.contains(&x.join_local("foo4.txt")));
     assert_eq!(view.find.as_ref().map(|f| f.query()), Some("foo"));
     assert_eq!(view.parked_tab_count(), 2);
 
     panel.active = 1;
     view.sync(&panel, None);
     assert_eq!(names(&view), ["only.txt"]);
-    assert!(view.selected.contains(&y.join("only.txt")));
+    assert!(view.selected.contains(&y.join_local("only.txt")));
     shutdown(owner);
 }
 
@@ -161,7 +162,10 @@ fn late_reads_and_searches_land_in_the_tab_that_started_them() {
         .iter()
         .map(|e| e.path.as_path())
         .collect();
-    assert!(hits.contains(&x.join("sub/foo3.txt").as_path()), "{hits:?}");
+    assert!(
+        hits.contains(&x.join_local("sub/foo3.txt").as_path()),
+        "{hits:?}"
+    );
     shutdown(owner);
 }
 
@@ -232,7 +236,7 @@ fn a_local_file_action_marks_background_tabs_for_reload() {
 #[test]
 fn a_returning_tab_follows_the_current_hidden_files_setting() {
     let (_dir, x, y) = fixture();
-    std::fs::write(x.join(".dot"), b"").expect("dot");
+    std::fs::write(x.join_local(".dot"), b"").expect("dot");
     let mut owner = LocalReads::default();
     let mut panel = ExplorerPanel::new(1, x.clone());
     panel.show_hidden = false;
@@ -264,7 +268,7 @@ fn remote_replies_belong_to_their_tab_even_with_the_same_root() {
     let b = view.drain_outbox().pop().unwrap().request_id;
     assert_ne!(a, b);
     let entry = DirEntryInfo {
-        path: root.join("a"),
+        path: root.join_local("a"),
         name: "a".into(),
         ..Default::default()
     };
@@ -299,14 +303,14 @@ fn returning_to_the_same_root_does_not_resume_a_pending_reveal() {
     let mut panel = ExplorerPanel::new(1, x.clone());
     let mut view = ExplorerView::new();
     settle(&mut view, &panel, &mut owner);
-    view.reveal_created(&x.join("foo1.txt"));
+    view.reveal_created(&x.join_local("foo1.txt"));
     panel.add_tab();
     settle(&mut view, &panel, &mut owner);
     assert!(view.take_reveal().is_none());
     panel.active = 0;
     view.sync(&panel, None);
     assert!(view.take_reveal().is_none());
-    assert!(view.selected.contains(&x.join("foo1.txt")));
+    assert!(view.selected.contains(&x.join_local("foo1.txt")));
     shutdown(owner);
 }
 
@@ -317,17 +321,17 @@ fn selection_identity_routes_operation_completion_without_changing_other_tabs() 
     let mut panel = ExplorerPanel::new(1, x.clone());
     let mut view = ExplorerView::new();
     settle(&mut view, &panel, &mut owner);
-    view.select_only(&x.join("foo1.txt"));
+    view.select_only(&x.join_local("foo1.txt"));
     let original = view.selection_identity();
     panel.add_tab();
     settle(&mut view, &panel, &mut owner);
-    view.select_only(&x.join("bar.txt"));
+    view.select_only(&x.join_local("bar.txt"));
     view.for_each_tab(|view| {
         if view.matches_selection(&original) {
             view.clear_selection();
         }
     });
-    assert!(view.selected.contains(&x.join("bar.txt")));
+    assert!(view.selected.contains(&x.join_local("bar.txt")));
     panel.active = 0;
     view.sync(&panel, None);
     assert!(view.selected.is_empty());
@@ -344,7 +348,7 @@ fn separate_window_stores_and_surfaces_do_not_share_internal_tab_state() {
     let mut second_window = ExplorerViewStore::default();
     let view = first_window.get_or_init(&panel, None);
     settle(view, &panel, &mut owner);
-    view.select_only(&x.join("foo1.txt"));
+    view.select_only(&x.join_local("foo1.txt"));
     view.open_find();
     view.find.as_mut().unwrap().set_query("foo");
     let other = first_window.get_or_init(&other_panel, None);

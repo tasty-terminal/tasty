@@ -130,7 +130,7 @@ fn pause(stop: &AtomicBool, total: Duration) {
     let mut left = total;
     while !left.is_zero() && !stop.load(Ordering::Relaxed) {
         let nap = left.min(step);
-        thread::sleep(nap);
+        tasty_utils::time::sleep(nap);
         left -= nap;
     }
 }

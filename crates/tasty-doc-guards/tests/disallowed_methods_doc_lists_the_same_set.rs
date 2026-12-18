@@ -8,6 +8,7 @@
 //! TOML 파서 없이 줄 단위로 읽으므로 항목은 한 줄에 하나이고 `{ path = "…"`로 시작해야 한다.
 
 use std::collections::BTreeSet;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const MANIFEST: &str = "clippy.toml";
 const ARRAY_KEY: &str = "disallowed-methods";
@@ -66,13 +67,16 @@ const FIELDS: &[Field] = &[
             heading: "## clippy 강제 — disallowed-methods",
         }),
         mode: CoordMode::FullPath,
-        min_entries: 0,
+        min_entries: 7,
     },
     Field {
         name: "시간",
-        doc: None,
+        doc: Some(DocTable {
+            file: "docs/dev-guide/crash-diagnostics.md",
+            heading: "## 시간 API 호출 규칙",
+        }),
         mode: CoordMode::FullPath,
-        min_entries: 0,
+        min_entries: 8,
     },
 ];
 
@@ -88,7 +92,7 @@ struct Section {
 }
 
 fn read(rel: &str) -> String {
-    let path = tasty_doc_guards::repo_root().join(rel);
+    let path = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("읽을 수 없다: {} — {e}", path.display()))
 }

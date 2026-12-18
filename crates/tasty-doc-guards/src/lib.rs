@@ -10,6 +10,8 @@ pub mod cfg_predicate;
 /// 지문 계산 규칙 — `build.rs` 와 **원문 한 벌**을 공유한다(그쪽은 `include!`).
 mod fingerprint_rule;
 pub mod freshness;
+#[path = "../../tasty-utils/src/local_path.rs"]
+pub mod local_path;
 pub mod manifest_text;
 
 /// Cargo 매니페스트의 의존 선언을 읽는다.
@@ -83,6 +85,8 @@ pub mod design_source;
 /// 크레이트 안 실제 모듈 위치에 시험 코드를 붙여 컴파일 실패·통과를 판정한다(`in-crate-probe` 바이너리가 실행).
 pub mod in_crate_probe;
 
+use crate::local_path::LocalPathExt as _;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -152,7 +156,7 @@ pub fn seed_official_plugin_fixture_probe(
         ),
         kept.clone(),
     ] {
-        let path = root.join(&rel);
+        let path = root.join_local(&rel);
         let parent = path
             .parent()
             .unwrap_or_else(|| panic!("{rel} 의 부모 경로가 없다"));
@@ -180,7 +184,7 @@ pub fn repo_root() -> PathBuf {
         ".github/workflows",
     ] {
         assert!(
-            root.join(marker).exists(),
+            root.join_local(marker).exists(),
             "저장소 루트로 선택한 {}에 표지 {marker}가 없다. 루트 경로를 확인한다.",
             root.display()
         );
@@ -197,7 +201,7 @@ const CACHEDIR_SIGNATURE: &[u8] = b"Signature: 8a477f597d28d172789f06886806bc55"
 /// 같은 이름의 일반 파일이 소스 디렉터리를 제외하지 않도록 서명을 확인한다.
 /// Git·node_modules·vendor처럼 캐시 표식이 없는 대상은 소비자가 별도로 다룬다.
 pub fn is_build_cache_dir(dir: &Path) -> bool {
-    let Ok(head) = std::fs::read(dir.join("CACHEDIR.TAG")) else {
+    let Ok(head) = std::fs::read(dir.join_local("CACHEDIR.TAG")) else {
         return false;
     };
     head.starts_with(CACHEDIR_SIGNATURE)
@@ -231,7 +235,7 @@ pub fn missing_referents<'a>(
     cited
         .into_iter()
         .filter(|rel| {
-            let full = root.join(rel.trim_end_matches('/'));
+            let full = root.join_local(rel.trim_end_matches('/'));
             if rel.ends_with('/') {
                 !full.is_dir()
             } else {
@@ -442,7 +446,7 @@ mod tests {
         let scratch = temp_dir_named("hit");
         let dir = scratch.path();
         std::fs::write(
-            dir.join("CACHEDIR.TAG"),
+            dir.join_local("CACHEDIR.TAG"),
             "Signature: 8a477f597d28d172789f06886806bc55\n# cargo\n",
         )
         .expect("표식 쓰기");
@@ -453,10 +457,10 @@ mod tests {
     fn a_file_with_the_same_name_but_wrong_content_is_not_enough() {
         let scratch = temp_dir_named("miss");
         let dir = scratch.path();
-        std::fs::write(dir.join("CACHEDIR.TAG"), "메모\n").expect("가짜 표식 쓰기");
+        std::fs::write(dir.join_local("CACHEDIR.TAG"), "메모\n").expect("가짜 표식 쓰기");
         assert!(!is_build_cache_dir(dir));
 
-        std::fs::remove_file(dir.join("CACHEDIR.TAG")).expect("표식 제거");
+        std::fs::remove_file(dir.join_local("CACHEDIR.TAG")).expect("표식 제거");
         assert!(!is_build_cache_dir(dir), "표식이 없으면 캐시가 아니다");
     }
 
@@ -465,10 +469,10 @@ mod tests {
     fn the_repo_root_is_not_a_cache_but_a_build_dir_is() {
         let root = repo_root();
         assert!(!is_build_cache_dir(&root));
-        assert!(!is_build_cache_dir(&root.join("crates")));
+        assert!(!is_build_cache_dir(&root.join_local("crates")));
 
-        let target = root.join("target");
-        if target.join("CACHEDIR.TAG").exists() {
+        let target = root.join_local("target");
+        if target.join_local("CACHEDIR.TAG").exists() {
             assert!(is_build_cache_dir(&target));
         }
     }
@@ -476,15 +480,21 @@ mod tests {
     #[test]
     fn the_root_is_the_repo_not_this_crate() {
         let root = repo_root();
-        assert!(root.join("crates/tasty-doc-guards/Cargo.toml").exists());
+        assert!(
+            root.join_local("crates/tasty-doc-guards/Cargo.toml")
+                .exists()
+        );
         assert!(!root.ends_with("tasty-doc-guards"));
     }
 
     #[test]
     fn this_crate_dir_would_not_pass_as_the_root() {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-        assert!(here.join("Cargo.toml").exists(), "대조: Cargo.toml 은 있다");
-        assert!(!here.join("CHANGELOG.md").exists());
-        assert!(!here.join("docs/index.md").exists());
+        assert!(
+            here.join_local("Cargo.toml").exists(),
+            "대조: Cargo.toml 은 있다"
+        );
+        assert!(!here.join_local("CHANGELOG.md").exists());
+        assert!(!here.join_local("docs/index.md").exists());
     }
 }

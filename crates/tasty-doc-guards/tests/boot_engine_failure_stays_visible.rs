@@ -4,9 +4,10 @@
 //! 오류별 진단 내용은 boot_machine.rs의 단위 테스트에서 확인한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = tasty_doc_guards::repo_root().join(rel);
+    let p: PathBuf = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 

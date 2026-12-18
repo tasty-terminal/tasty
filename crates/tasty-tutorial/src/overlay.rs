@@ -203,6 +203,7 @@ impl TutorialRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> egui::Rect {
         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))
@@ -252,7 +253,8 @@ mod tests {
     /// 번역표는 시험이 내장 영어 파일에서 직접 만든다. 전역 번역 저장소와 사용자 덮어쓰기 파일을 읽지 않는다.
     #[test]
     fn an_unset_split_shortcut_points_at_the_command_palette() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lang/en.toml");
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local("../../lang/en.toml");
         let doc: toml::Value = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut table = std::collections::HashMap::new();
         tasty_i18n::flatten_catalog_toml("", &doc, &mut table);

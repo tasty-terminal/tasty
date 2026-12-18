@@ -6,6 +6,7 @@ use tasty_remote_profiles::{
     ManagedCleanup, MutationStage, Passkey, PasskeyCommand, Passkeys, RemoteFileStore,
 };
 use tasty_utils::file_replace::{FileOperationMetrics, observe_operations};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn inline(name: &str) -> PasskeyCommand {
     PasskeyCommand::Inline {
@@ -25,8 +26,8 @@ fn private_secret_list_and_user_unlink_have_separate_exact_physical_counts() {
     let _scope = observe_operations(counts.clone());
     let saved = store.passkey(inline("key")).unwrap();
     assert!(saved.secret_written.is_some());
-    let key = root.path().join("passkeys/key");
-    let list = root.path().join("passkeys.toml");
+    let key = root.path().join_local("passkeys/key");
+    let list = root.path().join_local("passkeys.toml");
     let bytes = fs::metadata(&key).unwrap().len() + fs::metadata(&list).unwrap().len();
     let first = counts.snapshot();
     assert_eq!(first.replace.attempts, 2);
@@ -53,11 +54,11 @@ fn private_secret_list_and_user_unlink_have_separate_exact_physical_counts() {
 #[cfg(unix)]
 fn private_temp_failure_fixture(inject: impl FnOnce(&std::path::Path)) {
     let root = tempfile::tempdir().unwrap();
-    let secrets = root.path().join("passkeys");
+    let secrets = root.path().join_local("passkeys");
     fs::create_dir(&secrets).unwrap();
     // The destination and its .lock fit NAME_MAX=255; the private temp suffix does not.
     let name = "x".repeat(250);
-    let original = secrets.join(&name);
+    let original = secrets.join_local(&name);
     fs::write(&original, b"preserved fixture").unwrap();
     let counts = metrics();
     let _scope = observe_operations(counts.clone());
@@ -105,7 +106,7 @@ fn private_temp_creation_failure_is_an_observed_failed_attempt_without_user_unli
 #[should_panic(expected = "direct-entry limit")]
 fn private_temp_failure_rejects_an_extra_residual_directory() {
     private_temp_failure_fixture(|secrets| {
-        fs::create_dir(secrets.join("unexpected-residual-directory")).unwrap();
+        fs::create_dir(secrets.join_local("unexpected-residual-directory")).unwrap();
     });
 }
 
@@ -114,15 +115,18 @@ fn private_temp_failure_rejects_an_extra_residual_directory() {
 #[should_panic(expected = "direct-entry limit")]
 fn private_temp_failure_rejects_an_extra_residual_symlink() {
     private_temp_failure_fixture(|secrets| {
-        std::os::unix::fs::symlink("missing-target", secrets.join("unexpected-residual-link"))
-            .unwrap();
+        std::os::unix::fs::symlink(
+            "missing-target",
+            secrets.join_local("unexpected-residual-link"),
+        )
+        .unwrap();
     });
 }
 
 #[test]
 fn malformed_registry_refusal_never_fabricates_a_secret_replacement() {
     let root = tempfile::tempdir().unwrap();
-    let list = root.path().join("passkeys.toml");
+    let list = root.path().join_local("passkeys.toml");
     fs::write(&list, b"broken=[").unwrap();
     let counts = metrics();
     let _scope = observe_operations(counts.clone());
@@ -134,7 +138,7 @@ fn malformed_registry_refusal_never_fabricates_a_secret_replacement() {
     assert_eq!(counts.snapshot().replace.attempts, 0);
     assert_eq!(counts.snapshot().delete.attempts, 0);
     assert_eq!(fs::read(list).unwrap(), b"broken=[");
-    assert!(!root.path().join("passkeys/key").exists());
+    assert!(!root.path().join_local("passkeys/key").exists());
 }
 
 #[test]
@@ -142,7 +146,7 @@ fn managed_cleanup_failure_is_measured_after_the_known_list_commit() {
     let root = tempfile::tempdir().unwrap();
     let store = RemoteFileStore::at(root.path());
     store.passkey(inline("key")).unwrap();
-    let key = root.path().join("passkeys/key");
+    let key = root.path().join_local("passkeys/key");
     fs::remove_file(&key).unwrap();
     fs::create_dir(&key).unwrap();
     let counts = metrics();
@@ -159,7 +163,8 @@ fn managed_cleanup_failure_is_measured_after_the_known_list_commit() {
     assert_eq!(snapshot.delete.succeeded, 0);
     assert!(key.is_dir());
     let list: Passkeys =
-        toml::from_str(&fs::read_to_string(root.path().join("passkeys.toml")).unwrap()).unwrap();
+        toml::from_str(&fs::read_to_string(root.path().join_local("passkeys.toml")).unwrap())
+            .unwrap();
     assert!(list.passkeys.is_empty());
 }
 
@@ -175,7 +180,7 @@ fn secret_success_then_list_failure_keeps_typed_partial_fields_and_exact_metrics
             path: "unused".into(),
         })
         .unwrap();
-    let list = root.path().join("passkeys.toml");
+    let list = root.path().join_local("passkeys.toml");
     let original = fs::read(&list).unwrap();
     fs::set_permissions(&list, fs::Permissions::from_mode(0o400)).unwrap();
     let counts = metrics();
@@ -188,7 +193,7 @@ fn secret_success_then_list_failure_keeps_typed_partial_fields_and_exact_metrics
     assert!(error.secret_written.is_some());
     assert!(!error.passkeys_saved);
     assert_eq!(fs::read(list).unwrap(), original);
-    let key = root.path().join("passkeys/orphan");
+    let key = root.path().join_local("passkeys/orphan");
     assert_eq!(
         fs::metadata(&key).unwrap().permissions().mode() & 0o777,
         0o600
@@ -208,7 +213,7 @@ fn secret_success_then_list_failure_keeps_typed_partial_fields_and_exact_metrics
 #[test]
 fn legacy_managed_remove_uses_the_same_user_unlink_observer() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("key");
+    let path = root.path().join_local("key");
     fs::write(&path, b"owned fixture").unwrap();
     let mut keys = Passkeys {
         version: 1,

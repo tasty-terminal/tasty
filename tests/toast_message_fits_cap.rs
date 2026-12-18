@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const LANGS: &[&str] = &tasty_i18n::BUILTIN_CODES;
 
@@ -32,7 +33,7 @@ const TOAST_KEY_PREFIXES: &[(&str, &str)] = &[
 
 #[test]
 fn toast_strings_fit_the_toast_cap_in_every_locale() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("lang");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("lang");
     let cap = tasty_i18n::TOAST_MAX_CHARS;
     let mut problems = Vec::new();
     let mut checked = 0usize;
@@ -71,7 +72,7 @@ fn toast_strings_fit_the_toast_cap_in_every_locale() {
 
 #[test]
 fn every_declared_toast_prefix_matches_at_least_one_key() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("lang");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("lang");
     let en = load(&root, "en");
     for (prefix, reason) in TOAST_KEY_PREFIXES {
         assert!(
@@ -85,7 +86,7 @@ fn every_declared_toast_prefix_matches_at_least_one_key() {
 /// 상한 안내는 숫자를 번역문에 고정하지 않고 placeholder로 받는다.
 #[test]
 fn the_char_limit_notice_takes_the_cap_as_an_argument_in_every_locale() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("lang");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("lang");
     for lang in LANGS {
         let notice = load(&root, lang)
             .remove("toast.char_limit_notice")
@@ -104,7 +105,7 @@ fn the_char_limit_notice_takes_the_cap_as_an_argument_in_every_locale() {
 }
 
 fn load(dir: &Path, lang: &str) -> BTreeMap<String, String> {
-    let path = dir.join(format!("{lang}.toml"));
+    let path = dir.join_local(format!("{lang}.toml"));
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let value: toml::Value = text
@@ -140,7 +141,7 @@ const PATH_WARNING_FN: &str = "report_persistence_incidents";
 
 #[test]
 fn the_path_bearing_boot_warning_renders_through_the_eliding_helper() {
-    let src_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app/boot_machine.rs");
+    let src_path = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src/app/boot_machine.rs");
     let src = std::fs::read_to_string(&src_path)
         .unwrap_or_else(|e| panic!("read {}: {e}", src_path.display()));
     let lines: Vec<&str> = src.lines().collect();

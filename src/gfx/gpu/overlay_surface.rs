@@ -162,6 +162,8 @@ impl super::GpuState {
             }
             let config = overlay_config(&self.config, &surface.get_capabilities(adapter))?;
             surface.configure(&self.device, &config);
+            #[cfg(target_os = "macos")]
+            super::drawable::overlay(&*host);
             (surface, config)
         };
         tracing::info!(
@@ -231,6 +233,8 @@ impl super::GpuState {
             }
             #[cfg(not(windows))]
             o.surface.configure(&self.device, &o.config);
+            #[cfg(target_os = "macos")]
+            super::drawable::overlay(&*o.host);
         }
     }
 }

@@ -4,6 +4,7 @@
 //! 실제 SLOC을 다시 계산하지 않고 예외 목록과의 교집합을 확인한다.
 //! 제외 패턴과 임계값은 scripts/check-file-size.sh에서 읽는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -12,7 +13,7 @@ use super::{SCAN_ROOTS, repo_root, rust_sources};
 const GATE: &str = "scripts/check-file-size.sh";
 
 fn gate_threshold() -> usize {
-    let text = std::fs::read_to_string(repo_root().join(GATE))
+    let text = std::fs::read_to_string(repo_root().join_local(GATE))
         .unwrap_or_else(|e| panic!("{GATE} 를 읽을 수 없다 — {e}"));
     text.lines()
         .find_map(|line| line.trim().strip_prefix("THRESHOLD="))
@@ -21,7 +22,7 @@ fn gate_threshold() -> usize {
 }
 
 fn gate_skip_patterns() -> Vec<String> {
-    let text = std::fs::read_to_string(repo_root().join(GATE))
+    let text = std::fs::read_to_string(repo_root().join_local(GATE))
         .unwrap_or_else(|e| panic!("{GATE} 를 읽을 수 없다 — {e}"));
     let mut out = Vec::new();
     let mut inside = false;
@@ -194,7 +195,7 @@ fn measured_though_not_shipped(pop: &[Candidate], patterns: &[String]) -> Vec<(u
 const MEASURED_NOTE: (&str, usize, usize) = ("src/design_token_guard.rs", 727, 1052);
 
 fn allowlist_entries() -> BTreeSet<String> {
-    let text = std::fs::read_to_string(repo_root().join(".complexity-file-allowlist"))
+    let text = std::fs::read_to_string(repo_root().join_local(".complexity-file-allowlist"))
         .expect("`.complexity-file-allowlist` 를 못 읽었다 — 경로가 바뀌었는지 확인해라");
     text.lines()
         .map(str::trim)
@@ -279,7 +280,7 @@ fn the_declaration_parser_still_sees_the_two_shapes_that_once_fooled_it() {
     let has = |parts: &[&str]| {
         let p: PathBuf = parts.iter().collect();
         assert!(
-            repo_root().join(&p).is_file(),
+            repo_root().join_local(&p).is_file(),
             "표본이 사라졌다: {} — 옮겨졌으면 이 테스트의 좌표를 고쳐라",
             p.display()
         );

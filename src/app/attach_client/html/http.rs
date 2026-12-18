@@ -150,15 +150,43 @@ fn refresh(
     wake: Arc<dyn Fn() + Send + Sync>,
     projection: std::sync::Weak<()>,
 ) -> Option<Arc<HttpSession>> {
-    let source = surface
-        .html_mirror
-        .as_ref()
-        .and_then(|mirror| lock_mirror(mirror).http_source());
+    let Some(mirror) = surface.html_mirror.as_ref() else {
+        retire_unavailable(surface);
+        return None;
+    };
+    let (source, metadata) = {
+        let mut mirror = lock_mirror(mirror);
+        let metadata = mirror.metadata.as_ref().map(|m| {
+            use tasty_ipc::html_transfer::HtmlSource;
+            let kind = match &m.source {
+                HtmlSource::Http { .. } => "http",
+                HtmlSource::File { .. } => "file",
+                HtmlSource::Inline => "inline",
+                HtmlSource::Unsupported => "unsupported",
+            };
+            (kind, m.source_generation)
+        });
+        (mirror.http_source(), metadata)
+    };
+    let transport_ready = available;
     let available = available
         && source.as_ref().is_some_and(|source| {
             source.is_current()
                 && (!source.entry_url().starts_with("https:") || sess.transport.html.server_https)
         });
+    // Never log addresses, file names or document contents.
+    tracing::trace!(
+        surface_id = surface.id,
+        server_http = sess.transport.html.server_http,
+        server_https = sess.transport.html.server_https,
+        server_http_reload = sess.transport.html.server_http_reload,
+        transport_ready,
+        source_kind = metadata.map(|(kind, _)| kind).unwrap_or("pending"),
+        source_generation = metadata.map(|(_, generation)| generation),
+        http_source = source.is_some(),
+        retire_unavailable = !available,
+        "mirror HTTP viewer selection"
+    );
     if !available {
         retire_unavailable(surface);
         return None;

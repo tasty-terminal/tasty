@@ -3,7 +3,7 @@ use std::fs;
 
 fn fixture() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("webhooks.toml");
+    let path = dir.path().join_local("webhooks.toml");
     (dir, path)
 }
 /// Set only in the child process started by [`rerun_isolated`].
@@ -162,8 +162,8 @@ fn symlink_target_is_shared_and_retargeted_or_dangling_links_are_not_replaced() 
     }
     use std::os::unix::fs::symlink;
     let (dir, path) = fixture();
-    let target = dir.path().join("target.toml");
-    let other = dir.path().join("other.toml");
+    let target = dir.path().join_local("target.toml");
+    let other = dir.path().join_local("other.toml");
     fs::write(&target, secret_doc()).unwrap();
     fs::write(&other, "format=2\nport=42000\n").unwrap();
     symlink(&target, &path).unwrap();
@@ -183,10 +183,10 @@ fn symlink_target_is_shared_and_retargeted_or_dangling_links_are_not_replaced() 
         Some(42000)
     );
     fs::remove_file(&path).unwrap();
-    symlink(dir.path().join("missing"), &path).unwrap();
+    symlink(dir.path().join_local("missing"), &path).unwrap();
     assert!(set_port(&path, 45000).is_err());
     assert!(path.is_symlink());
-    assert!(!dir.path().join("missing").exists());
+    assert!(!dir.path().join_local("missing").exists());
 }
 
 #[cfg(unix)]
@@ -325,7 +325,7 @@ fn a_legacy_file_deleted_while_migration_waits_is_not_recreated() {
         finished.send(read_port(&source)).unwrap();
     });
     start.recv_timeout(Duration::from_secs(3)).unwrap();
-    std::thread::sleep(Duration::from_millis(100));
+    tasty_utils::time::sleep(Duration::from_millis(100));
     assert!(
         done.try_recv().is_err(),
         "legacy migration must wait on the participating lock"
@@ -365,7 +365,7 @@ fn legacy_lock_failure(directory_readonly: bool) {
         } else {
             assert!(fs::read_to_string(&path).unwrap() == original);
         }
-        let lock_path = dir.path().join("webhooks.toml.lock");
+        let lock_path = dir.path().join_local("webhooks.toml.lock");
         let protection = if directory_readonly {
             assert!(!lock_path.exists());
             fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500)).unwrap();
@@ -437,7 +437,7 @@ fn a_legacy_file_invalidated_while_migration_waits_does_not_reuse_its_old_port()
             finished.send(read_port(&source)).unwrap();
         });
         start.recv_timeout(Duration::from_secs(3)).unwrap();
-        std::thread::sleep(Duration::from_millis(100));
+        tasty_utils::time::sleep(Duration::from_millis(100));
         assert!(done.try_recv().is_err(), "migration must wait on its lock");
         if unreadable {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();

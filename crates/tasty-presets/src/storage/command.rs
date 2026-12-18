@@ -1,6 +1,7 @@
 //! Owned commands and cache changes; no borrowed preset or UI mutex crosses the worker boundary.
 use super::{PresetKindAccess, PresetResult, PresetStore, unique_name_for, validate_name};
 use crate::{LayoutPreset, PanePreset, PresetKind, TabPreset, WorkspacePreset};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum OwnedPreset {
@@ -69,7 +70,7 @@ impl PresetStore {
         let dir = self.kind_dir(kind)?;
         let occupied = |name: &str| {
             self.contains_inner(kind, name)
-                || std::fs::symlink_metadata(dir.join(format!("{name}.toml"))).is_ok()
+                || std::fs::symlink_metadata(dir.join_local(format!("{name}.toml"))).is_ok()
         };
         let name = match explicit {
             Some(name) => {

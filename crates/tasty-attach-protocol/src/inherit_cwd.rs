@@ -191,6 +191,7 @@ mod tests {
     #[test]
     fn an_absent_source_is_not_written() {
         let op = crate::StructuralOp::SplitPane {
+            placement: Default::default(),
             anchor_surface_id: 3,
             direction: crate::SplitAxis::Vertical,
             surface_kind: "terminal".into(),

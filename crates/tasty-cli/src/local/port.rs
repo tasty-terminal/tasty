@@ -50,6 +50,7 @@ pub fn save_webhook_port_at(path: &std::path::Path, port: Option<u16>) -> std::i
 #[cfg(test)]
 mod webhook_file_tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// Owned cross-process file fixture; no IPC, listener or real user port is used.
     #[test]
@@ -93,7 +94,7 @@ mod webhook_file_tests {
             return;
         }
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("webhooks.toml");
+        let path = dir.path().join_local("webhooks.toml");
         std::fs::write(
             &path,
             "format=2\n[[webhook]]\nid='fixture'\n[webhook.auth]\ntoken='isolated-cli-fixture'\n",
@@ -107,14 +108,14 @@ mod webhook_file_tests {
         let lock_file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
-            .open(dir.path().join("webhooks.toml.lock"))
+            .open(dir.path().join_local("webhooks.toml.lock"))
             .unwrap();
         assert!(lock_file.try_lock().is_ok());
     }
     #[test]
     fn actual_offline_adapter_does_not_replace_malformed_original_or_expose_its_body() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("webhooks.toml");
+        let path = dir.path().join_local("webhooks.toml");
         let original = "token='isolated-cli-fixture'\nbroken=[";
         std::fs::write(&path, original).unwrap();
         let error = save_webhook_port_at(&path, Some(41000)).unwrap_err();
@@ -128,6 +129,7 @@ mod webhook_file_tests {
 mod record_tests {
     use clap::Parser;
     use tasty_ipc::connection_record::{self as cr, InstanceIdentity, PublishedRecord};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 원격 발견(tasty-remote::ssh)이 찾는 이름과 게시하는 쪽(tasty-ipc)·CLI 선언이 같다.
     #[test]
@@ -154,7 +156,7 @@ mod record_tests {
     fn the_record_beside_the_port_file_is_read_and_a_missing_one_names_its_path() {
         tasty_i18n::init("en");
         let dir = tempfile::tempdir().unwrap();
-        let port_file = dir.path().join("tasty.port");
+        let port_file = dir.path().join_local("tasty.port");
         let port_arg = port_file.to_string_lossy().into_owned();
 
         let error = crate::port_file::read_record(Some(&port_arg)).unwrap_err();
@@ -180,7 +182,7 @@ mod record_tests {
     fn a_record_for_another_port_than_the_port_file_is_refused() {
         tasty_i18n::init("en");
         let dir = tempfile::tempdir().unwrap();
-        let port_file = dir.path().join("tasty.port");
+        let port_file = dir.path().join_local("tasty.port");
         let port_arg = port_file.to_string_lossy().into_owned();
         let record_path = cr::record_path_for(&port_file);
         let identity = InstanceIdentity::issue().unwrap();
@@ -204,7 +206,7 @@ mod record_tests {
     fn a_numeric_record_file_is_invalid() {
         tasty_i18n::init("en");
         let dir = tempfile::tempdir().unwrap();
-        let port_file = dir.path().join("tasty.port");
+        let port_file = dir.path().join_local("tasty.port");
         let record_path = cr::record_path_for(&port_file);
         std::fs::write(&record_path, "4242").unwrap();
         #[cfg(unix)]

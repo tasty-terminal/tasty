@@ -5,6 +5,7 @@ use std::{
     time::Duration,
 };
 use tasty_utils::batch_writer::ManualClock;
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Clone, Default)]
 struct Receipt {
@@ -22,7 +23,7 @@ fn favorites_dirty_age_survives_updates_failure_and_older_success_without_consum
     let root = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::default());
     let source = SharedList::<PortFavorites>::load_at_with_clock(
-        root.path().join("favorites.toml"),
+        root.path().join_local("favorites.toml"),
         clock.clone(),
     );
     let receipts = Arc::new(Mutex::new(Vec::new()));

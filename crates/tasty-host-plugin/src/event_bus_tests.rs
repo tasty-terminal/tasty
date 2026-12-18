@@ -373,8 +373,7 @@ fn an_empty_bus_answers_with_a_position_and_no_events() {
 fn two_buses_do_not_share_a_generation_marker() {
     let a = EventBus::new();
     let now_nanos = || {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        tasty_utils::time::since_epoch(tasty_utils::time::now_system())
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(0)
     };
@@ -433,8 +432,7 @@ fn a_publish_wakes_the_one_that_was_waiting() {
     let handle = std::thread::spawn(move || {
         waiting.fetch_blocking(0, 10, None, std::time::Duration::from_secs(5))
     });
-    // 대기 등록이 보이도록 잠깐 양보한다.
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    wait_for_fetch(&bus, 0);
     bus.publish_from_host(env("agent.barrier_closed", EventOrigin::Host));
     let got = handle.join().expect("대기 스레드가 패닉하면 안 된다");
     assert_eq!(got.events.len(), 1);
@@ -450,9 +448,9 @@ fn waking_on_something_the_filter_rejects_keeps_waiting() {
     let handle = std::thread::spawn(move || {
         waiting.fetch_blocking(0, 10, Some("agent.*"), std::time::Duration::from_secs(5))
     });
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    wait_for_fetch(&bus, 0);
     bus.publish_from_host(env("tab.created", EventOrigin::Host));
-    std::thread::sleep(std::time::Duration::from_millis(50));
+    wait_for_fetch(&bus, 1);
     bus.publish_from_host(env("agent.task_finished", EventOrigin::Host));
     let got = handle.join().expect("대기 스레드가 패닉하면 안 된다");
     assert_eq!(got.events.len(), 1, "필터 밖 사건으로 답이 났다");
@@ -597,7 +595,8 @@ command="x"
 #[test]
 fn a_clock_before_the_unix_epoch_still_gives_each_generation_its_own_epoch() {
     use std::time::{Duration, UNIX_EPOCH};
-    let before = || UNIX_EPOCH.duration_since(UNIX_EPOCH + Duration::from_secs(3600));
+    let before =
+        || tasty_utils::time::duration_since(UNIX_EPOCH, UNIX_EPOCH + Duration::from_secs(3600));
     assert!(before().is_err(), "시험 전제: 시계 실패 갈래를 만든다");
     let a = crate::event_bus::epoch_from_clock(before());
     let b = crate::event_bus::epoch_from_clock(before());
@@ -678,4 +677,13 @@ fn reserved_namespace_publish_message_says_a_declaration_cannot_fix_it() {
     );
     assert!(msg.contains("does not help"), "{msg:?}");
     assert!(!msg.contains("Add '"), "{msg:?}");
+}
+
+// published의 조건 변수와 같은 잠금을 얻어야 하므로 등록 전에 발행할 수 없다.
+fn wait_for_fetch(bus: &EventBus, offset: u64) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    assert!(tasty_utils::test_wait::holds_by(end, || bus
+        .lock_recovering()
+        .waiting_at
+        == Some(offset)));
 }

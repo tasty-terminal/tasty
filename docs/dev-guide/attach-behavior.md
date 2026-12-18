@@ -312,7 +312,7 @@ workspace descriptor의 `ipc.stream.input-receipt`는 서버가 서버 파일 �
 - **회신을 넣지 못할 때**: 송신 큐가 가득 차 회신을 넣지 못하면 서버는 그 연결을 끝낸다
   (`StreamHub::reply_input_receipt`). 회신 없이 끝난 연결의 요청은 결과를 알 수 없다.
 - **구버전**: 구 client는 표시를 보내지 않으므로 새 메시지를 받지 않는다. 구 서버는 capability를 알리지 않고
-  표시를 모르는 variant로 버린다. 지금 client는 표시와 요청을 보내지 않는다.
+  표시를 모르는 variant로 버린다. GUI client는 capability가 있는 연결에만 표시를 보낸다. 대기열 실행을 시작할 때 연결과 구독 토큰을 고정하고 각 업로드 뒤에 다시 검사한다. 회신의 epoch와 sequence가 모두 같아야 다음 항목을 처리한다. 요청 송신 후 연결 종료나 30초 무응답은 결과 불명으로 기록한다.
 
 ## 키 인코딩은 서버 PTY를 따른다
 
@@ -999,72 +999,7 @@ mirror 터미널은 attach snapshot(보이는 화면·커서·주요 모드)과 
 
 ## 커스텀 이벤트 확장 (`StreamControl` 밖 raw JSON `event` 태그)
 
-`StreamControl` enum 을 건드리지 않고 같은 `StreamTag::Control` 채널에 raw JSON `{"event": "...",
-...}` 를 얹어 요청/응답 쌍을 왕복시키는 패턴 — 프로토콜 자체를 확장하지 않고 attach 채널을 다른
-용도(원격 디렉토리 나열, 스크린샷 업로드, git 조회 등)로 재사용할 때 쓴다. 인가는 전부 "attach 점유
-= 신뢰"(`engine.attach.client_holds_workspace(client_id)`, docs/dev-guide/attach-behavior.md) — 별도 권한 게이트가 없다.
-수신측(`StreamHub::pump_inbound`)은 알려진 `StreamControl` 파싱이 실패하면 이 raw 이벤트들을
-순서대로 시도하고, 전부 실패하면 조용히 무시한다(전방 호환 — 모르는 이벤트를 에러로 취급하지
-않음).
-
-- **`list_dir_request`/`list_dir_result`**(docs/features/remote-attach/index.md) — 원격 디렉토리 나열(file picker). host popup
-  wrapper 가 요청을 소유하고 응답을 직접 소비 — 소유자가 host 프로세스 내부라 `sent_at.elapsed()`
-  로 매 프레임 soft timeout(8초)을 직접 판정할 수 있다. `dir` 가 비어 있으면 서버는 자기 홈을 읽고
-  응답의 `dir` 에 그 경로를 싣는다. client 는 연결·재연결마다 이 형태로 원격 홈을 한 번 묻고
-  (`home_probe.rs`), 응답을 explorer 주소창의 `~` 에 쓴다. 이 요청에는 소비자 surface 가 없고 응답의
-  목록은 버린다. 응답의 `volume` 은 읽은 폴더가 있는 볼륨의 식별자다(Unix 는 장치 번호, Windows 는
-  드라이브·UNC 접두에서 만든 값). 같은 서버에서 읽은 값끼리만 비교할 수 있고, 모르면 싣지 않는다.
-- **`git_query_request`/`git_query_result`**(docs/features/remote-attach/index.md) — 원격 저장소 status/log/diff/worktrees 조회
-  (git-viewer). 응답의 **소비자가 host 가 아니라 별도 프로세스인 plugin** 이라는 점이 file picker와
-  다르다 — host(`src/app/attach_client/output/apply_event.rs`)는 payload 를 해석하지 않고 그대로 `PluginManager::
-  emit_host_event_to_plugin`(Event Bus 의 owner-unicast 경로, 구독 등록 여부 무관 —
-  `command.invoked` 와 동일 메커니즘)으로 `mirror.git.query_result` 이벤트를 그 요청을 건 plugin 에
-  전달만 한다. 요청 트리거도 plugin→host `mirror.git.query` IPC(비동기 accept — `request_id` 만 즉시
-  회신하고 실제 forward 는 `RemoteState.pending_git_query_forward` 를 다음 tick 에 drain)로 plugin
-  이 직접 건다. 받을 plugin 은 plugin id 가 아니라 IPC 호출자로 정한다. 송신에 성공하면 세션의
-  `git_query_requesters`(`request_id` → plugin)에 적고, 회신이 오면 그 plugin 에만 보낸다. 대기 표시는
-  요청의 `consumer` popup 이 요청한 plugin 의 것일 때만 건다. plugin 이 아닌 호출자의 요청에는 받을 곳이
-  없어 보내지 않는다. **응답 대기 시간 제한(soft timeout)은 없다.** 파일 피커와 달리 요청을 관리하는
-  플러그인이 별도 프로세스로 실행되며, 호스트의 프레임마다 대기 시간을 확인하는 처리가 없다. 세션 자체가
-  끊기는 경우는 보내기 전(send-time 실패)이든 보낸 뒤(`cleanup_mirror_workspace` 가
-  `request_id=0` sentinel 로 강제 abandon. 그 세션에 요청을 건 plugin 마다 한 번 보낸다)든 즉시 `ok:false` 로 커버된다 — 빠진 건 "연결은 계속
-  살아있는데 원격 tasty 프로세스 자체가 응답만 안 주는" 좁은 경우다. docs/features/remote-attach/index.md의
-  원격 조회 한계를 참고한다. egui-mesh popup 은 `popup.set_context`
-  가 dirty 상태 변경시에만 나가 비동기 push 만으로는 다음 프레임 렌더가 보장되지 않으므로,
-  `MainViewState.plugin_mesh_popup_pending_repaint: HashSet<u64>` 로 강제 repaint 를 예약한다
-  (`popup_render.rs` 의 dirty OR-체인에 합류).
-- **`explorer_op_request`/`explorer_op_answer`/`explorer_op_cancel` → `explorer_op_progress`/`explorer_op_result`**
-  (docs/features/remote-attach/index.md) — 원격 explorer 의 파일 작업(새 폴더·새 파일·이름 변경·휴지통·복사·이동·되돌리기·남은
-  원본 지우기). 조회와 달리 서버 파일을 바꾸므로 서버가 descriptor 의 `stream_capabilities` 에
-  `ipc.stream.explorer-write`(버전 1)를 알리고, client 는 그 목록이 있는 연결에만 보낸다. 구 서버는
-  이 event 를 조용히 버려 응답이 오지 않기 때문이다. workspace 전체 닫기 op 도 같은 이유로
-  `ipc.stream.workspace-close` 가 있는 연결에만 보낸다(위 "서버 workspace 닫기").
-  - **실행**: 서버는 로컬 explorer 와 같은 작업 엔진(`src/app/file_jobs/`)을 작업 스레드에서 돌린다
-    (`file_jobs::remote::RemoteJobs`). gui·headless 서버 모두 같다. 연결마다 한 번에 하나만 실행하고,
-    실행 중에 온 요청은 `busy` 로 거절한다. client 가 결과를 받은 뒤 다음 요청을 보낸다.
-  - **요청**: `{"event":"explorer_op_request","op_id","op"}`. `op` 는 `{"kind":"paste","paths","destination","cut"}`·
-    `trash{paths}`·`rename{path,name}`·`create{dir,name,folder}`·`undo{steps}`·`remove_leftovers{dest,leftovers}`
-    이다(`file_jobs::remote::RemoteOp`). 경로는 서버 경로다.
-  - **진행·질문**: 엔진이 진행 표시를 깨울 때마다(최소 100ms 간격, 질문을 띄우고 거둘 때는 바로)
-    `{"event":"explorer_op_progress","op_id","progress","ask"}` 를 보낸다. `ask` 가 null 이 아니면 이름
-    충돌의 답을 기다리는 중이다. client 는 `{"event":"explorer_op_answer","op_id","choice","apply_all"}`
-    (`choice`: `keep_both`·`skip`·`replace`·`cancel_rest`)로 답하고 `explorer_op_cancel` 로 남은 항목을 멈춘다.
-  - **결과**: `{"event":"explorer_op_result","op_id","result"}`. `result` 는 항목별 결과
-    `{"report":{"report","truncated"}}`, 이름 변경·새 항목의 `{"simple":{"error"}}`, 시작하지 않은
-    `{"refused":{"reason"}}`(`not_holder`·`busy`·`invalid`·`unavailable`) 중 하나다. 항목별 결과가 700 KiB 를
-    넘으면 되돌리기 단계와 남은 원본을 빼고 목록을 반씩 줄여 `truncated: true` 로 보낸다. client 는 줄인 결과의
-    Retry 에 줄인 목록이 아니라 자기가 보냈던 경로와 남은 원본(`Report::resend`)을 그대로 다시 보낸다.
-  - **인가**: 디렉토리 조회와 같이 `client_holds_workspace(client_id)` 하나다. 경로를 점유 workspace 안으로
-    제한하지 않는다. SSH 로 그 호스트에 셸을 쓸 수 있는 사용자가 이미 할 수 있는 일이다. 서버 사용자의 파일
-    권한이 그대로 적용되고 권한 거부는 항목별 실패가 된다.
-  - **끊김**: 연결이 끊기면 서버는 그 연결의 작업을 취소한다. 엔진의 취소 규칙대로 지금 항목에서 멈추고 준비
-    중 사본은 지운다. 답을 기다리던 작업도 멈춘다. 서버가 내려갈 때는 실행 중인 작업을 취소하고 2초까지 기다린다.
-- **조회할 cwd 선택**: 두 API는 경로를 얻는 방식이 다르다.
-  `list_dir_request`는 클라이언트가 보낸 `dir` 문자열을 그대로 사용한다.
-  `git_query_request`는 `worktree_path`가 없으면 서버가 `surface_id`로 해당 PTY를 찾아
-  `TerminalStore::cwd(surface_id)`를 호출한다. Terminal의 OSC-7 캐시를 먼저 보고 같은 항목의 Pty에서 PID를 빌려 `/proc`·`proc_pidinfo`로
-  보완하므로, 원격 셸이 OSC 7을 보내지 않아도 OS에서 cwd를 조회할 수 있다.
-  클라이언트가 재생한 OSC-7 정보에 의존하지 않는다.
+일반 Control을 해석한 뒤 처리하는 조회·파일 작업의 요청과 회신은 [메시지 계약](stream-protocol.md#조회와-파일-작업)을 따른다.
 
 ## 관련
 
@@ -1180,3 +1115,10 @@ GUI는 열려 있는 창과 보관된 창에서 대상 엔진을 찾는다. 헤�
 ### 원본 창의 읽기 전용 보기
 
 점유 중인 터미널·mesh는 원본 창의 로컬 그리기만 생략한다. 화면 보기를 누르면 현재 점유 번호에 한해 본문을 다시 그린다. 탐색기는 입력과 메뉴를 막고, 원문 전달을 지원하는 문서는 네이티브 브라우저를 숨긴 채 기존 파일 미리보기 한도(앞 64 KiB) 안에서 텍스트를 표시한다. 문서 변경 통지·경로 변경·점유 교체 시 이전 조회 결과를 재사용하지 않는다. 브라우저 스크립트나 문서 링크를 실행하지 않는다. HTML처럼 원문 미리보기를 지원하지 않는 웹 화면은 점유 중에 요약만 표시한다. 점유를 해제하면 원래 화면이 돌아온다. 꺼진 자리의 점유는 프로세스를 실행하지 않는다.
+
+### 원격 닫기 대기 중의 표시
+
+사용자가 닫은 대상은 응답을 기다리는 동안 요청한 창에서만 숨긴다. 서버의 실제 구조는
+응답과 새 트리로 확인한다. 늦게 추가된 자식이나 세대가 바뀐 화면은 원래 요청의 대상이
+아니다. 거절되면 서버가 보존한 화면을 다시 표시하되 사용자가 옮긴 포커스를 되돌리지 않는다.
+연결이 끝나면 그 연결의 임시 표시는 사라진다. 응답을 받지 못하면 성공으로 판정하지 않는다.

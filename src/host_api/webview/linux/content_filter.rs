@@ -3,6 +3,7 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 use webkit2gtk::UserContentManager;
 
 /// GObject가 아닌 ref-counted filter의 소유권. 안전 바인딩이 없어 Drop에서 직접 unref한다.
@@ -31,7 +32,7 @@ struct FilterSaveState {
 }
 
 fn content_filter_store_dir() -> Option<String> {
-    let Some(dir) = tasty_utils::path::tasty_home().map(|h| h.join("webkit-content-filters"))
+    let Some(dir) = tasty_utils::path::tasty_home().map(|h| h.join_local("webkit-content-filters"))
     else {
         tracing::warn!("tasty 홈을 못 찾음 — 원격 서브리소스 차단이 안 걸린다");
         return None;

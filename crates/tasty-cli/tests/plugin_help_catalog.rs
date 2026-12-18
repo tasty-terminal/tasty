@@ -1,5 +1,6 @@
 //! Bundled manifest text, translation keys, and shipped catalogs move together.
 
+use tasty_utils::local_path::LocalPathExt as _;
 /// 번들 플러그인 매니페스트 수의 하한. 공식 플러그인 11개(픽스처)다(workspace의 시범 플러그인은 2026-11-27에 지웠다).
 /// 구성원을 빼는 것은 명시적인 제품 변경이라 설명 없는 감소를 받지 않는다.
 const BUNDLED_MANIFESTS_FLOOR: usize = 11;
@@ -19,7 +20,7 @@ fn every_bundled_cli_description_and_argument_has_a_catalog_key() {
             .iter()
             .map(|locale| {
                 tasty_i18n::plugin_catalog::load(
-                    &dir.join(&manifest.lang_dir),
+                    &dir.join_local(&manifest.lang_dir),
                     locale,
                     &manifest.id,
                     None,

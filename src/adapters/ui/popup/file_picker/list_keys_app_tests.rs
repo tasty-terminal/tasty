@@ -6,16 +6,17 @@ use crate::adapters::ui::popup::window_input_test_support::{
 };
 use crate::state::FilePickerData;
 use serde_json::json;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 시험 폴더: 하위 폴더 `dirs`, 빈 파일 `files`.
 pub(super) fn tree(dirs: &[&str], files: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for d in dirs {
-        std::fs::create_dir(dir.path().join(d)).unwrap();
-        std::fs::write(dir.path().join(d).join("inner.txt"), b"").unwrap();
+        std::fs::create_dir(dir.path().join_local(d)).unwrap();
+        std::fs::write(dir.path().join_local(d).join_local("inner.txt"), b"").unwrap();
     }
     for f in files {
-        std::fs::write(dir.path().join(f), b"").unwrap();
+        std::fs::write(dir.path().join_local(f), b"").unwrap();
     }
     dir
 }
@@ -521,7 +522,7 @@ fn alt_up_and_backspace_go_up_in_every_mode_even_while_loading() {
         ] {
             let (mut state, mut session) = crate::state::tests::two_pane_fixture();
             let dir = tree(&["a-dir"], &[]);
-            let inner = dir.path().join("a-dir");
+            let inner = dir.path().join_local("a-dir");
             open_picker(&mut state, &mut session.borrow_mut(), mode, &inner);
             let engine = session.borrow_mut();
             let read = engine.read();
@@ -529,10 +530,11 @@ fn alt_up_and_backspace_go_up_in_every_mode_even_while_loading() {
             app.press(egui::Key::ArrowDown);
             app.press_with(k, m);
             assert_eq!(
-                std::path::Path::new(&app.data().current_dir)
-                    .canonicalize()
-                    .unwrap(),
-                dir.path().canonicalize().unwrap(),
+                tasty_utils::path_resolve::canonical_native(std::path::Path::new(
+                    &app.data().current_dir
+                ))
+                .unwrap(),
+                tasty_utils::path_resolve::canonical_native(dir.path()).unwrap(),
                 "{mode}: {m:?}+{k:?}"
             );
             assert_eq!(app.row_focus(), (None, false), "{mode}: 행 포커스 지움");
@@ -553,7 +555,7 @@ fn alt_up_and_backspace_go_up_in_every_mode_even_while_loading() {
 fn the_save_name_field_keeps_its_editing_keys() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let dir = tree(&["a-dir"], &[]);
-    let inner = dir.path().join("a-dir");
+    let inner = dir.path().join_local("a-dir");
     open_picker(&mut state, &mut session.borrow_mut(), "save", &inner);
     let engine = session.borrow_mut();
     let read = engine.read();

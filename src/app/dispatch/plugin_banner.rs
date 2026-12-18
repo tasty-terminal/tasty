@@ -129,7 +129,7 @@ impl App {
     pub(crate) fn close_gone_plugin_banners(&mut self) {
         if let Some(mgr) = self.plugin_manager.as_mut() {
             for (window, id) in mgr.take_retired_banners() {
-                self.remove_banner_from_window(window, id, BannerCloseReason::HostShutdown);
+                self.remove_banner_from_window(window, id, BannerCloseReason::PluginStopped);
             }
         }
         for (wid, view) in &mut self.view.views {

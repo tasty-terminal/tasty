@@ -40,7 +40,7 @@ impl Pointer {
                             window.request_redraw();
                         }
                     }
-                    std::thread::sleep(Duration::from_millis(16));
+                    tasty_utils::time::sleep(Duration::from_millis(16));
                 }
             })
             .ok()?;

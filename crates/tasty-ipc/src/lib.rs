@@ -16,6 +16,7 @@ pub mod host_port;
 pub mod instance;
 pub mod instance_file;
 pub mod ipc_namespace;
+pub mod local_auth;
 pub mod mesh_input;
 pub mod mesh_stream;
 pub mod method_meta;
@@ -34,3 +35,4 @@ pub use tasty_attach_host::{
     agent_child, explorer_op, file_download, graph_hop, html_http, html_transfer, stream,
     stream_hub, terminal_read,
 };
+pub use tasty_attach_protocol::favorites;

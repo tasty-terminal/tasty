@@ -47,6 +47,7 @@ fn failure(source: tasty_remote_profiles::MutationFailure, saved: &ProfileOutcom
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
     #[test]
     fn failed_conditional_status_clear_reports_the_already_committed_profile() {
         let root = tempfile::tempdir().unwrap();
@@ -82,7 +83,7 @@ mod tests {
         assert_eq!(data["partial"], true);
         assert_eq!(data["stage"], "DetectionStatus");
         let profiles: tasty_remote_profiles::RemoteProfiles = toml::from_str(
-            &std::fs::read_to_string(root.path().join("remote-profiles.toml")).unwrap(),
+            &std::fs::read_to_string(root.path().join_local("remote-profiles.toml")).unwrap(),
         )
         .unwrap();
         assert_eq!(

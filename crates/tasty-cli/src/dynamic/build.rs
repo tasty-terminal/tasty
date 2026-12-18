@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use clap::{Arg, ArgAction, Command};
 
@@ -34,7 +35,7 @@ pub fn discover_plugins(plugins_root: &Path) -> DiscoveredPlugins {
     let mut dirs: Vec<_> = read_dir
         .flatten()
         .map(|entry| entry.path())
-        .filter(|dir| dir.is_dir() && dir.join("tasty-plugin.toml").exists())
+        .filter(|dir| dir.is_dir() && dir.join_local("tasty-plugin.toml").exists())
         .collect();
     dirs.sort();
     let mut manifests = Vec::new();
@@ -55,9 +56,9 @@ pub fn discover_plugins(plugins_root: &Path) -> DiscoveredPlugins {
     }
     manifests.sort_by(|a, b| a.1.id.cmp(&b.1.id));
     for (dir, manifest) in manifests {
-        let user_lang = tasty_utils::path::tasty_home().map(|home| home.join("lang"));
+        let user_lang = tasty_utils::path::tasty_home().map(|home| home.join_local("lang"));
         let strings = tasty_i18n::plugin_catalog::load(
-            &dir.join(&manifest.lang_dir),
+            &dir.join_local(&manifest.lang_dir),
             tasty_i18n::current_language(),
             &manifest.id,
             user_lang.as_deref(),

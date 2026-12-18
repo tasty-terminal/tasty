@@ -5,11 +5,12 @@
 //! 호스트 루프의 GTK 펌프 세 자리가 이벤트마다 native 포커스 알림을 소비하는 펌프 하나를 부르는지도 본다(T-FWD-8d).
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 #[test]
 fn the_webview_key_release_sits_between_the_display_observation_and_the_reveal() {
     let rel = "src/app/webview_sync.rs";
-    let src = std::fs::read_to_string(repo_root().join(rel))
+    let src = std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
     let body = strip_comments(
@@ -48,7 +49,7 @@ fn the_webview_key_release_sits_between_the_display_observation_and_the_reveal()
 #[test]
 fn every_host_gtk_pump_consumes_the_focus_notices_per_event() {
     let read = |rel: &str| {
-        std::fs::read_to_string(repo_root().join(rel))
+        std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n")
     };
@@ -106,7 +107,7 @@ fn every_host_gtk_pump_consumes_the_focus_notices_per_event() {
 #[test]
 fn webview_key_holder_publish_sites() {
     let read = |rel: &str| {
-        std::fs::read_to_string(repo_root().join(rel))
+        std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n")
     };

@@ -60,7 +60,7 @@ fn convert_and_read_explorer_root(
 
 /// 서버의 실제 cwd 조회처럼 심볼릭 링크를 해석한 경로로 기대값을 맞춘다.
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    tasty_utils::path_resolve::canonical_native(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 #[test]

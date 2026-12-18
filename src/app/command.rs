@@ -137,6 +137,12 @@ impl From<NotificationPush> for DomainIntent {
 #[derive(Debug, Clone)]
 #[allow(clippy::large_enum_variant)] // reason: 큐 항목마다 Box를 추가 할당하지 않도록 값을 직접 보관한다.
 pub(crate) enum DomainIntent {
+    #[cfg(feature = "gui")]
+    OpenRemoteWorkspace {
+        anchor: u32,
+        kind: String,
+        params: serde_json::Value,
+    },
     ApplyPreset {
         kind: tasty_presets::PresetKind,
         name: String,
@@ -695,13 +701,6 @@ pub(crate) enum CoreEvent {
     PluginRegistryChanged {
         plugin_id: String,
         change: PluginRegistryChange,
-    },
-
-    /// window 기여 선언 등록 통지이며 실제 창 생성 완료를 뜻하지 않는다.
-    #[cfg(feature = "gui")]
-    PluginWindowDeclared {
-        plugin_id: String,
-        window_id: String,
     },
 }
 

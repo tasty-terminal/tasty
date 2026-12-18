@@ -33,9 +33,9 @@ mod ids;
 mod model;
 mod operation;
 mod replacement;
-mod transfer;
 mod retirement;
 mod streams;
+mod transfer;
 mod transform;
 mod tree;
 mod undo;
@@ -66,11 +66,11 @@ pub use operation::{
     Activation, ActivationPhase, EntityId, Operation, OperationId, OperationOutcome,
 };
 pub use replacement::Replacement;
-pub use transfer::TransferTree;
 pub use retirement::{CloseTarget, RetiredSurface, RetirementPlan};
 pub use streams::{
     STRUCTURE_STREAM_PREFIX, StreamBatch, StructureModels, evolve_streams, is_structure_stream,
 };
+pub use transfer::TransferTree;
 pub use transform::{canonical, projection};
 pub use tree::address::{NodeAddress, NodeMut};
 pub use tree::finders::SurfaceDisplayPath;

@@ -4,6 +4,7 @@
 use super::*;
 use std::time::Instant;
 use tasty_settings::PluginSettingValue;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::app::plugin_settings_conform::test_support::gui::{
     self, pending_value, submitted_value,
@@ -106,7 +107,7 @@ fn an_upgraded_bundle_warns_with_its_new_translation() {
                 "label_key = \"x.n\"",
                 &format!("label_key = \"{label_key}\""),
             );
-        std::fs::write(dir.join("tasty-plugin.toml"), &manifest).expect("manifest");
+        std::fs::write(dir.join_local("tasty-plugin.toml"), &manifest).expect("manifest");
         package.manifest = toml::from_str(&manifest).expect("fixture manifest");
         package
     };
@@ -149,9 +150,9 @@ fn an_upgraded_bundle_warns_with_its_new_translation() {
         "옛 판의 회수가 끝나지 않았다"
     );
     let new = own(dir.path(), 50, NEW_KEY);
-    std::fs::create_dir_all(dir.path().join("lang")).expect("lang dir");
+    std::fs::create_dir_all(dir.path().join_local("lang")).expect("lang dir");
     std::fs::write(
-        dir.path().join("lang").join("en.toml"),
+        dir.path().join_local("lang").join_local("en.toml"),
         format!("[x]\nupgrade_conform_i18n_label = \"{LABEL}\"\n"),
     )
     .expect("en.toml");

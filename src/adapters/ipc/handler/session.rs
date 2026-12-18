@@ -4,7 +4,6 @@
 //! Local과 Plugin은 제한하지 않는다. revoke는 부모 관계를 따로 검사하지 않는다. list는 Local 전용이다.
 
 use super::params::{self, p_try};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -14,9 +13,8 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_ipc::session::{SessionError, SessionStore};
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0)
 }
 

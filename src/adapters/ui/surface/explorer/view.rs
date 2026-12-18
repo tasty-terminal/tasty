@@ -117,6 +117,7 @@ pub struct ExplorerView {
     pub(super) mirror_ws_id: Option<u32>,
     /// (docs/features/remote-attach/index.md) 경로별 원격 요청 상태 — 로컬 surface 는 항상 비어 있다.
     remote_state: HashMap<PathBuf, RemoteLoadState>,
+    probe_navigation: Option<PathBuf>,
     /// 이 칸의 파일을 바꿀 수 있는가. 로컬은 늘 참이고, 원격은 그 서버가 원격 쓰기를 알린 동안 참이다.
     pub(crate) writes_allowed: bool,
     /// 원격 칸이 붙은 Tasty. 진행 표시의 호스트와 쓰기를 거절하는 이유에 쓴다. 로컬은 None 이다.
@@ -305,6 +306,7 @@ impl ExplorerView {
             addr_probe: None,
             mirror_ws_id: None,
             remote_state: HashMap::new(),
+            probe_navigation: None,
             writes_allowed: true,
             remote_host: None,
             remote_volumes: HashMap::new(),
@@ -338,6 +340,29 @@ impl ExplorerView {
     /// 원격 mirror 탐색기인가. 원격은 파일 내용을 읽지 않는다.
     pub(crate) fn is_remote(&self) -> bool {
         self.mirror_ws_id.is_some()
+    }
+
+    pub(super) fn remote_syntax(&self) -> tasty_remote::remote_path_syntax::RemoteSyntax {
+        self.remote_host.as_ref().map_or(
+            tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
+            |h| h.syntax,
+        )
+    }
+
+    pub(super) fn parent_target(&self, path: &Path) -> Option<PathBuf> {
+        if self.is_remote() {
+            self.remote_path(path)
+                .parent()
+                .map(|p| PathBuf::from(p.wire()))
+        } else {
+            path.parent().map(Path::to_path_buf)
+        }
+    }
+
+    pub(super) fn remote_path(&self, raw: &Path) -> tasty_utils::host_path::RemotePath {
+        let raw = raw.to_string_lossy();
+        let syntax = self.remote_syntax();
+        tasty_utils::host_path::RemotePath::new(syntax.for_path(&raw), raw.into_owned())
     }
 
     /// 타입어헤드 입력을 비운다. 내부 탭을 바꾸거나 추가·닫을 때처럼 목록이 통째로
@@ -401,7 +426,7 @@ impl ExplorerView {
     /// 확인한 상위 폴더가 없으면(원격, 다른 오류) 한 단계 위로 간다.
     pub(crate) fn go_up_action(&self, root: &Path) -> super::ExplorerAction {
         match &self.existing_ancestor {
-            Some(ancestor) if Some(ancestor.as_path()) != root.parent() => {
+            Some(ancestor) if Some(ancestor) != self.parent_target(root).as_ref() => {
                 super::ExplorerAction::Navigate(ancestor.clone())
             }
             _ => super::ExplorerAction::GoUp,
@@ -411,6 +436,9 @@ impl ExplorerView {
     /// 다시 읽은 목록에 없는 경로를 선택에서 뺀다. 다른 곳에서 지운 항목을 상태줄이 세지 않게 한다.
     /// 남은 선택은 같은 선택이므로 선택 식별자는 바꾸지 않는다.
     fn retain_listed_selection(&mut self) {
+        if self.selected.parent && self.entries.is_empty() {
+            self.clear_selection();
+        }
         if self.selected.is_empty() {
             return;
         }
@@ -466,7 +494,7 @@ impl ExplorerView {
 
     /// 만든 항목을 고른다. 사용자가 그 폴더를 떠났으면 아무것도 바꾸지 않는다.
     pub(crate) fn reveal_created(&mut self, path: &Path) {
-        if self.shown_dir() != path.parent() {
+        if self.shown_dir() != self.parent_target(path).as_deref() {
             return;
         }
         self.select_only(path);
@@ -640,6 +668,7 @@ impl ExplorerView {
             .as_ref()
             .map(|(d, _, _)| d.as_path() != dir)
             .unwrap_or(true);
+        let probed = self.probe_navigation.take().as_deref() == Some(dir);
         let refresh = self.reload_requested;
         self.reload_requested = false;
         if !refresh
@@ -666,7 +695,7 @@ impl ExplorerView {
         let need_request = match self.remote_state.get(dir) {
             None => true,
             Some(RemoteLoadState::Loading { .. }) => false,
-            Some(_) => refresh,
+            Some(_) => refresh || (dir_changed && !probed),
         };
         if need_request {
             let request_id = crate::core::next_list_dir_request_id();
@@ -686,6 +715,7 @@ impl ExplorerView {
 
         if dir_changed {
             self.clear_selection();
+            self.set_entries(Vec::new());
             self.tree_children.clear();
         } else if refresh {
             // 펼친 트리도 다시 받는다. 응답을 기다리는 경로는 그대로 두어 중복 요청을 만들지 않는다.
@@ -735,6 +765,7 @@ impl ExplorerView {
     /// 다른 경로로 받은 원격 폴더 목록(주소창의 파일 확인)을 그 폴더의 캐시로 둔다. 그 폴더로 옮겼을 때
     /// 같은 목록을 다시 요청하지 않는다. 그 폴더를 기다리는 요청이 있으면 그 응답은 낡은 것으로 버려진다.
     pub(super) fn cache_remote_listing(&mut self, dir: PathBuf, entries: Vec<DirEntryInfo>) {
+        self.probe_navigation = Some(dir.clone());
         self.tree_children.insert(
             dir.clone(),
             tree_dirs(entries.iter().filter(|e| e.is_dir).cloned()),
@@ -771,6 +802,11 @@ impl ExplorerView {
             });
             return applied;
         };
+        if self.loaded_dir() == Some(dir.as_path()) && panel.current_root() != dir {
+            // The model already navigated, but the next paint hasn't synced it yet.
+            self.remote_state.remove(&dir);
+            return true;
+        }
         self.apply_remote_tab_result(dir, result);
         true
     }
@@ -1088,6 +1124,7 @@ impl ExplorerViewStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn view_with(names: &[&str]) -> ExplorerView {
         let mut v = ExplorerView::new();
@@ -1352,7 +1389,7 @@ mod tests {
     fn only_a_listed_broken_link_is_reported_as_broken() {
         let mut view = ExplorerView::new();
         let entry = |name: &str, link| DirEntryInfo {
-            path: PathBuf::from("/d").join(name),
+            path: PathBuf::from("/d").join_local(name),
             name: name.into(),
             is_dir: false,
             size: 0,
@@ -1573,7 +1610,7 @@ mod tests {
     fn a_reread_listing_drops_selected_paths_that_are_gone() {
         let dir = tempfile::tempdir().unwrap();
         for name in ["keep", "gone"] {
-            std::fs::write(dir.path().join(name), b"x").unwrap();
+            std::fs::write(dir.path().join_local(name), b"x").unwrap();
         }
         let panel = ExplorerPanel::new(1, dir.path().into());
         let mut view = ExplorerView::new();
@@ -1583,17 +1620,17 @@ mod tests {
             owner.drive(|requests| view.poll_local_reads(requests));
         };
         load(&mut view);
-        view.select_only(&dir.path().join("keep"));
-        view.toggle_select(&dir.path().join("gone"));
+        view.select_only(&dir.path().join_local("keep"));
+        view.toggle_select(&dir.path().join_local("gone"));
         let identity = view.selection_identity();
 
-        std::fs::remove_file(dir.path().join("gone")).unwrap();
+        std::fs::remove_file(dir.path().join_local("gone")).unwrap();
         view.request_reload();
         load(&mut view);
 
         assert_eq!(
             view.selected,
-            HashSet::from([dir.path().join("keep")]),
+            HashSet::from([dir.path().join_local("keep")]),
             "the status line counts only listed items"
         );
         assert_eq!(view.anchor, None, "the anchor was the removed item");

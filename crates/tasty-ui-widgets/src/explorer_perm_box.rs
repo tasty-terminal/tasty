@@ -503,6 +503,7 @@ fn buttons(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     const TEXT: PermBoxText<'static> = PermBoxText {
         heads: ["Read", "Write", "Execute"],
@@ -522,7 +523,7 @@ mod tests {
             .filter(|code| **code != "en")
             .map(|code| {
                 let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join(format!("../../lang/{code}.toml"));
+                    .join_local(format!("../../lang/{code}.toml"));
                 let source = std::fs::read_to_string(&path)
                     .unwrap_or_else(|e| panic!("{} 읽기 실패: {e}", path.display()));
                 let value: toml::Value = source.parse().expect("lang toml");

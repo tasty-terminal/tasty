@@ -2,6 +2,7 @@
 //! 파일별 문자열 존재와 함수 이름 사이 구간을 비교하므로 실행 경로별 동작을 증명하지는 않는다.
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
 
@@ -17,7 +18,7 @@ const SRC_FLOOR: Floor = Floor {
 fn sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let found: Vec<Walked> = walk_with_floor(
-        &root.join("src"),
+        &root.join_local("src"),
         root,
         &SRC_FLOOR,
         Descend::SkipBuildCaches,

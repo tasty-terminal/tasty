@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tasty_utils::file_replace::{self, Fingerprint};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Debug, Clone)]
 struct Original {
@@ -22,13 +23,15 @@ pub(super) fn check_target(path: &Path) -> io::Result<()> {
     let name = target
         .file_name()
         .ok_or_else(|| io::Error::other("preset target has no filename"))?;
-    let target = parent.canonicalize()?.join(name);
-    let root = path
-        .parent()
-        .and_then(Path::parent)
-        .ok_or_else(|| io::Error::other("preset root missing"))?
-        .canonicalize()?;
-    if target == root.join(".preset-mutations") || target == root.join(".preset-mutations.lock") {
+    let target = tasty_utils::path_resolve::canonical_native(parent)?.join_local(name);
+    let root = tasty_utils::path_resolve::canonical_native(
+        path.parent()
+            .and_then(Path::parent)
+            .ok_or_else(|| io::Error::other("preset root missing"))?,
+    )?;
+    if target == root.join_local(".preset-mutations")
+        || target == root.join_local(".preset-mutations.lock")
+    {
         return Err(io::Error::other(
             "preset target aliases the participant lock namespace",
         ));

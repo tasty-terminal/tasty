@@ -2,6 +2,7 @@
 //! 함께 열리고 닫힌다.
 
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_ipc::connection_record::{self, InstanceIdentity, PublishedRecord, read_record};
 use tasty_ipc::stream_hub::{StreamContext, StreamHub};
@@ -10,6 +11,10 @@ use tasty_telemetry::ConnectionStats;
 use super::TcpIpcServer;
 
 fn start(port_file: &std::path::Path) -> TcpIpcServer {
+    try_start(port_file).expect("server")
+}
+
+fn try_start(port_file: &std::path::Path) -> anyhow::Result<TcpIpcServer> {
     let (inbound_tx, _inbound_rx) = std::sync::mpsc::channel();
     let ctx = StreamContext {
         hub: StreamHub::new(),
@@ -23,12 +28,11 @@ fn start(port_file: &std::path::Path) -> TcpIpcServer {
         ctx,
         Arc::new(ConnectionStats::default()),
     )
-    .expect("server")
 }
 
 /// 사용자 지정 포트 파일 폴더는 남에게 열려 있으면 레코드를 게시하지 않는다(권한을 바꾸지 않는다).
 /// 임시 폴더의 기본 권한은 umask를 따르므로, 레코드 게시기까지 가게 소유자 전용 폴더를 만든다.
-fn private_dir() -> tempfile::TempDir {
+pub(super) fn private_dir() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     #[cfg(unix)]
     {
@@ -42,7 +46,7 @@ fn private_dir() -> tempfile::TempDir {
 fn a_started_server_publishes_both_addresses_and_retires_both_on_drop() {
     let _home = crate::test_support::TastyHomeGuard::new();
     let dir = private_dir();
-    let port_file = dir.path().join("tasty.port");
+    let port_file = dir.path().join_local("tasty.port");
     let record_path = connection_record::record_path_for(&port_file);
 
     // 서버의 Drop은 포트 파일 정리에서 참가자 잠금을 한 번만 잡아 본다(`cleanup_if_owned`). 병렬로 도는
@@ -81,7 +85,7 @@ fn a_started_server_publishes_both_addresses_and_retires_both_on_drop() {
 fn a_server_ending_after_a_newer_record_keeps_that_record() {
     let _home = crate::test_support::TastyHomeGuard::new();
     let dir = private_dir();
-    let port_file = dir.path().join("tasty.port");
+    let port_file = dir.path().join_local("tasty.port");
     let record_path = connection_record::record_path_for(&port_file);
 
     let server = start(&port_file);
@@ -101,12 +105,12 @@ fn a_server_ending_after_a_newer_record_keeps_that_record() {
     kept.retire().unwrap();
 }
 
-/// 레코드를 쓸 수 없는 자리여도 숫자 포트로 뜬다(P1-3 정책). 레코드 자리에 폴더를 둔다.
+/// 레코드를 쓸 수 없으면 숫자 포트도 게시하지 않는다. 레코드 자리에 폴더를 둔다.
 #[test]
-fn a_record_that_cannot_be_written_leaves_the_port_published() {
+fn a_record_that_cannot_be_written_prevents_publication() {
     let _home = crate::test_support::TastyHomeGuard::new();
     let dir = private_dir();
-    let port_file = dir.path().join("tasty.port");
+    let port_file = dir.path().join_local("tasty.port");
     let record_path = connection_record::record_path_for(&port_file);
     std::fs::create_dir(&record_path).unwrap();
     // 전제: 폴더 판정은 게시를 막지 않는다. 레코드 자리를 거절하는 것은 레코드 게시기다.
@@ -115,13 +119,9 @@ fn a_record_that_cannot_be_written_leaves_the_port_published() {
         super::CustomParent::Stays
     );
 
-    let server = start(&port_file);
-    assert_eq!(
-        std::fs::read_to_string(&port_file).unwrap().trim(),
-        server.port.to_string()
-    );
+    assert!(try_start(&port_file).is_err());
+    assert!(!port_file.exists());
     assert!(record_path.is_dir(), "레코드 자리의 폴더를 건드렸다");
-    drop(server);
 }
 
 /// Given 소유자 전용 폴더의 포트 파일이 쓸 수 없는 폴더의 파일을 가리키는 링크이고 이전 레코드가 있을 때,
@@ -133,19 +133,19 @@ fn a_record_that_cannot_be_written_leaves_the_port_published() {
 fn a_failed_host_start_undoes_its_record_under_the_port_publication_lock() {
     use std::os::unix::fs::PermissionsExt;
     let dir = private_dir();
-    let readonly = dir.path().join("readonly");
+    let readonly = dir.path().join_local("readonly");
     std::fs::create_dir(&readonly).unwrap();
-    let real = readonly.join("real.port");
+    let real = readonly.join_local("real.port");
     std::fs::write(&real, b"4241").unwrap();
     // 숫자 게시 잠금 파일은 링크를 따른 대상 옆에 있다. 폴더를 막기 전에 만들어 두어 잠금은 열리고
     // 숫자의 임시 파일만 만들 수 없게 한다.
-    let mut lock = std::fs::canonicalize(&readonly)
+    let mut lock = tasty_utils::path_resolve::canonical_native(&readonly)
         .unwrap()
-        .join("real.port")
+        .join_local("real.port")
         .into_os_string();
     lock.push(".lock");
     std::fs::write(&lock, b"").unwrap();
-    let path = dir.path().join("tasty.port");
+    let path = dir.path().join_local("tasty.port");
     std::os::unix::fs::symlink(&real, &path).unwrap();
     let record = connection_record::record_path_for(&path);
     let previous = PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4241, &record)

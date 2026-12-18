@@ -43,12 +43,12 @@ fn a_taken_default_name_gets_the_next_free_number_before_the_extension() {
 
 #[test]
 fn the_folder_default_selects_all_and_the_file_default_selects_the_stem() {
-    let folder = CreateEdit::new("/w".into(), true, Vec::new(), false);
+    let folder = CreateEdit::new("/w".into(), true, Vec::new(), None);
     assert_eq!(
         folder.edit.initial_selection,
         Some(0..folder.edit.buf.chars().count())
     );
-    let file = CreateEdit::new("/w".into(), false, Vec::new(), false);
+    let file = CreateEdit::new("/w".into(), false, Vec::new(), None);
     let stem = split_ext(&file.edit.buf).0.chars().count();
     assert_eq!(file.edit.initial_selection, Some(0..stem));
     assert!(stem < file.edit.buf.chars().count());
@@ -56,7 +56,7 @@ fn the_folder_default_selects_all_and_the_file_default_selects_the_stem() {
 
 #[test]
 fn an_existing_name_is_refused_on_enter_and_cleared_by_typing() {
-    let mut create = CreateEdit::new("/w".into(), true, vec!["Documents".into()], false);
+    let mut create = CreateEdit::new("/w".into(), true, vec!["Documents".into()], None);
     create.edit.buf = "Documents".into();
     assert_eq!(create.error(), None);
     assert_eq!(create.confirmable(), Err(NameError::Exists));
@@ -101,7 +101,7 @@ fn a_hidden_name_still_counts_as_taken_while_hidden_files_are_off() {
 
 fn placeholder_named(dir: &str, name: &str) -> super::super::DirEntryInfo {
     let mut row = placeholder_row(Path::new(dir));
-    row.path = Path::new(dir).join(name);
+    row.path = Path::new(dir).join_local(name);
     row.name = name.to_string();
     row
 }
@@ -130,19 +130,29 @@ fn blank_names_are_empty_edge_spaces_are_refused_and_windows_refuses_a_trailing_
 #[test]
 fn a_name_differing_only_in_case_is_taken_where_the_file_system_ignores_case() {
     // 원격 Windows 형식 폴더는 이 OS 와 관계없이 대소문자를 가리지 않는다.
-    let mut create = CreateEdit::new(r"C:\w".into(), true, vec!["Documents".into()], true);
+    let mut create = CreateEdit::new(
+        r"C:\w".into(),
+        true,
+        vec!["Documents".into()],
+        Some(tasty_utils::host_path::PathSyntax::Windows),
+    );
     create.edit.buf = "documents".into();
     assert_eq!(create.confirmable(), Err(NameError::Exists));
     create.edit.buf = "DOCUMENTS 2".into();
     assert_eq!(create.confirmable(), Ok(()));
     let default = t("explorer.new.folder_default");
-    let create = CreateEdit::new(r"C:\w".into(), true, vec![default.to_uppercase()], true);
+    let create = CreateEdit::new(
+        r"C:\w".into(),
+        true,
+        vec![default.to_uppercase()],
+        Some(tasty_utils::host_path::PathSyntax::Windows),
+    );
     assert_eq!(create.edit.buf, format!("{default} 2"));
 }
 
 #[test]
 fn a_local_name_folds_case_only_on_macos_and_windows() {
-    let mut create = CreateEdit::new("/w".into(), true, vec!["Documents".into()], false);
+    let mut create = CreateEdit::new("/w".into(), true, vec!["Documents".into()], None);
     create.edit.buf = "documents".into();
     let expected = if cfg!(any(target_os = "macos", windows)) {
         Err(NameError::Exists)
@@ -151,7 +161,12 @@ fn a_local_name_folds_case_only_on_macos_and_windows() {
     };
     assert_eq!(create.confirmable(), expected);
     // 원격 Unix 형식 폴더는 서버가 가리는지 모르므로 정확히 같은 이름만 막는다.
-    let mut create = CreateEdit::new("/w".into(), true, vec!["Documents".into()], true);
+    let mut create = CreateEdit::new(
+        "/w".into(),
+        true,
+        vec!["Documents".into()],
+        Some(tasty_utils::host_path::PathSyntax::Posix),
+    );
     create.edit.buf = "documents".into();
     assert_eq!(create.confirmable(), Ok(()));
 }

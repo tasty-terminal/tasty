@@ -63,10 +63,11 @@ pub(crate) fn file_kind_word(ext: &str) -> String {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn entry(name: &str, is_dir: bool, link: EntryLink) -> DirEntryInfo {
         DirEntryInfo {
-            path: PathBuf::from("/srv").join(name),
+            path: PathBuf::from("/srv").join_local(name),
             name: name.into(),
             is_dir,
             size: 6,

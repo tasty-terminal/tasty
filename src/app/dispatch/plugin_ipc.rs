@@ -129,6 +129,13 @@ impl App {
             self.handle_ipc_shared_buffer_create(&call);
             return;
         }
+        if call.method == "window.declare"
+            || call.method == "window.undeclare"
+            || call.method == "window.open"
+        {
+            self.plugin_window_request(call);
+            return;
+        }
         if call.method == "popup.close" {
             self.handle_ipc_popup_close(&call);
             return;
@@ -166,6 +173,10 @@ impl App {
         }
         if call.method == "webview.open_external" {
             self.handle_ipc_webview_open_external(&call);
+            return;
+        }
+        if call.method == "webview.post_message" {
+            self.handle_webview_message(&call);
             return;
         }
         if call.method == "webview.set_zoom" {
@@ -626,10 +637,10 @@ mod tests {
             gate < intercept,
             "원문에서 게이트({gate})가 인터셉트({intercept})보다 뒤에 있다."
         );
-        // 분기는 공유 버퍼 생성과 `webview.set_zoom` 둘이다.
+        // 공유 버퍼 생성, 배율 지정, 페이지 메시지 처리 모두 게이트 뒤에 있다.
         assert_eq!(
             body.matches("call.method ==").count(),
-            2,
+            3,
             "헤드리스의 메서드명 분기 수가 달라졌다. 각 분기가 게이트 뒤에 있는지 확인한다."
         );
     }

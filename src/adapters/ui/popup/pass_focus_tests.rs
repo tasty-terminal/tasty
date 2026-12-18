@@ -8,6 +8,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use egui::Event;
 
@@ -762,7 +763,7 @@ fn focus_address(s: &mut Scene, input: &mut WindowInput, bodies: &mut Bodies<'_>
 #[test]
 fn a_local_file_address_enter_before_a_popup_press_opens_the_file() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let file = dir.path().join("page.html");
+    let file = dir.path().join_local("page.html");
     std::fs::write(&file, "<html></html>").expect("page");
     let mut s = open_scene(|_| {});
     let mut navs = Vec::new();
@@ -808,7 +809,7 @@ fn a_local_file_address_enter_before_a_popup_press_opens_the_file() {
             std::time::Instant::now() < deadline,
             "파일 확인 결과로 열지 않았다"
         );
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
         pass(&mut s, &mut input, &mut bodies);
     }
     let Bodies::Address(navs) = &bodies else {

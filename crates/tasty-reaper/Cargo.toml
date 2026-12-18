@@ -7,6 +7,7 @@ description = "Tasty child-process reaper — binds spawned children (terminal s
 repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
+tasty-utils = { path = "../tasty-utils" }
 tracing = "0.1"
 
 [target.'cfg(unix)'.dependencies]

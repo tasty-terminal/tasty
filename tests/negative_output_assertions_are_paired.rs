@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
 
@@ -67,8 +68,8 @@ fn spawns_a_script(body: &str) -> bool {
 
 fn executors() -> Vec<Walked> {
     let r = root();
-    let root_tests = r.join("tests");
-    let crate_tests = r.join("crates");
+    let root_tests = r.join_local("tests");
+    let crate_tests = r.join_local("crates");
 
     let one_layer = |w: &Walked| w.rel.ends_with(".rs") && w.rel.matches('/').count() == 0;
     let crate_layer = |w: &Walked| {

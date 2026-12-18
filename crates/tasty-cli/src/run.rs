@@ -167,7 +167,10 @@ fn placement_is_remote(
 ) -> bool {
     let probe = || -> Result<bool> {
         let port = crate::port_file::read_port_diagnosed(port_file)?;
-        let mut conn = IpcConnection::new(connect_ipc(port)?)?;
+        let mut conn = IpcConnection::local(
+            connect_ipc(port)?,
+            crate::port_file::read_matching_record(port_file)?,
+        )?;
         let request = tasty_ipc::protocol::JsonRpcRequest {
             caller_agent_id: None,
             response_timeout_ms: None,
@@ -218,20 +221,21 @@ fn run_dynamic_client(
             return Err(e.into());
         }
     };
-    let mut conn = match IpcConnection::new(stream) {
-        Ok(c) => c,
-        Err(e) => {
-            // 요청을 보내기 전의 준비 실패도 기록한다. fd 고갈이면 로그 파일 열기도
-            // 실패할 수 있어 기록은 best-effort다. 문구는 io::Error에서 얻는다.
-            hook_failure::record(
-                &request.method,
-                &request.params,
-                None, // JSON-RPC 응답을 받은 적이 없다 — 코드가 없다
-                &hook_failure::DiagnosticEnglish::new_unchecked(e.to_string()),
-            );
-            return Err(e);
-        }
-    };
+    let mut conn =
+        match IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?) {
+            Ok(c) => c,
+            Err(e) => {
+                // 요청을 보내기 전의 준비 실패도 기록한다. fd 고갈이면 로그 파일 열기도
+                // 실패할 수 있어 기록은 best-effort다. 문구는 io::Error에서 얻는다.
+                hook_failure::record(
+                    &request.method,
+                    &request.params,
+                    None, // JSON-RPC 응답을 받은 적이 없다 — 코드가 없다
+                    &hook_failure::DiagnosticEnglish::new_unchecked(e.to_string()),
+                );
+                return Err(e);
+            }
+        };
     // capability 확인에 실패하면 원래 요청은 보내지 않는다. 확인 만료의 -32067만
     // 원래 요청의 오류 코드로 기록한다. 확인 요청이 받은 다른 오류는 서버 문구를
     // 보존하되 원래 요청의 JSON-RPC 코드로 기록하지 않는다.
@@ -355,7 +359,8 @@ fn run_dynamic_client_with_auto_wait(
 
     let first_value = {
         let stream = connect_ipc_from(port, port_file)?;
-        let mut conn = IpcConnection::new(stream)?;
+        let mut conn =
+            IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)?;
         match conn.send(&request) {
             Ok(value) => value,
             Err(e) => {
@@ -457,7 +462,8 @@ fn run_dynamic_client_polling(
     let mut last_response: Option<serde_json::Value> = None;
     loop {
         let stream = connect_ipc_from(port, port_file)?;
-        let mut conn = IpcConnection::new(stream)?;
+        let mut conn =
+            IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)?;
         match conn.send(&request) {
             Ok(value) => {
                 let reached = value
@@ -485,7 +491,7 @@ fn run_dynamic_client_polling(
             }
             return Ok(());
         }
-        std::thread::sleep(interval);
+        tasty_utils::time::sleep(interval);
     }
 }
 
@@ -496,7 +502,10 @@ pub fn release_plugin_files(ids: &[String]) -> Result<()> {
         return Ok(());
     }
     let port = crate::port_file::read_port(None)?;
-    let mut conn = IpcConnection::new(connect_ipc_from(port, None)?)?;
+    let mut conn = IpcConnection::local(
+        connect_ipc_from(port, None)?,
+        crate::port_file::read_matching_record(None)?,
+    )?;
     let request = crate::request::rpc_request(
         "plugin.rescan",
         serde_json::json!({"ids":ids,"retire_for_write":true}),
@@ -516,7 +525,7 @@ pub fn release_plugin_files(ids: &[String]) -> Result<()> {
         if waiting.is_empty() {
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(50));
+        tasty_utils::time::sleep(Duration::from_millis(50));
     }
     anyhow::bail!("plugin files are still in use")
 }
@@ -527,7 +536,10 @@ pub fn rescan_headless_plugins(
     restart_running: bool,
 ) -> Result<std::collections::BTreeMap<String, bool>> {
     let port = crate::port_file::read_port(None)?;
-    let mut conn = IpcConnection::new(connect_ipc_from(port, None)?)?;
+    let mut conn = IpcConnection::local(
+        connect_ipc_from(port, None)?,
+        crate::port_file::read_matching_record(None)?,
+    )?;
     let reply = conn.send(&crate::request::rpc_request(
         "plugin.rescan",
         serde_json::json!({"ids": ids,"restart_running":restart_running}),
@@ -561,7 +573,7 @@ pub fn rescan_headless_plugins(
         });
         if !waiting.is_empty() {
             let left = deadline.saturating_duration_since(std::time::Instant::now());
-            std::thread::sleep(Duration::from_millis(50).min(left));
+            tasty_utils::time::sleep(Duration::from_millis(50).min(left));
         }
     }
     results.extend(waiting.into_keys().map(|id| (id, false)));
@@ -662,7 +674,8 @@ fn run_client_inner(command: Commands, port_file: Option<&str>, envelope: Envelo
         (Err(e), _) => return Err(e.into()),
     };
 
-    let mut conn = IpcConnection::new(stream)?;
+    let mut conn =
+        IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)?;
 
     // 새 계약을 쓰는 요청은 상대가 그것을 선언했는지 **보내기 전에** 묻는다 — 모르는
     // 서버는 그 필드를 조용히 버리고 성공으로 답한다(`contract` 모듈).
@@ -677,7 +690,12 @@ fn run_client_inner(command: Commands, port_file: Option<&str>, envelope: Envelo
                 &command,
                 &request,
                 conn,
-                |left| IpcConnection::new(connect_ipc_within(port, left)?),
+                |left| {
+                    IpcConnection::local(
+                        connect_ipc_within(port, left)?,
+                        crate::port_file::read_matching_record(port_file)?,
+                    )
+                },
                 &mut value,
             );
             merge_cli_warnings(&mut value, cli_warnings);
@@ -956,6 +974,7 @@ mod tests {
 #[cfg(test)]
 mod language_split_tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn failure(port: u16) -> ConnectFailure {
         ConnectFailure {
@@ -987,7 +1006,7 @@ mod language_split_tests {
     fn a_failed_connection_names_a_stale_port_file() {
         use tasty_ipc::instance_file::{self, InstanceRecord};
         let home = tempfile::tempdir().unwrap();
-        let port_file = home.path().join("tasty.port");
+        let port_file = home.path().join_local("tasty.port");
         std::fs::write(&port_file, "59999").unwrap();
         let port_file = port_file.to_str().unwrap();
         assert!(!failure(59999).judged(Some(port_file)).exited);

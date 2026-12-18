@@ -95,6 +95,7 @@ mod tests {
     };
     use crate::intent::AgentSource;
     use std::cell::Cell;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn save() -> IntentOrigin {
         IntentOrigin::User {
@@ -122,7 +123,7 @@ mod tests {
         }
 
         fn write(&self, name: &str, bytes: &[u8]) -> String {
-            let path = self.0.path().join(name);
+            let path = self.0.path().join_local(name);
             std::fs::write(&path, bytes).unwrap();
             path.display().to_string()
         }
@@ -229,7 +230,7 @@ mod tests {
     #[test]
     fn a_missing_file_is_one_notice() {
         let files = Files::new();
-        let missing = files.0.path().join("none.ttf").display().to_string();
+        let missing = files.0.path().join_local("none.ttf").display().to_string();
         assert_eq!(saved(&with_default_file(&missing)), 1);
     }
 

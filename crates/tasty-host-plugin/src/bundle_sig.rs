@@ -5,6 +5,7 @@
 //! 실제 설치·검색 경로는 release에서 검증하고 debug에서는 우회할 수 있다.
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
@@ -69,8 +70,8 @@ impl std::error::Error for SigVerifyError {}
 
 /// 매니페스트 sha256 digest 와 sig 를 읽어 `(digest, sig)` 로 반환.
 fn read_digest_and_sig(dir: &Path) -> Result<([u8; 32], [u8; 64]), SigVerifyError> {
-    let manifest_path = dir.join("tasty-plugin.toml");
-    let sig_path = dir.join("tasty-plugin.toml.sig");
+    let manifest_path = dir.join_local("tasty-plugin.toml");
+    let sig_path = dir.join_local("tasty-plugin.toml.sig");
     if !sig_path.exists() {
         return Err(SigVerifyError::SidecarMissing);
     }
@@ -90,7 +91,7 @@ fn read_digest_and_sig(dir: &Path) -> Result<([u8; 32], [u8; 64]), SigVerifyErro
 /// 매니페스트 파싱이 실패해도 trust 판단 자체는 진행 가능해야 하므로 panic 하지
 /// 않고 fallback 값을 반환한다. plugin_id 가 비면 디렉토리 basename 으로.
 pub(crate) fn parse_manifest_id(dir: &Path) -> String {
-    let manifest_path = dir.join("tasty-plugin.toml");
+    let manifest_path = dir.join_local("tasty-plugin.toml");
     let text = std::fs::read_to_string(&manifest_path).unwrap_or_default();
     let value: toml::Value = match toml::from_str(&text) {
         Ok(v) => v,
@@ -118,7 +119,7 @@ pub(crate) fn parse_manifest_id(dir: &Path) -> String {
 /// 저장할 raw pubkey 를 얻기 위한 *trust 저장 시점 helper*. signature 자체는
 /// pubkey 를 노출하지 않으므로 publisher 가 sidecar 로 제공해야 trust 가 가능.
 pub fn read_pubkey_sidecar(dir: &Path) -> Option<[u8; 32]> {
-    let path = dir.join("tasty-plugin.toml.pub");
+    let path = dir.join_local("tasty-plugin.toml.pub");
     let bytes = std::fs::read(&path).ok()?;
     if bytes.len() != 32 {
         return None;
@@ -216,11 +217,11 @@ mod tests {
     use tempfile::TempDir;
 
     fn write_manifest(dir: &Path, content: &str) {
-        std::fs::write(dir.join("tasty-plugin.toml"), content).unwrap();
+        std::fs::write(dir.join_local("tasty-plugin.toml"), content).unwrap();
     }
 
     fn write_sig(dir: &Path, bytes: &[u8]) {
-        std::fs::write(dir.join("tasty-plugin.toml.sig"), bytes).unwrap();
+        std::fs::write(dir.join_local("tasty-plugin.toml.sig"), bytes).unwrap();
     }
 
     fn sign_digest(sk: &SigningKey, manifest: &[u8]) -> Vec<u8> {
@@ -306,14 +307,14 @@ mod tests {
     fn pubkey_sidecar_reads_32_byte_file() {
         let tmp = TempDir::new().unwrap();
         let pk = [0x55u8; 32];
-        std::fs::write(tmp.path().join("tasty-plugin.toml.pub"), pk).unwrap();
+        std::fs::write(tmp.path().join_local("tasty-plugin.toml.pub"), pk).unwrap();
         assert_eq!(read_pubkey_sidecar(tmp.path()), Some(pk));
     }
 
     #[test]
     fn pubkey_sidecar_rejects_wrong_length() {
         let tmp = TempDir::new().unwrap();
-        std::fs::write(tmp.path().join("tasty-plugin.toml.pub"), [0u8; 16]).unwrap();
+        std::fs::write(tmp.path().join_local("tasty-plugin.toml.pub"), [0u8; 16]).unwrap();
         assert_eq!(read_pubkey_sidecar(tmp.path()), None);
     }
 
@@ -335,7 +336,7 @@ mod tests {
         write_manifest(tmp.path(), std::str::from_utf8(manifest).unwrap());
         write_sig(tmp.path(), &sign_digest(&sk, manifest));
         std::fs::write(
-            tmp.path().join("tasty-plugin.toml.pub"),
+            tmp.path().join_local("tasty-plugin.toml.pub"),
             vk.to_bytes().as_slice(),
         )
         .unwrap();
@@ -453,10 +454,10 @@ mod integration_tests {
     /// 매니페스트 작성 + ed25519 signing — 매니페스트 digest 에 sk 서명.
     fn make_bundle(bundle_dir: &Path, sk: &SigningKey, plugin_id: &str) -> [u8; 32] {
         let manifest = format!("id = \"{plugin_id}\"\nversion = \"1.0.0\"\n");
-        std::fs::write(bundle_dir.join("tasty-plugin.toml"), &manifest).unwrap();
+        std::fs::write(bundle_dir.join_local("tasty-plugin.toml"), &manifest).unwrap();
         let digest = Sha256::digest(manifest.as_bytes());
         let sig = sk.sign(digest.as_slice()).to_bytes().to_vec();
-        std::fs::write(bundle_dir.join("tasty-plugin.toml.sig"), &sig).unwrap();
+        std::fs::write(bundle_dir.join_local("tasty-plugin.toml.sig"), &sig).unwrap();
         sk.verifying_key().to_bytes()
     }
 
@@ -466,13 +467,13 @@ mod integration_tests {
     /// cargo test 는 debug 컴파일이라 코드(`tasty_home()`)가 `.tasty-debug` 루트를
     /// 본다 — HOME override 기반 테스트도 같은 디렉터리에 써야 정합한다.
     fn write_known_db(home: &Path, plugin_id: &str, pk: &[u8; 32]) {
-        let tasty_dir = home.join(".tasty-debug");
+        let tasty_dir = home.join_local(".tasty-debug");
         std::fs::create_dir_all(&tasty_dir).unwrap();
         let contents = format!(
             "[plugins.\"{plugin_id}\"]\npubkey = \"{}\"\npermissions = [\"filesystem.read\"]\ntrusted_at = \"2026-06-09T00:00:00Z\"\npublisher_fingerprint = \"\"\n",
             KnownPluginEntry::encode_pubkey(pk),
         );
-        std::fs::write(tasty_dir.join("known-plugins.toml"), contents).unwrap();
+        std::fs::write(tasty_dir.join_local("known-plugins.toml"), contents).unwrap();
     }
 
     /// B-1: 임베드 키로는 검증 실패하지만 known_plugins.toml 의 trust 항목이

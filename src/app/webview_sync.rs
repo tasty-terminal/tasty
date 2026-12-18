@@ -5,11 +5,13 @@ mod construction;
 #[cfg(test)]
 mod edge_tests;
 mod explicit_rebuild;
+mod lazy;
 mod navigation;
 mod page_geometry;
 mod pending_work;
 mod reveal_wake;
 mod settings;
+mod shown;
 use construction::create_missing_webviews;
 use navigation::{apply_agent_history_step, apply_user_nav};
 use page_geometry::{apply_native_holes, edge_reserved, page_bounds};
@@ -62,7 +64,7 @@ pub(crate) fn webview_binding_current(
 pub(crate) fn synchronize(
     view: &mut MainView,
     engine: &mut EngineMut<'_>,
-    plugins: Option<&PluginManager>,
+    plugins: Option<&mut PluginManager>,
     proofs: &super::html_runtime::NavigationProofs,
 ) {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
@@ -105,6 +107,15 @@ pub(crate) fn synchronize(
     for sid in &rebuild {
         bound.remove(sid);
     }
+    for &sid in view.webviews.keys() {
+        if find_remote_surface(view, &engine.as_ref(), sid).is_some_and(|remote| {
+            lazy::release(remote, &engine.runtime.settings, || {
+                view.state.draws_surface(engine.core, sid)
+            })
+        }) {
+            bound.remove(&sid);
+        }
+    }
     let stale: Vec<_> = (view.webviews.keys().copied())
         .filter(|sid| !bound.contains(sid))
         .collect();
@@ -114,19 +125,20 @@ pub(crate) fn synchronize(
         &mut view.webviews,
     );
     key_release::drop_stale_views(state, engine.core, bridge, &bound, wvs, &stale);
-    for surface in stale {
-        view.webview_runtime.remove(&surface);
-        view.webview_loaded_urls.remove(&surface);
-        view.webview_applied_settings.remove(&surface);
-        view.webview_create_attempts.remove(&surface);
-        proofs.invalidate(&view.state.webview_identity, surface);
-    }
     // 옛 view 의 숨김 보류 시각·경고를 새 view 가 이어받지 않는다.
+    for sid in stale {
+        view.webview_reveal_pending.remove(&sid);
+        view.webview_announced.remove(&sid);
+        view.webview_runtime.remove(&sid);
+        view.webview_loaded_urls.remove(&sid);
+        view.webview_applied_settings.remove(&sid);
+        view.webview_create_attempts.remove(&sid);
+        proofs.invalidate(&view.state.webview_identity, sid);
+    }
     for sid in rebuild {
         tracing::info!(
             "WebView surface {sid}: rebuilding for an explicit reload of the loaded document"
         );
-        view.webview_reveal_pending.remove(&sid);
     }
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     view.http_preparing.retain(|_, pending| pending.current());
@@ -140,7 +152,10 @@ pub(crate) fn synchronize(
 /// 생성·주소 갱신·이동·설정·요청 처리는 하지 않는다.
 /// 구멍을 바꾼 뒤 이 창 페이지의 입력을 막고 바뀐 shape를 GDK에 전달한다. GTK 대기열은 모든 창의
 /// 페이지를 막은 뒤 `App::halted_webview_paint_deadline`에서만 비운다(Linux).
-pub(crate) fn sync_halted_clipping(view: &mut MainView, engine: &EngineRef<'_>) {
+pub(crate) fn sync_halted_clipping(
+    view: &mut MainView,
+    engine: &EngineRef<'_>,
+) -> std::collections::HashMap<u32, Vec<crate::model::PhysicalRect>> {
     #[cfg(target_os = "macos")]
     view.webview_key_bridge.input_order.cancel();
     let scale_factor = view.base.gpu.scale_factor() as f64;
@@ -165,6 +180,7 @@ pub(crate) fn sync_halted_clipping(view: &mut MainView, engine: &EngineRef<'_>) 
         wv.hold_input_for_halt();
         wv.sync_halted_shape();
     }
+    active_clips
 }
 
 /// `collect_html_surfaces` 의 결과. 활성 surface 는 세 맵에 같은 키로 들어 있다.
@@ -568,6 +584,7 @@ fn load_initial_url(
         tracing::debug!("WebView surface {sid}: created without a host URL for a user navigation");
         return;
     };
+    wv.message_request(message_owner(view, engine, sid));
     note_host_webview_load(view, engine, sid);
     if find_remote_surface(view, engine, sid).is_some_and(|rs| rs.html_mirror.is_some())
         || crate::webview::is_navigable_url(url)
@@ -638,6 +655,7 @@ fn resync_webview_urls(
         }
         if let Some(wv) = view.webviews.get(&sid) {
             if host_load_marks_origin(wv.nav_info().url.as_deref(), &url) {
+                wv.message_request(message_owner(view, engine, sid));
                 note_host_webview_load(view, engine, sid);
             }
             if find_remote_surface(view, engine, sid).is_some_and(|rs| rs.html_mirror.is_some())
@@ -692,7 +710,7 @@ fn page_input_yields_to_band(_view: &MainView, _sid: u32) -> bool {
 fn sync_webviews(
     view: &mut MainView,
     engine: &crate::runtime::engine_access::EngineRef<'_>,
-    plugin_manager: Option<&PluginManager>,
+    mut plugin_manager: Option<&mut PluginManager>,
     proofs: &super::html_runtime::NavigationProofs,
 ) {
     let scale_factor = view.base.gpu.scale_factor() as f64;
@@ -703,9 +721,37 @@ fn sync_webviews(
         clips: active_clips,
         all_ids: all_html_ids,
     } = collect_html_surfaces(view, engine, scale_factor);
-    create_missing_webviews(view, engine, &all_html_ids, &active_html, scale_factor);
+    create_missing_webviews(
+        view,
+        engine,
+        &all_html_ids,
+        &active_html,
+        scale_factor,
+        plugin_manager.as_deref_mut(),
+    );
     // 아래 표시 판정보다 먼저 둔다. 이 프레임에 드러나는 WebView도 새 상태로 드러난다.
     bed_focus::sync(view, engine);
+    if let Some((sid, x, y)) = view.webview_key_bridge.take_menu()
+        && let Some(bounds) = active_html.get(&sid)
+        && let Some(menu_view) = view.webviews.get(&sid)
+        && (view.base.winit.has_focus() || menu_view.holds_keyboard_focus())
+    {
+        #[cfg(windows)]
+        let (x, y) = {
+            let logical = |value: f64| {
+                f64::from(
+                    crate::model::PhysicalPx(value as f32)
+                        .to_logical(scale_factor as f32)
+                        .value(),
+                )
+            };
+            (logical(x), logical(y))
+        };
+        if x < bounds.width && y < bounds.height {
+            let at = egui::pos2((bounds.x + x) as f32, (bounds.y + y) as f32);
+            view.open_plugin_menu(&engine.read(), sid, at);
+        }
+    }
     resync_webview_urls(view, engine, &all_html_ids);
     update_html_script_banners(view, engine, &all_html_ids);
 
@@ -716,8 +762,9 @@ fn sync_webviews(
 
     // 호스트 키 설정 또는 plugin 명령·override의 revision이 바뀔 때만
     // native 콜백이 사용할 단축키 스냅샷을 다시 만든다.
-    let plugin_epoch =
-        plugin_manager.map(|m| (m.command_registry.revision(), m.config.shortcut_revision()));
+    let plugin_epoch = plugin_manager
+        .as_deref()
+        .map(|m| (m.command_registry.revision(), m.config.shortcut_revision()));
     let categories_enabled = engine.runtime.settings.general.workspace_categories_enabled;
     if view.webview_policy_src.as_ref().map(|(kb, cat)| (kb, *cat))
         != Some((&engine.runtime.settings.keybindings, categories_enabled))
@@ -725,6 +772,7 @@ fn sync_webviews(
     {
         let kb = &engine.runtime.settings.keybindings;
         let plugin_combos = plugin_manager
+            .as_deref()
             .map(|m| crate::plugin_bridge::key_dispatch::webview_command_bindings(m, kb))
             .unwrap_or_default();
         view.webview_key_bridge.set_policy(
@@ -948,6 +996,9 @@ fn sync_webviews(
     }
     let any_visible = !revealed.is_empty();
     reapply_changed_settings(view, engine, &revealed);
+    if let Some(manager) = plugin_manager.as_deref_mut() {
+        shown::publish(view, engine, manager, &revealed);
+    }
     publish_native_content_rects(view, &active_physical, revealed);
     note_reveal_pending(view, &reveal_pending);
     // 키 폴링 tick 의 게이트(`app::webview_keys`) — 드러난 webview 가 없으면
@@ -980,6 +1031,15 @@ fn sync_webviews(
                 .as_ref()
                 .is_some_and(|session| session.failed()),
         );
+        if nav == crate::webview::NavState::Done
+            && rs.webview_page_by_owner()
+            && let Some(wv) = view.webviews.get(&sid)
+            && let Some(expected) = view.webview_loaded_urls.get(&sid)
+            && wv.message_scripts_allowed()
+            && resolve_webview_settings(engine, sid).javascript_enabled
+        {
+            wv.bind_messages(expected, info.url.as_deref(), &rs.message_epoch);
+        }
         if rs.nav_state() != nav {
             rs.set_nav_state(nav);
             nav_changed = true;
@@ -996,7 +1056,7 @@ fn sync_webviews(
     let identity = view.state.webview_identity.clone();
     for (sid, wv) in &view.webviews {
         for nav in wv.take_pending_navigations() {
-            if let Some(manager) = plugin_manager {
+            if let Some(manager) = plugin_manager.as_deref() {
                 let remote = find_remote_surface(view, engine, *sid);
                 let owner =
                     remote.map(
@@ -1069,6 +1129,16 @@ fn find_webview_url(
     find_surface_anywhere(view, engine, surface_id)?
         .webview_url()
         .map(|u| u.to_string())
+}
+
+fn message_owner<'e>(
+    view: &MainView,
+    engine: &EngineRef<'e>,
+    sid: u32,
+) -> Option<&'e std::sync::Arc<std::sync::atomic::AtomicU64>> {
+    find_remote_surface(view, engine, sid)
+        .filter(|rs| rs.html_mirror.is_none() && rs.webview_page_by_owner())
+        .map(|rs| &rs.message_epoch)
 }
 
 fn note_host_webview_load(

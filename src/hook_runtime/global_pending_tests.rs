@@ -3,12 +3,13 @@
 use super::*;
 use crate::hook_runtime::shell_pool::ShellPool;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// interval 시험 훅의 주기. 틱 사이에는 [`past_period`]만큼 잔다.
 const PERIOD: Duration = Duration::from_millis(10);
 
 fn past_period() {
-    std::thread::sleep(PERIOD + Duration::from_millis(5));
+    tasty_utils::time::sleep(PERIOD + Duration::from_millis(5));
 }
 
 /// 시작하면 `order`에 `name`을 적고 `release` 파일이 생길 때까지 도는 명령.
@@ -27,7 +28,7 @@ struct Held(Option<tempfile::TempDir>);
 impl Drop for Held {
     fn drop(&mut self) {
         if let Some(tmp) = self.0.take() {
-            if let Err(e) = std::fs::write(tmp.path().join("release"), "") {
+            if let Err(e) = std::fs::write(tmp.path().join_local("release"), "") {
                 tracing::warn!("could not release the held commands: {e}");
             }
             drop(tmp);
@@ -42,16 +43,16 @@ fn setup() -> (Held, std::path::PathBuf) {
 }
 
 fn release(dir: &Path) {
-    std::fs::write(dir.join("release"), "").expect("release");
+    std::fs::write(dir.join_local("release"), "").expect("release");
 }
 
 /// 다음 실행을 다시 붙잡는다. 앞 실행이 모두 끝난 뒤에만 부른다.
 fn hold_again(dir: &Path) {
-    std::fs::remove_file(dir.join("release")).expect("remove release");
+    std::fs::remove_file(dir.join_local("release")).expect("remove release");
 }
 
 fn order(dir: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir.join("order"))
+    std::fs::read_to_string(dir.join_local("order"))
         .unwrap_or_default()
         .lines()
         .map(str::to_string)
@@ -214,7 +215,7 @@ fn a_once_hook_is_submitted_once_and_removed() {
 #[test]
 fn a_file_change_during_a_pending_run_is_submitted_once_after_it_ends() {
     let (_tmp, dir) = setup();
-    let watched = dir.join("watched.txt");
+    let watched = dir.join_local("watched.txt");
     std::fs::write(&watched, "v1").expect("v1");
     set_modified(&watched, mtime_at(0));
     let pool = ShellPool::new(1, 4);
@@ -263,7 +264,7 @@ fn mtime_at(step: u64) -> SystemTime {
 #[test]
 fn a_file_hook_reads_the_mtime_after_its_previous_run_is_seen_finished() {
     let (_tmp, dir) = setup();
-    let watched = dir.join("watched.txt");
+    let watched = dir.join_local("watched.txt");
     std::fs::write(&watched, "v1").expect("v1");
     set_modified(&watched, mtime_at(0));
     let mut mgr = GlobalHookManager::new();

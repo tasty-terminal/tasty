@@ -5,6 +5,7 @@
 //! 파일·복구·cfg 제외·test-only 제외·보고 처리 수에 각각 하한을 둔다.
 //! 하한 통과는 수집의 완전성을 보장하지 않는다. 값이 줄면 실제 코드와 판정 범위를 함께 확인한다.
 
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::poison_recovery::census;
 use tasty_doc_guards::repo_root;
 use tasty_doc_guards::temp_scratch::Scratch;
@@ -68,44 +69,44 @@ fn no_shipping_lock_is_recovered_without_a_report() {
 fn the_census_routes_and_counts_on_a_substituted_tree() {
     let probe = Scratch::new("poison-census");
     let dir = probe.path();
-    std::fs::create_dir_all(dir.join("zone/nested")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local("zone/nested")).expect("합성 트리를 만들지 못했다");
 
     std::fs::write(
-        dir.join("zone/silent_one.rs"),
+        dir.join_local("zone/silent_one.rs"),
         "fn ship() {\n    let g = m.lock().unwrap_or_else(|p| p.into_inner());\n}\n",
     )
     .expect("합성 위반 파일 실패");
     std::fs::write(
-        dir.join("zone/nested/deep_silent.rs"),
+        dir.join_local("zone/nested/deep_silent.rs"),
         "fn deep() {\n    let g = m.write().unwrap_or_else(|p| p.into_inner());\n}\n",
     )
     .expect("합성 하위 위반 파일 실패");
     std::fs::write(
-        dir.join("zone/reported_one.rs"),
+        dir.join_local("zone/reported_one.rs"),
         "fn ship() {\n    m.lock().unwrap_or_else(|poisoned| {\n        \
          tracing::error!(\"zone lock poisoned\");\n        poisoned.into_inner()\n    });\n}\n",
     )
     .expect("합성 보고 파일 실패");
     std::fs::write(
-        dir.join("zone/cfg_gated_one.rs"),
+        dir.join_local("zone/cfg_gated_one.rs"),
         "pub fn ship() {}\n\n#[cfg(test)]\nmod t {\n    #[test]\n    fn x() {\n        \
          let _g = m.lock().unwrap_or_else(|p| p.into_inner());\n    }\n}\n",
     )
     .expect("합성 cfg 파일 실패");
     std::fs::write(
-        dir.join("zone/comment_only.rs"),
+        dir.join_local("zone/comment_only.rs"),
         "/// into_inner() 로 되돌리는 자리를 설명하는 주석이다.\nfn ship() {}\n",
     )
     .expect("합성 주석 파일 실패");
-    std::fs::write(dir.join("zone/plain.rs"), "pub fn plain() {}\n").unwrap();
-    std::fs::create_dir(dir.join("zone/test_parent")).unwrap();
+    std::fs::write(dir.join_local("zone/plain.rs"), "pub fn plain() {}\n").unwrap();
+    std::fs::create_dir(dir.join_local("zone/test_parent")).unwrap();
     std::fs::write(
-        dir.join("zone/test_parent.rs"),
+        dir.join_local("zone/test_parent.rs"),
         "#[cfg(test)]\nmod test_child;\n",
     )
     .unwrap();
     std::fs::write(
-        dir.join("zone/test_parent/test_child.rs"),
+        dir.join_local("zone/test_parent/test_child.rs"),
         "fn helper() {\n    let g = m.lock().unwrap_or_else(|p| p.into_inner());\n}\n",
     )
     .unwrap();

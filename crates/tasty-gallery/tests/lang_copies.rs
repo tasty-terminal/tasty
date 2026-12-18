@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{CountedOn, Descend, Floor, walk_with_floor};
 
@@ -24,7 +25,7 @@ fn manifest_dir() -> PathBuf {
 
 /// 본체 영어 번역표를 점 키로 펼친 값 → 키 목록.
 fn english_values() -> HashMap<String, BTreeSet<String>> {
-    let path = manifest_dir().join("../../lang/en.toml");
+    let path = manifest_dir().join_local("../../lang/en.toml");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 을 읽지 못했다: {e}", path.display()));
     let value: toml::Value = toml::from_str(&text)
@@ -217,7 +218,7 @@ fn current_copies() -> BTreeSet<String> {
         why_this_gap: "Gallery specimens are split and merged often, so a drop of up to 14 source files is allowed; a larger drop means the walk lost most of the catalog.",
     };
     let files = walk_with_floor(
-        &root.join("src"),
+        &root.join_local("src"),
         &root,
         &floor,
         Descend::Everything,
@@ -254,7 +255,7 @@ fn gallery_copies_of_lang_text_match_the_baseline() {
         !current.is_empty(),
         "사본이 하나도 없다면 리터럴 추출이 멈춘 것인지 먼저 확인한다"
     );
-    let baseline_path = manifest_dir().join(BASELINE);
+    let baseline_path = manifest_dir().join_local(BASELINE);
     if std::env::var_os(WRITE_ENV).is_some() {
         let mut text = String::from(
             "# lang_copies.rs 가 비교하는 기준. 경로<TAB>리터럴<TAB>같은 값을 가진 키들.\n",

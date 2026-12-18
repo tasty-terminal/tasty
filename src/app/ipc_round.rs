@@ -405,7 +405,7 @@ mod tests {
     fn a_command_past_its_deadline_is_answered_not_run_and_counted() {
         let dispatch = Arc::new(DispatchStats::default());
         let (cmd, rx) = bounded(1);
-        std::thread::sleep(Duration::from_millis(5));
+        tasty_utils::time::sleep(Duration::from_millis(5));
         assert!(!claim_or_answer(&cmd, &dispatch), "it must not run");
         let resp = rx.try_recv().expect("the taker answers it");
         assert_eq!(
@@ -472,7 +472,7 @@ mod tests {
 
         let query = named("system.pressure");
         let observed = CommandObservation::begin(&pressure, &query);
-        std::thread::sleep(over);
+        tasty_utils::time::sleep(over);
         observed.finish(&slow);
         assert!(
             slow.snapshot().rows.is_empty(),
@@ -481,7 +481,7 @@ mod tests {
 
         let cmd = named("workspace.list");
         let observed = CommandObservation::begin(&pressure, &cmd);
-        std::thread::sleep(over);
+        tasty_utils::time::sleep(over);
         observed.finish(&slow);
         let rows = slow.snapshot().rows;
         assert_eq!(rows.len(), 1);

@@ -2,6 +2,7 @@
 //! slot starts in its initial state, the file is kept, and the loss is reported.
 use super::stall_budget::StallBudget;
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// Builds the session first: in tests it moves this thread's home to a temporary directory.
 fn new_session() -> EngineSession {
@@ -66,8 +67,8 @@ fn layout(scrollback_ref: Option<&str>) -> String {
 fn an_unparsable_slot_file_starts_fresh_and_is_not_imported_later() {
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let file = home.join("layouts/01.json");
-    std::fs::create_dir(home.join("layouts")).unwrap();
+    let file = home.join_local("layouts/01.json");
+    std::fs::create_dir(home.join_local("layouts")).unwrap();
     std::fs::write(&file, "{ not a layout").unwrap();
 
     let journal = open(&mut session);
@@ -88,8 +89,8 @@ fn an_unreadable_slot_file_reports_an_error_and_starts_fresh() {
     use std::os::unix::fs::PermissionsExt;
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let file = home.join("layouts/01.json");
-    std::fs::create_dir(home.join("layouts")).unwrap();
+    let file = home.join_local("layouts/01.json");
+    std::fs::create_dir(home.join_local("layouts")).unwrap();
     std::fs::write(&file, layout(None)).unwrap();
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
     if std::fs::read(&file).is_ok() {
@@ -128,8 +129,8 @@ fn an_unreadable_slot_file_reports_an_error_and_starts_fresh() {
 fn missing_scrollback_restores_the_layout_with_a_warning() {
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
-    std::fs::create_dir(home.join("layouts")).unwrap();
-    std::fs::write(home.join("layouts/01.json"), layout(Some("gone"))).unwrap();
+    std::fs::create_dir(home.join_local("layouts")).unwrap();
+    std::fs::write(home.join_local("layouts/01.json"), layout(Some("gone"))).unwrap();
 
     let mut journal = open(&mut session);
     assert_eq!(names(&session), vec!["legacy".to_owned()]);

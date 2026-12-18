@@ -5,6 +5,7 @@
 //! cfg는 문자열로 판독하며 논리식을 계산하지 않는다. 배치 규칙은 docs/dev-guide/debug-ipc.md와 docs/principles/control-and-data.md를 따른다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 const SCAN_ROOT: &str = "src/adapters/ipc";
@@ -71,7 +72,7 @@ fn declaration_is_debug_gated(root: &Path, file: &Path) -> bool {
     let Some(dir) = file.parent() else {
         return false;
     };
-    let candidates = [dir.with_extension("rs"), dir.join("mod.rs")];
+    let candidates = [dir.with_extension("rs"), dir.join_local("mod.rs")];
     for parent in candidates {
         if !parent.starts_with(root) || parent == file {
             continue;
@@ -155,8 +156,8 @@ fn gated_items(text: &str) -> Vec<(usize, String)> {
 fn every_debug_gated_item_lives_in_a_cfg_declared_file() {
     let root = repo_root();
     let mut files = Vec::new();
-    rs_files(&root.join(SCAN_ROOT), &mut files);
-    files.push(root.join("src/adapters/ipc/handler.rs"));
+    rs_files(&root.join_local(SCAN_ROOT), &mut files);
+    files.push(root.join_local("src/adapters/ipc/handler.rs"));
     files.sort();
     files.dedup();
 
@@ -200,7 +201,7 @@ fn every_debug_gated_item_lives_in_a_cfg_declared_file() {
 #[test]
 fn every_allowed_parent_site_still_exists() {
     let root = repo_root();
-    let text = std::fs::read_to_string(root.join("src/adapters/ipc/handler.rs"))
+    let text = std::fs::read_to_string(root.join_local("src/adapters/ipc/handler.rs"))
         .expect("handler.rs 를 읽지 못했다");
     let names: Vec<String> = gated_items(&text).into_iter().map(|(_, n)| n).collect();
     let dead: Vec<&str> = KNOWN_PARENT_SITES
@@ -250,10 +251,10 @@ fn an_inner_attribute_marks_the_whole_file() {
 fn the_walk_and_the_declaration_reader_answer_on_a_substituted_tree() {
     let probe = Scratch::new("debug-placement");
     let root = probe.path();
-    std::fs::create_dir_all(root.join("outer/inner")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(root.join_local("outer/inner")).expect("합성 트리를 만들지 못했다");
 
     std::fs::write(
-        root.join("outer.rs"),
+        root.join_local("outer.rs"),
         "#[cfg(debug_assertions)]\n\
          mod gated;\n\
          mod after_gated;\n\
@@ -262,7 +263,7 @@ fn the_walk_and_the_declaration_reader_answer_on_a_substituted_tree() {
     )
     .expect("합성 부모(.rs) 실패");
     std::fs::write(
-        root.join("outer/inner/mod.rs"),
+        root.join_local("outer/inner/mod.rs"),
         "#[cfg(not(debug_assertions))]\n\
          pub mod release_only;\n\
          \n\
@@ -281,10 +282,13 @@ fn the_walk_and_the_declaration_reader_answer_on_a_substituted_tree() {
         "outer/inner/spaced.rs",
         "outer/inner/orphan.rs",
     ] {
-        std::fs::write(root.join(f), "fn x() {}\n").expect("합성 모듈 실패");
+        std::fs::write(root.join_local(f), "fn x() {}\n").expect("합성 모듈 실패");
     }
-    std::fs::write(root.join("outer/notes.md"), "#[cfg(debug_assertions)]\n")
-        .expect("합성 문서 실패");
+    std::fs::write(
+        root.join_local("outer/notes.md"),
+        "#[cfg(debug_assertions)]\n",
+    )
+    .expect("합성 문서 실패");
 
     let mut found = Vec::new();
     rs_files(root, &mut found);
@@ -316,7 +320,7 @@ fn the_walk_and_the_declaration_reader_answer_on_a_substituted_tree() {
         "`.rs` 가 아닌 파일을 모았다 — 문서가 이 어트리뷰트를 인용만 해도 판정에 들어온다"
     );
 
-    let gated = |rel: &str| declaration_is_debug_gated(root, &root.join(rel));
+    let gated = |rel: &str| declaration_is_debug_gated(root, &root.join_local(rel));
 
     assert!(
         gated("outer/gated.rs"),

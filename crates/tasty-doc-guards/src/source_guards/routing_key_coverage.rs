@@ -5,6 +5,7 @@
 //! params.get 또는 params를 첫 인자로 넘긴 호출 형태만 수집한다. 이름이 id 형태가 아닌
 //! 새 대상 키와 다른 읽기 문법은 놓칠 수 있다. 라우팅 소스의 문자열 존재를 대조할 뿐 실제 대상 선택을 실행하지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -133,8 +134,8 @@ fn recognised_routing_keys(src: &str) -> BTreeSet<String> {
 fn handler_sources() -> Vec<PathBuf> {
     let root = repo_root();
     let mut out = Vec::new();
-    gather_rs(&root.join(HANDLER_DIR), &mut out);
-    out.push(root.join(HANDLER_ROOT));
+    gather_rs(&root.join_local(HANDLER_DIR), &mut out);
+    out.push(root.join_local(HANDLER_ROOT));
     out.sort();
     out
 }
@@ -186,7 +187,7 @@ fn handler_id_keys() -> BTreeMap<String, Vec<String>> {
 #[test]
 fn every_id_key_a_handler_reads_is_routed_or_exempt() {
     let found = handler_id_keys();
-    let recognised = recognised_routing_keys(&read(&repo_root().join(ROUTING_SOURCE)));
+    let recognised = recognised_routing_keys(&read(&repo_root().join_local(ROUTING_SOURCE)));
     assert!(
         !recognised.is_empty(),
         "{ROUTING_SOURCE}에서 라우팅 키를 찾지 못했다. 추출 범위를 확인한다."

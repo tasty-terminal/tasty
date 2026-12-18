@@ -1,5 +1,6 @@
 //! 신뢰 판정에서 거부된 설치는 흔적을 남기지 않고, 명시적으로 고른 설치는 성공한다.
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::install_into;
 use crate::app::command::CoreEvent;
@@ -30,7 +31,7 @@ impl Drop for TempHome {
 fn unsigned_source() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(
-        dir.path().join("tasty-plugin.toml"),
+        dir.path().join_local("tasty-plugin.toml"),
         format!(
             r#"
 manifest_version = 1
@@ -52,14 +53,14 @@ command = "refused-bin"
 fn seeded_home() -> TempHome {
     let home = TempHome::new();
     std::fs::write(
-        home.dir.path().join("plugins.toml"),
+        home.dir.path().join_local("plugins.toml"),
         format!(
             "[disabled]\nids = [\"{ID}\"]\n\n[grants.\"{ID}\"]\ngranted = [\"fs.read\"]\n\n[grants.\"com.example.other\"]\ngranted = [\"network\"]\n"
         ),
     )
     .expect("plugins.toml");
     std::fs::write(
-        home.dir.path().join("known-plugins.toml"),
+        home.dir.path().join_local("known-plugins.toml"),
         "[plugins.\"com.example.other\"]\npubkey = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\"\ntrusted_at = \"2026-10-01T00:00:00Z\"\n",
     )
     .expect("known-plugins.toml");
@@ -75,7 +76,7 @@ fn manager() -> PluginManager {
 }
 
 fn read(home: &TempHome, name: &str) -> Vec<u8> {
-    std::fs::read(home.dir.path().join(name)).expect("read")
+    std::fs::read(home.dir.path().join_local(name)).expect("read")
 }
 
 #[test]
@@ -94,7 +95,14 @@ fn a_refused_install_leaves_files_and_records_as_they_were() {
     assert_eq!(refused.cause, UnverifiedCause::Unsigned);
     assert!(!err.to_string().contains("not installed'"), "{err}");
 
-    assert!(!home.dir.path().join("plugins").join(ID).exists());
+    assert!(
+        !home
+            .dir
+            .path()
+            .join_local("plugins")
+            .join_local(ID)
+            .exists()
+    );
     assert_eq!(read(&home, "plugins.toml"), plugins_before);
     assert_eq!(read(&home, "known-plugins.toml"), known_before);
     assert!(mgr.config.is_disabled(ID));
@@ -122,7 +130,13 @@ fn an_explicit_choice_installs_after_a_refusal() {
             .any(|e| matches!(e, CoreEvent::PluginEnableToggled { .. }))
     );
     assert!(mgr.packages().iter().any(|p| p.manifest.id == ID));
-    assert!(home.dir.path().join("plugins").join(ID).exists());
+    assert!(
+        home.dir
+            .path()
+            .join_local("plugins")
+            .join_local(ID)
+            .exists()
+    );
     assert!(mgr.config.is_disabled(ID));
     let known = KnownPlugins::load().expect("load");
     assert_eq!(
@@ -159,17 +173,17 @@ fn a_manifest_resigned_after_review_is_not_installed() {
     let src = tempfile::tempdir().expect("tempdir");
     let seed = [7u8; 32];
     std::fs::write(
-        src.path().join("tasty-plugin.toml"),
+        src.path().join_local("tasty-plugin.toml"),
         manifest_with("Refused"),
     )
     .expect("v1");
     let pubkey = tasty_host_plugin::trust_verdict::sign_manifest_for_tests(src.path(), seed)
         .expect("sign v1");
-    std::fs::write(src.path().join("tasty-plugin.toml.pub"), pubkey).expect("pub");
+    std::fs::write(src.path().join_local("tasty-plugin.toml.pub"), pubkey).expect("pub");
     let reviewed = sha(src.path());
 
     std::fs::write(
-        src.path().join("tasty-plugin.toml"),
+        src.path().join_local("tasty-plugin.toml"),
         manifest_with("Resigned"),
     )
     .expect("v2");
@@ -181,12 +195,25 @@ fn a_manifest_resigned_after_review_is_not_installed() {
     let err = install_into(&mut mgr, src.path(), &choice, Some(&reviewed))
         .expect_err("the reviewed manifest changed");
     assert!(err.to_string().contains("changed after"), "{err}");
-    assert!(!home.dir.path().join("plugins").join(ID).exists());
+    assert!(
+        !home
+            .dir
+            .path()
+            .join_local("plugins")
+            .join_local(ID)
+            .exists()
+    );
     assert!(KnownPlugins::load().expect("load").lookup(ID).is_none());
 
     // 지금 내용을 다시 보고 고르면 그 내용으로 설치한다.
     install_into(&mut mgr, src.path(), &choice, Some(&sha(src.path()))).expect("reviewed again");
-    assert!(home.dir.path().join("plugins").join(ID).exists());
+    assert!(
+        home.dir
+            .path()
+            .join_local("plugins")
+            .join_local(ID)
+            .exists()
+    );
 }
 
 /// 미인증 선택도 본 내용에 묶인다. 바뀐 매니페스트에는 선택을 기록하지 않는다.
@@ -196,7 +223,7 @@ fn an_unverified_choice_applies_only_to_the_reviewed_manifest() {
     let src = unsigned_source();
     let reviewed = sha(src.path());
     std::fs::write(
-        src.path().join("tasty-plugin.toml"),
+        src.path().join_local("tasty-plugin.toml"),
         manifest_with("Changed"),
     )
     .expect("changed");
@@ -208,7 +235,14 @@ fn an_unverified_choice_applies_only_to_the_reviewed_manifest() {
         Some(&reviewed),
     )
     .expect_err("changed after review");
-    assert!(!home.dir.path().join("plugins").join(ID).exists());
+    assert!(
+        !home
+            .dir
+            .path()
+            .join_local("plugins")
+            .join_local(ID)
+            .exists()
+    );
     assert!(
         KnownPlugins::load()
             .expect("load")
@@ -222,7 +256,7 @@ fn an_unverified_choice_applies_only_to_the_reviewed_manifest() {
 fn an_unknown_reserved_id_is_refused_even_with_an_explicit_choice() {
     let home = seeded_home();
     let src = unsigned_source();
-    let manifest = src.path().join("tasty-plugin.toml");
+    let manifest = src.path().join_local("tasty-plugin.toml");
     let text = std::fs::read_to_string(&manifest).expect("manifest");
     std::fs::write(&manifest, text.replace(ID, "com.tasty.fake")).expect("manifest");
     let mut mgr = manager();
@@ -235,7 +269,13 @@ fn an_unknown_reserved_id_is_refused_even_with_an_explicit_choice() {
         err.to_string().contains("reserved com.tasty. prefix"),
         "{err}"
     );
-    assert!(!home.dir.path().join("plugins/com.tasty.fake").exists());
+    assert!(
+        !home
+            .dir
+            .path()
+            .join_local("plugins/com.tasty.fake")
+            .exists()
+    );
     assert_eq!(read(&home, "plugins.toml"), plugins_before);
     assert_eq!(read(&home, "known-plugins.toml"), known_before);
     assert!(

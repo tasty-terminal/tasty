@@ -105,3 +105,22 @@ fn remote_structural_op_refuses_an_unmapped_inherit_cwd_source() {
         "{refusal}"
     );
 }
+
+#[test]
+fn legacy_servers_must_never_silently_reverse_a_split() {
+    use tasty_ipc::stream::{SplitAxis, SplitPlacement};
+    let mut session = crate::app::attach_client::tests::test_session(1, HashMap::new());
+    let op = |placement| StructuralOp::SplitSurface {
+        surface_id: 1,
+        direction: SplitAxis::Vertical,
+        surface_kind: "markdown".into(),
+        placement,
+        params: serde_json::json!({}),
+        inherit_cwd: None,
+    };
+    session.transport.split_placement = false;
+    assert!(unsupported_split(&session, &op(SplitPlacement::Before)));
+    assert!(!unsupported_split(&session, &op(SplitPlacement::After)));
+    session.transport.split_placement = true;
+    assert!(!unsupported_split(&session, &op(SplitPlacement::Before)));
+}

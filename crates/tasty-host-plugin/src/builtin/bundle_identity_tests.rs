@@ -1,6 +1,7 @@
 //! 폴더 이름과 다른 id를 선언한 번들은 복사하지 않고 권한도 기록하지 않는다.
 
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 use crate::test_support::HomeEnvGuard;
@@ -17,7 +18,7 @@ fn markdown_spec() -> &'static BuiltinSpec {
 fn write_manifest(dir: &Path, id: &str) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
-        dir.join("tasty-plugin.toml"),
+        dir.join_local("tasty-plugin.toml"),
         format!(
             "manifest_version = 1\nid = \"{id}\"\nname = \"x\"\nversion = \"0.1.0\"\napi_version = \"1\"\n[entry]\ntype = \"process\"\ncommand = \"x\"\n"
         ),
@@ -33,10 +34,10 @@ fn manager() -> PluginManager {
 fn boot_install_skips_a_bundle_folder_that_declares_another_id() {
     let home = HomeEnvGuard::tasty_home();
     let spec = markdown_spec();
-    let bundle = home.path().join("bundle");
-    write_manifest(&bundle.join(spec.id), "com.tasty.fake");
-    let dest_root = home.path().join("plugins");
-    let dest = dest_root.join(spec.id);
+    let bundle = home.path().join_local("bundle");
+    write_manifest(&bundle.join_local(spec.id), "com.tasty.fake");
+    let dest_root = home.path().join_local("plugins");
+    let dest = dest_root.join_local(spec.id);
     let mgr = manager();
     assert!(
         install_builtin_bundle_step(&mgr, spec, &dest_root, &dest, false, Some(&bundle)),
@@ -49,9 +50,9 @@ fn boot_install_skips_a_bundle_folder_that_declares_another_id() {
 fn upgrade_refuses_a_bundle_folder_that_declares_another_id() {
     let home = HomeEnvGuard::tasty_home();
     let spec = markdown_spec();
-    let bundle = home.path().join("bundle");
-    write_manifest(&bundle.join(spec.id), "com.tasty.fake");
-    let dest_root = home.path().join("plugins");
+    let bundle = home.path().join_local("bundle");
+    write_manifest(&bundle.join_local(spec.id), "com.tasty.fake");
+    let dest_root = home.path().join_local("plugins");
     let mut mgr = manager();
     let result = process_builtin_upgrade(&mut mgr, spec, &dest_root, Some(&bundle), false, false);
     assert!(
@@ -60,5 +61,5 @@ fn upgrade_refuses_a_bundle_folder_that_declares_another_id() {
         result.item
     );
     assert!(!result.changed);
-    assert!(!dest_root.join(spec.id).exists(), "nothing is copied");
+    assert!(!dest_root.join_local(spec.id).exists(), "nothing is copied");
 }

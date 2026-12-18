@@ -1,6 +1,7 @@
 //! 화면은 항상 로컬에서 캡처하고, 처음 요청할 때 정한 로컬·mirror 클립보드로 결과를 보낸다.
 //! 사용자의 선택을 기다리는 OS 캡처는 워커에서 실행한다.
 
+mod commands;
 #[cfg(test)]
 mod tests;
 
@@ -47,12 +48,58 @@ pub(crate) enum CapturePayload {
     },
     /// 대기열에 넣을 파일. 디코드해 열 수 있음을 확인했다. 넘기기 전에 버려지면 파일이 지워진다.
     Queue(crate::app::screenshot_queue::OwnedCaptureFile),
+    Desktop(image::RgbaImage, egui::ColorImage),
 }
 
 impl App {
     pub(crate) fn poll_screenshot_captures(&mut self) {
+        self.poll_selector();
         self.trigger_pending_screenshot_captures();
         self.drain_screenshot_capture_results();
+    }
+
+    fn poll_selector(&mut self) {
+        let Some(session) = self.screenshot_queue.capture_session() else {
+            return;
+        };
+        let window = session.origin_window;
+        let Some(main) = self
+            .view
+            .views
+            .get_mut(&window)
+            .and_then(|v| v.as_main_mut())
+        else {
+            self.screenshot_queue.end_capture_session(session.id);
+            return;
+        };
+        if main.state.fullscreen_stage_id()
+            != Some(crate::adapters::ui::capture_queue::selector::ID)
+        {
+            if main.state.dialogs.capture_queue.selector.take().is_some() {
+                self.screenshot_queue.end_capture_session(session.id);
+            }
+            return;
+        }
+        let Some(selector) = main.state.dialogs.capture_queue.selector.as_mut() else {
+            return;
+        };
+        if selector.session != session.id || selector.saving {
+            return;
+        }
+        let Some((pixels, rect)) = selector.take_crop() else {
+            return;
+        };
+        let origin = main.state.webview_identity.clone();
+        if let Some(engine) = self.engines.of_window(window) {
+            self.screenshot_queue.set_selecting(session.id, true);
+            self.spawn_screenshot_capture(
+                engine,
+                Some(origin),
+                None,
+                WorkerDestination::Crop(session.id, pixels, rect),
+                Some(window),
+            );
+        }
     }
 
     fn trigger_pending_screenshot_captures(&mut self) {
@@ -99,6 +146,7 @@ impl App {
         }
         let source_view = Some(origin_view.clone());
         if let CaptureDestination::Queue { session } = destination {
+            self.screenshot_queue.set_selecting(session, true);
             // 대기열 항목은 로컬 파일이다. mirror 사전 검사와 클립보드 지문을 쓰지 않는다.
             self.spawn_screenshot_capture(
                 engine,
@@ -171,9 +219,51 @@ impl App {
         }) {
             tracing::warn!(%error, "screenshot capture admission failed");
             let toast = admission_failure(&mut self.screenshot_queue, destination, &error);
+            if let CaptureDestination::Queue { session } = destination {
+                self.finish_selector(source_window, session);
+                if let Some(view) = &origin {
+                    self.toast_screenshot_origin(
+                        view,
+                        crate::i18n::t_fmt_fit(
+                            "toast.screenshot_queue_start_failed",
+                            &error.to_string(),
+                        ),
+                        ToastKind::Error,
+                    );
+                }
+            }
             if let (Some(origin), Some((message, kind))) = (origin, toast) {
                 self.toast_screenshot_origin(&origin, message, kind);
             }
+        }
+    }
+
+    fn finish_selector(
+        &mut self,
+        source_window: Option<WindowId>,
+        session: crate::app::screenshot_queue::SessionId,
+    ) {
+        if !self.screenshot_queue.end_capture_session(session) {
+            return;
+        }
+        if let Some(main) = source_window
+            .and_then(|w| self.view.views.get_mut(&w))
+            .and_then(|v| v.as_main_mut())
+            && main
+                .state
+                .dialogs
+                .capture_queue
+                .selector
+                .as_ref()
+                .is_some_and(|s| s.session == session)
+        {
+            main.state.dialogs.capture_queue.selector = None;
+            if main.state.fullscreen_stage_id()
+                == Some(crate::adapters::ui::capture_queue::selector::ID)
+            {
+                main.state.close_fullscreen_stage();
+            }
+            main.mark_dirty();
         }
     }
 
@@ -202,12 +292,92 @@ impl App {
                             })
                 })
             {
+                if let CaptureDestination::Queue { session } = destination {
+                    self.screenshot_queue.end_capture_session(session);
+                }
                 // 대기열 결과는 버리는 값과 함께 파일이 지워진다.
                 tracing::debug!("discarding screenshot result for retired origin");
                 continue;
             }
             if let CaptureDestination::Queue { session } = destination {
-                self.admit_queue_capture(session, result);
+                if !self.screenshot_queue.set_selecting(session, false) {
+                    continue;
+                }
+                if let Ok(CapturedFile {
+                    payload: CapturePayload::Desktop(pixels, preview),
+                    ..
+                }) = result
+                {
+                    use crate::adapters::ui::capture_queue::selector;
+                    if let Some(main) = source_window
+                        .and_then(|w| self.view.views.get_mut(&w))
+                        .and_then(|v| v.as_main_mut())
+                        && !main.state.fullscreen_stage_active()
+                        && main.state.open_fullscreen_stage(selector::ID)
+                    {
+                        let panel = &mut main.state.dialogs.capture_queue;
+                        *panel = Default::default();
+                        panel.selector = Some(selector::Selector::new(session, pixels, preview));
+                        panel.sync(&self.screenshot_queue, 0);
+                        main.mark_dirty();
+                    } else {
+                        self.screenshot_queue.end_capture_session(session);
+                    }
+                    continue;
+                }
+                // Esc may have closed the stage before the next frame polls it.
+                if matches!(
+                    &result,
+                    Ok(CapturedFile {
+                        payload: CapturePayload::Queue(_),
+                        ..
+                    })
+                ) && !source_window
+                    .and_then(|w| self.view.views.get(&w))
+                    .and_then(|v| v.as_main())
+                    .is_some_and(|main| {
+                        main.state.fullscreen_stage_id()
+                            == Some(crate::adapters::ui::capture_queue::selector::ID)
+                            && main
+                                .state
+                                .dialogs
+                                .capture_queue
+                                .selector
+                                .as_ref()
+                                .is_some_and(|s| s.session == session)
+                    })
+                {
+                    self.finish_selector(source_window, session);
+                    continue;
+                }
+                if let Some(main) = source_window
+                    .and_then(|w| self.view.views.get_mut(&w))
+                    .and_then(|v| v.as_main_mut())
+                    && let Some(selector) = main.state.dialogs.capture_queue.selector.as_mut()
+                {
+                    selector.saving = false;
+                }
+                let failure = result.as_ref().err().and_then(|e| match e {
+                    CaptureError::Cancelled | CaptureError::NoOutput(_) => None,
+                    _ => Some(capture_failure_toast(e)),
+                });
+                if self.admit_queue_capture(session, result) {
+                    if let Some(view) = source_view {
+                        let count = self.screenshot_queue.queue().len();
+                        self.toast_screenshot_origin(
+                            &view,
+                            crate::i18n::t_fmt_fit(
+                                "toast.screenshot_queue_added",
+                                &count.to_string(),
+                            ),
+                            ToastKind::Success,
+                        );
+                        continue;
+                    }
+                } else if let (Some(view), Some((message, kind))) = (source_view, failure) {
+                    self.toast_screenshot_origin(&view, message, kind);
+                }
+                self.finish_selector(source_window, session);
                 continue;
             }
             // 시작 전에 View 없는 요청을 버리므로 여기 도달한 결과에는 원 View가 있다.
@@ -239,19 +409,19 @@ impl App {
                         clipboard_before,
                     );
                 }
-                CapturePayload::Queue(_) => {
+                CapturePayload::Desktop(..) | CapturePayload::Queue(_) => {
                     tracing::warn!("queue capture reached the clipboard path; file removed");
                 }
             }
         }
     }
 
-    /// 연속 캡처 결과를 그 세션의 대기열에 넣는다. 취소는 세션을 이어 가고, 받지 않은 파일은 지워진다.
+    /// 연속 캡처 결과를 그 세션의 대기열에 넣는다. 받지 않은 파일은 지워진다.
     fn admit_queue_capture(
         &mut self,
         session: crate::app::screenshot_queue::SessionId,
         result: Result<CapturedFile, CaptureError>,
-    ) {
+    ) -> bool {
         let file = match result {
             Ok(CapturedFile {
                 payload: CapturePayload::Queue(file),
@@ -259,7 +429,7 @@ impl App {
             }) => file,
             Ok(_) => {
                 tracing::warn!("queue capture came back without its file");
-                return;
+                return false;
             }
             Err(err) => {
                 log_capture_failure(&err);
@@ -267,16 +437,18 @@ impl App {
                     self.screenshot_queue
                         .capture_failed(session, err.to_string());
                 }
-                return;
+                return false;
             }
         };
         match self.screenshot_queue.admit_capture(session, file) {
-            Ok(_) => {}
+            Ok(_) => true,
             Err(crate::app::screenshot_queue::CaptureRejected::SessionEnded) => {
                 tracing::debug!("capture arrived after its queue session ended; file removed");
+                false
             }
             Err(crate::app::screenshot_queue::CaptureRejected::Store(error)) => {
                 tracing::warn!(%error, "capture not moved into the queue; file removed");
+                false
             }
         }
     }
@@ -554,18 +726,25 @@ fn log_capture_failure(err: &CaptureError) {
 }
 
 /// worker가 캡처 파일을 준비하는 방식.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 enum WorkerDestination {
     Local,
     Mirror,
     Queue(crate::app::screenshot_queue::SessionId),
+    Crop(
+        crate::app::screenshot_queue::SessionId,
+        std::sync::Arc<image::RgbaImage>,
+        [u32; 4],
+    ),
 }
 
 impl WorkerDestination {
-    fn outcome_destination(self) -> CaptureDestination {
+    fn outcome_destination(&self) -> CaptureDestination {
         match self {
             Self::Local | Self::Mirror => CaptureDestination::Clipboard,
-            Self::Queue(session) => CaptureDestination::Queue { session },
+            Self::Queue(session) | Self::Crop(session, ..) => {
+                CaptureDestination::Queue { session: *session }
+            }
         }
     }
 }
@@ -619,10 +798,8 @@ fn capture_and_maybe_read(destination: WorkerDestination) -> Result<CapturedFile
     let for_mirror = match destination {
         WorkerDestination::Local => false,
         WorkerDestination::Mirror => true,
-        WorkerDestination::Queue(_) => {
-            let path = capture_region()?;
-            return prepare_queue_file(path);
-        }
+        WorkerDestination::Queue(_) => return desktop_preview(),
+        WorkerDestination::Crop(_, pixels, rect) => return crop_desktop(&pixels, rect),
     };
     // 사용자가 영역을 고르는 동안 복사한 내용을 캡처 이전 상태로 잘못 기록하지 않게 먼저 읽는다.
     let clipboard_before = for_mirror.then(local_clipboard_fingerprint).flatten();
@@ -740,4 +917,57 @@ impl Drop for ScreenshotWorkers {
             );
         }
     }
+}
+
+fn desktop_preview() -> Result<CapturedFile, CaptureError> {
+    let bytes = crate::platform::screen_capture::desktop_png()?;
+    let pixels = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+        .map_err(|e| CaptureError::Tool(e.into()))?
+        .into_rgba8();
+    let preview = if pixels.width().max(pixels.height()) > 2048 {
+        {
+            let scale = 2048. / pixels.width().max(pixels.height()) as f64;
+            image::imageops::thumbnail(
+                &pixels,
+                (pixels.width() as f64 * scale).round().max(1.) as u32,
+                (pixels.height() as f64 * scale).round().max(1.) as u32,
+            )
+        }
+    } else {
+        pixels.clone()
+    };
+    let preview = egui::ColorImage::from_rgba_unmultiplied(
+        [preview.width() as usize, preview.height() as usize],
+        preview.as_raw(),
+    );
+    Ok(CapturedFile {
+        path: Default::default(),
+        payload: CapturePayload::Desktop(pixels, preview),
+    })
+}
+
+fn crop_desktop(
+    pixels: &image::RgbaImage,
+    [x, y, w, h]: [u32; 4],
+) -> Result<CapturedFile, CaptureError> {
+    if w == 0
+        || h == 0
+        || x.checked_add(w).is_none_or(|v| v > pixels.width())
+        || y.checked_add(h).is_none_or(|v| v > pixels.height())
+    {
+        return Err(CaptureError::Cancelled);
+    }
+    let save = || -> anyhow::Result<_> {
+        let dir = crate::app::screenshot_queue::ScreenshotQueue::default_root()
+            .ok_or_else(|| anyhow::anyhow!("capture folder unavailable"))?;
+        std::fs::create_dir_all(&dir)?;
+        let mut temp = tempfile::Builder::new().suffix(".png").tempfile_in(dir)?;
+        image::imageops::crop_imm(pixels, x, y, w, h)
+            .to_image()
+            .write_to(&mut temp, image::ImageFormat::Png)?;
+        // 이유: 대기열의 OwnedCaptureFile이 인수하고 저장 거절 또는 항목 제거 시 파일을 지운다.
+        let (_, path) = temp.keep()?;
+        Ok(path)
+    };
+    prepare_queue_file(save().map_err(CaptureError::Storage)?)
 }

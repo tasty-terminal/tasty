@@ -5,6 +5,7 @@
 //! 렌더러 없이 표 모양을 읽으므로 표로 인식하지 못한 구문, 코드펜스 오류,
 //! 들여쓰기·HTML·링크 때문에 렌더가 깨지는 문제까지 보장하지 않는다.
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 const PRUNE_DIRS: &[&str] = &["target", "dist", ".worktree", ".git", "node_modules"];
@@ -233,13 +234,14 @@ fn the_walk_prunes_by_name_and_by_marker_and_takes_only_markdown() {
         "opaque",
         ".unrelated",
     ] {
-        std::fs::create_dir_all(dir.join(sub)).expect("합성 트리를 만들지 못했다");
-        std::fs::write(dir.join(sub).join("inner.md"), table).expect("합성 문서를 쓰지 못했다");
+        std::fs::create_dir_all(dir.join_local(sub)).expect("합성 트리를 만들지 못했다");
+        std::fs::write(dir.join_local(sub).join_local("inner.md"), table)
+            .expect("합성 문서를 쓰지 못했다");
     }
-    std::fs::write(dir.join("top.md"), table).expect("합성 문서를 쓰지 못했다");
-    std::fs::write(dir.join("notes.txt"), table).expect("합성 문서를 쓰지 못했다");
+    std::fs::write(dir.join_local("top.md"), table).expect("합성 문서를 쓰지 못했다");
+    std::fs::write(dir.join_local("notes.txt"), table).expect("합성 문서를 쓰지 못했다");
     std::fs::write(
-        dir.join("opaque").join("CACHEDIR.TAG"),
+        dir.join_local("opaque").join_local("CACHEDIR.TAG"),
         "Signature: 8a477f597d28d172789f06886806bc55\n",
     )
     .expect("표식을 쓰지 못했다");
@@ -259,7 +261,7 @@ fn the_walk_prunes_by_name_and_by_marker_and_takes_only_markdown() {
     );
 
     let mut none = Vec::new();
-    gather(&dir.join("does-not-exist"), &mut none);
+    gather(&dir.join_local("does-not-exist"), &mut none);
     assert!(
         none.is_empty(),
         "없는 경로에서 파일을 수집했다: {none:?}. read_dir 실패 시 빈 결과가 나오는지 확인한다."

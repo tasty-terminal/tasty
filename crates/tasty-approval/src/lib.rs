@@ -32,7 +32,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -50,13 +50,9 @@ impl ApprovalId {
     /// 내부 HashMap key 충돌을 reject. 글로벌 유일성은 보장하지 않는다 (CLI 입력
     /// 편의가 우선).
     pub fn generate() -> Self {
-        let now = SystemTime::now();
-        let ms = now
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0) as u64;
-        let nanos = now
-            .duration_since(UNIX_EPOCH)
+        let now = crate::clock_api::now_system();
+        let ms = crate::clock_api::unix_millis(now).unwrap_or(0) as u64;
+        let nanos = crate::clock_api::since_epoch(now)
             .map(|d| d.subsec_nanos())
             .unwrap_or(0) as u64;
         let mixed = (ms << 24) | (nanos & 0xFF_FFFF);
@@ -712,9 +708,8 @@ fn terminal_to_outcome(state: &ApprovalState) -> Option<WaitOutcome> {
 }
 
 fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    crate::clock_api::unix_millis(crate::clock_api::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0)
 }
 
@@ -728,3 +723,8 @@ fn notify_waiter(tx: &SyncSender<WaitResult>, result: WaitResult) {
         tracing::warn!("approval waiter queue was unexpectedly full");
     }
 }
+
+// 표준 라이브러리만 필요한 시간 경계는 의존성을 추가하지 않고 공유한다.
+#[doc(hidden)]
+#[path = "../../tasty-utils/src/time_api.rs"]
+pub mod clock_api;

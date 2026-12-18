@@ -8,6 +8,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
@@ -30,7 +32,7 @@ fn broken() -> OsString {
 fn home(language: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(
-        dir.path().join("config.toml"),
+        dir.path().join_local("config.toml"),
         format!("[general]\nlanguage='{language}'\n"),
     )
     .expect("write config");
@@ -51,7 +53,7 @@ fn run(home: &Path, args: &[OsString]) -> Output {
 }
 
 fn lang_value(language: &str, key: &str) -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("lang/{language}.toml"));
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join_local(format!("lang/{language}.toml"));
     let table: toml::Table = std::fs::read_to_string(path)
         .expect("read lang file")
         .parse()
@@ -78,7 +80,7 @@ fn assert_rejected(home: &Path, out: &Output, expected: &str) {
         assert!(!stderr.contains(leaked), "{leaked}: {stderr}");
     }
     assert!(!stderr.contains(NO_INSTANCE_MARK), "{stderr}");
-    let reports = home.join("crash-reports");
+    let reports = home.join_local("crash-reports");
     let count = match std::fs::read_dir(&reports) {
         Ok(dir) => dir.count(),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => 0,

@@ -2,11 +2,12 @@
 //! 필드 호환성이나 송신 순서는 별도의 직렬화·loopback 시험에서 확인한다.
 use std::collections::BTreeSet;
 use std::fs;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 #[test]
 fn stream_catalog_lists_control_events_and_capabilities() {
     let root = tasty_doc_guards::repo_root();
-    let doc = fs::read_to_string(root.join("docs/dev-guide/stream-protocol.md")).unwrap();
+    let doc = fs::read_to_string(root.join_local("docs/dev-guide/stream-protocol.md")).unwrap();
     let listed: BTreeSet<_> = doc
         .lines()
         .filter_map(|l| l.strip_prefix("- `")?.strip_suffix('`'))
@@ -17,8 +18,11 @@ fn stream_catalog_lists_control_events_and_capabilities() {
         ("request.rs", "AttachRequest"),
         ("reply.rs", "AttachReply"),
     ] {
-        let source =
-            fs::read_to_string(root.join("crates/tasty-attach-protocol/src").join(file)).unwrap();
+        let source = fs::read_to_string(
+            root.join_local("crates/tasty-attach-protocol/src")
+                .join_local(file),
+        )
+        .unwrap();
         let body = source
             .split_once(&format!("pub enum {name} {{"))
             .unwrap()
@@ -72,7 +76,7 @@ fn endpoints_use_the_shared_stream_control_decoder() {
             "tasty_attach_protocol::decode_control(payload)",
         ),
     ] {
-        let raw = fs::read_to_string(root.join(path)).unwrap();
+        let raw = fs::read_to_string(root.join_local(path)).unwrap();
         assert!(
             tasty_doc_guards::source_text::mask_non_code(&raw).contains(call),
             "{path} must use {call}"

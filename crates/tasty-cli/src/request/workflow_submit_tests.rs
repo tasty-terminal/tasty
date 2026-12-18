@@ -1,6 +1,7 @@
 //! `workflow-submit`·`workflow-delete`·`workflow-list --request-key` 의 요청 변환.
 
 use clap::Parser;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::Cli;
 use crate::request::command_to_request;
@@ -13,7 +14,7 @@ fn req(args: &[&str]) -> tasty_ipc::protocol::JsonRpcRequest {
 #[test]
 fn workflow_submit_reads_the_file_fills_job_workspaces_and_sends_a_request_key() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.json");
+    let path = dir.path().join_local("run.json");
     std::fs::write(
         &path,
         r#"{"contract_version":2,"jobs":[{"id":"a","graph":{"tasks":[
@@ -77,7 +78,7 @@ fn workflow_delete_and_list_by_request_key_map_to_ipc() {
 #[test]
 fn workflow_submit_sends_inputs_as_strings_and_json_values() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.json");
+    let path = dir.path().join_local("run.json");
     std::fs::write(
         &path,
         r#"{"contract_version":2,"jobs":[{"id":"a","graph":{"tasks":[
@@ -131,14 +132,14 @@ fn workflow_submit_sends_inputs_as_strings_and_json_values() {
 #[test]
 fn workflow_submit_sends_the_text_of_a_file_as_a_string_input() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.json");
+    let path = dir.path().join_local("run.json");
     std::fs::write(
         &path,
         r#"{"contract_version":2,"jobs":[{"id":"a","graph":{"tasks":[
             {"id":"r","command":{"kind":"run","command":["true"]}}]}}]}"#,
     )
     .unwrap();
-    let brief = dir.path().join("brief.md");
+    let brief = dir.path().join_local("brief.md");
     std::fs::write(&brief, "# 할 일\n{\"a\": 1}\n").unwrap();
     let r = req(&[
         "tasty",
@@ -162,7 +163,7 @@ fn workflow_submit_sends_the_text_of_a_file_as_a_string_input() {
 #[test]
 fn workflow_submit_fills_declared_tasks_and_names_the_task_to_run_alone() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("run.json");
+    let path = dir.path().join_local("run.json");
     std::fs::write(
         &path,
         r#"{"contract_version":2,

@@ -19,6 +19,8 @@ enum Bucket {
 /// An unordered path set with the same equality as `HashSet<PathBuf>`.
 #[derive(Clone, Default)]
 pub struct SelectedPaths {
+    /// 탐색 전용 행. 파일 연산의 개수·경로·반복자에는 포함하지 않는다.
+    pub(crate) parent: bool,
     buckets: Arc<HashMap<u64, Bucket, egui::ahash::RandomState>>,
     len: usize,
     storage: PathStorage,
@@ -32,6 +34,7 @@ impl SelectedPaths {
                 capacity,
                 Default::default(),
             )),
+            parent: false,
             len: 0,
             storage: PathStorage::default(),
             staged: Vec::new(),
@@ -56,6 +59,7 @@ impl SelectedPaths {
     }
 
     pub fn clear(&mut self) {
+        self.parent = false;
         if let Some(buckets) = Arc::get_mut(&mut self.buckets) {
             buckets.clear();
         } else {
@@ -80,6 +84,7 @@ impl SelectedPaths {
     }
 
     fn insert_value(&mut self, path: Incoming<'_>) -> bool {
+        self.parent = false;
         let key = self.key(path.as_path(&self.storage));
         let inserted = match Arc::make_mut(&mut self.buckets).entry(key) {
             Entry::Vacant(entry) => {

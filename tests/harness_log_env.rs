@@ -4,6 +4,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::path::{Path, PathBuf};
 
 fn repo_root() -> PathBuf {
@@ -11,7 +13,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 읽지 못했다: {e}", path.display()))
 }

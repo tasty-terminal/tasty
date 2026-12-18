@@ -2,6 +2,9 @@
 pub(crate) mod history;
 pub(crate) mod remote;
 mod ui_sync;
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 pub(crate) use super::file_jobs::job;
 use super::file_jobs::named;
 #[cfg(test)]
@@ -191,10 +194,27 @@ impl Operation {
     /// 작업이 바꿀 수 있는 경로. 결과와 관계없이 이 경로를 보는 목록을 다시 읽는다.
     /// 앞은 항목이 생기거나 사라질 수 있는 폴더, 뒤는 원래 자리에서 사라질 수 있는 경로다.
     fn affected(&self) -> Affected {
+        self.affected_on(None)
+    }
+    fn affected_on(
+        &self,
+        syntax: Option<tasty_remote::remote_path_syntax::RemoteSyntax>,
+    ) -> Affected {
         let parents = |paths: &[PathBuf]| -> Vec<PathBuf> {
             paths
                 .iter()
-                .filter_map(|p| p.parent().map(PathBuf::from))
+                .filter_map(|p| match syntax {
+                    Some(syntax) => {
+                        let raw = p.to_string_lossy();
+                        tasty_utils::host_path::RemotePath::new(
+                            syntax.for_path(&raw),
+                            raw.into_owned(),
+                        )
+                        .parent()
+                        .map(|path| PathBuf::from(path.wire()))
+                    }
+                    None => p.parent().map(PathBuf::from),
+                })
                 .collect()
         };
         match self {
@@ -515,7 +535,7 @@ impl crate::state::MainViewState {
             clear_selection: matches!(operation, Operation::Trash(_) | Operation::Rename { .. }),
             reload: !matches!(operation, Operation::Open(_) | Operation::Reveal(_)),
             created: match &operation {
-                Operation::Create { dir, name, .. } => Some(dir.join(name)),
+                Operation::Create { dir, name, .. } => Some(dir.join_local(name)),
                 _ => None,
             },
             press: None,

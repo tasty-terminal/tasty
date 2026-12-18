@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use tasty_type_geometry::length::LogicalPx;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_ui_widgets::{
     Button, ButtonVariant, CenterState, ControlSize, IconButton, IconButtonVariant, Input, kbd,
@@ -740,8 +741,8 @@ fn draw_empty(ui: &mut egui::Ui, th: &tasty_type_appearance::theme::Theme) {
 
 /// 절대 경로의 홈 디렉토리 접두를 `~` 로 축약(표시용).
 fn abbreviate_home(path: &str) -> String {
-    if let Some(base) = directories::BaseDirs::new() {
-        let home = base.home_dir().to_string_lossy().into_owned();
+    if let Some(base) = tasty_utils::path::os_home_dir() {
+        let home = base.to_string_lossy().into_owned();
         if !home.is_empty()
             && let Some(rest) = path.strip_prefix(&home)
         {
@@ -754,9 +755,9 @@ fn abbreviate_home(path: &str) -> String {
 /// 입력 경로의 선행 `~` 를 홈 디렉토리로 확장(저장용).
 fn expand_home(path: &str) -> std::path::PathBuf {
     if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\"))
-        && let Some(base) = directories::BaseDirs::new()
+        && let Some(base) = tasty_utils::path::os_home_dir()
     {
-        return base.home_dir().join(rest);
+        return base.join_local(rest);
     }
     std::path::PathBuf::from(path)
 }

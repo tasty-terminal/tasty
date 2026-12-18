@@ -2,6 +2,7 @@
 //! 플랫폼 소스를 실행하지 않고 읽으므로 다른 운영체제의 키도 검사할 수 있다.
 
 use std::collections::{BTreeMap, HashMap};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 플랫폼 소스에서 추출한 키와 별도 검사로 대조하는 필수 키 목록이다.
 const REQUIRED_KEYS: &[&str] = &[
@@ -33,8 +34,8 @@ fn lang_files() -> Vec<(&'static str, String)> {
     tasty_i18n::BUILTIN_CODES
         .iter()
         .map(|code| {
-            let path =
-                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("lang/{code}.toml"));
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join_local(format!("lang/{code}.toml"));
             let text = std::fs::read_to_string(&path)
                 .unwrap_or_else(|e| panic!("{} 읽기 실패: {e}", path.display()));
             (*code, text)
@@ -175,7 +176,7 @@ fn call_at(b: &[u8], at: usize) -> Option<(String, Call, usize)> {
 }
 
 fn scan_platform_calls() -> (usize, Vec<(String, Call)>) {
-    let root = repo_root().join(PLATFORM_DIR);
+    let root = repo_root().join_local(PLATFORM_DIR);
     let mut files = Vec::new();
     gather_rs(&root, &mut files);
     files.sort();
@@ -266,7 +267,7 @@ fn the_extractor_sees_calls_and_not_lookalikes() {
 /// 자기 합성 키를 실제 사용처로 세지 않도록 수집 루트에서 이 검사 파일을 제외한다.
 #[test]
 fn the_scan_root_does_not_contain_this_guard() {
-    let root = repo_root().join(PLATFORM_DIR);
+    let root = repo_root().join_local(PLATFORM_DIR);
     let me = Path::new(file!());
     assert!(
         !me.starts_with(PLATFORM_DIR),

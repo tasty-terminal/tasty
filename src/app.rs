@@ -31,6 +31,8 @@ pub(crate) mod display;
 #[cfg(feature = "gui")]
 pub(crate) mod edit_key_replay;
 #[cfg(feature = "gui")]
+pub(crate) mod plugin_windows;
+#[cfg(feature = "gui")]
 pub(crate) mod workflow_reads;
 // 실제 X11 키를 App 입구로 넣는 앱 입력 하네스 시험. winit X11 이벤트 루프가 필요하다.
 #[cfg(feature = "gui")]
@@ -259,6 +261,8 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) display_queue:
         std::collections::HashMap<crate::runtime::layout_stream::DisplayId, display::Request>,
+    #[cfg(feature = "gui")]
+    plugin_windows: plugin_windows::Book,
     #[cfg(feature = "gui")]
     pub(crate) pending_window: Option<window_lifecycle::PendingWindow>,
     #[cfg(feature = "gui")]
@@ -505,6 +509,7 @@ impl App {
             move_slot: Default::default(),
             display_relations: Default::default(),
             display_queue: Default::default(),
+            plugin_windows: Default::default(),
             pending_window: None,
             setup_probe: None,
             setup_screen: None,
@@ -686,7 +691,7 @@ impl App {
                         .filter(|&ms| ms > 0)
                     {
                         tracing::warn!(target: "tasty::stall", ms, "debug stall injected before initial device");
-                        std::thread::sleep(std::time::Duration::from_millis(ms.min(60_000)));
+                        tasty_utils::time::sleep(std::time::Duration::from_millis(ms.min(60_000)));
                     }
                     let adapter =
                         select_gpu_adapter(instance.get_or_init(new_gpu_instance), &window).await?;

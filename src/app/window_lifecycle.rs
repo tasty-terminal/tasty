@@ -382,6 +382,7 @@ impl App {
                 .tool_registry
                 .set_surface_popups(mgr.plugin_surface_popup_ids());
             // 이후 목록 갱신을 기다리지 않고 첫 화면부터 플러그인 명령을 표시한다.
+            state.dialogs.surface_menus = crate::view::main::plugin_menu::catalog(mgr);
             state.palette_plugin_commands = mgr.plugin_palette_commands();
             state
                 .tutorial
@@ -459,7 +460,8 @@ impl App {
                 (if session.persistence.display.is_some() {
                     session.core_state.workspaces().is_empty()
                 } else {
-                    !session.runtime.settings.general.restore_layout
+                    session.first_plugin_surface.is_some()
+                        || !session.runtime.settings.general.restore_layout
                 })
                 .then(|| (id, session.journal_binding.clone()))
                 .and_then(|(id, binding)| binding.map(|binding| (id, binding)))
@@ -607,9 +609,13 @@ impl App {
             return Err("another window is waiting for its committed engine".into());
         }
 
+        let plugin = self.plugin_windows.creating.clone();
         let mut attrs = new_window_attributes(origin);
         if pop.is_some() {
             attrs.visible = false;
+        }
+        if let Some(request) = &plugin {
+            attrs = request.attributes(attrs);
         }
         if let Some(evidence) = self.next_window_activation.take() {
             attrs = crate::boot::single_instance::with_activation_token(
@@ -666,6 +672,7 @@ impl App {
         };
 
         let parked = match display {
+            None if plugin.is_some() => None,
             None => self.engines_mut().unpark_first_main(),
             Some((_, _, Some(engine))) => Some(
                 self.engines
@@ -701,7 +708,10 @@ impl App {
                 .session_mut(engine)
                 .ok_or("pending engine is unavailable")?;
             use crate::runtime::journal_product::EngineSelection;
-            let selection = if let Some((id, resume, _)) = display {
+            let selection = if let Some(request) = plugin {
+                session.first_plugin_surface = Some((request.decl.kind, request.params));
+                EngineSelection::FreshHeadless
+            } else if let Some((id, resume, _)) = display {
                 EngineSelection::Display { id, resume }
             } else {
                 EngineSelection::Slot {

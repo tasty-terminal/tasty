@@ -17,6 +17,7 @@ use tasty_host_plugin::install_approval::{
     record::{Approved, Review},
 };
 use tasty_host_plugin::known_plugins::KnownPlugins;
+use tasty_utils::local_path::LocalPathExt as _;
 
 struct Installed {
     manifest: Manifest,
@@ -35,7 +36,7 @@ impl std::error::Error for RestoreFailed {}
 fn read_setup_install(home: &std::path::Path, id: &str) -> anyhow::Result<Installed> {
     use install_approval::record::{Status, check};
     let _guard = install_approval::file_lock(home, false)?;
-    let dir = home.join("plugins").join(id);
+    let dir = home.join_local("plugins").join_local(id);
     anyhow::ensure!(
         matches!(check(home, &dir, id), Status::Approved),
         "setup installation requires review: {id}"
@@ -166,8 +167,8 @@ impl InstallRequest {
                     && recovery.dir.parent() == Some(self.root.as_path()),
                 "invalid recovery destination"
             );
-            let canonical = recovery.dir.canonicalize()?;
-            let original = self.source.canonicalize()?;
+            let canonical = tasty_utils::path_resolve::canonical_native(&recovery.dir)?;
+            let original = tasty_utils::path_resolve::canonical_native(&self.source)?;
             anyhow::ensure!(
                 !original.starts_with(&canonical) && !canonical.starts_with(&original),
                 "choose a separate copy of this plugin"
@@ -185,7 +186,7 @@ impl InstallRequest {
         let dir = if let Some(recovery) = &self.recovery {
             recovery.dir.clone()
         } else if self.copy {
-            self.root.join(&manifest.id)
+            self.root.join_local(&manifest.id)
         } else {
             self.source.clone()
         };
@@ -198,9 +199,8 @@ impl InstallRequest {
             .ok_or_else(|| anyhow::anyhow!("plugin home unavailable"))?;
         if self.copy {
             anyhow::ensure!(
-                !home
-                    .canonicalize()?
-                    .starts_with(self.source.canonicalize()?),
+                !tasty_utils::path_resolve::canonical_native(home)?
+                    .starts_with(tasty_utils::path_resolve::canonical_native(&self.source)?),
                 "the plugin source cannot contain the Tasty home directory"
             );
         }
@@ -318,7 +318,7 @@ fn replace_reviewed(
     let backup = tempfile::Builder::new()
         .prefix("plugin-previous-")
         .tempdir_in(home)?;
-    let previous = backup.path().join("previous");
+    let previous = backup.path().join_local("previous");
     fs::rename(dir, &previous)?;
     let stage = approved.staged().to_owned();
     let mut published = false;
@@ -527,7 +527,7 @@ impl App {
             }),
         );
         mgr.command_registry.register_plugin(&manifest);
-        crate::i18n::register_namespace(&manifest.id, &dir.join(&manifest.lang_dir));
+        crate::i18n::register_namespace(&manifest.id, &dir.join_local(&manifest.lang_dir));
         let mut events = vec![CoreEvent::PluginRegistryChanged {
             plugin_id: manifest.id.clone(),
             change: PluginRegistryChange::Installed {
@@ -558,10 +558,10 @@ impl App {
 mod tests {
     use super::*;
     fn request(home: &std::path::Path, choice: InstallChoice) -> InstallRequest {
-        let source = home.join("source");
+        let source = home.join_local("source");
         std::fs::create_dir(&source).unwrap();
         std::fs::write(
-            source.join("tasty-plugin.toml"),
+            source.join_local("tasty-plugin.toml"),
             r#"
 manifest_version=1
 id="com.example.worker-install"
@@ -576,8 +576,8 @@ command="unused"
         .unwrap();
         InstallRequest {
             source,
-            root: home.join("plugins"),
-            known: home.join("known-plugins.toml"),
+            root: home.join_local("plugins"),
+            known: home.join_local("known-plugins.toml"),
             choice,
             reviewed: None,
             copy: true,
@@ -615,7 +615,7 @@ command="unused"
                 .finish(install_approval::AuthResult::Approved);
             install_approval::record::persist_bundle(&home, review.complete(reply).unwrap())
                 .unwrap();
-            let extra = dir.join("unreviewed");
+            let extra = dir.join_local("unreviewed");
             std::fs::write(&extra, "changed").unwrap();
             assert!(read_setup_install(&home, ID).is_err());
             std::fs::remove_file(extra).unwrap();
@@ -662,10 +662,10 @@ command="unused"
         let home = tmp.path();
         let req = request(home, InstallChoice::AllowUnverified);
         let id = "com.example.worker-install";
-        let dest = req.root.join(id);
+        let dest = req.root.join_local(id);
         lifecycle::copy_dir_recursive(&req.source, &dest).unwrap();
-        fs::write(dest.join("unused"), "original").unwrap();
-        fs::write(req.source.join("unused"), "restored").unwrap();
+        fs::write(dest.join_local("unused"), "original").unwrap();
+        fs::write(req.source.join_local("unused"), "restored").unwrap();
         let prior = PackageFiles::capture(&dest).unwrap();
         let approve = || {
             req.approve(&req.source, id, |r| {
@@ -674,16 +674,16 @@ command="unused"
             .unwrap()
         };
         let reviewed = approve();
-        fs::write(dest.join("unused"), "modified").unwrap();
+        fs::write(dest.join_local("unused"), "modified").unwrap();
         assert!(replace_reviewed(home, &dest, &prior, reviewed).is_err());
-        assert_eq!(fs::read(dest.join("unused")).unwrap(), b"modified");
-        fs::write(dest.join("unused"), "original").unwrap();
-        fs::write(home.join("plugin-approvals"), "blocked").unwrap();
+        assert_eq!(fs::read(dest.join_local("unused")).unwrap(), b"modified");
+        fs::write(dest.join_local("unused"), "original").unwrap();
+        fs::write(home.join_local("plugin-approvals"), "blocked").unwrap();
         assert!(replace_reviewed(home, &dest, &prior, approve()).is_err());
         assert_eq!(PackageFiles::capture(&dest).unwrap(), prior);
-        fs::remove_file(home.join("plugin-approvals")).unwrap();
+        fs::remove_file(home.join_local("plugin-approvals")).unwrap();
         replace_reviewed(home, &dest, &prior, approve()).unwrap();
-        assert_eq!(fs::read(dest.join("unused")).unwrap(), b"restored");
+        assert_eq!(fs::read(dest.join_local("unused")).unwrap(), b"restored");
         assert!(matches!(
             install_approval::record::check(home, &dest, id),
             install_approval::record::Status::Approved
@@ -707,7 +707,7 @@ command="unused"
         );
         assert!(
             req.approve(&req.source, id, |r| {
-                std::fs::write(req.source.join("extra"), "after review").unwrap();
+                std::fs::write(req.source.join_local("extra"), "after review").unwrap();
                 r.finish(AuthResult::Approved)
             })
             .is_err()
@@ -729,32 +729,32 @@ command="unused"
         let home = tempfile::tempdir().unwrap();
         let request = request(home.path(), InstallChoice::AllowUnverified);
         let original = "# external\n[foreign]\nvalue='keep'\n";
-        std::fs::write(home.path().join("plugins.toml"), original).unwrap();
+        std::fs::write(home.path().join_local("plugins.toml"), original).unwrap();
         let installed = std::thread::spawn(move || request.execute())
             .join()
             .unwrap()
             .unwrap();
         assert!(installed.dir.is_dir());
-        let known = KnownPlugins::load_from(home.path().join("known-plugins.toml")).unwrap();
+        let known = KnownPlugins::load_from(home.path().join_local("known-plugins.toml")).unwrap();
         assert!(known.unverified_choice(&installed.manifest.id).is_some());
-        let text = std::fs::read_to_string(home.path().join("plugins.toml")).unwrap();
+        let text = std::fs::read_to_string(home.path().join_local("plugins.toml")).unwrap();
         assert_eq!(text, original);
     }
     #[test]
     fn a_broken_manifest_signature_is_refused_even_if_the_user_accepts_unsigned_plugins() {
         let home = tempfile::tempdir().unwrap();
         let req = request(home.path(), InstallChoice::AllowUnverified);
-        std::fs::write(req.source.join("tasty-plugin.toml.sig"), b"invalid").unwrap();
+        std::fs::write(req.source.join_local("tasty-plugin.toml.sig"), b"invalid").unwrap();
         let error = req.execute().err().expect("reject broken signature");
         assert!(error.message.contains("signature mismatch"), "{error:?}");
         assert!(error.details.get("unverified").is_none());
         assert!(
             !home
                 .path()
-                .join("plugins/com.example.worker-install")
+                .join_local("plugins/com.example.worker-install")
                 .exists()
         );
-        assert!(!home.path().join("known-plugins.toml").exists());
+        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
     #[test]
     fn refused_unverified_install_leaves_no_owned_directory_or_trust_approval() {
@@ -767,16 +767,16 @@ command="unused"
         assert!(
             !home
                 .path()
-                .join("plugins/com.example.worker-install")
+                .join_local("plugins/com.example.worker-install")
                 .exists()
         );
-        assert!(!home.path().join("known-plugins.toml").exists());
+        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
     #[test]
     fn an_unknown_reserved_id_is_refused_before_anything_is_written() {
         let home = tempfile::tempdir().unwrap();
         let request = request(home.path(), InstallChoice::AllowUnverified);
-        let manifest = request.source.join("tasty-plugin.toml");
+        let manifest = request.source.join_local("tasty-plugin.toml");
         let text = std::fs::read_to_string(&manifest).unwrap();
         std::fs::write(
             &manifest,
@@ -792,9 +792,9 @@ command="unused"
         );
         assert_eq!(error.saved, Some(false));
         assert!(!error.applied);
-        assert!(!home.path().join("plugins").exists());
-        assert!(!home.path().join("known-plugins.toml").exists());
-        assert!(!home.path().join("plugins.toml").exists());
+        assert!(!home.path().join_local("plugins").exists());
+        assert!(!home.path().join_local("known-plugins.toml").exists());
+        assert!(!home.path().join_local("plugins.toml").exists());
     }
     /// 서명 없는 폴더(VerifiedOnly)여도 버전 사유가 서명·선언 검사보다 먼저 나오고 아무것도 쓰지 않는다.
     #[test]
@@ -806,7 +806,7 @@ command="unused"
         .expect("every test in this binary sets the same host version");
         let home = tempfile::tempdir().unwrap();
         let request = request(home.path(), InstallChoice::VerifiedOnly);
-        let manifest = request.source.join("tasty-plugin.toml");
+        let manifest = request.source.join_local("tasty-plugin.toml");
         let text = std::fs::read_to_string(&manifest).unwrap();
         // 이 판이 모르는 entry type도 함께 넣는다. 버전 사유가 먼저여야 한다.
         let text = text.replace(
@@ -827,8 +827,8 @@ command="unused"
         );
         assert_eq!(error.saved, Some(false));
         assert!(!error.applied);
-        assert!(!home.path().join("plugins").exists());
-        assert!(!home.path().join("known-plugins.toml").exists());
+        assert!(!home.path().join_local("plugins").exists());
+        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
     #[test]
     fn the_registration_guard_reports_committed_files_and_the_reserved_id() {
@@ -851,26 +851,29 @@ command="unused"
     fn failed_copy_restores_owned_trust_and_copy_without_touching_the_source() {
         let home = tempfile::tempdir().unwrap();
         let request = request(home.path(), InstallChoice::AllowUnverified);
-        std::os::unix::fs::symlink(home.path().join("missing"), request.source.join("dangling"))
-            .unwrap();
+        std::os::unix::fs::symlink(
+            home.path().join_local("missing"),
+            request.source.join_local("dangling"),
+        )
+        .unwrap();
         let error = request.execute().err().unwrap();
         assert_eq!(error.saved, Some(false));
         assert!(!error.applied);
         assert!(
             !home
                 .path()
-                .join("plugins/com.example.worker-install")
+                .join_local("plugins/com.example.worker-install")
                 .exists()
         );
-        assert!(home.path().join("source/tasty-plugin.toml").exists());
+        assert!(home.path().join_local("source/tasty-plugin.toml").exists());
         assert!(
-            std::fs::symlink_metadata(home.path().join("source/dangling"))
+            std::fs::symlink_metadata(home.path().join_local("source/dangling"))
                 .unwrap()
                 .file_type()
                 .is_symlink()
         );
         assert!(
-            KnownPlugins::load_from(home.path().join("known-plugins.toml"))
+            KnownPlugins::load_from(home.path().join_local("known-plugins.toml"))
                 .unwrap()
                 .unverified_choice("com.example.worker-install")
                 .is_none()
@@ -880,25 +883,25 @@ command="unused"
     fn an_existing_destination_and_reviewed_manifest_change_are_never_cleaned_up() {
         let home = tempfile::tempdir().unwrap();
         let mut request = request(home.path(), InstallChoice::AllowUnverified);
-        let dir = request.root.join("com.example.worker-install");
+        let dir = request.root.join_local("com.example.worker-install");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("keep"), "foreign").unwrap();
+        std::fs::write(dir.join_local("keep"), "foreign").unwrap();
         request.reviewed = Some("different".into());
         assert!(request.execute().is_err());
         assert_eq!(
-            std::fs::read_to_string(dir.join("keep")).unwrap(),
+            std::fs::read_to_string(dir.join_local("keep")).unwrap(),
             "foreign"
         );
         let home = tempfile::tempdir().unwrap();
         let request = super::tests::request(home.path(), InstallChoice::AllowUnverified);
-        let dir = request.root.join("com.example.worker-install");
+        let dir = request.root.join_local("com.example.worker-install");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("keep"), "foreign").unwrap();
+        std::fs::write(dir.join_local("keep"), "foreign").unwrap();
         assert!(request.execute().is_err());
         assert_eq!(
-            std::fs::read_to_string(dir.join("keep")).unwrap(),
+            std::fs::read_to_string(dir.join_local("keep")).unwrap(),
             "foreign"
         );
-        assert!(!home.path().join("known-plugins.toml").exists());
+        assert!(!home.path().join_local("known-plugins.toml").exists());
     }
 }

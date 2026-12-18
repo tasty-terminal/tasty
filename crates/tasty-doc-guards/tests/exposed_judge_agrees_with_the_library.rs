@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::workflow_triggers::{
     automatic_job_bodies, filter_free_coverage, push_trigger,
@@ -53,7 +54,7 @@ fn the_exposed_judge_reports_the_same_population_as_the_library() {
             (f[0], f[1], f[2], f[3], f[4], f[5]);
         rows += 1;
 
-        let text = std::fs::read_to_string(root.join(".github/workflows").join(name))
+        let text = std::fs::read_to_string(root.join_local(".github/workflows").join_local(name))
             .unwrap_or_else(|e| panic!("read {name}: {e}"));
         let t = push_trigger(&text)
             .unwrap_or_else(|| panic!("{name}: 라이브러리가 `on:` 을 못 읽었다"));
@@ -121,7 +122,7 @@ fn the_exposed_judge_reports_the_same_coverage_as_the_library() {
             .collect()
     };
 
-    let lib = filter_free_coverage(&root.join(".github/workflows"))
+    let lib = filter_free_coverage(&root.join_local(".github/workflows"))
         .unwrap_or_else(|bad| panic!("판독하지 못한 워크플로: {bad:?}"));
 
     assert_eq!(
@@ -163,7 +164,7 @@ fn the_freshness_probe_answers() {
 fn the_row_floor_sees_a_collapsed_collection() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("rowfloor");
     let root = scratch.path().to_path_buf();
-    let dir = root.join(".github/workflows");
+    let dir = root.join_local(".github/workflows");
 
     // 앞서 심은 행을 치운다. 루트는 scratch가 소유하고 끝에서 지운다.
     let reset = || {
@@ -179,7 +180,7 @@ fn the_row_floor_sees_a_collapsed_collection() {
             "  push:\n    branches: [main]\n"
         };
         std::fs::write(
-            dir.join(name),
+            dir.join_local(name),
             format!(
                 "name: {name}\non:\n{on}jobs:\n  a:\n    runs-on: ubuntu-latest\n    \
                  steps:\n      - run: cargo test --workspace\n"
@@ -257,12 +258,12 @@ fn the_row_floor_sees_a_collapsed_collection() {
 #[test]
 fn an_unreadable_job_structure_fails_the_binary_without_partial_output() {
     let root = tasty_doc_guards::temp_scratch::Scratch::new("channels-structure");
-    let dir = root.path().join(".github/workflows");
+    let dir = root.path().join_local(".github/workflows");
     std::fs::create_dir_all(&dir).expect("임시 워크플로 디렉터리를 못 만들었다");
     let good = "on:\n  push:\n    branches: [main]\njobs:\n  a:\n    steps:\n      - run: cargo test --workspace\n";
     let bad = "on: [push]\njobs:\n  build: # x\n    steps:\n      - run: cargo test\n";
-    std::fs::write(dir.join("a.yml"), good).expect("a.yml 쓰기 실패");
-    std::fs::write(dir.join("b.yml"), bad).expect("b.yml 쓰기 실패");
+    std::fs::write(dir.join_local("a.yml"), good).expect("a.yml 쓰기 실패");
+    std::fs::write(dir.join_local("b.yml"), bad).expect("b.yml 쓰기 실패");
     let (rc, stdout, stderr) = run(&[&root.path().to_string_lossy()]);
     assert_eq!(
         rc, 2,

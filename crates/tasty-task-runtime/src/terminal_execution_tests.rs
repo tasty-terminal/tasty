@@ -2,6 +2,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::TaskGraphSpec;
@@ -26,7 +27,7 @@ fn append_line(word: &str) -> serde_json::Value {
 #[test]
 fn unknown_completion_does_not_execute_either_shell_or_downstream_twice() {
     let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("executions");
+    let marker = dir.path().join_local("executions");
     let faults = Arc::new(Faults::default().writing("tasty.agent.typed_task."));
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
@@ -109,7 +110,7 @@ fn unknown_completion_does_not_execute_either_shell_or_downstream_twice() {
         {
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     assert!(injected);
     assert_eq!(faults.units_after_writing.load(Ordering::SeqCst), 0);

@@ -116,7 +116,7 @@ fn closing_while_retiring_settles_through_the_paused_publication_poll() {
     // 관측으로는 완료를 볼 수 없다. 기한 검사는 이미 읽기 뒤·poll 앞에 있다.
     while receipt.observation().is_none() && std::time::Instant::now() < deadline {
         mgr.poll_publication_retirements().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(receipt.observation(), Some(Ok(())));
     assert_eq!(
@@ -245,7 +245,7 @@ fn a_sent_destroy_settles_through_the_paused_poll_after_its_process_retired() {
     // 관측으로는 완료를 볼 수 없다. 기한 검사는 이미 읽기 뒤·poll 앞에 있다.
     while receipt.observation().is_none() && std::time::Instant::now() < deadline {
         mgr.poll_publication_retirements().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
     }
     assert_eq!(receipt.observation(), Some(Ok(())));
 }

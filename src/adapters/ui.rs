@@ -18,10 +18,10 @@ pub(crate) mod attach_loading;
 pub(crate) mod attach_notice;
 pub(crate) mod attach_size_sync;
 pub mod banner;
+pub(crate) mod capture_queue;
 pub(crate) mod category_actions;
 pub(crate) mod dialog;
 pub(crate) mod drop_overlay;
-#[cfg(target_os = "linux")]
 pub(crate) mod fallback_menu;
 pub(crate) mod file_open_tool;
 pub mod font_judge;

@@ -213,7 +213,7 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 |---|------|--------|------|
 | 1 | `window_keys_to_overlay` 정의(`src/state.rs`) | 정의에 포함 | 아래 3의 지점이 모두 이 함수를 부른다 |
 | 2 | `src/state/popup_key_owner.rs` `window_holds_terminal_keys`(경로 키가 아닌 사건의 터미널 포워딩 게이트). 호출부는 같은 파일의 `window_key_holds_terminal` 이고, 그 함수를 `handle_keyboard_input`(`src/view/main/keyboard.rs`)이 부른다 | **없음** | 호출부 함수 **앞**의 0단계 게이트(`try_consume_fullscreen_stage_key`)가 무대 사건을 먼저 처리하고, 그 게이트가 넘기는 키는 그 함수가 정본이다. 그 게이트가 사라지면 이 식도 무대 항이 필요해진다 |
-| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_target`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
+| 3 | 정면 함수를 부르는 곳: `window_feeds_egui`(egui feed 게이트, `src/state/popup_key_owner.rs`), IME(`src/view/main/ime.rs`), `ui.state` 의 `keyboard_shortcuts_gated`(`src/adapters/ipc/handler/debug_state.rs`), 외부 끌어내기(`src/view/main/file_drag.rs` `poll_outbound_drag`), 지연된 터미널 붙여넣기의 대상 검사(`src/view/main/clipboard.rs`), 편집 키 판정(`src/view/main/edit_keys.rs`), 플러그인 surface 편집 키(`src/view/main/plugin_surface_keys.rs`) | 정면 함수 | egui feed 는 방향이 반대다(무대 콘텐츠는 egui 위젯이라 키가 egui 로 가야 한다). IME 는 무대만 떠 있으면 조합 Commit 이 터미널로 샌다. native WebView 가 넘긴 키와 native 편집 키는 이 함수를 읽지 않는다. 넘긴 키는 `webview_keys::forwarded_key_target`, 편집 키는 `WebViewKeyBridge::input_blocked` 가 정한다([WebView 호스트 계약](../design/systems/webview.md)). 지연된 터미널 붙여넣기·편집 키·플러그인 surface 편집 키는 무대에 들어간 키가 뒤쪽 화면에서 다시 쓰이지 않게 한다. 끌어내기는 OS 드래그라 렌더한 오버레이로 덮을 수 없어 취소한다. 보고 값은 무대 중에 "막히지 않았다"고 보고하지 않게 한다 |
 | 4 | `mouse_overlay_open()` 정의 | 정의에 포함 | 마우스 다섯 호출부 전부가 이 하나를 본다 |
 | 5 | `has_egui_overlay_open()` 정의 | 정의에 포함 | WebView 가 무대 위로 뚫고 나오지 못하게 |
 
@@ -252,6 +252,10 @@ host chrome·popup·오버레이가 아예 그려지지 않아 같은 tier 안�
 노드 목록(키 경로)을 따라가고, 그 키를 처음 쓰는 노드가 받는다. 팝업이 쓰지 않는 키는 그 팝업이 붙은 노드와
 그 위 level의 단축키로 올라간다. 메인 창에 적용하고, 설정·plugins·preset·quit 같은 별도 창은 그 창의
 입구(`judged_window_event`)와 [별도 창 입력 패스](#별도-창-입력-패스)대로 처리한다.
+
+### 일부 영역을 덮는 팝업의 Tab 이동
+
+메인 창에서 키 포커스를 가진 팝업이 워크스페이스·페인·탭·서피스를 덮으면 Tab과 Shift+Tab으로 배경 위젯을 선택하지 않는다. 호스트와 플러그인 모두 Tab을 처리하는 패스에서 해당 팝업의 막이를 포커스 이동의 하한으로 적용한다. egui가 다음 패스에 포커스를 넘길 수 있으므로 같은 팝업에 한해 한 패스 더 적용한다. 창 전체 덮개가 있으면 그 하한을 우선한다. 포인터 누름을 처리하는 패스나 포커스를 받지 않는 팝업에는 이 제한을 추가하지 않는다. 팝업을 닫으면 창 위젯으로 다시 이동할 수 있다.
 
 ### 키 사건 순서
 

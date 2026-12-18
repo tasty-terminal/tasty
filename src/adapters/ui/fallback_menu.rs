@@ -1,4 +1,4 @@
-//! GTK가 메뉴를 열지 못할 때만 쓴다. 항목 ID와 실행 경로는 네이티브 메뉴와 공유한다.
+//! WebView와 플러그인 surface의 문맥 메뉴. Linux에서는 GTK 메뉴를 열 수 없을 때도 쓴다.
 use super::popup::PopupAction;
 use crate::platform::native_menu::MenuItem;
 use crate::theme::{Theme, theme};

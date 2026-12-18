@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -70,7 +71,7 @@ pub struct PluginsDisabled {
 
 impl PluginsConfig {
     pub(crate) fn path() -> Option<PathBuf> {
-        tasty_utils::path::tasty_home().map(|d| d.join(FILE_NAME))
+        tasty_utils::path::tasty_home().map(|d| d.join_local(FILE_NAME))
     }
 
     pub fn load() -> Self {

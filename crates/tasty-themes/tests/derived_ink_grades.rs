@@ -166,7 +166,7 @@ fn ground_with(
         cur = parent.or_else(|| host.take());
         if cur.is_none() || (top.0.a() == u8::MAX && top.1.is_none_or(|p| p >= 100)) {
             return Some(layers.into_iter().rev().fold(
-                top.0.with_alpha(255),
+                top.0.with_alpha(u8::MAX),
                 |under, (t, a)| match a {
                     Some(p) => over_fraction(t, t.a(), p, under),
                     None => over(t, under),

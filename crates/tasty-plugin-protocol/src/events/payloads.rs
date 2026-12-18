@@ -72,6 +72,13 @@ pub struct SurfaceTitleChanged {
     pub title: String,
 }
 
+/// `surface.shown` 페이로드. scope=Surface.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct SurfaceShown {
+    pub surface_id: u32,
+    pub kind: String,
+}
+
 /// `surface.refresh_requested` 페이로드. scope=Surface.
 /// 사용자가 이 surface 를 대상으로 공통 새로고침을 실행했다. 발행은 요청 접수일 뿐 갱신 성공이 아니며,
 /// 구독한 plugin 모두에게 가므로 수신자는 `surface_id` 가 자기 문서인지 확인한다.

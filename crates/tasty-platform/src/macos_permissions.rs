@@ -12,6 +12,8 @@
 
 #[cfg(any(target_os = "macos", test))]
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", test))]
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 홈 보호 폴더의 접근 순서.
 #[cfg(any(target_os = "macos", test))]
@@ -63,7 +65,7 @@ fn prewarm_targets(home: Option<&Path>, fs: &dyn FsProbe) -> Vec<PathBuf> {
 
     if let Some(home) = home {
         for sub in HOME_SUBDIRS {
-            let path = home.join(sub);
+            let path = home.join_local(sub);
             if fs.is_dir(&path) {
                 targets.push(path);
             }
@@ -262,7 +264,7 @@ fn fda_probe_paths(home: Option<&Path>) -> Vec<PathBuf> {
     // 보조 경로 — 시스템 경로의 보호 정책이 바뀌었을 때의 완화책. 사용자별 TCC 저장소도
     // 같은 보호를 받으므로 판정 신호로 쓸 수 있다.
     if let Some(home) = home {
-        paths.push(home.join("Library/Application Support/com.apple.TCC/TCC.db"));
+        paths.push(home.join_local("Library/Application Support/com.apple.TCC/TCC.db"));
     }
     paths
 }
@@ -452,7 +454,7 @@ pub fn open_full_disk_access_settings() {
 /// 홈 디렉터리 — `DirectoriesHome` 과 같은 해석(`directories::BaseDirs`).
 #[cfg(all(target_os = "macos", feature = "gui"))]
 fn home_dir() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
+    tasty_utils::path::os_home_dir()
 }
 
 /// 요청이 진행 중인지 나타낸다. 버튼을 다시 누르는 것을 막고 진행 표시를 켜는 데 쓴다.

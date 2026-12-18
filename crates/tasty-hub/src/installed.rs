@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -127,11 +128,11 @@ impl InstalledThemes {
     }
 
     fn record_path(&self) -> PathBuf {
-        self.dir.join(RECORD_FILE)
+        self.dir.join_local(RECORD_FILE)
     }
 
     fn theme_path(&self, theme_id: &str) -> PathBuf {
-        self.dir.join(format!("{theme_id}.toml"))
+        self.dir.join_local(format!("{theme_id}.toml"))
     }
 
     /// 해석할 수 없는 기록은 없는 것으로 본다. 그러면 이미 받은 파일은 사용자 테마로 남는다.
@@ -258,11 +259,12 @@ mod tests {
 
     fn themes(dir: &Path, hub: &str) -> InstalledThemes {
         let hub = HubAddress::parse(hub).expect("valid");
-        InstalledThemes::new(dir.join("themes"), &hub)
+        InstalledThemes::new(dir.join_local("themes"), &hub)
     }
 
     fn text(dir: &Path, id: &str) -> String {
-        std::fs::read_to_string(dir.join("themes").join(format!("{id}.toml"))).expect(id)
+        std::fs::read_to_string(dir.join_local("themes").join_local(format!("{id}.toml")))
+            .expect(id)
     }
 
     #[test]
@@ -293,7 +295,7 @@ mod tests {
 
         store.remove("abc").expect("remove");
         assert!(store.list().expect("list").is_empty());
-        assert!(!dir.path().join("themes/ocean.toml").exists());
+        assert!(!dir.path().join_local("themes/ocean.toml").exists());
     }
 
     #[test]
@@ -303,7 +305,7 @@ mod tests {
         store
             .install(&download("abc", "1.0.0", "ocean.toml", "label = \"1\""))
             .expect("install");
-        let path = dir.path().join("themes/ocean.toml");
+        let path = dir.path().join_local("themes/ocean.toml");
         std::fs::write(&path, "label = \"mine\"").expect("edit");
         assert!(store.list().expect("list").is_empty());
 
@@ -313,7 +315,11 @@ mod tests {
         assert_eq!(id, "ocean-2");
         assert_eq!(text(dir.path(), "ocean"), "label = \"mine\"");
 
-        std::fs::write(dir.path().join("themes/ocean-2.toml"), "label = \"too\"").expect("edit");
+        std::fs::write(
+            dir.path().join_local("themes/ocean-2.toml"),
+            "label = \"too\"",
+        )
+        .expect("edit");
         store.remove("abc").expect("remove");
         assert_eq!(text(dir.path(), "ocean"), "label = \"mine\"");
         assert_eq!(text(dir.path(), "ocean-2"), "label = \"too\"");
@@ -322,8 +328,12 @@ mod tests {
     #[test]
     fn a_users_own_file_is_never_replaced() {
         let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir(dir.path().join("themes")).expect("mkdir");
-        std::fs::write(dir.path().join("themes/ocean.toml"), "label = \"own\"").expect("write");
+        std::fs::create_dir(dir.path().join_local("themes")).expect("mkdir");
+        std::fs::write(
+            dir.path().join_local("themes/ocean.toml"),
+            "label = \"own\"",
+        )
+        .expect("write");
         let store = themes(dir.path(), HUB);
         let id = store
             .install(&download("abc", "1.0.0", "ocean.toml", "label = \"1\""))
@@ -352,7 +362,8 @@ mod tests {
         store
             .install(&download("abc", "1.0.0", "ocean.toml", "label = \"1\""))
             .expect("install");
-        std::fs::write(dir.path().join("themes").join(RECORD_FILE), "{").expect("break");
+        std::fs::write(dir.path().join_local("themes").join_local(RECORD_FILE), "{")
+            .expect("break");
         assert!(store.list().expect("list").is_empty());
         let id = store
             .install(&download("abc", "1.0.0", "ocean.toml", "label = \"1\""))
@@ -364,14 +375,14 @@ mod tests {
     fn a_record_cannot_point_outside_the_folder() {
         let dir = tempfile::tempdir().expect("tempdir");
         let store = themes(dir.path(), HUB);
-        std::fs::create_dir(dir.path().join("themes")).expect("mkdir");
-        let outside = dir.path().join("outside.toml");
+        std::fs::create_dir(dir.path().join_local("themes")).expect("mkdir");
+        let outside = dir.path().join_local("outside.toml");
         std::fs::write(&outside, "keep").expect("write");
         let record = serde_json::json!({"themes": {"../outside": {
             "hub": HUB, "item": "abc", "version": "1", "sha256": hex(&Sha256::digest(b"keep")),
         }}});
         std::fs::write(
-            dir.path().join("themes").join(RECORD_FILE),
+            dir.path().join_local("themes").join_local(RECORD_FILE),
             record.to_string(),
         )
         .expect("write");

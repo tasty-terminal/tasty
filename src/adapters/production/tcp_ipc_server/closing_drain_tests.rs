@@ -72,7 +72,7 @@ fn the_saturated_refusal_does_not_wait_for_a_client_that_keeps_sending() {
             if client.write_all(b"x").is_err() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            tasty_utils::time::sleep(Duration::from_millis(10));
         }
     });
 
@@ -182,7 +182,7 @@ fn a_refusal_drains_a_client_that_already_closed_its_write_side() {
         .shutdown(std::net::Shutdown::Write)
         .expect("client half-close");
     // 루프백의 FIN 은 바로 도착한다. 요청 바이트 뒤에 있어 peek 으로 도착을 볼 수 없다.
-    std::thread::sleep(Duration::from_millis(100));
+    tasty_utils::time::sleep(Duration::from_millis(100));
     let probe = server_side.try_clone().expect("clone");
 
     super::closing_drain::drain_before_close(&mut server_side, "oversize");

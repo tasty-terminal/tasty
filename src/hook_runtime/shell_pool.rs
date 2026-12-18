@@ -361,6 +361,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 시험 작업이 보고한 (작업 이름, 결과 종류).
     type Report = (String, &'static str);
@@ -415,7 +416,7 @@ mod tests {
     impl Drop for Held {
         fn drop(&mut self) {
             if let Some(tmp) = self.0.take() {
-                if let Err(e) = std::fs::write(tmp.path().join("release"), "") {
+                if let Err(e) = std::fs::write(tmp.path().join_local("release"), "") {
                     tracing::warn!("could not release the held children: {e}");
                 }
                 drop(tmp);
@@ -426,12 +427,12 @@ mod tests {
     fn setup() -> (Held, PathBuf) {
         let tmp = tempfile::tempdir().expect("tempdir");
         let dir = tmp.path().to_path_buf();
-        std::fs::create_dir(dir.join("alive")).expect("alive dir");
+        std::fs::create_dir(dir.join_local("alive")).expect("alive dir");
         (Held(Some(tmp)), dir)
     }
 
     fn release(dir: &Path) {
-        std::fs::write(dir.join("release"), "").expect("release");
+        std::fs::write(dir.join_local("release"), "").expect("release");
     }
 
     /// 파일에 `n`줄이 생길 때까지 기다리고 정확히 `n`줄인지 단언한다.
@@ -497,7 +498,7 @@ mod tests {
             }
         }
         assert_eq!(refused, 10, "the ten jobs past the queue must be refused");
-        wait_lines(&dir.join("order"), 2);
+        wait_lines(&dir.join_local("order"), 2);
         assert_eq!(
             (pool.running(), pool.waiting()),
             (2, 3),
@@ -510,10 +511,10 @@ mod tests {
             started_and_exited(&["a0", "a1", "a2", "a3", "a4"]),
             "each accepted job starts and exits once and no refused job runs"
         );
-        let mut order = wait_lines(&dir.join("order"), 5);
+        let mut order = wait_lines(&dir.join_local("order"), 5);
         order.sort();
         assert_eq!(order, ["a0", "a1", "a2", "a3", "a4"]);
-        let peaks = wait_lines(&dir.join("peaks"), 5);
+        let peaks = wait_lines(&dir.join_local("peaks"), 5);
         let max: usize = peaks
             .iter()
             .map(|l| l.trim().parse().unwrap())
@@ -551,11 +552,11 @@ mod tests {
             pool.submit(|| held_job(&dir, name, tx.clone()))
                 .expect("accepted");
         }
-        wait_lines(&dir.join("order"), 1);
+        wait_lines(&dir.join_local("order"), 1);
         release(&dir);
         wait_idle(&pool, Duration::from_secs(20));
         assert_eq!(reports(&rx), started_and_exited(&names));
-        assert_eq!(wait_lines(&dir.join("order"), names.len()), names);
+        assert_eq!(wait_lines(&dir.join_local("order"), names.len()), names);
     }
 
     /// 거절하면 작업(수동 dispatch의 run 기록 포함)을 만들지 않고, 접수하면 한 번 만든다.
@@ -772,7 +773,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         pool.submit(|| held_job(&dir, "held", tx.clone()))
             .expect("accepted");
-        wait_lines(&dir.join("order"), 1);
+        wait_lines(&dir.join_local("order"), 1);
         let panicking = {
             let mut forward = reporter("q0", tx.clone());
             move |event: ShellEvent| {
@@ -812,7 +813,7 @@ mod tests {
             expected.insert(name.to_string(), vec!["not_started"]);
         }
         assert_eq!(got, expected);
-        assert_eq!(wait_lines(&dir.join("order"), 1), ["held"]);
+        assert_eq!(wait_lines(&dir.join_local("order"), 1), ["held"]);
     }
 
     /// 대체 스레드를 세우지 못해도 다른 슬롯이 남아 있으면 대기 작업은 버려지지 않는다.
@@ -826,7 +827,7 @@ mod tests {
             .expect("accepted");
         // held와 queued는 두 슬롯에서 함께 돌아 둘이 order에 쓰는 순서는 보장되지 않는다.
         // held가 먼저 쓴 것을 본 뒤 진행해, 끝 단정이 queued와 newer의 시작 순서만 재게 한다.
-        wait_lines(&dir.join("order"), 1);
+        wait_lines(&dir.join_local("order"), 1);
         let (open, wait_open) = gate();
         pool.submit(|| {
             ShellJob::new(
@@ -849,7 +850,7 @@ mod tests {
         assert_eq!(pool.waiting(), 1, "the queued job was dropped");
         pool.submit(|| held_job(&dir, "newer", tx.clone()))
             .expect("accepted");
-        wait_lines(&dir.join("order"), 2);
+        wait_lines(&dir.join_local("order"), 2);
         release(&dir);
         wait_idle(&pool, Duration::from_secs(20));
         assert_eq!(
@@ -857,7 +858,7 @@ mod tests {
             started_and_exited(&["held", "newer", "queued", "quick"])
         );
         assert_eq!(
-            wait_lines(&dir.join("order"), 3),
+            wait_lines(&dir.join_local("order"), 3),
             ["held", "queued", "newer"]
         );
     }
@@ -893,7 +894,7 @@ mod tests {
             pool.submit(|| panic!("test make panic"))
         }));
         assert!(submitted.is_err(), "the make closure did not panic");
-        wait_lines(&dir.join("order"), 2);
+        wait_lines(&dir.join_local("order"), 2);
         release(&dir);
         wait_idle(&pool, Duration::from_secs(20));
         assert_eq!(
@@ -929,8 +930,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         pool.submit(|| held_job(&dir, "held", tx.clone()))
             .expect("accepted");
-        wait_lines(&dir.join("order"), 1);
-        let mark = |name: &str| format!("touch {}", dir.join(name).display());
+        wait_lines(&dir.join_local("order"), 1);
+        let mark = |name: &str| format!("touch {}", dir.join_local(name).display());
         super::super::global::submit_command_in(&pool, &mark("global"), None);
         assert_eq!(pool.waiting(), 1, "the global hook takes the queue place");
         super::super::trigger::submit_hook_shell(
@@ -941,7 +942,7 @@ mod tests {
             crate::hook_runtime::notice::AutoOrigin::SurfaceHook { surface_id: 0 },
         );
         let dispatched = super::super::runs::submit_shell(&pool, "test/dispatch", {
-            let path = dir.join("dispatch");
+            let path = dir.join_local("dispatch");
             move || {
                 let mut c = std::process::Command::new("touch");
                 c.arg(path);
@@ -954,11 +955,17 @@ mod tests {
         wait_idle(&pool, Duration::from_secs(20));
         assert_eq!(reports(&rx), started_and_exited(&["held"]));
         assert!(
-            dir.join("global").exists(),
+            dir.join_local("global").exists(),
             "the queued global hook did not run"
         );
-        assert!(!dir.join("surface").exists(), "a refused surface hook ran");
-        assert!(!dir.join("dispatch").exists(), "a refused dispatch ran");
+        assert!(
+            !dir.join_local("surface").exists(),
+            "a refused surface hook ran"
+        );
+        assert!(
+            !dir.join_local("dispatch").exists(),
+            "a refused dispatch ran"
+        );
     }
 
     #[test]

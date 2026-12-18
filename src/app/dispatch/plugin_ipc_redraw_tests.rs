@@ -106,7 +106,7 @@ fn a_plugin_call_resumed_from_the_request_gate_reaches_the_redraw_decision() {
                 return true;
             }
             if !last {
-                std::thread::sleep(std::time::Duration::from_millis(1));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(1));
                 app.process_ipc();
                 app.plugin_calls_resumed = false;
             }

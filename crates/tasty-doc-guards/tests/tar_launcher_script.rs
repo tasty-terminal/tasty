@@ -7,12 +7,13 @@
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 /// build-linux.sh의 `write_launcher`가 쓰는 본문.
 fn launcher_body() -> String {
     let script =
-        std::fs::read_to_string(tasty_doc_guards::repo_root().join("scripts/build-linux.sh"))
+        std::fs::read_to_string(tasty_doc_guards::repo_root().join_local("scripts/build-linux.sh"))
             .expect("build-linux.sh");
     let start_tag = "<<'WRAPPER_EOF'\n";
     let start = script.find(start_tag).expect("launcher here-document") + start_tag.len();
@@ -55,6 +56,10 @@ fn run(program: &Path) -> String {
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "독립 빌드 도구의 fixture와 실제 절대 경로 대조"
+)]
 fn a_linked_launcher_runs_the_original_binary() {
     let dir = Scratch::new("tar-launcher");
     let install = dir.path().join("install");

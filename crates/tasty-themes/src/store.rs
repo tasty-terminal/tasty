@@ -4,6 +4,8 @@
 #[cfg(test)]
 mod tests;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -24,7 +26,7 @@ pub enum ThemeStoreError {
 
 pub fn themes_dir() -> Result<PathBuf, ThemeStoreError> {
     tasty_utils::path::tasty_home()
-        .map(|home| home.join("themes"))
+        .map(|home| home.join_local("themes"))
         .ok_or(ThemeStoreError::HomeUnavailable)
 }
 
@@ -45,7 +47,7 @@ impl ThemeFiles {
         fs::create_dir_all(&self.dir)
     }
     fn path(&self, id: &str) -> PathBuf {
-        self.dir.join(format!("{id}.toml"))
+        self.dir.join_local(format!("{id}.toml"))
     }
 
     /// Seed both builtins only when no TOML exists. This is not a two-file transaction.

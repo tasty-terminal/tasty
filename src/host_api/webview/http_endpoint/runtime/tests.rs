@@ -4,6 +4,10 @@ mod profile_admission;
 #[cfg(target_os = "linux")]
 mod profile_fixture;
 mod setup_errors;
+
+#[cfg(target_os = "linux")]
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::*;
 #[cfg(target_os = "linux")]
 use crate::host_api::webview::http_context::preparation::Preparation;
@@ -247,7 +251,7 @@ fn actual_private_profile_work_runs_on_bounded_pool_and_receipt_claim_keeps_leas
     let profile = profile_fixture::attempt(&runtime, home.path())
         .unwrap_or_else(|error| panic!("private profile: {error}"));
     assert_eq!(
-        std::fs::read_dir(home.path().join("native-http-profiles"))
+        std::fs::read_dir(home.path().join_local("native-http-profiles"))
             .unwrap()
             .count(),
         2, // Exactly one owned root and the namespace lock.
@@ -283,7 +287,7 @@ fn cancellation_before_profile_dispatch_performs_no_namespace_io() {
     drop(runtime);
     drop(setup);
     reaped();
-    assert!(!home.path().join("native-http-profiles").exists());
+    assert!(!home.path().join_local("native-http-profiles").exists());
 }
 
 #[cfg(target_os = "linux")]

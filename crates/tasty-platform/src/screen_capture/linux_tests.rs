@@ -5,6 +5,7 @@ use super::CaptureError;
 use super::linux::{candidates, run_candidates};
 use super::tests::png_fixture;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 struct Shims {
     dir: tempfile::TempDir,
@@ -15,14 +16,14 @@ struct Shims {
 impl Shims {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("tempdir");
-        let log = dir.path().join("calls.log");
-        let fixture = dir.path().join("fixture.png");
+        let log = dir.path().join_local("calls.log");
+        let fixture = dir.path().join_local("fixture.png");
         std::fs::write(&fixture, png_fixture()).expect("fixture");
         Self { dir, log, fixture }
     }
 
     fn bin(&self) -> PathBuf {
-        let bin = self.dir.path().join("bin");
+        let bin = self.dir.path().join_local("bin");
         std::fs::create_dir_all(&bin).expect("bin dir");
         bin
     }
@@ -34,7 +35,7 @@ impl Shims {
             log = self.log.display(),
             fixture = self.fixture.display(),
         );
-        tasty_test_support::write_executable(&self.bin().join(name), script).expect("shim");
+        tasty_test_support::write_executable(&self.bin().join_local(name), script).expect("shim");
     }
 
     fn calls(&self) -> Vec<String> {
@@ -46,7 +47,7 @@ impl Shims {
     }
 
     fn run(&self, wayland: bool) -> (Result<(), CaptureError>, PathBuf) {
-        let out = self.dir.path().join("out.png");
+        let out = self.dir.path().join_local("out.png");
         let result = run_candidates(candidates(wayland), &out, self.bin().as_os_str());
         (result, out)
     }
@@ -155,7 +156,11 @@ fn no_installed_candidate_is_unavailable() {
 #[test]
 fn non_executable_file_is_not_a_candidate() {
     let shims = Shims::new();
-    std::fs::write(shims.bin().join("gnome-screenshot"), "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::write(
+        shims.bin().join_local("gnome-screenshot"),
+        "#!/bin/sh\nexit 1\n",
+    )
+    .unwrap();
     shims.tool("scrot", WRITE_PNG);
     let (result, _) = shims.run(false);
     assert!(result.is_ok(), "{result:?}");

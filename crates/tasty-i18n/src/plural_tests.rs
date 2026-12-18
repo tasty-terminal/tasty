@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 use crate::Translations;
@@ -85,11 +86,11 @@ fn english_count_uses_the_variant_for_one() {
 fn a_plugin_catalog_drops_the_english_variant_under_another_language() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
-        dir.path().join("en.toml"),
+        dir.path().join_local("en.toml"),
         "[p]\nn = \"{} items\"\nn_one = \"{} item\"\n",
     )
     .unwrap();
-    std::fs::write(dir.path().join("ko.toml"), "[p]\nn = \"{}개\"\n").unwrap();
+    std::fs::write(dir.path().join_local("ko.toml"), "[p]\nn = \"{}개\"\n").unwrap();
     let en = crate::plugin_catalog::load(dir.path(), "en", "demo", None);
     let ko = crate::plugin_catalog::load(dir.path(), "ko", "demo", None);
     assert_eq!(en.get("p.n_one").map(String::as_str), Some("{} item"));
@@ -111,7 +112,7 @@ fn a_user_override_of_the_key_alone_drops_the_builtin_variant() {
     let key = base.strip_suffix(ONE_SUFFIX).unwrap_or(base);
     let (table, leaf) = key.rsplit_once('.').expect("키에 표 이름이 없다");
     std::fs::write(
-        dir.path().join("en.toml"),
+        dir.path().join_local("en.toml"),
         format!("[{table}]\n{leaf} = \"custom {{}}\"\n"),
     )
     .unwrap();

@@ -1,6 +1,8 @@
 use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
+#[cfg(unix)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 use crate::client_session::OutFrame;
@@ -900,7 +902,7 @@ fn the_endpoint_lives_as_long_as_the_connection_and_is_released_off_the_caller_t
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while !receipt.is_done() {
         assert!(std::time::Instant::now() < deadline, "retirement timed out");
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
     let released_on = dropped_on
         .get()
@@ -920,7 +922,7 @@ fn the_endpoint_lives_as_long_as_the_connection_and_is_released_off_the_caller_t
 #[cfg(unix)]
 #[test]
 fn a_target_mismatch_is_a_permanent_failure() {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = std::env::temp_dir().join_local(format!(
         "tasty-remote-target-mismatch-{}",
         std::process::id()
     ));
@@ -934,8 +936,8 @@ fn a_target_mismatch_is_a_permanent_failure() {
     }
     std::fs::create_dir_all(&dir).unwrap();
     let _remove = RemoveOnDrop(&dir);
-    let record = dir.join("record");
-    let script = dir.join("ssh.sh");
+    let record = dir.join_local("record");
+    let script = dir.join_local("ssh.sh");
     let line = tasty_ipc::connection_record::ConnectionRecord {
         port: 45123,
         token: tasty_ipc::connection_record::ConnectionToken::issue().unwrap(),

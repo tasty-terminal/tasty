@@ -10,21 +10,22 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 fn script() -> PathBuf {
-    tasty_doc_guards::repo_root().join("scripts/lib/notice-set.sh")
+    tasty_doc_guards::repo_root().join_local("scripts/lib/notice-set.sh")
 }
 
 /// LICENSE, THIRD_PARTY_LICENSES.md, LICENSES/a.txt, LICENSES/b.txt를 가진 합성 저장소.
 fn notice_repo(what: &str) -> Scratch {
     let dir = Scratch::new(what);
     let root = dir.path();
-    std::fs::write(root.join("LICENSE"), "own\n").expect("LICENSE");
-    std::fs::write(root.join("THIRD_PARTY_LICENSES.md"), "inventory\n").expect("inventory");
-    std::fs::create_dir(root.join("LICENSES")).expect("LICENSES");
-    std::fs::write(root.join("LICENSES/a.txt"), "a\n").expect("a");
-    std::fs::write(root.join("LICENSES/b.txt"), "b\n").expect("b");
+    std::fs::write(root.join_local("LICENSE"), "own\n").expect("LICENSE");
+    std::fs::write(root.join_local("THIRD_PARTY_LICENSES.md"), "inventory\n").expect("inventory");
+    std::fs::create_dir(root.join_local("LICENSES")).expect("LICENSES");
+    std::fs::write(root.join_local("LICENSES/a.txt"), "a\n").expect("a");
+    std::fs::write(root.join_local("LICENSES/b.txt"), "b\n").expect("b");
     dir
 }
 
@@ -123,15 +124,15 @@ fn an_rpm_flat_listing_passes_only_in_its_own_folder() {
 #[test]
 fn a_folder_in_licenses_fails_listing_and_staging() {
     let repo = notice_repo("notice-subdir");
-    std::fs::create_dir(repo.path().join("LICENSES/sub")).expect("sub");
-    std::fs::write(repo.path().join("LICENSES/sub/New-MIT.txt"), "n\n").expect("new");
+    std::fs::create_dir(repo.path().join_local("LICENSES/sub")).expect("sub");
+    std::fs::write(repo.path().join_local("LICENSES/sub/New-MIT.txt"), "n\n").expect("new");
     let (rc, _, err) = run(repo.path(), "notice_set_files");
     assert_eq!(
         rc, 1,
         "하위 폴더를 조용히 건너뛰면 그 본문이 배포물에서 빠진다"
     );
     assert!(err.contains("LICENSES/sub"), "stderr: {err}");
-    let dest = repo.path().join("out");
+    let dest = repo.path().join_local("out");
     let (rc, _, _) = run(repo.path(), "stage_notice out");
     assert_eq!(rc, 1);
     assert!(
@@ -143,7 +144,7 @@ fn a_folder_in_licenses_fails_listing_and_staging() {
 #[test]
 fn a_link_in_licenses_is_rejected() {
     let repo = notice_repo("notice-link");
-    std::os::unix::fs::symlink("a.txt", repo.path().join("LICENSES/c.txt")).expect("link");
+    std::os::unix::fs::symlink("a.txt", repo.path().join_local("LICENSES/c.txt")).expect("link");
     let (rc, _, err) = run(repo.path(), "notice_set_files");
     assert_eq!(rc, 1);
     assert!(err.contains("LICENSES/c.txt"), "stderr: {err}");
@@ -158,14 +159,14 @@ type HiddenCase = (&'static str, fn(&Path));
 fn hidden_entries_in_licenses_are_rejected() {
     let cases: [HiddenCase; 3] = [
         (".sub", |root| {
-            std::fs::create_dir(root.join("LICENSES/.sub")).expect("hidden dir");
-            std::fs::write(root.join("LICENSES/.sub/New-MIT.txt"), "n\n").expect("new");
+            std::fs::create_dir(root.join_local("LICENSES/.sub")).expect("hidden dir");
+            std::fs::write(root.join_local("LICENSES/.sub/New-MIT.txt"), "n\n").expect("new");
         }),
         (".link", |root| {
-            std::os::unix::fs::symlink("a.txt", root.join("LICENSES/.link")).expect("link");
+            std::os::unix::fs::symlink("a.txt", root.join_local("LICENSES/.link")).expect("link");
         }),
         (".DS_Store", |root| {
-            std::fs::write(root.join("LICENSES/.DS_Store"), "x").expect("dot file");
+            std::fs::write(root.join_local("LICENSES/.DS_Store"), "x").expect("dot file");
         }),
     ];
     for (name, make) in cases {

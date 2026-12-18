@@ -11,6 +11,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::match_arms::{Source, matching_close};
 use tasty_doc_guards::source_text::{mask_non_code, rust_sources};
@@ -138,7 +139,7 @@ fn the_action_set_is_derived_not_written() {
 }
 
 fn keybinding_fields(root: &std::path::Path) -> BTreeSet<String> {
-    let text = std::fs::read_to_string(root.join(KEYBINDINGS))
+    let text = std::fs::read_to_string(root.join_local(KEYBINDINGS))
         .unwrap_or_else(|e| panic!("{KEYBINDINGS} 를 읽지 못했다 — {e}"));
     let body = brace_body(&text, "pub struct KeybindingSettings")
         .expect("`KeybindingSettings` 선언을 못 찾았다 — 구조가 바뀌었으면 이 가드를 옮겨라");
@@ -161,7 +162,7 @@ fn keybinding_fields(root: &std::path::Path) -> BTreeSet<String> {
 /// 공용 파서로 함수·match 본문을 읽어 문자열의 중괄호에 잘리지 않게 한다.
 /// cfg별 함수 정의가 여러 개면 모두 확인한다.
 fn door_arms(root: &std::path::Path) -> BTreeSet<String> {
-    let text = std::fs::read_to_string(root.join(DOOR_FILE))
+    let text = std::fs::read_to_string(root.join_local(DOOR_FILE))
         .unwrap_or_else(|e| panic!("{DOOR_FILE} 를 읽지 못했다 — {e}"));
     let src = Source::new(&text);
     let bodies = src.fn_bodies("dispatch_action_by_id");
@@ -228,37 +229,37 @@ fn every_registered_place_carries_a_reason() {
 fn the_predicate_counts_code_and_not_prose_on_a_substituted_tree() {
     let probe = Scratch::new("action-door-reader");
     let dir = probe.path();
-    std::fs::create_dir_all(dir.join("src/nested")).expect("합성 트리를 만들지 못했다");
-    std::fs::create_dir_all(dir.join("crates")).expect("합성 형제 트리를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local("src/nested")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(dir.join_local("crates")).expect("합성 형제 트리를 만들지 못했다");
 
     let needle = "zeta_probe_call";
     std::fs::write(
-        dir.join("src/real_caller.rs"),
+        dir.join_local("src/real_caller.rs"),
         "fn go() {\n    zeta_probe_call(1);\n}\n",
     )
     .expect("합성 호출자 실패");
     std::fs::write(
-        dir.join("src/nested/deep_caller.rs"),
+        dir.join_local("src/nested/deep_caller.rs"),
         "fn deep() {\n    zeta_probe_call(2);\n}\n",
     )
     .expect("합성 하위 호출자 실패");
     std::fs::write(
-        dir.join("src/only_comment.rs"),
+        dir.join_local("src/only_comment.rs"),
         "/// zeta_probe_call 이 무엇인지 설명하는 doc 주석이다.\nfn unrelated() {}\n",
     )
     .expect("합성 주석 파일 실패");
     std::fs::write(
-        dir.join("src/only_string.rs"),
+        dir.join_local("src/only_string.rs"),
         "fn name() -> &'static str {\n    \"zeta_probe_call\"\n}\n",
     )
     .expect("합성 문자열 파일 실패");
     std::fs::write(
-        dir.join("src/own_def.rs"),
+        dir.join_local("src/own_def.rs"),
         "pub fn zeta_probe_call(n: u8) {\n    let _ = n;\n}\n",
     )
     .expect("합성 정의 파일 실패");
     std::fs::write(
-        dir.join("crates/outside.rs"),
+        dir.join_local("crates/outside.rs"),
         "fn out() {\n    zeta_probe_call(9);\n}\n",
     )
     .expect("합성 바깥 파일 실패");

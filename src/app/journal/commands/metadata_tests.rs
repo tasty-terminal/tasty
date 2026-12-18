@@ -182,7 +182,7 @@ fn mixed_order_keeps_local_canonical_order_and_stored_move_does_not_move_again()
     let store = tasty_event_store::EventStore::open(
         &tasty_utils::path::tasty_home()
             .unwrap()
-            .join("structure/journal.db"),
+            .join_local("structure/journal.db"),
         &binding.journal_id,
     )
     .unwrap();

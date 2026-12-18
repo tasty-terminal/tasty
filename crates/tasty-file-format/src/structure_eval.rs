@@ -103,10 +103,11 @@ fn compile_validator(
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use tasty_utils::local_path::LocalPathExt as _;
     use tempfile::TempDir;
 
     fn write(dir: &TempDir, name: &str, bytes: &[u8]) -> PathBuf {
-        let p = dir.path().join(name);
+        let p = dir.path().join_local(name);
         fs::write(&p, bytes).expect("write");
         p
     }
@@ -147,7 +148,7 @@ mod tests {
     fn rejects_when_target_unreadable() {
         let dir = tempfile::tempdir().unwrap();
         let schema = write(&dir, "schema.json", br#"{"type":"object"}"#);
-        let bogus = dir.path().join("does-not-exist.json");
+        let bogus = dir.path().join_local("does-not-exist.json");
         assert!(!evaluate_structure(&schema, &FileTarget::new(bogus)));
     }
 
@@ -155,7 +156,7 @@ mod tests {
     fn rejects_when_schema_unreadable() {
         let dir = tempfile::tempdir().unwrap();
         let target = write(&dir, "x.json", br#"{}"#);
-        let bogus_schema = dir.path().join("missing-schema.json");
+        let bogus_schema = dir.path().join_local("missing-schema.json");
         assert!(!evaluate_structure(&bogus_schema, &FileTarget::new(target)));
     }
 

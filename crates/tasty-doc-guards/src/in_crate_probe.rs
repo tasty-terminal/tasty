@@ -306,6 +306,7 @@ pub fn judge(probe: &Probe, range: (usize, usize), success: bool, diags: &[Diag]
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
 
     const FAIL: &str = "//@ why: 형제 모듈에서 비공개 필드 리터럴\n//@ target: src/a/press.rs\n//@ package: tasty\n\
                         //@ expect: fail E0451\n//@ also: E0063\n#[allow(dead_code)]\nfn p() -> u8 {\n    0\n}\n";
@@ -467,7 +468,7 @@ mod tests {
     /// `selftest` 묶음은 지금 있는 파일만 대상으로 해 NOT_RUN 없이 돈다.
     #[test]
     fn the_committed_probe_sets_are_well_formed() {
-        let root = crate::repo_root().join("crates/tasty-doc-guards/probes");
+        let root = crate::repo_root().join_local("crates/tasty-doc-guards/probes");
         let mut sets: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
             .expect("probes 폴더")
             .filter_map(|e| e.ok().map(|e| e.path()))
@@ -517,7 +518,7 @@ mod tests {
                         p.name
                     );
                     assert!(
-                        crate::repo_root().join(&p.target).exists(),
+                        crate::repo_root().join_local(&p.target).exists(),
                         "{}: selftest 대상 {}이 없다",
                         p.name,
                         p.target

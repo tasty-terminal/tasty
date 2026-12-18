@@ -34,6 +34,7 @@ pub(super) fn appearance_changed(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 색 세트·배율을 정하는 값 하나만 바뀌어도 theme.changed 대상이고, 다른 외관 값만 바뀌면 아니다.
     #[test]
@@ -105,7 +106,7 @@ mod tests {
         );
         let exe = std::env::current_exe().expect("current_exe");
         let dir = tempfile::tempdir().expect("tempdir");
-        let marker = dir.path().join("probe-done");
+        let marker = dir.path().join_local("probe-done");
         let output = std::process::Command::new(exe)
             .args([probe.as_str(), "--exact", "--test-threads=1"])
             .env(PROBE_ENV, &marker)

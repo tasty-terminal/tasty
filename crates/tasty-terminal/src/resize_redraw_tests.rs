@@ -146,7 +146,7 @@ fn reconnect_closes_the_window_for_new_output() {
     t.process_bytes(b"redraw");
     t.lock_state().close_resize_window_at(Instant::now());
     assert_eq!(t.silence_since(), before);
-    std::thread::sleep(Duration::from_millis(2));
+    tasty_utils::time::sleep(Duration::from_millis(2));
     t.process_bytes(b"new connection");
     assert!(t.silence_since() > before);
 }

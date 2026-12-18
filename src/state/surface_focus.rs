@@ -245,12 +245,7 @@ mod tests {
             "no declaration"
         );
         // 선언하지 않은 공식 kind는 등록 때 해석한 능력으로 바탕을 받는다.
-        let resolve = |kind, plugin| {
-            focus_mark(
-                kind,
-                KindCapabilities::resolve(&Default::default(), kind, plugin),
-            )
-        };
+        let resolve = |kind, plugin| focus_mark(kind, KindCapabilities::fixture(kind, plugin));
         assert_eq!(resolve("markdown", "com.tasty.markdown"), FocusMark::Bed);
         assert_eq!(resolve("image", "com.tasty.image"), FocusMark::Bed);
         assert_eq!(resolve("html", "com.tasty.html"), FocusMark::Edge);

@@ -29,7 +29,7 @@ fn opts(name: &str, command: TaskCommand) -> TaskCreateOpts {
 fn wait_outcome(exec: &mut HostExecutor, handle: &DispatchHandle) -> PollOutcome {
     for _ in 0..100 {
         match exec.poll(handle) {
-            PollOutcome::Active => std::thread::sleep(Duration::from_millis(50)),
+            PollOutcome::Active => tasty_utils::time::sleep(Duration::from_millis(50)),
             other => return other,
         }
     }
@@ -493,7 +493,7 @@ fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
         {
             break;
         }
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
 
     let small = get("small");

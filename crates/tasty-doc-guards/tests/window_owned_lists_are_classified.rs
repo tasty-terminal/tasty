@@ -9,6 +9,7 @@
 //! 실제 다중 창 동작은 별도 E2E에서 검사하며 이 가드는 소스의 분류만 확인한다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::match_arms::{Source, matching_close};
 
 #[derive(PartialEq, Debug)]
@@ -188,7 +189,7 @@ fn repo_root() -> PathBuf {
 /// 공용 match 파서로 합산 메서드를 읽는다. cfg별 함수 정의가 여러 개면 모두 검사한다.
 /// 문자열 메서드명이나 기본 분기로 해석하지 못한 항목은 누락시키지 않고 실패시킨다.
 fn aggregated_arms(root: &Path) -> Vec<String> {
-    let text = std::fs::read_to_string(root.join("src/app/dispatch/list_global.rs"))
+    let text = std::fs::read_to_string(root.join_local("src/app/dispatch/list_global.rs"))
         .expect("list_global.rs 를 읽지 못했다 — 경로가 바뀌었으면 이 가드도 함께 옮긴다");
     let src = Source::new(&text);
     let mut out = Vec::new();
@@ -304,7 +305,7 @@ fn no_method_is_listed_twice() {
 
 /// handler 표에서 .list 메서드를 읽는다. 창 소유권은 추론하지 않고 분류 누락만 찾는다.
 fn dispatch_list_methods(root: &Path) -> Vec<String> {
-    let src = std::fs::read_to_string(root.join("src/adapters/ipc/handler.rs"))
+    let src = std::fs::read_to_string(root.join_local("src/adapters/ipc/handler.rs"))
         .expect("handler.rs 를 읽지 못했다 — 경로가 바뀌었으면 이 가드도 함께 옮긴다");
     let mut out = Vec::new();
     for line in src.lines() {

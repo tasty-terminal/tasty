@@ -28,6 +28,7 @@ fn call_as(instance: &TastyInstance, token: &str, method: &str, params: Value) -
         "method": method,
         "params": params,
         "session_token": token,
+        "connection_token":common::connection_token(instance.port()).unwrap().expose_hex(),
     });
     writeln!(stream, "{request}").expect("write request");
     let mut line = String::new();
@@ -40,6 +41,7 @@ fn call_as(instance: &TastyInstance, token: &str, method: &str, params: Value) -
 #[cfg(feature = "gui")]
 mod gui {
     use std::time::{Duration, Instant};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use super::*;
 
@@ -54,7 +56,12 @@ mod gui {
     ) -> tasty_ipc::connection_record::RecordPublication {
         use tasty_ipc::connection_record::{read_record, record_path_for};
         let record = read_record(&server.connection_record_path()).expect("the server record");
-        let path = record_path_for(&client.user_home().join(".tasty-debug").join("tasty.port"));
+        let path = record_path_for(
+            &client
+                .user_home()
+                .join_local(".tasty-debug")
+                .join_local("tasty.port"),
+        );
         record.publish(&path).expect("publish for the client user")
     }
 

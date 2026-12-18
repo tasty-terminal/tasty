@@ -5,6 +5,8 @@
 #[path = "persistence.rs"]
 mod persistence;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
@@ -765,7 +767,7 @@ pub fn global() -> &'static HookHandlerRegistry {
 
 /// 사용자 설정 경로. 홈을 못 찾으면 None이다.
 pub fn user_config_path() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|d| d.join("hook-handlers.toml"))
+    tasty_utils::path::tasty_home().map(|d| d.join_local("hook-handlers.toml"))
 }
 
 /// plugin 선언 JSON을 검증하고 전역 등록부에 전달하는 host 어댑터.

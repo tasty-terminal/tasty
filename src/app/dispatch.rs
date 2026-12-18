@@ -14,6 +14,7 @@ pub(crate) mod plugin_banner;
 pub(crate) mod plugin_ipc;
 pub(crate) mod plugin_popup_events;
 pub(crate) mod plugin_popup_ipc;
+mod plugin_webview_message;
 pub(crate) mod plugin_webview_open;
 pub(crate) mod plugin_webview_zoom;
 pub(crate) mod popup_opens;

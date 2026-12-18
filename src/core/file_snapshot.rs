@@ -5,7 +5,6 @@ pub(crate) mod tracker;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-#[cfg(feature = "gui")]
 use serde::de::DeserializeOwned;
 use tasty_utils::file_replace::{self, Fingerprint};
 
@@ -28,7 +27,6 @@ pub(crate) struct Document {
 }
 
 impl Document {
-    #[cfg(feature = "gui")]
     pub(crate) fn load<T: DeserializeOwned + Default>(path: PathBuf) -> (T, Arc<Self>) {
         let (value, document) = Self::load_with(path, |text| match text {
             Some(text) => toml::from_str(text).map_err(|e| e.to_string()),

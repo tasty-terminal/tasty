@@ -66,14 +66,17 @@ fn stop(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
                 .ok_or_else(|| bad("terminal has no active process"))?;
             SurfaceData::decode(&capture.bytes).map_err(|e| bad(e.to_string()))?
         }
-        "explorer" | "markdown" => {
+        _ => {
             let def = session
                 .runtime
                 .surface_registry
                 .get_live(kind)
                 .ok_or_else(|| bad("kind unavailable"))?;
             let data = (def.snapshot)(owner).ok_or_else(|| bad("surface cannot be restored"))?;
-            if kind == "markdown" && data["file"].as_str().is_none_or(str::is_empty) {
+            if kind != "explorer" && !def.capabilities.mirror_content {
+                return Err(bad("surface kind cannot be stopped"));
+            }
+            if kind != "explorer" && data["file"].as_str().is_none_or(str::is_empty) {
                 return Err(bad("missing document path"));
             }
             SurfaceData::Generic {
@@ -81,7 +84,6 @@ fn stop(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
                 cwd: crate::runtime::surface_capture::saved_cwd(owner),
             }
         }
-        _ => return Err(bad("surface kind cannot be stopped")),
     };
     let cwd: Option<std::path::PathBuf> = match &data {
         SurfaceData::Terminal { cwd, .. } | SurfaceData::Generic { cwd, .. } => {
@@ -122,11 +124,16 @@ fn start(session: &EngineSession, id: u32) -> Result<Recipe, JsonRpcResponse> {
             cwd.map(Into::into),
             json!({"power_terminal":saved["payload"]}),
         )),
-        ("explorer" | "markdown", SurfaceData::Generic { data, cwd }) => {
-            if session.runtime.surface_registry.get_live(kind).is_none() {
-                return Err(bad("kind unavailable"));
+        (_, SurfaceData::Generic { data, cwd }) => {
+            let def = session
+                .runtime
+                .surface_registry
+                .get_live(kind)
+                .ok_or_else(|| bad("kind unavailable"))?;
+            if kind != "explorer" && !def.capabilities.mirror_content {
+                return Err(bad("surface kind cannot be stopped"));
             }
-            if kind == "markdown"
+            if kind != "explorer"
                 && data["file"]
                     .as_str()
                     .is_none_or(|file| !std::path::Path::new(file).is_file())

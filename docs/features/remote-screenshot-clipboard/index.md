@@ -12,6 +12,8 @@
 
 ## 내부 동작 (headless-valid)
 
+[연속 캡처](../clipboard/index.md#연속-캡처와-대기열-붙여넣기)는 로컬 대기열에만 저장하며 이 단건 전송 경로를 사용하지 않는다.
+
 ### 로컬 vs mirror 판별
 
 키바인딩 매치 시점에 읽기 projection에서 원 surface와 mirror workspace를 고정하고 `EngineAction::Screenshot`에 원 View를 담는다. App은 원 target이 유효한 경우에만 해당 `EngineSession.remote.pending_screenshot_captures`에 `(mirror_workspace, view)`를 넣는다. 현재 focus를 나중에 다시 조회해 목적지를 바꾸지 않는다.

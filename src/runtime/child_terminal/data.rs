@@ -4,6 +4,8 @@
 //! fixtures. No runtime registry guard owns this detached data during filesystem operations.
 
 use super::persistence;
+#[cfg(test)]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -55,6 +57,8 @@ impl ReconcileSummary {
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct RegistryData {
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(super) spawn_targets: HashMap<u32, Vec<u32>>,
     pub(super) children: HashMap<u32, Vec<ChildEntry>>,
     /// Explicit reports carry intent even when their value equals the loaded snapshot.
     #[serde(skip)]
@@ -117,7 +121,7 @@ impl RegistryData {
     /// Load from TASTY_HOME. Failed reads expose an empty view with writes disabled.
     #[cfg(test)]
     pub fn load() -> Self {
-        let path = tasty_utils::path::tasty_home().map(|d| d.join("child-terminals.json"));
+        let path = tasty_utils::path::tasty_home().map(|d| d.join_local("child-terminals.json"));
         let mut s = path.as_deref().map(read_file).unwrap_or_default();
         s.path = path;
         s
@@ -149,11 +153,40 @@ impl RegistryData {
         Ok(outcome.index)
     }
 
+    pub(super) fn check_spawn_target(&self, surface: u32, workspace: u32) -> Result<(), String> {
+        if let Some(error) = &self.load_error {
+            return Err(format!("child registry unavailable: {error}"));
+        }
+        if self
+            .spawn_targets
+            .get(&surface)
+            .is_some_and(|ids| !ids.contains(&workspace))
+        {
+            return Err(format!(
+                "workspace {workspace} is outside the spawn targets of surface {surface}"
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn apply_operation(
         &mut self,
         operation: persistence::Operation,
     ) -> Result<Option<u32>, String> {
         match operation {
+            persistence::Operation::SpawnTargets(surface, targets) => {
+                if let Some(ids) = targets {
+                    self.owned.insert(surface);
+                    self.spawn_targets.insert(surface, ids);
+                } else {
+                    self.spawn_targets.remove(&surface);
+                }
+                Ok(None)
+            }
+            persistence::Operation::ReserveAt(parent, surface, workspace) => {
+                self.check_spawn_target(surface, workspace)?;
+                self.allocate_index(&parent).map(Some)
+            }
             persistence::Operation::Merge => Ok(None),
             persistence::Operation::Reserve(parent) => self.allocate_index(&parent).map(Some),
             persistence::Operation::Adopt(parent, mut child) => {
@@ -306,6 +339,7 @@ impl RegistryData {
     /// 항목 어디에든 나오는 surface.
     pub(super) fn surfaces(&self) -> HashSet<u32> {
         let mut all: HashSet<u32> = self.children.keys().copied().collect();
+        all.extend(self.spawn_targets.keys().copied());
         all.extend(self.parent_of.keys().copied());
         all.extend(self.parent_of.values().copied());
         all.extend(self.next_index.keys().copied());
@@ -376,6 +410,7 @@ impl RegistryData {
     /// `gone` surface 의 자식 항목·상태와, 그래서 빈 `gone` 부모의 목록·다음 번호를 지운다.
     #[cfg(feature = "gui")]
     pub(super) fn drop_surfaces(&mut self, gone: &HashSet<u32>) {
+        self.spawn_targets.retain(|id, _| !gone.contains(id));
         for list in self.children.values_mut() {
             list.retain(|c| !gone.contains(&c.child_surface_id));
         }
@@ -754,6 +789,14 @@ impl RegistryData {
         let dead = |sid: &u32| owned.contains(sid) && !live.contains(sid);
         let mut summary = ReconcileSummary::default();
 
+        self.spawn_targets.retain(|parent, _| {
+            if dead(parent) {
+                summary.removed_parents += 1;
+                false
+            } else {
+                true
+            }
+        });
         let mut dead_parents: Vec<u32> = Vec::new();
         for (parent, list) in self.children.iter_mut() {
             let before = list.len();
@@ -797,9 +840,8 @@ impl RegistryData {
 
 /// 재시작 뒤에도 비교할 수 있도록 상태 보고 시각을 Unix epoch ms로 기록한다.
 pub fn now_epoch_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0)
 }
 
@@ -809,7 +851,8 @@ pub fn now_epoch_ms() -> u64 {
 #[cfg(feature = "gui")]
 #[cfg(test)]
 pub(crate) fn clear_on_boot(settings: &crate::settings::Settings) {
-    let Some(path) = tasty_utils::path::tasty_home().map(|d| d.join("child-terminals.json")) else {
+    let Some(path) = tasty_utils::path::tasty_home().map(|d| d.join_local("child-terminals.json"))
+    else {
         return;
     };
     if settings.general.restore_layout || !path.exists() {

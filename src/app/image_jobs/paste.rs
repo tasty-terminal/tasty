@@ -4,6 +4,7 @@
 use crate::runtime::engine_access::EngineMut;
 use crate::runtime::engine_session::EngineId;
 use crate::runtime::surface_binding::SurfaceBinding;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 붙여넣기 시점에 고정한 저장 요청. engine 이 App 에 넘기기 전까지 들고 있는 값이다.
 #[derive(Clone, Debug)]
@@ -53,7 +54,7 @@ pub(crate) fn save(file_name: &str, png_bytes: &[u8]) -> Result<SavedFile, Strin
         .prefix("tasty-clipboard-")
         .tempdir()
         .map_err(|error| format!("clipboard image directory creation failed: {error}"))?;
-    let path = directory.path().join(file_name);
+    let path = directory.path().join_local(file_name);
     std::fs::write(&path, png_bytes)
         .map_err(|error| format!("clipboard image save failed: {error}"))?;
     Ok(SavedFile { directory, path })
@@ -65,7 +66,7 @@ pub(crate) fn save_copy(file_name: &str, source: &std::path::Path) -> Result<Sav
         .prefix("tasty-clipboard-")
         .tempdir()
         .map_err(|error| format!("clipboard image directory creation failed: {error}"))?;
-    let path = directory.path().join(file_name);
+    let path = directory.path().join_local(file_name);
     std::fs::copy(source, &path).map_err(|error| format!("capture image copy failed: {error}"))?;
     Ok(SavedFile { directory, path })
 }

@@ -6,6 +6,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::process::{Command, Output, Stdio};
@@ -15,7 +17,13 @@ use std::process::{Command, Output, Stdio};
 fn fake_host(home: &std::path::Path, answer: serde_json::Value) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
-    std::fs::write(home.join("tasty.port"), port.to_string()).expect("port file");
+    std::fs::write(home.join_local("tasty.port"), port.to_string()).expect("port file");
+    tasty_ipc::connection_record::PublishedRecord::publish(
+        tasty_ipc::connection_record::InstanceIdentity::issue().unwrap(),
+        port,
+        &tasty_ipc::connection_record::record_path_for(&home.join_local("tasty.port")),
+    )
+    .expect("test listener record");
     std::thread::spawn(move || {
         let Ok((stream, _)) = listener.accept() else {
             return;

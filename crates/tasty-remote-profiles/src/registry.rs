@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use tasty_utils::file_replace::{self, Fingerprint, WriteLock};
+use tasty_utils::local_path::LocalPathExt as _;
 use toml_edit::{ArrayOfTables, Document, Item, Table, value};
 
 pub(crate) struct Registry {
@@ -94,7 +95,8 @@ impl Registry {
     pub fn reject_alias(&self, other: &Path) -> Result<()> {
         if self.target.try_exists()?
             && other.try_exists()?
-            && self.target.canonicalize()? == other.canonicalize()?
+            && tasty_utils::path_resolve::canonical_native(&self.target)?
+                == tasty_utils::path_resolve::canonical_native(other)?
         {
             bail!("registry and credential paths alias the same lock; mutation refused");
         }
@@ -145,7 +147,7 @@ pub(crate) fn typed<T: serde::de::DeserializeOwned>(table: &Table) -> Result<T> 
 pub(crate) fn managed_path(dir: &Path, name: &str, path: &Path) -> bool {
     crate::is_valid_passkey_name(name)
         && fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
-        && path == dir.join(name)
+        && path == dir.join_local(name)
         && fs::symlink_metadata(path).is_ok_and(|m| !m.file_type().is_symlink())
 }
 
@@ -155,7 +157,7 @@ mod tests {
     #[test]
     fn external_edit_after_read_rejects_replace_and_keeps_original_bytes() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("registry.toml");
+        let path = dir.path().join_local("registry.toml");
         fs::write(&path, "version=1\n").unwrap();
         let mut registry = Registry::open(path.clone()).unwrap();
         registry.doc["version"] = value(2);

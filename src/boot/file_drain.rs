@@ -48,7 +48,7 @@ fn drain_plugin_pipelines(app: &mut App, drain: &mut WriterDrain, poll_engine: &
             }
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
 }
 fn drain_with_engine_poll(app: &mut App, mut drain: WriterDrain, mut poll_engine: impl FnMut()) {
@@ -67,7 +67,7 @@ fn drain_with_engine_poll(app: &mut App, mut drain: WriterDrain, mut poll_engine
             app.services.registries.child_terminals.finish_shutdown();
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
 }
 

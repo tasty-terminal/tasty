@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_memory::MemoryStore;
 
@@ -62,7 +63,7 @@ fn id(o: ReserveOutcome) -> String {
 #[test]
 fn the_ledger_round_trips_through_instance_memory() {
     let td = tempfile::tempdir().unwrap();
-    let mut mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+    let mut mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
     let p = probe();
     let c = ctx(&p, 10);
     let granted = LedgerStore::new(&mut mem, "_host")

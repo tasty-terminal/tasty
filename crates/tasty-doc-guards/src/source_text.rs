@@ -1,5 +1,6 @@
 //! 소스 검사가 공유하는 주석·리터럴 마스킹과 Rust 파일 수집 함수.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::PathBuf;
 
 /// 공용 렉서로 주석을 가리고 주석뿐인 줄은 제거한다. 리터럴을 보존하지만 원문의 줄 번호는 유지하지 않는다.
@@ -230,7 +231,7 @@ pub fn repo_relative(rel: &std::path::Path) -> PathBuf {
 /// target 디렉터리는 제외하며 읽기 실패는 panic한다.
 pub fn rust_sources(root: &std::path::Path, scan_roots: &[&str]) -> Vec<(PathBuf, String)> {
     let mut out = Vec::new();
-    let mut stack: Vec<PathBuf> = scan_roots.iter().map(|r| root.join(r)).collect();
+    let mut stack: Vec<PathBuf> = scan_roots.iter().map(|r| root.join_local(r)).collect();
     while let Some(dir) = stack.pop() {
         let entries = std::fs::read_dir(&dir)
             .unwrap_or_else(|e| panic!("스캔 루트를 읽을 수 없다: {} — {e}", dir.display()));
@@ -288,13 +289,14 @@ pub fn is_locale_specific(c: char) -> bool {
 
 #[cfg(test)]
 mod repo_relative_tests {
+    use crate::local_path::LocalPathExt as _;
     /// Windows의 구분자 정규화를 확인한다. Linux·macOS의 통과만으로 이 변환을 검증할 수는 없다.
     #[test]
     fn repo_relative_always_yields_forward_slashes() {
         let p = std::path::PathBuf::from("crates")
-            .join("tasty-doc-guards")
-            .join("src")
-            .join("lib.rs");
+            .join_local("tasty-doc-guards")
+            .join_local("src")
+            .join_local("lib.rs");
         assert_eq!(
             super::repo_relative(&p).to_string_lossy(),
             "crates/tasty-doc-guards/src/lib.rs"

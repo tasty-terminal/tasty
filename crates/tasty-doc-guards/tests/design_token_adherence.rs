@@ -14,6 +14,7 @@
 //! src/design_token_guard.rs가 별도로 검사한다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::source_text::repo_relative;
 use tasty_doc_guards::temp_scratch::Scratch;
 
@@ -303,7 +304,7 @@ fn the_gpu_scan_root_is_a_directory_not_a_file() {
     let root = tasty_doc_guards::repo_root();
     let root = root.as_path();
     let mut files = Vec::new();
-    gather_rs_files(&root.join("src/gfx/gpu"), &mut files);
+    gather_rs_files(&root.join_local("src/gfx/gpu"), &mut files);
     assert!(
         files.len() >= 2,
         "src/gfx/gpu 에서 걷은 .rs 가 {} 개다 — 경로를 확인할 것",
@@ -404,7 +405,7 @@ fn collect_violations(
     detect: &dyn Fn(&str, &str, &str) -> Option<String>,
     out: &mut Vec<String>,
 ) {
-    let path = root.join(target);
+    let path = root.join_local(target);
     let mut files = Vec::new();
     gather_rs_files(&path, &mut files);
     assert!(
@@ -472,7 +473,7 @@ fn no_literal_margin_fields_or_item_spacing() {
     let root = root.as_path();
     let mut violations = Vec::new();
     for target in SCAN_ROOTS {
-        let path = root.join(target);
+        let path = root.join_local(target);
         let mut files = Vec::new();
         gather_rs_files(&path, &mut files);
         assert!(
@@ -753,7 +754,7 @@ fn length_setter_literals_under(
     let mut out = Vec::new();
     let mut scanned = 0usize;
     for target in scan_roots {
-        let path = root.join(target);
+        let path = root.join_local(target);
         let mut files = Vec::new();
         gather_rs_files(&path, &mut files);
         assert!(
@@ -863,10 +864,10 @@ fn the_walk_and_the_length_reader_answer_on_a_substituted_tree() {
 
     let probe = Scratch::new("design-token-reader");
     let root = probe.path();
-    std::fs::create_dir_all(root.join("zone/deep")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(root.join_local("zone/deep")).expect("합성 트리를 만들지 못했다");
 
     std::fs::write(
-        root.join("zone/a.rs"),
+        root.join_local("zone/a.rs"),
         format!(
             "fn build(ui: &mut Ui) {{\n    \
                  ui.{outer}12.5);\n    \
@@ -878,18 +879,18 @@ fn the_walk_and_the_length_reader_answer_on_a_substituted_tree() {
     )
     .expect("합성 소스 실패");
     std::fs::write(
-        root.join("zone/deep/b.rs"),
+        root.join_local("zone/deep/b.rs"),
         format!("fn deep(ui: &mut Ui) {{\n    ui.{inner}120.0);\n}}\n"),
     )
     .expect("합성 하위 소스 실패");
     std::fs::write(
-        root.join("zone/notes.md"),
+        root.join_local("zone/notes.md"),
         format!("문서가 `ui.{outer}42.0)` 를 인용한다\n"),
     )
     .expect("합성 문서 실패");
 
     let mut files = Vec::new();
-    gather_rs_files(&root.join("zone"), &mut files);
+    gather_rs_files(&root.join_local("zone"), &mut files);
     let mut rels: Vec<String> = files
         .iter()
         .map(|p| {

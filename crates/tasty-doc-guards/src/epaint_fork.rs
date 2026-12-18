@@ -8,6 +8,7 @@
 //!
 //! 행을 바꾸는 조건과 절차는 docs/dev-guide/plugin-packaging.md 의 "계약 호환 가드" 절이다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -574,7 +575,7 @@ pub fn find_fork(sha: &str) -> Result<GitFork, String> {
             )
         });
     }
-    let db = cargo_home()?.join("git").join("db");
+    let db = cargo_home()?.join_local("git").join_local("db");
     let mut tried = Vec::new();
     for dir in std::fs::read_dir(&db).into_iter().flatten().flatten() {
         let path = dir.path();
@@ -619,6 +620,10 @@ fn resolve_git_dir(given: &Path) -> Result<PathBuf, String> {
     Ok(PathBuf::from(String::from_utf8_lossy(&out.stdout).trim()))
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "호스트와 독립된 빌드 도구에서 Cargo 홈 규칙 사용"
+)]
 fn cargo_home() -> Result<PathBuf, String> {
     if let Some(home) = std::env::var_os("CARGO_HOME") {
         return Ok(PathBuf::from(home));

@@ -23,6 +23,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// (경로, 허용 코드 조각). 해당 조각을 담은 줄만 면제한다.
 /// vendor/tiny_http의 상류 코드를 불필요하게 수정하지 않기 위한 예외다(docs/features/webhook/index.md).
@@ -1658,7 +1659,7 @@ fn is_own_target(rel: &str) -> bool {
 fn crate_roots(root: &Path, rel: &str) -> Vec<PathBuf> {
     let dir = if let Some(rest) = rel.strip_prefix("crates/") {
         match rest.split_once('/') {
-            Some((name, _)) => root.join("crates").join(name),
+            Some((name, _)) => root.join_local("crates").join_local(name),
             None => root.to_path_buf(),
         }
     } else {
@@ -1666,7 +1667,7 @@ fn crate_roots(root: &Path, rel: &str) -> Vec<PathBuf> {
     };
     ["src/lib.rs", "src/main.rs"]
         .iter()
-        .map(|n| dir.join(n))
+        .map(|n| dir.join_local(n))
         .filter(|p| p.is_file())
         .collect()
 }
@@ -3657,9 +3658,9 @@ mod helper_tests {
         );
         // 운영 경로: 실제 루트 파일을 읽는 `root_expect` 와 `file_report` 를 거쳐 안내가 나온다.
         let repo = tasty_doc_guards::temp_scratch::Scratch::new("letguard-root-expect");
-        let src = repo.path().join("src");
+        let src = repo.path().join_local("src");
         fs::create_dir_all(&src).expect("src 디렉터리");
-        let lib = src.join("lib.rs");
+        let lib = src.join_local("lib.rs");
         fs::write(&lib, root).expect("루트 파일");
         let roots = [lib];
         assert_eq!(root_expect(&roots), Some(&roots[0]));

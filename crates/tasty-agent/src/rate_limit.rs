@@ -268,11 +268,12 @@ fn sanitize(s: &str) -> String {
 mod tests {
     use super::*;
     use tasty_memory::MemoryStore;
+    use tasty_utils::local_path::LocalPathExt as _;
     use tempfile::TempDir;
 
     fn fresh() -> (TempDir, MemoryStore) {
         let td = tempfile::tempdir().unwrap();
-        let mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+        let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
         (td, mem)
     }
 

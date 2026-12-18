@@ -58,7 +58,7 @@ fn delayed_worker_keeps_cache_reads_available_and_publishes_only_a_committed_del
     let mut cache = PresetStore::load_from(root.path().into());
     cache.save_workspace(ws("dev")).unwrap();
     let mut worker = cache.clone();
-    let path = root.path().join("workspace/dev.toml");
+    let path = root.path().join_local("workspace/dev.toml");
     let before = std::fs::read(&path).unwrap();
     let held = tasty_utils::file_replace::lock(&path).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -96,7 +96,7 @@ fn external_edit_and_failed_replacement_never_publish_new_values() {
     let root = tempfile::tempdir().unwrap();
     let mut store = PresetStore::load_from(root.path().into());
     store.save_workspace(ws("dev")).unwrap();
-    let path = root.path().join("workspace/dev.toml");
+    let path = root.path().join_local("workspace/dev.toml");
     std::fs::write(&path, "# external edit\n").unwrap();
     let error = store
         .save_command("", Some("dev"), true, value("dev", "discard"))
@@ -105,7 +105,7 @@ fn external_edit_and_failed_replacement_never_publish_new_values() {
     assert_eq!(store.get_workspace("dev").unwrap().subtitle, "");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "# external edit\n");
 
-    let blocked = root.path().join("workspace/new.toml.lock");
+    let blocked = root.path().join_local("workspace/new.toml.lock");
     std::fs::create_dir(blocked).unwrap();
     assert!(
         store
@@ -113,17 +113,17 @@ fn external_edit_and_failed_replacement_never_publish_new_values() {
             .is_err()
     );
     assert!(store.get_workspace("new").is_none());
-    assert!(!root.path().join("workspace/new.toml").exists());
+    assert!(!root.path().join_local("workspace/new.toml").exists());
 }
 
 #[test]
 fn unreadable_and_damaged_originals_are_protected_and_reserve_their_names() {
     let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join("workspace");
-    std::fs::create_dir_all(dir.join("unreadable.toml")).unwrap();
-    std::fs::write(dir.join("unreadable.toml/keep"), "original").unwrap();
+    let dir = root.path().join_local("workspace");
+    std::fs::create_dir_all(dir.join_local("unreadable.toml")).unwrap();
+    std::fs::write(dir.join_local("unreadable.toml/keep"), "original").unwrap();
     let damaged = "private='PRESET_PRIVATE_SENTINEL'\n[[broken\n";
-    std::fs::write(dir.join("dev.toml"), damaged).unwrap();
+    std::fs::write(dir.join_local("dev.toml"), damaged).unwrap();
     let mut store = PresetStore::load_from(root.path().into());
     let error = store
         .save_command("", Some("dev"), true, value("dev", "discard"))
@@ -147,11 +147,11 @@ fn unreadable_and_damaged_originals_are_protected_and_reserve_their_names() {
         matches!(change, Some(PresetChange::Saved(OwnedPreset::Workspace(p))) if p.name == "dev-2")
     );
     assert_eq!(
-        std::fs::read_to_string(dir.join("dev.toml")).unwrap(),
+        std::fs::read_to_string(dir.join_local("dev.toml")).unwrap(),
         damaged
     );
     assert_eq!(
-        std::fs::read_to_string(dir.join("unreadable.toml/keep")).unwrap(),
+        std::fs::read_to_string(dir.join_local("unreadable.toml/keep")).unwrap(),
         "original"
     );
 }
@@ -163,16 +163,16 @@ fn save_preserves_link_and_permissions_and_rejects_a_retargeted_link() {
     let root = tempfile::tempdir().unwrap();
     let mut initial = PresetStore::load_from(root.path().into());
     initial.save_workspace(ws("target")).unwrap();
-    let dir = root.path().join("workspace");
-    let target = dir.join("target.toml");
+    let dir = root.path().join_local("workspace");
+    let target = dir.join_local("target.toml");
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
-    symlink("target.toml", dir.join("alias.toml")).unwrap();
+    symlink("target.toml", dir.join_local("alias.toml")).unwrap();
     let mut store = PresetStore::load_from(root.path().into());
     store
         .save_command("", Some("alias"), true, value("alias", "saved"))
         .unwrap();
     assert!(
-        std::fs::symlink_metadata(dir.join("alias.toml"))
+        std::fs::symlink_metadata(dir.join_local("alias.toml"))
             .unwrap()
             .is_symlink()
     );
@@ -181,14 +181,14 @@ fn save_preserves_link_and_permissions_and_rejects_a_retargeted_link() {
         0o640
     );
     let saved = std::fs::read(&target).unwrap();
-    std::fs::write(dir.join("other.toml"), &saved).unwrap();
-    std::fs::remove_file(dir.join("alias.toml")).unwrap();
-    symlink("other.toml", dir.join("alias.toml")).unwrap();
+    std::fs::write(dir.join_local("other.toml"), &saved).unwrap();
+    std::fs::remove_file(dir.join_local("alias.toml")).unwrap();
+    symlink("other.toml", dir.join_local("alias.toml")).unwrap();
     assert!(
         store
             .save_command("", Some("alias"), true, value("alias", "discard"))
             .is_err()
     );
     assert_eq!(std::fs::read(&target).unwrap(), saved);
-    assert_eq!(std::fs::read(dir.join("other.toml")).unwrap(), saved);
+    assert_eq!(std::fs::read(dir.join_local("other.toml")).unwrap(), saved);
 }

@@ -13,6 +13,7 @@
 //! ```
 
 use tasty_doc_guards::env_isolation::census;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::repo_root;
 
 // src와 crates 외에 통합 테스트의 환경 변경을 찾도록 루트 tests도 포함한다.
@@ -33,9 +34,13 @@ const MIN_SERIALIZED: usize = 15;
 fn census_keeps_token_free_parents_and_file_counts() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("env-census");
     let root = scratch.path();
-    std::fs::create_dir(root.join("src")).unwrap();
-    std::fs::create_dir(root.join("tests")).unwrap();
-    std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"probe\"\n").unwrap();
+    std::fs::create_dir(root.join_local("src")).unwrap();
+    std::fs::create_dir(root.join_local("tests")).unwrap();
+    std::fs::write(
+        root.join_local("Cargo.toml"),
+        "[package]\nname = \"probe\"\n",
+    )
+    .unwrap();
     for (path, source) in [
         ("src/lib.rs", "#[cfg(test)]\nmod env_cases;\n"),
         (
@@ -53,7 +58,7 @@ fn census_keeps_token_free_parents_and_file_counts() {
         ),
         ("tests/empty.rs", "#[test]\nfn empty() {}\n"),
     ] {
-        std::fs::write(root.join(path), source).unwrap();
+        std::fs::write(root.join_local(path), source).unwrap();
     }
     let c = census(root, &["src", "tests"]);
     assert_eq!(c.files_scanned, 6);

@@ -26,11 +26,13 @@ pub mod layouts_remote_row;
 pub mod layouts_settled;
 pub mod overlays_resize;
 pub mod overlays_settled;
+pub mod plugin_setup;
 pub mod plugins_settled;
 pub mod popup_frame;
 pub mod spacing;
 pub mod spec;
 pub mod surface_focus;
+pub mod surface_states;
 pub mod theme;
 pub mod toast_card;
 pub mod typography;
@@ -872,6 +874,7 @@ pub fn pages() -> Vec<Page> {
         Page {
             category: Category::Overlays,
             sections: vec![
+                single("plugin-setup-popup", "Integration setup", "Codex — optional shell integration after package approval", None, plugin_setup::draw),
                 single("html-notices-one-at-a-time","HTML notice queue","One floating card above a fixed page",None,widgets::html_remote_banner::draw_queue),
                 single("preset-kind-icons","Preset kind icons","Built-in, plugin and missing surface kinds",None,components::preset_editor::draw_kinds),
                 single("notification-sources","Notification sources","Surface, workspace, plugin, host and no source",None,components::notification_panel::draw_sources),
@@ -1156,6 +1159,8 @@ pub fn pages() -> Vec<Page> {
                     Some("540px · surface-raised · spawns under the title bar"),
                     components::command_palette::draw,
                 ),
+                single("screenshot-queue",crate::i18n::t("screenshot_queue.title"),"Reorder and restore screenshots",Some("Independent strips for the queue and history"),components::capture_queue::draw),
+                single("screenshot-selector",crate::i18n::t("screenshot_queue.capture_title"),"Choose regions",Some("Floating controls on the desktop preview"),components::capture_queue::selector),
                 single(
                     "tools",
                     "Tools menu",
@@ -1672,7 +1677,7 @@ pub fn pages() -> Vec<Page> {
                         spec(
                             "settings-file-handlers",
                             "Handler › File Handlers",
-                            "two-line rows · prio · <detector> → <action> · add card with action kinds · Save-pending Undo",
+                            "prio · <detector> → <action> · Open in for surfaces · add card with action kinds · Save-pending Undo",
                             components::settings_file_handlers::draw_file_handlers,
                         ),
                         spec(
@@ -2027,6 +2032,11 @@ pub fn pages() -> Vec<Page> {
         Page {
             category: Category::Layouts,
             sections: vec![
+                single("surface-state-screens", "Surface states", "Paused, disconnected, off and creation failure", None, surface_states::screens),
+                single("surface-state-kinds", crate::i18n::t("plugins.surface_kinds"), "Content beds and focus edges", None, surface_states::kinds),
+                single("surface-state-power", "Power transitions", "Waiting and failed operations", None, surface_states::power),
+                single("surface-state-loading", "Loading", "Replacement and dimmed content", None, surface_states::loading),
+                single("surface-state-scopes", "Loading scope", "Only the affected region waits", None, surface_states::scopes),
                 section(
                     "sidebar",
                     "Sidebar",

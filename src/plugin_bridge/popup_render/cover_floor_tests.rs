@@ -78,6 +78,7 @@ pub(crate) struct Seen {
     pub(crate) window_area_allowed: Option<bool>,
     /// 창 내용 자리 Foreground Area 의 버튼 id.
     pub(crate) window_area_button: Option<Id>,
+    window_area_clicked: bool,
 }
 
 /// 메인 창 장면. host 정의를 모두 등록하고 plugin 매니저는 비어 있다.
@@ -247,7 +248,11 @@ impl Scene {
                     egui::Area::new(id)
                         .order(Order::Foreground)
                         .fixed_pos(Pos2::new(8.0, 860.0))
-                        .show(ctx, |ui| seen.window_area_button = Some(ui.button("x").id));
+                        .show(ctx, |ui| {
+                            let response = ui.button("x");
+                            seen.window_area_button = Some(response.id);
+                            seen.window_area_clicked = response.clicked();
+                        });
                 }
                 if stage {
                     // 무대 패스는 팝업 층과 패스 끝 등록을 그리지 않는다.
@@ -685,7 +690,7 @@ fn a_tab_right_after_a_user_open_stays_off_the_window_widgets() {
     }
 }
 
-/// T-PC-6: Given 보이는 surface 의 plugin Surface 덮개만 있다, When Tab 을 치면, Then 막이는 그려지지만 창 하한은
+/// T-PC-6: Given 포커스를 받지 않은 plugin Surface 덮개만 있다, When Tab 을 치면, Then 막이는 그려지지만 창 하한은
 /// 없고 Tab 은 창 입력칸으로 간다.
 #[test]
 fn a_plugin_surface_cover_puts_no_window_floor() {
@@ -706,6 +711,10 @@ fn a_plugin_surface_cover_puts_no_window_floor() {
     );
     assert_eq!(seen.end_floor, None, "end floor");
     assert_eq!(seen.start_floor, None, "start floor");
+    // Normalization can focus a cover over the only surface. Exercise
+    // navigation outside it after focus has moved to the window.
+    s.state.popups.set_focus(None);
+    assert!(s.state.live_key_owner().is_none());
     s.press(tab());
     assert_eq!(s.focused(), Some(Id::new(SIDE_A)));
 }
@@ -1180,4 +1189,92 @@ fn host_hit_testing_and_plugin_paint_share_the_current_placement() {
             assert_eq!(!state.popup_paint.plugin.covers.is_empty(), drawn);
         });
     }
+}
+
+#[test]
+fn window_buttons_cannot_take_a_click_before_or_after_a_cover_opens() {
+    fn click(s: &mut Scene, pos: Pos2) -> bool {
+        s.input.queue_mut().push(egui::Event::PointerMoved(pos));
+        s.pass();
+        s.input.press(&mut s.state, &s.session.core_state, pos);
+        s.pass();
+        s.input.queue_mut().push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        });
+        s.pass().window_area_clicked
+    }
+
+    for before in [true, false] {
+        let mut s = Scene::new();
+        let id = Id::new("window_button_behind_cover");
+        let layer = LayerId::new(Order::Foreground, id);
+        if before {
+            s.window_area = Some(id);
+            s.settle();
+        }
+        s.open_plugin_by_user(P);
+        s.settle();
+        s.window_area = Some(id);
+        s.settle();
+        let button = s.pass().window_area_button.unwrap();
+        let point = s.ctx.read_response(button).unwrap().rect.center();
+        assert!(
+            ordered_above(&s.ctx, plugin_block(P), layer),
+            "before={before}"
+        );
+        assert!(
+            !click(&mut s, point),
+            "covered button received click, before={before}"
+        );
+        assert!(ordered_above(&s.ctx, plugin_block(P), layer));
+        s.close_plugin(P);
+        s.settle();
+        let unblocked = s.pass();
+        assert_eq!(unblocked.window_area_allowed, Some(true));
+        let response = s
+            .ctx
+            .read_response(unblocked.window_area_button.unwrap())
+            .unwrap();
+        let exposed = response.rect.center();
+        assert_eq!(
+            s.ctx.layer_id_at(exposed),
+            Some(layer),
+            "button is topmost after closing"
+        );
+        assert!(
+            click(&mut s, exposed),
+            "uncovered button missed click, before={before}, covered={point:?}, exposed={exposed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_focused_partial_cover_from_a_plugin_releases_tab_when_closed() {
+    let mut s = Scene::new();
+    s.surface = Some(Rect::from_min_size(
+        Pos2::new(600.0, 0.0),
+        Vec2::new(680.0, 900.0),
+    ));
+    s.add_plugin(P, PopupScopeDecl::Surface, true);
+    crate::plugin_bridge::popup_scope::focus_opened_popup(
+        &mut s.state,
+        &s.mgr,
+        P,
+        crate::plugin_bridge::popup_scope::PopupOpener::UserCommand,
+    );
+    s.settle();
+    for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+        s.input.queue_mut().push(key(Key::Tab, modifiers));
+        let seen = s.pass();
+        assert_eq!(seen.start_floor, Some(plugin_block(P)));
+        assert_eq!(seen.end_floor, None);
+        assert!(!s.on_side());
+    }
+    s.close_plugin(P);
+    s.settle();
+    s.press_tab();
+    assert!(s.on_side());
 }

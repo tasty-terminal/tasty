@@ -4,6 +4,7 @@
 //! shutdown 발송을 다음 대기 단계로 옮기면 순서가 유지돼도 다른 정리와 대기를 겹칠 수 없게 된다.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 const HOME: &str = "src/app/shutdown_machine.rs";
 const STEP: &str = "fn shutdown_step_closing_surfaces";
@@ -13,7 +14,7 @@ const THEN: &str = "self.begin_plugin_shutdown()";
 /// 첫 종료 프레임이 즉시 표시될 수 있으므로 네이티브 자식 숨김을 그보다 먼저 실행해야 한다.
 #[test]
 fn shutdown_entry_hides_native_children_before_the_first_drive() {
-    let src = std::fs::read_to_string(repo_root().join(HOME)).unwrap();
+    let src = std::fs::read_to_string(repo_root().join_local(HOME)).unwrap();
     let body = strip_comments(&fn_body(&src, "fn begin_shutdown").unwrap());
     assert!(
         body.contains("self.start_shutdown("),
@@ -32,7 +33,7 @@ fn shutdown_entry_hides_native_children_before_the_first_drive() {
 }
 
 fn step_body() -> String {
-    let path = repo_root().join(HOME);
+    let path = repo_root().join_local(HOME);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{HOME} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");

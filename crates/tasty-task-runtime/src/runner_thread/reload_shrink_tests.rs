@@ -2,6 +2,7 @@
 
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::task::TaskCreateOpts;
 use tasty_agent::task::attempt::SHRUNK_ERROR_LIMIT;
@@ -12,7 +13,7 @@ use super::*;
 
 fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
     let td = tempfile::tempdir().unwrap();
-    let mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
     let ctx = RunnerContext {
         scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),

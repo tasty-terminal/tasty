@@ -4,6 +4,7 @@
 //! 규칙: `docs/principles/plugins.md`의 "인증과 설치 경고" 절.
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 공식 플러그인만 쓰는 id 접두.
 pub const RESERVED_ID_PREFIX: &str = "com.tasty.";
@@ -69,7 +70,7 @@ pub(crate) fn bundle_identity_mismatch(expected: &str, dir: &Path) -> Option<Str
 /// 버전 부족을 경고만 하는 빌드에서는 높은 요구 버전이 경고로 끝나고 id 검사를 이어 가므로
 /// `Ok(Some)`일 수 있다.
 pub(crate) fn bundle_source(bundle: &Path, id: &str) -> Result<Option<std::path::PathBuf>, String> {
-    let src = bundle.join(id);
+    let src = bundle.join_local(id);
     if !src.is_dir() {
         tracing::debug!(
             "builtin plugin '{id}' not in bundle ({}), skipping",

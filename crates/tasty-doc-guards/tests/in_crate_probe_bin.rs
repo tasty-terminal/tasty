@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const BIN: &str = env!("CARGO_BIN_EXE_in-crate-probe");
 
@@ -17,7 +18,7 @@ impl Tmp {
     fn new(tag: &str) -> Self {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let ordinal = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let d = std::env::temp_dir().join(format!(
+        let d = std::env::temp_dir().join_local(format!(
             "tasty-probebin-{}-{tag}-{ordinal}",
             std::process::id()
         ));
@@ -35,35 +36,35 @@ impl Drop for Tmp {
 const B_RS: &str = "pub(crate) fn uses() -> u8 {\n    super::a::S::new().x()\n}\n";
 
 fn crate_fixture(root: &Path) {
-    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join_local("src")).unwrap();
     std::fs::write(
-        root.join("Cargo.toml"),
+        root.join_local("Cargo.toml"),
         "[package]\nname = \"probedemo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
     )
     .unwrap();
     std::fs::write(
-        root.join("Cargo.lock"),
+        root.join_local("Cargo.lock"),
         "version = 4\n\n[[package]]\nname = \"probedemo\"\nversion = \"0.1.0\"\n",
     )
     .unwrap();
     std::fs::write(
-        root.join("src/lib.rs"),
+        root.join_local("src/lib.rs"),
         "mod a;\nmod b;\npub fn run() -> u8 {\n    b::uses()\n}\n",
     )
     .unwrap();
     std::fs::write(
-        root.join("src/a.rs"),
+        root.join_local("src/a.rs"),
         "pub(crate) struct S {\n    x: u8,\n}\nimpl S {\n    pub(crate) fn new() -> Self {\n        S { x: 0 }\n    }\n    \
          pub(crate) fn x(&self) -> u8 {\n        self.x\n    }\n}\n",
     )
     .unwrap();
-    std::fs::write(root.join("src/b.rs"), B_RS).unwrap();
+    std::fs::write(root.join_local("src/b.rs"), B_RS).unwrap();
 }
 
 fn probe(dir: &Path, name: &str, head: &str, body: &str) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
-        dir.join(format!("{name}.probe")),
+        dir.join_local(format!("{name}.probe")),
         format!("//@ why: 시험\n//@ package: probedemo\n{head}{body}\n"),
     )
     .unwrap();
@@ -73,7 +74,7 @@ fn run(root: &Path, args: &[&str]) -> (i32, String) {
     let out: Output = Command::new(BIN)
         .args(args)
         .current_dir(root)
-        .env("CARGO_TARGET_DIR", root.join("target"))
+        .env("CARGO_TARGET_DIR", root.join_local("target"))
         .output()
         .expect("in-crate-probe 실행");
     let text = format!(
@@ -92,7 +93,7 @@ fn location_decides_and_the_target_is_restored() {
     let tmp = Tmp::new("loc");
     let root = &tmp.0;
     crate_fixture(root);
-    let set = root.join("probes/ok");
+    let set = root.join_local("probes/ok");
     probe(
         &set,
         "sibling_literal",
@@ -124,7 +125,7 @@ fn location_decides_and_the_target_is_restored() {
         "{text}"
     );
     assert_eq!(
-        std::fs::read_to_string(root.join("src/b.rs")).unwrap(),
+        std::fs::read_to_string(root.join_local("src/b.rs")).unwrap(),
         B_RS
     );
 }
@@ -134,7 +135,7 @@ fn a_failure_for_another_reason_or_a_compiling_body_is_not_ok() {
     let tmp = Tmp::new("bad");
     let root = &tmp.0;
     crate_fixture(root);
-    let set = root.join("probes/bad");
+    let set = root.join_local("probes/bad");
     // 이름을 못 찾는 실패는 기대한 비공개 필드 실패가 아니다.
     probe(
         &set,
@@ -160,7 +161,7 @@ fn a_failure_for_another_reason_or_a_compiling_body_is_not_ok() {
         "{text}"
     );
     assert_eq!(
-        std::fs::read_to_string(root.join("src/b.rs")).unwrap(),
+        std::fs::read_to_string(root.join_local("src/b.rs")).unwrap(),
         B_RS
     );
 }
@@ -170,7 +171,7 @@ fn a_missing_target_is_not_run_and_not_a_pass() {
     let tmp = Tmp::new("miss");
     let root = &tmp.0;
     crate_fixture(root);
-    let set = root.join("probes/miss");
+    let set = root.join_local("probes/miss");
     probe(
         &set,
         "later",
@@ -194,7 +195,7 @@ fn a_left_marker_and_bad_input_are_refused() {
     let tmp = Tmp::new("refuse");
     let root = &tmp.0;
     crate_fixture(root);
-    let set = root.join("probes/one");
+    let set = root.join_local("probes/one");
     probe(
         &set,
         "sibling_literal",
@@ -202,18 +203,18 @@ fn a_left_marker_and_bad_input_are_refused() {
         LITERAL,
     );
     let left = format!("{B_RS}// in-crate-probe: old begin\n");
-    std::fs::write(root.join("src/b.rs"), &left).unwrap();
+    std::fs::write(root.join_local("src/b.rs"), &left).unwrap();
     let (code, text) = run(root, &["probes/one"]);
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("앞 실행의 프로브 표지"), "{text}");
     assert_eq!(
-        std::fs::read_to_string(root.join("src/b.rs")).unwrap(),
+        std::fs::read_to_string(root.join_local("src/b.rs")).unwrap(),
         left
     );
     let (code, text) = run(root, &["--help"]);
     assert_eq!(code, 2, "{text}");
     probe(
-        &root.join("probes/broken"),
+        &root.join_local("probes/broken"),
         "no_expect",
         "//@ target: src/b.rs\n",
         "fn f() {}",

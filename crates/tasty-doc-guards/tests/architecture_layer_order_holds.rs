@@ -5,23 +5,22 @@
 
 use std::collections::BTreeMap;
 use tasty_doc_guards::crate_layers::{internal_deps, inversions, sections};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const DOC: &str = "docs/architecture/index.md";
 
 /// 문서가 본문에 이유와 함께 적은 예외 — `(소비자, 의존, 근거)`.
-const EXCEPTIONS: &[(&str, &str, &str)] = &[
-    (
-        "tasty-remote",
-        "tasty-ipc",
-        "원격 client가 IPC 요청과 SSH 연결을 조합한다. SSH 처리는 tasty-remote 내부 모듈이 맡는다(docs/architecture/index.md).",
-    ),
-];
+const EXCEPTIONS: &[(&str, &str, &str)] = &[(
+    "tasty-remote",
+    "tasty-ipc",
+    "원격 client가 IPC 요청과 SSH 연결을 조합한다. SSH 처리는 tasty-remote 내부 모듈이 맡는다(docs/architecture/index.md).",
+)];
 
 fn crate_names(root: &std::path::Path) -> Vec<String> {
-    let mut v: Vec<String> = std::fs::read_dir(root.join("crates"))
+    let mut v: Vec<String> = std::fs::read_dir(root.join_local("crates"))
         .expect("crates/ 를 못 읽었다")
         .flatten()
-        .filter(|e| e.path().join("Cargo.toml").is_file())
+        .filter(|e| e.path().join_local("Cargo.toml").is_file())
         .filter_map(|e| e.file_name().into_string().ok())
         .collect();
     v.sort();
@@ -32,7 +31,7 @@ fn crate_names(root: &std::path::Path) -> Vec<String> {
 fn every_crate_is_enumerated_in_exactly_one_section() {
     let root = tasty_doc_guards::repo_root();
     let names = crate_names(&root);
-    let doc = std::fs::read_to_string(root.join(DOC)).expect("아키텍처 문서를 못 읽었다");
+    let doc = std::fs::read_to_string(root.join_local(DOC)).expect("아키텍처 문서를 못 읽었다");
     let secs = sections(&doc, &names);
 
     let mut seen: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -60,14 +59,18 @@ fn every_crate_is_enumerated_in_exactly_one_section() {
 fn dependencies_only_flow_down_the_section_order() {
     let root = tasty_doc_guards::repo_root();
     let names = crate_names(&root);
-    let doc = std::fs::read_to_string(root.join(DOC)).expect("아키텍처 문서를 못 읽었다");
+    let doc = std::fs::read_to_string(root.join_local(DOC)).expect("아키텍처 문서를 못 읽었다");
     let secs = sections(&doc, &names);
 
     let deps: BTreeMap<String, Vec<String>> = names
         .iter()
         .map(|n| {
-            let m = std::fs::read_to_string(root.join("crates").join(n).join("Cargo.toml"))
-                .unwrap_or_else(|e| panic!("{n}/Cargo.toml: {e}"));
+            let m = std::fs::read_to_string(
+                root.join_local("crates")
+                    .join_local(n)
+                    .join_local("Cargo.toml"),
+            )
+            .unwrap_or_else(|e| panic!("{n}/Cargo.toml: {e}"));
             (n.clone(), internal_deps(&m, &names))
         })
         .collect();

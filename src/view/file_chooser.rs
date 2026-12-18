@@ -11,6 +11,9 @@ mod directory_tests;
 #[cfg(test)]
 mod folder_tests;
 mod window;
+
+use tasty_utils::local_path::LocalPathExt as _;
+
 pub(crate) use window::{WindowFileChooser, folder_size, register, start_directory};
 
 use crate::adapters::ui::popup::file_picker::save;
@@ -131,9 +134,7 @@ impl LocalFileChooser {
         mode: FileChooserMode,
         filters: Vec<String>,
     ) {
-        let start = directories::BaseDirs::new()
-            .map(|d| d.home_dir().to_path_buf())
-            .unwrap_or_else(|| PathBuf::from("/"));
+        let start = tasty_utils::path::os_home_dir().unwrap_or_else(|| PathBuf::from("/"));
         self.begin_at(consumer, mode, filters, start);
     }
 
@@ -309,7 +310,7 @@ impl ChooserSession {
     }
 
     fn ancestors(&self) -> Vec<String> {
-        path_ancestors(false, &self.current_dir.to_string_lossy())
+        path_ancestors(None, &self.current_dir.to_string_lossy())
     }
 
     fn visible(&self, e: &DirEntryInfo) -> bool {
@@ -337,7 +338,7 @@ impl ChooserSession {
             .filter(|name| self.is_dir_entry(name))
             .map_or_else(
                 || self.current_dir.clone(),
-                |name| self.current_dir.join(name),
+                |name| self.current_dir.join_local(name),
             )
     }
 
@@ -421,7 +422,7 @@ impl ChooserSession {
                 None
             }
             FilePickerAction::NavigateInto(name) => {
-                let target = self.current_dir.join(name);
+                let target = self.current_dir.join_local(name);
                 self.navigate(target);
                 None
             }
@@ -460,12 +461,12 @@ impl ChooserSession {
                 // 고른 것이 폴더면 확정은 **그 폴더로 들어간다** — 더블클릭 말고 키보드로
                 // 내려가는 길이 이것이다(디자인 제스처 표).
                 if self.is_dir_entry(&name) {
-                    self.navigate(self.current_dir.join(&name));
+                    self.navigate(self.current_dir.join_local(&name));
                     return None;
                 }
                 // view 의 활성 조건을 우회해도 디렉토리를 파일로 확정하지 않는다.
                 self.is_file_entry(&name)
-                    .then(|| FileChooserOutcome::confirmed(self.current_dir.join(&name)))
+                    .then(|| FileChooserOutcome::confirmed(self.current_dir.join_local(&name)))
             }
             // 저장 모드의 파일 행 더블클릭은 고르기와 같다 — 덮어쓰기 경고를 보지 않고 기존
             // 파일을 확정하는 길을 만들지 않는다.
@@ -475,7 +476,7 @@ impl ChooserSession {
             }
             FilePickerAction::ConfirmEntry(name) => self
                 .is_file_entry(&name)
-                .then(|| FileChooserOutcome::confirmed(self.current_dir.join(name))),
+                .then(|| FileChooserOutcome::confirmed(self.current_dir.join_local(name))),
         }
     }
 
@@ -505,7 +506,7 @@ fn draw_view(
         .ancestors()
         .iter()
         .map(|full| CrumbView {
-            label: crumb_label(false, full),
+            label: crumb_label(None, full),
         })
         .collect();
     let entries: Vec<FilePickerEntryView> = s
@@ -628,9 +629,9 @@ mod tests {
             .tempdir()
             .expect("mkdir");
         let dir = owned.path().to_path_buf();
-        std::fs::create_dir_all(dir.join("sub")).expect("mkdir");
-        std::fs::write(dir.join("a.lua"), "x").expect("write");
-        std::fs::write(dir.join("b.txt"), "x").expect("write");
+        std::fs::create_dir_all(dir.join_local("sub")).expect("mkdir");
+        std::fs::write(dir.join_local("a.lua"), "x").expect("write");
+        std::fs::write(dir.join_local("b.txt"), "x").expect("write");
         (owned, dir)
     }
 
@@ -676,7 +677,7 @@ mod tests {
         assert_eq!(ch.take_outcome("someone_else"), None);
         assert_eq!(
             ch.take_outcome(C),
-            Some(FileChooserOutcome::confirmed(dir.join("a.lua")))
+            Some(FileChooserOutcome::confirmed(dir.join_local("a.lua")))
         );
         assert_eq!(ch.take_outcome(C), None, "결과는 한 번만 가져간다");
     }
@@ -724,7 +725,7 @@ mod tests {
         );
         assert_eq!(
             s.current_dir,
-            dir.join("sub"),
+            dir.join_local("sub"),
             "확정하면 선택한 폴더로 이동해야 한다"
         );
         s.apply(FilePickerAction::NavigateUp);
@@ -732,7 +733,7 @@ mod tests {
         s.apply(FilePickerAction::Select("b.txt".into()));
         assert_eq!(
             s.apply(FilePickerAction::ConfirmEntry("b.txt".into())),
-            Some(FileChooserOutcome::confirmed(dir.join("b.txt"))),
+            Some(FileChooserOutcome::confirmed(dir.join_local("b.txt"))),
             "열기 모드 파일 더블클릭이 확정이 아니다"
         );
 
@@ -755,7 +756,7 @@ mod tests {
         settle(s);
         assert_eq!(
             s.current_dir,
-            dir.join("sub"),
+            dir.join_local("sub"),
             "폴더를 더블클릭하면 해당 폴더로 이동해야 한다"
         );
         s.apply(FilePickerAction::NavigateUp);
@@ -779,7 +780,7 @@ mod tests {
         let s = session(&mut ch);
         s.apply(FilePickerAction::NavigateInto("sub".into()));
         settle(s);
-        assert_eq!(s.current_dir, dir.join("sub"));
+        assert_eq!(s.current_dir, dir.join_local("sub"));
         assert!(s.load == FpViewState::Empty);
         s.apply(FilePickerAction::NavigateUp);
         settle(s);
@@ -797,7 +798,7 @@ mod tests {
             C,
             FileChooserMode::Open,
             Vec::new(),
-            dir.join("does-not-exist"),
+            dir.join_local("does-not-exist"),
         );
         assert!(matches!(session(&mut ch).load, FpViewState::ErrorPerm(_)));
         assert_eq!(session(&mut ch).confirm_save(), None);
@@ -819,7 +820,7 @@ mod tests {
         assert!(s.is_save());
         assert_eq!(
             s.confirm_save(),
-            Some(FileChooserOutcome::confirmed(dir.join("keys.toml")))
+            Some(FileChooserOutcome::confirmed(dir.join_local("keys.toml")))
         );
         for bad in [
             "",
@@ -884,7 +885,7 @@ mod tests {
         // 확정은 이름 칸을 읽는다 — 앞서 고른 파일이 아니다.
         assert_eq!(
             s.apply(FilePickerAction::Confirm),
-            Some(FileChooserOutcome::confirmed(dir.join("a2.lua")))
+            Some(FileChooserOutcome::confirmed(dir.join_local("a2.lua")))
         );
     }
 

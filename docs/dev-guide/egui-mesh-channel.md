@@ -466,14 +466,11 @@ fallback 이 없는 옛 SDK 는 `Paste` 가 실린 프레임을 읽지 못한다
 
 ## crash 격리
 
-plugin 프로세스가 죽으면(reader 스레드 종료 → event_rx Disconnected) host 는 그
-plugin 의 `egui_mesh_frames` 를 즉시 비운다. 합성기는 frame 이 없으면 skip 하므로
-surface 가 곧장 blank 로 전환되어 마지막 mesh 가 stale 합성되지 않는다. host 는 죽지
-않으며, 60 초 healthcheck 가 plugin 을 재시작하면 bootstrap set_context 로 재합성된다.
+연결이 끝난 플러그인의 surface·popup·banner 프레임과 입력 결속을 지운다. GUI는 문서의 자리와 마지막 스냅샷을 보관하고 연결이 끊긴 이유를 표시한다. 같은 플러그인이 다시 등록되면 남아 있는 자리만 복원한다.
 
 ### 빈 화면 감지 (host 로그)
 
-blank 전환 자체는 정상 동작이지만, **왜** 비었는지는 host 가 알 수 없다 — plugin 의 paint
+연결이 살아 있는 동안 frame이 비는 이유는 host가 알 수 없다 — plugin 의 paint
 실패는 plugin 자체 로그(`tasty plugin logs <id>`)에만 남고 host 에는 통지되지 않는다. host
 forward 루프는 frame 이 없는 채널을 조용히 건너뛰므로, host stderr 만 보는 사람에게는
 아무 징후 없이 빈 화면만 남는다.
@@ -499,7 +496,7 @@ forward 루프는 frame 이 없는 채널을 조용히 건너뛰므로, host std
 plugin ID 와 무관하다. 번들 plugin 과 커스텀 plugin 은 같은 조건으로 egui-mesh surface kind 를
 등록한다. `register_egui_mesh_kind`(`src/runtime/surface_registry/egui_mesh.rs`)의 조건은 다음과 같다.
 
-- 매니페스트 `api_version` 이 호스트의 `HOST_API_VERSION` 과 같다. 매니페스트 검증이 이미
+- 매니페스트 `api_version` 이 호스트의 `HOST_API_VERSION`과 호환된다. 매니페스트 검증이 이미
   같은 값을 요구하므로 설치된 plugin 은 보통 통과한다. 실행 중 선언한 egui-mesh popup도
   같은 비교만 한다.
 - kind 이름이 host 내장 kind(`terminal`·`empty`·`explorer`·`workflow_graph`)가 아니다.
@@ -789,7 +786,7 @@ set_context 는 **geom 변경 · 입력 · bootstrap(미paint)** 일 때만 보�
 ### 개방 정책
 
 surface 와 동일하게 plugin ID 와 무관하다 — 번들·커스텀 plugin 모두 egui-mesh popup(`rendering = "egui-mesh"`)은
-plugin `api_version` 이 호스트와 일치할 때만 열린다(`open_popup_instance` 게이트). 단일
+plugin `api_version` 이 호스트와 호환될 때만 열린다(`open_popup_instance` 게이트). 단일
 인스턴스 가드로 같은 `(plugin_id, popup_id)` 는 하나만 연다(중복 open 은 기존 instance_id
 반환).
 

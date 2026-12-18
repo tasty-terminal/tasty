@@ -3,6 +3,7 @@
 //! 개발 환경의 core.hooksPath 설정이나 훅 설치 여부는 검사하지 않는다.
 
 use std::collections::BTreeSet;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
 use tasty_doc_guards::repo_root;
@@ -23,7 +24,7 @@ const LIVENESS: Floor = Floor {
 };
 
 fn hooks_on_disk() -> BTreeSet<String> {
-    let dir = repo_root().join(".githooks");
+    let dir = repo_root().join_local(".githooks");
     assert!(
         dir.is_dir(),
         ".githooks가 디렉터리가 아니다. 훅 파일 목록을 읽기 전에 경로를 확인한다."
@@ -68,7 +69,7 @@ fn the_directory_holds_nothing_the_roster_does_not_name() {
 #[test]
 fn each_hook_is_a_bash_script_with_content() {
     for name in REQUIRED_HOOKS {
-        let path = repo_root().join(".githooks").join(name);
+        let path = repo_root().join_local(".githooks").join_local(name);
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("훅 `{name}` 을 못 읽었다: {e}"));
 
@@ -139,7 +140,7 @@ fn banner_id_of(line: &str) -> Option<String> {
 #[test]
 fn the_banners_in_each_hook_match_the_roster() {
     for (name, declared) in HOOK_STEPS {
-        let path = repo_root().join(".githooks").join(name);
+        let path = repo_root().join_local(".githooks").join_local(name);
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("훅 `{name}` 을 못 읽었다: {e}"));
 
@@ -158,7 +159,7 @@ fn the_banners_in_each_hook_match_the_roster() {
 
 #[test]
 fn the_hook_doc_tables_list_exactly_the_declared_steps() {
-    let path = repo_root().join(HOOK_DOC);
+    let path = repo_root().join_local(HOOK_DOC);
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("`{HOOK_DOC}` 을 못 읽었다: {e}"));
 
@@ -187,7 +188,7 @@ fn the_hook_doc_tables_list_exactly_the_declared_steps() {
 
 #[test]
 fn the_pre_commit_run_list_and_its_definitions_still_agree() {
-    let text = std::fs::read_to_string(repo_root().join(".githooks/pre-commit"))
+    let text = std::fs::read_to_string(repo_root().join_local(".githooks/pre-commit"))
         .unwrap_or_else(|e| panic!("pre-commit 을 못 읽었다: {e}"));
 
     let defined = text
@@ -259,7 +260,7 @@ fn pre_commit_calls_no_cargo() {
         .arg(hook_path(&repo_root()))
         .output()
         .expect("run disposable pre-commit fixture");
-    let calls = std::fs::read_to_string(scratch.path().join("calls")).unwrap_or_default();
+    let calls = std::fs::read_to_string(scratch.path().join_local("calls")).unwrap_or_default();
     let report = format!(
         "status={}\nstdout={}\nstderr={}\ncalls:\n{calls}",
         output.status,
@@ -308,9 +309,9 @@ fn run_pre_push_fixture_with(
 
     let scratch = Scratch::new("pre-push-hook");
     // Include a space to verify that log and command paths remain quoted.
-    let root = scratch.path().join("hook fixture");
+    let root = scratch.path().join_local("hook fixture");
     std::fs::create_dir(&root).unwrap();
-    let env_file = root.join("commands.sh");
+    let env_file = root.join_local("commands.sh");
     std::fs::write(
         &env_file,
         r#"
@@ -347,7 +348,7 @@ cargo() {
     )
     .unwrap();
     let mut child = hook_bash_command()
-        .arg(hook_path(&repo_root().join(".githooks/pre-push")))
+        .arg(hook_path(&repo_root().join_local(".githooks/pre-push")))
         .args(["origin", "unused"])
         .env("BASH_ENV", hook_path(&env_file))
         .env("HOOK_FIXTURE", hook_path(&root))
@@ -357,7 +358,10 @@ cargo() {
         .env("HOOK_SCRIPT_RC", cargo_rc.to_string())
         .env("HOOK_SOURCE_GUARD_OUTPUT", source_guard_output)
         // B.7은 넘겨받은 디자인 정본 경로가 있으면 받지 않는다. 대역 cargo는 이 경로를 읽지 않는다.
-        .env("TASTY_PAGE_DIR", hook_path(&root.join("design-source")))
+        .env(
+            "TASTY_PAGE_DIR",
+            hook_path(&root.join_local("design-source")),
+        )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -371,7 +375,7 @@ cargo() {
     }
     let output = child.wait_with_output().unwrap();
     assert!(
-        root.join("logs").is_dir(),
+        root.join_local("logs").is_dir(),
         "hook did not create logs: status={} stdout={} stderr={}",
         output.status,
         String::from_utf8_lossy(&output.stdout),
@@ -400,7 +404,7 @@ cargo() {
             String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         ),
-        std::fs::read_to_string(root.join("calls")).unwrap_or_default(),
+        std::fs::read_to_string(root.join_local("calls")).unwrap_or_default(),
         logs,
     )
 }
@@ -563,9 +567,9 @@ fn pre_push_checks_do_not_inherit_the_pushing_repository_environment() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("pre-push-git-env");
     let output = hook_bash_command()
         .arg(hook_path(
-            &repo_root().join("scripts/tests/pre-push-git-environment.sh"),
+            &repo_root().join_local("scripts/tests/pre-push-git-environment.sh"),
         ))
-        .arg(hook_path(&repo_root().join(".githooks/pre-push")))
+        .arg(hook_path(&repo_root().join_local(".githooks/pre-push")))
         .arg(hook_path(scratch.path()))
         .output()
         .expect("run disposable hook repository fixture");
@@ -584,9 +588,9 @@ fn pre_push_delegates_to_the_remote_extension_and_checks_its_results() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("pre-push-remote");
     let output = hook_bash_command()
         .arg(hook_path(
-            &repo_root().join("scripts/tests/pre-push-remote.sh"),
+            &repo_root().join_local("scripts/tests/pre-push-remote.sh"),
         ))
-        .arg(hook_path(&repo_root().join(".githooks/pre-push")))
+        .arg(hook_path(&repo_root().join_local(".githooks/pre-push")))
         .arg(hook_path(scratch.path()))
         .env_remove("PRE_PUSH_REQUEST_ID")
         .env_remove("PRE_PUSH_ITEM_GROUP")
@@ -619,7 +623,7 @@ fn hooks_refuse_every_merge_commit() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("merge-policy");
     let output = hook_bash_command()
         .arg(hook_path(
-            &repo_root().join("scripts/tests/merge-policy.sh"),
+            &repo_root().join_local("scripts/tests/merge-policy.sh"),
         ))
         .arg(hook_path(&repo_root()))
         .arg(hook_path(scratch.path()))
@@ -646,7 +650,7 @@ fn hook_bash() -> std::path::PathBuf {
         std::path::Path::new(String::from_utf8_lossy(&shell.stdout).trim())
             .parent()
             .unwrap()
-            .join("bash.exe")
+            .join_local("bash.exe")
     } else {
         std::path::PathBuf::from("bash")
     }
@@ -678,7 +682,7 @@ fn hook_path(path: &std::path::Path) -> String {
 /// pre-commit C.6 의 awk 판정을 훅 파일에서 잘라, 꾸민 staged diff 와 판정기 사본(`masked`)으로 실행한다.
 /// 출력은 사유 주석이 없다고 본 `let _ =` 줄들이다.
 fn c6_violations(masked: &str, diff: &str) -> String {
-    let hook = std::fs::read_to_string(repo_root().join(".githooks/pre-commit"))
+    let hook = std::fs::read_to_string(repo_root().join_local(".githooks/pre-commit"))
         .unwrap_or_else(|e| panic!("pre-commit 을 못 읽었다: {e}"));
     let open = "awk -v maskfile=\"$masked_file\" '";
     let starts: Vec<usize> = hook
@@ -706,7 +710,7 @@ fn c6_violations(masked: &str, diff: &str) -> String {
         ("masked.rs", masked),
         ("staged.diff", diff),
     ] {
-        std::fs::write(scratch.path().join(name), text)
+        std::fs::write(scratch.path().join_local(name), text)
             .unwrap_or_else(|e| panic!("{name} 를 못 썼다: {e}"));
     }
     let output = hook_bash_command()

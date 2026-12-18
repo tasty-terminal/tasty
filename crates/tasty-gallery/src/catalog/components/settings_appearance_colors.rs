@@ -87,7 +87,7 @@ fn color_row(ui: &mut egui::Ui, th: &Theme, row: (&str, &str, Option<&str>), buf
                     radius,
                     egui::Stroke::new(
                         th.border_width.value(),
-                        egui::Color32::from(th.border_strong()),
+                        egui::Color32::from(th.swatch_border()),
                     ),
                     egui::StrokeKind::Inside,
                 );

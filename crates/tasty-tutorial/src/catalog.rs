@@ -234,6 +234,7 @@ static TOPICS: [Topic; 11] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// Given 단축키가 미지정인 단계, When 단축키 자리 문구 키를 고르면, Then 분할 단계만 명령 팔레트를 가리키는
     /// 키를 쓰고 다른 단계는 기존 미지정 키를 쓴다. 두 키 모두 모든 내장 언어 파일에 있다.
@@ -259,7 +260,7 @@ mod tests {
         assert!(other_steps > 0, "다른 단계도 있다");
         for code in tasty_i18n::BUILTIN_CODES {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join(format!("../../lang/{code}.toml"));
+                .join_local(format!("../../lang/{code}.toml"));
             let doc: toml::Value =
                 toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             for key in ["binding_unset", "binding_unset_palette"] {
@@ -279,7 +280,7 @@ mod tests {
                 assert!(steps.insert(step.id));
                 for code in tasty_i18n::BUILTIN_CODES {
                     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                        .join(format!("../../lang/{code}.toml"));
+                        .join_local(format!("../../lang/{code}.toml"));
                     let source = std::fs::read_to_string(&path).unwrap();
                     let doc: toml::Value = toml::from_str(&source).unwrap();
                     for key in [

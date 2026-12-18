@@ -467,7 +467,7 @@ pub fn run_attach_ssh(
         send,
         || connect_ssh_or_report(&route, reconnect),
         |point, send| run_attach_on_port(point, surface, dump_after, send, raw),
-        std::thread::sleep,
+        tasty_utils::time::sleep,
     )
 }
 
@@ -586,7 +586,7 @@ pub fn run_attach_workspace_ssh(
         send,
         || connect_ssh_or_report(&route, reconnect),
         |point, send| run_attach_workspace_on_port(point, workspace, dump_after, send, send_to),
-        std::thread::sleep,
+        tasty_utils::time::sleep,
     )
 }
 

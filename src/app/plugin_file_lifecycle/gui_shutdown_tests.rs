@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::{plugin_file_lifecycle::shutdown_tests as cases, preset_shutdown_tests::make_gui};
+use tasty_utils::local_path::LocalPathExt as _;
 fn start(app: &mut App, file_drain: crate::app::writer_drain::WriterDrain) {
     app.stop_plugin_file_producers();
     app.state.shutdown = Some(ShutdownState {
@@ -32,7 +33,7 @@ fn drain(app: &mut App, file_drain: crate::app::writer_drain::WriterDrain) {
             break;
         }
         assert!(Instant::now() < end);
-        std::thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
     }
 }
 fn observer(app: &mut App) {
@@ -49,7 +50,7 @@ fn plugin_file_shutdown_actual_app_pipeline_final_zero_and_timeout() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
-    let marker = root.path().join("gui-completed");
+    let marker = root.path().join_local("gui-completed");
     let name = format!(
         "{}::plugin_file_shutdown_actual_app_pipeline_final_zero_and_timeout",
         module_path!().strip_prefix("tasty::").unwrap()

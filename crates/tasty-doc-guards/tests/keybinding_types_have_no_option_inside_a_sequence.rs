@@ -10,6 +10,7 @@
 //! 주석·일반 문자열은 제거하지만 raw string은 정확히 판독하지 못한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 이 설정 파일의 선언 타입은 모두 번들 검사 명부에 있어야 한다.
 const KEYBINDINGS_SRC: &str = "crates/tasty-settings/src/keybindings.rs";
@@ -57,7 +58,7 @@ const FORBIDDEN: &[&str] = &[
 ];
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = tasty_doc_guards::repo_root().join(rel);
+    let p: PathBuf = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 

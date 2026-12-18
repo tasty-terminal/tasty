@@ -183,11 +183,11 @@ fn prepare_fresh(store: &DataStore) -> PreparedView {
     let result = Rc::new(RefCell::new(None));
     let out = result.clone();
     let root = std::path::PathBuf::from(std::env::var("DE_FIXTURE_ROOT").unwrap());
-    std::fs::write(root.join("retire-endpoint"), b"retire").unwrap();
-    wait(|| root.join("next-proxy").exists());
+    std::fs::write(root.join_local("retire-endpoint"), b"retire").unwrap();
+    wait(|| root.join_local("next-proxy").exists());
     let mut cfg = config(Arc::new(AtomicBool::new(true)));
-    cfg.proxy_uri = std::fs::read_to_string(root.join("next-proxy")).unwrap();
-    let expected = std::fs::read_to_string(root.join("next-expected")).unwrap();
+    cfg.proxy_uri = std::fs::read_to_string(root.join_local("next-proxy")).unwrap();
+    let expected = std::fs::read_to_string(root.join_local("next-expected")).unwrap();
     let expected: [u8; 32] = (0..32)
         .map(|i| u8::from_str_radix(&expected[i * 2..i * 2 + 2], 16).unwrap())
         .collect::<Vec<_>>()

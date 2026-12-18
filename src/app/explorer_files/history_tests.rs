@@ -146,20 +146,20 @@ fn explorer_state(
 #[test]
 fn a_move_can_be_undone_and_redone_from_the_history() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("a.txt"), b"a").unwrap();
+    std::fs::write(src.join_local("a.txt"), b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
 
     let request = Operation::Paste {
-        paths: vec![src.join("a.txt")],
+        paths: vec![src.join_local("a.txt")],
         destination: dest.clone(),
         cut: true,
     };
     state.request_explorer_file_direct(&engine.read(), sid, request, user());
     finish_next(&mut state, sid);
-    assert!(dest.join("a.txt").exists());
+    assert!(dest.join_local("a.txt").exists());
     let top = history(&state, sid).peek_undo().expect("recorded move");
     assert_eq!(top.undo_of(), UndoOf::Move);
     assert_eq!(top.count(), 1);
@@ -172,7 +172,7 @@ fn a_move_can_be_undone_and_redone_from_the_history() {
     );
     let undone = finish_next(&mut state, sid);
     assert!(undone.failed.is_empty());
-    assert!(src.join("a.txt").exists() && !dest.join("a.txt").exists());
+    assert!(src.join_local("a.txt").exists() && !dest.join_local("a.txt").exists());
     assert_eq!(
         history(&state, sid).peek_redo().map(Entry::undo_of),
         Some(UndoOf::Move)
@@ -180,12 +180,12 @@ fn a_move_can_be_undone_and_redone_from_the_history() {
 
     state.explorer_history_step(&engine.read(), sid, true, user(), false);
     finish_next(&mut state, sid);
-    assert!(dest.join("a.txt").exists() && !src.join("a.txt").exists());
+    assert!(dest.join_local("a.txt").exists() && !src.join_local("a.txt").exists());
     assert!(history(&state, sid).peek_redo().is_none());
     assert_eq!(
         history(&state, sid).peek_undo().map(|e| e.source.clone()),
         Some(Source::Paste {
-            paths: vec![src.join("a.txt")],
+            paths: vec![src.join_local("a.txt")],
             destination: dest.clone(),
             cut: true,
         })
@@ -271,23 +271,23 @@ fn a_stale_reason_matches_what_undo_would_report() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let file = |name: &str| {
-        let p = d.join(name);
+        let p = d.join_local(name);
         std::fs::write(&p, b"x").unwrap();
         p
     };
     let changed = file("changed");
     let cases = vec![
         UndoStep::Moved {
-            from: d.join("free-a"),
-            to: d.join("missing"),
+            from: d.join_local("free-a"),
+            to: d.join_local("missing"),
             made: None,
         },
         UndoStep::moved(file("taken"), file("moved-b")),
         UndoStep::Replaced(file("replaced")),
-        UndoStep::Created(d.join("no-copy"), None),
+        UndoStep::Created(d.join_local("no-copy"), None),
         UndoStep::Created(changed.clone(), Some(std::time::SystemTime::UNIX_EPOCH)),
         UndoStep::Moved {
-            from: d.join("free-d"),
+            from: d.join_local("free-d"),
             to: file("moved-d"),
             made: Some(std::time::SystemTime::UNIX_EPOCH),
         },
@@ -301,7 +301,7 @@ fn a_stale_reason_matches_what_undo_would_report() {
     }
 
     // 되돌릴 수 있는 단계가 하나라도 있으면 행을 켠다.
-    let live = UndoStep::moved(d.join("free-c"), file("moved-c"));
+    let live = UndoStep::moved(d.join_local("free-c"), file("moved-c"));
     let mixed = Entry::new(
         source(0),
         vec![UndoStep::Replaced(file("r2")), live.clone()],
@@ -309,7 +309,7 @@ fn a_stale_reason_matches_what_undo_would_report() {
     assert_eq!(mixed.stale_reason(), None);
     let ran = job::run_undo(&quiet(), &[live]);
     assert!(ran.failed.is_empty());
-    assert!(d.join("free-c").exists());
+    assert!(d.join_local("free-c").exists());
 }
 
 /// 되돌릴 수 없게 된 맨 위 단계는 꺼내지 않고 그 칸에 이유를 알린다.
@@ -318,8 +318,8 @@ fn a_stale_top_step_stays_and_tells_the_cell_why() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let stale = UndoStep::Moved {
-        from: dir.path().join("a"),
-        to: dir.path().join("gone"),
+        from: dir.path().join_local("a"),
+        to: dir.path().join_local("gone"),
         made: None,
     };
     state
@@ -346,9 +346,9 @@ fn a_stale_top_step_stays_and_tells_the_cell_why() {
 fn a_refused_step_goes_back_to_the_history() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
-    let to = dir.path().join("b");
+    let to = dir.path().join_local("b");
     std::fs::write(&to, b"x").unwrap();
-    let live = vec![UndoStep::moved(dir.path().join("a"), to)];
+    let live = vec![UndoStep::moved(dir.path().join_local("a"), to)];
     let h = &mut state.explorer_views.get_mut(sid).unwrap().ops.history;
     h.record(
         Recorded::New(source(0)),
@@ -412,14 +412,14 @@ fn the_card_undo_takes_its_step_out_of_the_history() {
 #[test]
 fn undo_waits_for_a_copy_or_move_in_progress() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("a.txt"), b"a").unwrap();
-    std::fs::write(src.join("b.txt"), b"b").unwrap();
+    std::fs::write(src.join_local("a.txt"), b"a").unwrap();
+    std::fs::write(src.join_local("b.txt"), b"b").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let paste = |name: &str, cut: bool| Operation::Paste {
-        paths: vec![src.join(name)],
+        paths: vec![src.join_local(name)],
         destination: dest.clone(),
         cut,
     };
@@ -446,8 +446,8 @@ fn undo_waits_for_a_copy_or_move_in_progress() {
         Some(UndoOf::Copy)
     );
     state.explorer_history_step(&engine.read(), sid, false, user(), false);
-    finish_undo_of_one(&mut state, sid, &dest.join("b.txt"));
-    assert!(dest.join("a.txt").exists(), "the earlier move stays");
+    finish_undo_of_one(&mut state, sid, &dest.join_local("b.txt"));
+    assert!(dest.join_local("a.txt").exists(), "the earlier move stays");
 }
 
 /// 이력에 반영할 작업이 실행 중일 때도 받지 않는다. 이력과 무관한 작업은 막지 않는다.
@@ -455,9 +455,9 @@ fn undo_waits_for_a_copy_or_move_in_progress() {
 fn a_running_history_job_blocks_undo_and_redo() {
     let dir = tempfile::tempdir().unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
-    let to = dir.path().join("b");
+    let to = dir.path().join_local("b");
     std::fs::write(&to, b"x").unwrap();
-    let live = vec![UndoStep::moved(dir.path().join("a"), to)];
+    let live = vec![UndoStep::moved(dir.path().join_local("a"), to)];
     let running = |in_history| crate::explorer_ui::view::ops::Running {
         shared: std::sync::Arc::new(quiet()),
         kind: OpKind::Copy,
@@ -486,20 +486,20 @@ fn a_running_history_job_blocks_undo_and_redo() {
 #[test]
 fn undo_does_not_move_back_a_destination_changed_after_the_move() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("a.txt"), b"a").unwrap();
+    std::fs::write(src.join_local("a.txt"), b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let request = Operation::Paste {
-        paths: vec![src.join("a.txt")],
+        paths: vec![src.join_local("a.txt")],
         destination: dest.clone(),
         cut: true,
     };
     state.request_explorer_file_direct(&engine.read(), sid, request, user());
     finish_next(&mut state, sid);
 
-    let moved = dest.join("a.txt");
+    let moved = dest.join_local("a.txt");
     std::fs::write(&moved, b"different").unwrap();
     std::fs::File::options()
         .write(true)
@@ -515,7 +515,7 @@ fn undo_does_not_move_back_a_destination_changed_after_the_move() {
     let ran = job::run_undo(&quiet(), &top.undo);
     assert_eq!(ran.failed.len(), 1);
     assert_eq!(ran.failed[0].reason, Reason::ChangedAfterMove);
-    assert!(!src.join("a.txt").exists(), "nothing moved back");
+    assert!(!src.join_local("a.txt").exists(), "nothing moved back");
     assert_eq!(std::fs::read(&moved).unwrap(), b"different");
 }
 
@@ -535,10 +535,10 @@ fn stamp(path: &Path, secs: u64) {
 #[test]
 fn redo_does_not_move_what_changed_at_the_source_after_the_undo() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    let a = src.join("a.txt");
+    let a = src.join_local("a.txt");
     std::fs::write(&a, b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let request = Operation::Paste {
@@ -568,7 +568,10 @@ fn redo_does_not_move_what_changed_at_the_source_after_the_undo() {
         )]
     );
     assert!(history(&state, sid).peek_redo().is_some(), "the step stays");
-    assert!(a.exists() && !dest.join("a.txt").exists(), "nothing moved");
+    assert!(
+        a.exists() && !dest.join_local("a.txt").exists(),
+        "nothing moved"
+    );
 
     std::fs::remove_file(&a).unwrap();
     assert_eq!(undone.redo_block(), Some(RedoBlock::Gone));
@@ -581,10 +584,10 @@ fn redo_does_not_move_what_changed_at_the_source_after_the_undo() {
 #[test]
 fn redo_is_stale_when_only_the_kind_changed_at_the_source() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    let a = src.join("a.txt");
+    let a = src.join_local("a.txt");
     std::fs::write(&a, b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let request = Operation::Paste {
@@ -621,14 +624,14 @@ fn redo_is_stale_when_only_the_kind_changed_at_the_source() {
 #[test]
 fn a_card_undo_behind_a_new_job_does_not_reach_the_redo_list() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("a.txt"), b"a").unwrap();
-    std::fs::write(src.join("b.txt"), b"b").unwrap();
+    std::fs::write(src.join_local("a.txt"), b"a").unwrap();
+    std::fs::write(src.join_local("b.txt"), b"b").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let paste = |name: &str, cut: bool| Operation::Paste {
-        paths: vec![src.join(name)],
+        paths: vec![src.join_local(name)],
         destination: dest.clone(),
         cut,
     };
@@ -641,7 +644,7 @@ fn a_card_undo_behind_a_new_job_does_not_reach_the_redo_list() {
     assert_eq!(state.explorer_file_requests.0.len(), 2);
     finish_next(&mut state, sid);
     finish_next(&mut state, sid);
-    assert!(src.join("a.txt").exists() && dest.join("b.txt").exists());
+    assert!(src.join_local("a.txt").exists() && dest.join_local("b.txt").exists());
     let h = history(&state, sid);
     assert_eq!(
         h.peek_undo().map(Entry::undo_of),
@@ -655,7 +658,7 @@ fn a_card_undo_behind_a_new_job_does_not_reach_the_redo_list() {
 
     let copy_b = h.peek_undo().unwrap().undo.clone();
     state.apply_explorer_ops(&engine.read(), sid, OpsAction::Undo(copy_b));
-    finish_undo_of_one(&mut state, sid, &dest.join("b.txt"));
+    finish_undo_of_one(&mut state, sid, &dest.join_local("b.txt"));
     assert_eq!(
         history(&state, sid).peek_redo().map(Entry::undo_of),
         Some(UndoOf::Copy)
@@ -666,13 +669,13 @@ fn a_card_undo_behind_a_new_job_does_not_reach_the_redo_list() {
 #[test]
 fn an_undo_the_trash_refuses_does_not_reach_the_redo_list() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("b.txt"), b"b").unwrap();
+    std::fs::write(src.join_local("b.txt"), b"b").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let copy = Operation::Paste {
-        paths: vec![src.join("b.txt")],
+        paths: vec![src.join_local("b.txt")],
         destination: dest.clone(),
         cut: false,
     };
@@ -687,7 +690,7 @@ fn an_undo_the_trash_refuses_does_not_reach_the_redo_list() {
     assert!(
         matches!(&undone.failed[0].reason, job::Reason::Os(why) if why.contains("no trash here"))
     );
-    assert!(dest.join("b.txt").exists());
+    assert!(dest.join_local("b.txt").exists());
     assert!(history(&state, sid).peek_redo().is_none());
 }
 
@@ -696,14 +699,14 @@ fn an_undo_the_trash_refuses_does_not_reach_the_redo_list() {
 #[test]
 fn an_undo_whose_copy_the_trash_left_behind_does_not_reach_the_redo_list() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("a.txt"), b"a").unwrap();
-    std::fs::write(src.join("b.txt"), b"b").unwrap();
+    std::fs::write(src.join_local("a.txt"), b"a").unwrap();
+    std::fs::write(src.join_local("b.txt"), b"b").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let copy = Operation::Paste {
-        paths: vec![src.join("a.txt"), src.join("b.txt")],
+        paths: vec![src.join_local("a.txt"), src.join_local("b.txt")],
         destination: dest.clone(),
         cut: false,
     };
@@ -712,11 +715,11 @@ fn an_undo_whose_copy_the_trash_left_behind_does_not_reach_the_redo_list() {
 
     state.explorer_history_step(&engine.read(), sid, false, user(), false);
     let keeping = quiet();
-    keeping.keep_on_trash(&dest.join("b.txt"));
+    keeping.keep_on_trash(&dest.join_local("b.txt"));
     let undone = finish_next_with(&mut state, sid, &keeping);
     assert_eq!((undone.done, undone.failed.len()), (1, 1), "{undone:?}");
     assert_eq!(undone.failed[0].reason, job::Reason::StillThere);
-    assert!(!dest.join("a.txt").exists() && dest.join("b.txt").exists());
+    assert!(!dest.join_local("a.txt").exists() && dest.join_local("b.txt").exists());
     assert!(history(&state, sid).peek_redo().is_none());
 }
 
@@ -743,7 +746,7 @@ fn undo_tests_leave_the_real_trash_alone() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        !data.path().join("Trash").exists(),
+        !data.path().join_local("Trash").exists(),
         "a test reached the real trash: {stdout}"
     );
 }
@@ -753,14 +756,14 @@ fn undo_tests_leave_the_real_trash_alone() {
 #[test]
 fn a_card_undo_behind_a_card_retry_does_not_reach_the_redo_list() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("a.txt"), b"a").unwrap();
-    std::fs::write(src.join("b.txt"), b"b").unwrap();
+    std::fs::write(src.join_local("a.txt"), b"a").unwrap();
+    std::fs::write(src.join_local("b.txt"), b"b").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let request = Operation::Paste {
-        paths: vec![src.join("a.txt")],
+        paths: vec![src.join_local("a.txt")],
         destination: dest.clone(),
         cut: true,
     };
@@ -770,7 +773,7 @@ fn a_card_undo_behind_a_card_retry_does_not_reach_the_redo_list() {
 
     let retry = OpsAction::Retry {
         kind: OpKind::Copy,
-        paths: vec![src.join("b.txt")],
+        paths: vec![src.join_local("b.txt")],
         dest: Some(dest.clone()),
         leftovers: Vec::new(),
     };
@@ -779,7 +782,7 @@ fn a_card_undo_behind_a_card_retry_does_not_reach_the_redo_list() {
     assert_eq!(state.explorer_file_requests.0.len(), 2);
     finish_next(&mut state, sid);
     finish_next(&mut state, sid);
-    assert!(src.join("a.txt").exists() && dest.join("b.txt").exists());
+    assert!(src.join_local("a.txt").exists() && dest.join_local("b.txt").exists());
     let h = history(&state, sid);
     assert_eq!(
         h.peek_undo().map(Entry::undo_of),

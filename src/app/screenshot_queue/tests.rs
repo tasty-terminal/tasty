@@ -3,6 +3,7 @@ use super::{
     ScreenshotQueue, SessionId,
 };
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn window() -> winit::window::WindowId {
     winit::window::WindowId::from(1)
@@ -19,7 +20,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
-        let mut queue = ScreenshotQueue::open(Some(dir.path().join("queue")), true);
+        let mut queue = ScreenshotQueue::open(Some(dir.path().join_local("queue")), true);
         let session = queue.begin_capture_session(window()).expect("session");
         Self {
             dir,
@@ -31,7 +32,10 @@ impl Fixture {
 
     fn capture_file(&mut self) -> OwnedCaptureFile {
         self.made += 1;
-        let path = self.dir.path().join(format!("shot-{}.png", self.made));
+        let path = self
+            .dir
+            .path()
+            .join_local(format!("shot-{}.png", self.made));
         std::fs::write(&path, b"png").expect("capture written");
         OwnedCaptureFile::new(path)
     }
@@ -48,7 +52,7 @@ impl Fixture {
     }
 
     fn files_in_queue(&self) -> usize {
-        count_files(&self.dir.path().join("queue"))
+        count_files(&self.dir.path().join_local("queue"))
     }
 }
 
@@ -70,7 +74,7 @@ fn an_admitted_capture_moves_into_the_queue_folder_and_is_announced() {
     let id = f.queue.admit_capture(f.session, file).expect("admitted");
     assert!(!source.exists(), "the worker file was moved");
     let original = f.original(id);
-    assert!(original.starts_with(f.dir.path().join("queue")));
+    assert!(original.starts_with(f.dir.path().join_local("queue")));
     assert!(original.exists());
     assert_eq!(f.queue.queue(), [id]);
     assert_eq!(f.queue.events_since(seq).0, [QueueEvent::Added(id)]);
@@ -91,11 +95,11 @@ fn a_result_of_an_ended_session_is_not_added_and_its_file_is_removed() {
 #[test]
 fn a_capture_that_cannot_move_into_the_queue_folder_is_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let blocker = dir.path().join("queue");
+    let blocker = dir.path().join_local("queue");
     std::fs::write(&blocker, b"not a folder").expect("blocker");
     let mut queue = ScreenshotQueue::open(Some(blocker), false);
     let session = queue.begin_capture_session(window()).expect("session");
-    let source = dir.path().join("shot.png");
+    let source = dir.path().join_local("shot.png");
     std::fs::write(&source, b"png").expect("capture written");
     let rejected = queue.admit_capture(session, OwnedCaptureFile::new(source.clone()));
     match rejected {
@@ -196,7 +200,7 @@ fn ending_the_store_removes_its_files_but_not_single_captures() {
     f.add();
     let kept = f.add();
     f.queue.move_to_history(kept).expect("moved");
-    let single = f.dir.path().join("screenshot-1.png");
+    let single = f.dir.path().join_local("screenshot-1.png");
     std::fs::write(&single, b"png").expect("single capture");
     drop(std::mem::replace(
         &mut f.queue,
@@ -209,14 +213,14 @@ fn ending_the_store_removes_its_files_but_not_single_captures() {
 #[test]
 fn opening_with_sweep_removes_files_left_by_an_earlier_process() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let root = dir.path().join("queue");
-    std::fs::create_dir_all(root.join("nested")).expect("folders");
-    std::fs::write(root.join("capture-1.png"), b"png").expect("leftover");
+    let root = dir.path().join_local("queue");
+    std::fs::create_dir_all(root.join_local("nested")).expect("folders");
+    std::fs::write(root.join_local("capture-1.png"), b"png").expect("leftover");
     drop(ScreenshotQueue::open(Some(root.clone()), false));
     assert_eq!(count_files(&root), 1, "no sweep without the home lock");
     drop(ScreenshotQueue::open(Some(root.clone()), true));
     assert_eq!(count_files(&root), 0);
-    assert!(root.join("nested").is_dir(), "folders are left alone");
+    assert!(root.join_local("nested").is_dir(), "folders are left alone");
 }
 
 /// 같은 폴더를 쓰는 다른 저장소(다른 프로세스)의 파일은 이름이 겹치지 않고, 끝날 때도 지우지 않는다.
@@ -224,10 +228,10 @@ fn opening_with_sweep_removes_files_left_by_an_earlier_process() {
 fn files_of_another_store_in_the_same_folder_are_left_alone() {
     let mut f = Fixture::new();
     let mine = f.add();
-    let root = f.dir.path().join("queue");
+    let root = f.dir.path().join_local("queue");
     let mut other = ScreenshotQueue::open(Some(root.clone()), false);
     let session = other.begin_capture_session(window()).expect("session");
-    let source = f.dir.path().join("theirs.png");
+    let source = f.dir.path().join_local("theirs.png");
     std::fs::write(&source, b"theirs").expect("capture written");
     let theirs = other
         .admit_capture(session, OwnedCaptureFile::new(source))
@@ -239,7 +243,7 @@ fn files_of_another_store_in_the_same_folder_are_left_alone() {
     drop(other);
     assert!(!theirs.exists());
     assert!(f.original(mine).exists(), "the other store left my file");
-    let leftover = root.join("capture-1-0-0-1.png");
+    let leftover = root.join_local("capture-1-0-0-1.png");
     std::fs::write(&leftover, b"png").expect("another process file");
     drop(std::mem::replace(
         &mut f.queue,
@@ -254,10 +258,10 @@ fn files_of_another_store_in_the_same_folder_are_left_alone() {
 #[test]
 fn a_linked_queue_folder_is_not_swept() {
     let dir = tempfile::tempdir().expect("temp dir");
-    let target = dir.path().join("screenshots");
+    let target = dir.path().join_local("screenshots");
     std::fs::create_dir_all(&target).expect("folder");
-    std::fs::write(target.join("screenshot-1.png"), b"png").expect("single capture");
-    let root = dir.path().join("queue");
+    std::fs::write(target.join_local("screenshot-1.png"), b"png").expect("single capture");
+    let root = dir.path().join_local("queue");
     std::os::unix::fs::symlink(&target, &root).expect("link");
     drop(ScreenshotQueue::open(Some(root), true));
     assert_eq!(count_files(&target), 1);
@@ -307,6 +311,7 @@ mod runs {
     use crate::runtime::engine_session::EngineSession;
     use crate::runtime::surface_binding::SurfaceBinding;
     use std::sync::mpsc;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     struct Target {
         _state: crate::state::RequestContext,
@@ -417,6 +422,7 @@ mod runs {
             t.engine.id,
             t.binding(),
             std::sync::Arc::downgrade(&t.view),
+            None,
         )
     }
 
@@ -853,9 +859,9 @@ mod runs {
         ));
     }
 
-    /// mirror 대상에는 대기열 붙여넣기를 시작하지 않는다. 항목은 그대로 대기열에 있다.
+    /// 수락 토큰이 없는 mirror 대상에는 대기열 붙여넣기를 시작하지 않는다. 항목은 그대로 대기열에 있다.
     #[test]
-    fn a_mirror_target_is_unsupported_and_sends_nothing() {
+    fn a_mirror_without_a_token_is_unsupported_and_sends_nothing() {
         let mut f = Fixture::new();
         let a = f.add();
         let (_state, session, sid, _root) = crate::state::tests::explorer_fixture(true);
@@ -867,7 +873,8 @@ mod runs {
                 PasteMode::One,
                 session.id,
                 binding,
-                std::sync::Arc::downgrade(&view)
+                std::sync::Arc::downgrade(&view),
+                None,
             ),
             StartPaste::Unsupported
         ));
@@ -894,7 +901,7 @@ mod runs {
             .expect("the worker let go of its requests and still runs");
         // 회수는 worker가 끝나기를 기다린다. 그동안 다른 스레드가 풀어 준다.
         let releaser = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
+            tasty_utils::time::sleep(Duration::from_millis(100));
             release.send(()).expect("the worker waits");
         });
         assert!(matches!(
@@ -972,7 +979,7 @@ mod runs {
 
         // 복사 실패: 사본을 만들 원본을 읽지 못한다.
         let issue = started(start(&mut f, &t, PasteMode::One));
-        let missing = f.dir.path().join("missing.png");
+        let missing = f.dir.path().join_local("missing.png");
         assert!(paste::save_copy("capture.png", &missing).is_err());
         a_failure_after_the_window_closed_ends_as_shutdown(
             &mut f,

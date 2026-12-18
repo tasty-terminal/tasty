@@ -12,6 +12,8 @@
 #[path = "../spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -203,7 +205,7 @@ impl WebhookInstance {
                         "webhook bind failed on port {}; retrying with a new port ({line})",
                         instance.webhook_port
                     );
-                    let seeded_file = instance.home.join("webhooks.toml");
+                    let seeded_file = instance.home.join_local("webhooks.toml");
                     drop(instance);
                     // 설정 삭제에 실패하면 다음 시도가 기존 포트를 다시 읽을 수 있다.
                     if let Err(e) = std::fs::remove_file(&seeded_file) {
@@ -232,22 +234,22 @@ impl WebhookInstance {
         // 서버가 포트 파일 옆에 만드는 레코드·잠금 파일도 루트 안에 남도록 전용 폴더에 둔다. 권한은 예전 경로
         // (임시 폴더 바로 아래)의 게시 여부를 따른다.
         // 이유: 만들지 않는 경로다. 예전 위치였다면 서버가 연결 레코드를 게시했을지 판정하는 데만 쓴다.
-        let legacy_port_file = std::env::temp_dir().join("tasty-wh-test.port");
-        let port_file =
-            spawn_diag::private_port_dir(root.path(), &legacy_port_file).join("tasty-wh-test.port");
+        let legacy_port_file = std::env::temp_dir().join_local("tasty-wh-test.port");
+        let port_file = spawn_diag::private_port_dir(root.path(), &legacy_port_file)
+            .join_local("tasty-wh-test.port");
 
         // 데이터 루트는 포트 파일 폴더와 다른 하위 폴더다(서버가 포트 파일 폴더가 데이터 루트면 notify를 지운다).
-        let home = home_arg.unwrap_or_else(|| root.path().join("home"));
+        let home = home_arg.unwrap_or_else(|| root.path().join_local("home"));
         std::fs::create_dir_all(&home).expect("create TASTY_HOME");
 
-        let shell_home = root.path().join("shell");
+        let shell_home = root.path().join_local("shell");
         std::fs::create_dir_all(&shell_home).expect("create shell HOME");
-        std::fs::write(shell_home.join(".zshrc"), "").ok();
-        std::fs::write(shell_home.join(".bashrc"), "").ok();
+        std::fs::write(shell_home.join_local(".zshrc"), "").ok();
+        std::fs::write(shell_home.join_local(".bashrc"), "").ok();
 
-        std::fs::write(home.join("config.toml"), config_toml()).expect("write config.toml");
+        std::fs::write(home.join_local("config.toml"), config_toml()).expect("write config.toml");
         // 기존 설정은 포트와 영속 항목을 유지한다. 파일이 없을 때만 새 포트를 쓴다.
-        let webhooks_toml = home.join("webhooks.toml");
+        let webhooks_toml = home.join_local("webhooks.toml");
         let seeded = !webhooks_toml.exists();
         let webhook_port = if seeded {
             let port = webhook_port.expect("빈 홈에는 하네스가 포트를 골라 주어야 한다");
@@ -257,7 +259,7 @@ impl WebhookInstance {
             read_seeded_port(&webhooks_toml)
         };
         for (name, content) in files {
-            std::fs::write(home.join(name), content).expect("write extra tasty file");
+            std::fs::write(home.join_local(name), content).expect("write extra tasty file");
         }
 
         let mut command = Command::new(spawn_diag::instance_bin());
@@ -408,7 +410,7 @@ impl WebhookInstance {
             if start.elapsed() > WEBHOOK_READY_TIMEOUT {
                 return BindOutcome::Silent;
             }
-            std::thread::sleep(Duration::from_millis(50));
+            tasty_utils::time::sleep(Duration::from_millis(50));
         }
     }
 
@@ -453,7 +455,13 @@ impl WebhookInstance {
         let mut stream =
             TcpStream::connect(format!("127.0.0.1:{}", self.port)).expect("connect to tasty IPC");
         stream.set_read_timeout(Some(Duration::from_secs(15))).ok();
+        let record = tasty_ipc::connection_record::read_record(
+            &tasty_ipc::connection_record::record_path_for(&self.port_file),
+        )
+        .unwrap();
+        assert_eq!(record.port, self.port);
         let request = serde_json::json!({
+            "connection_token":record.token.expose_hex(),
             "jsonrpc": "2.0", "method": method, "params": params, "id": 1
         });
         let mut msg = serde_json::to_string(&request).unwrap();
@@ -560,7 +568,7 @@ impl Drop for WebhookInstance {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             self.shutdown();
         }));
-        std::thread::sleep(Duration::from_millis(200));
+        tasty_utils::time::sleep(Duration::from_millis(200));
         #[cfg(target_os = "windows")]
         {
             let pid = self.process.id();

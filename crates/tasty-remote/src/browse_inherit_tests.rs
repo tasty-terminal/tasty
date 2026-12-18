@@ -34,6 +34,7 @@ fn the_probe_sockets_are_not_inheritable() {
     attempt_seam::arm_also(Stage::BeforeRequest, move |socket| {
         seen_writer.set(Some(is_inheritable(socket).expect("writer")));
     });
+    let _home = crate::browse::probe_home(port);
     crate::browse::probe_method_bound(port, "system.info", serde_json::json!({}), Some(&token))
         .expect("probe");
     peer.join().expect("peer");

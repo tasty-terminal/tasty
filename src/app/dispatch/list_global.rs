@@ -2,6 +2,7 @@
 //! 새 목록도 이 경로를 사용해야 포커스 창에 따라 결과가 빠지지 않는다.
 //! 엔진이 같은 ID 발급기를 사용해 항목 ID가 중복되지 않게 한다.
 
+mod tree;
 use serde_json::json;
 
 use crate::app::App;
@@ -35,16 +36,26 @@ impl SessionList {
     pub(in crate::app) fn collect<'a>(
         self,
         id: serde_json::Value,
+        params: &serde_json::Value,
+        journal: &crate::app::journal::JournalApplication,
         sessions: impl Iterator<
             Item = (
+                Option<u64>,
                 crate::ipc::request_scope::RequestScope,
                 crate::runtime::engine_access::EngineRef<'a>,
             ),
         >,
     ) -> JsonRpcResponse {
         use crate::ipc::window_port::IpcWindow;
+        if matches!(self, Self::Tree) && params.get("all").is_some() {
+            match params["all"].as_bool() {
+                Some(true) => return tree::all(id, journal, sessions),
+                Some(false) => {}
+                None => return JsonRpcResponse::invalid_params(id, "all must be a boolean"),
+            }
+        }
         let mut rows = Vec::new();
-        for (scope, session) in sessions {
+        for (_, scope, session) in sessions {
             let response = match self {
                 Self::Workspaces => workspace::handle_workspace_list(&scope, &session, id.clone()),
                 Self::Surfaces => surface::handle_surface_list(&session, id.clone()),
@@ -75,15 +86,32 @@ impl App {
     ) -> Option<JsonRpcResponse> {
         let id = request.id.clone().unwrap_or(serde_json::Value::Null);
         if let Some(list) = SessionList::for_method(&request.method) {
-            return Some(list.collect(
-                id,
-                self.engines().sessions().map(|(state, engine)| {
-                    (
-                        crate::ipc::request_scope::RequestScope::capture(state, engine.core, None),
-                        engine,
-                    )
-                }),
-            ));
+            return Some(
+                list.collect(
+                    id,
+                    &request.params,
+                    &self.journal,
+                    self.engines()
+                        .window_pairs()
+                        .map(|(wid, main, engine)| (Some(u64::from(wid)), &main.state, engine))
+                        .chain(
+                            self.engines()
+                                .parked_sessions()
+                                .map(|(state, engine)| (None, state, engine)),
+                        )
+                        .map(|(window, state, engine)| {
+                            (
+                                window,
+                                crate::ipc::request_scope::RequestScope::capture(
+                                    state,
+                                    engine.core,
+                                    None,
+                                ),
+                                engine,
+                            )
+                        }),
+                ),
+            );
         }
         match request.method.as_str() {
             "notification.counts" | "notification.read" => {

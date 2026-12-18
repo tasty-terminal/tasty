@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, walk_with_floor};
 use tasty_doc_guards::workflow_triggers::job_spans;
@@ -42,7 +43,7 @@ fn job_level_timeouts(body: &str) -> Vec<String> {
 }
 
 fn workflows() -> BTreeMap<Cell, Vec<String>> {
-    let dir = repo_root().join(".github/workflows");
+    let dir = repo_root().join_local(".github/workflows");
     let walked = walk_with_floor(&dir, &dir, &LIVENESS, Descend::Everything, &|w| {
         w.rel.ends_with(".yml")
     })
@@ -91,7 +92,7 @@ fn guide_table(doc: &str) -> BTreeMap<Cell, String> {
 #[test]
 fn every_job_has_the_timeout_the_guide_lists() {
     let jobs = workflows();
-    let doc = std::fs::read_to_string(repo_root().join(DOC))
+    let doc = std::fs::read_to_string(repo_root().join_local(DOC))
         .unwrap_or_else(|e| panic!("{DOC} 를 못 읽었다: {e}"));
     let table = guide_table(&doc);
     assert!(

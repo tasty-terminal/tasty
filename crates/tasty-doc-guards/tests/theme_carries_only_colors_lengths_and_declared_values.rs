@@ -4,6 +4,7 @@
 //! 등록 목록의 추가·삭제는 사람이 용도와 사유를 검토하며, 소스에서 자동 생성하지 않는다.
 
 use std::collections::BTreeSet;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::repo_root;
 
@@ -41,7 +42,7 @@ const RUNTIME_ROSTER: &[&str] = &["ui_zoom", "reduced_motion"];
 const MIN_THEME_FIELDS: usize = 80;
 
 fn read(rel: &str) -> String {
-    let p = repo_root().join(rel);
+    let p = repo_root().join_local(rel);
     std::fs::read_to_string(&p)
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n")

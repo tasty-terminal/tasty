@@ -192,7 +192,7 @@ pub fn bb_snapshot(
     let snap = BlackboardSnapshot {
         bb_name: bb.to_string(),
         snapshot_id: snapshot_id.to_string(),
-        taken_at: now_ms_local(),
+        taken_at: crate::unix_ms_now(),
         taken_by: owner.to_string(),
         meta,
         fields,
@@ -298,7 +298,7 @@ pub fn bb_snapshot_restore(
         let meta_value = MemoryValue::Json(snap.meta.clone().unwrap_or(serde_json::json!({
             "name": bb,
             "restored_from": snapshot_id,
-            "created_at": now_ms_local(),
+            "created_at": crate::unix_ms_now(),
             "created_by": owner,
         })));
         store.put(
@@ -344,14 +344,6 @@ pub fn bb_list(store: &dyn MemoryStorage, workspace_id: u32) -> Result<Vec<Strin
         }
     }
     Ok(names)
-}
-
-pub(super) fn now_ms_local() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

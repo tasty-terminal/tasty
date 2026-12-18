@@ -41,6 +41,7 @@ pub mod html_http_session;
 pub mod html_mirror;
 pub mod html_source;
 pub mod outbound;
+mod paste_receipt;
 pub mod pending_connection;
 pub mod profile_detection;
 /// 연결한 원격 Tasty의 경로 문법 판정.

@@ -36,6 +36,7 @@ fn wrap_foreign_window(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 컴파일된 크레이트 경로에서 저장소 루트를 찾고 표지 파일도 확인한다.
     /// 아래 소스 검사는 빈 파일 집합이 통과하지 않도록 별도 하한을 검사한다.
@@ -47,7 +48,7 @@ mod tests {
             .to_path_buf();
         for marker in ["Cargo.toml", "docs/index.md", "src/lib.rs"] {
             assert!(
-                root.join(marker).exists(),
+                root.join_local(marker).exists(),
                 "레포 루트로 잡은 {} 에 표지 {marker} 가 없다 — 경로가 틀어졌다",
                 root.display()
             );
@@ -140,7 +141,7 @@ mod tests {
     /// XFlush는 송신만 하므로 생성 완료 확인을 대신할 수 없다. 연결 구조가 바뀌면 이 전제도 검토한다.
     #[test]
     fn two_connection_premise_still_holds() {
-        let path = repo_root().join("src/host_api/webview/linux.rs");
+        let path = repo_root().join_local("src/host_api/webview/linux.rs");
         let text = std::fs::read_to_string(&path).expect("webview/linux.rs 를 읽지 못했다");
         let code: Vec<String> = text.lines().map(mask_non_code).collect();
         // 잘못된 경로의 빈 입력이 통과하지 않게 크기를 확인한다.
@@ -184,7 +185,7 @@ mod tests {
             .parent()
             .and_then(std::path::Path::parent)
             .expect("crates/<크레이트> 아래에 있어야 한다")
-            .join("src/host_api/webview/linux.rs");
+            .join_local("src/host_api/webview/linux.rs");
         let text = std::fs::read_to_string(&path).expect("webview/linux.rs 를 읽지 못했다");
         let code: Vec<String> = text.lines().map(mask_non_code).collect();
         // 잘못된 경로의 빈 입력이 통과하지 않게 크기를 확인한다.
@@ -214,7 +215,7 @@ mod tests {
         let root = repo_root();
         let mut scanned = 0usize;
         let mut offenders = Vec::new();
-        let mut stack = vec![root.join("src"), root.join("crates")];
+        let mut stack = vec![root.join_local("src"), root.join_local("crates")];
         while let Some(dir) = stack.pop() {
             let Ok(entries) = std::fs::read_dir(&dir) else {
                 continue;

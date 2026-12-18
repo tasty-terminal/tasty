@@ -357,7 +357,7 @@ impl Pty {
                 let mut gap = EOF_REWAKE_FIRST;
                 loop {
                     output.wake();
-                    thread::sleep(gap);
+                    tasty_utils::time::sleep(gap);
                     if settled.load(Ordering::Acquire) || !output.is_attached() {
                         break;
                     }
@@ -634,7 +634,7 @@ fn observe_grace_period(child: &mut dyn portable_pty::Child, cell: &ExitCell) ->
                 publish_exit(cell, status);
                 return true;
             }
-            Ok(None) => thread::sleep(Duration::from_millis(5)),
+            Ok(None) => tasty_utils::time::sleep(Duration::from_millis(5)),
             Err(error) => {
                 tracing::warn!("PTY reap check failed: {error}");
                 publish_wait_failure(cell);
@@ -793,6 +793,7 @@ fn build_shell_command(
 #[cfg(all(test, unix))]
 mod tests {
     use std::sync::Mutex;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use super::*;
 
@@ -1076,7 +1077,7 @@ mod tests {
     fn an_exec_failure_after_fork_is_a_started_child_that_exits() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
-        let script = dir.path().join("broken-shell");
+        let script = dir.path().join_local("broken-shell");
         std::fs::write(&script, "#!/nonexistent/tasty-interpreter\n").expect("write script");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
             .expect("chmod script");

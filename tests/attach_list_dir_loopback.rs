@@ -7,6 +7,8 @@
 mod attach_common;
 mod common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use attach_common::{
     open_stream_without_attach, open_workspace_attach, wait_for_control_event, write_control_frame,
 };
@@ -22,8 +24,8 @@ fn list_dir_request_round_trips_over_attach_channel() {
         .tempdir()
         .unwrap();
     let dir = scratch.path().to_path_buf();
-    std::fs::create_dir_all(dir.join("sub_folder")).unwrap();
-    std::fs::write(dir.join("hello.txt"), b"hello world").unwrap();
+    std::fs::create_dir_all(dir.join_local("sub_folder")).unwrap();
+    std::fs::write(dir.join_local("hello.txt"), b"hello world").unwrap();
 
     let mut stream = open_workspace_attach(server.port(), ws.id);
 
@@ -58,6 +60,19 @@ fn list_dir_request_round_trips_over_attach_channel() {
         file["modified_unix"].as_u64().unwrap() > 0,
         "modified_unix should be a positive epoch: {file:?}"
     );
+
+    std::fs::rename(dir.join_local("hello.txt"), dir.join_local("after.txt")).unwrap();
+    write_control_frame(
+        &mut stream,
+        &json!({
+            "event":"list_dir_request", "request_id":2, "dir":dir.to_string_lossy()
+        }),
+    );
+    let refreshed = wait_for_control_event(&mut stream, "list_dir_result");
+    assert_eq!(refreshed["request_id"], 2);
+    let entries = refreshed["entries"].as_array().unwrap();
+    assert!(entries.iter().any(|entry| entry["name"] == "after.txt"));
+    assert!(!entries.iter().any(|entry| entry["name"] == "hello.txt"));
 }
 
 #[test]
@@ -66,7 +81,7 @@ fn list_dir_request_reports_permission_error_for_missing_dir() {
     let ws = server.create_workspace("list-dir-missing");
     let mut stream = open_workspace_attach(server.port(), ws.id);
 
-    let missing = std::env::temp_dir().join(format!(
+    let missing = std::env::temp_dir().join_local(format!(
         "tasty_list_dir_loopback_missing_{}_{}",
         std::process::id(),
         server.pid()
@@ -141,7 +156,7 @@ fn explorer_tabs_survive_disconnect_and_ignore_a_prior_grant() {
     let pane = server.first_pane_id_in_workspace(ws.id);
     let scratch = tempfile::tempdir().unwrap();
     let root = scratch.path();
-    let child = root.join("child");
+    let child = root.join_local("child");
     std::fs::create_dir(&child).unwrap();
     let tab = server.call(
         "tab.create",
@@ -202,4 +217,43 @@ fn explorer_tabs_survive_disconnect_and_ignore_a_prior_grant() {
     release(stream);
     let (_stream, latest) = open();
     assert_eq!(latest["tabs"], next["tabs"]);
+}
+
+#[test]
+fn favorites_are_owned_by_the_server_and_require_a_holder() {
+    use tasty_ipc::favorites::{Change, Favorite, RESULT, Request};
+    let server = common::shared();
+    let ws = server.create_workspace("remote-favorites");
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_str().unwrap().to_owned();
+    let item = Favorite {
+        path: path.clone(),
+        label: "문서".into(),
+    };
+    let request = |change| serde_json::to_value(Request::ExplorerFavorites { change }).unwrap();
+    let mut outsider = open_stream_without_attach(server.port());
+    for change in [
+        Change::List,
+        Change::Add(item.clone()),
+        Change::Remove { path: path.clone() },
+    ] {
+        write_control_frame(&mut outsider, &request(change));
+        let reply = wait_for_control_event(&mut outsider, RESULT);
+        assert_eq!(reply["result"]["Err"], "not_holder");
+    }
+    let mut stream = open_workspace_attach(server.port(), ws.id);
+    let mut present = |change| {
+        write_control_frame(&mut stream, &request(change));
+        let reply = wait_for_control_event(&mut stream, RESULT);
+        reply["result"]["Ok"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["path"] == path && i["label"] == "문서")
+    };
+    assert!(!present(Change::List));
+    assert!(present(Change::Add(item)));
+    assert!(present(Change::List));
+    assert!(!present(Change::Remove { path: path.clone() }));
+    assert!(!present(Change::List));
 }

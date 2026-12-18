@@ -23,6 +23,7 @@ tasty-type-geometry = { path = "../tasty-type-geometry" }
 test-support = []
 
 [dev-dependencies]
+tasty-utils = { path = "../tasty-utils" }
 # 번역 문구로 배치를 재는 시험이 내장 언어 목록과 언어 파일을 읽는다.
 tasty-i18n = { path = "../tasty-i18n" }
 toml = "0.8"

@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -66,12 +67,12 @@ pub struct Passkeys {
 
 /// `~/.tasty/passkeys.toml` 경로.
 pub fn passkeys_file() -> Option<PathBuf> {
-    tasty_home().map(|dir| dir.join("passkeys.toml"))
+    tasty_home().map(|dir| dir.join_local("passkeys.toml"))
 }
 
 /// inline 비밀 파일 디렉토리 `~/.tasty/passkeys/`.
 pub fn passkeys_dir() -> Option<PathBuf> {
-    tasty_home().map(|dir| dir.join("passkeys"))
+    tasty_home().map(|dir| dir.join_local("passkeys"))
 }
 
 /// 파일 권한 0600(unix). 다른 OS 는 no-op(유저 프로필 ACL 에 위임).
@@ -286,7 +287,7 @@ mod tests {
             .prefix("tasty-pk-test-")
             .tempdir()
             .unwrap();
-        let dir = owned.path().join("pk");
+        let dir = owned.path().join_local("pk");
         let path = materialize_inline_in(&dir, "tok", "s3cr3t").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "s3cr3t");
         #[cfg(unix)]
@@ -317,7 +318,7 @@ mod tests {
     #[test]
     fn materialize_inline_creates_private_file() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("passkeys");
+        let dir = tmp.path().join_local("passkeys");
         let path = materialize_inline_in(&dir, "fresh", "s3cr3t").unwrap();
         assert_eq!(file_mode(&path), 0o600);
         assert_eq!(fs::read_to_string(&path).unwrap(), "s3cr3t");
@@ -329,9 +330,9 @@ mod tests {
     fn materialize_inline_overwrite_does_not_keep_wide_mode() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("passkeys");
+        let dir = tmp.path().join_local("passkeys");
         fs::create_dir_all(&dir).unwrap();
-        let existing = dir.join("tok");
+        let existing = dir.join_local("tok");
         fs::write(&existing, "old").unwrap();
         fs::set_permissions(&existing, fs::Permissions::from_mode(0o644)).unwrap();
         // 덮어쓰기는 기존 inode를 고치지 않고 새 파일로 바꿔 넣어야 한다.
@@ -355,12 +356,12 @@ mod tests {
     #[test]
     fn materialize_inline_failure_leaves_no_temp_file() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("passkeys");
+        let dir = tmp.path().join_local("passkeys");
         // 대상 이름이 비어 있지 않은 디렉터리면 rename이 실패한다.
-        fs::create_dir_all(dir.join("tok").join("child")).unwrap();
+        fs::create_dir_all(dir.join_local("tok").join_local("child")).unwrap();
         assert!(materialize_inline_in(&dir, "tok", "s3cr3t").is_err());
         assert!(leftover_temp_files(&dir).is_empty());
-        assert!(dir.join("tok").is_dir());
+        assert!(dir.join_local("tok").is_dir());
     }
 
     #[test]
@@ -370,7 +371,7 @@ mod tests {
             .prefix("tasty-pk-rm-")
             .tempdir()
             .unwrap();
-        let dir = owned.path().join("pk");
+        let dir = owned.path().join_local("pk");
         let path = materialize_inline_in(&dir, "tok", "x").unwrap();
         let mut pk = Passkeys::default();
         pk.upsert(Passkey {
@@ -392,9 +393,9 @@ mod tests {
             .prefix("tasty-pk-keep-")
             .tempdir()
             .unwrap();
-        let dir = owned.path().join("pk");
+        let dir = owned.path().join_local("pk");
         fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("user-key");
+        let file = dir.join_local("user-key");
         fs::write(&file, "owned").unwrap();
         let mut pk = Passkeys::default();
         pk.upsert(Passkey {

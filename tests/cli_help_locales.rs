@@ -2,6 +2,8 @@
 #[path = "spawn_diag/mod.rs"]
 mod spawn_diag;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::{
     io::{BufRead, BufReader, Write},
     net::TcpListener,
@@ -42,10 +44,10 @@ fn help_and_parse_errors_follow_locale_while_wire_messages_stay_unchanged() {
         "EXPECTED must list every builtin language with its expected help words"
     );
     for (locale, usage, error, details) in EXPECTED.iter().copied() {
-        let home = root.path().join(locale);
+        let home = root.path().join_local(locale);
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(
-            home.join("config.toml"),
+            home.join_local("config.toml"),
             format!("[general]\nlanguage='{locale}'\n"),
         )
         .unwrap();
@@ -77,8 +79,14 @@ fn help_and_parse_errors_follow_locale_while_wire_messages_stay_unchanged() {
         // 로컬 모의 서버는 기존 응답 형식을 쓰고 CLI의 표시만 검증한다.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-        let port_file = home.join("fixture.port");
+        let port_file = home.join_local("fixture.port");
         std::fs::write(&port_file, port.to_string()).unwrap();
+        tasty_ipc::connection_record::PublishedRecord::publish(
+            tasty_ipc::connection_record::InstanceIdentity::issue().unwrap(),
+            port,
+            &tasty_ipc::connection_record::record_path_for(&port_file),
+        )
+        .expect("test listener record");
         let server = std::thread::spawn(move || {
             listener.set_nonblocking(true).unwrap();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -131,9 +139,9 @@ fn help_and_parse_errors_follow_locale_while_wire_messages_stay_unchanged() {
 #[test]
 fn a_reply_bound_without_a_command_is_refused_instead_of_dropped() {
     let root = tempfile::tempdir().unwrap();
-    let home = root.path().join("en");
+    let home = root.path().join_local("en");
     std::fs::create_dir_all(&home).unwrap();
-    std::fs::write(home.join("config.toml"), "[general]\nlanguage='en'\n").unwrap();
+    std::fs::write(home.join_local("config.toml"), "[general]\nlanguage='en'\n").unwrap();
     let mut cmd = Command::new(spawn_diag::instance_bin());
     spawn_diag::apply_bundle_opt_in(&mut cmd, &home);
     for (key, _) in std::env::vars_os() {

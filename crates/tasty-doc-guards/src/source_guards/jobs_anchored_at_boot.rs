@@ -5,6 +5,7 @@
 //! 등록된 함수 본문에서 주석을 지우고 함수 이름의 부분 문자열을 찾는다.
 //! 실제 호출 문법·조건 분기·실행 횟수까지 검증하지는 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 
 use super::{fn_body, repo_root, strip_comments};
@@ -93,7 +94,7 @@ const MIN_BODY_LEN: usize = 200;
 fn every_boot_anchored_job_runs_on_every_build_combination() {
     let mut missing: Vec<String> = Vec::new();
     for a in ANCHORS {
-        let path = repo_root().join(a.file);
+        let path = repo_root().join_local(a.file);
         let src = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("{} 을 읽지 못했다: {e}", a.file))
             .replace("\r\n", "\n");
@@ -155,7 +156,7 @@ fn inherited_env_rules_are_published_before_the_engine_is_built() {
         ),
     ];
     for (file, func, first, then) in ORDER {
-        let src = std::fs::read_to_string(repo_root().join(file))
+        let src = std::fs::read_to_string(repo_root().join_local(file))
             .unwrap_or_else(|e| panic!("{file} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n");
         let body = strip_comments(

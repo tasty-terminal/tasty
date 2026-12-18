@@ -323,6 +323,7 @@ pub(super) fn handlers_pane(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut 
                 }],
                 prio: Some(&prio),
                 pending: x.pending.map(|p| match p {
+                    HdlPending::Placement => t("settings.file_handler.handlers.placement_changed"),
                     HdlPending::Add => l.added,
                     HdlPending::Remove => l.removed,
                     HdlPending::Replace => l.replaced,
@@ -331,7 +332,9 @@ pub(super) fn handlers_pane(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut 
                 on: x.on && !rm,
                 switch_on: x.on,
                 switch_disabled: rm,
-                trailing: if x.origin != "user" {
+                trailing: if x.pending == Some(HdlPending::Placement) {
+                    FhTrailing::Undo
+                } else if x.origin != "user" {
                     FhTrailing::Lock
                 } else if x.pending.is_some() {
                     FhTrailing::Undo
@@ -347,7 +350,29 @@ pub(super) fn handlers_pane(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut 
                 remove_label: l.remove,
                 sources_label: "",
             };
-            let ev = ui.push_id(("hdl", i), |ui| fh_row(ui, th, &view)).inner;
+            let mut placement = x.placement;
+            let ev = ui
+                .push_id(("hdl", i), |ui| {
+                    tasty_ui_widgets::fh_row_with_control(
+                        ui,
+                        th,
+                        &view,
+                        (!rm && x.act.starts_with("surface:")).then_some(|ui: &mut egui::Ui| {
+                            tasty_ui_widgets::fh_placement(
+                                t,
+                                ui,
+                                th,
+                                Ground::Panel,
+                                &mut placement,
+                            );
+                        }),
+                    )
+                })
+                .inner;
+            let x = &mut st.xs[i];
+            if x.placement != placement {
+                x.set_placement(placement);
+            }
             if ev != Default::default() {
                 act = Some((i, ev));
             }
@@ -368,6 +393,9 @@ pub(super) fn hdl_event(st: &mut HdlState, i: usize, ev: tasty_ui_widgets::FhRow
     }
     if ev.undo {
         match x.pending {
+            Some(HdlPending::Placement) => {
+                x.set_placement(x.saved_placement);
+            }
             Some(HdlPending::Add) => {
                 st.xs.remove(i);
             }
@@ -499,6 +527,7 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
                         .placeholder("file")
                         .show(ui, th, &mut st.param);
                 });
+                tasty_ui_widgets::fh_placement(t, ui, th, Ground::Raised, &mut st.placement);
             }
             1 => {
                 fh_field(
@@ -535,7 +564,10 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
             .det
             .and_then(|i| dets.get(i).cloned())
             .unwrap_or_default();
-        let next = Hdl::new(&full, prio.parse().unwrap_or(100), "user", &det, &act, true);
+        let mut next = Hdl::new(&full, prio.parse().unwrap_or(100), "user", &det, &act, true);
+        if st.kind == 0 {
+            next.placement = st.placement;
+        }
         match exists {
             None => st.xs.push(Hdl {
                 pending: Some(HdlPending::Add),

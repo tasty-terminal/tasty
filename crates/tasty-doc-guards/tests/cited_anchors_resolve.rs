@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 저장소 Markdown 순회가 빈 목록이나 크게 누락된 목록으로 통과하지 않게 한다.
 /// 점 디렉터리, 빌드 캐시, 의존성 디렉터리와 심볼릭 링크는 순회에서 제외한다.
@@ -613,10 +614,10 @@ fn the_audit_reports_an_unresolved_anchor_and_skips_only_a_missing_target_file()
 fn the_walk_skips_dot_directories_and_takes_only_markdown() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("cited-anchors-fixture");
     let root = scratch.path().to_path_buf();
-    std::fs::create_dir_all(root.join("docs")).expect("합성 트리를 만들지 못했다");
-    std::fs::create_dir_all(root.join(".hidden-work")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(root.join_local("docs")).expect("합성 트리를 만들지 못했다");
+    std::fs::create_dir_all(root.join_local(".hidden-work")).expect("합성 트리를 만들지 못했다");
     let write = |rel: &str, body: &str| {
-        std::fs::write(root.join(rel), body).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        std::fs::write(root.join_local(rel), body).unwrap_or_else(|e| panic!("{rel}: {e}"));
     };
     write("top.md", "# Top\n");
     write("docs/one.md", "# One\n");

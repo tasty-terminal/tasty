@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_utils::batch_writer::{
     Completion, FlushFailure, FlushPoint, Limits, ManualClock, SubmitError, SystemClock,
@@ -111,7 +112,7 @@ fn rig_with(store: MemoryStore, limits: Limits, open: bool) -> Rig {
 }
 
 fn file_store(dir: &Path) -> MemoryStore {
-    MemoryStore::open(&dir.join("memory.db")).unwrap()
+    MemoryStore::open(&dir.join_local("memory.db")).unwrap()
 }
 
 fn done(c: MemoryCompletion) -> std::result::Result<MemoryOutput, WriterError> {
@@ -161,7 +162,7 @@ fn accepted_requests_wait_for_one_commit_and_survive_a_reopen() {
     let submit_time = started.elapsed();
     assert!(submit_time < Duration::from_secs(1), "{submit_time:?}");
     rig.tick();
-    std::thread::sleep(Duration::from_millis(20));
+    tasty_utils::time::sleep(Duration::from_millis(20));
     assert!(receipts.iter().all(|r| r.try_take().is_none()));
     assert_eq!(
         rig.commits(),
@@ -447,7 +448,7 @@ fn lock_holder(path: &Path) -> rusqlite::Connection {
 #[test]
 fn busy_is_retried_until_the_lock_frees_and_then_commits_once() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("memory.db");
+    let path = tmp.path().join_local("memory.db");
     let store = MemoryStore::open(&path).unwrap();
     store.conn.busy_timeout(Duration::ZERO).unwrap();
     let holder = lock_holder(&path);
@@ -480,7 +481,7 @@ fn busy_is_retried_until_the_lock_frees_and_then_commits_once() {
 #[test]
 fn busy_past_the_retry_window_fails_and_the_next_request_still_runs() {
     let tmp = tempfile::tempdir().unwrap();
-    let path = tmp.path().join("memory.db");
+    let path = tmp.path().join_local("memory.db");
     let store = MemoryStore::open(&path).unwrap();
     store.conn.busy_timeout(Duration::ZERO).unwrap();
     let holder = lock_holder(&path);
@@ -556,7 +557,7 @@ fn the_production_access_serializes_with_direct_lock_holders() {
     let r = handle
         .submit(MemoryRequest::Write(put(HOST_OWNER, "k", "1", None)))
         .unwrap();
-    std::thread::sleep(Duration::from_millis(20));
+    tasty_utils::time::sleep(Duration::from_millis(20));
     assert!(
         r.try_take().is_none(),
         "the worker waits for the shared lock"
@@ -643,7 +644,7 @@ fn both_routes_settle_the_same_way_and_feed_committed_changes() {
 #[test]
 fn an_owned_store_closes_with_its_writer() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("memory.db");
+    let path = dir.path().join_local("memory.db");
     let store = MemoryStore::open(&path).unwrap();
     let changes = Arc::new(ChangeFeed::default());
     let mut writer = spawn(
@@ -659,7 +660,7 @@ fn an_owned_store_closes_with_its_writer() {
         .submit(MemoryRequest::Write(put(HOST_OWNER, "owned", "1", None)))
         .unwrap();
     assert_eq!(version(first.wait_timeout(WAIT).unwrap()), 1);
-    let wal = dir.path().join("memory.db-wal");
+    let wal = dir.path().join_local("memory.db-wal");
     assert!(wal.exists(), "the open connection keeps its WAL");
     writer.begin_shutdown();
     let deadline = Instant::now() + WAIT;
@@ -720,7 +721,7 @@ fn a_blocking_body_runs_on_the_writer_and_the_call_waits_for_it() {
         flag.store(true, std::sync::atomic::Ordering::SeqCst);
         value
     });
-    std::thread::sleep(Duration::from_millis(50));
+    tasty_utils::time::sleep(Duration::from_millis(50));
     assert!(
         !returned.load(std::sync::atomic::Ordering::SeqCst),
         "the call waits while the writer cannot run the body"

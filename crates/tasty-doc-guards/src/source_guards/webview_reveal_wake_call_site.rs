@@ -9,6 +9,7 @@
 //! 잡지 못하는 것: 매크로로 감싼 호출(매크로가 호출을 조건에 넣어도 문장 모양은 같다), 호출을 두되 그 앞에서
 //! 돌아가는 새 분기, 같은 이름의 다른 메서드로 바꿔 끼운 본문, OS 콜백이 이 회차 뒤에 오는 이벤트 루프.
 
+use crate::local_path::LocalPathExt as _;
 use std::ops::Range;
 
 use crate::match_arms::{Source, matching_close};
@@ -16,7 +17,7 @@ use crate::match_arms::{Source, matching_close};
 use super::repo_root;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(repo_root().join(rel))
+    std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n")
 }

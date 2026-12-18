@@ -8,6 +8,8 @@
 
 mod mutations;
 
+use crate::local_path::LocalPathExt as _;
+
 use std::collections::BTreeSet;
 
 use super::{
@@ -299,7 +301,7 @@ fn every_serialization_lock_is_listed() {
 #[test]
 fn each_entry_names_something_that_exists() {
     for entry in SERIALIZED {
-        let text = std::fs::read_to_string(repo_root().join(entry.file))
+        let text = std::fs::read_to_string(repo_root().join_local(entry.file))
             .unwrap_or_else(|e| panic!("{} 을 읽지 못했다: {e}", entry.file));
         let masked = mask_non_code(&text);
         assert!(
@@ -327,7 +329,7 @@ fn each_entry_names_something_that_exists() {
         }
     }
     for (file, lock, why) in OTHER_LOCKS {
-        let text = std::fs::read_to_string(repo_root().join(file))
+        let text = std::fs::read_to_string(repo_root().join_local(file))
             .unwrap_or_else(|e| panic!("{file} 을 읽지 못했다: {e}"));
         assert!(
             !word_positions(&mask_non_code(&text), lock).is_empty(),
@@ -345,7 +347,7 @@ fn every_listed_lock_is_still_module_private() {
     let mut checked = 0usize;
     let mut widened = Vec::new();
     for (file, lock, _) in OTHER_LOCKS {
-        let text = std::fs::read_to_string(repo_root().join(file))
+        let text = std::fs::read_to_string(repo_root().join_local(file))
             .unwrap_or_else(|e| panic!("{file} 을 읽지 못했다: {e}"));
         let masked = mask_non_code(&text);
         let decl = masked
@@ -392,7 +394,7 @@ fn a_file_scoped_entry_guards_only_names_invisible_outside_it() {
     let root = repo_root();
     let mut checked = 0usize;
     for e in SERIALIZED.iter().filter(|e| e.scope == Scope::File) {
-        let src = std::fs::read_to_string(root.join(e.file))
+        let src = std::fs::read_to_string(root.join_local(e.file))
             .unwrap_or_else(|err| panic!("{} 을 읽지 못했다: {err}", e.file));
         let masked = mask_non_code(&src);
         let mut found_any = false;

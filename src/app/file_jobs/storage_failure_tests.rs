@@ -10,8 +10,8 @@ fn full_disk_after(shared: &Shared, bytes: u64) -> String {
 
 fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let root = tempfile::tempdir().unwrap();
-    let src = root.path().join("src");
-    let dst = root.path().join("dst");
+    let src = root.path().join_local("src");
+    let dst = root.path().join_local("dst");
     std::fs::create_dir(&src).unwrap();
     std::fs::create_dir(&dst).unwrap();
     (root, src, dst)
@@ -20,7 +20,7 @@ fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
 #[test]
 fn disk_full_mid_copy_preserves_source_and_removes_partial_staging() {
     let (_root, src, dst) = setup();
-    let path = src.join("large.bin");
+    let path = src.join_local("large.bin");
     let bytes = vec![7; COPY_CHUNK * 3];
     std::fs::write(&path, &bytes).unwrap();
     let shared = Shared::fixed(Choice::KeepBoth);
@@ -40,9 +40,9 @@ fn disk_full_mid_copy_preserves_source_and_removes_partial_staging() {
 #[test]
 fn disk_full_before_replace_keeps_the_existing_destination() {
     let (_root, src, dst) = setup();
-    let path = src.join("a.txt");
+    let path = src.join_local("a.txt");
     std::fs::write(&path, b"incoming").unwrap();
-    std::fs::write(dst.join("a.txt"), b"existing").unwrap();
+    std::fs::write(dst.join_local("a.txt"), b"existing").unwrap();
     let shared = Shared::fixed(Choice::Replace);
     full_disk_after(&shared, 0);
     let report = run_transfer(&shared, std::slice::from_ref(&path), &dst, false);
@@ -50,7 +50,7 @@ fn disk_full_before_replace_keeps_the_existing_destination() {
     assert_eq!(report.failed.len(), 1);
     assert!(report.undo.is_empty());
     assert!(report.staging_left.is_empty());
-    assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"existing");
+    assert_eq!(std::fs::read(dst.join_local("a.txt")).unwrap(), b"existing");
     assert_eq!(std::fs::read(path).unwrap(), b"incoming");
     assert_eq!(std::fs::read_dir(dst).unwrap().count(), 1);
 }
@@ -58,8 +58,8 @@ fn disk_full_before_replace_keeps_the_existing_destination() {
 #[test]
 fn disk_full_after_one_item_only_retries_the_failed_item() {
     let (_root, src, dst) = setup();
-    let first = src.join("a.txt");
-    let second = src.join("b.bin");
+    let first = src.join_local("a.txt");
+    let second = src.join_local("b.bin");
     std::fs::write(&first, b"first").unwrap();
     std::fs::write(&second, vec![7; COPY_CHUNK * 2]).unwrap();
     let shared = Shared::fixed(Choice::KeepBoth);
@@ -70,8 +70,8 @@ fn disk_full_after_one_item_only_retries_the_failed_item() {
     assert_eq!(report.retryable(), vec![second.clone()]);
     assert_eq!(report.undo.len(), 1);
     assert!(report.staging_left.is_empty());
-    assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"first");
-    assert!(!dst.join("b.bin").exists());
+    assert_eq!(std::fs::read(dst.join_local("a.txt")).unwrap(), b"first");
+    assert!(!dst.join_local("b.bin").exists());
     assert!(first.exists() && second.exists());
     assert_eq!(std::fs::read_dir(dst).unwrap().count(), 1);
 }

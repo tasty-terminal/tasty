@@ -2,6 +2,7 @@ use super::*;
 use crate::app::explorer_files::history::{Entry, Source, UndoOf};
 use crate::app::explorer_files::job::UndoStep;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn entry(cut: bool, undo: Vec<UndoStep>) -> Entry {
     Entry::new(
@@ -16,9 +17,9 @@ fn entry(cut: bool, undo: Vec<UndoStep>) -> Entry {
 
 /// 되돌릴 수 있는 이동 단계: 옮겨 간 자리에 항목이 있고 원래 자리는 비어 있다.
 fn live_move(dir: &std::path::Path, name: &str) -> UndoStep {
-    let to = dir.join(name);
+    let to = dir.join_local(name);
     std::fs::write(&to, b"x").unwrap();
-    UndoStep::moved(dir.join(format!("gone-{name}")), to)
+    UndoStep::moved(dir.join_local(format!("gone-{name}")), to)
 }
 
 #[test]
@@ -108,8 +109,8 @@ fn a_stale_undo_row_is_disabled_with_the_reason_as_its_tooltip() {
     let stale = entry(
         true,
         vec![UndoStep::Moved {
-            from: dir.path().join("a"),
-            to: dir.path().join("missing"),
+            from: dir.path().join_local("a"),
+            to: dir.path().join_local("missing"),
             made: None,
         }],
     );
@@ -281,8 +282,8 @@ fn rows_are_disabled_while_a_copy_or_move_waits() {
         &engine.read(),
         sid,
         crate::app::explorer_files::Operation::Paste {
-            paths: vec![dir.path().join("b")],
-            destination: dir.path().join("dest"),
+            paths: vec![dir.path().join_local("b")],
+            destination: dir.path().join_local("dest"),
             cut: false,
         },
         user(),
@@ -307,7 +308,7 @@ fn a_stale_redo_row_is_disabled_with_the_reason_as_its_tooltip() {
     use crate::app::explorer_files::job::OpKind;
     let dir = tempfile::tempdir().unwrap();
     let (mut state, _engine, sid) = explorer_state(dir.path());
-    let original = dir.path().join("orig");
+    let original = dir.path().join_local("orig");
     std::fs::write(&original, b"x").unwrap();
     let mut moved = entry(true, vec![live_move(dir.path(), "a")]);
     moved.source = Source::Paste {
@@ -353,8 +354,8 @@ fn windows_disabled_rows_show_reasons_and_keep_their_shortcuts() {
     let stale = entry(
         true,
         vec![UndoStep::Moved {
-            from: dir.path().join("a"),
-            to: dir.path().join("missing"),
+            from: dir.path().join_local("a"),
+            to: dir.path().join_local("missing"),
             made: None,
         }],
     );

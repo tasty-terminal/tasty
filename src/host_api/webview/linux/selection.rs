@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::OnceLock;
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use gtk::prelude::*;
 use sha2::Digest as _;
@@ -123,7 +124,7 @@ fn extension_dir() -> Option<&'static Path> {
     DIR.get_or_init(|| {
         let prepared = tasty_utils::path::tasty_home()
             .ok_or_else(|| std::io::Error::other("no Tasty home"))
-            .and_then(|home| prepare(&home.join("webkit-extensions"), MODULE));
+            .and_then(|home| prepare(&home.join_local("webkit-extensions"), MODULE));
         match prepared {
             Ok(dir) => {
                 tracing::debug!(?dir, "webview selection extension ready");
@@ -146,7 +147,7 @@ fn extension_dir() -> Option<&'static Path> {
 fn prepare(root: &Path, module: &[u8]) -> std::io::Result<PathBuf> {
     let digest = sha2::Sha256::digest(module);
     let hash: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
-    let dir = root.join(hash);
+    let dir = root.join_local(hash);
     for path in [root, dir.as_path()] {
         match std::fs::DirBuilder::new().mode(0o700).create(path) {
             Ok(()) => {}
@@ -163,7 +164,7 @@ fn prepare(root: &Path, module: &[u8]) -> std::io::Result<PathBuf> {
             )));
         }
     }
-    let target = dir.join(MODULE_NAME);
+    let target = dir.join_local(MODULE_NAME);
     for entry in std::fs::read_dir(&dir)? {
         let name = entry?.file_name();
         if name != MODULE_NAME {
@@ -189,10 +190,9 @@ fn prepare(root: &Path, module: &[u8]) -> std::io::Result<PathBuf> {
 fn publish(root: &Path, target: &Path, module: &[u8]) -> std::io::Result<()> {
     static SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let sequence = SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map_or(0, |d| d.subsec_nanos());
-    let staging = root.join(format!(
+    let staging = root.join_local(format!(
         ".{MODULE_NAME}.{}.{sequence}.{nanos}.tmp",
         std::process::id()
     ));
@@ -783,7 +783,7 @@ mod tests {
             .prefix(&format!("tasty-selection-ext-{name}-"))
             .tempdir()
             .expect("scratch");
-        let dir = owned.path().join("root");
+        let dir = owned.path().join_local("root");
         (owned, dir)
     }
 
@@ -798,7 +798,7 @@ mod tests {
             .collect();
         assert_eq!(names, [MODULE_NAME]);
         assert_eq!(
-            std::fs::read(dir.join(MODULE_NAME)).expect("read"),
+            std::fs::read(dir.join_local(MODULE_NAME)).expect("read"),
             b"module one"
         );
         let mode = std::fs::metadata(&dir).expect("meta").mode() & 0o777;
@@ -806,10 +806,10 @@ mod tests {
         assert_eq!(prepare(&root, b"module one").expect("again"), dir);
         let other = prepare(&root, b"module two").expect("other");
         assert_ne!(other, dir, "다른 내용은 실행 중인 모듈을 덮어쓰지 않는다");
-        std::fs::write(dir.join(MODULE_NAME), b"tampered").expect("tamper");
+        std::fs::write(dir.join_local(MODULE_NAME), b"tampered").expect("tamper");
         prepare(&root, b"module one").expect("repair");
         assert_eq!(
-            std::fs::read(dir.join(MODULE_NAME)).expect("read"),
+            std::fs::read(dir.join_local(MODULE_NAME)).expect("read"),
             b"module one",
             "바뀐 모듈은 내장본으로 되돌린다"
         );
@@ -820,9 +820,9 @@ mod tests {
     fn a_directory_with_foreign_entries_or_loose_permissions_is_refused() {
         let (_owned, root) = scratch("refuse");
         let dir = prepare(&root, b"module").expect("prepare");
-        std::fs::write(dir.join("other.so"), b"x").expect("plant");
+        std::fs::write(dir.join_local("other.so"), b"x").expect("plant");
         assert!(prepare(&root, b"module").is_err());
-        std::fs::remove_file(dir.join("other.so")).expect("unplant");
+        std::fs::remove_file(dir.join_local("other.so")).expect("unplant");
         for mode in [0o777, 0o755] {
             std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(mode))
                 .expect("chmod");

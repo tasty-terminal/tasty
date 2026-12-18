@@ -28,7 +28,17 @@ impl Ledger {
         tasty_utils::poison::recover_mutex(self.state.lock(), "IPC queued progress", &self.poisoned)
     }
     fn snapshot(&self) -> Option<PendingWork> {
-        let state = self.lock();
+        // The watchdog must still see an active render stall when a queue writer
+        // is suspended. Skip just this poll's queue metadata on contention.
+        let state = match self.state.try_lock() {
+            Ok(state) => state,
+            Err(std::sync::TryLockError::Poisoned(error)) => tasty_utils::poison::recover_mutex(
+                Err(error),
+                "IPC queued progress",
+                &self.poisoned,
+            ),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
         state.since.map(|since| PendingWork {
             count: state.count,
             since,
@@ -36,7 +46,7 @@ impl Ledger {
         })
     }
 }
-/// Copies fixed metadata only; never consumes a request or waits for an executor/store.
+/// Best-effort watchdog sample. None means idle or temporarily unavailable.
 pub fn pending_main_loop_work() -> Option<PendingWork> {
     QUEUED.snapshot()
 }
@@ -121,6 +131,23 @@ impl Drop for Ticket {
 mod tests {
     use super::*;
     use std::time::Duration;
+    #[test]
+    fn watchdog_skips_a_busy_ledger_and_recovers_the_original_period() {
+        let ledger = Arc::new(Ledger::default());
+        let start = Instant::now();
+        let ticket = Ticket::on(ledger.clone(), start);
+        let guard = ledger.lock();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let observer = ledger.clone();
+        let task = std::thread::spawn(move || tx.send(observer.snapshot()).unwrap());
+        let sample = rx.recv_timeout(Duration::from_secs(2));
+        drop(guard);
+        task.join().unwrap();
+        assert!(sample.unwrap().is_none());
+        assert_eq!(ledger.snapshot().unwrap().since, start);
+        drop(ticket);
+    }
+
     #[test]
     fn concurrent_work_preserves_busy_period_until_last_obligation_settles() {
         let ledger = Arc::new(Ledger::default());

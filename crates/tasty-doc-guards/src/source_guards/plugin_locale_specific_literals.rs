@@ -7,6 +7,7 @@
 //! 문자열은 줄별로 읽고 //로 시작하는 주석을 제외한다. 여러 줄 raw 문자열·블록 주석을 완전히 해석하지 않는다.
 
 use crate::cfg_predicate as cfg_span;
+use crate::local_path::LocalPathExt as _;
 use crate::source_text::is_locale_specific;
 
 use std::collections::BTreeSet;
@@ -155,7 +156,7 @@ fn string_literals(line: &str) -> Vec<String> {
 
 /// 매니페스트가 있는 플러그인의 src 폴더와, 본 플러그인 접두 폴더 수.
 fn bundled_plugin_srcs() -> (Vec<PathBuf>, usize) {
-    let root = repo_root().join(CRATES_DIR);
+    let root = repo_root().join_local(CRATES_DIR);
     let mut out = Vec::new();
     let mut prefix_dirs = 0usize;
     for entry in std::fs::read_dir(&root).expect("crates 디렉터리를 읽을 수 없다") {
@@ -167,8 +168,8 @@ fn bundled_plugin_srcs() -> (Vec<PathBuf>, usize) {
             continue;
         }
         prefix_dirs += 1;
-        if path.join(MANIFEST_NAME).is_file() && path.join("src").is_dir() {
-            out.push(path.join("src"));
+        if path.join_local(MANIFEST_NAME).is_file() && path.join_local("src").is_dir() {
+            out.push(path.join_local("src"));
         }
     }
     out.sort();

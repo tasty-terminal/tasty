@@ -585,7 +585,7 @@ impl SelfRepaintTimer {
                 let armed = std::sync::Arc::clone(&armed);
                 move || {
                     if !delay.is_zero() {
-                        std::thread::sleep(delay);
+                        tasty_utils::time::sleep(delay);
                     }
                     armed.store(false, std::sync::atomic::Ordering::Release);
                     fire();
@@ -1288,7 +1288,7 @@ mod tests {
         while std::time::Instant::now() < deadline
             && counters.iter().any(|c| c.load(Ordering::Acquire) == 0)
         {
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         }
         for (i, counter) in counters.iter().enumerate() {
             assert_eq!(counter.load(Ordering::Acquire), 1, "request {i} fired once");
@@ -1325,7 +1325,7 @@ mod tests {
         });
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::time::Instant::now() < deadline && counter.load(Ordering::Acquire) == 0 {
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         }
         assert_eq!(
             counter.load(Ordering::Acquire),
@@ -1355,7 +1355,7 @@ mod tests {
 
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::time::Instant::now() < deadline && counter.load(Ordering::Acquire) == 0 {
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         }
         assert_eq!(
             counter.load(Ordering::Acquire),
@@ -1371,7 +1371,7 @@ mod tests {
         });
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while std::time::Instant::now() < deadline && counter.load(Ordering::Acquire) < 2 {
-            std::thread::sleep(Duration::from_millis(5));
+            tasty_utils::time::sleep(Duration::from_millis(5));
         }
         assert_eq!(
             counter.load(Ordering::Acquire),

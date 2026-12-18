@@ -219,6 +219,7 @@ fn terminal_star_is_plugin_callable() {
         "terminal.respawn",
         "terminal.broadcast",
         "terminal.set_state",
+        "terminal.spawn_targets",
         "terminal.set_nickname",
         "terminal.adopt",
         "terminal.release",
@@ -990,4 +991,16 @@ fn stored_layouts_and_pins_remain_local_read_only() {
         assert!(!m.plugin_callable);
         assert_eq!(m.effect, crate::method_meta::MethodEffect::Read);
     }
+}
+
+#[test]
+fn post_message_rejects_external_callers() {
+    let m = method_meta("webview.post_message").unwrap();
+    assert!(m.plugin_callable && m.plugin_only);
+    assert_eq!(m.required, &[Permission::SurfaceWrite]);
+    let reply = crate::protocol::JsonRpcResponse::unrouted_for_external_caller(
+        serde_json::json!(1),
+        "webview.post_message",
+    );
+    assert_eq!(reply.error.unwrap().code, -32016);
 }

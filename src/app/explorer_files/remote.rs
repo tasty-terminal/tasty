@@ -148,7 +148,8 @@ fn wire_choice(choice: Choice) -> ConflictChoice {
 pub(crate) fn mirror_event(payload: &[u8]) -> Option<MirrorEvent> {
     let value: serde_json::Value = serde_json::from_slice(payload).ok()?;
     let event = value.get("event").and_then(|v| v.as_str())?;
-    (event == PROGRESS_EVENT || event == RESULT_EVENT).then_some(MirrorEvent::ExplorerOp(value))
+    (event == PROGRESS_EVENT || event == RESULT_EVENT || event == tasty_ipc::favorites::RESULT)
+        .then_some(MirrorEvent::ExplorerOp(value))
 }
 
 /// 서버 통지 하나.
@@ -228,17 +229,17 @@ impl super::ExplorerFiles {
             target,
             operation,
         } = start;
-        let affected = operation.affected();
-        let undo_of = operation.undo_of();
-        let sent = sent_of(&operation);
-        let verb = lost_verb(&operation);
-        let Some(op) = remote_op(operation) else {
-            return Err(target);
-        };
         let Some(sess) = sessions
             .iter()
             .find(|s| s.state.local_workspace == workspace)
         else {
+            return Err(target);
+        };
+        let affected = operation.affected_on(Some(sess.transport.path_syntax));
+        let undo_of = operation.undo_of();
+        let sent = sent_of(&operation);
+        let verb = lost_verb(&operation);
+        let Some(op) = remote_op(operation) else {
             return Err(target);
         };
         self.next_op += 1;
@@ -341,8 +342,57 @@ impl super::ExplorerFiles {
 }
 
 impl crate::app::App {
+    fn sync_mirror_favorites(&mut self) {
+        use tasty_ipc::favorites::{Change, Request};
+        let now = std::time::Instant::now();
+        let mut changes = Vec::new();
+        for engine in self.engines_mut().windows_and_pending() {
+            for (target, change) in std::mem::take(&mut engine.remote.client.pending_favorites) {
+                if let Some(ws) = target.mirror_workspace()
+                    && target.current(&engine.as_ref())
+                {
+                    changes.push((ws, change));
+                }
+            }
+        }
+        for session in &mut self.remote.sessions {
+            if !session.transport.favorite_support
+                || session.transport.end.is_ending()
+                || session.state.phase != tasty_remote::client_session::SessionState::Connected
+            {
+                continue;
+            }
+            let send_change = |change| {
+                let msg = Request::ExplorerFavorites { change };
+                serde_json::to_vec(&msg)
+                    .is_ok_and(|bytes| session.send_frame(StreamTag::Control, bytes).is_ok())
+            };
+            let ws = session.state.local_workspace;
+            let mut sent = false;
+            for (_, change) in changes.iter().filter(|(target, _)| *target == ws) {
+                if send_change(change.clone()) {
+                    sent = true;
+                } else {
+                    tracing::warn!(ws, "favorite request could not be sent");
+                }
+            }
+            if !sent
+                && session
+                    .transport
+                    .favorites_requested
+                    .is_none_or(|at| now.saturating_duration_since(at).as_secs() >= 30)
+            {
+                sent = send_change(Change::List);
+            }
+            if sent {
+                session.transport.favorites_requested = Some(now);
+            }
+        }
+    }
+
     /// 연결마다 원격 쓰기를 받는지 engine 에 맞춘다. 화면의 메뉴·단축키·끌기가 이 값을 본다.
     pub(super) fn sync_remote_write_support(&mut self) {
+        self.sync_mirror_favorites();
         let writable: Vec<u32> = self
             .remote
             .sessions
@@ -366,7 +416,9 @@ impl crate::app::App {
                 (
                     s.state.local_workspace,
                     crate::remote::state::ExplorerRemoteHost {
+                        favorites_allowed: connected && s.transport.favorite_support,
                         label: s.state.host_text(),
+                        syntax: s.transport.path_syntax,
                         needs_update: connected && !s.transport.explorer_write,
                     },
                 )
@@ -391,6 +443,11 @@ impl crate::app::App {
             let hosts = hosts_of(engine.core);
             main.state.explorer_views.set_remote_writable(&set, &hosts);
             engine.remote.client.explorer_writable = set;
+            engine
+                .remote
+                .client
+                .remote_favorites
+                .retain(|ws, _| hosts.get(ws).is_some_and(|host| host.favorites_allowed));
             engine.remote.client.explorer_hosts = hosts;
         }
         for (state, engine) in self.engines_mut().parked_sessions() {
@@ -398,6 +455,11 @@ impl crate::app::App {
             let hosts = hosts_of(engine.core);
             state.explorer_views.set_remote_writable(&set, &hosts);
             engine.remote.client.explorer_writable = set;
+            engine
+                .remote
+                .client
+                .remote_favorites
+                .retain(|ws, _| hosts.get(ws).is_some_and(|host| host.favorites_allowed));
             engine.remote.client.explorer_hosts = hosts;
         }
     }

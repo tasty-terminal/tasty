@@ -142,6 +142,7 @@ pub(super) fn apply_one_mirror_event(
             }
         }
         MirrorEvent::StructuralFailed(op_id, reason) => {
+            sess.state.pending_op_focus.remove(&op_id);
             sess.state.settle_structural(op_id, false, false);
             let epoch = sess.transport.frame_tx.epoch();
             user_waits::structural_failed(&mut host.state.attach_pending, &epoch, op_id, &reason);
@@ -152,39 +153,17 @@ pub(super) fn apply_one_mirror_event(
                 reason,
             );
         }
+        MirrorEvent::WorkspaceCreated(op_id, ws) => workspace_created(sess, host, op_id, ws),
         MirrorEvent::StructuralSucceeded(op_id, created, history, workspace_closed) => {
-            // 서버가 workspace를 닫았다고 회신한 연결만 닫힘으로 표시한다. 정리는 이벤트 적용 뒤 출력 루프가 한다.
-            sess.state.settle_structural(op_id, true, workspace_closed);
-            // 결과 정산이 receipt를 바꾸기 전에 원 요청 View를 확인한다.
-            if let Some(warning) = close_warning(history)
-                && let Some(view) = user_waits::unanswered_request_view(
-                    &host.state.attach_pending,
-                    &sess.transport.frame_tx.epoch(),
-                    op_id,
-                )
-            {
-                host.toast_for(&view, warning, crate::adapters::ui::ToastKind::Warning);
-            }
-            let focus = user_waits::structural_succeeded(
-                host.state,
-                &sess.transport.frame_tx.epoch(),
-                (op_id, created),
-                host.view.as_ref(),
-                &sess.state.remote_to_local,
+            structural_succeeded(
+                sess,
+                host,
+                plugin_manager,
+                op_id,
+                created,
+                history,
+                workspace_closed,
             );
-            host.focus_surface(sess.state.local_workspace, focus);
-            // 성공한 요청의 포커스 의도는 다음 delta가 한 번 소비한다.
-            sess.state.agent_requests.forget_structural(op_id);
-            if let Some(intent) = sess.state.pending_op_focus.remove(&op_id)
-                && host.state.attach_pending.permits_legacy_focus(
-                    &sess.transport.frame_tx.epoch(),
-                    op_id,
-                    &host.state.navigation,
-                    host.view.as_ref(),
-                )
-            {
-                sess.state.next_delta_focus = Some(intent);
-            }
         }
         MirrorEvent::StructuralDelta {
             workspace_id,
@@ -225,7 +204,7 @@ pub(super) fn apply_one_mirror_event(
                 }
             }
         }
-        MirrorEvent::ExplorerOp(value) => sess.transport.explorer_inbox.push(value),
+        MirrorEvent::ExplorerOp(value) => apply_explorer_event(sess, host, value),
         MirrorEvent::AgentChild(msg) => {
             crate::remote::agent_children::client_receive(sess.state.local_workspace, msg)
         }
@@ -404,5 +383,119 @@ fn apply_edit(sess: &AttachClientSession, host: &mut MirrorHost<'_, '_>, event: 
             }
         }
         _ => unreachable!("only mesh edit messages"),
+    }
+}
+
+fn workspace_created(
+    sess: &mut AttachClientSession,
+    host: &mut MirrorHost<'_, '_>,
+    op_id: u64,
+    ws: u32,
+) {
+    if let Some(PendingOpFocus::OpenWorkspace { activate }) =
+        sess.state.pending_op_focus.get(&op_id).cloned()
+    {
+        sess.state.pending_op_focus.remove(&op_id);
+        sess.state.settle_structural(op_id, true, false);
+        sess.state.agent_requests.forget_structural(op_id);
+        let epoch = sess.transport.frame_tx.epoch();
+        let activate = activate
+            && host.state.attach_pending.permits_legacy_focus(
+                &epoch,
+                op_id,
+                &host.state.navigation,
+                host.view.as_ref(),
+            );
+        host.state.attach_pending.result(&epoch, op_id, None, true);
+        sess.state.created_workspaces.push((op_id, ws, activate));
+    }
+}
+fn structural_succeeded(
+    sess: &mut AttachClientSession,
+    host: &mut MirrorHost<'_, '_>,
+    plugin_manager: &mut Option<crate::plugin::PluginManager>,
+    op_id: u64,
+    created: Option<u32>,
+    history: tasty_remote::client_session::CloseHistory,
+    workspace_closed: bool,
+) {
+    if matches!(
+        sess.state.pending_op_focus.get(&op_id),
+        Some(PendingOpFocus::OpenWorkspace { .. })
+    ) {
+        apply_one_mirror_event(
+            sess,
+            host,
+            plugin_manager,
+            MirrorEvent::StructuralFailed(op_id, Some("missing created workspace id".into())),
+        );
+        return;
+    }
+    // 서버가 workspace를 닫았다고 회신한 연결만 닫힘으로 표시한다. 정리는 이벤트 적용 뒤 출력 루프가 한다.
+    sess.state.settle_structural(op_id, true, workspace_closed);
+    // 결과 정산이 receipt를 바꾸기 전에 원 요청 View를 확인한다.
+    if let Some(warning) = close_warning(history)
+        && let Some(view) = user_waits::unanswered_request_view(
+            &host.state.attach_pending,
+            &sess.transport.frame_tx.epoch(),
+            op_id,
+        )
+    {
+        host.toast_for(&view, warning, crate::adapters::ui::ToastKind::Warning);
+    }
+    let focus = user_waits::structural_succeeded(
+        host.state,
+        &sess.transport.frame_tx.epoch(),
+        (op_id, created),
+        host.view.as_ref(),
+        &sess.state.remote_to_local,
+    );
+    host.focus_surface(sess.state.local_workspace, focus);
+    // 성공한 요청의 포커스 의도는 다음 delta가 한 번 소비한다.
+    sess.state.agent_requests.forget_structural(op_id);
+    if let Some(intent) = sess.state.pending_op_focus.remove(&op_id)
+        && host.state.attach_pending.permits_legacy_focus(
+            &sess.transport.frame_tx.epoch(),
+            op_id,
+            &host.state.navigation,
+            host.view.as_ref(),
+        )
+    {
+        sess.state.next_delta_focus = Some(intent);
+    }
+}
+
+fn apply_explorer_event(
+    sess: &mut AttachClientSession,
+    host: &mut MirrorHost<'_, '_>,
+    value: serde_json::Value,
+) {
+    use tasty_ipc::favorites::Reply;
+    if value["event"] != tasty_ipc::favorites::RESULT {
+        sess.transport.explorer_inbox.push(value);
+        return;
+    }
+    if !sess.transport.favorite_support {
+        return;
+    }
+    let Ok(Reply::ExplorerFavoritesResult { result }) = serde_json::from_value(value) else {
+        return;
+    };
+    match result {
+        Ok(rows) => {
+            let items = rows
+                .into_iter()
+                .map(|r| crate::core::explorer_favorites::ExplorerFavorite {
+                    label: r.label,
+                    path: r.path.into(),
+                })
+                .collect();
+            host.engine
+                .remote
+                .client
+                .remote_favorites
+                .insert(sess.state.local_workspace, items);
+        }
+        Err(reason) => tracing::warn!(%reason,"remote favorites request rejected"),
     }
 }

@@ -10,6 +10,7 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 #[derive(Debug, PartialEq)]
 enum Event {
     Active,
@@ -34,7 +35,7 @@ pub(super) fn hold(parent: &std::path::Path) -> File {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
-        .open(parent.join(".profile-lock"))
+        .open(parent.join_local(".profile-lock"))
         .unwrap();
     setup_positive(|| {
         // SAFETY: the fixture owns this live descriptor; flock accesses no Rust memory.
@@ -60,7 +61,7 @@ fn setup_positive<T>(mut operation: impl FnMut() -> Result<T, ProfileError>) -> 
         match operation() {
             Ok(value) => return value,
             Err(ProfileError::Busy) if Instant::now() < deadline => {
-                thread::sleep(Duration::from_millis(2));
+                tasty_utils::time::sleep(Duration::from_millis(2));
             }
             Err(error) => panic!("positive admission fixture setup: {error}"),
         }
@@ -164,7 +165,7 @@ impl HeldAdmission {
         );
         assert!(self.lock.lock().unwrap().is_some());
         assert!(matches!(
-            PreparedProfile::create(&self.home.path().join("native-http-profiles"), 8),
+            PreparedProfile::create(&self.home.path().join_local("native-http-profiles"), 8),
             Err(ProfileError::Busy)
         ));
         assert_eq!(self.roots(), 3);
@@ -194,7 +195,7 @@ impl HeldAdmission {
         );
     }
     fn roots(&self) -> usize {
-        fs::read_dir(self.home.path().join("native-http-profiles"))
+        fs::read_dir(self.home.path().join_local("native-http-profiles"))
             .unwrap()
             .filter(|entry| entry.as_ref().unwrap().file_name() != ".profile-lock")
             .count()
@@ -315,11 +316,14 @@ fn actual_worker_refuses_unsafe_ancestry_and_symlink_without_modifying_them() {
         let home = tempfile::tempdir().unwrap();
         fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700)).unwrap();
         let outside = tempfile::tempdir().unwrap();
-        let sentinel = outside.path().join("sentinel");
+        let sentinel = outside.path().join_local("sentinel");
         fs::write(&sentinel, b"retain").unwrap();
         if symlink {
-            std::os::unix::fs::symlink(outside.path(), home.path().join("native-http-profiles"))
-                .unwrap();
+            std::os::unix::fs::symlink(
+                outside.path(),
+                home.path().join_local("native-http-profiles"),
+            )
+            .unwrap();
         } else {
             fs::set_permissions(home.path(), fs::Permissions::from_mode(0o775)).unwrap();
         }
@@ -337,13 +341,13 @@ fn actual_worker_refuses_unsafe_ancestry_and_symlink_without_modifying_them() {
         ));
         assert_eq!(fs::read(sentinel).unwrap(), b"retain");
         if symlink {
-            assert!(home.path().join("native-http-profiles").is_symlink());
+            assert!(home.path().join_local("native-http-profiles").is_symlink());
         } else {
             assert_eq!(
                 fs::metadata(home.path()).unwrap().permissions().mode() & 0o777,
                 0o775
             );
-            assert!(!home.path().join("native-http-profiles").exists());
+            assert!(!home.path().join_local("native-http-profiles").exists());
         }
     }
 }
@@ -365,7 +369,7 @@ fn retirement_after_allocation_returns_unpublished_root_to_worker_before_publica
     assert!(calls.load(Ordering::Acquire) >= 3);
     assert!(matches!(receipt.poll(), Some(Err(PrepareError::Retired))));
     assert_eq!(
-        fs::read_dir(home.path().join("native-http-profiles"))
+        fs::read_dir(home.path().join_local("native-http-profiles"))
             .unwrap()
             .count(),
         1

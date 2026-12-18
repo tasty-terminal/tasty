@@ -60,6 +60,7 @@ impl InputPassState for MainViewState {
     fn release_closed_focus(&mut self, ctx: &egui::Context) {
         let covers = crate::plugin_bridge::window_covers::window_covers(self);
         self.popups.release_closed_focus(ctx, covers);
+        crate::plugin_bridge::window_covers::constrain_tab(self, ctx);
     }
 
     /// 이 내부 패스가 IME 출력을 냈으면 지금 그린 몫의 노드(팝업 층을 그리지 않았으면 몫의 노드)를 그 출처로 남긴다.

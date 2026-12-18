@@ -230,6 +230,25 @@ impl PopupManager {
             .map(|p| (p.instance, p.placement_scope(), p.z_seq))
     }
 
+    /// A partial cover is a keyboard boundary only while it owns the keys.
+    pub(crate) fn host_tab_block(
+        &self,
+        id: PopupInstanceId,
+        layout: Option<&crate::adapters::ui::LayoutContext>,
+    ) -> Option<egui::LayerId> {
+        let popup = self.host_key_owner()?;
+        (popup.instance == id
+            && popup.covers()
+            && popup.arrange.takes_focus
+            && !popup.collapsed()
+            // A refold sets Fits until the next draw decides whether only the
+            // compact button fits. Do not trap the first Tab on that stale shell.
+            && !self.covers.drawn.contains(&super::draw::area_id_of(popup.id, id))
+            && popup.placement_scope() != PopupScope::Window
+            && layout.is_none_or(|layout| Self::is_scope_visible(popup.scope(), Some(layout))))
+        .then(|| cover_block_layer(popup.id, id))
+    }
+
     /// 창 전체를 덮는 host 덮개(창 하한 후보). 열려 있고, 덮고, 포커스를 받고, 부모 버튼이 대표하지 않고, 배치 범위가
     /// 창이고, 논리 범위가 보이는 인스턴스다. 보임은 `visible`(이번 패스 레이아웃)로 판정하고, 없으면 지난 그리기의
     /// 판정(`scope_visible`)을 쓴다. 패스 끝에는 그 패스 그리기가 갱신한 판정이 남아 있다.

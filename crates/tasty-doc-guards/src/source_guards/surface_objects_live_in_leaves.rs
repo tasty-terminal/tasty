@@ -7,6 +7,7 @@
 //! 본다). 전체 목록 함수(`leaf_objects` 등)는 모든 잎을 도는 것이 목적이라 대상 밖이다.
 
 use super::{fn_body, repo_root, rust_sources, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn squeeze(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace()).collect()
@@ -101,7 +102,7 @@ fn scans_in(code: &str) -> Vec<&'static str> {
 fn leaf_object_access_reads_the_index() {
     let rel = "crates/tasty-core/src/tree/objects.rs";
     let src = strip_comments(
-        &std::fs::read_to_string(repo_root().join(rel))
+        &std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n"),
     );

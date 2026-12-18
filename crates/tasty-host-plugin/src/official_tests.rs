@@ -85,7 +85,7 @@ fn a_bundle_folder_must_declare_its_own_id() {
         )
     };
     std::fs::write(
-        dir.path().join("tasty-plugin.toml"),
+        dir.path().join_local("tasty-plugin.toml"),
         manifest("com.tasty.fake"),
     )
     .unwrap();
@@ -93,7 +93,7 @@ fn a_bundle_folder_must_declare_its_own_id() {
         .expect("mismatch must be reported");
     assert!(reason.contains("com.tasty.fake"), "{reason}");
     std::fs::write(
-        dir.path().join("tasty-plugin.toml"),
+        dir.path().join_local("tasty-plugin.toml"),
         manifest("com.tasty.markdown"),
     )
     .unwrap();

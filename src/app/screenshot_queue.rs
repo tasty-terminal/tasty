@@ -2,9 +2,12 @@
 //! 항목마다 캡처 원본 파일 하나를 소유한다. 히스토리에서 지워질 때(상한을 넘어 밀려남 포함)와
 //! 저장소가 끝날 때 그 파일을 지운다. 히스토리에서 대기열로 되돌리면 항목만 옮기고 파일은 그대로다.
 
+pub(crate) mod remote;
 pub(crate) mod run;
 #[cfg(test)]
 mod tests;
+
+use tasty_utils::local_path::LocalPathExt as _;
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -12,7 +15,7 @@ use std::path::{Path, PathBuf};
 use winit::window::WindowId;
 
 /// 히스토리 보관 개수의 기본값.
-pub(crate) const DEFAULT_HISTORY_LIMIT: usize = 10;
+pub(crate) const DEFAULT_HISTORY_LIMIT: usize = tasty_settings::general::SCREENSHOT_HISTORY_DEFAULT;
 /// 읽는 쪽이 늦어도 다시 읽을 수 있게 남기는 최근 이벤트 수. 넘으면 오래된 것부터 버린다.
 const EVENT_RETENTION: usize = 256;
 
@@ -145,6 +148,7 @@ pub(crate) struct ScreenshotQueue {
     session: Option<CaptureSession>,
     /// 진행 중인 붙여넣기. 앱 전체에 하나다.
     run: Option<run::PasteRun>,
+    remote_pending: Option<remote::Pending>,
     next_ticket: u64,
     events: VecDeque<(u64, QueueEvent)>,
     seq: u64,
@@ -172,6 +176,7 @@ impl ScreenshotQueue {
             next_session: 0,
             session: None,
             run: None,
+            remote_pending: None,
             next_ticket: 0,
             events: VecDeque::new(),
             seq: 0,
@@ -181,20 +186,18 @@ impl ScreenshotQueue {
 
     /// 단건 캡처와 같은 루트 해석(`tasty_home()/screenshots`) 아래의 대기열 폴더.
     pub(crate) fn default_root() -> Option<PathBuf> {
-        tasty_utils::path::tasty_home().map(|home| home.join("screenshots").join("queue"))
+        tasty_utils::path::tasty_home()
+            .map(|home| home.join_local("screenshots").join_local("queue"))
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the queue popup"))]
     pub(crate) fn queue(&self) -> &[ItemId] {
         &self.queue
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the queue popup"))]
     pub(crate) fn history(&self) -> &[ItemId] {
         &self.history
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the queue popup"))]
     pub(crate) fn item(&self, id: ItemId) -> Option<ItemView> {
         self.items.get(&id).map(|item| ItemView {
             id,
@@ -209,7 +212,6 @@ impl ScreenshotQueue {
     }
 
     /// `seq` 뒤에 생긴 이벤트와 지금 번호. 남겨 둔 수보다 늦은 읽기는 남은 것만 받는다.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the queue popup"))]
     pub(crate) fn events_since(&self, seq: u64) -> (Vec<QueueEvent>, u64) {
         let events = self
             .events
@@ -236,7 +238,6 @@ impl ScreenshotQueue {
     }
 
     /// 대기열 안에서 항목을 옮긴다. `to`는 옮긴 뒤의 자리이고 끝을 넘으면 끝이다.
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by the queue popup"))]
     pub(crate) fn move_in_queue(&mut self, id: ItemId, to: usize) -> bool {
         let Some(from) = self.queue.iter().position(|queued| *queued == id) else {
             return false;
@@ -251,7 +252,6 @@ impl ScreenshotQueue {
     }
 
     /// 히스토리 항목을 대기열 `to` 자리로 되돌린다. 파일은 복제하지 않는다.
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by the queue popup"))]
     pub(crate) fn restore_from_history(&mut self, id: ItemId, to: usize) -> bool {
         let Some(at) = self.history.iter().position(|kept| *kept == id) else {
             return false;
@@ -267,7 +267,6 @@ impl ScreenshotQueue {
     }
 
     /// 대기열이나 히스토리의 항목과 그 파일을 지운다. 붙여넣는 중인 항목은 거절한다.
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by the queue popup"))]
     pub(crate) fn remove(&mut self, id: ItemId) -> Result<(), ItemOpError> {
         match self.items.get(&id).map(|item| item.place) {
             None => return Err(ItemOpError::Missing),
@@ -312,11 +311,11 @@ impl ScreenshotQueue {
     }
 
     /// 보관 개수를 바꾼다. 줄이면 오래된 히스토리부터 정리한다. 0이면 히스토리를 두지 않는다.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by the history limit setting")
-    )]
     pub(crate) fn set_history_limit(&mut self, limit: usize) {
+        let limit = limit.min(tasty_settings::general::SCREENSHOT_HISTORY_MAX);
+        if self.history_limit == limit {
+            return;
+        }
         self.history_limit = limit;
         self.prune_history();
     }
@@ -352,7 +351,7 @@ impl ScreenshotQueue {
             .original
             .file_name()
             .map_or_else(|| "capture.png".into(), std::ffi::OsStr::to_os_string);
-        let copy = directory.path().join(name);
+        let copy = directory.path().join_local(name);
         std::fs::copy(&item.original, &copy)?;
         // 이유: 뷰어가 언제 파일을 닫을지 알 수 없다.
         drop(directory.keep());
@@ -360,10 +359,6 @@ impl ScreenshotQueue {
     }
 
     /// 연속 캡처 세션 번호를 예약한다. 이미 세션이 있으면 거절한다.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "called by the capture start action")
-    )]
     pub(crate) fn begin_capture_session(
         &mut self,
         origin_window: WindowId,
@@ -383,7 +378,6 @@ impl ScreenshotQueue {
     }
 
     /// 세션을 끝낸다. 그 뒤 도착한 그 세션의 결과는 받지 않고 회수한다.
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by the capture popup"))]
     pub(crate) fn end_capture_session(&mut self, id: SessionId) -> bool {
         if self.session.is_none_or(|session| session.id != id) {
             return false;
@@ -394,7 +388,6 @@ impl ScreenshotQueue {
     }
 
     /// 영역 선택이 시작되거나(`true`) 끝·취소됐다(`false`). 선택 취소는 세션을 끝내지 않는다.
-    #[cfg_attr(not(test), expect(dead_code, reason = "called by the capture backend"))]
     pub(crate) fn set_selecting(&mut self, id: SessionId, selecting: bool) -> bool {
         match &mut self.session {
             Some(session) if session.id == id => {
@@ -432,7 +425,7 @@ impl ScreenshotQueue {
         };
         self.next_item += 1;
         let id = ItemId(self.next_item);
-        let destination = root.join(format!("{}{}.png", self.prefix, id.0));
+        let destination = root.join_local(format!("{}{}.png", self.prefix, id.0));
         let moved = std::fs::create_dir_all(&root)
             .and_then(|()| std::fs::rename(file.path(), &destination));
         if let Err(error) = moved {
@@ -481,8 +474,7 @@ fn remove_owned_file(path: &Path) {
 fn owner_prefix() -> String {
     static OPENED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let opened = OPENED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let started = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let started = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map_or(0, |since| since.as_nanos());
     format!("capture-{}-{started}-{opened}-", std::process::id())
 }

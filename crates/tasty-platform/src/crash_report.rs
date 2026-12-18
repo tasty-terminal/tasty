@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Instant, SystemTime};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tracing_subscriber::EnvFilter;
 
@@ -40,15 +41,15 @@ fn write_report_header(out: &mut impl Write, title: &str, time: &ReportTime) {
 
 /// Return the crash report directory: `~/.tasty/crash-reports/`
 fn crash_report_dir() -> Option<PathBuf> {
-    tasty_home().map(|dir| dir.join("crash-reports"))
+    tasty_home().map(|dir| dir.join_local("crash-reports"))
 }
 
 /// 보고서 하나의 시각. UTC이고 초 단위다. 파일 이름과 본문이 같은 순간을 서로 다른 글자로 쓰고 둘 다 `Z` 로 끝난다.
 #[derive(Clone, Copy)]
 struct ReportTime {
-    year: u64,
-    month: u64,
-    day: u64,
+    year: i64,
+    month: u32,
+    day: u32,
     hour: u64,
     minute: u64,
     second: u64,
@@ -57,13 +58,10 @@ struct ReportTime {
 impl ReportTime {
     /// 외부 크레이트 없이 계산한다. epoch 이전 시각은 epoch로 본다.
     fn from_system_time(time: SystemTime) -> Self {
-        let duration = time
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        let secs = duration.as_secs();
+        let secs = tasty_utils::time::unix_seconds(time).unwrap_or_default();
 
         let time_of_day = secs % 86400;
-        let (year, month, day) = days_to_date(secs / 86400);
+        let (year, month, day) = tasty_utils::time::civil_from_days((secs / 86400) as i64);
         Self {
             year,
             month,
@@ -89,21 +87,6 @@ impl ReportTime {
             self.year, self.month, self.day, self.hour, self.minute, self.second
         )
     }
-}
-
-fn days_to_date(days: u64) -> (u64, u64, u64) {
-    // Algorithm from http://howardhinnant.github.io/date_algorithms.html
-    let days = days + 719_468;
-    let era = days / 146_097;
-    let doe = days % 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    (y, m, d)
 }
 
 /// 프로세스 하나가 초마다 새로 만드는 패닉 보고서 수의 상한.
@@ -234,7 +217,7 @@ fn report_file_name(time: &ReportTime, pid: u32, sequence: u32, attempt: u32) ->
 fn create_report_file(dir: &Path, report: &PanicReport<'_>) -> Option<(fs::File, PathBuf)> {
     for attempt in 0..REPORT_NAME_ATTEMPTS {
         let name = report_file_name(&report.time, report.pid, report.sequence, attempt);
-        let path = dir.join(name);
+        let path = dir.join_local(name);
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -296,7 +279,7 @@ fn record_panic(
     }
     let dir = crash_report_dir()?;
     let report = PanicReport {
-        time: ReportTime::from_system_time(SystemTime::now()),
+        time: ReportTime::from_system_time(tasty_utils::time::now_system()),
         pid: std::process::id(),
         sequence,
         first: (sequence != 1).then_some(&first.summary),
@@ -320,7 +303,7 @@ pub struct HangReportTarget {
 pub fn hang_report_target() -> Option<HangReportTarget> {
     let dir = crash_report_dir()?;
     fs::create_dir_all(&dir).ok()?;
-    Some(hang_report_target_at(&dir, SystemTime::now()))
+    Some(hang_report_target_at(&dir, tasty_utils::time::now_system()))
 }
 
 /// `dir` 아래에서 `time` 에 난 hang 보고서의 자리. 폴더는 만들지 않는다.
@@ -328,7 +311,7 @@ pub fn hang_report_target() -> Option<HangReportTarget> {
 fn hang_report_target_at(dir: &Path, time: SystemTime) -> HangReportTarget {
     let time = ReportTime::from_system_time(time);
     HangReportTarget {
-        path: dir.join(format!("hang-{}.log", time.file_name_text())),
+        path: dir.join_local(format!("hang-{}.log", time.file_name_text())),
         time,
     }
 }
@@ -521,7 +504,7 @@ fn open_host_log_file() -> Result<fs::File, String> {
     let dir = tasty_home().ok_or_else(|| "could not resolve tasty home".to_string())?;
     fs::create_dir_all(&dir)
         .map_err(|e| format!("cannot create log dir {}: {e}", dir.display()))?;
-    let path = dir.join(log_file_name());
+    let path = dir.join_local(log_file_name());
     fs::File::create(&path).map_err(|e| format!("cannot open log file {}: {e}", path.display()))
 }
 
@@ -710,7 +693,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         for attempt in 0..REPORT_NAME_ATTEMPTS {
             let name = report_file_name(&FIXED_TIME, FIXED_PID, 1, attempt);
-            fs::write(dir.path().join(name), "kept").expect("seed report");
+            fs::write(dir.path().join_local(name), "kept").expect("seed report");
         }
         let panic = summary("a.rs:1", "no room");
         assert_eq!(write_fixed(dir.path(), 1, &panic), None);
@@ -876,13 +859,13 @@ mod tests {
     #[test]
     fn the_hang_report_path_is_named_by_the_time_of_the_call() {
         let home = tasty_test_support::TastyHomeGuard::new();
-        let before = SystemTime::now();
+        let before = tasty_utils::time::now_system();
         let target = hang_report_target().expect("hang report 자리");
-        let after = SystemTime::now();
+        let after = tasty_utils::time::now_system();
 
         assert_eq!(
             target.path.parent(),
-            Some(home.path().join("crash-reports").as_path())
+            Some(home.path().join_local("crash-reports").as_path())
         );
         let name = file_name_of(&target.path).to_string();
         let stamp = name
@@ -909,7 +892,7 @@ mod tests {
         let target = hang_report_target_at(dir.path(), at_unix(FIXED_UNIX_SECONDS));
         assert_eq!(
             target.path,
-            dir.path().join("hang-2026-11-09T01-02-03Z.log")
+            dir.path().join_local("hang-2026-11-09T01-02-03Z.log")
         );
         assert_eq!(
             file_name_of(&target.path.with_extension("sample.txt")),
@@ -985,7 +968,7 @@ mod tests {
         let target = hang_report_target().expect("hang report 자리");
         let path = write_hang_report(&target, "redraw", "present", 5000, "Extra: 1\n")
             .expect("hang report 가 써져야 한다");
-        assert!(path.starts_with(home.path().join("crash-reports")));
+        assert!(path.starts_with(home.path().join_local("crash-reports")));
         let text = fs::read_to_string(&path).expect("read hang report");
         assert!(text.starts_with("=== Tasty Hang Report ==="));
         // 본문의 시각 줄은 파일 이름의 시각과 같은 순간이고 날짜의 `-` 와 끝의 `Z` 가 남는다.

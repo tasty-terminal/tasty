@@ -6,20 +6,20 @@ const MANIFEST: &str = "id = \"com.example.trust\"\npermissions = [\"fs.read\"]\
 
 fn plugin_dir(manifest: &str) -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("tempdir");
-    std::fs::write(dir.path().join("tasty-plugin.toml"), manifest).expect("manifest");
+    std::fs::write(dir.path().join_local("tasty-plugin.toml"), manifest).expect("manifest");
     dir
 }
 
 fn sign(dir: &Path, sk: &SigningKey) {
-    let manifest = std::fs::read(dir.join("tasty-plugin.toml")).expect("read");
+    let manifest = std::fs::read(dir.join_local("tasty-plugin.toml")).expect("read");
     let digest = Sha256::digest(&manifest);
     let sig = sk.sign(digest.as_slice()).to_bytes();
-    std::fs::write(dir.join("tasty-plugin.toml.sig"), sig).expect("sig");
+    std::fs::write(dir.join_local("tasty-plugin.toml.sig"), sig).expect("sig");
 }
 
 fn write_pub(dir: &Path, sk: &SigningKey) {
     std::fs::write(
-        dir.join("tasty-plugin.toml.pub"),
+        dir.join_local("tasty-plugin.toml.pub"),
         sk.verifying_key().to_bytes(),
     )
     .expect("pub");
@@ -42,7 +42,11 @@ fn each_unverified_state_gets_its_own_cause() {
     assert_eq!(cause(unsigned.path()), UnverifiedCause::Unsigned);
 
     let short_sig = plugin_dir(MANIFEST);
-    std::fs::write(short_sig.path().join("tasty-plugin.toml.sig"), [0u8; 32]).expect("sig");
+    std::fs::write(
+        short_sig.path().join_local("tasty-plugin.toml.sig"),
+        [0u8; 32],
+    )
+    .expect("sig");
     assert!(matches!(judge(short_sig.path()), TrustVerdict::Mismatch(_)));
 
     let no_pub = plugin_dir(MANIFEST);
@@ -92,7 +96,7 @@ fn a_recorded_choice_holds_until_the_manifest_changes() {
     );
 
     std::fs::write(
-        dir.path().join("tasty-plugin.toml"),
+        dir.path().join_local("tasty-plugin.toml"),
         "id = \"com.example.trust\"\npermissions = [\"fs.read\", \"network\"]\n",
     )
     .expect("rewrite");

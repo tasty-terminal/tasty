@@ -179,9 +179,9 @@ mod tests {
     use super::{BedFocusRecord, BedFocusSink, MAX_RETRIES, receives, step, to_send};
     use crate::runtime::surface_registry::KindCapabilities;
 
-    /// 아무것도 선언하지 않은 kind가 등록 때 받는 능력.
+    /// 시험에서 번들 선언을 대신하는 능력.
     fn caps(kind: &str, plugin: &str) -> KindCapabilities {
-        KindCapabilities::resolve(&Default::default(), kind, plugin)
+        KindCapabilities::fixture(kind, plugin)
     }
     use crate::webview::bed_focus::{BedFocusApply, BedFocusDelivery, BedFocusWork};
 

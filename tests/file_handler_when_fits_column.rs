@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const LANGS: &[&str] = &tasty_i18n::BUILTIN_CODES;
 
@@ -21,7 +22,7 @@ const BUCKETS: &[(&str, Option<i64>)] = &[
 
 #[test]
 fn every_relative_time_word_fits_the_reserved_column_in_every_locale() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("lang");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("lang");
     let mut problems = Vec::new();
     let mut checked = 0usize;
 
@@ -81,7 +82,7 @@ fn mono_cells(s: &str) -> usize {
 }
 
 fn load(root: &Path, lang: &str) -> BTreeMap<String, String> {
-    let path = root.join(format!("{lang}.toml"));
+    let path = root.join_local(format!("{lang}.toml"));
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 읽을 수 없다: {e}", path.display()));
     let value: toml::Value = text

@@ -8,13 +8,13 @@ fn spec() -> &'static BuiltinSpec {
 /// 실행 파일 위 workspace에 같은 id의 크레이트 원본과 더 새 빌드 산출물을 둔다.
 /// 번들 선택은 이 파일들을 읽지 않아야 한다.
 fn write_workspace_leftovers(workspace: &Path, exe_dir: &Path, id: &str) {
-    let source = workspace.join("crates").join(id);
-    std::fs::create_dir_all(source.join("lang")).unwrap();
+    let source = workspace.join_local("crates").join_local(id);
+    std::fs::create_dir_all(source.join_local("lang")).unwrap();
     std::fs::create_dir_all(exe_dir).unwrap();
-    std::fs::write(source.join("tasty-plugin.toml"), "edited manifest").unwrap();
-    std::fs::write(source.join("tasty-plugin.toml.sig"), "old signature").unwrap();
-    std::fs::write(source.join("lang/en.toml"), "edited language").unwrap();
-    std::fs::write(exe_dir.join(id), "new binary").unwrap();
+    std::fs::write(source.join_local("tasty-plugin.toml"), "edited manifest").unwrap();
+    std::fs::write(source.join_local("tasty-plugin.toml.sig"), "old signature").unwrap();
+    std::fs::write(source.join_local("lang/en.toml"), "edited language").unwrap();
+    std::fs::write(exe_dir.join_local(id), "new binary").unwrap();
 }
 
 /// 스테이징한 파일을 원본보다 옛 시각으로 만든다.
@@ -29,9 +29,9 @@ fn stamp_epoch(path: &Path) {
 
 fn workspace_fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
     let workspace = tempfile::tempdir().unwrap();
-    let exe_dir = workspace.path().join("target/profile");
+    let exe_dir = workspace.path().join_local("target/profile");
     write_workspace_leftovers(workspace.path(), &exe_dir, spec().id);
-    let bundle = exe_dir.join("builtin-plugins");
+    let bundle = exe_dir.join_local("builtin-plugins");
     (workspace, exe_dir, bundle)
 }
 
@@ -39,8 +39,8 @@ fn workspace_fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
 #[test]
 fn bundle_selection_keeps_the_staged_artifacts() {
     let (_workspace, exe_dir, bundle) = workspace_fixture();
-    let staged = bundle.join(spec().id);
-    std::fs::create_dir_all(staged.join("lang")).unwrap();
+    let staged = bundle.join_local(spec().id);
+    std::fs::create_dir_all(staged.join_local("lang")).unwrap();
     let files = [
         ("tasty-plugin.toml", "released manifest"),
         ("tasty-plugin.toml.sig", "paired signature"),
@@ -48,14 +48,14 @@ fn bundle_selection_keeps_the_staged_artifacts() {
         (spec().id, "released binary"),
     ];
     for (path, content) in files {
-        std::fs::write(staged.join(path), content).unwrap();
-        stamp_epoch(&staged.join(path));
+        std::fs::write(staged.join_local(path), content).unwrap();
+        stamp_epoch(&staged.join_local(path));
     }
 
     assert_eq!(bundle_root_from_exe_dir(&exe_dir), Some(bundle));
     for (path, content) in files {
         assert_eq!(
-            std::fs::read_to_string(staged.join(path)).unwrap(),
+            std::fs::read_to_string(staged.join_local(path)).unwrap(),
             content,
             "{path}"
         );
@@ -74,7 +74,7 @@ fn bundle_selection_does_not_build_a_bundle_from_workspace_crates() {
 fn bundle_selection_portable_bundle_precedes_the_staged_bundle() {
     let (_workspace, exe_dir, bundle) = workspace_fixture();
     std::fs::create_dir_all(&bundle).unwrap();
-    let portable = exe_dir.join("plugins");
+    let portable = exe_dir.join_local("plugins");
     std::fs::create_dir(&portable).unwrap();
     assert_eq!(bundle_root_from_exe_dir(&exe_dir), Some(portable));
 }

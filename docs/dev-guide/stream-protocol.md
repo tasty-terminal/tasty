@@ -85,6 +85,8 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
 - `ipc.stream.input-ack`
 - `ipc.stream.input-receipt`
 - `ipc.stream.workspace-close`
+- `ipc.stream.file-workspace`
+- `ipc.stream.split-placement`
 - `ipc.stream.inherit-cwd`
 - `ipc.stream.notification-sound`
 - `ipc.stream.explorer-write`
@@ -162,3 +164,7 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
   `TerminalStore::cwd(surface_id)`를 호출한다. Terminal의 OSC-7 캐시를 먼저 보고 같은 항목의 Pty에서 PID를 빌려 `/proc`·`proc_pidinfo`로
   보완하므로, 원격 셸이 OSC 7을 보내지 않아도 OS에서 cwd를 조회할 수 있다.
   클라이언트가 재생한 OSC-7 정보에 의존하지 않는다.
+
+### 파일 핸들러의 원격 생성
+
+`ipc.stream.split-placement`가 있어야 기준 화면보다 앞에 배치하는 분할을 보낸다. 필드 생략은 뒤에 배치한다. `ipc.stream.file-workspace`는 별도 워크스페이스를 만드는 `structural_op`의 `new_workspace` 종류를 허용한다. 연산 번호와 같은 연결에서 받은 `structural_result.created_workspace_id`만 별도 미러 연결에 사용한다. [서버 처리와 선택 규칙](../features/remote-attach/index.md#원격-탐색기에서-새-워크스페이스로-열기).

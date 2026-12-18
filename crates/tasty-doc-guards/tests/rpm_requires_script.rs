@@ -15,10 +15,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 fn script() -> PathBuf {
-    tasty_doc_guards::repo_root().join("scripts/lib/rpm-requires.sh")
+    tasty_doc_guards::repo_root().join_local("scripts/lib/rpm-requires.sh")
 }
 
 /// 함수가 쓰는 실물 명령. 가짜로 바꿀 명령은 넣지 않는다.
@@ -29,7 +30,7 @@ const REAL_TOOLS: &[&str] = &[
 
 fn find_real(name: &str) -> PathBuf {
     for dir in ["/usr/bin", "/bin"] {
-        let p = Path::new(dir).join(name);
+        let p = Path::new(dir).join_local(name);
         if p.exists() {
             return p;
         }
@@ -66,17 +67,17 @@ fn write_exec(path: &Path, body: &str, mode: u32) {
 
 /// 실물 기본 명령 링크와 가짜 명령을 담은 PATH 폴더를 만든다.
 fn tool_dir(root: &Path, fakes: &[(&str, &str)]) -> PathBuf {
-    let dir = root.join("bin");
+    let dir = root.join_local("bin");
     std::fs::create_dir_all(&dir).expect("bin");
     // 가짜로 바꿀 명령은 실물 링크를 만들지 않는다. 링크 위에 쓰면 링크를 따라가 실물을 덮어쓴다.
     for name in REAL_TOOLS
         .iter()
         .filter(|n| !fakes.iter().any(|(f, _)| f == *n))
     {
-        std::os::unix::fs::symlink(find_real(name), dir.join(name)).expect("symlink");
+        std::os::unix::fs::symlink(find_real(name), dir.join_local(name)).expect("symlink");
     }
     for (name, body) in fakes {
-        write_exec(&dir.join(name), body, 0o755);
+        write_exec(&dir.join_local(name), body, 0o755);
     }
     dir
 }
@@ -161,10 +162,10 @@ fn lines(s: &str) -> Vec<&str> {
 fn expected_requires_follow_the_elfdeps_rules() {
     let dir = Scratch::new("rpm-expected");
     let bin = tool_dir(dir.path(), &[("readelf", FAKE_READELF)]);
-    let payload = dir.path().join("payload");
-    std::fs::create_dir_all(payload.join("usr/lib")).expect("payload");
+    let payload = dir.path().join_local("payload");
+    std::fs::create_dir_all(payload.join_local("usr/lib")).expect("payload");
     fake_elf(
-        &payload.join("main"),
+        &payload.join_local("main"),
         0o755,
         HEADER_PIE,
         DYNAMIC_MAIN,
@@ -181,7 +182,7 @@ fn expected_requires_follow_the_elfdeps_rules() {
 
     // DT_HASH가 함께 있으면 rtld(GNU_HASH)를 내지 않고, verdef의 Name은 버전 요구가 아니다.
     fake_elf(
-        &payload.join("usr/lib/libself.so.1"),
+        &payload.join_local("usr/lib/libself.so.1"),
         0o755,
         HEADER_SO,
         DYNAMIC_SO,
@@ -196,7 +197,7 @@ fn expected_requires_follow_the_elfdeps_rules() {
     assert_eq!(lines(&out), ["libbar.so.2()(64bit)"]);
 
     // 디렉터리 전체는 두 파일의 합집합을 정렬해 낸다.
-    std::fs::write(payload.join("data.txt"), "data\n").expect("data");
+    std::fs::write(payload.join_local("data.txt"), "data\n").expect("data");
     let (rc, out, err) = run(dir.path(), &bin, "rpm_expected_requires payload");
     assert_eq!(rc, 0, "{err}");
     let mut want: Vec<&str> = EXPECTED_MAIN.to_vec();
@@ -210,7 +211,7 @@ fn an_interpreted_elf_without_an_execute_bit_has_no_requires() {
     let dir = Scratch::new("rpm-noexec");
     let bin = tool_dir(dir.path(), &[("readelf", FAKE_READELF)]);
     fake_elf(
-        &dir.path().join("main"),
+        &dir.path().join_local("main"),
         0o644,
         HEADER_PIE,
         DYNAMIC_MAIN,
@@ -220,12 +221,16 @@ fn an_interpreted_elf_without_an_execute_bit_has_no_requires() {
     assert_eq!(rc, 0, "{err}");
     assert_eq!(out, "");
     // payload 계약은 이런 ELF를 거부한다.
-    std::fs::create_dir(dir.path().join("payload")).expect("payload");
-    std::fs::rename(dir.path().join("main"), dir.path().join("payload/main")).expect("mv");
+    std::fs::create_dir(dir.path().join_local("payload")).expect("payload");
+    std::fs::rename(
+        dir.path().join_local("main"),
+        dir.path().join_local("payload/main"),
+    )
+    .expect("mv");
     for ext in ["h", "d", "v"] {
         std::fs::rename(
-            dir.path().join(format!("main.{ext}")),
-            dir.path().join(format!("payload/main.{ext}")),
+            dir.path().join_local(format!("main.{ext}")),
+            dir.path().join_local(format!("payload/main.{ext}")),
         )
         .expect("mv");
     }
@@ -241,10 +246,10 @@ fn an_interpreted_elf_without_an_execute_bit_has_no_requires() {
 fn a_readelf_failure_names_the_file() {
     let dir = Scratch::new("rpm-readelf-fail");
     let bin = tool_dir(dir.path(), &[("readelf", FAKE_READELF)]);
-    let payload = dir.path().join("payload");
+    let payload = dir.path().join_local("payload");
     std::fs::create_dir(&payload).expect("payload");
-    fake_elf(&payload.join("broken"), 0o755, HEADER_PIE, "", "");
-    std::fs::write(payload.join("broken.fail"), "").expect("fail");
+    fake_elf(&payload.join_local("broken"), 0o755, HEADER_PIE, "", "");
+    std::fs::write(payload.join_local("broken.fail"), "").expect("fail");
     let (rc, _, err) = run(dir.path(), &bin, "rpm_expected_requires payload");
     assert_eq!(rc, 1);
     assert!(
@@ -258,22 +263,22 @@ fn an_executable_script_or_an_elf_free_payload_is_rejected() {
     // 실행 비트만 있는 데이터 파일은 Requires를 만들지 않아 허용한다(공식 플러그인 고지 파일 사례).
     let dir = Scratch::new("rpm-contract");
     let bin = tool_dir(dir.path(), &[("readelf", FAKE_READELF)]);
-    let payload = dir.path().join("payload");
+    let payload = dir.path().join_local("payload");
     std::fs::create_dir(&payload).expect("payload");
-    std::fs::write(payload.join("icon.png"), "png").expect("png");
-    write_exec(&payload.join("notice.txt"), "text\n", 0o755);
+    std::fs::write(payload.join_local("icon.png"), "png").expect("png");
+    write_exec(&payload.join_local("notice.txt"), "text\n", 0o755);
     let (rc, _, err) = run(dir.path(), &bin, "rpm_expected_requires payload");
     assert_eq!(rc, 1);
     assert!(err.contains("no ELF files in the payload"), "{err}");
 
     fake_elf(
-        &payload.join("main"),
+        &payload.join_local("main"),
         0o755,
         HEADER_PIE,
         DYNAMIC_MAIN,
         VERSIONS_MAIN,
     );
-    write_exec(&payload.join("helper"), "#!/bin/sh\nexit 0\n", 0o755);
+    write_exec(&payload.join_local("helper"), "#!/bin/sh\nexit 0\n", 0o755);
     let (rc, _, err) = run(dir.path(), &bin, "rpm_expected_requires payload");
     assert_eq!(rc, 1);
     assert!(
@@ -286,9 +291,13 @@ fn an_executable_script_or_an_elf_free_payload_is_rejected() {
 fn compare(actual: &[&str]) -> (i32, String) {
     let dir = Scratch::new("rpm-compare");
     let bin = tool_dir(dir.path(), &[]);
-    std::fs::write(dir.path().join("expected"), EXPECTED_MAIN.join("\n") + "\n").expect("e");
-    std::fs::write(dir.path().join("manual"), "freetype\nfontconfig\n").expect("m");
-    std::fs::write(dir.path().join("actual"), actual.join("\n") + "\n").expect("a");
+    std::fs::write(
+        dir.path().join_local("expected"),
+        EXPECTED_MAIN.join("\n") + "\n",
+    )
+    .expect("e");
+    std::fs::write(dir.path().join_local("manual"), "freetype\nfontconfig\n").expect("m");
+    std::fs::write(dir.path().join_local("actual"), actual.join("\n") + "\n").expect("a");
     let (rc, out, err) = run(
         dir.path(),
         &bin,
@@ -367,7 +376,7 @@ fn an_unknown_entry_is_rejected() {
 fn an_empty_requires_list_is_rejected() {
     let dir = Scratch::new("rpm-empty");
     let bin = tool_dir(dir.path(), &[]);
-    std::fs::write(dir.path().join("reqs"), "").expect("reqs");
+    std::fs::write(dir.path().join_local("reqs"), "").expect("reqs");
     let (rc, _, err) = run(
         dir.path(),
         &bin,
@@ -383,17 +392,17 @@ fn verify_fixture(what: &str, fakes: &[(&str, &str)]) -> (Scratch, PathBuf) {
     let mut all: Vec<(&str, &str)> = vec![("readelf", FAKE_READELF)];
     all.extend_from_slice(fakes);
     let bin = tool_dir(dir.path(), &all);
-    let payload = dir.path().join("payload");
+    let payload = dir.path().join_local("payload");
     std::fs::create_dir(&payload).expect("payload");
     fake_elf(
-        &payload.join("main"),
+        &payload.join_local("main"),
         0o755,
         HEADER_PIE,
         DYNAMIC_MAIN,
         VERSIONS_MAIN,
     );
     std::fs::write(
-        dir.path().join("m.toml"),
+        dir.path().join_local("m.toml"),
         "[package.metadata.generate-rpm.requires]\nfreetype = \"*\"\nfontconfig = \"*\"\n",
     )
     .expect("m.toml");
@@ -405,7 +414,7 @@ const VERIFY: &str = "verify_rpm_requires_from reqs payload m.toml /nonexistent"
 #[test]
 fn the_verify_path_passes_a_matching_rpm() {
     let (dir, bin) = verify_fixture("rpm-verify-ok", &[]);
-    std::fs::write(dir.path().join("reqs"), matching().join("\n") + "\n").expect("reqs");
+    std::fs::write(dir.path().join_local("reqs"), matching().join("\n") + "\n").expect("reqs");
     let (rc, out, err) = run(dir.path(), &bin, VERIFY);
     assert_eq!(rc, 0, "{err}");
     assert!(out.contains("entries match 6 expected"), "{out}");
@@ -415,7 +424,11 @@ fn the_verify_path_passes_a_matching_rpm() {
 fn the_verify_path_rejects_an_rpm_with_only_manual_requires() {
     // --auto-req disabled 로 만든 rpm처럼 자동 Requires가 통째로 빠진 경우.
     let (dir, bin) = verify_fixture("rpm-verify-manual-only", &[]);
-    std::fs::write(dir.path().join("reqs"), "freetype\nfontconfig\n/bin/sh\n").expect("reqs");
+    std::fs::write(
+        dir.path().join_local("reqs"),
+        "freetype\nfontconfig\n/bin/sh\n",
+    )
+    .expect("reqs");
     let (rc, _, err) = run(dir.path(), &bin, VERIFY);
     assert_eq!(rc, 1, "{err}");
     assert!(err.contains("missing: libfoo.so.1()(64bit)"), "{err}");
@@ -430,7 +443,7 @@ fn a_find_failure_fails_the_verify_path() {
         find_real("find").display()
     );
     let (dir, bin) = verify_fixture("rpm-verify-find", &[("find", body.as_str())]);
-    std::fs::write(dir.path().join("reqs"), matching().join("\n") + "\n").expect("reqs");
+    std::fs::write(dir.path().join_local("reqs"), matching().join("\n") + "\n").expect("reqs");
     let (rc, _, err) = run(dir.path(), &bin, VERIFY);
     assert_eq!(rc, 1, "{err}");
     assert!(
@@ -464,9 +477,17 @@ fn a_sort_failure_fails_the_expected_set_and_the_comparison() {
         err.contains("sorting the expected requires failed"),
         "{err}"
     );
-    std::fs::write(dir.path().join("expected"), EXPECTED_MAIN.join("\n") + "\n").expect("e");
-    std::fs::write(dir.path().join("manual"), "freetype\nfontconfig\n").expect("m");
-    std::fs::write(dir.path().join("actual"), matching().join("\n") + "\n").expect("a");
+    std::fs::write(
+        dir.path().join_local("expected"),
+        EXPECTED_MAIN.join("\n") + "\n",
+    )
+    .expect("e");
+    std::fs::write(dir.path().join_local("manual"), "freetype\nfontconfig\n").expect("m");
+    std::fs::write(
+        dir.path().join_local("actual"),
+        matching().join("\n") + "\n",
+    )
+    .expect("a");
     let (rc, _, err) = run(
         dir.path(),
         &bin,
@@ -484,9 +505,9 @@ fn a_payload_with_no_expected_requires_is_rejected() {
     // NEEDED·버전 요구·GNU_HASH가 하나도 없는 ELF만 있으면 기대 집합이 비어 수동 항목만으로 통과하게 된다.
     let dir = Scratch::new("rpm-verify-empty-set");
     let bin = tool_dir(dir.path(), &[("readelf", FAKE_READELF)]);
-    let payload = dir.path().join("payload");
+    let payload = dir.path().join_local("payload");
     std::fs::create_dir(&payload).expect("payload");
-    fake_elf(&payload.join("static"), 0o755, HEADER_SO, "", "");
+    fake_elf(&payload.join_local("static"), 0o755, HEADER_SO, "", "");
     let (rc, _, err) = run(dir.path(), &bin, "rpm_expected_requires payload");
     assert_eq!(rc, 1, "{err}");
     assert!(err.contains("yield no expected requires"), "{err}");
@@ -496,7 +517,7 @@ fn a_payload_with_no_expected_requires_is_rejected() {
 fn manual_requires_come_from_cargo_toml_and_accept_only_any_version() {
     let dir = Scratch::new("rpm-manual");
     let bin = tool_dir(dir.path(), &[]);
-    let manifest = tasty_doc_guards::repo_root().join("Cargo.toml");
+    let manifest = tasty_doc_guards::repo_root().join_local("Cargo.toml");
     let (rc, out, err) = run(
         dir.path(),
         &bin,
@@ -507,7 +528,7 @@ fn manual_requires_come_from_cargo_toml_and_accept_only_any_version() {
 
     let versioned =
         "[package.metadata.generate-rpm.requires]\nfreetype = \"*\"\nfontconfig = \">= 2.14\"\n";
-    std::fs::write(dir.path().join("v.toml"), versioned).expect("v");
+    std::fs::write(dir.path().join_local("v.toml"), versioned).expect("v");
     let (rc, _, err) = run(dir.path(), &bin, "rpm_manual_requires v.toml");
     assert_eq!(rc, 1);
     assert!(err.contains("only name = \"*\""), "{err}");
@@ -516,13 +537,13 @@ fn manual_requires_come_from_cargo_toml_and_accept_only_any_version() {
     let with_recommends = "[package.metadata.generate-rpm.requires]\nfreetype = \"*\"\n\n\
                            [package.metadata.generate-rpm.recommends]\n\
                            \"libayatana-appindicator3.so.1()(64bit)\" = \"*\"\n";
-    std::fs::write(dir.path().join("r.toml"), with_recommends).expect("r");
+    std::fs::write(dir.path().join_local("r.toml"), with_recommends).expect("r");
     let (rc, out, err) = run(dir.path(), &bin, "rpm_manual_requires r.toml");
     assert_eq!(rc, 0, "{err}");
     assert_eq!(lines(&out), ["freetype"]);
 
     let empty = "[package.metadata.generate-rpm.requires]\n\n[other]\nx = \"*\"\n";
-    std::fs::write(dir.path().join("e.toml"), empty).expect("e");
+    std::fs::write(dir.path().join_local("e.toml"), empty).expect("e");
     let (rc, _, err) = run(dir.path(), &bin, "rpm_manual_requires e.toml");
     assert_eq!(rc, 1);
     assert!(
@@ -542,7 +563,7 @@ fn tools_check(what: &str, drop: Option<&str>, generator: Option<&str>) -> (i32,
         .map(|t| (t, FAKE_TOOL))
         .collect();
     let bin = tool_dir(dir.path(), &fakes);
-    let gen_path = dir.path().join("find-requires");
+    let gen_path = dir.path().join_local("find-requires");
     if let Some(body) = generator {
         write_exec(&gen_path, body, 0o755);
     }
@@ -678,7 +699,7 @@ fn a_fake_tool_written_beside_spawning_threads_runs() {
     let dir = Scratch::new("rpm-fake-tool-busy");
     let mut busy = 0;
     for i in 0..200 {
-        let tool = dir.path().join(format!("tool{}", i % 4));
+        let tool = dir.path().join_local(format!("tool{}", i % 4));
         write_exec(&tool, "#!/bin/sh\nexit 0\n", 0o755);
         match Command::new(&tool).status() {
             Ok(status) => assert!(status.success(), "{status}"),
@@ -692,8 +713,9 @@ fn a_fake_tool_written_beside_spawning_threads_runs() {
 
 #[test]
 fn build_linux_pins_the_requires_generator_before_building() {
-    let src = std::fs::read_to_string(tasty_doc_guards::repo_root().join("scripts/build-linux.sh"))
-        .expect("build-linux.sh");
+    let src =
+        std::fs::read_to_string(tasty_doc_guards::repo_root().join_local("scripts/build-linux.sh"))
+            .expect("build-linux.sh");
     assert!(src.contains("RPM_FIND_REQUIRES=/usr/lib/rpm/find-requires\n"));
     assert!(
         src.contains(

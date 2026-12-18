@@ -191,3 +191,14 @@ fn starts_with_compares_whole_parts_and_ignores_case_only_on_windows() {
     assert!(!rp(W, r"D:\Users").starts_with(&rp(W, r"C:\")));
     assert!(!rp(P, "/srv").starts_with(&rp(W, "/srv")));
 }
+
+#[test]
+fn drive_relative_paths_do_not_gain_a_root() {
+    assert_eq!(rp(W, "C:").join("docs").wire(), "C:docs");
+    assert_eq!(rp(W, "C:docs").parent(), Some(rp(W, "C:")));
+    assert_eq!(rp(W, "C:docs").normalize().wire(), "C:docs");
+    assert_eq!(rp(W, "C:docs/../../next").normalize().wire(), r"C:..\next");
+    assert_eq!(rp(W, "C:/../../next").normalize().wire(), r"C:\next");
+    assert!(!rp(W, "C:docs").starts_with(&rp(W, r"C:\")));
+    assert_eq!(rp(P, "C:").join("docs").wire(), "C:/docs");
+}

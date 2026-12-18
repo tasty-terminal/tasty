@@ -8,6 +8,7 @@
 //! 주석으로 시작하는 줄은 제외하지만 파일 전체를 Rust 문법으로 해석하는 검사는 아니다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_type_geometry::length::LogicalPx;
 
@@ -293,7 +294,7 @@ fn scan_sources() -> (Vec<ScannedSource>, Vec<NumericConst>) {
 
     let mut files = Vec::new();
     for target in SCAN_ROOTS {
-        let path = root.join(target);
+        let path = root.join_local(target);
         let before = files.len();
         gather_rs_files(&path, &mut files);
         assert!(
@@ -365,11 +366,11 @@ const MIN_ZOOM_CONST_SCANNED_FILES: usize = 150;
 
 /// LogicalPx 생성 상수와 나머지 상수를 나눈다. 길이의 배율 적용 우회만 이 검사에서 금지한다.
 fn generated_const_types() -> (Vec<String>, Vec<String>) {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/tasty-design-tokens/src/generated");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join_local("crates/tasty-design-tokens/src/generated");
     let (mut logical, mut other) = (Vec::new(), Vec::new());
     for file in ["primitive.rs", "semantic.rs", "component.rs"] {
-        let text = std::fs::read_to_string(dir.join(file))
+        let text = std::fs::read_to_string(dir.join_local(file))
             .unwrap_or_else(|e| panic!("생성 토큰 파일을 읽지 못했다: {file} — {e}"));
         for line in text.lines() {
             let rest = line.trim_start();
@@ -468,7 +469,7 @@ fn expand_group(prefix: &str, after: &str) -> Option<Vec<String>> {
 fn theme_path_table() -> Vec<(String, String, Option<String>)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let read = |rel: &str| {
-        std::fs::read_to_string(root.join(rel))
+        std::fs::read_to_string(root.join_local(rel))
             .unwrap_or_else(|e| panic!("Theme 경로를 확인할 파일을 읽지 못했다: {rel} — {e}"))
     };
     let theme = read("crates/tasty-type-appearance/src/theme.rs");
@@ -739,7 +740,7 @@ fn ui_does_not_consume_generated_length_consts_directly() {
 #[test]
 fn the_guard_does_not_carry_its_own_needle() {
     let me = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/design_token_guard.rs"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src/design_token_guard.rs"),
     )
     .expect("자기 소스 read 실패");
     let whole = concat!("tasty_design_tokens", "::generated::");
@@ -800,8 +801,8 @@ fn every_generated_length_token_has_a_theme_path_or_is_listed() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     for (tier, file) in [("semantic", "semantic.rs"), ("component", "component.rs")] {
         let text = std::fs::read_to_string(
-            root.join("crates/tasty-design-tokens/src/generated")
-                .join(file),
+            root.join_local("crates/tasty-design-tokens/src/generated")
+                .join_local(file),
         )
         .expect("생성 토큰 파일 read 실패");
         let declared = text
@@ -1008,7 +1009,7 @@ fn no_named_const_copies_a_ui_font_token() {
 #[test]
 fn the_two_sister_guards_scan_the_same_roots() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let sister = root.join("crates/tasty-doc-guards/tests/design_token_adherence.rs");
+    let sister = root.join_local("crates/tasty-doc-guards/tests/design_token_adherence.rs");
     let src = std::fs::read_to_string(&sister)
         .unwrap_or_else(|e| panic!("자매 가드를 읽지 못했다 ({}): {e}", sister.display()));
 
@@ -1396,7 +1397,7 @@ fn no_color_derivation_coefficient_is_an_anonymous_literal() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for target in COLOR_COEFF_SCAN_ROOTS {
-        let path = root.join(target);
+        let path = root.join_local(target);
         let before = files.len();
         gather_rs_files(&path, &mut files);
         assert!(
@@ -1538,7 +1539,7 @@ fn no_dot_radius_is_an_anonymous_literal() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for target in dot_scan_roots() {
-        let path = root.join(target);
+        let path = root.join_local(target);
         let before = files.len();
         gather_rs_files(&path, &mut files);
         assert!(
@@ -1582,7 +1583,7 @@ fn no_dot_named_const_copies_the_status_dot_token() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     for target in dot_scan_roots() {
-        gather_rs_files(&root.join(target), &mut files);
+        gather_rs_files(&root.join_local(target), &mut files);
     }
     assert!(files.len() >= MIN_DOT_SCANNED_FILES, "모수 미달");
 

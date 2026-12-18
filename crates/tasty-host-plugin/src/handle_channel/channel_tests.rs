@@ -32,11 +32,11 @@ fn auth_flow_matches_token() {
     let endpoint = listener.endpoint().to_string();
     let token = "test-handle-token".to_string();
 
+    let pending = listener.register_token(&token);
     std::thread::scope(|s| {
         let token_clone = token.clone();
         let endpoint_clone = endpoint.clone();
         s.spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
             let mut stream = UnixStream::connect(&endpoint_clone).unwrap();
             let auth = AuthMessage {
                 plugin_id: "com.test.plugin".into(),
@@ -51,10 +51,10 @@ fn auth_flow_matches_token() {
             let mut ack = String::new();
             reader.read_line(&mut ack).unwrap();
             assert!(ack.contains("\"ok\":true"));
-            std::thread::sleep(Duration::from_millis(50));
+            stream
         });
 
-        let stream = listener.expect_connection(&token, Duration::from_secs(2));
+        let stream = pending.recv_timeout(Duration::from_secs(2)).ok();
         assert!(stream.is_some(), "expected handle stream to be received");
     });
 }
@@ -193,10 +193,10 @@ fn auth_flow_rejects_unknown_token() {
     let listener = HandleListener::bind().expect("bind");
     let endpoint = listener.endpoint().to_string();
 
+    let pending = listener.register_token("expected-token");
     std::thread::scope(|s| {
         let endpoint_clone = endpoint.clone();
         s.spawn(move || {
-            std::thread::sleep(Duration::from_millis(100));
             let mut stream = UnixStream::connect(&endpoint_clone).unwrap();
             let auth = AuthMessage {
                 plugin_id: "com.test.plugin".into(),
@@ -214,7 +214,8 @@ fn auth_flow_rejects_unknown_token() {
             assert!(ack.contains("\"ok\":false"));
         });
 
-        let stream = listener.expect_connection("expected-token", Duration::from_millis(800));
+        let stream = pending.recv_timeout(Duration::from_millis(800)).ok();
+        listener.cancel_token("expected-token");
         assert!(stream.is_none(), "expected no stream (token mismatch)");
     });
 }

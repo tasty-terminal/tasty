@@ -60,7 +60,7 @@
 - **추가/편집 폼 (ssh)**: name · host · user · port · label 텍스트 입력 + **shell**(콤보박스, 선택 가능 셸 목록 + `auto`) + **passkey**(저장된 passkey 선택 드롭다운, `passkey_ref`) + 저장/취소 — **순수 연결정보만**(remote_tasty 는 Attach 탭으로 이관, docs/features/remote-profiles/index.md). (라벨 키 `field_name`/`field_host`/`field_user`/`field_port`/`field_label`/`field_shell`/`field_passkey`.)
   - **인증 = passkey**: GUI 폼에 `identity_file` 입력은 없다 — passkey 를 고르면 실제 ssh `-i` 경로는 내부에서 `passkey_ref → Passkey.path` 로 resolve 한다(`crates/tasty-remote/src/ssh/mod.rs`).
   - **`port_mode` 는 ssh 폼 입력이 아니다**: shell 선택에서 자동 도출되는 내부 필드(`shell_to_port_mode`). `auto`면 저장 후 worker가 도달성을 확인하고 `detect_failed`만 갱신한다. 감지한 port mode는 파일에 쓰지 않는다. (attach 가 명시 override 하려면 Attach 폼의 Port mode.)
-  - (`use_agent` / `extra_options` / `remote_command` 은 폼에 없음 — 파일 직접 편집.)
+  - `extra_options`와 `remote_command`는 파일에서 직접 편집한다. SSH 프로필에 `remote_tasty`가 있으면 연결 감지 시에만 그 값을 읽는다. 실제 attach에 쓸 실행 파일과 포트 모드는 Attach 폼에서 정한다.
 - **검증 에러**: 이름 빈 값/중복, host 빈 값, port 형식, 저장 실패 메시지.
 - **로컬 SSH config 섹션** (원격 접속 프로필 탭 전용, 프로필 목록 **아래 같은 스크롤**, 하위 영역): `border-frame` 구분선 + 섹션 헤더(대문자 `SSH 설정에 등록된 호스트` 라벨(en `From ssh config`) + config 경로 mono + 우측 호스트 수) + 행들. 섹션 본문은 프로필 행보다 `space-xs` 만큼 들여쓰고, 구분선은 들여쓰지 않는다 — 프로필 목록과 구분되는 하위 영역임을 나타낸다.
   - 행은 **2줄**이다 — alias(`text-secondary`, body) 위에 `user@host:port`(mono, caption, `text-muted`). 둘 다 폭이 좁으면 말줄임한다. 우측 슬롯을 먼저 잡아 긴 alias 가 액션을 밀어내지 않는다.

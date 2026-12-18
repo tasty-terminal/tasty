@@ -54,6 +54,7 @@ pub fn entries_with_floor(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
     use crate::{floored_walk::CountedOn, temp_scratch::Scratch};
     use std::fs;
 
@@ -70,9 +71,9 @@ mod tests {
     #[test]
     fn files_and_directories_are_counted_once_without_descending() {
         let root = Scratch::new("direct-entries-shallow");
-        fs::write(root.path().join("file"), b"fixture").unwrap();
-        fs::create_dir(root.path().join("directory")).unwrap();
-        fs::write(root.path().join("directory/nested"), b"nested").unwrap();
+        fs::write(root.path().join_local("file"), b"fixture").unwrap();
+        fs::create_dir(root.path().join_local("directory")).unwrap();
+        fs::write(root.path().join_local("directory/nested"), b"nested").unwrap();
         let entries = entries_with_floor(root.path(), root.path(), &floor(2), 2).unwrap();
         assert_eq!(
             entries.iter().map(|e| e.rel.as_str()).collect::<Vec<_>>(),
@@ -85,10 +86,15 @@ mod tests {
     fn dangling_and_directory_symlinks_are_entries_without_following_targets() {
         let root = Scratch::new("direct-entries-links");
         let outside = Scratch::new("direct-entries-link-target");
-        fs::write(outside.path().join("must-not-be-collected"), b"outside").unwrap();
-        fs::write(root.path().join("file"), b"fixture").unwrap();
-        std::os::unix::fs::symlink(outside.path(), root.path().join("directory-link")).unwrap();
-        std::os::unix::fs::symlink("absent", root.path().join("dangling-link")).unwrap();
+        fs::write(
+            outside.path().join_local("must-not-be-collected"),
+            b"outside",
+        )
+        .unwrap();
+        fs::write(root.path().join_local("file"), b"fixture").unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join_local("directory-link"))
+            .unwrap();
+        std::os::unix::fs::symlink("absent", root.path().join_local("dangling-link")).unwrap();
         let entries = entries_with_floor(root.path(), root.path(), &floor(3), 3).unwrap();
         assert_eq!(
             entries.iter().map(|e| e.rel.as_str()).collect::<Vec<_>>(),
@@ -100,7 +106,7 @@ mod tests {
     fn a_third_entry_is_rejected_instead_of_returning_a_truncated_pair() {
         let root = Scratch::new("direct-entries-excess");
         for name in ["a", "b", "c"] {
-            fs::write(root.path().join(name), b"fixture").unwrap();
+            fs::write(root.path().join_local(name), b"fixture").unwrap();
         }
         let error = entries_with_floor(root.path(), root.path(), &floor(2), 2).unwrap_err();
         assert!(error.contains("direct-entry limit 2 exceeded"), "{error}");
@@ -116,7 +122,7 @@ mod tests {
     #[test]
     fn a_failed_directory_read_does_not_become_an_empty_population() {
         let root = Scratch::new("direct-entries-read-error");
-        let file = root.path().join("not-a-directory");
+        let file = root.path().join_local("not-a-directory");
         fs::write(&file, b"fixture").unwrap();
         let error = entries_with_floor(&file, root.path(), &floor(2), 2).unwrap_err();
         assert!(error.contains("could not enumerate"), "{error}");
@@ -125,7 +131,7 @@ mod tests {
     #[test]
     fn a_limit_below_the_floor_is_refused_before_reading() {
         let root = Scratch::new("direct-entries-invalid-limit");
-        let absent = root.path().join("absent");
+        let absent = root.path().join_local("absent");
         let error = entries_with_floor(&absent, root.path(), &floor(2), 1).unwrap_err();
         assert_eq!(error, "direct-entry limit 1 is below floor 2");
     }

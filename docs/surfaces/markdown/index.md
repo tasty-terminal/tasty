@@ -160,3 +160,7 @@
 ## 화면
 
 - [screens/markdown.md](screens/viewer.md) — 마크다운 렌더 surface.
+
+### 문서 우클릭
+
+문서 위에서 우클릭하면 Tasty가 복사와 [플러그인이 선언한 명령](../../dev-guide/plugin-development.md#surface-문맥-메뉴)을 보여 준다. 메뉴 밖을 클릭하거나 Esc를 누르면 닫힌다.

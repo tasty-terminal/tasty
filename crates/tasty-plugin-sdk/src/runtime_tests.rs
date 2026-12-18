@@ -747,7 +747,7 @@ fn run_handles_a_request_line_split_across_read_timeouts() {
         + 1;
     stream.write_all(&bytes[..cut]).unwrap();
     stream.flush().unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(150));
+    tasty_utils::time::sleep(std::time::Duration::from_millis(150));
     stream.write_all(&bytes[cut..]).unwrap();
     stream.flush().unwrap();
 

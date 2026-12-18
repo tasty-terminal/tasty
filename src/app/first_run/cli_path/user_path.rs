@@ -4,6 +4,7 @@
 //! 시험하고, 레지스트리 읽기·쓰기는 [`UserPathStore`] 포트가 맡는다.
 
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::{CliPathStatus, PathConsent, same_file};
 use crate::app::first_run::wizard::ExternalEffect;
@@ -28,9 +29,11 @@ impl InstallSource {
         if !exe.is_file() {
             return Self::Unknown;
         }
-        match marker(&dir.join("tasty-msi.layout"), b"Tasty GUI MSI 1") {
+        match marker(&dir.join_local("tasty-msi.layout"), b"Tasty GUI MSI 1") {
             Ok(true) => Self::Msi,
-            Ok(false) if marker(&dir.join("tasty-zip.layout"), b"Tasty GUI ZIP 1") == Ok(true) => {
+            Ok(false)
+                if marker(&dir.join_local("tasty-zip.layout"), b"Tasty GUI ZIP 1") == Ok(true) =>
+            {
                 Self::Zip
             }
             _ => Self::Unknown,

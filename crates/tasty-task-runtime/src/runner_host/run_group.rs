@@ -594,6 +594,7 @@ mod jobs {
 mod windows_reopen_tests {
     use super::*;
     use std::time::{Duration, Instant};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use tasty_agent::platform::process_alive::is_alive;
 
@@ -733,7 +734,10 @@ mod windows_reopen_tests {
     #[test]
     fn a_restarted_host_reopens_the_run_job_and_ends_the_grandchild() {
         let dir = tempfile::tempdir().unwrap();
-        let (pid_file, go) = (dir.path().join("grandchild.pid"), dir.path().join("go"));
+        let (pid_file, go) = (
+            dir.path().join_local("grandchild.pid"),
+            dir.path().join_local("go"),
+        );
         let leader = spawn_leader(&pid_file, &go);
         let pid = leader.id();
         let mut run = Adopted::new(pid);
@@ -817,7 +821,7 @@ mod windows_reopen_tests {
         let decoy = jobs::create_for_test(pid, started_at, bystander.id());
         let signalled = terminate(pid, Some(started_at));
         let run_gone = gone_by(pid, Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(500));
+        tasty_utils::time::sleep(Duration::from_millis(500));
         let bystander_alive = is_alive(bystander.id());
         drop(decoy);
         drop(bystander);

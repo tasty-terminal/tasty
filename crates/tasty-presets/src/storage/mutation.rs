@@ -4,6 +4,7 @@ use super::{
 };
 use std::{io, path::Path};
 use tasty_utils::file_replace;
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[derive(Debug)]
 pub struct PresetMutationOutcome {
@@ -75,7 +76,7 @@ impl PresetStore {
         if !self.contains_inner(kind, name) {
             return Err(PresetError::NotFound(kind, name.into()));
         }
-        let path = self.kind_dir(kind)?.join(format!("{name}.toml"));
+        let path = self.kind_dir(kind)?.join_local(format!("{name}.toml"));
         // A missing kind directory already achieves deletion; target canonicalization follows
         // metadata only when a document still exists.
         match std::fs::symlink_metadata(&path) {
@@ -137,8 +138,8 @@ impl PresetStore {
             return Ok(());
         }
         let dir = self.kind_dir(kind)?;
-        let from_path = dir.join(format!("{from}.toml"));
-        let to_path = dir.join(format!("{to}.toml"));
+        let from_path = dir.join_local(format!("{from}.toml"));
+        let to_path = dir.join_local(format!("{to}.toml"));
         super::observed::check_target(&from_path)?;
         super::observed::check_target(&to_path)?;
         if self.contains_inner(kind, to) {

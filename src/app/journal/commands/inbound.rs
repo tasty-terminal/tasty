@@ -18,9 +18,11 @@ pub(crate) struct RemoteReply {
     pub restore: bool,
     /// 전체 workspace 닫기. 서버가 닫지 않았다는 회신(`closed:false`)은 실패로 돌려준다.
     pub closes_workspace: bool,
+    pub creates_workspace: bool,
     pub converted: Option<u32>,
     /// 생성 op가 실은 cwd 상속 원본. 접수 뒤 대상 해석에서 확인하고, 생성 해석이 이 값으로 상속 원본을 정한다.
     pub inherit_cwd: Option<InheritCwd>,
+    pub before: bool,
 }
 impl JournalApplication {
     pub(crate) fn admit_remote(
@@ -52,11 +54,13 @@ impl JournalApplication {
             binding,
             user: origin == ForwardOrigin::User,
             restore: matches!(op, StructuralOp::RestoreClosedItem { .. }),
+            creates_workspace: matches!(op, StructuralOp::NewWorkspace { .. }),
             closes_workspace: matches!(op, StructuralOp::CloseWorkspace { .. }),
             converted: match &op {
                 StructuralOp::ConvertSurface { surface_id, .. } => Some(*surface_id),
                 _ => None,
             },
+            before: op.is_before_split(),
             inherit_cwd: op.inherit_cwd().cloned(),
         };
         let request = remote_request(client, runtime_epoch, registration, op_id, op, origin);
@@ -142,6 +146,29 @@ impl JournalApplication {
             };
             let close = |target| serde_json::json!({"target":target,"capture":remote.user,"user_close":remote.user});
             match op {
+                StructuralOp::NewWorkspace {
+                    surface_kind,
+                    params,
+                    ..
+                } => {
+                    let def = session
+                        .runtime
+                        .surface_registry
+                        .get_live(&surface_kind)
+                        .ok_or("unknown file handler")?;
+                    if !def.opens_file() || params["file"].as_str().is_none_or(str::is_empty) {
+                        return Err("file handler and file required".into());
+                    }
+                    if let Some(reason) = missing_document_file(
+                        &session.runtime.surface_registry,
+                        &surface_kind,
+                        &params,
+                    ) {
+                        return Err(reason);
+                    }
+                    request.method = "workspace.create".into();
+                    request.params = serde_json::json!({"type":surface_kind,"file":params["file"]});
+                }
                 StructuralOp::NewTab {
                     surface_kind,
                     params,
@@ -286,7 +313,9 @@ impl JournalApplication {
         pending.close_cause = cause;
         // The original request/digest was already admitted. Only the execution target is normalized.
         pending.request = normalized;
-        if matches!(method.as_str(), "tab.create" | "split") {
+        if method == "workspace.create" {
+            self.resolve_workspace_creation(ticket, session, None);
+        } else if matches!(method.as_str(), "tab.create" | "split") {
             self.resolve_public_creation(ticket, session);
         } else {
             self.resolve_ipc_for_engine(ticket, session);
@@ -462,6 +491,12 @@ pub(crate) fn deliver_result(
             .and_then(|value| value.as_u64())
             .and_then(|id| u32::try_from(id).ok())
     });
+    let created_workspace = response
+        .result
+        .as_ref()
+        .filter(|_| remote.creates_workspace)
+        .and_then(|v| v.get("id")?.as_u64())
+        .and_then(|id| u32::try_from(id).ok());
     if !reply_with_created(
         hub,
         remote.client,
@@ -469,6 +504,7 @@ pub(crate) fn deliver_result(
         true,
         None,
         created,
+        created_workspace,
         history_omitted(&response),
         undo_failure(&response),
         workspace_closed(&response),
@@ -573,6 +609,7 @@ mod correlation_tests {
     #[test]
     fn split_correlation_preserves_full_registration_in_durable_request_bytes() {
         let op = StructuralOp::SplitSurface {
+            placement: Default::default(),
             surface_id: 7,
             direction: tasty_ipc::stream::SplitAxis::Horizontal,
             surface_kind: "terminal".into(),

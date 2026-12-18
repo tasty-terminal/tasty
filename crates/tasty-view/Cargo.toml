@@ -30,6 +30,7 @@ gpu = ["dep:egui", "dep:egui-wgpu", "dep:tasty-cell-renderer", "dep:tasty-termin
 workspace = true
 
 [dev-dependencies]
+tasty-utils = { path = "../tasty-utils" }
 pollster = "0.4"
 tasty-font = { path = "../tasty-font" }
 

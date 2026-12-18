@@ -164,6 +164,7 @@ pub(super) fn restore_into_registry(registry: &super::registry::Registry) -> usi
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn persisted_limit_roundtrip() {
@@ -208,7 +209,7 @@ mod tests {
     #[test]
     fn a_file_that_does_not_parse_is_not_overwritten() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("webhooks.toml");
+        let path = dir.path().join_local("webhooks.toml");
         let broken = "port = 40123\n[[webhook]]\nid = \"keepme\"\nthis is not toml\n";
         std::fs::write(&path, broken).unwrap();
         let items = vec![PersistedWebhook {
@@ -228,7 +229,7 @@ mod tests {
     fn write_preserves_foreign_listener_section() {
         // 실제 port 설정과 무관한 추가 테이블도 보존되는지 검사한다.
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("webhooks.toml");
+        let path = dir.path().join_local("webhooks.toml");
         std::fs::write(&path, "[listener]\nport = 28429\n").unwrap();
 
         // The actual production writer must preserve foreign sections.

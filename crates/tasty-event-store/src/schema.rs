@@ -312,7 +312,7 @@ fn switch_to_wal(conn: &Connection, wait: Duration) -> StoreResult<String> {
                     ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked
                 ) && Instant::now() < deadline =>
             {
-                std::thread::sleep(RETRY);
+                tasty_utils::time::sleep(RETRY);
             }
             other => return Ok(other?),
         }

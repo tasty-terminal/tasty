@@ -8,6 +8,7 @@
 //! 주석이 가리키는 도형이 실제로 Lucide와 같은지는 검사하지 않는다.
 
 use std::collections::BTreeSet;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const ICONS: &str = "crates/tasty-icons/src/lib.rs";
 const INVENTORY: &str = "THIRD_PARTY_LICENSES.md";
@@ -170,9 +171,9 @@ fn read_credits(src: &str) -> (Vec<Credit>, Vec<String>) {
 #[test]
 fn every_lucide_credit_names_shipped_license_texts() {
     let root = tasty_doc_guards::repo_root();
-    let src = std::fs::read_to_string(root.join(ICONS))
+    let src = std::fs::read_to_string(root.join_local(ICONS))
         .unwrap_or_else(|e| panic!("{ICONS} 을 읽지 못했다: {e}"));
-    let inventory = std::fs::read_to_string(root.join(INVENTORY))
+    let inventory = std::fs::read_to_string(root.join_local(INVENTORY))
         .unwrap_or_else(|e| panic!("{INVENTORY} 을 읽지 못했다: {e}"));
     let (credits, mut problems) = read_credits(&src);
     let mut required: Vec<String> = REQUIRED_TEXTS.iter().map(|t| t.to_string()).collect();
@@ -185,7 +186,7 @@ fn every_lucide_credit_names_shipped_license_texts() {
             ));
         }
         for text in &c.texts {
-            if !root.join(text).is_file() {
+            if !root.join_local(text).is_file() {
                 problems.push(format!("{}행 {}: {text} 가 없다", c.line, c.definition));
             }
             if !inventory.contains(&format!("]({text})")) {

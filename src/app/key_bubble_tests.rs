@@ -789,7 +789,7 @@ fn ibus_hangul_continues_in_the_plugin_after_focus_moves_to_search() {
             break;
         }
         if events.iter().any(|e| e["t"] == "text" && e["text"] == "r") {
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(100));
             rig.type_into_ime("r");
         }
         observed.extend(events);

@@ -584,7 +584,6 @@ impl MainView {
     /// redraw에서는 새 메뉴 요청보다 먼저, 대기 중에는 8ms 주기로 호출한다. 조회는 GTK 대기 이벤트를 비우므로 지금
     /// 상태로 키 쥘 곳을 게시한 뒤 돈다(`key_release::publish_before_gtk_pump`).
     pub(crate) fn poll_pending_native_menu(&mut self, engine: &EngineRead<'_>, bound: &Bindings) {
-        #[cfg(target_os = "linux")]
         if !self
             .state
             .popups
@@ -619,7 +618,6 @@ impl MainView {
     /// 바깥 클릭으로 native 메뉴를 닫는다. GTK grab이 실패한 경우도 처리한다.
     /// 결과는 다음 poll_pending_native_menu에서 회수한다.
     pub(crate) fn dismiss_pending_native_menu(&mut self) -> bool {
-        #[cfg(target_os = "linux")]
         if self.fallback_cont.is_some() {
             use crate::adapters::ui::popup::{PopupCloseReason, focus::PopupNode};
             self.state.dialogs.fallback_menu = None;
@@ -657,7 +655,6 @@ impl MainView {
 
         // 이미 메뉴가 떠 있으면 새로 띄우지 않는다 — 요청은 슬롯에 남겨 두고
         // (take 하지 않는다) 현재 메뉴가 닫힌 뒤 프레임에 처리한다.
-        #[cfg(target_os = "linux")]
         if self.fallback_cont.is_some() {
             return;
         }
@@ -1867,10 +1864,16 @@ impl MainView {
         let Some(path) = paths.first().cloned() else {
             return false;
         };
-        let current_name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let current_name = if let Some(syntax) = engine.explorer_syntax(surface_id, &path) {
+            tasty_utils::host_path::RemotePath::new(syntax, path.to_string_lossy().into_owned())
+                .file_name()
+                .unwrap_or_default()
+                .to_string()
+        } else {
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
         let target = crate::state::RenameTarget::ExplorerEntry {
             surface_id,
             path,
@@ -1888,9 +1891,15 @@ impl MainView {
         cwd: &std::path::Path,
         is_empty_target: bool,
     ) {
-        // 원격 경로를 전역 즐겨찾기에 저장하면 로컬·다른 호스트에서도 사용될 수 있다.
-        // 팝업에는 surface_id가 없으므로 여기서 mirror를 차단한다(docs/features/remote-attach/index.md).
-        if engine.is_mirror_surface(surface_id) {
+        let Some(binding) =
+            crate::runtime::surface_binding::SurfaceBinding::capture(engine, surface_id)
+        else {
+            return;
+        };
+        let host = binding
+            .mirror_workspace()
+            .and_then(|ws| engine.favorite_host(ws));
+        if engine.is_mirror_surface(surface_id) && host.is_none() {
             self.toast_remote_write_unsupported();
             return;
         }
@@ -1899,11 +1908,18 @@ impl MainView {
         } else {
             paths.first().cloned().unwrap_or_else(|| cwd.to_path_buf())
         };
-        let seed = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let target = crate::state::RenameTarget::ExplorerAddFavorite { path };
+        let seed = if let Some(host) = host {
+            let Some(raw) = path.to_str() else { return };
+            tasty_utils::host_path::RemotePath::new(host.syntax.for_path(raw), raw)
+                .file_name()
+                .unwrap_or(raw)
+                .to_owned()
+        } else {
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let target = crate::state::RenameTarget::ExplorerAddFavorite { path, binding };
         self.open_rename_dialog(engine, target, seed);
     }
 
@@ -1996,6 +2012,29 @@ impl MainView {
                         .set_explorer_cwd(engine, surface_id, path.clone());
                 }
                 Some(1) => {
+                    if is_mirror {
+                        let Some(target) = binding else { return };
+                        if target
+                            .mirror_workspace()
+                            .and_then(|ws| engine.favorite_host(ws))
+                            .is_none()
+                        {
+                            this.toast_remote_write_unsupported();
+                            return;
+                        }
+                        let Some(path) = path.to_str() else { return };
+                        let change = tasty_ipc::favorites::Change::Remove { path: path.into() };
+                        this.state.dispatch_intent(
+                            crate::intent::Intent::Engine(
+                                crate::app::engine_action::EngineAction::MirrorFavorite {
+                                    target,
+                                    change,
+                                },
+                            )
+                            .from_user_context_menu(),
+                        );
+                        return;
+                    }
                     // 사이드바는 다음 프레임 스냅샷에서 갱신 — redraw 만 요청.
                     this.state.dispatch_intent(
                         crate::intent::Intent::Engine(

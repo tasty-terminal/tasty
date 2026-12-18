@@ -52,7 +52,10 @@ fn rename(path: &Path, name: &str) -> Operation {
 #[test]
 fn a_rename_can_be_undone_and_redone() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    let (a, b) = (
+        dir.path().join_local("a.txt"),
+        dir.path().join_local("b.txt"),
+    );
     std::fs::write(&a, b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
 
@@ -87,7 +90,10 @@ fn a_rename_can_be_undone_and_redone() {
 #[test]
 fn a_rename_is_not_undone_when_the_old_name_is_taken() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    let (a, b) = (
+        dir.path().join_local("a.txt"),
+        dir.path().join_local("b.txt"),
+    );
     std::fs::write(&a, b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     state.request_explorer_file_direct(&engine.read(), sid, rename(&a, "b.txt"), user());
@@ -111,7 +117,10 @@ fn a_rename_is_not_undone_when_the_old_name_is_taken() {
 #[test]
 fn a_rename_is_not_undone_when_the_item_changed() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    let (a, b) = (
+        dir.path().join_local("a.txt"),
+        dir.path().join_local("b.txt"),
+    );
     std::fs::write(&a, b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     state.request_explorer_file_direct(&engine.read(), sid, rename(&a, "b.txt"), user());
@@ -140,7 +149,10 @@ fn a_rename_is_not_undone_when_the_item_changed() {
 #[test]
 fn a_rename_that_changes_nothing_is_not_recorded() {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    let (a, b) = (
+        dir.path().join_local("a.txt"),
+        dir.path().join_local("b.txt"),
+    );
     std::fs::write(&a, b"a").unwrap();
     std::fs::write(&b, b"b").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
@@ -169,7 +181,7 @@ fn a_new_folder_and_file_are_recorded_as_created() {
             folder,
         };
         state.request_explorer_file_direct(&engine.read(), sid, create, user());
-        let path = dir.path().join(name);
+        let path = dir.path().join_local(name);
         assert_eq!(
             finish_step(&mut state, sid),
             Ok(Some(UndoStep::Made(path.clone(), job::modified_at(&path))))
@@ -194,10 +206,10 @@ fn a_new_folder_is_not_undone_after_something_was_put_in_it() {
     let step = finish_step(&mut state, sid)
         .expect("created")
         .expect("a step");
-    let folder = dir.path().join("new");
+    let folder = dir.path().join_local("new");
     // 파일시스템 시각은 수 ms 단위로 움직여 바로 넣으면 폴더 수정 시각이 같을 수 있다.
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    std::fs::write(folder.join("inside.txt"), b"x").unwrap();
+    tasty_utils::time::sleep(std::time::Duration::from_millis(50));
+    std::fs::write(folder.join_local("inside.txt"), b"x").unwrap();
 
     let top = history(&state, sid).peek_undo().expect("recorded create");
     assert_eq!(top.stale_reason(), Some(Reason::ChangedSince));
@@ -208,7 +220,7 @@ fn a_new_folder_is_not_undone_after_something_was_put_in_it() {
     );
     let undone = job::run_undo(&quiet(), &[step]);
     assert_eq!(undone.failed[0].reason, Reason::ChangedSince);
-    assert!(folder.join("inside.txt").exists());
+    assert!(folder.join_local("inside.txt").exists());
 }
 
 /// 되돌린 새 항목은 그 이름이 비어 있는 동안만 다시 만들 수 있다.
@@ -223,7 +235,7 @@ fn a_new_item_is_redone_only_while_its_name_is_free() {
     };
     state.request_explorer_file_direct(&engine.read(), sid, create, user());
     finish_step(&mut state, sid).expect("created");
-    let folder = dir.path().join("new");
+    let folder = dir.path().join_local("new");
     // 휴지통 대신 지워서 되돌린 것으로 둔다.
     let h = &mut state.explorer_views.get_mut(sid).unwrap().ops.history;
     let entry = h.take_undo().expect("recorded create");
@@ -288,13 +300,13 @@ fn a_partial_paste_keeps_only_the_items_that_went_through() {
 #[test]
 fn a_partial_move_redoes_only_what_it_moved() {
     let dir = tempfile::tempdir().unwrap();
-    let (src, dest) = (dir.path().join("src"), dir.path().join("dest"));
+    let (src, dest) = (dir.path().join_local("src"), dir.path().join_local("dest"));
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dest).unwrap();
-    std::fs::write(src.join("a.txt"), b"a").unwrap();
+    std::fs::write(src.join_local("a.txt"), b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     let request = Operation::Paste {
-        paths: vec![src.join("a.txt"), src.join("missing.txt")],
+        paths: vec![src.join_local("a.txt"), src.join_local("missing.txt")],
         destination: dest.clone(),
         cut: true,
     };
@@ -305,12 +317,12 @@ fn a_partial_move_redoes_only_what_it_moved() {
 
     state.explorer_history_step(&engine.read(), sid, false, user(), false);
     finish_next(&mut state, sid);
-    assert!(src.join("a.txt").exists());
+    assert!(src.join_local("a.txt").exists());
     state.explorer_history_step(&engine.read(), sid, true, user(), false);
     let again = finish_next(&mut state, sid);
     assert_eq!((again.total, again.done), (1, 1), "{:?}", again.failed);
     assert!(again.failed.is_empty());
-    assert!(dest.join("a.txt").exists() && !src.join("a.txt").exists());
+    assert!(dest.join_local("a.txt").exists() && !src.join_local("a.txt").exists());
 }
 
 /// 이름 변경은 진행 표시가 없어도 실행 중인 동안 이력을 바쁜 것으로 둔다. 그새 누른 되돌리기가 그 앞
@@ -318,7 +330,7 @@ fn a_partial_move_redoes_only_what_it_moved() {
 #[test]
 fn a_running_rename_keeps_the_history_busy() {
     let dir = tempfile::tempdir().unwrap();
-    let a = dir.path().join("a.txt");
+    let a = dir.path().join_local("a.txt");
     std::fs::write(&a, b"a").unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     state.request_explorer_file_direct(&engine.read(), sid, rename(&a, "b.txt"), user());
@@ -347,11 +359,11 @@ fn a_running_rename_keeps_the_history_busy() {
 #[test]
 fn a_new_item_filled_before_its_time_was_recorded_is_not_undone() {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("new.txt");
+    let file = dir.path().join_local("new.txt");
     std::fs::write(&file, b"someone else's").unwrap();
-    let folder = dir.path().join("new");
+    let folder = dir.path().join_local("new");
     std::fs::create_dir(&folder).unwrap();
-    std::fs::write(folder.join("inside.txt"), b"x").unwrap();
+    std::fs::write(folder.join_local("inside.txt"), b"x").unwrap();
     for path in [&file, &folder] {
         let step = UndoStep::Made(path.clone(), job::modified_at(path));
         assert_eq!(blocked(&step), Some(Reason::ChangedSince), "{path:?}");
@@ -388,7 +400,10 @@ fn a_new_file_written_within_the_same_time_tick_is_not_undone() {
 #[test]
 fn a_case_only_rename_does_not_see_itself_at_the_old_name() {
     let dir = tempfile::tempdir().unwrap();
-    let (lower, upper) = (dir.path().join("a.txt"), dir.path().join("A.txt"));
+    let (lower, upper) = (
+        dir.path().join_local("a.txt"),
+        dir.path().join_local("A.txt"),
+    );
     std::fs::write(&upper, b"a").unwrap();
     let case_sensitive = !lower.exists();
     if case_sensitive {
@@ -403,7 +418,7 @@ fn a_case_only_rename_does_not_see_itself_at_the_old_name() {
     assert_eq!(blocked(&step), None);
 
     // 같은 파일이어도 이름이 대소문자 이상으로 다르면 다른 항목이 차지한 것이다.
-    let other = dir.path().join("b.txt");
+    let other = dir.path().join_local("b.txt");
     std::fs::hard_link(&upper, &other).unwrap();
     assert!(named::taken(&other, &upper));
     // 대소문자 비구분 파일시스템에는 두 이름으로 서로 다른 파일을 둘 수 없다.
@@ -478,7 +493,7 @@ fn create_rename_move_copy_are_undone_in_reverse_order_probe() {
     crate::app::file_jobs::job::tests::in_isolated_trash(|trash| {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        let (moved_to, copied_to) = (root.join("moved"), root.join("copies"));
+        let (moved_to, copied_to) = (root.join_local("moved"), root.join_local("copies"));
         std::fs::create_dir(&moved_to).unwrap();
         std::fs::create_dir(&copied_to).unwrap();
         let (mut state, engine, sid) = explorer_state(root);
@@ -495,14 +510,14 @@ fn create_rename_move_copy_are_undone_in_reverse_order_probe() {
                 name: "made".into(),
                 folder: true,
             },
-            rename(&root.join("made"), "renamed"),
+            rename(&root.join_local("made"), "renamed"),
             Operation::Paste {
-                paths: vec![root.join("renamed")],
+                paths: vec![root.join_local("renamed")],
                 destination: moved_to.clone(),
                 cut: true,
             },
             Operation::Paste {
-                paths: vec![moved_to.join("renamed")],
+                paths: vec![moved_to.join_local("renamed")],
                 destination: copied_to.clone(),
                 cut: false,
             },
@@ -513,7 +528,9 @@ fn create_rename_move_copy_are_undone_in_reverse_order_probe() {
             assert_succeeded(&finish_any(&mut state, sid));
             after.push(tree());
         }
-        assert!(moved_to.join("renamed").is_dir() && copied_to.join("renamed").is_dir());
+        assert!(
+            moved_to.join_local("renamed").is_dir() && copied_to.join_local("renamed").is_dir()
+        );
         let order = [
             UndoOf::Copy,
             UndoOf::Move,

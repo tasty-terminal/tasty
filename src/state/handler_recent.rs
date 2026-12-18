@@ -1,13 +1,14 @@
 //! 파일 처리기 선택 이력의 읽기·저장. 저장 실패는 로그만 남기고 화면 동작을 계속한다.
 
 use super::RequestContext;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 사용자 처리기 선택 이력. 홈을 못 찾으면 공용 임시 경로에도 읽기·쓰기를 시도한다.
 fn file_handler_recent_path() -> std::path::PathBuf {
     tasty_utils::path::tasty_home()
-        .map(|d| d.join("file-handler-recent.json"))
+        .map(|d| d.join_local("file-handler-recent.json"))
         // 이유: 사용자 선택 이력의 공유 폴백이며 인스턴스별로 격리하지 않는다.
-        .unwrap_or_else(|| std::env::temp_dir().join("tasty-file-handler-recent.json"))
+        .unwrap_or_else(|| std::env::temp_dir().join_local("tasty-file-handler-recent.json"))
 }
 
 pub(super) fn load() -> crate::file::handler::recent::RecentPicks {

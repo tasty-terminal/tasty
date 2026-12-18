@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::json;
 use tasty_terminal::waker_factory::NoopWakerFactory;
@@ -41,8 +42,8 @@ exec cat <&3 >/dev/null
 
 fn write_plugin(dir: &Path, entry: &str) -> tasty_plugin_manifest::PluginPackage {
     std::fs::create_dir_all(dir).expect("plugin dir");
-    std::fs::write(dir.join("tasty-plugin.toml"), MANIFEST).expect("manifest");
-    tasty_test_support::write_executable(&dir.join("entry.sh"), entry).expect("entry");
+    std::fs::write(dir.join_local("tasty-plugin.toml"), MANIFEST).expect("manifest");
+    tasty_test_support::write_executable(&dir.join_local("entry.sh"), entry).expect("entry");
     tasty_plugin_manifest::PluginPackage {
         dir: dir.to_path_buf(),
         manifest: toml::from_str(MANIFEST).expect("fixture manifest"),
@@ -75,7 +76,7 @@ fn shut_down(mgr: &mut PluginManager) {
     // 기한 뒤 읽기로 쓰면 관측이 아니라 새 종료가 된다. 끝난 자식만 거두는 관측 경로가 없다.
     while !mgr.poll_shutdown_all() {
         assert!(Instant::now() < give_up, "종료가 10 초 안에 안 끝났다");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
 }
 
@@ -83,7 +84,7 @@ fn shut_down(mgr: &mut PluginManager) {
 #[test]
 fn a_failed_automatic_restart_is_retried_and_reattaches_its_surface() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     mgr.host_cmd_tx
         .send(HostCmd::RemoteSurfaceCreated {
@@ -120,7 +121,7 @@ fn a_failed_automatic_restart_is_retried_and_reattaches_its_surface() {
         holds_by_every(give_up, Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
                 mgr.pump(Instant::now());
-                std::thread::sleep(Duration::from_millis(20));
+                tasty_utils::time::sleep(Duration::from_millis(20));
             }
             !mgr.is_connecting(ID)
         }),
@@ -144,7 +145,7 @@ fn a_failed_automatic_restart_is_retried_and_reattaches_its_surface() {
 #[test]
 fn consecutive_restart_failures_auto_disable_at_the_limit() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     mgr.begin_respawn_streak(ID);
     let mut waits = Vec::new();
@@ -188,7 +189,7 @@ fn consecutive_restart_failures_auto_disable_at_the_limit() {
 #[test]
 fn a_user_disabled_plugin_is_not_retried() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
 
     // 재시도를 기다리는 중에 끈다.
@@ -215,7 +216,7 @@ fn a_user_disabled_plugin_is_not_retried() {
 #[test]
 fn a_removed_plugin_is_not_retried() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     mgr.begin_respawn_streak(ID);
     fail(&mut mgr);
@@ -237,7 +238,7 @@ fn a_removed_plugin_is_not_retried() {
 #[test]
 fn a_failure_outside_an_automatic_restart_is_not_retried() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     fail(&mut mgr);
     assert!(due(&mgr).is_none());
@@ -265,7 +266,7 @@ fn an_unresponsive_restart_starts_the_streak() {
 #[test]
 fn a_user_enable_takes_over_a_pending_retry() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     mgr.begin_respawn_streak(ID);
     fail(&mut mgr);
@@ -287,8 +288,8 @@ const EXITS: &str = "#!/bin/bash\nexit 1\n";
 #[test]
 fn a_file_swap_takes_over_a_pending_retry() {
     let home = HomeEnvGuard::tasty_home();
-    let old = write_plugin(&home.path().join("old"), EXITS);
-    let new = write_plugin(&home.path().join("new"), CONNECTS);
+    let old = write_plugin(&home.path().join_local("old"), EXITS);
+    let new = write_plugin(&home.path().join_local("new"), CONNECTS);
     let mut mgr = manager(&old);
     mgr.begin_respawn_streak(ID);
     fail(&mut mgr);
@@ -317,7 +318,7 @@ fn a_file_swap_takes_over_a_pending_retry() {
         holds_by_every(give_up, Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
                 mgr.pump(Instant::now());
-                std::thread::sleep(Duration::from_millis(20));
+                tasty_utils::time::sleep(Duration::from_millis(20));
             }
             !mgr.is_connecting(ID)
         }),
@@ -334,7 +335,7 @@ fn a_file_swap_takes_over_a_pending_retry() {
 #[test]
 fn a_failure_after_a_file_swap_is_not_an_automatic_restart_failure() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     mgr.fail_automatic_restarts_for_test(ID, RESTART_FAILURE_LIMIT - 1);
     assert!(due(&mgr).is_some());
@@ -356,7 +357,7 @@ fn a_failure_after_a_file_swap_is_not_an_automatic_restart_failure() {
 #[test]
 fn a_swap_that_keeps_a_connecting_restart_leaves_its_streak() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     mgr.fail_automatic_restarts_for_test(ID, 0);
     assert!(due(&mgr).is_none());
@@ -379,7 +380,7 @@ fn a_swap_that_keeps_a_connecting_restart_leaves_its_streak() {
 #[test]
 fn a_taken_retry_is_restored_only_while_the_plugin_is_still_wanted() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     for disabled in [false, true] {
         let mut mgr = manager(&pkg);
         mgr.fail_automatic_restarts_for_test(ID, 2);
@@ -410,7 +411,7 @@ fn a_taken_retry_is_restored_only_while_the_plugin_is_still_wanted() {
 #[test]
 fn a_swap_that_stops_a_connecting_restart_takes_its_failure_count() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     let mut mgr = manager(&pkg);
     mgr.fail_automatic_restarts_for_test(ID, 1);
     let at = due(&mgr).expect("재시도 예약");
@@ -459,7 +460,7 @@ fn a_swap_that_stops_a_connecting_restart_takes_its_failure_count() {
 #[test]
 fn a_swap_during_an_unresponsive_retire_restores_the_restart_on_an_unchanged_failure() {
     let home = HomeEnvGuard::tasty_home();
-    let pkg = write_plugin(&home.path().join("plugin"), CONNECTS);
+    let pkg = write_plugin(&home.path().join_local("plugin"), CONNECTS);
     for restore_while_retiring in [true, false] {
         let mut mgr = manager(&pkg);
         let base = Instant::now() + Duration::from_secs(1);
@@ -503,7 +504,7 @@ fn a_swap_during_an_unresponsive_retire_restores_the_restart_on_an_unchanged_fai
             holds_by_every(give_up, Duration::ZERO, |last| {
                 if !last && std::mem::replace(&mut started, true) {
                     mgr.pump(Instant::now());
-                    std::thread::sleep(Duration::from_millis(20));
+                    tasty_utils::time::sleep(Duration::from_millis(20));
                 }
                 mgr.is_running(ID)
             }),

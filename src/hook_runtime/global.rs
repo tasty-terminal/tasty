@@ -306,6 +306,7 @@ mod pending_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 전역 훅도 터미널 셸과 같은 판정으로 활성 플러그인이 선언한 세션 키와 CMUX_* 를 지우고,
     /// 바깥 인스턴스의 신원 변수도 지운다. 나머지는 남긴다.
@@ -375,10 +376,10 @@ mod tests {
             "echo x".to_string(),
             None,
         );
-        std::thread::sleep(Duration::from_millis(15));
+        tasty_utils::time::sleep(Duration::from_millis(15));
         assert_eq!(mgr.tick(), vec![(id, "echo x".to_string())]);
         assert_eq!(mgr.list().len(), 1);
-        std::thread::sleep(Duration::from_millis(15));
+        tasty_utils::time::sleep(Duration::from_millis(15));
         assert_eq!(mgr.tick(), vec![(id, "echo x".to_string())]);
     }
 
@@ -390,7 +391,7 @@ mod tests {
             "echo once".to_string(),
             None,
         );
-        std::thread::sleep(Duration::from_millis(15));
+        tasty_utils::time::sleep(Duration::from_millis(15));
         assert_eq!(mgr.tick(), vec![(id, "echo once".to_string())]);
         assert!(mgr.list().is_empty(), "once 훅은 발화 후 제거되어야 한다");
         assert!(mgr.tick().is_empty());
@@ -412,7 +413,7 @@ mod tests {
     #[test]
     fn tick_does_not_fire_file_hook_when_unchanged() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("watched.txt");
+        let path = dir.path().join_local("watched.txt");
         std::fs::write(&path, "v1").unwrap();
         let mut mgr = GlobalHookManager::new();
         mgr.add(
@@ -427,7 +428,7 @@ mod tests {
     #[test]
     fn tick_fires_file_hook_repeatedly_on_each_mtime_change() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("watched.txt");
+        let path = dir.path().join_local("watched.txt");
         std::fs::write(&path, "v1").unwrap();
         let mut mgr = GlobalHookManager::new();
         let id = mgr.add(
@@ -437,12 +438,12 @@ mod tests {
         );
         assert!(mgr.tick().is_empty());
 
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
         std::fs::write(&path, "v2").unwrap();
         assert_eq!(mgr.tick(), vec![(id, "echo x".to_string())]);
         assert!(mgr.tick().is_empty(), "같은 변경으로 두 번 발화하지 않음");
 
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
         std::fs::write(&path, "v3").unwrap();
         assert_eq!(mgr.tick(), vec![(id, "echo x".to_string())]);
         assert_eq!(mgr.list().len(), 1);
@@ -451,7 +452,7 @@ mod tests {
     #[test]
     fn tick_fires_file_hook_when_file_appears_after_being_absent() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("not-yet.txt");
+        let path = dir.path().join_local("not-yet.txt");
         let mut mgr = GlobalHookManager::new();
         let id = mgr.add(
             HookCondition::File(path.clone()),
@@ -472,7 +473,7 @@ mod tests {
     #[test]
     fn tick_treats_deleted_file_as_no_change_and_keeps_hook() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("watched.txt");
+        let path = dir.path().join_local("watched.txt");
         std::fs::write(&path, "v1").unwrap();
         let mut mgr = GlobalHookManager::new();
         let id = mgr.add(
@@ -489,7 +490,7 @@ mod tests {
         );
         assert_eq!(mgr.list().len(), 1, "훅이 자동 제거되지 않는다");
 
-        std::thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
         std::fs::write(&path, "v2").unwrap();
         assert_eq!(
             mgr.tick(),

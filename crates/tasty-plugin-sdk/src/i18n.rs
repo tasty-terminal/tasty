@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::env::PluginEnv;
 
@@ -61,9 +62,9 @@ impl Translator {
         // the explicit parent root may supply user overrides to a plugin.
         let user_lang_dir = std::env::var_os("TASTY_PARENT_HOME")
             .filter(|root| !root.is_empty())
-            .map(|root| std::path::PathBuf::from(root).join("lang"));
+            .map(|root| std::path::PathBuf::from(root).join_local("lang"));
         Self::load_with_overrides(
-            &dir.join("lang"),
+            &dir.join_local("lang"),
             &env.locale,
             &env.plugin_id,
             user_lang_dir.as_deref(),
@@ -114,11 +115,11 @@ mod tests {
     fn loads_base_en_and_overlays_locale() {
         let dir = tempdir().unwrap();
         fs::write(
-            dir.path().join("en.toml"),
+            dir.path().join_local("en.toml"),
             "[ns]\nhello = \"Hello\"\nbye = \"Bye\"\n",
         )
         .unwrap();
-        fs::write(dir.path().join("ko.toml"), "[ns]\nhello = \"안녕\"\n").unwrap();
+        fs::write(dir.path().join_local("ko.toml"), "[ns]\nhello = \"안녕\"\n").unwrap();
         let tr = Translator::load(dir.path(), "ko");
         assert_eq!(tr.t("ns.hello"), "안녕"); // ko가 overlay
         assert_eq!(tr.t("ns.bye"), "Bye"); // ko 미정의 → en fallback
@@ -130,12 +131,12 @@ mod tests {
     fn args_fill_numbered_placeholders_like_the_host() {
         let dir = tempdir().unwrap();
         fs::write(
-            dir.path().join("en.toml"),
+            dir.path().join_local("en.toml"),
             "[e]\nmoved = \"Moved {} of {}\"\nall = \"{0} and {0}\"\n",
         )
         .unwrap();
         fs::write(
-            dir.path().join("ko.toml"),
+            dir.path().join_local("ko.toml"),
             "[e]\nmoved = \"{1}개 중 {0}개 이동\"\n",
         )
         .unwrap();
@@ -155,11 +156,11 @@ mod tests {
     fn count_picks_the_english_variant_only_for_one() {
         let dir = tempdir().unwrap();
         fs::write(
-            dir.path().join("en.toml"),
+            dir.path().join_local("en.toml"),
             "[e]\nn = \"{} items\"\nn_one = \"{} item\"\n",
         )
         .unwrap();
-        fs::write(dir.path().join("ko.toml"), "[e]\nn = \"{}개\"\n").unwrap();
+        fs::write(dir.path().join_local("ko.toml"), "[e]\nn = \"{}개\"\n").unwrap();
         let en = Translator::load(dir.path(), "en");
         let ko = Translator::load(dir.path(), "ko");
         assert_eq!(en.t_count("e.n", 1, &["1"]), "1 item");
@@ -170,7 +171,11 @@ mod tests {
     #[test]
     fn fmt_replaces_first_placeholder() {
         let dir = tempdir().unwrap();
-        fs::write(dir.path().join("en.toml"), "[e]\nerr = \"Error: {}\"\n").unwrap();
+        fs::write(
+            dir.path().join_local("en.toml"),
+            "[e]\nerr = \"Error: {}\"\n",
+        )
+        .unwrap();
         let tr = Translator::load(dir.path(), "en");
         assert_eq!(tr.t_fmt("e.err", "boom"), "Error: boom");
     }

@@ -1,5 +1,6 @@
 use super::*;
 use tasty_ipc::stream_hub::{SinkReceiver, StreamInbound};
+use tasty_utils::local_path::LocalPathExt as _;
 fn id() -> TransferId {
     TransferId {
         epoch: 1,
@@ -99,7 +100,7 @@ impl Drop for Fixture {
 fn metadata_first_large_file_exact_bytes_and_bounded_frames() {
     use sha2::{Digest, Sha256};
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("large.html");
+    let path = dir.path().join_local("large.html");
     let expected: Vec<u8> = (0..1_500_000).map(|i| (i % 251) as u8).collect();
     std::fs::write(&path, &expected).unwrap();
     let mut f = Fixture::new(&path);
@@ -154,7 +155,7 @@ fn metadata_first_large_file_exact_bytes_and_bounded_frames() {
 #[test]
 fn large_without_allowance_fails_and_source_replacement_invalidates_allowance() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a.html");
+    let path = dir.path().join_local("a.html");
     std::fs::write(&path, vec![b'a'; 100_001]).unwrap();
     let mut f = Fixture::new(&path);
     reply(&f.rx);
@@ -163,7 +164,7 @@ fn large_without_allowance_fails_and_source_replacement_invalidates_allowance() 
     f.join();
     let mut f = Fixture::new(&path);
     reply(&f.rx);
-    let replacement = dir.path().join("b.html");
+    let replacement = dir.path().join_local("b.html");
     std::fs::write(&replacement, vec![b'b'; 100_001]).unwrap();
     std::fs::rename(replacement, &path).unwrap();
     f.read(0, true);
@@ -173,7 +174,7 @@ fn large_without_allowance_fails_and_source_replacement_invalidates_allowance() 
 #[test]
 fn cancel_generation_close_timeout_and_reused_connection_release_owned_worker() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a.html");
+    let path = dir.path().join_local("a.html");
     std::fs::write(&path, b"abc").unwrap();
     let mut f = Fixture::new(&path);
     reply(&f.rx);
@@ -212,7 +213,7 @@ fn cancel_generation_close_timeout_and_reused_connection_release_owned_worker() 
 #[test]
 fn expired_size_question_is_served_by_a_fresh_allowed_request() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("large.html");
+    let path = dir.path().join_local("large.html");
     let expected = vec![b'z'; 300_000];
     std::fs::write(&path, &expected).unwrap();
     let mut f = Fixture::url(path.to_str().unwrap(), Duration::from_millis(10));
@@ -278,27 +279,22 @@ fn source_create_restore_requested_url_and_native_commit_are_distinct() {
     } else {
         "/remote-html-source"
     });
-    let first = parent.join("first.html");
-    let restored_path = parent.join("restored.html");
+    let first = parent.join_local("first.html");
+    let restored_path = parent.join_local("restored.html");
     let rs = RemoteSurface::new(1, "html", "com.tasty.html".into(), "html".into())
-        .with_capabilities(
-            crate::runtime::surface_registry::KindCapabilities::undeclared(
-                "html",
-                "com.tasty.html",
-            ),
-        )
+        .with_capabilities(crate::runtime::surface_registry::KindCapabilities::fixture(
+            "html",
+            "com.tasty.html",
+        ))
         .with_initial_file(&serde_json::json!({"url":first}));
     assert_eq!(
         rs.html_source_info().0,
         tasty_remote::html_source::classify(first.to_str(), None)
     );
     assert_eq!(rs.source_cwd(), Some(parent.clone()));
-    let restored = RemoteSurface::new(2, "html", "com.tasty.html".into(), "html".into())
-        .with_capabilities(
-            crate::runtime::surface_registry::KindCapabilities::undeclared(
-                "html",
-                "com.tasty.html",
-            ),
+    let restored =
+        RemoteSurface::new(2, "html", "com.tasty.html".into(), "html".into()).with_capabilities(
+            crate::runtime::surface_registry::KindCapabilities::fixture("html", "com.tasty.html"),
         );
     restored.cache_snapshot(serde_json::json!({"url":restored_path}));
     assert_eq!(restored.source_cwd(), Some(parent));
@@ -350,9 +346,9 @@ fn process_worker_budget_survives_engine_retirement_until_actual_join() {
 #[test]
 fn resource_lease_reuses_root_and_cancel_fences_every_child() {
     let dir = tempfile::tempdir().unwrap();
-    let index = dir.path().join("index.html");
+    let index = dir.path().join_local("index.html");
     std::fs::write(&index, b"entry").unwrap();
-    std::fs::write(dir.path().join("style.css"), b"body{color:blue}").unwrap();
+    std::fs::write(dir.path().join_local("style.css"), b"body{color:blue}").unwrap();
     let lease = resources::Lease::entry();
     let source = tasty_remote::html_source::classify(index.to_str(), None);
     let (_, _) = lease.open(index.to_str().unwrap(), source.clone()).unwrap();
@@ -531,10 +527,10 @@ fn navigation_retires_old_children_and_reload_reauthorizes_current_root() {
         )
         .unwrap();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("index.html");
+    let path = dir.path().join_local("index.html");
     std::fs::write(&path, b"original").unwrap();
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
-    std::fs::write(dir.path().join("sub/next.html"), b"next").unwrap();
+    std::fs::create_dir(dir.path().join_local("sub")).unwrap();
+    std::fs::write(dir.path().join_local("sub/next.html"), b"next").unwrap();
     let typed = tasty_remote::html_source::classify(path.to_str(), None);
     original
         .open(path.to_str().unwrap(), typed.clone())
@@ -601,7 +597,7 @@ fn navigation_retires_old_children_and_reload_reauthorizes_current_root() {
             )
             .is_err()
     );
-    let replacement = dir.path().join("replacement");
+    let replacement = dir.path().join_local("replacement");
     std::fs::write(&replacement, b"replaced original").unwrap();
     std::fs::rename(replacement, &path).unwrap();
     assert!(!moved.unchanged());

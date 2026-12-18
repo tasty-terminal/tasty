@@ -317,7 +317,7 @@ fn timed_out_sent_at() -> std::time::Instant {
         .checked_sub(ago)
         .unwrap_or_else(|| {
             let base = std::time::Instant::now();
-            std::thread::sleep(ago);
+            tasty_utils::time::sleep(ago);
             base
         })
 }

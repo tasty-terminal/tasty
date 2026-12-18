@@ -101,7 +101,11 @@ fn serve_with(
             server_side,
             queue,
             None,
-            StreamSide { ctx, remote },
+            StreamSide {
+                ctx,
+                remote,
+                local_token: test_token(),
+            },
             slot,
             WAIT,
         );
@@ -267,11 +271,22 @@ fn an_empty_first_line_is_refused_and_closed() {
 }
 
 #[test]
-fn the_same_body_line_sent_as_the_first_line_runs() {
+fn an_unauthenticated_first_request_discards_the_following_request() {
     let mut s = serve();
     s.client
-        .write_all(format!("{PUT}\n").as_bytes())
+        .write_all(format!("{PUT}\n{PUT}\n").as_bytes())
         .expect("send");
+    assert!(read_until_closed_unanswered(&mut s.client).is_empty());
+    assert_ended_with_nothing_run(&s);
+}
+
+#[test]
+fn authenticated_first_line_runs() {
+    let mut s = serve();
+    let req = serde_json::from_str(PUT).unwrap();
+    let mut line = tasty_ipc::local_auth::encode_first(&req, &test_token()).unwrap();
+    line.push(10);
+    s.client.write_all(&line).expect("send");
     let cmd = s
         .cmd_rx
         .recv_timeout(WAIT)

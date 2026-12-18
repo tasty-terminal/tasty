@@ -10,6 +10,8 @@ use tasty_utils::file_replace::{self, Fingerprint};
 pub(super) enum Operation {
     Merge,
     Reserve(ParentKey),
+    ReserveAt(ParentKey, u32, u32),
+    SpawnTargets(u32, Option<Vec<u32>>),
     Adopt(ParentKey, super::ChildEntry),
     Forget(u32),
     /// 프로세스 시작 뒤 첫 읽기에서 이전 프로세스의 원격 출처(`attach:`) 관계를 지운다.

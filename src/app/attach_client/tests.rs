@@ -116,7 +116,11 @@ pub(crate) fn test_session_with_frames(
             frame_tx: tx,
             endpoint: None,
             explorer_write: true,
+            favorite_support: true,
+            favorites_requested: None,
             workspace_close: true,
+            split_placement: true,
+            file_workspace: true,
             agent_children: true,
             terminal_read: true,
             // This fixture has no peer reading graph negotiation frames.
@@ -145,6 +149,7 @@ pub(crate) fn test_session_with_frames(
             bulk_port: 0,
             saved_row: None,
             op_seq: 0,
+            created_workspaces: Vec::new(),
             pending_op_focus: HashMap::new(),
             agent_requests: Default::default(),
             next_delta_focus: None,
@@ -207,6 +212,7 @@ pub(super) fn register_markdown_kind(
     let decl: crate::plugin::manifest::SurfaceKindDecl =
         serde_json::from_value(serde_json::json!({
             "kind": "markdown",
+            "mirror_content": plugin_id == MARKDOWN_PLUGIN_ID,
             "display_name_i18n_key": "surface.kind.markdown",
             "rendering": "webview",
         }))

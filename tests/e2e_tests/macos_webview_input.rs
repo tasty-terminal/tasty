@@ -4,6 +4,7 @@ use super::common::TastyInstance;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[track_caller]
 fn until(mut condition: impl FnMut() -> bool) {
@@ -43,8 +44,8 @@ impl Input {
     }
 
     fn send(&self, commands: &str) -> anyhow::Result<Value> {
-        let script = self.dir.path().join("keys");
-        let reply = self.dir.path().join("reply.json");
+        let script = self.dir.path().join_local("keys");
+        let reply = self.dir.path().join_local("reply.json");
         if reply.exists() {
             std::fs::remove_file(&reply)?;
         }
@@ -131,7 +132,7 @@ fn page_color(app: &TastyInstance, sid: u64, base: &Path) -> String {
 fn webview_palette_receives_the_next_native_key() {
     let app = TastyInstance::spawn();
     let input = Input::for_app(&app);
-    let page = app.tasty_home().join("popup.html");
+    let page = app.tasty_home().join_local("popup.html");
     std::fs::write(
         &page,
         r#"<!doctype html><style>body{background:olive}body:has(input:valid){background:teal}input{position:fixed;inset:0;width:100%;height:100%;background:transparent}</style><input required pattern="p|rp">"#,
@@ -171,7 +172,7 @@ fn webview_palette_receives_the_next_native_key() {
             / scale)
             .round() as i32
     };
-    let snapshot = input.dir.path().join("snapshot");
+    let snapshot = input.dir.path().join_local("snapshot");
     until(|| page_color(&app, sid, &snapshot) == "rgb(128, 128, 0)");
     input.keys(&format!(
         "click {} {} left 1\nkey 35 click",

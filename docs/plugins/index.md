@@ -1,4 +1,4 @@
-# 번들 플러그인 (Bundled plugins)
+# 공식 플러그인 (Official plugins)
 
 Tasty가 관리하는 공식 플러그인 목록이다([plugins 개념](../concepts/plugins.md)). 배포 패키지에 동봉된 플러그인은 [첫 실행 설정](../features/settings/index.md#첫-실행-설정)에서 골라 승인한 뒤 설치하며, `bundle=false`인 개발용 항목은 패키지에서 제외한다. OMP와 OpenCode는 POSIX 셸에서 사용하며 OpenCode에는 Node.js도 필요하다. 각 CLI는 별도로 설치하고 Pi 확장은 `tasty pi install`로 등록한다. 각 플러그인은 외부 플러그인과 동일한 라이프사이클(활성/비활성/제거)을 따른다 — 관리 UI 는 [plugin-system](../features/plugin-system/index.md).
 
@@ -7,6 +7,10 @@ Tasty가 관리하는 공식 플러그인 목록이다([plugins 개념](../conce
 Claude의 훅 설치는 [완료 알림 mod](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/notify-mod.md)도 관리한다. 실제 모델 수신과 로컬 시험의 범위는 구분한다.
 
 claude·codex 는 attach 로 연결한 원격 워크스페이스에도 자식을 만들고 관리한다. 두 plugin 이 같은 방식을 쓰므로 [원격 attach 자식](remote-attach-children.md)에 함께 적는다. 자식 쪽 Tasty 에 설치한 기존 훅이 그대로 완료를 보고한다.
+
+## 별도 설치
+
+[pi](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/pi/index.md)는 CLI와 IPC로 에이전트를 실행하고 관리하는 공식 플러그인이다. `com.tasty.pi`는 배포 패키지와 자동 설치 목록에 들어 있지 않다. [공식 플러그인 릴리즈](https://github.com/tasty-terminal/tasty-official-plugins/releases)에서 운영체제와 CPU에 맞는 파일을 받아 압축을 풀고, [플러그인 관리](../features/plugin-system/index.md)에서 해당 폴더를 설치한다.
 
 ## 카탈로그 (`BUILTINS`)
 

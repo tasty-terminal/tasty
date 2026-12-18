@@ -4,6 +4,8 @@ mod unix_root;
 #[cfg(windows)]
 mod windows_root;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::sync::Arc;
 #[cfg(unix)]
 use unix_root::Root;
@@ -79,13 +81,13 @@ impl Entry {
         if !source.is_absolute() {
             return Err("entry source must be absolute".into());
         }
-        let root = source
-            .parent()
-            .ok_or("entry has no parent")?
-            .canonicalize()
-            .map_err(|e| e.to_string())?;
+        let root = tasty_utils::path_resolve::canonical_native(
+            source.parent().ok_or("entry has no parent")?,
+        )
+        .map_err(|e| e.to_string())?;
         let authorized_root = Arc::new(Root::open(&root).map_err(|e| e.to_string())?);
-        let target = source.canonicalize().map_err(|e| e.to_string())?;
+        let target =
+            tasty_utils::path_resolve::canonical_native(source).map_err(|e| e.to_string())?;
         let relative = target
             .strip_prefix(&root)
             .map_err(|_| "entry symlink escapes document root")?;
@@ -127,8 +129,9 @@ impl Entry {
         if !self.unchanged() {
             return Err("HTML entry/root changed; request a fresh document".into());
         }
-        let source = self.root.join(path);
-        let target = source.canonicalize().map_err(|e| e.to_string())?;
+        let source = self.root.join_local(path);
+        let target =
+            tasty_utils::path_resolve::canonical_native(&source).map_err(|e| e.to_string())?;
         let resolved = target
             .strip_prefix(&self.root)
             .map_err(|_| "HTML resource symlink escapes document root")?;
@@ -170,7 +173,7 @@ impl Entry {
             if !self.authorized_root.is_current(&self.root)? {
                 return Ok(false);
             }
-            let target = self.source.canonicalize()?;
+            let target = tasty_utils::path_resolve::canonical_native(&self.source)?;
             let relative = target
                 .strip_prefix(&self.root)
                 .map_err(std::io::Error::other)?;
@@ -192,10 +195,10 @@ mod tests {
     fn resource_uses_original_root_and_refuses_unsafe_or_changed_sources() {
         use std::io::Read;
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("index.html"), b"entry").unwrap();
-        std::fs::create_dir(dir.path().join("sub")).unwrap();
-        std::fs::write(dir.path().join("sub/theme.css"), b"body{color:red}").unwrap();
-        let entry = Entry::open(&dir.path().join("index.html")).unwrap();
+        std::fs::write(dir.path().join_local("index.html"), b"entry").unwrap();
+        std::fs::create_dir(dir.path().join_local("sub")).unwrap();
+        std::fs::write(dir.path().join_local("sub/theme.css"), b"body{color:red}").unwrap();
+        let entry = Entry::open(&dir.path().join_local("index.html")).unwrap();
         let mut resource = entry.resource("sub/theme.css").unwrap();
         let mut bytes = String::new();
         resource.file.read_to_string(&mut bytes).unwrap();
@@ -214,10 +217,10 @@ mod tests {
             assert!(entry.resource(invalid).is_err(), "{invalid:?}");
         }
         assert!(entry.resource("sub").is_err());
-        std::fs::write(dir.path().join("replacement"), b"changed").unwrap();
+        std::fs::write(dir.path().join_local("replacement"), b"changed").unwrap();
         std::fs::rename(
-            dir.path().join("replacement"),
-            dir.path().join("index.html"),
+            dir.path().join_local("replacement"),
+            dir.path().join_local("index.html"),
         )
         .unwrap();
         assert!(entry.resource("sub/theme.css").is_err());
@@ -228,20 +231,24 @@ mod tests {
         use std::{io::Read, os::unix::fs::symlink};
         let dir = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        let root = dir.path().join("root");
+        let root = dir.path().join_local("root");
         std::fs::create_dir(&root).unwrap();
-        std::fs::write(root.join("index.html"), b"entry").unwrap();
-        std::fs::write(root.join("inside.css"), b"inside").unwrap();
-        std::fs::write(outside.path().join("inside.css"), vec![b'X'; 48 * 1024]).unwrap();
-        symlink("inside.css", root.join("alias.css")).unwrap();
-        symlink(outside.path(), root.join("escape")).unwrap();
-        let entry = Entry::open(&root.join("index.html")).unwrap();
+        std::fs::write(root.join_local("index.html"), b"entry").unwrap();
+        std::fs::write(root.join_local("inside.css"), b"inside").unwrap();
+        std::fs::write(
+            outside.path().join_local("inside.css"),
+            vec![b'X'; 48 * 1024],
+        )
+        .unwrap();
+        symlink("inside.css", root.join_local("alias.css")).unwrap();
+        symlink(outside.path(), root.join_local("escape")).unwrap();
+        let entry = Entry::open(&root.join_local("index.html")).unwrap();
         let mut resource = entry.resource("alias.css").unwrap();
         let mut bytes = String::new();
         resource.file.read_to_string(&mut bytes).unwrap();
         assert_eq!(bytes, "inside");
         assert!(entry.resource("escape/inside.css").is_err());
-        std::fs::rename(&root, dir.path().join("held")).unwrap();
+        std::fs::rename(&root, dir.path().join_local("held")).unwrap();
         symlink(outside.path(), &root).unwrap();
         assert!(!entry.unchanged());
         assert!(!resource.unchanged());
@@ -258,11 +265,11 @@ mod tests {
     #[test]
     fn regular_handle_and_replacement() {
         let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("index.html");
+        let p = d.path().join_local("index.html");
         std::fs::write(&p, b"abc").unwrap();
         let e = Entry::open(&p).unwrap();
         assert!(e.unchanged());
-        let other = d.path().join("new.html");
+        let other = d.path().join_local("new.html");
         std::fs::write(&other, b"def").unwrap();
         std::fs::rename(other, p).unwrap();
         assert!(!e.unchanged());
@@ -274,20 +281,24 @@ mod tests {
         use std::os::unix::fs::symlink;
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        std::fs::create_dir(root.path().join("sub")).unwrap();
-        std::fs::write(root.path().join("sub/a.html"), b"inside").unwrap();
-        std::fs::write(outside.path().join("a.html"), b"outside").unwrap();
-        let canonical = root.path().canonicalize().unwrap();
+        std::fs::create_dir(root.path().join_local("sub")).unwrap();
+        std::fs::write(root.path().join_local("sub/a.html"), b"inside").unwrap();
+        std::fs::write(outside.path().join_local("a.html"), b"outside").unwrap();
+        let canonical = tasty_utils::path_resolve::canonical_native(root.path()).unwrap();
         let relative = Path::new("sub/a.html");
         // Simulate replacement after canonical root/target validation, immediately before openat.
-        std::fs::rename(root.path().join("sub"), root.path().join("held")).unwrap();
-        symlink(outside.path(), root.path().join("sub")).unwrap();
+        std::fs::rename(
+            root.path().join_local("sub"),
+            root.path().join_local("held"),
+        )
+        .unwrap();
+        symlink(outside.path(), root.path().join_local("sub")).unwrap();
         assert!(open_beneath(&canonical, relative).is_err());
-        std::fs::write(root.path().join("final.html"), b"inside").unwrap();
-        std::fs::remove_file(root.path().join("final.html")).unwrap();
+        std::fs::write(root.path().join_local("final.html"), b"inside").unwrap();
+        std::fs::remove_file(root.path().join_local("final.html")).unwrap();
         symlink(
-            outside.path().join("a.html"),
-            root.path().join("final.html"),
+            outside.path().join_local("a.html"),
+            root.path().join_local("final.html"),
         )
         .unwrap();
         assert!(open_beneath(&canonical, Path::new("final.html")).is_err());
@@ -301,16 +312,16 @@ mod tests {
             os::unix::{ffi::OsStrExt, fs::symlink},
         };
         let d = tempfile::tempdir().unwrap();
-        let p = d.path().join("fifo");
+        let p = d.path().join_local("fifo");
         let name = CString::new(p.as_os_str().as_bytes()).unwrap();
         // SAFETY: name is NUL terminated and points inside the owned fixture.
         assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
         assert!(Entry::open(&p).is_err());
         assert!(Entry::open(Path::new("/dev/null")).is_err());
-        symlink("/etc/passwd", d.path().join("outside")).unwrap();
-        assert!(Entry::open(&d.path().join("outside")).is_err());
-        std::fs::write(d.path().join("ok"), b"ok").unwrap();
-        symlink("ok", d.path().join("inside")).unwrap();
-        assert!(Entry::open(&d.path().join("inside")).is_ok());
+        symlink("/etc/passwd", d.path().join_local("outside")).unwrap();
+        assert!(Entry::open(&d.path().join_local("outside")).is_err());
+        std::fs::write(d.path().join_local("ok"), b"ok").unwrap();
+        symlink("ok", d.path().join_local("inside")).unwrap();
+        assert!(Entry::open(&d.path().join_local("inside")).is_ok());
     }
 }

@@ -1,6 +1,7 @@
 //! 매니페스트와 설치 디렉터리.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::types::{Entry, Manifest};
 
@@ -21,13 +22,13 @@ impl PluginPackage {
                 if p.is_absolute() {
                     return p.to_path_buf();
                 }
-                let candidate = self.dir.join(command);
+                let candidate = self.dir.join_local(command);
                 if candidate.exists() {
                     return candidate;
                 }
                 #[cfg(windows)]
                 if p.extension().is_none() {
-                    let exe = self.dir.join(format!("{command}.exe"));
+                    let exe = self.dir.join_local(format!("{command}.exe"));
                     if exe.exists() {
                         return exe;
                     }
@@ -69,7 +70,7 @@ mod tests {
     #[test]
     fn windows_resolves_installed_exe_not_bare_name() {
         let tmp = tempfile::tempdir().unwrap();
-        let exe = tmp.path().join("tasty-plugin-foo.exe");
+        let exe = tmp.path().join_local("tasty-plugin-foo.exe");
         std::fs::write(&exe, b"stub").unwrap();
         let p = pkg(tmp.path().to_path_buf(), "tasty-plugin-foo");
         assert_eq!(p.entry_command_path(), exe);
@@ -80,7 +81,7 @@ mod tests {
     #[test]
     fn unix_resolves_installed_binary() {
         let tmp = tempfile::tempdir().unwrap();
-        let bin = tmp.path().join("tasty-plugin-foo");
+        let bin = tmp.path().join_local("tasty-plugin-foo");
         std::fs::write(&bin, b"stub").unwrap();
         let p = pkg(tmp.path().to_path_buf(), "tasty-plugin-foo");
         assert_eq!(p.entry_command_path(), bin);

@@ -7,6 +7,14 @@ impl App {
     /// Busy tick에서 상태를 갱신하고 busy·attention·cwd·전경 이름 변경을 점유 클라이언트에 전송한다.
     /// 전송 지연이나 실패가 있을 수 있어 원격 반영 시각은 보장하지 않는다.
     pub(crate) fn poll_busy_states(&mut self) {
+        // Drop reports from crashed plugins even without an explicit unload event.
+        for session in self.engines.all_sessions_mut() {
+            session.borrow_mut().live.busy_reports.retain_plugins(|id| {
+                self.plugin_manager
+                    .as_ref()
+                    .is_some_and(|m| m.is_running(id))
+            });
+        }
         let hub = self.stream_hub.clone();
         for (_, main, mut engine) in self.engines_mut().window_pairs() {
             let mut changed = crate::app::services::AppServices::update_busy_surfaces(&mut engine);

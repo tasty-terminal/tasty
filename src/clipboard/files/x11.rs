@@ -417,7 +417,7 @@ fn convert(s: &Session, target: u32, deadline: Instant) -> Result<Option<Vec<u8>
             .poll_for_event()
             .map_err(|e| ClipboardError::TransferFailed(e.to_string()))?
         else {
-            std::thread::sleep(Duration::from_millis(2));
+            tasty_utils::time::sleep(Duration::from_millis(2));
             continue;
         };
         match event {
@@ -535,7 +535,7 @@ mod tests {
             let started = Instant::now();
             while started.elapsed() < Duration::from_secs(10) {
                 let Ok(Some(event)) = s.conn.poll_for_event() else {
-                    std::thread::sleep(Duration::from_millis(2));
+                    tasty_utils::time::sleep(Duration::from_millis(2));
                     continue;
                 };
                 match event {
@@ -590,7 +590,7 @@ mod tests {
                         if ev.window != win || ev.atom != prop {
                             continue;
                         }
-                        std::thread::sleep(gap);
+                        tasty_utils::time::sleep(gap);
                         let chunk: &[u8] = if sent < chunks {
                             b"file:///tmp/slow\r\n"
                         } else {
@@ -630,7 +630,7 @@ mod tests {
                     return;
                 }
                 Ok(Some(_)) => {}
-                Ok(None) => std::thread::sleep(Duration::from_millis(2)),
+                Ok(None) => tasty_utils::time::sleep(Duration::from_millis(2)),
                 Err(_) => return,
             }
         }

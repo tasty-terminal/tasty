@@ -1,6 +1,7 @@
 //! DirectoriesHome — `directories` crate 기반 production HomeDirectory.
 
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::ports::home::HomeDirectory;
 
@@ -9,7 +10,7 @@ pub struct DirectoriesHome;
 
 impl HomeDirectory for DirectoriesHome {
     fn home(&self) -> Option<PathBuf> {
-        directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
+        tasty_utils::path::os_home_dir()
     }
 
     fn tasty_config(&self) -> Option<PathBuf> {
@@ -23,6 +24,6 @@ impl HomeDirectory for DirectoriesHome {
     }
 
     fn tasty_cache(&self) -> Option<PathBuf> {
-        self.tasty_config().map(|c| c.join("cache"))
+        self.tasty_config().map(|c| c.join_local("cache"))
     }
 }

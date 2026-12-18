@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::{BuiltinSpec, BuiltinUpgradeAction, apply_builtin_upgrade_decision};
 use crate::manager::PluginManager;
@@ -16,8 +17,8 @@ use tasty_utils::test_wait::holds_by_every;
 
 /// 무응답 재시작을 걸어 회수 중으로 만든 manager 와, 번들(src)·설치본(dest) 경로.
 fn restarting(home: &HomeEnvGuard) -> (PluginManager, std::path::PathBuf, std::path::PathBuf) {
-    let src = home.path().join("bundle");
-    let dest = home.path().join("installed");
+    let src = home.path().join_local("bundle");
+    let dest = home.path().join_local("installed");
     fake::write(&src);
     fake::write(&dest);
 
@@ -67,7 +68,7 @@ fn pump_until_running(mgr: &mut PluginManager) {
         holds_by_every(give_up, Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
                 mgr.pump(Instant::now());
-                std::thread::sleep(Duration::from_millis(20));
+                tasty_utils::time::sleep(Duration::from_millis(20));
             }
             mgr.is_running(ID)
         }),
@@ -82,7 +83,7 @@ fn shut_down(mgr: &mut PluginManager) {
     // 기한 뒤 읽기로 쓰면 관측이 아니라 새 종료가 된다. 끝난 자식만 거두는 관측 경로가 없다.
     while !mgr.poll_shutdown_all() {
         assert!(Instant::now() < give_up, "종료가 10 초 안에 안 끝났다");
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
 }
 
@@ -112,7 +113,7 @@ fn an_upgrade_during_a_restart_keeps_the_restart() {
     for (label, installed, bundle, force, took_branch) in cases {
         let home = HomeEnvGuard::tasty_home();
         let (mut mgr, src, dest) = restarting(&home);
-        std::fs::write(src.join("new-asset"), "x").expect("bundle change");
+        std::fs::write(src.join_local("new-asset"), "x").expect("bundle change");
 
         let action = upgrade(&mut mgr, &src, &dest, installed, bundle, force);
         assert!(
@@ -125,7 +126,7 @@ fn an_upgrade_during_a_restart_keeps_the_restart() {
             "{label}: 쓰는 갈래는 회수를 끝까지 기다린다"
         );
         assert!(
-            dest.join("new-asset").exists(),
+            dest.join_local("new-asset").exists(),
             "{label}: 바뀐 내용이 안 쓰였다"
         );
         pump_until_running(&mut mgr);
@@ -175,11 +176,11 @@ fn an_upgrade_takes_over_a_pending_restart_retry() {
     ];
     for (label, installed, bundle, force, took_branch) in cases {
         let home = HomeEnvGuard::tasty_home();
-        let src = home.path().join("bundle");
-        let dest = home.path().join("installed");
+        let src = home.path().join_local("bundle");
+        let dest = home.path().join_local("installed");
         fake::write(&src);
         fake::write(&dest);
-        std::fs::write(src.join("new-asset"), "x").expect("bundle change");
+        std::fs::write(src.join_local("new-asset"), "x").expect("bundle change");
         let mut mgr = PluginManager::new(Arc::new(NoopWakerFactory));
         mgr.set_packages_for_tests(vec![fake::package(&dest)]);
         mgr.fail_automatic_restarts_for_test(ID, 2);
@@ -191,7 +192,7 @@ fn an_upgrade_takes_over_a_pending_restart_retry() {
             "{label}: 다른 갈래를 탔다: {action:?}"
         );
         assert!(
-            dest.join("new-asset").exists(),
+            dest.join_local("new-asset").exists(),
             "{label}: 바뀐 내용이 안 쓰였다"
         );
         assert!(

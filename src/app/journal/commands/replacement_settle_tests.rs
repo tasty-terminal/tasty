@@ -541,7 +541,7 @@ fn release_engine_keeping(
             "the engine release never finishes while an unreturned adoption exists: {}",
             release_ownership(&session, generation)
         );
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
     assert!(
         process_exists(pid),
@@ -641,7 +641,7 @@ fn released_engine_leaves_only_a_childless_unreturned_root() {
     // The release finishes only through poll_engine_release, which also advances the owner reclaim.
     while !crate::runtime::resource_retirement::poll_engine_release(&mut session, None) {
         assert!(Instant::now() < until, "the engine release never finishes");
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
 
     let mut engines = EngineRegistry::default();
@@ -850,7 +850,7 @@ fn a_cwd_respawn_install_keeps_a_nickname_set_after_preparation_unless_named() {
     let cwd = tempfile::tempdir().expect("cwd");
     let file = tasty_utils::path::tasty_home()
         .expect("isolated home")
-        .join("child-terminals.json");
+        .join_local("child-terminals.json");
     // (요청 id, respawn의 --nickname, 준비 뒤 바꾼 값, 설치 뒤 기대 값)
     type Case = (
         u64,
@@ -978,7 +978,7 @@ fn a_cwd_respawn_naming_the_saved_nickname_wins_over_an_earlier_pending_set_nick
     assert_eq!(shown.nickname.as_deref(), Some("old"), "shown");
     let file = tasty_utils::path::tasty_home()
         .expect("isolated home")
-        .join("child-terminals.json");
+        .join_local("child-terminals.json");
     let on_disk = std::fs::read_to_string(&file).expect("registry file");
     let disk: serde_json::Value = serde_json::from_str(&on_disk).expect("registry json");
     let entry = disk["children"][parent.to_string()]
@@ -1037,7 +1037,7 @@ fn settled_nickname(
         .nickname;
     let file = tasty_utils::path::tasty_home()
         .expect("isolated home")
-        .join("child-terminals.json");
+        .join_local("child-terminals.json");
     let on_disk = std::fs::read_to_string(&file).expect("registry file");
     let disk: serde_json::Value = serde_json::from_str(&on_disk).expect("registry json");
     let saved = disk["children"][parent.to_string()]

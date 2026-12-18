@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::json;
 use tasty_plugin_manifest::{CallerIdFormat, CallerPathEnvDecl};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const THREAD: &str = "019f55e7-3dfa-7c21-9a0b-2f6c4d1e8a90";
 
@@ -64,7 +65,7 @@ fn strict() -> Vec<String> {
 #[test]
 fn execution_is_forwarded_without_parent_flags_or_other_environment_variables() {
     let root = tempfile::tempdir().unwrap();
-    let program = root.path().join("vendor");
+    let program = root.path().join_local("vendor");
     let found = |name: &str| {
         assert_eq!(name, "vendor");
         Some(ExecutionContext::from_parts(program.clone(), root.path().into()).unwrap())
@@ -196,7 +197,7 @@ fn a_caller_with_a_stale_env_surface_gets_no_surface_fill_in_any_plugin_command(
             json!({
                 "provider": "vendor",
                 "thread_id": THREAD,
-                "vendor_home": std::path::absolute("/vendor-home").unwrap().to_str().unwrap(),
+                "vendor_home": tasty_utils::path_resolve::absolute_native("/vendor-home").unwrap().to_str().unwrap(),
             })
         );
     }
@@ -284,7 +285,7 @@ fn the_reserved_key_cannot_come_from_arguments() {
 #[test]
 fn bundled_codex_declaration_keeps_the_previous_contract() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../tasty-test-support/fixtures/official-plugins/com.tasty.codex");
+        .join_local("../tasty-test-support/fixtures/official-plugins/com.tasty.codex");
     let manifest = tasty_plugin_manifest::Manifest::load(&dir).expect("codex manifest");
     let sources: Vec<_> = manifest
         .contributes
@@ -307,7 +308,7 @@ fn bundled_codex_declaration_keeps_the_previous_contract() {
         json!({
             "provider": "codex",
             "thread_id": THREAD,
-            "codex_home": std::path::absolute("/codex-home").unwrap().to_str().unwrap(),
+            "codex_home": tasty_utils::path_resolve::absolute_native("/codex-home").unwrap().to_str().unwrap(),
         })
     );
     assert_eq!(sources[0].decl.executable.as_deref(), Some("codex"));

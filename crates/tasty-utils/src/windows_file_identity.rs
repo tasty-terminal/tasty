@@ -49,6 +49,7 @@ impl FileIdentity {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_path::LocalPathExt as _;
 
     #[test]
     fn equality_uses_volume_and_all_128_file_id_bits_and_rejects_zero() {
@@ -74,7 +75,7 @@ mod tests {
     #[test]
     fn retained_handle_allows_replace_unlink_and_distinguishes_identical_contents() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("publication");
+        let path = dir.path().join_local("publication");
         std::fs::write(&path, b"4242").unwrap();
         let old = File::open(&path).unwrap();
         let original = FileIdentity::of(&old).unwrap();
@@ -82,7 +83,7 @@ mod tests {
             original,
             FileIdentity::of(&File::open(&path).unwrap()).unwrap()
         );
-        let next = dir.path().join("replacement");
+        let next = dir.path().join_local("replacement");
         std::fs::write(&next, b"4242").unwrap();
         std::fs::rename(&next, &path).unwrap();
         let current = File::open(&path).unwrap();

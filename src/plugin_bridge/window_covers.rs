@@ -76,3 +76,43 @@ pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
         .chain(plugin)
         .collect()
 }
+
+/// egui may hand focus to the next widget on the following pass. Carry only the
+/// same owner's Tab boundary across that handoff, never across a pointer press.
+pub(crate) fn constrain_tab(state: &RequestContext, ctx: &egui::Context) {
+    use crate::adapters::ui::popup::focus::PopupNode;
+    let pass = &state.cover_pass;
+    let marker = egui::Id::new("partial_cover_tab_handoff");
+    let pending = ctx.data_mut(|data| data.remove_temp::<Option<egui::LayerId>>(marker).flatten());
+    let (tab, pressed) = ctx.input(|i| (i.key_pressed(egui::Key::Tab), i.pointer.any_pressed()));
+    if pass.stage
+        || pressed
+        || (!tab && pending.is_none())
+        || ctx.memory(|m| m.top_modal_layer().is_some())
+    {
+        return;
+    }
+    let layout = pass.layout.as_ref();
+    let block = match state.live_key_owner() {
+        Some(PopupNode::Host(id)) => state.popups.host_tab_block(id, layout),
+        Some(PopupNode::Plugin(id)) => {
+            let Some((scope, rank)) = state.popups.plugin_scope_and_rank(id) else {
+                return;
+            };
+            (*scope != PopupScope::Window
+                && PopupManager::is_scope_visible(scope, layout)
+                && pass
+                    .plugins
+                    .iter()
+                    .any(|seed| seed.id == id && seed.covers_scope))
+            .then(|| super::popup_render::window_cover(id, rank).block)
+        }
+        None => None,
+    };
+    if let Some(layer) = block.filter(|layer| tab || pending == Some(*layer)) {
+        if tab {
+            ctx.data_mut(|data| data.insert_temp(marker, Some(layer)));
+        }
+        ctx.memory_mut(|m| m.sync_top_modal_layer(Some(layer)));
+    }
+}

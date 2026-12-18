@@ -12,6 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 use tasty_doc_guards::cargo_manifest;
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::repo_root;
 use tasty_doc_guards::source_text::repo_relative;
 
@@ -46,7 +47,7 @@ fn excluded_dirs(root_manifest: &str) -> Vec<String> {
 
 /// 표준 라이브러리를 제외한 순회 크레이트 이름을 읽는다.
 fn walk_crate_names() -> BTreeSet<String> {
-    let path = repo_root().join(MECHANISM_SOURCE);
+    let path = repo_root().join_local(MECHANISM_SOURCE);
     let src = fs::read_to_string(&path)
         .unwrap_or_else(|why| panic!("순회 수단 목록을 읽지 못했다: {} — {why}", path.display()));
     walk_crate_names_in(&src, MECHANISM_SOURCE)
@@ -100,11 +101,11 @@ fn is_crate_root_manifest(w: &Walked) -> bool {
 
 fn member_manifests() -> Vec<PathBuf> {
     let root = repo_root();
-    let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("루트 Cargo.toml");
+    let root_manifest = fs::read_to_string(root.join_local("Cargo.toml")).expect("루트 Cargo.toml");
     let excluded = excluded_dirs(&root_manifest);
 
     let found = walk_with_floor(
-        &root.join("crates"),
+        &root.join_local("crates"),
         &root,
         &CRATE_MANIFEST_FLOOR,
         Descend::SkipBuildCachesAndDotDirs,
@@ -112,7 +113,7 @@ fn member_manifests() -> Vec<PathBuf> {
     )
     .unwrap_or_else(|why| panic!("crates/ 순회가 실패했다: {why}"));
 
-    members_of(root.join("Cargo.toml"), found, &excluded)
+    members_of(root.join_local("Cargo.toml"), found, &excluded)
 }
 
 /// 순회 결과에서 workspace exclude를 제외하고 루트 매니페스트를 포함한다.
@@ -191,12 +192,12 @@ fn the_workspace_still_depends_on_no_walk_crate() {
 fn the_excluded_tree_is_reported_but_not_judged() {
     let root = repo_root();
     let walk_crates = walk_crate_names();
-    let root_manifest = fs::read_to_string(root.join("Cargo.toml")).expect("루트 Cargo.toml");
+    let root_manifest = fs::read_to_string(root.join_local("Cargo.toml")).expect("루트 Cargo.toml");
 
     let mut looked = 0usize;
     let mut outside: Vec<String> = Vec::new();
     for rel in excluded_dirs(&root_manifest) {
-        let m = root.join(&rel).join("Cargo.toml");
+        let m = root.join_local(&rel).join_local("Cargo.toml");
         let Ok(text) = fs::read_to_string(&m) else {
             continue;
         };

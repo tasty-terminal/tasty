@@ -1,4 +1,5 @@
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
 use tasty_ipc::stream_hub::SinkReceiver;
@@ -107,7 +108,7 @@ fn a_client_that_holds_no_workspace_is_refused() {
             reason: RefusedOp::NotHolder
         }
     );
-    assert!(!dir.path().join("x").exists());
+    assert!(!dir.path().join_local("x").exists());
 }
 
 #[test]
@@ -144,7 +145,7 @@ fn create_and_rename_run_on_the_server() {
     };
     jobs.handle(&hub, id, true, request(1, &create));
     assert_eq!(finished(&rx).result, OpResult::Simple { error: None });
-    assert!(dir.path().join("new").is_dir());
+    assert!(dir.path().join_local("new").is_dir());
     // 같은 이름은 덮어쓰지 않고 실패한다.
     jobs.handle(&hub, id, true, request(2, &create));
     assert!(matches!(
@@ -152,12 +153,12 @@ fn create_and_rename_run_on_the_server() {
         OpResult::Simple { error: Some(_) }
     ));
     let rename = RemoteOp::Rename {
-        path: dir.path().join("new"),
+        path: dir.path().join_local("new"),
         name: "renamed".into(),
     };
     jobs.handle(&hub, id, true, request(3, &rename));
     assert_eq!(finished(&rx).result, OpResult::Simple { error: None });
-    assert!(dir.path().join("renamed").is_dir());
+    assert!(dir.path().join_local("renamed").is_dir());
 }
 
 /// 충돌 질문이 통지로 나가고, client 의 답으로 작업이 이어진다. 답을 기다리는 동안 같은 연결의
@@ -165,15 +166,15 @@ fn create_and_rename_run_on_the_server() {
 #[test]
 fn a_conflict_is_asked_and_answered_over_the_connection() {
     let (dir, hub, rx, id) = setup();
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dst).unwrap();
-    std::fs::write(src.join("a.txt"), "new").unwrap();
-    std::fs::write(dst.join("a.txt"), "old").unwrap();
+    std::fs::write(src.join_local("a.txt"), "new").unwrap();
+    std::fs::write(dst.join_local("a.txt"), "old").unwrap();
     let jobs = RemoteJobs::default();
     let paste = RemoteOp::Paste {
-        paths: vec![src.join("a.txt")],
+        paths: vec![src.join_local("a.txt")],
         destination: dst.clone(),
         cut: false,
     };
@@ -217,23 +218,26 @@ fn a_conflict_is_asked_and_answered_over_the_connection() {
         panic!("항목별 결과여야 한다");
     };
     assert!(!truncated);
-    assert_eq!(report.skipped, vec![src.join("a.txt")]);
-    assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "old");
+    assert_eq!(report.skipped, vec![src.join_local("a.txt")]);
+    assert_eq!(
+        std::fs::read_to_string(dst.join_local("a.txt")).unwrap(),
+        "old"
+    );
 }
 
 /// 끊긴 연결의 작업은 취소한다. 질문을 기다리던 작업도 멈춘다.
 #[test]
 fn a_disconnected_client_cancels_its_job() {
     let (dir, hub, rx, id) = setup();
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dst).unwrap();
-    std::fs::write(src.join("a.txt"), "new").unwrap();
-    std::fs::write(dst.join("a.txt"), "old").unwrap();
+    std::fs::write(src.join_local("a.txt"), "new").unwrap();
+    std::fs::write(dst.join_local("a.txt"), "old").unwrap();
     let jobs = RemoteJobs::default();
     let paste = RemoteOp::Paste {
-        paths: vec![src.join("a.txt")],
+        paths: vec![src.join_local("a.txt")],
         destination: dst.clone(),
         cut: true,
     };
@@ -244,8 +248,11 @@ fn a_disconnected_client_cancels_its_job() {
         panic!("항목별 결과여야 한다");
     };
     assert!(report.cancelled);
-    assert!(src.join("a.txt").exists());
-    assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "old");
+    assert!(src.join_local("a.txt").exists());
+    assert_eq!(
+        std::fs::read_to_string(dst.join_local("a.txt")).unwrap(),
+        "old"
+    );
 }
 
 /// 결과가 예산을 넘으면 되돌리기 단계와 남은 원본을 빼고 목록을 줄여 프레임에 들어가게 한다.
@@ -376,15 +383,15 @@ fn an_item_the_trash_left_behind_reaches_clients_as_an_os_reason() {
 #[test]
 fn answers_and_cancels_for_another_op_id_are_ignored() {
     let (dir, hub, rx, id) = setup();
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).unwrap();
     std::fs::create_dir_all(&dst).unwrap();
-    std::fs::write(src.join("a.txt"), "new").unwrap();
-    std::fs::write(dst.join("a.txt"), "old").unwrap();
+    std::fs::write(src.join_local("a.txt"), "new").unwrap();
+    std::fs::write(dst.join_local("a.txt"), "old").unwrap();
     let jobs = RemoteJobs::default();
     let paste = RemoteOp::Paste {
-        paths: vec![src.join("a.txt")],
+        paths: vec![src.join_local("a.txt")],
         destination: dst.clone(),
         cut: false,
     };
@@ -418,6 +425,9 @@ fn answers_and_cancels_for_another_op_id_are_ignored() {
         panic!("항목별 결과여야 한다");
     };
     assert!(!report.cancelled);
-    assert_eq!(report.skipped, vec![src.join("a.txt")]);
-    assert_eq!(std::fs::read_to_string(dst.join("a.txt")).unwrap(), "old");
+    assert_eq!(report.skipped, vec![src.join_local("a.txt")]);
+    assert_eq!(
+        std::fs::read_to_string(dst.join_local("a.txt")).unwrap(),
+        "old"
+    );
 }

@@ -611,7 +611,7 @@ fn a_toast_under_the_pointer_outlives_its_lifetime_over_a_window_cover() {
             b.covered(card.center()),
             "hover={hover}: 카드 자리는 덮개 안이다"
         );
-        std::thread::sleep(wait);
+        tasty_utils::time::sleep(wait);
         let seen = b.pass(at);
         (
             b.state.toasts.len(),

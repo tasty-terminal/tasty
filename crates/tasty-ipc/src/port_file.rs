@@ -2,6 +2,8 @@
 
 mod identity;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -34,7 +36,7 @@ pub enum PortFileError {
 /// `~/.tasty-debug/tasty.port`, release 는 `~/.tasty/tasty.port`. 루트가 갈리므로
 /// 파일명 접미사(`-debug`)는 두지 않는다.
 pub fn port_file_path() -> Option<PathBuf> {
-    tasty_home().map(|dir| dir.join("tasty.port"))
+    tasty_home().map(|dir| dir.join_local("tasty.port"))
 }
 
 /// 기본 port file 에서 포트 읽기 — CLI 클라이언트가 사용.
@@ -183,7 +185,10 @@ fn prepare_publication(custom_path: Option<&Path>) -> Result<PreparedPublication
     let target = file_replace::resolve_link(&path)?;
     // Check the resolved destination before observing or replacing an existing file.
     if let Some(home) = tasty_home()
-        && same_publication_location(&target, &home.join(tasty_net_identity::DEVICE_KEY_FILE))?
+        && same_publication_location(
+            &target,
+            &home.join_local(tasty_net_identity::DEVICE_KEY_FILE),
+        )?
     {
         anyhow::bail!("port file must not replace the device key");
     }

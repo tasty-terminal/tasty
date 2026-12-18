@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const ENV_SCENARIO: &str = "TASTY_CRASH_REPORT_TEST_SCENARIO";
 const ENV_WORK: &str = "TASTY_CRASH_REPORT_TEST_WORK";
@@ -81,8 +82,8 @@ fn panic_chain_child_entry() {
             // 이 기한은 판정이 아니라 부모가 사라졌을 때 이 자식이 남지 않게 하는 수명 상한이다.
             // 루프가 어떻게 끝나든 다음 줄은 같은 패닉이라 기한 뒤에 다시 읽지 않는다.
             let deadline = Instant::now() + CHILD_TIMEOUT;
-            while !work.join("go").exists() && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(1));
+            while !work.join_local("go").exists() && Instant::now() < deadline {
+                tasty_utils::time::sleep(Duration::from_millis(1));
             }
             panic!("process-panic-{role}");
         }
@@ -110,7 +111,7 @@ fn panic_chain_child_entry() {
 }
 
 fn marker(work: &Path, role: &str) -> PathBuf {
-    work.join(format!("reached-{role}"))
+    work.join_local(format!("reached-{role}"))
 }
 
 fn reach(work: &Path, role: &str, note: &str) {
@@ -128,7 +129,7 @@ impl Round {
     fn new() -> Self {
         let temp = tempfile::tempdir().expect("temp dir");
         let work = temp.path().to_path_buf();
-        let home = work.join("home");
+        let home = work.join_local("home");
         fs::create_dir_all(&home).expect("create home");
         Self {
             _temp: temp,
@@ -138,7 +139,7 @@ impl Round {
     }
 
     fn stderr_path(&self, role: &str) -> PathBuf {
-        self.work.join(format!("child-{role}.err"))
+        self.work.join_local(format!("child-{role}.err"))
     }
 
     fn stderr(&self, role: &str) -> String {
@@ -170,7 +171,7 @@ impl Round {
     }
 
     fn reports(&self) -> Vec<Report> {
-        let Ok(entries) = fs::read_dir(self.home.join("crash-reports")) else {
+        let Ok(entries) = fs::read_dir(self.home.join_local("crash-reports")) else {
             return Vec::new();
         };
         let mut reports: Vec<Report> = entries
@@ -382,7 +383,7 @@ fn two_processes_panicking_together_both_keep_their_reports() {
                 && marker(&run.work, "b").exists()),
             "children did not get ready"
         );
-        fs::write(run.work.join("go"), "").expect("release children");
+        fs::write(run.work.join_local("go"), "").expect("release children");
         let (a_status, b_status) = (wait(a), wait(b));
         assert!(!a_status.success());
         assert!(!b_status.success());
@@ -398,7 +399,7 @@ fn two_processes_panicking_together_both_keep_their_reports() {
 fn a_following_process_leaves_the_earlier_report_untouched() {
     for round in 0..ROUNDS {
         let run = Round::new();
-        fs::write(run.work.join("go"), "").expect("children need no release here");
+        fs::write(run.work.join_local("go"), "").expect("children need no release here");
         let status = wait(run.spawn("process-panic", "a"));
         assert!(!status.success());
         let earlier = run.reports();
@@ -442,7 +443,7 @@ fn a_recovered_panic_storm_keeps_the_first_panic_and_a_bounded_file_rate() {
 #[test]
 fn an_unwritable_report_folder_still_prints_the_panic_to_stderr() {
     let run = Round::new();
-    let blocker = run.home.join("crash-reports");
+    let blocker = run.home.join_local("crash-reports");
     fs::write(&blocker, "not a directory").expect("block the report folder");
 
     let status = wait(run.spawn("unwritable", ""));

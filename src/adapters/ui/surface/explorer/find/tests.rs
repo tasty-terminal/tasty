@@ -2,6 +2,7 @@ use super::*;
 use crate::app::local_reads::LocalReads;
 use tasty_model::ExplorerPanel;
 use tasty_ui_widgets::match_range;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn names(entries: &[DirEntryInfo]) -> Vec<&str> {
     entries.iter().map(|e| e.name.as_str()).collect()
@@ -40,10 +41,10 @@ fn finish(owner: &mut LocalReads) {
 fn the_filter_hides_rows_that_do_not_match_and_counts_what_is_shown() {
     let dir = tempfile::tempdir().unwrap();
     for name in ["Report.pdf", "mockup-exports", "notes.md"] {
-        std::fs::write(dir.path().join(name), b"").unwrap();
+        std::fs::write(dir.path().join_local(name), b"").unwrap();
     }
     let (_panel, mut view, mut owner) = loaded(dir.path());
-    view.select_only(&dir.path().join("notes.md"));
+    view.select_only(&dir.path().join_local("notes.md"));
     view.open_find();
     set_query(&mut view, "RE", false);
     assert_eq!(names(&view.shown_entries()), ["Report.pdf"]);
@@ -62,7 +63,7 @@ fn the_filter_hides_rows_that_do_not_match_and_counts_what_is_shown() {
     view.select_all();
     assert_eq!(
         view.selected,
-        std::collections::HashSet::from([dir.path().join("Report.pdf")]),
+        std::collections::HashSet::from([dir.path().join_local("Report.pdf")]),
         "select all takes only the rows that are shown"
     );
 
@@ -84,7 +85,7 @@ fn the_filter_hides_rows_that_do_not_match_and_counts_what_is_shown() {
 #[test]
 fn esc_clears_the_text_first_and_closes_the_bar_second() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a"), b"").unwrap();
+    std::fs::write(dir.path().join_local("a"), b"").unwrap();
     let (_panel, mut view, mut owner) = loaded(dir.path());
     view.open_find();
     set_query(&mut view, "a", false);
@@ -111,13 +112,15 @@ fn esc_clears_the_text_first_and_closes_the_bar_second() {
 #[test]
 fn leaving_the_folder_closes_the_bar() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join("sub")).unwrap();
+    std::fs::create_dir(dir.path().join_local("sub")).unwrap();
     let (mut panel, mut view, mut owner) = loaded(dir.path());
     view.open_find();
     set_query(&mut view, "s", false);
     view.sync(&panel, None);
     assert!(view.find.is_some(), "staying in the folder keeps the bar");
-    panel.active_tab_mut().navigate_to(dir.path().join("sub"));
+    panel
+        .active_tab_mut()
+        .navigate_to(dir.path().join_local("sub"));
     view.sync(&panel, None);
     assert!(view.find.is_none());
     finish(&mut owner);
@@ -126,10 +129,10 @@ fn leaving_the_folder_closes_the_bar() {
 #[test]
 fn subfolders_search_streams_hits_with_their_folder_and_stops_on_request() {
     let dir = tempfile::tempdir().unwrap();
-    let deep = dir.path().join("Documents").join("finance");
+    let deep = dir.path().join_local("Documents").join_local("finance");
     std::fs::create_dir_all(&deep).unwrap();
-    std::fs::write(dir.path().join("report.pdf"), b"").unwrap();
-    std::fs::write(deep.join("q3-report.xlsx"), b"").unwrap();
+    std::fs::write(dir.path().join_local("report.pdf"), b"").unwrap();
+    std::fs::write(deep.join_local("q3-report.xlsx"), b"").unwrap();
     let (_panel, mut view, mut owner) = loaded(dir.path());
     view.open_find();
     set_query(&mut view, "report", true);
@@ -150,17 +153,20 @@ fn subfolders_search_streams_hits_with_their_folder_and_stops_on_request() {
         "hits are sorted like the listing"
     );
     assert_eq!(view.status_text(), t_fmt("explorer.find.found", "2"));
-    let hit = deep.join("q3-report.xlsx");
+    let hit = deep.join_local("q3-report.xlsx");
     assert_eq!(
         hit_folder(dir.path(), &hit),
-        Path::new("Documents").join("finance").display().to_string()
+        Path::new("Documents")
+            .join_local("finance")
+            .display()
+            .to_string()
     );
     view.select_only(&hit);
     assert_eq!(
         view.status_text(),
         Path::new("Documents")
-            .join("finance")
-            .join("q3-report.xlsx")
+            .join_local("finance")
+            .join_local("q3-report.xlsx")
             .display()
             .to_string(),
         "the status line shows where the selected hit is"
@@ -202,7 +208,7 @@ fn subfolders_search_streams_hits_with_their_folder_and_stops_on_request() {
 #[test]
 fn a_search_that_cannot_read_its_start_folder_fails_and_nothing_found_is_a_state() {
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("a"), b"").unwrap();
+    std::fs::write(dir.path().join_local("a"), b"").unwrap();
     let (_panel, mut view, mut owner) = loaded(dir.path());
     view.open_find();
     set_query(&mut view, "zzz", true);
@@ -238,7 +244,7 @@ fn a_search_that_cannot_read_its_start_folder_fails_and_nothing_found_is_a_state
 #[test]
 fn batches_inserted_in_order_match_a_full_sort() {
     let entry = |name: &str, is_dir: bool, size: u64| DirEntryInfo {
-        path: PathBuf::from("/s").join(name),
+        path: PathBuf::from("/s").join_local(name),
         name: name.into(),
         is_dir,
         size,
@@ -427,7 +433,7 @@ fn a_new_query_or_a_new_list_filters_again() {
 }
 
 fn named(root: &Path, rel: &str) -> DirEntryInfo {
-    let path = root.join(rel);
+    let path = root.join_local(rel);
     DirEntryInfo {
         name: path.file_name().unwrap().to_string_lossy().into_owned(),
         path,
@@ -448,34 +454,34 @@ fn a_new_query_keeps_only_the_selected_items_it_still_shows() {
     view.set_entries(entries);
     view.open_find();
     // 하위 폴더 검색에서 고른 뒤 남은 항목. 이름은 맞지만 지금 폴더 항목이 아니다.
-    let deep_pick = root.join("sub/alpha9.txt");
+    let deep_pick = root.join_local("sub/alpha9.txt");
     view.selected = [
-        root.join("alpha1.txt"),
-        root.join("beta.txt"),
+        root.join_local("alpha1.txt"),
+        root.join_local("beta.txt"),
         deep_pick.clone(),
     ]
     .into();
-    view.anchor = Some(root.join("beta.txt"));
+    view.anchor = Some(root.join_local("beta.txt"));
 
     set_query(&mut view, "alpha", false);
     assert_eq!(
         view.selected,
-        std::collections::HashSet::from([root.join("alpha1.txt")])
+        std::collections::HashSet::from([root.join_local("alpha1.txt")])
     );
     assert_eq!(view.anchor, None, "the anchor left with its row");
 
-    view.anchor = Some(root.join("alpha1.txt"));
+    view.anchor = Some(root.join_local("alpha1.txt"));
     set_query(&mut view, "ALPHA1", false);
     assert_eq!(
         view.selected,
-        std::collections::HashSet::from([root.join("alpha1.txt")])
+        std::collections::HashSet::from([root.join_local("alpha1.txt")])
     );
-    assert_eq!(view.anchor, Some(root.join("alpha1.txt")));
+    assert_eq!(view.anchor, Some(root.join_local("alpha1.txt")));
 
     set_query(&mut view, "", false);
     assert_eq!(
         view.selected,
-        std::collections::HashSet::from([root.join("alpha1.txt")])
+        std::collections::HashSet::from([root.join_local("alpha1.txt")])
     );
 }
 
@@ -496,7 +502,7 @@ fn subfolder_results_keep_only_the_selected_hits() {
         skipped: Vec::new(),
         outcome: Outcome::Done,
     });
-    view.selected = [hit.path.clone(), root.join("alpha1.txt")].into();
+    view.selected = [hit.path.clone(), root.join_local("alpha1.txt")].into();
     view.retain_shown_selection();
     assert_eq!(view.selected, std::collections::HashSet::from([hit.path]));
 }
@@ -559,18 +565,18 @@ fn a_broken_link_among_subfolder_hits_is_reported_as_broken() {
     };
     let (_panel, view, _owner) = showing_hit(root, &hit);
     assert!(view.is_broken_link(&hit.path));
-    assert!(!view.is_broken_link(&root.join("alpha1.txt")));
+    assert!(!view.is_broken_link(&root.join_local("alpha1.txt")));
 }
 
 #[test]
 fn extension_filter_matches_recursive_search_and_removes_excluded_selection() {
     let dir = tempfile::tempdir().unwrap();
     for name in ["note.rs", "NOTE.md", "other.rs", "note.txt"] {
-        std::fs::write(dir.path().join(name), b"").unwrap();
+        std::fs::write(dir.path().join_local(name), b"").unwrap();
     }
-    std::fs::create_dir(dir.path().join("note.rs-dir")).unwrap();
+    std::fs::create_dir(dir.path().join_local("note.rs-dir")).unwrap();
     let (_panel, mut view, mut owner) = loaded(dir.path());
-    view.select_only(&dir.path().join("note.txt"));
+    view.select_only(&dir.path().join_local("note.txt"));
     view.open_find();
     set_query(&mut view, "note ext:rs EXT:.md", false);
     view.refresh_filter();
@@ -594,9 +600,9 @@ fn extension_filter_matches_recursive_search_and_removes_excluded_selection() {
 fn changing_hidden_cancels_the_receipt_discards_queued_hits_and_searches_again() {
     use std::sync::atomic::Ordering;
     let dir = tempfile::tempdir().unwrap();
-    std::fs::create_dir(dir.path().join(".private")).unwrap();
-    std::fs::write(dir.path().join(".private/note.rs"), b"").unwrap();
-    std::fs::write(dir.path().join("note.rs"), b"").unwrap();
+    std::fs::create_dir(dir.path().join_local(".private")).unwrap();
+    std::fs::write(dir.path().join_local(".private/note.rs"), b"").unwrap();
+    std::fs::write(dir.path().join_local("note.rs"), b"").unwrap();
     let (_panel, mut view, mut owner) = loaded(dir.path());
     view.open_find();
     set_query(&mut view, "ext:rs", true);
@@ -604,7 +610,7 @@ fn changing_hidden_cancels_the_receipt_discards_queued_hits_and_searches_again()
     view.find.as_mut().unwrap().search.as_mut().unwrap().receipt = Some(receipt);
     let stale = DirEntryInfo {
         name: "stale.rs".into(),
-        path: dir.path().join("stale.rs"),
+        path: dir.path().join_local("stale.rs"),
         ..Default::default()
     };
     assert!(sender.send(SearchEvent::Hits(vec![stale])).is_ok());
@@ -628,7 +634,7 @@ fn changing_hidden_cancels_the_receipt_discards_queued_hits_and_searches_again()
         view.shown().all(|e| e.name == "note.rs"),
         "queued stale hit must not leak"
     );
-    view.select_only(&dir.path().join(".private/note.rs"));
+    view.select_only(&dir.path().join_local(".private/note.rs"));
     view.toggle_hidden();
     assert!(
         view.search_running(),
@@ -648,7 +654,7 @@ fn changing_hidden_cancels_the_receipt_discards_queued_hits_and_searches_again()
             .iter()
             .map(|e| &e.path)
             .collect::<Vec<_>>(),
-        [&dir.path().join("note.rs")]
+        [&dir.path().join_local("note.rs")]
     );
     finish(&mut owner);
 }
@@ -673,7 +679,7 @@ fn search_batch_index_cpu_samples() {
             .map(|i| {
                 let name = format!("item{i:06}.txt");
                 DirEntryInfo {
-                    path: dir.path().join(&name),
+                    path: dir.path().join_local(&name),
                     name,
                     ..Default::default()
                 }
@@ -710,7 +716,7 @@ fn recursive_identical_file_names_keep_full_path_hashes() {
     view.find.as_mut().unwrap().search.as_mut().unwrap().receipt = Some(receipt);
     let entries: Vec<_> = (0..5000)
         .map(|i| DirEntryInfo {
-            path: dir.path().join(format!("dir{i:06}/same.rs")),
+            path: dir.path().join_local(format!("dir{i:06}/same.rs")),
             name: "same.rs".into(),
             ..Default::default()
         })
@@ -724,7 +730,7 @@ fn recursive_identical_file_names_keep_full_path_hashes() {
         assert_eq!(view.shown_position(&entry.path), Some(i));
     }
     assert_eq!(
-        view.shown_position(&dir.path().join("missing/same.rs")),
+        view.shown_position(&dir.path().join_local("missing/same.rs")),
         None
     );
     finish(&mut owner);

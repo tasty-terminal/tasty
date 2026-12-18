@@ -1,5 +1,14 @@
 use crate::shell_path::{BootShell, ResolvedShell, ShellPathStatus};
 use serde::{Deserialize, Serialize};
+use tasty_utils::local_path::LocalPathExt as _;
+
+pub const SCREENSHOT_HISTORY_DEFAULT: usize = 10;
+pub const SCREENSHOT_HISTORY_MAX: usize = 100;
+
+fn screenshot_history_limit<'de, D: serde::Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
+    let size = i64::deserialize(d)?;
+    Ok(size.clamp(0, SCREENSHOT_HISTORY_MAX as i64) as usize)
+}
 
 /// 휠 한 칸의 기본 스크롤 거리(논리 px). 호스트와 플러그인이 같은 값을 사용한다.
 pub const DEFAULT_WHEEL_LINE_SCROLL: f32 = 50.0;
@@ -129,6 +138,9 @@ pub struct GeneralSettings {
     pub restore_surface_content: bool,
     /// 휠 한 칸의 논리 스크롤 거리. 호스트 ScrollArea와 플러그인 경로가 같은 egui 옵션을 사용한다.
     pub wheel_line_scroll: f32,
+    /// Maximum pasted screenshots retained for this app session.
+    #[serde(deserialize_with = "screenshot_history_limit")]
+    pub screenshot_history: usize,
     /// 터미널 내 링크 클릭 시 요구되는 수식키. "ctrl" | "alt" | "none".
     /// "none"이면 평범한 클릭으로 링크가 열리므로 텍스트 선택과 구분되지 않는 점에 유의.
     pub link_click_modifier: String,
@@ -231,6 +243,7 @@ impl Default for GeneralSettings {
             restore_layout: true,
             restore_surface_content: true,
             wheel_line_scroll: DEFAULT_WHEEL_LINE_SCROLL,
+            screenshot_history: SCREENSHOT_HISTORY_DEFAULT,
             link_click_modifier: "ctrl".to_string(),
             allow_clipboard_read: false,
             reverse_screen_enabled: true,
@@ -628,7 +641,11 @@ pub fn tasty_bashrc_default_path() -> Option<String> {
 }
 
 fn tasty_bashrc_default_path_in(dir: Option<&std::path::Path>) -> Option<String> {
-    Some(dir?.join("bashrc.default").to_string_lossy().to_string())
+    Some(
+        dir?.join_local("bashrc.default")
+            .to_string_lossy()
+            .to_string(),
+    )
 }
 
 /// zsh가 처음 읽을 .zshenv wrapper 디렉터리.
@@ -637,7 +654,7 @@ pub fn tasty_zsh_integration_dir() -> Option<std::path::PathBuf> {
 }
 
 fn tasty_zsh_integration_dir_in(dir: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
-    Some(dir?.join("zsh-integration"))
+    Some(dir?.join_local("zsh-integration"))
 }
 
 /// Windows는 ~/.bashrc를 읽는다. 다른 OS는 .bash_profile, .bash_login, .profile 중
@@ -695,7 +712,7 @@ fn resolve_tasty_dir(
     if dir.is_absolute() {
         return Some(dir);
     }
-    Some(cwd?.join(dir))
+    Some(cwd?.join_local(dir))
 }
 
 /// `path` 의 부모 디렉토리를 보장한다. 생성 실패 시 `false`(호출자는 이후 쓰기
@@ -825,7 +842,7 @@ pub fn tasty_zshenv_path() -> Option<std::path::PathBuf> {
 }
 
 fn tasty_zshenv_path_in(dir: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
-    Some(tasty_zsh_integration_dir_in(dir)?.join(".zshenv"))
+    Some(tasty_zsh_integration_dir_in(dir)?.join_local(".zshenv"))
 }
 
 /// 합성 `.zshenv` 본문. 스탬프 + [`BUILTIN_ZSHENV_BODY`].
@@ -861,6 +878,27 @@ mod shell_extension_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn screenshot_history_defaults_and_round_trips_within_the_design_limits() {
+        for (s, expected) in [
+            ("", 10),
+            ("screenshot_history = -1", 0),
+            ("screenshot_history = 0", 0),
+            ("screenshot_history = 3", 3),
+            ("screenshot_history = 101", 100),
+        ] {
+            let general: super::GeneralSettings = toml::from_str(s).unwrap();
+            assert_eq!(general.screenshot_history, expected);
+            let saved = toml::to_string(&general).unwrap();
+            assert_eq!(
+                toml::from_str::<super::GeneralSettings>(&saved)
+                    .unwrap()
+                    .screenshot_history,
+                expected
+            );
+        }
+    }
+
     use super::*;
 
     fn settings_with_blacklist(patterns: &[&str]) -> GeneralSettings {
@@ -1151,7 +1189,7 @@ mod tests {
             LaunchDir, pop_launch_dir_override, push_launch_dir_override,
         };
         let dir = tempfile::tempdir().expect("tempdir");
-        let missing = dir.path().join("none").join("bash.exe");
+        let missing = dir.path().join_local("none").join_local("bash.exe");
         let text = missing.to_str().expect("utf-8 tempdir");
         let rooted = &text[2..];
         assert!(rooted.starts_with('\\'), "{text}");
@@ -1293,8 +1331,8 @@ mod tests {
             .and_then(|i| args.get(i + 1))
             .expect("--rcfile 인자");
         assert!(rc.ends_with("bashrc.default"), "{rc}");
-        assert!(!home.path().join("bashrc").exists());
-        assert!(!home.path().join("bashrc.user").exists());
+        assert!(!home.path().join_local("bashrc").exists());
+        assert!(!home.path().join_local("bashrc.user").exists());
         let saved = toml::to_string(&g).expect("save");
         assert!(!saved.contains("shell_mode"), "{saved}");
     }
@@ -1570,7 +1608,7 @@ mod tests {
         );
         assert_eq!(
             resolve_tasty_dir(Some("rel".into()), Some(cwd.clone())),
-            Some(cwd.join("rel"))
+            Some(cwd.join_local("rel"))
         );
         // cwd 마저 없으면 상대 루트를 절대화할 수 없다.
         assert_eq!(resolve_tasty_dir(Some("rel".into()), None), None);
@@ -1594,6 +1632,10 @@ mod tests {
     /// 홈이 없을 때 CWD에 통합 파일을 만들지 않는다. 시작 전에 파일이 이미 있으면
     /// 잘못된 시험 전제이므로 삭제해 숨기지 않고 실패로 알린다.
     #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+    )]
     fn unresolved_home_writes_no_generated_files() {
         let _s = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
         let cwd = std::env::current_dir().expect("cwd");
@@ -1619,6 +1661,10 @@ mod tests {
 
     // 경로 조회만으로 상대 홈의 절대화를 확인한다. 통합 파일 생성은 호출하지 않는다.
     #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+    )]
     fn relative_tasty_home_is_absolutized_for_child_processes() {
         // 패닉 때도 환경을 복원하고 다른 상대 홈 시험과 같은 락을 사용한다.
         let _home = RelativeHomeGuard::name("relative-tasty-home");
@@ -1681,6 +1727,10 @@ mod tests {
 
         /// 임시 디렉토리를 가리키는 **상대** 경로(CWD 에서 `..` 로 거슬러 올라간다).
         /// 상대성은 유지하면서 생성 파일은 임시 디렉토리에 떨어뜨린다.
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+        )]
         fn temp() -> Self {
             // 락을 먼저 잡는다 — 아래 `current_dir()` 읽기까지 직렬화 범위에 넣는다.
             let lock = SERIAL.lock().unwrap_or_else(|p| p.into_inner());

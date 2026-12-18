@@ -229,6 +229,7 @@ fn a_structural_failure_reason_reaches_the_toast_verbatim() {
     crate::i18n::init("en");
     let toast_for = |reason: Option<&str>| {
         let payload = serde_json::to_vec(&StreamControl::StructuralResult {
+            created_workspace_id: None,
             created_surface_id: None,
             op_id: 0,
             ok: false,
@@ -1296,4 +1297,22 @@ fn output_after_a_loss_marker_reaches_neither_the_mirror_nor_copy_progress() {
             "windowed={windowed} lost={lost}"
         );
     }
+}
+
+#[test]
+fn a_new_workspace_reply_needs_the_original_operation_and_is_consumed_once() {
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut mirror = test_session(9000, HashMap::new());
+    let event = serde_json::json!({"event":"structural_result","op_id":8,"ok":true,"created_workspace_id":92,"created_surface_id":13});
+    let mut engine = session.borrow_mut();
+    apply_control_event_in_window(&mut mirror, &mut state, &mut engine, &event);
+    assert!(mirror.state.created_workspaces.is_empty());
+    mirror
+        .state
+        .pending_op_focus
+        .insert(8, PendingOpFocus::OpenWorkspace { activate: false });
+    for _ in 0..2 {
+        apply_control_event_in_window(&mut mirror, &mut state, &mut engine, &event);
+    }
+    assert_eq!(mirror.state.created_workspaces, vec![(8, 92, false)]);
 }

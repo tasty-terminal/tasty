@@ -36,6 +36,7 @@
 //! - 인라인 `mod` 안의 `super::`는 파일 모듈 기준으로 풀어 한 단계 위를 가리킨다(넓게 잡는 쪽).
 //! - 서드파티 크레이트 경로는 `egui::Context`·`egui::Memory`(egui 전역 메모리)만 막고 나머지는 이름 규칙만 본다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
@@ -757,7 +758,7 @@ fn input_handlers_reach_only_their_context() {
     if tree.is_empty() {
         // 처리기 트리가 아직 없다(U2a 통합 전). 합성 시험이 규칙을 지키고, 트리가 생기면 아래가 돈다.
         assert!(
-            !repo_root().join(HANDLER_ROOT).exists(),
+            !repo_root().join_local(HANDLER_ROOT).exists(),
             "{HANDLER_ROOT}가 있는데 트리 폴더 수집이 비었다. 수집 범위를 확인한다"
         );
         return;

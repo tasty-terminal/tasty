@@ -14,6 +14,6 @@ pub(super) fn drain_headless_memory_writer(app: &mut crate::app::App) {
         ) {
             return;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
 }

@@ -45,6 +45,7 @@ fn record(dest: Option<OsString>, via: &str, target: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn absent_variable_lets_the_open_through() {
@@ -54,7 +55,7 @@ mod tests {
     #[test]
     fn present_variable_records_one_line_per_open() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let log = dir.path().join("os-open.log");
+        let log = dir.path().join_local("os-open.log");
         assert!(record(
             Some(log.clone().into_os_string()),
             "open_uri",
@@ -74,7 +75,10 @@ mod tests {
     fn empty_or_unwritable_destination_still_suppresses() {
         assert!(record(Some(OsString::new()), "open_uri", "https://x"));
         let dir = tempfile::tempdir().expect("tempdir");
-        let unwritable = dir.path().join("missing-dir").join("os-open.log");
+        let unwritable = dir
+            .path()
+            .join_local("missing-dir")
+            .join_local("os-open.log");
         assert!(record(
             Some(unwritable.clone().into_os_string()),
             "open_uri",

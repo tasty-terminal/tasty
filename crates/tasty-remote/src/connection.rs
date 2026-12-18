@@ -41,6 +41,7 @@ pub struct ConnectionSender {
     bytes: Arc<AtomicUsize>,
     failed: AtomicBool,
     failure: std::sync::Mutex<Option<FailureObserver>>,
+    pub(crate) pastes: super::paste_receipt::PasteState,
     input: std::sync::Mutex<super::input_receipts::InputReceipts>,
     /// 서버 PTY가 Windows 콘솔 입력을 받는다. mirror 키 인코딩을 이 값으로 정한다.
     win32_console_input: AtomicBool,
@@ -263,6 +264,7 @@ pub fn channel() -> (Arc<ConnectionSender>, mpsc::Receiver<QueuedFrame>) {
             bytes: Arc::new(AtomicUsize::new(0)),
             failed: AtomicBool::new(false),
             failure: std::sync::Mutex::new(None),
+            pastes: Default::default(),
             input: std::sync::Mutex::new(Default::default()),
             win32_console_input: AtomicBool::new(false),
         }),

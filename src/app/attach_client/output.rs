@@ -51,6 +51,52 @@ use tasty_remote::client_session::{
 };
 
 impl App {
+    fn open_created_workspaces(&mut self, idx: usize, engine: EngineId) {
+        for (op, ws, activate) in
+            std::mem::take(&mut self.remote.sessions[idx].state.created_workspaces)
+        {
+            if let Err(error) = self.open_created_workspace(idx, engine, op, ws, activate) {
+                let epoch = self.remote.sessions[idx].transport.frame_tx.epoch();
+                super::op_runs::failed(&epoch, op, Some(&error.to_string()));
+                tracing::warn!("workspace {ws} created; mirror failed: {error}");
+                if activate
+                    && let Ok(target) = self.mirror_install_target(Some(engine), None, None, false)
+                {
+                    self.toast_attach_failure(&target, &error.to_string());
+                }
+            }
+        }
+    }
+
+    fn open_created_workspace(
+        &mut self,
+        index: usize,
+        engine: EngineId,
+        op: u64,
+        workspace: u32,
+        activate: bool,
+    ) -> anyhow::Result<()> {
+        let session = &self.remote.sessions[index];
+        let mut target = self.mirror_install_target(Some(engine), None, None, activate)?;
+        target.user = activate;
+        target.profile = session.state.profile.clone();
+        target.run = super::op_runs::take_for_install(&session.transport.frame_tx.epoch(), op);
+        let endpoint = session
+            .transport
+            .endpoint
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("original endpoint unavailable"))?;
+        let port = session.state.bulk_port;
+        self.queue_mirror_connection(
+            target,
+            port,
+            workspace,
+            Some(tasty_remote::transport::AttachEndpoint::reuse(
+                endpoint, port,
+            )),
+        )
+    }
+
     /// 출력 회차 하나: 관측 → 설치 → 이벤트 적용 → 처리.
     ///
     /// 창이 있는 engine, parked engine 순서로 적용 대상을 찾은 뒤 출력 버퍼를 비운다.
@@ -122,6 +168,9 @@ impl App {
                 None => {}
             }
             self.finish_mirror_popup_layout(previous);
+            if let Some(engine) = host.and_then(|h| h.engine_id(self)) {
+                self.open_created_workspaces(idx, engine);
+            }
             // 같은 묶음에 손실 통지와 EOF가 올 수 있어 이벤트 적용 뒤 재attach 여부를 확인한다.
             let sess = &mut self.remote.sessions[idx];
             let events_deferred = sess.transport.output.has_pending();

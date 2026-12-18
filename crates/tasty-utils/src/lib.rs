@@ -16,6 +16,7 @@ pub mod file_replace;
 pub mod host_path;
 pub mod html_address;
 pub mod id;
+pub mod local_path;
 pub mod notify;
 pub mod path;
 pub mod path_resolve;
@@ -52,6 +53,7 @@ pub mod target;
 /// 시험 전용 대기 도우미. 의존 크레이트의 시험은 `test-support` 기능으로 켠다.
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_wait;
+pub mod time;
 /// Full Windows file identity captured from a borrowed live file handle.
 #[cfg(windows)]
 #[allow(

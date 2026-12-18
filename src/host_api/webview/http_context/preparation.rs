@@ -264,7 +264,7 @@ impl ProfileWork {
             match attempt {
                 Err(ProfileError::Busy) if Instant::now() < deadline => {
                     tracing::debug!("cancelled private profile cleanup contended");
-                    std::thread::sleep(
+                    tasty_utils::time::sleep(
                         deadline
                             .saturating_duration_since(Instant::now())
                             .min(Duration::from_millis(10)),

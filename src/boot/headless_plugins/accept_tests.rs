@@ -67,7 +67,7 @@ impl Fixture {
                     && (std::mem::replace(&mut started, true)
                         || std::time::Instant::now() < deadline)
                 {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
+                    tasty_utils::time::sleep(std::time::Duration::from_millis(1));
                     let flow = crate::boot::headless_dispatch::advance_request_gates(
                         &mut self.app,
                         &mut self.state,

@@ -1,4 +1,7 @@
 mod attach_mesh_input;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "main/bay_frame_tests.rs"]
+mod bay_frame_tests;
 pub(crate) mod clipboard;
 #[cfg(debug_assertions)]
 pub(crate) mod debug_input;
@@ -25,6 +28,7 @@ mod local_reads;
 mod menu_target;
 mod mouse;
 mod move_menu;
+pub(crate) mod plugin_menu;
 pub(crate) mod plugin_popup_keys;
 mod plugin_surface_keys;
 mod preset_actions;
@@ -80,6 +84,7 @@ pub struct MainView {
     pub(crate) clipboard: TerminalClipboard,
     /// The terminal paste still being read from a foreign Wayland selection.
     pub(crate) pending_terminal_paste: Option<clipboard::PendingPaste>,
+    terminal_paste_key: Option<clipboard::PasteKey>,
     /// The edit a replayed key was already judged as (`edit_keys.rs`). Set by App only while it
     /// replays that key.
     pub(crate) edit_replay: Option<crate::adapters::ui::input::edit_key::EditKey>,
@@ -159,6 +164,8 @@ pub struct MainView {
     pub(crate) webview_focus_release_pending: std::collections::HashSet<u32>,
     /// 마지막 동기화에서 실제 표시 중인 native webview가 있는지. Linux 키 조회 타이머에 사용한다.
     pub(crate) webview_any_visible: bool,
+    /// Plugin WebViews announced since the last settings change.
+    pub(crate) webview_announced: std::collections::HashSet<u32>,
     /// 앞 `pump_webview_key_events` 패스에서 이 창의 Linux 폴링 조건(`webview_poll_needed`, 주기 미룸은 넣지 않음)이
     /// 참이었는지. 폴링 조건이 끝나는 패스를 찾는다.
     #[cfg(target_os = "linux")]
@@ -187,7 +194,6 @@ pub struct MainView {
     /// surface 전환 시 `PointerGone` 1 회 forward 판정에 쓴다. `mouse.rs::update_mesh_hover`.
     pub(crate) mesh_pointer_hover: Option<MeshHoverTarget>,
     /// Linux 비동기 네이티브 메뉴와 결과 처리. macOS·Windows는 호출에서 결과가 돌아온다.
-    #[cfg(target_os = "linux")]
     pub(crate) fallback_cont: Option<MenuContinuation>,
     pub(crate) pending_menu: Option<PendingNativeMenuSlot>,
     /// 메뉴를 닫는 클릭의 누름·뗌을 모두 소비한다. 누름만 막으면 egui가 다음 프레임에 클릭으로 처리할 수 있다.
@@ -277,6 +283,7 @@ impl MainView {
             dragging_divider: None,
             clipboard,
             pending_terminal_paste: None,
+            terminal_paste_key: None,
             edit_replay: None,
             key_decision: Default::default(),
             key_bindings: Default::default(),
@@ -312,6 +319,7 @@ impl MainView {
             html_script_phases: std::collections::HashMap::new(),
             webview_focus_release_pending: std::collections::HashSet::new(),
             webview_any_visible: false,
+            webview_announced: Default::default(),
             #[cfg(target_os = "linux")]
             webview_polling: false,
             webview_policy_src: None,
@@ -322,7 +330,6 @@ impl MainView {
             egui_mesh: std::collections::HashMap::new(),
             attach_mesh_input: std::collections::HashMap::new(),
             mesh_pointer_hover: None,
-            #[cfg(target_os = "linux")]
             fallback_cont: None,
             pending_menu: None,
             menu_dismiss_swallow: Vec::new(),
@@ -358,6 +365,9 @@ impl MainView {
         #[cfg(target_os = "macos")]
         if !focused {
             self.webview_key_bridge.input_order.cancel();
+        }
+        if !focused {
+            self.cancel_terminal_paste_target();
         }
         self.base.state.focused = focused;
         crate::stall_watchdog::record_window_focused(focused);
@@ -905,7 +915,6 @@ impl MainView {
         ctx: &mut ViewCtx<'_>,
     ) -> ViewAction {
         self.sync_window_drawn();
-        #[cfg(target_os = "linux")]
         if self.fallback_cont.is_some() && matches!(event, WindowEvent::Focused(false)) {
             self.dismiss_pending_native_menu();
         }

@@ -1,10 +1,15 @@
 //! 헤드리스 빌드 도우미와 E2E 하네스의 Cargo 입력 목록 및 최신성 판정.
 #![allow(dead_code)] // 도우미는 publish를, 하네스는 check를 사용한다.
 
+#[path = "../../crates/tasty-utils/src/local_path.rs"]
+mod local_path;
+use self::local_path::LocalPathExt as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
+#[cfg(test)]
+use std::time::UNIX_EPOCH;
 
 fn sidecar(bin: &Path) -> PathBuf {
     let mut path = bin.as_os_str().to_os_string();
@@ -15,13 +20,16 @@ fn sidecar(bin: &Path) -> PathBuf {
 fn binary_stamp(bin: &Path) -> io::Result<(String, SystemTime)> {
     let meta = fs::metadata(bin)?;
     let modified = meta.modified()?;
-    let nanos = modified
-        .duration_since(UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(modified)
         .map_err(io::Error::other)?
         .as_nanos();
     Ok((format!("v2 {} {nanos}", meta.len()), modified))
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "독립 rustc 빌드 도구가 두 checkout의 실제 경로를 대조한다"
+)]
 fn validate(bin: &Path, manifest: &str, checkout: &Path) -> io::Result<bool> {
     let mut fields = manifest.splitn(3, '\n');
     let (Some(recorded_stamp), Some(origin), Some(inputs)) =
@@ -101,7 +109,7 @@ pub fn publish(bin: &Path, dep_info: &Path, pending: &Path, root: &Path) -> io::
     let mut manifest = format!("{stamp}\n{}\n", root.display());
     let rule = fs::read_to_string(dep_info)?;
     for path in cargo_inputs(rule.trim_end_matches(['\r', '\n']))? {
-        let absolute = root.join(path);
+        let absolute = root.join_local(path);
         let input = absolute.to_str().ok_or_else(|| {
             io::Error::other(format!(
                 "빌드 입력 경로를 기록할 수 없다: {}",
@@ -122,6 +130,7 @@ pub fn publish(bin: &Path, dep_info: &Path, pending: &Path, root: &Path) -> io::
 
 #[cfg(test)]
 mod tests {
+    use super::local_path::LocalPathExt as _;
     use super::*;
     use std::time::Duration;
     use tasty_doc_guards::temp_scratch::Scratch;
@@ -139,12 +148,12 @@ mod tests {
     fn published_inputs_check_the_app_and_transitive_sources() {
         let scratch = Scratch::new("e2e-build-inputs");
         let dir = scratch.path();
-        let bin = dir.join("target-e2e-headless/debug/tasty");
-        let app = dir.join("main.rs");
-        let dependency = dir.join("transitive dependency.rs");
-        let gallery = dir.join("gallery.rs");
-        let dep_info = dir.join("tasty.d");
-        let pending = dir.join("pending");
+        let bin = dir.join_local("target-e2e-headless/debug/tasty");
+        let app = dir.join_local("main.rs");
+        let dependency = dir.join_local("transitive dependency.rs");
+        let gallery = dir.join_local("gallery.rs");
+        let dep_info = dir.join_local("tasty.d");
+        let pending = dir.join_local("pending");
         fs::create_dir_all(bin.parent().unwrap()).unwrap();
         for path in [&bin, &app, &dependency, &gallery] {
             fs::write(path, b"fixture").unwrap();
@@ -207,14 +216,14 @@ mod tests {
     #[test]
     fn a_foreign_checkout_cannot_use_the_builders_input_list() {
         let scratch = Scratch::new("e2e-build-inputs-checkout");
-        let origin = scratch.path().join("checkout A");
-        let current = scratch.path().join("checkout B");
+        let origin = scratch.path().join_local("checkout A");
+        let current = scratch.path().join_local("checkout B");
         fs::create_dir_all(&origin).unwrap();
         fs::create_dir_all(&current).unwrap();
-        let source = origin.join("main.rs");
-        let bin = origin.join("tasty");
-        let dep_info = origin.join("tasty.d");
-        let pending = origin.join("pending");
+        let source = origin.join_local("main.rs");
+        let bin = origin.join_local("tasty");
+        let dep_info = origin.join_local("tasty.d");
+        let pending = origin.join_local("pending");
         fs::write(&source, b"source").unwrap();
         fs::write(&bin, b"binary").unwrap();
         fs::write(&dep_info, "tasty: main.rs\n").unwrap();

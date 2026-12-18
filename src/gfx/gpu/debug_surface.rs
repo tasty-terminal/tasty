@@ -58,6 +58,8 @@ impl GpuState {
             && let Some(error) = self.surface_probe.error.clone()
         {
             self.surface_probe.remaining -= 1;
+            #[cfg(target_os = "macos")]
+            self.observe_timeout(Some(&error));
             if matches!(
                 error,
                 wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated

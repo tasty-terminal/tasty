@@ -1,6 +1,7 @@
 //! 통합 시험 공용 도우미. 모든 시험은 임시 디렉터리의 실제 SQLite 파일을 쓴다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::{
     CommandKey, CommandStatus, EffectState, EventStore, ExpectedRevision, NewCommand, NewEffect,
@@ -10,7 +11,7 @@ use crate::{
 pub const JOURNAL: &str = "journal-test";
 
 pub fn db_path(dir: &tempfile::TempDir) -> PathBuf {
-    dir.path().join("journal.db")
+    dir.path().join_local("journal.db")
 }
 
 pub fn open(path: &Path) -> (EventStore, WriterEpoch) {

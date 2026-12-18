@@ -713,7 +713,14 @@ mod attach_surface_tests {
     fn remote_attach_surface_workspace_exclusive() {
         for extra in [&[][..], &["--into-gui", "--reverse"][..]] {
             let args = [
-                "tasty", "remote", "attach", "5", "--workspace", "2", "--profile", "h",
+                "tasty",
+                "remote",
+                "attach",
+                "5",
+                "--workspace",
+                "2",
+                "--profile",
+                "h",
             ];
             let err = Cli::try_parse_from(args.iter().chain(extra)).err().unwrap();
             assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);

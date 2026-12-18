@@ -288,3 +288,18 @@ strace -p <PID> -f -e trace=write,read 2>/tmp/tasty-strace.log
 - [self-verification.md](self-verification.md) · [e2e-tests.md](e2e-tests.md) — 재현·검증
 - [gpu-rendering.md](gpu-rendering.md#렌더-스레드를-나누지-않는-이유) — 이벤트 루프 stall 워치독의 결정 근거와 렌더 구조
 - [memory-leak-soak.md](memory-leak-soak.md) — 죽음/멈춤이 아니라 **메모리가 새는** 증상일 때 (soak 테스트 + 계층별 판정)
+
+## 시간 API 호출 규칙
+
+| 직접 호출 | 공통 함수 |
+|---|---|
+| `std::time::SystemTime::now` | `tasty_utils::time::now_system` |
+| `std::time::SystemTime::duration_since` | `tasty_utils::time::duration_since` |
+| `std::time::SystemTime::elapsed` | `tasty_utils::time::elapsed` |
+| `std::thread::sleep` | `tasty_utils::time::sleep` |
+| `jiff::tz::TimeZone::system` | `clock::local_zone` |
+| `jiff::tz::TimeZone::try_system` | `clock::local_zone` |
+| `jiff::Timestamp::now` | `clock::now` |
+| `jiff::ZonedDateTime::now` | `clock::now` |
+
+벽시계 변환은 epoch 이전 오류를 보존한다. 호출자가 필드 계약에 맞춰 누락과 0을 구분한다. 단조 시계 Instant는 경과 시간 측정에 직접 쓸 수 있다. 대기 시간을 제어하는 시험은 수동 시계를 사용한다.

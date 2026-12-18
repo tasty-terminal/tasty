@@ -2,6 +2,7 @@
 //! the worker remembers it, retries the pin before each checkpoint and skips the checkpoint while
 //! the pin is still missing.
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const JOURNAL_ID: &str = "journal-00112233445566778899aabbccddeeff";
 
@@ -18,10 +19,10 @@ impl crate::core::layout_persistence::import::ScrollbackSource for History {
 
 /// One terminal tab whose capture is a stored payload. Returns that payload.
 fn home_with_capture(home: &std::path::Path) -> u64 {
-    let directory = home.join("structure");
+    let directory = home.join_local("structure");
     std::fs::create_dir(&directory).unwrap();
     std::fs::write(
-        directory.join("journal.json"),
+        directory.join_local("journal.json"),
         serde_json::to_vec(
             &serde_json::json!({"version":1,"journal_id":JOURNAL_ID,"phase":"Preparing"}),
         )
@@ -29,7 +30,8 @@ fn home_with_capture(home: &std::path::Path) -> u64 {
     )
     .unwrap();
     let mut store =
-        tasty_event_store::EventStore::open(&directory.join("journal.db"), JOURNAL_ID).unwrap();
+        tasty_event_store::EventStore::open(&directory.join_local("journal.db"), JOURNAL_ID)
+            .unwrap();
     let epoch = store.acquire_writer().unwrap();
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":"w","subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"t","explicit_name":null,"surface":{"Leaf":{"Terminal":{"cwd":null,"restore_command":null,"scrollback_ref":"saved"}}}}],"active_tab":0}}}]});
     crate::core::layout_persistence::import::import_slot(
@@ -51,7 +53,7 @@ fn home_with_capture(home: &std::path::Path) -> u64 {
 }
 
 fn sql(home: &std::path::Path) -> rusqlite::Connection {
-    rusqlite::Connection::open(home.join("structure/journal.db")).unwrap()
+    rusqlite::Connection::open(home.join_local("structure/journal.db")).unwrap()
 }
 
 fn snapshots(home: &std::path::Path) -> i64 {

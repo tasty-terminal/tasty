@@ -1,5 +1,6 @@
 //! IPC 가드에서 쓰는 소스 판독기와 대상 파일.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 
 use crate::match_arms::fn_body;
@@ -7,7 +8,7 @@ use crate::repo_root;
 use crate::source_text::{mask_non_code, strip_comment_lines as strip_comments};
 
 pub fn read(rel: &str) -> String {
-    let p = repo_root().join(rel);
+    let p = repo_root().join_local(rel);
     std::fs::read_to_string(&p)
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n")

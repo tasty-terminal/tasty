@@ -71,6 +71,12 @@ pub(super) fn mirror_event_from_control(payload: &[u8]) -> Option<MirrorEvent> {
         Ok(StreamControl::StructuralResult {
             ok: true,
             op_id,
+            created_workspace_id: Some(ws),
+            ..
+        }) => Some(MirrorEvent::WorkspaceCreated(op_id, ws)),
+        Ok(StreamControl::StructuralResult {
+            ok: true,
+            op_id,
             created_surface_id,
             history_omitted,
             undo_save_failed,

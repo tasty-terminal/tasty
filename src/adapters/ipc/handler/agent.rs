@@ -2,8 +2,6 @@
 //! 저장소 조립과 workspace별 영속 처리는 src/core/agent/의 AppServices 메서드가 맡는다.
 //! task 실행은 별도의 작업 러너가 담당한다.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use serde_json::Value;
 use tasty_agent::{AgentError, TaskId};
 
@@ -18,9 +16,8 @@ const AGENT_ANSWER_REFUSED: i32 = -32025;
 const AGENT_WORKFLOW_REFUSED: i32 = -32023;
 
 pub(super) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0)
 }
 

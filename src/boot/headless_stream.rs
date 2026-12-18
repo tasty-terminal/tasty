@@ -473,6 +473,16 @@ fn apply_bulk_events(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut Pu
 
 /// 원격 explorer 파일 작업. 점유 확인은 디렉터리 조회와 같다. 끊긴 연결의 작업은 취소한다.
 fn apply_explorer_ops(app: &App, engine: &EngineMut<'_>, outcome: &mut PumpOutcome) {
+    for (client, request) in std::mem::take(&mut outcome.favorite_requests) {
+        let holder = engine.live.occupancy.client_holds_workspace(client);
+        crate::app::file_jobs::remote::serve_favorites(
+            &app.stream_hub,
+            client,
+            holder,
+            &app.services.registries.explorer_favorites,
+            request,
+        );
+    }
     for (client_id, msg) in std::mem::take(&mut outcome.explorer_ops) {
         let holder = engine.live.occupancy.client_holds_workspace(client_id);
         app.remote_file_jobs

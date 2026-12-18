@@ -3,6 +3,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::StartupFailure;
 
@@ -22,12 +23,12 @@ struct Binding {
 }
 
 fn structure_directory(home: &Path) -> PathBuf {
-    home.join("structure")
+    home.join_local("structure")
 }
 
 /// 데이터 홈의 구조 저널 파일. 부팅 첫머리의 writer 잠금 선점과 [`open`]이 같은 경로를 쓴다.
 pub(crate) fn journal_database_path(home: &Path) -> PathBuf {
-    structure_directory(home).join("journal.db")
+    structure_directory(home).join_local("journal.db")
 }
 
 /// `writer_lock`은 [`journal_database_path`]에 대해 미리 얻은 잠금이다. 있으면 저장소를 열기
@@ -43,7 +44,7 @@ pub(super) fn open(
         .and_then(|file| file.sync_all())
         .map_err(|e| e.to_string())?;
     let _initialization = lock_initialization(&directory)?;
-    let path = directory.join("journal.json");
+    let path = directory.join_local("journal.json");
     let database = journal_database_path(home);
     let mut binding = read_or_create(&path, &database)?;
     if binding.phase == Phase::Ready && !database.is_file() {
@@ -68,7 +69,7 @@ fn lock_initialization(directory: &Path) -> Result<File, StartupFailure> {
         .write(true)
         .create(true)
         .truncate(false)
-        .open(directory.join("journal.binding-lock"))
+        .open(directory.join_local("journal.binding-lock"))
         .map_err(|e| e.to_string())?;
     // Keep the lock file: deleting it could let two processes lock different inodes.
     // 같은 프로세스가 fork한 자식은 exec 전까지 방금 놓은 잠금의 열린 파일 설명을 쥐고 있을 수 있어,
@@ -172,6 +173,7 @@ mod tests {
     use std::fs::{File, OpenOptions};
     use std::path::Path;
     use std::time::{Duration, Instant};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use tasty_event_store::WRITER_LOCK_WAIT;
 
@@ -180,7 +182,7 @@ mod tests {
             .write(true)
             .create(true)
             .truncate(false)
-            .open(directory.join("journal.binding-lock"))
+            .open(directory.join_local("journal.binding-lock"))
             .unwrap();
         file.try_lock().unwrap();
         file
@@ -203,7 +205,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let held = hold(home.path());
         let holder = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(200));
+            tasty_utils::time::sleep(Duration::from_millis(200));
             drop(held);
         });
         let locked = super::lock_initialization(home.path());

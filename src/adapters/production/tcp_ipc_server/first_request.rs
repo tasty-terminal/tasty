@@ -19,7 +19,7 @@ pub(super) enum FirstLine {
     Request(FirstRequest),
     /// HTTP 요청줄 모양이다. 응답 없이 닫는다.
     HttpRequestLine,
-    /// 그 밖의 요청이 아닌 줄(빈 줄 포함). 파싱 오류 원문을 든다.
+    /// 그 밖의 요청이 아닌 줄(빈 줄 포함). 입력 원문을 응답에 넣지 않는다.
     NotARequest(String),
 }
 
@@ -32,7 +32,7 @@ pub(super) fn classify(line: &str) -> FirstLine {
             wire_bytes: trimmed.len(),
         }),
         Err(_) if is_http_request_line(line) => FirstLine::HttpRequestLine,
-        Err(e) => FirstLine::NotARequest(e.to_string()),
+        Err(_) => FirstLine::NotARequest("invalid first request".into()),
     }
 }
 

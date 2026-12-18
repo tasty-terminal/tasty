@@ -61,6 +61,33 @@ pub fn all_defs() -> &'static [PopupDef] {
         drop(th);
         vec![
             PopupDef {
+                id: crate::adapters::ui::capture_queue::ID,
+                keymap: None,
+                decl: PopupDecl {
+                    covers_scope:false,
+                    outside_click:PopupOutsideClick::Unfocus,
+                    sticky_focus:false,
+                    chrome:PopupChrome::TitleBar,
+                    drag_handle:PopupDragHandle::TitleBar,
+                    resizable:false,
+                    min_size:None,
+                    shell:PopupShell::Panel,
+                    shadow:PopupShadow::Popover,
+                    content_margin:PopupContentMargin::None,
+                    ..host_decl(popup_size(crate::adapters::ui::capture_queue::size(&unzoomed)))
+                },
+                title_key:"screenshot_queue.title",
+                fullscreen_stage:None,
+                title_fn:None,
+                sizer:None,
+                drag_region:None,
+                on_open:None,
+                draw_fn:|ui,state,_,_|state.dialogs.capture_queue.draw(ui),
+                #[cfg(debug_assertions)]
+                debug_payload:None,
+                on_close:Some(|_,state,_,_|state.dialogs.capture_queue=Default::default()),
+            },
+            PopupDef {
                 id: "notifications",
                 keymap: None,
                 decl: PopupDecl {
@@ -72,6 +99,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                     resizable: false,
                     min_size: None,
                     shell: PopupShell::Panel,
+                    shadow: PopupShadow::Popover,
                     content_margin: PopupContentMargin::None,
                     // 사이드바 클릭은 AtFocused로 열어 포커스를 준다. 단축키는 지금 Default로 열어
                     // 포커스를 주지 않는다(열기 경로 사이의 불일치).
@@ -839,7 +867,6 @@ pub fn all_defs() -> &'static [PopupDef] {
                 debug_payload: None,
                 on_close: None,
             },
-            #[cfg(target_os="linux")]
             PopupDef {
                 id: crate::adapters::ui::fallback_menu::ID,
                 keymap: None,

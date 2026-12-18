@@ -359,15 +359,12 @@ pub fn resolve_caller_from_envelope(
     host: &dyn crate::IpcHostFacade,
     request: &crate::protocol::JsonRpcRequest,
 ) -> Result<CallerContext, crate::protocol::JsonRpcResponse> {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
     let token_str = match envelope_caller(request)? {
         EnvelopeCaller::Local(caller) => return Ok(caller),
         EnvelopeCaller::Session(token) => token,
     };
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    let now_ms = tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0);
     caller_from_session(request, host.session_resolve(token_str, now_ms))
 }

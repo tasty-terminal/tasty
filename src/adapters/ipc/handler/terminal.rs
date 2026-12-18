@@ -3,11 +3,13 @@
 //! 부모·자식 관계와 soft 점유를 함께 관리한다(docs/dev-guide/attach-behavior.md).
 
 mod fixed_input;
+mod spawn_targets;
 mod tree;
 use crate::runtime::engine_access::{EngineMut, EngineRef};
 use fixed_input::respawn_options;
 pub(crate) use fixed_input::{input_response, prepare_input};
 use serde_json::{Value, json};
+pub(crate) use spawn_targets::handle_spawn_targets;
 pub(crate) use tree::route_tree;
 
 use crate::core::state::child_liveness::ChildLiveness;
@@ -866,6 +868,7 @@ fn finish_mutation(
 mod tests {
     use super::*;
     use crate::core::attach::OccupancyTier;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn wait_mutation(
         core: &crate::app::services::AppServices,
@@ -2269,7 +2272,7 @@ mod tests {
             .all_surface_ids()[0];
         let path = tasty_utils::path::tasty_home()
             .expect("isolated test home")
-            .join("child-terminals-write-order.json");
+            .join_local("child-terminals-write-order.json");
         let hub = crate::runtime::child_terminal::Hub::new(Some(path.clone()));
         hub.test_attach_writer();
         e.runtime.child_terminals =
@@ -2345,7 +2348,7 @@ mod tests {
         let mut e = e_session.borrow_mut();
         // 두 창이 같은 파일을 공유하는 모양을 만들려고 격리 홈 아래 별도 파일의 hub 하나에 client 둘을 붙인다.
         let path = tasty_utils::path::tasty_home()
-            .map(|home| home.join("child-terminals-two-windows.json"));
+            .map(|home| home.join_local("child-terminals-two-windows.json"));
         assert!(path.is_some(), "isolated test home");
         let hub = crate::runtime::child_terminal::Hub::new(path);
         hub.test_attach_writer();

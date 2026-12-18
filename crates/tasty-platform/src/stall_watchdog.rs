@@ -415,16 +415,8 @@ fn report(snap: Snapshot, verdict: Verdict, obs: Observation<'_>) {
     } else {
         snap.stuck.as_millis() as u64
     };
-    tracing::error!(target: "tasty::stall", site, phase, stuck_ms, first,
-        inside_callback, pending = snap.pending,
-        progress_age_ms = snap.progress_age.as_millis() as u64,
-        pending_age_ms = snap.pending_age.as_millis() as u64,
-        last_callback = site_label(snap.site), last_phase = phase_label(snap.last_phase),
-        last_phase_age_ms = snap.last_phase_age.as_millis() as u64,
-        poll_latest_ms = obs.poll.latest.as_millis() as u64,
-        poll_max_ms = obs.poll.max.as_millis() as u64,
-        "event loop stalled — no observed main-loop progress; recorded regions do not establish the cause");
-    if first {
+    // A blocked tracing subscriber must not prevent the first on-disk report.
+    let saved = first.then(|| {
         let started = Instant::now();
         let mut context = Context::collect(
             obs.poll,
@@ -434,10 +426,22 @@ fn report(snap: Snapshot, verdict: Verdict, obs: Observation<'_>) {
             window_state(),
         );
         let written = write_report_file(site, phase, stuck_ms, snap, &mut context, obs.gate);
+        (written, started.elapsed())
+    });
+    tracing::error!(target: "tasty::stall", site, phase, stuck_ms, first,
+        inside_callback, pending = snap.pending,
+        progress_age_ms = snap.progress_age.as_millis() as u64,
+        pending_age_ms = snap.pending_age.as_millis() as u64,
+        last_callback = site_label(snap.site), last_phase = phase_label(snap.last_phase),
+        last_phase_age_ms = snap.last_phase_age.as_millis() as u64,
+        poll_latest_ms = obs.poll.latest.as_millis() as u64,
+        poll_max_ms = obs.poll.max.as_millis() as u64,
+        "event loop stalled — no observed main-loop progress; recorded regions do not establish the cause");
+    if let Some((written, elapsed)) = saved {
         tracing::error!(
             target: "tasty::stall",
             path = ?written,
-            write_ms = started.elapsed().as_millis() as u64,
+            write_ms = elapsed.as_millis() as u64,
             "hang report written (path = None means the write failed)"
         );
     }
@@ -467,14 +471,10 @@ fn write_report_file(
     context: &mut Context,
     gate: &mut SampleGate,
 ) -> Option<std::path::PathBuf> {
-    // 리포트를 못 써도 호출자의 error 로그는 이미 남았다 — 진단이 얕아질 뿐이다.
     let target = crate::crash_report::hang_report_target()?;
     if stall_context::STACK_SAMPLE_SUPPORTED && gate.admit(ORIGIN.elapsed(), true) {
         context.stack_sample =
             stall_context::start_stack_sample(&target.path.with_extension("sample.txt"));
-        if let Err(error) = &context.stack_sample {
-            tracing::warn!(target: "tasty::stall", %error, "hang stack sample did not start");
-        }
     }
     crate::crash_report::write_hang_report(
         &target,
@@ -513,7 +513,7 @@ fn watch_loop() {
     let mut cpu_track = CpuTrack { previous: None };
     let mut last_wake = Instant::now();
     loop {
-        std::thread::sleep(POLL_INTERVAL);
+        tasty_utils::time::sleep(POLL_INTERVAL);
         let woke = Instant::now();
         // 잠든 시간이 아니라 직전 깨어남부터의 간격을 잰다. 표본·보고에 쓴 시간도 지연에 들어간다.
         polls.record(ORIGIN.elapsed(), woke.saturating_duration_since(last_wake));
@@ -594,7 +594,7 @@ impl StallSite {
                 Self::WindowWait => "window wait",
             };
             tracing::warn!(target: "tasty::stall", ms, "debug stall injected before {site}");
-            std::thread::sleep(Duration::from_millis(ms));
+            tasty_utils::time::sleep(Duration::from_millis(ms));
         }
     }
 }
@@ -608,6 +608,7 @@ impl StallSite {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use super::*;
 
@@ -621,6 +622,49 @@ mod tests {
             assert!(!v.starved, "콜백 stall 시험이 iteration 기아로 판정됐다");
             v.first
         })
+    }
+
+    #[test]
+    fn acquire_report_is_durable_before_the_first_log_write() {
+        let _home = tasty_test_support::IsolatedHome::new();
+        let reports = tasty_utils::path::tasty_home()
+            .unwrap()
+            .join_local("crash-reports");
+        let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = calls.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || {
+                if observed.fetch_add(1, Ordering::Relaxed) == 0 {
+                    let path = std::fs::read_dir(&reports)
+                        .expect("report before tracing")
+                        .next()
+                        .unwrap()
+                        .unwrap()
+                        .path();
+                    let text = std::fs::read_to_string(path).unwrap();
+                    assert!(text.contains("Render phase: acquire"));
+                    assert!(text.contains("Stuck for: 7000 ms"));
+                }
+                std::io::sink()
+            })
+            .finish();
+        let mut gate = SampleGate::default();
+        assert!(gate.admit(ORIGIN.elapsed(), true));
+        let snapshot = Snapshot {
+            phase: Phase::Acquire as u8,
+            site: Site::Redraw as u8,
+            ..snap(3, 7)
+        };
+        let obs = Observation {
+            poll: PollSummary::default(),
+            cpu: &Err("test".into()),
+            cpu_previous: None,
+            gate: &mut gate,
+        };
+        tracing::subscriber::with_default(subscriber, || {
+            report(snapshot, should_report(snapshot, None).unwrap(), obs);
+        });
+        assert!(calls.load(Ordering::Relaxed) > 0);
     }
 
     fn starving(seq: u64, iteration_secs: u64) -> Snapshot {
@@ -711,6 +755,27 @@ mod tests {
     #[test]
     fn short_callback_does_not_report() {
         assert_eq!(first_of(snap(3, 1), None), None);
+    }
+
+    #[test]
+    fn an_active_acquire_reports_even_when_an_idle_sample_would_be_silent() {
+        let active = Snapshot {
+            site: Site::Redraw as u8,
+            phase: Phase::Acquire as u8,
+            ..snap(3, 6)
+        };
+        assert_eq!(first_of(active, None), Some(true));
+        assert_eq!(
+            first_of(
+                Snapshot {
+                    paused: true,
+                    ..active
+                },
+                None
+            ),
+            None
+        );
+        assert_eq!(first_of(Snapshot { seq: 4, ..active }, None), None);
     }
 
     #[test]
@@ -861,7 +926,7 @@ mod tests {
             set_phase(Phase::Configure);
             {
                 let _inner = Guard::enter(Site::WindowEvent);
-                without_stall_watch(|| std::thread::sleep(Duration::from_millis(5200)));
+                without_stall_watch(|| tasty_utils::time::sleep(Duration::from_millis(5200)));
                 assert_eq!(first_of(sample().unwrap(), None), None);
             }
             let restored = sample().unwrap();
@@ -874,7 +939,7 @@ mod tests {
             );
         }
         let _outer = Guard::enter(Site::UserEvent);
-        std::thread::sleep(Duration::from_millis(5200));
+        tasty_utils::time::sleep(Duration::from_millis(5200));
         {
             let _inner = Guard::enter(Site::WindowEvent);
         }
@@ -909,7 +974,7 @@ mod tests {
             &mut gate,
         )
         .expect("hang report");
-        assert!(path.starts_with(home.path().join("crash-reports")));
+        assert!(path.starts_with(home.path().join_local("crash-reports")));
         let text = std::fs::read_to_string(&path).expect("read hang report");
         for expected in [
             "=== Tasty Hang Report ===\n",

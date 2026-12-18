@@ -4,6 +4,8 @@
 
 mod common;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::time::{Duration, Instant};
 
 use common::TastyInstance;
@@ -43,7 +45,7 @@ fn surface_ids(server: &TastyInstance) -> Vec<u64> {
 fn disabling_a_plugin_withdraws_its_surface_kinds_and_keeps_open_surfaces() {
     let server = common::shared();
     let dir = tempfile::tempdir().expect("tempdir");
-    let file = dir.path().join("README.md");
+    let file = dir.path().join_local("README.md");
     std::fs::write(&file, "# doc\n").expect("write doc");
     let ws = server.create_workspace("plugin-disable-withdraws");
     let pane_id = server.first_pane_id_in_workspace(ws.id);
@@ -88,6 +90,6 @@ fn disabling_a_plugin_withdraws_its_surface_kinds_and_keeps_open_surfaces() {
             Instant::now() < deadline,
             "다시 켠 뒤에도 그 kind 로 만들 수 없다: {again}"
         );
-        std::thread::sleep(Duration::from_millis(100));
+        tasty_utils::time::sleep(Duration::from_millis(100));
     }
 }

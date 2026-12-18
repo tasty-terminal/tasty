@@ -3,6 +3,7 @@
 //! 문서에는 IPC 메서드 이름도 섞여 있어 문서에만 있는 항목은 검사하지 않는다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::manifest_text::TokenForm;
 
@@ -16,7 +17,7 @@ fn root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = root().join(rel);
+    let path = root().join_local(rel);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 

@@ -2,6 +2,7 @@
 use super::common::{append, fresh, new_effect};
 use crate::*;
 use std::collections::BTreeSet;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn batch(store: &mut EventStore, epoch: WriterEpoch, stream: &str, event: &str) {
     let mut request = CommitRequest::new(epoch);
@@ -152,7 +153,7 @@ fn accumulated_database_and_wal_do_not_consume_pending_preparation_credit() {
         ..Default::default()
     };
     let mut store = crate::EventStore::open_with_admission_budget(
-        &dir.path().join("journal.db"),
+        &dir.path().join_local("journal.db"),
         "test",
         budget,
     )

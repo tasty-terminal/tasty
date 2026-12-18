@@ -86,9 +86,8 @@ fn maintain_memory_at_boot(arc: &std::sync::Arc<std::sync::Mutex<tasty_memory::M
     );
     // memory 값 상한이 task 결과 몫을 남기지 못하면 부팅 때 한 번 알린다.
     tasty_agent::task::record_limit::warn_if_no_result_room(store.config().entry_max_bytes);
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    let now_ms = tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0);
     let mut pruned = 0u64;
     for policy in &crate::store::log_retention::ALL {
@@ -216,6 +215,8 @@ fn run_gui(
     cli: cli::Cli,
     writer_lock: Option<tasty_event_store::WriterLock>,
 ) -> anyhow::Result<std::process::ExitCode> {
+    #[cfg(windows)]
+    let _http_cleanup = crate::host_api::webview::http_profile::Cleanup::start();
     let probe = crate::app::first_run::probe::FirstRunProbe::detect();
     locale::init();
 
@@ -402,6 +403,11 @@ fn run_due_timers(
         match key {
             crate::app::timers::Tick::Busy => {
                 // 화면은 없지만 원격 mirror에 상태를 전달해야 한다. 읽는 곳이 없는 StatusBar 브랜치 캐시는 갱신하지 않는다.
+                engine.live.busy_reports.retain_plugins(|id| {
+                    app.plugin_manager
+                        .as_ref()
+                        .is_some_and(|m| m.is_running(id))
+                });
                 engine.refresh_busy_surfaces();
                 engine.forward_busy_activity(&app.stream_hub);
                 engine.forward_attention(&app.stream_hub);
@@ -601,7 +607,7 @@ fn bootstrap_engine(
             .poll_restore_bootstrap(&engine)
             .map_err(anyhow::Error::msg)?;
         if !app.journal.is_ready(engine.id) {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(1));
         }
     }
     crate::app::task_report::apply(&app.services, boot_settings);
@@ -1083,7 +1089,7 @@ fn drain_headless_publication(
         }
         app.journal
             .deliver_plugin_replies(app.plugin_manager.as_mut());
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
 }
 
@@ -1130,7 +1136,7 @@ fn finish_headless_shutdown(
             );
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
     observer_drain::drain(app, session);
     file_drain::drain_engine(app, session, file_drain);

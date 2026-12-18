@@ -45,6 +45,10 @@ pub fn all_metas() -> &'static [StageMeta] {
 
 const RELEASE_METAS: &[StageMeta] = &[
     StageMeta {
+        id: "screenshot_selector",
+        title_key: "screenshot_queue.capture_title",
+    },
+    StageMeta {
         id: "blank",
         title_key: "fullscreen.blank.title",
     },

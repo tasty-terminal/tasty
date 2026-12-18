@@ -319,7 +319,7 @@ mod linux {
         fn a_stalled_connection_ends_at_the_timeout() {
             let started = Instant::now();
             let result = with_timeout::<()>(Duration::from_millis(50), || {
-                std::thread::sleep(Duration::from_secs(30));
+                tasty_utils::time::sleep(Duration::from_secs(30));
                 Ok(())
             });
             assert!(result.unwrap_err().contains("no reply"));
@@ -350,6 +350,7 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn read(display: &str, wayland: &str, socket: &str) -> DisplayEnv {
         DisplayEnv::from_values(
@@ -475,7 +476,7 @@ mod tests {
     #[test]
     fn no_source_writes_gdk_backend() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut stack = vec![root.join("src"), root.join("crates")];
+        let mut stack = vec![root.join_local("src"), root.join_local("crates")];
         let mut scanned = 0usize;
         let mut writes = Vec::new();
         while let Some(dir) = stack.pop() {

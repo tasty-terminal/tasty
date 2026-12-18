@@ -2,6 +2,8 @@ mod group_failure;
 mod metadata_pipeline;
 mod object_lifecycle;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::*;
 use crate::app::journal::stall_budget::StallBudget;
 use std::time::{Duration, Instant};
@@ -108,7 +110,7 @@ fn category_wire_results_and_rejections_survive_deletion_and_worker_restart() {
             Instant::now() < release_deadline,
             "old test resources were not reaped"
         );
-        std::thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
     }
     session.engine_release = None;
     session.core_state = crate::core::CoreState::new_base();
@@ -179,9 +181,11 @@ fn boot_with(
     )
     .unwrap();
     if let Some(layout) = layout {
-        let directory = tasty_utils::path::tasty_home().unwrap().join("layouts");
+        let directory = tasty_utils::path::tasty_home()
+            .unwrap()
+            .join_local("layouts");
         std::fs::create_dir_all(&directory).unwrap();
-        std::fs::write(directory.join("01.json"), layout.to_string()).unwrap();
+        std::fs::write(directory.join_local("01.json"), layout.to_string()).unwrap();
     }
     let mut journal = JournalApplication::new(wake).unwrap();
     journal
@@ -485,7 +489,7 @@ fn committed_publication_failure_halts_readers_and_fails_all_pending_replies() {
     let home = tasty_utils::path::tasty_home().unwrap();
     drop(journal);
     let store = tasty_event_store::EventStore::open(
-        &home.join("structure/journal.db"),
+        &home.join_local("structure/journal.db"),
         &binding.journal_id,
     )
     .unwrap();
@@ -1173,7 +1177,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
     let (mut session, mut journal) = boot();
     let base = tempfile::tempdir().unwrap();
     let folder = |name: &str| {
-        let dir = base.path().join(name);
+        let dir = base.path().join_local(name);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     };
@@ -1332,7 +1336,7 @@ fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {
         &mut journal,
         request(
             "tab.create",
-            serde_json::json!({"pane_id":pane,"type":"explorer","cwd":base.path().join("missing").to_string_lossy()}),
+            serde_json::json!({"pane_id":pane,"type":"explorer","cwd":base.path().join_local("missing").to_string_lossy()}),
             None,
             907,
         ),

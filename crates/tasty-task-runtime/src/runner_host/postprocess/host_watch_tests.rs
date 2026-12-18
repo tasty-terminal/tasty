@@ -3,6 +3,7 @@
 
 use super::*;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::super::host_watch::HostWatch;
 use crate::process_gone_tests_support::{HostRole, Leftovers, OwnedChild};
@@ -23,8 +24,8 @@ const GROUP_FILE: &str = "group";
 
 /// `dir/name` 에 PID 를 적는다. 임시 파일에 쓰고 이름을 바꿔 읽는 쪽이 반쯤 쓴 값을 보지 않게 한다.
 fn publish(dir: &Path, name: &str, pid: u32) {
-    std::fs::write(dir.join(format!("{name}.tmp")), pid.to_string()).unwrap();
-    std::fs::rename(dir.join(format!("{name}.tmp")), dir.join(name)).unwrap();
+    std::fs::write(dir.join_local(format!("{name}.tmp")), pid.to_string()).unwrap();
+    std::fs::rename(dir.join_local(format!("{name}.tmp")), dir.join_local(name)).unwrap();
 }
 
 fn alive(pid: u32) -> bool {
@@ -109,17 +110,17 @@ fn act_as_host(dir: &Path, script: &str) {
         .pid();
     publish(dir, "watch", watch);
     // 보통은 여기까지 오기 전에 SIGKILL 을 받는다. 받지 못하면 Started 를 버려 그룹을 정리한다.
-    thread::sleep(Duration::from_secs(120));
+    tasty_utils::time::sleep(Duration::from_secs(120));
     drop(started);
 }
 
 /// 호스트 역할로 이 시험을 다시 실행한다. 호스트 출력은 파일로 모아 부모 출력에 섞지 않는다.
 fn run_host(test: &str, dir: &Path, script: &str) -> HostRole {
-    HostRole::spawn(host_command(test, dir, script), dir.join(GROUP_FILE))
+    HostRole::spawn(host_command(test, dir, script), dir.join_local(GROUP_FILE))
 }
 
 fn host_command(test: &str, dir: &Path, script: &str) -> Command {
-    let log = std::fs::File::create(dir.join("host.out")).unwrap();
+    let log = std::fs::File::create(dir.join_local("host.out")).unwrap();
     let mut cmd = Command::new(std::env::current_exe().unwrap());
     cmd.args(["--exact", test, "--nocapture"])
         .env(HOST_DIR_ENV, dir)
@@ -146,7 +147,7 @@ fn hold_at_the_gate(dir: &Path, script: &str) {
         publish(&dir, "leader", leader as u32);
         publish(&dir, "holder", holder.id());
         // 보통은 이 동안 SIGKILL 을 받는다. 받지 못하면 holder 를 버려 끝내고 회수한다.
-        thread::sleep(Duration::from_secs(120));
+        tasty_utils::time::sleep(Duration::from_secs(120));
         drop(holder);
     })));
     let mut cmd = Command::new("sh");
@@ -161,7 +162,7 @@ fn hold_at_the_gate(dir: &Path, script: &str) {
 }
 
 fn host_output(dir: &Path) -> String {
-    std::fs::read_to_string(dir.join("host.out")).unwrap_or_default()
+    std::fs::read_to_string(dir.join_local("host.out")).unwrap_or_default()
 }
 
 fn kill_host(host: &mut HostRole) {
@@ -195,7 +196,10 @@ fn a_grandchild_ends_when_the_host_is_killed() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let (leader_f, member_f) = (dir.path().join("leader"), dir.path().join("member"));
+    let (leader_f, member_f) = (
+        dir.path().join_local("leader"),
+        dir.path().join_local("member"),
+    );
     let script = format!(
         "{}; sleep 297 & {}; wait; echo x",
         write_pid("$$", &leader_f),
@@ -204,7 +208,7 @@ fn a_grandchild_ends_when_the_host_is_killed() {
     let mut host = run_host(GRANDCHILD, dir.path(), &script);
     let mut leftovers = Leftovers::default();
     let wait = Duration::from_secs(10);
-    let pids: Vec<u32> = [&leader_f, &member_f, &dir.path().join("watch")]
+    let pids: Vec<u32> = [&leader_f, &member_f, &dir.path().join_local("watch")]
         .iter()
         .map(|f| {
             let pid = read_pid(f, wait).unwrap_or_else(|| {
@@ -317,7 +321,7 @@ fn judge_grace(killed: Instant, last_alive: Option<Instant>, gone_at: Instant) -
 /// 리더가 일찍 끝났거나 리더나 감시자가 남으면 여기서 실패한다.
 fn ignoring_round() -> bool {
     let dir = tempfile::tempdir().unwrap();
-    let leader_f = dir.path().join("leader");
+    let leader_f = dir.path().join_local("leader");
     let script = format!(
         "trap '' TERM; {}; while :; do sleep 0.2; done",
         write_pid("$$", &leader_f)
@@ -334,7 +338,7 @@ fn ignoring_round() -> bool {
             host_output(dir.path())
         )
     });
-    let watch = read_pid(&dir.path().join("watch"), wait).expect("watch pid");
+    let watch = read_pid(&dir.path().join_local("watch"), wait).expect("watch pid");
     leftovers.push(watch);
     let killed = Instant::now();
     kill_host(&mut host);
@@ -497,17 +501,17 @@ fn a_leader_at_the_gate_ends_without_exec_when_the_host_dies() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let ran = dir.path().join("ran");
+    let ran = dir.path().join_local("ran");
     let script = format!("echo ran > '{}'", ran.display());
     let mut cmd = host_command(GATED, dir.path(), &script);
     cmd.env(HOST_GATE_ENV, "1");
-    let mut host = HostRole::spawn(cmd, dir.path().join(GROUP_FILE));
+    let mut host = HostRole::spawn(cmd, dir.path().join_local(GROUP_FILE));
     let mut leftovers = Leftovers::default();
     let wait = Duration::from_secs(10);
-    let leader = read_pid(&dir.path().join("leader"), wait)
+    let leader = read_pid(&dir.path().join_local("leader"), wait)
         .unwrap_or_else(|| panic!("no leader\nhost output:\n{}", host_output(dir.path())));
     leftovers.push(leader);
-    let holder = read_pid(&dir.path().join("holder"), wait).expect("holder pid");
+    let holder = read_pid(&dir.path().join_local("holder"), wait).expect("holder pid");
     leftovers.push(holder);
     let waiting = alive(leader);
     kill_host(&mut host);
@@ -536,7 +540,7 @@ fn a_finished_postprocess_leaves_no_watch() {
 #[test]
 fn dropping_a_run_after_its_leader_ended_ends_the_rest_of_the_group() {
     let dir = tempfile::tempdir().unwrap();
-    let member_f = dir.path().join("member");
+    let member_f = dir.path().join_local("member");
     let script = format!("sleep 297 & {}; exit 0", write_pid("$!", &member_f));
     let started = spawn(request(&script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
     let leader = started.pid;
@@ -573,7 +577,7 @@ fn releasing_the_watch_sends_no_signal() {
     drop(watch);
     assert!(!Path::new(&format!("/proc/{watch_pid}")).exists());
     // 신호는 비동기로 처리되므로 보냈다면 드러날 시간을 둔다.
-    thread::sleep(Duration::from_millis(500));
+    tasty_utils::time::sleep(Duration::from_millis(500));
     let untouched = leader.try_wait().is_none();
     // 회수 전이면 그룹을 끝내고 회수한다.
     drop(leader);
@@ -627,7 +631,7 @@ fn a_signal_sent_to_the_group_leaves_the_watch_watching() {
             assert_eq!(unsafe { libc::kill(-pgid, signal) }, 0);
         }
         // 신호는 비동기로 처리되므로 감시자가 끝났다면 드러날 시간을 둔다.
-        thread::sleep(Duration::from_millis(300));
+        tasty_utils::time::sleep(Duration::from_millis(300));
         alive(watch_pid)
     };
     watch.abandon();
@@ -692,7 +696,7 @@ fn the_watch_holds_the_group_id_after_the_leader_is_reaped() {
 #[test]
 fn the_watch_is_in_the_group_before_the_command_runs() {
     let dir = tempfile::tempdir().unwrap();
-    let members = dir.path().join("members");
+    let members = dir.path().join_local("members");
     let script = format!("pgrep -g $$ > '{}'; printf '{{}}'", members.display());
     let started = spawn(request(&script)).unwrap_or_else(|r| panic!("spawn: {r:?}"));
     let watch = started.group.host_watch.as_ref().expect("watch").pid();
@@ -712,7 +716,7 @@ fn the_watch_is_in_the_group_before_the_command_runs() {
 fn a_command_does_not_run_when_the_watch_cannot_join() {
     use super::super::host_watch::UNWATCHED_EXECS;
     let dir = tempfile::tempdir().unwrap();
-    let ran = dir.path().join("ran");
+    let ran = dir.path().join_local("ran");
     let mut cmd = Command::new("sh");
     cmd.args(["-c", &format!("echo ran > '{}'", ran.display())]);
     let before = UNWATCHED_EXECS.get();

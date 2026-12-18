@@ -5,6 +5,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 fn writer(items: usize) -> file_writer::FileWriterParts {
     file_writer::start(
@@ -44,7 +45,7 @@ fn patch(reg: &HookHandlerRegistry, priority: i32) {
 #[test]
 fn gated_burst_keeps_receipts_pending_then_saves_latest_and_foreign_section() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("hooks.toml");
+    let path = dir.path().join_local("hooks.toml");
     std::fs::write(&path, "[foreign]\nvalue='keep'\n").unwrap();
     let reg = HookHandlerRegistry::new();
     reg.install_user_config(&path);
@@ -93,7 +94,7 @@ fn gated_burst_keeps_receipts_pending_then_saves_latest_and_foreign_section() {
 #[test]
 fn rejected_latest_remains_dirty_and_shutdown_retries_once_without_duplicate_response() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("hooks.toml");
+    let path = dir.path().join_local("hooks.toml");
     let reg = HookHandlerRegistry::new();
     reg.install_user_config(&path);
     let mut writer = writer(1);
@@ -124,7 +125,7 @@ fn rejected_latest_remains_dirty_and_shutdown_retries_once_without_duplicate_res
 #[test]
 fn corrupt_original_and_external_edit_are_protected_and_failed_reload_keeps_memory() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("hooks.toml");
+    let path = dir.path().join_local("hooks.toml");
     let invalid = "[[handler]]\nid='user/test'\npriority='bad'\n";
     std::fs::write(&path, invalid).unwrap();
     let reg = HookHandlerRegistry::new();
@@ -171,7 +172,7 @@ fn corrupt_original_and_external_edit_are_protected_and_failed_reload_keeps_memo
 #[test]
 fn non_toml_action_is_reported_instead_of_silently_omitted() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("hooks.toml");
+    let path = dir.path().join_local("hooks.toml");
     let reg = HookHandlerRegistry::new();
     reg.install_user_config(&path);
     patch_with(&reg, 1, serde_json::json!({"number":u64::MAX}));

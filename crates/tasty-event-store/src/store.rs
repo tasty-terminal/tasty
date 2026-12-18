@@ -282,7 +282,9 @@ pub fn retry_while_held<T, E>(
         match attempt()? {
             Some(value) => return Ok(Some(value)),
             None if Instant::now() < deadline => {
-                std::thread::sleep(backoff.min(deadline.saturating_duration_since(Instant::now())));
+                tasty_utils::time::sleep(
+                    backoff.min(deadline.saturating_duration_since(Instant::now())),
+                );
                 backoff = (backoff * 2).min(WRITER_LOCK_MAX_BACKOFF);
             }
             None => return Ok(None),

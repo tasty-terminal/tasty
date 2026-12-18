@@ -10,15 +10,16 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 fn repo(rel: &str) -> PathBuf {
-    tasty_doc_guards::repo_root().join(rel)
+    tasty_doc_guards::repo_root().join_local(rel)
 }
 
 fn python() -> PathBuf {
     for dir in ["/usr/bin", "/bin", "/usr/local/bin"] {
-        let p = Path::new(dir).join("python3");
+        let p = Path::new(dir).join_local("python3");
         if p.exists() {
             return p;
         }
@@ -28,8 +29,8 @@ fn python() -> PathBuf {
 
 /// 생성기를 실행한다. (종료 코드, stderr)
 fn generate(cwd: &Path, manifest: &str) -> (i32, String) {
-    std::fs::write(cwd.join("Cargo.toml"), manifest).expect("Cargo.toml");
-    std::fs::write(cwd.join("dir-entry"), "").expect("dir-entry");
+    std::fs::write(cwd.join_local("Cargo.toml"), manifest).expect("Cargo.toml");
+    std::fs::write(cwd.join_local("dir-entry"), "").expect("dir-entry");
     let out = Command::new(python())
         .arg("-I")
         .arg(repo("scripts/lib/rpm_dir_assets.py"))
@@ -60,7 +61,7 @@ fn read_back(cwd: &Path) -> Vec<String> {
              for a in d['assets']:\n\
              \x20   print(' '.join(f'{k}={a[k]!r}' for k in sorted(a)))\n",
         )
-        .arg(cwd.join("out.toml"))
+        .arg(cwd.join_local("out.toml"))
         .output()
         .expect("python3 실행");
     assert!(
@@ -75,7 +76,7 @@ fn read_back(cwd: &Path) -> Vec<String> {
 }
 
 fn mkfile(root: &Path, rel: &str) {
-    let p = root.join(rel);
+    let p = root.join_local(rel);
     std::fs::create_dir_all(p.parent().expect("parent")).expect("mkdir");
     std::fs::write(p, "x").expect("write");
 }
@@ -96,7 +97,7 @@ fn the_generator_keeps_the_assets_and_adds_the_ancestor_directories() {
     mkfile(root, "plugins/com.a/tasty-plugin.toml");
     mkfile(root, "plugins/com.a/lang/en.toml");
     mkfile(root, "plugins/com.b/.hidden/x");
-    std::fs::create_dir_all(root.join("plugins/com.empty/sub")).expect("빈 폴더");
+    std::fs::create_dir_all(root.join_local("plugins/com.empty/sub")).expect("빈 폴더");
     let (rc, err) = generate(root, MANIFEST);
     assert_eq!(rc, 0, "{err}");
     let got = read_back(root);
@@ -155,7 +156,7 @@ fn the_generator_rejects_unsupported_values_and_globs() {
         assert_eq!(rc, 1, "{what}: {err}");
         assert!(err.contains("Error: rpm dir assets:"), "{what}: {err}");
         assert!(
-            !dir.path().join("out.toml").exists(),
+            !dir.path().join_local("out.toml").exists(),
             "{what}: 출력이 남았다"
         );
     }

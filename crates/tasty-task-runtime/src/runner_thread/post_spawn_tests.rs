@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::TaskCreateOpts;
@@ -44,7 +45,7 @@ struct Fixture {
 /// 시작·끝을 표식 파일에 한 줄씩 쓰는 Run task 하나와 크기 1 semaphore.
 fn fixture(faults: Faults) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("runs");
+    let marker = dir.path().join_local("runs");
     let faults = Arc::new(faults);
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
@@ -161,7 +162,7 @@ fn run_to_end(f: &mut Fixture, mut now: u64) {
         if !last && std::mem::replace(&mut started, true) {
             now += 100;
             tick(f, now, &none);
-            std::thread::sleep(Duration::from_millis(20));
+            tasty_utils::time::sleep(Duration::from_millis(20));
         }
         state(f).is_terminal() && holders(f) == 0
     });

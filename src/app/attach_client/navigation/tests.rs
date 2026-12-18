@@ -132,6 +132,7 @@ fn pending_op_focus_for_new_tab_and_split_is_new_resource() {
             direction: SplitAxis::Horizontal,
             surface_kind: "terminal".to_string(),
             params: serde_json::Value::Null,
+            placement: Default::default(),
             inherit_cwd: None,
         },
         StructuralOp::SplitPane {
@@ -139,6 +140,7 @@ fn pending_op_focus_for_new_tab_and_split_is_new_resource() {
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".to_string(),
             params: serde_json::Value::Null,
+            placement: Default::default(),
             inherit_cwd: None,
         },
         StructuralOp::RestoreClosedItem {

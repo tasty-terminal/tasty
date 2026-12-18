@@ -3,6 +3,8 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
+#[cfg(target_os = "linux")]
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_agent::task::postprocess::{
@@ -210,7 +212,7 @@ fn a_grandchild_holding_the_pipe_is_killed_at_the_timeout() {
         .expect("grandchild pid");
     let deadline = Instant::now() + Duration::from_secs(3);
     while !gone(pid) && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
+        tasty_utils::time::sleep(Duration::from_millis(20));
     }
     assert!(gone(pid), "grandchild {pid} is still running");
 }
@@ -220,7 +222,7 @@ fn cancellation_stops_the_process_group() {
     let cancel = std::sync::Arc::new(AtomicU8::new(STOP_NONE));
     let flag = cancel.clone();
     let trigger = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(150));
+        tasty_utils::time::sleep(Duration::from_millis(150));
         flag.store(STOP_CANCELLED, Ordering::Release);
     });
     let started = Instant::now();
@@ -315,6 +317,7 @@ fn the_child_gets_the_host_environment_without_the_outer_session_identities() {
 
 mod through_the_runner {
     use std::path::Path;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use serde_json::{Value, json};
     use tasty_agent::runner::RunnerLoop;
@@ -361,7 +364,7 @@ mod through_the_runner {
             if done(ctx, runner) {
                 return;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(10));
         }
         // 마지막 sleep 뒤 러너를 더 돌리지 않고 한 번 더 읽는다.
         assert!(done(ctx, runner), "{what} did not happen");
@@ -387,7 +390,7 @@ mod through_the_runner {
     #[test]
     fn a_retried_postprocess_runs_again_without_rerunning_the_main_work() {
         let (td, ctx) = fresh_ctx();
-        let log = td.path().join("order.log");
+        let log = td.path().join_local("order.log");
         let log_s = log.display().to_string();
         // 후처리는 세 번째 실행에서야 성공한다. 다음 task 는 그 뒤에 실행돼야 한다.
         let pp = format!(
@@ -471,7 +474,7 @@ mod through_the_runner {
                 .create(1, "gpu", 1, 0)
                 .unwrap()
         });
-        let log_s = td.path().join("order.log").display().to_string();
+        let log_s = td.path().join_local("order.log").display().to_string();
         submit(
             &ctx,
             json!({"contract_version": 2, "tasks": [
@@ -489,7 +492,7 @@ mod through_the_runner {
         tick_until(&ctx, &mut runner, "both finished", |c, _| {
             get(c, "judge").state.is_terminal() && get(c, "other").state.is_terminal()
         });
-        let order = log_lines(&td.path().join("order.log"));
+        let order = log_lines(&td.path().join_local("order.log"));
         // judge 가 먼저 permit 을 얻으면 후처리가 끝날 때까지 other 는 시작하지 않는다.
         if order.first().map(String::as_str) == Some("pp-start") {
             assert_eq!(order, ["pp-start", "pp-end", "other"]);
@@ -508,7 +511,7 @@ mod through_the_runner {
                 .create(1, "gpu", 1, 0)
                 .unwrap()
         });
-        let pidfile = td.path().join("child.pid");
+        let pidfile = td.path().join_local("child.pid");
         let pid_s = pidfile.display().to_string();
         submit(
             &ctx,
@@ -549,7 +552,7 @@ mod through_the_runner {
     #[test]
     fn stopping_the_runner_kills_the_postprocess_and_records_a_cancelled_report() {
         let (td, ctx) = fresh_ctx();
-        let pidfile = td.path().join("child.pid");
+        let pidfile = td.path().join_local("child.pid");
         let pid_s = pidfile.display().to_string();
         submit(
             &ctx,
@@ -608,8 +611,8 @@ fn host_death_helper() {
         return;
     };
     let dir = std::path::PathBuf::from(dir);
-    let leader = dir.join("leader.pid").display().to_string();
-    let grandchild = dir.join("grandchild.pid").display().to_string();
+    let leader = dir.join_local("leader.pid").display().to_string();
+    let grandchild = dir.join_local("grandchild.pid").display().to_string();
     let script = format!(
         "sleep 30 & echo $! > '{grandchild}'; echo $$ > '{leader}'.tmp; mv '{leader}'.tmp '{leader}'; wait"
     );
@@ -625,13 +628,16 @@ fn host_death_helper() {
     // 부모의 HostRole 가 실패 정리에 쓰도록 후처리 그룹 id 를 문을 열기 전(명령이 실행되기 전)에 적는다.
     let group_dir = dir.clone();
     super::host_watch::GATE_HOLD.set(Some(Box::new(move |leader, _gate_w| {
-        std::fs::write(group_dir.join("group.tmp"), leader.to_string()).expect("write group");
-        std::fs::rename(group_dir.join("group.tmp"), group_dir.join("group"))
-            .expect("publish group");
+        std::fs::write(group_dir.join_local("group.tmp"), leader.to_string()).expect("write group");
+        std::fs::rename(
+            group_dir.join_local("group.tmp"),
+            group_dir.join_local("group"),
+        )
+        .expect("publish group");
     })));
     let started = spawn(req).expect("spawn");
     // 신호로 끝나기를 기다린다.
-    std::thread::sleep(Duration::from_secs(60));
+    tasty_utils::time::sleep(Duration::from_secs(60));
     drop(started);
 }
 
@@ -650,10 +656,10 @@ fn the_postprocess_group_gets_sigterm_when_the_host_dies() {
     .env("TASTY_PP_HOST_DEATH_DIR", td.path())
     .stdout(std::process::Stdio::null())
     .stderr(std::process::Stdio::null());
-    let mut host = HostRole::spawn(cmd, td.path().join("group"));
+    let mut host = HostRole::spawn(cmd, td.path().join_local("group"));
     let mut leftovers = Leftovers::default();
     let read_pid = |name: &str| -> Option<i32> {
-        std::fs::read_to_string(td.path().join(name))
+        std::fs::read_to_string(td.path().join_local(name))
             .ok()?
             .trim()
             .parse()

@@ -53,7 +53,7 @@ pub(crate) const IMPORT_CONSUMER: &str = "keybindings_import";
 
 /// 내보내기 파일 선택이 처음 보여 주는 파일 이름. 날짜는 로컬 날짜다.
 pub(crate) fn export_default_name() -> String {
-    export_default_name_in(jiff::Timestamp::now(), &crate::clock::local_zone())
+    export_default_name_in(crate::clock::now(), &crate::clock::local_zone())
 }
 
 fn export_default_name_in(at: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> String {

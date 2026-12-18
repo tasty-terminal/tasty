@@ -11,6 +11,7 @@ use std::{
     },
     thread::{self, JoinHandle},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 pub(super) fn private_home() -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
     fs::set_permissions(d.path(), fs::Permissions::from_mode(0o700)).unwrap();
@@ -51,7 +52,7 @@ pub(super) fn joined(worker: JoinHandle<()>) {
     worker.join().unwrap();
 }
 pub(super) fn roots(home: &Path) -> Vec<PathBuf> {
-    let namespace = home.join("native-http-profiles");
+    let namespace = home.join_local("native-http-profiles");
     if !namespace.exists() {
         return vec![];
     }
@@ -112,7 +113,7 @@ fn owned_worker_claim_is_memory_only_and_exposed_paths_remain_private() {
         assert_eq!(m.mode() & 0o7777, 0o700);
     }
     assert_eq!(
-        fs::metadata(paths.0.join("owner.json"))
+        fs::metadata(paths.0.join_local("owner.json"))
             .unwrap()
             .permissions()
             .mode()
@@ -156,7 +157,7 @@ fn retired_or_unrun_work_never_creates_a_namespace_or_leaks_receiving() {
     let worker = thread::spawn(move || work.run());
     joined(worker);
     assert!(matches!(receipt.poll(), Some(Err(PrepareError::Retired))));
-    assert!(!home.path().join("native-http-profiles").exists());
+    assert!(!home.path().join_local("native-http-profiles").exists());
     let (receipt, work, _wake) = request(
         home.path(),
         Arc::new(AtomicBool::new(true)),
@@ -164,7 +165,7 @@ fn retired_or_unrun_work_never_creates_a_namespace_or_leaks_receiving() {
     );
     drop(work);
     assert!(matches!(receipt.poll(), Some(Err(PrepareError::Worker))));
-    assert!(!home.path().join("native-http-profiles").exists());
+    assert!(!home.path().join_local("native-http-profiles").exists());
     let (receipt, work, _wake) = request(
         home.path(),
         Arc::new(AtomicBool::new(true)),
@@ -174,7 +175,7 @@ fn retired_or_unrun_work_never_creates_a_namespace_or_leaks_receiving() {
     let worker = thread::spawn(move || work.run());
     joined(worker);
     assert!(
-        !home.path().join("native-http-profiles").exists(),
+        !home.path().join_local("native-http-profiles").exists(),
         "cancel before execution must avoid namespace I/O"
     );
 }
@@ -222,9 +223,9 @@ fn namespace_refuses_symlink_and_unsafe_existing_leaf_without_chmod() {
     );
     let home = private_home();
     let outside = private_home();
-    let sentinel = outside.path().join("sentinel");
+    let sentinel = outside.path().join_local("sentinel");
     fs::write(&sentinel, b"outside").unwrap();
-    let leaf = home.path().join("native-http-profiles");
+    let leaf = home.path().join_local("native-http-profiles");
     std::os::unix::fs::symlink(outside.path(), &leaf).unwrap();
     assert!(namespace::prepare(&NamespaceRoot::AppHome(home.path().to_path_buf())).is_err());
     assert_eq!(fs::read(&sentinel).unwrap(), b"outside");
@@ -260,7 +261,7 @@ fn private_namespace_creation_honors_restrictive_umask_in_owned_child() {
         String::from_utf8_lossy(&result.stderr)
     );
     assert!(!Path::new(&format!("/proc/{pid}")).exists());
-    let namespace = home.path().join("native-http-profiles");
+    let namespace = home.path().join_local("native-http-profiles");
     assert_eq!(fs::metadata(namespace).unwrap().mode() & 0o7777, 0o700);
 }
 #[test]

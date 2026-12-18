@@ -13,6 +13,9 @@ pub enum SessionState {
 /// 성공한 사용자 요청의 다음 delta에 한 번 적용할 로컬 포커스 의도.
 #[derive(Debug, Clone)]
 pub enum PendingOpFocus {
+    OpenWorkspace {
+        activate: bool,
+    },
     NewResource,
     /// 옛 포커스가 사라졌으면 우선순위 순서의 원격 ID 후보 중 남은 surface를 선택한다.
     Close {

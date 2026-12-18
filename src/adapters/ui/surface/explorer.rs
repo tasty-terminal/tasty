@@ -408,7 +408,7 @@ fn toolbar(
             ui,
             theme,
             icons::CHEVRON_UP,
-            tab.can_go_up(),
+            view.parent_target(panel.current_root()).is_some(),
             t("explorer.nav.up"),
         ) && action.is_none()
         {
@@ -1010,7 +1010,7 @@ fn handle_background_context(
 }
 
 /// 단일/토글/범위 선택 처리 (modifiers 반영). 더블클릭이면 폴더는 이동, 파일은 연다.
-/// `..` 는 상위 이동만 하고 선택 대상이 아니다.
+/// `..` 는 단독 탐색 선택만 허용한다.
 fn handle_entry_interaction(
     ui: &egui::Ui,
     view: &mut ExplorerView,
@@ -1022,15 +1022,12 @@ fn handle_entry_interaction(
         if action.is_none() {
             *action = Some(view::keys::open_action(entry));
         }
-    } else if clicked && entry.name != ".." {
+    } else if clicked && entry.name == ".." {
+        view.select_parent();
+    } else if clicked {
         let mods = ui.input(|i| i.modifiers);
         view.click_select(&entry.path, mods.command || mods.ctrl, mods.shift);
     }
-}
-
-/// current 에 부모가 있으면(파일시스템 루트 아님) `..` 상위 이동 대상 경로.
-fn parent_nav_target(current: &Path) -> Option<PathBuf> {
-    current.parent().map(|p| p.to_path_buf())
 }
 
 /// 이번 프레임에 들어온 문자 입력을 타입어헤드로 처리해 선택할 항목과 스크롤 대상을
@@ -1080,7 +1077,7 @@ fn apply_type_ahead(ui: &egui::Ui, view: &mut ExplorerView, input: &ExplorerInpu
 }
 
 /// 합성 `..` 엔트리. **렌더 전용** — `view.entries`/선택/상태줄/컨텍스트 메뉴에는 절대
-/// 넣지 않는다. 각 뷰가 목록 앞에 특수 행으로 그리고 `Navigate(parent)` 만 emit 한다.
+/// 넣지 않는다. 탐색 선택과 열기만 허용한다.
 fn dotdot_entry(parent: PathBuf) -> DirEntryInfo {
     DirEntryInfo {
         path: parent,
@@ -1127,7 +1124,9 @@ fn grid_view(
         metrics: grid_metrics(theme, font),
         parent: tasty_ui_widgets::RowParent::bed(view.bed_focused),
     };
-    let parent = parent_nav_target(root).filter(|_| view.search_root().is_none());
+    let parent = view
+        .parent_target(root)
+        .filter(|_| view.search_root().is_none());
     let lead = usize::from(parent.is_some());
     let at = create::place::slot_index(view);
     let count = view.shown_count() + usize::from(at.is_some());
@@ -1144,10 +1143,8 @@ fn grid_view(
         if let Some(p) = &parent {
             let (dd, up) = (dotdot_entry(p.clone()), EntryCtx { query: "", ..ctx });
             let tinted = view.ops.drag.drops_on(&dd.path);
-            let resp = grid_cell(ui, &up, &dd, (false, false, tinted), None);
-            if resp.double_clicked() && action.is_none() {
-                *action = Some(ExplorerAction::Navigate(p.clone()));
-            }
+            let resp = grid_cell(ui, &up, &dd, (view.selected.parent, false, tinted), None);
+            view::cursor::parent_response(ui, theme, view, &dd, resp, action);
         }
         create::place::grid_run(ui, &ctx, view, at, 0..in_first, target, action);
     });
@@ -1281,23 +1278,24 @@ fn list_view(
 ) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let query = view.find_query().to_owned();
-    if let Some(p) = parent_nav_target(root).filter(|_| view.search_root().is_none()) {
+    if let Some(p) = view
+        .parent_target(root)
+        .filter(|_| view.search_root().is_none())
+    {
         let up = icons::FOLDER;
         let dd = dotdot_entry(p.clone());
-        let rest = entry_style::RowInk::at_rest(view, &dd, false);
+        let rest = entry_style::RowInk::at_rest(view, &dd, view.selected.parent);
         let (resp, _) = tree_row_with_tail_fg(
             ui,
             theme,
             Some(&|ui, rect, c| up.image(rect.height(), c).paint_at(ui, rect)),
             "..",
             "",
-            false,
+            view.selected.parent,
             0.0,
             Some(rest.name(theme, &dd, theme.tree_row_fg())),
         );
-        if resp.double_clicked() && action.is_none() {
-            *action = Some(ExplorerAction::Navigate(p));
-        }
+        view::cursor::parent_response(ui, theme, view, &dd, resp, action);
     }
     let row_h = theme.tree_row_height().value();
     let at = create::place::slot_index(view);
@@ -1400,7 +1398,7 @@ fn detail_view(
     };
     let search_root = view.search_root().map(Path::to_path_buf);
     // 하위 폴더 검색 결과는 목록을 대신하므로 `..` 를 두지 않는다.
-    let parent = parent_nav_target(root).filter(|_| search_root.is_none());
+    let parent = view.parent_target(root).filter(|_| search_root.is_none());
     let query = view.find_query().to_owned();
     // 합성 행을 포함한 번호를 원본 목록 번호로 옮겨 화면에 걸친 행만 빌린다.
     let dotdot = parent.map(dotdot_entry);
@@ -1408,7 +1406,11 @@ fn detail_view(
     let at = create::place::slot_index(view);
     let lead = usize::from(dotdot.is_some());
     let editor_row = at.map(|a| lead + a);
-    let scroll_row = scroll_target(view).map(|i| lead + create::place::virtual_index(at, i));
+    let scroll_row = if view.reveal_parent() {
+        Some(0)
+    } else {
+        scroll_target(view).map(|i| lead + create::place::virtual_index(at, i))
+    };
     let count = lead + view.shown_count() + usize::from(placeholder.is_some());
     let row_at = |i: usize| {
         let row = if i < lead {
@@ -1437,16 +1439,13 @@ fn detail_view(
             theme,
             count,
             row_at,
-            // `..`(name == "..", read_dir 은 이 이름을 반환하지 않음) 는 선택 대상 아님.
-            |(_, row): &(usize, &DirEntryInfo)| {
-                row.name != ".." && view.selected.contains(&row.path)
-            },
+            |(_, row): &(usize, &DirEntryInfo)| view.row_selected(row),
             |ui, th, &(index, row), col| {
                 if col == 0 && drawn_name_cell.get().is_none() {
                     drawn_name_cell.set(Some((index, ui.max_rect())));
                 }
                 let cut = cut_pending.contains(&row.path);
-                let sel = row.name != ".." && view.selected.contains(&row.path);
+                let sel = view.row_selected(row);
                 let ink = entry_style::RowInk::in_table(ui, view, row, cut, sel);
                 // 하위 폴더 검색은 Name 뒤에 Folder 를 두고 Type 을 뺀다. 열 번호를 평소 배치로 옮긴다.
                 let col = match (&search_root, col) {
@@ -1459,6 +1458,9 @@ fn detail_view(
                 let text = match col {
                     0 if row.name.is_empty() => return editor_cell.set(Some(ui.max_rect())),
                     0 => {
+                        if blank {
+                            view.parent_ring(ui, th, ui.max_rect());
+                        }
                         self::view::drag::note_row(ui, row);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = th.spacing_sm.value();

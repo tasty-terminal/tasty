@@ -39,9 +39,8 @@ pub(crate) fn apply_elevation_grant_if_any(
     let Some((agent_id, permission, ttl_ms)) = elevation_grant_decision(record, choice) else {
         return;
     };
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+    let now_ms = tasty_utils::time::unix_millis(tasty_utils::time::now_system())
+        .map(|value| value as u64)
         .unwrap_or(0);
     let bytes = agent_id.len() + permission.len();
     let (body_agent, body_permission) = (agent_id.clone(), permission.clone());

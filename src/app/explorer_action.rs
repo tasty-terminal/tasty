@@ -11,6 +11,12 @@ pub(super) fn apply_bound_explorer_command(
     if !target.current(&engine.as_ref()) {
         return ExplorerCommandOutcome::StaleTarget;
     }
+    let remote = target.mirror_workspace().map(|ws| {
+        engine.remote.client.explorer_hosts.get(&ws).map_or(
+            tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
+            |host| host.syntax,
+        )
+    });
     let Some(panel) = engine
         .surface_object_mut(target.surface_id())
         .and_then(|surface| {
@@ -21,14 +27,18 @@ pub(super) fn apply_bound_explorer_command(
     else {
         return ExplorerCommandOutcome::NotExplorer;
     };
-    apply_to_explorer_panel(panel, request.command());
+    apply_to_explorer_panel(panel, request.command(), remote);
     #[cfg(feature = "gui")]
     engine.publish_explorer_navigation(target.surface_id());
     engine.mark_layout_dirty();
     ExplorerCommandOutcome::Applied
 }
 
-fn apply_to_explorer_panel(ex: &mut crate::model::ExplorerPanel, command: &ExplorerCommand) {
+fn apply_to_explorer_panel(
+    ex: &mut crate::model::ExplorerPanel,
+    command: &ExplorerCommand,
+    remote: Option<tasty_remote::remote_path_syntax::RemoteSyntax>,
+) {
     use ExplorerCommand as C;
     match command {
         C::Navigate(p) => {
@@ -41,7 +51,18 @@ fn apply_to_explorer_panel(ex: &mut crate::model::ExplorerPanel, command: &Explo
             ex.active_tab_mut().go_forward();
         }
         C::Up => {
-            ex.active_tab_mut().go_up();
+            if let Some(syntax) = remote {
+                let raw = ex.current_root().to_string_lossy();
+                let path = tasty_utils::host_path::RemotePath::new(
+                    syntax.for_path(&raw),
+                    raw.into_owned(),
+                );
+                if let Some(parent) = path.parent() {
+                    ex.active_tab_mut().navigate_to(parent.wire().into());
+                }
+            } else {
+                ex.active_tab_mut().go_up();
+            }
         }
         C::ViewMode(m) => {
             ex.active_tab_mut().view_mode = *m;
@@ -74,6 +95,7 @@ mod tests {
     use crate::model::{ExplorerPanel, ExplorerViewMode, SortColumn, SortDir};
     use crate::runtime::engine_session::EngineSession;
     use crate::runtime::surface_binding::SurfaceBinding;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn panel(session: &mut EngineSession, sid: u32) -> &ExplorerPanel {
         session
@@ -91,12 +113,36 @@ mod tests {
 
     /// 모든 명령이 활성 내부 탭 또는 내부 탭 목록을 바꾸고 레이아웃을 dirty로 표시한다. 탭은 index로 고른다.
     #[test]
+    fn up_uses_remote_roots_and_history() {
+        use tasty_remote::remote_path_syntax::RemoteSyntax;
+        use tasty_utils::host_path::PathSyntax;
+        for (syntax, root, child) in [
+            (PathSyntax::Windows, r"C:\", r"C:\docs"),
+            (
+                PathSyntax::Windows,
+                r"\\share\folder\",
+                r"\\share\folder\docs",
+            ),
+            (PathSyntax::Posix, "/", r"/a\b"),
+        ] {
+            let mut panel = ExplorerPanel::new(1, child.into());
+            let remote = Some(RemoteSyntax::Announced(syntax));
+            super::apply_to_explorer_panel(&mut panel, &C::Up, remote);
+            assert_eq!(panel.current_root().to_str(), Some(root));
+            super::apply_to_explorer_panel(&mut panel, &C::Up, remote);
+            assert_eq!(panel.current_root().to_str(), Some(root));
+            super::apply_to_explorer_panel(&mut panel, &C::Back, remote);
+            assert_eq!(panel.current_root().to_str(), Some(child));
+        }
+    }
+
+    #[test]
     fn every_command_changes_the_bound_explorer_and_marks_the_layout_dirty() {
         let (_state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
         let target = SurfaceBinding::capture(&session.read(), sid).expect("binding");
         assert!(session.persistence.dirty.dirty_since().is_none());
 
-        let sub = root.join("sub");
+        let sub = root.join_local("sub");
         assert_eq!(
             send(&mut session, &target, C::Navigate(sub.clone())),
             Outcome::Applied
@@ -164,7 +210,7 @@ mod tests {
             .remove_mirror_workspace(sid)
             .expect("mirror workspace");
 
-        let away = root.join("away");
+        let away = root.join_local("away");
         assert_eq!(
             send(&mut session, &target, C::Navigate(away.clone())),
             Outcome::StaleTarget,

@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use base64::Engine;
 use sha2::{Digest, Sha256};
@@ -61,7 +62,7 @@ fn settle(themes: &mut HubThemes) -> Option<Finished> {
             return finished;
         }
         assert!(std::time::Instant::now() < deadline, "the worker is stuck");
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
     }
 }
 
@@ -87,13 +88,13 @@ fn a_theme_is_found_installed_and_removed() {
     assert_eq!(themes.installed["abc"].theme_id, "ocean");
     // 첫 설치가 폴더를 만들었어도 내장 테마가 함께 있다.
     for id in ["ocean", "mocha", "latte"] {
-        assert!(dir.join(format!("{id}.toml")).exists(), "{id}");
+        assert!(dir.join_local(format!("{id}.toml")).exists(), "{id}");
     }
 
     themes.change("abc", Change::Remove, &ctx);
     assert_eq!(settle(&mut themes), Some(Finished::Removed));
     assert!(themes.installed.is_empty());
-    assert!(!dir.join("ocean.toml").exists());
+    assert!(!dir.join_local("ocean.toml").exists());
 }
 
 #[test]
@@ -113,7 +114,7 @@ fn failures_stay_where_they_happened() {
         Some((item, Change::Install, HubError::Mismatch)) if item == "abc"
     ));
     assert!(matches!(themes.listing, Listing::Ready(_)));
-    assert!(!dir.join("ocean.toml").exists());
+    assert!(!dir.join_local("ocean.toml").exists());
 
     // 서버가 끝나 더는 연결할 수 없다.
     themes.search(&ctx);

@@ -306,7 +306,7 @@ mod tests {
         .join()
         .expect("spawner-caller thread panicked");
         // 호출 스레드가 끝난 뒤에도 자식이 살아 있는지 잠시 후 확인한다.
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(300));
         let state = child.try_wait().expect("try_wait failed");
         // 테스트 종료 전 정리 (살아있을 때만 의미 있음).
         let _ = child.kill(); // 정리 시도이며 종료 상태는 아래에서 확인한다.

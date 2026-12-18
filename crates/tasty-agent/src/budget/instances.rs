@@ -8,6 +8,7 @@
 //! 디렉터리는 사용자마다 따로다. 다른 사용자의 인스턴스는 보이지 않는다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +32,7 @@ pub fn registry_dir() -> Option<PathBuf> {
 }
 
 fn file_of(dir: &Path, pid: u32) -> PathBuf {
-    dir.join(format!("{pid}.json"))
+    dir.join_local(format!("{pid}.json"))
 }
 
 /// 이 인스턴스의 기록을 둔다. 예산이 없으면(`budget_set` 이 거짓) 기록을 지운다.
@@ -45,7 +46,7 @@ pub fn publish(dir: &Path, record: &InstanceRecord, budget_set: bool) -> std::io
     }
     let body = serde_json::to_vec(record).map_err(std::io::Error::other)?;
     // 읽는 쪽이 반쯤 쓴 파일을 보지 않게 옆에 쓰고 이름을 바꾼다.
-    let staged = dir.join(format!("{}.json.tmp", record.pid));
+    let staged = dir.join_local(format!("{}.json.tmp", record.pid));
     std::fs::write(&staged, body)?;
     std::fs::rename(&staged, &path)
 }
@@ -89,16 +90,17 @@ pub fn others(dir: &Path, me: u32, probe: &dyn OwnerProbe) -> Vec<InstanceRecord
 mod imp {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     use std::path::{Path, PathBuf};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 사용자 런타임 디렉터리가 있으면 그 아래, 없으면 임시 디렉터리의 사용자별 이름이다.
     pub fn location() -> Option<PathBuf> {
         match std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-            Some(runtime) => Some(PathBuf::from(runtime).join("tasty-budget")),
+            Some(runtime) => Some(PathBuf::from(runtime).join_local("tasty-budget")),
             None => {
                 // SAFETY: geteuid 는 인자도 실패도 없다.
                 let uid = unsafe { libc::geteuid() };
                 // 이유: 같은 사용자의 인스턴스들이 서로의 기록을 읽는 공유 등록부다. 파일은 PID 로 가른다.
-                Some(std::env::temp_dir().join(format!("tasty-budget-{uid}")))
+                Some(std::env::temp_dir().join_local(format!("tasty-budget-{uid}")))
             }
         }
     }
@@ -121,11 +123,12 @@ mod imp {
 #[cfg(not(unix))]
 mod imp {
     use std::path::{Path, PathBuf};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// Windows 의 임시 디렉터리는 사용자마다 따로다.
     pub fn location() -> Option<PathBuf> {
         // 이유: 같은 사용자의 인스턴스들이 서로의 기록을 읽는 공유 등록부다. 파일은 PID 로 가른다.
-        Some(std::env::temp_dir().join("tasty-budget"))
+        Some(std::env::temp_dir().join_local("tasty-budget"))
     }
 
     pub fn prepare(dir: &Path) -> bool {
@@ -205,9 +208,9 @@ mod tests {
     #[test]
     fn a_missing_directory_and_stray_files_list_nothing() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(others(&dir.path().join("absent"), 1, &Probe).is_empty());
-        std::fs::write(dir.path().join("2.json"), b"not json").unwrap();
-        std::fs::write(dir.path().join("notes.txt"), b"{}").unwrap();
+        assert!(others(&dir.path().join_local("absent"), 1, &Probe).is_empty());
+        std::fs::write(dir.path().join_local("2.json"), b"not json").unwrap();
+        std::fs::write(dir.path().join_local("notes.txt"), b"{}").unwrap();
         assert!(others(dir.path(), 1, &Probe).is_empty());
     }
 }

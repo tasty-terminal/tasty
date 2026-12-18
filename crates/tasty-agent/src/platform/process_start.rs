@@ -219,7 +219,7 @@ mod tests {
             .expect("spawn sleep");
         let pid = child.id();
         let t = start_time(pid).expect("start time of the running child");
-        std::thread::sleep(std::time::Duration::from_millis(600));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(600));
         assert_eq!(
             start_time(pid),
             Some(t),

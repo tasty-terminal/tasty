@@ -151,15 +151,15 @@ fn owner_bounds() {
 }
 
 fn replacement_config(root: &std::path::Path, live: Arc<AtomicBool>) -> ContextConfig {
-    wait(|| root.join("next-proxy").exists());
-    let expected = std::fs::read_to_string(root.join("next-expected")).unwrap();
+    wait(|| root.join_local("next-proxy").exists());
+    let expected = std::fs::read_to_string(root.join_local("next-expected")).unwrap();
     let expected: [u8; 32] = (0..32)
         .map(|i| u8::from_str_radix(&expected[i * 2..i * 2 + 2], 16).unwrap())
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
     let mut config = config(live);
-    config.proxy_uri = std::fs::read_to_string(root.join("next-proxy")).unwrap();
+    config.proxy_uri = std::fs::read_to_string(root.join_local("next-proxy")).unwrap();
     config.expected_leaf = Arc::new(move |host, port| {
         (host == "localhost" && port == fixture_port("HTTPS")).then_some(expected)
     });
@@ -184,7 +184,7 @@ pub(super) fn post_cookie(case: &str) {
             .unwrap_or_else(|e| panic!("{e:?}"));
         live.store(false, Ordering::Release);
         let root = std::path::PathBuf::from(std::env::var("DE_FIXTURE_ROOT").unwrap());
-        std::fs::write(root.join("retire-endpoint"), b"retire").unwrap();
+        std::fs::write(root.join_local("retire-endpoint"), b"retire").unwrap();
         // The driver writes next-proxy only AFTER closing and joining old sockets.
         let cfg = replacement_config(&root, Arc::new(AtomicBool::new(true)));
         let result = Rc::new(RefCell::new(Vec::new()));
@@ -218,7 +218,7 @@ pub(super) fn post_cookie(case: &str) {
 
 fn joined_config() -> ContextConfig {
     let root = std::path::PathBuf::from(std::env::var("DE_FIXTURE_ROOT").unwrap());
-    std::fs::write(root.join("retire-endpoint"), b"retire").unwrap();
+    std::fs::write(root.join_local("retire-endpoint"), b"retire").unwrap();
     replacement_config(&root, Arc::new(AtomicBool::new(true)))
 }
 fn cleared(token: RetiredView, config: ContextConfig) -> ReadyView {
@@ -331,7 +331,7 @@ pub(super) fn epoch() {
         .expect("loaded native main resource");
     let root = std::path::PathBuf::from(std::env::var("DE_FIXTURE_ROOT").unwrap());
     let certificate =
-        gio::TlsCertificate::from_file(root.parent().unwrap().join("owned.pem")).unwrap();
+        gio::TlsCertificate::from_file(root.parent().unwrap().join_local("owned.pem")).unwrap();
     let emit = |resource: &webkit2gtk::WebResource| {
         resource.emit_by_name::<()>(
             "failed-with-tls-errors",

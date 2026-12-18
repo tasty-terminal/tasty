@@ -158,6 +158,7 @@ fn a_remote_creation_leaves_the_server_selection_where_it_was() {
             inherit_cwd: None,
         },
         StructuralOp::SplitPane {
+            placement: tasty_ipc::stream::SplitPlacement::Before,
             anchor_surface_id: client_choice,
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".into(),
@@ -191,6 +192,14 @@ fn a_remote_creation_leaves_the_server_selection_where_it_was() {
             "op {op_id} moved the server View selection"
         );
     }
+    let ids = session.core_state.local_workspaces()[0]
+        .pane_layout()
+        .all_pane_ids();
+    assert_eq!(ids.len(), 2);
+    assert_eq!(
+        ids[1], before.1,
+        "the original pane follows the inserted pane"
+    );
     assert_eq!(pane_count(&session), panes_before + 1, "the split ran");
     assert_eq!(
         session.core_state.local_workspaces()[0]

@@ -6,7 +6,7 @@ mod bulk;
 mod connection;
 mod copy_waits;
 mod dispatch;
-mod documents;
+pub(super) mod documents;
 mod forward;
 mod git_query;
 mod graph_hop;

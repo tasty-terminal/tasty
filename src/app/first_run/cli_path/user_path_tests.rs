@@ -139,8 +139,8 @@ fn a_stored_folder_missing_from_the_process_path_is_not_written_again() {
 #[test]
 fn detection_reports_registration_and_other_first() {
     let dir = tempfile::tempdir().unwrap();
-    let entry = dir.path().join("tasty.exe");
-    let other = dir.path().join("other.exe");
+    let entry = dir.path().join_local("tasty.exe");
+    let other = dir.path().join_local("other.exe");
     std::fs::write(&entry, "").unwrap();
     std::fs::write(&other, "").unwrap();
     let s = store(r"C:\tools", true);
@@ -158,10 +158,10 @@ fn detection_reports_registration_and_other_first() {
 #[test]
 fn the_msi_layout_takes_priority_over_a_portable_copy() {
     let dir = tempfile::tempdir().unwrap();
-    let exe = dir.path().join("tasty.exe");
+    let exe = dir.path().join_local("tasty.exe");
     std::fs::write(&exe, b"fixture").unwrap();
-    let zip = dir.path().join("tasty-zip.layout");
-    let msi = dir.path().join("tasty-msi.layout");
+    let zip = dir.path().join_local("tasty-zip.layout");
+    let msi = dir.path().join_local("tasty-msi.layout");
     assert_eq!(InstallSource::detect(&exe), InstallSource::Unknown);
     std::fs::write(&zip, b"wrong").unwrap();
     assert_eq!(InstallSource::detect(&exe), InstallSource::Unknown);

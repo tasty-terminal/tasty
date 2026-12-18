@@ -629,8 +629,7 @@ mod tests {
     fn unique_socket_path(suffix: &str) -> std::path::PathBuf {
         // macOS의 SUN_LEN(~104B) 제한 — 짧게 유지. /tmp는 모든 unix에 존재.
         let pid = std::process::id();
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         std::path::PathBuf::from(format!(
@@ -660,7 +659,7 @@ mod tests {
             reader.read_line(&mut line).unwrap();
             writeln!(stream, "{{\"auth_ack\":{{\"ok\":true}}}}").expect("fake host: ack");
             stream.flush().expect("fake host: flush");
-            thread::sleep(Duration::from_millis(200));
+            tasty_utils::time::sleep(Duration::from_millis(200));
             drop(stream);
             // cleanup — server thread 종료 시 socket file 삭제. NotFound는 정상.
             if let Err(e) = std::fs::remove_file(&path_clone)
@@ -697,7 +696,7 @@ mod tests {
             )
             .expect("fake host: reject");
             stream.flush().expect("fake host: flush");
-            thread::sleep(Duration::from_millis(50));
+            tasty_utils::time::sleep(Duration::from_millis(50));
             if let Err(e) = std::fs::remove_file(&path_clone)
                 && e.kind() != std::io::ErrorKind::NotFound
             {

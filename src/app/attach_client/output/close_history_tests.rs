@@ -8,6 +8,7 @@ use std::sync::{Arc, Weak};
 
 fn result(op_id: u64, history_omitted: Option<u32>) -> MirrorEvent {
     let payload = serde_json::to_vec(&StreamControl::StructuralResult {
+        created_workspace_id: None,
         created_surface_id: None,
         op_id,
         ok: true,

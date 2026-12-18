@@ -7,6 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 const GUIDE: &str = "docs/dev-guide/release.md";
@@ -21,7 +22,7 @@ fn repo_root() -> PathBuf {
 
 /// release.yml의 업로드 대상을 (이름, 잡) 쌍으로 읽는다.
 fn uploaded(root: &Path) -> BTreeSet<(String, String)> {
-    let text = std::fs::read_to_string(root.join(".github/workflows/release.yml"))
+    let text = std::fs::read_to_string(root.join_local(".github/workflows/release.yml"))
         .expect("release.yml 을 읽지 못했다");
     let mut job = String::new();
     let mut out = BTreeSet::new();
@@ -54,7 +55,7 @@ fn uploaded(root: &Path) -> BTreeSet<(String, String)> {
 
 /// 가이드 "릴리스 자산" 절의 표에서 (이름, 잡) 쌍을 읽는다. 다른 절의 표는 읽지 않는다.
 fn documented(root: &Path) -> BTreeSet<(String, String)> {
-    let text = std::fs::read_to_string(root.join(GUIDE)).expect("release.md 를 읽지 못했다");
+    let text = std::fs::read_to_string(root.join_local(GUIDE)).expect("release.md 를 읽지 못했다");
     let start = text
         .find(&format!("{SECTION}\n"))
         .unwrap_or_else(|| panic!("{GUIDE} 에 `{SECTION}` 절이 없다"));
@@ -110,10 +111,10 @@ fn both_readers_answer_on_a_substituted_tree() {
     let probe = Scratch::new("release-assets-reader");
     let dir = probe.path();
 
-    let wf = dir.join(".github/workflows");
+    let wf = dir.join_local(".github/workflows");
     std::fs::create_dir_all(&wf).expect("합성 워크플로 트리를 만들지 못했다");
     std::fs::write(
-        wf.join("release.yml"),
+        wf.join_local("release.yml"),
         concat!(
             "jobs:\n",
             "  build-a:\n",
@@ -147,10 +148,10 @@ fn both_readers_answer_on_a_substituted_tree() {
         "업로드 판독이 합성 트리에서 다른 답을 냈다"
     );
 
-    let docs = dir.join("docs/dev-guide");
+    let docs = dir.join_local("docs/dev-guide");
     std::fs::create_dir_all(&docs).expect("합성 문서 트리를 만들지 못했다");
     std::fs::write(
-        docs.join("release.md"),
+        docs.join_local("release.md"),
         concat!(
             "## 앞 절\n\n| `before-decoy` | `build-a` | x |\n\n",
             "## 릴리스 자산\n\n| 자산 | 업로드 잡 | 종류 |\n|---|---|---|\n",

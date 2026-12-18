@@ -2,6 +2,7 @@
 use super::*;
 use crate::app::file_writer::settle::{HANG_LIMIT, settle};
 use std::time::Instant;
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 #[test]
 fn new_gui_key_uses_worker_receipts_and_duplicate_failure_never_replaces_its_secret() {
@@ -19,7 +20,7 @@ fn new_gui_key_uses_worker_receipts_and_duplicate_failure_never_replaces_its_sec
         .with_file_writer(writer)
         .build()
         .unwrap();
-    let held = file_replace::lock(&root.join("passkeys.toml")).unwrap();
+    let held = file_replace::lock(&root.join_local("passkeys.toml")).unwrap();
     let form = PasskeyForm {
         name: "owned".into(),
         kind: "inline".into(),
@@ -30,7 +31,7 @@ fn new_gui_key_uses_worker_receipts_and_duplicate_failure_never_replaces_its_sec
     let ticket =
         files::submit(&core, request).unwrap_or_else(|error| panic!("{}", error.message()));
     assert!(files::poll(&ticket).is_none());
-    assert!(!root.join("passkeys/owned").exists());
+    assert!(!root.join_local("passkeys/owned").exists());
     drop(held);
     let output = receive(&mut core, &ticket).unwrap_or_else(|error| panic!("{}", error.message()));
     assert!(matches!(output.value, files::Value::Passkey(ref value) if !value.replaced));
@@ -54,7 +55,7 @@ fn new_gui_key_uses_worker_receipts_and_duplicate_failure_never_replaces_its_sec
         -32041
     );
     assert_eq!(
-        std::fs::read_to_string(root.join("passkeys/owned")).unwrap(),
+        std::fs::read_to_string(root.join_local("passkeys/owned")).unwrap(),
         "first-private-fixture"
     );
     let counts = core.file_writer_stats().unwrap().1;

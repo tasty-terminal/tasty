@@ -47,6 +47,7 @@ fn flags_hidden(flags: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn only_the_hidden_attribute_bit_counts_on_windows() {
@@ -73,7 +74,7 @@ mod tests {
     #[test]
     fn other_systems_have_no_os_hidden_mark() {
         let dir = tempfile::tempdir().expect("temp dir");
-        std::fs::write(dir.path().join("plain"), b"").expect("write");
+        std::fs::write(dir.path().join_local("plain"), b"").expect("write");
         let entries: Vec<_> = std::fs::read_dir(dir.path())
             .expect("read dir")
             .filter_map(Result::ok)
@@ -104,9 +105,9 @@ mod tests {
             .write(true)
             .create_new(true)
             .attributes(FILE_ATTRIBUTE_HIDDEN)
-            .open(dir.path().join("marked.txt"))
+            .open(dir.path().join_local("marked.txt"))
             .expect("create hidden file");
-        std::fs::write(dir.path().join("plain.txt"), b"").expect("write");
+        std::fs::write(dir.path().join_local("plain.txt"), b"").expect("write");
         assert_eq!(
             listed(dir.path()),
             [("marked.txt".into(), true), ("plain.txt".into(), false)]
@@ -119,10 +120,10 @@ mod tests {
     #[test]
     fn a_file_flagged_hidden_is_listed_as_os_hidden_but_its_link_is_not() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let marked = dir.path().join("marked.txt");
+        let marked = dir.path().join_local("marked.txt");
         std::fs::write(&marked, b"").expect("write");
-        std::fs::write(dir.path().join("plain.txt"), b"").expect("write");
-        std::os::unix::fs::symlink(&marked, dir.path().join("to-marked")).expect("symlink");
+        std::fs::write(dir.path().join_local("plain.txt"), b"").expect("write");
+        std::os::unix::fs::symlink(&marked, dir.path().join_local("to-marked")).expect("symlink");
         let status = std::process::Command::new("chflags")
             .arg("hidden")
             .arg(&marked)

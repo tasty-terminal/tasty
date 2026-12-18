@@ -2,7 +2,7 @@
 use super::*;
 
 fn sql(home: &std::path::Path) -> rusqlite::Connection {
-    rusqlite::Connection::open(home.join("structure/journal.db")).unwrap()
+    rusqlite::Connection::open(home.join_local("structure/journal.db")).unwrap()
 }
 
 fn rename() -> Work {

@@ -152,7 +152,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 82);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 85);
 }
 
 #[test]
@@ -1276,4 +1276,28 @@ fn sub_event_presets_reset_only_combos_and_incomplete_slots_do_not_conflict() {
     assert_eq!(kb.sub_events[9].key, "ctrl+tab");
     assert_eq!(kb.sub_events[9].action, super::SubEventAction::PrevTab);
     assert!(kb.sub_events[9].combo.is_empty());
+}
+
+#[test]
+fn queue_commands_start_unbound_and_conflict_with_each_other() {
+    let keys = [
+        "screenshot_queue_start",
+        "screenshot_queue_paste_one",
+        "screenshot_queue_paste_all",
+    ];
+    for name in KeybindingSettings::preset_names() {
+        let mut bindings = KeybindingSettings::preset_by_name(name).unwrap();
+        for key in keys {
+            assert!(bindings.get_bindings(key).unwrap().is_empty());
+        }
+        assert!(bindings.add_binding(keys[1], "ctrl+alt+i".into()));
+        assert_eq!(
+            bindings
+                .find_conflict(keys[2], "ctrl+alt+i")
+                .map(|(id, _)| id),
+            Some(keys[1])
+        );
+        assert!(bindings.clear_field(keys[1]));
+        assert!(bindings.find_conflict(keys[2], "ctrl+alt+i").is_none());
+    }
 }

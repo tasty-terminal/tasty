@@ -6,6 +6,7 @@
 //! 규칙은 [i18n 가이드](../../../docs/dev-guide/i18n.md)의 하드코딩 허용 예외를 따른다.
 
 use std::path::Path;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// t 또는 t_로 시작하는 이름의 호출을 번역 함수로 분류한다.
 fn contains_translation_call(expr: &str) -> bool {
@@ -143,7 +144,7 @@ fn sources() -> Vec<std::path::PathBuf> {
     let root = tasty_doc_guards::repo_root();
     let mut files = Vec::new();
     for rel in ["crates/tasty-cli/src", "src"] {
-        let dir = root.join(rel);
+        let dir = root.join_local(rel);
         assert!(dir.is_dir(), "스캔 루트가 사라졌다: {}", dir.display());
         rust_sources(&dir, &mut files);
     }

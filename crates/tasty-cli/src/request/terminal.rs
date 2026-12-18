@@ -138,6 +138,20 @@ pub(super) fn terminal_command_to_method_params(
             put_str(&mut m, "nickname", nickname);
             ("terminal.respawn", Value::Object(m))
         }
+        T::SpawnTargets {
+            surface,
+            workspaces,
+            clear,
+        } => {
+            let mut params = serde_json::json!({"surface":surface});
+            if *clear {
+                params["clear"] = Value::Bool(true);
+            }
+            if !workspaces.is_empty() {
+                params["workspaces"] = serde_json::json!(workspaces);
+            }
+            ("terminal.spawn_targets", params)
+        }
         T::SetNickname {
             surface,
             parent_external,
@@ -255,6 +269,22 @@ mod tests {
             .command
             .expect("subcommand");
         super::super::command_to_request(&command)
+    }
+
+    #[test]
+    fn spawn_targets_never_confuses_query_with_clear() {
+        let args = ["tasty", "terminal", "spawn-targets", "--surface", "31"];
+        let query = request(&args);
+        assert_eq!(query.method, "terminal.spawn_targets");
+        assert_eq!(query.params, serde_json::json!({"surface":31}));
+        assert_eq!(
+            request(&[&args[..], &["--clear"]].concat()).params,
+            serde_json::json!({"surface":31,"clear":true})
+        );
+        assert_eq!(
+            request(&[&args[..], &["--workspaces", "2,4"]].concat()).params,
+            serde_json::json!({"surface":31,"workspaces":[2,4]})
+        );
     }
 
     #[test]

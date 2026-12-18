@@ -5,6 +5,7 @@ use super::*;
 use crate::config::DetectorRuleDecl;
 use crate::types::{DetectDepth, FileTarget};
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn target(p: &str) -> FileTarget {
     FileTarget::new(PathBuf::from(p))
@@ -151,12 +152,12 @@ fn identify_deep_matches_magic_when_cheap_misses() {
             bytes_hex = "89504E470D0A1A0A"
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("file-handlers.toml");
+    let cfg = dir.path().join_local("file-handlers.toml");
     std::fs::write(&cfg, user_toml).unwrap();
     reg.install_user_config(&cfg);
 
     let png_sig = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    let img_path = dir.path().join("masquerade.dat");
+    let img_path = dir.path().join_local("masquerade.dat");
     std::fs::write(&img_path, png_sig).unwrap();
     let t = FileTarget::new(img_path);
 
@@ -172,7 +173,7 @@ fn reload_user_config_replaces_user_entries_keeps_host() {
     let reg = FileFormatRegistry::new();
     install_host_with_markdown(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         r#"
@@ -219,7 +220,7 @@ fn reload_user_config_missing_file_clears_user_entries() {
     let reg = FileFormatRegistry::new();
     install_host_with_markdown(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         r#"
@@ -244,7 +245,7 @@ fn reload_user_config_missing_file_clears_user_entries() {
 fn reload_user_config_parse_error_keeps_previous_state() {
     let reg = FileFormatRegistry::new();
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(
         &p,
         r#"
@@ -274,7 +275,7 @@ fn user_disabled_overrides_host() {
             disabled = true
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
     assert_eq!(reg.identify(&target("a/b.md"), DetectDepth::Cheap), None);
@@ -296,7 +297,7 @@ fn export_emits_user_only_origin() {
             disabled = true
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -329,7 +330,7 @@ fn export_round_trip_preserves_user_state() {
             disabled = true
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -337,7 +338,7 @@ fn export_round_trip_preserves_user_state() {
 
     let reg2 = FileFormatRegistry::new();
     install_host_with_markdown(&reg2);
-    let p2 = dir.path().join("export.toml");
+    let p2 = dir.path().join_local("export.toml");
     std::fs::write(&p2, &exported).unwrap();
     reg2.install_user_config(&p2);
 
@@ -370,7 +371,7 @@ fn export_preserves_unknown_rule_payload() {
             confidence = 0.8
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-handlers.toml");
+    let p = dir.path().join_local("file-handlers.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -392,11 +393,11 @@ fn save_user_config_atomic_write() {
             values = ["pdf"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let src = dir.path().join("src.toml");
+    let src = dir.path().join_local("src.toml");
     std::fs::write(&src, user_toml).unwrap();
     reg.install_user_config(&src);
 
-    let dst = dir.path().join("subdir").join("dst.toml");
+    let dst = dir.path().join_local("subdir").join_local("dst.toml");
     reg.save_user_config(&dst).unwrap();
     assert!(dst.exists());
     let written = std::fs::read_to_string(&dst).unwrap();
@@ -426,7 +427,7 @@ fn advertised_extensions_returns_only_extension_rule_values() {
             bytes_hex = "89504E47"
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -450,7 +451,7 @@ fn detectors_for_extension_orders_by_install_order() {
             values = ["md"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p1 = dir.path().join("a.toml");
+    let p1 = dir.path().join_local("a.toml");
     std::fs::write(&p1, user_toml_a).unwrap();
     reg.install_user_config(&p1);
 
@@ -490,7 +491,7 @@ fn detectors_for_extension_skips_disabled() {
             values = ["md"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -509,7 +510,7 @@ fn detectors_for_extension_accepts_leading_dot_and_uppercase() {
             values = ["md"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -542,7 +543,7 @@ fn all_advertised_extensions_dedupes_and_sorts() {
             values = ["mdx", "md"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -561,7 +562,7 @@ fn is_enabled_reflects_disabled_field() {
     assert!(!reg.is_enabled(&DetectorId("nope".into())));
 
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -596,7 +597,7 @@ fn extension_priority_user_config_parsed_and_queryable() {
             order = ["y", "x"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -627,7 +628,7 @@ fn extension_priority_user_overrides_host() {
     );
 
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -657,7 +658,7 @@ fn extension_priority_empty_order_removes_entry() {
     assert!(reg.extension_priority_order("md").is_some());
 
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -684,7 +685,7 @@ fn extension_priority_exported_only_user_origin() {
     assert_eq!(reg.export_user_config(), "");
 
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -707,7 +708,7 @@ fn extension_priority_exported_only_user_origin() {
 fn extension_priority_round_trip_through_export() {
     let reg = FileFormatRegistry::new();
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -725,7 +726,7 @@ fn extension_priority_round_trip_through_export() {
     let exported = reg.export_user_config();
 
     let reg2 = FileFormatRegistry::new();
-    let p2 = dir.path().join("export.toml");
+    let p2 = dir.path().join_local("export.toml");
     std::fs::write(&p2, &exported).unwrap();
     reg2.install_user_config(&p2);
 
@@ -746,7 +747,7 @@ fn extension_priority_round_trip_through_export() {
 fn extension_priority_reload_clears_old_user_entries() {
     let reg = FileFormatRegistry::new();
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
 
     std::fs::write(
         &p,
@@ -786,7 +787,7 @@ fn extension_priority_reload_clears_old_user_entries() {
 fn extension_priority_dedupes_duplicate_ids_in_order() {
     let reg = FileFormatRegistry::new();
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -830,7 +831,7 @@ fn identify_uses_extension_priority_table() {
             order = ["b", "a"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -849,7 +850,7 @@ fn identify_falls_back_to_install_order_without_priority_table() {
             values = ["md"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -883,7 +884,7 @@ fn identify_priority_entry_with_unknown_id_skips_to_next() {
             order = ["ghost", "real"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -913,7 +914,7 @@ fn identify_fast_path_skips_disabled_detectors() {
             order = ["off", "on"]
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(&p, user_toml).unwrap();
     reg.install_user_config(&p);
 
@@ -926,7 +927,7 @@ fn identify_fast_path_does_not_apply_to_directory_target() {
     let reg = FileFormatRegistry::new();
     install_host_with_markdown(&reg);
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -940,7 +941,7 @@ fn identify_fast_path_does_not_apply_to_directory_target() {
     .unwrap();
     reg.install_user_config(&p);
 
-    let tmp_dir = dir.path().join("scratch.tmp");
+    let tmp_dir = dir.path().join_local("scratch.tmp");
     std::fs::create_dir_all(&tmp_dir).unwrap();
     let got = reg.identify(&FileTarget::new(tmp_dir), DetectDepth::Cheap);
     assert_eq!(got, Some(DetectorId("$directory".into())));
@@ -965,7 +966,7 @@ fn install_order_persists_across_patch_from_other_origin() {
         .unwrap()
         .install_order;
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("u.toml");
+    let p = dir.path().join_local("u.toml");
     std::fs::write(
         &p,
         r#"
@@ -1059,7 +1060,7 @@ fn plugin_markdown_decl(icon: &str, disabled: Option<bool>) -> DetectorDecl {
 
 fn user_config(body: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let p = dir.path().join("file-formats.toml");
+    let p = dir.path().join_local("file-formats.toml");
     std::fs::write(&p, body).unwrap();
     (dir, p)
 }
@@ -1222,18 +1223,18 @@ fn identify_name_ignores_the_local_file_system() {
     let markdown = Some(DetectorId("markdown".into()));
     let dir = tempfile::tempdir().unwrap();
 
-    let missing = FileTarget::new(dir.path().join("missing").join("doc.md"));
+    let missing = FileTarget::new(dir.path().join_local("missing").join_local("doc.md"));
     assert_eq!(reg.identify(&missing, DetectDepth::Name), markdown);
 
     // 같은 이름의 로컬 디렉터리가 있어도 파일로 판정한다. Cheap은 디렉터리로 본다.
-    let local_dir = dir.path().join("doc.md");
+    let local_dir = dir.path().join_local("doc.md");
     std::fs::create_dir(&local_dir).unwrap();
     let as_dir = FileTarget::new(local_dir);
     assert_ne!(reg.identify(&as_dir, DetectDepth::Cheap), markdown);
     assert_eq!(reg.identify(&as_dir, DetectDepth::Name), markdown);
 
     // 내용이 다른 로컬 파일도 읽지 않는다.
-    let local_file = dir.path().join("other.md");
+    let local_file = dir.path().join_local("other.md");
     std::fs::write(&local_file, [0x89, 0x50, 0x4E, 0x47]).unwrap();
     assert_eq!(
         reg.identify(&FileTarget::new(local_file), DetectDepth::Name),
@@ -1254,7 +1255,7 @@ fn identify_name_matches_path_globs_but_not_content_rules() {
             bytes_hex = "89504E470D0A1A0A"
         "#;
     let dir = tempfile::tempdir().unwrap();
-    let cfg = dir.path().join("file-handlers.toml");
+    let cfg = dir.path().join_local("file-handlers.toml");
     std::fs::write(&cfg, user_toml).unwrap();
     reg.install_user_config(&cfg);
     reg.install_plugin_detectors(
@@ -1270,7 +1271,7 @@ fn identify_name_matches_path_globs_but_not_content_rules() {
         }],
     );
 
-    let img_path = dir.path().join("masquerade.dat");
+    let img_path = dir.path().join_local("masquerade.dat");
     std::fs::write(&img_path, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]).unwrap();
     let img = FileTarget::new(img_path);
     assert_eq!(

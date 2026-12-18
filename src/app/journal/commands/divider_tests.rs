@@ -185,7 +185,7 @@ fn local_tab_reorder_keeps_the_fixed_tab_identity_between_queued_moves() {
     let store = tasty_event_store::EventStore::open(
         &tasty_utils::path::tasty_home()
             .unwrap()
-            .join("structure/journal.db"),
+            .join_local("structure/journal.db"),
         &binding.journal_id,
     )
     .unwrap();

@@ -5,6 +5,7 @@ use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::postprocess::{PostprocessOutcome, PostprocessReport};
 use tasty_agent::task::{Completion, TaskGraphSpec};
 use tasty_memory::{MemoryValue, PutOpts};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::super::runner_host::{handle_value, postprocess_result_key, resumes_after_restart};
 use super::*;
@@ -15,7 +16,7 @@ use tasty_memory::MemoryStore;
 
 fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
     let td = tempfile::tempdir().unwrap();
-    let mem = MemoryStore::open(&td.path().join("mem.db")).unwrap();
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
     let ctx = RunnerContext {
         scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
@@ -133,7 +134,7 @@ fn restart_and_finish(ctx: &RunnerContext) -> Task {
         if t.state.is_terminal() {
             return t;
         }
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
     }
     // 마지막 sleep 뒤 러너를 더 돌리지 않고 저장된 상태를 한 번 더 읽는다.
     let t = judge(ctx);
@@ -150,7 +151,7 @@ fn runs(log: &std::path::Path) -> usize {
 #[test]
 fn a_started_run_without_a_recorded_result_is_not_run_again() {
     let (td, ctx) = fresh_ctx();
-    let log = td.path().join("pp.log");
+    let log = td.path().join_local("pp.log");
     // 재시도가 남아 있어도 결과 불명은 다시 실행하지 않는다.
     let attempt = after_main(&ctx, &log, json!({"max_retries": 3}));
     begin(&ctx, &attempt, 1);
@@ -166,7 +167,7 @@ fn a_started_run_without_a_recorded_result_is_not_run_again() {
 #[test]
 fn a_started_run_with_a_recorded_result_finishes_with_that_result() {
     let (td, ctx) = fresh_ctx();
-    let log = td.path().join("pp.log");
+    let log = td.path().join_local("pp.log");
     let attempt = after_main(&ctx, &log, Value::Null);
     begin(&ctx, &attempt, 1);
     let report = PostprocessReport {
@@ -193,7 +194,7 @@ fn a_started_run_with_a_recorded_result_finishes_with_that_result() {
 #[test]
 fn a_result_from_another_attempt_is_not_used() {
     let (td, ctx) = fresh_ctx();
-    let log = td.path().join("pp.log");
+    let log = td.path().join_local("pp.log");
     let attempt = after_main(&ctx, &log, Value::Null);
     begin(&ctx, &attempt, 1);
     let report = PostprocessReport {
@@ -217,7 +218,7 @@ fn a_result_from_another_attempt_is_not_used() {
 #[test]
 fn a_scheduled_run_that_never_started_runs_once_after_the_restart() {
     let (td, ctx) = fresh_ctx();
-    let log = td.path().join("pp.log");
+    let log = td.path().join_local("pp.log");
     after_main(&ctx, &log, Value::Null);
     let t = restart_and_finish(&ctx);
     assert_eq!(t.state, TaskState::Succeeded, "{:?}", t.result);
@@ -233,7 +234,7 @@ fn gone(pid: i32) -> bool {
 #[test]
 fn dropping_the_registry_waits_until_the_postprocess_is_stopped_and_recorded() {
     let (td, ctx) = fresh_ctx();
-    let pidfile = td.path().join("child.pid");
+    let pidfile = td.path().join_local("child.pid");
     let pid_s = pidfile.display().to_string();
     let script = format!("sleep 30 & echo $! > '{pid_s}'.tmp; mv '{pid_s}'.tmp '{pid_s}'; wait");
     let spec: TaskGraphSpec = serde_json::from_value(json!({
@@ -414,7 +415,7 @@ fn tick_until(
         tasty_utils::test_wait::holds_by_every(deadline, std::time::Duration::ZERO, |last| {
             if !last && std::mem::replace(&mut started, true) {
                 tick(ctx, runner);
-                std::thread::sleep(std::time::Duration::from_millis(10));
+                tasty_utils::time::sleep(std::time::Duration::from_millis(10));
             }
             done()
         });
@@ -489,7 +490,7 @@ fn a_postprocess_that_ended_during_the_restart_ends_unknown_at_the_cleanup() {
 fn a_dead_leader_ends_unknown_even_while_its_group_member_lives() {
     use std::os::unix::process::CommandExt;
     let (td, ctx) = fresh_ctx();
-    let pidfile = td.path().join("member.pid");
+    let pidfile = td.path().join_local("member.pid");
     let pid_s = pidfile.display().to_string();
     let mut leader = std::process::Command::new("sh")
         .arg("-c")
@@ -534,7 +535,7 @@ fn a_dead_leader_ends_unknown_even_while_its_group_member_lives() {
     let watch_until = std::time::Instant::now() + std::time::Duration::from_millis(500);
     let mut member_left = !gone(member);
     while member_left && std::time::Instant::now() < watch_until {
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(10));
         member_left = !gone(member);
     }
     // SAFETY: 이 시험의 리더가 띄운 프로세스다.
@@ -640,7 +641,7 @@ fn holding_judge_pending(ctx: &RunnerContext, log: &std::path::Path, retry_wait:
 fn a_pending_postprocess_keeps_its_permit_and_runs_as_scheduled_after_a_restart() {
     for retry_wait in [false, true] {
         let (td, ctx) = fresh_ctx();
-        let log = td.path().join("pp.log");
+        let log = td.path().join_local("pp.log");
         holding_judge_pending(&ctx, &log, retry_wait);
 
         purge_stale_agent_state_on_boot(&ctx, &[1]);

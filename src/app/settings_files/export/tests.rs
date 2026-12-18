@@ -2,6 +2,7 @@ use super::*;
 use crate::app::file_writer::{self, FileWriterParts};
 use std::time::{Duration, Instant};
 use tasty_utils::batch_writer::{Limits, SystemClock};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn parts(limits: Limits) -> FileWriterParts {
     file_writer::start(
@@ -37,7 +38,7 @@ fn success(result: SettingsFileResult) {
 #[test]
 fn held_export_is_nonblocking_and_receipt_retains_credit_without_coalescing() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("bundle.toml");
+    let path = root.path().join_local("bundle.toml");
     let held = tasty_utils::file_replace::lock(&path).unwrap();
     let mut parts = parts(Limits::default());
     let queue = parts.writer.handle();
@@ -77,7 +78,7 @@ fn count_and_byte_refusals_never_touch_the_destination() {
         },
     ] {
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join("bundle.toml");
+        let path = root.path().join_local("bundle.toml");
         let parts = parts(limits);
         let result =
             PendingExport::submit(Some(&parts.writer.handle()), request(path.clone(), "value"));
@@ -96,14 +97,14 @@ fn count_and_byte_refusals_never_touch_the_destination() {
 #[test]
 fn unavailable_writer_does_not_fall_back_to_inline_execution() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("bundle.toml");
+    let path = root.path().join_local("bundle.toml");
     assert!(PendingExport::submit(None, request(path.clone(), "value")).is_err());
     assert!(!path.exists());
 }
 #[test]
 fn unknown_writer_result_is_not_replayed_or_rewritten_as_known_failure() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("bundle.toml");
+    let path = root.path().join_local("bundle.toml");
     let mut parts = parts(Limits::default());
     let ticket = command::submit(
         Some(&parts.writer.handle()),
@@ -163,7 +164,7 @@ fn observation_rejects_old_request_after_edit_close_or_reopen() {
 fn actual_atomic_replace_failure_keeps_original_and_records_no_success() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("bundle.toml");
+    let path = root.path().join_local("bundle.toml");
     std::fs::write(&path, "original").unwrap();
     drop(tasty_utils::file_replace::lock(&path).unwrap());
     let _restore = tasty_test_support::DirModeRestore::of([root.path()]);
@@ -177,7 +178,7 @@ fn actual_atomic_replace_failure_keeps_original_and_records_no_success() {
 #[test]
 fn completed_unconsumed_receipt_still_accounts_for_owned_output_path() {
     let root = tempfile::tempdir().unwrap();
-    let mut path = root.path().join("bundle.toml");
+    let mut path = root.path().join_local("bundle.toml");
     path.reserve(128 * 1024);
     let capacity = path.capacity() as u64;
     let mut parts = parts(Limits::default());

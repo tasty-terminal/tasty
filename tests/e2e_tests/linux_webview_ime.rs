@@ -3,6 +3,7 @@ use super::{common::TastyInstance, debug_host_popup, x11_capture_webview, x11_ha
 use serde_json::json;
 use std::process::Command;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 struct Page {
     app: TastyInstance,
@@ -27,7 +28,7 @@ impl Page {
             );
             assert_eq!(applied["applied"], true);
         }
-        let file = app.tasty_home().join("input.html");
+        let file = app.tasty_home().join_local("input.html");
         std::fs::write(&file, html).unwrap();
         app.call(
             "split",

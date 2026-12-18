@@ -6,9 +6,10 @@
 //! `docs/design/systems/webview.md`.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(repo_root().join(rel))
+    std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n")
 }
@@ -57,7 +58,7 @@ fn the_holder_give_runs_once_after_the_reveal() {
     // 참조를 변수에 담아 부르거나 함수를 값으로 넘겨도 센다. 정의는 빼고, trait 위임(`KeyFocusWebView` 의 제품 구현)은
     // 그 impl 블록의 그 메서드 한 곳만 뺀다.
     let (mut callers, mut backend) = (0, 0);
-    let mut stack = vec![repo_root().join("src")];
+    let mut stack = vec![repo_root().join_local("src")];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).expect("src 를 읽는다") {
             let path = entry.expect("항목").path();
@@ -123,7 +124,7 @@ const DELEGATION_FN: &str = "fngive_keyboard_focus(&self)->crate::webview::GiveO
 /// 그 파일에서 backend 호출 수에서 뺄 trait 위임 호출 수. 위임 파일의 위임 impl 블록 안에 위임 메서드가 한 번 있으면
 /// 1, 다른 파일은 0 이다. 같은 철자의 호출이 다른 자리(다른 impl·다른 파일)에 있으면 빼지 않아 집계에 든다.
 fn delegations(path: &std::path::Path, src: &str) -> usize {
-    if path != repo_root().join(DELEGATION_FILE) {
+    if path != repo_root().join_local(DELEGATION_FILE) {
         return 0;
     }
     let block = impl_block(src, DELEGATION_IMPL).expect("trait 위임 impl 블록");
@@ -161,8 +162,8 @@ fn impl_block<'a>(src: &'a str, header: &str) -> Option<&'a str> {
 /// 위임 예외는 위임 impl 블록 안의 그 메서드에만 걸린다: 다른 impl 의 같은 철자 호출은 빼지 않는다.
 #[test]
 fn the_delegation_exception_covers_only_its_impl_block() {
-    let delegation = repo_root().join(DELEGATION_FILE);
-    let other = repo_root().join("src/host_api/webview/windows/key_give.rs");
+    let delegation = repo_root().join_local(DELEGATION_FILE);
+    let other = repo_root().join_local("src/host_api/webview/windows/key_give.rs");
     let body = format!("{DELEGATION_IMPL}{DELEGATION_FN}}}");
     assert_eq!(delegations(&delegation, &body), 1);
     assert_eq!(delegations(&other, &body), 0, "다른 파일");

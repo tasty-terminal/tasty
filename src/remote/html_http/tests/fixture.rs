@@ -33,7 +33,7 @@ impl Server {
                         workers.push(std::thread::spawn(move || serve(stream, s, t)));
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(Duration::from_millis(2))
+                        tasty_utils::time::sleep(Duration::from_millis(2))
                     }
                     Err(_) => break,
                 }
@@ -183,7 +183,7 @@ fn serve(mut stream: TcpStream, seen: Arc<Mutex<Vec<Seen>>>, stop: Arc<AtomicBoo
         }
         if path == "/slow" {
             while !stop.load(Ordering::Acquire) {
-                std::thread::sleep(Duration::from_millis(2));
+                tasty_utils::time::sleep(Duration::from_millis(2));
             }
             return;
         }

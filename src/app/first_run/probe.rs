@@ -66,18 +66,19 @@ impl FirstRunProbe {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn a_missing_file_is_missing() {
         let dir = tempfile::tempdir().unwrap();
-        let probe = FirstRunProbe::of_path(&dir.path().join("config.toml"));
+        let probe = FirstRunProbe::of_path(&dir.path().join_local("config.toml"));
         assert_eq!(probe, FirstRunProbe::Missing);
     }
 
     #[test]
     fn an_existing_file_is_present_even_when_it_does_not_parse() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
+        let path = dir.path().join_local("config.toml");
         std::fs::write(&path, "not = [toml").unwrap();
         assert_eq!(FirstRunProbe::of_path(&path), FirstRunProbe::Present);
     }
@@ -86,7 +87,7 @@ mod tests {
     #[test]
     fn a_directory_in_place_of_the_file_is_present() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
+        let path = dir.path().join_local("config.toml");
         std::fs::create_dir(&path).unwrap();
         assert_eq!(FirstRunProbe::of_path(&path), FirstRunProbe::Present);
     }
@@ -95,8 +96,8 @@ mod tests {
     #[test]
     fn a_dangling_link_is_missing_like_the_settings_reader() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::os::unix::fs::symlink(dir.path().join("gone.toml"), &path).unwrap();
+        let path = dir.path().join_local("config.toml");
+        std::os::unix::fs::symlink(dir.path().join_local("gone.toml"), &path).unwrap();
         assert_eq!(FirstRunProbe::of_path(&path), FirstRunProbe::Missing);
     }
 
@@ -104,7 +105,7 @@ mod tests {
     #[test]
     fn probing_does_not_create_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
+        let path = dir.path().join_local("config.toml");
         FirstRunProbe::of_path(&path);
         assert!(!path.exists());
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -115,10 +116,10 @@ mod tests {
     fn an_unreadable_parent_is_unknown() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        let locked = dir.path().join("locked");
+        let locked = dir.path().join_local("locked");
         std::fs::create_dir(&locked).unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
-        let probe = FirstRunProbe::of_path(&locked.join("config.toml"));
+        let probe = FirstRunProbe::of_path(&locked.join_local("config.toml"));
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
         // root는 권한 비트를 무시하므로 이 경우는 Missing으로 읽힌다.
         // SAFETY: geteuid takes no arguments and only reads the process credentials.

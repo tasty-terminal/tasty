@@ -4,6 +4,7 @@
 //! 다른 크레이트의 공용 위젯은 범위 밖이며, 사용하지 않는 import의 경고를 실패 보장으로 삼지 않는다.
 //! 출력 표는 --nocapture로 볼 수 있다.
 
+use crate::local_path::LocalPathExt as _;
 use crate::source_text::mask_non_code;
 
 const WIDGETS_LIB: &str = "crates/tasty-ui-widgets/src/lib.rs";
@@ -104,7 +105,7 @@ fn pub_modules(masked_lib: &str) -> Vec<String> {
 }
 
 fn masked(rel: &str) -> String {
-    mask_non_code(&std::fs::read_to_string(super::repo_root().join(rel)).unwrap_or_default())
+    mask_non_code(&std::fs::read_to_string(super::repo_root().join_local(rel)).unwrap_or_default())
 }
 
 fn masked_gallery() -> String {

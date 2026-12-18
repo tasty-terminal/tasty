@@ -602,7 +602,16 @@ impl JournalApplication {
                 &view,
                 source,
             )
-            .and_then(|spec| Request::from_spec(spec, session))
+            .and_then(|mut spec| {
+                if matches!(&pending.reply, super::Reply::Remote(remote) if remote.before)
+                    && let super::create_spec::Destination::Pane { placement, .. }
+                    | super::create_spec::Destination::Surface { placement, .. } =
+                        &mut spec.destination
+                {
+                    *placement = tasty_core::Placement::Before;
+                }
+                Request::from_spec(spec, session)
+            })
             .and_then(|request| {
                 hold_explorer_floor(
                     request,

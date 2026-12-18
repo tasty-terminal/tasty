@@ -163,8 +163,12 @@ import socket
 from pathlib import Path
 
 port_file = Path(os.environ["TASTY_HOME"]) / "tasty.port"
-port = int(port_file.read_text().strip())
-req = {"jsonrpc": "2.0", "id": 1, "method": "ui.screenshot",
+import subprocess
+record = json.loads(subprocess.check_output(["tasty", "port", "--record"]))
+port = record["port"]
+if port != int(port_file.read_text().strip()):
+    raise RuntimeError("wrong instance")
+req = {"connection_token": record["token"], "jsonrpc": "2.0", "id": 1, "method": "ui.screenshot",
        "params": {"path": "/abs/out.png", "surface_id": 5}}
 with socket.create_connection(("127.0.0.1", port), timeout=8) as sock:
     sock.sendall((json.dumps(req) + "\n").encode())

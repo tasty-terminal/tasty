@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_core::{JournalModel, SplitTree, encode_snapshot};
 use tasty_event_store::{EventStore, PayloadRef, StoreError, StreamId, WriterEpoch};
@@ -116,7 +117,7 @@ fn open(path: &Path) -> (EventStore, WriterEpoch) {
         match store.acquire_writer() {
             Ok(epoch) => return (store, epoch),
             Err(StoreError::WriterLocked) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(10));
+                tasty_utils::time::sleep(Duration::from_millis(10));
             }
             Err(error) => panic!("acquire writer: {error}"),
         }
@@ -290,7 +291,7 @@ fn value(layout: &SavedLayout) -> serde_json::Value {
 #[test]
 fn full_slot_round_trips_through_the_journal() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let outcome = import(&mut store, epoch, FULL_SLOT);
     assert!(outcome.batch.is_some());
     assert_eq!(outcome.missing_scrollback, vec!["gone".to_owned()]);
@@ -310,7 +311,7 @@ fn full_slot_round_trips_through_the_journal() {
 #[test]
 fn legacy_slot_round_trips_with_default_categories() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let outcome = import(&mut store, epoch, LEGACY_SLOT);
     let model = load(&store, &slot1());
 
@@ -328,7 +329,7 @@ fn legacy_slot_round_trips_with_default_categories() {
 #[test]
 fn mapping_translates_every_position_both_ways() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let mapping = import(&mut store, epoch, FULL_SLOT).mapping;
     let model = load(&store, &slot1());
 
@@ -367,7 +368,7 @@ fn mapping_translates_every_position_both_ways() {
 #[test]
 fn view_state_is_returned_but_not_recorded() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let outcome = import(&mut store, epoch, FULL_SLOT);
     let mapping = &outcome.mapping;
     let main = &mapping.workspaces[0];
@@ -392,7 +393,7 @@ fn view_state_is_returned_but_not_recorded() {
 #[test]
 fn scrollback_is_stored_as_a_pinned_payload() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let mapping = import(&mut store, epoch, FULL_SLOT).mapping;
     let model = load(&store, &slot1());
     let first = mapping.workspaces[0].panes[0].tabs[0].surfaces[0];
@@ -432,7 +433,7 @@ fn scrollback_is_stored_as_a_pinned_payload() {
 #[test]
 fn reimport_returns_the_stored_mapping_and_writes_nothing() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let first = import(&mut store, epoch, FULL_SLOT);
     let cut = store.current_cut().expect("cut");
 
@@ -453,7 +454,7 @@ fn reimport_returns_the_stored_mapping_and_writes_nothing() {
 #[test]
 fn each_slot_goes_to_its_own_engine_stream_with_global_ids() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let first = import(&mut store, epoch, FULL_SLOT);
     let second = import_slot(&mut store, epoch, 2, LEGACY_SLOT, &files()).expect("import");
     let slot2 = engine_stream(2);
@@ -508,7 +509,7 @@ fn each_slot_goes_to_its_own_engine_stream_with_global_ids() {
 #[test]
 fn typed_details_survive_import_replay_and_snapshot() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("journal.db");
+    let path = dir.path().join_local("journal.db");
     let (mut store, epoch) = open(&path);
     let outcome = import(&mut store, epoch, FULL_SLOT);
     import_slot(&mut store, epoch, 2, LEGACY_SLOT, &files()).expect("import");
@@ -553,7 +554,7 @@ fn typed_details_survive_import_replay_and_snapshot() {
 #[test]
 fn unreadable_slots_are_rejected_without_writing() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     assert!(matches!(
         import_slot(&mut store, epoch, 1, "{ not json", &files()),
         Err(ImportError::Unparsable)
@@ -569,7 +570,7 @@ fn unreadable_slots_are_rejected_without_writing() {
 #[test]
 fn unknown_category_moves_the_workspace_to_normal() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let slot = LEGACY_SLOT.replace("\"name\": \"ws\",", "\"name\": \"ws\", \"category\": 42,");
     let outcome = import_slot(&mut store, epoch, 1, &slot, &files()).expect("import");
     assert_eq!(outcome.moved_to_normal, vec![0]);
@@ -583,7 +584,7 @@ fn unknown_category_moves_the_workspace_to_normal() {
 #[test]
 fn imported_out_of_range_view_positions_match_legacy_restore_clamping() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let (mut store, epoch) = open(&dir.path().join("journal.db"));
+    let (mut store, epoch) = open(&dir.path().join_local("journal.db"));
     let mut layout: serde_json::Value = serde_json::from_str(FULL_SLOT).unwrap();
     layout["active_workspace"] = serde_json::json!(9999);
     layout["workspaces"][0]["focused_pane_index"] = serde_json::json!(9999);

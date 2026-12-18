@@ -3,6 +3,7 @@
 //! 호스트 메서드와 겹치는 namespace를 플러그인의 수신 dispatch가 처리하는지는 플러그인 소스가 필요해
 //! 공식 플러그인 레포가 검사한다.
 
+use tasty_utils::local_path::LocalPathExt as _;
 const MANIFEST_NAME: &str = "tasty-plugin.toml";
 
 fn read(path: &std::path::Path) -> String {
@@ -13,7 +14,7 @@ fn read(path: &std::path::Path) -> String {
 
 /// 역직렬화와 유효성 검증은 별개다. 여기서는 매니페스트를 읽는다.
 fn parse_manifest(dir: &std::path::Path) -> tasty_plugin_manifest::Manifest {
-    let text = read(&dir.join(MANIFEST_NAME));
+    let text = read(&dir.join_local(MANIFEST_NAME));
     toml::from_str(&text)
         .unwrap_or_else(|e| panic!("{}/{MANIFEST_NAME} 파싱 실패: {e}", dir.display()))
 }

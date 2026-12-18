@@ -84,7 +84,7 @@ struct BadFont {
 impl BadFont {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.ttf");
+        let path = dir.path().join_local("a.ttf");
         std::fs::write(&path, not_a_font()).unwrap();
         let path = path.display().to_string();
         Self { _dir: dir, path }
@@ -199,7 +199,7 @@ fn a_failed_save_and_a_rejected_font_are_two_cards() {
             if !last && std::mem::replace(&mut started, true) {
                 app.services.poll_file_writer();
                 app.settle_settings_saves();
-                std::thread::sleep(Duration::from_millis(1));
+                tasty_utils::time::sleep(Duration::from_millis(1));
             }
             logs.cards() >= 2
         });

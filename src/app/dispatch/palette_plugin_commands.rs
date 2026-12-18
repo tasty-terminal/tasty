@@ -13,6 +13,7 @@ use crate::state::command_target::CommandTarget;
 impl App {
     pub(crate) fn dispatch_pending_palette_plugin_commands(&mut self) {
         // 창 상태의 빌림을 끝낸 뒤 플러그인 매니저를 사용한다.
+        self.drain_plugin_window_tools();
         type Queued = (WindowId, String, String, CommandTarget);
         let mut drained: Vec<Queued> = Vec::new();
         for (wid, w) in self.view.views.iter_mut() {
@@ -56,7 +57,13 @@ impl App {
                     mgr,
                     &plugin_id,
                     &command_id,
-                    None,
+                    target.surface_id().filter(|_| {
+                        mgr.command_registry
+                            .find(&plugin_id, &command_id)
+                            .is_some_and(|cmd| {
+                                matches!(cmd.scope, crate::plugin::manifest::CommandScope::Surface)
+                            })
+                    }),
                 );
             }
         }

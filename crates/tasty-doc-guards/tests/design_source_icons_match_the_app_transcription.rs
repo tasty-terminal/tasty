@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use tasty_doc_guards::design_source;
 use tasty_doc_guards::floored_walk::{CountedOn, Descend, Floor, Walked, walk_with_floor};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 정본 이름과 앱 이름. 이름이 겹치지만 다른 아이콘인 경우가 있어 자동 변환하지 않는다.
 const PAIRS: &[(&str, &str)] = &[
@@ -137,7 +138,7 @@ fn repo_root() -> PathBuf {
 
 /// tasty 저장소 루트 기준으로 읽는다(앱 전사본). 정본 쪽은 `design_source::read`로 읽는다.
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 못 읽었다: {e}", path.display()))
 }
@@ -171,7 +172,7 @@ fn normalize(body: &str) -> String {
 fn vendor_svg_sources() -> BTreeMap<String, String> {
     let root = design_source::root();
     let walked = walk_with_floor(
-        &root.join(VENDOR_ICON_DIR),
+        &root.join_local(VENDOR_ICON_DIR),
         &root,
         &VENDOR_ICON_FLOOR,
         Descend::Everything,

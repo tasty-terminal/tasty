@@ -329,6 +329,7 @@ pub(crate) fn prepare_power_on(
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use super::{CapturedSurface, RestoreLookup, SurfaceData};
     use tasty_memory::MemoryStorage;
@@ -400,7 +401,7 @@ mod tests {
         );
         let definition = session.runtime.surface_registry.get_live("html").unwrap();
         let held = std::path::PathBuf::from(if cfg!(windows) { r"C:\held" } else { "/held" });
-        let file = held.join("sub").join("a.html");
+        let file = held.join_local("sub").join_local("a.html");
         let http = serde_json::json!({ "url": "http://127.0.0.1:9/" });
         let from_file = serde_json::json!({ "url": file });
         for (id, cwd, params) in [(11, Some(held.as_path()), &http), (12, None, &from_file)] {

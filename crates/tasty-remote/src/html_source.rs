@@ -1,5 +1,6 @@
 //! Requested source is separate from persisted snapshots and native commit observations.
 use tasty_ipc::html_transfer::HtmlSource;
+use tasty_utils::local_path::LocalPathExt as _;
 #[derive(Debug, Default)]
 pub struct HtmlSourceState {
     pub generation: u64,
@@ -68,7 +69,7 @@ pub fn classify(raw: Option<&str>, cwd: Option<&std::path::Path>) -> HtmlSource 
     let path = if path.is_absolute() {
         path.to_path_buf()
     } else if let Some(cwd) = cwd {
-        cwd.join(path)
+        cwd.join_local(path)
     } else {
         return HtmlSource::Unsupported;
     };
@@ -109,7 +110,7 @@ mod tests {
         } else {
             "/html-source-fixture"
         });
-        let a = root.join("a b.html");
+        let a = root.join_local("a b.html");
         let uri = url::Url::from_file_path(&a).unwrap();
         assert_eq!(
             classify(Some(uri.as_str()), None),
@@ -122,7 +123,7 @@ mod tests {
         state.set(a.to_str(), None);
         state.set(Some(uri.as_str()), None);
         assert_eq!(state.generation, 1);
-        state.set(root.join("b.html").to_str(), None);
+        state.set(root.join_local("b.html").to_str(), None);
         assert_eq!(state.generation, 2);
         let mut queried = uri.clone();
         queried.set_query(Some("mode=preview"));

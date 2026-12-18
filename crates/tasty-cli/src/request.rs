@@ -418,6 +418,10 @@ pub fn command_to_request(command: &Commands) -> JsonRpcRequest {
                 "surface.foreground_process",
                 serde_json::json!({ "surface_id": surface }),
             ),
+            SurfaceCommands::SetBusy { surface, busy } => (
+                "surface.set_busy",
+                serde_json::json!({ "surface_id": surface, "busy": busy }),
+            ),
             SurfaceCommands::Locate { surface } => (
                 "surface.locate",
                 serde_json::json!({ "surface_id": surface }),
@@ -1122,6 +1126,19 @@ mod tests {
         assert_eq!(params, serde_json::json!({"window_id":u64::MAX}));
     }
 
+    #[test]
+    fn tree_only_sends_all_when_requested() {
+        for (all, expected) in [
+            (false, serde_json::json!({})),
+            (true, serde_json::json!({"all":true})),
+        ] {
+            assert_eq!(
+                list_command_to_method_params(&ListCommands::Tree { all }),
+                ("tree", expected)
+            );
+        }
+    }
+
     /// 환경변수의 원래 값을 저장하고 패닉 시에도 복원한다. 단순 삭제하면 실행 환경을 잃는다.
     struct SurfaceIdEnvGuard(Option<std::ffi::OsString>);
 
@@ -1200,6 +1217,10 @@ mod tests {
 
     /// 절대 경로는 기준을 싣지 않고, 상대 경로는 호출자 폴더를 함께 싣되 file은 바꾸지 않는다.
     #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+    )]
     fn only_a_relative_file_carries_the_caller_folder() {
         // 해석한 기준 폴더와 아래 current_dir() 읽기가 같은 cwd에서 나오도록 다른 시험의 cwd 변경을 막는다.
         let _cwd = crate::cwd_test::hold();

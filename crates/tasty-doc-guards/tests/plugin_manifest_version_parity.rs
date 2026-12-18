@@ -3,6 +3,7 @@
 //! 자동 실행 경로는 docs/dev-guide/ci-gates.md에 있다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, walk_with_floor};
 
@@ -49,7 +50,7 @@ const MIN_PLUGIN_PREFIX_DIRS: usize = 3;
 
 /// 버전·ID 검사가 같은 플러그인 목록을 사용한다.
 fn bundled_plugin_dirs() -> Vec<(String, PathBuf)> {
-    let crates_dir = tasty_doc_guards::repo_root().join("crates");
+    let crates_dir = tasty_doc_guards::repo_root().join_local("crates");
     let mut out = Vec::new();
     let mut prefix_dirs = 0usize;
     for entry in std::fs::read_dir(&crates_dir).expect("crates 디렉토리 read_dir 실패") {
@@ -67,7 +68,7 @@ fn bundled_plugin_dirs() -> Vec<(String, PathBuf)> {
             continue;
         }
         prefix_dirs += 1;
-        if !dir.join("tasty-plugin.toml").exists() {
+        if !dir.join_local("tasty-plugin.toml").exists() {
             continue;
         }
         out.push((name, dir));
@@ -103,8 +104,8 @@ type Manifested = (String, String, String);
 fn read_manifested(dirs: &[(String, PathBuf)]) -> Vec<Manifested> {
     dirs.iter()
         .map(|(name, dir)| {
-            let manifest = dir.join("tasty-plugin.toml");
-            let cargo = dir.join("Cargo.toml");
+            let manifest = dir.join_local("tasty-plugin.toml");
+            let cargo = dir.join_local("Cargo.toml");
             (
                 name.clone(),
                 std::fs::read_to_string(&manifest).expect("매니페스트 read 실패"),
@@ -198,7 +199,7 @@ fn id_scan(sources: &[Source], plugins: &[(String, String)]) -> IdScan {
 fn manifest_id_matches_the_plugin_id_constant() {
     let root = tasty_doc_guards::repo_root();
     let walked = walk_with_floor(
-        &root.join("crates"),
+        &root.join_local("crates"),
         &root,
         &CRATES_FLOOR,
         Descend::SkipBuildCaches,
@@ -219,7 +220,7 @@ fn manifest_id_matches_the_plugin_id_constant() {
     let plugins: Vec<(String, String)> = dirs
         .iter()
         .map(|(name, dir)| {
-            let manifest = dir.join("tasty-plugin.toml");
+            let manifest = dir.join_local("tasty-plugin.toml");
             let id = extract_id(
                 &std::fs::read_to_string(&manifest).expect("매니페스트 read 실패"),
                 &manifest,

@@ -3,13 +3,14 @@
 //! MSI를 만들어 실행하지는 않는다. 실제 동작은 설치본에서 따로 확인한다.
 
 use std::path::Path;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const ACTION: &str = "RemoveTastyUserData";
 const CHECKBOX_PROPERTY: &str = "TastyRemoveUserData";
 const COMMAND_PROPERTY: &str = "TastyRemoveUserDataCommand";
 
 fn main_wxs() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../wix/main.wxs");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("../../wix/main.wxs");
     std::fs::read_to_string(&path).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
 }
 

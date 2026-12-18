@@ -1,6 +1,7 @@
 //! 시험 공용 도우미와 여러 batch에 걸친 구조 시나리오.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_core::{DataRef, DomainEvent, MetadataTarget, Placement, Ratio, SplitSpec, SurfaceSpec};
 use tasty_event_store::{
@@ -19,7 +20,7 @@ pub(super) fn stream() -> StreamId {
 }
 
 pub(super) fn db_path(dir: &tempfile::TempDir) -> PathBuf {
-    dir.path().join("journal.db")
+    dir.path().join_local("journal.db")
 }
 
 pub(super) fn open(path: &Path) -> (EventStore, WriterEpoch) {

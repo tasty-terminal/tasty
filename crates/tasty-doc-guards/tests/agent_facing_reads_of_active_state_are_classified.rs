@@ -223,6 +223,12 @@ const ROSTER: &[(&str, Kind, usize, &str)] = &[
         "요청 전후 attach 전송 문맥을 갱신하고 preset capture에 현재 View의 표시값을 전달한다",
     ),
     (
+        "src/app/dispatch/list_global/tree.rs",
+        Report,
+        2,
+        "전체 트리의 각 세션에 활성 워크스페이스와 표시 상태를 기록한다. 조회 대상을 고르지 않는다",
+    ),
+    (
         "src/app/dispatch/list_global.rs",
         Report,
         4,

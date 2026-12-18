@@ -47,7 +47,7 @@ fn wait_until_reader_blocks(probe: &crate::transport::ReaderProbe) {
         "ready failure: the reader never reached recv (reader finished {})",
         probe.finished()
     );
-    std::thread::sleep(Duration::from_millis(50));
+    tasty_utils::time::sleep(Duration::from_millis(50));
 }
 
 /// 회차의 reader 가 닫기 전에 이미 `recv` 에 들어가 있었는지.

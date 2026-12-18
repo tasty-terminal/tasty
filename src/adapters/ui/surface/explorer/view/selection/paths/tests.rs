@@ -1,5 +1,8 @@
 mod cached;
 
+#[cfg(unix)]
+use tasty_utils::local_path::LocalPathExt as _;
+
 use super::*;
 
 fn assert_same(actual: &SelectedPaths, expected: &HashSet<PathBuf>) {
@@ -90,9 +93,9 @@ fn a_hundred_thousand_long_paths_match_the_standard_set() {
 fn non_utf8_names_and_aliases_keep_os_path_equality() {
     use std::os::unix::ffi::OsStringExt;
     let name = std::ffi::OsString::from_vec(vec![b'n', 0xff]);
-    let path = Path::new("/w").join(&name);
-    let alias = Path::new("/w/./").join(&name);
-    let other = Path::new("/other").join(name);
+    let path = Path::new("/w").join_local(&name);
+    let alias = Path::new("/w/./").join_local(&name);
+    let other = Path::new("/other").join_local(name);
     let actual: SelectedPaths = [path.clone(), alias.clone(), other.clone()].into();
     let expected = HashSet::from([path, alias.clone(), other]);
     assert_same(&actual, &expected);
@@ -175,8 +178,8 @@ fn bulk_selection_keeps_non_utf8_paths_without_lossy_conversion() {
     use std::os::unix::ffi::OsStringExt;
     let name = std::ffi::OsString::from_vec(vec![b'n', 0xff]);
     let paths = [
-        Path::new("/w").join(&name),
-        Path::new("/other").join(name),
+        Path::new("/w").join_local(&name),
+        Path::new("/other").join_local(name),
         PathBuf::from("/w/한글"),
     ];
     let mut actual = SelectedPaths::default();

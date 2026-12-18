@@ -76,6 +76,42 @@ impl ChildTerminalRegistry {
             tracing::warn!(%error, "child registry command not admitted");
         }
     }
+    pub(crate) fn spawn_targets(&self, surface: u32) -> Result<Option<Vec<u32>>, String> {
+        self.hub.committed_targets(|data| {
+            if let Some(e) = &data.load_error {
+                return Err(e.clone());
+            }
+            Ok(data.spawn_targets.get(&surface).cloned())
+        })
+    }
+    pub(crate) fn set_spawn_targets(
+        &mut self,
+        surface: u32,
+        targets: Option<Vec<u32>>,
+    ) -> Result<Ticket, String> {
+        self.hub.submit(
+            &self.client,
+            persistence::Operation::SpawnTargets(surface, targets),
+        )
+    }
+    pub(crate) fn check_spawn_target(&self, surface: u32, workspace: u32) -> Result<(), String> {
+        self.hub
+            .committed_targets(|data| data.check_spawn_target(surface, workspace))
+    }
+    pub(crate) fn reserve_at(
+        &mut self,
+        parent: &ParentKey,
+        surface: Option<u32>,
+        workspace: u32,
+    ) -> Result<Ticket, String> {
+        match surface {
+            None => self.reserve(parent),
+            Some(surface) => self.hub.submit(
+                &self.client,
+                persistence::Operation::ReserveAt(parent.clone(), surface, workspace),
+            ),
+        }
+    }
     pub(crate) fn reserve(&mut self, parent: &ParentKey) -> Result<Ticket, String> {
         self.hub.submit(
             &self.client,

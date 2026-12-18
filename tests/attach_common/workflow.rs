@@ -1,6 +1,7 @@
 use super::*;
 use common::TastyInstance;
 use std::time::Instant;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn runner(host: &TastyInstance) -> u64 {
     let ws = host.create_workspace("workflow").id;
@@ -144,8 +145,8 @@ fn a_preprocess_runs_before_the_command_and_stops_it_when_it_fails() {
     let server = TastyInstance::spawn();
     let ws = runner(&server);
     let dir = tempfile::tempdir().expect("temp dir");
-    let note = dir.path().join("note.txt");
-    let started = dir.path().join("started");
+    let note = dir.path().join_local("note.txt");
+    let started = dir.path().join_local("started");
     let definition = |pre: &str| {
         json!({
             "contract_version":2,

@@ -5,9 +5,9 @@ use tempfile::TempDir;
 fn real_store_seed_sync_and_deleted_latte_preserve_custom_themes() {
     let d = TempDir::new().unwrap();
     let store = ThemeFiles::new(d.path().into());
-    fs::write(d.path().join("README.md"), b"keep").unwrap();
+    fs::write(d.path().join_local("README.md"), b"keep").unwrap();
     store.first_run_init().unwrap();
-    assert_eq!(fs::read(d.path().join("README.md")).unwrap(), b"keep");
+    assert_eq!(fs::read(d.path().join_local("README.md")).unwrap(), b"keep");
     assert_eq!(
         fs::read_to_string(store.path(BUILTIN_MOCHA_ID)).unwrap(),
         crate::MOCHA_TOML_TEXT
@@ -23,13 +23,13 @@ fn real_store_seed_sync_and_deleted_latte_preserve_custom_themes() {
         crate::LATTE_TOML_TEXT
     );
     fs::remove_file(store.path(BUILTIN_LATTE_ID)).unwrap();
-    fs::write(d.path().join("custom.toml"), "label = 'custom'\n").unwrap();
+    fs::write(d.path().join_local("custom.toml"), "label = 'custom'\n").unwrap();
     fs::write(store.path(BUILTIN_MOCHA_ID), "label = 'old'\n").unwrap();
     store.first_run_init().unwrap();
     store.sync_builtin_themes().unwrap();
     assert!(!store.path(BUILTIN_LATTE_ID).exists());
     assert_eq!(
-        fs::read_to_string(d.path().join("custom.toml")).unwrap(),
+        fs::read_to_string(d.path().join_local("custom.toml")).unwrap(),
         "label = 'custom'\n"
     );
     assert_eq!(
@@ -60,7 +60,7 @@ fn readable_corruption_repairs_but_invalid_utf8_and_nonregular_originals_survive
 #[test]
 fn external_edit_during_participant_wait_is_preserved() {
     let d = TempDir::new().unwrap();
-    let path = d.path().join("mocha.toml");
+    let path = d.path().join_local("mocha.toml");
     fs::write(&path, "label = 'old'\n").unwrap();
     let (observed, _) = Observed::read(path.clone()).unwrap();
     let held = file_replace::lock(&path).unwrap();
@@ -90,7 +90,7 @@ fn live_links_keep_the_link_and_changed_or_broken_links_are_not_repaired() {
     let d = TempDir::new().unwrap();
     let store = ThemeFiles::new(d.path().into());
     let path = store.path(BUILTIN_MOCHA_ID);
-    let target = d.path().join("data");
+    let target = d.path().join_local("data");
     fs::write(&target, "label = 'old'\n").unwrap();
     symlink("data", &path).unwrap();
     store.sync_builtin_themes().unwrap();
@@ -103,10 +103,10 @@ fn live_links_keep_the_link_and_changed_or_broken_links_are_not_repaired() {
     assert_eq!(fs::read_to_string(&target).unwrap(), crate::MOCHA_TOML_TEXT);
     let (observed, _) = Observed::read(path.clone()).unwrap();
     fs::remove_file(&path).unwrap();
-    fs::write(d.path().join("other"), b"foreign").unwrap();
+    fs::write(d.path().join_local("other"), b"foreign").unwrap();
     symlink("other", &path).unwrap();
     assert!(observed.replace(crate::MOCHA_TOML_TEXT).is_err());
-    assert_eq!(fs::read(d.path().join("other")).unwrap(), b"foreign");
+    assert_eq!(fs::read(d.path().join_local("other")).unwrap(), b"foreign");
     fs::remove_file(&path).unwrap();
     symlink("absent", &path).unwrap();
     assert!(store.ensure_mocha_exists().is_err());

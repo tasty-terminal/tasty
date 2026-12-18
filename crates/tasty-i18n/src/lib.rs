@@ -19,6 +19,8 @@ pub mod font;
 pub mod plugin_catalog;
 pub mod plural;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 pub use plural::{t_count, t_count_template};
 
 use std::collections::HashMap;
@@ -102,12 +104,12 @@ pub fn is_builtin_code(code: &str) -> bool {
 /// The user language directory (`~/.tasty/lang`). `None` when no data root can
 /// be determined (no home directory).
 pub fn user_lang_dir() -> Option<PathBuf> {
-    tasty_home().map(|dir| dir.join("lang"))
+    tasty_home().map(|dir| dir.join_local("lang"))
 }
 
 /// Path of the pack manifest for `code` under `lang_dir`.
 pub fn pack_path(lang_dir: &Path, code: &str) -> PathBuf {
-    lang_dir.join(code).join(PACK_FILE_NAME)
+    lang_dir.join_local(code).join_local(PACK_FILE_NAME)
 }
 
 /// A language code usable as a directory name, env value and settings value:
@@ -643,7 +645,7 @@ impl Translations {
     /// mistake (the old single-file layout), so the line points at it.
     fn warn_pack_missing(requested: &str, lang_dir: Option<&Path>, expected: &Path) {
         let stray = lang_dir
-            .map(|d| d.join(format!("{requested}.toml")))
+            .map(|d| d.join_local(format!("{requested}.toml")))
             .filter(|p| p.is_file());
         match stray {
             Some(stray) => tracing::warn!(
@@ -686,7 +688,7 @@ impl Translations {
         dir: &Path,
         code: &str,
     ) -> Option<PathBuf> {
-        let path = dir.join(format!("{code}.toml"));
+        let path = dir.join_local(format!("{code}.toml"));
         let value = match read_user_toml(&path) {
             Ok(Some(value)) => value,
             Ok(None) => return None,
@@ -949,7 +951,7 @@ fn builtin_entry(code: &str, lang_dir: Option<&Path>) -> LanguageEntry {
     let Some(dir) = lang_dir else {
         return entry;
     };
-    let path = dir.join(format!("{code}.toml"));
+    let path = dir.join_local(format!("{code}.toml"));
     match read_user_toml(&path) {
         Ok(Some(value)) => {
             if let Some(name) = value.as_table().and_then(meta_name) {
@@ -1033,7 +1035,7 @@ fn pack_dir_rejection(code: &str) -> Option<String> {
 }
 
 fn pack_entry(dir: &Path, code: &str) -> Option<LanguageEntry> {
-    let path = dir.join(PACK_FILE_NAME);
+    let path = dir.join_local(PACK_FILE_NAME);
     if !path.is_file() {
         return None;
     }
@@ -1261,14 +1263,17 @@ mod tests {
 
     fn scenario_dir() -> (tempfile::TempDir, PathBuf) {
         let (owned, dir) = temp_dir("scenario");
-        write(dir.join("xx").join("pack.toml"), XX_PACK);
-        write(dir.join("yy").join("pack.toml"), YY_PACK_NO_FONT);
+        write(dir.join_local("xx").join_local("pack.toml"), XX_PACK);
         write(
-            dir.join("ko.toml"),
+            dir.join_local("yy").join_local("pack.toml"),
+            YY_PACK_NO_FONT,
+        );
+        write(
+            dir.join_local("ko.toml"),
             "[meta]\nname = \"한국어 (custom)\"\n\n[button]\nok = \"확인!\"\n",
         );
-        write(dir.join("zz.toml"), "[button]\nok = \"ZZ\"\n");
-        write(dir.join("bad").join("pack.toml"), BAD_PACK);
+        write(dir.join_local("zz.toml"), "[button]\nok = \"ZZ\"\n");
+        write(dir.join_local("bad").join_local("pack.toml"), BAD_PACK);
         (owned, dir)
     }
 
@@ -1289,7 +1294,10 @@ mod tests {
         let ko = &list[1];
         assert_eq!(ko.source, LanguageSource::BuiltinOverridden);
         assert_eq!(ko.display_name.as_deref(), Some("한국어 (custom)"));
-        assert_eq!(ko.path.as_deref(), Some(dir.join("ko.toml").as_path()));
+        assert_eq!(
+            ko.path.as_deref(),
+            Some(dir.join_local("ko.toml").as_path())
+        );
         assert_eq!(ko.font, None);
 
         let xx = list.last().expect("pack entry follows the builtins");
@@ -1407,10 +1415,10 @@ mod tests {
     fn scan_pack_without_meta_name_labels_by_code() {
         let (_owned, dir) = temp_dir("nometa");
         write(
-            dir.join("qq").join("pack.toml"),
+            dir.join_local("qq").join_local("pack.toml"),
             "[font]\nfamily = \"Noto Sans\"\n\n[button]\nok = \"Q\"\n",
         );
-        write(dir.join("ko").join("pack.toml"), XX_PACK);
+        write(dir.join_local("ko").join_local("pack.toml"), XX_PACK);
         let list = scan_languages(Some(&dir));
         let qq = list.iter().find(|l| l.code == "qq").expect("qq listed");
         assert_eq!(qq.display_name, None);
@@ -1470,18 +1478,18 @@ mod tests {
             ),
         ];
         for (i, (content, expected)) in cases.iter().enumerate() {
-            let path = dir.join(format!("c{i}")).join("pack.toml");
+            let path = dir.join_local(format!("c{i}")).join_local("pack.toml");
             write(path.clone(), content);
             let got = load_pack(&path, "c").map(|p| p.font);
             assert_eq!(&got, expected, "case {i}: {content:?}");
         }
         assert!(matches!(
-            load_pack(&dir.join("nope").join("pack.toml"), "nope"),
+            load_pack(&dir.join_local("nope").join_local("pack.toml"), "nope"),
             Err(PackError::Read(_))
         ));
-        write(dir.join("bad").join("pack.toml"), BAD_PACK);
+        write(dir.join_local("bad").join_local("pack.toml"), BAD_PACK);
         assert!(matches!(
-            load_pack(&dir.join("bad").join("pack.toml"), "bad"),
+            load_pack(&dir.join_local("bad").join_local("pack.toml"), "bad"),
             Err(PackError::Parse(_))
         ));
     }
@@ -1517,14 +1525,14 @@ mod tests {
             pack_path(&dir, "bl"),
             &format!("[font]\nbuiltin = true\n\n{body}"),
         );
-        write(dir.join("ko.toml"), body);
+        write(dir.join_local("ko.toml"), body);
 
         let (pack_tr, _) = Translations::load_from("bl", Some(&dir));
         let (ovr_tr, ovr_report) = Translations::load_from("ko", Some(&dir));
         assert_eq!(
             ovr_report.outcome,
             LoadOutcome::BuiltinOverridden {
-                path: dir.join("ko.toml"),
+                path: dir.join_local("ko.toml"),
             },
             "override 경로를 실제로 지나야 이 테스트가 의미가 있다"
         );
@@ -1671,19 +1679,19 @@ mod tests {
         assert_eq!(
             report.outcome,
             LoadOutcome::BuiltinOverridden {
-                path: dir.join("ko.toml"),
+                path: dir.join_local("ko.toml"),
             }
         );
         assert!(!report.fell_back());
         assert_eq!(report.user_warning(), None);
 
-        write(dir.join("ja.toml"), BAD_PACK);
+        write(dir.join_local("ja.toml"), BAD_PACK);
         let (tr, report) = Translations::load_from("ja", Some(&dir));
         assert_eq!(tr.language, "ja");
         assert_eq!(report.outcome, LoadOutcome::Builtin);
         assert_eq!(tr.get("button.ok"), "OK");
 
-        write(dir.join("en").join("pack.toml"), XX_PACK);
+        write(dir.join_local("en").join_local("pack.toml"), XX_PACK);
         let (tr, report) = Translations::load_from("en", Some(&dir));
         assert_eq!(tr.get("button.ok"), "OK");
         assert_eq!(report.outcome, LoadOutcome::Builtin);
@@ -1833,11 +1841,15 @@ mod tests {
     fn register_namespace_from_lang_dir() {
         let (_owned, tmp) = temp_dir("ns");
         std::fs::write(
-            tmp.join("en.toml"),
+            tmp.join_local("en.toml"),
             "[plugin.x]\ntitle = \"Refresh\"\nbody = \"OnlyEn\"\n",
         )
         .unwrap();
-        std::fs::write(tmp.join("ko.toml"), "[plugin.x]\ntitle = \"새로고침\"\n").unwrap();
+        std::fs::write(
+            tmp.join_local("ko.toml"),
+            "[plugin.x]\ntitle = \"새로고침\"\n",
+        )
+        .unwrap();
 
         let tr = Translations {
             base: HashMap::new(),
@@ -1855,12 +1867,12 @@ mod tests {
     fn blank_namespace_values_fall_back_to_the_plugin_english_string() {
         let (_owned, tmp) = temp_dir("ns-blank");
         std::fs::write(
-            tmp.join("en.toml"),
+            tmp.join_local("en.toml"),
             "[plugin.x]\ntitle = \"Refresh\"\nbody = \"Reload the view\"\n",
         )
         .unwrap();
         std::fs::write(
-            tmp.join("ko.toml"),
+            tmp.join_local("ko.toml"),
             "[plugin.x]\ntitle = \"새로고침\"\nbody = \"\"\n",
         )
         .unwrap();
@@ -1885,8 +1897,12 @@ mod tests {
     #[test]
     fn zero_width_namespace_values_survive_the_blank_rule() {
         let (_owned, tmp) = temp_dir("ns-zw");
-        std::fs::write(tmp.join("en.toml"), "[plugin.x]\nsuffix = \"EN\"\n").unwrap();
-        std::fs::write(tmp.join("ko.toml"), "[plugin.x]\nsuffix = \"\u{2060}\"\n").unwrap();
+        std::fs::write(tmp.join_local("en.toml"), "[plugin.x]\nsuffix = \"EN\"\n").unwrap();
+        std::fs::write(
+            tmp.join_local("ko.toml"),
+            "[plugin.x]\nsuffix = \"\u{2060}\"\n",
+        )
+        .unwrap();
 
         let tr = Translations {
             base: HashMap::new(),
@@ -1904,7 +1920,11 @@ mod tests {
     #[test]
     fn registering_an_equal_catalog_again_keeps_the_strings_and_a_changed_one_replaces_them() {
         let (_owned, tmp) = temp_dir("ns-again");
-        std::fs::write(tmp.join("en.toml"), "[plugin.x]\ntitle = \"Refresh\"\n").unwrap();
+        std::fs::write(
+            tmp.join_local("en.toml"),
+            "[plugin.x]\ntitle = \"Refresh\"\n",
+        )
+        .unwrap();
 
         let tr = Translations {
             base: HashMap::new(),
@@ -1923,7 +1943,7 @@ mod tests {
         );
 
         std::fs::write(
-            tmp.join("en.toml"),
+            tmp.join_local("en.toml"),
             "[plugin.x]\ntitle = \"Reload\"\nbody = \"New\"\n",
         )
         .unwrap();
@@ -1932,7 +1952,11 @@ mod tests {
         assert_eq!(tr.get("plugin.x.body"), "New");
 
         // 키 하나가 빠진 카탈로그도 바뀐 것이다.
-        std::fs::write(tmp.join("en.toml"), "[plugin.x]\ntitle = \"Reload\"\n").unwrap();
+        std::fs::write(
+            tmp.join_local("en.toml"),
+            "[plugin.x]\ntitle = \"Reload\"\n",
+        )
+        .unwrap();
         tr.register_namespace("com.example.x", &tmp);
         assert_eq!(tr.get("plugin.x.body"), "plugin.x.body");
     }
@@ -1973,7 +1997,7 @@ mod pack_size_and_discovery_tests {
     #[test]
     fn a_pack_over_the_limit_is_rejected_before_it_is_parsed() {
         let (_owned, dir) = temp_dir("toobig");
-        let path = dir.join("big").join("pack.toml");
+        let path = dir.join_local("big").join_local("pack.toml");
         write(path.clone(), &pack_of_size(MAX_PACK_BYTES as usize + 4096));
 
         match load_pack(&path, "big") {
@@ -1993,11 +2017,11 @@ mod pack_size_and_discovery_tests {
     fn an_oversized_pack_does_not_appear_in_the_language_list() {
         let (_owned, dir) = temp_dir("toobig-scan");
         write(
-            dir.join("big").join("pack.toml"),
+            dir.join_local("big").join_local("pack.toml"),
             &pack_of_size(MAX_PACK_BYTES as usize + 4096),
         );
         write(
-            dir.join("ok").join("pack.toml"),
+            dir.join_local("ok").join_local("pack.toml"),
             "[meta]\nname = \"Ok\"\n\n[font]\nbuiltin = true\n",
         );
         let codes: Vec<String> = scan_languages(Some(&dir))
@@ -2015,7 +2039,7 @@ mod pack_size_and_discovery_tests {
     fn selecting_an_oversized_pack_falls_back_to_english_without_touching_the_setting() {
         let (_owned, dir) = temp_dir("toobig-load");
         write(
-            dir.join("big").join("pack.toml"),
+            dir.join_local("big").join_local("pack.toml"),
             &pack_of_size(MAX_PACK_BYTES as usize + 4096),
         );
         let (tr, report) = Translations::load_from("big", Some(&dir));
@@ -2037,7 +2061,7 @@ mod pack_size_and_discovery_tests {
     #[test]
     fn a_pack_just_under_the_limit_still_loads() {
         let (_owned, dir) = temp_dir("justunder");
-        let path = dir.join("ok").join("pack.toml");
+        let path = dir.join_local("ok").join_local("pack.toml");
         write(
             path.clone(),
             &pack_of_size(MAX_PACK_BYTES as usize - 65_536),
@@ -2052,7 +2076,7 @@ mod pack_size_and_discovery_tests {
     fn the_builtin_override_file_is_capped_too() {
         let (_owned, dir) = temp_dir("override-big");
         write(
-            dir.join("ko.toml"),
+            dir.join_local("ko.toml"),
             &pack_of_size(MAX_PACK_BYTES as usize + 4096),
         );
         let ko = scan_languages(Some(&dir))
@@ -2083,7 +2107,7 @@ mod pack_size_and_discovery_tests {
             ("notatable", "42\n"),
         ];
         for (code, body) in cases {
-            let path = dir.join(code).join("pack.toml");
+            let path = dir.join_local(code).join_local("pack.toml");
             write(path.clone(), body);
             let full = load_pack(&path, code);
             let head = load_pack_head(&path);
@@ -2104,7 +2128,10 @@ mod pack_size_and_discovery_tests {
     fn discovery_never_flattens_the_string_table() {
         let (_owned, dir) = temp_dir("cost");
         for code in ["aa", "bb", "cc"] {
-            write(dir.join(code).join("pack.toml"), &pack_of_size(256 * 1024));
+            write(
+                dir.join_local(code).join_local("pack.toml"),
+                &pack_of_size(256 * 1024),
+            );
         }
 
         flatten_probe::reset();
@@ -2121,11 +2148,11 @@ mod pack_size_and_discovery_tests {
 
         // 실제 로드는 계수를 늘려, 계수기 자체가 동작하는지도 확인한다.
         flatten_probe::reset();
-        load_pack(&dir.join("aa").join("pack.toml"), "aa").unwrap();
+        load_pack(&dir.join_local("aa").join_local("pack.toml"), "aa").unwrap();
         assert!(flatten_probe::count() > 0);
 
         flatten_probe::reset();
-        load_pack_head(&dir.join("aa").join("pack.toml")).unwrap();
+        load_pack_head(&dir.join_local("aa").join_local("pack.toml")).unwrap();
         assert_eq!(flatten_probe::count(), 0);
     }
 }

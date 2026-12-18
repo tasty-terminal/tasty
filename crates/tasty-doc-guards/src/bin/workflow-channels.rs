@@ -9,6 +9,7 @@
 //! 2이면 stdout에 아무것도 내지 않고, 판독하지 못한 파일(잡 구조는 파일:행)을 stderr에 적는다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::workflow_triggers::{
     automatic_job_bodies, filter_free_coverage, job_header_count, push_trigger,
@@ -44,7 +45,7 @@ fn main() {
     let root = args
         .first()
         .map_or_else(|| PathBuf::from("."), PathBuf::from);
-    let dir = root.join(".github/workflows");
+    let dir = root.join_local(".github/workflows");
 
     let Ok(entries) = std::fs::read_dir(&dir) else {
         eprintln!("워크플로 디렉토리를 못 읽었다: {}", dir.display());

@@ -8,6 +8,7 @@ use clap::{ArgMatches, CommandFactory};
 use std::collections::HashMap;
 use tasty_plugin_manifest::{AutoWaitDecl, CompletionStrategyDecl};
 use tasty_plugin_manifest::{CliArg, CliArgGroup, CliArgType, CliSubcommandDecl};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn new_subcommand(name: &str, ipc_method: &str, args: &str) -> CliSubcommandDecl {
     CliSubcommandDecl {
@@ -646,10 +647,10 @@ fn resolve_auto_wait_polling_errors_on_unknown_strategy() {
 #[test]
 fn discover_skips_invalid_manifest() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let plugin_a = dir.path().join("a");
+    let plugin_a = dir.path().join_local("a");
     std::fs::create_dir_all(&plugin_a).unwrap();
     std::fs::write(
-        plugin_a.join("tasty-plugin.toml"),
+        plugin_a.join_local("tasty-plugin.toml"),
         r#"
 manifest_version = 1
 id = "com.example.a"
@@ -675,9 +676,13 @@ subcommands = [
     )
     .unwrap();
 
-    let plugin_bad = dir.path().join("bad");
+    let plugin_bad = dir.path().join_local("bad");
     std::fs::create_dir_all(&plugin_bad).unwrap();
-    std::fs::write(plugin_bad.join("tasty-plugin.toml"), "not toml at all = {").unwrap();
+    std::fs::write(
+        plugin_bad.join_local("tasty-plugin.toml"),
+        "not toml at all = {",
+    )
+    .unwrap();
 
     let entries = discover_plugin_clis(dir.path());
     let names: Vec<&str> = entries.iter().map(|e| e.cli.name.as_str()).collect();
@@ -688,7 +693,7 @@ subcommands = [
 #[test]
 fn claude_hook_args_carry_the_stop_failure_error_from_stdin() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../tasty-test-support/fixtures/official-plugins/com.tasty.claude");
+        .join_local("../tasty-test-support/fixtures/official-plugins/com.tasty.claude");
     let manifest =
         tasty_plugin_manifest::Manifest::load(&dir).expect("claude manifest should load");
     let cli = manifest
@@ -723,7 +728,7 @@ fn claude_hook_args_carry_the_stop_failure_error_from_stdin() {
 #[test]
 fn claude_hook_args_forward_background_tasks_and_ignore_the_removed_waiting_flag() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../tasty-test-support/fixtures/official-plugins/com.tasty.claude");
+        .join_local("../tasty-test-support/fixtures/official-plugins/com.tasty.claude");
     let manifest =
         tasty_plugin_manifest::Manifest::load(&dir).expect("claude manifest should load");
     let cli = manifest
@@ -882,6 +887,10 @@ fn a_path_for_an_attach_mirror_is_sent_unchanged_for_the_server_to_check() {
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+)]
 fn a_path_for_a_local_target_is_still_resolved_and_checked_here() {
     // 해석한 cwd와 아래 current_dir() 읽기가 같은 cwd에서 나오도록 다른 시험의 cwd 변경을 막는다.
     let _cwd = crate::cwd_test::hold();
@@ -903,6 +912,10 @@ fn a_path_for_a_local_target_is_still_resolved_and_checked_here() {
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+)]
 fn the_host_is_not_asked_without_a_path_or_a_numeric_placement() {
     // 해석한 cwd와 아래 current_dir() 읽기가 같은 cwd에서 나오도록 다른 시험의 cwd 변경을 막는다.
     let _cwd = crate::cwd_test::hold();
@@ -921,6 +934,10 @@ fn the_host_is_not_asked_without_a_path_or_a_numeric_placement() {
 }
 
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "시험에서 프로세스의 실제 작업 폴더를 기준으로 동작을 대조"
+)]
 fn a_method_without_remote_execution_keeps_local_paths_even_for_a_numeric_workspace() {
     // 해석한 cwd와 아래 current_dir() 읽기가 같은 cwd에서 나오도록 다른 시험의 cwd 변경을 막는다.
     let _cwd = crate::cwd_test::hold();
@@ -965,13 +982,13 @@ fn only_a_method_that_declares_the_child_table_gets_it() {
 #[test]
 fn bundled_children_commands_declare_the_child_table_and_the_format_flag() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../tasty-test-support/fixtures/official-plugins");
+        .join_local("../tasty-test-support/fixtures/official-plugins");
     for (plugin, method) in [
         ("com.tasty.claude", "claude.children"),
         ("com.tasty.codex", "codex.children"),
     ] {
         let manifest =
-            tasty_plugin_manifest::Manifest::load(&fixtures.join(plugin)).expect("manifest");
+            tasty_plugin_manifest::Manifest::load(&fixtures.join_local(plugin)).expect("manifest");
         let cli = &manifest.contributes.cli[0];
         let sub = cli
             .subcommands

@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const CALL: &str = "    app.popups.open(PopupId::Settings);";
 
@@ -49,25 +50,29 @@ fn synth_root() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("임시 디렉토리");
     let root = dir.path();
     let here = env!("CARGO_MANIFEST_DIR");
-    fs::create_dir_all(root.join("scripts/lib")).expect("scripts/lib");
-    fs::copy(gate_src(), root.join("scripts/check-intent-discipline.sh")).expect("게이트 복사");
+    fs::create_dir_all(root.join_local("scripts/lib")).expect("scripts/lib");
+    fs::copy(
+        gate_src(),
+        root.join_local("scripts/check-intent-discipline.sh"),
+    )
+    .expect("게이트 복사");
     fs::copy(
         format!("{here}/scripts/lib/judge-bin.sh"),
-        root.join("scripts/lib/judge-bin.sh"),
+        root.join_local("scripts/lib/judge-bin.sh"),
     )
     .expect("판정기 찾기 공용 복사");
     fs::copy(
         format!("{here}/scripts/lib/intent_discipline_scan.py"),
-        root.join("scripts/lib/intent_discipline_scan.py"),
+        root.join_local("scripts/lib/intent_discipline_scan.py"),
     )
     .expect("호출 탐지 스캐너 복사");
     fs::copy(
         format!("{here}/scripts/lib/core_writer_scan.py"),
-        root.join("scripts/lib/core_writer_scan.py"),
+        root.join_local("scripts/lib/core_writer_scan.py"),
     )
     .expect("호출 위치를 해석하는 공용 스캐너 복사");
     for p in exempt_paths() {
-        let f = root.join(&p);
+        let f = root.join_local(&p);
         fs::create_dir_all(f.parent().expect("면제 경로의 부모")).expect("면제 경로 디렉토리");
         fs::write(&f, "// 합성 픽스처: 이 경로가 실재한다는 사실만 만든다.\n")
             .expect("면제 경로 파일");
@@ -76,7 +81,7 @@ fn synth_root() -> tempfile::TempDir {
 }
 
 fn write_src(root: &Path, rel: &str, body: &str) {
-    let f = root.join(rel);
+    let f = root.join_local(rel);
     fs::create_dir_all(f.parent().expect("소스의 부모")).expect("소스 디렉토리");
     fs::write(&f, body).expect("합성 소스");
 }
@@ -84,7 +89,7 @@ fn write_src(root: &Path, rel: &str, body: &str) {
 /// 중첩 Cargo 빌드가 바깥 시험의 잠금을 기다리지 않도록 복사만 하는 스텁을 쓴다.
 /// 이 입력에서는 마스킹할 주석·문자열 내부의 호출이 없다. 그런 입력을 추가하면 스텁도 조정해야 한다.
 fn install_stub_masker(root: &Path) -> std::path::PathBuf {
-    let bin = root.join("stub-mask-source");
+    let bin = root.join_local("stub-mask-source");
     tasty_test_support::write_executable(
         &bin,
         "#!/bin/sh\n\
@@ -106,7 +111,7 @@ fn install_stub_masker(root: &Path) -> std::path::PathBuf {
 fn run(root: &Path) -> (i32, String) {
     let stub = install_stub_masker(root);
     let out = Command::new("bash")
-        .arg(root.join("scripts/check-intent-discipline.sh"))
+        .arg(root.join_local("scripts/check-intent-discipline.sh"))
         .current_dir(root)
         .env("TASTY_MASK_SOURCE_BIN", &stub)
         .output()
@@ -208,7 +213,7 @@ fn an_exempt_path_that_does_not_exist_is_undecidable() {
     let d = synth_root();
     write_src(d.path(), "src/zz_quiet.rs", "fn f() {}\n");
     let victim = exempt_paths().remove(0);
-    fs::remove_file(d.path().join(&victim)).expect("면제 경로 삭제");
+    fs::remove_file(d.path().join_local(&victim)).expect("면제 경로 삭제");
     let (code, text) = run(d.path());
     assert_eq!(
         code, 2,
@@ -231,7 +236,7 @@ fn a_missing_judge_is_undecidable_not_a_violation() {
         &format!("fn f(app: &mut App) {{\n{CALL}\n}}\n"),
     );
     let out = Command::new("bash")
-        .arg(d.path().join("scripts/check-intent-discipline.sh"))
+        .arg(d.path().join_local("scripts/check-intent-discipline.sh"))
         .current_dir(d.path())
         // 명시한 도구가 없을 때 기본 경로의 다른 도구를 대신 쓰지 않는지도 확인한다.
         .env("TASTY_MASK_SOURCE_BIN", "/nonexistent/mask-source")
@@ -257,7 +262,7 @@ fn a_missing_judge_is_undecidable_not_a_violation() {
 // 한쪽의 실패가 다른 쪽 누락을 가리지 않도록 사유 없는 호출과 잘못된 태그를 별도로 넣는다.
 
 fn widen_scan_dirs(root: &Path) {
-    let p = root.join("scripts/check-intent-discipline.sh");
+    let p = root.join_local("scripts/check-intent-discipline.sh");
     let text = fs::read_to_string(&p).expect("게이트 사본을 읽을 수 없다");
     let widened = text.replace("SCAN_DIRS=(src)", "SCAN_DIRS=(src extra)");
     assert_ne!(

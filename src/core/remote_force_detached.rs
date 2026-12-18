@@ -5,6 +5,7 @@
 //! 저장은 [`crate::core::shared_list::SharedList`]가 맡는다.
 
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +19,7 @@ pub struct ForceDetachedRows {
 
 impl ForceDetachedRows {
     pub fn config_path() -> Option<PathBuf> {
-        tasty_utils::path::tasty_home().map(|dir| dir.join("remote-force-detached.toml"))
+        tasty_utils::path::tasty_home().map(|dir| dir.join_local("remote-force-detached.toml"))
     }
 
     pub fn contains(&self, binding: &RemoteBinding) -> bool {

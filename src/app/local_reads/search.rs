@@ -251,7 +251,7 @@ fn send_event(
                 event = pending;
                 tracing::trace!(target: "tasty::explorer::perf", queued = SEARCH_EVENT_CAPACITY, "search_backpressure");
                 wake();
-                std::thread::sleep(BACKPRESSURE_POLL);
+                tasty_utils::time::sleep(BACKPRESSURE_POLL);
             }
         }
     }

@@ -27,6 +27,29 @@ pub(crate) fn with_request<T>(id: u64, f: impl FnOnce() -> T) -> T {
 }
 
 impl HostHandle {
+    /// Register or replace a window for the current plugin process.
+    pub fn declare_window(
+        &self,
+        decl: &tasty_plugin_protocol::window::Declaration,
+    ) -> Result<(), PluginError> {
+        self.call("window.declare", serde_json::to_value(decl)?)
+            .map(|_| ())
+    }
+    /// Open an already declared window. Only a live input callback can request activation.
+    pub fn open_window(&self, id: &str, params: Value) -> Result<u64, PluginError> {
+        let result = self.call(
+            "window.open",
+            serde_json::json!({"id":id,"params":params,"origin_request_id":REQUEST.get()}),
+        )?;
+        use tasty_plugin_protocol::window::Opened;
+        Ok(serde_json::from_value::<Opened>(result)?.window_id)
+    }
+    /// Stop accepting new requests for this declaration.
+    pub fn undeclare_window(&self, id: &str) -> Result<(), PluginError> {
+        self.call("window.undeclare", serde_json::json!({"id":id}))
+            .map(|_| ())
+    }
+
     /// Register a process-local mesh banner, normally in on_start.
     pub fn declare_banner(
         &self,

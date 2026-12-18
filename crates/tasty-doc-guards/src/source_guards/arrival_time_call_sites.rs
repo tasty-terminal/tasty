@@ -5,9 +5,10 @@
 //! 판정된다. 계약: `docs/design/policies/key-mapping.md`의 "보류와 재생".
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn body(rel: &str, signature: &str) -> String {
-    let src = std::fs::read_to_string(repo_root().join(rel))
+    let src = std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
     let body = fn_body(&src, signature)

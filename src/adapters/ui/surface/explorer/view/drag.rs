@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_settings::keybindings::parse::Combo;
 use tasty_type_appearance::theme::Theme;
@@ -283,8 +284,35 @@ fn target(
     }
 }
 
-fn first_parent(paths: &[PathBuf]) -> Option<&Path> {
-    paths.first().and_then(|p| p.parent())
+fn remote_verdict(
+    paths: &[PathBuf],
+    dest: &Path,
+    syntax: tasty_utils::host_path::PathSyntax,
+    same_volume: bool,
+    flip: bool,
+) -> Verdict {
+    use tasty_utils::host_path::RemotePath;
+    let remote = |p: &Path| RemotePath::new(syntax, p.to_string_lossy().into_owned()).normalize();
+    let dest = remote(dest);
+    let mut same_folder = true;
+    for source in paths {
+        let path = remote(source);
+        if dest.starts_with(&path) {
+            return Verdict::No("explorer.drag.into_itself");
+        }
+        same_folder &= path
+            .parent()
+            .is_some_and(|p| p.starts_with(&dest) && dest.starts_with(&p));
+    }
+    if same_volume != flip {
+        if same_folder {
+            Verdict::No("explorer.drag.same_folder")
+        } else {
+            Verdict::Go(OpKind::Move)
+        }
+    } else {
+        Verdict::Go(OpKind::Copy)
+    }
 }
 
 /// 이 칸에 `origin` 의 경로를 놓을 수 없는 이유. 다른 컴퓨터의 경로는 놓지 않고, 원격 쓰기를 받지 않는
@@ -331,9 +359,13 @@ pub(crate) fn verdict(
 /// 판정에 쓸 경로. 작업 엔진처럼 놓을 폴더는 링크를 풀고, 원본은 항목 자체(링크면 링크)를 가리키도록
 /// 부모 폴더만 푼다. 읽지 못한 경로는 그대로 비교한다. 작업 엔진도 같은 경우를 다시 막는다.
 fn resolve(paths: &[PathBuf], dest: &Path) -> (Vec<PathBuf>, PathBuf) {
-    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let real = |p: &Path| {
+        tasty_utils::path_resolve::canonical_native(p).unwrap_or_else(|_| p.to_path_buf())
+    };
     let source = |p: &PathBuf| match (p.parent(), p.file_name()) {
-        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => real(parent).join(name),
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+            real(parent).join_local(name)
+        }
         _ => p.clone(),
     };
     (
@@ -518,7 +550,11 @@ fn start(
         vec![spot.path.clone()]
     };
     let single_dir = paths.len() == 1 && spot.is_dir;
-    let volume = first_parent(&paths).and_then(|dir| view.remote_volume_of(dir));
+    let volume = paths
+        .first()
+        .filter(|_| view.is_remote())
+        .and_then(|p| view.remote_path(p).parent())
+        .and_then(|dir| view.remote_volume_of(Path::new(dir.wire())));
     view.ops.drag.started = true;
     view.ops.drag.source_widget = Some(me);
     egui::DragAndDrop::set_payload(
@@ -789,10 +825,18 @@ pub(crate) fn frame(
     let blocked = blocked(view, payload.origin);
     // 원격 경로는 이 컴퓨터에서 읽지 않는다. 서버가 알린 디스크 식별값이 같을 때만 이동이 기본이고,
     // 쓰기 거부는 서버가 알린다.
-    let decided = if blocked.is_some() || view.is_remote() {
+    let decided = if let Some(reason) = blocked {
+        Verdict::No(reason)
+    } else if view.is_remote() {
         let here = view.remote_volume_of(&dest);
         let same_volume = payload.volume.is_some() && payload.volume == here;
-        verdict(&payload.paths, &dest, same_volume, true, flip, blocked)
+        remote_verdict(
+            &payload.paths,
+            &dest,
+            view.remote_path(&dest).syntax(),
+            same_volume,
+            flip,
+        )
     } else {
         local_verdict(&mut view.ops.drag, &payload.paths, &dest, false, flip)
     };

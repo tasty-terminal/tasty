@@ -2,6 +2,7 @@
 //! 그 목록이 들어오면 항목을 고르고 보이는 곳으로 스크롤한다. 깜박임 같은 강조는 없다.
 
 use std::path::{Component, Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::view::{ExplorerView, LoadState};
 
@@ -41,7 +42,7 @@ impl ExplorerView {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     let target = std::fs::read_link(path)
                         .ok()
-                        .and_then(|t| Some(path.parent()?.join(t)))
+                        .and_then(|t| Some(path.parent()?.join_local(t)))
                         .unwrap_or_else(|| path.to_path_buf());
                     return EnclosingRow::TargetGone(target);
                 }
@@ -99,7 +100,7 @@ impl ExplorerView {
 /// 그 링크가 대상이다(체인을 끝까지 따라가지 않는다).
 fn link_target(link: &Path) -> Option<PathBuf> {
     let target = std::fs::read_link(link).ok()?;
-    let joined = link.parent()?.join(target);
+    let joined = link.parent()?.join_local(target);
     let mut out = PathBuf::new();
     for c in joined.components() {
         match c {
@@ -124,7 +125,7 @@ mod tests {
         view.entries = names
             .iter()
             .map(|n| DirEntryInfo {
-                path: dir.join(n),
+                path: dir.join_local(n),
                 name: (*n).into(),
                 is_dir: false,
                 size: 0,
@@ -138,22 +139,22 @@ mod tests {
     #[test]
     fn only_links_and_search_results_have_an_enclosing_folder() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let real = tmp.path().join("real");
+        let real = tmp.path().join_local("real");
         std::fs::create_dir(&real).expect("mkdir");
-        let target = real.join("notes.md");
+        let target = real.join_local("notes.md");
         std::fs::write(&target, b"n").expect("write");
-        let plain = tmp.path().join("plain.txt");
+        let plain = tmp.path().join_local("plain.txt");
         std::fs::write(&plain, b"p").expect("write");
         let view = ExplorerView::default();
         assert_eq!(view.enclosing_target(&plain), None);
         #[cfg(unix)]
         {
-            let broken = tmp.path().join("broken.md");
-            std::os::unix::fs::symlink(tmp.path().join("gone"), &broken).expect("symlink");
+            let broken = tmp.path().join_local("broken.md");
+            std::os::unix::fs::symlink(tmp.path().join_local("gone"), &broken).expect("symlink");
             assert_eq!(view.enclosing_target(&broken), None);
             assert_eq!(
                 view.enclosing_row(&broken),
-                EnclosingRow::TargetGone(tmp.path().join("gone"))
+                EnclosingRow::TargetGone(tmp.path().join_local("gone"))
             );
         }
         assert_eq!(view.enclosing_row(&plain), EnclosingRow::None);
@@ -165,17 +166,18 @@ mod tests {
     #[test]
     fn a_broken_link_keeps_the_components_it_was_written_with() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let work = tmp.path().join("work");
-        std::fs::create_dir_all(tmp.path().join("data/sub")).expect("mkdir");
+        let work = tmp.path().join_local("work");
+        std::fs::create_dir_all(tmp.path().join_local("data/sub")).expect("mkdir");
         std::fs::create_dir(&work).expect("mkdir");
-        std::os::unix::fs::symlink(tmp.path().join("data/sub"), work.join("a")).expect("symlink");
+        std::os::unix::fs::symlink(tmp.path().join_local("data/sub"), work.join_local("a"))
+            .expect("symlink");
         // `work/gone` 은 있어도 링크가 찾는 `data/gone` 은 없다.
-        std::fs::write(work.join("gone"), b"g").expect("write");
-        let broken = work.join("broken");
+        std::fs::write(work.join_local("gone"), b"g").expect("write");
+        let broken = work.join_local("broken");
         std::os::unix::fs::symlink("a/../gone", &broken).expect("symlink");
         assert_eq!(
             ExplorerView::default().enclosing_row(&broken),
-            EnclosingRow::TargetGone(work.join("a/../gone"))
+            EnclosingRow::TargetGone(work.join_local("a/../gone"))
         );
     }
 
@@ -185,12 +187,12 @@ mod tests {
     fn only_a_link_whose_target_is_gone_gets_a_disabled_row() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let view = ExplorerView::default();
-        let a = tmp.path().join("a");
-        let b = tmp.path().join("b");
+        let a = tmp.path().join_local("a");
+        let b = tmp.path().join_local("b");
         std::os::unix::fs::symlink(&b, &a).expect("symlink");
         std::os::unix::fs::symlink(&a, &b).expect("symlink");
         assert_eq!(view.enclosing_row(&a), EnclosingRow::None, "a loop");
-        let root = tmp.path().join("root");
+        let root = tmp.path().join_local("root");
         std::os::unix::fs::symlink("/", &root).expect("symlink");
         assert_eq!(view.enclosing_row(&root), EnclosingRow::None, "no parent");
     }
@@ -206,32 +208,32 @@ mod tests {
     #[test]
     fn a_link_opens_its_target_folder_without_resolving_the_path_above() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let real = tmp.path().join("store");
-        std::fs::create_dir_all(real.join("real/deep")).expect("mkdir");
-        std::fs::write(real.join("real/notes.md"), b"n").expect("write");
+        let real = tmp.path().join_local("store");
+        std::fs::create_dir_all(real.join_local("real/deep")).expect("mkdir");
+        std::fs::write(real.join_local("real/notes.md"), b"n").expect("write");
         // 사용자는 링크된 폴더 `proj`(→ store) 안에서 본다. 결과는 `proj` 아래 경로여야 한다.
-        let proj = tmp.path().join("proj");
+        let proj = tmp.path().join_local("proj");
         std::os::unix::fs::symlink(&real, &proj).expect("symlink");
-        let seen = proj.join("real");
+        let seen = proj.join_local("real");
 
-        let rel = target_of(&proj.join("rel.md"), "real/./deep/../notes.md");
-        assert_eq!(rel, Some((seen.clone(), seen.join("notes.md"))));
+        let rel = target_of(&proj.join_local("rel.md"), "real/./deep/../notes.md");
+        assert_eq!(rel, Some((seen.clone(), seen.join_local("notes.md"))));
 
-        let up = target_of(&seen.join("deep/up.md"), "../notes.md");
-        assert_eq!(up, Some((seen.clone(), seen.join("notes.md"))));
+        let up = target_of(&seen.join_local("deep/up.md"), "../notes.md");
+        assert_eq!(up, Some((seen.clone(), seen.join_local("notes.md"))));
 
-        let abs = target_of(&proj.join("abs.md"), proj.join("real/notes.md"));
-        assert_eq!(abs, Some((seen.clone(), seen.join("notes.md"))));
+        let abs = target_of(&proj.join_local("abs.md"), proj.join_local("real/notes.md"));
+        assert_eq!(abs, Some((seen.clone(), seen.join_local("notes.md"))));
 
         // 체인은 한 단계만 푼다: chain → rel.md(링크) 이면 rel.md 가 든 폴더에서 rel.md 를 고른다.
-        let chain = target_of(&seen.join("chain.md"), "../rel.md");
-        assert_eq!(chain, Some((proj.clone(), proj.join("rel.md"))));
+        let chain = target_of(&seen.join_local("chain.md"), "../rel.md");
+        assert_eq!(chain, Some((proj.clone(), proj.join_local("rel.md"))));
     }
 
     #[test]
     fn the_item_is_selected_once_the_folder_lists_it() {
         let dir = Path::new("/srv/real");
-        let item = dir.join("notes.md");
+        let item = dir.join_local("notes.md");
         let mut view = ExplorerView::default();
         view.reveal_after_load(dir.to_path_buf(), item.clone());
         assert_eq!(view.take_reveal(), None, "not listed yet");

@@ -62,7 +62,7 @@ mod tests {
             ..KindCapabilities::default()
         };
         assert!(announces_viewer(&full));
-        assert!(announces_viewer(&KindCapabilities::undeclared(
+        assert!(announces_viewer(&KindCapabilities::fixture(
             "html",
             "com.tasty.html"
         )));

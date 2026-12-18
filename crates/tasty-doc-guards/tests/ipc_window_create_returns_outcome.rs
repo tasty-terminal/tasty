@@ -3,9 +3,10 @@
 //! 이 검사는 생성 경로의 Result·IpcCompletion·응답 함수 사용을 확인한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = tasty_doc_guards::repo_root().join(rel);
+    let p: PathBuf = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 

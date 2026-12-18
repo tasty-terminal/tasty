@@ -3,6 +3,18 @@
 use super::*;
 use std::thread;
 
+fn wait_for_registration(store: &ApprovalStore) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    let id = ApprovalId("req_a".into());
+    while !store.lock_for_write().unwrap().waiters.contains_key(&id) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "waiter was never registered"
+        );
+        thread::yield_now();
+    }
+}
+
 fn req(id: &str, requester: Requester) -> ApprovalRequest {
     ApprovalRequest {
         id: ApprovalId(id.to_string()),
@@ -84,7 +96,7 @@ fn respond_resolves_pending_waiter() {
         s2.await_response(&ApprovalId("req_a".into()), Some(2000))
             .unwrap()
     });
-    thread::sleep(Duration::from_millis(50));
+    wait_for_registration(&s);
     s.respond(
         &ApprovalId("req_a".into()),
         "approve".into(),
@@ -201,7 +213,7 @@ fn a_waiter_released_by_a_response_has_no_change() {
         s2.await_transition(&ApprovalId("req_a".into()), Some(5000))
             .unwrap()
     });
-    thread::sleep(Duration::from_millis(30));
+    wait_for_registration(&s);
     s.respond(
         &ApprovalId("req_a".into()),
         "approve".into(),
@@ -227,7 +239,7 @@ fn cancel_resolves_waiters() {
         s2.await_response(&ApprovalId("req_a".into()), Some(2000))
             .unwrap()
     });
-    thread::sleep(Duration::from_millis(30));
+    wait_for_registration(&s);
     s.cancel(&ApprovalId("req_a".into())).unwrap();
     let out = h.join().unwrap();
     assert!(matches!(out, WaitOutcome::Cancelled));

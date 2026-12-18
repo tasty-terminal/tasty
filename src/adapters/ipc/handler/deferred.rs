@@ -576,6 +576,7 @@ impl AppServices {
 pub(crate) mod tests {
     use std::sync::{Arc, Mutex, mpsc};
     use std::time::{Duration, Instant};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use tasty_utils::test_wait::holds_by_every;
 
@@ -959,7 +960,7 @@ pub(crate) mod tests {
                 if last || std::mem::replace(&mut started, true) {
                     core.poll_memory_replies(None);
                     if !last {
-                        std::thread::sleep(Duration::from_millis(1));
+                        tasty_utils::time::sleep(Duration::from_millis(1));
                     }
                 }
                 answer = rx.try_recv().ok();
@@ -1315,7 +1316,7 @@ pub(crate) mod tests {
         let tables: Vec<Vec<String>> = docs
             .iter()
             .map(|path| {
-                let text = std::fs::read_to_string(root.join(path))
+                let text = std::fs::read_to_string(root.join_local(path))
                     .unwrap_or_else(|e| panic!("{path}: {e}"));
                 let start = text
                     .find("| 큐 포화(")

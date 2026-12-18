@@ -1,0 +1,312 @@
+//! Runtime declarations and modeless, non-restored plugin windows.
+//! Only an actual tool selection or a live input callback may activate a window.
+use super::{App, event::WindowRequestOrigin};
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use tasty_host_plugin::manager::PendingPluginCall;
+use tasty_plugin_protocol::window::{Declaration, Owner};
+use winit::{
+    event_loop::ActiveEventLoop,
+    window::{WindowAttributes, WindowId},
+};
+
+type Key = (String, String);
+
+#[derive(Clone)]
+pub(super) struct Request {
+    key: Key,
+    pub(super) decl: Declaration,
+    pub(super) params: Value,
+    owner: Option<WindowId>,
+    user: bool,
+    reply: Option<PendingPluginCall>,
+}
+impl Request {
+    pub(super) fn attributes(&self, mut attrs: WindowAttributes) -> WindowAttributes {
+        if let Some([w, h]) = self.decl.default_size {
+            attrs = attrs.with_inner_size(winit::dpi::LogicalSize::new(w, h));
+        }
+        if let Some([w, h]) = self.decl.min_size {
+            attrs = attrs.with_min_inner_size(winit::dpi::LogicalSize::new(w, h));
+        }
+        attrs
+            .with_resizable(self.decl.resizable)
+            .with_title(crate::adapters::ui::label_or_raw_key(
+                &self.decl.title_i18n_key,
+            ))
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Book {
+    declarations: HashMap<Key, (Declaration, PendingPluginCall)>,
+    queued: HashMap<u64, Request>,
+    open: HashMap<WindowId, (Key, Option<WindowId>)>,
+    pub(super) creating: Option<Request>,
+    pub(super) cancelled: Option<WindowId>,
+}
+impl Book {
+    pub(super) fn contains(&self, id: WindowId) -> bool {
+        self.open.contains_key(&id)
+    }
+}
+
+impl App {
+    fn reply_window(&mut self, call: Option<&PendingPluginCall>, result: Result<Value, String>) {
+        if let (Some(call), Some(mgr)) = (call, self.plugin_manager.as_mut())
+            && mgr.plugin_call_is_current(call)
+        {
+            match result {
+                Ok(value) => mgr.send_plugin_call_result(call, Some(value), None, None),
+                Err(msg) => mgr.send_plugin_call_result(call, None, Some(msg), Some(-32602)),
+            }
+        }
+    }
+
+    pub(crate) fn plugin_window_request(&mut self, call: PendingPluginCall) {
+        let result = self.route_plugin_window(&call);
+        if let Some(result) = result.transpose() {
+            self.reply_window(Some(&call), result);
+        }
+    }
+    fn route_plugin_window(&mut self, call: &PendingPluginCall) -> Result<Option<Value>, String> {
+        let id = call.params["id"].as_str().ok_or("missing window id")?;
+        let key = (call.plugin_id.clone(), id.to_owned());
+        match call.method.as_str() {
+            "window.declare" => {
+                let decl: Declaration =
+                    serde_json::from_value(call.params.clone()).map_err(|e| e.to_string())?;
+                decl.validate()?;
+                if !self.plugin_manager.as_ref().is_some_and(|mgr| {
+                    mgr.packages().iter().any(|p| {
+                        p.manifest.id == call.plugin_id
+                            && p.manifest.surface_kinds.iter().any(|k| k.kind == decl.kind)
+                    })
+                }) {
+                    return Err("plugin does not declare this surface kind".into());
+                }
+                let mut binding = call.clone();
+                binding.params = Value::Null;
+                self.plugin_windows
+                    .declarations
+                    .insert(key, (decl, binding));
+            }
+            "window.undeclare" => {
+                self.plugin_windows.declarations.remove(&key);
+            }
+            "window.open" => {
+                let origin = call.params.get("origin_request_id").and_then(Value::as_u64);
+                let user = self
+                    .plugin_manager
+                    .as_ref()
+                    .is_some_and(|mgr| mgr.has_banner_input(&call.plugin_id, origin));
+                let source = match self
+                    .plugin_manager
+                    .as_ref()
+                    .and_then(|mgr| mgr.active_command_surface(&call.plugin_id, origin))
+                {
+                    Some(sid) => self.find_main_with_surface(sid),
+                    None => self.view.focused_view_id,
+                };
+                let params = call
+                    .params
+                    .get("params")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                if !params.is_object() {
+                    return Err("expected surface parameters".into());
+                }
+                self.queue_plugin_window(key, params, source, user, Some(call.clone()))?;
+                return Ok(None);
+            }
+            _ => return Err("invalid method".into()),
+        }
+        Ok(Some(json!({})))
+    }
+
+    pub(crate) fn drain_plugin_window_tools(&mut self) {
+        let mut commands = Vec::new();
+        for (id, view) in &mut self.view.views {
+            if let Some(main) = view.as_main_mut() {
+                commands.extend(
+                    main.state
+                        .dialogs
+                        .plugin_window_requests
+                        .drain(..)
+                        .map(|c| (*id, c)),
+                );
+            }
+        }
+        for (source, (plugin, id, user)) in commands {
+            if let Err(error) =
+                self.queue_plugin_window((plugin, id), json!({}), Some(source), user, None)
+            {
+                tracing::warn!(%error,"plugin window tool unavailable");
+            }
+        }
+    }
+
+    fn queue_plugin_window(
+        &mut self,
+        key: Key,
+        params: Value,
+        source: Option<WindowId>,
+        user: bool,
+        reply: Option<PendingPluginCall>,
+    ) -> Result<(), String> {
+        let (decl, binding) = self
+            .plugin_windows
+            .declarations
+            .get(&key)
+            .ok_or("window not declared")?;
+        if !self
+            .plugin_manager
+            .as_ref()
+            .is_some_and(|mgr| mgr.plugin_call_is_current(binding))
+        {
+            return Err("window declaration expired".into());
+        }
+        let owner = if decl.owner == Owner::Window {
+            Some(source.ok_or("missing owner window")?)
+        } else {
+            None
+        };
+        if self.plugin_windows.queued.len() >= 32 {
+            return Err("too many window requests".into());
+        }
+        let request = Request {
+            key,
+            decl: decl.clone(),
+            params,
+            owner,
+            user,
+            reply,
+        };
+        let id = rand::random();
+        self.plugin_windows.queued.insert(id, request);
+        crate::shortcuts::send_app_event(&self.view.proxy, crate::AppEvent::PluginWindow(id));
+        Ok(())
+    }
+
+    pub(crate) fn open_plugin_window(&mut self, event_loop: &ActiveEventLoop, id: u64) {
+        let Some(request) = self.plugin_windows.queued.remove(&id) else {
+            return;
+        };
+        let result = self.start_plugin_window(event_loop, &request);
+        self.reply_window(
+            request.reply.as_ref(),
+            result.map(|wid| json!({"window_id":u64::from(wid)})),
+        );
+    }
+    fn start_plugin_window(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        request: &Request,
+    ) -> Result<WindowId, String> {
+        let valid = self
+            .plugin_windows
+            .declarations
+            .get(&request.key)
+            .is_some_and(|(current, binding)| {
+                *current == request.decl
+                    && self
+                        .plugin_manager
+                        .as_ref()
+                        .is_some_and(|mgr| mgr.plugin_call_is_current(binding))
+            });
+        let owned = self.engines().windows().any(|(_, engine)| {
+            engine
+                .runtime
+                .surface_registry
+                .get_live(&request.decl.kind)
+                .is_some_and(|def| def.source.plugin_id() == Some(request.key.0.as_str()))
+        });
+        if !valid
+            || !owned
+            || request
+                .owner
+                .is_some_and(|w| !self.view.views.contains_key(&w))
+        {
+            return Err("window source disappeared".into());
+        }
+        if !request.decl.multi_instance
+            && let Some((&wid, _)) = self
+                .plugin_windows
+                .open
+                .iter()
+                .find(|(_, entry)| entry.0 == request.key)
+        {
+            if request.user
+                && let Some(main) = self.view.views.get(&wid).and_then(|v| v.as_main())
+            {
+                main.base.winit.set_minimized(false);
+                main.base.winit.focus_window();
+            }
+            return Ok(wid);
+        }
+        self.plugin_windows.creating = Some(request.clone());
+        let origin = if request.user {
+            WindowRequestOrigin::User
+        } else {
+            WindowRequestOrigin::Agent
+        };
+        let created = self.create_new_window(event_loop, origin);
+        self.plugin_windows.creating = None;
+        let wid = created?;
+        self.plugin_windows
+            .open
+            .insert(wid, (request.key.clone(), request.owner));
+        Ok(wid)
+    }
+
+    fn close_or_cancel_plugin(
+        &mut self,
+        id: WindowId,
+        reason: tasty_plugin_protocol::LifecycleReason,
+    ) {
+        if self
+            .pending_window
+            .as_ref()
+            .is_some_and(|p| p.window.id() == id)
+        {
+            self.plugin_windows.cancelled = Some(id);
+            self.plugin_windows.open.remove(&id);
+        } else {
+            self.close_main_window(id, reason);
+        }
+    }
+    pub(super) fn forget_pending_plugin_window(&mut self, id: WindowId) {
+        self.plugin_windows.open.remove(&id);
+        if self.plugin_windows.cancelled == Some(id) {
+            self.plugin_windows.cancelled = None;
+        }
+    }
+    pub(crate) fn plugin_window_closed(&mut self, id: WindowId) {
+        self.plugin_windows.open.remove(&id);
+
+        let children: Vec<_> = self
+            .plugin_windows
+            .open
+            .iter()
+            .filter_map(|(&child, (_, owner))| (*owner == Some(id)).then_some(child))
+            .collect();
+        for wid in children {
+            self.close_or_cancel_plugin(wid, tasty_plugin_protocol::LifecycleReason::OwnerClosed);
+        }
+    }
+    pub(crate) fn close_plugin_windows(&mut self, plugin: &str) {
+        self.plugin_windows
+            .declarations
+            .retain(|key, _| key.0 != plugin);
+        self.plugin_windows.queued.retain(|_, r| r.key.0 != plugin);
+        let ids: Vec<_> = self
+            .plugin_windows
+            .open
+            .iter()
+            .filter_map(|(&wid, (key, _))| (key.0 == plugin).then_some(wid))
+            .collect();
+        for id in ids {
+            self.close_or_cancel_plugin(id, tasty_plugin_protocol::LifecycleReason::PluginStopped);
+        }
+    }
+}

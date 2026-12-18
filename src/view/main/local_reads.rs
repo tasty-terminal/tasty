@@ -7,6 +7,7 @@ impl MainView {
             .state
             .tutorial_history
             .poll_progress(&mut self.state.tutorial);
+        changed |= self.state.dialogs.capture_queue.poll(owner);
         changed |= self.state.explorer_views.poll_local_reads(owner);
         changed |= self.state.report_explorer_create_refusals();
         changed |= self.state.poll_branch_read(owner);

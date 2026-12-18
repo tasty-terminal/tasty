@@ -211,7 +211,7 @@ fn the_reconnect_window_starts_when_the_app_judges_the_drop() {
     );
     let ended = Instant::now();
     // 전송이 끝난 때와 앱이 판정한 때를 가를 수 있게 사이를 둔다.
-    std::thread::sleep(Duration::from_millis(200));
+    tasty_utils::time::sleep(Duration::from_millis(200));
 
     let before = Instant::now();
     app.apply_attach_client_output();

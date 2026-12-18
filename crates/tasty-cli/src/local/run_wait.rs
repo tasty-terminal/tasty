@@ -34,7 +34,8 @@ pub(crate) fn dispatch_and_wait(
             )
         )
     })?;
-    let mut conn = IpcConnection::new(stream)?;
+    let mut conn =
+        IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)?;
     let accepted = conn
         .send(request)
         .unwrap_or_else(|e| crate::rpc_error::exit_with(&e));
@@ -69,7 +70,7 @@ fn wait_for_result(
         if done || Instant::now() >= deadline {
             return Ok(value);
         }
-        std::thread::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
+        tasty_utils::time::sleep(POLL.min(deadline.saturating_duration_since(Instant::now())));
     }
 }
 

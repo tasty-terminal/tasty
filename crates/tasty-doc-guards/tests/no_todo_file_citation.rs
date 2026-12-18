@@ -17,6 +17,7 @@
 // 이유: 테스트의 값 무시를 제품 코드의 lint 목록에서 제외한다.
 #![allow(clippy::let_underscore_must_use)]
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// (저장소 상대 경로, 허용할 패턴 ID). 파일 전체가 아니라 필요한 패턴만 면제한다.
 /// .gitignore는 제외 경로 자체가 필요하다.
@@ -983,9 +984,9 @@ fn pruning_is_by_name_not_by_kind() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("todo-prune");
     let dir = scratch.path().to_path_buf();
     std::fs::create_dir_all(&dir).expect("임시 디렉토리");
-    std::fs::write(dir.join(".git"), "gitdir: elsewhere\n").expect("쓰기");
-    std::fs::write(dir.join(".worktree"), "x\n").expect("쓰기");
-    std::fs::write(dir.join("keep.md"), "x").expect("쓰기");
+    std::fs::write(dir.join_local(".git"), "gitdir: elsewhere\n").expect("쓰기");
+    std::fs::write(dir.join_local(".worktree"), "x\n").expect("쓰기");
+    std::fs::write(dir.join_local("keep.md"), "x").expect("쓰기");
 
     let mut files = Vec::new();
     gather(&dir, &dir, &mut files);
@@ -1011,7 +1012,7 @@ fn a_build_dir_under_another_name_is_still_pruned() {
     );
 
     std::fs::write(
-        dir.join("CACHEDIR.TAG"),
+        dir.join_local("CACHEDIR.TAG"),
         "Signature: 8a477f597d28d172789f06886806bc55\n",
     )
     .expect("표식 쓰기");
@@ -1091,7 +1092,7 @@ fn allowlist_entries_point_at_things_that_exist() {
     let ids: Vec<&str> = PATTERNS.iter().map(|(id, _, _)| *id).collect();
     for (rel, pats) in ALLOWLIST {
         assert!(
-            root.join(rel).exists(),
+            root.join_local(rel).exists(),
             "면제 항목이 가리키는 파일이 없다 — 옮겼거나 지웠으면 항목도 지워라: {rel}"
         );
         assert!(

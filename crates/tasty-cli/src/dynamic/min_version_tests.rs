@@ -1,12 +1,13 @@
 //! CLI 명령 적재가 더 높은 Tasty를 요구하는 플러그인을 건너뛰는지 확인한다.
 
 use super::build::discover_plugin_clis;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn plugin(root: &std::path::Path, name: &str, min: &str) {
-    let dir = root.join(name);
+    let dir = root.join_local(name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
-        dir.join("tasty-plugin.toml"),
+        dir.join_local("tasty-plugin.toml"),
         format!(
             r#"
 manifest_version = 1

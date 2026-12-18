@@ -12,6 +12,7 @@
 //! callers_of는 호출자 한 단계의 이름·함수·루프 위치를 제공하고 arg_at은 그 호출의 인자를 읽는다.
 //! 이 도구들도 타입 해석이나 실행 경로 전체를 검증하지는 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -35,7 +36,7 @@ fn is_guard_source(rel: &str) -> bool {
 }
 
 fn source_guard_file(name: &str) -> PathBuf {
-    Path::new(SOURCE_GUARD_DIR).join(Path::new(name).file_name().expect("source file name"))
+    Path::new(SOURCE_GUARD_DIR).join_local(Path::new(name).file_name().expect("source file name"))
 }
 
 /// 테스트 코드를 검사할 때 쓰는 범위. 루트 tests도 포함하며 제품 코드를 묻는 검사와 구분한다.
@@ -173,13 +174,13 @@ fn unit_of(rel: &Path) -> Option<String> {
 /// 같은 순회의 누락이 양쪽에 반복되지 않도록 매니페스트로 크레이트를 별도 수집한다.
 fn expected_units() -> BTreeSet<String> {
     let root = repo_root();
-    assert!(root.join("src").is_dir(), "`src` 스캔 루트가 없다");
+    assert!(root.join_local("src").is_dir(), "`src` 스캔 루트가 없다");
     let mut out = BTreeSet::from(["src".to_owned()]);
-    let entries = std::fs::read_dir(root.join("crates")).expect("`crates` 를 읽을 수 없다");
+    let entries = std::fs::read_dir(root.join_local("crates")).expect("`crates` 를 읽을 수 없다");
     for entry in entries {
         let entry = entry.expect("디렉터리 항목을 읽을 수 없다");
         let is_dir = entry.file_type().expect("파일 종류를 알 수 없다").is_dir();
-        if is_dir && entry.path().join("Cargo.toml").is_file() {
+        if is_dir && entry.path().join_local("Cargo.toml").is_file() {
             out.insert(format!("crates/{}", entry.file_name().to_string_lossy()));
         }
     }
@@ -493,14 +494,14 @@ fn the_guard_file_scans_itself() {
     let scanned: BTreeSet<PathBuf> = rust_sources().into_iter().map(|(path, _)| path).collect();
     for dir in [PRODUCT_GUARD_DIR, SOURCE_GUARD_DIR] {
         let mut files = 0;
-        for entry in std::fs::read_dir(root.join(dir))
+        for entry in std::fs::read_dir(root.join_local(dir))
             .unwrap_or_else(|e| panic!("{dir} 가드 디렉터리를 읽지 못했다: {e}"))
         {
             let entry = entry.expect("가드 파일의 디렉터리 항목을 읽지 못했다");
             let name = entry.file_name();
             if Path::new(&name).extension().is_some_and(|ext| ext == "rs") {
                 files += 1;
-                let rel = Path::new(dir).join(name);
+                let rel = Path::new(dir).join_local(name);
                 assert!(
                     scanned.contains(&rel),
                     "스캔에서 가드 파일이 빠졌다: {rel:?}"
@@ -671,6 +672,7 @@ mod on_scale_length_literal;
 
 mod platform_gated_dispatch_complement;
 
+mod plugin_kind_identity;
 mod plugin_only_dispatch_parity;
 
 mod plugin_locale_specific_literals;

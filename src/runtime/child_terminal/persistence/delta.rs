@@ -4,6 +4,7 @@ use std::{collections::HashMap, hash::Hash};
 
 #[derive(Default, Clone, serde::Serialize)]
 pub(in crate::runtime::child_terminal) struct Delta {
+    spawn_targets: Vec<(u32, Option<Vec<u32>>)>,
     parent: Vec<(u32, Option<u32>)>,
     external_parent: Vec<(u32, Option<String>)>,
     idle: Vec<(u32, Option<bool>)>,
@@ -29,7 +30,8 @@ struct Relation<K> {
 
 impl Delta {
     pub(in crate::runtime::child_terminal) fn has_edits(&self) -> bool {
-        !self.parent.is_empty()
+        !self.spawn_targets.is_empty()
+            || !self.parent.is_empty()
             || !self.external_parent.is_empty()
             || !self.idle.is_empty()
             || !self.needs_input.is_empty()
@@ -45,6 +47,7 @@ impl Delta {
     pub(in crate::runtime::child_terminal) fn between(before: &Registry, after: &Registry) -> Self {
         let owned = |id: &u32| after.owned.contains(id);
         Self {
+            spawn_targets: changes(&before.spawn_targets, &after.spawn_targets, owned),
             parent: changes(&before.parent_of, &after.parent_of, owned),
             external_parent: changes(&before.external_parent_of, &after.external_parent_of, owned),
             idle: state_changes(before, after, true),
@@ -91,6 +94,7 @@ impl Delta {
                 }
             }
         }
+        apply_map(&mut disk.spawn_targets, &self.spawn_targets);
         apply_map(&mut disk.parent_of, &self.parent);
         apply_map(&mut disk.external_parent_of, &self.external_parent);
         apply_map(&mut disk.idle, &self.idle);

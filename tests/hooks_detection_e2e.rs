@@ -4,6 +4,8 @@
 mod common;
 mod marker_wait;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use marker_wait::wait_file_content;
 use serde_json::json;
 use std::path::Path;
@@ -25,7 +27,7 @@ fn output_match_hook_fires_on_real_pty_output() {
         .prefix("tasty-outputmatch-")
         .tempdir()
         .unwrap();
-    let marker = markers.path().join("marker.txt");
+    let marker = markers.path().join_local("marker.txt");
 
     tasty.call(
         "hook.set",
@@ -55,7 +57,7 @@ fn idle_timeout_hook_fires_after_no_output() {
         .prefix("tasty-idletimeout-")
         .tempdir()
         .unwrap();
-    let marker = markers.path().join("marker.txt");
+    let marker = markers.path().join_local("marker.txt");
 
     tasty.call(
         "hook.set",

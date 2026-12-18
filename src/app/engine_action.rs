@@ -159,6 +159,11 @@ pub(crate) enum EngineAction {
         folder: std::path::PathBuf,
     },
     #[cfg(feature = "gui")]
+    MirrorFavorite {
+        target: SurfaceBinding,
+        change: tasty_ipc::favorites::Change,
+    },
+    #[cfg(feature = "gui")]
     RemoveExplorerFavorite { path: std::path::PathBuf },
     #[cfg(feature = "gui")]
     AddExplorerFavorite {
@@ -342,6 +347,16 @@ impl EngineAction {
                 }
             }
             Self::ExplorerCwd { .. } => self.apply_explorer_cwd(engine),
+            #[cfg(feature = "gui")]
+            Self::MirrorFavorite { target, change } => {
+                if target.mirror_workspace().is_some() && target.current(&engine.as_ref()) {
+                    engine
+                        .remote
+                        .client
+                        .pending_favorites
+                        .push((target.clone(), change.clone()));
+                }
+            }
             #[cfg(feature = "gui")]
             Self::RemoveExplorerFavorite { path } => {
                 engine

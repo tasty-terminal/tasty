@@ -6,9 +6,12 @@
 //! 으로 남기고 사용자 취소로 확정하지 않는다. 분류 표는
 //! `docs/features/remote-screenshot-clipboard/index.md` 의 "결과 분류" 절에 있다.
 
+mod desktop;
+pub use desktop::desktop_png;
 use std::path::{Path, PathBuf};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::process::Command;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 캡처를 완료하지 못한 이유.
 #[derive(Debug)]
@@ -79,13 +82,10 @@ pub fn capture_interactive(#[cfg(windows)] style: &str) -> Result<PathBuf, Captu
 fn next_screenshot_path() -> anyhow::Result<PathBuf> {
     let dir = tasty_utils::path::tasty_home()
         .ok_or_else(|| anyhow::anyhow!("no tasty home directory (TASTY_HOME/HOME unresolved)"))?
-        .join("screenshots");
+        .join_local("screenshots");
     std::fs::create_dir_all(&dir)?;
-    let millis = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    Ok(dir.join(format!("screenshot-{millis}.png")))
+    let millis = tasty_utils::time::unix_millis(tasty_utils::time::now_system()).unwrap_or(0);
+    Ok(dir.join_local(format!("screenshot-{millis}.png")))
 }
 
 /// 도구가 남긴 파일이 끝까지 쓰인 PNG 인지 확인한다. 서명과 마지막 IEND 청크만 보므로
@@ -232,6 +232,7 @@ mod linux {
     use std::ffi::OsStr;
     use std::path::{Path, PathBuf};
     use std::process::Command;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[derive(Clone, Copy, Debug)]
     pub(super) enum Candidate {
@@ -337,7 +338,7 @@ mod linux {
     fn find_program(name: &str, search: &OsStr) -> Option<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         std::env::split_paths(search)
-            .map(|dir| dir.join(name))
+            .map(|dir| dir.join_local(name))
             .find(|candidate| {
                 std::fs::metadata(candidate)
                     .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
@@ -483,27 +484,27 @@ foreach ($dpi in 96,120,144,192) {
         // 경로 생성만 확인한다. 사용자 화면을 캡처하거나 대화형 OS 도구를 실행하지 않는다.
         let home = tasty_test_support::TastyHomeGuard::new();
         let path = next_screenshot_path().expect("dir creation must succeed");
-        assert!(path.starts_with(home.path().join("screenshots")));
-        assert!(home.path().join("screenshots").is_dir());
+        assert!(path.starts_with(home.path().join_local("screenshots")));
+        assert!(home.path().join_local("screenshots").is_dir());
     }
 
     #[test]
     fn validate_png_accepts_complete_and_rejects_truncated_or_foreign_files() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let good = dir.path().join("good.png");
+        let good = dir.path().join_local("good.png");
         std::fs::write(&good, png_fixture()).expect("write");
         validate_png(&good).expect("complete PNG");
 
-        let truncated = dir.path().join("truncated.png");
+        let truncated = dir.path().join_local("truncated.png");
         let bytes = png_fixture();
         std::fs::write(&truncated, &bytes[..bytes.len() - 4]).expect("write");
         assert!(validate_png(&truncated).is_err());
 
-        let foreign = dir.path().join("foreign.png");
+        let foreign = dir.path().join_local("foreign.png");
         std::fs::write(&foreign, b"this is definitely not a png file").expect("write");
         assert!(validate_png(&foreign).is_err());
 
-        assert!(validate_png(&dir.path().join("missing.png")).is_err());
+        assert!(validate_png(&dir.path().join_local("missing.png")).is_err());
     }
 
     #[test]

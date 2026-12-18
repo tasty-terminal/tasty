@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::official_plugins::{
     PLATFORMS, TSV_HEADER, artifact_file, executable_name, generate, render,
@@ -52,23 +53,23 @@ fn meta() -> String {
 /// `<work>/stage/<id>/`를 만들고 `<work>/dl/<file>`로 묶는다. `manifest_version`으로 매니페스트의
 /// version을 바꿀 수 있다.
 fn make_archive(work: &Path, id: &str, version: &str, manifest_version: &str) -> PathBuf {
-    let stage = work.join("stage");
-    let root = stage.join(id);
-    std::fs::create_dir_all(root.join("lang")).expect("mkdir");
+    let stage = work.join_local("stage");
+    let root = stage.join_local(id);
+    std::fs::create_dir_all(root.join_local("lang")).expect("mkdir");
     std::fs::write(
-        root.join("tasty-plugin.toml"),
+        root.join_local("tasty-plugin.toml"),
         format!("manifest_version = 1\nid = \"{id}\"\nversion = \"{manifest_version}\"\n"),
     )
     .expect("write manifest");
-    std::fs::write(root.join("lang/en.toml"), "x = \"y\"\n").expect("write lang");
-    let exe = root.join(executable_name(id, "linux-x64").expect("official id"));
+    std::fs::write(root.join_local("lang/en.toml"), "x = \"y\"\n").expect("write lang");
+    let exe = root.join_local(executable_name(id, "linux-x64").expect("official id"));
     std::fs::write(&exe, "#!/bin/sh\n").expect("write exe");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     }
-    let dl = work.join("dl");
+    let dl = work.join_local("dl");
     std::fs::create_dir_all(&dl).expect("mkdir dl");
     let file = artifact_file(id, version, "linux-x64");
     // -f 에 상대 경로만 넘긴다. Windows의 GNU tar는 `C:` 를 원격 호스트로 읽는다.
@@ -79,7 +80,7 @@ fn make_archive(work: &Path, id: &str, version: &str, manifest_version: &str) ->
         .expect("run tar");
     assert!(status.success(), "tar -czf {file}");
     std::fs::remove_dir_all(&root).expect("clean stage");
-    dl.join(file)
+    dl.join_local(file)
 }
 
 /// 합성 릴리스 하나를 만들고 잠금 파일 경로와 받은 폴더를 돌려준다.
@@ -109,9 +110,9 @@ fn fixture(work: &Path) -> (PathBuf, PathBuf) {
         })
         .collect();
     let lock = generate(&meta(), &tsvs).expect("generate");
-    let lock_path = work.join("official-plugins.lock.toml");
+    let lock_path = work.join_local("official-plugins.lock.toml");
     std::fs::write(&lock_path, render(&lock)).expect("write lock");
-    (lock_path, work.join("dl"))
+    (lock_path, work.join_local("dl"))
 }
 
 fn s(p: &Path) -> &str {
@@ -122,7 +123,7 @@ fn s(p: &Path) -> &str {
 fn generate_writes_a_lock_that_check_accepts_and_rejects_a_mismatch() {
     let scratch = Scratch::new("official-plugins-generate");
     let work = scratch.path();
-    let meta_path = work.join("release-meta.toml");
+    let meta_path = work.join_local("release-meta.toml");
     std::fs::write(&meta_path, meta()).expect("write meta");
     let mut tsv_args = Vec::new();
     for p in PLATFORMS {
@@ -134,11 +135,11 @@ fn generate_writes_a_lock_that_check_accepts_and_rejects_a_mismatch() {
                 "a".repeat(64)
             ));
         }
-        let path = work.join(format!("plugins-{p}.tsv"));
+        let path = work.join_local(format!("plugins-{p}.tsv"));
         std::fs::write(&path, t).expect("write tsv");
         tsv_args.push(path);
     }
-    let lock = work.join("lock.toml");
+    let lock = work.join_local("lock.toml");
     let mut args = vec!["generate", "--meta", s(&meta_path), "--out", s(&lock)];
     for p in &tsv_args {
         args.extend(["--tsv", s(p)]);
@@ -217,7 +218,7 @@ fn verify_names_the_file_whose_bytes_changed() {
     let out = run(&args);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
 
-    let file = dl.join(artifact_file("com.tasty.beta", "0.3.0", "linux-x64"));
+    let file = dl.join_local(artifact_file("com.tasty.beta", "0.3.0", "linux-x64"));
     let mut bytes = std::fs::read(&file).expect("read");
     let last = bytes.len() - 1;
     bytes[last] ^= 0x01;
@@ -245,7 +246,7 @@ fn verify_names_the_file_whose_bytes_changed() {
 fn unpack_stages_each_plugin_and_rejects_a_manifest_that_disagrees() {
     let scratch = Scratch::new("official-plugins-unpack");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
+    let out_dir = scratch.path().join_local("out");
     let args = [
         "unpack",
         "--lock",
@@ -261,16 +262,16 @@ fn unpack_stages_each_plugin_and_rejects_a_manifest_that_disagrees() {
     let out = run(&args);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     for (id, _, _) in PLUGINS {
-        let root = out_dir.join(id);
-        assert!(root.join("tasty-plugin.toml").is_file(), "{id}");
-        assert!(root.join("lang/en.toml").is_file(), "{id}");
+        let root = out_dir.join_local(id);
+        assert!(root.join_local("tasty-plugin.toml").is_file(), "{id}");
+        assert!(root.join_local("lang/en.toml").is_file(), "{id}");
         let exe = executable_name(id, "linux-x64").expect("official id");
-        assert!(root.join(exe).is_file(), "{id}");
+        assert!(root.join_local(exe).is_file(), "{id}");
     }
-    assert!(!out_dir.join(".official-plugins-unpack").exists());
+    assert!(!out_dir.join_local(".official-plugins-unpack").exists());
 
     // 매니페스트 version이 잠금 파일과 다른 아카이브. 해시는 맞춰 구조 검사까지 가게 한다.
-    let work = scratch.path().join("bad");
+    let work = scratch.path().join_local("bad");
     let archive = make_archive(&work, "com.tasty.alpha", "0.2.0", "0.2.1");
     let bad_sha = sha256_hex(&std::fs::read(&archive).expect("read"));
     let t = std::fs::read_to_string(&lock).expect("read lock");
@@ -279,7 +280,7 @@ fn unpack_stages_each_plugin_and_rejects_a_manifest_that_disagrees() {
         .expect("file")..];
     let good_sha = good[good.find("sha256 = \"").expect("sha") + 10..][..64].to_string();
     std::fs::write(&lock, t.replace(&good_sha, &bad_sha)).expect("write lock");
-    std::fs::copy(&archive, dl.join(archive.file_name().expect("name"))).expect("copy");
+    std::fs::copy(&archive, dl.join_local(archive.file_name().expect("name"))).expect("copy");
     let out = run(&args);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(
@@ -325,26 +326,26 @@ fn unpack_args<'a>(lock: &'a Path, dl: &'a Path, out: &'a Path) -> Vec<&'a str> 
 fn replace_alpha(lock: &Path, dl: &Path, archive: &Path) {
     let file = artifact_file("com.tasty.alpha", "0.2.0", "linux-x64");
     let new_sha = sha256_hex(&std::fs::read(archive).expect("read archive"));
-    let old_sha = sha256_hex(&std::fs::read(dl.join(&file)).expect("read old"));
+    let old_sha = sha256_hex(&std::fs::read(dl.join_local(&file)).expect("read old"));
     let t = std::fs::read_to_string(lock).expect("read lock");
     assert!(t.contains(&old_sha), "lock has the old sha");
     std::fs::write(lock, t.replace(&old_sha, &new_sha)).expect("write lock");
-    std::fs::copy(archive, dl.join(file)).expect("copy archive");
+    std::fs::copy(archive, dl.join_local(file)).expect("copy archive");
 }
 
 /// `<work>/evil/` 아래에서 `entries`를 그대로(-P) 묶는다. `prepare`가 `<work>/evil/`을 채운다.
 #[cfg(unix)]
 fn evil_archive(work: &Path, entries: &[&str], prepare: impl FnOnce(&Path)) -> PathBuf {
-    let evil = work.join("evil");
-    let root = evil.join("com.tasty.alpha");
+    let evil = work.join_local("evil");
+    let root = evil.join_local("com.tasty.alpha");
     std::fs::create_dir_all(&root).expect("mkdir");
     std::fs::write(
-        root.join("tasty-plugin.toml"),
+        root.join_local("tasty-plugin.toml"),
         "manifest_version = 1\nid = \"com.tasty.alpha\"\nversion = \"0.2.0\"\n",
     )
     .expect("write manifest");
     prepare(&evil);
-    let file = work.join("evil.tar.gz");
+    let file = work.join_local("evil.tar.gz");
     let status = Command::new("tar")
         .current_dir(&evil)
         .arg("-czPf")
@@ -368,7 +369,7 @@ fn write_exe(path: &Path) {
 fn unpack_rejects_an_archive_entry_with_a_dot_dot_component() {
     let scratch = Scratch::new("official-plugins-dotdot");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
+    let out_dir = scratch.path().join_local("out");
     let archive = evil_archive(
         scratch.path(),
         &[
@@ -377,8 +378,8 @@ fn unpack_rejects_an_archive_entry_with_a_dot_dot_component() {
             "com.tasty.alpha/../escape",
         ],
         |evil| {
-            write_exe(&evil.join("com.tasty.alpha/tasty-plugin-alpha"));
-            std::fs::write(evil.join("escape"), "x").expect("write escape");
+            write_exe(&evil.join_local("com.tasty.alpha/tasty-plugin-alpha"));
+            std::fs::write(evil.join_local("escape"), "x").expect("write escape");
         },
     );
     replace_alpha(&lock, &dl, &archive);
@@ -389,8 +390,8 @@ fn unpack_rejects_an_archive_entry_with_a_dot_dot_component() {
         "{}",
         text(&out)
     );
-    assert!(!out_dir.join("com.tasty.alpha").exists());
-    assert!(!out_dir.join("escape").exists());
+    assert!(!out_dir.join_local("com.tasty.alpha").exists());
+    assert!(!out_dir.join_local("escape").exists());
 }
 
 #[cfg(unix)]
@@ -398,8 +399,8 @@ fn unpack_rejects_an_archive_entry_with_a_dot_dot_component() {
 fn unpack_rejects_an_absolute_archive_entry() {
     let scratch = Scratch::new("official-plugins-absolute");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
-    let outside = scratch.path().join("outside-target");
+    let out_dir = scratch.path().join_local("out");
+    let outside = scratch.path().join_local("outside-target");
     std::fs::write(&outside, "x").expect("write outside");
     let outside_s = s(&outside).to_string();
     let archive = evil_archive(
@@ -409,7 +410,7 @@ fn unpack_rejects_an_absolute_archive_entry() {
             "com.tasty.alpha/tasty-plugin-alpha",
             &outside_s,
         ],
-        |evil| write_exe(&evil.join("com.tasty.alpha/tasty-plugin-alpha")),
+        |evil| write_exe(&evil.join_local("com.tasty.alpha/tasty-plugin-alpha")),
     );
     replace_alpha(&lock, &dl, &archive);
     let out = run(&unpack_args(&lock, &dl, &out_dir));
@@ -419,7 +420,7 @@ fn unpack_rejects_an_absolute_archive_entry() {
         "{}",
         text(&out)
     );
-    assert!(!out_dir.join("com.tasty.alpha").exists());
+    assert!(!out_dir.join_local("com.tasty.alpha").exists());
 }
 
 #[cfg(unix)]
@@ -427,11 +428,14 @@ fn unpack_rejects_an_absolute_archive_entry() {
 fn unpack_rejects_links_in_the_archive() {
     let scratch = Scratch::new("official-plugins-links");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
+    let out_dir = scratch.path().join_local("out");
     // 실행 파일 자리에 밖을 가리키는 심볼릭 링크를 둔다. 링크를 따라가는 검사는 통과시킨다.
     let archive = evil_archive(scratch.path(), &["com.tasty.alpha"], |evil| {
-        std::os::unix::fs::symlink("/bin/sh", evil.join("com.tasty.alpha/tasty-plugin-alpha"))
-            .expect("symlink");
+        std::os::unix::fs::symlink(
+            "/bin/sh",
+            evil.join_local("com.tasty.alpha/tasty-plugin-alpha"),
+        )
+        .expect("symlink");
     });
     replace_alpha(&lock, &dl, &archive);
     let out = run(&unpack_args(&lock, &dl, &out_dir));
@@ -441,15 +445,19 @@ fn unpack_rejects_links_in_the_archive() {
         "{}",
         text(&out)
     );
-    assert!(!out_dir.join("com.tasty.alpha").exists());
+    assert!(!out_dir.join_local("com.tasty.alpha").exists());
 
     // 하드 링크도 거부한다.
-    let work = scratch.path().join("hard");
+    let work = scratch.path().join_local("hard");
     std::fs::create_dir_all(&work).expect("mkdir");
     let archive = evil_archive(&work, &["com.tasty.alpha"], |evil| {
-        let root = evil.join("com.tasty.alpha");
-        write_exe(&root.join("tasty-plugin-alpha"));
-        std::fs::hard_link(root.join("tasty-plugin-alpha"), root.join("copy")).expect("link");
+        let root = evil.join_local("com.tasty.alpha");
+        write_exe(&root.join_local("tasty-plugin-alpha"));
+        std::fs::hard_link(
+            root.join_local("tasty-plugin-alpha"),
+            root.join_local("copy"),
+        )
+        .expect("link");
     });
     replace_alpha(&lock, &dl, &archive);
     let out = run(&unpack_args(&lock, &dl, &out_dir));
@@ -459,7 +467,7 @@ fn unpack_rejects_links_in_the_archive() {
         "{}",
         text(&out)
     );
-    assert!(!out_dir.join("com.tasty.alpha").exists());
+    assert!(!out_dir.join_local("com.tasty.alpha").exists());
 }
 
 #[test]
@@ -486,9 +494,9 @@ fn unpack_accepts_relative_dir_and_out() {
         assert!(
             scratch
                 .path()
-                .join("out")
-                .join(id)
-                .join("tasty-plugin.toml")
+                .join_local("out")
+                .join_local(id)
+                .join_local("tasty-plugin.toml")
                 .is_file(),
             "{id}"
         );
@@ -499,10 +507,10 @@ fn unpack_accepts_relative_dir_and_out() {
 fn unpack_refuses_an_out_folder_with_unplanned_entries() {
     let scratch = Scratch::new("official-plugins-stale");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
-    let stale = out_dir.join("com.tasty.removed");
+    let out_dir = scratch.path().join_local("out");
+    let stale = out_dir.join_local("com.tasty.removed");
     std::fs::create_dir_all(&stale).expect("mkdir stale");
-    std::fs::write(stale.join("tasty-plugin.toml"), "id = \"x\"\n").expect("write");
+    std::fs::write(stale.join_local("tasty-plugin.toml"), "id = \"x\"\n").expect("write");
     let out = run(&unpack_args(&lock, &dl, &out_dir));
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(
@@ -510,8 +518,11 @@ fn unpack_refuses_an_out_folder_with_unplanned_entries() {
         "{}",
         text(&out)
     );
-    assert!(stale.join("tasty-plugin.toml").is_file(), "지우지 않는다");
-    assert!(!out_dir.join("com.tasty.alpha").exists());
+    assert!(
+        stale.join_local("tasty-plugin.toml").is_file(),
+        "지우지 않는다"
+    );
+    assert!(!out_dir.join_local("com.tasty.alpha").exists());
 
     // 계획에 있는 폴더만 있으면 다시 풀어도 된다.
     std::fs::remove_dir_all(&stale).expect("rm stale");
@@ -526,20 +537,20 @@ fn unpack_refuses_an_out_folder_with_unplanned_entries() {
 fn unpack_accepts_regular_files_whose_names_look_like_link_notation() {
     let scratch = Scratch::new("official-plugins-link-names");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
+    let out_dir = scratch.path().join_local("out");
     let archive = evil_archive(scratch.path(), &["com.tasty.alpha"], |evil| {
-        let root = evil.join("com.tasty.alpha");
-        write_exe(&root.join("tasty-plugin-alpha"));
-        std::fs::create_dir_all(root.join("lang")).expect("mkdir lang");
-        std::fs::write(root.join("lang/a link to b.toml"), "x = \"y\"\n").expect("write");
-        std::fs::write(root.join("a -> b"), "z").expect("write");
+        let root = evil.join_local("com.tasty.alpha");
+        write_exe(&root.join_local("tasty-plugin-alpha"));
+        std::fs::create_dir_all(root.join_local("lang")).expect("mkdir lang");
+        std::fs::write(root.join_local("lang/a link to b.toml"), "x = \"y\"\n").expect("write");
+        std::fs::write(root.join_local("a -> b"), "z").expect("write");
     });
     replace_alpha(&lock, &dl, &archive);
     let out = run(&unpack_args(&lock, &dl, &out_dir));
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
-    let root = out_dir.join("com.tasty.alpha");
-    assert!(root.join("lang/a link to b.toml").is_file());
-    assert!(root.join("a -> b").is_file());
+    let root = out_dir.join_local("com.tasty.alpha");
+    assert!(root.join_local("lang/a link to b.toml").is_file());
+    assert!(root.join_local("a -> b").is_file());
 }
 
 #[cfg(unix)]
@@ -547,12 +558,12 @@ fn unpack_accepts_regular_files_whose_names_look_like_link_notation() {
 fn unpack_rejects_a_fifo_entry() {
     let scratch = Scratch::new("official-plugins-fifo");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
+    let out_dir = scratch.path().join_local("out");
     let archive = evil_archive(scratch.path(), &["com.tasty.alpha"], |evil| {
-        let root = evil.join("com.tasty.alpha");
-        write_exe(&root.join("tasty-plugin-alpha"));
+        let root = evil.join_local("com.tasty.alpha");
+        write_exe(&root.join_local("tasty-plugin-alpha"));
         let status = Command::new("mkfifo")
-            .arg(root.join("fifo"))
+            .arg(root.join_local("fifo"))
             .status()
             .expect("run mkfifo");
         assert!(status.success(), "mkfifo");
@@ -565,7 +576,7 @@ fn unpack_rejects_a_fifo_entry() {
         "{}",
         text(&out)
     );
-    assert!(!out_dir.join("com.tasty.alpha").exists());
+    assert!(!out_dir.join_local("com.tasty.alpha").exists());
 }
 
 /// ustar 헤더에서 하드 링크(typeflag `1`)의 mode 필드를 `0100644`(종류 비트 포함)로 바꾸고 checksum을
@@ -600,18 +611,18 @@ fn set_regular_mode_on_hard_links(tar: &mut [u8]) -> usize {
 fn unpack_rejects_a_hard_link_whose_mode_claims_a_regular_file() {
     let scratch = Scratch::new("official-plugins-hardlink-mode");
     let (lock, dl) = fixture(scratch.path());
-    let out_dir = scratch.path().join("out");
-    let evil = scratch.path().join("evil");
-    let root = evil.join("com.tasty.alpha");
+    let out_dir = scratch.path().join_local("out");
+    let evil = scratch.path().join_local("evil");
+    let root = evil.join_local("com.tasty.alpha");
     std::fs::create_dir_all(&root).expect("mkdir");
     std::fs::write(
-        root.join("tasty-plugin.toml"),
+        root.join_local("tasty-plugin.toml"),
         "manifest_version = 1\nid = \"com.tasty.alpha\"\nversion = \"0.2.0\"\n",
     )
     .expect("write manifest");
-    write_exe(&root.join("tasty-plugin-alpha"));
-    std::fs::hard_link(root.join("tasty-plugin-alpha"), root.join("hl")).expect("link");
-    let plain = scratch.path().join("evil.tar");
+    write_exe(&root.join_local("tasty-plugin-alpha"));
+    std::fs::hard_link(root.join_local("tasty-plugin-alpha"), root.join_local("hl")).expect("link");
+    let plain = scratch.path().join_local("evil.tar");
     let status = Command::new("tar")
         .current_dir(&evil)
         .arg("--format=ustar")
@@ -640,7 +651,7 @@ fn unpack_rejects_a_hard_link_whose_mode_claims_a_regular_file() {
         .output()
         .expect("run gzip");
     assert!(gz.status.success(), "gzip");
-    let archive = scratch.path().join("evil.tar.gz");
+    let archive = scratch.path().join_local("evil.tar.gz");
     std::fs::write(&archive, &gz.stdout).expect("write gz");
     replace_alpha(&lock, &dl, &archive);
     let out = run(&unpack_args(&lock, &dl, &out_dir));
@@ -654,7 +665,7 @@ fn unpack_rejects_a_hard_link_whose_mode_claims_a_regular_file() {
             ),
         "{t}"
     );
-    assert!(!out_dir.join("com.tasty.alpha").exists());
+    assert!(!out_dir.join_local("com.tasty.alpha").exists());
 }
 
 #[cfg(unix)]
@@ -662,15 +673,15 @@ fn unpack_rejects_a_hard_link_whose_mode_claims_a_regular_file() {
 fn unpack_rejects_repeated_members_even_if_the_archive_hash_is_locked() {
     let scratch = Scratch::new("official-plugins-duplicates");
     let (lock, dl) = fixture(scratch.path());
-    let destination = scratch.path().join("out");
+    let destination = scratch.path().join_local("out");
     let archive = evil_archive(
         scratch.path(),
         &["com.tasty.alpha", "com.tasty.alpha/tasty-plugin.toml"],
-        |base| write_exe(&base.join("com.tasty.alpha/tasty-plugin-alpha")),
+        |base| write_exe(&base.join_local("com.tasty.alpha/tasty-plugin-alpha")),
     );
     replace_alpha(&lock, &dl, &archive);
     let out = run(&unpack_args(&lock, &dl, &destination));
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(text(&out).contains("중복 아카이브 항목"), "{}", text(&out));
-    assert!(!destination.join("com.tasty.alpha").exists());
+    assert!(!destination.join_local("com.tasty.alpha").exists());
 }

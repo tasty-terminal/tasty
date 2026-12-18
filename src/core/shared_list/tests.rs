@@ -2,6 +2,7 @@ use super::*;
 use crate::app::{file_consumers, file_writer};
 use crate::core::port_favorites::PortFavorites;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::{batch_writer, file_replace};
 
 fn writer() -> file_writer::FileWriterParts {
@@ -30,7 +31,7 @@ fn drain(parts: &mut file_writer::FileWriterParts) {
 #[test]
 fn blocked_file_does_not_hold_list_lock_and_burst_keeps_latest_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("favorites.toml");
+    let path = dir.path().join_local("favorites.toml");
     let source = SharedList::<PortFavorites>::load_at(path.clone());
     let mut parts = writer();
     source.install_sink(file_consumers::sink(parts.writer.handle()));
@@ -61,7 +62,7 @@ fn blocked_file_does_not_hold_list_lock_and_burst_keeps_latest_revision() {
 #[test]
 fn external_change_preserves_file_and_dirty_then_shutdown_retries_latest_once() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("favorites.toml");
+    let path = dir.path().join_local("favorites.toml");
     let source = SharedList::<PortFavorites>::load_at(path.clone());
     let mut parts = writer();
     source.install_sink(file_consumers::sink(parts.writer.handle()));
@@ -97,7 +98,7 @@ fn external_change_preserves_file_and_dirty_then_shutdown_retries_latest_once() 
 #[test]
 fn corrupt_original_and_closed_queue_remain_unsaved_without_losing_visible_list() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("favorites.toml");
+    let path = dir.path().join_local("favorites.toml");
     std::fs::write(&path, b"not = [valid").unwrap();
     let source = SharedList::<PortFavorites>::load_at(path.clone());
     let mut parts = writer();
@@ -120,7 +121,7 @@ fn corrupt_original_and_closed_queue_remain_unsaved_without_losing_visible_list(
 #[test]
 fn saturated_submission_keeps_newer_dirty_after_older_success() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("favorites.toml");
+    let path = dir.path().join_local("favorites.toml");
     let source = SharedList::<PortFavorites>::load_at(path.clone());
     let limits = batch_writer::Limits {
         queue_items: 1,
@@ -159,10 +160,10 @@ fn saturated_submission_keeps_newer_dirty_after_older_success() {
 fn snapshot_preserves_symlink_and_permissions_and_rejects_retargeting() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let dir = tempfile::tempdir().unwrap();
-    let target = dir.path().join("actual.toml");
+    let target = dir.path().join_local("actual.toml");
     std::fs::write(&target, "").unwrap();
     std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
-    let path = dir.path().join("favorites.toml");
+    let path = dir.path().join_local("favorites.toml");
     symlink(&target, &path).unwrap();
     let source = SharedList::<PortFavorites>::load_at(path.clone());
     let mut parts = writer();
@@ -182,7 +183,7 @@ fn snapshot_preserves_symlink_and_permissions_and_rejects_retargeting() {
         std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
         0o640
     );
-    let other = dir.path().join("other.toml");
+    let other = dir.path().join_local("other.toml");
     std::fs::write(&other, "# other\n").unwrap();
     std::fs::remove_file(&path).unwrap();
     symlink(&other, &path).unwrap();

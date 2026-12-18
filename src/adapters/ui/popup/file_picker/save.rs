@@ -3,6 +3,7 @@
 use super::matches_filters;
 use crate::core::fs_list::DirEntryInfo;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(crate) fn confirmed_path(
     dir: &Path,
@@ -17,7 +18,7 @@ pub(crate) fn confirmed_path(
         (Some(std::path::Component::Normal(_)), None)
     ) && !name.contains(['/', '\\']);
     (ready && plain && !entries.iter().any(|e| e.is_dir && e.name == name))
-        .then(|| dir.join(name).to_string_lossy().into_owned())
+        .then(|| dir.join_local(name).to_string_lossy().into_owned())
 }
 
 pub(crate) fn overwrites(name: &str, entries: &[DirEntryInfo], filters: &[String]) -> bool {

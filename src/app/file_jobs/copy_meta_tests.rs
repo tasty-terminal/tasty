@@ -21,26 +21,26 @@ fn modified(path: &Path) -> SystemTime {
 #[test]
 fn a_copied_file_keeps_its_modified_time() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
-    std::fs::create_dir_all(src.join("inner")).expect("mkdir");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
+    std::fs::create_dir_all(src.join_local("inner")).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "a").expect("write");
-    std::fs::write(src.join("inner/b.txt"), "b").expect("write");
+    std::fs::write(src.join_local("a.txt"), "a").expect("write");
+    std::fs::write(src.join_local("inner/b.txt"), "b").expect("write");
     let old = SystemTime::UNIX_EPOCH + OLD;
-    set_modified(&src.join("a.txt"), old);
-    set_modified(&src.join("inner/b.txt"), old);
+    set_modified(&src.join_local("a.txt"), old);
+    set_modified(&src.join_local("inner/b.txt"), old);
 
     let report = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[src.join("a.txt"), src.join("inner")],
+        &[src.join_local("a.txt"), src.join_local("inner")],
         &dst,
         false,
     );
 
     assert_eq!(report.done, 2);
-    assert_eq!(modified(&dst.join("a.txt")), old);
-    assert_eq!(modified(&dst.join("inner/b.txt")), old);
+    assert_eq!(modified(&dst.join_local("a.txt")), old);
+    assert_eq!(modified(&dst.join_local("inner/b.txt")), old);
 }
 
 #[cfg(unix)]
@@ -64,22 +64,22 @@ fn chmod(path: &Path, mode: u32) {
 #[test]
 fn copied_folders_keep_their_permissions_even_when_read_only() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("tree");
-    let dst = dir.path().join("dst");
-    let copy = dst.join("tree");
+    let src = dir.path().join_local("tree");
+    let dst = dir.path().join_local("dst");
+    let copy = dst.join_local("tree");
     // 사본은 복사 도중 생기므로 지금 등록한다. 단언이 실패해도 Drop이 권한을 되돌려 dir이 지워진다.
     let _restore = tasty_test_support::DirModeRestore::of([
         src.clone(),
-        src.join("locked"),
+        src.join_local("locked"),
         copy.clone(),
-        copy.join("locked"),
+        copy.join_local("locked"),
     ]);
-    std::fs::create_dir_all(src.join("shared")).expect("mkdir");
-    std::fs::create_dir_all(src.join("locked")).expect("mkdir");
+    std::fs::create_dir_all(src.join_local("shared")).expect("mkdir");
+    std::fs::create_dir_all(src.join_local("locked")).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("locked/x.txt"), "x").expect("write");
-    chmod(&src.join("shared"), 0o750);
-    chmod(&src.join("locked"), 0o555);
+    std::fs::write(src.join_local("locked/x.txt"), "x").expect("write");
+    chmod(&src.join_local("shared"), 0o750);
+    chmod(&src.join_local("locked"), 0o555);
     chmod(&src, 0o555);
 
     let report = run_transfer(
@@ -91,12 +91,12 @@ fn copied_folders_keep_their_permissions_even_when_read_only() {
 
     let modes = [
         mode(&copy),
-        mode(&copy.join("shared")),
-        mode(&copy.join("locked")),
+        mode(&copy.join_local("shared")),
+        mode(&copy.join_local("locked")),
     ];
     assert_eq!(report.done, 1, "failed: {:?}", report.failed);
     assert_eq!(modes, [0o555, 0o750, 0o555]);
-    assert_eq!(read_text(&copy.join("locked/x.txt")), "x");
+    assert_eq!(read_text(&copy.join_local("locked/x.txt")), "x");
     assert_eq!(names(&dst), ["tree"]);
 }
 
@@ -108,17 +108,17 @@ fn copied_folders_keep_their_permissions_even_when_read_only() {
 fn a_failed_copy_with_a_read_only_folder_leaves_nothing_behind() {
     const LOCKED: [&str; 3] = ["a-locked", "keep", "sub"];
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("tree");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("tree");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    let _restore = tasty_test_support::DirModeRestore::of(LOCKED.map(|name| src.join(name)));
+    let _restore = tasty_test_support::DirModeRestore::of(LOCKED.map(|name| src.join_local(name)));
     for name in LOCKED {
-        std::fs::create_dir_all(src.join(name)).expect("mkdir");
-        std::fs::write(src.join(name).join("x.txt"), "x").expect("write");
-        chmod(&src.join(name), 0o555);
+        std::fs::create_dir_all(src.join_local(name)).expect("mkdir");
+        std::fs::write(src.join_local(name).join_local("x.txt"), "x").expect("write");
+        chmod(&src.join_local(name), 0o555);
     }
-    std::fs::write(src.join("unreadable.txt"), "u").expect("write");
-    chmod(&src.join("unreadable.txt"), 0o000);
+    std::fs::write(src.join_local("unreadable.txt"), "u").expect("write");
+    chmod(&src.join_local("unreadable.txt"), 0o000);
 
     let report = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
@@ -137,21 +137,23 @@ fn a_failed_copy_with_a_read_only_folder_leaves_nothing_behind() {
 #[test]
 fn undo_still_tells_a_kept_time_from_a_later_edit() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let src = dir.path().join("src");
-    let dst = dir.path().join("dst");
+    let src = dir.path().join_local("src");
+    let dst = dir.path().join_local("dst");
     std::fs::create_dir_all(&src).expect("mkdir");
     std::fs::create_dir_all(&dst).expect("mkdir");
-    std::fs::write(src.join("a.txt"), "copied").expect("write");
+    std::fs::write(src.join_local("a.txt"), "copied").expect("write");
     let old = SystemTime::UNIX_EPOCH + OLD;
-    set_modified(&src.join("a.txt"), old);
+    set_modified(&src.join_local("a.txt"), old);
 
     let report = run_transfer(
         &Shared::fixed(Choice::KeepBoth),
-        &[src.join("a.txt")],
+        &[src.join_local("a.txt")],
         &dst,
         false,
     );
-    let copy = dst.canonicalize().expect("canonical").join("a.txt");
+    let copy = tasty_utils::path_resolve::canonical_native(&dst)
+        .expect("canonical")
+        .join_local("a.txt");
     assert_eq!(report.undo, [UndoStep::Created(copy.clone(), Some(old))]);
     assert_eq!(
         modified_at(&copy),

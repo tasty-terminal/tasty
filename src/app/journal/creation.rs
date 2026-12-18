@@ -217,6 +217,10 @@ impl Creation {
         worker: &JournalWorker,
     ) -> Result<Self, String> {
         let shell = crate::core::state::ShellConfig::from_settings(&session.runtime.settings);
+        let (kind, params) = session
+            .first_plugin_surface
+            .clone()
+            .unwrap_or_else(|| ("terminal".into(), serde_json::json!({})));
         let binding = session
             .journal_binding
             .clone()
@@ -253,27 +257,30 @@ impl Creation {
             input: PreparationInput {
                 adopt: None,
                 child: None,
-                kind: "terminal".into(),
+                kind,
                 cwd: None,
-                params: serde_json::json!({}),
+                params,
                 restore: None,
                 discard_capture: false,
-                shell: Some(ShellRecipe {
-                    executable: shell.shell,
-                    arguments: shell.args,
-                    environment: shell.envs,
-                    cols: session.runtime.default_cols,
-                    rows: session.runtime.default_rows,
-                    scrollback_lines: session.runtime.settings.general.scrollback_lines,
-                    disk_scrollback: session.runtime.settings.performance.scrollback_disk_swap,
-                    disk_scrollback_lines: session
-                        .runtime
-                        .settings
-                        .performance
-                        .scrollback_disk_cap(),
-                    startup_command: session.runtime.settings.general.startup_command.clone(),
-                    restore_command: None,
-                }),
+                shell: session
+                    .first_plugin_surface
+                    .is_none()
+                    .then_some(ShellRecipe {
+                        executable: shell.shell,
+                        arguments: shell.args,
+                        environment: shell.envs,
+                        cols: session.runtime.default_cols,
+                        rows: session.runtime.default_rows,
+                        scrollback_lines: session.runtime.settings.general.scrollback_lines,
+                        disk_scrollback: session.runtime.settings.performance.scrollback_disk_swap,
+                        disk_scrollback_lines: session
+                            .runtime
+                            .settings
+                            .performance
+                            .scrollback_disk_cap(),
+                        startup_command: session.runtime.settings.general.startup_command.clone(),
+                        restore_command: None,
+                    }),
             },
         })
     }
@@ -431,10 +438,14 @@ impl Creation {
                         },
                         surface: SurfaceSpec {
                             id: id(IdKind::Surface)?,
-                            kind: "terminal".into(),
+                            kind: self.input.kind.clone(),
                             data: None,
                         },
-                        tab_name: "Shell".into(),
+                        tab_name: if self.input.kind == "terminal" {
+                            "Shell".into()
+                        } else {
+                            self.input.kind.clone()
+                        },
                         explicit_name: None,
                     }
                 };

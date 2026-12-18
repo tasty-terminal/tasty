@@ -12,6 +12,7 @@
 //! 형태가 바뀌어 아무것도 읽지 못하면 실패한다.
 
 use std::collections::BTreeSet;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const SURFACE_DOC: &str = "docs/concepts/state-model/surface.md";
 const WORKSPACE_DOC: &str = "docs/concepts/state-model/workspace.md";
@@ -21,7 +22,7 @@ const ROW_USE: &str = "src/app/auto_attach/row_use.rs";
 const ENGINE_READ: &str = "src/runtime/engine_read.rs";
 
 fn read(rel: &str) -> String {
-    let path = tasty_doc_guards::repo_root().join(rel);
+    let path = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel}을 읽지 못했다: {e}"))
 }
 

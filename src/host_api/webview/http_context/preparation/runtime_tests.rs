@@ -9,6 +9,7 @@ use std::{
     sync::{atomic::AtomicBool, mpsc},
     thread,
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn dir(mode: u32) -> tempfile::TempDir {
     let d = tempfile::tempdir().unwrap();
@@ -21,7 +22,7 @@ fn runtime(runtime: &Path, app_home: &Path) -> NamespaceRoot {
 }
 
 fn home_leaf(app_home: &Path) -> PathBuf {
-    app_home.join("native-http-profiles")
+    app_home.join_local("native-http-profiles")
 }
 
 fn entries(path: &Path) -> Vec<PathBuf> {
@@ -66,7 +67,10 @@ fn a_private_runtime_directory_holds_a_per_home_namespace_and_the_app_home_is_un
     // A per-user-group umask 002 home: the runtime location never walks it.
     let home = dir(0o775);
     let a = namespace::prepare(&runtime(rt.path(), home.path())).unwrap();
-    assert_eq!(a, rt.path().join(namespace::runtime_leaf(home.path())));
+    assert_eq!(
+        a,
+        rt.path().join_local(namespace::runtime_leaf(home.path()))
+    );
     assert_eq!(fs::metadata(&a).unwrap().mode() & 0o7777, 0o700);
     let other = dir(0o700);
     let b = namespace::prepare(&runtime(rt.path(), other.path())).unwrap();
@@ -88,9 +92,9 @@ fn a_private_runtime_directory_holds_a_per_home_namespace_and_the_app_home_is_un
 fn an_unusable_runtime_value_fails_without_trying_the_app_home() {
     let home = dir(0o700);
     let missing = dir(0o700);
-    let gone = missing.path().join("gone");
+    let gone = missing.path().join_local("gone");
     let target = dir(0o700);
-    let link = missing.path().join("link");
+    let link = missing.path().join_local("link");
     std::os::unix::fs::symlink(target.path(), &link).unwrap();
     let group_readable = dir(0o750);
     let group_writable = dir(0o770);
@@ -183,7 +187,7 @@ fn the_worker_prepares_in_the_runtime_namespace_and_keeps_live_old_roots() {
     let (receipt, worker, wake) = prepare(runtime(rt.path(), home.path()));
     woken(&wake, &worker);
     let profile = receipt.poll().unwrap().unwrap_or_else(|e| panic!("{e}"));
-    let namespace = rt.path().join(namespace::runtime_leaf(home.path()));
+    let namespace = rt.path().join_local(namespace::runtime_leaf(home.path()));
     assert_eq!(profile.root().parent(), Some(namespace.as_path()));
     let lease = profile.into_native();
     joined(worker);

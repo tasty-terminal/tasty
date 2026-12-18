@@ -2,6 +2,7 @@
 //! 파일 SLOC·플러그인 버전 등 여러 검사가 같은 판정을 사용한다.
 //! SLOC 스크립트의 파일명 패턴은 별도 정합 검사에서 이 판정과 대조한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -61,10 +62,10 @@ fn shipping_closure(
 /// 가장 가까운 Cargo.toml의 패키지 루트에서 tests/ 아래인 파일인지 확인한다.
 /// src 내부의 tests 모듈은 여기에 해당하지 않는다.
 pub fn is_cargo_test_target(root: &Path, rel: &Path) -> bool {
-    let full = root.join(rel);
+    let full = root.join_local(rel);
     let mut dir = full.parent();
     while let Some(d) = dir {
-        if d.join("Cargo.toml").is_file() {
+        if d.join_local("Cargo.toml").is_file() {
             return full
                 .strip_prefix(d)
                 .is_ok_and(|rest| rest.starts_with("tests"));
@@ -118,18 +119,18 @@ fn declaration_edges(
                 }
                 _ => path
                     .parent()
-                    .map(|p| p.join(path.file_stem().unwrap_or_default())),
+                    .map(|p| p.join_local(path.file_stem().unwrap_or_default())),
             }
             .unwrap_or_default();
             let candidates: Vec<PathBuf> = match &explicit {
-                Some(rel) => vec![path.parent().unwrap_or(Path::new("")).join(rel)],
+                Some(rel) => vec![path.parent().unwrap_or(Path::new("")).join_local(rel)],
                 None => vec![
-                    base.join(format!("{name}.rs")),
-                    base.join(&name).join("mod.rs"),
+                    base.join_local(format!("{name}.rs")),
+                    base.join_local(&name).join_local("mod.rs"),
                 ],
             };
             for cand in candidates {
-                if root.join(&cand).is_file() {
+                if root.join_local(&cand).is_file() {
                     edges.entry(cand).or_default().push((path.clone(), gated));
                     break;
                 }

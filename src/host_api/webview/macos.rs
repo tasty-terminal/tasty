@@ -71,6 +71,7 @@ struct NavDelegateIvars {
     http: Option<Weak<super::http_native::NativeDocument>>,
     /// A navigation cancelled to continue on its loopback alias; its interruption is no failure.
     alias_cancelled: Cell<bool>,
+    messages: Rc<super::message::Channel>,
     nav_state: Rc<Cell<NavState>>,
     navigations: NavigationRecorder,
     /// html surface의 문서 단위 스크립트 허용. 없으면 탐색 단위 JS를 바꾸지 않는다.
@@ -141,6 +142,7 @@ define_class!(
             let sid = self.ivars().surface_id;
             tracing::debug!("WebView surface {sid}: load started");
             self.ivars().remote.started();
+            self.ivars().messages.started();
             self.ivars().nav_state.set(NavState::Loading);
             self.ivars().cancelled_decisions.borrow_mut().started();
             *self.ivars().chrome_navigation.borrow_mut() = navigation.map(|n| n.retain());
@@ -505,6 +507,7 @@ impl NavDelegate {
             entry_source,
             http,
             alias_cancelled: Cell::new(false),
+            messages: Default::default(),
             nav_state,
             navigations,
             script_gate,
@@ -604,6 +607,14 @@ define_class!(
 
         /// native 클릭을 host에 알리고 원래 이벤트 처리는 super에 맡긴다.
         /// 페이지 스크립트가 만든 이벤트는 여기 오지 않으므로 OS 클릭의 증명으로 쓴다.
+        #[unsafe(method(rightMouseDown:))]
+        fn right_down(&self,event:&NSEvent){
+            let ivars=self.ivars();
+            let p=self.convertPoint_fromView(event.locationInWindow(),None);
+            let y=if self.isFlipped(){p.y}else{self.bounds().size.height-p.y};
+            ivars.key_bridge.context_menu(ivars.surface_id,p.x,y);
+        }
+
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
             let ivars = self.ivars();
@@ -1204,6 +1215,40 @@ unsafe fn logical_to_nsrect(parent: &NSView, bounds: WebViewBounds, _scale_facto
     NSRect {
         origin: NSPoint::new(bounds.x, origin_y),
         size: NSSize::new(bounds.width, bounds.height),
+    }
+}
+
+impl PlatformWebView {
+    pub(super) fn messages(&self) -> &Rc<super::message::Channel> {
+        &self._nav_delegate.ivars().messages
+    }
+    pub(crate) fn message_scripts_allowed(&self) -> bool {
+        self.script_gate
+            .borrow()
+            .as_ref()
+            .is_none_or(ScriptGate::effective_js)
+    }
+    pub(super) fn evaluate_message(&self, source: &str, done: impl Fn(bool) + 'static) {
+        use objc2::runtime::AnyObject;
+        use objc2_foundation::{NSError, NSString};
+        use objc2_web_kit::WKContentWorld;
+        let handler = block2::RcBlock::new(move |_value: *mut AnyObject, error: *mut NSError| {
+            done(error.is_null())
+        });
+        let source = NSString::from_str(source);
+        let mtm = MainThreadMarker::new().expect("WKWebView belongs to main thread");
+        // SAFETY: the main-thread marker is live and both retained values outlive this call.
+        let world = unsafe { WKContentWorld::pageWorld(mtm) };
+        // SAFETY: nil frame selects the main frame. WebKit copies the completion block.
+        unsafe {
+            self.webview
+                .evaluateJavaScript_inFrame_inContentWorld_completionHandler(
+                    &source,
+                    None,
+                    &world,
+                    Some(&handler),
+                )
+        };
     }
 }
 

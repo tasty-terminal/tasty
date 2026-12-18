@@ -173,6 +173,7 @@ fn open_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// (id, 활성). 구분선은 None.
     fn ids(items: &[MenuItem]) -> Vec<Option<(u32, bool)>> {
@@ -218,19 +219,19 @@ mod tests {
     fn the_row_follows_the_link_target_and_the_listing() {
         use crate::adapters::ui::surface::explorer::view::ExplorerView;
         let tmp = tempfile::tempdir().expect("tempdir");
-        let file = tmp.path().join("plain.md");
+        let file = tmp.path().join_local("plain.md");
         std::fs::write(&file, b"p").expect("write");
-        let live = tmp.path().join("live.md");
+        let live = tmp.path().join_local("live.md");
         std::os::unix::fs::symlink(&file, &live).expect("symlink");
-        let broken = tmp.path().join("broken.md");
-        std::os::unix::fs::symlink(tmp.path().join("gone"), &broken).expect("symlink");
+        let broken = tmp.path().join_local("broken.md");
+        std::os::unix::fs::symlink(tmp.path().join_local("gone"), &broken).expect("symlink");
 
         let listing = ExplorerView::default();
         let row =
             |v: &ExplorerView, p: &std::path::Path| show_in_folder_row(Some(v), &[p.to_path_buf()]);
         let gone = ShowInFolder::Disabled(crate::i18n::t_fmt(
             "explorer.state.broken_link",
-            &tmp.path().join("gone").display().to_string(),
+            &tmp.path().join_local("gone").display().to_string(),
         ));
         assert_eq!(row(&listing, &broken), gone);
         assert_eq!(row(&listing, &live), ShowInFolder::Enabled { open: false });
@@ -244,7 +245,10 @@ mod tests {
         // 검색 결과: 대상이 사라진 링크는 열기 없이 꺼진 행, 들어 있는 폴더가 있으면 열기와 켠 행.
         use crate::adapters::ui::surface::explorer::EnclosingRow;
         assert_eq!(
-            row_shape(EnclosingRow::TargetGone(tmp.path().join("gone")), true),
+            row_shape(
+                EnclosingRow::TargetGone(tmp.path().join_local("gone")),
+                true
+            ),
             gone
         );
         assert_eq!(
@@ -271,7 +275,7 @@ mod tests {
             .all_surface_ids()[0];
         let tmp = tempfile::tempdir().expect("tempdir");
         let dir = tmp.path().to_path_buf();
-        let file = dir.join("note.md");
+        let file = dir.join_local("note.md");
         std::fs::write(&file, "x").expect("write the file");
 
         open_result(&mut state, &engine.read(), sid, &file);

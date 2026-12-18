@@ -45,6 +45,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::official_plugins::{
     LOCK_FILE, Lock, PlanItem, check, generate, manifest_top_level_bundle, manifest_top_level_str,
@@ -245,7 +246,7 @@ impl Problem {
 fn verify_items(dir: &Path, items: &[PlanItem]) -> Vec<Problem> {
     let mut problems = Vec::new();
     for item in items {
-        let path = dir.join(&item.file);
+        let path = dir.join_local(&item.file);
         match std::fs::read(&path) {
             Ok(bytes) => {
                 let got = sha256_hex(&bytes);
@@ -335,7 +336,7 @@ fn check_unpacked(tmp: &Path, item: &PlanItem, platform: &str, bundle_check: boo
             return Unpacked::Env(format!("{}: 푼 폴더를 읽지 못했다: {e}", item.file));
         }
     }
-    let root = tmp.join(&item.id);
+    let root = tmp.join_local(&item.id);
     // 링크를 따라가지 않는다. 풀기 전 목록 검사가 링크를 거부하지만, 풀린 결과도 다시 확인한다.
     let mut links = Vec::new();
     if let Err(e) = find_links(&root, &mut links) {
@@ -345,7 +346,7 @@ fn check_unpacked(tmp: &Path, item: &PlanItem, platform: &str, bundle_check: boo
         problems.push(format!("{}: 푼 결과에 링크가 있다: {links:?}", item.file));
         return Unpacked::Defects(problems);
     }
-    let exe = root.join(&item.executable);
+    let exe = root.join_local(&item.executable);
     // 없음(NotFound)·일반 파일 아님은 결함, 그 밖의 읽기 오류는 환경 오류다.
     let exe_meta = match std::fs::symlink_metadata(&exe) {
         Ok(m) => Some(m).filter(|m| m.is_file()),
@@ -377,7 +378,7 @@ fn check_unpacked(tmp: &Path, item: &PlanItem, platform: &str, bundle_check: boo
             }
         }
     }
-    let manifest = root.join("tasty-plugin.toml");
+    let manifest = root.join_local("tasty-plugin.toml");
     let manifest_text = match std::fs::symlink_metadata(&manifest) {
         Ok(m) if m.is_file() => std::fs::read_to_string(&manifest),
         Ok(_) => Err(std::io::Error::other("일반 파일이 아니다")),
@@ -572,6 +573,10 @@ fn io(what: &str, path: &Path, e: std::io::Error) -> Stop {
 
 const TMP_NAME: &str = ".official-plugins-unpack";
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "호스트 초기화와 무관한 독립 빌드 도구로 작업 폴더 기준을 보존"
+)]
 fn absolute(path: &Path) -> Result<PathBuf, Stop> {
     std::path::absolute(path).map_err(|e| io("절대 경로로 바꾸지 못했다", path, e))
 }
@@ -626,7 +631,7 @@ fn cmd_unpack(args: &Args, lock: &Lock) -> Result<ExitCode, Stop> {
         return Ok(ExitCode::from(DEFECT));
     }
     std::fs::create_dir_all(out).map_err(|e| io("폴더를 만들지 못했다", out, e))?;
-    let tmp = out.join(TMP_NAME);
+    let tmp = out.join_local(TMP_NAME);
     let mut failures = Vec::new();
     for item in &items {
         match check_entries(dir, item) {
@@ -653,11 +658,12 @@ fn cmd_unpack(args: &Args, lock: &Lock) -> Result<ExitCode, Stop> {
             }
             Unpacked::Defects(_) => {}
         }
-        let dest = out.join(&item.id);
+        let dest = out.join_local(&item.id);
         if dest.exists() {
             std::fs::remove_dir_all(&dest).map_err(|e| io("지우지 못했다", &dest, e))?;
         }
-        std::fs::rename(tmp.join(&item.id), &dest).map_err(|e| io("옮기지 못했다", &dest, e))?;
+        std::fs::rename(tmp.join_local(&item.id), &dest)
+            .map_err(|e| io("옮기지 못했다", &dest, e))?;
         println!("staged\t{}\t{}", item.id, item.version);
     }
     if tmp.exists() {
@@ -713,7 +719,7 @@ fn find_blocked_signature_paths(dir: &Path, found: &mut Vec<PathBuf>) -> std::io
         if !entry.file_type()?.is_dir() {
             continue;
         }
-        let sig = entry.path().join("tasty-plugin.toml.sig");
+        let sig = entry.path().join_local("tasty-plugin.toml.sig");
         match std::fs::symlink_metadata(&sig) {
             Ok(meta) if !meta.is_file() => found.push(sig),
             Ok(_) => {}
@@ -815,6 +821,8 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::line_ends_with_name;
+    #[cfg(unix)]
+    use tasty_doc_guards::local_path::LocalPathExt as _;
 
     /// 푼 폴더 안을 읽지 못하면 링크 검사가 건너뛰지 않고 오류를 낸다(unpack은 이를 환경 오류 3으로 낸다).
     /// 권한을 무시하는 root 실행에서는 읽기가 성공하므로 판정하지 않는다.
@@ -823,18 +831,23 @@ mod tests {
     fn an_unreadable_unpacked_folder_is_an_error_not_a_pass() {
         use std::os::unix::fs::PermissionsExt;
         let scratch = tasty_doc_guards::temp_scratch::Scratch::new("official-plugins-find-links");
-        let locked = scratch.path().join("com.tasty.alpha").join("lang");
+        let locked = scratch
+            .path()
+            .join_local("com.tasty.alpha")
+            .join_local("lang");
         std::fs::create_dir_all(&locked).expect("mkdir");
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).expect("chmod");
         let readable_anyway = std::fs::read_dir(&locked).is_ok();
         let mut links = Vec::new();
-        let result = super::find_links(&scratch.path().join("com.tasty.alpha"), &mut links);
+        let result = super::find_links(&scratch.path().join_local("com.tasty.alpha"), &mut links);
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))
             .expect("chmod back");
         if !readable_anyway {
             assert!(result.is_err(), "읽지 못한 폴더를 통과시켰다: {links:?}");
         }
-        assert!(super::find_links(&scratch.path().join("com.tasty.alpha"), &mut links).is_ok());
+        assert!(
+            super::find_links(&scratch.path().join_local("com.tasty.alpha"), &mut links).is_ok()
+        );
     }
 
     #[test]

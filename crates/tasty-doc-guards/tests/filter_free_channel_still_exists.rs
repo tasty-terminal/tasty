@@ -8,6 +8,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::workflow_triggers::filter_free_coverage;
 
 /// 필터 없는 실행을 확인할 디렉터리. 다른 검사의 FILTER_FREE_DIR와 일치해야 한다.
@@ -25,7 +26,7 @@ fn repo_root() -> PathBuf {
 
 /// 파일 읽기 표지는 있고 프로세스 실행 표지는 없는 소스를 분류한다. 실제 동작을 추적하지는 않는다.
 fn guarded_targets(root: &Path) -> BTreeSet<String> {
-    let dir = root.join(GUARD_DIR);
+    let dir = root.join_local(GUARD_DIR);
     let mut out = BTreeSet::new();
     for e in std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
@@ -60,7 +61,7 @@ fn guarded_targets(root: &Path) -> BTreeSet<String> {
 #[test]
 fn a_filter_free_job_runs_this_package_whole() {
     let root = repo_root();
-    let coverage = filter_free_coverage(&root.join(".github/workflows")).unwrap_or_else(|bad| {
+    let coverage = filter_free_coverage(&root.join_local(".github/workflows")).unwrap_or_else(|bad| {
         panic!(
             "판독하지 못한 워크플로가 있다 — 판정 불가는 통과가 아니다. 인라인 표기(`on: [push]`)나 \
                  지원하지 않는 잡·스텝 표기면 지원하는 표기로 바꾼다: {bad:?}"
@@ -106,8 +107,8 @@ fn a_filter_free_job_runs_this_package_whole() {
 fn the_move_target_and_the_guarded_channel_are_the_same_directory() {
     let root = repo_root();
     let path = root
-        .join(GUARD_DIR)
-        .join("filtered_guards_are_not_totally_blind.rs");
+        .join_local(GUARD_DIR)
+        .join_local("filtered_guards_are_not_totally_blind.rs");
     let src = std::fs::read_to_string(&path).unwrap_or_else(|e| {
         panic!(
             "이동 안내가 있는 검사 파일을 읽지 못했다: {} — {e}. 두 검사의 역할과 대상을 함께 확인한다.",
@@ -126,7 +127,7 @@ fn the_move_target_and_the_guarded_channel_are_the_same_directory() {
 fn the_guarded_floor_sees_a_collapsed_collection() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("guardedfloor");
     let root = scratch.path().to_path_buf();
-    let dir = root.join(GUARD_DIR);
+    let dir = root.join_local(GUARD_DIR);
     std::fs::create_dir_all(&dir).expect("임시 디렉토리를 못 만들었다");
 
     assert_eq!(
@@ -135,7 +136,7 @@ fn the_guarded_floor_sees_a_collapsed_collection() {
         "빈 디렉토리에서 0 이 아니면 이 수집기는 입력을 안 보는 것이다"
     );
 
-    std::fs::write(dir.join("inert.rs"), "fn main() {}\n").expect("쓰기 실패");
+    std::fs::write(dir.join_local("inert.rs"), "fn main() {}\n").expect("쓰기 실패");
     assert_eq!(
         guarded_targets(&root).len(),
         0,
@@ -143,7 +144,7 @@ fn the_guarded_floor_sees_a_collapsed_collection() {
     );
 
     std::fs::write(
-        dir.join("spawner.rs"),
+        dir.join_local("spawner.rs"),
         "fn main() { let _ = read_to_string(\"x\"); Command::new(\"y\"); }\n",
     )
     .expect("쓰기 실패");
@@ -154,7 +155,7 @@ fn the_guarded_floor_sees_a_collapsed_collection() {
     );
 
     std::fs::write(
-        dir.join("pure.rs"),
+        dir.join_local("pure.rs"),
         "fn main() { let _ = read_to_string(\"x\"); }\n",
     )
     .expect("쓰기 실패");

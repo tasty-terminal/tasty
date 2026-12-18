@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tasty_ipc::stream_hub::{StreamContext, StreamHub};
 use tasty_telemetry::ConnectionStats;
+use tasty_utils::local_path::LocalPathExt as _;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -23,7 +24,7 @@ struct Running {
 fn start() -> Running {
     let home = crate::test_support::TastyHomeGuard::new();
     let dir = tempfile::tempdir().expect("tempdir");
-    let port_file = dir.path().join("tasty.port");
+    let port_file = dir.path().join_local("tasty.port");
     let (inbound_tx, _inbound_rx) = std::sync::mpsc::channel();
     let ctx = StreamContext {
         hub: StreamHub::new(),

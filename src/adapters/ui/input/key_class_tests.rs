@@ -1,4 +1,5 @@
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 잠금 파일이 고른 egui-winit 버전.
 fn locked_egui_winit_version() -> String {
@@ -14,14 +15,22 @@ fn locked_egui_winit_version() -> String {
 fn egui_winit_source() -> String {
     let home = std::env::var_os("CARGO_HOME")
         .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cargo")))
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join_local(".cargo"))
+        })
         .expect("CARGO_HOME 이나 HOME");
     let dir = format!("egui-winit-{}", locked_egui_winit_version());
-    let src = home.join("registry").join("src");
+    let src = home.join_local("registry").join_local("src");
     let found = std::fs::read_dir(&src)
         .unwrap_or_else(|e| panic!("{}: {e}", src.display()))
         .filter_map(Result::ok)
-        .map(|index| index.path().join(&dir).join("src").join("lib.rs"))
+        .map(|index| {
+            index
+                .path()
+                .join_local(&dir)
+                .join_local("src")
+                .join_local("lib.rs")
+        })
         .find(|p| p.is_file())
         .unwrap_or_else(|| panic!("{} 아래 {dir} 이 없다", src.display()));
     std::fs::read_to_string(found).expect("읽기")

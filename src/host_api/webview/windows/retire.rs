@@ -4,7 +4,7 @@
 //! 적용되지 않은 채 네트워크로 나갈 수 있다. 그래서 자식 창을 숨기고 `about:blank`로 탐색해 옛 문서의 요청을 끝낸
 //! 뒤, 그 탐색이 성공으로 끝나면(또는 [`FALLBACK_MS`]가 지나면) 닫는다. 그동안 등록한 처리기는 그대로 남아 요청을
 //! 막는다. 빈 문서 탐색이 실패·취소로 끝나면 옛 문서의 요청이 끝났다고 볼 수 없어 시간 초과까지 기다린다.
-//! 기다리는 동안 자식 창은 숨기고 입력을 끊는다. 부모 창이 먼저 파괴되면(창 닫기) 그 자리에서 닫는다. 앱 종료
+//! 기다리는 동안 자식 창은 숨기고 입력을 끊는다. 부모 창보다 먼저 사라지지 않도록 메시지 전용 창으로 바꾼다. 앱 종료
 //! 중에는 메시지가 더 돌지 않으므로 기다리지 않고 [`close_now`]로 바로 닫는다.
 
 use std::cell::{Cell, RefCell};
@@ -15,8 +15,8 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GUITHREADINFO, GetGUIThreadInfo, IsChild, KillTimer, PostMessageW, SW_HIDE,
-    SetTimer, ShowWindow, WM_APP, WM_NCDESTROY, WM_TIMER,
+    DestroyWindow, GUITHREADINFO, GetGUIThreadInfo, HWND_MESSAGE, IsChild, KillTimer, PostMessageW,
+    SW_HIDE, SetParent, SetTimer, ShowWindow, WM_APP, WM_NCDESTROY, WM_TIMER,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -29,6 +29,7 @@ const WM_RETIRE: u32 = WM_APP + 0x52;
 
 /// 닫기를 기다리는 view.
 struct Retiring {
+    profile: Option<super::super::http_profile::Profile>,
     controller: ICoreWebView2Controller,
     surface_id: u32,
     /// 빈 문서 탐색이 실패·취소로 끝났다. 시간 초과로 닫을 때 사유를 가른다.
@@ -48,6 +49,7 @@ pub(super) fn retire(
     controller: ICoreWebView2Controller,
     webview: &ICoreWebView2,
     surface_id: u32,
+    profile: Option<super::super::http_profile::Profile>,
 ) {
     // controller는 숨기지 않는다. 숨긴 view에서는 빈 문서 탐색이 몇 초씩 끝나지 않은 적이 있다(Windows 측정).
     // SAFETY: Drop과 같은 main thread에서 유효한 자식 창과 그 부모에 부른다.
@@ -67,6 +69,12 @@ pub(super) fn retire(
         let _was_visible = ShowWindow(hwnd, SW_HIDE);
         // 반환값은 앞선 사용 가능 상태일 뿐 실패가 아니다. 끈 창과 그 자식은 입력을 받지 않는다.
         let _was_disabled = EnableWindow(hwnd, false);
+        // TASTY_WEBVIEW 자체를 옮겨 controller의 부모와 메시지 처리기를 유지한다.
+        // 이전 부모가 닫혀도 빈 문서 완료나 타이머를 받을 때까지 요청 차단기가 남는다.
+        // SAFETY: 현재 UI 스레드가 소유하고 숨긴 유효한 자식 창이다.
+        if let Err(error) = SetParent(hwnd, Some(HWND_MESSAGE)) {
+            tracing::warn!("WebView surface {surface_id}: retirement reparent failed: {error}");
+        }
     }
     let blank_failed = Rc::new(Cell::new(false));
     match start_blank(hwnd, webview, surface_id, blank_failed.clone()) {
@@ -78,6 +86,7 @@ pub(super) fn retire(
                 return;
             }
             let entry = Retiring {
+                profile,
                 controller,
                 surface_id,
                 blank_failed,
@@ -183,6 +192,7 @@ pub(super) fn on_message(hwnd: HWND, msg: u32, wparam: WPARAM) {
         return;
     }
     let Some(Retiring {
+        profile: _profile,
         controller,
         surface_id,
         blank_failed,

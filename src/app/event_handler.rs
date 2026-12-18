@@ -110,6 +110,7 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::Display(request, completion) => {
                 self.dispatch_display(event_loop, request, completion)
             }
+            AppEvent::PluginWindow(id) => self.open_plugin_window(event_loop, id),
             AppEvent::CreateWindow(origin, completion) => {
                 let outcome = self.create_new_window(event_loop, origin);
                 if let Some(pending) = self.pending_window.as_mut()
@@ -229,6 +230,11 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::AutoAttachReady => {
                 self.poll_remote_browsers();
                 self.drain_auto_attach_results();
+            }
+            AppEvent::ScreenshotQueueCommand { origin, paste } => {
+                if !self.journal.is_halted() && !self.journal.pauses_observation() {
+                    self.handle_screenshot_queue_command(origin, paste);
+                }
             }
             AppEvent::ScreenshotCaptureReady => {
                 self.drain_screenshot_capture_results();
@@ -857,7 +863,7 @@ impl App {
         }
     }
 
-    /// popup의 소유 창을 모르므로 모든 MainView에 repaint 예약을 전달한다.
+    /// 무효화된 팝업이 장착된 창만 다시 그린다.
     fn mark_invalidated_popups_dirty(&mut self) {
         let invalidated_popups = self
             .plugin_manager
@@ -868,10 +874,12 @@ impl App {
             return;
         }
         for main in self.main_windows_iter_mut() {
-            for &iid in &invalidated_popups {
-                main.state.plugin_mesh_popup_pending_repaint.insert(iid);
+            if crate::plugin_bridge::popup_scope::queue_repaints(
+                &mut main.state,
+                &invalidated_popups,
+            ) {
+                main.mark_dirty();
             }
-            main.mark_dirty();
         }
     }
 
@@ -1603,7 +1611,7 @@ impl App {
             self.on_preset_window_closed(id);
             return;
         }
-        if self.close_keeps_a_workspace_window(id) {
+        if self.plugin_windows.contains(id) || self.close_keeps_a_workspace_window(id) {
             self.close_main_window(id, tasty_plugin_protocol::LifecycleReason::User);
         } else {
             self.handle_quit_requested(event_loop);
@@ -1633,6 +1641,7 @@ impl App {
             tracing::debug!(window = ?id, "window already closed; no close notice");
             return;
         };
+        self.plugin_window_closed(id);
         if let Some(main_box) = crate::view::unbox_main(removed) {
             self.retire_main_window(id, main_box);
         }
@@ -2344,7 +2353,7 @@ impl App {
             None
         } else {
             min_deadline(
-                self.timers.next_deadline(),
+                min_deadline(self.timers.next_deadline(), self.queue_receipt_deadline()),
                 self.plugin_manager.as_ref().and_then(|m| m.next_deadline()),
             )
         };
@@ -2487,8 +2496,14 @@ impl App {
         self.poll_text_selections();
         self.poll_clipboard_reads();
         // After the egui handles: their poll may finish a terminal paste on the shared queue.
-        for (_, main, engine) in self.engines_mut().window_pairs() {
-            main.poll_terminal_paste(&engine.read());
+        let mut releases = Vec::new();
+        for (id, main, engine) in self.engines_mut().window_pairs() {
+            if let Some(release) = main.poll_terminal_paste(&engine.read()) {
+                releases.push((id, release));
+            }
+        }
+        for (id, release) in releases {
+            self.replay_edit_steps(id, super::edit_key_replay::replay_steps(release));
         }
         self.close_self_requesting_windows();
     }
@@ -2551,6 +2566,8 @@ impl tasty_attach_host::router::HostRouter for App {
 #[cfg(test)]
 mod tests {
     use super::merge_wakeup;
+    #[cfg(unix)]
+    use tasty_utils::local_path::LocalPathExt as _;
     use winit::event_loop::ControlFlow;
 
     /// Windows 에서 허용하지 않는 값은 탐지한 Git Bash 가 있어도 설정 화면으로 간다. 설정값은 그대로다.
@@ -2629,8 +2646,8 @@ mod tests {
     fn an_unusable_relative_shell_opens_the_setup_screen() {
         use std::os::unix::fs::PermissionsExt;
         let launch = tempfile::tempdir().expect("tempdir");
-        std::fs::create_dir(launch.path().join("shdir")).expect("dir");
-        let plain = launch.path().join("plain");
+        std::fs::create_dir(launch.path().join_local("shdir")).expect("dir");
+        let plain = launch.path().join_local("plain");
         std::fs::write(&plain, "#!/bin/sh\n").expect("write");
         std::fs::set_permissions(&plain, std::fs::Permissions::from_mode(0o644)).expect("chmod");
         tasty_utils::path_resolve::push_launch_dir_override(
@@ -2652,7 +2669,11 @@ mod tests {
             vec![
                 (
                     false,
-                    launch.path().join("shdir").to_string_lossy().into_owned()
+                    launch
+                        .path()
+                        .join_local("shdir")
+                        .to_string_lossy()
+                        .into_owned()
                 ),
                 (false, plain.to_string_lossy().into_owned()),
             ]

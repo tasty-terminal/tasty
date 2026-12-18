@@ -36,7 +36,7 @@ pub(super) fn forward(home: &Path) -> anyhow::Result<std::process::ExitCode> {
             break port;
         }
         anyhow::ensure!(Instant::now() < deadline, "Tasty did not finish starting");
-        std::thread::sleep(Duration::from_millis(100));
+        tasty_utils::time::sleep(Duration::from_millis(100));
     };
     let wait = Duration::from_secs(5);
     let stream = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), wait)?;

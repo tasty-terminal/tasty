@@ -257,6 +257,7 @@ mod tests {
     use crate::test_fonts::{
         RENAMED_FAMILY, TempFont, collection, renamed, table, table_record, without_table,
     };
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn negative_height() -> Vec<u8> {
         let mut font = VALID.to_vec();
@@ -371,7 +372,10 @@ mod tests {
     #[test]
     fn a_missing_path_and_a_folder_are_read_failures() {
         let dir = tempfile::tempdir().unwrap();
-        for path in [dir.path().join("no-such-font.ttf"), dir.path().to_owned()] {
+        for path in [
+            dir.path().join_local("no-such-font.ttf"),
+            dir.path().to_owned(),
+        ] {
             let verdict = judge_terminal_file(&path.display().to_string(), "");
             assert!(
                 matches!(verdict, Err(TerminalFontRejection::Read(_))),

@@ -5,6 +5,7 @@ use crate::runtime::journal_product::{
 use crate::runtime::layout_stream::LayoutStream;
 use tasty_core::{StructuralCommand, StructureModels};
 use tasty_event_store::{CommandKey, CommandLookup};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// surface ID 하한을 읽은 뒤 연다. 읽지 못하면 아무것도 기록하지 않고 이 opening만 거절한다.
 pub(super) fn open_after_floor(
@@ -328,7 +329,9 @@ fn import_legacy(
     {
         return Ok(Vec::new());
     }
-    let path = home.join("layouts").join(format!("{slot:02}.json"));
+    let path = home
+        .join_local("layouts")
+        .join_local(format!("{slot:02}.json"));
     let shown = path.display().to_string();
     let json = match read_legacy_slot(&path) {
         Ok(Some(json)) => json,
@@ -465,7 +468,9 @@ pub(super) fn retire(
         crate::runtime::command_executor::Source::Committed { .. }
     ) && let Some(slot) = slot
     {
-        let path = home.join("layouts").join(format!("{slot:02}.json"));
+        let path = home
+            .join_local("layouts")
+            .join_local(format!("{slot:02}.json"));
         if let Err(error) = std::fs::remove_file(&path)
             && error.kind() != std::io::ErrorKind::NotFound
         {

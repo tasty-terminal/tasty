@@ -73,15 +73,16 @@ pub fn handle_set_url(
                         .as_any()
                         .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>(
                     ) {
-                        rs.set_webview_request(
-                            Some(url),
-                            label,
-                            is_owner(caller, rs),
-                            explicit_reload,
-                        );
+                        let owner = is_owner(caller, rs);
+                        rs.set_webview_request(Some(url), label, owner, explicit_reload);
                         #[cfg(feature = "gui")]
                         notify_content_changed(engine, rs, sid);
-                        return JsonRpcResponse::success(id, serde_json::json!({ "ok": true }));
+                        let reply = if owner && cfg!(feature = "gui") {
+                            serde_json::json!({"ok":true, "surface_shown":true})
+                        } else {
+                            serde_json::json!({"ok":true})
+                        };
+                        return JsonRpcResponse::success(id, reply);
                     }
                     tracing::warn!(
                         "webview.set_url: surface {sid} is not a webview-enabled RemoteSurface"
@@ -267,7 +268,7 @@ mod tests {
                         "markdown".into(),
                     )
                     .with_capabilities(
-                        crate::runtime::surface_registry::KindCapabilities::undeclared(
+                        crate::runtime::surface_registry::KindCapabilities::fixture(
                             "markdown",
                             "com.tasty.markdown",
                         ),
@@ -340,8 +341,13 @@ mod tests {
         assert!(!remote_surface(&engine.as_ref(), md_sid).webview_page_by_owner());
 
         let written_by = |caller: &tasty_ipc::caller::CallerContext| {
-            assert!(set_url_as(&engine.as_ref(), caller, md_sid).error.is_none());
-            remote_surface(&engine.as_ref(), md_sid).webview_page_by_owner()
+            let reply = set_url_as(&engine.as_ref(), caller, md_sid).result.unwrap();
+            let owned = remote_surface(&engine.as_ref(), md_sid).webview_page_by_owner();
+            assert_eq!(
+                reply["surface_shown"] == true,
+                owned && cfg!(feature = "gui")
+            );
+            owned
         };
         assert!(written_by(&plugin_caller(&owner)));
         assert!(!written_by(&tasty_ipc::caller::CallerContext::local()));
@@ -528,7 +534,12 @@ mod tests {
             handle_set_url(&engine.as_ref(), &owner, json!(1), &params)
         };
         let accepted = |resp: JsonRpcResponse| {
-            assert_eq!(resp.result, Some(json!({ "ok": true })), "{:?}", resp.error);
+            let expected = if cfg!(feature = "gui") {
+                json!({"ok":true,"surface_shown":true})
+            } else {
+                json!({"ok":true})
+            };
+            assert_eq!(resp.result, Some(expected), "{:?}", resp.error);
             let engine = engine.as_ref();
             let rs = remote_surface(&engine, md_sid);
             assert_eq!(rs.webview_url().as_deref(), Some("<p>a</p>"));

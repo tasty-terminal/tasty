@@ -351,6 +351,7 @@ fn finish_builtin_restart(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
     #[test]
     fn restart_report_tracks_actual_success_for_closing_swap_and_pending_combinations() {
         // stopping, uncertain, swap, pending restart, actual successful restart expected
@@ -422,7 +423,7 @@ mod tests {
     #[test]
     fn written_output_weigh_includes_owned_manifest_and_package_path() {
         let home = tempfile::tempdir().unwrap();
-        std::fs::write(home.path().join("tasty-plugin.toml"),"manifest_version=1\nid='com.example.weigh'\nname='owned'\nversion='1.0.0'\napi_version='1'\n[entry]\ntype='process'\ncommand='unused'\n").unwrap();
+        std::fs::write(home.path().join_local("tasty-plugin.toml"),"manifest_version=1\nid='com.example.weigh'\nname='owned'\nversion='1.0.0'\napi_version='1'\n[entry]\ntype='process'\ncommand='unused'\n").unwrap();
         let mut manifest = crate::plugin::Manifest::load(home.path()).unwrap();
         manifest.name = "x".repeat(1024 * 1024);
         let expected = manifest.name.len() + home.path().as_os_str().len();

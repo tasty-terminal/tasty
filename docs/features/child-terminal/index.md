@@ -6,6 +6,15 @@
 - **코드**: `src/runtime/child_terminal.rs` (registry) · `src/adapters/ipc/handler/terminal.rs` (IPC) · `crates/tasty-cli/src/commands/terminal.rs` (CLI)
 - **화면**: 없음 — headless 전용 (자식은 일반 terminal surface 로 렌더; soft 점유 테두리는 [surface-highlight](../surface-highlight/index.md)/점유 계약)
 
+## 새 자식의 대상 워크스페이스
+
+`tasty terminal spawn-targets --surface 513 --workspaces 514,515`는 513에서 새로 만드는 자식의 대상을 두 워크스페이스로 제한한다. 부모와 같은 창에서 열려 있는 워크스페이스의 숫자 ID를 쓴다. 이름을 바꾸거나 같은 이름으로 새로 만든 워크스페이스에 권한을 넘기지 않는다. 다른 부모가 같은 목록을 쓸 수 있다. 제한 설정으로 점유나 제어권을 얻지 않는다.
+
+- 조회는 `tasty terminal spawn-targets --surface 513`, 해제는 `tasty terminal spawn-targets --surface 513 --clear`다. 설정이 없으면 기존 규칙만 적용한다. 선언에 빈 배열은 쓸 수 없다. 마지막 대상이 닫혔으면 조회 결과는 빈 배열이고 새 자식은 만들 수 없다. 이때에도 해제는 명시적으로 요청한다.
+- IPC `terminal.spawn_targets`는 `surface`에 부모 ID를 받고 조회 시에는 다른 인자가 필요 없다. 변경할 때에는 `workspaces`에 ID 배열이나 `clear: true` 중 하나를 보낸다. 응답 `{surface, workspaces}`에서 미설정은 null이다. 변경은 자식 관계 저장소가 쓰기를 마친 뒤 답한다. 에이전트 호출에는 surface.write가 필요하다.
+- 제한은 `terminal.spawn`의 최종 pane 소속과 원격 `attach.agent_call`의 spawn에만 적용한다. 창이 다르면 대상 창에서도 부모의 마지막 저장 결과를 사용한다. 기존 자식, 입양, 재시작, 이동에는 적용하지 않고 손자에게 상속하지 않는다. 레이아웃을 복원하면 같은 ID로 살아 있는 대상만 다시 쓸 수 있다. 제한 밖 요청은 -32602로 거절한다. 허용된 대상도 기존 점유·attach 권한 검사를 통과해야 한다.
+- Codex의 등록 키는 계속 `codex:<thread>`다. 실행 위치는 별도로 조회한다. 연결된 부모의 `origin_surface`를 로컬 요청과 원격 호출의 부모 정보로 전달한다. 서버에 전달하는 플러그인 인자에는 넣지 않는다. 호스트도 저장된 세션 ID를 대조하고 중복이나 불일치를 거절한다. 실제 서피스가 없는 외부 부모는 기존 규칙을 따른다. 선언은 부모에 대한 생성 조건이며 호출자 인증 수단이 아니다.
+
 ## 목적
 
 에이전트가 자식 터미널을 만들고 메시지를 보내고 종료할 수 있도록 호스트가 공통 기능을

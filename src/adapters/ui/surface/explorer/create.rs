@@ -4,6 +4,7 @@
 //! 제자리에 읽기 전용으로 남긴다. 실패하면 글자를 그대로 두고 다시 편집하게 한다.
 
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
@@ -93,16 +94,6 @@ fn reserved_on_windows(name: &str) -> bool {
             && upper.as_bytes()[3] != b'0')
 }
 
-/// `dir` 에 만들 이름에 Windows 규칙을 쓰는가. 원격 폴더는 서버 OS 를 모르므로 경로 형식으로 고르고,
-/// 서버가 최종 판정한다.
-pub(crate) fn windows_rules(dir: &Path, remote: bool) -> bool {
-    if remote {
-        super::address::remote::is_windows_style(&dir.to_string_lossy())
-    } else {
-        cfg!(windows)
-    }
-}
-
 impl NameError {
     pub(crate) fn message(&self, name: &str) -> String {
         match self {
@@ -112,16 +103,6 @@ impl NameError {
             Self::Reserved => t("explorer.name.reserved").to_string(),
             Self::Exists => t_fmt("explorer.name.exists", name),
         }
-    }
-}
-
-/// `dir` 의 파일시스템이 대소문자만 다른 이름을 같은 항목으로 보는가. macOS·Windows 의 기본
-/// 파일시스템은 그렇다. 원격 폴더는 Windows 형식 경로만 그렇게 보고, 나머지는 서버가 판정한다.
-pub(crate) fn case_insensitive(dir: &Path, remote: bool) -> bool {
-    if remote {
-        super::address::remote::is_windows_style(&dir.to_string_lossy())
-    } else {
-        cfg!(any(target_os = "macos", windows))
     }
 }
 
@@ -151,13 +132,21 @@ fn split_ext(name: &str) -> (&str, &str) {
 }
 
 impl CreateEdit {
-    fn new(dir: PathBuf, folder: bool, taken: Vec<String>, remote: bool) -> Self {
+    fn new(
+        dir: PathBuf,
+        folder: bool,
+        taken: Vec<String>,
+        remote: Option<tasty_utils::host_path::PathSyntax>,
+    ) -> Self {
         let base = if folder {
             t("explorer.new.folder_default")
         } else {
             t("explorer.new.file_default")
         };
-        let fold_case = case_insensitive(&dir, remote);
+        let windows = remote.map_or(cfg!(windows), |s| {
+            s == tasty_utils::host_path::PathSyntax::Windows
+        });
+        let fold_case = windows || (remote.is_none() && cfg!(target_os = "macos"));
         let name = default_name(base, &taken, fold_case);
         // 폴더는 이름 전체를, 파일은 확장자 앞까지 고른다.
         let selected = if folder {
@@ -166,7 +155,7 @@ impl CreateEdit {
             split_ext(&name).0.chars().count()
         };
         Self {
-            windows: windows_rules(&dir, remote),
+            windows,
             fold_case,
             dir,
             folder,
@@ -179,7 +168,7 @@ impl CreateEdit {
 
     /// 기다리는 동안 만들기를 요청한 경로.
     pub(crate) fn waiting_path(&self) -> Option<PathBuf> {
-        self.waiting.then(|| self.dir.join(&self.edit.buf))
+        self.waiting.then(|| self.dir.join_local(&self.edit.buf))
     }
 
     /// 답 없이 끝난 기다림을 풀어 다시 편집하게 한다. 글자는 두고 커서를 끝으로 옮긴다.
@@ -281,7 +270,8 @@ impl ExplorerView {
                 .map(|children| children.iter().map(|e| e.name.clone()).collect())
                 .unwrap_or_default()
         };
-        self.create = Some(CreateEdit::new(dir, folder, taken, self.is_remote()));
+        let syntax = self.is_remote().then(|| self.remote_path(&dir).syntax());
+        self.create = Some(CreateEdit::new(dir, folder, taken, syntax));
     }
 }
 
@@ -324,7 +314,11 @@ pub(super) fn name_row(
 ) {
     // 폴더 행 아래에 열면 들여 쓰고 "in {folder}" 를 붙인다(Grid 는 칸 자리만 바뀐다).
     let caption = place::target_row(view).and(view.create.as_ref()).map(|c| {
-        let name = c.dir.file_name().map(|n| n.to_string_lossy().into_owned());
+        let name = if view.is_remote() {
+            view.remote_path(&c.dir).file_name().map(str::to_owned)
+        } else {
+            c.dir.file_name().map(|n| n.to_string_lossy().into_owned())
+        };
         t_fmt(
             "explorer.create.in_folder",
             name.as_deref().unwrap_or_default(),

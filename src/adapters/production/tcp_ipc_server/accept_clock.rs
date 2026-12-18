@@ -56,6 +56,7 @@ mod tests {
 mod loop_tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     use tasty_ipc::stream_hub::{StreamContext, StreamHub};
     use tasty_telemetry::ConnectionStats;
@@ -66,8 +67,8 @@ mod loop_tests {
     #[test]
     fn the_accept_loop_records_a_bound_for_every_connection_it_takes() {
         let _home = crate::test_support::TastyHomeGuard::new();
-        let dir = tempfile::tempdir().expect("tempdir");
-        let port_file = dir.path().join("tasty.port");
+        let dir = super::super::record_tests::private_dir();
+        let port_file = dir.path().join_local("tasty.port");
         let (inbound_tx, _inbound_rx) = std::sync::mpsc::channel();
         let ctx = StreamContext {
             hub: StreamHub::new(),

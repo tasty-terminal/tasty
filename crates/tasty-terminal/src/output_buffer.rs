@@ -14,8 +14,7 @@ static NEXT_STREAM_SEQ: AtomicU64 = AtomicU64::new(0);
 /// cursor cannot silently read the replacement's output. The counter distinguishes
 /// streams created at the same timestamp; the timestamp reduces reuse across restarts.
 fn mint_stream_id() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);
     let seq = NEXT_STREAM_SEQ.fetch_add(1, Ordering::Relaxed);

@@ -2,6 +2,8 @@
 //! sync 스크립트의 교체 전 검사와 같은 스캐너를 써서 셸과 시험이 같은 원문을 다르게 읽지 않게 한다.
 //! 스캐너는 awk로 돌므로 파일·원문을 넘기는 함수는 Unix에서만 있다.
 
+#[cfg(unix)]
+use crate::local_path::LocalPathExt as _;
 use std::collections::BTreeSet;
 #[cfg(unix)]
 use std::path::Path;
@@ -67,7 +69,7 @@ pub fn top_level(scan: &str) -> Result<TopLevel, String> {
 fn scanner() -> std::process::Command {
     let mut cmd = std::process::Command::new("awk");
     cmd.arg("-f")
-        .arg(crate::repo_root().join("scripts/lib/toml-scan.awk"));
+        .arg(crate::repo_root().join_local("scripts/lib/toml-scan.awk"));
     cmd
 }
 

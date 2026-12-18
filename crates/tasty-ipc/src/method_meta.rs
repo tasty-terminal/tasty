@@ -324,6 +324,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("surface.screen_text", plugin(Read, &[TerminalRead])),
         ("surface.cursor_position", plugin(Read, &[TerminalRead])),
         ("surface.foreground_process", plugin(Read, &[TerminalRead])),
+        ("surface.set_busy", plugin(Idempotent, &[SurfaceWrite])),
         ("surface.locate", plugin(Read, &[SurfaceRead])),
         ("surface.script_gate", plugin(Read, &[SurfaceRead])),
         ("surface.script_gate_allow", plugin(Mutate, &[SurfaceWrite])),
@@ -359,6 +360,10 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ),
         ("terminal.broadcast", plugin(Mutate, &[TerminalWrite])),
         ("terminal.set_state", plugin(Idempotent, &[SurfaceWrite])),
+        (
+            "terminal.spawn_targets",
+            plugin(Idempotent, &[SurfaceWrite]),
+        ),
         ("terminal.set_nickname", plugin(Idempotent, &[SurfaceWrite])),
         // surface 생성 없이 자식 관계와 soft 점유만 등록한다.
         ("terminal.adopt", plugin(Idempotent, &[SurfaceWrite])),
@@ -776,6 +781,9 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("popup.close", plugin_only(Idempotent, &[UiPopup])),
         // 자기 팝업을 실행 중에 선언한다. 같은 id면 바꾼다.
         ("popup.declare", plugin_only(Mutate, &[UiPopup])),
+        ("window.declare", plugin_only(Mutate, &[WindowSpawn])),
+        ("window.undeclare", plugin_only(Idempotent, &[WindowSpawn])),
+        ("window.open", plugin_only(Mutate, &[WindowSpawn])),
         // 선언한 팝업을 연다. surface 대상은 그 plugin 소유여야 하며 호스트가 검사한다.
         ("popup.show", plugin_only(Mutate, &[UiPopup])),
         // 플러그인 배너
@@ -791,6 +799,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
             plugin_only(Mutate, &[SurfaceWrite]),
         ),
         // 자신의 webview surface 실행 중 배율을 정한다. 설정에 쓰지 않는다. 소유권·렌더링은 호출 진입부가 검사한다.
+        ("webview.post_message", plugin_only(Mutate, &[SurfaceWrite])),
         ("webview.set_zoom", plugin_only(Idempotent, &[SurfaceWrite])),
         // ── 호스트 자체 메서드 (plugin/window 관리) — local-only ──────
         ("plugin.list", local_only(Read)),

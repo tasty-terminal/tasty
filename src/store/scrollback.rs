@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[cfg(test)]
 use tasty_terminal::ScrollbackLine;
@@ -22,14 +23,14 @@ const EXT: &str = "bin";
 
 /// 데이터 루트의 scrollback 디렉터리. 루트를 구하지 못하면 None이다.
 pub fn scrollback_dir() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|h| h.join(SUBDIR))
+    tasty_utils::path::tasty_home().map(|h| h.join_local(SUBDIR))
 }
 
 fn file_path_in(dir: &Path, persist_id: &str) -> Option<PathBuf> {
     if persist_id.is_empty() || persist_id.contains(['/', '\\', '.']) {
         return None;
     }
-    Some(dir.join(format!("{persist_id}.{EXT}")))
+    Some(dir.join_local(format!("{persist_id}.{EXT}")))
 }
 
 // Legacy capture fixtures write files; product snapshots are immutable journal payloads.
@@ -56,7 +57,7 @@ fn write_bytes_in(dir: &Path, persist_id: &str, bytes: &[u8]) -> io::Result<()> 
 
 /// Read a legacy immutable capture from the explicitly selected data home during journal import.
 pub(crate) fn read_bytes_from_home(home: &Path, persist_id: &str) -> io::Result<Option<Vec<u8>>> {
-    let path = file_path_in(&home.join(SUBDIR), persist_id)
+    let path = file_path_in(&home.join_local(SUBDIR), persist_id)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid persist_id"))?;
     match fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
@@ -324,7 +325,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let id = new_persist_id();
         write_in(dir.path(), &id, &sample_lines()).expect("write");
-        let path = dir.path().join(format!("{id}.{EXT}"));
+        let path = dir.path().join_local(format!("{id}.{EXT}"));
         fs::write(&path, b"not a scrollback dump").expect("corrupt");
 
         assert!(matches!(

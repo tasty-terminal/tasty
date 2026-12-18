@@ -7,6 +7,7 @@ pub(super) fn create_missing_webviews(
     all_html_ids: &[u32],
     active_html: &std::collections::HashMap<u32, crate::webview::WebViewBounds>,
     scale_factor: f64,
+    mut plugins: Option<&mut PluginManager>,
 ) {
     // Create new webviews for Html panels that don't have one yet
     for &sid in all_html_ids {
@@ -14,6 +15,12 @@ pub(super) fn create_missing_webviews(
             super::explicit_rebuild::discard_rebuild_request(find_remote_surface(
                 view, engine, sid,
             ));
+            let owner = find_remote_surface(view, engine, sid).and_then(lazy::owner);
+            if !lazy::should_create(owner, || {
+                active_html.contains_key(&sid) && view.state.draws_surface(engine, sid)
+            }) {
+                continue;
+            }
             // 재시도 상한에 도달한 surface는 다시 만들지 않는다.
             let attempts = view.webview_create_attempts.get(&sid).copied().unwrap_or(0);
             if !should_attempt_webview(attempts) {
@@ -61,6 +68,14 @@ pub(super) fn create_missing_webviews(
                     view.webview_runtime.insert(sid, binding);
                     view.webview_applied_settings.insert(sid, settings);
                     view.webview_create_attempts.remove(&sid);
+                    if let (Some(id), Some(manager)) = (owner, plugins.as_deref_mut()) {
+                        manager.emit_host_event_to_plugin(
+                            id,
+                            "surface.webview_created",
+                            &serde_json::json!({"surface_id": sid}),
+                            tasty_plugin_protocol::EventScope::Surface,
+                        );
+                    }
                 }
                 Err(e) => record_webview_failure(view, sid, attempts, &e),
             }
@@ -120,6 +135,16 @@ fn construct(
     } else {
         None
     };
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    tracing::trace!(
+        surface_id = sid,
+        constructor = if prepared.is_some() {
+            "new_http"
+        } else {
+            "new"
+        },
+        "constructing native WebView"
+    );
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     let result = if let Some(document) = prepared {
         crate::webview::PlatformWebView::new_http(

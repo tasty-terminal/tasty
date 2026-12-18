@@ -18,6 +18,7 @@
 //! 알려진 미수정 문구는 PENDING_FIX_LITERALS에 고칠 방법과 함께 기록하고, 사라지면 항목을 지운다.
 
 use tasty_doc_guards::cfg_predicate as cfg_span;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -999,7 +1000,7 @@ fn clap_help_text_is_english_only() {
     let mut violations = Vec::new();
     for (rel, min_doc_lines) in CLAP_DOC_ROOTS {
         let mut files = Vec::new();
-        gather_all_rs(&root().join(rel), &mut files);
+        gather_all_rs(&root().join_local(rel), &mut files);
         files.sort();
         // 도움말 줄이 원래 없는 루트도 파일 수집 실패는 확인해야 한다.
         assert!(

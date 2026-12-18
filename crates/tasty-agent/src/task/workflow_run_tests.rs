@@ -1,6 +1,7 @@
 //! workflow 실행 제출 검증 — job 층 규칙, job 사이 참조 경계, `from_job` 타입, 예약 키.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::MemoryStore;
@@ -12,7 +13,7 @@ use crate::AgentError;
 
 fn fresh() -> (TempDir, MemoryStore, AtomicU64) {
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 

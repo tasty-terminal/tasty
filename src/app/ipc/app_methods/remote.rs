@@ -519,7 +519,7 @@ fn retry_offer(
         if slot.started.elapsed().saturating_add(delay) >= window {
             return None;
         }
-        std::thread::sleep(delay);
+        tasty_utils::time::sleep(delay);
         slot.backoff.advance();
         let offered = route.offer_target(target, &ctx.hub, ctx.heartbeat_timeout.get());
         match offered {

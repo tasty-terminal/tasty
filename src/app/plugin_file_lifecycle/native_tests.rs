@@ -5,6 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tasty_host_plugin::{known_plugins::KnownPlugins, manager::file_config::ConfigChange};
+use tasty_utils::local_path::LocalPathExt as _;
 const ID: &str = "com.example.native-files";
 const FAKE: &str = r#"#!/usr/bin/python3
 import os,socket,json,pathlib
@@ -23,7 +24,7 @@ for line in f:
 "#;
 fn manifest(dir: &Path) {
     std::fs::write(
-        dir.join("tasty-plugin.toml"),
+        dir.join_local("tasty-plugin.toml"),
         format!(
             r#"manifest_version=1
 id="{ID}"
@@ -44,7 +45,7 @@ default_keybinding="ctrl+shift+g"
     .unwrap();
 }
 fn pids(home: &Path) -> Vec<u32> {
-    std::fs::read_to_string(home.join("owned-plugin-pids"))
+    std::fs::read_to_string(home.join_local("owned-plugin-pids"))
         .unwrap_or_default()
         .lines()
         .map(|s| s.parse().unwrap())
@@ -94,7 +95,7 @@ fn disable(app: &mut App, home: &Path) {
         .poll_file_retirement(ID)
     {
         assert!(Instant::now() < end);
-        std::thread::sleep(Duration::from_millis(1));
+        tasty_utils::time::sleep(Duration::from_millis(1));
     }
     for pid in pids(home) {
         assert!(
@@ -104,7 +105,7 @@ fn disable(app: &mut App, home: &Path) {
     }
 }
 fn register(app: &mut App, home: &Path, dir: &Path) {
-    let known = home.join("known-plugins.toml");
+    let known = home.join_local("known-plugins.toml");
     let held = tasty_utils::file_replace::lock(&known).unwrap();
     let done = Reply::default();
     let completion = done.clone();
@@ -117,7 +118,7 @@ fn register(app: &mut App, home: &Path, dir: &Path) {
     )
     .unwrap();
     tick(app);
-    std::thread::sleep(Duration::from_millis(20));
+    tasty_utils::time::sleep(Duration::from_millis(20));
     tick(app);
     assert!(done.poll().is_none());
     assert!(app.plugin_manager.as_ref().unwrap().packages().is_empty());
@@ -159,7 +160,7 @@ fn register(app: &mut App, home: &Path, dir: &Path) {
     disable(app, home);
 }
 fn shortcuts(app: &mut App, home: &Path) {
-    let path = home.join("plugins.toml");
+    let path = home.join_local("plugins.toml");
     let held = tasty_utils::file_replace::lock(&path).unwrap();
     let value = crate::plugin::registry_state::ShortcutOverride::Key {
         value: vec!["ctrl+alt+7".into()],
@@ -169,7 +170,7 @@ fn shortcuts(app: &mut App, home: &Path) {
         Some(value.clone()),
     )]));
     tick(app);
-    std::thread::sleep(Duration::from_millis(20));
+    tasty_utils::time::sleep(Duration::from_millis(20));
     tick(app);
     assert!(
         app.plugin_manager
@@ -210,14 +211,14 @@ pub(crate) fn gui_only_consumers(make: impl FnOnce() -> App) {
     let _home = crate::test_support::IsolatedHome::new();
     let home = tasty_utils::path::tasty_home().unwrap();
     std::fs::write(
-        home.join("plugins.toml"),
+        home.join_local("plugins.toml"),
         format!("[disabled]\nids=[\"{ID}\"]\n"),
     )
     .unwrap();
-    let dir = home.join("plugins").join(ID);
+    let dir = home.join_local("plugins").join_local(ID);
     std::fs::create_dir_all(&dir).unwrap();
     manifest(&dir);
-    tasty_test_support::write_executable(&dir.join("fake.py"), FAKE).unwrap();
+    tasty_test_support::write_executable(&dir.join_local("fake.py"), FAKE).unwrap();
     let mut app = make();
     app.plugin_manager = Some(crate::plugin::PluginManager::with_registries(
         Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),

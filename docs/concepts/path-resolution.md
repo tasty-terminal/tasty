@@ -105,3 +105,17 @@ PTY를 직접 열면서 셸을 생략하면 `$SHELL`을 같은 규칙으로 풀�
 - Given Windows 실행 폴더 `D:\launch` 또는 `\\srv\share\launch`, When `\a`를 풀면, Then `D:\a` 또는 `\\srv\share\a`다(`rooted_inputs_follow_the_launch_dir_root`).
 - Given 명시 기준 `E:\base`, When `E:x`, `D:x`, `\x`를 기준과 함께 풀면, Then `E:\base\x`, 실행 폴더 기준의 `D:` 결과, `E:\x`다(`explicit_bases_replace_only_their_own_drive`, `rooted_inputs_follow_an_explicit_base_root`).
 - Given Windows PATH의 첫 항목이 드라이브 상대 또는 루트 상대이고 그 폴더와 다음 항목 폴더에 같은 실행 파일이 있다, When 찾으면, Then 첫 항목의 파일이다(`a_drive_relative_path_entry_is_searched`, `a_rooted_path_entry_is_searched`).
+
+## clippy 강제 — disallowed-methods
+
+| 직접 호출 | 대체 함수 |
+|---|---|
+| `std::path::Path::join` | 로컬은 `tasty_utils::local_path::LocalPathExt::join_local`, 원격은 `RemotePath::join` |
+| `std::env::current_dir` | `tasty_utils::path_resolve::launch_dir` |
+| `std::path::absolute` | `tasty_utils::path_resolve::resolve_native_path` |
+| `std::fs::canonicalize` | `tasty_utils::path_resolve::canonical` |
+| `std::path::Path::canonicalize` | `tasty_utils::path_resolve::canonical` |
+| `std::env::home_dir` | `tasty_utils::path::os_home_dir` |
+| `directories::BaseDirs::home_dir` | `tasty_utils::path::os_home_dir` |
+
+시작 시 OS 홈과 작업 폴더를 고정한다. HOME 환경 변수 직접 조회는 메서드 검사로 잡히지 않는다. Windows 파일 핸들을 열 때처럼 verbatim 경로 보존이 필요한 곳은 별도 연산을 사용한다.

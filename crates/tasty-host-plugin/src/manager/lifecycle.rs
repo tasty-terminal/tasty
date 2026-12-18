@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::sync::mpsc;
 use std::time::Instant;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_plugin_protocol::host_port::SurfaceRegistry;
 
@@ -120,7 +121,7 @@ impl PluginManager {
         file_handler: Arc<dyn tasty_plugin_protocol::host_port::FileHandlerRegistryPort>,
     ) -> Self {
         let log_dir = tasty_utils::path::tasty_home()
-            .map(|d| d.join("plugins-logs"))
+            .map(|d| d.join_local("plugins-logs"))
             .unwrap_or_else(|| PathBuf::from("./plugin-logs"));
         if let Err(e) = std::fs::create_dir_all(&log_dir) {
             tracing::warn!("plugin log dir {} create failed: {e}", log_dir.display());
@@ -195,6 +196,7 @@ impl PluginManager {
             fresh_frame_surfaces: std::collections::HashSet::new(),
             fresh_frame_popups: Default::default(),
             invalidated_popups: Vec::new(),
+            stopped_owners: Default::default(),
             retired_banners: Vec::new(),
             invalidated_banners: Vec::new(),
             copied_texts: std::collections::VecDeque::new(),
@@ -490,7 +492,10 @@ impl PluginManager {
     /// 패키지의 언어 디렉터리를 그 id namespace로 등록한다. registrar가 없으면 생략한다.
     fn register_package_i18n(&self, pkg: &PluginPackage) {
         if let Some(reg) = &self.i18n_registrar {
-            reg.register(&pkg.manifest.id, &pkg.dir.join(&pkg.manifest.lang_dir));
+            reg.register(
+                &pkg.manifest.id,
+                &pkg.dir.join_local(&pkg.manifest.lang_dir),
+            );
         }
     }
 
@@ -712,7 +717,7 @@ impl PluginManager {
     pub fn shutdown_all(&mut self) {
         self.begin_shutdown_all();
         while !self.poll_shutdown_all() {
-            std::thread::sleep(CHILD_EXIT_POLL_INTERVAL);
+            tasty_utils::time::sleep(CHILD_EXIT_POLL_INTERVAL);
         }
     }
 
@@ -887,14 +892,41 @@ impl PluginManager {
         // 거둔다(`reclaim_requests_sent_to`).
         self.cancel_pending_namespace_calls(plugin_id, reason);
         self.plugin_buffers.remove(plugin_id);
-        self.forget_copied_texts(plugin_id);
-        self.forget_edit_requests(plugin_id);
+        self.stop_owner(plugin_id);
         self.settings_pages.unregister_plugin(plugin_id);
-        // 새 프로세스는 시작할 때 팝업을 다시 선언한다.
-        self.forget_popup_decls(plugin_id);
-        self.forget_banners(plugin_id);
         // 다음 hello에서 권한과 설정 페이지 등을 다시 등록할 수 있게 한다.
         self.registered_plugins.remove(plugin_id);
+    }
+
+    /// 이전 프로세스의 표시물과 입력 결속을 폐기한다. 재시작한 프로세스에 닫기를 보내지 않는다.
+    pub(super) fn stop_owner(&mut self, plugin_id: &str) {
+        let ids: Vec<_> = self
+            .popup_instances()
+            .filter_map(|(id, p)| (p.plugin_id == plugin_id).then_some(id))
+            .collect();
+        for id in &ids {
+            self.drop_popup_instance(*id);
+        }
+        self.stopped_owners
+            .entry(plugin_id.to_owned())
+            .or_default()
+            .extend(ids);
+        self.forget_copied_texts(plugin_id);
+        self.forget_edit_requests(plugin_id);
+        self.forget_popup_decls(plugin_id);
+        self.forget_banners(plugin_id);
+        self.egui_mesh_frames
+            .retain(|_, f| f.plugin_id != plugin_id);
+        self.popup_mesh_frames
+            .retain(|_, f| f.plugin_id != plugin_id);
+        self.banner_mesh_frames
+            .retain(|_, f| f.plugin_id != plugin_id);
+        self.forget_fresh_frames_without_a_frame();
+    }
+
+    /// 이전 소유자의 팝업 id를 창별 표시 상태에서 해제하기 위해 한 번 인계한다.
+    pub fn take_stopped_owners(&mut self) -> std::collections::BTreeMap<String, Vec<u64>> {
+        std::mem::take(&mut self.stopped_owners)
     }
 
     pub fn is_running(&self, plugin_id: &str) -> bool {
@@ -957,7 +989,7 @@ impl PluginManager {
 
     /// 플러그인 로그 파일 경로.
     pub fn log_path(&self, plugin_id: &str) -> PathBuf {
-        self.log_dir.join(format!("{plugin_id}.log"))
+        self.log_dir.join_local(format!("{plugin_id}.log"))
     }
 
     /// auto-reload 한 건을 처리한다. 종료 성공 뒤 기준 파일 상태를 갱신한다.

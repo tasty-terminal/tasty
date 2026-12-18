@@ -6,6 +6,7 @@ license = "MIT"
 description = "Link detection in terminal text for Tasty — URL and path scanning, wrap-aware segments, and the highlight range the renderer overrides. Domain-only: no host, GUI, or IPC coupling."
 
 [dependencies]
+tasty-utils = { path = "../tasty-utils" }
 tasty-cell-width = { path = "../tasty-cell-width" }
 tasty-terminal = { path = "../tasty-terminal" }
 # 사용하는 색 타입은 GUI 기능이 필요하지 않으므로 egui 의존성을 제외한다.

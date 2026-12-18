@@ -139,7 +139,7 @@ goal 에 TTL 이 없는 이유: surface 스코프 데이터는 surface 가 닫�
 
 memory secret은 평문 BLOB이며 plugin별 IPC owner 격리만 제공한다. 다른 plugin의 존재 조회도 막지만 같은 OS 사용자 프로세스의 DB 직접 접근·백업·장치 도난을 막는 암호화 보관소는 아니다. OS sandbox 없는 plugin에서 host가 keyring 암호화만 추가해도 프로세스 격리가 완성되지 않아 AES-GCM과 평문 fallback 혼합은 채택하지 않았다. 실제 민감 자격증명은 plugin이 OS keyring 또는 외부 저장소 정책으로 다룬다. sandbox나 저장 시 암호화 요구가 생기면 실제 접근 제한을 검증한 뒤 보호 약속을 다시 정한다.
 
-Local TCP 연결의 신뢰 범위는 [IPC 서버](../../architecture/ipc-server.md#연결과-신뢰-범위)를 따른다.
+연결 토큰은 소유자 판정에 쓰지 않는다. 인증된 Local TCP 연결의 신뢰 범위는 [IPC 서버](../../architecture/ipc-server.md#연결과-신뢰-범위)를 따른다.
 
 ### Passkey 저장과 열람
 

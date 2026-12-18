@@ -1074,6 +1074,7 @@ impl ExplorerProperties {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn own_path_permissions_target_fields_and_partial_warning_keep_their_order() {
@@ -1290,8 +1291,8 @@ mod tests {
     fn a_request_from_another_surface_opens_its_own_popup() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let dir = tempfile::tempdir().unwrap();
-        let x = dir.path().join("x.txt");
-        let y = dir.path().join("y.txt");
+        let x = dir.path().join_local("x.txt");
+        let y = dir.path().join_local("y.txt");
         std::fs::write(&x, b"x").unwrap();
         std::fs::write(&y, b"yy").unwrap();
         open(&mut state, 1, vec![x.clone()], None, true);
@@ -1314,8 +1315,8 @@ mod tests {
     fn a_request_from_the_same_surface_keeps_the_popup_and_replaces_the_items() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let dir = tempfile::tempdir().unwrap();
-        let x = dir.path().join("x.txt");
-        let y = dir.path().join("y.txt");
+        let x = dir.path().join_local("x.txt");
+        let y = dir.path().join_local("y.txt");
         std::fs::write(&x, b"x").unwrap();
         std::fs::write(&y, b"yy").unwrap();
         open(&mut state, 1, vec![x], None, true);
@@ -1344,7 +1345,7 @@ mod tests {
     fn closing_the_popup_drops_its_items_and_stops_the_count() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let dir = tempfile::tempdir().unwrap();
-        let x = dir.path().join("x.txt");
+        let x = dir.path().join_local("x.txt");
         std::fs::write(&x, b"x").unwrap();
         open(&mut state, 1, vec![x], None, true);
         run_frame(&mut state, &mut session);
@@ -1359,8 +1360,8 @@ mod tests {
     fn reopening_on_another_item_drops_the_late_result_of_the_first() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("first.txt");
-        let second = dir.path().join("second.txt");
+        let first = dir.path().join_local("first.txt");
+        let second = dir.path().join_local("second.txt");
         std::fs::write(&first, b"1").unwrap();
         std::fs::write(&second, b"22").unwrap();
         let mut owner = LocalReads::default();
@@ -1390,7 +1391,7 @@ mod tests {
         crate::i18n::init("en");
         let (mut state, mut session) = crate::state::tests::test_state();
         let dir = tempfile::tempdir().unwrap();
-        let gone = dir.path().join("gone.txt");
+        let gone = dir.path().join_local("gone.txt");
         let mut owner = LocalReads::default();
         open(&mut state, 1, vec![gone.clone()], None, false);
         crate::intent::popup::apply_pending(&mut state, &mut session);
@@ -1509,7 +1510,7 @@ mod tests {
     fn several_remote_items_with_a_folder_show_an_unknown_total_instead_of_zero() {
         crate::i18n::init("en");
         let entry = |name: &str, is_dir: bool, size: u64| DirEntryInfo {
-            path: PathBuf::from("/srv").join(name),
+            path: PathBuf::from("/srv").join_local(name),
             name: name.into(),
             is_dir,
             size,

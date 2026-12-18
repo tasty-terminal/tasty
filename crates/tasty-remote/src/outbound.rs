@@ -521,6 +521,6 @@ pub(crate) fn send_attempt_result<T>(
             Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return,
             Err(std::sync::mpsc::TrySendError::Full(pending)) => value = pending,
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
     }
 }

@@ -308,6 +308,7 @@ impl JournalApplication {
 mod tests {
     use super::*;
     use crate::app::journal::stall_budget::StallBudget;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn pump(
         journal: &mut JournalApplication,
@@ -345,11 +346,11 @@ mod tests {
         )
         .unwrap();
         let home = tasty_utils::path::tasty_home().unwrap();
-        std::fs::create_dir(home.join("layouts")).unwrap();
+        std::fs::create_dir(home.join_local("layouts")).unwrap();
         for slot in [1, 2] {
             let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":format!("slot-{slot}"),"subtitle":"","description":"","focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"empty","explicit_name":null,"surface":{"Leaf":{"Generic":{"kind":"empty","data":null}}}}],"active_tab":0}}}]});
             std::fs::write(
-                home.join(format!("layouts/{slot:02}.json")),
+                home.join_local(format!("layouts/{slot:02}.json")),
                 layout.to_string(),
             )
             .unwrap();
@@ -375,14 +376,14 @@ mod tests {
                 pump(&mut journal, &mut session, |j| !j.has_pending_retirements());
                 assert_eq!(journal.take_retired_engines(), vec![id]);
                 assert!(journal.layout_slot_retired(1));
-                assert!(!home.join("layouts/01.json").exists());
+                assert!(!home.join_local("layouts/01.json").exists());
             }
             drop(journal);
             // Reset only the test projection; retained runtime owners still belong to this session.
             session.core_state = crate::core::CoreState::new_base();
             session.journal_binding = None;
         }
-        std::fs::remove_dir_all(home.join("layouts")).unwrap();
+        std::fs::remove_dir_all(home.join_local("layouts")).unwrap();
         session.persistence.slot = Some(1); // Early legacy-file selection has no journal data yet.
         let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
         journal
@@ -532,7 +533,7 @@ mod tests {
         // The production pump submits it; no reply ever arrives.
         for _ in 0..20 {
             journal.poll_bootstrap(&mut [&mut session], None).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            tasty_utils::time::sleep(std::time::Duration::from_millis(10));
         }
         assert!(journal.retirements.pending[&id].ticket.is_some());
         let start = std::time::Instant::now();

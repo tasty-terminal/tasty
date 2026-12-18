@@ -9,6 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use tasty_doc_guards::floored_walk::{Descend, Floor, Walked, normalized_rel, walk_with_floor};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const LANGS: &[&str] = &tasty_i18n::BUILTIN_CODES;
 
@@ -276,7 +277,7 @@ const LANG_DIR_FLOOR: Floor = Floor {
 /// 언어 파일과 로더의 목록을 대조한다. 나머지 검사가 첫 언어를 영어로 가정하므로 순서도 확인한다.
 #[test]
 fn builtin_codes_match_the_language_files_on_disk() {
-    let dir = root().join("lang");
+    let dir = root().join_local("lang");
 
     let walked = walk_with_floor(
         &dir,
@@ -314,8 +315,8 @@ fn builtin_codes_match_the_language_files_on_disk() {
 }
 
 fn lang_dirs() -> Vec<PathBuf> {
-    let mut dirs = vec![root().join("lang")];
-    let crates = root().join("crates");
+    let mut dirs = vec![root().join_local("lang")];
+    let crates = root().join_local("crates");
     let entries =
         std::fs::read_dir(&crates).unwrap_or_else(|e| panic!("read_dir {}: {e}", crates.display()));
     let mut plugin_dirs: Vec<PathBuf> = entries
@@ -326,8 +327,8 @@ fn lang_dirs() -> Vec<PathBuf> {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("tasty-plugin-"))
         })
-        .map(|dir| dir.join("lang"))
-        .filter(|lang| lang.join("en.toml").is_file())
+        .map(|dir| dir.join_local("lang"))
+        .filter(|lang| lang.join_local("en.toml").is_file())
         .collect();
     plugin_dirs.sort();
     dirs.extend(plugin_dirs);
@@ -336,7 +337,7 @@ fn lang_dirs() -> Vec<PathBuf> {
 
 /// 평탄화는 실제 로더와 공유하지만 파싱 실패는 즉시 알린다. 빈 카탈로그끼리 같다는 이유로 통과하지 않게 한다.
 fn load(dir: &Path, lang: &str) -> BTreeMap<String, String> {
-    let path = dir.join(format!("{lang}.toml"));
+    let path = dir.join_local(format!("{lang}.toml"));
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
     let value: toml::Value = text
@@ -804,7 +805,7 @@ fn translation_entry_points() -> BTreeSet<String> {
     ];
     let mut out = BTreeSet::new();
     for rel in SOURCES {
-        let path = root().join(rel);
+        let path = root().join_local(rel);
         let text =
             std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel} 을 못 읽었다: {e}"));
         for line in text.lines() {
@@ -1622,7 +1623,7 @@ fn assembled_namespaces_point_at_a_living_assembler() {
     let keys = all_english_keys();
     let mut problems = Vec::new();
     for (prefix, assembler) in ASSEMBLED_NAMESPACES {
-        if !root().join(assembler).is_file() {
+        if !root().join_local(assembler).is_file() {
             problems.push(format!("  {prefix} — 조립하는 자리가 없다: {assembler}"));
         }
         if !keys.iter().any(|k| k.starts_with(prefix)) {

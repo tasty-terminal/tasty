@@ -2,6 +2,7 @@
 //! gets a default workspace, the original files keep their bytes, and the cause is reported once.
 use super::stall_budget::StallBudget;
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// Builds the session first: in tests it moves this thread's home to a temporary directory.
 fn new_session() -> EngineSession {
@@ -64,7 +65,7 @@ fn digest(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
 fn a_journal_that_is_not_a_database_continues_in_a_temporary_journal() {
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let structure = home.join("structure");
+    let structure = home.join_local("structure");
     // A first run publishes the journal identity; the database is then replaced with garbage.
     {
         session.core_state = crate::core::CoreState::new_base();
@@ -73,12 +74,12 @@ fn a_journal_that_is_not_a_database_continues_in_a_temporary_journal() {
         bootstrap(&mut journal, &mut session).unwrap();
     }
     std::fs::write(
-        structure.join("journal.db"),
+        structure.join_local("journal.db"),
         b"this is not a sqlite database",
     )
     .unwrap();
     for side in ["journal.db-wal", "journal.db-shm"] {
-        let path = structure.join(side);
+        let path = structure.join_local(side);
         if path.exists() {
             std::fs::remove_file(path).unwrap();
         }
@@ -111,7 +112,7 @@ fn a_journal_that_is_not_a_database_continues_in_a_temporary_journal() {
     assert_eq!(notices[0].engine, Some(session.id));
     let popup = notices[0].popup.as_ref().expect("a visible notice");
     assert_eq!(popup.cause, notices::NoticeCause::Corrupt);
-    let database = structure.join("journal.db");
+    let database = structure.join_local("journal.db");
     assert_eq!(popup.path, database.display().to_string());
     assert!(notices[0].body.contains(&failure), "{}", notices[0].body);
     assert!(journal.take_notices().is_empty(), "reported once");
@@ -130,7 +131,7 @@ fn an_unreadable_journal_is_reported_as_denied_and_read_again_once_allowed() {
     use std::os::unix::fs::PermissionsExt;
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let database = home.join("structure/journal.db");
+    let database = home.join_local("structure/journal.db");
     {
         session.core_state = crate::core::CoreState::new_base();
         let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
@@ -180,10 +181,10 @@ fn an_unreadable_journal_is_reported_as_denied_and_read_again_once_allowed() {
 #[test]
 fn only_a_file_that_is_not_a_database_is_called_damaged() {
     let directory = tempfile::tempdir().unwrap();
-    let garbage = directory.path().join("garbage.db");
+    let garbage = directory.path().join_local("garbage.db");
     std::fs::write(&garbage, b"this is not a sqlite database").unwrap();
     assert_eq!(journal_read_cause(&garbage), notices::NoticeCause::Corrupt);
-    let database = directory.path().join("real.db");
+    let database = directory.path().join_local("real.db");
     rusqlite::Connection::open(&database)
         .unwrap()
         .execute_batch("CREATE TABLE t (x INTEGER);")
@@ -194,7 +195,7 @@ fn only_a_file_that_is_not_a_database_is_called_damaged() {
         "a readable database that failed to open is not called damaged"
     );
     assert_eq!(
-        journal_read_cause(&directory.path().join("missing.db")),
+        journal_read_cause(&directory.path().join_local("missing.db")),
         notices::NoticeCause::OpenFailed
     );
 }
@@ -205,7 +206,7 @@ fn a_read_only_journal_falls_back_without_being_called_damaged() {
     use std::os::unix::fs::PermissionsExt;
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
-    let structure = home.join("structure");
+    let structure = home.join_local("structure");
     {
         session.core_state = crate::core::CoreState::new_base();
         let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
@@ -227,7 +228,7 @@ fn a_read_only_journal_falls_back_without_being_called_damaged() {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
     };
-    if std::fs::write(structure.join("probe"), b"").is_ok() {
+    if std::fs::write(structure.join_local("probe"), b"").is_ok() {
         // Running as root ignores file modes; the case cannot be produced here.
         restore();
         return;

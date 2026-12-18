@@ -4,6 +4,7 @@
 //! 여기서는 주석 줄을 제외한 호출 문자열과 진입 파일의 공용 함수 이름을 확인한다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 직접 닫기를 허용할 파일. 큐를 처리한 뒤 매니저에 전달한다.
 /// 창 상태가 하나도 없는 fallback은 큐 처리도 자식 피커 정리도 필요하지 않은 예외다.
@@ -38,7 +39,7 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 #[test]
 fn close_popup_instance_is_only_called_from_the_drain() {
     let root = repo_root();
-    let src = root.join("src");
+    let src = root.join_local("src");
     let mut files = Vec::new();
     collect_rs_files(&src, &mut files);
     assert!(
@@ -76,7 +77,7 @@ fn close_popup_instance_is_only_called_from_the_drain() {
 /// main view와 parked state 정리를 위한 호출 문자열 수를 확인한다.
 #[test]
 fn the_drain_still_runs_the_cascade_cleanup() {
-    let text = std::fs::read_to_string(repo_root().join(CHOKEPOINT_FILE))
+    let text = std::fs::read_to_string(repo_root().join_local(CHOKEPOINT_FILE))
         .expect("초크포인트 파일을 읽을 수 있어야 한다");
     let calls = text
         .lines()
@@ -97,7 +98,7 @@ fn both_close_entry_points_go_through_the_glue() {
         ("src/app/dispatch/plugin_ipc.rs", "plugin 의 popup.close"),
         ("src/app/ipc/debug_methods.rs", "debug.popup.close"),
     ] {
-        let text = std::fs::read_to_string(root.join(rel))
+        let text = std::fs::read_to_string(root.join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 를 읽을 수 없다: {e}"));
         assert!(
             text.contains(GLUE_FN),

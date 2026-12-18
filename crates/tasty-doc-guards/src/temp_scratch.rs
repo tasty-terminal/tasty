@@ -3,6 +3,7 @@
 //! 정리 오류는 무시하며, 강제 종료처럼 Drop이 실행되지 않는 경우까지 보장하지 않는다.
 //! 이 크레이트에 의존하지 않는 제품 코드의 임시 경로 관리에는 적용하지 않는다.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::{Path, PathBuf};
 
 /// pid와 함께 호출을 구분할 단조 카운터. 시계 해상도와 같은 스레드의 재호출에 의존하지 않는다.
@@ -27,7 +28,7 @@ impl Scratch {
     ///
     /// 디렉터리를 만들지 못하면 panic한다.
     pub fn new(what: &str) -> Self {
-        let path = std::env::temp_dir().join(format!(
+        let path = std::env::temp_dir().join_local(format!(
             "tasty-{what}-scratch-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
@@ -82,7 +83,7 @@ mod tests {
     fn a_panic_still_removes_the_directory() {
         // 대조용으로 남기는 디렉터리는 바깥 Scratch 안에 둔다. 아래 단언이 실패해도 바깥 Drop이 지운다.
         let outer = Scratch::new("selftest-outer");
-        let leaked = outer.path().join("handrolled");
+        let leaked = outer.path().join_local("handrolled");
         let raii = std::sync::Mutex::new(None::<PathBuf>);
 
         let hand = std::panic::catch_unwind({

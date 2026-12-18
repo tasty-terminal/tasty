@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::time::SystemTime;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_plugin_manifest::{Manifest, PluginPackage};
 use tasty_terminal::waker_factory::NoopWakerFactory;
@@ -36,7 +37,7 @@ fn mgr() -> PluginManager {
 /// 반환된 TempDir 은 호출부에서 drop 까지 보관해야 path 가 유지된다.
 fn make_pkg_with_binary(version: &str) -> (tempfile::TempDir, PluginPackage) {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let bin = tmp.path().join("fake-bin");
+    let bin = tmp.path().join_local("fake-bin");
     std::fs::write(&bin, b"#!/bin/sh\nexit 0\n").expect("write fake binary");
     let mut manifest = parse_manifest();
     manifest.version = version.to_string();
@@ -105,7 +106,7 @@ fn capture_baseline_clears_stale_mtime_on_missing_binary() {
     m.capture_plugin_baseline(&pid);
     assert!(m.plugin_binary_mtimes.contains_key(&pid));
 
-    std::fs::remove_file(tmp.path().join("fake-bin")).expect("remove fake-bin");
+    std::fs::remove_file(tmp.path().join_local("fake-bin")).expect("remove fake-bin");
     m.capture_plugin_baseline(&pid);
     assert!(!m.plugin_binary_mtimes.contains_key(&pid));
 }
@@ -154,7 +155,7 @@ fn check_for_updates_detects_binary_mtime_change() {
         .insert(pid.clone(), "0.1.0".into());
 
     // sanity: 실제 binary mtime 은 epoch 이상.
-    let cur_mtime = std::fs::metadata(tmp.path().join("fake-bin"))
+    let cur_mtime = std::fs::metadata(tmp.path().join_local("fake-bin"))
         .and_then(|md| md.modified())
         .unwrap();
     assert!(cur_mtime > SystemTime::UNIX_EPOCH);
@@ -235,7 +236,7 @@ fn auto_reload_one_updates_baseline_even_when_respawn_fails() {
 
     // shutdown 후 baseline 의 mtime 은 실제 파일 mtime 으로 갱신되었어야 함.
     let stored = m.plugin_binary_mtimes.get(&pid).copied().unwrap();
-    let actual = std::fs::metadata(tmp.path().join("fake-bin"))
+    let actual = std::fs::metadata(tmp.path().join_local("fake-bin"))
         .and_then(|md| md.modified())
         .unwrap();
     assert_eq!(stored, actual);

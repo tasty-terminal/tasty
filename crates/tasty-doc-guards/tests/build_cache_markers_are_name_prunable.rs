@@ -12,6 +12,7 @@ use std::path::Path;
 use tasty_doc_guards::floored_walk::{
     Descend, Floor, Pick, Walked, walk_dirs_with_floor, walk_with_floor,
 };
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 /// 이름으로만 제외하는 순회들의 공통 제외 이름(2026-09-06 확인).
 /// 다른 순회의 제외 규칙이 바뀌면 이 목록도 다시 확인해야 한다.
@@ -141,12 +142,12 @@ fn the_scan_separates_a_marker_outside_the_pruned_names_from_one_inside() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("cachetag-probe");
     let base = scratch.path().to_path_buf();
 
-    let outside = base.join("tools").join("cache");
-    let inside = base.join("target").join("nested");
-    let excused = base.join(KNOWN_OUTSIDE[0].0).join("debug");
+    let outside = base.join_local("tools").join_local("cache");
+    let inside = base.join_local("target").join_local("nested");
+    let excused = base.join_local(KNOWN_OUTSIDE[0].0).join_local("debug");
     for dir in [&outside, &inside, &excused] {
         std::fs::create_dir_all(dir).expect("프로브 디렉토리를 만들지 못했다");
-        std::fs::write(dir.join("CACHEDIR.TAG"), CACHEDIR_LINE).expect("표식을 쓰지 못했다");
+        std::fs::write(dir.join_local("CACHEDIR.TAG"), CACHEDIR_LINE).expect("표식을 쓰지 못했다");
     }
 
     for dir in [&outside, &inside, &excused] {

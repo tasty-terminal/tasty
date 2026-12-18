@@ -15,6 +15,9 @@
 //!   확인과 교체 사이의 변경(TOCTOU)까지 막지는 않는다.
 
 mod metrics;
+
+use crate::local_path::LocalPathExt as _;
+
 pub use metrics::{
     FILE_OPERATION_BOUNDS_US, FileOperationAttempt, FileOperationMetrics, FileOperationScope,
     FileOperationSnapshot, OperationSnapshot, observe_operations, observe_replacement,
@@ -179,7 +182,7 @@ pub fn resolve_link(path: &Path) -> io::Result<PathBuf> {
         }
         let link = fs::read_link(&current)?;
         current = match current.parent() {
-            Some(parent) if link.is_relative() => parent.join(link),
+            Some(parent) if link.is_relative() => parent.join_local(link),
             _ => link,
         };
     }
@@ -262,7 +265,7 @@ fn open_lock_file(path: &Path) -> io::Result<File> {
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    let target = crate::path_resolve::canonical(parent)?.join(
+    let target = crate::path_resolve::canonical(parent)?.join_local(
         target
             .file_name()
             .ok_or_else(|| io::Error::other("file has no name"))?,

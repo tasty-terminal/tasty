@@ -3,10 +3,11 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// Choose a display name; the actual publication still atomically rejects a competing entry.
 pub fn unique_dest(dest_dir: &Path, name: &str) -> PathBuf {
-    let candidate = dest_dir.join(name);
+    let candidate = dest_dir.join_local(name);
     if matches!(candidate.symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound) {
         return candidate;
     }
@@ -23,7 +24,7 @@ pub fn unique_dest(dest_dir: &Path, name: &str) -> PathBuf {
             Some(e) => format!("{stem}{suffix}.{e}"),
             None => format!("{stem}{suffix}"),
         };
-        let candidate = dest_dir.join(fname);
+        let candidate = dest_dir.join_local(fname);
         match candidate.symlink_metadata() {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return candidate,
             // Let publication report access errors instead of searching names forever.
@@ -49,7 +50,7 @@ pub fn rename_entry(src: &Path, name: &str) -> io::Result<()> {
     let parent = src
         .parent()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no parent"))?;
-    let dst = parent.join(name);
+    let dst = parent.join_local(name);
     if dst == src {
         return Ok(());
     }
@@ -68,7 +69,7 @@ pub fn create_entry(dir: &Path, name: &str, folder: bool) -> io::Result<()> {
             "expected one file name",
         ));
     }
-    let path = dir.join(name);
+    let path = dir.join_local(name);
     if folder {
         std::fs::create_dir(&path)
     } else {
@@ -213,14 +214,14 @@ mod tests {
             .expect("temp dir");
         let dir = scratch.path().to_path_buf();
         std::fs::create_dir_all(&dir).unwrap();
-        let a = dir.join("a.txt");
+        let a = dir.join_local("a.txt");
         std::fs::write(&a, b"x").unwrap();
         let d1 = unique_dest(&dir, "a.txt");
-        assert_eq!(d1, dir.join("a (copy).txt"));
+        assert_eq!(d1, dir.join_local("a (copy).txt"));
         std::fs::write(&d1, b"x").unwrap();
         let d2 = unique_dest(&dir, "a.txt");
-        assert_eq!(d2, dir.join("a (copy 2).txt"));
-        assert_eq!(unique_dest(&dir, "z.txt"), dir.join("z.txt"));
+        assert_eq!(d2, dir.join_local("a (copy 2).txt"));
+        assert_eq!(unique_dest(&dir, "z.txt"), dir.join_local("z.txt"));
     }
 
     #[test]
@@ -230,7 +231,7 @@ mod tests {
             .tempdir()
             .expect("temp dir");
         let dir = scratch.path().to_path_buf();
-        let sub = dir.join("sub");
+        let sub = dir.join_local("sub");
         std::fs::create_dir_all(&sub).unwrap();
         assert!(transfer(&dir, &sub, true).is_err());
         assert!(transfer(&dir, &dir, false).is_err());
@@ -243,9 +244,9 @@ mod tests {
             .tempdir()
             .expect("temp dir");
         let dir = scratch.path().to_path_buf();
-        let dst = dir.join("dst");
+        let dst = dir.join_local("dst");
         std::fs::create_dir_all(&dst).unwrap();
-        let f = dir.join("f.txt");
+        let f = dir.join_local("f.txt");
         std::fs::write(&f, b"hello").unwrap();
         let out = transfer(&f, &dst, false).unwrap();
         assert!(out.exists());
@@ -256,8 +257,8 @@ mod tests {
     #[test]
     fn rename_collision_and_path_escape_preserve_both_files() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("a");
-        let dst = dir.path().join("b");
+        let src = dir.path().join_local("a");
+        let dst = dir.path().join_local("b");
         std::fs::write(&src, b"a").unwrap();
         std::fs::write(&dst, b"b").unwrap();
         assert_eq!(
@@ -280,24 +281,29 @@ mod tests {
     fn copy_preserves_dangling_destination_and_source_links() {
         use std::os::unix::fs::symlink;
         let dir = tempfile::tempdir().unwrap();
-        let dest = dir.path().join("dest");
+        let dest = dir.path().join_local("dest");
         std::fs::create_dir(&dest).unwrap();
-        let src = dir.path().join("value");
+        let src = dir.path().join_local("value");
         std::fs::write(&src, b"data").unwrap();
-        let outside = dir.path().join("outside");
-        symlink(&outside, dest.join("value")).unwrap();
+        let outside = dir.path().join_local("outside");
+        symlink(&outside, dest.join_local("value")).unwrap();
         let copied = transfer(&src, &dest, false).unwrap();
         // transfer publishes under the canonical destination; macOS temp dirs sit behind /var -> /private/var.
-        assert_eq!(copied, dest.canonicalize().unwrap().join("value (copy)"));
+        assert_eq!(
+            copied,
+            tasty_utils::path_resolve::canonical_native(&dest)
+                .unwrap()
+                .join_local("value (copy)")
+        );
         assert!(!outside.exists());
         assert!(
-            dest.join("value")
+            dest.join_local("value")
                 .symlink_metadata()
                 .unwrap()
                 .file_type()
                 .is_symlink()
         );
-        let link = dir.path().join("link");
+        let link = dir.path().join_local("link");
         symlink("missing", &link).unwrap();
         let copied = transfer(&link, &dest, false).unwrap();
         assert_eq!(
@@ -310,10 +316,10 @@ mod tests {
     #[test]
     fn directory_alias_is_rejected_before_creating_any_copy() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("source");
-        let inner = src.join("inner");
+        let src = dir.path().join_local("source");
+        let inner = src.join_local("inner");
         std::fs::create_dir_all(&inner).unwrap();
-        let alias = dir.path().join("alias");
+        let alias = dir.path().join_local("alias");
         std::os::unix::fs::symlink(&inner, &alias).unwrap();
         for cut in [false, true] {
             assert!(transfer(&src, &alias, cut).is_err());
@@ -325,17 +331,17 @@ mod tests {
     #[test]
     fn recursive_copy_preserves_cycle_as_link_and_cleans_failed_staging() {
         let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("source");
-        let dest = dir.path().join("dest");
+        let src = dir.path().join_local("source");
+        let dest = dir.path().join_local("dest");
         std::fs::create_dir(&src).unwrap();
         std::fs::create_dir(&dest).unwrap();
-        std::os::unix::fs::symlink(".", src.join("cycle")).unwrap();
+        std::os::unix::fs::symlink(".", src.join_local("cycle")).unwrap();
         let copy = transfer(&src, &dest, false).unwrap();
         assert_eq!(
-            std::fs::read_link(copy.join("cycle")).unwrap(),
+            std::fs::read_link(copy.join_local("cycle")).unwrap(),
             PathBuf::from(".")
         );
-        let socket = src.join("socket");
+        let socket = src.join_local("socket");
         let _listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
         assert!(transfer(&src, &dest, false).is_err());
         assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
@@ -346,17 +352,17 @@ mod tests {
     #[test]
     fn renaming_or_removing_a_folder_link_leaves_the_target_folder() {
         let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real");
+        let real = dir.path().join_local("real");
         std::fs::create_dir(&real).unwrap();
-        std::fs::write(real.join("keep.txt"), b"k").unwrap();
-        let link = dir.path().join("link");
+        std::fs::write(real.join_local("keep.txt"), b"k").unwrap();
+        let link = dir.path().join_local("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         rename_entry(&link, "renamed").unwrap();
-        let renamed = dir.path().join("renamed");
+        let renamed = dir.path().join_local("renamed");
         assert!(renamed.symlink_metadata().unwrap().file_type().is_symlink());
         remove_path(&renamed).unwrap();
         assert!(renamed.symlink_metadata().is_err());
-        assert_eq!(std::fs::read(real.join("keep.txt")).unwrap(), b"k");
+        assert_eq!(std::fs::read(real.join_local("keep.txt")).unwrap(), b"k");
     }
 
     /// 겹친 선택은 첫 자리를 지키며 한 번만 남고, 링크를 거친 자손과 `..` 경로는 남는다.
@@ -364,32 +370,36 @@ mod tests {
     fn nested_and_repeated_paths_are_dropped_but_links_are_not_crossed() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
-        std::fs::create_dir_all(root.join("a/b")).unwrap();
-        std::fs::write(root.join("a/b/f"), "").unwrap();
-        std::fs::write(root.join("ab"), "").unwrap();
+        std::fs::create_dir_all(root.join_local("a/b")).unwrap();
+        std::fs::write(root.join_local("a/b/f"), "").unwrap();
+        std::fs::write(root.join_local("ab"), "").unwrap();
         let input = vec![
-            root.join("a/b/f"),
-            root.join("ab"),
-            root.join("a"),
-            root.join("a/b"),
-            root.join("ab"),
-            root.join("a/b/../b"),
+            root.join_local("a/b/f"),
+            root.join_local("ab"),
+            root.join_local("a"),
+            root.join_local("a/b"),
+            root.join_local("ab"),
+            root.join_local("a/b/../b"),
         ];
         assert_eq!(
             drop_nested(&input),
-            [root.join("ab"), root.join("a"), root.join("a/b/../b")]
+            [
+                root.join_local("ab"),
+                root.join_local("a"),
+                root.join_local("a/b/../b")
+            ]
         );
         #[cfg(unix)]
         {
-            std::os::unix::fs::symlink(root.join("a"), root.join("link")).unwrap();
+            std::os::unix::fs::symlink(root.join_local("a"), root.join_local("link")).unwrap();
             let through = [
-                root.join("link"),
-                root.join("link/b"),
-                root.join("link/b/f"),
+                root.join_local("link"),
+                root.join_local("link/b"),
+                root.join_local("link/b/f"),
             ];
             assert_eq!(
                 drop_nested(&through),
-                [root.join("link"), root.join("link/b")]
+                [root.join_local("link"), root.join_local("link/b")]
             );
         }
     }
@@ -399,10 +409,10 @@ mod tests {
     #[test]
     fn many_selected_entries_are_sorted_out_in_linear_time() {
         let dir = tempfile::tempdir().unwrap();
-        let folder = dir.path().join("folder");
+        let folder = dir.path().join_local("folder");
         std::fs::create_dir(&folder).unwrap();
         const N: usize = 20_000;
-        let siblings: Vec<PathBuf> = (0..N).map(|i| folder.join(format!("f{i}"))).collect();
+        let siblings: Vec<PathBuf> = (0..N).map(|i| folder.join_local(format!("f{i}"))).collect();
         let started = std::time::Instant::now();
         assert_eq!(drop_nested(&siblings), siblings);
         let mut with_parent = siblings.clone();

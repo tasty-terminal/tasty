@@ -12,9 +12,6 @@ impl super::ExplorerViewStore {
         changed: &[PathBuf],
         removed: &[PathBuf],
     ) -> bool {
-        let hit = |dir: &Path| {
-            changed.iter().any(|c| c == dir) || removed.iter().any(|r| dir.starts_with(r))
-        };
         let mut any = false;
         for view in self.views.values_mut() {
             if view.mirror_ws_id != Some(workspace) {
@@ -22,6 +19,15 @@ impl super::ExplorerViewStore {
             }
             // 원격 요청·목록·트리와 다시 읽기 표시는 내부 탭마다 있다.
             view.for_each_tab(|view| {
+                let hit = |dir: &Path| {
+                    let dir = view.remote_path(dir);
+                    changed.iter().any(|p| {
+                        let path = view.remote_path(p);
+                        dir.starts_with(&path) && path.starts_with(&dir)
+                    }) || removed
+                        .iter()
+                        .any(|p| dir.starts_with(&view.remote_path(p)))
+                };
                 let stale: Vec<PathBuf> = view
                     .remote_state
                     .iter()
@@ -31,11 +37,12 @@ impl super::ExplorerViewStore {
                     .map(|(dir, _)| dir.clone())
                     .chain(view.tree_children.keys().filter(|dir| hit(dir)).cloned())
                     .collect();
+                let reload = view.loaded.as_ref().is_some_and(|(dir, _, _)| hit(dir));
                 for dir in &stale {
                     view.remote_state.remove(dir);
                     view.tree_children.remove(dir);
                 }
-                if view.loaded.as_ref().is_some_and(|(dir, _, _)| hit(dir)) {
+                if reload {
                     view.request_reload();
                     any = true;
                 }
@@ -93,7 +100,11 @@ impl super::ExplorerView {
     pub(crate) fn remote_volume_of(&self, dir: &Path) -> Option<u64> {
         self.remote_volumes
             .get(dir)
-            .or_else(|| dir.parent().and_then(|p| self.remote_volumes.get(p)))
+            .or_else(|| {
+                self.remote_path(dir)
+                    .parent()
+                    .and_then(|p| self.remote_volumes.get(Path::new(p.wire())))
+            })
             .copied()
     }
 }

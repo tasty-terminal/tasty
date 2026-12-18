@@ -3,9 +3,10 @@
 //! 네이티브 메뉴·파일 드래그·IME·플러그인 단축키는 일반 키보드 처리 밖에 있어 각각 확인해야 한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
-    let p: PathBuf = tasty_doc_guards::repo_root().join(rel);
+    let p: PathBuf = tasty_doc_guards::repo_root().join_local(rel);
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 
@@ -333,7 +334,7 @@ fn every_overlay_open_composite_is_stage_aware() {
     const FRONT: &str = "fn window_keys_to_overlay(";
     const TERMINAL_GATE: &str = "fn window_holds_terminal_keys(";
     let mut files = Vec::new();
-    collect_rs(&tasty_doc_guards::repo_root().join("src"), &mut files);
+    collect_rs(&tasty_doc_guards::repo_root().join_local("src"), &mut files);
 
     let state = read("src/state.rs");
     let front = fn_body(&state, FRONT);
@@ -395,6 +396,7 @@ fn every_overlay_open_composite_is_stage_aware() {
             "src/adapters/ipc/handler/debug_state.rs".to_string(),
             "src/adapters/ui/input/key_nodes.rs".to_string(),
             "src/state/popup_key_owner.rs".to_string(),
+            "src/view/main/clipboard.rs".to_string(),
             "src/view/main/edit_keys.rs".to_string(),
             "src/view/main/file_drag.rs".to_string(),
             "src/view/main/ime.rs".to_string(),

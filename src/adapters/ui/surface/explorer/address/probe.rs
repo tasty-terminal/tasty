@@ -23,7 +23,7 @@ pub(crate) struct AddressProbe {
     name: String,
     sent_at: Instant,
     /// 응답. 파일이면 목록이 알려 준 그 파일의 경로, 폴더이거나 확인하지 못했으면 None이다.
-    answer: Option<Option<PathBuf>>,
+    answer: Option<Option<(PathBuf, Vec<DirEntryInfo>)>>,
 }
 
 impl AddressProbe {
@@ -106,7 +106,7 @@ impl ExplorerView {
 
     /// 부모 폴더의 원격 목록을 요청한다. 부모가 없는 경로(루트)거나 원격이 아니면 바로 그 경로로 간다.
     fn start_probe(&mut self, target: PathBuf, current: &Path) -> Option<ExplorerAction> {
-        let split = remote::parent_and_name(&target.to_string_lossy());
+        let split = remote::parent_and_name(&target.to_string_lossy(), self.remote_syntax());
         let (Some(local_ws_id), Some((dir, name))) = (self.mirror_ws_id, split) else {
             return Some(ExplorerAction::Navigate(target));
         };
@@ -142,7 +142,8 @@ impl ExplorerView {
         }
         let probe = self.addr_probe.take()?;
         match probe.answer.flatten() {
-            Some(file) => {
+            Some((file, entries)) => {
+                self.cache_remote_listing(probe.dir.clone(), entries);
                 self.reveal_after_load(probe.dir.clone(), file);
                 Some(ExplorerAction::Navigate(probe.dir))
             }
@@ -166,16 +167,13 @@ impl ExplorerView {
         else {
             return false;
         };
-        let entries = result.as_ref().ok();
-        let file = entries
-            .and_then(|es| es.iter().find(|e| e.name == probe.name && !e.is_dir))
-            .map(|e| e.path.clone());
-        let dir = probe.dir.clone();
-        probe.answer = Some(file.clone());
-        // 파일이면 이 폴더로 옮기므로 받은 목록을 그 폴더의 목록으로 쓴다.
-        if let (Some(_), Some(entries)) = (file, entries) {
-            self.cache_remote_listing(dir, entries.clone());
-        }
+        // A canceled probe must never seed a later, unrelated visit.
+        probe.answer = Some(result.as_ref().ok().and_then(|entries| {
+            entries
+                .iter()
+                .find(|e| e.name == probe.name && !e.is_dir)
+                .map(|file| (file.path.clone(), entries.clone()))
+        }));
         true
     }
 }
@@ -184,10 +182,11 @@ impl ExplorerView {
 mod tests {
     use super::*;
     use std::time::Duration;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn entry(dir: &str, name: &str, is_dir: bool) -> DirEntryInfo {
         DirEntryInfo {
-            path: Path::new(dir).join(name),
+            path: Path::new(dir).join_local(name),
             name: name.into(),
             is_dir,
             ..Default::default()
@@ -228,9 +227,9 @@ mod tests {
     #[test]
     fn a_local_file_opens_its_folder_and_is_picked_once_listed() {
         let tmp = tempfile::tempdir().unwrap();
-        let sub = tmp.path().join("sub");
+        let sub = tmp.path().join_local("sub");
         std::fs::create_dir(&sub).unwrap();
-        std::fs::write(sub.join("notes.md"), b"n").unwrap();
+        std::fs::write(sub.join_local("notes.md"), b"n").unwrap();
         let mut view = ExplorerView::default();
         let action = view.address_action(
             &egui::Context::default(),
@@ -244,10 +243,10 @@ mod tests {
             entry(&sub.to_string_lossy(), "a.md", false),
             entry(&sub.to_string_lossy(), "notes.md", false),
         ]);
-        assert_eq!(view.take_reveal(), Some(sub.join("notes.md")));
+        assert_eq!(view.take_reveal(), Some(sub.join_local("notes.md")));
         assert_eq!(
             view.selected.iter().collect::<Vec<_>>(),
-            [&sub.join("notes.md")]
+            [&sub.join_local("notes.md")]
         );
     }
 

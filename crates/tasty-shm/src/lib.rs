@@ -238,3 +238,8 @@ mod tests {
         assert!(result.is_err());
     }
 }
+
+// 표준 라이브러리만 필요한 시간 경계는 의존성을 추가하지 않고 공유한다.
+#[doc(hidden)]
+#[path = "../../tasty-utils/src/time_api.rs"]
+pub mod clock_api;

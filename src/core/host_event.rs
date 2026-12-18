@@ -167,11 +167,6 @@ pub enum PendingHostEvent {
         kind: String,
         rendering: String,
     },
-    /// hello에서 등록한 window 기여 선언. 실제 창을 생성했다는 뜻은 아니다.
-    PluginWindowDeclared {
-        plugin_id: String,
-        window_id: String,
-    },
     #[cfg(feature = "gui")]
     FileStepRequested {
         target: crate::runtime::surface_binding::SurfaceBinding,

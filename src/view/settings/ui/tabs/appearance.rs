@@ -509,7 +509,7 @@ fn draw_override_row(
             3.0,
             egui::Stroke::new(
                 th.border_width.value(),
-                egui::Color32::from(th.border_strong()),
+                egui::Color32::from(th.swatch_border()),
             ),
             egui::StrokeKind::Inside,
         );

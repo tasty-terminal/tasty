@@ -110,6 +110,7 @@ fn the_content_of_a_pending_new_tab_is_on_the_tab() {
 fn the_divider_and_the_half_of_a_pending_surface_split_are_on_the_tab() {
     pending_scene(
         |anchor| StructuralOp::SplitSurface {
+            placement: Default::default(),
             surface_id: anchor,
             direction: SplitAxis::Vertical,
             surface_kind: "terminal".into(),

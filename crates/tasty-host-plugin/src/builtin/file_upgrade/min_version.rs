@@ -40,18 +40,19 @@ mod tests {
     use super::*;
     use crate::builtin::file_upgrade::{Entry, prepare};
     use crate::builtin::{BuiltinUpgradeAction, PluginsConfig};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn plugin(dir: &Path, id: &str, min: &str) {
         std::fs::create_dir_all(dir).expect("dir");
         std::fs::write(
-            dir.join("tasty-plugin.toml"),
+            dir.join_local("tasty-plugin.toml"),
             format!(
                 "manifest_version = 1\nid = \"{id}\"\nname = \"X\"\nversion = \"9.0.0\"\n\
                  api_version = \"1\"\n{min}\n[entry]\ntype = \"process\"\ncommand = \"x\"\n"
             ),
         )
         .expect("write");
-        std::fs::write(dir.join("x"), "unused").expect("entry");
+        std::fs::write(dir.join_local("x"), "unused").expect("entry");
     }
 
     #[test]
@@ -106,7 +107,7 @@ mod tests {
         ] {
             let bundle = tempfile::tempdir().expect("tempdir");
             plugin(
-                &bundle.path().join("com.tasty.html"),
+                &bundle.path().join_local("com.tasty.html"),
                 "com.tasty.html",
                 line,
             );
@@ -118,7 +119,11 @@ mod tests {
             );
         }
         let bundle = tempfile::tempdir().expect("tempdir");
-        plugin(&bundle.path().join("com.tasty.html"), "com.tasty.html", "");
+        plugin(
+            &bundle.path().join_local("com.tasty.html"),
+            "com.tasty.html",
+            "",
+        );
         assert!(matches!(
             crate::official::bundle_source(bundle.path(), "com.tasty.html"),
             Ok(Some(_))
@@ -138,13 +143,13 @@ mod tests {
             (r#"min_tasty_version = "2.0""#, "min_tasty_version"),
         ] {
             let home = tempfile::tempdir().expect("tempdir");
-            let bundle = home.path().join("bundle");
-            plugin(&bundle.join("com.tasty.html"), "com.tasty.html", line);
+            let bundle = home.path().join_local("bundle");
+            plugin(&bundle.join_local("com.tasty.html"), "com.tasty.html", line);
             let plan = prepare(
-                home.path().join("installed"),
+                home.path().join_local("installed"),
                 Some(bundle),
-                home.path().join("known.toml"),
-                PluginsConfig::load_from(home.path().join("plugins.toml")),
+                home.path().join_local("known.toml"),
+                PluginsConfig::load_from(home.path().join_local("plugins.toml")),
                 false,
                 &[],
                 false,
@@ -164,17 +169,17 @@ mod tests {
                 }
                 other => panic!("{line}: expected Failed, got {other:?}"),
             }
-            assert!(!home.path().join("installed/com.tasty.html").exists());
+            assert!(!home.path().join_local("installed/com.tasty.html").exists());
         }
     }
 
     /// `bundle`의 com.tasty.html 하나로 upgrade-builtins 계획을 세워 그 항목을 돌려준다.
     fn plan_html(home: &Path) -> BuiltinUpgradeAction {
         let plan = prepare(
-            home.join("installed"),
-            Some(home.join("bundle")),
-            home.join("known.toml"),
-            PluginsConfig::load_from(home.join("plugins.toml")),
+            home.join_local("installed"),
+            Some(home.join_local("bundle")),
+            home.join_local("known.toml"),
+            PluginsConfig::load_from(home.join_local("plugins.toml")),
             false,
             &[],
             false,
@@ -201,14 +206,15 @@ mod tests {
     fn a_newer_bundle_with_another_id_is_refused_for_the_version_first() {
         crate::test_support::host_tasty_1_0_0();
         let home = tempfile::tempdir().expect("tempdir");
-        let src = home.path().join("bundle/com.tasty.html");
+        let src = home.path().join_local("bundle/com.tasty.html");
         plugin(&src, "com.tasty.other", r#"min_tasty_version = "99.0.0""#);
-        let err = crate::official::bundle_source(&home.path().join("bundle"), "com.tasty.html")
-            .expect_err("refused");
+        let err =
+            crate::official::bundle_source(&home.path().join_local("bundle"), "com.tasty.html")
+                .expect_err("refused");
         assert!(err.contains("99.0.0"), "{err}");
         let reason = failed_reason(plan_html(home.path()));
         assert!(reason.contains("99.0.0"), "{reason}");
-        assert!(!home.path().join("installed/com.tasty.html").exists());
+        assert!(!home.path().join_local("installed/com.tasty.html").exists());
     }
 
     /// 서명 파일을 읽지 못하는 번들도 더 높은 Tasty를 요구하면 버전 사유가 먼저다.
@@ -216,13 +222,13 @@ mod tests {
     fn a_newer_bundle_with_an_unreadable_signature_is_refused_for_the_version_first() {
         crate::test_support::host_tasty_1_0_0();
         let home = tempfile::tempdir().expect("tempdir");
-        let src = home.path().join("bundle/com.tasty.html");
+        let src = home.path().join_local("bundle/com.tasty.html");
         plugin(&src, "com.tasty.html", r#"min_tasty_version = "99.0.0""#);
         // 폴더는 '없음'이 아닌 읽기 오류라 서명 파일 읽기가 실패한다.
-        std::fs::create_dir(src.join("tasty-plugin.toml.sig")).expect("sig dir");
+        std::fs::create_dir(src.join_local("tasty-plugin.toml.sig")).expect("sig dir");
         let reason = failed_reason(plan_html(home.path()));
         assert!(reason.contains("99.0.0"), "{reason}");
-        assert!(!home.path().join("installed/com.tasty.html").exists());
+        assert!(!home.path().join_local("installed/com.tasty.html").exists());
     }
 
     /// TOML로 읽히지 않는 번들 매니페스트는 복사 전에 거절한다(부팅 선택·업그레이드 계획).
@@ -230,14 +236,15 @@ mod tests {
     fn a_bundle_manifest_that_is_not_toml_is_never_copied() {
         crate::test_support::host_tasty_1_0_0();
         let home = tempfile::tempdir().expect("tempdir");
-        let src = home.path().join("bundle/com.tasty.html");
+        let src = home.path().join_local("bundle/com.tasty.html");
         plugin(&src, "com.tasty.html", "min_tasty_version = 0.15.0");
-        let err = crate::official::bundle_source(&home.path().join("bundle"), "com.tasty.html")
-            .expect_err("refused");
+        let err =
+            crate::official::bundle_source(&home.path().join_local("bundle"), "com.tasty.html")
+                .expect_err("refused");
         assert!(err.contains("invalid manifest"), "{err}");
         let reason = failed_reason(plan_html(home.path()));
         assert!(reason.contains("invalid manifest"), "{reason}");
-        assert!(!home.path().join("installed/com.tasty.html").exists());
+        assert!(!home.path().join_local("installed/com.tasty.html").exists());
     }
 
     /// UTF-8로 풀리지 않는 번들 매니페스트는 복사 전에 거절한다(부팅 선택·업그레이드 계획).
@@ -245,17 +252,18 @@ mod tests {
     fn a_bundle_manifest_that_is_not_utf8_is_never_copied() {
         crate::test_support::host_tasty_1_0_0();
         let home = tempfile::tempdir().expect("tempdir");
-        let src = home.path().join("bundle/com.tasty.html");
+        let src = home.path().join_local("bundle/com.tasty.html");
         plugin(&src, "com.tasty.html", "");
-        let mut bytes = std::fs::read(src.join("tasty-plugin.toml")).expect("read");
+        let mut bytes = std::fs::read(src.join_local("tasty-plugin.toml")).expect("read");
         bytes.extend_from_slice(b"description = \"\xff\xfe\"\n");
-        std::fs::write(src.join("tasty-plugin.toml"), bytes).expect("write");
-        let err = crate::official::bundle_source(&home.path().join("bundle"), "com.tasty.html")
-            .expect_err("refused");
+        std::fs::write(src.join_local("tasty-plugin.toml"), bytes).expect("write");
+        let err =
+            crate::official::bundle_source(&home.path().join_local("bundle"), "com.tasty.html")
+                .expect_err("refused");
         assert!(err.contains("cannot read"), "{err}");
         let reason = failed_reason(plan_html(home.path()));
         assert!(reason.contains("cannot read"), "{reason}");
-        assert!(!home.path().join("installed/com.tasty.html").exists());
+        assert!(!home.path().join_local("installed/com.tasty.html").exists());
     }
 
     /// `verify_trust` 안에서도 버전 판정이 id 대조·서명 판정보다 먼저다. 호출자는 제품 IPC 경로의
@@ -277,13 +285,15 @@ mod tests {
             ("bad signature", "com.tasty.html", true),
         ] {
             let home = tempfile::tempdir().expect("tempdir");
-            let src = home.path().join("com.tasty.html");
+            let src = home.path().join_local("com.tasty.html");
             plugin(&src, declared, r#"min_tasty_version = "99.0.0""#);
             if bad_signature {
-                std::fs::write(src.join("tasty-plugin.toml.sig"), "not a signature").expect("sig");
+                std::fs::write(src.join_local("tasty-plugin.toml.sig"), "not a signature")
+                    .expect("sig");
             }
-            let item = super::super::verify_trust(spec, &src, &home.path().join("dest"), &known)
-                .expect_err(name);
+            let item =
+                super::super::verify_trust(spec, &src, &home.path().join_local("dest"), &known)
+                    .expect_err(name);
             let reason = failed_reason(item.action);
             assert!(reason.contains("99.0.0"), "{name}: {reason}");
         }
@@ -294,14 +304,14 @@ mod tests {
     fn discovery_leaves_out_a_plugin_requiring_a_newer_tasty() {
         crate::test_support::host_tasty_1_0_0();
         let home = crate::test_support::HomeEnvGuard::tasty_home();
-        let plugins = home.path().join("plugins");
+        let plugins = home.path().join_local("plugins");
         plugin(
-            &plugins.join("com.example.new"),
+            &plugins.join_local("com.example.new"),
             "com.example.new",
             r#"min_tasty_version = "1.0.1""#,
         );
         plugin(
-            &plugins.join("com.example.ok"),
+            &plugins.join_local("com.example.ok"),
             "com.example.ok",
             r#"min_tasty_version = "1.0.0""#,
         );

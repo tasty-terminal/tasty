@@ -132,7 +132,7 @@ fn connect(port_file: Option<&str>) -> Result<IpcConnection> {
             )
         )
     })?;
-    IpcConnection::new(stream)
+    IpcConnection::local(stream, crate::port_file::read_matching_record(port_file)?)
 }
 
 /// 위치를 들고 long-poll 을 반복한다. Ctrl-C 까지 돈다.
@@ -184,7 +184,7 @@ pub fn run_follow(args: FollowArgs<'_>, port_file: Option<&str>) -> Result<()> {
                 }
                 crate::out::errln!("{}", tasty_i18n::t("cli.events.reconnecting"));
                 conn = loop {
-                    std::thread::sleep(RECONNECT_INTERVAL);
+                    tasty_utils::time::sleep(RECONNECT_INTERVAL);
                     if let Ok(c) = connect(port_file) {
                         break c;
                     }

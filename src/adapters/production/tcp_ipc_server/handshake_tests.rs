@@ -62,6 +62,7 @@ impl Server {
     fn serve_one(&self) -> thread::JoinHandle<()> {
         let (server, peer) = self.listener.accept().expect("accept");
         let side = StreamSide {
+            local_token: super::test_token(),
             ctx: self.ctx.clone(),
             remote: self.remote.clone(),
         };
@@ -707,7 +708,7 @@ fn reverse_bulk_round(
             std::time::Instant::now() < deadline,
             "provider did not open bulk"
         );
-        thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     };
     socket.set_nonblocking(false).unwrap();
     let mut channel = remote_link::RawChannel::from_tcp(socket).unwrap();
@@ -751,6 +752,6 @@ fn reverse_bulk_round(
     let deadline = std::time::Instant::now() + WAIT;
     while provider.ctx.hub.bulk_binding(id).is_some() {
         assert!(std::time::Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(10));
+        tasty_utils::time::sleep(Duration::from_millis(10));
     }
 }

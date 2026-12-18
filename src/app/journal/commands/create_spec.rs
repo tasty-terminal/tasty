@@ -336,9 +336,7 @@ impl Spec {
                 }
                 if let Some(definition) = engine.runtime.surface_registry.get(&kind) {
                     // 명시 cwd 가 있으면 @home 기본값이 그 cwd 를 가리지 않게 홈을 주지 않는다.
-                    let home = explicit_cwd.is_none().then(|| {
-                        directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf())
-                    });
+                    let home = explicit_cwd.is_none().then(tasty_utils::path::os_home_dir);
                     engine.apply_kind_default_params(
                         &definition,
                         &mut input,
@@ -482,6 +480,7 @@ impl Spec {
 mod tests {
     use super::{Destination, Spec, resolve_relative_file};
     use serde_json::json;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn a_live_pane_cannot_replace_a_lost_file_dispatch_anchor() {
@@ -526,7 +525,10 @@ mod tests {
             let mut mirror = local.clone();
             resolve_relative_file(&mut local, true);
             resolve_relative_file(&mut mirror, false);
-            assert_eq!(local[key], json!(base().join("docs").join("file")));
+            assert_eq!(
+                local[key],
+                json!(base().join_local("docs").join_local("file"))
+            );
             assert_eq!(mirror, json!({"type":kind,key:"docs/file"}));
         }
         for url in [
@@ -544,9 +546,9 @@ mod tests {
     #[test]
     fn a_relative_file_resolves_against_the_caller_folder() {
         for (file, expected) in [
-            ("a.md", base().join("a.md")),
-            ("./a.md", base().join("a.md")),
-            ("docs/a.md", base().join("docs").join("a.md")),
+            ("a.md", base().join_local("a.md")),
+            ("./a.md", base().join_local("a.md")),
+            ("docs/a.md", base().join_local("docs").join_local("a.md")),
         ] {
             let mut params = json!({"file": file, "file_base": base()});
             resolve_relative_file(&mut params, true);
@@ -556,7 +558,7 @@ mod tests {
 
     #[test]
     fn an_absolute_file_is_kept_and_a_missing_base_uses_launch_dir() {
-        let absolute = base().join("a.md");
+        let absolute = base().join_local("a.md");
         let mut params = json!({"file": absolute, "file_base": "/elsewhere"});
         resolve_relative_file(&mut params, true);
         assert_eq!(params, json!({"file": absolute}));
@@ -610,7 +612,7 @@ mod tests {
             Spec::from_public(&request, &engine.as_ref(), &view(), super::CwdSource::View)
         };
         for (surface, expected) in [
-            (local, json!(base().join("a.txt"))),
+            (local, json!(base().join_local("a.txt"))),
             (mirror, json!("a.txt")),
         ] {
             let spec = open(surface, "third-party-reader", "a.txt").unwrap();
@@ -641,7 +643,10 @@ mod tests {
             .first()
             .expect("local workspace")
             .all_surface_ids()[0];
-        for (surface, expected) in [(local, json!(base().join("a.md"))), (mirror, json!("a.md"))] {
+        for (surface, expected) in [
+            (local, json!(base().join_local("a.md"))),
+            (mirror, json!("a.md")),
+        ] {
             let request: crate::ipc::protocol::JsonRpcRequest = serde_json::from_value(json!({
                 "jsonrpc": "2.0",
                 "method": "split",

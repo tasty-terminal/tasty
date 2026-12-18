@@ -698,7 +698,7 @@ mod tests {
             while let Ok(v) = in_rx.recv() {
                 let nanos = peer_delay.load(std::sync::atomic::Ordering::Relaxed);
                 if nanos > 0 {
-                    std::thread::sleep(Duration::from_nanos(nanos));
+                    crate::clock_api::sleep(Duration::from_nanos(nanos));
                 }
                 if out_tx.send(v).is_err() {
                     break;
@@ -945,3 +945,8 @@ mod tests {
         assert!(!drop_should_speak(probe.reported, true));
     }
 }
+
+// 표준 라이브러리만 필요한 시간 경계는 의존성을 추가하지 않고 공유한다.
+#[doc(hidden)]
+#[path = "../../tasty-utils/src/time_api.rs"]
+pub mod clock_api;

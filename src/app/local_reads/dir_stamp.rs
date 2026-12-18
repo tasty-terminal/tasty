@@ -91,6 +91,7 @@ pub(super) fn read_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn adding_an_entry_changes_the_folder_stamp_and_a_missing_folder_has_none() {
@@ -102,10 +103,10 @@ mod tests {
             "읽기만으로는 바뀌지 않는다"
         );
         // 임시 폴더의 파일시스템은 시각 해상도가 충분하다고 본다. 거친 해상도는 문서의 한계다.
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        std::fs::create_dir(tmp.path().join("new")).expect("create");
+        tasty_utils::time::sleep(std::time::Duration::from_millis(20));
+        std::fs::create_dir(tmp.path().join_local("new")).expect("create");
         assert_ne!(DirStamp::read(tmp.path()), Some(before));
-        assert_eq!(DirStamp::read(&tmp.path().join("gone")), None);
+        assert_eq!(DirStamp::read(&tmp.path().join_local("gone")), None);
     }
 
     fn listed(dir: &Path) -> u64 {
@@ -116,12 +117,12 @@ mod tests {
     #[test]
     fn a_content_change_keeps_the_folder_stamp_but_changes_the_entries_key() {
         let tmp = tempfile::tempdir().expect("temp dir");
-        let file = tmp.path().join("file");
+        let file = tmp.path().join_local("file");
         std::fs::write(&file, b"x").expect("write");
         let stamp = DirStamp::read(tmp.path()).expect("stamp");
         let key = listed(tmp.path());
         assert_eq!(listed(tmp.path()), key, "읽기만으로는 바뀌지 않는다");
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(20));
         std::fs::write(&file, b"longer").expect("rewrite");
         assert_eq!(DirStamp::read(tmp.path()), Some(stamp));
         assert_ne!(listed(tmp.path()), key);
@@ -138,10 +139,10 @@ mod tests {
             crate::core::fs_list::read_dir_entries(d)
         });
         assert_eq!(on.entries, Some((dir.clone(), Some(listed(&dir)))));
-        let gone = read_check(Vec::new(), Some(dir.join("gone")), |d| {
+        let gone = read_check(Vec::new(), Some(dir.join_local("gone")), |d| {
             crate::core::fs_list::read_dir_entries(d)
         });
-        assert_eq!(gone.entries, Some((dir.join("gone"), None)));
+        assert_eq!(gone.entries, Some((dir.join_local("gone"), None)));
     }
 
     /// 권한만 바꾸면 ctime 만 바뀌므로 표지는 그대로다. 문서의 한계 절이 이 동작을 적는다.
@@ -150,10 +151,10 @@ mod tests {
     fn a_permission_change_alone_leaves_the_folder_stamp() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().expect("temp dir");
-        let file = tmp.path().join("file");
+        let file = tmp.path().join_local("file");
         std::fs::write(&file, b"x").expect("write");
         let before = DirStamp::read(tmp.path()).expect("stamp");
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(20));
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600))
             .expect("chmod file");
         std::fs::set_permissions(tmp.path(), std::fs::Permissions::from_mode(0o750))

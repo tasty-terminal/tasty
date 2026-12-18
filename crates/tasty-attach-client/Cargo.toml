@@ -6,6 +6,7 @@ license = "MIT"
 description = "Transport-independent Tasty attach client state"
 
 [dependencies]
+tasty-utils = { path = "../tasty-utils" }
 tasty-attach-protocol = { path = "../tasty-attach-protocol" }
 base64 = "0.22"
 tracing = "0.1"

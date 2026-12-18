@@ -136,8 +136,7 @@ pub(crate) fn workflow_submit_key(given: Option<&str>) -> String {
     if let Some(k) = given {
         return k.to_string();
     }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let nanos = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     format!("workflow-submit-{}-{nanos}", std::process::id())

@@ -17,6 +17,7 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::floored_walk::{
     CountedOn, Descend, Floor, Pick, walk_dirs_with_floor, walk_with_floor,
@@ -29,7 +30,7 @@ use tasty_doc_guards::plugin_manifest_scan::{scan_file, scan_text};
 use tasty_doc_guards::{OFFICIAL_PLUGIN_FIXTURES_DIR, repo_root};
 
 fn lock() -> Lock {
-    let path = repo_root().join(LOCK_FILE);
+    let path = repo_root().join_local(LOCK_FILE);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{}를 읽지 못했다: {e}", path.display()));
     parse_lock(&text)
@@ -37,7 +38,7 @@ fn lock() -> Lock {
 }
 
 fn fixtures_root() -> PathBuf {
-    repo_root().join(OFFICIAL_PLUGIN_FIXTURES_DIR)
+    repo_root().join_local(OFFICIAL_PLUGIN_FIXTURES_DIR)
 }
 
 /// 픽스처 루트 바로 아래 폴더 순회의 하한.
@@ -89,7 +90,7 @@ fn fixture_manifests_match_their_lock_entries() {
     let root = fixtures_root();
     let mut problems = BTreeMap::new();
     for plugin in &lock.plugins {
-        let path = root.join(&plugin.id).join("tasty-plugin.toml");
+        let path = root.join_local(&plugin.id).join_local("tasty-plugin.toml");
         let mut wrong = Vec::new();
         match scan_file(&path).and_then(|scan| top_level(&scan)) {
             Err(why) => wrong.push(format!("tasty-plugin.toml: {why}")),
@@ -133,7 +134,7 @@ fn every_fixture_has_its_manifest_and_english_catalog() {
         .plugins
         .iter()
         .flat_map(|p| ["tasty-plugin.toml", "lang/en.toml"].map(|f| (p, f)))
-        .filter(|(p, f)| !root.join(&p.id).join(f).is_file())
+        .filter(|(p, f)| !root.join_local(&p.id).join_local(f).is_file())
         .map(|(p, f)| format!("{}/{f}", p.id))
         .collect();
     assert!(
@@ -282,7 +283,7 @@ fn bundle_tables_in_raw_manifests_are_rejected_with_the_reason() {
 #[test]
 fn the_swap_folder_prefix_is_the_one_the_sync_script_creates() {
     let script =
-        std::fs::read_to_string(repo_root().join("scripts/sync-official-plugin-fixtures.sh"))
+        std::fs::read_to_string(repo_root().join_local("scripts/sync-official-plugin-fixtures.sh"))
             .expect("sync 스크립트를 읽지 못했다");
     let want = format!(
         "mktemp -d \"$parent/{}XXXXXX\"",

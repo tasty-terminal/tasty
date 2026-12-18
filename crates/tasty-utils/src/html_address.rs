@@ -2,6 +2,7 @@
 //! A caller supplies the committed document, surface cwd and home. Local targets must pass
 //! an external lookup before navigation; this check cannot guarantee a later load succeeds.
 
+use crate::local_path::LocalPathExt as _;
 use std::path::{Path, PathBuf};
 use url::Url;
 
@@ -121,7 +122,7 @@ pub fn resolve_html_address(
         return local(
             &home
                 .ok_or(AddressError::NoBase)?
-                .join(input.strip_prefix("~/").unwrap_or("")),
+                .join_local(input.strip_prefix("~/").unwrap_or("")),
         );
     }
     let path = Path::new(input);
@@ -148,7 +149,7 @@ pub fn resolve_html_address(
                     return target(base.join(input).map_err(|_| AddressError::Invalid)?);
                 }
                 let file = base.to_file_path().map_err(|()| AddressError::Invalid)?;
-                return local(&file.parent().ok_or(AddressError::NoBase)?.join(path));
+                return local(&file.parent().ok_or(AddressError::NoBase)?.join_local(path));
             }
             _ => return Err(AddressError::UnsupportedScheme),
         }
@@ -156,7 +157,7 @@ pub fn resolve_html_address(
     local(
         &cwd.filter(|p| p.is_absolute())
             .ok_or(AddressError::NoBase)?
-            .join(path),
+            .join_local(path),
     )
 }
 
@@ -172,9 +173,9 @@ mod tests {
     }
     #[test]
     fn local_document_wins_over_cwd() {
-        let doc = Url::from_file_path(root().join("docs/a.html")).unwrap();
+        let doc = Url::from_file_path(root().join_local("docs/a.html")).unwrap();
         let got = resolve_html_address("b.html", Some(doc.as_str()), Some(&root()), None).unwrap();
-        assert_eq!(got.local_path.unwrap(), root().join("docs/b.html"));
+        assert_eq!(got.local_path.unwrap(), root().join_local("docs/b.html"));
     }
     #[test]
     fn empty_tab_uses_absolute_cwd_or_rejects() {
@@ -182,7 +183,7 @@ mod tests {
             resolve_html_address("a.html", None, Some(&root()), None)
                 .unwrap()
                 .local_path,
-            Some(root().join("a.html"))
+            Some(root().join_local("a.html"))
         );
         assert_eq!(
             resolve_html_address("a.html", None, None, None),
@@ -211,7 +212,7 @@ mod tests {
     }
     #[test]
     fn absolute_file_and_file_url_round_trip() {
-        let path = root().join("a space%#.html");
+        let path = root().join_local("a space%#.html");
         let a = resolve_html_address(&path.to_string_lossy(), None, None, None).unwrap();
         let b = resolve_html_address(a.url.as_str(), None, None, None).unwrap();
         assert_eq!(a, b);
@@ -219,9 +220,9 @@ mod tests {
     }
     #[test]
     fn local_relative_names_are_not_url_escapes() {
-        let doc = Url::from_file_path(root().join("a.html")).unwrap();
+        let doc = Url::from_file_path(root().join_local("a.html")).unwrap();
         let got = resolve_html_address("a%20b#.html", Some(doc.as_str()), None, None).unwrap();
-        assert_eq!(got.local_path, Some(root().join("a%20b#.html")));
+        assert_eq!(got.local_path, Some(root().join_local("a%20b#.html")));
     }
     #[test]
     fn explicit_schemes_and_whitespace() {
@@ -253,7 +254,7 @@ mod tests {
     fn home_expansion_and_display_use_component_boundary() {
         let a = resolve_html_address("~/a.html", None, None, Some(&root())).unwrap();
         assert_eq!(a.display(Some(&root())), "~/a.html");
-        let sibling = root().with_file_name("workspace").join("a.html");
+        let sibling = root().with_file_name("workspace").join_local("a.html");
         assert!(
             !local(&sibling)
                 .unwrap()
@@ -267,7 +268,7 @@ mod tests {
     }
     #[test]
     fn local_preflight_rejects_missing_directory_and_lookup_errors() {
-        let a = local(&root().join("a.html")).unwrap();
+        let a = local(&root().join_local("a.html")).unwrap();
         assert_eq!(a.validate_local(|_| LocalFileStatus::File), Ok(()));
         assert!(matches!(
             a.validate_local(|_| LocalFileStatus::Missing),
@@ -291,15 +292,15 @@ mod tests {
     }
     #[test]
     fn local_url_fragment_is_not_part_of_lookup_path() {
-        let mut url = Url::from_file_path(root().join("a.html")).unwrap();
+        let mut url = Url::from_file_path(root().join_local("a.html")).unwrap();
         url.set_fragment(Some("part"));
         let a = resolve_html_address(url.as_str(), None, None, None).unwrap();
-        assert_eq!(a.local_path, Some(root().join("a.html")));
+        assert_eq!(a.local_path, Some(root().join_local("a.html")));
         assert_eq!(a.display(Some(&root())), "~/a.html#part");
     }
     #[test]
     fn unchanged_local_display_preserves_query_and_fragment() {
-        let mut url = Url::from_file_path(root().join("a.html")).unwrap();
+        let mut url = Url::from_file_path(root().join_local("a.html")).unwrap();
         url.set_query(Some("mode=1"));
         url.set_fragment(Some("part"));
         let current = target(url).unwrap();

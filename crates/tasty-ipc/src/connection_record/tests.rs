@@ -1,4 +1,5 @@
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn private_dir() -> tempfile::TempDir {
     tempfile::tempdir().unwrap()
@@ -20,7 +21,7 @@ fn the_record_path_follows_its_port_file() {
 #[test]
 fn a_published_record_reads_back_and_retires() {
     let dir = private_dir();
-    let path = record_path_for(&dir.path().join("tasty.port"));
+    let path = record_path_for(&dir.path().join_local("tasty.port"));
     let identity = InstanceIdentity::issue().unwrap();
     let published = PublishedRecord::publish(identity.clone(), 4242, &path).unwrap();
 
@@ -40,7 +41,7 @@ fn a_published_record_reads_back_and_retires() {
 #[test]
 fn retiring_an_old_publication_keeps_the_newer_record() {
     let dir = private_dir();
-    let path = record_path_for(&dir.path().join("tasty.port"));
+    let path = record_path_for(&dir.path().join_local("tasty.port"));
     let old = PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4242, &path).unwrap();
     let newer = InstanceIdentity::issue().unwrap();
     let _kept = PublishedRecord::publish(newer.clone(), 4343, &path).unwrap();
@@ -65,7 +66,7 @@ fn each_issue_gets_a_new_token_under_the_process_instance_id() {
 #[test]
 fn a_bare_port_is_not_a_record() {
     let dir = private_dir();
-    let path = dir.path().join("tasty.port.record-v2");
+    let path = dir.path().join_local("tasty.port.record-v2");
     write_private(&path, b"4242\n");
     assert!(matches!(
         read_record(&path),
@@ -77,7 +78,7 @@ fn a_bare_port_is_not_a_record() {
 #[test]
 fn the_token_stays_out_of_debug_and_errors() {
     let dir = private_dir();
-    let path = record_path_for(&dir.path().join("tasty.port"));
+    let path = record_path_for(&dir.path().join_local("tasty.port"));
     let identity = InstanceIdentity::issue().unwrap();
     let hex = identity.token().expose_hex().to_string();
     let published = PublishedRecord::publish(identity.clone(), 4242, &path).unwrap();
@@ -93,7 +94,7 @@ fn the_token_stays_out_of_debug_and_errors() {
     }
 
     // 레코드 뒤에 쓰레기가 붙은 파일의 오류에도 내용이 실리지 않는다.
-    let broken = dir.path().join("broken.record-v2");
+    let broken = dir.path().join_local("broken.record-v2");
     let mut body = identity.record(4242).to_line();
     body.push_str("trailing");
     write_private(&broken, body.as_bytes());
@@ -123,10 +124,10 @@ mod unix {
     #[test]
     fn a_link_to_a_record_is_refused() {
         let dir = private_dir();
-        let real = record_path_for(&dir.path().join("tasty.port"));
+        let real = record_path_for(&dir.path().join_local("tasty.port"));
         let published =
             PublishedRecord::publish(InstanceIdentity::issue().unwrap(), 4242, &real).unwrap();
-        let link = dir.path().join("link.record-v2");
+        let link = dir.path().join_local("link.record-v2");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert!(matches!(
             read_record(&link),
@@ -140,7 +141,7 @@ mod unix {
     #[test]
     fn a_record_readable_by_others_is_refused() {
         let dir = private_dir();
-        let path = dir.path().join("wide.record-v2");
+        let path = dir.path().join_local("wide.record-v2");
         let line = InstanceIdentity::issue().unwrap().record(4242).to_line();
         write_private(&path, line.as_bytes());
         assert!(read_record(&path).is_ok());
@@ -154,7 +155,7 @@ mod unix {
     #[test]
     fn a_fifo_is_refused_without_waiting() {
         let dir = private_dir();
-        let path = dir.path().join("fifo.record-v2");
+        let path = dir.path().join_local("fifo.record-v2");
         // rustix의 mkfifoat는 Apple 대상에 없다.
         let made = std::process::Command::new("mkfifo")
             .arg("-m")
@@ -179,12 +180,12 @@ mod windows {
     #[test]
     fn a_record_with_inherited_permissions_is_refused() {
         let dir = private_dir();
-        let published = record_path_for(&dir.path().join("tasty.port"));
+        let published = record_path_for(&dir.path().join_local("tasty.port"));
         let identity = InstanceIdentity::issue().unwrap();
         let record = PublishedRecord::publish(identity.clone(), 4242, &published).unwrap();
         assert!(read_record(&published).is_ok());
 
-        let plain = dir.path().join("plain.record-v2");
+        let plain = dir.path().join_local("plain.record-v2");
         std::fs::write(&plain, identity.record(4242).to_line()).unwrap();
         assert!(matches!(
             read_record(&plain),

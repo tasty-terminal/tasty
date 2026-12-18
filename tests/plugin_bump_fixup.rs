@@ -7,6 +7,7 @@
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::git_env;
 
@@ -33,13 +34,13 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 fn write(dir: &Path, rel: &str, body: &str) {
-    let p = dir.join(rel);
+    let p = dir.join_local(rel);
     fs::create_dir_all(p.parent().expect("부모 경로")).expect("디렉토리 생성");
     fs::write(&p, body).unwrap_or_else(|e| panic!("{rel} 쓰기 실패: {e}"));
 }
 
 fn read(dir: &Path, rel: &str) -> String {
-    fs::read_to_string(dir.join(rel)).unwrap_or_else(|e| panic!("{rel} 읽기 실패: {e}"))
+    fs::read_to_string(dir.join_local(rel)).unwrap_or_else(|e| panic!("{rel} 읽기 실패: {e}"))
 }
 
 fn cargo_offline(dir: &Path, args: &[&str]) {
@@ -460,7 +461,7 @@ fn tracked_changes(d: &Path) -> String {
 
 fn rebase_in_progress(d: &Path) -> bool {
     let dir = git_out(d, &["rev-parse", "--path-format=absolute", "--git-dir"]);
-    Path::new(&dir).join("rebase-merge").is_dir()
+    Path::new(&dir).join_local("rebase-merge").is_dir()
 }
 
 #[test]
@@ -478,7 +479,7 @@ fn amend_hook_failure_leaves_a_clean_tree_and_recovers_with_rerun_and_continue()
 
     // amend 때 도는 pre-commit 이 실패하는 상황을 만든다.
     let hooks = tempfile::tempdir().expect("임시 디렉토리");
-    let hook = hooks.path().join("pre-commit");
+    let hook = hooks.path().join_local("pre-commit");
     fs::write(
         &hook,
         "#!/bin/sh\necho 'fixture hook refuses' >&2\nexit 1\n",
@@ -653,7 +654,7 @@ fn fixup_refuses_outside_a_repository_and_in_a_bare_one() {
 fn fixup_refuses_when_the_checker_is_not_beside_it() {
     let tmp = seed();
     let lone = tempfile::tempdir().expect("임시 디렉토리");
-    let copy = lone.path().join("plugin-bump-fixup.sh");
+    let copy = lone.path().join_local("plugin-bump-fixup.sh");
     fs::copy(repo_file("scripts/plugin-bump-fixup.sh"), &copy).expect("사본");
     let out = git_env::command("bash")
         .arg(&copy)
@@ -700,7 +701,7 @@ fn checker_writes_the_violation_list_relative_to_the_caller() {
         "fn a() { let _v = 1; }",
     );
     commit_all(d, "beta");
-    let sub = d.join("crates");
+    let sub = d.join_local("crates");
     let r = run_script(
         &sub,
         "scripts/check-plugin-version-bump.sh",

@@ -10,6 +10,10 @@
 //! (배열, 인라인 표, 여러 줄 문자열, 모르는 표·키)은 읽지 않고 줄 번호와 함께 실패한다.
 //! 잠금 파일은 `generate`가 만들고 손으로 고치지 않으므로 이 부분집합으로 충분하다.
 
+#[path = "../../tasty-plugin-manifest/src/api_compat.rs"]
+mod api_compat;
+
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -779,12 +783,14 @@ pub fn contract_mismatches(release: &Release, host: &HostContract) -> Vec<String
             out.push(format!("{axis}: 잠금 {locked} ≠ 현재 {current} ({source})"));
         }
     };
-    cmp(
-        "host_api_version",
-        release.host_api_version.clone(),
-        host.host_api_version.clone(),
-        "crates/tasty-plugin-manifest/src/types.rs HOST_API_VERSION",
-    );
+    if !api_compat::supports(&host.host_api_version, &release.host_api_version) {
+        cmp(
+            "host_api_version",
+            release.host_api_version.clone(),
+            host.host_api_version.clone(),
+            "crates/tasty-plugin-manifest/src/types.rs HOST_API_VERSION",
+        );
+    }
     cmp(
         "protocol_version",
         release.protocol_version.clone(),
@@ -868,7 +874,8 @@ pub fn lock_package_version(cargo_lock: &str, name: &str) -> Result<String, Stri
 /// 맞는지도 여기서 본다. 그 출처가 사본과 같은 패치인지는 `epaint_fork`의 대조 시험이 본다.
 pub fn read_host_contract(root: &Path) -> Result<HostContract, String> {
     let read = |rel: &str| {
-        std::fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}를 읽지 못했다: {e}"))
+        std::fs::read_to_string(root.join_local(rel))
+            .map_err(|e| format!("{rel}를 읽지 못했다: {e}"))
     };
     let types = read("crates/tasty-plugin-manifest/src/types.rs")?;
     let manifest_version = rust_const_value(&types, "MANIFEST_VERSION")?
@@ -1206,6 +1213,24 @@ bundle = true
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].executable, "tasty-plugin-a");
         assert!(plan(&lock, "plan9-x64", true).is_err());
+    }
+
+    #[test]
+    fn older_api_still_requires_the_same_protocol_manifest_and_mesh() {
+        let mut lock = generate(META, &tsvs()).unwrap();
+        let host = HostContract {
+            host_api_version: "1.1".into(),
+            protocol_version: "0.2.16".into(),
+            manifest_version: 1,
+            epaint_version: "0.31.1".into(),
+        };
+        assert!(contract_mismatches(&lock.release, &host).is_empty());
+        lock.release.manifest_version = 2;
+        lock.release.epaint_version = "0.31.2".into();
+        lock.release.protocol_version = "0.3.0".into();
+        assert_eq!(contract_mismatches(&lock.release, &host).len(), 3);
+        lock.release.host_api_version = "1.2".into();
+        assert_eq!(contract_mismatches(&lock.release, &host).len(), 4);
     }
 
     #[test]

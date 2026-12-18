@@ -19,6 +19,10 @@ pub(crate) fn mirror_workspace_index_for_structural(
         D::RetireExitedSurface { surface_id, .. } => core
             .find_workspace_index_for_surface(*surface_id)
             .map(|(index, _)| index),
+        #[cfg(feature = "gui")]
+        D::OpenRemoteWorkspace { anchor: sid, .. } => {
+            core.find_workspace_index_for_surface(*sid).map(|(i, _)| i)
+        }
         D::SplitSurface {
             target_surface_id: sid,
             ..

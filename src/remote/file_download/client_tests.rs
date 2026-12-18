@@ -57,7 +57,7 @@ fn run_until_idle(client: &mut Client, epoch: &ConnectionEpoch) -> Vec<Event> {
 
 fn fixture(size: u64) -> (tempfile::TempDir, PathBuf, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("remote.bin");
+    let path = dir.path().join_local("remote.bin");
     let content: Vec<u8> = (0..size).map(|i| (i * 7 % 256) as u8).collect();
     std::fs::write(&path, &content).unwrap();
     (dir, path, content)
@@ -237,7 +237,7 @@ fn a_server_name_with_path_parts_stays_inside_the_run_folder() {
     };
     assert_eq!(path.file_name().unwrap(), "escaped");
     assert_eq!(path.parent().unwrap().parent().unwrap(), root.path());
-    assert!(!root.path().parent().unwrap().join("escaped").exists());
+    assert!(!root.path().parent().unwrap().join_local("escaped").exists());
 }
 
 #[test]

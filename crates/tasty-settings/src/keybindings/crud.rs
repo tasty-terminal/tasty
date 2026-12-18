@@ -114,6 +114,18 @@ impl KeybindingSettings {
             "screenshot_to_clipboard",
             "settings.keybindings.screenshot_to_clipboard_label",
         ),
+        (
+            "screenshot_queue_start",
+            "settings.keybindings.screenshot_queue_start_label",
+        ),
+        (
+            "screenshot_queue_paste_one",
+            "settings.keybindings.screenshot_queue_paste_one_label",
+        ),
+        (
+            "screenshot_queue_paste_all",
+            "settings.keybindings.screenshot_queue_paste_all_label",
+        ),
         ("quit", "settings.keybindings.quit_label"),
         (
             "quit_immediate",
@@ -411,6 +423,9 @@ impl KeybindingSettings {
             "toggle_categories_collapsed" => self.toggle_categories_collapsed.as_slice(),
             "restore_closed" => self.restore_closed.as_slice(),
             "screenshot_to_clipboard" => self.screenshot_to_clipboard.as_slice(),
+            "screenshot_queue_start" => self.screenshot_queue_start.as_slice(),
+            "screenshot_queue_paste_one" => self.screenshot_queue_paste_one.as_slice(),
+            "screenshot_queue_paste_all" => self.screenshot_queue_paste_all.as_slice(),
             "quit" => self.quit.as_slice(),
             "quit_immediate" => self.quit_immediate.as_slice(),
             "quit_minimize" => self.quit_minimize.as_slice(),
@@ -527,6 +542,9 @@ impl KeybindingSettings {
             "toggle_categories_collapsed" => &mut self.toggle_categories_collapsed,
             "restore_closed" => &mut self.restore_closed,
             "screenshot_to_clipboard" => &mut self.screenshot_to_clipboard,
+            "screenshot_queue_start" => &mut self.screenshot_queue_start,
+            "screenshot_queue_paste_one" => &mut self.screenshot_queue_paste_one,
+            "screenshot_queue_paste_all" => &mut self.screenshot_queue_paste_all,
             "quit" => &mut self.quit,
             "quit_immediate" => &mut self.quit_immediate,
             "quit_minimize" => &mut self.quit_minimize,

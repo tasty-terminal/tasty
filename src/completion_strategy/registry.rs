@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde::Deserialize;
 use tracing::warn;
@@ -517,7 +518,7 @@ pub fn global() -> &'static CompletionStrategyRegistry {
 
 /// 사용자 설정 경로. 홈을 찾지 못하면 None이다.
 pub fn user_config_path() -> Option<PathBuf> {
-    tasty_utils::path::tasty_home().map(|d| d.join("completion-strategies.toml"))
+    tasty_utils::path::tasty_home().map(|d| d.join_local("completion-strategies.toml"))
 }
 
 /// PluginManager의 전략 등록·해제를 호스트 레지스트리에 연결한다.

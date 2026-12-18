@@ -13,6 +13,7 @@ use std::{
     },
     path::{Component, Path, PathBuf},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 pub(super) const LOCK: &str = ".profile-lock";
 const LOCK_CONTENT: &[u8] = b"tasty-private-profile-lock-v1\n";
@@ -120,7 +121,9 @@ impl Dir {
     }
     pub fn metadata(&self, name: &OsStr) -> Result<Metadata, ProfileError> {
         // This proc path is derived solely from an owned descriptor; the final name is lstat'd.
-        Ok(std::fs::symlink_metadata(self.proc_path().join(name))?)
+        Ok(std::fs::symlink_metadata(
+            self.proc_path().join_local(name),
+        )?)
     }
     pub fn private(&self) -> Result<(), ProfileError> {
         let m = self.file.metadata()?;

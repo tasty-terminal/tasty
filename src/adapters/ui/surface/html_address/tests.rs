@@ -1,4 +1,5 @@
 use super::*;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn root() -> PathBuf {
     if cfg!(windows) {
@@ -43,20 +44,25 @@ fn answered(status: LocalFileStatus) -> impl FnOnce(PathBuf) -> mpsc::Receiver<L
 
 #[test]
 fn relative_input_follows_the_document_then_the_cwd_and_otherwise_is_refused() {
-    let doc = file_url(&root().join("x/index.html"));
+    let doc = file_url(&root().join_local("x/index.html"));
     assert_eq!(
-        plan_submit("b.html", Some(&doc), Some(&root().join("y")), None),
+        plan_submit("b.html", Some(&doc), Some(&root().join_local("y")), None),
         Submit::Lookup(
-            resolve_html_address(&root().join("x/b.html").to_string_lossy(), None, None, None)
-                .unwrap()
+            resolve_html_address(
+                &root().join_local("x/b.html").to_string_lossy(),
+                None,
+                None,
+                None
+            )
+            .unwrap()
         )
     );
     assert_eq!(
         plan_submit("b.html", Some("https://example.com/a/"), None, None),
         Submit::Navigate("https://example.com/a/b.html".into())
     );
-    match plan_submit("c.html", None, Some(&root().join("y")), None) {
-        Submit::Lookup(t) => assert_eq!(t.local_path, Some(root().join("y/c.html"))),
+    match plan_submit("c.html", None, Some(&root().join_local("y")), None) {
+        Submit::Lookup(t) => assert_eq!(t.local_path, Some(root().join_local("y/c.html"))),
         other => panic!("{other:?}"),
     }
     assert_eq!(
@@ -90,7 +96,7 @@ fn a_missing_file_is_refused_before_any_request_and_keeps_the_draft() {
     let result = band.poll_lookup().expect("lookup answered");
     assert_eq!(
         result,
-        Err(AddressError::MissingFile(root().join("missing.html")))
+        Err(AddressError::MissingFile(root().join_local("missing.html")))
     );
     assert!(band.lookup.is_none());
     assert_eq!(band.field.buffer, "missing.html");
@@ -106,7 +112,7 @@ fn an_existing_file_is_opened_as_a_file_url() {
     band.submit("a.html", None, &src, answered(LocalFileStatus::File));
     assert_eq!(
         band.poll_lookup(),
-        Some(Ok(file_url(&root().join("a.html"))))
+        Some(Ok(file_url(&root().join_local("a.html"))))
     );
 }
 
@@ -171,11 +177,11 @@ fn an_agent_host_load_is_the_attempt_and_a_fragment_move_clears_it_without_a_loa
 
 #[test]
 fn local_addresses_show_as_paths_and_web_addresses_as_urls() {
-    let home = root().join("home");
-    let url = file_url(&home.join("docs/a b.html"));
+    let home = root().join_local("home");
+    let url = file_url(&home.join_local("docs/a b.html"));
     let (text, kind) = display(&url, Some(&home));
     assert_eq!(kind, HtmlAddressKind::Local);
-    let relative = PathBuf::from("docs").join("a b.html");
+    let relative = PathBuf::from("docs").join_local("a b.html");
     assert_eq!(text, format!("~/{}", relative.to_string_lossy()));
     assert_eq!(
         display("https://example.com/a/", None),
@@ -383,7 +389,7 @@ fn ending_the_edit_keeps_the_lookup_of_the_submitted_input() {
     band.field.revert("https://example.com/old");
     assert_eq!(
         band.poll_lookup(),
-        Some(Ok(file_url(&root().join("a.html"))))
+        Some(Ok(file_url(&root().join_local("a.html"))))
     );
 }
 
@@ -413,12 +419,12 @@ fn a_published_remote_body_shows_loading_until_the_page_loads() {
 #[test]
 fn local_files_wrap_and_switching_to_http_discards_the_folder() {
     let dir = tempfile::tempdir().unwrap();
-    let first = dir.path().join("a #1.htm");
-    let last = dir.path().join("z.HTML");
-    for path in [&first, &last, &dir.path().join("ignore.md")] {
+    let first = dir.path().join_local("a #1.htm");
+    let last = dir.path().join_local("z.HTML");
+    for path in [&first, &last, &dir.path().join_local("ignore.md")] {
         std::fs::write(path, "").unwrap();
     }
-    std::fs::create_dir(dir.path().join("ignored.html")).unwrap();
+    std::fs::create_dir(dir.path().join_local("ignored.html")).unwrap();
     let info = tasty_model::WebViewNavInfo {
         url: Some(file_url(&last)),
         ..Default::default()

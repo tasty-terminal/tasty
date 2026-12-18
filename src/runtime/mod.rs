@@ -1,9 +1,9 @@
 //! Engine resource lifetimes and the committed journal execution boundary.
 //! The storage worker owns canonical journal models; App publishes committed descriptor projections.
+mod attach_policy;
 mod child_observation;
 pub(crate) mod command_executor;
 pub(crate) mod effect_runner;
-mod attach_policy;
 pub(crate) mod engine_access;
 pub(crate) mod engine_runtime;
 pub(crate) mod engine_session;

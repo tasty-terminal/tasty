@@ -5,6 +5,7 @@
 //! Nonparticipating editors are checked before replacement; the final check/rename race remains.
 use std::path::{Path, PathBuf};
 use tasty_utils::file_replace::{self, Fingerprint};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// First port attempted when no explicit port is stored; also the legacy automatic seed value.
 pub const DEFAULT_PORT: u16 = 28429;
@@ -14,9 +15,9 @@ const FORMAT: i64 = 2;
 /// Uses the same data-root rule for persistent registrations and listener port settings.
 pub fn path() -> PathBuf {
     tasty_utils::path::tasty_home()
-        .map(|d| d.join("webhooks.toml"))
+        .map(|d| d.join_local("webhooks.toml"))
         // 이유: 홈이 없을 때도 포트 설정과 영속 등록은 같은 파일을 공유한다.
-        .unwrap_or_else(|| std::env::temp_dir().join("tasty-webhooks.toml"))
+        .unwrap_or_else(|| std::env::temp_dir().join_local("tasty-webhooks.toml"))
 }
 
 fn read_document(path: &Path) -> std::io::Result<(toml::Table, Fingerprint)> {
@@ -222,7 +223,7 @@ mod tests {
 
     fn file() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("webhooks.toml");
+        let path = dir.path().join_local("webhooks.toml");
         (dir, path)
     }
 

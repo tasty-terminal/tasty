@@ -1,6 +1,7 @@
 //! agent task 계약: 생성 검사, 기본 출력, 결과 확정, 세션 연결 기록.
 
 use std::sync::atomic::AtomicU64;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_memory::MemoryStore;
@@ -14,7 +15,7 @@ use crate::AgentError;
 fn fresh_store() -> (TempDir, MemoryStore, AtomicU64) {
     tasty_test_support::namespace_owners::publish_fixture();
     let td = tempfile::tempdir().expect("tempdir");
-    let mem = MemoryStore::open(&td.path().join("mem.db")).expect("mem");
+    let mem = MemoryStore::open(&td.path().join_local("mem.db")).expect("mem");
     (td, mem, AtomicU64::new(0))
 }
 

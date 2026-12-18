@@ -35,6 +35,7 @@ fn draft_scene(
 
 fn split_pane_op(anchor: u32) -> tasty_ipc::stream::StructuralOp {
     tasty_ipc::stream::StructuralOp::SplitPane {
+        placement: Default::default(),
         anchor_surface_id: anchor,
         direction: tasty_ipc::stream::SplitAxis::Vertical,
         surface_kind: "terminal".into(),
@@ -45,6 +46,7 @@ fn split_pane_op(anchor: u32) -> tasty_ipc::stream::StructuralOp {
 
 fn split_surface_op(anchor: u32) -> tasty_ipc::stream::StructuralOp {
     tasty_ipc::stream::StructuralOp::SplitSurface {
+        placement: Default::default(),
         surface_id: anchor,
         direction: tasty_ipc::stream::SplitAxis::Vertical,
         surface_kind: "terminal".into(),

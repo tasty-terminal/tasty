@@ -61,6 +61,7 @@ pub enum MirrorEvent {
     /// 사용자 요청의 포커스 의도를 뒤따르는 StructuralDelta에 전달할 op_id.
     /// 셋째 값은 닫은 항목 기록에 관한 경고다. 넷째 값은 서버가 이 op의 적용으로 원격
     /// workspace가 없어졌다고 알린 표지(`workspace_closed`)다. 옛 서버는 보내지 않아 거짓이다.
+    WorkspaceCreated(u64, u32),
     StructuralSucceeded(u64, Option<u32>, CloseHistory, bool),
     /// 원격의 전체 구조. 기존 surface의 로컬 ID·터미널은 가능한 한 재사용한다.
     StructuralDelta {
@@ -330,8 +331,13 @@ pub struct ClientTransport {
     pub endpoint: Option<tasty_ipc::remote_link::Endpoint>,
     /// 서버가 원격 explorer 파일 작업을 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub explorer_write: bool,
+    pub favorite_support: bool,
+    pub favorites_requested: Option<std::time::Instant>,
     /// 서버가 점유한 workspace 전체 닫기를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub workspace_close: bool,
+    /// Server honors Before on both kinds of split.
+    pub split_placement: bool,
+    pub file_workspace: bool,
     /// 서버가 원격 자식 에이전트 요청과 완료 통지를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
     pub agent_children: bool,
     /// 서버가 holder 의 원본 터미널 읽기를 받는다. 구 서버 descriptor 에는 이 기능이 없다.
@@ -380,6 +386,7 @@ pub struct ClientSessionState {
     pub op_seq: u64,
     /// 사용자 요청별 포커스 의도. 성공 회신에서 꺼내 다음 delta에 적용한다.
     /// 현재 실패 회신에서는 제거하지 않으며 재연결이나 세션 제거 때 정리된다.
+    pub created_workspaces: Vec<(u64, u32, bool)>,
     pub pending_op_focus: HashMap<u64, PendingOpFocus>,
     /// 에이전트 요청의 회신은 사용자 toast 대신 로그로 알린다.
     pub agent_requests: AgentRequests,

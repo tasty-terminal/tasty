@@ -48,7 +48,7 @@ pub fn cache_put(
     if ttl_secs == 0 {
         return Err(MemoryError::InvalidKey("ttl_secs must be > 0".into()));
     }
-    let now = now_ms_local();
+    let now = crate::unix_ms_now();
     let add_ms = ttl_secs.saturating_mul(1000).min(i64::MAX as u64) as i64;
     let expires_at = now.saturating_add(add_ms);
     let opts = PutOpts {
@@ -119,14 +119,6 @@ pub fn cache_list(store: &dyn MemoryStorage, workspace_id: u32) -> Result<Vec<St
         .into_iter()
         .filter_map(|e| e.key.strip_prefix(CACHE_KEY_PREFIX).map(|s| s.to_string()))
         .collect())
-}
-
-fn now_ms_local() -> i64 {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 #[cfg(test)]

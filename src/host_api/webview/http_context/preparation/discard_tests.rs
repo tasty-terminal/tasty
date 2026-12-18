@@ -9,6 +9,7 @@ use std::{
     sync::{OnceLock, atomic::AtomicUsize, mpsc},
     thread::{self, JoinHandle},
 };
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// Counts what the worker's removal attempts answered.
 #[derive(Default)]
@@ -89,7 +90,7 @@ impl Preparation {
 }
 
 fn namespace(home: &Path) -> PathBuf {
-    home.join("native-http-profiles")
+    home.join_local("native-http-profiles")
 }
 /// Waits for a real Busy, or for the worker to have ended: a release before the first attempt would
 /// pass without any retry.
@@ -172,7 +173,7 @@ fn a_lock_held_past_the_wait_keeps_the_root_and_its_record() {
     assert!(attempts.busy() > 0);
     let left = roots(home.path());
     assert_eq!(left.len(), 1);
-    assert!(left[0].join("owner.json").is_file());
+    assert!(left[0].join_local("owner.json").is_file());
     drop(lock);
 }
 
@@ -187,7 +188,7 @@ fn a_refused_cleanup_is_not_tried_again() {
     let worker = thread::spawn(move || work.run());
     woken(&wake, &worker);
     let left = roots(home.path());
-    let record = left[0].join("owner.json");
+    let record = left[0].join_local("owner.json");
     let mut changed: serde_json::Value =
         serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
     changed["kind"] = "not-this-owner".into();

@@ -6,6 +6,7 @@ use crate::gfx::gpu::overlay_paint::overlay_shapes;
 use crate::plugin_bridge::popup_render::PopupMeshPaint;
 use crate::state::webview_overlay::{OverlayTarget, TargetKind};
 use egui::{Color32, Context, Id, LayerId, Order, Rect, pos2};
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn band(left: f32, right: f32) -> Rect {
     Rect::from_min_max(pos2(left, 0.0), pos2(right, 32.0))
@@ -109,7 +110,7 @@ impl GpuState {
                     pixels_per_point: 1.0,
                 },
             );
-            let path = dir.path().join(format!("{name}.png"));
+            let path = dir.path().join_local(format!("{name}.png"));
             self.capture_frame_to_png(&tex, 80, 32, &path);
             let image = image::open(path).unwrap().into_rgb8();
             let pixels = [8, 24, 40, 56, 64].map(|x| image.get_pixel(x, 16).0);

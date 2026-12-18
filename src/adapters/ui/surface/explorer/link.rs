@@ -105,6 +105,8 @@ fn missing_target_text(e: &DirEntryInfo) -> String {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    #[cfg(unix)]
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn entry(link: EntryLink) -> DirEntryInfo {
         DirEntryInfo {
@@ -141,7 +143,7 @@ mod tests {
     fn a_broken_link_names_its_missing_target() {
         crate::i18n::init("en");
         let tmp = tempfile::tempdir().expect("tempdir");
-        let link = tmp.path().join("old-config.toml");
+        let link = tmp.path().join_local("old-config.toml");
         std::os::unix::fs::symlink("gone.toml", &link).expect("symlink");
         let mut e = entry(EntryLink::Broken);
         e.path = link;
@@ -161,7 +163,7 @@ mod tests {
     #[test]
     fn a_remote_broken_link_does_not_read_the_local_filesystem() {
         let tmp = tempfile::tempdir().unwrap();
-        let path = tmp.path().join("gone");
+        let path = tmp.path().join_local("gone");
         std::os::unix::fs::symlink("/local/secret-target", &path).unwrap();
         let e = DirEntryInfo {
             path,

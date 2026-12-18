@@ -4,6 +4,7 @@
 use super::stall_budget::StallBudget;
 use super::*;
 use crate::runtime::journal_product::view_record::StoredView;
+use tasty_utils::local_path::LocalPathExt as _;
 
 fn poll_until(
     journal: &mut JournalApplication,
@@ -81,10 +82,10 @@ fn save_view(journal: &mut JournalApplication, session: &mut EngineSession, acti
 fn saved_selection() -> (EngineSession, std::path::PathBuf, [u32; 2]) {
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
-    std::fs::create_dir(home.join("layouts")).unwrap();
+    std::fs::create_dir(home.join_local("layouts")).unwrap();
     let workspace = |name: &str| serde_json::json!({"name":name,"subtitle":"","description":"","focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"t","explicit_name":null,"surface":{"Leaf":{"Generic":{"kind":"empty","data":{}}}}}],"active_tab":0}}});
     let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[workspace("first"),workspace("second")]});
-    std::fs::write(home.join("layouts/01.json"), layout.to_string()).unwrap();
+    std::fs::write(home.join_local("layouts/01.json"), layout.to_string()).unwrap();
     let mut journal = open(&mut session);
     let ids: Vec<u32> = session
         .core_state
@@ -98,7 +99,7 @@ fn saved_selection() -> (EngineSession, std::path::PathBuf, [u32; 2]) {
 }
 
 fn database(home: &std::path::Path) -> rusqlite::Connection {
-    rusqlite::Connection::open(home.join("structure/journal.db")).unwrap()
+    rusqlite::Connection::open(home.join_local("structure/journal.db")).unwrap()
 }
 
 /// Replace the manifest's View payload, keeping its checksum valid. Returns the new bytes.
@@ -252,7 +253,7 @@ fn an_unreadable_legacy_sidecar_is_left_in_place() {
     let binding = session.journal_binding.clone().unwrap();
     drop(journal);
     // The DB has no View manifest yet, so the sidecar is the source this start reads.
-    let sidecar = home.join("structure/views/slot-1/incarnation-1.json");
+    let sidecar = home.join_local("structure/views/slot-1/incarnation-1.json");
     std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
     let original = serde_json::to_vec(&StoredView::capture(
         binding,
@@ -317,7 +318,7 @@ fn a_rejected_sidecar_of_another_version_does_not_block_later_saves() {
     let workspace = session.core_state.local_workspaces()[0].id;
     let binding = session.journal_binding.clone().unwrap();
     drop(journal);
-    let sidecar = home.join("structure/views/slot-1/incarnation-1.json");
+    let sidecar = home.join_local("structure/views/slot-1/incarnation-1.json");
     std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
     let mut newer = serde_json::to_value(StoredView::capture(
         binding,

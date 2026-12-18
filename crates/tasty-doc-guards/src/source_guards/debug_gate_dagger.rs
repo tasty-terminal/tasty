@@ -5,6 +5,7 @@
 //! 문자열 리터럴이 아닌 dispatch 이름은 수집하지 못한다. 메서드 수 하한도 이런 누락을 보장하지 못하므로
 //! 이름의 형식은 super::dispatch_name_literals에서 따로 확인한다.
 
+use crate::local_path::LocalPathExt as _;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -23,7 +24,7 @@ const GATE: &str = "require_input_simulation";
 const MIN_DISPATCH_ARMS: usize = 150;
 
 fn read(rel: &str) -> String {
-    let path: PathBuf = repo_root().join(rel);
+    let path: PathBuf = repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 읽을 수 없다: {e}", path.display()))
 }
@@ -136,14 +137,14 @@ fn method_shaped(name: &str) -> bool {
 
 /// 게이트 이름 앞의 마지막 fn 이름을 수집한다. 함수 정의 자체는 제외하며 실제 호출 관계까지 분석하지 않는다.
 fn gated_handler_fns() -> BTreeSet<String> {
-    let dir = repo_root().join(HANDLER_DIR);
+    let dir = repo_root().join_local(HANDLER_DIR);
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{} 를 읽을 수 없다: {e}", dir.display()))
         .filter_map(|e| e.ok())
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
         .collect();
-    files.push(repo_root().join(DISPATCH));
+    files.push(repo_root().join_local(DISPATCH));
     files.sort();
 
     let mut out = BTreeSet::new();

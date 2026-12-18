@@ -1,6 +1,7 @@
 //! Real files and locks exercise the production transaction.
 use super::*;
 use std::{sync::mpsc, time::Duration};
+use tasty_utils::local_path::LocalPathExt as _;
 fn entry(id: u32, index: u32) -> super::super::ChildEntry {
     super::super::ChildEntry {
         child_surface_id: id,
@@ -23,7 +24,7 @@ fn merged(path: &Path, id: u32) -> Command {
 #[test]
 fn delayed_participant_preserves_two_engines_and_latest_external_edit() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let first = merged(&path, 101);
     let second = merged(&path, 202);
     let lock = file_replace::lock(&path).unwrap();
@@ -54,7 +55,7 @@ fn delayed_participant_preserves_two_engines_and_latest_external_edit() {
 #[test]
 fn corrupt_and_unreadable_initial_loads_protect_original_even_after_repair() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     std::fs::write(&path, b"broken secret body").unwrap();
     let protected = merged(&path, 101);
     let error = protected.execute().err().unwrap();
@@ -80,7 +81,7 @@ fn corrupt_and_unreadable_initial_loads_protect_original_even_after_repair() {
 #[test]
 fn failed_reservation_returns_no_index_and_does_not_advance_cache() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut cache = registry(&path);
     std::fs::write(&path, b"bad json").unwrap();
     assert!(
@@ -94,7 +95,7 @@ fn failed_reservation_returns_no_index_and_does_not_advance_cache() {
 #[test]
 fn two_processes_reserve_unique_indices_and_keep_both_records() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut children = Vec::new();
     for id in [101, 202] {
         children.push(
@@ -159,8 +160,8 @@ fn registry_subprocess() {
 fn atomic_replace_preserves_private_mode_and_symlink() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let root = tempfile::tempdir().unwrap();
-    let target = root.path().join("actual.json");
-    let path = root.path().join("children.json");
+    let target = root.path().join_local("actual.json");
+    let path = root.path().join_local("children.json");
     std::fs::write(
         &target,
         serde_json::to_vec(&RegistryData::default()).unwrap(),
@@ -182,7 +183,7 @@ fn atomic_replace_preserves_private_mode_and_symlink() {
 fn readonly_original_is_not_replaced_and_failed_output_is_not_published() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let original = serde_json::to_vec(&RegistryData::default()).unwrap();
     std::fs::write(&path, &original).unwrap();
     let command = merged(&path, 101);
@@ -196,7 +197,7 @@ fn readonly_original_is_not_replaced_and_failed_output_is_not_published() {
 #[test]
 fn lifecycle_clear_protects_corrupt_file_and_release_survives_reopen() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut first = registry(&path);
     first.bind_slot(Some(1));
     first.register_child(9, entry(10, 0));
@@ -222,7 +223,7 @@ fn lifecycle_clear_protects_corrupt_file_and_release_survives_reopen() {
 #[test]
 fn asynchronous_stale_snapshot_must_not_rewind_a_committed_reservation() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut live = registry(&path);
     let parent = ParentKey::Surface(10);
     let first = live.reserve_index(&parent).unwrap();
@@ -244,7 +245,7 @@ fn asynchronous_stale_snapshot_must_not_rewind_a_committed_reservation() {
 #[test]
 fn queued_create_then_delete_retains_the_submitted_delete_intent() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut live = registry(&path);
     live.register_child(10, entry(100, 0));
     let create = Command::new(path.clone(), live.clone(), Operation::Merge);
@@ -261,7 +262,7 @@ fn queued_create_then_delete_retains_the_submitted_delete_intent() {
 #[test]
 fn queued_toggle_back_is_applied_after_the_first_change() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut live = registry(&path);
     live.register_child(10, entry(100, 0));
     live.set_idle(100, false);
@@ -280,7 +281,7 @@ fn queued_toggle_back_is_applied_after_the_first_change() {
 #[test]
 fn unrelated_owned_fields_preserve_a_latest_external_edit() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut live = registry(&path);
     live.register_child(10, entry(100, 0));
     live.persist(Operation::Merge).unwrap();
@@ -301,7 +302,7 @@ fn unrelated_owned_fields_preserve_a_latest_external_edit() {
 #[test]
 fn deletion_does_not_erase_a_pending_external_reservation_already_in_the_cache() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let parent = ParentKey::External("codex:shared".into());
     let mut live = registry(&path);
     let index = live.reserve_index(&parent).unwrap();
@@ -327,7 +328,7 @@ fn deletion_does_not_erase_a_pending_external_reservation_already_in_the_cache()
 #[test]
 fn the_initial_read_forgets_remote_origin_children_of_the_previous_process() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut saved = RegistryData::default();
     saved.register_child(1, entry(2, 0));
     saved.register_child(ParentKey::External("attach:o3".into()), entry(70, 0));
@@ -386,7 +387,7 @@ fn logged(f: impl FnOnce()) -> String {
 #[test]
 fn the_initial_read_keeps_a_saved_parent_cycle_and_warns() {
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut saved = RegistryData::default();
     saved.register_child(1, entry(2, 0));
     saved.register_child(2, entry(1, 0));
@@ -410,7 +411,7 @@ fn the_initial_read_keeps_a_saved_parent_cycle_and_warns() {
 fn remote_origin_children_are_forgotten_in_memory_when_the_file_cannot_be_replaced() {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
-    let path = root.path().join("children.json");
+    let path = root.path().join_local("children.json");
     let mut saved = RegistryData::default();
     saved.register_child(ParentKey::External("attach:o1".into()), entry(70, 0));
     saved.register_child(1, entry(2, 0));

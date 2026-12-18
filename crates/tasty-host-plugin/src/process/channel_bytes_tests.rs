@@ -116,8 +116,10 @@ fn the_waiting_direction_stands_until_room_is_made() {
         })
     });
 
-    // 잠깐 기다린 뒤에도 두 번째 항목이 아직 전송되지 않았는지 확인한다.
-    std::thread::sleep(Duration::from_millis(100));
+    assert!(tasty_utils::test_wait::holds_by(
+        Instant::now() + Duration::from_secs(3),
+        || woke.load(Ordering::Relaxed) > 0
+    ));
     assert_eq!(
         ledger.snapshot().queues[0].queued_messages,
         1,
@@ -142,8 +144,9 @@ fn a_waiter_is_released_when_the_receiver_goes_away() {
     let ledger = small(100, 10_000);
     let (tx, rx) = metered_channel::<u32>(16, ledger.open_queue("dying", Direction::Event));
     tx.send_waiting(1, 100, || {}).unwrap();
-    let writer = std::thread::spawn(move || tx.send_waiting(2, 50, || {}));
-    std::thread::sleep(Duration::from_millis(50));
+    let (waiting, observed) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || tx.send_waiting(2, 50, || waiting.send(()).unwrap()));
+    observed.recv_timeout(Duration::from_secs(3)).unwrap();
     drop(rx);
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

@@ -197,6 +197,7 @@ impl crate::App {
             let waiting = [
                 main.base.gpu.oldest_waiting_input(),
                 self.plugin_edit_holds.oldest_waiting(id),
+                main.oldest_terminal_paste_input(),
             ]
             .into_iter()
             .flatten()

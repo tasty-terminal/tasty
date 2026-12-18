@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use super::evidence::LaunchEvidence;
 
@@ -20,11 +21,11 @@ const APPLICATION_INTERFACE: &str = "org.freedesktop.Application";
 
 /// release 기본 홈. debug 빌드에서도 같은 규칙으로 계산한다(이름 규칙 시험용).
 fn default_release_home() -> Option<PathBuf> {
-    directories::BaseDirs::new().map(|dirs| dirs.home_dir().join(".tasty"))
+    tasty_utils::path::os_home_dir().map(|dirs| dirs.join_local(".tasty"))
 }
 
 fn canonical(path: &Path) -> PathBuf {
-    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    tasty_utils::path_resolve::canonical_native(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// FNV-1a 64. 버전이 다른 Tasty끼리도 같은 이름을 계산하도록 고정된 해시를 쓴다.
@@ -200,12 +201,15 @@ mod tests {
     #[test]
     fn the_same_home_through_a_symlink_maps_to_the_same_name() {
         let dir = tempfile::tempdir().unwrap();
-        let real = dir.path().join("real");
+        let real = dir.path().join_local("real");
         std::fs::create_dir(&real).unwrap();
-        let link = dir.path().join("link");
+        let link = dir.path().join_local("link");
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(bus_name(&real), bus_name(&link));
-        assert_eq!(bus_name(&real), bus_name(&real.join("..").join("real")));
+        assert_eq!(
+            bus_name(&real),
+            bus_name(&real.join_local("..").join_local("real"))
+        );
     }
 
     #[test]

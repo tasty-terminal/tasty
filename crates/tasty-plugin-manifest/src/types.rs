@@ -9,9 +9,8 @@ use super::validators::{
     is_reserved_ipc_prefix, is_valid_hook_handler_id, is_valid_ipc_prefix, is_valid_plugin_id,
 };
 
-/// 호스트가 지원하는 plugin protocol 메이저 버전.
-/// plugin 매니페스트의 `api_version`과 일치해야 한다.
-pub const HOST_API_VERSION: &str = "1";
+/// 호스트가 지원하는 plugin API의 메이저와 마이너. 호환 판정은 [`crate::supports_api`]가 맡는다.
+pub const HOST_API_VERSION: &str = "1.1";
 
 /// 매니페스트 스키마 버전 (이 파일 형식 자체의 버전).
 pub const MANIFEST_VERSION: u32 = 1;
@@ -357,6 +356,9 @@ pub struct SurfaceKindDecl {
     /// surface 렌더링 방식 — [`SurfaceKindRendering`] 참조. 기본 `Remote`.
     #[serde(default)]
     pub rendering: SurfaceKindRendering,
+    /// Create the native view only when this surface is first shown.
+    #[serde(default)]
+    pub lazy_webview: bool,
     /// plugin 이 권장하는 surface 기본 색. 사용자 theme TOML 의
     /// `[surfaces.<kind>]` 정의가 있으면 *그쪽이 우선*.
     /// fallback chain: 사용자 TOML > plugin default > FALLBACK_SURFACE.
@@ -459,7 +461,7 @@ pub enum SurfaceKindRendering {
 ///
 /// - `plugin_id`: 확장 대상 plugin id (정확 일치)
 /// - `version_req`: 대상 버전 범위 (semver). 벗어나면 extension은 pending.
-/// - `api_version`: extension 자체가 따르는 호스트 protocol 버전. `HOST_API_VERSION`과 같아야.
+/// - `api_version`: extension 자체가 따르는 호스트 protocol 버전. 호스트가 지원하는 API 범위에 있어야 한다.
 /// - `pre_event` / `post_event`: 대상이 publisher인 envelope의 fan-out 전/후 hook
 /// - `pre_ipc` / `post_ipc`: 대상이 caller 또는 callee인 IPC 호출의 invoke 전/응답 후 hook
 #[derive(Debug, Clone, Deserialize)]
@@ -539,9 +541,6 @@ pub struct Contributes {
     /// 도구 메뉴에서 실행할 이벤트·화면 열기·팝업 열기 항목.
     #[serde(default)]
     pub tool: Vec<ToolContribute>,
-    /// 플러그인이 선언하는 별도 창 정의.
-    #[serde(default)]
-    pub window: Vec<WindowContribute>,
     /// 새 감지기 또는 기존 감지기에 추가할 규칙과 메타데이터.
     /// 호스트 타입에 의존하지 않도록 JSON으로 보관하고 설치 때 구체 형식을 검사한다.
     #[serde(default)]
@@ -821,28 +820,6 @@ impl SettingsItemDecl {
     }
 }
 
-/// 별도 창 선언. ID는 플러그인 안에서 고유한 영문 소문자·숫자·밑줄이다.
-/// display_name_i18n_key는 표시 이름, icon은 선택적 아이콘 이름이다.
-/// default_size는 선택적 LogicalPx 크기이며 multi_instance의 기본값은 false다.
-#[derive(Debug, Clone, Deserialize)]
-pub struct WindowContribute {
-    pub id: String,
-    pub display_name_i18n_key: String,
-    #[serde(default)]
-    pub icon: Option<String>,
-    #[serde(default)]
-    pub default_size: Option<WindowSizeHint>,
-    #[serde(default)]
-    pub multi_instance: bool,
-}
-
-/// `WindowContribute.default_size` 의 LogicalPx 권장 크기.
-#[derive(Debug, Clone, Copy, Deserialize)]
-pub struct WindowSizeHint {
-    pub width: u32,
-    pub height: u32,
-}
-
 /// Plugin이 contribute하는 popup의 정의.
 ///
 /// - `id`: plugin 내 고유 (소문자+숫자+`-`, 글자로 시작, 길이 ≤ 64).
@@ -955,6 +932,7 @@ pub enum ToolAction {
     Event { event_key: String },
     OpenSurface { surface_kind: String },
     OpenPopup { popup_id: String },
+    OpenWindow { window_id: String },
 }
 
 /// Plugin이 점유할 IPC 메서드 namespace prefix.

@@ -4,6 +4,7 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::{DispatchOutcome, TaskExecutor};
 use tasty_agent::semaphore::SEMAPHORE_KEY_PREFIX;
@@ -84,7 +85,7 @@ fn runs(marker: &std::path::Path) -> usize {
 #[test]
 fn an_unknown_permit_acquire_spawns_nothing_and_the_next_tick_runs_once() {
     let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("runs");
+    let marker = dir.path().join_local("runs");
     let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
@@ -104,7 +105,7 @@ fn an_unknown_permit_acquire_spawns_nothing_and_the_next_tick_runs_once() {
         0,
         "the injected unknown outcome was not reached"
     );
-    std::thread::sleep(Duration::from_millis(200));
+    tasty_utils::time::sleep(Duration::from_millis(200));
     assert_eq!(
         runs(&marker),
         0,
@@ -124,7 +125,7 @@ fn an_unknown_permit_acquire_spawns_nothing_and_the_next_tick_runs_once() {
         ) > 0),
         "the confirmed attempt did not run"
     );
-    std::thread::sleep(Duration::from_millis(200));
+    tasty_utils::time::sleep(Duration::from_millis(200));
     assert_eq!(runs(&marker), 1, "one attempt runs once");
     assert_eq!(holders(&memory), 1);
 }

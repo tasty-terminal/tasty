@@ -26,6 +26,7 @@ pub(crate) enum FileHandlerSubTab {
 pub(crate) struct FileHandlerEditDraft {
     /// detector id → 사용자가 원하는 enabled 상태. 없으면 변경 없음.
     detector_enabled: BTreeMap<DetectorId, bool>,
+    handler_placement: BTreeMap<HandlerId, Option<tasty_file_handler::OpenPlacement>>,
     handler_enabled: BTreeMap<HandlerId, bool>,
     /// user-origin entry 삭제 의도.
     remove_detector: BTreeSet<DetectorId>,
@@ -58,6 +59,11 @@ impl FileHandlerEditDraft {
                     .into_iter()
                     .map(|(id, value)| E::HandlerEnabled(id, value)),
             )
+            .chain(
+                self.handler_placement
+                    .into_iter()
+                    .map(|(id, value)| E::HandlerPlacement(id, value)),
+            )
             .chain(self.remove_detector.into_iter().map(E::RemoveDetector))
             .chain(self.remove_handler.into_iter().map(E::RemoveHandler))
             .collect()
@@ -86,6 +92,7 @@ struct AddHandlerForm {
     detector: Option<String>,
     priority_input: String, // 비우면 default 100
     action_kind: AddHandlerActionKind,
+    placement: Option<tasty_file_handler::OpenPlacement>,
     action_surface_kind: String,
     action_param_key: String,
     action_ipc_method: String,

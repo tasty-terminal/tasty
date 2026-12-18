@@ -1027,8 +1027,7 @@ mod tests {
         let name = format!(
             "no-such-profile-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            tasty_utils::time::since_epoch(tasty_utils::time::now_system())
                 .map_or(0, |d| d.as_nanos())
         );
         let mut remote = tasty_remote::outbound::Remote::new();

@@ -366,7 +366,7 @@ fn ground_color(
                 stack[..depth]
                     .iter()
                     .rev()
-                    .fold(top.0.with_alpha(255), |under, &(c, a)| {
+                    .fold(top.0.with_alpha(u8::MAX), |under, &(c, a)| {
                         over_alpha(c, a, under)
                     }),
             );

@@ -9,6 +9,8 @@ pub(crate) mod unix_link;
 #[cfg(any(windows, test))]
 pub(crate) mod user_path;
 
+use tasty_utils::local_path::LocalPathExt as _;
+
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -64,7 +66,7 @@ pub(crate) fn entry_point_of(
         return image.to_path_buf();
     }
     if exe.file_name() == Some(OsStr::new("tasty.bin"))
-        && let Some(launcher) = exe.parent().map(|dir| dir.join("tasty"))
+        && let Some(launcher) = exe.parent().map(|dir| dir.join_local("tasty"))
         && launcher.is_file()
     {
         return launcher;
@@ -76,14 +78,14 @@ pub(crate) fn entry_point_of(
 /// 그래서 AppImage 런타임이 실제로 마운트한 AppDir만 받는다: 루트가 아니고, AppDir 규약대로 바로
 /// 아래에 `AppRun`이 있어야 한다. 런타임이 링크를 거친 경로를 넘길 수 있어 링크를 푼 경로로도 비교한다.
 fn runs_inside_appdir(exe: &Path, appdir: Option<&OsStr>) -> bool {
-    let is_mount =
-        |dir: &Path| dir.is_absolute() && dir.parent().is_some() && dir.join("AppRun").is_file();
+    let is_mount = |dir: &Path| {
+        dir.is_absolute() && dir.parent().is_some() && dir.join_local("AppRun").is_file()
+    };
     let Some(dir) = appdir.map(Path::new).filter(|dir| is_mount(dir)) else {
         return false;
     };
     exe.starts_with(dir)
-        || dir
-            .canonicalize()
+        || tasty_utils::path_resolve::canonical_native(dir)
             .is_ok_and(|dir| is_mount(&dir) && exe.starts_with(dir))
 }
 
@@ -117,7 +119,10 @@ pub(crate) fn first_on_path(host_path: Option<&OsStr>, cwd: &Path) -> Option<Pat
 
 /// 두 경로가 링크를 풀어 같은 파일인지. 어느 쪽이든 풀지 못하면 다르다.
 pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
+    match (
+        tasty_utils::path_resolve::canonical_native(a),
+        tasty_utils::path_resolve::canonical_native(b),
+    ) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
@@ -139,11 +144,14 @@ mod tests {
     #[test]
     fn the_tar_launcher_is_the_entry_point_next_to_tasty_bin() {
         let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("tasty.bin");
+        let bin = dir.path().join_local("tasty.bin");
         touch(&bin);
         assert_eq!(entry_point_of(&bin, None, None), bin, "no launcher yet");
-        touch(&dir.path().join("tasty"));
-        assert_eq!(entry_point_of(&bin, None, None), dir.path().join("tasty"));
+        touch(&dir.path().join_local("tasty"));
+        assert_eq!(
+            entry_point_of(&bin, None, None),
+            dir.path().join_local("tasty")
+        );
     }
 
     /// AppImage 안에서 도는 실행 파일과 그 AppImage 파일.
@@ -156,14 +164,17 @@ mod tests {
 
     fn appimage_fixture() -> AppImageFixture {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().canonicalize().unwrap();
-        let image = root.join("Tasty.AppImage");
+        let root = tasty_utils::path_resolve::canonical_native(dir.path()).unwrap();
+        let image = root.join_local("Tasty.AppImage");
         touch(&image);
-        let appdir = root.join(".mount_tasty");
-        let exe = appdir.join("usr").join("bin").join("tasty");
+        let appdir = root.join_local(".mount_tasty");
+        let exe = appdir
+            .join_local("usr")
+            .join_local("bin")
+            .join_local("tasty");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         touch(&exe);
-        touch(&appdir.join("AppRun"));
+        touch(&appdir.join_local("AppRun"));
         AppImageFixture {
             _dir: dir,
             image,
@@ -197,9 +208,9 @@ mod tests {
     fn an_inherited_appimage_of_another_app_keeps_the_tar_launcher() {
         let f = appimage_fixture();
         let install = tempfile::tempdir().unwrap();
-        let bin = install.path().join("tasty.bin");
+        let bin = install.path().join_local("tasty.bin");
         touch(&bin);
-        let launcher = install.path().join("tasty");
+        let launcher = install.path().join_local("tasty");
         touch(&launcher);
         let image = Some(f.image.as_os_str());
         assert_eq!(entry_point_of(&bin, image, None), launcher);
@@ -215,9 +226,9 @@ mod tests {
     fn an_inherited_root_appdir_keeps_the_tar_launcher() {
         let f = appimage_fixture();
         let install = tempfile::tempdir().unwrap();
-        let bin = install.path().join("tasty.bin");
+        let bin = install.path().join_local("tasty.bin");
         touch(&bin);
-        let launcher = install.path().join("tasty");
+        let launcher = install.path().join_local("tasty");
         touch(&launcher);
         assert_eq!(
             entry_point_of(&bin, Some(f.image.as_os_str()), Some(OsStr::new("/"))),
@@ -230,7 +241,11 @@ mod tests {
     fn an_appdir_without_apprun_keeps_the_tar_launcher() {
         let f = appimage_fixture();
         let install = tempfile::tempdir().unwrap();
-        let bin = install.path().join("opt").join("tasty").join("tasty.bin");
+        let bin = install
+            .path()
+            .join_local("opt")
+            .join_local("tasty")
+            .join_local("tasty.bin");
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
         touch(&bin);
         let launcher = bin.with_file_name("tasty");
@@ -295,15 +310,15 @@ mod tests {
     fn first_on_path_keeps_the_found_place() {
         let name = if cfg!(windows) { "tasty.exe" } else { "tasty" };
         let dir = tempfile::tempdir().unwrap();
-        let first = dir.path().join("a");
-        let second = dir.path().join("b");
+        let first = dir.path().join_local("a");
+        let second = dir.path().join_local("b");
         std::fs::create_dir_all(&first).unwrap();
         std::fs::create_dir_all(&second).unwrap();
-        touch(&second.join(name));
+        touch(&second.join_local(name));
         let path = std::env::join_paths([&first, &second]).unwrap();
         assert_eq!(
             first_on_path(Some(&path), dir.path()),
-            Some(second.join(name))
+            Some(second.join_local(name))
         );
         assert_eq!(first_on_path(None, dir.path()), None);
     }

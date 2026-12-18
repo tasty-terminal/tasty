@@ -272,7 +272,7 @@ fn identity(meta: &std::fs::Metadata) -> FileIdentity {
 /// 시각을 UNIX 시각 이후 나노초로 바꾼다. 얻을 수 없으면 비운다.
 fn unix_ns(at: std::io::Result<std::time::SystemTime>) -> Option<u64> {
     at.ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .and_then(|t| tasty_utils::time::since_epoch(t).ok())
         .map(|d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
 }
 

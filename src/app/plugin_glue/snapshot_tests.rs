@@ -1,6 +1,7 @@
 //! 확인 필요 탭 항목과 사이드바 배지는 따로 계산한다. 같은 항목을 세는지 함께 본다.
 
 use std::sync::Arc;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_terminal::waker_factory::NoopWakerFactory;
 
@@ -30,10 +31,10 @@ impl Drop for TempHome {
 }
 
 fn write_plugin(root: &std::path::Path, folder: &str, id: &str) {
-    let dir = root.join("plugins").join(folder);
+    let dir = root.join_local("plugins").join_local(folder);
     std::fs::create_dir_all(&dir).expect("plugin dir");
     std::fs::write(
-        dir.join("tasty-plugin.toml"),
+        dir.join_local("tasty-plugin.toml"),
         format!(
             "manifest_version = 1\nid = \"{id}\"\nname = \"Tasty Official\"\nversion = \"0.1.0\"\napi_version = \"1\"\nauthors = [\"Tasty\"]\ndescription = \"Official Tasty plugin\"\nhomepage = \"https://example.com\"\n[entry]\ntype = \"process\"\ncommand = \"x\"\n"
         ),

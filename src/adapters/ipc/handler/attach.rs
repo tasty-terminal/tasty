@@ -333,6 +333,7 @@ pub(crate) fn handle_list(engine: &EngineRead<'_>, id: serde_json::Value) -> Jso
 #[cfg(all(test, feature = "gui"))]
 mod record_param_tests {
     use super::into_gui_record;
+    use tasty_utils::local_path::LocalPathExt as _;
     use tasty_utils::path_resolve::{LaunchDir, pop_launch_dir_override, push_launch_dir_override};
 
     /// Given 이 호스트의 실행 폴더 `D`, When `record`가 상대 경로·절대 경로·URL이면, Then 상대는 `D` 기준,
@@ -340,11 +341,11 @@ mod record_param_tests {
     #[test]
     fn the_record_argument_is_resolved_through_the_path_utility() {
         let dir = tempfile::tempdir().unwrap();
-        let launch = dir.path().join("launch");
+        let launch = dir.path().join_local("launch");
         push_launch_dir_override(LaunchDir::Known(launch.clone()));
         let id = serde_json::json!(1);
         let relative = into_gui_record(&id, &serde_json::json!({ "record": "sub/r.json" }));
-        let absolute_path = launch.join("abs.json");
+        let absolute_path = launch.join_local("abs.json");
         let absolute = into_gui_record(
             &id,
             &serde_json::json!({ "record": absolute_path.to_str().unwrap() }),
@@ -353,7 +354,7 @@ mod record_param_tests {
         pop_launch_dir_override();
         assert_eq!(
             relative.ok().flatten(),
-            Some(launch.join("sub").join("r.json"))
+            Some(launch.join_local("sub").join_local("r.json"))
         );
         assert_eq!(absolute.ok().flatten(), Some(absolute_path));
         assert!(url.is_err());

@@ -10,7 +10,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 /// 파일 유형별 최대 보관 개수.
 pub(crate) const MAX_ENTRIES: usize = 10;
@@ -108,9 +107,8 @@ pub struct RecentFiles {
 }
 
 fn now_secs() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
+    tasty_utils::time::unix_seconds(tasty_utils::time::now_system())
+        .map(|value| value as i64)
         .unwrap_or(0)
 }
 

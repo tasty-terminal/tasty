@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_event_store::{EventStore, StoreError};
 
@@ -44,7 +45,7 @@ fn spawn_loop(stop: &AtomicBool, fork_path: bool) -> usize {
 #[test]
 fn reopened_store_becomes_writer_while_children_are_forked() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("journal.db");
+    let path = dir.path().join_local("journal.db");
     drop(EventStore::open(&path, JOURNAL).expect("create journal"));
 
     let stop = Arc::new(AtomicBool::new(false));

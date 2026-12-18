@@ -10,6 +10,8 @@
 
 use crate::macos_permission_notice::FdaNoticeBranch;
 use crate::macos_permissions::FullDiskAccess;
+#[cfg(all(target_os = "macos", feature = "gui"))]
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 데이터 홈 아래 기록 파일 이름. 사용자 설정(`config.toml`)과 섞지 않는다.
 #[cfg(all(target_os = "macos", feature = "gui"))]
@@ -99,7 +101,8 @@ pub(crate) fn format_record(record: &FdaGrantRecord) -> String {
 #[cfg(all(target_os = "macos", feature = "gui"))]
 pub(crate) fn observe(access: FullDiskAccess) -> FdaNoticeBranch {
     let current = self_code::cdhash();
-    let Some(path) = tasty_utils::path::tasty_home().map(|home| home.join(RECORD_FILE)) else {
+    let Some(path) = tasty_utils::path::tasty_home().map(|home| home.join_local(RECORD_FILE))
+    else {
         return branch_for(None, access, current);
     };
     let record = load_record(&path);

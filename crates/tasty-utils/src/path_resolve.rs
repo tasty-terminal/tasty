@@ -8,6 +8,8 @@ mod real;
 #[cfg(any(windows, test))]
 mod windows;
 
+use crate::local_path::LocalPathExt as _;
+
 pub use real::{real_location, same_location};
 
 use std::ffi::OsStr;
@@ -127,7 +129,7 @@ pub fn init_from_process() {
 pub fn init_from_env() {
     FIXED.get_or_init(|| Fixed {
         launch: launch_dir_from_env(std::env::var_os(LAUNCH_DIR_ENV).as_deref()),
-        home: crate::path::os_home_dir(),
+        home: crate::path::read_os_home(),
         #[cfg(windows)]
         drives: drive_dirs_from_env(),
     });
@@ -144,10 +146,14 @@ fn launch_dir_from_env(value: Option<&OsStr>) -> LaunchDir {
     }
 }
 
+#[allow(
+    clippy::disallowed_methods,
+    reason = "프로세스 시작 시 작업 디렉터리를 한 번만 읽는 경계"
+)]
 fn fixed() -> &'static Fixed {
     FIXED.get_or_init(|| Fixed {
         launch: launch_dir_from_cwd(std::env::current_dir()),
-        home: crate::path::os_home_dir(),
+        home: crate::path::read_os_home(),
         #[cfg(windows)]
         drives: drive_dirs_from_process(),
     })
@@ -225,7 +231,7 @@ fn drive_dirs() -> DriveDirs {
 }
 
 /// 고정한 OS 홈. `~` 해석에만 쓴다.
-fn os_home() -> Option<PathBuf> {
+pub(crate) fn os_home() -> Option<PathBuf> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(home) = overrides::home() {
         return home;
@@ -297,7 +303,7 @@ pub fn resolve_native_path(path: &Path) -> Result<PathBuf, PathResolveError> {
         return Ok(path.to_owned());
     }
     match launch_dir() {
-        LaunchDir::Known(base) => Ok(base.join(path)),
+        LaunchDir::Known(base) => Ok(base.join_local(path)),
         LaunchDir::Unavailable(reason) => Err(PathResolveError::LaunchDirUnavailable(reason)),
     }
 }
@@ -338,7 +344,7 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
         return Ok(lexical(&if rest.is_empty() {
             home
         } else {
-            home.join(rest)
+            home.join_local(rest)
         }));
     }
     #[cfg(windows)]
@@ -354,7 +360,7 @@ fn resolve_in(raw: &str, base: &LaunchDir, tilde: Tilde) -> Result<PathBuf, Path
             return Ok(lexical(path));
         }
         match base {
-            LaunchDir::Known(dir) => Ok(lexical(&dir.join(path))),
+            LaunchDir::Known(dir) => Ok(lexical(&dir.join_local(path))),
             LaunchDir::Unavailable(why) => Err(PathResolveError::LaunchDirUnavailable(why.clone())),
         }
     }
@@ -606,7 +612,7 @@ fn locate_in(
             continue;
         };
         for candidate in &candidates {
-            let file = lexical(&dir.join(candidate));
+            let file = lexical(&dir.join_local(candidate));
             if file.is_absolute() && is_executable_file(&file) {
                 return Ok(file);
             }
@@ -631,7 +637,7 @@ fn path_entry_dir(entry: PathBuf, base: &LaunchDir) -> Option<PathBuf> {
         }
     }
     match base {
-        LaunchDir::Known(dir) => Some(dir.join(entry)),
+        LaunchDir::Known(dir) => Some(dir.join_local(entry)),
         LaunchDir::Unavailable(_) => None,
     }
 }
@@ -668,7 +674,36 @@ fn is_executable_file(path: &Path) -> bool {
 /// 같은 값 계약 밖의 별도 단계. 심볼릭 링크를 푼 실제 경로(보안 경계·동일 파일 판정 전용).
 /// Windows verbatim 접두사를 벗긴다. 없는 경로는 오류다.
 pub fn canonical(resolved: &Path) -> std::io::Result<PathBuf> {
-    std::fs::canonicalize(resolved).map(without_verbatim_prefix)
+    canonical_native(resolved).map(without_verbatim_prefix)
+}
+
+/// OS 파일 API와 경로 경계 검사에서 사용하는 실제 경로. Windows verbatim 접두사를 보존한다.
+#[allow(clippy::disallowed_methods, reason = "실제 파일 경로를 얻는 공통 구현")]
+pub fn canonical_native(resolved: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(resolved)
+}
+
+/// 시작 폴더에 상대 경로를 붙인다. 링크를 통과할 수 있으므로 Unix의 ..를 지우지 않는다.
+pub fn absolute_native(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    let path = path.as_ref();
+    if path.as_os_str().is_empty() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "empty path",
+        ));
+    }
+    #[cfg(unix)]
+    {
+        if path.is_absolute() {
+            return Ok(path.to_owned());
+        }
+        match launch_dir() {
+            LaunchDir::Known(base) => Ok(base.join_local(path)),
+            LaunchDir::Unavailable(e) => Err(std::io::Error::other(e)),
+        }
+    }
+    #[cfg(windows)]
+    resolve_native_path(path).map_err(std::io::Error::other)
 }
 
 /// 시험용 스레드 로컬 override. 자식 스레드에는 상속되지 않는다.

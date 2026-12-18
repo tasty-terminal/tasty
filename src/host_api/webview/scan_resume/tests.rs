@@ -1,4 +1,5 @@
 use std::sync::{Arc, Mutex};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_html_script::HtmlScriptState;
 
@@ -34,7 +35,7 @@ fn allowed_doc(tag: &str) -> Doc {
         .tempdir()
         .expect("dir");
     let dir = owned.path().to_path_buf();
-    let path = dir.join("doc.html");
+    let path = dir.join_local("doc.html");
     std::fs::write(&path, "<script>a()</script>").expect("write");
     let url = format!("file://{}", path.to_string_lossy().replace('\\', "/"));
     let url = if url.starts_with("file:///") {
@@ -99,7 +100,7 @@ fn an_allowed_reload_is_cancelled_scanned_and_replayed_as_a_reload() {
 #[test]
 fn a_changed_file_is_replayed_without_scripts() {
     let doc = allowed_doc("changed");
-    std::fs::write(doc.dir.join("doc.html"), "<script>b()</script>").expect("rewrite");
+    std::fs::write(doc.dir.join_local("doc.html"), "<script>b()</script>").expect("rewrite");
     let mut resume = ScanResume::<Token>::new(1);
     assert_eq!(
         resume.start(&doc.gate, &doc.url, Some(10), StartKind::Reload, true),
@@ -363,7 +364,7 @@ fn a_file_rewritten_before_the_replay_starts_is_scanned_again() {
         Start::Cancel
     );
     assert_eq!(wait(|| resume.poll()).0, Replay::Reload);
-    let path = doc.dir.join("doc.html");
+    let path = doc.dir.join_local("doc.html");
     let before = FileStamp::of_path(&path).expect("original stamp");
     // mtime 해상도에 기대지 않고 길이를 바꿔 take_resume의 파일 판 차이를 확정한다.
     // 같은 stamp의 내용 변경은 a_same_stamp_rewrite_is_caught_at_the_document_request가 검사한다.
@@ -392,9 +393,9 @@ fn a_file_replaced_by_rename_is_another_version() {
         Start::Cancel
     );
     wait(|| resume.poll());
-    let tmp = doc.dir.join("next.html");
+    let tmp = doc.dir.join_local("next.html");
     std::fs::write(&tmp, "<script>a()</script>").expect("write");
-    std::fs::rename(&tmp, doc.dir.join("doc.html")).expect("rename");
+    std::fs::rename(&tmp, doc.dir.join_local("doc.html")).expect("rename");
     assert_eq!(
         resume.start(&doc.gate, &doc.url, Some(11), StartKind::Reload, true),
         Start::Cancel
@@ -417,7 +418,7 @@ fn a_missing_file_gets_no_replay_scan() {
         Start::Cancel
     );
     wait(|| resume.poll());
-    std::fs::remove_file(doc.dir.join("doc.html")).expect("remove");
+    std::fs::remove_file(doc.dir.join_local("doc.html")).expect("remove");
     assert_eq!(
         resume.start(&doc.gate, &doc.url, Some(11), StartKind::Reload, true),
         Start::Cancel
@@ -522,7 +523,7 @@ fn a_same_stamp_rewrite_is_caught_at_the_document_request() {
     let doc = allowed_doc("verify-diff");
     let mut resume = ScanResume::<Token>::new(1);
     replay_ready(&doc, &mut resume);
-    rewrite_keeping_stamp(&doc.dir.join("doc.html"), "<script>b()</script>");
+    rewrite_keeping_stamp(&doc.dir.join_local("doc.html"), "<script>b()</script>");
     // 식별값만으로는 구별하지 못해 결과를 준다(이 확인이 막는 경로).
     assert_eq!(
         resume.start(&doc.gate, &doc.url, Some(11), StartKind::Reload, true),
@@ -629,7 +630,7 @@ fn a_file_that_keeps_changing_loads_without_scripts_after_the_limit() {
         id += 1;
         // 읽은 뒤 내용이 바뀐다.
         let body = format!("<script>{round}()</script>");
-        rewrite_keeping_stamp(&doc.dir.join("doc.html"), &body);
+        rewrite_keeping_stamp(&doc.dir.join_local("doc.html"), &body);
         assert!(matches!(
             resume.start(&doc.gate, &doc.url, Some(id), StartKind::Reload, true),
             Start::Resumed(_)
@@ -652,7 +653,7 @@ fn a_failed_stop_drops_the_restart_and_keeps_the_request_until_another_commit() 
     let doc = allowed_doc("verify-stopfail");
     let mut resume = ScanResume::<Token>::new(1);
     replay_ready(&doc, &mut resume);
-    rewrite_keeping_stamp(&doc.dir.join("doc.html"), "<script>b()</script>");
+    rewrite_keeping_stamp(&doc.dir.join_local("doc.html"), "<script>b()</script>");
     assert_eq!(
         resume.start(&doc.gate, &doc.url, Some(11), StartKind::Reload, true),
         Start::Resumed(true)
@@ -666,7 +667,7 @@ fn a_failed_stop_drops_the_restart_and_keeps_the_request_until_another_commit() 
 
     // 완료 신호가 오지 않은 채 다른 탐색이 commit하면 그때 놓아 준다.
     replay_ready(&doc, &mut resume);
-    rewrite_keeping_stamp(&doc.dir.join("doc.html"), "<script>c()</script>");
+    rewrite_keeping_stamp(&doc.dir.join_local("doc.html"), "<script>c()</script>");
     assert_eq!(
         resume.start(&doc.gate, &doc.url, Some(21), StartKind::Reload, true),
         Start::Resumed(false),
@@ -708,7 +709,7 @@ fn a_stopped_history_navigation_restarts_in_the_same_direction_and_is_scanned_ag
         );
         assert!(resume.completed(Some(10)).internal);
         assert_eq!(wait(|| resume.poll()), (replay, doc.url.clone()));
-        rewrite_keeping_stamp(&doc.dir.join("doc.html"), "<script>b()</script>");
+        rewrite_keeping_stamp(&doc.dir.join_local("doc.html"), "<script>b()</script>");
         assert_eq!(
             resume.start(
                 &doc.gate,
@@ -763,7 +764,7 @@ fn a_late_check_result_of_an_ended_navigation_is_released_at_once() {
     let doc = allowed_doc("verify-late");
     let mut resume = ScanResume::<Token>::new(1);
     replay_ready(&doc, &mut resume);
-    rewrite_keeping_stamp(&doc.dir.join("doc.html"), "<script>b()</script>");
+    rewrite_keeping_stamp(&doc.dir.join_local("doc.html"), "<script>b()</script>");
     assert_eq!(
         resume.start(&doc.gate, &doc.url, Some(11), StartKind::Reload, true),
         Start::Resumed(true)

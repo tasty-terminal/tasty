@@ -4,6 +4,7 @@
 //! 텍스트의 호출 위치를 비교하며 조건 분기의 실제 실행 여부는 판단하지 않는다.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 const HOME: &str = "src/gfx/gpu/egui_bridge.rs";
 const APP_FRAME: &str = "src/app/view_frame.rs";
@@ -12,7 +13,7 @@ const HOST_DRAW: &str = "ui::draw_popups_in_layout(";
 const PLUGIN_DRAW: &str = "popup_render::draw_prepared_plugin_popups(";
 
 fn frame_body() -> String {
-    let path = repo_root().join(HOME);
+    let path = repo_root().join_local(HOME);
     let src = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{HOME} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
@@ -68,7 +69,7 @@ fn the_window_floor_is_registered_once_after_the_plugin_popups() {
         "`{FINISH}` 는 `{MAIN_PASS}` 콜백 안 `{PLUGIN_DRAW}` 뒤에 있어야 한다"
     );
     const LAYER: &str = "src/adapters/ui/popup/frame.rs";
-    let src = std::fs::read_to_string(repo_root().join(LAYER))
+    let src = std::fs::read_to_string(repo_root().join_local(LAYER))
         .unwrap_or_else(|e| panic!("{LAYER} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
     let layer = strip_comments(&fn_body(&src, "fn draw_popup_layer").expect("draw_popup_layer"));
@@ -112,7 +113,7 @@ fn call_span(body: &str, call: &str) -> (usize, usize) {
 #[test]
 fn the_cover_candidates_are_prepared_once_before_the_main_pass() {
     const STAGE_HOME: &str = "src/gfx/gpu.rs";
-    let src = std::fs::read_to_string(repo_root().join(STAGE_HOME))
+    let src = std::fs::read_to_string(repo_root().join_local(STAGE_HOME))
         .unwrap_or_else(|e| panic!("{STAGE_HOME} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
     let stage = strip_comments(
@@ -165,7 +166,7 @@ fn child_scope_is_resolved_before_the_first_host_paint() {
 #[test]
 fn the_popup_bodies_are_decoded_before_the_edge_reads_them() {
     let body = frame_body();
-    let src = std::fs::read_to_string(repo_root().join(APP_FRAME)).unwrap();
+    let src = std::fs::read_to_string(repo_root().join_local(APP_FRAME)).unwrap();
     let app = fn_body(&src, "fn redraw_main_window").expect("main redraw");
     let select = app
         .find("popup_scope::bodies_to_decode(")
@@ -192,7 +193,7 @@ fn the_popup_bodies_are_decoded_before_the_edge_reads_them() {
         composed < pass,
         "팝업 본문 디코드 → 합성 본문 읽기 → egui 패스 순서가 아니다"
     );
-    let path = repo_root().join("src/gfx/gpu/egui_mesh_prepare.rs");
+    let path = repo_root().join_local("src/gfx/gpu/egui_mesh_prepare.rs");
     let src = std::fs::read_to_string(path).unwrap();
     let start = src.find("    pub(super) fn render_popup_body(").unwrap();
     let method = &src[start..];
@@ -247,7 +248,7 @@ fn sites_in(name: &str, keep: impl Fn(&str) -> bool) -> Vec<Found> {
     }
     let root = repo_root();
     let mut files = Vec::new();
-    walk(&root.join("src"), &mut files);
+    walk(&root.join_local("src"), &mut files);
     files.sort();
     let is_word = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = Vec::new();
@@ -382,7 +383,7 @@ fn the_product_decoder_fills_the_target_shapes() {
 /// 까지). 주석은 뺀다. 패턴은 `let` 부터 깊이 0의 `=`(또는 `;`)까지이므로 `let name`, `let mut name`, 타입 명시
 /// (`let name: T =`), 구조 분해(`let (name, ..) =`), `if let Some(name) =` 같은 꼴을 모두 돌려준다.
 fn bindings_of(file: &str, name: &str) -> Vec<(usize, String)> {
-    let raw = std::fs::read_to_string(repo_root().join(file))
+    let raw = std::fs::read_to_string(repo_root().join_local(file))
         .unwrap_or_else(|e| panic!("{file} 을 읽지 못했다: {e}"))
         .replace("\r\n", "\n");
     let src = crate::source_text::mask_comments(&raw);
@@ -456,7 +457,7 @@ fn the_chosen_bodies_are_what_the_frame_decodes() {
     assert!(frames.iter().any(|(_, expression)| {
         expression.starts_with("letframes=bodies.iter().copied().filter_map(")
     }));
-    let src = std::fs::read_to_string(repo_root().join(APP_FRAME)).unwrap();
+    let src = std::fs::read_to_string(repo_root().join_local(APP_FRAME)).unwrap();
     let body = fn_body(&src, "fn redraw_main_window").unwrap();
     assert!(body.contains("output.popup_bodies = bodies;"));
     assert!(body.contains("main.base.gpu.prepare_mesh_popups(&frames);"));

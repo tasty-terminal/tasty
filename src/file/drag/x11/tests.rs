@@ -1,6 +1,7 @@
 //! Real winit/XDND fixture. Never run against the desktop display.
 use super::*;
 use std::sync::{Arc, mpsc};
+use tasty_utils::local_path::LocalPathExt as _;
 use winit::{
     application::ApplicationHandler,
     event::{ElementState, MouseButton, WindowEvent},
@@ -18,7 +19,7 @@ struct Fixture {
     forwarded: usize,
     released: bool,
     outcome: Option<Outcome>,
-    ready: mpsc::Sender<()>,
+    ready: Option<mpsc::Sender<()>>,
     deadline: Instant,
 }
 impl ApplicationHandler for Fixture {
@@ -32,11 +33,16 @@ impl ApplicationHandler for Fixture {
             )
             .unwrap();
         self.window = Some(Arc::new(window));
-        self.ready.send(()).unwrap();
+        self.window.as_ref().unwrap().request_redraw();
     }
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let window = self.window.as_ref().unwrap();
         match event {
+            WindowEvent::RedrawRequested => {
+                if let Some(ready) = self.ready.take() {
+                    ready.send(()).unwrap();
+                }
+            }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
@@ -116,7 +122,8 @@ fn receiver(
             0,
             WindowClass::INPUT_OUTPUT,
             0,
-            &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+            &CreateWindowAux::new()
+                .event_mask(EventMask::PROPERTY_CHANGE | EventMask::STRUCTURE_NOTIFY),
         )
         .unwrap()
         .check()
@@ -135,9 +142,15 @@ fn receiver(
         }
         conn.map_window(window).unwrap();
         conn.flush().unwrap();
-        ready.recv().unwrap();
+        // 수신 창이 X 서버에 매핑되고 송신 창도 첫 redraw를 받은 뒤에만 드래그한다.
+        assert!(tasty_utils::test_wait::holds_by(
+            Instant::now() + Duration::from_secs(5),
+            || {
+                matches!(conn.poll_for_event().unwrap(), Some(Event::MapNotify(e)) if e.window == window)
+            }
+        ));
+        ready.recv_timeout(Duration::from_secs(5)).unwrap();
         let injector = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(300));
             let status = std::process::Command::new("xdotool")
                 .args([
                     "mousemove",
@@ -172,7 +185,7 @@ fn receiver(
         // 기한 뒤 관측만 하는 읽기를 둘 수 없다.
         while Instant::now() < deadline {
             let Some(event) = conn.poll_for_event().unwrap() else {
-                std::thread::sleep(Duration::from_millis(2));
+                tasty_utils::time::sleep(Duration::from_millis(2));
                 continue;
             };
             match event {
@@ -274,11 +287,13 @@ fn real_winit_gesture_drives_xdnd_copy() {
     );
     let mode = std::env::var("TASTY_DRAG_FIXTURE_MODE").unwrap_or_else(|_| "copy".into());
     let temp = tempfile::tempdir().unwrap();
-    let file = temp.path().join("file # 한글.txt");
+    let file = temp.path().join_local("file # 한글.txt");
     std::fs::write(&file, b"original must survive Copy").unwrap();
     let mut paths = vec![file.clone()];
     if mode == "incr" {
-        paths.extend((0..1000).map(|n| temp.path().join(format!("item {n} with a long name"))));
+        paths.extend(
+            (0..1000).map(|n| temp.path().join_local(format!("item {n} with a long name"))),
+        );
     }
     let bytes = super::super::payload::uri_list(&paths);
     let (tx, rx) = mpsc::channel();
@@ -291,7 +306,7 @@ fn real_winit_gesture_drives_xdnd_copy() {
         forwarded: 0,
         released: false,
         outcome: None,
-        ready: tx,
+        ready: Some(tx),
         deadline: Instant::now() + Duration::from_secs(15),
     };
     let mut event_loop = crate::x11_test_loop::x11_event_loop::<()>();
@@ -311,7 +326,7 @@ fn real_winit_gesture_drives_xdnd_copy() {
     assert_eq!(std::fs::read(&file).unwrap(), b"original must survive Copy");
     if expected == Outcome::Copied {
         assert!(!received.is_empty());
-        let dest = temp.path().join("receiver-copy");
+        let dest = temp.path().join_local("receiver-copy");
         std::fs::copy(&file, &dest).unwrap();
         assert_eq!(std::fs::read(dest).unwrap(), std::fs::read(file).unwrap());
     }

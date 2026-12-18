@@ -15,6 +15,8 @@ use tasty_ipc::stream::{StreamFrame, StreamTag};
 #[cfg(feature = "gui")]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ExplorerRemoteHost {
+    pub(crate) favorites_allowed: bool,
+    pub(crate) syntax: tasty_remote::remote_path_syntax::RemoteSyntax,
     pub(crate) label: String,
     /// 연결돼 있지만 그 서버가 원격 쓰기를 알리지 않았다(옛 Tasty).
     pub(crate) needs_update: bool,
@@ -163,6 +165,15 @@ pub(crate) struct ClientState {
     /// mirror workspace(로컬 ID)마다 붙은 원격 Tasty. App 이 연결 상태에서 맞춘다.
     #[cfg(feature = "gui")]
     pub(crate) explorer_hosts: std::collections::HashMap<u32, ExplorerRemoteHost>,
+    /// 화면용 사본이다. 로컬 사용자 설정에는 기록하지 않는다.
+    #[cfg(feature = "gui")]
+    pub(crate) remote_favorites:
+        std::collections::HashMap<u32, Vec<crate::core::explorer_favorites::ExplorerFavorite>>,
+    #[cfg(feature = "gui")]
+    pub(crate) pending_favorites: Vec<(
+        crate::runtime::surface_binding::SurfaceBinding,
+        tasty_ipc::favorites::Change,
+    )>,
     /// 로컬 mirror ID → 서버 workspace ID. 표시 이름과 서버 ID를 분리한다.
     #[cfg(feature = "gui")]
     pub(crate) mirror_workspace_ids: std::collections::HashMap<u32, u32>,
@@ -250,6 +261,10 @@ impl RemoteState {
                 explorer_writable: std::collections::HashSet::new(),
                 #[cfg(feature = "gui")]
                 explorer_hosts: std::collections::HashMap::new(),
+                #[cfg(feature = "gui")]
+                remote_favorites: Default::default(),
+                #[cfg(feature = "gui")]
+                pending_favorites: Vec::new(),
                 #[cfg(feature = "gui")]
                 mirror_workspace_ids: Default::default(),
                 #[cfg(feature = "gui")]
@@ -493,7 +508,9 @@ mod tests {
         use crate::adapters::ui::dialog::renaming_line;
         use crate::adapters::ui::surface::explorer::create::remote_waiting;
         let host = |label: &str, needs_update| ExplorerRemoteHost {
+            favorites_allowed: false,
             label: label.into(),
+            syntax: tasty_remote::remote_path_syntax::RemoteSyntax::Unknown,
             needs_update,
         };
         // 옛 Tasty: 이름이 있으면 이름을 넣고, 비면 호스트 없는 안내다.

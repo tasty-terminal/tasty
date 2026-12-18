@@ -6,6 +6,7 @@
 //! `key_hold` 시험이 보고, 이 검사는 표의 자리만 본다. 계약: `docs/design/systems/webview.md`.
 
 use super::{repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 use crate::source_text::repo_relative;
 
 /// 엇나간 키가 지나는 경로.
@@ -29,7 +30,7 @@ fn squeeze(s: &str) -> String {
 fn sources() -> Vec<(String, String)> {
     let root = repo_root();
     let mut out = Vec::new();
-    let mut stack: Vec<_> = KEY_PATHS.iter().map(|rel| root.join(rel)).collect();
+    let mut stack: Vec<_> = KEY_PATHS.iter().map(|rel| root.join_local(rel)).collect();
     while let Some(path) = stack.pop() {
         if path.is_dir() {
             for entry in std::fs::read_dir(&path).expect("경로를 읽는다") {

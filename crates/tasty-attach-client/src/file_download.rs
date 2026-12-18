@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use std::time::{Duration, Instant, SystemTime};
 
@@ -160,7 +161,7 @@ impl Client {
             Some((false, _, _)) => return Err(Failure::Unsupported),
             Some((true, true, epoch)) => epoch.clone(),
         };
-        self.sweep_old_runs(SystemTime::now());
+        self.sweep_old_runs(tasty_utils::time::now_system());
         self.next_id += 1;
         let id = self.next_id;
         self.downloads.insert(
@@ -395,13 +396,15 @@ impl Client {
 
     /// 실행별 폴더를 만들고 원래 이름의 파일을 새로 만든다.
     fn open_target(root: &Path, id: u64, d: &mut Download) -> Result<(), Failure> {
-        let stamp = SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |t| t.as_millis());
-        let run_dir = root.join(format!("{stamp}-{}-{id}", std::process::id()));
+        let stamp = tasty_utils::time::duration_since(
+            tasty_utils::time::now_system(),
+            std::time::UNIX_EPOCH,
+        )
+        .map_or(0, |t| t.as_millis());
+        let run_dir = root.join_local(format!("{stamp}-{}-{id}", std::process::id()));
         std::fs::create_dir_all(&run_dir).map_err(|_| Failure::LocalWrite)?;
         d.run_dir = Some(run_dir.clone());
-        let path = run_dir.join(&d.file_name);
+        let path = run_dir.join_local(&d.file_name);
         let file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -443,10 +446,9 @@ impl Client {
             .collect();
         for entry in entries.flatten() {
             let path = entry.path();
-            let old = entry
-                .metadata()
-                .and_then(|m| m.modified())
-                .is_ok_and(|at| now.duration_since(at).is_ok_and(|age| age > RUN_KEEP));
+            let old = entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| {
+                tasty_utils::time::duration_since(now, at).is_ok_and(|age| age > RUN_KEEP)
+            });
             if old
                 && !active.contains(&&path)
                 && let Err(error) = std::fs::remove_dir_all(&path)
@@ -460,16 +462,16 @@ impl Client {
 #[test]
 fn starting_a_download_removes_run_folders_older_than_a_day() {
     let root = tempfile::tempdir().unwrap();
-    let old = root.path().join("old-run");
-    let fresh = root.path().join("fresh-run");
+    let old = root.path().join_local("old-run");
+    let fresh = root.path().join_local("fresh-run");
     std::fs::create_dir_all(&old).unwrap();
     std::fs::create_dir_all(&fresh).unwrap();
     let client = Client::new(root.path().to_path_buf());
-    let later = SystemTime::now() + RUN_KEEP + Duration::from_secs(60);
+    let later = tasty_utils::time::now_system() + RUN_KEEP + Duration::from_secs(60);
     client.sweep_old_runs(later);
     assert!(!old.exists());
     assert!(!fresh.exists(), "both are older than a day at `later`");
     std::fs::create_dir_all(&fresh).unwrap();
-    client.sweep_old_runs(SystemTime::now());
+    client.sweep_old_runs(tasty_utils::time::now_system());
     assert!(fresh.exists());
 }

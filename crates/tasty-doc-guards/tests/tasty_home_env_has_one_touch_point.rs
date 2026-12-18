@@ -11,6 +11,7 @@
 //! 소스 형태를 검사하므로 모든 환경 변경 경로의 안전성을 증명하지는 않는다.
 
 use std::path::{Path, PathBuf};
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::source_text::mask_non_code;
 
@@ -98,7 +99,7 @@ fn visit(dir: &Path, offenders: &mut Vec<String>, scanned: &mut usize) {
 fn tasty_home_env_is_only_touched_through_the_guard() {
     let mut offenders = Vec::new();
     let mut scanned = 0usize;
-    visit(&repo_root().join("src"), &mut offenders, &mut scanned);
+    visit(&repo_root().join_local("src"), &mut offenders, &mut scanned);
 
     assert!(
         scanned >= MIN_SCANNED_FILES,
@@ -114,7 +115,7 @@ fn tasty_home_env_is_only_touched_through_the_guard() {
 /// 공유 파일에서 가드와 복원 타입의 정의가 사라지면 경로만 남은 예외가 되므로 확인한다.
 #[test]
 fn the_owner_still_defines_the_guard_that_justifies_its_exemption() {
-    let raw = std::fs::read_to_string(repo_root().join(OWNER))
+    let raw = std::fs::read_to_string(repo_root().join_local(OWNER))
         .unwrap_or_else(|e| panic!("{OWNER} 을 못 읽었다: {e}"));
     let code = mask_non_code(&raw);
     for needle in [
@@ -136,7 +137,7 @@ fn the_owner_still_defines_the_guard_that_justifies_its_exemption() {
 /// 실제 직접 사용이 생기기 전에도 공용 락의 가시성 변경을 검출한다.
 #[test]
 fn the_lock_declaration_stays_module_private() {
-    let raw = std::fs::read_to_string(repo_root().join(OWNER))
+    let raw = std::fs::read_to_string(repo_root().join_local(OWNER))
         .unwrap_or_else(|e| panic!("{OWNER} 을 못 읽었다: {e}"));
     let code = mask_non_code(&raw);
 
@@ -165,7 +166,7 @@ fn the_floor_refuses_to_believe_an_empty_walk() {
     let mut offenders = Vec::new();
     let mut scanned = 0usize;
     visit(
-        &repo_root().join("src-does-not-exist"),
+        &repo_root().join_local("src-does-not-exist"),
         &mut offenders,
         &mut scanned,
     );

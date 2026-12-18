@@ -15,7 +15,7 @@ use tasty_model::{SortColumn, SortDir};
 use crate::core::file_kind::{FileKind, file_kind};
 
 /// `Default` 는 OS 에서 읽지 않은 항목(`..` 행·원격 응답·시험 견본)을 만들 때 나머지 칸을 채운다.
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct DirEntryInfo {
     /// 원격 응답에는 없다. client가 조회 경로와 name으로 만들며 GUI에서만 사용한다.
     #[cfg(feature = "gui")]
@@ -273,6 +273,7 @@ pub(crate) fn group_digits(n: u64) -> String {
 #[allow(clippy::let_underscore_must_use)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn digits_are_grouped_by_three() {
@@ -449,8 +450,8 @@ mod tests {
             .tempdir()
             .expect("temp dir");
         let tmp = scratch.path().to_path_buf();
-        std::fs::create_dir_all(tmp.join("sub")).unwrap();
-        std::fs::write(tmp.join("a.txt"), b"hello").unwrap();
+        std::fs::create_dir_all(tmp.join_local("sub")).unwrap();
+        std::fs::write(tmp.join_local("a.txt"), b"hello").unwrap();
         let mut entries = read_dir_entries(&tmp).unwrap();
         sort_entries(&mut entries, SortColumn::Name, SortDir::Asc);
         assert_eq!(entries.len(), 2);
@@ -467,11 +468,11 @@ mod tests {
     fn links_take_their_kind_from_the_target_and_a_broken_link_is_not_a_folder() {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
-        std::fs::create_dir(d.join("real")).unwrap();
-        std::fs::write(d.join("file.md"), b"hello").unwrap();
-        std::os::unix::fs::symlink(d.join("real"), d.join("dir_link")).unwrap();
-        std::os::unix::fs::symlink(d.join("file.md"), d.join("file_link.md")).unwrap();
-        std::os::unix::fs::symlink(d.join("gone"), d.join("broken")).unwrap();
+        std::fs::create_dir(d.join_local("real")).unwrap();
+        std::fs::write(d.join_local("file.md"), b"hello").unwrap();
+        std::os::unix::fs::symlink(d.join_local("real"), d.join_local("dir_link")).unwrap();
+        std::os::unix::fs::symlink(d.join_local("file.md"), d.join_local("file_link.md")).unwrap();
+        std::os::unix::fs::symlink(d.join_local("gone"), d.join_local("broken")).unwrap();
         let entries = read_dir_entries(d).unwrap();
         let find = |name: &str| entries.iter().find(|e| e.name == name).unwrap();
         assert!(find("dir_link").is_dir);
@@ -522,7 +523,7 @@ mod tests {
     #[test]
     fn listing_an_untouched_file_again_keeps_its_content_key() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.txt");
+        let path = dir.path().join_local("a.txt");
         let first = write_at(&path, b"same", 1_000_000);
         let again = read_dir_entries(dir.path()).unwrap().remove(0);
         assert_eq!(first.content_key(), again.content_key());
@@ -534,9 +535,9 @@ mod tests {
     #[test]
     fn a_rewrite_with_the_same_size_and_modified_time_gets_a_new_key_on_unix() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.txt");
+        let path = dir.path().join_local("a.txt");
         let old = write_at(&path, b"aaaa", 1_000_000);
-        std::thread::sleep(std::time::Duration::from_millis(50));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(50));
         let new = write_at(&path, b"bbbb", 1_000_000);
         assert_eq!((old.size, old.modified), (new.size, new.modified));
         assert!(old.change.is_some());
@@ -546,11 +547,12 @@ mod tests {
 
 #[cfg(test)]
 mod cancellation_tests {
+    use tasty_utils::local_path::LocalPathExt as _;
     #[test]
     fn a_cancelled_directory_scan_checks_before_reading_the_next_entry() {
         let dir = tempfile::tempdir().unwrap();
         for i in 0..100 {
-            std::fs::write(dir.path().join(format!("item{i}")), b"").unwrap();
+            std::fs::write(dir.path().join_local(format!("item{i}")), b"").unwrap();
         }
         let mut checked = 0;
         let entries = super::read_dir_entries_while(dir.path(), || {

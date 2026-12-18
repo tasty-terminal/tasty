@@ -98,6 +98,7 @@ pub(crate) fn localize(err: &PortFileError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn english_lang_values_match_the_crate_default_rendering() {
@@ -126,7 +127,7 @@ mod tests {
     fn a_port_file_next_to_a_stale_instance_record_is_reported_as_exited() {
         use tasty_ipc::instance_file::{self, InstanceRecord};
         let home = tempfile::tempdir().unwrap();
-        let port_file = home.path().join("tasty.port");
+        let port_file = home.path().join_local("tasty.port");
         std::fs::write(&port_file, "4321").unwrap();
         let port_file = port_file.to_str().unwrap();
         assert_eq!(exited_owner(Some(port_file), 4321), None);

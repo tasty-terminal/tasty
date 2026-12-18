@@ -25,6 +25,7 @@
 //! 쓰지 않은 이유와 대신 지키는 규칙은 docs/dev-guide/plugin-packaging.md의 "계약 호환 가드" 절이다.
 
 use std::collections::BTreeSet;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::epaint_fork;
 #[cfg(unix)]
@@ -39,7 +40,7 @@ use tasty_doc_guards::repo_root;
 use tasty_doc_guards::temp_scratch::Scratch;
 
 fn lock() -> Lock {
-    let path = repo_root().join(LOCK_FILE);
+    let path = repo_root().join_local(LOCK_FILE);
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{}를 읽지 못했다: {e}", path.display()));
     parse_lock(&text)
@@ -80,7 +81,7 @@ const CRATES_DIR_FLOOR: Floor = Floor {
 /// 배포 스크립트는 잠금 파일의 `bundle = true` 산출물만 싣고 workspace 플러그인은 싣지 않는다.
 #[cfg(unix)]
 fn workspace_ids_claiming_to_ship(root: &std::path::Path) -> BTreeSet<String> {
-    let crates = walk_dirs_with_floor(&root.join("crates"), root, &CRATES_DIR_FLOOR, &|_| {
+    let crates = walk_dirs_with_floor(&root.join_local("crates"), root, &CRATES_DIR_FLOOR, &|_| {
         Pick::TakeAndStop
     })
     .unwrap_or_else(|why| panic!("{why}"));
@@ -95,7 +96,7 @@ fn workspace_ids_claiming_to_ship(root: &std::path::Path) -> BTreeSet<String> {
         if !name.starts_with("tasty-plugin-") {
             continue;
         }
-        let Ok(text) = std::fs::read_to_string(krate.path.join("tasty-plugin.toml")) else {
+        let Ok(text) = std::fs::read_to_string(krate.path.join_local("tasty-plugin.toml")) else {
             continue;
         };
         if let Some(id) =
@@ -154,7 +155,7 @@ fn id_sets_in_const(src: &str, name: &str) -> Vec<BTreeSet<String>> {
 }
 
 fn read(rel: &str) -> String {
-    std::fs::read_to_string(repo_root().join(rel))
+    std::fs::read_to_string(repo_root().join_local(rel))
         .unwrap_or_else(|e| panic!("{rel}를 읽지 못했다: {e}"))
 }
 
@@ -661,7 +662,7 @@ fn the_lock_matches_the_host_contract() {
 #[test]
 #[ignore = "release check: scripts/release-epaint-check.sh"]
 fn the_release_fork_and_lock_match_the_contract_row() {
-    let cargo_lock = std::fs::read_to_string(repo_root().join("Cargo.lock"))
+    let cargo_lock = std::fs::read_to_string(repo_root().join_local("Cargo.lock"))
         .unwrap_or_else(|e| panic!("Cargo.lock를 읽지 못했다: {e}"));
     let row = epaint_fork::select_row(&cargo_lock).unwrap_or_else(|e| panic!("{e}"));
     let problems = epaint_fork::common_crate_problems(&cargo_lock);
@@ -691,7 +692,7 @@ fn the_release_fork_matches_the_contract_row() {
 }
 
 fn release_fork_check() -> (&'static str, String) {
-    let cargo_lock = match std::fs::read_to_string(repo_root().join("Cargo.lock")) {
+    let cargo_lock = match std::fs::read_to_string(repo_root().join_local("Cargo.lock")) {
         Ok(text) => text,
         Err(e) => return ("objects-missing", format!("Cargo.lock를 읽지 못했다: {e}")),
     };
@@ -1283,6 +1284,10 @@ fn harness_rc_in(
 /// `staging` 대상이 루트로 들어간 뒤 `$root`를 다시 풀어 스텁을 찾지 못한다(RC 127).
 #[cfg(unix)]
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "독립 빌드 도구의 fixture와 실제 절대 경로 대조"
+)]
 fn the_harness_runs_the_same_under_a_relative_tmpdir() {
     let dir = Scratch::new("lock-harness-relative-tmpdir");
     let base = std::path::absolute(dir.path()).expect("임시 폴더의 절대 경로");
@@ -1314,6 +1319,10 @@ fn the_harness_runs_the_same_under_a_relative_tmpdir() {
 /// source한 저장소 루트에서 상대 경로로 빌드·서명·스테이징을 잇기 때문이다.
 #[cfg(unix)]
 #[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "독립 빌드 도구의 fixture와 실제 절대 경로 대조"
+)]
 fn a_package_target_that_leaves_the_repo_root_is_rejected() {
     let helper = read("scripts/lib/bundled-plugins.sh");
     // ./ 를 붙여 상속된 CDPATH가 하네스 밖의 scripts 폴더를 고르지 않게 한다.

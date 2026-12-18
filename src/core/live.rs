@@ -6,6 +6,7 @@ pub(crate) struct LiveDomainState {
     pub(crate) occupancy: crate::core::attach::OccupancyRegistry,
     pub(crate) surface_titles: HashMap<u32, tasty_model::SurfaceTitle>,
     pub(crate) last_key_input: HashMap<u32, std::time::Instant>,
+    pub(crate) busy_reports: BusyReports,
     pub(crate) busy_surfaces: std::collections::HashSet<u32>,
     // attention은 여러 알림 원인이 공유하며 알림 패널 항목과는 별도 상태다.
     pub(crate) attention: crate::core::state::attention::AttentionStore,
@@ -47,6 +48,7 @@ impl Default for LiveDomainState {
             occupancy: Default::default(),
             surface_titles: HashMap::new(),
             last_key_input: HashMap::new(),
+            busy_reports: BusyReports::default(),
             busy_surfaces: std::collections::HashSet::new(),
             attention: crate::core::state::attention::AttentionStore::default(),
             mouse_capture_disabled_surfaces: std::collections::HashSet::new(),
@@ -92,5 +94,48 @@ impl LiveDomainState {
         self.disconnected_surfaces.contains(&id)
             || self.display_modes.is_minimized(id)
             || (self.occupancy.is_hard_occupied(id) && !self.occupancy.shows_readonly(id))
+    }
+}
+
+/// None is the shared CLI/agent report. A plugin may only retract its own report.
+#[derive(Default)]
+pub(crate) struct BusyReports {
+    sources: HashMap<u32, std::collections::HashSet<Option<String>>>,
+    changed: bool,
+}
+
+impl BusyReports {
+    pub(crate) fn contains(&self, sid: u32) -> bool {
+        self.sources.contains_key(&sid)
+    }
+
+    pub(crate) fn set(&mut self, sid: u32, source: Option<String>, busy: bool) {
+        let before = self.contains(sid);
+        if busy {
+            self.sources.entry(sid).or_default().insert(source);
+        } else if let Some(sources) = self.sources.get_mut(&sid) {
+            sources.remove(&source);
+            if sources.is_empty() {
+                self.sources.remove(&sid);
+            }
+        }
+        self.changed |= self.contains(sid) != before;
+    }
+
+    pub(crate) fn forget(&mut self, sid: u32) {
+        self.changed |= self.sources.remove(&sid).is_some();
+    }
+
+    pub(crate) fn retain_plugins(&mut self, keep: impl Fn(&str) -> bool) {
+        let before = self.sources.len();
+        self.sources.retain(|_, sources| {
+            sources.retain(|source| source.as_deref().is_none_or(&keep));
+            !sources.is_empty()
+        });
+        self.changed |= self.sources.len() != before;
+    }
+
+    pub(crate) fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
     }
 }

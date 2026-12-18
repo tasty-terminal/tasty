@@ -3,6 +3,13 @@
 //! 플러그인 매니페스트의 형식과 기본 검증.
 //! 파일 감지 규칙 등 호스트 타입이 필요한 추가 검증은 plugin_bridge::manifest_validate에서 한다.
 
+mod api_compat;
+
+/// Whether this host implements the required plugin API.
+pub fn supports_api(required: &str) -> bool {
+    api_compat::supports(HOST_API_VERSION, required)
+}
+
 pub mod caller_context;
 pub mod host_actions;
 pub mod host_version;
@@ -55,5 +62,5 @@ pub use types::{
     PresetFieldInputType, SelectOptionDecl, SettingsCategory, SettingsConditionDecl,
     SettingsItemDecl, SettingsPageContribute, SettingsRuleDecl, StripInheritedEnvDecl,
     SurfaceKindDecl, SurfaceKindRendering, ToolAction, ToolContribute, WEBVIEW_COLOR_SCHEMES,
-    WEBVIEW_ZOOM_MAX, WEBVIEW_ZOOM_MIN, WebViewDefaultsDecl, WindowContribute, WindowSizeHint,
+    WEBVIEW_ZOOM_MAX, WEBVIEW_ZOOM_MIN, WebViewDefaultsDecl,
 };

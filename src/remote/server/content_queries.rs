@@ -50,9 +50,7 @@ fn list_dir_for_request(
     dir: &str,
 ) -> Result<(String, Vec<crate::core::fs_list::DirEntryInfo>), String> {
     let path = if dir.trim().is_empty() {
-        directories::BaseDirs::new()
-            .map(|d| d.home_dir().to_path_buf())
-            .ok_or_else(|| "no home directory".to_string())?
+        tasty_utils::path::os_home_dir().ok_or_else(|| "no home directory".to_string())?
     } else {
         std::path::PathBuf::from(dir)
     };
@@ -239,6 +237,8 @@ fn log_entry_wire(e: &tasty_git_core::LogEntry) -> serde_json::Value {
         "summary": e.summary,
         "author": e.author,
         "time": e.time,
+        "unix_secs": e.unix_secs,
+        "offset_minutes": e.offset_minutes,
         "refs": e.refs,
     })
 }
@@ -540,9 +540,9 @@ mod markdown_changed_tests {
     use crate::core::attach::OccupancyRegistry;
     use crate::runtime::surface_registry::KindCapabilities;
 
-    /// 아무것도 선언하지 않은 kind가 등록 때 받는 능력.
+    /// 시험에서 번들 선언을 대신하는 능력.
     fn caps(kind: &str, plugin: &str) -> KindCapabilities {
-        KindCapabilities::resolve(&Default::default(), kind, plugin)
+        KindCapabilities::fixture(kind, plugin)
     }
     use tasty_ipc::stream::StreamTag;
     use tasty_ipc::stream_hub::StreamHub;
@@ -630,6 +630,7 @@ mod markdown_changed_tests {
 #[cfg(test)]
 mod content_request_tests {
     use super::markdown_content_for_request;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     /// 원문 제공은 소유 plugin이 `mirror_content`를 선언한 kind에만 한다. id 접두사는 보지 않는다.
     #[test]
@@ -639,7 +640,7 @@ mod content_request_tests {
             crate::runtime::engine_session::EngineSession::new(80, 24, waker).expect("engine");
         let mut engine = session.borrow_mut();
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.txt");
+        let file = dir.path().join_local("a.txt");
         std::fs::write(&file, "body").unwrap();
         let (tx, _rx) = std::sync::mpsc::channel();
         for (sid, kind, mirror_content) in [(11, "notes", true), (12, "plainweb", false)] {
@@ -675,6 +676,28 @@ mod content_request_tests {
 #[cfg(test)]
 mod git_query_tests {
     use super::*;
+
+    #[test]
+    fn git_log_times_are_optional_on_read_and_count_toward_the_wire_budget() {
+        let old = serde_json::json!({"oid_short":"abc","summary":"","author":"","time":"1970-01-01 00:00","refs":[]});
+        let mut entry: tasty_git_core::LogEntry = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!((entry.unix_secs, entry.offset_minutes), (None, None));
+        entry.unix_secs = Some(-60);
+        entry.offset_minutes = Some(-240);
+        let item = log_entry_wire(&entry);
+        assert_eq!(item["unix_secs"].as_i64(), Some(-60));
+        assert_eq!(item["offset_minutes"].as_i64(), Some(-240));
+        assert_eq!(item["time"], old["time"]);
+        let size = serde_json::to_vec(&item).unwrap().len();
+        assert_eq!(
+            cap_wire_values(size - 1, vec![item.clone()]),
+            (vec![], true)
+        );
+        assert_eq!(
+            cap_wire_values(size, vec![item.clone()]),
+            (vec![item], false)
+        );
+    }
 
     #[test]
     fn cap_wire_values_stops_before_exceeding_budget() {

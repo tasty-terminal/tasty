@@ -1,8 +1,9 @@
 //! Check selected View geometry/admission boundaries, not arbitrary transitive calls.
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn read(path: &str) -> String {
-    strip_comments(&std::fs::read_to_string(repo_root().join(path)).unwrap())
+    strip_comments(&std::fs::read_to_string(repo_root().join_local(path)).unwrap())
 }
 fn without_direct_ratio_write(source: &str) -> bool {
     ["update_ratio_for_rect(", "pane_layout_mut(", ".layout_mut("]

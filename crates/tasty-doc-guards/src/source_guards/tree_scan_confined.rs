@@ -10,10 +10,11 @@
 //! 도는 일이라, `tree` 모듈 안(`tree/selection.rs`의 `selection_nodes`)에서 돈다.
 
 use super::{fn_body, repo_root, strip_comments};
+use crate::local_path::LocalPathExt as _;
 
 fn read(rel: &str) -> String {
     strip_comments(
-        &std::fs::read_to_string(repo_root().join(rel))
+        &std::fs::read_to_string(repo_root().join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 을 읽지 못했다: {e}"))
             .replace("\r\n", "\n"),
     )

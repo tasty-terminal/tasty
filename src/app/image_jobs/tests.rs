@@ -3,6 +3,7 @@ use super::{ImageJobRejected, ImageWorker, MAX_HELD_BYTES, MAX_JOBS};
 use crate::runtime::surface_binding::SurfaceBinding;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::{holds_by, holds_by_every};
 
 fn worker<T: Send + 'static>() -> (ImageWorker<T>, mpsc::Receiver<()>) {
@@ -26,7 +27,7 @@ fn wait_results<T: Send + 'static>(worker: &mut ImageWorker<T>, count: usize) ->
             if last || std::mem::replace(&mut started, true) {
                 done.extend(worker.take_results());
                 if !last {
-                    std::thread::sleep(Duration::from_millis(1));
+                    tasty_utils::time::sleep(Duration::from_millis(1));
                 }
             }
             done.len() >= count
@@ -428,7 +429,7 @@ fn a_stored_capture_is_saved_in_the_given_folder_and_published() {
     let png = tiny_png();
     let stage = run_capture_job(
         &clipboard,
-        Some(dir.path().join("screenshots")),
+        Some(dir.path().join_local("screenshots")),
         "../cap.png",
         spool_with(&png),
         true,
@@ -437,7 +438,7 @@ fn a_stored_capture_is_saved_in_the_given_folder_and_published() {
     let CaptureStage::Published(saved) = stage else {
         panic!("published in the worker");
     };
-    let path = dir.path().join("screenshots").join("cap.png");
+    let path = dir.path().join_local("screenshots").join_local("cap.png");
     assert_eq!(saved.path, path.to_string_lossy());
     assert_eq!(std::fs::read(&path).expect("saved"), png);
     assert_eq!(clipboard.read_text().expect("text"), saved.path);
@@ -484,7 +485,7 @@ fn a_prepared_capture_is_published_on_the_event_loop() {
             result: Ok(stage),
         },
     ));
-    let path = dir.path().join("cap.png");
+    let path = dir.path().join_local("cap.png");
     assert_eq!(
         clipboard.read_text().expect("published"),
         path.to_string_lossy()

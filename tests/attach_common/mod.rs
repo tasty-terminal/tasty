@@ -12,6 +12,7 @@ use std::io::Write;
 use std::net::TcpStream;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::{Value, json};
 use tasty_ipc::connection_record::{
@@ -76,7 +77,7 @@ pub fn server_record(port: u16) -> ConnectionRecord {
     entries
         .filter_map(Result::ok)
         .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
-        .map(|entry| record_path_for(&entry.path().join(super::common::TEST_PORT_FILE)))
+        .map(|entry| record_path_for(&entry.path().join_local(super::common::TEST_PORT_FILE)))
         .filter_map(|path| read_record(&path).ok())
         .find(|record| record.port == port)
         .unwrap_or_else(|| panic!("no connection record of this test process is for port {port}"))
@@ -85,7 +86,7 @@ pub fn server_record(port: u16) -> ConnectionRecord {
 /// 이 시험 프로세스의 기기 키. 실제 데이터 루트 밖의 고정 폴더에 둔다.
 pub fn client_key() -> remote_link::DeviceKey {
     // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
-    remote_link::device_key_in(&std::env::temp_dir().join("tasty-attach-test-client-key"))
+    remote_link::device_key_in(&std::env::temp_dir().join_local("tasty-attach-test-client-key"))
         .expect("attach test client key")
 }
 

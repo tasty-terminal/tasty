@@ -22,7 +22,7 @@
 
 | 호출자 | 판정 |
 |---|---|
-| Local | 통과한다 |
+| Local | 로컬 TCP에서는 연결 인증을 통과하고 세션을 지정하지 않은 호출이다. 메서드 권한 검사를 통과한다 |
 | Plugin | `method_meta` 에 있고 `plugin_callable` 이면 통과한다. `local_only`·debug 메서드는 `NotPluginCallable`, 표에 없는 이름은 `UnknownMethod` 로 거절한다 |
 | Agent | `method_meta` 의 `required` 토큰을 세션 권한이 모두 가져야 통과한다. 없으면 `MissingPermission`(-32001)과 capability elevation 요청이 생긴다 |
 
@@ -82,7 +82,7 @@ alias는 canonical 이름으로 판정·집계한다.
 | `ui.popup` | `popup.declare` · `popup.show` · `popup.close` | — |
 | `ui.banner` | `banner.declare` · `banner.open` · `banner.close` | — |
 | `ui.settings_page` | `settings.get_plugin_setting` · `settings.initialize_input_rule` | 입력 기본값은 호출자/앱별 최초 등록만 허용하며 기존 규칙·사용자 삭제를 덮어쓰지 않음. plugin 의 입력 기본값은 `on_start` 안에서만(밖이면 `-32024`) |
-| `window.spawn` | 없음 | 없음 |
+| `window.spawn` | `window.declare` · `window.undeclare` · `window.open` | — |
 | `file_handler.define` | 없음 | 없음 |
 | `hook_handler.define` | 없음 | 없음 |
 | `completion_strategy.define` | 없음 | 없음 |
@@ -101,7 +101,7 @@ raw memory KV에서 tasty. 접두사는 호스트 전용이다. plugin·agent는
 토큰 이름은 넓은 범주를 가리키지만, 그 토큰이 지금 여는 호스트 IPC 는 표의 가운데 열이 전부다. 특히:
 
 - **`clipboard.read` 는 `image.paste` 만 연다.** 클립보드 내용을 읽는 번들 plugin(clipboard-viewer)은 호스트를 거치지 않고 자기 프로세스에서 직접 OS 클립보드를 읽는다([플러그인 제작 가이드](plugin-development.md)) — 그 읽기는 이 토큰이 통제하지 않는다.
-- **`process.spawn` · `window.spawn` · `ui.tool_item` · `file_handler.*` · `hook_handler.*` · `completion_strategy.define` · `ext:<plugin_id>` 는 아무 IPC 도 열지 않는다.** 요구하는 메서드가 없어 Agent 세션에 부여해도 달라지는 것이 없다.
+- **`process.spawn` · `ui.tool_item` · `file_handler.*` · `hook_handler.*` · `completion_strategy.define` · `ext:<plugin_id>` 는 아무 IPC 도 열지 않는다.** 요구하는 메서드가 없어 Agent 세션에 부여해도 달라지는 것이 없다.
 
 토큰을 넓은 이름 그대로 읽으면 Agent 세션 발급이 실제보다 큰 권한을 넘기는 것처럼 보인다. 반대 방향의 오해가 더 중요하다 — **Agent 프로세스가 자기 손으로 하는 일은 어느 토큰도 막지 못한다**(아래 [한계](#한계)).
 

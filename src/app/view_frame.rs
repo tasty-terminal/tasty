@@ -291,7 +291,7 @@ impl App {
         super::webview_sync::synchronize(
             view,
             &mut session.borrow_mut(),
-            self.plugin_manager.as_ref(),
+            self.plugin_manager.as_mut(),
             &self.services.navigation_proofs,
         );
         // 같은 프레임 동기화가 정한 모드·그림 위치로 창 단위 오버레이 host 를 맞춘다.
@@ -621,12 +621,10 @@ mod tests {
             "com.tasty.html".into(),
             "html".into(),
         )
-        .with_capabilities(
-            crate::runtime::surface_registry::KindCapabilities::undeclared(
-                "html",
-                "com.tasty.html",
-            ),
-        );
+        .with_capabilities(crate::runtime::surface_registry::KindCapabilities::fixture(
+            "html",
+            "com.tasty.html",
+        ));
         remote.with_html_script(|st| {
             st.on_host_load_requested();
             st.on_load_started();

@@ -244,6 +244,7 @@ mod tests {
     use crate::adapters::ui::font_judge::fixtures::{
         VALID, negative_height, not_a_font, table_record, whole_file, without_table,
     };
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn caption_px() -> f32 {
         tasty_themes::mocha_fallback().font_size_caption.value()
@@ -326,7 +327,7 @@ mod tests {
 
     fn assert_custom_font_falls_back(bytes: Vec<u8>) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, bytes).unwrap();
         let (appearance, eff) = appearance_with_custom_font(&path);
 
@@ -385,7 +386,7 @@ mod tests {
     #[test]
     fn a_custom_font_with_glyphs_over_the_atlas_stays_in_use_and_draws() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, tiny_units_per_em()).unwrap();
         let (appearance, eff) = appearance_with_custom_font(&path);
         let build = build_font_definitions(&appearance, Some(("preview_default", &eff)));
@@ -412,7 +413,7 @@ mod tests {
     #[test]
     fn a_custom_font_egui_can_load_is_used_first() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("x.ttf");
+        let path = dir.path().join_local("x.ttf");
         std::fs::write(&path, VALID).unwrap();
         let (appearance, eff) = appearance_with_custom_font(&path);
 
@@ -554,7 +555,7 @@ mod tests {
     #[test]
     fn a_refused_custom_font_leaves_a_valid_named_font_first() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bad.ttf");
+        let path = dir.path().join_local("bad.ttf");
         std::fs::write(&path, not_a_font()).unwrap();
         let mut eff = eff_named("Some Family");
         eff.custom_font_path = path.display().to_string();

@@ -1,6 +1,7 @@
 //! Bounded document roots persist after entry EOF, retaining original directory authorization.
 use super::*;
 use std::path::Path;
+use tasty_utils::local_path::LocalPathExt as _;
 
 type Slot = Arc<Mutex<Option<Arc<Entry>>>>;
 #[derive(Clone)]
@@ -61,7 +62,7 @@ impl Lease {
             let resource_path = Path::new(path)
                 .parent()
                 .ok_or("HTML source has no parent")?
-                .join(relative);
+                .join_local(relative);
             let mut source = tasty_remote::html_source::classify(resource_path.to_str(), None);
             if let HtmlSource::File { url, .. } = &mut source {
                 if let Some(query) = &self.query {

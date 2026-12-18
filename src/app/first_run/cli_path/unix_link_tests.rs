@@ -16,19 +16,19 @@ struct Fixture {
 /// 설치 폴더 `install/`에 진입점, 홈 `home/`, PATH에는 아무것도 없는 폴더 하나.
 fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    let entry = root.join("install").join("tasty");
+    let root = tasty_utils::path_resolve::canonical_native(dir.path()).unwrap();
+    let entry = root.join_local("install").join_local("tasty");
     executable(&entry);
-    let empty = root.join("empty");
+    let empty = root.join_local("empty");
     std::fs::create_dir_all(&empty).unwrap();
-    let home = root.join("home");
+    let home = root.join_local("home");
     std::fs::create_dir_all(&home).unwrap();
     let env = LinkEnv {
         entry_point: entry,
         host_path: Some(empty.into_os_string()),
         cwd: root.clone(),
         rc: Some(RcTarget {
-            path: home.join(".bashrc"),
+            path: home.join_local(".bashrc"),
             syntax: RcSyntax::Posix,
         }),
         home,
@@ -63,7 +63,7 @@ fn the_entry_folder_outside_the_host_path_is_unregistered() {
 #[test]
 fn the_entry_point_first_on_the_host_path_is_already_on_path() {
     let mut f = fixture();
-    f.env.host_path = Some(f.root.join("install").into_os_string());
+    f.env.host_path = Some(f.root.join_local("install").into_os_string());
     assert_eq!(f.env.detect(), CliPathStatus::AlreadyOnPath);
 }
 
@@ -71,9 +71,9 @@ fn the_entry_point_first_on_the_host_path_is_already_on_path() {
 #[test]
 fn the_tar_launcher_on_the_path_is_already_on_path() {
     let mut f = fixture();
-    let install = f.root.join("install");
-    executable(&install.join("tasty.bin"));
-    f.env.entry_point = super::super::entry_point_of(&install.join("tasty.bin"), None, None);
+    let install = f.root.join_local("install");
+    executable(&install.join_local("tasty.bin"));
+    f.env.entry_point = super::super::entry_point_of(&install.join_local("tasty.bin"), None, None);
     f.env.host_path = Some(install.into_os_string());
     assert_eq!(f.env.detect(), CliPathStatus::AlreadyOnPath);
 }
@@ -81,10 +81,11 @@ fn the_tar_launcher_on_the_path_is_already_on_path() {
 #[test]
 fn another_tasty_first_is_reported_with_its_path() {
     let mut f = fixture();
-    let other = f.root.join("other").join("tasty");
+    let other = f.root.join_local("other").join_local("tasty");
     executable(&other);
-    f.env.host_path =
-        Some(std::env::join_paths([f.root.join("other"), f.root.join("install")]).unwrap());
+    f.env.host_path = Some(
+        std::env::join_paths([f.root.join_local("other"), f.root.join_local("install")]).unwrap(),
+    );
     assert_eq!(f.env.detect(), CliPathStatus::OtherFirst(other));
 }
 
@@ -138,7 +139,13 @@ fn registering_twice_changes_nothing_the_second_time() {
 #[test]
 fn a_link_folder_on_the_path_needs_no_rc_line() {
     let mut f = fixture();
-    f.env.host_path = Some(f.env.home.join(".local").join("bin").into_os_string());
+    f.env.host_path = Some(
+        f.env
+            .home
+            .join_local(".local")
+            .join_local("bin")
+            .into_os_string(),
+    );
     let (effects, status) = f.env.register(PathConsent::Granted);
     assert_eq!(effects, [ExternalEffect::CliPathLinked]);
     assert_eq!(status, CliPathStatus::AlreadyOnPath);
@@ -165,7 +172,7 @@ fn a_plain_file_in_place_of_the_link_is_a_conflict() {
 #[test]
 fn a_link_to_another_target_is_a_conflict() {
     let f = fixture();
-    let other = f.root.join("other").join("tasty");
+    let other = f.root.join_local("other").join_local("tasty");
     executable(&other);
     std::fs::create_dir_all(f.env.link_path().parent().unwrap()).unwrap();
     std::os::unix::fs::symlink(&other, f.env.link_path()).unwrap();
@@ -179,14 +186,14 @@ fn a_link_to_another_target_is_a_conflict() {
 fn a_dangling_link_is_broken_and_left_alone() {
     let f = fixture();
     std::fs::create_dir_all(f.env.link_path().parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(f.root.join("gone"), f.env.link_path()).unwrap();
+    std::os::unix::fs::symlink(f.root.join_local("gone"), f.env.link_path()).unwrap();
     assert_eq!(f.env.detect(), CliPathStatus::BrokenLink);
     let (effects, status) = f.env.register(PathConsent::Granted);
     assert!(effects.is_empty());
     assert_eq!(status, CliPathStatus::BrokenLink);
     assert_eq!(
         std::fs::read_link(f.env.link_path()).unwrap(),
-        f.root.join("gone")
+        f.root.join_local("gone")
     );
 }
 
@@ -210,10 +217,10 @@ fn rc_files_follow_the_shell() {
     } else {
         ".bashrc"
     };
-    assert_eq!(bash.path, home.join(expected_bash));
+    assert_eq!(bash.path, home.join_local(expected_bash));
     assert_eq!(
         rc_target_for("/usr/bin/zsh", home, &none).unwrap().path,
-        home.join(".zshrc")
+        home.join_local(".zshrc")
     );
     let custom = RcEnv {
         zdotdir: Some("/cfg/zsh".into()),
@@ -228,7 +235,7 @@ fn rc_files_follow_the_shell() {
     assert_eq!(fish.syntax, RcSyntax::Fish);
     assert_eq!(
         rc_target_for("fish", home, &none).unwrap().path,
-        home.join(".config/fish/config.fish")
+        home.join_local(".config/fish/config.fish")
     );
     let relative = RcEnv {
         zdotdir: Some("rel".into()),
@@ -236,7 +243,7 @@ fn rc_files_follow_the_shell() {
     };
     assert_eq!(
         rc_target_for("zsh", home, &relative).unwrap().path,
-        home.join(".zshrc")
+        home.join_local(".zshrc")
     );
     assert_eq!(rc_target_for("/bin/sh", home, &none), None);
     assert_eq!(rc_target_for("/usr/bin/nu", home, &none), None);
@@ -246,7 +253,7 @@ fn rc_files_follow_the_shell() {
 #[test]
 fn each_shell_reads_the_appended_line() {
     let dir = tempfile::tempdir().unwrap();
-    let home = dir.path().canonicalize().unwrap();
+    let home = tasty_utils::path_resolve::canonical_native(dir.path()).unwrap();
     let expect = format!("{}/.local/bin:", home.display());
     let mut ran = 0;
     for (shell, syntax, print) in [
@@ -257,7 +264,7 @@ fn each_shell_reads_the_appended_line() {
         let Ok(found) = tasty_utils::execution::ExecutionContext::capture(shell) else {
             continue;
         };
-        let rc = home.join(format!("{shell}.rc"));
+        let rc = home.join_local(format!("{shell}.rc"));
         std::fs::write(&rc, format!("{}\n", syntax.path_line())).unwrap();
         let script = format!(". '{}'; {print}", rc.display());
         let out = std::process::Command::new(&found.executable)
@@ -301,20 +308,20 @@ fn running_as_root() -> bool {
 fn the_bash_login_profile_is_the_first_existing_one() {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path();
-    assert_eq!(bash_login_profile(home), home.join(".bash_profile"));
-    std::fs::write(home.join(".profile"), "").unwrap();
-    assert_eq!(bash_login_profile(home), home.join(".profile"));
-    std::fs::write(home.join(".bash_login"), "").unwrap();
-    assert_eq!(bash_login_profile(home), home.join(".bash_login"));
-    std::fs::write(home.join(".bash_profile"), "").unwrap();
-    assert_eq!(bash_login_profile(home), home.join(".bash_profile"));
+    assert_eq!(bash_login_profile(home), home.join_local(".bash_profile"));
+    std::fs::write(home.join_local(".profile"), "").unwrap();
+    assert_eq!(bash_login_profile(home), home.join_local(".profile"));
+    std::fs::write(home.join_local(".bash_login"), "").unwrap();
+    assert_eq!(bash_login_profile(home), home.join_local(".bash_login"));
+    std::fs::write(home.join_local(".bash_profile"), "").unwrap();
+    assert_eq!(bash_login_profile(home), home.join_local(".bash_profile"));
 }
 
 /// `.profile`만 쓰던 홈에서는 `.profile`에 덧붙이고 `.bash_profile`을 만들지 않는다.
 #[test]
 fn registering_into_a_profile_only_home_keeps_using_the_profile() {
     let mut f = fixture();
-    let profile = f.env.home.join(".profile");
+    let profile = f.env.home.join_local(".profile");
     std::fs::write(&profile, "umask 022\n").unwrap();
     f.env.rc = Some(RcTarget {
         path: bash_login_profile(&f.env.home),
@@ -333,7 +340,7 @@ fn registering_into_a_profile_only_home_keeps_using_the_profile() {
         std::fs::read_to_string(&profile).unwrap(),
         format!("umask 022\n{}\n", RcSyntax::Posix.path_line())
     );
-    assert!(!f.env.home.join(".bash_profile").exists());
+    assert!(!f.env.home.join_local(".bash_profile").exists());
 }
 
 /// 프로필이 하나도 없으면 `.bash_profile`을 만들어 덧붙인다.
@@ -346,7 +353,7 @@ fn registering_into_a_home_without_profiles_creates_the_bash_profile() {
     });
     f.env.register(PathConsent::Granted);
     assert_eq!(
-        std::fs::read_to_string(f.env.home.join(".bash_profile")).unwrap(),
+        std::fs::read_to_string(f.env.home.join_local(".bash_profile")).unwrap(),
         format!("{}\n", RcSyntax::Posix.path_line())
     );
 }
@@ -450,10 +457,10 @@ fn a_link_target_lookup_error_is_a_failure_not_a_broken_link() {
         return;
     }
     let f = fixture();
-    let locked = f.root.join("locked");
+    let locked = f.root.join_local("locked");
     std::fs::create_dir_all(&locked).unwrap();
     std::fs::create_dir_all(f.env.link_path().parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(locked.join("tasty"), f.env.link_path()).unwrap();
+    std::os::unix::fs::symlink(locked.join_local("tasty"), f.env.link_path()).unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     let detected = f.env.detect();
     let (effects, registered) = f.env.register(PathConsent::Granted);
@@ -539,7 +546,7 @@ fn a_briefly_held_rc_lock_is_waited_for() {
         .unwrap();
     holder.lock().unwrap();
     let release = std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(200));
         drop(holder);
     });
     let (effects, status) = f.env.register(PathConsent::Granted);

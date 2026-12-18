@@ -22,6 +22,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -84,7 +85,7 @@ impl KnownPluginEntry {
 impl KnownPlugins {
     /// 데이터 루트의 known-plugins.toml 경로. 루트를 찾지 못하면 None.
     pub fn path() -> Option<PathBuf> {
-        tasty_utils::path::tasty_home().map(|h| h.join("known-plugins.toml"))
+        tasty_utils::path::tasty_home().map(|h| h.join_local("known-plugins.toml"))
     }
 
     /// 파일을 읽어 파싱. 파일이 없으면 빈 DB 반환 (Ok(default)). 다른 io 에러는

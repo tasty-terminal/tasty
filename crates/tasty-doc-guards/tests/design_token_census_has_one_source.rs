@@ -4,6 +4,7 @@
 //! doc-guards.yml이 경로 필터 없이 develop·release·main push·PR에서 실행한다.
 
 use std::path::PathBuf;
+use tasty_doc_guards::local_path::LocalPathExt as _;
 
 const CANONICAL: &str = "crates/tasty-design-tokens/tests/freshness.rs";
 const CRATE_DIR: &str = "crates/tasty-design-tokens";
@@ -25,7 +26,7 @@ fn repo_root() -> PathBuf {
 }
 
 fn read(rel: &str) -> String {
-    let path = repo_root().join(rel);
+    let path = repo_root().join_local(rel);
     std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{} 를 못 읽었다: {e}", path.display()))
 }
@@ -154,7 +155,7 @@ fn no_unregistered_census_phrase_lives_in_the_crate() {
     for (path, why) in EXCLUDED {
         assert!(!why.trim().is_empty(), "{path} 의 제외에 사유가 없다");
         assert!(
-            repo_root().join(path).exists(),
+            repo_root().join_local(path).exists(),
             "{path} 가 없다. 제외 명부에서 이동·삭제 여부를 확인한다."
         );
     }

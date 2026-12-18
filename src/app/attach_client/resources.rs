@@ -183,7 +183,7 @@ mod key_encoding_tests {
         let mut mirror = Terminal::new_detached(80, 24);
         mirror.note_resize_redraw_at(began - std::time::Duration::from_millis(50));
         let received = began + std::time::Duration::from_millis(1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
         bind_mirror_input(&mut mirror, 7, &tx, true);
         mirror.feed_bytes_at(b"new connection", received);
         assert_eq!(mirror.silence_since(), received);

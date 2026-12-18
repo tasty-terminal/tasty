@@ -7,6 +7,7 @@ use crate::recent_files::{Entry, MAX_ENTRIES};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasty_utils::batch_writer::{ManualClock, SystemClock};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -23,7 +24,7 @@ fn fixture_with(
     clock: Arc<dyn Clock>,
 ) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("state.db");
+    let path = dir.path().join_local("state.db");
     let db = crate::db::Db::open(&path).unwrap();
     prepare(&db.conn);
     let (parts, shared) = start(db, limits, clock, Arc::new(|| {})).unwrap();
@@ -61,7 +62,7 @@ fn settle_to(f: &mut Fixture, kind: &str, target: u64) {
             if last || std::mem::replace(&mut started, true) {
                 f.parts.poll();
                 if !last {
-                    std::thread::sleep(Duration::from_millis(1));
+                    tasty_utils::time::sleep(Duration::from_millis(1));
                 }
             }
             f.shared.recent.revisions(kind).committed >= target
@@ -214,8 +215,7 @@ fn two_windows_share_one_list_and_the_disk_holds_the_last_committed_one() {
 }
 
 fn wall_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .unwrap()
         .as_secs() as i64
 }
@@ -312,7 +312,7 @@ fn reopening_many_times_keeps_the_order_and_the_open_times() {
                 if last || std::mem::replace(&mut started, true) {
                     parts.poll();
                     if !last {
-                        std::thread::sleep(Duration::from_millis(1));
+                        tasty_utils::time::sleep(Duration::from_millis(1));
                     }
                 }
                 shared.recent.revisions("markdown").committed >= 1
@@ -585,7 +585,7 @@ fn adding_while_another_connection_holds_the_lock_returns_at_once() {
     let started = Instant::now();
     recent.add("markdown", "/a.md".into());
     let took = started.elapsed();
-    std::thread::sleep(Duration::from_millis(300));
+    tasty_utils::time::sleep(Duration::from_millis(300));
     assert_eq!(recent.revisions("markdown").committed, 0);
     blocker.execute_batch("ROLLBACK;").unwrap();
     settle_to(&mut f, "markdown", 1);
@@ -600,7 +600,7 @@ fn adding_while_another_connection_holds_the_lock_returns_at_once() {
 #[test]
 fn lock_contention_maps_to_busy_with_nothing_written() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("state.db");
+    let path = dir.path().join_local("state.db");
     let db = crate::db::Db::open(&path).unwrap();
     db.conn.busy_timeout(Duration::ZERO).unwrap();
     let mut executor =

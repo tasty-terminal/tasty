@@ -7,6 +7,7 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 use tasty_utils::file_replace::{self, Fingerprint};
+use tasty_utils::local_path::LocalPathExt as _;
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn write(dir: &Path, name: &str, secret: &str) -> Result<PathBuf> {
@@ -20,7 +21,7 @@ pub(crate) fn write(dir: &Path, name: &str, secret: &str) -> Result<PathBuf> {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
     }
-    let path = dir.join(name);
+    let path = dir.join_local(name);
     reject_link(&path)?;
     let _guard = file_replace::lock(&path)?;
     reject_link(&path)?;
@@ -73,7 +74,7 @@ fn reject_link(path: &Path) -> Result<()> {
 fn create(dir: &Path, name: &str) -> Result<(PathBuf, File)> {
     loop {
         let n = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temp = dir.join(format!(".{name}.tmp-{}-{n}", std::process::id()));
+        let temp = dir.join_local(format!(".{name}.tmp-{}-{n}", std::process::id()));
         #[cfg(windows)]
         let opened = tasty_utils::windows_private_file::create_private(&temp);
         #[cfg(not(windows))]
@@ -119,7 +120,7 @@ mod tests {
     #[test]
     fn wide_acl_is_replaced_with_verified_private_acl_and_no_temp_remains() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("key");
+        let path = dir.path().join_local("key");
         fs::write(&path, "old fixture").unwrap();
         let wide = std::process::Command::new("icacls.exe")
             .arg(&path)

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
+use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_ipc::connection_record::{ConnectionRecord, ConnectionToken, record_path_for};
 use tasty_ipc::remote_link::{
@@ -85,7 +86,7 @@ pub(crate) struct PeerAddress {
 /// 시험마다 새로 만들 필요가 없는 가짜 상대의 기기 키. 실제 데이터 루트 밖에 둔다.
 fn peer_key() -> remote_link::DeviceKey {
     // 이유: 시험 기기 키는 실행마다 같아도 된다. 동시에 처음 만들 때는 라이브러리가 먼저 게시한 키를 함께 읽는다(load_or_create).
-    remote_link::device_key_in(&std::env::temp_dir().join("tasty-test-fake-peer-key"))
+    remote_link::device_key_in(&std::env::temp_dir().join_local("tasty-test-fake-peer-key"))
         .expect("fake peer device key")
 }
 
@@ -96,7 +97,7 @@ pub(crate) fn serve(
     then: impl FnOnce(&PeerSide) + Send + 'static,
 ) -> (PeerAddress, Receiver<PeerSide>) {
     let dir = tempfile::tempdir().expect("record dir");
-    let record = record_path_for(&dir.path().join("tasty.port"));
+    let record = record_path_for(&dir.path().join_local("tasty.port"));
     serve_keeping(&record, Some(dir), INSTANCE, gates, then)
 }
 
@@ -198,7 +199,7 @@ pub(crate) fn serve_in_home(
     then: impl FnOnce(&PeerSide) + Send + 'static,
 ) -> (PeerAddress, Receiver<PeerSide>) {
     serve_at(
-        &record_path_for(&home.path().join("tasty.port")),
+        &record_path_for(&home.path().join_local("tasty.port")),
         gates,
         then,
     )
@@ -216,7 +217,7 @@ pub(crate) fn serve_self_in_home(
     home: &crate::test_support::TastyHomeGuard,
 ) -> (PeerAddress, Receiver<PeerSide>) {
     serve_keeping(
-        &record_path_for(&home.path().join("tasty.port")),
+        &record_path_for(&home.path().join_local("tasty.port")),
         None,
         tasty_ipc::instance::instance_id(),
         PeerGates::default(),

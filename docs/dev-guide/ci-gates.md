@@ -566,7 +566,9 @@ self-hosted 러너에서 도는 일반 검사 잡은 이전 실행의 `target/`�
   작업 폴더를 통째로 지우고(로그 `Deleting the contents of …`) 다시 받는다. 그때도 `Removing target/` 줄 없이
   `target-absent`로 시작한다.
 - 처음부터 빌드하는 잡: `build-check.yml`(release push·수동 패키징)은 checkout에 `clean: true`를 적어 둔다. `release.yml`은
-  기본값(`clean: true`)으로 태그 push와 수동 실행 모두 `target`을 지운다. 태그 push의 `build-macos`·`build-windows`·`build-linux-x64`는
+  기본값(`clean: true`)으로 패키징 전에 `target`을 지운다.
+
+  태그 push의 `build-macos`·`build-windows`·`build-linux-x64`는
   같은 커밋의 Build Check 실행이 남긴 패키지가 있으면 빌드하지 않고 그 패키지를 올린다. 그 패키지도 처음부터 빌드한 것이다
   ([Build Check 패키지 재사용](release.md#build-check-패키지-재사용)). 패키징 스크립트가 이전 실행의 산출물을
   고를 수 있어서다(`scripts/build-linux.sh`의 `ls -t target/debian/…`, `scripts/build-windows.ps1`의 DLL 수집).
@@ -962,16 +964,10 @@ grep -E '^test result:' gui-unit.log | grep -vc ' ok\.'
 `continue-on-error: true`이므로 실패가 잡을 차단하지 않는다. 차단 검사로 승격할 때는
 러너의 Xvfb 가용성과 연속 성공 기록을 확인한다.
 
-`gui_tests` 에 자동 채널이 없다. 각 시험이 `#[ignore]`이므로 디스플레이만 제공해서는
-실행되지 않는다. 수동 실행은 `--ignored`가 필요하며, 전용 디스플레이와 격리된 TASTY_HOME을
-사용한다. 검사 전 제품 바이너리가 현재 소스에서 빌드됐는지도 확인한다.
-
-```bash
-VERIFY_HOME=$(mktemp -d)
-env -u DISPLAY -u WAYLAND_DISPLAY TASTY_HOME="$VERIFY_HOME" \
-  xvfb-run -a --server-args="-screen 0 1920x1080x24" \
-  cargo test --workspace --locked --test gui_tests -- --ignored --test-threads=1
-```
+`gui_tests` 에 자동 채널이 없다. push와 PR에서는 실행하지 않는다.
+수동 Test 워크플로의 test-linux-x64는 일반 시험 뒤 `bash scripts/ci-gui-tests.sh`를 실행한다.
+이 스크립트는 별도 Xvfb와 임시 TASTY_HOME에서 `gui_tests`를 `--ignored --test-threads=1`로 실행한다.
+검사에 실패하거나 실제로 실행한 시험이 없으면 잡이 실패한다. push에서는 이 잡을 실행하지 않는다.
 
 이 스위트의 통과 수에는 환경과 실행 방식에 무관한 단일 값이 없다. 한 인스턴스를 공유하는지,
 시험을 프로세스별로 나눴는지, 입력 포커스·팝업·선행 시험 상태를 함께 기록한다.

@@ -19,6 +19,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use tasty_utils::local_path::LocalPathExt as _;
 
 /// 커널 `PF_EXITING`: 스레드가 종료 경로에 들어갔다.
 const PF_EXITING: u64 = 0x4;
@@ -36,7 +37,7 @@ impl ThreadProbe {
         #[cfg(target_os = "linux")]
         match std::fs::read_link("/proc/thread-self") {
             Ok(link) => {
-                let path = PathBuf::from("/proc").join(link).join("stat");
+                let path = PathBuf::from("/proc").join_local(link).join_local("stat");
                 let Some(start) = start_of(&path) else {
                     return;
                 };
@@ -171,7 +172,7 @@ fn thread_stats(threads: &std::path::Path) -> impl Iterator<Item = String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|thread| std::fs::read_to_string(thread.path().join("stat")).ok())
+        .filter_map(|thread| std::fs::read_to_string(thread.path().join_local("stat")).ok())
 }
 
 #[cfg(test)]

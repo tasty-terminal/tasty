@@ -1,13 +1,14 @@
 use super::*;
 use serde_json::json;
+use tasty_utils::local_path::LocalPathExt as _;
 
 #[test]
 fn plugin_save_picker_returns_one_path_without_writing_and_preserves_admission() {
     let (mut state, mut session) = crate::state::tests::two_pane_fixture();
     let mut engine = session.borrow_mut();
     let dir = tempfile::tempdir().unwrap();
-    std::fs::write(dir.path().join("existing.png"), b"unchanged").unwrap();
-    std::fs::create_dir(dir.path().join("folder.png")).unwrap();
+    std::fs::write(dir.path().join_local("existing.png"), b"unchanged").unwrap();
+    std::fs::create_dir(dir.path().join_local("folder.png")).unwrap();
     let caller = tasty_ipc::caller::CallerContext::Plugin {
         plugin_id: "com.tasty.image".into(),
     };
@@ -77,12 +78,17 @@ fn plugin_save_picker_returns_one_path_without_writing_and_preserves_admission()
     assert_eq!(requester.unwrap().request_id, id);
     assert_eq!(
         outcome.paths,
-        vec![dir.path().join("new.png").to_string_lossy().into_owned()]
+        vec![
+            dir.path()
+                .join_local("new.png")
+                .to_string_lossy()
+                .into_owned()
+        ]
     );
     assert!(!outcome.cancelled);
-    assert!(!dir.path().join("new.png").exists());
+    assert!(!dir.path().join_local("new.png").exists());
     assert_eq!(
-        std::fs::read(dir.path().join("existing.png")).unwrap(),
+        std::fs::read(dir.path().join_local("existing.png")).unwrap(),
         b"unchanged"
     );
     assert!(state.take_pending_intents().is_empty());

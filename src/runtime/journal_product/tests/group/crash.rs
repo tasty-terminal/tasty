@@ -1,6 +1,7 @@
 //! Owned subprocess termination after physical commit, partial ACK, and durable claim.
 use super::*;
 use std::process::{Child, Command, Stdio};
+use tasty_utils::local_path::LocalPathExt as _;
 
 const TEST: &str = "runtime::journal_product::tests::group::crash::owned_group_crash_reopens_each_durable_cut_without_duplicate_effects";
 const HOME_ENV: &str = "TASTY_JOURNAL_GROUP_CRASH_HOME";
@@ -69,11 +70,15 @@ fn child(home: &std::path::Path, phase: &str) -> ! {
     let marker = serde_json::json!({"phase":phase,"pid":std::process::id(),"first_cut":first,
         "b1":command(&conn,"b1"),"b2":command(&conn,"b2"),"b3":command(&conn,"b3"),"claim":claimed});
     std::fs::write(
-        home.join("reached.tmp"),
+        home.join_local("reached.tmp"),
         serde_json::to_vec_pretty(&marker).unwrap(),
     )
     .unwrap();
-    std::fs::rename(home.join("reached.tmp"), home.join("reached.json")).unwrap();
+    std::fs::rename(
+        home.join_local("reached.tmp"),
+        home.join_local("reached.json"),
+    )
+    .unwrap();
     // Keep all resources and the ACK-blocked worker alive until this exact owned PID is killed.
     loop {
         std::thread::park();
@@ -81,7 +86,7 @@ fn child(home: &std::path::Path, phase: &str) -> ! {
 }
 
 fn spawn_child(home: &std::path::Path, phase: &str) -> Owned {
-    let out = std::fs::File::create(home.join(CHILD_LOG)).unwrap();
+    let out = std::fs::File::create(home.join_local(CHILD_LOG)).unwrap();
     Owned(
         Command::new(std::env::current_exe().unwrap())
             .args(["--exact", TEST, "--nocapture", "--test-threads=1"])
@@ -99,11 +104,11 @@ fn spawn_child(home: &std::path::Path, phase: &str) -> Owned {
 fn wait_for_marker(child: &mut Owned, home: &std::path::Path, phase: &str) {
     let pid = child.0.id();
     let mut stall = StallBudget::for_process(Some(pid));
-    while !home.join("reached.json").exists() {
+    while !home.join_local("reached.json").exists() {
         if let Some(status) = child.0.try_wait().unwrap() {
             panic!(
                 "owned child {pid} exited before {phase}: {status}\n{}",
-                std::fs::read_to_string(home.join(CHILD_LOG)).unwrap()
+                std::fs::read_to_string(home.join_local(CHILD_LOG)).unwrap()
             );
         }
         stall.nap("owned journal group crash marker");
@@ -131,7 +136,7 @@ fn owned_group_crash_reopens_each_durable_cut_without_duplicate_effects() {
         let mut child = spawn_child(home.path(), phase);
         let pid = child.0.id();
         wait_for_marker(&mut child, home.path(), phase);
-        let marker = std::fs::read_to_string(home.path().join("reached.json")).unwrap();
+        let marker = std::fs::read_to_string(home.path().join_local("reached.json")).unwrap();
         child.0.kill().unwrap();
         let status = child.0.wait().unwrap();
         use std::os::unix::process::ExitStatusExt;

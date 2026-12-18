@@ -2,6 +2,7 @@
 //! 언어를 바꿀 수 없다). 본문의 `key=value` 필드는 언어와 관계없이 같은 글자여야 한다.
 
 use std::collections::HashMap;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use serde_json::json;
 use tasty_telemetry::{Anomaly, AnomalyKind, CapAction, CapWindow, CostCap};
@@ -14,7 +15,8 @@ use crate::intent::Intent;
 const LANGUAGES: [&str; 2] = ["en", "ko"];
 
 fn catalog(code: &str) -> HashMap<String, String> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("lang/{code}.toml"));
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join_local(format!("lang/{code}.toml"));
     let doc: toml::Value = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
     let mut table = HashMap::new();
     tasty_i18n::flatten_catalog_toml("", &doc, &mut table);
@@ -287,4 +289,30 @@ fn telemetry_warnings_survive_an_empty_engine() {
         })
         .collect();
     assert_eq!(sources, ["telemetry.anomaly", "telemetry.cap"]);
+}
+
+/// 저장과 화면 병합에 기대지 않고 실제 gate가 만드는 알림 요청을 센다.
+#[test]
+fn each_continuous_polling_episode_queues_one_notification() {
+    let _home = crate::test_support::TastyHomeGuard::new();
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    let detector = tasty_telemetry::AnomalyDetector::new();
+    for (start, calls, expected) in [(0, 4500, 1), (300_000, 1000, 2)] {
+        let mut gate = crate::ipc::request_scope::GateScope::capture(&state, &engine);
+        for i in 0..calls {
+            for anomaly in detector.record_call(
+                "qa",
+                "poll",
+                &json!({"surface_id":i%31, "cursor":i}),
+                start + i * 40,
+                start + i,
+            ) {
+                assert_eq!(anomaly.kind, AnomalyKind::CallBurst);
+                fire_anomaly_notification(&mut gate, &mut engine, &anomaly);
+            }
+        }
+        gate.finish().apply(&mut state, engine.core);
+        assert_eq!(state.pending_intents.iter().filter(|item| matches!(&item.body, Intent::Domain(DomainIntent::PushNotification {source, ..}) if source=="telemetry.anomaly")).count(),expected);
+    }
 }

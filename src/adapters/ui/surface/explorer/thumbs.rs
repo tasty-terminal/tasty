@@ -193,6 +193,7 @@ pub(super) fn native_size(ui: &egui::Ui, px: [usize; 2]) -> egui::Vec2 {
 mod tests {
     use super::*;
     use std::time::SystemTime;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn image_entry(i: usize) -> DirEntryInfo {
         DirEntryInfo {
@@ -283,7 +284,7 @@ mod tests {
     #[test]
     fn a_new_modified_time_drops_the_cached_thumbnail_and_reads_again() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
+        let path = dir.path().join_local("photo.png");
         let mut owner = LocalReads::default();
         let mut thumbs = Thumbs::default();
         let old = write_image(&path, 2, 2, 1_000_000);
@@ -311,7 +312,7 @@ mod tests {
     #[test]
     fn a_replacement_that_keeps_the_modified_time_but_not_the_size_reads_again() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
+        let path = dir.path().join_local("photo.png");
         let mut owner = LocalReads::default();
         let mut thumbs = Thumbs::default();
         let mut old = write_image(&path, 2, 2, 1_000_000);
@@ -334,7 +335,7 @@ mod tests {
     #[test]
     fn an_untouched_cell_shown_again_keeps_its_thumbnail() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
+        let path = dir.path().join_local("photo.png");
         let mut owner = LocalReads::default();
         let mut thumbs = Thumbs::default();
         let entry = write_image(&path, 2, 2, 1_000_000);
@@ -351,7 +352,7 @@ mod tests {
     #[test]
     fn a_late_result_for_the_old_file_does_not_land_on_the_new_one() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
+        let path = dir.path().join_local("photo.png");
         let mut owner = LocalReads::default();
         let mut thumbs = Thumbs::default();
         let old = write_image(&path, 2, 2, 1_000_000);
@@ -374,7 +375,7 @@ mod tests {
     #[test]
     fn a_mirror_explorer_never_reads_a_local_file_with_the_same_path() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
+        let path = dir.path().join_local("photo.png");
         let entry = write_image(&path, 2, 2, 1_000_000);
         let mut thumbs = Thumbs::default();
         thumbs.want(&entry, true);
@@ -386,7 +387,7 @@ mod tests {
     #[test]
     fn a_thumbnail_made_while_local_is_not_drawn_once_the_view_is_a_mirror() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("photo.png");
+        let path = dir.path().join_local("photo.png");
         let entry = write_image(&path, 2, 2, 1_000_000);
         let mut owner = LocalReads::default();
         let mut thumbs = Thumbs::default();

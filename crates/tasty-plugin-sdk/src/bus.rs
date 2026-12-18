@@ -96,8 +96,7 @@ fn fresh_trace_id() -> String {
     use std::sync::atomic::AtomicU64;
     static COUNTER: AtomicU64 = AtomicU64::new(1);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    let t = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map(|d| d.as_micros() as u64)
         .unwrap_or(0);
     format!("p{t:x}-{n:x}")
