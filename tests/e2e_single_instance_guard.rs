@@ -50,6 +50,7 @@ const EXPECTED_INSTANCE_TESTS: &[&str] = &[
     "tests/attach_markdown_content_loopback.rs",
     "tests/attach_html_transfer_loopback.rs",
     // 요청 채널로 받은 workspace.overview를 같은 서버의 로컬 IPC 답과 맞춰 본다.
+    "tests/attach_peer_reconnect.rs",
     "tests/attach_request_channel_loopback.rs",
     "tests/attach_silent_disconnect.rs",
     // 서버와 클라이언트 사이의 실제 attach 스트림으로 구조 변경과 anchor 부재 응답을 검사한다.
@@ -63,6 +64,7 @@ const EXPECTED_INSTANCE_TESTS: &[&str] = &[
     // 플러그인 활성 상태는 프로세스 전역이라 다른 Markdown 시험과 같은 바이너리에 넣지 않는다.
     "tests/plugin_disable_withdraws_surface_kinds.rs",
     "tests/remote_attach_token_caller.rs",
+    "tests/remote_path_peer.rs",
     "tests/shared_instance_harness.rs",
     "tests/soak_memory.rs",
     "tests/webhook_integration.rs",

@@ -16,6 +16,7 @@ fn keyed(tasty: &common::TastyInstance, method: &str, params: Value, key: &str, 
         json!({
             "jsonrpc": "2.0", "method": method, "params": params,
             "id": id, "idempotency_key": key,
+            "connection_token": common::connection_token(tasty.port()).unwrap().expose_hex(),
         })
     )
     .unwrap();

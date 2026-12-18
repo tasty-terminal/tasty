@@ -2197,13 +2197,6 @@ no_ipc_response = "원격 {}번 포트를 찾아 터널을 연결했지만 IPC �
 alive_full = "alive: {} (port {}, version {}, {} workspaces)"
 alive_version = "alive: {} (port {}, version {})"
 alive_basic = "alive: {} (port {})"
-connect_failed = "터널의 로컬 포트 127.0.0.1:{}에 연결하지 못했습니다"
-send_failed = "IPC 요청 전송 실패"
-flush_failed = "IPC 요청 버퍼를 전송하지 못했습니다"
-read_failed = "IPC 응답 읽기 실패(타임아웃/연결 끊김)"
-eof = "IPC 응답 없음 (EOF) — 원격 서버가 응답하지 않습니다"
-parse_failed = "IPC 응답 JSON 파싱 실패"
-error_response = "IPC 에러 응답 (code={}): {}"
 
 [cli.remote_workspaces]
 browse_failed = "원격 워크스페이스 조회 실패 (대상={})"
@@ -2549,7 +2542,6 @@ new_workspace_hint = "원격에 기본 이름·기본 작업 디렉토리로 워
 creating_workspace = "워크스페이스 만드는 중…"
 create_timeout = "원격이 {secs}초 안에 워크스페이스 생성을 끝내지 못했습니다."
 create_failed_generic = "원격이 새 워크스페이스 id 를 돌려주지 않았습니다."
-self_instance = "이 프로필은 지금 실행 중인 이 Tasty 자신을 가리킵니다. 자기 자신에는 attach할 수 없습니다."
 try_again = "다시 시도"
 cancel = "취소"
 stop = "중단"

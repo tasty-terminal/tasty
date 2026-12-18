@@ -2204,13 +2204,6 @@ no_ipc_response = "已找到远程端口 {} 并建立隧道，但 IPC 检查失�
 alive_full = "存活：{}（端口 {}，版本 {}，{} 个工作区）"
 alive_version = "存活：{}（端口 {}，版本 {}）"
 alive_basic = "存活：{}（端口 {}）"
-connect_failed = "连接隧道本地端口 127.0.0.1:{} 失败"
-send_failed = "发送 IPC 请求失败"
-flush_failed = "刷新 IPC 请求缓冲区失败"
-read_failed = "读取 IPC 响应失败（超时/连接关闭）"
-eof = "无 IPC 响应（EOF），远程服务器未响应"
-parse_failed = "解析 IPC 响应 JSON 失败"
-error_response = "IPC 错误响应（code={}）：{}"
 
 [cli.remote_workspaces]
 browse_failed = "浏览远程工作区失败（目标={}）"
@@ -2565,7 +2558,6 @@ new_workspace_hint = "在远程以默认名称和工作目录创建工作区，�
 creating_workspace = "正在创建工作区…"
 create_timeout = "远程未在 {secs} 秒内完成工作区创建。"
 create_failed_generic = "远程未返回新工作区的 ID。"
-self_instance = "此配置档指向当前 Tasty 本身。不支持附加到自身。"
 try_again = "重试"
 cancel = "取消"
 stop = "停止"

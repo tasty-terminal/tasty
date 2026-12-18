@@ -2197,13 +2197,6 @@ no_ipc_response = "リモートポート {} を検出してトンネルを確立
 alive_full = "alive: {} (port {}, version {}, {} workspaces)"
 alive_version = "alive: {} (port {}, version {})"
 alive_basic = "alive: {} (port {})"
-connect_failed = "トンネルのローカルポート 127.0.0.1:{} に接続できませんでした"
-send_failed = "IPC リクエスト送信に失敗"
-flush_failed = "IPC リクエストのバッファを送信できませんでした"
-read_failed = "IPC 応答の読み取りに失敗 (タイムアウト/接続切断)"
-eof = "IPC 応答なし (EOF) — リモートサーバーが応答しません"
-parse_failed = "IPC 応答 JSON の解析に失敗"
-error_response = "IPC エラー応答 (code={}): {}"
 
 [cli.remote_workspaces]
 browse_failed = "リモートワークスペースの取得に失敗しました (対象={})"
@@ -2549,7 +2542,6 @@ new_workspace_hint = "リモートに既定の名前と作業ディレクトリ�
 creating_workspace = "ワークスペースを作成中…"
 create_timeout = "リモートが {secs} 秒以内にワークスペースの作成を完了しませんでした。"
 create_failed_generic = "リモートが新しいワークスペース id を返しませんでした。"
-self_instance = "このプロファイルは実行中のこのTasty自身を指しています。自分自身にはattachできません。"
 try_again = "再試行"
 cancel = "キャンセル"
 stop = "中断"

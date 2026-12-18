@@ -3697,14 +3697,8 @@ fn typed_int64_outputs_survive_javascript_through_ipc_and_cli() {
     assert_eq!(wire_int64s(&via_js["typed_result"]["output"]), expected);
     assert_eq!(wire_int64s(&via_js["result"]["output"]), expected);
 
-    // CLI 전용 TASTY_HOME 에 하네스 인스턴스의 port 를 적어 같은 인스턴스에 붙인다.
-    // 인스턴스를 새로 띄우지 않으므로 부팅용 port 파일 인자는 쓰지 않는다.
     let cli_home = tempfile::tempdir().expect("cli home");
-    std::fs::write(
-        cli_home.path().join_local("tasty.port"),
-        tasty.port().to_string(),
-    )
-    .expect("write port file");
+    let _publication = publish_cli_connection(tasty, cli_home.path());
     let out = std::process::Command::new(common::spawn_diag::instance_bin())
         .env("TASTY_HOME", cli_home.path())
         .env_remove("TASTY_SURFACE_ID")
@@ -3845,6 +3839,18 @@ fn typed_graph(
     ]})
 }
 
+fn publish_cli_connection(
+    tasty: &TastyInstance,
+    home: &std::path::Path,
+) -> tasty_ipc::connection_record::RecordPublication {
+    use tasty_ipc::connection_record::{read_record, record_path_for};
+    let record = read_record(&tasty.connection_record_path()).expect("read harness connection");
+    std::fs::write(home.join_local("tasty.port"), tasty.port().to_string()).expect("write CLI port");
+    record
+        .publish(&record_path_for(&home.join_local("tasty.port")))
+        .expect("publish isolated CLI connection")
+}
+
 /// 격리 홈에서 CLI 로 그래프를 제출한다. stdout 과 stderr 를 합쳐 돌려준다.
 #[cfg(unix)]
 fn cli_graph_submit(
@@ -3854,11 +3860,7 @@ fn cli_graph_submit(
     dry_run: bool,
 ) -> (bool, String) {
     let cli_home = tempfile::tempdir().expect("cli home");
-    std::fs::write(
-        cli_home.path().join_local("tasty.port"),
-        tasty.port().to_string(),
-    )
-    .expect("write port file");
+    let _publication = publish_cli_connection(tasty, cli_home.path());
     let mut cmd = std::process::Command::new(common::spawn_diag::instance_bin());
     cmd.env("TASTY_HOME", cli_home.path())
         .env_remove("TASTY_SURFACE_ID")

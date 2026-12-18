@@ -161,10 +161,12 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 
 그래서 "release 표에 있는데 CLI 가 없다" 는 그 자체로 결함이 아니다. 아래가 현재 그런 메서드 전부이고, 각 행이 왜 그 기준 밖인지 또는 어떻게 이미 충족되는지를 적는다. **새로 그런 메서드를 만들면 여기에 행을 추가한다** — `tests/cli_method_table_parity.rs` 가 이 표와 실제 집합을 양방향으로 대조하므로, 빠뜨리면 테스트가 떨어진다. 아래 개수와, 사유 열이 "대신 이걸 쓰라" 고 든 명령이 실재하는지도 같은 가드가 본다. 개수는 표에서 파생되지 않는 값이라(마크다운 표는 스스로 세지 않는다) 행을 고칠 때 함께 고쳐야 하고, 안 고치면 그 가드가 실제 값을 알려준다.
 
-총 45개.
+총 49개.
 
 | 이유 | 메서드 | 왜 CLI 가 없나 |
 |---|---|---|
+| 설치 링크 전달 | `system.hub_review` | 브라우저가 실행한 Tasty가 기존 인스턴스에 검토를 요청한다. 사용자는 Hub 링크를 열고 앱에서 승인한다 |
+| plugin → host 서비스 †plugin-only | `window.declare` · `window.open` · `window.undeclare` | WindowSpawn 권한이 있는 플러그인이 자기 윈도우를 선언하고 열거나 선언을 해제한다 |
 | 플러그인 파일 작업 후 동기화 | `plugin.rescan` | 헤드리스 CLI가 플러그인 설치·업데이트·제거 과정에서 호스트에 파일을 다시 읽고 재시작 결과를 알려 달라고 요청한다. Windows에서는 파일 교체 전에 실행 중인 플러그인을 종료할 때도 쓴다. 이 요청은 파일 작업의 일부이므로 별도 명령으로 제공하지 않는다. |
 | plugin → host 서비스 †plugin-only | `banner.declare` · `banner.open` · `banner.close` · `popup.declare` · `popup.show` · `popup.close` | plugin 이 **자기** contribute UI 를 선언하고 그 인스턴스를 여닫는다. 대상 식별이 caller plugin 자신이라 CLI 호출자가 존재하지 않는다 |
 | plugin → host 서비스 | `agent.task_turn_report` | provider 플러그인(namespace 를 소유한 활성 플러그인. 번들은 claude·codex)이 자기 훅에서 agent task 의 턴 시작·끝을 알린다. 핸들러가 호출자가 그 provider namespace 를 소유한 플러그인인지 확인하므로 CLI 호출자는 쓸 수 없다. 에이전트가 결과를 내는 경로는 `tasty agent task-submit` 이다 |
@@ -363,10 +365,13 @@ IPC·CLI 양면 기준은 debug 빌드에서 에이전트가 사용하는 기능
 아래 표는 `DEBUG_METHODS`에 있으면서 `tasty debug …`로 호출할 수 없는 메서드다.
 위 release 메서드 목록과는 빌드 조건이 달라 따로 정리한다.
 
-debug 표 기준 총 4개.
+debug 표 기준 총 14개.
 
 | 이유 | debug 메서드 | 왜 CLI 가 없나 |
 |---|---|---|
+| 윈도우 시험 | `debug.display.attach` · `debug.display.detach` · `debug.display.open` · `debug.display.close` · `debug.display.delete` | 통합 시험에서 윈도우 연결과 수명 주기를 재현하는 디버그 제어다 |
+| 윈도우 시험 | `debug.display.kept` · `debug.display.relations` · `debug.display.pin` · `debug.display.unpin` | 통합 시험에서 보존한 윈도우와 연결 관계, 선택 고정을 제어하고 관찰한다 |
+| 복원 시험 | `debug.layout.loading` | 시험 하네스가 레이아웃 복원 진행 상태를 관찰한다 |
 | 사용자 행동 | `system.shutdown` | 호스트 종료는 사용자가 직접 하는 동작이다. debug IPC 에 local 전용으로만 있고 CLI 진입점은 두지 않는다 |
 | 사용자 행동 | `window.focus` · `view.focus` | 포커스 전환은 사용자의 단축키/마우스 영역이다([포커스 정책](../design/policies/focus.md)). debug IPC 에 재현 수단이 있는 것과, 그것을 CLI 한 줄로 상시 노출하는 것은 다르다 |
 | 사용자 행동 | `debug.surface.set_display_mode` | surface 최소화는 사용자가 메뉴·단축키·CLI로 켜고 끄는 명령이다. 그 공개 진입은 요약 화면과 함께 열고, 그 전에는 debug IPC 로만 재현한다 |
