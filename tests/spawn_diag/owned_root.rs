@@ -16,26 +16,19 @@ pub fn owned_root(prefix: &str) -> tempfile::TempDir {
 /// 인스턴스가 포트 파일 옆에 연결 레코드·잠금 파일을 만들므로, 포트 파일을 둘 전용 하위 폴더를 `root` 아래에
 /// 만든다. 데이터 루트(`TASTY_HOME`)와 다른 폴더여야 서버가 그 루트의 `notify/`를 지우지 않는다.
 ///
-/// 서버는 포트 파일의 직계 부모가 소유자 전용(0700)일 때만 연결 레코드를 게시한다. 하네스가 예전처럼
-/// 임시 폴더 바로 아래(`legacy_port_file`)에 포트 파일을 두었다면 게시했을지를 같은 판정으로 보고, 게시했으면
-/// 0700, 아니면(판정 오류 포함) 0711로 만들어 게시 여부를 예전과 같게 둔다. 남의 접근은 0700 루트가 막는다.
-/// Windows 게시는 폴더 권한을 보지 않아 `legacy_port_file`을 쓰지 않는다.
-pub fn private_port_dir(
-    root: &Path,
-    #[cfg_attr(not(unix), allow(unused_variables))] legacy_port_file: &Path,
-) -> PathBuf {
+/// 공유 임시 폴더의 권한과 무관하게 연결 레코드는 시험 소유자만 읽을 수 있어야 한다.
+pub fn private_port_dir(root: &Path) -> PathBuf {
     let dir = root.join_local("port");
-    std::fs::create_dir(&dir).expect("포트 파일 폴더를 만들지 못했다");
+    let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let record = tasty_ipc::connection_record::record_path_for(legacy_port_file);
-        let published =
-            tasty_ipc::connection_record::publish_keeps_parent_mode(&record).unwrap_or(false);
-        let mode = if published { 0o700 } else { 0o711 };
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode))
-            .expect("포트 파일 폴더 권한을 정하지 못했다");
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
     }
+    builder
+        .recursive(false)
+        .create(&dir)
+        .expect("포트 파일 폴더를 만들지 못했다");
     dir
 }
 

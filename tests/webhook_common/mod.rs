@@ -231,12 +231,7 @@ impl WebhookInstance {
         // 경로를 정한 즉시 시험 루트를 소유한다. 아래 준비·spawn·포트 대기 중 panic해도 자식 회수(ChildReaper)
         // 뒤 지운다.
         let root = spawn_diag::owned_root(&format!("tasty-wh-test-{}-", std::process::id()));
-        // 서버가 포트 파일 옆에 만드는 레코드·잠금 파일도 루트 안에 남도록 전용 폴더에 둔다. 권한은 예전 경로
-        // (임시 폴더 바로 아래)의 게시 여부를 따른다.
-        // 이유: 만들지 않는 경로다. 예전 위치였다면 서버가 연결 레코드를 게시했을지 판정하는 데만 쓴다.
-        let legacy_port_file = std::env::temp_dir().join_local("tasty-wh-test.port");
-        let port_file = spawn_diag::private_port_dir(root.path(), &legacy_port_file)
-            .join_local("tasty-wh-test.port");
+        let port_file = spawn_diag::private_port_dir(root.path()).join_local("tasty-wh-test.port");
 
         // 데이터 루트는 포트 파일 폴더와 다른 하위 폴더다(서버가 포트 파일 폴더가 데이터 루트면 notify를 지운다).
         let home = home_arg.unwrap_or_else(|| root.path().join_local("home"));
