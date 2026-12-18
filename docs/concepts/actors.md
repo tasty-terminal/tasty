@@ -33,7 +33,7 @@ tasty 는 자체 원격 프로토콜이 없고 SSH 에 위임한다 — attach �
 ### 공통 규칙
 
 - **해제 권한**: 어느 계층이든 점유는 **점유 주체 본인(self-release) 또는 강제 끊기(force-detach)** 로 끊는다. 강제 끊기는 로컬 사용자의 GUI 조작과, 같은 엔진 경로를 쓰는 IPC·CLI(`attach.force_detach*`, `tasty remote detach`)가 한다. 연결이 끊기면 그 연결의 점유도 풀린다. 끊으면 그 계층의 점유가 없어진다. 다른 계층의 점유(soft)가 함께 걸려 있었다면 그 점유는 남는다(아래 "한 대상의 점유자" 불릿). IPC·CLI 강제 끊기는 attach hard 점유만 푼다. 대상 surface 가 workspace 점유의 멤버면 GUI 테두리 버튼과 같이 그 workspace 점유 전체를 푼다([Attach 메커니즘](../dev-guide/attach-behavior.md#force-detach)).
-- **한 대상의 점유자(현재 코드 동작)**: soft와 hard는 `OccupancyRegistry`(`src/core/attach.rs`)의 서로 다른 표에 기록된다.
+- **한 대상의 점유자(현재 코드 동작)**: soft와 hard는 `OccupancyRegistry`(`src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs`)의 서로 다른 표에 기록된다.
   - 같은 계층 안에서는 한 대상의 점유자가 하나다. soft는 다른 parent의 soft가 있으면 `acquire_soft`가 거절하고, surface hard는 살아 있는 다른 holder가 있으면 `acquire`가 거절한다. workspace hard는 `acquire_workspace`가 같은 방식으로 거절한다.
   - 계층 사이의 검사는 진입점마다 다르다. soft를 거는 `terminal.adopt`는 대상이 hard 점유면 거절한다(`src/adapters/ipc/handler/terminal.rs`의 `handle_adopt`). 원격 attach는 soft를 보지 않고 hard를 건다(`src/adapters/ipc/handler/attach.rs`). 그래서 soft가 걸린 surface에 hard가 올라가 둘이 함께 있을 수 있다.
   - 둘이 함께 있으면 대표 점유 조회 `occupancy_of`는 hard를 돌려주고, 입력 제한은 hard만 본다(`is_hard_occupied`).

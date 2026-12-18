@@ -28,7 +28,6 @@ tasty-i18n = { path = "../tasty-i18n" }
 tasty-machines = { path = "../tasty-machines" }
 tasty-remote = { path = "../tasty-remote" }
 tasty-remote-profiles = { path = "../tasty-remote-profiles" }
-tasty-ssh = { path = "../tasty-ssh" }
 # debug-only `tasty debug sim` shares the simulator lib; release dead-code-elims it.
 tasty-tui-simulator = { path = "../tasty-tui-simulator" }
 tempfile = "3"

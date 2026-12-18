@@ -63,6 +63,7 @@ fn take_creation(state: &mut crate::state::RequestContext, pane: u32, activate: 
 
 fn handler(action: HandlerAction) -> FileHandler {
     FileHandler {
+        open_placement: Default::default(),
         id: HandlerId::new("host/origin-test"),
         detector: DetectorId::new("origin-test"),
         priority: 0,
@@ -554,4 +555,81 @@ fn user_dispatch_without_a_matching_handler_opens_the_fallback_picker() {
         selected_id,
         "생성 요청만으로 선택을 옮기지 않는다"
     );
+}
+
+#[test]
+fn file_splits_keep_the_original_surface_and_the_callers_activation_policy() {
+    use crate::file::handler::OpenPlacement::*;
+    use crate::model::SplitDirection::{Horizontal, Vertical};
+    use tasty_core::Placement::{After, Before};
+    let (mut core, _) = build_test_core();
+    let (mut state, mut session) = fixture();
+    let mut engine = session.borrow_mut();
+    let sid = engine.workspace_at(0).unwrap().all_surface_ids()[0];
+    let pane = engine.find_pane_for_surface(sid).unwrap();
+    let target = DispatchTarget::File(FileTarget::new("/tmp/note.md"));
+    for (open_placement, axis, side, is_pane) in [
+        (SurfaceLeft, Vertical, Before, false),
+        (SurfaceRight, Vertical, After, false),
+        (SurfaceUp, Horizontal, Before, false),
+        (SurfaceDown, Horizontal, After, false),
+        (PaneLeft, Vertical, Before, true),
+        (PaneRight, Vertical, After, true),
+        (PaneUp, Horizontal, Before, true),
+        (PaneDown, Horizontal, After, true),
+    ] {
+        let mut item = handler(HandlerAction::OpenSurface {
+            surface_kind: "markdown".into(),
+            param_key: "file".into(),
+        });
+        item.open_placement = open_placement;
+        for dispatch_origin in [FileDispatchOrigin::Agent, FileDispatchOrigin::User] {
+            let policy = crate::file::dispatch::FileDispatchPolicy {
+                dispatch_origin,
+                ignore_size_limit: false,
+                run: None,
+                result_place: Default::default(),
+            };
+            assert!(crate::file::dispatch::execute_handler_action(
+                &mut core,
+                &mut state,
+                &mut engine,
+                &item,
+                &target,
+                Some(sid),
+                policy
+            ));
+            let intents = state.take_pending_intents();
+            assert_eq!(intents.len(), 1);
+            assert_eq!(
+                intents[0].origin.is_user(),
+                matches!(dispatch_origin, FileDispatchOrigin::User)
+            );
+            let crate::intent::Intent::Domain(op) = &intents[0].body else {
+                panic!("domain split expected")
+            };
+            match op {
+                DomainIntent::SplitPane {
+                    target_pane_id,
+                    anchor,
+                    direction,
+                    placement,
+                    ..
+                } => assert_eq!(
+                    (*target_pane_id, *anchor, *direction, *placement, is_pane),
+                    (pane, Some(sid), axis, side, true)
+                ),
+                DomainIntent::SplitSurface {
+                    target_surface_id,
+                    direction,
+                    placement,
+                    ..
+                } => assert_eq!(
+                    (*target_surface_id, *direction, *placement, is_pane),
+                    (sid, axis, side, false)
+                ),
+                _ => panic!("split expected"),
+            }
+        }
+    }
 }

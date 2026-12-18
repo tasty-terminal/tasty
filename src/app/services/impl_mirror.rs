@@ -212,6 +212,7 @@ pub(crate) fn build_mirror_forward_op(
             use crate::app::command::ConvertSurfaceTarget;
             // 명시된 cwd는 그대로 보낸다. 없으면 서버가 상속 원본(변환할 surface)의 cwd를 조회한다.
             let (surface_kind, params, cwd) = match target {
+                ConvertSurfaceTarget::Power { .. } => return None,
                 ConvertSurfaceTarget::Terminal { cwd } => {
                     ("terminal".to_string(), serde_json::json!({}), cwd.clone())
                 }
@@ -309,6 +310,8 @@ mod tests {
                 activate: true,
             },
             DomainIntent::SplitPane {
+                placement: tasty_core::Placement::After,
+                anchor: None,
                 target_pane_id: 10,
                 direction: crate::model::SplitDirection::Vertical,
                 cwd: None,
@@ -317,6 +320,7 @@ mod tests {
                 surface_params: surface_params.clone(),
             },
             DomainIntent::SplitSurface {
+                placement: tasty_core::Placement::After,
                 target_surface_id: 201,
                 direction: crate::model::SplitDirection::Vertical,
                 cwd: None,

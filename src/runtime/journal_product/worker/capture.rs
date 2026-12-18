@@ -194,6 +194,23 @@ fn without_scrollback(
     Ok(stripped)
 }
 
+/// The close command must already be pinned before this optional write.
+/// Never downgrade an obsolete generation, a corrupt record, or a failed command write.
+fn undo_payload(
+    result: tasty_event_store::StoreResult<tasty_event_store::PayloadRef>,
+) -> Result<Option<tasty_event_store::PayloadRef>, String> {
+    match result {
+        Ok(reference) => Ok(Some(reference)),
+        Err(tasty_event_store::StoreError::Sqlite(error))
+            if error.sqlite_error_code() == Some(rusqlite::ErrorCode::DiskFull) =>
+        {
+            tracing::warn!("no space for closed item history: {error}");
+            Ok(None)
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 /// A user close snapshots the canonical removed subtree. Lazy payload/seed references are copied
 /// without opening a factory, while live observations replace only the matching captured instances.
 pub(super) fn closed(
@@ -204,7 +221,7 @@ pub(super) fn closed(
     display_name: Option<String>,
     captures: Vec<CapturedSurface>,
     view: super::super::CompletionView,
-) -> Result<(tasty_core::DataRef, Option<tasty_core::UndoCapture>), String> {
+) -> Result<(tasty_core::DataRef, Option<tasty_core::UndoCapture>, bool), String> {
     executor
         .with_state(|_| ())
         .map_err(|error| error.to_string())?;
@@ -229,7 +246,7 @@ pub(super) fn closed(
         .put_admission_payload_pinned(epoch, &input, &holder)
         .map_err(|error| error.to_string())?;
     let Some(mut snapshot) = snapshot else {
-        return Ok((tasty_core::DataRef(input.0), None));
+        return Ok((tasty_core::DataRef(input.0), None, false));
     };
     snapshot.presentation = tasty_core::UndoPresentation {
         focused_panes: view
@@ -258,10 +275,14 @@ pub(super) fn closed(
         {
             return Err("closed snapshot observed an obsolete kind instance".into());
         }
-        let reference = inner
-            .store
-            .put_admission_payload_pinned(epoch, &capture.bytes, &holder)
-            .map_err(|error| error.to_string())?;
+        let Some(reference) = undo_payload(inner.store.put_admission_payload_pinned(
+            epoch,
+            &capture.bytes,
+            &holder,
+        ))?
+        else {
+            return Ok((tasty_core::DataRef(input.0), None, true));
+        };
         surface.data = Some(tasty_core::DataRef(reference.0));
         surface.snapshot_schema = 1;
     }
@@ -270,16 +291,21 @@ pub(super) fn closed(
     }
     let retained = snapshot.data_refs();
     let bytes = serde_json::to_vec(&snapshot).map_err(|error| error.to_string())?;
-    let reference = inner
-        .store
-        .put_admission_payload_pinned(epoch, &bytes, &holder)
-        .map_err(|error| error.to_string())?;
+    let Some(reference) = undo_payload(
+        inner
+            .store
+            .put_admission_payload_pinned(epoch, &bytes, &holder),
+    )?
+    else {
+        return Ok((tasty_core::DataRef(input.0), None, true));
+    };
     Ok((
         tasty_core::DataRef(input.0),
         Some(tasty_core::UndoCapture {
             snapshot: tasty_core::DataRef(reference.0),
             retained,
         }),
+        false,
     ))
 }
 
@@ -462,4 +488,23 @@ pub(super) fn save_view(
     let epoch = inner.epoch;
     super::super::view_record::save(&mut inner.store, epoch, &snapshot, home, view)?;
     Ok(ResultValue::ViewSaved)
+}
+
+#[cfg(test)]
+mod optional_undo_tests {
+    use super::undo_payload;
+    #[test]
+    fn only_a_full_disk_can_skip_an_optional_write() {
+        let db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE t(data BLOB); PRAGMA max_page_count=2;")
+            .unwrap();
+        let full = db
+            .execute("INSERT INTO t VALUES(zeroblob(1000000))", [])
+            .unwrap_err();
+        assert!(undo_payload(Err(full.into())).unwrap().is_none());
+        let missing = db.execute("INSERT INTO missing VALUES(1)", []).unwrap_err();
+        assert!(undo_payload(Err(missing.into())).is_err());
+        assert!(undo_payload(Err(tasty_event_store::StoreError::GroupAborted)).is_err());
+        db.execute("INSERT INTO t VALUES(1)", []).unwrap();
+    }
 }

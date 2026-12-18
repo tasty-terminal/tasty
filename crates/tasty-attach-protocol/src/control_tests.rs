@@ -505,6 +505,7 @@ fn stream_control_structural_result_roundtrip() {
         op_id: 9,
         ok: true,
         reason: None,
+        undo_save_failed: None,
         history_omitted: None,
         workspace_closed: None,
     };
@@ -518,6 +519,7 @@ fn stream_control_structural_result_roundtrip() {
         op_id: 9,
         ok: false,
         reason: Some("unsupported kind: markdown".to_string()),
+        undo_save_failed: None,
         history_omitted: None,
         workspace_closed: None,
     };
@@ -531,6 +533,7 @@ fn stream_control_structural_result_roundtrip() {
         op_id: 9,
         ok: true,
         reason: None,
+        undo_save_failed: None,
         history_omitted: Some(2),
         workspace_closed: None,
     };
@@ -542,6 +545,7 @@ fn stream_control_structural_result_roundtrip() {
     assert!(matches!(
         older,
         StreamControl::StructuralResult {
+            undo_save_failed: None,
             history_omitted: None,
             workspace_closed: None,
             ..
@@ -554,6 +558,7 @@ fn stream_control_structural_result_roundtrip() {
         op_id: 9,
         ok: true,
         reason: None,
+        undo_save_failed: None,
         history_omitted: None,
         workspace_closed: Some(true),
     };

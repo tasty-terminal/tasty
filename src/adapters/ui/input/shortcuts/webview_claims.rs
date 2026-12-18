@@ -135,6 +135,9 @@ fn host_combos(kb: &KeybindingSettings, categories_enabled: bool) -> Vec<String>
         }
     }
 
+    for slot in kb.sub_events.iter().filter(|s| s.is_live()) {
+        combos.extend_from_slice(&slot.combo);
+    }
     combos.extend(kb.script_bindings.iter().map(|b| b.combo.clone()));
     combos
 }

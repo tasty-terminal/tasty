@@ -60,7 +60,7 @@ impl App {
         let mut reqs = Vec::new();
         for session in self.engines.all_sessions_mut() {
             reqs.extend(
-                std::mem::take(&mut session.remote.pending_screenshot_captures)
+                std::mem::take(&mut session.remote.client.pending_screenshot_captures)
                     .into_iter()
                     .map(|workspace| (session.id, workspace)),
             );
@@ -330,7 +330,7 @@ impl App {
         };
         match clipboard_before {
             Some(clipboard_before) => {
-                engine.remote.mirror_capture_pastes.insert(
+                engine.remote.client.mirror_capture_pastes.insert(
                     target.workspace,
                     crate::remote::state::MirrorCapturePaste {
                         clipboard_before,
@@ -341,6 +341,7 @@ impl App {
             None => {
                 engine
                     .remote
+                    .client
                     .mirror_capture_pastes
                     .remove(&target.workspace);
             }

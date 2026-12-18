@@ -113,27 +113,27 @@ impl<'a> EngineRef<'a> {
             #[cfg(feature = "gui")]
             port_favorites: &self.runtime.port_favorites.items,
             #[cfg(feature = "gui")]
-            attach_mesh_frames: &self.remote.attach_mesh_frames,
+            attach_mesh_frames: &self.remote.client.attach_mesh_frames,
             #[cfg(feature = "gui")]
-            explorer_writable: &self.remote.explorer_writable,
+            explorer_writable: &self.remote.client.explorer_writable,
             #[cfg(feature = "gui")]
-            explorer_hosts: &self.remote.explorer_hosts,
+            explorer_hosts: &self.remote.client.explorer_hosts,
             #[cfg(feature = "gui")]
-            mirror_workspace_ids: &self.remote.mirror_workspace_ids,
+            mirror_workspace_ids: &self.remote.client.mirror_workspace_ids,
             #[cfg(feature = "gui")]
-            mirror_locations: &self.remote.mirror_locations,
+            mirror_locations: &self.remote.client.mirror_locations,
             #[cfg(feature = "gui")]
-            row_states: &self.remote.row_states,
+            row_states: &self.remote.client.row_states,
             #[cfg(feature = "gui")]
-            row_views: &self.remote.row_views,
+            row_views: &self.remote.client.row_views,
             #[cfg(feature = "gui")]
-            mirror_capture_pastes: &self.remote.mirror_capture_pastes,
-            mirror_cwd: &self.remote.mirror_surface_cwd,
+            mirror_capture_pastes: &self.remote.client.mirror_capture_pastes,
+            mirror_cwd: &self.remote.client.mirror_surface_cwd,
             #[cfg(feature = "gui")]
-            html_entry_hosts: &self.remote.html_entry_hosts,
-            mirror_busy: &self.remote.mirror_busy_surfaces,
+            html_entry_hosts: &self.remote.host.html_entry_hosts,
+            mirror_busy: &self.remote.client.mirror_busy_surfaces,
             #[cfg(feature = "gui")]
-            mirror_foreground: &self.remote.mirror_foreground,
+            mirror_foreground: &self.remote.client.mirror_foreground,
             #[cfg(feature = "gui")]
             readonly: &self.runtime.readonly_views,
             #[cfg(feature = "gui")]
@@ -485,6 +485,20 @@ impl<'a> SurfaceRead<'a> {
     }
     // These builtin models contain ordinary values; their mutation requires &mut ownership.
     #[cfg(feature = "gui")]
+    pub(crate) fn held_document(&self) -> Option<(std::path::PathBuf, u64)> {
+        let remote = self.remote_webview()?;
+        if !remote.capabilities().mirror_content {
+            return None;
+        }
+        Some((
+            self.inner.attach_content_info()?.2?,
+            remote
+                .inner
+                .document_revision
+                .load(std::sync::atomic::Ordering::Acquire),
+        ))
+    }
+    #[cfg(feature = "gui")]
     pub(crate) fn empty(&self) -> Option<&'a crate::model::EmptySurface> {
         self.inner.as_any().downcast_ref()
     }
@@ -578,16 +592,20 @@ fn remote_graph_targets_never_fall_back_to_an_unrelated_workspace() {
     let location = |name: &str| crate::remote::state::MirrorLocation {
         guess_paths: false,
         host: name.to_owned(),
+        stopped: false,
         reconnecting: false,
     };
     for (local, remote, profile) in [(10, 1, "A"), (11, 2, "A"), (12, 2, "B"), (13, 4, "")] {
-        e.remote.mirror_workspace_ids.insert(local, remote);
-        e.remote.mirror_locations.insert(local, location(profile));
+        e.remote.client.mirror_workspace_ids.insert(local, remote);
+        e.remote
+            .client
+            .mirror_locations
+            .insert(local, location(profile));
     }
     assert_eq!(e.read().graph_mirror_target(10, 2), Some(11));
     assert_eq!(e.read().graph_mirror_target(10, 1), Some(10));
     assert_eq!(e.read().graph_mirror_target(10, 3), None);
     assert_eq!(e.read().graph_mirror_target(13, 2), None);
-    e.remote.mirror_locations.remove(&11);
+    e.remote.client.mirror_locations.remove(&11);
     assert_eq!(e.read().graph_mirror_target(10, 2), None);
 }

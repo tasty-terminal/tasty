@@ -152,7 +152,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 77);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 82);
 }
 
 #[test]
@@ -866,6 +866,7 @@ fn combo_field_ids(kb: &KeybindingSettings) -> Vec<String> {
         "workspace_switch_slot_keys",
         "category_switch_slot_keys",
         "script_bindings",
+        "sub_events",
     ];
     let value = toml::Value::try_from(kb).expect("KeybindingSettings 직렬화");
     let table = value.as_table().expect("최상위는 테이블");
@@ -1251,4 +1252,28 @@ fn the_bar_toggle_commands_have_no_default_key() {
     assert_eq!(kb.toggle_top_bar, vec!["ctrl+alt+t".to_string()]);
     assert!(kb.set_field("toggle_bottom_bar", "ctrl+alt+b"));
     assert_eq!(kb.toggle_bottom_bar, vec!["ctrl+alt+b".to_string()]);
+}
+
+#[test]
+fn sub_event_presets_reset_only_combos_and_incomplete_slots_do_not_conflict() {
+    let mut kb = KeybindingSettings::default();
+    let combo = "ctrl+extra+shift+f23";
+    kb.sub_events[9].combo.push(combo.into());
+    assert!(kb.combo_conflict(combo, None).is_none());
+    kb.sub_events[9].key = "ctrl+tab".into();
+    assert_eq!(
+        kb.find_conflict("new_tab", combo),
+        Some(("sub_event_10", 0))
+    );
+    assert_eq!(
+        kb.combo_conflict(combo, None).as_deref(),
+        Some("sub_event_10")
+    );
+    kb.sub_events[9].action = super::SubEventAction::PrevTab;
+    let encoded = toml::to_string(&kb).unwrap();
+    let mut kb: KeybindingSettings = toml::from_str(&encoded).unwrap();
+    assert!(kb.apply_preset("Linux"));
+    assert_eq!(kb.sub_events[9].key, "ctrl+tab");
+    assert_eq!(kb.sub_events[9].action, super::SubEventAction::PrevTab);
+    assert!(kb.sub_events[9].combo.is_empty());
 }

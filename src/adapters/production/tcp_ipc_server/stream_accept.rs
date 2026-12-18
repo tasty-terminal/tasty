@@ -17,6 +17,8 @@ use tasty_ipc::stream_hub::StreamHub;
 #[derive(Clone)]
 pub(crate) struct RemoteAccept {
     config: AcceptConfig,
+    #[cfg(feature = "gui")]
+    offers: Option<std::sync::mpsc::SyncSender<crate::ports::ipc_server::OfferEvent>>,
 }
 
 impl RemoteAccept {
@@ -26,16 +28,43 @@ impl RemoteAccept {
         hub: StreamHub,
     ) -> Self {
         Self {
+            #[cfg(feature = "gui")]
+            offers: None,
             config: remote_link::accept_config(key, token, Arc::new(TastyDomain { hub })),
         }
+    }
+
+    #[cfg(feature = "gui")]
+    pub(super) fn with_offers(
+        mut self,
+        tx: std::sync::mpsc::SyncSender<crate::ports::ipc_server::OfferEvent>,
+        wake: tasty_ipc::server::IpcWaker,
+    ) -> Self {
+        self.offers = Some(tx.clone());
+        self.config = self.config.with_role_proposals(move |proposal| {
+            let event =
+                crate::ports::ipc_server::OfferEvent::Ask(std::time::Instant::now(), proposal);
+            if tx.try_send(event).is_ok() {
+                wake();
+            }
+        });
+        self
+    }
+    #[cfg(feature = "gui")]
+    pub(super) fn accept_mirror(&self, link: Box<remote_link::Link>) -> bool {
+        self.offers.as_ref().is_some_and(|tx| {
+            tx.try_send(crate::ports::ipc_server::OfferEvent::Accepted(link))
+                .is_ok()
+        })
     }
 
     /// 이 연결의 설정. 시간 제한은 연결을 받은 때의 설정값이다. clone은 bulk 자격 장부와 동시
     /// handshake 상한을 공유한다.
     pub(crate) fn config_for(&self, timeout: std::time::Duration) -> AcceptConfig {
-        self.config
-            .clone()
-            .with_timeouts(remote_link::link_timeouts(timeout))
+        self.config.clone().with_timeouts(
+            remote_link::link_timeouts(timeout)
+                .with_role_proposal_timeout(std::time::Duration::from_secs(60)),
+        )
     }
 }
 
@@ -60,6 +89,19 @@ impl DomainPolicy for TastyDomain {
     /// 연결 스레드에서 볼 수 없으므로, 부모가 그 workspace의 holder인지는 전송 시작·commit 때
     /// 부모 번호로 대조한다(`TransferOwner::capture`).
     fn accept_bulk(&self, request: &BulkRequest<'_>) -> Result<DomainAccept, DomainReject> {
+        use tasty_ipc::client::stream::reverse;
+        if request.parent().holder() == Some(remote_link::Holder::Acceptor) {
+            if let Some(target) = remote_link::parse_attach_grant(request.grant())
+                && remote_link::parse_bulk_ext(request.ext()) == Some(target)
+                && reverse::requested(request.ext(), target)
+            {
+                return Ok(DomainAccept::default());
+            }
+            return Err(DomainReject::new(remote_link::BULK_OUTSIDE_PARENT));
+        }
+        if reverse::is_reply(request.ext()) {
+            return Err(DomainReject::new(remote_link::BULK_OUTSIDE_PARENT));
+        }
         accept_bulk_under(&self.hub, request.ext(), request.grant())
     }
 

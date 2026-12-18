@@ -7,6 +7,8 @@ pub mod bootstrap;
 mod layout;
 mod replacement;
 mod structure;
+mod transfer;
+pub use transfer::apply_transfer;
 
 use crate::{DomainBatch, DomainEvent, JournalModel};
 
@@ -70,6 +72,10 @@ pub fn apply(
     for recorded in &batch.events {
         structure::apply_event(engine, &recorded.event, retired)?;
     }
+    verify_after(engine, before, batch)
+}
+
+fn verify_after(engine: &mut CoreState, before: &JournalModel, batch: &DomainBatch) -> Result<()> {
     let mut after = before.clone();
     crate::evolve(&mut after, batch).map_err(|error| error.to_string())?;
     if live::core_canonical(engine) != Canonical::of_journal(&after, &SkipData) {

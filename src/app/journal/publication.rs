@@ -191,6 +191,11 @@ impl JournalApplication {
     ) -> Result<(), String> {
         self.runtime_epoch = Some(runtime_epoch);
         for (stream, model) in &bootstrap.streams {
+            #[cfg(feature = "gui")]
+            if let Some(layout) = LayoutStream::parse(stream) {
+                self.tree_reads
+                    .record(layout, model.engine_incarnation, model.applied.revision);
+            }
             match LayoutStream::parse(stream) {
                 Some(LayoutStream::Slot(slot)) => {
                     self.known_slots.insert(slot, model.engine_retired);
@@ -209,6 +214,20 @@ impl JournalApplication {
                 }
                 None => {}
             }
+        }
+        // A crash after the journal commit but before the child metadata write must
+        // not let the old owner's retirement prune a transferred terminal.
+        #[cfg(feature = "gui")]
+        if let Some(first) = sessions.first_mut() {
+            let mut owners = std::collections::BTreeMap::new();
+            for (stream, model) in &bootstrap.streams {
+                if !model.engine_retired
+                    && let Some(layout) = LayoutStream::parse(stream)
+                {
+                    owners.extend(model.surfaces.keys().map(|&id| (id, layout)));
+                }
+            }
+            first.runtime.child_terminals.reassign(&owners, true);
         }
         let occupied: Vec<_> = sessions
             .iter()
@@ -346,7 +365,7 @@ impl JournalApplication {
             let owner = session.persistence.layout_stream();
             let registry = &mut session.runtime.child_terminals;
             registry.bind_owner(owner);
-            if std::mem::take(&mut first) {
+            if session.persistence.slot.is_some() && std::mem::take(&mut first) {
                 registry.forget_owners_except(&keep);
             }
         }
@@ -362,9 +381,21 @@ impl JournalApplication {
     ) -> Result<(), String> {
         #[cfg(feature = "gui")]
         let first_record = self.popup_publications.len();
+        #[cfg(feature = "gui")]
+        let paired = self.publish_transfer(&batch, &before, sessions)?;
         for session in sessions.iter_mut() {
             #[cfg(feature = "gui")]
             let previous_layout = session.core_state.tree_snapshot();
+            #[cfg(feature = "gui")]
+            if paired.contains(&session.id) {
+                self.popup_publications.push(PopupPublication {
+                    engine: session.id,
+                    batch_id: batch.batch_id,
+                    index: previous_layout,
+                    acknowledged: false,
+                });
+                continue;
+            }
             let result = self.publish_session(
                 session,
                 &batch,
@@ -405,7 +436,7 @@ impl JournalApplication {
         Ok(())
     }
 
-    fn capture_batch_obligations(
+    pub(super) fn capture_batch_obligations(
         &mut self,
         session: &mut EngineSession,
         domain: &tasty_core::DomainBatch,
@@ -554,7 +585,7 @@ impl JournalApplication {
         Ok(())
     }
 
-    fn record_published_session(
+    pub(super) fn record_published_session(
         &mut self,
         session: &mut EngineSession,
         predecessor: &tasty_core::JournalModel,
@@ -571,12 +602,13 @@ impl JournalApplication {
                 tasty_core::DomainEvent::RemoteRowSet { id, .. } => {
                     session
                         .remote
+                        .client
                         .row_tokens
                         .entry(*id)
                         .or_insert_with(|| Arc::new(()));
                 }
                 tasty_core::DomainEvent::RemoteRowRemoved { id } => {
-                    session.remote.row_tokens.remove(id);
+                    session.remote.client.row_tokens.remove(id);
                 }
                 _ => {}
             }
@@ -594,12 +626,30 @@ impl JournalApplication {
                     _ => {}
                 }
             }
+            #[cfg(feature = "gui")]
+            self.tree_reads.record(
+                layout,
+                incarnation,
+                events
+                    .last()
+                    .map(|e| e.revision)
+                    .or(predecessor.applied.revision),
+            );
             match layout {
                 LayoutStream::Slot(slot) => {
                     self.known_slots.insert(slot, retired);
                 }
                 LayoutStream::Display(id) => {
-                    self.known_displays.note_stream(id, retired, incarnation)
+                    self.known_displays.note_stream(id, retired, incarnation);
+                    if !retired && let Some(ws) = session.core_state.workspace_at(0) {
+                        self.known_displays.set_summary(
+                            id,
+                            Some(super::display_ledger::DisplaySummary {
+                                name: ws.name.clone(),
+                                subtitle: ws.subtitle.clone(),
+                            }),
+                        );
+                    }
                 }
             }
         }
@@ -783,13 +833,17 @@ impl JournalApplication {
             if workspace.is_saved_remote_row() {
                 session
                     .remote
+                    .client
                     .row_tokens
                     .entry(workspace.id)
                     .or_insert_with(|| Arc::new(()));
             }
         }
         session.journal_binding = Some(bound.binding);
-        if session.core_state.local_workspaces().is_empty() {
+        if session.core_state.local_workspaces().is_empty()
+            && (session.persistence.display.is_none()
+                || session.core_state.mirror_workspaces().is_empty())
+        {
             let ticket = self.next_ticket;
             self.next_ticket = ticket
                 .checked_add(1)
@@ -818,6 +872,11 @@ impl JournalApplication {
         }
         // Resource owners retain diagnostic text; only the command boundary maps IPC categories.
         let result = result.map_err(|error| error.to_string());
+        #[cfg(feature = "gui")]
+        if self.tree_reads.finish(ticket, &result) {
+            (self.wake)();
+            return Ok(());
+        }
         if self.answer_finished_request(ticket, &result, sessions, plugins)? {
             return Ok(());
         }

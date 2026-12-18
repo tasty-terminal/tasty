@@ -15,7 +15,7 @@ impl RequestContext {
     ) -> bool {
         let Some(_occupied) = targets
             .into_iter()
-            .find(|sid| engine.live.occupancy.is_hard_occupied(*sid))
+            .find(|sid| engine.live.occupancy.blocks_surface_structure(*sid))
         else {
             return false;
         };
@@ -186,7 +186,7 @@ impl RequestContext {
                     .collect()
             })
             .unwrap_or_default();
-        if self.refuse_if_hard_occupied(engine, in_pane) {
+        if self.refuse_if_hard_occupied(engine, in_pane.iter().copied()) {
             return false;
         }
 
@@ -194,6 +194,9 @@ impl RequestContext {
             crate::app::command::DomainIntent::ClosePane { pane_id: target_id }
                 .from_user_context_menu(),
         );
+        if Self::can_project_close(engine, tasty_core::CloseTarget::Pane(target_id)) {
+            self.hide_user_targets(engine, in_pane);
+        }
         true
     }
 
@@ -287,6 +290,7 @@ impl RequestContext {
         #[cfg(feature = "gui")]
         if is_user {
             self.dispatch_intent(intent.from_user_context_menu());
+            self.hide_user_targets(engine, [surface_id]);
             return true;
         }
         self.dispatch_intent(intent.from_agent_ipc());

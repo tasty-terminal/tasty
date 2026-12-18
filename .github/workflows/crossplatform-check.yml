@@ -444,4 +444,8 @@ jobs:
         run: rustup target add aarch64-linux-android
 
       - name: cargo check (android, terminal core, attach protocol)
-        run: cargo check -p tasty-terminal -p tasty-terminal-link -p tasty-attach-protocol --target aarch64-linux-android --locked
+        run: cargo check -p tasty-terminal -p tasty-terminal-link -p tasty-attach-protocol -p tasty-attach-client -p tasty-attach-host --target aarch64-linux-android --locked
+      - name: check the attach host dependency graph
+        run: bash scripts/check-attach-host-deps.sh
+      - name: check the attach client dependency graph
+        run: bash scripts/check-attach-client-deps.sh

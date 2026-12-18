@@ -28,6 +28,17 @@ pub enum StructuralCommand {
         outcome: crate::OperationOutcome,
         evidence: crate::DataRef,
     },
+    /// Only valid as the first half of one ordered two-stream request.
+    PopOut {
+        root: crate::EntityId,
+        parents: Vec<crate::EntityId>,
+    },
+    TransferFrom {
+        source_incarnation: u64,
+        source_revision: Option<u64>,
+        target_incarnation: u64,
+        target_revision: Option<u64>,
+    },
     Replace {
         operation: crate::OperationId,
         command_id: String,
@@ -174,6 +185,7 @@ impl StructuralCommand {
     /// Fresh identities required by this command. Reservation is an admission task, never decide I/O.
     pub fn reserved_ids(&self) -> Vec<crate::EntityId> {
         match self {
+            Self::PopOut { parents, .. } => parents.clone(),
             Self::PrepareCreation { plan, .. } => plan.reserved_ids(),
             Self::PrepareAssembly { plan, .. } => plan.reserved_ids(),
             Self::CreateCategory { reserved_id, .. } => vec![crate::EntityId {
@@ -335,6 +347,9 @@ pub fn decide_structure(
                 },
                 completed_command: Some(previous.command_id.clone()),
             }
+        }
+        StructuralCommand::PopOut { .. } | StructuralCommand::TransferFrom { .. } => {
+            return Err(Rejection("transfer must name two distinct streams".into()));
         }
         StructuralCommand::Replace { .. } => replacement::decide(model, command)?,
         StructuralCommand::PrepareForward { .. } | StructuralCommand::FinishForward { .. } => {

@@ -16,6 +16,7 @@ mod cx_keys_tests;
 mod debug_view;
 pub(crate) mod defs;
 pub(crate) mod display;
+pub(crate) mod display_windows;
 pub(crate) mod download_run;
 mod draw;
 pub(crate) mod escape_step;

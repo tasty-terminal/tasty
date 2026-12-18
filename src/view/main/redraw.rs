@@ -737,36 +737,9 @@ impl MainView {
         }
     }
 
-    fn handle_tab_native_menu(
-        &mut self,
-        engine: &EngineRead<'_>,
-        pane_id: u32,
-        tab_index: usize,
-        x: f32,
-        y: f32,
-    ) {
-        // 메뉴가 열린 동안 탭 순서가 바뀌어도 같은 탭을 가리키도록 ID로 고정한다.
-        let target = super::menu_target::TabMenuTarget::capture(engine, pane_id, tab_index);
-        let tab_id = target.tab_id();
-        let items = self.build_tab_context_menu_items(engine, pane_id, tab_index, tab_id);
-        self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
-            if let (Some(tab_id), Some(item)) = (tab_id, result)
-                && this.apply_tab_move_selection(engine, tab_id, item)
-            {
-                return;
-            }
-            // continuation 은 메뉴가 닫힌 뒤(플랫폼에 따라 여러 프레임 뒤)
-            // 실행된다 — 그 사이 탭이 닫혔거나 옮겨졌을 수 있으므로 현재 위치를 다시 찾는다.
-            let Some((pane_id, tab_index)) = target.resolve(engine) else {
-                return;
-            };
-            this.apply_tab_menu_selection(engine, pane_id, tab_index, result);
-        });
-    }
-
     /// tab 컨텍스트 메뉴 선택 적용. 대상 유효성은 호출부(continuation)가 미리
     /// 검사한다.
-    fn apply_tab_menu_selection(
+    pub(super) fn apply_tab_menu_selection(
         &mut self,
         engine: &EngineRead<'_>,
         pane_id: u32,
@@ -811,7 +784,7 @@ impl MainView {
     /// tab 우클릭 컨텍스트 메뉴 항목 구성. move left/right 는 인접 위치
     /// 존재 여부로 활성/비활성을 미리 계산하고, 이곳으로 이동 항목은 대기 슬롯에 따라 켜고 끈다.
     /// 탭 ID 를 잡지 못하면(`tab_id` None) 이동 묶음을 붙이지 않는다.
-    fn build_tab_context_menu_items(
+    pub(super) fn build_tab_context_menu_items(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         pane_id: u32,
@@ -848,11 +821,20 @@ impl MainView {
         ];
         if let Some(tab_id) = tab_id {
             Self::push_tab_move_items(
-                self.state.pending_move,
+                self.state.move_slot.get(),
                 &mut items,
                 tab_id,
                 engine.find_pane_for_tab(tab_id),
             );
+            if engine
+                .find_workspace_index_for_pane(pane_id)
+                .and_then(|i| engine.workspace_at(i))
+                .is_some_and(|w| !w.mirror)
+            {
+                items.push(MenuItem::separator());
+                items.push(menu_row(14, "tab_context_menu.pop_out_tab"));
+                items.push(menu_row(15, "tab_context_menu.pop_out_pane"));
+            }
         }
         items
     }
@@ -1065,6 +1047,20 @@ impl MainView {
                         this.state.move_workspace(engine, ws_idx, ws_idx + 1);
                     }
                 }
+                Some(14) => {
+                    if let Some(ws) = engine
+                        .workspace_at(ws_idx)
+                        .filter(|ws| !ws.mirror || ws.is_saved_remote_row())
+                    {
+                        this.state.pop_out(tasty_core::IdKind::Workspace, ws.id);
+                    }
+                }
+                Some(12 | 13) => {
+                    if let Some(ws) = engine.workspace_at(ws_idx).filter(|ws| !ws.mirror) {
+                        this.state
+                            .move_workspace_selection(engine, ws.id, result == Some(13));
+                    }
+                }
                 Some(5) => {
                     if let Err(e) = this.save_workspace_preset_from_idx(engine, ws_idx) {
                         warn_preset_save_failed(&mut this.state, "workspace", e);
@@ -1160,6 +1156,20 @@ impl MainView {
             MenuItem::new(5, crate::i18n::t("preset.context.save_as_workspace_preset")),
         ];
 
+        if let Some(ws) = engine.workspace_at(ws_idx).filter(|ws| !ws.mirror) {
+            items.push(MenuItem::separator());
+            items.push(MenuItem::new(
+                12,
+                crate::i18n::t("context_menu.move_workspace"),
+            ));
+            items.push(MenuItem{enabled:matches!(self.state.move_slot.get(),Some(crate::state::PendingMove::Workspace(id)) if id!=ws.id),..MenuItem::new(13,crate::i18n::t("context_menu.move_workspace_here"))});
+        }
+        if engine
+            .workspace_at(ws_idx)
+            .is_some_and(|ws| !ws.mirror || ws.is_saved_remote_row())
+        {
+            items.push(menu_row(14, "context_menu.pop_out_workspace"));
+        }
         // 현재 카테고리를 제외한 이동 대상과 새 카테고리 항목을 만든다.
         let mut move_targets: Vec<crate::model::WorkspaceCategoryId> = Vec::new();
         if engine.settings.general.workspace_categories_enabled
@@ -1388,7 +1398,10 @@ impl MainView {
         items.push(menu_row(23, "child_graph.surface_menu_item"));
         items.push(menu_row(1, "terminal_context_menu.copy_surface_id"));
         items.push(MenuItem::separator());
-        Self::push_surface_move_items(self.state.pending_move, &mut items);
+        Self::push_surface_move_items(self.state.move_slot.get(), &mut items);
+        if engine.mirror_workspace_of(surface_id).is_none() {
+            items.push(menu_row(24, "surface_context_menu.pop_out"));
+        }
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
             // 메뉴가 열려 있는 동안 대상 surface 가 닫혔을 수 있다.
             if !engine.has_surface(surface_id) {
@@ -1471,7 +1484,10 @@ impl MainView {
         // 서피스 이동 / 서피스를 이곳으로 이동(서피스가 대기 중일 때만 켜짐).
         let mut items = vec![menu_row(1, "terminal_context_menu.copy_surface_id")];
         items.push(MenuItem::separator());
-        Self::push_surface_move_items(self.state.pending_move, &mut items);
+        Self::push_surface_move_items(self.state.move_slot.get(), &mut items);
+        if engine.mirror_workspace_of(surface_id).is_none() {
+            items.push(menu_row(24, "surface_context_menu.pop_out"));
+        }
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
             // 메뉴가 열려 있는 동안 대상 surface 가 닫혔을 수 있다.
             if !engine.has_surface(surface_id) {

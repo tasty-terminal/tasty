@@ -39,6 +39,7 @@ mod control;
 pub mod crumb_alloc;
 mod dashed_edge;
 mod display_text;
+mod display_windows;
 mod drilldown;
 mod drop_target;
 mod empty_surface;
@@ -295,6 +296,7 @@ pub use hub_themes::{
 pub use icon_button::{
     IconButton, IconButtonState, IconButtonVariant, IconPainter, paint_icon_button_state,
 };
+pub use display_windows::{Choice as DisplayChoice, DisplayRow, picker as display_picker};
 pub use info_modal::{
     InfoModalButton, InfoModalOutput, InfoModalParagraph, InfoModalParagraphKind, InfoModalSpan,
     InfoModalSpanKind, InfoModalStyle, InfoModalView, footer_height as info_modal_footer_height,

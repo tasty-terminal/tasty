@@ -100,24 +100,24 @@ pub(super) fn local_op(
                     params: spec.params,
                     inherit_cwd: selected(pane),
                 }),
-                super::create_spec::Destination::Pane { target, direction } => {
-                    Some(StructuralOp::SplitPane {
-                        anchor_surface_id: pane_anchor(target)?,
-                        direction: axis(direction),
-                        surface_kind: spec.kind,
-                        params: spec.params,
-                        inherit_cwd: selected(target),
-                    })
-                }
-                super::create_spec::Destination::Surface { target, direction } => {
-                    Some(StructuralOp::SplitSurface {
-                        surface_id: target,
-                        direction: axis(direction),
-                        surface_kind: spec.kind,
-                        params: spec.params,
-                        inherit_cwd: source(Some(target)),
-                    })
-                }
+                super::create_spec::Destination::Pane {
+                    target, direction, ..
+                } => Some(StructuralOp::SplitPane {
+                    anchor_surface_id: pane_anchor(target)?,
+                    direction: axis(direction),
+                    surface_kind: spec.kind,
+                    params: spec.params,
+                    inherit_cwd: selected(target),
+                }),
+                super::create_spec::Destination::Surface {
+                    target, direction, ..
+                } => Some(StructuralOp::SplitSurface {
+                    surface_id: target,
+                    direction: axis(direction),
+                    surface_kind: spec.kind,
+                    params: spec.params,
+                    inherit_cwd: source(Some(target)),
+                }),
                 super::create_spec::Destination::Convert {
                     surface,
                     respawn: false,

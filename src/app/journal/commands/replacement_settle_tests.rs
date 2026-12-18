@@ -56,9 +56,10 @@ fn turn(
     for (ticket, request) in journal.requests_needing_resolution() {
         match request.method.as_str() {
             // 실제 창(view_completion)과 같이 respawn·spawn도 공개 생성 경로로 푼다.
-            "surface.respawn_terminal" | "pty.attach_surface" | "terminal.respawn" => {
-                journal.resolve_public_creation(ticket, session)
-            }
+            "surface.power"
+            | "surface.respawn_terminal"
+            | "pty.attach_surface"
+            | "terminal.respawn" => journal.resolve_public_creation(ticket, session),
             "workspace.create" => journal.resolve_workspace_creation(ticket, session, None),
             _ => journal.resolve_ipc_for_engine(ticket, session),
         }
@@ -1114,4 +1115,62 @@ fn a_respawn_naming_the_saved_nickname_wins_over_an_earlier_pending_set_nickname
         (Some("old"), Some("old")),
         "(shown, saved)"
     );
+}
+
+fn power(
+    journal: &mut JournalApplication,
+    session: &mut EngineSession,
+    surface: u32,
+    state: &str,
+) -> JsonRpcResponse {
+    let rx = send(
+        journal,
+        request(
+            "surface.power",
+            serde_json::json!({"surface_id":surface,"state":state}),
+            None,
+            913,
+        ),
+    );
+    reply(journal, session, &rx, |_, _| {})
+}
+#[test]
+fn power_off_is_inert_until_an_explicit_unoccupied_restart() {
+    let (mut session, mut journal) = boot();
+    let surface = terminal_workspace(&mut journal, &mut session);
+    let old = session.runtime.terminals.generation(surface).unwrap();
+    let result = power(&mut journal, &mut session, surface, "off");
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert!(session.runtime.terminals.generation(surface).is_none());
+    session.live.occupancy.acquire(surface, 7).unwrap();
+    assert!(
+        power(&mut journal, &mut session, surface, "on")
+            .error
+            .is_some()
+    );
+    assert!(session.runtime.terminals.generation(surface).is_none());
+    session.live.occupancy.release(surface, 7).unwrap();
+    let result = power(&mut journal, &mut session, surface, "on");
+    assert!(result.error.is_none(), "{:?}", result.error);
+    assert_ne!(session.runtime.terminals.generation(surface).unwrap(), old);
+}
+#[test]
+fn power_failure_before_installation_preserves_owner_after_swap_requires_recovery() {
+    let (mut session, mut journal) = boot();
+    let surface = terminal_workspace(&mut journal, &mut session);
+    let old = session.runtime.terminals.generation(surface).unwrap();
+    inject(InstallFault::BeforeChange);
+    assert!(
+        power(&mut journal, &mut session, surface, "off")
+            .error
+            .is_some()
+    );
+    assert!(injected().is_none());
+    assert_eq!(session.runtime.terminals.generation(surface), Some(old));
+    inject(InstallFault::AfterSwap);
+    let result = power(&mut journal, &mut session, surface, "off");
+    assert!(result.error.is_some());
+    assert!(injected().is_none());
+    assert!(session.runtime.terminals.generation(surface).is_none());
+    assert!(!journal.pauses_observation());
 }

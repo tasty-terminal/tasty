@@ -28,6 +28,8 @@ impl App {
         }
         if let WindowEvent::Focused(true) = event {
             self.handle_window_focused(id);
+        } else if let WindowEvent::Focused(false) = event {
+            self.relay_blur(id);
         }
     }
 

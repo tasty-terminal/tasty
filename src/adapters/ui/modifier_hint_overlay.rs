@@ -18,6 +18,7 @@ use super::input::shortcuts::modifier_hint::{
 /// 홀드 상태. 저장된 위치·크기는 Settings::modifier_hint에 있다.
 #[derive(Debug, Clone, Default)]
 pub struct ModifierHintRuntime {
+    pub(crate) display_window: bool,
     /// 홀드 시작 시각. `None` = 홀드 아님. **최초 press 에만 시작**하고 조합이 바뀌어도 유지.
     hold_since: Option<Instant>,
     /// 현재 눌린 modifier **조합**(4축). 이 조합을 포함하는 조합만 노출한다. `None` = 홀드 아님.
@@ -130,7 +131,7 @@ pub fn debug_state_json(
     let alpha = hold_reveal_alpha(elapsed_ms, delay, fade, reduced_motion);
     let sections = build_hint_sections(
         held,
-        &settings.keybindings,
+        &crate::state::display::bindings(rt.display_window, &settings.keybindings),
         &settings.general.link_click_modifier,
         settings.general.workspace_categories_enabled,
         &[],
@@ -242,10 +243,10 @@ fn shown_alpha(
 }
 
 /// 눌린 조합의 섹션. 바인딩이 없는 조합도 섹션은 남는다.
-fn hint_sections(held: Combo, settings: &Settings) -> Vec<HintSection> {
+fn hint_sections(held: Combo, settings: &Settings, display: bool) -> Vec<HintSection> {
     build_hint_sections(
         held,
-        &settings.keybindings,
+        &crate::state::display::bindings(display, &settings.keybindings),
         &settings.general.link_click_modifier,
         settings.general.workspace_categories_enabled,
         &[], // plugin_bindings: PluginManager 는 App 소유라 draw 경로 미도달 → 후속 배선(open).
@@ -265,7 +266,7 @@ pub(crate) fn sync(
     let shown = match shown_alpha(rt, settings, &theme, settings.accessibility.reduced_motion) {
         Ok(_) => rt
             .held
-            .is_some_and(|held| !hint_sections(held, settings).is_empty()),
+            .is_some_and(|held| !hint_sections(held, settings, rt.display_window).is_empty()),
         Err(wait) => {
             if let Some(wait) = wait {
                 ctx.request_repaint_after(wait);
@@ -364,7 +365,7 @@ pub(crate) fn draw_hint_popup(
         // 다음 프레임의 sync가 닫는다.
         return PopupAction::None;
     };
-    let sections = hint_sections(held, settings);
+    let sections = hint_sections(held, settings, rt.display_window);
     let rect = ui.max_rect();
     let mut ui = ui_at(ui, rect);
 

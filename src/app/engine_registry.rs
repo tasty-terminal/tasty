@@ -101,9 +101,9 @@ pub(super) struct SessionRoots {
     root_of: HashMap<EngineId, RootId>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct WindowAttachment {
-    window: WindowId,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct WindowAttachment {
+    pub(crate) window: WindowId,
     pub(super) engine: EngineId,
     generation: u64,
 }
@@ -427,18 +427,28 @@ impl EngineRegistry {
         Some(id)
     }
 
-    /// 가장 먼저 보관한 parked 루트의 세션을 임시 루트로 옮기고 View 복원 자료를 돌려준다.
+    /// 가장 먼저 보관한 메인 창의 세션을 임시 루트로 옮기고 View 복원 자료를 돌려준다.
     /// 이미 임시 engine이 있으면 옮기지 않는다.
-    pub(crate) fn unpark_first(&mut self) -> Option<(EngineId, MainViewState)> {
-        if self.sessions.pending.is_some() || self.sessions.parked.is_empty() {
+    pub(crate) fn unpark_first_main(&mut self) -> Option<(EngineId, MainViewState)> {
+        let id = self
+            .sessions
+            .parked
+            .iter()
+            .find(|s| s.persistence.display.is_none())?
+            .id;
+        self.unpark_engine(id)
+    }
+
+    pub(crate) fn unpark_engine(&mut self, id: EngineId) -> Option<(EngineId, MainViewState)> {
+        if self.sessions.pending.is_some() {
             return None;
         }
-        let session = self.sessions.parked.pop_front()?;
-        let id = session.id;
+        let at = self.sessions.parked.iter().position(|s| s.id == id)?;
+        let session = self.sessions.parked.remove(at)?;
         let (view_id, state) = self
             .views
             .parked
-            .pop_front()
+            .remove(at)
             .expect("parked engine has view state");
         debug_assert_eq!(view_id, id);
         self.sessions.root_of.insert(id, RootId::Pending(id));
@@ -462,6 +472,9 @@ impl EngineRegistry {
         id
     }
 
+    pub(crate) fn is_retiring_display(&self, id: EngineId) -> bool {
+        self.sessions.retiring.contains_key(&id)
+    }
     pub(crate) fn mark_retiring_release(&mut self, id: EngineId) {
         if let Some(root) = self.sessions.retiring.get_mut(&id) {
             root.view = RetiringView::Releasing;
@@ -897,7 +910,7 @@ mod tests {
 
     /// 창 하나를 여는 경로와 같다. parked가 있으면 그것을, 없으면 새 engine을 임시로 둔 뒤 창에 붙인다.
     fn open_window(reg: &mut EngineRegistry, w: WindowId, fresh: EngineSession) -> EngineId {
-        let id = match reg.unpark_first() {
+        let id = match reg.unpark_first_main() {
             Some((id, _)) => id,
             None => reg
                 .insert_pending(fresh)
@@ -938,7 +951,7 @@ mod tests {
                 .join()
                 .unwrap();
         });
-        let (restored, state) = registry.unpark_first().unwrap();
+        let (restored, state) = registry.unpark_first_main().unwrap();
         assert_eq!(restored, engine);
         registry.attach_window(window, restored, state.window_focus.clone());
         let terminal = registry
@@ -995,12 +1008,29 @@ mod tests {
         assert_eq!(ended["state"], "cancelled");
         assert_eq!(ended["result"], PICKER_VIEW_GONE);
         // 복원한 창에서 picker를 계속 쓸 수 있다.
-        let (_, restored) = reg.unpark_first().unwrap();
+        let (_, restored) = reg.unpark_first_main().unwrap();
         assert_eq!(window_key, restored.window_key.get());
         let (_, picker) = crate::adapters::ui::popup::file_handler_picker::open_pickers(&restored)
             .next()
             .unwrap();
         assert!(picker.run.is_none());
+    }
+
+    #[test]
+    fn main_reopen_skips_parked_displays_and_preserves_their_view() {
+        let mut reg = EngineRegistry::default();
+        let mut display = test_engine(None).1;
+        display.persistence.display = Some(crate::runtime::layout_stream::DisplayId(4));
+        let d = open_window(&mut reg, wid(1), display);
+        let m = open_window(&mut reg, wid(2), test_engine(Some(1)).1);
+        reg.park(wid(1), test_engine(None).0);
+        reg.park(wid(2), test_engine(None).0);
+        assert_eq!(reg.unpark_first_main().unwrap().0, m);
+        assert!(reg.unpark_engine(d).is_none());
+        reg.attach_window(wid(3), m, crate::state::focus_node::WindowFocus::new());
+        assert!(reg.unpark_first_main().is_none());
+        assert_eq!(reg.unpark_engine(d).unwrap().0, d);
+        assert_relations_partition_sessions(&reg);
     }
 
     #[test]
@@ -1029,7 +1059,7 @@ mod tests {
         let pending = reg
             .insert_pending(test_engine(Some(5)).1)
             .unwrap_or_else(|_| panic!("임시 engine 없음"));
-        assert!(reg.unpark_first().is_none());
+        assert!(reg.unpark_first_main().is_none());
         assert!(reg.insert_pending(test_engine(None).1).is_err());
         assert_relations_partition_sessions(&reg);
         reg.attach_window(

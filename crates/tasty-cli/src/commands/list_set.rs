@@ -8,8 +8,18 @@ pub enum ListCommands {
     Workspaces,
     /// List all windows
     Windows,
+    /// List pins for a display window
+    Pins {
+        /// Display window ID
+        #[arg(long)]
+        window: u64,
+    },
     /// Show tree view of workspaces, panes, and tabs
-    Tree,
+    Tree {
+        /// Include all windows and saved layouts
+        #[arg(long)]
+        all: bool,
+    },
     /// List surfaces (terminals) across all workspaces
     Surfaces,
     /// List surface kinds currently registered by the host.

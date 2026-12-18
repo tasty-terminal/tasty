@@ -2,6 +2,10 @@
 //! GUI와 헤드리스 메인 루프가 StreamHub의 수신 결과를 이 모듈에 전달한다.
 mod attach_resize;
 mod content_queries;
+#[cfg(test)]
+mod stream_contract;
+
+pub(crate) use tasty_attach_host::router::reject_attach;
 
 use super::transfer_spool::{Spool, TransferOwner};
 use crate::runtime::engine_access::EngineMut;
@@ -46,6 +50,10 @@ impl EngineMut<'_> {
     ) {
         match self.live.occupancy.acquire(surface_id, client_id) {
             Ok(_) => {}
+            Err(AttachError::SoftOccupied) => {
+                reject_attach(hub, client_id, "already_attached", None);
+                return;
+            }
             Err(AttachError::AlreadyAttached { holder }) => {
                 reject_attach(hub, client_id, "already_attached", Some(holder));
                 return;
@@ -96,7 +104,7 @@ impl EngineMut<'_> {
             return false;
         };
         let activation = descriptor.activation_generation;
-        self.remote.mesh_mirror.upsert(
+        self.remote.host.mesh_mirror.upsert(
             surface_id,
             client_id,
             grant,
@@ -109,6 +117,7 @@ impl EngineMut<'_> {
             focused,
         );
         self.remote
+            .host
             .mesh_mirror
             .set_features(surface_id, ime_cursor, mesh_edit_relay);
         true
@@ -128,13 +137,14 @@ impl EngineMut<'_> {
             .attached_mesh_context_is_current(surface_id, &hub)
             || self
                 .remote
+                .host
                 .mesh_mirror
                 .get(surface_id)
                 .is_none_or(|ctx| ctx.client_id != client_id)
         {
             return false;
         }
-        self.remote.mesh_mirror.request_full_resend(surface_id)
+        self.remote.host.mesh_mirror.request_full_resend(surface_id)
     }
 
     /// 점유를 확인한 뒤 mesh mirror에서 온 입력을 쌓는다.
@@ -153,6 +163,7 @@ impl EngineMut<'_> {
             .attached_mesh_context_is_current(surface_id, &hub)
             || self
                 .remote
+                .host
                 .mesh_mirror
                 .get(surface_id)
                 .is_none_or(|ctx| ctx.client_id != client_id)
@@ -160,15 +171,16 @@ impl EngineMut<'_> {
             return false;
         }
         self.remote
+            .host
             .mesh_mirror
             .bind_edits(surface_id, mgr, &mut input.events);
-        if self.remote.mesh_mirror.push_input(surface_id, input) {
+        if self.remote.host.mesh_mirror.push_input(surface_id, input) {
             true
         } else {
-            if let Some(ctx) = self.remote.mesh_mirror.get(surface_id) {
+            if let Some(ctx) = self.remote.host.mesh_mirror.get(surface_id) {
                 hub.unregister_bound(client_id, &ctx.binding);
             }
-            self.remote.mesh_mirror.remove(surface_id);
+            self.remote.host.mesh_mirror.remove(surface_id);
             false
         }
     }
@@ -247,7 +259,11 @@ pub(crate) fn admit_capture_upload(
     client_id: u32,
     upload_id: u64,
 ) -> Result<(TransferOwner, Spool), String> {
-    let bytes = engine.remote.capture_uploads.take(client_id, upload_id);
+    let bytes = engine
+        .remote
+        .host
+        .capture_uploads
+        .take(client_id, upload_id);
     let is_holder = engine.live.occupancy.client_holds_workspace(client_id);
     match (is_holder, bytes) {
         (false, _) => Err("client does not hold a workspace attach".to_string()),
@@ -289,45 +305,30 @@ fn capture_result_payload(
     result: Result<SavedCapture, String>,
 ) -> serde_json::Value {
     use crate::ports::clipboard::CaptureCopy;
-    match result {
+    let (path, image, image_reason, reason) = match result {
         Ok(SavedCapture {
             path,
             copy: CaptureCopy::TextAndImage,
-        }) => serde_json::json!({
-            "event": "capture_result",
-            "upload_id": upload_id,
-            "ok": true,
-            "path": path,
-            "image": true,
-        }),
+        }) => (Some(path), Some(true), None, None),
         Ok(SavedCapture {
             path,
             copy: CaptureCopy::TextOnly { image_error },
-        }) => serde_json::json!({
-            "event": "capture_result",
-            "upload_id": upload_id,
-            "ok": true,
-            "path": path,
-            "image": false,
-            "image_reason": image_error,
-        }),
+        }) => (Some(path), Some(false), Some(image_error), None),
         Ok(SavedCapture {
             path,
             copy: CaptureCopy::Failed { error },
-        }) => serde_json::json!({
-            "event": "capture_result",
-            "upload_id": upload_id,
-            "ok": false,
-            "path": path,
-            "reason": error,
-        }),
-        Err(reason) => serde_json::json!({
-            "event": "capture_result",
-            "upload_id": upload_id,
-            "ok": false,
-            "reason": reason,
-        }),
+        }) => (Some(path), None, None, Some(error)),
+        Err(reason) => (None, None, None, Some(reason)),
+    };
+    tasty_ipc::stream::outbound::ServerReply::CaptureResult {
+        upload_id,
+        ok: reason.is_none(),
+        path,
+        image,
+        image_reason,
+        reason,
     }
+    .into_value()
 }
 
 /// 저장하고 다시 읽어 디코딩까지 마친 캡처. 클립보드에는 아직 올리지 않았다.
@@ -485,6 +486,7 @@ pub(crate) fn begin_bulk_transfer(
     if let Err(error) =
         engine
             .remote
+            .host
             .bulk_transfers
             .begin(client_id, transfer_id, filename, total_size, owner)
     {
@@ -509,7 +511,11 @@ pub(crate) fn finalize_bulk_transfer(
         .workspace_holder(bulk_workspace)
         .is_some();
     // 권한 확인에 실패해도 버퍼를 회수해 큰 업로드가 메모리에 남지 않게 한다.
-    let taken = engine.remote.bulk_transfers.take(client_id, transfer_id);
+    let taken = engine
+        .remote
+        .host
+        .bulk_transfers
+        .take(client_id, transfer_id);
     let result = if !authorized {
         Err("bound workspace has no active holder".to_string())
     } else {
@@ -545,15 +551,23 @@ pub(crate) fn finalize_bulk_transfer(
     let _ = hub.push(client_id, frame); // 손실·끊김 처리는 허브에 맡기고 여기서는 재전송하지 않는다.
 }
 
-impl EngineRef<'_> {
-    fn build_workspace_descriptor(
+impl tasty_attach_host::model::HostModel for EngineRef<'_> {
+    type Classification = AttachSurfaceClass;
+    fn owns(&self, target: tasty_attach_host::router::Target) -> bool {
+        use tasty_attach_host::router::Target;
+        match target {
+            Target::Surface(surface) => self.core.has_surface(surface),
+            Target::Workspace(workspace) => self.core.has_workspace(workspace),
+        }
+    }
+    fn workspace_descriptor(
         &self,
         idx: usize,
         workspace_id: u32,
         class: &AttachSurfaceClass,
-    ) -> serde_json::Value {
+    ) -> tasty_ipc::stream::AttachedWorkspaceDescriptor {
         let (tree, surfaces) = self.build_workspace_tree_surfaces(idx, class);
-        let descriptor = tasty_ipc::stream::AttachedWorkspaceDescriptor {
+        tasty_ipc::stream::AttachedWorkspaceDescriptor {
             workspace_id,
             name: self
                 .core
@@ -574,10 +588,11 @@ impl EngineRef<'_> {
                     .wire()
                     .to_string(),
             ),
-        };
-        serde_json::to_value(descriptor).expect("descriptor fields are plain JSON values")
+        }
     }
+}
 
+impl EngineRef<'_> {
     /// 초기 attach와 StructuralDelta가 공유하는 트리·surface 정보다.
     pub(crate) fn build_workspace_tree_surfaces(
         &self,
@@ -631,13 +646,17 @@ impl EngineRef<'_> {
                 "bed_focus": self.runtime.surface_registry.owner_capabilities(kind, plugin_id).bed_focus,
             }));
         }
-        // explorer는 root만 보낸다. client는 이를 초기 cwd로도 사용한다.
+        // Older peers only read root. A live grant also advertises navigation support.
         for (sid, root) in &class.explorers {
-            surfaces.push(serde_json::json!({
+            let mut descriptor = serde_json::json!({
                 "remote_id": sid,
                 "role": "explorer",
                 "root": root.to_string_lossy(),
-            }));
+            });
+            if let Some(nav) = crate::remote::explorer_navigation::descriptor(self, *sid) {
+                descriptor["explorer_navigation"] = serde_json::json!(nav);
+            }
+            surfaces.push(descriptor);
         }
         // 파일 내용은 별도 요청으로 받는다. file은 표시용 서버 경로이며 client의 로컬 파일 경로가 아니다.
         for (sid, kind, file) in &content_whitelisted {
@@ -674,26 +693,6 @@ impl EngineRef<'_> {
             surfaces,
         )
     }
-}
-
-/// attach_error와 Detach를 보낸다. 대상 engine을 찾지 못한 GUI 메인 루프에서도 호출한다.
-pub(crate) fn reject_attach(
-    hub: &StreamHub,
-    client_id: AttachClientId,
-    reason: &str,
-    holder: Option<AttachClientId>,
-) {
-    let msg = serde_json::json!({
-        "event": "attach_error",
-        "reason": reason,
-        "holder": holder,
-    });
-    let error_frame = StreamFrame::new(
-        StreamTag::Control,
-        serde_json::to_vec(&msg).unwrap_or_default(),
-    );
-    let _ = hub.push(client_id, error_frame); // 실패한 거절 통지는 재시도하지 않는다.
-    let _ = hub.push(client_id, StreamFrame::new(StreamTag::Detach, Vec::new())); // 손실·끊김 처리는 허브에 맡기고 여기서는 재전송하지 않는다.
 }
 
 /// model 크레이트는 앱의 등록부를 참조할 수 없어 여기서 mesh 후보를 다시 확인한다.
@@ -896,7 +895,7 @@ mod mesh_mirror_candidate_tests {
 mod mesh_descriptor_display_name_tests {
     use crate::runtime::egui_mesh_surface::EguiMeshSurface;
 
-    fn engine_with_mesh_surface(
+    pub(super) fn engine_with_mesh_surface(
         kind: &'static str,
         plugin_id: &str,
         display_name: &str,
@@ -910,6 +909,7 @@ mod mesh_descriptor_display_name_tests {
                 "kind": kind,
                 "display_name_i18n_key": "surface.kind.markdown",
                 "rendering": "egui-mesh",
+                "bed_focus": kind == "image",
             }))
             .unwrap();
         assert!(
@@ -935,6 +935,30 @@ mod mesh_descriptor_display_name_tests {
         engine.install_surface_object(100, surface);
         let idx = engine.workspaces().len() - 1;
         (engine_session, idx)
+    }
+
+    #[test]
+    fn a_withdrawn_owner_keeps_the_leaf_but_cannot_accept_mesh_input() {
+        let (mut session, _) = engine_with_mesh_surface("image", "org.example.image", "x");
+        let engine = session.borrow_mut();
+        let grant = engine
+            .live
+            .occupancy
+            .acquire_workspace(1, &[], &[100], 17)
+            .unwrap();
+        assert_eq!(
+            engine.as_ref().attached_mesh_grant(100, 17),
+            Some(grant.granted_seq)
+        );
+        engine
+            .runtime
+            .surface_registry
+            .withdraw_plugin("org.example.image");
+        assert_eq!(engine.as_ref().attached_mesh_grant(100, 17), None);
+        let class = engine.classify_attach_surfaces(1);
+        assert_eq!(class.non_terminals, [100]);
+        assert!(engine.surface_object(100).is_some());
+        assert_eq!(engine.live.occupancy.workspace_holder(1), Some(17));
     }
 
     #[test]
@@ -1094,6 +1118,10 @@ impl crate::runtime::engine_access::EngineMut<'_> {
 
         match self.live.occupancy.acquire(surface_id, client_id) {
             Ok(_) => {}
+            Err(AttachError::SoftOccupied) => {
+                reject_attach(hub, client_id, "already_attached", None);
+                return;
+            }
             Err(AttachError::AlreadyAttached { holder }) => {
                 reject_attach(hub, client_id, "already_attached", Some(holder));
                 return;
@@ -1126,18 +1154,13 @@ impl crate::runtime::engine_access::EngineMut<'_> {
     /// 점유한 surface의 PTY로 입력을 보낸다. 서버 로컬 입력 차단은 우회한다.
     /// 해당 점유나 터미널이 없으면 false다.
     pub fn feed_attached_input(&mut self, client_id: AttachClientId, bytes: &[u8]) -> bool {
-        let Some(surface_id) = self.live.occupancy.surface_held_by(client_id) else {
-            return false;
-        };
-        if !self.live.occupancy.surface_attachment_ready(surface_id) {
-            return false;
-        }
-        if let Some(terminal) = self.runtime.terminals.get_mut(surface_id) {
-            terminal.send_bytes(bytes);
-            true
-        } else {
-            false
-        }
+        tasty_attach_host::terminal::write_input(
+            &mut self.runtime.terminals,
+            &self.live.occupancy,
+            client_id,
+            None,
+            bytes,
+        )
     }
 
     /// workspace의 모든 멤버를 점유하고 트리·surface 정보를 보낸다.
@@ -1173,6 +1196,10 @@ impl crate::runtime::engine_access::EngineMut<'_> {
             client_id,
         ) {
             Ok(_) => {}
+            Err(AttachError::SoftOccupied) => {
+                reject_attach(hub, client_id, "already_attached", None);
+                return false;
+            }
             Err(AttachError::AlreadyAttached { holder }) => {
                 reject_attach(hub, client_id, "already_attached", Some(holder));
                 return false;
@@ -1235,27 +1262,13 @@ impl crate::runtime::engine_access::EngineMut<'_> {
         remote_surface_id: u32,
         bytes: &[u8],
     ) -> bool {
-        if !self
-            .live
-            .occupancy
-            .surface_attachment_ready(remote_surface_id)
-        {
-            return false;
-        }
-        let Some(ws) = self.live.occupancy.workspace_of_surface(remote_surface_id) else {
-            return false;
-        };
-        if !self.live.occupancy.workspace_attachment_ready(ws)
-            || self.live.occupancy.workspace_holder(ws) != Some(client_id)
-        {
-            return false;
-        }
-        if let Some(terminal) = self.runtime.terminals.get_mut(remote_surface_id) {
-            terminal.send_bytes(bytes);
-            true
-        } else {
-            false
-        }
+        tasty_attach_host::terminal::write_input(
+            &mut self.runtime.terminals,
+            &self.live.occupancy,
+            client_id,
+            Some(remote_surface_id),
+            bytes,
+        )
     }
 
     /// 서버가 알아낸 cwd의 변화분을 mirror에 보낸다. mirror에는 조회할 로컬 PTY가 없다.
@@ -1292,8 +1305,13 @@ impl crate::runtime::engine_access::EngineMut<'_> {
         workspace_id: u32,
         class: &AttachSurfaceClass,
     ) -> serde_json::Value {
-        self.as_ref()
-            .build_workspace_descriptor(idx, workspace_id, class)
+        serde_json::to_value(tasty_attach_host::model::HostModel::workspace_descriptor(
+            &self.as_ref(),
+            idx,
+            workspace_id,
+            class,
+        ))
+        .expect("descriptor fields are plain JSON values")
     }
 
     /// 초기 attach와 StructuralDelta가 공유하는 트리·surface 정보다.
@@ -1308,6 +1326,17 @@ impl crate::runtime::engine_access::EngineMut<'_> {
 
 impl EngineRef<'_> {
     fn attached_mesh_grant(&self, surface: u32, client: u32) -> Option<u64> {
+        // A workspace grant covers placeholders too. A client cannot turn
+        // one into a mesh input target by sending a context directly.
+        let object = self.surface_object(surface)?;
+        let (kind, owner) = object.attach_mesh_info()?;
+        if !crate::runtime::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
+            &self.runtime.surface_registry,
+            kind,
+            owner,
+        ) {
+            return None;
+        }
         let direct = self
             .live
             .occupancy
@@ -1327,14 +1356,20 @@ impl EngineRef<'_> {
         (grant.holder == client && grant.ready).then_some(grant.granted_seq)
     }
     pub(crate) fn attached_mesh_context_is_current(&self, surface: u32, hub: &StreamHub) -> bool {
-        self.remote.mesh_mirror.get(surface).is_some_and(|ctx| {
-            self.attached_mesh_grant(surface, ctx.client_id) == Some(ctx.grant)
-                && hub.matches_client_binding(ctx.client_id, &ctx.binding)
-                && self
-                    .core
-                    .find_surface_by_id(surface)
-                    .is_some_and(|descriptor| descriptor.activation_generation == ctx.activation)
-        })
+        self.remote
+            .host
+            .mesh_mirror
+            .get(surface)
+            .is_some_and(|ctx| {
+                self.attached_mesh_grant(surface, ctx.client_id) == Some(ctx.grant)
+                    && hub.matches_client_binding(ctx.client_id, &ctx.binding)
+                    && self
+                        .core
+                        .find_surface_by_id(surface)
+                        .is_some_and(|descriptor| {
+                            descriptor.activation_generation == ctx.activation
+                        })
+            })
     }
 }
 
@@ -1369,6 +1404,7 @@ pub(crate) fn append_bulk_transfer(
         TransferOwner::capture(&engine.as_ref(), hub, client, true).is_some_and(|owner| {
             engine
                 .remote
+                .host
                 .bulk_transfers
                 .append(client, transfer, seq, bytes, &owner)
         });
@@ -1382,7 +1418,7 @@ pub(crate) fn append_bulk_transfer(
         if let Some(binding) = hub.client_binding(client) {
             hub.unregister_bound(client, &binding);
         }
-        engine.remote.bulk_transfers.clear_client(client);
+        engine.remote.host.bulk_transfers.clear_client(client);
     }
     accepted
 }
@@ -1398,12 +1434,16 @@ pub(crate) fn append_capture_upload(
         TransferOwner::capture(&engine.as_ref(), hub, client, false).is_some_and(|owner| {
             engine
                 .remote
+                .host
                 .capture_uploads
                 .append(client, upload, bytes, now, owner)
         });
     if !accepted {
         if let Some(binding) = hub.client_binding(client) {
-            let response = serde_json::json!({"event":"capture_result","upload_id":upload,"ok":false,"reason":"capture transfer origin or spool unavailable"});
+            let response = capture_result_payload(
+                upload,
+                Err("capture transfer origin or spool unavailable".into()),
+            );
             hub.push_bound(
                 client,
                 &binding,
@@ -1414,7 +1454,7 @@ pub(crate) fn append_capture_upload(
             );
             hub.unregister_bound(client, &binding);
         }
-        engine.remote.capture_uploads.clear_client(client);
+        engine.remote.host.capture_uploads.clear_client(client);
     }
 }
 

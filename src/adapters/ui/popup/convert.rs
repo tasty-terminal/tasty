@@ -164,6 +164,7 @@ pub(super) fn draw_convert_popup(
 
 /// 변환 가능한 surface kind 한 항목.
 struct ConvertItem {
+    power: Option<bool>,
     kind: &'static str,
     label: String,
     shortcut: Option<char>,
@@ -176,7 +177,30 @@ fn listed_kinds(
     target: Option<u32>,
 ) -> Vec<ConvertItem> {
     let current = target.and_then(|id| current_surface_kind(engine, id));
-    listed_items(enumerate_convertible_kinds(engine), current)
+    let mut items = listed_items(enumerate_convertible_kinds(engine), current);
+    if let Some(id) = target
+        && engine.mirror_workspace_of(id).is_none()
+        && let Some(surface) = engine.find_surface_by_id(id)
+    {
+        let on = surface.empty().is_some_and(|e| e.powered_off.is_some());
+        if on || matches!(current, Some("terminal" | "explorer" | "markdown")) {
+            items.push(ConvertItem {
+                power: Some(on),
+                kind: "",
+                label: t(if on {
+                    "empty_surface.power_on"
+                } else if current == Some("terminal") {
+                    "empty_surface.stop_terminal"
+                } else {
+                    "empty_surface.power_off"
+                })
+                .to_string(),
+                shortcut: None,
+                icon: icons::POWER,
+            });
+        }
+    }
+    items
 }
 
 /// 현재 kind 를 뺀 뒤 단축키를 배정한다. 빠진 현재 kind 가 보이는 항목의 첫 글자를 차지하지 않는다.
@@ -247,6 +271,7 @@ fn enumerate_convertible_kinds(
             .map(|n| icons::from_name(&n))
             .unwrap_or(icons::FILE);
         items.push(ConvertItem {
+            power: None,
             kind,
             label,
             shortcut: None,
@@ -393,7 +418,7 @@ pub fn draw_convert_content(
         && sel < count
         && keys.consume(BasicKey::Confirm)
     {
-        action = Some(action_for_kind(engine, internal_items[sel].kind));
+        action = Some(item_action(engine, &internal_items[sel]));
     }
 
     // 단축키: physical_key 사용 (한글 IME 활성 시에도 영문 매칭 보장). 사건 순서상 마지막 단축키가 이긴다.
@@ -410,13 +435,15 @@ pub fn draw_convert_content(
         && let Some(ch) = letter_key_to_char(&key)
         && let Some(item) = internal_items.iter().find(|it| it.shortcut == Some(ch))
     {
-        action = Some(action_for_kind(engine, item.kind));
+        action = Some(item_action(engine, item));
     }
 
     let view_props = props_from_items(&internal_items, target.selected);
     let view_action = draw_convert_view(ui, &theme::theme(), &view_props);
-    if let ConvertViewAction::Clicked { kind, .. } = view_action {
-        action = Some(action_for_kind(engine, &kind));
+    if let ConvertViewAction::Clicked { idx, .. } = view_action {
+        action = internal_items
+            .get(idx)
+            .map(|item| item_action(engine, item));
     }
 
     action.map(ConvertResult::Action)
@@ -447,6 +474,15 @@ pub fn apply_convert_action(
     action: ConvertAction,
 ) {
     match action {
+        ConvertAction::Power(on) => {
+            state.dispatch_intent(
+                crate::intent::Intent::ConvertSurface {
+                    surface_id,
+                    target: crate::intent::ConvertTarget::Power { on },
+                }
+                .from_user_menu("convert/power"),
+            );
+        }
         ConvertAction::Terminal => {
             state.dispatch_intent(
                 crate::intent::Intent::ConvertSurface {
@@ -478,6 +514,7 @@ pub fn apply_convert_action(
 
 #[derive(Clone)]
 pub enum ConvertAction {
+    Power(bool),
     /// host가 PTY를 생성해야 하는 터미널 전환.
     Terminal,
     /// convert_requires_input이 지정돼 파일 선택을 먼저 거치는 전환.
@@ -486,6 +523,11 @@ pub enum ConvertAction {
     Kind(String),
 }
 
+fn item_action(engine: &EngineRead<'_>, item: &ConvertItem) -> ConvertAction {
+    item.power
+        .map(ConvertAction::Power)
+        .unwrap_or_else(|| action_for_kind(engine, item.kind))
+}
 fn action_for_kind(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     kind: &str,
@@ -567,6 +609,7 @@ mod props_tests {
     fn mk(kind: &'static str, shortcut: Option<char>) -> ConvertItem {
         ConvertItem {
             kind,
+            power: None,
             label: kind.to_string(),
             shortcut,
             icon: icons::FILE,

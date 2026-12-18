@@ -184,6 +184,17 @@ impl App {
             view.state.identity(),
             admitted,
         );
+        if receipt.is_some() {
+            let mut next = context.state.closing.clone();
+            context.state.attach_pending.extend_remote_closures(
+                context.engine.core,
+                &view.state.identity(),
+                &mut next,
+            );
+            if context.state.project_closing(&context.engine.read(), next) {
+                context.state.close_frame_pending = true;
+            }
+        }
         view.mark_dirty();
         receipt
     }
@@ -238,7 +249,7 @@ impl UserInputReceipt {
 
 /// 원격 구조 요청의 실패를 그 run과 사용자 대기에 알린다.
 pub(super) fn structural_failed(
-    pending: &crate::state::attach_pending::AttachPending,
+    pending: &mut crate::state::attach_pending::AttachPending,
     epoch: &ConnectionEpoch,
     op: u64,
     reason: &Option<String>,
@@ -258,7 +269,7 @@ pub(super) fn unanswered_request_view(
         .entries
         .iter()
         .find(|entry| {
-            entry.epoch.same(epoch)
+            entry.same_connection(epoch)
                 && entry.receipt.op() == Some(op)
                 && !entry.receipt.has_result()
                 && !entry.receipt.finished()

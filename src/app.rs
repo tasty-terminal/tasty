@@ -27,6 +27,7 @@ pub(crate) mod debug_info;
 pub(crate) mod dispatch;
 #[cfg(feature = "gui")]
 pub(crate) mod dispatch_domain;
+pub(crate) mod display;
 #[cfg(feature = "gui")]
 pub(crate) mod edit_key_replay;
 #[cfg(feature = "gui")]
@@ -251,6 +252,13 @@ pub(crate) struct App {
     /// 첫 창의 부팅 중에만 보유한다. 완료 시 상태를 MainView로 옮긴다.
     #[cfg(feature = "gui")]
     pub(crate) boot: Option<boot_machine::BootResources>,
+    #[cfg(feature = "gui")]
+    pub(crate) move_slot: crate::state::PendingMoveSlot,
+    #[cfg(feature = "gui")]
+    pub(crate) display_relations: display::relations::Relations,
+    #[cfg(feature = "gui")]
+    pub(crate) display_queue:
+        std::collections::HashMap<crate::runtime::layout_stream::DisplayId, display::Request>,
     #[cfg(feature = "gui")]
     pub(crate) pending_window: Option<window_lifecycle::PendingWindow>,
     #[cfg(feature = "gui")]
@@ -494,6 +502,9 @@ impl App {
             view: ViewRegistry::new(proxy.clone()),
             engines: engine_registry::EngineRegistry::default(),
             boot: None,
+            move_slot: Default::default(),
+            display_relations: Default::default(),
+            display_queue: Default::default(),
             pending_window: None,
             setup_probe: None,
             setup_screen: None,

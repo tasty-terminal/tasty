@@ -103,6 +103,13 @@ pub const DRAG_AREA_ID: &str = "tasty_titlebar_drag";
 
 /// 타이틀바와 창 버튼을 그린다. 버튼·macOS 네이티브 버튼 영역은 드래그에서 제외한다.
 pub fn draw_titlebar_view(ctx: &egui::Context, props: &TitlebarProps) -> TitlebarDrawResult {
+    draw_with_caption(ctx, props, None)
+}
+pub(super) fn draw_with_caption(
+    ctx: &egui::Context,
+    props: &TitlebarProps,
+    caption: Option<&str>,
+) -> TitlebarDrawResult {
     let th = props.theme;
     let mut actions = Vec::new();
     let mut resize_priority_hovered = false;
@@ -164,6 +171,15 @@ pub fn draw_titlebar_view(ctx: &egui::Context, props: &TitlebarProps) -> Titleba
                     egui::pos2(drag_left, rect.top()),
                     egui::pos2(drag_right, rect.bottom()),
                 );
+                if let Some(text) = caption {
+                    ui.painter().with_clip_rect(drag_rect).text(
+                        drag_rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        text,
+                        tasty_ui_widgets::label_font(th.font_size_body.value()),
+                        th.text_primary().to_egui(),
+                    );
+                }
                 let resp = ui.interact(
                     drag_rect,
                     egui::Id::new(DRAG_AREA_ID),

@@ -5,7 +5,7 @@
 - **Status**: Implemented
 - **주체**: 원격 접속 사용자(점유 후 조작) · AI Agent(원격 mirror 를 정당한 행동으로 attach) · 로컬 사용자(GUI force-detach) · AI Agent(IPC·CLI force-detach)
 - **설계**: [원격 접속 프로필 + Passkey (remote_tool)](../remote-profiles/index.md) (attach 는 원격 대상 · 로컬 self-attach 는 debug 격리). 보안 위임 근거는 [에이전트 메모리 시스템](../../design/systems/memory.md) (loopback trust boundary). mirror 탭 제목 폴백의 i18n 은 [국제화 (i18n)](../../dev-guide/i18n.md)
-- **코드**: `src/core/attach.rs`(`OccupancyRegistry`), `src/remote/server.rs`, `src/app/auto_attach.rs`, `src/adapters/ipc/handler/attach.rs`, `src/app/ipc/app_methods.rs`(`remote.workspaces`/`remote.attach`), `crates/tasty-remote/src/browse.rs`(브라우징 코어), CLI `crates/tasty-cli/src/commands/remote.rs`(clap 선언) · `crates/tasty-cli/src/local/{attach,remote_check,remote_workspaces}.rs`(실행)
+- **코드**: `src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs`(`OccupancyRegistry`), `src/remote/server.rs`, `src/app/auto_attach.rs`, `src/adapters/ipc/handler/attach.rs`, `src/app/ipc/app_methods.rs`(`remote.workspaces`/`remote.attach`), `crates/tasty-remote/src/browse.rs`(브라우징 코어), CLI `crates/tasty-cli/src/commands/remote.rs`(clap 선언) · `crates/tasty-cli/src/local/{attach,remote_check,remote_workspaces}.rs`(실행)
 - **화면**: [아래 절](#화면)
 
 ## 원격 플러그인 편집
@@ -35,12 +35,7 @@ attach 의 본질은 **강한(hard) 배타 점유**다 — [Attach 메커니즘]
 - **자동 해제**: client 연결 종료(EOF) 또는 attach heartbeat TTL 만료(FIN/RST 없는 silent disconnect 감지) 시 lock 이 free 로 환원. 점유는 **휘발성** — 서버 재시작 시 전부 free(영속 안 함).
 - **실패하는 attach 는 점유를 잡지 않는다**: handshake v2 의 판(`proto`)·토큰·서명·자기 자신 검사를 통과하지 못하면 attach 를 dispatch 하기 **전에** 거절 ACK(사유 포함)로 끊는다 — 성립할 수 없는 세션이 점유만 가져가 정상 attach 를 `already_attached` 로 막는 것을 방지한다. 검증 없이 잡으면, 소켓을 닫지 않는 구버전/hung peer 에서는 EOF 도 안 와 heartbeat 제한 시간까지 그 workspace 가 붙잡힌다. 근거: [Attach 메커니즘](../../dev-guide/attach-behavior.md).
 - **mirror 를 다시 mirror 로 붙이지 않는다**: 대상 workspace 나 surface 가 그 인스턴스의 mirror(다른 Tasty 에서 붙여 온 원격 행)면 서버가 점유를 잡기 전에 `workspace attach rejected: mirror_workspace` 로 거절한다(`attach_activation::begin`, GUI·헤드리스 공통). 원격 workspace 목록(`remote.workspaces`, `tasty remote workspaces`)은 각 항목의 `mirror` 로 이를 알려 준다. 원격 연결 팝업은 그 행을 비활성으로 두고 `mirror` 표지와 안내 문구를 보이며, CLI 목록은 그 행 아래에 같은 안내를 한 줄 덧붙인다. 연결 실패 toast 와 자동 재연결도 이 사유를 같은 안내로 보이고, 재연결은 이 사유를 받으면 바로 멈춘다. 체인이 생기면 중간 인스턴스가 끊길 때마다 바깥 mirror 가 연쇄로 흔들리고 점유가 엇갈린다.
-- **self-attach(자기 인스턴스 포트로 attach)는 거절된다**. GUI 원격 연결 팝업·IPC `attach.into_gui`·IPC `remote.attach`·저장된 원격 행의 연결 모두 debug/release 공통으로 연결 전에 거절한다. handshake 는 `queue_mirror_connection` 을 거쳐 Remote worker 가 비동기로 수행하므로 교착하지 않는다. 거절하지 않으면 attach 가 성립해 자기 mirror 가 자기 workspace 를 hard 점유하고, 그동안 원본 workspace 의 로컬 입력이 막힌다. 같은 머신의 self-mirror 를 검증할 때는 별도 프로세스인 `tasty debug attach` 를 쓴다. 이 CLI 는 GUI 의 자기 포트 검사를 거치지 않고 서버 포트에 직접 붙는다.
-  - **IPC 계약 요약**: 자기 자신을 향한 `remote.attach` 의 결과는 대상 표기에 따라 다르다. loopback 표기(`127.0.0.1`·`localhost`·`[::1]` + 포트, 또는 그렇게 해석되는 프로필)는 **동기 오류**(`-32602`)로 응답하고 아무것도 시작하지 않는다. SSH 경로(호스트명·LAN IP)는 연결해 봐야 판정할 수 있으므로, `new_workspace:true` 만 생성 전에 터널 너머 `system.info` 로 판정해 같은 `-32602` 로 응답하고, 기존 워크스페이스 attach 는 응답을 늦추지 않고 즉시 `{attaching:true, attempt}` 를 준 뒤 연결의 handshake 가 **비동기로 거절**하면 `remote.refusals` 에 `via_ssh: true`·`port: 0` 으로 기록한다. 호출자는 응답의 `attempt` 로 그 기록을 찾는다. 다만 같은 프로필·원격 workspace 의 저장 행에 합류한 요청(아래 "같은 연결 대상의 `remote.attach`")의 응답에는 `attempt` 가 없고 `run` 만 있어, 그 결과는 `run` 으로 확인한다. `attach.into_gui` 는 GUI 에서 항상 동기로 답한다. 받은 `port` 가 이 인스턴스의 IPC 포트면 바로 `-32602` 이고, 다른 포트(사용자가 직접 연 SSH 터널의 로컬 포트 등)는 그 포트의 `system.info` 를 워커에서 물어 같은 `instance_id` 면 `-32602`(`... reaches this instance itself ...`), 아니면 `{queued:true}` 로 답한다. 이 확인 동안 응답이 그 왕복만큼 늦어지지만 메인 루프는 막히지 않는다(이 머신 실측 응답 약 0.1~0.2초). 접수 응답 `{queued:true}` 에는 결과를 조회할 `run` 이 붙는다([연결 결과 조회](#연결-결과-조회)). 상대가 연결을 받고 답하지 않으면 확인 상한(`PROBE_TIMEOUT`, 5초)까지 기다린 뒤 판정 없이 접수한다(실측 5.42초). 연결을 거부하거나 `instance_id` 를 보고하지 않는 상대도 판정 없이 접수한다. plugin host-call 로 부른 경우도 같다. 헤드리스에는 mirror 를 만들 쪽이 없으므로 접수하지 않는다. 자기 포트를 포함한 모든 요청을 이 빌드에 구현이 없다는 `-32017`(메서드 이름 포함)로 거절하며, plugin host-call 도 같다.
-  - **처리 시점 거절(IPC)**: `attach.into_gui` 는 `port` 가, `remote.attach` 는 loopback 직결 대상(호스트가 `127.0.0.1:PORT`인 프로필)의 포트가 이 인스턴스의 IPC 포트면 요청을 처리하기 전에 `-32602` 오류(`... is this instance's own IPC port ...`)로 응답한다. 큐에 넣거나 연결 시도를 시작하지 않으며, `new_workspace:true` 여도 원격(=자기)에 워크스페이스를 만들지 않는다. 이 판정은 GUI 의 응답이다. 헤드리스는 두 메서드 모두 구현하지 않아 포트와 관계없이 `-32017` 로 거절한다. 프로필은 이 판정을 위해 요청 처리 중에 파일에서 읽는다.
-  - **SSH 너머의 자기 자신**: 호스트명이나 LAN IP 로 자기 머신을 지정한 SSH 경로는 요청 포트가 터널의 로컬 포트라 포트 비교에 걸리지 않는다. 그래서 연결의 handshake v2 가 상대가 밝힌 인스턴스 ID 를 이 프로세스의 값과 비교해, 같으면 같은 인스턴스로 보고 거절한다(`new_workspace:true` 와 GUI 원격 워크스페이스 추가 팝업의 목록은 연결 전에 터널 너머 `system.info` 의 `instance_id` 로 같은 비교를 한다). `instance_id` 는 프로세스마다 새로 만드는 무작위 값이며(`tasty list info` 로도 보인다) 같은 머신의 다른 인스턴스(다른 홈)는 값이 달라 정상 attach 된다. 신뢰 경계는 SSH 이며 별도 권한 검사는 없다.
-    - `remote.attach` 의 `new_workspace:true` 는 원격(=자기)에 워크스페이스를 만들기 전에 `-32602`(`... is this instance itself; attaching to itself is refused`)로 응답한다. 기존 워크스페이스 attach 는 응답이 연결보다 먼저 나가므로(`{attaching:true}`) 거절을 `remote.refusals` 에 `via_ssh: true` 로 남긴다. SSH 경로에는 비교할 로컬 포트가 없어 그 기록의 `port` 는 0 이다. 저장된 원격 행의 연결도 같은 기록을 남기고, 재연결 중이면 다시 시도해도 같으므로 백오프 없이 행을 연결 끊김으로 둔다. GUI 원격 워크스페이스 추가 팝업은 목록을 받기 전에 판정해 안내 문구를 보여 주므로 그 엔드포인트로 연결하거나 원격에 워크스페이스를 만들지 않는다.
-    - `system.info` 로 미리 판정하는 두 경로에서 상대가 `instance_id` 를 보고하지 않는 이전 버전이면 판정하지 않고 진행한다. 판정하는 쪽은 항상 이 기능이 있는 버전이므로 그런 상대는 자기 자신일 수 없다. 판정용 `system.info` 요청 자체가 실패하면 그 연결 시도는 실패로 끝난다.
+- **자기 인스턴스와의 attach**는 handshake가 점유를 얻기 전에 거절한다. 포트 번호나 별도의 `system.info` 요청으로 미리 판정하지 않는다. `attach.into_gui`는 큐에 넣고 발급한 `run`으로 `run.result`를 조회한다. `remote.attach`는 시도 번호를 반환한다. `new_workspace:true`이면 요청 채널의 handshake가 자기 자신을 거절하므로 생성이 실행되지 않는다.
   - **거절 조회**: 엔드포인트를 해석한 뒤에 정해지는 거절 — 저장된 원격 행의 연결 거절과 SSH 경로로 기존 워크스페이스에 보낸 `remote.attach` 의 거절 — 은 IPC `remote.refusals`(CLI `tasty remote refusals`)로 조회한다. `remote.attach` 응답에 시도 번호 `attempt` 가 있으면 항목의 `attempt` 와 같다. 같은 프로필·원격 workspace 의 저장 행에 합류한 응답(아래 "같은 연결 대상의 `remote.attach`")에는 `attempt` 가 없고 `run` 만 있으므로, 그 요청의 결과는 `run` 으로 확인한다. loopback 표기는 동기 오류로 끝나므로 보통 여기 오지 않는다(처리 시점 판정 뒤에 프로필 해석 결과가 달라졌을 때만 온다). 항목은 `attempt` · `row_workspace`(저장된 원격 행의 로컬 workspace, 수동 요청은 `null`) · `remote_workspace` · `port`(직접 포트는 건 포트 — 자기 IPC 포트이거나, 다른 로컬 포트로 이 인스턴스에 닿아 handshake 가 판정한 그 포트. SSH 는 비교할 로컬 포트가 없어 `0`) · `via_ssh`(SSH 경로로 건 연결을 handshake 가 판정했는지) · `reconnect` 이고, 인스턴스가 끝날 때까지 최근 32건을 오래된 것부터 돌려준다. **범위는 자기 포트 거절뿐이다** — 엔드포인트 해석 실패·mirror 실패·성공은 기록하지 않으므로 목록에 없다고 연결에 성공한 것은 아니다. 요청 하나의 최종 결과는 [연결 결과 조회](#연결-결과-조회)의 `run` 으로 확인한다. GUI 팝업의 거절도 이 목록에 없다.
   - <a id="연결-결과-조회"></a>**연결 결과 조회**: `attach.into_gui` 의 `{queued:true}` 와 기존 워크스페이스 `remote.attach` 의 `{attaching:true}` 응답은 `run` 을 싣는다. `run.result {run}` 은 그 시도의 최종 결과를 준다. 공유 run 저장소는 [file-handler](../file-handler/index.md#접수-뒤-최종-결과)와 같다.
     - `succeeded`: mirror 설치 완료. `workspace_id` 에 로컬 mirror 워크스페이스 ID.
@@ -445,7 +440,7 @@ IPC 서버는 숫자 포트 파일 옆에 연결 레코드를 함께 게시한�
 - 게시 순서: notify 정리 → (숫자 포트 파일의 게시 잠금 아래서) 이전 레코드를 같은 폴더의 숨은 이름으로 옮겨 둠 → 레코드 → 숫자 포트 파일. 새 숫자는 새 레코드보다 먼저 보이지 않는다. 잠금은 게시하는 쪽끼리만 차례를 세우고 읽는 쪽은 막지 않으므로 읽는 쪽에는 두 틈이 보인다. 이전 레코드를 옮겨 둔 뒤 새 레코드를 쓰기 전까지는 레코드 없이 이전 숫자만 보여, 그때 찾은 dialer는 숫자만 게시한 판으로 볼 수 있다. 새 레코드를 쓴 뒤 숫자를 바꾸기 전까지는 새 레코드와 이전 숫자가 함께 보인다. 숫자 포트 파일을 쓰지 못한 시작은 같은 잠금 안에서 먼저 쓴 레코드를 지우고 옮겨 둔 이전 레코드를 되돌린 뒤 실패한다(이름만 바꿔 되돌리므로 이전 인스턴스가 아직 살아 있으면 그 종료 정리가 지운다. 옮겨 둔 사이에 이전 인스턴스의 종료 정리가 이미 끝났으면 되돌린 레코드는 남는다. 잠금 안이라 그사이 다른 인스턴스가 게시한 레코드를 덮지 않는다). 레코드를 쓰지 못하거나 원격 신원이 없으면 경고 로그만 남기고 숫자 포트로 뜨며, 이전 레코드는 지워 새 숫자와 짝을 이루지 않는다. 이전 레코드를 옮기지 못하거나, 숫자 포트 파일의 링크 대상이 그 레코드 파일이거나 레코드가 숫자 포트 파일을 가리키는 링크이면(두 대상이 같은 위치인지는 [경로 해석](../../concepts/path-resolution.md)의 `same_location`으로 본다) 숫자를 쓰지 않고 시작이 실패한다. 레코드를 다루지 않는 숫자 전용 게시(`publish_port_file_to`·`write_port_file_to`)는 이 검사를 하지 않는다. 다만 레코드를 게시하지 않을 열린 사용자 지정 폴더에서 옮겨 둘 이전 레코드가 없으면(일반 파일이 아닌 자리, 곧 끊어진 링크·자기 자신을 가리키는 링크·링크·폴더 포함), 레코드 잠금을 열지 못해도 숫자 포트로 뜬다. 숫자 포트 파일을 쓰지 못한 시작의 되돌림(새 레코드 지우기·이전 레코드 되돌리기)이 실패하면 경고 로그만 남기고 쓰기 오류로 끝나므로, 그때는 새 레코드나 숨은 이름의 이전 레코드가 남을 수 있다. 그 밖의 경로로 끝난 시작은 자기 포트 파일 이름 옆의 레코드를 없애거나 숫자 포트 파일과 같은 인스턴스로 맞춘다. 레코드는 지정한 포트 파일 이름 옆에 놓이므로, 서로 다른 이름이 링크로 같은 숫자 파일에 닿으면 다른 이름 옆의 이전 레코드는 그대로 남는다. 게시·권한·잠금은 `ConnectionRecord::publish`가 맡아 Unix에서 레코드 파일 0600, 기본(Tasty 관리) 경로의 부모 폴더 0700을 건다. 사용자 지정 `--port-file` 경로에서는 부모 폴더 권한을 바꾸지 않는다. 데이터 폴더 안을 지정한 경우는 기기 키 준비가 그 폴더를 이미 0700으로 두므로 기본 경로처럼 레코드를 쓴다. 그 폴더가 현재 사용자 소유이고 그룹·기타 비트가 없으며 소유자 rwx가 모두 있을 때만 레코드를 쓰고, 아니면(예: 0755) 경고 로그만 남기고 레코드 없이 숫자 포트 파일로만 뜬다. 그때 원격 attach는 그 포트 파일로 이 인스턴스를 찾지 못한다(숫자 포트만 게시한 판으로 본다). 잠금 파일 `<레코드>.lock`은 정리 뒤에도 남는다.
 - 정리: 서버 Drop이 숫자 포트 파일보다 먼저 `RecordPublication::retire`로 자기 게시분만 지운다. 새 인스턴스가 바꾼 레코드는 그대로 둔다.
 - `tasty port --record`(도움말 `cli.help._root.port.arg.record.help`: "포트 번호만 출력하는 대신 연결 레코드 출력(포트, 토큰, 인스턴스 ID가 담긴 JSON 한 줄)")는 레코드를 권한 계약대로 읽어(Unix: 링크를 따르지 않고 열어 일반 파일·현재 사용자 소유·그룹·기타 비트 없음, Windows: 재분석 지점을 따르지 않고 열어 재분석 지점·일반 파일 아님을 거절하고, 소유자가 현재 사용자 SID이며 DACL이 보호되어 있고 상속되지 않은 그 SID의 FullControl 항목 하나뿐인지 본다. tasty-network가 레코드를 이 형태로 게시한다) 한 줄로 출력한다. 그 포트의 인스턴스가 끝났으면 `tasty port`와 같이 종료 코드 3이다. 실패 문구는 포트 파일과 같은 키(`cli.port_file.no_instance`·`cli.port_file.invalid_contents`)다.
-- dialer(`tasty_ssh::discover_remote_endpoint`)는 레코드를 먼저 찾는다: subcommand `tasty port --record`, 관례 파일 `~/<.tasty|.tasty-debug>/tasty.port.record-v2`. 원격 명령이 돌았지만 레코드가 없거나 읽히지 않으면(레코드를 게시하지 않는 옛 판) 같은 모드로 숫자 발견을 한 번 더 한다. 연결 실패·시간 초과·취소·끝난 인스턴스는 다시 보지 않는다. 프로필의 명시 `port_file`은 레코드 경로로 읽고 숫자만 있으면 숫자 포트만 낸 판으로 본다(다른 경로로 넘어가지 않는다).
+- dialer(`tasty_remote::ssh::discover_remote_endpoint`)는 레코드를 먼저 찾는다: subcommand `tasty port --record`, 관례 파일 `~/<.tasty|.tasty-debug>/tasty.port.record-v2`. 원격 명령이 돌았지만 레코드가 없거나 읽히지 않으면(레코드를 게시하지 않는 옛 판) 같은 모드로 숫자 발견을 한 번 더 한다. 연결 실패·시간 초과·취소·끝난 인스턴스는 다시 보지 않는다. 프로필의 명시 `port_file`은 레코드 경로로 읽고 숫자만 있으면 숫자 포트만 낸 판으로 본다(다른 경로로 넘어가지 않는다).
 - **판이 맞지 않는 상대(비호환)**: 상대가 레코드 없이 숫자 포트만 게시했거나(레코드를 게시하지 않는 옛 판), handshake 에서 옛 판 응답이나 판 거절(`legacy_protocol`·`unsupported_protocol`)을 받으면 연결하지 않고 다시 걸지도 않는다. GUI 의 저장된 원격 행은 연결 실패 갈래로 보이고(재연결 중이었으면 바로 연결 끊김) 이유는 `incompatible`, 문구는 `remote.row.reason.incompatible`("{} 프로필이 가리키는 Tasty가 이 Tasty와 호환되지 않아 연결하지 않았습니다.")다. CLI 가 직접 handshake 하는 `tasty remote attach`(`--into-gui` 없는 SSH·프로필 attach)는 `cli.attach.incompatible`("원격 Tasty가 현재 Tasty와 호환되지 않아 attach하지 않았습니다") 한 줄을 `Error:` 접두 없이 stderr 에 쓰고 종료 코드 1 로 끝난다. `--target-port` 없이 `--into-gui --profile` 로 기존 workspace 에 붙이면 GUI 가 터널을 열어 연결하므로, CLI 는 접수 응답과 실패한 연결 결과를 stdout 에 JSON 두 줄로 쓰고 종료 코드 1 로 끝난다. `--target-port` 를 함께 주면 그 포트로 직접 붙는 `attach.into_gui` 가 되어 CLI 는 접수 응답만 쓰고 뒤의 handshake 결과를 기다리지 않는다(결과는 응답의 `run` 으로 조회한다). 반대로 옛 판이 이 판에 붙으면 이 판은 `legacy_protocol` 로 거절하고, 옛 판은 그 거절 문구를 보인다. handshake 가 비교하는 것은 릴리스 번호가 아니라 스트림 프로토콜 판(`proto`)이다. 두 Tasty 의 이 판이 같아야 attach 할 수 있다.
 - dialer는 레코드의 포트와 토큰, 이 기기의 키(데이터 폴더의 `device_key`)로 handshake v2(proto 2)를 건다. 토큰은 레코드 파일과 `tasty port --record`의 stdout에만 있고 로그·오류·진단에는 없다(토큰의 `Debug`·`Display`는 가린 값, 발견 진단은 stdout을 싣지 않음).
 
@@ -454,7 +449,7 @@ IPC 서버는 숫자 포트 파일 옆에 연결 레코드를 함께 게시한�
 handshake v2로 연 원격 요청 채널(`purpose = request`, tasty-network `RequestClient`)은 attach 링크 없이 혼자 열 수 있는 요청-응답 채널이다. 원격 기기는 이 채널로 워크스페이스 목록과 상태를 읽는다. 데스크톱끼리의 원격 목록은 지금처럼 SSH 터널 너머 포트의 일반 JSON-RPC를 쓴다.
 
 - 받기와 광고: IPC 서버는 연결 레코드의 토큰과 기기 서명을 통과한 요청 채널을 받는다(`TastyDomain::accept_request`). handshake challenge는 capability `net.request`(`remote_link::NET_REQUEST_CAPABILITY`)를 싣는다. 거는 쪽은 상대 caps에서 이 이름을 보고 요청 채널을 연다.
-- IPC 큐로 전달하는 메서드는 `workspace.overview`다(`request_channel::ALLOWED_METHODS`). 응답은 로컬 IPC의 `workspace.overview`와 같은 형식이다([API 레퍼런스](../../reference/api.md#구조--workspace--pane--tab--surface--split--tree)). 이 메서드 이외에는 로컬 IPC에 있는 이름이어도 실행하지 않고 오류 코드 `-32601`(`METHOD_NOT_FOUND`)로 답한다. 오류 문구는 메서드 이름을 싣지 않는 고정 문장이다. 응답 하나는 한 프레임(1 MiB)에 들어야 하며, 넘으면 라이브러리가 문자열 코드 `net.response_too_large`로 답한다. `params`는 그대로 처리기에 넘기며 이 메서드는 읽지 않는다.
+- 요청 채널은 `workspace.overview`와 `workspace.create`만 받는다. 나머지는 `-32601`이다. 목록과 점유 정보는 같은 시점의 값이다. 이전 응답에 없는 `version`, `description`, `pane_count`도 읽을 수 있다. 생성 인자는 선택 문자열 `name`·`cwd`와 `inherit_cwd`("none" 또는 surface 번호 객체)만 허용한다. 다른 인자는 큐에 넣기 전에 `-32602`로 거절한다. 응답 하나는 한 프레임(1 MiB)에 들어야 하며 초과하면 `net.response_too_large`로 답한다.
 - `workspace.overview` 요청은 연결 스레드가 새로 만들어 IPC 명령 큐로 주 스레드에 보낸다. 원격이 보내는 것은 메서드 이름과 `params`뿐이라 세션 토큰 같은 봉투 필드를 실을 수 없고, 호출자는 포워딩 포트의 일반 JSON-RPC와 같은 `Local`이다. 신뢰 경계는 attach와 같은 SSH와 handshake이며 별도 권한 검사는 없다. 주 스레드는 로컬 요청과 같은 경로로 답하므로 GUI에서는 모든 창과 창 없는(parked) 세션을 읽는다. 창이 OS 이벤트를 기다리는 동안에는 App이 돌아올 때까지 그 요청이 기다린다.
 - 응답 기한: 요청마다 이 연결의 무응답 끊김 시간(설정 `heartbeat_timeout_secs`, 기본 30초, 10~600초)을 응답 기한으로 싣는다. 기한 안에 실행되지 않았으면 `-32067`, 실행을 시작했지만 답이 없으면 `-32061`이다. 거는 쪽의 호출 시간 제한이 더 짧으면(예: Android 앱 10초) 거는 쪽이 포기한 뒤에도 서버는 이 기한까지 그 요청을 기다린다. 명령 큐가 차 있으면 `-32065`, 서버가 종료 중이면 `-32000`이다.
 - 자원과 수명: 채널 하나는 연결 스레드 하나와 라이브러리 heartbeat 스레드 하나, IPC 연결 자리(동시 연결 상한 256을 다른 연결과 함께 쓴다) 하나를 쓴다. 요청은 채널마다 순서대로 하나씩 처리한다. 채널은 거는 쪽이 닫거나, 무응답 끊김 시간 동안 아무 프레임(Ping 포함)도 오지 않거나, 서버 프로세스가 끝날 때 닫히고 그때 연결 자리를 돌려준다. 그 밖의 절대 수명 상한은 없다. 서버 쪽에서 채널이 닫히면 거는 쪽의 다음 호출은 채널 종료(`Closed`) 또는 쓰기 오류(`Io`)로 끝난다.
@@ -463,22 +458,22 @@ handshake v2로 연 원격 요청 채널(`purpose = request`, tasty-network `Req
 
 ### 원격 포트 발견 실패 진단
 
-포트 발견(`crates/tasty-ssh/src/lib.rs` 의 `discover_remote_record`·`connect_attach`, 실제 발견은 tasty-net-ssh. auto fallback 체인 subcommand→file-unix→file-windows)이 전 단계 실패하면 `PortDiscoveryError` 로 원인을 6분류한다 — **원격 stderr 문자열 매칭에 의존하지 않는다**(원격 로케일에 따라 문자열이 달라져 신뢰 불가, 실측: 한국어 "그런 파일이나 디렉터리가 없습니다" / 영어 "No such file or directory"). 대신 ssh(1) exit code 로 로케일 독립적으로 판정한다:
+포트 발견(`crates/tasty-remote/src/ssh/mod.rs` 의 `discover_remote_record`·`connect_attach`, 실제 발견은 tasty-net-ssh. auto fallback 체인 subcommand→file-unix→file-windows)이 전 단계 실패하면 `PortDiscoveryError` 로 원인을 6분류한다 — **원격 stderr 문자열 매칭에 의존하지 않는다**(원격 로케일에 따라 문자열이 달라져 신뢰 불가, 실측: 한국어 "그런 파일이나 디렉터리가 없습니다" / 영어 "No such file or directory"). 대신 ssh(1) exit code 로 로케일 독립적으로 판정한다:
 
 - **SSH 연결 자체 실패**(exit 255, 시그널 종료, 로컬 ssh spawn 실패) — 네트워크/인증 문제.
 - **원격 인스턴스 미실행**(그 외 비정상 종료 — 원격 명령까지는 도달했다는 확정 신호) — 관례 위치에 포트 파일이 없거나 `tasty port` 가 실패. 이 저장소가 다루는 attach 실패의 대다수를 차지하는 케이스.
 - **원격 인스턴스 종료 확정**(subcommand 단계의 `tasty port` 가 종료 코드 3으로 끝남) — 원격 tasty 가 포트 파일 옆 `tasty.instance` 로 그 포트를 쓴 인스턴스가 끝났다고 판별했다(아래 "남은 포트 파일"). 추정이 아니라 원격의 판별이라 auto 체인은 여기서 멈춘다. 파일 모드로 넘어가면 같은 남은 파일을 판별 없이 읽어 죽은 포트를 돌려주기 때문이다. 셸 감지(`tool remote-profile detect`)는 이 응답을 subcommand 모드가 동작하는 것으로 본다. 이 판별이 없는 옛 원격 tasty 는 종료 코드 1로 끝나 위 "원격 인스턴스 미실행" 추정과 fallback 이 그대로 적용된다.
 - **포트 파싱 실패**(exit 0, stdout 을 포트 숫자로 못 읽음) — 연결·명령은 성공했지만 출력이 이례적(원격 tasty 버전 불일치 등).
-- **취소**(사용자가 조회를 끊음 — `tasty_ssh::SshCancel`) — 확정 사실이라 대표 에러 선택에서 최우선.
+- **취소**(사용자가 조회를 끊음 — `조회 취소 신호`) — 확정 사실이라 대표 에러 선택에서 최우선.
 - **타임아웃**(상한 안에 아무 답도 오지 않음) — 무응답 호스트(패킷이 조용히 버려지는 IP·방화벽 DROP·꺼진 머신), 보이지 않는 프롬프트 대기, 또는 체인 전체 예산 소진. 아래 "연결 시도 상한" 참고. `SshConnectionFailed` 로 접지 않고 따로 두는 이유는 ① 사용자가 취할 조치가 다르고(도달성/회선 점검 vs 인증·호스트키 점검), ② 타임아웃 kill 도 시그널 종료라 접으면 원격발 시그널 종료와 뭉개지기 때문이다.
 
 각 분류는 `lang/{en,ko,ja,zh-Hans}.toml` `[ssh.port_discovery]` 의 번역된 문구로만 노출된다 — 원격 raw stderr·내부 명령(`cat`/`type`)·포트 파일 경로는 에러의 `Display` 에 담기지 않고 생성 시점에 `tracing::debug!` 로만 로그된다(`PortDiscoveryError::detail()`).
 Auto 체인이 전 단계 실패하면 가장 확정적인 분류(취소 > 인스턴스 종료 확정 > 타임아웃 > SSH 연결 실패 > 인스턴스 미실행 > 파싱 실패 순)를 대표 에러로 고른다 — 한 단계가 무응답이면 다른 단계의 "연결 실패" 는 앞 단계에서 시간을 써서 남은 시간이 부족해진 결과일 수 있어 대표로 삼으면 오도한다 — 마지막 단계 에러만 남기면 정보량이 가장 적은 사유가 노출되던 문제를 막는다.
-이 분류는 tasty-ssh 의 `discover_remote_record`·`connect_attach`·`discover_remote_endpoint` 와 `tasty_remote::browse::resolve_endpoint` 를 공유 소비하는 모든 경로(GUI 원격 워크스페이스 추가 팝업, `tasty remote check`/`remote workspaces`/`tool attach`, IPC `remote.workspaces`/`remote.attach`, 자동 재연결)에 동일하게 적용된다.
+이 분류는 tasty_remote::ssh 의 `discover_remote_record`·`connect_attach`·`discover_remote_endpoint` 와 `tasty_remote::browse::resolve_endpoint` 를 공유 소비하는 모든 경로(GUI 원격 워크스페이스 추가 팝업, `tasty remote check`/`remote workspaces`/`tool attach`, IPC `remote.workspaces`/`remote.attach`, 자동 재연결)에 동일하게 적용된다.
 
 ### 연결 시도 상한 (no-hang)
 
-포트 발견은 **무기한 블록하지 않는다.** 상한이 없으면 무응답 호스트에서 연결 수립이 OS 기본 SYN 재시도(리눅스 `tcp_syn_retries=6` ≈ 127초)에 맡겨지고, auto 체인은 그 대기를 3배로 곱한다. 상수는 `crates/tasty-ssh/src/lib.rs` 에 `pub const` 로 노출되며(소비자가 진행 표시/문구를 같은 값에 맞출 수 있게), 세 겹이 각각 다른 구간을 덮는다 . TCP 연결만 제한하면 인증·명령·프롬프트 대기가 남고, 단계별 상한만 두면 auto 체인의 전체 대기가 늘어나므로 연결·단계·전체 예산을 각각 둔다.
+포트 발견은 **무기한 블록하지 않는다.** 상한이 없으면 무응답 호스트에서 연결 수립이 OS 기본 SYN 재시도(리눅스 `tcp_syn_retries=6` ≈ 127초)에 맡겨지고, auto 체인은 그 대기를 3배로 곱한다. 상수는 `crates/tasty-remote/src/ssh/mod.rs` 에 `pub const` 로 노출되며(소비자가 진행 표시/문구를 같은 값에 맞출 수 있게), 세 겹이 각각 다른 구간을 덮는다 . TCP 연결만 제한하면 인증·명령·프롬프트 대기가 남고, 단계별 상한만 두면 auto 체인의 전체 대기가 늘어나므로 연결·단계·전체 예산을 각각 둔다.
 
 | 상수 | 값 | 덮는 구간 |
 |------|-----|-----------|
@@ -502,7 +497,7 @@ Auto 체인이 전 단계 실패하면 가장 확정적인 분류(취소 > 인�
 
 ### 남은 포트 파일
 
-인스턴스가 비정상 종료하면 `tasty.port` 와 `tasty.instance` 가 남는다. `tasty port` 는 포트 파일과 같은 폴더의 `tasty.instance` 를 읽어, 그 기록이 같은 포트를 적었는데 기록한 PID 가 없거나 시작 시각이 다른 프로세스(PID 재사용)면 포트를 출력하지 않는다. stderr 에 포트 파일이 남은 것이라고 알리고 종료 코드 3(`tasty_ssh::PORT_COMMAND_EXITED_INSTANCE_CODE`)으로 끝난다. 판별은 두 번째 실행이 쓰는 것과 같은 `tasty_ipc::instance_file` 이다.
+인스턴스가 비정상 종료하면 `tasty.port` 와 `tasty.instance` 가 남는다. `tasty port` 는 포트 파일과 같은 폴더의 `tasty.instance` 를 읽어, 그 기록이 같은 포트를 적었는데 기록한 PID 가 없거나 시작 시각이 다른 프로세스(PID 재사용)면 포트를 출력하지 않는다. stderr 에 포트 파일이 남은 것이라고 알리고 종료 코드 3(`tasty_remote::ssh::PORT_COMMAND_EXITED_INSTANCE_CODE`)으로 끝난다. 판별은 두 번째 실행이 쓰는 것과 같은 `tasty_ipc::instance_file` 이다.
 
 - 인스턴스 파일이 없거나(옛 버전, headless 실행, 다른 폴더를 가리키는 `--port-file`), 읽지 못하거나, 다른 포트를 적었거나, 아직 포트를 적지 않았으면 판별하지 않고 지금처럼 포트를 출력한다.
 - 원격의 `file-unix`·`file-windows` 모드와 프로필의 명시 `port_file` 은 `tasty port`(`--record` 포함)를 거치지 않아 이 판별이 없다. 그 경우는 아래 "원격 포트의 리스너 없음" 이 알린다.
@@ -515,8 +510,8 @@ Auto 체인이 전 단계 실패하면 가장 확정적인 분류(취소 > 인�
 - 판정에 쓰는 `open failed: connect failed` 는 ssh 클라이언트가 거절 사유 코드를 바꾼 고정 문자열이라 원격 OS·로케일과 무관하다. 그 뒤의 사유 문구는 원격 OS 가 만들어 보지 않는다. 판정은 실패한 뒤에만 하며 줄을 최대 0.5초 기다린다. 성공 경로의 지연은 없다.
 - 리스너는 있지만 응답이 IPC 가 아니면(다른 서비스) 이 줄이 없어 기존 IPC 실패 안내가 나온다.
 - 적용 경로: `tasty remote check`·`remote workspaces`·`remote new-workspace`, GUI 를 거치지 않는 `tasty remote attach`·`tasty tool attach`, IPC `remote.attach` 의 새 workspace 생성(`--into-gui --new-workspace`)과 기존 workspace 연결(`--into-gui --workspace`), 저장된 원격 행의 연결·재연결, GUI 원격 브라우저 팝업의 목록 단계.
-- GUI 의 SSH 엔드포인트 준비에서 터널 뒤 첫 요청이 워커의 자기 인스턴스 검사(`system.info`)인 곳은 IPC `remote.attach` 의 새 workspace 경로와 원격 브라우저 팝업의 목록 단계뿐이고, 둘은 같은 판정 함수(`tasty_remote::self_instance::refuse_this_instance_over`)를 쓰며 그 실패를 먼저 분류한다. 팝업은 목록을 받기 전에 이 검사를 하고, 리스너 없음이면 안내와 끊긴 원인을 함께 보인다. 기존 workspace 경로와 저장 행 경로는 `system.info` 를 먼저 묻지 않고, 연결의 handshake 가 자기 자신을 판정한다(위 "거절 조회"의 `port` 0). `--into-gui --workspace` 가 같은 프로필·workspace 의 저장 행을 찾으면 그 행의 연결로 합류하므로 저장 행 경로의 분류를 받는다. 저장 행 경로는 행이 보일 때의 자동 연결, 연결 메뉴·버튼, 원격 브라우저에서 연 저장 행, 재연결 예약이 함께 지난다.
-- 새 workspace 는 이어지는 `workspace.create` 실패도 분류한다. 엔드포인트가 준비된 뒤의 첫 attach 연결은 연결 작업자(`queue_connection`)가 맡는다. SSH attach 의 리스너 없음 판정은 라이브러리 handshake 오류(`HandshakeError::RemoteListenerAbsent`, `tasty_ssh::listener_absent_port`)에서 읽으며, 연결 실패를 문자열로 바꾸기 전에 분류한다. 이 작업자는 IPC `remote.attach` 두 경로, 저장 행 연결·재연결, 원격 브라우저 팝업의 연결이 모두 지나며, 터널이 없는 연결(`--target-port`, loopback)은 분류하지 않는다.
+- GUI는 목록을 조회한 상대의 인스턴스 ID를 기억한다. 생성과 attach 때 프로필을 다시 읽더라도 handshake 상대가 달라지면 작업을 중단한다. 생성 요청의 응답이 없을 때 자동으로 다시 만들지 않는다.
+- 새 workspace 는 이어지는 `workspace.create` 실패도 분류한다. 엔드포인트가 준비된 뒤의 첫 attach 연결은 연결 작업자(`queue_connection`)가 맡는다. SSH attach 의 리스너 없음 판정은 라이브러리 handshake 오류(`HandshakeError::RemoteListenerAbsent`, `tasty_remote::ssh::listener_absent_port`)에서 읽으며, 연결 실패를 문자열로 바꾸기 전에 분류한다. 이 작업자는 IPC `remote.attach` 두 경로, 저장 행 연결·재연결, 원격 브라우저 팝업의 연결이 모두 지나며, 터널이 없는 연결(`--target-port`, loopback)은 분류하지 않는다.
 - 터널이 준비 전에 끝나면(인증 거절 등) ssh 가 마지막에 쓴 stderr 를 넘기는 스레드를 최대 0.5초 기다린 뒤 오류를 돌려줘, 원인 줄이 오류보다 먼저 나온다. 파이프를 물려받은 다른 프로세스(ProxyCommand 등)가 남아 그동안 닫히지 않으면 기다리지 않고 돌려준다.
 
 ### 원격 생존 확인
@@ -525,15 +520,44 @@ Auto 체인이 전 단계 실패하면 가장 확정적인 분류(취소 > 인�
 
 ### 원격 워크스페이스 브라우징 (Browse)
 
-`remote attach` 가 대상 workspace id 를 **미리 알아야** 동작하는 것과 달리, 브라우징은 그 id 를 **발견**한다 — attach 프로필/ssh 대상에 붙어 원격 인스턴스의 워크스페이스 목록(각 `id`/`name`/`pane_count`/`busy_count`/`attached`)을 받아온다. 흐름: 접속 스펙 resolve → (SSH 터널 or `127.0.0.1:PORT` loopback 직결) → 그 포트로 `workspace.list` + `attach.list` **2회 IPC** → workspace 단위 lock 을 join 해 `attached`(타 client 점유 여부)/`holder` 를 채운다(서버측 변경 0). 순수 조회라 로컬 사용자 상태(focus/닫은항목/선택)에 닿지 않는다([포커스 독립성](../../design/policies/focus.md#cliipc-포커스-독립-원칙)).
+원격 목록 조회는 인증한 채널에서 `workspace.overview`를 한 번 호출한다. 워크스페이스 ID와 이름, 설명, pane 수, 작업 수, 점유자를 한 응답에서 읽는다. 구판 응답이 설명과 pane 수를 보내지 않으면 빈 설명과 0을 사용한다.
 
 이 능력은 **CLI(`remote workspaces`)와 IPC method(`remote.workspaces`) 양면**으로 노출된다(에이전트 기능 기준 — 에이전트가 CLI 없이 소켓만으로도 브라우징 가능). 둘 다 동일한 코어(`tasty_remote::browse`)를 공유하며, 블로킹 SSH I/O 는 호스트 IPC 경로에서 **워커 스레드**로 돌려 이벤트루프를 막지 않는다. RA02 원격 추가 팝업의 우측 목록이 이 출력을 데이터 소스로 소비한다. IPC `remote.workspaces`가 실패하면 -32050으로 답하고, 문구는 `remote browse failed: <바깥 문맥>: <원격의 원인>` 처럼 원인 체인까지 담는다(`remote.attach` 생성 실패와 같은 형식).
 
 ### 원격 요청의 세션 토큰
 
-세션 토큰(`TASTY_SESSION_TOKEN`)은 그 프로세스를 띄운 로컬 Tasty의 `session.issue`가 발급하므로 다른 인스턴스는 모른다. 원격 인스턴스로 보내는 IPC 요청(브라우징의 `workspace.list`·`attach.list`, 원격 워크스페이스 생성의 `workspace.create`, `remote check`의 `system.info`, SSH 터널로 붙기 전 이 인스턴스 자신인지 묻는 `system.info`)에는 세션 토큰을 싣지 않는다. Tasty 안의 터미널에서 띄운 GUI·CLI가 부모 Tasty의 토큰을 상속해도 원격은 토큰 없는 요청으로 받는다. 원격 쪽 권한 경계는 SSH 접속이다. attach 채널도 토큰을 싣지 않는다(아래 비-목표). 원격·GUI 경로는 로컬 세션 토큰을 보내지 않는다. GUI의 원격 요청은 사용자 조작이므로 호스트가 `127.0.0.1:<port>`인 프로필 loopback 직결로 같은 머신의 인스턴스(토큰을 발급한 부모 인스턴스 포함)를 대상으로 해도 토큰 없는 요청으로 보낸다.
+로컬 세션 토큰(`TASTY_SESSION_TOKEN`)은 발급한 인스턴스에서만 유효하다. 원격 요청은 연결 레코드의 토큰과 기기 서명으로 인증한다. 요청 채널에는 메서드 이름과 인자만 보내며 발급받은 로컬 세션 토큰을 전달하지 않는다.
 
 ### 원격 attach (IPC — focus 중립)
+
+현재 워크스페이스를 제공하려면 사이드바 빈 곳을 오른쪽 클릭하고 원격 워크스페이스 추가를 연다.
+프로필을 선택한 뒤 **현재 워크스페이스 제공**을 켜고 화면에 표시된 이름을 확인한 다음
+**제공 요청**을 누른다. 이 항목은 기본적으로 꺼져 있고 로컬 워크스페이스에서만 보인다.
+
+로컬 워크스페이스를 상대 GUI에서 열려면 제공 장비에서 다음 명령을 실행한다.
+
+```sh
+tasty remote attach --into-gui --reverse --profile office --workspace 42
+```
+
+터미널 하나만 제공하려면 **현재 워크스페이스 제공**을 켜고 **터미널 #번호만 제공**을 선택한다.
+CLI에서는 `--workspace` 대신 터미널의 Surface 번호를 위치 인자로 지정한다.
+
+```sh
+tasty remote attach 513 --into-gui --reverse --profile office
+```
+
+로컬 전용 IPC `remote.offer_surface`는 `profile`과 `surface_id`를 받는다.
+제공 장비에서는 그 터미널만 점유하고, 수신 장비에서는 터미널 한 개가 들어 있는 미러로 표시한다.
+원본 워크스페이스의 다른 탭과 분할은 공유하지 않는다.
+
+첫 명령의 42는 제공 장비의 워크스페이스 번호다. 로컬 전용 IPC `remote.offer_workspace`는
+`profile`과 `workspace_id`를 받는다. 승인 요청은 상대 Tasty 안에 나타난다.
+거절하거나 60초가 지나면 점유하지 않는다. 한 번 허용하면 기존 화면을 유지하면서 원격 행이 추가된다.
+`run.result`의 성공은 상대가 제안을 승인했다는 뜻이다. 실제 점유 상태는 제공 장비의 `attach.list`에서 확인한다.
+다른 미러와 저장된 원격 행은 제안할 수 없다. 네트워크가 끊기면 제공 장비가 재연결 설정 시간 안에 다시 제안한다.
+수락할 때는 매번 승인이 필요하다. 같은 기기·인스턴스와 워크스페이스가 돌아오면 미러 자리를 재사용한다.
+직접 연결을 해제하거나 `--no-reconnect`로 시작한 경우에는 다시 제안하지 않는다.
 
 IPC method `remote.attach` { `remote_workspace`, `profile` }(CLI `tasty remote attach --into-gui --workspace <id> --profile <name>`) — 권한 토큰 없이 세션 토큰 호출자도 부른다. 선택한 원격 워크스페이스를 **로컬 mirror 로 attach**(호스트가 워커 스레드에서 SSH 터널을 세우고 mirror 를 재구성).
 **focus 중립**이 핵심: 이 IPC/에이전트 경로는 mirror workspace 를 *조용히 생성만* 하고 focus 를 그 ws 로 옮기지 않는다(`active_workspace` 불변).
@@ -708,7 +732,7 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - Given 점유된 surface When 서버측 GUI 키/`surface.send` Then 입력이 차단되고 client 입력만 도달한다.
 - Given 점유 상태 When 로컬 사용자가 점유 테두리의 강제 끊기 버튼을 누르거나 사이드바 확인 팝업에서 확인 Then holder 가 종료되고 대상이 일반 surface 로 복귀한다.
 - Given release·헤드리스 빌드에서 점유된 workspace 이고 holder 연결의 송신 큐에 통지와 `Detach` 를 넣을 두 자리가 있음 When 에이전트가 `tasty remote detach --workspace <id>`(IPC `attach.force_detach_workspace`)를 실행 Then 응답이 `force_detached: true`·holder·`notified: true` 를 담고 `attach.list` 에서 그 점유가 사라진다. 앞선 프레임과 그 두 프레임의 쓰기가 성공하면 holder 에 `force_detached` 와 `Detach` 가 간 뒤 서버가 연결을 닫는다. 자리가 하나뿐이면 통지만 들어가 `notified: true` 이고 `Detach` 없이 연결이 닫힌다.
-- Given workspace 점유의 멤버 surface When 에이전트가 `tasty remote detach --surface <id>`(IPC `attach.force_detach`) Then GUI 테두리 버튼처럼 그 workspace 점유 전체가 풀리고 응답에 `workspace_id` 가 실린다(`src/core/attach.rs` 의 `force_detach_on_a_workspace_member_releases_the_whole_workspace`).
+- Given workspace 점유의 멤버 surface When 에이전트가 `tasty remote detach --surface <id>`(IPC `attach.force_detach`) Then GUI 테두리 버튼처럼 그 workspace 점유 전체가 풀리고 응답에 `workspace_id` 가 실린다(`src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs` 의 `force_detach_on_a_workspace_member_releases_the_whole_workspace`).
 - Given holder 의 송신 큐가 가득 차고 writer 가 쓰는 중인 프레임이 없음 When 강제 끊기 Then 응답이 `notified: false` 이고 서버가 남은 큐를 버리고 양쪽을 닫아 holder 는 EOF 를 보고, 이미 막혀 있던 서버 읽기도 돌아온다(Windows 포함). Given 자리가 하나만 남음 When 강제 끊기 Then 응답이 `notified: true` 이고, 앞선 프레임과 통지의 쓰기가 성공하면 연결 정리가 writer 보다 먼저 와도 통지가 소켓에 쓰인 뒤 EOF 가 온다. Given 끝내는 Control 의 쓰기가 실패 Then 서버는 양쪽을 닫는다. 실제 writer 와 소켓으로 재는 `src/adapters/production/tcp_ipc_server/stream_bytes_tests.rs` 의 `a_force_detach_that_could_not_queue_the_notice_closes_the_socket_at_once`·`a_queued_force_detach_notice_reaches_the_socket_even_after_the_sink_is_released`·`a_force_detach_with_room_writes_the_notice_and_the_detach_before_eof`·`a_failed_ending_frame_write_closes_both_sides` 가 확인한다. 양쪽을 닫는 두 시험은 writer 를 돌리기 전에 서버 읽기를 시작해 두고(준비 신호 뒤 50ms 를 기다린다) 그 읽기가 돌아오는지 본다. writer 가 쓰는 중에 막힌 프레임과의 경쟁, 쓰기 기한에서 실제로 끝나는지는 재지 않는다.
 - Given 점유가 여럿 When `tasty remote detach --all` Then 모든 workspace·surface 점유가 풀리고 `attach.list` 가 빈 목록을 돌려준다.
 - Given `--all` 이 목록을 읽은 뒤 한 대상이 사라짐 When 그 대상의 호출이 실패 Then 그 항목에 오류가 적히고 나머지 대상은 끊기며 전체 결과를 출력한 뒤 종료 코드 1 로 끝난다.
@@ -744,8 +768,8 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - Given workspace attach When 멤버 터미널 하나가 이미 다른 client 점유 Then workspace attach 가 거부된다.
 - Given stale 포트 파일만 있는 죽은 인스턴스 When `tasty remote check` Then dead(exit≠0)로 판정한다.
 - Given 원격에 `tasty.port` 와 `tasty.instance` 가 남았고 그 PID 가 없거나 다른 프로세스다 When 원격에서 `tasty port` Then 포트를 출력하지 않고 종료 코드 3으로 끝나며 포트 파일이 남은 것이라고 알린다(`crates/tasty-cli/src/port_file.rs`, `crates/tasty-ipc/src/instance_file.rs` 시험. 실측: 격리 홈 debug GUI 를 `kill -9` 한 뒤 rc 3). 인스턴스가 실행 중이면 지금처럼 포트를 출력하고 0으로 끝난다(실측).
-- Given 같은 상태 When auto 모드 포트 발견 Then 파일 모드와 숫자 발견으로 넘어가지 않고 원격 인스턴스 종료 확정으로 실패한다(`crates/tasty-ssh/src/lib.rs` 의 `an_exited_remote_instance_stops_before_the_port_lookup`).
-- Given 원격이 연결 레코드를 게시한다 When 포트 발견 Then 레코드로 찾고 숫자 발견을 하지 않는다. Given 레코드를 게시하지 않는 옛 판 When 포트 발견 Then 숫자 포트로 찾는다. 명시 `port_file`은 레코드 경로 하나로 읽는다(`crates/tasty-ssh/src/lib.rs` 의 ssh 대역 시험).
+- Given 같은 상태 When auto 모드 포트 발견 Then 파일 모드와 숫자 발견으로 넘어가지 않고 원격 인스턴스 종료 확정으로 실패한다(`crates/tasty-remote/src/ssh/mod.rs` 의 `an_exited_remote_instance_stops_before_the_port_lookup`).
+- Given 원격이 연결 레코드를 게시한다 When 포트 발견 Then 레코드로 찾고 숫자 발견을 하지 않는다. Given 레코드를 게시하지 않는 옛 판 When 포트 발견 Then 숫자 포트로 찾는다. 명시 `port_file`은 레코드 경로 하나로 읽는다(`crates/tasty-remote/src/ssh/mod.rs` 의 ssh 대역 시험).
 - Given IPC 서버가 뜬다 When 끝난다 Then 포트 파일 옆 `.record-v2` 레코드가 게시되고 종료 때 지워지며, 그 사이 새 인스턴스가 바꾼 레코드는 남는다(`src/adapters/production/tcp_ipc_server/record_tests.rs`).
 - Given 원격 포트 파일이 가리키는 포트에 리스너가 없다 When `tasty remote check`·`remote workspaces`·`remote new-workspace`·`tool attach` Then 오류가 원격 tasty 미실행 또는 오래된 포트 파일을 원인으로 적고 "터널을 연결했지만" 문장을 쓰지 않는다. 원격 포트에 다른 서비스가 리스닝 중이면 기존 IPC 실패 안내가 나온다(실측: Linux 측정 머신의 빈 포트와 sshd 포트).
 - Given 같은 원격 When GUI 에서 `tasty remote attach --into-gui --workspace <id>`·`--into-gui --new-workspace` 또는 저장된 원격 행을 연결한다 Then 실패 결과가 같은 리스너 없음 안내다(`src/app/ipc/app_methods/remote.rs`·`src/app/auto_attach.rs` 시험, 실측: 저장 행이 없는 두 IPC 경로). 채널 연결 실패 줄 없이 끊긴 경우는 원래 오류를 남긴다.
@@ -789,7 +813,7 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 
 ## 구현
 
-- 점유 레지스트리: `src/core/attach.rs` `OccupancyRegistry`(hard: `surface_locks` / `workspace_locks` / `surface_to_workspace`, acquire/release/force_detach/release_all_for_client · soft: 별도 엔트리 + acquire_soft/release_soft, docs/dev-guide/attach-behavior.md). 휘발성.
+- 점유 레지스트리: `src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs` `OccupancyRegistry`(hard: `surface_locks` / `workspace_locks` / `surface_to_workspace`, acquire/release/force_detach/release_all_for_client · soft: 별도 엔트리 + acquire_soft/release_soft, docs/dev-guide/attach-behavior.md). 휘발성.
 - 런타임/스냅샷: `src/remote/server.rs`(서버측 수신, transport 무관 loopback), `src/remote/readonly.rs`(서버측 readonly mirror), `src/app/attach_poll.rs`(3초 tick).
 - 저장된 원격 행의 연결·재연결: `src/app/auto_attach.rs`(행을 띄우면 SSH 터널 + GUI mirror, 재연결 시간 창).
 - IPC: `src/adapters/ipc/handler/attach.rs`(`attach.*`). 원격 브라우징/attach IPC는 `src/app/ipc/app_methods/remote.rs`와 `src/app/auto_attach.rs`를 거친다. `src/app/attach_client.rs`는 원 engine/attempt에 연결된 결과를 Remote projection에 설치한다. IPC 경로는 사용자 선택을 옮기지 않는다.
@@ -803,9 +827,9 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
   진행률 전달: `upload_file_over_bulk` 의 `on_progress(sent,total)` 콜백(bulk 송신 경로 침범 최소) → 이미지 업로드 워커가 `transfer_progress` 채널 + `AppEvent::TransferProgressTick`(`event.rs`/`event_handler.rs`) → `image_upload.rs`(`begin/drain/finish_transfer_progress_row`, `push_transfer_error`, `format_rate`; 실패 분류는 `BULK_REJECT_PREFIX` 접두로 거부 vs 전송에러).
   갤러리 specimen `crates/tasty-gallery/src/catalog/components/transfer.rs`(progress/error 2종).
   i18n `[transfer.progress]`/`[transfer.error]`.
-- 브라우징 코어(CLI/IPC 공유): `crates/tasty-remote/src/browse.rs`(`browse`/`resolve_endpoint`/`probe_method` — loopback 직결 + `workspace.list`+`attach.list` 병합).
+- 브라우징 코어(CLI/IPC 공유)는 `crates/tasty-remote/src/browse.rs`의 `browse`와 `list_on`이다.
 - mesh mirror(egui-mesh surface): 프로토콜/분류/서버 구독·forward/클라이언트 렌더·입력 전체 상세는 [dev-guide/egui-mesh-channel "attach mesh mirror 소비 경로"](../../dev-guide/egui-mesh-channel.md#attach-mesh-mirror-소비-경로).
-- CLI: `crates/tasty-cli/src/commands/remote.rs`(clap 선언), `crates/tasty-cli/src/dispatch.rs`(갈래 판정), `local/attach.rs`(`run_attach_*` 세션 머신), `local/remote_check.rs`, `local/remote_workspaces.rs`(browse 얇은 래퍼), `crates/tasty-ssh/src/lib.rs`(프로필 → 연결 대상, 포트 발견의 tasty 관례, `PortDiscoveryError` 번역. SSH 연결·원인 분류·auto 체인 대표 에러 선택은 tasty-network 의 `tasty-net-ssh`).
+- CLI: `crates/tasty-cli/src/commands/remote.rs`(clap 선언), `crates/tasty-cli/src/dispatch.rs`(갈래 판정), `local/attach.rs`(`run_attach_*` 세션 머신), `local/remote_check.rs`, `local/remote_workspaces.rs`(browse 얇은 래퍼), `crates/tasty-remote/src/ssh/mod.rs`(프로필 → 연결 대상, 포트 발견의 tasty 관례, `PortDiscoveryError` 번역. SSH 연결·원인 분류·auto 체인 대표 에러 선택은 tasty-network 의 `tasty-net-ssh`).
 
 ## 화면
 

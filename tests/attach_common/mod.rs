@@ -59,6 +59,10 @@ impl AttachStream {
         self.ended.is_some()
     }
 
+    pub fn detach(&self) {
+        self.write(StreamTag::Detach, &[]).expect("detach");
+    }
+
     fn write(&self, tag: StreamTag, payload: &[u8]) -> std::io::Result<()> {
         self.writer.write_frame(tag, payload)
     }
@@ -286,19 +290,13 @@ pub fn try_open_workspace_attach_stream(
     workspace_id: u64,
 ) -> Option<(AttachStream, Value)> {
     let mut stream = open(port, workspace(workspace_id), &dial_config());
-    loop {
-        let (tag, payload) = read_frame(&mut stream);
-        if tag != TAG_CONTROL {
-            continue;
-        }
-        let v: Value = serde_json::from_slice(&payload).unwrap();
-        match v.get("event").and_then(|e| e.as_str()) {
-            Some("attached_workspace") => return Some((stream, v)),
-            Some("attach_error") => return None,
-            _ => continue, // 터미널 스냅샷 등 무관한 control 프레임 — 계속 대기.
-        }
-    }
+    let descriptor = workspace_opening_frame(read_frame(&mut stream), workspace_id)?;
+    Some((stream, descriptor))
 }
+
+/// 전송 계층의 Ping을 제거한 뒤 첫 프레임을 검사한다. 다른 host도 같은 원시 tag와 payload로 대조한다.
+pub use conformance::workspace_opening_frame;
+pub mod conformance;
 
 /// surface attach 결과를 그대로 반환한다. TTL 회수를 관측할 수 있도록 Ping 이 드문 거는 쪽으로
 /// 연결을 유지한다.

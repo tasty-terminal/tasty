@@ -81,6 +81,12 @@ pub(crate) struct AttentionStore {
 }
 
 impl AttentionStore {
+    #[cfg(feature = "gui")]
+    pub(crate) fn transfer_to(&mut self, target: &mut Self, id: u32) {
+        if let Some(value) = self.records.remove(&id) {
+            target.records.insert(id, value);
+        }
+    }
     fn raise(&mut self, surface_id: u32, kind: AttentionKind) {
         if surface_id != 0 {
             self.records.insert(
@@ -153,6 +159,7 @@ impl EngineMut<'_> {
                 "mirror attention cleared — queueing clear forward to the owning instance"
             );
             self.remote
+                .client
                 .pending_attention_clear_forward
                 .insert(surface_id);
         }
@@ -212,13 +219,17 @@ impl EngineMut<'_> {
         let locks = self.live.occupancy.ready_locks_snapshot();
         let occupied: std::collections::HashSet<u32> = locks.iter().map(|&(sid, _)| sid).collect();
         self.remote
+            .host
             .last_forwarded_attention
             .retain(|sid, _| occupied.contains(sid));
         let mut out = Vec::new();
         for (sid, lock) in locks {
             let record = (lock.holder, self.live.attention.kind_of(sid));
-            if self.remote.last_forwarded_attention.get(&sid) != Some(&record) {
-                self.remote.last_forwarded_attention.insert(sid, record);
+            if self.remote.host.last_forwarded_attention.get(&sid) != Some(&record) {
+                self.remote
+                    .host
+                    .last_forwarded_attention
+                    .insert(sid, record);
                 out.push((record.0, sid, record.1));
             }
         }
@@ -505,7 +516,7 @@ mod tests {
         e.live.occupancy.set_attachment_ready(7, grant, false);
         e.raise_attention(sid, AttentionKind::NeedsInput);
         assert!(e.attention_forwards().is_empty());
-        assert!(e.remote.last_forwarded_attention.is_empty());
+        assert!(e.remote.host.last_forwarded_attention.is_empty());
 
         e.live.occupancy.set_attachment_ready(7, grant, true);
         assert_eq!(
@@ -619,9 +630,9 @@ mod tests {
         let mut s_session = state();
         let mut s = s_session.borrow_mut();
         s.set_mirror_surface_attention(13, Some(AttentionKind::NeedsInput));
-        assert!(s.remote.last_forwarded_attention.is_empty());
+        assert!(s.remote.host.last_forwarded_attention.is_empty());
         s.forget_mirror_surface_attention(13);
-        assert!(s.remote.last_forwarded_attention.is_empty());
+        assert!(s.remote.host.last_forwarded_attention.is_empty());
     }
 
     #[test]
@@ -733,11 +744,12 @@ mod tests {
         let (mut s_session, sid) = mirror_state();
         let mut s = s_session.borrow_mut();
         s.set_mirror_surface_attention(sid, Some(AttentionKind::NeedsInput));
-        assert!(s.remote.pending_attention_clear_forward.is_empty());
+        assert!(s.remote.client.pending_attention_clear_forward.is_empty());
 
         assert!(s.clear_attention(sid));
         assert_eq!(
             s.remote
+                .client
                 .pending_attention_clear_forward
                 .iter()
                 .copied()
@@ -746,10 +758,10 @@ mod tests {
             "mirror를 해제하면 서버에 보낼 큐에 들어가야 한다"
         );
 
-        s.remote.pending_attention_clear_forward.clear(); // App 이 drain 한 상태를 모사
+        s.remote.client.pending_attention_clear_forward.clear(); // App 이 drain 한 상태를 모사
         assert!(!s.clear_attention(sid));
         assert!(
-            s.remote.pending_attention_clear_forward.is_empty(),
+            s.remote.client.pending_attention_clear_forward.is_empty(),
             "레코드가 없으면 프레임이 다시 나가지 않는다"
         );
     }
@@ -766,7 +778,7 @@ mod tests {
 
         assert!(s.clear_attention(sid));
         assert!(
-            s.remote.pending_attention_clear_forward.is_empty(),
+            s.remote.client.pending_attention_clear_forward.is_empty(),
             "소유 인스턴스의 해제는 전달할 곳이 없다"
         );
     }
@@ -788,6 +800,7 @@ mod tests {
         assert_eq!(s.attention_kind(sid), None);
         assert_eq!(
             s.remote
+                .client
                 .pending_attention_clear_forward
                 .iter()
                 .copied()
@@ -809,6 +822,7 @@ mod tests {
 
         assert_eq!(
             s.remote
+                .client
                 .pending_attention_clear_forward
                 .iter()
                 .copied()
@@ -826,14 +840,14 @@ mod tests {
         s.set_mirror_surface_attention(sid, None); // 서버가 내려준 해제
         assert_eq!(s.attention_kind(sid), None);
         assert!(
-            s.remote.pending_attention_clear_forward.is_empty(),
+            s.remote.client.pending_attention_clear_forward.is_empty(),
             "서버가 내려준 해제를 서버로 되돌리면 에코가 된다"
         );
 
         s.set_mirror_surface_attention(sid, Some(AttentionKind::NeedsInput));
         s.forget_mirror_surface_attention(sid); // surface 소멸 teardown
         assert!(
-            s.remote.pending_attention_clear_forward.is_empty(),
+            s.remote.client.pending_attention_clear_forward.is_empty(),
             "teardown 은 사용자의 확인이 아니다"
         );
     }
@@ -1047,7 +1061,10 @@ mod tests {
             "미러 사용자의 확인은 성립한다"
         );
         assert!(
-            s.remote.pending_attention_clear_forward.contains(&sid),
+            s.remote
+                .client
+                .pending_attention_clear_forward
+                .contains(&sid),
             "mirror의 해제 요청은 서버에 보낼 큐에 들어가야 한다"
         );
     }

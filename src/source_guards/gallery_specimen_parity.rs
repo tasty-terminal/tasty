@@ -23,6 +23,7 @@ const POPUP_SPECIMENS: &[(&str, &str)] = &[
     ("explorer_conflict", "components/explorer_jobs.rs"),
     ("search_bar", "components/search_bar.rs"),
     ("tools_menu", "components/tools_menu.rs"),
+    ("display_windows", "components/display_windows.rs"),
     ("info_modal", "components/info_modal.rs"),
     ("approval", "components/approval.rs"),
     ("file_handler_picker", "components/file_handler_picker.rs"),

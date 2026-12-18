@@ -139,7 +139,7 @@ fn inherited_env_rules_are_published_before_the_engine_is_built() {
             "src/app/window_lifecycle.rs",
             "fn ensure_engine_and_plugins",
             "prepare_plugin_manager(",
-            "EngineSession::new_with_ids(",
+            "EngineSession::for_window(",
         ),
         (
             "src/app/window_lifecycle.rs",

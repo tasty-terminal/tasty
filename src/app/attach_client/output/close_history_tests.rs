@@ -12,6 +12,7 @@ fn result(op_id: u64, history_omitted: Option<u32>) -> MirrorEvent {
         op_id,
         ok: true,
         reason: None,
+        undo_save_failed: None,
         history_omitted,
         workspace_closed: None,
     })
@@ -185,4 +186,34 @@ fn a_close_warning_is_absent_for_omitted_counts_and_parked_hosts() {
         .is_empty()
     );
     assert!(toasts_after(Some(identity), None, false, vec![result(3, Some(1))],).is_empty());
+}
+
+#[test]
+fn disk_full_does_not_turn_a_committed_close_into_a_rejection_or_warn_twice() {
+    let view = Arc::new(());
+    let identity = Arc::downgrade(&view);
+    let warning = || {
+        mirror_event_from_control(
+            br#"{"event":"structural_result","op_id":3,"ok":true,"undo_save_failed":true}"#,
+        )
+        .unwrap()
+    };
+    assert_eq!(
+        toasts_after(
+            Some(identity.clone()),
+            Some(identity.clone()),
+            false,
+            vec![warning(), result(3, Some(1))]
+        ),
+        vec![crate::i18n::t("recovery.undo_disk_full_body").to_owned()]
+    );
+    assert!(
+        toasts_after(
+            Some(identity.clone()),
+            Some(identity),
+            true,
+            vec![warning()]
+        )
+        .is_empty()
+    );
 }

@@ -205,6 +205,11 @@ fn domain_ancestors(core: &CoreState, node: TreeNodeId) -> Vec<(NodeKind, u32)> 
 /// 노드가 그 층의 부모 안에서 몇 번째인가: 잎은 tab 레이아웃의 잎 순서, tab은 pane의 tab 순서, pane은
 /// workspace의 pane 순서.
 fn position(core: &CoreState, kind: NodeKind, id: u32) -> usize {
+    if kind == NodeKind::Workspace {
+        return core
+            .find_workspace_index_for_id(id)
+            .expect("workspace position");
+    }
     let workspaces: Vec<&Workspace> = core
         .local_workspaces()
         .iter()
@@ -307,6 +312,7 @@ fn closed_nodes_stay_gone_and_restored_nodes_take_new_keys() {
 /// 교체 한 번을 적용하고 source·target의 키를 본다. `gone`은 곁가지로 사라져야 할 노드다.
 fn replace_and_check(live: &mut Live, kind: IdKind, source: u32, target: u32, gone: &[TreeNodeId]) {
     let layer = match kind {
+        IdKind::Workspace => NodeKind::Workspace,
         IdKind::Surface => NodeKind::Surface,
         IdKind::Tab => NodeKind::Tab,
         IdKind::Pane => NodeKind::Pane,
@@ -369,6 +375,32 @@ fn replace_and_check(live: &mut Live, kind: IdKind, source: u32, target: u32, go
 }
 
 #[test]
+fn workspace_replacement_preserves_the_entire_subtree_in_both_directions() {
+    for (source, target, order) in [(1, 41, [21, 1]), (41, 1, [41, 21])] {
+        let mut live = Live::new();
+        for (index, id) in [1, 21, 41].into_iter().enumerate() {
+            live.apply(&workspace_events(id, index));
+        }
+        let r = Replacement {
+            source: EntityId {
+                kind: IdKind::Workspace,
+                id: source,
+            },
+            target: EntityId {
+                kind: IdKind::Workspace,
+                id: target,
+            },
+        };
+        assert_eq!(
+            r.surfaces(&live.model, r.source).unwrap(),
+            (source + 100..=source + 103).collect::<Vec<_>>()
+        );
+        replace_and_check(&mut live, IdKind::Workspace, source, target, &[]);
+        assert_eq!(live.model.workspace_order, order);
+    }
+}
+
+#[test]
 fn a_replaced_surface_takes_the_source_key_and_drops_the_target() {
     // 다른 탭의 잎으로 바꾼다.
     let mut live = Live::new();
@@ -427,4 +459,142 @@ fn a_replaced_pane_takes_the_source_key_and_drops_the_target() {
     ]);
     let solo = node_of(&live.core, NodeKind::Workspace, 50);
     replace_and_check(&mut live, IdKind::Pane, 51, 2, &[solo]);
+}
+
+#[test]
+fn transfer_moves_the_live_subtree_across_streams_and_replays_both_sides() {
+    use crate::{
+        DataRef, OperationId, RetiredSurface, StructuralCommand, TransferTree, decide_structure,
+    };
+    for (kind, node, source, target) in [
+        (IdKind::Workspace, NodeKind::Workspace, 1, 41),
+        (IdKind::Pane, NodeKind::Pane, 3, 42),
+        (IdKind::Tab, NodeKind::Tab, 12, 51),
+        (IdKind::Surface, NodeKind::Surface, 102, 141),
+        (IdKind::Surface, NodeKind::Surface, 101, 141),
+    ] {
+        let mut from = Live::new();
+        let mut to = Live::new();
+        from.apply(&workspace_events(1, 0));
+        to.apply(&workspace_events(41, 0));
+        let original = node_of(&from.core, node, source);
+        let keys = subtree(&from.core, original);
+        let replacement = Replacement {
+            source: EntityId { kind, id: source },
+            target: EntityId { kind, id: target },
+        };
+        let (packet, departure) = TransferTree::capture(&from.model, replacement.source).unwrap();
+        let mut combined = to.model.clone();
+        packet.attach(&mut combined).unwrap();
+        assert!(packet.attach(&mut combined).is_err());
+        let expected = [replacement.source, replacement.target]
+            .into_iter()
+            .flat_map(|e| replacement.surfaces(&combined, e).unwrap())
+            .map(|id| RetiredSurface {
+                id,
+                kind: combined.surfaces[&id].kind.clone(),
+                activation_generation: None,
+            })
+            .collect();
+        let decision = decide_structure(
+            &combined,
+            &StructuralCommand::Replace {
+                operation: OperationId("move".into()),
+                command_id: "move".into(),
+                input: DataRef(1),
+                replacement,
+                expected,
+            },
+        )
+        .unwrap();
+        let out = batch(3, from.revision, &[departure]);
+        let mut incoming = vec![E::StructureReceived {
+            tree: Box::new(packet),
+        }];
+        incoming.extend(decision.events);
+        let arrival = batch(3, to.revision, &incoming);
+        let mut retired = Vec::new();
+        projection::apply_transfer(
+            (&mut from.core, &from.model, &out),
+            (&mut to.core, &to.model, &arrival),
+            &mut retired,
+        )
+        .unwrap();
+        assert_eq!(retired.len(), 1);
+        for key in keys {
+            assert!(!found(&from.core, key));
+            assert!(found(&to.core, key));
+        }
+        evolve(&mut from.model, &out).unwrap();
+        evolve(&mut to.model, &arrival).unwrap();
+        assert_eq!(
+            position(&to.core, node, source),
+            position(&to.fresh(), node, source)
+        );
+        assert_eq!(
+            from.core.workspaces().len(),
+            from.fresh().workspaces().len()
+        );
+    }
+}
+
+#[test]
+fn popped_subtrees_keep_their_keys_in_a_new_stream_without_a_dummy_terminal() {
+    use IdKind::{Pane, Surface, Tab, Workspace};
+    for (kind, node, id, count) in [
+        (Workspace, NodeKind::Workspace, 1, 0),
+        (Pane, NodeKind::Pane, 3, 1),
+        (Tab, NodeKind::Tab, 12, 2),
+        (Surface, NodeKind::Surface, 102, 3),
+    ] {
+        let mut from = Live::new();
+        from.apply(&workspace_events(1, 0));
+        let root = EntityId { kind, id };
+        let original = node_of(&from.core, node, id);
+        let keys = subtree(&from.core, original);
+        let (tree, closing) = crate::TransferTree::capture(&from.model, root).unwrap();
+        let parents: Vec<_> = [Workspace, Pane, Tab]
+            .into_iter()
+            .take(count)
+            .enumerate()
+            .map(|(i, kind)| EntityId {
+                kind,
+                id: 500 + i as u32,
+            })
+            .collect();
+        let moved: Vec<_> = tree.surface_ids().collect();
+        let tree = tree.into_display(root, &parents).unwrap();
+        let mut target = CoreState::new_base();
+        let mut model = JournalModel::default();
+        let opened = crate::decide_structure(
+            &model,
+            &crate::StructuralCommand::OpenEngine {
+                expected_incarnation: 0,
+                reset_structure: false,
+                normal_category_name: "General".into(),
+            },
+        )
+        .unwrap();
+        let mut events = opened.events;
+        events.push(E::StructureReceived {
+            tree: Box::new(tree),
+        });
+        let out = batch(3, from.revision, &[closing]);
+        let arrival = batch(3, 0, &events);
+        let mut retired = Vec::new();
+        projection::apply_transfer(
+            (&mut from.core, &from.model, &out),
+            (&mut target, &model, &arrival),
+            &mut retired,
+        )
+        .unwrap();
+        assert!(retired.is_empty());
+        for key in keys {
+            assert!(!found(&from.core, key));
+            assert!(found(&target, key));
+        }
+        evolve(&mut model, &arrival).unwrap();
+        assert_eq!(model.surfaces.keys().copied().collect::<Vec<_>>(), moved);
+        assert_eq!(model.workspaces.len(), 1);
+    }
 }

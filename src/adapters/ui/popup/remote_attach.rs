@@ -70,6 +70,8 @@ enum NewWsPhase {
 
 #[derive(Clone, Default)]
 struct UiState {
+    offer: Option<u32>,
+    terminal_only: Option<u32>,
     /// 선택된 attach 프로필명.
     attach_sel: Option<String>,
     conn: Conn,
@@ -196,6 +198,7 @@ fn connect(
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     st.request = Some(id);
+    st.offer = None;
     st.attach_sel = Some(name.clone());
     st.ws_sel = None;
     st.phase = NewWsPhase::Rest;
@@ -274,12 +277,28 @@ pub(crate) fn receive_update(
     ctx.request_repaint();
 }
 
+pub(super) fn local_target(
+    state: &MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+) -> Option<(u32, String, Option<u32>)> {
+    let row = state.active_workspace(engine);
+    if row.mirror || row.remote_row.is_some() {
+        return None;
+    }
+    let terminal = state
+        .command_target(engine)
+        .surface_id()
+        .filter(|id| engine.visible_terminal(*id).is_some());
+    Some((row.id, row.name.clone(), terminal))
+}
+
 /// PopupDef.draw_fn 진입점.
 pub(super) fn draw_remote_attach_popup(
     ui: &mut egui::Ui,
     view: std::sync::Weak<()>,
     mut send: impl FnMut(BrowserRequest),
     keys: &mut super::keys::PopupKeys,
+    local: Option<(u32, String, Option<u32>)>,
 ) -> PopupAction {
     let th = theme::theme();
     let ctx = ui.ctx().clone();
@@ -338,19 +357,79 @@ pub(super) fn draw_remote_attach_popup(
     if let Some(name) = draw_left_pane(ui, &th, left_rect, &summaries, st.attach_sel.as_deref()) {
         connect(&view, &mut send, &mut st, name);
     }
-    let (scroll_to_sel, enter) = nav::handle_keys(keys, &mut st);
-    do_connect |= enter;
-    match draw_right_pane(ui, &th, right_rect, &mut st, scroll_to_sel) {
-        RightAction::RetryBrowse => {
-            if let Some(name) = st.attach_sel.clone() {
-                connect(&view, &mut send, &mut st, name);
-            }
+    let mut right_rect = right_rect;
+    if let Some((id, name, terminal)) = &local
+        && matches!(st.conn, Conn::Loaded(_))
+        && !st.creating()
+    {
+        let mut selected =
+            st.offer == Some(*id) && (st.terminal_only.is_none() || st.terminal_only == *terminal);
+        if !selected {
+            st.terminal_only = None;
         }
-        RightAction::RetryCreate => start_create(&mut send, &mut st),
-        RightAction::None => {}
+        let height = th.spacing_lg.value() * 2.0 + th.spacing_sm.value();
+        let mut toggle = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(egui::Rect::from_min_size(
+                    right_rect.min,
+                    egui::vec2(right_rect.width(), height),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        toggle.add_space(th.spacing_lg.value());
+        tasty_ui_widgets::checkbox(
+            &mut toggle,
+            &th,
+            &mut selected,
+            t("remote_attach.offer_current"),
+            true,
+            tasty_ui_widgets::Ground::Panel,
+        );
+        st.offer = selected.then_some(*id);
+        right_rect.min.y += height;
+        if selected {
+            let mut body = ui.new_child(
+                egui::UiBuilder::new().max_rect(right_rect.shrink(th.spacing_lg.value())),
+            );
+            body.heading(name);
+            body.add_space(th.spacing_sm.value());
+            let mut single = st.terminal_only.is_some();
+            if let Some(sid) = terminal {
+                let label = crate::i18n::t_fmt("remote_attach.terminal_only", &sid.to_string());
+                tasty_ui_widgets::checkbox(
+                    &mut body,
+                    &th,
+                    &mut single,
+                    &label,
+                    true,
+                    tasty_ui_widgets::Ground::Panel,
+                );
+                body.add_space(th.spacing_sm.value());
+            }
+            st.terminal_only = terminal.filter(|_| single);
+            body.label(t(if single {
+                "remote_attach.offer_terminal_summary"
+            } else {
+                "remote_attach.offer_summary"
+            }));
+        }
+    } else {
+        st.offer = None;
     }
-
-    let can_connect = st.can_connect();
+    if st.offer.is_none() {
+        let (scroll_to_sel, enter) = nav::handle_keys(keys, &mut st);
+        do_connect |= enter;
+        match draw_right_pane(ui, &th, right_rect, &mut st, scroll_to_sel) {
+            RightAction::RetryBrowse => {
+                if let Some(name) = st.attach_sel.clone() {
+                    connect(&view, &mut send, &mut st, name);
+                }
+            }
+            RightAction::RetryCreate => start_create(&mut send, &mut st),
+            RightAction::None => {}
+        }
+    }
+    let can_connect = st.offer.is_some() || st.can_connect();
     let connecting = matches!(&st.conn, Conn::Connecting);
     match draw_footer(
         ui,
@@ -359,6 +438,7 @@ pub(super) fn draw_remote_attach_popup(
         can_connect,
         connecting,
         st.create_mode(),
+        st.offer.is_some(),
     ) {
         FooterAction::Cancel if connecting => cancel_browse(&mut send, &mut st),
         FooterAction::Cancel => close = true,
@@ -367,7 +447,18 @@ pub(super) fn draw_remote_attach_popup(
     }
 
     // 새로 만들기는 생성 완료 뒤 연결하므로 지금 닫지 않는다.
-    if do_connect && can_connect {
+    if do_connect
+        && !close
+        && let Some(workspace) = st.offer
+        && let Some(id) = st.request.take()
+    {
+        send(BrowserRequest::Offer {
+            id,
+            workspace,
+            terminal: st.terminal_only,
+        });
+        close = true;
+    } else if do_connect && can_connect && st.offer.is_none() {
         match st.ws_sel {
             Some(WsSel::New) => start_create(&mut send, &mut st),
             Some(WsSel::Existing(ws)) => {
@@ -1056,6 +1147,7 @@ fn draw_footer(
     can_connect: bool,
     connecting: bool,
     create_mode: bool,
+    offer: bool,
 ) -> FooterAction {
     ui.painter().hline(
         rect.x_range(),
@@ -1076,7 +1168,9 @@ fn draw_footer(
             .layout(egui::Layout::right_to_left(egui::Align::Center)),
     );
     child.spacing_mut().item_spacing.x = th.spacing_sm.value();
-    let connect_label = if create_mode {
+    let connect_label = if offer {
+        t("remote_attach.offer_send")
+    } else if create_mode {
         t("remote_attach.connect_create")
     } else {
         t("remote_attach.connect")

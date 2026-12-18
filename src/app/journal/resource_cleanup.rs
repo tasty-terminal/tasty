@@ -239,6 +239,13 @@ impl JournalApplication {
                     _ => return Err("cleanup result commit returned another value".into()),
                 }
                 if uncertain {
+                    // Notify once, when the uncertainty has been recorded. Reconciliation
+                    // may run many times and still owns the original receipts.
+                    self.notices.push(super::notices::RecoveryNotice::warning(
+                        Some(entry.engine),
+                        crate::i18n::t("recovery.cleanup_pending_title").to_owned(),
+                        crate::i18n::t("recovery.cleanup_pending_body").to_owned(),
+                    ));
                     entry.phase = Phase::Reconcile;
                     entry.next_reconcile =
                         std::time::Instant::now() + std::time::Duration::from_secs(1);

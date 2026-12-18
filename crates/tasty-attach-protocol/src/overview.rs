@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 /// `workspace.overview`의 결과.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceOverview {
+    /// 서버 버전. 이전 서버는 보내지 않는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     /// 서버의 워크스페이스.
     pub workspaces: Vec<OverviewWorkspace>,
     /// 서버 기능 이름 목록.
@@ -21,6 +24,11 @@ pub struct OverviewWorkspace {
     pub name: String,
     /// 워크스페이스 부제.
     pub subtitle: String,
+    /// 구형 서버는 설명과 pane 수를 보내지 않는다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pane_count: Option<u32>,
     /// 활동 중인 서피스 수.
     pub busy_count: usize,
     /// 다른 서버를 보여 주는 mirror 워크스페이스인지.

@@ -130,8 +130,8 @@ pub(super) fn merge_survivor_mapping(
     let mut markdown_locals: MirrorMarkdownLeaves = HashMap::new();
     let mut html_locals = HashSet::new();
     let mut newly_created_remote_ids: Vec<u32> = Vec::new();
-    for s in surfaces {
-        let remote_id = s.get("remote_id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
+    use tasty_remote::mirror::{Mapping, mapping, surface_ids};
+    for (s, remote_id) in surfaces.iter().zip(surface_ids(surfaces)?) {
         let role = s.get("role").and_then(|v| v.as_str());
         let is_terminal = role == Some("terminal");
         // 재구성할 실제 kind로 비교한다. 미등록 markdown이나 지원하지 않는 role은 empty다.
@@ -139,10 +139,11 @@ pub(super) fn merge_survivor_mapping(
         let survivor_local = old_map.get(&remote_id).copied();
         let old_kind: Option<&'static str> =
             survivor_local.and_then(|l| objects.get(engine, l).map(|s| s.kind()));
-        let local_id = match survivor_local {
-            Some(l) => {
+        let local_id = match mapping(survivor_local, old_kind, new_kind) {
+            Mapping::Keep(l) => l,
+            Mapping::Replace(l) => {
                 // ID가 같아도 kind가 바뀌면 옛 자원은 정리한다. markdown destroy는 호출자가 맡는다.
-                if old_kind != Some(new_kind) {
+                {
                     drop(objects.remove(engine, l));
                     if old_kind == Some("terminal") {
                         engine.runtime.terminals.remove(l);
@@ -151,13 +152,13 @@ pub(super) fn merge_survivor_mapping(
                     }
                     // cwd는 terminal뿐 아니라 explorer·markdown에도 있어 이전 kind와 함께 지운다.
                     engine.forget_mirror_surface_cwd(l);
-                    engine.remote.explorer_sources.remove(l);
+                    engine.remote.client.explorer_sources.remove(l);
                     // 새 frame이 올 때까지 이전 kind의 화면을 그리지 않게 한다.
-                    engine.remote.attach_mesh_frames.remove(l);
+                    engine.remote.client.attach_mesh_frames.remove(l);
                 }
                 l
             }
-            None => {
+            Mapping::Create => {
                 let l = ids.next_surface()?;
                 newly_created_remote_ids.push(remote_id);
                 l
@@ -241,12 +242,14 @@ pub(super) fn merge_survivor_mapping(
             let same_kind = objects
                 .get(engine, local_id)
                 .is_some_and(|surface| surface.as_any().is::<ExplorerPanel>());
-            if let Some(panel) = engine.remote.explorer_sources.sync(
+            if let Some(panel) = engine.remote.client.explorer_sources.sync(
                 local_id,
                 remote_id,
                 root,
-                frame_tx.epoch(),
+                frame_tx,
                 same_kind,
+                s.get("explorer_navigation")
+                    .and_then(|nav| serde_json::from_value(nav.clone()).ok()),
             ) {
                 objects.replace(engine, local_id, panel);
             }
@@ -267,8 +270,8 @@ pub(super) fn merge_survivor_mapping(
             engine.forget_mirror_surface_attention(local_id);
             engine.forget_mirror_surface_cwd(local_id);
             engine.forget_mirror_surface_foreground(local_id);
-            engine.remote.explorer_sources.remove(local_id);
-            engine.remote.attach_mesh_frames.remove(local_id);
+            engine.remote.client.explorer_sources.remove(local_id);
+            engine.remote.client.attach_mesh_frames.remove(local_id);
             // 원격이 닫은 surface도 로컬 닫기처럼 soft 점유 등 점유 기록을 남기지 않는다.
             engine.forget_closed_surface(local_id);
             super::agent_children::forget_mirror_child(engine, local_id);

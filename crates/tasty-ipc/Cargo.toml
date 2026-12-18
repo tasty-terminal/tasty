@@ -7,6 +7,7 @@ description = "Tasty IPC wire framing, session, caller-context and method regist
 repository = "https://github.com/tasty-terminal/tasty"
 
 [dependencies]
+tasty-attach-host = { path = "../tasty-attach-host" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
@@ -24,7 +25,7 @@ tasty-attach-protocol = { path = "../tasty-attach-protocol" }
 # tasty-network v0.3.1(p2p 기본 꺼짐). tasty-network 크레이트는 모두 같은 rev로 고정한다.
 tasty-net-frame = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1" }
 tasty-net-identity = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1" }
-# handshake v2·링크·채널. SSH 터널은 tasty-ssh가 맡으므로 SSH transport는 켜지 않는다.
+# handshake v2·링크·채널. SSH 터널은 tasty-remote의 SSH 모듈이 맡으므로 SSH transport는 켜지 않는다.
 tasty-net-transport = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1", default-features = false }
 tempfile = "3"
 

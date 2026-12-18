@@ -982,3 +982,12 @@ fn webview_set_zoom_is_plugin_only() {
     );
     assert_eq!(m.required, &[Permission::SurfaceWrite]);
 }
+
+#[test]
+fn stored_layouts_and_pins_remain_local_read_only() {
+    for name in ["window.tree", "pin.list"] {
+        let m = method_meta(name).unwrap();
+        assert!(!m.plugin_callable);
+        assert_eq!(m.effect, crate::method_meta::MethodEffect::Read);
+    }
+}

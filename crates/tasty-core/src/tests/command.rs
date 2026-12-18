@@ -259,6 +259,34 @@ fn restored(model: &JournalModel) -> Vec<u32> {
 }
 
 #[test]
+fn replacing_workspaces_keeps_remote_neighbors_at_their_display_positions() {
+    for backwards in [false, true] {
+        let mut m = initial();
+        structure_only(&mut m);
+        let (a, b) = (m.workspace_order[0], m.workspace_order[1]);
+        set_row(&mut m, 50, Some(a), 0);
+        set_row(&mut m, 51, Some(b), 1);
+        let (source, target, order) = if backwards {
+            (b, a, vec![b, 50, 51])
+        } else {
+            (a, b, vec![50, a, 51])
+        };
+        let replacement = Replacement {
+            source: EntityId {
+                kind: IdKind::Workspace,
+                id: source,
+            },
+            target: EntityId {
+                kind: IdKind::Workspace,
+                id: target,
+            },
+        };
+        let (next, _) = replacement.simulate(&m).unwrap();
+        assert_eq!(restored(&next), order);
+    }
+}
+
+#[test]
 fn bootstrap_places_saved_remote_rows_as_bare_mirrors_after_their_local() {
     let mut model = initial();
     structure_only(&mut model);

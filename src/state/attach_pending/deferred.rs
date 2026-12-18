@@ -173,7 +173,11 @@ impl super::AttachPending {
         pending: PendingId,
     ) -> Option<&super::Entry> {
         self.entries.iter().find(|entry| {
-            entry.id == pending && entry.creation.is_some() && entry.visible && entry.live(core)
+            entry.id == pending
+                && !entry.failed
+                && entry.creation.is_some()
+                && entry.visible
+                && entry.live(core)
         })
     }
 }
@@ -247,7 +251,7 @@ pub(crate) fn settle_first_created(
 ) {
     let entry = &state.attach_pending.entries[0];
     entry.receipt.bind(0);
-    let (epoch, view) = (entry.epoch.clone(), entry.view.clone());
+    let (epoch, view) = (entry.epoch.clone().unwrap(), entry.view.clone());
     state.attach_pending.result(&epoch, 0, Some(99), true);
     state.attach_pending.applied(
         core,

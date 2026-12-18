@@ -16,14 +16,16 @@ pub(crate) type PluginShortcutDraft = BTreeMap<(String, String), Option<Shortcut
 pub(crate) enum Group {
     General,
     QuickSwitch,
+    SubEvents,
     Scripts,
     Plugins,
 }
 
 impl Group {
-    pub(crate) const ALL: [Group; 4] = [
+    pub(crate) const ALL: [Group; 5] = [
         Group::General,
         Group::QuickSwitch,
+        Group::SubEvents,
         Group::Scripts,
         Group::Plugins,
     ];
@@ -32,6 +34,7 @@ impl Group {
         match self {
             Group::General => "settings.keybindings.ie_group_general",
             Group::QuickSwitch => "settings.keybindings.ie_group_quickswitch",
+            Group::SubEvents => "settings.keybindings.ie_group_sub_events",
             Group::Scripts => "settings.keybindings.ie_group_scripts",
             Group::Plugins => "settings.keybindings.ie_group_plugins",
         }
@@ -48,6 +51,7 @@ pub(crate) enum RowKey {
     /// explorer 드래그 반전 modifier. 콤보 필드가 아니라 modifier 조합 하나다.
     DragFlip,
     Axis(SwitchAxis),
+    SubEvent(usize),
     Script(String),
     Plugin {
         plugin_id: String,
@@ -60,6 +64,7 @@ impl RowKey {
         match self {
             RowKey::General(_) | RowKey::DragFlip => Group::General,
             RowKey::Axis(_) => Group::QuickSwitch,
+            RowKey::SubEvent(_) => Group::SubEvents,
             RowKey::Script(_) => Group::Scripts,
             RowKey::Plugin { .. } => Group::Plugins,
         }
@@ -111,6 +116,7 @@ pub(crate) fn row_keys(
         .map(|(id, _)| RowKey::General(id))
         .collect();
     keys.push(RowKey::DragFlip);
+    keys.extend((0..current.sub_events.len()).map(RowKey::SubEvent));
     keys.extend(SwitchAxis::ALL.into_iter().map(RowKey::Axis));
     let mut seen = BTreeSet::new();
     for b in current
@@ -147,6 +153,7 @@ pub(crate) fn row_changed(
             current.explorer_drag_flip_modifier != imported.explorer_drag_flip_modifier
         }
         RowKey::Axis(axis) => !axis_equal(*axis, current, imported),
+        RowKey::SubEvent(i) => current.sub_events[*i] != imported.sub_events[*i],
         RowKey::Script(id) => current.script_binding_combo(id) != imported.script_binding_combo(id),
         RowKey::Plugin {
             plugin_id,
@@ -204,6 +211,7 @@ pub(crate) fn apply_rows<'a>(
                     axis.set_step(draft, step, axis.step(imported, step));
                 }
             }
+            RowKey::SubEvent(i) => draft.sub_events[*i].clone_from(&imported.sub_events[*i]),
             RowKey::Script(id) => match imported.script_binding_combo(id) {
                 Some(combo) => draft.set_script_binding(id, combo.to_string()),
                 None => {

@@ -408,7 +408,7 @@ pub fn on_close_approval_popup(
 
 /// 에이전트·플러그인 요청이므로 사용자 조작으로 처리하지 않는다. 팝업은 포커스 없이 열린다.
 /// 보일 요청은 열 때 정한다. 열기 전에 그 요청이 끝나면 처음 그릴 때 닫고 다음 요청으로 다시 연다.
-fn dispatch_open(state: &mut MainViewState) {
+pub(crate) fn dispatch_open(state: &mut MainViewState) {
     let Some(id) = state.approval_inbox.front().map(|r| r.request.id.clone()) else {
         return;
     };
@@ -454,6 +454,8 @@ pub fn draw_approval_popup(
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
     let Some(record) = record else {
+        // Timeout can close the last visible popup while the rest of the window is idle.
+        ui.ctx().request_repaint();
         return PopupAction::Close;
     };
     if ShownApproval::of(cx.payload).is_none() {

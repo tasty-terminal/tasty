@@ -192,10 +192,6 @@ fn bare_key_decision(
 /// 창의 OS 위치로 정한다(macOS Command 가 alt, Option 이 extra). 키 이름과 값 규칙은 갤러리의 녹화와 함께
 /// `tasty_key_match::record_any_key`(값 표 시험 `capture_any_key_token_table`)에 있다.
 /// 뗌·눌러 둔 키의 반복·수식키만 누름·이름 없는 키는 `None` 이고 녹화는 계속 기다린다.
-#[expect(
-    dead_code,
-    reason = "the Sub events subtab records the key it sends with this capture and is not wired yet"
-)]
 pub fn capture_any_key(
     event: &winit::event::KeyEvent,
     modifiers: winit::keyboard::ModifiersState,

@@ -67,6 +67,9 @@ impl JournalApplication {
                 source_tab_id: source,
                 target_tab_id: target,
             } => Some((tasty_core::IdKind::Tab, *source, *target)),
+            I::ReplaceWorkspaceWithWorkspace { source, target } => {
+                Some((tasty_core::IdKind::Workspace, *source, *target))
+            }
             I::ReplacePaneWithPane {
                 source_pane_id: source,
                 target_pane_id: target,
@@ -147,6 +150,20 @@ impl JournalApplication {
             {
                 pending.close_cause = super::close::Cause::ProcessExit(*generation);
             }
+            return true;
+        }
+        if let I::ConvertSurface {
+            surface_id,
+            target: crate::app::command::ConvertSurfaceTarget::Power { on },
+        } = intent
+        {
+            self.admit_intent_request(
+                engine_id,
+                "surface.power",
+                serde_json::json!({"surface_id":surface_id,"state": if *on {"on"}else{"off"}}),
+                origin,
+                view,
+            );
             return true;
         }
         if let Some(spec) = super::create_spec::Spec::from_intent(intent) {

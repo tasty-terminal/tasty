@@ -113,6 +113,7 @@ impl Domain {
                 .initial_session()
                 .expect("committed initial engine");
             self.presentations.push(ipc::SessionPresentation {
+                links: Default::default(),
                 engine: initial.id,
                 window: None,
                 draft_selected: false,

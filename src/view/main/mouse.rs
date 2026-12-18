@@ -347,7 +347,7 @@ impl MainView {
         // 최소화한 surface 의 본문은 누름·뗌을 받지 않는다(선택·클릭 보고·우클릭 메뉴 모두). 선택 이동(`Activate`)과 위 층·
         // 주변 UI 는 위에서 이미 갈렸다.
         if let PointerRoute::Content(Some((sid, _))) = delivered.route
-            && engine.live.display_modes.is_minimized(sid)
+            && engine.live.suppresses_body_input(sid)
         {
             self.cancel_button(button);
             return;
@@ -1171,7 +1171,7 @@ impl MainView {
         release: bool,
     ) {
         // 최소화한 surface 에는 마우스 보고(누름·이동·뗌)를 보내지 않는다. 보고하는 모든 경로가 이 함수를 지난다.
-        if engine.live.display_modes.is_minimized(surface_id) {
+        if engine.live.suppresses_body_input(surface_id) {
             return;
         }
         let (col, row) = self.mouse_cell_for_report(&engine.as_ref(), surface_id, x, y);
@@ -1247,7 +1247,7 @@ impl MainView {
 
             let target_id = hit_surface.or_else(|| self.state.focused_surface_id(&*engine));
             // 최소화한 surface 는 휠로 스크롤하거나 앱에 보고하지 않는다.
-            if target_id.is_some_and(|sid| engine.live.display_modes.is_minimized(sid)) {
+            if target_id.is_some_and(|sid| engine.live.suppresses_body_input(sid)) {
                 return;
             }
 

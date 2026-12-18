@@ -3,6 +3,8 @@ pub(crate) mod attach_pending;
 #[cfg(feature = "gui")]
 pub(crate) mod branch;
 #[cfg(feature = "gui")]
+mod closing;
+#[cfg(feature = "gui")]
 pub(crate) mod command_target;
 #[cfg(all(test, feature = "gui"))]
 mod convert_input_popup_tests;
@@ -10,6 +12,8 @@ mod convert_input_popup_tests;
 mod detect;
 #[cfg(feature = "gui")]
 mod dialogs;
+#[cfg(feature = "gui")]
+pub(crate) mod display;
 #[cfg(feature = "gui")]
 mod escape_gate;
 #[cfg(feature = "gui")]
@@ -49,6 +53,8 @@ pub(crate) mod key_focus_give;
 mod layout;
 #[cfg(all(test, feature = "gui"))]
 mod layout_sweep_tests;
+#[cfg(feature = "gui")]
+pub(crate) mod loading;
 #[cfg(feature = "gui")]
 pub(crate) mod mesh_frames;
 pub mod mouse;
@@ -214,13 +220,19 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             composition: None,
             #[cfg(feature = "gui")]
-            pending_move: None,
+            move_slot: Default::default(),
             #[cfg(feature = "gui")]
             tab_bar_scroll: Default::default(),
             #[cfg(feature = "gui")]
             layout_previews: Default::default(),
             #[cfg(feature = "gui")]
             attach_pending: Default::default(),
+            #[cfg(feature = "gui")]
+            closing: Default::default(),
+            #[cfg(feature = "gui")]
+            close_frame_pending: false,
+            #[cfg(all(feature = "gui", debug_assertions))]
+            debug_loading: None,
             #[cfg(feature = "gui")]
             attach_waits: Default::default(),
             #[cfg(feature = "gui")]
@@ -235,6 +247,8 @@ impl RequestContext {
             settings_open_requested: false,
             #[cfg(feature = "gui")]
             plugins_open: false,
+            #[cfg(feature = "gui")]
+            display_window: false,
             #[cfg(feature = "gui")]
             bay_layout: crate::adapters::ui::bay::boot_layout(engine.settings),
             #[cfg(feature = "gui")]
@@ -417,6 +431,8 @@ impl RequestContext {
             shell_integration_hint_shown: std::collections::HashSet::new(),
             #[cfg(feature = "gui")]
             explorer_views: Default::default(),
+            #[cfg(feature = "gui")]
+            held_documents: Default::default(),
             #[cfg(feature = "gui")]
             key_event_dragging: false,
             #[cfg(feature = "gui")]
@@ -969,4 +985,4 @@ mod tab_bar_height_seed_tests {
 }
 
 #[cfg(feature = "gui")]
-pub(crate) use main::PendingMove;
+pub(crate) use main::{PendingMove, PendingMoveSlot};

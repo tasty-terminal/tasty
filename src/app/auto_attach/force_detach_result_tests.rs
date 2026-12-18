@@ -276,7 +276,7 @@ pub(super) fn first_connect_target(app: &App, explicit: bool) -> PendingMirrorIn
     let row_token = app
         .engines
         .get(engine)
-        .and_then(|session| session.remote.row_tokens.get(&ROW))
+        .and_then(|session| session.remote.client.row_tokens.get(&ROW))
         .map(std::sync::Arc::downgrade);
     PendingMirrorInstall {
         engine,

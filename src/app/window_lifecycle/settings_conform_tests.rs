@@ -43,7 +43,7 @@ fn a_new_window_without_a_manager_starts_plugins_its_pending_pump_conforms() {
     let settings = plugin::settings_with(PluginSettingValue::Number(15.5));
     app.install_pending_engine(engine);
 
-    app.ensure_engine_and_plugins((80, 24), &settings)
+    app.ensure_engine_and_plugins((80, 24), &settings, None)
         .expect("engine and plugins");
     assert_eq!(
         plugin::wait_started_pids(&dir, 1).len(),
@@ -99,7 +99,7 @@ fn a_new_window_starts_from_the_conformed_submitted_settings() {
         panic!("제출한 설정이 있는데 파일을 읽었다")
     });
     let (settings, _, _) = normalize_window_settings(settings);
-    app.ensure_engine_and_plugins((80, 24), &settings)
+    app.ensure_engine_and_plugins((80, 24), &settings, None)
         .expect("new window engine");
     assert_eq!(
         pending_value(&app),

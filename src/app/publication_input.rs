@@ -162,10 +162,18 @@ fn weight(event: &DeferredEvent) -> usize {
     let base = std::mem::size_of::<DeferredEvent>();
     match event {
         #[cfg(feature = "gui")]
-        DeferredEvent::App(AppEvent::CreateWindow(_, completion)) => {
+        DeferredEvent::App(
+            AppEvent::CreateWindow(_, completion) | AppEvent::Display(_, completion),
+        ) => {
             base + completion
                 .as_ref()
                 .map_or(0, crate::app::event::IpcCompletion::retained_bytes)
+        }
+        #[cfg(feature = "gui")]
+        DeferredEvent::App(AppEvent::SubEvent(slot, targets)) => {
+            base + slot.key.len()
+                + slot.combo.iter().map(String::len).sum::<usize>()
+                + std::mem::size_of_val(targets.as_slice())
         }
         #[cfg(feature = "gui")]
         DeferredEvent::App(AppEvent::RunLuaScript { source, name, .. }) => {
@@ -365,7 +373,11 @@ impl crate::app::App {
             if matches!(&event, DeferredEvent::App(AppEvent::SessionOutputReady)) {
                 self.publication_inputs.missed_terminal_wake = true;
             }
-            if let DeferredEvent::App(AppEvent::CreateWindow(_, Some(completion))) = event {
+            if let DeferredEvent::App(
+                AppEvent::CreateWindow(_, Some(completion))
+                | AppEvent::Display(_, Some(completion)),
+            ) = event
+            {
                 completion.reply_err(
                     crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
                     "publication input queue is full",

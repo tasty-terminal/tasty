@@ -14,7 +14,7 @@ impl Reply {
     }
 }
 impl Commands {
-    fn can_advance(&self, ticket: u64, engine: Option<EngineId>) -> bool {
+    pub(super) fn can_advance(&self, ticket: u64, engine: Option<EngineId>) -> bool {
         let metadata = self
             .pending
             .get(&ticket)
@@ -36,6 +36,10 @@ impl Commands {
             engine.is_some()
                 && previous.engine_scope.is_some()
                 && engine != previous.engine_scope
+                && previous
+                    .replacing
+                    .as_ref()
+                    .is_none_or(|r| r.source != engine)
                 && (previous.waiting_command.is_some() || previous.needs_resolution)
         })
     }
@@ -44,7 +48,12 @@ impl Commands {
             &pending.queued,
             Some(Work::ReadCommand(_) | Work::CancelAdmission)
         ) || matches!(&pending.queued, Some(Work::Resolve { changes, .. }) if changes.is_empty())
-            || self.can_advance(ticket, pending.engine_scope)
+            || (self.can_advance(ticket, pending.engine_scope)
+                && pending
+                    .replacing
+                    .as_ref()
+                    .and_then(|r| r.source)
+                    .is_none_or(|source| self.can_advance(ticket, Some(source))))
     }
 }
 impl JournalApplication {

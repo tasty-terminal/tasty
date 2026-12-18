@@ -231,11 +231,12 @@ fn a_close_reply_with_a_force_detach_ends_b_while_a_is_dropped_and_the_mark_stay
             .find(|session| session.state.saved_row == Some(ROW_B))
             .unwrap();
         b.state.workspace_close = WorkspaceClose::Pending(3);
-        assert!(
-            b.transport
-                .output
-                .push(MirrorEvent::StructuralSucceeded(3, None, 0, false))
-        );
+        assert!(b.transport.output.push(MirrorEvent::StructuralSucceeded(
+            3,
+            None,
+            Default::default(),
+            false
+        )));
     }
     crate::app::attach_client::tests::settle_transport_end(
         session_of(&app, ROW_B),

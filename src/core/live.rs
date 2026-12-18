@@ -32,6 +32,8 @@ pub(crate) struct LiveDomainState {
     /// 큐 도착 알림 줄을 마지막으로 쓴 시각. 큐를 바꾸는 곳에서 함께 정리한다.
     pub(crate) queue_notice_times: crate::core::state::queue_notice::QueueNoticeTimes,
     /// surface별 공통 표시 모드(일반·최소화). 저장하지 않는다.
+    #[cfg(feature = "gui")]
+    pub(crate) disconnected_surfaces: std::collections::HashSet<u32>,
     pub(crate) display_modes: crate::core::display_mode::DisplayModes,
 }
 
@@ -59,6 +61,8 @@ impl Default for LiveDomainState {
             surface_messages: HashMap::new(),
             surface_next_message_id: 0,
             queue_notice_times: Default::default(),
+            #[cfg(feature = "gui")]
+            disconnected_surfaces: Default::default(),
             display_modes: Default::default(),
         }
     }
@@ -73,5 +77,20 @@ impl LiveDomainState {
             notifications: crate::notification::NotificationStore::with_counter(coalesce, counter),
             ..Default::default()
         }
+    }
+}
+
+#[cfg(feature = "gui")]
+impl LiveDomainState {
+    pub(crate) fn suppresses_body_input(&self, id: u32) -> bool {
+        self.disconnected_surfaces.contains(&id)
+            || self.display_modes.is_minimized(id)
+            || self.occupancy.is_hard_occupied(id)
+    }
+
+    pub(crate) fn summarizes(&self, id: u32) -> bool {
+        self.disconnected_surfaces.contains(&id)
+            || self.display_modes.is_minimized(id)
+            || (self.occupancy.is_hard_occupied(id) && !self.occupancy.shows_readonly(id))
     }
 }

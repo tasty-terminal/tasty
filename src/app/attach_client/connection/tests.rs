@@ -75,7 +75,7 @@ fn remove_mirror_workspace_clears_terminal_busy_and_mesh() {
     engine.set_mirror_surface_busy(local_surface, true);
     engine.set_mirror_surface_cwd(local_surface, Some("/srv/remote".to_string()));
     engine.set_mirror_surface_foreground(local_surface, Some("claude".to_string()));
-    engine.remote.attach_mesh_frames.update(
+    engine.remote.client.attach_mesh_frames.update(
         local_surface,
         vec![1, 2, 3],
         0,
@@ -107,13 +107,14 @@ fn remove_mirror_workspace_clears_terminal_busy_and_mesh() {
     assert!(
         engine
             .remote
+            .client
             .attach_mesh_frames
             .get(local_surface)
             .is_none(),
         "mesh 프레임 캐시 제거"
     );
     assert!(
-        engine.remote.mirror_surface_cwd.is_empty(),
+        engine.remote.client.mirror_surface_cwd.is_empty(),
         "mirror cwd 엔트리 제거"
     );
     assert_eq!(
@@ -183,7 +184,7 @@ fn cleanup_scans_all_parked_engines_for_the_mirror_workspace() {
             .terminals
             .insert(local_surface, Terminal::new_detached(80, 24), None);
         engine.set_mirror_surface_busy(local_surface, true);
-        engine.remote.attach_mesh_frames.update(
+        engine.remote.client.attach_mesh_frames.update(
             local_surface,
             vec![1, 2, 3],
             0,
@@ -215,6 +216,7 @@ fn cleanup_scans_all_parked_engines_for_the_mirror_workspace() {
     assert!(
         engine
             .remote
+            .client
             .attach_mesh_frames
             .get(local_surface)
             .is_none(),

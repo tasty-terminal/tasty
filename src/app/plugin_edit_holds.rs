@@ -438,7 +438,7 @@ impl App {
             );
         }
         for session in self.engines.all_sessions() {
-            for slot in session.remote.attach_mesh_frames.edits.values() {
+            for slot in session.remote.client.attach_mesh_frames.edits.values() {
                 if let Some(outcome) = slot.take() {
                     outcomes.push(outcome);
                 }

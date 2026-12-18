@@ -545,7 +545,7 @@ impl App {
             .collect();
         let now = std::time::Instant::now();
         for session in self.engines.all_sessions_mut() {
-            session.remote.row_states = rows
+            session.remote.client.row_states = rows
                 .iter()
                 .filter(|(row, _)| session.core_state.has_workspace(*row))
                 .copied()
@@ -556,8 +556,8 @@ impl App {
             .map(|&(row, name)| (row, self.row_view(row, name)))
             .collect();
         for session in self.engines.all_sessions_mut() {
-            let previous = std::mem::take(&mut session.remote.row_views);
-            session.remote.row_views = views
+            let previous = std::mem::take(&mut session.remote.client.row_views);
+            session.remote.client.row_views = views
                 .iter()
                 .filter(|(row, _)| session.core_state.has_workspace(*row))
                 .map(|&(row, mut view)| {

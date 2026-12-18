@@ -19,12 +19,12 @@ pub(crate) fn forward_mesh_frames_for_engine(
     mgr: &PluginManager,
     stream_hub: &StreamHub,
 ) {
-    for sid in engine.remote.mesh_mirror.active_surface_ids() {
+    for sid in engine.remote.host.mesh_mirror.active_surface_ids() {
         if !engine
             .as_ref()
             .attached_mesh_context_is_current(sid, stream_hub)
         {
-            engine.remote.mesh_mirror.remove(sid);
+            engine.remote.host.mesh_mirror.remove(sid);
             continue;
         }
         let Some(ms) = engine.surface_object(sid).and_then(|surface| {
@@ -32,7 +32,7 @@ pub(crate) fn forward_mesh_frames_for_engine(
                 .as_any()
                 .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
         }) else {
-            engine.remote.mesh_mirror.remove(sid);
+            engine.remote.host.mesh_mirror.remove(sid);
             continue;
         };
         let plugin_id = ms.plugin_id.clone();
@@ -41,7 +41,7 @@ pub(crate) fn forward_mesh_frames_for_engine(
         let display_name = ms.display_name.clone();
         let retirement_binding = ms.retirement_binding.clone();
 
-        let Some(ctx) = engine.remote.mesh_mirror.get(sid) else {
+        let Some(ctx) = engine.remote.host.mesh_mirror.get(sid) else {
             continue;
         };
         let client_id = ctx.client_id;
@@ -52,10 +52,10 @@ pub(crate) fn forward_mesh_frames_for_engine(
         let focused = ctx.focused;
         let modifiers = ctx.last_modifiers;
 
-        let dirty = engine.remote.mesh_mirror.take_dirty(sid);
-        let need_full = engine.remote.mesh_mirror.take_need_full_textures(sid);
+        let dirty = engine.remote.host.mesh_mirror.take_dirty(sid);
+        let need_full = engine.remote.host.mesh_mirror.take_need_full_textures(sid);
         // 입력 추가도 dirty를 설정하므로 크기나 테마가 그대로여도 아래에서 전달한다.
-        let events = engine.remote.mesh_mirror.take_pending_events(sid);
+        let events = engine.remote.host.mesh_mirror.take_pending_events(sid);
 
         if dirty || need_full || !events.is_empty() {
             let has_frame = mgr.egui_mesh_frame(sid).is_some();
@@ -103,11 +103,12 @@ pub(crate) fn relay_mesh_frame_if_new(
         .as_ref()
         .attached_mesh_context_is_current(sid, stream_hub)
     {
-        engine.remote.mesh_mirror.remove(sid);
+        engine.remote.host.mesh_mirror.remove(sid);
         return;
     }
     let Some(binding) = engine
         .remote
+        .host
         .mesh_mirror
         .get(sid)
         .filter(|context| context.client_id == client_id)
@@ -122,7 +123,7 @@ pub(crate) fn relay_mesh_frame_if_new(
                 .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
         })
         .map(|s| s.plugin_id.clone());
-    engine.remote.mesh_mirror.offer_edits(
+    engine.remote.host.mesh_mirror.offer_edits(
         sid,
         plugin.filter(|id| mgr.supports_edit_outcome(id)),
         stream_hub,
@@ -132,6 +133,7 @@ pub(crate) fn relay_mesh_frame_if_new(
     };
     if !engine
         .remote
+        .host
         .mesh_mirror
         .should_forward_generation(sid, frame.generation)
     {
@@ -165,6 +167,7 @@ pub(crate) fn relay_mesh_frame_if_new(
 
     let Some(frame_id) = engine
         .remote
+        .host
         .mesh_mirror
         .mark_forwarded(sid, frame.generation)
     else {
@@ -173,6 +176,7 @@ pub(crate) fn relay_mesh_frame_if_new(
     // 같은 구독·세대에서만 후보창 위치를 보낸다. 위치가 없으면 client가 새 프레임에서 지운다.
     if engine
         .remote
+        .host
         .mesh_mirror
         .get(sid)
         .is_some_and(|c| c.ime_cursor && c.focused)
@@ -260,6 +264,10 @@ pub(crate) mod tests {
         ]);
         let (_, mut engine_session) = crate::state::tests::test_state_from_model(model);
         let mut engine = engine_session.borrow_mut();
+        crate::runtime::surface_registry::egui_mesh::register_test_mesh_owner(
+            &engine.runtime.surface_registry,
+            "com.example.demo",
+        );
         engine.install_surface_object(
             surface_id,
             Box::new(EguiMeshSurface::new(
@@ -283,7 +291,7 @@ pub(crate) mod tests {
             .find_surface_by_id(surface_id)
             .unwrap()
             .activation_generation;
-        engine.remote.mesh_mirror.upsert(
+        engine.remote.host.mesh_mirror.upsert(
             surface_id,
             client_id,
             grant.granted_seq,
@@ -321,15 +329,15 @@ pub(crate) mod tests {
 
         for (engine, sid) in parked.iter_mut() {
             assert!(
-                engine.remote.mesh_mirror.get(*sid).is_some(),
+                engine.remote.host.mesh_mirror.get(*sid).is_some(),
                 "valid original grant must remain registered"
             );
             assert!(
-                !engine.remote.mesh_mirror.take_dirty(*sid),
+                !engine.remote.host.mesh_mirror.take_dirty(*sid),
                 "parked engine's mesh mirror subscription should have been driven"
             );
             assert!(
-                !engine.remote.mesh_mirror.take_need_full_textures(*sid),
+                !engine.remote.host.mesh_mirror.take_need_full_textures(*sid),
                 "parked engine's need_full_textures should have been consumed"
             );
             assert!(engine.live.occupancy.is_hard_occupied(*sid));
@@ -364,7 +372,7 @@ pub(crate) mod tests {
         let stub = mgr.attach_caller_stub_for_test("com.example.demo");
 
         forward_mesh_frames_for_engine(&mut session.borrow_mut(), &mgr, &stream_hub);
-        assert!(session.remote.mesh_mirror.push_input(
+        assert!(session.remote.host.mesh_mirror.push_input(
             sid,
             tasty_plugin_protocol::RawInputWire {
                 time: None,

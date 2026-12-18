@@ -234,6 +234,8 @@ impl StreamReadEnd {
 
 /// loopback의 동적 포트에서 수신하고 포트 파일로 주소를 알리는 IPC 서버.
 pub struct TcpIpcServer {
+    #[cfg(feature = "gui")]
+    offers: mpsc::Receiver<crate::ports::ipc_server::OfferEvent>,
     command_rx: mpsc::Receiver<IpcCommand>,
     /// Sender 사본 — host→plugin sync dispatch 시 외부 thread 가 직접 push.
     command_tx: mpsc::Sender<IpcCommand>,
@@ -279,12 +281,17 @@ impl TcpIpcServer {
         listener.set_nonblocking(true)?;
         let home = tasty_utils::path::tasty_home();
         let identity = remote_identity(home.as_deref());
+        #[cfg(feature = "gui")]
+        let (offers_tx, offers) = mpsc::sync_channel(4);
         let remote = identity.as_ref().map(|(identity, key)| {
-            stream_accept::RemoteAccept::new(
+            let accept = stream_accept::RemoteAccept::new(
                 key.clone(),
                 identity.token().clone(),
                 stream_ctx.hub.clone(),
-            )
+            );
+            #[cfg(feature = "gui")]
+            let accept = accept.with_offers(offers_tx.clone(), stream_ctx.waker.clone());
+            accept
         });
         let Addresses {
             port: publication,
@@ -377,6 +384,8 @@ impl TcpIpcServer {
         }
 
         Ok(Self {
+            #[cfg(feature = "gui")]
+            offers,
             command_rx: cmd_rx,
             command_tx: cmd_tx,
             port,
@@ -1084,6 +1093,10 @@ impl TcpIpcServer {
 }
 
 impl IpcServerPort for TcpIpcServer {
+    #[cfg(feature = "gui")]
+    fn next_offer(&self) -> Option<crate::ports::ipc_server::OfferEvent> {
+        self.offers.try_recv().ok()
+    }
     /// 큐에서 꺼내면 입장 용량을 반납한다. 실행 중인 명령까지 대기량으로 세지 않는다.
     fn try_recv(&self) -> Result<IpcCommand, mpsc::TryRecvError> {
         let mut cmd = self.command_rx.try_recv()?;
@@ -1335,6 +1348,8 @@ mod admission_tests {
         let (tx, rx) = mpsc::channel();
         let admission = CommandAdmission::new(QueueLimits::DEFAULT);
         let server = TcpIpcServer {
+            #[cfg(feature = "gui")]
+            offers: mpsc::sync_channel(1).1,
             command_rx: rx,
             command_tx: tx.clone(),
             port: 0,

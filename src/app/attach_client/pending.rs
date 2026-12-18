@@ -125,6 +125,13 @@ impl App {
                     session.transport.frame_tx.epoch(),
                 )
             });
+        let explicit = explicit.filter(|id| {
+            row.is_some()
+                || old.is_some()
+                || self.engines.get(*id).is_none_or(|e| {
+                    crate::app::display::guards::display_allows_new_workspace(e.persistence)
+                })
+        });
         let engine = explicit
             .or_else(|| {
                 old.as_ref().and_then(|(workspace, _)| {
@@ -143,8 +150,17 @@ impl App {
                 })
             })
             .or_else(|| {
-                self.focused_window()
-                    .and_then(|main| self.engines.of_window(main.base.winit.id()))
+                use crate::view::main::role::{RoleScope, first_in};
+                let roles = self.window_roles();
+                self.view
+                    .focused_view_id
+                    .filter(|wid| {
+                        roles
+                            .iter()
+                            .any(|(w, r)| w == wid && RoleScope::MainOnly.admits(*r))
+                    })
+                    .or_else(|| first_in(RoleScope::MainOnly, roles))
+                    .and_then(|id| self.engines.of_window(id))
             })
             .ok_or_else(|| anyhow::anyhow!("no engine is available to receive a mirror"))?;
         let window = self.engines.window_of(engine);
@@ -165,7 +181,7 @@ impl App {
                 .and_then(|workspace| workspace.remote_row.clone())
         });
         let row_token = row
-            .and_then(|id| owner.remote.row_tokens.get(&id))
+            .and_then(|id| owner.remote.client.row_tokens.get(&id))
             .map(Arc::downgrade);
         // 재연결은 처음 연결한 프로필을 그대로 쓴다. 저장된 행은 행의 프로필이다.
         // 수동 요청은 호출자가 자기 프로필로 바꾼다.
@@ -200,6 +216,12 @@ impl App {
         let Some(engine) = self.engines.get(target.engine) else {
             return false;
         };
+        if target.row.is_none()
+            && target.reconnect.is_none()
+            && !crate::app::display::guards::display_allows_new_workspace(engine.persistence)
+        {
+            return false;
+        }
         if let Some(row) = target.row {
             let current = engine
                 .find_workspace_index_for_id(row)
@@ -208,6 +230,7 @@ impl App {
                 || target.row_token.as_ref().is_none_or(|token| {
                     engine
                         .remote
+                        .client
                         .row_tokens
                         .get(&row)
                         .is_none_or(|current| !token.ptr_eq(&Arc::downgrade(current)))
@@ -251,6 +274,7 @@ impl App {
             self.engines.get(target.engine).is_some_and(|engine| {
                 engine
                     .remote
+                    .client
                     .row_tokens
                     .get(&row)
                     .is_some_and(|current| token.ptr_eq(&Arc::downgrade(current)))

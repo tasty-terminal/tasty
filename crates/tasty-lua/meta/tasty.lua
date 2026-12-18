@@ -60,6 +60,7 @@ function tasty.tree() end
 ---| "tasty.startup.post"
 ---| "window.create.post"
 ---| "window.delete.post"
+---| "window.relay.post"
 ---| "workspace.create.post"
 ---| "workspace.delete.post"
 ---| "workspace.change.post"

@@ -15,6 +15,45 @@ const ITEM_MOVE_TAB_HERE: u32 = 8;
 const ITEM_MOVE_PANE: u32 = 9;
 const ITEM_MOVE_PANE_HERE: u32 = 10;
 
+impl crate::state::MainViewState {
+    pub(crate) fn pop_out(&mut self, kind: tasty_core::IdKind, id: u32) {
+        self.dialogs.displays.pending =
+            Some(crate::app::display::Request::PopOut(tasty_core::EntityId {
+                kind,
+                id,
+            }));
+    }
+    pub(crate) fn move_workspace_selection(
+        &mut self,
+        engine: &crate::core::CoreState,
+        target: u32,
+        here: bool,
+    ) {
+        if engine
+            .find_workspace_index_for_id(target)
+            .and_then(|i| engine.workspace_at(i))
+            .is_none_or(|w| w.mirror)
+        {
+            return;
+        }
+        if !here {
+            self.move_slot.set(Some(PendingMove::Workspace(target)));
+            self.toasts.push_info(
+                crate::i18n::t("toast.workspace_cut"),
+                crate::adapters::ui::ToastScope::Window,
+            );
+        } else if let Some(PendingMove::Workspace(source)) = self.move_slot.get()
+            && source != target
+        {
+            self.move_slot.set(None);
+            self.dispatch_intent(
+                crate::app::command::DomainIntent::ReplaceWorkspaceWithWorkspace { source, target }
+                    .from_user_context_menu(),
+            );
+        }
+    }
+}
+
 impl MainView {
     /// "서피스 이동"과 "서피스를 이곳으로 이동"을 붙인다. 뒤의 것은 서피스가 대기 중일 때만 켜진다.
     /// 자기 자신이 대기 중이어도 켠다(고르면 슬롯만 비운다).
@@ -35,9 +74,15 @@ impl MainView {
     /// surface 메뉴의 이동 항목을 처리한다. 이동 항목이 아니면 false를 반환한다.
     pub(super) fn apply_surface_move_selection(&mut self, surface_id: u32, item: u32) -> bool {
         match item {
+            24 => {
+                self.state.pop_out(tasty_core::IdKind::Surface, surface_id);
+                true
+            }
             ITEM_MOVE_SURFACE => {
                 // 도메인 구조는 바꾸지 않고 대기 슬롯만 덮어쓴다.
-                self.state.pending_move = Some(PendingMove::Surface(surface_id));
+                self.state
+                    .move_slot
+                    .set(Some(PendingMove::Surface(surface_id)));
                 self.state.toasts.push_info(
                     crate::i18n::t("toast.surface_cut"),
                     crate::adapters::ui::ToastScope::Surface(surface_id),
@@ -45,8 +90,8 @@ impl MainView {
                 true
             }
             ITEM_MOVE_SURFACE_HERE => {
-                if let Some(PendingMove::Surface(source)) = self.state.pending_move {
-                    self.state.pending_move = None;
+                if let Some(PendingMove::Surface(source)) = self.state.move_slot.get() {
+                    self.state.move_slot.set(None);
                     self.state.dispatch_intent(
                         crate::app::command::DomainIntent::MoveSurface {
                             source_surface_id: source,
@@ -108,9 +153,19 @@ impl MainView {
         item: u32,
     ) -> bool {
         match item {
+            14 => {
+                self.state.pop_out(tasty_core::IdKind::Tab, tab_id);
+                true
+            }
+            15 => {
+                if let Some(pane) = engine.find_pane_for_tab(tab_id) {
+                    self.state.pop_out(tasty_core::IdKind::Pane, pane);
+                }
+                true
+            }
             ITEM_MOVE_TAB => {
                 if let Some(pane_id) = engine.find_pane_for_tab(tab_id) {
-                    self.state.pending_move = Some(PendingMove::Tab(tab_id));
+                    self.state.move_slot.set(Some(PendingMove::Tab(tab_id)));
                     self.state.toasts.push_info(
                         crate::i18n::t("toast.tab_cut"),
                         crate::adapters::ui::ToastScope::Pane(pane_id),
@@ -120,9 +175,9 @@ impl MainView {
             }
             ITEM_MOVE_TAB_HERE => {
                 if engine.find_pane_for_tab(tab_id).is_some()
-                    && let Some(PendingMove::Tab(source)) = self.state.pending_move
+                    && let Some(PendingMove::Tab(source)) = self.state.move_slot.get()
                 {
-                    self.state.pending_move = None;
+                    self.state.move_slot.set(None);
                     self.state.dispatch_intent(
                         crate::app::command::DomainIntent::ReplaceTabWithTab {
                             source_tab_id: source,
@@ -135,7 +190,7 @@ impl MainView {
             }
             ITEM_MOVE_PANE => {
                 if let Some(pane_id) = engine.find_pane_for_tab(tab_id) {
-                    self.state.pending_move = Some(PendingMove::Pane(pane_id));
+                    self.state.move_slot.set(Some(PendingMove::Pane(pane_id)));
                     self.state.toasts.push_info(
                         crate::i18n::t("toast.pane_cut"),
                         crate::adapters::ui::ToastScope::Pane(pane_id),
@@ -145,9 +200,9 @@ impl MainView {
             }
             ITEM_MOVE_PANE_HERE => {
                 if let Some(pane_id) = engine.find_pane_for_tab(tab_id)
-                    && let Some(PendingMove::Pane(source)) = self.state.pending_move
+                    && let Some(PendingMove::Pane(source)) = self.state.move_slot.get()
                 {
-                    self.state.pending_move = None;
+                    self.state.move_slot.set(None);
                     self.state.dispatch_intent(
                         crate::app::command::DomainIntent::ReplacePaneWithPane {
                             source_pane_id: source,

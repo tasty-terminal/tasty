@@ -631,6 +631,9 @@ coalesce_interval_label = "알림 병합 간격 (ms):"
 bell_notification = "벨 알림 표시"
 
 [settings.keybindings]
+pop_out_workspace_label = "워크스페이스를 디스플레이 윈도우로 꺼내기:"
+move_workspace_here_label = "워크스페이스를 이곳으로 이동:"
+move_workspace_label = "워크스페이스 이동:"
 alt_key_label = "Alt 키 지정:"
 alt_key_desc = "저장된 단축키는 그대로 유지되고 실제로 누르는 키만 바뀝니다. `alt`는 선택한 키, `extra`는 나머지 키를 사용합니다."
 alt_key_cmd = "Cmd"
@@ -808,7 +811,7 @@ ie_export_unknown_title = "내보내기 결과 불명"
 ie_export_unknown_body = "{} — 내보내기 결과를 확인하지 못했습니다. 다시 시도하기 전에 파일을 확인하세요."
 ie_export_choose_another = "다른 위치 고르기…"
 ie_export_chooser_title = "내보낼 위치…"
-ie_export_desc = "일반 단축키, 빠른 전환, 스크립트 단축키, 플러그인별 단축키 설정을 파일 하나에 저장합니다."
+ie_export_desc = "일반 단축키, 빠른 전환, 스크립트 단축키, 플러그인별 단축키 설정, 서브 이벤트를 파일 하나에 저장합니다."
 ie_export_failure_body = "{} — {} 아무것도 쓰지 않았습니다."
 ie_export_failure_denied = "거기에 쓸 권한이 없습니다."
 ie_export_failure_disk_full = "디스크가 가득 찼습니다."
@@ -825,6 +828,7 @@ ie_group_counts = "변경 {} · 전체 {}"
 ie_group_general = "일반 단축키"
 ie_group_plugins = "플러그인별 단축키 설정"
 ie_group_quickswitch = "빠른 전환(그룹별)"
+ie_group_sub_events = "서브 이벤트"
 ie_group_scripts = "스크립트 단축키"
 ie_import_button = "가져오기…"
 ie_import_chooser_title = "단축키 파일 열기"
@@ -839,6 +843,7 @@ ie_preview_intro = "{} — 단축키 {}/{}개가 다르며 {}개를 선택했습
 ie_show_all = "전체 {}개 보기"
 
 [settings.keybindings.subtab]
+sub_events = "서브 이벤트"
 alt_key = "Alt 키"
 general = "일반"
 workspace = "워크스페이스"
@@ -906,6 +911,9 @@ workspaces_heading = "워크스페이스"
 running_surfaces_tooltip = "실행 중인 서피스: {}개"
 
 [context_menu]
+pop_out_workspace = "디스플레이 윈도우로 꺼내기"
+move_workspace_here = "워크스페이스를 이곳으로 이동"
+move_workspace = "워크스페이스 이동"
 rename_title = "이름 변경"
 rename_subtitle = "부제목 변경"
 move_up = "위로 이동"
@@ -922,6 +930,8 @@ new_category_heading = "새 카테고리"
 category_heading = "카테고리 이름 변경"
 
 [tab_context_menu]
+pop_out_pane = "페인을 디스플레이 윈도우로 꺼내기"
+pop_out_tab = "탭을 디스플레이 윈도우로 꺼내기"
 rename = "탭 이름 변경"
 close = "탭 닫기"
 move_left = "왼쪽으로 이동"
@@ -949,6 +959,7 @@ link_copy = "복사"
 link_open_with = "열기 방법 선택…"
 
 [surface_context_menu]
+pop_out = "디스플레이 윈도우로 꺼내기"
 move = "서피스 이동"
 move_here = "서피스를 이곳으로 이동"
 
@@ -1393,6 +1404,10 @@ failed = "'{}' 스크립트 실패: {}"
 timed_out = "'{}' 스크립트가 실행 시간 상한을 넘어 중단됐습니다"
 
 [empty_surface]
+power_on = "켜기"
+power_off = "끄기"
+stop_terminal = "프로세스 종료 후 끄기"
+powered_off = "꺼짐 · {}"
 reason_plugin_disabled = "'{}' 플러그인이 비활성화되어 이 서피스를 표시할 수 없습니다."
 reason_plugin_removed = "'{}' 플러그인이 제거되어 이 서피스를 표시할 수 없습니다."
 reason_plugin_disconnected = "'{}' 플러그인이 응답하지 않아 이 서피스를 표시할 수 없습니다."
@@ -1486,6 +1501,7 @@ trigger_remove = "트리거 제거"
 no_image = "로드된 이미지 없음"
 
 [toast]
+workspace_cut = "교체할 워크스페이스를 우클릭하고 ‘워크스페이스를 이곳으로 이동’을 선택하세요."
 font_rejected = "폰트를 불러오지 못했습니다: {}. 다른 폰트로 표시합니다."
 action_failed = "요청한 작업을 완료하지 못했습니다."
 layout_failed = "레이아웃 변경을 적용하지 못했습니다."
@@ -2017,6 +2033,18 @@ held_title = "다른 곳에서 점유 중"
 held_body = "다른 클라이언트가 이 서피스를 사용하고 있습니다."
 held_workspace_title = "워크스페이스 점유 중"
 held_workspace_body = "다른 클라이언트가 이 워크스페이스에 연결되어 있습니다."
+share_layout = "레이아웃 공유"
+stop_sharing_layout = "레이아웃 공유 중지"
+share_layout_hint = "이 장비에서도 레이아웃을 변경할 수 있습니다. 터미널 입력은 연결한 장비에서만 가능합니다."
+disconnected_summary = "연결 끊김"
+offer_title = "원격 워크스페이스나 터미널을 표시할까요?"
+offer_body = "기기 {}에서 워크스페이스나 터미널을 공유하려고 합니다. 이번 연결을 허용할까요?"
+offer_allow = "한 번 허용"
+offer_deny = "거절"
+held_summary = "다른 장비에서 사용 중"
+minimized_summary = "최소화됨"
+view_readonly = "읽기 전용으로 보기"
+minimize_view = "화면 최소화"
 force_detach = "강제 끊기"
 force_detach_confirm_title = "이 워크스페이스의 점유를 끊을까요?"
 force_detach_confirm_body = "{}에 연결된 클라이언트의 세션을 끝내고 미러 화면을 닫습니다. 이 워크스페이스는 다시 편집하거나 닫을 수 있습니다."
@@ -2458,6 +2486,11 @@ retry_all = "모두 다시 시도"
 dismiss = "닫기"
 
 [remote_attach]
+terminal_only = "터미널 #{}만 제공"
+offer_terminal_summary = "상대 기기는 이 터미널만 보고 제어할 수 있습니다."
+offer_current = "현재 워크스페이스 제공"
+offer_summary = "상대 기기가 허용하면 이 워크스페이스를 보고 제어할 수 있습니다."
+offer_send = "제공 요청"
 heading = "원격 워크스페이스 추가"
 close = "닫기"
 attach_profiles = "Attach 프로필"
@@ -3068,8 +3101,17 @@ about = "워크스페이스 목록"
 [cli.help._root.list.windows]
 about = "모든 윈도우 목록"
 
+[cli.help._root.list.pins]
+about = "디스플레이 윈도우의 탭 고정 목록 조회"
+
+[cli.help._root.list.pins.arg.window]
+help = "디스플레이 윈도우 ID"
+
 [cli.help._root.list.tree]
 about = "워크스페이스·페인·탭을 트리로 보기"
+
+[cli.help._root.list.tree.arg.all]
+help = "모든 윈도우와 보관한 레이아웃 포함"
 
 [cli.help._root.list.surfaces]
 about = "모든 워크스페이스의 서피스(터미널) 목록"
@@ -3269,6 +3311,42 @@ help = "URL (html 종류일 때)"
 [cli.help._root.remote]
 about = "다른 호스트의 서피스·워크스페이스에 원격(SSH) attach — `remote attach`"
 
+[cli.help._root.remote.release-marker]
+about = "자식 관계를 유지하면서 개별 점유 표시를 지웁니다"
+
+[cli.help._root.remote.release-marker.arg.surface]
+help = "로컬 Surface ID"
+
+[cli.help._root.remote.release-marker.arg.granted_seq]
+help = "attach.list에서 확인한 현재 점유 번호"
+
+[cli.help._root.remote.control]
+about = "현재 점유 중인 워크스페이스의 레이아웃 편집을 공유합니다. 터미널 입력은 점유자만 가능합니다"
+
+[cli.help._root.remote.control.arg.workspace]
+help = "로컬 워크스페이스 ID"
+
+[cli.help._root.remote.control.arg.granted_seq]
+help = "attach.list에서 확인한 현재 점유 번호"
+
+[cli.help._root.remote.control.arg.shared]
+help = "true이면 양쪽에서 레이아웃 편집 허용"
+
+[cli.help._root.remote.occupy]
+about = "포커스나 입력 권한을 바꾸지 않고 워크스페이스를 점유 중으로 표시합니다"
+
+[cli.help._root.remote.occupy.arg.workspace]
+help = "로컬 워크스페이스 ID"
+
+[cli.help._root.remote.release]
+about = "기존 연결을 유지하고 워크스페이스의 점유 표시를 해제합니다"
+
+[cli.help._root.remote.release.arg.workspace]
+help = "로컬 워크스페이스 ID"
+
+[cli.help._root.remote.attach.arg.reverse]
+help = "저장된 상대에게 로컬 워크스페이스나 터미널 하나를 제공합니다"
+
 [cli.help._root.remote.attach]
 about = "저장된 프로필로 원격 서피스나 워크스페이스에 연결합니다"
 long = "저장된 프로필로 원격 서피스나 워크스페이스에 연결합니다\n\n--profile <NAME>으로 저장된 tasty-attach 프로필을 선택합니다. 접속과 포트 탐색 설정은 프로필에서 읽습니다."
@@ -3298,7 +3376,7 @@ help = "저장된 tasty-attach 프로필 이름"
 help = "자동 재연결 비활성화(기본적으로 SSH 연결이 끊기면 지연을 늘리며 재연결)"
 
 [cli.help._root.remote.attach.arg.into_gui]
-help = "포커스를 옮기지 않고 로컬 GUI에 원격 워크스페이스를 미러합니다. --workspace 또는 --new-workspace를 지정합니다. 연결 결과가 나올 때까지 기다립니다."
+help = "포커스를 옮기지 않고 로컬 GUI에 원격 워크스페이스를 미러합니다. --workspace, --new-workspace 또는 --reverse와 터미널 ID를 지정합니다. 연결 결과가 나올 때까지 기다립니다."
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "`--into-gui`용 원격 tasty 서버의 루프백 포트(GUI가 연결할 포트)"
@@ -3602,6 +3680,15 @@ long = "서피스가 속한 페인과 트리에 남아 있는지 출력합니다
 
 [cli.help._root.surface.locate.arg.surface]
 help = "서피스 ID(필수)"
+
+[cli.help._root.surface.power]
+about = "현재 자리에서 로컬 화면을 끄거나 다시 켭니다"
+
+[cli.help._root.surface.power.arg.surface]
+help = "대상 화면 ID"
+
+[cli.help._root.surface.power.arg.state]
+help = "전원 상태"
 
 [cli.help._root.surface.open-file]
 about = "등록한 화면 종류로 기존 화면에 파일을 엽니다"
@@ -7615,6 +7702,9 @@ help = "선택한 범위의 모든 알림을 읽음 처리"
 help = "닫힌 워크스페이스를 포함해 출처 워크스페이스 ID로 필터"
 
 [attach.pending]
+conversion_error = "화면을 바꾸지 못했습니다. 클릭하거나 Esc 키를 눌러 닫으세요."
+creation_error = "화면을 만들지 못했습니다"
+dismiss_error = "닫기"
 split_surface = "서피스 분할"
 split_pane = "페인 분할"
 close_surface = "서피스 닫기"
@@ -7671,6 +7761,10 @@ continue = "계속"
 close = "닫기"
 
 [recovery]
+cleanup_pending_title = "자원 정리 확인 중"
+cleanup_pending_body = "배치는 변경됐지만 이전 자원이 해제됐는지 확인하지 못했습니다. 계속 확인합니다."
+undo_disk_full_title = "닫은 항목을 저장하지 못했습니다"
+undo_disk_full_body = "디스크 공간이 부족해 이 항목은 다시 열 수 없습니다."
 multiple_title = "자료를 복원하거나 저장하는 중 문제가 생겼습니다"
 surface_payload_title = "탭 하나를 복원하지 못했습니다"
 surface_payload_body = "워크스페이스 \"{}\"의 {} 서피스는 저장된 내용을 읽지 못해 빈 상태로 시작했습니다. 저장된 자료는 그대로 남아 있습니다. 원인: {}"
@@ -8041,3 +8135,36 @@ installing = "설치 중…"
 canceled = "확인이 취소되었습니다."
 failed = "시스템 확인에 실패했습니다. {}"
 unavailable = "시스템에서 사용할 수 있는 인증 방법이 없습니다. {}"
+
+[settings.keybindings.sub_event]
+intro = "메인 윈도우에서 서브 이벤트 단축키를 누르면 그 윈도우에 붙어 있는 모든 디스플레이 윈도우에서만 동작이 실행됩니다."
+slot_label = "{}번 서브 이벤트:"
+action_send_key = "키 보내기"
+action_next_tab = "다음 탭"
+action_prev_tab = "이전 탭"
+
+[display_window]
+new = "새 디스플레이 윈도우"
+list_menu_item = "디스플레이 윈도우…"
+list_title = "디스플레이 윈도우"
+list_empty_title = "디스플레이 윈도우 레이아웃 없음"
+list_empty_body = "디스플레이 윈도우를 닫아도 레이아웃은 여기에 남아 다시 열 수 있습니다."
+list_state_open = "열림"
+list_open = "열기"
+list_show = "앞으로 가져오기"
+list_delete = "삭제"
+list_delete_disabled = "윈도우를 먼저 닫아야 레이아웃을 삭제할 수 있습니다."
+delete_title = "레이아웃을 삭제할까요?"
+delete_body = "'{}'의 레이아웃을 삭제합니다. 되돌릴 수 없습니다."
+delete_confirm = "삭제"
+attach_to_main = "메인 윈도우에 붙이기"
+attach_to = "붙일 윈도우"
+attach_window = "윈도우 {} · {}"
+attach_no_main = "열려 있는 메인 윈도우가 없습니다."
+detach = "메인 윈도우에서 떼기"
+pin_workspace = "메인 윈도우의 현재 워크스페이스에 고정"
+pin_pane = "메인 윈도우의 현재 페인에 고정"
+pin_tab = "메인 윈도우의 현재 탭에 고정"
+pin_surface = "메인 윈도우의 현재 서피스에 고정"
+unpin = "고정 해제"
+unpin_disabled = "이 탭은 고정되어 있지 않습니다."

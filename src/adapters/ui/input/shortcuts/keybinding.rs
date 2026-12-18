@@ -472,6 +472,14 @@ impl MainView {
         cells: CellGeometry,
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     ) -> bool {
+        if commands.has("new_display_window") {
+            state.dialogs.displays.pending = Some(crate::app::display::Request::New);
+            return true;
+        }
+        if commands.has("display_windows") {
+            crate::adapters::ui::popup::display_windows::open(state);
+            return true;
+        }
         if commands.has("new_window") {
             send_app_event(
                 proxy,
@@ -515,6 +523,22 @@ impl MainView {
                 return false;
             }
             super::open_tab_rename(state, engine, t);
+            return true;
+        }
+        if commands.has("pop_out_workspace") {
+            if !state.display_window
+                && let Some(ws) = t
+                    .find_workspace(engine)
+                    .filter(|ws| !ws.mirror || ws.is_saved_remote_row())
+            {
+                state.pop_out(tasty_core::IdKind::Workspace, ws.id);
+            }
+            return true;
+        }
+        if commands.has("move_workspace") || commands.has("move_workspace_here") {
+            if let Some(ws) = t.find_workspace(engine).filter(|ws| !ws.mirror) {
+                state.move_workspace_selection(engine, ws.id, commands.has("move_workspace_here"));
+            }
             return true;
         }
         if commands.has("rename_workspace") {

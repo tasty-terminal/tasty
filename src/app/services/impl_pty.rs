@@ -234,11 +234,12 @@ impl AppServices {
                 LayoutSizeOutcome::ForwardMirror => {
                     engine
                         .remote
+                        .client
                         .pending_resize_forward
                         .insert(sid, (target.cols, target.rows, origin));
                 }
                 LayoutSizeOutcome::MirrorSettled => {
-                    engine.remote.pending_resize_forward.remove(&sid);
+                    engine.remote.client.pending_resize_forward.remove(&sid);
                 }
                 LayoutSizeOutcome::Missing
                 | LayoutSizeOutcome::Deferred

@@ -370,3 +370,32 @@ fn a_non_explorer_surface_falls_back_to_the_surface_menu() {
         kind(&menu)
     );
 }
+
+#[test]
+fn held_explorer_preview_paints_without_exposing_input_or_context_menus() {
+    let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
+    let ctx = egui::Context::default();
+    let grant = session
+        .live
+        .occupancy
+        .acquire_workspace(sid, &[], &[sid], 42)
+        .unwrap()
+        .granted_seq;
+    assert!(session.live.summarizes(sid));
+    assert!(right_click(&ctx, &mut state, &mut session, sid).is_none());
+    assert!(state.explorer_views.get(sid).is_none());
+    session.live.occupancy.set_readonly_view(sid, grant, true);
+    assert!(!session.live.summarizes(sid));
+    assert!(session.live.suppresses_body_input(sid));
+    assert!(right_click(&ctx, &mut state, &mut session, sid).is_none());
+    set_state(&mut state, sid, LoadState::Ok);
+    assert!(right_click(&ctx, &mut state, &mut session, sid).is_none());
+    assert!(state.surface_body_areas.is_empty());
+    session.live.occupancy.set_readonly_view(sid, grant, false);
+    assert!(session.live.summarizes(sid));
+    session.live.occupancy.force_detach_workspace(sid).unwrap();
+    assert_eq!(
+        empty_area_cwd(right_click(&ctx, &mut state, &mut session, sid), sid),
+        Some(root)
+    );
+}

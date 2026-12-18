@@ -18,7 +18,7 @@ fn queued(operation: Operation) -> (u32, super::super::Request) {
     let sid = read.workspace_at(0).unwrap().all_surface_ids()[0];
     let ws = read.mirror_workspace_of(sid).expect("mirror 칸");
     drop(read);
-    engine.remote.explorer_writable.insert(ws);
+    engine.remote.client.explorer_writable.insert(ws);
     state.request_explorer_file(&engine.read(), sid, operation, user());
     let request = state
         .explorer_file_requests
@@ -94,7 +94,7 @@ fn a_writable_mirror_cell_queues_requests_without_history() {
     let (mut state, mut engine) = crate::state::tests::test_mirror_state();
     let sid = engine.read().workspace_at(0).unwrap().all_surface_ids()[0];
     let ws = engine.read().mirror_workspace_of(sid).unwrap();
-    engine.remote.explorer_writable.insert(ws);
+    engine.remote.client.explorer_writable.insert(ws);
     state.request_explorer_file(
         &engine.read(),
         sid,
@@ -402,7 +402,7 @@ fn a_waiting_create_or_rename_resumes_editing_once_its_request_is_gone() {
     let sid = read.workspace_at(0).unwrap().all_surface_ids()[0];
     let ws = read.mirror_workspace_of(sid).expect("mirror 칸");
     drop(read);
-    engine.remote.explorer_writable.insert(ws);
+    engine.remote.client.explorer_writable.insert(ws);
     let dir = PathBuf::from("/srv/logs");
     let panel = crate::model::ExplorerPanel::new(sid, dir.clone());
     let view = state.explorer_views.get_or_init(&panel, Some(ws));

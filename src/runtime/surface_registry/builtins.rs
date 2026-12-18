@@ -16,6 +16,9 @@ use super::{
 
 /// host 내장 kind는 plugin kind와 같은 능력 스키마를 쓰고 어느 능력도 켜지 않는다.
 const HOST_KIND_CAPABILITIES: KindCapabilities = KindCapabilities {
+    remote_control: None,
+    remote_display: None,
+    mirror_mesh: None,
     address_band: false,
     inset_notices: false,
     script_gate: false,
@@ -325,12 +328,23 @@ fn register_empty(registry: &SurfaceKindRegistry) {
                     as Box<dyn Surface>,
             ))
         }),
-        restore: Arc::new(|sid, _cwd, _data| {
+        restore: Arc::new(|sid, cwd, data| {
+            let mut empty = EmptySurface::new(sid).with_cwd(cwd.map(std::path::PathBuf::from));
+            empty.powered_off = data.get("power_v1").cloned();
             Ok(crate::runtime::surface_registry::PreparedKind::local(
-                Box::new(EmptySurface::new(sid)) as Box<dyn Surface>,
+                Box::new(empty) as Box<dyn Surface>,
             ))
         }),
-        snapshot: Arc::new(|_| Some(Value::Object(Default::default()))),
+        snapshot: Arc::new(|surface| {
+            let saved = surface
+                .as_any()
+                .downcast_ref::<EmptySurface>()
+                .and_then(|e| e.powered_off.as_ref());
+            Some(saved.map_or_else(
+                || serde_json::json!({}),
+                |saved| serde_json::json!({"power_v1":saved}),
+            ))
+        }),
         preset_fields: Vec::new(),
         param_aliases: std::collections::HashMap::new(),
         default_params: std::collections::HashMap::new(),

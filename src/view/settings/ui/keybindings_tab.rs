@@ -58,6 +58,7 @@ pub enum BareTarget {
 /// [`IndividualSlot`]: FieldKind::IndividualSlot
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
+    Outgoing(usize),
     Combo,
     BareKey(BareTarget),
     IndividualSlot(BareTarget),
@@ -74,6 +75,7 @@ pub enum KeybindingsSubTab {
     Clipboard,
     Zoom,
     Explorer,
+    SubEvents,
     Scripts,
     Preset,
     Plugins,
@@ -118,6 +120,8 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
     ),
     ("restore_closed", KeybindingsSubTab::General, None),
     ("new_window", KeybindingsSubTab::General, None),
+    ("new_display_window", KeybindingsSubTab::General, None),
+    ("display_windows", KeybindingsSubTab::General, None),
     (
         "quit",
         KeybindingsSubTab::General,
@@ -130,6 +134,9 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
     ("close_window", KeybindingsSubTab::General, None),
     // Workspace
     ("new_workspace", KeybindingsSubTab::Workspace, None),
+    ("pop_out_workspace", KeybindingsSubTab::Workspace, None),
+    ("move_workspace", KeybindingsSubTab::Workspace, None),
+    ("move_workspace_here", KeybindingsSubTab::Workspace, None),
     ("rename_workspace", KeybindingsSubTab::Workspace, None),
     (
         "rename_workspace_subtitle",
@@ -260,7 +267,8 @@ fn draws_entries(sub_tab: KeybindingsSubTab) -> bool {
     }
     !matches!(
         sub_tab,
-        KeybindingsSubTab::Scripts
+        KeybindingsSubTab::SubEvents
+            | KeybindingsSubTab::Scripts
             | KeybindingsSubTab::Preset
             | KeybindingsSubTab::Plugins
             | KeybindingsSubTab::ImportExport
@@ -442,6 +450,9 @@ pub fn draw_keybindings_tab(
     }
 
     match current {
+        KeybindingsSubTab::SubEvents => {
+            sub_events::draw(ui, settings, recording_field, pending_binding, &captured)
+        }
         KeybindingsSubTab::Scripts => {
             draw_script_bindings(ui, settings, recording_field, &captured);
         }
@@ -487,7 +498,7 @@ pub fn draw_keybindings_tab(
     // Plugins 서브탭의 Custom 키도 녹화 슬롯이라 같은 Esc 안내를 둔다.
     if !matches!(
         current,
-        KeybindingsSubTab::Preset | KeybindingsSubTab::ImportExport
+        KeybindingsSubTab::SubEvents | KeybindingsSubTab::Preset | KeybindingsSubTab::ImportExport
     ) {
         vspace(ui, th.spacing_sm);
         ui.label(
@@ -513,8 +524,9 @@ mod label_width;
 mod plugins;
 mod preset;
 mod quick_switch;
+mod sub_events;
 
-pub use capture::{capture_bare_key, capture_winit_key_combo};
+pub use capture::{capture_any_key, capture_bare_key, capture_winit_key_combo};
 use entries::draw_keybinding_entries;
 use entries_scripts::draw_script_bindings;
 use import_export::draw_import_export_subtab;

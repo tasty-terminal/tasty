@@ -44,7 +44,7 @@ fn remote_state(
         return serde_json::Value::Null;
     }
     // 헤드리스는 원격 행을 연결하지 않아 상태가 실리지 않는다.
-    match engine.remote.row_states.get(&ws.id) {
+    match engine.remote.client.row_states.get(&ws.id) {
         Some(state) => json!(state),
         None => json!("not_connected"),
     }
@@ -61,21 +61,20 @@ pub fn handle_workspace_list(
         .enumerate()
         .map(|(i, ws)| {
             let sids = ws.all_surface_ids();
-            json!({
-                "id": ws.id,
-                "name": ws.name,
-                "subtitle": ws.subtitle,
-                "description": ws.description,
-                "active": i == window.active_workspace_index(engine),
-                "pane_count": ws.pane_layout().all_pane_ids().len(),
-                "busy_count": engine.read().busy_count(&sids),
-                // 저장된 원격 행의 연결 대상. 에이전트 mirror는 mirror만 true다.
-                "remote_row": remote_row_to_json(&ws.remote_row),
-                "remote_state": remote_state(engine, ws),
-                "mirror": ws.mirror,
-                "category": ws.category,
-                "category_name": engine.category_name(ws.category),
-            })
+            tasty_ipc::stream::rpc::WorkspaceRow {
+                id: ws.id,
+                name: ws.name.clone(),
+                subtitle: Some(ws.subtitle.clone()),
+                description: Some(ws.description.clone()),
+                active: i == window.active_workspace_index(engine),
+                pane_count: ws.pane_layout().all_pane_ids().len(),
+                busy_count: engine.read().busy_count(&sids),
+                remote_row: remote_row_to_json(&ws.remote_row),
+                remote_state: remote_state(engine, ws),
+                mirror: ws.mirror,
+                category: ws.category,
+                category_name: engine.category_name(ws.category).map(str::to_owned),
+            }
         })
         .collect();
     JsonRpcResponse::success(id, json!(workspaces))
@@ -115,6 +114,8 @@ pub(crate) fn overview_workspaces(
                 id: ws.id,
                 name: ws.name.clone(),
                 subtitle: ws.subtitle.clone(),
+                description: Some(ws.description.clone()),
+                pane_count: Some(ws.pane_layout().all_pane_ids().len() as u32),
                 busy_count: read.busy_count(&sids),
                 mirror: ws.mirror,
                 ws_holder: occupancy.workspace_holder(ws.id),
@@ -137,6 +138,7 @@ pub(crate) fn overview_response(
         .filter_map(|c| c["name"].as_str().map(str::to_string))
         .collect();
     let overview = tasty_ipc::workspace_overview::WorkspaceOverview {
+        version: Some(env!("CARGO_PKG_VERSION").into()),
         workspaces,
         capabilities,
     };

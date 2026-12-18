@@ -1047,7 +1047,7 @@ fn body_edits_check_the_minimized_target_before_their_effect() {
     gate_before(
         include_str!("webview_edit.rs"),
         "run_webview_edit_on",
-        "engine.live.display_modes.is_minimized(sid)",
+        "engine.live.suppresses_body_input(sid)",
         &[".execute_edit(action)"],
     );
 }

@@ -156,7 +156,7 @@ mod tests {
         reg.acquire_workspace(7, &[1], &[1, 2], 41).unwrap();
         assert!(reg.is_hard_occupied(1));
         assert!(!bed_focused(Some(1), 1, &reg));
-        assert!(!reg.is_hard_occupied(2));
+        assert!(reg.is_hard_occupied(2));
         assert!(!bed_focused(Some(2), 2, &reg));
     }
 

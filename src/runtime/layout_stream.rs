@@ -23,7 +23,7 @@ impl std::fmt::Display for DisplayId {
 
 /// 영속 레이아웃 하나의 식별. 메인 창 레이아웃은 슬롯 번호로, 디스플레이 윈도우 레이아웃은
 /// [`DisplayId`]로 가린다. 두 줄은 이름이 겹치지 않는다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
 pub(crate) enum LayoutStream {
     Slot(u32),
     Display(DisplayId),

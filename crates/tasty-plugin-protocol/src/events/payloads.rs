@@ -756,3 +756,36 @@ mod tests {
         assert_eq!(back["workspace_id"], 1);
     }
 }
+
+/// System-scoped report of one user action sent over a window link.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WindowRelayed {
+    pub from_window_id: u64,
+    pub to_window_id: Option<u64>,
+    pub direction: RelayDirection,
+    pub event: RelayEvent,
+    pub payload: serde_json::Value,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelayDirection {
+    MainToDisplay,
+    DisplayToMain,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum RelayEvent {
+    #[serde(rename = "window.minimized")]
+    Minimized,
+    #[serde(rename = "window.restored")]
+    Restored,
+    #[serde(rename = "window.closed")]
+    Closed,
+    #[serde(rename = "window.focused")]
+    Focused,
+    #[serde(rename = "workspace.activated")]
+    Workspace,
+    #[serde(rename = "surface.focused")]
+    Surface,
+    #[serde(rename = "tab.focused")]
+    Tab,
+}

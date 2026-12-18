@@ -314,6 +314,7 @@ pub(super) fn rotate_row_token(app: &mut App, row: u32) {
         if session.core_state.has_workspace(row) {
             session
                 .remote
+                .client
                 .row_tokens
                 .insert(row, std::sync::Arc::new(()));
         }

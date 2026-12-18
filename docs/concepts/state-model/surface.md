@@ -68,7 +68,7 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 
 ### 점유
 
-`OccupancyRegistry`(`src/core/attach.rs`)는 soft와 hard를 별도 표에 둔다. 점유가 없는 상태는 tier 값이 아니라 두 표 모두에 항목이 없는 상태다. 점유 모델의 정의는 [주체](../actors.md#점유-occupation-모델), attach 쪽 동작은 [Attach 메커니즘](../../dev-guide/attach-behavior.md#점유-레지스트리-occupancyregistry)에 있다.
+`OccupancyRegistry`(`src/core/attach.rs` 및 `crates/tasty-attach-host/src/attach.rs`)는 soft와 hard를 별도 표에 둔다. 점유가 없는 상태는 tier 값이 아니라 두 표 모두에 항목이 없는 상태다. 점유 모델의 정의는 [주체](../actors.md#점유-occupation-모델), attach 쪽 동작은 [Attach 메커니즘](../../dev-guide/attach-behavior.md#점유-레지스트리-occupancyregistry)에 있다.
 
 | 사건 | 조건 | 결과 | 실패·거절 |
 |---|---|---|---|

@@ -153,7 +153,7 @@ impl MainView {
         sid: Option<u32>,
     ) -> bool {
         // 최소화한 surface 의 본문은 편집하지 않는다. 맡은 것으로 끝내 붙여넣기·복사가 다른 경로로 그 본문에 닿지 않게 한다.
-        if sid.is_some_and(|sid| engine.live.display_modes.is_minimized(sid)) {
+        if sid.is_some_and(|sid| engine.live.suppresses_body_input(sid)) {
             return true;
         }
         let target = self.surface_edit_target_on(engine, sid);
@@ -189,7 +189,7 @@ impl MainView {
         // 최소화한 surface 는 키를 받지 않는다. 보류 중이던 편집도 대상을 잃는다.
         ((self.focused_egui_mesh_surface_id(engine) == Some(sid)
             || engine.attach_mesh_frames.edits.contains_key(&sid))
-            && !engine.live.display_modes.is_minimized(sid))
+            && !engine.live.suppresses_body_input(sid))
         .then_some(sid)
     }
 
@@ -256,7 +256,7 @@ impl MainView {
             return None;
         }
         // 최소화한 surface 에는 편집 요청을 만들지 않는다. 키는 끝 목적지에서 버려진다.
-        if engine.live.display_modes.is_minimized(port.id) {
+        if engine.live.suppresses_body_input(port.id) {
             return None;
         }
         let surface = match port.key {
@@ -499,7 +499,7 @@ mod tests {
                 "&mut self, engine: &EngineRead<'_>, event: &WindowEvent, port: crate::input::tree::SurfacePort, ) -> Option<EguiKey> {
                 let WindowEvent::KeyboardInput { event: key, .. } = event else { return None; };
                 if self.base.gpu.edit_keys_busy() { return None; }
-                if engine.live.display_modes.is_minimized(port.id) { return None; }
+                if engine.live.suppresses_body_input(port.id) { return None; }
                 let surface = match port.key {
             Some(key) => engine.read_surface_key(key),
             None => engine.find_surface_by_id(port.id),

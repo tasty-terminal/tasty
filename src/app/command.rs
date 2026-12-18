@@ -9,6 +9,9 @@ use tasty_settings::Settings;
 /// Terminal은 새 PTY를 만들고 Kind는 등록된 surface 생성기를 사용한다.
 #[derive(Debug, Clone)]
 pub(crate) enum ConvertSurfaceTarget {
+    Power {
+        on: bool,
+    },
     Terminal {
         cwd: Option<PathBuf>,
     },
@@ -281,6 +284,8 @@ pub(crate) enum DomainIntent {
     },
     /// pane을 분할한다. 사용자 요청의 새 pane 선택은 App 후속 처리에서 맡는다.
     SplitPane {
+        placement: tasty_core::Placement,
+        anchor: Option<u32>,
         target_pane_id: u32,
         direction: crate::model::SplitDirection,
         cwd: Option<PathBuf>,
@@ -299,6 +304,7 @@ pub(crate) enum DomainIntent {
     },
     /// 같은 탭 안에서 분할한다. 사용자 요청의 새 surface 선택은 App 후속 처리에서 맡는다.
     SplitSurface {
+        placement: tasty_core::Placement,
         target_surface_id: u32,
         direction: crate::model::SplitDirection,
         cwd: Option<PathBuf>,
@@ -356,11 +362,20 @@ pub(crate) enum DomainIntent {
         source_tab_id: u32,
         target_tab_id: u32,
     },
+    /// 원본 워크스페이스와 모든 하위 ID를 대상 위치로 옮긴다.
+    #[cfg_attr(
+        not(feature = "gui"),
+        expect(dead_code, reason = "workspace move is a GUI action")
+    )]
+    ReplaceWorkspaceWithWorkspace {
+        source: u32,
+        target: u32,
+    },
     /// source 페인(ID·탭·surface·Terminal·scrollback 유지)을 target 페인 자리로 옮긴다.
     /// 덮어쓴 target 페인은 후속 처리로 정리하고 닫기 복원 기록에 남기지 않는다.
     #[cfg_attr(
         not(feature = "gui"),
-        expect(dead_code, reason = "only the gui-only tab context menu issues it")
+        expect(dead_code, reason = "only tab context menus issue this request")
     )]
     ReplacePaneWithPane {
         source_pane_id: u32,

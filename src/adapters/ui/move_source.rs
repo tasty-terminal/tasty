@@ -20,24 +20,9 @@ pub(crate) enum MoveSourceMark {
     TabGlyph { pane_id: u32, tab_index: usize },
 }
 
-/// 슬롯의 대상이 어느 워크스페이스에도 없으면 슬롯을 비운다. 비웠으면 true다.
-/// 대상 종류와 관계없이 닫힌 대상의 표시와 "이곳으로 이동" 메뉴가 남지 않게 한다.
-pub(crate) fn clear_if_target_closed(
-    engine: &CoreState,
-    pending_move: &mut Option<PendingMove>,
-) -> bool {
-    let Some(pending) = *pending_move else {
-        return false;
-    };
-    if workspace_of(engine, pending).is_some() {
-        return false;
-    }
-    *pending_move = None;
-    true
-}
-
-fn workspace_of(engine: &CoreState, pending: PendingMove) -> Option<usize> {
+pub(crate) fn workspace_of(engine: &CoreState, pending: PendingMove) -> Option<usize> {
     match pending {
+        PendingMove::Workspace(id) => engine.find_workspace_index_for_id(id),
         PendingMove::Surface(id) => engine.find_workspace_index_for_surface(id).map(|(i, _)| i),
         PendingMove::Pane(id) => engine.find_workspace_index_for_pane(id),
         PendingMove::Tab(id) => {
@@ -55,7 +40,7 @@ pub(crate) fn workspace_cue(
     pending: Option<PendingMove>,
 ) -> Option<usize> {
     let ws_idx = workspace_of(engine, pending?)?;
-    (ws_idx != active_ws).then_some(ws_idx)
+    (ws_idx != active_ws || matches!(pending, Some(PendingMove::Workspace(_)))).then_some(ws_idx)
 }
 
 /// 슬롯을 표시할 단서로 바꾼다. `pane_rects`는 활성 워크스페이스에서 지금 보이는 페인이다.
@@ -84,6 +69,7 @@ pub(crate) fn resolve(
             .map(|&(_, r)| r)
     };
     match pending {
+        PendingMove::Workspace(_) => None,
         PendingMove::Pane(pane_id) => Some(MoveSourceMark::Ring {
             pane_id,
             rect: visible(pane_id)?,

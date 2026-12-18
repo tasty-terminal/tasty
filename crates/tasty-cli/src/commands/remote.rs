@@ -5,9 +5,43 @@ use clap::Subcommand;
 
 #[derive(Subcommand)]
 pub enum RemoteCommands {
+    /// Clear an individual soft marker while preserving its child relationship.
+    ReleaseMarker {
+        /// Local surface ID
+        #[arg(long)]
+        surface: u32,
+        /// Current grant sequence from attach.list
+        #[arg(long)]
+        granted_seq: u64,
+    },
+    /// Share local layout editing for one active workspace grant. Terminal input stays exclusive.
+    Control {
+        /// Local workspace ID
+        #[arg(long)]
+        workspace: u32,
+        /// Current grant sequence from attach.list
+        #[arg(long)]
+        granted_seq: u64,
+        /// Allow both peers to edit the layout when true
+        #[arg(long, required=true, action=clap::ArgAction::Set)]
+        shared: bool,
+    },
+    /// Mark a local workspace as occupied without changing focus or blocking local input.
+    Occupy {
+        /// Local workspace ID
+        #[arg(long)]
+        workspace: u32,
+    },
+    /// Clear a workspace's soft occupancy marker. This keeps stream attachments intact.
+    Release {
+        /// Local workspace ID
+        #[arg(long)]
+        workspace: u32,
+    },
     /// Attach to a remote surface or workspace using a saved profile.
     ///
     /// Use --profile <NAME> to select a saved tasty-attach profile. The profile supplies connection and port discovery settings.
+    #[command(group(clap::ArgGroup::new("offer_target").args(["surface","workspace"])))]
     Attach {
         /// Target surface id (given explicitly, never inferred from focus).
         /// Mutually exclusive with `--workspace`.
@@ -43,9 +77,12 @@ pub enum RemoteCommands {
         no_reconnect: bool,
         /// Ask the local GUI to become the client and rebuild the remote
         /// workspace as a mirror, without moving focus. The GUI opens the profile's
-        /// tunnel and waits for the result. Requires a workspace or --new-workspace.
+        /// tunnel and waits for the result. Use --workspace, --new-workspace, or a terminal ID with --reverse.
         #[arg(long)]
         into_gui: bool,
+        /// Offer one local workspace or terminal to a saved peer.
+        #[arg(long,requires_all=["into_gui","offer_target","profile"],conflicts_with_all=["new_workspace","raw","send","send_to","dump_after"])]
+        reverse: bool,
         /// Loopback port of the remote tasty server for `--into-gui` (the port
         /// the GUI connects to).
         #[cfg_attr(debug_assertions, arg(long, requires = "into_gui", conflicts_with_all = ["profile", "new_workspace"]))]

@@ -37,57 +37,69 @@ fn apply(
         super::headless_plugins::ensure_plugin_manager(app, &engine.as_ref());
     }
     engine.refresh_attach_presentation(&state.navigation);
-    engine
-        .live
-        .occupancy
-        .mark_clients_disconnected(&outcome.disconnected);
-    apply_attach_requests(app, state, engine, outcome);
-    apply_input_events(app, engine, outcome);
-    apply_structural_ops(app, state, engine, outcome);
-    apply_mirror_state(&app.stream_hub, engine, outcome);
-    apply_mesh_requests(app, engine, outcome);
-    apply_capture_uploads(app, engine, outcome);
-    apply_file_requests(app, engine, outcome);
-    apply_explorer_ops(app, engine, outcome);
-    apply_agent_children(app, engine, outcome);
-    apply_bulk_events(app, engine, outcome);
-    apply_disconnects(engine, outcome);
+    let hub = app.stream_hub.clone();
+    tasty_attach_host::router::apply(&mut HeadlessRouter { app, state, engine }, &hub, outcome);
     // 직접 구조 op 외의 변경도 점유 client에 전달한다.
     state.reconcile_presentation(engine);
     engine.refresh_attach_presentation(&state.navigation);
     engine.push_structure_changes();
 }
 
-fn apply_attach_requests(
-    app: &mut App,
-    state: &RequestContext,
-    engine: &mut EngineMut<'_>,
-    outcome: &mut PumpOutcome,
-) {
-    for (client_id, surface_id) in std::mem::take(&mut outcome.attach_requests) {
-        if let Some(id) = state.engine_id {
-            crate::app::attach_activation::begin(
-                &mut app.pending_server_attaches,
-                &app.journal,
-                id,
-                engine,
-                crate::app::attach_activation::Target::Surface(surface_id),
-                client_id,
-                &app.stream_hub,
-            );
-        }
+struct HeadlessRouter<'a, 'b> {
+    app: &'a mut App,
+    state: &'a mut RequestContext,
+    engine: &'a mut EngineMut<'b>,
+}
+
+impl tasty_attach_host::router::HostRouter for HeadlessRouter<'_, '_> {
+    fn mark_disconnected(&mut self, ids: &[u32]) {
+        self.engine.live.occupancy.mark_clients_disconnected(ids);
     }
-    for (client_id, workspace_id) in std::mem::take(&mut outcome.workspace_attach_requests) {
-        if let Some(id) = state.engine_id {
-            crate::app::attach_activation::begin(
-                &mut app.pending_server_attaches,
-                &app.journal,
-                id,
-                engine,
-                crate::app::attach_activation::Target::Workspace(workspace_id),
-                client_id,
-                &app.stream_hub,
-            );
+    fn begin(
+        &mut self,
+        client: u32,
+        target: tasty_attach_host::router::Target,
+        hub: &StreamHub,
+    ) -> bool {
+        let Some(id) = self.state.engine_id else {
+            return false;
+        };
+        crate::app::attach_activation::begin(
+            &mut self.app.pending_server_attaches,
+            &self.app.journal,
+            id,
+            self.engine,
+            target,
+            client,
+            hub,
+        );
+        true
+    }
+    fn input(&mut self, outcome: &mut PumpOutcome, _: &StreamHub) {
+        apply_input_events(self.app, self.engine, outcome);
+    }
+    fn forward(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
+        apply_structural_ops(self.app, self.state, self.engine, outcome);
+        apply_mirror_state(hub, self.engine, outcome);
+    }
+    fn mesh(&mut self, outcome: &mut PumpOutcome, _: &StreamHub) {
+        apply_mesh_requests(self.app, self.engine, outcome);
+    }
+    fn content(&mut self, outcome: &mut PumpOutcome, _: &StreamHub) {
+        apply_capture_uploads(self.app, self.engine, outcome);
+        apply_file_requests(self.app, self.engine, outcome);
+        apply_explorer_ops(self.app, self.engine, outcome);
+        apply_agent_children(self.app, self.engine, outcome);
+        apply_bulk_events(self.app, self.engine, outcome);
+    }
+    fn release(&mut self, ids: &[u32]) {
+        let engine = &mut self.engine;
+        for &client_id in ids {
+            engine.live.occupancy.release_all_for_client(client_id);
+            engine.remote.forget_client_structures(client_id);
+            engine.remote.host.bulk_transfers.clear_client(client_id);
+            engine.remote.host.capture_uploads.clear_client(client_id);
+            engine.remote.host.mesh_mirror.remove_for_client(client_id);
         }
     }
 }
@@ -211,6 +223,7 @@ fn apply_structural_ops(
         ) {
             engine
                 .remote
+                .host
                 .pending_structure_replies
                 .insert(ticket, workspace);
         }
@@ -307,6 +320,9 @@ fn apply_capture_uploads(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mu
 fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut PumpOutcome) {
     for (client, msg) in outcome.html_requests.drain(..) {
         engine.handle_html_control(&app.stream_hub, client, msg);
+    }
+    for (client, msg) in outcome.explorer_navigation.drain(..) {
+        crate::remote::explorer_navigation::receive(engine, client, &msg);
     }
     for (client_id, msg) in std::mem::take(&mut outcome.list_dir_requests) {
         use tasty_ipc::stream_hub::ListDirRequestMsg;
@@ -480,16 +496,6 @@ fn apply_agent_children(app: &mut App, engine: &EngineMut<'_>, outcome: &mut Pum
             &[engine.as_ref()],
             agent,
         );
-    }
-}
-
-fn apply_disconnects(engine: &mut EngineMut<'_>, outcome: &mut PumpOutcome) {
-    for client_id in std::mem::take(&mut outcome.disconnected) {
-        engine.live.occupancy.release_all_for_client(client_id);
-        engine.remote.forget_client_structures(client_id);
-        engine.remote.bulk_transfers.clear_client(client_id);
-        engine.remote.capture_uploads.clear_client(client_id);
-        engine.remote.mesh_mirror.remove_for_client(client_id);
     }
 }
 

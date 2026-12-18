@@ -125,17 +125,39 @@ impl EngineRef<'_> {
             let Some(s) = self.find_surface_by_id(id) else {
                 continue;
             };
-            if let Some((kind, plugin_id)) = s.attach_mesh_info() {
-                class
-                    .mesh_candidates
-                    .push((id, kind.to_string(), plugin_id.to_string()));
-                continue;
-            }
-            // 두 신호를 모두 내면 기존 mesh 경로를 우선한다.
-            if let Some((kind, plugin_id, file)) = s.attach_content_info() {
-                class
-                    .content_candidates
-                    .push((id, kind.to_string(), plugin_id.to_string(), file));
+            let content = s.attach_content_info();
+            let mesh = s.attach_mesh_info();
+            if content.is_some() || mesh.is_some() {
+                let registry = &self.runtime.surface_registry;
+                let independent = content.as_ref().is_some_and(|(kind, owner, _)| {
+                    registry.get_live(kind).is_some_and(|def| {
+                        def.source.plugin_id() == Some(*owner) && def.capabilities.mirror_content
+                    })
+                });
+                let mirrored = mesh.is_some_and(|(kind, owner)| {
+                    crate::runtime::surface_registry::egui_mesh::is_registered_egui_mesh_kind(
+                        registry, kind, owner,
+                    )
+                });
+                match super::attach_policy::choose(
+                    super::attach_policy::WORKSPACE,
+                    independent,
+                    mirrored,
+                ) {
+                    Some(super::attach_policy::Route::Independent) => {
+                        if let Some((kind, plugin, file)) = content {
+                            class
+                                .content_candidates
+                                .push((id, kind.into(), plugin.into(), file));
+                        }
+                    }
+                    Some(super::attach_policy::Route::Mesh) => {
+                        if let Some((kind, plugin)) = mesh {
+                            class.mesh_candidates.push((id, kind.into(), plugin.into()));
+                        }
+                    }
+                    None => class.non_terminals.push(id),
+                }
                 continue;
             }
             if let Some(explorer) = s.as_any().downcast_ref::<crate::model::ExplorerPanel>() {
@@ -300,7 +322,7 @@ impl EngineRef<'_> {
             .foreground_names
             .get(&id)
             .map(String::as_str)
-            .or_else(|| self.remote.mirror_foreground.name(id))
+            .or_else(|| self.remote.client.mirror_foreground.name(id))
     }
     pub(crate) fn is_typing(&self, id: u32) -> bool {
         self.live

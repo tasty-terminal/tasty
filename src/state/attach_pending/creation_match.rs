@@ -98,13 +98,13 @@ pub(super) fn plans(
 ) -> Vec<Plan> {
     let known: std::collections::HashSet<_> = entries
         .iter()
-        .filter(|entry| entry.epoch.same(epoch))
+        .filter(|entry| entry.same_connection(epoch))
         .filter_map(|entry| entry.receipt.created())
         .collect();
     let candidates: Vec<Vec<_>> = entries
         .iter()
         .map(|entry| {
-            if !entry.epoch.same(epoch)
+            if !entry.same_connection(epoch)
                 || entry.receipt.op().is_none()
                 || entry.receipt.finished()
                 || entry.receipt.created().is_some()

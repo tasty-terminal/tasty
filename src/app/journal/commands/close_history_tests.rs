@@ -513,3 +513,76 @@ fn a_remote_user_close_takes_the_same_history_budget() {
         }
     }
 }
+
+#[test]
+fn optional_snapshot_failure_still_retires_the_exact_user_close_and_warns() {
+    use crate::runtime::journal_product::{Completion, Request};
+    let (mut session, mut journal) = boot();
+    let (workspace, terminals) = workspace_with_terminals(&mut journal, &mut session, 1);
+    user_close_workspace(&mut journal, &session, workspace);
+    #[cfg(feature = "gui")]
+    assert!(
+        terminals
+            .iter()
+            .all(|id| journal.user_closures(&[&session])[&session.id].contains(id))
+    );
+    let ticket = resolve(&mut journal, &mut session);
+    #[cfg(feature = "gui")]
+    assert!(
+        terminals
+            .iter()
+            .all(|id| journal.user_closures(&[&session])[&session.id].contains(id))
+    );
+    let pending = journal.commands.pending.get_mut(&ticket).unwrap();
+    let work = pending.queued.take().unwrap();
+    pending.in_flight = true;
+    journal.worker.submit(Request { ticket, work }).unwrap();
+    let mut stall = StallBudget::new(&journal);
+    let input = loop {
+        match journal.worker.try_recv() {
+            Ok(Completion::Finished {
+                ticket: id,
+                result: Ok(ResultValue::ClosedCaptured { input, .. }),
+            }) if id == ticket => break input,
+            Err(std::sync::mpsc::TryRecvError::Empty) => stall.nap("optional snapshot failure"),
+            _ => panic!("unexpected close capture reply"),
+        }
+    };
+    // Use the real pinned command input and inject the outcome of SQLITE_FULL on its optional snapshot.
+    assert!(
+        journal
+            .answer_command(
+                ticket,
+                &Ok(ResultValue::ClosedCaptured {
+                    input,
+                    undo: None,
+                    undo_failed: true
+                }),
+                &mut [&mut session]
+            )
+            .unwrap()
+    );
+    let mut response = finish(&mut journal, &mut session);
+    assert_eq!(inbound::undo_failure(&response), Some(true));
+    response.idempotent_replay = true;
+    assert_eq!(inbound::undo_failure(&response), None);
+    let reply = response.result.unwrap();
+    assert_eq!(reply["closed"], true);
+    assert_eq!(reply["undo_save_failed"], true);
+    assert!(
+        terminals
+            .iter()
+            .all(|&sid| !session.core_state.has_surface(sid))
+    );
+    assert!(
+        terminals
+            .iter()
+            .all(|&sid| session.runtime.terminals.get(sid).is_none())
+    );
+    let notices = journal.take_notices();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(
+        notices[0].title,
+        crate::i18n::t("recovery.undo_disk_full_title")
+    );
+}

@@ -294,7 +294,7 @@ fn pending_target_is_current(
         focused,
         || {
             target.is_some_and(|t| {
-                t.current_in(engine) && !engine.live.display_modes.is_minimized(t.surface_id())
+                t.current_in(engine) && !engine.live.suppresses_body_input(t.surface_id())
             })
         },
     )

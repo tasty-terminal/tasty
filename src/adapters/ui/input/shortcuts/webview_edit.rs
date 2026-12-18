@@ -18,7 +18,7 @@ impl MainView {
         let Some(webview) = self.webviews.get(&sid) else {
             return false;
         };
-        if !engine.live.display_modes.is_minimized(sid) {
+        if !engine.live.suppresses_body_input(sid) {
             #[cfg(any(windows, target_os = "macos"))]
             return webview.execute_edit(action);
             #[cfg(not(any(windows, target_os = "macos")))]

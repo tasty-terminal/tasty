@@ -27,6 +27,7 @@ fn context(theme: &Theme) -> egui::Context {
 
 fn workspace(name: &str, is_active: bool) -> WorkspaceEntryView {
     WorkspaceEntryView {
+        closing: false,
         loading_since: None,
         name: name.to_string(),
         subtitle: String::new(),

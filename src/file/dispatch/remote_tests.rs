@@ -59,6 +59,7 @@ fn install_handler(
 
 fn handler(action: HandlerAction) -> FileHandler {
     FileHandler {
+        open_placement: Default::default(),
         id: HandlerId::new("host/remote-test"),
         detector: DetectorId::new("remote-test"),
         priority: 0,
@@ -575,11 +576,11 @@ fn html_openability_is_bound_to_the_origin_connection_and_owned_plugin() {
     let (workspace, sid) = (workspace.id, workspace.all_surface_ids()[0]);
     let html = handler(open_surface("html"));
     assert!(!is_remote_openable(&engine.read(), &html, Some(sid)));
-    engine.remote.html_entry_hosts.insert(workspace);
+    engine.remote.host.html_entry_hosts.insert(workspace);
     assert!(is_remote_openable(&engine.read(), &html, Some(sid)));
     assert!(!is_remote_openable(&engine.read(), &html, None));
     assert!(!is_remote_openable(&engine.read(), &html, Some(u32::MAX)));
-    engine.remote.html_entry_hosts.remove(&workspace);
+    engine.remote.host.html_entry_hosts.remove(&workspace);
     assert!(!is_remote_openable(&engine.read(), &html, Some(sid)));
 }
 
@@ -686,7 +687,7 @@ fn a_mirror_terminal_link_click_opens_negotiated_html_on_the_remote() {
     );
     let workspace = engine.workspace_at(0).unwrap();
     let (workspace, sid) = (workspace.id, workspace.all_surface_ids()[0]);
-    engine.remote.html_entry_hosts.insert(workspace);
+    engine.remote.host.html_entry_hosts.insert(workspace);
     click_terminal_link(
         &mut core,
         &mut state,
@@ -818,11 +819,12 @@ fn the_download_dialog_carries_the_mirror_host() {
         sid,
     );
     assert_eq!(state.dialogs.download_run.ask.as_ref().unwrap().host, "");
-    engine.remote.mirror_locations.insert(
+    engine.remote.client.mirror_locations.insert(
         ws,
         crate::remote::state::MirrorLocation {
             guess_paths: false,
             host: "host".into(),
+            stopped: false,
             reconnecting: false,
         },
     );
@@ -1318,6 +1320,7 @@ fn the_remote_picker_mark_follows_the_mirror_reconnecting_state() {
     let location = |reconnecting| MirrorLocation {
         guess_paths: false,
         host: "work-laptop-attach".into(),
+        stopped: false,
         reconnecting,
     };
     let open = |reconnecting: Option<bool>| {
@@ -1325,7 +1328,11 @@ fn the_remote_picker_mark_follows_the_mirror_reconnecting_state() {
         let mut engine = engine_session.borrow_mut();
         let ws = engine.workspace_at(0).expect("mirror workspace").id;
         if let Some(r) = reconnecting {
-            engine.remote.mirror_locations.insert(ws, location(r));
+            engine
+                .remote
+                .client
+                .mirror_locations
+                .insert(ws, location(r));
         }
         apply_identify_result(
             &mut core,
@@ -1357,27 +1364,40 @@ fn the_remote_picker_mark_follows_the_mirror_reconnecting_state() {
     let engine = engine_session.borrow_mut();
     assert!(follow_remote_location(&mut picker, &engine.read()));
     // 다시 붙으면 평소 표지로 돌아오고, 다시 끊기면 재연결 형태가 된다.
-    engine.remote.mirror_locations.insert(ws, location(false));
+    engine
+        .remote
+        .client
+        .mirror_locations
+        .insert(ws, location(false));
     assert!(!follow_remote_location(&mut picker, &engine.read()));
-    engine.remote.mirror_locations.insert(ws, location(true));
+    engine
+        .remote
+        .client
+        .mirror_locations
+        .insert(ws, location(true));
     assert!(follow_remote_location(&mut picker, &engine.read()));
     // 호스트 글자가 바뀌면 따라간다.
-    engine.remote.mirror_locations.insert(
+    engine.remote.client.mirror_locations.insert(
         ws,
         MirrorLocation {
             guess_paths: false,
             host: "build-eu".into(),
+            stopped: false,
             reconnecting: true,
         },
     );
     assert!(follow_remote_location(&mut picker, &engine.read()));
     assert_eq!(picker.remote_host.as_deref(), Some("build-eu"));
     // 위치 값이 빠지면 마지막으로 본 값(재연결 여부와 호스트 글자)을 둔다.
-    engine.remote.mirror_locations.remove(&ws);
+    engine.remote.client.mirror_locations.remove(&ws);
     assert!(follow_remote_location(&mut picker, &engine.read()));
     assert_eq!(picker.remote_host.as_deref(), Some("build-eu"));
     // 저장된 원격 행에서 연 picker 는 연결 여부와 관계없이 평소 표지다(행이 끊기면 picker 가 닫힌다).
-    engine.remote.mirror_locations.insert(ws, location(true));
+    engine
+        .remote
+        .client
+        .mirror_locations
+        .insert(ws, location(true));
     for linked in [true, false] {
         picker.row_link = Some((ws, linked));
         assert!(
@@ -1392,7 +1412,11 @@ fn the_remote_picker_mark_follows_the_mirror_reconnecting_state() {
     assert!(!picker.remote_reconnecting);
     let engine = engine_session.borrow_mut();
     assert!(!follow_remote_location(&mut picker, &engine.read()));
-    engine.remote.mirror_locations.insert(ws, location(true));
+    engine
+        .remote
+        .client
+        .mirror_locations
+        .insert(ws, location(true));
     assert!(follow_remote_location(&mut picker, &engine.read()));
     assert_eq!(picker.remote_host.as_deref(), Some("work-laptop-attach"));
     // 로컬 대상 picker 에는 원격 표지가 없으므로 재연결 형태도 없다.
@@ -1413,7 +1437,7 @@ fn open_user_remote_picker(
     let mut engine = engine_session.borrow_mut();
     let ws = engine.workspace_at(0).expect("mirror workspace").id;
     if let Some(location) = location {
-        engine.remote.mirror_locations.insert(ws, location);
+        engine.remote.client.mirror_locations.insert(ws, location);
     }
     apply_identify_result(
         &mut core,
@@ -1499,6 +1523,7 @@ fn the_drawn_remote_mark_follows_the_location_while_the_picker_is_open() {
         open_user_remote_picker(Some(MirrorLocation {
             guess_paths: false,
             host: "work-laptop-attach".into(),
+            stopped: false,
             reconnecting: false,
         }));
     let texts = painted_picker(&mut engine_session, &mut payload);
@@ -1506,11 +1531,12 @@ fn the_drawn_remote_mark_follows_the_location_while_the_picker_is_open() {
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
 
     let set = |session: &mut crate::runtime::engine_session::EngineSession, host: &str, r| {
-        session.borrow_mut().remote.mirror_locations.insert(
+        session.borrow_mut().remote.client.mirror_locations.insert(
             ws,
             MirrorLocation {
                 guess_paths: false,
                 host: host.into(),
+                stopped: false,
                 reconnecting: r,
             },
         );
@@ -1534,6 +1560,7 @@ fn the_drawn_remote_mark_follows_the_location_while_the_picker_is_open() {
     engine_session
         .borrow_mut()
         .remote
+        .client
         .mirror_locations
         .remove(&ws);
     let texts = painted_picker(&mut engine_session, &mut payload);
@@ -1553,16 +1580,18 @@ fn the_drawn_remote_mark_reads_its_own_mirror_not_another_or_the_active_one() {
         open_user_remote_picker(Some(MirrorLocation {
             guess_paths: false,
             host: host.into(),
+            stopped: false,
             reconnecting: false,
         }));
     let other = push_other_mirror(&mut engine_session);
     {
         let engine = engine_session.borrow_mut();
-        engine.remote.mirror_locations.insert(
+        engine.remote.client.mirror_locations.insert(
             other,
             MirrorLocation {
                 guess_paths: false,
                 host: host.into(),
+                stopped: false,
                 reconnecting: true,
             },
         );
@@ -1574,14 +1603,20 @@ fn the_drawn_remote_mark_reads_its_own_mirror_not_another_or_the_active_one() {
     assert!(texts.iter().any(|t| t == host), "{texts:?}");
     assert!(!texts.iter().any(|t| t == word), "{texts:?}");
 
-    engine_session.borrow_mut().remote.mirror_locations.insert(
-        ws,
-        MirrorLocation {
-            guess_paths: false,
-            host: host.into(),
-            reconnecting: true,
-        },
-    );
+    engine_session
+        .borrow_mut()
+        .remote
+        .client
+        .mirror_locations
+        .insert(
+            ws,
+            MirrorLocation {
+                guess_paths: false,
+                host: host.into(),
+                stopped: false,
+                reconnecting: true,
+            },
+        );
     let texts = painted_picker(&mut engine_session, &mut payload);
     assert!(texts.iter().any(|t| t == word), "{texts:?}");
 }
@@ -1598,16 +1633,18 @@ fn a_picker_whose_origin_surface_is_gone_reads_no_mirror_state() {
         open_user_remote_picker(Some(MirrorLocation {
             guess_paths: false,
             host: host.into(),
+            stopped: false,
             reconnecting: false,
         }));
     let other = push_other_mirror(&mut engine_session);
     {
         let engine = engine_session.borrow_mut();
-        engine.remote.mirror_locations.insert(
+        engine.remote.client.mirror_locations.insert(
             other,
             MirrorLocation {
                 guess_paths: false,
                 host: host.into(),
+                stopped: false,
                 reconnecting: true,
             },
         );

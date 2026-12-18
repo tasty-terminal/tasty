@@ -14,6 +14,18 @@ fn decode(payload: &EncodedEvent) -> Result<DomainEvent, CodecError> {
 
 #[test]
 fn every_event_round_trips_and_the_tag_list_is_complete() {
+    let mut model = crate::JournalModel::default();
+    for batch in scenario_batches().into_iter().take(3) {
+        crate::evolve(&mut model, &batch).unwrap();
+    }
+    let (tree, _) = crate::TransferTree::capture(
+        &model,
+        crate::EntityId {
+            kind: crate::IdKind::Workspace,
+            id: model.workspace_order[0],
+        },
+    )
+    .unwrap();
     let events: Vec<DomainEvent> = scenario()
         .into_iter()
         .flatten()
@@ -31,6 +43,9 @@ fn every_event_round_trips_and_the_tag_list_is_complete() {
             DomainEvent::OperationRecoveryObserved {
                 id: crate::OperationId("unknown".into()),
                 evidence: crate::DataRef(121),
+            },
+            DomainEvent::StructureReceived {
+                tree: Box::new(tree),
             },
             DomainEvent::StructureReplaced {
                 replacement: crate::Replacement {

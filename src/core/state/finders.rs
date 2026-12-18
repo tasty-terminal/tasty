@@ -55,6 +55,10 @@ pub(crate) fn mirror_workspace_index_for_structural(
                 .filter(|&i| core.workspace_at(i).is_some_and(|w| w.mirror))
                 .or_else(|| ws_of_tab(*target_tab_id))
         }
+        D::ReplaceWorkspaceWithWorkspace { source, target } => core
+            .find_workspace_index_for_id(*source)
+            .filter(|&i| core.workspace_at(i).is_some_and(|w| w.mirror))
+            .or_else(|| core.find_workspace_index_for_id(*target)),
         D::ReplacePaneWithPane {
             source_pane_id,
             target_pane_id,

@@ -30,6 +30,15 @@ pub(crate) struct AttachMeshFrameStore {
 }
 
 impl AttachMeshFrameStore {
+    #[cfg(feature = "gui")]
+    pub(crate) fn transfer_to(&mut self, dest: &mut Self, id: u32) {
+        if let Some(frame) = self.frames.remove(&id) {
+            dest.frames.insert(id, frame);
+        }
+        if let Some(edits) = self.edits.remove(&id) {
+            dest.edits.insert(id, edits);
+        }
+    }
     pub(crate) fn update(
         &mut self,
         surface_id: u32,

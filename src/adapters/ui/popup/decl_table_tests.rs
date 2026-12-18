@@ -96,6 +96,13 @@ const EXPECTED: &[Row] = &[
         (Tok::SurfaceRaised, Tok::SearchBarBorder, Tok::BorderFrame),
     ),
     row(
+        "display_windows",
+        true,
+        false,
+        true,
+        (Tok::BgPanel, Tok::BorderFrame, Tok::InfoModalTitleEdge),
+    ),
+    row(
         "info_modal",
         true,
         false,
@@ -216,7 +223,7 @@ fn the_table_covers_every_declared_popup_once() {
     let ids: Vec<&str> = declared().iter().map(|(id, _)| *id).collect();
     assert_eq!(
         ids.len(),
-        35 + usize::from(cfg!(target_os = "linux")),
+        36 + usize::from(cfg!(target_os = "linux")),
         "공통 정의와 Linux 전용 메뉴 및 설정 창의 단축키 충돌 확인"
     );
     let mut sorted = ids.clone();
@@ -308,6 +315,7 @@ const INPUT_EXPECTED: &[(&str, PopupKeyboard, PopupEscape, PopupOutsideClick, bo
         ("rename", Text, EscClose, OutUnfocus, true),
         ("explorer_properties", Keys, EscClose, OutUnfocus, true),
         ("search_bar", Text, EscClose, OutUnfocus, true),
+        ("display_windows", Keys, EscClose, OutUnfocus, true),
         ("info_modal", Keys, EscClose, OutUnfocus, true),
         ("approval", Text, EscUnfocus, OutUnfocus, false),
         ("file_handler_picker", Keys, EscClose, OutUnfocus, true),

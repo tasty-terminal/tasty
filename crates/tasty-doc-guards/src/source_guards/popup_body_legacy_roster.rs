@@ -309,6 +309,7 @@ const RETIRED: &[(&str, &str)] = &[
 /// These adapters lend only the listed fields, reads or dispatch callback. Pin the whole closure so passing the view
 /// or consulting additional state at the call site remains a guard violation.
 const BODY_PROJECTIONS: &[&str] = &[
+    "|ui,state,_,_|super::display_windows::draw(ui,&mutstate.dialogs.displays)",
     "|ui,state,engine,cx|{super::child_graph::draw(ui,state.child_graph_catalog.clone(),|sid|state.reveal_surface(engine,sid),engine,cx,)}",
     "|ui,state,engine,cx|super::explorer_properties::draw(ui,super::explorer_properties::property_view(cx.payload,&state.explorer_views),&engine.settings.general.explorer_props_time_format,cx,|action,props|action.apply(props,state,engine),)",
     "|ui,state,engine,cx|super::port_scanner::draw_port_scanner_popup(ui,&mutstate.port_scan,&mutstate.port_favorites_scan,&state.navigation,engine,cx.instance,).finish(|intent|state.dispatch_intent(intent))",
@@ -316,7 +317,7 @@ const BODY_PROJECTIONS: &[&str] = &[
     "|ui,state,engine,cx|super::convert::draw_convert_popup(ui,engine,cx).finish(|(surface,action)|super::convert::apply_convert_action(state,engine,surface,action))",
     "|ui,state,engine,cx|crate::adapters::ui::dialog::draw_rename_popup(ui,|target,buffer|crate::adapters::ui::dialog::submit_rename(state,engine,target,buffer),engine,cx,)",
     "|ui,state,engine,cx|crate::adapters::ui::search_bar::draw_search_bar(ui,crate::adapters::ui::search_bar::search_target(cx.payload,state,engine),&mutstate.search,&mutstate.terminal_views,engine,cx,)",
-    "|ui,state,_,cx|super::remote_attach::draw_remote_attach_popup(ui,state.webview_identity.clone(),|request|super::remote_attach::enqueue(state,request),&mutcx.keys,)",
+    "|ui,state,engine,cx|{letlocal=super::remote_attach::local_target(state,engine);super::remote_attach::draw_remote_attach_popup(ui,state.webview_identity.clone(),|request|super::remote_attach::enqueue(state,request),&mutcx.keys,local,)}",
     "|ui,state,_,cx|super::remote_tool::draw_remote_tool_popup(ui,state.webview_identity.clone(),cx)",
     "|ui,state,engine,cx|{draw(ui,row_reason(cx.payload,&state.attach_notices),|intent|state.dispatch_intent(intent),engine,cx,)}",
     "|ui,state,engine,cx|super::file_picker::draw_file_picker(ui,|intent|state.dispatch_intent(intent),engine,cx)",

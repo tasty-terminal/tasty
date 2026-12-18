@@ -112,6 +112,13 @@ impl App {
     /// 키) 중 열린 쪽이 사건을 받는다. 둘은 동시에 열리지 않는다(한쪽이 열린 동안의 사건은 그 줄에 서므로 다른 쪽을
     /// 만들지 못한다). 보류가 없을 때의 창 이벤트와 줄 섰던 입력이 같은 단계를 거친다.
     fn route_input_steps(&mut self, id: WindowId, event: WindowEvent, at: Instant) {
+        if let Some((main, engine)) = self.engines_mut().window_pair(id)
+            && !main.state.has_egui_overlay_open()
+            && main.blocks_loading_input(&engine.read(), &event)
+        {
+            main.dismiss_conversion_error(&engine.read(), &event);
+            return;
+        }
         if self.queue_behind_plugin_edit(id, &event, at) || self.hold_window_input(id, &event) {
             return;
         }

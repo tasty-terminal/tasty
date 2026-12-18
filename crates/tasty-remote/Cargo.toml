@@ -11,8 +11,11 @@ repository = "https://github.com/tasty-terminal/tasty"
 tasty-i18n = { path = "../tasty-i18n" }
 tasty-ipc = { path = "../tasty-ipc" }
 tasty-remote-profiles = { path = "../tasty-remote-profiles" }
-tasty-ssh = { path = "../tasty-ssh" }
-tasty-model = { path = "../tasty-model" }
+tasty-reaper = { path = "../tasty-reaper" }
+tasty-net-ssh = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1", default-features = false, features = ["system-ssh"] }
+tasty-net-identity = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1" }
+tasty-net-transport = { git = "https://github.com/tasty-terminal/tasty-network.git", rev = "cf4cf0ba338dee1089d6fd16592c40ca633b6cd1", default-features = false, features = ["system-ssh"] }
+tasty-attach-client = { path = "../tasty-attach-client" }
 tasty-html-script = { path = "../tasty-html-script" }
 tasty-utils = { path = "../tasty-utils" }
 tracing = "0.1"

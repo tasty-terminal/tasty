@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tasty_ipc::stream::StreamTag;
-use tasty_model::Workspace;
+
 /// Host-independent remote directory values; the application chooses its local picker cache.
 #[derive(Clone)]
 pub struct RemoteDirEntry {
@@ -28,6 +28,14 @@ pub enum RemoteLink {
     /// 대상이 없다. 크기·수정 시각은 링크 자신의 값이다.
     Broken,
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CloseHistory {
+    #[default]
+    NoWarning,
+    Omitted(u32),
+    DiskFull,
+}
+
 /// 출력과 resize를 같은 버퍼에 도착 순서대로 담아 올바른 크기의 그리드에 적용한다.
 pub enum MirrorEvent {
     /// 셋째 값은 reader가 받은 시각이다. 적용이 밀려도 출력 시각은 받은 때로 센다.
@@ -50,9 +58,9 @@ pub enum MirrorEvent {
     /// 구조 변경 실패. 에이전트 요청은 로그, 사용자 요청은 toast로 알린다.
     StructuralFailed(u64, Option<String>),
     /// 사용자 요청의 포커스 의도를 뒤따르는 StructuralDelta에 전달할 op_id.
-    /// 셋째 값은 닫은 항목 기록에 내용 없이 남긴 terminal 수다. 넷째 값은 서버가 이 op의 적용으로 원격
+    /// 셋째 값은 닫은 항목 기록에 관한 경고다. 넷째 값은 서버가 이 op의 적용으로 원격
     /// workspace가 없어졌다고 알린 표지(`workspace_closed`)다. 옛 서버는 보내지 않아 거짓이다.
-    StructuralSucceeded(u64, Option<u32>, u32, bool),
+    StructuralSucceeded(u64, Option<u32>, CloseHistory, bool),
     /// 원격의 전체 구조. 기존 surface의 로컬 ID·터미널은 가능한 한 재사용한다.
     StructuralDelta {
         workspace_id: u32,
@@ -299,82 +307,9 @@ static MIRROR_OUTBOX_POISONED: std::sync::atomic::AtomicBool =
 static MIRROR_OUTBOX_PUSH_DROPPED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// Reconnecting에서는 mirror와 scrollback을 남기고 연결만 교체한다.
-/// Disconnected는 저장된 원격 행이 형상을 남긴 채 연결 없이 기다리는 상태다(재연결 시간을 넘겼거나
-/// 사용자가 끊었다). 완전히 닫힌 세션은 목록에서 제거하므로 Closed 상태는 두지 않는다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SessionState {
-    Connected,
-    Reconnecting,
-    Disconnected,
-}
-
-/// 성공한 사용자 요청의 다음 delta에 한 번 적용할 로컬 포커스 의도.
-#[derive(Debug, Clone)]
-pub enum PendingOpFocus {
-    NewResource,
-    /// 옛 포커스가 사라졌으면 우선순위 순서의 원격 ID 후보 중 남은 surface를 선택한다.
-    Close {
-        candidates: Vec<u32>,
-    },
-}
-
-/// 회신을 기다리는 에이전트 요청 ID. 회신·원문 요청 만료·재연결 때 제거한다.
-#[derive(Debug, Default)]
-pub struct AgentRequests {
-    /// forward 한 구조 op 의 op_id(`PendingStructuralForward::silent_failure`).
-    pub structural: HashSet<u64>,
-    /// 원격 markdown 원문 요청의 request_id(`PendingMarkdownContentForward::agent_origin`).
-    markdown: HashSet<u64>,
-}
-
-impl AgentRequests {
-    pub fn note_structural(&mut self, agent_origin: bool, op_id: u64) {
-        if agent_origin {
-            self.structural.insert(op_id);
-        }
-    }
-
-    pub fn forget_structural(&mut self, op_id: u64) {
-        self.structural.remove(&op_id);
-    }
-
-    pub fn note_markdown(&mut self, agent_origin: bool, request_id: u64) {
-        if agent_origin {
-            self.markdown.insert(request_id);
-        }
-    }
-
-    pub fn take_markdown(&mut self, request_id: u64) -> bool {
-        self.markdown.remove(&request_id)
-    }
-
-    pub fn clear(&mut self) {
-        self.structural.clear();
-        self.markdown.clear();
-    }
-}
-
-#[derive(Default)]
-pub struct MirrorStructureIds {
-    pub panes: HashMap<u32, u32>,
-    pub remote_tabs: HashMap<u32, u32>,
-}
-
-impl MirrorStructureIds {
-    pub fn retain_workspace(&mut self, workspace: &Workspace) {
-        let pane_ids = workspace.pane_layout().all_pane_ids();
-        self.panes.retain(|_, local| pane_ids.contains(local));
-        self.remote_tabs.retain(|_, local| {
-            pane_ids.iter().any(|id| {
-                workspace
-                    .pane_layout()
-                    .find_pane(*id)
-                    .is_some_and(|pane| pane.tabs.iter().any(|tab| tab.id == *local))
-            })
-        });
-    }
-}
+pub use tasty_attach_client::{
+    AgentRequests, MirrorStructureIds, PendingOpFocus, SessionState, WorkspaceClose,
+};
 
 pub struct AttachClientSession {
     pub state: ClientSessionState,
@@ -449,7 +384,7 @@ pub struct ClientSessionState {
     pub next_delta_focus: Option<PendingOpFocus>,
     /// 원격 surface별 크기 요청의 중복 전송 방지·응답 대기·실패 목록. 재연결 때 비운다.
     pub resize_sync: crate::resize_sync::ResizeSync,
-    pub resize_origin: tasty_model::banner_kind::BannerOrigin,
+    pub resize_origin: tasty_attach_client::OperationOrigin,
     /// 회신을 기다리는 markdown 원문 요청과 그 마감. 재연결 때 비운다.
     pub markdown_requests: crate::markdown_requests::MarkdownRequests,
     /// 이 연결의 loopback 엔드포인트(`127.0.0.1:<로컬 포트>`). 호스트 표시에는 쓰지 않는다([`Self::host_text`]).
@@ -490,70 +425,7 @@ pub struct ClientSessionState {
     pub stop_after_events: Option<DeferredStop>,
 }
 
-/// 관측·설치 단계가 정한 멈춤. 정한 순간의 전송에 묶인다.
-#[derive(Clone)]
-pub struct DeferredStop {
-    pub epoch: super::connection::ConnectionEpoch,
-    /// 멈춤을 미룬 동안 그 행에 명시적 연결이 왔다. 처리 단계는 멈춤을 적용한 뒤 그 연결을 잇는다.
-    /// 이 멈춤의 일부라 멈춤이 끝나거나 새 멈춤으로 바뀌면 함께 사라진다.
-    pub connect_after: bool,
-}
-
-impl DeferredStop {
-    pub fn new(epoch: super::connection::ConnectionEpoch) -> Self {
-        Self {
-            epoch,
-            connect_after: false,
-        }
-    }
-
-    /// 이 멈춤이 `epoch` 전송의 것인지.
-    pub fn is_for(&self, epoch: &super::connection::ConnectionEpoch) -> bool {
-        self.epoch.same(epoch)
-    }
-}
-
-/// 회차 관측이 기록한 전송의 끝.
-#[derive(Clone)]
-pub struct ObservedEnd {
-    pub epoch: super::connection::ConnectionEpoch,
-    pub reason: crate::transport_end::EndReason,
-    /// 처리 단계가 이 끝을 이미 분류했다. 같은 끝을 다시 분류하지 않는다.
-    pub routed: bool,
-    /// 이 끝으로 시작한 재동기화의 연결 시도를 설치 단계가 낡음으로 버렸다. 처리 단계가 같은 회차의 이벤트를
-    /// 적용한 뒤 재동기화를 끝낸다(저장 행은 재연결, 에이전트 mirror는 정리). 닫기 회신이 있을 수 있는 이벤트가
-    /// 남으면 다음 회차로 넘긴다. 새 전송을 설치하면 끝 기록과 함께 사라지고, 사용자가 연결을 놓으면 지운다.
-    pub resync_discarded: bool,
-}
-
-/// 서버 workspace 닫기 요청의 진행. 한 연결에서 하나만 기다린다.
-/// 성공 회신을 받은 연결만 `Closed`가 되며, 회신 전 단절은 결과를 모르는 것으로 본다.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum WorkspaceClose {
-    #[default]
-    Idle,
-    /// 보낸 op_id의 회신을 기다린다.
-    Pending(u64),
-    /// 보낸 op_id의 회신을 기다리던 전송이 끝나 결과를 모른다고 이미 알렸다. 같은 요청을 다시 알리지
-    /// 않는다. 늦게 적용되는 그 op의 회신은 `Pending`처럼 반영한다. 새 전송을 설치하면 `Idle`이 된다.
-    Unanswered(u64),
-    /// 서버가 workspace를 닫았다고 회신했다. 이 mirror는 재연결하지 않고 정리한다.
-    Closed,
-}
-
-impl WorkspaceClose {
-    /// 구조 변경 회신을 반영한다. 기다리던 op가 아니면 바뀌지 않는다.
-    pub fn settle(&mut self, op_id: u64, ok: bool) {
-        if matches!(*self, WorkspaceClose::Pending(id) | WorkspaceClose::Unanswered(id) if id == op_id)
-        {
-            *self = if ok {
-                WorkspaceClose::Closed
-            } else {
-                WorkspaceClose::Idle
-            };
-        }
-    }
-}
+pub use tasty_attach_client::driver::{DeferredStop, ObservedEnd};
 
 impl AttachClientSession {
     /// 손실 복구를 위해 옛 연결에 Detach를 보냈다면 다음 EOF는 재attach로 처리한다.

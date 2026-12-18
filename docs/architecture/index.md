@@ -1,6 +1,6 @@
 # 아키텍처 개요
 
-Tasty는 본 바이너리(`src/`)와 63 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
+Tasty는 본 바이너리(`src/`)와 65 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
 
 ## 기술 스택
 
@@ -40,7 +40,7 @@ manifest와 source 경계 검사는 실제 feature 통합·플랫폼 빌드·동
 
 ### 크레이트를 나누는 기준
 
-크레이트를 나눌 때는 의존 방향을 먼저 확인한다. 재사용하는 코드가 작더라도 기존 크레이트에 불필요한 의존성을 들여오면 분리한다. `tasty-remote`가 SSH와 IPC를 함께 사용하되 `tasty-ssh`는 IPC를 모르도록 한 것이 이 기준의 예다. 줄 수는 빌드 성능을 개선할 후보를 찾는 참고값이며, 분리를 금지하는 기준은 아니다. 소비자가 하나로 줄거나 크레이트 관리·링크 비용이 분리 이득보다 커지면 다시 검토한다.
+크레이트를 나눌 때는 의존 방향을 먼저 확인한다. 재사용하는 코드가 작더라도 기존 크레이트에 불필요한 의존성을 들여오면 분리한다. `tasty-remote`가 SSH와 IPC를 함께 사용하되 `tasty_remote::ssh`는 IPC를 모르도록 한 것이 이 기준의 예다. 줄 수는 빌드 성능을 개선할 후보를 찾는 참고값이며, 분리를 금지하는 기준은 아니다. 소비자가 하나로 줄거나 크레이트 관리·링크 비용이 분리 이득보다 커지면 다시 검토한다.
 
 파일 형식·핸들러 레지스트리의 plugin port 구현은 타입을 소유한 크레이트에 둔다. wire 계약인 trait을 도메인으로 옮기면 protocol이 도메인 구현을 의존하게 된다. Rust 고아 규칙 때문에 제3의 adapter에 두기도 어렵다. `tasty-file-format → tasty-plugin-protocol`을 명시적 계층 예외로 관리하고, 예외 목록과 아키텍처 설명을 함께 고친다. protocol 사용이 port 구현을 넘어 커지면 경계를 재검토한다.
 
@@ -66,31 +66,30 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 
 셀 렌더링에서 반복 호출하는 tasty-cell-width, tasty-terminal-link, tasty-selection은 dev에서도 opt-level 3으로 빌드한다. workspace 멤버는 외부 의존용 별표 설정에 포함되지 않아 개별 등록이 필요하다. 선택 기준은 실행 시간 감소와 수정 후 재컴파일 시간 증가를 각각 비교하는 것이다. 폭 계산·링크 검출의 반복 비용 감소가 작은 추가 컴파일 비용보다 커 채택했다. 새 크레이트를 무조건 같은 수준으로 최적화하지는 않는다. 호출이 캐시되거나 해당 크레이트 수정 빈도가 늘면 번갈아 빌드·실행해 다시 비교한다.
 
-## 워크스페이스 크레이트 (63)
+## 워크스페이스 크레이트 (65)
 
 아래 목록은 낮은 계층부터 나열한다. 의존은 상위에서 하위로 향하며 순환을 허용하지 않는다. `architecture_layer_order_holds`가 매니페스트 의존과 순서를 대조한다. 크레이트 소속은 각 절 첫 문단에서 백틱 이름으로 시작하는 항목을 읽는다. 순서와 다른 의존을 발견하면 실제 의존과 문서의 계층 순서를 함께 확인한다.
 
-계층 예외는 도메인-IO의 세 의존이다: `tasty-remote → tasty-ipc`, `tasty-file-format → tasty-plugin-protocol`, `tasty-file-handler → tasty-plugin-protocol`. 이유는 해당 절에서 설명한다.
+도메인-IO의 예외는 `tasty-remote → tasty-ipc` 한 건이다.
 
 `architecture_crate_list_complete`가 `crates/*/`의 전체 이름과 개수를 비교한다. `doc-guards.yml`이 경로 필터 없이 develop·release·main push·PR에서 두 검사를 실행하며, 크레이트를 추가할 때는 push 전에 직접 확인한다([CI 가이드](../dev-guide/ci-gates.md)).
 
 ### type-\* / primitive (leaf)
-`tasty-type-geometry`(길이·도형 타입: LogicalPx·PhysicalPx·Rect, 의존 없음) · `tasty-type-appearance`(색·테마 스키마·ToastKind. 그리기와 이벤트 처리에서 같은 타입 사용. egui 변환은 egui-compat, → type-geometry) · `tasty-design-tokens`(DTCG 디자인 토큰 사본·코드 생성, → type-geometry) · `tasty-utils`(경로 등 공용 함수, 저장소별 전담 writer가 공유하는 접수·묶음·완료·종료 실행기 `batch_writer`) · `tasty-cell-width`(렌더러·선택·링크가 공유하는 코드포인트별 셀 폭, 의존 없음) · `tasty-ansi`(CSI·OSC 제거 정규식. terminal의 strip-ansi와 output 파서가 공유, → regex, docs/architecture/index.md) · `tasty-timer`(주기 작업을 키로 등록하고 drain_due로 실행. 다음 기한까지 기다리는 waker 스레드 1개, → utils) · `tasty-font-assets`(번들 D2Coding 글꼴 바이트. 글꼴 레지스트리·egui 테마·플러그인이 공유, 의존 없음) · `tasty-shm`(공유 메모리와 FD/HANDLE 전달. POSIX shm·SCM_RIGHTS·Windows DuplicateHandle, workspace 및 외부 의존 없음)
+`tasty-type-attach`(연결 대상과 작업 주체) · `tasty-type-geometry`(길이·도형 타입: LogicalPx·PhysicalPx·Rect, 의존 없음) · `tasty-type-appearance`(색·테마 스키마·ToastKind. 그리기와 이벤트 처리에서 같은 타입 사용. egui 변환은 egui-compat, → type-geometry) · `tasty-design-tokens`(DTCG 디자인 토큰 사본·코드 생성, → type-geometry) · `tasty-utils`(경로 등 공용 함수, 저장소별 전담 writer가 공유하는 접수·묶음·완료·종료 실행기 `batch_writer`) · `tasty-cell-width`(렌더러·선택·링크가 공유하는 코드포인트별 셀 폭, 의존 없음) · `tasty-ansi`(CSI·OSC 제거 정규식. terminal의 strip-ansi와 output 파서가 공유, → regex, docs/architecture/index.md) · `tasty-timer`(주기 작업을 키로 등록하고 drain_due로 실행. 다음 기한까지 기다리는 waker 스레드 1개, → utils) · `tasty-font-assets`(번들 D2Coding 글꼴 바이트. 글꼴 레지스트리·egui 테마·플러그인이 공유, 의존 없음) · `tasty-shm`(공유 메모리와 FD/HANDLE 전달. POSIX shm·SCM_RIGHTS·Windows DuplicateHandle, workspace 및 외부 의존 없음)
 
 이 절 안에서만 의존 가능("type-\*" 는 절 이름이고 규칙의 단위는 **절 소속**이다 — `tasty-utils`·`tasty-ansi`·`tasty-timer`·`tasty-design-tokens` 처럼 이름이 `tasty-type-` 으로 시작하지 않는 것도 이 절이다). 도메인/IO crate 의존 금지(그룹 내 순환도 금지). — [typed-length](../concepts/typed-length.md)
 
 `tasty-shm`은 Tasty의 도메인 상태를 모르고 공유 메모리 전송만 담당하며 workspace 의존도 없다. syscall 사용 여부가 아니라 역할과 의존 방향으로 이 계층에 둔다. SDK가 shm을 사용하는 것을 도메인 의존 예외로 만들 필요도 없다.
 
-### 도메인-IO
-`tasty-themes`(전역 Theme·TOML IO) · `tasty-hub`(Tasty Hub의 테마 목록·다운로드와 설치 기록. 호출이 응답을 기다리므로 작업 스레드에서 부른다, → themes/utils, docs/features/themes/index.md) · `tasty-settings`(설정 스키마·직렬화) · `tasty-font`(글리프 atlas, → font-assets/type-geometry/utils) · `tasty-terminal`(PTY·termwiz) · `tasty-hooks`(Surface Hook) · `tasty-memory`(memory.db와 그 전담 writer 실행기 `writer`, → utils) · `tasty-event-store`(SQLite event journal 저장 계약. bootstrap 제품 연결, workspace 의존 없음) · `tasty-telemetry`(사용량·진단, → memory) · `tasty-output`(출력 파서) · `tasty-approval`(승인) · `tasty-agent`(세션·수명, → memory) · `tasty-presets`(레이아웃 프리셋) · `tasty-portscan`(포트 조회) · `tasty-reaper`(자식 정리. 호스트 수명 결속은 Windows Job Object와 Linux `spawn_bound_to_host`의 PDEATHSIG이고 다른 OS에는 없다. `terminate_process_group`은 Unix에서 그룹 리더로 띄운 자식의 그룹을 SIGTERM 뒤 SIGKILL로 끝내고 Windows에서는 자식을 바로 끝낸다. `defer_termination_signals`는 Unix에서 소유한 자식을 정리하는 동안 SIGINT·SIGHUP·SIGTERM을 기록만 하게 한다) · `tasty-lua`(격리 워커·고정 host API, docs/features/hooks/index.md) · `tasty-i18n`(번역) · `tasty-remote-profiles`(연결 프로필·passkey. attach·explorer·plugin이 공유, docs/features/remote-profiles/index.md) · `tasty-ssh`(ssh 위임의 tasty 몫: 프로필 → 연결 대상, 포트 발견의 tasty 관례, 실패 번역, spawn 훅 주입, 대화형 `tool ssh`. 실행·터널·포트 발견·재시도·취소는 tasty-network 의 `tasty-net-ssh`, 연결 레코드 해석은 `tasty-net-identity`, → remote-profiles/i18n/utils/reaper/tasty-net-ssh/tasty-net-identity) · `tasty-machines`(요청을 보낼 수 있는 머신 목록 `machines.json`과 그 머신의 Tasty로 가는 JSON-RPC 통로·한도와 사용량 조회. 머신에서 무엇을 실행하는지는 모른다, → remote/ssh/utils) · `tasty-remote`(원격 workspace 조회·생성 및 연결/session·송수신·SSH 시도 수명. App/View 의존 없음, → ssh/ipc/remote-profiles/model/html-script/utils, docs/architecture/index.md) · `tasty-html-script`(html 문서의 스크립트·원격 참조 감지와 문서 단위 허용 판정, workspace 의존 없음) · `tasty-model`(workspace·pane·tab·surface 모델, GUI·PTY 의존 없음, → type-appearance/type-geometry/html-script/utils) · `tasty-core`(구조 Command/Event·JournalModel·codec·decide/evolve 및 CoreState의 committed projection·순수 조회·canonical 비교. GUI·PTY·이벤트 저장소 의존 없음, → model) · `tasty-dag-layout`(Sugiyama 방식의 DAG 좌표 계산. 본체·갤러리 공용, egui·Theme 의존 없음, → type-geometry. [설명](../dev-guide/dag-layout.md)) · `tasty-bay-layout`(창의 네 변 자리와 가운데 영역의 사각형 계산. egui·Theme·설정 의존 없음, → type-geometry. [설명](../dev-guide/bay-layout.md)) · `tasty-git-core`(git2 조회와 workflow feature의 Git 인계. repo·status·log·diff·worktrees, 원격 host와 git-viewer 공용, → utils, docs/features/remote-attach/index.md) · `tasty-file-format`(detector·규칙·Lua·구조 평가. 호스트·GUI·IPC 구현 의존 없음, → utils/plugin-protocol) · `tasty-file-handler`(detector와 handler 연결·사용자 설정·plugin 등록·최근 선택. 호스트·GUI·IPC 구현 의존 없음, → utils/file-format/plugin-protocol) · `tasty-selection`(격자 선택·픽셀 변환·적중 판정·텍스트 추출. 렌더러·View 공용, → terminal/type-geometry/cell-width) · `tasty-terminal-link`(URL·파일 경로·여러 줄 링크와 강조 범위 계산. 실제 열기는 호스트 GUI에서 처리, → terminal/type-appearance/cell-width)
+### 전송 타입
+`tasty-plugin-protocol`(호스트·plugin 전송 타입, → type-appearance/type-geometry) · `tasty-attach-host`(점유·스트림 큐와 attach 메시지) · `tasty-attach-protocol`(attach Control 메시지·capability 이름·workspace attach descriptor·`workspace.overview` 응답의 serde 타입. 프레임 코덱·소켓·세션은 tasty-ipc, → plugin-protocol)
 
-이 절 + type-\*/primitive 절만 의존 가능(위와 같이 판정 단위는 절 소속이다). **예외 셋** — 첫째, `tasty-remote` 는 plugin host 의 `tasty-ipc` 에 의존한다: 원격 client 능력이 IPC 호출이고, 합칠 후보 둘(`tasty-ssh` 와 `tasty-ipc`)이 각각 더 나쁜 의존을 들여 기각됐다.
-그 방향은 이 문서 의 결정이다.
-둘째, `tasty-file-format` 은 plugin 경계의 `tasty-plugin-protocol` 에 의존한다: plugin 이 형식 레지스트리를 조회하는 port trait 이 그 wire 크레이트에 살고, trait 소유 크레이트가 구체 레지스트리에 역의존하지 않도록 impl은 타입 소유 쪽에 둔다.
-의존은 trait 정의 한 개뿐이고 역방향 호출은 없다.
-그 방향은 이 문서 의 결정이다.
-셋째, `tasty-file-handler` 도 같은 이유로 `tasty-plugin-protocol` 에 의존한다: plugin 이 handler 레지스트리를 조회하는 port trait 이 그 wire 크레이트에 있고, 같은 역의존을 피하려고 impl을 타입 소유자 쪽에 둔다.
-둘째와 같은 형태이고 같은 결정(이 문서)의 적용이다.
+프로토콜 정의와 레지스트리 조회 trait은 기초 타입에만 의존한다. 파일 형식과 핸들러 크레이트에서 조회 trait을 구현하므로 전송 타입에서 레지스트리를 참조할 필요가 없다.
+
+### 도메인-IO
+`tasty-hub`(테마 목록·다운로드와 설치 기록, → themes/utils) · `tasty-attach-client`(연결 상태·응답 대기·크기 재시도·mirror ID) · `tasty-themes`(전역 Theme·TOML IO) · `tasty-settings`(설정 스키마·직렬화) · `tasty-font`(글리프 atlas, → font-assets/type-geometry/utils) · `tasty-terminal`(PTY·termwiz) · `tasty-hooks`(Surface Hook) · `tasty-memory`(memory.db와 그 전담 writer 실행기 `writer`, → utils) · `tasty-event-store`(SQLite event journal 저장 계약. bootstrap 제품 연결, workspace 의존 없음) · `tasty-telemetry`(사용량·진단, → memory) · `tasty-output`(출력 파서) · `tasty-approval`(승인) · `tasty-agent`(세션·수명, → memory) · `tasty-presets`(레이아웃 프리셋) · `tasty-portscan`(포트 조회) · `tasty-reaper`(자식 정리. 호스트 수명 결속은 Windows Job Object와 Linux `spawn_bound_to_host`의 PDEATHSIG이고 다른 OS에는 없다. `terminate_process_group`은 Unix에서 그룹 리더로 띄운 자식의 그룹을 SIGTERM 뒤 SIGKILL로 끝내고 Windows에서는 자식을 바로 끝낸다. `defer_termination_signals`는 Unix에서 소유한 자식을 정리하는 동안 SIGINT·SIGHUP·SIGTERM을 기록만 하게 한다) · `tasty-lua`(격리 워커·고정 host API, docs/features/hooks/index.md) · `tasty-i18n`(번역) · `tasty-remote-profiles`(연결 프로필·passkey. attach·explorer·plugin이 공유, docs/features/remote-profiles/index.md) · `tasty-machines`(요청을 보낼 수 있는 머신 목록 `machines.json`과 그 머신의 Tasty로 가는 JSON-RPC 통로·한도와 사용량 조회. 머신에서 무엇을 실행하는지는 모른다, → remote/utils) · `tasty-remote`(원격 workspace 조회·생성 및 연결/session·송수신·SSH 시도 수명. App/View 의존 없음, → tasty-net-ssh/tasty-net-identity/ipc/remote-profiles/model/html-script/utils, docs/architecture/index.md) · `tasty-html-script`(html 문서의 스크립트·원격 참조 감지와 문서 단위 허용 판정, workspace 의존 없음) · `tasty-model`(workspace·pane·tab·surface 모델, GUI·PTY 의존 없음, → type-appearance/type-geometry/html-script/utils) · `tasty-core`(구조 Command/Event·JournalModel·codec·decide/evolve 및 CoreState의 committed projection·순수 조회·canonical 비교. GUI·PTY·이벤트 저장소 의존 없음, → model) · `tasty-dag-layout`(Sugiyama 방식의 DAG 좌표 계산. 본체·갤러리 공용, egui·Theme 의존 없음, → type-geometry. [설명](../dev-guide/dag-layout.md)) · `tasty-bay-layout`(창의 네 변 자리와 가운데 영역의 사각형 계산. egui·Theme·설정 의존 없음, → type-geometry. [설명](../dev-guide/bay-layout.md)) · `tasty-git-core`(git2 조회와 workflow feature의 Git 인계. repo·status·log·diff·worktrees, 원격 host와 git-viewer 공용, → utils, docs/features/remote-attach/index.md) · `tasty-file-format`(detector·규칙·Lua·구조 평가. 호스트·GUI·IPC 구현 의존 없음, → utils/plugin-protocol) · `tasty-file-handler`(detector와 handler 연결·사용자 설정·plugin 등록·최근 선택. 호스트·GUI·IPC 구현 의존 없음, → utils/file-format/plugin-protocol) · `tasty-selection`(격자 선택·픽셀 변환·적중 판정·텍스트 추출. 렌더러·View 공용, → terminal/type-geometry/cell-width) · `tasty-terminal-link`(URL·파일 경로·여러 줄 링크와 강조 범위 계산. 실제 열기는 호스트 GUI에서 처리, → terminal/type-appearance/cell-width)
+
+이 절과 하위 계층에 의존한다. `tasty-remote`는 연결 요청을 전달하기 위해 plugin host의 `tasty-ipc`에 의존한다. SSH 설정과 연결 구현은 tasty-remote의 ssh 모듈에서 관리한다.
 이 절의 다른 크레이트에는 예외가 없다.
 
 `tasty-event-store`는 데이터 홈 하나의 SQLite 구조 journal 저장 계약을 구현한다. App 초기 engine 생성·선택 슬롯 import·복원·슬롯 폐기는 저장 worker에 연결돼 있다. 일반 구조 명령도 App admission과 journal publication을 사용한다. source 연결과 전체 실행 검증은 구별한다. 한 journal 파일 안에서 다음을 제공한다.
@@ -173,7 +172,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 `tasty-platform`은 본 바이너리가 사용하고 도메인-IO와 primitive 계층에만 의존한다. 네이티브 메뉴·트레이는 egui 위젯이 아니므로 본체·갤러리 공용 UI 계층과 구분한다.
 
 ### plugin protocol / SDK (프로토콜·프로세스 경계)
-`tasty-plugin-protocol`(호스트·plugin 전송 타입, → type-appearance/type-geometry) · `tasty-attach-protocol`(attach Control 메시지·capability 이름·workspace attach descriptor·`workspace.overview` 응답의 serde 타입. 프레임 코덱·소켓·세션은 tasty-ipc, → plugin-protocol) · `tasty-plugin-sdk`(외부 plugin SDK, → protocol/type-geometry/shm/utils/i18n) · `tasty-plugin-sdk-wasm`(WASM 타깃 SDK)
+`tasty-plugin-sdk`(외부 plugin SDK, → protocol/type-geometry/shm/utils/i18n) · `tasty-plugin-sdk-wasm`(WASM 타깃 SDK)
 
 이 계층은 protocol·SDK를 통해 호스트와 통신하며 도메인-IO에 직접 의존하지 않는다. 이 경계가 OS 샌드박스를 뜻하지는 않는다. **예외 하나** — `tasty-plugin-sdk` → `tasty-i18n`: 호스트와 SDK 가 설치·사용자 plugin 카탈로그 로딩을 공유한다.
 

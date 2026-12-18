@@ -123,6 +123,7 @@ impl WindowCalls {
 }
 
 pub(super) struct SessionPresentation {
+    pub(super) links: crate::app::ipc::pin_list::Links,
     pub(super) window: Option<winit::window::WindowId>,
     pub(super) draft_selected: bool,
     pub(super) engine: EngineId,
@@ -173,7 +174,12 @@ impl Domain {
     fn native_observation(request: &JsonRpcRequest) -> bool {
         matches!(
             request.method.as_str(),
-            "ui.screenshot" | "system.gpu_stats" | "window.list" | "view.list"
+            "ui.screenshot"
+                | "system.gpu_stats"
+                | "window.list"
+                | "view.list"
+                | "pin.list"
+                | "window.tree"
         )
     }
 
@@ -207,6 +213,15 @@ impl Domain {
             IpcAdmission::Admitted(admitted) => admitted,
         };
         if observation {
+            if admitted.command().request.method == "pin.list" {
+                crate::app::ipc::pin_list::Links::reply(admitted.command(), |id| {
+                    self.presentations
+                        .iter()
+                        .find(|p| p.window.map(u64::from) == Some(id))
+                        .map(|p| p.links.rows())
+                });
+                return;
+            }
             if matches!(
                 admitted.command().request.method.as_str(),
                 "window.list" | "view.list"
@@ -222,12 +237,13 @@ impl Domain {
                             .clone()
                             .begin()
                             .active_workspace_index(&session.core_state);
-                        Some(crate::ipc::handler::window_info_fields(
+                        Some(p.links.fields(crate::ipc::handler::window_info_fields(
                             window,
                             self.focus == Some(window),
                             &session.read(),
                             active,
-                        ))
+                            session.persistence.display,
+                        )))
                     })
                     .collect();
                 let cmd = admitted.command();
@@ -454,6 +470,7 @@ impl crate::app::App {
                     .map(|(engine, view, owner)| (engine, None, view, owner)),
             )
             .map(|(engine, window, view, owner)| SessionPresentation {
+                links: window.map(|w| self.window_links(w)).unwrap_or_default(),
                 window,
                 engine,
                 draft_selected: view.draft_selected(owner.core),

@@ -78,9 +78,27 @@ pub enum HandlerAction {
     System,
 }
 
+/// Local OpenSurface result placement. The handler action and ownership stay intact.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenPlacement {
+    #[default]
+    NewTab,
+    SurfaceUp,
+    SurfaceDown,
+    SurfaceLeft,
+    SurfaceRight,
+    PaneUp,
+    PaneDown,
+    PaneLeft,
+    PaneRight,
+    NewWorkspace,
+}
+
 /// 등록된 핸들러.
 #[derive(Debug, Clone)]
 pub struct FileHandler {
+    pub open_placement: OpenPlacement,
     pub id: HandlerId,
     pub detector: DetectorId,
     pub priority: i32,

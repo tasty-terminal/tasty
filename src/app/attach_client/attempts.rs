@@ -14,6 +14,38 @@ pub(crate) struct MirrorAttempts {
     connections: HashMap<ConnectionTicket, PendingMirrorInstall>,
 }
 impl MirrorAttempts {
+    pub(crate) fn rebind_row(
+        &mut self,
+        row: u32,
+        source: crate::runtime::engine_session::EngineId,
+        target: &PendingMirrorInstall,
+    ) {
+        for p in self
+            .endpoints
+            .values_mut()
+            .chain(self.connections.values_mut())
+        {
+            if p.row != Some(row)
+                || p.engine != source
+                || !p
+                    .row_token
+                    .as_ref()
+                    .zip(target.row_token.as_ref())
+                    .is_some_and(|(a, b)| a.ptr_eq(b))
+            {
+                continue;
+            }
+            p.activate &= p
+                .selection
+                .as_ref()
+                .and_then(std::sync::Weak::upgrade)
+                .is_some();
+            p.window = target.window;
+            p.engine = target.engine;
+            p.view = target.view.clone();
+            p.selection = target.selection.clone();
+        }
+    }
     pub(crate) fn register_endpoint(&mut self, token: AttemptToken, target: PendingMirrorInstall) {
         self.discard_inactive_endpoints();
         self.endpoints.insert(token, target);

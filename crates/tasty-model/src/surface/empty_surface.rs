@@ -51,12 +51,15 @@ pub struct EmptySurface {
     pub cwd: Option<PathBuf>,
     /// plugin 때문에 빈 자리가 됐으면 그 사유. 저장하지 않으며, 다른 kind로 바꾸면 객체가 바뀌어 사라진다.
     pub reason: Option<EmptyReason>,
+    /// Private restore payload of an explicitly stopped surface. Not a lazy activation.
+    pub powered_off: Option<serde_json::Value>,
 }
 
 impl EmptySurface {
     pub fn new(id: SurfaceId) -> Self {
         Self {
             id,
+            powered_off: None,
             deferred: None,
             cwd: None,
             reason: None,
@@ -67,6 +70,7 @@ impl EmptySurface {
     pub fn new_deferred_plugin(id: SurfaceId, plugin: DeferredPlugin) -> Self {
         Self {
             id,
+            powered_off: None,
             deferred: Some(plugin),
             cwd: None,
             reason: None,
@@ -81,6 +85,7 @@ impl EmptySurface {
     ) -> Self {
         Self {
             id,
+            powered_off: None,
             deferred,
             cwd: None,
             reason: Some(reason),
@@ -111,6 +116,10 @@ impl EmptySurface {
     /// 사유가 있으면 `empty_reason`·`empty_reason_plugin_id`를 싣는다. `list tree`와 `surface.list`가
     /// 같은 키를 쓰도록 두 응답이 이 함수를 부른다. 표시 이름은 싣지 않는다.
     pub fn write_reason_fields(&self, entry: &mut serde_json::Value) {
+        if let Some(saved) = &self.powered_off {
+            entry["powered_off"] = true.into();
+            entry["original_kind"] = saved["kind"].clone();
+        }
         let Some(reason) = &self.reason else {
             return;
         };

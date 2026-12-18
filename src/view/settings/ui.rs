@@ -26,7 +26,7 @@ use tabs::*;
 #[cfg(debug_assertions)]
 pub(crate) use debug_tabs::DebugTabsApplied;
 pub(crate) use keybindings_tab::PluginBundleContext;
-pub use keybindings_tab::{KeyCapture, capture_bare_key, capture_winit_key_combo};
+pub use keybindings_tab::{KeyCapture, capture_any_key, capture_bare_key, capture_winit_key_combo};
 
 use crate::adapters::ui::popup::file_picker::FILE_PICKER_POPUP_ID;
 use crate::adapters::ui::popup::{
@@ -312,6 +312,17 @@ impl SettingsUiState {
     }
 
     /// 단축키 녹화 중인지 여부.
+    pub fn recording_outgoing(&self) -> bool {
+        self.recording_field
+            .as_ref()
+            .is_some_and(|slot| matches!(slot.field_kind, FieldKind::Outgoing(_)))
+    }
+    pub fn cancel_outgoing(&mut self) {
+        if self.recording_outgoing() {
+            self.recording_field = None;
+            self.captured_winit_combo = None;
+        }
+    }
     pub fn is_recording(&self) -> bool {
         self.recording_field.is_some()
     }
@@ -430,6 +441,7 @@ impl SettingsUiState {
                     "clipboard" => KeybindingsSubTab::Clipboard,
                     "zoom" => KeybindingsSubTab::Zoom,
                     "explorer" => KeybindingsSubTab::Explorer,
+                    "sub_events" => KeybindingsSubTab::SubEvents,
                     "scripts" => KeybindingsSubTab::Scripts,
                     "preset" => KeybindingsSubTab::Preset,
                     #[cfg(target_os = "macos")]
@@ -1217,6 +1229,10 @@ fn build_l2_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
                 (
                     KeybindingsSubTab::Plugins,
                     t("settings.keybindings.subtab.plugins"),
+                ),
+                (
+                    KeybindingsSubTab::SubEvents,
+                    t("settings.keybindings.subtab.sub_events"),
                 ),
                 #[cfg(target_os = "macos")]
                 (

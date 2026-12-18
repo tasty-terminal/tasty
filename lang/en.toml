@@ -632,6 +632,9 @@ coalesce_interval_label = "Coalesce interval (ms):"
 bell_notification = "Show bell notifications"
 
 [settings.keybindings]
+pop_out_workspace_label = "Pop out workspace to display window:"
+move_workspace_here_label = "Move workspace here:"
+move_workspace_label = "Move workspace:"
 alt_key_label = "Alt key mapping:"
 alt_key_desc = "Saved shortcuts stay the same. `alt` uses the selected key and `extra` uses the other."
 alt_key_cmd = "Cmd"
@@ -812,7 +815,7 @@ ie_export_unknown_title = "Export result unknown"
 ie_export_unknown_body = "{} — The export result could not be confirmed. Check the file before trying again."
 ie_export_choose_another = "Choose another location…"
 ie_export_chooser_title = "Export to…"
-ie_export_desc = "Writes every binding — general, quick switch, script bindings and plugin overrides — to one file."
+ie_export_desc = "Writes every binding — general, quick switch, script bindings, plugin overrides and sub events — to one file."
 ie_export_failure_body = "{} — {} Nothing was written."
 ie_export_failure_denied = "you don't have permission to write there."
 ie_export_failure_disk_full = "the disk is full."
@@ -829,6 +832,7 @@ ie_group_counts = "{} changed · {} total"
 ie_group_general = "General bindings"
 ie_group_plugins = "Plugin overrides"
 ie_group_quickswitch = "Quick switch (by group)"
+ie_group_sub_events = "Sub events"
 ie_group_scripts = "Script bindings"
 ie_import_button = "Import…"
 ie_import_chooser_title = "Open keybinding file"
@@ -846,6 +850,7 @@ ie_preview_intro_one = "{} — {} of {} binding differs; {} selected. Apply show
 ie_show_all = "Show all {}"
 
 [settings.keybindings.subtab]
+sub_events = "Sub events"
 alt_key = "Alt key"
 general = "General"
 workspace = "Workspace"
@@ -913,6 +918,9 @@ workspaces_heading = "WORKSPACES"
 running_surfaces_tooltip = "Running surfaces: {}"
 
 [context_menu]
+pop_out_workspace = "Pop out to display window"
+move_workspace_here = "Move workspace here"
+move_workspace = "Move workspace"
 rename_title = "Rename"
 rename_subtitle = "Change Subtitle"
 move_up = "Move Up"
@@ -929,6 +937,8 @@ new_category_heading = "New Category"
 category_heading = "Rename Category"
 
 [tab_context_menu]
+pop_out_pane = "Pop pane out to display window"
+pop_out_tab = "Pop tab out to display window"
 rename = "Rename Tab"
 close = "Close Tab"
 move_left = "Move Left"
@@ -956,6 +966,7 @@ link_copy = "Copy"
 link_open_with = "Open With…"
 
 [surface_context_menu]
+pop_out = "Pop out to display window"
 move = "Move Surface"
 move_here = "Move Surface Here"
 
@@ -1441,6 +1452,10 @@ failed = "Script '{}' failed: {}"
 timed_out = "Script '{}' was stopped: it exceeded the time limit"
 
 [empty_surface]
+power_on = "Turn on"
+power_off = "Turn off"
+stop_terminal = "Stop process and turn off"
+powered_off = "Off · {}"
 reason_plugin_disabled = "The '{}' plugin is disabled, so this surface can't be shown."
 reason_plugin_removed = "The '{}' plugin was uninstalled, so this surface can't be shown."
 reason_plugin_disconnected = "The '{}' plugin stopped responding, so this surface can't be shown."
@@ -1534,6 +1549,7 @@ trigger_remove = "Remove trigger"
 no_image = "No image loaded"
 
 [toast]
+workspace_cut = "Right-click the destination workspace and choose Move Workspace Here to replace it."
 font_rejected = "Could not load the font: {}. Using another font."
 action_failed = "Could not complete the requested action."
 layout_failed = "Could not apply the layout change."
@@ -2071,6 +2087,18 @@ held_title = "Attached elsewhere"
 held_body = "This surface is held by another client."
 held_workspace_title = "Workspace attached elsewhere"
 held_workspace_body = "This workspace is attached by another client."
+share_layout = "Share layout"
+stop_sharing_layout = "Stop sharing layout"
+share_layout_hint = "Allow local layout changes. The attached client keeps exclusive terminal input."
+disconnected_summary = "Disconnected"
+offer_title = "View a remote workspace or terminal?"
+offer_body = "Device {} wants to share a workspace or terminal here. Allow once?"
+offer_allow = "Allow once"
+offer_deny = "Decline"
+held_summary = "In use remotely"
+minimized_summary = "Minimized"
+view_readonly = "View read-only"
+minimize_view = "Minimize view"
 force_detach = "Force detach"
 force_detach_confirm_title = "Force detach this workspace?"
 force_detach_confirm_body = "{} is attached by a client. Detaching ends that session and clears its mirror. The workspace becomes editable and closable again."
@@ -2527,6 +2555,11 @@ retry_all = "Retry all"
 dismiss = "Dismiss"
 
 [remote_attach]
+terminal_only = "Share only terminal #{}"
+offer_terminal_summary = "The other device can view and control only this terminal."
+offer_current = "Offer this workspace instead"
+offer_summary = "If the other device accepts, it can view and control this workspace."
+offer_send = "Send offer"
 heading = "Add remote workspace"
 close = "Close"
 attach_profiles = "Attach profiles"
@@ -3143,8 +3176,17 @@ about = "List workspaces"
 [cli.help._root.list.windows]
 about = "List all windows"
 
+[cli.help._root.list.pins]
+about = "List pins for a display window"
+
+[cli.help._root.list.pins.arg.window]
+help = "Display window ID"
+
 [cli.help._root.list.tree]
 about = "Show tree view of workspaces, panes, and tabs"
+
+[cli.help._root.list.tree.arg.all]
+help = "Include all windows and saved layouts"
 
 [cli.help._root.list.surfaces]
 about = "List surfaces (terminals) across all workspaces"
@@ -3344,6 +3386,42 @@ help = "URL (for html type)"
 [cli.help._root.remote]
 about = "Remote (SSH) attach to a surface/workspace on another host — `remote attach`"
 
+[cli.help._root.remote.release-marker]
+about = "Clear an individual soft marker while preserving its child relationship"
+
+[cli.help._root.remote.release-marker.arg.surface]
+help = "Local surface ID"
+
+[cli.help._root.remote.release-marker.arg.granted_seq]
+help = "Current grant sequence from attach.list"
+
+[cli.help._root.remote.control]
+about = "Share local layout editing for one active workspace grant. Terminal input stays exclusive"
+
+[cli.help._root.remote.control.arg.workspace]
+help = "Local workspace ID"
+
+[cli.help._root.remote.control.arg.granted_seq]
+help = "Current grant sequence from attach.list"
+
+[cli.help._root.remote.control.arg.shared]
+help = "Allow both peers to edit the layout when true"
+
+[cli.help._root.remote.occupy]
+about = "Mark a local workspace as occupied without changing focus or blocking local input"
+
+[cli.help._root.remote.occupy.arg.workspace]
+help = "Local workspace ID"
+
+[cli.help._root.remote.release]
+about = "Clear a workspace's soft occupancy marker. This keeps stream attachments intact"
+
+[cli.help._root.remote.release.arg.workspace]
+help = "Local workspace ID"
+
+[cli.help._root.remote.attach.arg.reverse]
+help = "Offer one local workspace or terminal to a saved peer"
+
 [cli.help._root.remote.attach]
 about = "Attach to a remote surface or workspace using a saved profile"
 long = "Attach to a remote surface or workspace using a saved profile.\n\nUse --profile <NAME> to select a saved tasty-attach profile. The profile supplies connection and port discovery settings."
@@ -3373,7 +3451,7 @@ help = "Saved tasty-attach profile name"
 help = "Disable automatic reconnection (by default the session reconnects with backoff when SSH drops)"
 
 [cli.help._root.remote.attach.arg.into_gui]
-help = "Ask the local GUI to become the client and rebuild the remote workspace as a mirror, without moving focus. The GUI opens the profile's tunnel and waits for the result. Requires a workspace or --new-workspace"
+help = "Ask the local GUI to become the client and rebuild the remote workspace as a mirror, without moving focus. The GUI opens the profile's tunnel and waits for the result. Use --workspace, --new-workspace, or a terminal ID with --reverse"
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "Loopback port of the remote tasty server for `--into-gui` (the port the GUI connects to)"
@@ -3677,6 +3755,15 @@ long = "Print which pane a surface belongs to, and whether it is still in the tr
 
 [cli.help._root.surface.locate.arg.surface]
 help = "Surface ID (required)"
+
+[cli.help._root.surface.power]
+about = "Stop or restart a local surface in its current slot"
+
+[cli.help._root.surface.power.arg.surface]
+help = "Target surface ID"
+
+[cli.help._root.surface.power.arg.state]
+help = "Power state"
 
 [cli.help._root.surface.open-file]
 about = "Open a file in an existing surface using a registered kind"
@@ -7703,6 +7790,9 @@ help = "Acknowledge every notification in the selected scope"
 help = "Filter by source workspace ID, including closed workspaces"
 
 [attach.pending]
+conversion_error = "Could not change the surface. Click or press Esc to dismiss."
+creation_error = "Could not create the surface"
+dismiss_error = "Close"
 split_surface = "Split surface"
 split_pane = "Split pane"
 close_surface = "Close surface"
@@ -7759,6 +7849,10 @@ continue = "Continue"
 close = "Close"
 
 [recovery]
+cleanup_pending_title = "Resource cleanup is still pending"
+cleanup_pending_body = "The layout changed, but Tasty could not confirm that the previous resources were released. Tasty will keep checking."
+undo_disk_full_title = "Could not save the closed item"
+undo_disk_full_body = "The disk is full. This item cannot be reopened."
 multiple_title = "Problems restoring or saving data"
 surface_payload_title = "A tab could not be restored"
 surface_payload_body = "In workspace \"{}\", surface {} started empty because its saved contents could not be read. The saved data is kept. Cause: {}"
@@ -8131,3 +8225,36 @@ installing = "Installing…"
 canceled = "Confirmation canceled."
 failed = "System confirmation failed. {}"
 unavailable = "Your system has no authentication method available. {}"
+
+[settings.keybindings.sub_event]
+intro = "Press a sub event's shortcut in a main window and its action runs in every display window attached to that window, not in the main window."
+slot_label = "Sub event {}:"
+action_send_key = "Send a key"
+action_next_tab = "Next tab"
+action_prev_tab = "Previous tab"
+
+[display_window]
+new = "New display window"
+list_menu_item = "Display windows…"
+list_title = "Display windows"
+list_empty_title = "No display window layouts"
+list_empty_body = "When you close a display window, its layout stays here so you can open it again."
+list_state_open = "Open"
+list_open = "Open"
+list_show = "Show"
+list_delete = "Delete"
+list_delete_disabled = "Close its window first to delete it."
+delete_title = "Delete layout?"
+delete_body = "The layout of '{}' will be deleted. You can't undo this."
+delete_confirm = "Delete"
+attach_to_main = "Attach to main window"
+attach_to = "Attach to"
+attach_window = "Window {} · {}"
+attach_no_main = "No main window is open."
+detach = "Detach from main window"
+pin_workspace = "Pin to main window's current workspace"
+pin_pane = "Pin to main window's current pane"
+pin_tab = "Pin to main window's current tab"
+pin_surface = "Pin to main window's current surface"
+unpin = "Unpin"
+unpin_disabled = "This tab isn't pinned."

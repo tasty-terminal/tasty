@@ -36,6 +36,8 @@ pub struct SplitSpec {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum DomainEvent {
+    #[serde(rename = "structure.received")]
+    StructureReceived { tree: Box<crate::TransferTree> },
     #[serde(rename = "structure.replaced")]
     StructureReplaced {
         replacement: crate::Replacement,
@@ -261,6 +263,7 @@ impl DomainEvent {
     /// Immutable content referenced by this fact. The storage adapter pins these in its commit.
     pub fn data_refs(&self) -> Vec<DataRef> {
         match self {
+            Self::StructureReceived { tree } => tree.data_refs(),
             Self::UndoRecordAdded { record } => record.capture.data_refs().collect(),
             Self::TabCreated { surface, .. } | Self::SurfaceSplit { surface, .. } => {
                 surface.data.into_iter().collect()
@@ -302,6 +305,7 @@ impl DomainEvent {
 
     /// 이 빌드가 아는 모든 type tag. codec은 이 밖의 tag를 거절한다.
     pub const TAGS: &'static [&'static str] = &[
+        "structure.received",
         "structure.replaced",
         "undo.added",
         "undo.consumed",
@@ -350,6 +354,7 @@ impl DomainEvent {
 
     pub fn type_tag(&self) -> &'static str {
         match self {
+            Self::StructureReceived { .. } => "structure.received",
             Self::StructureReplaced { .. } => "structure.replaced",
             Self::UndoRecordAdded { .. } => "undo.added",
             Self::UndoRecordConsumed { .. } => "undo.consumed",

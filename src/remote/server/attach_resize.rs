@@ -8,16 +8,7 @@ use crate::runtime::engine_access::EngineMut;
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag};
 use tasty_ipc::stream_hub::{PushResult, StreamHub};
 
-/// 한 engine에서 크기 요청을 처리한 결과.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AttachResizeOutcome {
-    /// grid를 바꿨거나 이미 같은 크기라 tap이 Resize로 응답한다.
-    Answered,
-    /// 이 engine의 점유에 그 surface가 없다. 다른 engine이 처리할 수 있다.
-    NotHere,
-    /// 점유자가 아니거나 terminal이 아니라 적용하지 않았다. 호출자가 거절을 회신한다.
-    Rejected,
-}
+pub(crate) use tasty_attach_host::terminal::AttachResizeOutcome;
 
 impl EngineMut<'_> {
     /// 점유를 확인한 뒤 실제 PTY 크기 변경을 시도한다. OS PTY 적용 성공은 확인하지 않는다.
@@ -28,21 +19,30 @@ impl EngineMut<'_> {
         cols: usize,
         rows: usize,
     ) -> AttachResizeOutcome {
-        let Some(ws) = self.live.occupancy.workspace_of_surface(remote_surface_id) else {
-            return AttachResizeOutcome::NotHere;
-        };
-        if self.live.occupancy.workspace_holder(ws) != Some(client_id) {
-            return AttachResizeOutcome::Rejected;
-        }
+        use tasty_attach_host::terminal::{TerminalHost, ready};
         if self
-            .runtime
-            .terminals
-            .resize_for_attach(remote_surface_id, cols, rows)
+            .live
+            .occupancy
+            .workspace_of_surface(remote_surface_id)
+            .is_none()
+            && self.holds_offered_terminal(client_id, remote_surface_id)
         {
-            AttachResizeOutcome::Answered
-        } else {
-            AttachResizeOutcome::Rejected
+            return if ready(&self.live.occupancy, client_id, remote_surface_id)
+                && TerminalHost::resize(&mut self.runtime.terminals, remote_surface_id, cols, rows)
+            {
+                AttachResizeOutcome::Answered
+            } else {
+                AttachResizeOutcome::Rejected
+            };
         }
+        tasty_attach_host::terminal::resize_workspace(
+            &mut self.runtime.terminals,
+            &self.live.occupancy,
+            client_id,
+            remote_surface_id,
+            cols,
+            rows,
+        )
     }
 }
 

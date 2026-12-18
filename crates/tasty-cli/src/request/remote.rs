@@ -47,6 +47,54 @@ mod tests {
     }
 
     #[test]
+    fn reverse_terminal_offer_uses_a_single_surface_and_preserves_no_reconnect() {
+        let (method, params) = sent(&[
+            "tasty",
+            "remote",
+            "attach",
+            "42",
+            "--into-gui",
+            "--profile",
+            "peer",
+            "--reverse",
+            "--no-reconnect",
+        ]);
+        assert_eq!(method, "remote.offer_surface");
+        assert_eq!(
+            params,
+            json!({"surface_id":42,"profile":"peer","no_reconnect":true})
+        );
+    }
+
+    #[test]
+    fn reverse_attach_only_offers_an_explicit_local_workspace() {
+        let base = [
+            "tasty",
+            "remote",
+            "attach",
+            "--into-gui",
+            "--profile",
+            "peer",
+            "--reverse",
+        ];
+        assert!(Cli::try_parse_from(base).is_err());
+        assert!(Cli::try_parse_from(base.into_iter().chain(["--new-workspace"])).is_err());
+        let (method, params) = sent(&[
+            "tasty",
+            "remote",
+            "attach",
+            "--into-gui",
+            "--profile",
+            "peer",
+            "--reverse",
+            "--workspace",
+            "42",
+        ]);
+        assert_eq!(method, "remote.offer_workspace");
+        assert_eq!(params, json!({"workspace_id":42,"profile":"peer"}));
+    }
+
+    #[test]
     fn a_target_without_a_port_asks_the_gui_to_open_the_tunnel() {
         let (method, params) = sent(&[
             "tasty",

@@ -118,6 +118,7 @@ fn paint_ws_count_badge(p: &egui::Painter, theme: &Theme, row: egui::Rect, label
 /// (이름, 완료 배지 수, 활성, 원격 미러).
 fn entry(name: &str, completion: usize, active: bool, mirror: bool) -> WorkspaceEntryView {
     WorkspaceEntryView {
+        closing: false,
         loading_since: None,
         name: name.to_owned(),
         subtitle: String::new(),

@@ -276,6 +276,29 @@ pub fn all_defs() -> &'static [PopupDef] {
                 on_close: Some(crate::adapters::ui::search_bar::on_close_search_bar),
             },
             PopupDef {
+                id:super::display_windows::ID,
+                keymap:None,
+                decl: PopupDecl {
+                    outside_click:PopupOutsideClick::Unfocus,
+                    sticky_focus:false,
+                    chrome:PopupChrome::TitleBar,
+                    drag_handle:PopupDragHandle::TitleBar,
+                    resizable:false,
+                    min_size:None,
+                    shell:PopupShell::InfoPanel,
+                    content_margin:PopupContentMargin::None,
+                    ..host_decl(popup_size(egui::vec2(440.0,240.0)))
+                },
+                title_key:"display_window.list_title",
+                fullscreen_stage:None,title_fn:None,
+                sizer:Some(super::display_windows::size),
+                drag_region:None,on_open:None,
+                draw_fn:|ui,state,_,_|super::display_windows::draw(ui,&mut state.dialogs.displays),
+                #[cfg(debug_assertions)]
+                debug_payload:None,
+                on_close:None,
+            },
+            PopupDef {
                 id: crate::adapters::ui::info_modal::INFO_MODAL_ID,
                 keymap: None,
                 decl: PopupDecl {
@@ -548,9 +571,12 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: None,
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, _, cx| super::remote_attach::draw_remote_attach_popup(
-                    ui, state.webview_identity.clone(), |request| super::remote_attach::enqueue(state, request), &mut cx.keys,
-                ),
+                draw_fn: |ui, state, engine, cx| {
+                    let local = super::remote_attach::local_target(state, engine);
+                    super::remote_attach::draw_remote_attach_popup(
+                        ui, state.webview_identity.clone(), |request| super::remote_attach::enqueue(state, request), &mut cx.keys, local,
+                    )
+                },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: Some(|ctx, state, engine, _| {

@@ -316,6 +316,21 @@ impl crate::app::App {
 
     fn finish_structural_intent(&mut self, mut result: IntentResult) {
         result.finish_completion();
+        if let Some(next) = result.view.as_mut()
+            && let Some(draft) = next.local_draft.take()
+            && let Some(context) = self.engines_mut().resolve(result.engine)
+            && let Some(view) = context.view
+            && view.state.matches_identity(&next.view)
+        {
+            if !context.state.attach_pending.settle_local(
+                draft,
+                next.activate_surface,
+                result.response.error.is_some(),
+            ) {
+                next.activate_surface = None;
+            }
+            view.mark_dirty();
+        }
         if result.response.error.is_none()
             && let Some(surface) = result
                 .response
@@ -350,7 +365,13 @@ impl crate::app::App {
         {
             view.state.close_requested = true;
         }
+        let prior = if result.origin.is_user() {
+            self.linked_selection(result.engine)
+        } else {
+            None
+        };
         self.activate_completed_intent(&mut result);
+        self.relay_selection(result.engine, prior);
         if let Some(error) = result.response.error
             && let Some(context) = self.engines_mut().resolve(result.engine)
         {
@@ -368,7 +389,19 @@ impl crate::app::App {
         }
     }
 
+    pub(crate) fn rebind_moved_mirrors(&mut self) {
+        for (row, from, to) in self.journal.take_mirror_moves() {
+            if self.engines.pending_id() == Some(to) {
+                self.journal.mirror_moves.push((row, from, to));
+                continue;
+            }
+            if let Ok(target) = self.mirror_install_target(Some(to), Some(row), None, false) {
+                self.state.mirror_attempts.rebind_row(row, from, &target);
+            }
+        }
+    }
     fn reconcile_journal_views(&mut self) {
+        self.rebind_moved_mirrors();
         for (engine, replacement) in std::mem::take(&mut self.journal.replacements) {
             if let Some(context) = self.engines_mut().resolve(engine) {
                 context
@@ -539,6 +572,7 @@ mod preset_failure_tests {
 
     fn continuation(view: &crate::view::state::ViewState) -> IntentViewContinuation {
         IntentViewContinuation {
+            local_draft: None,
             remote_request: None,
             view: view.identity(),
             selection: std::sync::Weak::new(),

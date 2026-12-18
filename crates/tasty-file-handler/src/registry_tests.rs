@@ -211,6 +211,15 @@ fn handlers_for_priority_tiebreak_uses_owner_order() {
     assert_eq!(owners[0], "user/my-viewer");
     assert_eq!(owners[1], "com.example.x/viewer");
     assert_eq!(owners[2], MD_VIEWER_ID);
+    reg.set_user_open_placement(
+        &HandlerId(MD_VIEWER_ID.into()),
+        Some(crate::OpenPlacement::PaneLeft),
+    );
+    let changed = reg.handlers_for(&DetectorId("markdown".into()));
+    assert_eq!(
+        changed.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
+        owners
+    );
 }
 
 #[test]
@@ -799,4 +808,47 @@ fn a_user_patch_wins_over_a_plugin_that_contributes_later_without_a_reload() {
         viewer.priority, 10,
         "다시 contribute 한 plugin 이 user patch 를 덮으면 안 된다"
     );
+}
+
+#[test]
+fn placement_only_round_trips_without_changing_the_plugin_or_sort_order() {
+    let reg = FileHandlerRegistry::new();
+    install_markdown_plugin(&reg);
+    let id = HandlerId(MD_VIEWER_ID.into());
+    assert_eq!(
+        reg.handler(&id).unwrap().open_placement,
+        crate::OpenPlacement::NewTab
+    );
+    for value in [
+        "new_tab",
+        "surface_up",
+        "surface_down",
+        "surface_left",
+        "surface_right",
+        "pane_up",
+        "pane_down",
+        "pane_left",
+        "pane_right",
+        "new_workspace",
+    ] {
+        let text = format!("[[handler]]\nid='{MD_VIEWER_ID}'\nopen_placement='{value}'");
+        assert!(reg.replace_user_config_text(&text).unwrap().is_empty());
+        let item = reg.handler(&id).unwrap();
+        assert!(matches!(item.owner, HandlerOwner::Plugin(_)));
+        assert_eq!(item.priority, 50);
+        assert!(matches!(item.action, HandlerAction::OpenSurface { .. }));
+        reg.set_user_handler_disabled(&id, true);
+        reg.clear_user_handler_override(&id);
+        let saved = reg.export_user_config();
+        assert!(saved.contains(value) && !saved.contains("action"));
+        assert!(
+            reg.replace_user_config_text(&text.replace(value, "nowhere"))
+                .is_err()
+        );
+        assert_eq!(reg.export_user_config(), saved);
+        reg.set_user_open_placement(&id, None);
+        assert!(reg.export_user_config().is_empty());
+        reg.set_user_open_placement(&id, Some(item.open_placement));
+        assert_eq!(reg.export_user_config(), saved);
+    }
 }

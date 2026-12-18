@@ -1,9 +1,5 @@
 //! 디스플레이 윈도우 레이아웃 장부. 메인 슬롯 장부(`known_slots`)와 같은 모양으로 디스플레이 stream마다
 //! 은퇴·손상 여부와 보관 목록 요약을 든다. 은퇴하거나 손상된 번호도 장부에 남아 다시 발급되지 않는다.
-#![allow(
-    dead_code,
-    reason = "display windows read, reserve and summarize ledger entries once they can be opened"
-)]
 
 use crate::runtime::layout_stream::DisplayId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,6 +67,7 @@ impl DisplayLedger {
 
     /// 새 디스플레이 레이아웃 번호. 장부의 모든 번호(은퇴·손상 포함)와 예약 중인 번호보다 크다.
     /// u32 끝에 닿으면 발급하지 않는다.
+    #[cfg(any(feature = "gui", test))]
     pub(crate) fn reserve(&mut self) -> Option<DisplayId> {
         let highest = self
             .entries
@@ -89,6 +86,7 @@ impl DisplayLedger {
     }
 
     /// 열기에 실패해 stream이 생기지 않은 예약을 푼다. 이미 장부에 온 번호는 그대로 남는다.
+    #[cfg(any(feature = "gui", test))]
     pub(crate) fn release(&mut self, id: DisplayId) {
         self.reserved.remove(&id);
     }
@@ -98,6 +96,7 @@ impl DisplayLedger {
     }
 
     /// 다시 열 수 있는 디스플레이 레이아웃(은퇴·손상 아님), 번호 순(만든 순).
+    #[cfg(any(feature = "gui", test))]
     pub(crate) fn kept(&self) -> impl Iterator<Item = (DisplayId, &DisplayLedgerEntry)> + '_ {
         self.entries
             .iter()
@@ -142,6 +141,7 @@ impl DisplayLedger {
     }
 }
 
+#[cfg(feature = "gui")]
 impl super::JournalApplication {
     /// 새 디스플레이 레이아웃 번호를 예약한다. 고갈되면 `None`이다.
     pub(crate) fn reserve_display_id(&mut self) -> Option<DisplayId> {

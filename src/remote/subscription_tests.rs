@@ -494,3 +494,30 @@ pub(crate) fn retire_target(engine: &mut EngineMut<'_>, sid: u32, client: u32) {
         .replace(sid, tasty_terminal::Terminal::new_detached(80, 24), None);
     engine.live.occupancy.release_all_for_client(client);
 }
+
+#[test]
+fn a_reverse_terminal_offers_one_leaf_and_never_grants_the_parent_workspace() {
+    let (_, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    let hub = StreamHub::new();
+    let (sid, _input) = terminal_with_input(&mut engine);
+    let client = hub.alloc_id();
+    let rx = hub.register_provider(client, Some(sid));
+    engine.attach_surface_for_stream(sid, client, &hub);
+    let descriptor = rx.try_recv().unwrap();
+    assert_eq!(descriptor.tag, StreamTag::Control);
+    let value: serde_json::Value = serde_json::from_slice(&descriptor.payload).unwrap();
+    assert_eq!(value["tree"]["panes"][0]["tabs"][0]["layout"]["id"], sid);
+    assert_eq!(value["surfaces"].as_array().unwrap().len(), 1);
+    assert_eq!(value["surfaces"][0]["role"], "terminal");
+    assert_eq!(engine.live.occupancy.workspace_held_by(client), None);
+    assert!(engine.holds_offered_terminal(client, sid));
+    assert!(!engine.holds_offered_terminal(client, sid + 1));
+    let first = rx.try_recv().unwrap();
+    assert_eq!(
+        tasty_ipc::stream::decode_mux(&first.payload).unwrap().0,
+        sid
+    );
+    hub.unregister(client);
+    assert!(!engine.holds_offered_terminal(client, sid));
+}

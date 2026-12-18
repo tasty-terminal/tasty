@@ -94,9 +94,18 @@ pub(crate) enum AppEvent {
     /// 요청 origin은 실패 안내 방법을 정한다. IPC는 완료 채널을, 사용자 요청은 None을 전달한다.
     #[cfg(feature = "gui")]
     CreateWindow(WindowRequestOrigin, Option<IpcCompletion>),
+    #[cfg(feature = "gui")]
+    Display(super::display::Request, Option<IpcCompletion>),
     /// CSD 닫기 버튼도 OS 닫기 이벤트와 같은 종료 경로를 사용한다.
     #[cfg(feature = "gui")]
     CloseWindow(winit::window::WindowId),
+    #[cfg(feature = "gui")]
+    MinimizeWindow(winit::window::WindowId),
+    #[cfg(feature = "gui")]
+    SubEvent(
+        tasty_settings::keybindings::SubEventSlot,
+        Vec<super::engine_registry::WindowAttachment>,
+    ),
     /// 사용자 단축키로 읽은 스크립트를 Lua 워커에 전달한다. 실패는 `window`의 토스트로만 보인다.
     #[cfg(feature = "gui")]
     RunLuaScript {

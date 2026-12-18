@@ -7,7 +7,7 @@ use super::forward::RemoteTarget;
 use super::wire::send_control_frame;
 use crate::app::App;
 use crate::ipc::stream;
-use crate::ipc::stream::{StreamControl, StreamTag};
+use crate::ipc::stream::{AttachRequest, StreamControl, StreamTag};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tasty_ipc::client::{BulkConnection, BulkOpener};
 
@@ -60,20 +60,20 @@ impl App {
         };
         let total = chunks.len() as u32;
         for (seq, chunk) in chunks.into_iter().enumerate() {
-            let msg = serde_json::json!({
-                "event": "capture_chunk",
-                "upload_id": upload_id,
-                "seq": seq as u32,
-                "total": total,
-                "data_b64": base64::engine::general_purpose::STANDARD.encode(chunk),
-            });
+            let msg = AttachRequest::CaptureChunk {
+                upload_id,
+                seq: seq as u32,
+                total,
+                data_b64: base64::engine::general_purpose::STANDARD.encode(chunk),
+            }
+            .into_control()?;
             send_control_frame(&frame_tx, &msg)?;
         }
-        let commit = serde_json::json!({
-            "event": "capture_commit",
-            "upload_id": upload_id,
-            "file_name": file_name,
-        });
+        let commit = AttachRequest::CaptureCommit {
+            upload_id,
+            file_name: file_name.into(),
+        }
+        .into_control()?;
         send_control_frame(&frame_tx, &commit)?;
         if let Some(session) = self
             .remote

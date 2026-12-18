@@ -390,15 +390,15 @@ impl crate::app::App {
             let set = mine(engine.core);
             let hosts = hosts_of(engine.core);
             main.state.explorer_views.set_remote_writable(&set, &hosts);
-            engine.remote.explorer_writable = set;
-            engine.remote.explorer_hosts = hosts;
+            engine.remote.client.explorer_writable = set;
+            engine.remote.client.explorer_hosts = hosts;
         }
         for (state, engine) in self.engines_mut().parked_sessions() {
             let set = mine(engine.core);
             let hosts = hosts_of(engine.core);
             state.explorer_views.set_remote_writable(&set, &hosts);
-            engine.remote.explorer_writable = set;
-            engine.remote.explorer_hosts = hosts;
+            engine.remote.client.explorer_writable = set;
+            engine.remote.client.explorer_hosts = hosts;
         }
     }
 }

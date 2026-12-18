@@ -1667,6 +1667,30 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_banner_still_settles_its_owner_and_advances_the_queue_once() {
+        let mut mgr = BannerManager::new();
+        let scope = BannerScope::Surface(201);
+        let first = open(&mut mgr, plugin_mesh("notice", scope.clone(), None));
+        let next = open(&mut mgr, plugin_mesh("next", scope.clone(), None));
+        let layout = LayoutContext::window_only();
+        let ctx = egui::Context::default();
+        let theme = crate::theme::theme();
+        let _frame = ctx.run(egui::RawInput::default(), |ctx| {
+            mgr.draw(ctx, &layout, &theme, None, false, &[]);
+        });
+        assert!(mgr.plugin_mesh_slots.is_empty());
+        assert!(mgr.drain_closed_plugin_banners().is_empty());
+        assert!(mgr.close_by_instance(first, BannerCloseReason::UserClose));
+        assert_eq!(
+            mgr.drain_closed_plugin_banners(),
+            [(first, BannerCloseReason::UserClose)]
+        );
+        assert_eq!(mgr.shown_banners().next().unwrap().instance_id.0, next);
+        assert!(!mgr.close_by_instance(first, BannerCloseReason::UserClose));
+        assert!(mgr.drain_closed_plugin_banners().is_empty());
+    }
+
+    #[test]
     fn plugin_ttl_expiry_records_close_reason() {
         let mut mgr = BannerManager::new();
         let scope = BannerScope::Surface(9);

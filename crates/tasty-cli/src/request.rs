@@ -50,6 +50,29 @@ pub(crate) const WEBHOOK_CONFIG_DEPRECATED: &str =
 /// `--into-gui`(원격 GUI mirror 위임)뿐이다.
 fn remote_command_to_method_params(command: &RemoteCommands) -> (&'static str, serde_json::Value) {
     match command {
+        RemoteCommands::Attach {
+            reverse: true,
+            surface,
+            no_reconnect,
+            workspace,
+            profile,
+            ..
+        } => {
+            let (method, mut params) = match surface {
+                Some(id) => (
+                    "remote.offer_surface",
+                    serde_json::json!({"surface_id":id,"profile":profile}),
+                ),
+                None => (
+                    "remote.offer_workspace",
+                    serde_json::json!({"workspace_id":workspace,"profile":profile}),
+                ),
+            };
+            if *no_reconnect {
+                params["no_reconnect"] = true.into();
+            }
+            (method, params)
+        }
         attach if attach.gui_opens_tunnel() => ("remote.attach", remote::attach_params(attach)),
         RemoteCommands::Attach {
             workspace,
@@ -83,6 +106,29 @@ fn remote_command_to_method_params(command: &RemoteCommands) -> (&'static str, s
             );
             ("remote.workspaces.noop", serde_json::json!({}))
         }
+        RemoteCommands::ReleaseMarker {
+            surface,
+            granted_seq,
+        } => (
+            "attach.release_marker",
+            serde_json::json!({"surface_id":surface,"granted_seq":granted_seq}),
+        ),
+        RemoteCommands::Control {
+            workspace,
+            granted_seq,
+            shared,
+        } => (
+            "attach.workspace_control",
+            serde_json::json!({"workspace_id":workspace,"granted_seq":granted_seq,"shared":shared}),
+        ),
+        RemoteCommands::Occupy { workspace } => (
+            "attach.occupy_workspace",
+            serde_json::json!({"workspace_id":workspace}),
+        ),
+        RemoteCommands::Release { workspace } => (
+            "attach.release_workspace",
+            serde_json::json!({"workspace_id":workspace}),
+        ),
         RemoteCommands::Refusals => ("remote.refusals", serde_json::json!({})),
         RemoteCommands::Disconnect { workspace } => (
             "remote.disconnect",
@@ -316,6 +362,10 @@ pub fn command_to_request(command: &Commands) -> JsonRpcRequest {
         Commands::Unset { command } => unset_command_to_method_params(command),
         Commands::SurfaceMeta { command } => surface_meta_command_to_method_params(command),
         Commands::Surface { command } => match command {
+            SurfaceCommands::Power { surface, state } => (
+                "surface.power",
+                serde_json::json!({"surface_id":surface,"state":state}),
+            ),
             SurfaceCommands::OpenFile {
                 surface,
                 kind,
@@ -623,8 +673,10 @@ fn close_command_to_method_params(command: &CloseCommands) -> (&'static str, ser
 fn list_command_to_method_params(command: &ListCommands) -> (&'static str, serde_json::Value) {
     match command {
         ListCommands::Workspaces => ("workspace.list", serde_json::json!({})),
+        ListCommands::Pins { window } => ("pin.list", serde_json::json!({"window_id":window})),
         ListCommands::Windows => ("window.list", serde_json::json!({})),
-        ListCommands::Tree => ("tree", serde_json::json!({})),
+        ListCommands::Tree { all: true } => ("window.tree", serde_json::json!({})),
+        ListCommands::Tree { all: false } => ("tree", serde_json::json!({})),
         ListCommands::Surfaces => ("surface.list", serde_json::json!({})),
         ListCommands::SurfaceKinds => ("surface.kinds", serde_json::json!({})),
         ListCommands::Panes => ("pane.list", serde_json::json!({})),
@@ -1037,6 +1089,13 @@ mod workflow_submit_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pins_require_an_explicit_window() {
+        let (method, params) =
+            list_command_to_method_params(&ListCommands::Pins { window: u64::MAX });
+        assert_eq!(method, "pin.list");
+        assert_eq!(params, serde_json::json!({"window_id":u64::MAX}));
+    }
 
     /// 환경변수의 원래 값을 저장하고 패닉 시에도 복원한다. 단순 삭제하면 실행 환경을 잃는다.
     struct SurfaceIdEnvGuard(Option<std::ffi::OsString>);
@@ -1629,5 +1688,15 @@ mod tests {
         let req = command_to_request(&cmd);
         assert_eq!(req.method, "terminal.parent");
         assert_eq!(req.params["surface"].as_u64(), Some(5000));
+    }
+}
+
+#[test]
+fn only_explicit_all_reads_saved_layouts() {
+    for (all, method) in [(false, "tree"), (true, "window.tree")] {
+        assert_eq!(
+            list_command_to_method_params(&ListCommands::Tree { all }),
+            (method, serde_json::json!({}))
+        );
     }
 }

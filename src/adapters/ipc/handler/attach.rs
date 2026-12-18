@@ -18,6 +18,113 @@ fn require_client_id(
     super::params::require_u32(params, "client_id", id)
 }
 
+pub(crate) fn release_marker(
+    engine: &mut EngineMut<'_>,
+    caller: &crate::ipc::caller::CallerContext,
+    id: serde_json::Value,
+    params: &serde_json::Value,
+) -> JsonRpcResponse {
+    if !matches!(caller, crate::ipc::caller::CallerContext::Local { .. }) {
+        return JsonRpcResponse::error(id, -32020, "local owner required");
+    }
+    let surface = match require_surface_id(params, &id) {
+        Ok(value) => value,
+        Err(err) => return err,
+    };
+    let Some(sequence) = super::params::read_int::<u64>(params, "granted_seq")
+        .ok()
+        .flatten()
+    else {
+        return JsonRpcResponse::invalid_params(id, "expected granted_seq");
+    };
+    let released = engine.live.occupancy.release_marker(surface, sequence);
+    JsonRpcResponse::success(id, json!({"released":released,"surface_id":surface}))
+}
+
+pub(crate) fn workspace_control(
+    engine: &mut EngineMut<'_>,
+    caller: &crate::ipc::caller::CallerContext,
+    id: serde_json::Value,
+    params: &serde_json::Value,
+) -> JsonRpcResponse {
+    if !matches!(caller, crate::ipc::caller::CallerContext::Local { .. }) {
+        return JsonRpcResponse::error(id, -32020, "local workspace owner required");
+    }
+    let workspace = match super::params::require_u32(params, "workspace_id", &id) {
+        Ok(w) => w,
+        Err(e) => return e,
+    };
+    let (Some(seq), Some(shared)) = (
+        super::params::read_int::<u64>(params, "granted_seq")
+            .ok()
+            .flatten(),
+        params["shared"].as_bool(),
+    ) else {
+        return JsonRpcResponse::invalid_params(id, "expected granted_seq and shared");
+    };
+    if !engine
+        .live
+        .occupancy
+        .set_shared_structure(workspace, seq, shared)
+    {
+        return JsonRpcResponse::error(id, -32020, "workspace grant expired or unavailable");
+    }
+    JsonRpcResponse::success(
+        id,
+        json!({"workspace_id":workspace,"granted_seq":seq,"shared":shared}),
+    )
+}
+
+/// Workspace markers follow the authenticated principal. Local claimed agent names are
+/// telemetry only and cannot stand in for a plugin or a token-authenticated agent.
+pub(crate) fn workspace_soft(
+    engine: &mut EngineMut<'_>,
+    caller: &crate::ipc::caller::CallerContext,
+    id: serde_json::Value,
+    params: &serde_json::Value,
+    acquire: bool,
+) -> JsonRpcResponse {
+    use crate::ipc::caller::CallerContext;
+    let workspace = match super::params::require_u32(params, "workspace_id", &id) {
+        Ok(w) => w,
+        Err(err) => return err,
+    };
+    let principal = match caller {
+        CallerContext::Local { .. } => "local".to_owned(),
+        CallerContext::Plugin { plugin_id } => format!("plugin:{plugin_id}"),
+        CallerContext::Agent { agent_id, .. } => format!("agent:{agent_id}"),
+    };
+    let result = if acquire {
+        let Some(ws) = engine
+            .core
+            .local_workspaces()
+            .iter()
+            .find(|ws| ws.id == workspace)
+        else {
+            return JsonRpcResponse::invalid_params(id, "unknown local workspace");
+        };
+        let members = ws.all_surface_ids();
+        engine
+            .live
+            .occupancy
+            .occupy_workspace_soft(workspace, &members, &principal)
+            .map(|seq| json!({"workspace_id":workspace,"tier":"soft","granted_seq":seq}))
+    } else {
+        let owner = (!matches!(caller, CallerContext::Local { .. })).then_some(principal.as_str());
+        engine
+            .live
+            .occupancy
+            .release_workspace_soft(workspace, owner)
+            .map(|released| json!({"workspace_id":workspace,"released":released}))
+    };
+    match result {
+        Ok(value) => JsonRpcResponse::success(id, value),
+        Err(_) => {
+            JsonRpcResponse::error(id, -32020, "workspace or one of its surfaces is occupied")
+        }
+    }
+}
+
 /// `attach.acquire` { surface_id, client_id } → 배타 lock 획득(동시 attach 거부).
 pub(crate) fn handle_acquire(
     engine: &mut EngineMut<'_>,
@@ -133,30 +240,10 @@ fn forced_detach_result(
     })
 }
 
-/// attach 대상 포트가 이 인스턴스의 IPC 포트면 처리를 시작하기 전에 거절 응답을 만든다.
-/// 자기 자신을 mirror하면 그 mirror가 원본 workspace를 점유해 로컬 입력이 막힌다.
-/// 연결 직전의 `connect_unless_self` 검사는 비동기로 해석한 엔드포인트에 계속 적용한다.
-#[cfg(feature = "gui")]
-pub(crate) fn refuse_own_port(
-    own_port: Option<u16>,
-    port: u16,
-    id: serde_json::Value,
-) -> Option<JsonRpcResponse> {
-    (own_port == Some(port)).then(|| {
-        JsonRpcResponse::invalid_params(
-            id,
-            format!(
-                "attach target port {port} is this instance's own IPC port; attaching to itself is refused"
-            ),
-        )
-    })
-}
-
-/// `attach.into_gui`의 대상 port와 원격 workspace를 읽고 자기 포트를 거절한다.
+/// 대상 포트와 workspace 인자만 검사한다.
 /// GUI App 층만 사용한다. 헤드리스에는 mirror 큐를 처리할 쪽이 없어 engine 처리기에 arm을 두지 않는다.
 #[cfg(feature = "gui")]
 pub(crate) fn into_gui_target(
-    own_port: Option<u16>,
     id: &serde_json::Value,
     params: &serde_json::Value,
 ) -> Result<(u16, u32), JsonRpcResponse> {
@@ -170,9 +257,6 @@ pub(crate) fn into_gui_target(
         }
     };
     let workspace = super::params::require_u32(params, "workspace", id)?;
-    if let Some(refused) = refuse_own_port(own_port, port, id.clone()) {
-        return Err(refused);
-    }
     Ok((port, workspace))
 }
 
@@ -210,33 +294,40 @@ pub(crate) fn into_gui_queued(id: serde_json::Value, port: u16, workspace: u32) 
 
 /// surface와 workspace 점유 목록을 함께 반환한다.
 pub(crate) fn handle_list(engine: &EngineRead<'_>, id: serde_json::Value) -> JsonRpcResponse {
-    let arr: Vec<_> = engine
-        .live
-        .occupancy
+    use tasty_ipc::stream::rpc::SurfaceLock;
+    let occupancy = &engine.live.occupancy;
+    let arr: Vec<_> = occupancy
         .locks_snapshot()
         .into_iter()
-        .map(|(sid, l)| {
-            json!({
-                "surface_id": sid,
-                "holder": l.holder,
-                "granted_seq": l.granted_seq,
-            })
+        .map(|(surface_id, l)| SurfaceLock {
+            surface_id,
+            holder: l.holder,
+            granted_seq: l.granted_seq,
         })
         .collect();
-    let workspaces: Vec<_> = engine
-        .live
-        .occupancy
+    let workspaces: Vec<_> = occupancy
         .workspaces_snapshot()
         .into_iter()
         .map(|(ws, l)| {
             json!({
                 "workspace_id": ws,
+                "shared": !engine.live.occupancy.blocks_structure(ws),
                 "holder": l.holder,
                 "granted_seq": l.granted_seq,
             })
         })
         .collect();
-    JsonRpcResponse::success(id, json!({ "attached": arr, "workspaces": workspaces }))
+    let markers: Vec<_> = engine
+        .live
+        .occupancy
+        .surface_markers()
+        .map(|(surface, seq)| json!({"surface_id":surface,"granted_seq":seq}))
+        .collect();
+    let soft: Vec<_>=engine.live.occupancy.soft_workspace_grants().map(|(workspace,owner,seq)|json!({"workspace_id":workspace,"owner":owner,"granted_seq":seq})).collect();
+    JsonRpcResponse::success(
+        id,
+        json!({ "attached": arr, "workspaces": workspaces, "soft_workspaces":soft,"soft_surfaces":markers }),
+    )
 }
 
 #[cfg(all(test, feature = "gui"))]

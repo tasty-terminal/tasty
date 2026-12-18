@@ -965,16 +965,16 @@ fn a_target_mismatch_is_a_permanent_failure() {
             .unwrap();
         assert!(status.success());
     }
-    let route = tasty_ssh::AttachRoute {
+    let route = crate::ssh::AttachRoute {
         ssh: script.clone(),
-        target: tasty_ssh::SshTarget::parse("fake-host"),
+        target: crate::ssh::SshTarget::parse("fake-host"),
         remote_tasty: "tasty".into(),
-        mode: tasty_ssh::PortMode::FileUnix,
+        mode: crate::ssh::PortMode::FileUnix,
         verify: false,
         debug: false,
         port_file: None,
     };
-    let error = tasty_ssh::connect_attach(&route, &tasty_ipc::remote_link::AttemptCancel::new())
+    let error = crate::ssh::connect_attach(&route, &tasty_ipc::remote_link::AttemptCancel::new())
         .map(drop)
         .expect_err("the targets differ");
     assert!(
@@ -998,7 +998,7 @@ fn a_target_mismatch_is_a_permanent_failure() {
 #[test]
 fn a_loopback_target_is_a_direct_endpoint_and_a_host_is_an_ssh_route() {
     let way = AttachWay::resolve(
-        tasty_ssh::SshTarget::parse("127.0.0.1:45123"),
+        crate::ssh::SshTarget::parse("127.0.0.1:45123"),
         "tasty",
         "auto",
         None,
@@ -1012,7 +1012,7 @@ fn a_loopback_target_is_a_direct_endpoint_and_a_host_is_an_ssh_route() {
     assert!(endpoint.endpoint().is_none(), "the token is read later");
     assert!(matches!(
         AttachWay::resolve(
-            tasty_ssh::SshTarget::parse("build-eu"),
+            crate::ssh::SshTarget::parse("build-eu"),
             "tasty",
             "auto",
             None

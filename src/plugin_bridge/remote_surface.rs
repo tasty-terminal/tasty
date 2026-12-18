@@ -27,6 +27,8 @@ pub struct RemoteSurface {
     pub display_name: Arc<Mutex<String>>,
     /// webview.set_url로 받은 URL. sync_webviews가 네이티브 WebView에 반영한다.
     pub webview_url: Arc<Mutex<Option<String>>>,
+    #[cfg(feature = "gui")]
+    pub(crate) document_revision: AtomicU64,
     /// webview.set_url의 선택 인자 label. host chrome이 URL 대신 보이는 문서 이름이다.
     /// url이 raw HTML이어도 chrome에 원문을 보이지 않도록 출처를 나눈다.
     #[cfg(feature = "gui")]
@@ -122,6 +124,8 @@ impl RemoteSurface {
             display_name: Arc::new(Mutex::new(initial_name)),
             webview_url: Arc::new(Mutex::new(None)),
             #[cfg(feature = "gui")]
+            document_revision: AtomicU64::new(0),
+            #[cfg(feature = "gui")]
             webview_label: Arc::new(Mutex::new(None)),
             #[cfg(feature = "gui")]
             webview_page_by_owner: Arc::new(AtomicBool::new(false)),
@@ -194,6 +198,8 @@ impl RemoteSurface {
             &WEBVIEW_URL_POISON_REPORTED,
         );
         *slot = url;
+        #[cfg(feature = "gui")]
+        self.document_revision.fetch_add(1, Ordering::Release);
         // 동기화가 URL과 출처를 한 스냅샷으로 읽도록 슬롯 락을 쥔 채 바꾼다.
         #[cfg(feature = "gui")]
         self.webview_explicit_reload

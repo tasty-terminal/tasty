@@ -33,45 +33,22 @@ pub(crate) mod test_rig;
 
 use std::time::Instant;
 
+use tasty_remote::ssh;
 use tasty_remote_profiles::{Passkeys, RemoteProfiles};
-use tasty_ssh as ssh;
 
 use crate::app::App;
 use crate::model::RemoteBinding;
 use crate::view::ui::View as _;
 use tasty_remote::client_session::SessionState;
 use tasty_remote::outbound::{AutoAttachOutcome, ReconnectSlot};
-use tasty_remote::refusal::RowNoticeKind;
 use tasty_remote::transport::{AttachEndpoint, AttachWay};
 
 pub(crate) use notice::{connect_failure_kind, failure_notice};
 pub(crate) use tasty_remote::pending_connection::FailureOrigin;
 
-fn reconnect_due(slot: Option<&ReconnectSlot>, now: Instant) -> bool {
-    match slot {
-        Some(slot) if slot.given_up => false,
-        Some(slot) => now >= slot.next_attempt,
-        None => true,
-    }
-}
-
-/// 다음 재연결을 예약할 시각. 슬롯이 없는 첫 시도는 현재 프레임에서 처리한다.
-fn reconnect_wakeup_at(slot: Option<&ReconnectSlot>) -> Option<Instant> {
-    match slot {
-        Some(slot) if slot.given_up => None,
-        Some(slot) => Some(slot.next_attempt),
-        None => None,
-    }
-}
-
-/// 재연결 구간이 시작된 뒤 재연결 시간이 지났는지.
-fn reconnect_window_elapsed(
-    slot: &ReconnectSlot,
-    now: Instant,
-    window: std::time::Duration,
-) -> bool {
-    now.saturating_duration_since(slot.started) >= window
-}
+#[cfg(test)]
+use tasty_remote::reconnect::reconnect_wakeup_at;
+use tasty_remote::reconnect::{reconnect_due, reconnect_window_elapsed};
 
 /// 아직 붙지 않은 저장된 원격 행이 보일 때 첫 연결을 시작할지. 보이게 되면 바로 연결한다. 재시작 뒤
 /// 복원된 활성 행, 창 포커스 전환, 이웃 행 선택도 같다. 한 번 실패한 행(`failed`)은 사용자가 그 행으로
@@ -125,12 +102,12 @@ impl App {
             .filter_map(|s| s.saved_row())
             .filter_map(|row| {
                 let slot = self.remote.reconnect.get(&row);
-                let deadline = slot.map(|slot| slot.started + window);
-                let next = reconnect_wakeup_at(slot).filter(|_| !self.remote.active.contains(&row));
-                match (next, deadline) {
-                    (Some(next), Some(deadline)) => Some((row, next.min(deadline))),
-                    (next, deadline) => next.or(deadline).map(|at| (row, at)),
-                }
+                tasty_remote::reconnect::next_deadline(
+                    slot,
+                    window,
+                    self.remote.active.contains(&row),
+                )
+                .map(|at| (row, at))
             })
             .collect()
     }
@@ -383,6 +360,7 @@ impl App {
             if session.core_state.has_workspace(row) {
                 session
                     .remote
+                    .client
                     .row_tokens
                     .entry(row)
                     .or_insert_with(|| std::sync::Arc::new(()));
@@ -601,10 +579,15 @@ impl App {
     pub(crate) fn drain_auto_attach_results(&mut self) {
         self.remote.reap_attempts();
         self.end_expired_reconnect_windows();
-        let stale: Vec<_> = self
-            .state
-            .mirror_attempts
-            .endpoint_snapshot()
+        // Results stay in the channel until the destination View can receive them.
+        let endpoints = self.state.mirror_attempts.endpoint_snapshot();
+        if endpoints
+            .iter()
+            .any(|(_, target)| self.journal.moving_row(target.row))
+        {
+            return;
+        }
+        let stale: Vec<_> = endpoints
             .into_iter()
             .filter(|(_, target)| !self.mirror_install_target_is_current(target))
             .map(|(token, target)| (token, target.row))
@@ -750,20 +733,14 @@ impl App {
         endpoint: AttachEndpoint,
     ) {
         let row = accepted.row;
-        // 연결 큐는 새 시도 번호를 발급한다. SSH 너머 자기 거절도 직접 포트의 거절(`record_self_refusal`)처럼
+        // 연결 큐는 새 시도 번호를 발급한다. handshake의 거절을
         // 요청이 받은 해석 시도 번호로 남기도록 그 번호를 대상에 싣는다.
         let target = crate::app::attach_client::pending::PendingMirrorInstall {
             resolve_attempt: Some(accepted.token.id()),
             ..target
         };
         let run = target.clone();
-        let port = endpoint.port();
-        // 자기 포트는 debug·release 모두 연결을 시도하기 전에 거절한다(직접 포트만 해당한다).
-        let Some(attach_result) = self.queue_endpoint_mirror(target, remote_ws, endpoint) else {
-            run.fail_run(format!("attach target port {port} is this instance"));
-            self.record_self_refusal(accepted, remote_ws, is_reconnect, port, false);
-            return;
-        };
+        let attach_result = self.queue_endpoint_mirror(target, remote_ws, endpoint);
         match attach_result {
             // 접수는 성공 설치가 아니다. 실패 이력은 pending 설치 성공 때만 해제한다.
             Ok(()) => {}
@@ -781,44 +758,6 @@ impl App {
                     }
                 }
             }
-        }
-    }
-
-    /// 거절을 IPC로 조회할 수 있게 남기고, 같은 대상을 매 프레임 다시 해석하지 않게 한다.
-    /// 첫 연결은 그 행으로 다시 옮길 때까지 기다리고, 재연결은 다른 재연결 실패와 같은 백오프를 따른다.
-    fn record_self_refusal(
-        &mut self,
-        accepted: &tasty_remote::outbound::AttemptRecord,
-        remote_ws: u32,
-        is_reconnect: bool,
-        port: u16,
-        via_ssh: bool,
-    ) {
-        self.remote
-            .refusals
-            .record(tasty_remote::refusal::AttachRefusal {
-                attempt: accepted.token.id(),
-                row_workspace: accepted.row,
-                remote_workspace: remote_ws,
-                port,
-                via_ssh,
-                reconnect: is_reconnect,
-            });
-        let (Some(row), Some(binding)) = (accepted.row, accepted.binding.as_ref()) else {
-            return;
-        };
-        self.remote.active.remove(&row);
-        let error = anyhow::anyhow!("attach target is this instance's own port {port}");
-        if is_reconnect {
-            self.remote
-                .refusals
-                .note(row, RowNoticeKind::SelfInstance, binding);
-            self.on_reconnect_attempt_failed(row, &error);
-        } else {
-            self.remote
-                .refusals
-                .note(row, RowNoticeKind::SelfInstance, binding);
-            self.remote.pending_reactivation.insert(row);
         }
     }
 
@@ -989,8 +928,8 @@ mod tests {
 
     #[test]
     fn absent_slot_schedules_no_wakeup_because_it_is_already_due() {
-        assert_eq!(reconnect_wakeup_at(None), None);
-        assert!(reconnect_due(None, Instant::now()));
+        assert_eq!(reconnect_wakeup_at::<()>(None), None);
+        assert!(reconnect_due::<()>(None, Instant::now()));
     }
 
     #[test]
@@ -1061,7 +1000,7 @@ mod tests {
 
     #[test]
     fn reconnect_due_when_no_slot_yet() {
-        assert!(reconnect_due(None, Instant::now()));
+        assert!(reconnect_due::<()>(None, Instant::now()));
     }
 
     #[test]
@@ -1099,101 +1038,9 @@ mod tests {
         };
         assert_eq!(
             notice::resolve_failure_kind(&error),
-            RowNoticeKind::ProfileMissing,
+            tasty_remote::refusal::RowNoticeKind::ProfileMissing,
             "{error}"
         );
         assert!(error.to_string().contains(&name), "{error}");
-    }
-}
-
-/// SSH 경로의 자기 판정 배선을 시험하는 가짜 `system.info` 상대.
-#[cfg(test)]
-pub(crate) mod fake_peer {
-    use std::io::{BufRead, BufReader, Write};
-
-    /// 요청 한 줄을 읽고 주어진 결과 한 줄을 돌려준다. 받은 요청 줄을 돌려준다.
-    pub(crate) fn serve_once(result: serde_json::Value) -> (u16, std::thread::JoinHandle<String>) {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
-        let port = listener.local_addr().expect("addr").port();
-        let handle = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accept");
-            let mut line = String::new();
-            BufReader::new(&stream).read_line(&mut line).expect("read");
-            let reply = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": result });
-            writeln!(&stream, "{reply}").expect("write");
-            line
-        });
-        (port, handle)
-    }
-
-    /// 연결 하나를 10초 안에 받는다. 오지 않으면 panic해, 요청을 건너뛴 호출자의 시험이 멈추지 않고 대역
-    /// 스레드의 join 실패로 끝난다. 받은 연결의 읽기에도 같은 상한을 건다.
-    fn accept_within_limit(listener: &std::net::TcpListener) -> std::net::TcpStream {
-        const LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
-        listener.set_nonblocking(true).expect("nonblocking");
-        let deadline = std::time::Instant::now() + LIMIT;
-        loop {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    stream.set_nonblocking(false).expect("blocking");
-                    stream.set_read_timeout(Some(LIMIT)).expect("read limit");
-                    return stream;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    assert!(
-                        std::time::Instant::now() < deadline,
-                        "no connection within {LIMIT:?}"
-                    );
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-                Err(error) => panic!("accept: {error}"),
-            }
-        }
-    }
-
-    /// 연결을 차례로 받아 연결마다 요청 한 줄을 읽고 `results`의 다음 결과 한 줄을 돌려준다. 받은 요청 줄을
-    /// 차례로 돌려준다. 연결마다 10초 안에 오지 않으면 대역 스레드가 panic한다.
-    pub(crate) fn serve_each(
-        results: Vec<serde_json::Value>,
-    ) -> (u16, std::thread::JoinHandle<Vec<String>>) {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
-        let port = listener.local_addr().expect("addr").port();
-        let handle = std::thread::spawn(move || {
-            let mut lines = Vec::new();
-            for result in results {
-                let stream = accept_within_limit(&listener);
-                let mut line = String::new();
-                BufReader::new(&stream).read_line(&mut line).expect("read");
-                let reply = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "result": result });
-                writeln!(&stream, "{reply}").expect("write");
-                lines.push(line);
-            }
-            lines
-        });
-        (port, handle)
-    }
-
-    /// 요청 한 줄을 받고 응답 없이 닫는 대역. 원격 포트에 리스너가 없을 때 ssh가 로컬 연결을 닫는
-    /// 모양이다.
-    pub(crate) fn close_after_request() -> (u16, std::thread::JoinHandle<()>) {
-        use std::io::BufRead;
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind");
-        let port = listener.local_addr().expect("addr").port();
-        let handle = std::thread::spawn(move || {
-            let (stream, _) = listener.accept().expect("accept");
-            let mut line = String::new();
-            std::io::BufReader::new(&stream)
-                .read_line(&mut line)
-                .expect("read");
-        });
-        (port, handle)
-    }
-
-    /// 바인드했다 놓은 포트. 묻지 않는 경로가 연결하면 거절돼 드러난다.
-    pub(crate) fn free_port() -> u16 {
-        std::net::TcpListener::bind(("127.0.0.1", 0))
-            .and_then(|listener| listener.local_addr())
-            .expect("free port")
-            .port()
     }
 }

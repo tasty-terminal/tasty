@@ -80,6 +80,11 @@ impl JournalApplication {
                 Some("pane") => tasty_presets::PresetKind::Pane,
                 _ => return Err("Missing or invalid 'kind' parameter".into()),
             };
+            if kind == tasty_presets::PresetKind::Workspace
+                && !crate::app::display::guards::display_allows_new_workspace(&session.persistence)
+            {
+                return Err(crate::app::display::guards::SINGLE_WORKSPACE.into());
+            }
             let name = params
                 .get("name")
                 .and_then(|value| value.as_str())
@@ -134,16 +139,11 @@ impl JournalApplication {
             {
                 return Err("preset cannot be applied to a remote mirror".into());
             }
-            if pending.request.method == "preset.apply"
-                && kind != tasty_presets::PresetKind::Workspace
+            if kind != tasty_presets::PresetKind::Workspace
                 && let Some(workspace) = target
                     .and_then(|pane| session.core_state.find_workspace_index_for_pane(pane))
                     .and_then(|index| session.core_state.workspace_at(index))
-                && session
-                    .live
-                    .occupancy
-                    .workspace_holder(workspace.id)
-                    .is_some()
+                && session.live.occupancy.blocks_structure(workspace.id)
             {
                 return Err(crate::ipc::handler::hard_occupied_denial(
                     workspace.id,

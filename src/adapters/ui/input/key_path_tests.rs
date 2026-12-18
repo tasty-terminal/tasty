@@ -6,11 +6,13 @@ fn every_field_bound() -> KeybindingSettings {
     let mut kb = KeybindingSettings::default();
     for (field, level) in KEYBINDING_LEVELS {
         if !matches!(level, FieldLevel::Numeric(_) | FieldLevel::NotAShortcut)
-            && *field != "script_bindings"
+            && !matches!(*field, "script_bindings" | "sub_events")
         {
             assert!(kb.set_field(field, "ctrl+alt+shift+f12"), "`{field}`");
         }
     }
+    kb.sub_events[0].key = "enter".into();
+    kb.sub_events[0].combo.push("ctrl+alt+shift+f10".into());
     kb.script_bindings
         .push(tasty_settings::keybindings::ScriptBinding {
             combo: "ctrl+alt+shift+f11".to_string(),
@@ -20,6 +22,12 @@ fn every_field_bound() -> KeybindingSettings {
 }
 
 fn bound(kb: &KeybindingSettings, field: &str) -> bool {
+    if field == "sub_events" {
+        return kb
+            .sub_events
+            .iter()
+            .any(|s| s.is_live() && !s.combo.is_empty());
+    }
     if field == "script_bindings" {
         return !kb.script_bindings.is_empty();
     }

@@ -17,6 +17,13 @@ pub(crate) mod stall_budget;
 pub(crate) mod thread_probe;
 pub(crate) mod view_record;
 mod worker;
+#[cfg(feature = "gui")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LayoutCut {
+    pub layout: crate::runtime::layout_stream::LayoutStream,
+    pub incarnation: u64,
+    pub revision: Option<u64>,
+}
 
 pub(crate) use error::JournalError;
 pub(crate) use identity::journal_database_path;
@@ -163,6 +170,8 @@ pub(crate) enum Work {
     },
     #[cfg(any(feature = "gui", test))]
     RetireEngine(EngineBinding),
+    #[cfg(feature = "gui")]
+    ReleaseBinding(EngineBinding),
     /// engine 없이 보관된 레이아웃 stream을 은퇴한다. stream이 없거나, 이미 은퇴했거나, incarnation이
     /// 다르면 아무것도 기록하지 않고 [`ResultValue::RetirementRefused`]로 답한다.
     #[cfg(feature = "gui")]
@@ -186,11 +195,18 @@ pub(crate) enum Work {
     SaveView(view_record::StoredView),
     #[cfg(test)]
     ReadEngine(String),
+    #[cfg(feature = "gui")]
+    ReadLayoutTrees(Vec<LayoutCut>),
     ReadCommand(String),
     ReadPayload(tasty_core::DataRef),
     /// 복원하지 못한 surface의 원본 payload를 다음 capture가 참조를 바꾼 뒤에도 남긴다.
     PreserveFailedPayload(tasty_core::DataRef),
     PutPreparation(PreparationInput),
+    PutPowerOn(
+        PreparationInput,
+        u32,
+        crate::runtime::surface_capture::RestoreLookup,
+    ),
     PutPayload(Vec<u8>),
     ClaimRetirement {
         stream: String,
@@ -262,6 +278,8 @@ pub(crate) enum ResultValue {
     /// 보관 레이아웃 은퇴를 확정 전에 거절했다. 아무것도 기록하지 않았으므로 다시 요청할 수 있다.
     #[cfg(feature = "gui")]
     RetirementRefused(String),
+    #[cfg(feature = "gui")]
+    BindingReleased,
     NeedsResolution,
     JoinedAdmission {
         #[cfg(test)]
@@ -277,6 +295,15 @@ pub(crate) enum ResultValue {
     },
     #[cfg(test)]
     Engine(JournalModel),
+    #[cfg(feature = "gui")]
+    LayoutTrees(
+        Option<
+            Vec<(
+                crate::runtime::layout_stream::LayoutStream,
+                Vec<serde_json::Value>,
+            )>,
+        >,
+    ),
     Payload {
         reference: tasty_core::DataRef,
         bytes: Vec<u8>,
@@ -288,6 +315,7 @@ pub(crate) enum ResultValue {
     PayloadPreserved,
     InputStored(tasty_core::DataRef),
     ClosedCaptured {
+        undo_failed: bool,
         input: tasty_core::DataRef,
         undo: Option<tasty_core::UndoCapture>,
     },
@@ -756,6 +784,8 @@ pub(crate) fn request_size(work: &Work) -> usize {
         #[cfg(any(feature = "gui", test))]
         Work::RetireEngine(binding) => binding.stream.len() + binding.journal_id.len() + 64,
         #[cfg(feature = "gui")]
+        Work::ReleaseBinding(binding) => binding.stream.len() + binding.journal_id.len() + 64,
+        #[cfg(feature = "gui")]
         Work::RetireKeptLayout { stream, .. } => stream.len() + 64,
         #[cfg(feature = "gui")]
         Work::SaveView(view) => json_len(view),
@@ -792,12 +822,14 @@ pub(crate) fn request_size(work: &Work) -> usize {
             .saturating_mul(std::mem::size_of::<(IdKind, u32)>()),
         #[cfg(test)]
         Work::ReadEngine(stream) => stream.len(),
+        #[cfg(feature = "gui")]
+        Work::ReadLayoutTrees(cuts) => std::mem::size_of_val(cuts.as_slice()),
         Work::ReadCommand(stream) => stream.len(),
         Work::ReadPayload(_) | Work::PreserveFailedPayload(_) => {
             std::mem::size_of::<tasty_core::DataRef>()
         }
         Work::PutPayload(bytes) => bytes.len(),
-        Work::PutPreparation(input) => json_len(input),
+        Work::PutPreparation(input) | Work::PutPowerOn(input, ..) => json_len(input),
         #[cfg(feature = "gui")]
         Work::ClaimForward { stream, operation } => stream.len().saturating_add(operation.0.len()),
         Work::ClaimPreparation { stream, operation }

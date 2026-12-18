@@ -1,5 +1,7 @@
 //! Remote holder authorization precedes admission; key lookup precedes target resolution.
 use super::*;
+use tasty_attach_host::model::{Admission, reply_with_created};
+pub(crate) use tasty_attach_host::model::{InboundOp, reply};
 use tasty_ipc::stream::{
     ForwardOrigin, InheritCwd, StreamControl, StreamFrame, StreamTag, StructuralOp,
 };
@@ -20,15 +22,6 @@ pub(crate) struct RemoteReply {
     /// 생성 op가 실은 cwd 상속 원본. 접수 뒤 대상 해석에서 확인하고, 생성 해석이 이 값으로 상속 원본을 정한다.
     pub inherit_cwd: Option<InheritCwd>,
 }
-/// 원격 홀더가 보낸 구조 변경 요청 하나. `PumpOutcome::structural_ops` 의 항목이
-/// 그대로 이 네 값이다.
-pub(crate) struct InboundOp {
-    pub client: u32,
-    pub op_id: u64,
-    pub op: StructuralOp,
-    pub origin: ForwardOrigin,
-}
-
 impl JournalApplication {
     pub(crate) fn admit_remote(
         &mut self,
@@ -38,33 +31,17 @@ impl JournalApplication {
         hub: &StreamHub,
         inbound: InboundOp,
     ) -> Option<(u64, u32)> {
+        let Admission {
+            registration,
+            binding,
+            workspace,
+        } = inbound.authorize(hub, &live.occupancy)?;
         let InboundOp {
             client,
             op_id,
             op,
             origin,
         } = inbound;
-        let (registration, binding) = hub.client_identity(client)?;
-        let Some(workspace) = live.occupancy.workspace_held_by(client) else {
-            reply(
-                hub,
-                client,
-                op_id,
-                false,
-                Some("not workspace holder".into()),
-            );
-            return None;
-        };
-        if !live.occupancy.workspace_attachment_ready(workspace) {
-            reply(
-                hub,
-                client,
-                op_id,
-                false,
-                Some("workspace attachment is still initializing".into()),
-            );
-            return None;
-        }
         let ticket = self.next_ticket;
         let remote = RemoteReply {
             engine,
@@ -398,45 +375,13 @@ fn missing_document_file(
     })
 }
 
-pub(crate) fn reply(
-    hub: &StreamHub,
-    client: u32,
-    op_id: u64,
-    ok: bool,
-    reason: Option<String>,
-) -> bool {
-    reply_with_created(hub, client, op_id, ok, reason, None, None, None)
-}
-
-#[allow(clippy::too_many_arguments)] // reason: 프레임의 선택 필드를 그대로 받는다
-fn reply_with_created(
-    hub: &StreamHub,
-    client: u32,
-    op_id: u64,
-    ok: bool,
-    reason: Option<String>,
-    created_surface_id: Option<u32>,
-    history_omitted: Option<u32>,
-    workspace_closed: Option<bool>,
-) -> bool {
-    let result = StreamControl::StructuralResult {
-        op_id,
-        ok,
-        reason,
-        created_surface_id,
-        history_omitted,
-        workspace_closed,
-    };
-    match serde_json::to_vec(&result) {
-        Ok(payload) => {
-            hub.push(client, StreamFrame::new(StreamTag::Control, payload))
-                == tasty_ipc::stream_hub::PushResult::Sent
-        }
-        Err(error) => {
-            tracing::error!("remote result encoding failed: {error}");
-            false
-        }
-    }
+pub(super) fn undo_failure(response: &JsonRpcResponse) -> Option<bool> {
+    let result = response.result.as_ref()?;
+    (!response.idempotent_replay
+        && response.error.is_none()
+        && result["closed"] == true
+        && result["undo_save_failed"] == true)
+        .then_some(true)
 }
 
 /// 이 회신으로 처음 확정된 닫기가 내용 없이 기록한 terminal 수. replay 회신은 이미 알린 결과라 싣지 않는다.
@@ -472,6 +417,7 @@ pub(crate) fn deliver_result(
 ) {
     engine
         .remote
+        .host
         .pending_structure_replies
         .remove(&remote.ticket);
     if !hub.matches_client_binding(remote.client, &remote.binding) {
@@ -524,6 +470,7 @@ pub(crate) fn deliver_result(
         None,
         created,
         history_omitted(&response),
+        undo_failure(&response),
         workspace_closed(&response),
     ) {
         hub.unregister(remote.client);
@@ -561,6 +508,7 @@ pub(crate) fn deliver_result(
             }
             _ => engine
                 .remote
+                .host
                 .pending_workspace_taps
                 .retain(|_, value| value.0 != remote.workspace),
         },

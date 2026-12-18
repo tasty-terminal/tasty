@@ -156,7 +156,7 @@ impl MainView {
 
     /// 이 창의 이동 대기 슬롯.
     pub(crate) fn debug_pending_move(&self) -> serde_json::Value {
-        pending_move_json(self.state.pending_move)
+        pending_move_json(self.state.move_slot.get())
     }
 }
 
@@ -179,6 +179,7 @@ fn resolve_answer(choice: &MenuChoice, items: &[MenuItem]) -> Option<u32> {
 fn pending_move_json(pending: Option<PendingMove>) -> serde_json::Value {
     let (kind, id) = match pending {
         None => return serde_json::json!({ "present": false }),
+        Some(PendingMove::Workspace(id)) => ("workspace", id),
         Some(PendingMove::Surface(id)) => ("surface", id),
         Some(PendingMove::Tab(id)) => ("tab", id),
         Some(PendingMove::Pane(id)) => ("pane", id),

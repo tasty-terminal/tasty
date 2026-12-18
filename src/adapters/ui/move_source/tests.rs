@@ -382,30 +382,35 @@ fn closed_pending_target_emits_nothing() {
             ),
             "{pending:?}"
         );
-        assert!(
-            clear_if_target_closed(&engine, &mut pending_move),
-            "{pending:?}"
-        );
-        assert!(pending_move.is_none());
+        let slot = crate::state::PendingMoveSlot::default();
+        slot.set(pending_move);
+        slot.reconcile(std::iter::once(&*engine));
+        assert!(slot.get().is_none());
     }
 }
 
 #[test]
-fn live_target_keeps_the_slot() {
-    let mut engine_session = test_engine();
-    let engine = engine_session.borrow_mut();
-    let mut pending_move;
+fn live_target_keeps_the_shared_slot() {
+    let mut session = test_engine();
+    let engine = session.borrow_mut();
     let (pane, tab, a) = first_pane(&engine);
+    let workspace = engine.workspace_at(0).unwrap().id;
+    let slot = crate::state::PendingMoveSlot::default();
+    let second = slot.clone();
+    let empty = crate::core::CoreState::new_base();
     for pending in [
         PendingMove::Surface(a),
         PendingMove::Tab(tab),
         PendingMove::Pane(pane),
+        PendingMove::Workspace(workspace),
     ] {
-        pending_move = Some(pending);
-        assert!(!clear_if_target_closed(&engine, &mut pending_move));
-        assert_eq!(pending_move, Some(pending));
+        slot.set(Some(pending));
+        second.reconcile([&empty, &*engine].into_iter());
+        assert_eq!(second.get(), Some(pending));
+        assert_eq!(second.local(&empty), None);
     }
-    pending_move = None;
-    assert!(!clear_if_target_closed(&engine, &mut pending_move));
-    assert_eq!(workspace_cue(&engine, 0, pending_move), None);
+    assert_eq!(workspace_cue(&engine, 0, slot.get()), Some(0));
+    second.reconcile(std::iter::once(&empty));
+    assert_eq!(slot.get(), None);
+    assert_eq!(workspace_cue(&engine, 0, slot.get()), None);
 }

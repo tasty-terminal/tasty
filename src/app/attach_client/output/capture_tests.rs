@@ -106,7 +106,7 @@ fn paste_after_reply(
     let (mut state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     supply_ids(&engine);
-    engine.remote.mirror_capture_pastes.insert(
+    engine.remote.client.mirror_capture_pastes.insert(
         recorded_for,
         crate::remote::state::MirrorCapturePaste {
             clipboard_before: 42,
@@ -121,6 +121,7 @@ fn paste_after_reply(
     }
     engine
         .remote
+        .client
         .mirror_capture_pastes
         .get(&recorded_for)
         .cloned()

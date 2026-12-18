@@ -503,7 +503,7 @@ fn detect_attach(profiles: &RemoteProfiles, p: &RemoteProfile) -> Result<()> {
         crate::ssh::resolve_attach_target(p, profiles, &passkeys)?;
     let ssh = crate::ssh::resolve_ssh_path();
     let mode = crate::ssh::PortMode::parse(&port_mode)?;
-    let verify = std::env::var("TASTY_SSH_VERIFY").is_ok();
+    let verify = crate::ssh::verification_enabled();
     let debug = cfg!(debug_assertions);
     // 레코드의 포트만 보인다. 토큰은 출력하지 않는다.
     match crate::ssh::discover_remote_record(

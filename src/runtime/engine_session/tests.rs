@@ -210,7 +210,7 @@ fn parked_session_keeps_terminal_hook_and_task_identity() {
             .unwrap()
             .feed_bytes(b"output-while-parked");
     }
-    let (restored_id, _state) = registry.unpark_first().unwrap();
+    let (restored_id, _state) = registry.unpark_first_main().unwrap();
     assert_eq!(restored_id, id);
     let engine = registry.get_mut(id).unwrap();
     assert!(Arc::ptr_eq(&hub, engine.task_scope.waker_hub()));
@@ -289,7 +289,7 @@ fn a_physical_pty_keeps_its_pid_generation_and_io_while_parked() {
         }),
         "parked writer/reader did not complete actual I/O"
     );
-    assert_eq!(registry.unpark_first().unwrap().0, engine_id);
+    assert_eq!(registry.unpark_first_main().unwrap().0, engine_id);
     let engine = registry.get_mut(engine_id).unwrap();
     let pty = engine.runtime.terminals.pty_mut(sid).unwrap();
     assert_eq!(pty.process_id(), Some(pid));

@@ -48,11 +48,13 @@ pub(in crate::app::attach_client) fn synchronize(
     if available {
         engine
             .remote
+            .host
             .html_entry_hosts
             .insert(sess.state.local_workspace);
     } else {
         engine
             .remote
+            .host
             .html_entry_hosts
             .remove(&sess.state.local_workspace);
     }

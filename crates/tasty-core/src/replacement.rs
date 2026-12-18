@@ -18,6 +18,10 @@ impl Replacement {
         }
         let mut next = model.clone();
         match self.source.kind {
+            IdKind::Workspace => {
+                crate::evolve::replace_workspace(&mut next, self.source.id, self.target.id)
+                    .map_err(|e| Rejection(e.to_string()))?
+            }
             IdKind::Surface => {
                 model
                     .surfaces
@@ -136,6 +140,15 @@ impl Replacement {
     }
     pub fn surfaces(&self, model: &JournalModel, entity: EntityId) -> Option<Vec<u32>> {
         match entity.kind {
+            IdKind::Workspace => {
+                let mut surfaces = Vec::new();
+                for pane in model.workspaces.get(&entity.id)?.layout.leaves() {
+                    for tab in &model.panes.get(&pane)?.tabs {
+                        surfaces.extend(model.tabs.get(tab)?.layout.leaves());
+                    }
+                }
+                Some(surfaces)
+            }
             IdKind::Surface => model
                 .surfaces
                 .contains_key(&entity.id)

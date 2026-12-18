@@ -19,6 +19,8 @@ pub(crate) struct NavigationState {
     /// Selection intent generation; never a structural revision or journal input.
     #[cfg(any(feature = "gui", debug_assertions, test))]
     generation: std::sync::Arc<()>,
+    #[cfg(feature = "gui")]
+    display_changes: Option<Vec<crate::state::display::pins::Selection>>,
     pub(crate) collapsed_categories: std::sync::Arc<std::collections::HashSet<u32>>,
 }
 
@@ -45,11 +47,27 @@ impl NavigationState {
         self.generation().ptr_eq(generation)
     }
     #[cfg(any(feature = "gui", debug_assertions, test))]
-    fn note_selection_change(&mut self, changed: bool) -> bool {
+    fn note_selection_change(&mut self, _ws: &WorkspaceRead<'_>, changed: bool) -> bool {
         if changed {
             self.generation = std::sync::Arc::new(());
+            #[cfg(feature = "gui")]
+            if self.display_changes.is_some() {
+                let selection = crate::state::display::pins::Selection::read(self, _ws);
+                if let Some(changes) = self.display_changes.as_mut() {
+                    changes.push(selection);
+                }
+            }
         }
         changed
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn take_display_changes(&mut self) -> Vec<crate::state::display::pins::Selection> {
+        self.display_changes.replace(Vec::new()).unwrap_or_default()
+    }
+    #[cfg(feature = "gui")]
+    pub(crate) fn stop_display_changes(&mut self) {
+        self.display_changes = None;
     }
 
     /// Write the scratch to every node of the tree, an absent entry as an empty cell, and renew
@@ -83,7 +101,7 @@ impl NavigationState {
                 .write_selection(scratch.split_hints.get(&split.id()).copied());
         }
         #[cfg(feature = "gui")]
-        self.note_selection_change(scratch.changed);
+        self.note_selection_change(workspaces, scratch.changed);
     }
 
     #[cfg(feature = "gui")]
@@ -152,7 +170,7 @@ impl NavigationState {
         let mut selection = cell.get();
         let changed = selection.select(id, workspace_ids(workspaces));
         cell.write_selection(selection);
-        self.note_selection_change(changed)
+        self.note_selection_change(workspaces, changed)
     }
 
     #[cfg(any(feature = "gui", test))]
@@ -171,7 +189,7 @@ impl NavigationState {
                 node.pane_selection().write_selection(Some(id));
             }
         }
-        self.note_selection_change(changed)
+        self.note_selection_change(workspaces, changed)
     }
 
     #[cfg(any(feature = "gui", debug_assertions, test))]
@@ -188,7 +206,7 @@ impl NavigationState {
                 node.tab_selection().write_selection(selection.clone());
             }
         }
-        self.note_selection_change(changed)
+        self.note_selection_change(workspaces, changed)
     }
 
     #[cfg(any(feature = "gui", test))]
@@ -207,7 +225,7 @@ impl NavigationState {
                 node.surface_selection().write_selection(Some(id));
             }
         }
-        self.note_selection_change(changed)
+        self.note_selection_change(workspaces, changed)
     }
 
     #[cfg(any(feature = "gui", debug_assertions, test))]
@@ -315,6 +333,13 @@ impl SelectionScratch {
 
     fn apply_replacement(&mut self, replacement: tasty_core::Replacement) {
         match replacement.source.kind {
+            tasty_core::IdKind::Workspace
+                if self.workspace.selected == Some(replacement.target.id) =>
+            {
+                self.workspace.selected = Some(replacement.source.id);
+                #[cfg(feature = "gui")]
+                self.note(true);
+            }
             tasty_core::IdKind::Surface => {
                 self.remap_surface_selection(replacement.target.id, replacement.source.id)
             }
@@ -594,5 +619,23 @@ impl crate::model::StructurePresentation for NavigationState {
     }
     fn surface_id(&self, tab: &Tab) -> Option<SurfaceId> {
         self.surface_id(tab)
+    }
+}
+
+#[test]
+fn a_replaced_active_workspace_follows_the_incoming_workspace_only() {
+    let entity = |id| tasty_core::EntityId {
+        kind: tasty_core::IdKind::Workspace,
+        id,
+    };
+    for (selected, expected) in [(1, 1), (2, 1), (3, 3)] {
+        let mut scratch = SelectionScratch::default();
+        scratch.workspace.select(selected, vec![1, 2, 3]);
+        scratch.apply_replacement(tasty_core::Replacement {
+            source: entity(1),
+            target: entity(2),
+        });
+        scratch.workspace.reconcile(vec![1, 3]);
+        assert_eq!(scratch.workspace.selected, Some(expected));
     }
 }

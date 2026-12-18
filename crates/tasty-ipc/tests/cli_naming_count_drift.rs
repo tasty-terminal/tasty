@@ -8,7 +8,7 @@ use tasty_ipc::method_meta::METHOD_TABLE;
 const EXPECTED: &[(&str, usize)] = &[
     ("agent", 49),
     ("approval", 9),
-    ("attach", 11),
+    ("attach", 15),
     ("banner", 3),
     ("clipboard", 1),
     ("completion_strategy", 1),
@@ -27,17 +27,18 @@ const EXPECTED: &[(&str, usize)] = &[
     ("notification", 4),
     ("output", 4),
     ("pane", 2),
+    ("pin", 1),
     ("plugin", 17),
     ("popup", 3),
     ("preset", 7),
     ("pty", 7),
     ("recent", 1),
-    ("remote", 16),
+    ("remote", 18),
     ("run", 1),
     ("session", 3),
     ("settings", 8),
     // 입력 재현 메서드는 release에서 제외된 debug 표에 있어 이 개수에 포함되지 않는다(docs/dev-guide/plugin-permissions.md).
-    ("surface", 42),
+    ("surface", 43),
     ("system", 3),
     ("tab", 4),
     ("telemetry", 12),
@@ -48,7 +49,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("view", 3),
     ("webhook", 6),
     ("webview", 3), // + webview.open_external·webview.set_zoom — plugin 전용, CLI 진입점 없음
-    ("window", 3),
+    ("window", 4),
     ("workspace", 6),
     ("workspace_category", 5),
 ];

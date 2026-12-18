@@ -105,7 +105,7 @@ pub(crate) fn ticket_outcome(
 /// 저장·업로드를 마친 이미지 경로를 `surface` 본문에 넣는지. 최소화한 대상에는 넣지 않는다. 로컬 저장 완료와 mirror
 /// 업로드 완료가 같은 판정을 쓴다.
 pub(crate) fn takes_finished_path(live: &crate::core::live::LiveDomainState, surface: u32) -> bool {
-    !live.display_modes.is_minimized(surface)
+    !live.suppresses_body_input(surface)
 }
 
 /// 원 대상의 세대와 현재 점유를 다시 확인한 뒤에만 경로를 입력한다.

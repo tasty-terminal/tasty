@@ -242,7 +242,7 @@ impl RequestContext {
             }
             t
         };
-        if self.refuse_if_hard_occupied(engine, in_tab) {
+        if self.refuse_if_hard_occupied(engine, in_tab.iter().copied()) {
             return false;
         }
         let Some(tab_id) = self
@@ -254,7 +254,14 @@ impl RequestContext {
         else {
             return false;
         };
-        self.close_tab_through_core(engine, tab_id)
+        if !self.close_tab_through_core(engine, tab_id) {
+            return false;
+        }
+        // Only change the view. The queued intent still addresses the original tab.
+        if Self::can_project_close(engine, tasty_core::CloseTarget::Tab(tab_id)) {
+            self.hide_user_targets(engine, in_tab);
+        }
+        true
     }
 
     /// AppServices 탭 닫기로 트리를 바꾸고 복원 기록을 남긴 뒤 창 쪽 정리와 알림을 이어서 한다.
@@ -291,10 +298,16 @@ impl RequestContext {
         if self.forward_mirror_structural_in(ws.mirror, mirror_op, candidates) {
             return true;
         }
-        if self.refuse_if_hard_occupied(engine, tab.all_surface_ids()) {
+        let targets = tab.all_surface_ids();
+        if self.refuse_if_hard_occupied(engine, targets.iter().copied())
+            || !self.close_tab_through_core(engine, tab.id)
+        {
             return false;
         }
-        self.close_tab_through_core(engine, tab.id)
+        if Self::can_project_close(engine, tasty_core::CloseTarget::Tab(tab.id)) {
+            self.hide_user_targets(engine, targets);
+        }
+        true
     }
 
     /// 명령 대상 탭의 `rename_tab` 대상과 지금 보이는 이름. 입력 때 초안이 선택돼 있었으면 대상 탭은 초안 뒤의

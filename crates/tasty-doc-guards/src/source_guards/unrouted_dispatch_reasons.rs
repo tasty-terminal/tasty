@@ -580,6 +580,11 @@ const ROSTER: &[(&str, Why, &str)] = &[
         "사용자 조작 재현용 debug 기능으로 포커스 독립 규칙의 적용 대상이 아니다.",
     ),
     (
+        "debug.layout.loading",
+        DebugOnly,
+        "현재 View의 대기 표시를 시험한다. layout_id는 그 View 안의 범위만 정한다.",
+    ),
+    (
         "debug.banner.list",
         DebugOnly,
         "사용자 조작 재현용 debug 기능으로 포커스 독립 규칙의 적용 대상이 아니다.",

@@ -49,18 +49,19 @@ impl EngineMut<'_> {
         match cwd {
             Some(path) => {
                 self.remote
+                    .client
                     .mirror_surface_cwd
                     .insert(surface_id, RemoteCwd::new(path));
             }
             None => {
-                self.remote.mirror_surface_cwd.remove(&surface_id);
+                self.remote.client.mirror_surface_cwd.remove(&surface_id);
             }
         }
     }
 
     #[cfg(any(feature = "gui", test))]
     pub fn forget_mirror_surface_cwd(&mut self, surface_id: u32) {
-        self.remote.mirror_surface_cwd.remove(&surface_id);
+        self.remote.client.mirror_surface_cwd.remove(&surface_id);
     }
 }
 
@@ -75,15 +76,16 @@ impl EngineMut<'_> {
         let locks = self.live.occupancy.ready_locks_snapshot();
         let occupied: std::collections::HashSet<u32> = locks.iter().map(|&(sid, _)| sid).collect();
         self.remote
+            .host
             .last_forwarded_cwd
             .retain(|sid, _| occupied.contains(sid));
         let mut out = Vec::new();
         for (sid, lock) in locks {
             let cwd = self.surface_cwd(sid).map(SurfaceCwd::into_wire);
             let record = (lock.holder, cwd);
-            if self.remote.last_forwarded_cwd.get(&sid) != Some(&record) {
+            if self.remote.host.last_forwarded_cwd.get(&sid) != Some(&record) {
                 out.push((record.0, sid, record.1.clone()));
-                self.remote.last_forwarded_cwd.insert(sid, record);
+                self.remote.host.last_forwarded_cwd.insert(sid, record);
             }
         }
         out
@@ -94,7 +96,7 @@ impl EngineRef<'_> {
     /// mirror push 값이 있으면 우선한다. 없으면 Terminal 또는 surface에서 찾는다.
     /// mirror 소속이면 대체 조회한 값도 Remote다. inherit_cwd 설정은 소비자가 적용한다.
     pub(crate) fn surface_cwd(&self, surface_id: u32) -> Option<SurfaceCwd> {
-        if let Some(pushed) = self.remote.mirror_surface_cwd.get(&surface_id) {
+        if let Some(pushed) = self.remote.client.mirror_surface_cwd.get(&surface_id) {
             return Some(SurfaceCwd::Remote(pushed.clone()));
         }
         let surface = self.find_surface_by_id(surface_id)?;
@@ -166,7 +168,7 @@ mod tests {
         let grant = e.live.occupancy.acquire(sid, 7).expect("lock").granted_seq;
         e.live.occupancy.set_attachment_ready(7, grant, false);
         assert!(e.surface_cwd_forwards().is_empty());
-        assert!(e.remote.last_forwarded_cwd.is_empty());
+        assert!(e.remote.host.last_forwarded_cwd.is_empty());
 
         e.live.occupancy.set_attachment_ready(7, grant, true);
         let first = e.surface_cwd_forwards();
@@ -189,7 +191,7 @@ mod tests {
         e.live.occupancy.release(sid, 7).expect("release");
         assert!(e.surface_cwd_forwards().is_empty(), "점유 없음 → push 없음");
         assert!(
-            e.remote.last_forwarded_cwd.is_empty(),
+            e.remote.host.last_forwarded_cwd.is_empty(),
             "점유 해제분은 캐시에서 빠진다"
         );
 
@@ -244,7 +246,7 @@ mod tests {
 
         e.set_mirror_surface_cwd(sid, None);
         assert!(
-            !e.remote.mirror_surface_cwd.contains_key(&sid),
+            !e.remote.client.mirror_surface_cwd.contains_key(&sid),
             "None push 는 값을 지운다"
         );
     }
@@ -255,6 +257,6 @@ mod tests {
         let mut e = e_session.borrow_mut();
         e.set_mirror_surface_cwd(42, Some("/srv/remote".to_string()));
         e.forget_mirror_surface_cwd(42);
-        assert!(e.remote.mirror_surface_cwd.is_empty());
+        assert!(e.remote.client.mirror_surface_cwd.is_empty());
     }
 }

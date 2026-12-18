@@ -31,6 +31,14 @@ const MIN_HEADLESS_METHODS: usize = 8;
 /// 창·GPU 등이 필요해 헤드리스에서 지원하지 않는 메서드의 개별 근거.
 const NOT_IN_HEADLESS: &[(&str, &str)] = &[
     (
+        "remote.offer_surface",
+        "단독 터미널 제안은 로컬 GUI의 승인 처리와 연결된다",
+    ),
+    (
+        "remote.offer_workspace",
+        "로컬 GUI에서 시작한 역방향 연결의 승인·거절 처리는 GUI 세션에서만 실행한다",
+    ),
+    (
         "remote.attach",
         "mirror workspace 를 띄울 창이 필요하다 — winit proxy 로 창 생성 이벤트를 보낸다",
     ),
@@ -61,7 +69,15 @@ const NOT_IN_HEADLESS: &[(&str, &str)] = &[
     ("view.close", "`window.close` 의 다른 이름 — 같은 사유"),
     ("view.create", "`window.create` 의 다른 이름 — 같은 사유"),
     ("view.focus", "`window.focus` 의 다른 이름 — 같은 사유"),
+    (
+        "window.tree",
+        "GUI 윈도우와 보관 레이아웃은 헤드리스 세션의 조회 대상에서 제외한다",
+    ),
     ("view.list", "`window.list` 의 다른 이름 — 같은 사유"),
+    (
+        "pin.list",
+        "헤드리스에는 메인 창과 디스플레이 창 사이의 탭 고정이 없다",
+    ),
     (
         "window.close",
         "`App.view.views` 에서 창을 닫는다. 헤드리스엔 그 레지스트리가 없다",
@@ -345,6 +361,10 @@ const DEBUG_NOT_IN_HEADLESS: &[(&str, &str)] = &[
         "debug.modal.close_request",
         "활성 모달은 `self.view.active_modal_id()` 로 식별하고 `close_active_modal()` 이 \
          `self.view.views` 에서 지운다 — view 가 없다",
+    ),
+    (
+        "debug.display.",
+        "디스플레이 윈도우 시험은 GUI 창과 보관 장부를 사용한다",
     ),
     (
         "debug.window.list",

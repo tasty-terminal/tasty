@@ -289,3 +289,12 @@ fn the_struct_length_counts_only_the_fields_that_are_written() {
     assert_eq!(struct_len_probe::struct_len(&without), 7);
     assert_eq!(written.as_object().expect("object").len(), 7);
 }
+
+#[test]
+fn unknown_role_round_trips_its_remote_id_and_extension_fields() {
+    let mut value = serde_json::to_value(sample()).unwrap();
+    value["surfaces"][0] =
+        json!({"remote_id":4294967294_u32,"role":"future-widget","extra":[1,null]});
+    let decoded: AttachedWorkspaceDescriptor = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(serde_json::to_value(decoded).unwrap(), value);
+}

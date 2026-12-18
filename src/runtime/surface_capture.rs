@@ -129,7 +129,7 @@ pub(crate) fn content_lower_bound(session: &EngineSession) -> u64 {
 }
 /// plugin surface에서 호스트가 보관한 cwd. snapshot에 담기지 않는 값만 저장한다. `source_cwd`를 쓰면
 /// 파일 source의 부모가 보관 cwd로 굳어 재시작 뒤의 source 이동 결과가 달라진다.
-fn saved_cwd(owner: &dyn crate::model::Surface) -> Option<String> {
+pub(crate) fn saved_cwd(owner: &dyn crate::model::Surface) -> Option<String> {
     owner
         .as_any()
         .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
@@ -185,12 +185,19 @@ pub(crate) fn capture_selected(
                 }
             } else if let Some(empty) = owner.as_any().downcast_ref::<crate::model::EmptySurface>()
             {
-                match &empty.deferred {
-                    Some(saved) => SurfaceData::Generic {
-                        data: saved.snapshot.clone(),
-                        cwd: None,
-                    },
-                    None => continue,
+                if let Some(saved) = &empty.powered_off {
+                    SurfaceData::Generic {
+                        data: serde_json::json!({"power_v1":saved}),
+                        cwd: empty.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()),
+                    }
+                } else {
+                    match &empty.deferred {
+                        Some(saved) => SurfaceData::Generic {
+                            data: saved.snapshot.clone(),
+                            cwd: None,
+                        },
+                        None => continue,
+                    }
                 }
             } else {
                 let definition = engine
@@ -267,6 +274,56 @@ pub(crate) fn add_history_within(
     }
     omitted.sort_unstable();
     Ok(omitted)
+}
+
+pub(crate) fn decode_power(value: &serde_json::Value) -> Result<SurfaceData, String> {
+    use base64::Engine;
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(value.as_str().ok_or("missing power payload")?)
+        .map_err(|e| e.to_string())?;
+    SurfaceData::decode(&data).map_err(|e| e.to_string())
+}
+
+/// Only the live metadata store supplies commands. Never execute a command
+/// embedded in an empty slot's serialized data.
+pub(crate) fn prepare_power_on(
+    input: &mut crate::runtime::journal_product::PreparationInput,
+    id: u32,
+    lookup: RestoreLookup,
+) -> Result<(), String> {
+    let saved = input
+        .restore
+        .as_ref()
+        .and_then(|s| s.get("power_terminal"))
+        .ok_or("missing terminal snapshot")?;
+    let SurfaceData::Terminal { cwd, .. } = decode_power(saved)? else {
+        return Err("invalid terminal snapshot".into());
+    };
+    let mut capture = CapturedSurface {
+        surface: id,
+        kind: "terminal".into(),
+        activation: None,
+        restore_pending: true,
+        bytes: SurfaceData::Terminal {
+            cwd,
+            restore_command: None,
+            scrollback_ref: None,
+            scrollback: None,
+        }
+        .encode()
+        .map_err(|e| e.to_string())?,
+    };
+    lookup.fill(std::slice::from_mut(&mut capture))?;
+    let SurfaceData::Terminal {
+        restore_command, ..
+    } = SurfaceData::decode(&capture.bytes).map_err(|e| e.to_string())?
+    else {
+        return Err("invalid command source".into());
+    };
+    let shell = input.shell.as_mut().ok_or("missing shell recipe")?;
+    shell.startup_command.clear();
+    shell.restore_command = restore_command;
+    Ok(())
 }
 
 #[cfg(test)]

@@ -87,6 +87,9 @@ pub(super) fn build_view_model(
         })
         .collect();
     for key in row_keys(current, imported, imported_ov) {
+        if !preview.has_sub_events && matches!(key, RowKey::SubEvent(_)) {
+            continue;
+        }
         let changed = row_changed(&key, current, current_overrides, imported, imported_ov);
         let (action, sub, cur, next) = match &key {
             RowKey::General(field) => (
@@ -120,6 +123,32 @@ pub(super) fn build_view_model(
                     ))),
                     labels.axis_summary(*axis, current),
                     labels.axis_summary(*axis, imported),
+                )
+            }
+            RowKey::SubEvent(i) => {
+                let label = |kb: &KeybindingSettings| {
+                    use tasty_settings::keybindings::SubEventAction;
+                    let slot = &kb.sub_events[*i];
+                    let value = match slot.action {
+                        SubEventAction::SendKey => labels.combo(&slot.key),
+                        SubEventAction::NextTab => {
+                            t("settings.keybindings.sub_event.action_next_tab").to_string()
+                        }
+                        SubEventAction::PrevTab => {
+                            t("settings.keybindings.sub_event.action_prev_tab").to_string()
+                        }
+                    };
+                    format!("{} → {}", labels.bindings(&slot.combo), value)
+                };
+                (
+                    format!(
+                        "{} {}",
+                        t("settings.keybindings.ie_group_sub_events"),
+                        i + 1
+                    ),
+                    None,
+                    label(current),
+                    label(imported),
                 )
             }
             RowKey::Script(id) => (

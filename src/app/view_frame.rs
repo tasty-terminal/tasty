@@ -23,6 +23,39 @@ impl App {
         }
     }
 
+    /// A keyboard close may reach journal resolution before winit delivers
+    /// RedrawRequested. Consume the preview once, before observation pauses.
+    pub(super) fn flush_close_previews(&mut self) {
+        if self.journal.pauses_observation() || self.journal.is_halted() {
+            return;
+        }
+        let windows: Vec<_> = self
+            .view
+            .views
+            .iter_mut()
+            .filter_map(|(&id, view)| {
+                let main = view.as_main_mut()?;
+                if !main.state.close_frame_pending || main.state.closing.is_empty() {
+                    return None;
+                }
+                crate::view::ui::View::mark_dirty(main);
+                if main
+                    .base
+                    .state
+                    .repaint
+                    .holds_mixed_frame(std::time::Instant::now())
+                {
+                    return None;
+                }
+                main.state.close_frame_pending = false;
+                main.ready_for_surface().then_some(id)
+            })
+            .collect();
+        for id in windows {
+            self.redraw_main_window(id);
+        }
+    }
+
     pub(crate) fn redraw_main_window(&mut self, id: winit::window::WindowId) {
         self.dispatch_pending_intents();
         if self.journal.is_halted() || self.journal.pauses_observation() {
@@ -97,6 +130,9 @@ impl App {
         else {
             return;
         };
+        if view.ready_for_surface() {
+            view.state.close_frame_pending = false;
+        }
         let mut shell = crate::gfx::perf::RedrawShellSample::default();
         let t0 = std::time::Instant::now();
         // 다른 윈도우가 바꾼 공용 목록(Explorer·포트 즐겨찾기)을 그리기 전에 받는다.
@@ -400,6 +436,7 @@ mod tests {
             session
                 .borrow_mut()
                 .remote
+                .client
                 .pending_mesh_full_resend_forward
                 .is_empty(),
             "a draw effect waits for the draw drain"
@@ -425,6 +462,7 @@ mod tests {
             session
                 .borrow_mut()
                 .remote
+                .client
                 .pending_mesh_full_resend_forward
                 .contains(&sid)
         );
@@ -484,6 +522,7 @@ mod tests {
             session
                 .borrow_mut()
                 .remote
+                .client
                 .pending_list_dir_forward
                 .is_empty()
         );
@@ -493,7 +532,12 @@ mod tests {
         };
         action.apply(&mut session.borrow_mut());
         assert_eq!(
-            session.borrow_mut().remote.pending_list_dir_forward.len(),
+            session
+                .borrow_mut()
+                .remote
+                .client
+                .pending_list_dir_forward
+                .len(),
             1
         );
     }

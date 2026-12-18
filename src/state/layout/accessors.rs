@@ -225,7 +225,12 @@ impl RequestContext {
         }
         let pane = self.focused_pane(engine)?;
         let tab = pane.tabs.get(self.navigation.tab_index(pane))?;
-        self.navigation.surface_id(tab)
+        let sid = self.navigation.surface_id(tab)?;
+        #[cfg(feature = "gui")]
+        if self.closing.contains(&sid) {
+            return None;
+        }
+        Some(sid)
     }
 
     /// 명령을 입력한 지금의 대상. 생성 대기 초안이 선택돼 있으면 그 초안이다.
@@ -237,10 +242,11 @@ impl RequestContext {
     ) -> Option<crate::state::attach_pending::deferred::CommandSurfaceTarget> {
         use crate::state::attach_pending::deferred::CommandSurfaceTarget;
         if let Some(entry) = self.attach_pending.selected(engine, &self.navigation) {
-            return (entry.creation.is_some() && entry.visible)
+            return (!entry.failed && entry.creation.is_some() && entry.visible)
                 .then_some(CommandSurfaceTarget::Pending(entry.id));
         }
         self.focused_surface_id(engine)
+            .filter(|sid| !self.loading_surface(engine, *sid))
             .map(CommandSurfaceTarget::Surface)
     }
 

@@ -6,6 +6,7 @@ use crate::theme;
 
 /// Action bubbled up from the empty surface UI.
 pub enum EmptyAction {
+    PowerOn(u32),
     /// User clicked the convert button. Carries the surface id to open the popup for.
     OpenConvertPopup(u32),
 }
@@ -30,18 +31,27 @@ pub fn draw_empty(
     bed_focused: bool,
 ) -> Option<EmptyAction> {
     let th = theme::theme();
-    let reason = empty.reason.as_ref().map(reason_sentence);
+    let off = empty.powered_off.as_ref().and_then(|s| s["kind"].as_str());
+    let reason = off
+        .map(|kind| crate::i18n::t_fmt("empty_surface.powered_off", kind))
+        .or_else(|| empty.reason.as_ref().map(reason_sentence));
     let out = tasty_ui_widgets::empty_surface(
         ui,
         &th,
         ui.max_rect(),
         &tasty_ui_widgets::EmptySurfaceView {
             focused: bed_focused,
-            button_label: crate::i18n::t("convert_popup.title"),
+            button_label: crate::i18n::t(if off.is_some() {
+                "empty_surface.power_on"
+            } else {
+                "convert_popup.title"
+            }),
             reason: reason.as_deref(),
         },
     );
-    out.button
-        .clicked()
-        .then_some(EmptyAction::OpenConvertPopup(empty.id))
+    out.button.clicked().then_some(if off.is_some() {
+        EmptyAction::PowerOn(empty.id)
+    } else {
+        EmptyAction::OpenConvertPopup(empty.id)
+    })
 }

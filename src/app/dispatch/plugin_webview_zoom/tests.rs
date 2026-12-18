@@ -99,7 +99,7 @@ fn a_parked_surface_records_the_value_and_uses_it_after_resuming() {
     let (redraw, outcome) = record_plugin_zoom(&reg, windows(&[]), OWNER, 41, Some(170.0));
     assert_eq!(redraw, None);
     assert_eq!(outcome.expect("accepted").zoom, Some(170.0));
-    let (id, _state) = reg.unpark_first().expect("parked root");
+    let (id, _state) = reg.unpark_first_main().expect("parked root");
     reg.attach_window(
         WindowId::from(5),
         id,

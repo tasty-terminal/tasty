@@ -19,12 +19,27 @@ use super::types::{
 
 #[derive(Debug, Clone)]
 struct HandlerContribution {
+    open_placement: Option<super::OpenPlacement>,
     owner: HandlerOwner,
     detector: Option<String>,
     priority: Option<i32>,
     display_name_i18n_key: Option<String>,
     disabled_override: Option<bool>,
     action: Option<HandlerAction>,
+}
+
+impl HandlerContribution {
+    fn has_handler_fields(&self) -> bool {
+        self.action.is_some()
+            || self.detector.is_some()
+            || self.priority.is_some()
+            || self.disabled_override.is_some()
+            || self.display_name_i18n_key.is_some()
+    }
+
+    fn empty(&self) -> bool {
+        !self.has_handler_fields() && self.open_placement.is_none()
+    }
 }
 
 struct Inner {
@@ -211,12 +226,7 @@ impl FileHandlerRegistry {
                 .find(|c| matches!(c.owner, HandlerOwner::User));
             let Some(user) = user else { continue };
             // 적어도 한 필드가 Some 이어야 user TOML 에 의미 있는 entry 가 됨.
-            if user.detector.is_none()
-                && user.priority.is_none()
-                && user.display_name_i18n_key.is_none()
-                && user.disabled_override.is_none()
-                && user.action.is_none()
-            {
+            if user.empty() {
                 continue;
             }
             let mut t = toml::value::Table::new();
@@ -235,6 +245,12 @@ impl FileHandlerRegistry {
             }
             if let Some(d) = user.disabled_override {
                 t.insert("disabled".into(), toml::Value::Boolean(d));
+            }
+            if let Some(place) = user.open_placement {
+                t.insert(
+                    "open_placement".into(),
+                    toml::Value::try_from(place).expect("unit variant"),
+                );
             }
             if let Some(action) = &user.action {
                 t.insert(
@@ -289,8 +305,37 @@ impl FileHandlerRegistry {
                 detector: None,
                 priority: None,
                 display_name_i18n_key: None,
+                open_placement: None,
                 disabled_override: Some(disabled),
                 action: None,
+            });
+        }
+        inner.dirty = true;
+    }
+
+    /// Change placement without replacing an existing action, priority or disabled flag.
+    pub fn set_user_open_placement(&self, id: &HandlerId, place: Option<super::OpenPlacement>) {
+        let mut inner = self.lock_write();
+        let Some(rows) = inner.contributions.get_mut(id) else {
+            return;
+        };
+        if let Some(row) = rows
+            .iter_mut()
+            .find(|r| matches!(r.owner, HandlerOwner::User))
+        {
+            row.open_placement = place;
+            if row.empty() {
+                rows.retain(|r| !matches!(r.owner, HandlerOwner::User));
+            }
+        } else if place.is_some() {
+            rows.push(HandlerContribution {
+                owner: HandlerOwner::User,
+                open_placement: place,
+                detector: None,
+                priority: None,
+                action: None,
+                disabled_override: None,
+                display_name_i18n_key: None,
             });
         }
         inner.dirty = true;
@@ -309,10 +354,7 @@ impl FileHandlerRegistry {
             .find(|c| matches!(c.owner, HandlerOwner::User))
         {
             existing.disabled_override = None;
-            user_empty = existing.detector.is_none()
-                && existing.priority.is_none()
-                && existing.display_name_i18n_key.is_none()
-                && existing.action.is_none();
+            user_empty = existing.empty();
         }
         if user_empty {
             entry.retain(|c| !matches!(c.owner, HandlerOwner::User));
@@ -352,6 +394,7 @@ impl FileHandlerRegistry {
                 detector: decl.detector,
                 priority: decl.priority,
                 display_name_i18n_key: decl.display_name_i18n_key,
+                open_placement: decl.open_placement,
                 disabled_override: decl.disabled,
                 action: decl.action.map(Into::into),
             },
@@ -476,6 +519,7 @@ impl FileHandlerRegistry {
             let mut disabled = base.disabled_override.unwrap_or(false);
             let mut action = base.action.clone();
             let mut owner = base.owner.clone();
+            let mut open_placement = base.open_placement.unwrap_or_default();
 
             for c in contribs.iter().skip(1) {
                 if c.detector.is_some() {
@@ -493,8 +537,13 @@ impl FileHandlerRegistry {
                 if c.action.is_some() {
                     action = c.action.clone();
                 }
-                // owner: 마지막 출처가 이김 (e.g. user override 시 user)
-                owner = c.owner.clone();
+                if let Some(place) = c.open_placement {
+                    open_placement = place;
+                }
+                // A placement preference alone does not turn the plugin into a user handler.
+                if c.open_placement.is_none() || c.has_handler_fields() {
+                    owner = c.owner.clone();
+                }
             }
 
             // detector + action 둘 다 있어야 등록. reload 가 보고하는 미등록(`is_complete`)과
@@ -510,6 +559,7 @@ impl FileHandlerRegistry {
             next.insert(
                 id.clone(),
                 FileHandler {
+                    open_placement,
                     id: id.clone(),
                     detector: DetectorId(detector),
                     priority,
@@ -604,6 +654,7 @@ fn install_host(inner: &mut Inner, decl: HandlerDecl<HostHandlerActionDecl>) {
             detector: Some(decl.detector),
             priority: Some(decl.priority),
             display_name_i18n_key: decl.display_name_i18n_key,
+            open_placement: None,
             disabled_override: if decl.disabled { Some(true) } else { None },
             action: Some(decl.action.into()),
         },
@@ -625,6 +676,7 @@ fn install_plugin(inner: &mut Inner, plugin_id: &str, decl: HandlerDecl<PluginHa
             detector: Some(decl.detector),
             priority: Some(decl.priority),
             display_name_i18n_key: decl.display_name_i18n_key,
+            open_placement: None,
             disabled_override: if decl.disabled { Some(true) } else { None },
             action: Some(action),
         },
@@ -750,6 +802,7 @@ fn install_user(
             detector: decl.detector,
             priority: decl.priority,
             display_name_i18n_key: decl.display_name_i18n_key,
+            open_placement: decl.open_placement,
             disabled_override: decl.disabled,
             action: decl.action.map(Into::into),
         },
@@ -777,6 +830,7 @@ fn same_owner(a: &HandlerOwner, b: &HandlerOwner) -> bool {
 /// (patch semantics) — 기존 host/plugin contribution 의 메타데이터를 부분 덮어쓴다.
 #[derive(Debug, Clone)]
 pub struct UserHandlerUpsertDecl {
+    pub open_placement: Option<super::OpenPlacement>,
     pub id: String,
     pub detector: Option<String>,
     pub priority: Option<i32>,
@@ -788,6 +842,8 @@ pub struct UserHandlerUpsertDecl {
 /// User TOML schema. 모든 필드 optional 로 patch 가능.
 #[derive(Debug, Clone, Deserialize)]
 struct UserHandlerSettingsDecl {
+    #[serde(default)]
+    open_placement: Option<super::OpenPlacement>,
     id: String,
     #[serde(default)]
     detector: Option<String>,

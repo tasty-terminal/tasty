@@ -115,7 +115,7 @@ pub(crate) fn route_edit_outcomes(
             return true;
         };
         let current = engine.as_ref().attached_mesh_context_is_current(sid, &hub);
-        let Some(ctx) = engine.remote.mesh_mirror.contexts.get_mut(&sid) else {
+        let Some(ctx) = engine.remote.host.mesh_mirror.contexts.get_mut(&sid) else {
             return true;
         };
         let Some(edit_id) = ctx.edits.pending.remove(&outcome.request.edit_id) else {
@@ -231,7 +231,7 @@ mod relay_tests {
         let slot = ClientEdits::default();
         let request = slot.begin(&mut manager, 74, EditKey::Copy);
         let mut engine = session.borrow_mut();
-        let registry = &mut engine.remote.mesh_mirror;
+        let registry = &mut engine.remote.host.mesh_mirror;
         registry.set_features(sid, true, true);
         registry.offer_edits(sid, Some(plugin.into()), &hub);
         let receive =

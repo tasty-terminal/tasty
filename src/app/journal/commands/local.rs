@@ -30,6 +30,7 @@ impl JournalApplication {
                 | "pty.attach_surface"
                 | "tab.create"
                 | "split"
+                | "surface.power"
                 | "surface.respawn_terminal"
                 | "surface.file.open" => self.resolve_public_creation(ticket, session),
                 _ => self.resolve_ipc_for_engine(ticket, session),

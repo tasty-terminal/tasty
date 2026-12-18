@@ -8,12 +8,12 @@ impl EngineMut<'_> {
     /// attention은 로컬 surface도 두 빌드에서 가지므로 로컬 레코드도 함께 지운다.
     /// client 쪽 정리는 workspace가 이미 없으면 건너뛰므로 사용자 닫기 경로도 여기서 회수한다.
     fn forget_mirror_surface_extras(&mut self, surface_id: u32) {
-        self.remote.mirror_busy_surfaces.remove(&surface_id);
-        self.remote.mirror_surface_cwd.remove(&surface_id);
-        self.remote.mirror_foreground.forget(surface_id);
+        self.remote.client.mirror_busy_surfaces.remove(&surface_id);
+        self.remote.client.mirror_surface_cwd.remove(&surface_id);
+        self.remote.client.mirror_foreground.forget(surface_id);
         self.forget_mirror_surface_attention(surface_id);
         #[cfg(feature = "gui")]
-        self.remote.attach_mesh_frames.remove(surface_id);
+        self.remote.client.attach_mesh_frames.remove(surface_id);
     }
 }
 
@@ -22,7 +22,7 @@ impl EngineMut<'_> {
     /// Call only for the captured old owner, while publication excludes replacement installation.
     pub(crate) fn cleanup_surface_observations(&mut self, surface_id: u32) {
         self.runtime.pending_scrollback_inject.remove(&surface_id);
-        self.remote.pending_workspace_taps.remove(&surface_id);
+        self.remote.host.pending_workspace_taps.remove(&surface_id);
         if self
             .runtime
             .child_terminals

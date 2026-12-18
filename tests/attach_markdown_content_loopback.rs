@@ -28,7 +28,7 @@ fn write_doc_with_body(tag: &str, body: &str) -> (tempfile::TempDir, std::path::
         .prefix(&format!("tasty_md_content_loopback_{tag}_"))
         .tempdir()
         .unwrap();
-    let file = dir.path().join("README.md");
+    let file = dir.path().join("remote-content-fixture.md");
     std::fs::write(&file, body).unwrap();
     (dir, file)
 }
@@ -313,4 +313,69 @@ fn markdown_content_request_is_authorized_engine_wide_not_per_workspace() {
     );
 
     // 이유: 결과 확인 뒤 임시 디렉터리 삭제 실패는 무시한다.
+}
+
+#[test]
+fn markdown_target_and_structure_survive_disconnect_and_explicit_release() {
+    let server = common::shared();
+    let ws = server.create_workspace("md-release");
+    let (_owned, file) = write_doc("release");
+    let sid = open_markdown_surface(server, ws.id, &file);
+    let (mut stream, entry) = attach_when_descriptor_has_file(server, ws.id, sid);
+    assert_eq!(entry["file"], file.to_string_lossy().as_ref());
+    write_control_frame(
+        &mut stream,
+        &json!({"event":"structural_op","op_id":3,"op":{
+            "kind":"split_surface","direction":"vertical","surface_id":ws.surface_id
+        }}),
+    );
+    let result = wait_for_control_event(&mut stream, "structural_result");
+    assert_eq!(result["op_id"], 3);
+    assert_eq!(result["ok"], true, "{result}");
+    let update = wait_for_control_event(&mut stream, "structural_delta");
+    let split = update["surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["remote_id"].as_u64())
+        .find(|id| *id != ws.surface_id && *id != sid)
+        .expect("new split surface");
+    let tree = update["tree"].clone();
+    assert!(tree.is_object());
+    for explicit in [false, true] {
+        let prev = stream.client_id();
+        if explicit {
+            stream.detach();
+        }
+        drop(stream);
+        assert!(tasty_utils::test_wait::holds_by(
+            Instant::now() + common::RESPONSE_WAIT,
+            || {
+                server.call("attach.list", json!({}))["workspaces"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|w| w["workspace_id"] != ws.id)
+            }
+        ));
+        let (mut next, desc) =
+            attach_common::open_workspace_attach_with_descriptor(server.port(), ws.id);
+        assert_ne!(next.client_id(), prev);
+        assert!(surface_descriptor(&desc, split).is_some());
+        assert_eq!(
+            surface_descriptor(&desc, sid).unwrap()["file"],
+            entry["file"]
+        );
+        assert_eq!(tree, desc["tree"]);
+        write_control_frame(
+            &mut next,
+            &json!({"event":"markdown_content_request","request_id":4,"surface_id":sid}),
+        );
+        assert_eq!(
+            wait_for_control_event(&mut next, "markdown_content_result")["source"],
+            DOC_BODY
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), DOC_BODY);
+        stream = next;
+    }
 }

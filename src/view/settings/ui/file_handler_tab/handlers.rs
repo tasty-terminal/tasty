@@ -549,6 +549,7 @@ fn build_add_handler_decl(form: &AddHandlerForm) -> Option<UserHandlerUpsertDecl
         AddHandlerActionKind::System => UserHandlerActionDecl::System,
     };
     Some(UserHandlerUpsertDecl {
+        open_placement: Default::default(),
         id: format!("user/{short}"),
         detector: Some(detector),
         priority: Some(priority),

@@ -312,3 +312,32 @@ fn reveal_surface_selects_the_surface_in_another_workspace() {
         "선택을 바꾸지 않는다"
     );
 }
+
+#[cfg(feature = "gui")]
+#[test]
+fn cascading_user_closes_skip_pending_workspaces_and_keep_the_committed_tree() {
+    let (mut state, session) = navigation_fixture(&[0, 1, 0]);
+    let read = session.read();
+    assert_eq!(state.focused_surface_id(&read), Some(3));
+    assert!(state.close_active_workspace(&read));
+    assert_eq!(state.focused_surface_id(&read), Some(1));
+    assert!(state.close_active_surface(&read));
+    assert_eq!(state.focused_surface_id(&read), Some(2));
+    assert_eq!(read.workspaces().len(), 3);
+    assert_eq!(state.closing, [1, 3].into());
+    state.project_closing(&read, Default::default());
+    assert_eq!(state.focused_surface_id(&read), Some(2));
+}
+
+#[cfg(feature = "gui")]
+#[test]
+fn last_tab_and_last_pane_no_ops_preserve_the_current_selection() {
+    let (mut state, session) = navigation_fixture(&[0, 0]);
+    let read = session.read();
+    let target = state.command_target(&read);
+    assert!(state.close_tab_in(&read, &target));
+    assert!(state.close_active_pane(&read));
+    assert!(state.closing.is_empty());
+    assert_eq!(state.focused_surface_id(&read), Some(2));
+    assert!(read.has_surface(2));
+}

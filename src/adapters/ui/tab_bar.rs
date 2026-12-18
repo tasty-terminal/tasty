@@ -29,6 +29,8 @@ use crate::theme;
 pub struct PaneTabBarView {
     /// View namespace for an uncommitted pane; pane_id remains its real anchor.
     pub draft_pane: Option<u64>,
+    // Keep model indices stable while a close is pending.
+    pub closing_tabs: std::collections::BTreeSet<usize>,
     pub draft_tabs: Vec<Option<u64>>,
     pub loading: Vec<bool>,
     pub pane_id: u32,
@@ -53,6 +55,27 @@ pub struct PaneTabBarView {
     pub move_mark: Option<(usize, TabMoveMark)>,
     /// 탭별 html 스크립트 표지와 그 표지가 가리키는 surface.
     pub tab_html_script_marker: Vec<Option<TabScriptMarker>>,
+}
+
+impl PaneTabBarView {
+    fn visible_count(&self) -> usize {
+        self.tab_names.len().saturating_sub(self.closing_tabs.len())
+    }
+
+    fn visible_index(&self, index: usize) -> usize {
+        index - self.closing_tabs.range(..index).count()
+    }
+
+    fn model_index(&self, position: usize) -> usize {
+        let mut index = position;
+        for &hidden in &self.closing_tabs {
+            if hidden > index {
+                break;
+            }
+            index += 1;
+        }
+        index
+    }
 }
 
 /// 탭 칸의 html 스크립트 표지. lock 을 누르면 이 surface 의 배너를 다시 보인다(docs/surfaces/html/index.md).
@@ -300,7 +323,7 @@ pub fn draw_pane_tab_bars(
     let th = theme::theme();
     let focused_pane_id = state.focused_pane_id(engine);
     let move_mark = crate::adapters::ui::move_source::resolve(
-        state.pending_move,
+        state.move_slot.get(),
         &state.navigation,
         engine,
         state.active_workspace_index(engine),
@@ -331,6 +354,19 @@ pub fn draw_pane_tab_bars(
                 compute_tab_html_script_markers(&state.banners, engine, &pane.tabs);
             panes.push(PaneTabBarView {
                 draft_pane: None,
+                closing_tabs: if state.closing.is_empty() {
+                    Default::default()
+                } else {
+                    pane.tabs
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, tab)| {
+                            let ids = tab.all_surface_ids();
+                            (!ids.is_empty() && ids.iter().all(|id| state.closing.contains(id)))
+                                .then_some(index)
+                        })
+                        .collect()
+                },
                 draft_tabs: Vec::new(),
                 loading: Vec::new(),
                 pane_id,
@@ -417,14 +453,20 @@ pub fn draw_pane_tab_bars(
             .visible(engine, state.active_workspace(engine).id)
             .filter(|entry| entry.pane == pane.pane_id)
         {
-            let loading = now.duration_since(entry.receipt.admitted) >= delay;
+            let loading = !entry.failed && now.duration_since(entry.receipt.admitted) >= delay;
             match entry.creation {
                 Some(crate::state::attach_pending::Creation::Tab) => {
                     if selected == Some(entry.id) {
                         pane.active_tab = pane.tab_names.len();
                     }
-                    pane.tab_names
-                        .push(crate::i18n::t("attach.pending.new_tab").to_string());
+                    pane.tab_names.push(
+                        if entry.failed {
+                            crate::i18n::t("attach.pending.creation_error")
+                        } else {
+                            crate::i18n::t("attach.pending.new_tab")
+                        }
+                        .to_string(),
+                    );
                     pane.tab_icons.push(
                         engine
                             .surface_registry
@@ -467,11 +509,19 @@ pub fn draw_pane_tab_bars(
         }
         panes.push(PaneTabBarView {
             draft_pane: Some(id.0),
+            closing_tabs: Default::default(),
             draft_tabs: vec![Some(id.0)],
-            loading: vec![now.duration_since(entry.receipt.admitted) >= delay],
+            loading: vec![!entry.failed && now.duration_since(entry.receipt.admitted) >= delay],
             pane_id: entry.pane,
             rect,
-            tab_names: vec![crate::i18n::t("attach.pending.new_tab").to_string()],
+            tab_names: vec![
+                if entry.failed {
+                    crate::i18n::t("attach.pending.creation_error")
+                } else {
+                    crate::i18n::t("attach.pending.new_tab")
+                }
+                .to_string(),
+            ],
             tab_icons: vec![
                 engine
                     .surface_registry
@@ -538,7 +588,12 @@ pub fn draw_pane_tab_bars(
             &state.navigation,
         );
     }
+    let closing_before = state.closing.len();
     apply_tab_bar_actions(state, engine, output.actions, &panes, tab_w, scale_factor);
+    if state.closing.len() != closing_before {
+        // The journal may defer the next redraw until its write finishes.
+        ctx.request_discard("hide the closed tab before journal publication");
+    }
     // 이번 패스에 그린 탭 바의 층. 배너 위 묶음(`enforce_foreground_z_order`)이 이 목록을 쓴다.
     panes
         .iter()
@@ -732,6 +787,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn hidden_close_keeps_the_visible_tabs_addressable_by_model_index() {
+        let mut pane = mk_pane(1, &["a", "b", "c", "d"], 3, true);
+        pane.closing_tabs.extend([0, 2]);
+        assert_eq!(pane.visible_count(), 2);
+        assert_eq!(pane.visible_index(1), 0);
+        assert_eq!(pane.visible_index(3), 1);
+        assert_eq!(pane.model_index(0), 1);
+        assert_eq!(pane.model_index(1), 3);
+        assert_eq!(pane.model_index(2), 4);
+    }
+
     fn mk_pane(pane_id: u32, names: &[&str], active: usize, focused: bool) -> PaneTabBarView {
         mk_pane_w(pane_id, names, active, focused, 800.0)
     }
@@ -746,6 +813,7 @@ mod tests {
         let n = names.len();
         PaneTabBarView {
             draft_pane: None,
+            closing_tabs: Default::default(),
             draft_tabs: Vec::new(),
             loading: Vec::new(),
             pane_id,

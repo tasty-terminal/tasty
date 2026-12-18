@@ -86,15 +86,32 @@ impl ChildTerminalRegistry {
         self.hub
             .submit(&self.client, persistence::Operation::Adopt(parent, child))
     }
+    #[cfg(test)]
     pub(crate) fn bind_slot(&mut self, slot: Option<u32>) {
         self.edit(|s| s.bind_slot(slot));
     }
-    #[cfg(feature = "gui")]
     pub(crate) fn bind_owner(
         &mut self,
         owner: Option<crate::runtime::layout_stream::LayoutStream>,
     ) {
         self.edit(|s| s.bind_owner(owner));
+    }
+    #[cfg(feature = "gui")]
+    pub(crate) fn reassign(
+        &mut self,
+        owners: &std::collections::BTreeMap<u32, crate::runtime::layout_stream::LayoutStream>,
+        persist: bool,
+    ) {
+        self.edit(|s| s.reassign(owners));
+        if persist
+            && !owners.is_empty()
+            && let Err(error) = self.hub.submit(
+                &self.client,
+                persistence::Operation::Reassign(owners.clone()),
+            )
+        {
+            tracing::warn!(%error,"child owner update deferred until journal recovery");
+        }
     }
     #[cfg(feature = "gui")]
     pub(crate) fn forget_owners_except(&mut self, keep: &KeepOwners) {

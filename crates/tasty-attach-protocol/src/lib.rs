@@ -9,6 +9,16 @@
 mod descriptor;
 mod inherit_cwd;
 mod overview;
+pub mod outbound;
+pub mod reply;
+pub mod rpc;
+
+pub fn decode_control(payload: &[u8]) -> serde_json::Result<StreamControl> {
+    serde_json::from_slice(payload)
+}
+
+mod request;
+pub use request::AttachRequest;
 
 pub use descriptor::AttachedWorkspaceDescriptor;
 pub use inherit_cwd::InheritCwd;
@@ -317,6 +327,9 @@ pub enum StreamControl {
         /// 요청한 사용자가 경고를 받는다. idempotent replay 회신과 옛 서버는 보내지 않는다.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         history_omitted: Option<u32>,
+        /// The close committed but disk space prevented recording undo data.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        undo_save_failed: Option<bool>,
         /// 이 op의 적용이 대상 원격 workspace를 없앴다(마지막 surface 닫기가 workspace까지 넓어진 경우 포함).
         /// 다른 op가 사이에 닫은 경우는 싣지 않는다. 옛 서버는 보내지 않고 옛 client는 무시한다.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -469,7 +482,7 @@ pub enum StreamControl {
     ///   `frames`는 직전 통지 뒤(첫 통지면 연결 뒤) 누적해 버린 프레임 수다.
     /// - 터미널 구독 큐가 넘침: 선언과 무관하게 `Loss { frames: 1 }` 큐 삽입을 시도하고(삽입 결과는 보지 않는다)
     ///   그 연결의 StreamHub 등록을 해제해 연결이 끝난다(`src/remote/subscription.rs`의 `poll_attach_subscriptions`,
-    ///   `crates/tasty-ipc/src/stream_hub.rs`의 `unregister_bound`가 sink 전체를 지운다).
+    ///   `crates/tasty-attach-host/src/stream_hub.rs`의 `unregister_bound`가 sink 전체를 지운다).
     ///   큐에 들어간 통지도 writer가 꺼낼 때 binding 검사에서 건너뛸 수 있다. 통지가 writer를 통과하면 client는
     ///   선언과 무관하게 Loss를 받는다. Loss를 읽는 client는 다시 붙어 snapshot으로 복구하고, 통지가 건너뛰어졌거나
     ///   Loss를 읽지 못하는 client는 연결 끊김(EOF)만 본다. 이 경로의 `frames`는 고정 1이다.
@@ -820,3 +833,9 @@ pub const REQUEST_UNSUPPORTED: &str = "request_unsupported";
 #[cfg(test)]
 #[path = "control_tests.rs"]
 mod tests;
+
+pub mod terminal_read;
+
+pub mod file_download;
+
+pub mod agent_child;

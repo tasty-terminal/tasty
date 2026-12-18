@@ -6,7 +6,7 @@ use tasty_remote_profiles::RemoteProfile;
 pub(super) struct Job {
     id: DetectionId,
     pub(super) name: String,
-    pub(super) cancel: tasty_ssh::SshCancel,
+    pub(super) cancel: crate::ssh::SshCancel,
     stage: Stage,
 }
 enum Stage {
@@ -35,7 +35,7 @@ impl Job {
         Self {
             id,
             name,
-            cancel: tasty_ssh::SshCancel::new(),
+            cancel: crate::ssh::SshCancel::new(),
             stage: Stage::Preparing(receipt),
         }
     }
@@ -120,7 +120,7 @@ impl Job {
             .name("remote-profile-detect".into())
             .spawn(move || {
                 let _scope = cancel.scope();
-                tasty_ssh::detect_for_profile(&value, &passkeys)
+                crate::ssh::detect_for_profile(&value, &passkeys)
                     .map(|mode| mode.as_str().to_owned())
                     .map_err(|error| error.to_string())
             }) {

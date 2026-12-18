@@ -192,7 +192,7 @@ pub(crate) fn handle_foreground_process(
         .pty(surface_id)
         .and_then(|pty| pty.process_id());
     if shell_pid.is_none()
-        && let Some(name) = engine.remote.mirror_foreground.name(surface_id)
+        && let Some(name) = engine.remote.client.mirror_foreground.name(surface_id)
     {
         return JsonRpcResponse::success(id, mirror_foreground_report(surface_id, name));
     }

@@ -40,11 +40,31 @@ fn serve_once(
     u16,
     std::thread::JoinHandle<Result<Accepted, HandshakeError>>,
 ) {
+    serve_with_proposal(token, None)
+}
+
+fn serve_with_proposal(
+    token: ConnectionToken,
+    approval: Option<bool>,
+) -> (
+    u16,
+    std::thread::JoinHandle<Result<Accepted, HandshakeError>>,
+) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let port = listener.local_addr().expect("addr").port();
     let handle = std::thread::spawn(move || {
         let (_dir, key) = key();
         let config = accept_config(key, token, Arc::new(AcceptAll));
+        let config = match approval {
+            None => config,
+            Some(allow) => config.with_role_proposals(move |offer| {
+                if allow {
+                    offer.accept()
+                } else {
+                    offer.refuse()
+                }
+            }),
+        };
         let (stream, _) = listener.accept().expect("accept");
         let mut channel = RawChannel::from_tcp(stream).expect("channel");
         let line = tasty_net_transport::read_first_line(
@@ -327,4 +347,47 @@ fn the_request_channel_refusal_code_is_the_published_one() {
         REQUEST_UNSUPPORTED,
         tasty_attach_protocol::REQUEST_UNSUPPORTED
     );
+}
+
+#[test]
+fn reverse_offer_requires_approval_and_uses_the_local_target_and_id() {
+    for approval in [None, Some(false), Some(true)] {
+        let token = ConnectionToken::issue().unwrap();
+        let (port, served) = serve_with_proposal(token.clone(), approval);
+        let endpoint = loopback_endpoint(port, token, TIMEOUT);
+        let cancel = AttemptCancel::new();
+        let channel = endpoint.connect_more(&cancel).unwrap();
+        let (_dir, config) = other_dialer();
+        let hub = crate::stream_hub::StreamHub::new();
+        let previous = hub.alloc_id();
+        let offered = ProviderLink::offer(
+            Connection { channel, endpoint },
+            &config,
+            AttachTarget::Workspace(42),
+            &cancel,
+            &hub,
+        );
+        let accepted = served.join().unwrap();
+        if approval != Some(true) {
+            assert!(offered.is_err());
+            assert!(accepted.is_err());
+            assert_eq!(hub.alloc_id(), previous + 1);
+            continue;
+        }
+        let Ok(Accepted::Link(mut mirror)) = accepted else {
+            panic!("no mirror link")
+        };
+        let (mut link, target, local) = offered.unwrap().into_parts();
+        assert_eq!(local, previous + 1);
+        assert_ne!(local, 7);
+        assert_eq!(target, AttachTarget::Workspace(42));
+        assert!(!link.peer().local_holds());
+        assert!(mirror.peer().local_holds());
+        let (_rx, tx) = link.take_ordered().unwrap();
+        let (mut rx, _tx) = mirror.take_ordered().unwrap();
+        tx.write_frame(StreamTag::Control, b"provider-first")
+            .unwrap();
+        assert_eq!(rx.read_frame().unwrap().payload, b"provider-first");
+        assert!(ProviderLink::accepted(*mirror).is_none());
+    }
 }

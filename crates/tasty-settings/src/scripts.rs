@@ -7,10 +7,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 /// 자동실행에 허용한 호스트 이벤트 이름. 이 목록 밖 이름은 트리거로 등록하지 않는다.
-pub const AUTO_TRIGGER_EVENTS: [&str; 13] = [
+pub const AUTO_TRIGGER_EVENTS: [&str; 14] = [
     "tasty.startup.post",
     "window.create.post",
     "window.delete.post",
+    "window.relay.post",
     "workspace.create.post",
     "workspace.delete.post",
     "workspace.change.post",

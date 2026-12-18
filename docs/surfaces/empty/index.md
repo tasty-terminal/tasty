@@ -10,11 +10,12 @@
 
 ## 목적·지원 범위
 
-콘텐츠가 아직 정해지지 않은 surface 자리다. 사용자가 다른 kind로 바꿀 수 있는 빈 칸을 제공한다. 같은 `empty` kind 이름을 쓰는 객체가 셋 있으며 역할이 다르다.
+콘텐츠가 아직 정해지지 않은 surface 자리다. 사용자가 다른 kind로 바꿀 수 있는 빈 칸을 제공한다. 같은 `empty` kind 이름을 쓰는 상태가 넷 있으며 역할이 다르다.
 
 | 상태 | 객체 | 트리의 `type` | 뜻 |
 |---|---|---|---|
-| 빈 자리 | `EmptySurface`(`deferred` 없음) | `Empty` | 정상 상태. 사용자가 다른 kind로 변환하기 전까지 빈 칸으로 남는다 |
+| 명시적 꺼짐 | `EmptySurface`(`powered_off` 있음) | `Empty` | 직접 켤 때까지 실행 자원을 만들지 않는다 |
+| 빈 자리 | `EmptySurface`(`deferred`와 `powered_off` 없음) | `Empty` | 정상 상태. 사용자가 다른 kind로 변환하기 전까지 빈 칸으로 남는다 |
 | plugin 대기 자리 | `EmptySurface`(`deferred` 있음) | `Pending` | attach mirror에서 원격 markdown 문서를 보여 줄 plugin kind가 아직 등록되지 않은 자리 |
 | 복원 자리 | `JournalPlaceholder` | `Pending` | 앱을 다시 시작했을 때 아직 활성화하지 않은 surface. 목표 kind(`terminal`·`markdown` 등)를 따로 기록한다 |
 
@@ -97,3 +98,11 @@
 ### 시각 소스
 
 값은 모두 Theme 토큰에서 읽는다(`surface-bed-*`, `button-height`, `empty-surface-*`, `font-size-body`, `line-height-ui`). 작업 영역 타일 배치는 [작업 영역 화면](../../features/work-area/index.md#화면)을 따른다.
+
+## 같은 자리에서 끄고 켜기
+
+로컬 터미널·탐색기·Markdown 문서의 화면 종류 메뉴에서 끄기를 선택한다. 터미널은 실행 중인 프로그램도 종료된다. 꺼진 자리 중앙이나 같은 메뉴에서 켜기를 선택한다. 전용 기본 단축키는 없다. 다른 종류로 전환하거나 자리를 닫으면 이 자리의 켜기 버튼도 사라진다.
+
+`tasty surface power --surface 513 off`와 `tasty surface power --surface 513 on`은 로컬 IPC `surface.power`를 호출한다. 필수 인자는 `surface_id`와 `state`(`off` 또는 `on`)다. 성공하면 `{"ok":true,"surface_id":513}`을 반환한다. 꺼진 자리에는 목록·트리의 `type:"Empty"`에 `powered_off:true`와 `original_kind`가 추가된다. 내부 복원 자료는 노출하지 않는다. 미러·점유 중인 자리·지원하지 않는 종류·잘못된 상태 전이는 거절한다. 점유나 탭 선택으로 자동 실행하지 않는다.
+
+끄기 준비에 실패하면 기존 화면이 남고, 파일이 없거나 프로세스 시작에 실패하면 꺼진 자리가 남는다. 앱에서는 토스트로 실패를 알린다. 이미 물리적 교체가 진행된 실패는 저널의 복구 경로에서 처리한다.

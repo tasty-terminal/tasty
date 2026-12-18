@@ -549,7 +549,7 @@ impl ApplicationHandler<crate::AppEvent> for Pump<'_> {
 /// 첫 parked View 를 보이는 native 창으로 복원한다(`auto_attach::test_rig::restore_hidden_window` 와 같고 창만 보인다.
 /// 키보드 포커스를 받으려면 창이 보여야 한다).
 fn restore_visible_window(app: &mut App, active: &ActiveEventLoop) -> (WindowId, Arc<Window>) {
-    let (engine, state) = app.engines.unpark_first().expect("a parked View");
+    let (engine, state) = app.engines.unpark_first_main().expect("a parked View");
     let window = Arc::new(
         active
             .create_window(

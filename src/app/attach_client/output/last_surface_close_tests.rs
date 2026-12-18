@@ -26,7 +26,7 @@ fn saved_row(sent: &[u64], awaited: Option<u64>) -> AttachClientSession {
 }
 
 fn succeeded(op_id: u64, workspace_closed: bool) -> MirrorEvent {
-    MirrorEvent::StructuralSucceeded(op_id, None, 0, workspace_closed)
+    MirrorEvent::StructuralSucceeded(op_id, None, Default::default(), workspace_closed)
 }
 
 /// Applies `events` through the real event dispatcher.

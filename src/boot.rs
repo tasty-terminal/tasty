@@ -361,7 +361,7 @@ impl DropTailCounters {
     fn snapshot() -> Self {
         Self {
             pty: tasty_terminal::pty_drop_totals(),
-            ssh: tasty_ssh::tunnel_drop_totals(),
+            ssh: tasty_remote::ssh::tunnel_drop_totals(),
         }
     }
 
@@ -379,7 +379,7 @@ impl DropTailCounters {
             target: "tasty::shutdown",
             ms = duration_ms(self.ssh.0.saturating_sub(before.ssh.0)),
             tunnels = self.ssh.1 - before.ssh.1,
-            "S5c ssh_tunnel_drop (SshTunnel::drop 합계)"
+            "S5c ssh_tunnel_drop (터널 해제 합계)"
         );
     }
 }
@@ -415,7 +415,11 @@ fn run_due_timers(
                 engine.reclaim_standalone_ptys(Instant::now());
             }
             crate::app::timers::Tick::CaptureSweep => {
-                engine.remote.capture_uploads.sweep_expired(Instant::now());
+                engine
+                    .remote
+                    .host
+                    .capture_uploads
+                    .sweep_expired(Instant::now());
             }
             crate::app::timers::Tick::LogPrune => {
                 let now_ms = u64::try_from(app.services.now_unix_millis()).unwrap_or(0);

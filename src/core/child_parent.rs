@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// External 키의 최대 byte 길이. 저장 파일과 응답에 그대로 실리므로 상한을 둔다.
-pub(crate) const EXTERNAL_PARENT_MAX_BYTES: usize = 256;
+pub const EXTERNAL_PARENT_MAX_BYTES: usize = 256;
 
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -58,7 +58,7 @@ impl std::fmt::Display for ParentKey {
 }
 
 /// 비어 있거나 길거나 공백·제어문자가 있으면 거절 사유를 반환한다.
-pub(crate) fn validate_external_parent(key: &str) -> Result<(), String> {
+pub fn validate_external_parent(key: &str) -> Result<(), String> {
     if key.is_empty() {
         return Err("'parent_external' must not be empty".into());
     }

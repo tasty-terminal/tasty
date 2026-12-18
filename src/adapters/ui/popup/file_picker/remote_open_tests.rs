@@ -27,7 +27,7 @@ fn open_remote(location: Option<MirrorLocation>) -> Fixture {
         let mut engine = session.borrow_mut();
         let ws = engine.workspace_at(0).expect("mirror workspace").id;
         if let Some(location) = location {
-            engine.remote.mirror_locations.insert(ws, location);
+            engine.remote.client.mirror_locations.insert(ws, location);
         }
         let read = engine.read();
         file_picker::open(
@@ -194,6 +194,7 @@ fn the_first_loading_frame_draws_the_host_badge_and_the_remote_loading_body() {
     let mut f = open_remote(Some(MirrorLocation {
         guess_paths: false,
         host: String::new(),
+        stopped: false,
         reconnecting: false,
     }));
     assert!(matches!(f.data().load, FpLoadState::Loading { .. }));
@@ -213,6 +214,7 @@ fn the_first_loading_frame_draws_the_host_badge_and_the_remote_loading_body() {
     let mut f = open_remote(Some(MirrorLocation {
         guess_paths: false,
         host: "work-laptop-attach".into(),
+        stopped: false,
         reconnecting: false,
     }));
     let texts = f.painted_passes().swap_remove(0);
@@ -231,14 +233,20 @@ fn a_picker_opened_before_the_location_sync_picks_up_the_host_later() {
     let texts = f.painted();
     assert!(has(&texts, t("attach.mirror_pill_label")), "{texts:?}");
     let ws = f.ws;
-    f.session.borrow_mut().remote.mirror_locations.insert(
-        ws,
-        MirrorLocation {
-            guess_paths: false,
-            host: "work-laptop-attach".into(),
-            reconnecting: false,
-        },
-    );
+    f.session
+        .borrow_mut()
+        .remote
+        .client
+        .mirror_locations
+        .insert(
+            ws,
+            MirrorLocation {
+                guess_paths: false,
+                host: "work-laptop-attach".into(),
+                stopped: false,
+                reconnecting: false,
+            },
+        );
     let texts = f.painted();
     assert!(has(&texts, "work-laptop-attach"), "{texts:?}");
     assert!(!has(&texts, t("attach.mirror_pill_label")), "{texts:?}");
@@ -254,23 +262,25 @@ fn an_open_picker_badge_follows_its_mirror_location_every_frame() {
         let engine = f.session.borrow_mut();
         match host {
             Some(host) => {
-                engine.remote.mirror_locations.insert(
+                engine.remote.client.mirror_locations.insert(
                     ws,
                     MirrorLocation {
                         guess_paths: false,
                         host: host.into(),
+                        stopped: false,
                         reconnecting: false,
                     },
                 );
             }
             None => {
-                engine.remote.mirror_locations.remove(&ws);
+                engine.remote.client.mirror_locations.remove(&ws);
             }
         }
     };
     let mut f = open_remote(Some(MirrorLocation {
         guess_paths: false,
         host: String::new(),
+        stopped: false,
         reconnecting: false,
     }));
     assert_eq!(f.data().remote_host.as_deref(), Some(""));
@@ -319,6 +329,7 @@ fn the_host_badge_stays_when_the_first_listing_fails_or_times_out() {
         let mut f = open_remote(Some(MirrorLocation {
             guess_paths: false,
             host: "work-laptop-attach".into(),
+            stopped: false,
             reconnecting: false,
         }));
         if timed_out {

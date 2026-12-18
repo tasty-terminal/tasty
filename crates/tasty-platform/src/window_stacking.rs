@@ -44,6 +44,18 @@ pub fn show_behind(window: &Window, anchor: Option<&Window>) -> Result<(), Strin
     imp::show_behind(window, anchor)
 }
 
+/// Reorder already visible windows without mapping them or changing keyboard focus.
+pub fn restack_below(window: &Window, anchor: &Window) -> Result<(), String> {
+    if window.id() == anchor.id()
+        || [window, anchor]
+            .iter()
+            .any(|w| w.is_visible() == Some(false) || w.is_minimized() == Some(true))
+    {
+        return Ok(());
+    }
+    imp::restack_below(window, anchor)
+}
+
 /// [`show_behind`] 가 map 전에 건 초기 포커스 힌트를 지운다. 창이 map 된 뒤 한 번 부른다.
 /// X11 에서만 무언가를 하고(`_NET_WM_USER_TIME` 삭제), 그 밖에서는 아무것도 안 한다.
 pub fn clear_initial_focus_hint(window: &Window) -> Result<(), String> {
@@ -85,6 +97,10 @@ mod imp {
             )
         }
         .map_err(|e| format!("SetWindowPos: {e}"))
+    }
+
+    pub(super) fn restack_below(window: &Window, anchor: &Window) -> Result<(), String> {
+        place_below(hwnd(window)?, hwnd(anchor)?)
     }
 
     pub(super) fn show_behind(window: &Window, anchor: Option<&Window>) -> Result<(), String> {
@@ -130,6 +146,14 @@ mod imp {
         ns_view
             .window()
             .ok_or_else(|| "NSView has no NSWindow".to_string())
+    }
+
+    pub(super) fn restack_below(window: &Window, anchor: &Window) -> Result<(), String> {
+        ns_window(window)?.orderWindow_relativeTo(
+            NSWindowOrderingMode::Below,
+            ns_window(anchor)?.windowNumber(),
+        );
+        Ok(())
     }
 
     pub(super) fn show_behind(window: &Window, anchor: Option<&Window>) -> Result<(), String> {
@@ -266,6 +290,15 @@ mod imp {
         Ok(())
     }
 
+    pub(super) fn restack_below(window: &Window, anchor: &Window) -> Result<(), String> {
+        let (Some(win), Some(sibling)) = (xlib_window(window)?, xlib_window(anchor)?) else {
+            return Ok(());
+        };
+        let dpy = xlib_display(window)?;
+        let x = xlib::Xlib::open().map_err(|e| format!("Xlib::open: {e}"))?;
+        request_restack_below(&x, dpy, win, sibling)
+    }
+
     pub(super) fn show_behind(window: &Window, anchor: Option<&Window>) -> Result<(), String> {
         // Wayland(또는 X11 이 아닌 무엇)이면 할 수 있는 것이 없다 — 보이기만 한다.
         let Some(win) = xlib_window(window)? else {
@@ -311,6 +344,12 @@ mod imp {
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 mod imp {
     use winit::window::Window;
+
+    pub(super) fn restack_below(window: &Window, anchor: &Window) -> Result<(), String> {
+        // This platform has no restacking primitive.
+        let _ = (window, anchor);
+        Ok(())
+    }
 
     pub(super) fn show_behind(window: &Window, _anchor: Option<&Window>) -> Result<(), String> {
         window.set_visible(true);

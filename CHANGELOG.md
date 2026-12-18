@@ -19,6 +19,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- [파일 핸들러별 열기 위치](docs/features/file-handler/index.md#로컬-파일을-열-위치)를 지정해 새 탭·새 워크스페이스나 원하는 방향으로 분할한 화면에 파일을 연다.
+- 원격 워크스페이스 조회·생성과 연결 확인은 인증된 요청 채널을 사용한다. 같은 인스턴스로의 attach 거절은 연결 시도 결과에서 확인할 수 있다. [원격 연결](docs/features/remote-attach/index.md)
+
 ### Added
 
 - 설정의 Appearance › Theme과 첫 실행 마법사의 외관 단계에서 [Tasty Hub](https://hub.tasty.zilhak.org)의 테마를 찾아 설치·업데이트·제거한다. 버튼을 누르기 전에는 접속하지 않는다. 받은 테마의 출처와 버전은 `themes/hub-installed.json`에 적는다. 자세한 동작은 [테마 문서](docs/features/themes/index.md#tasty-hub에서-받기)에 있다.
@@ -26,6 +31,7 @@
 ### Fixed
 
 - 설정에서 다시 연 첫 실행 마법사로 테마를 바꾸면 재시작하지 않아도 색이 바로 바뀐다.
+- 원격 연결 창이나 `tasty remote attach --reverse --into-gui --profile 이름`으로 워크스페이스 또는 터미널 하나를 공유할 수 있다. 상대가 Tasty에서 한 번 허용하면 연결된다. 로컬 IPC 메서드는 `remote.offer_workspace`와 `remote.offer_surface`다.
 - 전체 설치 패키지의 첫 실행 설정에서 Pi, Oh My Pi(OMP), OpenCode 플러그인을 선택할 수 있다. 각 CLI는 별도로 설치한다. OMP와 OpenCode에는 POSIX 셸이 필요하고 OpenCode에는 Node.js도 필요하다.
 
 ## [0.16.2] - 2026-12-16

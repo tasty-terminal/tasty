@@ -459,13 +459,13 @@ impl EngineMut<'_> {
         client: u32,
         request: HttpRequest,
     ) {
-        let mut host = std::mem::take(&mut self.remote.html_http);
+        let mut host = std::mem::take(&mut self.remote.host.html_http);
         host.handle(&self.as_ref(), hub, client, request);
-        self.remote.html_http = host;
+        self.remote.host.html_http = host;
     }
     pub(crate) fn poll_http_transfers(&mut self, hub: &StreamHub) {
-        let mut host = std::mem::take(&mut self.remote.html_http);
+        let mut host = std::mem::take(&mut self.remote.host.html_http);
         host.collect(&self.as_ref(), hub);
-        self.remote.html_http = host;
+        self.remote.host.html_http = host;
     }
 }

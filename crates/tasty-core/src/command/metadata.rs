@@ -22,6 +22,8 @@ pub(super) fn decide(m: &JournalModel, cmd: &StructuralCommand) -> Result<Struct
         | StructuralCommand::SetSurfaceRatio { .. } => tab_or_ratio(m, cmd),
         StructuralCommand::ReconcileRetirement { .. }
         | StructuralCommand::RecoverOperation { .. }
+        | StructuralCommand::PopOut { .. }
+        | StructuralCommand::TransferFrom { .. }
         | StructuralCommand::Replace { .. }
         | StructuralCommand::PrepareForward { .. }
         | StructuralCommand::FinishForward { .. }

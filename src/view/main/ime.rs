@@ -52,7 +52,7 @@ impl CompositionTarget {
         self.surface == Some(sid)
             && leaf.is_some()
             && self.leaf == leaf
-            && !engine.live.display_modes.is_minimized(sid)
+            && !engine.live.suppresses_body_input(sid)
     }
     /// 조합을 시작한 surface. 시험이 조합 대상을 확인한다.
     #[cfg(test)]
@@ -151,7 +151,7 @@ pub(crate) fn route(
     // 고른 갈래의 surface 를 최소화했으면 조합·확정을 보내지 않는다.
     let chosen = state.input_destination(engine, state.window_keys_to_overlay());
     if tasty_view::surface_key::body_surface(chosen, None)
-        .is_some_and(|sid| engine.live.display_modes.is_minimized(sid))
+        .is_some_and(|sid| engine.live.suppresses_body_input(sid))
     {
         return ImeRoute::Closed;
     }

@@ -170,6 +170,13 @@ CLI는 `tasty events fetch`와 `tasty events follow`다. `follow`는 다시 연�
 `record,record_batch,summary,timeseries,top` · `cap.{set,list,remove,status,reset}` · `anomaly.list` · `session_summary`. [telemetry](../features/telemetry/index.md).
 
 ### 세션 / attach
+
+로컬 운영자는 `attach.list.workspaces[]`의 `workspace_id`와 `granted_seq`로 `attach.workspace_control {workspace_id,granted_seq,shared}`을 호출한다. `shared`는 필수 불리언이다. 현재 점유에만 적용되며 연결이 끝나면 폐기한다. 오래된 번호에는 -32020을 반환한다. 터미널 입력과 문서 내용 변경 권한은 계속 점유자에게 있다.
+
+`attach.list.soft_surfaces[]`의 개별 표시를 로컬에서 해제하려면 `attach.release_marker {surface_id,granted_seq}`를 사용한다. 일치하는 개별 표시만 지우고 부모·자식 관계와 워크스페이스 점유는 유지한다. 번호가 다르면 `released: false`다.
+
+`attach.occupy_workspace {workspace_id}`는 로컬 워크스페이스와 하위 화면을 soft 점유한다. 같은 주체가 다시 요청하면 같은 granted_seq를 반환한다. 다른 점유가 있으면 -32020으로 거절한다. `attach.release_workspace {workspace_id}`는 점유자 또는 로컬 사용자가 표시를 해제한다. 인증된 에이전트는 SurfaceWrite 권한이 필요하다. `attach.list`의 soft_workspaces에는 workspace_id, owner, granted_seq가 있다. 로컬 호출의 자기 신고 agent ID는 점유자 식별에 사용하지 않는다.
+
 `session.{issue,revoke,list}` · `attach.{acquire,release,force_detach,force_detach_workspace,into_gui,list}`. `attach.into_gui` 는 GUI 전용이며 헤드리스는 접수하지 않고 `-32017` 로 거절한다. `attach.force_detach {surface_id}` · `attach.force_detach_workspace {workspace_id}` 는 GUI 강제 끊기와 같은 경로로 점유를 풀고 `{force_detached, surface_id|workspace_id, holder, notified}` 로 답한다(헤드리스도 같다). workspace 점유의 멤버 surface 는 그 workspace 점유 전체를 풀고 `workspace_id` 를 싣는다. `notified: true` 는 `force_detached` 통지를 holder 연결의 송신 큐에 넣었다는 뜻이다(전달 보장은 아니다. 앞선 쓰기가 실패하거나 기한에 걸리면 통지는 쓰이지 않는다). 통지를 처리한 holder 의 client 는 재연결하지 않는다. `notified: false` 는 점유가 없었거나(닫을 연결도 없다), holder 연결이 이미 없었거나, 큐가 차서 통지를 넣지 못했다는 뜻이다. 큐가 찬 연결은 서버가 닫는다(쓰는 중인 프레임이 있으면 그 쓰기가 끝나거나 기한에 걸린 뒤). 통지를 받지 못한 holder 는 연결 끊김처럼 다시 붙을 수 있다. CLI 는 `tasty remote detach --workspace|--surface|--all`([force-detach](../dev-guide/attach-behavior.md#force-detach)). 연결되지 않은 저장된 원격 행을 쓰는 요청(입력·원본 읽기·구조 변경·`terminal.spawn` 등)은 그 행을 연결한 뒤 실행하며, 연결하지 못하면 `-32000` 과 `data.reason`(`window_parked`·`connect_timeout`·`user_disconnected`·`server_detached`(원격 Tasty 가 강제로 끊은 행과 그 표지로 막힌 같은 대상의 행)·`busy`(연결을 기다리는 요청이 상한에 찼다)·`remote_workspace_missing`·연결 실패 이유)으로 답한다([저장된 원격 행을 쓰는 요청](../features/remote-attach/index.md#저장된-원격-행을-쓰는-요청)). 사용자가 끊은 행(`user_disconnected`)은 아래 `remote.connect` 로만 다시 붙는다. attach 는 [remote-attach](../features/remote-attach/index.md), 신원 토큰은 [capability-elevation](../features/capability-elevation/index.md).
 
 ### 기타 호스트

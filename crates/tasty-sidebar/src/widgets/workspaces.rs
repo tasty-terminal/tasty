@@ -244,12 +244,17 @@ pub(crate) fn draw(
                 draw_section_heading(ui, th, props.workspaces_heading);
                 vspace(ui, th.spacing_xs);
 
-                if !props.workspaces.is_empty() {
+                if props.workspaces.iter().any(|ws| !ws.closing) {
                     draw_list_separator(ui, th, 0.0);
                 }
 
-                for (i, ws) in props.workspaces.iter().enumerate() {
-                    if i > 0 {
+                for (i, ws) in props
+                    .workspaces
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, ws)| !ws.closing)
+                {
+                    if !card_rects.is_empty() {
                         draw_list_separator(ui, th, 32.0);
                     }
                     let switch_digit = if props.workspace_switch_held {
@@ -271,7 +276,7 @@ pub(crate) fn draw(
                     );
                 }
 
-                if !props.workspaces.is_empty() {
+                if props.workspaces.iter().any(|ws| !ws.closing) {
                     draw_list_separator(ui, th, 0.0);
                 }
             }
@@ -289,7 +294,7 @@ pub(crate) fn draw(
                         ui.painter().rect_filled(line, 0.0, th.accent_primary());
                     }
 
-                    if let Some(ws) = props.workspaces.get(drag.ws_idx)
+                    if let Some(ws) = props.workspaces.get(drag.ws_idx).filter(|ws| !ws.closing)
                         && let Some((_, first_rect)) = card_rects.first()
                     {
                         let ghost_rect = egui::Rect::from_min_size(

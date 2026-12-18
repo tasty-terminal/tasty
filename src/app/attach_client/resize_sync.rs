@@ -9,7 +9,7 @@ use crate::ipc::stream::{StreamControl, StreamTag};
 use crate::view::ui::View as _;
 use std::collections::HashMap;
 use std::time::Instant;
-use tasty_remote::client_session::{AttachClientSession, SessionState};
+use tasty_remote::client_session::AttachClientSession;
 use tasty_remote::resize_sync::Resend;
 
 impl App {
@@ -18,20 +18,17 @@ impl App {
     pub(crate) fn poll_attach_resize_sync(&mut self, now: Instant) {
         let view = self.mirror_view();
         for sess in &mut self.remote.sessions {
-            if sess.state.phase != SessionState::Connected {
-                sess.state.resize_sync.forget_pending();
-                continue;
-            }
             let failed_before: Vec<u32> = sess.state.resize_sync.failed().collect();
             // 숨은 mirror와 목표가 바뀐 자동 요청의 마감은 재전송도 실패도 아니다. 보이는 목표는 스윕이 다시
             // 요청한다. 배너의 다시 시도는 목표가 바뀌어도 판정한다.
             let local = |remote: u32| sess.state.remote_to_local.get(&remote).copied();
-            sess.state.resize_sync.abandon_due(
+            let due = sess.state.resize_sync.poll(
+                sess.state.phase,
                 now,
                 |remote| view.hides(local(remote)),
                 |remote, target| view.retargets(local(remote), target),
             );
-            for resend in sess.state.resize_sync.take_due(now) {
+            for resend in due {
                 if send_resize(sess, resend) {
                     sess.state.resize_sync.note_resent(resend, now);
                 }

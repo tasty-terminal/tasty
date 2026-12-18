@@ -130,6 +130,20 @@ impl KeybindingSettings {
             "settings.keybindings.convert_to_explorer_label",
         ),
         ("new_window", "settings.keybindings.new_window_label"),
+        (
+            "pop_out_workspace",
+            "settings.keybindings.pop_out_workspace_label",
+        ),
+        (
+            "move_workspace",
+            "settings.keybindings.move_workspace_label",
+        ),
+        (
+            "move_workspace_here",
+            "settings.keybindings.move_workspace_here_label",
+        ),
+        ("new_display_window", "display_window.new"),
+        ("display_windows", "display_window.list_menu_item"),
         ("close_active", "settings.keybindings.close_active_label"),
         ("next_tab", "settings.keybindings.next_tab_label"),
         ("prev_tab", "settings.keybindings.prev_tab_label"),
@@ -360,6 +374,12 @@ impl KeybindingSettings {
 
     /// 필드 id로 Vec<String> 참조를 얻는다.
     pub fn get_bindings(&self, field_id: &str) -> Option<&[String]> {
+        if let Some(i) = super::SUB_EVENT_FIELDS
+            .iter()
+            .position(|id| *id == field_id)
+        {
+            return Some(&self.sub_events[i].combo);
+        }
         Some(match field_id {
             "new_workspace" => self.new_workspace.as_slice(),
             "new_tab" => self.new_tab.as_slice(),
@@ -398,6 +418,11 @@ impl KeybindingSettings {
             "convert_surface" => self.convert_surface.as_slice(),
             "convert_to_explorer" => self.convert_to_explorer.as_slice(),
             "new_window" => self.new_window.as_slice(),
+            "pop_out_workspace" => self.pop_out_workspace.as_slice(),
+            "move_workspace" => self.move_workspace.as_slice(),
+            "move_workspace_here" => self.move_workspace_here.as_slice(),
+            "new_display_window" => self.new_display_window.as_slice(),
+            "display_windows" => self.display_windows.as_slice(),
             "close_active" => self.close_active.as_slice(),
             "next_tab" => self.next_tab.as_slice(),
             "prev_tab" => self.prev_tab.as_slice(),
@@ -465,6 +490,12 @@ impl KeybindingSettings {
     }
 
     fn get_bindings_mut(&mut self, field_id: &str) -> Option<&mut Vec<String>> {
+        if let Some(i) = super::SUB_EVENT_FIELDS
+            .iter()
+            .position(|id| *id == field_id)
+        {
+            return Some(&mut self.sub_events[i].combo);
+        }
         Some(match field_id {
             "new_workspace" => &mut self.new_workspace,
             "new_tab" => &mut self.new_tab,
@@ -503,6 +534,11 @@ impl KeybindingSettings {
             "convert_surface" => &mut self.convert_surface,
             "convert_to_explorer" => &mut self.convert_to_explorer,
             "new_window" => &mut self.new_window,
+            "pop_out_workspace" => &mut self.pop_out_workspace,
+            "move_workspace" => &mut self.move_workspace,
+            "move_workspace_here" => &mut self.move_workspace_here,
+            "new_display_window" => &mut self.new_display_window,
+            "display_windows" => &mut self.display_windows,
             "close_active" => &mut self.close_active,
             "next_tab" => &mut self.next_tab,
             "prev_tab" => &mut self.prev_tab,
@@ -652,6 +688,11 @@ impl KeybindingSettings {
         if combo.is_empty() {
             return None;
         }
+        if Self::conflict_scope(field_id) == Self::GENERAL_BINDING_FIELDS
+            && let Some(found) = self.sub_conflict(field_id, combo)
+        {
+            return Some(found);
+        }
         for (id, _label) in Self::conflict_scope(field_id) {
             if *id == field_id || Self::may_share_combo(id, field_id) {
                 continue;
@@ -748,6 +789,19 @@ impl KeybindingSettings {
         self.script_bindings.len() != before
     }
 
+    fn sub_conflict(&self, field: &str, combo: &str) -> Option<(&'static str, usize)> {
+        super::SUB_EVENT_FIELDS
+            .into_iter()
+            .zip(&self.sub_events)
+            .filter(|(id, slot)| *id != field && slot.is_live())
+            .find_map(|(id, slot)| {
+                slot.combo
+                    .iter()
+                    .position(|c| super::parse::bindings_equivalent(c, combo))
+                    .map(|i| (id, i))
+            })
+    }
+
     /// combo 가 이미 다른 고정 액션 또는 다른 스크립트에 쓰이는지 검사.
     /// 반환 = 충돌 대상 식별자(고정 필드 id 또는 `script:<id>`). `except_script_id` 는 제외(자기 자신 재바인딩 허용).
     pub fn combo_conflict(&self, combo: &str, except_script_id: Option<&str>) -> Option<String> {
@@ -760,6 +814,9 @@ impl KeybindingSettings {
             {
                 return Some((*id).to_string());
             }
+        }
+        if let Some((id, _)) = self.sub_conflict("", combo) {
+            return Some(id.to_owned());
         }
         for b in &self.script_bindings {
             if Some(b.script_id.as_str()) != except_script_id && b.combo == combo {

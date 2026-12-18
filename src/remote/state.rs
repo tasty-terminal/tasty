@@ -1,6 +1,8 @@
 //! Engine-scoped remote session resources. They are not local journal facts.
 #[cfg(feature = "gui")]
 mod explorer;
+#[cfg(feature = "gui")]
+mod transfer;
 
 use crate::core::attach::AttachClientId;
 use crate::core::state::AttentionKind;
@@ -28,6 +30,8 @@ pub(crate) struct MirrorLocation {
     pub(crate) host: String,
     /// 연결이 끊겨 다시 연결하는 중이다. 화면은 원격 색을 빼고 상태어를 붙인다.
     pub(crate) reconnecting: bool,
+    /// The retry window elapsed or no retry was scheduled.
+    pub(crate) stopped: bool,
 }
 
 /// 원격으로 보낸 캡처를 붙여넣을 수 있는 동안의 기록.
@@ -67,20 +71,18 @@ pub(crate) fn explorer_write_refusal(host: Option<&ExplorerRemoteHost>) -> Strin
 }
 
 pub(crate) struct RemoteState {
+    pub(crate) host: HostState,
+    pub(crate) client: ClientState,
+    pub(crate) presentation: crate::model::StructurePresentationSnapshot,
+}
+/// State of the workspaces provided to other peers, independent of socket direction.
+pub(crate) struct HostState {
     #[cfg(feature = "gui")]
     pub(crate) html_entry_hosts: std::collections::HashSet<u32>,
     pub(crate) html_http: crate::remote::html_http_host::HttpHost,
     pub(crate) html_transfers: crate::remote::html_transfer::HtmlTransfers,
     pub(crate) attach_subscriptions:
         std::collections::HashMap<(u32, u32), super::subscription::Subscription>,
-    /// 저장된 원격 행의 연결 토큰. 행을 닫거나 사용자가 끊으면 바꿔 진행 중인 연결을 낡게 만든다.
-    pub(crate) row_tokens: std::collections::HashMap<u32, std::sync::Arc<()>>,
-    /// 저장된 원격 행의 연결 상태 이름. App이 매 회차 채우고 `workspace.list`가 읽는다.
-    pub(crate) row_states: std::collections::HashMap<u32, &'static str>,
-    /// 저장된 원격 행의 화면 표지에 필요한 사실. App이 `row_states`와 함께 채운다.
-    #[cfg(feature = "gui")]
-    pub(crate) row_views: std::collections::HashMap<u32, RowView>,
-    pub(crate) presentation: crate::model::StructurePresentationSnapshot,
     notifier: Option<tasty_ipc::stream_hub::StreamHub>,
     structure_changed: std::collections::BTreeSet<u32>,
     pub(crate) pending_workspace_taps:
@@ -88,6 +90,38 @@ pub(crate) struct RemoteState {
     pub(crate) pending_structure_replies: std::collections::BTreeMap<u64, u32>,
     /// 서버의 mesh 구독 상태. 실제 전송은 PluginManager를 가진 GUI·헤드리스 계층이 맡는다.
     pub(crate) mesh_mirror: crate::remote::mesh_mirror::MeshMirrorRegistry,
+    /// GUI·헤드리스 attach 서버가 공유하는 캡처 업로드 버퍼.
+    pub(crate) capture_uploads: crate::remote::capture_upload::CaptureUploadRegistry,
+    /// 전용 bulk 연결의 (client_id, transfer_id)별 메타데이터·바이트 버퍼.
+    pub(crate) bulk_transfers: crate::remote::bulk_transfer::BulkTransferRegistry,
+    /// busy 전송 후보를 마지막으로 만든 (holder, 값). 송신 성공 기록은 아니다.
+    /// holder도 비교해야 같은 값으로 점유자가 바뀌어도 새 client에 초기 상태를 보낸다.
+    pub(crate) last_forwarded_busy:
+        std::collections::HashMap<u32, (crate::core::attach::AttachClientId, bool)>,
+    /// attention 전송 후보의 (holder, kind). None은 해제이며 송신 성공과는 별개다.
+    pub(crate) last_forwarded_attention: std::collections::HashMap<
+        u32,
+        (crate::core::attach::AttachClientId, Option<AttentionKind>),
+    >,
+    /// cwd 전송 후보의 (holder, 값). 같은 값이어도 holder가 바뀌면 새 후보를 만든다.
+    pub(crate) last_forwarded_cwd:
+        std::collections::HashMap<u32, (crate::core::attach::AttachClientId, Option<String>)>,
+    /// 전경 이름 전송 후보의 (holder, 값). 같은 값이어도 holder가 바뀌면 새 후보를 만든다.
+    pub(crate) last_forwarded_foreground:
+        std::collections::HashMap<u32, (crate::core::attach::AttachClientId, Option<String>)>,
+    /// workspace별로 holder에 보낸 마지막 트리·surface 직렬화 값. 구조 변경 표시는 다른
+    /// workspace의 확정에도 찍히므로, 같은 holder에 같은 트리를 다시 보내지 않는 데 쓴다.
+    last_structure_sent: std::collections::HashMap<u32, (AttachClientId, Vec<u8>)>,
+}
+/// Local views of workspaces provided by another peer.
+pub(crate) struct ClientState {
+    /// 저장된 원격 행의 연결 토큰. 행을 닫거나 사용자가 끊으면 바꿔 진행 중인 연결을 낡게 만든다.
+    pub(crate) row_tokens: std::collections::HashMap<u32, std::sync::Arc<()>>,
+    /// 저장된 원격 행의 연결 상태 이름. App이 매 회차 채우고 `workspace.list`가 읽는다.
+    pub(crate) row_states: std::collections::HashMap<u32, &'static str>,
+    /// 저장된 원격 행의 화면 표지에 필요한 사실. App이 `row_states`와 함께 채운다.
+    #[cfg(feature = "gui")]
+    pub(crate) row_views: std::collections::HashMap<u32, RowView>,
     /// client가 조립한 mesh frame을 로컬 surface ID로 보관한다. 서버 구독 상태와는 별개다.
     #[cfg(feature = "gui")]
     pub(crate) attach_mesh_frames: crate::remote::mesh_frames::AttachMeshFrameStore,
@@ -113,10 +147,6 @@ pub(crate) struct RemoteState {
     /// 로컬 터미널 이미지 붙여넣기의 저장 요청. App 이 worker 에 넘기고 완료 때 경로를 입력한다.
     #[cfg(feature = "gui")]
     pub(crate) pending_image_saves: Vec<crate::app::image_jobs::paste::PendingImageSave>,
-    /// GUI·헤드리스 attach 서버가 공유하는 캡처 업로드 버퍼.
-    pub(crate) capture_uploads: crate::remote::capture_upload::CaptureUploadRegistry,
-    /// 전용 bulk 연결의 (client_id, transfer_id)별 메타데이터·바이트 버퍼.
-    pub(crate) bulk_transfers: crate::remote::bulk_transfer::BulkTransferRegistry,
     /// 원격 실행 요청과 사용자 선택 보정 태그. anchor는 로컬 ID이며 전송 직전에 원격 ID로 바꾼다.
     /// 로컬 mirror ID별 최신 resize 목표. 로컬에 먼저 적용하지 않고 서버 echo를 기다린다.
     #[cfg(feature = "gui")]
@@ -170,111 +200,99 @@ pub(crate) struct RemoteState {
     pub(crate) mirror_surface_cwd: std::collections::HashMap<u32, RemoteCwd>,
     /// 원격 surface의 전경 프로세스 이름과 세대. 로컬 폴링이 덮어쓰지 않도록 별도로 보관한다.
     pub(crate) mirror_foreground: crate::core::state::MirrorForegrounds,
-    /// busy 전송 후보를 마지막으로 만든 (holder, 값). 송신 성공 기록은 아니다.
-    /// holder도 비교해야 같은 값으로 점유자가 바뀌어도 새 client에 초기 상태를 보낸다.
-    pub(crate) last_forwarded_busy:
-        std::collections::HashMap<u32, (crate::core::attach::AttachClientId, bool)>,
-    /// attention 전송 후보의 (holder, kind). None은 해제이며 송신 성공과는 별개다.
-    pub(crate) last_forwarded_attention: std::collections::HashMap<
-        u32,
-        (crate::core::attach::AttachClientId, Option<AttentionKind>),
-    >,
-    /// cwd 전송 후보의 (holder, 값). 같은 값이어도 holder가 바뀌면 새 후보를 만든다.
-    pub(crate) last_forwarded_cwd:
-        std::collections::HashMap<u32, (crate::core::attach::AttachClientId, Option<String>)>,
-    /// 전경 이름 전송 후보의 (holder, 값). 같은 값이어도 holder가 바뀌면 새 후보를 만든다.
-    pub(crate) last_forwarded_foreground:
-        std::collections::HashMap<u32, (crate::core::attach::AttachClientId, Option<String>)>,
-    /// workspace별로 holder에 보낸 마지막 트리·surface 직렬화 값. 구조 변경 표시는 다른
-    /// workspace의 확정에도 찍히므로, 같은 holder에 같은 트리를 다시 보내지 않는 데 쓴다.
-    last_structure_sent: std::collections::HashMap<u32, (AttachClientId, Vec<u8>)>,
 }
+
 impl RemoteState {
     pub(crate) fn new() -> Self {
         Self {
-            #[cfg(feature = "gui")]
-            html_entry_hosts: Default::default(),
-            html_transfers: Default::default(),
-            html_http: Default::default(),
-            attach_subscriptions: Default::default(),
-            row_tokens: Default::default(),
-            row_states: Default::default(),
-            #[cfg(feature = "gui")]
-            row_views: Default::default(),
+            host: HostState {
+                #[cfg(feature = "gui")]
+                html_entry_hosts: Default::default(),
+                html_transfers: Default::default(),
+                html_http: Default::default(),
+                attach_subscriptions: Default::default(),
+                notifier: None,
+                structure_changed: Default::default(),
+                pending_workspace_taps: Default::default(),
+                pending_structure_replies: Default::default(),
+                mesh_mirror: crate::remote::mesh_mirror::MeshMirrorRegistry::default(),
+                capture_uploads: crate::remote::capture_upload::CaptureUploadRegistry::new(),
+                bulk_transfers: crate::remote::bulk_transfer::BulkTransferRegistry::new(),
+                last_forwarded_busy: std::collections::HashMap::new(),
+                last_forwarded_attention: std::collections::HashMap::new(),
+                last_forwarded_cwd: std::collections::HashMap::new(),
+                last_forwarded_foreground: std::collections::HashMap::new(),
+                last_structure_sent: std::collections::HashMap::new(),
+            },
+            client: ClientState {
+                row_tokens: Default::default(),
+                row_states: Default::default(),
+                #[cfg(feature = "gui")]
+                row_views: Default::default(),
+                #[cfg(feature = "gui")]
+                attach_mesh_frames: crate::remote::mesh_frames::AttachMeshFrameStore::default(),
+                #[cfg(feature = "gui")]
+                pending_gui_attach: Vec::new(),
+                #[cfg(feature = "gui")]
+                pending_screenshot_captures: Vec::new(),
+                #[cfg(feature = "gui")]
+                pending_image_uploads: Vec::new(),
+                #[cfg(feature = "gui")]
+                pending_image_saves: Vec::new(),
+                #[cfg(feature = "gui")]
+                mirror_capture_pastes: std::collections::HashMap::new(),
+                #[cfg(feature = "gui")]
+                pending_resize_forward: std::collections::HashMap::new(),
+                pending_attention_clear_forward: std::collections::HashSet::new(),
+                #[cfg(feature = "gui")]
+                pending_list_dir_forward: Vec::new(),
+                #[cfg(feature = "gui")]
+                explorer_writable: std::collections::HashSet::new(),
+                #[cfg(feature = "gui")]
+                explorer_hosts: std::collections::HashMap::new(),
+                #[cfg(feature = "gui")]
+                mirror_workspace_ids: Default::default(),
+                #[cfg(feature = "gui")]
+                mirror_locations: std::collections::HashMap::new(),
+                #[cfg(feature = "gui")]
+                explorer_sources: Default::default(),
+                #[cfg(feature = "gui")]
+                pending_git_query_forward: Vec::new(),
+                #[cfg(feature = "gui")]
+                pending_markdown_content_forward: Vec::new(),
+                #[cfg(feature = "gui")]
+                pending_mesh_full_resend_forward: std::collections::HashSet::new(),
+                #[cfg(feature = "gui")]
+                pending_mesh_context_forward: std::collections::HashMap::new(),
+                #[cfg(feature = "gui")]
+                pending_mesh_input_forward: std::collections::HashMap::new(),
+                mirror_busy_surfaces: std::collections::HashSet::new(),
+                mirror_surface_cwd: std::collections::HashMap::new(),
+                mirror_foreground: Default::default(),
+            },
             presentation: Default::default(),
-            notifier: None,
-            structure_changed: Default::default(),
-            pending_workspace_taps: Default::default(),
-            pending_structure_replies: Default::default(),
-            mesh_mirror: crate::remote::mesh_mirror::MeshMirrorRegistry::default(),
-            #[cfg(feature = "gui")]
-            attach_mesh_frames: crate::remote::mesh_frames::AttachMeshFrameStore::default(),
-            #[cfg(feature = "gui")]
-            pending_gui_attach: Vec::new(),
-            #[cfg(feature = "gui")]
-            pending_screenshot_captures: Vec::new(),
-            #[cfg(feature = "gui")]
-            pending_image_uploads: Vec::new(),
-            #[cfg(feature = "gui")]
-            pending_image_saves: Vec::new(),
-            #[cfg(feature = "gui")]
-            mirror_capture_pastes: std::collections::HashMap::new(),
-            capture_uploads: crate::remote::capture_upload::CaptureUploadRegistry::new(),
-            bulk_transfers: crate::remote::bulk_transfer::BulkTransferRegistry::new(),
-            #[cfg(feature = "gui")]
-            pending_resize_forward: std::collections::HashMap::new(),
-            pending_attention_clear_forward: std::collections::HashSet::new(),
-            #[cfg(feature = "gui")]
-            pending_list_dir_forward: Vec::new(),
-            #[cfg(feature = "gui")]
-            explorer_writable: std::collections::HashSet::new(),
-            #[cfg(feature = "gui")]
-            explorer_hosts: std::collections::HashMap::new(),
-            #[cfg(feature = "gui")]
-            mirror_workspace_ids: Default::default(),
-            #[cfg(feature = "gui")]
-            mirror_locations: std::collections::HashMap::new(),
-            #[cfg(feature = "gui")]
-            explorer_sources: Default::default(),
-            #[cfg(feature = "gui")]
-            pending_git_query_forward: Vec::new(),
-            #[cfg(feature = "gui")]
-            pending_markdown_content_forward: Vec::new(),
-            #[cfg(feature = "gui")]
-            pending_mesh_full_resend_forward: std::collections::HashSet::new(),
-            #[cfg(feature = "gui")]
-            pending_mesh_context_forward: std::collections::HashMap::new(),
-            #[cfg(feature = "gui")]
-            pending_mesh_input_forward: std::collections::HashMap::new(),
-            mirror_busy_surfaces: std::collections::HashSet::new(),
-            mirror_surface_cwd: std::collections::HashMap::new(),
-            mirror_foreground: Default::default(),
-            last_forwarded_busy: std::collections::HashMap::new(),
-            last_forwarded_attention: std::collections::HashMap::new(),
-            last_forwarded_cwd: std::collections::HashMap::new(),
-            last_forwarded_foreground: std::collections::HashMap::new(),
-            last_structure_sent: std::collections::HashMap::new(),
         }
     }
 }
 
 impl RemoteState {
     pub(crate) fn set_notifier(&mut self, hub: tasty_ipc::stream_hub::StreamHub) {
-        self.notifier = Some(hub);
+        self.host.notifier = Some(hub);
     }
     pub(crate) fn notifier(&self) -> Option<tasty_ipc::stream_hub::StreamHub> {
-        self.notifier.clone()
+        self.host.notifier.clone()
     }
     pub(crate) fn structure_reply_pending(&self, workspace: u32) -> bool {
-        self.pending_structure_replies
+        self.host
+            .pending_structure_replies
             .values()
             .any(|value| *value == workspace)
     }
     pub(crate) fn mark_structure_changed(&mut self, id: u32) {
-        self.structure_changed.insert(id);
+        self.host.structure_changed.insert(id);
     }
     pub(crate) fn clear_structure_changed(&mut self, id: u32) {
-        self.structure_changed.remove(&id);
+        self.host.structure_changed.remove(&id);
     }
     /// `snapshot`은 `(tree, surfaces)`의 직렬화 값이다. 초기 attach와 두 delta 경로가 같은 형식을 쓴다.
     pub(crate) fn structure_already_sent(
@@ -283,7 +301,8 @@ impl RemoteState {
         holder: AttachClientId,
         snapshot: &[u8],
     ) -> bool {
-        self.last_structure_sent
+        self.host
+            .last_structure_sent
             .get(&workspace)
             .is_some_and(|(sent_to, sent)| *sent_to == holder && sent == snapshot)
     }
@@ -293,21 +312,23 @@ impl RemoteState {
         holder: AttachClientId,
         snapshot: Vec<u8>,
     ) {
-        self.last_structure_sent
+        self.host
+            .last_structure_sent
             .insert(workspace, (holder, snapshot));
     }
     pub(crate) fn forget_structure_sent(&mut self, workspace: u32) {
-        self.last_structure_sent.remove(&workspace);
+        self.host.last_structure_sent.remove(&workspace);
     }
     pub(crate) fn forget_client_structures(&mut self, holder: AttachClientId) {
-        self.last_structure_sent
+        self.host
+            .last_structure_sent
             .retain(|_, (sent_to, _)| *sent_to != holder);
     }
     pub(crate) fn take_structure_changed(&mut self) -> Vec<u32> {
-        let (held, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut self.structure_changed)
+        let (held, ready): (Vec<_>, Vec<_>) = std::mem::take(&mut self.host.structure_changed)
             .into_iter()
             .partition(|id| self.structure_reply_pending(*id));
-        self.structure_changed.extend(held);
+        self.host.structure_changed.extend(held);
         ready
     }
     /// Control 사유와 Detach를 넣고 등록을 끝낸 뒤, 통지를 큐에 넣었는지 반환한다.
@@ -317,7 +338,7 @@ impl RemoteState {
     /// 넣었으면 남은 큐를 버리고 닫으므로 holder는 통지 없이 끊김만 본다. 어느 경우든 점유 해제는
     /// 되돌리지 않는다. 연결이 이미 없으면 false다.
     pub(crate) fn notify_detached(&self, holder: AttachClientId, reason: &str) -> bool {
-        let Some(hub) = &self.notifier else {
+        let Some(hub) = &self.host.notifier else {
             return false;
         };
         let msg = tasty_ipc::stream::ForceDetachedControl {
@@ -359,31 +380,42 @@ impl RemoteState {
         workspace: u32,
     ) -> Vec<(u64, u32)> {
         let ids: std::collections::HashSet<u32> = mapping.values().copied().collect();
-        self.pending_resize_forward
+        self.client
+            .pending_resize_forward
             .retain(|id, _| !ids.contains(id));
-        self.pending_mesh_context_forward
+        self.client
+            .pending_mesh_context_forward
             .retain(|id, _| !ids.contains(id));
-        self.pending_mesh_input_forward
+        self.client
+            .pending_mesh_input_forward
             .retain(|id, _| !ids.contains(id));
-        self.pending_mesh_full_resend_forward
+        self.client
+            .pending_mesh_full_resend_forward
             .retain(|id| !ids.contains(id));
-        self.pending_attention_clear_forward
+        self.client
+            .pending_attention_clear_forward
             .retain(|id| !ids.contains(id));
-        self.pending_list_dir_forward
+        self.client
+            .pending_list_dir_forward
             .retain(|request| request.local_ws_id != workspace);
-        self.pending_git_query_forward
+        self.client
+            .pending_git_query_forward
             .retain(|request| !ids.contains(&request.local_surface_id));
         let mut unsent_markdown = Vec::new();
-        self.pending_markdown_content_forward.retain(|request| {
-            let keep = !ids.contains(&request.local_surface_id);
-            if !keep {
-                unsent_markdown.push((request.request_id, request.local_surface_id));
-            }
-            keep
-        });
-        self.pending_image_uploads
+        self.client
+            .pending_markdown_content_forward
+            .retain(|request| {
+                let keep = !ids.contains(&request.local_surface_id);
+                if !keep {
+                    unsent_markdown.push((request.request_id, request.local_surface_id));
+                }
+                keep
+            });
+        self.client
+            .pending_image_uploads
             .retain(|request| request.mirror_ws_id != workspace);
-        self.pending_screenshot_captures
+        self.client
+            .pending_screenshot_captures
             .retain(|(target, _, _)| *target != Some(workspace));
         unsent_markdown
     }
@@ -393,25 +425,40 @@ impl RemoteState {
     /// Dispose only ephemeral observations and queued sends for a removed local identity.
     /// Connection ownership and other surfaces in the same session remain intact.
     pub(crate) fn forget_surface_observations(&mut self, id: u32) {
-        self.attach_subscriptions
+        self.host
+            .attach_subscriptions
             .retain(|(surface, _), _| *surface != id);
-        self.mesh_mirror.remove(id);
-        self.last_forwarded_busy.remove(&id);
-        self.last_forwarded_attention.remove(&id);
-        self.last_forwarded_cwd.remove(&id);
-        self.last_forwarded_foreground.remove(&id);
-        self.pending_attention_clear_forward.remove(&id);
+        self.host.mesh_mirror.remove(id);
+        self.host.last_forwarded_busy.remove(&id);
+        self.host.last_forwarded_attention.remove(&id);
+        self.host.last_forwarded_cwd.remove(&id);
+        self.host.last_forwarded_foreground.remove(&id);
+        self.client.pending_attention_clear_forward.remove(&id);
         #[cfg(feature = "gui")]
         {
-            self.explorer_sources.remove(id);
-            self.pending_resize_forward.remove(&id);
-            self.pending_mesh_context_forward.remove(&id);
-            self.pending_mesh_input_forward.remove(&id);
-            self.pending_mesh_full_resend_forward.remove(&id);
-            self.pending_git_query_forward
+            self.client.explorer_sources.remove(id);
+            self.client.pending_resize_forward.remove(&id);
+            self.client.pending_mesh_context_forward.remove(&id);
+            self.client.pending_mesh_input_forward.remove(&id);
+            self.client.pending_mesh_full_resend_forward.remove(&id);
+            self.client
+                .pending_git_query_forward
                 .retain(|request| request.local_surface_id != id);
-            self.pending_markdown_content_forward
+            self.client
+                .pending_markdown_content_forward
                 .retain(|request| request.local_surface_id != id);
+        }
+    }
+}
+
+#[cfg(feature = "gui")]
+impl crate::runtime::engine_access::EngineMut<'_> {
+    pub(crate) fn publish_explorer_navigation(&self, id: u32) {
+        if let Some(panel) = self
+            .surface_object(id)
+            .and_then(|s| s.as_any().downcast_ref::<crate::model::ExplorerPanel>())
+        {
+            self.remote.client.explorer_sources.publish(panel);
         }
     }
 }
@@ -419,6 +466,23 @@ impl RemoteState {
 #[cfg(test)]
 mod tests {
     use super::RemoteState;
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn retiring_a_mirror_does_not_discard_host_updates_with_the_same_id() {
+        let mut remote = RemoteState::new();
+        remote
+            .client
+            .pending_attention_clear_forward
+            .extend([17, 18]);
+        remote.host.last_forwarded_busy.insert(17, (3, true));
+        remote.mark_structure_changed(42);
+        let discarded = remote.discard_connection_requests(&[(99, 17)].into(), 42);
+        assert!(discarded.is_empty());
+        assert_eq!(remote.client.pending_attention_clear_forward, [18].into());
+        assert_eq!(remote.host.last_forwarded_busy.get(&17), Some(&(3, true)));
+        assert_eq!(remote.take_structure_changed(), vec![42]);
+    }
 
     /// 호스트 자리를 가진 탐색기 원격 문구는 호스트 글자가 비면(프로필 이름이 없는 attach) 자리표시 없는
     /// `_no_host` 문구를 고르고, 이름이 있으면 그 이름을 넣는다. 127.0.0.1:<port> 는 어디에도 없다.

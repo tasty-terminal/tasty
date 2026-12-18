@@ -15,8 +15,8 @@
 ### 사용자 트리거 (두 단계)
 
 - 어떤 surface 든 "빈 공간"(특정 대상이 없는 영역)을 우클릭하면 `[surface 전용 항목] + 구분선 + [서피스 이동] + [서피스를 이곳으로 이동]` OS 메뉴가 뜬다. `서피스를 이곳으로 이동` 은 늘 있고 옮길 서피스가 대기 중일 때만 켜지며, 그 밖에는 꺼진 채 보인다([지금 할 수 없는 액션](../../design/policies/unavailable-actions.md)). 자기 자신이 대기 중이어도 켜지고 고르면 슬롯만 비운다(아래 가드). 켜는 조건의 정본은 `push_surface_move_items`(`src/view/main/move_menu.rs`)와 그 시험이다. 이 메뉴는 `TerminalSurface`·`Surface` 두 메뉴다. explorer 는 아래처럼 위치별 전용 메뉴를 띄운다.
-- **서피스 이동**: 그 surface 의 id 를 단일 대기 슬롯 `pending_move` 에 `PendingMove::Surface(id)` 로 넣고, 그 surface 영역(`ToastScope::Surface`)에 "서피스를 잘라냈습니다…" Info 토스트(`toast.surface_cut`)를 띄운다. 도메인 변경이 아니라 UI 핸들러에서 슬롯만 설정 — 사용자 조작이므로 release 경로다.
-- **대기 슬롯**: 종류(`PendingMove::Surface`/`Tab`/`Pane`)와 ID 를 함께 담는 슬롯 하나뿐이다. 새로 이동을 지정하면 종류와 관계없이 이전 대기를 덮어쓴다. 저장하지 않으며, 이동 요청을 실행하면(성공 여부와 무관) 비운다. 대상이 닫혀 어느 워크스페이스에서도 찾을 수 없으면 다음 GUI 프레임에서 비운다(`move_source::clear_if_target_closed`) — 닫힌 대상의 표시가 남지 않고 "이곳으로 이동" 항목은 꺼진다. 대기 해제 조작은 없다. `CoreState` 가 윈도우마다 있으므로 슬롯도 윈도우별이며, 윈도우를 넘는 이동은 지원하지 않는다.
+- **서피스 이동**: 그 surface 의 id 를 단일 대기 슬롯 `move_slot` 에 `PendingMove::Surface(id)` 로 넣고, 그 surface 영역(`ToastScope::Surface`)에 "서피스를 잘라냈습니다…" Info 토스트(`toast.surface_cut`)를 띄운다. 도메인 변경이 아니라 UI 핸들러에서 슬롯만 설정 — 사용자 조작이므로 release 경로다.
+- **대기 슬롯**은 앱 전체에서 하나다. 워크스페이스·페인·탭·서피스 중 하나를 지정하면 이전 지정을 덮어쓴다. 슬롯에는 종류와 ID를 담고, 실행하거나 모든 윈도우와 보관 중인 세션에서 대상이 사라지면 비운다. 로컬 항목은 다른 윈도우에서도 교체할 수 있다.
 - **서피스를 이곳으로 이동**: 슬롯의 source(A) 를 우클릭한 위치의 target(B) 로 이동시키는 `DomainIntent::MoveSurface { source_surface_id, target_surface_id }` 를 `from_user_context_menu` origin 으로 발행한다.
 - surface 종류에 따라 두 생산 경로가 있다 — 타입은 `PendingNativeMenu::TerminalSurface`(terminal, selection-copy 항목이 있어 별도 variant) / `Surface`(비-terminal)로 나뉘지만, "서피스 이동"/"서피스를 이곳으로 이동" 두 항목은 두 variant 모두에 동일하게 뜬다:
   - **terminal**(winit, `src/view/main/mouse.rs`) — winit 경로는 **terminal 전용**이다. mouse-tracking 위임(docs/surfaces/terminal/index.md) 미해당 시 terminal surface 메뉴를 낸다. 비-terminal 은 winit 이 메뉴를 만들지 않고 egui 프레임에 위임(`return`)한다.
@@ -69,6 +69,18 @@ source 또는 target 워크스페이스가 mirror 면 로컬 실행을 막는다
 
 source 또는 target 워크스페이스가 mirror 면 로컬 실행을 막는다. 원격으로 전달하는 `StructuralOp` 는 없다.
 
+## 워크스페이스 이동
+
+로컬 워크스페이스를 우클릭해 **워크스페이스 이동**을 선택한다. 교체할 다른 로컬 워크스페이스에서 **워크스페이스를 이곳으로 이동**을 선택한다. 명령 팔레트와 설정의 워크스페이스 단축키에서도 두 동작을 고를 수 있다. 기본 키는 없다.
+
+대상의 내용이 제거되며 닫기 복원 기록에 남지 않는다. 원본은 대상의 카테고리와 위치를 이어받고 기존 페인·탭·서피스와 터미널을 유지한다. 원본 자리 뒤에 있던 저장된 원격 행은 그 위치에 남는다.
+
+## 디스플레이 윈도우로 꺼내기
+
+메인 윈도우에서 워크스페이스를 우클릭하고 **디스플레이 윈도우로 꺼내기**를 선택한다. 로컬 탭이나 페인은 탭 헤더에서, 서피스는 해당 영역의 메뉴에서 꺼낸다. 새 창은 독립적으로 열리며 필요한 상위 레이아웃은 자동으로 만든다. 기존 터미널은 실행 상태를 유지한다. 메인에 내용이 하나도 남지 않으면 새 워크스페이스와 터미널 하나가 생긴다.
+
+사이드바에서 프로필로 연결한 원격 워크스페이스는 전체를 한 번에 꺼낼 수 있다. 이때 연결과 서버의 작업은 유지된다. 임시 연결에는 이 메뉴가 없다.
+
 ## 이동 대기 표시
 
 슬롯이 가리키는 대상을 화면에서 알아볼 수 있게 한다. 대상은 슬롯의 ID로 모든 워크스페이스에서 찾는다(`move_source::resolve`·`workspace_cue`). 포커스나 활성 탭으로 대상을 고르지 않는다.
@@ -91,7 +103,7 @@ source 또는 target 워크스페이스가 mirror 면 로컬 실행을 막는다
 - 복사(copy)·surface 스냅샷 이동·drag-and-drop UI.
 - 이동 전 확인 다이얼로그.
 - 대기 중인 대상을 흐리게 표시하기 — 대상은 대기 중에도 그대로 쓸 수 있고, 흐림은 비포커스 서피스의 흐림과 겹친다. 목적지 후보 표시 — 다른 모든 대상이 후보라 표시할 정보가 없다.
-- 에이전트용 IPC/CLI — 이동 지정/이곳으로 이동은 사용자 우클릭 클립보드형 조작이라 GUI 전용이다([convert-surface](../convert-surface/index.md) 의 사용자 전용 팝업과 같은 원칙). 슬롯 `pending_move` 는 사용자 상태다.
+- 에이전트용 IPC/CLI — 이동 지정/이곳으로 이동은 사용자 우클릭 클립보드형 조작이라 GUI 전용이다([convert-surface](../convert-surface/index.md) 의 사용자 전용 팝업과 같은 원칙). 슬롯 `move_slot` 는 사용자 상태다.
 - plugin 전용 컨텍스트 항목의 실제 선언 — 빈공간 판정 골격까지만. plugin 컨텍스트 메뉴 protocol 은 이 기능의 범위 밖이다 (UiNode DSL 제거로 선언 방식 재설계 필요).
 
 ## 관련

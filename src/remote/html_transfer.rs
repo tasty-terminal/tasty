@@ -157,9 +157,9 @@ impl EngineMut<'_> {
         let Some(hub) = self.remote.notifier() else {
             return;
         };
-        let mut transfers = std::mem::take(&mut self.remote.html_transfers);
+        let mut transfers = std::mem::take(&mut self.remote.host.html_transfers);
         transfers.collect(&self.as_ref(), &hub);
-        self.remote.html_transfers = transfers;
+        self.remote.host.html_transfers = transfers;
         self.poll_http_transfers(&hub);
     }
     pub(crate) fn handle_html_request(&mut self, hub: &StreamHub, client: u32, msg: HtmlRequest) {
@@ -199,11 +199,11 @@ impl EngineMut<'_> {
                 | HtmlRequest::HtmlFileEntryRequest { .. }
                 | HtmlRequest::HtmlNavigateRequest { .. }
         ) {
-            self.remote.html_transfers.command(key, &owner, msg);
+            self.remote.host.html_transfers.command(key, &owner, msg);
             return;
         }
         if !hub.admit_html_request(client, &binding, id) {
-            if let Some(worker) = self.remote.html_transfers.workers.get(&key) {
+            if let Some(worker) = self.remote.host.html_transfers.workers.get(&key) {
                 worker.cancel.store(true, Ordering::Release);
             }
             send(
@@ -219,8 +219,8 @@ impl EngineMut<'_> {
             );
             return;
         }
-        if self.remote.html_transfers.workers.contains_key(&key)
-            || self.remote.html_transfers.workers.len() >= 8
+        if self.remote.host.html_transfers.workers.contains_key(&key)
+            || self.remote.host.html_transfers.workers.len() >= 8
         {
             send(
                 hub,
@@ -278,7 +278,7 @@ impl EngineMut<'_> {
             );
             return;
         };
-        let lease = match self.remote.html_transfers.roots.lease(
+        let lease = match self.remote.host.html_transfers.roots.lease(
             client,
             id,
             &msg,
@@ -311,7 +311,7 @@ impl EngineMut<'_> {
             .spawn(move || context.run(source, cwd, rx))
         {
             Ok(thread) => {
-                self.remote.html_transfers.workers.insert(
+                self.remote.host.html_transfers.workers.insert(
                     key,
                     Worker {
                         permit,
@@ -327,7 +327,11 @@ impl EngineMut<'_> {
             Err(error) => {
                 tracing::warn!(%error,"HTML worker spawn failed");
                 if entry_request {
-                    self.remote.html_transfers.roots.cancel_entry(client, id);
+                    self.remote
+                        .host
+                        .html_transfers
+                        .roots
+                        .cancel_entry(client, id);
                 }
                 if let Some(binding) = hub.client_binding(client) {
                     send(

@@ -112,7 +112,7 @@ fn a_draft_request_is_dropped_when_the_creation_fails() {
     let _draft = crate::state::tests::select_pending_draft(&mut state, &read);
     let pending = state.attach_pending.entries[0].id;
     assert!(state.enqueue_convert_input_popup(&read, "widget", None));
-    let epoch = state.attach_pending.entries[0].epoch.clone();
+    let epoch = state.attach_pending.entries[0].epoch.clone().unwrap();
     state.attach_pending.entries[0].receipt.bind(0);
     state.attach_pending.result(&epoch, 0, None, false);
     state.attach_pending.retain(&read);

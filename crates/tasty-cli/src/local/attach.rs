@@ -207,15 +207,27 @@ fn ssh_attach_loop<'s, P>(
             Err(e) => return Err(explain_ssh_failure(e)),
         };
         backoff.reset();
-        match attached {
-            AttachExit::Completed => return Ok(()),
-            AttachExit::Disconnected if reconnect => {
+        use tasty_remote::{
+            client_session::SessionState,
+            driver::{Command, Driver},
+            transport_end::EndReason,
+        };
+        if matches!(attached, AttachExit::Completed) {
+            return Ok(());
+        }
+        let driver = Driver {
+            phase: SessionState::Connected,
+            resync_released: false,
+            reconnect,
+        };
+        match driver.ended(EndReason::Lost) {
+            Command::Reconnect => {
                 crate::out::errln!("{}", tasty_i18n::t("cli.attach.disconnected_reconnect"));
                 drop(point); // 터널을 놓고 다시 연다.
                 pause(&mut backoff);
                 continue;
             }
-            AttachExit::Disconnected => return Ok(()),
+            _ => return Ok(()),
         }
     }
 }
@@ -233,7 +245,7 @@ fn attach_route(
         remote_tasty: remote_tasty.to_string(),
         mode: PortMode::parse(port_mode)?,
         // 자동 검증 한정 host key accept-new. 변수가 없으면 host key 옵션을 넘기지 않고 사용자 ssh 설정을 따른다.
-        verify: std::env::var("TASTY_SSH_VERIFY").is_ok(),
+        verify: crate::ssh::verification_enabled(),
         debug: cfg!(debug_assertions),
         port_file: port_file.map(str::to_string),
     })
@@ -290,13 +302,12 @@ enum ControlSignal {
 }
 
 fn classify_control(payload: &[u8]) -> ControlSignal {
-    if let Ok(StreamControl::Loss { frames }) = serde_json::from_slice(payload) {
-        return ControlSignal::Loss(frames);
+    use tasty_remote::control::{Event, classify};
+    match classify(payload, |_| false) {
+        Event::End(_) => ControlSignal::ForceDetached,
+        Event::Loss(frames) => ControlSignal::Loss(frames),
+        Event::InputProcessed(_) | Event::Consumed | Event::Other => ControlSignal::Other,
     }
-    if tasty_ipc::stream::force_detach_notice(payload).is_some() {
-        return ControlSignal::ForceDetached;
-    }
-    ControlSignal::Other
 }
 
 /// loopback 포트나 SSH 연결에 attach한다. Loss면 다시 연결한다.

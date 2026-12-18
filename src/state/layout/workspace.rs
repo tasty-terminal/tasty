@@ -393,13 +393,14 @@ impl RequestContext {
             return true;
         }
         let targets = workspace.all_surface_ids();
-        if self.refuse_if_hard_occupied(engine, targets) {
+        if self.refuse_if_hard_occupied(engine, targets.iter().copied()) {
             return false;
         }
         let intent = crate::app::command::DomainIntent::CloseWorkspace { workspace_id };
         #[cfg(feature = "gui")]
         if origin.is_user() {
             self.dispatch_intent(intent.from_user_context_menu());
+            self.hide_user_targets(engine, targets);
             return true;
         }
         self.dispatch_intent(intent.from_agent_ipc());

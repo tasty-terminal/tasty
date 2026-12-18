@@ -44,10 +44,13 @@ fn absent_holders_read_as_none_and_are_not_written() {
 #[test]
 fn an_overview_built_in_code_has_the_wire_keys() {
     let overview = WorkspaceOverview {
+        version: None,
         workspaces: vec![OverviewWorkspace {
             id: 1,
             name: "main".to_string(),
             subtitle: "~/src".to_string(),
+            description: None,
+            pane_count: None,
             busy_count: 1,
             mirror: false,
             ws_holder: Some(7),

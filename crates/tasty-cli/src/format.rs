@@ -563,7 +563,28 @@ fn format_task_run(result: &serde_json::Value) -> Result<()> {
 
 fn format_list_output(command: &ListCommands, result: &serde_json::Value) -> Result<()> {
     match command {
-        ListCommands::Tree => format_tree(result),
+        ListCommands::Tree { all: false } => format_tree(result),
+        ListCommands::Tree { all: true } => {
+            if let Some(rows) = result.as_array() {
+                for row in rows {
+                    let (key, id) = if row["kind"] == "main" {
+                        ("slot", &row["layout_slot"])
+                    } else {
+                        ("display", &row["display_id"])
+                    };
+                    outln!(
+                        "{} {} · {} · window {} · attached_to {}",
+                        key,
+                        id,
+                        row["state"].as_str().unwrap_or("?"),
+                        row["window_id"],
+                        row["attached_to"]
+                    )?;
+                    format_tree(&row["workspaces"])?;
+                }
+            }
+            Ok(())
+        }
         ListCommands::Workspaces => format_workspace_list(result),
         ListCommands::Panes => format_pane_list(result),
         ListCommands::Notifications => format_notification_list(result),

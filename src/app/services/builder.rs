@@ -208,6 +208,8 @@ impl AppServicesBuilder {
                     self.file_writer.as_ref().map(|parts| parts.writer.handle()),
                 ),
             ),
+            #[cfg(feature = "gui")]
+            reverse_offer: None,
             approval_store: Arc::new(tasty_approval::ApprovalStore::new()),
             telemetry_seq: Arc::new(tasty_telemetry::TelemetrySeq::new()),
             anomaly_detector: Arc::new(tasty_telemetry::AnomalyDetector::new()),

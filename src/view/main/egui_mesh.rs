@@ -131,7 +131,7 @@ impl MainView {
         let mut regions =
             self.state
                 .mesh_frame_regions(engine, terminal_rect, self.base.gpu.scale_factor());
-        regions.retain(|region| !engine.live.display_modes.is_minimized(region.id));
+        regions.retain(|region| !engine.live.suppresses_body_input(region.id));
         regions
     }
 
@@ -298,6 +298,41 @@ impl MainView {
                 .events
                 .push(ev),
             MeshSide::Attach => self.enqueue_attach_key(surface_id, ev),
+        }
+    }
+
+    pub(super) fn sub_mesh_pair(
+        &mut self,
+        id: u32,
+        key: &tasty_view::key_input::KeyInput,
+        remote: bool,
+    ) {
+        let m = crate::adapters::ui::input::key_class::egui_modifiers(key.modifiers);
+        for pressed in [true, false] {
+            let mods = tasty_plugin_protocol::ModifiersWire {
+                alt: m.alt,
+                ctrl: m.ctrl,
+                shift: m.shift,
+                mac_cmd: m.mac_cmd,
+                command: m.command,
+            };
+            if let Some(ev) = key_wire_event(&key.logical, key.physical, pressed, false, mods) {
+                if remote {
+                    self.enqueue_attach_key(id, ev);
+                } else {
+                    self.egui_mesh.entry(id).or_default().events.push(ev);
+                }
+            }
+            if pressed
+                && let Some(s) = &key.text
+                && tasty_view::terminal_key::should_forward_text(s, m.command || m.ctrl, false)
+            {
+                if remote {
+                    self.attach_mesh_push_text(id, s);
+                } else {
+                    self.egui_mesh_push_text(id, s);
+                }
+            }
         }
     }
 

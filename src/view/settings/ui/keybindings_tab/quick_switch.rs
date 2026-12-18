@@ -464,7 +464,7 @@ fn consume_capture(
     let (target, is_individual) = match slot.field_kind {
         FieldKind::BareKey(target) => (target, false),
         FieldKind::IndividualSlot(target) => (target, true),
-        FieldKind::Combo => return,
+        FieldKind::Combo | FieldKind::Outgoing(_) => return,
     };
 
     match captured {

@@ -33,7 +33,7 @@ run_app 반환 → drop_app_with_trace → shutdown_total_with_drop → display 
 
 진행 중 worker의 대기 상한이 지나면 미회수 수 또는 해당 retirement의 TimedOut 관측을 기록한다. timeout은 실제 join 완료를 뜻하지 않는다. Task runner의 `RunnerStopObservation::WorkerFailed`는 이와 달리 실제 join 뒤 확인한 worker 실패다. `Joined`와 성공 여부는 다르지만 두 관측 모두 원 thread의 join은 끝났다는 뜻이다. 정상 EngineRegistry의 retiring owner를 해제하는 경로는 원 runner와 물리 자원 receipt를 기다리며 앱 종료의 상한과 구별한다.
 
-Remote의 established tunnel과 늦은 연결 결과는 retirement worker가 child wait를 수행한다. App 스레드가 정상 Remote 세션의 SshTunnel을 직접 blocking Drop하는 경로로 설명하지 않는다. CLI의 동기 SshTunnel Drop과 예외적인 Drop tail은 별도다. plugin 강제 종료 후 wait 등 남은 동기 구간은 실제 지연을 측정해야 한다.
+Remote의 established tunnel과 늦은 연결 결과는 retirement worker가 child wait를 수행한다. App 스레드가 정상 Remote 세션의 SSH 터널을 직접 blocking Drop하는 경로로 설명하지 않는다. CLI의 동기 SSH 터널 Drop과 예외적인 Drop tail은 별도다. plugin 강제 종료 후 wait 등 남은 동기 구간은 실제 지연을 측정해야 한다.
 
 
 - `start_shutdown`을 공통 진입점으로 사용해 시작 시각과 단계 순서를 맞춘다. Layout 저장은 surface 닫기보다 먼저 수행한다.
@@ -189,7 +189,7 @@ stderr 기본 필터가 warn 이라 콘솔 노이즈는 없다. release 검증�
 | S5d ipc_server_drop | `TcpIpcServer::drop` (accept stop + port 파일 제거) | — |
 | S5a lua_join | `LuaEngine::drop` (Shutdown send + 워커 join) | — |
 | S5b pty_drop | `Pty::drop` 합계 (자식 종료 **대기는 포함하지 않는다** — 이 문서) | `ptys` = drop 된 PTY 수 |
-| S5c ssh_tunnel_drop | `SshTunnel::drop` 합계 | `tunnels` = drop 된 터널 수 |
+| S5c ssh_tunnel_drop | `터널 해제` 합계 | `tunnels` = drop 된 터널 수 |
 | S5 drop_tail | `run_app` 반환 → `App` drop 완료 | — |
 | shutdown_total_with_drop | 종료 진입 → Drop tail 완료 (**체감 종료 시간**) | — |
 
@@ -209,7 +209,7 @@ stderr 기본 필터가 warn 이라 콘솔 노이즈는 없다. release 검증�
   surface, 후자는 PTY 를 실제로 가진 backend 다 — child terminal / 헤드리스 PTY 는
   layout 밖에도 있고, PTY 없는 surface(webview 등)도 있어 두 값은 일치하지 않는다.
 - **S5b/S5c 는 크레이트 전역 누적기의 전후 델타**다(`tasty_terminal::pty_drop_totals`
-  / `tasty_ssh::tunnel_drop_totals`, tasty-network `tasty-net-ssh` 의 누적기를 다시 내보낸 것). destructor 가 개수만큼 반복돼 개별 로그로는
+  / `tasty_remote::ssh::tunnel_drop_totals`, tasty-network `tasty-net-ssh` 의 누적기를 다시 내보낸 것). destructor 가 개수만큼 반복돼 개별 로그로는
   읽기 어렵고, 평시(surface 닫기·attach 해제)의 drop 도 같은 누적기에 쌓이므로
   **절대값이 아니라 델타로만** 의미가 있다.
 - `shutdown_total`과 각 단계의 합을 비교해 별도 계측하지 않은 시간을 찾는다. `shutdown_total_with_drop`은 Drop tail까지 포함한 값이다.

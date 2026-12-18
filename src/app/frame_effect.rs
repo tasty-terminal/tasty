@@ -233,12 +233,14 @@ impl InputEffect {
         if let Some(context) = context {
             engine
                 .remote
+                .client
                 .pending_mesh_context_forward
                 .insert(target.surface_id(), context.clone());
         }
         if let Some(input) = input {
             engine
                 .remote
+                .client
                 .pending_mesh_input_forward
                 .entry(target.surface_id())
                 .and_modify(|pending| {
@@ -272,6 +274,7 @@ impl DrawEffect {
                     if target.current(&engine.as_ref()) {
                         engine
                             .remote
+                            .client
                             .pending_mesh_full_resend_forward
                             .insert(target.surface_id());
                     }

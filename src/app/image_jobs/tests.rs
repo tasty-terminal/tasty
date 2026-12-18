@@ -363,7 +363,7 @@ fn applying_a_local_image_paste_leaves_file_work_to_the_app() {
         input.try_recv().is_err(),
         "no path before the file is saved"
     );
-    let pending = std::mem::take(&mut engine.borrow_mut().remote.pending_image_saves);
+    let pending = std::mem::take(&mut engine.borrow_mut().remote.client.pending_image_saves);
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].png_bytes, b"png");
 }

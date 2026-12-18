@@ -1,5 +1,7 @@
 # Attach 메커니즘
 
+첫 Control과 메시지 이름은 [Tasty Stream Protocol(stream/1)](stream-protocol.md)을 따른다.
+
 ## 원칙과 현재 동작
 
 [결과 전달 원칙](../principles/feedback-and-recovery.md)에 따라 원격 요청의 성공·실패를 명확히 전달한다. 아래 Agent 파일 열기 실패·일부 적용 실패를 로그만 남기는 경로는 현재 구현의 미충족이며 계속 유지할 예외로 승인된 것이 아니다.
@@ -7,6 +9,14 @@
 attach의 서버·클라이언트 처리와 연결·점유·복구 규칙을 설명한다.
 사용법과 사용자에게 보이는 동작은 [원격 attach](../features/remote-attach/index.md)를 따른다.
 서버는 loopback 연결을 받고, 로컬 직결과 SSH 터널의 선택은 클라이언트가 맡는다.
+
+## 공용 클라이언트 상태
+
+`tasty-type-attach`의 TargetKey는 프로필 이름과 상대 workspace ID로 대상을 식별한다. 모델에서 쓰는 RemoteBinding은 같은 타입이다. OperationOrigin도 재시도 중에 원래 주체를 보존한다.
+
+`tasty-attach-client`는 화면과 소켓을 소유하지 않는다. CLI와 데스크톱 수신기는 같은 control 판정기로 연결 종료와 손실을 구분한다. 크기 재시도와 입력 확인, 작업 대기, 연결 세대별 종료, 원격 행의 거절 기록을 클라이언트에서 관리한다. mirror ID는 원격 ID를 키로 유지하고 로컬 트리에 남은 ID로 정리한다. 데스크톱은 이전 객체가 같은 종류인지 확인하고 교체할 자원을 회수한다.
+
+`tasty-remote`는 전송과 시스템 SSH를 맡고 기존 호출 경로를 다시 내보낸다. Android 검사와 함께 `scripts/check-attach-client-deps.sh`가 클라이언트에 데스크톱·서버·SSH 구현이 들어오지 않았는지 검사한다.
 
 ## GUI client 모듈과 대기 상태
 
@@ -53,7 +63,7 @@ mirror publication의 허용 진입점은 `connection.rs`의 설치·재설치·
 attach 는 **server**(피점유 — PTY/grid 소유)와 **client**(점유 — mirror 표시) 두 쪽이다.
 
 - **서버측** (`src/remote/server.rs`, IPC `attach.*`) — **transport 를 모른다.** 항상 `127.0.0.1` 로만 client 를 받는다. 로컬에서 붙든 SSH 터널 너머에서 붙든 서버 입장엔 전부 loopback 이다. 서버는 SSH 를 전혀 모른다.
-  - 연결마다의 push sink·입력 프레임 분류·bulk 연결 결속은 `StreamHub`(`crates/tasty-ipc/src/stream_hub.rs`)가 든다. sink 는 채널이라 허브도 TCP 를 모른다 — 소켓을 읽고 쓰는 accept 스레드는 본체 adapter `src/adapters/production/tcp_ipc_server.rs` 에 있다. root Remote adapter가 원 등록 binding을 확인해 허브에 전달한다. 순수 tasty-core은 StreamHub를 소유하거나 호출하지 않는다([아키텍처 개요](../architecture/index.md)).
+  - 연결마다의 push sink·입력 프레임 분류·bulk 연결 결속은 `StreamHub`(`crates/tasty-attach-host/src/stream_hub.rs`)가 든다. sink 는 채널이라 허브도 TCP 를 모른다 — 소켓을 읽고 쓰는 accept 스레드는 본체 adapter `src/adapters/production/tcp_ipc_server.rs` 에 있다. root Remote adapter가 원 등록 binding을 확인해 허브에 전달한다. 순수 tasty-core은 StreamHub를 소유하거나 호출하지 않는다([아키텍처 개요](../architecture/index.md)).
   - 점유된 workspace의 디렉터리·Git·markdown 조회와 응답 직렬화 예산은 `src/remote/server/content_queries.rs`가 담당한다. 호출자는 기존 `server` handler 경로를 사용한다.
   - handshake v2의 원격 요청 채널(`purpose = request`)도 같은 포트로 받는다. 연결 스레드의 처리기(`src/adapters/production/tcp_ipc_server/request_channel.rs`)가 허용 목록의 메서드만 IPC 명령 큐로 주 스레드에 보내고 호출자는 포워딩 포트의 일반 JSON-RPC와 같은 `Local`이다. 신뢰 경계는 attach와 같은 SSH와 handshake(레코드 토큰·기기 서명)이고 별도 권한 검사는 없다. 동작은 [원격 attach "원격 요청 채널"](../features/remote-attach/index.md#원격-요청-채널)에 있다.
 - **클라이언트측** — "원격성" 을 전부 흡수한다. 두 종류:
@@ -75,19 +85,22 @@ attach 는 **server**(피점유 — PTY/grid 소유)와 **client**(점유 — mi
 
 ## 점유 레지스트리 (`OccupancyRegistry`)
 
-`src/core/attach.rs`. 휘발성(직렬화/복원 안 함 — 재시작 시 빈 registry → 전부 free).
+데스크톱의 `src/core/attach.rs`가 soft 표시를 관리하고 hard 권한은 `crates/tasty-attach-host/src/attach.rs`에 위임한다. 두 종류는 같은 순번을 사용한다. 휘발성(직렬화/복원 안 함 — 재시작 시 빈 registry → 전부 free).
 
 이 registry 는 이 문서 의 **약한/강한(soft/hard) 2계층 점유**를 함께 담는다. **attach 는 강한(hard) 점유의 한 사례** — 아래는 그 hard 경로다. 약한(soft) 점유(advisory 마커, write 미차단; 현 소비자 = `terminal` 명령의 child-terminal)는 [`features/child-terminal`](../features/child-terminal/index.md) 를 보라. 두 계층은 같은 registry 에 있지만 별도 저장이다(hard=`surface_locks`/`workspace_locks`, soft=별도 soft 엔트리).
 
+- 원본 장비에서는 강하게 점유된 화면의 이름과 경로를 요약한다. 터미널과 mesh 화면에서 읽기 전용 보기를 켜면 표시만 복원된다. 본문 입력은 계속 차단하며 점유 해제나 워크스페이스 이탈 시 보기 선택을 지운다. 로컬 최소화는 PTY와 원격 전송을 유지한다.
+- 연결이 끊겨 형상을 유지하는 미러는 마지막 본문을 가리고 연결 끊김을 표시한다. 다시 연결되면 현재 표시 모드로 돌아간다.
+- 점유된 로컬 워크스페이스에서는 연결한 client만 구조를 바꾸는 것이 기본이다. 원본 장비에서 점유 표시의 레이아웃 공유 버튼 또는 `tasty remote control --workspace <id> --granted-seq <번호> --shared true`를 사용하면 현재 연결 동안 두 쪽 모두 구조를 편집한다. false로 취소한다. 개별 단말 입력이나 내용 변경 권한은 주지 않는다.
+- 로컬 사용자 명령 `tasty remote release-marker --surface <id> --granted-seq <번호>`는 개별 soft 표시만 해제한다. 하위 항목에 별도 점유가 있으면 전체 점유 요청을 거절한다.
+- `tasty remote occupy --workspace <id>`는 로컬 워크스페이스에 soft 표시를 붙인다. 모든 하위 화면이 같은 순번을 공유한다. 구조 변경 후에는 현재 하위 화면에 적용한다. `tasty remote release --workspace <id>`는 이 표시를 해제한다. soft 표시는 로컬 입력을 막지 않지만 이미 점유한 화면에 대한 새 점유 요청은 거절한다. 하위 화면이 다른 주체에게 점유돼 있으면 전체 요청을 거절한다.
 - `surface_locks: HashMap<SurfaceId, AttachLock>` — surface 단위 배타(hard) lock. `acquire` 가 동시 점유를 `AlreadyAttached{holder}` 로 거부.
-- `workspace_locks` + `surface_to_workspace` — workspace 단위 점유. workspace 점유 시 멤버 *터미널* 은 `surface_locks` 에도 동일 holder 로 등록(서버측 placeholder 렌더·입력차단을 surface 단위와 동일 적용). 비-터미널은 역매핑(`surface_to_workspace`)으로만 "점유 표시".
+- `workspace_locks` + `surface_to_workspace` — workspace 단위 점유. workspace 점유 시 멤버 *터미널* 은 `surface_locks` 에도 동일 holder 로 등록(서버측 placeholder 렌더·입력차단을 surface 단위와 동일 적용). 비터미널은 역매핑으로 같은 점유 주체와 순번을 상속한다. 터미널 입력 스트림은 부여하지 않는다.
 - `release` (holder 본인) / `force_detach` (서버 권한 — 로컬 GUI·IPC·CLI·내부 정리, 아래 force-detach 절) / `release_all_for_client`(연결 생존 판정 실패 시 일괄 — workspace + 멤버 + 잔여 surface). 트리거는 4 종: **self-release**(holder 의 명시적 release) · **force-detach**(로컬 사용자·에이전트의 강제 해제) · **EOF-or-TTL**(연결 종료 EOF 또는 attach heartbeat TTL 만료 — 둘 다 `tcp_ipc_server.rs` read 루프(`run_stream_read_loop`)의 오류 분기를 거쳐 `StreamInbound::Disconnected` → `release_all_for_client` 로 합류한다; TTL 은 소켓 read timeout 이 heartbeat 미수신으로 만료되는 경우로, 실제 EOF 와 같은 경로로 연결을 끝낸다. 원인 분류는 로그에만 쓰인다([끊김 원인 로그](#끊김-원인-로그))) · **forwarded-op에 따른 workspace 제거**. 원 holder의 요청은 `app/journal/commands/inbound.rs`에서 admission·구조 commit·필요한 resource 완료를 거친다. `deliver_result`는 원 연결 binding을 확인하고 결과를 먼저 보낸 뒤, workspace가 사라졌으면 `detach_missing_workspace`(사유 `workspace_gone`)로 점유를 정리한다. 남아 있으면 delta를 보내고 성공한 publication 뒤 terminal tap을 연결한다. forward 외의 committed 변경도 `remote/structure_sync.rs::push_structure_changes`에서 사라진 workspace를 같은 `detach_missing_workspace`로 분리한다. 사유가 `workspace_gone`이라 client는 사용자·에이전트의 강제 끊기와 달리 연결 끊김처럼 다룬다. 옛 `close_case_workspace`/`execute_forwarded_structural_op`의 동기 실행 순서를 현재 경로로 사용하지 않는다.
 - **끊긴 holder 는 재attach 를 막지 못한다** (이 문서). inbound 한 배치(`PumpOutcome`)의 적용 순서는 attach 연결이 먼저, 연결 종료 *정리*가 마지막이다 — 끊긴 client 의 잔여 입력 프레임이 그 client 의 점유가 살아 있는 동안 적용돼야 하기 때문이다. 그래서 한 배치에 "C1 끊김" 과 "C2 attach" 가 함께 실리면 C2 가 곧 사라질 C1 의 lock 에 막힌다. 이를 막기 위해 두 pump(`App::apply_stream_outcome` · `boot::headless_stream::apply`)가 배치 **머리**에서 `mark_clients_disconnected` 로 *사실만* 먼저 알리고, `acquire`/`acquire_workspace` 는 자기를 막고 선 holder 가 그 표시를 가지면 그 자리에서 점유를 회수한다. 회수는 경쟁이 있을 때만 하므로 경쟁이 없는 잔여 입력은 그대로 처리된다. 표시는 `release_all_for_client` 가 lock 과 함께 지워 한 배치를 넘지 않는다.
 - **입력 격리**: `apply_send_to_surface` 와 terminal broadcast·respawn이 함께 쓰는 `TerminalInputAccess::send` 가 `is_hard_occupied` 면 서버 로컬 입력 거부(tell의 `write_then_submit` 도 같은 검사를 한다), client 입력만 `feed_attached_input` 우회 경로로 PTY 도달. (soft 점유는 write 를 막지 않는다 — hard 만 격리.)
 - **점유는 핸드셰이크가 검증된 뒤에만 잡힌다** (이 문서). 점유를 잡는 유일한 진입점은 `dispatch_stream_attach` → `attach_workspace_for_stream`/`attach_surface_for_stream` 인데, 그 **앞에** 라이브러리 handshake(`tcp_ipc_server/stream_connection.rs::handle_stream_connection` 의 `remote_link::accept_handshake`)가 판·토큰·서명·자기 자신을 검사한다. 판이 `remote_link::PROTO`(2)와 다르면(proto 1 요청은 `legacy_protocol`, 다른 값은 `unsupported_protocol`) attach 를 dispatch 하지 않고 거절 ACK 를 보낸 뒤 닫는다 — 점유가 애초에 잡히지 않는다. 없을 때의 문제: 프로토콜이 안 맞는 client 는 그 점유를 **쓸 수 없는데도** 가져가고, 소켓을 닫지 않는 구버전/hung peer 면 아래 EOF 가 오지 않아 heartbeat 제한 시간까지 그 workspace 가 붙잡혀 정상 attach 가 `already_attached` 로 거절됐다. 거는 쪽은 거절 ACK 의 사유(`reason`)로 분기하고, 판 거절은 비호환(`remote_link::classify` 의 `Incompatible`)으로 다룬다.
-- **self-attach는 client에서 거절한다**: GUI 원격 연결 팝업(`queue_browser_mirror`), IPC `attach.into_gui`(`dispatch_pending_gui_attach`), IPC `remote.attach`와 저장된 원격 행의 연결(`auto_attach.rs::handle_auto_attach_connected` → `queue_endpoint_mirror`)은 모두 `attach_client/dispatch.rs::dispatch_attach`를 거친다. 그 안의 `connect_unless_self`가 직접 포트 요청을 자기 IPC 포트와 비교한다(debug/release 공통). SSH 경로에는 비교할 로컬 포트가 없다(끝점 포트는 `SSH_ENDPOINT_PORT` 0). 그래서 SSH 경로의 자기 자신은 연결의 handshake v2가 판정한다: 거는 쪽은 challenge에서 상대 인스턴스 ID가 자기와 같으면 스스로 멈추고, 받는 쪽은 `self_attach` 사유로 거절한다. 둘 다 `remote_link::is_self_attach`로 알아본다. 저장된 행의 끝점은 `auto_attach.rs::resolve_attach_way`(프로필 → `AttachWay`)가, `remote.attach`의 끝점은 `app_methods/remote.rs`의 `RemoteConnParams::attach_way`가 정하고, 연결 worker의 이 실패는 `attach_client/pending.rs::fail_pending_mirror`가 거절 사유 `self_attach`(`REJECTED_SELF`)로 알아보아 기록한다. 예외는 연결 전에 상대를 묻는 두 곳이다. `remote.attach`의 `new_workspace:true`는 원격에 workspace를 만들기 전에 `app_methods/remote.rs::prepare_create_endpoint`가 같은 비교(`refuse_this_instance_over`)로 `-32602`를 돌려주고, GUI 팝업의 워크스페이스 목록(`browser.rs::list_endpoint`)은 목록을 묻기 전에 터널 너머 `system.info`의 `instance_id`(`tasty_ipc::instance::instance_id`)를 `self_instance::refuse_this_instance_over`로 비교해 `ThisInstance` 오류로 끝낸다. `tasty debug attach`는 별도 CLI 프로세스가 서버 포트에 직접 연결하므로 이 검사를 거치지 않는다. 이 검사는 GUI가 원격 대상을 선택한다는 정책이며, 현재 handshake는 `queue_mirror_connection`을 통해 Remote worker가 수행한다. 서버는 정상 SSH 터널과 self 연결을 loopback 주소만으로 구별할 수 없다. 로컬 검증은 별도 프로세스의 `tasty debug attach`를 사용한다.
-  IPC `attach.into_gui`와 loopback 대상의 `remote.attach`는 이 검사보다 앞서 처리 시점에 `ipc/handler/attach.rs::refuse_own_port`로 거절한다. `remote.attach`는 `app_methods/remote.rs`가 시도를 시작하기 전에 판정한다. `attach.into_gui`의 인자 해석과 자기 포트 판정은 `attach.rs::into_gui_target` 하나다. GUI는 App 층(`attach_client/into_gui.rs`, 외부 IPC는 `ipc_step_app_methods`, plugin host-call은 `process_plugin_ipc_calls`)이 이를 부른 뒤, 다른 포트는 워커가 그 포트의 `system.info`(세션 토큰 없음)를 물어 `instance_id`가 같으면 `-32602`(`... reaches this instance itself ...`)로, 아니면 메인 루프가 routing과 같은 규칙으로 고른 engine의 큐에 넣고 `{queued:true}`로 답한다. 판정을 워커에 두는 이유는 이 프로세스의 `system.info`를 메인 루프가 답하기 때문이다 — 메인 루프에서 물으면 자기 자신일 때 응답을 기다리며 멈춘다. 상대가 답하지 않거나 `instance_id`가 없으면 판정 없이 큐에 넣는다. 연결을 받고 답하지 않는 상대는 `browse::PROBE_TIMEOUT`(5초)까지 기다리므로 응답도 최대 그만큼 늦어진다. 워커의 판정은 `catch_unwind`로 감싸, 패닉하면 응답 없이 끝나지 않고 internal_error로 답한다. 헤드리스에는 큐를 처리해 mirror를 만드는 쪽이 없으므로 engine 처리기에 arm을 두지 않고, 자기 포트를 포함한 모든 요청을 `-32017`(메서드 이름 포함)로 거절한다. 자기 포트 판정 함수들도 GUI 빌드에만 있다. App 층이 처리하므로 멱등 키 선언은 `.kept_by_app_layer()`(버전 2)다. 자기 포트는 IPC 서버 시작 뒤 `AppServices::own_ipc_port`에 주입한 값이다. 그래서 `new_workspace:true`가 원격(=자기)에 workspace를 만들기 전에 끝난다. 아래 기록 경로는 주로 저장된 원격 행의 연결이 쓴다.
-  엔드포인트 경로(IPC `remote.attach`·저장된 원격 행의 연결)의 거절은 `Remote.refusals`(`tasty_remote::refusal`)에 남고 IPC `remote.refusals`가 읽는다. 직접 포트의 거절은 `auto_attach.rs::record_self_refusal`(`via_ssh: false`, 그 포트)이, handshake 가 판정한 거절은 `fail_pending_mirror` 가 큐에 넣을 때의 끝점으로 남긴다(SSH 끝점이면 `via_ssh: true`·`port` 0, 직접 포트면 `via_ssh: false`·그 포트). 첫 연결의 거절은 행을 `pending_reactivation`에 넣어 사용자가 그 행으로 다시 옮길 때까지 다시 시도하지 않는다. 재연결 중에는 판정한 곳에 따라 다르다. 연결 전 자기 포트 검사(`record_self_refusal`)의 거절만 `on_reconnect_attempt_failed`로 백오프를 기록한다. handshake 가 판정한 자기 자신(SSH 너머, 또는 다른 로컬 포트로 닿은 이 인스턴스)은 `fail_pending_mirror` → `on_reconnect_failure` 에서 라이브러리 분류(`FailureOrigin::Library`, 안내 `self_instance`)로 영구 실패가 되어 백오프 없이 끊긴 행이 된다.
+- 자기 인스턴스와의 연결은 handshake가 거절한다. GUI 요청은 포트에 상관없이 접수하고 연결 결과는 `run.result`와 `remote.refusals`에서 조회한다. 점유는 검증 후에만 생긴다.
   같은 `Refusals`가 행별 안내(`RowNotice`: 이유·대상·연결 대상 `RemoteBinding`)도 보관한다. 자기 자신 거절은 `record_self_refusal`이, 첫 연결의 실패는 `on_first_connect_failed`가, 재연결의 영구 실패는 `on_reconnect_failure`가 남긴다. 실패가 어디서 왔는지(`tasty_remote::pending_connection::FailureOrigin`)로 갈래가 나뉜다. 라이브러리 handshake·연결 실패(`Library`)는 문구를 읽지 않고 라이브러리 분류만 본다. 영구 실패(`remote_link::is_permanent`, 틀린 토큰 등)면 그 안내(비호환은 `incompatible`, 자기 자신은 `self_instance`, 나머지는 `resolve_failure_kind`로 `unresolved` 등)를 남기고 끊긴 행으로 두며, 일시 거절(`busy`)은 상대가 보낸 설명에 도메인 사유가 들어 있어도 백오프로 다시 건다. ACK 뒤 attach 결과 Control 의 거절(`Message`)만 사유 문구로 분류한다(`connect_failure_kind`: `already_attached`→`occupied`, `workspace_not_found`→`remote_workspace_missing`, `mirror_workspace`). handshake 뒤 이쪽이 판정한 대상 변경(`transport::TargetChanged`, 팝업·`new_workspace` 연결만 대조한다)도 `Message`라 같은 함수가 `target_changed`로 분류한다. 팝업이 넘겨받은 저장 행의 첫 연결이면 그 안내가 행에 남는다. 없는 프로필은 `resolve_attach_way`가 `auto_attach/notice.rs::ProfileNotFound`로 돌려줘 `profile_missing`으로 구별하고, 숫자 포트만 게시한 상대(`remote_link::is_incompatible`)는 `incompatible`, 나머지 해석 실패(SSH 포트 발견과 터널의 대상 불일치 포함)는 `unresolved`다(`notice.rs::resolve_failure_kind`). `poll_auto_attach` 끝의 `sync_row_notices`가 창과 parked engine의 지금 행 연결 대상과 다른 안내를 지우고, 안내 세대가 바뀐 창의 `MainViewState.attach_notices`에 넘긴다. pending mirror 설치 성공이 그 행의 안내를 지운다. 창 쪽 사본(`adapters/ui/attach_notice.rs`)은 사이드바 행 표지와 연결 팝업이 읽는다. 안내를 띄우는 배너는 없다.
 
 ## 조회 팝업과 연결 시도의 소유
@@ -106,7 +119,7 @@ SSH의 `request_cancel`은 취소 flag만 설정한다. 실제 자식 kill/reap�
 
 OS 화면 캡처는 App의 ScreenshotWorkers가 최대4개 worker를 소유한다. 현재 OS API에 취소 handle이 없으므로 종료 때 신규 요청을 막고 실제 완료한 worker만 join한다. 남은 수는 미완으로 보고하며 원 engine/View가 사라진 결과를 새 창이나 클립보드에 적용하지 않는다.
 
-연결된 SSH tunnel은 `ClientTransport`가 내려갈 때 기존 ConnectionWorkers 회수 작업으로 넘긴다. 조회 취소·늦은 endpoint 결과·연결 admission 거절도 Remote가 별도 retirement receipt로 tunnel을 넘긴다. App 스레드에서는 tunnel의 blocking Drop을 실행하지 않으며, child wait 결과를 확인한 뒤에만 회수 receipt를 완료한다. 미완 retirement가 예산에 도달하면 새 연결 시도를 거절한다. CLI의 동기 SshTunnel Drop 계약은 유지한다.
+연결된 SSH tunnel은 `ClientTransport`가 내려갈 때 기존 ConnectionWorkers 회수 작업으로 넘긴다. 조회 취소·늦은 endpoint 결과·연결 admission 거절도 Remote가 별도 retirement receipt로 tunnel을 넘긴다. App 스레드에서는 tunnel의 blocking Drop을 실행하지 않으며, child wait 결과를 확인한 뒤에만 회수 receipt를 완료한다. 미완 retirement가 예산에 도달하면 새 연결 시도를 거절한다. CLI의 동기 SSH 터널 Drop 계약은 유지한다.
 
 서버의 attach 출력 구독은 RemoteState가 receiver를 소유하고 정상 engine pump에서 전달한다. 한 pump는 모든 구독을 합쳐128 events/약1MiB를 처리하고 남은 일은 기존 waker로 예약한다(마지막 단일 event는 바이트 예산을 넘길 수 있다). 별도 tap forwarding thread를 만들지 않는다. 구독은 terminal physical generation·점유 granted_seq·StreamHub registration에 묶이고, 서로 다른 원본이면 receiver만 버린다. 이 정리는 PTY 입력이나 parser를 종료하지 않는다.
 
@@ -130,7 +143,12 @@ per-surface role 은 5종:
 
 - `{remote_id, role:"terminal", cols, rows}` — mirror 가능한 터미널.
 - `{remote_id, role:"mesh", kind, plugin_id, display_name, bed_focus}` — 같은 plugin 소유의 egui-mesh 로 등록된 kind(mesh mirror, 아래 절). `bed_focus` 는 서버의 소유 plugin 이 그 kind 에 선언한 능력이다. client 는 이 값으로 포커스를 바탕과 leaf 위 띠 중 어느 쪽으로 보일지 정한다([포커스 표현](../design/policies/focus.md#surface-포커스-표현)). client 는 미지 kind 를 `mesh` 로 접어 자기 등록부로 이 값을 알 수 없다. 값이 없는 옛 서버나 불리언이 아닌 값은 거짓(띠)으로 읽고, 옛 client 는 이 필드를 무시한다.
-- `{remote_id, role:"explorer", root}` — 활성 탭의 현재 디렉토리만 싣고 목록은 `list_dir` 채널로 lazy 조회([원격 attach (Remote attach)](../features/remote-attach/index.md)).
+- `{remote_id, role:"explorer", root}` — root는 활성 탭의 현재 디렉토리이며 목록은 `list_dir` 채널로 lazy 조회([원격 attach (Remote attach)](../features/remote-attach/index.md)).
+  점유 중인 탐색기는 선택 필드 `explorer_navigation`에 점유 번호 `grant`, 순서대로 나열한
+  경로 쌍 `tabs: [[cwd, root], ...]`, 활성 탭 인덱스 `active`를 제공한다. 이를 받은 client는
+  이동 시 `{event:"explorer_navigation", surface_id, state}`로 같은 구조를 돌려준다.
+  서버는 현재 연결과 점유 번호가 일치할 때만 절대 경로를 적용한다(1~128탭, 경로 합계 64 KiB 이하).
+  재연결 시 서버의 탭을 복원한다. 선택·스크롤은 공유하지 않는다. 필드가 없으면 root만 사용한다.
 - `{remote_id, role:"markdown", kind, file, display_name}` — 소유 plugin 이 `mirror_content` 를 선언한 kind 의 문서. `kind` 는 서버 surface 의 kind 이고, role 이름 `markdown` 은 빌드 시기가 다른 양쪽이 짝을 맞추도록 그대로 둔 wire 값이다. 원문은 안 싣고 `markdown_content` 채널로 lazy 조회(아래 절, [원격 attach (Remote attach)](../features/remote-attach/index.md)). `file` 은 표시·제목 전용 opaque 문자열이라 client 가 그 경로로 자기 로컬 파일을 열지 않는다. 값은 plugin 의 `surface.create` snapshot 에서 오는데 그 도착이 `tab.create` 반환이나 convert 직후의 역반영보다 뒤다(핸드셰이크·역반영은 동기 경로라 host 가 기다리지 않는다). 그래서 snapshot 이 오기 전에는 서버 `RemoteSurface` 가 생성 인자의 `file` 을 대신 알린다(`attach_content_info`). 이 폴백이 없으면 갓 연·갓 변환한 surface 의 `file` 이 빈 문자열로 가고, 원문 조회도 빈 문서로 답해 mirror 가 reload 전까지 빈 문서를 보인다. 생성 인자에 `file` 이 없던 surface 는 여전히 빈 값이며 wire 상 "파일 없이 열린 surface" 와 같다. 원문은 아래 채널로 가져온다.
 - `{remote_id, role:"placeholder", kind}` — 그 외 비-터미널, mirror 불가.
 
@@ -159,7 +177,12 @@ PendingId로 식별하며 CoreState·journal·surface 저장소에 임시 도메
 잘라 그리고, 임시 분할을 이유로 원격 PTY를 resize하지 않는다. 입력 대상 조회는 선택된
 임시 영역에서 None을 반환한다. IME는 조합 시작의 선택·임시 선택 세대를 확인한다.
 
-명령 대상 조회(`command_surface_target`)는 선택된 생성 draft를 `Pending(PendingId)`로 돌려준다.
+서버가 사용자 생성을 거절하면 보이는 임시 탭·분할을 같은 자리의 오류 표시로 바꾼다.
+오류 자리는 명령을 보관하거나 실행하지 않는다. 닫기 버튼이나 선택된 오류 자리의
+`close_active`·`close_surface`는 그 자리만 제거한다. 실행 중인 이웃과 서버의 구조는 유지한다.
+연결이 바뀌거나 기준 화면이 사라지면 그 자리를 정리한다. 결과가 불명확한 요청은 거절로 간주하지 않는다.
+
+명령 대상 조회(`command_surface_target`)는 선택된 생성 대기 draft를 `Pending(PendingId)`로 돌려준다.
 도구·팔레트·plugin 명령 단축키·`debug.tool.invoke`의 popup 동작과, 변환 대상 없이 연 변환 입력
 popup(새 탭용)은 그 draft에 걸어 둔다(`attach_pending::deferred`). 변환 입력 popup은
 선언 범위와 관계없이 걸고, 열 때 kind를 다시 찾아 없으면 경고 로그를 남기고 버린다.
@@ -218,8 +241,8 @@ plugin surface 열기(도구 메뉴·명령 팔레트·명령 단축키의 `open
 사라진 원본을 실어 원격이 생성 전체를 거절하게 하지 않는다. 변환은 입력 시점에 정한 surface를
 대상으로 하므로 다른 draft가 선택돼 있어도 거절하지 않는다(걸어 둔 변환을 생성된 surface에서 실행할 때도
 같다). 정산이 생성 draft를 local surface로 끝내면(`applied`,
-`applied_before_result`) 선택·포커스 여부와 무관하게 그 surface로 실행 목록에 옮긴다. `retain`이
-지우는 draft(실패·epoch 종료·anchor 사라짐)와 합쳐진 스냅샷으로 접힌 draft의 명령은 info 로그를
+`applied_before_result`) 선택·포커스 여부와 무관하게 그 surface로 실행 목록에 옮긴다. 실패한 draft와 `retain`이
+지우는 draft(epoch 종료·anchor 사라짐)와 합쳐진 스냅샷으로 접힌 draft의 명령은 info 로그를
 남기고 버린다. 실행은 App의 팝업 열기 단계가 접수 순서대로 하고, 그 surface가 이미 없으면 버린다. 창 액션은
 창이 다음에 그릴 때 실행하므로, 같은 draft에 창 액션이 실행을 기다리는 동안 그 뒤에 접수한 명령은 실행 목록에
 남겨 두었다가 창 액션이 실행된 다음 틱에 실행한다.
@@ -239,6 +262,10 @@ terminal 수다([닫힌 항목 복원](../features/closed-tab-restore/index.md#�
 아직 정산하지 않은 사용자 요청의 View를 먼저 찾고, 그 View가 현재 창과 같을 때만 경고 toast로
 한 번 알린다. 요청한 View가 사라졌거나 바뀌었으면 생략하며, parked engine에도 표시하지 않는다.
 원 요청 View 확인은 결과 정산 전에 수행한다. 이 필드를 모르는 옛 client는 무시한다.
+
+`StructuralResult.undo_save_failed`는 원격 디스크 공간 부족으로 닫은 항목의 복원 기록을
+저장하지 못했을 때만 참이다. 닫기 자체는 성공했으므로 `ok`는 참으로 유지한다.
+처음 요청한 창에만 한 번 경고한다. 재전송과 옛 서버에서는 필드를 생략한다.
 
 `StructuralResult.workspace_closed`는 이 op의 적용이 대상 원격 workspace를 없앴을 때만 `true`로 싣는다.
 마지막 surface 닫기가 탭·pane을 거쳐 workspace까지 넓어진 경우와 workspace 닫기가 해당한다. 값은 그 op에
@@ -583,7 +610,7 @@ markdown surface 는 webview kind 라 plugin 에 egui-mesh paint 채널이 없�
 
 - **핸드셰이크는 좌표만 싣는다**: `{remote_id, role:"markdown", kind, file, display_name}`. 원문은 트리 디스크립터를 문서 크기만큼 부풀리므로 싣지 않는다 — client 가 필요할 때 아래 채널로 따로 가져온다(lazy).
 - **client 의 surface 구성**: `merge_survivor_mapping`(`src/app/attach_client/survivors.rs`)이 `role:"markdown"` leaf 를 `EmptySurface` 대신 descriptor 의 `kind` 로 만든다(`DocumentMirror::materialize`, `src/app/attach_client/documents.rs`) — 조건은 client 에 등록된 그 kind 가 `mirror_content` 를 선언했는가 하나다. kind 이름이나 plugin id 는 보지 않는다. `kind` 를 싣지 않는 이전 빌드 서버의 descriptor 면 `mirror_content` 를 선언한 철회되지 않은 kind 중 이름 순으로 첫 kind 를 쓴다. descriptor 의 kind 가 **아직 등록되지 않았으면**(꺼져 있던 plugin 을 세션 중에 켜는 경우 등) leaf 는 kind 대기 placeholder(`EmptySurface::new_deferred_plugin`)가 되고, 표시 시점에 `src/app/window_lifecycle/pending.rs` 가 부르는 `reify_displayed_mirror_resources`(`src/app/attach_client/resources.rs`)가 mirror surface 의 placeholder 만 골라 kind 등록 뒤 registry 의 `restore` 로 실제화한다(일반 layout 복원은 이 경로가 아니라 journal 의 `activate_restored_surface` 를 쓴다) — plugin 에는 `surface.restore` 의 data 로 생성 params 와 같은 모양이 가서 plugin 은 어느 경로든 `remote` 키로 mirror 문서임을 안다(탭 제목은 그 경로에 생성 params 가 없어 plugin 이 응답의 `display_name` 으로 돌려준다). 그 kind 가 이미 등록돼 있는데 `mirror_content` 를 선언하지 않았으면 대기하지 않고 빈 surface 로 남는다. 이 실제화는 `restore` 전에 등록된 kind 가 처음 받은 role 의 능력(원문은 `mirror_content`, viewer 는 `mirror_viewer`)을 선언했는지 검사해 선언했을 때만 한다(`documents::deferred_available`). role 은 placeholder 가 보관한 생성 params 의 원격 모드(`remote.file`·`remote.html_entry`)에서 다시 읽는다. `kind` 가 없는 이전 빌드 서버의 descriptor 는 선언한 kind 가 없으면 대기하지 않고 빈 surface 로 남는다. 생성 params 는 `{display_name, remote:{file}}` 이다: 최상위 `file` 이 아니라 `remote.file` 에 싣는 것은 plugin 이 그 경로로 **자기 로컬 파일을 읽지 않게** 하려는 것이다(최상위 `file` 은 로컬 열기·cwd 도출·recent 기록을 모두 켠다). 구조 delta 로 트리가 다시 와도 이미 markdown 이던 leaf 는 `RemoteSurface::share_handles` 로 **같은 plugin surface 를 재사용**한다 — 새로 만들면 plugin 이 문서를 다시 받는다. 트리에서 빠진 leaf·재연결로 사라진 leaf·mirror 정리는 `documents::destroy`가 manager의 명시 destroy 경로로 소유 plugin 에 통지한다. wrapper의 Rust Drop이나 destroy enqueue 자체는 plugin에서 파괴가 끝났다는 증거가 아니다. 관측이 필요한 resource retirement는 원 instance에 묶인 receipt를 별도로 기다린다. 세션이 든 로컬 markdown id 집합은 `AttachClientSession.markdown_locals` 이고 아래 요청·회신의 인가 대상도 이 집합이다.
-- **plugin → host 요청**: markdown plugin 은 `mirror.content.request {surface_id(로컬), agent_origin?}` 를 호출한다(`agent_origin: true` 는 바깥 호출자의 `markdown.reload` 가 건 요청 표시 — 아래 절단 표시 참조. `src/adapters/ipc/handler/markdown_mirror.rs`. plugin 은 토큰 없이 부르고 Agent 에게는 `fs.read` 를 요구한다). host 는 `request_id` 만 즉시 회신하고 `RemoteState.pending_markdown_content_forward` 에 쌓는다 — 원문은 attach 왕복을 기다려야 해서 `mirror.git.query` 와 같은 비동기 accept 다. namespace 가 `markdown.` 이 아닌 것은 그 prefix 가 plugin 으로 forward 되기 때문이다([플러그인 제작 가이드](plugin-development.md) 참고). `App::dispatch_pending_markdown_content_forwards`(`about_to_wait`)가 drain 해 원격 id 로 치환한 뒤 아래 조회 이벤트를 보낸다. 세션을 못 찾거나 송신이 실패하면 그 자리에서 같은 `request_id` 로 `ok:false` 결과를 plugin 에 돌려준다. 보낸 요청은 세션 상태의 `MarkdownRequests`(`crates/tasty-remote/src/markdown_requests.rs`)가 회신 마감(`MARKDOWN_CONTENT_REPLY_TIMEOUT`)과 함께 기다린다 — 연결이 살아 있어도 회신 프레임이 사라지거나 서버가 이 이벤트를 모르면(알 수 없는 event 는 조용히 무시한다) 회신이 오지 않기 때문이다. 같은 dispatch 회차가 마감이 지난 요청을 `App::expire_markdown_content_requests`(`src/app/attach_client/markdown_deadline.rs`)로 끝낸다: 만료한 요청마다(자동·에이전트 요청 포함) 같은 `request_id` 의 `ok:false` 를 plugin 에 보내고, 사용자 대기를 건 요청이면 그 대기도 내린다. plugin 은 그 id 를 기다리는 중일 때만 받아들이고, 끊김 화면을 보이는 중이 아니면 실패 상태를 그린다. 실패가 plugin 송신 큐에 들어가지 못하면(큐가 가득 참, `HostEventDelivery::Refused`) 같은 연결이 유지되는 동안은 요청 기록을 만료로 표시한 채 남겨 다음 회차에 같은 실패를 다시 보내고, 그동안 온 원격 회신은 늦은 회신으로 버린다. 그 사이 연결이 바뀌면 남은 만료 요청도 아래 재연결 실패(사유 `mirror workspace disconnected`) 한 번으로 끝나고, 그 송신은 다른 host → plugin 이벤트처럼 큐가 차 있으면 버려질 수 있다. 전용 타이머는 없다. 정상 루프의 다음 깨우기(1 초 `Tick::Busy` 포함)에 처리하므로 폴링 해상도는 약 1 초다. 같은 회차에 만료 처리보다 먼저 적용된 회신은 마감이 지났어도 받아들인다. journal 이 관측을 멈춘 동안에는 dispatch 도 돌지 않으므로, 그동안 지난 원문 요청의 마감은 관측이 재개된 뒤 첫 회차에 검사한다. 그 회차에 먼저 적용된 회신이 답한 요청은 위처럼 받아들이고, 그 뒤에도 남은 요청만 실패로 끝낸다 — 그 요청의 실패는 늦어질 뿐 빠지거나 두 번 나가지 않는다. 연결이 없는 세션의 요청은 끊김 경로가 이미 취소했으므로 실패를 다시 보내지 않고 버린다. 재연결(재동기화 포함)은 옛 연결로 보낸 요청과 접수했지만 아직 보내지 않은 요청(`discard_connection_requests` 가 큐에서 버린 요청)을 같은 `request_id` 의 실패로 끝낸 뒤 아래 변경 신호를 보낸다(`end_replaced_connection_requests`, `src/app/attach_client/markdown_deadline.rs`) — 재동기화는 끊김 취소를 거치지 않고 plugin 은 접수 때 id 를 이미 받았으므로, 그대로 두면 최초 로딩·실패 상태의 문서는 그 요청을 기다리는 동안 변경 신호를 무시한다. 원문을 보이며 새로 고침을 기다리던 문서도 이 실패를 먼저 받아 변경 신호에 원문을 다시 요청한다(stale 표시만 남지 않는다).
+- **plugin → host 요청**: markdown plugin 은 `mirror.content.request {surface_id(로컬), agent_origin?}` 를 호출한다(`agent_origin: true` 는 바깥 호출자의 `markdown.reload` 가 건 요청 표시 — 아래 절단 표시 참조. `src/adapters/ipc/handler/markdown_mirror.rs`. plugin 은 토큰 없이 부르고 Agent 에게는 `fs.read` 를 요구한다). host 는 `request_id` 만 즉시 회신하고 `RemoteState.pending_markdown_content_forward` 에 쌓는다 — 원문은 attach 왕복을 기다려야 해서 `mirror.git.query` 와 같은 비동기 accept 다. namespace 가 `markdown.` 이 아닌 것은 그 prefix 가 plugin 으로 forward 되기 때문이다([플러그인 제작 가이드](plugin-development.md) 참고). `App::dispatch_pending_markdown_content_forwards`(`about_to_wait`)가 drain 해 원격 id 로 치환한 뒤 아래 조회 이벤트를 보낸다. 세션을 못 찾거나 송신이 실패하면 그 자리에서 같은 `request_id` 로 `ok:false` 결과를 plugin 에 돌려준다. 보낸 요청은 세션 상태의 `MarkdownRequests`(`crates/tasty-attach-client/src/markdown_requests.rs`)가 회신 마감(`MARKDOWN_CONTENT_REPLY_TIMEOUT`)과 함께 기다린다 — 연결이 살아 있어도 회신 프레임이 사라지거나 서버가 이 이벤트를 모르면(알 수 없는 event 는 조용히 무시한다) 회신이 오지 않기 때문이다. 같은 dispatch 회차가 마감이 지난 요청을 `App::expire_markdown_content_requests`(`src/app/attach_client/markdown_deadline.rs`)로 끝낸다: 만료한 요청마다(자동·에이전트 요청 포함) 같은 `request_id` 의 `ok:false` 를 plugin 에 보내고, 사용자 대기를 건 요청이면 그 대기도 내린다. plugin 은 그 id 를 기다리는 중일 때만 받아들이고, 끊김 화면을 보이는 중이 아니면 실패 상태를 그린다. 실패가 plugin 송신 큐에 들어가지 못하면(큐가 가득 참, `HostEventDelivery::Refused`) 같은 연결이 유지되는 동안은 요청 기록을 만료로 표시한 채 남겨 다음 회차에 같은 실패를 다시 보내고, 그동안 온 원격 회신은 늦은 회신으로 버린다. 그 사이 연결이 바뀌면 남은 만료 요청도 아래 재연결 실패(사유 `mirror workspace disconnected`) 한 번으로 끝나고, 그 송신은 다른 host → plugin 이벤트처럼 큐가 차 있으면 버려질 수 있다. 전용 타이머는 없다. 정상 루프의 다음 깨우기(1 초 `Tick::Busy` 포함)에 처리하므로 폴링 해상도는 약 1 초다. 같은 회차에 만료 처리보다 먼저 적용된 회신은 마감이 지났어도 받아들인다. journal 이 관측을 멈춘 동안에는 dispatch 도 돌지 않으므로, 그동안 지난 원문 요청의 마감은 관측이 재개된 뒤 첫 회차에 검사한다. 그 회차에 먼저 적용된 회신이 답한 요청은 위처럼 받아들이고, 그 뒤에도 남은 요청만 실패로 끝낸다 — 그 요청의 실패는 늦어질 뿐 빠지거나 두 번 나가지 않는다. 연결이 없는 세션의 요청은 끊김 경로가 이미 취소했으므로 실패를 다시 보내지 않고 버린다. 재연결(재동기화 포함)은 옛 연결로 보낸 요청과 접수했지만 아직 보내지 않은 요청(`discard_connection_requests` 가 큐에서 버린 요청)을 같은 `request_id` 의 실패로 끝낸 뒤 아래 변경 신호를 보낸다(`end_replaced_connection_requests`, `src/app/attach_client/markdown_deadline.rs`) — 재동기화는 끊김 취소를 거치지 않고 plugin 은 접수 때 id 를 이미 받았으므로, 그대로 두면 최초 로딩·실패 상태의 문서는 그 요청을 기다리는 동안 변경 신호를 무시한다. 원문을 보이며 새로 고침을 기다리던 문서도 이 실패를 먼저 받아 변경 신호에 원문을 다시 요청한다(stale 표시만 남지 않는다).
 - **host → plugin 결과**: 회신 이벤트는 로컬 id 로 치환돼 `mirror.content.result {surface_id, request_id, ok, file, source, truncated, reason}` host event 로 그 로컬 surface 를 소유한 plugin(`PluginManager::remote_surface_owner`)에만 unicast 된다. 게시 전이거나 닫힌 surface 면 보내지 않는다. 마감이 지나 이미 실패로 끝낸 요청의 늦은 회신도 보내지 않는다(`markdown_requests` 에 없는 request_id) — plugin 은 이미 그 요청을 기다리지 않고, 다시 받기는 새로 고침·변경 신호가 새 request_id 로 한다. 연결이 끊겨 Reconnecting 에 들어가면(`enter_reconnecting`) 그 세션의 모든 markdown leaf 에 `request_id: 0` + `ok:false` 를 보낸다 — `0` 은 발급되지 않는 값이라 "연결이 끊겼다" 는 abandon 신호다. plugin 은 대기 중인 요청을 끝내고, 원문을 이미 표시 중인 문서도 **끊김 상태**로 둔다(`MdDoc::apply_remote_result`) — 끊김 상태의 렌더는 로딩·실패·원문보다 앞서 끊김 문구 하나다(`render_document`). 끊김은 다음 성공 회신이 지운다. **재연결**(`reconnect_session`)은 survivor leaf 의 plugin surface 를 `share_handles` 로 이어 받아 원문 요청이 저절로 나가지 않으므로, `Connected` 로 되돌린 직후 세션의 로컬 markdown id 마다 아래 변경 신호(`mirror.content.changed`)를 한 번 보낸다. 근거·대안은 [원격 attach (Remote attach)](../features/remote-attach/index.md).
 - **조회 (client→server)**: `{"event":"markdown_content_request", "request_id", "surface_id"}`. `list_dir`/`git_query` 와 같은 형태 — `StreamControl` enum **밖**의 raw JSON `event` 태그를 같은 `StreamTag::Control` 채널에 싣고, 서버는 알 수 없는 event 를 조용히 무시한다(전방/후방 호환). 파싱은 `tasty_ipc::stream_hub::MarkdownContentRequestMsg`, 소비는 `event_handler.rs::apply_markdown_content_request_msg`(gui, holder engine 순회)와 `boot/headless_stream.rs`(headless, 단일 engine).
 - **회신 (server→client)**: 성공은 `{"event":"markdown_content_result", request_id, surface_id, ok:true, file, source, truncated}`, 실패는 같은 event 에 `ok:false` + `reason`. **에러 채널은 하나다** — client 가 그 `reason` 을 렌더의 `load_error` 로 옮긴다. **파일 없이 열린 markdown surface 는 에러가 아니다**: 서버에서도 빈 문서가 보이므로 `ok:true` + 빈 `file`/`source` 로 답한다.
@@ -631,15 +658,15 @@ hard 점유의 holder가 원격으로 전달한 구조 명령과, holder가 아�
 
 ## SSH 터널 (원격 client 공통)
 
-`crates/tasty-ssh/src/lib.rs` — `remote attach` 와 `remote check` 가 공유.
+`crates/tasty-remote/src/ssh/mod.rs` — `remote attach` 와 `remote check` 가 공유.
 
 - **시스템 ssh 위임**: 자체 암호화 없이 시스템 `ssh` 를 자식 프로세스로 실행. 사용자 `~/.ssh/config`·agent·known_hosts 재사용. **Windows 는 시스템 OpenSSH 풀경로**(`%WINDIR%\System32\OpenSSH\ssh.exe`) 우선 — git 번들 ssh 는 윈도우 ssh-agent(named pipe)를 못 봐 무암호 인증 실패.
-- **`TASTY_SSH_VERIFY`(검증용 host key 예외)**: Tasty 나 `tasty` CLI 프로세스 환경에 이 변수가 있으면 값과 관계없이(존재만 본다) Tasty 가 실행하는 ssh 명령에 `-o StrictHostKeyChecking=accept-new` 를 넣는다. 사용자 확인 없이 자동 검증을 돌리기 위한 수단이며 사용자 가이드에는 싣지 않는다. 인자 순서는 터널·포트 발견은 tasty-network 의 `tasty-net-ssh`, 대화형 `tool ssh` 는 `crates/tasty-ssh/src/lib.rs` 의 `push_common_opts` 가 정한다 — 이 옵션은 프로필 `extra_options` 보다 앞에 오고, 명령행 옵션이라 `~/.ssh/config` 보다도 우선한다(ssh(1) 은 같은 키의 처음 값을 쓴다). 그래서 처음 보는 host key 를 묻지 않고 `known_hosts` 에 추가한다. 이미 기록된 key 와 다르면 accept-new 도 연결을 거절한다. 변수가 없으면 Tasty 는 host key 옵션을 넘기지 않고 사용자 ssh 설정(설정이 없으면 ssh 기본값 `ask`)을 따른다. 읽는 곳은 `git grep -n TASTY_SSH_VERIFY` 로 찾는다(attach·auto-attach·원격 목록·`remote check`·프로필 감지·`tool ssh` 접속·포트 발견).
+- 검증 장비의 SSH 호스트 키 옵션은 [원격 모듈 문서](../../crates/tasty-remote/README.md)에 정리했다.
 - **원격 포트 발견**: 기본 `auto` = subcommand → file-unix → file-windows 순서로 원격 DefaultShell 4종(PowerShell/cmd/git bash/unix) 커버. `--remote-port-mode` 로 고정, `--remote-tasty <path>` 로 원격 바이너리 경로(기본 `tasty`).
-- **포트 발견 상한(no-hang)**: 포트 발견/셸 감지는 무기한 블록하지 않는다 — ssh `-o ConnectTimeout`(`SSH_CONNECT_TIMEOUT` 10초, 연결 수립) + ssh 자식 1개당 프로세스 레벨 감시(`PORT_DISCOVERY_STEP_TIMEOUT` 20초, kill + wait 로 좀비 없이 회수) + 저수준 발견 호출 1회의 전체 예산(`PORT_DISCOVERY_TOTAL_TIMEOUT` 45초, 체인 단계 수만큼 곱해지는 것을 차단) 3겹. 레코드 조회가 다시 볼 수 있는 실패로 끝나 숫자 발견으로 넘어가면 그 호출은 새 45초 예산으로 시작하므로, 소비자 한 번의 대기는 최악 두 예산의 합이다(미실행·파싱 실패만 넘어가고 타임아웃·연결 실패는 넘어가지 않는다). 상수는 `crates/tasty-ssh/src/lib.rs` 에 `pub const`. 프로필 `extra_options` 의 `ConnectTimeout` 이 기본값을 이긴다(ssh(1) first-wins → 기본값을 뒤에 push). 근거 → [원격 접속 프로필 + Passkey (remote_tool)](../features/remote-profiles/index.md), 상세 → [features/remote-attach "연결 시도 상한"](../features/remote-attach/index.md#연결-시도-상한-no-hang).
-- **포트 발견용 ssh 자식의 취소**: `tasty-net-ssh` 의 포트 발견이 worker에서 child를 관리한다(`SshCancel` 은 그 크레이트의 타입을 다시 내보낸 것). GUI browser, auto-attach의 AttemptToken, ProfileDetections worker가 `SshCancel::scope()`를 설치한다. App의 `request_cancel()`은 취소 flag만 세우며 worker가 kill/wait와 결과 회수를 담당한다. 취소 요청, child reap, worker join은 별도 관측이다. 취소 이후에는 auto 체인의 나머지 단계를 실행하지 않으며 `Cancelled`는 fallback 대상이 아니다. IPC 소켓이 끊겼다는 사실만으로 모든 작업에 취소가 전달된다고 보장하지 않는다.
-- **포트 발견 실패 진단**: 전 단계 실패 시 `tasty-net-ssh` 가 exit code 기반(로케일 무관)으로 분류하고 `PortDiscoveryError`(`crates/tasty-ssh/src/lib.rs`)가 그 분류를 번역해 보이며, SSH 연결 실패 / 원격 인스턴스 미실행 / 원격 인스턴스 종료 확정 / 포트 파싱 실패 + 위 상한 초과 시 타임아웃 + 사용자 취소, 6분류한다 — 원격 raw stderr 는 `Display` 에 노출하지 않고 `tracing::debug!` 로만 남긴다(타임아웃·취소 경로도 동일). auto 체인이 전 단계 실패하면 `tasty-net-ssh` 가 가장 확정적인 분류를 대표로 고른다(취소 > 종료 확정 > 타임아웃 > SSH 연결 실패 > 미실행 > 파싱 실패 순. 취소는 사용자가 끊었다는 확정 사실이라 시간·연결 실패로 보고하면 오도한다). 상세 → [features/remote-attach "원격 포트 발견 실패 진단"](../features/remote-attach/index.md#원격-포트-발견-실패-진단).
-- **터널 생명주기**: detach/종료 시 자식 ssh kill(고아 터널 방지)하되 **원격 데몬은 생존**(server-owns-PTY persistence = detach 의 본질). 종료 경로를 거치지 않는 비정상 종료(SIGTERM·SIGKILL 등)에 대비해 `SshTunnel::establish`는 ssh를 `tasty_reaper::spawn_bound_to_host`로 띄운다. Linux는 `PR_SET_PDEATHSIG`(SIGTERM)를 프로세스 수명의 전용 spawner 스레드에서 걸어 터널을 띄운 워커 스레드가 끝나도 유지되고 호스트가 끝나면 함께 끝난다. Windows는 호스트 Job Object(`init_host_reaper`를 부른 호스트만, CLI 제외)에 등록하고, macOS는 결속하지 않는다. OS와 관계없이 정상 종료(메뉴 종료·마지막 창 닫기·debug `system.shutdown` 등 종료 머신을 거치는 경로)에서는 `Remote::begin_shutdown`이 세션과 대기 연결을 비우고 시도를 취소해 터널을 회수한다. 그래서 OS별 보장은 다음과 같다. Linux는 정상 종료와 SIGTERM·SIGKILL·크래시 모두 터널이 끝난다(SIGTERM만 실측). Windows는 Job Object의 `KILL_ON_JOB_CLOSE`로 호스트 프로세스가 어떻게 끝나도 함께 끝나지만, job 생성·등록이 실패하면 정상 종료만 보장한다(코드 대조, 실 기기 미측정). macOS는 정상 종료만 보장하며 SIGTERM·SIGKILL·크래시로 끝나면 터널이 남을 수 있다(실 기기 미측정). 정상 종료 경로는 Linux에서 PDEATHSIG를 끈 빌드로 `system.shutdown` 뒤 터널 0, SIGTERM 뒤 터널 1을 확인했다. 자동 재연결(attach 한정): 지수 백오프(0.5s→30s)로 터널+attach 재수립(`--no-reconnect` 로 끔) — 이 재연결은 `run_attach_on_port` 가 반환하는 `AttachExit::Disconnected` 를 전제로 한다. mirror-dump/workspace-mirror-dump 모드는 처음부터 reader 를 별도 스레드 + `mpsc::channel` 로 분리해 `rx.recv_timeout` 의 `RecvTimeoutError::Disconnected`(끊김) vs `Timeout`(정상 deadline) 을 구분해 이를 반환해왔다. `--raw` 모드(`run_raw_bridge`)도 동일 계약을 만족한다 — server reader 스레드가 `mpsc` 채널에 보내고(`RawEvent::Server`/`ServerRecvErr`), main 은 `rx.recv()`(deadline 없이 블로킹)만 기다린다. server reader 의 `conn.recv()` 가 `Err` 면 `RawEvent::ServerRecvErr` 를 명시적으로 보내 `AttachExit::Disconnected` 로 이어진다.
+- **포트 발견 상한(no-hang)**: 포트 발견/셸 감지는 무기한 블록하지 않는다 — ssh `-o ConnectTimeout`(`SSH_CONNECT_TIMEOUT` 10초, 연결 수립) + ssh 자식 1개당 프로세스 레벨 감시(`PORT_DISCOVERY_STEP_TIMEOUT` 20초, kill + wait 로 좀비 없이 회수) + 저수준 발견 호출 1회의 전체 예산(`PORT_DISCOVERY_TOTAL_TIMEOUT` 45초, 체인 단계 수만큼 곱해지는 것을 차단) 3겹. 레코드 조회가 다시 볼 수 있는 실패로 끝나 숫자 발견으로 넘어가면 그 호출은 새 45초 예산으로 시작하므로, 소비자 한 번의 대기는 최악 두 예산의 합이다(미실행·파싱 실패만 넘어가고 타임아웃·연결 실패는 넘어가지 않는다). 상수는 `crates/tasty-remote/src/ssh/mod.rs` 에 `pub const`. 프로필 `extra_options` 의 `ConnectTimeout` 이 기본값을 이긴다(ssh(1) first-wins → 기본값을 뒤에 push). 근거 → [원격 접속 프로필 + Passkey (remote_tool)](../features/remote-profiles/index.md), 상세 → [features/remote-attach "연결 시도 상한"](../features/remote-attach/index.md#연결-시도-상한-no-hang).
+- **포트 발견용 ssh 자식의 취소**: `tasty-net-ssh` 의 포트 발견이 worker에서 child를 관리한다(`취소 핸들` 은 그 크레이트의 타입을 다시 내보낸 것). GUI browser, auto-attach의 AttemptToken, ProfileDetections worker가 `취소 핸들::scope()`를 설치한다. App의 `request_cancel()`은 취소 flag만 세우며 worker가 kill/wait와 결과 회수를 담당한다. 취소 요청, child reap, worker join은 별도 관측이다. 취소 이후에는 auto 체인의 나머지 단계를 실행하지 않으며 `Cancelled`는 fallback 대상이 아니다. IPC 소켓이 끊겼다는 사실만으로 모든 작업에 취소가 전달된다고 보장하지 않는다.
+- **포트 발견 실패 진단**: 전 단계 실패 시 `tasty-net-ssh` 가 exit code 기반(로케일 무관)으로 분류하고 `PortDiscoveryError`(`crates/tasty-remote/src/ssh/mod.rs`)가 그 분류를 번역해 보이며, SSH 연결 실패 / 원격 인스턴스 미실행 / 원격 인스턴스 종료 확정 / 포트 파싱 실패 + 위 상한 초과 시 타임아웃 + 사용자 취소, 6분류한다 — 원격 raw stderr 는 `Display` 에 노출하지 않고 `tracing::debug!` 로만 남긴다(타임아웃·취소 경로도 동일). auto 체인이 전 단계 실패하면 `tasty-net-ssh` 가 가장 확정적인 분류를 대표로 고른다(취소 > 종료 확정 > 타임아웃 > SSH 연결 실패 > 미실행 > 파싱 실패 순. 취소는 사용자가 끊었다는 확정 사실이라 시간·연결 실패로 보고하면 오도한다). 상세 → [features/remote-attach "원격 포트 발견 실패 진단"](../features/remote-attach/index.md#원격-포트-발견-실패-진단).
+- **터널 생명주기**: detach/종료 시 자식 ssh kill(고아 터널 방지)하되 **원격 데몬은 생존**(server-owns-PTY persistence = detach 의 본질). 종료 경로를 거치지 않는 비정상 종료(SIGTERM·SIGKILL 등)에 대비해 `SSH 터널::establish`는 ssh를 `tasty_reaper::spawn_bound_to_host`로 띄운다. Linux는 `PR_SET_PDEATHSIG`(SIGTERM)를 프로세스 수명의 전용 spawner 스레드에서 걸어 터널을 띄운 워커 스레드가 끝나도 유지되고 호스트가 끝나면 함께 끝난다. Windows는 호스트 Job Object(`init_host_reaper`를 부른 호스트만, CLI 제외)에 등록하고, macOS는 결속하지 않는다. OS와 관계없이 정상 종료(메뉴 종료·마지막 창 닫기·debug `system.shutdown` 등 종료 머신을 거치는 경로)에서는 `Remote::begin_shutdown`이 세션과 대기 연결을 비우고 시도를 취소해 터널을 회수한다. 그래서 OS별 보장은 다음과 같다. Linux는 정상 종료와 SIGTERM·SIGKILL·크래시 모두 터널이 끝난다(SIGTERM만 실측). Windows는 Job Object의 `KILL_ON_JOB_CLOSE`로 호스트 프로세스가 어떻게 끝나도 함께 끝나지만, job 생성·등록이 실패하면 정상 종료만 보장한다(코드 대조, 실 기기 미측정). macOS는 정상 종료만 보장하며 SIGTERM·SIGKILL·크래시로 끝나면 터널이 남을 수 있다(실 기기 미측정). 정상 종료 경로는 Linux에서 PDEATHSIG를 끈 빌드로 `system.shutdown` 뒤 터널 0, SIGTERM 뒤 터널 1을 확인했다. 자동 재연결(attach 한정): 지수 백오프(0.5s→30s)로 터널+attach 재수립(`--no-reconnect` 로 끔) — 이 재연결은 `run_attach_on_port` 가 반환하는 `AttachExit::Disconnected` 를 전제로 한다. mirror-dump/workspace-mirror-dump 모드는 처음부터 reader 를 별도 스레드 + `mpsc::channel` 로 분리해 `rx.recv_timeout` 의 `RecvTimeoutError::Disconnected`(끊김) vs `Timeout`(정상 deadline) 을 구분해 이를 반환해왔다. `--raw` 모드(`run_raw_bridge`)도 동일 계약을 만족한다 — server reader 스레드가 `mpsc` 채널에 보내고(`RawEvent::Server`/`ServerRecvErr`), main 은 `rx.recv()`(deadline 없이 블로킹)만 기다린다. server reader 의 `conn.recv()` 가 `Err` 면 `RawEvent::ServerRecvErr` 를 명시적으로 보내 `AttachExit::Disconnected` 로 이어진다.
 - **stdin은 스레드 하나가 읽는다.** 프로세스 시작 때
   [`spawn_stdin_reader`](../../crates/tasty-cli/src/local/attach.rs)를 한 번 호출한다.
   읽은 청크는 `StdinSlot`(`Arc<Mutex<Option<mpsc::Sender<RawEvent>>>>`)의 현재 sender로
@@ -655,7 +682,7 @@ hard 점유의 holder가 원격으로 전달한 구조 명령과, holder가 아�
 
 ## 연결 생존 확인 (read timeout + heartbeat)
 
-attach 스트림의 읽기는 blocking I/O 라, 읽기 제한 없이 네트워크가 FIN/RST 없이 **조용히** 끊기면(케이블 단절·NAT 타임아웃 등) 소켓의 read 가 영원히 대기해 어느 쪽도 끊김을 감지하지 못한다. 그래서 양 끝의 링크가 소켓에 읽기 제한을 걸고 Ping 을 보낸다 — 읽기 제한의 기본값은 `crates/tasty-ipc/src/stream.rs` 의 `DEFAULT_LINK_READ_TIMEOUT`(30초)이고, Ping 간격은 tasty-network 설정 `link.heartbeat_interval`(5초)과 읽기 제한의 6분의 1 중 짧은 값이다(라이브러리 `settings.rs` 의 `effective_heartbeat`). 기본 읽기 제한(30초)에는 Ping 이 여섯 번 들어가고, 그보다 긴 제한에는 5초 간격이라 더 많이 들어간다(60초면 열두 번). 일시적 jitter 나 짧은 경로 정체로 인한 오탐을 막는다.
+attach 스트림의 읽기는 blocking I/O 라, 읽기 제한 없이 네트워크가 FIN/RST 없이 **조용히** 끊기면(케이블 단절·NAT 타임아웃 등) 소켓의 read 가 영원히 대기해 어느 쪽도 끊김을 감지하지 못한다. 그래서 양 끝의 링크가 소켓에 읽기 제한을 걸고 Ping 을 보낸다 — 읽기 제한의 기본값은 `crates/tasty-attach-host/src/stream.rs` 의 `DEFAULT_LINK_READ_TIMEOUT`(30초)이고, Ping 간격은 tasty-network 설정 `link.heartbeat_interval`(5초)과 읽기 제한의 6분의 1 중 짧은 값이다(라이브러리 `settings.rs` 의 `effective_heartbeat`). 기본 읽기 제한(30초)에는 Ping 이 여섯 번 들어가고, 그보다 긴 제한에는 5초 간격이라 더 많이 들어간다(60초면 열두 번). 일시적 jitter 나 짧은 경로 정체로 인한 오탐을 막는다.
 
 - **read timeout**: 서버(`tcp_ipc_server/stream_connection.rs::handle_stream_connection` 이 `RemoteAccept::config_for` 로)·GUI client(`crates/tasty-remote/src/transport.rs`의 `PreparedConnection::connect` 가 `remote_link::dial_config` 로)·CLI client(`crates/tasty-ipc/src/client/stream.rs` 의 `StreamConnection::open`·`open_on`, 설정은 `dial_config`) 모두 링크 시간 제한 `remote_link::link_timeouts` 로 무응답 제한을 읽기 제한과 쓰기 제한에 같이 넣고, 라이브러리 채널이 그 값을 소켓에 건다. GUI client·bulk·서버는 연결을 시작할 때의 `[remote_attach] heartbeat_timeout_secs` 를 쓰고, 설정을 읽지 않는 CLI 프로세스는 `DEFAULT_LINK_READ_TIMEOUT` 을 쓴다([설정](#무응답-제한-설정)). **서버는 그것을 attach dispatch 보다 먼저 건다**(handshake 를 받을 때 그 설정(`RemoteAccept::config_for`)에 읽기·쓰기 제한을 함께 넣는다) — 즉 판정은 **연결 단위**이고 점유 유무와 무관하다: 아무 workspace 도 점유하지 않은 단순 upgrade 연결도 제한 시간 동안 침묵하면 닫힌다. 그래서 client 는 점유를 잡았든 안 잡았든 Ping 을 보내야 한다. 라이브러리 채널의 reader·writer·control 은 소켓 핸들 하나를 함께 쓰므로 한 번 건 제한이 양쪽에 적용된다. handshake 응답 대기는 라이브러리 handshake 기한(`link.handshake_timeout`, 10초)이 정하고, 링크가 열린 뒤의 `attached(_workspace)` 디스크립터 대기에는 읽기 제한이 적용된다.
 - **`StreamTag::Ping`**: 빈 payload 의 keepalive 프레임(값 `2`, 코덱은 이전부터 예약돼 있었다). 받는 쪽 라이브러리 채널이 읽어 버려 tasty 의 읽기 루프에는 오지 않는다 — 프레임을 받는 것 자체가 읽기 제한을 새로 시작하므로, Ping 이든 실제 Data/Control 이든 도착만 하면 liveness 로 인정된다.
@@ -794,7 +821,7 @@ backoff 재연결이 매번 `start_gui_attach` 로 완전 신규 mirror workspac
 
 client 가 mirror 를 걷어내면 원격에 `Detach` 를 보내 원격 점유(hard workspace lock)를 해제해야 한다. 종료 트리거는 두 가지다.
 
-- **원격발 종료(EOF/force-detach/read timeout)**: 연결의 끝은 전송마다 하나인 `TransportEnd`(`crates/tasty-remote/src/transport_end.rs`)에 기록한다. 끝을 본 쪽은 먼저 사유를 올리고(`raise`, `Lost` < `Forced` 이며 큰 쪽이 남는다), 끝을 정하는 쪽 하나가 확정한다(`settle`). 확정은 한 번만 성공하고, 확정 뒤에 오른 사유는 확정된 값을 바꾸지 않는다. 확정에 성공한 쪽만 확정한 뒤 App 을 깨운다. 출구별 확정 주체는 다음과 같다. reader 가 받은 강제 통지(`force_detached`, 사유가 `workspace_gone` 이 아니면 `Forced`, 맞으면 `Lost`)·`Detach`·EOF·read timeout·panic 은 reader 가 사유를 올리고 drop guard(`ReaderExit`)가 확정한다. 쓰기 스레드의 큐 거절·쓰기 실패·Detach 쓰기는 쓰기 쪽을 닫고 reader 가 끝날 때까지 기다린 뒤 확정하고(`drain_reader_then_settle`), 기다림이 안전 상한에 닿으면 `Lost` 로 확정한 뒤 소켓을 닫는다(`settle_by_writer`). 모든 sender 가 사라졌거나 쓰기 스레드가 panic 하면(`WriterExit`) 바로 확정한다. App 이 소유권을 놓는 자리(`ClientTransport::close_locally` — 사용자 끊음·재연결 진입·정리·재연결 설치의 옛 전송, 설치에 실패한 `InstallGuard`)는 `Lost` 로 확정하고 소켓을 바로 닫는다. 버린 전송(Drop)은 Detach 를 큐에 넣고 확정하며 회수 스레드가 worker 를 기다린 뒤 소켓을 닫는다. 송신 중단과 "재연결 중" 표시는 사유만 보고(`is_ending`) 바로 바뀌지만, 끝의 분류는 확정된 끝만 본다. 그래서 큐 거절이나 치명적 ID 실패 뒤의 재연결 진입은 확정까지(보통 서버 EOF 의 수 ms, 서버가 응답하지 않으면 추정 최대 `2 × heartbeat_timeout + 100ms`) 늦어진다. `apply_attach_client_output` 은 출력 회차마다 관측 → 설치 → 이벤트 적용 → 처리 순서로 돈다 —
+- **원격발 종료(EOF/force-detach/read timeout)**: 연결의 끝은 전송마다 하나인 `TransportEnd`(`crates/tasty-attach-client/src/transport_end.rs`)에 기록한다. 끝을 본 쪽은 먼저 사유를 올리고(`raise`, `Lost` < `Forced` 이며 큰 쪽이 남는다), 끝을 정하는 쪽 하나가 확정한다(`settle`). 확정은 한 번만 성공하고, 확정 뒤에 오른 사유는 확정된 값을 바꾸지 않는다. 확정에 성공한 쪽만 확정한 뒤 App 을 깨운다. 출구별 확정 주체는 다음과 같다. reader 가 받은 강제 통지(`force_detached`, 사유가 `workspace_gone` 이 아니면 `Forced`, 맞으면 `Lost`)·`Detach`·EOF·read timeout·panic 은 reader 가 사유를 올리고 drop guard(`ReaderExit`)가 확정한다. 쓰기 스레드의 큐 거절·쓰기 실패·Detach 쓰기는 쓰기 쪽을 닫고 reader 가 끝날 때까지 기다린 뒤 확정하고(`drain_reader_then_settle`), 기다림이 안전 상한에 닿으면 `Lost` 로 확정한 뒤 소켓을 닫는다(`settle_by_writer`). 모든 sender 가 사라졌거나 쓰기 스레드가 panic 하면(`WriterExit`) 바로 확정한다. App 이 소유권을 놓는 자리(`ClientTransport::close_locally` — 사용자 끊음·재연결 진입·정리·재연결 설치의 옛 전송, 설치에 실패한 `InstallGuard`)는 `Lost` 로 확정하고 소켓을 바로 닫는다. 버린 전송(Drop)은 Detach 를 큐에 넣고 확정하며 회수 스레드가 worker 를 기다린 뒤 소켓을 닫는다. 송신 중단과 "재연결 중" 표시는 사유만 보고(`is_ending`) 바로 바뀌지만, 끝의 분류는 확정된 끝만 본다. 그래서 큐 거절이나 치명적 ID 실패 뒤의 재연결 진입은 확정까지(보통 서버 EOF 의 수 ms, 서버가 응답하지 않으면 추정 최대 `2 × heartbeat_timeout + 100ms`) 늦어진다. `apply_attach_client_output` 은 출력 회차마다 관측 → 설치 → 이벤트 적용 → 처리 순서로 돈다 —
   - **양쪽 닫기와 이미 막힌 reader**: reader 를 끝내려고 양쪽을 닫는 자리는 두 구현을 쓴다. 원격 attach 채널은 라이브러리 링크 닫기(`LinkCloser::force_close` → 라이브러리 `ChannelControl::shutdown_and_wake`, 라이브러리 자체 wake)를 거친다. client 전송의 반납(`ConnectionWorkers::close_socket`)·버린 전송의 회수 스레드가 대기 상한 뒤에 하는 닫기(`ConnectionWorkers` drop)·쓰기 스레드의 끊김 확정(`settle_by_writer`)·쓰기 스레드 panic(`WriterExit`)과, 서버의 아래 force-detach 절의 writer 양쪽 닫기(`close_after_writer`)가 이 경로다. 본체가 일반 TCP 소켓을 직접 닫는 시도 취소(`shutdown_cancelled_socket`)는 `tasty_utils::socket_wake::shutdown_both_and_wake` 를 쓴다. 두 구현의 동작은 같다. Linux·macOS 는 `shutdown` 이 다른 스레드에서 이미 `recv` 에 막힌 읽기를 바로 돌려보낸다. Windows 는 돌려보내지 않아 그 읽기가 읽기 기한이나 상대의 데이터까지 남으므로, 닫은 뒤 그 소켓의 진행 중 I/O 에 취소(`CancelIoEx`)를 요청한다. 막혀 있던 읽기는 오류로 돌아오고 그 뒤 새 읽기는 EOF 를 본다. 취소는 완료를 기다리지 않아 함수가 돌아온 시점에 reader 가 끝났다는 보장은 없고, 진행 중인 쓰기도 끝낼 수 있다. 쓰기 쪽만 닫는 자리(`drain_reader_then_settle`, 끝내는 프레임을 쓴 서버 writer — drain 상한 뒤의 양쪽 닫기는 라이브러리가 한다 —, 거절 응답 뒤의 drain)와 reader 가 끝난 뒤의 마지막 닫기는 이 함수를 쓰지 않는다. 시험은 `crates/tasty-utils/src/socket_wake.rs`(다른 스레드의 읽기가 닫기로 돌아온다), `crates/tasty-remote/src/close_locally_tests.rs`(reader 를 둔 채 반납·설치 실패·시도 취소·반납 없이 버림), `src/adapters/production/tcp_ipc_server/stream_bytes_tests.rs` 의 양쪽 닫기 두 시험이다. 반납 시험은 반납 호출이 돌아올 때 자기 스레드에서 닫기를 실행했는지(동기 호출, 시험 전용 표지)와 회수 스레드가 닫기 전에(전송을 버리기 전, 또는 시험 전용 hold 로 회수 닫기를 막은 동안) 막힌 reader 가 끝났는지(reader 가 남긴 끝 시각)를 따로 본다. 끝 시각의 상한은 닫기 뒤 5초와 reader 의 첫 recv 직전 시각 + 픽스처 읽기 기한 중 이른 쪽이라 첫 읽기의 기한 만료는 통과하지 못한다. App 의 force-detach 회차 시험(`src/app/auto_attach/force_detach_round_tests.rs`)은 설치 전에 버린 연결을 시도 취소가 회차 안에서 닫는 데 성공했는지(닫기 계수, 양쪽 닫기가 성공했을 때만 오른다)를 본다. 시험은 읽기 직전의 준비 신호(reader 는 recv 직전 계수) 뒤 50ms 를 기다려 읽기가 `recv` 에 들어갈 기회를 준다. 계수와 실제 `recv` 사이에 reader 가 밀려 닫기가 먼저 오면, 원래 `shutdown` 만 하는 회귀에서도 뒤늦은 읽기가 EOF 로 바로 끝나 판정을 통과한다. 그래서 reader 는 자기를 끝낸 recv 오류의 OS 코드를 남기고, Windows 에서는 막혀 있던 읽기를 취소가 깨운 코드(`WSAEINTR` 10004·`ERROR_OPERATION_ABORTED` 995)로 끝난 회차만 판정한다. EOF 로 끝난 회차는 판정하지 않고 최초 회차를 포함해 최대 5회차를 돌며, 모든 회차를 판정할 수 없으면 회귀 검출과 구분한 "판정 불가" 메시지로 실패한다. Windows 에서 `recv` 에 막혀 있는지를 직접 볼 수단이 없어 남는 위험이 있다. 정상 구현도 reader 가 매 회차 준비 계수 뒤에 밀려 닫기 뒤에 읽기를 시작하면 판정 불가로 실패할 수 있다. 반대로 회귀는 판정 불가 회차를 통과로 세지 않으므로 거짓 통과하지 않는다. Linux·macOS 는 두 경우 모두 EOF 라 가르지 못하지만 그 OS 의 `shutdown` 은 막힌 읽기도 돌려보내므로 이 시험이 닫기 함수의 차이를 가르지 않는다. 막힌 읽기에서의 검출은 Windows 에서 자리마다 닫기를 원래 `shutdown` 으로 되돌린 음성 대조로 관측했다. 쓰기 스레드의 끊김 확정과 panic 자리에서 막힌 읽기가 돌아오는지는 재지 않는다.
   - **소켓 핸들 상속(Windows)**: 직접 포트(loopback) attach·bulk 채널의 client 소켓(`remote_link` loopback 끝점이 채널마다 여는 소켓, 채널이 그 핸들 하나를 함께 쓴다), 연결 시도 취소용 복제(`AttemptToken::register_socket`), attach 준비와 원격 요청이 쓰는 JSON-RPC 요청 소켓(`browse::probe_method_bound`)과 그 writer 복제, 서버가 accept 한 연결 소켓과 그 복제는 만든 직후 `tasty_utils::socket_inherit`(`disable_inherit`·`try_clone_uninherited`)로 상속을 끈다. SSH 경로(GUI 연결·재연결, CLI `remote attach`)의 attach·bulk 채널 소켓은 tasty-network(`tasty-net-transport` 의 `SshTransport` 가 연 터널)가 만들고, tasty 도 라이브러리도 상속을 끄는 호출을 두지 않는다. 이것이 막는 것은 끈 뒤에 띄우는 자식의 상속이다. 생성·복제·accept 가 돌아온 뒤 끄기 전까지의 짧은 구간에 다른 스레드가 std `Command` 로 띄운 자식은 여전히 핸들을 물려받을 수 있다(std `Command` 의 핸들 목록 제한 없이는 닫을 수 없다). std 는 `WSA_FLAG_NO_HANDLE_INHERIT` 를 요청하지만 `try_clone` 으로 만든 복제가 상속 가능으로 돌아온 관측이 있고, accept 한 소켓은 std 가 막지 않는다. std `Command` 는 상속 가능한 핸들을 모두 자식에게 넘기므로, 그 순간 std `Command` 로 뜬 자식(플러그인·ssh 등)이 연결을 쥔 채 남을 수 있다. Windows PTY 셸은 ConPTY 로 상속 없이 뜬다. loopback 채널·요청 소켓은 끄지 못하면 그 연결을 연 함수가 실패한다. IPC 서버는 accept 루프에서 슬롯 분기 전에 끈다. 끄지 못한 연결이 슬롯을 받으면 응답 없이 닫고, 포화로 슬롯을 받지 못하면 다른 포화 연결처럼 거절 응답 쓰기를 시도한 뒤 닫는다. 같은 함수로 호스트(GUI·헤드리스)의 IPC listener, plugin 호스트 listener 와 accept 한 plugin 연결·인증 줄을 읽는 복제·송신 복제, native mirror 끝점 listener 와 accept 한 연결, 웹훅 listener, plugin SDK 의 호스트 연결과 writer 복제도 만든 직후 끈다. listener 는 끄지 못해도 그대로 쓰고 기록만 남긴다(그때는 상속을 막지 못한다). plugin 호스트와 native mirror 끝점은 accept 한 연결을 끄지 못하면 그 연결만 닫고 다음 연결을 받는다. 송신·인증 복제와 SDK 의 호스트 연결·writer 복제는 끄지 못하면 연결 준비가 오류로 끝난다. 웹훅 서버(vendor `tiny_http`)가 accept 한 연결과 그 복제, 서버를 내릴 때 accept 를 깨우려고 여는 연결, `reqwest` 가 여는 송신 연결은 호출자가 소켓에 닿지 못해 끄지 않는다. 다른 OS 는 std 가 close-on-exec 로 만들어 바꾸지 않는다. 시험은 Windows 에서만 돈다: `crates/tasty-utils/src/socket_inherit.rs`, `crates/tasty-ipc/src/remote_link/tests.rs`(`the_endpoint_channel_socket_is_not_inheritable`, loopback 끝점), `crates/tasty-remote/src/browse_inherit_tests.rs`, `src/adapters/production/tcp_ipc_server/inherit_tests.rs`, `crates/tasty-host-plugin/src/listener_inherit_tests.rs`, `crates/tasty-host-plugin/src/process/connect_inherit_tests.rs`, `src/host_api/webview/http_endpoint/listener/tests/inherit.rs`, `src/webhook/bind.rs`(`the_webhook_listener_is_not_inheritable`), `crates/tasty-plugin-sdk/src/connection.rs`(`the_host_channel_sockets_are_not_inheritable`). 소켓을 만든 직후(복제는 `try_clone_uninherited` 안) 시험 이음새(`socket_inherit::seam`)가 상속을 일부러 켜므로 std 가 돌려준 값과 상관없이 끄는 호출이 빠진 자리를 잡는다. SSH 터널 준비의 포트 예약 listener 와 준비 확인 소켓도 `tasty-net-ssh` 가 std 로 만들고 끄는 호출을 따로 두지 않는다(std 가 `WSA_FLAG_NO_HANDLE_INHERIT` 를 요청한다). SSH 경로는 Windows 에서 한 번 실제로 쟀다(2026-12-01). 잰 것은 tasty 커밋 a179003654 의 debug 빌드이고, 라이브러리는 커밋 271c7397 사본에 탐침만 넣어 cargo patch 로 썼다. 방법은 관리자 세션에서 모든 핸들의 커널 객체 주소를 읽어(`NtQuerySystemInformation` 의 확장 핸들 목록), tasty 자손 프로세스의 핸들 가운데 tasty.exe 의 `\Device\Afd` 핸들과 같은 객체를 가리키는 것을 센 것이다. 측정 스크립트는 저장소에 두지 않았으므로, 다시 잴 때는 Windows 에서 관리자 권한으로 같은 핸들 목록을 읽고 Sysinternals `handle` 로 tasty.exe 의 `\Device\Afd` 핸들을 골라 같은 방법으로 센다. 두 SSH attach 를 연 뒤 tasty 가 띄운 자손 34개(셸·플러그인·webview·두 번째 터널의 ssh)의 핸들을 보았고, tasty 의 소켓과 같은 커널 객체를 가리키는 핸들은 0개였다. 채널 소켓은 상속 불가로 돌아왔다. 채널 소켓을 만든 직후 상속을 일부러 켠 변이에서는 그 뒤에 뜬 다음 터널의 ssh 가 그 채널 소켓을 쥐었고, 같은 측정이 이를 1개로 잡았다. 같은 변이에서 그 뒤에 연 셸은 물려받지 않았다(ConPTY). 포트 예약 listener 는 ssh 를 띄우기 전에 닫히므로 자식 목록으로는 잴 수 없다. 그래서 만든 직후의 상속 플래그만 읽었고, 꺼져 있었다. 이 결과는 std·`socket2` 가 돌려준 기본값을 잰 것이다. 앞에서 말한 짧은 구간은 이 측정으로 막히지 않는다.
   - **강제 끊기**: 관측 단계(`App::observe_round`, `src/app/attach_client/round_intake.rs`)가 세션마다 확정된 끝을 전송 epoch 당 한 번 `observed_end` 에 기록한다. 끝이 `Forced` 이고 세션이 Connected 이며 서버 닫기가 확인되지 않은(`WorkspaceClose::Closed` 가 아닌) 저장된 원격 행이면 이 자리에서 그 연결 대상에 강제 끊김 표지를 쓴다(`mark_force_detached_target`: 메모리 표지 두 개 `Remote.user_disconnected`·`Remote.force_detached` 를 그 행에 함께 세우고, 연결 대상에 보류 `Remote.held` 와 저장 표지 `remote-force-detached.toml` 을 쓴다. 두 메모리 표지가 함께 있으면 그 행의 거절 사유는 `server_detached` 이고, 사용자가 그 행을 다시 끊으면 `Remote.force_detached` 가 지워져 `user_disconnected` 가 된다. 같은 대상의 다른 행이 막히는 규칙은 아래 "client 의 재연결 금지"). 처리 단계는 그 끝을 `Stop` 으로 분류해 저장된 원격 행은 끊긴 행으로 두고(`stop_saved_row`, 재동기화 상태도 비운다) 에이전트 mirror 는 아래처럼 정리한다. 서버는 이 Control 을 같은 스트림에서 `Detach` 와 소켓 종료보다 먼저 쓰므로 client 는 통지와 연결 끊김을 구분할 수 있다. client 쓰기 스레드가 먼저 끝나도 reader 를 기다리므로 그동안 reader 가 통지를 처리하면 통지가 이긴다. 재동기화의 Detach 를 쓴 뒤에도 같아서, 옛 소켓에 뒤따른 강제 통지는 `Forced` 로 확정된다. 안전 상한(`AttachWriterEnd::reader_wait_cap`, 제품 경로는 읽기 기한과 같은 값)은 상대가 EOF 를 처리하지 않고 계속 보내는 반쯤 끊긴 연결용이다. 상한은 상대가 계속 보내는지를 보지 않으므로, 수신 처리나 reader 실행이 늦어 상한이 먼저 지나면 쓰기 스레드가 `Lost` 로 확정하고 그 뒤의 통지는 사유를 바꾸지 못한다. reader 의 끝 표지(`AttachReaderEnd::finished`)는 `ReaderExit` 가 세우므로 panic 으로 끝나도 서고, 그때도 확정한 뒤 깨운다. 그 깨움 콜백이 unwinding 중에 다시 panic 하면 guard 가 잡아 로그만 남긴다(프로세스가 abort 하지 않는다). reader 의 panic 이 연결 정리(`ConnectionWorkers::drop`)에서 `failed` 로 남는 것도 이 guard 덕이다. 끝 표지가 서야 기다리던 쓰기 스레드가 끝나 모든 join 이 돌아온다. 이미 끝난 worker 부터 join 하는 순서는 그 panic 로그를 먼저 남길 뿐이다. 관측 뒤에 확정된 끝은 다음 회차의 관측이 본다. 관측 뒤 같은 회차에 반납하는 준비된 전송(설치 검사가 버림, 치명적 ID 실패, 낡음 폐기, 연결을 꺼낸 뒤의 설치 실패)의 끝은 표지 근거로 쓰지 않는다.
@@ -853,13 +880,13 @@ client 가 mirror 를 걷어내면 원격에 `Detach` 를 보내 원격 점유(h
 
 ## 원격 생존 확인 (`remote check`)
 
-`crates/tasty-cli/src/local/remote_check.rs`. 포트 발견만으론 **stale 포트 파일**(죽은 인스턴스 잔재)을 오판하므로 3단계: ① 포트 발견 → ② `ssh -L` 터널 → ③ 터널 localport 로 `system.info` **1회**. 응답이 와야 alive(stdout `alive: …`, exit 0). 거부/EOF/타임아웃 = dead(stderr, exit≠0). ③ 이 끊긴 연결로 실패하고 터널 ssh stderr 에 채널 연결 실패 줄이 나왔으면 `no_ipc_response` 대신 리스너 없음(`cli.remote_check.listener_absent`)으로 알린다. 판정은 `tasty-net-ssh` 의 `ListenerVerdict` 이고(③ 의 채널을 열기 직전에 `SshTunnel::listener_verdict` 로 받아 그 뒤의 채널 연결 실패 줄만 센다) 근거는 [원격 attach 기능 문서](../features/remote-attach/index.md#원격-포트의-리스너-없음)에 있다. 단계별 상한은 ① 포트 발견 45초(위 "SSH 터널" 절의 3겹 상한) → ② 터널 ready-probe 5초 → ③ IPC 프로브 5초(`remote_check.rs` 의 `PROBE_TIMEOUT`) — 어느 단계도 무한 대기하지 않으므로 "단발 판정" 계약이 전 구간에서 성립한다. 1회성이라 재연결 백오프 없음. SSH 부품은 attach 와 공유, list 핸들러는 안 건드림.
+`tasty remote check`는 포트 발견과 터널 연결 뒤 서명과 토큰을 확인하고 요청 채널에서 `workspace.overview`를 받아 버전과 워크스페이스 수를 표시한다.
 
 ## 원격 자식 에이전트 (`ipc.stream.agent-children`)
 
 attach 로 연결한 mirror 에 `tasty claude spawn`·`tasty codex spawn` 으로 자식을 만들고, 그 자식을 client 의 자식처럼 tell·children·state·kill 로 다룬다. 자식 프로세스는 서버에서 서버의 provider 설치·설정·토큰으로 돈다. 부모·완료 알림 훅·Codex 결과 수신처는 client 의 mirror surface(L)에 묶인다. provider plugin 이 그 위에서 하는 일은 [원격 attach 자식](../plugins/remote-attach-children.md)에 있다.
 
-- 이 기능은 기존 attach holder 연결의 제어 채널만 쓴다. 별도 서버·포트·부모 주소 등록을 만들지 않고, 훅 명령에 부모 Tasty 주소나 비밀을 넣지 않는다. 메시지는 아래 [커스텀 이벤트 확장](#커스텀-이벤트-확장-streamcontrol-밖-raw-json-event-태그)과 같은 raw JSON `event` 다(`crates/tasty-ipc/src/agent_child.rs`).
+- 이 기능은 기존 attach holder 연결의 제어 채널만 쓴다. 별도 서버·포트·부모 주소 등록을 만들지 않고, 훅 명령에 부모 Tasty 주소나 비밀을 넣지 않는다. 메시지는 아래 [커스텀 이벤트 확장](#커스텀-이벤트-확장-streamcontrol-밖-raw-json-event-태그)과 같은 raw JSON `event` 다(`crates/tasty-attach-host/src/agent_child.rs`).
 - 서버는 workspace attach descriptor 의 `stream_capabilities` 에 `ipc.stream.agent-children` 을 싣는다. client 는 이 이름이 있는 연결에만 보낸다. 없는 구 서버에 대한 `attach.agent_target` 은 `capable: false` 로 답하고, plugin 은 터미널을 만들지 않고 오류로 끝낸다.
 - 실행할 수 있는 plugin 과 메서드는 각 plugin 매니페스트의 [`contributes.remote_attach`](plugin-development.md#원격-attach-실행-contributesremote_attach) 선언으로만 정한다. host 에는 provider 이름·메서드 목록·훅 이름이 없다.
 
@@ -932,7 +959,7 @@ plugin CLI 의 `path_kind` 인자는 보통 CLI 가 자기 디렉터리 기준 �
 mirror 터미널은 attach snapshot(보이는 화면·커서·주요 모드)과 그 뒤의 출력으로 화면을 다시 만든다. 보이는 화면은 원본과 같지만 그 출력 보관 버퍼는 원본이 아니다. attach 이전 원문과 scrollback 이 없고, 버퍼 앞에는 합성 snapshot 바이트가 있으며, 손실(`Loss`) 뒤 재동기화로 버린 원문은 `skipped` 에 남지 않는다. 그래서 client 는 mirror 터미널의 `surface.screen_text`·`surface.read_since_mark`·`surface.set_mark` 를 holder 연결로 서버 원본에 보낸다. 시험 `tasty-terminal` 의 `a_mirror_matches_the_visible_screen_but_not_the_output_ring_or_scrollback` 가 이 차이를 고정한다.
 
 - **capability**: 서버는 workspace attach descriptor 의 `stream_capabilities` 에 `ipc.stream.terminal-read` 를 싣는다. 없는 구 서버의 mirror 에서 세 메서드는 로컬 사본으로 답하지 않고 `-32000`·`data.reason: "remote_read_unsupported"` 로 답한다. 연결이 Connected 가 아니면 `remote_disconnected` 다. mirror 가 아닌 surface 와 헤드리스 인스턴스는 기존 로컬 경로 그대로다.
-- **wire**: client → 서버 `terminal_read_request{request_id, surface_id(원격), op}`, 서버 → client `terminal_read_result{request_id, outcome}`(`crates/tasty-ipc/src/terminal_read.rs`). op 는 `screen_text{lines?, show_dim}`·`output{from, max_bytes?, strip_ansi}`·`position` 이다. `from` 은 `cursor{cursor, stream}` 또는 `start` 이며 서버의 공유 마크는 읽지도 바꾸지도 않는다. 결과는 로컬 IPC 응답과 같은 `result` 또는 `code`·`message`·`data(reason)` 다.
+- **wire**: client → 서버 `terminal_read_request{request_id, surface_id(원격), op}`, 서버 → client `terminal_read_result{request_id, outcome}`(`crates/tasty-attach-host/src/terminal_read.rs`). op 는 `screen_text{lines?, show_dim}`·`output{from, max_bytes?, strip_ansi}`·`position` 이다. `from` 은 `cursor{cursor, stream}` 또는 `start` 이며 서버의 공유 마크는 읽지도 바꾸지도 않는다. 결과는 로컬 IPC 응답과 같은 `result` 또는 `code`·`message`·`data(reason)` 다.
 - **대상 검사**: 서버(`src/remote/terminal_read.rs`)는 GUI 의 창·parked engine 과 헤드리스 engine 중 그 터미널이 있는 engine 을 먼저 찾고, 요청 연결이 그 터미널의 hard lock holder 일 때만 읽는다. 다른 workspace 를 점유했다는 사실만으로는 읽지 않는다(`not_attached`). 어느 engine 에도 터미널이 없으면 `no_terminal` 이다.
 - **추출**: 화면은 `surface.screen_text` 핸들러, 원문은 `surface.read_since_mark` 와 같은 `read_output_response` 를 서버 터미널에 실행한다. 그래서 `dim_omitted_rows`·`scrollback_len`·`alt_screen`·`stream`·`retention_*`·`skipped`·오류 reason 이 원본 값이다.
 - **프레임 크기**: 결과 한 프레임의 JSON 은 `MAX_FRAME_LEN`(1 MiB)의 절반 이하로 둔다. 원문은 제어 문자가 JSON 에서 최대 6바이트가 되므로 서버가 한 번에 읽는 원문을 256 KiB 이하로 줄이고, 그래도 넘으면 절반씩 줄여 다시 읽는다. 줄인 만큼은 `next_cursor < retention_end` 로 남으므로 기존처럼 `next_cursor` 로 이어 읽는다. 화면 읽기가 넘으면 줄 수를 몰래 줄이지 않고 `too_large` 로 거절한다.
@@ -945,7 +972,7 @@ mirror 터미널은 attach snapshot(보이는 화면·커서·주요 모드)과 
 "다운로드 후 실행"([원격 attach](../features/remote-attach/index.md#원격-파일-다운로드-후-실행))이 쓰는 경로 지정 파일 읽기다. 별도 포트나 서비스 없이 holder 연결의 Control 프레임으로 오간다.
 
 - **capability**: 서버는 workspace attach descriptor 의 `stream_capabilities` 에 `ipc.stream.file-download` 를 싣는다. client 는 이 값이 있는 연결에만 요청을 보낸다. 구 서버는 이 event 를 모르고 버린다.
-- **wire**(`crates/tasty-ipc/src/file_download.rs`): client → 서버 `file_download_request{request_id, path(서버 호스트 경로), op}`, 서버 → client `file_download_result{request_id, outcome}`. op 는 `stat` 과 `read{offset, identity}` 다. outcome 은 `stat{name, identity}`·`chunk{offset, data_b64, eof}`·`refused{reason}` 이다. `identity` 는 크기·수정 시각(ns)·생성 시각(ns)·Unix (device, inode)이며 서버 OS·파일시스템이 주지 않는 값은 비운다. (device, inode)가 없는 Windows 서버에서는 생성 시각이 같은 크기·수정 시각의 새 파일을 가려낸다. 생성 시각은 비어 있을 수 있는 필드다. 이 필드를 보내지 않는 서버와는 client 가 받은 빈 값을 그대로 돌려주므로 양쪽 모두 비어 같게 비교된다. 서버는 `identity` 전체를 비교하므로 이 필드를 모르는 client 는 생성 시각을 얻는 파일마다 `changed` 로 거절된다. 이 필드는 capability 와 함께 들어와 그런 client 는 없다. 거절 이유는 `directory`·`not_regular`·`not_found`·`permission_denied`·`changed`·`not_attached`·`io` 다.
+- **wire**(`crates/tasty-attach-host/src/file_download.rs`): client → 서버 `file_download_request{request_id, path(서버 호스트 경로), op}`, 서버 → client `file_download_result{request_id, outcome}`. op 는 `stat` 과 `read{offset, identity}` 다. outcome 은 `stat{name, identity}`·`chunk{offset, data_b64, eof}`·`refused{reason}` 이다. `identity` 는 크기·수정 시각(ns)·생성 시각(ns)·Unix (device, inode)이며 서버 OS·파일시스템이 주지 않는 값은 비운다. (device, inode)가 없는 Windows 서버에서는 생성 시각이 같은 크기·수정 시각의 새 파일을 가려낸다. 생성 시각은 비어 있을 수 있는 필드다. 이 필드를 보내지 않는 서버와는 client 가 받은 빈 값을 그대로 돌려주므로 양쪽 모두 비어 같게 비교된다. 서버는 `identity` 전체를 비교하므로 이 필드를 모르는 client 는 생성 시각을 얻는 파일마다 `changed` 로 거절된다. 이 필드는 capability 와 함께 들어와 그런 client 는 없다. 거절 이유는 `directory`·`not_regular`·`not_found`·`permission_denied`·`changed`·`not_attached`·`io` 다.
 - **서버**(`src/remote/file_download.rs`): 요청 사이에 상태를 두지 않는다. 요청 연결이 어느 workspace 든 점유하지 않았으면 `not_attached` 다. `stat` 은 파일을 열지 않고 링크를 따라간 메타데이터만 본다. `read` 는 열기 전 메타데이터를 `identity` 와 대조하고, Unix 에서는 `O_NONBLOCK` 으로 열어 FIFO 로 바뀐 경로에서 멈추지 않으며, 열린 파일의 메타데이터를 다시 대조한다. 한 조각은 최대 256 KiB 이고 base64 로도 프레임 상한(`MAX_FRAME_LEN`, 1 MiB)의 절반 아래다. 덜 읽혔거나 읽는 동안 바뀌면 `changed` 다. GUI(`event_handler.rs`)와 헤드리스(`boot/headless_stream.rs`) 서버가 같은 처리부를 쓴다. 점유 확인 뒤의 메타데이터 조회·열기·읽기는 작업 스레드(동시 최대 8개)에서 하고 결과를 그 연결의 binding 으로 보낸다. 응답 없는 마운트에서 읽기가 멈춰도 메인 루프는 멈추지 않는다. 작업 스레드 자리가 없으면 `io` 로 거절한다.
 - **client 대기**(`src/remote/file_download/client.rs`): 다운로드마다 한 번에 요청 하나만 보낸다. 메인 루프와 attach 출력 처리가 `pump_file_downloads` 로 세션 상태를 알리고 요청을 보낸다. 다운로드는 시작할 때의 연결 세대(`ConnectionEpoch`)에 묶이며 다른 세대로 온 결과는 버린다. 확인을 기다리는 동안이나 조각 사이를 포함해 세션이 Connected 가 아니게 되거나 세대가 바뀌면 그 다운로드는 실패하고 받은 부분을 지운다. 결과 프레임이 버려지면(hub `Dropped` → `Desynced`) 그 세대에서 보낸 요청의 답을 기다리던 다운로드가 실패한다. 확인을 기다리거나 다음 조각을 아직 요청하지 않은 다운로드는 잃을 답이 없어 이 알림으로는 끝나지 않는다. 다만 mirror 의 `Desynced` 처리는 곧바로 재동기화(Detach 뒤 재attach)를 시작해 연결 세대를 바꾸므로, 그 다운로드들도 세대 검사로 실패한다. 창이 없는(parked) mirror 는 Detach 를 창이 돌아올 때까지 미루며 그동안은 이어 간다(`src/app/attach_client/output.rs` 의 `begin_resync`). 늦게 온 옛 답은 기다리던 요청이 아니므로 버린다. 요청 하나에 `REPLY_LIMIT`(10 초) 안에 답이 없으면 시간 초과로 실패한다. 크기가 1 MiB 를 넘으면 확인 전까지 `read` 를 보내지 않는다. 취소는 다음 조각을 요청하지 않는 것으로 끝난다.
 - **무결성 계약**: 내용 해시(SHA 등)는 주고받지 않는다. 서버는 조각마다 `identity`(크기·수정 시각·생성 시각·Unix (device, inode))를 다시 대조하고, client 는 조각의 `offset` 이 받은 길이와 같은지, 끝 표시(`eof`)가 받은 길이가 `stat` 크기에 닿은 때와 일치하는지, 크기를 넘지 않는지, 빈 조각이 끝이 아닌데 오지 않는지 확인하고 어긋나면 프로토콜 실패로 받은 부분을 지운다. 전송 중 바이트 손상은 SSH 전송의 무결성 보호에 맡긴다. 같은 크기·같은 시각으로 내용만 바뀐 파일은 가려내지 못한다.
@@ -958,7 +985,7 @@ mirror 터미널은 attach snapshot(보이는 화면·커서·주요 모드)과 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
 | `attach.acquire` / `attach.release` | `stream.open{target}` 핸드셰이크 | 배타 lock 획득/해제 |
-| `attach.into_gui` | JSON-RPC | 실행 GUI 가 원격 워크스페이스를 mirror 로 재구성(`App::start_gui_attach`). GUI 는 App 층이 자기 자신 여부를 판정한 뒤 답한다(위 self-attach 절). 헤드리스는 접수하지 않고 `-32017` 로 거절한다 |
+| `attach.into_gui` | JSON-RPC | GUI가 접수하면 `run.result`로 연결 결과를 조회한다. 헤드리스는 `-32017`로 거절한다 |
 | `attach.list` | JSON-RPC | 현재 점유 목록 조회(read) |
 | `workspace.overview` | JSON-RPC | 워크스페이스·서피스와 각 점유(`ws_holder`·`holder`·`granted_seq`)를 한 번의 상태 읽기로 답한다(read). 지원 선언은 system.info 의 `ipc.workspace-overview` 이고, 모르는 구 서버는 `-32601` 로 답한다. attach 제어와 달리 세션 토큰 에이전트는 `workspace.list` 와 같은 `surface.read` 가 필요하다([API 레퍼런스](../reference/api.md#구조--workspace--pane--tab--surface--split--tree)) |
 | `attach.force_detach` / `attach.force_detach_workspace` | JSON-RPC | surface·workspace 점유를 강제로 풀고 holder 에 `force_detached` + `Detach` 를 보낸다(위 force-detach 절). CLI `tasty remote detach` |
@@ -1052,25 +1079,11 @@ mirror 터미널은 attach snapshot(보이는 화면·커서·주요 모드)과 
 
 GUI가 mirror를 만드는 네 경로는 `attach_client/dispatch.rs::dispatch_attach`를 공유한다.
 source는 셋이다. `User`는 원격 연결 팝업, `Ipc`는 IPC `attach.into_gui`, `Endpoint`는 IPC
-`remote.attach`와 저장된 원격 행의 연결이다. 자기 포트면 `RejectedSelf`로 반환하고 connector를 호출하지
-않는다. 다른 포트면 connector를 정확히 한 번 호출하며 성공값/오류를 그대로 돌려준다.
-`Ipc`와 `Endpoint`는 성공해도 포커스를 옮기지 않고(설치 대상의 `activate=false`), 사용자
-경로 `User`만 기존처럼 새 mirror를 포커스한다. 이 분기는 raw stream client의 정상 로컬
-attach와 별개다.
-
-정확성 시험은 세 source 모두에 대해 connector 진입 횟수와 결과를 직접 단언한다. debug GUI의
-통합시험은 `attach_dispatch_completed` 로그에서 자기 port/workspace와 source 값에 대응하는
-**완료**와 `connector_entries=0`, `outcome=rejected_self`를 확인한다. source 별로 따로 본다.
-`attach.into_gui` 요청은 source `attach.into_gui` 기록을, 자기 포트로 보낸 `remote.attach`
-요청은 source `remote.attach/auto-attach` 기록을 찾는다. 저장된 행의 연결은 같은 `Endpoint`
-source를 쓰지만 통합시험이 직접 실행하지 않는다. 이 기록은 dispatcher 반환 뒤에
-생기며, connector에 들어갔으면 실패해 돌아와도 진입 횟수가 남는다. 기록 구현은 모듈 선언에
-`cfg(debug_assertions)`가 붙은 별도 `dispatch/debug_completion.rs`에 있다. 새 IPC나 전역
-진행 카운터는 없다.
+`remote.attach`와 저장된 원격 행의 연결이다. 세 경로 모두 connector를 한 번 호출한다. 통합시험은 같은 포트에 연결할 때 `run.result`와 `remote.refusals`로 실제 거절을 확인한다. 터널로 중계할 때는 중계 포트용 연결 레코드를 발급하고 `run.result`로 확인한다.
 
 `tests/attach_silent_disconnect.rs`는 점유가 잡히지 않는 관측과 정상 재attach도 유지한다.
 6초 관측 창의 RTT 수열·최악·중앙값·2초 이상 표본 수는 진단이며 정확성 단언에 쓰지 않는다.
-GUI debug 시험의 완료 기록이 없으면 queued 응답만으로 통과하지 않는다. headless에서
+접수된 뒤 연결이 실패해야 통과한다. headless에서
 GUI 큐가 처리되지 않는 현재 동작은 별도 시험 이름으로 검사하므로, 그 통과를 GUI 거절
 검증으로 세지 않는다. release의 공통 분기는 유닛시험 대상이며 debug 로그를 요구하는
 통합시험은 debug 조합에만 있다. 근거와 대안은 [준비 부족과 제품 결함을 구분한다](self-verification.md#준비-부족과-제품-결함을-구분한다).
@@ -1103,3 +1116,65 @@ capture·Git·markdown의 custom control event 태그 검사는 client wire 파�
 중계는 요청자에게 짧은 수명의 경로 식별자를 발급한다. 다음 요청 때 같은 연결 세대와 시작 기준의 점유를 다시 확인한다. 연결이 달라졌거나 예상한 프로세스가 응답하지 않으면 결과를 합치지 않는다. 그래프를 연 쪽이 조각과 mirror 별칭을 합친다. 한 조회의 상한은 8홉과 64개 요청이며 한 프레임은 512KiB 이하이다. 연결되지 않은 노드, 구버전, 거절과 시간 초과는 끊긴 구간으로 반환한다.
 
 원격 workflow 조회(`graph_workflow_request`·`graph_workflow_result`)는 `ipc.stream.graph-hop`과 같은 hello·peer를 쓰지만, descriptor에 `ipc.stream.graph-hop.workflow`를 함께 실은 서버에만 보낸다. 공용 graph-hop 버전은 그대로라 이 capability가 없는 이전 서버와도 자식 그래프 조회는 되고, workflow 조회만 `unsupported`로 보인다. 이전 client가 보내는 옛 이름의 조회는 새 서버가 알아보지 못해 버리므로 그 client에서는 응답 없이 `timeout`으로 보인다. 연결은 끊지 않는다. 원격 workflow 조회는 요청한 workspace의 holder만 사용할 수 있다. 결과를 보낼 때 점유를 다시 확인한다. UI는 원격 작업을 원래 workspace의 workflow로 묶고, 생성 터미널과 입력 대기 세션을 현재 mirror 번호에 대응시킨다.
+
+### 한 인스턴스의 두 역할
+
+`RemoteState.host`는 이 장비가 제공하는 화면의 구독, 전달 이력과 전송 큐를 관리한다.
+`RemoteState.client`는 이 장비에 표시하는 미러의 연결과 아직 전달하지 않은 요청을 관리한다.
+연결을 시작한 쪽과 작업을 제공하는 쪽은 별개다. 미러의 이전 연결을 정리할 때 같은 번호를 쓰는
+로컬 작업의 구독과 구조 변경 기록은 유지한다.
+
+### 역방향 워크스페이스와 터미널 제안 수신
+
+GUI는 인증된 링크의 `holder=acceptor` 제안을 받으면 기기 ID를 Tasty 승인 창에 표시한다.
+기본 선택은 거절이다. 이 창의 한 번 허용 응답만 현재 요청에 적용한다. 다른 경로에서 승인
+레코드를 바꿔도 링크를 허용하지 않는다. 응답 제한은 60초다. 헤드리스에는 수락 콜백이 없다.
+
+승인 후 순서 채널의 첫 Control 프레임에서 workspace 번호를 대조한다. 수신 미러는 기존
+워크스페이스를 활성 상태로 두고 열린다. 자동 수락 목록은 제공하지 않는다.
+
+### 호스트 처리 순서
+
+GUI와 헤드리스 모두 `tasty_attach_host::router::apply`에서 끊어진 연결을 먼저 표시하고,
+Surface와 Workspace 점유를 처리한 뒤 입력, 구조 변경, mesh와 콘텐츠 요청을 처리한다.
+연결 정리 목록은 파일 작업과 에이전트 처리까지 유지한다. 마지막에 해당 점유를 해제한다.
+GUI는 열려 있는 창과 보관된 창에서 대상 엔진을 찾는다. 헤드리스는 단일 엔진을 사용한다.
+
+`HostModel`은 대상 소유 여부와 초기 workspace descriptor를 제공한다. 구조 변경은 활성 연결과
+준비된 workspace 점유를 통과해야 데스크톱 저장 대기열에 들어간다. `TerminalHost`는 터미널의
+세대 조회와 구독, 입력, 크기 변경을 제공한다. workspace 입력은 해당 surface와 workspace의
+준비가 모두 끝나고 점유자가 일치해야 한다. 점유만 된 비터미널에 입력을 전달하지 않는다.
+
+### 역방향 워크스페이스 파일 전송
+
+미러가 순서 채널로 일회용 요청 번호(`reverse_bulk`, 128비트)를 보내면 워크스페이스를
+제공한 쪽이 부모 링크 아래에 bulk 채널을 연다. 단독 터미널에는 이 경로가 없다.
+미러는 요청 번호와 부모의 인증된 grant에 들어 있는 워크스페이스·연결 번호를 대조한다.
+대기 기한은 10초다. 취소하거나 부모 링크가 끝나면 대기를 정리한다.
+제공 쪽에서 파일 접근 권한을 검사할 때는 그 기기에서 직접 발급한 점유자 번호를 쓴다.
+
+### 점유한 범위의 팝업과 배너
+
+한 화면을 점유하면 제공한 기기에서 그 화면의 팝업과 배너 표시를 보류한다.
+워크스페이스를 독점하면 그 안의 패널과 탭도 포함한다. 구조를 공유하는 동안에는
+워크스페이스 도구를 유지한다. 다른 화면이나 창 전체에 속한 모달은 그대로 표시한다.
+
+표시를 생략해도 요청의 소유자와 종료 처리는 유지한다. 플러그인이 배너를 닫으면 종료
+결과를 한 번 전달하고 다음 배너로 넘어간다. 점유 전에 팝업이 받은 키의 해제도
+원래 팝업에 전달한다. 점유가 끝나면 아직 열려 있는 항목만 다시 표시한다.
+
+### 원격 닫기 대기 중의 표시
+
+사용자가 닫은 대상은 응답을 기다리는 동안 요청한 창에서만 숨긴다. 서버의 실제 구조는
+응답과 새 트리로 확인한다. 늦게 추가된 자식이나 세대가 바뀐 화면은 원래 요청의 대상이
+아니다. 거절되면 서버가 보존한 화면을 다시 표시하되 사용자가 옮긴 포커스를 되돌리지 않는다.
+연결이 끝나면 그 연결의 임시 표시는 사라진다. 응답을 받지 못하면 성공으로 판정하지 않는다.
+
+역방향으로 받은 단독 터미널은 제공 측과의 연결이 끊겨도 마지막 자리를 유지한다.
+재시도 시간이 0이거나 시간이 지나면 끊긴 상태로 남는다. 이전 연결로 입력을 보내지
+않는다. 같은 기기와 인스턴스가 같은 터미널을 다시 제공하면 사용자가 승인한 뒤 그 자리를
+사용한다. 사용자가 명시적으로 연결을 해제하면 미러를 없앤다.
+
+### 원본 창의 읽기 전용 보기
+
+점유 중인 터미널·mesh는 원본 창의 로컬 그리기만 생략한다. 화면 보기를 누르면 현재 점유 번호에 한해 본문을 다시 그린다. 탐색기는 입력과 메뉴를 막고, 원문 전달을 지원하는 문서는 네이티브 브라우저를 숨긴 채 기존 파일 미리보기 한도(앞 64 KiB) 안에서 텍스트를 표시한다. 문서 변경 통지·경로 변경·점유 교체 시 이전 조회 결과를 재사용하지 않는다. 브라우저 스크립트나 문서 링크를 실행하지 않는다. HTML처럼 원문 미리보기를 지원하지 않는 웹 화면은 점유 중에 요약만 표시한다. 점유를 해제하면 원래 화면이 돌아온다. 꺼진 자리의 점유는 프로세스를 실행하지 않는다.

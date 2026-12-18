@@ -207,6 +207,72 @@ impl App {
             );
             return Ok(());
         }
+        let mut continuation = continuation;
+        if origin.is_user()
+            && let Some(next) = continuation.as_mut()
+            && next.tutorial_preparation.is_none()
+            && let Some(context) = self.engines_mut().resolve(id)
+            && let Some(view) = context.view
+        {
+            use crate::app::command::DomainIntent as D;
+            use crate::app::services::impl_mirror::{ClientCwd, build_mirror_forward_op};
+            let placement = match &intent {
+                D::CreateTab { activate: true, .. } | D::ConvertSurface { .. } => {
+                    Some(tasty_core::Placement::After)
+                }
+                D::SplitPane { placement, .. } | D::SplitSurface { placement, .. } => {
+                    Some(*placement)
+                }
+                _ => None,
+            };
+            let power = if let D::ConvertSurface {
+                surface_id,
+                target: crate::app::command::ConvertSurfaceTarget::Power { .. },
+            } = &intent
+            {
+                Some(*surface_id)
+            } else {
+                None
+            };
+            if let Some(placement) = placement
+                && let Some(op) = power
+                    .map(
+                        |surface_id| crate::ipc::stream::StructuralOp::ConvertSurface {
+                            surface_id,
+                            surface_kind: String::new(),
+                            params: serde_json::json!({}),
+                            cwd: None,
+                            inherit_cwd: None,
+                        },
+                    )
+                    .or_else(|| {
+                        build_mirror_forward_op(
+                            context.engine.core,
+                            &intent,
+                            &ClientCwd {
+                                presentation: Some(&context.state.navigation),
+                                inherit: false,
+                            },
+                        )
+                    })
+            {
+                let state = &mut *context.state;
+                next.local_draft = state.attach_pending.begin_local(
+                    context.engine.core,
+                    &state.navigation,
+                    &op,
+                    next.view.clone(),
+                    dispatched.admitted,
+                    placement == tasty_core::Placement::Before,
+                );
+                if power.is_some()
+                    && let Some(id) = next.local_draft
+                {
+                    state.attach_pending.restore_on_failure(id);
+                }
+                view.mark_dirty();
+            }
+        }
         if let Some(session) = self.engines.session_mut(id)
             && self.journal.admit_metadata_intent(
                 session.id,
@@ -254,6 +320,7 @@ impl App {
         let context = self.engines_mut().resolve(id)?;
         context.view.map(
             |view| crate::app::journal::commands::IntentViewContinuation {
+                local_draft: None,
                 remote_request: None,
                 view: view.state.identity(),
                 selection: context.state.navigation.generation(),

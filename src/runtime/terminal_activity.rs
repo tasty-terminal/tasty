@@ -26,7 +26,7 @@ impl EngineMut<'_> {
             .foreground_names
             .get(&surface_id)
             .map(String::as_str)
-            .or_else(|| self.remote.mirror_foreground.name(surface_id))
+            .or_else(|| self.remote.client.mirror_foreground.name(surface_id))
     }
 
     /// 관측한 전경 이름이 바뀔 때 증가한다. 배너가 이전 프로그램의 것인지 판단하는 데 쓴다.
@@ -37,7 +37,7 @@ impl EngineMut<'_> {
             .foreground_generation
             .get(&surface_id)
             .copied()
-            .or_else(|| self.remote.mirror_foreground.generation(surface_id))
+            .or_else(|| self.remote.client.mirror_foreground.generation(surface_id))
             .unwrap_or(0)
     }
 
@@ -45,7 +45,11 @@ impl EngineMut<'_> {
     #[cfg(test)]
     fn is_locally_or_mirror_busy(&self, surface_id: u32) -> bool {
         self.live.busy_surfaces.contains(&surface_id)
-            || self.remote.mirror_busy_surfaces.contains(&surface_id)
+            || self
+                .remote
+                .client
+                .mirror_busy_surfaces
+                .contains(&surface_id)
     }
 
     #[cfg(test)]
@@ -67,15 +71,15 @@ impl EngineMut<'_> {
     #[cfg(any(feature = "gui", test))]
     pub fn set_mirror_surface_busy(&mut self, surface_id: u32, busy: bool) {
         if busy {
-            self.remote.mirror_busy_surfaces.insert(surface_id);
+            self.remote.client.mirror_busy_surfaces.insert(surface_id);
         } else {
-            self.remote.mirror_busy_surfaces.remove(&surface_id);
+            self.remote.client.mirror_busy_surfaces.remove(&surface_id);
         }
     }
 
     #[cfg(any(feature = "gui", test))]
     pub fn forget_mirror_surface_busy(&mut self, surface_id: u32) {
-        self.remote.mirror_busy_surfaces.remove(&surface_id);
+        self.remote.client.mirror_busy_surfaces.remove(&surface_id);
     }
 
     /// 준비된 하드 점유 surface의 로컬 busy 전송 후보. 최초 값과 holder·busy 변경을 담는다.
@@ -88,13 +92,14 @@ impl EngineMut<'_> {
         let locks = self.live.occupancy.ready_locks_snapshot();
         let occupied: std::collections::HashSet<u32> = locks.iter().map(|&(sid, _)| sid).collect();
         self.remote
+            .host
             .last_forwarded_busy
             .retain(|sid, _| occupied.contains(sid));
         let mut out = Vec::new();
         for (sid, lock) in locks {
             let record = (lock.holder, self.live.busy_surfaces.contains(&sid));
-            if self.remote.last_forwarded_busy.get(&sid) != Some(&record) {
-                self.remote.last_forwarded_busy.insert(sid, record);
+            if self.remote.host.last_forwarded_busy.get(&sid) != Some(&record) {
+                self.remote.host.last_forwarded_busy.insert(sid, record);
                 out.push((record.0, sid, record.1));
             }
         }
@@ -159,7 +164,7 @@ impl EngineMut<'_> {
             }
         }
         // mirror는 로컬 PTY가 없어 원격 이름으로 판정한다. 아래에서 집합을 교체하므로 함께 계산한다.
-        for (sid, name) in self.remote.mirror_foreground.names() {
+        for (sid, name) in self.remote.client.mirror_foreground.names() {
             if self
                 .runtime
                 .settings
@@ -276,7 +281,7 @@ mod tests {
         assert!(e.busy_activity_forwards().is_empty());
         e.live.busy_surfaces.insert(sid);
         assert!(e.busy_activity_forwards().is_empty());
-        assert!(e.remote.last_forwarded_busy.is_empty());
+        assert!(e.remote.host.last_forwarded_busy.is_empty());
 
         e.live.occupancy.set_attachment_ready(7, grant, true);
         assert_eq!(e.busy_activity_forwards(), vec![(7, sid, true)]);

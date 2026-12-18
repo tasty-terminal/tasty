@@ -103,7 +103,7 @@ fn an_action_for_a_finished_draft_is_dropped() {
     let id = pending(target);
     let entry = &state.attach_pending.entries[0];
     entry.receipt.bind(0);
-    let epoch = entry.epoch.clone();
+    let epoch = entry.epoch.clone().unwrap();
     state.attach_pending.result(&epoch, 0, None, false);
     assert_eq!(
         run_palette_action(&mut state, &read, "find", target),
@@ -1102,7 +1102,7 @@ fn zoom_for_a_failed_draft_is_dropped() {
     ));
     let entry = &state.attach_pending.entries[0];
     entry.receipt.bind(0);
-    let epoch = entry.epoch.clone();
+    let epoch = entry.epoch.clone().unwrap();
     state.attach_pending.result(&epoch, 0, None, false);
     state.attach_pending.retain(&engine.core_state);
     assert_eq!(state.attach_pending.deferred.waiting_for(id), 0);

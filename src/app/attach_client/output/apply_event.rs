@@ -1,6 +1,17 @@
 //! Dispatch ordered mirror events while retaining the session and engine borrows.
 use super::*;
 
+fn close_warning(history: tasty_remote::client_session::CloseHistory) -> Option<String> {
+    use tasty_remote::client_session::CloseHistory;
+    match history {
+        CloseHistory::DiskFull => Some(crate::i18n::t("recovery.undo_disk_full_body").to_owned()),
+        CloseHistory::Omitted(count) => Some(
+            crate::app::journal::notices::close_history_omitted_body(count),
+        ),
+        CloseHistory::NoWarning => None,
+    }
+}
+
 fn apply_resize_redraw(
     sess: &AttachClientSession,
     host: &mut MirrorHost<'_, '_>,
@@ -132,7 +143,7 @@ pub(super) fn apply_one_mirror_event(
         MirrorEvent::StructuralFailed(op_id, reason) => {
             sess.state.settle_structural(op_id, false, false);
             let epoch = sess.transport.frame_tx.epoch();
-            user_waits::structural_failed(&host.state.attach_pending, &epoch, op_id, &reason);
+            user_waits::structural_failed(&mut host.state.attach_pending, &epoch, op_id, &reason);
             agent_origin::apply_structural_failed(
                 sess,
                 |message, kind| host.toast(message, kind),
@@ -140,22 +151,18 @@ pub(super) fn apply_one_mirror_event(
                 reason,
             );
         }
-        MirrorEvent::StructuralSucceeded(op_id, created, history_omitted, workspace_closed) => {
+        MirrorEvent::StructuralSucceeded(op_id, created, history, workspace_closed) => {
             // 서버가 workspace를 닫았다고 회신한 연결만 닫힘으로 표시한다. 정리는 이벤트 적용 뒤 출력 루프가 한다.
             sess.state.settle_structural(op_id, true, workspace_closed);
             // 결과 정산이 receipt를 바꾸기 전에 원 요청 View를 확인한다.
-            if history_omitted > 0
+            if let Some(warning) = close_warning(history)
                 && let Some(view) = user_waits::unanswered_request_view(
                     &host.state.attach_pending,
                     &sess.transport.frame_tx.epoch(),
                     op_id,
                 )
             {
-                host.toast_for(
-                    &view,
-                    crate::app::journal::notices::close_history_omitted_body(history_omitted),
-                    crate::adapters::ui::ToastKind::Warning,
-                );
+                host.toast_for(&view, warning, crate::adapters::ui::ToastKind::Warning);
             }
             let focus = user_waits::structural_succeeded(
                 host.state,
@@ -337,6 +344,7 @@ pub(super) fn apply_one_mirror_event(
             if let Some(&local) = sess.state.remote_to_local.get(&remote_id) {
                 host.engine
                     .remote
+                    .client
                     .attach_mesh_frames
                     .update(local, bytes, generation, frame_seq, full, cursor);
             }
@@ -367,6 +375,7 @@ fn apply_edit(sess: &AttachClientSession, host: &mut MirrorHost<'_, '_>, event: 
             if let Some(&local) = sess.state.remote_to_local.get(&remote) {
                 host.engine
                     .remote
+                    .client
                     .attach_mesh_frames
                     .set_edit_support(local, enabled);
             }
@@ -381,7 +390,13 @@ fn apply_edit(sess: &AttachClientSession, host: &mut MirrorHost<'_, '_>, event: 
         } => {
             if let Some(&local) = sess.state.remote_to_local.get(&surface_id)
                 && host.draws_mirror(local)
-                && let Some(slot) = host.engine.remote.attach_mesh_frames.edits.get(&local)
+                && let Some(slot) = host
+                    .engine
+                    .remote
+                    .client
+                    .attach_mesh_frames
+                    .edits
+                    .get(&local)
             {
                 slot.receive(edit_id, acted, index, last, copied);
                 (host.engine.runtime.waker)();

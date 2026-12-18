@@ -299,3 +299,28 @@ fn surface_preview_is_shared_by_hit_testing_dividers_and_move_source_mark() {
     assert_eq!(state.navigation.surface_id(tab), Some(1000));
     assert_eq!(tab.layout().split_parts().unwrap().1, 0.5);
 }
+
+#[test]
+fn pending_close_expands_the_surviving_pane_and_surface_without_mutating_the_tree() {
+    let (mut state, engine) = local_fixture(1, true);
+    let core = &engine.core_state;
+    let ws = core.workspace_at(0).unwrap();
+    let tab = &core.find_pane_by_id(10).unwrap().tabs[0];
+    state.project_closing(&engine.read(), [1000, 2000].into_iter().collect());
+    let panes = state.pane_rects(core, ws, rect(), 1.5);
+    assert_eq!(panes.len(), 1);
+    assert_eq!(panes[0].0, 10);
+    assert!(panes[0].1.approx_eq(&rect()));
+    assert!(state.pane_dividers(core, ws, rect(), 1.5).is_empty());
+    let regions = state.tab_surface_regions(core, tab, rect(), 1.5);
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].id, 1001);
+    assert!(regions[0].rect.approx_eq(&rect()));
+    assert!(
+        state.keyed_tab_regions(core, tab, rect(), 1.5).unwrap()[0]
+            .2
+            .approx_eq(&rect())
+    );
+    assert!(state.surface_dividers(core, tab, rect(), 1.5).is_empty());
+    assert_eq!(ws.all_surface_ids().len(), 3);
+}

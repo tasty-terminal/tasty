@@ -152,6 +152,9 @@ pub(crate) fn path_keybindings(
         match level {
             FieldLevel::Numeric(axis) => disable_numeric_axis(&mut out, *axis),
             _ if *field == "script_bindings" => out.script_bindings.clear(),
+            _ if *field == "sub_events" => {
+                out.sub_events = tasty_settings::keybindings::SubEventSlot::empty_set()
+            }
             _ => {
                 out.clear_field(field);
             }

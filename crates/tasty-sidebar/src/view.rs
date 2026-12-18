@@ -9,6 +9,8 @@ use tasty_type_appearance::theme::Theme;
 /// 사이드바의 워크스페이스 행 입력.
 #[derive(Debug, Clone)]
 pub struct WorkspaceEntryView {
+    /// Skip painting this row while keeping the engine index for later rows.
+    pub closing: bool,
     pub loading_since: Option<std::time::Instant>,
     pub name: String,
     pub subtitle: String,
@@ -520,6 +522,7 @@ mod tests {
 
     fn mock_ws(name: &str, is_active: bool) -> WorkspaceEntryView {
         WorkspaceEntryView {
+            closing: false,
             loading_since: None,
             name: name.to_string(),
             subtitle: String::new(),
@@ -990,6 +993,17 @@ mod tests {
             .1
     }
 
+    #[test]
+    fn a_retiring_row_does_not_paint_over_its_live_neighbor() {
+        let mut retiring = mock_ws("retiring", false);
+        retiring.closing = true;
+        let rows = [retiring, mock_ws("neighbor", true)];
+        let output = counted_frame(&egui::Context::default(), &rows, egui::RawInput::default());
+        let labels = painted_texts(&output);
+        assert!(labels.iter().any(|(text, _)| text == "neighbor"));
+        assert!(!labels.iter().any(|(text, _)| text == "retiring"));
+    }
+
     fn counted_ws(name: &str, busy_count: usize) -> WorkspaceEntryView {
         WorkspaceEntryView {
             busy_count,
@@ -1315,6 +1329,7 @@ mod tests {
             rows with a trailing ellipsis by the description renderer.";
         let ws = vec![
             WorkspaceEntryView {
+                closing: false,
                 loading_since: None,
                 name: "A workspace name long enough to require single-line ellipsis".into(),
                 subtitle: "a subtitle label that is also fairly long for ellipsis".into(),
@@ -1330,6 +1345,7 @@ mod tests {
                 is_active: true,
             },
             WorkspaceEntryView {
+                closing: false,
                 loading_since: None,
                 name: "title only".into(),
                 subtitle: String::new(),
@@ -1345,6 +1361,7 @@ mod tests {
                 is_active: false,
             },
             WorkspaceEntryView {
+                closing: false,
                 loading_since: None,
                 name: "title + description".into(),
                 subtitle: String::new(),

@@ -7,7 +7,9 @@ impl PopupManager {
         let Some(ctx) = ctx else { return true };
         match scope {
             PopupScope::Window => true,
-            PopupScope::Workspace(ws_id) => *ws_id == ctx.active_workspace_id,
+            PopupScope::Workspace(ws_id) => {
+                *ws_id == ctx.active_workspace_id && ctx.workspace_rect.is_some()
+            }
             PopupScope::Pane(pane_id) => ctx.pane_rects.iter().any(|(id, _)| *id == *pane_id),
             PopupScope::Tab(tab_id) => ctx.active_tab_ids.iter().any(|(_, tid)| *tid == *tab_id),
             PopupScope::Surface(surface_id) => {

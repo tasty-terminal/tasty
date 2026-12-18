@@ -34,6 +34,7 @@ pub(crate) enum BuiltinAction {
     /// workspace 로 정해지므로 `Popup` 과 분기가 다르다 — 이 창은 그 workspace
     /// 를 벗어나면 숨고 돌아오면 다시 뜬다.
     WorkspacePopup(&'static str),
+    NewDisplay,
     ChildGraph,
     /// 파일 피커(docs/features/native-file-picker/index.md) — 단순 `Popup` 과 달리 여는 *전* 활성 workspace 의
     /// mirror 여부로 로컬/원격을 판별해 파일 피커 인스턴스 데이터를 채워야 하므로
@@ -51,6 +52,14 @@ const BUILTIN_TOOLS: &[BuiltinTool] = &[
     BuiltinTool {
         label_key: "command_palette.tools_menu_item",
         action: BuiltinAction::Popup(super::popup::command_palette::COMMAND_PALETTE_POPUP_ID),
+    },
+    BuiltinTool {
+        label_key: "display_window.new",
+        action: BuiltinAction::NewDisplay,
+    },
+    BuiltinTool {
+        label_key: "display_window.list_menu_item",
+        action: BuiltinAction::Popup(super::popup::display_windows::ID),
     },
     BuiltinTool {
         label_key: "port_scanner.tools_menu_item",
@@ -105,6 +114,9 @@ impl ToolChoice {
                 if let Err(blocked) = run_tool(state, engine, &item, target, None, |_| {}) {
                     blocked.log_not_run("tool", &item.key);
                 }
+            }
+            Self::Builtin(BuiltinAction::NewDisplay) => {
+                state.dialogs.displays.pending = Some(crate::app::display::Request::New)
             }
             Self::Builtin(BuiltinAction::ChildGraph) => {
                 if let Some(sid) = target.surface_id() {
@@ -1131,7 +1143,7 @@ mod block_tests {
                 crate::state::attach_pending::deferred::test_popup_command(SURFACE_POPUP),
             );
             state.attach_pending.entries[0].receipt.bind(0);
-            let epoch = state.attach_pending.entries[0].epoch.clone();
+            let epoch = state.attach_pending.entries[0].epoch.clone().unwrap();
             state.attach_pending.result(&epoch, 0, Some(99), true);
             let view = state.attach_pending.entries[0].view.clone();
             state.attach_pending.applied(

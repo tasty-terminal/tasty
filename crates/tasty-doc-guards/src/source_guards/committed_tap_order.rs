@@ -25,7 +25,7 @@ fn ordered(source: &str, tokens: &[&str]) -> bool {
 
 const RESULT_ORDER: &[&str] = &[
     "matches_client_binding(",
-    "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,history_omitted(&response),workspace_closed(&response),)",
+    "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,history_omitted(&response),undo_failure(&response),workspace_closed(&response),)",
     "response.idempotent_replay",
     "workspace_holder(remote.workspace)",
     "StreamControl::StructuralDelta",
@@ -47,7 +47,7 @@ fn ordinary_structure_delta_opens_taps_only_in_its_sent_arm() {
         &pending,
         &[
             ".partition(|id|self.structure_reply_pending(*id))",
-            "self.structure_changed.extend(held)",
+            "self.host.structure_changed.extend(held)",
             "ready",
         ]
     ));
@@ -98,7 +98,7 @@ fn moving_taps_ahead_of_delta_or_out_of_sent_is_detected() {
     ));
     assert!(!ordered(
         &source.replace(
-            "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,history_omitted(&response),workspace_closed(&response),)",
+            "if!reply_with_created(hub,remote.client,remote.op_id,true,None,created,history_omitted(&response),undo_failure(&response),workspace_closed(&response),)",
             "if!removed()"
         ),
         RESULT_ORDER

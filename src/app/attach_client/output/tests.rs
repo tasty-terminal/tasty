@@ -89,7 +89,7 @@ fn cwd_push_applies_as_remote_origin_and_null_clears_it() {
         );
     }
     assert!(
-        engine.remote.mirror_surface_cwd.is_empty(),
+        engine.remote.client.mirror_surface_cwd.is_empty(),
         "null push 는 옛 원격 경로를 남기지 않는다"
     );
 }
@@ -233,6 +233,7 @@ fn a_structural_failure_reason_reaches_the_toast_verbatim() {
             op_id: 0,
             ok: false,
             reason: reason.map(str::to_string),
+            undo_save_failed: None,
             history_omitted: None,
             workspace_closed: None,
         })

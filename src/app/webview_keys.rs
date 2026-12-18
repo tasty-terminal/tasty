@@ -253,6 +253,9 @@ impl App {
         let Some((main, engine)) = engines_mut!(self).window_pair(id) else {
             return ForwardedKeyOutcome::Gated;
         };
+        if main.state.loading_surface(engine.core, ev.surface_id) {
+            return ForwardedKeyOutcome::Gated;
+        }
         if !crate::app::webview_sync::webview_binding_current(
             &main.webviews,
             &main.webview_runtime,
@@ -662,6 +665,9 @@ impl NativeInputConsumer for App {
             return;
         };
         // 앞 입력이 그 surface 의 WebView 를 교체했거나 지웠으면 그 누름은 옛 페이지의 것이다.
+        if main.state.loading_surface(engine.core, surface_id) {
+            return;
+        }
         if !crate::app::webview_sync::webview_binding_current(
             &main.webviews,
             &main.webview_runtime,

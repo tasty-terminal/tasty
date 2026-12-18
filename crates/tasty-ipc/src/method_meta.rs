@@ -254,6 +254,10 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ),
         // ── surface (구조 조작) ───────────────────────────────────────
         ("surface.list", plugin(Read, &[SurfaceRead])),
+        (
+            "surface.power",
+            local_only(Mutate).kept_in_structure_journal(),
+        ),
         ("surface.file.list", plugin(Read, &[SurfaceRead])),
         (
             "surface.file.open",
@@ -620,6 +624,16 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         // SSH와 loopback 연결을 신뢰 경계로 사용하며 추가 권한 토큰은 요구하지 않는다.
         // force_detach*는 GUI의 강제 끊기와 같은 엔진 경로다. GUI로 되는 일은 IPC로도 된다
         // (docs/principles/control-and-data.md).
+        (
+            "attach.occupy_workspace",
+            plugin(Idempotent, &[SurfaceWrite]),
+        ),
+        (
+            "attach.release_workspace",
+            plugin(Idempotent, &[SurfaceWrite]),
+        ),
+        ("attach.release_marker", local_only(Idempotent)),
+        ("attach.workspace_control", local_only(Idempotent)),
         ("attach.acquire", plugin(Idempotent, &[])),
         ("attach.release", plugin(Idempotent, &[])),
         ("attach.force_detach", plugin(Idempotent, &[])),
@@ -656,6 +670,14 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         // 호출자가 연 터널을 받는 attach.into_gui 와 달리 호스트가 터널을 직접 연다. 연결 경계는 같아
         // 권한 토큰을 더 요구하지 않고, mirror 를 만들어도 포커스는 옮기지 않는다.
         ("remote.attach", plugin(Mutate, &[]).kept_by_app_layer()),
+        (
+            "remote.offer_surface",
+            local_only(Mutate).kept_by_app_layer(),
+        ),
+        (
+            "remote.offer_workspace",
+            local_only(Mutate).kept_by_app_layer(),
+        ),
         // remote.attach 응답의 attempt 로 비동기 거절을 찾으므로 호출자 범위를 같이 둔다.
         ("remote.refusals", plugin(Read, &[])),
         // mirror 를 뗀다. 원격 workspace 는 남는다. 두 번째 호출은 같은 끝 상태에서 답한다. 에이전트 mirror 는
@@ -794,6 +816,8 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("window.create", local_only(Mutate).kept_by_app_layer()),
         ("window.close", local_only(Idempotent)),
         ("window.list", local_only(Read)),
+        ("window.tree", local_only(Read)),
+        ("pin.list", local_only(Read)),
         // ui.screenshot — 정식 focus-독립 캡처. 대상 window/surface 를 ID 로 지정하며
         // focused 창에 의존하지 않는다(docs/design/policies/focus.md). 임의 경로 파일 쓰기 표면이라 local_only
         // (plugin 미노출) — CLI/로컬 client 만 호출.
@@ -907,6 +931,36 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
         local_only(MethodEffect::Idempotent),
     ),
     // 보조 창까지 포함한 창 목록. release window.list 는 메인 창만 다룬다(docs/ai-verification/screenshot-methods.md).
+    (
+        "debug.display.open",
+        local_only(MethodEffect::Mutate).kept_on_every_host_path(),
+    ),
+    (
+        "debug.display.close",
+        local_only(MethodEffect::Mutate).kept_on_every_host_path(),
+    ),
+    (
+        "debug.display.attach",
+        local_only(MethodEffect::Mutate).kept_on_every_host_path(),
+    ),
+    (
+        "debug.display.detach",
+        local_only(MethodEffect::Mutate).kept_on_every_host_path(),
+    ),
+    (
+        "debug.display.pin",
+        local_only(MethodEffect::Mutate).kept_on_every_host_path(),
+    ),
+    (
+        "debug.display.unpin",
+        local_only(MethodEffect::Mutate).kept_on_every_host_path(),
+    ),
+    ("debug.display.relations", local_only(MethodEffect::Read)),
+    ("debug.display.kept", local_only(MethodEffect::Read)),
+    (
+        "debug.display.delete",
+        local_only(MethodEffect::Mutate).kept_on_every_host_path(),
+    ),
     ("debug.window.list", local_only(MethodEffect::Read)),
     // 범위·대상을 지정한 토스트 발화 — 토스트는 사용자 행동의 결과라 release 미노출. 위치 실측용.
     (
@@ -926,6 +980,8 @@ pub const DEBUG_METHODS: &[(&str, MethodMeta)] = &[
         "debug.remote_download.cancel",
         local_only(MethodEffect::Idempotent),
     ),
+    // 지정한 레이아웃 범위의 대기 표시와 입력 경계를 검사한다.
+    ("debug.layout.loading", local_only(MethodEffect::Idempotent)),
     // plugin 때문에 빈 자리가 된 사유를 채운다 — 사유를 채우는 사용자 경로 전의 화면 재현. release 미노출.
     (
         "debug.surface.set_empty_reason",

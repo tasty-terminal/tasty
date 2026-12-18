@@ -636,6 +636,9 @@ coalesce_interval_label = "合并间隔（ms）："
 bell_notification = "显示响铃通知"
 
 [settings.keybindings]
+pop_out_workspace_label = "将工作区移出到显示窗口："
+move_workspace_here_label = "将工作区移到此处："
+move_workspace_label = "移动工作区："
 alt_key_label = "Alt 键映射："
 alt_key_desc = "已保存的快捷键保持不变，只有实际按下的按键会改变。`alt` 使用所选按键，`extra` 使用另一个按键。"
 alt_key_cmd = "Cmd"
@@ -815,7 +818,7 @@ ie_export_unknown_title = "导出结果未知"
 ie_export_unknown_body = "{} — 无法确认导出结果。请先检查文件，再重试。"
 ie_export_choose_another = "选择其他位置…"
 ie_export_chooser_title = "导出到…"
-ie_export_desc = "将所有按键绑定写入一个文件，包括通用绑定、快速切换、脚本绑定和插件覆盖设置。"
+ie_export_desc = "将所有按键绑定写入一个文件，包括通用绑定、快速切换、脚本绑定、插件覆盖设置和子事件。"
 ie_export_failure_body = "{} — {} 未写入任何内容。"
 ie_export_failure_denied = "没有向该位置写入的权限。"
 ie_export_failure_disk_full = "磁盘已满。"
@@ -832,6 +835,7 @@ ie_group_counts = "{} 项更改 · 共 {} 项"
 ie_group_general = "通用按键绑定"
 ie_group_plugins = "插件覆盖设置"
 ie_group_quickswitch = "快速切换（按组）"
+ie_group_sub_events = "子事件"
 ie_group_scripts = "脚本按键绑定"
 ie_import_button = "导入…"
 ie_import_chooser_title = "打开按键绑定文件"
@@ -846,6 +850,7 @@ ie_preview_intro = "{} — 有 {} 项按键绑定不同，共 {} 项；已选择
 ie_show_all = "显示全部 {} 项"
 
 [settings.keybindings.subtab]
+sub_events = "子事件"
 alt_key = "Alt 键"
 general = "常规"
 workspace = "工作区"
@@ -913,6 +918,9 @@ workspaces_heading = "工作区"
 running_surfaces_tooltip = "运行中的 Surface：{}"
 
 [context_menu]
+pop_out_workspace = "移出到显示窗口"
+move_workspace_here = "将工作区移到此处"
+move_workspace = "移动工作区"
 rename_title = "重命名"
 rename_subtitle = "更改副标题"
 move_up = "上移"
@@ -929,6 +937,8 @@ new_category_heading = "新建分类"
 category_heading = "重命名分类"
 
 [tab_context_menu]
+pop_out_pane = "将窗格移出到显示窗口"
+pop_out_tab = "将标签页移出到显示窗口"
 rename = "重命名标签页"
 close = "关闭标签页"
 move_left = "左移"
@@ -956,6 +966,7 @@ link_copy = "复制"
 link_open_with = "打开方式…"
 
 [surface_context_menu]
+pop_out = "移出到显示窗口"
 move = "移动 Surface"
 move_here = "将 Surface 移到此处"
 
@@ -1400,6 +1411,10 @@ failed = "脚本“{}”失败：{}"
 timed_out = "脚本“{}”已停止：超出时间限制"
 
 [empty_surface]
+power_on = "开启"
+power_off = "关闭"
+stop_terminal = "结束进程并关闭"
+powered_off = "已关闭 · {}"
 reason_plugin_disabled = "插件“{}”已禁用，无法显示此 Surface。"
 reason_plugin_removed = "插件“{}”已卸载，无法显示此 Surface。"
 reason_plugin_disconnected = "插件“{}”停止响应，无法显示此 Surface。"
@@ -1493,6 +1508,7 @@ trigger_remove = "移除触发器"
 no_image = "未加载图像"
 
 [toast]
+workspace_cut = "右键点击要替换的工作区，选择“将工作区移至此处”。"
 font_rejected = "无法加载字体：{}。已改用其他字体。"
 action_failed = "无法完成请求的操作。"
 layout_failed = "无法应用布局更改。"
@@ -2024,6 +2040,18 @@ held_title = "已在其他位置附加"
 held_body = "此 Surface 被其他客户端占用。"
 held_workspace_title = "工作区已在其他位置附加"
 held_workspace_body = "此工作区已被其他客户端附加。"
+share_layout = "共享布局"
+stop_sharing_layout = "停止共享布局"
+share_layout_hint = "允许在本机修改布局。只有已连接的客户端可以向终端输入。"
+disconnected_summary = "连接已断开"
+offer_title = "显示远程工作区或终端？"
+offer_body = "设备 {} 请求共享工作区或终端。允许本次连接吗？"
+offer_allow = "仅允许一次"
+offer_deny = "拒绝"
+held_summary = "正在其他设备上使用"
+minimized_summary = "已最小化"
+view_readonly = "只读查看"
+minimize_view = "最小化视图"
 force_detach = "强制分离"
 force_detach_confirm_title = "强制分离此工作区？"
 force_detach_confirm_body = "{} 已被客户端附加。分离会结束该会话并清除其镜像。工作区将恢复为可编辑、可关闭状态。"
@@ -2474,6 +2502,11 @@ retry_all = "全部重试"
 dismiss = "关闭"
 
 [remote_attach]
+terminal_only = "仅提供终端 #{}"
+offer_terminal_summary = "对方只能查看并控制此终端。"
+offer_current = "提供当前工作区"
+offer_summary = "对方接受后可查看并控制此工作区。"
+offer_send = "发送请求"
 heading = "添加远程工作区"
 close = "关闭"
 attach_profiles = "附加配置档"
@@ -3102,8 +3135,17 @@ about = "列出工作区"
 [cli.help._root.list.windows]
 about = "列出所有窗口"
 
+[cli.help._root.list.pins]
+about = "列出显示窗口中固定的标签页"
+
+[cli.help._root.list.pins.arg.window]
+help = "显示窗口 ID"
+
 [cli.help._root.list.tree]
 about = "以树状视图显示工作区、窗格和标签页"
+
+[cli.help._root.list.tree.arg.all]
+help = "包含所有窗口和已保存的布局"
 
 [cli.help._root.list.surfaces]
 about = "列出所有工作区中的 Surface（终端）"
@@ -3330,6 +3372,42 @@ help = "URL（用于 html 类型）"
 [cli.help._root.remote]
 about = "通过远程（SSH）附加到其他主机上的 Surface/工作区——`remote attach`"
 
+[cli.help._root.remote.release-marker]
+about = "保留父子关系并清除单个占用标记"
+
+[cli.help._root.remote.release-marker.arg.surface]
+help = "本地表面 ID"
+
+[cli.help._root.remote.release-marker.arg.granted_seq]
+help = "attach.list 中显示的当前占用序号"
+
+[cli.help._root.remote.control]
+about = "共享当前工作区的布局编辑权限。仅占用方可向终端输入"
+
+[cli.help._root.remote.control.arg.workspace]
+help = "本地工作区 ID"
+
+[cli.help._root.remote.control.arg.granted_seq]
+help = "attach.list 中显示的当前占用序号"
+
+[cli.help._root.remote.control.arg.shared]
+help = "设为 true 时允许双方编辑布局"
+
+[cli.help._root.remote.occupy]
+about = "标记本地工作区为已占用，保留焦点和输入权限"
+
+[cli.help._root.remote.occupy.arg.workspace]
+help = "本地工作区 ID"
+
+[cli.help._root.remote.release]
+about = "清除工作区的占用标记并保持连接"
+
+[cli.help._root.remote.release.arg.workspace]
+help = "本地工作区 ID"
+
+[cli.help._root.remote.attach.arg.reverse]
+help = "向已保存的对端提供一个本地工作区或终端"
+
 [cli.help._root.remote.attach]
 about = "使用已保存的配置连接远程表面或工作区"
 long = "使用已保存的配置连接远程表面或工作区\n\n使用 --profile <NAME> 选择已保存的 tasty-attach 配置。连接和端口发现设置均从配置中读取。"
@@ -3359,7 +3437,7 @@ help = "已保存的 tasty-attach 配置名称"
 help = "禁用自动重新连接（默认在 SSH 断开时，会话按退避策略重新连接）"
 
 [cli.help._root.remote.attach.arg.into_gui]
-help = "在本地 GUI 中镜像远程工作区并保持焦点不变。请指定 --workspace 或 --new-workspace。命令将等待连接结果。"
+help = "在本地 GUI 中镜像远程工作区并保持焦点不变。请指定 --workspace、--new-workspace 或 --reverse 加终端 ID。命令将等待连接结果。"
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "供 `--into-gui` 使用的远程 tasty 服务器回环端口（GUI 连接的端口）"
@@ -3693,6 +3771,15 @@ long = """
 
 [cli.help._root.surface.locate.arg.surface]
 help = "Surface ID（必填）"
+
+[cli.help._root.surface.power]
+about = "在原位置停止或重新启动本地界面"
+
+[cli.help._root.surface.power.arg.surface]
+help = "目标界面 ID"
+
+[cli.help._root.surface.power.arg.state]
+help = "电源状态"
 
 [cli.help._root.surface.open-file]
 about = "使用已注册的类型在现有 Surface 中打开文件"
@@ -7897,6 +7984,9 @@ help = "将所选范围内的所有通知标记为已读"
 help = "按来源工作区 ID 筛选，包括已关闭的工作区"
 
 [attach.pending]
+conversion_error = "无法切换界面。点击或按 Esc 键关闭。"
+creation_error = "无法创建界面"
+dismiss_error = "关闭"
 split_surface = "拆分 Surface"
 split_pane = "拆分窗格"
 close_surface = "关闭 Surface"
@@ -7953,6 +8043,10 @@ continue = "继续"
 close = "关闭"
 
 [recovery]
+cleanup_pending_title = "正在确认资源释放情况"
+cleanup_pending_body = "布局已更改，但尚未确认之前的资源是否已释放。Tasty 将继续检查。"
+undo_disk_full_title = "无法保存已关闭的项目"
+undo_disk_full_body = "磁盘空间不足，无法重新打开此项目。"
 multiple_title = "恢复或保存数据时出现问题"
 surface_payload_title = "无法恢复一个标签页"
 surface_payload_body = "工作区“{}”中的 Surface {} 因无法读取已保存的内容而以空白状态启动。已保存的数据仍保留。原因：{}"
@@ -8323,3 +8417,36 @@ installing = "正在安装…"
 canceled = "已取消确认。"
 failed = "系统确认失败。{}"
 unavailable = "系统没有可用的认证方式。{}"
+
+[settings.keybindings.sub_event]
+intro = "在主窗口中按下子事件的快捷键后，操作仅在与该主窗口关联的所有显示窗口中执行。"
+slot_label = "子事件 {}："
+action_send_key = "发送按键"
+action_next_tab = "下一个标签页"
+action_prev_tab = "上一个标签页"
+
+[display_window]
+new = "新建显示窗口"
+list_menu_item = "显示窗口…"
+list_title = "显示窗口"
+list_empty_title = "暂无显示窗口布局"
+list_empty_body = "关闭显示窗口后，布局会保留在此处，可再次打开。"
+list_state_open = "已打开"
+list_open = "打开"
+list_show = "置于前台"
+list_delete = "删除"
+list_delete_disabled = "先关闭对应窗口，再删除布局。"
+delete_title = "删除布局？"
+delete_body = "将删除“{}”的布局。此操作无法撤销。"
+delete_confirm = "删除"
+attach_to_main = "关联到主窗口"
+attach_to = "关联目标"
+attach_window = "窗口 {} · {}"
+attach_no_main = "没有打开的主窗口。"
+detach = "解除与主窗口的关联"
+pin_workspace = "固定到主窗口的当前工作区"
+pin_pane = "固定到主窗口的当前窗格"
+pin_tab = "固定到主窗口的当前标签页"
+pin_surface = "固定到主窗口的当前 Surface"
+unpin = "取消固定"
+unpin_disabled = "此标签页未固定。"

@@ -1,5 +1,13 @@
 use super::*;
+use base64::Engine;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use tasty_ipc::file_download::CHUNK_BYTES;
+use tasty_ipc::file_download::{
+    CONFIRM_ABOVE_BYTES, DownloadOutcome, DownloadRefusal, FileDownloadMsg, FileIdentity,
+};
+use tasty_remote::connection::ConnectionEpoch;
+use tasty_remote::terminal_read::REPLY_LIMIT;
 
 const WS: u32 = 3;
 
@@ -314,23 +322,6 @@ fn an_old_server_or_a_missing_connection_refuses_at_start() {
     assert_eq!(client.start(WS, "/a".into()), Err(Failure::Unsupported));
     client.sync(&[view(&epoch, true, false)]);
     assert_eq!(client.start(WS, "/a".into()), Err(Failure::Disconnected));
-}
-
-#[test]
-fn starting_a_download_removes_run_folders_older_than_a_day() {
-    let root = tempfile::tempdir().unwrap();
-    let old = root.path().join("old-run");
-    let fresh = root.path().join("fresh-run");
-    std::fs::create_dir_all(&old).unwrap();
-    std::fs::create_dir_all(&fresh).unwrap();
-    let client = Client::new(root.path().to_path_buf());
-    let later = SystemTime::now() + RUN_KEEP + Duration::from_secs(60);
-    client.sweep_old_runs(later);
-    assert!(!old.exists());
-    assert!(!fresh.exists(), "both are older than a day at `later`");
-    std::fs::create_dir_all(&fresh).unwrap();
-    client.sweep_old_runs(SystemTime::now());
-    assert!(fresh.exists());
 }
 
 /// 보낸 요청 하나를 꺼낸다.

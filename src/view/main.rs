@@ -4,6 +4,7 @@ pub(crate) mod clipboard;
 pub(crate) mod debug_input;
 #[cfg(debug_assertions)]
 pub(crate) mod debug_menu;
+mod display_menu;
 mod divider_drag;
 mod edit_keys;
 mod egui_mesh;
@@ -32,6 +33,7 @@ pub(crate) mod role;
 mod saved_row_menu;
 pub(crate) mod selection;
 mod shutdown;
+mod sub_key;
 mod titlebar_press;
 pub(crate) mod vi_copy;
 mod vi_key_node;
@@ -67,6 +69,7 @@ pub struct MainView {
     pub base: ViewBase,
     /// 창 역할. 만들 때 정하고 바꾸지 않는다(`role.rs`).
     role: role::WindowRole,
+    pub(crate) sub_targets: Vec<crate::app::engine_registry::WindowAttachment>,
     pub(crate) state: MainViewState,
     #[cfg(target_os = "linux")]
     xdnd_pointer: Option<std::sync::Arc<x11_drop::Pointer>>,
@@ -265,6 +268,7 @@ impl MainView {
         Self {
             base,
             role: role::WindowRole::Main,
+            sub_targets: Vec::new(),
             state,
             #[cfg(target_os = "linux")]
             xdnd_pointer: None,
@@ -337,9 +341,6 @@ impl MainView {
         self.role
     }
 
-    /// 시험 생성자: 역할을 `role`로 둔 MainView. 생산 경로(`new`)는 늘 Main으로 만든다.
-    /// 쓰는 곳이 Linux gui 시험(window_access_role_tests)뿐이라 같은 조건으로 둔다.
-    #[cfg(all(test, target_os = "linux", feature = "gui"))]
     pub(crate) fn with_role(mut self: Box<Self>, role: role::WindowRole) -> Box<Self> {
         self.role = role;
         self
@@ -802,6 +803,97 @@ impl MainView {
                 .resize_all(engine, terminal_rect, cell_w, cell_h, scale_factor);
         }
         self.mark_dirty();
+    }
+
+    /// Consume dismissal before forwarding the key or click to the old resource.
+    pub(crate) fn dismiss_conversion_error(
+        &mut self,
+        engine: &EngineRead<'_>,
+        event: &WindowEvent,
+    ) {
+        use winit::event::{ElementState, MouseButton};
+        let id = {
+            let scale = self.base.gpu.scale_factor();
+            let mut regions = self.state.loading_regions(
+                engine,
+                self.compute_terminal_rect(),
+                scale,
+                self.base.gpu.egui_ctx.screen_rect(),
+            );
+            match event {
+                WindowEvent::KeyboardInput { event, .. }
+                    if event.state == ElementState::Pressed
+                        && !event.repeat
+                        && event.logical_key
+                            == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =>
+                {
+                    let focus = self.state.focused_surface_id(engine);
+                    regions.find_map(|(loading, _)| {
+                        loading
+                            .conversion_error
+                            .filter(|_| Some(loading.target) == focus)
+                    })
+                }
+                WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    let Some(p) = self.cursor_position else {
+                        return;
+                    };
+                    let point = egui::pos2(p.x as f32 / scale, p.y as f32 / scale);
+                    regions.find_map(|(loading, r)| {
+                        loading.conversion_error.filter(|_| r.contains(point))
+                    })
+                }
+                _ => None,
+            }
+        };
+        if let Some(id) = id
+            && self.state.attach_pending.dismiss_failure(id)
+        {
+            self.mark_dirty();
+        }
+    }
+
+    pub(crate) fn blocks_loading_input(
+        &self,
+        engine: &EngineRead<'_>,
+        event: &WindowEvent,
+    ) -> bool {
+        use winit::event::ElementState;
+        match event {
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                self.state
+                    .focused_surface_id(engine)
+                    .is_some_and(|id| self.state.loading_surface(engine, id))
+            }
+            WindowEvent::Ime(_) => self
+                .state
+                .focused_surface_id(engine)
+                .is_some_and(|id| self.state.loading_surface(engine, id)),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                ..
+            }
+            | WindowEvent::MouseWheel { .. } => {
+                let Some(p) = self.cursor_position else {
+                    return false;
+                };
+                let scale = self.base.gpu.scale_factor();
+                let point = egui::pos2(p.x as f32 / scale, p.y as f32 / scale);
+                self.state
+                    .loading_regions(
+                        engine,
+                        self.compute_terminal_rect(),
+                        scale,
+                        self.base.gpu.egui_ctx.screen_rect(),
+                    )
+                    .any(|(_, r)| r.contains(point))
+            }
+            _ => false,
+        }
     }
 
     /// 창의 engine과 함께 창 이벤트를 처리한다. engine은 App이 registry의 창 루트에서 찾아 넘긴다. 단계 순서는

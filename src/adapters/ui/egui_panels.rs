@@ -57,6 +57,7 @@ pub fn draw_egui_panels(
     scale_factor: f32,
 ) {
     let mut infos = Vec::new();
+    let mut previous_documents = std::mem::take(&mut state.held_documents);
     let mut html_actions = Vec::new();
     let mut web_frames = Vec::new();
     // 원격 표지 툴팁이 피할 WebView 영역(탭 스트립 툴팁과 같은 목록).
@@ -89,7 +90,7 @@ pub fn draw_egui_panels(
             // 점유된 터미널도 GPU가 읽기 전용으로 그린다. 비터미널은 숨기지 않고 내용을 표시한다.
             // 최소화한 터미널은 GPU가 그리지 않으므로 바탕을 칠할 패널로 넣는다.
             for r in state.tab_surface_regions(engine, tab, content_rect, scale_factor) {
-                if r.surface.kind() == "terminal" && !engine.live.display_modes.is_minimized(r.id) {
+                if r.surface.kind() == "terminal" && !engine.live.summarizes(r.id) {
                     continue;
                 }
                 // 일반 surface 메뉴로 대체되지 않도록 탐색기의 현재 폴더를 함께 보관한다.
@@ -214,7 +215,10 @@ pub fn draw_egui_panels(
     // 키 바인딩 전체를 파싱하는 작업이라, explorer 패널이 하나도 없는 프레임에서는
     // 만들지 않는다(`explorer_cwd`는 `ExplorerPanel`일 때만 채워진다).
     let explorer_shortcut_chars = if infos.iter().any(|i| i.explorer_cwd.is_some()) {
-        crate::explorer_ui::type_ahead::unmodified_binding_chars(&engine.settings.keybindings)
+        crate::explorer_ui::type_ahead::unmodified_binding_chars(&crate::state::display::bindings(
+            state.display_window,
+            &engine.settings.keybindings,
+        ))
     } else {
         std::collections::HashSet::new()
     };
@@ -251,13 +255,53 @@ pub fn draw_egui_panels(
         };
         let bed_focused =
             crate::state::surface_focus::bed_focused(key_focus, sid, &engine.live.occupancy);
-        // 최소화한 surface는 종류별 본문을 그리지 않고 바탕만 칠한다. 본문 위젯이 없으므로 egui 본문 입력도 없다.
-        // 요약 화면은 화면 몫이다.
-        if engine.live.display_modes.is_minimized(sid) {
+        // 최소화한 surface는 종류별 본문을 그리지 않고 요약을 표시한다. 본문 위젯이 없으므로 egui 본문 입력도 없다.
+
+        if engine.live.summarizes(sid) {
             let bed = tasty_ui_widgets::surface_bed(&theme::theme(), bed_focused);
             draw_panel_frame_no_margin(ctx, &format!("minimized_panel_{sid}"), info, |ui| {
                 ui.painter().rect_filled(ui.max_rect(), 0.0, bed);
+                let held = engine.live.occupancy.is_hard_occupied(sid);
+                let caption = if engine.live.disconnected_surfaces.contains(&sid) {
+                    "attach.disconnected_summary"
+                } else if held {
+                    "attach.held_summary"
+                } else {
+                    "attach.minimized_summary"
+                };
+                let location = surface
+                    .source_cwd()
+                    .or_else(|| engine.local_surface_cwd(sid));
+                ui.vertical_centered(|ui| {
+                    ui.add_space((ui.available_height() * 0.5 - 30.0).max(0.0));
+                    ui.strong(crate::i18n::t(caption));
+                    ui.label(engine.tab_display_name(tab, Some(sid)));
+                    if let Some(kind) = surface
+                        .empty()
+                        .and_then(|e| e.powered_off.as_ref())
+                        .and_then(|v| v["kind"].as_str())
+                    {
+                        ui.label(crate::i18n::t_fmt("empty_surface.powered_off", kind));
+                    }
+                    if let Some(path) = location {
+                        ui.add(egui::Label::new(path.to_string_lossy()).truncate());
+                    }
+                });
             });
+            continue;
+        }
+        if engine.live.occupancy.shows_readonly(sid)
+            && let Some(lock) = engine.live.occupancy.occupancy_of(sid)
+            && let Some((path, revision)) = surface.held_document()
+        {
+            let preview = previous_documents
+                .remove(&sid)
+                .filter(|v| v.matches(&path, lock.granted_seq, revision))
+                .unwrap_or_else(|| held_document::Preview::new(path, lock.granted_seq, revision));
+            draw_panel_frame_no_margin(ctx, &format!("held_document_{sid}"), info, |ui| {
+                preview.draw(ui)
+            });
+            state.held_documents.insert(sid, preview);
             continue;
         }
         let key = engine
@@ -284,7 +328,9 @@ pub fn draw_egui_panels(
         // surface 본문 문: 그 surface 를 그리는 동안 키 입력은 몫의 키 노드가 그 surface(본문·주소 띠)일 때만 있다.
         // egui 포커스 위젯이 노드가 아닌 surface 에 남아 있어도 그 위젯은 키를 읽지 못한다. 본문 영역은 그리기 전
         // 판정(`focus_body_takes_keys`)이 같은 판정을 하도록 적는다.
-        let body_takes_keys = state.segment_accepts_surface(port)
+        let readonly = engine.live.suppresses_body_input(sid);
+        let body_takes_keys = !readonly
+            && state.segment_accepts_surface(port)
             && crate::state::focus_node::surface_body_takes_keys(
                 sid,
                 pass_key_node,
@@ -328,8 +374,8 @@ pub fn draw_egui_panels(
                             &engine.settings.general,
                         )
                     });
-                view.ops.drag.blocked = drag_blocked;
-                view.ops.drag.os = os_hover.clone();
+                view.ops.drag.blocked = readonly || drag_blocked;
+                view.ops.drag.os = if readonly { None } else { os_hover.clone() };
                 view.bed_focused = bed_focused;
                 let act = draw_panel_frame(
                     ctx,
@@ -338,6 +384,9 @@ pub fn draw_egui_panels(
                     0,
                     Some(explorer_bg),
                     |ui| {
+                        if readonly {
+                            ui.disable();
+                        }
                         crate::explorer_ui::draw_explorer(
                             ui,
                             ex_panel,
@@ -355,6 +404,12 @@ pub fn draw_egui_panels(
                         )
                     },
                 );
+                if readonly {
+                    // A preview owns no local actions, even for a previously focused field.
+                    let _ = view.preview.take_change();
+                    let _ = view.hidden.take_change(); // 점유 중 숨김 파일 표시 변경은 해제 뒤에도 적용하지 않는다.
+                    return;
+                }
                 if let Some(id) = view.find_field_id() {
                     state.find_fields.push(id.value());
                     #[cfg(test)]
@@ -601,6 +656,9 @@ pub fn draw_egui_panels(
                 }
             }
         });
+        if readonly {
+            continue;
+        }
         state
             .surface_body_areas
             .extend(body_areas.into_iter().map(|area| (area, port)));
@@ -692,7 +750,15 @@ pub fn draw_egui_panels(
         }
     }
 
-    if let Some(crate::empty_ui::EmptyAction::OpenConvertPopup(sid)) = pending_empty_action {
+    if let Some(crate::empty_ui::EmptyAction::PowerOn(surface_id)) = pending_empty_action {
+        state.dispatch_intent(
+            crate::intent::Intent::ConvertSurface {
+                surface_id,
+                target: crate::intent::ConvertTarget::Power { on: true },
+            }
+            .from_user_menu("empty_surface_power"),
+        );
+    } else if let Some(crate::empty_ui::EmptyAction::OpenConvertPopup(sid)) = pending_empty_action {
         // 같은 surface에 이미 열려 있으면 선택만 처음으로 돌린다.
         state.dispatch_intent(
             crate::intent::UiIntent::ReopenPopup(
@@ -702,6 +768,10 @@ pub fn draw_egui_panels(
         );
     }
 
+    infos.retain(|i| {
+        i.surface_id
+            .is_none_or(|id| !engine.live.suppresses_body_input(id))
+    });
     emit_surface_menu_fallback(state, ctx, &infos);
 }
 
@@ -1056,7 +1126,7 @@ pub(crate) fn draw_occupied_overlays(
         );
     }
 
-    // hard 점유의 강제 해제 버튼만 작은 Area로 입력을 받는다. 클릭 적용은 렌더 뒤에 한다.
+    // 점유 해제와 워크스페이스 구조 제어는 각각 작은 영역에서만 입력을 받는다.
     let mut pending_force_detach: Option<u32> = None;
     for o in &occ {
         if !o.hard {
@@ -1081,6 +1151,96 @@ pub(crate) fn draw_occupied_overlays(
         }
     }
 
+    // One control per workspace. The authority is the grant seen in this
+    // frame, so a click cannot alter a replacement connection.
+    if let Some(o) = occ.iter().find(|o| o.hard && o.w >= 160.0 && o.h >= 74.0)
+        && let Some(workspace) = engine.live.occupancy.workspace_of_surface(o.sid)
+        && let Some(lock) = engine.live.occupancy.occupancy_of(o.sid)
+    {
+        let shared = !engine.live.occupancy.blocks_structure(workspace);
+        let label = if shared {
+            "attach.stop_sharing_layout"
+        } else {
+            "attach.share_layout"
+        };
+        let inset = th.spacing_xs.value();
+        let clicked = egui::Area::new(egui::Id::new((
+            "attach_control",
+            workspace,
+            lock.granted_seq,
+        )))
+        .fixed_pos(egui::pos2(o.x + o.w - inset, o.y + inset + 26.0))
+        .pivot(egui::Align2::RIGHT_TOP)
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            ui.set_max_width(o.w - 2.0 * inset);
+            ui.button(crate::i18n::t(label))
+                .on_hover_text(crate::i18n::t("attach.share_layout_hint"))
+                .clicked()
+        })
+        .inner;
+        if clicked {
+            state.dispatch_intent(
+                crate::intent::Intent::Engine(
+                    crate::app::engine_action::EngineAction::ShareStructure {
+                        workspace,
+                        grant: lock.granted_seq,
+                        shared: !shared,
+                    },
+                )
+                .from_user_context_menu(),
+            );
+        }
+    }
+
+    for o in occ
+        .iter()
+        .filter(|o| o.hard && o.w >= 160.0 && o.h >= 110.0)
+    {
+        let Some(surface) = engine.find_surface_by_id(o.sid) else {
+            continue;
+        };
+        if surface.kind() != "terminal"
+            && surface.mesh().is_none()
+            && surface.explorer().is_none()
+            && surface.held_document().is_none()
+        {
+            continue;
+        }
+        let Some(lock) = engine.live.occupancy.occupancy_of(o.sid) else {
+            continue;
+        };
+        let shown = engine.live.occupancy.shows_readonly(o.sid);
+        let label = if shown {
+            "attach.minimize_view"
+        } else {
+            "attach.view_readonly"
+        };
+        let inset = th.spacing_xs.value();
+        let clicked = egui::Area::new(egui::Id::new(("held_view", o.sid, lock.granted_seq)))
+            .fixed_pos(egui::pos2(o.x + o.w - inset, o.y + inset + 52.0))
+            .pivot(egui::Align2::RIGHT_TOP)
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                ui.add(
+                    egui::Button::new(crate::i18n::t(label)).wrap_mode(egui::TextWrapMode::Extend),
+                )
+                .clicked()
+            })
+            .inner;
+        if clicked {
+            state.dispatch_intent(
+                crate::intent::Intent::Engine(
+                    crate::app::engine_action::EngineAction::PreviewHeld {
+                        surface: o.sid,
+                        grant: lock.granted_seq,
+                        show: !shown,
+                    },
+                )
+                .from_user_context_menu(),
+            );
+        }
+    }
     if let Some(sid) = pending_force_detach
         && let Some(lock) = engine.live.occupancy.occupancy_of(sid)
     {
@@ -1094,6 +1254,7 @@ pub(crate) fn draw_occupied_overlays(
     }
 }
 
+pub(crate) mod held_document;
 #[cfg(test)]
 mod menu_fallback_tests;
 #[cfg(test)]

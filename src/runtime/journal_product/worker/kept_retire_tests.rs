@@ -94,3 +94,43 @@ fn ownerless_retire_never_touches_damaged_stream() {
     assert!(reason.contains("summary"), "{reason}");
     assert!(!retired(&executor, &stream));
 }
+
+#[test]
+fn listing_rejects_a_changed_incarnation_or_revision_without_binding_a_new_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let executor = executor(dir.path());
+    let layout = LayoutStream::Display(DisplayId(7));
+    let incarnation = open_display(&executor, dir.path(), 7);
+    let snapshot = || {
+        executor
+            .with_state(|models| models.stream(&layout.stream_name()))
+            .unwrap()
+    };
+    let before = snapshot();
+    let read = |incarnation, revision| {
+        handle_work(
+            &executor,
+            dir.path(),
+            &mut HashMap::new(),
+            2,
+            Work::ReadLayoutTrees(vec![crate::runtime::journal_product::LayoutCut {
+                layout,
+                incarnation,
+                revision,
+            }]),
+        )
+        .unwrap()
+    };
+    assert!(matches!(
+        read(incarnation + 1, before.applied.revision),
+        ResultValue::LayoutTrees(None)
+    ));
+    assert!(matches!(
+        read(incarnation, Some(u64::MAX)),
+        ResultValue::LayoutTrees(None)
+    ));
+    assert!(
+        matches!(read(incarnation,before.applied.revision),ResultValue::LayoutTrees(Some(rows)) if rows.len()==1 && rows[0].1.is_empty())
+    );
+    assert_eq!(snapshot(), before);
+}

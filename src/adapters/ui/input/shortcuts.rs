@@ -103,6 +103,11 @@ pub(crate) fn close_active_action(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) {
+    if let Some(id) = target.draft
+        && state.attach_pending.dismiss_failure(id)
+    {
+        return;
+    }
     if ignores_close_for_draft(target, "close_active") {
         return;
     }
@@ -130,6 +135,11 @@ pub(crate) fn close_surface_action(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     target: &CommandTarget,
 ) {
+    if let Some(id) = target.draft
+        && state.attach_pending.dismiss_failure(id)
+    {
+        return;
+    }
     if !state.close_surface_in(engine, target) && !state.close_pane_in(engine, target) {
         close_target_workspace(state, engine, target);
     }

@@ -29,6 +29,7 @@ fn state_of(run: u64) -> (String, String) {
 
 fn handler(action: HandlerAction) -> FileHandler {
     FileHandler {
+        open_placement: Default::default(),
         id: HandlerId::new("host/run-test"),
         detector: DetectorId::new("run-test"),
         priority: 0,

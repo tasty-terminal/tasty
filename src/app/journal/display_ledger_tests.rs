@@ -413,3 +413,27 @@ fn shutdown_without_engines_follows_the_last_applied_restore_setting() {
             .retired
     );
 }
+
+#[test]
+fn preserved_display_can_retire_in_the_same_worker() {
+    let mut session = session();
+    let id = DisplayId(2);
+    session.persistence.display = Some(id);
+    let engine = session.id;
+    let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
+    journal
+        .begin_engine(&session, EngineSelection::Display { id, resume: false })
+        .unwrap();
+    pump(&mut journal, &mut session, |j| j.is_ready(engine));
+    let binding = session.journal_binding.clone().unwrap();
+    journal.release_preserving_layout(engine, binding.clone());
+    pump(&mut journal, &mut session, |j| !j.has_pending_retirements());
+    journal.release_preserving_layout(engine, binding);
+    assert!(!journal.has_pending_retirements());
+    assert_eq!(journal.take_retired_engines(), vec![engine]);
+    reset_projection(&mut session);
+    assert_eq!(kept_ids(&journal), vec![id]);
+    journal.retire_kept_displays_except(&Default::default());
+    pump(&mut journal, &mut session, |j| !j.has_pending_retirements());
+    assert!(journal.display_ledger().entry(id).unwrap().retired);
+}

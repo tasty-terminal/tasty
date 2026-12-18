@@ -63,13 +63,14 @@ impl EngineMut<'_> {
         }
         let targets: Vec<_> = self
             .remote
+            .host
             .pending_workspace_taps
             .iter()
             .filter(|(_, value)| value.0 == workspace)
             .map(|(id, value)| (*id, value.1))
             .collect();
         for (surface, generation) in targets {
-            self.remote.pending_workspace_taps.remove(&surface);
+            self.remote.host.pending_workspace_taps.remove(&surface);
             if self.live.occupancy.workspace_holder(workspace) == Some(holder)
                 && self
                     .runtime
@@ -136,6 +137,7 @@ impl EngineMut<'_> {
                 PushResult::Dropped => self.remote.mark_structure_changed(ws_id),
                 PushResult::Unknown | PushResult::Disconnected => {
                     self.remote
+                        .host
                         .pending_workspace_taps
                         .retain(|_, value| value.0 != ws_id);
                     tracing::debug!(

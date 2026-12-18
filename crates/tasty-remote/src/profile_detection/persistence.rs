@@ -17,7 +17,7 @@ pub enum Request {
         root: PathBuf,
         original: RemoteProfile,
         failed: bool,
-        cancel: tasty_ssh::SshCancel,
+        cancel: crate::ssh::SshCancel,
     },
 }
 pub enum Value {

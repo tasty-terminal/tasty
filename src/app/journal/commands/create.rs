@@ -281,7 +281,19 @@ impl Request {
                     index: target.tabs.len(),
                 }
             }
-            D::Pane { target, direction } => {
+            D::Pane {
+                target,
+                direction,
+                placement,
+                anchor,
+            } => {
+                if let Some(surface) = anchor
+                    && core.find_pane_for_surface(surface) != Some(target)
+                {
+                    return Err(bad(format!(
+                        "Surface {surface} no longer belongs to pane {target}"
+                    )));
+                }
                 if core.find_pane_by_id(target).is_none() {
                     return Err(bad(format!("Pane {target} not found")));
                 }
@@ -294,11 +306,15 @@ impl Request {
                     split: tasty_core::SplitSpec {
                         direction,
                         ratio: tasty_core::Ratio::from_f32(0.5),
-                        placement: tasty_core::Placement::After,
+                        placement,
                     },
                 }
             }
-            D::Surface { target, direction } => {
+            D::Surface {
+                target,
+                direction,
+                placement,
+            } => {
                 if core.find_surface_by_id(target).is_none() {
                     return Err(bad(format!("Surface {target} not found")));
                 }
@@ -309,7 +325,7 @@ impl Request {
                     split: tasty_core::SplitSpec {
                         direction,
                         ratio: tasty_core::Ratio::from_f32(0.5),
-                        placement: tasty_core::Placement::After,
+                        placement,
                     },
                 }
             }
@@ -549,7 +565,9 @@ impl JournalApplication {
             .get(&session.id)
             .cloned()
             .unwrap_or_default();
-        let resolved = if pending.request.method == "terminal.spawn" {
+        let resolved = if pending.request.method == "surface.power" {
+            super::power::resolve(&pending.request, session)
+        } else if pending.request.method == "terminal.spawn" {
             let caller_plugin = match &pending.reply {
                 super::Reply::Plugin { plugin_id, .. } => Some(plugin_id.clone()),
                 _ => None,
@@ -616,6 +634,20 @@ impl JournalApplication {
                         return;
                     }
                 };
+                let work = if pending.request.method == "surface.power"
+                    && resource.plan.surface.kind == "terminal"
+                {
+                    let Work::PutPreparation(input) = work else {
+                        unreachable!("power keeps its slot")
+                    };
+                    Work::PutPowerOn(
+                        input,
+                        resource.plan.surface.id,
+                        crate::runtime::surface_capture::RestoreLookup::of(session),
+                    )
+                } else {
+                    work
+                };
                 let pending = self
                     .commands
                     .pending
@@ -645,6 +677,16 @@ impl JournalApplication {
         };
         if has_creation {
             pending.needs_resolution = true;
+            return;
+        }
+        if !crate::app::display::guards::display_allows_new_workspace(&session.persistence) {
+            self.reject_resolved_request(
+                ticket,
+                JsonRpcResponse::invalid_params(
+                    serde_json::Value::Null,
+                    crate::app::display::guards::SINGLE_WORKSPACE,
+                ),
+            );
             return;
         }
         // 새 workspace는 언제나 이 인스턴스에 있다.
@@ -688,7 +730,56 @@ impl JournalApplication {
                 .map_err(|error| {
                     JsonRpcResponse::invalid_params(serde_json::Value::Null, error.to_string())
                 })
-                .and_then(|spec| Request::from_spec(spec, session))
+                .and_then(|spec| {
+                    use super::create_spec::Destination as D;
+                    let core = &session.core_state;
+                    let index = match &spec.destination {
+                        D::Workspace { .. }
+                            if !crate::app::display::guards::display_allows_new_workspace(
+                                &session.persistence,
+                            ) =>
+                        {
+                            return Err(JsonRpcResponse::invalid_params(
+                                serde_json::Value::Null,
+                                crate::app::display::guards::SINGLE_WORKSPACE,
+                            ));
+                        }
+                        D::Workspace { .. } => None,
+                        D::Adopt { pane, .. }
+                        | D::Tab { pane, .. }
+                        | D::Pane { target: pane, .. } => core.find_workspace_index_for_pane(*pane),
+                        D::Surface { target, .. }
+                        | D::Convert {
+                            surface: target, ..
+                        } => core
+                            .find_workspace_index_for_surface(*target)
+                            .map(|(index, _)| index),
+                    };
+                    if let Some(ws) = index.and_then(|index| core.workspace_at(index)) {
+                        let registry = &session.live.occupancy;
+                        let blocked = match pending.close_cause {
+                            super::close::Cause::RemoteHolder { workspace, client } => {
+                                ws.id != workspace
+                                    || registry.workspace_holder(workspace) != Some(client)
+                            }
+                            _ if matches!(
+                                spec.destination,
+                                D::Convert { .. } | D::Adopt { .. }
+                            ) =>
+                            {
+                                registry.workspace_holder(ws.id).is_some()
+                            }
+                            _ => registry.blocks_structure(ws.id),
+                        };
+                        if blocked {
+                            return Err(crate::ipc::handler::hard_occupied_denial(
+                                ws.id,
+                                &serde_json::Value::Null,
+                            ));
+                        }
+                    }
+                    Request::from_spec(spec, session)
+                })
                 .and_then(|request| hold_explorer_floor(request, session, &views));
         match result {
             Ok(mut resource) => {

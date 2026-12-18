@@ -70,7 +70,7 @@ pub(crate) fn restore_hidden_window(
     app: &mut App,
     active: &winit::event_loop::ActiveEventLoop,
 ) -> WindowId {
-    let (engine, state) = app.engines.unpark_first().expect("a parked View");
+    let (engine, state) = app.engines.unpark_first_main().expect("a parked View");
     let window = std::sync::Arc::new(
         active
             .create_window(

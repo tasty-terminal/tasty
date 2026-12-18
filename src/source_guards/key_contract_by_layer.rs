@@ -233,7 +233,7 @@ fn journal_key_declarations_match_the_connected_structural_resolver() {
     });
     assert_eq!(
         advertised.len(),
-        22,
+        23,
         "this resolver must cover every advertised journal method"
     );
     assert_eq!(

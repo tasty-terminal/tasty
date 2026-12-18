@@ -135,6 +135,11 @@ pub struct KeybindingSettings {
     pub convert_to_explorer: Vec<String>,
     /// Open a new window.
     pub new_window: Vec<String>,
+    pub pop_out_workspace: Vec<String>,
+    pub move_workspace: Vec<String>,
+    pub move_workspace_here: Vec<String>,
+    pub new_display_window: Vec<String>,
+    pub display_windows: Vec<String>,
     /// Close nearest: tab → pane → workspace.
     pub close_active: Vec<String>,
     /// Focus next tab in the current pane.
@@ -231,6 +236,8 @@ pub struct KeybindingSettings {
     /// `#[serde(default)]` 로 기존 config 마이그레이션 안전(누락 시 빈 목록).
     #[serde(default)]
     pub script_bindings: Vec<ScriptBinding>,
+    #[serde(default = "SubEventSlot::empty_set")]
+    pub sub_events: [SubEventSlot; SUB_EVENT_SLOT_COUNT],
     /// 탭 전환 슬롯의 기본 raw 키는 1~9, 0이다. modifier는 실행 시 조합한다.
     /// 필드가 없으면 default_tab_slot_keys를 사용한다.
     #[serde(default = "default_tab_slot_keys")]
@@ -398,6 +405,10 @@ impl Default for KeybindingSettings {
 }
 
 pub mod crud;
+pub mod key_token;
+pub use key_token::{
+    SUB_EVENT_FIELDS, SUB_EVENT_SLOT_COUNT, SubEventAction, SubEventSlot, parse_key_token,
+};
 mod double_tap;
 /// 텍스트로 넣은 바인딩에 붙이는 OS 안내 — OS 가 먼저 받는 조합과 OS 키 이름 표기.
 pub mod os_keys;

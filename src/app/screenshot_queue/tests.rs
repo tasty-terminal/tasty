@@ -365,7 +365,7 @@ mod runs {
                 return Err(end);
             }
             let mut pending =
-                std::mem::take(&mut self.engine.borrow_mut().remote.pending_image_saves);
+                std::mem::take(&mut self.engine.borrow_mut().remote.client.pending_image_saves);
             assert_eq!(pending.len(), 1, "one save request per item");
             let save = pending.remove(0);
             let queued = save.queue_ticket.expect("a queue paste");
@@ -693,7 +693,14 @@ mod runs {
             ended.outcome,
             TicketOutcome::Rejected(PasteRejection::TargetRetired)
         );
-        assert!(t.engine.borrow_mut().remote.pending_image_saves.is_empty());
+        assert!(
+            t.engine
+                .borrow_mut()
+                .remote
+                .client
+                .pending_image_saves
+                .is_empty()
+        );
         assert!(
             replacement.try_recv().is_err(),
             "no input to the new terminal"

@@ -1,26 +1,7 @@
 //! `list_dir_result` 를 `MirrorEvent::ListDirResult` 로 읽는다. 보내는 쪽은 server 의
 //! `content_queries::list_dir_wire` 다.
 
-use serde_json::Value;
 use tasty_remote::client_session::MirrorEvent;
-
-/// modified_unix는 epoch 초이며 DirEntryInfo의 SystemTime으로 변환한다.
-#[derive(serde::Deserialize)]
-struct ListDirEntryWire {
-    name: String,
-    is_dir: bool,
-    size: u64,
-    #[serde(default)]
-    modified_unix: Option<u64>,
-    #[serde(default)]
-    ext: String,
-    /// OS 숨김 표시. 이 필드를 싣지 않는 옛 server 의 응답은 거짓으로 읽어 점 규칙만 쓴다.
-    #[serde(default)]
-    os_hidden: bool,
-    /// 링크 상태(`"valid"`·`"broken"`). 옛 server 는 싣지 않고, 모르는 값과 함께 링크 아님으로 읽는다.
-    #[serde(default)]
-    link: Option<String>,
-}
 
 fn remote_link(wire: Option<&str>) -> tasty_remote::client_session::RemoteLink {
     use tasty_remote::client_session::RemoteLink;
@@ -31,28 +12,7 @@ fn remote_link(wire: Option<&str>) -> tasty_remote::client_session::RemoteLink {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct ListDirResultWire {
-    request_id: u64,
-    ok: bool,
-    #[serde(default)]
-    dir: Option<String>,
-    #[serde(default)]
-    entries: Option<Vec<ListDirEntryWire>>,
-    #[serde(default)]
-    truncated: bool,
-    #[serde(default)]
-    reason: Option<String>,
-    #[serde(default)]
-    volume: Option<u64>,
-}
-
-pub(super) fn parse_list_dir_result(payload: &[u8]) -> Option<MirrorEvent> {
-    let value: Value = serde_json::from_slice(payload).ok()?;
-    if value.get("event").and_then(|v| v.as_str()) != Some("list_dir_result") {
-        return None;
-    }
-    let wire: ListDirResultWire = serde_json::from_value(value).ok()?;
+pub(super) fn into_event(wire: crate::ipc::stream::reply::ListDirResultWire) -> MirrorEvent {
     let entries = wire.entries.map(|es| {
         es.into_iter()
             .map(|e| tasty_remote::client_session::RemoteDirEntry {
@@ -68,7 +28,7 @@ pub(super) fn parse_list_dir_result(payload: &[u8]) -> Option<MirrorEvent> {
             })
             .collect()
     });
-    Some(MirrorEvent::ListDirResult {
+    MirrorEvent::ListDirResult {
         request_id: wire.request_id,
         ok: wire.ok,
         dir: wire.dir,
@@ -76,11 +36,12 @@ pub(super) fn parse_list_dir_result(payload: &[u8]) -> Option<MirrorEvent> {
         truncated: wire.truncated,
         reason: wire.reason,
         volume: wire.volume,
-    })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::parse_reply as parse_list_dir_result;
     use super::*;
 
     fn hidden_marks(payload: serde_json::Value) -> Vec<bool> {

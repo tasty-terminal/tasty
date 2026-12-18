@@ -54,9 +54,8 @@ fn largest_view(views: &[ShownWorkspace], workspace: WorkspaceId) -> Option<&Spl
         .max_by(|a, b| a.logical_area().total_cmp(&b.logical_area()))
 }
 
-/// split 비율에 따라 높이가 바뀌는 칸. 첫째 칸 쪽(`first`)은 비율이 클수록, 새로 생기는
-/// 둘째 칸 쪽(`second`)은 비율이 작을수록 높아진다. `first_before` 는 split 전 첫째 쪽 탐색기 칸의
-/// 높이로, `first` 와 같은 순서다. `*_sibling` 은 탐색기가 없는 쪽 칸의 높이다.
+/// first denotes the existing content, second the new content. For Before
+/// the second one occupies the physical first slot and grows with the ratio.
 struct Affected<'a> {
     first: Box<dyn Fn(f32) -> Vec<PhysicalPx> + 'a>,
     first_before: Vec<PhysicalPx>,
@@ -82,17 +81,27 @@ pub(super) fn hold(
     let new_is_explorer = new_kind == EXPLORER;
     let (split, affected) = match destination {
         CreationDestination::Pane { target, split, .. } => {
-            let Some(affected) =
-                pane_split(core, geometry, *target, split.direction, new_is_explorer)
-            else {
+            let Some(affected) = pane_split(
+                core,
+                geometry,
+                *target,
+                split.direction,
+                split.placement,
+                new_is_explorer,
+            ) else {
                 return Ok(());
             };
             (split, affected)
         }
         CreationDestination::Split { target, split } => {
-            let Some(affected) =
-                surface_split(core, geometry, *target, split.direction, new_is_explorer)
-            else {
+            let Some(affected) = surface_split(
+                core,
+                geometry,
+                *target,
+                split.direction,
+                split.placement,
+                new_is_explorer,
+            ) else {
                 return Ok(());
             };
             (split, affected)
@@ -122,12 +131,26 @@ pub(super) fn hold(
     if first_ok(current) && second_ok(current) {
         return Ok(());
     }
-    match feasible_ratio(current, &first_ok, &second_ok) {
+    let ratio = match split.placement {
+        tasty_core::Placement::Before => feasible_ratio(current, &second_ok, &first_ok),
+        tasty_core::Placement::After => feasible_ratio(current, &first_ok, &second_ok),
+    };
+    match ratio {
         Some(ratio) => {
             split.ratio = tasty_core::Ratio::from_f32(ratio);
             Ok(())
         }
         None => Err(refusal(floor_logical.value())),
+    }
+}
+
+fn existing_and_new(
+    (a, b): (PhysicalRect, PhysicalRect),
+    placement: tasty_core::Placement,
+) -> (PhysicalRect, PhysicalRect) {
+    match placement {
+        tasty_core::Placement::Before => (b, a),
+        tasty_core::Placement::After => (a, b),
     }
 }
 
@@ -210,6 +233,7 @@ fn pane_split<'a>(
     geometry: &'a SplitGeometry,
     target: u32,
     direction: SplitDirection,
+    placement: tasty_core::Placement,
     new_is_explorer: bool,
 ) -> Option<Affected<'a>> {
     let workspace = core
@@ -222,6 +246,7 @@ fn pane_split<'a>(
         .into_iter()
         .find(|(id, _)| *id == target)?;
     let gap = PANE_BORDER_WIDTH.to_physical(geometry.scale);
+    let parts = move |r| existing_and_new(rect.split_with_gap(direction, r, gap), placement);
     let tab_bar = geometry.tab_bar_height;
     let pane_heights = move |pane_rect: PhysicalRect| -> Vec<PhysicalPx> {
         pane.tabs
@@ -237,20 +262,16 @@ fn pane_split<'a>(
     let target_is_sibling = first_before.is_empty();
     Some(Affected {
         first_before,
-        first: Box::new(move |r| pane_heights(rect.split_with_gap(direction, r, gap).0)),
+        first: Box::new(move |r| pane_heights(parts(r).0)),
         second: Box::new(move |r| {
-            let (_, second) = rect.split_with_gap(direction, r, gap);
+            let (_, second) = parts(r);
             new_is_explorer
                 .then(|| content(second, tab_bar).height)
                 .into_iter()
                 .collect()
         }),
-        first_sibling: Box::new(move |r| {
-            target_is_sibling.then(|| rect.split_with_gap(direction, r, gap).0.height)
-        }),
-        second_sibling: Box::new(move |r| {
-            (!new_is_explorer).then(|| rect.split_with_gap(direction, r, gap).1.height)
-        }),
+        first_sibling: Box::new(move |r| target_is_sibling.then(|| parts(r).0.height)),
+        second_sibling: Box::new(move |r| (!new_is_explorer).then(|| parts(r).1.height)),
     })
 }
 
@@ -260,6 +281,7 @@ fn surface_split<'a>(
     geometry: &'a SplitGeometry,
     target: u32,
     direction: SplitDirection,
+    placement: tasty_core::Placement,
     new_is_explorer: bool,
 ) -> Option<Affected<'a>> {
     let tab_id = core.find_tab_for_surface(target)?;
@@ -283,39 +305,33 @@ fn surface_split<'a>(
         .into_iter()
         .find(|region| region.id == target)?;
     let (rect, target_is_explorer) = (region.rect, region.surface.kind == EXPLORER);
+    let parts = move |r| {
+        existing_and_new(
+            rect.split_with_gap(direction, r, SURFACE_BORDER_WIDTH),
+            placement,
+        )
+    };
     Some(Affected {
         first_before: target_is_explorer
             .then_some(rect.height)
             .into_iter()
             .collect(),
         first: Box::new(move |r| {
-            let (first, _) = rect.split_with_gap(direction, r, SURFACE_BORDER_WIDTH);
+            let (first, _) = parts(r);
             target_is_explorer
                 .then_some(first.height)
                 .into_iter()
                 .collect()
         }),
         second: Box::new(move |r| {
-            let (_, second) = rect.split_with_gap(direction, r, SURFACE_BORDER_WIDTH);
+            let (_, second) = parts(r);
             new_is_explorer
                 .then_some(second.height)
                 .into_iter()
                 .collect()
         }),
-        first_sibling: Box::new(move |r| {
-            (!target_is_explorer).then(|| {
-                rect.split_with_gap(direction, r, SURFACE_BORDER_WIDTH)
-                    .0
-                    .height
-            })
-        }),
-        second_sibling: Box::new(move |r| {
-            (!new_is_explorer).then(|| {
-                rect.split_with_gap(direction, r, SURFACE_BORDER_WIDTH)
-                    .1
-                    .height
-            })
-        }),
+        first_sibling: Box::new(move |r| (!target_is_explorer).then(|| parts(r).0.height)),
+        second_sibling: Box::new(move |r| (!new_is_explorer).then(|| parts(r).1.height)),
     })
 }
 

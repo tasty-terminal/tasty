@@ -191,7 +191,28 @@ origin_surface_id는 결과를 만들 대상이다. 최초 요청, 식별 worker
 다른 focused pane으로 바꾸지 않는다. accepted:true는 큐 접수이며 완료 RPC를 한 번 더 보내지 않는다. 최종 결과는 `run.result`로 조회한다.
 picker 취소는 action과 recent 기록을 모두 생략한다. Ipc action payload는 path-only다.
 
-origin과 결과 자리(`FileResultPlace`)는 다른 값이다. origin은 파일을 읽을 곳(로컬·원격)이고, 결과 자리는 결과 탭을 열 곳이다.
+### 로컬 파일을 열 위치
+
+`$TASTY_HOME/file-handlers.toml`에서 핸들러별로 `open_placement`를 설정할 수 있다. 다음 설정은 탐색기에서 Markdown 문서를 열 때 같은 탭에서 탐색기 오른쪽에 문서를 표시한다.
+
+```toml
+[[handler]]
+id = "com.tasty.markdown/viewer"
+open_placement = "surface_right"
+```
+
+|설정값|열리는 위치|
+|---|---|
+|`new_tab` 또는 생략|기존 페인의 새 탭|
+|`surface_up`, `surface_down`, `surface_left`, `surface_right`|같은 탭 안에서 기준 화면의 위·아래·왼쪽·오른쪽|
+|`pane_up`, `pane_down`, `pane_left`, `pane_right`|기준 페인의 위·아래·왼쪽·오른쪽에 새 페인|
+|`new_workspace`|새 로컬 워크스페이스의 첫 화면|
+
+`OpenSurface` 동작에만 적용한다. 위치만 덮어써도 원래 핸들러 소유자와 실행 순서는 유지한다. 위치를 지우고 다시 불러오면 기본값으로 돌아간다. 모르는 값은 다시 불러오기를 거절하고 직전 설정을 유지한다.
+
+분할 기준은 요청한 화면이다. 요청 화면을 생략했으면 입력 때 지정한 페인의 선택 화면을 사용하고, 페인도 지정하지 않았으면 현재 포커스된 화면을 사용한다. 지정한 대상이 사라지면 다른 화면으로 바꾸지 않는다. [열 수 없는 자리](#열-수-없는-자리)에서는 새 로컬 워크스페이스가 우선한다. 원격 파일은 기존 원격 탭 동작을 유지한다. 이 설정으로 에이전트에게 선택을 바꿀 권한이 생기지 않는다.
+
+기본값인 새 탭에서 origin과 결과 자리(`FileResultPlace`)는 다른 값이다. origin은 파일을 읽을 곳(로컬·원격)이고, 결과 자리는 결과 탭을 열 곳이다.
 사용자 입력은 결과 자리를 입력 때 정한다. 파일 열기 피커(Tools 메뉴·단축키)·끌어 놓기·터미널 로컬 링크와 그 연결 동작은
 입력 때의 pane에 열고, 처리 기다림·picker 선택 동안 포커스가 옮겨져도 그 pane이다. 끌어 놓기가 surface 밖(pane의 탭 바 등)에 놓이면 그 위치의 pane이다. 그 pane이 사라졌으면 열지 않는다.
 원격에서 받은 파일은 늘 새 로컬 workspace에 연다. 결과 자리를 정하지 않은 요청(IPC `file_handler.dispatch` 등)은

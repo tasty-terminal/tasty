@@ -35,7 +35,7 @@ fn probed(result: Result<String, String>) -> Job {
     Job {
         id: DetectionId(7),
         name: "original".into(),
-        cancel: tasty_ssh::SshCancel::new(),
+        cancel: crate::ssh::SshCancel::new(),
         stage: Stage::Probing {
             original: RemoteProfile::new("original", "ssh"),
             root: PathBuf::from("owned-root"),

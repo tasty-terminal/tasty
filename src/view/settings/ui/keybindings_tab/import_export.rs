@@ -81,6 +81,7 @@ pub(crate) enum ImportExportRequest {
 
 /// 읽어 들인 번들.
 struct Preview {
+    has_sub_events: bool,
     file_name: String,
     keybindings: KeybindingSettings,
     overrides: PluginShortcutOverrides,
@@ -333,6 +334,7 @@ impl ImportExportState {
             tasty_settings::keybindings::os_keys::ReservedOs::current(),
         ));
         self.preview = Some(Preview {
+            has_sub_events: decoded.has_sub_events,
             file_name: path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -356,6 +358,7 @@ impl ImportExportState {
         let (kb, ov) = (&preview.keybindings, &preview.overrides);
         let keys: Vec<RowKey> = row_keys(&settings.keybindings, kb, ov)
             .into_iter()
+            .filter(|k| preview.has_sub_events || !matches!(k, RowKey::SubEvent(_)))
             .filter(|k| !self.deselected.contains(k))
             .collect();
         apply_rows(&keys, &mut settings.keybindings, plugin_draft, kb, ov);

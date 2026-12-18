@@ -60,7 +60,7 @@ impl EngineSession {
         settings: Settings,
         registries: super::super::registries::RuntimeRegistries,
     ) -> anyhow::Result<Self> {
-        Self::assemble(spec, settings, Some(registries))
+        Self::assemble(spec, settings, Some(registries), None)
     }
 
     #[cfg(test)]
@@ -68,13 +68,24 @@ impl EngineSession {
         spec: EngineSessionSpec,
         settings: Settings,
     ) -> anyhow::Result<Self> {
-        Self::assemble(spec, settings, None)
+        Self::assemble(spec, settings, None, None)
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn for_window(
+        spec: EngineSessionSpec,
+        settings: Settings,
+        registries: super::super::registries::RuntimeRegistries,
+        display: Option<crate::runtime::layout_stream::DisplayId>,
+    ) -> anyhow::Result<Self> {
+        Self::assemble(spec, settings, Some(registries), display)
     }
 
     fn assemble(
         spec: EngineSessionSpec,
         settings: Settings,
         registries: Option<super::super::registries::RuntimeRegistries>,
+        display: Option<crate::runtime::layout_stream::DisplayId>,
     ) -> anyhow::Result<Self> {
         // CoreState와 실행 자원이 파일을 읽기 전에 검사 홈을 설정한다.
         #[cfg(test)]
@@ -135,7 +146,11 @@ impl EngineSession {
             #[cfg(all(test, feature = "gui"))]
             test_host_commands: None,
         };
-        session.runtime.child_terminals.bind_slot(layout_slot);
+        session.persistence.display = display;
+        session
+            .runtime
+            .child_terminals
+            .bind_owner(session.persistence.layout_stream());
 
         Ok(session)
     }

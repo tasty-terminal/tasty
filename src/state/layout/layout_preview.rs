@@ -228,14 +228,17 @@ impl LayoutPreviews {
         scale: f32,
     ) -> tasty_model::TreeGeometry<u32> {
         tree.preview_geometry(rect, scale, &|path, ratio| {
-            self.entries
-                .iter()
-                .rev()
-                .find(|entry| {
-                    entry.commit.target == target && entry.commit.path == path && entry.valid(core)
-                })
-                .map_or(ratio, |entry| entry.commit.ratio)
+            self.ratio_at(core, target, path, ratio)
         })
+    }
+    fn ratio_at(&self, core: &CoreState, target: LayoutTarget, path: &[bool], ratio: f32) -> f32 {
+        self.entries
+            .iter()
+            .rev()
+            .find(|entry| {
+                entry.commit.target == target && entry.commit.path == path && entry.valid(core)
+            })
+            .map_or(ratio, |entry| entry.commit.ratio)
     }
 }
 
@@ -286,6 +289,52 @@ pub(crate) fn surface_regions<'a>(
 }
 
 impl crate::state::MainViewState {
+    fn closing_geometry<T: BinaryTree<Id = u32>>(
+        &self,
+        core: &CoreState,
+        target: LayoutTarget,
+        tree: &T,
+        rect: PhysicalRect,
+        scale: f32,
+    ) -> Option<tasty_model::TreeGeometry<u32>> {
+        if self.closing.is_empty() {
+            return None;
+        }
+        let hidden = match target {
+            LayoutTarget::Tab(_) => std::borrow::Cow::Borrowed(&self.closing),
+            LayoutTarget::Workspace(_) => std::borrow::Cow::Owned(
+                self.closing
+                    .iter()
+                    .filter_map(|id| core.find_pane_for_surface(*id))
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .into_iter()
+                    .filter(|id| {
+                        core.find_pane_by_id(*id).is_some_and(|pane| {
+                            pane.all_surface_ids()
+                                .iter()
+                                .all(|s| self.closing.contains(s))
+                        })
+                    })
+                    .collect(),
+            ),
+        };
+        fn survives<T: BinaryTree<Id = u32>>(
+            node: &T,
+            hidden: &std::collections::BTreeSet<u32>,
+        ) -> bool {
+            match node.split_parts() {
+                None => node.leaf_id().is_some_and(|id| !hidden.contains(&id)),
+                Some((_, _, a, b)) => survives(a, hidden) || survives(b, hidden),
+            }
+        }
+        Some(tree.visible_geometry(
+            rect,
+            scale,
+            &|path, r| self.layout_previews.ratio_at(core, target, path, r),
+            &|node| survives(node, &hidden),
+        ))
+    }
+
     pub(crate) fn pane_rects(
         &self,
         core: &CoreState,
@@ -311,7 +360,9 @@ impl crate::state::MainViewState {
         scale: f32,
     ) -> Vec<(u32, PhysicalRect)> {
         let target = LayoutTarget::Workspace(workspace.id);
-        if self.layout_previews.has(core, target) {
+        if let Some(g) = self.closing_geometry(core, target, workspace.pane_layout(), rect, scale) {
+            g.leaves
+        } else if self.layout_previews.has(core, target) {
             self.layout_previews
                 .geometry(core, target, workspace.pane_layout(), rect, scale)
                 .leaves
@@ -362,7 +413,20 @@ impl crate::state::MainViewState {
         rect: PhysicalRect,
         scale: f32,
     ) -> Vec<crate::model::SurfaceRegion<'a>> {
-        let mut regions = surface_regions(Some(&self.layout_previews), core, tab, rect, scale);
+        let mut regions = if let Some(g) =
+            self.closing_geometry(core, LayoutTarget::Tab(tab.id), tab.layout(), rect, scale)
+        {
+            g.leaves
+                .into_iter()
+                .filter_map(|(id, rect)| {
+                    tab.layout()
+                        .find_surface(id)
+                        .map(|surface| crate::model::SurfaceRegion { id, rect, surface })
+                })
+                .collect()
+        } else {
+            surface_regions(Some(&self.layout_previews), core, tab, rect, scale)
+        };
         let (geometry, _) = self.attach_pending.surface_geometry(
             core,
             tab.id,
@@ -390,7 +454,10 @@ impl crate::state::MainViewState {
         scale: f32,
     ) -> Option<Vec<(u32, tasty_model::NodeKey, PhysicalRect)>> {
         let target = LayoutTarget::Tab(tab.id);
-        let leaves = if self.layout_previews.has(core, target) {
+        let leaves = if let Some(g) = self.closing_geometry(core, target, tab.layout(), rect, scale)
+        {
+            g.leaves
+        } else if self.layout_previews.has(core, target) {
             self.layout_previews
                 .geometry(core, target, tab.layout(), rect, scale)
                 .leaves
@@ -399,6 +466,7 @@ impl crate::state::MainViewState {
         };
         let mut keys = Vec::new();
         leaf_keys(tab.layout(), &mut keys);
+        keys.retain(|(id, _)| !self.closing.contains(id));
         if keys.len() != leaves.len() || keys.iter().zip(&leaves).any(|((id, _), (l, _))| id != l) {
             return None;
         }
@@ -427,10 +495,21 @@ impl crate::state::MainViewState {
         scale: f32,
     ) -> Vec<PhysicalRect> {
         let target = LayoutTarget::Workspace(workspace.id);
-        if self.layout_previews.has(core, target) {
-            self.layout_previews
-                .geometry(core, target, workspace.pane_layout(), rect, scale)
-                .dividers
+        if let Some(g) = self
+            .closing_geometry(core, target, workspace.pane_layout(), rect, scale)
+            .or_else(|| {
+                self.layout_previews.has(core, target).then(|| {
+                    self.layout_previews.geometry(
+                        core,
+                        target,
+                        workspace.pane_layout(),
+                        rect,
+                        scale,
+                    )
+                })
+            })
+        {
+            g.dividers
                 .into_iter()
                 .map(|(_, info, ratio)| {
                     divider_rect(info, ratio, crate::model::PaneNode::border_width(scale))
@@ -449,10 +528,16 @@ impl crate::state::MainViewState {
         scale: f32,
     ) -> Vec<PhysicalRect> {
         let target = LayoutTarget::Tab(tab.id);
-        if self.layout_previews.has(core, target) {
-            self.layout_previews
-                .geometry(core, target, tab.layout(), rect, scale)
-                .dividers
+        if let Some(g) = self
+            .closing_geometry(core, target, tab.layout(), rect, scale)
+            .or_else(|| {
+                self.layout_previews.has(core, target).then(|| {
+                    self.layout_previews
+                        .geometry(core, target, tab.layout(), rect, scale)
+                })
+            })
+        {
+            g.dividers
                 .into_iter()
                 .map(|(_, info, ratio)| {
                     divider_rect(

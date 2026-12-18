@@ -631,6 +631,9 @@ coalesce_interval_label = "通知統合間隔 (ms):"
 bell_notification = "ベル通知を表示"
 
 [settings.keybindings]
+pop_out_workspace_label = "ワークスペースを表示ウィンドウに切り出す:"
+move_workspace_here_label = "ワークスペースをここへ移動:"
+move_workspace_label = "ワークスペースを移動:"
 alt_key_label = "Alt キーの割り当て:"
 alt_key_desc = "保存済みのショートカットはそのままで、実際に押すキーだけが変わります。`alt` は選択したキー、`extra` はもう一方のキーを使います。"
 alt_key_cmd = "Cmd"
@@ -808,7 +811,7 @@ ie_export_unknown_title = "エクスポート結果不明"
 ie_export_unknown_body = "{} — エクスポート結果を確認できませんでした。再試行する前にファイルを確認してください。"
 ie_export_choose_another = "別の場所を選ぶ…"
 ie_export_chooser_title = "エクスポート先…"
-ie_export_desc = "一般、クイック切り替え、スクリプト、プラグインごとのショートカット設定を 1 つのファイルに保存します。"
+ie_export_desc = "一般、クイック切り替え、スクリプト、プラグインごとのショートカット設定、サブイベントを 1 つのファイルに保存します。"
 ie_export_failure_body = "{} — {} 何も書き込まれていません。"
 ie_export_failure_denied = "そこに書き込む権限がありません。"
 ie_export_failure_disk_full = "ディスクの空き容量がありません。"
@@ -825,6 +828,7 @@ ie_group_counts = "変更 {} · 全 {}"
 ie_group_general = "一般のショートカット"
 ie_group_plugins = "プラグイン別のショートカット設定"
 ie_group_quickswitch = "クイック切り替え (グループ別)"
+ie_group_sub_events = "サブイベント"
 ie_group_scripts = "スクリプトのショートカット"
 ie_import_button = "インポート…"
 ie_import_chooser_title = "ショートカットファイルを開く"
@@ -839,6 +843,7 @@ ie_preview_intro = "{} — {}/{} 件のショートカットが異なり、{} �
 ie_show_all = "すべて表示 ({})"
 
 [settings.keybindings.subtab]
+sub_events = "サブイベント"
 alt_key = "Alt キー"
 general = "一般"
 workspace = "ワークスペース"
@@ -906,6 +911,9 @@ workspaces_heading = "ワークスペース"
 running_surfaces_tooltip = "実行中のサーフェス: {}個"
 
 [context_menu]
+pop_out_workspace = "表示ウィンドウに切り出す"
+move_workspace_here = "ワークスペースをここへ移動"
+move_workspace = "ワークスペースを移動"
 rename_title = "名前の変更"
 rename_subtitle = "サブタイトルの変更"
 move_up = "上へ移動"
@@ -922,6 +930,8 @@ new_category_heading = "新しいカテゴリ"
 category_heading = "カテゴリ名の変更"
 
 [tab_context_menu]
+pop_out_pane = "ペインを表示ウィンドウに切り出す"
+pop_out_tab = "タブを表示ウィンドウに切り出す"
 rename = "タブ名を変更"
 close = "タブを閉じる"
 move_left = "左へ移動"
@@ -949,6 +959,7 @@ link_copy = "コピー"
 link_open_with = "プログラムから開く"
 
 [surface_context_menu]
+pop_out = "表示ウィンドウに切り出す"
 move = "サーフェスを移動"
 move_here = "サーフェスをここへ移動"
 
@@ -1393,6 +1404,10 @@ failed = "スクリプト '{}' が失敗しました: {}"
 timed_out = "スクリプト '{}' は実行時間の上限を超えたため停止しました"
 
 [empty_surface]
+power_on = "オンにする"
+power_off = "オフにする"
+stop_terminal = "プロセスを終了してオフにする"
+powered_off = "オフ · {}"
 reason_plugin_disabled = "プラグイン「{}」が無効になっているため、このサーフェスを表示できません。"
 reason_plugin_removed = "プラグイン「{}」がアンインストールされたため、このサーフェスを表示できません。"
 reason_plugin_disconnected = "プラグイン「{}」が応答しなくなったため、このサーフェスを表示できません。"
@@ -1486,6 +1501,7 @@ trigger_remove = "トリガーを削除"
 no_image = "画像が読み込まれていません"
 
 [toast]
+workspace_cut = "置き換えるワークスペースを右クリックして「ワークスペースをここに移動」を選択します。"
 font_rejected = "フォントを読み込めませんでした: {}。別のフォントで表示します。"
 action_failed = "要求された操作を完了できませんでした。"
 layout_failed = "レイアウトの変更を適用できませんでした。"
@@ -2017,6 +2033,18 @@ held_title = "別の場所で接続中"
 held_body = "この画面は別のクライアントが占有しています。"
 held_workspace_title = "ワークスペース接続中"
 held_workspace_body = "このワークスペースは別のクライアントが接続しています。"
+share_layout = "レイアウトを共有"
+stop_sharing_layout = "レイアウトの共有を停止"
+share_layout_hint = "この端末でもレイアウトを変更できます。ターミナル入力は接続した端末に限られます。"
+disconnected_summary = "接続が切れました"
+offer_title = "リモートのワークスペースまたは端末を表示しますか？"
+offer_body = "デバイス {} がワークスペースまたは端末を共有しようとしています。今回の接続を許可しますか？"
+offer_allow = "今回のみ許可"
+offer_deny = "拒否"
+held_summary = "別の端末で使用中"
+minimized_summary = "最小化中"
+view_readonly = "読み取り専用で表示"
+minimize_view = "表示を最小化"
 force_detach = "強制切断"
 force_detach_confirm_title = "このワークスペースの接続を切断しますか？"
 force_detach_confirm_body = "{} に接続中のクライアントのセッションを終了し、ミラー画面を閉じます。このワークスペースは再び編集したり閉じたりできます。"
@@ -2458,6 +2486,11 @@ retry_all = "すべて再試行"
 dismiss = "閉じる"
 
 [remote_attach]
+terminal_only = "端末 #{} のみ提供"
+offer_terminal_summary = "相手はこの端末のみ表示して操作できます。"
+offer_current = "現在のワークスペースを提供"
+offer_summary = "相手が許可すると、このワークスペースを表示して操作できます。"
+offer_send = "提案を送信"
 heading = "リモートワークスペースを追加"
 close = "閉じる"
 attach_profiles = "アタッチプロファイル"
@@ -3068,8 +3101,17 @@ about = "ワークスペース一覧"
 [cli.help._root.list.windows]
 about = "すべてのウィンドウ一覧"
 
+[cli.help._root.list.pins]
+about = "ディスプレイウィンドウの固定一覧を表示"
+
+[cli.help._root.list.pins.arg.window]
+help = "ディスプレイウィンドウ ID"
+
 [cli.help._root.list.tree]
 about = "ワークスペース・ペイン・タブをツリー表示する"
+
+[cli.help._root.list.tree.arg.all]
+help = "すべてのウィンドウと保存したレイアウトを含める"
 
 [cli.help._root.list.surfaces]
 about = "全ワークスペースのサーフェス（ターミナル）一覧"
@@ -3269,6 +3311,42 @@ help = "URL（html 種別のとき）"
 [cli.help._root.remote]
 about = "別ホストのサーフェス・ワークスペースにリモート（SSH）で attach する — `remote attach`"
 
+[cli.help._root.remote.release-marker]
+about = "親子関係を維持して個別の占有表示を消します"
+
+[cli.help._root.remote.release-marker.arg.surface]
+help = "ローカルサーフェス ID"
+
+[cli.help._root.remote.release-marker.arg.granted_seq]
+help = "attach.list に表示される現在の占有番号"
+
+[cli.help._root.remote.control]
+about = "占有中のレイアウト編集を共有します。端末入力は占有者のみ可能です"
+
+[cli.help._root.remote.control.arg.workspace]
+help = "ローカルワークスペース ID"
+
+[cli.help._root.remote.control.arg.granted_seq]
+help = "attach.list に表示される現在の占有番号"
+
+[cli.help._root.remote.control.arg.shared]
+help = "true の場合は双方のレイアウト編集を許可"
+
+[cli.help._root.remote.occupy]
+about = "フォーカスや入力権限を変えずにワークスペースを占有中と表示します"
+
+[cli.help._root.remote.occupy.arg.workspace]
+help = "ローカルワークスペース ID"
+
+[cli.help._root.remote.release]
+about = "接続を保ったままワークスペースの占有表示を消します"
+
+[cli.help._root.remote.release.arg.workspace]
+help = "ローカルワークスペース ID"
+
+[cli.help._root.remote.attach.arg.reverse]
+help = "保存済みの相手にローカルのワークスペースまたは端末を一つ提供します"
+
 [cli.help._root.remote.attach]
 about = "保存済みのプロファイルでリモートのサーフェスまたはワークスペースに接続します"
 long = "保存済みのプロファイルでリモートのサーフェスまたはワークスペースに接続します\n\n--profile <NAME> で保存済みの tasty-attach プロファイルを選択します。接続とポート検出の設定はプロファイルから読み込みます。"
@@ -3298,7 +3376,7 @@ help = "保存済みの tasty-attach プロファイル名"
 help = "自動再接続を無効化（既定ではSSH切断時に待機時間を延ばしながら再接続）"
 
 [cli.help._root.remote.attach.arg.into_gui]
-help = "フォーカスを移さずにローカル GUI でリモートのワークスペースをミラーします。--workspace または --new-workspace を指定します。接続結果を待ちます。"
+help = "フォーカスを移さずにローカル GUI でリモートのワークスペースをミラーします。--workspace、--new-workspace、または --reverse と端末 ID を指定します。接続結果を待ちます。"
 
 [cli.help._root.remote.attach.arg.target_port]
 help = "`--into-gui` 用のリモートtastyサーバーのループバックポート（GUIの接続先）"
@@ -3602,6 +3680,15 @@ long = "サーフェスの所属ペインとツリー内に残っているかを
 
 [cli.help._root.surface.locate.arg.surface]
 help = "サーフェスID（必須）"
+
+[cli.help._root.surface.power]
+about = "ローカル画面を同じ位置で停止または再起動します"
+
+[cli.help._root.surface.power.arg.surface]
+help = "対象の画面 ID"
+
+[cli.help._root.surface.power.arg.state]
+help = "電源状態"
 
 [cli.help._root.surface.open-file]
 about = "登録した種類で既存のサーフェスにファイルを開きます"
@@ -7615,6 +7702,9 @@ help = "選択した範囲の通知をすべて既読にする"
 help = "閉じたワークスペースも含めて発信元ワークスペース ID で絞り込む"
 
 [attach.pending]
+conversion_error = "画面を変更できませんでした。クリックまたは Esc キーで閉じます。"
+creation_error = "画面を作成できませんでした"
+dismiss_error = "閉じる"
 split_surface = "サーフェスを分割"
 split_pane = "ペインを分割"
 close_surface = "サーフェスを閉じる"
@@ -7671,6 +7761,10 @@ continue = "続行"
 close = "閉じる"
 
 [recovery]
+cleanup_pending_title = "リソースの解放を確認中"
+cleanup_pending_body = "レイアウトは変更されましたが、以前のリソースが解放されたか確認できませんでした。引き続き確認します。"
+undo_disk_full_title = "閉じた項目を保存できませんでした"
+undo_disk_full_body = "ディスクの空き容量が不足しています。この項目は再度開けません。"
 multiple_title = "データの復元または保存で問題が発生しました"
 surface_payload_title = "タブを1つ復元できませんでした"
 surface_payload_body = "ワークスペース「{}」の surface {} は保存された内容を読み取れなかったため、空の状態で起動しました。保存されたデータはそのまま残っています。原因: {}"
@@ -8041,3 +8135,36 @@ installing = "インストール中…"
 canceled = "確認がキャンセルされました。"
 failed = "システムによる確認に失敗しました。{}"
 unavailable = "システムで利用できる認証方法がありません。{}"
+
+[settings.keybindings.sub_event]
+intro = "メインウィンドウでサブイベントのショートカットを押すと、そこに連結されたすべての表示ウィンドウでのみアクションが実行されます。"
+slot_label = "サブイベント {}:"
+action_send_key = "キーを送信"
+action_next_tab = "次のタブ"
+action_prev_tab = "前のタブ"
+
+[display_window]
+new = "新規表示ウィンドウ"
+list_menu_item = "表示ウィンドウ…"
+list_title = "表示ウィンドウ"
+list_empty_title = "表示ウィンドウのレイアウトなし"
+list_empty_body = "表示ウィンドウを閉じてもレイアウトはここに残るので、再度開けます。"
+list_state_open = "開いている"
+list_open = "開く"
+list_show = "前面に表示"
+list_delete = "削除"
+list_delete_disabled = "レイアウトを削除するには、先にウィンドウを閉じてください。"
+delete_title = "レイアウトを削除しますか？"
+delete_body = "「{}」のレイアウトを削除します。この操作は取り消せません。"
+delete_confirm = "削除"
+attach_to_main = "メインウィンドウに連結"
+attach_to = "連結先"
+attach_window = "ウィンドウ {} · {}"
+attach_no_main = "開いているメインウィンドウがありません。"
+detach = "メインウィンドウとの連結を解除"
+pin_workspace = "メインウィンドウの現在のワークスペースにピン留め"
+pin_pane = "メインウィンドウの現在のペインにピン留め"
+pin_tab = "メインウィンドウの現在のタブにピン留め"
+pin_surface = "メインウィンドウの現在のサーフェスにピン留め"
+unpin = "ピン留めを解除"
+unpin_disabled = "このタブはピン留めされていません。"

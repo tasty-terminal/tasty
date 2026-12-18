@@ -263,7 +263,7 @@ fn a_held_structure_command_of_a_failed_draft_is_dropped() {
     assert_eq!(state.attach_pending.deferred.waiting_for(id), 1);
     let entry = &state.attach_pending.entries[0];
     entry.receipt.bind(0);
-    let epoch = entry.epoch.clone();
+    let epoch = entry.epoch.clone().unwrap();
     state.attach_pending.result(&epoch, 0, None, false);
     state.attach_pending.retain(&engine.core_state);
     assert_eq!(state.attach_pending.deferred.waiting_for(id), 0);
@@ -416,7 +416,7 @@ fn an_open_surface_command_for_a_finished_draft_is_neither_run_nor_announced() {
     let target = state.command_target(&read);
     let entry = &state.attach_pending.entries[0];
     entry.receipt.bind(0);
-    let epoch = entry.epoch.clone();
+    let epoch = entry.epoch.clone().unwrap();
     state.attach_pending.result(&epoch, 0, None, false);
     state.attach_pending.retain(&engine.core_state);
     let mut notified = 0;

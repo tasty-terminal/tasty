@@ -167,8 +167,6 @@ impl GpuState {
                         // 타이틀바를 먼저 등록해 사이드바가 그 아래에서 시작하게 한다.
                         ui::titlebar::draw_titlebar(ctx, state, window, proxy);
                         let plugin_alert = plugin_manager.map_or(0, |m| m.attention_count());
-                        // 닫힌 대상의 이동 대기 표시와 "이곳으로 이동" 메뉴가 남지 않게 한다.
-                        ui::move_source::clear_if_target_closed(engine, &mut state.pending_move);
                         ui::draw_ui(ctx, state, engine, scale_factor, plugin_alert);
                         ui::draw_pane_dividers(ctx, dividers, scale_factor);
                         tab_bar_layers = ui::draw_pane_tab_bars(
@@ -192,7 +190,7 @@ impl GpuState {
                         ui::draw_egui_panels(ctx, state, engine, pane_rects, scale_factor);
                         // 탭 바와 점유 테두리 뒤에 그려 대상 rect에서 가장 마지막에 둔다.
                         let move_mark = ui::move_source::resolve(
-                            state.pending_move,
+                            state.move_slot.get(),
                             &state.navigation,
                             engine,
                             state.active_workspace_index(engine),

@@ -204,6 +204,11 @@ impl RegistryData {
                 Ok(None)
             }
             #[cfg(feature = "gui")]
+            persistence::Operation::Reassign(owners) => {
+                self.reassign(&owners);
+                Ok(None)
+            }
+            #[cfg(feature = "gui")]
             persistence::Operation::Prune(keep) => {
                 self.prune_owners(&keep);
                 Ok(None)
@@ -220,6 +225,7 @@ impl RegistryData {
     }
 
     /// 메인 슬롯 engine 의 [`Self::bind_owner`].
+    #[cfg(test)]
     pub(crate) fn bind_slot(&mut self, slot: Option<u32>) {
         self.bind_owner(slot.map(LayoutStream::Slot));
     }
@@ -239,6 +245,21 @@ impl RegistryData {
     }
 
     /// 항목 surface 가 속한 레이아웃. 소속 표시가 없는 이전 형식 항목은 `None`이다.
+    #[cfg(feature = "gui")]
+    pub(super) fn reassign(&mut self, owners: &std::collections::BTreeMap<u32, LayoutStream>) {
+        let registered = self.surfaces();
+        for (&id, &owner) in owners {
+            if registered.contains(&id) {
+                self.tag_owner(id, owner);
+                if self.owner == Some(owner) {
+                    self.owned.insert(id);
+                } else {
+                    self.owned.remove(&id);
+                }
+            }
+        }
+    }
+
     pub(super) fn owner_of(&self, surface: u32) -> Option<LayoutStream> {
         self.slot_of
             .get(&surface)
@@ -323,7 +344,7 @@ impl RegistryData {
 
     #[cfg(feature = "gui")]
     fn prune_owners(&mut self, keep: &KeepOwners) {
-        if let Some(owner) = self.owner {
+        if let Some(owner @ LayoutStream::Slot(_)) = self.owner {
             // 두 표 어디에도 소속이 없는 이전 형식 항목만 이 engine 에 넣는다.
             for surface in self.surfaces() {
                 if self.owner_of(surface).is_none() {
@@ -1406,6 +1427,12 @@ mod tests {
         let mut legacy = RegistryData::load();
         legacy.register_child(7, entry(8, 0));
         legacy.save();
+        let mut display = RegistryData::load();
+        display.bind_owner(Some(LayoutStream::Display(
+            crate::runtime::layout_stream::DisplayId(1),
+        )));
+        display.forget_owners_except(&keep_slots(&[1, 2]));
+        assert_eq!(RegistryData::load().owner_of(8), None);
         let mut second = window(2);
         second.register_child(1026, entry(1028, 0));
         second.save();

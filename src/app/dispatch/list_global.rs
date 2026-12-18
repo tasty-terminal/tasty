@@ -171,7 +171,7 @@ impl App {
             }
             "attach.list" => Some(self.collect_fields(
                 id,
-                ("attached", "workspaces"),
+                &["attached", "workspaces", "soft_workspaces", "soft_surfaces"],
                 |_c, _s, e, id| attach::handle_list(&e.read(), id),
             )),
             _ => None,
@@ -218,12 +218,7 @@ impl App {
     }
 
     /// 한 engine에서 핸들러를 한 번만 호출해 두 배열을 같은 응답에서 꺼낸다.
-    fn collect_fields<F>(
-        &mut self,
-        id: serde_json::Value,
-        fields: (&str, &str),
-        f: F,
-    ) -> JsonRpcResponse
+    fn collect_fields<F>(&mut self, id: serde_json::Value, fields: &[&str], f: F) -> JsonRpcResponse
     where
         F: FnMut(
             &crate::app::services::AppServices,
@@ -232,11 +227,13 @@ impl App {
             serde_json::Value,
         ) -> JsonRpcResponse,
     {
-        let (a, b) = fields;
-        let mut merged = self.merge_fields(&id, f, &[a, b]);
-        let second = merged.pop().unwrap_or_default();
-        let first = merged.pop().unwrap_or_default();
-        JsonRpcResponse::success(id, json!({ a: first, b: second }))
+        let merged = self.merge_fields(&id, f, fields);
+        let result = fields
+            .iter()
+            .zip(merged)
+            .map(|(&key, values)| (key.to_owned(), serde_json::Value::Array(values)))
+            .collect();
+        JsonRpcResponse::success(id, serde_json::Value::Object(result))
     }
 
     /// engine마다 한 번 호출해 결과를 합친다. fields가 비면 응답 자체가 배열이다.

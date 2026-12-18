@@ -105,6 +105,11 @@ impl ApplicationHandler<AppEvent> for App {
                     boot.window.request_redraw();
                 }
             }
+            AppEvent::SubEvent(slot, targets) => self.run_sub_event(slot, targets),
+            AppEvent::MinimizeWindow(wid) => self.minimize_group(wid, true),
+            AppEvent::Display(request, completion) => {
+                self.dispatch_display(event_loop, request, completion)
+            }
             AppEvent::CreateWindow(origin, completion) => {
                 let outcome = self.create_new_window(event_loop, origin);
                 if let Some(pending) = self.pending_window.as_mut()
@@ -198,7 +203,6 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::AutoAttachReady => {
                 self.poll_remote_browsers();
                 self.drain_auto_attach_results();
-                self.drain_into_gui_checks();
             }
             AppEvent::ScreenshotCaptureReady => {
                 self.drain_screenshot_capture_results();
@@ -466,6 +470,7 @@ impl ApplicationHandler<AppEvent> for App {
             return;
         }
 
+        self.flush_close_previews();
         self.poll_journal_application();
         if !self.journal.pauses_observation() {
             self.poll_pending_window();
@@ -553,7 +558,6 @@ impl ApplicationHandler<AppEvent> for App {
         self.run_deferred_stream_rounds();
 
         // 방금 IPC가 만든 attach 요청을 이번 회차에 처리한다.
-        self.drain_into_gui_checks();
         self.dispatch_pending_gui_attach();
 
         // 사용자가 닫은 mirror의 연결도 정리해야 원격 점유가 남지 않는다.
@@ -616,6 +620,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_pending_picker_results();
         self.dispatch_pending_info_modal_requests();
         self.dispatch_pending_file_picker_results();
+        self.poll_reverse_offers();
         self.dispatch_pending_script_confirm();
         self.dispatch_plugin_popup_events();
         self.process_plugins_window_actions();
@@ -625,6 +630,13 @@ impl ApplicationHandler<AppEvent> for App {
         if setup {
             self.open_settings_with_setup(event_loop, true);
         }
+        self.move_slot
+            .reconcile(self.engines.graph_sessions().map(|s| &s.core_state));
+        for reply in self.journal.tree_retries() {
+            self.read_window_tree(reply, true);
+        }
+        self.refresh_display_menus();
+        self.update_display_lists(event_loop);
         self.process_pending_open_preset_window(event_loop);
         // 위 intent·생명주기 적용이 바꾼 키 쥘 곳을 native 입력을 펌프하기 전에 게시한다.
         self.publish_webview_key_holders(None);
@@ -807,7 +819,7 @@ impl App {
         if let Some(ref mgr) = self.plugin_manager {
             for mut engine in engines_mut!(self).parked() {
                 for &sid in invalidated {
-                    engine.remote.mesh_mirror.mark_invalidated(sid);
+                    engine.remote.host.mesh_mirror.mark_invalidated(sid);
                 }
                 crate::plugin_bridge::mesh_forward::forward_mesh_frames_for_engine(
                     &mut engine,
@@ -1312,6 +1324,8 @@ impl App {
     }
 
     fn handle_window_focused(&mut self, id: WindowId) {
+        self.restack_linked_displays(id);
+        self.relay_focus(id);
         // focused_view_id는 모달이 아닌 MainView를 가리킨다.
         let is_main = self
             .view
@@ -1358,6 +1372,20 @@ impl App {
         self.sync_auxiliary_toast_lifetime(id);
         self.sync_auxiliary_edit_bindings(id);
         let modal_active = self.view.is_modal_active();
+        let prior = if matches!(
+            event,
+            WindowEvent::KeyboardInput {
+                is_synthetic: false,
+                ..
+            } | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+        ) {
+            self.engines
+                .of_window(id)
+                .and_then(|e| self.linked_selection(e).map(|before| (e, before)))
+        } else {
+            None
+        };
         let action = {
             if let Some(w) = self.view.views.get_mut(&id) {
                 let engine = self.engines.window_read(id);
@@ -1374,6 +1402,9 @@ impl App {
                 ViewAction::None
             }
         };
+        if let Some((engine, before)) = prior {
+            self.relay_selection(engine, Some(before));
+        }
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
             let request = self
@@ -1454,10 +1485,14 @@ impl App {
             match crate::view::unbox_main(w) {
                 // 마지막 MainView는 engine을 park하므로 레이아웃 슬롯 점유도 유지한다.
                 Some(main_box) if was_last_main => {
+                    self.close_linked_windows(id, tasty_plugin_protocol::LifecycleReason::User);
                     tracing::info!("last main window closed via request, parking state");
                     self.park_main_window(id, main_box);
                 }
-                Some(main_box) => self.retire_main_window(id, main_box),
+                Some(main_box) => {
+                    self.close_linked_windows(id, tasty_plugin_protocol::LifecycleReason::User);
+                    self.retire_main_window(id, main_box);
+                }
                 None => {}
             }
         }
@@ -1555,6 +1590,15 @@ impl App {
         id: WindowId,
         reason: tasty_plugin_protocol::LifecycleReason,
     ) {
+        if matches!(reason, tasty_plugin_protocol::LifecycleReason::User) {
+            self.relay_window(
+                id,
+                tasty_plugin_protocol::events::payloads::RelayEvent::Closed,
+                crate::app::display::relay::Origin::User,
+                serde_json::json!({}),
+            );
+        }
+        self.close_linked_windows(id, reason);
         // engine이 drop되기 전에 슬롯을 마무리하고 닫기 통지를 보낸다.
         self.pending_focus_hint_clear.remove(&id);
         // 창 맵에 없던 창(이미 닫힘)이면 닫기 통지를 다시 내지 않는다. 입구 판정을 거치지 않은 호출자 몫의 방어다.
@@ -1607,9 +1651,9 @@ impl App {
             for &cid in clients {
                 engine.live.occupancy.release_all_for_client(cid);
                 engine.remote.forget_client_structures(cid);
-                engine.remote.bulk_transfers.clear_client(cid);
-                engine.remote.capture_uploads.clear_client(cid);
-                engine.remote.mesh_mirror.remove_for_client(cid);
+                engine.remote.host.bulk_transfers.clear_client(cid);
+                engine.remote.host.capture_uploads.clear_client(cid);
+                engine.remote.host.mesh_mirror.remove_for_client(cid);
             }
         }
     }
@@ -1617,17 +1661,7 @@ impl App {
     pub(crate) fn apply_stream_outcome(&mut self, mut outcome: PumpOutcome) {
         let hub = self.stream_hub.clone();
 
-        // 같은 배치의 재attach가 곧 해제될 holder 때문에 거절되지 않게 먼저 끊김을 표시한다.
-        self.mark_disconnected_clients(&outcome.disconnected);
-        self.apply_attach_requests_batch(&mut outcome, &hub);
-        self.apply_input_events_batch(outcome.input_events.drain(..), &hub);
-        self.apply_forwarded_batch(&mut outcome, &hub);
-        self.apply_mesh_batch(&mut outcome, &hub);
-        self.apply_content_batch(&mut outcome, &hub);
-
-        if !outcome.disconnected.is_empty() {
-            self.release_attach_for_disconnected(&outcome.disconnected);
-        }
+        tasty_attach_host::router::apply(self, &hub, &mut outcome);
 
         // 점유 변경 직후 readonly 화면을 갱신해 다음 주기 확인까지 빈 화면으로 남지 않게 한다.
         for (_, main, mut engine) in self.engines_mut().window_pairs() {
@@ -1635,7 +1669,7 @@ impl App {
             engine.refresh_attach_presentation(&main.state.navigation);
             engine.push_structure_changes();
             if engine.refresh_readonly_views(main.presentation.selection.mouse.as_ref())
-                || engine.remote.mesh_mirror.needs_texture_redraw()
+                || engine.remote.host.mesh_mirror.needs_texture_redraw()
             {
                 main.mark_dirty();
             }
@@ -1644,20 +1678,6 @@ impl App {
             state.reconcile_presentation(engine.core);
             engine.refresh_attach_presentation(&state.navigation);
             engine.push_structure_changes();
-        }
-    }
-
-    fn apply_attach_requests_batch(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
-        use crate::app::attach_activation::Target;
-        for (client_id, surface_id) in outcome.attach_requests.drain(..) {
-            if !self.attach_on_owning_engine(Target::Surface(surface_id), client_id, hub) {
-                crate::remote::server::reject_attach(hub, client_id, "not_found", None);
-            }
-        }
-        for (client_id, workspace_id) in outcome.workspace_attach_requests.drain(..) {
-            if !self.attach_on_owning_engine(Target::Workspace(workspace_id), client_id, hub) {
-                crate::remote::server::reject_attach(hub, client_id, "workspace_not_found", None);
-            }
         }
     }
 
@@ -1699,6 +1719,11 @@ impl App {
 
     fn apply_content_batch(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
         self.apply_html_batch(outcome, hub);
+        for (client, msg) in outcome.explorer_navigation.drain(..) {
+            self.any_engine(|engine| {
+                crate::remote::explorer_navigation::receive(engine, client, &msg)
+            });
+        }
         for (client_id, msg) in outcome.capture_uploads.drain(..) {
             self.apply_capture_upload_msg(client_id, msg, hub);
         }
@@ -1806,14 +1831,11 @@ impl App {
         client: u32,
         hub: &tasty_ipc::stream_hub::StreamHub,
     ) -> bool {
-        use crate::app::attach_activation::Target;
+        use tasty_attach_host::model::HostModel;
         let Some(session) = self
             .engines
             .all_sessions_mut()
-            .find(|session| match target {
-                Target::Surface(surface) => session.core_state.has_surface(surface),
-                Target::Workspace(workspace) => session.core_state.has_workspace(workspace),
-            })
+            .find(|session| session.as_ref().owns(target))
         else {
             return false;
         };
@@ -1885,6 +1907,7 @@ impl App {
             ) {
                 session
                     .remote
+                    .host
                     .pending_structure_replies
                     .insert(ticket, workspace);
             }
@@ -2461,6 +2484,35 @@ fn boot_shell_usable(settings: &crate::settings::Settings) -> bool {
 fn exit_from_boot_error() -> ! {
     crate::boot::single_instance::instance_file::remove_owned();
     std::process::exit(1);
+}
+
+impl tasty_attach_host::router::HostRouter for App {
+    fn mark_disconnected(&mut self, ids: &[u32]) {
+        self.mark_disconnected_clients(ids);
+    }
+    fn begin(
+        &mut self,
+        client: u32,
+        target: tasty_attach_host::router::Target,
+        hub: &StreamHub,
+    ) -> bool {
+        self.attach_on_owning_engine(target, client, hub)
+    }
+    fn input(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
+        self.apply_input_events_batch(outcome.input_events.drain(..), hub);
+    }
+    fn forward(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
+        self.apply_forwarded_batch(outcome, hub);
+    }
+    fn mesh(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
+        self.apply_mesh_batch(outcome, hub);
+    }
+    fn content(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
+        self.apply_content_batch(outcome, hub);
+    }
+    fn release(&mut self, ids: &[u32]) {
+        self.release_attach_for_disconnected(ids);
+    }
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@
 #[cfg(feature = "gui")]
 use crate::model::SurfaceId;
 use crate::runtime::engine_access::{EngineMut, EngineRef};
+use tasty_ipc::stream::outbound::{Listing, Markdown, ServerReply};
 use tasty_ipc::stream::{StreamFrame, StreamTag};
 #[cfg(feature = "gui")]
 use tasty_ipc::stream_hub::PushResult;
@@ -23,26 +24,20 @@ pub(crate) fn handle_list_dir_request(
     } else {
         list_dir_for_request(dir)
     };
-    let payload = match result {
-        Ok((resolved_dir, entries)) => {
-            let (wire_entries, truncated) = list_dir_entries_wire_capped(&entries);
-            serde_json::json!({
-                "event": "list_dir_result",
-                "request_id": request_id,
-                "ok": true,
-                "dir": resolved_dir,
-                "entries": wire_entries,
-                "truncated": truncated,
-                "volume": listing_volume(&resolved_dir),
-            })
+    let result = result.map(|(dir, entries)| {
+        let (entries, truncated) = list_dir_entries_wire_capped(&entries);
+        Listing {
+            volume: listing_volume(&dir),
+            dir,
+            entries,
+            truncated,
         }
-        Err(reason) => serde_json::json!({
-            "event": "list_dir_result",
-            "request_id": request_id,
-            "ok": false,
-            "reason": reason,
-        }),
-    };
+    });
+    let payload = ServerReply::ListDirResult {
+        request_id,
+        result: result.into(),
+    }
+    .into_value();
     let frame = StreamFrame::new(
         StreamTag::Control,
         serde_json::to_vec(&payload).unwrap_or_default(),
@@ -110,26 +105,12 @@ pub(crate) fn handle_git_query_request(
             },
         }
     };
-    let kind_wire = kind.as_wire_str();
-    let payload = match result {
-        Ok(mut data) => {
-            let obj = data
-                .as_object_mut()
-                .expect("git query helpers return objects");
-            obj.insert("event".to_string(), serde_json::json!("git_query_result"));
-            obj.insert("request_id".to_string(), serde_json::json!(request_id));
-            obj.insert("ok".to_string(), serde_json::json!(true));
-            obj.insert("kind".to_string(), serde_json::json!(kind_wire));
-            data
-        }
-        Err(reason) => serde_json::json!({
-            "event": "git_query_result",
-            "request_id": request_id,
-            "ok": false,
-            "kind": kind_wire,
-            "reason": reason,
-        }),
-    };
+    let payload = ServerReply::GitQueryResult {
+        request_id,
+        kind: kind.as_wire_str(),
+        result: result.into(),
+    }
+    .into_value();
     let frame = StreamFrame::new(
         StreamTag::Control,
         serde_json::to_vec(&payload).unwrap_or_default(),
@@ -347,34 +328,23 @@ pub(crate) fn handle_markdown_content_request(
     } else {
         markdown_content_for_request(&engine.as_ref(), surface_id)
     };
-    let payload = match result {
-        Ok((file, source, truncated)) => serde_json::json!({
-            "event": "markdown_content_result",
-            "request_id": request_id,
-            "surface_id": surface_id,
-            "ok": true,
-            "file": file,
-            "source": source,
-            "truncated": truncated,
-        }),
-        Err(reason) => serde_json::json!({
-            "event": "markdown_content_result",
-            "request_id": request_id,
-            "surface_id": surface_id,
-            "ok": false,
-            "reason": reason,
-        }),
-    };
+    let result = result.map(|(file, source, truncated)| Markdown {
+        file,
+        source,
+        truncated,
+    });
+    let payload = ServerReply::MarkdownContentResult {
+        request_id,
+        surface_id,
+        result: result.into(),
+    }
+    .into_value();
     let frame = StreamFrame::new(
         StreamTag::Control,
         serde_json::to_vec(&payload).unwrap_or_default(),
     );
     let _ = hub.push(client_id, frame); // 손실·끊김 처리는 허브에 맡기고 여기서는 재전송하지 않는다.
 }
-
-/// client에 다시 읽기 버튼을 표시하게 하는 변경 통지.
-#[cfg(feature = "gui")]
-const MARKDOWN_CHANGED_EVENT: &str = "markdown_changed";
 
 /// webview.set_url로 문서가 바뀌었을 때 workspace holder에 통지를 시도한다.
 /// Markdown은 사용자 요청으로 원문을 읽고 HTTP mirror는 새 메타데이터를 요청한다.
@@ -397,10 +367,7 @@ pub(crate) fn notify_markdown_changed(
     if holders.is_empty() {
         return 0;
     }
-    let payload = serde_json::json!({
-        "event": MARKDOWN_CHANGED_EVENT,
-        "surface_id": surface_id,
-    });
+    let payload = ServerReply::MarkdownChanged { surface_id }.into_value();
     let bytes = serde_json::to_vec(&payload).unwrap_or_default();
     let mut sent = 0;
     for client_id in holders {

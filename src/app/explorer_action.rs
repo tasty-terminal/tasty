@@ -22,6 +22,8 @@ pub(super) fn apply_bound_explorer_command(
         return ExplorerCommandOutcome::NotExplorer;
     };
     apply_to_explorer_panel(panel, request.command());
+    #[cfg(feature = "gui")]
+    engine.publish_explorer_navigation(target.surface_id());
     engine.mark_layout_dirty();
     ExplorerCommandOutcome::Applied
 }

@@ -333,6 +333,7 @@ fn queue_first_connect_install(app: &mut App, user: bool) {
         .unwrap();
     let row_token = engine
         .remote
+        .client
         .row_tokens
         .get(&ROW)
         .map(std::sync::Arc::downgrade);
@@ -409,7 +410,7 @@ fn park_and_reopen_while_installing(user: bool) {
     let ended = crate::request_runs::lookup(run, None).unwrap();
     assert_eq!(ended["state"], "failed", "{ended}");
 
-    let (reopened, _) = app.engines.unpark_first().expect("a parked engine");
+    let (reopened, _) = app.engines.unpark_first_main().expect("a parked engine");
     assert_eq!(reopened, parked);
     app.engines.attach_window(
         winit::window::WindowId::from(u64::MAX - 3),
@@ -453,6 +454,7 @@ fn a_discarded_install_leaves_the_mark_of_a_newer_attempt() {
         if engine.core_state.has_workspace(ROW) {
             engine
                 .remote
+                .client
                 .row_tokens
                 .insert(ROW, std::sync::Arc::new(()));
         }

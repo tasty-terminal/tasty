@@ -198,6 +198,7 @@ struct Content {
 /// 고른 동작의 kind.
 fn chosen_kind(action: super::ConvertAction) -> String {
     match action {
+        super::ConvertAction::Power(on) => format!("power:{on}"),
         super::ConvertAction::Terminal => "terminal".to_string(),
         super::ConvertAction::RequiresInput(kind) | super::ConvertAction::Kind(kind) => kind,
     }

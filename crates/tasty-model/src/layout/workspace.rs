@@ -254,6 +254,7 @@ mod tests {
         let ws = Workspace::from_restored(9, "test".to_string(), String::new(), pane_layout);
         let json = ws.to_attach_tree_json(&crate::StructurePresentationSnapshot::default());
         assert_eq!(json["pane_layout"]["type"], "Split");
+        assert_eq!(json.to_string(), include_str!("split.golden.json").trim());
         assert_eq!(json["pane_layout"]["direction"], "vertical");
         assert!((json["pane_layout"]["ratio"].as_f64().unwrap() - 0.3).abs() < 1e-6);
         // 기존 평면 "panes" 필드도 여전히 존재(하위호환)해야 한다.

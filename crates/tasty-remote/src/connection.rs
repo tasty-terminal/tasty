@@ -10,22 +10,7 @@ use std::sync::{
 static INPUT_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 static FAILURE_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 
-#[derive(Clone)]
-pub struct ConnectionEpoch(Arc<AtomicBool>);
-impl ConnectionEpoch {
-    fn new() -> Self {
-        Self(Arc::new(AtomicBool::new(true)))
-    }
-    pub fn is_active(&self) -> bool {
-        self.0.load(Ordering::Acquire)
-    }
-    pub fn retire(&self) {
-        self.0.store(false, Ordering::Release);
-    }
-    pub fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
+pub use tasty_attach_client::ConnectionEpoch;
 pub struct QueuedFrame {
     pub epoch: ConnectionEpoch,
     pub frame: OutFrame,

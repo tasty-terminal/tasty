@@ -10,6 +10,9 @@ impl MainView {
         changed |= self.state.explorer_views.poll_local_reads(owner);
         changed |= self.state.report_explorer_create_refusals();
         changed |= self.state.poll_branch_read(owner);
+        for preview in self.state.held_documents.values_mut() {
+            changed |= preview.poll(owner);
+        }
         changed |= file_picker::instances::poll_local_reads(&mut self.state, owner);
         changed |= crate::adapters::ui::popup::explorer_properties::poll(&mut self.state, owner);
         if !crate::adapters::ui::popup::script_confirm::busy(&self.state)

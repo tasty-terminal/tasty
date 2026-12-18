@@ -9,14 +9,13 @@ use anyhow::{Context, Result, bail};
 use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use tasty_remote_profiles::{Passkeys, RemoteProfiles};
 
-pub use tasty_ssh::SshTarget;
-use tasty_ssh::{self as ssh, PortMode, SshTunnel};
+pub use crate::ssh::SshTarget;
+use crate::ssh::{self as ssh, PortMode, SshTunnel};
 
 /// 개별 소켓 읽기·쓰기 timeout. 연결 수립과 부분 입력을 합친 전체 호출 시간의 상한은 아니다.
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// 원격 tasty 의 워크스페이스 1개(browse 결과). 필드는 `workspace.list` 응답에서
-/// 뽑고, `attached`/`holder` 만 `attach.list` 와 병합해 채운다.
+/// 인증된 workspace.overview에서 받은 원격 워크스페이스.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct RemoteWorkspace {
     pub id: u32,
@@ -27,7 +26,7 @@ pub struct RemoteWorkspace {
     pub description: Option<String>,
     pub pane_count: u32,
     pub busy_count: u32,
-    /// attach.list에서 workspace 점유가 관측됐는지. 단일 surface 점유는 포함하지 않는다.
+    /// workspace.overview에서 workspace 점유가 관측됐는지. 단일 surface 점유는 포함하지 않는다.
     pub attached: bool,
     /// 점유중이면 lock holder(원격의 `AttachClientId` = u32; 없으면 None).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -68,7 +67,7 @@ pub fn resolve_endpoint(
     remote_tasty: &str,
     port_mode: &str,
     port_file: Option<&str>,
-) -> Result<(Option<SshTunnel>, u16)> {
+) -> Result<(Option<Forwarding>, u16)> {
     if let Some(port) = parse_loopback_port(&target.destination) {
         return Ok((None, port));
     }
@@ -82,7 +81,7 @@ pub fn resolve_endpoint(
         ssh::discover_remote_record(&ssh, target, remote_tasty, mode, verify, debug, port_file)?;
     let tunnel = SshTunnel::establish(&ssh, target, &record, verify)?;
     let local_port = tunnel.local_port;
-    Ok((Some(tunnel), local_port))
+    Ok((Some(Forwarding { _tunnel: tunnel }), local_port))
 }
 
 /// 포트에 JSON-RPC 요청 한 번을 보내고 응답 한 줄을 읽는다. EOF·빈 응답은 오류다.
@@ -198,68 +197,6 @@ fn exchange(
     serde_json::from_str(line.trim()).context("IPC 응답 JSON 파싱 실패")
 }
 
-/// 접속된 포트로 `workspace.list` + `attach.list` 를 조회해 병합한 목록을 만든다.
-/// 터널 수명은 호출자가 관리한다(browse 는 조회 후 Drop, attach 는 별개).
-pub fn browse_via_port(port: u16) -> Result<Vec<RemoteWorkspace>> {
-    browse_via_port_bound(port, None)
-}
-
-pub(crate) fn browse_via_port_bound(
-    port: u16,
-    attempt: Option<&crate::outbound::AttemptToken>,
-) -> Result<Vec<RemoteWorkspace>> {
-    let ws_list = probe_method_bound(port, "workspace.list", serde_json::json!({}), attempt)
-        .context("원격 workspace.list 조회 실패")?;
-    // attach.list 는 병합용 부가 정보 — 실패해도 목록 자체는 반환(점유 표시만 생략).
-    let attach_list = probe_method_bound(port, "attach.list", serde_json::json!({}), attempt)
-        .unwrap_or(serde_json::Value::Null);
-
-    // workspace 점유만 합친다. workspace.list에 멤버 surface ID가 없어 단일 surface 점유는 판정하지 않는다.
-    let mut ws_holders: std::collections::HashMap<u32, Option<u32>> =
-        std::collections::HashMap::new();
-    if let Some(arr) = attach_list.get("workspaces").and_then(|v| v.as_array()) {
-        for w in arr {
-            if let Some(wid) = w.get("workspace_id").and_then(|v| v.as_u64()) {
-                let holder = w.get("holder").and_then(|v| v.as_u64()).map(|h| h as u32);
-                ws_holders.insert(wid as u32, holder);
-            }
-        }
-    }
-
-    let arr = ws_list
-        .as_array()
-        .context("원격 workspace.list 응답이 배열이 아닙니다")?;
-    let mut out = Vec::with_capacity(arr.len());
-    for ws in arr {
-        let id = ws.get("id").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-        let holder_entry = ws_holders.get(&id);
-        out.push(RemoteWorkspace {
-            id,
-            name: ws
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-            subtitle: ws
-                .get("subtitle")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string()),
-            description: ws
-                .get("description")
-                .and_then(|v| v.as_str())
-                .filter(|s| !s.is_empty())
-                .map(|s| s.to_string()),
-            pane_count: ws.get("pane_count").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-            busy_count: ws.get("busy_count").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-            attached: holder_entry.is_some(),
-            holder: holder_entry.and_then(|h| *h),
-            mirror: ws.get("mirror").and_then(|v| v.as_bool()).unwrap_or(false),
-        });
-    }
-    Ok(out)
-}
-
 /// 전체 browse: 접속 스펙 resolve → 엔드포인트(터널/loopback) → 목록 조회. **블로킹**
 /// (SSH) — 워커 스레드/CLI 프로세스에서 호출한다. 터널은 이 함수 반환 시 Drop(단발).
 pub fn browse(
@@ -268,29 +205,93 @@ pub fn browse(
     port_mode: &str,
     port_file: Option<&str>,
 ) -> Result<Vec<RemoteWorkspace>> {
-    let (tunnel, port) = resolve_endpoint(target, remote_tasty, port_mode, port_file)?;
-    // tunnel 은 이 스코프 끝에서 Drop → 자식 ssh kill(단발 조회이므로 여기서 정리).
-    let verdict = channel_verdict(tunnel.as_ref());
-    browse_via_port(port).map_err(|e| explain_channel_failure(verdict.as_ref(), e))
+    let mut endpoint = crate::transport::AttachWay::resolve(
+        target.clone(),
+        remote_tasty,
+        port_mode,
+        port_file.map(str::to_owned),
+    )?
+    .deferred();
+    list_on(&endpoint.request_client(PROBE_TIMEOUT)?)
 }
 
-/// 터널로 다음 채널을 열기 직전에 받는 리스너 없음 판정. loopback 직결은 터널이 없어 `None`이다.
-pub fn channel_verdict(tunnel: Option<&SshTunnel>) -> Option<tasty_ssh::ListenerVerdict> {
-    tunnel.map(SshTunnel::listener_verdict)
+/// 한 번의 인증된 조회로 목록과 점유 상태를 같은 시점에서 얻는다.
+pub fn list_on(client: &tasty_ipc::remote_link::RequestClient) -> Result<Vec<RemoteWorkspace>> {
+    let overview = overview_on(client)?;
+    Ok(overview
+        .workspaces
+        .into_iter()
+        .map(|ws| RemoteWorkspace {
+            id: ws.id,
+            name: ws.name,
+            subtitle: (!ws.subtitle.is_empty()).then_some(ws.subtitle),
+            description: ws.description.filter(|text| !text.is_empty()),
+            pane_count: ws.pane_count.unwrap_or_default(),
+            busy_count: ws.busy_count as u32,
+            attached: ws.ws_holder.is_some(),
+            holder: ws.ws_holder,
+            mirror: ws.mirror,
+        })
+        .collect())
 }
 
-/// 터널을 거친 요청의 실패를 원격 리스너 없음으로 분류할 수 있으면 그 맥락을 붙인다. `verdict`는
-/// 그 요청의 채널을 열기 직전에 [`channel_verdict`]로 받은 값이다. loopback 직결은 그대로 돌려준다.
-pub fn explain_channel_failure(
-    verdict: Option<&tasty_ssh::ListenerVerdict>,
-    failure: anyhow::Error,
-) -> anyhow::Error {
-    match verdict {
-        Some(verdict) => verdict.explain_failure(failure),
-        None => failure,
-    }
+fn overview_on(
+    client: &tasty_ipc::remote_link::RequestClient,
+) -> Result<tasty_ipc::workspace_overview::WorkspaceOverview> {
+    let response = client.call("workspace.overview", serde_json::json!({}), PROBE_TIMEOUT)?;
+    Ok(serde_json::from_value(response)?)
 }
 
+/// 원격이 게시한 포트와 같은 연결의 인증된 응답을 돌려준다.
+pub fn check(
+    target: SshTarget,
+    remote_tasty: &str,
+    port_mode: &str,
+    port_file: Option<&str>,
+) -> Result<(u16, tasty_ipc::workspace_overview::WorkspaceOverview)> {
+    use tasty_i18n::t_args;
+    let ssh = ssh::resolve_ssh_path();
+    let dest = target.destination.clone();
+    let mode = PortMode::parse(port_mode)?;
+    // 검증 환경에서만 accept-new를 사용한다. 일반 실행의 SSH 호스트 키 정책은 유지한다.
+    let verify = ssh::verification_enabled();
+    let debug = cfg!(debug_assertions);
+
+    let record =
+        ssh::discover_remote_record(&ssh, &target, remote_tasty, mode, verify, debug, port_file)
+            .with_context(|| t_args("cli.remote_check.not_found", &[dest.as_str(), port_mode]))?;
+    let remote_port = record.port;
+
+    let tunnel = SshTunnel::establish(&ssh, &target, &record, verify).with_context(|| {
+        t_args(
+            "cli.remote_check.tunnel_failed",
+            &[&remote_port.to_string(), dest.as_str()],
+        )
+    })?;
+
+    // 리스너 판정은 채널을 열기 직전에 받는다. 터널 준비 확인의 거절은 섞이지 않는다.
+    let verdict = tunnel.listener_verdict();
+    let info =
+        crate::transport::AttachEndpoint::with_token(tunnel.local_port, tunnel.token().clone())
+            .request_client(PROBE_TIMEOUT)
+            .and_then(|client| overview_on(&client))
+            .map_err(|e| {
+                // 리스너가 없으면 터널이 연결된 것처럼 읽히는 문장을 쓰지 않는다.
+                let key = if verdict.remote_listener_absent(&e) {
+                    "cli.remote_check.listener_absent"
+                } else {
+                    "cli.remote_check.no_ipc_response"
+                };
+                e.context(t_args(key, &[&remote_port.to_string(), dest.as_str()]))
+            })?;
+
+    Ok((remote_port, info))
+}
+
+/// 일반 머신 RPC의 포워딩 수명을 갖는다.
+pub struct Forwarding {
+    _tunnel: SshTunnel,
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,51 +313,6 @@ mod tests {
         assert_eq!(parse_loopback_port("example.com:22"), None);
     }
 
-    /// workspace.list와 attach.list의 모의 응답을 합쳐 점유자를 표시하는지 확인한다.
-    #[test]
-    fn browse_via_port_parses_and_merges_attach() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let h = thread::spawn(move || {
-            // 첫 연결: workspace.list 응답.
-            {
-                let (mut sock, _) = listener.accept().unwrap();
-                let mut req = String::new();
-                BufReader::new(sock.try_clone().unwrap())
-                    .read_line(&mut req)
-                    .unwrap();
-                let resp = br#"{"jsonrpc":"2.0","result":[{"id":1,"name":"alpha","pane_count":2,"busy_count":0},{"id":2,"name":"beta","pane_count":1,"busy_count":1,"mirror":true}],"id":1}"#;
-                sock.write_all(resp).unwrap();
-                sock.write_all(b"\n").unwrap();
-            }
-            // 둘째 연결: attach.list 응답(ws 2 점유중).
-            {
-                let (mut sock, _) = listener.accept().unwrap();
-                let mut req = String::new();
-                BufReader::new(sock.try_clone().unwrap())
-                    .read_line(&mut req)
-                    .unwrap();
-                let resp = br#"{"jsonrpc":"2.0","result":{"attached":[],"workspaces":[{"workspace_id":2,"holder":7,"granted_seq":5}]},"id":1}"#;
-                sock.write_all(resp).unwrap();
-                sock.write_all(b"\n").unwrap();
-            }
-        });
-        let list = browse_via_port(port).expect("browse ok");
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[0].id, 1);
-        assert_eq!(list[0].name, "alpha");
-        assert!(!list[0].attached);
-        assert_eq!(list[0].holder, None);
-        assert_eq!(list[1].id, 2);
-        assert!(list[1].attached);
-        assert_eq!(list[1].holder, Some(7));
-        assert_eq!(list[1].busy_count, 1);
-        assert!(!list[0].mirror, "a missing mirror field reads as local");
-        assert!(list[1].mirror, "a mirror on the remote is marked");
-        h.join().unwrap();
-    }
-
-    /// EOF를 오류로 반환하는지 확인한다.
     #[test]
     fn probe_stale_port_eof_is_error_not_hang() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

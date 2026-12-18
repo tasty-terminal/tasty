@@ -524,7 +524,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let row = saved_row(&mut state, &mut session);
         let publish = |session: &mut crate::runtime::engine_session::EngineSession, name| {
-            session.remote.row_states = std::collections::HashMap::from([(row, name)]);
+            session.remote.client.row_states = std::collections::HashMap::from([(row, name)]);
         };
 
         publish(&mut session, "connected");
@@ -591,15 +591,15 @@ mod tests {
         let picker = super::super::file_handler_picker::PICKER_POPUP_ID;
         let (mut state, mut session) = crate::state::tests::test_state();
         let row = saved_row(&mut state, &mut session);
-        session.remote.row_states = std::collections::HashMap::from([(row, "connected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "connected")]);
         sync(&mut state, &session.read(), &layout(row));
         open_picker(&mut state, &session.read(), row);
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
         sync(&mut state, &session.read(), &layout(row));
         assert!(!state.popups.is_open(picker));
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "connected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "connected")]);
         sync(&mut state, &session.read(), &layout(row));
         assert!(!state.popups.is_open(picker));
     }
@@ -611,7 +611,7 @@ mod tests {
         let (mut state, mut session) = crate::state::tests::test_state();
         let local = session.read().workspace_at(0).unwrap().id;
         let row = saved_row(&mut state, &mut session);
-        session.remote.row_states = std::collections::HashMap::from([(row, "disconnected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "disconnected")]);
         state.set_active_workspace_index(&session.read(), 0);
         sync(&mut state, &session.read(), &layout(local));
         open_picker(&mut state, &session.read(), local);
@@ -632,7 +632,7 @@ mod tests {
         let local = session.read().workspace_at(0).unwrap().id;
         let row = saved_row(&mut state, &mut session);
         state.set_active_workspace_index(&session.read(), 0);
-        session.remote.row_states = std::collections::HashMap::from([(row, "connected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "connected")]);
         open_picker(&mut state, &session.read(), local);
         let engine = session.read();
         crate::file::dispatch::set_picker_origin(
@@ -654,7 +654,7 @@ mod tests {
         drop(engine);
         assert!(state.popups.is_open(picker));
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
         sync(&mut state, &session.read(), &layout(local));
         assert!(!state.popups.is_open(picker));
         assert_eq!(shown(&state), None);
@@ -670,7 +670,7 @@ mod tests {
         let local = session.read().workspace_at(0).unwrap().id;
         let row = saved_row(&mut state, &mut session);
         state.set_active_workspace_index(&session.read(), 0);
-        session.remote.row_states = std::collections::HashMap::from([(row, "connected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "connected")]);
         open_picker(&mut state, &session.read(), local);
         crate::file::dispatch::set_picker_origin(
             super::super::file_handler_picker::pickers_mut(&mut state)
@@ -680,11 +680,11 @@ mod tests {
             Some(row),
         );
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
         sync(&mut state, &session.read(), &layout(local));
         assert!(!state.popups.is_open(picker));
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "connected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "connected")]);
         sync(&mut state, &session.read(), &layout(local));
         assert!(!state.popups.is_open(picker));
     }
@@ -697,7 +697,7 @@ mod tests {
         let local = session.read().workspace_at(0).unwrap().id;
         let row = saved_row(&mut state, &mut session);
         state.set_active_workspace_index(&session.read(), 0);
-        session.remote.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
         open_picker(&mut state, &session.read(), row);
         sync(&mut state, &session.read(), &layout(local));
         assert!(state.popups.is_open(picker));
@@ -711,11 +711,11 @@ mod tests {
         let local = session.read().workspace_at(0).unwrap().id;
         let row = saved_row(&mut state, &mut session);
         state.set_active_workspace_index(&session.read(), 0);
-        session.remote.row_states = std::collections::HashMap::from([(row, "connected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "connected")]);
         open_picker(&mut state, &session.read(), local);
         sync(&mut state, &session.read(), &layout(local));
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
         sync(&mut state, &session.read(), &layout(local));
         assert!(state.popups.is_open(picker));
     }
@@ -746,7 +746,8 @@ mod tests {
     fn the_bare_row_gets_the_popup_without_a_scrim() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let row = saved_row(&mut state, &mut session);
-        session.remote.row_states = std::collections::HashMap::from([(row, "not_connected")]);
+        session.remote.client.row_states =
+            std::collections::HashMap::from([(row, "not_connected")]);
         sync(&mut state, &session.read(), &layout(row));
         assert_eq!(shown(&state), Some(false));
         assert!(!state.dialogs.remote_row_popup.take_dropped());
@@ -759,7 +760,8 @@ mod tests {
     fn a_row_that_drops_while_shown_switches_to_the_covering_look() {
         let (mut state, mut session) = crate::state::tests::test_state();
         let row = saved_row(&mut state, &mut session);
-        session.remote.row_states = std::collections::HashMap::from([(row, "not_connected")]);
+        session.remote.client.row_states =
+            std::collections::HashMap::from([(row, "not_connected")]);
         sync(&mut state, &session.read(), &layout(row));
         assert_eq!(shown(&state), Some(false));
         let bare = state
@@ -770,7 +772,7 @@ mod tests {
             .instance;
         drop(state.popups.take_closed_queue());
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
         sync(&mut state, &session.read(), &layout(row));
         assert_eq!(shown(&state), Some(true));
         let closed: Vec<_> = state
@@ -782,7 +784,7 @@ mod tests {
         assert_eq!(closed, [bare]);
         assert_eq!(state.popups.instances_of(REMOTE_ROW_POPUP_ID).count(), 1);
 
-        session.remote.row_states = std::collections::HashMap::from([(row, "connected")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "connected")]);
         sync(&mut state, &session.read(), &layout(row));
         assert_eq!(shown(&state), None);
     }
@@ -801,10 +803,11 @@ mod tests {
                 .unwrap();
             (p.look.covers_scope, p.look.shadow)
         };
-        session.remote.row_states = std::collections::HashMap::from([(row, "not_connected")]);
+        session.remote.client.row_states =
+            std::collections::HashMap::from([(row, "not_connected")]);
         sync(&mut state, &session.read(), &layout(row));
         assert_eq!(look(&state), (false, PopupShadow::Popover));
-        session.remote.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
+        session.remote.client.row_states = std::collections::HashMap::from([(row, "reconnecting")]);
         sync(&mut state, &session.read(), &layout(row));
         assert_eq!(look(&state), (true, PopupShadow::Modal));
     }

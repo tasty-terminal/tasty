@@ -54,7 +54,7 @@ impl App {
         let drawn = self.drawn_mirror_surfaces();
         let mut pending = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            for (sid, (cols, rows, origin)) in engine.remote.pending_resize_forward.drain() {
+            for (sid, (cols, rows, origin)) in engine.remote.client.pending_resize_forward.drain() {
                 let settled = engine
                     .runtime
                     .terminals

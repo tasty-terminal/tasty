@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use super::{AttachSource, Outcome};
+use super::AttachSource;
 
 pub(super) struct Observation {
     connector_entries: Cell<u32>,
@@ -25,7 +25,7 @@ impl Observation {
         port: u16,
         workspace: u32,
         source: AttachSource,
-        outcome: &Outcome<T, E>,
+        outcome: &Result<T, E>,
     ) {
         let record = serde_json::json!({
             "port": port,
@@ -33,13 +33,11 @@ impl Observation {
             "source": source.label(),
             "connector_entries": self.connector_entries.get(),
             "outcome": match outcome {
-                Outcome::RejectedSelf => "rejected_self",
-                Outcome::Connected(Ok(_)) => "connected",
-                Outcome::Connected(Err(_)) => "connect_failed",
+                Ok(_) => "connected",
+                Err(_) => "connect_failed",
             },
         });
-        // A self request is already a warning. Keep its completion visible under the
-        // normal test log filter, including when a regression entered the connector.
+        // 같은 포트도 연결을 시도한다. 기록에는 진입 여부만 남긴다.
         if own_port == Some(port) {
             tracing::warn!(target: "tasty::attach_dispatch", "attach_dispatch_completed {record}");
         } else {

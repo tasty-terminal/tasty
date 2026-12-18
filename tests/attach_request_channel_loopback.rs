@@ -76,3 +76,28 @@ fn other_methods_are_not_found_on_the_request_channel() {
 mod machines;
 #[path = "attach_common/workflow.rs"]
 mod workflow;
+
+#[test]
+fn creation_rejects_unknown_options_and_is_visible_in_the_overview() {
+    let server = common::shared();
+    let client = open_request_channel(server.port());
+    for params in [
+        json!({"command":"invalid"}),
+        json!({"cwd":42}),
+        json!({"inherit_cwd":{"surface":1,"command":"bad"}}),
+        json!({"inherit_cwd":{"surface":-1}}),
+        json!({"name":null}),
+        json!([]),
+    ] {
+        match client.call("workspace.create", params, CALL_WAIT) {
+            Err(RequestError::Remote(error)) => assert_eq!(error["code"], -32602),
+            other => panic!("invalid create: {other:?}"),
+        }
+    }
+    let name = "request-channel-create";
+    let created = tasty_remote::create::create_on(&client, Some(name), None).unwrap();
+    let rows = tasty_remote::browse::list_on(&client).unwrap();
+    let row = rows.iter().find(|row| row.id == created.id).unwrap();
+    assert_eq!(row.name, name);
+    assert!(row.pane_count > 0);
+}

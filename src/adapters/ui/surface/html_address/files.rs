@@ -61,7 +61,7 @@ impl Files {
                     std::thread::Builder::new()
                         .name("html-files".into())
                         .spawn(move || {
-                            let _ = tx.send(scan(&dir)); // reason: 폴더가 바뀌거나 화면이 닫히면 이전 결과는 버린다.
+                            drop(tx.send(scan(&dir))); // reason: 폴더가 바뀌거나 화면이 닫히면 이전 결과는 버린다.
                         })
                 {
                     tracing::warn!("HTML folder scan: {err}");
@@ -227,6 +227,7 @@ fn file_menu(
             egui::PopupCloseBehavior::CloseOnClick,
             |ui| {
                 egui::ScrollArea::vertical()
+                    .drag_to_scroll(false)
                     .max_height(ui.ctx().screen_rect().height() / 2.0)
                     .show(ui, |ui| {
                         for (index, path) in files.iter().enumerate() {

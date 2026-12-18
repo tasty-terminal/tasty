@@ -420,59 +420,46 @@ fn an_inactive_os_window_drops_the_orphan_and_keeps_the_highlight() {
     assert!(!has_soft(&mut session, sid));
 }
 
-/// hard 점유 중에는 고아 soft 정리가 미뤄지고, 점유가 풀린 첫 관측에서 지워진다.
+/// 고아 soft가 해제되기 전에는 hard 점유도 획득할 수 없다.
 #[test]
-fn hard_occupancy_delays_the_orphan_drop_until_it_ends() {
+fn orphan_cleanup_precedes_hard_acquisition() {
     let (mut state, mut session, sid) = scene();
     orphan_soft(&mut session, sid);
+    assert!(session.live.occupancy.acquire(sid, 41).is_err());
+    assert!(has_soft(&mut session, sid));
+    assert!(observe(&mut state, &mut session, true));
+    assert!(!has_soft(&mut session, sid));
     session
-        .borrow_mut()
         .live
         .occupancy
         .acquire(sid, 41)
-        .expect("hard");
+        .expect("released soft");
     assert!(observe(&mut state, &mut session, true));
-    assert!(
-        session
-            .borrow_mut()
-            .live
-            .occupancy
-            .occupancy_of(sid)
-            .is_some(),
-        "hard shows"
-    );
-    session.borrow_mut().force_detach(sid).expect("released");
-    assert!(has_soft(&mut session, sid), "the orphan waited");
-    assert!(observe(&mut state, &mut session, true));
-    assert!(
-        !has_soft(&mut session, sid),
-        "dropped after the hard occupancy"
-    );
+    assert!(session.live.occupancy.is_hard_occupied(sid));
 }
 
-/// 점유 workspace의 멤버(surface lock 없음)는 칠하기와 링이 hard로 본다. 강조 해제와 soft 정리도 미룬다. 점유 전에는
-/// 같은 장면에서 정리된다.
+/// 비터미널 멤버도 workspace 점유가 풀릴 때까지 강조를 유지한다.
 #[test]
 fn an_occupied_workspace_member_holds_back_clearing_like_a_hard_lock() {
     let (mut state, mut session, sid) = scene();
     session
         .borrow_mut()
         .raise_attention(sid, AttentionKind::Completion);
-    orphan_soft(&mut session, sid);
+
     session
         .borrow_mut()
         .live
         .occupancy
         .acquire_workspace(7, &[], &[sid], 41)
         .expect("workspace");
-    assert!(!session.borrow_mut().live.occupancy.is_hard_occupied(sid));
+    assert!(session.borrow_mut().live.occupancy.is_hard_occupied(sid));
     assert!(observe(&mut state, &mut session, true));
     assert_eq!(
         attention(&mut session, sid),
         Some(AttentionKind::Completion),
         "held back"
     );
-    assert!(has_soft(&mut session, sid), "held back");
+    assert!(session.borrow_mut().occupy_soft(sid, 77, None).is_err());
 
     session.borrow_mut().force_detach(sid).expect("released");
     assert!(observe(&mut state, &mut session, true));
@@ -775,7 +762,7 @@ fn window_focus_slot_holds_what_focus_node_chose() {
             .same_slot(&state.window_focus)
     );
     registry.park(window, state).expect("parked");
-    let (id, state) = registry.unpark_first().expect("unparked");
+    let (id, state) = registry.unpark_first_main().expect("unparked");
     let again = winit::window::WindowId::from(8u64);
     registry.attach_window(again, id, state.window_focus.clone());
     let root = registry.window_focus(again).expect("window root");

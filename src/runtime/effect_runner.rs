@@ -34,6 +34,7 @@ pub(crate) struct PreparedMaterialization {
     pub(crate) leaf: PreparedLeaf,
     pub(crate) connection: Option<(Terminal, Pty)>,
     pub(crate) publication: Option<PublicationAction>,
+    power_transition: bool,
     previous_resource: Option<ResourceGeneration>,
     registration: Option<KindRegistration>,
     installed: bool,
@@ -234,6 +235,17 @@ fn prepare_inner(
         .as_deref()
         .map(crate::core::layout_persistence::import::surface_data::SurfaceData::decode)
         .transpose()?;
+    if claimed.input.kind == "terminal"
+        && decoded_capture.is_none()
+        && let Some(saved) = claimed
+            .input
+            .restore
+            .as_ref()
+            .and_then(|s| s.get("power_terminal"))
+    {
+        decoded_capture =
+            Some(crate::runtime::surface_capture::decode_power(saved).map_err(anyhow::Error::msg)?);
+    }
     if decoded_capture.as_ref().is_some_and(|capture| {
         matches!(
             capture,
@@ -270,6 +282,10 @@ fn prepare_inner(
     } else {
         Vec::new()
     };
+    let power_transition = matches!(
+        claimed.plan.destination,
+        tasty_core::CreationDestination::Convert { .. }
+    ) && claimed.input.restore.is_some();
     let input = claimed.input;
     let adoption = input.adopt.clone();
     let child = input.child.clone();
@@ -403,6 +419,7 @@ fn prepare_inner(
         },
         connection,
         publication,
+        power_transition,
         previous_resource,
         registration,
         installed: false,
@@ -478,6 +495,7 @@ impl PreparedMaterialization {
                 .surface
                 .surface_id()
                 .expect("prepared surface has a fixed ID"),
+            power_transition: self.power_transition,
             previous_resource: self.previous_resource,
             connection: self.connection.take(),
             unpublished_remote: self

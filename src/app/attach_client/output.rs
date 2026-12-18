@@ -139,7 +139,11 @@ impl App {
                 DisconnectDisposition::Stop | DisconnectDisposition::StopThenConnect => {
                     dead.push(idx)
                 }
-                DisconnectDisposition::Cleanup => dead.push(idx),
+                DisconnectDisposition::Cleanup => {
+                    if !self.hold_incoming_mirror(idx) {
+                        dead.push(idx);
+                    }
+                }
                 DisconnectDisposition::ServerClosed => closed.push(idx),
                 DisconnectDisposition::None => {}
             }
@@ -244,25 +248,16 @@ fn classify_observed_end(
     sess: &mut AttachClientSession,
     phase: SessionState,
 ) -> DisconnectDisposition {
-    let current = sess.transport.frame_tx.epoch();
-    let resync_released = sess.resync_released();
-    let saved = sess.state.saved_row.is_some();
-    let Some(end) = sess
-        .state
-        .observed_end
-        .as_mut()
-        .filter(|end| !end.routed && end.epoch.same(&current))
-    else {
-        return DisconnectDisposition::None;
-    };
-    end.routed = true;
-    if phase != SessionState::Connected {
-        return DisconnectDisposition::None;
+    tasty_remote::driver::Driver {
+        phase,
+        resync_released: sess.resync_released(),
+        reconnect: sess.state.saved_row.is_some(),
     }
-    if end.reason == tasty_remote::transport_end::EndReason::Forced {
-        return DisconnectDisposition::Stop;
-    }
-    disconnect_disposition(true, phase, resync_released, saved)
+    .observe(
+        &sess.transport.frame_tx.epoch(),
+        sess.state.observed_end.as_mut(),
+    )
+    .into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -317,24 +312,36 @@ pub(super) enum DisconnectDisposition {
     ServerClosed,
 }
 
-/// 연결별 종료 신호에는 한 번만 반응한다. 저장된 원격 행은 재연결하고 에이전트 mirror는 정리한다.
-/// 손실로 Detach를 보낸 세션은 저장 여부와 관계없이 재attach한다.
-/// parked에서 Detach를 미룬 동안 별도로 끊기면 일반 끊김으로 처리한다.
+impl From<tasty_remote::driver::Command> for DisconnectDisposition {
+    fn from(value: tasty_remote::driver::Command) -> Self {
+        use tasty_remote::driver::Command;
+        match value {
+            Command::None => Self::None,
+            Command::Stop => Self::Stop,
+            Command::Reconnect => Self::Reconnect,
+            Command::Resync => Self::Resync,
+            Command::Cleanup => Self::Cleanup,
+        }
+    }
+}
+
+#[cfg(test)]
 fn disconnect_disposition(
     disconnected: bool,
     state: SessionState,
     resync_released: bool,
     saved_row: bool,
 ) -> DisconnectDisposition {
-    if !disconnected || state != SessionState::Connected {
-        DisconnectDisposition::None
-    } else if resync_released {
-        DisconnectDisposition::Resync
-    } else if saved_row {
-        DisconnectDisposition::Reconnect
-    } else {
-        DisconnectDisposition::Cleanup
+    if !disconnected {
+        return DisconnectDisposition::None;
     }
+    tasty_remote::driver::Driver {
+        phase: state,
+        resync_released,
+        reconnect: saved_row,
+    }
+    .ended(tasty_remote::transport_end::EndReason::Lost)
+    .into()
 }
 
 /// 창과 parked 상태의 공통 적용 대상. 창이 있어야 의미 있는 toast만 구별한다.
@@ -511,6 +518,7 @@ fn begin_resync(sess: &mut AttachClientSession, host: &mut MirrorHost<'_, '_>, f
         }
         host.engine
             .remote
+            .client
             .attach_mesh_frames
             .set_edit_support(local, false);
         host.break_copies(local);
@@ -634,6 +642,7 @@ fn apply_capture_result(
     if let (Some(paste), Some(path)) = (
         host.engine
             .remote
+            .client
             .mirror_capture_pastes
             .get_mut(&sess.state.local_workspace),
         result.path.as_ref(),

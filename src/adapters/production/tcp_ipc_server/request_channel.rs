@@ -18,11 +18,35 @@ use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::server::IpcWaker;
 
 /// 요청 채널에서 받는 메서드. 넣는 메서드는 `Local` 권한으로 돈다.
-pub(super) const ALLOWED_METHODS: &[&str] = &["workspace.overview"];
+pub(super) const ALLOWED_METHODS: &[&str] = &["workspace.overview", "workspace.create"];
 
 /// 허용하지 않은 메서드의 오류 문구. 이름을 싣지 않는다. 이름을 실으면 긴 이름의 오류 응답이 한 프레임을
 /// 넘어 라이브러리가 `net.response_too_large` 로 바꾸므로 정수 코드 계약이 깨진다.
 pub(super) const NOT_ON_THIS_CHANNEL: &str = "Method not found on the request channel";
+
+fn validate_options(request: &JsonRpcRequest) -> Result<(), Value> {
+    if request.method == "workspace.create"
+        && !request.params.as_object().is_some_and(|obj| {
+            obj.iter().all(|(key, value)| match key.as_str() {
+                "name" | "cwd" => value.is_string(),
+                "inherit_cwd" => {
+                    value == "none"
+                        || value.as_object().is_some_and(|source| {
+                            source.len() == 1
+                                && source
+                                    .get("surface")
+                                    .and_then(Value::as_u64)
+                                    .is_some_and(|id| u32::try_from(id).is_ok())
+                        })
+                }
+                _ => false,
+            })
+        })
+    {
+        return Err(error_value(-32602, "Invalid workspace creation options"));
+    }
+    Ok(())
+}
 
 impl TcpIpcServer {
     /// 받아들인 요청 채널. 상대가 닫거나 읽기 제한을 넘길 때까지 이 연결 스레드에서 요청을 하나씩 답한다.
@@ -72,11 +96,6 @@ impl<'a> RemoteRequests<'a> {
                 NOT_ON_THIS_CHANNEL,
             ));
         }
-        answer(self.dispatch(method, params))
-    }
-
-    /// 허용한 메서드를 큐에 넣고 기한까지 응답을 기다린다.
-    fn dispatch(&self, method: &str, params: Value) -> JsonRpcResponse {
         let id = Value::from(self.next_id.fetch_add(1, Ordering::Relaxed));
         let request = JsonRpcRequest {
             jsonrpc: "2.0".to_string(),
@@ -88,6 +107,12 @@ impl<'a> RemoteRequests<'a> {
             response_timeout_ms: Some(u64::try_from(self.bound.as_millis()).unwrap_or(u64::MAX)),
             idempotency_key: None,
         };
+        validate_options(&request)?;
+        answer(self.dispatch(request, id))
+    }
+
+    /// 허용한 메서드를 큐에 넣고 기한까지 응답을 기다린다.
+    fn dispatch(&self, request: JsonRpcRequest, id: Value) -> JsonRpcResponse {
         let wire_bytes = serde_json::to_string(&request).map_or(0, |line| line.len());
         // 주 스레드는 명령을 만든 시각부터 기한을 잰다. 그보다 앞서 잰 이 마감은 호스트 마감보다 늦지 않다.
         let deadline = Instant::now() + self.bound;

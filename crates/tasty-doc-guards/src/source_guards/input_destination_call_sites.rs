@@ -53,18 +53,25 @@ fn the_window_key_path_picks_its_branch_through_the_input_destination() {
     // 고르지 않는다.
     let forward =
         squeeze(&fn_body(&src, "fn forward_key_to_terminal(").expect("forward_key_to_terminal"));
+    assert!(forward.contains("self.send_terminal_key(engine,sid,&terminal_key,text_for_terminal,self.base.state.modifiers,)"));
+    let recorded = read("src/view/main/sub_key.rs");
+    let fallback = squeeze(&fn_body(&recorded, "fn sub_key_fallback(").unwrap());
+    assert!(fallback.contains("self.state.surface_input_destination(engine,id)"));
+    assert!(fallback.contains("self.state.input_destination(engine,"));
+    assert!(fallback.contains("self.send_terminal_key(engine,id,&lookup,&key.text,key.modifiers)"));
+    let send = squeeze(&fn_body(&src, "fn send_terminal_key(").unwrap());
     for use_sid in [
         "shift_enter_newline_for(engine,Some(sid))",
         "engine.as_ref().visible_terminal(sid)",
         "DomainIntent::SendToSurface{surface_id:sid,payload,}",
         "self.apply_keyboard_scroll_action(engine,sid,outcome.scroll_action);",
     ] {
-        assert_eq!(forward.matches(use_sid).count(), 1, "터미널 끝 `{use_sid}`");
+        assert_eq!(send.matches(use_sid).count(), 1, "터미널 끝 `{use_sid}`");
     }
     let scroll = squeeze(
         &fn_body(&src, "fn apply_keyboard_scroll_action(").expect("apply_keyboard_scroll_action"),
     );
-    for body in [&forward, &scroll] {
+    for body in [&forward, &send, &scroll, &fallback] {
         assert!(
             !body.contains("focused_surface_id"),
             "터미널 끝이 포커스 surface 를 다시 고른다"

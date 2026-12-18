@@ -9,19 +9,18 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WindowRole {
     Main,
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "no window opens as a display window yet; tests build the role directly"
-        )
-    )]
     Display,
 }
 
 impl WindowRole {
-    /// debug 창 목록·토스트 응답의 창 종류 이름.
-    #[cfg(debug_assertions)]
+    pub(crate) fn for_display(id: Option<crate::runtime::layout_stream::DisplayId>) -> Self {
+        if id.is_some() {
+            Self::Display
+        } else {
+            Self::Main
+        }
+    }
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Main => "main",

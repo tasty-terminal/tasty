@@ -395,3 +395,31 @@ fn a_workspace_no_window_shows_is_split_without_the_floor() {
     hold(&mut destination, "explorer", &second.core_state, &views).unwrap();
     assert_eq!(ratio(&destination), 0.5);
 }
+
+#[test]
+fn before_keeps_the_original_explorer_in_the_second_slot() {
+    let state = session("explorer", None);
+    for pane in [false, true] {
+        let mut spec = split(SplitDirection::Horizontal);
+        spec.placement = Placement::Before;
+        let mut dest = if pane {
+            CreationDestination::Pane {
+                target: 10,
+                pane: 0,
+                tab: 0,
+                split: spec,
+            }
+        } else {
+            CreationDestination::Split {
+                target: 1000,
+                split: spec,
+            }
+        };
+        hold(&mut dest, "terminal", &state.core_state, &shown(300.0)).unwrap();
+        assert!(
+            ratio(&dest) < 0.5,
+            "existing explorer needs the larger second slot"
+        );
+        assert!(hold(&mut dest, "explorer", &state.core_state, &shown(300.0)).is_err());
+    }
+}

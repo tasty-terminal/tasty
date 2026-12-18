@@ -67,7 +67,7 @@ pub(super) fn handle_ui_state(
     let attach_pending = json!({
         "selected": state.attach_pending.selected(engine, &state.navigation).map(|entry| entry.id.0),
         "focused_surface": state.focused_surface_id(engine),
-        "requests": state.attach_pending.entries.iter().filter(|entry| !entry.receipt.finished() && entry.epoch.is_active()).map(|entry| json!({
+        "requests": state.attach_pending.entries.iter().filter(|entry| !entry.receipt.finished() && entry.active()).map(|entry| json!({
             "workspace": entry.workspace, "draft": entry.id.0, "op": entry.receipt.op(),
             "creation": entry.creation.is_some(), "preview": entry.visible,
             "result_received": entry.receipt.has_result(), "elapsed_ms": entry.receipt.admitted.elapsed().as_millis(),

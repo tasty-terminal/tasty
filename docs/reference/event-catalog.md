@@ -144,6 +144,7 @@ agent
 | `window.created` | `window_id, kind, modality` |
 | `window.closed` | `window_id, reason` |
 | `window.focused` | `window_id` |
+| `window.relayed` | `from_window_id, to_window_id, direction, event, payload` |
 
 `window.kind`/`modality` 는 [hierarchy](../concepts/hierarchy.md) 와 일치.
 

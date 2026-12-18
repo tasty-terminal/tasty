@@ -18,10 +18,9 @@ pub(crate) enum ExplorerAction {
     Trash,
 }
 
-/// `sid` 가 최소화한 surface 라 단축키·팔레트가 그 본문에 효과를 내지 않는지. 판정은 표시 모드의
-/// `is_minimized` 하나다.
+/// 최소화하거나 원격에서 점유한 본문에는 단축키와 팔레트 입력을 전달하지 않는다.
 pub(super) fn body_hidden(engine: &EngineRead<'_>, sid: Option<u32>) -> bool {
-    sid.is_some_and(|sid| engine.live.display_modes.is_minimized(sid))
+    sid.is_some_and(|sid| engine.live.suppresses_body_input(sid))
 }
 
 impl MainView {

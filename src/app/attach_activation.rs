@@ -2,12 +2,8 @@
 use crate::app::journal::{ActivationOutcome, ActivationReceipt, JournalApplication};
 use crate::runtime::engine_access::EngineMut;
 use crate::runtime::engine_session::{EngineId, EngineSession};
+pub(crate) use tasty_attach_host::router::Target;
 use tasty_ipc::stream_hub::StreamHub;
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Target {
-    Surface(u32),
-    Workspace(u32),
-}
 struct Leaf {
     id: u32,
     activation: Option<u64>,
@@ -186,6 +182,10 @@ pub(crate) fn begin(
     };
     let grant = match lock {
         Ok(lock) => lock.granted_seq,
+        Err(crate::core::attach::AttachError::SoftOccupied) => {
+            crate::remote::server::reject_attach(hub, client, "already_attached", None);
+            return;
+        }
         Err(crate::core::attach::AttachError::AlreadyAttached { holder }) => {
             crate::remote::server::reject_attach(hub, client, "already_attached", Some(holder));
             return;
@@ -356,6 +356,7 @@ pub(crate) fn poll(
                 // Initial descriptor/taps subsume activation deltas held behind readiness.
                 session
                     .remote
+                    .host
                     .pending_workspace_taps
                     .retain(|_, entry| entry.0 != workspace);
                 session.remote.clear_structure_changed(workspace);

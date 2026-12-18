@@ -195,6 +195,15 @@ fn digest(files: &[(&str, &[u8])]) -> String {
         .collect()
 }
 
+/// A listing must not repair a View or write damage records.
+#[cfg(feature = "gui")]
+pub(super) fn inspect(
+    store: &tasty_event_store::EventStore,
+    home: &Path,
+    binding: &EngineBinding,
+) -> Result<Option<ImportedView>, String> {
+    load_checked(store, home, binding)?.map_err(|bad| bad.cause)
+}
 fn load_checked(
     store: &tasty_event_store::EventStore,
     home: &Path,

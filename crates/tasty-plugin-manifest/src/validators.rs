@@ -114,6 +114,7 @@ pub const RESERVED_IPC_PREFIXES: &[&str] = &[
     "notification",
     "output",
     "pane",
+    "pin",
     "plugin",
     "popup",
     "preset",

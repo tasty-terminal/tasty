@@ -105,6 +105,20 @@ pub(crate) struct TerminalStore {
 }
 
 impl TerminalStore {
+    /// Transfer the entry without disconnecting its PTY, callbacks or pending resize.
+    #[cfg(feature = "gui")]
+    pub(crate) fn transfer_to(&mut self, destination: &mut Self, id: u32) -> Result<(), String> {
+        if destination.terminals.contains_key(&id) {
+            return Err("terminal already exists at destination".into());
+        }
+        if let Some(entry) = self.terminals.remove(&id) {
+            destination.terminals.insert(id, entry);
+        }
+        if let Some(key) = self.scrollback_persist_ids.remove(&id) {
+            destination.scrollback_persist_ids.insert(id, key);
+        }
+        Ok(())
+    }
     pub(crate) fn new(next_pty_id: Arc<AtomicU32>) -> Self {
         Self {
             terminals: HashMap::new(),

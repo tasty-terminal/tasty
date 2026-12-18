@@ -53,13 +53,24 @@ pub(crate) fn build_layout_context(
 ) -> LayoutContext {
     let active_workspace = state.active_workspace_index(engine);
 
+    let ws = state.active_workspace(engine);
+    // Suppress only the presentation. Keep popup instances, banner queues
+    // and their completion owners alive for release, timeout and cancellation.
+    let grants = &engine.live.occupancy;
+    if grants.blocks_structure(ws.id) {
+        return LayoutContext {
+            active_workspace,
+            active_workspace_id: ws.id,
+            ..LayoutContext::window_only()
+        };
+    }
+
     let pane_rects_logical: Vec<(u32, egui::Rect)> = pane_rects
         .iter()
         .map(|(id, r)| (*id, crate::adapters::ui::to_egui_rect(*r, scale_factor)))
         .collect();
 
     let mut active_tab_ids = Vec::new();
-    let ws = state.active_workspace(engine);
     for &pid in &ws.pane_layout().all_pane_ids() {
         if let Some(pane) = ws.pane_layout().find_pane(pid)
             && let Some(tab) = pane.tabs.get(state.navigation.tab_index(pane))
@@ -84,6 +95,9 @@ pub(crate) fn build_layout_context(
             ));
         }
         for r in regions {
+            if grants.is_hard_occupied(r.id) {
+                continue;
+            }
             surface_rects.push((
                 r.id,
                 crate::adapters::ui::to_egui_rect(r.rect, scale_factor),
@@ -110,5 +124,64 @@ pub(crate) fn build_layout_context(
         )),
         surface_owners,
         tab_content_rects,
+    }
+}
+
+#[cfg(test)]
+mod held_scopes {
+    use super::*;
+    use crate::adapters::ui::popup::{PopupManager, PopupScope as S};
+    use crate::model::{PhysicalPx, PhysicalRect};
+
+    #[test]
+    fn an_exclusive_grant_only_hides_the_covered_scopes_and_release_restores_them() {
+        let (state, mut session) = crate::state::tests::two_pane_fixture();
+        let bounds = PhysicalRect {
+            x: PhysicalPx(0.),
+            y: PhysicalPx(0.),
+            width: PhysicalPx(1240.),
+            height: PhysicalPx(860.),
+        };
+        let layout = |engine: &crate::runtime::engine_session::EngineSession| {
+            let read = engine.read();
+            let panes = state.pane_rects(&read, state.active_workspace(&read), bounds, 1.);
+            build_layout_context(&state, &read, &panes, bounds, 1.)
+        };
+        let scopes = [
+            S::Window,
+            S::Workspace(1),
+            S::Pane(20),
+            S::Tab(201),
+            S::Surface(201),
+            S::Surface(101),
+        ];
+        let check = |ctx: LayoutContext, expected: [bool; 6]| {
+            for (scope, shown) in scopes.iter().zip(expected) {
+                assert_eq!(
+                    PopupManager::is_scope_visible(scope, Some(&ctx)),
+                    shown,
+                    "{scope:?}"
+                );
+                if !matches!(scope, S::Window) {
+                    assert_eq!(
+                        PopupManager::scope_rect(scope, Some(&ctx)).is_some(),
+                        shown,
+                        "banner {scope:?}"
+                    );
+                }
+            }
+        };
+        check(layout(&session), [true; 6]);
+        session.live.occupancy.acquire(201, 7).unwrap();
+        check(layout(&session), [true, true, true, true, false, true]);
+        session.live.occupancy.release(201, 7).unwrap();
+        session
+            .live
+            .occupancy
+            .acquire_workspace(1, &[101, 102, 201], &[101, 102, 201], 8)
+            .unwrap();
+        check(layout(&session), [true, false, false, false, false, false]);
+        session.live.occupancy.release_all_for_client(8);
+        check(layout(&session), [true; 6]);
     }
 }

@@ -172,9 +172,11 @@ fn remote_of(engine: &EngineRead<'_>, surface_id: Option<u32>) -> Option<StatusB
     }
     // 재연결을 멈춘 저장 행은 형상을 남긴 채 끊겨 있다. 같은 읽기 전용 모양에 끊김 상태어를 쓰고
     // 툴팁은 연결된 항목과 같다.
-    if engine.mirror_workspace_of(sid).is_some_and(|ws| {
-        engine.remote_row_state(ws) == tasty_ui_widgets::RemoteRowState::Disconnected
-    }) {
+    if location.stopped
+        || engine.mirror_workspace_of(sid).is_some_and(|ws| {
+            engine.remote_row_state(ws) == tasty_ui_widgets::RemoteRowState::Disconnected
+        })
+    {
         item.reconnecting = true;
         item.reconnecting_label = crate::i18n::t("status_bar.remote_disconnected").to_owned();
         item.tooltip = crate::i18n::t("attach.mirror_workspace").to_owned();
@@ -220,32 +222,39 @@ mod tests {
         let location = MirrorLocation {
             guess_paths: false,
             host: "work-laptop-attach".into(),
+            stopped: false,
             reconnecting: false,
         };
         let (_state, mut local, sid, _root) = crate::state::tests::explorer_fixture(false);
         // 로컬 workspace 는 위치 값이 있어도 표시하지 않는다.
-        local.remote.mirror_locations.insert(sid, location.clone());
+        local
+            .remote
+            .client
+            .mirror_locations
+            .insert(sid, location.clone());
         assert!(remote_of(&local.read(), Some(sid)).is_none());
 
         let (_state, mut mirror, sid, _root) = crate::state::tests::explorer_fixture(true);
         // 연결 정보가 아직 없으면 항목도 없다.
         assert!(remote_of(&mirror.read(), Some(sid)).is_none());
-        mirror.remote.mirror_locations.insert(sid, location);
+        mirror.remote.client.mirror_locations.insert(sid, location);
         let item = remote_of(&mirror.read(), Some(sid)).expect("mirror surface");
         assert_eq!(item.host, "work-laptop-attach");
         assert!(remote_of(&mirror.read(), None).is_none());
         assert!(item.path_hint.is_none());
-        let loc = mirror.remote.mirror_locations.get_mut(&sid).unwrap();
+        let loc = mirror.remote.client.mirror_locations.get_mut(&sid).unwrap();
         loc.host.clear();
         loc.guess_paths = true;
         for (path, format) in [("/srv/app", "POSIX"), (r"C:\src", "Windows")] {
             mirror
                 .remote
+                .client
                 .mirror_surface_cwd
                 .insert(sid, crate::core::state::RemoteCwd::new(path));
             for reconnecting in [false, true] {
                 mirror
                     .remote
+                    .client
                     .mirror_locations
                     .get_mut(&sid)
                     .unwrap()
@@ -260,6 +269,7 @@ mod tests {
         }
         mirror
             .remote
+            .client
             .mirror_locations
             .get_mut(&sid)
             .unwrap()
@@ -270,6 +280,18 @@ mod tests {
                 .path_hint
                 .is_none()
         );
+        mirror
+            .remote
+            .client
+            .mirror_locations
+            .get_mut(&sid)
+            .unwrap()
+            .stopped = true;
+        let stopped = remote_of(&mirror.read(), Some(sid)).unwrap();
+        assert_eq!(
+            stopped.reconnecting_label,
+            crate::i18n::t("status_bar.remote_disconnected")
+        );
     }
 
     /// mirror 는 호스트 글자와 연결 상태를 그대로 넘기고, 재연결 중이면 상태어와 끊김 툴팁을 쓴다.
@@ -279,6 +301,7 @@ mod tests {
         let live = remote_item(&MirrorLocation {
             guess_paths: false,
             host: "host".into(),
+            stopped: false,
             reconnecting: false,
         });
         assert_eq!(live.host, "host");
@@ -288,6 +311,7 @@ mod tests {
         let lost = remote_item(&MirrorLocation {
             guess_paths: false,
             host: "work-laptop-attach".into(),
+            stopped: false,
             reconnecting: true,
         });
         assert_eq!(lost.host, "work-laptop-attach");

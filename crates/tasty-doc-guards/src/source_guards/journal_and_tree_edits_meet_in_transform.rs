@@ -484,8 +484,8 @@ const TREE_FIELDS: &[(&str, &str, &[&str])] = &[
         &["id", "kind", "activation_generation"],
     ),
     (
-        "crates/tasty-model/src/surface/remote_binding.rs",
-        "pub struct RemoteBinding {",
+        "crates/tasty-type-attach/src/lib.rs",
+        "pub struct TargetKey {",
         &["profile", "remote_workspace"],
     ),
 ];

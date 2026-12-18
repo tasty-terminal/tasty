@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use tasty_ipc::client::stream::reverse;
 use tasty_ipc::remote_link::{self, Accepted, AttachTarget, AttemptCancel, RawChannel};
 use tasty_ipc::stream_hub::{StreamClientId, StreamContext, StreamInbound};
 
@@ -52,7 +53,18 @@ impl TcpIpcServer {
             &AttemptCancel::new(),
         );
         match accepted {
-            Ok(Accepted::Link(link)) => Self::run_stream_link(*link, &ctx, read_timeout, peer),
+            #[cfg(feature = "gui")]
+            Ok(Accepted::Link(link)) if link.peer().local_holds() => {
+                if remote.accept_mirror(link) {
+                    (ctx.waker)();
+                }
+            }
+            Ok(Accepted::Link(link)) => {
+                if let Some(provider) = remote_link::ProviderLink::accepted(*link) {
+                    Self::run_stream_link(provider, &ctx, read_timeout, peer);
+                }
+            }
+            Ok(Accepted::Bulk(bulk)) if reverse::is_reply(bulk.ext()) => reverse::deliver(bulk),
             Ok(Accepted::Bulk(bulk)) => Self::run_bulk_channel(bulk, &ctx, read_timeout, peer),
             Ok(Accepted::Request(server)) => {
                 let (queue, waker) = requests;
@@ -72,19 +84,27 @@ impl TcpIpcServer {
 
     /// 받아들인 attach 링크. StreamHub에 등록한 뒤 점유를 메인 루프에 요청하고, 링크가 끝날 때까지
     /// 수신 프레임을 넘긴다. 연결 번호는 handshake ACK에 실린 번호다.
-    fn run_stream_link(
-        mut link: remote_link::Link,
+    /// True only for loss of a live link. Neither side's explicit detach retries.
+    pub(crate) fn run_stream_link(
+        provider: remote_link::ProviderLink,
         ctx: &StreamContext,
         read_timeout: Duration,
         peer: Option<std::net::SocketAddr>,
-    ) {
-        let (Some(client_id), Some((mut reader, writer))) = (link.client_id(), link.take_ordered())
-        else {
+    ) -> bool {
+        let (mut link, target, client_id) = provider.into_parts();
+        let Some((mut reader, writer)) = link.take_ordered() else {
             tracing::warn!("stream client from {peer:?}: the accepted link has no ordered channel");
-            return;
+            return false;
         };
-        let target = AttachTarget::parse(link.ext()).unwrap_or(AttachTarget::None);
-        let sink_rx = ctx.hub.register(client_id);
+        let single = match target {
+            AttachTarget::Surface(id)
+                if link.peer().holder() == Some(remote_link::Holder::Acceptor) =>
+            {
+                Some(id)
+            }
+            _ => None,
+        };
+        let sink_rx = ctx.hub.register_provider(client_id, single);
         tracing::debug!("stream client {client_id} attached from {peer:?}");
         let server_ending = Arc::new(AtomicBool::new(false));
         let write_handle =
@@ -96,11 +116,21 @@ impl TcpIpcServer {
             read_timeout,
             server_ending,
         };
-        Self::run_stream_read_loop(ctx, &end, &mut reader);
+        let offered = match target {
+            AttachTarget::Workspace(workspace)
+                if link.peer().holder() == Some(remote_link::Holder::Acceptor) =>
+            {
+                Some((&link, workspace))
+            }
+            _ => None,
+        };
+        let lost = Self::read_with_offer(ctx, &end, &mut reader, offered);
+        let unexpected = lost && ctx.hub.client_binding(client_id).is_some();
         drop(reader);
         Self::finish_stream_connection(ctx, client_id, Some(write_handle), peer);
         // 링크는 쓰기·읽기가 다 끝난 뒤에 놓는다. 먼저 놓으면 남은 프레임을 쓰기 전에 닫힌다.
         drop(link);
+        unexpected && !end.server_ending.load(Ordering::Acquire)
     }
 
     /// 받아들인 bulk 채널. 부모 attach와 같은 workspace의 파일 청크를 받는다. 저장 허가는 전송
@@ -117,6 +147,21 @@ impl TcpIpcServer {
             tracing::warn!("bulk client from {peer:?}: the accepted channel names no workspace");
             return;
         };
+        Self::serve_bulk(
+            bulk,
+            ctx,
+            read_timeout,
+            peer,
+            remote_link::BulkTarget { workspace, parent },
+        );
+    }
+    fn serve_bulk(
+        bulk: remote_link::BulkChannel,
+        ctx: &StreamContext,
+        read_timeout: Duration,
+        peer: Option<std::net::SocketAddr>,
+        remote_link::BulkTarget { workspace, parent }: remote_link::BulkTarget,
+    ) {
         let remote_link::BulkChannel {
             mut reader,
             writer,
@@ -194,23 +239,81 @@ impl TcpIpcServer {
         ctx: &StreamContext,
         end: &StreamReadEnd,
         reader: &mut remote_link::ChannelReader,
-    ) {
+    ) -> bool {
+        Self::read_with_offer(ctx, end, reader, None)
+    }
+    fn read_with_offer(
+        ctx: &StreamContext,
+        end: &StreamReadEnd,
+        reader: &mut remote_link::ChannelReader,
+        offered: Option<(&remote_link::Link, u32)>,
+    ) -> bool {
         let client_id = end.client_id;
+        let mut workers: Vec<thread::JoinHandle<()>> = Vec::new();
+        let single = ctx.hub.offered_surface(client_id);
         let mut assembly = tasty_ipc::mesh_input::InputAssembly::default();
         loop {
             match reader.read_frame() {
                 Ok(frame) if frame.tag == StreamTag::Detach => {
                     tracing::debug!("stream client {client_id}: client가 Detach로 연결을 끝냈다");
-                    break;
+                    return false;
                 }
                 Ok(_) if end.server_ending.load(Ordering::Acquire) => {
                     // 통지를 보낸 연결은 client가 닫지 않고 계속 보내도 서버가 끝낸다.
                     tracing::debug!(
                         "stream client {client_id}: 서버가 끝낸 연결의 수신 프레임을 버리고 닫는다"
                     );
-                    break;
+                    return false;
                 }
-                Ok(frame) => {
+                Ok(mut frame) => {
+                    if frame.tag == StreamTag::Control
+                        && frame.payload.len() <= 128
+                        && let Some((link, workspace)) = offered
+                        && let Some(parent) = link.client_id()
+                        && let Some(ext) = reverse::response_ext(
+                            &frame.payload,
+                            remote_link::BulkTarget { workspace, parent },
+                        )
+                    {
+                        workers.retain(|worker| !worker.is_finished());
+                        if workers.len() < 4
+                            && let Ok(channel) = link.open_bulk(Some(&ext))
+                        {
+                            let ctx = ctx.clone();
+                            let timeout = end.read_timeout;
+                            let peer = end.peer;
+                            if let Ok(handle) = thread::Builder::new()
+                                .name("reverse-bulk".into())
+                                .spawn(move || {
+                                    Self::serve_bulk(
+                                        channel,
+                                        &ctx,
+                                        timeout,
+                                        peer,
+                                        remote_link::BulkTarget {
+                                            workspace,
+                                            parent: client_id,
+                                        },
+                                    )
+                                })
+                            {
+                                workers.push(handle)
+                            }
+                        }
+                        continue;
+                    }
+                    if let Some(surface) = single
+                        && frame.tag == StreamTag::Data
+                    {
+                        let Some((id, data)) = crate::ipc::stream::decode_mux(&frame.payload)
+                        else {
+                            continue;
+                        };
+                        if id != surface {
+                            continue;
+                        }
+                        frame.payload = data.to_vec();
+                    }
                     let inbound = if frame.tag == StreamTag::MeshData {
                         let Some((surface_id, input)) = assembly.push(&frame.payload) else {
                             continue;
@@ -225,13 +328,13 @@ impl TcpIpcServer {
                         StreamInbound::Frame { client_id, frame }
                     };
                     if ctx.inbound_tx.send(inbound).is_err() {
-                        break; // main loop gone
+                        return false; // main loop gone
                     }
                     (ctx.waker)();
                 }
                 Err(e) => {
                     end.log_read_error(&e);
-                    break;
+                    return true;
                 }
             }
         }

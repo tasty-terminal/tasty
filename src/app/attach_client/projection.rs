@@ -10,19 +10,7 @@ use tasty_remote::client_session::MirrorStructureIds;
 
 pub(super) type MirrorMarkdownLeaves = HashMap<u32, String>;
 
-fn stable_mirror_id(
-    ids: &mut HashMap<u32, u32>,
-    remote: u32,
-    next: impl FnOnce() -> anyhow::Result<u32>,
-) -> anyhow::Result<u32> {
-    if remote == 0 {
-        return next();
-    }
-    match ids.entry(remote) {
-        std::collections::hash_map::Entry::Occupied(id) => Ok(*id.get()),
-        std::collections::hash_map::Entry::Vacant(slot) => Ok(*slot.insert(next()?)),
-    }
-}
+use tasty_remote::mirror::stable_mirror_id;
 
 pub(super) fn mirror_id_needs(
     tree: &Value,
@@ -112,12 +100,13 @@ fn build_pane_from_json(
                 "empty",
             )),
         };
-        let remote = value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+        let remote = u32::try_from(value.get("id").and_then(Value::as_u64).unwrap_or(0))?;
         let tab_id = stable_mirror_id(&mut structure_ids.remote_tabs, remote, || ids.next_tab())?;
         let focus = value
             .get("focused_surface")
             .and_then(Value::as_u64)
-            .and_then(|id| map.get(&(id as u32)))
+            .and_then(|id| u32::try_from(id).ok())
+            .and_then(|id| map.get(&id))
             .copied()
             .or_else(|| layout.first_surface_id())
             .unwrap_or(0);
@@ -152,7 +141,7 @@ fn build_pane_from_json(
             ))),
         ));
     }
-    let remote = p.get("id").and_then(Value::as_u64).unwrap_or(0) as u32;
+    let remote = u32::try_from(p.get("id").and_then(Value::as_u64).unwrap_or(0))?;
     let id = stable_mirror_id(&mut structure_ids.panes, remote, || ids.next_pane())?;
     let pane = Pane::new(id, tabs);
     navigation.initialize_tab(&pane, active);
@@ -188,7 +177,7 @@ fn build_pane_node(
                 explorer,
                 markdown,
             )?;
-            pane_id_map.insert(remote as u32, pane.id);
+            pane_id_map.insert(u32::try_from(remote)?, pane.id);
             Some(PaneNode::Leaf(pane))
         }
         Some("Split") => {
@@ -257,10 +246,11 @@ pub(super) fn build_mirror_workspace(
     explorer: &HashMap<u32, std::path::PathBuf>,
     markdown: &mut MirrorMarkdownLeaves,
 ) -> anyhow::Result<Workspace> {
-    let focused = tree
-        .get("focused_pane")
-        .and_then(Value::as_u64)
-        .unwrap_or(0) as u32;
+    let focused = u32::try_from(
+        tree.get("focused_pane")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+    )?;
     let mut pane_map = HashMap::new();
     let mut layout = if let Some(node) = tree.get("pane_layout") {
         build_pane_node(
@@ -297,7 +287,7 @@ pub(super) fn build_mirror_workspace(
                 markdown,
             )?;
             pane_map.insert(
-                value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
+                u32::try_from(value.get("id").and_then(Value::as_u64).unwrap_or(0))?,
                 pane.id,
             );
             layout = Some(match layout {
@@ -325,7 +315,14 @@ pub(super) fn build_mirror_workspace(
     let mut workspace = Workspace::from_restored(ws_id, name.into(), String::new(), layout);
     workspace.mirror = true;
     navigation.initialize_pane(&workspace, focused);
-    structure_ids.retain_workspace(&workspace);
+    let tree = workspace.pane_layout();
+    let panes = tree.all_pane_ids();
+    let tabs = panes
+        .iter()
+        .filter_map(|&id| tree.find_pane(id))
+        .flat_map(|pane| pane.tabs.iter().map(|t| t.id))
+        .collect();
+    structure_ids.retain_local_ids(&panes.into_iter().collect(), &tabs);
     Ok(workspace)
 }
 
@@ -347,7 +344,7 @@ fn build_layout(
             let Some(remote) = node.get("id").and_then(Value::as_u64) else {
                 return Ok(None);
             };
-            let local = match sources.map.get(&(remote as u32)) {
+            let local = match sources.map.get(&(u32::try_from(remote)?)) {
                 Some(local) => *local,
                 None => sources.ids.next_surface()?,
             };

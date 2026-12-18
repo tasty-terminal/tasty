@@ -55,6 +55,7 @@ pub fn handle_query(
     let request_id = crate::core::next_git_query_request_id();
     engine
         .remote
+        .client
         .pending_git_query_forward
         .push(PendingGitQueryForward {
             admitted: std::time::Instant::now(),
@@ -94,7 +95,12 @@ mod tests {
                     .error
                     .is_none()
             );
-            let queued = engine.remote.pending_git_query_forward.pop().unwrap();
+            let queued = engine
+                .remote
+                .client
+                .pending_git_query_forward
+                .pop()
+                .unwrap();
             assert_eq!(queued.requester.as_deref(), requester);
             assert_eq!(queued.consumer, consumer);
         }

@@ -4,8 +4,10 @@ mod popup_layout;
 
 use super::*;
 use crate::runtime::engine_session::EngineId;
+use crate::view::ui::View as _;
 
 pub(crate) struct PendingWindow {
+    pub(super) pop_out: bool,
     pub(crate) window: Arc<Window>,
     pub(super) gpu: GpuState,
     pub(super) engine: EngineId,
@@ -83,6 +85,9 @@ impl App {
             }
             self.dispatch_pending_surface_lifecycle();
             self.dispatch_pending_host_events();
+            self.close_empty_displays();
+            self.observe_linked_windows();
+            self.sync_display_pins();
         }
         self.sync_closing_surfaces();
         self.poll_preserved_window_closes();
@@ -95,6 +100,23 @@ impl App {
     /// Tell the plugin host which surfaces admitted closes may retire, so a new plugin process
     /// does not receive them, and so it publishes those that a finished close left alive.
     pub(crate) fn sync_closing_surfaces(&mut self) {
+        let mut closing: std::collections::HashMap<_, _> = self
+            .journal
+            .user_closures(&self.engines.all_sessions().collect::<Vec<_>>())
+            .into_iter()
+            .filter_map(|(id, targets)| Some((self.engines.window_of(id)?, targets)))
+            .collect();
+        for (wid, main, engine) in self.engines_mut().window_pairs() {
+            let mut next = closing.remove(&wid).unwrap_or_default();
+            main.state.attach_pending.extend_remote_closures(
+                &engine.read(),
+                &main.base.state.identity(),
+                &mut next,
+            );
+            if !main.state.close_frame_pending && main.state.project_closing(&engine.read(), next) {
+                main.mark_dirty();
+            }
+        }
         let Some(plugins) = self.plugin_manager.as_mut() else {
             return;
         };
@@ -133,8 +155,13 @@ impl App {
                 session,
                 self.plugin_manager.as_mut(),
             ) {
+                self.display_relations.forget(id);
                 self.journal.forget_released_engine(id);
+                let display = session.persistence.display;
                 drop(self.engines.finish_retiring(id));
+                if let Some(display) = display {
+                    self.finish_display_release(display);
+                }
             }
         }
     }
@@ -188,7 +215,11 @@ impl App {
                 self.engines
                     .mark_closed_view_checkpoint(id, self.journal.latest_view_sequence());
             } else if !self.journal.has_pending_view_for(&binding.stream) {
-                self.engines.mark_retiring_release(id);
+                if session.persistence.display.is_some() {
+                    self.journal.release_preserving_layout(id, binding);
+                } else {
+                    self.engines.mark_retiring_release(id);
+                }
             }
         }
     }
@@ -212,7 +243,7 @@ impl App {
             return;
         };
         if self.engines.begin_retiring_pending(id) {
-            self.journal.release_failed_opening(id, binding);
+            self.journal.release_preserving_layout(id, binding);
         }
     }
 
@@ -232,6 +263,9 @@ impl App {
             error,
         );
         drop(pending);
+        if let Some(display) = self.engines.get(id).and_then(|e| e.persistence.display) {
+            self.journal.release_display_id(display);
+        }
         if self.engines.begin_retiring_pending(id) {
             self.engines.mark_retiring_release(id);
         }
@@ -251,6 +285,11 @@ impl App {
             return;
         }
         if self.engines.journal_binding(id).is_none() {
+            if pending.pop_out && !self.journal.popout_pending(id) {
+                self.fail_unbound_pending_window(
+                    "display transfer cancelled before publication".into(),
+                );
+            }
             return;
         }
         let deadline = *pending.plugin_deadline.get_or_insert_with(|| {
@@ -350,7 +389,12 @@ impl App {
         let window_id = pending.window.id();
         let behind = matches!(pending.origin, WindowRequestOrigin::Agent)
             .then(|| (pending.window.clone(), self.focused_main_winit()));
+        let pop_window = pending.pop_out.then(|| pending.window.clone());
         self.register_window(pending.gpu, state, id, pending.window, pending.origin);
+        self.rebind_moved_mirrors();
+        if let Some(window) = pop_window {
+            window.set_visible(true);
+        }
         if let Some((window, anchor)) = behind {
             show_agent_window(&window, anchor.as_deref());
             self.pending_focus_hint_clear.insert(window_id);

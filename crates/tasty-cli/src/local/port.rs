@@ -8,7 +8,7 @@ use crate::out::outln;
 
 /// tasty.port의 포트를 출력한다. 기본 루트는 release ~/.tasty/, debug ~/.tasty-debug/다.
 /// --port-file로 별도 파일을 지정할 수 있다. 포트 파일 옆 인스턴스 파일이 그 포트의 인스턴스가
-/// 끝났다고 말하면 포트를 출력하지 않고 tasty_ssh::PORT_COMMAND_EXITED_INSTANCE_CODE로 끝낸다.
+/// 끝났다고 말하면 포트를 출력하지 않고 tasty_remote::ssh::PORT_COMMAND_EXITED_INSTANCE_CODE로 끝낸다.
 pub fn run_port(port_file: Option<&str>) -> Result<()> {
     let port = crate::port_file::read_port(port_file)?;
     if let Some(record) = crate::port_file::exited_owner(port_file, port) {
@@ -16,7 +16,7 @@ pub fn run_port(port_file: Option<&str>) -> Result<()> {
             "{}",
             crate::port_file::exited_message(port_file, port, record.pid)
         );
-        std::process::exit(tasty_ssh::PORT_COMMAND_EXITED_INSTANCE_CODE);
+        std::process::exit(tasty_remote::ssh::PORT_COMMAND_EXITED_INSTANCE_CODE);
     }
     outln!("{port}")?;
     Ok(())
@@ -32,7 +32,7 @@ pub fn run_port_record(port_file: Option<&str>) -> Result<()> {
             "{}",
             crate::port_file::exited_message(port_file, record.port, owner.pid)
         );
-        std::process::exit(tasty_ssh::PORT_COMMAND_EXITED_INSTANCE_CODE);
+        std::process::exit(tasty_remote::ssh::PORT_COMMAND_EXITED_INSTANCE_CODE);
     }
     outln!("{}", record.to_line().trim_end())?;
     Ok(())
@@ -129,15 +129,16 @@ mod record_tests {
     use clap::Parser;
     use tasty_ipc::connection_record::{self as cr, InstanceIdentity, PublishedRecord};
 
-    /// 원격 발견(tasty-ssh)이 찾는 이름과 게시하는 쪽(tasty-ipc)·CLI 선언이 같다.
+    /// 원격 발견(tasty-remote::ssh)이 찾는 이름과 게시하는 쪽(tasty-ipc)·CLI 선언이 같다.
     #[test]
     fn discovery_names_match_the_publisher_and_the_cli() {
         assert_eq!(
-            tasty_ssh::RECORD_FILE_NAME,
+            tasty_remote::ssh::RECORD_FILE_NAME,
             cr::record_file_name("tasty.port")
         );
-        assert_eq!(tasty_ssh::RECORD_FLAG, cr::RECORD_FLAG);
-        let cli = crate::Cli::try_parse_from(["tasty", "port", tasty_ssh::RECORD_FLAG]).unwrap();
+        assert_eq!(tasty_remote::ssh::RECORD_FLAG, cr::RECORD_FLAG);
+        let cli =
+            crate::Cli::try_parse_from(["tasty", "port", tasty_remote::ssh::RECORD_FLAG]).unwrap();
         assert!(matches!(
             cli.command,
             Some(crate::Commands::Port { record: true })

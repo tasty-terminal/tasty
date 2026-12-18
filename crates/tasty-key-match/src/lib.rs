@@ -11,7 +11,7 @@ use tasty_settings::keybindings::parse::ParsedBinding;
 pub use tasty_settings::keybindings::parse::bindings_equivalent;
 pub use tasty_settings::keybindings::parse::parse_binding;
 
-pub use any_key::{key_code_token, named_key_token, record_any_key};
+pub use any_key::{key_code_token, named_key_token, record_any_key, recorded_physical_key};
 pub use link_click::{link_click_combo, link_click_combo_for, link_click_modifiers_held};
 
 pub fn matches_any_binding(bindings: &[String], key: &Key, mods: ModifiersState) -> bool {
@@ -371,6 +371,12 @@ const NAMED_KEY_TOKENS: &[(NamedKey, &str)] = &[
 /// 다루는지 시험에서 대조할 때 쓴다.
 pub fn named_key_tokens() -> impl Iterator<Item = &'static str> {
     NAMED_KEY_TOKENS.iter().map(|(_, name)| *name)
+}
+
+pub fn recorded_named_key(token: &str) -> Option<NamedKey> {
+    NAMED_KEY_TOKENS
+        .iter()
+        .find_map(|(key, name)| (*name == token).then_some(*key))
 }
 
 fn named_key_to_string(key: &NamedKey) -> Option<&'static str> {

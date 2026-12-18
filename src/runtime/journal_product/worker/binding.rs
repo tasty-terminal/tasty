@@ -77,10 +77,7 @@ fn open(
                     .first()
                     .ok_or("bootstrap command has no engine")?
                     .stream;
-                if selection.layout_stream().is_some() {
-                    executor.decider().remember_bound_layout(stream);
-                }
-                return bound(
+                let result = bound(
                     &inner.store,
                     home,
                     epoch.0,
@@ -88,7 +85,11 @@ fn open(
                     inner.state.stream(stream),
                     &selection,
                     Vec::new(),
-                );
+                )?;
+                if selection.layout_stream().is_some() {
+                    executor.decider().remember_bound_layout(stream);
+                }
+                return Ok(result);
             }
             CommandLookup::DigestMismatch(_) => {
                 return Err("bootstrap ticket was reused for another engine selection".into());
@@ -186,11 +187,8 @@ fn open(
             },
         })
         .map_err(|error| error.to_string())?;
-    if selection.layout_stream().is_some() {
-        executor.decider().remember_bound_layout(&stream);
-    }
     let inner = executor.inner.lock().map_err(|error| error.to_string())?;
-    bound(
+    let result = bound(
         &inner.store,
         home,
         inner.epoch.0,
@@ -198,7 +196,32 @@ fn open(
         inner.state.stream(&stream),
         &selection,
         import_issues,
-    )
+    )?;
+    if selection.layout_stream().is_some() {
+        executor.decider().remember_bound_layout(&stream);
+    }
+    Ok(result)
+}
+
+#[cfg(feature = "gui")]
+pub(super) fn release(
+    executor: &Executor<StructureDecider>,
+    binding: EngineBinding,
+) -> Result<ResultValue, String> {
+    let inner = executor.inner.lock().map_err(|error| error.to_string())?;
+    if inner.store.journal_id() != binding.journal_id || inner.epoch.0 != binding.runtime_epoch {
+        return Err("release belongs to another journal runtime".into());
+    }
+    // A late close must leave a reopened layout bound.
+    if inner
+        .state
+        .streams
+        .get(&binding.stream)
+        .is_some_and(|model| model.engine_incarnation == binding.incarnation)
+    {
+        executor.decider().forget_bound_layout(&binding.stream);
+    }
+    Ok(ResultValue::BindingReleased)
 }
 
 #[allow(clippy::too_many_arguments)] // reason: 두 호출부가 같은 결합 결과를 만드는 내부 도우미
@@ -527,6 +550,8 @@ pub(super) fn publication_predecessor(models: &StructureModels, work: &Work) -> 
         Work::Capture { binding, .. } => vec![binding.stream.clone()],
         #[cfg(any(feature = "gui", test))]
         Work::RetireEngine(binding) => vec![binding.stream.clone()],
+        #[cfg(feature = "gui")]
+        Work::ReleaseBinding(_) => Vec::new(),
         #[cfg(feature = "gui")]
         Work::RetireKeptLayout { stream, .. } => vec![stream.clone()],
         Work::ClaimPreparation { stream, .. } => vec![stream.clone()],

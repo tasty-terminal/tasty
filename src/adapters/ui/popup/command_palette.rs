@@ -388,6 +388,17 @@ pub(super) fn query_of(payload: &crate::adapters::ui::popup::PopupPayload) -> &s
     }
 }
 
+fn visible_commands(state: &MainViewState) -> Vec<PaletteCommand> {
+    let mut commands = command_palette::all_commands(&state.palette_plugin_commands);
+    commands.retain(|cmd| match cmd {
+        PaletteCommand::Host { id, .. } => {
+            crate::state::display::action_available_in(state.display_window, id)
+        }
+        PaletteCommand::Plugin { .. } => true,
+    });
+    commands
+}
+
 /// 현재 검색 결과 수에 맞춰 카드 높이를 계산한다. 사용자 리사이즈 전까지 매 프레임 적용된다.
 /// 표시 항목 전체를 만들지는 않고 검색 결과 수로 높이를 정한다. 폭에는 UI 배율을 적용한다.
 pub fn command_palette_sizer(
@@ -395,7 +406,7 @@ pub fn command_palette_sizer(
     _engine: &crate::runtime::engine_read::EngineRead<'_>,
     payload: &crate::adapters::ui::popup::PopupPayload,
 ) -> egui::Vec2 {
-    let commands = command_palette::all_commands(&state.palette_plugin_commands);
+    let commands = visible_commands(state);
     let labels: Vec<String> = commands.iter().map(label_for).collect();
     let matched = command_palette::search(query_of(payload), &commands, &labels).len();
     let th = theme::theme();
@@ -408,7 +419,7 @@ pub(super) fn palette_rows(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     query: &str,
 ) -> (Vec<CommandItemView>, Vec<PaletteCommand>) {
-    let commands = command_palette::all_commands(&state.palette_plugin_commands);
+    let commands = visible_commands(state);
     let labels: Vec<String> = commands.iter().map(label_for).collect();
     let (items, matched_commands) = items_from_state(&commands, &labels, query, |cmd| {
         // 여기서는 PluginManager의 사용자 단축키 설정을 읽을 수 없어 플러그인 키캡을 생략한다.
@@ -1526,7 +1537,7 @@ pub(crate) mod enabled_tests {
         let pending = state.attach_pending.entries[0].id;
         press_enter_on_confirm(&mut state, &read);
         assert_eq!(state.attach_pending.deferred.waiting_for(pending), 1);
-        let epoch = state.attach_pending.entries[0].epoch.clone();
+        let epoch = state.attach_pending.entries[0].epoch.clone().unwrap();
         state.attach_pending.entries[0].receipt.bind(0);
         state.attach_pending.result(&epoch, 0, None, false);
         state.attach_pending.retain(&read);

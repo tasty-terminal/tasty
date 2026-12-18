@@ -14,6 +14,62 @@ pub(crate) fn draw(
     notice_column: NoticeColumnPlace,
 ) {
     let theme = crate::theme::theme();
+    for (loading, area) in state.loading_regions(engine, rect, scale, ctx.screen_rect()) {
+        let layer = egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new(("layout_wait", loading.scope, loading.target)),
+        );
+        let mut ui = egui::Ui::new(
+            ctx.clone(),
+            layer.id,
+            egui::UiBuilder::new().layer_id(layer).max_rect(area),
+        );
+        ui.set_clip_rect(area);
+        ui.painter().rect_filled(
+            area,
+            0.0,
+            if loading.replace {
+                theme.bg_panel().to_egui()
+            } else {
+                theme.scrim().to_egui()
+            },
+        );
+        if loading.conversion_error.is_some() {
+            ui.painter().text(
+                area.center(),
+                egui::Align2::CENTER_CENTER,
+                crate::i18n::t("attach.pending.conversion_error").to_string(),
+                egui::TextStyle::Body.resolve(ui.style()),
+                ui.visuals().text_color(),
+            );
+            continue;
+        }
+        tasty_ui_widgets::paint_loading_overlay(
+            &mut ui,
+            &theme,
+            area,
+            tasty_ui_widgets::LoadingPlacement::Surface,
+            theme.bg_panel().to_egui(),
+        );
+        let line = ui.text_style_height(&egui::TextStyle::Body);
+        let mut center = area;
+        center.set_width((area.width() * 0.6).min(line * 20.0));
+        center.set_height((line * 3.0).min(area.height()));
+        center.set_center(area.center());
+        ui.scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(center)
+                .layout(egui::Layout::top_down(egui::Align::Center)),
+            |ui| {
+                if let Some(text) = loading.message {
+                    ui.label(text);
+                }
+                if let Some(fraction) = loading.progress {
+                    ui.add(egui::ProgressBar::new(fraction));
+                }
+            },
+        );
+    }
     let now = Instant::now();
     let delay = Duration::from_secs_f64(theme.loading_overlay_delay().to_secs_f64());
     for (id, mut physical, pane) in state.pending_regions(engine, rect, scale) {
@@ -64,7 +120,22 @@ pub(crate) fn draw(
             .show(ctx, |ui| {
                 let (tile, response) = ui.allocate_exact_size(bounds.size(), egui::Sense::click());
                 ui.painter().rect_filled(tile, 0.0, theme.bg_panel());
-                if elapsed >= delay {
+                if entry.failed {
+                    let mut error = ui.new_child(
+                        egui::UiBuilder::new()
+                            .max_rect(tile)
+                            .layout(egui::Layout::top_down(egui::Align::Center)),
+                    );
+                    error.set_clip_rect(tile);
+                    error.add_space((tile.height() * 0.4).max(0.0));
+                    error.label(crate::i18n::t("attach.pending.creation_error").to_string());
+                    if error
+                        .button(crate::i18n::t("attach.pending.dismiss_error").to_string())
+                        .clicked()
+                    {
+                        return (false, true);
+                    }
+                } else if elapsed >= delay {
                     tasty_ui_widgets::paint_loading_overlay(
                         ui,
                         &theme,
@@ -75,9 +146,11 @@ pub(crate) fn draw(
                 } else {
                     ctx.request_repaint_after(delay - elapsed);
                 }
-                response.clicked()
+                (response.clicked(), false)
             });
-        if output.inner {
+        if output.inner.1 {
+            state.attach_pending.dismiss_failure(id);
+        } else if output.inner.0 {
             state.attach_pending.select(id, &state.navigation);
         }
     }
@@ -93,7 +166,7 @@ pub(crate) fn draw(
             .entries
             .iter()
             .filter(|entry| {
-                entry.workspace == workspace && entry.epoch.is_active() && !entry.receipt.finished()
+                entry.workspace == workspace && entry.active() && !entry.receipt.finished()
             })
             .map(|entry| Wait::new(entry.wait_kind, entry.receipt.admitted)),
     );

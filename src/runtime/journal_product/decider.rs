@@ -3,6 +3,7 @@
 mod completion;
 #[cfg(test)]
 mod poison_tests;
+mod transfer;
 
 use serde::{Deserialize, Serialize};
 use tasty_core::{
@@ -163,6 +164,7 @@ impl StructureDecider {
         let mut results: Vec<StructuralResult> = Vec::new();
         let mut effects = Vec::new();
         let mut resolved_changes = Vec::new();
+        let mut transfer = transfer::prepare(state, &command.changes)?;
         for (index, change) in command.changes.iter().enumerate() {
             if !tasty_core::is_structure_stream(&change.stream) {
                 return Err(Rejection("not an engine structure stream".into()));
@@ -199,7 +201,16 @@ impl StructureDecider {
                 *operation =
                     tasty_core::OperationId(format!("{}/prepare/{index}", context.command_id));
             }
-            let decision = decide_structure(model, &resolved)?;
+            let decision = match (index, transfer.as_mut()) {
+                (0, Some((out, _))) => tasty_core::StructuralDecision {
+                    events: vec![out.clone()],
+                    effects: vec![],
+                    completed_command: None,
+                    result: StructuralResult::Moved { moved: true },
+                },
+                (1, Some((_, tree))) => transfer::receive(model, tree, &resolved)?,
+                _ => decide_structure(model, &resolved)?,
+            };
             resolved_changes.push(StreamCommand {
                 stream: change.stream.clone(),
                 command: resolved,
@@ -239,7 +250,9 @@ impl StructureDecider {
                 stream: StreamId::new(&change.stream),
                 event,
             }));
-            results.push(decision.result);
+            if transfer.is_none() || index != 0 {
+                results.push(decision.result);
+            }
         }
         Ok(Decision {
             events,

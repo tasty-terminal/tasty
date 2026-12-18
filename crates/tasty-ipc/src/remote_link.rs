@@ -19,8 +19,8 @@ pub use tasty_net_transport::{
     ChannelWriter, ConnectError, Connection, DialAuth, DialConfig, DomainAccept, DomainPolicy,
     DomainReject, EndReason, Endpoint, EndpointHandle, Finish, HandshakeError, Holder, Link,
     LinkCloser, LinkTimeouts, PROTO, PeerInfo, RawChannel, ReadError, RejectReason, RequestClient,
-    RequestError, RequestHandler, RequestServer, STREAM_OPEN_METHOD, ServeError, TooOldEvidence,
-    accept_handshake, dial_handshake, dial_request, domain_code,
+    RequestError, RequestHandler, RequestServer, RoleProposal, STREAM_OPEN_METHOD, ServeError,
+    TooOldEvidence, accept_handshake, dial_handshake, dial_request, domain_code,
 };
 pub use tasty_net_transport::{
     ChannelConfig, HeartbeatPolicy, LEGACY_PROTOCOL_ERROR, MAX_HANDSHAKE_LINE, read_first_line,
@@ -419,7 +419,7 @@ pub fn link_error(error: &anyhow::Error) -> Option<&LinkError> {
         .find_map(|cause| cause.downcast_ref::<LinkError>())
 }
 
-/// anyhow 오류가 비호환 거절인지. tasty-ssh는 숫자 포트만 찾은 발견을
+/// anyhow 오류가 비호환 거절인지. tasty-remote::ssh는 숫자 포트만 찾은 발견을
 /// `ConnectError::PeerTooOld`로 돌려준다.
 pub fn is_incompatible(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
@@ -513,6 +513,59 @@ pub fn dial_link_on(
         ext.as_deref(),
         cancel,
     )?)
+}
+
+/// A provider always uses a locally assigned client number. The peer's ACK
+/// cannot select a local workspace or overwrite a registered client.
+pub struct ProviderLink {
+    link: Link,
+    target: AttachTarget,
+    client: u32,
+}
+
+impl ProviderLink {
+    pub fn peer_device_id(&self) -> String {
+        self.link.peer().device_id().to_string()
+    }
+    pub fn peer_instance_id(&self) -> &str {
+        self.link.peer().instance_id()
+    }
+    pub fn accepted(link: Link) -> Option<Self> {
+        if link.peer().local_holds() || link.peer().holder() != Some(Holder::Dialer) {
+            return None;
+        }
+        Some(Self {
+            target: AttachTarget::parse(link.ext()).ok()?,
+            client: link.client_id()?,
+            link,
+        })
+    }
+
+    /// Propose a local target. The remote peer must approve before allocation.
+    pub fn offer(
+        connection: Connection,
+        config: &DialConfig,
+        target: AttachTarget,
+        cancel: &AttemptCancel,
+        hub: &crate::stream_hub::StreamHub,
+    ) -> Result<Self, HandshakeError> {
+        let link = dial_handshake(
+            connection,
+            config,
+            Holder::Acceptor,
+            target.ext().as_deref(),
+            cancel,
+        )?;
+        Ok(Self {
+            link,
+            target,
+            client: hub.alloc_id(),
+        })
+    }
+
+    pub fn into_parts(self) -> (Link, AttachTarget, u32) {
+        (self.link, self.target, self.client)
+    }
 }
 
 #[cfg(test)]

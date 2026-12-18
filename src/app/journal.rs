@@ -8,6 +8,8 @@ pub(crate) mod display_ledger;
 #[cfg(feature = "gui")]
 pub(crate) mod forward;
 mod id_reservations;
+#[cfg(feature = "gui")]
+mod mirror_transfer;
 pub(crate) mod notices;
 mod process_release;
 mod publication;
@@ -16,6 +18,10 @@ mod restorations;
 #[cfg(feature = "gui")]
 mod retirement;
 mod save_failures;
+#[cfg(feature = "gui")]
+mod transfer;
+#[cfg(feature = "gui")]
+mod tree_reads;
 mod unowned;
 #[cfg(feature = "gui")]
 mod view_writes;
@@ -59,6 +65,10 @@ pub(crate) struct PopupPublication {
 }
 
 pub(crate) struct JournalApplication {
+    #[cfg(feature = "gui")]
+    tree_reads: tree_reads::Reads,
+    #[cfg(feature = "gui")]
+    mirror_moves: Vec<(u32, EngineId, EngineId)>,
     worker: JournalWorker,
     /// Starts claimed terminal candidates so a slow child start does not block the App.
     spawner: crate::runtime::effect_runner::TerminalSpawner,
@@ -228,6 +238,10 @@ impl JournalApplication {
             #[cfg(feature = "gui")]
             first_workspace_failures: Default::default(),
             refused_openings: Default::default(),
+            #[cfg(feature = "gui")]
+            tree_reads: Default::default(),
+            #[cfg(feature = "gui")]
+            mirror_moves: Vec::new(),
             #[cfg(feature = "gui")]
             view_writes: Default::default(),
             #[cfg(feature = "gui")]

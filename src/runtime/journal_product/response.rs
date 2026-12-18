@@ -212,10 +212,14 @@ impl ResponsePlan {
                     .ok_or_else(|| Rejection("workspace display index overflow".into()))?;
                 JsonRpcResponse::success(
                     serde_json::Value::Null,
-                    serde_json::json!({
-                        "id": id, "name":workspace.name, "subtitle":workspace.subtitle,
-                        "description":workspace.description,"index":display_index,"surface_id":surface_id,
-                        "category":workspace.category,
+                    serde_json::json!(tasty_ipc::stream::rpc::WorkspaceCreated {
+                        id: *id,
+                        name: workspace.name.clone(),
+                        subtitle: workspace.subtitle.clone(),
+                        description: workspace.description.clone(),
+                        index: display_index,
+                        surface_id: Some(*surface_id),
+                        category: workspace.category,
                     }),
                 )
             }

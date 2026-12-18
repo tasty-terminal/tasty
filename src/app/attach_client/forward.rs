@@ -11,7 +11,7 @@ use super::navigation::pending_op_focus_for;
 use super::resources::{markdown_content_failure, push_markdown_content_result};
 use super::wire::send_control_frame;
 use crate::app::App;
-use crate::ipc::stream::{InheritCwd, StreamControl, StreamTag, StructuralOp};
+use crate::ipc::stream::{AttachRequest, InheritCwd, StreamControl, StreamTag, StructuralOp};
 use crate::runtime::engine_session::EngineId;
 use crate::state::attach_pending::QueryConsumer;
 use std::collections::HashMap;
@@ -61,7 +61,7 @@ impl App {
     pub(crate) fn dispatch_pending_list_dir_forwards(&mut self) {
         let mut pending: Vec<crate::core::PendingListDirForward> = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            pending.append(&mut engine.remote.pending_list_dir_forward);
+            pending.append(&mut engine.remote.client.pending_list_dir_forward);
         }
         for req in pending {
             if let Err(e) =
@@ -80,7 +80,7 @@ impl App {
     pub(crate) fn dispatch_pending_git_query_forwards(&mut self) {
         let mut pending: Vec<crate::core::PendingGitQueryForward> = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            pending.append(&mut engine.remote.pending_git_query_forward);
+            pending.append(&mut engine.remote.client.pending_git_query_forward);
         }
         for req in pending {
             let send_result = self.send_git_query_request(&req);
@@ -114,7 +114,7 @@ impl App {
     pub(crate) fn dispatch_pending_markdown_content_forwards(&mut self) {
         let mut pending: Vec<crate::core::PendingMarkdownContentForward> = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            pending.append(&mut engine.remote.pending_markdown_content_forward);
+            pending.append(&mut engine.remote.client.pending_markdown_content_forward);
         }
         for req in pending {
             let result = self.send_markdown_content_request(&req);
@@ -180,7 +180,7 @@ impl App {
     pub(crate) fn dispatch_pending_mesh_context_forwards(&mut self) {
         let mut pending: Vec<(u32, crate::core::AttachMeshContextForward)> = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            pending.extend(engine.remote.pending_mesh_context_forward.drain());
+            pending.extend(engine.remote.client.pending_mesh_context_forward.drain());
         }
         for (local_sid, ctx) in pending {
             self.forward_one_mesh_context(local_sid, ctx);
@@ -216,7 +216,7 @@ impl App {
     pub(crate) fn dispatch_pending_mesh_input_forwards(&mut self) {
         let mut pending = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            pending.extend(engine.remote.pending_mesh_input_forward.drain());
+            pending.extend(engine.remote.client.pending_mesh_input_forward.drain());
         }
         for (local_sid, (admitted, input)) in pending {
             self.forward_one_mesh_input(local_sid, input, admitted);
@@ -253,7 +253,13 @@ impl App {
     pub(crate) fn dispatch_pending_mesh_full_resend_forwards(&mut self) {
         let mut pending: Vec<u32> = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            pending.extend(engine.remote.pending_mesh_full_resend_forward.drain());
+            pending.extend(
+                engine
+                    .remote
+                    .client
+                    .pending_mesh_full_resend_forward
+                    .drain(),
+            );
         }
         for local_sid in pending {
             self.forward_one_mesh_full_resend_request(local_sid);
@@ -264,7 +270,7 @@ impl App {
     pub(crate) fn dispatch_pending_attention_clear_forwards(&mut self) {
         let mut pending: Vec<u32> = Vec::new();
         for engine in self.engines_mut().windows_and_pending() {
-            pending.extend(engine.remote.pending_attention_clear_forward.drain());
+            pending.extend(engine.remote.client.pending_attention_clear_forward.drain());
         }
         for local_sid in pending {
             self.forward_one_attention_clear(local_sid);
@@ -636,11 +642,11 @@ impl App {
         else {
             anyhow::bail!("no attach session for mirror workspace {local_ws_id}");
         };
-        let msg = serde_json::json!({
-            "event": "list_dir_request",
-            "request_id": request_id,
-            "dir": dir,
-        });
+        let msg = AttachRequest::ListDirRequest {
+            request_id,
+            dir: dir.into(),
+        }
+        .into_control()?;
         let result = send_control_frame(&sess.transport.frame_tx, &msg);
         if result.is_ok() {
             sess.state
@@ -673,14 +679,14 @@ impl App {
         else {
             anyhow::bail!("no remote surface id for mirror surface {local_surface_id}");
         };
-        let msg = serde_json::json!({
-            "event": "git_query_request",
-            "request_id": req.request_id,
-            "surface_id": remote_sid,
-            "kind": req.kind.as_wire_str(),
-            "worktree_path": req.worktree_path,
-            "diff_path": req.diff_path,
-        });
+        let msg = AttachRequest::GitQueryRequest {
+            request_id: req.request_id,
+            surface_id: remote_sid,
+            kind: req.kind.as_wire_str().into(),
+            worktree_path: req.worktree_path.clone(),
+            diff_path: req.diff_path.clone(),
+        }
+        .into_control()?;
         send_control_frame(&sess.transport.frame_tx, &msg)?;
         if let Some(requester) = &req.requester {
             sess.state
@@ -715,11 +721,11 @@ impl App {
         if sess.state.phase != SessionState::Connected {
             anyhow::bail!("mirror session is reconnecting");
         }
-        let msg = serde_json::json!({
-            "event": "markdown_content_request",
-            "request_id": request_id,
-            "surface_id": remote_sid,
-        });
+        let msg = AttachRequest::MarkdownContentRequest {
+            request_id,
+            surface_id: remote_sid,
+        }
+        .into_control()?;
         send_control_frame(&sess.transport.frame_tx, &msg)?;
         sess.state
             .agent_requests

@@ -12,6 +12,15 @@ pub(crate) struct MirrorForegrounds {
 }
 
 impl MirrorForegrounds {
+    #[cfg(feature = "gui")]
+    pub(crate) fn transfer_to(&mut self, to: &mut Self, id: u32) {
+        if let Some(name) = self.names.remove(&id) {
+            to.names.insert(id, name);
+        }
+        if let Some(g) = self.generations.remove(&id) {
+            to.generations.insert(id, g);
+        }
+    }
     pub(crate) fn name(&self, surface_id: u32) -> Option<&str> {
         self.names.get(&surface_id).map(String::as_str)
     }
@@ -57,12 +66,12 @@ impl EngineMut<'_> {
     /// 원격 push 값을 적용한다. 호출자가 mirror ID를 넘기는지 여기서는 검증하지 않는다.
     #[cfg(any(feature = "gui", test))]
     pub fn set_mirror_surface_foreground(&mut self, surface_id: u32, name: Option<String>) {
-        self.remote.mirror_foreground.set(surface_id, name);
+        self.remote.client.mirror_foreground.set(surface_id, name);
     }
 
     #[cfg(any(feature = "gui", test))]
     pub fn forget_mirror_surface_foreground(&mut self, surface_id: u32) {
-        self.remote.mirror_foreground.forget(surface_id);
+        self.remote.client.mirror_foreground.forget(surface_id);
     }
 
     /// 재연결 설치에서만 부른다. 같은 연결의 구조 변경에서는 서버가 같은 값을 다시 보내지 않으므로
@@ -70,13 +79,14 @@ impl EngineMut<'_> {
     #[cfg(feature = "gui")]
     pub fn reset_mirror_surface_foreground_for_connection(&mut self, surface_id: u32) {
         self.remote
+            .client
             .mirror_foreground
             .reset_for_new_connection(surface_id);
     }
 
     #[cfg(test)]
     pub fn mirror_surface_foreground(&self, surface_id: u32) -> Option<&str> {
-        self.remote.mirror_foreground.name(surface_id)
+        self.remote.client.mirror_foreground.name(surface_id)
     }
 
     /// 준비된 하드 점유 surface의 (holder, ID, 이름) 전송 후보. 최초 None도 포함한다.
@@ -89,15 +99,19 @@ impl EngineMut<'_> {
         let locks = self.live.occupancy.ready_locks_snapshot();
         let occupied: std::collections::HashSet<u32> = locks.iter().map(|&(sid, _)| sid).collect();
         self.remote
+            .host
             .last_forwarded_foreground
             .retain(|sid, _| occupied.contains(sid));
         let mut out = Vec::new();
         for (sid, lock) in locks {
             let name = self.as_ref().foreground_name(sid).map(str::to_owned);
             let record = (lock.holder, name);
-            if self.remote.last_forwarded_foreground.get(&sid) != Some(&record) {
+            if self.remote.host.last_forwarded_foreground.get(&sid) != Some(&record) {
                 out.push((record.0, sid, record.1.clone()));
-                self.remote.last_forwarded_foreground.insert(sid, record);
+                self.remote
+                    .host
+                    .last_forwarded_foreground
+                    .insert(sid, record);
             }
         }
         out
@@ -150,7 +164,7 @@ mod tests {
         let grant = e.live.occupancy.acquire(sid, 7).expect("lock").granted_seq;
         e.live.occupancy.set_attachment_ready(7, grant, false);
         assert!(e.surface_foreground_forwards().is_empty());
-        assert!(e.remote.last_forwarded_foreground.is_empty());
+        assert!(e.remote.host.last_forwarded_foreground.is_empty());
 
         e.live.occupancy.set_attachment_ready(7, grant, true);
         assert_eq!(e.surface_foreground_forwards(), vec![(7, sid, None)]);
@@ -183,7 +197,7 @@ mod tests {
         assert_eq!(e.surface_foreground_forwards().len(), 1);
         e.live.occupancy.release(sid, 7).expect("release");
         assert!(e.surface_foreground_forwards().is_empty());
-        assert!(e.remote.last_forwarded_foreground.is_empty());
+        assert!(e.remote.host.last_forwarded_foreground.is_empty());
         e.live.occupancy.acquire(sid, 7).expect("re-lock");
         assert_eq!(e.surface_foreground_forwards().len(), 1);
     }

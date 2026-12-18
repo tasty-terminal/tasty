@@ -30,17 +30,46 @@ pub(crate) struct Entry {
     pub kind: String,
     pub creation: Option<Creation>,
     pub receipt: Arc<PendingRequest>,
-    pub epoch: ConnectionEpoch,
+    pub epoch: Option<ConnectionEpoch>,
+    pub before: bool,
+    restore_on_failure: bool,
     pub view: Weak<()>,
     selection: Weak<()>,
     pub visible: bool,
+    pub failed: bool,
+    conversion_generation: Option<u64>,
+    closing: Vec<(u32, Option<u64>)>,
     baseline: Option<creation_match::CreationBaseline>,
     pub wait_kind: waits::WaitKind,
 }
 impl Entry {
-    fn live(&self, core: &CoreState) -> bool {
-        !self.receipt.finished()
-            && self.epoch.is_active()
+    pub(crate) fn active(&self) -> bool {
+        self.epoch.as_ref().is_none_or(ConnectionEpoch::is_active)
+    }
+    pub(crate) fn same_connection(&self, other: &ConnectionEpoch) -> bool {
+        self.epoch.as_ref().is_some_and(|epoch| epoch.same(other))
+    }
+
+    fn can_retain_failure(&self) -> bool {
+        !self.restore_on_failure
+            && (self.creation.is_some() || self.wait_kind == waits::WaitKind::Convert)
+            && self.visible
+            && self.active()
+            && self.view.strong_count() > 0
+    }
+
+    pub(super) fn live(&self, core: &CoreState) -> bool {
+        if self.wait_kind == waits::WaitKind::Convert {
+            return self.visible
+                && self.active()
+                && self.view.strong_count() > 0
+                && (self.failed || !self.receipt.finished())
+                && core.find_surface_by_id(self.anchor).is_some_and(|surface| {
+                    !self.failed || surface.activation_generation == self.conversion_generation
+                });
+        }
+        (self.failed || !self.receipt.finished())
+            && self.active()
             && if self.creation.is_some() {
                 core.has_surface(self.anchor)
             } else {
@@ -50,7 +79,7 @@ impl Entry {
     fn drop_reason(&self) -> &'static str {
         if self.receipt.finished() {
             "the request ended without a created surface"
-        } else if !self.epoch.is_active() {
+        } else if !self.active() {
             "the connection epoch ended"
         } else {
             "the anchor surface is gone"
@@ -85,7 +114,7 @@ impl AttachPending {
         core: &CoreState,
         navigation: &NavigationState,
         op: &StructuralOp,
-        epoch: ConnectionEpoch,
+        epoch: impl Into<Option<ConnectionEpoch>>,
         view: Weak<()>,
         admitted: std::time::Instant,
     ) -> Option<Arc<PendingRequest>> {
@@ -128,7 +157,34 @@ impl AttachPending {
             self.selection_serial = self.selection_serial.wrapping_add(1);
             self.selected = Some((id, navigation.generation()));
         }
+        if matches!(op, StructuralOp::ConvertSurface { .. }) {
+            // A delayed rejection must not mask a newer conversion of the same slot.
+            for old in &mut self.entries {
+                if old.anchor == anchor && old.wait_kind == waits::WaitKind::Convert {
+                    old.visible = false;
+                }
+            }
+        }
+        let closing = match op {
+            StructuralOp::CloseSurface { .. } => vec![anchor],
+            StructuralOp::CloseTab { .. } => pane_model
+                .tabs
+                .iter()
+                .find(|tab| tab.contains_surface(anchor))
+                .map(|tab| tab.all_surface_ids())
+                .unwrap_or_default(),
+            StructuralOp::ClosePane { .. } => pane_model.all_surface_ids(),
+            StructuralOp::CloseWorkspace { .. } => workspace.all_surface_ids(),
+            _ => Vec::new(),
+        }
+        .into_iter()
+        .filter_map(|id| Some((id, core.find_surface_by_id(id)?.activation_generation)))
+        .collect();
         self.entries.push(Entry {
+            closing,
+            conversion_generation: core
+                .find_surface_by_id(anchor)
+                .and_then(|surface| surface.activation_generation),
             #[cfg(feature = "gui")]
             input_key: tasty_model::OwnedNodeKey::allocate(),
             id,
@@ -139,15 +195,98 @@ impl AttachPending {
             kind,
             creation,
             receipt: receipt.clone(),
-            epoch,
+            epoch: epoch.into(),
+            before: false,
+            restore_on_failure: false,
             view,
             selection: navigation.generation(),
             visible: true,
+            failed: false,
             baseline: creation.map(|_| creation_match::CreationBaseline::capture(workspace)),
             wait_kind: waits::WaitKind::from_op(op),
         });
         Some(receipt)
     }
+    pub(crate) fn begin_local(
+        &mut self,
+        core: &CoreState,
+        navigation: &NavigationState,
+        op: &StructuralOp,
+        view: Weak<()>,
+        admitted: std::time::Instant,
+        before: bool,
+    ) -> Option<PendingId> {
+        self.begin(core, navigation, op, None, view, admitted)?;
+        let entry = self.entries.last_mut()?;
+        entry.before = before;
+        Some(entry.id)
+    }
+
+    #[cfg(feature = "gui")]
+    pub(crate) fn restore_on_failure(&mut self, id: PendingId) {
+        if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id) {
+            entry.restore_on_failure = true;
+        }
+    }
+    /// The journal is the only authority for the actual resource and its id.
+    pub(crate) fn settle_local(
+        &mut self,
+        id: PendingId,
+        surface: Option<u32>,
+        failed: bool,
+    ) -> bool {
+        let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|e| e.id == id && e.epoch.is_none() && !e.receipt.finished())
+        else {
+            return false;
+        };
+        entry.failed = failed && entry.can_retain_failure();
+        entry.receipt.finish();
+        if let Some(sid) = surface.filter(|_| !failed) {
+            self.deferred.created(id, sid);
+        } else {
+            self.deferred
+                .dropped(id, "local creation did not produce an input target");
+        }
+        let current = self
+            .selected
+            .as_ref()
+            .is_some_and(|(draft, _)| *draft == id);
+        let activate = current || entry.creation.is_none();
+        if current && !entry.failed {
+            self.deselect();
+        }
+        activate
+    }
+
+    /// Only the submitted snapshot is hidden. New children and a replacement
+    /// with a later generation stay visible during a delayed close.
+    pub(crate) fn extend_remote_closures(
+        &self,
+        core: &CoreState,
+        view: &Weak<()>,
+        closed: &mut std::collections::BTreeSet<u32>,
+    ) {
+        for entry in &self.entries {
+            if entry.closing.is_empty()
+                || entry.epoch.is_none()
+                || !entry.view.ptr_eq(view)
+                || !entry.live(core)
+            {
+                continue;
+            }
+            closed.extend(entry.closing.iter().filter_map(|&(id, generation)| {
+                let surface = core.find_surface_by_id(id)?;
+                let (index, _) = core.find_workspace_index_for_surface(id)?;
+                (surface.activation_generation == generation
+                    && core.workspace_at(index)?.id == entry.workspace)
+                    .then_some(id)
+            }));
+        }
+    }
+
     pub fn selected(&self, core: &CoreState, navigation: &NavigationState) -> Option<&Entry> {
         let (id, generation) = self.selected.as_ref()?;
         if !navigation.matches_generation(generation) {
@@ -170,7 +309,7 @@ impl AttachPending {
         let deferred = &mut self.deferred;
         self.entries.retain(|entry| {
             let live = entry.live(core);
-            if !live {
+            if !live || entry.failed {
                 deferred.dropped(entry.id, entry.drop_reason());
             }
             live
@@ -185,9 +324,10 @@ impl AttachPending {
     ) -> bool {
         self.entries
             .iter()
-            .find(|entry| entry.epoch.same(epoch) && entry.receipt.op() == Some(op))
+            .find(|entry| entry.same_connection(epoch) && entry.receipt.op() == Some(op))
             .is_none_or(|entry| {
-                navigation.matches_generation(&entry.selection)
+                !entry.failed
+                    && navigation.matches_generation(&entry.selection)
                     && view.is_some_and(|view| view.ptr_eq(&entry.view))
             })
     }
@@ -198,15 +338,37 @@ impl AttachPending {
                 && matches!(query.consumer, QueryConsumer::Git(_)) == git)
         });
     }
-    pub fn result(&self, epoch: &ConnectionEpoch, op: u64, created: Option<u32>, ok: bool) {
+    pub(crate) fn dismiss_failure(&mut self, id: PendingId) -> bool {
+        let Some(i) = self.entries.iter().position(|e| e.id == id && e.failed) else {
+            return false;
+        };
+        self.entries.remove(i);
+        self.deferred.dropped(id, "creation failed");
+        if self
+            .selected
+            .as_ref()
+            .is_some_and(|(selected, _)| *selected == id)
+        {
+            self.deselect();
+        }
+        true
+    }
+    pub fn result(&mut self, epoch: &ConnectionEpoch, op: u64, created: Option<u32>, ok: bool) {
         if let Some(entry) = self
             .entries
-            .iter()
-            .find(|entry| entry.epoch.same(epoch) && entry.receipt.op() == Some(op))
+            .iter_mut()
+            .find(|entry| entry.same_connection(epoch) && entry.receipt.op() == Some(op))
         {
+            if entry.receipt.finished() || entry.receipt.has_result() {
+                return;
+            }
             if ok {
                 entry.receipt.result(created);
             } else {
+                // Only a definitive rejection retains a slot. An overlapping
+                // snapshot or a retired connection cannot resurrect a draft.
+                entry.failed = entry.can_retain_failure();
+                self.deferred.dropped(entry.id, "creation failed");
                 entry.receipt.finish();
             }
         }
@@ -221,7 +383,7 @@ impl AttachPending {
         mapping: &std::collections::HashMap<u32, u32>,
     ) -> Option<u32> {
         let entry = self.entries.iter().find(|entry| {
-            entry.epoch.same(epoch)
+            entry.same_connection(epoch)
                 && entry.receipt.op() == Some(op)
                 && entry.creation.is_some()
                 && entry.receipt.has_result()
@@ -254,7 +416,7 @@ impl AttachPending {
         let evidence = creation_match::plans(&self.entries, core, epoch, mapping, new_remote);
         let mut focus = None;
         for (entry, evidence) in self.entries.iter_mut().zip(evidence) {
-            if !entry.epoch.same(epoch)
+            if !entry.same_connection(epoch)
                 || entry.receipt.finished()
                 || !core.has_workspace(entry.workspace)
             {
@@ -335,6 +497,7 @@ impl AttachPending {
                     0.5,
                     crate::model::PaneNode::border_width(scale),
                 );
+                let (old, new) = if entry.before { (new, old) } else { (old, new) };
                 *rect = old;
                 pending.push((entry.id, new));
             }
@@ -360,6 +523,7 @@ impl AttachPending {
                     0.5,
                     crate::model::SurfaceLayout::border_width(scale),
                 );
+                let (old, new) = if entry.before { (new, old) } else { (old, new) };
                 *rect = old;
                 pending.push((entry.id, new));
             }

@@ -110,6 +110,9 @@ fn apply(m: &mut JournalModel, event: DomainEvent) -> Result<()> {
             m.engine_retired = true;
             Ok(())
         }
+        DomainEvent::StructureReceived { tree } => tree
+            .attach(m)
+            .map_err(|e| EvolveError::InvalidFact(e.to_string())),
         DomainEvent::StructureReplaced {
             replacement,
             removed,
@@ -434,6 +437,37 @@ fn move_workspace(
     get(&m.categories, IdKind::Category, category)?;
     get_mut(&mut m.workspaces, IdKind::Workspace, id)?.category = category;
     move_in(&mut m.workspace_order, IdKind::Workspace, id, index)
+}
+
+/// Replace the target's display slot. Remote rows at the former source slot
+/// remain where they were, and those after the target now follow the source.
+pub(super) fn replace_workspace(m: &mut JournalModel, source: u32, target: u32) -> Result<()> {
+    let index = m
+        .workspace_order
+        .iter()
+        .position(|id| *id == source)
+        .ok_or_else(|| EvolveError::InvalidFact("source workspace missing".into()))?;
+    let preceding = index.checked_sub(1).map(|i| m.workspace_order[i]);
+    let category = get_mut(&mut m.workspaces, IdKind::Workspace, target)?.category;
+    get_mut(&mut m.workspaces, IdKind::Workspace, source)?.category = category;
+    for row in m.remote_rows.values_mut() {
+        if row.after == Some(source) {
+            row.after = preceding;
+        }
+        if row.after == Some(target) {
+            row.after = Some(source);
+        }
+    }
+    m.workspace_order.remove(index);
+    let slot = m
+        .workspace_order
+        .iter_mut()
+        .find(|id| **id == target)
+        .ok_or_else(|| EvolveError::InvalidFact("target workspace missing".into()))?;
+    *slot = source;
+    close_workspace(m, target)?;
+    renumber_rows(m);
+    Ok(())
 }
 
 fn close_workspace(m: &mut JournalModel, id: WorkspaceId) -> Result<()> {

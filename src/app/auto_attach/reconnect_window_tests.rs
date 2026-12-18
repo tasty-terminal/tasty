@@ -70,7 +70,7 @@ fn first_connect_target(
     let token = app
         .engines
         .get(engine)
-        .and_then(|session| session.remote.row_tokens.get(&ROW))
+        .and_then(|session| session.remote.client.row_tokens.get(&ROW))
         .map(std::sync::Arc::downgrade);
     crate::app::attach_client::pending::PendingMirrorInstall {
         engine,

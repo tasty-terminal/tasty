@@ -3,6 +3,7 @@
 mod child_observation;
 pub(crate) mod command_executor;
 pub(crate) mod effect_runner;
+mod attach_policy;
 pub(crate) mod engine_access;
 pub(crate) mod engine_runtime;
 pub(crate) mod engine_session;

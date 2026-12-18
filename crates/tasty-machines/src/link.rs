@@ -3,14 +3,14 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tasty_ssh::SshTunnel;
+use tasty_remote::browse::Forwarding;
 
 /// 머신 하나의 Tasty 로 열린 통로. 살아 있는 동안 터널을 쥐고, 버리면 닫는다.
 ///
 /// 여는 것과 요청 모두 블로킹이다(SSH, 소켓). 이벤트 루프에서 직접 부르지 않는다.
 pub struct Link {
     /// SSH 터널. loopback 포트로 바로 닿는 프로필이면 없다.
-    _tunnel: Option<SshTunnel>,
+    _tunnel: Option<Forwarding>,
     port: u16,
 }
 

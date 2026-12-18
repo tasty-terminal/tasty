@@ -315,6 +315,7 @@ fn wrong_workspace_source_and_missing_native_capability_never_admit_or_contact()
                 .as_ref()
                 .unwrap()
                 .remote
+                .host
                 .html_http
                 .documents
                 .is_empty()
@@ -382,7 +383,21 @@ fn queued_positive_response_loses_actual_grant_membership_or_source_before_write
                 .occupancy
                 .acquire_workspace(8, &[], &[], 42)
                 .unwrap();
-            session.live.occupancy.add_workspace_member(8, 1, false);
+            assert!(!session.live.occupancy.add_workspace_member(8, 1, false));
+            assert!(
+                frame.is_current(),
+                "rejected transfer keeps the original grant"
+            );
+            let departed = session
+                .live
+                .occupancy
+                .remove_departed_members(7, &Default::default());
+            assert!(departed.contains(&1));
+            assert!(
+                !frame.is_current(),
+                "departure revokes a queued body before reattachment"
+            );
+            assert!(session.live.occupancy.add_workspace_member(8, 1, false));
         }
         assert!(
             !frame.is_current(),
@@ -395,6 +410,7 @@ fn queued_positive_response_loses_actual_grant_membership_or_source_before_write
                 .as_ref()
                 .unwrap()
                 .remote
+                .host
                 .html_http
                 .documents
                 .is_empty()
@@ -428,6 +444,7 @@ fn rejected_document_replacement_preserves_the_accepted_post() {
             .as_ref()
             .unwrap()
             .remote
+            .host
             .html_http
             .documents
             .contains_key(&key(41, id()))
@@ -443,4 +460,16 @@ fn rejected_document_replacement_preserves_the_accepted_post() {
         matches!(host.receive(), HttpReply::Chunk { response: actual, .. } if actual == response)
     );
     assert_eq!(fixture.count(), 1);
+}
+
+#[test]
+fn negotiated_html_descriptor_bytes() {
+    let mut host = Host::new("https://example.org/page");
+    let engine = host.session.as_mut().unwrap().borrow_mut();
+    let mut entries = [serde_json::json!({"role":"placeholder","remote_id":1,"kind":"html"})];
+    engine.as_ref().project_html_entry_roles(7, &mut entries);
+    assert_eq!(
+        entries[0].to_string(),
+        r#"{"display_name":"fixture","kind":"html","plugin_id":"com.tasty.html","remote_id":1,"role":"html","source":{"kind":"http","url":"https://example.org/page"},"source_generation":1}"#
+    );
 }

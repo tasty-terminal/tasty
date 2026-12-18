@@ -72,15 +72,46 @@ pub trait BinaryTree: Sized {
         scale_factor: f32,
         ratio_at: &impl Fn(&[bool], f32) -> f32,
     ) -> TreeGeometry<Self::Id> {
+        self.visible_geometry(rect, scale_factor, ratio_at, &|_| true)
+    }
+
+    /// Collapse a hidden subtree into its sibling without cloning leaf owners.
+    /// Ratio paths still refer to the committed tree, even below collapsed splits.
+    fn visible_geometry(
+        &self,
+        rect: PhysicalRect,
+        scale_factor: f32,
+        ratio_at: &impl Fn(&[bool], f32) -> f32,
+        visible: &impl Fn(&Self) -> bool,
+    ) -> TreeGeometry<Self::Id> {
         fn visit<T: BinaryTree>(
             tree: &T,
             rect: PhysicalRect,
             scale: f32,
             path: &mut Vec<bool>,
             ratios: &impl Fn(&[bool], f32) -> f32,
+            visible: &impl Fn(&T) -> bool,
             out: &mut TreeGeometry<T::Id>,
         ) {
             if let Some((direction, ratio, first, second)) = tree.split_parts() {
+                let left = visible(first);
+                let right = visible(second);
+                if !left || !right {
+                    if left || right {
+                        path.push(right);
+                        visit(
+                            if left { first } else { second },
+                            rect,
+                            scale,
+                            path,
+                            ratios,
+                            visible,
+                            out,
+                        );
+                        path.pop();
+                    }
+                    return;
+                }
                 let ratio = ratios(path, ratio);
                 out.dividers.push((
                     path.clone(),
@@ -92,12 +123,12 @@ pub trait BinaryTree: Sized {
                 ));
                 let (a, b) = rect.split_with_gap(direction, ratio, T::border_width(scale));
                 path.push(false);
-                visit(first, a, scale, path, ratios, out);
+                visit(first, a, scale, path, ratios, visible, out);
                 path.pop();
                 path.push(true);
-                visit(second, b, scale, path, ratios, out);
+                visit(second, b, scale, path, ratios, visible, out);
                 path.pop();
-            } else if let Some(id) = tree.leaf_id() {
+            } else if let Some(id) = tree.leaf_id().filter(|_| visible(tree)) {
                 out.leaves.push((id, rect));
             }
         }
@@ -111,6 +142,7 @@ pub trait BinaryTree: Sized {
             scale_factor,
             &mut Vec::new(),
             ratio_at,
+            visible,
             &mut out,
         );
         out

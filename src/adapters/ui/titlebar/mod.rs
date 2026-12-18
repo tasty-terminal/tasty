@@ -83,7 +83,11 @@ pub fn draw_titlebar(
         popup_owns_keys: false,
     };
 
-    let result = draw_titlebar_view(ctx, &props);
+    let result = if state.display_window {
+        view::draw_with_caption(ctx, &props, Some(&state.dialogs.displays.menu.title))
+    } else {
+        draw_titlebar_view(ctx, &props)
+    };
     state.resize_edge_widget_hovered = result.resize_priority_hovered;
     state.titlebar_close_rect = result.close_rect;
     state.titlebar_rect = Some(physical_panel_rect(
@@ -105,7 +109,7 @@ pub fn draw_titlebar(
                 window.set_maximized(!window.is_maximized());
             }
             TitlebarAction::Minimize => {
-                window.set_minimized(true);
+                crate::shortcuts::send_app_event(proxy, AppEvent::MinimizeWindow(window.id()));
             }
             TitlebarAction::Close => {
                 crate::shortcuts::send_app_event(proxy, AppEvent::CloseWindow(window.id()));

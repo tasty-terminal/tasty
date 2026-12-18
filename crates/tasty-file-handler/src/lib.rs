@@ -14,7 +14,9 @@ pub use registry::{
     FileHandlerRegistry, RejectedUserHandler, UserHandlerRejectReason, UserHandlerUpsertDecl,
     run_order_key,
 };
-pub use types::{FileHandler, HandlerAction, HandlerId, HandlerOwner, is_valid_handler_short_name};
+pub use types::{
+    FileHandler, HandlerAction, HandlerId, HandlerOwner, OpenPlacement, is_valid_handler_short_name,
+};
 
 /// 호스트 기본 handler TOML. 소비자는 이 값을 공유해 경로별 사본을 만들지 않는다.
 pub const HOST_DEFAULTS_TOML: &str = include_str!("defaults/default-file-handlers.toml");

@@ -68,6 +68,25 @@ impl App {
         if cmd.request.method == "window.focus" || cmd.request.method == "view.focus" {
             return self.ipc_handle_window_focus(cmd);
         }
+        if cmd.request.method == "window.tree" {
+            self.read_window_tree(
+                crate::app::event::IpcCompletion::new(
+                    cmd.response_tx.clone(),
+                    cmd.request.id.clone().unwrap_or_default(),
+                ),
+                false,
+            );
+            return IpcStep::Handled;
+        }
+        if cmd.request.method == "pin.list" {
+            super::pin_list::Links::reply(cmd, |id| {
+                self.engines()
+                    .window_pairs()
+                    .find(|(w, _, _)| u64::from(*w) == id)
+                    .map(|(w, _, _)| self.window_links(w).rows())
+            });
+            return IpcStep::Handled;
+        }
         if cmd.request.method == "window.list" || cmd.request.method == "view.list" {
             return self.ipc_handle_window_list(cmd);
         }
@@ -94,6 +113,14 @@ impl App {
         }
         if cmd.request.method == "remote.workspaces" {
             self.ipc_dispatch_remote_workspaces(cmd);
+            return IpcStep::Handled;
+        }
+        if cmd.request.method == "remote.offer_surface" {
+            self.ipc_dispatch_offer_workspace(cmd, caller, true);
+            return IpcStep::Handled;
+        }
+        if cmd.request.method == "remote.offer_workspace" {
+            self.ipc_dispatch_offer_workspace(cmd, caller, false);
             return IpcStep::Handled;
         }
         if cmd.request.method == "remote.attach" {
@@ -195,7 +222,7 @@ impl App {
     }
 
     /// ID로 지정한 MainView만 닫는다. 마지막 MainView는 종료 동작이라 거절한다.
-    fn ipc_handle_window_close(&mut self, cmd: &IpcCommand) -> IpcStep {
+    pub(super) fn ipc_handle_window_close(&mut self, cmd: &IpcCommand) -> IpcStep {
         let target_id = params::read_int::<u64>(&cmd.request.params, "id");
         let response_id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
         let response = match target_id {
@@ -261,6 +288,8 @@ impl App {
                     if u64::from(*id) == id_u64 {
                         w.base().winit.focus_window();
                         self.view.focused_view_id = Some(*id);
+                        let wid = *id;
+                        self.mark_program_focus(wid, crate::app::display::relay::Origin::Script);
                         found = true;
                         break;
                     }
@@ -282,12 +311,14 @@ impl App {
             .engines()
             .window_pairs()
             .map(|(id, main, engine)| {
-                host_ipc::handler::window_info_fields(
-                    id,
-                    focused_id == Some(id),
-                    &engine.read(),
-                    main.state.active_workspace_index(engine.core),
-                )
+                self.window_links(id)
+                    .fields(host_ipc::handler::window_info_fields(
+                        id,
+                        focused_id == Some(id),
+                        &engine.read(),
+                        main.state.active_workspace_index(engine.core),
+                        engine.persistence.display,
+                    ))
             })
             .collect();
         let response = host_ipc::protocol::JsonRpcResponse::success(

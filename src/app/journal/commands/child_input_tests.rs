@@ -294,6 +294,9 @@ fn a_child_held_after_publication_never_receives_the_late_submit() {
     let (mut session, mut journal) = boot_with_shell();
     let rx = spawn(&mut journal, &session, 910, &marker);
     let child = published_before_submit(&mut journal, &mut session);
+    // A different holder can only take over after an explicit release.
+    assert!(session.live.occupancy.acquire(child, 99).is_err());
+    assert!(session.live.occupancy.clear_soft(child));
     session
         .borrow_mut()
         .live

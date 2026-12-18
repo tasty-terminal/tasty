@@ -1,6 +1,37 @@
 //! Worker replies settle the accepted command before publishing its original response.
 use super::*;
 
+/// Both close and transfer reserve the replacement workspace before committing
+/// the removal. The second input belongs to the new terminal, not the removal.
+fn resolve_with_fallback(
+    input: tasty_core::DataRef,
+    original: Option<tasty_core::DataRef>,
+    resource: Option<&mut create::Request>,
+    stored: impl FnOnce(tasty_core::DataRef) -> Work,
+) -> Result<Work, String> {
+    let Some(resource) = resource else {
+        return Ok(stored(input));
+    };
+    let Some(original) = original else {
+        return resource.reservation();
+    };
+    let Work::Resolve {
+        mut changes,
+        response,
+    } = stored(original)
+    else {
+        return Err("expected structural removal".into());
+    };
+    let Work::Resolve {
+        changes: creation, ..
+    } = resource.stored(input)
+    else {
+        return Err("expected replacement workspace".into());
+    };
+    changes.extend(creation);
+    Ok(Work::Resolve { changes, response })
+}
+
 impl JournalApplication {
     /// 이번 완료가 확정한 플러그인 세션을 예산 장부에 알린다.
     pub(crate) fn finish_opened_sessions(&mut self, core: &crate::app::services::AppServices) {
@@ -74,6 +105,23 @@ impl JournalApplication {
                     pending.admitted = true;
                     return Ok(true);
                 }
+                #[cfg(feature = "gui")]
+                Ok(ResultValue::Reserved(ids))
+                    if pending
+                        .replacing
+                        .as_ref()
+                        .is_some_and(|r| r.reserving_parents()) =>
+                {
+                    pending.queued = Some(
+                        pending
+                            .replacing
+                            .as_mut()
+                            .expect("pop-out owner")
+                            .reserve_parents(ids)?,
+                    );
+                    self.refresh_command_weight(ticket);
+                    return Ok(true);
+                }
                 Ok(ResultValue::Reserved(ids)) if pending.resource.is_some() => {
                     pending.queued = Some(
                         pending
@@ -85,11 +133,18 @@ impl JournalApplication {
                     self.refresh_command_weight(ticket);
                     return Ok(true);
                 }
-                Ok(ResultValue::ClosedCaptured { input, undo }) => {
+                Ok(ResultValue::ClosedCaptured {
+                    input,
+                    undo,
+                    undo_failed,
+                }) => {
                     let closing = pending
                         .closing
                         .as_mut()
                         .ok_or("close capture lost its request")?;
+                    if *undo_failed {
+                        closing.mark_undo_failed();
+                    }
                     closing.undo = undo.clone();
                     closing.input_ref = Some(*input);
                     pending.queued = Some(if let Some(replacement) = pending.resource.as_mut() {
@@ -118,47 +173,26 @@ impl JournalApplication {
                     return Ok(true);
                 }
                 Ok(ResultValue::InputStored(input)) if pending.replacing.is_some() => {
-                    pending.queued = Some(
-                        pending
-                            .replacing
-                            .as_ref()
-                            .expect("replacement input owner")
-                            .stored(*input),
-                    );
+                    let movement = pending.replacing.as_mut().expect("replacement input owner");
+                    pending.queued = Some(resolve_with_fallback(
+                        *input,
+                        movement.input_ref,
+                        pending.resource.as_mut(),
+                        |id| movement.stored(id),
+                    )?);
+                    movement.input_ref.get_or_insert(*input);
                     self.refresh_command_weight(ticket);
                     return Ok(true);
                 }
                 Ok(ResultValue::InputStored(input)) if pending.closing.is_some() => {
                     let closing = pending.closing.as_mut().expect("close input owner");
-                    pending.queued = Some(if let Some(close_input) = closing.input_ref {
-                        let Work::Resolve {
-                            mut changes,
-                            response,
-                        } = closing.stored(close_input)
-                        else {
-                            unreachable!("close resolution")
-                        };
-                        let Work::Resolve {
-                            changes: replacement,
-                            ..
-                        } = pending
-                            .resource
-                            .as_ref()
-                            .ok_or("replacement draft disappeared")?
-                            .stored(*input)
-                        else {
-                            unreachable!("creation resolution")
-                        };
-                        changes.extend(replacement);
-                        Work::Resolve { changes, response }
-                    } else {
-                        closing.input_ref = Some(*input);
-                        if let Some(replacement) = pending.resource.as_mut() {
-                            replacement.reservation()?
-                        } else {
-                            closing.stored(*input)
-                        }
-                    });
+                    pending.queued = Some(resolve_with_fallback(
+                        *input,
+                        closing.input_ref,
+                        pending.resource.as_mut(),
+                        |id| closing.stored(id),
+                    )?);
+                    closing.input_ref.get_or_insert(*input);
                     self.refresh_command_weight(ticket);
                     return Ok(true);
                 }
@@ -421,21 +455,10 @@ impl JournalApplication {
                 self.commands.completed_host_events.push((engine, event));
             }
         }
-        if completed.error.is_none()
-            && !completed.idempotent_replay
-            && completed
-                .result
-                .as_ref()
-                .is_some_and(|result| result["closed"] == true)
-            // 원격 사용자 닫기는 요청한 클라이언트가 회신의 생략 수로 경고한다.
-            && !matches!(pending.reply, Reply::Remote(_))
-            && let Some((engine, omitted)) = pending
-                .closing
-                .as_ref()
-                .and_then(|closing| closing.omitted_history.as_ref())
+        if let Some(notice) =
+            close::save_notice(&completed, &pending.reply, pending.closing.as_ref())
         {
-            self.notices
-                .push(close::omitted_history_notice(*engine, omitted.len()));
+            self.notices.push(notice);
         }
         if completed.error.is_none()
             && !completed.idempotent_replay

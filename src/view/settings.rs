@@ -504,7 +504,26 @@ impl SettingsView {
         // 녹화 중이면 키보드 이벤트를 egui에 전달하지 않는다.
         // egui가 Cmd+C 등을 시맨틱 커맨드(Copy)로 소비하면 캡처가 안 되기 때문.
         let is_recording = self.settings_ui_state.is_recording();
-        let skip_egui = is_recording && matches!(&event, WindowEvent::KeyboardInput { .. });
+        let outgoing = self.settings_ui_state.recording_outgoing();
+        if outgoing
+            && matches!(
+                &event,
+                WindowEvent::Focused(false)
+                    | WindowEvent::MouseInput {
+                        state: winit::event::ElementState::Pressed,
+                        ..
+                    }
+                    | WindowEvent::Touch(winit::event::Touch {
+                        phase: winit::event::TouchPhase::Started,
+                        ..
+                    })
+            )
+        {
+            self.settings_ui_state.cancel_outgoing();
+            tasty_ui_widgets::release_recording_lock(&self.base.gpu.egui_ctx);
+        }
+        let skip_egui = is_recording
+            && matches!(&event, WindowEvent::KeyboardInput { event,.. } if !outgoing || event.state==winit::event::ElementState::Pressed);
 
         // RedrawRequested는 아래에서 렌더링한다. egui 입력에도 넣으면 재그리기가 반복된다.
         let is_redraw = matches!(&event, WindowEvent::RedrawRequested);
@@ -639,6 +658,31 @@ impl SettingsView {
                 // modifier 금지 규칙(capture_bare_key), 그 외 일반 콤보 슬롯은 modifier
                 // 필수 규칙(capture_winit_key_combo)으로 분기.
                 if is_recording {
+                    if self.settings_ui_state.recording_outgoing() {
+                        if self.settings_ui_state.captured_winit_combo.is_none()
+                            && let Some(key) = crate::settings_ui::capture_any_key(
+                                event,
+                                self.base.state.modifiers,
+                                cfg!(target_os = "macos"),
+                            )
+                        {
+                            let ctx = &self.base.gpu.egui_ctx;
+                            match key.as_str() {
+                                "space" => {
+                                    tasty_ui_widgets::note_recorded_key(ctx, egui::Key::Space)
+                                }
+                                "enter" => {
+                                    tasty_ui_widgets::note_recorded_key(ctx, egui::Key::Enter)
+                                }
+                                _ => {}
+                            }
+                            tasty_ui_widgets::release_recording_lock(ctx);
+                            self.settings_ui_state.captured_winit_combo =
+                                Some(crate::settings_ui::KeyCapture::Combo(key));
+                            self.mark_dirty();
+                        }
+                        return ViewAction::None;
+                    }
                     let combo = if self.settings_ui_state.recording_is_bare_key() {
                         crate::settings_ui::capture_bare_key(event, self.base.state.modifiers)
                     } else {

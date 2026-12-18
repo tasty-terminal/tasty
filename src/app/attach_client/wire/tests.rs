@@ -21,7 +21,7 @@ fn parse_markdown_content_result_reads_both_shapes_and_ignores_other_events() {
         "event": "markdown_content_result", "request_id": 4, "surface_id": 30,
         "ok": true, "file": "/r/a.md", "source": "# hi", "truncated": true,
     });
-    match parse_markdown_content_result(&serde_json::to_vec(&ok).unwrap()) {
+    match parse_reply(&serde_json::to_vec(&ok).unwrap()) {
         Some(MirrorEvent::MarkdownContentResult {
             request_id: 4,
             surface_id: 30,
@@ -40,28 +40,34 @@ fn parse_markdown_content_result_reads_both_shapes_and_ignores_other_events() {
         "event": "markdown_content_result", "request_id": 5, "surface_id": 30,
         "ok": false, "reason": "permission denied",
     });
-    match parse_markdown_content_result(&serde_json::to_vec(&failed).unwrap()) {
+    match parse_reply(&serde_json::to_vec(&failed).unwrap()) {
         Some(MirrorEvent::MarkdownContentResult {
             ok: false, reason, ..
         }) => assert_eq!(reason.as_deref(), Some("permission denied")),
         _ => panic!("failure shape not parsed"),
     }
     let other = serde_json::json!({ "event": "git_query_result", "request_id": 1 });
-    assert!(parse_markdown_content_result(&serde_json::to_vec(&other).unwrap()).is_none());
+    assert!(parse_reply(&serde_json::to_vec(&other).unwrap()).is_none());
 }
 
 #[test]
 fn parse_markdown_changed_reads_the_remote_id_and_ignores_other_events() {
     let changed = serde_json::json!({ "event": "markdown_changed", "surface_id": 30 });
     assert!(matches!(
-        parse_markdown_changed(&serde_json::to_vec(&changed).unwrap()),
+        parse_reply(&serde_json::to_vec(&changed).unwrap()),
         Some(MirrorEvent::MarkdownChanged { surface_id: 30 })
     ));
     let result = serde_json::json!({
         "event": "markdown_content_result", "request_id": 4, "surface_id": 30, "ok": true,
     });
-    assert!(parse_markdown_changed(&serde_json::to_vec(&result).unwrap()).is_none());
-    assert!(parse_markdown_content_result(&serde_json::to_vec(&changed).unwrap()).is_none());
+    assert!(matches!(
+        parse_reply(&serde_json::to_vec(&result).unwrap()),
+        Some(MirrorEvent::MarkdownContentResult { .. })
+    ));
+    assert!(matches!(
+        parse_reply(&serde_json::to_vec(&changed).unwrap()),
+        Some(MirrorEvent::MarkdownChanged { .. })
+    ));
 }
 
 #[test]
@@ -90,7 +96,7 @@ fn capture_result_keeps_the_image_scope_and_reads_an_old_server_as_path_only() {
         image,
         image_reason,
         ..
-    }) = parse_capture_result(&serde_json::to_vec(&new_ok).unwrap())
+    }) = parse_reply(&serde_json::to_vec(&new_ok).unwrap())
     else {
         panic!("not a capture result");
     };
@@ -107,7 +113,7 @@ fn capture_result_keeps_the_image_scope_and_reads_an_old_server_as_path_only() {
         image,
         image_reason,
         ..
-    }) = parse_capture_result(&serde_json::to_vec(&path_only).unwrap())
+    }) = parse_reply(&serde_json::to_vec(&path_only).unwrap())
     else {
         panic!("not a capture result");
     };
@@ -121,7 +127,7 @@ fn capture_result_keeps_the_image_scope_and_reads_an_old_server_as_path_only() {
         "event": "capture_result", "upload_id": 9, "ok": true, "path": "/r/s.png",
     });
     let Some(MirrorEvent::CaptureResult { ok, image, .. }) =
-        parse_capture_result(&serde_json::to_vec(&old).unwrap())
+        parse_reply(&serde_json::to_vec(&old).unwrap())
     else {
         panic!("not a capture result");
     };
@@ -130,7 +136,7 @@ fn capture_result_keeps_the_image_scope_and_reads_an_old_server_as_path_only() {
     // upload_id 없는 거절 회신도 읽는다.
     let rejected = serde_json::json!({ "event": "capture_result", "ok": false, "reason": "x" });
     assert!(matches!(
-        parse_capture_result(&serde_json::to_vec(&rejected).unwrap()),
+        parse_reply(&serde_json::to_vec(&rejected).unwrap()),
         Some(MirrorEvent::CaptureResult {
             upload_id: None,
             ok: false,

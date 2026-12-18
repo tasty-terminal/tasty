@@ -42,20 +42,7 @@ pub(super) fn reconnect_keeps_resolve_notice(kind: &RowNoticeKind) -> bool {
     matches!(kind, RowNoticeKind::ProfileMissing)
 }
 
-/// 연결을 거절한 사유 가운데 다시 시도해도 같은 것(서버의 거절과, 이쪽이 handshake 뒤 판정한 대상 변경).
-/// 그 밖의 실패는 `None`이다.
-pub(crate) fn connect_failure_kind(error: &str) -> Option<RowNoticeKind> {
-    match tasty_remote::transport::attach_rejection_reason(error)? {
-        "already_attached" => Some(RowNoticeKind::Occupied),
-        "workspace_not_found" => Some(RowNoticeKind::RemoteWorkspaceMissing),
-        tasty_remote::transport::REJECTED_MIRROR_WORKSPACE => Some(RowNoticeKind::MirrorChain),
-        tasty_remote::transport::REJECTED_INCOMPATIBLE => Some(RowNoticeKind::Incompatible),
-        tasty_remote::transport::REJECTED_TARGET_CHANGED => Some(RowNoticeKind::TargetChanged),
-        // 연결의 handshake가 상대를 이 인스턴스 자신으로 판정했다(SSH 너머의 자기 자신).
-        tasty_remote::transport::REJECTED_SELF => Some(RowNoticeKind::SelfInstance),
-        _ => None,
-    }
-}
+pub(crate) use tasty_remote::transport::connect_failure_kind;
 
 /// 실패의 행 안내 이유. 라이브러리 실패는 그 분류가 든 안내(비호환·이 인스턴스 자신)만, 그 밖의 실패는
 /// 문구의 서버 거절 사유([`connect_failure_kind`])로 정한다. 없으면 `None`이다.

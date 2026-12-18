@@ -67,7 +67,7 @@ impl crate::app::App {
         let mut requests = Vec::new();
         for session in self.engines.all_sessions_mut() {
             requests.extend(
-                std::mem::take(&mut session.remote.pending_image_saves)
+                std::mem::take(&mut session.remote.client.pending_image_saves)
                     .into_iter()
                     .map(|request| (session.id, request)),
             );

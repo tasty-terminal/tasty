@@ -18,7 +18,7 @@ fn tab(anchor: u32) -> StructuralOp {
 }
 
 #[test]
-fn prelayout_has_no_domain_or_input_target_and_failure_removes_only_its_draft() {
+fn prelayout_has_no_domain_or_input_target_and_failure_preserves_only_its_own_error() {
     let (mut state, engine) = crate::state::tests::test_mirror_state();
     let core = &engine.core_state;
     let original = core.live_surface_ids();
@@ -53,7 +53,13 @@ fn prelayout_has_no_domain_or_input_target_and_failure_removes_only_its_draft() 
     second.bind(2);
     state.attach_pending.result(&sender.epoch(), 0, None, false);
     state.attach_pending.retain(core);
-    assert_eq!(state.attach_pending.entries.len(), 1);
+    assert_eq!(state.attach_pending.entries.len(), 2);
+    let failed = state.attach_pending.entries[0].id;
+    assert!(state.attach_pending.entries[0].failed);
+    state
+        .attach_pending
+        .result(&sender.epoch(), 0, Some(99), true);
+    assert!(state.attach_pending.dismiss_failure(failed));
     assert_eq!(state.attach_pending.entries[0].receipt.op(), Some(2));
     assert_eq!(core.live_surface_ids(), original);
     let target = state.command_target(core);
@@ -109,6 +115,29 @@ fn both_split_axes_use_normal_geometry_and_only_clip_real_resources() {
             );
             assert!(state.attach_pending.clips_surface(core, anchor));
             assert_eq!(state.focused_surface_id(core), None);
+            assert_eq!(core.live_surface_ids().len(), 1);
+            let id = placeholders[0].0;
+            state.attach_pending.entries[0].receipt.bind(7);
+            state.attach_pending.result(&sender.epoch(), 7, None, false);
+            state.attach_pending.retain(core);
+            let after = state.pending_regions(core, rect(), 1.);
+            assert_eq!(after.len(), 1);
+            assert_eq!(after[0].0, id);
+            let bounds = |r: PhysicalRect| [r.x, r.y, r.width, r.height];
+            assert_eq!(bounds(after[0].1), bounds(placeholders[0].1));
+            assert!(
+                state
+                    .attach_pending
+                    .selected(core, &state.navigation)
+                    .unwrap()
+                    .failed
+            );
+            assert!(state.command_surface_target(core).is_none());
+            let target = state.command_target(core);
+            crate::shortcuts::close_active_action(&mut state, &engine.read(), &target);
+            assert!(!state.attach_pending.dismiss_failure(id));
+            assert!(state.pending_regions(core, rect(), 1.0).is_empty());
+            assert!(state.take_pending_intents().is_empty());
             assert_eq!(core.live_surface_ids().len(), 1);
         }
     }
@@ -631,7 +660,9 @@ mod deferred_settle {
         let (_receipt, id, sender, _view) = deferred_draft(&mut state, core);
         state.attach_pending.result(&sender.epoch(), 0, None, false);
         state.attach_pending.retain(core);
-        assert!(state.attach_pending.entries.is_empty());
+        assert!(state.attach_pending.entries[0].failed);
+        assert!(state.command_surface_target(core).is_none());
+        assert!(state.attach_pending.dismiss_failure(id));
         assert_eq!(state.attach_pending.deferred.waiting_for(id), 0);
         assert!(ready_keys(&mut state).is_empty());
     }
@@ -648,4 +679,231 @@ mod deferred_settle {
         assert_eq!(state.attach_pending.deferred.waiting_for(id), 0);
         assert!(ready_keys(&mut state).is_empty());
     }
+}
+
+#[test]
+fn a_retired_conversion_cannot_block_the_reconnected_surface() {
+    let (mut state, engine) = crate::state::tests::test_mirror_state();
+    let core = &engine.core_state;
+    let sid = state.focused_surface_id(core).unwrap();
+    let (old, _queue) = tasty_remote::connection::channel();
+    let view = Arc::new(());
+    let op = StructuralOp::ConvertSurface {
+        surface_id: sid,
+        surface_kind: "markdown".into(),
+        params: serde_json::json!({}),
+        cwd: None,
+        inherit_cwd: None,
+    };
+    let receipt = state
+        .attach_pending
+        .begin(
+            core,
+            &state.navigation,
+            &op,
+            old.epoch(),
+            Arc::downgrade(&view),
+            std::time::Instant::now(),
+        )
+        .unwrap();
+    receipt.bind(17);
+    assert!(state.loading_surface(core, sid));
+    old.retire();
+    assert!(!state.loading_surface(core, sid));
+    state.attach_pending.result(&old.epoch(), 17, None, true);
+    assert!(!state.loading_surface(core, sid));
+}
+
+#[test]
+fn local_results_are_correlated_without_binding_remote_ids_or_undoing_newer_selection() {
+    let (mut state, engine) = crate::state::tests::two_pane_fixture();
+    let core = &engine.core_state;
+    let view = Arc::new(());
+    let begin = |state: &mut crate::state::RequestContext| {
+        state
+            .attach_pending
+            .begin_local(
+                core,
+                &state.navigation,
+                &tab(201),
+                Arc::downgrade(&view),
+                std::time::Instant::now(),
+                false,
+            )
+            .unwrap()
+    };
+    let first = begin(&mut state);
+    let second = begin(&mut state);
+    assert!(!state.attach_pending.settle_local(first, Some(201), false));
+    assert_eq!(
+        state
+            .attach_pending
+            .selected(core, &state.navigation)
+            .unwrap()
+            .id,
+        second
+    );
+    assert!(state.attach_pending.settle_local(second, None, true));
+    assert!(!state.attach_pending.settle_local(second, Some(101), false));
+    state.attach_pending.retain(core);
+    assert_eq!(state.attach_pending.entries.len(), 1);
+    assert!(state.attach_pending.entries[0].failed);
+    assert!(state.attach_pending.dismiss_failure(second));
+    assert_eq!(state.focused_surface_id(core), Some(201));
+}
+
+#[test]
+fn local_split_before_keeps_its_bounds_after_failure() {
+    let (mut state, engine) = crate::state::tests::two_pane_fixture();
+    let core = &engine.core_state;
+    let view = Arc::new(());
+    let op = StructuralOp::SplitSurface {
+        surface_id: 201,
+        direction: SplitAxis::Vertical,
+        surface_kind: "terminal".into(),
+        params: serde_json::json!({}),
+        inherit_cwd: None,
+    };
+    let id = state
+        .attach_pending
+        .begin_local(
+            core,
+            &state.navigation,
+            &op,
+            Arc::downgrade(&view),
+            std::time::Instant::now(),
+            true,
+        )
+        .unwrap();
+    let draft = state.pending_regions(core, rect(), 1.)[0].1;
+    let real = state.surface_rect_by_id(core, 201, rect(), 1.).unwrap();
+    assert!(draft.x < real.x);
+    state.attach_pending.settle_local(id, None, true);
+    assert_eq!(state.pending_regions(core, rect(), 1.)[0].1.x, draft.x);
+}
+
+#[test]
+fn converting_a_slot_keeps_a_dismissible_error_without_creating_a_tab() {
+    let (mut state, engine) = crate::state::tests::two_pane_fixture();
+    let core = &engine.core_state;
+    let view = Arc::new(());
+    let anchor = state.focused_surface_id(core).unwrap();
+    let op = StructuralOp::ConvertSurface {
+        surface_id: anchor,
+        surface_kind: "markdown".into(),
+        params: serde_json::json!({}),
+        cwd: None,
+        inherit_cwd: None,
+    };
+    let nav = state.navigation.generation();
+    let id = state
+        .attach_pending
+        .begin_local(
+            core,
+            &state.navigation,
+            &op,
+            Arc::downgrade(&view),
+            std::time::Instant::now(),
+            false,
+        )
+        .unwrap();
+    assert!(state.loading_surface(core, anchor));
+    state.attach_pending.settle_local(id, None, true);
+    state.attach_pending.retain(core);
+    assert!(state.pending_regions(core, rect(), 1.).is_empty());
+    let (loading, _) = state
+        .loading_regions(core, rect(), 1., egui::Rect::EVERYTHING)
+        .next()
+        .unwrap();
+    assert_eq!(loading.conversion_error, Some(id));
+    assert!(loading.replace);
+    assert_eq!(loading.target, anchor);
+    assert!(state.attach_pending.dismiss_failure(id));
+    assert!(!state.loading_surface(core, anchor));
+    assert!(state.navigation.matches_generation(&nav));
+}
+
+#[test]
+fn a_late_conversion_rejection_cannot_hide_the_newer_result() {
+    let (mut state, engine) = crate::state::tests::test_mirror_state();
+    let core = &engine.core_state;
+    let anchor = state.focused_surface_id(core).unwrap();
+    let (sender, _queue) = tasty_remote::connection::channel();
+    let view = Arc::new(());
+    for id in [1, 2] {
+        let op = StructuralOp::ConvertSurface {
+            surface_id: anchor,
+            surface_kind: "terminal".into(),
+            params: serde_json::json!({}),
+            cwd: None,
+            inherit_cwd: None,
+        };
+        state
+            .attach_pending
+            .begin(
+                core,
+                &state.navigation,
+                &op,
+                sender.epoch(),
+                Arc::downgrade(&view),
+                std::time::Instant::now(),
+            )
+            .unwrap()
+            .bind(id);
+    }
+    state.attach_pending.result(&sender.epoch(), 1, None, false);
+    assert!(!state.attach_pending.entries[0].failed);
+    state.attach_pending.result(&sender.epoch(), 2, None, false);
+    state.attach_pending.retain(core);
+    assert_eq!(state.attach_pending.entries.len(), 1);
+    assert!(state.attach_pending.entries[0].failed);
+    sender.retire();
+    state.attach_pending.retain(core);
+    assert!(state.attach_pending.entries.is_empty());
+}
+
+#[test]
+fn pending_remote_close_is_scoped_to_the_origin_and_does_not_rewind_focus() {
+    let (mut state, session) = crate::state::tests::two_pane_fixture();
+    let read = session.read();
+    let (sender, _queue) = tasty_remote::connection::channel();
+    let identity = Arc::new(());
+    let view = Arc::downgrade(&identity);
+    let receipt = state
+        .attach_pending
+        .begin(
+            &read,
+            &state.navigation,
+            &StructuralOp::ClosePane {
+                anchor_surface_id: 201,
+            },
+            sender.epoch(),
+            view.clone(),
+            std::time::Instant::now(),
+        )
+        .unwrap();
+    receipt.bind(19);
+    let mut closing = std::collections::BTreeSet::new();
+    state
+        .attach_pending
+        .extend_remote_closures(&read, &Weak::new(), &mut closing);
+    assert!(closing.is_empty());
+    state
+        .attach_pending
+        .extend_remote_closures(&read, &view, &mut closing);
+    assert_eq!(closing, [201].into());
+    assert!(state.project_closing(&read, closing));
+    let selected = state.focused_surface_id(&read).unwrap();
+    assert_ne!(selected, 201);
+    assert!(read.has_surface(201));
+    state
+        .attach_pending
+        .result(&sender.epoch(), 19, None, false);
+    let mut next = std::collections::BTreeSet::new();
+    state
+        .attach_pending
+        .extend_remote_closures(&read, &view, &mut next);
+    assert!(next.is_empty());
+    state.project_closing(&read, next);
+    assert_eq!(state.focused_surface_id(&read), Some(selected));
 }

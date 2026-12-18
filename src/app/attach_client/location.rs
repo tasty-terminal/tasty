@@ -18,10 +18,25 @@ pub(super) fn locations_of(sessions: &[AttachClientSession]) -> HashMap<u32, Mir
                 MirrorLocation {
                     guess_paths: s.transport.path_syntax.is_guessed(),
                     host: s.state.host_text(),
+                    stopped: s.state.phase == SessionState::Disconnected,
                     reconnecting: !live,
                 },
             )
         })
+        .collect()
+}
+
+fn disconnected_members(
+    core: &crate::core::CoreState,
+    locations: &HashMap<u32, MirrorLocation>,
+) -> std::collections::HashSet<u32> {
+    locations
+        .iter()
+        .filter(|(_, loc)| loc.reconnecting)
+        .filter_map(|(id, _)| core.find_workspace_index_for_id(*id))
+        .filter_map(|idx| core.workspace_at(idx))
+        .filter(|ws| ws.mirror)
+        .flat_map(|ws| ws.all_surface_ids())
         .collect()
 }
 
@@ -44,18 +59,22 @@ impl App {
         use crate::view::ui::View as _;
         for (_, main, engine) in self.engines_mut().window_pairs() {
             let next = mine(engine.core);
+            engine.live.disconnected_surfaces = disconnected_members(engine.core, &next);
             let ids = next.keys().map(|id| (*id, server_ids[id])).collect();
-            if engine.remote.mirror_locations != next || engine.remote.mirror_workspace_ids != ids {
-                engine.remote.mirror_workspace_ids = ids;
-                engine.remote.mirror_locations = next;
+            if engine.remote.client.mirror_locations != next
+                || engine.remote.client.mirror_workspace_ids != ids
+            {
+                engine.remote.client.mirror_workspace_ids = ids;
+                engine.remote.client.mirror_locations = next;
                 main.mark_dirty();
             }
         }
         for (_, engine) in self.engines_mut().parked_sessions() {
             let next = mine(engine.core);
-            engine.remote.mirror_workspace_ids =
+            engine.live.disconnected_surfaces = disconnected_members(engine.core, &next);
+            engine.remote.client.mirror_workspace_ids =
                 next.keys().map(|id| (*id, server_ids[id])).collect();
-            engine.remote.mirror_locations = next;
+            engine.remote.client.mirror_locations = next;
         }
     }
 }
@@ -74,11 +93,15 @@ mod tests {
             MirrorLocation {
                 guess_paths: false,
                 host: "work-laptop-attach".into(),
+                stopped: false,
                 reconnecting: false
             }
         );
         session.state.phase = SessionState::Reconnecting;
         assert!(locations_of(std::slice::from_ref(&session))[&10].reconnecting);
+        assert!(!locations_of(std::slice::from_ref(&session))[&10].stopped);
+        session.state.phase = SessionState::Disconnected;
+        assert!(locations_of(std::slice::from_ref(&session))[&10].stopped);
         session.state.phase = SessionState::Connected;
         session
             .transport

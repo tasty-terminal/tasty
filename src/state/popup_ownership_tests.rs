@@ -198,7 +198,10 @@ fn layout_ctx(active_workspace_id: u32) -> LayoutContext {
         pane_rects: Vec::new(),
         surface_rects: Vec::new(),
         active_tab_ids: Vec::new(),
-        workspace_rect: None,
+        workspace_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(800., 600.),
+        )),
         surface_owners: Vec::new(),
         tab_content_rects: Vec::new(),
     }
@@ -236,4 +239,15 @@ fn scope_hidden_popup_is_not_the_escape_candidate() {
     let ctx = layout_ctx(9);
     let (id, _, _) = mgr.topmost_visible_open(Some(&ctx)).unwrap();
     assert_eq!(id, PORT_SCANNER_ID);
+    // The same active workspace can be hidden while its holder controls it.
+    let mut held = ctx;
+    held.workspace_rect = None;
+    assert_eq!(
+        mgr.topmost_visible_open(Some(&held)).unwrap().0,
+        FILE_PICKER_POPUP_ID
+    );
+    assert_eq!(
+        mgr.topmost_visible_open(Some(&layout_ctx(9))).unwrap().0,
+        PORT_SCANNER_ID
+    );
 }

@@ -27,7 +27,7 @@ use tasty_ipc::stream::{self, StreamControl, StreamTag};
 ///
 /// - 직접 포트(loopback 프로필·이미 포워딩한 포트): 127.0.0.1의 그 포트와 레코드 토큰. 토큰은 연결
 ///   worker가 handshake 직전에 읽는다([`Self::direct`]).
-/// - SSH: `SshTransport::connect_with`가 연 연결([`tasty_ssh::connect_attach`]). 터널은 끝점과 그 위
+/// - SSH: `SshTransport::connect_with`가 연 연결([`crate::ssh::connect_attach`]). 터널은 끝점과 그 위
 ///   채널들이 쥐고, 마지막 것이 놓이면 라이브러리가 회수한다. 터널 로컬 포트는 드러나지 않는다.
 ///
 /// 버리면 SSH 터널 회수가 터널 종료를 기다릴 수 있으므로 UI 스레드에서는
@@ -59,7 +59,7 @@ enum Route {
     /// 아직 토큰을 읽지 않은 직접 포트. `record`가 있으면 그 레코드 파일, 없으면 알려진 홈에서 찾는다.
     Port { record: Option<std::path::PathBuf> },
     /// 아직 열지 않은 SSH 경로. 연결 worker가 handshake 직전에 연다([`AttachWay::deferred`]).
-    Ssh(Box<tasty_ssh::AttachRoute>),
+    Ssh(Box<crate::ssh::AttachRoute>),
     /// 아직 풀지 않은 저장 프로필. 연결 worker가 프로필을 읽어 경로를 풀고 연다([`AttachEndpoint::profile`]).
     Profile(String),
     /// 끝점과, 있으면 아직 쓰지 않은 첫 채널. 채널은 커서 상자에 담는다(다른 갈래는 작다).
@@ -182,12 +182,55 @@ impl AttachEndpoint {
         &mut self,
         timeout: std::time::Duration,
     ) -> anyhow::Result<remote_link::RequestClient> {
-        let cancel = remote_link::AttemptCancel::new();
+        self.request_with_cancel(timeout, &remote_link::AttemptCancel::new())
+    }
+
+    pub fn request_with_cancel(
+        &mut self,
+        timeout: std::time::Duration,
+        cancel: &remote_link::AttemptCancel,
+    ) -> anyhow::Result<remote_link::RequestClient> {
         let home = tasty_utils::path::tasty_home()
             .ok_or_else(|| anyhow::anyhow!("missing device home"))?;
         let config = remote_link::dial_config(remote_link::device_key_in(&home)?, timeout);
-        remote_link::dial_request(self.connection(&cancel)?, &config, &cancel)
-            .map_err(anyhow::Error::from)
+        let client = remote_link::dial_request(self.connection(cancel)?, &config, cancel)?;
+        if self
+            .expected_instance()
+            .is_some_and(|id| id != client.peer().instance_id())
+        {
+            return Err(TargetChanged.into());
+        }
+        Ok(client)
+    }
+
+    /// Offer a local workspace on the same authenticated route as normal attach.
+    pub fn offer_target(
+        &mut self,
+        target: AttachTarget,
+        hub: &tasty_ipc::stream_hub::StreamHub,
+        timeout: std::time::Duration,
+    ) -> anyhow::Result<remote_link::ProviderLink> {
+        let cancel = remote_link::AttemptCancel::new();
+        // A failed SSH tunnel or rotated loopback token cannot serve a retry.
+        // Keep the profile and expected peer on this route. The new link owns
+        // the resolved endpoint, including its child bulk channels.
+        let connection = match &self.route {
+            Route::Profile(name) => Self::profile(name.clone()).connection(&cancel)?,
+            _ => self.connection(&cancel)?,
+        };
+        let config = remote_link::dial_config(remote_link::device_key()?, timeout).with_timeouts(
+            remote_link::link_timeouts(timeout)
+                .with_role_proposal_timeout(std::time::Duration::from_secs(60)),
+        );
+        let provider = remote_link::ProviderLink::offer(connection, &config, target, &cancel, hub)?;
+        if self
+            .expect_instance
+            .as_deref()
+            .is_some_and(|expected| expected != provider.peer_instance_id())
+        {
+            return Err(TargetChanged.into());
+        }
+        Ok(provider)
     }
 
     fn connection(&mut self, cancel: &remote_link::AttemptCancel) -> anyhow::Result<Connection> {
@@ -209,7 +252,7 @@ impl AttachEndpoint {
                 };
             }
             Route::Ssh(route) => {
-                let connection = tasty_ssh::connect_attach(route, cancel)?;
+                let connection = crate::ssh::connect_attach(route, cancel)?;
                 self.route = Route::Ready {
                     endpoint: connection.endpoint,
                     first: Some(Box::new(connection.channel)),
@@ -236,14 +279,14 @@ impl AttachEndpoint {
 /// 프로필·대상에서 푼 attach 경로. loopback 대상은 그 포트에 바로 붙고, 그 밖은 SSH로 간다.
 pub enum AttachWay {
     Loopback(u16),
-    Ssh(Box<tasty_ssh::AttachRoute>),
+    Ssh(Box<crate::ssh::AttachRoute>),
 }
 
 impl AttachWay {
-    /// 푼 연결 대상(`tasty_ssh::resolve_attach_target`·[`crate::browse::resolve_connection_spec`])의 경로.
+    /// 푼 연결 대상(`crate::ssh::resolve_attach_target`·[`crate::browse::resolve_connection_spec`])의 경로.
     /// `TASTY_SSH_VERIFY` 검증 환경이면 host key accept-new, 없으면 사용자 ssh 설정을 따른다.
     pub fn resolve(
-        target: tasty_ssh::SshTarget,
+        target: crate::ssh::SshTarget,
         remote_tasty: &str,
         port_mode: &str,
         port_file: Option<String>,
@@ -251,11 +294,11 @@ impl AttachWay {
         if let Some(port) = crate::browse::parse_loopback_port(&target.destination) {
             return Ok(Self::Loopback(port));
         }
-        Ok(Self::Ssh(Box::new(tasty_ssh::AttachRoute {
-            ssh: tasty_ssh::resolve_ssh_path(),
+        Ok(Self::Ssh(Box::new(crate::ssh::AttachRoute {
+            ssh: crate::ssh::resolve_ssh_path(),
             target,
             remote_tasty: remote_tasty.to_owned(),
-            mode: tasty_ssh::PortMode::parse(port_mode)?,
+            mode: crate::ssh::PortMode::parse(port_mode)?,
             verify: std::env::var("TASTY_SSH_VERIFY").is_ok(),
             debug: cfg!(debug_assertions),
             port_file,
@@ -263,11 +306,11 @@ impl AttachWay {
     }
 
     /// 지금 연다. loopback은 직접 포트(토큰은 연결 worker가 읽는다), SSH는 레코드 발견·대상 일치 확인·
-    /// 터널·첫 채널까지([`tasty_ssh::connect_attach`]). 블로킹한다.
+    /// 터널·첫 채널까지([`crate::ssh::connect_attach`]). 블로킹한다.
     pub fn open(self, cancel: &remote_link::AttemptCancel) -> anyhow::Result<AttachEndpoint> {
         match self {
             Self::Loopback(port) => Ok(AttachEndpoint::direct(port, None)),
-            Self::Ssh(route) => Ok(AttachEndpoint::over_ssh(tasty_ssh::connect_attach(
+            Self::Ssh(route) => Ok(AttachEndpoint::over_ssh(crate::ssh::connect_attach(
                 &route, cancel,
             )?)),
         }
@@ -305,7 +348,7 @@ pub fn attach_handshake(
     let connection = endpoint
         .connection(cancel.link_cancel())
         .map_err(|error| super::outbound::retired_or(Some(cancel), error))?;
-    let (mut conn, client_id) = StreamConnection::open_on(
+    let (conn, client_id) = StreamConnection::open_on(
         connection,
         &config,
         AttachTarget::Workspace(workspace),
@@ -321,12 +364,26 @@ pub fn attach_handshake(
     }
     // 라이브러리는 handshake가 끝나면 취소 등록을 푼다. 이 시도가 끝날 때까지 취소가 링크를 닫게 한다.
     cancel.register_closer(conn.closer())?;
+    receive_descriptor(conn, client_id, log_prefix, None)
+}
+
+fn receive_descriptor(
+    mut conn: StreamConnection,
+    client_id: u32,
+    log_prefix: &str,
+    offered: Option<u32>,
+) -> anyhow::Result<AttachHandshake> {
     let first = conn.recv()?;
     if first.tag != StreamTag::Control {
         anyhow::bail!("expected attach Control frame, got {:?}", first.tag);
     }
     let ctrl: Value = serde_json::from_slice(&first.payload)?;
     let (name, surfaces, tree) = parse_attach_descriptor(&ctrl)?;
+    if let Some(expected) = offered
+        && ctrl.get("workspace_id").and_then(Value::as_u64) != Some(u64::from(expected))
+    {
+        anyhow::bail!("provider descriptor does not match the workspace offer");
+    }
     // StreamHub 누적 손실 통지는 연결별 opt-in이다(터미널 구독 넘침의 Loss { frames: 1 }는 선언과 무관하다).
     // 구 서버는 이 선언을 모를 수 있으므로
     // 지원을 확인해야 하면 system.info의 ipc.stream.loss-notify capability를 조회한다.
@@ -472,21 +529,7 @@ pub fn arm_timeouts_with(
     Ok(())
 }
 
-/// 서버가 workspace attach를 거절했을 때 연결 오류의 머리. 뒤에 서버의 거절 사유가 붙는다.
-pub const ATTACH_REJECTED: &str = "workspace attach rejected: ";
-
-/// 서버가 다시 mirror할 수 없는 대상(mirror workspace나 그 surface)이라 거절한 사유.
-pub const REJECTED_MIRROR_WORKSPACE: &str = "mirror_workspace";
-
-/// 상대 Tasty와 판이 맞지 않아 연결하지 않은 사유. 다시 시도해도 같다.
-pub const REJECTED_INCOMPATIBLE: &str = "incompatible";
-
-/// 상대가 이 인스턴스 자신이라 연결하지 않은 사유(handshake가 판정). 다시 시도해도 같다.
-pub const REJECTED_SELF: &str = "self_attach";
-
-/// 목록 조회·생성 때 본 상대와 attach handshake 상대가 달라 연결하지 않은 사유([`TargetChanged`]).
-/// 같은 프로필로 다시 걸어도 같다.
-pub const REJECTED_TARGET_CHANGED: &str = "target_changed";
+pub use tasty_attach_client::rejection::*;
 
 /// 대상이 바뀐 실패의 연결 오류 문구. [`attach_rejection_reason`]이 [`REJECTED_TARGET_CHANGED`]를 읽는다.
 pub fn target_changed_message() -> String {
@@ -506,8 +549,7 @@ pub fn incompatible_message() -> String {
     format!("{ATTACH_REJECTED}{REJECTED_INCOMPATIBLE}")
 }
 
-mod descriptor;
-pub use descriptor::{attach_rejection_reason, parse_attach_descriptor, rejected_holder};
+pub use tasty_attach_client::mirror::parse_attach_descriptor;
 
 /// 쓰기 스레드가 연결의 끝을 확정하는 데 필요한 표지.
 ///
@@ -957,26 +999,22 @@ pub fn spawn_attach_reader_thread(
                             break;
                         }
                         StreamTag::Control => {
-                            if let Some(notice) = stream::force_detach_notice(&frame.payload) {
-                                transport_end.raise(
-                                    if notice == stream::ForceDetachNotice::Final {
-                                        EndReason::Forced
-                                    } else {
-                                        EndReason::Lost
-                                    },
-                                );
-                                break;
-                            }
-                            let control = serde_json::from_slice(&frame.payload);
-                            if control.as_ref().is_ok_and(|msg| cursor.accept(msg)) {
-                                continue;
-                            }
-                            if let Ok(StreamControl::InputProcessed { sequence }) = control {
-                                frame_tx.input_processed(sequence);
-                                (wake)();
-                                continue;
-                            }
-                            let mirror_ev = decode_control(&frame.payload);
+                            use crate::control::{Event, classify};
+                            let mirror_ev = match classify(&frame.payload, |msg| cursor.accept(msg))
+                            {
+                                Event::End(reason) => {
+                                    transport_end.raise(reason);
+                                    break;
+                                }
+                                Event::Consumed => continue,
+                                Event::InputProcessed(sequence) => {
+                                    frame_tx.input_processed(sequence);
+                                    (wake)();
+                                    continue;
+                                }
+                                Event::Loss(frames) => Some(MirrorEvent::Desynced { frames }),
+                                Event::Other => decode_control(&frame.payload),
+                            };
                             if let Some(ev) = mirror_ev
                                 && output.push(ev)
                             {
@@ -1257,6 +1295,68 @@ impl PreparedConnection {
         decode: fn(&[u8]) -> Option<MirrorEvent>,
         heartbeat_timeout: std::time::Duration,
     ) -> anyhow::Result<Self> {
+        let handshake = attach_handshake(
+            &mut endpoint,
+            workspace,
+            "remote pending connection",
+            &cancel,
+            heartbeat_timeout,
+        )?;
+        Ok(Self::start(
+            handshake,
+            endpoint.port,
+            endpoint.into_endpoint(),
+            workspace,
+            wake,
+            decode,
+            heartbeat_timeout,
+        ))
+    }
+
+    /// Called off the UI thread only after the accepting user approved the link.
+    /// No outgoing endpoint is synthesized for an inbound mirror.
+    pub fn from_offer(
+        link: remote_link::Link,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        decode: fn(&[u8]) -> Option<MirrorEvent>,
+        heartbeat_timeout: std::time::Duration,
+    ) -> anyhow::Result<Self> {
+        if !link.peer().local_holds() || link.peer().holder() != Some(remote_link::Holder::Acceptor)
+        {
+            anyhow::bail!("expected an accepted reverse link");
+        }
+        let target = AttachTarget::parse(link.ext());
+        let Ok(AttachTarget::Workspace(workspace) | AttachTarget::Surface(workspace)) = target
+        else {
+            anyhow::bail!("expected a workspace offer");
+        };
+        let (conn, client_id) = StreamConnection::from_link(link)?;
+        let handshake = receive_descriptor(conn, client_id, "reverse workspace", Some(workspace))?;
+        if let Ok(AttachTarget::Surface(id)) = target
+            && !matches!(handshake.surfaces.as_slice(),[surface] if surface["role"]=="terminal" && surface["remote_id"].as_u64()==Some(u64::from(id)))
+        {
+            anyhow::bail!("single terminal descriptor does not match the offer");
+        }
+        Ok(Self::start(
+            handshake,
+            SSH_ENDPOINT_PORT,
+            None,
+            workspace,
+            wake,
+            decode,
+            heartbeat_timeout,
+        ))
+    }
+
+    fn start(
+        handshake: AttachHandshake,
+        port: u16,
+        endpoint: Option<Endpoint>,
+        workspace: u32,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        decode: fn(&[u8]) -> Option<MirrorEvent>,
+        heartbeat_timeout: std::time::Duration,
+    ) -> Self {
         let AttachHandshake {
             conn,
             client_id,
@@ -1281,15 +1381,7 @@ impl PreparedConnection {
             win32_console_input,
             path_syntax,
             html,
-        } = attach_handshake(
-            &mut endpoint,
-            workspace,
-            "remote pending connection",
-            &cancel,
-            heartbeat_timeout,
-        )?;
-        let port = endpoint.port;
-        let endpoint = endpoint.into_endpoint();
+        } = handshake;
         let (reader_half, _writer, control) = conn.into_parts();
         let (frame_tx, frame_rx) = super::connection::channel();
         frame_tx.enable_input_receipts(input_acks);
@@ -1340,7 +1432,7 @@ impl PreparedConnection {
             },
         );
         let workers = ConnectionWorkers::new(control, vec![writer, reader]);
-        Ok(Self {
+        Self {
             port,
             remote_workspace: workspace,
             client_id,
@@ -1373,11 +1465,11 @@ impl PreparedConnection {
                 #[cfg(test)]
                 reader_probe,
             },
-        })
+        }
     }
 }
 
-fn reap_tunnel(tunnel: Option<tasty_ssh::SshTunnel>) -> bool {
+fn reap_tunnel(tunnel: Option<crate::ssh::SshTunnel>) -> bool {
     let Some(mut tunnel) = tunnel else {
         return false;
     };
@@ -1391,7 +1483,7 @@ fn reap_tunnel(tunnel: Option<tasty_ssh::SshTunnel>) -> bool {
     drop(tunnel);
     failed
 }
-pub(crate) fn retire_tunnel(tunnel: tasty_ssh::SshTunnel) -> RetirementReceipt {
+pub(crate) fn retire_tunnel(tunnel: crate::ssh::SshTunnel) -> RetirementReceipt {
     let receipt = RetirementReceipt(Arc::new(std::sync::atomic::AtomicU8::new(0)));
     let completed = receipt.clone();
     std::thread::spawn(move || {

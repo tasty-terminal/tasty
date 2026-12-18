@@ -90,7 +90,7 @@ mod terminal_input;
 pub(crate) mod theme;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod tool;
-mod tree_busy;
+pub(crate) mod tree_busy;
 mod webhook;
 pub(crate) mod webview;
 pub(crate) mod workspace;
@@ -539,7 +539,15 @@ pub(crate) fn hard_occupied_structural_guard(
         _ => return None,
     };
     let ws_id = engine.workspace_at(ws_idx)?.id;
-    if engine.live.occupancy.workspace_holder(ws_id).is_some() {
+    let blocked = if matches!(
+        method,
+        "markdown.navigate" | "surface.file.open" | "pty.attach_surface"
+    ) {
+        engine.live.occupancy.workspace_holder(ws_id).is_some()
+    } else {
+        engine.live.occupancy.blocks_structure(ws_id)
+    };
+    if blocked {
         return Some(hard_occupied_denial(ws_id, id));
     }
     None
@@ -1105,6 +1113,16 @@ fn route_engine_handler(
         "session.issue" => session::handle_issue(core, caller, id, &request.params),
         "session.revoke" => session::handle_revoke(core, id, &request.params),
         "session.list" => session::handle_list(core, id),
+        "attach.release_marker" => attach::release_marker(engine, caller, id, &request.params),
+        "attach.workspace_control" => {
+            attach::workspace_control(engine, caller, id, &request.params)
+        }
+        "attach.occupy_workspace" => {
+            attach::workspace_soft(engine, caller, id, &request.params, true)
+        }
+        "attach.release_workspace" => {
+            attach::workspace_soft(engine, caller, id, &request.params, false)
+        }
         "attach.acquire" => attach::handle_acquire(engine, id, &request.params),
         "attach.release" => attach::handle_release(engine, id, &request.params),
         "attach.force_detach" => attach::handle_force_detach(engine, id, &request.params),
@@ -1249,6 +1267,27 @@ fn route_debug_handler(
         "debug.modifier_hint.state" => {
             debug::handle_debug_modhint_state(state, &engine.as_ref(), id)
         }
+        // 지정한 레이아웃 범위의 대기 표시와 입력 경계를 검사한다.
+        #[cfg(feature = "gui")]
+        "debug.layout.loading" => {
+            let value = if request.params.get("clear").and_then(|v| v.as_bool()) == Some(true) {
+                serde_json::Value::Null
+            } else {
+                request.params.clone()
+            };
+            match serde_json::from_value::<Option<crate::state::loading::Loading>>(value) {
+                Ok(value)
+                    if value
+                        .as_ref()
+                        .and_then(|l| l.progress)
+                        .is_none_or(|f| (0.0..=1.0).contains(&f)) =>
+                {
+                    state.debug_loading = value;
+                    JsonRpcResponse::success(id, serde_json::json!({}))
+                }
+                _ => JsonRpcResponse::invalid_params(id, "Invalid loading scope or progress"),
+            }
+        }
         // plugin 때문에 빈 자리가 된 사유를 응답·모델에 재현한다(docs/surfaces/empty/index.md).
         #[cfg(feature = "gui")]
         "debug.surface.set_empty_reason" => {
@@ -1351,8 +1390,11 @@ pub(crate) fn window_info_fields(
     focused: bool,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     active: usize,
+    display: Option<crate::runtime::layout_stream::DisplayId>,
 ) -> serde_json::Value {
     let mut info = system_info_fields(engine, active);
+    info["kind"] = json!(crate::view::main::role::WindowRole::for_display(display).as_str());
+    info["display_id"] = json!(display);
     info["id"] = json!(u64::from(window));
     info["focused"] = json!(focused);
     info["title"] = json!(engine.workspace_at(active).map(|w| &w.name));
@@ -1366,14 +1408,14 @@ pub(crate) fn system_info_fields(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     active_workspace: usize,
 ) -> serde_json::Value {
-    json!({
-        "version": env!("CARGO_PKG_VERSION"),
-        "scope": "engine",
-        "layout_slot": engine.layout_slot,
-        "workspace_count": engine.workspaces().len(),
-        "workspace_ids": engine.workspaces().into_iter().map(|ws| ws.id).collect::<Vec<_>>(),
-        "active_workspace": active_workspace,
-        "active_workspace_id": engine.workspace_at(active_workspace).map(|ws| ws.id),
+    json!(tasty_ipc::stream::rpc::SystemInfo {
+        version: env!("CARGO_PKG_VERSION").into(),
+        scope: "engine".into(),
+        layout_slot: engine.layout_slot,
+        workspace_count: engine.workspaces().len(),
+        workspace_ids: engine.workspaces().into_iter().map(|ws| ws.id).collect(),
+        active_workspace,
+        active_workspace_id: engine.workspace_at(active_workspace).map(|ws| ws.id),
     })
 }
 

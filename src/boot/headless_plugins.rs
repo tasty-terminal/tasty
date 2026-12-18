@@ -115,7 +115,7 @@ pub(crate) fn pump_plugins(app: &mut App, state: &mut RequestContext, engine: &m
     dispatch_plugin_ipc_calls_headless(app, state, engine);
     // 입력 없이 다시 그려 달라는 요청은 attach 미러의 dirty로 옮겨 같은 회차에 context를 보낸다.
     for sid in invalidated {
-        engine.remote.mesh_mirror.mark_invalidated(sid);
+        engine.remote.host.mesh_mirror.mark_invalidated(sid);
     }
     forward_mesh_frames(app, engine);
 }

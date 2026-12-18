@@ -2,7 +2,7 @@
 //! handshake v2 링크로 attach하며 각 시험은 별도 workspace의 surface를 점유한다.
 //! 서버는 이 시험과 같은 feature의 바이너리로 실행되므로 GUI·헤드리스 각각의 실행 결과를 구별해야 한다.
 //!
-//! GUI self-attach는 dispatcher 완료 기록과 connector 진입 수로 확인하고 RTT는 진단으로만 쓴다.
+//! GUI self-attach는 run.result와 remote.refusals의 실제 거절 결과로 확인하고 RTT는 진단으로만 쓴다.
 //! 헤드리스의 attach.into_gui 미지원 거절은 별도 시험이며 GUI 거절의 증거가 아니다.
 //! 같은 처리 배치의 disconnect·재attach 순서는 core::attach의 합성 시험과 소스 가드에서 따로 확인한다.
 
@@ -203,14 +203,10 @@ fn a_wrong_record_token_is_refused_without_taking_occupancy() {
 }
 
 /// GUI dispatcher 완료 기록의 source 값. `AttachSource::label`과 같아야 한다.
-#[cfg(debug_assertions)]
+#[cfg(all(not(feature = "gui"), debug_assertions))]
 const INTO_GUI_SOURCE: &str = "attach.into_gui";
 
-/// 유일한 사용처인 remote.attach 거절 시험이 gui 조합에만 있다.
-#[cfg(all(feature = "gui", debug_assertions))]
-const ENDPOINT_SOURCE: &str = "remote.attach/auto-attach";
-
-#[cfg(debug_assertions)]
+#[cfg(all(not(feature = "gui"), debug_assertions))]
 fn dispatch_completion(
     server: &TastyInstance,
     workspace: u64,
@@ -240,27 +236,46 @@ fn settle(server: &TastyInstance) {
 
 /// 자기 포트 거절이 처리 시점의 인자 오류로 오는지 확인한다. 헤드리스는 이 판정 전에 거절한다.
 #[cfg(feature = "gui")]
-fn assert_own_port_refusal(reply: &serde_json::Value) {
-    assert_eq!(reply["error"]["code"], -32602, "{reply}");
-    let message = reply["error"]["message"].as_str().unwrap_or_default();
-    assert!(message.contains("own IPC port"), "{reply}");
+fn publish_test_server_record(server: &TastyInstance) {
+    static PUBLISHED: std::sync::Once = std::sync::Once::new();
+    PUBLISHED.call_once(|| {
+        let record =
+            tasty_ipc::connection_record::read_record(&server.connection_record_path()).unwrap();
+        let path =
+            tasty_ipc::connection_record::record_path_for(&server.tasty_home().join("tasty.port"));
+        record.publish(&path).unwrap();
+    });
 }
 
-/// 자기 포트를 가리키는 attach.into_gui는 큐에 넣기 전에 오류로 응답한다.
-/// GUI dispatcher와 connector에는 도달하지 않는다. 헤드리스는 아래 미지원 거절 시험이 맡는다.
+#[cfg(feature = "gui")]
+fn assert_handshake_refusal(server: &TastyInstance, reply: &serde_json::Value) {
+    assert_eq!(reply["result"]["queued"], true, "{reply}");
+    let run = reply["result"]["run"].as_u64().expect("run");
+    let start = Instant::now();
+    loop {
+        let result = server.call("run.result", json!({"run":run}));
+        if result["done"] == true {
+            assert_eq!(result["state"], "failed", "{result}");
+            assert!(result.to_string().contains("self"), "{result}");
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "{result}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
 #[cfg(feature = "gui")]
 #[test]
-fn attach_into_gui_to_the_own_port_is_refused_before_queueing() {
+fn attach_into_gui_to_the_own_port_is_refused_by_the_handshake() {
     let server = common::shared();
+    publish_test_server_record(server);
     let ws = server.create_workspace("self-attach-refused");
     let reply = server.call_raw(
         "attach.into_gui",
         json!({ "port": server.port(), "workspace": ws.id }),
     );
-    assert_own_port_refusal(&reply);
+    assert_handshake_refusal(server, &reply);
     settle(server);
-    #[cfg(debug_assertions)]
-    assert_eq!(dispatch_completion(server, ws.id, INTO_GUI_SOURCE), None);
     assert!(!is_attached(server, ws.surface_id));
     let outcome = attach_common::try_open_workspace_attach(server.port(), ws.id);
     assert_eq!(outcome, "attached_workspace");
@@ -294,27 +309,30 @@ fn relay_to(target: u16) -> u16 {
 /// 헤드리스는 자기 포트만 비교하고 큐를 처리하지 않으므로 GUI에서만 확인한다.
 #[cfg(feature = "gui")]
 #[test]
-fn attach_into_gui_through_a_tunnel_to_itself_is_refused_before_queueing() {
+fn attach_into_gui_through_a_tunnel_to_itself_is_refused_by_the_handshake() {
     let server = common::shared();
     let ws = server.create_workspace("tunnel-self-attach-refused");
+    let port = relay_to(server.port());
+    let mut record =
+        tasty_ipc::connection_record::read_record(&server.connection_record_path()).unwrap();
+    record.port = port;
+    let path = server.tasty_home().join("relay.record-v2");
+    let publication = record.publish(&path).unwrap();
     let reply = server.call_raw(
         "attach.into_gui",
-        json!({ "port": relay_to(server.port()), "workspace": ws.id }),
+        json!({"port":port,"workspace":ws.id,"record":path}),
     );
-    assert_eq!(reply["error"]["code"], -32602, "{reply}");
-    let message = reply["error"]["message"].as_str().unwrap_or_default();
-    assert!(message.contains("reaches this instance itself"), "{reply}");
-    settle(server);
-    #[cfg(debug_assertions)]
-    assert_eq!(dispatch_completion(server, ws.id, INTO_GUI_SOURCE), None);
+    assert_handshake_refusal(server, &reply);
+    publication.retire().unwrap();
     assert!(!is_attached(server, ws.surface_id));
 }
 
 /// IPC remote.attach가 loopback 주소로 자기 포트를 가리키면 연결 시도를 시작하기 전에 오류로 응답한다.
 #[cfg(feature = "gui")]
 #[test]
-fn remote_attach_to_the_own_port_is_refused_before_any_attempt() {
+fn remote_attach_to_the_own_port_is_refused_after_queueing() {
     let server = common::shared();
+    publish_test_server_record(server);
     let ws = server.create_workspace("remote-attach-self-refused");
     let reply = server.call_raw(
         "remote.attach",
@@ -323,10 +341,18 @@ fn remote_attach_to_the_own_port_is_refused_before_any_attempt() {
             "remote_workspace": ws.id,
         }),
     );
-    assert_own_port_refusal(&reply);
+    assert!(reply["result"]["attempt"].is_number(), "{reply}");
     settle(server);
-    #[cfg(debug_assertions)]
-    assert_eq!(dispatch_completion(server, ws.id, ENDPOINT_SOURCE), None);
+    let refusals = server.call("remote.refusals", json!({}));
+    assert!(
+        refusals["refusals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["attempt"] == reply["result"]["attempt"]
+                && item["port"] == server.port()),
+        "{refusals}"
+    );
     assert!(!is_attached(server, ws.surface_id));
 }
 
@@ -350,6 +376,7 @@ fn system_info_reports_a_per_process_instance_id() {
 #[test]
 fn remote_attach_new_workspace_to_the_own_port_creates_nothing() {
     let server = common::shared();
+    publish_test_server_record(server);
     let name = format!("self-create-probe-{}", std::process::id());
     let reply = server.call_raw(
         "remote.attach",
@@ -371,7 +398,14 @@ fn remote_attach_new_workspace_to_the_own_port_creates_nothing() {
         created, 0,
         "a workspace was created on this instance; reply={reply}"
     );
-    assert_own_port_refusal(&reply);
+    assert_eq!(reply["error"]["code"], -32050, "{reply}");
+    assert!(
+        reply["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("this instance"),
+        "{reply}"
+    );
 }
 
 /// 헤드리스에는 GUI attach 큐를 처리할 쪽이 없으므로 자기 포트든 다른 포트든 접수하지 않고

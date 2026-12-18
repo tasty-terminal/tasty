@@ -12,6 +12,14 @@ impl App {
         // 설정 창은 별도 winit 창이라 열기·탭 전환·닫기를 App에서 처리한다.
         #[cfg(feature = "gui")]
         match cmd.request.method.as_str() {
+            "debug.display.pin" | "debug.display.unpin" => return self.debug_pin(cmd),
+            "debug.display.attach" | "debug.display.detach" | "debug.display.relations" => {
+                return self.debug_display_link(cmd);
+            }
+            "debug.display.open" | "debug.display.kept" | "debug.display.delete" => {
+                return self.debug_display(cmd);
+            }
+            "debug.display.close" => return self.ipc_handle_window_close(cmd),
             "debug.settings.open" => return self.ipc_handle_debug_settings_open(cmd),
             "debug.settings.close" => return self.ipc_handle_debug_settings_close(cmd),
             _ => {}

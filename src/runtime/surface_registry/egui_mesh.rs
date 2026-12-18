@@ -39,8 +39,10 @@ pub(crate) fn is_registered_egui_mesh_kind(
     kind: &str,
     plugin_id: &str,
 ) -> bool {
-    registry.get(kind).is_some_and(|def| {
-        def.rendering == RegisteredRendering::EguiMesh && def.source.plugin_id() == Some(plugin_id)
+    registry.get_live(kind).is_some_and(|def| {
+        def.capabilities.allows_remote_mesh()
+            && def.rendering == RegisteredRendering::EguiMesh
+            && def.source.plugin_id() == Some(plugin_id)
     })
 }
 
@@ -207,6 +209,20 @@ fn build_egui_mesh_surface(
         name,
         file,
     )) as Box<dyn Surface>)
+}
+
+#[cfg(test)]
+pub(crate) fn register_test_mesh_owner(registry: &SurfaceKindRegistry, plugin: &str) {
+    let decl: SurfaceKindDecl = serde_json::from_value(serde_json::json!({
+        "kind":"demo","rendering":"egui-mesh","display_name_i18n_key":"surface.kind.markdown",
+    }))
+    .unwrap();
+    assert!(register_egui_mesh_kind(
+        registry,
+        plugin,
+        &decl,
+        HOST_API_VERSION
+    ));
 }
 
 #[cfg(test)]
@@ -397,6 +413,49 @@ mod tests {
         .unwrap();
         let snap2 = (def.snapshot)(s2.as_ref()).unwrap();
         assert_eq!(snap2["file"], "/tmp/a.png");
+    }
+
+    #[test]
+    fn attach_respects_explicit_denials_and_withdrawal_without_removing_local_kinds() {
+        for flag in ["remote_control", "remote_display", "mirror_mesh"] {
+            let decl:SurfaceKindDecl=serde_json::from_value(json!({
+                "kind":"example","rendering":"egui-mesh","display_name_i18n_key":"surface.kind.markdown",
+                (flag):false,
+            })).unwrap();
+            let reg = SurfaceKindRegistry::new();
+            assert!(register_egui_mesh_kind(
+                &reg,
+                "com.example.demo",
+                &decl,
+                HOST_API_VERSION
+            ));
+            assert!(!is_registered_egui_mesh_kind(
+                &reg,
+                "example",
+                "com.example.demo"
+            ));
+            assert!(reg.get_live("example").is_some());
+        }
+        let decl:SurfaceKindDecl=serde_json::from_value(json!({"kind":"example","rendering":"egui-mesh","display_name_i18n_key":"surface.kind.markdown"})).unwrap();
+        let reg = SurfaceKindRegistry::new();
+        assert!(register_egui_mesh_kind(
+            &reg,
+            "com.example.demo",
+            &decl,
+            HOST_API_VERSION
+        ));
+        assert!(is_registered_egui_mesh_kind(
+            &reg,
+            "example",
+            "com.example.demo"
+        ));
+        reg.withdraw_plugin("com.example.demo");
+        assert!(!is_registered_egui_mesh_kind(
+            &reg,
+            "example",
+            "com.example.demo"
+        ));
+        assert!(reg.get("example").is_some());
     }
 
     #[test]

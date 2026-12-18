@@ -38,6 +38,21 @@ impl EngineMut<'_> {
         if !structural {
             return;
         }
+        if self.live.occupancy.soft_workspace_grants().next().is_some() {
+            let members = self
+                .core
+                .local_workspaces()
+                .iter()
+                .filter(|ws| {
+                    self.live
+                        .occupancy
+                        .soft_workspace_grants()
+                        .any(|(w, _, _)| w == ws.id)
+                })
+                .map(|ws| (ws.id, ws.all_surface_ids()))
+                .collect();
+            self.live.occupancy.update_soft_members(&members);
+        }
         for workspace in &before.workspace_order {
             if !self
                 .core
@@ -64,8 +79,46 @@ impl EngineMut<'_> {
         }
         let workspaces = affected_workspaces(before, self.core, events);
         for workspace in workspaces {
-            if self.live.occupancy.workspace_holder(workspace).is_some() {
-                self.remote.mark_structure_changed(workspace);
+            if self.live.occupancy.workspace_holder(workspace).is_none() {
+                continue;
+            }
+            self.remote.mark_structure_changed(workspace);
+            // Closed workspaces retain their grant until the close reply.
+            let Some(ws) = self
+                .core
+                .local_workspaces()
+                .iter()
+                .find(|ws| ws.id == workspace)
+            else {
+                continue;
+            };
+            let current = ws
+                .all_surface_ids()
+                .into_iter()
+                .collect::<std::collections::HashSet<_>>();
+            for id in self
+                .live
+                .occupancy
+                .remove_departed_members(workspace, &current)
+            {
+                self.remote.host.pending_workspace_taps.remove(&id);
+            }
+            for id in current {
+                if self.live.occupancy.workspace_of_surface(id) == Some(workspace) {
+                    continue;
+                }
+                let generation = self.runtime.terminals.generation(id);
+                if self
+                    .live
+                    .occupancy
+                    .add_workspace_member(workspace, id, generation.is_some())
+                    && let Some(generation) = generation
+                {
+                    self.remote
+                        .host
+                        .pending_workspace_taps
+                        .insert(id, (workspace, generation));
+                }
             }
         }
         for record in events {
@@ -86,11 +139,14 @@ impl EngineMut<'_> {
                 continue;
             }
             let generation = self.runtime.terminals.generation(*id);
-            self.live
+            if self
+                .live
                 .occupancy
-                .add_workspace_member(workspace, *id, generation.is_some());
-            if let Some(generation) = generation {
+                .add_workspace_member(workspace, *id, generation.is_some())
+                && let Some(generation) = generation
+            {
                 self.remote
+                    .host
                     .pending_workspace_taps
                     .insert(*id, (workspace, generation));
             }
@@ -197,7 +253,8 @@ fn affected_workspaces(
                 entities.extend([replacement.source, replacement.target]);
                 entities.extend(removed.iter().copied());
             }
-            E::UndoRecordAdded { .. }
+            E::StructureReceived { .. }
+            | E::UndoRecordAdded { .. }
             | E::UndoRecordConsumed { .. }
             | E::UndoRecordEvicted { .. }
             | E::EngineIncarnationStarted { .. }

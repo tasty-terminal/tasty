@@ -200,11 +200,15 @@ fn apply_drag_end(
             drag.current_x,
             pane_logical_x,
             pane_info.scroll_offset,
-            pane_info.tab_names.len(),
+            pane_info.visible_count(),
             tab_w,
             separator_w,
             pane_logical_w,
         );
+        if pane_info.closing_tabs.contains(&drag.tab_index) {
+            return;
+        }
+        let target = pane_info.model_index(target);
         // mirror 워크스페이스는 로컬 탭 순서 변경 대신 MoveTab 을 원격으로
         // forward 한다(로컬 실행은 원격 트리와 어긋남).
         if target != drag.tab_index {

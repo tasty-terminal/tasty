@@ -482,6 +482,9 @@ pub struct StructureTarget {
 )]
 #[derive(Debug, Clone)]
 pub enum ConvertTarget {
+    Power {
+        on: bool,
+    },
     Terminal,
     Kind {
         /// 시작 cwd. None이면 기존 surface에서 구한다.

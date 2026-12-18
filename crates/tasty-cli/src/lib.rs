@@ -36,7 +36,7 @@ use clap::{Parser, Subcommand};
 pub use tasty_remote::browse as remote_browse;
 pub use tasty_remote::create as remote_create;
 
-pub use tasty_ssh as ssh;
+pub use tasty_remote::ssh;
 
 pub use argv::process_args_or_exit;
 pub use commands::*;
@@ -711,25 +711,13 @@ mod attach_surface_tests {
 
     #[test]
     fn remote_attach_surface_workspace_exclusive() {
-        // 다른 시험의 전역 번역 초기화와 경쟁하지 않도록 오류 문구를 만들기 전에 초기화한다.
-        tasty_i18n::init("en");
-        let cli = Cli::try_parse_from([
-            "tasty",
-            "remote",
-            "attach",
-            "5",
-            "--workspace",
-            "2",
-            "--profile",
-            "h",
-        ])
-        .unwrap();
-        let err = run::run_client(cli.command.unwrap(), None).unwrap_err();
-        assert!(
-            err.to_string()
-                .contains(tasty_i18n::t("cli.dispatch.surface_workspace_exclusive")),
-            "unexpected error: {err}"
-        );
+        for extra in [&[][..], &["--into-gui", "--reverse"][..]] {
+            let args = [
+                "tasty", "remote", "attach", "5", "--workspace", "2", "--profile", "h",
+            ];
+            let err = Cli::try_parse_from(args.iter().chain(extra)).err().unwrap();
+            assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+        }
     }
 }
 

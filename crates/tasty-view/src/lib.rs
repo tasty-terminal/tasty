@@ -11,6 +11,7 @@ pub mod vi_copy;
 
 #[cfg(feature = "gpu")]
 pub mod composition;
+pub mod key_input;
 pub mod main_input;
 pub mod main_view;
 pub mod search;

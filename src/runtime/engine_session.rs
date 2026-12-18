@@ -86,7 +86,6 @@ impl EnginePersistence {
 
     /// 이 engine이 쓰는 영속 레이아웃 stream. headless·슬롯 없는 engine은 `None`이다. 저장 타이머와
     /// capture는 슬롯이 아니라 이 값으로 저장 자격을 본다.
-    #[cfg(feature = "gui")]
     pub(crate) fn layout_stream(&self) -> Option<crate::runtime::layout_stream::LayoutStream> {
         use crate::runtime::layout_stream::LayoutStream;
         debug_assert!(

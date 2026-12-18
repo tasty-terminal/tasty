@@ -72,7 +72,7 @@ fn fresh_preparation_observes_earlier_accepted_status_before_next_expected_patch
             root: root.clone(),
             original: original.clone(),
             failed: true,
-            cancel: tasty_ssh::SshCancel::new(),
+            cancel: Default::default(),
         },
     );
     let mut fresh = accepted(
@@ -105,7 +105,7 @@ fn fresh_preparation_observes_earlier_accepted_status_before_next_expected_patch
             root: input.root,
             original: input.original,
             failed: false,
-            cancel: tasty_ssh::SshCancel::new(),
+            cancel: Default::default(),
         },
     );
     assert!(matches!(success(writer.wait(next.as_mut())), Value::Saved));
@@ -143,7 +143,7 @@ fn edited_profile_refuses_old_status_patch_without_a_physical_attempt() {
             root: root.clone(),
             original,
             failed: true,
-            cancel: tasty_ssh::SshCancel::new(),
+            cancel: Default::default(),
         },
     );
     assert!(old.poll().is_none());

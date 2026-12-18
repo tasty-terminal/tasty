@@ -47,6 +47,10 @@ pub(super) fn resolve_relative_file(params: &mut serde_json::Value, local: bool)
     }
 }
 
+fn default_placement() -> tasty_core::Placement {
+    tasty_core::Placement::After
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) enum Destination {
     Adopt {
@@ -66,10 +70,17 @@ pub(super) enum Destination {
     },
     Pane {
         target: u32,
+        #[serde(default = "default_placement")]
+        placement: tasty_core::Placement,
+        anchor: Option<u32>,
+
         direction: crate::model::SplitDirection,
     },
     Surface {
         target: u32,
+        #[serde(default = "default_placement")]
+        placement: tasty_core::Placement,
+
         direction: crate::model::SplitDirection,
     },
     Convert {
@@ -179,6 +190,8 @@ impl Spec {
                 surface_params.clone(),
             ),
             DomainIntent::SplitPane {
+                placement,
+                anchor,
                 target_pane_id,
                 direction,
                 cwd,
@@ -187,6 +200,8 @@ impl Spec {
                 ..
             } => (
                 Destination::Pane {
+                    placement: *placement,
+                    anchor: *anchor,
                     target: *target_pane_id,
                     direction: *direction,
                 },
@@ -195,6 +210,7 @@ impl Spec {
                 surface_params.clone(),
             ),
             DomainIntent::SplitSurface {
+                placement,
                 target_surface_id,
                 direction,
                 cwd,
@@ -202,6 +218,7 @@ impl Spec {
                 surface_params,
             } => (
                 Destination::Surface {
+                    placement: *placement,
                     target: *target_surface_id,
                     direction: *direction,
                 },
@@ -211,6 +228,7 @@ impl Spec {
             ),
             DomainIntent::ConvertSurface { surface_id, target } => {
                 let (kind, cwd, params) = match target {
+                    ConvertSurfaceTarget::Power { .. } => return None,
                     ConvertSurfaceTarget::Terminal { cwd } => {
                         ("terminal".into(), cwd.clone(), serde_json::json!({}))
                     }
@@ -382,7 +400,12 @@ impl Spec {
                                 bad(format!("Surface {} not found", surface.unwrap_or(0)))
                             })?;
                         (
-                            Destination::Pane { target, direction },
+                            Destination::Pane {
+                                target,
+                                direction,
+                                placement: tasty_core::Placement::After,
+                                anchor: None,
+                            },
                             if kind == "terminal" {
                                 explicit_cwd.or_else(|| inherit(selected(target)))
                             } else {
@@ -398,7 +421,11 @@ impl Spec {
                             )
                         })?;
                         (
-                            Destination::Surface { target, direction },
+                            Destination::Surface {
+                                target,
+                                direction,
+                                placement: tasty_core::Placement::After,
+                            },
                             if kind == "terminal" {
                                 explicit_cwd.or_else(|| inherit(Some(target)))
                             } else {
@@ -455,6 +482,38 @@ impl Spec {
 mod tests {
     use super::{Destination, Spec, resolve_relative_file};
     use serde_json::json;
+
+    #[test]
+    fn a_live_pane_cannot_replace_a_lost_file_dispatch_anchor() {
+        let mut session = crate::state::tests::test_state().1;
+        session.journal_binding = Some(crate::runtime::journal_product::EngineBinding {
+            journal_id: "journal".into(),
+            stream: "slot".into(),
+            incarnation: 1,
+            runtime_epoch: 1,
+            published_cut: Some(1),
+            revision: Some(1),
+        });
+        let ws = session.core_state.workspace_at(0).unwrap();
+        let live = ws.all_surface_ids()[0];
+        let target = session.core_state.find_pane_for_surface(live).unwrap();
+        let spec = |sid| Spec {
+            destination: Destination::Pane {
+                target,
+                anchor: Some(sid),
+                placement: tasty_core::Placement::Before,
+                direction: crate::model::SplitDirection::Vertical,
+            },
+            kind: "terminal".into(),
+            cwd: None,
+            params: json!({}),
+        };
+        assert!(super::super::create::Request::from_spec(spec(live), &session).is_ok());
+        let failure = super::super::create::Request::from_spec(spec(u32::MAX), &session)
+            .err()
+            .unwrap();
+        assert!(failure.error.unwrap().message.contains("no longer belongs"));
+    }
 
     fn base() -> std::path::PathBuf {
         std::path::PathBuf::from(if cfg!(windows) { r"C:\work" } else { "/work" })

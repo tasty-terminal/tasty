@@ -19,7 +19,7 @@
 설정에 스크립트를 등록하면 `{id, name, path, sha256, triggers}` 가 config(`~/.tasty/config.toml`)에 영속된다(`ScriptRegistry`). 트리거 채널은 둘:
 
 - **단축키** — 단축키 탭에서 combo 바인딩(`script_bindings`, `KeybindingSettings` 소유). 누르면 워커에서 실행.
-- **이벤트 자동실행** — 관리 창에서 lifecycle 이벤트를 트리거로 추가(`ScriptEntry.triggers`). host 가 그 이벤트를 fire 할 때 TOFU 재검 후 자동 실행된다. 등록 가능 이벤트는 host 가 실제 fire 하는 13 종 화이트리스트(`AUTO_TRIGGER_EVENTS`): `tasty.startup.post` + window/workspace/tab/pane/surface 의 `create.post`/`delete.post` + workspace·tab 의 `change.post`. release에서는 등록된 단축키와 이벤트 트리거로 실행한다. 임의 Lua 주입은 debug 빌드 전용(`debug.lua.eval`).
+- **이벤트 자동실행** — 관리 창에서 lifecycle 이벤트를 트리거로 추가(`ScriptEntry.triggers`). host 가 그 이벤트를 fire 할 때 TOFU 재검 후 자동 실행된다. 등록 가능 이벤트는 host 가 실제 fire 하는 14 종 화이트리스트(`AUTO_TRIGGER_EVENTS`): `tasty.startup.post` + window/workspace/tab/pane/surface 의 `create.post`/`delete.post` + workspace·tab 의 `change.post` + `window.relay.post`. release에서는 등록된 단축키와 이벤트 트리거로 실행한다. 임의 Lua 주입은 debug 빌드 전용(`debug.lua.eval`).
 
 **관리 창** — 설정 modal 기타(Misc) 탭 › **Scripts**(전 플랫폼·최상단, `src/view/settings/ui/tabs/misc.rs::draw_scripts_subtab`). 등록 스크립트를 행 목록으로 보여준다: script 글리프 · 표시 이름 · 중간생략 경로(디렉토리 tail 이 먼저 ellipsis, 파일명은 완전 표시) · 바운드 단축키 `Kbd` 또는 "Unbound". 행 액션은 **bind**(→ Keybindings › Scripts 진입만; 바인딩 편집은 단축키 탭 소유), **rename**(인라인), **remove**(인라인 확인 + 연결 단축키 자동 해제). 각 행 하단에 **자동실행 트리거** 행이 있다 — 등록된 트리거는 chip(이벤트명 + ✕, 클릭=제거)으로 표시하고, 화이트리스트 중 미등록 이벤트만 노출하는 콤보박스로 추가한다. 인라인 Add card(File + Browse… — OS 네이티브 다이얼로그가 아니라 설정 창 안의 로컬 파일 선택, `.lua` 필터 → [native-file-picker](../native-file-picker/index.md) "설정 창에서의 로컬 전용 재사용" / Display name)로 등록하며, 창을 열 때 디스크 해시를 저장 해시와 비교해 불일치 시 **changed** 배지 + 안내(TOFU 재확인 예고)를 표시한다. 등록이 없으면 빈 상태를 그린다.
 
@@ -102,7 +102,7 @@ end
 
 ### 이벤트 hook
 
-`tasty.on` / `fire`는 이벤트 관찰용이다. 발생 이벤트: `tasty.startup.post` + window/workspace/tab/pane/surface 의 `create.post`/`delete.post` + workspace·tab 의 `change.post`. payload 스키마는 `crates/tasty-lua/meta/tasty.lua`(EmmyLua stub)를 따른다.
+`tasty.on` / `fire`는 이벤트 관찰용이다. 발생 이벤트: `tasty.startup.post` + window/workspace/tab/pane/surface 의 `create.post`/`delete.post` + workspace·tab 의 `change.post` + `window.relay.post`. payload 스키마는 `crates/tasty-lua/meta/tasty.lua`(EmmyLua stub)를 따른다.
 
 > `change` 이벤트는 **사용자가 GUI 다이얼로그로 직접 바꾼 경우만** 발생한다 — IPC/CLI rename 은 발생 안 함. hook을 부팅에 자동 등록하지 않는다. 이벤트-트리거 **자동실행**은 이 콜백과 별개다 — 콜백을 깨우는 게 아니라 같은 fire 지점에서 등록 목록의 바인딩 스크립트를 실행한다.
 
@@ -155,7 +155,7 @@ plugin에서 사용자 스크립트를 지원하려면 이 경계를 별도로 �
 
 ### 자동실행 (autofire)
 
-- **트리거**: host 가 실제 fire 하는 lifecycle 이벤트 13 종 화이트리스트(`AUTO_TRIGGER_EVENTS`, `crates/tasty-settings/src/scripts.rs`)만 등록 가능. 저장은 `ScriptEntry.triggers`(단축키 combo 는 계속 `KeybindingSettings` 소유 — 이벤트 트리거는 combo 충돌 개념이 없어 scripts 소유).
+- **트리거**: host 가 실제 fire 하는 lifecycle 이벤트 14 종 화이트리스트(`AUTO_TRIGGER_EVENTS`, `crates/tasty-settings/src/scripts.rs`)만 등록 가능. 저장은 `ScriptEntry.triggers`(단축키 combo 는 계속 `KeybindingSettings` 소유 — 이벤트 트리거는 combo 충돌 개념이 없어 scripts 소유).
 - **identity 정합**: 자동실행은 사용자가 config 에 직접 바인딩한 "사용자 설정 행동" — 에이전트 행동이 아니므로 release 에 존재한다(단축키 트리거와 동일 논리). 트리거 바인딩을 조작하는 IPC API 는 만들지 않는다(설정 UI/config 경유만).
 - **cascade 방어**: 자동실행 스크립트가 `run_cli` 로 자기 트리거 대상을 만들면 재발생 연쇄가 생긴다. per-job deadline 은 1 회 실행만 보므로, **재진입 가드**(`AutofireGuard`, `src/host_api/hooks/autofire.rs`)가 in-flight + 완료 직후 1 프레임 동안 신규 자동실행을 전역 억제해 연쇄를 유한하게 끊는다. origin(user/agent) 필터는 사용하지 않는다 — create 계열 이벤트에 origin 판별자가 없어(아래 [이벤트 발생 위치](#이벤트--발화-site)) 게이트에 의존할 수 없다.
 
@@ -236,6 +236,7 @@ fn fire<T: Serialize>(
 |--------|---------|
 | `tasty.startup.post` | Null |
 | `window.create.post` / `window.delete.post` | `WindowCreated` / `WindowClosed` |
+| `window.relay.post` | `WindowRelayed` |
 | `workspace.{create,delete}.post` | `WorkspaceCreated` / `WorkspaceClosed` |
 | `workspace.change.post` | `WorkspaceRenamed` (`user_direct==true` 일 때만) |
 | `tab.{create,delete}.post` | `TabCreated` / `TabClosed` |
@@ -245,7 +246,7 @@ fn fire<T: Serialize>(
 
 > `surface.change.post` 는 이벤트 발생 위치 없음(GUI 에서 surface 타입 직접 변경 경로 추가 시 등록).
 
-`.create/.delete` 이벤트는 **origin과 관계없이 발생한다** — GUI 경로와 IPC 경로가 같은 cascade 를 공유한다(`src/app/dispatch_domain.rs` 의 `cascade_*` 를 GUI dispatcher 와 `src/adapters/ipc/handler/*` 양쪽이 호출). `window.delete.post` 는 공통 helper `App::close_main_window`(`src/app/event_handler.rs`)에서 발생하며, GUI 닫기(`request_close_window`)와 IPC `window.close` 가 모두 이를 경유한다 (plugin payload 의 `reason` 만 `user`/`ipc` 로 갈린다). origin 게이팅은 아래 `change.post` 의 user-direct 분기가 유일하다.
+`.create/.delete` 이벤트는 **origin과 관계없이 발생한다** — GUI 경로와 IPC 경로가 같은 cascade 를 공유한다(`src/app/dispatch_domain.rs` 의 `cascade_*` 를 GUI dispatcher 와 `src/adapters/ipc/handler/*` 양쪽이 호출). `window.delete.post` 는 공통 helper `App::close_main_window`(`src/app/event_handler.rs`)에서 발생하며, GUI 닫기(`request_close_window`)와 IPC `window.close` 가 모두 이를 경유한다 (plugin payload 의 `reason` 만 `user`/`ipc` 로 갈린다). `window.relay.post`는 연결된 창에서 사용자가 직접 일으킨 사건만 전달한다. 수신 창은 `to_window_id`로 구분한다.
 
 #### change.post 의 user-direct 분기
 

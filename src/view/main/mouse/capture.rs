@@ -15,7 +15,7 @@ fn hit_body_minimized(
     index
         .address_of(key)
         .and_then(|address| engine.surface_at(address, key))
-        .is_some_and(|leaf| engine.live.display_modes.is_minimized(leaf.descriptor().id))
+        .is_some_and(|leaf| engine.live.suppresses_body_input(leaf.descriptor().id))
 }
 
 impl MainView {

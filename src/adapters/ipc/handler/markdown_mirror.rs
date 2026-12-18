@@ -43,6 +43,7 @@ pub fn handle_content_request(
     let request_id = crate::core::next_markdown_content_request_id();
     engine
         .remote
+        .client
         .pending_markdown_content_forward
         .push(PendingMarkdownContentForward {
             user_wait: owner_request
@@ -111,17 +112,20 @@ mod tests {
             .expect("request_id");
         // 0은 요청 취소 신호로 예약된 값이다.
         assert_ne!(rid, 0);
-        assert_eq!(engine.remote.pending_markdown_content_forward.len(), 1);
         assert_eq!(
-            engine.remote.pending_markdown_content_forward[0].local_surface_id,
+            engine.remote.client.pending_markdown_content_forward.len(),
+            1
+        );
+        assert_eq!(
+            engine.remote.client.pending_markdown_content_forward[0].local_surface_id,
             7
         );
         assert_eq!(
-            engine.remote.pending_markdown_content_forward[0].request_id,
+            engine.remote.client.pending_markdown_content_forward[0].request_id,
             rid
         );
         assert!(
-            !engine.remote.pending_markdown_content_forward[0].agent_origin,
+            !engine.remote.client.pending_markdown_content_forward[0].agent_origin,
             "요청 출처가 없으면 plugin 자체 요청으로 처리한다"
         );
     }
@@ -139,7 +143,7 @@ mod tests {
             &plugin("com.example.notes"),
         );
         assert!(resp.error.is_none());
-        assert!(engine.remote.pending_markdown_content_forward[0].agent_origin);
+        assert!(engine.remote.client.pending_markdown_content_forward[0].agent_origin);
     }
 
     #[test]
@@ -170,6 +174,7 @@ mod tests {
             assert_eq!(
                 engine
                     .remote
+                    .client
                     .pending_markdown_content_forward
                     .pop()
                     .unwrap()
@@ -195,7 +200,13 @@ mod tests {
             for caller in [CallerContext::local(), plugin("com.example.notes")] {
                 let response = handle_content_request(&mut engine, json!(1), &params, &caller);
                 assert_eq!(response.error.unwrap().code, -32602);
-                assert!(engine.remote.pending_markdown_content_forward.is_empty());
+                assert!(
+                    engine
+                        .remote
+                        .client
+                        .pending_markdown_content_forward
+                        .is_empty()
+                );
             }
         }
         let response = handle_content_request(
@@ -205,9 +216,9 @@ mod tests {
             &CallerContext::local(),
         );
         assert!(response.error.is_none());
-        assert!(!engine.remote.pending_markdown_content_forward[0].user_wait);
+        assert!(!engine.remote.client.pending_markdown_content_forward[0].user_wait);
         assert!(
-            !engine.remote.pending_markdown_content_forward[0].agent_origin,
+            !engine.remote.client.pending_markdown_content_forward[0].agent_origin,
             "wait provenance must not rewrite the existing truncation-notice flag"
         );
     }
@@ -221,7 +232,13 @@ mod tests {
         let resp =
             handle_content_request(&mut engine, json!(1), &json!({}), &CallerContext::local());
         assert!(resp.error.is_some());
-        assert!(engine.remote.pending_markdown_content_forward.is_empty());
+        assert!(
+            engine
+                .remote
+                .client
+                .pending_markdown_content_forward
+                .is_empty()
+        );
     }
 
     /// 사용자 대기는 요청한 plugin이 원문 mirror를 선언한 그 surface의 소유자일 때만 건다.
@@ -248,7 +265,7 @@ mod tests {
                     .error
                     .is_none()
             );
-            let queued = engine.remote.pending_markdown_content_forward.pop();
+            let queued = engine.remote.client.pending_markdown_content_forward.pop();
             assert_eq!(queued.unwrap().user_wait, expected, "{params} {caller:?}");
         }
     }

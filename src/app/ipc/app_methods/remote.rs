@@ -5,9 +5,143 @@ use crate::adapters::ipc::handler::params;
 use crate::app::App;
 use crate::ipc as host_ipc;
 use crate::ipc::server::{IpcCommand, send_response};
-use tasty_remote::self_instance::{TunnelVerdict, refuse_this_instance_over};
+use tasty_ipc::remote_link::AttachTarget;
 
 impl App {
+    pub(super) fn ipc_dispatch_offer_workspace(
+        &mut self,
+        cmd: &IpcCommand,
+        caller: &host_ipc::caller::CallerContext,
+        single: bool,
+    ) {
+        use host_ipc::protocol::JsonRpcResponse;
+        let id = cmd.request.id.clone().unwrap_or_default();
+        let response = match self.offer_workspace(&cmd.request.params, caller, single) {
+            Ok(run) => JsonRpcResponse::success(id, serde_json::json!({"offering":true,"run":run})),
+            Err(reason) => JsonRpcResponse::invalid_params(id, reason),
+        };
+        send_response(&cmd.response_tx, response);
+    }
+
+    fn offer_workspace(
+        &self,
+        args: &serde_json::Value,
+        caller: &host_ipc::caller::CallerContext,
+        single: bool,
+    ) -> Result<u64, String> {
+        if !matches!(caller, host_ipc::caller::CallerContext::Local { .. }) {
+            return Err("local caller required".into());
+        }
+        let conn = RemoteConnParams::parse(args)?;
+        let target = if single {
+            AttachTarget::Surface(
+                params::read_int::<u32>(args, "surface_id")?.ok_or("surface_id is required")?,
+            )
+        } else {
+            AttachTarget::Workspace(
+                params::read_int::<u32>(args, "workspace_id")?.ok_or("workspace_id is required")?,
+            )
+        };
+        if let Ok(tasty_remote::transport::AttachWay::Loopback(port)) = conn.attach_way()
+            && Some(port) == self.services.own_ipc_port()
+        {
+            return Err("cannot offer to this instance".into());
+        }
+        self.start_workspace_offer(
+            target,
+            tasty_remote::transport::AttachEndpoint::profile(conn.profile),
+            crate::request_runs::reader_of(caller),
+            match args.get("no_reconnect") {
+                None | Some(serde_json::Value::Bool(false)) => self.reconnect_window(),
+                Some(serde_json::Value::Bool(true)) => std::time::Duration::ZERO,
+                _ => return Err("no_reconnect must be boolean".into()),
+            },
+        )
+    }
+
+    pub(crate) fn start_workspace_offer(
+        &self,
+        target: AttachTarget,
+        mut route: tasty_remote::transport::AttachEndpoint,
+        owner: Option<String>,
+        reconnect_window: std::time::Duration,
+    ) -> Result<u64, String> {
+        use crate::adapters::production::tcp_ipc_server::TcpIpcServer;
+        use crate::request_runs::{self, RunState};
+        let eligible = self.engines.all_sessions().any(|session| {
+            let core = &session.core_state;
+            match target {
+                AttachTarget::Workspace(workspace) => core.find_workspace_index_for_id(workspace),
+                AttachTarget::Surface(surface) if session.runtime.terminals.contains(surface) => {
+                    core.find_workspace_index_for_surface(surface)
+                        .map(|(idx, _)| idx)
+                }
+                _ => None,
+            }
+            .and_then(|i| core.workspace_at(i))
+            .is_some_and(|row| !row.mirror && row.remote_row.is_none())
+        });
+        if !eligible {
+            return Err("local workspace required".into());
+        }
+        let ctx = tasty_ipc::stream_hub::StreamContext {
+            hub: self.stream_hub.clone(),
+            inbound_tx: self.stream_inbound_tx.clone(),
+            waker: self.stream_wake.waker(),
+            heartbeat_timeout: self.services.attach_heartbeat.clone(),
+        };
+        let (method, details) = match target {
+            AttachTarget::Workspace(id) => (
+                "remote.offer_workspace",
+                serde_json::json!({"workspace_id":id}),
+            ),
+            AttachTarget::Surface(id) => {
+                ("remote.offer_surface", serde_json::json!({"surface_id":id}))
+            }
+            AttachTarget::None => return Err("a local target is required".into()),
+        };
+        let run = request_runs::begin(method, owner, details);
+        let task = std::thread::Builder::new()
+            .name("offer-workspace".into())
+            .spawn(move || {
+                let timeout = ctx.heartbeat_timeout.get();
+                let offered = route.offer_target(target, &ctx.hub, timeout);
+                match offered {
+                    Ok(provider) => {
+                        request_runs::finish(
+                            run,
+                            RunState::Succeeded,
+                            "peer approved the offer",
+                            serde_json::json!({"approved":true}),
+                        );
+                        let device = provider.peer_device_id();
+                        let mut current = provider;
+                        while TcpIpcServer::run_stream_link(current, &ctx, timeout, None) {
+                            let Some(next) =
+                                retry_offer(&mut route, target, &ctx, &device, reconnect_window)
+                            else {
+                                break;
+                            };
+                            current = next;
+                        }
+                    }
+                    Err(error) => {
+                        request_runs::finish(
+                            run,
+                            RunState::Failed,
+                            error.to_string(),
+                            serde_json::Value::Null,
+                        );
+                    }
+                }
+            });
+        if let Err(error) = task {
+            request_runs::forget(run);
+            return Err(error.to_string());
+        }
+        Ok(run)
+    }
+
     pub(super) fn ipc_dispatch_remote_workspaces(&mut self, cmd: &IpcCommand) {
         crate::app::services::spawn_remote_workspaces(
             cmd.request.id.clone().unwrap_or(serde_json::Value::Null),
@@ -132,10 +266,7 @@ impl App {
     /// mirror를 만들되 로컬·원격 포커스는 옮기지 않는다.
     /// 기존 workspace는 attaching으로 즉시 응답한다. 새 workspace는 생성 결과 ID를 응답한 뒤
     /// mirror 연결을 이어 가므로 두 경우 모두 응답이 mirror 연결 완료를 뜻하지 않는다.
-    /// 자기 자신이 대상이면 loopback 표기는 여기서 동기 오류로 끝난다. SSH 경로의 새 workspace는
-    /// 생성 전에 터널 너머 `system.info`로 판정해 같은 오류로 응답한다. 기존 workspace는 즉시
-    /// 응답한 뒤 attach 끝점을 열어 handshake가 판정하고, 자기 자신이면 비동기로 거절해
-    /// `remote.refusals`에 남긴다.
+    /// 대상 인스턴스 검사는 handshake에서 수행하며 거절 결과는 remote.refusals에 남긴다.
     pub(super) fn ipc_dispatch_remote_attach(
         &mut self,
         cmd: &IpcCommand,
@@ -163,18 +294,6 @@ impl App {
             }
         };
 
-        // loopback 대상은 포트가 인자(또는 프로필)로 정해지므로 원격에 workspace를 만들거나
-        // 연결 시도를 시작하기 전에 자기 포트인지 판정한다.
-        if let Some(port) = conn.loopback_port()
-            && let Some(refused) = crate::ipc::handler::attach::refuse_own_port(
-                self.services.own_ipc_port(),
-                port,
-                rpc_id.clone(),
-            )
-        {
-            send_response(&cmd.response_tx, refused);
-            return;
-        }
         // 같은 연결 대상의 저장된 원격 행이 있으면 새 mirror를 만들지 않고 그 행을 연결한다.
         if let RemoteAttachTarget::Existing(remote_ws) = &target
             && let Some(row) = self.saved_row_for_binding(&crate::model::RemoteBinding {
@@ -290,23 +409,11 @@ impl App {
 use crate::app::services::RemoteConnParams;
 
 impl RemoteConnParams {
-    /// 대상이 loopback 직결이면 그 포트. 프로필은 파일에서 읽어 해석하며, 해석에 실패하면
-    /// 판정하지 않고 워커의 해석 오류에 맡긴다.
-    fn loopback_port(&self) -> Option<u16> {
-        let (target, ..) = tasty_remote::browse::resolve_connection_spec(&self.profile).ok()?;
-        tasty_remote::browse::parse_loopback_port(&target.destination)
-    }
     /// SSH 접속 준비는 블로킹하므로 워커에서 호출한다.
     /// attach 경로: loopback 직결이면 그 포트, 아니면 SSH 경로.
     fn attach_way(&self) -> anyhow::Result<tasty_remote::transport::AttachWay> {
         let (target, rt, pm, pf) = tasty_remote::browse::resolve_connection_spec(&self.profile)?;
         tasty_remote::transport::AttachWay::resolve(target, &rt, &pm, pf)
-    }
-
-    /// 새 workspace 생성(JSON-RPC)에 쓰는 터널 또는 loopback 포트.
-    fn resolve_endpoint(&self) -> anyhow::Result<(Option<tasty_ssh::SshTunnel>, u16)> {
-        let (target, rt, pm, pf) = tasty_remote::browse::resolve_connection_spec(&self.profile)?;
-        tasty_remote::browse::resolve_endpoint(&target, &rt, &pm, pf.as_deref())
     }
 }
 
@@ -396,63 +503,44 @@ fn open_attach_endpoint(
     Ok(endpoint)
 }
 
-/// 새 workspace를 만들기 전에 엔드포인트를 준비한다. 실패하면 호출자에게 보낼 응답과
-/// 시도 결과로 남길 오류를 함께 돌려준다. 해석은 시험에서 바꿔 끼울 수 있게 받는다. 성공하면 생성에
-/// 쓸 상대의 인스턴스 ID도 준다(뒤에 따로 여는 attach 연결의 상대와 대조한다).
-#[allow(clippy::type_complexity)] // reason: 터널·포트·인스턴스 ID와 실패 쌍(응답, 오류)을 그대로 돌려주는 워커 내부 함수다
-fn prepare_create_endpoint<T: TunnelVerdict>(
-    rpc_id: &serde_json::Value,
-    attempt: &tasty_remote::outbound::AttemptToken,
-    resolve: impl FnOnce() -> anyhow::Result<(Option<T>, u16)>,
-) -> Result<(Option<T>, u16, Option<String>), (host_ipc::protocol::JsonRpcResponse, anyhow::Error)>
-{
-    let (tunnel, port) = resolve().map_err(|e| {
-        (
-            host_ipc::protocol::JsonRpcResponse::error(
-                rpc_id.clone(),
-                -32050,
-                // 중첩 오류의 접속 실패 원인도 응답에 포함한다.
-                format!("remote endpoint resolve failed: {e:#}"),
-            ),
-            anyhow::anyhow!("remote attach preparation failed: {e:#}"),
-        )
-    })?;
-    if !attempt.is_active() {
-        return Err((
-            host_ipc::protocol::JsonRpcResponse::error(
-                rpc_id.clone(),
-                -32050,
-                "remote connection attempt cancelled",
-            ),
-            anyhow::anyhow!("remote connection attempt cancelled"),
-        ));
-    }
-    // 호스트명·LAN IP로 자기 머신을 가리킨 SSH 대상은 원격(=자기)에 workspace를 만들기 전에 거절한다.
-    let instance = match refuse_this_instance_over(tunnel.as_ref(), port, Some(attempt)) {
-        Ok(instance) => instance,
-        Err(e) => {
-            let response = if e
-                .downcast_ref::<tasty_remote::self_instance::ThisInstance>()
-                .is_some()
-            {
-                host_ipc::protocol::JsonRpcResponse::invalid_params(rpc_id.clone(), e.to_string())
-            } else {
-                host_ipc::protocol::JsonRpcResponse::error(
-                    rpc_id.clone(),
-                    -32050,
-                    format!("remote system.info failed: {e:#}"),
-                )
-            };
-            return Err((
-                response,
-                anyhow::anyhow!("remote attach preparation failed: {e:#}"),
-            ));
+/// A lost offer can only return to the authenticated device. This comparison
+/// never authorizes a proposal: the receiving user must still approve it.
+fn retry_offer(
+    route: &mut tasty_remote::transport::AttachEndpoint,
+    target: AttachTarget,
+    ctx: &tasty_ipc::stream_hub::StreamContext,
+    device: &str,
+    window: std::time::Duration,
+) -> Option<tasty_ipc::remote_link::ProviderLink> {
+    use tasty_ipc::remote_link::{FailureClass, HandshakeError, LinkError};
+    let mut slot = tasty_remote::outbound::ReconnectSlot::new();
+    loop {
+        let delay = slot.backoff.current();
+        if slot.started.elapsed().saturating_add(delay) >= window {
+            return None;
         }
-    };
-    Ok((tunnel, port, instance))
+        std::thread::sleep(delay);
+        slot.backoff.advance();
+        let offered = route.offer_target(target, &ctx.hub, ctx.heartbeat_timeout.get());
+        match offered {
+            Ok(provider) if provider.peer_device_id() == device => return Some(provider),
+            Ok(_) => return None,
+            Err(error) => {
+                let transient = error
+                    .downcast_ref::<LinkError>()
+                    .is_some_and(|e| e.class() == FailureClass::Retryable)
+                    || error
+                        .downcast_ref::<HandshakeError>()
+                        .is_some_and(HandshakeError::is_retryable)
+                    || error.downcast_ref::<std::io::Error>().is_some();
+                if !transient {
+                    return None;
+                }
+            }
+        }
+    }
 }
 
-/// 새 workspace의 생성 결과를 응답하고 attach를 요청한다. 실패하면 attach 요청은 보내지 않는다.
 #[allow(clippy::too_many_arguments)] // reason: spawn_attempt 클로저가 move 로 잡은 값을 그대로 펼친 워커 진입점이다 — 묶으면 캡처를 한 번 더 옮기는 구조체만 생긴다
 fn remote_attach_create_worker(
     conn: RemoteConnParams,
@@ -468,7 +556,6 @@ fn remote_attach_create_worker(
         CreateRequest { rpc_id, name, cwd },
         response_tx,
         attempt,
-        || conn.resolve_endpoint(),
         |attempt| open_attach_endpoint(&conn, attempt),
         |attempt, remote_ws, result| send_attach_outcome(tx, proxy, attempt, remote_ws, result),
     );
@@ -484,11 +571,10 @@ struct CreateRequest {
 /// 생성 준비(`resolve`), 원격 생성, attach 끝점 열기(`open`)를 차례로 하고 attach 결과를 `deliver`에 넘긴다.
 /// 끝점에는 준비 때 상대가 알려 준 인스턴스 ID를 단다. 터널·끝점·전달은 시험이 실제 SSH와 이벤트 루프 없이
 /// 바꿔 끼울 수 있다.
-fn create_then_attach<T: TunnelVerdict>(
+fn create_then_attach(
     request: CreateRequest,
     response_tx: &std::sync::mpsc::SyncSender<host_ipc::protocol::JsonRpcResponse>,
     attempt: tasty_remote::outbound::AttemptToken,
-    resolve: impl FnOnce() -> anyhow::Result<(Option<T>, u16)>,
     open: impl FnOnce(
         &tasty_remote::outbound::AttemptToken,
     ) -> anyhow::Result<tasty_remote::transport::AttachEndpoint>,
@@ -499,20 +585,20 @@ fn create_then_attach<T: TunnelVerdict>(
     ),
 ) {
     let CreateRequest { rpc_id, name, cwd } = request;
-    let (tunnel, port, instance) = match prepare_create_endpoint(&rpc_id, &attempt, resolve) {
-        Ok(v) => v,
-        Err((response, error)) => {
-            send_response(response_tx, response);
-            deliver(attempt, 0, Err(error));
-            return;
+    let prepare = || -> anyhow::Result<_> {
+        let mut endpoint = open(&attempt)?;
+        let client = endpoint
+            .request_with_cancel(tasty_remote::browse::PROBE_TIMEOUT, attempt.link_cancel())?;
+        if !attempt.is_active() {
+            anyhow::bail!("remote connection attempt cancelled");
         }
+        let instance = client.peer().instance_id().to_owned();
+        let created = tasty_remote::create::create_on(&client, name.as_deref(), cwd.as_deref())?;
+        Ok((created, endpoint.expecting_instance(Some(instance))))
     };
-    let verdict = tunnel.as_ref().and_then(TunnelVerdict::listener_verdict);
-    let created = match tasty_remote::create::create_via_port(port, name.as_deref(), cwd.as_deref())
-    {
-        Ok(c) => c,
+    let (created, endpoint) = match prepare() {
+        Ok(pair) => pair,
         Err(e) => {
-            let e = tasty_remote::browse::explain_channel_failure(verdict.as_ref(), e);
             send_response(
                 response_tx,
                 host_ipc::protocol::JsonRpcResponse::error(
@@ -545,143 +631,32 @@ fn create_then_attach<T: TunnelVerdict>(
     );
     // 생성에 쓴 터널은 여기서 놓는다. attach는 attach 경로(SSH 전송)로 따로 연다. 프로필을 다시 읽는
     // 사이 대상이 바뀌면 방금 만든 번호가 다른 Tasty를 가리키므로, 생성한 상대의 인스턴스 ID와 대조한다.
-    drop(tunnel);
-    let result = created_attach_endpoint(open(&attempt), instance);
-    deliver(attempt, created.id, result);
-}
-
-/// 방금 만든 workspace에 붙을 끝점. 생성한 상대의 인스턴스 ID(`instance`)를 달아, 다시 연 연결의 상대가
-/// 다르면 붙지 않게 한다.
-fn created_attach_endpoint(
-    opened: anyhow::Result<tasty_remote::transport::AttachEndpoint>,
-    instance: Option<String>,
-) -> anyhow::Result<tasty_remote::transport::AttachEndpoint> {
-    opened.map(|endpoint| endpoint.expecting_instance(instance))
+    deliver(attempt, created.id, Ok(endpoint));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::auto_attach::fake_peer;
 
-    fn attempt() -> (
-        tasty_remote::outbound::Remote,
-        tasty_remote::outbound::AttemptToken,
-    ) {
+    #[test]
+    fn unavailable_request_route_never_queues_an_attach() {
         let mut remote = tasty_remote::outbound::Remote::new();
-        let attempt = remote.begin_attempt(None, None).expect("attempt");
-        (remote, attempt)
-    }
-
-    fn this_instance() -> serde_json::Value {
-        serde_json::json!({ "instance_id": tasty_ipc::instance::instance_id() })
-    }
-
-    /// 생성 뒤 attach 끝점은 생성한 상대의 인스턴스 ID를 단다. 끝점을 열지 못했으면 그 오류 그대로다.
-    #[test]
-    fn the_attach_after_creation_expects_the_instance_that_created_it() {
-        let endpoint = created_attach_endpoint(
-            Ok(tasty_remote::transport::AttachEndpoint::profile(
-                "rv".to_owned(),
-            )),
-            Some("created".to_owned()),
-        )
-        .expect("an endpoint");
-        assert_eq!(endpoint.expected_instance(), Some("created"));
-        let Err(error) =
-            created_attach_endpoint(Err(anyhow::anyhow!("no route")), Some("created".to_owned()))
-        else {
-            panic!("an endpoint that could not open stays an error");
-        };
-        assert_eq!(error.to_string(), "no route");
-    }
-
-    /// Given SSH 대상의 상대가 생성 준비 때 인스턴스 ID를 알려 주고 workspace를 만들 때, When 생성 워커가
-    /// attach 끝점을 열면, Then 넘기는 끝점은 그 상대의 ID를 기대한다. 받은 ID를 넘기지 않는 워커 변경을 잡는다.
-    #[test]
-    fn the_create_worker_attaches_expecting_the_instance_that_answered_it() {
-        let (port, server) = fake_peer::serve_each(vec![
-            serde_json::json!({ "instance_id": "created-peer" }),
-            serde_json::json!({ "id": 9, "name": "made", "index": 1 }),
-        ]);
-        let (_remote, attempt) = attempt();
-        let (response_tx, response_rx) = std::sync::mpsc::sync_channel(4);
-        let delivered = std::cell::RefCell::new(None);
+        let attempt = remote.begin_attempt(None, None).unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         create_then_attach(
             CreateRequest {
-                rpc_id: serde_json::json!(5),
-                name: Some("made".to_owned()),
+                rpc_id: serde_json::json!(11),
+                name: None,
                 cwd: None,
             },
-            &response_tx,
+            &tx,
             attempt,
-            || Ok((Some(()), port)),
-            |_| {
-                Ok(tasty_remote::transport::AttachEndpoint::profile(
-                    "rv".to_owned(),
-                ))
+            |_| anyhow::bail!("unavailable route"),
+            |_, workspace, result| {
+                assert_eq!(workspace, 0);
+                assert!(result.is_err());
             },
-            |_, remote_ws, result| *delivered.borrow_mut() = Some((remote_ws, result)),
         );
-        let requests = server.join().expect("server");
-        assert!(requests[0].contains("\"system.info\""), "{requests:?}");
-        assert!(requests[1].contains("\"workspace.create\""), "{requests:?}");
-        let response = response_rx.try_recv().expect("a creation response");
-        assert!(response.error.is_none(), "{response:?}");
-        let (remote_ws, result) = delivered.into_inner().expect("an attach outcome");
-        assert_eq!(remote_ws, 9);
-        let endpoint = result.expect("an endpoint");
-        assert_eq!(endpoint.expected_instance(), Some("created-peer"));
-    }
-
-    #[test]
-    fn a_new_workspace_is_refused_with_invalid_params_before_creation() {
-        let (port, server) = fake_peer::serve_once(this_instance());
-        let (_remote, attempt) = attempt();
-        let rpc_id = serde_json::json!(7);
-        let Err((response, _)) =
-            prepare_create_endpoint(&rpc_id, &attempt, || Ok((Some(()), port)))
-        else {
-            panic!("this instance must be refused");
-        };
-        assert!(server.join().expect("server").contains("\"system.info\""));
-        let error = response.error.expect("error response");
-        assert_eq!(error.code, -32602);
-        assert!(
-            error.message.contains("attaching to itself is refused"),
-            "{}",
-            error.message
-        );
-        assert_eq!(response.id, rpc_id);
-    }
-
-    /// 새 workspace attach도 생성 전 자기 인스턴스 검사의 끊김을 리스너 없음으로 응답한다.
-    #[test]
-    fn a_new_workspace_attach_reports_a_missing_remote_listener() {
-        tasty_i18n::init("en");
-        let (port, server) = fake_peer::close_after_request();
-        let (_remote, attempt) = attempt();
-        let verdict = tasty_ssh::ListenerVerdict::with_observation(4321, true);
-        let Err((response, error)) =
-            prepare_create_endpoint(&serde_json::json!(3), &attempt, || {
-                Ok((Some(verdict), port))
-            })
-        else {
-            panic!("the dropped self check must fail");
-        };
-        server.join().expect("server");
-        let expected = tasty_ssh::RemoteListenerAbsent { remote_port: 4321 }.to_string();
-        let message = response.error.expect("error response").message;
-        assert!(message.contains(&expected), "{message}");
-        assert!(format!("{error:#}").contains(&expected), "{error:#}");
-    }
-
-    #[test]
-    fn a_new_workspace_on_a_direct_endpoint_is_not_asked() {
-        let (_remote, attempt) = attempt();
-        let port = fake_peer::free_port();
-        let prepared =
-            prepare_create_endpoint(&serde_json::json!(1), &attempt, || Ok((None::<()>, port)));
-        assert_eq!(prepared.map(|(_, p, _)| p).ok(), Some(port));
+        assert_eq!(rx.try_recv().unwrap().error.unwrap().code, -32050);
     }
 }

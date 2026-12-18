@@ -30,6 +30,7 @@ impl App {
             if session.core_state.has_workspace(row) {
                 session
                     .remote
+                    .client
                     .row_tokens
                     .insert(row, std::sync::Arc::new(()));
             }

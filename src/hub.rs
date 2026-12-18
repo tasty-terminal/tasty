@@ -7,6 +7,11 @@ use tasty_ipc::host_call::HostIpcInjector;
 use tasty_ipc::stream_hub::StreamContext;
 
 pub(crate) struct Hub {
+    #[cfg(feature = "gui")]
+    pub(crate) reverse_mirrors:
+        std::collections::HashMap<u32, crate::app::attach_client::offers::ReverseMirror>,
+    #[cfg(feature = "gui")]
+    pub(crate) reverse_connection: Option<crate::app::attach_client::offers::Incoming>,
     pub ipc_server: Option<Box<dyn IpcServerPort>>,
     pub port_file: Option<String>,
     /// 부팅 초기에 선점한 웹훅 소켓. IPC가 열린 뒤 리스너를 시작할 때 꺼낸다.
@@ -16,6 +21,10 @@ pub(crate) struct Hub {
 impl Hub {
     pub(crate) fn new(port_file: Option<String>) -> Self {
         Self {
+            #[cfg(feature = "gui")]
+            reverse_mirrors: Default::default(),
+            #[cfg(feature = "gui")]
+            reverse_connection: None,
             ipc_server: None,
             port_file,
             webhook: None,

@@ -9,22 +9,29 @@ pub(super) fn apply(
     let source = replacement.source.id;
     let target = replacement.target.id;
     match replacement.source.kind {
+        crate::IdKind::Workspace => {
+            let from = core
+                .find_workspace_index_for_id(source)
+                .ok_or("source workspace missing")?;
+            let to = core
+                .find_workspace_index_for_id(target)
+                .ok_or("target workspace missing")?;
+            if from == to
+                || [from, to]
+                    .iter()
+                    .any(|i| core.workspace_at(*i).is_none_or(|w| w.mirror))
+            {
+                return Err("expected distinct local workspaces".into());
+            }
+            let mut moved = core.remove_workspace_at(from);
+            let index = to - usize::from(from < to);
+            let replaced = core.remove_workspace_at(index);
+            moved.category = replaced.category;
+            core.insert_local_workspace(index, moved);
+            retired.push(Retired::Workspace(replaced));
+        }
         crate::IdKind::Surface => {
-            let source_tab = core
-                .find_tab_for_surface(source)
-                .ok_or("source surface missing")?;
-            let moved = if tab(core, source_tab)?.all_surface_ids().len() == 1 {
-                let mut old = take_tab(core, source_tab)?;
-                let SurfaceLayout::Leaf(surface) = old.take_layout() else {
-                    return Err("single surface was not a leaf".into());
-                };
-                surface
-            } else {
-                let source_tab = tab(core, source_tab)?;
-                let (remaining, removed) = source_tab.take_layout().extract_surface(source);
-                source_tab.put_layout(remaining);
-                removed.ok_or("source surface could not detach")?
-            };
+            let moved = take_surface(core, source)?;
             let target_tab = core
                 .find_tab_for_surface(target)
                 .ok_or("replacement target disappeared")?;
@@ -68,7 +75,7 @@ pub(super) fn apply(
     }
     Ok(())
 }
-fn take_tab(core: &mut CoreState, id: u32) -> Result<Tab> {
+pub(super) fn take_tab(core: &mut CoreState, id: u32) -> Result<Tab> {
     let parent = core
         .find_pane_for_tab(id)
         .ok_or("source tab parent missing")?;
@@ -78,7 +85,7 @@ fn take_tab(core: &mut CoreState, id: u32) -> Result<Tab> {
     }
     Ok(moved)
 }
-fn take_pane(core: &mut CoreState, id: u32) -> Result<Pane> {
+pub(super) fn take_pane(core: &mut CoreState, id: u32) -> Result<Pane> {
     let index = core
         .find_workspace_index_for_pane(id)
         .ok_or("source pane parent missing")?;
@@ -96,4 +103,23 @@ fn take_pane(core: &mut CoreState, id: u32) -> Result<Pane> {
         PaneNode::Leaf(pane) if pane.id == id => Ok(pane),
         _ => Err("sole pane was not a leaf".into()),
     }
+}
+
+pub(super) fn take_surface(core: &mut CoreState, source: u32) -> Result<SurfaceLeaf> {
+    let source_tab = core
+        .find_tab_for_surface(source)
+        .ok_or("source surface missing")?;
+    let moved = if tab(core, source_tab)?.all_surface_ids().len() == 1 {
+        let mut old = take_tab(core, source_tab)?;
+        let SurfaceLayout::Leaf(surface) = old.take_layout() else {
+            return Err("single surface was not a leaf".into());
+        };
+        surface
+    } else {
+        let source_tab = tab(core, source_tab)?;
+        let (remaining, removed) = source_tab.take_layout().extract_surface(source);
+        source_tab.put_layout(remaining);
+        removed.ok_or("source surface could not detach")?
+    };
+    Ok(moved)
 }

@@ -54,6 +54,7 @@ pub struct DecodeEnv<'a> {
 /// 복원한 설정과 무시하거나 기본값으로 바꾼 항목의 경고.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DecodedBundle {
+    pub has_sub_events: bool,
     pub keybindings: KeybindingSettings,
     pub plugin_keybindings: PluginShortcutOverrides,
     pub warnings: Vec<BundleWarning>,
@@ -236,7 +237,10 @@ pub fn decode(text: &str, env: &DecodeEnv<'_>) -> Result<DecodedBundle, BundleEr
         });
     }
 
+    let has_sub_events=table.get("keybindings").and_then(|v|v.get("sub_events")).is_some()
+        && !warnings.iter().any(|w|matches!(w,BundleWarning::KeybindingFieldShapeMismatch{field,..} if field=="sub_events"));
     Ok(DecodedBundle {
+        has_sub_events,
         keybindings,
         plugin_keybindings,
         warnings,

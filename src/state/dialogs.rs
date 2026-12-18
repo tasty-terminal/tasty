@@ -166,6 +166,7 @@ pub struct DialogState {
     pub(crate) file_picker_callers: FilePickerCallers,
     pub(crate) pending_open_setup: bool,
     /// 프리셋 창 열기 요청. App이 처리한 뒤 지운다.
+    pub(crate) displays: crate::state::display::DisplayList,
     pub(crate) pending_open_preset_window: bool,
     /// 프리셋 창을 열 때 선택할 항목.
     pub(crate) pending_preset_window_selection: Option<(tasty_presets::PresetKind, String)>,
@@ -235,6 +236,7 @@ impl DialogState {
             file_picker_callers: FilePickerCallers::default(),
             pending_preset_window_selection: None,
             pending_open_setup: false,
+            displays: Default::default(),
             pending_open_preset_window: false,
             preset_picker_selection: Default::default(),
             pending_enter_copy_mode: false,

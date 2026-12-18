@@ -28,6 +28,16 @@ pub(super) struct Request {
     pub omitted_history: Option<(EngineId, Vec<u32>)>,
 }
 impl Request {
+    pub(super) fn mark_undo_failed(&mut self) {
+        if let Some(body) = self.response.result.as_mut() {
+            body["undo_save_failed"] = serde_json::json!(true);
+            if let Some(object) = body.as_object_mut() {
+                object.remove("history_omitted");
+            }
+        }
+        self.omitted_history = None;
+    }
+
     pub fn resolve(
         request: &JsonRpcRequest,
         session: &EngineSession,
@@ -242,7 +252,7 @@ impl Request {
         if matches!(cause, Cause::Ordinary)
             && let Some(surface) = targets
                 .iter()
-                .find(|id| engine.live.occupancy.is_hard_occupied(**id))
+                .find(|id| engine.live.occupancy.blocks_surface_structure(**id))
         {
             return Err(bad(format!(
                 "Surface {surface} is occupied by a remote attach session (hard-occupied) — someone is working in that terminal right now. Release it from the attaching instance first."
@@ -333,7 +343,7 @@ impl Request {
             _ => None,
         };
         if let Some(surface) = workspace.all_surface_ids().into_iter().find(|id| {
-            engine.live.occupancy.is_hard_occupied(*id)
+            engine.live.occupancy.blocks_surface_structure(*id)
                 && remote_holder.is_none_or(|client| {
                     engine.live.occupancy.occupancy_of(*id).is_none_or(|lock| {
                         lock.holder != crate::core::attach::Holder::StreamClient(client)
@@ -517,19 +527,8 @@ impl JournalApplication {
                     .pending
                     .get_mut(&ticket)
                     .expect("resolved request remains pending");
-                if request.replacement {
-                    let spec = super::create_spec::Spec {
-                        destination: super::create_spec::Destination::Workspace {
-                            name: Some("Workspace 1".into()),
-                            subtitle: None,
-                            description: None,
-                            category: Some(0),
-                        },
-                        kind: "terminal".into(),
-                        cwd: None,
-                        params: serde_json::json!({}),
-                    };
-                    match create::Request::from_spec(spec, session) {
+                if request.replacement && session.persistence.display.is_none() {
+                    match default_replacement(session) {
                         Ok(mut replacement) => {
                             replacement.activate = false;
                             pending.resource = Some(replacement);
@@ -615,6 +614,32 @@ impl JournalApplication {
     }
 }
 
+pub(super) fn save_notice(
+    completed: &JsonRpcResponse,
+    reply: &Reply,
+    closing: Option<&Request>,
+) -> Option<crate::app::journal::notices::RecoveryNotice> {
+    if completed.error.is_some() || completed.idempotent_replay || matches!(reply, Reply::Remote(_))
+    {
+        return None;
+    }
+    let body = completed.result.as_ref()?;
+    if body["closed"] != true {
+        return None;
+    }
+    if body["undo_save_failed"] == true
+        && let Reply::Intent { engine, .. } = reply
+    {
+        return Some(crate::app::journal::notices::RecoveryNotice::warning(
+            Some(*engine),
+            crate::i18n::t("recovery.undo_disk_full_title").to_owned(),
+            crate::i18n::t("recovery.undo_disk_full_body").to_owned(),
+        ));
+    }
+    let (engine, omitted) = closing?.omitted_history.as_ref()?;
+    Some(omitted_history_notice(*engine, omitted.len()))
+}
+
 /// 닫기는 확정됐지만 일부 terminal의 내용을 닫은 항목 기록에 담지 못했다는 경고.
 pub(super) fn omitted_history_notice(
     engine: EngineId,
@@ -676,6 +701,48 @@ pub(super) fn is_close_method(method: &str) -> bool {
 }
 
 impl JournalApplication {
+    /// Project admitted user closes even while their first journal write is pending.
+    #[cfg(feature = "gui")]
+    pub(crate) fn user_closures(
+        &self,
+        sessions: &[&EngineSession],
+    ) -> std::collections::HashMap<EngineId, std::collections::BTreeSet<u32>> {
+        let mut targets = std::collections::HashMap::<_, std::collections::BTreeSet<_>>::new();
+        for pending in self.commands.pending.values() {
+            if let Reply::Intent { origin, engine, .. } = &pending.reply
+                && origin.is_user()
+                && !pending.replay
+                && is_close_method(&pending.request.method)
+            {
+                let Some(session) = sessions.iter().find(|s| s.id == *engine) else {
+                    continue;
+                };
+                let early;
+                let close = if let Some(request) = &pending.closing {
+                    request
+                } else {
+                    let Ok(request) =
+                        Request::resolve(&pending.request, session, pending.close_cause)
+                    else {
+                        continue;
+                    };
+                    early = request;
+                    &early
+                };
+                if !crate::state::MainViewState::can_project_close(
+                    &session.core_state,
+                    close.target,
+                ) {
+                    continue;
+                }
+                targets
+                    .entry(*engine)
+                    .or_default()
+                    .extend(close.expected.iter().map(|s| s.id));
+            }
+        }
+        targets
+    }
     /// Surfaces an admitted close may still retire. A close is admitted before its targets are
     /// resolved, so unresolved closes are resolved here against the current structure; resolved
     /// ones keep their captured targets until the command finishes.
@@ -744,4 +811,21 @@ pub(super) fn caller_refusal(
         serde_json::Value::Null,
         reason,
     ))
+}
+
+pub(super) fn default_replacement(
+    session: &EngineSession,
+) -> Result<create::Request, JsonRpcResponse> {
+    let spec = super::create_spec::Spec {
+        destination: super::create_spec::Destination::Workspace {
+            name: Some("Workspace 1".into()),
+            subtitle: None,
+            description: None,
+            category: Some(0),
+        },
+        kind: "terminal".into(),
+        cwd: None,
+        params: serde_json::json!({}),
+    };
+    create::Request::from_spec(spec, session)
 }

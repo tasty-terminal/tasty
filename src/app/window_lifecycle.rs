@@ -277,9 +277,10 @@ impl App {
         &mut self,
         (cols, rows): (usize, usize),
         settings: &crate::settings::Settings,
+        display: Option<crate::runtime::layout_stream::DisplayId>,
     ) -> anyhow::Result<()> {
         let factory: crate::waker::SharedWakerFactory = self.terminal_waker();
-        let layout_slot = self.claim_free_layout_slot();
+        let layout_slot = display.is_none().then(|| self.claim_free_layout_slot());
 
         let prepared_plugins = self.plugin_manager.is_none().then(|| {
             prepare_plugin_manager(
@@ -305,18 +306,19 @@ impl App {
                 let t_engine = std::time::Instant::now();
                 // 기본 workspace 생성부터 ID를 발급하므로 기존 발급기를 생성 전에 주입한다.
                 let waker: crate::terminal::Waker = factory.make_default_waker();
-                let mut engine = crate::runtime::engine_session::EngineSession::new_with_ids(
+                let mut engine = crate::runtime::engine_session::EngineSession::for_window(
                     crate::runtime::engine_session::EngineSessionSpec {
                         cols,
                         rows,
                         waker,
                         shared_ids: Some(next_ids),
-                        layout_slot: Some(layout_slot),
+                        layout_slot,
                         memory: self.services.memory_access().clone(),
                         runner_registry: Arc::clone(self.services.tasks.runner_registry()),
                     },
                     settings.clone(),
                     self.services.registries.clone(),
+                    display,
                 )?;
                 engine.runtime.waker_factory = Some(factory.clone());
                 engine.runtime.identify_worker = identify_worker;
@@ -340,7 +342,8 @@ impl App {
                     proxy: self.view.proxy.clone(),
                     memory_access: self.services.memory_access().clone(),
                     runner_registry: Arc::clone(self.services.tasks.runner_registry()),
-                    layout_slot,
+                    layout_slot: layout_slot
+                        .ok_or_else(|| anyhow::anyhow!("display needs a running engine"))?,
                     registries: self.services.registries.clone(),
                     settings: settings.clone(),
                     #[cfg(debug_assertions)]
@@ -453,9 +456,13 @@ impl App {
         if !self.journal.is_halted() {
             let retiring = self.engines.of_window(wid).and_then(|id| {
                 let session = self.engines.session_mut(id)?;
-                (!session.runtime.settings.general.restore_layout)
-                    .then(|| (id, session.journal_binding.clone()))
-                    .and_then(|(id, binding)| binding.map(|binding| (id, binding)))
+                (if session.persistence.display.is_some() {
+                    session.core_state.workspaces().is_empty()
+                } else {
+                    !session.runtime.settings.general.restore_layout
+                })
+                .then(|| (id, session.journal_binding.clone()))
+                .and_then(|(id, binding)| binding.map(|binding| (id, binding)))
             });
             if let Some((id, binding)) = retiring {
                 // 슬롯을 다시 열지 않으므로 이 창이 가진 자식 관계(빈 부모 목록·다음 번호 포함)를 지운다.
@@ -471,7 +478,8 @@ impl App {
         if !self.journal.is_halted()
             && let Some(id) = self.engines.of_window(wid)
             && let Some(engine) = self.engines.get(id)
-            && engine.runtime.settings.general.restore_layout
+            && (engine.persistence.display.is_some()
+                || engine.runtime.settings.general.restore_layout)
         {
             self.engines
                 .preserve_closed_view(wid, main.state.navigation.clone());
@@ -508,6 +516,19 @@ impl App {
                 "remote HTTP viewer availability"
             );
         }
+        if self
+            .engines
+            .get(engine)
+            .is_some_and(|e| e.persistence.display.is_some())
+        {
+            state.display_window = true;
+            state.modifier_hint.display_window = true;
+            state.bay_layout = Default::default();
+            state.sidebar_visible = [false; 2];
+            state.top_bar_visible = false;
+            state.bottom_bar_visible = false;
+        }
+        state.move_slot = self.move_slot.clone();
         state.tutorial_history.client = self.tutorial_progress.client();
         let focus = state.window_focus.clone();
         let main = window::main::MainView::new(
@@ -520,8 +541,17 @@ impl App {
         // 모달이 열린 동안 만든 창도 native 편집 키를 막는다.
         main.webview_key_bridge
             .set_modal_open(self.view.is_modal_active());
-        self.view.views.insert(window_id, Box::new(main));
+        let role = crate::view::main::role::WindowRole::for_display(
+            self.engines
+                .get_mut(engine)
+                .and_then(|e| e.persistence.display),
+        );
+        self.view
+            .views
+            .insert(window_id, Box::new(main).with_role(role));
         self.engines.attach_window(window_id, engine, focus);
+        self.refresh_sub_targets();
+        self.mark_program_focus(window_id, crate::app::display::relay::Origin::Reaction);
         self.view.focused_view_id =
             focus_after_register(self.view.focused_view_id, window_id, origin);
         let scripts = self.autofire_scripts();
@@ -530,7 +560,7 @@ impl App {
             use tasty_plugin_protocol::events::payloads::{WindowCreated, WindowModality};
             let payload = WindowCreated {
                 window_id: u64::from(window_id),
-                kind: "main".to_string(),
+                kind: role.as_str().to_string(),
                 modality: WindowModality::Modeless,
             };
             mgr.emit_host_event("window.created", &payload, EventScope::System);
@@ -559,11 +589,28 @@ impl App {
         event_loop: &winit::event_loop::ActiveEventLoop,
         origin: WindowRequestOrigin,
     ) -> Result<winit::window::WindowId, String> {
+        self.create_workspace_window(event_loop, origin, None, None)
+    }
+
+    pub(crate) fn create_workspace_window(
+        &mut self,
+        event_loop: &winit::event_loop::ActiveEventLoop,
+        origin: WindowRequestOrigin,
+        display: Option<(
+            crate::runtime::layout_stream::DisplayId,
+            bool,
+            Option<crate::runtime::engine_session::EngineId>,
+        )>,
+        pop: Option<tasty_core::EntityId>,
+    ) -> Result<winit::window::WindowId, String> {
         if self.pending_window.is_some() {
             return Err("another window is waiting for its committed engine".into());
         }
 
         let mut attrs = new_window_attributes(origin);
+        if pop.is_some() {
+            attrs.visible = false;
+        }
         if let Some(evidence) = self.next_window_activation.take() {
             attrs = crate::boot::single_instance::with_activation_token(
                 attrs,
@@ -618,16 +665,31 @@ impl App {
             }
         };
 
-        let (mut state, engine) = if let Some((engine, state)) = self.engines_mut().unpark_first() {
+        let parked = match display {
+            None => self.engines_mut().unpark_first_main(),
+            Some((_, _, Some(engine))) => Some(
+                self.engines
+                    .unpark_engine(engine)
+                    .ok_or("display is not parked")?,
+            ),
+            Some(_) => None,
+        };
+        let (mut state, engine) = if let Some((engine, state)) = parked {
             tracing::info!(
                 "restoring parked state, {} remaining",
                 self.engines().parked_count()
             );
             (state, engine)
         } else {
+            let layout = if display.is_some() {
+                Default::default()
+            } else {
+                crate::adapters::ui::bay::boot_layout(&settings)
+            };
             self.ensure_engine_and_plugins(
-                boot_grid_size(&gpu, &crate::adapters::ui::bay::boot_layout(&settings)),
+                boot_grid_size(&gpu, &layout),
                 &settings,
+                display.map(|(id, _, _)| id),
             )
             .map_err(|error| error.to_string())?;
             let engine = self
@@ -638,18 +700,29 @@ impl App {
                 .engines
                 .session_mut(engine)
                 .ok_or("pending engine is unavailable")?;
-            self.journal.begin_engine(
-                session,
-                crate::runtime::journal_product::EngineSelection::Slot {
+            use crate::runtime::journal_product::EngineSelection;
+            let selection = if let Some((id, resume, _)) = display {
+                EngineSelection::Display { id, resume }
+            } else {
+                EngineSelection::Slot {
                     slot: session
                         .persistence
                         .slot
                         .ok_or("pending GUI engine has no layout slot")?,
                     resume: session.runtime.settings.general.restore_layout,
-                },
-            )?;
+                }
+            };
+            if let Some(root) = pop {
+                self.journal.admit_popout(engine, root);
+            } else if let Err(error) = self.journal.begin_engine(session, selection) {
+                if self.engines.begin_retiring_pending(engine) {
+                    self.engines.mark_retiring_release(engine);
+                }
+                return Err(error);
+            }
             let id = window.id();
             self.pending_window = Some(PendingWindow {
+                pop_out: pop.is_some(),
                 window,
                 gpu,
                 engine,
@@ -673,6 +746,7 @@ impl App {
         let behind = matches!(origin, WindowRequestOrigin::Agent)
             .then(|| (window.clone(), self.focused_main_winit()));
         self.register_window(gpu, state, engine, window, origin);
+        self.restore_parked_displays(engine);
         if let Some((window, anchor)) = behind {
             show_agent_window(&window, anchor.as_deref());
             self.pending_focus_hint_clear.insert(window_id);

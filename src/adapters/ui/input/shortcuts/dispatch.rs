@@ -50,6 +50,9 @@ impl MainView {
     ) -> bool {
         use crate::model::SplitDirection;
 
+        if !crate::state::display::action_available_in(self.state.display_window, action_id) {
+            return false;
+        }
         // 대상 surface가 WebView면 편집 액션은 그 페이지의 포커스 대상에만 실행한다.
         if let Some(action) = crate::webview::WebViewEditAction::from_field_id(action_id) {
             if target
@@ -217,6 +220,10 @@ impl MainView {
             "quit" => send_app_event(proxy, crate::AppEvent::QuitRequested),
             "quit_immediate" => send_app_event(proxy, crate::AppEvent::Shutdown),
             "quit_minimize" => send_app_event(proxy, crate::AppEvent::Minimize),
+            "new_display_window" => {
+                state.dialogs.displays.pending = Some(crate::app::display::Request::New)
+            }
+            "display_windows" => crate::adapters::ui::popup::display_windows::open(state),
             "new_window" => send_app_event(
                 proxy,
                 crate::AppEvent::CreateWindow(crate::app::event::WindowRequestOrigin::User, None),
@@ -240,6 +247,24 @@ impl MainView {
                 }
             }
             "rename_tab" => super::open_tab_rename(state, engine, target),
+            "pop_out_workspace" => {
+                if !state.display_window
+                    && let Some(ws) = target
+                        .find_workspace(engine)
+                        .filter(|ws| !ws.mirror || ws.is_saved_remote_row())
+                {
+                    state.pop_out(tasty_core::IdKind::Workspace, ws.id);
+                }
+            }
+            "move_workspace" | "move_workspace_here" => {
+                if let Some(ws) = target.find_workspace(engine).filter(|ws| !ws.mirror) {
+                    state.move_workspace_selection(
+                        engine,
+                        ws.id,
+                        action_id == "move_workspace_here",
+                    );
+                }
+            }
             "rename_workspace" => {
                 if let Some(ws) = target.find_workspace(engine) {
                     let rename = crate::state::RenameTarget::WorkspaceName {
@@ -409,7 +434,10 @@ impl MainView {
             "cut" => deferred = Some(DeferredPaletteAction::Cut),
             "paste" => deferred = Some(DeferredPaletteAction::Paste),
             "minimize_window" => {
-                self.base.winit.set_minimized(true);
+                crate::shortcuts::send_app_event(
+                    &self.proxy,
+                    crate::AppEvent::MinimizeWindow(self.base.winit.id()),
+                );
             }
             "maximize_window" => {
                 let maximized = self.base.winit.is_maximized();
@@ -621,6 +649,17 @@ impl MainView {
             return true;
         }
         if self.run_keybinding_shortcuts(engine, commands, target) {
+            return true;
+        }
+        if !self.state.display_window
+            && let Some(slot) = commands.sub_event()
+        {
+            if !self.sub_targets.is_empty() {
+                crate::shortcuts::send_app_event(
+                    &self.proxy,
+                    crate::AppEvent::SubEvent(slot.clone(), self.sub_targets.clone()),
+                );
+            }
             return true;
         }
         if let Some(id) = commands.script_id() {

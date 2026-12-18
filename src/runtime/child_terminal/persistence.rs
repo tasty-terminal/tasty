@@ -32,6 +32,8 @@ pub(super) enum Operation {
     #[cfg(feature = "gui")]
     Prune(super::KeepOwners),
     #[cfg(feature = "gui")]
+    Reassign(std::collections::BTreeMap<u32, crate::runtime::layout_stream::LayoutStream>),
+    #[cfg(feature = "gui")]
     Clear,
 }
 

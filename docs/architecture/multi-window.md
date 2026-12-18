@@ -44,7 +44,7 @@ View (sealed trait, : sealed::Sealed + std::any::Any)
 
 ## 창 역할
 
-MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `Main`은 메인 창, `Display`는 디스플레이 윈도우다. 디스플레이 윈도우도 MainView를 그대로 쓰고 역할만 다르다. 역할은 창을 만들 때 정하고 바꾸지 않으며, 지금 여는 창은 모두 `Main`이다. 모달·preset 창은 역할이 없다(`View::window_role`이 `None`).
+MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `Main`은 메인 창, `Display`는 디스플레이 윈도우다. 디스플레이 윈도우도 MainView를 그대로 쓰고 역할만 다르다. 창을 만들 때 영속 레이아웃의 종류로 역할을 정한다. `window.list`와 `view.list`의 `kind`는 `main` 또는 `display`다. 디스플레이 창에는 `display_id`와 워크스페이스 하나가 있고 Bay가 없다. 메인 창의 `display_id`는 null이다. 디버그 빌드에서 로컬 IPC `debug.display.open`으로 새 창을 열거나 `display_id`를 지정해 보관한 레이아웃을 연다. `debug.display.kept`는 상태와 요약을 반환한다. 창은 `window.close`로 닫고 보관된 항목은 `debug.display.delete`로 지운다. 모달·preset 창은 역할이 없다(`View::window_role`이 `None`).
 
 창을 고르거나 세는 자리는 범위(`RoleScope`)를 밝힌다. MainView를 빌려 그 창 자신에게 일을 하는 자리(그리기·입력·그 창의 토스트)는 역할과 관계없다.
 

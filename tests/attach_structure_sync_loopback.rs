@@ -23,11 +23,20 @@ fn split_and_read_new_surface(stream: &mut attach_common::AttachStream, anchor: 
             "kind": "split_surface", "surface_id": anchor, "direction": "vertical",
         }}),
     );
-    let delta = next_structural(stream, "structural_delta");
-    surface_ids(&delta)
-        .into_iter()
-        .find(|&sid| sid != anchor)
-        .unwrap_or_else(|| panic!("split delta has no new surface: {delta:?}"))
+    let deadline = Instant::now() + STRUCTURAL_WAIT;
+    let created = attach_common::conformance::split_frames(
+        || {
+            let left = deadline
+                .checked_duration_since(Instant::now())
+                .expect("split timed out");
+            stream.set_read_timeout(Some(left)).unwrap();
+            read_frame(stream)
+        },
+        1,
+        anchor,
+    );
+    stream.set_read_timeout(Some(FRAME_READ_TIMEOUT)).unwrap();
+    created
 }
 
 /// 다른 출력 프레임이 계속 오면 읽기 타임아웃이 발생하지 않을 수 있어 별도 경과 시간 제한을 둔다.
@@ -304,6 +313,26 @@ fn a_non_holder_cannot_kill_a_child_terminal_in_a_held_workspace() {
         json!({ "surface": parent_ws.surface_id, "target": child }),
     );
     let idx = adopt["child_index"].as_u64().expect("child_index");
+    assert_eq!(
+        attach_common::try_open_workspace_attach(server.port(), held.id),
+        "attach_error:already_attached"
+    );
+    let listed = server.call("attach.list", json!({}));
+    let marker = listed["soft_surfaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["surface_id"] == child)
+        .unwrap();
+    let seq = marker["granted_seq"].as_u64().unwrap();
+    let release = |sequence| {
+        server.call(
+            "attach.release_marker",
+            json!({"surface_id":child,"granted_seq":sequence}),
+        )
+    };
+    assert_eq!(release(seq + 1)["released"], false);
+    assert_eq!(release(seq)["released"], true);
 
     let mut stream = open_workspace_attach(server.port(), held.id);
 
@@ -388,4 +417,45 @@ fn occupancy_rejections_identify_the_link_that_still_holds_the_row() {
         serde_json::from_slice(&attach_common::read_control_frame(&mut second)).unwrap();
     assert_eq!(error["reason"], "already_attached");
     assert_eq!(error["holder"], first.client_id());
+}
+
+#[test]
+fn local_structure_sharing_is_bound_to_the_live_grant() {
+    let server = common::shared();
+    let ws = server.create_workspace("control-policy");
+    let mut stream = open_workspace_attach(server.port(), ws.id);
+    let list = server.call("attach.list", json!({}));
+    let grant = list["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["workspace_id"] == ws.id)
+        .unwrap();
+    let sequence = grant["granted_seq"].as_u64().unwrap();
+    let share = |seq, shared| {
+        server.call_raw(
+            "attach.workspace_control",
+            json!({"workspace_id":ws.id,"granted_seq":seq,"shared":shared}),
+        )
+    };
+    let split = || {
+        server.call_raw(
+            "split",
+            json!({"level":"surface","direction":"vertical","target_surface":ws.surface_id}),
+        )
+    };
+    assert!(share(sequence + 1, true).get("error").is_some());
+    assert!(split().get("error").is_some());
+    assert_eq!(share(sequence, true)["result"]["shared"], true);
+    let created = split();
+    let id = created["result"]["new_surface_id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{created}"));
+    let delta = next_structural(&mut stream, "structural_delta");
+    assert!(surface_ids(&delta).contains(&id));
+    assert_eq!(share(sequence, false)["result"]["shared"], false);
+    let close = || server.call_raw("surface.close", json!({"surface_id":id}));
+    assert!(close().get("error").is_some());
+    assert_eq!(share(sequence, true)["result"]["shared"], true);
+    assert_eq!(close()["result"]["closed"], true);
 }

@@ -31,7 +31,8 @@ impl App {
     pub(crate) fn observe_round(&mut self) -> RoundIntake {
         self.remote.collect_connections();
         self.end_expired_reconnect_windows();
-        let tickets = self.state.mirror_attempts.connection_snapshot();
+        let mut tickets = self.state.mirror_attempts.connection_snapshot();
+        tickets.retain(|(_, target)| !self.journal.moving_row(target.row));
         let mut forced_rows = Vec::new();
         for session in &mut self.remote.sessions {
             let Some(reason) = session.transport.end.settled() else {

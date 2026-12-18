@@ -136,6 +136,42 @@ impl JournalApplication {
         id: EngineId,
         request: &JsonRpcRequest,
     ) {
+        if request.method == "intent.pop-out" {
+            self.resolve_popout(ticket, sessions, id, request);
+            return;
+        }
+        if request.method == "intent.replace"
+            && let Ok(change) =
+                serde_json::from_value::<tasty_core::Replacement>(request.params.clone())
+        {
+            use crate::app::engine_registry::RootId;
+            let item = change.source;
+            let source = sessions.ordered().find(|s| {
+                matches!(
+                    sessions.root_of(s.id),
+                    Some(RootId::Window(_) | RootId::Parked(_))
+                ) && match item.kind {
+                    tasty_core::IdKind::Workspace => s.core_state.has_workspace(item.id),
+                    tasty_core::IdKind::Pane => s.core_state.find_pane_by_id(item.id).is_some(),
+                    tasty_core::IdKind::Tab => s.core_state.find_pane_for_tab(item.id).is_some(),
+                    tasty_core::IdKind::Surface => s.core_state.has_surface(item.id),
+                    _ => false,
+                }
+            });
+            if let Some(source) = source
+                && source.id != id
+                && let Some(target) = sessions.get(id)
+            {
+                if !self.commands.can_advance(ticket, Some(source.id)) {
+                    if let Some(pending) = self.commands.pending.get_mut(&ticket) {
+                        pending.needs_resolution = true;
+                    }
+                    return;
+                }
+                self.resolve_between(ticket, target, Some(source));
+                return;
+            }
+        }
         let missing_anchor = (request.method == "remote.structural").then(|| {
             self.unresolved_remote_anchor(
                 ticket,
@@ -145,6 +181,8 @@ impl JournalApplication {
         if let Some(session) = sessions.get_mut(id) {
             if let Some(missing_anchor) = missing_anchor {
                 self.resolve_remote_request(ticket, session, missing_anchor);
+            } else if request.method == "surface.power" {
+                self.resolve_public_creation(ticket, session);
             } else if request.method == "intent.preset-apply" {
                 self.resolve_preset(ticket, session, services, None);
             } else {

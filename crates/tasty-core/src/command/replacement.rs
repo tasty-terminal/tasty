@@ -64,6 +64,7 @@ pub(super) fn decide(
         .map(|entity| (entity.id, model.tabs[&entity.id].pane))
         .collect();
     let target = match replacement.target.kind {
+        IdKind::Workspace => CloseTarget::Workspace(replacement.target.id),
         IdKind::Surface => CloseTarget::Surface(replacement.target.id),
         IdKind::Tab => CloseTarget::Tab(replacement.target.id),
         IdKind::Pane => CloseTarget::Pane(replacement.target.id),

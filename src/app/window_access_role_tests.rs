@@ -305,3 +305,42 @@ fn late_close_of_a_closed_window_does_nothing() {
         assert!(app.view.views.contains_key(b));
     });
 }
+
+#[test]
+fn attached_displays_follow_main_close_and_cannot_be_reassigned() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "attached_displays_follow_main_close_and_cannot_be_reassigned",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN, DISPLAY, DISPLAY], 0, |app, ids, _| {
+        let [a, b, d, e] = ids else { unreachable!() };
+        assert!(app.set_display_link(*a, Some(*b)).is_err());
+        assert!(app.set_display_link(*d, Some(*e)).is_err());
+        app.set_display_link(*d, Some(*a)).unwrap();
+        assert!(app.set_display_link(*d, Some(*b)).is_err());
+        app.set_display_link(*d, None).unwrap();
+        app.set_display_link(*d, Some(*b)).unwrap();
+        app.set_display_link(*e, Some(*b)).unwrap();
+        assert_eq!(app.remaining_workspace_windows_after_close(*b), 1);
+        assert_eq!(app.remaining_workspace_windows_after_close(*d), 3);
+        let response = window_close(app, *b);
+        assert_eq!(response["result"]["closed"], true);
+        assert_eq!(app.workspace_window_count(), 1);
+        assert!(app.view.views.contains_key(a));
+    });
+}
+#[test]
+fn last_group_refuses_ipc_close() {
+    if crate::test_support::rerun_alone(module_path!(), "last_group_refuses_ipc_close") {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY], 0, |app, ids, _| {
+        let [m, d] = ids else { unreachable!() };
+        app.set_display_link(*d, Some(*m)).unwrap();
+        assert_eq!(app.remaining_workspace_windows_after_close(*m), 0);
+        assert!(window_close(app, *m).get("error").is_some());
+        assert_eq!(app.workspace_window_count(), 2);
+    });
+}

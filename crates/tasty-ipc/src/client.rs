@@ -114,11 +114,10 @@ pub fn parse_capabilities(info: &serde_json::Value) -> BTreeMap<String, u32> {
         return out;
     };
     for item in items {
-        if let (Some(name), Some(version)) = (
-            item.get("name").and_then(|v| v.as_str()),
-            item.get("version").and_then(|v| v.as_u64()),
-        ) {
-            out.insert(name.to_string(), version as u32);
+        if let Ok(cap) =
+            <crate::stream::rpc::Capability<'_> as serde::Deserialize>::deserialize(item)
+        {
+            out.insert(cap.name.into_owned(), cap.version);
         }
     }
     out

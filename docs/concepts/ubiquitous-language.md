@@ -13,6 +13,7 @@
 | 상태 | [state-model](state-model/index.md) | 계층별 상태 축 · 활성화 단계 · busy · attention · 점유 · 선택 범위 |
 | 플러그인 | [plugins.md](plugins.md) | 배포/통합 축 · surface_kind · 매니페스트 선언 |
 | Surface 종류 | [`../surfaces/index.md`](../surfaces/index.md) | kind별 명세 |
+| Tasty Stream Protocol(stream/1) | [메시지 계약](../dev-guide/stream-protocol.md) | attach Control 사건과 기능 이름 |
 | attach | [`../dev-guide/attach-behavior.md`](../dev-guide/attach-behavior.md) | server/client · mirror · lock |
 | 원격 연결 | [`../features/remote-profiles/index.md`](../features/remote-profiles/index.md) | 원격 접속 프로필 · Passkey · kind |
 | 훅 | [`../features/hooks/index.md`](../features/hooks/index.md) | Surface hook · Global hook · hook handler 레지스트리 |
@@ -117,8 +118,8 @@
 - **server / client** — 서버는 PTY를 관리하며 점유 요청을 받고, loopback 주소에서만 연결을 받는다. 클라이언트는 서버에 연결해 대상을 점유하고 입력·출력을 전달한다. "로컬/원격"은 **클라이언트에서 서버에 연결하는 방식**을 구분하는 말이다.
 - **mirror** — client 가 받은 출력으로 PTY 없이 재구성한 복제 화면. GUI mirror = 원격 워크스페이스를 로컬 GUI 에 일반 워크스페이스로 띄운 것.
 - **remote** — client 가 SSH 너머인 경우. tasty 는 자체 원격 프로토콜 없이 SSH 에 위임 → release CLI `tasty remote attach`. (로컬 self-attach 는 debug 전용, [원격 접속 프로필 + Passkey (remote_tool)](../features/remote-profiles/index.md).)
-- **SSH 위임(SSH delegation)** — 시스템 `ssh` 바이너리에 원격 연결을 맡기는 기능. 프로세스 실행, 터널 수명, 원격 포트 찾기, 재시도 간격, 취소를 `tasty-ssh`가 담당하며 CLI와 GUI가 함께 사용한다. 포트 찾기·프로필 재감지·대화형 접속은 터널 기능과 구분한다.
-- **원격 인스턴스 능력(remote capability)** — 원격 Tasty의 워크스페이스를 조회하고 만드는 기능. `tasty-remote`가 담당한다. `tasty-ssh`는 연결 방법, `tasty-remote`는 연결 후의 작업, `tasty-remote-profiles`는 이름으로 관리하는 연결 설정을 담당한다.
+- **SSH 위임(SSH delegation)** — 시스템 `ssh` 바이너리에 원격 연결을 맡기는 기능. 프로세스 실행, 터널 수명, 원격 포트 찾기, 재시도 간격, 취소를 `tasty_remote::ssh`가 담당하며 CLI와 GUI가 함께 사용한다. 포트 찾기·프로필 재감지·대화형 접속은 터널 기능과 구분한다.
+- **원격 인스턴스 능력(remote capability)** — 원격 Tasty의 워크스페이스를 조회하고 만드는 기능. `tasty-remote`가 담당한다. `tasty_remote::ssh`는 연결 방법, `tasty-remote`는 연결 후의 작업, `tasty-remote-profiles`는 이름으로 관리하는 연결 설정을 담당한다.
 
 ### CLI 명령 갈래 (→ [`crates/tasty-cli/src/dispatch.rs`](../../crates/tasty-cli/src/dispatch.rs))
 

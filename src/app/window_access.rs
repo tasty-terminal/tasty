@@ -323,8 +323,8 @@ impl<'a> EngineScanMut<'a> {
     }
 
     /// 새 창에 넘길 parked 항목을 가장 먼저 보관한 것부터 임시 관계로 옮긴다.
-    pub(crate) fn unpark_first(self) -> Option<(EngineId, MainViewState)> {
-        self.engines.unpark_first()
+    pub(crate) fn unpark_first_main(self) -> Option<(EngineId, MainViewState)> {
+        self.engines.unpark_first_main()
     }
 }
 
@@ -424,6 +424,7 @@ impl App {
     /// `target`을 닫은 뒤 남는 작업 공간 창 수. `target`이 작업 공간 창이면 1을 뺀다.
     pub(crate) fn remaining_workspace_windows_after_close(&self, target: WindowId) -> usize {
         view::main::role::remaining_after_close(target, &self.window_roles())
+            .saturating_sub(self.linked_windows(target).len())
     }
 
     /// 닫기 요청(일반·halt)의 입구 판정. `target`이 창 맵에 없으면(이미 닫힌 창의 늦은 `CloseWindow`, IPC
@@ -489,11 +490,15 @@ impl App {
     /// 임시 engine에는 정리 후 active_workspace를 보정할 MainViewState도 없다. 이 조건이 바뀌면 세 경로를 함께 고친다.
     pub(crate) fn mirror_workspace_engine_alive(&self, workspace_id: u32) -> bool {
         let engines = self.engines();
-        any_engine_has_workspace(
-            engines.windows().map(|(_, e)| e.core),
-            engines.parked_with_ids().map(|(id, e)| (id, e.core)),
-            workspace_id,
-        )
+        self.engines
+            .pending_id()
+            .and_then(|id| self.engines.get(id))
+            .is_some_and(|e| e.core.has_workspace(workspace_id))
+            || any_engine_has_workspace(
+                engines.windows().map(|(_, e)| e.core),
+                engines.parked_with_ids().map(|(id, e)| (id, e.core)),
+                workspace_id,
+            )
     }
 
     pub(crate) fn find_main_with_resource(
@@ -915,10 +920,10 @@ mod tests {
         reg.attach_window(w, p1, crate::state::focus_node::WindowFocus::new());
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
         assert_eq!(scan.reborrow().park(w, state), Some(p1));
-        let (first, _) = scan.reborrow().unpark_first().expect("보관한 항목");
+        let (first, _) = scan.reborrow().unpark_first_main().expect("보관한 항목");
         assert_eq!(first, ids[0]);
         assert!(
-            scan.reborrow().unpark_first().is_none(),
+            scan.reborrow().unpark_first_main().is_none(),
             "임시 engine이 창에 붙기 전에는 다음 항목을 꺼내지 않는다"
         );
         reg.attach_window(
@@ -927,7 +932,7 @@ mod tests {
             crate::state::focus_node::WindowFocus::new(),
         );
         let mut scan = EngineScanMut::from_fields(&mut views, &mut reg);
-        let (second, _) = scan.reborrow().unpark_first().expect("보관한 항목");
+        let (second, _) = scan.reborrow().unpark_first_main().expect("보관한 항목");
         assert_eq!(second, p1);
         reg.attach_window(
             WindowId::from(3u64),
@@ -936,7 +941,7 @@ mod tests {
         );
         assert!(
             EngineScanMut::from_fields(&mut views, &mut reg)
-                .unpark_first()
+                .unpark_first_main()
                 .is_none()
         );
     }
@@ -985,7 +990,7 @@ mod tests {
         let (mut reg, ids) = parked(&["p0", "p1"]);
         let mut views = HashMap::new();
         let (p0, view_restore) = EngineScanMut::from_fields(&mut views, &mut reg)
-            .unpark_first()
+            .unpark_first_main()
             .expect("가장 먼저 보관한 항목");
         assert_eq!(p0, ids[0]);
         let (_, e) = EngineScanMut::from_fields(&mut views, &mut reg)

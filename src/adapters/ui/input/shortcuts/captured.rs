@@ -13,6 +13,7 @@ pub(crate) struct HostCommands {
     pub(crate) levels: PathLevels,
     fields: Vec<(&'static str, KeyLevel)>,
     script: Option<String>,
+    sub_event: Option<tasty_settings::keybindings::SubEventSlot>,
     numeric: Option<NumericSwitch>,
     window_control: Option<&'static str>,
     cancel_address: bool,
@@ -20,6 +21,17 @@ pub(crate) struct HostCommands {
 
 impl HostCommands {
     pub(crate) fn capture(
+        kb: &KeybindingSettings,
+        explorer: ExplorerKeyUse,
+        categories: bool,
+        key: &Key,
+        mods: ModifiersState,
+    ) -> Self {
+        Self::capture_in(false, kb, explorer, categories, key, mods)
+    }
+
+    pub(crate) fn capture_in(
+        display: bool,
         kb: &KeybindingSettings,
         explorer: ExplorerKeyUse,
         categories: bool,
@@ -34,6 +46,9 @@ impl HostCommands {
             commands.levels = commands.levels.with(KeyLevel::Surface);
         }
         for &(field, kind) in KEYBINDING_LEVELS {
+            if !crate::state::display::action_available_in(display, field) {
+                continue;
+            }
             let Some(level) = kind.level() else { continue };
             if !matches!(kind, FieldLevel::Level(_) | FieldLevel::Explorer(_)) {
                 continue;
@@ -47,6 +62,15 @@ impl HostCommands {
                     commands.levels = commands.levels.with(level);
                 }
             }
+        }
+        if !display
+            && let Some(slot) = kb
+                .sub_events
+                .iter()
+                .find(|s| s.is_live() && tasty_key_match::matches_any_binding(&s.combo, key, mods))
+        {
+            commands.sub_event = Some(slot.clone());
+            commands.levels = commands.levels.with(KeyLevel::Window);
         }
         commands.window_control = super::window_control::window_control_action(
             kb,
@@ -62,7 +86,13 @@ impl HostCommands {
             commands.script = Some(b.script_id.clone());
             commands.levels = commands.levels.with(KeyLevel::Window);
         }
-        commands.numeric = NumericSwitch::capture(kb, key, mods, categories);
+        commands.numeric = NumericSwitch::capture(kb, key, mods, categories).filter(|cmd| {
+            !display
+                || matches!(
+                    cmd.axis,
+                    crate::adapters::ui::input::key_level::NumericAxis::Tab
+                )
+        });
         if let Some(command) = commands.numeric {
             commands.levels = commands.levels.with(numeric_axis_level(command.axis));
         }
@@ -86,6 +116,13 @@ pub(crate) struct NodeCommands<'a> {
 }
 
 impl<'a> NodeCommands<'a> {
+    pub(crate) fn sub_event(self) -> Option<&'a tasty_settings::keybindings::SubEventSlot> {
+        self.captured
+            .sub_event
+            .as_ref()
+            .filter(|_| self.level == KeyLevel::Window)
+    }
+
     pub(crate) fn script_id(self) -> Option<&'a str> {
         self.captured
             .script

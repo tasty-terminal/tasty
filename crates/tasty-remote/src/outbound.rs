@@ -1,20 +1,11 @@
 //! App-owned outbound connection lifetime. No View/engine relationship is duplicated here.
 use super::client_session::AttachClientSession;
+use crate::ssh::{Backoff, SshTunnel};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
-use tasty_ssh::{Backoff, SshTunnel};
 
 use crate::transport::AttachEndpoint;
-/// 실패한 재연결의 다음 시도 시각과 누적 횟수. 첫 시도는 슬롯 없이 즉시 수행한다.
-pub struct ReconnectSlot {
-    pub backoff: Backoff,
-    pub next_attempt: Instant,
-    pub attempts: u32,
-    /// 이 재연결 구간이 시작된 시각. 재연결 시간 상한은 여기서부터 센다.
-    pub started: Instant,
-    /// 슬롯을 지우면 첫 시도로 취급하므로 중단 상태를 별도로 보존한다.
-    pub given_up: bool,
-}
+pub type ReconnectSlot = tasty_attach_client::reconnect::ReconnectSlot<Backoff>;
 
 /// AppEvent에 넣을 수 없는 터널 핸들을 별도 결과 채널로 전달한다.
 pub struct AutoAttachOutcome {
@@ -57,7 +48,8 @@ pub struct Remote {
     pub force_detached: std::collections::HashSet<u32>,
     /// 서버가 강제로 끊은 연결 대상의 실행 중 보류. 값은 이 실행에서 명시적 연결로 풀린 행이다. 대상의
     /// 표지를 쓸 때와 기동 때 걸고, 대상의 마지막 행을 없애면 지운다. 저장하지 않는다.
-    pub held: std::collections::HashMap<tasty_model::RemoteBinding, std::collections::HashSet<u32>>,
+    pub held:
+        std::collections::HashMap<tasty_attach_client::TargetKey, std::collections::HashSet<u32>>,
     next_attempt_id: u64,
     pub tx: std::sync::mpsc::Sender<AutoAttachOutcome>,
     pub rx: std::sync::mpsc::Receiver<AutoAttachOutcome>,
@@ -119,7 +111,7 @@ pub fn retired_or(
 pub struct AttemptToken(std::sync::Arc<AttemptState>);
 struct AttemptState {
     id: u64,
-    ssh: std::sync::Mutex<Vec<tasty_ssh::SshCancel>>,
+    ssh: std::sync::Mutex<Vec<crate::ssh::SshCancel>>,
     active: std::sync::atomic::AtomicBool,
     sockets: std::sync::Mutex<Vec<std::net::TcpStream>>,
     /// handshake v2 채널의 취소. 라이브러리가 연 채널을 등록하고, 취소가 그 채널을 닫는다.
@@ -247,7 +239,7 @@ impl AttemptToken {
     pub fn link_cancel(&self) -> &tasty_ipc::remote_link::AttemptCancel {
         &self.0.link
     }
-    pub fn register_ssh(&self, cancel: tasty_ssh::SshCancel) -> Result<(), String> {
+    pub fn register_ssh(&self, cancel: crate::ssh::SshCancel) -> Result<(), String> {
         let mut handles = self
             .0
             .ssh
@@ -314,7 +306,7 @@ impl AttemptToken {
 pub struct AttemptRecord {
     pub token: AttemptToken,
     pub row: Option<u32>,
-    pub binding: Option<tasty_model::RemoteBinding>,
+    pub binding: Option<tasty_attach_client::TargetKey>,
 }
 impl Remote {
     pub fn spawn_attempt(
@@ -442,7 +434,7 @@ impl Remote {
     pub fn begin_attempt(
         &mut self,
         row: Option<u32>,
-        binding: Option<tasty_model::RemoteBinding>,
+        binding: Option<tasty_attach_client::TargetKey>,
     ) -> Result<AttemptToken, &'static str> {
         if self.shutdown_started.is_some() {
             return Err("remote is shutting down");
@@ -511,23 +503,6 @@ pub enum ShutdownObservation {
     Joined,
     WorkerFailed,
     TimedOut,
-}
-
-impl ReconnectSlot {
-    pub fn new() -> Self {
-        Self {
-            backoff: Backoff::new(),
-            next_attempt: Instant::now(),
-            attempts: 0,
-            started: Instant::now(),
-            given_up: false,
-        }
-    }
-}
-impl Default for ReconnectSlot {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 /// A full result queue retains its owned value only while the original attempt is live.

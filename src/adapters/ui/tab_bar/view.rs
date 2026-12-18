@@ -40,7 +40,7 @@ pub fn draw_pane_tab_bars_view(
         let logical_x = geometry.x.value();
         let logical_y = geometry.y.value();
         let logical_w = geometry.width.value();
-        let n = info.tab_names.len();
+        let n = info.visible_count();
         let needs_scroll = geometry.needs_scroll;
         let viewport_w = geometry.viewport_width.value();
         let max_scroll = geometry.max_scroll.value();
@@ -62,7 +62,7 @@ pub fn draw_pane_tab_bars_view(
         ctx.data_mut(|d| d.insert_temp(scroll_track_id, (info.active_tab, logical_w, n)));
 
         if n > 0 && (active_changed || geometry_changed) {
-            let active_start = info.active_tab as f32 * (tab_w + separator_w);
+            let active_start = info.visible_index(info.active_tab) as f32 * (tab_w + separator_w);
             let active_end = active_start + tab_w;
             if active_start < scroll {
                 scroll = active_start;
@@ -161,6 +161,9 @@ pub fn draw_pane_tab_bars_view(
                             separator_w: LogicalPx(separator_w),
                         };
                         for i in 0..info.tab_names.len() {
+                            if info.closing_tabs.contains(&i) {
+                                continue;
+                            }
                             x = super::tab::draw_tab(
                                 ui,
                                 &tab_context,
@@ -308,7 +311,7 @@ pub fn draw_pane_tab_bars_view(
             drag.current_x,
             pane_logical_x,
             pane_info.scroll_offset,
-            pane_info.tab_names.len(),
+            pane_info.visible_count(),
             tab_w,
             separator_w,
             pane_logical_w,
@@ -439,7 +442,7 @@ fn strip_geometry(
     let x = info.rect.x.to_logical(scale_factor).value().round_ui();
     let y = info.rect.y.to_logical(scale_factor).value().round_ui();
     let width = info.rect.width.to_logical(scale_factor).value().round_ui();
-    let n = info.tab_names.len();
+    let n = info.visible_count();
     let content_w = n as f32 * dimensions.tab_width.value()
         + (n.max(1) - 1) as f32 * dimensions.separator_width.value()
         + dimensions.separator_width.value()

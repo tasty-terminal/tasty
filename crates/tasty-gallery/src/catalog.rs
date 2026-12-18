@@ -1918,6 +1918,12 @@ pub fn pages() -> Vec<Page> {
                     "Info modal shell — notice queue",
                     vec![
                         spec(
+                            "display-windows",
+                            "Display window picker",
+                            "Empty, kept, open and deleting layouts with an inline confirmation",
+                            components::display_windows::draw,
+                        ),
+                        spec(
                             "info-modal",
                             "One shell for every queued message",
                             "440 × 140..360 · body text-secondary · dismiss = Primary, rightmost · DB error = Quit",

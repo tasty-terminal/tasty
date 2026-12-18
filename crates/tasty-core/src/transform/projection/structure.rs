@@ -7,6 +7,9 @@ pub(super) fn apply_event(
     retired: &mut Vec<Retired>,
 ) -> Result<()> {
     match event {
+        DomainEvent::StructureReceived { .. } => {
+            return Err("transfer requires the matching source projection".into());
+        }
         DomainEvent::StructureReplaced { replacement, .. } => {
             super::replacement::apply(engine, *replacement, retired)?
         }

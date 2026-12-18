@@ -41,15 +41,19 @@ impl MainViewState {
     /// 바마다의 숨김 상태와 설정으로 이번 프레임의 배치를 정해 `bay_layout`에 넣는다. 직전과 달라졌으면
     /// 참이다. PTY 격자와 Geometry 효과는 건드리지 않는다.
     pub(crate) fn settle_bay_layout(&mut self, settings: &crate::settings::Settings) -> bool {
-        let layout = crate::adapters::ui::bay::main_layout_shown(
-            crate::adapters::ui::bay::BarsShown {
-                left: self.sidebar_visible[0],
-                right: self.sidebar_visible[1],
-                top: self.top_bar_visible,
-                bottom: self.bottom_bar_visible,
-            },
-            settings,
-        );
+        let layout = if self.display_window {
+            Default::default()
+        } else {
+            crate::adapters::ui::bay::main_layout_shown(
+                crate::adapters::ui::bay::BarsShown {
+                    left: self.sidebar_visible[0],
+                    right: self.sidebar_visible[1],
+                    top: self.top_bar_visible,
+                    bottom: self.bottom_bar_visible,
+                },
+                settings,
+            )
+        };
         let changed = layout != self.bay_layout;
         self.bay_layout = layout;
         // 다시 여는 탭은 그 사이드바 접기 버튼의 마지막 높이에 선다. 원천(머리 행 버튼, 첫 Collapse 항목)이 설정으로

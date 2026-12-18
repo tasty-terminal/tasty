@@ -130,7 +130,7 @@ fn mixed_tree_survives_layout_rebinding_park_and_disposal() {
     let id = registry.park_for_test(a, session);
     let parked = registry.parked_view_mut(id).unwrap();
     check([parked, &b], &mgr);
-    let (unparked, mut a) = registry.unpark_first().unwrap();
+    let (unparked, mut a) = registry.unpark_first_main().unwrap();
     assert_eq!(unparked, id);
     assert_eq!(a.popups.plugin_node_key(surface_id), Some(original));
     assert_eq!(

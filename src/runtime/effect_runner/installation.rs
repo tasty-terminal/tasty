@@ -5,6 +5,7 @@ use crate::runtime::pending_submit::PendingSubmit;
 use tasty_terminal::{PtyPhase, PtyRetirement};
 
 pub(crate) struct Installation {
+    pub(super) power_transition: bool,
     pub(crate) lease: EffectLease,
     pub(super) surface_id: u32,
     pub(super) previous_resource: Option<ResourceGeneration>,
@@ -627,6 +628,15 @@ impl Installed {
 
 impl Installation {
     fn validate_installation_owner(&self, engine: &EngineMut<'_>) -> anyhow::Result<()> {
+        if self.power_transition
+            && engine
+                .live
+                .occupancy
+                .occupancy_of(self.surface_id)
+                .is_some()
+        {
+            anyhow::bail!("surface became occupied during power change");
+        }
         if let Some(registration) = &self.registration {
             registration.validate(&engine.runtime.surface_registry)?;
         }

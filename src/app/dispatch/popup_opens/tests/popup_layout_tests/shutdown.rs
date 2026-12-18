@@ -40,7 +40,7 @@ fn saving_layout_detaches_parked_popup_nodes_and_leaves_their_wire_instances_for
         batch_id: 1,
         index: tasty_core::CoreState::new_base().tree_snapshot(),
     }]);
-    let (_, mut retired) = app.engines.unpark_first().unwrap();
+    let (_, mut retired) = app.engines.unpark_first_main().unwrap();
     assert_eq!(retired.popups.plugin_popup_ids().count(), 0);
     app.close_retired_window_popups(&mut retired);
     assert!(close_requests(&stub).is_empty());

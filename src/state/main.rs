@@ -3,15 +3,48 @@
 /// 이동 대기 중인 대상의 종류와 ID. "이곳으로 이동"은 메뉴 대상과 종류가 같을 때만 켠다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PendingMove {
+    Workspace(u32),
     Surface(crate::model::SurfaceId),
     Tab(crate::model::TabId),
     Pane(crate::model::PaneId),
 }
 
+/// Every view holds a handle to the same app-owned slot. The source survives
+/// parking and reattachment without retaining any native window identity.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct PendingMoveSlot(std::sync::Arc<std::sync::Mutex<Option<PendingMove>>>);
+impl PendingMoveSlot {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<PendingMove>> {
+        use std::sync::atomic::AtomicBool;
+        static REPORTED: AtomicBool = AtomicBool::new(false);
+        tasty_utils::poison::recover_mutex(self.0.lock(), "pending move", &REPORTED)
+    }
+    pub(crate) fn get(&self) -> Option<PendingMove> {
+        *self.lock()
+    }
+    pub(crate) fn set(&self, item: Option<PendingMove>) {
+        *self.lock() = item;
+    }
+    pub(crate) fn reconcile<'a>(
+        &self,
+        mut engines: impl Iterator<Item = &'a crate::core::CoreState>,
+    ) {
+        if let Some(item) = self.get()
+            && !engines.any(|e| crate::adapters::ui::move_source::workspace_of(e, item).is_some())
+        {
+            self.set(None);
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn local(&self, engine: &crate::core::CoreState) -> Option<PendingMove> {
+        self.get()
+            .filter(|item| crate::adapters::ui::move_source::workspace_of(engine, *item).is_some())
+    }
+}
 use super::*;
 
 pub struct MainViewState {
-    pub(crate) pending_move: Option<PendingMove>,
+    pub(crate) move_slot: PendingMoveSlot,
     pub(crate) terminal_views: terminal_view::TerminalViewports,
     pub(crate) navigation: navigation::NavigationState,
     /// Window scope identity carried through park and restore with the View.
@@ -24,6 +57,12 @@ pub struct MainViewState {
     pub(crate) composition: Option<focus_node::Composition>,
     pub(crate) layout_previews: layout_preview::LayoutPreviews,
     pub(crate) attach_pending: attach_pending::AttachPending,
+    #[cfg(feature = "gui")]
+    pub(crate) closing: std::collections::BTreeSet<u32>,
+    #[cfg(feature = "gui")]
+    pub(crate) close_frame_pending: bool,
+    #[cfg(all(feature = "gui", debug_assertions))]
+    pub(crate) debug_loading: Option<super::loading::Loading>,
     pub(crate) attach_waits:
         std::collections::HashMap<u32, Vec<super::attach_pending::waits::Wait>>,
     /// 원격 프로그램의 OSC 52 쓰기 대기. 응답 대기 표시에만 들어가고 탭·LNB 로딩 표시에는 넣지 않는다.
@@ -47,6 +86,8 @@ pub struct MainViewState {
     /// 플러그인 모달 열기 요청. dispatch_pending_modal_opens가 처리한 뒤 지운다.
     #[cfg(feature = "gui")]
     pub(crate) plugins_open: bool,
+    #[cfg(feature = "gui")]
+    pub(crate) display_window: bool,
     /// 메인 창의 Bay 배치. 프레임을 시작할 때 사이드바의 숨김과 설정에서 다시 만든다.
     /// 프레임 사이의 입력 처리는 직전 프레임의 값을 읽는다.
     #[cfg(feature = "gui")]
@@ -372,6 +413,9 @@ pub struct MainViewState {
     /// 적고, 단계 4 의 탐색기 Esc 후보와 그 실행부가 같은 값을 읽는다.
     #[cfg(feature = "gui")]
     pub(crate) key_event_dragging: bool,
+    #[cfg(feature = "gui")]
+    pub(crate) held_documents:
+        std::collections::HashMap<u32, crate::adapters::ui::egui_panels::held_document::Preview>,
 
     /// 창의 누름 표: 뗌이 오지 않은 누름과 그 누름을 받은 노드, egui 적재 여부(`state::held_keys`).
     #[cfg(feature = "gui")]

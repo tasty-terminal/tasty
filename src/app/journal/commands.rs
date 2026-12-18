@@ -18,6 +18,7 @@ mod intents;
 pub(crate) mod live_resume;
 mod local;
 mod notification;
+mod power;
 mod replacement;
 mod scheduling;
 #[cfg(feature = "gui")]
@@ -53,6 +54,8 @@ pub(crate) enum CreatedStructure {
 /// Live View continuation, never serialized with a structural command or replayed response.
 #[derive(Clone)]
 pub(crate) struct IntentViewContinuation {
+    #[cfg(feature = "gui")]
+    pub(crate) local_draft: Option<crate::state::attach_pending::PendingId>,
     #[cfg(feature = "gui")]
     pub(crate) remote_request:
         Option<std::sync::Arc<tasty_remote::pending_request::PendingRequest>>,
@@ -310,10 +313,9 @@ impl Commands {
                         .resource
                         .as_ref()
                         .is_some_and(|request| request.engine == engine)
-                    || pending
-                        .replacing
-                        .as_ref()
-                        .is_some_and(|request| request.engine == engine)
+                    || pending.replacing.as_ref().is_some_and(|request| {
+                        request.engine == engine || request.source == Some(engine)
+                    })
             })
     }
 
@@ -729,7 +731,10 @@ impl JournalApplication {
             return;
         }
         if let Some(pending) = self.commands.pending.get(&ticket)
-            && pending.request.method == "tab.move"
+            && matches!(
+                pending.request.method.as_str(),
+                "tab.move" | "intent.tab-move"
+            )
             && !matches!(pending.close_cause, close::Cause::RemoteHolder { .. })
         {
             let workspace = pending.request.params["pane_id"]
@@ -738,11 +743,7 @@ impl JournalApplication {
                 .and_then(|pane| session.core_state.find_workspace_index_for_pane(pane))
                 .and_then(|index| session.core_state.workspace_at(index));
             if let Some(workspace) = workspace
-                && session
-                    .live
-                    .occupancy
-                    .workspace_holder(workspace.id)
-                    .is_some()
+                && session.live.occupancy.blocks_structure(workspace.id)
             {
                 self.reject_resolved_request(
                     ticket,

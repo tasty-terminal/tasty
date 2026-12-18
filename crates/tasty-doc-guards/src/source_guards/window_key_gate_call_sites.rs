@@ -267,7 +267,7 @@ fn early_focus_opens_reach_the_handlers_the_state_test_calls() {
         (
             "src/app/dispatch/intents.rs",
             "fn drain_pending_batches(",
-            "{letmutwindowed=Vec::new();for(wid,w)inself.view.views.iter_mut(){ifletSome(main)=w.as_main_mut(){letbatch=main.state.take_pending_intents();if!batch.is_empty(){windowed.push((*wid,batch));}}}letmutbatches:Vec<_>=windowed.into_iter().filter_map(|(wid,batch)|self.engines.of_window(wid).map(|id|(id,batch))).collect();for(id,s,_)inself.engines_mut().parked_sessions_with_ids(){letbatch=s.take_pending_intents();if!batch.is_empty(){batches.push((id,batch));}}batches}",
+            "{letmutwindowed=Vec::new();for(wid,w)inself.view.views.iter_mut(){ifletSome(main)=w.as_main_mut(){ifmain.state.close_frame_pending&&self.state.shutdown.is_none()&&!main.state.user_focus_open_queued(self.plugin_manager.as_ref())&&main.base.state.repaint.holds_mixed_frame(std::time::Instant::now()){continue;}letbatch=main.state.take_pending_intents();if!batch.is_empty(){windowed.push((*wid,batch));}}}letmutbatches:Vec<_>=windowed.into_iter().filter_map(|(wid,batch)|self.engines.of_window(wid).map(|id|(id,batch))).collect();for(id,s,_)inself.engines_mut().parked_sessions_with_ids(){letbatch=s.take_pending_intents();if!batch.is_empty(){batches.push((id,batch));}}batches}",
         ),
         (
             "src/app/engine_registry.rs",

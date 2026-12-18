@@ -172,19 +172,26 @@ fn preset_desc(name: &str) -> &str {
 }
 
 /// 현재 draft 와 프리셋의 모든 일반 바인딩이 일치하면 true (= 사용 중).
+fn preset_fields() -> impl Iterator<Item = (&'static str, &'static str)> {
+    KeybindingSettings::binding_fields().copied().chain(
+        tasty_settings::keybindings::SUB_EVENT_FIELDS
+            .into_iter()
+            .map(|id| (id, "settings.keybindings.ie_group_sub_events")),
+    )
+}
+
 fn preset_matches(current: &KeybindingSettings, name: &str) -> bool {
     KeybindingSettings::preset_by_name(name).is_some_and(|p| {
-        KeybindingSettings::binding_fields()
-            .all(|(id, _)| current.get_bindings(id) == p.get_bindings(id))
+        preset_fields().all(|(id, _)| current.get_bindings(id) == p.get_bindings(id))
     })
 }
 
 /// (변경 행 수, 전체 행 수).
 fn diff_counts(current: &KeybindingSettings, preset: &KeybindingSettings) -> (usize, usize) {
-    let changed = KeybindingSettings::binding_fields()
+    let changed = preset_fields()
         .filter(|(id, _)| current.get_bindings(id) != preset.get_bindings(id))
         .count();
-    (changed, KeybindingSettings::binding_fields().count())
+    (changed, preset_fields().count())
 }
 
 /// 동작·현재 키·프리셋 키의 비교 표. 달라진 프리셋 값은 색으로 강조한다.
@@ -246,11 +253,15 @@ fn draw_preset_diff_table(
         let content_h = ui.fonts(|f| f.row_height(&action_font).max(f.row_height(&mono_font)));
         let row_h = content_h + pad_y * 2.0;
 
-        for (field_id, label_key) in KeybindingSettings::binding_fields() {
+        for (field_id, label_key) in preset_fields() {
             let cur_raw = current.get_bindings(field_id).unwrap_or(&[]);
             let next_raw = preset.get_bindings(field_id).unwrap_or(&[]);
             let changed = cur_raw != next_raw;
-            let action = crate::i18n::command_label(t(label_key));
+            let mut action = crate::i18n::command_label(t(label_key));
+            if let Some(n) = field_id.strip_prefix("sub_event_") {
+                action.push(' ');
+                action.push_str(n);
+            }
 
             let next_fg = if changed {
                 th.accent_primary_raised().to_egui()
@@ -330,7 +341,7 @@ mod tests {
         let p = KeybindingSettings::preset_tasty();
         let (changed, total) = diff_counts(&p, &p);
         assert_eq!(changed, 0);
-        assert_eq!(total, KeybindingSettings::binding_fields().count());
+        assert_eq!(total, KeybindingSettings::binding_fields().count() + 10);
     }
 
     #[test]

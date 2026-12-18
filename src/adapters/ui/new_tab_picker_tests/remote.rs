@@ -22,7 +22,7 @@ fn prepare() -> (
             workspace.pane_layout().all_pane_ids()[0],
             workspace.all_surface_ids()[0],
         );
-        engine.remote.html_entry_hosts.insert(workspace);
+        engine.remote.host.html_entry_hosts.insert(workspace);
         engine.set_mirror_surface_cwd(surface, Some("/server/project".into()));
         (workspace, pane)
     };

@@ -5691,6 +5691,7 @@ dependencies = [
  "sysinfo",
  "tasty-agent",
  "tasty-approval",
+ "tasty-attach-host",
  "tasty-bay-layout",
  "tasty-cell-renderer",
  "tasty-cell-width",
@@ -5731,7 +5732,6 @@ dependencies = [
  "tasty-settings",
  "tasty-shm",
  "tasty-sidebar",
- "tasty-ssh",
  "tasty-task-runtime",
  "tasty-telemetry",
  "tasty-terminal",
@@ -5808,6 +5808,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasty-attach-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "serde",
+ "serde_json",
+ "tasty-attach-protocol",
+ "tasty-type-attach",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "tasty-attach-host"
+version = "0.1.0"
+dependencies = [
+ "rand 0.9.4",
+ "serde",
+ "serde_json",
+ "tasty-attach-protocol",
+ "tasty-net-frame",
+ "tasty-net-transport",
+ "tasty-plugin-protocol",
+ "tasty-utils",
+ "tracing",
+]
+
+[[package]]
 name = "tasty-attach-protocol"
 version = "0.1.0"
 dependencies = [
@@ -5866,7 +5895,6 @@ dependencies = [
  "tasty-remote",
  "tasty-remote-profiles",
  "tasty-settings",
- "tasty-ssh",
  "tasty-terminal",
  "tasty-test-support",
  "tasty-tui-simulator",
@@ -6149,6 +6177,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tasty-agent",
+ "tasty-attach-host",
  "tasty-attach-protocol",
  "tasty-memory",
  "tasty-net-frame",
@@ -6197,7 +6226,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tasty-remote",
- "tasty-ssh",
  "tasty-utils",
  "tempfile",
 ]
@@ -6227,6 +6255,7 @@ dependencies = [
  "serde_json",
  "tasty-html-script",
  "tasty-type-appearance",
+ "tasty-type-attach",
  "tasty-type-geometry",
  "tasty-utils",
  "tracing",
@@ -6428,12 +6457,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tasty-attach-client",
  "tasty-html-script",
  "tasty-i18n",
  "tasty-ipc",
- "tasty-model",
+ "tasty-net-identity",
+ "tasty-net-ssh",
+ "tasty-net-transport",
+ "tasty-reaper",
  "tasty-remote-profiles",
- "tasty-ssh",
  "tasty-test-support",
  "tasty-utils",
  "tokio",
@@ -6507,21 +6539,6 @@ dependencies = [
  "tasty-type-geometry",
  "tasty-ui-widgets",
  "tasty-utils",
-]
-
-[[package]]
-name = "tasty-ssh"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "tasty-i18n",
- "tasty-net-identity",
- "tasty-net-ssh",
- "tasty-net-transport",
- "tasty-reaper",
- "tasty-remote-profiles",
- "tasty-utils",
- "tracing",
 ]
 
 [[package]]
@@ -6654,6 +6671,14 @@ dependencies = [
  "egui",
  "serde",
  "tasty-type-geometry",
+]
+
+[[package]]
+name = "tasty-type-attach"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

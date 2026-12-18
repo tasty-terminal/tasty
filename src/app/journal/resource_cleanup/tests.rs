@@ -312,3 +312,41 @@ fn a_reconciling_retirement_waits_for_its_resubmitted_purge() {
     assert!(!engine.has("old.owner"));
     engine.shutdown();
 }
+
+#[test]
+fn uncertain_cleanup_notifies_once_and_keeps_its_owner() {
+    let mut engine = WriterEngine::new();
+    let id = engine.session.id;
+    let (mut journal, operation) = journal_for(id, Phase::Finish { uncertain: true });
+    engine.retire(&operation);
+    let ticket = *journal.resource_cleanups.keys().next().unwrap();
+    let result = Ok(ResultValue::Executed(
+        crate::runtime::command_executor::Executed {
+            command_id: "reply".into(),
+            status: tasty_event_store::CommandStatus::Completed,
+            response: None,
+            source: crate::runtime::command_executor::Source::Committed { batch: None },
+        },
+    ));
+    assert!(
+        journal
+            .answer_resource_cleanup(ticket, &result, &mut [&mut engine.session], None)
+            .unwrap()
+    );
+    assert!(matches!(only_entry(&journal).phase, Phase::Reconcile));
+    let notices = journal.take_notices();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].engine, Some(id));
+    assert!(notices[0].popup.is_none());
+    journal
+        .poll_resource_cleanup(&mut [&mut engine.session], None)
+        .unwrap();
+    assert!(journal.take_notices().is_empty());
+    assert!(
+        engine
+            .session
+            .pending_resource_retirements
+            .contains_key(&operation)
+    );
+    engine.shutdown();
+}

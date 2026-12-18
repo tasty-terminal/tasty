@@ -68,6 +68,11 @@ impl KeybindingSettings {
             open_explorer: Vec::new(),
             convert_surface: vec!["alt+'".into()],
             convert_to_explorer: Vec::new(),
+            pop_out_workspace: Vec::new(),
+            move_workspace: Vec::new(),
+            move_workspace_here: Vec::new(),
+            new_display_window: Vec::new(),
+            display_windows: Vec::new(),
             new_window: vec!["alt+shift+n".into()],
             close_active: vec!["ctrl+w".into()],
             next_tab: Vec::new(),
@@ -118,6 +123,7 @@ impl KeybindingSettings {
             maximize_window: Vec::new(),
             close_window: Vec::new(),
             script_bindings: Vec::new(),
+            sub_events: super::SubEventSlot::empty_set(),
             tab_switch_slot_keys: super::default_tab_slot_keys(),
             workspace_switch_slot_keys: super::default_workspace_slot_keys(),
             category_switch_slot_keys: super::default_category_slot_keys(),
@@ -193,6 +199,11 @@ impl KeybindingSettings {
             open_explorer: Vec::new(),
             convert_surface: vec!["alt+'".into()],
             convert_to_explorer: Vec::new(),
+            pop_out_workspace: Vec::new(),
+            move_workspace: Vec::new(),
+            move_workspace_here: Vec::new(),
+            new_display_window: Vec::new(),
+            display_windows: Vec::new(),
             new_window: vec!["alt+shift+n".into()],
             close_active: Vec::new(),
             next_tab: Vec::new(),
@@ -237,6 +248,7 @@ impl KeybindingSettings {
             maximize_window: Vec::new(),
             close_window: Vec::new(),
             script_bindings: Vec::new(),
+            sub_events: super::SubEventSlot::empty_set(),
             tab_switch_slot_keys: super::default_tab_slot_keys(),
             workspace_switch_slot_keys: super::default_workspace_slot_keys(),
             category_switch_slot_keys: super::default_category_slot_keys(),
@@ -312,6 +324,11 @@ impl KeybindingSettings {
             open_explorer: Vec::new(),
             convert_surface: vec!["alt+'".into()],
             convert_to_explorer: Vec::new(),
+            pop_out_workspace: Vec::new(),
+            move_workspace: Vec::new(),
+            move_workspace_here: Vec::new(),
+            new_display_window: Vec::new(),
+            display_windows: Vec::new(),
             new_window: vec!["ctrl+shift+n".into()],
             close_active: vec!["ctrl+w".into()],
             next_tab: Vec::new(),
@@ -356,6 +373,7 @@ impl KeybindingSettings {
             maximize_window: Vec::new(),
             close_window: Vec::new(),
             script_bindings: Vec::new(),
+            sub_events: super::SubEventSlot::empty_set(),
             tab_switch_slot_keys: super::default_tab_slot_keys(),
             workspace_switch_slot_keys: super::default_workspace_slot_keys(),
             category_switch_slot_keys: super::default_category_slot_keys(),
@@ -431,6 +449,11 @@ impl KeybindingSettings {
             open_explorer: Vec::new(),
             convert_surface: vec!["alt+'".into()],
             convert_to_explorer: Vec::new(),
+            pop_out_workspace: Vec::new(),
+            move_workspace: Vec::new(),
+            move_workspace_here: Vec::new(),
+            new_display_window: Vec::new(),
+            display_windows: Vec::new(),
             new_window: vec!["ctrl+shift+n".into()],
             close_active: vec!["ctrl+w".into()],
             next_tab: Vec::new(),
@@ -475,6 +498,7 @@ impl KeybindingSettings {
             maximize_window: Vec::new(),
             close_window: Vec::new(),
             script_bindings: Vec::new(),
+            sub_events: super::SubEventSlot::empty_set(),
             tab_switch_slot_keys: super::default_tab_slot_keys(),
             workspace_switch_slot_keys: super::default_workspace_slot_keys(),
             category_switch_slot_keys: super::default_category_slot_keys(),
@@ -506,7 +530,11 @@ impl KeybindingSettings {
     /// Apply a preset by name. Returns true if found.
     pub fn apply_preset(&mut self, name: &str) -> bool {
         match Self::preset_by_name(name) {
-            Some(preset) => {
+            Some(mut preset) => {
+                for (new, old) in preset.sub_events.iter_mut().zip(&self.sub_events) {
+                    new.action = old.action;
+                    new.key.clone_from(&old.key);
+                }
                 *self = preset;
                 true
             }

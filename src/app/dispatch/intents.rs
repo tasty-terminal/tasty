@@ -51,6 +51,22 @@ impl App {
         let mut windowed = Vec::new();
         for (wid, w) in self.view.views.iter_mut() {
             if let Some(main) = w.as_main_mut() {
+                // Preserve per-window order until the frame already reserved by
+                // the input cap. Admission can otherwise pause presentation.
+                // A focus-taking popup must still receive the next key in this batch.
+                if main.state.close_frame_pending
+                    && self.state.shutdown.is_none()
+                    && !main
+                        .state
+                        .user_focus_open_queued(self.plugin_manager.as_ref())
+                    && main
+                        .base
+                        .state
+                        .repaint
+                        .holds_mixed_frame(std::time::Instant::now())
+                {
+                    continue;
+                }
                 let batch = main.state.take_pending_intents();
                 if !batch.is_empty() {
                     windowed.push((*wid, batch));
@@ -238,6 +254,7 @@ impl App {
             Ok(transition) => {
                 // 기록은 App이 이미 제출했다. 결과는 메인 루프가 거두므로 popup 수명과 무관하다.
                 transition.record.detach(core.memory_access());
+                crate::app::attach_client::offers::answer(core, request_id, choice);
                 state.approval_inbox.update(transition.change.record);
             }
             Err(error) => tracing::warn!("approval response failed: {error}"),

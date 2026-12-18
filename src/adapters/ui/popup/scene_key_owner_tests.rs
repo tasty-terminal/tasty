@@ -401,6 +401,7 @@ fn take_converts(state: &mut RequestContext) -> Converts {
             crate::intent::Intent::ConvertSurface { surface_id, target } => Some((
                 surface_id,
                 match target {
+                    crate::intent::ConvertTarget::Power { on } => format!("power:{on}"),
                     crate::intent::ConvertTarget::Terminal => "terminal".to_string(),
                     crate::intent::ConvertTarget::Kind { kind, .. } => kind,
                 },
@@ -1667,7 +1668,7 @@ fn escape_on_a_remote_row_only_unfocuses_it() {
         l.active_workspace_id = row;
         l
     };
-    session.remote.row_states = std::collections::HashMap::from([(row, "not_connected")]);
+    session.remote.client.row_states = std::collections::HashMap::from([(row, "not_connected")]);
     {
         let read = session.read();
         crate::adapters::ui::popup::remote_row::sync(&mut state, &read, &row_layout());

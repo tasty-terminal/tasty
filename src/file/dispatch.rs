@@ -3,6 +3,8 @@
 #[cfg(feature = "gui")]
 pub(crate) mod picker_apply;
 #[cfg(feature = "gui")]
+mod placement;
+#[cfg(feature = "gui")]
 pub(crate) mod remote;
 
 #[cfg(feature = "gui")]
@@ -474,7 +476,16 @@ pub fn execute_handler_action(
             // 이유: 파일 크기 확인은 plugin이 맡으므로 호환 인자를 여기서는 사용하지 않는다.
             let _ = ignore_size_limit;
 
-            if origin_surface_id.is_none() && cannot_open_here(state, engine, target, result_place)
+            let place = placement::local(
+                handler.open_placement,
+                state,
+                engine,
+                origin_surface_id,
+                result_place,
+            );
+            if (origin_surface_id.is_none()
+                && cannot_open_here(state, engine, target, result_place))
+                || place == crate::file::handler::OpenPlacement::NewWorkspace
             {
                 return open_in_new_local_workspace(
                     state,
@@ -486,6 +497,16 @@ pub fn execute_handler_action(
                 );
             }
             let params = open_surface_params(param_key, target);
+            if let Some(split) = placement::split(place) {
+                return split.queue(
+                    state,
+                    engine,
+                    origin_surface_id,
+                    surface_kind,
+                    params,
+                    policy,
+                );
+            }
             open_surface_tab(
                 core,
                 state,
@@ -891,6 +912,7 @@ mod tests {
     #[cfg(feature = "gui")]
     fn handler(id: &str, action: HandlerAction) -> FileHandler {
         FileHandler {
+            open_placement: Default::default(),
             id: HandlerId::new(id),
             detector: DetectorId::new("markdown"),
             priority: 50,

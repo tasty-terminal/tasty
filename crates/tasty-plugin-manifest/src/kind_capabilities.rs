@@ -6,6 +6,15 @@ use serde::Deserialize;
 /// 각 키는 쓰지 않으면 `None`이다. host는 선언하지 않은 키를 자기 규칙으로 해석한다.
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 pub struct SurfaceKindCapabilityDecl {
+    /// Allow the existing attach transport to select client control.
+    #[serde(default)]
+    pub remote_control: Option<bool>,
+    /// Allow the remote peer to display this kind.
+    #[serde(default)]
+    pub remote_display: Option<bool>,
+    /// Allow an already registered egui mesh to be mirrored.
+    #[serde(default)]
+    pub mirror_mesh: Option<bool>,
     /// 탭 위의 주소 띠(받는 문서의 수신 표시 포함), 주소창 포커스 단축키, 생성 인자 `url`의
     /// 문서 출처 기록.
     #[serde(default)]

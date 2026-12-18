@@ -278,6 +278,7 @@ async fn actual_successor_reexecutes_only_current_binary_post_and_resets_documen
                 .as_ref()
                 .unwrap()
                 .remote
+                .host
                 .html_http
                 .documents
                 .len(),
@@ -349,6 +350,7 @@ fn malformed_successors_preserve_live_response_and_do_not_claim_shared_cursor() 
                 .as_ref()
                 .unwrap()
                 .remote
+                .host
                 .html_http
                 .documents
                 .contains_key(&key(41, id()))

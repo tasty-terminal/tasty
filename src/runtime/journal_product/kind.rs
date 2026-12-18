@@ -19,6 +19,8 @@ impl Work {
             #[cfg(any(feature = "gui", test))]
             Self::RetireEngine(_) => "RetireEngine",
             #[cfg(feature = "gui")]
+            Self::ReleaseBinding(_) => "ReleaseBinding",
+            #[cfg(feature = "gui")]
             Self::RetireKeptLayout { .. } => "RetireKeptLayout",
             Self::OpenEngine { .. } => "OpenEngine",
             Self::Admit(_) => "Admit",
@@ -28,10 +30,13 @@ impl Work {
             Self::SaveView(_) => "SaveView",
             #[cfg(test)]
             Self::ReadEngine(_) => "ReadEngine",
+            #[cfg(feature = "gui")]
+            Self::ReadLayoutTrees(_) => "ReadLayoutTrees",
             Self::ReadCommand(_) => "ReadCommand",
             Self::ReadPayload(_) => "ReadPayload",
             Self::PreserveFailedPayload(_) => "PreserveFailedPayload",
             Self::PutPreparation(_) => "PutPreparation",
+            Self::PutPowerOn(..) => "PutPowerOn",
             Self::PutPayload(_) => "PutPayload",
             Self::ClaimRetirement { .. } => "ClaimRetirement",
             Self::RetirementFinished { .. } => "RetirementFinished",
@@ -60,6 +65,8 @@ impl ResultValue {
             Self::Bound(_) => "Bound",
             Self::OpeningRefused(_) => "OpeningRefused",
             #[cfg(feature = "gui")]
+            Self::BindingReleased => "BindingReleased",
+            #[cfg(feature = "gui")]
             Self::RetirementRefused(_) => "RetirementRefused",
             Self::NeedsResolution => "NeedsResolution",
             Self::JoinedAdmission { .. } => "JoinedAdmission",
@@ -70,6 +77,8 @@ impl ResultValue {
             Self::ExecutionIds { .. } => "ExecutionIds",
             #[cfg(test)]
             Self::Engine(_) => "Engine",
+            #[cfg(feature = "gui")]
+            Self::LayoutTrees(_) => "LayoutTrees",
             Self::Payload { .. } => "Payload",
             Self::PayloadUnavailable { .. } => "PayloadUnavailable",
             Self::PayloadPreserved => "PayloadPreserved",

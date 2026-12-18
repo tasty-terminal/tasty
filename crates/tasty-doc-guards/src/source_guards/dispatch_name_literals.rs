@@ -16,6 +16,7 @@ use super::{
 
 /// request.method로 분기하는 라우터 파일. 시험의 리터럴 분기도 같은 문법 검사를 받는다.
 const ROUTERS: &[&str] = &[
+    "src/adapters/production/tcp_ipc_server/request_channel.rs",
     "src/app/ipc/routing.rs",
     "src/app/native_owner/plugin.rs",
     "crates/tasty-cli/src/contract.rs",
@@ -39,13 +40,16 @@ const ROUTERS: &[&str] = &[
     "src/app/journal/commands/create.rs",
     "src/app/journal/commands/live_resume.rs",
     "src/app/journal/commands/session_route.rs",
+    "src/app/journal/commands/popout.rs",
     "src/app/journal/commands/close.rs",
     "src/app/journal/commands/completion.rs",
     "src/adapters/ipc/handler/terminal/fixed_input.rs",
     "src/adapters/ipc/handler.rs",
     "src/app/dispatch/list_global.rs",
     "src/app/ipc/app_methods.rs",
+    "src/app/native_owner/ipc.rs",
     "src/app/ipc/debug_methods.rs",
+    "src/app/ipc/debug_display.rs",
     "src/app/ipc/debug_remote_download.rs",
     "src/app/ipc/window_required.rs",
     "src/boot/headless_dispatch.rs",

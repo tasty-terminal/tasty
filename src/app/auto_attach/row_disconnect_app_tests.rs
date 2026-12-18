@@ -44,7 +44,7 @@ fn row_token(app: &App) -> Option<std::sync::Arc<()>> {
     let engine = app.saved_remote_row_engine(ROW).expect("the row engine");
     app.engines
         .get(engine)
-        .and_then(|session| session.remote.row_tokens.get(&ROW).cloned())
+        .and_then(|session| session.remote.client.row_tokens.get(&ROW).cloned())
 }
 
 fn assert_disconnected_now(response: &serde_json::Value, previous_state: &str) {

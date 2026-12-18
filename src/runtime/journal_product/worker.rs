@@ -8,6 +8,8 @@ mod effects;
 mod group;
 #[cfg(all(test, feature = "gui"))]
 mod kept_retire_tests;
+#[cfg(feature = "gui")]
+mod layout_trees;
 mod manifest_rebase;
 #[cfg(test)]
 mod manifest_rebase_tests;
@@ -481,6 +483,8 @@ fn handle_work(
         Work::ReconcileRetirement { lease, evidence } => {
             recovery::reconcile_retirement(executor, lease, evidence)
         }
+        #[cfg(feature = "gui")]
+        Work::ReadLayoutTrees(cuts) => layout_trees::read(executor, home, cuts),
         Work::ReadCommand(command_id) => {
             executor
                 .with_state(|_| ())
@@ -495,6 +499,8 @@ fn handle_work(
         }
         #[cfg(any(feature = "gui", test))]
         Work::RetireEngine(binding) => binding::retire(executor, home, ticket, binding),
+        #[cfg(feature = "gui")]
+        Work::ReleaseBinding(binding) => binding::release(executor, binding),
         #[cfg(feature = "gui")]
         Work::RetireKeptLayout {
             stream,
@@ -588,7 +594,7 @@ fn handle_work(
             let admitted = pending
                 .get_mut(&ticket)
                 .ok_or("close capture has no admitted request")?;
-            let (input, undo) = capture::closed(
+            let (input, undo, undo_failed) = capture::closed(
                 executor,
                 ticket,
                 binding,
@@ -601,7 +607,11 @@ fn handle_work(
             if let Some(capture) = &undo {
                 admitted.inputs.extend(capture.data_refs());
             }
-            Ok(ResultValue::ClosedCaptured { input, undo })
+            Ok(ResultValue::ClosedCaptured {
+                input,
+                undo,
+                undo_failed,
+            })
         }
         Work::ReserveExecutionIds { binding, kinds } => {
             executor
@@ -701,6 +711,10 @@ fn handle_work(
             let reference = tasty_core::DataRef(reference.0);
             admitted.inputs.push(reference);
             Ok(ResultValue::InputStored(reference))
+        }
+        Work::PutPowerOn(mut input, id, lookup) => {
+            crate::runtime::surface_capture::prepare_power_on(&mut input, id, lookup)?;
+            handle_work(executor, home, pending, ticket, Work::PutPreparation(input))
         }
         Work::PutPreparation(input) => {
             let admitted = pending
@@ -830,6 +844,21 @@ fn publish(
             return Err("injected failure after commit before publication".into());
         }
         let decoded = journal::stream_batch(&batch).map_err(|e| e.to_string())?;
+        let pop_stream = decoded.streams.iter().find_map(|(name, events)| {
+            let is_new = events.iter().any(|e| {
+                matches!(
+                    e.event,
+                    tasty_core::DomainEvent::EngineIncarnationStarted { previous: 0, .. }
+                )
+            });
+            (is_new
+                && decoded.streams.len() == 2
+                && matches!(
+                    crate::runtime::layout_stream::LayoutStream::parse(name),
+                    Some(crate::runtime::layout_stream::LayoutStream::Display(_))
+                ))
+            .then(|| name.clone())
+        });
         let mut previous = predecessor
             .take()
             .ok_or("committed batch has no live predecessor")?;
@@ -857,6 +886,9 @@ fn publish(
             return Err("application projection disconnected".into());
         }
         acknowledge(acks, batch.cut.batch_id)?;
+        if let Some(stream) = pop_stream {
+            executor.decider().remember_bound_layout(&stream);
+        }
         *published = Some(batch.cut.batch_id);
         observed.publication(durable, *published);
     }

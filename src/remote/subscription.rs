@@ -4,6 +4,32 @@ use std::sync::Weak;
 use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag, encode_mux};
 use tasty_ipc::stream_hub::{PushResult, ReceiptedPaste, StreamHub};
 
+use tasty_attach_host::terminal::TerminalHost;
+impl TerminalHost for crate::runtime::terminal_store::TerminalStore {
+    type Generation = tasty_terminal::ResourceGeneration;
+    type Subscription = tasty_terminal::AttachStreamSubscription;
+    fn generation(&self, id: u32) -> Option<Self::Generation> {
+        self.generation(id)
+    }
+    fn subscribe(&mut self, id: u32) -> Option<(Self::Generation, Self::Subscription)> {
+        let terminal = self.get_mut(id)?;
+        Some((
+            terminal.resource_generation(),
+            terminal.snapshot_and_stream(),
+        ))
+    }
+    fn write(&mut self, id: u32, bytes: &[u8]) -> bool {
+        let Some(terminal) = self.get_mut(id) else {
+            return false;
+        };
+        terminal.send_bytes(bytes);
+        true
+    }
+    fn resize(&mut self, id: u32, cols: usize, rows: usize) -> bool {
+        self.resize_for_attach(id, cols, rows)
+    }
+}
+
 pub(crate) struct Subscription {
     surface: u32,
     client: u32,
@@ -30,7 +56,8 @@ impl Subscription {
         grant: Option<&crate::core::attach::AttachLock>,
         terminals: &crate::runtime::terminal_store::TerminalStore,
     ) -> bool {
-        self.owns_stream(grant) && terminals.matches_generation(self.surface, self.generation)
+        self.owns_stream(grant)
+            && TerminalHost::generation(terminals, self.surface) == Some(self.generation)
     }
 
     fn owns_stream(&self, grant: Option<&crate::core::attach::AttachLock>) -> bool {
@@ -41,6 +68,20 @@ impl Subscription {
 }
 
 impl EngineMut<'_> {
+    pub(super) fn holds_offered_terminal(&self, client: u32, surface: u32) -> bool {
+        self.remote
+            .host
+            .attach_subscriptions
+            .get(&(surface, client))
+            .is_some_and(|sub| {
+                sub.hub.offered_surface(client) == Some(surface)
+                    && sub.is_current(
+                        self.live.occupancy.surface_lock(surface).as_ref(),
+                        &self.runtime.terminals,
+                    )
+            })
+    }
+
     pub(crate) fn subscribe_terminal(
         &mut self,
         surface: u32,
@@ -61,9 +102,10 @@ impl EngineMut<'_> {
         else {
             return;
         };
-        if self.remote.attach_subscriptions.len() >= 1024
+        if self.remote.host.attach_subscriptions.len() >= 1024
             && !self
                 .remote
+                .host
                 .attach_subscriptions
                 .contains_key(&(surface, client))
         {
@@ -90,19 +132,29 @@ impl EngineMut<'_> {
         mux: bool,
         announce: bool,
     ) {
-        let Some(terminal) = self.runtime.terminals.get_mut(surface) else {
+        let Some((generation, subscription)) = self.runtime.terminals.subscribe(surface) else {
             return;
         };
-        let generation = terminal.resource_generation();
         let tasty_terminal::AttachStreamSubscription {
             snapshot,
             cols,
             rows,
             events,
-        } = terminal.snapshot_and_stream();
+        } = subscription;
         events.set_effects_owner(hub.accepts_terminal_effects(client));
+        let single = hub.offered_surface(client) == Some(surface);
+        let mux = mux || single;
         if announce {
-            let descriptor = serde_json::json!({"event":"attached","surface_id":surface,"cols":cols,"rows":rows});
+            let descriptor = if single {
+                serde_json::json!({"event":"attached_workspace","workspace_id":surface,"name":format!("#{surface}"),"tree":{
+                    "id":surface, "focused_pane":1,
+                    "panes":[{"id":1,"tabs":[{"id":1,"active":true,"name":format!("#{surface}"),
+                        "focused_surface":surface,"layout":{"type":"Leaf","id":surface,"kind":"terminal"}}]}]
+                },
+                    "surfaces":[{"role":"terminal","remote_id":surface,"cols":cols,"rows":rows}]})
+            } else {
+                serde_json::json!({"event":"attached","surface_id":surface,"cols":cols,"rows":rows})
+            };
             if hub.push_bound(
                 client,
                 &binding,
@@ -133,7 +185,7 @@ impl EngineMut<'_> {
         if !hub.announce_input_target(client, &binding, surface, token) {
             return;
         }
-        self.remote.attach_subscriptions.insert(
+        self.remote.host.attach_subscriptions.insert(
             (surface, client),
             Subscription {
                 surface,
@@ -155,6 +207,7 @@ impl EngineMut<'_> {
     #[cfg(any(feature = "gui", test))]
     pub(crate) fn has_input_target(&self, surface: u32, client: u32) -> bool {
         self.remote
+            .host
             .attach_subscriptions
             .contains_key(&(surface, client))
     }
@@ -166,7 +219,7 @@ impl EngineMut<'_> {
     pub(crate) fn announce_input_targets(&self, client: u32, hub: &StreamHub) {
         let occupancy = &self.live.occupancy;
         let terminals = &self.runtime.terminals;
-        let subscriptions = self.remote.attach_subscriptions.values();
+        let subscriptions = self.remote.host.attach_subscriptions.values();
         for subscription in subscriptions.filter(|subscription| {
             subscription.client == client
                 && subscription.is_current(
@@ -197,6 +250,7 @@ impl EngineMut<'_> {
         let surface = paste.surface_id;
         let Some(subscription) = self
             .remote
+            .host
             .attach_subscriptions
             .get(&(surface, client))
             .filter(|subscription| subscription.token == paste.target_token)
@@ -240,7 +294,7 @@ impl EngineMut<'_> {
         let mut budget = 128usize;
         let mut byte_budget = 1024 * 1024usize;
         let mut needs_poll = false;
-        for (key, mut subscription) in std::mem::take(&mut self.remote.attach_subscriptions) {
+        for (key, mut subscription) in std::mem::take(&mut self.remote.host.attach_subscriptions) {
             if !subscription.owns_stream(grants.get(&subscription.surface)) {
                 continue;
             }
@@ -339,7 +393,10 @@ impl EngineMut<'_> {
                 }
             }
             if keep {
-                self.remote.attach_subscriptions.insert(key, subscription);
+                self.remote
+                    .host
+                    .attach_subscriptions
+                    .insert(key, subscription);
                 needs_poll |= budget == 0 || byte_budget == 0;
             }
         }

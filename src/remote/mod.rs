@@ -1,6 +1,7 @@
 //! Remote occupancy, transport queues and mirror presentation resources.
 pub(crate) mod state;
 
+pub(crate) mod explorer_navigation;
 pub(crate) mod server;
 
 pub(crate) mod agent_children;

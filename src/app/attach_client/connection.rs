@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use super::dispatch::{AttachSource, Outcome, dispatch_attach};
+use super::dispatch::{AttachSource, dispatch_attach};
 use super::mirror_objects::MirrorObjects;
 use super::navigation::{capture_focused_remote, restore_focus_after_delta};
 use super::pending;
@@ -40,43 +40,32 @@ impl App {
         endpoint: Option<tasty_remote::transport::AttachEndpoint>,
     ) -> anyhow::Result<()> {
         let own_port = self.services.own_ipc_port();
-        let mut endpoint = endpoint;
-        let outcome = dispatch_attach(own_port, port, workspace, AttachSource::User, || {
-            self.queue_mirror_connection(target, port, workspace, endpoint.take())
-        });
-        self.remote.retire_endpoint(endpoint);
-        match outcome {
-            Outcome::Connected(result) => result,
-            Outcome::RejectedSelf => anyhow::bail!("self attach is not supported"),
-        }
+        dispatch_attach(own_port, port, workspace, AttachSource::User, || {
+            self.queue_mirror_connection(target, port, workspace, endpoint)
+        })
     }
 
-    /// IPC `remote.attach`와 자동 attach의 연결도 같은 자기 포트 검사를 거친다(직접 포트만 해당한다).
-    /// 자기 포트면 연결을 시작하지 않고 끝점을 회수 스레드로 넘긴 뒤 None을 반환한다.
     pub(crate) fn queue_endpoint_mirror(
         &mut self,
         target: pending::PendingMirrorInstall,
         workspace: u32,
         endpoint: tasty_remote::transport::AttachEndpoint,
-    ) -> Option<anyhow::Result<()>> {
-        let own_port = self.services.own_ipc_port();
+    ) -> anyhow::Result<()> {
         let port = endpoint.port();
-        let mut endpoint = Some(endpoint);
-        let outcome = dispatch_attach(own_port, port, workspace, AttachSource::Endpoint, || {
-            self.queue_mirror_connection(target, port, workspace, endpoint.take())
-        });
-        self.remote.retire_endpoint(endpoint);
-        match outcome {
-            Outcome::Connected(result) => Some(result),
-            Outcome::RejectedSelf => None,
-        }
+        dispatch_attach(
+            self.services.own_ipc_port(),
+            port,
+            workspace,
+            AttachSource::Endpoint,
+            || self.queue_mirror_connection(target, port, workspace, Some(endpoint)),
+        )
     }
 
     pub(crate) fn dispatch_pending_gui_attach(&mut self) {
         let mut requests = Vec::new();
         for session in self.engines.all_sessions_mut() {
             requests.extend(
-                std::mem::take(&mut session.remote.pending_gui_attach)
+                std::mem::take(&mut session.remote.client.pending_gui_attach)
                     .into_iter()
                     .map(|request| (session.id, request)),
             );
@@ -102,12 +91,11 @@ impl App {
             target.manual = Some(format!("port {port} workspace {workspace}"));
             self.queue_direct_mirror_connection(target, port, workspace, record)
         }) {
-            Outcome::Connected(Ok(())) => return,
-            Outcome::Connected(Err(e)) => {
+            Ok(()) => return,
+            Err(e) => {
                 tracing::warn!("gui attach failed (port={port}, ws={workspace}): {e}");
                 e.to_string()
             }
-            Outcome::RejectedSelf => format!("attach target port {port} is this instance"),
         };
         crate::request_runs::finish(
             run,
@@ -275,7 +263,7 @@ impl App {
                 },
             });
             tracing::info!(
-                "gui attach: mirror workspace {local_ws_id} from 127.0.0.1:{port} (remote ws {workspace})"
+                "gui attach: mirror workspace {local_ws_id} (remote ws {workspace})"
             );
             self.probe_remote_home(local_ws_id);
             if target.row.is_none() && target.user && target.profile.is_some() {
@@ -395,7 +383,7 @@ impl App {
                     }
                     // 옛 연결의 mesh 캐시와 구독 기록을 비워 full texture를 다시 요청한다.
                     for &local in mapping.mesh.keys() {
-                        engine.remote.attach_mesh_frames.remove(local);
+                        engine.remote.client.attach_mesh_frames.remove(local);
                         main.attach_mesh_input.remove(&local);
                     }
                     let removed_documents = sess
@@ -593,6 +581,7 @@ impl App {
             for &local in locals.values() {
                 session
                     .remote
+                    .client
                     .attach_mesh_frames
                     .set_edit_support(local, false);
             }
@@ -759,13 +748,17 @@ pub(super) fn remove_mirror_workspace_from_engine(
         engine.forget_mirror_surface_attention(local);
         engine.forget_mirror_surface_cwd(local);
         engine.forget_mirror_surface_foreground(local);
-        engine.remote.explorer_sources.remove(local);
-        engine.remote.attach_mesh_frames.remove(local);
+        engine.remote.client.explorer_sources.remove(local);
+        engine.remote.client.attach_mesh_frames.remove(local);
         // 로컬 닫기 정리와 같이 soft 점유 등 이 surface의 점유 기록을 지운다.
         engine.forget_closed_surface(local);
         super::agent_children::forget_mirror_child(engine, local);
     }
-    engine.remote.mirror_capture_pastes.remove(&local_workspace);
+    engine
+        .remote
+        .client
+        .mirror_capture_pastes
+        .remove(&local_workspace);
     engine.remove_mirror_workspace(local_workspace);
     state.reconcile_presentation(engine);
     // mirror만 남았다면 원격 끊김 때문에 사용자 창을 닫는 대신 기본 workspace를 만든다.

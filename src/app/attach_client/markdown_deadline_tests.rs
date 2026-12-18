@@ -169,18 +169,19 @@ fn a_replaced_connection_fails_its_queued_unsent_requests_before_the_change_sign
     let mut sess = session_with_requests(Instant::now());
     let mut remote = crate::remote::state::RemoteState::new();
     for (local_surface_id, request_id) in [(LOCAL, 6), (LOCAL + 1, 7)] {
-        remote
-            .pending_markdown_content_forward
-            .push(crate::core::PendingMarkdownContentForward {
+        remote.client.pending_markdown_content_forward.push(
+            crate::core::PendingMarkdownContentForward {
                 user_wait: false,
                 admitted: Instant::now(),
                 local_surface_id,
                 request_id,
                 agent_origin: false,
-            });
+            },
+        );
     }
     let unsent = remote.discard_connection_requests(&HashMap::from([(30, LOCAL)]), 9_000);
     let left: Vec<u64> = remote
+        .client
         .pending_markdown_content_forward
         .iter()
         .map(|request| request.request_id)

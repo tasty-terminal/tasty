@@ -23,6 +23,7 @@ pub(super) fn entry_view(
 ) -> WorkspaceEntryView {
     let surface_ids = ws.all_surface_ids();
     let view = WorkspaceEntryView {
+        closing: false,
         loading_since: None,
         name: ws.name.clone(),
         subtitle: ws.subtitle.clone(),
@@ -120,7 +121,7 @@ pub fn draw_full_sidebar(
         .map(|(i, ws)| {
             entry_view(
                 &state.attach_notices,
-                state.pending_move,
+                state.move_slot.get(),
                 engine,
                 i,
                 ws,
@@ -132,7 +133,7 @@ pub fn draw_full_sidebar(
     let mut sections = build_category_sections(
         &state.attach_notices,
         &state.navigation,
-        state.pending_move,
+        state.move_slot.get(),
         engine,
         active_ws,
     );
@@ -544,9 +545,7 @@ pub(super) fn apply_attach_loading(
                 .entries
                 .iter()
                 .filter(|entry| {
-                    entry.workspace == workspace.id
-                        && !entry.receipt.finished()
-                        && entry.epoch.is_active()
+                    entry.workspace == workspace.id && !entry.receipt.finished() && entry.active()
                 })
                 .map(|entry| entry.receipt.admitted)
                 .chain(
@@ -570,8 +569,17 @@ pub(super) fn apply_attach_loading(
     };
     for (index, entry) in workspaces.iter_mut().enumerate() {
         entry.loading_since = since(index);
+        if !state.closing.is_empty()
+            && let Some(ws) = engine.workspace_at(index)
+        {
+            let ids = ws.all_surface_ids();
+            entry.closing = !ids.is_empty() && ids.iter().all(|id| state.closing.contains(id));
+        }
     }
     for section in sections.iter_mut().flatten() {
+        section
+            .entries
+            .retain(|(index, _)| !workspaces.get(*index).is_some_and(|row| row.closing));
         for (index, entry) in &mut section.entries {
             entry.loading_since = since(*index);
         }

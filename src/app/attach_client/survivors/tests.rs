@@ -119,6 +119,7 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
     );
     engine
         .remote
+        .client
         .attach_mesh_frames
         .update(local_10, vec![1, 2, 3], 1, 1, true, None);
     engine.set_mirror_surface_foreground(local_10, Some("claude".to_string()));
@@ -186,7 +187,12 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
         "옛 Terminal 객체는 즉시 제거돼야 한다"
     );
     assert!(
-        engine.remote.attach_mesh_frames.get(local_10).is_none(),
+        engine
+            .remote
+            .client
+            .attach_mesh_frames
+            .get(local_10)
+            .is_none(),
         "옛(terminal 시절의 무의미한) mesh frame 캐시도 제거돼야 한다"
     );
     assert_eq!(
@@ -313,7 +319,11 @@ fn merge_survivor_mapping_creates_terminal_when_mesh_survivor_converts_to_termin
     assert!(new2.is_empty(), "survivor 는 신규 취급되면 안 된다");
     assert!(term2.contains(&local_20));
     assert!(
-        !engine.remote.mirror_surface_cwd.contains_key(&local_20),
+        !engine
+            .remote
+            .client
+            .mirror_surface_cwd
+            .contains_key(&local_20),
         "kind 전환은 비-terminal 출발이어도 옛 cwd 를 버린다"
     );
     assert!(
@@ -1081,4 +1091,21 @@ fn resize_failure_after_reconnect_uses_the_original_attach_origin() {
         ui.sync_banner(&mut banners, Some(7), |_| Some("terminal".to_owned()));
         assert_eq!(banners.has_any(), origin == BannerOrigin::User);
     }
+}
+
+#[test]
+fn unknown_role_keeps_the_mapping_without_creating_a_terminal() {
+    let ids = test_ids();
+    let mut session = crate::state::tests::test_state().1;
+    let mut engine = session.borrow_mut();
+    supply_ids(&engine);
+    let (tx, _rx) = tasty_remote::connection::channel();
+    let surfaces = [serde_json::json!({"remote_id":77,"role":"future-widget","kind":"terminal"})];
+    let first = merge_through_unplaced(&HashMap::new(), &surfaces, &ids, &tx, &mut engine).unwrap();
+    let local = first.remote_to_local[&77];
+    assert!(!first.terminals.contains(&local));
+    let next =
+        merge_through_unplaced(&first.remote_to_local, &surfaces, &ids, &tx, &mut engine).unwrap();
+    assert_eq!(next.remote_to_local[&77], local);
+    assert!(!next.terminals.contains(&local));
 }

@@ -82,7 +82,7 @@ pub struct ConnectionTarget {
     /// 연결할 저장된 원격 행. 같은 행의 이전 시도를 대체한다. 수동 요청은 None이다.
     pub row: Option<u32>,
     /// 저장된 원격 행의 연결 대상.
-    pub binding: Option<tasty_model::RemoteBinding>,
+    pub binding: Option<tasty_attach_client::TargetKey>,
     /// 터널 없이 직접 건 포트의 연결 레코드 파일. 없으면 같은 사용자의 알려진 홈에서 찾는다.
     pub record: Option<std::path::PathBuf>,
 }
@@ -91,7 +91,7 @@ pub struct ConnectionTarget {
 /// [`super::transport::incompatible_message`], 상대가 이 인스턴스 자신이면
 /// [`super::transport::self_attach_message`], 조회한 상대와 다른 인스턴스에 닿았으면
 /// [`super::transport::target_changed_message`]로 사유를 남긴다. 라이브러리가 SSH 채널이 닫힌 것을 원격
-/// 포트에 리스너가 없다고 판정했으면 그 안내([`tasty_ssh::RemoteListenerAbsent`])를 앞에 두고 원래 원인을
+/// 포트에 리스너가 없다고 판정했으면 그 안내([`crate::ssh::RemoteListenerAbsent`])를 앞에 두고 원래 원인을
 /// 뒤에 붙인다.
 fn connect_failure_message(error: anyhow::Error) -> String {
     if tasty_ipc::remote_link::is_incompatible(&error) {
@@ -107,10 +107,10 @@ fn connect_failure_message(error: anyhow::Error) -> String {
     {
         return super::transport::target_changed_message();
     }
-    match tasty_ssh::listener_absent_port(&error) {
+    match crate::ssh::listener_absent_port(&error) {
         Some(remote_port) => format!(
             "{:#}",
-            error.context(tasty_ssh::RemoteListenerAbsent { remote_port })
+            error.context(crate::ssh::RemoteListenerAbsent { remote_port })
         ),
         None => error.to_string(),
     }
@@ -329,10 +329,10 @@ mod tests {
         use tasty_ipc::remote_link::{HandshakeError, LinkError};
         tasty_i18n::init("en");
         let absent = anyhow::Error::new(LinkError::from(HandshakeError::RemoteListenerAbsent(
-            tasty_ssh::LibraryListenerAbsent { remote_port: 4321 },
+            crate::ssh::LibraryListenerAbsent { remote_port: 4321 },
         )));
         let message = connect_failure_message(absent);
-        let expected = tasty_ssh::RemoteListenerAbsent { remote_port: 4321 }.to_string();
+        let expected = crate::ssh::RemoteListenerAbsent { remote_port: 4321 }.to_string();
         assert!(message.starts_with(&expected), "{message}");
 
         let closed = anyhow::Error::new(LinkError::from(HandshakeError::PeerClosed));

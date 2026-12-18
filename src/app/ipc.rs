@@ -3,6 +3,8 @@
 
 mod app_methods;
 #[cfg(all(debug_assertions, feature = "gui"))]
+mod debug_display;
+#[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_egui_clipboard;
 #[cfg(debug_assertions)]
 mod debug_egui_key;
@@ -22,8 +24,10 @@ mod debug_toast;
 mod debug_webview_snapshot;
 #[cfg(all(debug_assertions, feature = "gui"))]
 mod debug_window_list;
+pub(super) mod pin_list;
 mod routing;
 mod window_required;
+mod window_tree;
 
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub(crate) use debug_settings::warn_unknown_debug_tabs;

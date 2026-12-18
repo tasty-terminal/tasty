@@ -11,8 +11,8 @@ pub(super) fn relay_subscribed_mesh(
     stream_hub: &StreamHub,
 ) -> Vec<MeshViewUpdate> {
     let mut updates = Vec::new();
-    for sid in engine.remote.mesh_mirror.active_surface_ids() {
-        let Some(ctx) = engine.remote.mesh_mirror.get(sid) else {
+    for sid in engine.remote.host.mesh_mirror.active_surface_ids() {
+        let Some(ctx) = engine.remote.host.mesh_mirror.get(sid) else {
             continue;
         };
         let client_id = ctx.client_id;
@@ -23,18 +23,18 @@ pub(super) fn relay_subscribed_mesh(
         let focused = ctx.focused;
 
         let modifiers = ctx.last_modifiers;
-        let need_full = engine.remote.mesh_mirror.take_need_full_textures(sid);
+        let need_full = engine.remote.host.mesh_mirror.take_need_full_textures(sid);
         // 컨텍스트 전송은 기존 로컬 경로가 맡으며 여기서는 변경 표시만 비운다.
-        let _ = engine.remote.mesh_mirror.take_dirty(sid);
+        let _ = engine.remote.host.mesh_mirror.take_dirty(sid);
 
         if !engine
             .as_ref()
             .attached_mesh_context_is_current(sid, stream_hub)
         {
-            engine.remote.mesh_mirror.remove(sid);
+            engine.remote.host.mesh_mirror.remove(sid);
             continue;
         }
-        let events = engine.remote.mesh_mirror.take_pending_events(sid);
+        let events = engine.remote.host.mesh_mirror.take_pending_events(sid);
         let bootstrap = mgr.egui_mesh_frame(sid).is_none();
         if bootstrap || !events.is_empty() {
             let Some(ms) = engine.surface_object(sid).and_then(|surface| {
@@ -42,7 +42,7 @@ pub(super) fn relay_subscribed_mesh(
                     .as_any()
                     .downcast_ref::<crate::runtime::egui_mesh_surface::EguiMeshSurface>()
             }) else {
-                engine.remote.mesh_mirror.remove(sid);
+                engine.remote.host.mesh_mirror.remove(sid);
                 continue;
             };
             let plugin_id = ms.plugin_id.clone();
@@ -166,6 +166,10 @@ mod tests {
         ]);
         let (_, mut engine_session) = crate::state::tests::test_state_from_model(model);
         let mut engine = engine_session.borrow_mut();
+        crate::runtime::surface_registry::egui_mesh::register_test_mesh_owner(
+            &engine.runtime.surface_registry,
+            "com.example.demo",
+        );
         engine.install_surface_object(
             surface_id,
             Box::new(EguiMeshSurface::new(
@@ -189,7 +193,7 @@ mod tests {
             .find_surface_by_id(surface_id)
             .unwrap()
             .activation_generation;
-        engine.remote.mesh_mirror.upsert(
+        engine.remote.host.mesh_mirror.upsert(
             surface_id,
             client_id,
             grant.granted_seq,

@@ -67,6 +67,9 @@ impl JournalApplication {
         (self.wake)();
     }
 
+    pub(crate) fn deleting_display(&self, id: DisplayId) -> bool {
+        self.retirements.kept.contains_key(&id)
+    }
     pub(crate) fn has_pending_retirements(&self) -> bool {
         (!self.retirements.pending.is_empty() || !self.retirements.kept.is_empty())
             && !self.is_halted()
@@ -123,8 +126,11 @@ impl JournalApplication {
         std::mem::take(&mut self.retirements.completed)
     }
 
-    /// Failed View creation must not delete a successfully resumed slot. Only its process owner ends.
-    pub(crate) fn release_failed_opening(&mut self, id: EngineId, binding: EngineBinding) {
+    /// Release a closed or failed View without retiring its persistent layout.
+    pub(crate) fn release_preserving_layout(&mut self, id: EngineId, binding: EngineBinding) {
+        if self.retirements.completed.contains(&id) || self.retirements.pending.contains_key(&id) {
+            return;
+        }
         self.retire_engine(id, binding, true);
         if let Some(pending) = self.retirements.pending.get_mut(&id) {
             pending.preserve_stream = true;
@@ -160,16 +166,6 @@ impl JournalApplication {
             .collect();
         self.submit_kept_retirements(open)?;
         for id in ready {
-            if self
-                .retirements
-                .pending
-                .get(&id)
-                .is_some_and(|pending| pending.preserve_stream)
-            {
-                self.retirements.pending.remove(&id);
-                self.retirements.completed.push(id);
-                continue;
-            }
             let retirement = self
                 .retirements
                 .pending
@@ -178,7 +174,11 @@ impl JournalApplication {
             let ticket = self.next_ticket;
             match self.worker.submit(Request {
                 ticket,
-                work: Work::RetireEngine(retirement.binding.clone()),
+                work: if retirement.preserve_stream {
+                    Work::ReleaseBinding(retirement.binding.clone())
+                } else {
+                    Work::RetireEngine(retirement.binding.clone())
+                },
             }) {
                 Ok(()) => {
                     retirement.ticket = Some(ticket);
@@ -287,7 +287,8 @@ impl JournalApplication {
             return Ok(false);
         };
         match result {
-            Ok(ResultValue::Executed(_)) => {}
+            Ok(ResultValue::Executed(_)) if !self.retirements.pending[&id].preserve_stream => {}
+            Ok(ResultValue::BindingReleased) if self.retirements.pending[&id].preserve_stream => {}
             Err(error) => return Err(format!("engine retirement failed: {error}")),
             _ => return Err("engine retirement returned another completion".into()),
         }

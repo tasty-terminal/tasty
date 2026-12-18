@@ -88,7 +88,7 @@ fn another_clients_hard_hold_blocks_the_remote_close() {
     session
         .live
         .occupancy
-        .acquire_workspace(workspace, &terminals[..1], &terminals, 7)
+        .acquire_workspace(workspace, &terminals[..1], &terminals[..1], 7)
         .unwrap();
     session.live.occupancy.acquire(terminals[1], 8).unwrap();
     let held = Cause::RemoteHolder {

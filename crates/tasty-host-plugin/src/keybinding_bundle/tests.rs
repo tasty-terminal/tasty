@@ -10,6 +10,8 @@ fn ids(v: &[&str]) -> Vec<String> {
 /// 일반 키·빠른 전환·스크립트 값을 모두 바꿔 직렬화와 복원 결과를 비교한다.
 fn heavily_edited() -> KeybindingSettings {
     let mut kb = KeybindingSettings::preset_mac();
+    kb.sub_events[8].key = "extra+tab".into();
+    kb.sub_events[8].combo.push("ctrl+f23".into());
     assert!(kb.add_binding("new_tab", "ctrl+alt+t".into()));
     assert!(kb.set_tab_slot_key(0, "q"));
     assert!(kb.set_workspace_slot_key(8, "z"));
@@ -336,4 +338,33 @@ fn the_encoded_file_is_human_readable() {
     assert!(text.contains("[keybindings]"));
     assert!(text.contains("[plugin_keybindings.\"com.example.explorer\"."));
     assert!(text.contains("[[keybindings.script_bindings]]"));
+}
+
+#[test]
+fn missing_or_malformed_sub_events_never_clear_current_slots() {
+    let env = DecodeEnv {
+        installed_plugin_ids: &[],
+        known_script_ids: None,
+    };
+    let encoded = encode(&KeybindingSettings::default(), &Default::default()).unwrap();
+    assert!(decode(&encoded, &env).unwrap().has_sub_events);
+    let mut doc: toml::Value = toml::from_str(&encoded).unwrap();
+    doc["keybindings"]
+        .as_table_mut()
+        .unwrap()
+        .remove("sub_events");
+    assert!(
+        !decode(&toml::to_string(&doc).unwrap(), &env)
+            .unwrap()
+            .has_sub_events
+    );
+    doc["keybindings"]
+        .as_table_mut()
+        .unwrap()
+        .insert("sub_events".into(), toml::Value::Array(vec![]));
+    assert!(
+        !decode(&toml::to_string(&doc).unwrap(), &env)
+            .unwrap()
+            .has_sub_events
+    );
 }

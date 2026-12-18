@@ -369,6 +369,34 @@ fn a_request_channel_reaches_the_command_queue_with_workspace_overview() {
     served.join().expect("served");
 }
 
+#[test]
+fn a_browse_rejection_preserves_the_authenticated_peer_error() {
+    let server = server();
+    let (client, served) = server.dial(|port, token| {
+        let (dir, config) = quiet_dialer();
+        (dial_request_on(port, token, &config), dir)
+    });
+    let (client, _dir) = (client.0.expect("a request channel"), client.1);
+    let request = thread::spawn(move || tasty_remote::browse::list_on(&client));
+    let mut cmd = server
+        .commands
+        .1
+        .recv_timeout(WAIT)
+        .expect("workspace overview");
+    cmd.mark_dequeued();
+    assert_eq!(cmd.request.method, "workspace.overview");
+    let id = cmd.request.id.clone().unwrap_or_default();
+    cmd.response_tx
+        .send(JsonRpcResponse::error(id, -32001, "permission_denied"))
+        .unwrap();
+    let error = request.join().unwrap().expect_err("remote rejection");
+    let Some(remote_link::RequestError::Remote(payload)) = error.downcast_ref() else {
+        panic!("{error:#}")
+    };
+    assert_eq!(payload["message"], "permission_denied");
+    served.join().expect("served");
+}
+
 /// Given 거는 쪽이 Ping을 보내지 않는 요청 채널 When 받는 쪽의 읽기 제한이 지나 받는 쪽이 채널을 끝내면
 /// Then 연결 스레드가 끝나고, 클라이언트의 다음 호출은 `Closed` 또는 `Io`다. 수신 스레드가 종료를
 /// 게시하기 전에 쓰기가 먼저 실패할 수 있어 둘 중 어느 쪽인지는 정하지 않는다.
@@ -536,4 +564,193 @@ fn a_bulk_is_accepted_only_under_the_parent_its_grant_names() {
         (0..other + 8).all(|id| server.ctx.hub.bulk_binding(id) != Some((7, other))),
         "the refused bulk left a binding"
     );
+}
+
+#[test]
+fn approved_reverse_workspace_sends_the_provider_descriptor_and_releases_on_drop() {
+    reverse_workspace_round(true);
+}
+
+#[test]
+fn a_mirror_detach_does_not_restart_the_offer() {
+    reverse_workspace_round(false);
+}
+
+fn reverse_workspace_round(interrupt: bool) {
+    let server = server();
+    let provider = self::server();
+    let (_state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    let workspace = engine.workspace_at(0).unwrap().id;
+    let port = server.port();
+    let token = server.token.clone();
+    let ctx = provider.ctx.clone();
+    let dialer = thread::spawn(move || {
+        let (_dir, config) = quiet_dialer();
+        let endpoint = loopback_endpoint(port, token, WAIT);
+        let cancel = AttemptCancel::new();
+        let channel = endpoint.connect_more(&cancel).unwrap();
+        let offer = remote_link::ProviderLink::offer(
+            remote_link::Connection { channel, endpoint },
+            &config,
+            AttachTarget::Workspace(workspace),
+            &cancel,
+            &ctx.hub,
+        )
+        .unwrap();
+        TcpIpcServer::run_stream_link(offer, &ctx, WAIT, None)
+    });
+    let (socket, _) = server.listener.accept().unwrap();
+    let mut channel = remote_link::RawChannel::from_tcp(socket).unwrap();
+    let line = remote_link::read_first_line(
+        &mut channel,
+        remote_link::MAX_HANDSHAKE_LINE,
+        std::time::Instant::now() + WAIT,
+    )
+    .unwrap();
+    let config = server
+        .remote
+        .as_ref()
+        .unwrap()
+        .config_for(WAIT)
+        .with_role_proposals(|proposal| proposal.accept());
+    let remote_link::Accepted::Link(mirror) =
+        remote_link::accept_handshake(channel, &line, Vec::new(), &config, &AttemptCancel::new())
+            .unwrap()
+    else {
+        panic!("no link")
+    };
+    assert!(mirror.peer().local_holds());
+
+    let StreamInbound::AttachWorkspaceRequest {
+        client_id,
+        target_workspace_id,
+    } = provider.inbound.recv_timeout(WAIT).unwrap()
+    else {
+        panic!("missing attach")
+    };
+    assert_eq!(workspace, target_workspace_id);
+    assert!(engine.attach_workspace_for_stream(workspace, client_id, &provider.ctx.hub));
+    let mirror = tasty_remote::transport::PreparedConnection::from_offer(
+        *mirror,
+        Arc::new(|| {}),
+        |_| None,
+        WAIT,
+    )
+    .unwrap();
+    assert_eq!(mirror.remote_workspace, workspace);
+    assert!(!mirror.surfaces.is_empty());
+    assert!(mirror.transport.endpoint.is_none());
+    assert_eq!(
+        engine.live.occupancy.workspace_holder(workspace),
+        Some(client_id)
+    );
+    assert_eq!(server.ctx.hub.client_count(), 0);
+    if interrupt {
+        reverse_bulk_round(
+            &server,
+            &provider,
+            &config,
+            mirror.transport.workers.bulk_opener(),
+            workspace,
+            client_id,
+        );
+        mirror.transport.workers.close_socket();
+    } else {
+        mirror
+            .transport
+            .frame_tx
+            .send(tasty_remote::client_session::OutFrame {
+                tag: tasty_ipc::stream::StreamTag::Detach,
+                payload: Vec::new(),
+            })
+            .expect("queue intentional detach");
+    }
+    assert_eq!(dialer.join().unwrap(), interrupt);
+    drop(mirror);
+    assert!(
+        provider.inbound.try_iter().any(
+            |msg| matches!(msg,StreamInbound::Disconnected{client_id:ended} if ended==client_id)
+        )
+    );
+    engine.live.occupancy.release_all_for_client(client_id);
+    assert_eq!(engine.live.occupancy.workspace_holder(workspace), None);
+    assert_eq!(provider.ctx.hub.client_count(), 0);
+}
+
+fn reverse_bulk_round(
+    server: &Server,
+    provider: &Server,
+    config: &remote_link::AcceptConfig,
+    opener: tasty_ipc::client::BulkOpener,
+    workspace: u32,
+    client_id: u32,
+) {
+    use tasty_ipc::stream::{StreamFrame, StreamTag};
+
+    assert!(
+        opener
+            .open(workspace.wrapping_add(1), &AttemptCancel::new())
+            .is_err()
+    );
+    let cancelled = AttemptCancel::new();
+    cancelled.cancel();
+    assert!(opener.open(workspace, &cancelled).is_err());
+    let task = thread::spawn(move || opener.open(workspace, &AttemptCancel::new()));
+    server.listener.set_nonblocking(true).unwrap();
+    let deadline = std::time::Instant::now() + WAIT;
+    let socket = loop {
+        if let Ok((socket, _)) = server.listener.accept() {
+            break socket;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "provider did not open bulk"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    socket.set_nonblocking(false).unwrap();
+    let mut channel = remote_link::RawChannel::from_tcp(socket).unwrap();
+    let line =
+        remote_link::read_first_line(&mut channel, remote_link::MAX_HANDSHAKE_LINE, deadline)
+            .unwrap();
+    let remote_link::Accepted::Bulk(reply) =
+        remote_link::accept_handshake(channel, &line, Vec::new(), config, &AttemptCancel::new())
+            .unwrap()
+    else {
+        panic!("expected bulk")
+    };
+    tasty_ipc::client::stream::reverse::deliver(reply);
+    let mut bulk = task.join().unwrap().unwrap();
+    bulk.send(StreamTag::Data, b"from mirror").unwrap();
+    let id = loop {
+        if let StreamInbound::Frame {
+            client_id: id,
+            frame,
+        } = provider.inbound.recv_timeout(WAIT).unwrap()
+            && frame.tag == StreamTag::Data
+        {
+            assert_eq!(frame.payload, b"from mirror");
+            break id;
+        }
+    };
+    assert_eq!(
+        provider.ctx.hub.bulk_binding(id),
+        Some((workspace, client_id))
+    );
+    provider.ctx.hub.push(
+        id,
+        StreamFrame {
+            tag: StreamTag::Data,
+            payload: b"from provider".to_vec(),
+        },
+    );
+    assert_eq!(bulk.recv().unwrap().payload, b"from provider");
+    bulk.send(StreamTag::Detach, &[]).unwrap();
+    drop(bulk);
+    let deadline = std::time::Instant::now() + WAIT;
+    while provider.ctx.hub.bulk_binding(id).is_some() {
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
 }

@@ -20,6 +20,7 @@ mod mirror_objects;
 mod mirror_visibility;
 mod navigation;
 mod notification_sounds;
+pub(crate) mod offers;
 pub(crate) mod op_runs;
 mod output;
 pub(crate) mod pending;

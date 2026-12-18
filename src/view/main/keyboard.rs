@@ -215,6 +215,16 @@ impl MainView {
         edit_judged: bool,
         bindings: &mut WindowPluginBindings,
     ) -> bool {
+        self.dispatch_key_commands(engine, &event.logical_key, edit_judged, bindings)
+    }
+
+    pub(super) fn dispatch_key_commands(
+        &mut self,
+        engine: &EngineRead<'_>,
+        logical: &Key,
+        edit_judged: bool,
+        bindings: &mut WindowPluginBindings,
+    ) -> bool {
         use crate::adapters::ui::input::key_level::BindingSite;
         use crate::adapters::ui::input::key_nodes::KeyDecision;
         use crate::adapters::ui::input::key_route::KeyReceiver;
@@ -247,7 +257,7 @@ impl MainView {
                 )
             {
                 self.presentation.double_tap.on_key_event(
-                    &event.logical_key,
+                    logical,
                     true,
                     self.base.gpu.event_arrival(),
                 );
@@ -343,7 +353,7 @@ impl MainView {
             return false;
         };
         let visible = engine.as_ref().visible_terminal(vi_sid).is_some();
-        let minimized = engine.live.display_modes.is_minimized(vi_sid);
+        let minimized = engine.live.suppresses_body_input(vi_sid);
         let focused = self.state.focused_surface_id(engine);
         match vi_key_step(vi_sid, visible, minimized, receiver, overlay_open, focused) {
             ViKeyStep::End => {
@@ -387,6 +397,23 @@ impl MainView {
         // IME 조합 중에도 Ctrl+문자 입력을 위해 물리 키를 사용한다.
         let terminal_key = self.shortcut_lookup_key(event);
 
+        self.send_terminal_key(
+            engine,
+            sid,
+            &terminal_key,
+            text_for_terminal,
+            self.base.state.modifiers,
+        );
+    }
+
+    pub(super) fn send_terminal_key(
+        &mut self,
+        engine: &EngineRead<'_>,
+        sid: u32,
+        terminal_key: &Key,
+        text_for_terminal: &Option<winit::keyboard::SmolStr>,
+        modifiers: ModifiersState,
+    ) {
         // Option as Meta 설정은 macOS에만 있으므로 다른 플랫폼은 false를 쓴다.
         #[cfg(target_os = "macos")]
         let option_as_meta = engine.settings.general.option_as_meta;
@@ -411,12 +438,7 @@ impl MainView {
         });
 
         if let Some(rs) = read_state {
-            let outcome = decide_key_to_terminal(
-                rs,
-                &terminal_key,
-                text_for_terminal,
-                self.base.state.modifiers,
-            );
+            let outcome = decide_key_to_terminal(rs, terminal_key, text_for_terminal, modifiers);
 
             for payload in outcome.payloads {
                 let payload = match payload {
@@ -771,7 +793,7 @@ impl tasty_view::surface_key::SurfaceKeyPort for SurfaceKeyHost<'_, '_> {
         self.view.record_typing_intent(self.engine, id);
     }
     fn body_input_closed(&self, id: u32) -> bool {
-        self.engine.live.display_modes.is_minimized(id)
+        self.engine.live.suppresses_body_input(id)
     }
 }
 

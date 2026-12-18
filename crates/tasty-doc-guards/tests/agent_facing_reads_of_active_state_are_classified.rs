@@ -243,7 +243,7 @@ const ROSTER: &[(&str, Kind, usize, &str)] = &[
     (
         "src/adapters/ipc/handler.rs",
         Report,
-        11,
+        12,
         "system_info와 workspace/category/pane/tab/tree 응답에 해당 View의 선택 상태를 보고한다",
     ),
     (
@@ -291,8 +291,8 @@ const ROSTER: &[(&str, Kind, usize, &str)] = &[
     (
         "src/app/dispatch_domain.rs",
         Projection,
-        1,
-        "지연 완료 continuation의 원 selection generation을 고정한다. 실제 선택 변경은 user origin과 원 View를 다시 검사한다",
+        3,
+        "사용자 생성 요청의 임시 레이아웃과 cwd 원본을 정할 때 같은 View의 navigation을 읽고, 지연 완료 continuation의 원 selection generation을 고정한다. 실제 선택 변경은 user origin과 원 View를 다시 검사한다",
     ),
 ];
 

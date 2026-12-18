@@ -88,6 +88,7 @@ fn rows_sort_by_priority_then_id_and_host_rows_are_locked() {
 fn the_same_short_name_replaces_the_earlier_user_handler() {
     let (reg, catalog) = registry();
     reg.upsert_user_handler(UserHandlerUpsertDecl {
+        open_placement: Default::default(),
         id: "user/v".into(),
         detector: Some("html".into()),
         priority: Some(70),

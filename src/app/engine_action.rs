@@ -172,6 +172,18 @@ pub(crate) enum EngineAction {
     },
     #[cfg(feature = "gui")]
     DetachSurface { surface: u32, grant: u64 },
+    #[cfg(feature = "gui")]
+    PreviewHeld {
+        surface: u32,
+        grant: u64,
+        show: bool,
+    },
+    #[cfg(feature = "gui")]
+    ShareStructure {
+        workspace: u32,
+        grant: u64,
+        shared: bool,
+    },
     DetachWorkspace {
         workspace: u32,
         holder: u32,
@@ -230,7 +242,7 @@ impl EngineAction {
                     .as_ref()
                     .is_none_or(|target| target.current(&engine.as_ref()))
                 {
-                    engine.remote.pending_screenshot_captures.push((
+                    engine.remote.client.pending_screenshot_captures.push((
                         *mirror_workspace,
                         view.clone(),
                         *destination,
@@ -240,7 +252,11 @@ impl EngineAction {
             #[cfg(feature = "gui")]
             Self::ImageUpload { target, request } => {
                 if target.current(&engine.as_ref()) {
-                    engine.remote.pending_image_uploads.push(request.clone());
+                    engine
+                        .remote
+                        .client
+                        .pending_image_uploads
+                        .push(request.clone());
                 }
             }
             #[cfg(feature = "gui")]
@@ -280,6 +296,31 @@ impl EngineAction {
                     .is_some_and(|lock| lock.granted_seq == *grant)
                 {
                     engine.release_occupancy(*surface);
+                }
+            }
+            #[cfg(feature = "gui")]
+            Self::PreviewHeld {
+                surface,
+                grant,
+                show,
+            } => {
+                engine
+                    .live
+                    .occupancy
+                    .set_readonly_view(*surface, *grant, *show);
+            }
+            #[cfg(feature = "gui")]
+            Self::ShareStructure {
+                workspace,
+                grant,
+                shared,
+            } => {
+                if !engine
+                    .live
+                    .occupancy
+                    .set_shared_structure(*workspace, *grant, *shared)
+                {
+                    tracing::debug!("workspace control request expired with its grant");
                 }
             }
             Self::DetachWorkspace {
@@ -322,7 +363,11 @@ impl EngineAction {
                         .as_ref()
                         .is_none_or(|target| target.current(&engine.as_ref()))
                 {
-                    engine.remote.pending_list_dir_forward.push(request.clone());
+                    engine
+                        .remote
+                        .client
+                        .pending_list_dir_forward
+                        .push(request.clone());
                 }
             }
         }
@@ -363,6 +408,7 @@ impl EngineAction {
             }
             engine
                 .remote
+                .client
                 .pending_image_uploads
                 .push(crate::core::PendingImageUpload {
                     origin_view: view.clone(),
@@ -374,7 +420,7 @@ impl EngineAction {
                 });
         } else {
             // 파일 저장은 App worker 가 하고, 완료 때 이 대상을 다시 확인해 경로를 입력한다.
-            engine.remote.pending_image_saves.push(
+            engine.remote.client.pending_image_saves.push(
                 crate::app::image_jobs::paste::PendingImageSave {
                     target: target.clone(),
                     origin_view: view.clone(),
@@ -449,6 +495,8 @@ impl EngineAction {
             })
         {
             explorer.active_tab_mut().set_cwd(folder.clone());
+            #[cfg(feature = "gui")]
+            engine.publish_explorer_navigation(target.surface_id());
             engine.mark_layout_dirty();
         }
     }

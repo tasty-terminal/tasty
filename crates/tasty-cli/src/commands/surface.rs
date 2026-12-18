@@ -4,6 +4,15 @@ use clap::Subcommand;
 
 #[derive(Subcommand)]
 pub enum SurfaceCommands {
+    /// Stop or restart a local surface in its current slot
+    Power {
+        /// Target surface ID
+        #[arg(long)]
+        surface: u32,
+        /// Power state
+        #[arg(value_parser=["on","off"])]
+        state: String,
+    },
     /// Open a file in an existing surface using a registered kind
     OpenFile {
         /// Target surface ID

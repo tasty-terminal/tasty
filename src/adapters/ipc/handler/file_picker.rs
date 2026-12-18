@@ -588,7 +588,7 @@ mod tests {
         assert!(engine.matches_mirror_projection(ws_id, projection));
         assert!(target.is_none());
         assert!(
-            engine.remote.pending_list_dir_forward.is_empty(),
+            engine.remote.client.pending_list_dir_forward.is_empty(),
             "View only queues an App request"
         );
     }

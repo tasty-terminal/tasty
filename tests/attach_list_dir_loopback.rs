@@ -113,3 +113,93 @@ fn list_dir_request_rejected_without_workspace_occupancy() {
     );
     assert!(result["entries"].is_null(), "no entries on rejection");
 }
+
+#[test]
+#[should_panic(expected = "workspace data preceded the descriptor")]
+fn conformance_rejects_snapshot_before_workspace_descriptor() {
+    // 첫 프레임에서 패닉해야 하므로 정상 반환값을 사용하지 않는다.
+    let _ = attach_common::workspace_opening_frame((attach_common::TAG_DATA, vec![]), 7);
+}
+
+#[test]
+#[should_panic(expected = "unexpected first workspace event")]
+fn conformance_rejects_resize_before_workspace_descriptor() {
+    // 첫 프레임에서 패닉해야 하므로 정상 반환값을 사용하지 않는다.
+    let _ = attach_common::workspace_opening_frame(
+        (
+            attach_common::TAG_CONTROL,
+            br#"{"event":"resize"}"#.to_vec(),
+        ),
+        7,
+    );
+}
+
+#[test]
+fn explorer_tabs_survive_disconnect_and_ignore_a_prior_grant() {
+    let server = common::shared();
+    let ws = server.create_workspace("explorer-navigation");
+    let pane = server.first_pane_id_in_workspace(ws.id);
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path();
+    let child = root.join("child");
+    std::fs::create_dir(&child).unwrap();
+    let tab = server.call(
+        "tab.create",
+        json!({"pane_id":pane,"type":"explorer","path":root}),
+    );
+    let sid = tab["surface_id"].as_u64().unwrap();
+    let open = || {
+        let (stream, descriptor) =
+            attach_common::open_workspace_attach_with_descriptor(server.port(), ws.id);
+        let nav = descriptor["surfaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["remote_id"] == sid)
+            .expect("explorer row")["explorer_navigation"]
+            .clone();
+        assert!(!nav.is_null(), "{descriptor}");
+        (stream, nav)
+    };
+    let release = |stream: attach_common::AttachStream| {
+        drop(stream);
+        assert!(tasty_utils::test_wait::holds_by(
+            std::time::Instant::now() + common::RESPONSE_WAIT,
+            || {
+                server.call("attach.list", json!({}))["workspaces"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .all(|w| w["workspace_id"] != ws.id)
+            }
+        ));
+    };
+    let (mut stream, initial) = open();
+    let mut next = initial.clone();
+    next["active"] = json!(1);
+    next["tabs"] = json!([[root, child], [child, root]]);
+    let send = |stream: &mut attach_common::AttachStream, state: &serde_json::Value| {
+        write_control_frame(
+            stream,
+            &json!({"event":"explorer_navigation","surface_id":sid,"state":state}),
+        );
+        write_control_frame(
+            stream,
+            &json!({"event":"list_dir_request","request_id":73,"dir":root}),
+        );
+        assert_eq!(
+            wait_for_control_event(stream, "list_dir_result")["ok"],
+            true
+        );
+    };
+    send(&mut stream, &next);
+    release(stream);
+    let (mut stream, restored) = open();
+    assert_ne!(restored["grant"], initial["grant"]);
+    assert_eq!(restored["tabs"], next["tabs"]);
+    assert_eq!(restored["active"], 1);
+    send(&mut stream, &initial);
+    release(stream);
+    let (_stream, latest) = open();
+    assert_eq!(latest["tabs"], next["tabs"]);
+}
