@@ -107,6 +107,11 @@ jobs:
       # Windows 전용 분기와 플랫폼 의존 동작을 검사한다.
       # --no-fail-fast로 한 테스트 바이너리가 실패해도 나머지 결과를 수집한다.
       # 문서·소스 가드 패키지의 단위 시험은 아래 패키지 전체 실행에서 한 번 돌린다.
+      # Run the WebView message delivery script in the GUI unit tests.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: cargo test (unit)
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         shell: pwsh

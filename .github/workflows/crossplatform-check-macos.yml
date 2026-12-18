@@ -63,6 +63,11 @@ jobs:
           fi
 
       # macOS 전용 분기를 포함한 단위 테스트를 실행한다.
+      # Run the WebView message delivery script in the GUI unit tests.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: cargo test (macos, gui, unit)
         run: cargo test --workspace --lib --bins --locked --no-fail-fast
 

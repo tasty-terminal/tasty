@@ -74,7 +74,7 @@ const RAISED: (Tok, Tok, Tok) = (Tok::SurfaceRaised, Tok::BorderFrame, Tok::Bord
 const PANEL: (Tok, Tok, Tok) = (Tok::BgPanel, Tok::BorderFrame, Tok::BorderFrame);
 const BY_CONTENT: (Tok, Tok, Tok) = (Tok::Transparent, Tok::Transparent, Tok::Transparent);
 
-/// 공통 정의와 Linux 전용 폴백 메뉴, 설정 창의 단축키 충돌 팝업.
+/// 공통 정의와 폴백 메뉴, 설정 창의 단축키 충돌 팝업.
 const EXPECTED: &[Row] = &[
     row("screenshot_queue", false, true, true, PANEL),
     row("notifications", false, true, true, PANEL),
@@ -224,8 +224,8 @@ fn the_table_covers_every_declared_popup_once() {
     let ids: Vec<&str> = declared().iter().map(|(id, _)| *id).collect();
     assert_eq!(
         ids.len(),
-        38 + usize::from(cfg!(target_os = "linux")),
-        "공통 정의와 Linux 전용 메뉴 및 설정 창의 단축키 충돌 확인"
+        39,
+        "공통 정의와 폴백 메뉴 및 설정 창의 단축키 충돌 확인"
     );
     let mut sorted = ids.clone();
     sorted.sort_unstable();

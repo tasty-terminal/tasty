@@ -1445,8 +1445,8 @@ mod tests {
             .collect();
         assert_eq!(
             anchored.len(),
-            5 + usize::from(cfg!(target_os = "linux")),
-            "tools_menu·search_bar·배너 더보기 메뉴·단축키 도움말·복원 안내·Linux 폴백 메뉴"
+            6,
+            "tools_menu·search_bar·배너 더보기 메뉴·단축키 도움말·복원 안내·폴백 메뉴"
         );
         for def in anchored {
             assert!(

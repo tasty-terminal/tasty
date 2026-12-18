@@ -954,6 +954,8 @@ grep -E '^test result:' gui-unit.log | grep -vc ' ok\.'
 
 `host_api::webview::same_document`의 `href_script_reports_only_fragment_moves_within_one_document`는 WebView 판정 스크립트를 node로 실제 실행한다. Linux의 `gui` 조합에서 컴파일하며 node가 없으면 실패한다. `crossplatform-check.yml`의 `check-linux-gui`와 `test.yml`의 `test-linux-x64`는 시험 전에 `actions/setup-node`로 node를 준비한다. 다른 잡에 Linux GUI 단위 시험을 추가하면 같은 단계를 넣는다.
 
+`post_message_native_script_rechecks_document_before_parsing_json`은 WebView 메시지를 전달할 때 문서가 바뀌면 메시지를 버리는지 node로 확인한다. Windows와 macOS의 GUI 단위 시험도 이 스크립트를 실행하므로 두 잡 모두 시험 전에 Node.js 22를 준비한다.
+
 `check-headless`도 `actions/setup-node`를 실행한다. `typed_int64_outputs_survive_javascript_through_ipc_and_cli` 통합 시험에서 실제 JavaScript JSON 왕복을 사용한다. 로컬 Linux에서 기본 기능으로 `cargo test --lib`를 실행할 때도 node가 PATH에 있어야 한다.
 
 ### GUI 테스트를 실행하고 해석하는 조건
