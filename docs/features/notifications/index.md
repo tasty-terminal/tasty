@@ -46,7 +46,7 @@ Tasty 자체가 남기는 호스트 알림(저장소 초기화 실패, headless 
 
 surface에서 온 새 알림은 해당 surface의 `AttentionStore`에도 주의 표시를 요청한다. 알림 기록과 주의
 표시는 서로 다른 저장소이며, 사이드바 배지는 읽지 않은 알림 수가 아니라 주의 표시가 있는
-surface 수(`attention_count`)를 보여준다. 자세한 규칙은 [surface-highlight](../surface-highlight/index.md)를 따른다.
+surface 수(`needs_input_count`·`completion_count`)를 보여준다. 자세한 규칙은 [surface-highlight](../surface-highlight/index.md)를 따른다.
 
 ### 플러그인 알림
 
@@ -108,8 +108,9 @@ BEL을 받은 창이 OS 포커스를 가졌고, 그 창에서 키 입력을 받�
   ([Surface Highlight (주의 환기)](../surface-highlight/index.md)). **알림 자체의
   읽음 처리는 점유와 무관하게 그대로 동작한다** — 게이트가 걸리는 것은 attention 해제
   하나뿐이다. 상세 [`surface-highlight`](../surface-highlight/index.md).
-- **사이드바 배지**: attention surface 가 있는 워크스페이스 행 우측에 `attention_count` 개수 pill
-  배지(`paint_workspace_count_badge`, 99 초과 시 "99+", 이름 우측 숫자 배지). 모두 방문하거나 읽음 처리하면 소멸.
+- **사이드바 배지**: attention surface 가 있는 워크스페이스 행 우측에 개수 pill
+  배지(`tasty_ui_widgets::workspace_attention_badges`, 99 초과 시 "99+"). 입력 필요(warning)와 완료(primary)를
+  따로 세며 둘 다 있으면 입력 필요가 앞, 완료가 끝이다. 모두 방문하거나 읽음 처리하면 소멸.
 - **LNB 알림 요약**: 도구/플러그인/설정 바로 위의 별도 버튼이다. 현재 창의 미확인 알림을 오류(빨강), 경고(노랑), 정보(완료 attention과 같은 파랑) 순서로 글리프와 숫자를 함께 표시한다. 0은 숨기고 99 초과는 `99+`로 표시한다. full은 제목·배지 아래에 가장 최근 생성된 미확인 항목의 제목·시간을 한 줄로 보여주며, 미확인이 없으면 미리보기 줄을 비운 채 같은 높이를 지킨다(위젯 길이는 보이는 내용과 관계없이 같다). 클릭하면 기존 알림 팝업을 토글하며 알림 도착만으로 팝업이나 사용자 포커스를 바꾸지 않는다. 워크스페이스 행의 attention 배지와 별도로 집계한다.
 - **알림 패널** (Popup, Window 스코프): 최신순 목록, 출처·제목·본문·경과시간. 열거나 닫는 것만으로 읽음 처리하지 않는다. "Mark all read"는 현재 창의 알림 ID 집합에만 적용하고 다른 창의 알림은 보존한다. 레벨 글리프·미확인 점·개별 읽음 버튼을 제공한다. 본문은 popup에서 2줄, fullscreen에서 3줄로 접으며 넘칠 때만 더 보기 링크를 표시한다. 행 또는 더 보기를 눌러 펼치면 해당 항목만 읽음 처리하고 전문을 선택할 수 있다. Jump는 출처가 surface나 workspace인 항목에서만 보인다. 출처가 닫혀도 기록은 유지하며 닫힘 표시와 비활성 Jump를 보여준다. 출처 workspace가 사라졌으면 이름은 `notification_panel.unknown_workspace` 번역값이다. 목록을 스크롤한 상태에서 새 항목이 도착하거나 같은 ID에 병합된 내용으로 위쪽 행 높이가 바뀌어도 보던 항목과 오프셋을 유지한다. Popup 이라 터미널 입력을 차단하지 않고 워크스페이스 전환과 무관하게 보임([popup](../../design/systems/popup.md)).
 

@@ -14,14 +14,19 @@
 
 ### 두 출처
 
-- **빌트인 항목** (`BUILTIN_TOOLS`, 플러그인 무관 — 현재 7개):
+- **빌트인 항목** (`BUILTIN_TOOLS`, 플러그인 무관 — 12개, 아래 순서):
   - Command palette → 명령 팔레트 popup
+  - New display window → 새 디스플레이 창
+  - Display windows → 디스플레이 창 목록 popup
   - Listening ports → 리스닝 포트 popup
   - Remote connections → 원격 접속 popup
   - Presets → 레이아웃 프리셋 창
+  - Setup → 설정 마법사 창
   - Tutorial → 튜토리얼 토픽 popup
   - Workflows → workflow 목록 popup (**workspace 스코프** — 아래 참조)
+  - Open child graph → 명령 대상 surface 의 자식 그래프 popup
   - Open File → 네이티브 파일 피커
+  - Screenshot queue → 연속 캡처 대기열 popup
 - **플러그인 기여 항목**: 활성 plugin 이 `[[contributes.tool]]` 로 선언한 항목. `MainViewState::tool_registry` 에 동기화된다.
 
 ### 레이아웃 / 크기
@@ -30,7 +35,7 @@
 
 ### 항목 실행 (`run_tool`)
 
-- **빌트인**: 해당 popup 을 연다 (`BuiltinAction::OpenPopup` — 중앙 정렬 + 포커스). 대상 스코프를 여는 시점에야 아는 항목은 `BuiltinAction::OpenWorkspacePopup` 으로 갈라져 `OpenRequest::new(id, PopupScope::Workspace(활성 workspace ID)).centered().focused()` 로 연다(현재 Workflows 하나). 별도 winit 창(`OpenWindow`)·파일 피커(`OpenFilePicker`)도 각각 자기 분기를 쓴다.
+- **빌트인**: 해당 popup 을 연다 (`BuiltinAction::Popup` — 중앙 정렬 + 포커스). 대상 스코프를 여는 시점에야 아는 항목은 `BuiltinAction::WorkspacePopup` 으로 갈라져 `OpenRequest::new(id, PopupScope::Workspace(활성 workspace ID)).centered().focused()` 로 연다(현재 Workflows 하나). 별도 winit 창(`Window`, Presets 와 Setup)·새 디스플레이 창(`NewDisplay`)·파일 피커(`FilePicker`)도 각각 자기 분기를 쓴다. 자식 그래프(`ChildGraph`)는 명령 대상 surface 가 없으면 아무것도 열지 않는다.
 - **플러그인**: `ToolAction` 종류별 — 이벤트 발생 또는 `<plugin_id>/<popup_id>` 형식 popup open (활성 surface 의 상속 cwd 를 실어 전달).
 - **실행 대상**: 플러그인 항목의 대상 surface 는 누른 시점에 정한다(`MainViewState::command_surface_target`). 실행할 때 포커스를 다시 읽지 않는다.
 - **생성 대기 중인 항목**: mirror workspace 에서 새 탭·분할 결과를 기다리는 초안이 선택돼 있으면 그 초안이 대상이다. popup 을 여는 항목(`surface`·`window` 선언 모두)은 활성이고, 누르면 초안에 걸어 두었다가 생성된 surface 를 대상으로 연다. 대기 중 사용자가 다른 surface 를 골라도 생성된 surface 에서 연다. 같은 초안에 건 명령은 누른 순서대로 실행한다. 요청이 실패하거나 연결 세대가 끝나거나 기준 surface 가 사라지거나 합쳐진 결과에서 생성 surface 를 하나로 정할 수 없으면 실행하지 않고 info 로그만 남긴다. 실행 직전에 생성된 surface 가 이미 닫혔어도 같다. `event` 항목은 대상 surface 를 쓰지 않으므로 바로 실행한다. `open_surface` 항목은 pane 에 탭을 여는 명령이라 구조 명령과 같이 판정한다. 새 탭·surface 분할 초안이면 초안이 기댄 기존 pane 에 바로 열고(cwd 원본은 누른 때 초안 뒤 탭에서 골라져 있던 surface), 새 pane 초안이면 걸어 두었다가 생성된 surface 의 pane 에 연다([attach 동작](../../dev-guide/attach-behavior.md)). 초안이 이미 끝났으면 열지도 알리지도 않는다. 보관과 정산은 `state::attach_pending::deferred`, 실행은 `tools_menu::run_deferred_tools`(App 의 팝업 열기 단계가 팝업 요청을 꺼내기 전에 부른다)다.
@@ -39,14 +44,19 @@
 ## 인터페이스
 
 - **사용자**: 사이드바 또는 상·하 바의 도구 버튼 클릭 → 메뉴 표시, 항목 클릭 → 실행.
+- **키보드**: ↓·Tab 은 다음 항목, ↑·Shift+Tab 은 앞 항목을 고른다. 비활성 항목은 건너뛰고 양 끝에서 멈춘다. Enter·Space 는 고른 항목을 실행하며, 키를 누르고 있어 생긴 반복 입력은 실행하지 않는다. 고른 항목이 스크롤 밖이면 보이는 자리로 스크롤한다.
 - **각 항목은 그 기능으로 연결**:
   - Command palette → [`features/command-palette/`](../command-palette/index.md)
+  - New display window · Display windows → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
   - Listening ports → [`features/listening-ports/`](../listening-ports/index.md)
   - Remote connections → [`features/remote-profiles/`](../remote-profiles/index.md)
   - Presets → [`features/layout-presets/`](../layout-presets/index.md)
+  - Setup → [`features/settings/`](../settings/index.md#첫-실행-설정)
   - Tutorial → [`features/tutorial/`](../tutorial/index.md)
   - Workflows → [`features/agent-collaboration/screens/workflow-list-popup.md`](../agent-collaboration/screens/workflow-list-popup.md)
+  - Open child graph → [`features/child-terminal/`](../child-terminal/index.md#자식-그래프)
   - Open File → [`features/native-file-picker/`](../native-file-picker/index.md)
+  - Screenshot queue → [`features/clipboard/`](../clipboard/index.md#연속-캡처와-대기열-붙여넣기)
   - 플러그인 기여 도구 → **[번들 플러그인 문서](../../plugins/index.md)** (예: [clipboard-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/clipboard-viewer/index.md) · [git-viewer](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/git-viewer/index.md)). 이 메뉴 문서에는 항목을 나열하지 않는다 — 공식 플러그인 메뉴는 해당 플러그인 쪽에서 다룬다.
 
 ## 비-목표
@@ -56,11 +66,12 @@
 
 ## Acceptance Criteria
 
-- 사이드바 도구 버튼 클릭 시 빌트인 7개(Command palette / Listening ports / Remote connections / Presets / Tutorial / Workflows / Open File)가 표시된다.
+- 사이드바 도구 버튼 클릭 시 빌트인 12개(Command palette / New display window / Display windows / Listening ports / Remote connections / Presets / Setup / Tutorial / Workflows / Open child graph / Open File / Screenshot queue)가 이 순서로 표시된다.
 - Given 상단바의 Tools 항목 When 누른다 Then 메뉴가 항목 아래에 항목 왼쪽 끝을 맞춰 열린다. 하단바에서는 항목 위에 열리고, 위쪽 자리가 모자라면 항목 아래에 열린다.
 - Given 상단바에서 연 메뉴 When 그 상단바를 접거나 그 바의 위젯 목록을 바꾼다 Then 메뉴가 닫힌다.
 - 활성 플러그인이 `[[contributes.tool]]` 로 선언한 항목이 빌트인 아래 구분선과 함께 추가된다.
 - 항목 클릭 시 해당 popup(빌트인) 또는 plugin action(플러그인)이 실행된다.
+- Given 열린 메뉴 When ↓ 를 누른다 Then 비활성 항목을 건너뛴 다음 항목이 골라지고, Enter 를 새로 누르면 실행된다.
 - 등록 항목 수에 따라 메뉴 높이가 달라진다.
 - 메뉴 폭은 가장 넓은 항목 라벨에 행 패딩(`menu-item-padding-x` 양쪽), 안쪽 고리(`popup-content-margin` 양쪽), 테두리를 더한 값이다. 테두리를 포함해 `tools-menu-min-width`(160)보다 좁아지지 않고 `tools-menu-max-width`(240)보다 넓어지지 않는다.
 - 상한에 걸린 라벨은 끝을 말줄임표로 줄인다. 번역 라벨도 언어별 폭 없이 같은 규칙으로 맞춘다.
@@ -104,13 +115,18 @@
 
 ```
 ┌─────────────────────────┐
-│ Command palette          │  → command-palette
-│ Listening ports          │  → listening-ports
-│ Remote connections       │  → remote_tool
+│ Command palette…         │  → command-palette
+│ New display window       │  → 디스플레이 창
+│ Display windows…         │  → 디스플레이 창 목록
+│ Listening ports…         │  → listening-ports
+│ Remote connections…      │  → remote_tool
 │ Presets                  │  → preset
-│ Tutorial                 │  → tutorial
+│ Setup…                   │  → 설정 마법사
+│ Tutorial…                │  → tutorial
 │ Workflows                │  → workflow-list (workspace 스코프)
-│ Open File                │  → file-picker
+│ Open child graph         │  → 자식 그래프
+│ Open File…               │  → file-picker
+│ Screenshot queue…        │  → 연속 캡처 대기열
 ├─────────────────────────┤  (빌트인 ↔ 플러그인 구분선)
 │ Clipboard Viewer         │  → (플러그인 기여)
 │ …(plugin 항목)           │
@@ -121,12 +137,16 @@
 
 - **빌트인 항목** (각 → 해당 기능):
   - **Command palette** — 명령 팔레트를 연다. → [`features/command-palette/`](../command-palette/index.md)
+  - **New display window** — 새 디스플레이 창을 연다. **Display windows** — 디스플레이 창 목록을 연다. → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
   - **Listening ports** — 리스닝 포트 뷰어를 연다. → [`features/listening-ports/`](../listening-ports/index.md)
   - **Remote connections** — 원격 접속 도구를 연다. → [`features/remote-profiles/`](../remote-profiles/index.md)
   - **Presets** — 레이아웃 프리셋 창을 연다. → [`features/layout-presets/`](../layout-presets/index.md)
+  - **Setup** — 설정 마법사 창을 연다. → [`features/settings/`](../settings/index.md#첫-실행-설정)
   - **Tutorial** — 튜토리얼 토픽 popup 을 연다. → [`features/tutorial/`](../tutorial/index.md)
   - **Workflows** — 활성 워크스페이스의 workflow 목록 popup 을 연다. → [`features/agent-collaboration/`](../agent-collaboration/index.md)
+  - **Open child graph** — 명령 대상 surface 의 자식 그래프 popup 을 연다. → [`features/child-terminal/`](../child-terminal/index.md#자식-그래프)
   - **Open File** — 네이티브 파일 피커를 연다. → [`features/native-file-picker/`](../native-file-picker/index.md)
+  - **Screenshot queue** — 연속 캡처 대기열 popup 을 연다. → [`features/clipboard/`](../clipboard/index.md#연속-캡처와-대기열-붙여넣기)
 - **구분선** — 빌트인과 플러그인 항목 사이 (둘 다 있을 때만).
 - **플러그인 기여 항목** — 활성 플러그인이 `[[contributes.tool]]` 로 추가한 항목 (예: Clipboard Viewer). **이 문서엔 항목을 나열하지 않는다** — 공식(번들) 플러그인 메뉴는 [번들 플러그인 문서](../../plugins/index.md)에서 다룬다.
 

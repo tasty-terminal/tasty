@@ -16,16 +16,16 @@ VS Code 스타일 명령 팔레트. 모든 단축키 명령을 쿼리로 검색�
 
 두 출처를 합친다(`PaletteCommand::Host` / `PaletteCommand::Plugin`):
 
-- 호스트: `KeybindingSettings::GENERAL_BINDING_FIELDS` (단축키 설정 탭에 나타나는 모든 명령). `toggle_command_palette` 자신(이미 팔레트 안이므로)과 `fullscreen_stage_exit`(팔레트를 열 수 있는 시점엔 no-op)는 제외(`PALETTE_EXCLUDED`).
+- 호스트: `KeybindingSettings::GENERAL_BINDING_FIELDS` 의 명령과 탐색기 목록 명령 가운데 `explorer_rename`·`explorer_trash`(`PALETTE_EXPLORER_ITEM`). `toggle_command_palette` 자신(이미 팔레트 안이므로)과 `fullscreen_stage_exit`(팔레트를 열 수 있는 시점엔 no-op)는 제외(`PALETTE_EXCLUDED`).
 - Plugin: `MainViewState.palette_plugin_commands` — `PluginManager::plugin_palette_commands()` 스냅샷. `[[contributes.commands]]` 로 선언된 명령 중 **`scope = "global"`만** 노출한다 — `surface` scope 는 owner plugin surface 가 포커스되어 있을 때만 의미가 있는데, 팔레트 실행 시점엔 그 컨텍스트를 보장할 수 없다(포커스 없이 매칭되는 키보드 단축키 경로 `match_global_shortcut` 과 동일 판단). 비활성 plugin 의 명령은 제외된다(`plugin_tool_items` = Tools 메뉴와 동일 필터 — 설정 UI 의 사전 키 바인딩 목적과 달리 팔레트는 "지금 실행 가능한" 명령만 보여줘야 하는 실행 UI).
 
 ### 매칭
 
-쿼리 입력 → case-insensitive. 정확 substring(단어 시작 보너스) → 부분 시퀀스(gap 페널티) 순으로 점수화. 라벨은 호스트 `label_key` 또는 plugin `title_i18n_key` 를 `t()` 로 해석(plugin lang 네임스페이스는 discovery 시 같은 전역 resolver 에 등록되므로 별도 라우팅 불필요, tools_menu 와 동일 메커니즘).
+쿼리 입력 → case-insensitive. 이름 전체 일치 → 정확 substring(단어 시작 보너스) → 부분 시퀀스(gap 페널티) 순으로 점수화. 라벨은 호스트 `label_key` 또는 plugin `title_i18n_key` 를 `t()` 로 해석(plugin lang 네임스페이스는 discovery 시 같은 전역 resolver 에 등록되므로 별도 라우팅 불필요, tools_menu 와 동일 메커니즘).
 
 ### 탐색 / 실행
 
-`↑/↓` 이동, `Enter` 실행, `Esc` 닫기, 클릭으로도 실행. plugin 명령의 대상 surface 는 `Enter`·클릭으로 고른 시점에 정해 명령과 함께 넘긴다. attach 생성 대기 초안이 선택돼 있으면 그 초안이 대상이고, popup 을 여는 명령은 생성된 surface 에서 실행한다([도구 메뉴](../tools-menu/index.md)와 같은 규칙). 대상 surface 도 초안도 없을 때만 `surface` 범위 popup 을 여는 행을 실행할 수 없다 — 클릭과 `Enter` 를 무시하고 `command.invoked` 도 보내지 않는다. 행 모양은 다른 행과 같다. 행 우측에 첫 번째 바인딩을 키캡으로 표시(plugin 명령은 override 해석에 `PluginManager` 접근이 필요해 — 팔레트 draw 함수는 접근 불가 — 키캡을 표시하지 않는다). 아이콘은 호스트 6개 명령만 전용, 나머지(동적 호스트 명령 + plugin 명령)는 `COMMAND` fallback.
+`↑/↓` 이동, `Enter` 실행, `Esc` 닫기, 클릭으로도 실행. plugin 명령의 대상 surface 는 `Enter`·클릭으로 고른 시점에 정해 명령과 함께 넘긴다. attach 생성 대기 초안이 선택돼 있으면 그 초안이 대상이고, popup 을 여는 명령은 생성된 surface 에서 실행한다([도구 메뉴](../tools-menu/index.md)와 같은 규칙). 대상 surface 도 초안도 없을 때만 `surface` 범위 popup 을 여는 행을 실행할 수 없다 — 클릭과 `Enter` 를 무시하고 `command.invoked` 도 보내지 않는다. 그런 행은 비활성 색으로 그리고 `↑/↓` 선택이 건너뛰며, 포인터를 올리면 surface 를 선택하라는 이유 툴팁이 나온다. 행 우측에 첫 번째 바인딩을 키캡으로 표시(plugin 명령은 override 해석에 `PluginManager` 접근이 필요해 — 팔레트 draw 함수는 접근 불가 — 키캡을 표시하지 않는다). 아이콘은 호스트 4개 명령(`new_workspace`·`new_tab`·`toggle_settings`·`split_pane_vertical`)만 전용, 나머지(동적 호스트 명령 + plugin 명령)는 `COMMAND` fallback.
 
 ### 실행 경로
 
@@ -107,7 +107,7 @@ debug IPC(`debug.host_popup.open`/`debug.inject_egui_mouse`)로 확인할 수 �
 
 ### 상태별 시각
 
-- **빈 쿼리**: 전체 후보. **검색 중**: 점수순 필터. **결과 0**: 빈 목록.
+- **빈 쿼리**: 전체 후보. **검색 중**: 점수순 필터. **결과 0**: 목록 자리에 결과 없음 문구 한 줄.
 - **카드 높이**: 표시 항목 수를 따라 매 프레임 달라진다 — 쿼리로 후보가 줄면 카드도 줄고 footer 가 마지막 행 바로 아래로 올라온다. 목록 상한은 `palette-list-max-height`(320)이고 행 높이(`control-height`)와 함께 UI 배율을 따르므로, 어느 배율에서도 11 행까지 보이고 12 행부터 스크롤한다. 카드 위쪽 가장자리는 열 때 정한 자리에 고정돼, 타이핑 중에 검색창이 움직이지 않는다.
 
 ### 시각 소스

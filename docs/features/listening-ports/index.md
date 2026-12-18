@@ -26,7 +26,7 @@
 - **영속**: 전역(surface 무관)·`~/.tasty/port-favorites.toml`. 프로세스 원본 하나를 모든 윈도우가 함께 쓰며 토글 시 즉시 저장한다 — 앱 재시작 후에도 유지되고, 다른 윈도우에서 바꾼 즐겨찾기도 바로 보인다.
 - **상단 즐겨찾기 섹션**: 팝업 필터 행과 테이블 사이에 항상 노출되는 높이가 제한된 영역(캡션 22px + 리스트 최대 112px = 5행, 6번째부터 스크롤). 캡션은 "Favorites"(+개수, 0개면 개수 생략) 좌측 / "system-wide" 우측. 0개일 때도 캡션은 유지하고 안내 문구 1행을 보여준다(Explorer 사이드바 즐겨찾기와 동일 관례).
 - **system-wide 판정**: 즐겨찾기 섹션의 LISTEN/NONE 배지는 메인 테이블의 scope(Tasty/System)·검색·상태 필터와 **무관하게 항상 시스템 전체 기준**이다. 즐겨찾기가 1개 이상 등록되면 `scan_all()` 기반 별도 스캔(`MainViewState.port_favorites_scan`)이 병행 실행되어 각 즐겨찾기 항목을 매칭한다(0개면 스캔하지 않음). 매칭 있고 LISTEN → 실행중 배지(pulse), 매칭 있고 다른 상태 → waiting 배지, 매칭 자체가 없음(NONE) → idle 배지 + `NONE` 라벨(기존 `StatusDot` idle 상태 재사용, 새 색 없음).
-- **즐겨찾기 행 요약**: 별(항상 on, 클릭 시 제거) · `{addr}:{port}`(mono) · 매칭 있으면 `{process} · {pid}`(+workspace) 없으면 "not running" · 우측 상태 배지. 메인 테이블의 7컬럼 그리드를 그대로 쓰지 않는 요약형이다. 상세는 주소에서 `space-md` 떨어져 왼쪽에 붙고 넘치면 말줄임한다. 상태 배지는 행 오른쪽 끝의 최소 112px(`size-112`, 역할 토큰 없음, UI 배율을 곱함) 칸 안에서 오른쪽에 붙어 상세가 길어도 점에 닿지 않는다. 행은 왼쪽 여백 없이 28px 별 칸부터 시작하고 별은 칸 가운데에 놓여, 표의 별 열(역시 가운데 정렬)과 같은 세로선에 선다. 캡션과 빈 안내 줄만 popup 좌우 여백을 둔다. 본체 popup과 갤러리 예제는 `tasty_ui_widgets::ports_favorite_detail_and_state` 하나로 그린다.
+- **즐겨찾기 행 요약**: 별(항상 on, 클릭 시 제거) · `{addr}:{port}`(mono) · 매칭 있으면 `{process} · {pid}`(+workspace) 없으면 "not running" · 우측 상태 배지. 메인 테이블의 7컬럼 그리드를 그대로 쓰지 않는 요약형이다. 상세는 주소에서 `space-md` 떨어져 왼쪽에 붙고 넘치면 말줄임한다. 상태 배지는 행 오른쪽 끝의 최소 112px(`port-favorites-state-min-width`, UI 배율을 곱함) 칸 안에서 오른쪽에 붙어 상세가 길어도 점에 닿지 않는다. 행은 왼쪽 여백 없이 28px 별 칸부터 시작하고 별은 칸 가운데에 놓여, 표의 별 열(역시 가운데 정렬)과 같은 세로선에 선다. 캡션과 빈 안내 줄만 popup 좌우 여백을 둔다. 본체 popup과 갤러리 예제는 `tasty_ui_widgets::ports_favorite_detail_and_state` 하나로 그린다.
 
 ### 데이터 (7컬럼)
 
@@ -50,10 +50,10 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 
 ### 컬럼 폭 / 가로 스크롤
 
-- 각 컬럼은 **최소폭**을 가진다 (Port 84 / Proto 76 / Address 140 / Process 200 / Workspace 120 / Tab 80 / State 140). Address 최소폭은 `port-addr-col-min-width`, Process 최소폭은 `port-process-col-min-width` 토큰이다. Process 외의 컬럼은 최소폭을 그대로 쓰고 늘거나 줄지 않는다(Address 도 고정). 보이는 컬럼 최소폭 합이 본문 가용폭을 넘으면 컬럼을 줄이거나 숨기지 않고 **테이블 본문이 가로 스크롤**된다. 가용폭이 남으면 Process 가 여유폭을 모두 받아 빈 공간 없이 채우고, Process 가 숨겨져 있으면 마지막 컬럼이 받는다. 기본 popup 폭(660)에서는 최소폭 합이 더 커서 본문이 가로 스크롤된다.
+- 각 컬럼은 **최소폭**을 가진다 (Port 84 / Proto 76 / Address 140 / Process 200 / Workspace 120 / Tab 80 / State 140). 값은 컬럼별 토큰(`port-port-col-width`·`port-proto-col-width`·`port-addr-col-min-width`·`port-process-col-min-width`·`port-workspace-col-width`·`port-tab-col-width`·`port-state-col-width`)이다. Process 외의 컬럼은 최소폭을 그대로 쓰고 늘거나 줄지 않는다(Address 도 고정). 보이는 컬럼 최소폭 합이 본문 가용폭을 넘으면 컬럼을 줄이거나 숨기지 않고 **테이블 본문이 가로 스크롤**된다. 가용폭이 남으면 Process 가 여유폭을 모두 받아 빈 공간 없이 채우고, Process 가 숨겨져 있으면 마지막 컬럼이 받는다. 기본 popup 폭(660)에서는 최소폭 합이 더 커서 본문이 가로 스크롤된다.
 - 컬럼 정의(최소폭·flex 여부·정렬)와 표 꾸밈은 갤러리 예제와 같은 공용 정의를 쓴다.
 - 가로 스크롤은 **본문 영역에만** 갇힌다. sticky 헤더는 본문과 수평 동기 이동(세로로는 고정), footer / 구역 divider 는 popup 폭에 고정 유지된다.
-- 행·헤더 치수는 공용 Table 기본값을 쓴다. 헤더와 본문 행 높이는 `table-cell-height`(28), 헤더 셀 좌우 패딩은 `table-cell-padding-x`(12)다. 본문 스크롤 영역은 최소 한 행 높이를 남긴다. 포트 스캐너 전용 치수는 없다.
+- 행·헤더 치수는 공용 Table 기본값을 쓴다. 헤더와 본문 행 높이는 `table-cell-height`(28), 헤더 셀 좌우 패딩은 `table-cell-padding-x`(12)다. 본문 스크롤 영역은 최소 한 행 높이를 남긴다.
 
 ### 컬럼 표시/숨김 (column chooser)
 

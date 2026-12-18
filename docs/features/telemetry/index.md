@@ -190,6 +190,12 @@ DB 설정과 느린 요청 기록은 아래 표처럼 별도 항목이다.
 | `state_writer` | GUI state.db writer의 접수와 묶음 실행 (`crate::db::writer`, `tasty_utils::batch_writer`) | 최근 파일·튜토리얼 저장 요청. 필드는 `memory_writer`와 같다. 헤드리스·state.db 미개방이면 `null` |
 | `state_db` | state.db writer의 commit 성공 직후 (`StateExecutor`) | **성공한** writer 묶음 commit의 수·시간과 commit당 실행한 요청 수. 부팅 읽기·혼자 실행한 튜토리얼 읽기는 세지 않는다. 헤드리스·state.db 미개방이면 `null` |
 | `gate_refusals` | 공통 진입 게이트 (`handler/gate.rs` 의 판정 단계) | 게이트에 **든** 요청 전부(`judged`) — Local 도, 큐를 안 지나는 plugin host-call 도 센다. 거절은 게이트마다 한 칸 |
+| `journal` | 구조 journal worker의 캐시된 계측 (`handler/journal_pressure.rs`) | 접수·대기·실행한 journal 작업과 Store 상태. worker가 없는 시험 구성이면 `null` |
+| `state_snapshots` · `file_snapshots` | state.db 최근 목록과 설정·핸들러·즐겨찾기 파일의 저장 상태 | 메모리에 적용한 변경 중 아직 저장이 확정되지 않은 것과 그 나이 |
+| `file_writer` · `file_writes` · `file_operations` · `file_commands` | 공용 file writer와 그 worker의 파일 작업 | 접수한 파일 명령, 교체·삭제의 결과와 시간, 프리셋 파일 명령 |
+| `webhook_registry` | 웹훅 registry coordinator | 접수·거절·정산 건수와 보관량([웹훅](../webhook/index.md#영속화-tastywebhookstoml)) |
+
+아래 절에서 다루지 않는 항목의 필드는 [API](../../reference/api.md#시스템-상태와-요청-압력)에 있다.
 
 `queue_before_gate` 안에서 명령을 세는 수가 둘이다. `waits` 는 대기를 기록한 명령 수로, 명령을 **꺼내는 순간** 대기 합·최댓값·분포와 함께 오른다 — `wait_us_mean` 의 분모이고 `wait_us_hist.counts` 의 합과 같다. `commands` 는 회차가 **끝날 때** 그 회차가 꺼낸 수만큼 오르고 `depth_mean`(= `commands / drains`)의 분자다. 조회는 늘 자기 회차 안에서 답하므로 한 답 안에서 `commands` 는 아직 도는 회차(조회 자신 포함)만큼 `waits` 보다 작다 — 평균을 `commands` 로 나누면 최댓값을 넘는 값이 나왔다([IPC 서버](../../architecture/ipc-server.md)).
 

@@ -65,7 +65,8 @@ surface ID는 `[1, PTY_ID_BASE)`, PTY ID는 `0x8000_0000` 이상이다.
 
 ### 화면에 연결하기
 
-`AdoptTerminal { pane_id, pty_id }`는 새 surface ID를 만들고 TerminalStore의 키를 옮긴다.
+`pty.attach_surface`는 구조 변경 요청의 생성 대상 `Destination::Adopt`(`src/app/journal/commands/create_spec.rs`)가 되어 새 surface ID를 만들고 TerminalStore의 키를 옮긴다.
+원격 mirror workspace의 Pane이나 이미 끝난 PTY는 `invalid params`로 거절한다.
 새 ID로 waker를 연결하고 기존 Pane에 background tab을 추가한다. 프로세스와 화면 내용은 유지한다.
 사용자의 활성 탭은 바꾸지 않으며 tab.created·surface.created를 보낸다.
 PtyState의 standalone 표시가 제거되어 이후에는 surface API로 다룬다. 물리 generation과 child handle은 유지된다. 옛 PTY ID의 waker 등록도 정리한다.
@@ -79,7 +80,7 @@ PtyState의 standalone 표시가 제거되어 이후에는 surface API로 다룬
 |-----|-----------|------|------|
 | `tasty pty spawn [--cwd <dir>] [--idle-timeout <secs>] [-- <cmd>...]` | `pty.spawn` | `TerminalSpawn` | headless PTY 를 띄우고 pty id 반환. command(trailing var-arg) 생략 시 bare shell, 지정 시 즉시 실행(initial stdin 주입). 선택 `idle_timeout_secs`(1 이상)를 주면 그 PTY 에만 유휴 제한을 둔다. 동시 개수로 거절하지 않으며 ID 공간 소진 때만 `-32000` 에러. |
 | `tasty pty write --id <n> "<text>"` | `pty.write` | `TerminalWrite` | 실행 중 PTY 에 stdin 을 as-is 전송(자동 제출 없음 — 개행은 호출자 포함). idle 리셋. |
-| `tasty pty read --id <n> [--lines <k>] [--show-dim]` | `pty.read` | `TerminalRead` | 현재 화면 텍스트 읽기(옵션 `lines`=내용 기준 마지막 N줄 — 하단 공백 행 건너뜀, 모자라면 스크롤백에서 채움). `surface.screen_text` 와 동일 추출이며 진단 필드(`is_terminal`·`scrollback_len`·`alt_screen`)도 같이 낸다 — N 보다 적게 왔을 때 "그게 전부" 와 "잘렸다" 를 가른다. idle 리셋. dim(ghost-suggestion, 예: Claude Code 자동완성 제안) 셀은 기본 제외 — `--show-dim`/`show_dim:true` 로 포함. |
+| `tasty pty read --id <n> [--lines <k>] [--show-dim]` | `pty.read` | `TerminalRead` | 현재 화면 텍스트 읽기(옵션 `lines`=내용 기준 마지막 N줄 — 하단 공백 행 건너뜀, 모자라면 스크롤백에서 채움). `surface.screen_text` 와 동일 추출이며 진단 필드(`is_terminal`·`scrollback_len`·`alt_screen`·`dim_omitted_rows`)도 같이 낸다 — N 보다 적게 왔을 때 "그게 전부" 와 "잘렸다" 를 가른다. idle 리셋. dim(ghost-suggestion, 예: Claude Code 자동완성 제안) 셀은 기본 제외 — `--show-dim`/`show_dim:true` 로 포함. |
 | `tasty pty state --id <n>` (예전 이름 `pty wait`) | `pty.wait` | `TerminalRead` | 즉시 반환 폴링(blocking 아님). exit cell 조회 → `{exited, exit_code, success}`. idle 리셋. |
 | `tasty pty kill --id <n>` | `pty.kill` | `TerminalWrite` | 소유 프로세스 종료 요청 + collection 항목 회수(실제 reap 완료와 구분)(Surface 를 닫는 게 아님 — headless 라 없음). |
 | `tasty pty list` | `pty.list` | `TerminalRead` | 등록된 headless PTY 전체 목록(`id`/`owner_agent_id`/`cwd`/`command`/`has_exited`/`exit_code`/`idle_timeout_secs`). 끝났지만 보존 중인 항목도 포함한다. 접근 시 같은 회수 정책을 적용한다(주기 타이머와 별개로 항상 돈다). |
@@ -92,7 +93,7 @@ PtyState의 standalone 표시가 제거되어 이후에는 surface API로 다룬
 ## 비-목표 (Out of scope)
 
 - **GUI 상시 가시화** — headless PTY 실행 중임을 상태바/점유 계약(docs/dev-guide/attach-behavior.md)으로 노출하는 것은 이번 범위 밖(후속 선택). 승격 전까지는 `pty.list` 로만 보인다.
-- **`agent.task` Run 의 pty backend 전환** — workflow 러너 subprocess(`runner_host.rs` 의 `shell_children`) 를 이 PTY 기능으로 옮기는 것은 범위 밖이다. `Run` 은 bare subprocess + `Stdio::piped()` 캡처로 대응한다(argv 의미·exit code 주체·재시작 수명을 그대로 유지하는 게 우선이라 tty 지원은 필요해질 때 재검토) — [dev-guide/agent-runner](../../dev-guide/agent-runner.md#run-출력-캡처).
+- **`agent.task` Run 의 pty backend 전환** — workflow 러너 subprocess(`crates/tasty-task-runtime/src/runner_host.rs` 의 `shell_children`) 를 이 PTY 기능으로 옮기는 것은 범위 밖이다. `Run` 은 bare subprocess + `Stdio::piped()` 캡처로 대응한다(argv 의미·exit code 주체·재시작 수명을 그대로 유지하는 게 우선이라 tty 지원은 필요해질 때 재검토) — [dev-guide/agent-runner](../../dev-guide/agent-runner.md#run-출력-캡처).
 - **blocking wait** — `pty.wait` 는 즉시 반환 폴링이다(다른 poll-based 모델과 동일). 호출자가 반복 폴링한다.
 
 ## Acceptance Criteria

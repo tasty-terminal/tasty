@@ -104,7 +104,7 @@ Tab 서브탭(탭 축)과 Workspace 서브탭(워크스페이스 축 + 카테고
 2. **슬롯 1~N 버튼** — 탭 1~10번 / 워크스페이스 1~9번 / 카테고리 1~10번. 규칙 기반 축은 저장된 raw 키를 현재 modifier 조합과 **표시 시점에 합성**한 `"{Modifier}+{Key}"`(예: `Ctrl+Shift+1`) 라벨을 보여주고, 개별 지정 축은 슬롯 필드에 이미 저장된 **완전 콤보**를 그대로 표시한다.
 3. **다음/이전 버튼 2개** — `*_next_key`/`*_prev_key`(세 축 모두).
 
-버튼을 누르면 그 축이 규칙 기반이면 **bare-key 녹화**(`capture_bare_key` — modifier 가 하나라도 눌리면 무효, modifier 없는 순수 키 하나만 유효), 개별 지정이면 **일반 콤보 녹화**(`capture_winit_key_combo` — 일반 액션과 동일하게 modifier 포함 자유 조합)로 진입한다. Escape 는 두 경우 모두 슬롯을 비운다. 캡처 분기는 `RecordingSlot.field_kind`(`Combo`/`BareKey(BareTarget)`/`IndividualSlot(BareTarget)`)로 결정되고, `SettingsUiState::recording_is_bare_key()`(`FieldKind::BareKey(_)` 만 매치)가 winit 이벤트 캡처 경로를 가른다(`view/settings.rs`) — `IndividualSlot` 은 이 패턴에 안 걸려 자동으로 `capture_winit_key_combo` 경로를 탄다.
+버튼을 누르면 그 축이 규칙 기반이면 **bare-key 녹화**(`capture_bare_key` — modifier 가 하나라도 눌리면 무효, modifier 없는 순수 키 하나만 유효), 개별 지정이면 **일반 콤보 녹화**(`capture_winit_key_combo` — 일반 액션과 동일하게 modifier 포함 자유 조합)로 진입한다. Escape 는 두 경우 모두 슬롯을 비운다. 캡처 분기는 `RecordingSlot.field_kind`(`Combo`/`BareKey(BareTarget)`/`IndividualSlot(BareTarget)`/`Outgoing(usize)` — 마지막은 [Sub events](#sub-events-서브탭)의 보낼 키)로 결정되고, `SettingsUiState::recording_is_bare_key()`(`FieldKind::BareKey(_)` 만 매치)가 winit 이벤트 캡처 경로를 가른다(`view/settings.rs`) — `IndividualSlot` 은 이 패턴에 안 걸려 자동으로 `capture_winit_key_combo` 경로를 탄다.
 
 **충돌 검사**는 최종 콤보(규칙 기반은 `"{modifier}+{key}"` 합성값, 개별 지정은 저장값 그대로) 기준으로 두 가지를 본다: ① 일반 액션과의 충돌(`find_conflict` — `next_tab`/`prev_tab` 포함), ② 다른 quick-switch 슬롯과의 중복(슬롯 배열 자체 순회, 탭↔워크스페이스↔카테고리 교차 포함, 개별 지정 축도 동일하게 포함). 두 축이 같은 조합을 갖는 상태는 애초에 저장되지 않는다(`switch_target_for` 에는 우선순위 로직이 없다). 충돌 시 기존 확인 팝업(`PendingBinding`)을 재사용하며, accept 시 상대가 일반 필드면 그 바인딩을, 다른 슬롯이면 그 슬롯을 비운다. 또한 modifier 변경 등으로 현재 슬롯 콤보가 일반 액션과 겹치면 섹션 하단에 경고 라벨을 표시해 조용히 넘기지 않는다.
 
@@ -119,7 +119,7 @@ modifier 드롭다운에서 **"개별 지정"**(sentinel `KeybindingSettings::IN
 
 #### dispatch — 키 입력 → 전환
 
-실제 키 소비는 `input/shortcuts/numeric.rs`(`handle_numeric_switch_shortcuts`)가 담당한다.
+실제 키 소비는 `input/shortcuts/numeric.rs`가 담당한다. `NumericSwitch::capture`가 키에서 축과 슬롯을 정하고 `NumericSwitch::apply`가 전환한다.
 **개별 지정 축**은 규칙 기반 판정보다 먼저 검사한다(세 축 각각 modifier == sentinel 이면 그 축의 next/prev·슬롯을 `matches_binding` 으로 직접 매칭 — 위 "개별 지정 모드" 참조, 카테고리 축은 folders 게이트도 함께 적용).
 규칙 기반 축은 `Key::Character` 이면(슬롯 키가 `"q"` 같은 문자일 수 있으므로 숫자 여부를 따지지 않는다) 대상(Tab/Workspace/Category)을 switch-number 오버레이와 **단일 소스**인 `switch_target_for(kb, ctrl, shift, alt, extra)` 로 판정한다 — 세 축 각각의 modifier 조합(`Combo::parse_modifiers`)과 현재 눌린 조합이 **정확히 일치**할 때만 그 대상을 선택한다(단일 토큰은 조합의 부분집합이라 그대로 동작, `ctrl` 단독 ≠ `ctrl+shift`).
 정확 일치라 다른 대상의 조합과 섞이지 않고 우선순위 로직이 없다.
@@ -127,11 +127,11 @@ macOS의 **단축키 → Alt 키**에서 Cmd(기본) 또는 Option을 고른다.
 대상이 잡히면 **next/prev 키를 먼저**(커스텀 슬롯 키가 next/prev 키와 겹칠 때 next/prev 우선), 그 다음 슬롯 배열을 `position` 검색한다.
 매칭 결과:
 
-- 탭: next/prev → `next_tab_in_pane`/`prev_tab_in_pane`, 슬롯 index → `goto_tab_in_pane(index)`.
+- 탭: next/prev → 명령 대상 pane 에서 `step_visible_tab_in`, 슬롯 index → 명령 대상 pane 에서 `goto_tab_in(index)`.
 - 워크스페이스: next/prev → 명령 대상 workspace 에서 `step_workspace_from(±1)`, 슬롯 local → 카테고리 토글 on 이면 명령 대상 workspace 의 카테고리에서 `switch_workspace_in_category_of(local)`, off 면 `switch_workspace(local)`. 명령 대상 workspace 는 winit 키면 활성 workspace, WebView 키면 키를 받은 surface 의 workspace 다.
 - 카테고리: next/prev → 명령 대상 workspace 의 카테고리에서 `step_category_from(±1)`(`state/layout/workspace.rs` — 카테고리 리스트 안에서 wrap-around ±1 이동한 뒤 `switch_to_category` 재사용, auto-expand + last-active 이동 포함), 슬롯 section → `switch_to_category(section)`(섹션 번호로 정하므로 활성 workspace 를 읽지 않는다). 세 매칭 모두 folders 토글 off 면 no-op·비소비. → [워크스페이스 카테고리](../workspace-category/index.md).
 
-어느 것도 매칭 안 되면 조용히 `false` 를 돌려 다른 단축키 매칭으로 넘긴다. 이 메서드들은 focused pane 의 active_tab · active_workspace(= **사용자 포커스 상태**)를 바꾸므로 **사용자 키 입력 경로에서만** 호출되며 release IPC/CLI 로 노출되지 않는다([포커스 정책](../../design/policies/focus.md)). Command Palette·더블탭 파리티는 범위 밖.
+어느 것도 매칭 안 되면 조용히 `false` 를 돌려 다른 단축키 매칭으로 넘긴다. 이 메서드들은 명령 대상 pane 의 active_tab · active_workspace(= **사용자 포커스 상태**)를 바꾸므로 **사용자 키 입력 경로에서만** 호출되며 release IPC/CLI 로 노출되지 않는다([포커스 정책](../../design/policies/focus.md)). Command Palette·더블탭 파리티는 범위 밖.
 
 #### switch-number 오버레이 — 표시 = 동작
 
@@ -205,7 +205,7 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
   큐를 비울 때 settings·plugin 창 같은 modal 창, keyboard overlay, 전체화면 무대가 열려 있으면
   plugin 명령·공통 새로고침·host 단축키 어느 것도 실행하지 않는다(winit 경로의 modal 입력 차단과 같다).
 - **가져갈 콤보는 `KeybindingSettings` + plugin 명령 레지스트리에서 전량 도출**한다 —
-  고정 액션 필드 + quick-switch 3 축 합성 콤보 + 스크립트 바인딩 + **활성** plugin
+  고정 액션 필드 + quick-switch 3 축 합성 콤보 + sub event 조합 + 스크립트 바인딩 + **활성** plugin
   명령의 effective binding(매니페스트 `default_keybinding` / 사용자 override / host 액션
   상속). 포워딩 계층에 키 리터럴은 없다. 도출은 단축키 계층
   (`src/adapters/ui/input/shortcuts/webview_claims.rs`)이 하고, 브리지의 정책은 그 결과인
@@ -270,21 +270,19 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
   키와 클릭이 다음 깨움까지 처리되지 않는다(Xvfb 실측: 클릭이 페이지에 반영되기까지 1.46~1.95초,
   이 판정을 쓴 뒤 0.10초). 다른 앱이 X 포커스를 가진 동안에는 폴링하지 않는다 — 창 관리자가 있으면
   클릭이 창을 활성으로 만들어 Focused(true)가 루프를 깨운다. macOS/Windows 는 native 키 콜백이 winit 과 같은 이벤트 루프에서 발생해 폴링이
-  필요 없다. **이 한정은 조건부 컴파일이 아니라 런타임 arm 분기다** — `Tick::WebviewKeyPoll`
+  필요 없다. `Tick::WebviewKeyPoll`
   과 `WEBVIEW_KEY_POLL_INTERVAL`(`src/app/timers.rs`)은 `#[cfg(feature = "gui")]` 로만 게이트돼
-  세 OS 모두 컴파일되고 (출처: 세 OS **컴파일** 채널 — `.github/workflows/crossplatform-check-macos.yml` 의 `check-macos`, `crossplatform-check.yml` 의 `check-windows`·`check-linux-gui`. **런타임 동작은 그 채널 밖이다** — integration·e2e 는 Linux 뿐이다), `reschedule_webview_key_poll` 의
-  `let arm = needs_poll && cfg!(target_os = "linux")` 가 Linux 에서만 tick 을 세운다(non-Linux 는
-  `hub.cancel` 만 탄다). `cfg!` 은 컴파일타임 상수라 접히므로 다른 두 OS 의 폴링 비용은
-  실질 0 이다. `#[cfg(target_os = "linux")]` 가 실제로 걸린 곳은 GTK 펌프 호출
-  (`src/app/webview_keys.rs` 의 `pump_gtk_events()`) 하나뿐이다.
+  세 OS 모두 컴파일되고, `reschedule_webview_key_poll` 은 받은 `needs_poll` 이 참이면 tick 을 세우고 거짓이면
+  취소한다. 그 값은 `pump_webview_key_events`(`src/app/webview_keys.rs`)가 정한다. 드러난 webview 때문에 도는 폴링은
+  그 함수의 `cfg!(target_os = "linux")` 분기로 Linux 에서만 참이다. macOS·Windows 에서는 첫머리 편집 명령이
+  브리지 큐에 남아 있는 동안에만 참이다.
 - **claim 되고도 소실되는 콤보가 있다** — host 가 가져간 뒤 그 프레임의 게이트(모달/무대/
   kind, plugin 명령이면 포커스된 plugin 게이트)가 거절하면 키는 페이지에도 가지 않는다.
   포워딩이 만든 손실이 아니라 기존 우선순위 규칙이 드러난 것이다(같은 상황을 wgpu 경로에서
   재현해도 결과가 같다).
-- 실행 검증은 Linux/X11 만 됐다. Windows 는 `cargo check --target x86_64-pc-windows-gnu`
-  타입 검증까지, macOS 는 로컬 크로스 툴체인이 없어 컴파일 검증도 하지 못했다 — 둘 다
-  실 기기 미검증이다. 스캔코드 → `PhysicalKey` 변환도 같은 경계다(Linux 만 실측, 나머지 둘은
-  winit 구현 대조까지). 비라틴 레이아웃 전환의 실 기기 확인도 Linux/X11 에서만 했다.
+- 세 OS 모두 CI 에서 컴파일을 검사한다(`.github/workflows/crossplatform-check-macos.yml` 의 `check-macos`,
+  `crossplatform-check.yml` 의 `check-windows`·`check-linux-gui`). 이 검사는 키 동작을 실행하지 않는다. OS 별로 실제
+  실행해 확인한 범위는 [WebView 호스트 계약](../../design/systems/webview.md#플랫폼별-검증-한계)에 있다.
 
 ### 팝업·입력칸에 포커스가 있을 때 — 쓰지 않는 키는 위로 오른다
 
@@ -296,7 +294,7 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
 
 - 검색 띠·명령 팔레트·이름 바꾸기 같은 입력칸과 주소 띠에 글자를 치는 동안 글자 단축키는 돌지 않는다. 출발 노드가
   쓰는 명령 조합(검색 띠의 Find, 주소 띠 키맵의 키)은 그 노드가 받고, 그 밖의 명령 조합은 맞는 단축키가 있으면
-  단축키가, 없으면 입력칸이 받는다(`key_route::start_takes`·`text_or_up`).
+  단축키가, 없으면 입력칸이 받는다(`key_route::start_takes`, `input::tree::handlers`).
 - 목록·버튼만 있는 팝업은 선언한 키만 받고 나머지 키는 단축키로 간다.
 - 범위를 덮는 팝업(명령 팔레트 등)이 포커스면 덮인 범위의 단축키는 돌지 않는다. 덮지 않는 팝업(검색 띠·알림·도구
   메뉴 등)이 포커스면 그 팝업 위의 범위 가운데 단축키 대상과 같은 범위의 단축키만 돈다(`popup_scope_levels`).
@@ -327,7 +325,7 @@ Settings › Keybindings › **Preset** 서브탭은 **drill-down**(content-swap
 (`src/view/settings/ui/keybindings_tab/preset.rs`, 공용 위젯
 `tasty_ui_widgets::{DrillDown, ListCtrl}` — 디자인 `settings_window.jsx` `PresetSubtab`):
 
-- **List view** — 풀폭 `ListCtrl` 프리셋 목록(Tasty / Mac / Windows / Linux). 각 행: 이름 + 한 줄 설명 + drill-in chevron. 현재 draft 와 모든 일반 바인딩이 일치하는 **사용 중 프리셋**에 trailing "Active" Tag(success·dot) + selected 하이라이트(2px accent 바).
+- **List view** — 풀폭 `ListCtrl` 프리셋 목록(Tasty / Mac / Windows / Linux). 각 행: 이름 + 한 줄 설명 + drill-in chevron. 현재 draft 와 모든 일반 바인딩·sub event 조합이 일치하는 **사용 중 프리셋**에 trailing "Active" Tag(success·dot) + selected 하이라이트(2px accent 바).
 - **Detail view** — 행 클릭 시 콘텐츠 전체 교체(0ms): back bar(← + "{이름} preset" 제목 + **우측 Apply**) 아래 Action / Current / {프리셋} 3열 diff 테이블 — 변경 행은 accent-primary 강조. ← 로 목록 복귀.
 - **Apply 범위** — Apply 는 선택 프리셋을 settings **draft** 에 기록(사용 중 프리셋이면 "Applied" 비활성 — 적용할 diff 없음), footer Save 가 draft 전체를 디스크에 커밋. 두 버튼은 물리적으로 분리(back bar vs footer).
 - 이 서브탭은 표준 콘텐츠 패딩/스크롤 래퍼를 우회한 **full-bleed** — DrillDown 이 자체 패딩과 내부 스크롤을 소유한다.
@@ -356,6 +354,7 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | new_workspace | alt+n | alt+n | alt+n | alt+n |
 | new_tab | alt+t | alt+t | alt+t | alt+t |
 | close_active | ctrl+w | | ctrl+w | ctrl+w |
+| close_surface | alt+w | alt+w | alt+w | alt+w |
 | close_pane | ctrl+shift+w | alt+shift+w | ctrl+shift+w | ctrl+shift+w |
 | close_workspace | alt+shift+w | | alt+shift+w | alt+shift+w |
 | restore_closed | ctrl+shift+t | ctrl+shift+t | ctrl+shift+t | ctrl+shift+t |
@@ -379,6 +378,13 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 |------|-------|-----|---------|-------|
 | copy | ctrl+c, alt+c, ctrl+shift+c | alt+c | ctrl+c | ctrl+shift+c |
 | paste | ctrl+v, alt+v, ctrl+shift+v | alt+v | ctrl+v | ctrl+shift+v |
+| cut | ctrl+x, alt+x | alt+x | ctrl+x | ctrl+shift+x |
+| select_all | ctrl+a, alt+a | alt+a | ctrl+a | ctrl+a |
+| copy_path | alt+shift+c | alt+shift+c | alt+shift+c | alt+shift+c |
+| find | ctrl+f, alt+f | alt+f | ctrl+f | ctrl+f |
+| page_undo / explorer_undo | ctrl+z, alt+z | alt+z | ctrl+z | ctrl+z |
+| page_redo / explorer_redo | ctrl+shift+z, ctrl+y, alt+shift+z | alt+shift+z | ctrl+shift+z, ctrl+y | ctrl+shift+z, ctrl+y |
+| screenshot_to_clipboard | ctrl+alt+s | ctrl+alt+s | ctrl+alt+s | ctrl+alt+s |
 | zoom_in/out/reset | ctrl/alt 계열 다중 | alt 계열 | ctrl 계열 | ctrl 계열 |
 
 > Tasty 프리셋 copy 는 세 관례를 다 바인딩 — `ctrl+c` 는 선택 있으면 복사, 없으면 SIGINT([clipboard](../clipboard/index.md)).
@@ -390,6 +396,7 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | toggle_notifications | ctrl+shift+i | alt+shift+i | ctrl+shift+i | ctrl+shift+i |
 | toggle_workflow_list | alt+y | alt+y | alt+y | alt+y |
 | toggle_child_graph | alt+g | alt+g | alt+g | alt+g |
+| toggle_command_palette | ctrl+shift+p, alt+shift+p | alt+shift+p | ctrl+shift+p | ctrl+shift+p |
 | toggle_left_sidebar | ctrl+shift+b | alt+shift+b | (ctrl 계열) | (ctrl 계열) |
 | toggle_right_sidebar | | | | |
 | toggle_top_bar | | | | |
@@ -400,6 +407,8 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | quit | | alt+q | | ctrl+q |
 | quit_minimize | | alt+m | | |
 | convert_surface | alt+' | alt+' | alt+' | alt+' |
+| rename_tab / rename_workspace / rename_workspace_subtitle | f2 / f3 / f4 | f2 / f3 / f4 | f2 / f3 / f4 | f2 / f3 / f4 |
+| refresh | f5 | f5 | f5 | f5 |
 
 > `toggle_left_sidebar`·`toggle_right_sidebar`는 그 변의 사이드바만 접거나 다시 열고, 꺼진 사이드바에서는 아무것도
 > 하지 않는다. 두 사이드바를 함께 다루는 명령은 없다. `toggle_left_sidebar`는 옛 `toggle_sidebar`의 기본 키를 이어받았고
@@ -423,6 +432,8 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 > 이 표는 호스트 `KeybindingSettings` 프리셋 필드만 다룬다. 클립보드 뷰어(`toggle_clipboard_viewer`)·git
 > viewer 등 플러그인 커맨드의 단축키는 각 플러그인 매니페스트의 `[[contributes.commands]]`
 > `default_keybinding`으로 선언되며 프리셋과 무관하다 — [plugin-development](../../dev-guide/plugin-development.md#단축키-commands) 참조.
+
+> 위 표에 없는 필드의 값은 `keybindings/presets.rs` 가 정본이다.
 
 #### 설계 원칙
 
@@ -461,9 +472,10 @@ Settings › Keybindings › **Import / Export** 는 위 [이식 번들](#이식
     정보 줄은 이 블록에 들어가지 않는다 — 정렬 키가 주제가 아니라 톤이다.
     화면 문구가 정해지지 않은 경고(`UnknownTopLevelKey` · `KeybindingFieldShapeMismatch` · `KeybindingsUnreadable` · `UnreadablePluginOverride` · `PluginOverridesUnreadable` · `DroppedUnknownScriptBinding`)는 로그(`tracing::warn!`)로만 남는다.
     "빈 그룹" 줄은 디자인 문구가 있지만 그것을 내는 경고가 코덱에 없다.
-- **diff 표** — 선두 **선택 열** + Action / Current / Imported. 행은 네 그룹이고 그룹마다 **헤더 행**(그룹 전체 선택 · 접기 chevron · 그룹명 · `N changed · M total`)이 붙는다.
+- **diff 표** — 선두 **선택 열** + Action / Current / Imported. 행은 다섯 그룹이고 그룹마다 **헤더 행**(그룹 전체 선택 · 접기 chevron · 그룹명 · `N changed · M total`)이 붙는다.
   - **General** — 일반 콤보 필드 하나가 한 행(콤보 목록 전체). 드래그 반전 modifier 도 이 그룹의 한 행이다.
   - **Quick switch** — 축(tab · workspace · category) 하나가 한 행. modifier · 슬롯 전부 · 다음/이전을 함께 옮긴다 — 슬롯은 raw 키라 modifier 와 떨어지면 뜻이 바뀐다.
+  - **Sub events** — 슬롯 하나가 한 행. 조합 · 동작 · 보낼 키를 함께 옮긴다.
   - **Scripts** — 현재와 번들의 **합집합**. 번들에 없는 현재 바인딩은 적용하면 사라지는 행으로 보인다.
   - **Plugin overrides** — **번들에 있는 명령만**. 이 환경에만 있는 override 는 표에 오르지 않고 바뀌지도 않는다.
   - 기본은 변경된 행만 보인다(back bar 의 **Show all {n}** / **Changed only** 토글). 선택은 해제한 행을 기억하는 방식이라 처음에는 모든 행이 선택돼 있다 — 변경 없는 행은 적용해도 값이 같다.
@@ -499,18 +511,28 @@ Settings › Keybindings › **Import / Export** 는 위 [이식 번들](#이식
 
 치수와 토큰은 [디자인·갤러리 대응표](../../design/systems/design-gallery-mapping.md#settings--keybindings--plugins-kbplugins) 를 따른다.
 
+### Sub events 서브탭
+
+메인 윈도우에서 누른 조합을 그 윈도우에 연결된 모든 디스플레이 윈도우에서 실행한다. 메인 윈도우 자체는 바뀌지 않고,
+디스플레이 윈도우에서 누른 조합은 이 동작을 실행하지 않는다.
+
+- 슬롯은 10개(`SUB_EVENT_SLOT_COUNT`)이고 네 프리셋 모두 조합이 비어 있다. 설정 필드는 `sub_events`의 `combo`·`action`·`key`다.
+- 동작(`SubEventAction`)은 키 보내기(`SendKey`) · 다음 탭(`NextTab`) · 이전 탭(`PrevTab`)이다. 키 보내기를 고른 행에만 보낼 키의 녹화 슬롯이 나온다.
+- 화면은 `src/view/settings/ui/keybindings_tab/sub_events.rs`, 실행은 `src/app/display/sub_events.rs`의 `run_sub_event`가 맡는다.
+
 ### 설정 탭 구성 (서브탭·항목 순서)
 
 Settings 의 Keybindings 탭은 액션을 서브탭으로 묶고, 그 순서는 **유비쿼터스 언어 계층**을 따른다. 서브탭 enum: `KeybindingsSubTab`(`src/view/settings/ui/keybindings_tab.rs`).
 
 ```
-General → Workspace → Pane → Tab → Surface → Clipboard → Zoom → Explorer → Scripts → Preset → Plugins ─ [Alt key (macOS)] → Import / Export
+General → Workspace → Pane → Tab → Surface → Clipboard → Zoom → Explorer → Scripts → Preset → Plugins → Sub events ─ [Alt key (macOS)] → Import / Export
           \________ 계층 순서 ________/
 ```
 
 - **General / Clipboard / Zoom / Explorer**: 계층에 속하지 않는 전역·기능별 단축키.
 - **Workspace → Pane → Tab → Surface**: [구조 계층](../../concepts/hierarchy.md) 순서.
 - **Scripts / Preset / Plugins**: 스크립트 바인딩 · 프리셋 적용 · 플러그인 기여 단축키.
+- **Sub events**: 연결된 디스플레이 윈도우에서 실행할 동작. [Sub events 서브탭](#sub-events-서브탭).
 - **Alt key**는 macOS에서만 보인다. 구분선은 macOS에서 Alt key 위에, 다른 OS에서는 Import / Export 위에 하나만 둔다.
 - **Import / Export**는 항상 맨 끝에 있으며 단축키 구성을 파일로 옮긴다. [가져오기 / 내보내기](#가져오기--내보내기).
 

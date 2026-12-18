@@ -54,7 +54,7 @@ plugin의 파일은 합치지 않는다. 구체 규약은 [i18n](../../dev-guide
 `[font]` 선언은 부팅 1회 실제 폰트 파일로 resolve 해 **UI 폴백 체인 맨 뒤**에 붙인다 — 라틴은 기본 폰트, 팩 스크립트만 팩 폰트로 렌더(혼합).
 `file` 은 팩 상대경로(팩 밖 이탈 거부), `family`/`candidates` 는 시스템 폰트 DB 에서 파일 경로와 글꼴 번호를 찾고, `candidates` 는 "경로처럼 보이면 file, 아니면 family" 로 순서대로 첫 성공.
 붙이기 전 그 글꼴 번호를 `ab_glyph` 로 파싱하고 줄 높이가 0보다 큰지 검증한다(egui 는 그런 폰트에 panic).
-resolve 한 절대경로와 글꼴 번호는 `TASTY_LOCALE_FONT`·`TASTY_LOCALE_FONT_FACE` env 로 자식 plugin 에 전달하고 셸 UI 두 경로 + egui UI plugin 넷이 **같은 헬퍼**로 소비한다(같은 폰트 검증을 재사용한다).
+resolve 한 절대경로와 글꼴 번호는 `TASTY_LOCALE_FONT`·`TASTY_LOCALE_FONT_FACE` env 로 자식 plugin 에 전달하고 셸 UI 두 경로 + egui UI plugin 여섯이 **같은 헬퍼**로 소비한다(같은 폰트 검증을 재사용한다).
 **resolve/검증 실패는 폴백 없이 경고만** — 문자열은 그대로 뜨고(그 스크립트는 □) UI 폰트만 안 붙는다(GUI 토스트 1회 / headless warn).
 규칙 표는 [dev-guide/i18n](../../dev-guide/i18n.md) "`[font]` resolve 와 UI 폴백 체인".
 RTL(아랍·히브리) 어순은 egui 한계로 범위 밖이다.
@@ -73,7 +73,7 @@ RTL(아랍·히브리) 어순은 egui 한계로 범위 밖이다.
 
 - **RTL 어순**(아랍·히브리) — egui 가 양방향 텍스트를 지원하지 않아 글리프가 붙어도 어순이 깨진다. `[font]` 는 글리프 유무만 해결한다([국제화 (i18n)](../../dev-guide/i18n.md)).
 - **"전부 팩 폰트"** — 팩 폰트는 마지막 폴백이라 라틴은 기본 폰트로 남는다(혼합 렌더). 팩 폰트를 최우선으로 두는 `priority` 옵션은 없다.
-- 재시작 없는 언어 전환.
+- 재시작 없는 언어 전환. 예외로 첫 실행 설정 화면은 내장 언어를 고르는 즉시 문구를 바꿔 보인다.
 - 팩 설치/배포 도구(다운로드 · 서명 · 버전).
 - plugin 설치본 `lang/` 자체의 팩화 — 설치 자산은 기존 코드별 파일을 유지하며 사용자 번역만 위 별도 경로에서 덮는다.
 
@@ -87,7 +87,7 @@ RTL(아랍·히브리) 어순은 egui 한계로 범위 밖이다.
 - Given `[font] family` 가 글꼴 묶음 파일 안의 family(예: `Noto Sans CJK SC`) When 부팅 Then 그 파일 경로와 해당 글꼴 번호가 `TASTY_LOCALE_FONT`·`TASTY_LOCALE_FONT_FACE` 에 실리고 셸 UI·plugin UI 가 같은 글꼴 번호를 읽는다.
 - Given 코드가 `zh-Hans` 인 팩 When 시스템 CJK 폰트가 Noto CJK 묶음 Then 시스템 CJK 폰트도 SC 글꼴을 읽어 공용 한자가 SC 형태로 나오고 한글·가나는 □ 가 아니다(작은 라벨은 코드의 첫 부분이 `zh` 라 UI sans 로 그린다. 고정폭으로 남는 값은 D2Coding 이 앞에 있어 글꼴이 섞일 수 있다).
 - Given Windows 기본 설치 When `zh-Hans` 로 부팅 Then 시스템 CJK 폰트는 Microsoft YaHei UI(`msyh.ttc` 1번)가 앞이라 공용 한자가 SC 형태로 나오고 한글은 맑은 고딕으로 □ 가 아니다. 다른 언어로 부팅하면 맑은 고딕이 앞이라 한자 형태는 그대로이고 맑은 고딕에 없는 간체(`简` 등)만 YaHei로 나온다.
-- Given macOS 기본 설치 When `zh-Hans` 로 부팅 Then 시스템 CJK 폰트는 Hiragino Sans GB(`Hiragino Sans GB.ttc` 0번)가 앞이라 공용 한자가 SC 형태로 나오고 한글은 Apple SD Gothic Neo로 □ 가 아니다. 다른 언어로 부팅하면 Apple SD Gothic Neo가 앞이라 한자 형태는 그대로이고 Apple SD Gothic Neo에 없는 간체(`简`·`体` 등)만 Hiragino Sans GB로 나온다.
+- Given macOS 기본 설치 When `zh-Hans` 로 부팅 Then 시스템 CJK 폰트는 Hiragino Sans GB(`Hiragino Sans GB.ttc` 0번)가 앞이라 공용 한자가 SC 형태로 나오고 한글은 Apple SD Gothic Neo로 □ 가 아니다. `ja` 로 부팅하면 히라기노 각고딕(`ヒラギノ角ゴシック W3.ttc`)이 앞이다. 그 밖의 언어로 부팅하면 Apple SD Gothic Neo가 앞이라 한자 형태는 그대로이고 Apple SD Gothic Neo에 없는 간체(`简`·`体` 등)만 Hiragino Sans GB로 나온다.
 - Given `[font] file` 이 `..` 나 절대경로로 팩 밖을 가리킴 When 부팅 Then resolve 거부(경고) — 팩 디렉토리 밖 파일은 읽지 않는다.
 - Given `general.language = "zz"` 이고 팩 없음 When 부팅 Then 영어 UI + 경고 토스트 1회(코드 · 기대 경로), headless/CLI 는 warn 1줄, `config.toml` 의 값은 `zz` 그대로.
 - Given 콤보의 현재 값이 목록에 없음 When 콤보를 열고 닫음 Then 값이 바뀌지 않는다.

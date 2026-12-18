@@ -92,6 +92,7 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 | `show_context_menu(window, x, y, items)` | 좌표에 메뉴 표시 → `MenuOutcome` |
 | `MenuOutcome::Ready(Option<u32>)` | 메뉴가 이미 끝났다 — 선택 ID(없으면 `None`) |
 | `MenuOutcome::Pending(MenuHandle)` | 메뉴가 떠 있다 — 매 프레임 `poll()` 로 결과 회수 |
+| `MenuOutcome::Unavailable` | Linux 전용. GTK 메뉴를 열 수 없다 — 공통 진입점이 `fallback_menu` 팝업을 연다 |
 | `MenuHandle::poll()` | 비블로킹 펌프 1 회. `None`=아직 열림 / `Some(result)`=닫힘 |
 | `MenuHandle::dismiss()` | 바깥 클릭 등으로 강제 닫기(결과는 다음 `poll()` 로 나온다) |
 | `MenuItem::new(id, label)` / `disabled(id, label)` / `separator()` | 항목 / 비활성 / 구분선 |
@@ -145,7 +146,7 @@ API 형태는 세 OS 가 같지만 **언제 결과가 나오는지**는 다르�
 - **macOS / Windows**: 항상 `Ready`. NSMenu / `TrackPopupMenu` 가 메인 윈도우의 런루프·메시지
   펌프 안에서 메뉴를 트래킹하므로 호출이 돌아온 시점에 이미 끝나 있다 — continuation 이 같은
   프레임에 실행된다(예전 동기 계약과 타이밍 동일).
-- **Linux**: 항상 `Pending`. GTK 는 자기 main context 를 따로 돌려야 하는데, 그 루프를 winit
+- **Linux**: 메뉴를 띄우면 `Pending`, 띄울 수 없는 환경이면 `Unavailable`. GTK 는 자기 main context 를 따로 돌려야 하는데, 그 루프를 winit
   콜백 안에서 돌리면 winit 이벤트 루프가 그동안 통째로 막힌다(grab 실패 시 최대 30 초 — WM
   "응답 없음" 배너 + 입력/렌더 정지). 그래서 팝업만 띄우고 즉시 반환한다.
 
@@ -181,7 +182,7 @@ press로 메뉴를 닫은 뒤 release 전에 `poll_pending_native_menu`가 메�
 `mouse.rs`의 `menu_dismiss_tests`가 이 상태 전이를 검사하며, `egui::Context`와 대조군을 사용해
 제외한 클릭이 `clicked()`를 만들지 않는지도 확인한다.
 
-**비블로킹 폴링**: `GtkMenuHandle::poll()` 은 `while gtk::events_pending() { main_iteration_do(false) }` 로 큐에 있는 것만 처리하고 즉시 반환한다. `MainView::poll_pending_native_menu` 가 두 곳에서 이를 호출한다 — `handle_redraw`(같은 프레임 안에서 `process_pending_native_menu` 보다 **먼저**, 방금 닫힌 메뉴의 뒤처리가 다음 메뉴 요청을 막지 않게)와 `about_to_wait`(메뉴가 떠 있는 동안 8ms `WaitUntil` 로 재예약되며 돌아, redraw 이벤트가 없는 순간에도 폴링이 끊기지 않게). 이 `WaitUntil` 재예약을 빠뜨리면 메뉴가 열린 채 폴링이 멈춘다. 트레이(AppIndicator) GTK 펌프도 메뉴가 떠 있으면 함께 돈다.
+**비블로킹 폴링**: `GtkMenuHandle::poll()` 은 `while gtk::events_pending() { main_iteration_do(false) }` 로 큐에 있는 것만 처리하고 즉시 반환한다. `MainView::poll_pending_native_menu` 가 두 곳에서 이를 호출한다 — `MainView::finish_redraw`(같은 프레임 안에서 `process_pending_native_menu` 보다 **먼저**, 방금 닫힌 메뉴의 뒤처리가 다음 메뉴 요청을 막지 않게)와 `about_to_wait`(메뉴가 떠 있는 동안 8ms `WaitUntil` 로 재예약되며 돌아, redraw 이벤트가 없는 순간에도 폴링이 끊기지 않게). 이 `WaitUntil` 재예약을 빠뜨리면 메뉴가 열린 채 폴링이 멈춘다. 트레이(AppIndicator) GTK 펌프도 메뉴가 떠 있으면 함께 돈다.
 
 **30초 워치독**: `selection-done` 이 30초 안에 안 오면 강제로 `popdown()` 한다. 비동기 계약으로 바뀐 뒤 이 워치독의 의미는 "앱 프리즈 방지"가 아니라 **닫히지 않는 메뉴 방지**다 — 아무도 닫을 수 없는 팝업이 화면에 남고 continuation 이 그 뒤에 묶이는 것을 막는다. 위 winit press dismiss 경로가 있으므로 실제로는 거의 발생시키지 않는다. 타임아웃 경고 로그에는 실제 `grabbed` 값이 함께 찍힌다.
 
