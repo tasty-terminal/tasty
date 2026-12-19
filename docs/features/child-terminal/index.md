@@ -390,8 +390,7 @@ surface_id 로 자동 해석하지 않고, **인자 의미는 index 로 고정�
 | 그 외(오타·범위 밖·이미 정리됨) | `… (valid child indices: 0, 2; 2 children)` |
 | 그 외 + 등록된 child 가 0 | `… (no children registered under surface 9000)` |
 
-release, set-nickname, `--cwd` 없는 respawn이 이 메시지를 쓴다. kill과 `--cwd`를 준 respawn은 안내 없이
-`child <n> not found for parent <id>`, `child <n> not found under surface <id>`로만 답한다. 실패는 `exit=1` + stderr 이므로, 일괄
+kill, release, set-nickname, respawn(`--cwd` 유무와 관계없이)이 이 메시지를 쓴다. 실패는 `exit=1` + stderr 이므로, 일괄
 처리 스크립트는 **호출당 종료코드를 확인해야 한다** — 버리면 전건 실패를 성공으로 오인한다.
 
 ### `--surface` 생략과 다중 윈도우

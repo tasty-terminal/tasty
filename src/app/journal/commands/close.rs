@@ -66,17 +66,13 @@ impl Request {
                 .child_terminals
                 .find_child(&parent, index)
                 .ok_or_else(|| {
-                    let owner = match &parent {
-                        crate::core::child_parent::ParentKey::Surface(parent) => {
-                            format!("parent {parent}")
-                        }
-                        crate::core::child_parent::ParentKey::External(parent) => {
-                            format!("parent_external {parent}")
-                        }
-                    };
                     JsonRpcResponse::invalid_params(
                         id.clone(),
-                        format!("child {index} not found for {owner}"),
+                        crate::ipc::handler::terminal::child_not_found_message(
+                            &session.runtime.child_terminals,
+                            &parent,
+                            index,
+                        ),
                     )
                 })?;
             let mut normalized = request.clone();

@@ -40,7 +40,7 @@ fn parent_label(parent: &ParentKey) -> String {
 
 /// child는 surface ID가 아니라 부모별 index다. 잘못 지정했으면 올바른 인자를 안내한다.
 /// 두 번호가 겹칠 수 있으므로 surface ID로 자동 해석하지 않는다.
-fn child_not_found_message(
+pub(crate) fn child_not_found_message(
     reg: &crate::runtime::child_terminal::ChildTerminalRegistry,
     parent: &ParentKey,
     given: u32,

@@ -276,17 +276,13 @@ pub(super) fn resolve_respawn(
         .child_terminals
         .find_child(&parent, index)
         .ok_or_else(|| {
-            let under = match &parent {
-                crate::core::child_parent::ParentKey::Surface(parent) => {
-                    format!("surface {parent}")
-                }
-                crate::core::child_parent::ParentKey::External(parent) => {
-                    format!("parent_external {parent}")
-                }
-            };
             JsonRpcResponse::invalid_params(
                 id.clone(),
-                format!("child {index} not found under {under}"),
+                crate::ipc::handler::terminal::child_not_found_message(
+                    &session.runtime.child_terminals,
+                    &parent,
+                    index,
+                ),
             )
         })?;
     let cwd = optional_str(input, "cwd").ok_or_else(|| {
@@ -551,6 +547,51 @@ mod tests {
                 installed.nickname.as_deref(),
                 expected,
                 "changed {changed:?}"
+            );
+        }
+    }
+
+    /// 구조 요청으로 처리하는 kill과 cwd respawn도 틀린 `--child`에 올바른 번호를 안내한다.
+    #[test]
+    fn a_wrong_child_number_names_the_right_one_for_kill_and_cwd_respawn() {
+        use crate::runtime::child_terminal::ChildEntry;
+        let _home = crate::test_support::TastyHomeGuard::new();
+        let cwd = tempfile::tempdir().unwrap();
+        let (_state, mut session) = crate::state::tests::test_state();
+        session.borrow_mut().runtime.child_terminals.register_child(
+            1,
+            ChildEntry {
+                child_surface_id: 4242,
+                index: 3,
+                cwd: None,
+                role: None,
+                nickname: None,
+            },
+        );
+        let refusal = |method: &str, child: u32| {
+            let request: tasty_ipc::protocol::JsonRpcRequest = serde_json::from_value(json!({
+                "jsonrpc": "2.0", "id": 1, "method": method,
+                "params": { "surface": 1, "child": child, "cwd": cwd.path() },
+            }))
+            .unwrap();
+            let response = if method == "terminal.kill" {
+                super::super::close::Request::resolve(&request, &session, Default::default()).err()
+            } else {
+                super::resolve_respawn(&request, &session).err()
+            };
+            response
+                .expect("no such child")
+                .error
+                .expect("an error")
+                .message
+        };
+        for method in ["terminal.kill", "terminal.respawn"] {
+            let swapped = refusal(method, 4242);
+            assert!(swapped.contains("use `--child 3`"), "{method}: {swapped}");
+            let unknown = refusal(method, 9);
+            assert!(
+                unknown.contains("valid child indices: 3"),
+                "{method}: {unknown}"
             );
         }
     }
