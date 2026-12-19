@@ -70,6 +70,7 @@
 - 다른 머신에 맡긴 작업을 취소하자마자 재시도하면, 맡긴 실행이 계속되고 재시도한 작업도 시작되지 않던 문제를 고쳤다.
 - WebView 위에 뜬 [복원 안내](docs/features/layout-persistence/index.md#오른쪽-위-비포커스-안내)의 테두리를 페이지가 덮지 않는다.
 - 설정 창에서 테마를 바꾸고 색을 고친 뒤 저장하지 않고 [설정 마법사](docs/features/settings/index.md#첫-실행-설정)를 완료하면 고친 색이 사라지거나 다른 테마에 남던 문제를 고쳤다.
+- 설정 창과 마법사에서 [Tasty Hub 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 제거하는 동안 그 테마를 고르면 제거가 끝난 뒤 선택된 테마가 없어지던 문제를 고쳤다. 이제 제거를 시작할 때의 선택으로 돌아간다.
 
 ### Removed
 

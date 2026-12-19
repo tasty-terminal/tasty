@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use tasty_hub::{Client, HubAddress, HubError, InstalledTheme, InstalledThemes, ThemePage};
 use tasty_i18n::{t, t_fmt};
+use tasty_settings::AppearanceSettings;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     HubThemeFailure, HubThemeRow, HubThemesAction, HubThemesContent, HubThemesLabels,
@@ -46,6 +47,13 @@ enum Change {
 type ListResult = Result<(ThemePage, Installed), HubError>;
 type ChangeResult = (Installed, Result<Finished, HubError>);
 
+/// 진행 중인 제거. 제거하는 동안 그 테마를 고를 수 있어, 파일이 없어지면 되돌릴 선택을 함께 둔다.
+struct Removal {
+    theme_id: String,
+    /// 제거를 시작할 때의 외관 설정.
+    before: AppearanceSettings,
+}
+
 pub(crate) struct HubThemes {
     client: Client,
     store: InstalledThemes,
@@ -63,6 +71,9 @@ pub(crate) struct HubThemes {
     loading: Option<Receiver<ListResult>>,
     /// 진행 중인 설치·제거의 항목.
     changing: Option<(String, Change, Receiver<ChangeResult>)>,
+    /// 마지막으로 시작한 작업이 제거일 때만 있다. 끝난 뒤 [`Self::selection_before_removal`]이 한 번 가져가고, 다음
+    /// 작업을 시작하면 버린다.
+    removal: Option<Removal>,
     /// 마지막으로 실패한 설치·제거. 다음 시도나 새 목록이 지운다.
     failed: Option<(String, Change, HubError)>,
 }
@@ -94,33 +105,43 @@ impl HubThemes {
             opened_with,
             loading: None,
             changing: None,
+            removal: None,
             failed: None,
         }
     }
 
-    /// 영역을 그리고 누른 것을 시작한다. `selected`는 지금 고른 테마 id다.
+    /// 영역을 그리고 누른 것을 시작한다. `selected`는 지금 고른 테마가 든 외관 설정이다.
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
         theme: &Theme,
         heading: egui::RichText,
-        selected: &str,
+        selected: &AppearanceSettings,
     ) {
-        if let Some(action) = self.draw(ui, theme, heading, selected) {
+        if let Some(action) = self.draw(ui, theme, heading, &selected.theme) {
             let ctx = ui.ctx().clone();
             match action {
                 HubThemesAction::Find | HubThemesAction::Search => self.search(&ctx),
                 HubThemesAction::Page(page) => self.load(page, &ctx),
                 HubThemesAction::Retry => self.load(self.page, &ctx),
-                HubThemesAction::Install(item) => self.change(&item, Change::Install, &ctx),
-                HubThemesAction::Remove(item) => self.change(&item, Change::Remove, &ctx),
+                HubThemesAction::Install(item) => {
+                    self.change(&item, Change::Install, selected, &ctx);
+                }
+                HubThemesAction::Remove(item) => {
+                    self.change(&item, Change::Remove, selected, &ctx);
+                }
             }
             ctx.request_repaint();
         }
     }
 
     /// 설정 창의 Theme 화면 아래에 구분선과 함께 그린다.
-    pub(crate) fn show_in_settings(&mut self, ui: &mut egui::Ui, theme: &Theme, selected: &str) {
+    pub(crate) fn show_in_settings(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        selected: &AppearanceSettings,
+    ) {
         let gap = theme.spacing_md + theme.spacing_xs;
         vspace(ui, gap);
         hub_themes_rule(ui, theme);
@@ -131,13 +152,41 @@ impl HubThemes {
         self.show(ui, theme, heading, selected);
     }
 
-    /// 끝난 작업을 거둔다. 초안이 쓰는 테마의 파일이 바뀌었으면 새 색을 초안에 넣는다.
-    pub(crate) fn poll_for_settings(&mut self, draft: &mut tasty_settings::AppearanceSettings) {
-        if let Some(Finished::Installed(theme)) = self.poll()
-            && theme == draft.theme
-        {
+    /// 끝난 작업을 거둔다. 초안이 쓰는 테마의 파일이 바뀌었으면 새 색을 초안에 넣고, 제거하는 동안 고른 테마가
+    /// 없어졌으면 제거를 시작할 때의 테마와 색으로 되돌린다.
+    pub(crate) fn poll_for_settings(&mut self, draft: &mut AppearanceSettings) {
+        let Some(finished) = self.poll() else {
+            return;
+        };
+        if let Some(before) = self.selection_before_removal(&draft.theme) {
+            draft.theme = before.theme;
+            draft.theme_base = before.theme_base;
+            draft.theme_overrides = before.theme_overrides;
+            draft.theme_is_light = before.theme_is_light;
+            reload_colors(draft);
+        } else if finished == Finished::Installed(draft.theme.clone()) {
             reload_colors(draft);
         }
+    }
+
+    /// 끝난 제거가 `selected`의 파일을 지웠으면 제거를 시작할 때의 외관 설정을 한 번 돌려준다. 되돌릴 수 있을 때
+    /// 부른다. 사용자가 고쳐 남긴 파일, 지우지 못한 파일, 있는지 확인하지 못한 파일은 고른 채로 둔다.
+    pub(crate) fn selection_before_removal(
+        &mut self,
+        selected: &str,
+    ) -> Option<AppearanceSettings> {
+        if self.changing.is_some() {
+            return None;
+        }
+        let removal = self.removal.take()?;
+        if removal.theme_id != selected {
+            return None;
+        }
+        let kept = self.store.has_file(selected).unwrap_or_else(|error| {
+            tracing::warn!("cannot tell whether the file of theme {selected} is left: {error}");
+            true
+        });
+        (!kept).then_some(removal.before)
     }
 
     fn draw(
@@ -231,11 +280,18 @@ impl HubThemes {
         }
     }
 
-    fn change(&mut self, item: &str, change: Change, ctx: &egui::Context) {
+    fn change(
+        &mut self,
+        item: &str,
+        change: Change,
+        selected: &AppearanceSettings,
+        ctx: &egui::Context,
+    ) {
         if self.changing.is_some() {
             return;
         }
         self.failed = None;
+        self.removal = None;
         let (client, store, id) = (self.client.clone(), self.store.clone(), item.to_owned());
         let before = self.installed.clone();
         let dir = self.dir.clone();
@@ -261,7 +317,15 @@ impl HubThemes {
             (installed, result)
         };
         match run("hub-theme-change", wake(ctx), work) {
-            Ok(result) => self.changing = Some((item.to_owned(), change, result)),
+            Ok(result) => {
+                self.changing = Some((item.to_owned(), change, result));
+                if change == Change::Remove {
+                    self.removal = self.installed.get(item).map(|theme| Removal {
+                        theme_id: theme.theme_id.clone(),
+                        before: selected.clone(),
+                    });
+                }
+            }
             Err(error) => self.failed = Some((item.to_owned(), change, error)),
         }
     }
@@ -305,13 +369,35 @@ impl HubThemes {
         }
     }
 
-    /// 작업 스레드 없이, 끝나서 거두기를 기다리는 설치·제거를 둔다.
+    /// 작업 스레드 없이 진행 중인 설치·제거를 둔다. 돌려준 함수에 결과를 넣으면 끝나서 거두기를 기다린다.
+    #[cfg(test)]
+    fn begin_change(&mut self) -> impl FnOnce(Result<Finished, HubError>) + use<> {
+        let (tx, rx) = sync_channel(1);
+        self.changing = Some(("item".into(), Change::Install, rx));
+        let installed = self.installed.clone();
+        move |outcome| {
+            tx.send((installed, outcome))
+                .expect("the change is still held");
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn end_change(&mut self, outcome: Result<Finished, HubError>) {
-        let (tx, rx) = sync_channel(1);
-        tx.send((self.installed.clone(), outcome))
-            .expect("the receiver is held here");
-        self.changing = Some(("item".into(), Change::Install, rx));
+        self.begin_change()(outcome);
+    }
+
+    /// 작업 스레드 없이 `theme_id`를 제거하는 중인 상태를 둔다.
+    #[cfg(test)]
+    pub(crate) fn begin_removal(
+        &mut self,
+        theme_id: &str,
+        before: &AppearanceSettings,
+    ) -> impl FnOnce(Result<Finished, HubError>) + use<> {
+        self.removal = Some(Removal {
+            theme_id: theme_id.to_owned(),
+            before: before.clone(),
+        });
+        self.begin_change()
     }
 
     /// 실패한 설치·제거를 화면에 보이고 있는지.
@@ -377,7 +463,7 @@ fn labels() -> HubThemesLabels<'static> {
 }
 
 /// 테마의 파일이 바뀐 뒤 그 색을 설정에 다시 넣는다. 같은 테마이므로 사용자가 고친 색은 남긴다.
-fn reload_colors(appearance: &mut tasty_settings::AppearanceSettings) {
+fn reload_colors(appearance: &mut AppearanceSettings) {
     let overrides = appearance.theme_overrides.clone();
     let theme = appearance.theme.clone();
     tasty_themes::apply_theme(appearance, &theme);
@@ -388,10 +474,7 @@ fn reload_colors(appearance: &mut tasty_settings::AppearanceSettings) {
 
 /// 마법사는 테마 id만 정한다. 그 테마의 색을 설정에 넣는다. `opened_with`는 마법사를 연 때의 초안 테마다.
 /// 그 테마를 그대로 두었으면 초안에서 고친 색을 남긴다.
-pub(crate) fn apply_wizard_theme(
-    opened_with: &str,
-    appearance: &mut tasty_settings::AppearanceSettings,
-) {
+pub(crate) fn apply_wizard_theme(opened_with: &str, appearance: &mut AppearanceSettings) {
     if appearance.theme == opened_with {
         reload_colors(appearance);
     } else {

@@ -126,7 +126,7 @@ fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option
     );
 
     if let Some(hub) = hub {
-        hub.show_in_settings(ui, &th, &settings.appearance.theme);
+        hub.show_in_settings(ui, &th, &settings.appearance);
     }
 }
 

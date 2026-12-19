@@ -234,9 +234,14 @@ impl Screen {
             ui.ctx().request_repaint();
         }
     }
-    /// 끝난 테마 설치·제거를 거둔다. 설치한 테마는 바로 고른다.
+    /// 끝난 테마 설치·제거를 거둔다. 설치한 테마는 바로 고르고, 제거하는 동안 고른 테마가 없어졌으면 제거를 시작할 때
+    /// 고른 테마로 되돌린다.
     fn poll_hub(&mut self, ctx: &egui::Context) {
-        let Some(finished) = self.hub.as_mut().and_then(HubThemes::poll) else {
+        let finished = self.hub.as_mut().and_then(HubThemes::poll);
+        if !self.wizard.is_pending() {
+            self.leave_removed_theme(ctx);
+        }
+        let Some(finished) = finished else {
             return;
         };
         self.themes = None;
@@ -247,6 +252,18 @@ impl Screen {
             if !self.wizard.is_pending() {
                 self.edit(SetupEdit::Theme(theme));
             }
+        }
+    }
+    /// 저장을 기다리는 동안 끝난 제거는 그대로 두었다가, 저장이 되지 않아 마법사가 남으면 그때 되돌린다.
+    fn leave_removed_theme(&mut self, ctx: &egui::Context) {
+        let selected = self.wizard.preview().appearance.theme;
+        let restored = self
+            .hub
+            .as_mut()
+            .and_then(|hub| hub.selection_before_removal(&selected));
+        if let Some(before) = restored {
+            self.edit(SetupEdit::Theme(before.theme));
+            ctx.request_repaint();
         }
     }
     fn appearance(&mut self, ui: &mut Ui, th: &Theme) {
@@ -280,7 +297,7 @@ impl Screen {
             hub_themes_rule(ui, th);
             ui.add_space(gap);
             let heading = egui::RichText::new(t("hub.themes.title"));
-            hub.show(ui, th, heading, &appearance.theme);
+            hub.show(ui, th, heading, &appearance);
         }
         if let Some(id) = picked {
             self.edit(SetupEdit::Theme(id));
@@ -969,6 +986,163 @@ require=[{item="online",equals=true}]
         assert_ne!(after.crust.to_egui(), before.crust.to_egui());
         assert_eq!(screen.wizard.preview().appearance.theme, "ocean");
         assert!(screen.hub.as_ref().expect("hub area").change_failed());
+    }
+
+    /// 제거하는 동안 고른 테마가 없어지면 제거를 시작할 때 고른 카드로 돌아간다.
+    #[test]
+    fn a_theme_picked_while_it_is_removed_gives_way_to_the_earlier_card() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_theme_picked_while_it_is_removed_gives_way_to_the_earlier_card",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let ocean = tasty_themes::themes_dir().unwrap().join_local("ocean.toml");
+        write_theme("mocha", tasty_themes::MOCHA_TOML_TEXT);
+        write_theme("latte", tasty_themes::LATTE_TOML_TEXT);
+        let mocha = app_theme(tasty_themes::MOCHA_TOML_TEXT);
+        let mut settings = settings_in(MOCHA);
+        settings.appearance.theme_overrides.blue = Some(mocha.red);
+        for before in [MOCHA, LATTE] {
+            for failed in [false, true] {
+                write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+                let mut screen = Screen::new(WizardOrigin::Reopen, settings.clone());
+                screen.edit(SetupEdit::Theme(before.into()));
+                let opened = selected_card_matches_the_wizard(&mut screen);
+                let at_start = screen.wizard.preview().appearance;
+                let finish = screen
+                    .hub
+                    .as_mut()
+                    .expect("hub area")
+                    .begin_removal("ocean", &at_start);
+
+                // 제거하는 동안에도 여러 번 그린다.
+                screen.edit(SetupEdit::Theme("ocean".into()));
+                selected_card_matches_the_wizard(&mut screen);
+                std::fs::remove_file(&ocean).unwrap();
+                // 파일은 지웠지만 기록을 쓰지 못한 제거도 같다.
+                let outcome = if failed {
+                    Err(std::io::Error::other("the record was not written").into())
+                } else {
+                    Ok(Finished::Removed)
+                };
+                finish(outcome);
+                let after = selected_card_matches_the_wizard(&mut screen);
+                assert_eq!(screen.wizard.preview().appearance.theme, before);
+                assert_eq!(format!("{after:?}"), format!("{opened:?}"));
+            }
+        }
+    }
+
+    /// 첫 실행의 완료를 받아 결과를 넣을 때까지 저장을 미루는 설정 소유자.
+    struct HeldOwner(Settings);
+    impl super::super::SettingsOwnerPort for HeldOwner {
+        fn latest(&self) -> Settings {
+            self.0.clone()
+        }
+        fn submit_wizard(&mut self, _: Settings) -> Result<u64, String> {
+            Ok(1)
+        }
+    }
+
+    /// 화면을 한 번 그리고 그린 글자를 돌려준다.
+    fn drawn_texts(screen: &mut Screen) -> Vec<String> {
+        fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| texts(s, out)),
+                egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+                _ => {}
+            }
+        }
+        let out = egui::Context::default().run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+        });
+        let mut drawn = Vec::new();
+        for clipped in &out.shapes {
+            texts(&clipped.shape, &mut drawn);
+        }
+        drawn
+    }
+
+    /// 저장을 기다리는 동안 끝난 제거도, 저장이 되지 않아 마법사가 남으면 제거를 시작할 때 고른 카드로 돌아간다.
+    #[test]
+    fn a_removal_that_ends_during_a_save_is_applied_once_the_save_fails() {
+        use crate::app::settings_change::{SettingsOutcome, pair};
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_removal_that_ends_during_a_save_is_applied_once_the_save_fails",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("mocha", tasty_themes::MOCHA_TOML_TEXT);
+        write_theme("latte", tasty_themes::LATTE_TOML_TEXT);
+        let settings = settings_in(MOCHA);
+        let failed = SettingsOutcome::Applied {
+            changed: true,
+            saved: Err("disk".into()),
+            settings: Box::new(settings.clone()),
+        };
+        for (case, outcome) in [
+            ("failed", failed),
+            ("superseded", SettingsOutcome::Superseded),
+        ] {
+            write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+            let mut screen = Screen::new(WizardOrigin::FirstRun, settings.clone());
+            screen.edit(SetupEdit::Theme(LATTE.into()));
+            selected_card_matches_the_wizard(&mut screen);
+            let at_start = screen.wizard.preview().appearance;
+            let hub = screen.hub.as_mut().expect("hub area");
+            let finish_removal = hub.begin_removal("ocean", &at_start);
+            screen.edit(SetupEdit::Theme("ocean".into()));
+            selected_card_matches_the_wizard(&mut screen);
+
+            while screen.wizard.step() != SetupStep::Done {
+                screen.wizard.next();
+            }
+            let summary = |screen: &mut Screen, theme: &str| {
+                let start = format!("{theme} · ");
+                drawn_texts(screen)
+                    .iter()
+                    .any(|text| text.starts_with(&start))
+            };
+            assert!(summary(&mut screen, "ocean"), "{case}");
+            let ticket = screen
+                .wizard
+                .commit(&mut HeldOwner(settings.clone()))
+                .expect("the save is accepted");
+            let (done, wait) = pair(std::sync::Arc::new(|| {}));
+            screen.wait = Some((ticket, wait));
+
+            let ocean = tasty_themes::themes_dir().unwrap().join_local("ocean.toml");
+            std::fs::remove_file(ocean).unwrap();
+            finish_removal(Ok(Finished::Removed));
+            // 결과를 거두는 화면과 그다음 화면 모두 저장을 기다린다.
+            for _ in 0..2 {
+                assert!(summary(&mut screen, "ocean"), "{case}");
+                assert!(screen.wizard.is_pending(), "{case}");
+                assert_eq!(screen.wizard.preview().appearance.theme, "ocean", "{case}");
+                assert!(screen.error.is_none(), "{case}: {:?}", screen.error);
+            }
+
+            done.finish(outcome);
+            let ctx = egui::Context::default();
+            assert!(screen.advance_reopened(&ctx).is_none(), "{case}");
+            assert!(!screen.wizard.is_pending(), "{case}");
+            assert!(summary(&mut screen, LATTE), "{case}");
+            assert_eq!(screen.wizard.preview().appearance.theme, LATTE, "{case}");
+            while screen.wizard.step() != SetupStep::Appearance {
+                screen.wizard.back();
+            }
+            selected_card_matches_the_wizard(&mut screen);
+            assert_eq!(screen.wizard.preview().appearance.theme, LATTE, "{case}");
+
+            // 되돌리기는 한 번뿐이다. 다시 고른 테마를 덮지 않는다.
+            screen.edit(SetupEdit::Theme(MOCHA.into()));
+            selected_card_matches_the_wizard(&mut screen);
+            assert_eq!(screen.wizard.preview().appearance.theme, MOCHA);
+        }
     }
 
     /// 고른 테마는 마법사에만 쓰고, 설정 창이 이어 쓰는 egui 스타일과 앱 테마는 그대로 둔다.

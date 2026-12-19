@@ -127,6 +127,11 @@ impl InstalledThemes {
         Ok(())
     }
 
+    /// 테마 `theme_id`의 파일이 폴더에 남아 있는지. 내용을 읽을 수 있는지는 보지 않는다.
+    pub fn has_file(&self, theme_id: &str) -> io::Result<bool> {
+        self.theme_path(theme_id).try_exists()
+    }
+
     fn record_path(&self) -> PathBuf {
         self.dir.join_local(RECORD_FILE)
     }
