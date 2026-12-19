@@ -41,8 +41,7 @@ const RESERVED: &[Row] = &[
     Row::Sep,
     Row::Item(PLUS, "New category", false, true),
 ];
-/// 본체 OS native 메뉴는 하위 메뉴를 그리지 않으므로, 누를 수 없는 머리글 아래에 현재
-/// 카테고리를 뺀 대상을 평면으로 나열한다.
+/// 누를 수 없는 머리글 아래에 현재 카테고리를 뺀 대상을 평면으로 나열한다.
 const WORKSPACE: &[Row] = &[
     Row::Item(MOVE, "Move to category", false, false),
     Row::Target("Workspaces"),
@@ -204,6 +203,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     note(
         ui,
         theme,
-        "\"Move to category\" is an inert header with the target categories listed flat beneath it (current category omitted) — no submenu, because the product draws this menu with the OS-native context menu. Drag-and-drop reorder stays the primary path; this is the menu fallback. New strings: workspace_category.add_workspace · collapse · expand. Existing: new_category · rename_category · delete_category · move_to_category.",
+        "\"Move to category\" is an inert header with the target categories listed flat beneath it (current category omitted). Drag-and-drop reorder stays the primary path; this is the menu fallback. New strings: workspace_category.add_workspace · collapse · expand. Existing: new_category · rename_category · delete_category · move_to_category.",
     );
 }
