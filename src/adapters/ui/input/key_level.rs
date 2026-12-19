@@ -85,6 +85,14 @@ use ExplorerBinding::{Action, ClearSelection, FocusAddress, List};
 use FieldLevel::{Content, Explorer as E, Level as L, Numeric as N};
 use KeyLevel::{Engine, Pane, Surface, Tab, Window, Workspace};
 
+/// macOS의 앱 최소화는 종료처럼 앱 전체에 작용한다. 권한 안내가 부팅 때마다 첫 창을 덮을 수 있어, Window level이면
+/// 그동안 실행되지 않는다. 다른 OS는 Window level이다.
+const QUIT_MINIMIZE_LEVEL: KeyLevel = if cfg!(target_os = "macos") {
+    Engine
+} else {
+    Window
+};
+
 /// `KeybindingSettings`의 직렬화 최상위 키마다 소속 level. 키 하나가 정확히 한 번 나온다(시험).
 pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("new_workspace", L(Workspace)),
@@ -142,7 +150,7 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("restore_closed", L(Pane)),
     ("quit", L(Engine)),
     ("quit_immediate", L(Engine)),
-    ("quit_minimize", L(Window)),
+    ("quit_minimize", L(QUIT_MINIMIZE_LEVEL)),
     ("open_explorer", L(Pane)),
     ("convert_surface", L(Surface)),
     ("convert_to_explorer", L(Surface)),

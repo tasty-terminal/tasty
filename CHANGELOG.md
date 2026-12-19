@@ -71,6 +71,7 @@
 - WebView 위에 뜬 [복원 안내](docs/features/layout-persistence/index.md#오른쪽-위-비포커스-안내)의 테두리를 페이지가 덮지 않는다.
 - 설정 창에서 테마를 바꾸고 색을 고친 뒤 저장하지 않고 [설정 마법사](docs/features/settings/index.md#첫-실행-설정)를 완료하면 고친 색이 사라지거나 다른 테마에 남던 문제를 고쳤다.
 - 설정 창과 마법사에서 [Tasty Hub 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 제거하는 동안 그 테마를 고르면 제거가 끝난 뒤 선택된 테마가 없어지던 문제를 고쳤다. 이제 제거를 시작할 때의 선택으로 돌아간다.
+- macOS에서 앱을 켤 때 권한 안내가 떠 있으면 첫 창에서 [앱 최소화 단축키](docs/features/keybindings/index.md)가 듣지 않던 문제를 고쳤다. 명령 팔레트처럼 창을 덮는 다른 팝업이 떠 있을 때도 이제 최소화된다.
 
 ### Removed
 

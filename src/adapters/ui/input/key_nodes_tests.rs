@@ -170,6 +170,24 @@ fn an_uncovering_popup_passes_an_unused_window_shortcut_up() {
     );
 }
 
+/// 부팅 안내(macOS 권한 안내 등)가 창을 덮고 포커스를 가진 동안의 앱 최소화 단축키. macOS 에서는 앱 종료처럼
+/// 실행되고, 다른 OS 에서는 덮인 창 범위의 단축키라 실행되지 않는다.
+#[test]
+fn quit_minimize_under_a_startup_notice_runs_only_on_macos() {
+    let (mut state, mut session) = scene();
+    bind(&mut session, "quit_minimize", "ctrl+f9");
+    let read = session.read();
+    let runs = |state: &RequestContext| {
+        matches!(
+            routed(decide(state, &read, f_key(9), CTRL)).receiver,
+            KeyReceiver::Shortcut { .. }
+        )
+    };
+    assert!(runs(&state), "without a notice");
+    open_focused(&mut state, crate::adapters::ui::info_modal::INFO_MODAL_ID);
+    assert_eq!(runs(&state), cfg!(target_os = "macos"), "under the notice");
+}
+
 /// T-12b-1: 덮는 팝업(command_palette) 포커스 + 덮인 범위의 단축키(new_tab, Pane) → 단축키가 아니다. 같은 덮음 + engine
 /// 단축키(toggle_settings) → 단축키 단계가 받는다.
 #[test]

@@ -296,10 +296,12 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
   쓰는 명령 조합(검색 띠의 Find, 주소 띠 키맵의 키)은 그 노드가 받고, 그 밖의 명령 조합은 맞는 단축키가 있으면
   단축키가, 없으면 입력칸이 받는다(`key_route::start_takes`, `input::tree::handlers`).
 - 목록·버튼만 있는 팝업은 선언한 키만 받고 나머지 키는 단축키로 간다.
-- 범위를 덮는 팝업(명령 팔레트 등)이 포커스면 덮인 범위의 단축키는 돌지 않는다. 덮지 않는 팝업(검색 띠·알림·도구
+- 범위를 덮는 팝업(명령 팔레트 등)이 포커스면 덮인 범위의 단축키는 돌지 않는다. 앱 전체 단축키(`quit`·`new_window` 등)는
+  돈다. `quit_minimize`는 macOS에서만 앱 전체 단축키이고 Windows와 Linux에서는 창 범위다. 덮지 않는 팝업(검색 띠·알림·도구
   메뉴 등)이 포커스면 그 팝업 위의 범위 가운데 단축키 대상과 같은 범위의 단축키만 돈다(`popup_scope_levels`).
 - 펼친 팝업과 전체화면 무대에서는 앱 전체 단축키만 돈다. 무대 종료 키는 단축키보다 먼저다
-  (`try_consume_fullscreen_stage_key`). double-tap 도 같은 범위 규칙으로 거른다.
+  (`try_consume_fullscreen_stage_key`). 펼친 팝업에서는 double-tap 도 같은 범위 규칙으로 거르고, 무대에서는 double-tap 이
+  실행되지 않는다.
 - 키 경로를 지나지 않는 키(`key_class::classify_key`)는 지금 게이트(`MainViewState::window_holds_terminal_keys`)를 따른다.
 
 게이트에 막힌 단축키는 접수되지 않은 것이므로 그 액션의 거절 안내도 내지 않는다. 예를 들어 `enter_copy_mode`는 접수된 뒤에만 진입·거절 결과를 토스트로 알린다([복사 모드 진입 결과](../clipboard/index.md#복사-모드-진입-결과)).
