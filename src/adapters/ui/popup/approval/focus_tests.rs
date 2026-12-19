@@ -10,6 +10,10 @@ const OWNED: crate::app::command::NotificationBelonging =
     crate::app::command::NotificationBelonging::Workspace;
 
 fn record(id: &str) -> ApprovalRecord {
+    record_of(id, Severity::Info)
+}
+
+fn record_of(id: &str, severity: Severity) -> ApprovalRecord {
     ApprovalRecord {
         request: ApprovalRequest {
             id: ApprovalId(id.into()),
@@ -21,7 +25,7 @@ fn record(id: &str) -> ApprovalRecord {
             choices: vec![ApprovalChoice::approve(), ApprovalChoice::deny()],
             default_choice: None,
             timeout_ms: None,
-            severity: Severity::Info,
+            severity,
             created_at: 1,
             metadata: serde_json::Value::Null,
             host_elevation: None,
@@ -105,6 +109,38 @@ fn responded(intents: &[crate::intent::DispatchedIntent]) -> Option<String> {
         Intent::RespondApproval { choice, .. } => Some(choice.clone()),
         _ => None,
     })
+}
+
+fn notification_titles(intents: &[crate::intent::DispatchedIntent]) -> Vec<String> {
+    intents
+        .iter()
+        .filter_map(|d| match &d.body {
+            Intent::Domain(crate::app::command::DomainIntent::PushNotification {
+                title, ..
+            }) => Some(title.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 승인 요청은 등급과 관계없이 대기 목록에 들어가 팝업을 열고 알림을 하나 만든다.
+#[test]
+fn every_severity_opens_the_popup_and_makes_a_notification() {
+    for (severity, title) in [
+        (Severity::Info, "Test approval"),
+        (Severity::Warn, "[WARN] Test approval"),
+        (Severity::Danger, "[DANGER] Test approval"),
+    ] {
+        let (mut state, mut engine_session) = crate::state::tests::test_state();
+        let mut engine = engine_session.borrow_mut();
+        let core = crate::core::CoreState::new_base();
+        enqueue_approval(&mut state, &core, &record_of("req-1", severity), OWNED);
+        let rest = drain_popup_intents(&mut state, &mut engine);
+
+        assert!(state.popups.is_open(APPROVAL_POPUP_ID), "{severity:?}");
+        assert_eq!(state.approval_inbox.len(), 1, "{severity:?}");
+        assert_eq!(notification_titles(&rest), [title], "{severity:?}");
+    }
 }
 
 #[test]
