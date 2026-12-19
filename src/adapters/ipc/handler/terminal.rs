@@ -355,9 +355,9 @@ pub(crate) fn handle_release(
     )
 }
 
-/// 기존 surface를 자식으로 등록한다. 임의의 기존 대상이므로 soft 점유를 먼저 확보한다.
-/// 실패하면 관계를 추가하지 않는다. 새 surface를 만드는 spawn은 관계 등록 후 점유하며
-/// 기존 surface에 자식 관계와 soft 점유를 연결한다. 구조 생성은 수행하지 않는다.
+/// 기존 surface를 자식으로 등록한다. 다른 소유자가 점유한 surface면 관계를 바꾸기 전에 거절한다.
+/// 관계를 파일에 저장하고 soft 점유를 설정한 뒤 성공을 회신한다. 저장한 뒤 대상이 사라졌거나
+/// 바뀌었거나 점유하지 못하면 관계가 남아도 오류를 회신한다. 구조 생성은 수행하지 않는다.
 pub(crate) fn handle_adopt(
     core: &crate::app::services::AppServices,
     engine: &mut EngineMut<'_>,

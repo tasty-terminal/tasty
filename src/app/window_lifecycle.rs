@@ -158,7 +158,7 @@ fn build_core_state_first_boot(
         #[cfg(debug_assertions)]
         input_simulation_enabled,
     } = boot;
-    // 슬롯 로드 시간도 포함한다. scrollback GC는 창마다 하지 않고 부팅 때 전체 슬롯을 대상으로 한다.
+    // 실행 owner 준비만 잰다. journal 선택·복원은 포함하지 않는다. scrollback GC는 창마다 하지 않고 부팅 때 전체 슬롯을 대상으로 한다.
     let t_engine = std::time::Instant::now();
     let waker: crate::terminal::Waker = factory.make_default_waker();
     let mut engine = crate::runtime::engine_session::EngineSession::new_with_ids(
@@ -186,7 +186,7 @@ fn build_core_state_first_boot(
     tracing::info!(
         target: "tasty::boot",
         ms = t_engine.elapsed().as_secs_f64() * 1000.0,
-        "T2.6 engine_init (CoreState::new_with_ids + layout slot load)"
+        "T2.6 engine_init (EngineSession owner setup)"
     );
     Ok(engine)
 }
@@ -302,7 +302,7 @@ impl App {
             });
 
             let engine = if let Some((identify_worker, task_scope, next_ids)) = shared {
-                // 전체 슬롯 scrollback GC는 부팅 때만 실행하며 여기서는 새 슬롯을 읽는다.
+                // 전체 슬롯 scrollback GC는 부팅 때만 실행한다. 여기서는 실행 owner만 준비하고 슬롯을 읽지 않는다.
                 let t_engine = std::time::Instant::now();
                 // 기본 workspace 생성부터 ID를 발급하므로 기존 발급기를 생성 전에 주입한다.
                 let waker: crate::terminal::Waker = factory.make_default_waker();
@@ -330,7 +330,7 @@ impl App {
                 tracing::info!(
                     target: "tasty::boot",
                     ms = t_engine.elapsed().as_secs_f64() * 1000.0,
-                    "T2.6 engine_init (CoreState::new_with_ids + layout slot load)"
+                    "T2.6 engine_init (EngineSession owner setup)"
                 );
                 engine
             } else {

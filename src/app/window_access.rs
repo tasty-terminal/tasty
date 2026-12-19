@@ -503,12 +503,12 @@ impl App {
             .map(|(wid, _)| wid)
     }
 
-    /// mirror workspace의 engine이 창 또는 parked 상태에 남아 있으면 세션을 유지한다.
-    /// cleanup_mirror_workspace·mirror_output_host와 같은 범위를 찾아야 한다.
+    /// mirror workspace가 임시 engine, 창, parked engine 중 하나에 남아 있으면 세션을 유지한다.
+    /// cleanup_mirror_workspace·mirror_output_host는 창과 parked만 찾으므로 이 함수의 범위가 더 넓다.
+    /// mirror workspace가 임시 engine에만 있으면 세션은 유지되지만 정리와 출력 적용은 그 engine을 찾지 못한다.
+    /// install_new_mirror는 실제 창에만 mirror를 만든다.
     /// parked 조회는 find_parked_with_workspace를 공유하지만 창 있는 engine의 순회는 별도다.
-    /// 세 경로의 집합이 같은지 자동 비교하는 검사는 없어 함께 검토해야 한다.
-    /// 임시 engine은 제외한다. start_gui_attach는 실제 창에만 mirror를 만들고
-    /// 임시 engine에는 정리 후 active_workspace를 보정할 MainViewState도 없다. 이 조건이 바뀌면 세 경로를 함께 고친다.
+    /// 창과 parked의 범위가 세 경로에서 같은지 자동 비교하는 검사는 없어 함께 검토해야 한다.
     pub(crate) fn mirror_workspace_engine_alive(&self, workspace_id: u32) -> bool {
         let engines = self.engines();
         self.engines

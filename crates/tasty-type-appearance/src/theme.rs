@@ -1581,15 +1581,13 @@ impl Theme {
         )
     }
 
-    // 매니페스트에 카테고리가 없으므로 디자인의 기본 카테고리색인 accent_primary를 사용한다.
-
-    /// design `PluginAvatar` 배경 = 카테고리색 18% + surface-raised.
+    /// design `PluginAvatar` 배경 = accent-primary 18% + surface-raised.
     #[inline]
     pub fn plugin_avatar_bg(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_primary(), 18, self.surface_raised())
     }
 
-    /// design `PluginAvatar` 보더 = 카테고리색 38% + transparent(카테고리색 알파 × 38%).
+    /// design `PluginAvatar` 보더 = accent-primary 38% + transparent(accent-primary 알파 × 38%).
     #[inline]
     pub fn plugin_avatar_border(&self) -> HexColor {
         mix_srgb_premultiplied(self.accent_primary(), 38, CSS_TRANSPARENT)

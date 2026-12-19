@@ -246,7 +246,8 @@ impl ClientCommand for RemoteAttach<'_> {
     }
 }
 
-/// 원격 포트를 찾고 SSH 터널로 system.info 응답을 확인한다. 포트 파일만으로 생존을 판단하지 않는다.
+/// 원격의 연결 레코드를 찾고 SSH 터널로 workspace.overview 응답을 확인한다. 레코드만으로 생존을 판단하지 않으며,
+/// 숫자 포트만 게시하는 옛 판이면 실패한다.
 pub struct RemoteCheck<'a> {
     pub profile: &'a Option<String>,
 }

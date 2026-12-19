@@ -859,13 +859,13 @@ client 가 mirror 를 걷어내면 원격에 `Detach` 를 보내 원격 점유(h
 
   `App::detach_orphaned_mirror_sessions`는 `about_to_wait`에서 세션의 `local_workspace`를
   가진 engine이 있는지 `mirror_workspace_engine_alive`로 확인한다.
-  창에 속한 engine과 parked engine을 모두 찾고, 없으면 `cleanup_mirror_workspace`로 정리한다.
+  임시 engine, 창에 속한 engine, parked engine을 모두 찾고, 어디에도 없으면 `cleanup_mirror_workspace`로 정리한다.
   창이 없어도 parked engine에 mirror 워크스페이스가 남아 있다면 세션을 유지한다
   ([창 없는 상태의 세션 수명](../features/remote-attach/index.md#창-없는-상태parked에서의-세션-수명)).
   attach 설정 중에는 같은 동기 함수에서 워크스페이스를 만든 뒤 세션을 추가하므로,
   아직 워크스페이스를 만들지 않은 세션이 이 검사에 걸리지는 않는다.
-- **`cleanup_mirror_workspace`(공용, `from_disconnect: bool` 파라미터로 위 두 트리거 구분)**: mirror ws·터미널·mirror busy 엔트리·mesh 프레임 캐시 제거(창 있는 engine → parked engine 순으로 찾는다. 고아 판정과 순회 범위가 같아야 잔류가 없다. 이미 없으면 skip) → 원격에 `Detach` push → 저장된 원격 행의 진행 중 시도 표지(`Remote.active`) 해제 → 원 transport와 터널을 Remote retirement에 넘겨 실제 회수 관측. `false`(로컬발/사용자 close)는 `forget_row`로 그 행의 대기·재연결 스케줄을 지워 이미 걷어낸 세션에 대한 재연결 시도를 남기지 않는다. 원격은 `Detach` 수신 시 read loop break → `Disconnected` → `release_all_for_client`(workspace+surface lock 해제).
-- **적용 순회도 같은 범위다**: `apply_attach_client_output` 은 mirror 이벤트의 적용 대상을 창 있는 engine → parked engine 순으로 찾고(`mirror_output_host`), 찾은 뒤에만 reader 버퍼를 drain 한다 — 창이 없는 parked 구간에 도착한 출력·구조 delta 도 그 engine 에 즉시 적용된다(docs/dev-guide/attach-behavior.md). 고아 판정·정리·적용 세 순회의 범위가 같아야 "살아 있다고 판정된 engine 에 적용이 닿지 않는" 유실 구간이 생기지 않는다.
+- **`cleanup_mirror_workspace`(공용, `from_disconnect: bool` 파라미터로 위 두 트리거 구분)**: mirror ws·터미널·mirror busy 엔트리·mesh 프레임 캐시 제거(창 있는 engine → parked engine 순으로 찾는다. 고아 판정과 달리 임시 engine은 찾지 않는다. 이미 없으면 skip) → 원격에 `Detach` push → 저장된 원격 행의 진행 중 시도 표지(`Remote.active`) 해제 → 원 transport와 터널을 Remote retirement에 넘겨 실제 회수 관측. `false`(로컬발/사용자 close)는 `forget_row`로 그 행의 대기·재연결 스케줄을 지워 이미 걷어낸 세션에 대한 재연결 시도를 남기지 않는다. 원격은 `Detach` 수신 시 read loop break → `Disconnected` → `release_all_for_client`(workspace+surface lock 해제).
+- **적용 순회는 정리와 같은 범위다**: `apply_attach_client_output` 은 mirror 이벤트의 적용 대상을 창 있는 engine → parked engine 순으로 찾고(`mirror_output_host`), 찾은 뒤에만 reader 버퍼를 drain 한다 — 창이 없는 parked 구간에 도착한 출력·구조 delta 도 그 engine 에 즉시 적용된다(docs/dev-guide/attach-behavior.md). 고아 판정만 임시 engine 까지 찾으므로 정리·적용보다 범위가 넓다. mirror 워크스페이스가 임시 engine 에만 있으면 세션은 유지되지만 적용 대상은 없고, 그동안 reader 버퍼는 drain 하지 않는다. 새 mirror 는 실제 창에만 만든다(`install_new_mirror`).
 
 ## force-detach
 
