@@ -23,20 +23,16 @@ pub struct ScrollbackBlob {
 /// 닫을 때 호스트가 터미널에서 읽어 넘기는 값. model은 터미널 객체를 보지 않는다.
 pub struct TerminalCapture {
     pub cwd: Option<PathBuf>,
-    /// 호스트가 닫기 후 디스크로 옮기기 전의 임시 복사본.
     pub scrollback: ScrollbackBlob,
 }
 
 /// `surface_id` → [`TerminalCapture`]. 살아 있는 터미널이 없으면 None이다.
 pub type TerminalCaptureFn<'a> = dyn Fn(SurfaceId) -> Option<TerminalCapture> + 'a;
 
-/// 닫힌 surface의 스크롤백. 캡처 직후 Inline이고 호스트가 저장에 성공하면
-/// Persisted ID만 남긴다. 저장 실패 때는 복원을 위해 Inline을 유지한다.
-/// Empty는 스크롤백이 없음을 뜻한다.
+/// 닫힌 surface의 스크롤백. Empty는 스크롤백이 없음을 뜻한다.
 pub enum ClosedScrollback {
     Empty,
     Inline(ScrollbackBlob),
-    Persisted(String),
 }
 
 /// Snapshot of a surface's content at close time.
@@ -45,8 +41,7 @@ pub struct ClosedSurface {
     pub cwd: Option<PathBuf>,
     /// Command to re-launch the TUI app that was running (e.g. "claude -r <session-id>").
     pub restore_command: Option<String>,
-    /// Scrollback buffer. Captured `Inline`, then persisted to disk and held as
-    /// a `Persisted(persist_id)` reference (see [`ClosedScrollback`]).
+    /// Scrollback buffer (see [`ClosedScrollback`]).
     pub scrollback: ClosedScrollback,
 }
 
@@ -424,158 +419,6 @@ fn inject_into_pane_node(node: &mut ClosedPaneNode, lookup: &dyn Fn(SurfaceId) -
     }
 }
 
-// 디스크 I/O는 호스트 콜백으로 받아 모델의 각 ClosedSurface에 적용한다.
-
-/// Visit every [`ClosedSurface`] in a [`ClosedItem`] mutably.
-fn visit_surfaces_mut(item: &mut ClosedItem, f: &mut dyn FnMut(&mut ClosedSurface)) {
-    match item {
-        ClosedItem::Surface { surface, .. } => f(surface),
-        ClosedItem::Tab(tab) => visit_panel_mut(&mut tab.panel, f),
-        ClosedItem::Pane { pane, .. } => {
-            for tab in &mut pane.tabs {
-                visit_panel_mut(&mut tab.panel, f);
-            }
-        }
-        ClosedItem::Workspace { pane_layout, .. } => visit_pane_node_mut(pane_layout, f),
-    }
-}
-
-fn visit_panel_mut(panel: &mut ClosedPanel, f: &mut dyn FnMut(&mut ClosedSurface)) {
-    match panel {
-        ClosedPanel::Terminal(s) => f(s),
-        ClosedPanel::Tab { layout, .. } => visit_surface_layout_mut(layout, f),
-        ClosedPanel::Generic { .. } => {}
-    }
-}
-
-fn visit_surface_layout_mut(
-    layout: &mut ClosedSurfaceLayout,
-    f: &mut dyn FnMut(&mut ClosedSurface),
-) {
-    match layout {
-        ClosedSurfaceLayout::Single(s) => f(s),
-        ClosedSurfaceLayout::Split { first, second, .. } => {
-            visit_surface_layout_mut(first, f);
-            visit_surface_layout_mut(second, f);
-        }
-    }
-}
-
-fn visit_pane_node_mut(node: &mut ClosedPaneNode, f: &mut dyn FnMut(&mut ClosedSurface)) {
-    match node {
-        ClosedPaneNode::Leaf(pane) => {
-            for tab in &mut pane.tabs {
-                visit_panel_mut(&mut tab.panel, f);
-            }
-        }
-        ClosedPaneNode::Split { first, second, .. } => {
-            visit_pane_node_mut(first, f);
-            visit_pane_node_mut(second, f);
-        }
-    }
-}
-
-/// Visit every [`ClosedSurface`] in a [`ClosedItem`] by shared reference.
-fn visit_surfaces(item: &ClosedItem, f: &mut dyn FnMut(&ClosedSurface)) {
-    match item {
-        ClosedItem::Surface { surface, .. } => f(surface),
-        ClosedItem::Tab(tab) => visit_panel(&tab.panel, f),
-        ClosedItem::Pane { pane, .. } => {
-            for tab in &pane.tabs {
-                visit_panel(&tab.panel, f);
-            }
-        }
-        ClosedItem::Workspace { pane_layout, .. } => visit_pane_node(pane_layout, f),
-    }
-}
-
-fn visit_panel(panel: &ClosedPanel, f: &mut dyn FnMut(&ClosedSurface)) {
-    match panel {
-        ClosedPanel::Terminal(s) => f(s),
-        ClosedPanel::Tab { layout, .. } => visit_surface_layout(layout, f),
-        ClosedPanel::Generic { .. } => {}
-    }
-}
-
-fn visit_surface_layout(layout: &ClosedSurfaceLayout, f: &mut dyn FnMut(&ClosedSurface)) {
-    match layout {
-        ClosedSurfaceLayout::Single(s) => f(s),
-        ClosedSurfaceLayout::Split { first, second, .. } => {
-            visit_surface_layout(first, f);
-            visit_surface_layout(second, f);
-        }
-    }
-}
-
-fn visit_pane_node(node: &ClosedPaneNode, f: &mut dyn FnMut(&ClosedSurface)) {
-    match node {
-        ClosedPaneNode::Leaf(pane) => {
-            for tab in &pane.tabs {
-                visit_panel(&tab.panel, f);
-            }
-        }
-        ClosedPaneNode::Split { first, second, .. } => {
-            visit_pane_node(first, f);
-            visit_pane_node(second, f);
-        }
-    }
-}
-
-/// Persist every surface's `Inline` scrollback to disk (via `persist`, which
-/// returns a `persist_id`) and replace it with a `Persisted` reference,
-/// dropping the in-memory copy. Empty entries collapse to `Empty`; if `persist`
-/// returns `None` (write failed) the `Inline` copy is kept so restore still
-/// works from memory. Called by the host once per close, after capture.
-pub fn persist_closed_scrollback(
-    item: &mut ClosedItem,
-    persist: &mut dyn FnMut(&ScrollbackBlob) -> Option<String>,
-) {
-    visit_surfaces_mut(item, &mut |s| {
-        let taken = std::mem::replace(&mut s.scrollback, ClosedScrollback::Empty);
-        s.scrollback = match taken {
-            ClosedScrollback::Inline(blob) if blob.lines > 0 => match persist(&blob) {
-                Some(id) => ClosedScrollback::Persisted(id),
-                None => ClosedScrollback::Inline(blob),
-            },
-            ClosedScrollback::Inline(_) => ClosedScrollback::Empty,
-            other => other,
-        };
-    });
-}
-
-/// Collect every `Persisted` scrollback reference in a [`ClosedItem`] (used by
-/// the host to delete the backing files when an item is evicted).
-pub fn collect_scrollback_refs(item: &ClosedItem, out: &mut Vec<String>) {
-    visit_surfaces(item, &mut |s| {
-        if let ClosedScrollback::Persisted(id) = &s.scrollback {
-            out.push(id.clone());
-        }
-    });
-}
-
-/// 닫기 시간과 함께 기록할 snapshot 크기.
-#[derive(Default, Clone, Copy)]
-pub struct SnapshotExtent {
-    /// 스냅샷에 담긴 surface 수.
-    pub surfaces: u64,
-    /// 아직 인라인(메모리)으로 들고 있는 스크롤백 라인 총합. 디스크로 내려간
-    /// (`Persisted`) 뒤에 세면 0 이 되므로 **`persist_closed_scrollback` 전에**
-    /// 호출해야 의미가 있다.
-    pub scrollback_lines: u64,
-}
-
-/// 캡처 직후의 [`ClosedItem`] 규모를 센다.
-pub fn snapshot_extent(item: &ClosedItem) -> SnapshotExtent {
-    let mut out = SnapshotExtent::default();
-    visit_surfaces(item, &mut |s| {
-        out.surfaces += 1;
-        if let ClosedScrollback::Inline(blob) = &s.scrollback {
-            out.scrollback_lines += blob.lines as u64;
-        }
-    });
-    out
-}
-
 /// 복원 항목과 원래 workspace. 로컬·원격 사용자가 스택을 공유하므로
 /// mirror 복원 요청이 다른 workspace의 항목을 가져가지 않도록 출처를 보관한다.
 pub struct ClosedEntry {
@@ -604,9 +447,8 @@ impl ClosedItemStore {
 
     /// Push a closed item together with the workspace it was closed in (`None`
     /// for a whole-workspace item). Returns the item evicted when the store is
-    /// already at `MAX_CLOSED_ITEMS`, so the host can release its backing
-    /// scrollback files.
-    #[must_use = "evicted item may own disk-backed scrollback that needs cleanup"]
+    /// already at `MAX_CLOSED_ITEMS`.
+    #[must_use = "evicted item can no longer be restored from the store"]
     pub fn push(
         &mut self,
         item: ClosedItem,
@@ -673,13 +515,6 @@ mod tests {
         }
     }
 
-    fn scrollback_of(item: &ClosedItem) -> &ClosedScrollback {
-        match item {
-            ClosedItem::Surface { surface, .. } => &surface.scrollback,
-            _ => panic!("expected Surface"),
-        }
-    }
-
     #[test]
     fn from_capture_keeps_host_values_and_normalizes_empty_scrollback() {
         let s = ClosedSurface::from_capture(
@@ -708,45 +543,6 @@ mod tests {
     }
 
     #[test]
-    fn persist_replaces_inline_with_reference_and_drops_lines() {
-        let mut item = surface_item(1, ClosedScrollback::Inline(blob(2)));
-        assert_eq!(snapshot_extent(&item).scrollback_lines, 2);
-
-        let mut captured_len = 0usize;
-        persist_closed_scrollback(&mut item, &mut |b| {
-            captured_len = b.lines;
-            Some("ref-1".to_string())
-        });
-
-        assert_eq!(captured_len, 2);
-        match scrollback_of(&item) {
-            ClosedScrollback::Persisted(id) => assert_eq!(id, "ref-1"),
-            _ => panic!("expected Persisted"),
-        }
-
-        let mut refs = Vec::new();
-        collect_scrollback_refs(&item, &mut refs);
-        assert_eq!(refs, vec!["ref-1".to_string()]);
-    }
-
-    #[test]
-    fn persist_normalizes_empty_inline_and_keeps_inline_on_write_failure() {
-        let mut empty = surface_item(1, ClosedScrollback::Inline(ScrollbackBlob::default()));
-        persist_closed_scrollback(&mut empty, &mut |_| panic!("must not persist empty"));
-        assert!(matches!(scrollback_of(&empty), ClosedScrollback::Empty));
-
-        let mut item = surface_item(2, ClosedScrollback::Inline(blob(1)));
-        persist_closed_scrollback(&mut item, &mut |_| None);
-        match scrollback_of(&item) {
-            ClosedScrollback::Inline(b) => assert_eq!(*b, blob(1)),
-            _ => panic!("expected Inline kept on failure"),
-        }
-        let mut refs = Vec::new();
-        collect_scrollback_refs(&item, &mut refs);
-        assert!(refs.is_empty());
-    }
-
-    #[test]
     fn push_returns_evicted_item_over_capacity() {
         let mut store = ClosedItemStore::new();
         for i in 0..MAX_CLOSED_ITEMS {
@@ -757,10 +553,7 @@ mod tests {
             );
         }
         let evicted = store
-            .push(
-                surface_item(999, ClosedScrollback::Persisted("ref-evicted".into())),
-                Some(1),
-            )
+            .push(surface_item(999, ClosedScrollback::Empty), Some(1))
             .expect("eviction over capacity");
         match evicted {
             ClosedItem::Surface { surface, .. } => assert_eq!(surface.id, 0),
