@@ -4,6 +4,7 @@
 //!
 //! head, grep 계열의 -q/-m, q를 포함한 sed, exit를 포함한 awk를 검사한다.
 //! sed/awk와 옵션 검사는 문자열에 의존하므로 실제 실행을 완전히 해석하지는 않는다.
+//! 큰따옴표 안의 `$(…)`는 셸이 실행하므로 그 안의 파이프도 검사한다. 백틱 명령치환은 검사하지 않는다.
 //! 출력을 변수로 모두 받은 뒤 히어스트링으로 전달하거나 파일을 직접 읽도록 고친다.
 //!
 //! 터미널에서 직접 입력한 명령은 검사하지 않는다. 조기 종료 검사는 pipefail 유무와
@@ -37,55 +38,348 @@ fn scan_is_credible(found: usize) -> bool {
     found >= SHELL_SCRIPT_SCAN_FLOOR
 }
 
-/// 따옴표 밖에서 시작하는 셸 주석을 제거한다.
-fn strip_comment(line: &str) -> &str {
+/// 줄이 끝날 때 아직 닫히지 않은 셸 문맥. 비어 있거나 맨 위가 `Substitution`이면 명령을 읽는 자리다.
+#[derive(Clone, Copy)]
+enum Open {
+    Single,
+    Double,
+    /// 큰따옴표 안에서 열린 `$(`. 값은 아직 닫히지 않은 괄호 수다.
+    Substitution(usize),
+}
+
+/// 셸 한 줄을 읽은 결과.
+#[derive(Clone, Default)]
+struct ShellLine<'a> {
+    /// 줄이 시작할 때 앞줄에서 이어진 문맥.
+    open: Vec<Open>,
+    /// 주석을 뺀 글자.
+    code: &'a str,
+    /// 줄 끝의 `|`가 문자열이 아니라 명령의 파이프다.
+    ends_in_pipe: bool,
+    /// 이 줄에서 연 heredoc의 종료 낱말과, 종료 줄 앞의 탭을 무시하는지(`<<-`).
+    heredocs: Vec<(&'a str, bool)>,
+    /// 앞줄의 문맥을 버리고 이 줄만 따로 읽었다.
+    alone: bool,
+}
+
+impl<'a> ShellLine<'a> {
+    /// 앞뒤 줄과 문맥을 잇지 않고 읽는다.
+    fn alone(line: &'a str) -> Self {
+        ShellLine {
+            ends_in_pipe: false,
+            alone: true,
+            ..read_line(line, &mut Vec::new()).0
+        }
+    }
+}
+
+/// 한 줄을 읽는 동안 큰따옴표 안 `$(…)`의 본문에서 낱말 `case`를 만났는가.
+#[derive(Clone, Copy, PartialEq)]
+enum CaseWord {
+    Absent,
+    Seen,
+    /// 만난 뒤에 그 `$(…)`를 담은 문자열이 `)"`로 닫혔다.
+    Closed,
+}
+
+fn has_substitution(open: &[Open]) -> bool {
+    open.iter()
+        .any(|open| matches!(open, Open::Substitution(_)))
+}
+
+/// `at`에서 낱말 `case`가 시작하는가. 명령 자리인지는 보지 않는다.
+fn is_case_word(bytes: &[u8], at: usize) -> bool {
+    let edge =
+        |b: Option<&u8>| b.is_none_or(|b| b.is_ascii_whitespace() || b";&|()<>`'\"\\".contains(b));
+    bytes[at..].starts_with(b"case")
+        && edge(at.checked_sub(1).map(|i| &bytes[i]))
+        && edge(bytes.get(at + 4))
+}
+
+/// `<<` 뒤의 종료 낱말. here-string(`<<<`)과 자리옮김 연산(`1 << 2`)은 아니다.
+fn heredoc_word(after: &str) -> Option<(&str, bool)> {
+    let (rest, tabs) = match after.strip_prefix('-') {
+        Some(rest) => (rest, true),
+        None => (after, false),
+    };
+    let rest = rest.trim_start().trim_start_matches(['\'', '"', '\\']);
+    let end = rest
+        .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .unwrap_or(rest.len());
+    let word = &rest[..end];
+    word.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+        .then_some((word, tabs))
+}
+
+/// 앞줄에서 이어진 문맥 `open`으로 한 줄을 읽고, 줄이 끝난 뒤의 문맥을 `open`에 남긴다.
+fn read_line<'a>(line: &'a str, open: &mut Vec<Open>) -> (ShellLine<'a>, CaseWord) {
     let bytes = line.as_bytes();
-    let (mut single, mut double) = (false, false);
+    let start = open.clone();
+    let mut heredocs = Vec::new();
+    let mut last_pipe = None;
+    let mut case = CaseWord::Absent;
+    let mut end = bytes.len();
     let mut i = 0;
     while i < bytes.len() {
-        match bytes[i] {
-            b'\\' if !single => i += 1,
-            b'\'' if !double => single = !single,
-            b'"' if !single => double = !double,
+        if is_case_word(bytes, i) && has_substitution(open) {
+            case = CaseWord::Seen;
+        }
+        match (open.last().copied(), bytes[i]) {
+            (Some(Open::Single), b'\'') | (Some(Open::Double), b'"') => {
+                open.pop();
+                let closes = bytes[i] == b'"' && i > 0 && bytes[i - 1] == b')';
+                if closes && case == CaseWord::Seen && !has_substitution(open) {
+                    case = CaseWord::Closed;
+                }
+            }
+            (Some(Open::Single), _) => {}
+            (_, b'\\') => i += 1,
+            (Some(Open::Double), b'$') if bytes.get(i + 1) == Some(&b'(') => {
+                open.push(Open::Substitution(1));
+                i += 1;
+            }
+            (Some(Open::Double), _) => {}
+            (_, b'\'') => open.push(Open::Single),
+            (_, b'"') => open.push(Open::Double),
             // 낱말 중간의 `#` 은 주석이 아니다(`${x#y}` · `a#b`).
-            b'#' if !single && !double && (i == 0 || bytes[i - 1].is_ascii_whitespace()) => {
-                return &line[..i];
+            (_, b'#') if i == 0 || bytes[i - 1].is_ascii_whitespace() => {
+                end = i;
+                break;
+            }
+            (_, b'|') => last_pipe = Some(i),
+            (_, b'<') if line[i..].starts_with("<<<") => i += 2,
+            (_, b'<') if line[i..].starts_with("<<") => {
+                heredocs.extend(heredoc_word(&line[i + 2..]));
+                i += 1;
+            }
+            (Some(Open::Substitution(depth)), b'(') => {
+                open.pop();
+                open.push(Open::Substitution(depth + 1));
+            }
+            (Some(Open::Substitution(depth)), b')') => {
+                open.pop();
+                if depth > 1 {
+                    open.push(Open::Substitution(depth - 1));
+                }
             }
             _ => {}
         }
         i += 1;
     }
-    line
+    let code = &line[..end];
+    let tail = code.trim_end().trim_end_matches('\\').trim_end();
+    let line = ShellLine {
+        open: start,
+        code,
+        ends_in_pipe: last_pipe.is_some_and(|at| at + 1 == tail.len()),
+        heredocs,
+        alone: false,
+    };
+    (line, case)
 }
 
-/// 줄 끝의 역슬래시나 파이프는 다음 줄과 이어진 명령으로 읽는다.
-fn logical_lines(text: &str) -> Vec<(usize, String)> {
+/// 따옴표와 큰따옴표 안 `$(…)`의 문맥을 줄 너머로 이어 읽는다. heredoc 본문은 명령이 아니므로 줄마다 새로 읽고
+/// 문맥에 넣지 않는다. 파일 끝까지 닫히지 않는 따옴표는 잘못 읽은 것으로 보고, 연 줄의 다음 줄부터 새로 읽는다.
+///
+/// `case`의 가지 무늬 `x)`는 괄호 수로 명령치환의 끝과 구별할 수 없다. 여러 줄에 걸친 `"$(…)"`의 본문에 낱말 `case`가
+/// 나오면 그 줄부터 `)"`로 시작하는 줄 앞까지 줄마다 따로 읽는다.
+fn shell_lines(text: &str) -> Vec<ShellLine<'_>> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<ShellLine<'_>> = Vec::with_capacity(lines.len());
+    let mut open = Vec::new();
+    let mut opened_at = 0usize;
+    let mut alone = false;
+    let mut dropped_context = false;
+    loop {
+        let at = out.len();
+        if at == lines.len() {
+            if open.is_empty() {
+                return out;
+            }
+            open.clear();
+            out.truncate(opened_at + 1);
+            continue;
+        }
+        if open.is_empty() {
+            opened_at = at;
+        }
+        // 문맥을 버린 뒤 문맥 없이 만난 `)"`는 따로 읽은 줄들을 둘러싼 명령치환과 문자열의 끝이다. 버린 적이 없으면
+        // 큰따옴표 밖의 `$(`를 닫고 새 문자열을 여는 글자다.
+        let closes =
+            dropped_context && open.is_empty() && lines[at].trim_start().starts_with(")\"");
+        if closes {
+            open = vec![Open::Double, Open::Substitution(1)];
+            alone = false;
+        }
+        if alone {
+            out.push(ShellLine::alone(lines[at]));
+            continue;
+        }
+        let in_substitution = !closes && has_substitution(&open);
+        let (line, case) = read_line(lines[at], &mut open);
+        // 앞줄에서 열렸거나 다음 줄로 이어지는 명령치환이면 여러 줄에 걸쳐 있다. 가지 무늬의 괄호에서 명령치환이 닫힌
+        // 것으로 읽혔으면 문자열만 열린 채 남는다.
+        let spans_lines = in_substitution
+            || has_substitution(&open)
+            || (case == CaseWord::Seen && !open.is_empty());
+        if case != CaseWord::Absent && spans_lines {
+            open.clear();
+            alone = true;
+            dropped_context = true;
+            out.push(if closes {
+                line
+            } else {
+                ShellLine::alone(lines[at])
+            });
+            continue;
+        }
+        let heredocs = line.heredocs.clone();
+        out.push(line);
+        for (word, tabs) in heredocs {
+            let body = out.len();
+            let close = lines[body..].iter().position(|l| {
+                let l = if tabs { l.trim_start_matches('\t') } else { l };
+                l == word
+            });
+            // 종료 줄이 없으면 heredoc 이 아닌 것을 잘못 읽었다.
+            for line in &lines[body..close.map_or(body, |n| body + n + 1)] {
+                out.push(ShellLine {
+                    ends_in_pipe: false,
+                    ..read_line(line, &mut Vec::new()).0
+                });
+            }
+        }
+    }
+}
+
+/// 이어진 줄을 합친 명령 하나.
+struct LogicalLine {
+    /// 시작한 줄 번호.
+    start: usize,
+    /// 시작할 때 앞줄에서 이어진 문맥.
+    open: Vec<Open>,
+    cmd: String,
+}
+
+impl LogicalLine {
+    /// 앞줄에서 열린 따옴표와 `$(`를 앞에 되살린 명령. 따옴표 밖에서 시작하는 판정 함수가 문자열 안의 `|`와
+    /// 문자열이 닫힌 뒤의 `|`를 가르게 한다.
+    fn in_context(&self) -> String {
+        let mut out = String::new();
+        for open in &self.open {
+            match open {
+                Open::Single => out.push('\''),
+                Open::Double => out.push('"'),
+                Open::Substitution(depth) => {
+                    out.push('$');
+                    out.extend(std::iter::repeat_n('(', *depth));
+                }
+            }
+        }
+        out + &self.cmd
+    }
+
+    fn starts_in_string(&self) -> bool {
+        matches!(self.open.last(), Some(Open::Single | Open::Double))
+    }
+}
+
+/// 줄 끝의 역슬래시나 파이프는 다음 줄과 이어진 명령으로 읽는다. 명령의 파이프 뒤에 오는 빈 줄과 주석 줄은
+/// 셸처럼 건너뛴다.
+fn logical_lines(text: &str) -> Vec<LogicalLine> {
     let mut out = Vec::new();
     let mut buf = String::new();
     let mut start = 0usize;
-    for (idx, raw) in text.lines().enumerate() {
-        let code = strip_comment(raw).trim_end();
-        if code.trim().is_empty() && buf.is_empty() {
+    let mut open = Vec::new();
+    let mut after_pipe = false;
+    for (idx, line) in shell_lines(text).into_iter().enumerate() {
+        let code = line.code.trim_end();
+        if code.trim().is_empty() && (buf.is_empty() || after_pipe) {
             continue;
         }
         if buf.is_empty() {
             start = idx + 1;
+            open = line.open;
         } else {
             buf.push(' ');
+            if line.alone {
+                open.clear();
+            }
         }
         let continues = code.ends_with('\\') || code.ends_with('|');
+        after_pipe = line.ends_in_pipe;
         buf.push_str(code.trim_end_matches('\\'));
         if !continues {
-            out.push((start, std::mem::take(&mut buf)));
+            out.push(LogicalLine {
+                start,
+                open: std::mem::take(&mut open),
+                cmd: std::mem::take(&mut buf),
+            });
         }
     }
     if !buf.is_empty() {
-        out.push((start, buf));
+        out.push(LogicalLine {
+            start,
+            open,
+            cmd: buf,
+        });
     }
     out
 }
 
-/// 논리 명령을 **따옴표 밖의 단일 `|`** 로 자른다. `||` 는 파이프가 아니다.
+/// `from`에서 시작하는 `$(` 본문이 끝나는 자리(닫는 괄호의 위치). 본문은 새 따옴표 문맥이라 그 안의
+/// 큰따옴표가 바깥 문자열을 닫지 않는다. 닫는 괄호가 없으면 줄 끝이다.
+fn substitution_end(bytes: &[u8], from: usize) -> usize {
+    let (mut single, mut double) = (false, false);
+    let mut depth = 1usize;
+    let mut i = from;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if !single => i += 1,
+            b'\'' if !double => single = !single,
+            b'"' if !single => double = !double,
+            b'$' if double && bytes.get(i + 1) == Some(&b'(') => {
+                i = substitution_end(bytes, i + 2);
+            }
+            b'(' if !single && !double => depth += 1,
+            b')' if !single && !double => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+/// 큰따옴표 안에 있는 `$(…)`의 본문. 작은따옴표 안의 글자는 실행되지 않으므로 세지 않는다.
+fn quoted_substitutions(cmd: &str) -> Vec<&str> {
+    let bytes = cmd.as_bytes();
+    let (mut single, mut double) = (false, false);
+    let mut bodies = Vec::new();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' if !single => i += 1,
+            b'\'' if !double => single = !single,
+            b'"' if !single => double = !double,
+            b'$' if double && bytes.get(i + 1) == Some(&b'(') => {
+                let end = substitution_end(bytes, i + 2);
+                bodies.push(&cmd[i + 2..end]);
+                i = end;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    bodies
+}
+
+/// 논리 명령을 **따옴표 밖의 단일 `|`** 로 자른다. `||` 는 파이프가 아니다. 큰따옴표 안의 `$(…)`는
+/// 통째로 건너뛴다.
 fn pipe_segments(cmd: &str) -> Vec<&str> {
     let bytes = cmd.as_bytes();
     let (mut single, mut double) = (false, false);
@@ -97,6 +391,9 @@ fn pipe_segments(cmd: &str) -> Vec<&str> {
             b'\\' if !single => i += 1,
             b'\'' if !double => single = !single,
             b'"' if !single => double = !double,
+            b'$' if double && bytes.get(i + 1) == Some(&b'(') => {
+                i = substitution_end(bytes, i + 2);
+            }
             b'|' if !single && !double => {
                 if bytes.get(i + 1) == Some(&b'|') {
                     i += 1; // `||` — 파이프가 아니다
@@ -137,20 +434,25 @@ fn is_early_exit_consumer(segment: &str) -> bool {
     }
 }
 
+/// 이 명령이나 큰따옴표 안의 명령치환이 조기에 끝나는 소비자로 파이프하는가.
+fn pipes_into_early_exit(cmd: &str) -> bool {
+    // 첫 명령은 입력을 받는 쪽이 아니므로 제외한다.
+    pipe_segments(cmd)
+        .iter()
+        .skip(1)
+        .any(|s| is_early_exit_consumer(s))
+        || quoted_substitutions(cmd)
+            .into_iter()
+            .any(pipes_into_early_exit)
+}
+
 /// 한 파일의 위반 자리 — (줄 번호, 논리 명령).
 fn violations(text: &str) -> Vec<(usize, String)> {
-    let mut found = Vec::new();
-    for (line, cmd) in logical_lines(text) {
-        let segs = pipe_segments(&cmd);
-        if segs.len() < 2 {
-            continue;
-        }
-        // 첫 명령은 입력을 받는 쪽이 아니므로 제외한다.
-        if segs[1..].iter().any(|s| is_early_exit_consumer(s)) {
-            found.push((line, cmd));
-        }
-    }
-    found
+    logical_lines(text)
+        .into_iter()
+        .filter(|line| pipes_into_early_exit(&line.in_context()))
+        .map(|line| (line.start, line.cmd))
+        .collect()
 }
 
 /// 파일 전체 크기와 무관하게 shebang을 검사하도록 앞부분만 읽는다.
@@ -401,6 +703,289 @@ fn a_pipe_inside_quotes_is_not_a_pipe() {
 }
 
 #[test]
+fn a_pipe_in_a_quoted_command_substitution_is_a_pipe() {
+    for cmd in [
+        r#"left="$(find . -name x | head -5)""#,
+        r#"bad "leaked: $(grep '^LEAK ' "$dir/calls" | head -3)""#,
+        r#"echo "a $(outer "$(producer | grep -q PAT)") b""#,
+        r#"v=$(outer "$(producer | head -1)")"#,
+        "x=\"$(producer |\n  head -1)\"",
+    ] {
+        assert_eq!(violations(cmd).len(), 1, "못 잡았다: {cmd}");
+    }
+}
+
+#[test]
+fn a_comment_line_after_a_pipe_does_not_end_the_command() {
+    for cmd in [
+        "value=\"$(producer |\n  # keep the first line\n  head -1)\"",
+        "producer |\n  # keep the first line\n\n  head -1",
+    ] {
+        let hits = violations(cmd);
+        assert_eq!(hits.len(), 1, "못 잡았다: {cmd}");
+        assert_eq!(hits[0].0, 1, "명령이 시작한 줄이 아니다: {cmd}");
+    }
+    for cmd in [
+        "value=\"$(producer |\n  # keep the last line\n  tail -1)\"",
+        "value=\"$(producer)\"\n# keep the first line\nhead -1 FILE",
+        "producer | tail -1\n# keep the first line\nhead -1 FILE",
+    ] {
+        assert!(violations(cmd).is_empty(), "오탐: {cmd}");
+    }
+}
+
+#[test]
+fn a_hash_line_inside_a_string_does_not_hide_the_next_pipe() {
+    for (cmd, line) in [
+        ("value=\"literal |\n# text\"\nproducer | head -1", 3),
+        ("value='literal |\n# text'\nproducer | head -1", 3),
+        (
+            "value=\"$(producer | tail -1) |\n# text\"\nproducer | head -1",
+            3,
+        ),
+        (
+            "value=\"$(producer | # keep the first line\n  head -1)\"",
+            1,
+        ),
+        (
+            "value=\"$(producer |\n  outer \"a # b\" | # it's the first line\n  head -1)\"",
+            1,
+        ),
+        // heredoc 본문의 따옴표는 그 뒤 줄의 문맥을 바꾸지 않는다.
+        (
+            "cat <<EOF\nit's text\nEOF\nproducer | # keep the first line\n  head -1",
+            4,
+        ),
+        // 끝까지 닫히지 않는 따옴표는 잘못 읽은 것으로 보고 다음 줄부터 새로 읽는다.
+        ("odd it's\nproducer | # keep\n  head -1", 2),
+    ] {
+        let hits = violations(cmd);
+        assert_eq!(hits.len(), 1, "못 잡았다: {cmd}");
+        assert_eq!(hits[0].0, line, "명령이 시작한 줄이 아니다: {cmd}");
+    }
+    for cmd in [
+        "value=\"literal |\n# text\"\nproducer | tail -1",
+        "value=\"$(producer | # keep the last line\n  tail -1)\"",
+        "value=\"$(producer) # | head -1\"",
+    ] {
+        assert!(violations(cmd).is_empty(), "오탐: {cmd}");
+    }
+}
+
+#[test]
+fn a_pipe_inside_a_string_opened_on_an_earlier_line_is_not_a_pipe() {
+    for cmd in [
+        "value=\"usage\n# producer | head -1\n\"",
+        "value='usage\n# producer | head -1\n'",
+        "value=\"usage\nproducer | head -1\n\"",
+        "value='usage\nproducer | head -1\n'",
+        "value=\"$(producer\n) | head -1\"",
+        "value=\"$(awk '\nproducer | head -1\n' FILE)\"",
+    ] {
+        assert!(violations(cmd).is_empty(), "오탐: {cmd}");
+    }
+    assert!(deciding_pipelines("echo \"usage\nif producer | grep x; then\n\"").is_empty());
+}
+
+#[test]
+fn a_command_after_or_inside_a_string_opened_on_an_earlier_line_is_read() {
+    for (cmd, line) in [
+        ("value=\"$(\n  producer | head -1\n)\"", 2),
+        (
+            "value=\"$(\n  outer \"$(\n    producer | head -1\n  )\"\n)\"",
+            3,
+        ),
+        ("value=\"$( (\n  producer | head -1\n) )\"", 2),
+        ("value=\"usage\n$(producer | head -1)\n\"", 2),
+        ("printf '%s' \"first\nsecond\" | head -1", 2),
+        ("printf '%s' 'first\nsecond' | head -1", 2),
+        ("value=\"usage\n# text\"; producer | head -1", 2),
+        ("value=\"usage\n\"\nproducer | head -1", 3),
+    ] {
+        let hits = violations(cmd);
+        assert_eq!(hits.len(), 1, "못 잡았다: {cmd}");
+        assert_eq!(hits[0].0, line, "명령이 시작한 줄이 아니다: {cmd}");
+    }
+    assert_eq!(
+        deciding_pipelines("value=\"$(\nif producer | grep x; then\n  echo y\nfi)\"").len(),
+        1
+    );
+}
+
+/// 여러 줄 `"$(…)"` 안의 `case`. 괄호 수로 명령치환의 끝을 정하면 가지 무늬 `x)`에서 문맥이 어긋난다.
+#[test]
+fn a_case_in_a_multiline_command_substitution_does_not_hide_a_pipe() {
+    for (cmd, line) in [
+        // 가지와 같은 줄, 다음 줄의 파이프.
+        (
+            "value=\"$(\n  case \"$kind\" in\n    a) producer | head -1 ;;\n  esac\n)\"",
+            3,
+        ),
+        (
+            "value=\"$(\n  case x in\n    x)\n      printf '%s\\n' one two | head -1\n      ;;\n  esac\n)\"",
+            4,
+        ),
+        // 무늬의 여러 형태.
+        (
+            "value=\"$(\n  case x in\n    case) one ;;\n    a | b) two ;;\n    *) producer | head -1 ;;\n  esac\n)\"",
+            5,
+        ),
+        (
+            "value=\"$(\n  case x in\n    (a) one ;;\n    (case | b) producer | head -1 ;;\n  esac\n)\"",
+            4,
+        ),
+        // 명령치환을 연 줄의 case.
+        (
+            "value=\"$(case x in\n    a) producer | head -1 ;;\n  esac\n)\"",
+            2,
+        ),
+        (
+            "value=\"$(case x in a) echo \"one\" ;;\n    b) producer | head -1 ;;\n  esac\n)\"",
+            2,
+        ),
+        // case 와 같은 줄에서 여러 줄 문자열을 여는 가지.
+        (
+            "value=\"$(\n  case x in a) echo \"one\ntwo\" ;;\n    b) producer | head -1 ;;\n  esac\n)\"",
+            4,
+        ),
+        // 함수 본문의 case.
+        (
+            "value=\"$(\n  f() { case \"$1\" in\n    a) producer | head -1 ;;\n  esac; }\n  f a\n)\"",
+            3,
+        ),
+        (
+            "value=\"$(\n  function f { case \"$1\" in\n    a) producer | head -1 ;;\n  esac; }\n  f a\n)\"",
+            3,
+        ),
+        // 이름이 esac 인 파일로 쓰는 가지 뒤.
+        (
+            "value=\"$(\n  case x in\n    x) echo >| esac ;;\n    y) printf '%s\\n' one two | head -1 ;;\n  esac\n)\"",
+            4,
+        ),
+        // 겹친 case.
+        (
+            "value=\"$(\n  case x in\n    a) case y in\n      b) one ;;\n      esac ;;\n    c) producer | head -1 ;;\n  esac\n)\"",
+            6,
+        ),
+        // 앞줄에서 이어진 case 와 다음 줄로 이어지는 case.
+        (
+            "value=\"$(\n  one &&\\\n  case x in \\\n    a) producer | head -1 ;;\n  esac\n)\"",
+            2,
+        ),
+        // esac 뒤.
+        (
+            "value=\"$(\n  case x in\n    a) one ;;\n  esac | head -1\n)\"",
+            4,
+        ),
+        (
+            "value=\"$(\n  case x in\n    a) one ;;\n  esac\n  producer | head -1\n)\"",
+            5,
+        ),
+        // 가지 안에서 열고 닫은 명령치환의 뒤.
+        (
+            "value=\"$(\n  case x in\n    a) y=\"$(\n      one\n    )\"\n    producer | head -1 ;;\n  esac\n)\"",
+            6,
+        ),
+    ] {
+        let hits = violations(cmd);
+        assert_eq!(hits.len(), 1, "못 잡았다: {cmd}");
+        assert_eq!(hits[0].0, line, "명령이 시작한 줄이 아니다: {cmd}");
+    }
+}
+
+/// `)"`로 시작하는 줄에서 문자열이 닫히고, 그 뒤는 다시 문맥을 이어 읽는다.
+#[test]
+fn reading_resumes_after_a_command_substitution_with_a_case() {
+    for body in [
+        "  case x in\n    a) one ;;\n  esac",
+        "  case x in\n    a) y=\"$(\n      one\n    )\" ;;\n  esac",
+    ] {
+        for indent in ["", "  "] {
+            let head = format!("value=\"$(\n{body}\n{indent})\"");
+            let closing_line = head.lines().count();
+            for (rest, line) in [
+                (" | head -1", Some(0)),
+                ("; producer | head -1", Some(0)),
+                ("\nproducer | head -1", Some(1)),
+                ("\necho \"a\nb\" | head -1", Some(2)),
+                ("\necho \"a\n  | head -1\"", None),
+                ("\necho 'a\n# b\n  | head -1'", None),
+            ] {
+                let cmd = format!("{head}{rest}");
+                let lines: Vec<usize> = violations(&cmd).into_iter().map(|hit| hit.0).collect();
+                let expected: Vec<usize> = line.map(|n| closing_line + n).into_iter().collect();
+                assert_eq!(lines, expected, "{cmd}");
+            }
+        }
+    }
+}
+
+/// 큰따옴표 밖의 `$(`를 닫는 `)"`는 새 문자열을 연다. 앞에서 문맥을 버린 적이 없으면 보통 줄로 읽는다.
+#[test]
+fn a_line_that_closes_an_unquoted_command_substitution_opens_a_string() {
+    for (cmd, line) in [
+        ("printf '%s\\n' $(\n  producer\n)\"$ext\" | head -1", 3),
+        (
+            "dir=\"${DIR:-\"$(\n  pwd\n)\"}\"; printf '%s\\n' \"$dir\" | head -1",
+            3,
+        ),
+        (
+            "name=$(\n  make_name\n)\"$ext\"\nprintf '%s\\n' \"$name\" | head -1\necho \"it's ready\"\n# don't stop",
+            4,
+        ),
+        (
+            "value=$(\n  printf '%s' x\n)\"a\nb\"\nproducer | head -1; echo \"c\nd\"",
+            5,
+        ),
+    ] {
+        let lines: Vec<usize> = violations(cmd).into_iter().map(|hit| hit.0).collect();
+        assert_eq!(lines, [line], "{cmd}");
+    }
+}
+
+/// 한 줄에서 닫힌 명령치환의 `case`는 같은 줄에서 새로 연 문자열의 문맥을 버리지 않는다.
+#[test]
+fn a_string_opened_after_a_one_line_command_substitution_with_a_case_is_joined() {
+    for substitution in ["$(case x in x) : ;; esac)", "$(echo case)"] {
+        let caught = format!("value=\"{substitution}\"; echo \"a\nb\" | head -1");
+        let lines: Vec<usize> = violations(&caught).into_iter().map(|hit| hit.0).collect();
+        assert_eq!(lines, [2], "{caught}");
+        let text = format!("value=\"{substitution}\"; echo \"a\n  | head -1\"");
+        assert!(violations(&text).is_empty(), "오탐: {text}");
+    }
+}
+
+/// 한 줄에 다 쓴 명령치환은 따로 읽지 않는다. 선택 무늬의 `|`를 파이프로 잡지 않고, 뒤 줄의 문맥도 그대로 잇는다.
+#[test]
+fn a_case_in_a_one_line_command_substitution_changes_nothing() {
+    for cmd in [
+        "value=\"$(case x in x) : ;; a | head ) : ;; esac)\"",
+        "value=\"$(case x in x) : ;; esac)\"\necho \"a\n  | head -1\"",
+        "value=\"$(echo case)\"\necho \"a\n  | head -1\"",
+        // 주석과 다른 낱말의 일부는 낱말 case 가 아니다.
+        "value=\"$(\n  one # case\n  echo lower-case showcase\n  echo \"a\n  | head -1\"\n)\"",
+    ] {
+        assert!(violations(cmd).is_empty(), "오탐: {cmd}");
+    }
+}
+
+#[test]
+fn text_around_a_quoted_command_substitution_is_not_a_pipe() {
+    for cmd in [
+        r#"echo "$(producer) | head -1""#,
+        r#"echo "\$(producer | head -1)""#,
+        r#"echo '"$(producer | head -1)"'"#,
+        r#"echo "$(producer | tail -1)" "a | head -1""#,
+        r#"echo "$(head -1 FILE)""#,
+        r#"echo "$(producer || head -1 FILE)""#,
+    ] {
+        assert!(violations(cmd).is_empty(), "오탐: {cmd}");
+    }
+    // 값만 구하는 명령치환의 파이프는 조건의 종료 코드를 정하지 않는다.
+    assert!(deciding_pipelines("if [ \"$(grep \"x\" f | wc -l)\" = 1 ]; then\n").is_empty());
+}
+
+#[test]
 fn the_scan_refuses_to_report_zero_from_an_empty_input() {
     assert!(violations("").is_empty());
     assert!(logical_lines("").is_empty());
@@ -542,19 +1127,19 @@ fn the_carrier_set_covers_the_justfile_and_every_workflow() {
 fn declares_pipefail(text: &str) -> bool {
     logical_lines(text)
         .iter()
-        .any(|(_, cmd)| cmd.contains("pipefail"))
+        .any(|line| line.cmd.contains("pipefail"))
 }
 
 /// if/elif/while/until로 시작하고 파이프가 포함된 논리 줄을 찾는다.
 fn deciding_pipelines(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
-    for (line, cmd) in logical_lines(text) {
-        let head = cmd.trim_start();
+    for line in logical_lines(text) {
+        let head = line.cmd.trim_start();
         let decides = ["if ", "elif ", "while ", "until "]
             .iter()
             .any(|kw| head.starts_with(kw));
-        if decides && pipe_segments(&cmd).len() > 1 {
-            out.push((line, cmd));
+        if decides && !line.starts_in_string() && pipe_segments(&line.cmd).len() > 1 {
+            out.push((line.start, line.cmd));
         }
     }
     out

@@ -112,7 +112,8 @@ run_fetch() {
 # 다시 쓰지 않은 실행은 0으로 끝나고 reused=false를 내며 dist와 받기 폴더에 파일을 남기지 않는다.
 expect_fallback() {
     local what="$1" needle="$2" left
-    left="$(find "$(dirname "$dist")" -mindepth 1 -not -path "$FAKE_DIR*" -not -name out | head -5)"
+    left="$(find "$(dirname "$dist")" -mindepth 1 -not -path "$FAKE_DIR*" -not -name out)"
+    left="$(head -5 <<< "$left")"
     if [ "$rc" -eq 0 ] && grep -q -x 'reused=false' "$out" && grep -q -F -- "$needle" "$out" && [ -z "$left" ]; then
         ok "$what"
     else
