@@ -86,21 +86,19 @@ pub(crate) fn layout_dirty_since(
     schedulable_dirty_since(
         restore_layout,
         persistence.layout_stream().is_some(),
-        false,
         persistence.dirty.dirty_since(),
     )
 }
 
 /// 저장을 건너뛰면서 dirty를 남기는 engine에는 저장 타이머를 예약하지 않는다.
-/// apply_save_layout_now의 저장 꺼짐·영속 레이아웃 없음·보호된 슬롯 조건과 맞춰야 한다.
+/// `JournalApplication::queue_surface_capture`의 저장 꺼짐·영속 레이아웃 없음 조건과 맞춰야 한다.
 /// 영속 레이아웃은 메인 슬롯이나 디스플레이 레이아웃이다(`EnginePersistence::layout_stream`).
 pub(crate) fn schedulable_dirty_since(
     restore_layout: bool,
     has_layout_stream: bool,
-    slot_protected: bool,
     dirty_since: Option<std::time::Instant>,
 ) -> Option<std::time::Instant> {
-    if restore_layout && has_layout_stream && !slot_protected {
+    if restore_layout && has_layout_stream {
         dirty_since
     } else {
         None
@@ -116,32 +114,22 @@ mod schedulable_dirty_tests {
     fn a_dirty_engine_that_will_never_save_is_not_schedulable() {
         let t = Instant::now();
         assert_eq!(
-            schedulable_dirty_since(false, true, false, Some(t)),
+            schedulable_dirty_since(false, true, Some(t)),
             None,
             "저장 꺼짐"
         );
         assert_eq!(
-            schedulable_dirty_since(true, false, false, Some(t)),
+            schedulable_dirty_since(true, false, Some(t)),
             None,
             "슬롯 없음"
         );
-        assert_eq!(schedulable_dirty_since(false, false, false, Some(t)), None);
-    }
-
-    #[test]
-    fn a_dirty_engine_whose_slot_is_locked_is_not_schedulable() {
-        let t = Instant::now();
-        assert_eq!(
-            schedulable_dirty_since(true, true, true, Some(t)),
-            None,
-            "보호된 슬롯은 저장 예약에서 제외해야 한다"
-        );
+        assert_eq!(schedulable_dirty_since(false, false, Some(t)), None);
     }
 
     #[test]
     fn a_dirty_engine_that_will_save_keeps_its_deadline() {
         let t = Instant::now();
-        assert_eq!(schedulable_dirty_since(true, true, false, Some(t)), Some(t));
+        assert_eq!(schedulable_dirty_since(true, true, Some(t)), Some(t));
     }
 
     #[test]
@@ -165,7 +153,7 @@ mod schedulable_dirty_tests {
 
     #[test]
     fn a_clean_engine_is_never_schedulable() {
-        assert_eq!(schedulable_dirty_since(true, true, false, None), None);
-        assert_eq!(schedulable_dirty_since(false, true, false, None), None);
+        assert_eq!(schedulable_dirty_since(true, true, None), None);
+        assert_eq!(schedulable_dirty_since(false, true, None), None);
     }
 }

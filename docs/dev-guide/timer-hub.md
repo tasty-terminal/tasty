@@ -384,7 +384,7 @@ popup 은 `Tick::WorkflowListPopup` 이다(`src/app/event_handler.rs` 의 `sync_
 레이아웃 flush 가 그 사례다. `restore_layout=false` 이거나 영속 레이아웃(메인 슬롯이나
 디스플레이 레이아웃)이 없는 engine 은 저장을 건너뛰면서 dirty 를 **clear 하지 않는다**
 — dirty 가 영원히 남는다. 그래서 `App::earliest_layout_dirty_since` 는 dirty 여부만
-보지 않고 `schedulable_dirty_since(restore_layout, has_layout_stream, slot_protected, dirty_since)` 로
+보지 않고 `schedulable_dirty_since(restore_layout, has_layout_stream, dirty_since)` 로
 "실제로 저장될 dirty" 만 골라 넘긴다(`src/app/persistence.rs`). 판정식은 저장을 접수하는
 `JournalApplication::queue_surface_capture`(`src/app/journal/capture.rs`)의 조건과
 같은 것이어야 한다 — 어긋나면 그 차이가 그대로 누수/스핀이 된다.
