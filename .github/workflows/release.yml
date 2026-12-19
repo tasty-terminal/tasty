@@ -13,7 +13,7 @@ jobs:
   create-release:
     if: github.event_name == 'push'
     runs-on: [self-hosted, Linux, X64]
-    # 실측 최대 0.2분(릴리스 검사 스텝 전) + 그 스텝의 대리값 0.14분, × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 0.4분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -74,7 +74,7 @@ jobs:
     needs: create-release
     if: ${{ always() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, macOS]
-    # macOS 전용 러너에서 아직 실측이 없어 이전 값을 둔다. 첫 실행 뒤 다시 정한다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 30.9분(실행 49424515717). 배수 3을 적용한 규칙값은 95분이고 상한은 180분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -116,7 +116,7 @@ jobs:
     needs: create-release
     if: ${{ always() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, Windows]
-    # build-check build-windows 대리 실측 최대 29.9분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 39.5분(실행 49424515717). 배수 3을 적용한 규칙값은 120분이고 상한은 150분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 150
     defaults:
       run:
@@ -194,7 +194,7 @@ jobs:
     needs: create-release
     if: ${{ always() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: [win-arm64]
-    # build-check build-windows-arm64(2026-11-30 제거) 대리 실측 최대 36.3분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 51.0분(실행 49424515717). 배수 3을 적용한 규칙값은 155분이고 상한은 185분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 185
     steps:
       - uses: actions/checkout@v4
@@ -273,7 +273,7 @@ jobs:
     if: ${{ always() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     # GitHub 호스트 러너. 빌드 도구를 러너 홈에 두지 않으므로 잡마다 설치한다.
     runs-on: ubuntu-24.04-arm
-    # build-check 수동 실행 46363813746(시험 브랜치, 같은 러너·같은 스크립트) 33.3분(1회) × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 33.1분(실행 47660907191). 배수 3을 적용한 규칙값은 100분이고 상한은 170분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 170
     steps:
       # 서드파티 도구를 받아 설치하는 잡이라 checkout 자격증명을 작업 트리에 남기지 않는다. 업로드는 GH_TOKEN으로 따로 인증한다.

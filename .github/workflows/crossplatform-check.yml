@@ -1,6 +1,6 @@
 name: Cross-platform Check
 
-# Windows·Linux 컴파일과 테스트를 실행한다. Android는 터미널 코어와 attach 프로토콜 컴파일만 검사한다. macOS 잡은 crossplatform-check-macos.yml에 있다. ARM64(Linux·Windows) 검사는 release.yml의 빌드에서만 한다(docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만).
+# Windows·Linux 컴파일과 테스트를 실행한다. Android는 터미널 코어와 attach 크레이트의 컴파일, attach 호스트·클라이언트의 의존성 그래프를 검사한다. macOS 잡은 crossplatform-check-macos.yml에 있다. ARM64(Linux·Windows) 검사는 release.yml의 빌드에서만 한다(docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만).
 on:
   push:
     branches: [develop, release, main]
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   check-windows:
     runs-on: [self-hosted, Windows]
-    # 실측 최대 33.9분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 44.6분(실행 49699636232). 배수 3을 적용한 규칙값은 135분이고 상한은 170분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 170
     steps:
       - uses: actions/checkout@v4
@@ -173,7 +173,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
-    # 분할 뒤 잡별 실측을 모을 때까지 종전 통합 잡의 상한을 쓴다. 기준은 docs/dev-guide/ci-gates.md#잡-시간-상한이다.
+    # 실측 최대 19.2분(실행 50095417076, 표본 4회). 배수 5를 적용한 규칙값은 100분이고 상한은 115분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
@@ -263,7 +263,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
-    # 분할 뒤 잡별 실측을 모을 때까지 종전 통합 잡의 상한을 쓴다. 기준은 docs/dev-guide/ci-gates.md#잡-시간-상한이다.
+    # 실측 최대 19.9분(실행 49699635769). 배수 3을 적용한 규칙값은 60분이고 상한은 115분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 115
     steps:
       - uses: actions/checkout@v4
@@ -418,8 +418,8 @@ jobs:
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' }}
         run: cargo clippy -p tasty-cell-renderer --features gpu --all-targets --release --locked -- -D warnings
 
-  # Android(aarch64-linux-android) 타깃에서 터미널 코어(tasty-terminal·tasty-terminal-link)와 attach 프로토콜(tasty-attach-protocol)이 컴파일되는지 검사한다.
-  # 세 크레이트의 Android 컴파일 실패를 검출한다. 현재 의존 그래프는 NDK 없이 검사된다.
+  # Android(aarch64-linux-android) 타깃에서 터미널 코어(tasty-terminal·tasty-terminal-link)와 attach 크레이트(tasty-attach-protocol·tasty-attach-client·tasty-attach-host)가 컴파일되는지 검사한다.
+  # 이어 attach-host와 attach-client의 의존성 그래프를 검사한다. 현재 의존 그래프는 NDK 없이 검사된다.
   # 링크·실행과 다른 크레이트의 Android 컴파일은 검사하지 않는다.
   check-android:
     # release 검사와 함께 headless가 끝난 뒤부터 배정할 수 있다.

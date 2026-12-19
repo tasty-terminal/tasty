@@ -22,7 +22,7 @@ concurrency:
 jobs:
   check-macos:
     runs-on: [self-hosted, macOS]
-    # 실측 최대 17.3분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    # 실측 최대 28.2분(실행 49699636072). 배수 3을 적용한 규칙값은 85분이고 상한은 90분으로 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
