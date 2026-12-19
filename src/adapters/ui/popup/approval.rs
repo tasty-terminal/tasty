@@ -505,7 +505,7 @@ pub fn draw_approval_popup(
     PopupAction::None
 }
 
-/// 중복되지 않은 승인 요청을 큐에 넣고 팝업 열기와 알림을 요청한다.
+/// 중복되지 않은 승인 요청을 큐에 넣고 팝업 열기와 알림을 요청한다. 요청마다 알림을 하나씩 남기고 앞 알림에 합치지 않는다.
 pub fn enqueue_approval(
     state: &mut MainViewState,
     engine: &crate::core::CoreState,
@@ -538,7 +538,7 @@ pub fn enqueue_approval(
             title: format!("{severity_prefix}{}", record.request.title),
             body,
             source: "host".to_string(),
-            merge: crate::app::command::NotificationMerge::Coalesce,
+            merge: crate::app::command::NotificationMerge::Separate,
             terminal_event: false,
             belonging,
             sound: true,

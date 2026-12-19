@@ -619,6 +619,61 @@ mod tests {
         assert_eq!(engine.live.notifications.unread_count(), 4);
     }
 
+    /// 승인 요청 알림은 등급과 관계없이 병합 간격 안에 이어져도 요청마다 하나씩 남는다. 같은 surface의 일반 알림은
+    /// 여전히 서로 합쳐지고 승인 알림에는 합쳐지지 않는다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn approval_notices_stay_separate_while_created_notices_still_merge() {
+        let (mut core, mut state, mut engine_session, sid) = fixture();
+        let mut engine = engine_session.borrow_mut();
+        engine.live.notifications =
+            crate::notification::NotificationStore::with_coalesce_ms(60_000);
+        for severity in ["info", "warn", "danger"] {
+            for n in 1..=2 {
+                send(
+                    &mut core,
+                    &mut state,
+                    &mut engine,
+                    "approval.request",
+                    serde_json::json!({
+                        "surface_id": sid,
+                        "title": format!("{severity} {n}"),
+                        "body": format!("{severity} {n} body"),
+                        "severity": severity,
+                    }),
+                );
+            }
+        }
+        for n in 1..=2 {
+            send(
+                &mut core,
+                &mut state,
+                &mut engine,
+                "notification.create",
+                serde_json::json!({ "surface_id": sid, "title": format!("build {n}"), "body": "b" }),
+            );
+        }
+        drain_pending_intents(&mut core, &mut state, &mut engine);
+        let kept: Vec<_> = engine
+            .live
+            .notifications
+            .all()
+            .map(|n| (n.title.as_str(), n.body.as_str()))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                ("info 1", "info 1 body"),
+                ("info 2", "info 2 body"),
+                ("[WARN] warn 1", "warn 1 body"),
+                ("[WARN] warn 2", "warn 2 body"),
+                ("[DANGER] danger 1", "danger 1 body"),
+                ("[DANGER] danger 2", "danger 2 body"),
+                ("build 2", "b\nb"),
+            ]
+        );
+    }
+
     #[cfg(not(feature = "gui"))]
     #[test]
     fn notices_for_missing_surfaces_reach_an_empty_engine() {
