@@ -111,6 +111,9 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 - 자식이 0개인 부모는 비활성으로 보인다(`MenuItem::is_active`).
 - 펼치는 방향은 OS가 정한다. 방향을 지정하는 API는 없다.
 
+`fallback_menu`는 하위 메뉴를 펼치지 않는다. 부모를 비활성 머리글로, 자식을 그 아래 행으로 이어 한 단계
+목록으로 보인다(`src/adapters/ui/fallback_menu.rs`의 `flatten`). 비활성 부모의 자식은 여기서도 비활성이다.
+
 플랫폼별 구현:
 
 - **macOS**: 말단 항목마다 target/action을 달아 실행된 항목의 id를 받는다. 팝업 호출은 선택 여부만 돌려주고,

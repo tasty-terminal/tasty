@@ -13,6 +13,30 @@ pub(crate) struct Menu {
     pub choice: Option<u32>,
 }
 
+/// 펼침 UI가 없는 이 메뉴에서도 모든 하위 항목을 고를 수 있게 한 단계 목록으로 편다.
+/// 부모는 비활성 머리글이 되고 자식이 그 아래에 이어진다. 비활성 부모 아래의 항목은 모두 비활성이다.
+fn flatten(items: &[MenuItem]) -> Vec<MenuItem> {
+    fn push(out: &mut Vec<MenuItem>, items: &[MenuItem], reachable: bool) {
+        for item in items {
+            let mut row = item.clone();
+            row.enabled = reachable && item.enabled;
+            if item.submenu.is_some() {
+                // 자식을 뺀 부모로 남긴다. 말단 행으로 바꾸면 라벨이 빈 머리글이 구분선이 된다.
+                row.submenu = Some(Vec::new());
+                row.enabled = false;
+                row.shortcut = None;
+            }
+            out.push(row);
+            if let Some(children) = &item.submenu {
+                push(out, children, reachable && item.enabled);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    push(&mut out, items, true);
+    out
+}
+
 fn row<R>(item: &MenuItem, f: impl FnOnce(WrappedMenuRow<'_>) -> R) -> R {
     let keys: Vec<_> = item
         .shortcut
@@ -76,14 +100,15 @@ impl Menu {
         let bounds = ctx
             .screen_rect()
             .shrink(th.fallback_menu_edge_margin().value());
-        let size = measure(ctx, &th, items, bounds);
+        let items = flatten(items);
+        let size = measure(ctx, &th, &items, bounds);
         let pos = egui::pos2(
             axis(at.x, size.x, bounds.left(), bounds.right()),
             axis(at.y, size.y, bounds.top(), bounds.bottom()),
         );
         (
             Self {
-                items: items.to_owned(),
+                items,
                 active: None,
                 last_pointer: ctx.input(|i| i.pointer.latest_pos()),
                 size,
@@ -231,6 +256,65 @@ mod tests {
         m.active = None;
         m.step(true);
         assert_eq!(m.active, None);
+    }
+    #[test]
+    fn submenus_become_disabled_headers_with_flat_children() {
+        let items = [
+            MenuItem::new(1, "a"),
+            MenuItem::submenu(
+                "parent",
+                vec![
+                    MenuItem::new(11, "b"),
+                    MenuItem::separator(),
+                    MenuItem::disabled(12, "c"),
+                    MenuItem::submenu("nested", vec![MenuItem::new(21, "d")]),
+                ],
+            ),
+            MenuItem {
+                enabled: false,
+                ..MenuItem::submenu(
+                    "off",
+                    vec![
+                        MenuItem::new(31, "e"),
+                        MenuItem::submenu("off nested", vec![MenuItem::new(41, "f")]),
+                    ],
+                )
+            },
+            MenuItem::submenu("empty", Vec::new()),
+            MenuItem::submenu("", vec![MenuItem::new(51, "h")]),
+            MenuItem::new(2, "g"),
+        ];
+        let flat = flatten(&items);
+        assert!(
+            flat.iter()
+                .all(|i| i.submenu.as_ref().is_none_or(Vec::is_empty))
+        );
+        let separators = flat.iter().filter(|i| i.is_separator()).count();
+        assert_eq!(separators, 1, "an unnamed parent stays a header");
+        let rows: Vec<_> = flat
+            .iter()
+            .map(|i| (i.label.as_str(), i.enabled.then_some(i.id)))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("a", Some(1)),
+                ("parent", None),
+                ("b", Some(11)),
+                ("", None),
+                ("c", None),
+                ("nested", None),
+                ("d", Some(21)),
+                ("off", None),
+                ("e", None),
+                ("off nested", None),
+                ("f", None),
+                ("empty", None),
+                ("", None),
+                ("h", Some(51)),
+                ("g", Some(2)),
+            ]
+        );
     }
     #[test]
     fn a_hidden_row_is_revealed_before_a_fresh_press_can_activate_it() {
