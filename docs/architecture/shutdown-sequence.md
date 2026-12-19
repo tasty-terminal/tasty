@@ -155,9 +155,8 @@ SavingLayout과 ClosingSurfaces가 1ms 미만으로 끝난 측정은 아래 조�
   `App.state.shutdown` 을 비우지 않고 phase 를 `Exited` 로 옮긴다.
 - **IPC 요청은 무시하지 않고 거절한다** — 가드가 `process_ipc()` 를 막으므로 이
   구간의 요청은 정상 핸들러로 처리하지 않는다. 클라이언트가 응답 없이 기다리지 않도록 매 프레임과 `exit()` 직전에 큐를 drain 해
-  핸들러를 실행하지 않고 `-32000 "host is shutting down"` 으로 회신한다
-  (이 문서). 창 없는 블로킹 경로도
-  같은 루프를 쓰므로 함께 덮인다.
+  핸들러를 실행하지 않고 `-32000 "host is shutting down"` 으로 회신한다.
+  창 없는 블로킹 경로도 같은 루프를 쓰므로 함께 덮인다.
 
 갤러리 specimen 은 Chrome 카테고리의 "Shutdown screen" — 부팅 specimen 과
 같은 `draw_frame` 을 공유해 두 화면의 동일성을 눈으로 확인하는 자리다.
@@ -189,7 +188,7 @@ stderr 기본 필터가 warn 이라 콘솔 노이즈는 없다. release 검증�
 | shutdown_total | 종료 진입 → `event_loop.exit()` 직전 | — |
 | S5d ipc_server_drop | `TcpIpcServer::drop` (accept stop + port 파일 제거) | — |
 | S5a lua_join | `LuaEngine::drop` (Shutdown send + 워커 join) | — |
-| S5b pty_drop | `Pty::drop` 합계 (자식 종료 **대기는 포함하지 않는다** — 이 문서) | `ptys` = drop 된 PTY 수 |
+| S5b pty_drop | `Pty::drop` 합계 (자식 종료 **대기는 포함하지 않는다**) | `ptys` = drop 된 PTY 수 |
 | S5c ssh_tunnel_drop | `터널 해제` 합계 | `tunnels` = drop 된 터널 수 |
 | S5 drop_tail | `run_app` 반환 → `App` drop 완료 | — |
 | shutdown_total_with_drop | 종료 진입 → Drop tail 완료 (**체감 종료 시간**) | — |

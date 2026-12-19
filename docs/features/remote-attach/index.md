@@ -156,8 +156,7 @@ client에 그 kind가 아직 등록되지 않았으면 placeholder를 유지하�
 따옴표·개행도 이 크기에 포함된다. 서버에서 큰 파일 열기 확인을 기다리는 중이어도 이 채널은
 상한 내에서 읽는다. 그 확인은 렌더링 여부에 관한 것이며 파일 읽기 권한 검사는 아니다.
 연결이 끊기면 끊김 화면을 표시하고, 재연결 후 원문을 표시할 수 없는 문서는 다시 요청한다.
-이미 원문을 표시 중인 문서는 원격 변경 신호를 받아도 자동으로 다시 읽지 않는다
-(이 문서).
+이미 원문을 표시 중인 문서는 원격 변경 신호를 받아도 자동으로 다시 읽지 않는다.
 
 미지원 kind는 기술적 제한이며 보안을 위해 제외한 것은 아니다. 콘텐츠 접근의 신뢰 경계는
 [SSH와 loopback](../../design/systems/memory.md)이다. 자세한 범위는
@@ -190,9 +189,9 @@ client ack도 없다.
 mirror에서 attention을 새로 만들지 않고, 사용자 확인에 따른 해제는 `ClientAttentionClear`로
 소유 인스턴스에 전달한다. 상세는 [주의 환기 전파](../../dev-guide/attach-behavior.md#주의-환기attention-전파)를 따른다.
 
-client→server 요청 채널은 `ClientResize`(geometry 구동), `ClientAttentionClear`(주의 환기 해제 edge), `StructuralOp`(구조 변경 forward), `MeshContext`/`MeshInput`/`MeshFullResendRequest`(mesh mirror), 그리고 원격 스크린샷 캡처 업로드([remote-screenshot-clipboard](../remote-screenshot-clipboard/index.md)) · 원격 디렉토리 조회(native file picker, 이 문서) · git 조회 · markdown 원문 조회다.
-이들은 **점유한 연결 자체가 권한**(docs/dev-guide/attach-behavior.md 하드 점유)이라는 같은 원칙을 쓰되 검증 지점이 두 갈래다 — 앞의 네 종류는 요청에 실린 **anchor 의 holder 인지**를 직접 확인하고(`workspace_holder(ws) == client`), 캡처·디렉토리·git·markdown 원문 조회 네 종류는 그 client 가 점유한 워크스페이스를 가진 engine(`client_holds_workspace`)을 찾아 그 engine 안에서 처리한다 — 인가되는 집합이 그 engine 전체라는 뜻이다(이 문서).
-네이티브 bulk 파일 전송(이 문서)은 전용 채널이라 그 자신은 holder 가 아니고, **부모 attach 연결**의 점유를 근거로 쓴다. bulk 채널의 `ext`는 결속 workspace와 부모의 연결 번호(`{"bulk_workspace": id, "parent_client": id}`)를 대고, 서버는 수락 때 이 둘을 부모 링크의 grant(workspace attach의 workspace와 연결 번호)와 대조하고 부모가 아직 등록된 attach 연결인지 본다. 점유는 engine 루프의 상태라 수락 때는 보지 않고, 전송 시작 때 부모가 그 workspace의 holder인 점유만 잡아 두며 commit 시점의 finalize 가 그 점유가 그대로인지 다시 확인한다. 같은 workspace를 다른 연결이 점유한 것은 근거가 되지 않는다.
+client→server 요청 채널은 `ClientResize`(geometry 구동), `ClientAttentionClear`(주의 환기 해제 edge), `StructuralOp`(구조 변경 forward), `MeshContext`/`MeshInput`/`MeshFullResendRequest`(mesh mirror), 그리고 원격 스크린샷 캡처 업로드([remote-screenshot-clipboard](../remote-screenshot-clipboard/index.md)) · 원격 디렉토리 조회([네이티브 파일 선택기](../native-file-picker/index.md)) · git 조회 · markdown 원문 조회다.
+이들은 **점유한 연결 자체가 권한**(docs/dev-guide/attach-behavior.md 하드 점유)이라는 같은 원칙을 쓰되 검증 지점이 두 갈래다 — 앞의 네 종류는 요청에 실린 **anchor 의 holder 인지**를 직접 확인하고(`workspace_holder(ws) == client`), 캡처·디렉토리·git·markdown 원문 조회 네 종류는 그 client 가 점유한 워크스페이스를 가진 engine(`client_holds_workspace`)을 찾아 그 engine 안에서 처리한다 — 인가되는 집합이 그 engine 전체라는 뜻이다.
+네이티브 bulk 파일 전송([수신측 저장 정책](#원격-파일-전송-수신측-저장-정책))은 전용 채널이라 그 자신은 holder 가 아니고, **부모 attach 연결**의 점유를 근거로 쓴다. bulk 채널의 `ext`는 결속 workspace와 부모의 연결 번호(`{"bulk_workspace": id, "parent_client": id}`)를 대고, 서버는 수락 때 이 둘을 부모 링크의 grant(workspace attach의 workspace와 연결 번호)와 대조하고 부모가 아직 등록된 attach 연결인지 본다. 점유는 engine 루프의 상태라 수락 때는 보지 않고, 전송 시작 때 부모가 그 workspace의 holder인 점유만 잡아 두며 commit 시점의 finalize 가 그 점유가 그대로인지 다시 확인한다. 같은 workspace를 다른 연결이 점유한 것은 근거가 되지 않는다.
 
 서버는 `ipc.stream.input-receipt`를 알리고, 서버 파일 경로 하나를 붙여넣는 `ReceiptedPaste` 요청에 접수 결과(`InputReceipt`)를 요청마다 회신한다. 이 기능을 쓰는 연결은 먼저 `InputReceiptOptIn`으로 사용을 밝힌다. 서버는 밝힌 연결에만 터미널 구독마다 대상 토큰(`InputTarget`)을 알리고, 밝히지 않은 연결의 요청은 `unsupported`로 거절한다. 밝히지 않은 연결과 구 client는 새 메시지를 받지 않는다. 서버는 접수 순간의 bracketed paste 모드로 경로를 감싼다. 회신이나 토큰을 송신 큐에 넣지 못하면 서버가 그 연결을 끝낸다. 구 서버는 capability를 알리지 않는다. client는 원격 스크린샷 대기열의 경로 붙여넣기(`src/app/screenshot_queue/remote.rs`)에 이 요청을 쓴다. 상세는 [접수 회신 붙여넣기](../../dev-guide/attach-behavior.md#접수-회신-붙여넣기).
 
@@ -244,7 +243,7 @@ attention 의 관리 주체는 **surface 를 소유한 인스턴스**다: produc
 **surface 의 현재 폴더(cwd)도 같은 방향의 채널이다** — 원격이 점유 surface 의 cwd 를 같은 1Hz tick 에 `StreamControl::Cwd{surface_id, cwd}` 로 보낸다.
 mirror 터미널은 로컬 셸이 없어 원격 셸이 OSC 7 을 쏠 때만 cwd 를 알 수 있었는데, 원격은 셸 프로세스를 직접 조회할 수 있어 어떤 셸이든 값이 온다.
 그 값은 **원격 경로**로 표시되어 로컬 파일시스템 연산(새 로컬 워크스페이스의 시작 폴더, 로컬 git 브랜치 조회, preset 저장)에는 쓰이지 않고, 원격에서 실행되거나 원격을 조회하는 소비자(예: mirror 에서 연 파일 피커의 시작 폴더)만 쓴다.
-규칙과 근거는 [surface-cwd invariant §3-2](../../design/policies/cwd.md#3-2-원격-출처-cwd-는-로컬-실행-경로로-새지-않는다) · 이 문서, 메커니즘은 [dev-guide/attach-behavior "surface cwd 전파"](../../dev-guide/attach-behavior.md#surface-cwd-전파).
+규칙과 근거는 [surface-cwd invariant §3-2](../../design/policies/cwd.md#3-2-원격-출처-cwd-는-로컬-실행-경로로-새지-않는다), 메커니즘은 [dev-guide/attach-behavior "surface cwd 전파"](../../dev-guide/attach-behavior.md#surface-cwd-전파).
 
 **전경 프로세스 이름도 같은 방향의 채널이다** — 원격이 점유 surface 의 전경 프로세스 이름을 같은 1Hz tick 에 `StreamControl::Foreground{surface_id, name}` 로 보낸다. 이름을 모르게 되면 `null` 을 보내 client 가 지운다.
 mirror 는 이 이름으로 로컬 surface 와 같게 동작한다: 앱별 Shift+Enter 규칙, 상태바 프로그램 이름, 마우스 캡처 제외·배너 제외 목록과 배너 더보기 메뉴, 프로그램이 바뀔 때 캡처 배너 닫기, 원격 자식이 셸로 돌아온 판정, 클릭 커서 이동(1Hz 값이라 전환 직후 지연이 있다), `surface.foreground_process`(원격 PID 는 `null`). 규칙과 목록은 client 의 설정으로 판정한다.
