@@ -33,6 +33,7 @@
 - 플러그인 창과 [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)에서 OS 인증에 한 번 성공하면 그 창을 닫을 때까지 같은 창의 설치·재설치·승인·제거에 인증을 다시 요청하지 않는다. IPC와 CLI 요청은 지금처럼 [매번 인증을 요청한다](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조).
 - 설정 › Appearance › Display의 [UI 배율](docs/features/settings/index.md#draft--save-모델)은 Save를 누르지 않아도 고르는 즉시 적용·저장된다. Cancel로 되돌아가지 않는다.
 - 플러그인 창의 [확인 필요 탭](docs/features/plugin-system/index.md)에서 미승인 플러그인의 설명이 "이 플러그인은 승인되지 않았습니다."로 짧아졌다. 실행되지 않는다는 안내와 설치 승인 도입 전에 설치한 플러그인에 관한 설명은 뺐다.
+- 플러그인이 `keyboard: none`으로 선언한 [팝업](docs/design/systems/popup.md#plugin-popup-의-실행-중-선언과-열기)은 열거나 눌러도 키보드 포커스를 받지 않는다. 누름·스크롤과 바깥 클릭 닫기는 그대로다. Esc로 닫아야 하거나 키를 받는 팝업은 `keys`나 `text`로 선언한다.
 
 ### Fixed
 

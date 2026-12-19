@@ -786,6 +786,7 @@ impl super::MainViewState {
     }
 
     /// Only direct, visible children of this concrete layout node can receive a yielded Escape.
+    /// A popup declared without keys never does, whatever its Escape declaration says.
     pub(crate) fn attached_popup_nodes(
         &self,
         owner: tasty_model::NodeKey,
@@ -795,7 +796,7 @@ impl super::MainViewState {
             .input_layout_children(owner, scope)
             .filter_map(|node| {
                 let p = self.popups.input_node(node, &self.popup_paint)?;
-                (p.placed && !p.covers).then_some((node, p.rank, p.policy.escape))
+                (p.placed && !p.covers && p.takes_focus).then_some((node, p.rank, p.policy.escape))
             })
     }
 }

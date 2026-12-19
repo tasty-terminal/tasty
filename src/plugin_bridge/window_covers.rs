@@ -55,7 +55,7 @@ pub(crate) fn prepare_stage(state: &mut RequestContext) {
 }
 
 /// 지금 창 상태로 고른 창 덮개 후보. plugin 은 이 창에 그리고, 논리 범위가 보이고, 배치 범위가 창이고(펼침이면 창),
-/// 덮는(선언 `covers_scope` 또는 펼침) 인스턴스다. 그리기의 배치(`popup_render::place_visible`)와 같은 판정이다.
+/// 덮는(선언 `covers_scope` 또는 펼침) 인스턴스이며, host 와 같이 포커스를 받지 않는 선언은 뺀다. 그리기의 배치(`popup_render::place_visible`)와 같은 판정이다.
 pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
     let pass = &state.cover_pass;
     if pass.stage {
@@ -67,7 +67,8 @@ pub(crate) fn window_covers(state: &RequestContext) -> Vec<WindowCover> {
         let shown = PopupManager::is_scope_visible(logical, layout);
         let expands = state.popups.plugin_is_expanded(seed.id);
         let on_window = expands || *logical == PopupScope::Window;
-        (shown && on_window && (seed.covers_scope || expands))
+        let takes = state.popups.plugin_takes_focus(seed.id);
+        (shown && on_window && takes && (seed.covers_scope || expands))
             .then(|| super::popup_render::window_cover(seed.id, rank))
     });
     state

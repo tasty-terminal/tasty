@@ -212,7 +212,7 @@ fn draw_plugin_popups_with_keys(
         let ownership = pointer_pos.map(|p| point_ownership(rect, snap.z_seq, &occluders, p));
 
         let layer_id = cover_layers::shell_layer(snap.instance_id);
-        // 덮는 범위의 아래 위젯 입력은 팝업 바로 아래 막는 레이어가 받는다. 창을 덮으면 그 막이가 창 하한 후보다.
+        // 덮는 범위의 아래 위젯 입력은 팝업 바로 아래 막는 레이어가 받는다. 창을 덮고 포커스를 받는 선언이면 그 막이가 창 하한 후보다.
         let block = cover_layers::push_popup_layers(
             ctx,
             &mut state.plugin_popup_layers,
@@ -220,7 +220,7 @@ fn draw_plugin_popups_with_keys(
             layer_id,
             snap.covers().then_some(scope_rect),
         );
-        if block.is_some() && snap.scope == PopupScope::Window {
+        if block.is_some() && input.takes_focus && snap.scope == PopupScope::Window {
             state
                 .plugin_drawn_covers
                 .push(window_cover(snap.instance_id, snap.z_seq));

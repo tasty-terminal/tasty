@@ -469,7 +469,7 @@ fn window_key_path(
 }
 
 /// 이 level 범위 노드에 붙은 팝업(host·plugin 을 한 z 순서로, 최상단 먼저): 그 level 범위에 놓인 보이는 비덮음
-/// 인스턴스(`MainViewState::attached_popup_nodes`) 가운데 범위가 명령 대상의 같은 level 노드인 것. 경로의 범위 노드가
+/// 인스턴스(`MainViewState::attached_popup_nodes`, 키를 받지 않는 선언은 제외) 가운데 범위가 명령 대상의 같은 level 노드인 것. 경로의 범위 노드가
 /// 명령 대상의 조상이므로(`key_path::popup_scope_levels`) 같은 대상으로 고른다.
 fn attached_popups(state: &MainViewState, branch: &KeyPath, level: KeyLevel) -> Vec<AttachedPopup> {
     let Some((owner, scope)) = branch.owner_at(level) else {

@@ -129,14 +129,16 @@ pub(crate) fn opened_by_user(opener: PopupOpener<'_>) -> bool {
     }
 }
 
-/// 사용자가 연 인스턴스가 이 View 트리에 있으면 이 창에 포커스를 준다.
+/// 사용자가 연 인스턴스가 이 View 트리에 있고 키를 받는 선언이면 이 창에 포커스를 준다.
 #[cfg(feature = "gui")]
 fn focuses_this_window(
     popups: &crate::adapters::ui::PopupManager,
     opener: PopupOpener<'_>,
     instance_id: u64,
 ) -> bool {
-    opened_by_user(opener) && popups.plugin_scope(instance_id).is_some()
+    opened_by_user(opener)
+        && popups.plugin_scope(instance_id).is_some()
+        && popups.plugin_takes_focus(instance_id)
 }
 
 /// 대기 중인 열기가 이 창의 포커스를 바꾸는지 실행 경로와 같은 조건으로 판정한다.
@@ -155,7 +157,14 @@ pub(crate) fn open_would_focus_window(
     }
     match mgr.find_open_popup_instance(&open.plugin_id, &open.popup_id) {
         Some(id) => focuses_this_window(popups, open.opener(), id),
-        None => opened_by_user(open.opener()),
+        None => {
+            opened_by_user(open.opener())
+                && mgr
+                    .popup_decl(&open.plugin_id, &open.popup_id)
+                    .is_some_and(|decl| {
+                        crate::adapters::ui::popup::PopupInputPolicy::from(&decl).takes_focus()
+                    })
+        }
     }
 }
 

@@ -460,7 +460,7 @@ impl PopupManager {
     }
 
     /// 부모 버튼이 대표하는(그리지 않는) 자식이 포커스를 가졌으면 그 포커스를 보이는 보기 버튼(묶음의 접힌
-    /// 조상)으로 옮긴다. 묶음의 버튼이 plugin 팝업이면(plugin 팝업이 연 피커) 그 plugin 팝업으로 옮긴다. 보이지 않는
+    /// 조상)으로 옮긴다. 묶음의 버튼이 plugin 팝업이면(plugin 팝업이 연 피커) 그 plugin 팝업으로 옮긴다(그 팝업이 포커스를 받지 않으면 비운다). 보이지 않는
     /// 자식이 키 주인으로 남아 버튼의 Enter·Space·포커스 링을 가로채지 않는다.
     fn hand_hidden_focus_to_button(&mut self, open_indices: &[usize]) {
         for &i in open_indices {
@@ -486,8 +486,8 @@ impl PopupManager {
                         }
                         parent = self.parent_of(ancestor);
                     }
-                    PopupNode::Plugin(_) => {
-                        self.set_focus(Some(node));
+                    PopupNode::Plugin(id) => {
+                        self.set_focus(self.plugin_takes_focus(id).then_some(node));
                         break;
                     }
                 }

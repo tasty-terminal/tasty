@@ -585,6 +585,31 @@ fn shift_tab_from_the_fold_button_reserves_the_last_allowed_widget() {
     assert_no_covered_focus(&run);
 }
 
+/// Given `keyboard: none` 선언인 창 덮개, When 그리면, Then 창 하한이 없고 Tab 은 창 입력칸을 돈다. 포커스를 받지 않는
+/// host 덮개와 같다(`PopupManager::host_window_covers`).
+#[test]
+fn a_plugin_cover_without_keys_puts_no_window_floor() {
+    use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard};
+    let mut scene = Scene::new();
+    scene.add_plugin(1, PopupScopeDecl::Window, true);
+    scene
+        .state
+        .popups
+        .set_plugin_keys(1, (PopupKeyboard::None, PopupEscape::Close));
+    scene.settle();
+    let seen = scene.pass();
+    assert_eq!((seen.start_floor, seen.end_floor), (None, None));
+    assert_eq!(scene.state.popups.focus(), None);
+    scene.press_tab();
+    assert!(
+        scene
+            .ctx
+            .memory(|m| m.focused())
+            .is_some_and(|id| [SIDE_A, SIDE_B].map(Id::new).contains(&id)),
+        "Tab reaches the window widgets"
+    );
+}
+
 /// T-PC-3a: Given passive 로 넣은 plugin Window 덮개를 입력 없는 패스로 처음 그렸다, When 바로 다음 몫에 Tab 을
 /// 치면, Then 그 몫의 시작 하한은 plugin 막이고 창 입력칸은 포커스를 얻지 않는다.
 #[test]

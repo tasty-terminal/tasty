@@ -36,8 +36,9 @@ impl super::PopupState {
             && self.display != super::display::PopupDisplay::Collapsed(None)
     }
 
+    /// 아래 노드가 쓰지 않은 Esc의 후보인지. 키를 받지 않는다고 선언한 팝업은 아니다.
     pub(crate) fn accepts_attached_input(&self) -> bool {
-        self.visible_for_input() && !self.covers()
+        self.visible_for_input() && !self.covers() && self.arrange.takes_focus
     }
 }
 
@@ -157,38 +158,41 @@ impl PopupManager {
         promoted || moved
     }
 
-    /// 그 노드를 누르면 포커스 위치가 그 노드로 바뀌는지(`focus_on_press`). 포커스를 받지 않는 host 팝업과 닫힌
-    /// 인스턴스는 바꾸지 않는다.
+    /// 그 노드를 누르면 포커스 위치가 그 노드로 바뀌는지(`focus_on_press`). 포커스를 받지 않는 팝업(host·plugin)과
+    /// 닫힌 host 인스턴스는 바꾸지 않는다.
     pub(crate) fn press_takes_focus(&self, node: PopupNode) -> bool {
         match node {
             PopupNode::Host(iid) => self
                 .popups
                 .iter()
                 .any(|p| p.open && p.instance == iid && p.arrange.takes_focus),
-            PopupNode::Plugin(_) => true,
+            PopupNode::Plugin(id) => self.plugin_takes_focus(id),
         }
     }
 
     /// 누름이 정한 포커스 위치. `target`은 누른 좌표의 포인터 대상인 팝업 노드(상자 또는 덮는 범위)이고, 팝업이
     /// 아니면 `None`이다. 팝업이면 그 팝업이 포커스 위치가 되고, 아니면 포커스 위치는 팝업이 아니게 된다(누른
-    /// surface·창 크롬). 포커스를 받지 않는 host 팝업(`keyboard = None`)을 누르면 바꾸지 않는다. 포커스 위치나
+    /// surface·창 크롬). 포커스를 받지 않는 팝업(`keyboard = None`)을 누르면 바꾸지 않는다. 포커스 위치나
     /// passive 가 바뀌었으면 참이다.
     pub(crate) fn focus_on_press(&mut self, target: Option<PopupNode>) -> bool {
         match target {
             Some(PopupNode::Host(iid)) => self.give_focus(iid),
-            Some(node @ PopupNode::Plugin(_)) => self.focus.replace(node) != Some(node),
+            Some(node @ PopupNode::Plugin(id)) => {
+                self.plugin_takes_focus(id) && self.focus.replace(node) != Some(node)
+            }
             None => self.focus.take().is_some(),
         }
     }
 
-    /// 닫힌 인스턴스가 포커스 위치였으면 열린 부모(host 부모, 아니면 plugin 부모)로, 부모가 없으면 비운다.
+    /// 닫힌 인스턴스가 포커스 위치였으면 열린 부모(host 부모, 아니면 plugin 부모)로, 부모가 없거나
+    /// plugin 부모가 포커스를 받지 않으면 비운다.
     pub(super) fn focus_after_close(&mut self, closed: PopupInstanceId, parent: Option<PopupNode>) {
         if self.focus != Some(PopupNode::Host(closed)) {
             return;
         }
         self.focus = parent.filter(|node| match node {
             PopupNode::Host(id) => self.instance(*id).is_some(),
-            PopupNode::Plugin(_) => true,
+            PopupNode::Plugin(id) => self.plugin_takes_focus(*id),
         });
     }
 

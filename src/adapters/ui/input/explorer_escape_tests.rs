@@ -168,3 +168,78 @@ fn escape_reaches_an_attached_plugin_popup_above_the_host_one() {
     );
     assert_eq!(escape_receiver(&mut s), KeyReceiver::PluginPopup(42));
 }
+
+/// 덮지 않고 Esc 로 닫히는 선언의 plugin 팝업을 포커스 없이 Window 범위에 띄운다.
+fn attach_plugin(s: &mut Scene, id: u64, keyboard: PopupKeyboard) {
+    let popups = &mut s.state.popups;
+    popups.mount_plugin_for_test(id, PopupScope::Window);
+    popups.note_plugin_placement(id);
+    popups.set_plugin_keys(id, (keyboard, PopupEscape::Close));
+}
+
+/// Given 탐색기 위에 `escape: close` 인 비덮음 plugin 팝업이 포커스 없이 떠 있을 때, When 탐색기가 쓰지 않는 bare Esc 를
+/// 누르면, Then `keys`·`text` 팝업은 그 Esc 를 받고 `none` 팝업은 받지 않는다. `none` 팝업만 있으면 아무 팝업도 받지
+/// 않고, 다른 팝업이 붙어 있으면 그 팝업이 받는다.
+#[test]
+fn escape_passes_over_an_attached_popup_declared_without_keys() {
+    for (keyboard, takes) in [
+        (PopupKeyboard::Keys, true),
+        (PopupKeyboard::Text, true),
+        (PopupKeyboard::None, false),
+    ] {
+        let mut s = scene();
+        s.state.popups.close_instance(
+            s.notifications,
+            crate::adapters::ui::popup::PopupCloseReason::Command,
+        );
+        attach_plugin(&mut s, 42, keyboard);
+        let alone = escape_receiver(&mut s);
+        assert_eq!(
+            alone == KeyReceiver::PluginPopup(42),
+            takes,
+            "{keyboard:?}: {alone:?}"
+        );
+        assert!(
+            takes || !matches!(alone, KeyReceiver::Popup(_) | KeyReceiver::PluginPopup(_)),
+            "{keyboard:?}: {alone:?}"
+        );
+    }
+
+    let mut s = scene();
+    attach_plugin(&mut s, 41, PopupKeyboard::Keys);
+    attach_plugin(&mut s, 42, PopupKeyboard::None);
+    assert_eq!(escape_receiver(&mut s), KeyReceiver::PluginPopup(41));
+}
+
+/// Given 키를 받지 않는 선언의 host 팝업, Then 메인 창과 별도 창 모두에서 쓰지 않은 Esc 의 후보가 아니다. 대조로 키를
+/// 받는 알림 목록은 두 목록에 모두 있다.
+#[test]
+fn a_host_popup_declared_without_keys_is_not_an_escape_candidate() {
+    let mut s = scene();
+    let hint = crate::adapters::ui::modifier_hint_overlay::MODIFIER_HINT_POPUP_ID;
+    let hint = s
+        .state
+        .popups
+        .open_request(
+            &crate::intent::OpenRequest::new(hint, PopupScope::Window),
+            false,
+        )
+        .expect("도움말이 열린다");
+    assert!(s.state.popups.instance(hint).unwrap().visible_for_input());
+    let expected = [AttachedNode::Popup(PopupNode::Host(s.notifications))];
+
+    let separate: Vec<_> = separate_window_attached(&s.state.popups)
+        .iter()
+        .map(|p| p.node)
+        .collect();
+    assert_eq!(separate, expected);
+
+    let engine = s.session.borrow_mut();
+    let start = FocusNode::Surface(Some(s.sid));
+    let branch = KeyPath::capture(&s.state, &engine.read(), start);
+    let main: Vec<_> = attached_popups(&s.state, &branch, KeyLevel::Window)
+        .iter()
+        .map(|p| p.node)
+        .collect();
+    assert_eq!(main, expected);
+}

@@ -48,6 +48,14 @@ pub(crate) struct PopupInputPolicy {
     pub(crate) close_outside: bool,
 }
 
+impl PopupInputPolicy {
+    /// Same rule as a host popup's `Arrange::takes_focus`: a popup declared without keys never
+    /// becomes the focus node.
+    pub(crate) fn takes_focus(self) -> bool {
+        self.keyboard != super::PopupKeyboard::None
+    }
+}
+
 impl From<&super::PopupDecl> for PopupInputPolicy {
     fn from(decl: &super::PopupDecl) -> Self {
         Self {
@@ -115,6 +123,7 @@ impl Entry {
             Content::Host(p) => PopupInput::host(p),
             Content::Plugin(p) => {
                 let owner = Some((PopupNode::Plugin(p.id), p.key.get()));
+                let policy = p.policy.unwrap_or_default();
                 PopupInput {
                     scope: scope.clone(),
                     rank: p.rank,
@@ -122,8 +131,8 @@ impl Entry {
                     covers: p.expanded
                         || paint.plugin.covers.iter().any(|cover| cover.owner == owner),
                     placed: p.scope_visible && p.placed_in == Some(pass),
-                    takes_focus: true,
-                    policy: p.policy.unwrap_or_default(),
+                    takes_focus: policy.takes_focus(),
+                    policy,
                 }
             }
         }
@@ -886,6 +895,14 @@ impl PopupManager {
         self.popups
             .plugin(id)
             .map(|(_, p)| p.policy.unwrap_or_default())
+    }
+
+    /// Whether the plugin popup can become the focus node. A node that is not mounted has no
+    /// declaration to exclude it; focus normalization drops it.
+    pub(crate) fn plugin_takes_focus(&self, id: u64) -> bool {
+        self.popups
+            .plugin(id)
+            .is_none_or(|(_, p)| p.policy.unwrap_or_default().takes_focus())
     }
 
     pub(crate) fn plugin_scope_and_rank(&self, id: u64) -> Option<(&PopupScope, u64)> {

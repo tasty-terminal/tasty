@@ -212,6 +212,111 @@ fn reopening_from_another_window_does_not_take_that_windows_focus() {
     assert!(!b.plugin_popup_owns_keys());
 }
 
+/// Given `keyboard: none`으로 선언한 plugin 팝업, When 사용자가 열거나 누르면, Then 포커스 노드가 되지 않고 여는
+/// 요청도 창의 포커스를 바꾼다고 보지 않는다. 같은 팝업이 `text` 선언이면 둘 다 포커스를 받는다.
+#[test]
+fn a_popup_declared_without_keys_never_becomes_the_focus_node() {
+    use crate::adapters::ui::popup::focus::PopupNode;
+    for (keyboard, takes) in [("none", false), ("text", true)] {
+        let (mut mgr, _stub) = manager();
+        let decl =
+            serde_json::from_value::<tasty_plugin_protocol::PopupDeclSpec>(serde_json::json!({
+                "scope_kind": "window",
+                "size": { "width": 200, "height": 100 },
+                "keyboard": keyboard,
+            }))
+            .expect("spec")
+            .to_decl();
+        mgr.declare_popup(PLUGIN, "viewer", decl).expect("declare");
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let queue = |state: &mut MainViewState| {
+            state
+                .pending_popup_opens
+                .push(crate::state::PendingPopupOpen {
+                    plugin_id: PLUGIN.into(),
+                    popup_id: "viewer".into(),
+                    context: serde_json::Value::Null,
+                    target_surface: None,
+                });
+        };
+        queue(&mut state);
+        assert_eq!(
+            state.user_focus_open_queued(Some(&mgr)),
+            takes,
+            "{keyboard}"
+        );
+        open_pending_popups(
+            Some(&mut mgr),
+            std::iter::once((&mut state, session.borrow_mut())),
+        );
+        let (id, _) = mgr.popup_instances().next().expect("opened");
+        let node = PopupNode::Plugin(id);
+        let focus = takes.then_some(node);
+        assert_eq!(state.popups.focus(), focus, "{keyboard}: open");
+        assert_eq!(
+            drawn(&mut state, &session.borrow_mut().read(), &mgr),
+            [id],
+            "{keyboard}: still drawn"
+        );
+
+        // 이미 열린 팝업을 다시 열어도 같다.
+        queue(&mut state);
+        assert_eq!(
+            state.user_focus_open_queued(Some(&mgr)),
+            takes,
+            "{keyboard}"
+        );
+        open_pending_popups(
+            Some(&mut mgr),
+            std::iter::once((&mut state, session.borrow_mut())),
+        );
+        assert_eq!(state.popups.focus(), focus, "{keyboard}: reopen");
+
+        state.popups.set_focus(None);
+        assert_eq!(state.popups.press_takes_focus(node), takes, "{keyboard}");
+        assert_eq!(state.popups.focus_on_press(Some(node)), takes);
+        assert_eq!(state.popups.focus(), focus, "{keyboard}: press");
+    }
+}
+
+/// Given 포커스 surface 를 덮는 plugin 팝업, When 포커스를 정규화하면, Then `keyboard: none` 선언은 포커스 노드가
+/// 되지 않는다. 자식 host 팝업을 닫은 뒤에도 그 부모가 포커스를 얻지 않는다.
+#[test]
+fn a_cover_declared_without_keys_leaves_the_focus_where_it_is() {
+    use crate::adapters::ui::popup::{PopupEscape, PopupKeyboard, PopupScope, focus::PopupNode};
+    for (keyboard, takes) in [(PopupKeyboard::None, false), (PopupKeyboard::Keys, true)] {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let id = 42;
+        let node = PopupNode::Plugin(id);
+        state.popups.mount_plugin_for_test(id, PopupScope::Window);
+        state.popups.note_plugin_placement(id);
+        state
+            .popups
+            .set_plugin_keys(id, (keyboard, PopupEscape::Close));
+        state.popups.expand_plugin(id);
+        state.normalize_focus(&session.borrow_mut().read());
+        let focus = takes.then_some(node);
+        assert_eq!(state.popups.focus(), focus, "{keyboard:?}: cover");
+
+        state
+            .popups
+            .register(crate::adapters::ui::popup::PopupState::new(
+                "child",
+                "child",
+                egui::vec2(32.0, 32.0),
+                PopupScope::Window,
+            ));
+        let mut request = crate::intent::OpenRequest::new("child", PopupScope::Window).focused();
+        request.parent = Some(node);
+        let child = state.popups.open_request(&request, true).expect("child");
+        assert_eq!(state.popups.focus(), Some(PopupNode::Host(child)));
+        state
+            .popups
+            .close_instance(child, crate::adapters::ui::popup::PopupCloseReason::Command);
+        assert_eq!(state.popups.focus(), focus, "{keyboard:?}: child closed");
+    }
+}
+
 fn open_tool_in(
     state: &mut MainViewState,
     session: &mut crate::runtime::engine_session::EngineSession,
