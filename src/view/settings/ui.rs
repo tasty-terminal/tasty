@@ -742,9 +742,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                 ui_state
                     .setup_installs
                     .extend(setup.installed_ids().cloned());
-                ui_state.setup = None;
                 let mut next = *next;
-                apply_wizard_theme(&settings.appearance.theme, &mut next.appearance);
+                apply_wizard_theme(setup.opened_theme(), &mut next.appearance);
+                ui_state.setup = None;
                 ui_state.draft = Some(next);
                 let mut result = None;
                 commit_settings_save(settings, ui_state, &mut result);
@@ -2046,6 +2046,9 @@ mod file_chooser_popup_tests;
 
 #[cfg(test)]
 mod setup_auth_tests;
+
+#[cfg(test)]
+mod setup_theme_tests;
 
 #[cfg(test)]
 mod plugin_number_save_tests;

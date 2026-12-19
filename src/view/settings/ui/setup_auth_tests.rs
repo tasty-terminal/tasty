@@ -13,14 +13,14 @@ const SCREEN: egui::Rect = egui::Rect {
     max: egui::pos2(900.0, 3000.0),
 };
 
-struct Window {
+pub(super) struct Window {
     ctx: egui::Context,
-    settings: Settings,
-    state: SettingsUiState,
+    pub(super) settings: Settings,
+    pub(super) state: SettingsUiState,
 }
 
 impl Window {
-    fn open() -> Self {
+    pub(super) fn open() -> Self {
         crate::i18n::init("en");
         let mut state = SettingsUiState::new();
         state.font_families = Some(Vec::new());
@@ -30,7 +30,13 @@ impl Window {
             state,
         }
     }
-    fn pass(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+    pub(super) fn pass(&mut self, events: Vec<egui::Event>) -> egui::FullOutput {
+        let (out, closed) = self.draw(events);
+        assert_eq!(closed, None);
+        out
+    }
+    /// 한 번 그리고, 창을 닫으라고 했으면 저장 여부를 함께 돌려준다.
+    pub(super) fn draw(&mut self, events: Vec<egui::Event>) -> (egui::FullOutput, Option<bool>) {
         let formats = FileFormatRegistry::new(std::sync::Arc::new(
             tasty_file_format::FileFormatRegistry::new(),
         ));
@@ -42,8 +48,9 @@ impl Window {
             events,
             ..Default::default()
         };
-        self.ctx.run(raw, |ctx| {
-            let closed = draw_settings_panel(
+        let mut closed = None;
+        let out = self.ctx.run(raw, |ctx| {
+            closed = draw_settings_panel(
                 ctx,
                 SettingsPanelCtx {
                     settings: &mut self.settings,
@@ -53,11 +60,11 @@ impl Window {
                     file_handler: &handlers,
                 },
             );
-            assert_eq!(closed, None);
-        })
+        });
+        (out, closed)
     }
     /// 일반 탭의 버튼을 눌러 마법사를 연다.
-    fn open_wizard(&mut self) -> WindowGrant {
+    pub(super) fn open_wizard(&mut self) -> WindowGrant {
         assert!(self.state.setup.is_none());
         self.pass(Vec::new());
         let out = self.pass(Vec::new());
@@ -79,7 +86,7 @@ impl Window {
         self.pass(vec![press(false)]);
         self.state.setup.as_ref().expect("wizard").os_auth_grant()
     }
-    fn cancel_wizard(&mut self) {
+    pub(super) fn cancel_wizard(&mut self) {
         self.state.setup.as_mut().expect("wizard").action = tasty_ui_widgets::SetupAction::Quit;
         self.pass(Vec::new());
         assert!(self.state.setup.is_none());

@@ -105,6 +105,10 @@ impl Screen {
                 _ => &[],
             })
     }
+    /// 마법사를 열 때의 테마.
+    pub(crate) fn opened_theme(&self) -> &str {
+        &self.opened_theme
+    }
     pub fn busy(&self) -> bool {
         self.wizard.is_pending() || self.loading.is_some()
     }
@@ -170,6 +174,23 @@ impl Screen {
     #[cfg(test)]
     pub(crate) fn os_auth_grant(&self) -> tasty_host_plugin::install_approval::window::WindowGrant {
         self.os_auth.grant()
+    }
+    #[cfg(test)]
+    pub(crate) fn pick_theme_for_test(&mut self, theme: &str) {
+        self.wizard
+            .edit(super::wizard::SetupEdit::Theme(theme.into()))
+            .expect("the wizard takes edits");
+    }
+    /// 마지막 단계로 가서 완료를 누른 상태로 만든다. 다음에 그릴 때 완료된다.
+    #[cfg(test)]
+    pub(crate) fn finish_for_test(&mut self, theme: Option<&str>) {
+        if let Some(theme) = theme {
+            self.pick_theme_for_test(theme);
+        }
+        while self.wizard.step() != SetupStep::Done {
+            self.wizard.next();
+        }
+        self.action = SetupAction::Next;
     }
     pub fn advance_reopened(&mut self, ctx: &egui::Context) -> Option<Box<Settings>> {
         let ctx = ctx.clone();

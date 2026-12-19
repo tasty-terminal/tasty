@@ -386,12 +386,13 @@ fn reload_colors(appearance: &mut tasty_settings::AppearanceSettings) {
     }
 }
 
-/// 마법사는 테마 id만 정한다. 그 테마의 색을 설정에 넣는다. 테마를 바꾸지 않았으면 고친 색을 남긴다.
+/// 마법사는 테마 id만 정한다. 그 테마의 색을 설정에 넣는다. `opened_with`는 마법사를 연 때의 초안 테마다.
+/// 그 테마를 그대로 두었으면 초안에서 고친 색을 남긴다.
 pub(crate) fn apply_wizard_theme(
-    previous: &str,
+    opened_with: &str,
     appearance: &mut tasty_settings::AppearanceSettings,
 ) {
-    if appearance.theme == previous {
+    if appearance.theme == opened_with {
         reload_colors(appearance);
     } else {
         let theme = appearance.theme.clone();

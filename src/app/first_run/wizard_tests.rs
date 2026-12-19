@@ -109,6 +109,24 @@ fn commit_overlays_only_the_edited_fields_on_the_latest_settings() {
     assert_eq!(saved.general.shell, "/bin/zsh");
 }
 
+/// 첫 실행에서도 완료는 고른 테마의 id만 바꾼다. 색은 이어지는 부팅이 그 id로 정한다.
+#[test]
+fn a_first_run_commit_changes_only_the_id_of_the_theme() {
+    let mut owner = FakeOwner {
+        latest: base(),
+        ..FakeOwner::default()
+    };
+    let mut wizard = SetupWizard::new(WizardOrigin::FirstRun, base());
+    wizard.edit(SetupEdit::Theme("Other".to_owned())).unwrap();
+    wizard.commit(&mut owner).unwrap();
+    let mut expected = base();
+    expected.appearance.theme = "Other".to_owned();
+    assert_eq!(
+        format!("{:?}", owner.submitted[0].appearance),
+        format!("{:?}", expected.appearance)
+    );
+}
+
 /// 연 때의 값으로 되돌린 필드는 편집에서 빠져 다른 저장이 바꾼 값을 덮지 않는다.
 #[test]
 fn an_edit_back_to_the_opening_value_is_not_an_edit() {
