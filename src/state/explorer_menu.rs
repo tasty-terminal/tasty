@@ -26,6 +26,11 @@ pub(crate) fn attach_shortcut_hints(
     settings: &crate::settings::Settings,
 ) {
     for item in items {
+        // 부모 행의 id는 동작을 가리키지 않는다.
+        if let Some(children) = &mut item.submenu {
+            attach_shortcut_hints(children, settings);
+            continue;
+        }
         let field = match item.id {
             1 => "copy_path",
             10 => "copy",
@@ -297,6 +302,29 @@ mod tests {
         let mut items = vec![MenuItem::new(80, "New folder")];
         attach_shortcut_hints(&mut items, &settings);
         assert!(items[0].shortcut.is_none());
+    }
+    /// 하위 메뉴의 행도 깊이와 관계없이 단축키를 보이고, 부모 행은 id가 같아도 보이지 않는다.
+    #[test]
+    fn submenu_rows_show_their_binding_but_parents_do_not() {
+        use crate::platform::native_menu::MenuItem;
+        let mut items = [MenuItem {
+            id: 80,
+            ..MenuItem::submenu(
+                "New",
+                vec![
+                    MenuItem::new(80, "New folder"),
+                    MenuItem::submenu("More", vec![MenuItem::new(81, "New file")]),
+                ],
+            )
+        }];
+        attach_shortcut_hints(&mut items, &crate::settings::Settings::default());
+        let binding = |item: &MenuItem| item.shortcut.as_ref().map(|s| s.binding.clone());
+        let children = items[0].submenu.as_ref().unwrap();
+        let nested = children[1].submenu.as_ref().unwrap();
+        assert_eq!(binding(&items[0]), None);
+        assert_eq!(binding(&children[0]).as_deref(), Some("f7"));
+        assert_eq!(binding(&children[1]), None);
+        assert_eq!(binding(&nested[0]).as_deref(), Some("shift+f4"));
     }
     #[test]
     fn all_bound_rows_follow_custom_bindings_and_clearing() {
