@@ -372,7 +372,7 @@ src/catalog/components/prim_multiselect.rs	Ready	setup.summary_cli_ready,workflo
 src/catalog/components/prim_multiselect.rs	Running	plugins.running,workflow.tooltip.running
 src/catalog/components/prim_multiselect.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,setup.plugins_select_all
 src/catalog/components/prim_multiselect.rs	Started	workflow.detail.started
-src/catalog/components/prim_multiselect.rs	Waiting	workflow.tooltip.waiting
+src/catalog/components/prim_multiselect.rs	Waiting	workflow.detail.waiting,workflow.tooltip.waiting
 src/catalog/components/prim_multiselect.rs	{} selected	explorer.status.selected,setup.plugins_selected
 src/catalog/components/prim_nav.rs	Ask	settings.general.close_behavior_ask
 src/catalog/components/prim_nav.rs	Copy path	notice.copy_path
@@ -386,7 +386,7 @@ src/catalog/components/prim_path_field.rs	No matching path	explorer.address.empt
 src/catalog/components/prim_searchable_select.rs	Ready	setup.summary_cli_ready,workflow.tooltip.ready
 src/catalog/components/prim_searchable_select.rs	Running	plugins.running,workflow.tooltip.running
 src/catalog/components/prim_searchable_select.rs	Select	terminal_context_menu.link_select
-src/catalog/components/prim_searchable_select.rs	Waiting	workflow.tooltip.waiting
+src/catalog/components/prim_searchable_select.rs	Waiting	workflow.detail.waiting,workflow.tooltip.waiting
 src/catalog/components/prim_searchable_select.rs	closed	workflow.run_state.closed
 src/catalog/components/prim_searchable_select.rs	{} selected	explorer.status.selected,setup.plugins_selected
 src/catalog/components/prim_spinner.rs	Collecting…	port_scanner.loading
@@ -633,7 +633,7 @@ src/catalog/components/workflow.rs	Running	plugins.running,workflow.tooltip.runn
 src/catalog/components/workflow.rs	Skipped	explorer.result.skipped,workflow.tooltip.skipped
 src/catalog/components/workflow.rs	Succeeded	workflow.job_status.succeeded,workflow.job_tooltip.succeeded,workflow.tooltip.succeeded
 src/catalog/components/workflow.rs	Unknown	child_graph.state.unknown,notification_panel.unknown_workspace,settings.macos_permissions.status_unknown,workflow.tooltip.unknown
-src/catalog/components/workflow.rs	Waiting	workflow.tooltip.waiting
+src/catalog/components/workflow.rs	Waiting	workflow.detail.waiting,workflow.tooltip.waiting
 src/catalog/components/workflow.rs	binds input	workflow.rel.binding
 src/catalog/components/workflow.rs	depends on	workflow.rel.depends_on
 src/catalog/components/workflow.rs	fallback	workflow.rel.fallback
