@@ -126,8 +126,7 @@ impl GraphSource for WorkflowGraphSource {
                 }
                 Err(error) => {
                     tracing::warn!(target: "tasty::workflow", "workflow poll failed: {error}");
-                    use crate::runtime::workflow_query::ReadError;
-                    if matches!(error, ReadError::Retired | ReadError::Remote(_)) {
+                    if error.clears_last_result() {
                         self.data = None;
                     }
                     self.error = Some(read_error_text(&error));
@@ -465,6 +464,53 @@ mod tests {
         view.poll_if_stale(&engine.read(), target(workspace, Some("second")));
         assert_eq!(view.error.as_deref(), Some("current store error"));
         assert_eq!(view.data.as_ref().unwrap().workspace_id, workspace);
+    }
+
+    /// 시간을 넘긴 원격 조회는 마지막 그래프를 남기고, 끊김·거절처럼 대상을 읽을 수 없는 실패는 지운다.
+    #[test]
+    fn a_timed_out_remote_read_keeps_the_graph_and_other_remote_failures_clear_it() {
+        use crate::runtime::workflow_query::{ReadError, ReadResult, WorkspaceSnapshot};
+        use tasty_ipc::graph_hop::Gap;
+        let (_, engine) = crate::state::tests::test_state();
+        let workspace = engine.core_state.workspace_at(0).unwrap().id;
+        let read = |view: &mut WorkflowGraphSource, result: ReadResult| {
+            view.invalidate_poll();
+            view.poll_if_stale(&engine.read(), target(workspace, None));
+            engine
+                .runtime
+                .workflow_reads
+                .take(engine.journal_binding.as_ref())
+                .unwrap()
+                .complete(result);
+            view.poll_if_stale(&engine.read(), target(workspace, None));
+        };
+        for (reason, kept) in [
+            (Gap::Timeout, true),
+            (Gap::Disconnected, false),
+            (Gap::Unsupported, false),
+            (Gap::Refused, false),
+            (Gap::Gone, false),
+            (Gap::Stale, false),
+            (Gap::Malformed, false),
+            (Gap::Limit, false),
+        ] {
+            let mut view = WorkflowGraphSource::default();
+            read(
+                &mut view,
+                Ok(vec![WorkspaceSnapshot {
+                    id: workspace,
+                    tasks: Vec::new(),
+                    workflows: Vec::new(),
+                    runs: Vec::new(),
+                    budget_waits: Vec::new(),
+                    runner: (false, false),
+                }]),
+            );
+            assert!(view.data.is_some());
+            read(&mut view, Err(ReadError::Remote(reason)));
+            assert_eq!(view.data.is_some(), kept, "{reason:?}");
+            assert!(view.error.is_some(), "{reason:?}");
+        }
     }
 
     #[test]

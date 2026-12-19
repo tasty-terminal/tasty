@@ -24,6 +24,22 @@ pub(crate) enum ReadError {
     Remote(tasty_ipc::graph_hop::Gap),
     Failed(String),
 }
+impl ReadError {
+    /// 마지막으로 읽은 화면을 지울 실패인가. 일시적인 실패에는 화면을 남긴다.
+    pub(crate) fn clears_last_result(&self) -> bool {
+        match self {
+            Self::Retired => true,
+            Self::Remote(reason) => !is_transient(*reason),
+            Self::Failed(_) => false,
+        }
+    }
+}
+/// 연결과 대상은 그대로이고 이번 조회만 답을 받지 못한 원격 실패. 끊김·거절·미지원·사라짐은 다음 조회도
+/// 같은 대상을 읽지 못하므로 들지 않는다.
+pub(crate) fn is_transient(reason: tasty_ipc::graph_hop::Gap) -> bool {
+    use tasty_ipc::graph_hop::Gap;
+    matches!(reason, Gap::Timeout | Gap::Pending)
+}
 impl From<String> for ReadError {
     fn from(value: String) -> Self {
         Self::Failed(value)
@@ -140,7 +156,7 @@ impl WorkflowSource<'_> {
             receiver,
             mirrors,
             collected: None,
-            remote_error: None,
+            remote_failures: Vec::new(),
             local_requested: !remote_only,
             deadline: std::time::Instant::now() + std::time::Duration::from_secs(6),
             pending,
@@ -156,7 +172,7 @@ pub(crate) struct WorkflowQuery {
     receiver: mpsc::Receiver<ReadResult>,
     mirrors: Vec<u32>,
     collected: Option<Snapshot>,
-    remote_error: Option<tasty_ipc::graph_hop::Gap>,
+    remote_failures: Vec<(u32, tasty_ipc::graph_hop::Gap)>,
     local_requested: bool,
     deadline: std::time::Instant,
     pending: Option<PendingRead>,
@@ -165,6 +181,15 @@ pub(crate) struct WorkflowQuery {
 impl WorkflowQuery {
     pub(crate) fn is_pending(&self) -> bool {
         !self.finished
+    }
+    /// 읽지 못한 mirror workspace 와 이유. 다른 workspace 를 읽어 결과가 `Ok` 여도 남는다.
+    pub(crate) fn remote_failures(&self) -> &[(u32, tasty_ipc::graph_hop::Gap)] {
+        &self.remote_failures
+    }
+    /// 시험: mirror 하나가 이 이유로 읽히지 않은 조회로 만든다.
+    #[cfg(test)]
+    pub(crate) fn fail_mirror(&mut self, workspace: u32, reason: tasty_ipc::graph_hop::Gap) {
+        self.remote_failures.push((workspace, reason));
     }
     pub(crate) fn poll(&mut self, source: WorkflowSource<'_>) -> Option<ReadResult> {
         if self.finished {
@@ -210,7 +235,7 @@ impl WorkflowQuery {
                         Some(Err(reason)) => reason,
                         _ => Gap::Disconnected,
                     };
-                    self.remote_error.get_or_insert(reason);
+                    self.remote_failures.push((*ws, reason));
                     false
                 }
             },
@@ -222,7 +247,7 @@ impl WorkflowQuery {
         self.lifetime = None;
         if !self.local_requested
             && snapshots.is_empty()
-            && let Some(error) = self.remote_error
+            && let Some(&(_, error)) = self.remote_failures.first()
         {
             return Some(Err(ReadError::Remote(error)));
         }
@@ -309,6 +334,23 @@ mod tests {
         drop(old);
         assert!(!work.is_live());
         assert!(query.poll(new.source(Some(&binding))).unwrap().is_err());
+    }
+    /// 로컬을 읽은 결과가 `Ok` 여도 읽지 못한 mirror 는 이유와 함께 남는다.
+    #[test]
+    fn a_mirror_that_was_not_read_is_reported_beside_the_local_result() {
+        use tasty_ipc::graph_hop::Gap;
+        let queue = WorkflowReadQueue::default();
+        let source = queue.source(None);
+        let unlinked = u32::MAX;
+        let mut query = source.request_with_mirrors(vec![1], vec![unlinked]);
+        queue.take(None).unwrap().complete(Ok(Vec::new()));
+        assert!(query.poll(source).unwrap().is_ok());
+        assert_eq!(query.remote_failures(), [(unlinked, Gap::Disconnected)]);
+        let mut remote_only = source.request_with_mirrors(Vec::new(), vec![unlinked]);
+        assert!(matches!(
+            remote_only.poll(source),
+            Some(Err(ReadError::Remote(Gap::Disconnected)))
+        ));
     }
     #[test]
     fn full_queue_retries_without_losing_the_receipt_and_dropped_queries_free_capacity() {

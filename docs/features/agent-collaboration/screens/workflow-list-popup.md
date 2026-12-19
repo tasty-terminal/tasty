@@ -145,7 +145,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 | workflow 가 하나도 없음 | gitTree 글리프 + "No workflows yet" + 의존 관계로 묶인 task 가 여기 나타난다는 안내. 워크스페이스 id 가 든 명령은 넣지 않는다 |
 | 검색어에 맞는 workflow 가 없음 | search 글리프 + "No workflows match “{검색어}”" + 필터를 지우거나 범위를 모든 워크스페이스로 넓히라는 안내 |
 | 검색어 없이 상태 필터·"이 워크스페이스만" 범위로 전부 걸러냄 | filter(funnel) 글리프 + "No workflows match the current filters"(`workflow.popup.no_match_filtered`) + 검색 무매치와 같은 안내(`workflow.popup.no_match_hint`). 공백뿐인 검색어도 검색어 없음으로 본다 |
-| 목록 폴링 실패 | 마지막으로 성공한 목록을 그대로 둔다. workspace가 사라졌거나 소유 세대가 바뀌었으면 목록을 비우고 이유를 적는다(그래프 폴링과 같은 계약) |
+| 목록 폴링 실패 | 마지막으로 성공한 목록을 그대로 둔다. 원격 workspace 조회만 시간을 넘기면 그 workspace의 행은 남기고 나머지 행은 새로 읽은 값으로 바꾼다. workspace가 사라졌거나 소유 세대가 바뀌었으면 목록을 비우고 이유를 적는다. 시간 초과가 아닌 이유로 읽지 못한 원격 workspace의 행은 지운다(그래프 폴링과 같은 계약) |
 | 다른 workspace 활성 | popup 자체가 그려지지 않는다. 복귀 시 상태 그대로 다시 뜬다 |
 | 디테일 안의 상태들 | [그래프 surface 문서](../../../surfaces/workflow-graph/screens/graph.md#상태별-시각) 와 동일 |
 

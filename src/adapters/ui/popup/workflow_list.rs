@@ -29,6 +29,7 @@ use crate::adapters::ui::surface::workflow_graph::{
     view::{POLL_INTERVAL, WorkflowGraphView, WorkflowSourceTarget},
 };
 use crate::i18n::{t, t_count, t_count_template, t_fmt, t_fmt2};
+use crate::runtime::workflow_query::is_transient;
 use crate::state::MainViewState;
 
 pub const WORKFLOW_LIST_POPUP_ID: &str = "workflow_list";
@@ -199,6 +200,15 @@ impl WorkflowListState {
             .and_then(|query| query.poll(source));
         if let Some(result) = result {
             self.last_list_poll = Some(now);
+            let unread = self
+                .list_query
+                .as_ref()
+                .map_or(&[][..], |query| query.remote_failures());
+            let keeps = |workspace: u32| {
+                unread
+                    .iter()
+                    .any(|(id, reason)| *id == workspace && is_transient(*reason))
+            };
             match result.map(|snapshots| {
                 snapshots
                     .into_iter()
@@ -220,43 +230,42 @@ impl WorkflowListState {
             }) {
                 Ok(summaries) => {
                     self.list_error = None;
-                    self.rows = summaries
-                        .into_iter()
-                        .map(|(s, jobs)| {
-                            let c = &s.state_counts;
-                            WorkflowRow {
-                                workspace_name: engine
-                                    .workspaces()
-                                    .into_iter()
-                                    .find(|w| w.id == s.workspace_id)
-                                    .map(|w| w.name.clone())
-                                    // 조회 중 워크스페이스가 사라졌으면 이름 대신 ID를 표시한다.
-                                    .unwrap_or_else(|| s.workspace_id.to_string()),
-                                workspace_id: s.workspace_id,
-                                id: s.id,
-                                name: s.name,
-                                kind: s.kind,
-                                jobs,
-                                rollup: WorkflowStatus::from_name(s.rollup_state),
-                                done: c.succeeded + c.failed + c.cancelled + c.skipped,
-                                total: s.task_count,
-                                skipped: c.skipped,
-                                not_selected: c.not_selected,
-                                attention: s.attention.len(),
-                                awaiting: c.awaiting_input,
-                                updated_at: s.updated_at,
-                            }
-                        })
-                        .collect();
+                    // 일시적으로 읽지 못한 mirror 의 행은 남기고 나머지를 새로 읽은 행으로 바꾼다.
+                    self.rows.retain(|row| keeps(row.workspace_id));
+                    self.rows.extend(summaries.into_iter().map(|(s, jobs)| {
+                        let c = &s.state_counts;
+                        WorkflowRow {
+                            workspace_name: engine
+                                .workspaces()
+                                .into_iter()
+                                .find(|w| w.id == s.workspace_id)
+                                .map(|w| w.name.clone())
+                                // 조회 중 워크스페이스가 사라졌으면 이름 대신 ID를 표시한다.
+                                .unwrap_or_else(|| s.workspace_id.to_string()),
+                            workspace_id: s.workspace_id,
+                            id: s.id,
+                            name: s.name,
+                            kind: s.kind,
+                            jobs,
+                            rollup: WorkflowStatus::from_name(s.rollup_state),
+                            done: c.succeeded + c.failed + c.cancelled + c.skipped,
+                            total: s.task_count,
+                            skipped: c.skipped,
+                            not_selected: c.not_selected,
+                            attention: s.attention.len(),
+                            awaiting: c.awaiting_input,
+                            updated_at: s.updated_at,
+                        }
+                    }));
                     sort_recent_first(&mut self.rows);
                 }
                 Err(e) => {
                     use crate::runtime::workflow_query::ReadError;
                     if matches!(e, ReadError::Retired | ReadError::Remote(_)) {
-                        self.rows.clear();
-                        self.list_error = Some(
-                            crate::adapters::ui::surface::workflow_graph::view::read_error_text(&e),
-                        );
+                        self.rows.retain(|row| keeps(row.workspace_id));
+                        self.list_error = self.rows.is_empty().then(|| {
+                            crate::adapters::ui::surface::workflow_graph::view::read_error_text(&e)
+                        });
                     }
                     // 일시적인 실패에는 마지막으로 읽은 목록을 유지한다.
                     tracing::warn!(target: "tasty::workflow", "workflow list poll failed: {e}");
@@ -780,6 +789,10 @@ mod escape_tests;
 #[cfg(test)]
 #[path = "workflow_list_resize_tests.rs"]
 mod resize_tests;
+
+#[cfg(test)]
+#[path = "workflow_list_poll_tests.rs"]
+mod poll_tests;
 
 #[cfg(test)]
 mod tests {

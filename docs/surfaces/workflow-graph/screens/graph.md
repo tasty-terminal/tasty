@@ -165,7 +165,7 @@ tasty split --level surface --surface <SID> --type workflow_graph
 | 지정한 workflow 가 사라짐 | "workflow not found: `<id>`" + 헤더에서 다른 workflow 를 고르라는 안내. **다른 workflow 로 자동 전환하지 않는다** |
 | 사이클 | 배너 + 사이클 노드 테두리 경고색. 그래프는 그대로 그린다(레이아웃 엔진이 역엣지를 걷어내고 배치한다) |
 | 죽은 경로 | 실패/취소/스킵의 하류 중 아직 terminal 이 아닌 노드는 흐리게, 그 엣지는 불투명도 없이 `workflow-edge-dim` 잉크로. `fallback` 엣지는 상류 실패가 발동 조건이라 전파하지 않는다 |
-| 폴링 실패 | 마지막으로 성공한 그래프를 그대로 둔다(일시적 실패로 그래프가 사라졌다 나타나면 더 혼란스럽다). workspace가 사라졌거나 소유 세대가 바뀌었으면 그래프를 지우고 이유를 적는다 |
+| 폴링 실패 | 마지막으로 성공한 그래프를 그대로 둔다(일시적 실패로 그래프가 사라졌다 나타나면 더 혼란스럽다). 원격 조회의 시간 초과도 여기에 든다. workspace가 사라졌거나 소유 세대가 바뀌었거나 시간 초과가 아닌 이유로 원격을 읽지 못하면 그래프를 지우고 이유를 적는다 |
 
 task 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets::paint_workflow_empty`로 그린다. 갤러리 `workflow-states` 예제도 같은 함수와 같은 문구 키를 쓴다. 글리프(24, glyph-dim. 두 바탕과 popup이 같은 잉크) · 제목(body, text-secondary) · 안내(caption, text-muted, measure-sm 폭 줄바꿈)를 `spacing_sm` 간격으로 가운데에 쌓고, 안내의 백틱 구간은 code run으로 그린다. 안내는 줄마다 가운데에 맞추므로 다음 줄로 넘어간 명령도 가운데에 온다.
 

@@ -33,7 +33,7 @@ App 소유 워커가 task 조회와 workflow 집계를 메모리 저장 실행�
 
 같은 대상의 일시적인 조회 실패는 마지막 정상 화면을 유지한다. 응답에 대상 workspace가
 빠진 경우도 조회 실패로 보아 화면을 유지한다. workspace가 사라졌거나 소유 세대가 바뀐 경우(`ReadError::Retired`)에는
-기존 데이터를 지운다. 지정한 mirror를 찾지 못한 경우는 아래 [headless·원격 제약](#headless원격-제약)을 따른다. 저장 실행기의 결과를 기다리는 워커도
+기존 데이터를 지운다. 원격 조회가 시간을 넘긴 경우(`Gap::Timeout`)는 일시적인 실패로 보아 화면을 유지하고, 연결 끊김·거절·미지원·한도 초과처럼 그 밖의 원격 실패는 데이터를 지우고 이유를 적는다. 지정한 mirror를 찾지 못한 경우는 아래 [headless·원격 제약](#headless원격-제약)을 따른다. 저장 실행기의 결과를 기다리는 워커도
 수신 핸들 취소나 App 종료를 관측하면 결과를 기다리지 않고 반환한다.
 이미 실행 중인 저장소 요청은 강제로 중단하지 않는다.
 
@@ -73,6 +73,7 @@ App 소유 워커가 task 조회와 workflow 집계를 메모리 저장 실행�
 - Given `direction` 을 바꾼 workflow surface When 앱을 다시 시작한다 Then 방향과 지정한 대상은 복원되고 줌·팬·선택은 복원되지 않는다.
 - Given 특정 `workflow_id` 를 관찰하는 surface When 그 workflow 가 지워진다 Then "workflow not found" 상태가 되고 다른 workflow 로 자동 전환하지 않는다.
 - Given 그래프를 보여 주는 surface When 조회가 일시적으로 실패한다 Then 마지막으로 성공한 그래프가 그대로 남는다(`src/adapters/ui/surface/workflow_graph/view.rs` 의 `changing_workflow_target_discards_the_old_read_and_same_target_failure_keeps_its_snapshot`).
+- Given 원격 workflow 를 보여 주는 surface When 원격 조회가 시간을 넘긴다 Then 마지막 그래프가 남는다. 연결이 끊기거나 거절되면 지운다(`a_timed_out_remote_read_keeps_the_graph_and_other_remote_failures_clear_it`).
 - Given 조회가 진행 중인 surface When 다른 탭으로 가려지거나 닫힌다 Then 진행 중인 수신 핸들을 버리고, 가려진 surface 는 다시 보일 때 새로 조회한다(`retired_workspace_and_replaced_activation_clear_display_and_cancel_pending_reads`).
 - Given 노드를 선택한 포커스된 그래프 When `Esc` 를 누른다 Then 포인터 위치와 무관하게 선택이 해제된다. 이 키는 `KeybindingSettings` 를 거치지 않는다([화면 문서](screens/graph.md#상호작용)).
 - Given 서버의 mirror workspace 에 `workflow_id` 를 지정한 `workflow_graph` 가 있다 When client 가 그 workspace 를 attach 한다 Then client 에도 같은 `workflow_id` 와 방향의 workflow 그래프 surface 가 생기고, 그 mirror workspace 의 workflow 를 graph-hop 원격 조회로 읽는다(`src/app/attach_client/survivors/tests.rs` 의 `a_workflow_graph_placeholder_restores_its_target_and_the_old_names_do_not`).
