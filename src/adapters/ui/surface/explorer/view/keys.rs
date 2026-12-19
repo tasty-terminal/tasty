@@ -21,7 +21,7 @@ impl ExplorerView {
         if self.selected.parent {
             return self
                 .visible_parent()
-                .map(|p| ExplorerAction::Navigate(p.to_owned()))
+                .map(ExplorerAction::Navigate)
                 .into_iter()
                 .collect();
         }
@@ -81,6 +81,39 @@ mod tests {
             opened(&v),
             [("open", PathBuf::from("/w").join_local("a.txt"))]
         );
+    }
+
+    /// 원격 목록의 `..` 는 이 컴퓨터가 아니라 원격의 경로 규칙으로 부모를 정한다.
+    #[test]
+    fn a_remote_parent_row_opens_by_the_remote_path_rules() {
+        use tasty_remote::remote_path_syntax::RemoteSyntax;
+        use tasty_utils::host_path::PathSyntax;
+        for (syntax, dir, parent) in [
+            (PathSyntax::Windows, r"C:\Users\me", Some(r"C:\Users")),
+            (PathSyntax::Windows, r"C:\Users", Some(r"C:\")),
+            (PathSyntax::Windows, r"C:\", None),
+            (PathSyntax::Posix, "/home/me", Some("/home")),
+        ] {
+            let mut v = view(vec![entry("a.txt", false)]);
+            v.loaded = Some((
+                PathBuf::from(dir),
+                tasty_model::SortColumn::Name,
+                tasty_model::SortDir::Asc,
+            ));
+            v.mirror_ws_id = Some(7);
+            v.remote_host = Some(crate::remote::state::ExplorerRemoteHost {
+                favorites_allowed: false,
+                syntax: RemoteSyntax::Announced(syntax),
+                label: "build-eu".into(),
+                needs_update: false,
+            });
+            v.select_parent();
+            let expected: Vec<_> = parent
+                .map(|p| ("go", PathBuf::from(p)))
+                .into_iter()
+                .collect();
+            assert_eq!(opened(&v), expected, "{dir}");
+        }
     }
 
     /// 문서의 여러 항목 규칙: 파일만이면 모두 열고, 폴더 하나가 섞이면 그 폴더로만 가고, 폴더가

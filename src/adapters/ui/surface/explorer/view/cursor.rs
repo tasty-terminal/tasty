@@ -96,14 +96,15 @@ pub(crate) fn parent_response(
 }
 
 impl ExplorerView {
-    pub(crate) fn visible_parent(&self) -> Option<&Path> {
+    /// 목록에 보이는 `..` 행이 가리키는 폴더. 원격 목록은 원격의 경로 규칙을 쓴다.
+    pub(crate) fn visible_parent(&self) -> Option<PathBuf> {
         if !matches!(self.state, super::LoadState::Ok)
             || self.search_root().is_some()
             || self.shown_count() == 0
         {
             return None;
         }
-        self.loaded_dir()?.parent()
+        self.parent_target(self.loaded_dir()?)
     }
 
     pub(crate) fn select_parent(&mut self) {
@@ -152,7 +153,7 @@ impl ExplorerView {
             .as_deref()
             .and_then(|p| self.shown().position(|e| e.path == p));
         // 실제 항목의 번호와 선택 범위는 부모를 제외한다. 이동을 계산할 때만 한 칸 앞에 놓는다.
-        let parent = self.visible_parent().map(Path::to_owned);
+        let parent = self.visible_parent();
         let lead = usize::from(parent.is_some() && !extend);
         let on_parent = self.selected.parent && parent.is_some();
         let index = if on_parent && !extend {

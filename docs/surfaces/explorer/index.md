@@ -35,7 +35,7 @@ View 는 모델을 직접 바꾸지 않고 파일시스템도 직접 읽지 않�
 - `ExplorerPanel` 은 식별(`id`)과 내비게이션 상태, 미리보기 패널 상태를 보유한다 — 내부 탭 목록(`tabs`)·활성 탭 인덱스(`active`)·미리보기(`preview`: `ExplorerPreview { open, width }`, 내부 탭과 관계없이 surface 에 하나, 폭은 UI 배율 1 기준이며 `None` 이면 토큰 기본 폭)·숨김 파일 표시 여부(`show_hidden`, surface 에 하나, 기본 끔). 각 `ExplorerTab` 은 **cwd(고정 루트)** 와 **current(현재 폴더, 필드명 `root`)** 를 분리해 보유하고, 히스토리(back/forward 스택), 뷰 모드(`view_mode`), 정렬 컬럼/방향(`sort_column`/`sort_dir`)을 가진다.
 - **cwd ↔ current 분리** (VS Code 식 "고정 프로젝트 + 자유 탐색"): `cwd()` 는 explorer 를 연 프로젝트 루트로 **좌측 사이드바 트리 루트**·**스폰 cwd**(`source_cwd()`)·**surface/탭 표시명**의 기준이며 내비게이션에 불변. `current()`(=`current_root()`) 는 **우측 목록**·**상단 주소창(편집형 PathField)** 이 따라가는 탐색 폴더로, back/forward/go_up 이 이것만 움직인다. current 는 cwd 하위로 제한되지 않고 파일시스템 어디로든 자유 이동한다.
 - 내비게이션: `navigate_to(dir)` / `go_back` / `go_forward` / `go_up` — 모두 **current 에만** 작용. `can_go_up` 은 current 의 파일시스템 부모 존재만 본다(cwd 경계로 clamp 안 함). `set_cwd(folder)` 는 cwd·current 를 folder 로 재설정하고 히스토리를 비운다(explorer-03 "이 폴더로 루트 설정"). 히스토리는 탭별로 독립.
-- **`..` 상위 이동**은 Grid·List·Detail에서 한 번 클릭하거나 Home으로 선택하고, Enter나 더블클릭으로 연다. Esc나 실제 항목을 선택하면 해제된다. 일반 이름 필터로 보이는 항목이 남아 있을 때에도 선택할 수 있다. 루트·빈 목록·하위 폴더 검색 결과에는 이 행이 없다. 전체·범위·영역 선택과 파일 작업, 상태줄 개수, 컨텍스트 메뉴에는 부모 경로를 넣지 않는다.
+- **`..` 상위 이동**은 Grid·List·Detail에서 한 번 클릭하거나 Home으로 선택하고, Enter나 더블클릭으로 연다. 원격 폴더에서는 원격 경로 형식으로 상위 폴더를 정한다. Esc나 실제 항목을 선택하면 해제된다. 일반 이름 필터로 보이는 항목이 남아 있을 때에도 선택할 수 있다. 루트·빈 목록·하위 폴더 검색 결과에는 이 행이 없다. 전체·범위·영역 선택과 파일 작업, 상태줄 개수, 컨텍스트 메뉴에는 부모 경로를 넣지 않는다.
 - 내부 탭: `add_tab`(활성 탭 cwd 복제, current=cwd) / `close_tab(idx)` / `active_tab[_mut]`. surface 하나 안에 여러 디렉토리 탭을 둔다 (상위 pane 탭과 별개). 탭별 cwd 는 독립(per-tab).
 
 ## 생성·갱신·종료

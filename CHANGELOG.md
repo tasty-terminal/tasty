@@ -40,6 +40,7 @@
 - 메인 창과 그 창이 주인인 [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)만 있을 때 메인 창을 닫으면 종료 확인 없이 모든 창이 닫히던 문제를 고쳤다. 이제 닫기 동작 설정을 따르고, `window.close`는 마지막 창을 닫을 때처럼 거절한다.
 - [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)이 첫 surface를 준비하는 동안 주인 창이 닫히거나 해서 취소되면 플러그인에 닫힘을 알리지 않던 문제를 고쳤다. `window.open`이 돌려준 창 ID로 `window.closed`를 한 번 보낸다.
 - macOS에서 앱을 최소화했다가 돌아오면 [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)이 메인 창 대신 되살아나거나, 플러그인이 다시 연 창이 나타나지 않던 문제를 고쳤다. 최소화할 때 플러그인 창은 닫히고 플러그인에 닫힘을 알린다. 그 창 안에 연 터미널도 함께 끝난다.
+- 경로 형식이 다른 원격 폴더(예: Linux에서 연 Windows 폴더)의 [탐색기](docs/surfaces/explorer/index.md)에서 `..` 행을 키보드로 열면 잘못된 폴더로 가던 문제를 고쳤다.
 
 ## [0.17.3] - 2026-12-19
 
