@@ -278,6 +278,7 @@ impl HostExecutor {
                 let watcher = thread::Builder::new()
                     .name(format!("agent-shell-watcher-pid{pid}"))
                     .spawn(move || {
+                        let collecting = hub.collect_run(ws, &task_id_clone, pid);
                         let status = child.wait();
                         let stdout = stdout_thread.join().unwrap_or_default();
                         let stderr = stderr_thread.join().unwrap_or_default();
@@ -317,6 +318,7 @@ impl HostExecutor {
                             "agent run result cell",
                             &RUN_RESULT_POISON_REPORTED,
                         ) = Some(outcome);
+                        drop(collecting);
                         hub.wake_runner(ws);
                     })
                     .map_err(|e| format!("Run watcher spawn '{program}': {e}"))?;

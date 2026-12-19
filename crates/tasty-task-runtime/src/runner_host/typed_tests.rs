@@ -524,3 +524,61 @@ fn an_async_custom_keeps_its_accepted_response_apart_from_the_final_one() {
     assert!(raw.accepted.is_none());
     assert_eq!(raw.execution, Some(json!({"pong": true})));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_restarted_runner_collects_the_original_watchers_exit_code() {
+    use tasty_utils::local_path::LocalPathExt as _;
+    let (td, ctx) = fresh_ctx();
+    let release = td.path().join_local("release");
+    let script = r#"for n in 1 2 3 4 5 6 7 8 9 10; do
+        if test -f "$1"; then exit 7; fi
+        sleep 1
+    done
+    exit 2"#;
+    let task = ctx.with_store(|mem| {
+        let mut store = TaskStore::new(mem, HOST_OWNER, &ctx.agent_seq);
+        let cmd = TaskCommand::Run {
+            workspace_id: 1,
+            cwd: None,
+            command: vec![
+                "sh".into(),
+                "-c".into(),
+                script.into(),
+                "test".into(),
+                release.to_str().unwrap().into(),
+            ],
+        };
+        let contract = contract(json!({"contract_version": 2}));
+        store.create_typed(opts("restart", cmd), contract).unwrap()
+    });
+    let mut first = HostExecutor::new(ctx.clone());
+    let DispatchOutcome::Started(handle) = first.dispatch(&task) else {
+        panic!("dispatch")
+    };
+    let running = ctx.with_store(|mem| {
+        TaskStore::new(mem, HOST_OWNER, &ctx.agent_seq)
+            .set_state(1, &task.id, TaskState::Running, 1)
+            .unwrap()
+            .0
+    });
+    drop(first);
+    let mut resumed = HostExecutor::new(ctx);
+    resumed.adopt_restored_run(1, &running);
+    assert!(matches!(
+        resumed.poll_task(&task.id, &handle),
+        PollOutcome::Active
+    ));
+    std::fs::write(release, b"ok").unwrap();
+    for _ in 0..200 {
+        match resumed.poll_task(&task.id, &handle) {
+            PollOutcome::Active => tasty_utils::time::sleep(Duration::from_millis(20)),
+            PollOutcome::Exited(result) => {
+                assert_eq!(result.exit_code, Some(7));
+                return;
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    panic!("no result after runner restart");
+}

@@ -18,6 +18,28 @@ impl HostExecutor {
         task_id: &TaskId,
         handle: &DispatchHandle,
     ) -> PollOutcome {
+        // 러너만 다시 시작한 경우에는 이전 watcher가 출력 회수 뒤 저장한 결과를 쓴다.
+        if let DispatchHandle::ShellProcess { pid } = handle
+            && !self.shell_children.contains_key(pid)
+            && let Some(&ws) = self.held_handles.get(task_id)
+        {
+            if self.restored_run_alive(*pid)
+                || self.ctx.task_waker_hub.is_collecting(ws, task_id, *pid)
+            {
+                return PollOutcome::Active;
+            }
+            if let Some(outcome) = super::load_run_result(&self.ctx, ws, task_id)
+                && let PollOutcome::Done(result) | PollOutcome::Exited(result) = &outcome
+                && result
+                    .output
+                    .as_ref()
+                    .and_then(|v| v.get("pid"))
+                    .and_then(|v| v.as_u64())
+                    == Some(u64::from(*pid))
+            {
+                return outcome;
+            }
+        }
         let DispatchHandle::PolledDispatch {
             interval_ms,
             deadline_ms,

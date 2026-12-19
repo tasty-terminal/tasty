@@ -657,7 +657,11 @@ fn classify_persisted_handle(
     match &handle {
         DispatchHandle::ShellProcess { pid } => {
             // 저장한 시작 시각과 같아야 같은 프로세스다(PID 는 다시 쓰일 수 있다).
-            if proc.is_some_and(|p| p.is_running()) {
+            if proc.is_some_and(|p| p.is_running())
+                || ctx
+                    .task_waker_hub
+                    .is_collecting(workspace_id, &task_id, *pid)
+            {
                 HandleClassification::Alive(task_id, handle)
             } else if let Some(outcome) = load_run_result(ctx, workspace_id, &task_id) {
                 HandleClassification::Precise(task_id, attempt, outcome)

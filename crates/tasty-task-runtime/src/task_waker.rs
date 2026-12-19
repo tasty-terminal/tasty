@@ -58,6 +58,8 @@ type DeliveryRegistry = HashMap<String, (u32, Arc<Mutex<bool>>)>;
 #[derive(Default)]
 pub struct TaskWakerHub {
     runners: Mutex<HashMap<u32, std::sync::Weak<std::sync::mpsc::SyncSender<()>>>>,
+    // 러너가 멈춰도 같은 호스트의 프로세스 감시자는 종료 결과를 기록한다.
+    collecting: Mutex<HashSet<(u32, TaskId, u32)>>,
     waiters: Mutex<Waiters>,
     delivered: Mutex<DeliveryRegistry>,
     /// 조회 후 즉시 반환하거나 시간 초과한 대기자만 골라 지우는 데 쓴다.
@@ -66,7 +68,30 @@ pub struct TaskWakerHub {
     feed: std::sync::Arc<crate::event_feed::AgentEventQueue>,
 }
 
+pub(crate) struct CollectingRun<'a>(&'a TaskWakerHub, (u32, TaskId, u32));
+impl Drop for CollectingRun<'_> {
+    fn drop(&mut self) {
+        self.0.collecting().remove(&self.1);
+    }
+}
+
 impl TaskWakerHub {
+    fn collecting(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId, u32)>> {
+        tasty_utils::poison::recover_mutex(
+            self.collecting.lock(),
+            "run result collectors",
+            &TASK_WAKER_POISONED,
+        )
+    }
+    pub(crate) fn collect_run(&self, ws: u32, id: &TaskId, pid: u32) -> CollectingRun<'_> {
+        let key = (ws, id.clone(), pid);
+        self.collecting().insert(key.clone());
+        CollectingRun(self, key)
+    }
+    pub(crate) fn is_collecting(&self, ws: u32, id: &TaskId, pid: u32) -> bool {
+        self.collecting().contains(&(ws, id.clone(), pid))
+    }
+
     pub(crate) fn register_runner(&self, ws: u32, tx: &Arc<std::sync::mpsc::SyncSender<()>>) {
         let mut runners = tasty_utils::poison::recover_mutex(
             self.runners.lock(),
@@ -110,6 +135,7 @@ impl TaskWakerHub {
     pub fn with_feed(feed: std::sync::Arc<crate::event_feed::AgentEventQueue>) -> Self {
         Self {
             runners: Mutex::default(),
+            collecting: Mutex::default(),
             waiters: Mutex::new(HashMap::new()),
             delivered: Mutex::new(HashMap::new()),
             next_waiter: std::sync::atomic::AtomicU64::new(0),
