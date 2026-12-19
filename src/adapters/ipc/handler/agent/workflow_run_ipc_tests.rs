@@ -393,6 +393,53 @@ fn an_unreadable_job_record_or_run_head_leaves_task_list_and_purge_working() {
     assert_eq!(purged["runs"], json!([]), "{purged}");
 }
 
+/// 있는 실행의 머리나 job 기록을 해석하지 못한 답은 실행이 없다는 답과 코드가 다르다.
+#[test]
+fn an_unreadable_run_is_answered_differently_from_an_absent_one() {
+    use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
+    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
+    let memory = std::sync::Arc::new(std::sync::Mutex::new(store));
+    let mut core = test_core_builder()
+        .with_memory(memory.clone())
+        .build()
+        .expect("core");
+    let submitted = ok(call(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+    ));
+    let run_id = submitted["run_id"].as_str().expect("run id").to_string();
+    let head = format!("tasty.agent.workflow_run.{run_id}");
+    let job = format!("tasty.agent.workflow_job.{run_id}.issue");
+    let scope = Scope::Workspace(1);
+    let broken = [
+        MemoryValue::Json(json!({"record_format": "something/else"})),
+        MemoryValue::Text("not json".into()),
+    ];
+    for key in [&job, &head] {
+        for value in &broken {
+            let mut mem = memory.lock().unwrap();
+            let kept = mem.get(&scope, key).unwrap().expect("record").value;
+            let opts = PutOpts::default();
+            mem.put(HOST_OWNER, &scope, key, value, &opts).unwrap();
+            drop(mem);
+            let get = json!({"workspace_id": 1, "id": format!("w:{run_id}"), "format": "json"});
+            let (code, _) = refusal(call(&mut core, "agent.workflow_get", get));
+            assert_eq!(code, -32603, "{key}");
+            if key == &head {
+                let preview = json!({"workspace_id": 1, "run_id": run_id, "dry_run": true});
+                let (code, _) = refusal(call(&mut core, "agent.workflow_delete", preview));
+                assert_eq!(code, -32603);
+            }
+            let mut mem = memory.lock().unwrap();
+            mem.put(HOST_OWNER, &scope, key, &kept, &opts).unwrap();
+        }
+    }
+    let absent = json!({"workspace_id": 1, "id": "w:w-1-000999", "format": "json"});
+    let (code, _) = refusal(call(&mut core, "agent.workflow_get", absent));
+    assert_eq!(code, -32602);
+}
+
 /// 같은 `request_key` 의 실행 둘 가운데 하나의 job 기록을 읽지 못해도 키 조회는 두 실행을 모두
 /// 낸다(요약은 실행 머리와 task 로 만든다).
 #[test]

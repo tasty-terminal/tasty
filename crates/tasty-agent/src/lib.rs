@@ -125,6 +125,9 @@ pub enum AgentError {
         /// 닫힌 회차면 지금 task 상태 이름.
         state: Option<&'static str>,
     },
+    /// 저장된 레코드는 있지만 해석하지 못했다(모양이나 형식 표지가 다르다). 없는 것과 다르다.
+    #[error("unreadable record: {0}")]
+    UnreadableRecord(String),
     #[error("memory: {0}")]
     Memory(#[from] tasty_memory::MemoryError),
     #[error("serde: {0}")]

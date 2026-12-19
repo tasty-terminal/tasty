@@ -147,7 +147,8 @@ pub(super) fn agent_err_to_response(id: Value, err: AgentError) -> JsonRpcRespon
                 "cause": source.to_string(),
             }),
         ),
-        Memory(_) | Serde(_) => JsonRpcResponse::error(id, -32603, msg),
+        // 레코드가 있지만 해석하지 못한 것은 없다는 답(-32602·-32004)과 구분한다.
+        UnreadableRecord(_) | Memory(_) | Serde(_) => JsonRpcResponse::error(id, -32603, msg),
     }
 }
 

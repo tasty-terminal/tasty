@@ -617,7 +617,7 @@ pub use workflow_view::{JobView, RunMembership, RunView, WaitingOn};
 
 fn decode_v1_record(value: MemoryValue, label: &str) -> Result<Task> {
     let MemoryValue::Json(v) = value else {
-        return Err(AgentError::InvalidArgument(format!(
+        return Err(AgentError::UnreadableRecord(format!(
             "task entry is not json: {label}"
         )));
     };
@@ -625,7 +625,7 @@ fn decode_v1_record(value: MemoryValue, label: &str) -> Result<Task> {
     if task.is_typed() {
         // v2 계약을 가진 레코드는 v2 namespace 에만 저장한다. v1 자리에 있으면 v1 앱이
         // 계약을 무시하고 실행할 수 있으므로 손상으로 본다.
-        return Err(AgentError::InvalidArgument(format!(
+        return Err(AgentError::UnreadableRecord(format!(
             "task entry {label} carries a v2 contract in the v1 namespace"
         )));
     }
@@ -634,20 +634,20 @@ fn decode_v1_record(value: MemoryValue, label: &str) -> Result<Task> {
 
 fn decode_typed_record(value: MemoryValue, label: &str) -> Result<Task> {
     let MemoryValue::Json(mut v) = value else {
-        return Err(AgentError::InvalidArgument(format!(
+        return Err(AgentError::UnreadableRecord(format!(
             "typed task entry is not json: {label}"
         )));
     };
     let format = v.get("record_format").and_then(|f| f.as_str());
     if format != Some(TYPED_TASK_RECORD_FORMAT) {
-        return Err(AgentError::InvalidArgument(format!(
+        return Err(AgentError::UnreadableRecord(format!(
             "typed task entry {label} has unsupported record_format {format:?} \
              (supported: {TYPED_TASK_RECORD_FORMAT})"
         )));
     }
     let task: Task = serde_json::from_value(v["task"].take())?;
     if !task.is_typed() {
-        return Err(AgentError::InvalidArgument(format!(
+        return Err(AgentError::UnreadableRecord(format!(
             "typed task entry {label} has no contract"
         )));
     }

@@ -133,11 +133,11 @@ fn decode<T: serde::de::DeserializeOwned>(
     format: &str,
 ) -> Result<T> {
     let MemoryValue::Json(v) = value else {
-        return Err(AgentError::InvalidArgument(format!("{label} is not json")));
+        return Err(AgentError::UnreadableRecord(format!("{label} is not json")));
     };
     let found = v.get("record_format").and_then(|f| f.as_str());
     if found != Some(format) {
-        return Err(AgentError::InvalidArgument(format!(
+        return Err(AgentError::UnreadableRecord(format!(
             "{label} has unsupported record_format {found:?} (supported: {format})"
         )));
     }
