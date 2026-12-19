@@ -392,8 +392,8 @@ jobs:
     if: ${{ !cancelled() }}
     # x86_64 호스트에서 gui release 컴파일만 검사한다.
     runs-on: [X64-check]
-    # 실측 최대 2.9분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 10
+    # 실측 최대 5.6분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -426,8 +426,8 @@ jobs:
     needs: check-headless
     if: ${{ !cancelled() }}
     runs-on: [X64-check]
-    # 실측 최대 1.7분(arm64 러너, x64 러너 1.2분) × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 10
+    # 실측 최대 4.7분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:

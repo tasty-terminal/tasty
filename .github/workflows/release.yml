@@ -225,8 +225,8 @@ jobs:
     needs: create-release
     if: ${{ always() && (needs.create-release.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: [self-hosted, Linux, X64]
-    # 실측 최대 18.1분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 55
+    # 실측 최대 23.3분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
 

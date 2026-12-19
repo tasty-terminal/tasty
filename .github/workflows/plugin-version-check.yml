@@ -37,8 +37,8 @@ jobs:
     runs-on: [X64-check]
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    # 실측 최대 0.4분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 10
+    # 실측 최대 4.6분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 15
     steps:
       # 비교할 두 커밋을 모두 읽을 수 있도록 전체 이력을 가져온다.
       - uses: actions/checkout@v4

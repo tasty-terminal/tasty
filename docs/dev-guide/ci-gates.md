@@ -334,9 +334,7 @@ macOS와 Windows의 평상시 release 검사는 workspace 전체와 headless 조
   예외다. 같은 x64 러너에서 headless workspace 시험과 gui 단위 시험을 함께 실행한 분할 전 check-headless의 잡 전체 시간
   (36.9분, run 44488326649)을 쓰며, 기본 feature 전체 시험을 실행하는 이 잡과 명령이 다르다.
   처음 수동 실행되면 자기 실측으로 바꾼다.
-- 지금 상한과 규칙값의 차이: 이 표본에 규칙을 적용한 값이 상한보다 큰 잡은 release build-linux-x64(75분),
-  check-release(20분), check-android·doc-guards·version-bump(각 15분)다. 실측 최대는 모두 상한 안에 있다. 그 밖의 잡은
-  상한이 규칙값과 같거나 더 크다.
+- 지금 상한과 규칙값의 차이: 모든 잡의 상한이 이 표본에 규칙을 적용한 값과 같거나 더 크다.
 - release의 `build-macos`·`build-windows`·`build-linux-x64`가 Build Check 패키지를 받아 올리면([Build Check 패키지 재사용](release.md#build-check-패키지-재사용))
   v0.16.2 실행에서 1.0·1.8·3.3분이 걸렸다. 받지 못하면 빌드하므로 상한은 빌드 경로를 기준으로 둔다.
 
@@ -350,16 +348,16 @@ macOS와 Windows의 평상시 release 검사는 workspace 전체와 headless 조
 | crossplatform-check.yml | check-windows | 7 | 0 | 44.6 | 3 | 170 |
 | crossplatform-check.yml | check-headless | 3 | 1 | 19.2 | 5 | 115 |
 | crossplatform-check.yml | check-linux-gui | 8 | 1 | 19.9 | 3 | 115 |
-| crossplatform-check.yml | check-release | 55 | 0 | 5.6 | 3 | 10 |
-| crossplatform-check.yml | check-android | 55 | 0 | 4.7 | 3 | 10 |
-| doc-guards.yml | doc-guards | 20 | 0 | 4.6 | 3 | 10 |
+| crossplatform-check.yml | check-release | 55 | 0 | 5.6 | 3 | 20 |
+| crossplatform-check.yml | check-android | 55 | 0 | 4.7 | 3 | 15 |
+| doc-guards.yml | doc-guards | 20 | 0 | 4.6 | 3 | 15 |
 | format-check.yml | fmt | 20 | 0 | 0.6 | 3 | 10 |
-| plugin-version-check.yml | version-bump | 19 | 0 | 4.6 | 3 | 10 |
+| plugin-version-check.yml | version-bump | 19 | 0 | 4.6 | 3 | 15 |
 | release.yml | create-release | 12 | 0 | 0.4 | 3 | 10 |
 | release.yml | build-macos | 6 | 0 | 30.9 | 3 | 180 |
 | release.yml | build-windows | 6 | 0 | 39.5 | 3 | 150 |
 | release.yml | build-windows-arm64 | 7 | 0 | 51.0 | 3 | 185 |
-| release.yml | build-linux-x64 | 6 | 0 | 23.3 | 3 | 55 |
+| release.yml | build-linux-x64 | 6 | 0 | 23.3 | 3 | 75 |
 | release.yml | build-linux-arm64 | 5 | 0 | 33.1 | 3 | 170 |
 | release.yml | publish-release | 12 | 0 | 0.2 | 3 | 10 |
 | script-gates.yml | script-gates | 20 | 0 | 2.4 | 3 | 10 |

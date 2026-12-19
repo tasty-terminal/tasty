@@ -15,8 +15,8 @@ on:
 jobs:
   doc-guards:
     runs-on: ubuntu-latest
-    # 실측 최대 1.8분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
-    timeout-minutes: 10
+    # 실측 최대 4.6분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
