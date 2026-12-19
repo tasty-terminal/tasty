@@ -27,7 +27,7 @@ dist:
             exit 1 ;;
     esac
 
-# 플러그인은 호스트 시작 시 번들 설치 정책에 따라 동기화한다.
+# 번들 플러그인은 debug 빌드만 호스트 시작 때 설치 폴더로 동기화한다. release·dist 빌드의 설치·업데이트는 앱에서 승인한다.
 
 # macOS 앱 번들을 빌드해 /Applications에 설치한다.
 # 개발용 명령이 아니라서 빌드 대상 크레이트에서 cap이 적용되는 rustc lint를 무시한다(--cap-lints=allow).
@@ -116,7 +116,7 @@ build-all: build-plugins
     esac
     cargo build $profile_flag --bin tasty
 
-# 사용자 설치 폴더에는 다음 호스트 시작 때 번들 정책에 따라 반영한다.
+# debug 빌드는 다음 호스트 시작 때 번들을 사용자 설치 폴더에 반영한다. release 빌드는 시작할 때 반영하지 않는다.
 
 # 본체·플러그인을 빌드하고 번들을 준비한다. 호스트는 실행하지 않는다.
 build *ARGS:
@@ -139,7 +139,7 @@ build *ARGS:
     cargo build $profile_flag --bin tasty
 
 # --release/--debug는 프로필로 해석하고 나머지 인자는 호스트에 전달한다.
-# 호스트는 같은 버전의 변경 파일을 동기화하며 더 높은 설치 버전은 유지한다.
+# debug 호스트는 시작할 때 같은 버전의 변경 파일을 동기화하며 더 높은 설치 버전은 유지한다.
 
 # 본체·플러그인을 빌드하고 호스트를 실행한다.
 run *ARGS:
