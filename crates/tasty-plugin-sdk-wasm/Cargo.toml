@@ -15,9 +15,9 @@ publish = false
 # cargo build --release --manifest-path crates/tasty-plugin-sdk-wasm/Cargo.toml
 
 [dependencies]
-# 48.0.11은 현재 Rust 1.96에서 빌드할 수 있고 49.x에 없는 보안 수정을 포함한다.
+# 48.0.12는 현재 Rust 1.96에서 빌드할 수 있고 49.x에 없는 보안 수정을 포함한다.
 # 엔진과 WASI 구현은 같은 릴리스 계열로 갱신한다.
-wasmtime = { version = "48.0.11", default-features = false, features = [
+wasmtime = { version = "48.0.12", default-features = false, features = [
     "runtime",
     "cranelift",
     "component-model",
@@ -25,7 +25,7 @@ wasmtime = { version = "48.0.11", default-features = false, features = [
     # wasmtime::Error를 anyhow::Error로 바꾸는 From 구현(poc-host의 `?`)에 필요하다.
     "anyhow",
 ] }
-wasmtime-wasi = { version = "48.0.11", default-features = false, features = ["p1", "p2"] }
+wasmtime-wasi = { version = "48.0.12", default-features = false, features = ["p1", "p2"] }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
