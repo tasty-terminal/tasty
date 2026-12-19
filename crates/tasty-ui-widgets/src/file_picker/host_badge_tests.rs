@@ -3,7 +3,11 @@ use super::*;
 
 /// `host` 배지를 그린 마지막 프레임의 도형.
 fn painted_shapes(host: &str) -> Vec<egui::Shape> {
-    let th = tasty_themes::theme();
+    painted_shapes_in(&tasty_themes::theme(), host)
+}
+
+/// `th` 로 `host` 배지를 그린 마지막 프레임의 도형.
+fn painted_shapes_in(th: &Theme, host: &str) -> Vec<egui::Shape> {
     let ctx = egui::Context::default();
     // 글리프는 SVG 그림이다. 로더가 없으면 글리프 자리에 경고 글자가 칠해진다.
     egui_extras::install_image_loaders(&ctx);
@@ -17,7 +21,7 @@ fn painted_shapes(host: &str) -> Vec<egui::Shape> {
                 .show(ctx, |ui| {
                     host_badge(
                         ui,
-                        &th,
+                        th,
                         host,
                         tasty_i18n::t("attach.mirror_pill_label"),
                         crate::label_font_family(),
@@ -169,4 +173,38 @@ fn the_host_badge_paints_its_glyph_and_text_in_the_host_badge_ink() {
     let raised: egui::Color32 = th.fp_host_badge_fg().into();
     assert_eq!(glyphs, vec![raised]);
     assert_eq!(texts, vec![raised]);
+}
+
+/// 글리프 크기와 글리프 ↔ 글자 간격은 `fp-host-badge-icon-size`·`fp-host-badge-gap` 토큰이고 UI 배율을 따른다.
+#[test]
+fn the_host_badge_measures_its_glyph_and_gap_from_the_badge_tokens() {
+    let colors = tasty_themes::mocha_fallback().to_colors();
+    for (zoom, icon, gap) in [(0.85_f32, 10.0, 3.0), (1.0, 12.0, 4.0), (1.2, 14.0, 5.0)] {
+        let th = Theme::with_colors_and_zoom(colors.clone(), false, zoom);
+        assert_eq!(th.fp_host_badge_icon_size().value(), icon, "zoom {zoom}");
+        assert_eq!(th.fp_host_badge_gap().value(), gap, "zoom {zoom}");
+        let shapes = painted_shapes_in(&th, "work-laptop-attach");
+        let glyph = shapes
+            .iter()
+            .find_map(|s| match s {
+                egui::Shape::Rect(r) if r.brush.is_some() => Some(r.rect),
+                _ => None,
+            })
+            .expect("the badge paints its glyph");
+        let text = shapes
+            .iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) => Some(t.pos.x),
+                _ => None,
+            })
+            .expect("the badge paints its host text");
+        assert!(
+            (glyph.width() - icon).abs() < 0.51,
+            "zoom {zoom}: {glyph:?}"
+        );
+        assert!(
+            (text - glyph.right() - gap).abs() < 0.51,
+            "zoom {zoom}: glyph {glyph:?} text {text}"
+        );
+    }
 }

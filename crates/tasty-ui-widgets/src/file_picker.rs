@@ -20,11 +20,6 @@ pub struct PaintedPicker {
     pub list_view: Option<egui::Rect>,
 }
 
-/// 호스트 배지의 글리프 크기(디자인 FpHostBadge의 remote 아이콘 13). 대응 Theme 크기 토큰이 없다.
-const HOST_BADGE_GLYPH: LogicalPx = LogicalPx(13.0);
-/// 호스트 배지의 글리프 ↔ 글자 간격(디자인 FpHostBadge gap 5). 대응 Theme 간격 토큰이 없다.
-const HOST_BADGE_GAP: LogicalPx = LogicalPx(5.0);
-
 /// 갤러리에서도 사용할 수 있도록 표시 문자열로 준비한 목록 행.
 #[derive(Clone)]
 pub struct FilePickerEntryView {
@@ -559,8 +554,8 @@ pub fn host_badge(
     let galley = ui
         .painter()
         .layout_no_wrap(text, font, egui::Color32::PLACEHOLDER);
-    let glyph = HOST_BADGE_GLYPH.value();
-    let gap = HOST_BADGE_GAP.value();
+    let glyph = th.fp_host_badge_icon_size().value();
+    let gap = th.fp_host_badge_gap().value();
     let pad_x = th.spacing_sm.value();
     let h = 22.0;
     let w = pad_x * 2.0 + glyph + gap + galley.rect.width();
