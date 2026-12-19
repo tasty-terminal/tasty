@@ -540,3 +540,73 @@ fn workflow_call_cancellation_only_closes_its_own_children() {
     assert_eq!(get(&ctx, &batch(&other)).state, TaskState::Running);
     assert!(!get(&ctx, &format!("{x}.q")).state.is_terminal());
 }
+
+#[cfg(unix)]
+#[test]
+fn foreach_preserves_mixed_results_and_references_in_input_order() {
+    use tasty_agent::task::workflow::run::WorkflowSpec;
+    for mode in ["strict", "settled", "references"] {
+        let (_td, ctx) = fresh_ctx();
+        let child = json!({"contract_version":2,"inputs":{"x":{"type":"string"}},"jobs":[{"id":"out","graph":{"tasks":[{"id":"cmd",
+            "command":{"kind":"run","workspace_id":1,"command":["sh","-c","if test \"$1\" = bad; then exit 7; fi","test"]},
+            "input_schema":{"type":"object","fields":{"x":{"type":"string"}}},"bindings":{"x":{"from_input":"x"}},"input_mapping":{"args":["/x"]}}]},
+            "result":{"code":{"from_task":"cmd"}}}]});
+        let parent = json!({"contract_version":2,"jobs":[{"id":"parent","graph":{"tasks":[{"id":"batch",
+            "command":{"kind":"workflow","definition":child,"job":"out","foreach":{"field":"rows","item":"x","concurrency":2,"collect":mode}},
+            "input_schema":{"type":"object","fields":{"rows":{"type":"list","items":{"type":"string"}}}},
+            "bindings":{"rows":{"literal":["A","bad","C"]}}}]}}]});
+        let run = store_op(&ctx, |s| {
+            let plan = s
+                .plan_workflow(1, WorkflowSpec::from_json(&parent).unwrap(), 1)
+                .unwrap();
+            s.submit_workflow(&plan).unwrap();
+            s.judge_workflow_run(1, &plan.run_id, 2).unwrap();
+            plan.run_id
+        });
+        let id = format!("{run}.batch");
+        let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+        for i in 0..200 {
+            tick(&ctx, &mut runner, 100 + i);
+            crate::workflow_run::judge_open_runs(&ctx, 1);
+            if get(&ctx, &id).state.is_terminal() {
+                break;
+            }
+            tasty_utils::time::sleep(Duration::from_millis(5));
+        }
+        let batch = get(&ctx, &id);
+        let refs = store_op(&ctx, |s| {
+            let (_, _, view) = s.workflow_run_view(1, &run, 400).unwrap().unwrap();
+            s.child_summaries(&batch, &view.children[&batch.attempt.as_ref().unwrap().id])
+                .unwrap()
+        });
+        assert_eq!(refs.len(), 3);
+        assert_eq!(refs[1]["errors"][0]["exit_code"], 7);
+        assert_eq!(refs[1]["errors"][0]["stage"], "execution");
+        assert_eq!(
+            refs[1]["errors"][0]["location"],
+            "/jobs/0/graph/tasks/0/command"
+        );
+        assert_eq!(refs[1]["output_missing"][0]["reason"], "not_succeeded");
+        assert_eq!(refs[2]["state"], "succeeded");
+        assert!(refs.iter().all(|r| r.get("outputs").is_none()));
+        if mode == "strict" {
+            assert!(matches!(batch.state, TaskState::Failed { .. }));
+            continue;
+        }
+        assert_eq!(
+            batch.state,
+            TaskState::Succeeded,
+            "{mode} {:?}",
+            batch.result
+        );
+        let values = batch.typed_result.unwrap().output.to_wire();
+        assert_eq!(values[1]["state"], "failed");
+        assert_eq!(values[2]["run_id"], refs[2]["run_id"]);
+        if mode == "settled" {
+            assert_eq!(values[0]["outputs"]["code"], "0");
+            assert!(values[1]["outputs"]["code"].is_null());
+        } else {
+            assert!(values[0].get("outputs").is_none());
+        }
+    }
+}

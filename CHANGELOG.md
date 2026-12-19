@@ -25,6 +25,7 @@
 
 ### Added
 
+- [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)의 항목별 상태와 실패 위치를 보고서에서 확인한다. `foreach.collect`로 일부 항목 실패 시에도 전체 결과 또는 실행 참조를 다음 작업에 넘길 수 있다.
 - [워크플로 목록](docs/features/agent-collaboration/screens/workflow-list-popup.md)에서 조치가 필요한 작업을 걸러 보고, 실행 목록·작업 상세·보고서에서 대기 시간과 실행 시간을 따로 확인할 수 있다.
 
 - [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)를 호출하고 지정한 잡의 결과를 받는다. 조건에 따라 반복하거나 목록 항목별로 병렬 실행할 수 있다.

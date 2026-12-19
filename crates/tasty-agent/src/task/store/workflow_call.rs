@@ -6,7 +6,7 @@ use super::{
 };
 use crate::task::types::{FieldSchema, TypeDefs, TypeKind, TypeSchema};
 use crate::task::workflow::{
-    call::{Call, Parent, Progress},
+    call::{Call, Collect, Parent, Progress},
     record::{self, RunHead, RunState},
     run::{self, JobState, WorkflowSpec},
     staged::StagedMemory,
@@ -14,6 +14,32 @@ use crate::task::workflow::{
 use crate::task::{Task, TaskGraphSpec, TaskId, TaskState, binding, route};
 use crate::{AgentError, Result};
 use serde_json::{Value, json};
+
+fn child_item_schema(mut doc: TypeSchema, mode: Collect) -> TypeSchema {
+    let TypeKind::Object { fields } = &mut doc.kind else {
+        unreachable!("job document")
+    };
+    let required = |schema| FieldSchema {
+        schema,
+        optional: false,
+        default: None,
+    };
+    fields.insert("index".into(), required(TypeSchema::int64()));
+    for key in ["run_id", "job_id", "job_state"] {
+        fields.insert(key.into(), required(TypeSchema::string()));
+    }
+    fields.insert(
+        "errors".into(),
+        required(TypeSchema::new(TypeKind::List {
+            items: Box::new(TypeSchema::json()),
+            max_len: None,
+        })),
+    );
+    if mode == Collect::References {
+        fields.remove("outputs");
+    }
+    doc
+}
 
 fn nested_error(error: AgentError, loc: &str) -> AgentError {
     match error {
@@ -179,7 +205,10 @@ impl TaskStore<'_> {
                     },
                 );
             }
-            if call.foreach.is_some() {
+            if let Some(each) = &call.foreach {
+                if each.collect != Collect::Strict {
+                    schema = child_item_schema(schema, each.collect);
+                }
                 schema = TypeSchema::new(TypeKind::List {
                     items: Box::new(schema),
                     max_len: None,
@@ -295,6 +324,10 @@ impl TaskStore<'_> {
                 for (i, child) in children.iter().enumerate() {
                     let h = record::read_head(self.mem, ws, child)?
                         .ok_or_else(|| invalid(format!("missing child {child}")))?;
+                    if each.collect != Collect::Strict {
+                        results.push(self.child_item(ws, &h, &call, i, each.collect)?);
+                        continue;
+                    }
                     match self.child_result(ws, &h, &call.job)? {
                         Ok(value) => results.push(value),
                         Err(reason) => failed.push(format!("{i} ({child}): {reason}")),
@@ -342,6 +375,101 @@ impl TaskStore<'_> {
             progress.started = true;
         }
         Ok(None)
+    }
+
+    /// 조회에서는 출력 본문을 복제하지 않는다. 실행 id와 잡 id로 원본 결과를 찾는다.
+    pub fn child_summaries(&self, task: &Task, ids: &[String]) -> Result<Vec<Value>> {
+        let Some(call) = Call::read(&task.command).map_err(invalid)? else {
+            return Ok(Vec::new());
+        };
+        let ws = task.workspace_id;
+        ids.iter()
+            .enumerate()
+            .map(|(i, id)| match record::read_head(self.mem, ws, id)? {
+                Some(h) => self.child_item(ws, &h, &call, i, Collect::References),
+                None => Ok(json!({"index":i,"run_id":id,"job_id":call.job,"state":"missing"})),
+            })
+            .collect()
+    }
+
+    fn child_item(
+        &self,
+        ws: u32,
+        head: &RunHead,
+        call: &Call,
+        index: usize,
+        collect: Collect,
+    ) -> Result<Value> {
+        let job = call.job.as_str();
+        let mut selected = None;
+        let mut failed = false;
+        let mut cancelled = false;
+        for j in &head.jobs {
+            let rec = record::read_job(self.mem, ws, &head.run_id, &j.id)?
+                .ok_or_else(|| invalid(format!("missing child job {}.{}", head.run_id, j.id)))?;
+            failed |= rec.state == JobState::Failed;
+            cancelled |= rec.state == JobState::Cancelled;
+            if j.id == job {
+                selected = Some(rec);
+            }
+        }
+        let rec = selected.ok_or_else(|| invalid(format!("missing child job {job}")))?;
+        let state = if head.state == RunState::Open {
+            "running"
+        } else if failed {
+            "failed"
+        } else if cancelled {
+            "cancelled"
+        } else {
+            rec.state.name()
+        };
+        let mut errors = Vec::new();
+        if failed || cancelled {
+            for task in self.run_tasks(ws, &head.run_id)? {
+                if !matches!(task.state, TaskState::Failed { .. } | TaskState::Cancelled) {
+                    continue;
+                }
+                let typed = task.typed_result.as_ref();
+                let failure = typed.and_then(|t| t.error.as_ref());
+                let code = typed
+                    .and_then(|t| t.raw.postprocess.as_ref().map(|p| p.exit_code))
+                    .unwrap_or_else(|| task.result.as_ref().and_then(|r| r.exit_code));
+                let location = failure.and_then(|e| e.location.clone()).or_else(|| {
+                    let local = task.id.strip_prefix(&head.run_id)?.strip_prefix('.')?;
+                    let (j, job) = call.definition["jobs"]
+                        .as_array()?
+                        .iter()
+                        .enumerate()
+                        .find(|(_, j)| j["id"].as_str() == run::job_of(&task))?;
+                    let i = job
+                        .pointer("/graph/tasks")?
+                        .as_array()?
+                        .iter()
+                        .position(|t| t["id"] == local)?;
+                    Some(format!("/jobs/{j}/graph/tasks/{i}/command"))
+                });
+                errors.push(json!({
+                    "job_id":run::job_of(&task),"task_id":task.id,
+                    "attempt_id":task.attempt.as_ref().map(|a|&a.id),"state":task.state.name(),
+                    "stage":failure.map(|e|e.stage),"location":location,
+                    "code":failure.and_then(|e|e.code),"exit_code":code
+                }));
+            }
+        }
+        let mut item = json!({"index":index,"run_id":head.run_id,"job_id":job,"state":state,
+            "job_state":rec.state,"errors":errors});
+        if let Some(mut result) = rec.result {
+            item["output_missing"] = result["output_missing"].take();
+            if collect == Collect::Settled {
+                item["outputs"] = result["outputs"].take();
+            }
+        } else if head.state == RunState::Finished {
+            return Err(invalid(format!(
+                "child {} job {job} has no result document",
+                head.run_id
+            )));
+        }
+        Ok(item)
     }
 
     fn child_result(

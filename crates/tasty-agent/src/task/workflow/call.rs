@@ -46,6 +46,17 @@ pub(crate) struct Each {
     pub field: String,
     pub item: String,
     pub concurrency: Option<NonZeroUsize>,
+    #[serde(default)]
+    pub collect: Collect,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Collect {
+    #[default]
+    Strict,
+    Settled,
+    References,
 }
 
 impl Call {

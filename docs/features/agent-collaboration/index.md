@@ -116,6 +116,8 @@ v2 run·custom task 는 계약의 `postprocess` 로 본 작업 뒤 CLI 하나를
 
 #### report
 
+하위 실행이 있는 회차는 `tasks[].child_results`에서 항목별 실행 ID, 잡 상태와 오류를 확인한다. `foreach.collect`의 `settled`와 `references`로 후속 작업에 부분 실패까지 전달할 수 있다([하위 workflow 호출](../../dev-guide/agent-runner.md#하위-workflow-호출)).
+
 v2 workflow 는 사람이 읽는 실행 기록인 report 를 가진다(`agent.workflow_report`, CLI `tasty agent workflow-report <workflow> [--task <id> [--attempt <n>]] [--include-raw]`). task 마다 레코드가 남아 있는 동안 조회 때 만들고 retry 로 닫힌 회차는 그때 한 번 굳혀 두는 자동 항목(종결 상태·시작·끝 시각·실제 입력·출력·실패 단계와 사유·skip 사유, 종류별로 run 종료 코드·agent provider 와 세션·custom 의 IPC 메서드·reduce 전략과 입력 수·barrier 이름)과 회차별 custom 기록을 싣는다. 표준 출력·오류는 `--include-raw` 일 때만 싣는다. custom 기록은 실행 중인 회차만 쓸 수 있다. run·후처리·custom reduce 셸은 환경의 `TASTY_TASK_REPORT` 로 `tasty agent report append '<text>'` 를 부르고, run 은 stderr 에 `::tasty-report::<text>` 줄을 써도 된다. agent 는 지시문 끝의 사용법 명령(`tasty agent report usage`)과 주소를 받는다. 기록 한 건과 회차 블록에는 크기 상한(설정 › 기타 › 작업 파이프라인)이 있고, 넘으면 자르거나 세기만 하며 호출은 실패하지 않는다. 회차가 끝나면 블록이 닫혀 이후 기록은 거절된다. retry 는 새 회차 블록을 따로 만들고, task 를 지우면 블록도 지운다. report 는 binding 입력으로 쓸 수 없다. 형식과 규칙은 [작업 러너 §workflow report](../../dev-guide/agent-runner.md#workflow-report).
 
 #### 작업 삭제

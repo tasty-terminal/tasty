@@ -837,6 +837,13 @@ impl<'a> TaskTx<'a> {
                     include_raw,
                     now_ms,
                 );
+                if let Some(view) = &run
+                    && let Some(a) = &t.attempt
+                    && attempt.is_none_or(|n| n == a.number)
+                    && let Some(ids) = view.children.get(&a.id)
+                {
+                    entry["child_results"] = serde_json::to_value(store.child_summaries(t, ids)?)?;
+                }
                 if let (Some(job), Some(obj)) = (job_of(t), entry.as_object_mut()) {
                     obj.insert("job".to_string(), serde_json::json!(job));
                 }
