@@ -68,6 +68,8 @@ pub struct GtkMenuHandle {
     selected: Rc<Cell<Option<u32>>>,
     done: Rc<Cell<bool>>,
     timed_out: Rc<Cell<bool>>,
+    /// 워치독 소스가 발화했는지. 메뉴가 먼저 닫혔으면 `timed_out` 없이 발화만 할 수 있다.
+    watchdog_fired: Rc<Cell<bool>>,
     grabbed: Rc<Cell<bool>>,
     timeout_id: Option<gtk::glib::SourceId>,
     watchdog: Duration,
@@ -121,8 +123,8 @@ impl GtkMenuHandle {
     /// 경로(`Drop`)가 공유한다.
     fn release(&mut self) {
         if let Some(id) = self.timeout_id.take() {
-            // 이미 발화한 once 소스는 스스로 제거된다 — 재제거는 glib 경고.
-            if !self.timed_out.get() {
+            // 이미 발화한 once 소스는 스스로 제거된다. 다시 제거하면 `SourceId::remove`가 패닉한다.
+            if !self.watchdog_fired.get() {
                 id.remove();
             }
         }
@@ -199,7 +201,7 @@ pub fn warn_if_menu_anchor_scale_premise_broken(winit_scale: f64) {
     );
 }
 
-#[allow(clippy::cognitive_complexity)] // complexity-exempt: GTK/X11 grab 타이밍이 selected/done/grabbed/timed_out 4개 Rc<Cell<_>>를 공유하는 여러 클로저(activate/selection-done/button-press/idle/timeout)의 등록 순서 자체에 의미론이 있음(GDK Seat::grab을 idle 콜백에서 호출해야 하고 timeout이 없으면 유령 메뉴가 영원히 남음) — 클로저를 분리하면 각 함수가 4~5개 Rc<Cell<>> 핸들을 인자로 주고받아야 하고 실행 순서와 코드 위치가 물리적으로 분리되어 가독성이 오히려 나빠짐
+#[allow(clippy::cognitive_complexity)] // complexity-exempt: GTK/X11 grab 타이밍이 selected/done/grabbed/timed_out/watchdog_fired 5개 Rc<Cell<_>>를 공유하는 여러 클로저(activate/selection-done/button-press/idle/timeout)의 등록 순서 자체에 의미론이 있음(GDK Seat::grab을 idle 콜백에서 호출해야 하고 timeout이 없으면 유령 메뉴가 영원히 남음) — 클로저를 분리하면 각 함수가 4~5개 Rc<Cell<>> 핸들을 인자로 주고받아야 하고 실행 순서와 코드 위치가 물리적으로 분리되어 가독성이 오히려 나빠짐
 pub fn show_context_menu(
     window: &impl HasWindowHandle,
     x: f64,
@@ -321,11 +323,14 @@ pub fn show_context_menu(
     // grab이나 완료 신호가 실패해 메뉴가 남아 있을 때 watchdog으로 닫는다.
     let watchdog = watchdog_duration();
     let timed_out: Rc<Cell<bool>> = Rc::new(Cell::new(false));
+    let watchdog_fired: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     let timeout_id = {
         let done = Rc::clone(&done);
         let timed_out = Rc::clone(&timed_out);
+        let watchdog_fired = Rc::clone(&watchdog_fired);
         let tree = tree.clone();
         gtk::glib::timeout_add_local_once(watchdog, move || {
+            watchdog_fired.set(true);
             if done.get() {
                 return;
             }
@@ -342,6 +347,7 @@ pub fn show_context_menu(
         selected,
         done,
         timed_out,
+        watchdog_fired,
         grabbed,
         timeout_id: Some(timeout_id),
         watchdog,

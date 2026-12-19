@@ -19,6 +19,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux에서 [우클릭 메뉴](docs/dev-guide/context-menu.md)를 30초 시간 제한에 맞닿아 닫으면 앱이 비정상 종료할 수 있던 문제를 고쳤다.
+
 ## [0.17.3] - 2026-12-19
 
 ### Changed

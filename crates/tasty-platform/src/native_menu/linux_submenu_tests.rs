@@ -368,6 +368,31 @@ fn submenu_is_closed_by_the_watchdog() {
     assert_eq!(open.finish(), None);
 }
 
+/// 먼저 닫힌 메뉴의 결과를 회수하기 전에 워치독이 발화해도 정리가 끝난다. 발화한 once 소스는 스스로 사라진다.
+#[test]
+#[ignore]
+fn watchdog_firing_after_a_dismiss_still_cleans_up() {
+    const TIMEOUT: Duration = Duration::from_millis(1500);
+    let _timeout =
+        tasty_test_support::EnvVarGuard::set("TASTY_DEBUG_NATIVE_MENU_TIMEOUT_MS", "1500");
+    let driver = Driver::new();
+    for collect in [true, false] {
+        let mut open = Open::new(&driver, 30.0, &items());
+        open.handle.as_mut().unwrap().dismiss();
+        // 닫힌 뒤 아무도 poll하지 않는 동안 기한이 지난다.
+        tasty_utils::time::sleep(TIMEOUT);
+        if collect {
+            assert_eq!(open.finish(), None);
+        } else {
+            while gtk::events_pending() {
+                gtk::main_iteration_do(false);
+            }
+            drop(open.handle.take());
+            open.assert_closed();
+        }
+    }
+}
+
 #[test]
 #[ignore]
 fn submenu_is_closed_when_the_handle_is_dropped() {
