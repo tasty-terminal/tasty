@@ -468,26 +468,73 @@ fn badge_colors(theme: &Theme, variant: BadgeVariant) -> (egui::Color32, egui::C
     }
 }
 
+/// Badge의 크기. 높이는 `badge-size`, 폭은 글자와 좌우 `badge-padding-x`이고 높이보다 좁아지지 않는다.
+pub fn badge_size(painter: &egui::Painter, theme: &Theme, label: &str) -> egui::Vec2 {
+    let height = theme.badge_size().value();
+    let text = badge_galley(painter, theme, label).rect.width();
+    egui::vec2(
+        (text + 2.0 * theme.badge_padding_x().value()).max(height),
+        height,
+    )
+}
+
+/// 이미 계산된 왼쪽 위 좌표 `min`에 [`badge`]와 같은 배지를 그린다. 크기는 [`badge_size`]다.
+/// Ui를 받지 않으므로 [`disabled_chip_scope`]를 따르지 않는다.
+pub fn paint_badge_at(
+    painter: &egui::Painter,
+    theme: &Theme,
+    min: egui::Pos2,
+    label: &str,
+    variant: BadgeVariant,
+) {
+    let rect = egui::Rect::from_min_size(min, badge_size(painter, theme, label));
+    paint_badge_in(painter, theme, rect, label, badge_colors(theme, variant));
+}
+
+fn badge_font(theme: &Theme) -> egui::FontId {
+    mono(theme.badge_font_size().value())
+}
+
+fn badge_galley(
+    painter: &egui::Painter,
+    theme: &Theme,
+    label: &str,
+) -> std::sync::Arc<egui::Galley> {
+    painter.layout_no_wrap(
+        label.to_owned(),
+        badge_font(theme),
+        egui::Color32::PLACEHOLDER,
+    )
+}
+
 fn paint_badge(
     ui: &mut egui::Ui,
     theme: &Theme,
     label: &str,
-    (fill, fg): (egui::Color32, egui::Color32),
+    colors: (egui::Color32, egui::Color32),
 ) -> egui::Response {
-    let pad_x = theme.badge_padding_x().value();
-    let badge_sz = theme.badge_size().value();
-    let galley = ui.painter().layout_no_wrap(
-        label.to_owned(),
-        mono(theme.badge_font_size().value()),
-        egui::Color32::PLACEHOLDER,
-    );
-    let w = (galley.rect.width() + 2.0 * pad_x).max(badge_sz);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, badge_sz), egui::Sense::hover());
-    // radius-pill = 완전 둥금 (badge-radius 는 radius-sm 이나 구현은 pill idiom 유지).
-    ui.painter().rect_filled(rect, badge_sz * 0.5, fill);
-    let pos = rect.center() - galley.rect.size() * 0.5;
-    ui.painter().galley(pos, galley, fg);
+    let size = badge_size(ui.painter(), theme, label);
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::hover());
+    paint_badge_in(ui.painter(), theme, rect, label, colors);
     resp
+}
+
+fn paint_badge_in(
+    painter: &egui::Painter,
+    theme: &Theme,
+    rect: egui::Rect,
+    label: &str,
+    (fill, fg): (egui::Color32, egui::Color32),
+) {
+    // radius-pill = 완전 둥금 (badge-radius 는 radius-sm 이나 구현은 pill idiom 유지).
+    painter.rect_filled(rect, rect.height() * 0.5, fill);
+    let font = badge_font(theme);
+    let galley = badge_galley(painter, theme, label);
+    let pos = egui::pos2(
+        crate::badge_text::centered_left(painter, &font, &galley, rect),
+        crate::badge_text::centered_top(painter, &font, &galley, rect),
+    );
+    painter.galley(pos, galley, fg);
 }
 
 /// 상태 점의 영역을 할당한 뒤 공용 그리기 함수를 호출한다.

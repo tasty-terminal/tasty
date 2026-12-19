@@ -6,7 +6,39 @@ use tasty_ui_widgets::{
     tag_disabled, tag_mono,
 };
 
+use crate::catalog::components::sidebar::with_zoom;
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, meta, stage};
+
+/// 가운데 맞춤 표본의 UI 배율 셋.
+const CENTERING_SCALES: [(&str, f32); 3] = [
+    ("centering · 0.85", 0.85),
+    ("centering · 1.0", 1.0),
+    ("centering · 1.2", 1.2),
+];
+
+/// 숫자 0~9·두 자리·`99+`·글자 배지를 가운데 선 위에 늘어놓는다. 선은 배지 뒤로 지나가 배지 사이에서 보인다.
+fn centering_row(ui: &mut egui::Ui, theme: &Theme) {
+    let line = ui.painter().add(egui::Shape::Noop);
+    let row = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+            for label in [
+                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "12", "99+", "new", "ok",
+            ] {
+                badge(ui, theme, label, BadgeVariant::Danger);
+            }
+        })
+        .response
+        .rect;
+    ui.painter().set(
+        line,
+        egui::Shape::hline(
+            row.x_range(),
+            row.center().y,
+            egui::Stroke::new(theme.border_width.value(), theme.border_strong().to_egui()),
+        ),
+    );
+}
 
 /// Badge — count pill + dot.
 pub fn draw_badge(ui: &mut egui::Ui, theme: &Theme) {
@@ -29,6 +61,11 @@ pub fn draw_badge(ui: &mut egui::Ui, theme: &Theme) {
                 });
             }
         });
+        for (label, scale) in CENTERING_SCALES {
+            cluster(ui, theme, label, |ui| {
+                centering_row(ui, &with_zoom(theme, theme.ui_zoom * scale));
+            });
+        }
         cluster(ui, theme, "dot", |ui| {
             badge_dot(ui, theme, BadgeVariant::Danger);
             badge_dot(ui, theme, BadgeVariant::Warning);
@@ -52,10 +89,13 @@ pub fn draw_badge(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             ("radius", "pill (full)"),
-            ("font", "caption 11px"),
+            ("font", "mono · badge-font-size 10px"),
             ("dot", "status-dot-size"),
             ("group gap", "badge-group-gap"),
-            ("overflow", "99+"),
+            (
+                "overflow",
+                "label drawn as given · only workspace row and notification counts cap at 99+",
+            ),
         ],
         &[
             TokenChip::new(
@@ -83,7 +123,7 @@ pub fn draw_badge(ui: &mut egui::Ui, theme: &Theme) {
                 "disabled fill",
                 egui::Color32::from(theme.badge_disabled_bg()),
             ),
-            TokenChip::without_color("font-size-caption", "11px"),
+            TokenChip::without_color("badge-font-size", "10px"),
         ],
     );
 }

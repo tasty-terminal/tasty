@@ -182,16 +182,15 @@ fn paint_badges(
             egui::vec2(glyph, glyph),
         );
         tone.icon().image(glyph, tone.ink(th)).paint_at(ui, icon);
-        ui.painter().text(
-            egui::pos2(
-                icon.right() + th.notification_badge_glyph_gap().value(),
-                badge.center().y,
-            ),
-            egui::Align2::LEFT_CENTER,
-            count_label(n),
-            egui::FontId::monospace(th.badge_font_size().value()),
-            tone.ink(th),
+        let font = egui::FontId::monospace(th.badge_font_size().value());
+        let count = ui
+            .painter()
+            .layout_no_wrap(count_label(n), font.clone(), tone.ink(th));
+        let at = egui::pos2(
+            icon.right() + th.notification_badge_glyph_gap().value(),
+            crate::badge_text::centered_top(ui.painter(), &font, &count, badge),
         );
+        ui.painter().galley(at, count, tone.ink(th));
         ui.interact(
             badge,
             ui.id().with(("notification_badge", tone.index())),
