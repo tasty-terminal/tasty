@@ -132,8 +132,6 @@ pub enum Permission {
     /// extends 선언에 필요하며 사용자가 승인하기 전에는 활성화하지 않는다.
     /// 세부 동작·훅 대상은 extends에서 정하고 대상별 권한 한 개로 승인한다.
     Extension(String),
-    /// 도구 메뉴 항목 선언에 필요한 ui.tool_item 권한.
-    UiToolItem,
     /// 팝업 선언에 필요한 ui.popup 권한.
     UiPopup,
     /// 배너 선언에 필요한 ui.banner 권한.
@@ -183,7 +181,6 @@ impl Permission {
             "telemetry" => Self::Telemetry,
             "agent" => Self::AgentManage,
             "agent.turn_report" => Self::AgentTurnReport,
-            "ui.tool_item" => Self::UiToolItem,
             "ui.popup" => Self::UiPopup,
             "ui.banner" => Self::UiBanner,
             "ui.settings_page" => Self::UiSettingsPage,
@@ -253,7 +250,6 @@ impl Permission {
             Self::AgentTurnReport => "agent.turn_report".into(),
             Self::IpcInvoke(prefix) => format!("ipc.invoke:{prefix}"),
             Self::Extension(target) => format!("ext:{target}"),
-            Self::UiToolItem => "ui.tool_item".into(),
             Self::UiPopup => "ui.popup".into(),
             Self::UiBanner => "ui.banner".into(),
             Self::UiSettingsPage => "ui.settings_page".into(),

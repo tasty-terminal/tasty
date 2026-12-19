@@ -1901,12 +1901,8 @@ fn tool_id_must_be_unique() {
 }
 
 #[test]
-fn ui_tool_item_permission_token_parses() {
-    assert_eq!(
-        Permission::from_token("ui.tool_item"),
-        Some(Permission::UiToolItem)
-    );
-    assert_eq!(Permission::UiToolItem.as_token(), "ui.tool_item");
+fn ui_tool_item_is_not_a_permission_token() {
+    assert_eq!(Permission::from_token("ui.tool_item"), None);
 }
 
 #[test]
