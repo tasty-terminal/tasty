@@ -111,9 +111,12 @@ impl RunnerContext {
     pub(crate) fn fire_terminal_tasks(
         &self,
         workspace_id: u32,
-        _tasks: impl IntoIterator<Item = Task>,
+        tasks: impl IntoIterator<Item = Task>,
     ) {
         crate::terminal_recovery::reconcile(self, workspace_id);
+        if tasks.into_iter().next().is_some() {
+            self.task_waker_hub.wake_runner(workspace_id);
+        }
     }
 
     /// 본문을 memory writer 순서 안에서 실행하고 결과를 기다린다. 러너 스레드와 그 worker만 부른다.
@@ -251,6 +254,7 @@ pub(crate) struct HostExecutor {
     late: late_answer::LateAnswers,
     /// task별 마지막 조회가 끝난 뒤의 다음 조회 시각. 결과나 응답은 공유하지 않는다.
     next_poll_ms: HashMap<TaskId, u64>,
+    calls: HashMap<TaskId, tasty_agent::task::workflow::call::Progress>,
     /// 이 executor를 돌리는 러너의 정지 요청. tick이 dispatch 사이마다 읽는다.
     stop_signal: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
@@ -277,6 +281,7 @@ impl HostExecutor {
             holding_clock: HoldingClock::system(),
             late: Default::default(),
             next_poll_ms: HashMap::new(),
+            calls: HashMap::new(),
             stop_signal: None,
         }
     }
@@ -498,6 +503,7 @@ impl TaskExecutor for HostExecutor {
 
     fn release_permit(&mut self, task_id: &TaskId) {
         self.next_poll_ms.remove(task_id);
+        self.calls.remove(task_id);
         if let Some(flight) = self.placements.remove(task_id) {
             flight.cancel();
         }

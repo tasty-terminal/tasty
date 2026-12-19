@@ -82,8 +82,10 @@ impl TaskEffects {
                         }),
                         "workflow judgment after submission",
                         Some(Box::new(move |out| {
-                            if let Some(Some(true)) = out.into_value::<Option<bool>>() {
-                                recovery.schedule(&follow);
+                            match out.into_value::<Option<bool>>() {
+                                Some(Some(true)) => recovery.schedule(&follow),
+                                Some(Some(false)) => recovery.wake_runners(),
+                                _ => {}
                             }
                         })),
                     )

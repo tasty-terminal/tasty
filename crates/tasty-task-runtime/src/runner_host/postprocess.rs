@@ -238,6 +238,7 @@ impl HostExecutor {
         let watcher = {
             let (stop, cell, done) = (stop.clone(), cell.clone(), done.clone());
             let memory = self.ctx.memory.clone();
+            let hub = self.ctx.task_waker_hub.clone();
             let (task_id, attempt) = (task.id.clone(), attempt_id.to_string());
             thread::Builder::new()
                 .name(format!("agent-postprocess-pid{pid}"))
@@ -250,6 +251,7 @@ impl HostExecutor {
                         "agent postprocess result cell",
                         &POSTPROCESS_CELL_POISON_REPORTED,
                     ) = Some(report);
+                    hub.wake_runner(ws);
                     done.store(true, Ordering::Release);
                 })
         };

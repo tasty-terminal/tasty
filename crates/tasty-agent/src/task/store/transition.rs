@@ -150,7 +150,18 @@ impl TaskStore<'_> {
             transitioned.extend(more);
         }
 
-        transitioned.extend(self.cascade_downstream(workspace_id, id, now_ms)?);
+        // 실행 안의 역참조와 하류는 같은 실행에만 있다. 같은 스냅샷에서 전이를 반영한다.
+        let mut all_now = match super::super::workflow::run::run_of(task) {
+            Some(run) => self.run_tasks(workspace_id, run)?,
+            None => self.list(workspace_id)?,
+        };
+        let downstream = TaskGraph::build(&all_now).transitive_downstream(id);
+        transitioned.extend(self.settle_waiting(
+            workspace_id,
+            &mut all_now,
+            &downstream,
+            now_ms,
+        )?);
 
         // terminal 전이 시: 자기를 fallback 으로 지정한 main task 가 있으면 그 main
         // 의 downstream 도 재평가 (main 입장에선 fallback 결과로 effective state 가 정해짐).
@@ -161,7 +172,6 @@ impl TaskStore<'_> {
                 | TaskState::Cancelled
                 | TaskState::Skipped
         ) {
-            let all_now = self.list(workspace_id)?;
             let parent_main_ids: Vec<TaskId> = all_now
                 .iter()
                 .filter(|t| match &t.on_failure {

@@ -68,7 +68,7 @@ fn store_list_failure_log(consecutive: u32) -> StoreListFailureLog {
 
 struct RunnerControl {
     owner: std::sync::Weak<crate::task_waker::TaskWakerHub>,
-    stop_tx: mpsc::Sender<()>,
+    stop_tx: Arc<mpsc::SyncSender<()>>,
     /// 정지 요청 표시. 러너 스레드의 executor도 같은 값을 읽어 tick 안에서 남은 dispatch를 멈춘다.
     stopping: Arc<AtomicBool>,
     crashed: Arc<AtomicBool>,
@@ -79,11 +79,8 @@ struct RunnerControl {
 impl RunnerControl {
     fn request_stop(&self) {
         if !self.stopping.swap(true, Ordering::AcqRel) {
-            #[expect(
-                clippy::let_underscore_must_use,
-                reason = "The receiving session or event loop may have already ended."
-            )]
-            let _ = self.stop_tx.send(()); // A finished receiver already needs no stop signal.
+            // 이미 신호가 있으면 다음 루프에서 stopping을 읽는다.
+            let _wake = self.stop_tx.try_send(());
         }
     }
     fn observe_join(&self) -> RunnerStopObservation {
@@ -277,7 +274,9 @@ impl RunnerRegistry {
             }
         }
         threads.remove(&workspace_id);
-        let (stop_tx, stop_rx) = mpsc::channel();
+        let (tx, stop_rx) = mpsc::sync_channel(1);
+        let stop_tx = Arc::new(tx);
+        ctx.task_waker_hub.register_runner(workspace_id, &stop_tx);
         let stopping = Arc::new(AtomicBool::new(false));
         let thread_stopping = stopping.clone();
         let crashed = Arc::new(AtomicBool::new(false));
@@ -1085,14 +1084,12 @@ fn run_loop(
     stopping: Arc<AtomicBool>,
     list_failures: &AtomicU32,
 ) {
-    if ctx.scope_stopping.load(Ordering::Acquire)
-        || !matches!(stop_rx.try_recv(), Err(mpsc::TryRecvError::Empty))
-    {
+    if ctx.scope_stopping.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
         return;
     }
     let reloaded = purge_and_reload_on_restart(&ctx, workspace_id);
     crate::budget::runner_presence(&ctx, workspace_id, false);
-    let executor = HostExecutor::new(ctx.clone()).with_stop_signal(stopping);
+    let executor = HostExecutor::new(ctx.clone()).with_stop_signal(stopping.clone());
     let mut runner = RunnerLoop::new(executor);
     let mut reports = CompletionReports::default();
     for (task_id, handle) in reloaded {
@@ -1102,9 +1099,7 @@ fn run_loop(
     let mut last_judge = std::time::Instant::now();
     let mut budget_prune_at = 0;
     loop {
-        if ctx.scope_stopping.load(Ordering::Acquire)
-            || !matches!(stop_rx.try_recv(), Err(mpsc::TryRecvError::Empty))
-        {
+        if ctx.scope_stopping.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
             break;
         }
         // 만료 작업의 종결 상태를 이번 snapshot에서도 보고 handle·점유를 정리할 수 있도록 먼저 처리한다.
@@ -1158,9 +1153,27 @@ fn run_loop(
             move |ws, id, c, n| reports.report(&ctx_for_res, ws, id, c, n),
         );
 
-        match stop_rx.recv_timeout(TICK_INTERVAL) {
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => continue,
+        // 외부 폴링과 유실 복구는 계속한다. 대기 중인 후처리의 기한은 앞당겨 반영한다.
+        let idle = runner.running.is_empty()
+            && runner.spawned.is_empty()
+            && snapshot.iter().all(|t| t.state.is_terminal())
+            && list_failures.load(Ordering::Relaxed) == 0;
+        let mut timeout = if idle {
+            crate::workflow_run::JUDGE_INTERVAL.saturating_sub(last_judge.elapsed())
+        } else {
+            TICK_INTERVAL
+        };
+        let at = now_ms();
+        for handle in runner.running.values() {
+            if let DispatchHandle::PostprocessPending { not_before_ms, .. } = handle
+                && *not_before_ms > now
+            {
+                timeout = timeout.min(Duration::from_millis(not_before_ms.saturating_sub(at)));
+            }
+        }
+        match stop_rx.recv_timeout(timeout) {
+            Err(RecvTimeoutError::Disconnected) => break,
+            Ok(()) | Err(RecvTimeoutError::Timeout) => continue,
         }
     }
     crate::budget::runner_presence(&ctx, workspace_id, true);
@@ -2163,7 +2176,8 @@ mod lifecycle_tests {
         owner: &Arc<crate::task_waker::TaskWakerHub>,
     ) -> (Arc<RunnerControl>, mpsc::Sender<()>) {
         let (release_tx, release_rx) = mpsc::channel();
-        let (stop_tx, _stop_rx) = mpsc::channel();
+        let (tx, _stop_rx) = mpsc::sync_channel(1);
+        let stop_tx = Arc::new(tx);
         let join = thread::spawn(move || {
             release_rx.recv().expect("release test worker");
         });

@@ -177,6 +177,43 @@ impl<'a> TaskStore<'a> {
         Ok(out)
     }
 
+    /// 실행에 선언된 v2 작업은 id가 실행 id로 시작한다. 동적으로 생긴 inline fallback은 v1이다.
+    pub(super) fn run_tasks(&self, ws: WorkspaceId, run: &str) -> Result<Vec<Task>> {
+        let scope = Scope::Workspace(ws);
+        let prefix = format!("{TYPED_TASK_KEY_PREFIX}{run}.");
+        let mut tasks = Vec::new();
+        for entry in self.mem.list(
+            &scope,
+            &ListOpts {
+                prefix: Some(prefix),
+                ..Default::default()
+            },
+        )? {
+            let task = decode_typed_record(entry.value, &entry.key)?;
+            if super::workflow::run::run_of(&task) == Some(run) {
+                tasks.push(task);
+            }
+        }
+        if tasks.is_empty()
+            || tasks.iter().any(|t| {
+                matches!(
+                    t.on_failure,
+                    OnFailure::Fallback {
+                        inline: Some(_),
+                        ..
+                    }
+                )
+            })
+        {
+            return Ok(self
+                .list(ws)?
+                .into_iter()
+                .filter(|t| super::workflow::run::run_of(t) == Some(run))
+                .collect());
+        }
+        Ok(tasks)
+    }
+
     /// task 삭제 (드물게 사용; 보통은 Cancelled 상태로 유지).
     pub fn delete(&mut self, workspace_id: WorkspaceId, id: &TaskId) -> Result<()> {
         let scope = Scope::Workspace(workspace_id);

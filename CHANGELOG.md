@@ -19,6 +19,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- [워크플로 러너](docs/dev-guide/agent-runner.md)가 작업 접수와 완료, 하위 실행 생성 직후 깨어나 후속 작업을 진행한다.
+
 ### Added
 
 - [워크플로 목록](docs/features/agent-collaboration/screens/workflow-list-popup.md)에서 조치가 필요한 작업을 걸러 보고, 실행 목록·작업 상세·보고서에서 대기 시간과 실행 시간을 따로 확인할 수 있다.

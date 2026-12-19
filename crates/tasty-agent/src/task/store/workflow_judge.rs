@@ -15,7 +15,7 @@ use super::super::workflow::record::{
     self, Blocking, HeadJob, JobRecord, NotStarted, RunHead, RunState,
 };
 use super::super::workflow::result;
-use super::super::workflow::run::{JobState, RUN_RECORD_FORMAT, StartWhen, job_of, run_of};
+use super::super::workflow::run::{JobState, RUN_RECORD_FORMAT, StartWhen, job_of};
 use super::super::workflow::staged::StagedMemory;
 use super::super::{SkipReason, TASK_GRAPH_RECORD_FORMAT, Task, TaskId, TaskState};
 use super::{TaskStore, WorkflowPlan, graph_key};
@@ -187,11 +187,7 @@ impl TaskStore<'_> {
                 );
                 break;
             }
-            let tasks: Vec<Task> = self
-                .list(ws)?
-                .into_iter()
-                .filter(|t| run_of(t) == Some(run_id))
-                .collect();
+            let tasks = self.run_tasks(ws, run_id)?;
             let mut changed = false;
             for job in &head.jobs {
                 changed |= self.judge_job(ws, run_id, &head, job, &tasks, now_ms, &mut report)?;
@@ -334,9 +330,11 @@ impl TaskStore<'_> {
                 &MemoryValue::Json(activation),
                 &PutOpts::default(),
             )?;
+            // 실행 안의 그래프는 다른 job의 task를 직접 참조하지 않는다.
+            let mut own: Vec<_> = job_tasks.into_iter().cloned().collect();
             report
                 .tasks
-                .extend(self.settle_graph_tasks(ws, &ids, now_ms)?);
+                .extend(self.settle_waiting(ws, &mut own, &ids, now_ms)?);
             rec.state = JobState::Active;
             rec.opened_at = Some(now_ms);
             report.opened.push(job.id.clone());

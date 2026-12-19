@@ -64,7 +64,14 @@ impl TerminalRecovery {
     /// Queue a strong read after the submitted mutation, including an unanswered mutation.
     /// Targets are read when this request executes, after the mutation has populated them.
     pub fn schedule(&self, access: &MemoryAccess) {
+        self.wake_runners();
         self.schedule_attempt(access, 3);
+    }
+
+    pub(crate) fn wake_runners(&self) {
+        for t in self.targets() {
+            t.hub.wake_runner(t.workspace);
+        }
     }
 
     fn schedule_attempt(&self, access: &MemoryAccess, remaining: u8) {
@@ -229,6 +236,7 @@ fn deliver(confirmed: Confirmed, access: &MemoryAccess) {
                     Some((acked, judged_terminal)) => {
                         if acked {
                             hub.confirm_ack(workspace, &token);
+                            hub.wake_runner(workspace);
                         }
                         if judged_terminal {
                             let next = TerminalRecovery::default();

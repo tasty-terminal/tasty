@@ -268,6 +268,7 @@ impl HostExecutor {
                     .map_err(|e| format!("Run stderr drain spawn '{program}': {e}"))?;
                 let result_cell: Arc<Mutex<Option<PollOutcome>>> = Arc::new(Mutex::new(None));
                 let cell_clone = result_cell.clone();
+                let hub = self.ctx.task_waker_hub.clone();
                 let mem_clone = self.ctx.memory.clone();
                 let task_id_clone = task.id.clone();
                 let ws = task.workspace_id;
@@ -316,6 +317,7 @@ impl HostExecutor {
                             "agent run result cell",
                             &RUN_RESULT_POISON_REPORTED,
                         ) = Some(outcome);
+                        hub.wake_runner(ws);
                     })
                     .map_err(|e| format!("Run watcher spawn '{program}': {e}"))?;
                 self.shell_children.insert(

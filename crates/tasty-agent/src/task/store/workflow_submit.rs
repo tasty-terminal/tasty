@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use serde_json::{Value, json};
-use tasty_memory::{ListOpts, Scope};
+use tasty_memory::Scope;
 use tasty_utils::id::WorkspaceId;
 
 use super::super::binding::{JobDocTypes, schema_at, source_schema_of};
@@ -83,7 +83,7 @@ impl TaskStore<'_> {
         spec: WorkflowSpec,
         now_ms: u64,
     ) -> Result<WorkflowPlan> {
-        self.plan_definition(workspace_id, spec, now_ms, false)
+        self.plan_definition(workspace_id, spec, now_ms, false, &self.list(workspace_id)?)
     }
 
     pub(super) fn plan_definition(
@@ -92,6 +92,7 @@ impl TaskStore<'_> {
         spec: WorkflowSpec,
         now_ms: u64,
         template: bool,
+        existing: &[Task],
     ) -> Result<WorkflowPlan> {
         if spec.contract_version != contract::TASK_CONTRACT_V2 {
             return Err(workflow_error(
@@ -130,7 +131,7 @@ impl TaskStore<'_> {
         }
 
         let (inputs_type, inputs) = workflow_inputs(&spec, template)?;
-        let existing = self.list(workspace_id)?;
+
         let mut taken: HashSet<TaskId> = HashSet::new();
         let mut doc_types = JobDocTypes::new();
         let mut planned: Vec<Option<JobPlan>> = vec![None; spec.jobs.len()];
@@ -146,9 +147,9 @@ impl TaskStore<'_> {
                 durability: spec.durability,
                 created_by_surface: spec.created_by_surface,
             };
-            self.prepare_calls(workspace_id, now_ms, &mut graph_spec, &at)?;
+            self.prepare_calls(workspace_id, now_ms, &mut graph_spec, &at, existing)?;
             let scope = PlanScope {
-                existing: &existing,
+                existing,
                 taken: &taken,
                 member: Some(JobMember {
                     run_id: &run_id,
@@ -227,20 +228,14 @@ impl TaskStore<'_> {
 
     /// 이 workspace 에 아직 없는 실행 id. `w-<ms>-<순번>`.
     fn unused_run_id(&self, workspace_id: WorkspaceId, now_ms: u64) -> Result<String> {
-        let heads = self.mem.list(
-            &Scope::Workspace(workspace_id),
-            &ListOpts {
-                prefix: Some(RUN_KEY_PREFIX.to_string()),
-                ..Default::default()
-            },
-        )?;
+        let scope = Scope::Workspace(workspace_id);
         loop {
             let id = format!(
                 "w-{now_ms}-{:06}",
                 self.seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
             );
             let key = format!("{RUN_KEY_PREFIX}{id}");
-            if !heads.iter().any(|h| h.key == key) {
+            if self.mem.get(&scope, &key)?.is_none() {
                 return Ok(id);
             }
         }

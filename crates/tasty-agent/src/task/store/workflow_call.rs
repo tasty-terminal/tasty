@@ -6,7 +6,7 @@ use super::{
 };
 use crate::task::types::{FieldSchema, TypeDefs, TypeKind, TypeSchema};
 use crate::task::workflow::{
-    call::{Call, Parent},
+    call::{Call, Parent, Progress},
     record::{self, RunHead, RunState},
     run::{self, JobState, WorkflowSpec},
     staged::StagedMemory,
@@ -133,6 +133,7 @@ impl TaskStore<'_> {
         now: u64,
         graph: &mut TaskGraphSpec,
         at: &str,
+        existing: &[Task],
     ) -> Result<()> {
         for (i, task) in graph.tasks.iter_mut().enumerate() {
             let loc = format!("{at}/graph/tasks/{i}/command");
@@ -155,7 +156,7 @@ impl TaskStore<'_> {
             })?;
             let defs = TypeDefs::new(spec.types.clone());
             let plan = self
-                .plan_definition(ws, spec, now, true)
+                .plan_definition(ws, spec, now, true, existing)
                 .map_err(|e| nested_error(e, &loc))?;
             let job = plan.jobs.iter().find(|j| j.id == call.job).ok_or_else(|| {
                 workflow_error(
@@ -202,6 +203,24 @@ impl TaskStore<'_> {
         attempt: &str,
         now: u64,
     ) -> Result<Option<Value>> {
+        self.advance_workflow_call(ws, id, attempt, now, &mut Progress::default())
+    }
+
+    pub fn advance_workflow_call(
+        &mut self,
+        ws: u32,
+        id: &TaskId,
+        attempt: &str,
+        now: u64,
+        progress: &mut Progress,
+    ) -> Result<Option<Value>> {
+        if progress.attempt != attempt {
+            *progress = Progress {
+                attempt: attempt.into(),
+                ..Progress::default()
+            };
+        }
+        progress.started = false;
         let task = self
             .get(ws, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
@@ -216,27 +235,42 @@ impl TaskStore<'_> {
             run::run_of(&task).ok_or_else(|| invalid("workflow call requires a stored run"))?;
         let mut head =
             record::read_head(self.mem, ws, run)?.ok_or_else(|| invalid("missing parent run"))?;
-        let children = head.children.get(attempt).cloned().unwrap_or_default();
+        let children = head
+            .children
+            .get(attempt)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let first = if call.repeat.is_some() {
+            children.len().saturating_sub(1)
+        } else {
+            0
+        };
+        let mut pending = 0;
+        for (i, child) in children.iter().enumerate().skip(first) {
+            if progress.done.contains(&i) {
+                continue;
+            }
+            let h = record::read_head(self.mem, ws, child)?
+                .ok_or_else(|| invalid(format!("missing child {child}")))?;
+            if h.state == RunState::Open {
+                pending += 1;
+            } else {
+                progress.done.insert(i);
+            }
+        }
+        if pending > 0
+            && call
+                .foreach
+                .as_ref()
+                .is_none_or(|each| each.concurrency.is_none_or(|limit| pending >= limit.get()))
+        {
+            return Ok(None);
+        }
         let input = task
             .input_snapshot
             .as_ref()
             .map(|s| s.value.to_wire())
             .unwrap_or_else(|| json!({}));
-        let mut results = Vec::new();
-        let mut pending = 0;
-        let mut failed = Vec::new();
-        for (i, child) in children.iter().enumerate() {
-            let h = record::read_head(self.mem, ws, child)?
-                .ok_or_else(|| invalid(format!("missing child {child}")))?;
-            if h.state == RunState::Open {
-                pending += 1;
-                continue;
-            }
-            match self.child_result(ws, &h, &call.job)? {
-                Ok(value) => results.push(value),
-                Err(reason) => failed.push(format!("{i} ({child}): {reason}")),
-            }
-        }
         let mut next = Vec::new();
         if let Some(each) = &call.foreach {
             let mut common = input;
@@ -256,6 +290,16 @@ impl TaskStore<'_> {
                 next.push(values);
             }
             if children.len() == items.len() && pending == 0 {
+                let mut results = Vec::with_capacity(children.len());
+                let mut failed = Vec::new();
+                for (i, child) in children.iter().enumerate() {
+                    let h = record::read_head(self.mem, ws, child)?
+                        .ok_or_else(|| invalid(format!("missing child {child}")))?;
+                    match self.child_result(ws, &h, &call.job)? {
+                        Ok(value) => results.push(value),
+                        Err(reason) => failed.push(format!("{i} ({child}): {reason}")),
+                    }
+                }
                 return if failed.is_empty() {
                     Ok(Some(Value::Array(results)))
                 } else {
@@ -265,11 +309,12 @@ impl TaskStore<'_> {
                     )))
                 };
             }
-        } else if pending > 0 {
-            return Ok(None);
-        } else if !failed.is_empty() {
-            return Err(invalid(format!("child {}", failed[0])));
-        } else if let Some(mut output) = results.pop() {
+        } else if let Some(child) = children.last() {
+            let h = record::read_head(self.mem, ws, child)?
+                .ok_or_else(|| invalid(format!("missing child {child}")))?;
+            let mut output = self
+                .child_result(ws, &h, &call.job)?
+                .map_err(|reason| invalid(format!("child {first} ({child}): {reason}")))?;
             let Some(repeat) = call.repeat else {
                 return Ok(Some(output));
             };
@@ -294,6 +339,7 @@ impl TaskStore<'_> {
         }
         if !next.is_empty() {
             self.start_children(&task, &mut head, attempt, &call.definition, next, now)?;
+            progress.started = true;
         }
         Ok(None)
     }
@@ -331,11 +377,14 @@ impl TaskStore<'_> {
         let mut staged = StagedMemory::new(self.mem);
         let mut store = TaskStore::new(&mut staged, self.owner.clone(), self.seq);
         let children = head.children.entry(attempt.to_owned()).or_default();
+        let template = WorkflowSpec::from_json(definition)?;
+        // 같은 묶음의 형제는 각자 고유한 실행 id를 받고 서로의 작업을 참조할 수 없다.
+        let existing = store.list(ws)?;
         for inputs in values {
-            let mut spec = WorkflowSpec::from_json(definition)?;
+            let mut spec = template.clone();
             spec.input_values = Some(inputs);
             spec.created_by_surface = task.created_by_surface;
-            let plan = store.plan_workflow(ws, spec, now)?;
+            let plan = store.plan_definition(ws, spec, now, false, &existing)?;
             store.submit_workflow(&plan)?;
             let mut child = record::read_head(store.mem, ws, &plan.run_id)?
                 .ok_or_else(|| invalid("child record missing"))?;

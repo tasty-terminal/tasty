@@ -325,7 +325,10 @@ TaskScope의 Drop은 task 취소가 아니다. runner stop도 task 상태를 바
 
 scope 전체 stop 뒤에는 같은 scope의 늦은 runner 시작을 거절한다. 이미 등록된 hook wait와 awaiter는 지우지 않으며, 늦은 hook 완료도 등록 당시의 `TaskWakerHub`와 `agent_seq`로 전달한다. 현재 선택된 다른 Engine의 허브로 재해소하지 않는다.
 
-thread 본문은 `RunnerLoop::tick` + 500ms `recv_timeout`. tick 안 memory lock 은 *짧은 구간* 만(list → release → dispatch/poll(lock 밖) → re-lock for set_state) — 사용자 CLI 동시 호출과 락 경합 최소화.
+러너 스레드는 `RunnerLoop::tick` 뒤 워크스페이스별 신호를 기다린다. 제출 판정과 상태 전이, 하위 실행 생성과 종결 확인, 명령·전처리·후처리·원격 실행 결과가 준비되면 저장 또는 결과 게시 뒤 깨운다. 이미 한 건이 대기 중이면 추가 신호를 합친다. 같은 작업을 다시 시작하지 않도록 다음 tick이 저장된 회차와 handle을 확인한다. 외부 조회와 유실 복구를 위한 대기 상한은 작업이 있을 때 500ms이며, 후처리 재시도 기한이 먼저 오면 그때 깬다. 모두 종결된 유휴 상태에서는 다음 열린 실행 재판정까지 최대 5초를 기다린다. 정지 요청은 같은 신호로 대기를 깨우고 별도 정지 표시가 우선한다.
+
+하위 호출은 회차별로 완료된 순번을 실행기 메모리에 보관한다. 재시작하면 저장된 연결로 다시 채운다. 조건 반복은 마지막 실행만 읽고 목록은 모두 끝날 때 결과를 입력 순서로 조립한다. 같은 묶음에서 정의를 한 번 파싱하고 기존 작업 목록을 공유한다. 실행 판정은 해당 실행에 속한 작업을 읽으며 실행 도중 생기는 inline fallback은 전체 목록에서도 찾는다.
+ tick 안 memory lock 은 *짧은 구간* 만(list → release → dispatch/poll(lock 밖) → re-lock for set_state) — 사용자 CLI 동시 호출과 락 경합 최소화.
 
 정지 신호는 tick 앞과 tick 뒤의 `recv_timeout` 에서 받고, tick 안에서는 Ready task 를 하나 dispatch 하기 전마다 `TaskExecutor::stop_requested` 로 다시 확인한다. 참이면 남은 Ready task 를 보내지 않고 tick 을 끝낸다. Custom dispatch 하나는 메인 스레드의 응답을 최대 5초(`HOST_DISPATCH_TIMEOUT`) 기다리므로, tick 끝에서만 정지를 보면 정지가 Ready task 수 × 5초만큼 늦어진다. `HostExecutor` 는 `RunnerControl` 의 정지 표시와 scope 정지 표시를 읽는다. 이미 시작한 dispatch 하나는 그 상한 안에 끝난다.
 

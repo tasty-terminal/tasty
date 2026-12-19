@@ -37,12 +37,21 @@ impl HostExecutor {
                 poll_params.as_str().unwrap_or_default().to_owned(),
             );
             let now = now_ms();
+            let progress = self.calls.remove(task_id).unwrap_or_default();
             return match self.ctx.with_memory(move |mem| {
-                tasty_agent::TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-                    .poll_workflow_call(ws, &id, &attempt, now)
+                let mut cursor = progress.clone();
+                let output = tasty_agent::TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                    .advance_workflow_call(ws, &id, &attempt, now, &mut cursor)?;
+                Ok::<_, tasty_agent::AgentError>((output, cursor))
             }) {
-                Ok(None) => PollOutcome::Active,
-                Ok(Some(value)) => PollOutcome::Done(TaskResult {
+                Ok((None, cursor)) => {
+                    if cursor.started {
+                        self.ctx.task_waker_hub.wake_runner(ws);
+                    }
+                    self.calls.insert(task_id.clone(), cursor);
+                    PollOutcome::Active
+                }
+                Ok((Some(value), _)) => PollOutcome::Done(TaskResult {
                     exit_code: None,
                     output: Some(value),
                     error: None,

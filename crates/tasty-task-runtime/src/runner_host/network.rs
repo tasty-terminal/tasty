@@ -86,13 +86,18 @@ impl Flight {
         ticket: &Value,
         resume: Option<Placed>,
         here: Option<HostIpcInjector>,
+        hub: Arc<crate::task_waker::TaskWakerHub>,
+        ws: u32,
     ) -> Result<Self, String> {
         let status = Arc::new(Mutex::new(Status::Working(json!({"state": "placing"}))));
         let stop = Arc::new(AtomicBool::new(false));
         let (cell, flag, ticket) = (status.clone(), stop.clone(), ticket.clone());
         thread::Builder::new()
             .name(format!("machine-task-{id}"))
-            .spawn(move || fly(&ticket, resume, &cell, &flag, here.as_ref()))
+            .spawn(move || {
+                fly(&ticket, resume, &cell, &flag, here.as_ref());
+                hub.wake_runner(ws);
+            })
             .map_err(|e| format!("machine task thread: {e}"))?;
         Ok(Self {
             status,
@@ -471,7 +476,14 @@ impl HostExecutor {
             "key": format!("placed:{}:{}:{attempt}", task.workspace_id, task.id),
             "params": params,
         });
-        let flight = Flight::start(&task.id, &ticket, None, self.ctx.host_ipc.get().cloned())?;
+        let flight = Flight::start(
+            &task.id,
+            &ticket,
+            None,
+            self.ctx.host_ipc.get().cloned(),
+            self.ctx.task_waker_hub.clone(),
+            task.workspace_id,
+        )?;
         self.placements.insert(task.id.clone(), flight);
         Ok(DispatchHandle::PolledDispatch {
             workspace_id: task.workspace_id,
@@ -499,7 +511,14 @@ impl HostExecutor {
     pub(super) fn poll_network(&mut self, id: &TaskId, ws: u32, ticket: &Value) -> PollOutcome {
         if !self.placements.contains_key(id) {
             let resume = self.recorded_placement(ws, id);
-            match Flight::start(id, ticket, resume, self.ctx.host_ipc.get().cloned()) {
+            match Flight::start(
+                id,
+                ticket,
+                resume,
+                self.ctx.host_ipc.get().cloned(),
+                self.ctx.task_waker_hub.clone(),
+                ws,
+            ) {
                 Ok(flight) => {
                     self.placements.insert(id.clone(), flight);
                 }

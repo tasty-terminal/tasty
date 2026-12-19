@@ -104,6 +104,8 @@ impl HostExecutor {
         let result = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicU8::new(process::STOP_NONE));
         let (cell, flag) = (result.clone(), stop.clone());
+        let hub = self.ctx.task_waker_hub.clone();
+        let ws = task.workspace_id;
         // 스레드를 만들지 못하면 프로세스는 Started 의 drop 에서 정리된다.
         thread::Builder::new()
             .name(format!("agent-preprocess-pid{pid}"))
@@ -119,6 +121,7 @@ impl HostExecutor {
                     "agent preprocess result cell",
                     &RESULT_POISON_REPORTED,
                 ) = Some(outcome);
+                hub.wake_runner(ws);
             })
             .map_err(|e| format!("{PREPROCESS_FAILED}: watcher thread: {e}"))?;
         self.preprocesses.insert(

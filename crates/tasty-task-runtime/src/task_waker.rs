@@ -57,6 +57,7 @@ type DeliveryRegistry = HashMap<String, (u32, Arc<Mutex<bool>>)>;
 
 #[derive(Default)]
 pub struct TaskWakerHub {
+    runners: Mutex<HashMap<u32, std::sync::Weak<std::sync::mpsc::SyncSender<()>>>>,
     waiters: Mutex<Waiters>,
     delivered: Mutex<DeliveryRegistry>,
     /// 조회 후 즉시 반환하거나 시간 초과한 대기자만 골라 지우는 데 쓴다.
@@ -66,6 +67,28 @@ pub struct TaskWakerHub {
 }
 
 impl TaskWakerHub {
+    pub(crate) fn register_runner(&self, ws: u32, tx: &Arc<std::sync::mpsc::SyncSender<()>>) {
+        let mut runners = tasty_utils::poison::recover_mutex(
+            self.runners.lock(),
+            "workspace runner signals",
+            &TASK_WAKER_POISONED,
+        );
+        runners.retain(|_, entry| entry.strong_count() != 0);
+        runners.insert(ws, Arc::downgrade(tx));
+    }
+
+    // 한 번의 재조회로 그동안 커밋된 변경 전체를 본다. writer와 watcher는 기다리지 않는다.
+    pub(crate) fn wake_runner(&self, ws: u32) {
+        let runners = tasty_utils::poison::recover_mutex(
+            self.runners.lock(),
+            "workspace runner signals",
+            &TASK_WAKER_POISONED,
+        );
+        if let Some(tx) = runners.get(&ws).and_then(std::sync::Weak::upgrade) {
+            let _wake = tx.try_send(());
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn retained_delivery_count(&self) -> usize {
         self.delivered.lock().unwrap().len()
@@ -86,6 +109,7 @@ impl TaskWakerHub {
 
     pub fn with_feed(feed: std::sync::Arc<crate::event_feed::AgentEventQueue>) -> Self {
         Self {
+            runners: Mutex::default(),
             waiters: Mutex::new(HashMap::new()),
             delivered: Mutex::new(HashMap::new()),
             next_waiter: std::sync::atomic::AtomicU64::new(0),
@@ -430,6 +454,31 @@ mod tests {
         let out = hub.await_terminal(1, &"t-1".to_string(), Some(2_000), || None);
         assert!(matches!(out, AwaitOutcome::NotFound), "{out:?}");
         assert!(hub.lock_recovering().is_empty());
+    }
+
+    #[test]
+    fn runner_wakes_are_scoped_coalesced_and_replaceable() {
+        let hub = TaskWakerHub::new();
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let tx = Arc::new(tx);
+        hub.register_runner(1, &tx);
+        hub.wake_runner(2);
+        assert!(rx.try_recv().is_err());
+        for _ in 0..100 {
+            hub.wake_runner(1);
+        }
+        assert_eq!(rx.try_recv(), Ok(()));
+        assert!(rx.try_recv().is_err());
+        drop(tx);
+        assert_eq!(
+            rx.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Disconnected)
+        );
+        let (next, rx) = std::sync::mpsc::sync_channel(1);
+        let next = Arc::new(next);
+        hub.register_runner(1, &next);
+        hub.wake_runner(1);
+        assert_eq!(rx.try_recv(), Ok(()));
     }
 
     #[test]

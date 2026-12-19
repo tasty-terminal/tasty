@@ -15,6 +15,14 @@ pub struct Parent {
     pub index: usize,
 }
 
+/// 실행기가 기억하는 완료 위치. 재시작 때 저장된 자식 연결에서 다시 채운다.
+#[derive(Clone, Default)]
+pub struct Progress {
+    pub(crate) attempt: String,
+    pub(crate) done: std::collections::BTreeSet<usize>,
+    pub started: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Call {
