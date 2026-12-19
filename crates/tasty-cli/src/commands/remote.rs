@@ -93,12 +93,12 @@ pub enum RemoteCommands {
         #[cfg_attr(not(debug_assertions), arg(required = true))]
         profile: Option<String>,
         /// Disable automatic reconnection (by default the session reconnects
-        /// with backoff when SSH drops).
+        /// with backoff when the connection drops).
         #[arg(long)]
         no_reconnect: bool,
         /// Ask the local GUI to become the client and rebuild the remote
-        /// workspace as a mirror, without moving focus. The GUI opens the profile's
-        /// tunnel and waits for the result. Use --workspace, --new-workspace, or a terminal ID with --reverse.
+        /// workspace as a mirror, without moving focus. The GUI connects with the
+        /// profile and waits for the result. Use --workspace, --new-workspace, or a terminal ID with --reverse.
         #[arg(long)]
         into_gui: bool,
         /// Offer one local workspace or terminal to a saved peer.
@@ -131,24 +131,29 @@ pub enum RemoteCommands {
     },
     /// Check whether a remote tasty instance is alive over SSH.
     ///
-    /// Find the remote port using `tasty port` or the port file, open an `ssh -L`
-    /// tunnel, and send a `system.info` request. A successful response confirms that
-    /// the instance is reachable. A connection failure, timeout, invalid response,
-    /// or error response means the check failed; it does not by itself show that
-    /// the server stopped. Argument names match `remote attach`.
+    /// Find the remote connection record using `tasty port --record` or the
+    /// record file, open an `ssh -L` tunnel, and send a `workspace.overview`
+    /// request. A successful response confirms that the instance is reachable. A
+    /// connection failure, timeout, invalid response, or error response means the
+    /// check failed; it does not by itself show that the server stopped. The
+    /// check also fails if the remote publishes only a port number, as older
+    /// versions do. Argument names match `remote attach`.
     Check {
         /// Saved tasty-attach profile name.
         #[arg(long, required = true)]
         profile: Option<String>,
     },
-    /// List the workspaces of a remote tasty instance over SSH.
+    /// List the workspaces of a remote tasty instance over SSH or a loopback
+    /// port.
     ///
-    /// Connects to the attach profile, fetches the remote
-    /// `workspace.list` and `attach.list`, and merges them: each workspace is
-    /// reported with its id, name, pane count, busy flag, and whether another
-    /// client has it attached. Use this to discover the workspace id that
-    /// `remote attach --workspace` expects. Read-only; the local user's state
-    /// (focus etc.) is untouched.
+    /// Connects to the attach profile and asks the remote for
+    /// `workspace.overview`: each workspace is reported with its id, name, pane
+    /// count, number of busy surfaces, and whether another client has it
+    /// attached. A loopback profile (`127.0.0.1:PORT`, `localhost:PORT` or
+    /// `[::1]:PORT`) connects directly to that port without an SSH tunnel; any
+    /// other profile connects over SSH. Use this to discover the workspace id
+    /// that `remote attach --workspace` expects. Read-only; the local user's
+    /// state (focus etc.) is untouched.
     ///
     /// The local IPC method `remote.workspaces` exposes the same capability.
     Workspaces {
@@ -160,13 +165,16 @@ pub enum RemoteCommands {
         #[arg(long)]
         json: bool,
     },
-    /// Create a new workspace on a remote tasty instance over SSH.
+    /// Create a new workspace on a remote tasty instance over SSH or a loopback
+    /// port.
     ///
-    /// The write-side counterpart of `remote workspaces`. Pass the printed id
-    /// to `tasty remote attach --workspace <id>` to create a workspace remotely
-    /// and attach to it in one go. The remote's active workspace does not
-    /// change. To also mirror it in the local GUI, use
-    /// `tasty remote attach --into-gui --new-workspace`.
+    /// The write-side counterpart of `remote workspaces`. A loopback profile
+    /// (`127.0.0.1:PORT`, `localhost:PORT` or `[::1]:PORT`) connects directly to
+    /// that port without an SSH tunnel; any other profile connects over SSH. Pass
+    /// the printed id to `tasty remote attach --workspace <id>` to create a
+    /// workspace remotely and attach to it in one go. The remote's active
+    /// workspace does not change. To also mirror it in the local GUI, use `tasty
+    /// remote attach --into-gui --new-workspace`.
     NewWorkspace {
         /// Saved tasty-attach profile name.
         #[arg(long, required = true)]

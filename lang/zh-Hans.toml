@@ -3493,7 +3493,7 @@ help = "原始桥接模式：透传 stdin/stdout（按 Ctrl+\\ 分离）"
 help = "已保存的 tasty-attach 配置名称"
 
 [cli.help._root.remote.attach.arg.no_reconnect]
-help = "禁用自动重新连接（默认在 SSH 断开时，会话按退避策略重新连接）"
+help = "禁用自动重新连接（默认在连接断开时，会话按退避策略重新连接）"
 
 [cli.help._root.remote.attach.arg.into_gui]
 help = "在本地 GUI 中镜像远程工作区并保持焦点不变。请指定 --workspace、--new-workspace 或 --reverse 加终端 ID。命令将等待连接结果。"
@@ -3518,14 +3518,14 @@ about = "通过 SSH 检查远程 tasty 实例是否存活"
 long = """
 通过 SSH 检查远程 tasty 实例是否存活。
 
-使用 `tasty port` 或端口文件查找远程端口，打开 `ssh -L` 隧道，然后发送 `system.info` 请求。成功响应表示实例可达。连接失败、超时、无效响应或错误响应表示检查失败；仅凭这些不能判断服务器已停止。参数名称与 `remote attach` 相同。"""
+使用 `tasty port --record` 或记录文件查找远程连接记录，打开 `ssh -L` 隧道，然后发送 `workspace.overview` 请求。成功响应表示实例可达。连接失败、超时、无效响应或错误响应表示检查失败；仅凭这些不能判断服务器已停止。如果远程像旧版本那样仅发布端口号，检查也会失败。参数名称与 `remote attach` 相同。"""
 
 [cli.help._root.remote.check.arg.profile]
 help = "已保存的 tasty-attach 配置名称"
 
 [cli.help._root.remote.workspaces]
-about = "通过 SSH 列出远程 tasty 实例的工作区"
-long = "列出远程工作区、窗格数量和占用情况，并保留本地选择。\n\n使用 --profile <NAME> 选择已保存的 tasty-attach 配置。连接和端口发现设置均从配置中读取。"
+about = "通过 SSH 或回环端口列出远程 tasty 实例的工作区"
+long = "通过 SSH 或回环端口列出远程 tasty 实例的工作区。\n\n使用 attach 配置连接，向远程请求 `workspace.overview`，并输出每个工作区的 ID、名称、窗格数量、忙碌的 Surface 数量，以及是否已被其他客户端附加。回环配置（`127.0.0.1:PORT`、`localhost:PORT` 或 `[::1]:PORT`）不使用 SSH 隧道，直接连接该端口；其他配置通过 SSH 连接。可用于查找 `remote attach --workspace` 所需的工作区 ID。只读；本地用户的状态（焦点等）不变。\n\n使用 --profile <NAME> 选择已保存的 tasty-attach 配置。连接和端口发现设置均从配置中读取。\n\n本地 IPC 方法 `remote.workspaces` 提供相同功能。"
 
 [cli.help._root.remote.workspaces.arg.profile]
 help = "已保存的 tasty-attach 配置名称"
@@ -3534,11 +3534,11 @@ help = "已保存的 tasty-attach 配置名称"
 help = "输出 JSON 数组，替代供人阅读的文本（供脚本和界面调用方使用）"
 
 [cli.help._root.remote.new-workspace]
-about = "通过 SSH 在远程 tasty 实例上创建新工作区"
+about = "通过 SSH 或回环端口在远程 tasty 实例上创建新工作区"
 long = """
-通过 SSH 在远程 tasty 实例上创建新工作区。
+通过 SSH 或回环端口在远程 tasty 实例上创建新工作区。
 
-与 `remote workspaces` 对应的写入命令。将输出的 ID 传给 `tasty remote attach --workspace <id>`，即可在远程创建工作区并附加。远程的活动工作区不变。若还需在本地 GUI 中镜像，使用 `tasty remote attach --into-gui --new-workspace`。"""
+与 `remote workspaces` 对应的写入命令。回环配置（`127.0.0.1:PORT`、`localhost:PORT` 或 `[::1]:PORT`）不使用 SSH 隧道，直接连接该端口；其他配置通过 SSH 连接。将输出的 ID 传给 `tasty remote attach --workspace <id>`，即可在远程创建工作区并附加。远程的活动工作区不变。若还需在本地 GUI 中镜像，使用 `tasty remote attach --into-gui --new-workspace`。"""
 
 [cli.help._root.remote.new-workspace.arg.profile]
 help = "已保存的 tasty-attach 配置名称"
@@ -7781,7 +7781,7 @@ long = """
 
 除非在本次启动前设置了 `tasty webhook allow-external on`，否则监听器仅监听 127.0.0.1；若已设置，则监听所有 IPv4 接口，输出的 `127.0.0.1` URL 只是便于用 curl 调用的地址，任何能访问该端口的人都能访问此 Webhook。不进行任何签名验证：`--auth-token` 是一个固定的共享机密，未指定 `--auth-*` 时，任何人的请求都会触发序列。`--persistent` 将该令牌以明文写入 `~/.tasty/webhooks.toml`。
 
-HTTP 响应是在序列运行前选定的固定确认响应，因此 `200` 仅表示调用已匹配并已移交执行，绝不表示执行成功。某个步骤失败既不会阻止后续步骤，也不会改变响应，因此序列仅部分应用也是常见结果；失败仅出现在日志中。"""
+HTTP 响应是在序列运行前选定的固定确认响应，因此 `200` 仅表示调用已匹配并已移交执行，绝不表示执行成功。某个步骤失败既不会阻止后续步骤，也不会改变响应，因此序列仅部分应用也是常见结果；失败会出现在通知和日志中。"""
 
 [cli.help._root.webhook.register.arg.methods]
 help = "允许的 HTTP 方法（可重复指定）。默认为 POST"
@@ -7841,7 +7841,7 @@ about = "显示运行中监听器的端口，或保存下次启动使用的端�
 long = """
 显示运行中监听器的端口，或保存下次启动使用的端口。
 
-不带参数时，向运行中的 Tasty 查询监听器实际打开的地址、端口的选择方式（`argument`、`config` 或 `probe`），以及为下次启动保存的端口。指定端口时，将其保存到数据文件夹的 webhooks.toml；指定 `--unset` 时，移除已保存的端口。若 Tasty 未运行，则直接编辑文件并在输出中说明。两种更改均从下次启动起生效。已保存的端口属于显式指定：若无法打开，Tasty 将不启动。未保存端口且未指定 `--webhook-port` 时，Tasty 依次尝试 28429 及其后的 63 个端口，使用第一个空闲端口。"""
+不带参数时，向运行中的 Tasty 查询监听器实际打开的地址、端口的选择方式（`argument`、`config` 或 `probe`），以及为下次启动保存的端口。指定端口时，将其保存到数据文件夹的 webhooks.toml；指定 `--unset` 时，移除已保存的端口。若 Tasty 未运行，则直接编辑文件并在输出中说明。两种更改均从下次启动起生效。已保存的端口属于显式指定：若无法打开，Tasty 将在不启用监听器的情况下运行，并留下警告通知。未保存端口且未指定 `--webhook-port` 时，Tasty 依次尝试 28429 及其后的 63 个端口，使用第一个空闲端口。"""
 
 [cli.help._root.webhook.port.arg.port]
 help = "要保存的端口（1-65535）"

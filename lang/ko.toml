@@ -3434,7 +3434,7 @@ help = "원시 브리지 모드: stdin/stdout 그대로 전달(Ctrl+\\\\로 deta
 help = "저장된 tasty-attach 프로필 이름"
 
 [cli.help._root.remote.attach.arg.no_reconnect]
-help = "자동 재연결 비활성화(기본적으로 SSH 연결이 끊기면 지연을 늘리며 재연결)"
+help = "자동 재연결 비활성화(기본적으로 연결이 끊기면 지연을 늘리며 재연결)"
 
 [cli.help._root.remote.attach.arg.into_gui]
 help = "포커스를 옮기지 않고 로컬 GUI에 원격 워크스페이스를 미러합니다. --workspace, --new-workspace 또는 --reverse와 터미널 ID를 지정합니다. 연결 결과가 나올 때까지 기다립니다."
@@ -3456,14 +3456,14 @@ help = "`--new-workspace`로 만들 워크스페이스의 작업 디렉터리. �
 
 [cli.help._root.remote.check]
 about = "SSH로 원격 tasty 인스턴스의 생존 여부 확인"
-long = "SSH로 원격 tasty 인스턴스에 연결할 수 있는지 확인합니다.\n\n`tasty port` 또는 포트 파일로 원격 포트를 찾고 `ssh -L` 터널을 연 뒤 `system.info` 요청을 보냅니다. 성공 응답을 받아야 연결 가능하다고 판단합니다. 연결 실패, 시간 초과, 잘못된 응답, 오류 응답은 검사가 실패했다는 뜻이며 서버가 종료됐다는 증거는 아닙니다. 인자 이름은 `remote attach`와 같습니다."
+long = "SSH로 원격 tasty 인스턴스에 연결할 수 있는지 확인합니다.\n\n`tasty port --record` 또는 레코드 파일로 원격의 연결 레코드를 찾고 `ssh -L` 터널을 연 뒤 `workspace.overview` 요청을 보냅니다. 성공 응답을 받아야 연결 가능하다고 판단합니다. 연결 실패, 시간 초과, 잘못된 응답, 오류 응답은 검사가 실패했다는 뜻이며 서버가 종료됐다는 증거는 아닙니다. 원격이 옛 버전처럼 포트 번호만 게시해도 검사는 실패합니다. 인자 이름은 `remote attach`와 같습니다."
 
 [cli.help._root.remote.check.arg.profile]
 help = "저장된 tasty-attach 프로필 이름"
 
 [cli.help._root.remote.workspaces]
-about = "SSH로 원격 tasty 인스턴스의 워크스페이스 나열"
-long = "로컬 선택을 유지하면서 원격 워크스페이스 목록과 각 페인 수, 점유 상태를 조회합니다.\n\n--profile <NAME>으로 저장된 tasty-attach 프로필을 선택합니다. 접속과 포트 탐색 설정은 프로필에서 읽습니다."
+about = "SSH 또는 루프백 포트로 원격 tasty 인스턴스의 워크스페이스 나열"
+long = "SSH 또는 루프백 포트로 원격 tasty 인스턴스의 워크스페이스를 나열합니다.\n\nattach 프로필로 연결해 원격에 `workspace.overview`를 요청하고, 워크스페이스마다 ID, 이름, 페인 수, 작업 중인 서피스 수, 다른 클라이언트가 점유했는지를 출력합니다. 루프백 프로필(`127.0.0.1:PORT`, `localhost:PORT`, `[::1]:PORT`)이면 SSH 터널 없이 그 포트에 바로 연결하고, 다른 프로필이면 SSH로 연결합니다. `remote attach --workspace`에 지정할 워크스페이스 ID를 찾을 때 사용합니다. 읽기 전용이며 로컬 사용자의 상태(포커스 등)는 바뀌지 않습니다.\n\n--profile <NAME>으로 저장된 tasty-attach 프로필을 선택합니다. 접속과 포트 탐색 설정은 프로필에서 읽습니다.\n\n로컬 IPC 메서드 `remote.workspaces`도 같은 기능을 제공합니다."
 
 [cli.help._root.remote.workspaces.arg.profile]
 help = "저장된 tasty-attach 프로필 이름"
@@ -3472,8 +3472,8 @@ help = "저장된 tasty-attach 프로필 이름"
 help = "텍스트 대신 JSON 배열로 출력(스크립트나 UI에서 사용)"
 
 [cli.help._root.remote.new-workspace]
-about = "SSH로 원격 tasty 인스턴스에 새 워크스페이스 생성"
-long = "SSH로 원격 tasty 인스턴스에 새 워크스페이스를 만듭니다. `remote workspaces`로 목록을 조회하는 대신 새 항목을 생성하는 명령입니다. 출력된 ID를 `tasty remote attach --workspace <id>`에 지정하면 생성한 워크스페이스에 연결할 수 있습니다. 원격의 활성 워크스페이스는 바뀌지 않습니다. 로컬 GUI에 미러까지 하려면 `tasty remote attach --into-gui --new-workspace`를 사용합니다."
+about = "SSH 또는 루프백 포트로 원격 tasty 인스턴스에 새 워크스페이스 생성"
+long = "SSH 또는 루프백 포트로 원격 tasty 인스턴스에 새 워크스페이스를 만듭니다. `remote workspaces`로 목록을 조회하는 대신 새 항목을 생성하는 명령입니다. 루프백 프로필(`127.0.0.1:PORT`, `localhost:PORT`, `[::1]:PORT`)이면 SSH 터널 없이 그 포트에 바로 연결하고, 다른 프로필이면 SSH로 연결합니다. 출력된 ID를 `tasty remote attach --workspace <id>`에 지정하면 생성한 워크스페이스에 연결할 수 있습니다. 원격의 활성 워크스페이스는 바뀌지 않습니다. 로컬 GUI에 미러까지 하려면 `tasty remote attach --into-gui --new-workspace`를 사용합니다."
 
 [cli.help._root.remote.new-workspace.arg.profile]
 help = "저장된 tasty-attach 프로필 이름"
@@ -7518,7 +7518,7 @@ about = "인바운드 웹훅 관리 (등록/목록/정보/해제) — HTTP → I
 
 [cli.help._root.webhook.register]
 about = "인바운드 웹훅을 등록하고 발급된 URL 을 출력한다"
-long = "인바운드 웹훅을 등록하고 발급된 URL을 출력합니다.\n\n`--handler <id>`(등록된 hook handler 사용)와 `--sequence <json>`(인라인 IpcSequence 정의) 중 하나만 지정합니다. 외부 HTTP 요청은 `${body.x}` / `${header.x}` / `${query.x}`에 들어갈 값만 전달합니다.\n\n이 실행 전에 `tasty webhook allow-external on`을 설정하지 않았다면 리스너는 127.0.0.1에서만 받습니다. 설정했다면 모든 IPv4 인터페이스에서 받으며, 출력된 `127.0.0.1` URL은 curl로 부르기 편한 표기일 뿐 포트에 닿을 수 있는 누구나 이 웹훅을 부를 수 있습니다. 서명 검증은 없습니다. `--auth-token`은 고정된 공유 비밀 하나이고, `--auth-*`가 없으면 누가 요청하든 시퀀스가 실행됩니다. `--persistent`는 그 토큰을 `~/.tasty/webhooks.toml`에 평문으로 씁니다.\n\nHTTP 응답은 시퀀스를 실행하기 전에 정해집니다. `200`은 요청이 일치해 실행을 넘겼다는 뜻이며 실행 성공을 보장하지 않습니다. 단계가 실패해도 나머지 단계는 계속 실행하고 응답도 바뀌지 않으므로 일부만 적용될 수 있습니다. 실행 실패는 로그에만 남습니다."
+long = "인바운드 웹훅을 등록하고 발급된 URL을 출력합니다.\n\n`--handler <id>`(등록된 hook handler 사용)와 `--sequence <json>`(인라인 IpcSequence 정의) 중 하나만 지정합니다. 외부 HTTP 요청은 `${body.x}` / `${header.x}` / `${query.x}`에 들어갈 값만 전달합니다.\n\n이 실행 전에 `tasty webhook allow-external on`을 설정하지 않았다면 리스너는 127.0.0.1에서만 받습니다. 설정했다면 모든 IPv4 인터페이스에서 받으며, 출력된 `127.0.0.1` URL은 curl로 부르기 편한 표기일 뿐 포트에 닿을 수 있는 누구나 이 웹훅을 부를 수 있습니다. 서명 검증은 없습니다. `--auth-token`은 고정된 공유 비밀 하나이고, `--auth-*`가 없으면 누가 요청하든 시퀀스가 실행됩니다. `--persistent`는 그 토큰을 `~/.tasty/webhooks.toml`에 평문으로 씁니다.\n\nHTTP 응답은 시퀀스를 실행하기 전에 정해집니다. `200`은 요청이 일치해 실행을 넘겼다는 뜻이며 실행 성공을 보장하지 않습니다. 단계가 실패해도 나머지 단계는 계속 실행하고 응답도 바뀌지 않으므로 일부만 적용될 수 있습니다. 실행 실패는 알림과 로그에 남습니다."
 
 [cli.help._root.webhook.register.arg.methods]
 help = "허용할 HTTP 메서드(반복 가능). 기본값은 POST"
@@ -7569,7 +7569,7 @@ long = "만료된 웹훅을 한꺼번에 제거합니다(시간 초과 또는 �
 
 [cli.help._root.webhook.port]
 about = "실행 중인 리스너의 포트를 보거나, 다음 실행에 쓸 포트를 저장한다"
-long = "실행 중인 리스너의 포트를 보거나, 다음 실행에 쓸 포트를 저장합니다.\n\n인자 없이 실행하면 실행 중인 Tasty에 리스너가 실제로 연 주소와 그 포트를 정한 방법(`argument`, `config`, `probe`), 다음 실행에 쓸 저장 포트를 묻습니다. 포트를 주면 데이터 폴더의 webhooks.toml에 저장하고, `--unset`이면 저장한 포트를 지웁니다. Tasty가 실행 중이 아니면 파일을 직접 고치고 그렇게 했다고 출력합니다. 두 변경 모두 다음 실행부터 적용됩니다. 저장한 포트는 명시 지정이라 열 수 없으면 Tasty가 시작하지 않습니다. 저장한 포트도 `--webhook-port`도 없으면 28429와 그다음 63개 포트를 차례로 시도해 처음 비어 있는 포트를 씁니다."
+long = "실행 중인 리스너의 포트를 보거나, 다음 실행에 쓸 포트를 저장합니다.\n\n인자 없이 실행하면 실행 중인 Tasty에 리스너가 실제로 연 주소와 그 포트를 정한 방법(`argument`, `config`, `probe`), 다음 실행에 쓸 저장 포트를 묻습니다. 포트를 주면 데이터 폴더의 webhooks.toml에 저장하고, `--unset`이면 저장한 포트를 지웁니다. Tasty가 실행 중이 아니면 파일을 직접 고치고 그렇게 했다고 출력합니다. 두 변경 모두 다음 실행부터 적용됩니다. 저장한 포트는 명시 지정이라 열 수 없으면 Tasty는 리스너 없이 실행하고 경고 알림을 남깁니다. 저장한 포트도 `--webhook-port`도 없으면 28429와 그다음 63개 포트를 차례로 시도해 처음 비어 있는 포트를 씁니다."
 
 [cli.help._root.webhook.port.arg.port]
 help = "저장할 포트(1-65535)"

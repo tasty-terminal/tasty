@@ -25,7 +25,7 @@ pub enum WebhookCommands {
     /// runs, so `200` says the call matched and was handed off, never that it
     /// worked. A step that fails neither stops the steps after it nor changes
     /// the answer, which leaves a partly applied sequence as an ordinary
-    /// outcome; the log is the only place that failure appears.
+    /// outcome; the failure appears in a notification and in the log.
     Register {
         /// Allowed HTTP methods (repeatable). Defaults to POST.
         #[arg(long = "method", value_name = "METHOD")]
@@ -96,9 +96,10 @@ pub enum WebhookCommands {
     /// to the data folder's webhooks.toml; with `--unset`, removes the saved
     /// port. If Tasty is not running, the file is edited directly and the output
     /// says so. Either change applies from the next start. A saved port is
-    /// explicit: if it cannot be opened, Tasty does not start. Without a saved
-    /// port and without `--webhook-port`, Tasty tries 28429 and the next 63
-    /// ports and takes the first free one.
+    /// explicit: if it cannot be opened, Tasty runs without the listener and
+    /// leaves a warning notification. Without a saved port and without
+    /// `--webhook-port`, Tasty tries 28429 and the next 63 ports and takes the
+    /// first free one.
     Port {
         /// Port to save (1-65535).
         #[arg(value_parser = clap::value_parser!(u16).range(1..))]

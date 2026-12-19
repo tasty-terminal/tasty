@@ -3432,7 +3432,7 @@ help = "生のブリッジモード：stdin/stdoutをそのまま転送（Ctrl+\
 help = "保存済みの tasty-attach プロファイル名"
 
 [cli.help._root.remote.attach.arg.no_reconnect]
-help = "自動再接続を無効化（既定ではSSH切断時に待機時間を延ばしながら再接続）"
+help = "自動再接続を無効化（既定では接続の切断時に待機時間を延ばしながら再接続）"
 
 [cli.help._root.remote.attach.arg.into_gui]
 help = "フォーカスを移さずにローカル GUI でリモートのワークスペースをミラーします。--workspace、--new-workspace、または --reverse と端末 ID を指定します。接続結果を待ちます。"
@@ -3454,14 +3454,14 @@ help = "`--new-workspace` で作成するワークスペースの作業ディレ
 
 [cli.help._root.remote.check]
 about = "SSH経由でリモートtastyインスタンスの稼働を確認"
-long = "SSH 経由でリモートの tasty インスタンスに接続できるか確認します。\n\n`tasty port` またはポートファイルでリモートポートを探し、`ssh -L` トンネルを開いて `system.info` を要求します。成功応答を受け取ると接続可能と判断します。接続失敗、タイムアウト、不正な応答、エラー応答は確認に失敗したことを示しますが、それだけでサーバーの終了を意味するわけではありません。引数名は `remote attach` と同じです。"
+long = "SSH 経由でリモートの tasty インスタンスに接続できるか確認します。\n\n`tasty port --record` またはレコードファイルでリモートの接続レコードを探し、`ssh -L` トンネルを開いて `workspace.overview` を要求します。成功応答を受け取ると接続可能と判断します。接続失敗、タイムアウト、不正な応答、エラー応答は確認に失敗したことを示しますが、それだけでサーバーの終了を意味するわけではありません。リモートが古いバージョンのようにポート番号だけを公開している場合も確認は失敗します。引数名は `remote attach` と同じです。"
 
 [cli.help._root.remote.check.arg.profile]
 help = "保存済みの tasty-attach プロファイル名"
 
 [cli.help._root.remote.workspaces]
-about = "SSH経由でリモートtastyインスタンスのワークスペースを一覧表示"
-long = "ローカルの選択を維持したままリモートのワークスペース、ペイン数、占有状況を一覧表示します。\n\n--profile <NAME> で保存済みの tasty-attach プロファイルを選択します。接続とポート検出の設定はプロファイルから読み込みます。"
+about = "SSHまたはループバックポート経由でリモートtastyインスタンスのワークスペースを一覧表示"
+long = "SSH またはループバックポート経由でリモート tasty インスタンスのワークスペースを一覧表示します。\n\nattach プロファイルで接続してリモートに `workspace.overview` を要求し、ワークスペースごとに ID、名前、ペイン数、処理中のサーフェス数、別のクライアントが占有しているかどうかを出力します。ループバックのプロファイル（`127.0.0.1:PORT`、`localhost:PORT`、`[::1]:PORT`）では SSH トンネルを使わずにそのポートへ直接接続し、それ以外のプロファイルでは SSH で接続します。`remote attach --workspace` に指定するワークスペース ID を調べるときに使います。読み取り専用で、ローカルユーザーの状態（フォーカスなど）は変わりません。\n\n--profile <NAME> で保存済みの tasty-attach プロファイルを選択します。接続とポート検出の設定はプロファイルから読み込みます。\n\nローカルの IPC メソッド `remote.workspaces` も同じ機能を提供します。"
 
 [cli.help._root.remote.workspaces.arg.profile]
 help = "保存済みの tasty-attach プロファイル名"
@@ -3470,8 +3470,8 @@ help = "保存済みの tasty-attach プロファイル名"
 help = "人向けのテキストの代わりにJSON配列を出力（スクリプト・UI向け）"
 
 [cli.help._root.remote.new-workspace]
-about = "SSH経由でリモートtastyインスタンスに新しいワークスペースを作成"
-long = "SSH経由でリモートtastyインスタンスに新しいワークスペースを作成します。`remote workspaces` に対応する書き込みコマンドです。出力されたIDを `tasty remote attach --workspace <id>` に渡すと、リモートで作成後にattachできます。リモートのアクティブワークスペースは変わりません。ローカルGUIにミラーするには `tasty remote attach --into-gui --new-workspace` を使います。"
+about = "SSHまたはループバックポート経由でリモートtastyインスタンスに新しいワークスペースを作成"
+long = "SSHまたはループバックポート経由でリモートtastyインスタンスに新しいワークスペースを作成します。`remote workspaces` に対応する書き込みコマンドです。ループバックのプロファイル（`127.0.0.1:PORT`、`localhost:PORT`、`[::1]:PORT`）では SSH トンネルを使わずにそのポートへ直接接続し、それ以外のプロファイルでは SSH で接続します。出力されたIDを `tasty remote attach --workspace <id>` に渡すと、リモートで作成後にattachできます。リモートのアクティブワークスペースは変わりません。ローカルGUIにミラーするには `tasty remote attach --into-gui --new-workspace` を使います。"
 
 [cli.help._root.remote.new-workspace.arg.profile]
 help = "保存済みの tasty-attach プロファイル名"
@@ -7516,7 +7516,7 @@ about = "受信 Webhook を管理する（登録/一覧/情報/解除） — HTT
 
 [cli.help._root.webhook.register]
 about = "インバウンド Webhook を登録し、発行された URL を出力する"
-long = "インバウンド Webhook を登録し、発行された URL を出力します。\n\n`--handler <id>` (登録済み hook handler を使用) と `--sequence <json>` (インライン IpcSequence を定義) のどちらか一つを指定します。外部 HTTP リクエストは `${body.x}` / `${header.x}` / `${query.x}` に入る値だけを渡します。\n\nこの起動の前に `tasty webhook allow-external on` を設定していなければ、リスナーは 127.0.0.1 だけで待ち受けます。設定していればすべての IPv4 インターフェースで待ち受け、表示される `127.0.0.1` の URL は curl で呼びやすい表記にすぎず、ポートに到達できる誰でもこの Webhook を呼び出せます。署名検証はありません。`--auth-token` は固定の共有シークレット 1 つで、`--auth-*` がなければ誰の要求でもシーケンスが実行されます。`--persistent` はそのトークンを `~/.tasty/webhooks.toml` に平文で書き込みます。\n\nHTTP 応答はシーケンスを実行する前に決まります。`200` はリクエストが一致して実行を引き渡したという意味で、実行成功を保証しません。ステップが失敗しても残りを実行し、応答も変わらないため、一部だけ適用されることがあります。実行失敗はログにのみ残ります。"
+long = "インバウンド Webhook を登録し、発行された URL を出力します。\n\n`--handler <id>` (登録済み hook handler を使用) と `--sequence <json>` (インライン IpcSequence を定義) のどちらか一つを指定します。外部 HTTP リクエストは `${body.x}` / `${header.x}` / `${query.x}` に入る値だけを渡します。\n\nこの起動の前に `tasty webhook allow-external on` を設定していなければ、リスナーは 127.0.0.1 だけで待ち受けます。設定していればすべての IPv4 インターフェースで待ち受け、表示される `127.0.0.1` の URL は curl で呼びやすい表記にすぎず、ポートに到達できる誰でもこの Webhook を呼び出せます。署名検証はありません。`--auth-token` は固定の共有シークレット 1 つで、`--auth-*` がなければ誰の要求でもシーケンスが実行されます。`--persistent` はそのトークンを `~/.tasty/webhooks.toml` に平文で書き込みます。\n\nHTTP 応答はシーケンスを実行する前に決まります。`200` はリクエストが一致して実行を引き渡したという意味で、実行成功を保証しません。ステップが失敗しても残りを実行し、応答も変わらないため、一部だけ適用されることがあります。実行失敗は通知とログに残ります。"
 
 [cli.help._root.webhook.register.arg.methods]
 help = "許可する HTTP メソッド(繰り返し可)。既定は POST"
@@ -7567,7 +7567,7 @@ long = "期限切れの Webhook を一括削除します (時間超過または�
 
 [cli.help._root.webhook.port]
 about = "実行中のリスナーのポートを表示するか、次回の起動で使うポートを保存する"
-long = "実行中のリスナーのポートを表示するか、次回の起動で使うポートを保存します。\n\n引数なしで実行すると、実行中の Tasty に、リスナーが実際に開いたアドレスとそのポートの決め方(`argument`、`config`、`probe`)、次回の起動で使う保存済みポートを問い合わせます。ポートを指定するとデータフォルダの webhooks.toml に保存し、`--unset` なら保存済みポートを削除します。Tasty が実行されていなければファイルを直接編集し、その旨を出力します。どちらの変更も次回の起動から適用されます。保存済みポートは明示指定なので、開けなければ Tasty は起動しません。保存済みポートも `--webhook-port` もなければ、28429 から続く 63 個のポートを順に試し、最初に空いているポートを使います。"
+long = "実行中のリスナーのポートを表示するか、次回の起動で使うポートを保存します。\n\n引数なしで実行すると、実行中の Tasty に、リスナーが実際に開いたアドレスとそのポートの決め方(`argument`、`config`、`probe`)、次回の起動で使う保存済みポートを問い合わせます。ポートを指定するとデータフォルダの webhooks.toml に保存し、`--unset` なら保存済みポートを削除します。Tasty が実行されていなければファイルを直接編集し、その旨を出力します。どちらの変更も次回の起動から適用されます。保存済みポートは明示指定なので、開けなければ Tasty はリスナーなしで実行し、警告通知を残します。保存済みポートも `--webhook-port` もなければ、28429 から続く 63 個のポートを順に試し、最初に空いているポートを使います。"
 
 [cli.help._root.webhook.port.arg.port]
 help = "保存するポート(1-65535)"
