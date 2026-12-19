@@ -327,7 +327,7 @@ surface id 를 그대로 들고 있게 된다(실제로 `if !requests.is_empty()
 `visible` 에서 빼지만, 그건 닫힘 경로의 보조 수단이지 정리의 주체가 아니다.
 
 workflow 목록 popup 은 surface 에 매이지 않으므로 `Tick::WorkflowListPopup` 로 키가 따로다
-(같은 `WorkflowGraphView` 를 쓰지만 수명 주체가 다르다). popup 이 닫히면 `None` 을
+(같은 `WorkflowGraphView` 를 쓰지만 수명 주체가 다르다). popup 이 닫히거나 가려지면 `None` 을
 넘겨 취소한다. 자식 그래프도 같은 두 키를 쓴다. surface 는 `Tick::WorkflowGraph(surface_id)`,
 popup 은 `Tick::WorkflowListPopup` 이다(`src/app/event_handler.rs` 의 `sync_workflow_poll_timers`).
 

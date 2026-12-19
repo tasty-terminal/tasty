@@ -1,6 +1,7 @@
-//! 목록 조회의 원격 실패 처리.
+//! 목록 조회의 원격 실패 처리와, 가려진 팝업의 조회 예약.
 
 use super::*;
+use crate::adapters::ui::popup::{PopupPayload, defs};
 use crate::runtime::engine_session::EngineSession;
 use crate::runtime::workflow_query::{ReadError, ReadResult, WorkspaceSnapshot};
 use tasty_ipc::graph_hop::Gap;
@@ -117,4 +118,47 @@ fn a_failed_remote_only_read_keeps_only_the_timed_out_rows() {
     );
     assert!(list.rows.is_empty());
     assert!(list.list_error.is_some());
+}
+
+/// 다른 워크스페이스로 가려진 팝업은 열려 있어도 조회를 예약하지 않고, 다시 보이면 곧바로 읽는다.
+#[test]
+fn a_hidden_popup_schedules_no_read_and_reads_at_once_when_shown_again() {
+    let (mut state, engine) = crate::state::tests::test_state();
+    for def in defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    state.popups.open_at_focused(
+        WORKFLOW_LIST_POPUP_ID,
+        crate::model::popup_kind::PopupScope::Window,
+        egui::pos2(100.0, 100.0),
+    );
+    let mut list = WorkflowListState::default();
+    list.poll_list(&engine.read());
+    let pending = engine
+        .runtime
+        .workflow_reads
+        .take(engine.journal_binding.as_ref())
+        .unwrap();
+    for popup in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+        if popup.open {
+            popup.payload = PopupPayload::WorkflowList(Box::new(std::mem::take(&mut list)));
+        }
+    }
+    let now = Instant::now();
+    let show = |state: &mut MainViewState, visible| {
+        for popup in state.popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+            popup.scope_visible = visible;
+        }
+    };
+    show(&mut state, true);
+    assert!(next_popup_poll(&mut state.popups, now).is_some_and(|at| at > now));
+    assert!(pending.is_live());
+
+    show(&mut state, false);
+    assert!(state.popups.is_open(WORKFLOW_LIST_POPUP_ID));
+    assert_eq!(next_popup_poll(&mut state.popups, now), None);
+    assert!(!pending.is_live(), "the read in flight is dropped");
+
+    show(&mut state, true);
+    assert_eq!(next_popup_poll(&mut state.popups, now), Some(now));
 }

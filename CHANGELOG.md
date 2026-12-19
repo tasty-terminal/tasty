@@ -25,6 +25,7 @@
 - 워크스페이스 행과 알림 배지의 숫자가 배지 가운데보다 위로 치우쳐 보이던 문제를 고쳤다.
 - 플러그인 창의 확인 필요 탭과 사이드바·바의 플러그인 항목 배지를 다른 배지와 같은 크기와 글꼴로 맞췄다. 이제 UI 배율도 따르고 숫자가 가운데에 놓인다.
 - 원격 workflow 조회가 한 번 시간을 넘겨도 [workflow 그래프](docs/surfaces/workflow-graph/screens/graph.md#상태별-시각)와 목록이 사라지지 않고 마지막 내용을 유지한다.
+- 다른 워크스페이스로 전환해 가려진 [workflow 목록 팝업](docs/features/agent-collaboration/screens/workflow-list-popup.md#갱신과-비용)이 0.5초마다 창을 다시 그리던 문제를 고쳤다.
 
 ## [0.17.3] - 2026-12-19
 

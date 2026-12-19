@@ -156,6 +156,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 목록과 그래프 모두 **0.5 초** 주기로 다시 읽는다(runner tick 과 같은 주기). 다음 조회는 타이머 허브의
 `Tick::WorkflowListPopup` 으로 예약한다([타이머 허브](../../../dev-guide/timer-hub.md#파라미터화된-키는-수명을-반드시-동기화한다)). 그래프 쪽 폴링 게이트는 surface 와 **같은 함수**(`GraphSource::poll_if_stale` 의 workflow 구현 `WorkflowGraphSource`)를
 쓴다 — 주기와 실패 처리가 두 경로에서 갈라질 수 없게 한 지점으로 모았다.
+다른 workspace로 전환해 가려졌거나 접힌 팝업은 조회를 예약하지 않고 진행 중인 수신 핸들을 버린다. 다시 보이면 곧바로 새로 읽는다.
 
 목록도 [그래프의 App 조회 서비스](../../../surfaces/workflow-graph/index.md#조회-소유와-취소)를 사용한다.
 그리는 함수에서 공유 task store를 잠그지 않는다. 현재 engine의 workspace 목록이

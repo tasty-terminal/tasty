@@ -2409,7 +2409,7 @@ impl App {
 
     /// 보이는 workflow만 폴링을 예약하고 숨겨진 뷰의 기존 예약은 취소한다.
     pub(super) fn sync_workflow_poll_timers(&mut self, now: std::time::Instant) {
-        use crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID;
+        use crate::adapters::ui::popup::workflow_list::next_popup_poll;
 
         let mut active: Vec<(u32, std::time::Instant)> = Vec::new();
         let mut popup_next: Option<std::time::Instant> = None;
@@ -2439,11 +2439,7 @@ impl App {
                 }
             }
             active.extend(main.state.workflow_graph_views.pending_poll_deadlines(now));
-            for popup in main.state.popups.instances_of(WORKFLOW_LIST_POPUP_ID) {
-                let at = crate::adapters::ui::popup::workflow_list::WorkflowListState::of(
-                    &popup.payload,
-                )
-                .map_or(now, |workflow| workflow.next_poll_at(now));
+            if let Some(at) = next_popup_poll(&mut main.state.popups, now) {
                 popup_next = Some(popup_next.map_or(at, |p: std::time::Instant| p.min(at)));
             }
         }
@@ -2472,14 +2468,13 @@ impl App {
     }
 
     fn mark_workflow_list_popup_windows_dirty(&mut self) {
-        use crate::adapters::ui::popup::workflow_list::WORKFLOW_LIST_POPUP_ID;
+        use crate::adapters::ui::popup::{child_graph, workflow_list::WORKFLOW_LIST_POPUP_ID};
         for w in self.view.views.values_mut() {
             if w.as_main().is_some_and(|m| {
-                m.state.popups.is_open(WORKFLOW_LIST_POPUP_ID)
-                    || m.state
-                        .popups
-                        .instances_of(crate::adapters::ui::popup::child_graph::ID)
-                        .any(|p| p.is_showing_body())
+                [WORKFLOW_LIST_POPUP_ID, child_graph::ID]
+                    .into_iter()
+                    .flat_map(|id| m.state.popups.instances_of(id))
+                    .any(|p| p.is_showing_body())
             }) {
                 w.mark_dirty();
             }

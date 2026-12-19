@@ -139,14 +139,6 @@ pub struct WorkflowListState {
 }
 
 impl WorkflowListState {
-    /// 열린 인스턴스의 데이터. 아직 처음 그리기 전이면 `None`이다.
-    pub(crate) fn of(payload: &crate::adapters::ui::popup::PopupPayload) -> Option<&Self> {
-        match payload {
-            crate::adapters::ui::popup::PopupPayload::WorkflowList(workflow) => Some(workflow),
-            _ => None,
-        }
-    }
-
     /// Tick::WorkflowListPopup의 다음 조회 시각. 상세 화면이 닫혀 있으면 그래프 시각은 제외한다.
     /// 조회하지 않는 그래프의 None을 포함하면 매 프레임 즉시 조회를 예약하게 된다.
     pub(crate) fn next_poll_at(&self, now: Instant) -> Instant {
@@ -164,6 +156,13 @@ impl WorkflowListState {
         } else {
             list
         }
+    }
+
+    /// 그리지 않는 동안 조회하지 않는다. 진행 중인 수신 핸들을 버려 다시 보일 때 곧바로 새로 읽는다.
+    fn hide(&mut self) {
+        self.list_query = None;
+        self.last_list_poll = None;
+        self.graph.source.invalidate_poll();
     }
 
     /// 목록도 그래프와 같은 주기로만 다시 읽는다.
@@ -306,6 +305,26 @@ impl WorkflowListState {
             .map(|(i, _)| i)
             .collect()
     }
+}
+
+/// 본문을 그리는 팝업의 다음 조회 시각. 다른 워크스페이스로 가려졌거나 접힌 팝업은 예약하지 않고 진행 중인
+/// 조회를 버린다.
+pub(crate) fn next_popup_poll(popups: &mut super::PopupManager, now: Instant) -> Option<Instant> {
+    let mut next: Option<Instant> = None;
+    for popup in popups.entries_of_mut(WORKFLOW_LIST_POPUP_ID) {
+        let showing = popup.is_showing_body();
+        let workflow = match &mut popup.payload {
+            super::PopupPayload::WorkflowList(workflow) => Some(workflow),
+            _ => None,
+        };
+        if showing {
+            let at = workflow.map_or(now, |workflow| workflow.next_poll_at(now));
+            next = Some(next.map_or(at, |other| other.min(at)));
+        } else if let Some(workflow) = workflow {
+            workflow.hide();
+        }
+    }
+    next
 }
 
 /// ROLLUP_ALL 순서의 선택 배열. 모두 꺼져 있으면 전체, 하나라도 켜져 있으면 선택한 상태 중 하나와 일치해야 한다.
