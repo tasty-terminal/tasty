@@ -1712,7 +1712,7 @@ pub fn pages() -> Vec<Page> {
                         "workflow-node", "Task node — every execution state", components::workflow::node::draw_states =>
                             Some("바 색 · 글리프 · 철자 라벨 세 채널로 상태를 동시에 표기");
                         "workflow-kinds", "Task kinds", components::workflow::node::draw_kinds =>
-                            Some("run / custom / reduce / wait_barrier — 선행 글리프로 구분");
+                            Some("run / custom / reduce / wait_barrier / agent — 선행 글리프로 구분");
                         "workflow-lod", "Level of detail · selection · overflow", components::workflow::node::draw_lod =>
                             Some("full ≥ 0.7 · compact ≥ 0.4 · block < 0.4, 박스 크기는 불변");
                         "workflow-edges", "Dependency edges", components::workflow::edges::draw =>
