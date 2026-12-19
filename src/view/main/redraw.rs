@@ -1002,7 +1002,8 @@ impl MainView {
         y: f32,
     ) {
         let target = super::menu_target::WorkspaceMenuTarget::capture(engine, ws_idx);
-        let (items, move_targets) = self.build_workspace_context_menu_items(engine, ws_idx);
+        let (items, move_targets) =
+            Self::build_workspace_context_menu_items(self.state.move_slot.get(), engine, ws_idx);
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
             // 메뉴가 열려 있는 동안 워크스페이스가 닫히거나 옮겨졌을 수 있어 현재 위치를 다시 찾는다.
             let Some(ws_idx) = target.resolve(engine) else {
@@ -1123,7 +1124,7 @@ impl MainView {
     /// 반환된 `Vec<WorkspaceCategoryId>` 는 인덱스 i 가 메뉴 항목 id `200+i` 에
     /// 대응한다(카테고리 토글이 꺼져 있으면 빈 벡터).
     fn build_workspace_context_menu_items(
-        &mut self,
+        pending_move: Option<crate::state::PendingMove>,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         ws_idx: usize,
     ) -> (
@@ -1158,7 +1159,7 @@ impl MainView {
                 12,
                 crate::i18n::t("context_menu.move_workspace"),
             ));
-            items.push(MenuItem{enabled:matches!(self.state.move_slot.get(),Some(crate::state::PendingMove::Workspace(id)) if id!=ws.id),..MenuItem::new(13,crate::i18n::t("context_menu.move_workspace_here"))});
+            items.push(MenuItem{enabled:matches!(pending_move,Some(crate::state::PendingMove::Workspace(id)) if id!=ws.id),..MenuItem::new(13,crate::i18n::t("context_menu.move_workspace_here"))});
         }
         if engine
             .workspace_at(ws_idx)
