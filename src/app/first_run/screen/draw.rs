@@ -2,7 +2,9 @@ use super::super::{plugins_step::AuthState, wizard::SetupEdit};
 use super::{Finished, HubThemes, Screen, SetupAction, SetupStep, WizardOrigin, t, t_fmt};
 use egui::Ui;
 use tasty_host_plugin::install_approval::AuthResult;
-use tasty_settings::{KeybindingSettings, ShellIntegrationStatus, ShellPathStatus};
+use tasty_settings::{
+    AppearanceSettings, KeybindingSettings, ShellIntegrationStatus, ShellPathStatus,
+};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     Ground, Input, SetupPanel, checkbox, hub_themes_rule, setup_choice, setup_theme_card,
@@ -30,13 +32,22 @@ const COPY: [(&str, &str); 7] = [
 
 impl Screen {
     pub fn draw(&mut self, ui: &mut Ui) {
-        self.poll_hub();
-        let th = crate::theme::theme();
+        self.poll_hub(ui.ctx());
+        let global = crate::theme::theme();
+        let th = self.wizard_theme(&global);
+        // tooltip과 드롭다운 안쪽은 ctx 스타일을 읽는다. 설정 창에 남지 않도록 끝에서 되돌린다.
+        let ctx = ui.ctx().clone();
+        let host_style = ctx.style();
+        if self.reviewing.is_none() {
+            tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
+        }
         let area = ui.available_rect_before_wrap();
         let rect =
             egui::Rect::from_center_size(area.center(), setup_wizard_size(&th).min(area.size()));
         if self.wizard.origin() == WizardOrigin::Reopen {
-            ui.painter().rect_filled(area, 0.0, th.scrim().to_egui());
+            // 패널 바깥은 설정 창의 바탕이다.
+            ui.painter()
+                .rect_filled(area, 0.0, global.scrim().to_egui());
             let frame = egui::Frame::new()
                 .fill(th.bg_panel().to_egui())
                 .stroke(egui::Stroke::new(
@@ -46,12 +57,18 @@ impl Screen {
                 .corner_radius(th.corner_radius.value())
                 .shadow(th.shadow_modal().to_egui());
             ui.painter().add(frame.paint(rect));
+        } else {
+            ui.painter().rect_filled(area, 0.0, th.bg_app().to_egui());
         }
         let mut panel = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect)
                 .layout(egui::Layout::top_down(egui::Align::Min)),
         );
+        // 자식 Ui는 부모가 이미 들고 있는 스타일을 물려받는다.
+        if self.reviewing.is_none() {
+            panel.set_style(ctx.style());
+        }
         let step = self.wizard.step();
         let i = step.index();
         let first = self.wizard.origin() == WizardOrigin::FirstRun;
@@ -154,6 +171,40 @@ impl Screen {
         if action != SetupAction::None {
             self.action = action;
         }
+        ctx.set_style(host_style);
+    }
+
+    /// 마법사를 그릴 테마. 고른 테마 카드와 같은 테마이며 배율과 모션 감소는 지금 앱의 값이다.
+    /// 설치한 플러그인의 설정을 확인하는 화면은 앱의 테마로 그린다.
+    fn wizard_theme(&mut self, global: &Theme) -> Theme {
+        if self.reviewing.is_some() {
+            return global.clone();
+        }
+        let appearance = self.wizard.preview().appearance;
+        tasty_themes::resolve_with_runtime(
+            &self.theme_look(&appearance, &appearance.theme),
+            tasty_themes::ThemeRuntime {
+                ui_zoom: global.ui_zoom,
+                reduced_motion: global.reduced_motion,
+            },
+        )
+    }
+
+    /// 테마 `id`를 골랐을 때의 색. 마법사와 테마 카드가 함께 쓴다.
+    /// 연 때의 테마는 사용자가 고친 색까지 설정이 들고 있다. 파일이 필요한 때는 다른 테마이거나 Hub에서 이 테마를
+    /// 업데이트했을 때다.
+    fn theme_look(&self, appearance: &AppearanceSettings, id: &str) -> AppearanceSettings {
+        let mut look = appearance.clone();
+        let opened = id == self.opened_theme;
+        if !opened || self.opened_theme_updated {
+            // 완료할 때와 같은 병합이다. 파일이 정하지 않은 색과 밝기는 설정이 가진 값을 따른다.
+            let overrides = look.theme_overrides.clone();
+            tasty_themes::preview_theme(&mut look, id);
+            if opened && look.theme == id {
+                look.theme_overrides = overrides;
+            }
+        }
+        look
     }
 
     fn edit(&mut self, edit: SetupEdit) {
@@ -184,21 +235,27 @@ impl Screen {
         }
     }
     /// 끝난 테마 설치·제거를 거둔다. 설치한 테마는 바로 고른다.
-    fn poll_hub(&mut self) {
+    fn poll_hub(&mut self, ctx: &egui::Context) {
         let Some(finished) = self.hub.as_mut().and_then(HubThemes::poll) else {
             return;
         };
         self.themes = None;
-        if let Finished::Installed(theme) = finished
-            && !self.wizard.is_pending()
-        {
-            self.edit(SetupEdit::Theme(theme));
+        ctx.request_repaint();
+        // 실패한 작업도 파일을 이미 바꿨을 수 있어 카드는 위에서 항상 다시 만든다.
+        if let Finished::Installed(theme) = finished {
+            self.opened_theme_updated |= theme == self.opened_theme;
+            if !self.wizard.is_pending() {
+                self.edit(SetupEdit::Theme(theme));
+            }
         }
     }
     fn appearance(&mut self, ui: &mut Ui, th: &Theme) {
         let mut appearance = self.wizard.preview().appearance;
         ui.label(t("setup.theme_label"));
-        let themes = self.themes.get_or_insert_with(theme_choices);
+        if self.themes.is_none() {
+            self.themes = Some(self.theme_choices(&appearance));
+        }
+        let themes = self.themes.as_deref().unwrap_or_default();
         let mut picked = None;
         for (row, pair) in themes.chunks(2).enumerate() {
             ui.push_id(row, |ui| {
@@ -213,13 +270,9 @@ impl Screen {
             });
         }
         let before = appearance.default_font.clone();
-        let preview = themes
-            .iter()
-            .find(|choice| choice.id == appearance.theme)
-            .unwrap_or(&themes[0]);
         self.settings_ui
             .get_or_insert_with(|| Box::new(crate::settings_ui::SettingsUiState::new()))
-            .draw_setup_font(ui, &mut appearance, &preview.theme);
+            .draw_setup_font(ui, &mut appearance, th);
         if let Some(hub) = &mut self.hub {
             // 줄 사이 간격과 합쳐 선 위아래로 spacing_md를 둔다.
             let gap = (th.spacing_md - th.setup_gap()).value();
@@ -231,6 +284,7 @@ impl Screen {
         }
         if let Some(id) = picked {
             self.edit(SetupEdit::Theme(id));
+            ui.ctx().request_repaint();
         }
         if before.font_size != appearance.default_font.font_size {
             self.edit(SetupEdit::FontSize(appearance.default_font.font_size));
@@ -490,49 +544,36 @@ pub(super) struct ThemeChoice {
     theme: Theme,
 }
 
-/// 내장 테마 둘과 테마 폴더의 나머지 테마. 첫 실행에는 폴더가 비어 있으므로 내장 테마는 앱에 든 것을 쓴다.
-fn theme_choices() -> Vec<ThemeChoice> {
-    let builtin = [
-        (
-            tasty_themes::BUILTIN_MOCHA_ID,
-            "settings.appearance.theme.dark",
-            tasty_themes::MOCHA_TOML_TEXT,
-        ),
-        (
-            tasty_themes::BUILTIN_LATTE_ID,
-            "settings.appearance.theme.light",
-            tasty_themes::LATTE_TOML_TEXT,
-        ),
-    ];
-    let mut choices = builtin
-        .map(|(id, label, text)| {
-            let file = tasty_themes::ThemeFile::parse(text).expect("embedded theme");
-            ThemeChoice {
-                id: id.to_owned(),
-                label: t(label).to_owned(),
-                theme: theme_sample(&file),
-            }
-        })
-        .into_iter()
-        .collect::<Vec<_>>();
-    choices.extend(
-        tasty_themes::scan_themes()
+impl Screen {
+    /// 내장 테마 둘과 테마 폴더의 나머지 테마. 카드는 그 테마를 골랐을 때의 마법사와 같은 색이다.
+    fn theme_choices(&self, appearance: &AppearanceSettings) -> Vec<ThemeChoice> {
+        let builtin = [
+            (
+                tasty_themes::BUILTIN_MOCHA_ID,
+                "settings.appearance.theme.dark",
+            ),
+            (
+                tasty_themes::BUILTIN_LATTE_ID,
+                "settings.appearance.theme.light",
+            ),
+        ];
+        let sample = |id: String, label: String| ThemeChoice {
+            theme: tasty_themes::resolve(&self.theme_look(appearance, &id)),
+            id,
+            label,
+        };
+        let mut choices = builtin
+            .map(|(id, label)| sample(id.to_owned(), t(label).to_owned()))
             .into_iter()
-            .filter(|entry| builtin.iter().all(|(id, ..)| *id != entry.id))
-            .map(|entry| ThemeChoice {
-                theme: theme_sample(&entry.file),
-                id: entry.id,
-                label: entry.label,
-            }),
-    );
-    choices
-}
-
-fn theme_sample(file: &tasty_themes::ThemeFile) -> Theme {
-    let (partial, light) = file.to_partial();
-    let mut colors = tasty_themes::mocha_fallback_colors();
-    colors.apply_partial(&partial);
-    Theme::with_colors(colors, light.unwrap_or_default())
+            .collect::<Vec<_>>();
+        choices.extend(
+            tasty_themes::scan_themes()
+                .into_iter()
+                .filter(|entry| builtin.iter().all(|(id, _)| *id != entry.id))
+                .map(|entry| sample(entry.id, entry.label)),
+        );
+        choices
+    }
 }
 
 #[cfg(test)]
@@ -540,6 +581,7 @@ mod tests {
     use super::super::super::bundle::Bundle;
     use super::*;
     use crate::settings::{PluginSettingValue, Settings};
+    use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
     fn returning_to_an_installed_page_checks_stored_settings_before_leaving() {
@@ -627,7 +669,6 @@ require=[{item="online",equals=true}]
     fn an_approved_window_does_not_announce_a_system_confirmation() {
         use crate::view::plugins::ui::text_probe::visible_text_rects;
         use tasty_host_plugin::install_approval::{Operation, Origin, Request};
-        use tasty_utils::local_path::LocalPathExt as _;
         tasty_i18n::init("en");
         let home = tempfile::tempdir().unwrap();
         let dir = home.path().join_local("bundle/com.tasty.html");
@@ -685,5 +726,295 @@ require=[{item="online",equals=true}]
         screen.loading = Some((super::super::PluginJob::Install, rx));
         assert!(shows(&mut screen, "plugin_auth.installing"));
         assert!(!shows(&mut screen, "plugin_auth.waiting"));
+    }
+
+    /// 기본값이 아닌 배율과 모션 감소를 가진 앱 테마.
+    fn app_theme(text: &str) -> Theme {
+        let mut theme = {
+            let sample = tasty_themes::ThemeFile::parse(text).unwrap();
+            let (partial, light) = sample.to_partial();
+            let mut colors = tasty_themes::mocha_fallback_colors();
+            colors.apply_partial(&partial);
+            Theme::with_colors_and_zoom(colors, light.unwrap_or_default(), 1.25)
+        };
+        theme.reduced_motion = true;
+        theme
+    }
+    /// `Theme`은 비교할 수 없어 색 몇 개와 밝기·배율·모션 감소로 비교한다.
+    fn traits(theme: &Theme) -> (egui::Color32, egui::Color32, egui::Color32, bool, f32, bool) {
+        (
+            theme.base.to_egui(),
+            theme.text.to_egui(),
+            theme.blue.to_egui(),
+            theme.is_light,
+            theme.ui_zoom,
+            theme.reduced_motion,
+        )
+    }
+    fn settings_in(theme: &str) -> Settings {
+        let mut settings = Settings::default();
+        tasty_themes::apply_theme(&mut settings.appearance, theme);
+        settings
+    }
+    const MOCHA: &str = tasty_themes::BUILTIN_MOCHA_ID;
+    const LATTE: &str = tasty_themes::BUILTIN_LATTE_ID;
+
+    #[test]
+    fn the_wizard_is_drawn_in_the_selected_theme_at_the_apps_scale() {
+        let mocha = app_theme(tasty_themes::MOCHA_TOML_TEXT);
+        let latte = app_theme(tasty_themes::LATTE_TOML_TEXT);
+        assert_ne!(traits(&mocha), traits(&latte));
+        let pick = |screen: &mut Screen, id: &str| screen.edit(SetupEdit::Theme(id.into()));
+
+        let mut screen = Screen::new(WizardOrigin::Reopen, settings_in(MOCHA));
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&mocha));
+        pick(&mut screen, LATTE);
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&latte));
+        // 언어 변경과 Hub 설치·제거가 목록을 비운다.
+        screen.themes = None;
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&latte));
+        screen.reviewing = Some(0);
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&mocha));
+        screen.reviewing = None;
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&latte));
+
+        // 저장하지 않은 초안의 테마가 앱과 다른 채로 열었다.
+        let mut screen = Screen::new(WizardOrigin::Reopen, settings_in(LATTE));
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&latte));
+        pick(&mut screen, MOCHA);
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&mocha));
+        pick(&mut screen, LATTE);
+        assert_eq!(traits(&screen.wizard_theme(&mocha)), traits(&latte));
+    }
+
+    #[test]
+    fn edited_colors_stay_until_another_theme_is_picked_and_survive_a_theme_update() {
+        let mocha = app_theme(tasty_themes::MOCHA_TOML_TEXT);
+        let mut settings = settings_in(MOCHA);
+        // 파일과 다른 기본 색은 Hub에서 업데이트하기 전의 옛 파일이고, blue는 사용자가 고친 색이다.
+        settings.appearance.theme_base.text = mocha.green;
+        settings.appearance.theme_overrides.blue = Some(mocha.red);
+        let mut screen = Screen::new(WizardOrigin::Reopen, settings);
+        let drawn = screen.wizard_theme(&mocha);
+        assert_eq!(drawn.text.to_egui(), mocha.green.to_egui());
+        assert_eq!(drawn.blue.to_egui(), mocha.red.to_egui());
+
+        screen.edit(SetupEdit::Theme(LATTE.into()));
+        assert_ne!(
+            screen.wizard_theme(&mocha).blue.to_egui(),
+            mocha.red.to_egui()
+        );
+        screen.edit(SetupEdit::Theme(MOCHA.into()));
+        assert_eq!(
+            screen.wizard_theme(&mocha).blue.to_egui(),
+            mocha.red.to_egui()
+        );
+
+        screen.opened_theme_updated = true;
+        let drawn = screen.wizard_theme(&mocha);
+        assert_eq!(drawn.text.to_egui(), mocha.text.to_egui());
+        assert_eq!(drawn.blue.to_egui(), mocha.red.to_egui());
+    }
+
+    /// 파일이 일부 색만 정하고 밝기를 정하지 않으면 나머지는 지금 설정의 값으로 남는다. 마법사는 완료한 뒤와 같은 색으로
+    /// 그린다. 테마 목록이 프로세스 전역이라 혼자 돈다.
+    #[test]
+    fn a_partial_theme_is_drawn_with_the_colors_finishing_will_apply() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_partial_theme_is_drawn_with_the_colors_finishing_will_apply",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let dir = tasty_themes::themes_dir().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let partial = "[accent]\nblue = \"#123456\"\n";
+        std::fs::write(dir.join_local("partial.toml"), partial).unwrap();
+        tasty_themes::rescan().unwrap();
+
+        let app = app_theme(tasty_themes::LATTE_TOML_TEXT);
+        for start in [LATTE, MOCHA] {
+            let mut settings = settings_in(start);
+            settings.appearance.theme_overrides.red = Some(app.green);
+            let mut screen = Screen::new(WizardOrigin::Reopen, settings);
+            screen.edit(SetupEdit::Theme("partial".into()));
+            let drawn = screen.wizard_theme(&app);
+            let card = screen
+                .theme_choices(&screen.wizard.preview().appearance)
+                .into_iter()
+                .find(|choice| choice.id == "partial")
+                .unwrap()
+                .theme;
+
+            let mut finished = screen.wizard.preview().appearance;
+            crate::view::hub_themes::apply_wizard_theme(start, &mut finished);
+            assert_eq!(finished.theme, "partial");
+            assert_eq!(finished.theme_is_light, start == LATTE);
+            let expected = |ui_zoom, reduced_motion| {
+                let runtime = tasty_themes::ThemeRuntime {
+                    ui_zoom,
+                    reduced_motion,
+                };
+                format!(
+                    "{:?}",
+                    tasty_themes::resolve_with_runtime(&finished, runtime)
+                )
+            };
+            assert_eq!(
+                format!("{drawn:?}"),
+                expected(app.ui_zoom, app.reduced_motion)
+            );
+            assert_eq!(format!("{card:?}"), expected(1.0, false));
+            assert_eq!(drawn.blue.to_egui(), card.blue.to_egui());
+            assert_ne!(drawn.blue.to_egui(), app.blue.to_egui());
+        }
+    }
+
+    /// 외관 단계를 한 번 그린 뒤, 화면이 들고 있는 선택된 카드와 같은 배율의 마법사가 같은 색인지 보고 그 테마를 돌려준다.
+    /// `Theme`은 비교할 수 없어 모든 필드가 든 Debug 문자열로 비교한다.
+    fn selected_card_matches_the_wizard(screen: &mut Screen) -> Theme {
+        while screen.wizard.step() != SetupStep::Appearance {
+            screen.wizard.next();
+        }
+        drop(egui::Context::default().run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+        }));
+        let mut plain = app_theme(tasty_themes::MOCHA_TOML_TEXT);
+        plain.ui_zoom = 1.0;
+        plain.reduced_motion = false;
+        let wizard = screen.wizard_theme(&plain);
+        let selected = screen.wizard.preview().appearance.theme;
+        let card = screen
+            .themes
+            .as_ref()
+            .expect("the cards were drawn")
+            .iter()
+            .find(|choice| choice.id == selected)
+            .expect("the selected theme has a card");
+        assert_eq!(
+            format!("{:?}", card.theme),
+            format!("{wizard:?}"),
+            "the selected card and the wizard differ"
+        );
+        wizard
+    }
+    /// 격리한 홈에 `id` 테마의 파일을 쓰고 목록을 다시 읽는다.
+    fn write_theme(id: &str, text: &str) {
+        let dir = tasty_themes::themes_dir().unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join_local(format!("{id}.toml")), text).unwrap();
+        tasty_themes::rescan().unwrap();
+    }
+    /// Hub의 작업이 `outcome`으로 끝난 상태를 만든다. 파일은 시험이 먼저 바꾼다.
+    fn end_hub_change(screen: &mut Screen, outcome: Result<Finished, tasty_hub::HubError>) {
+        screen.hub.as_mut().expect("hub area").end_change(outcome);
+    }
+
+    /// 테마 목록이 프로세스 전역이라 혼자 돈다.
+    #[test]
+    fn the_selected_card_shows_the_edited_colors_the_wizard_is_drawn_in() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "the_selected_card_shows_the_edited_colors_the_wizard_is_drawn_in",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+        let mocha = app_theme(tasty_themes::MOCHA_TOML_TEXT);
+        let mut settings = settings_in("ocean");
+        settings.appearance.theme_overrides.blue = Some(mocha.red);
+        let own = mocha.red.to_egui();
+        let mut screen = Screen::new(WizardOrigin::Reopen, settings);
+
+        let opened = selected_card_matches_the_wizard(&mut screen);
+        assert_eq!(opened.blue.to_egui(), own);
+
+        screen.edit(SetupEdit::Theme(LATTE.into()));
+        let other = selected_card_matches_the_wizard(&mut screen);
+        assert_ne!(other.blue.to_egui(), own);
+        screen.edit(SetupEdit::Theme("ocean".into()));
+        let back = selected_card_matches_the_wizard(&mut screen);
+        assert_eq!(format!("{back:?}"), format!("{opened:?}"));
+
+        write_theme("ocean", "[palette]\ncrust = \"#405060\"\n");
+        end_hub_change(&mut screen, Ok(Finished::Installed("ocean".into())));
+        let updated = selected_card_matches_the_wizard(&mut screen);
+        assert_ne!(updated.crust.to_egui(), opened.crust.to_egui());
+        assert_eq!(updated.blue.to_egui(), own);
+    }
+
+    /// Hub 업데이트가 테마 파일만 바꾸고 설치 기록을 쓰지 못한 경우. 고른 테마는 그대로다.
+    #[test]
+    fn a_failed_hub_change_still_refreshes_the_theme_cards() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_failed_hub_change_still_refreshes_the_theme_cards",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+        let mut screen = Screen::new(WizardOrigin::Reopen, settings_in(MOCHA));
+        screen.edit(SetupEdit::Theme("ocean".into()));
+        let before = selected_card_matches_the_wizard(&mut screen);
+
+        write_theme("ocean", "[palette]\ncrust = \"#405060\"\n");
+        end_hub_change(
+            &mut screen,
+            Err(std::io::Error::other("the record was not written").into()),
+        );
+        let after = selected_card_matches_the_wizard(&mut screen);
+        assert_ne!(after.crust.to_egui(), before.crust.to_egui());
+        assert_eq!(screen.wizard.preview().appearance.theme, "ocean");
+        assert!(screen.hub.as_ref().expect("hub area").change_failed());
+    }
+
+    /// 고른 테마는 마법사에만 쓰고, 설정 창이 이어 쓰는 egui 스타일과 앱 테마는 그대로 둔다.
+    #[test]
+    fn drawing_a_picked_theme_leaves_the_host_style_and_the_app_theme_alone() {
+        fn fills(shape: &egui::Shape, out: &mut Vec<egui::Color32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| fills(s, out)),
+                egui::Shape::Rect(rect) => out.push(rect.fill),
+                _ => {}
+            }
+        }
+        let app = crate::theme::theme().clone();
+        let other = if app.is_light { MOCHA } else { LATTE };
+        for origin in [WizardOrigin::Reopen, WizardOrigin::FirstRun] {
+            let mut screen = Screen::new(origin, Settings::default());
+            screen.edit(SetupEdit::Theme(other.into()));
+            screen.wizard.next();
+            assert_eq!(screen.wizard.step(), SetupStep::Appearance);
+            let drawn = screen.wizard_theme(&app);
+            assert_ne!(drawn.is_light, app.is_light);
+            let ctx = egui::Context::default();
+            tasty_egui_theme::apply_theme_to_egui(&app, &ctx);
+            let before = ctx.style();
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1200.0, 900.0),
+                )),
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+            });
+            assert!(*ctx.style() == *before, "the host style must be restored");
+            assert_eq!(crate::theme::theme().is_light, app.is_light);
+            let mut painted = Vec::new();
+            for clipped in &out.shapes {
+                fills(&clipped.shape, &mut painted);
+            }
+            let ground = if origin == WizardOrigin::Reopen {
+                drawn.bg_panel()
+            } else {
+                drawn.bg_app()
+            };
+            assert!(painted.contains(&ground.to_egui()));
+        }
     }
 }

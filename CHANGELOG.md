@@ -33,6 +33,7 @@
 - [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)에 이유가 여럿이면 workflow 그래프의 호버와 상세가 모두 보인다. 전에는 첫 이유만 보였다.
 ### Changed
 
+- [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)의 외관 단계에서 테마를 고르면 완료하기 전에 마법사가 바로 그 테마로 바뀐다. 다른 창과 저장된 설정은 완료할 때 바뀐다.
 - 플러그인 창과 [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)에서 OS 인증에 한 번 성공하면 그 창을 닫을 때까지 같은 창의 설치·재설치·승인·제거에 인증을 다시 요청하지 않는다. IPC와 CLI 요청은 지금처럼 [매번 인증을 요청한다](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조).
 
 ## [0.17.3] - 2026-12-19

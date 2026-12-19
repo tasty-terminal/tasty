@@ -47,6 +47,13 @@ pub fn scan_themes() -> Vec<ThemeEntry> {
     guard.clone()
 }
 
+/// 캐시한 목록을 복제하지 않고 읽는다. `read` 안에서 이 모듈의 다른 함수를 부르지 않는다.
+pub(crate) fn with_themes<R>(read: impl FnOnce(&[ThemeEntry]) -> R) -> R {
+    let lock = cache();
+    let guard = tasty_utils::poison::recover_mutex(lock.lock(), CACHE_WHAT, &CACHE_POISON_REPORTED);
+    read(&guard)
+}
+
 #[allow(clippy::cognitive_complexity)] // complexity-exempt: 테마 디렉토리 스캔 — 확장자/스템/읽기/파싱 4단계 조기 continue 나열, tasty-presets::storage::scan_dir 와 동형 패턴.
 fn do_scan() -> Result<Vec<ThemeEntry>, ThemeStoreError> {
     let dir = themes_dir()?;

@@ -25,7 +25,7 @@ pub use plugin_defaults::{add_plugin_surface_default, apply_plugin_defaults_to};
 pub use port::ThemeStorage;
 pub use scan::{ThemeEntry, rescan, scan_themes};
 pub use state::{
-    ThemeRuntime, apply_theme, install_global, install_global_with_runtime, resolve,
+    ThemeRuntime, apply_theme, install_global, install_global_with_runtime, preview_theme, resolve,
     resolve_with_runtime,
 };
 pub use store::{

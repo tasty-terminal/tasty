@@ -1188,20 +1188,19 @@ pub(in crate::view::settings::ui) fn setup_font(
     appearance: &mut crate::settings::AppearanceSettings,
     families: &Option<Vec<String>>,
     fonts: &mut PreviewFonts,
-    preview: &Theme,
+    th: &Theme,
 ) {
-    let th = crate::theme::theme();
     let font = &mut appearance.default_font;
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.label(t("setup.font_label"));
-            font_family_picker(ui, &mut font.font_family, families, "setup");
+            font_family_picker(ui, th, &mut font.font_family, families, "setup");
         });
         ui.vertical(|ui| {
             ui.label(t("setup.size_label"));
             super::number::number_field_f32(
                 ui,
-                &th,
+                th,
                 "setup_size",
                 &font_size_spec(),
                 &mut font.font_size,
@@ -1211,7 +1210,7 @@ pub(in crate::view::settings::ui) fn setup_font(
     ui.label(t("setup.preview_label"));
     let eff = effective_from_settings(font);
     let family = fonts.family_for(ui.ctx(), appearance, &preview_slot("setup"), &eff);
-    let colors = preview.surface("terminal");
+    let colors = th.surface("terminal");
     let font = egui::FontId::new(eff.font_size, family);
     egui::Frame::new()
         .fill(colors.focused_bg.to_egui())
@@ -1231,11 +1230,11 @@ pub(in crate::view::settings::ui) fn setup_font(
 
 fn font_family_picker(
     ui: &mut egui::Ui,
+    th: &Theme,
     value: &mut String,
     font_families: &Option<Vec<String>>,
     salt: &str,
 ) -> SearchableSelectResponse {
-    let th = crate::theme::theme();
     let pinned = [SearchableSelectOption::with_value(
         "",
         t("settings.appearance.font_family_default"),
@@ -1260,7 +1259,7 @@ fn font_family_picker(
         .pinned(&pinned)
         .loading(font_families.is_none())
         .width(width)
-        .show_response(ui, &th, &mut selected);
+        .show_response(ui, th, &mut selected);
     *value = selected.unwrap_or_default();
     out
 }
@@ -1330,7 +1329,7 @@ fn font_settings_grid(
     ui.spacing_mut().item_spacing.y = th.settings_row_gap().value();
     let mut family_combo = None;
     family.show_with_error(ui, &th, col, |ui| {
-        let out = font_family_picker(ui, &mut font.font_family, font_families, salt);
+        let out = font_family_picker(ui, &th, &mut font.font_family, font_families, salt);
         let verdict = judge.verdict(&font.font_family, &font.custom_font_path);
         let line = family_error_line(ui.ctx(), salt, out.open, verdict);
         family_combo = Some(out.response);
@@ -1414,7 +1413,7 @@ fn font_override_grid(
                 }
                 OverrideCell::Control => match ov.font_family.as_mut() {
                     Some(stored) => {
-                        let out = font_family_picker(ui, stored, font_families, salt);
+                        let out = font_family_picker(ui, &th, stored, font_families, salt);
                         active |= out.open;
                         let custom = ov.custom_font_path.as_deref();
                         let custom = custom.unwrap_or(&default.custom_font_path);

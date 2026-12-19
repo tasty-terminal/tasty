@@ -108,7 +108,7 @@ fn failures_stay_where_they_happened() {
     settle(&mut themes);
 
     themes.change("abc", Change::Install, &ctx);
-    assert_eq!(settle(&mut themes), None);
+    assert_eq!(settle(&mut themes), Some(Finished::Failed));
     assert!(matches!(
         &themes.failed,
         Some((item, Change::Install, HubError::Mismatch)) if item == "abc"

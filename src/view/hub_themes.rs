@@ -33,6 +33,8 @@ pub(crate) enum Finished {
     /// 이 테마 id의 파일을 새로 두었거나 바꿨다.
     Installed(String),
     Removed,
+    /// 실패했다. 파일은 이미 바뀌었을 수 있다.
+    Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,9 +300,24 @@ impl HubThemes {
             Ok(finished) => Some(finished),
             Err(error) => {
                 self.failed = Some((item, change, error));
-                None
+                Some(Finished::Failed)
             }
         }
+    }
+
+    /// 작업 스레드 없이, 끝나서 거두기를 기다리는 설치·제거를 둔다.
+    #[cfg(test)]
+    pub(crate) fn end_change(&mut self, outcome: Result<Finished, HubError>) {
+        let (tx, rx) = sync_channel(1);
+        tx.send((self.installed.clone(), outcome))
+            .expect("the receiver is held here");
+        self.changing = Some(("item".into(), Change::Install, rx));
+    }
+
+    /// 실패한 설치·제거를 화면에 보이고 있는지.
+    #[cfg(test)]
+    pub(crate) fn change_failed(&self) -> bool {
+        self.failed.is_some()
     }
 }
 

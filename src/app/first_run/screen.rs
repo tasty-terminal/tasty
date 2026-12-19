@@ -33,6 +33,10 @@ pub(crate) struct Screen {
     /// 고를 수 있는 테마. 테마 폴더가 바뀌면 비우고 다음에 그릴 때 다시 만든다.
     themes: Option<Vec<draw::ThemeChoice>>,
     hub: Option<HubThemes>,
+    /// 마법사를 열 때의 테마. 이 테마의 색은 설정이 들고 있다.
+    opened_theme: String,
+    /// 여는 동안 Hub에서 그 테마를 업데이트했다. 완료할 때처럼 파일의 새 색을 쓴다.
+    opened_theme_updated: bool,
     reviewing: Option<usize>,
     settings_ui: Option<Box<crate::settings_ui::SettingsUiState>>,
     original_language: &'static str,
@@ -72,6 +76,8 @@ impl Screen {
     pub fn new(origin: WizardOrigin, base: Settings) -> Self {
         Self {
             hub: HubThemes::new(&base.appearance.theme),
+            opened_theme: base.appearance.theme.clone(),
+            opened_theme_updated: false,
             wizard: SetupWizard::new(origin, base),
             themes: None,
             reviewing: None,

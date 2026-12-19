@@ -19,7 +19,7 @@ static PLUGIN_DEFAULTS: RwLock<BTreeMap<String, PartialSurfaceTheme>> =
     RwLock::new(BTreeMap::new());
 
 /// 활성 파일이 명시한 값만 보존한다. 빠진 필드는 소유자 교체 때 다시 계산한다.
-type UserFields = BTreeMap<String, PartialSurfaceTheme>;
+pub(crate) type UserFields = BTreeMap<String, PartialSurfaceTheme>;
 #[derive(Clone)]
 struct UserColors {
     file: UserFields,

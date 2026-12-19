@@ -4,6 +4,7 @@ use crate::apply_context::ThemeApplyContext;
 use crate::fallback::mocha_fallback_colors;
 use crate::file::ThemeFile;
 use crate::global::set_theme;
+use crate::plugin_defaults::UserFields;
 use crate::scan::{ThemeEntry, scan_themes};
 use crate::store::{BUILTIN_LATTE_ID, BUILTIN_MOCHA_ID};
 use tasty_type_appearance::theme::Theme;
@@ -61,7 +62,22 @@ pub fn install_global_with_runtime<C: ThemeApplyContext + ?Sized>(ctx: &C, rt: T
 /// ID와 파일에 명시된 밝기 모드도 갱신한다. 전역 테마 설치는 별도로 호출해야 한다.
 pub fn apply_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C, id: &str) {
     let entries = scan_themes();
-    let resolved_id = apply_inner(ctx, id, /* allow_mocha_recursion */ true, &entries);
+    let resolved_id = apply_inner(
+        ctx,
+        id,
+        /* allow_mocha_recursion */ true,
+        &entries,
+        crate::plugin_defaults::record_user_fields,
+    );
+    ctx.set_theme_id(&resolved_id);
+    ctx.theme_overrides_mut().clear();
+}
+
+/// `apply_theme`과 같은 병합을 `ctx`에만 한다. 전역에 기록하는 사용자 정의 종류는 바꾸지 않으므로 고르기 전에
+/// 그 테마로 그려 볼 때 쓴다.
+pub fn preview_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C, id: &str) {
+    let resolved_id =
+        crate::scan::with_themes(|entries| apply_inner(ctx, id, true, entries, |_| {}));
     ctx.set_theme_id(&resolved_id);
     ctx.theme_overrides_mut().clear();
 }
@@ -71,10 +87,11 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
     id: &str,
     allow_recursion: bool,
     entries: &[ThemeEntry],
+    record_user_fields: fn(UserFields),
 ) -> String {
     if let Some(entry) = entries.iter().find(|e| e.id == id) {
         let (partial, is_light) = entry.file.to_partial();
-        crate::plugin_defaults::record_user_fields(entry.file.surfaces.clone());
+        record_user_fields(entry.file.surfaces.clone());
         ctx.theme_base_mut().apply_partial(&partial);
         if let Some(l) = is_light {
             ctx.set_theme_is_light(l);
@@ -90,7 +107,7 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
             crate::MOCHA_TOML_TEXT
         };
         let const_file = ThemeFile::parse(text).expect("embedded theme must be valid TOML");
-        crate::plugin_defaults::record_user_fields(const_file.surfaces.clone());
+        record_user_fields(const_file.surfaces.clone());
         let (partial, is_light) = const_file.to_partial();
         // 현재 기본 색을 내장 전체 색상으로 먼저 초기화한다.
         *ctx.theme_base_mut() = mocha_fallback_colors();
@@ -105,7 +122,7 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
 
     tracing::warn!("theme '{id}' not found; falling back to mocha");
     if allow_recursion {
-        return apply_inner(ctx, BUILTIN_MOCHA_ID, false, entries);
+        return apply_inner(ctx, BUILTIN_MOCHA_ID, false, entries, record_user_fields);
     }
     BUILTIN_MOCHA_ID.to_string()
 }
@@ -170,7 +187,7 @@ pub(crate) mod tests {
         let mut ctx = TestCtx::mocha();
         ctx.is_light = true;
         assert_eq!(
-            apply_inner(&mut ctx, "missing", true, &[]),
+            apply_inner(&mut ctx, "missing", true, &[], |_| {}),
             BUILTIN_MOCHA_ID
         );
         assert_eq!(ctx.base, mocha_fallback_colors());
@@ -182,7 +199,7 @@ pub(crate) mod tests {
         let _guard = crate::plugin_defaults::test_guard();
         let mut ctx = TestCtx::mocha();
         assert_eq!(
-            apply_inner(&mut ctx, BUILTIN_LATTE_ID, true, &[]),
+            apply_inner(&mut ctx, BUILTIN_LATTE_ID, true, &[], |_| {}),
             BUILTIN_LATTE_ID
         );
         assert!(ctx.is_light);
