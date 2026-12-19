@@ -371,9 +371,10 @@ Latte의 일부 어두운 배경과 글자 조합은 4.5:1 대비를 충족하�
 
 ### disabled 컨트롤 — 중립 박스와 잉크
 
-disabled 컨트롤은 opacity로 흐리게 그리지 않는다. 변형과 관계없이 같은 중립 박스와 disabled 잉크로 그린다.
+disabled 컨트롤은 opacity로 흐리게 그리지 않는다. 변형과 관계없이 같은 중립 박스와 disabled 잉크로 그린다. 박스 색은 컨트롤이 놓인 바탕에 따라 달라진다. 채움까지 바뀌는 것은 Input·Select이고, Checkbox·Tag는 채움을 그대로 두고 테두리만 바뀐다(값은 위의 `Ground` 항목).
 
 - **박스**: 채움 `state_disabled_fill()`(= surface-raised), 테두리 `state_disabled_border()`(= border-default). Button의 모든 변형(Ghost는 박스 없음), solid IconButton, Input, Select·MultiSelect 트리거, Checkbox 박스, Switch 트랙이 이 박스를 쓴다. accent 채움은 disabled에서 빠진다. Button은 component 역할 `button_disabled_bg/border/fg()`로 읽는다.
+- **raised 바탕의 박스**: surface-raised 위(메뉴·배너·카드)에서는 위 채움이 바탕과 같아 박스가 사라진다. `Ground::Raised`로 그리는 Input·Select는 채움 `state_disabled_fill_raised()`(= bg-panel), 테두리 `state_disabled_border_raised()`(= border-strong)를 쓴다. 읽기 전용 Input도 이 바탕에서는 같은 채움과 테두리를 가리키는 `input_readonly_raised_bg/border()`를 쓴다.
 - **Tag·Badge**: disabled Tag는 `tag_disabled_bg/border/fg()`(= state-disabled fill·border·fg), disabled Badge는 `badge_disabled_bg/fg()`를 쓴다. variant와 관계없이 accent 채움과 tint 테두리가 빠지고 Tag의 상태 점도 같은 잉크다. 조건을 알리는 문구("not installed", "off", "removed", "reverts on save", 대기 라벨)는 비활성 컨트롤이 아니므로 기본 Tag로 그린다. `tasty_ui_widgets::disabled_chip_scope` 안의 `tag`·`badge`는 호출부를 바꾸지 않아도 이 변형으로 그린다.
 - **잉크**: 라벨·아이콘·체크·thumb·placeholder·addon·단축키 표시는 모두 `state_disabled_fg()`(= text-disabled)를 쓴다. MenuItem·ListCtrl·IconButton(ghost)은 박스 없이 잉크만 바꾼다. disabled ListCtrl 행은 chevron을 숨기고, trailing 표지(Tag·Badge)는 숨기지 않고 disabled 변형으로 그린다. 행은 egui 비활성 Ui(fade)를 쓰지 않고 trailing을 `disabled_chip_scope` 안에서 호출한다. TreeRow는 disabled 상태가 없다. 열 수 없는 항목(읽기 권한 없는 폴더, 연결이 끊긴 원격 즐겨찾기)도 일반 행으로 선택·펼치기를 받고, 열었을 때 탐색기 본문이 이유를 알린다. 그래서 `tree_row`에는 `enabled` 인자가 없다. 잘라내기 대기 항목은 disabled가 아니라 dim 항목이다.
 - **상호작용**: hover·active 오버레이를 그리지 않는다. egui의 `add_enabled(false)`/`ui.disable()`은 도형을 fade 색 쪽으로 섞어 박스 색을 바꾸므로, 공용 위젯은 hover만 감지하는 sense(Button)나 `TextEdit::interactive(false)`(Input)로 입력을 막는다.
