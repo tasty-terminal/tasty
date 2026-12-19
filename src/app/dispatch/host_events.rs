@@ -184,9 +184,10 @@ impl App {
                     new_pane,
                     direction,
                 } => pane::emit_split(mgr, original_pane, new_pane, direction),
-                PendingHostEvent::ProcessExited { surface_id } => {
-                    misc::emit_process_exited(mgr, surface_id)
-                }
+                PendingHostEvent::ProcessExited {
+                    surface_id,
+                    exit_code,
+                } => misc::emit_process_exited(mgr, surface_id, exit_code),
                 PendingHostEvent::NotificationCreated {
                     id,
                     level,
@@ -199,7 +200,8 @@ impl App {
                     event_kind,
                     surface_id,
                     exit_code: _,
-                } => misc::emit_hook_fired(mgr, hook_id, event_kind, surface_id),
+                    payload,
+                } => misc::emit_hook_fired(mgr, hook_id, event_kind, surface_id, payload),
                 PendingHostEvent::PluginLoaded { plugin_id, version } => {
                     misc::emit_plugin_loaded(mgr, plugin_id, version)
                 }

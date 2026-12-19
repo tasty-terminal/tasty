@@ -213,6 +213,7 @@ impl HookRuntimeState {
                     event_kind: event_kind.to_string(),
                     surface_id,
                     exit_code,
+                    payload: trigger::broadcast_payload(&f.received, surface_id),
                 }
             })
             .collect()
@@ -246,6 +247,7 @@ mod tests {
                 event_kind,
                 surface_id,
                 exit_code,
+                ..
             } => (*hook_id, event_kind.as_str(), *surface_id, *exit_code),
             other => panic!("HookFired가 아니다: {other:?}"),
         }
@@ -277,6 +279,34 @@ mod tests {
         assert_eq!(first.len(), 1);
         assert_eq!(hook_fired(&first[0]), (id, "command-completed", 3, Some(2)));
         assert!(second.is_empty(), "once 훅이 다시 발화했다");
+    }
+
+    /// 방송하는 값은 실제 관측 값이며, 맞은 출력 줄은 싣지 않는다.
+    #[test]
+    fn fired_events_carry_observed_values_without_output_text() {
+        let mut rt = runtime();
+        let exec = HookExecutor::new(None);
+        for event in [
+            HookEvent::CommandCompleted(None),
+            HookEvent::Bell,
+            HookEvent::OutputMatch("secret".into()),
+        ] {
+            rt.add_surface_hook(3, event, inert(), false);
+        }
+        let mut payload = |event| match rt.fire(&exec, 3, event).pop() {
+            Some(PendingHostEvent::HookFired { payload, .. }) => payload,
+            other => panic!("HookFired가 아니다: {other:?}"),
+        };
+        assert_eq!(
+            payload(HookEvent::CommandCompleted(Some(2))),
+            serde_json::json!({"surface_id": 3, "exit_code": 2})
+        );
+        let only_surface = serde_json::json!({"surface_id": 3});
+        assert_eq!(payload(HookEvent::Bell), only_surface);
+        assert_eq!(
+            payload(HookEvent::OutputMatch("a secret line".into())),
+            only_surface
+        );
     }
 
     #[test]

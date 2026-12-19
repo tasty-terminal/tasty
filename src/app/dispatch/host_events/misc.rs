@@ -9,10 +9,14 @@ use tasty_plugin_protocol::events::payloads::{
 
 use crate::plugin::PluginManager;
 
-pub(super) fn emit_process_exited(mgr: &mut PluginManager, surface_id: u32) {
+pub(super) fn emit_process_exited(
+    mgr: &mut PluginManager,
+    surface_id: u32,
+    exit_code: Option<i32>,
+) {
     let payload = ProcessExited {
         surface_id,
-        exit_code: None,
+        exit_code,
     };
     mgr.emit_host_event("process.exited", &payload, EventScope::Surface);
 }
@@ -40,6 +44,7 @@ pub(super) fn emit_hook_fired(
     hook_id: u64,
     event_kind: String,
     surface_id: u32,
+    observed: serde_json::Value,
 ) {
     let scope = if surface_id != 0 {
         EventScope::Surface
@@ -54,7 +59,7 @@ pub(super) fn emit_hook_fired(
         } else {
             None
         },
-        payload: serde_json::Value::Null,
+        payload: observed,
     };
     mgr.emit_host_event("hook.fired", &payload, scope);
 }

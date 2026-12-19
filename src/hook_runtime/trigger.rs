@@ -112,6 +112,15 @@ fn execute_ipc_sequence_handler(
     }
 }
 
+/// `hook.fired`로 방송할 관측 값. 이벤트 구독에는 화면 읽기 권한이 필요 없으므로 출력 원문은 뺀다.
+pub(super) fn broadcast_payload(received: &HookEvent, surface_id: u32) -> serde_json::Value {
+    let mut payload = trigger_payload(received, surface_id);
+    if let Some(fields) = payload.as_object_mut() {
+        fields.remove("matched_text");
+    }
+    payload
+}
+
 /// 등록 패턴이 아닌 실제 수신 이벤트의 값을 payload에 넣는다.
 fn trigger_payload(received: &HookEvent, surface_id: u32) -> serde_json::Value {
     let mut obj = serde_json::Map::new();

@@ -454,16 +454,19 @@ pub struct NotificationDismissed {
     pub id: String,
 }
 
-/// `hook.fired` 페이로드 — `tasty-hooks` 시스템의 fire 결과.
-/// surface hook이면 scope=Surface(surface_id 있음), global hook이면 scope=System.
+/// `hook.fired` 페이로드 — surface 훅이 발화했다는 통지. scope=Surface.
+/// 전역 훅은 이 이벤트를 내지 않는다.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct HookFired {
     pub hook_id: String,
-    /// `process-exit`, `bell`, `output-match:<pattern>`, `idle-timeout:<secs>`,
-    /// `interval:<secs>`, `once:<secs>`, `file:<path>` 등.
+    /// 훅을 발화시킨 이벤트의 이름. 본체가 관측한 이벤트는 인자 없는 이름(`process-exit`, `output-match`, `bell`,
+    /// `notification`, `idle-timeout`, `command-completed`)이며 등록한 패턴이나 시간은 싣지 않는다. 원격 자식 터미널이
+    /// 전달한 이벤트는 플러그인이 선언한 이름(예: `claude-idle`) 그대로다. 수동 발화(`surface.fire_hook`)는 요청을
+    /// 해석해 다시 적은 표기라 인자가 남는다(예: `command-completed:01`은 `command-completed:1`).
     pub event_kind: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface_id: Option<u32>,
+    /// 훅 바인딩이 받는 트리거 payload 와 같은 관측 값. `output-match` 의 `matched_text` 는 뺀다.
     pub payload: serde_json::Value,
 }
 
@@ -481,7 +484,7 @@ pub struct ProcessStarted {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ProcessExited {
     pub surface_id: u32,
-    /// OS exit code. 신호 종료 시 일부 플랫폼에서 음수 또는 `None`.
+    /// 자식 프로세스의 종료 코드. 관측하지 못했으면 생략한다. Unix 에서 신호로 끝난 프로세스는 `1` 이다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
 }

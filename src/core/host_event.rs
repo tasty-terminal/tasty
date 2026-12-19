@@ -76,9 +76,10 @@ pub enum PendingHostEvent {
         title: String,
         user_direct: bool,
     },
-    /// 프로세스 종료 통지. 전송 payload의 exit_code는 현재 None이다.
+    /// 프로세스 종료 통지. 종료 코드를 관측하지 못했으면 exit_code는 None이다.
     ProcessExited {
         surface_id: u32,
+        exit_code: Option<i32>,
     },
     /// 알림 source는 host 또는 생성한 plugin ID다.
     NotificationCreated {
@@ -139,6 +140,8 @@ pub enum PendingHostEvent {
         /// CommandCompleted에서 관측한 종료 코드. task 완료 판정은 0이면 성공, 그 외에는 실패로 쓴다.
         /// 다른 이벤트는 None이다.
         exit_code: Option<i32>,
+        /// 관측 값. 훅 바인딩이 받는 값에서 출력 원문만 뺀 것이다.
+        payload: serde_json::Value,
     },
     /// 프로세스 시작과 hello를 마친 plugin.
     PluginLoaded {

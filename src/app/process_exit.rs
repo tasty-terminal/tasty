@@ -45,8 +45,16 @@ pub(in crate::app) fn observe(
         engine.enqueue_host_event(fired);
     }
     #[cfg(feature = "gui")]
+    let exit_code = engine
+        .runtime
+        .terminals
+        .pty(surface)
+        .and_then(|pty| pty.state().exit())
+        .and_then(|exit| exit.code);
+    #[cfg(feature = "gui")]
     engine.enqueue_host_event(crate::state::PendingHostEvent::ProcessExited {
         surface_id: surface,
+        exit_code,
     });
     // 종료한 프로세스는 복원 스냅샷에 남기지 않는다.
     // intent-exempt: explicit PTY exit cascade, not a new user or agent command
@@ -137,6 +145,46 @@ mod tests {
             engine.take_pending_host_events().is_empty(),
             "late exit must not publish a new process-exit event"
         );
+    }
+
+    #[cfg(feature = "gui")]
+    #[test]
+    fn the_exit_notice_carries_the_observed_exit_code() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let (mut core, _home) = crate::adapters::ipc::handler::pty::tests::core();
+        let mut engine = session.borrow_mut();
+        let surface = engine
+            .workspace_at(0)
+            .expect("workspace index is valid")
+            .all_surface_ids()[0];
+        engine
+            .replace_terminal_by_id(surface, process(surface, "exit 7"))
+            .unwrap();
+        let generation = engine.runtime.terminals.generation(surface).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        assert!(
+            tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
+                core.process_pty_output(&mut engine, surface)
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, CoreEvent::TerminalProcessExited { .. }))
+            }),
+            "real child exit was not observed"
+        );
+        drop(engine.take_pending_host_events());
+        handle(&mut core, &mut state, &mut engine, surface, generation);
+        let codes: Vec<_> = engine
+            .take_pending_host_events()
+            .into_iter()
+            .filter_map(|event| match event {
+                crate::state::PendingHostEvent::ProcessExited {
+                    surface_id,
+                    exit_code,
+                } => Some((surface_id, exit_code)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(codes, [(surface, Some(7))]);
     }
 
     #[cfg(feature = "gui")]
