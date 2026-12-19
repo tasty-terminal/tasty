@@ -1683,7 +1683,6 @@ marker_allowed_web = "今回のページ表示中のみリモートコンテン�
 heading = "受信ポート"
 no_ports = "このターミナルのプロセスツリーには受信中の TCP ポートがありません。"
 refresh = "更新"
-hint = "行をクリックするとブラウザで開きます"
 tools_menu_item = "受信ポート…"
 search_placeholder = "フィルター…"
 filter_show_all_system = "全て表示"

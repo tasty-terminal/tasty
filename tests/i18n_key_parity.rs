@@ -1141,10 +1141,6 @@ const ORPHAN_KEYS: &[(&str, &str)] = &[
         "소비자 검사에서 사용처를 찾지 못했다. 삭제 전 실제 UI 사용 여부를 확인한다.",
     ),
     (
-        "port_scanner.hint",
-        "소비자 검사에서 사용처를 찾지 못했다. 삭제 전 실제 UI 사용 여부를 확인한다.",
-    ),
-    (
         "port_scanner.no_ports",
         "호출부 0 — 형제 `…no_ports_*` 넷만 쓰인다",
     ),

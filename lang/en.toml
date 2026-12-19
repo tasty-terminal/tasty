@@ -1731,7 +1731,6 @@ marker_allowed_web = "Remote content allowed for this showing of the page; reloa
 heading = "Listening ports"
 no_ports = "No listening TCP ports in this terminal's process tree."
 refresh = "Refresh"
-hint = "Click a row to open in browser"
 tools_menu_item = "Listening ports…"
 search_placeholder = "Filter…"
 filter_show_all_system = "Show all (system-wide)"

@@ -1690,7 +1690,6 @@ marker_allowed_web = "远程内容仅在本次页面显示期间获准加载，�
 heading = "监听端口"
 no_ports = "此终端的进程树中没有正在监听的 TCP 端口。"
 refresh = "刷新"
-hint = "点击行可在浏览器中打开"
 tools_menu_item = "监听端口…"
 search_placeholder = "筛选…"
 filter_show_all_system = "显示全部（整个系统）"

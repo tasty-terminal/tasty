@@ -1683,7 +1683,6 @@ marker_allowed_web = "이 페이지가 표시되는 이번 한 번만 원격 콘
 heading = "연결 대기 중인 포트"
 no_ports = "이 터미널과 하위 프로세스에 연결을 기다리는 TCP 포트가 없습니다."
 refresh = "새로 고침"
-hint = "행을 클릭하면 브라우저에서 열립니다"
 tools_menu_item = "연결 대기 중인 포트…"
 search_placeholder = "필터…"
 filter_show_all_system = "전체 보기"
