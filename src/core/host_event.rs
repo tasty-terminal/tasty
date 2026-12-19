@@ -94,10 +94,11 @@ pub enum PendingHostEvent {
         workspace_id: u32,
         kind: String,
     },
-    /// 탭 종료 통지. 전송 reason은 현재 User로 고정된다.
+    /// 탭 종료 통지. is_user_close의 뜻은 [`PendingSurfaceClosed`]와 같다.
     TabClosed {
         tab_id: u32,
         pane_id: u32,
+        is_user_close: bool,
     },
     TabMoved {
         tab_id: u32,
@@ -109,18 +110,20 @@ pub enum PendingHostEvent {
         pane_id: u32,
         workspace_id: u32,
     },
-    /// pane 종료 통지. 전송 reason은 현재 User로 고정된다.
+    /// pane 종료 통지. is_user_close의 뜻은 [`PendingSurfaceClosed`]와 같다.
     PaneClosed {
         pane_id: u32,
+        is_user_close: bool,
     },
     /// window_id는 쌓지 않는다. 발행할 때 workspace를 가진 창을 조회해 채운다.
     WorkspaceCreated {
         workspace_id: u32,
         name: String,
     },
-    /// workspace 종료 통지. 전송 reason은 현재 User로 고정된다.
+    /// workspace 종료 통지. is_user_close의 뜻은 [`PendingSurfaceClosed`]와 같다.
     WorkspaceClosed {
         workspace_id: u32,
+        is_user_close: bool,
     },
     /// 폴링으로 분할 방향을 알 수 없어 분할한 호출부가 직접 쌓는다.
     PaneSplit {

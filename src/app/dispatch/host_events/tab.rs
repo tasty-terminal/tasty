@@ -63,11 +63,12 @@ pub(super) fn emit_closed(
     autofire: AutofireCtx<'_>,
     tab_id: u32,
     pane_id: u32,
+    reason: LifecycleReason,
 ) {
     let payload = TabClosed {
         tab_id,
         pane_id,
-        reason: LifecycleReason::User,
+        reason,
     };
     mgr.emit_host_event("tab.closed", &payload, EventScope::System);
     crate::hooks::lua::fire(lua, autofire, "tab.delete.post", &payload);

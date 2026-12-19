@@ -331,6 +331,7 @@ impl ResourceRetirement {
         engine: &mut crate::runtime::engine_access::EngineMut<'_>,
     ) {
         use crate::core::host_event::{PendingHostEvent, PendingSurfaceClosed};
+        let is_user_close = self.plan.is_user_close;
         for surface in &self.plan.surfaces {
             engine
                 .runtime
@@ -338,23 +339,28 @@ impl ResourceRetirement {
                 .push(PendingSurfaceClosed {
                     surface_id: surface.id,
                     kind: Some(surface.kind.clone()),
-                    is_user_close: self.plan.is_user_close,
+                    is_user_close,
                 });
         }
         for (tab_id, pane_id) in &self.plan.tab_parents {
             engine.enqueue_host_event(PendingHostEvent::TabClosed {
                 tab_id: *tab_id,
                 pane_id: *pane_id,
+                is_user_close,
             });
         }
         for entity in &self.plan.removed {
             match entity.kind {
                 tasty_core::IdKind::Pane => {
-                    engine.enqueue_host_event(PendingHostEvent::PaneClosed { pane_id: entity.id })
+                    engine.enqueue_host_event(PendingHostEvent::PaneClosed {
+                        pane_id: entity.id,
+                        is_user_close,
+                    })
                 }
                 tasty_core::IdKind::Workspace => {
                     engine.enqueue_host_event(PendingHostEvent::WorkspaceClosed {
                         workspace_id: entity.id,
+                        is_user_close,
                     })
                 }
                 _ => {}

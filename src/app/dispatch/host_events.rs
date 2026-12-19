@@ -128,9 +128,16 @@ impl App {
                     );
                     workspace::emit_created(mgr, lua, af!(), workspace_id, window, name)
                 }
-                PendingHostEvent::WorkspaceClosed { workspace_id } => {
-                    workspace::emit_closed(mgr, lua, af!(), workspace_id)
-                }
+                PendingHostEvent::WorkspaceClosed {
+                    workspace_id,
+                    is_user_close,
+                } => workspace::emit_closed(
+                    mgr,
+                    lua,
+                    af!(),
+                    workspace_id,
+                    close_reason(is_user_close),
+                ),
                 PendingHostEvent::TabFocused {
                     tab_id,
                     pane_id,
@@ -147,9 +154,18 @@ impl App {
                     workspace_id,
                     kind,
                 } => tab::emit_created(mgr, lua, af!(), tab_id, pane_id, workspace_id, kind),
-                PendingHostEvent::TabClosed { tab_id, pane_id } => {
-                    tab::emit_closed(mgr, lua, af!(), tab_id, pane_id)
-                }
+                PendingHostEvent::TabClosed {
+                    tab_id,
+                    pane_id,
+                    is_user_close,
+                } => tab::emit_closed(
+                    mgr,
+                    lua,
+                    af!(),
+                    tab_id,
+                    pane_id,
+                    close_reason(is_user_close),
+                ),
                 PendingHostEvent::TabMoved {
                     tab_id,
                     from_pane,
@@ -159,9 +175,10 @@ impl App {
                     pane_id,
                     workspace_id,
                 } => pane::emit_created(mgr, lua, af!(), pane_id, workspace_id),
-                PendingHostEvent::PaneClosed { pane_id } => {
-                    pane::emit_closed(mgr, lua, af!(), pane_id)
-                }
+                PendingHostEvent::PaneClosed {
+                    pane_id,
+                    is_user_close,
+                } => pane::emit_closed(mgr, lua, af!(), pane_id, close_reason(is_user_close)),
                 PendingHostEvent::PaneSplit {
                     original_pane,
                     new_pane,
@@ -263,6 +280,16 @@ pub(crate) fn observe_window_focus(
     observed.extend(state.detect_workspace_activation(engine.core));
     observed.extend(state.detect_tab_focus_change(engine.core));
     engine.runtime.pending_host_events.extend(observed);
+}
+
+/// 닫기 사유. surface·탭·pane·workspace의 종료 이벤트가 같이 쓴다.
+pub(super) fn close_reason(is_user_close: bool) -> tasty_plugin_protocol::events::LifecycleReason {
+    use tasty_plugin_protocol::events::LifecycleReason;
+    if is_user_close {
+        LifecycleReason::User
+    } else {
+        LifecycleReason::Ipc
+    }
 }
 
 /// 세션 하나의 대기 이벤트를 꺼낸다. 낡은 제목·새로고침 요청을 거르고 그 engine으로 훅 대기를 완료한다. 키 포커스

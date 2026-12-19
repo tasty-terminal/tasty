@@ -589,3 +589,52 @@ fn optional_snapshot_failure_still_retires_the_exact_user_close_and_warns() {
         crate::i18n::t("recovery.undo_disk_full_title")
     );
 }
+
+/// A tab, pane or workspace closed over IPC or by a user reports the same origin as its surfaces.
+#[test]
+fn closed_tabs_panes_and_workspaces_carry_the_close_origin() {
+    use crate::core::host_event::PendingHostEvent as E;
+    for by_user in [false, true] {
+        let (mut session, mut journal) = boot();
+        let (workspace, _) = workspace_with_terminals(&mut journal, &mut session, 0);
+        drop(session.borrow_mut().take_pending_host_events());
+        session.runtime.pending_lifecycle_events.clear();
+        if by_user {
+            user_close_workspace(&mut journal, &session, workspace);
+        } else {
+            let (tx, _rx) = std::sync::mpsc::sync_channel(1);
+            assert!(journal.admit_ipc(
+                &crate::ipc::server::IpcCommand::new(
+                    request("workspace.close", serde_json::json!({"id": workspace}), 950),
+                    tx,
+                ),
+                &crate::ipc::caller::CallerContext::local()
+            ));
+        }
+        drain(&mut journal, &mut session);
+        let mut closed = Vec::new();
+        let mut stall = StallBudget::new(&journal);
+        while closed.len() < 3 {
+            journal.poll_bootstrap(&mut [&mut session], None).unwrap();
+            for event in session.borrow_mut().take_pending_host_events() {
+                match event {
+                    E::TabClosed { is_user_close, .. } => closed.push(("tab", is_user_close)),
+                    E::PaneClosed { is_user_close, .. } => closed.push(("pane", is_user_close)),
+                    E::WorkspaceClosed { is_user_close, .. } => {
+                        closed.push(("workspace", is_user_close));
+                    }
+                    _ => {}
+                }
+            }
+            stall.nap("close notices");
+        }
+        closed.sort_unstable();
+        assert_eq!(
+            closed,
+            [("pane", by_user), ("tab", by_user), ("workspace", by_user)]
+        );
+        let surfaces = &session.runtime.pending_lifecycle_events;
+        assert!(!surfaces.is_empty());
+        assert!(surfaces.iter().all(|s| s.is_user_close == by_user));
+    }
+}

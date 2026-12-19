@@ -28,11 +28,9 @@ pub(super) fn emit_closed(
     lua: Option<&crate::hooks::lua::LuaSend<'_>>,
     autofire: AutofireCtx<'_>,
     pane_id: u32,
+    reason: LifecycleReason,
 ) {
-    let payload = PaneClosed {
-        pane_id,
-        reason: LifecycleReason::User,
-    };
+    let payload = PaneClosed { pane_id, reason };
     mgr.emit_host_event("pane.closed", &payload, EventScope::System);
     crate::hooks::lua::fire(lua, autofire, "pane.delete.post", &payload);
 }

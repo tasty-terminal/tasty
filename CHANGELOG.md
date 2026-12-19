@@ -41,6 +41,7 @@
 - [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)이 첫 surface를 준비하는 동안 주인 창이 닫히거나 해서 취소되면 플러그인에 닫힘을 알리지 않던 문제를 고쳤다. `window.open`이 돌려준 창 ID로 `window.closed`를 한 번 보낸다.
 - macOS에서 앱을 최소화했다가 돌아오면 [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)이 메인 창 대신 되살아나거나, 플러그인이 다시 연 창이 나타나지 않던 문제를 고쳤다. 최소화할 때 플러그인 창은 닫히고 플러그인에 닫힘을 알린다. 그 창 안에 연 터미널도 함께 끝난다.
 - 경로 형식이 다른 원격 폴더(예: Linux에서 연 Windows 폴더)의 [탐색기](docs/surfaces/explorer/index.md)에서 `..` 행을 키보드로 열면 잘못된 폴더로 가던 문제를 고쳤다.
+- CLI나 플러그인이 닫은 탭·pane·워크스페이스의 `tab.closed`·`pane.closed`·`workspace.closed` 이벤트와 Lua 훅이 `reason`을 `user`로 알리던 문제를 고쳤다. [이벤트 카탈로그](docs/reference/event-catalog.md)대로 `ipc`를 싣는다.
 
 ## [0.17.3] - 2026-12-19
 

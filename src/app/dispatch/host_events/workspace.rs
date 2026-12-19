@@ -105,10 +105,11 @@ pub(super) fn emit_closed(
     lua: Option<&crate::hooks::lua::LuaSend<'_>>,
     autofire: AutofireCtx<'_>,
     workspace_id: u32,
+    reason: LifecycleReason,
 ) {
     let payload = WorkspaceClosed {
         workspace_id,
-        reason: LifecycleReason::User,
+        reason,
     };
     mgr.emit_host_event("workspace.closed", &payload, EventScope::System);
     crate::hooks::lua::fire(lua, autofire, "workspace.delete.post", &payload);

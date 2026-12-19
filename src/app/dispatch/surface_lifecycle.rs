@@ -7,7 +7,6 @@ impl App {
     /// 사용자 닫기 여부를 여기서 LifecycleReason으로 변환한다.
     pub(crate) fn dispatch_pending_surface_lifecycle(&mut self) {
         use tasty_plugin_protocol::EventScope;
-        use tasty_plugin_protocol::events::LifecycleReason;
         use tasty_plugin_protocol::events::payloads::SurfaceClosed;
         let mut drained: Vec<crate::state::PendingSurfaceClosed> = Vec::new();
         for session in self.engines.all_sessions_mut() {
@@ -52,15 +51,10 @@ impl App {
             return;
         };
         for ev in drained {
-            let bus_reason = if ev.is_user_close {
-                LifecycleReason::User
-            } else {
-                LifecycleReason::Ipc
-            };
             let payload = SurfaceClosed {
                 surface_id: ev.surface_id,
                 kind: ev.kind.unwrap_or_default(),
-                reason: bus_reason,
+                reason: super::host_events::close_reason(ev.is_user_close),
             };
             mgr.emit_host_event("surface.closed", &payload, EventScope::Surface);
             crate::hooks::lua::fire(
