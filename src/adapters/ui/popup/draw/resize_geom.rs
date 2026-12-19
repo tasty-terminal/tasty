@@ -1,6 +1,15 @@
 //! 팝업 테두리 리사이즈의 기하: 잡은 변 판정, 테두리 띠, 커서, 접힘 경계 멈춤.
 
-use super::super::{PopupInstanceId, ResizeEdges};
+use super::super::{PopupInstanceId, PopupManager, ResizeEdges};
+
+impl PopupManager {
+    /// 팝업을 이동하거나 크기를 조절하는 중인지.
+    pub(crate) fn pointer_interaction_active(&self) -> bool {
+        self.popups
+            .iter()
+            .any(|p| p.dragging || p.resizing.is_some())
+    }
+}
 
 /// 포인터가 있는 테두리를 반환한다. 계산은 egui 좌표를 사용한다.
 pub(in super::super) fn resize_edges_at(
@@ -35,6 +44,28 @@ pub(super) fn resize_bands(rect: egui::Rect, band: f32) -> [egui::Rect; 4] {
     ]
 }
 
+fn edge_band_id(popup_iid: PopupInstanceId, side: usize) -> egui::Id {
+    egui::Id::new("popup.resize_edge")
+        .with(popup_iid)
+        .with(side)
+}
+
+pub(super) fn grip_id(popup_iid: PopupInstanceId) -> egui::Id {
+    egui::Id::new("popup.resize_grip").with(popup_iid)
+}
+
+/// 지금 포인터 자리를 누르면 이 팝업의 크기 조절이 시작되는지. 누름을 시작할 때와 같은 기준이다: 손잡이가 드래그를
+/// 갖고 그 자리의 클릭을 가진 콘텐츠 위젯이 없거나, 누름을 가질 위젯이 아예 없다. 그립은 클릭 위젯과 겹쳐도 이긴다.
+pub(super) fn press_would_resize(ctx: &egui::Context, popup_iid: PopupInstanceId) -> bool {
+    let (click, drag) =
+        ctx.viewport(|vp| (vp.hits.click.is_some(), vp.hits.drag.as_ref().map(|w| w.id)));
+    match drag {
+        Some(id) if id == grip_id(popup_iid) => true,
+        Some(id) => !click && (0..4).any(|side| id == edge_band_id(popup_iid, side)),
+        None => !click,
+    }
+}
+
 /// 테두리 띠를 위젯으로 등록하고, 그중 하나가 누름을 가졌는지 돌려준다. 띠는 콘텐츠 여백 바깥까지 닿으므로
 /// 팝업 사각형으로 자른다. 클릭만 감지하는 콘텐츠 위젯(버튼)이 포인터 바로 아래에 있으면 egui는 클릭을 그
 /// 위젯에, 드래그를 띠에 함께 준다. 그 누름은 버튼 것이라 띠의 누름으로 세지 않는다.
@@ -47,9 +78,8 @@ pub(super) fn interact_edge_bands(
     ui.set_clip_rect(popup_rect);
     let mut pressed = false;
     for (i, band) in bands.iter().enumerate() {
-        let id = egui::Id::new("popup.resize_edge").with(popup_iid).with(i);
         pressed |= ui
-            .interact(*band, id, egui::Sense::drag())
+            .interact(*band, edge_band_id(popup_iid, i), egui::Sense::drag())
             .is_pointer_button_down_on();
     }
     let click_taken = ui.ctx().viewport(|vp| vp.hits.click.is_some());

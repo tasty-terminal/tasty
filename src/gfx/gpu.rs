@@ -868,6 +868,10 @@ impl GpuState {
         terminal_rect: PhysicalRect,
         link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
     ) -> Option<egui::CursorIcon> {
+        // 잡은 테두리나 제목 줄이 멈춰 포인터가 팝업 밖으로 나가도 그 동작의 커서를 둔다.
+        if state.popups.pointer_interaction_active() {
+            return None;
+        }
         let mut icon = None;
         if state.pending_resize_cursor.is_none()
             && let Some(pos) = self.egui_ctx.input(|i| i.pointer.hover_pos())

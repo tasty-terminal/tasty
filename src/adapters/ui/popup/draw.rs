@@ -6,7 +6,10 @@ mod scope_geometry;
 mod text_focus;
 
 pub(super) use resize_geom::resize_edges_at;
-use resize_geom::{interact_edge_bands, resize_bands, resize_cursor, stop_grabbed_edges};
+use resize_geom::{
+    grip_id, interact_edge_bands, press_would_resize, resize_bands, resize_cursor,
+    stop_grabbed_edges,
+};
 
 use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::input::edit_key::EditBindings;
@@ -498,19 +501,11 @@ impl PopupManager {
             }
         }
 
-        // Set cursor. 진행 중인 리사이즈/드래그가 우선(포인터가 밴드 밖으로 나가도 유지),
-        // 그 다음 hover 상태.
-        let active_resize = self
-            .popups
-            .iter()
-            .find_map(|p| if p.dragging { None } else { p.resizing });
+        // 콘텐츠를 그리기 전의 커서. 콘텐츠 위젯이 자기 커서로 바꿀 수 있다. 크기 조절 커서는 누름을 누가 갖는지
+        // 알아야 하므로 콘텐츠를 그린 뒤 정한다.
         let active_drag = self.popups.iter().any(|p| p.dragging);
-        if let Some(edges) = active_resize {
-            ctx.set_cursor_icon(resize_cursor(edges));
-        } else if active_drag {
+        if active_drag {
             ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if let Some((_, edges)) = hovered_resize {
-            ctx.set_cursor_icon(resize_cursor(edges));
         } else if hovered_handle.is_some() {
             ctx.set_cursor_icon(egui::CursorIcon::Grab);
         } else if hovered_close.is_some()
@@ -970,14 +965,12 @@ impl PopupManager {
                                 actions.extend(close.map(|c| (cx.instance, c)));
                             },
                         );
-                        if let Some(grip) = grip_rect {
-                            let grip_id = egui::Id::new("popup.resize_grip").with(popup_iid);
-                            if ui
-                                .interact(grip, grip_id, egui::Sense::drag())
+                        if let Some(grip) = grip_rect
+                            && ui
+                                .interact(grip, grip_id(popup_iid), egui::Sense::drag())
                                 .is_pointer_button_down_on()
-                            {
-                                handle_pressed = Some(popup_iid);
-                            }
+                        {
+                            handle_pressed = Some(popup_iid);
                         }
                     });
             }
@@ -1003,6 +996,21 @@ impl PopupManager {
                     popup.drag_offset = pos - popup.pos;
                 }
             }
+        }
+
+        // 크기 조절 커서. 끄는 동안은 포인터가 띠를 벗어나도 유지하고, 올려 두었을 때는 누르면 크기 조절이 시작되는
+        // 자리에서만 보인다. 띠 위의 콘텐츠 위젯이 누름을 갖는 자리와 다른 것을 끄는 중에는 그 커서를 그대로 둔다.
+        let resizing = self
+            .popups
+            .iter()
+            .find_map(|p| if p.dragging { None } else { p.resizing });
+        let hovered_edges = hovered_resize
+            .filter(|(iid, _)| {
+                !primary_down && !ctx.is_using_pointer() && press_would_resize(ctx, *iid)
+            })
+            .map(|(_, edges)| edges);
+        if let Some(edges) = resizing.or(hovered_edges) {
+            ctx.set_cursor_icon(resize_cursor(edges));
         }
 
         // 닫는 인스턴스를 지우면 색인이 바뀌므로 닫기 전에 모은다.

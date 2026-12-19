@@ -10,13 +10,13 @@ use crate::model::popup_kind::PopupScope;
 
 const SCREEN: egui::Vec2 = egui::vec2(1600.0, 900.0);
 
-/// 팝업 층을 한 프레임 그리고 그려진 글자와 그 사각형을 돌려준다.
-fn frame(
+/// 팝업 층을 한 프레임 그리고 egui 출력을 돌려준다.
+fn pass(
     ctx: &egui::Context,
     state: &mut crate::state::MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     events: Vec<egui::Event>,
-) -> Vec<(String, egui::Rect)> {
+) -> egui::FullOutput {
     let term = crate::model::PhysicalRect {
         x: crate::model::PhysicalPx(0.0),
         y: crate::model::PhysicalPx(0.0),
@@ -33,7 +33,18 @@ fn frame(
     });
     // 앱은 프레임 끝에 누름 스냅샷을 지운다(`egui_bridge`).
     state.press_snapshot = None;
-    out.shapes
+    out
+}
+
+/// [`pass`]가 그린 글자와 그 사각형.
+fn frame(
+    ctx: &egui::Context,
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    pass(ctx, state, engine, events)
+        .shapes
         .iter()
         .filter_map(|c| match &c.shape {
             egui::Shape::Text(t) => Some((
@@ -213,6 +224,88 @@ fn port_scanner_band_beside_the_filter_resizes() {
         top.y - 30.0,
         "위 변이 포인터를 따라온다"
     );
+}
+
+/// 포인터를 `at`에 올리고 정착한 커서. 누를 위젯은 직전 패스의 배치로 정하므로 한 번 더 그린다.
+fn cursor_at(
+    ctx: &egui::Context,
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    at: egui::Pos2,
+) -> egui::CursorIcon {
+    pass(ctx, state, engine, vec![egui::Event::PointerMoved(at)]);
+    pass(ctx, state, engine, Vec::new())
+        .platform_output
+        .cursor_icon
+}
+
+/// Given 스크롤되는 포트 스캐너, When 띠 위 여러 자리에 포인터를 올리면, Then 크기 조절 커서는 누르면 크기 조절이
+/// 시작되는 자리에서만 보인다. 행 버튼과 스크롤바가 누름을 가지는 자리에서는 보이지 않는다.
+#[test]
+fn the_resize_cursor_shows_only_where_a_press_resizes() {
+    use egui::CursorIcon as C;
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let ctx = egui::Context::default();
+    let id = PORT_SCANNER_POPUP_ID;
+    let texts = open(&ctx, &mut state, &read, id);
+    let rect = rect_of(&state, id);
+    let row = text(&texts, "3002").center().y;
+    let filter = text(&texts, crate::i18n::t("port_scanner.search_placeholder")).center();
+    let resize = [
+        C::ResizeHorizontal,
+        C::ResizeVertical,
+        C::ResizeNwSe,
+        C::ResizeNeSw,
+    ];
+    for (what, at, resizes) in [
+        ("즐겨찾기 버튼", egui::pos2(rect.min.x + 4.5, row), false),
+        ("행 끝 칸", egui::pos2(rect.max.x - 3.0, row), false),
+        ("스크롤바", egui::pos2(rect.max.x - 1.0, row), false),
+        (
+            "검색칸 옆 왼쪽 띠",
+            egui::pos2(rect.min.x + 3.0, filter.y),
+            true,
+        ),
+        ("위쪽 띠", egui::pos2(filter.x, rect.min.y + 3.0), true),
+        ("왼쪽 위 모서리", rect.min + egui::vec2(2.0, 2.0), true),
+    ] {
+        let cursor = cursor_at(&ctx, &mut state, &read, at);
+        assert_eq!(resize.contains(&cursor), resizes, "{what}: {cursor:?}");
+        frame(&ctx, &mut state, &read, vec![press(at, true)]);
+        let started = state
+            .popups
+            .instances_of(id)
+            .next()
+            .unwrap()
+            .resizing
+            .is_some();
+        frame(&ctx, &mut state, &read, vec![press(at, false)]);
+        assert_eq!(started, resizes, "{what}: 누름이 크기 조절을 시작하는지");
+    }
+}
+
+/// Given 원격 도구의 왼쪽 띠를 잡고 끄는 중, When 포인터가 띠를 벗어나 콘텐츠 위로 가면, Then 크기 조절 커서가
+/// 유지된다.
+#[test]
+fn the_resize_cursor_stays_while_dragging_over_the_content() {
+    crate::i18n::init("en");
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let ctx = egui::Context::default();
+    open(&ctx, &mut state, &read, REMOTE_TOOL_POPUP_ID);
+    let rect = rect_of(&state, REMOTE_TOOL_POPUP_ID);
+    let left = egui::pos2(rect.min.x + 3.0, rect.center().y);
+    let resize = egui::CursorIcon::ResizeHorizontal;
+    assert_eq!(cursor_at(&ctx, &mut state, &read, left), resize);
+    frame(&ctx, &mut state, &read, vec![press(left, true)]);
+    for x in [left.x - 30.0, rect.center().x, rect.max.x - 60.0] {
+        let at = egui::pos2(x, left.y);
+        assert_eq!(cursor_at(&ctx, &mut state, &read, at), resize, "x={x}");
+    }
 }
 
 /// Given 원격 도구, When 왼쪽 띠 가운데와 오른쪽 아래 모서리를 끌면, Then 잡은 변이 놓은 포인터 자리로 온다.

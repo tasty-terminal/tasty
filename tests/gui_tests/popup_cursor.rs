@@ -397,6 +397,72 @@ fn the_x_server_keeps_showing_the_popup_resize_cursor() {
     });
 }
 
+/// Given 옆 pane에 터미널이 있는 자식 그래프 팝업, When 왼쪽 변을 잡고 최소 폭을 지나 그 터미널 위까지 끌거나 제목
+/// 줄을 잡고 범위 끝을 지나 그 위까지 끌면, Then 끄는 동안 X 서버가 터미널 커서 대신 크기 조절·이동 커서를 보인다.
+#[test]
+#[ignore]
+fn the_popup_drag_cursor_stays_over_a_neighboring_terminal() {
+    with_cleanup(|inst, screen| {
+        let first = inst.active_workspace_id();
+        let pane = open_workspace(inst);
+        // 나눈 pane보다 좁아야 네 변이 모두 그 안에 들어가므로, 나누기 전에 폭을 줄인다.
+        let [x, y, w, h] = open_popup(inst, "child_graph", 'g');
+        screen.move_to((x + w - 2.0, y + h / 2.0));
+        assert_eq!(screen.holds(HORIZONTAL), Ok(()), "right edge");
+        press(inst);
+        screen.move_to((x + w - 182.0, y + h / 2.0));
+        wait_rect(inst, "child_graph", "gets narrower", |r| r[2] < w - 170.0);
+        release(inst);
+        // 나누어도 포커스는 원래 pane에 남아, 팝업은 왼쪽 pane에 뜨고 오른쪽 pane에는 새 터미널이 있다.
+        split(inst, pane);
+        let surface = inst.debug_focused_surface().expect("focused surface");
+        let scope = surface_rect(inst, screen, surface);
+        let [x, y, w, h] = wait_rect(inst, "child_graph", "fits in the left pane", |r| {
+            r[0] >= scope[0] && r[0] + r[2] <= scope[0] + scope[2] + 1.0
+        });
+        let neighbor = (
+            inst.client_size().0 as f32 / screen.scale - 60.0,
+            y + h / 2.0,
+        );
+        screen.move_to(neighbor);
+        let mut wrong = Vec::new();
+        let mut check = |at: &str, want: &[&str]| {
+            if let Err(seen) = screen.holds(want) {
+                wrong.push(format!("{at}: {seen:?}"));
+            }
+        };
+        check("neighbor", TEXT);
+
+        screen.move_to((x + 2.0, y + h / 2.0));
+        check("left edge", HORIZONTAL);
+        press(inst);
+        screen.move_to(neighbor);
+        // 왼쪽 변은 최소 폭에서 멈추고 오른쪽 변은 그대로다.
+        let narrow = wait_rect(inst, "child_graph", "stops at the minimum width", |r| {
+            r[2] < w && (r[0] + r[2] - x - w).abs() <= 1.0 && r[0] + r[2] < neighbor.0
+        });
+        check("resize over the neighbor", HORIZONTAL);
+        release(inst);
+        check("released over the neighbor", TEXT);
+
+        screen.move_to((narrow[0] + 60.0, y + 14.0));
+        check("title", GRAB);
+        press(inst);
+        screen.move_to(neighbor);
+        // 가로로는 범위 끝에서 멈추고, 이웃 자리의 높이만큼 아래로 간다.
+        wait_rect(inst, "child_graph", "stops inside its pane", |r| {
+            r[1] > narrow[1] && r[0] + r[2] < neighbor.0
+        });
+        check("move over the neighbor", GRABBING);
+        release(inst);
+        check("released over the neighbor after a move", TEXT);
+
+        close_popup(inst, "child_graph");
+        close_other_workspaces(inst, first);
+        assert!(wrong.is_empty(), "기대와 다른 커서:\n{}", wrong.join("\n"));
+    });
+}
+
 /// Given 팝업 테두리나 터미널 위의 포인터, When 설정 모달을 열면, Then 본창의 X 커서가 직전 모양으로 남지 않고 기본
 /// 커서가 되고, 모달을 닫고 포인터를 움직이면 그 자리의 커서가 다시 보인다.
 #[test]
