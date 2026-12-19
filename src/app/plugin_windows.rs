@@ -372,6 +372,34 @@ impl App {
             self.close_or_cancel_plugin(wid, tasty_plugin_protocol::LifecycleReason::OwnerClosed);
         }
     }
+    /// 모든 창을 park하기 전에 플러그인 창을 닫는다. 만드는 중인 창은 취소한다. 주인이 있는 창의 사유는 주인 창이
+    /// 없어질 때와 같은 `owner_closed`, 주인이 없는 창은 최소화한 사용자의 `user`다. 플러그인 창에 연결된 디스플레이
+    /// 창은 연결만 풀어 다른 창과 함께 park되게 한다. 연결을 둔 채 닫으면 실행 중인 터미널까지 함께 끝난다.
+    #[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
+    pub(super) fn close_plugin_windows_before_parking(&mut self) {
+        use tasty_plugin_protocol::LifecycleReason;
+        let windows: Vec<_> = self
+            .plugin_windows
+            .open
+            .iter()
+            .map(|(&id, (_, owner))| (id, owner.is_some()))
+            .collect();
+        for (id, _) in &windows {
+            self.unlink_displays(*id);
+        }
+        for (id, owned) in windows {
+            // 주인이 먼저 닫히며 함께 닫힌 창은 다시 닫지 않는다.
+            if !self.plugin_windows.contains(id) {
+                continue;
+            }
+            let reason = if owned {
+                LifecycleReason::OwnerClosed
+            } else {
+                LifecycleReason::User
+            };
+            self.close_or_cancel_plugin(id, reason);
+        }
+    }
     pub(crate) fn close_plugin_windows(&mut self, plugin: &str) {
         self.plugin_windows
             .declarations

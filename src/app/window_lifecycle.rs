@@ -434,10 +434,13 @@ impl App {
         }
     }
 
-    /// macOS 최소화: 창을 모두 없애고 MainView 상태만 park한다. 모달 View는 park하지 않고 버리므로 그 창이 들고 있던
-    /// OS 인증도 사라진다.
+    /// macOS 최소화: 플러그인 창을 닫고, 나머지 창을 모두 없애며 MainView 상태만 park한다. 모달 View는 park하지 않고
+    /// 버리므로 그 창이 들고 있던 OS 인증도 사라진다.
     #[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
     pub(crate) fn park_all_windows(&mut self) {
+        // 플러그인 창은 복원하지 않으므로 park하지 않는다. 먼저 닫아야 등록·주인 관계가 남지 않고, 새 창이
+        // 이어받을 parked engine에 플러그인 engine이 섞이지 않는다.
+        self.close_plugin_windows_before_parking();
         let drained: Vec<_> = self.view.views.drain().collect();
         for (wid, w) in drained {
             if let Some(main_box) = crate::view::unbox_main(w) {

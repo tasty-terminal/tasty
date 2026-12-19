@@ -505,3 +505,111 @@ fn a_failure_after_the_cancel_does_not_report_the_close_again() {
         }
     });
 }
+
+/// 모든 창을 park하면 플러그인 창은 park하지 않고 닫는다. 등록과 주인 관계가 남지 않고, parked engine은 메인 창의
+/// 것뿐이라 새 창이 이어받는 engine이 늘 메인 창의 것이다. 닫힘 통지는 창마다 한 번이다.
+#[test]
+fn parking_all_windows_closes_plugin_windows_and_keeps_only_the_main_engine() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "parking_all_windows_closes_plugin_windows_and_keeps_only_the_main_engine",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN, MAIN, MAIN], 0, |app, ids, _| {
+        let [viewer, nested, free, main] = ids else {
+            unreachable!()
+        };
+        start_plugin_manager(app);
+        let main_engine = app.engines.of_window(*main).expect("main engine");
+        app.plugin_windows.own_for_test(*viewer, Some(*main));
+        app.plugin_windows.own_for_test(*nested, Some(*viewer));
+        app.plugin_windows.own_for_test(*free, None);
+        app.view.focused_view_id = Some(*viewer);
+
+        app.park_all_windows();
+
+        assert!(app.view.views.is_empty());
+        assert_eq!(app.view.focused_view_id, None);
+        for id in [viewer, nested, free] {
+            assert!(!app.plugin_windows.contains(*id), "registration left");
+        }
+        assert_eq!(app.plugin_windows.owned_by(*main).count(), 0);
+        assert_eq!(app.engines().parked_count(), 1);
+        let (restored, _state) = app.engines_mut().unpark_first_main().expect("parked main");
+        assert_eq!(restored, main_engine);
+        let mut expected = vec![
+            (u64::from(*viewer), "owner_closed".to_owned()),
+            (u64::from(*nested), "owner_closed".to_owned()),
+            (u64::from(*free), "user".to_owned()),
+        ];
+        expected.sort();
+        assert_eq!(closed_notices(app), expected);
+    });
+}
+
+/// 최소화는 플러그인 창을 닫지만 디스플레이 창은 어느 창에 연결됐든 닫지 않는다. 플러그인 창에 걸린 연결만 풀고,
+/// 메인 창에 걸린 연결은 복귀할 때 함께 열리도록 남긴다.
+#[test]
+fn parking_all_windows_keeps_displays_linked_to_plugin_windows() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "parking_all_windows_keeps_displays_linked_to_plugin_windows",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN, DISPLAY, DISPLAY], 0, |app, ids, _| {
+        let [main, viewer, on_main, on_viewer] = ids else {
+            unreachable!()
+        };
+        start_plugin_manager(app);
+        app.set_display_link(*on_main, Some(*main)).unwrap();
+        app.set_display_link(*on_viewer, Some(*viewer)).unwrap();
+        app.plugin_windows.own_for_test(*viewer, Some(*main));
+        let engine = |app: &App, id: &WindowId| app.engines.of_window(*id).expect("window engine");
+        let main_engine = engine(app, main);
+        let (linked, unlinked) = (engine(app, on_main), engine(app, on_viewer));
+        let mut kept = vec![main_engine, linked, unlinked];
+
+        app.park_all_windows();
+
+        assert!(app.view.views.is_empty());
+        let mut parked: Vec<_> = app.engines.parked_engines().map(|(id, _)| id).collect();
+        kept.sort();
+        parked.sort();
+        assert_eq!(parked, kept);
+        assert_eq!(
+            closed_notices(app),
+            [(u64::from(*viewer), "owner_closed".to_owned())]
+        );
+        assert_eq!(app.display_relations.parent(linked), Some(main_engine));
+        assert_eq!(app.display_relations.parent(unlinked), None);
+    });
+}
+
+/// 최소화로 취소된 만드는 중인 창도 열린 창과 같은 기준의 사유로 한 번 알린다.
+#[test]
+fn parking_all_windows_reports_the_close_of_a_window_being_created() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "parking_all_windows_reports_the_close_of_a_window_being_created",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        let mut expected = Vec::new();
+        for (owner, reason) in [(Some(ids[0]), "owner_closed"), (None, "user")] {
+            let pending = app.begin_plugin_window_for_test(active, owner);
+            app.park_all_windows();
+            assert!(!app.plugin_windows.contains(pending));
+            expected.push((u64::from(pending), reason.to_owned()));
+            expected.sort();
+            assert_eq!(closed_notices(app), expected);
+            settle_pending_window(app);
+            assert!(app.view.views.is_empty());
+            assert_eq!(closed_notices(app), expected);
+            assert_eq!(app.engines().parked_count(), 1);
+        }
+    });
+}

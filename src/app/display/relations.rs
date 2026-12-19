@@ -108,6 +108,16 @@ impl App {
             .collect()
     }
 
+    /// `window`에 연결된 디스플레이 창의 연결만 푼다. 디스플레이 창은 열린 채로 남는다.
+    #[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
+    pub(crate) fn unlink_displays(&mut self, window: WindowId) {
+        for child in self.linked_windows(window) {
+            if let Err(error) = self.set_display_link(child, None) {
+                tracing::warn!(%error, ?child, "could not unlink a display window");
+            }
+        }
+    }
+
     pub(crate) fn close_linked_windows(
         &mut self,
         window: WindowId,

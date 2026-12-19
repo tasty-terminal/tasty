@@ -1052,7 +1052,7 @@ impl App {
         }
     }
 
-    /// macOS는 MainView 상태를 park하고 창을 없앤다. Windows는 트레이가 있으면 창을 숨기고 없으면 최소화한다.
+    /// macOS는 플러그인 창을 닫고 MainView 상태를 park한 뒤 창을 없앤다. Windows는 트레이가 있으면 창을 숨기고 없으면 최소화한다.
     /// X11(XWayland 포함)은 트레이가 있으면 창을 숨기고 없으면 창 관리자에 최소화를 요청한다.
     /// 네이티브 Wayland는 숨김이 불가능해 트레이 유무와 관계없이 컴포지터에 최소화를 요청한다.
     fn handle_minimize(&mut self, event_loop: &ActiveEventLoop) {

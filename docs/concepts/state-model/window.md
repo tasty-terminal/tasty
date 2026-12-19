@@ -22,7 +22,7 @@ Window는 winit OS 창이고 View는 Tasty가 그 창에 두는 표현이다(1 V
 - Windows에서 최소화 중인 창은 작업 표시줄 아이콘 크기를 client 크기로 보고하므로 표면과 터미널 격자 크기를 유지한다([작업 영역](../../features/work-area/index.md#분할-비율과-탐색기-칸-하한)).
 - 최소화는 두 종류다.
   - 창 하나의 OS 최소화: titlebar 최소화 버튼(`src/adapters/ui/titlebar/mod.rs`)과 팔레트 `minimize_window`(`src/adapters/ui/input/shortcuts/dispatch.rs`)는 모든 OS에서 그 창에 `set_minimized(true)`를 부른다. 창 관계는 그대로다.
-  - 앱 수준 최소화 `AppEvent::Minimize`: 종료 확인 모달의 최소화, `close_behavior` 최소화, `quit_minimize` 단축키에서 나온다. `handle_minimize`(`src/app/event_handler.rs`)가 처리하며 macOS는 모든 MainView를 park한다. Windows와 X11(XWayland 포함)은 트레이가 있으면 모든 창에 `set_visible(false)`를, 없으면 `set_minimized(true)`를 부른다. 네이티브 Wayland는 `set_visible`이 동작하지 않으므로 트레이 유무와 관계없이 모든 창에 `set_minimized(true)`로 컴포지터 최소화를 요청한다. 트레이 동작은 [시스템 트레이](../../design/policies/system-tray.md)에 있다.
+  - 앱 수준 최소화 `AppEvent::Minimize`: 종료 확인 모달의 최소화, `close_behavior` 최소화, `quit_minimize` 단축키에서 나온다. `handle_minimize`(`src/app/event_handler.rs`)가 처리하며 macOS는 플러그인 창을 닫고 나머지 MainView를 모두 park한다. Windows와 X11(XWayland 포함)은 트레이가 있으면 모든 창에 `set_visible(false)`를, 없으면 `set_minimized(true)`를 부른다. 네이티브 Wayland는 `set_visible`이 동작하지 않으므로 트레이 유무와 관계없이 모든 창에 `set_minimized(true)`로 컴포지터 최소화를 요청한다. 트레이 동작은 [시스템 트레이](../../design/policies/system-tray.md)에 있다.
 - 최대화·전체화면 창은 Tasty의 가장자리 리사이즈 밴드를 쓰지 않는다. macOS는 OS 장식이 리사이즈를 맡는다.
 
 ### 포커스와 모달
@@ -71,7 +71,7 @@ parked는 OS 최소화가 아니고 headless도 아니다. OS 최소화된 창�
 | 플러그인 창이 아니고, 위의 남는 창 수가 0 | 사용자 창 닫기 | 설정 `close_behavior`에 따라 종료, 최소화, 종료 확인 모달(`src/app/modal/quit.rs`) | 확인 모달을 만들 수 없으면 확인 없이 종료를 진행한다 | — |
 | 마지막 메인 창 | 마지막 workspace가 닫혀 View가 스스로 닫기 요청(`close_requested`) | engine을 park | — | 레이아웃 슬롯 유지 |
 | 다른 메인 창이 있거나 디스플레이 창 | 위와 같은 스스로 닫기 요청 | engine retiring | — | — |
-| macOS MainView들 | 앱 수준 최소화(`AppEvent::Minimize`) | 모든 MainView를 park | — | engine·PTY·원격 세션 유지 |
+| macOS MainView들 | 앱 수준 최소화(`AppEvent::Minimize`) | 플러그인 창은 park하지 않고 닫는다(`close_plugin_windows_before_parking`). 플러그인 창에 연결된 디스플레이 창은 닫지 않고 연결만 푼다. 나머지 MainView는 모두 park | — | park한 창의 engine·PTY·원격 세션 유지. 메인 창을 이어받으면 그 창에 연결된 디스플레이 창도 다시 열리고, 연결이 없는 디스플레이 창은 디스플레이 창 목록에서 연다. 닫은 플러그인 창은 만드는 중이던 창까지 플러그인에 `window.closed`로 알린다 |
 | retiring | 저장·retirement·자원 회수 완료 | engine 제거(`finish_retiring`) | 회수는 timeout으로 완료를 가장하지 않는다 | 이 시점에야 실행 자원이 사라진다 |
 | 창 | 전체화면 무대 열기 | 무대 표시. 진입 전 OS 전체화면·최대화를 기록하고, OS 전체화면이 아니었으면 테두리 없는 전체화면으로 바꾼다 | — | 무대 뒤 콘텐츠는 다시 그리지 않는다 |
 | 무대 | 무대 닫기 | 진입 전 OS 전체화면이었으면 그대로 둔다. 아니었으면 전체화면을 풀고 기록한 최대화 상태로 되돌린다 | — | 무대가 열린 동안에는 attention 포커스 확인을 하지 않는다 |
