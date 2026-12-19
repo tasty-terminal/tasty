@@ -45,43 +45,111 @@ fn selected_segment(th: &Theme, painted: &Painted, frame: egui::Rect) -> egui::R
         .expect("헤더 안 선택 세그먼트가 없다")
 }
 
-/// 헤더 글리프는 창 왼쪽에서 `plugins_header_pad_left` + 보더, 닫기 칸은 창 오른쪽에서
-/// `plugins_header_pad_right` + 보더 안쪽에 선다(정본 padding 은 1px 보더 안쪽 값이다).
+/// 헤더 글리프는 창 왼쪽에서 `plugins_header_pad_left` + 보더 안쪽에 선다(정본 padding 은 1px 보더 안쪽 값이다).
+/// 오른쪽 여백 `plugins_header_pad_right` + 보더는 닫기(X)가 있으면 X 칸에서, 없으면 검색 입력에서 잰다.
 #[test]
 fn the_header_pads_read_the_plugins_header_pad_tokens() {
     let th = theme();
-    let (painted, frame) = installed_window(&th);
-    let header = egui::Rect::from_min_size(
+    let left = (th.plugins_header_pad_left() + th.border_width).value();
+    let right = (th.plugins_header_pad_right() + th.border_width).value();
+    let tab = Tab::Installed {
+        detail: installed::Detail::Selected(0),
+    };
+    for os_close in [false, true] {
+        let painted = paint(|ui| window_with(ui, &th, tab, ListWidths::of(&th), os_close));
+        let frame = painted.rect_filled_with(th.bg_panel().to_egui());
+        let glyphs = header_glyphs(&th, &painted, frame);
+        assert_eq!(glyphs.len(), if os_close { 1 } else { 2 }, "plug 과 X");
+        assert!(
+            (glyphs[0].left() - frame.left() - left).abs() < 0.5,
+            "plug 글리프 {:?} 가 창 {frame:?} 왼쪽에서 {left} 가 아니다",
+            glyphs[0]
+        );
+        let filter = header_filter(&th, &painted, frame);
+        let last_tab = painted.texts_with(crate::i18n::t_lang("en", "plugins.tab_add"))[0].rect;
+        assert!(
+            last_tab.right() < filter.left(),
+            "검색 입력 {filter:?} 이 마지막 탭 {last_tab:?} 을 덮는다"
+        );
+        let end = if os_close {
+            filter.right()
+        } else {
+            let close = th.item_height_interactive.value();
+            let close_left = glyphs[1].center().x - close * 0.5;
+            // 헤더 gap 과 space-sm 이 검색 입력과 X 사이에 있다.
+            let gap = th.spacing_sm.value() * 2.0;
+            assert!(
+                (close_left - filter.right() - gap).abs() < 0.5,
+                "검색 입력 {filter:?} 와 X 칸 왼쪽 {close_left} 사이가 {gap} 가 아니다"
+            );
+            close_left + close
+        };
+        assert!(
+            (frame.right() - end - right).abs() < 0.5,
+            "os_close {os_close}: 헤더 오른쪽 끝 {end} 가 창 {frame:?} 오른쪽에서 {right} 가 아니다"
+        );
+    }
+}
+
+/// OS 닫기 버튼이 있으면 어느 탭에도 X가 없고, 없으면 어느 탭에나 있다.
+#[test]
+fn the_header_close_follows_the_os_close_button_on_every_tab() {
+    let th = theme();
+    for tab in [
+        Tab::Installed {
+            detail: installed::Detail::Selected(0),
+        },
+        Tab::Attention {
+            empty: false,
+            selected: 0,
+        },
+        Tab::Add(Stage::Untouched),
+    ] {
+        for (os_close, glyphs) in [(true, 1), (false, 2)] {
+            let painted = paint(|ui| window_with(ui, &th, tab, ListWidths::of(&th), os_close));
+            let frame = painted.rect_filled_with(th.bg_panel().to_egui());
+            assert_eq!(
+                header_glyphs(&th, &painted, frame).len(),
+                glyphs,
+                "os_close {os_close}"
+            );
+        }
+    }
+}
+
+fn header_band(th: &Theme, frame: egui::Rect) -> egui::Rect {
+    egui::Rect::from_min_size(
         frame.min,
         egui::vec2(frame.width(), th.plugins_header_height().value()),
-    );
-    let glyphs: Vec<egui::Rect> = painted
+    )
+}
+
+/// 헤더 글리프를 왼쪽부터. plug 과, 있으면 X다.
+fn header_glyphs(th: &Theme, painted: &Painted, frame: egui::Rect) -> Vec<egui::Rect> {
+    let header = header_band(th, frame);
+    let mut glyphs: Vec<egui::Rect> = painted
         .glyphs
         .iter()
         .map(|(r, _)| *r)
         .filter(|r| header.contains_rect(*r))
         .collect();
-    let first = glyphs
+    glyphs.sort_by(|a, b| a.left().total_cmp(&b.left()));
+    glyphs
+}
+
+/// 헤더의 검색 입력 상자. 선택된 탭도 같은 채움이므로 가장 오른쪽 것이다.
+fn header_filter(th: &Theme, painted: &Painted, frame: egui::Rect) -> egui::Rect {
+    let header = header_band(th, frame);
+    let fill = th.surface_raised().to_egui();
+    painted
+        .shapes
         .iter()
-        .copied()
-        .min_by(|a, b| a.left().total_cmp(&b.left()))
-        .expect("헤더 글리프가 없다");
-    let last = glyphs
-        .iter()
-        .copied()
+        .filter_map(|s| match s {
+            egui::Shape::Rect(r) if r.fill == fill && header.contains_rect(r.rect) => Some(r.rect),
+            _ => None,
+        })
         .max_by(|a, b| a.right().total_cmp(&b.right()))
-        .expect("헤더 글리프가 없다");
-    let left = (th.plugins_header_pad_left() + th.border_width).value();
-    let right = (th.plugins_header_pad_right() + th.border_width).value();
-    assert!(
-        (first.left() - frame.left() - left).abs() < 0.5,
-        "plug 글리프 {first:?} 가 창 {frame:?} 왼쪽에서 {left} 가 아니다"
-    );
-    let close_right = last.center().x + th.item_height_interactive.value() * 0.5;
-    assert!(
-        (frame.right() - close_right - right).abs() < 0.5,
-        "닫기 칸 오른쪽 {close_right} 가 창 {frame:?} 오른쪽에서 {right} 가 아니다"
-    );
+        .expect("헤더 검색 입력이 없다")
 }
 
 /// 헤더 밴드 높이는 `plugins_header_height` 다. 밴드 아래 separator 선이 창 위에서 그만큼 아래에 있다.
@@ -268,17 +336,17 @@ fn the_attention_list_takes_the_attention_width_and_installed_takes_the_list_wid
     ];
     for (tab, want) in cases {
         let want = want.value();
-        let painted = paint(|ui| window_with(ui, &th, tab, widths));
+        let painted = paint(|ui| window_with(ui, &th, tab, widths, false));
         let frame = painted.rect_filled_with(th.bg_panel().to_egui());
         let list = divider_x(&th, &painted, frame) - frame.left();
         assert!(
             (list - want).abs() < 0.5,
             "목록 열 폭 {list} 가 {want} 가 아니다"
         );
-        let stage = frame.width() - th.measure_md.value();
+        let width = th.plugins_window_width().value();
         assert!(
-            (stage - want).abs() < 0.5,
-            "창 폭 {} 가 목록 폭 {want} + measure_md 가 아니다",
+            (frame.width() - width).abs() < 0.5,
+            "창 폭 {} 가 plugins_window_width {width} 가 아니다",
             frame.width()
         );
     }

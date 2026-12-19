@@ -194,8 +194,24 @@ impl App {
         if actions.is_empty() {
             return;
         }
+        self.run_plugins_window_actions(modal_id, actions, auth);
+    }
 
+    /// 활성 모달 `modal_id`인 플러그인 창에서 누른 동작을 실행한다.
+    fn run_plugins_window_actions(
+        &mut self,
+        modal_id: winit::window::WindowId,
+        actions: Vec<plugins_ui::PluginsAction>,
+        auth: WindowGrant,
+    ) {
         if self.plugin_manager.is_none() {
+            // 관리자가 없으면 플러그인 동작은 할 수 없다. 헤더의 X는 창의 유일한 닫기 버튼일 수 있어 그대로 닫는다.
+            if actions
+                .iter()
+                .any(|action| matches!(action, plugins_ui::PluginsAction::Close))
+            {
+                self.close_active_modal();
+            }
             return;
         }
 

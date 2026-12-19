@@ -1538,6 +1538,8 @@ pub fn pages() -> Vec<Page> {
                     specs!{
                         "plugins-window", "Installed / Attention / Add plugin", components::plugins_window::draw =>
                             "상태 11 · 헤더 48 + 목록 + 상세 전량 · builtin 점 · health danger dot";
+                        "plugins-header-close", "Plugins window — header close button", components::plugins_window::draw_header_close =>
+                            "Where the OS title bar has a close button the header has none · all three tabs follow the same rule";
                         "plugin-add-hint-slot", "Add plugin — dashed empty hint · manifest read error", components::plugins_window::draw_hint_slot =>
                             "Before Verify a dashed 1px border-default box · a read failure puts a solid accent-danger box in the same slot";
                         "plugins-install-path", "Installed detail — install path · log path · Open folder", components::plugins_window::draw_install_paths =>

@@ -143,7 +143,7 @@ fn folder_chooser_owns_escape_before_the_uninstall_confirm() {
 }
 
 /// 창 전체를 한 프레임 그리고 그 출력을 돌려준다. 키 주인은 `run_window`와 같이 넣는다.
-fn draw_window(
+pub(super) fn draw_window(
     ctx: &egui::Context,
     snapshot: &PluginsSnapshot,
     ui_state: &mut PluginsUiState,

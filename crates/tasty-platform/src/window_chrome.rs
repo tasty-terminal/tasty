@@ -1,5 +1,8 @@
 //! macOS는 네이티브 창 버튼을 유지한 채 콘텐츠를 타이틀바까지 확장한다.
 //! Windows/Linux는 OS 데코레이션을 끄고 Tasty가 타이틀바와 버튼을 그린다.
+//! OS 장식을 그대로 쓰는 창의 닫기 버튼 유무는 [`os_close`]가 판정한다.
+
+pub mod os_close;
 
 use winit::window::{ResizeDirection, WindowAttributes};
 

@@ -146,7 +146,7 @@ pub enum PluginsAction {
     RemoveReserved {
         dir: std::path::PathBuf,
     },
-    /// 헤더 X 버튼 — 모달을 닫는다.
+    /// 헤더 X 버튼 — 모달을 닫는다. OS 제목 줄에 닫기 버튼이 없는 창에서만 보인다.
     Close,
     /// 설치 디렉터리를 OS 파일 매니저로 연다.
     OpenInstallDir {
@@ -258,6 +258,8 @@ pub struct PluginsUiState {
     /// 이 창에서 성공한 OS 인증. 창과 함께 사라진다.
     pub(crate) os_auth: tasty_host_plugin::install_approval::window::WindowAuth,
     pub(crate) folder_chooser: crate::view::file_chooser::WindowFileChooser,
+    /// OS 제목 줄에 닫기 버튼이 있어 헤더에 X를 두지 않는다. 기본값은 확인되지 않은 창처럼 X를 보인다.
+    pub os_close: bool,
     pub active_tab: PluginsTab,
     pub selected_id: Option<String>,
     /// `Attention` 탭의 선택 항목 — `selected_id`(Installed) 와 독립.
@@ -440,18 +442,23 @@ pub fn draw_plugins_panel(
                         ui_state.active_tab = PluginsTab::Add;
                     }
 
-                    // 우측 클러스터: 검색 입력 → X 닫기. 자리는 오른쪽 끝에서 정하고, Tab 이 화면 순서를 따르도록
-                    // 왼쪽 것부터 만든다.
+                    // 우측 클러스터: 검색 입력 → X 닫기(OS 닫기 버튼이 없을 때). 자리는 오른쪽 끝에서 정하고, Tab 이
+                    // 화면 순서를 따르도록 왼쪽 것부터 만든다.
                     let area = ui.available_rect_before_wrap();
                     let ending_at = |right: f32| {
                         egui::UiBuilder::new()
                             .max_rect(area.with_max_x(right))
                             .layout(egui::Layout::right_to_left(egui::Align::Center))
                     };
-                    // X와 그 왼쪽 간격. 가로 item_spacing 에 `spacing_sm` 을 더한다.
-                    let close_w = tasty_ui_widgets::ControlSize::Md.height(&th)
-                        + ui.spacing().item_spacing.x
-                        + th.spacing_sm.value();
+                    // X와 그 왼쪽 간격. 가로 item_spacing 에 `spacing_sm` 을 더한다. X가 없으면 검색 입력이 헤더 오른쪽
+                    // 여백에 붙는다.
+                    let close_w = if ui_state.os_close {
+                        0.0
+                    } else {
+                        tasty_ui_widgets::ControlSize::Md.height(&th)
+                            + ui.spacing().item_spacing.x
+                            + th.spacing_sm.value()
+                    };
                     // 검색/필터는 목록이 있는 Installed 탭에서만 동작 (Add 탭은
                     // 로컬 경로 설치 폼이라 필터 대상 목록이 없다).
                     if ui_state.active_tab == PluginsTab::List {
@@ -465,11 +472,13 @@ pub fn draw_plugins_panel(
                             ui.add(edit);
                         });
                     }
-                    ui.scope_builder(ending_at(area.right()), |ui| {
-                        if close_icon_button(ui, &th) {
-                            actions.push(PluginsAction::Close);
-                        }
-                    });
+                    if !ui_state.os_close {
+                        ui.scope_builder(ending_at(area.right()), |ui| {
+                            if close_icon_button(ui, &th) {
+                                actions.push(PluginsAction::Close);
+                            }
+                        });
+                    }
                 });
             });
 

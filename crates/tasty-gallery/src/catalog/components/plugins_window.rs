@@ -60,8 +60,9 @@ impl ListWidths {
     }
 }
 
-/// 예제 창의 크기. 상세 정보를 한눈에 비교하도록 Installed 화면은 더 높게 잡는다.
-fn stage_size(theme: &Theme, tab: Tab, widths: ListWidths) -> egui::Vec2 {
+/// 예제 창의 크기. 폭은 본체 창 폭이다. 더 좁으면 검색 입력이 탭을 덮는다. 높이는 상세 정보를 한눈에 비교하도록
+/// 상태마다 다르게 잡는다.
+fn stage_size(theme: &Theme, tab: Tab) -> egui::Vec2 {
     let h = match tab {
         // Attention 액션 바는 Installed 처럼 열 바닥에 붙으므로 사유 detail 이 바 위에 다 들 높이가 필요하다.
         Tab::Installed { .. } | Tab::Attention { empty: false, .. } => theme.measure_xl,
@@ -70,8 +71,7 @@ fn stage_size(theme: &Theme, tab: Tab, widths: ListWidths) -> egui::Vec2 {
         Tab::Add(add::Stage::Verified) => ADD_VERIFIED_STAGE_H.scaled(theme.ui_zoom),
         _ => theme.measure_sm,
     };
-    let w = widths.for_tab(tab) + theme.measure_md;
-    egui::vec2(w.value(), h.value())
+    egui::vec2(theme.plugins_window_width().value(), h.value())
 }
 
 /// 한 세그먼트 탭의 표시 상태 — 본체 `segment_tab` 의 뒤쪽 인자 4개를 묶은 것.
@@ -176,7 +176,8 @@ fn segment_tab(
 
 /// 헤더 밴드 (높이 48) — 본체 `TopBottomPanel::top("plugins_header")`.
 /// 선택 세그먼트와 필터 입력의 유무가 `tab` 에 달려 있다.
-fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab) {
+/// `os_close` 면 본체 `PluginsUiState::os_close` 처럼 닫기(X)와 그 옆 간격을 두지 않는다.
+fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close: bool) {
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 0.0, theme.bg_sidebar().to_egui());
     p.hline(
@@ -279,16 +280,22 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab) {
         );
     }
 
-    let close = theme.item_height_interactive.value();
-    let close_rect = egui::Rect::from_min_size(
-        egui::pos2(rect.max.x - pad_right - close, cy - close * 0.5),
-        egui::vec2(close, close),
-    );
-    ui.scope_builder(egui::UiBuilder::new().max_rect(close_rect), |ui| {
-        tasty_ui_widgets::IconButton::new().show(ui, theme, &|ui, rect, color| {
-            CLOSE.image(rect.width(), color).paint_at(ui, rect);
+    // 헤더 오른쪽 여백 안쪽 끝. X가 있으면 검색 입력은 그 왼쪽에 선다.
+    let mut right = rect.max.x - pad_right;
+    if !os_close {
+        let close = theme.item_height_interactive.value();
+        let close_rect = egui::Rect::from_min_size(
+            egui::pos2(right - close, cy - close * 0.5),
+            egui::vec2(close, close),
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(close_rect), |ui| {
+            tasty_ui_widgets::IconButton::new().show(ui, theme, &|ui, rect, color| {
+                CLOSE.image(rect.width(), color).paint_at(ui, rect);
+            });
         });
-    });
+        // 정본의 검색 입력 ↔ X 간격은 헤더 gap 8 + space-sm 8 이다.
+        right = close_rect.min.x - theme.spacing_sm.value() * 2.0;
+    }
 
     if !matches!(tab, Tab::Installed { .. }) {
         return;
@@ -297,10 +304,7 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab) {
     let filter_w = theme.field_width_lg.value();
     let filter_h = theme.item_height_interactive.value();
     let filter_rect = egui::Rect::from_min_size(
-        egui::pos2(
-            close_rect.min.x - theme.spacing_sm.value() - filter_w,
-            cy - filter_h * 0.5,
-        ),
+        egui::pos2(right - filter_w, cy - filter_h * 0.5),
         egui::vec2(filter_w, filter_h),
     );
     p.rect(
@@ -323,11 +327,11 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab) {
 }
 
 fn window(ui: &mut egui::Ui, theme: &Theme, tab: Tab) {
-    window_with(ui, theme, tab, ListWidths::of(theme));
+    window_with(ui, theme, tab, ListWidths::of(theme), false);
 }
 
-fn window_with(ui: &mut egui::Ui, theme: &Theme, tab: Tab, widths: ListWidths) {
-    let (rect, _) = ui.allocate_exact_size(stage_size(theme, tab, widths), egui::Sense::hover());
+fn window_with(ui: &mut egui::Ui, theme: &Theme, tab: Tab, widths: ListWidths, os_close: bool) {
+    let (rect, _) = ui.allocate_exact_size(stage_size(theme, tab), egui::Sense::hover());
     ui.painter().rect_filled(
         rect,
         theme.corner_radius.value(),
@@ -336,7 +340,7 @@ fn window_with(ui: &mut egui::Ui, theme: &Theme, tab: Tab, widths: ListWidths) {
 
     let header_h = theme.plugins_header_height().value();
     let header_rect = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), header_h));
-    header(ui, theme, header_rect, tab);
+    header(ui, theme, header_rect, tab, os_close);
 
     let body_top = header_rect.bottom();
     let body = egui::Rect::from_min_max(egui::pos2(rect.min.x, body_top), rect.max);
@@ -388,14 +392,84 @@ pub(super) fn installed_frame(ui: &mut egui::Ui, theme: &Theme) {
     let tab = Tab::Installed {
         detail: installed::Detail::Selected(0),
     };
-    let full = stage_size(theme, tab, ListWidths::of(theme));
+    header_frame(ui, theme, tab, false);
+}
+
+/// `tab` 창을 헤더와 본문 첫 부분까지만 잘라 보인다.
+fn header_frame(ui: &mut egui::Ui, theme: &Theme, tab: Tab, os_close: bool) {
+    let full = stage_size(theme, tab);
     let header_h = theme.plugins_header_height().value();
     let crop = egui::vec2(full.x, header_h * 2.0);
     let (rect, _) = ui.allocate_exact_size(crop, egui::Sense::hover());
     let mut child =
         ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(rect.min, full)));
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    window(&mut child, theme, tab);
+    window_with(&mut child, theme, tab, ListWidths::of(theme), os_close);
+}
+
+/// 헤더의 닫기(X) 두 상태. OS 제목 줄에 닫기 버튼이 있으면 X가 없고, 없거나 모르면 X가 있다.
+pub fn draw_header_close(ui: &mut egui::Ui, theme: &Theme) {
+    for (title, os_close) in [
+        ("The OS title bar closes the window", true),
+        ("No OS close button, or not known", false),
+    ] {
+        for (name, tab) in [
+            (
+                "Installed",
+                Tab::Installed {
+                    detail: installed::Detail::Selected(0),
+                },
+            ),
+            (
+                "Attention",
+                Tab::Attention {
+                    empty: false,
+                    selected: attention::SELECTED,
+                },
+            ),
+            ("Add plugin", Tab::Add(add::Stage::Untouched)),
+        ] {
+            spec::cluster(ui, theme, &format!("{title} — {name}"), |ui| {
+                spec::stage(ui, theme, StageVariant::Solo, |ui| {
+                    header_frame(ui, theme, tab, os_close);
+                });
+            });
+        }
+    }
+    spec::meta(
+        ui,
+        theme,
+        &[
+            (
+                "no button",
+                "the OS title bar has a close button: macOS, Windows, most Linux desktops",
+            ),
+            ("button", "no OS close button, or not known · IconButton 28"),
+            (
+                "right padding",
+                "plugins-header-pad-right 15 inside the 1px border in both: the button or the Installed filter stands 16 from the window's outer edge",
+            ),
+            (
+                "filter to button",
+                "16 (header gap 8 + space-sm 8) · with no button the extra 8 goes too",
+            ),
+            (
+                "without the filter",
+                "Attention and Add plugin end at the tabs; nothing takes the button's place",
+            ),
+            (
+                "change while open",
+                "when the title bar comes or goes, the button follows",
+            ),
+        ],
+        &[
+            TokenChip::without_color(
+                "plugins-header-pad-right",
+                "15 — to the button or the filter",
+            ),
+            TokenChip::without_color("space-sm", "filter to button, with the header gap"),
+        ],
+    );
 }
 
 /// 디자인 `ThemePair` — Mocha·Latte를 `bg-app` 바탕에 그린다. 예제 폭이 560이라 위아래로 쌓는다.

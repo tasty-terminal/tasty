@@ -437,3 +437,31 @@ fn ipc_bundle_updates_neither_use_nor_grant_a_window_approval() {
         },
     );
 }
+
+/// Given 플러그인 관리자가 없는 앱에 열린 Plugins 창, When 헤더의 X를 누름, Then 창이 닫힌다. 다른 동작은 창을 그대로 둔다.
+#[test]
+fn the_header_close_works_without_a_plugin_manager() {
+    use crate::plugins_ui::PluginsAction;
+    alone(
+        "the_header_close_works_without_a_plugin_manager",
+        |mut f| {
+            f.open_window();
+            f.app.plugin_manager = None;
+            let id = f.app.view.active_modal_id().expect("an open window");
+            let press = |f: &mut Fixture, action: PluginsAction| {
+                let grant = f.window().os_auth.grant();
+                f.app.run_plugins_window_actions(id, vec![action], grant);
+            };
+            press(
+                &mut f,
+                PluginsAction::Uninstall {
+                    id: IDS[0].to_owned(),
+                },
+            );
+            assert!(f.app.view.is_modal_active());
+            press(&mut f, PluginsAction::Close);
+            assert!(!f.app.view.is_modal_active());
+            assert!(f.app.view.views.is_empty());
+        },
+    );
+}

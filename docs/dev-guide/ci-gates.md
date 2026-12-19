@@ -885,8 +885,11 @@ gui 조합의 단위 시험 중
 `app::attach_client`의 `pending_failure_tests`, `app::journal::commands`의 `font_notice`,
 `app::shutdown_machine`의 `capture_file_tests`·`settings_export_tests`·`plugin_file_shutdown_tests`다.
 `capture_file_tests`를 뺀 나머지는 같은 시험 바이너리를 자식 프로세스로 다시 실행하고 자식에서만 연결한다.
-디스플레이가 없으면 `XOpenDisplayFailed`로 실패한다. 러너에 `xvfb-run`이
-없으면 단위 명령이 실패한다. Clippy와 단위 시험은 각각 차단 검사다.
+디스플레이가 없으면 `XOpenDisplayFailed`로 실패한다.
+`tasty-platform`의 `window_chrome::os_close::wm_name_tests`도 디스플레이를 쓴다. winit 없이 Xlib 연결을 직접 열므로
+디스플레이가 없으면 `XOpenDisplayFailed`가 아니라 자기 메시지(`this test needs an X display ...`)로 실패한다.
+자기 창만 만들고 루트 프로퍼티는 바꾸지 않는다.
+러너에 `xvfb-run`이 없으면 단위 명령이 실패한다. Clippy와 단위 시험은 각각 차단 검사다.
 
 - `-noreset`: 이 단계에서 시험 자식의 `XOpenDisplayFailed`가 간헐적으로 관측됐고 원인은 확정되지 않았다.
   자식 시험이 연결을 열고 닫아 클라이언트 수가 0이 되면 Xvfb는 기본값으로 서버를 리셋한다. 이 리셋을

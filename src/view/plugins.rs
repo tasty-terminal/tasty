@@ -9,6 +9,7 @@ use winit::event::WindowEvent;
 
 use crate::adapters::ui::{LayoutContext, ToastManager};
 use crate::gpu::GpuState;
+use crate::platform::window_chrome::os_close::{OsCloseButton, OsCloseProbe};
 use crate::plugins_ui::{self, PluginsAction, PluginsSnapshot, PluginsUiState};
 use crate::view::ui::{View, sealed};
 use crate::view::{ModalView, ViewAction, ViewBase, ViewCtx};
@@ -23,6 +24,8 @@ pub struct PluginsView {
     pub(crate) toasts: ToastManager,
     /// This window's clipboard: egui widget copies go through the copy door with it.
     clipboard: crate::clipboard::terminal::TerminalClipboard,
+    /// OS 제목 줄의 닫기 버튼을 잰다. 결과는 `ui_state.os_close`에 둔다.
+    os_close: OsCloseProbe,
 }
 
 impl PluginsView {
@@ -32,7 +35,7 @@ impl PluginsView {
         clipboard: crate::clipboard::terminal::TerminalClipboard,
         snapshot: PluginsSnapshot,
     ) -> Self {
-        Self {
+        let mut view = Self {
             base: ViewBase::new(gpu, winit),
             clipboard,
             snapshot,
@@ -41,6 +44,19 @@ impl PluginsView {
             shown: false,
             should_close: false,
             toasts: ToastManager::new(),
+            os_close: OsCloseProbe::default(),
+        };
+        view.follow_os_close();
+        view
+    }
+
+    /// OS 닫기 버튼 유무를 다시 재고, 달라졌으면 헤더를 다시 그리게 한다. 창이 나타나기 전이라 아직 모르면
+    /// X를 두지 않는다. 그래야 제목 줄이 있는 창의 첫 프레임에 X가 보였다 사라지지 않는다.
+    fn follow_os_close(&mut self) {
+        let has = self.os_close.read(&self.base.winit) != OsCloseButton::Absent;
+        if self.ui_state.os_close != has {
+            self.ui_state.os_close = has;
+            self.mark_dirty();
         }
     }
 
@@ -203,6 +219,13 @@ impl PluginsView {
 
     /// 편집 키 판정과 egui를 지난 이벤트의 창 자체 처리.
     fn own_event(&mut self, event: WindowEvent) -> ViewAction {
+        // 장식만 바뀌면 다시 그리기나 이동 사건만 온다. 같은 값이면 다시 그리지 않는다.
+        if matches!(
+            event,
+            WindowEvent::RedrawRequested | WindowEvent::Moved(_) | WindowEvent::Resized(_)
+        ) {
+            self.follow_os_close();
+        }
         match event {
             WindowEvent::CloseRequested => {
                 self.should_close = true;

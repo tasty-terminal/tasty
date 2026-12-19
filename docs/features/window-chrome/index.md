@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (GUI 전용 — 윈도우 조작)
 - **설계**: [창의 OS 통합과 종료](../../architecture/shutdown-sequence.md)
-- **코드**: `crates/tasty-platform/src/window_chrome.rs` (CSD 속성·`resize_direction_at`), `src/adapters/ui/titlebar/` (`mod.rs`/`view.rs`/`caption.rs`), `crates/tasty-sidebar/src/view.rs`와 `src/adapters/ui/sidebar/` (`full.rs`, 리사이즈 위젯 우선권 적재), `src/view/main/mouse.rs` (통합 리사이즈 hit-test), `src/view/os_resize_press.rs` (테두리 리사이즈가 가져간 버튼 기록), `src/view/settings/chrome.rs` (Linux 설정창 제목 줄·가장자리)
+- **코드**: `crates/tasty-platform/src/window_chrome.rs` (CSD 속성·`resize_direction_at`), `crates/tasty-platform/src/window_chrome/os_close.rs` (OS 닫기 버튼 판정), `src/adapters/ui/titlebar/` (`mod.rs`/`view.rs`/`caption.rs`), `crates/tasty-sidebar/src/view.rs`와 `src/adapters/ui/sidebar/` (`full.rs`, 리사이즈 위젯 우선권 적재), `src/view/main/mouse.rs` (통합 리사이즈 hit-test), `src/view/os_resize_press.rs` (테두리 리사이즈가 가져간 버튼 기록), `src/view/settings/chrome.rs` (Linux 설정창 제목 줄·가장자리)
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -60,6 +60,27 @@ Linux 설정창(`SettingsView`)은 OS 장식이 Tasty 테마를 따르지 않으
 - **이동·크기**: 빈 제목 줄의 드래그는 egui가 그 영역의 드래그를 시작한 패스에 왼쪽 버튼만 눌려 있을 때만 `drag_window`다(`TitlebarProps::primary_drag_only`, 메인 창은 버튼을 가리지 않는다). 오른쪽·가운데·추가 버튼이 하나라도 함께 눌려 있으면 어디서 눌렀든 이동하지 않는다. egui가 드래그 후보를 만든 누름의 버튼을 공개하지 않아, 여러 버튼이 섞인 드래그는 모두 움직이지 않는 쪽으로 정했다. 오른쪽 클릭을 끝낸 뒤의 왼쪽 드래그는 이동이다. 최소화·최대화 버튼이 없고 빈 영역 더블클릭도 최대화하지 않는다. 창 가장자리 누름은 `drag_resize_window`로 OS 리사이즈를 시작하고 최소 크기는 창 속성 그대로다. 닫기 버튼이나 가장자리 밴드와 겹치는 egui 위젯(본문 스크롤바 등) 위의 누름은 위젯이 받는다. 저널이나 편집 키 보류 뒤 재생된 누름으로는 OS 이동·리사이즈를 시작하지 않는다. 이동을 막는 재생 여부는 마지막 마우스 왼쪽 누름(winit `MouseInput` Left)의 표지로 정한다. egui-winit은 터치 시작도 왼쪽 누름으로 바꾸지만 표지를 갱신하지 않으므로, 터치로 시작한 드래그는 직전 마우스 왼쪽 누름의 표지를 따른다. 재생된 터치는 직전 마우스 누름이 실시간이면 이동하고, 실시간 터치는 직전 마우스 누름이 재생이면 이동하지 않는다. 판정 조건은 `src/view/settings/chrome.rs`의 `SettingsChrome`과 그 시험이 정본이다. 장식 판정(`decoration_step`: 높이 맞춤과 제목 줄 그리기)과 닫기 결과(`close_outcome`)는 순수 함수로 시험한다. 위젯 영역 기록(`record_pass`), `Resized` 처리(`note_resized`), 표면 크기 전달(`resize_surface`)과 제목 줄 그리기(`draw_bar`)는 `Window` 없이 시험한다. 다음 호출부는 `Window`나 winit 사건이 필요해 단위 시험 밖이다: 창 생성 직후의 높이 맞춤과 `draw_titlebar`의 서버 장식 그리기 생략(`decoration_step`의 `fit`·`draw` 적용), `render`가 `resize_surface`에 넘기는 `gpu.resize`·`gpu.size` 호출, `take_event`의 `Resized` 갈래가 `note_resized`를 부르는 것, 저널이 멈춘 동안 `ScaleFactorChanged` 갈래가 부르는 `rescale_close`(winit `InnerSizeWriter`를 시험에서 만들 수 없어 시험은 `rescale_close`를 직접 부른다), `render`가 팝업 키 주인으로 정하는 `titlebar_keys`, 제목 줄 닫기로 정해진 결과를 `SettingsView`의 `committed`에 넣는 대입(`SettingsView`가 `GpuState`와 `Window`를 가져야 만들어진다).
 - **Wayland 서버 장식**: 컴포지터가 서버 장식을 고르면(xdg-decoration 협상, winit `Window::is_decorated`) 앱 제목 줄을 그리지 않고 가장자리 입력도 OS에 맡긴다. 그때 닫기는 OS 제목 줄의 닫기다. 장식 모드가 바뀌면 다음 그리기에 반영한다. 컴포지터에 subcompositor가 없거나 winit 프레임 생성이 실패한 Client 모드도 winit이 서버 장식과 같은 값을 돌려주므로 그때는 제목 줄이 없다(닫기는 Cancel·설정 단축키). MainView 는 이 값을 보지 않는다.
 
+### 플러그인 창의 닫기 버튼
+
+플러그인 창은 모든 OS에서 OS 장식을 쓴다. 헤더의 닫기(X)는 OS 제목 줄에 닫기 버튼이 없거나, 있는지 확인되지 않을 때만 보인다. 이 창은 Esc로 닫히지 않으므로 X가 겹치는 것보다 닫을 버튼이 없는 쪽이 나쁘다. 세 탭이 같은 규칙을 따른다.
+
+| 환경 | OS 닫기 버튼 | X |
+|---|---|---|
+| macOS, Windows | 있음 | 없음 |
+| Wayland, winit이 제목 줄을 그림(GNOME 등) | 있음 | 없음 |
+| Wayland, 컴포지터가 장식을 맡음, KDE | 있음 | 없음 |
+| Wayland, 컴포지터가 장식을 맡음, 그 밖(Hyprland, sway 등) | 확인되지 않음 | 있음 |
+| Wayland, 프레임을 만들지 못함 | 없음 | 있음. KDE에서는 없음(아래 한계) |
+| X11, 제목 줄 있음(GNOME, KDE, Xfce, Openbox 등) | 있음 | 없음 |
+| X11, 제목 줄 없음(타일링 창 관리자, 창 관리자 없음) | 없음 | 있음 |
+| X11, i3 또는 이름을 알리지 않는 창 관리자 | 없거나 확인되지 않음 | 있음 |
+| Linux 전체화면 | 없음 | 있음 |
+
+- **판정**: `crates/tasty-platform/src/window_chrome/os_close.rs`의 `judge`가 창을 잰 값과 환경 이름으로 정한다. winit의 `Window::is_decorated`는 X11에서 요청한 값을, Wayland에서 컴포지터가 장식을 맡았거나 프레임 생성에 실패했을 때도 참을 돌려주므로 쓰지 않는다. Wayland에서는 winit이 제목 줄을 직접 그릴 때만 `outer_size`가 `inner_size`보다 크다. 같으면 `XDG_CURRENT_DESKTOP`에 `KDE`가 있을 때만 버튼이 있다고 본다. X11에서는 창 관리자 틀의 위쪽 두께가 옆 두께보다 제목 줄만큼 커야 한다. 창 관리자 이름은 `_NET_SUPPORTING_WM_CHECK`가 가리키는 창의 `_NET_WM_NAME`이다. 강제로 끝난 창 관리자가 남긴 값은 없는 창을 가리키므로 창 관리자가 없는 것으로 본다.
+- **시점**: X11 창 관리자는 창이 나타날 때 제목 줄을 붙인다. 그 전에 그리는 첫 프레임에는 X를 두지 않아, 제목 줄이 있는 창에서 X가 보였다 사라지지 않는다. 제목 줄을 붙이지 않는 것으로 확인되면 X가 나타난다. 창 관리자가 없거나 이름을 알리지 않으면 첫 프레임부터 X가 있다. 그 뒤에도 다시 그릴 때와 창이 움직이거나 크기가 바뀔 때 다시 재어, 열린 동안 제목 줄이 생기거나 없어지면 X가 따라간다.
+- **전체화면**: Linux에서는 제목 줄이 없어 X가 보인다. macOS에서는 포인터를 화면 위로 올리면 제목 줄과 닫기 버튼이 내려오므로 X를 두지 않는다.
+- **한계**: 데스크톱 설정으로 제목 줄에서 닫기 버튼만 뺀 경우는 알 수 없어 있는 것으로 본다. KDE Wayland에서 winit이 프레임을 만들지 못한 창은 KDE가 장식을 맡은 창과 구별할 수 없어, 닫기 버튼이 없는데도 X를 숨긴다.
+
 ## 인터페이스
 
 - **사용자 트리거**: 타이틀바 드래그(이동), 더블클릭(maximize), 캡션 버튼 클릭(min/max/close), 가장자리 드래그(리사이즈). macOS 신호등은 OS 처리.
@@ -82,6 +103,8 @@ Linux 설정창(`SettingsView`)은 OS 장식이 Tasty 테마를 따르지 않으
 - Given 창 가장자리 When 드래그 Then 해당 방향으로 리사이즈된다.
 - Given 앱이 제목 줄을 그리는 Linux 설정창(X11, Wayland Client 장식) When 창을 연다 Then OS 장식 없이 앱 제목 줄 하나가 선택한 Tasty 테마로 그려지고, 시스템 테마만 바꿔도 따라가지 않는다.
 - Given Linux 설정창 제목 줄 When 닫기 버튼을 누른다 Then 설정 모달만 닫히고 편집 중인 초안은 버려진다.
+- Given OS 제목 줄에 닫기 버튼이 있는 환경 When 플러그인 창을 연다 Then 세 탭의 헤더에 X가 없고, OS 닫기 버튼으로 닫은 뒤 다시 열 수 있다.
+- Given 창 관리자가 없거나 제목 줄에 닫기 버튼이 없는 환경 When 플러그인 창 헤더의 X를 누른다 Then 플러그인 관리자가 없어도 창이 닫힌다.
 - Given Linux 설정창 제목 줄 When 빈 영역을 더블클릭한다 Then 창 크기는 바뀌지 않는다.
 - Given Linux 설정창 When Tab으로 닫기 버튼에 포커스를 준다 Then 버튼 둘레에 포커스 링과 Close 툴팁이 보이고, Space를 누르면 초안을 버리고 닫힌다.
 - Given 앱이 제목 줄을 그리는 Linux 설정창 When 떠 있는 창(타일·최대화·전체화면 아님)으로 연다 Then 창 inner 높이는 736이고 그보다 줄지 않는다.
