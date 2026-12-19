@@ -419,6 +419,23 @@ impl JournalApplication {
         Ok(generation)
     }
 
+    /// 구조 변경의 결과나 적용을 기다리는 설정 사본이 있는가. 사본은 [`Self::patch_pending_settings`]가 고친다.
+    pub(crate) fn has_pending_settings(&self) -> bool {
+        self.commands.pending.values().any(|pending| {
+            matches!(
+                pending.reply,
+                Reply::Settings {
+                    settings: Some(_),
+                    ..
+                }
+            )
+        }) || self
+            .commands
+            .completed_settings
+            .iter()
+            .any(|completion| completion.settings.is_some())
+    }
+
     /// 적용을 기다리는 설정 사본(접수됐거나 끝났지만 아직 적용하지 않은 설정 작업)을 고친다. 본체가 설정을 바꾼 뒤
     /// 그 사본이 적용되며 바꾼 값을 되돌리지 않게 할 때 쓴다. `patch` 는 사본과 그 작업의 접수 때 사용자가 바꾼
     /// 플러그인 키를 받는다.

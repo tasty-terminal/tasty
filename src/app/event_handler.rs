@@ -1337,6 +1337,7 @@ impl App {
         };
 
         self.process_settings_file_requests(id);
+        self.apply_picked_ui_scale(id);
         match action {
             ViewAction::None => {}
             ViewAction::ResizeSurface => self.resize_main_surface(id),

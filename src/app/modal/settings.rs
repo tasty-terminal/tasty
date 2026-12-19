@@ -132,6 +132,72 @@ impl App {
         tracing::info!("opened settings modal {:?}", modal_window_id);
     }
 
+    /// 설정 창이 이 프레임에 고른 UI 배율을 적용하고 저장한다. 나머지 편집은 Save까지 창에 남는다.
+    pub(crate) fn apply_picked_ui_scale(&mut self, id: winit::window::WindowId) {
+        let Some((scale, opened)) = self.settings_view_mut(id).and_then(|view| {
+            let scale = view.picked_ui_scale()?;
+            Some((scale, view.opened_settings().clone()))
+        }) else {
+            return;
+        };
+        let applied = self.apply_ui_scale(scale, &opened);
+        if let Some(view) = self.settings_view_mut(id) {
+            view.settle_ui_scale(&applied);
+        }
+    }
+
+    /// 지금 설정에서 UI 배율만 바꿔 적용하고 저장한다. 적용 뒤의 배율을 돌려준다.
+    ///
+    /// 카테고리 끄기를 Save 한 설정은 구조 변경이 끝날 때까지 journal 에서 기다린다. 배율 하나가 그 Save 를
+    /// 대체하지 않도록 설정 세대를 올리지 않고, 기다리는 사본에도 배율을 넣어 나중에 적용될 때 옛 배율로
+    /// 돌아가지 않게 한다.
+    pub(crate) fn apply_ui_scale(
+        &mut self,
+        scale: String,
+        opened: &crate::settings::Settings,
+    ) -> String {
+        let next = view::settings::live_scale::with_scale(
+            self.applied_settings().unwrap_or(opened),
+            scale,
+        );
+        let picked = next.appearance.ui_scale.clone();
+        let origin = crate::intent::IntentOrigin::User {
+            source: crate::intent::UserSource::Menu("settings_ui_scale"),
+        };
+        if !self.journal.has_pending_settings() {
+            self.cascade_settings_updated(next, &origin, None);
+        } else if let Err(reason) = next.validate_runtime() {
+            tracing::error!("settings not applied: {reason}");
+            self.settle_settings_rejected(&origin, None, reason);
+        } else {
+            self.journal.patch_pending_settings(|settings, _| {
+                settings.appearance.ui_scale.clone_from(&picked)
+            });
+            self.apply_settings_after_structure(next, &origin, None);
+        }
+        self.applied_settings()
+            .map_or(picked, |settings| settings.appearance.ui_scale.clone())
+    }
+
+    /// 엔진이 지금 쓰는 설정. 엔진이 하나도 없으면 없다.
+    fn applied_settings(&self) -> Option<&crate::settings::Settings> {
+        self.engines()
+            .windowed_and_parked()
+            .next()
+            .map(|engine| &engine.runtime.settings)
+    }
+
+    fn settings_view_mut(
+        &mut self,
+        id: winit::window::WindowId,
+    ) -> Option<&mut view::SettingsView> {
+        self.view
+            .views
+            .get_mut(&id)?
+            .as_any_mut()
+            .downcast_mut::<view::SettingsView>()
+    }
+
     /// 본체 바가 그리는 배지: Plugins 배지 수와 포커스 창의 알림 미확인 개수(메인 창 그리기와 같은 값).
     pub(crate) fn bar_badges(&self) -> crate::settings_ui::BarBadges {
         let unread = self.focused_pair().map_or([0; 3], |(_, engine)| {

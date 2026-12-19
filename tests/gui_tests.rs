@@ -1951,6 +1951,59 @@ fn test_egui_key_injection_uses_each_windows_own_egui_state() {
     }
 }
 
+/// Display의 배율 카드를 누르면 Save 전에 본체에 적용되고, 저장하지 않고 창을 닫아도 남는다.
+#[test]
+#[ignore]
+fn picking_a_ui_scale_applies_before_save_and_survives_closing() {
+    let inst = gui_common::GuiTestInstance::spawn();
+    let zoom = || inst.call("theme.query", json!({}))["ui_zoom"].clone();
+    let before = zoom().as_f64().expect("ui_zoom");
+    inst.call(
+        "debug.settings.open",
+        json!({ "tab": "appearance", "subtab": "display" }),
+    );
+    let settings = debug_window_id(&inst, "settings");
+
+    // 카드 줄의 높이는 안내 문장의 줄 수를 따르므로 셋째 카드의 열을 위에서 아래로 훑는다.
+    let mut applied = before;
+    for step in 0..24 {
+        for event_type in ["move", "press", "release"] {
+            let injected = inst.call(
+                "debug.inject_egui_mouse",
+                json!({
+                    "window_id": settings, "fx": LARGE_CARD_FX, "fy": 0.15 + 0.02 * f64::from(step),
+                    "event_type": event_type, "button": 0,
+                }),
+            );
+            assert_eq!(injected["injected"], json!(true), "{injected}");
+        }
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + Duration::from_millis(400),
+            Duration::from_millis(50),
+            |_| {
+                applied = zoom().as_f64().expect("ui_zoom");
+                applied != before
+            },
+        );
+        if applied != before {
+            break;
+        }
+    }
+    assert!(
+        applied > before,
+        "the large card was not applied before Save: {before} -> {applied}"
+    );
+
+    inst.call("debug.settings.close", json!({}));
+    inst.wait_for_ui("settings modal is gone", Duration::from_secs(3), |s| {
+        !s.settings_modal_is_up()
+    });
+    assert_eq!(zoom().as_f64(), Some(applied));
+}
+
+/// 설정 창 폭에서 셋째 배율 카드 안쪽의 정규화 x.
+const LARGE_CARD_FX: f64 = 0.42;
+
 /// 지금 열린 surface ID 들(`surface.list`).
 fn surface_ids(inst: &gui_common::GuiTestInstance) -> std::collections::BTreeSet<u64> {
     inst.call("surface.list", json!({}))

@@ -1815,6 +1815,15 @@ fn commit_settings_save(
 }
 
 impl SettingsUiState {
+    /// 창을 그린 뒤의 편집본. 첫 프레임 전과 Cancel 뒤에는 없다.
+    pub(super) fn draft(&self) -> Option<&Settings> {
+        self.draft.as_ref()
+    }
+
+    pub(super) fn draft_mut(&mut self) -> Option<&mut Settings> {
+        self.draft.as_mut()
+    }
+
     pub(crate) fn take_execution_edits(
         &mut self,
         clear_scrollback: bool,
@@ -2043,6 +2052,8 @@ mod plugin_number_save_tests;
 
 #[cfg(all(test, debug_assertions))]
 mod bars_section_tests;
+#[cfg(test)]
+mod live_scale_tests;
 
 #[cfg(all(test, debug_assertions))]
 mod tab_key_tests {

@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod chrome;
+pub(crate) mod live_scale;
 pub mod ui;
 
 #[cfg(target_os = "linux")]
@@ -128,6 +129,20 @@ impl SettingsView {
     #[cfg(target_os = "linux")]
     pub(crate) fn set_input_replayed(&mut self, replayed: bool) {
         self.input_replayed = replayed;
+    }
+
+    /// 창에서 골랐고 아직 적용하지 않은 UI 배율.
+    pub(crate) fn picked_ui_scale(&self) -> Option<String> {
+        live_scale::picked(&self.opened_settings, self.settings_ui_state.draft()?)
+    }
+
+    /// 적용이 끝난 UI 배율을 창에 맞춘다. 적용이 거절됐으면 `applied`는 이전 배율이라 카드도 되돌아간다.
+    pub(crate) fn settle_ui_scale(&mut self, applied: &str) {
+        live_scale::settle(&mut self.opened_settings, &mut self.settings, applied);
+        if let Some(draft) = self.settings_ui_state.draft_mut() {
+            draft.appearance.ui_scale = applied.to_string();
+        }
+        self.mark_dirty();
     }
 
     /// 창을 열 때의 설정.

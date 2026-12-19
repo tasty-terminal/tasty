@@ -1,6 +1,6 @@
 //! 워크스페이스 카테고리를 끄는 설정 작업이 journal 에서 기다리는 동안 플러그인 기동의 맞춤이 끼어들 때, 그 작업이
 //! 끝난 뒤의 설정을 잰다. 사용자가 바꾸지 않은 키는 맞춘 값과 카테고리 끄기가 둘 다 남고, 사용자가 같은 키를
-//! 유효한 값으로 저장했으면 사용자 값이 남는다. `App` 을 만드는 데 X11 디스플레이가 필요하고 winit `EventLoop` 는
+//! 유효한 값으로 저장했으면 사용자 값이 남는다. 기다리는 동안 UI 배율을 고르는 경우도 잰다. `App` 을 만드는 데 X11 디스플레이가 필요하고 winit `EventLoop` 는
 //! 프로세스에 하나뿐이라 새 프로세스에서 혼자 돈다.
 
 use std::sync::Arc;
@@ -224,4 +224,122 @@ fn a_pending_category_off_keeps_the_users_value_through_later_starts() {
         Some(&PluginSettingValue::Integer(50)),
         "뒤의 기동 맞춤이 사용자가 저장한 값을 밀어냈다"
     );
+}
+
+/// `home` 의 `config.toml` 에 저장된 설정. 시험 빌드의 엔진이 이 스레드에 제 홈을 세우므로 홈을 짚어 읽는다.
+fn saved_settings(home: &std::path::Path) -> crate::settings::Settings {
+    tasty_utils::path::push_home_override(home.to_path_buf());
+    let settings = crate::settings::Settings::load();
+    tasty_utils::path::pop_home_override();
+    settings
+}
+
+/// 설정 저장을 모두 거둔다. 요청에 답하는 것도 이때다.
+fn settle_saves(app: &mut App) {
+    let settled = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + std::time::Duration::from_secs(10),
+        std::time::Duration::from_millis(1),
+        |_| {
+            app.services.poll_file_writer();
+            app.settle_settings_saves();
+            app.services.settings_save_status().pending == 0
+        },
+    );
+    assert!(settled, "설정 저장이 끝나지 않았다");
+}
+
+/// Given 시작 명령을 함께 바꾼 카테고리 끄기 Save 가 구조 변경을 기다리는 중, When 배율을 고름, Then 배율은 바로
+/// 적용·저장되고, 구조 변경이 끝나면 함께 Save 한 값과 고른 배율이 모두 적용·저장되며 Save 는 성공으로 끝난다.
+/// 구조 변경의 결과가 나왔지만 설정을 아직 적용하지 않은 때(`finished`)에 골라도 같다.
+fn a_scale_pick_keeps_the_waiting_save(finished: bool) {
+    let _home = crate::test_support::IsolatedHome::new();
+    let home = tasty_utils::path::tasty_home().expect("isolated home");
+    let event_loop = crate::x11_test_loop::x11_event_loop::<crate::AppEvent>();
+    let mut app = parked_app(&event_loop);
+    let opened = parked_settings(&app);
+    assert_ne!(opened.appearance.ui_scale, "large");
+    let mut next = opened.clone();
+    next.general.workspace_categories_enabled = false;
+    next.general.startup_command = "saved-with-the-category".into();
+    let (done, mut wait) = crate::app::settings_change::pair(Arc::new(|| {}));
+    app.cascade_settings_updated(next, &origin(), Some(done));
+    if finished {
+        let mut stall = StallBudget::new(&app.journal);
+        while app.journal.commands.pending_count() > 0 {
+            let mut sessions: Vec<_> = app.engines.all_sessions_mut().collect();
+            app.journal
+                .poll_bootstrap(&mut sessions, None)
+                .expect("poll");
+            stall.nap("category reset result");
+        }
+    }
+
+    assert_eq!(app.apply_ui_scale("large".into(), &opened), "large");
+    let now = parked_settings(&app);
+    assert_eq!(now.appearance.ui_scale, "large");
+    assert!(
+        now.general.workspace_categories_enabled,
+        "배율 선택이 기다리는 Save 를 먼저 적용했다"
+    );
+    settle_saves(&mut app);
+    assert_eq!(saved_settings(&home).appearance.ui_scale, "large");
+
+    let mut stall = StallBudget::new(&app.journal);
+    loop {
+        app.poll_journal_application();
+        if app.journal.commands.pending_count() == 0 {
+            break;
+        }
+        stall.nap("category off");
+    }
+    settle_saves(&mut app);
+    for (place, settings) in [
+        ("적용", parked_settings(&app)),
+        ("저장", saved_settings(&home)),
+    ] {
+        assert!(
+            !settings.general.workspace_categories_enabled,
+            "{place}: 카테고리 끄기가 사라졌다"
+        );
+        assert_eq!(
+            settings.general.startup_command, "saved-with-the-category",
+            "{place}"
+        );
+        assert_eq!(settings.appearance.ui_scale, "large", "{place}");
+    }
+    match wait.poll() {
+        crate::app::settings_change::SettingsPoll::Ready(
+            crate::app::settings_change::SettingsOutcome::Applied {
+                saved: Ok(()),
+                settings,
+                ..
+            },
+        ) => assert_eq!(settings.appearance.ui_scale, "large"),
+        crate::app::settings_change::SettingsPoll::Ready(other) => {
+            panic!("기다리던 Save 가 성공으로 끝나지 않았다: {other:?}")
+        }
+        _ => panic!("기다리던 Save 에 답하지 않았다"),
+    }
+}
+
+#[test]
+fn a_scale_picked_while_a_category_off_waits_keeps_both() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_scale_picked_while_a_category_off_waits_keeps_both",
+    ) {
+        return;
+    }
+    a_scale_pick_keeps_the_waiting_save(false);
+}
+
+#[test]
+fn a_scale_picked_before_a_finished_category_off_is_applied_keeps_both() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_scale_picked_before_a_finished_category_off_is_applied_keeps_both",
+    ) {
+        return;
+    }
+    a_scale_pick_keeps_the_waiting_save(true);
 }
