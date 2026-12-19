@@ -285,7 +285,8 @@ pub fn transfer_error_sizer(
     let (name_len, reason_len) = head
         .map(|e| (e.name.chars().count(), e.reason.chars().count()))
         .unwrap_or((0, 0));
-    // 본문 폭 372(배율 1의 transfer-popup-width 400 − 2×14). 대략 문자당 ~7px → prose ~53자/줄, well ~50자/줄.
+    // 본문 폭 376(배율 1의 transfer-popup-width 400 − 2×transfer-pad-x 12), well 안쪽 352(− 2×transfer-well-pad-x 12).
+    // 대략 문자당 ~7px → prose ~53자/줄, well ~50자/줄.
     let prose_lines = (((name_len + 22) as f32) / 53.0).ceil().max(1.0);
     let prose_h = prose_lines * th.font_size_body.value() * 1.5;
     let well_lines = ((reason_len as f32) / 50.0).ceil().max(1.0);
