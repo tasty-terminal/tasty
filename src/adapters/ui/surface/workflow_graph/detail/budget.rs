@@ -9,7 +9,7 @@ use super::super::node::node_colors;
 use super::{note, vspace};
 use crate::i18n::{t, t_fmt};
 
-/// 예산 게이트가 미룬 Ready task 의 이유. 몫이 잡힌 상대가 이 workflow 의 task 이고 그 행을 누르면
+/// 예산 게이트가 미룬 Ready task 의 이유 모두. 몫이 잡힌 상대가 이 workflow 의 task 이고 그 행을 누르면
 /// 그 task 의 id 를 돌려준다.
 pub fn budget_why(
     ui: &mut egui::Ui,
@@ -20,7 +20,9 @@ pub fn budget_why(
     let budget = node.budget.as_ref()?;
     let mut selected = None;
     section(ui, theme, t("workflow.budget.why_caption"));
-    note(ui, theme, budget.why_text());
+    for text in budget.why_texts() {
+        note(ui, theme, text);
+    }
     if let Some(held) = &budget.held_for {
         vspace(ui, theme.spacing_xs);
         section(ui, theme, t("workflow.budget.held_for"));
@@ -100,4 +102,67 @@ fn request_id(ui: &mut egui::Ui, theme: &Theme, id: &str) {
         )
         .wrap_mode(egui::TextWrapMode::Wrap),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tasty_agent::Task;
+    use tasty_agent::budget::{HeldFor, TaskWait, TaskWaitWhy};
+
+    use super::super::super::model::{apply_budget_waits, build_graph};
+    use crate::i18n::t;
+
+    /// 이유 사이는 상세의 항목 간격 하나다. 갤러리 표본도 같은 값을 잰다.
+    #[test]
+    fn two_reasons_are_one_item_gap_apart() {
+        let task: Task = serde_json::from_value(json!({"id": "held", "name": "held",
+            "workspace_id": 1, "state": {"kind": "ready"}, "created_at": 1,
+            "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+            "metadata": {"workflow": "w"}}))
+        .unwrap();
+        let tasks = [task];
+        let summary = tasty_agent::group_tasks_into_workflows(&tasks).remove(0);
+        let mut graph = build_graph(&summary, &tasks, None);
+        apply_budget_waits(
+            &mut graph,
+            &[TaskWait {
+                task_id: "held".into(),
+                whys: vec![TaskWaitWhy::MemoryPressure, TaskWaitWhy::ProtectedFor],
+                held_for: Some(HeldFor::Request("r9".into())),
+            }],
+        );
+        let theme = crate::theme::theme();
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 900.0),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                super::super::draw_detail(ui, &theme, &graph, &graph.nodes[0], 0);
+            });
+        });
+        let row = |text: &str| {
+            out.shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    egui::Shape::Text(s) if s.galley.text() == text => {
+                        Some(s.galley.rect.translate(s.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .expect("reason row")
+        };
+        let gap = row(t("workflow.budget.why.protected_for")).top()
+            - row(t("workflow.budget.why.memory_pressure")).bottom();
+        assert!(
+            (gap - theme.spacing_xs.value()).abs() < 0.5,
+            "gap {gap}, spacing_xs {}",
+            theme.spacing_xs.value()
+        );
+    }
 }

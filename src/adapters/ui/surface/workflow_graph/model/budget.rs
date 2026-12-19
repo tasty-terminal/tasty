@@ -9,15 +9,16 @@ use crate::i18n::t;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BudgetWaitData {
-    pub why: TaskWaitWhy,
+    /// 비어 있지 않다. 장부가 붙인 순서다.
+    pub whys: Vec<TaskWaitWhy>,
     /// 몫이 잡혀 있는 상대 요청(`protected_for` 일 때).
     pub held_for: Option<HeldFor>,
 }
 
 impl BudgetWaitData {
-    /// 기다리는 이유 한 문장.
-    pub fn why_text(&self) -> &'static str {
-        match self.why {
+    /// 기다리는 이유마다 한 문장.
+    pub fn why_texts(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.whys.iter().map(|why| match why {
             TaskWaitWhy::InsufficientCpu => t("workflow.budget.why.insufficient_cpu"),
             TaskWaitWhy::InsufficientMemory => t("workflow.budget.why.insufficient_memory"),
             TaskWaitWhy::InsufficientBoth => t("workflow.budget.why.insufficient_both"),
@@ -25,7 +26,7 @@ impl BudgetWaitData {
             TaskWaitWhy::NoCandidate => t("workflow.budget.why.no_candidate"),
             TaskWaitWhy::MemoryPressure => t("workflow.budget.why.memory_pressure"),
             TaskWaitWhy::BlockedByDirect => t("workflow.budget.why.blocked_by_direct"),
-        }
+        })
     }
 }
 
@@ -36,7 +37,7 @@ pub fn apply_budget_waits(graph: &mut WorkflowGraphData, waits: &[TaskWait]) {
             .iter()
             .find(|w| node.status == WorkflowStatus::Ready && w.task_id == node.id)
             .map(|w| BudgetWaitData {
-                why: w.why,
+                whys: w.whys.clone(),
                 held_for: w.held_for.clone(),
             });
     }

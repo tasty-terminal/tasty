@@ -68,7 +68,7 @@ impl Why {
 /// Ready task 의 예산 대기.
 #[derive(Clone, Debug)]
 pub struct Budget {
-    pub why: Why,
+    pub whys: Vec<Why>,
     /// 몫이 잡혀 있는 상대 요청의 id(`protected_for`).
     pub held_for: Option<String>,
 }
@@ -89,7 +89,9 @@ pub fn why_block(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, node: &Node) -
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
         block_label(ui, theme, "Reason for waiting");
-        body_text(ui, theme, budget.why.text());
+        for why in &budget.whys {
+            body_text(ui, theme, why.text());
+        }
         let Some(held) = &budget.held_for else { return };
         ui.add_space(theme.spacing_xs.value());
         block_label(ui, theme, "Reserved for");
@@ -185,7 +187,14 @@ fn waiting(why: Why) -> Node {
         Why::BlockedByDirect => ("b_direct", "docs:build"),
     };
     let held_for = (why == Why::ProtectedFor).then(|| HELD_ID.to_string());
-    ready(id, name, Some(Budget { why, held_for }))
+    ready(
+        id,
+        name,
+        Some(Budget {
+            whys: vec![why],
+            held_for,
+        }),
+    )
 }
 
 fn outside() -> Node {
@@ -193,24 +202,37 @@ fn outside() -> Node {
         "b_out",
         "deploy:staging",
         Some(Budget {
-            why: Why::ProtectedFor,
+            whys: vec![Why::ProtectedFor],
             held_for: Some(OUTSIDE_ID.into()),
         }),
     )
 }
 
-/// 이유마다 Ready task 하나, 몫이 잡힌 상대 task, 밖의 요청을 가리키는 task, 대기 없는 task.
+/// 이유 여럿이 함께 붙은 task. 장부가 붙인 순서대로 모두 보인다.
+fn several() -> Node {
+    ready(
+        "b_several",
+        "test:e2e-smoke",
+        Some(Budget {
+            whys: vec![Why::MemoryPressure, Why::ProtectedFor],
+            held_for: Some(HELD_ID.into()),
+        }),
+    )
+}
+
+/// 이유마다 Ready task 하나, 이유가 여럿인 task, 몫이 잡힌 상대 task, 밖의 요청을 가리키는 task, 대기 없는 task.
 pub fn budget_workflow() -> Graph {
     let mut nodes: Vec<Node> = Why::ALL.into_iter().map(waiting).collect();
     nodes.push(ready(
         HELD_ID,
         "test:e2e-full-matrix",
         Some(Budget {
-            why: Why::InsufficientMemory,
+            whys: vec![Why::InsufficientMemory],
             held_for: None,
         }),
     ));
     nodes.push(outside());
+    nodes.push(several());
     nodes.push(ready("b_plain", "fmt:check", None));
     Graph {
         id: "budget".into(),
@@ -222,7 +244,7 @@ pub fn budget_workflow() -> Graph {
         runner: Runner {
             running: true,
             crashed: false,
-            ready: 10,
+            ready: 11,
             active: 0,
         },
         run: None,
@@ -235,6 +257,7 @@ pub fn draw_cards(ui: &mut egui::Ui, theme: &Theme) {
         .into_iter()
         .map(|w| (waiting(w), w.key()))
         .collect();
+    cases.push((several(), "memory_pressure + protected_for"));
     cases.push((
         ready("b_plain", "fmt:check", None),
         "no budget wait \u{2014} plain Ready",
@@ -250,7 +273,7 @@ pub fn draw_cards(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "tooltip",
-                "name \u{2014} Waiting for room in the budget · Why: {reason}",
+                "name \u{2014} Waiting for room in the budget · Why: {reason}, one line per reason",
             ),
             (
                 "reasons",
@@ -309,7 +332,7 @@ pub fn draw_drawer(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &graph,
-        &["b_direct", "b_prot", "b_out", "b_none"],
+        &["b_direct", "b_prot", "b_out", "b_none", "b_several"],
     );
     spec::meta(
         ui,
@@ -317,7 +340,7 @@ pub fn draw_drawer(ui: &mut egui::Ui, theme: &Theme) {
         &[
             (
                 "section",
-                "caption text-muted Reason for waiting · sentence text-secondary · gap space-xs",
+                "caption text-muted Reason for waiting · one sentence per reason, text-secondary · gap space-xs",
             ),
             (
                 "Reserved for",
@@ -359,5 +382,34 @@ mod tests {
         node.status = Status::Running;
         assert!(node.budget_wait().is_none());
         assert_eq!(node.status_label(), Status::Running.label());
+    }
+    /// 이유 사이는 상세의 항목 간격 하나다. 본체 상세도 같은 값을 잰다.
+    #[test]
+    fn two_reasons_are_one_item_gap_apart() {
+        let theme = tasty_themes::mocha_fallback();
+        let graph = budget_workflow();
+        let ctx = egui::Context::default();
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                draw_docked(ui, &theme, &graph, "b_several", egui::vec2(800.0, 900.0));
+            });
+        });
+        let row = |why: Why| {
+            out.shapes
+                .iter()
+                .find_map(|c| match &c.shape {
+                    egui::Shape::Text(s) if s.galley.text() == why.text() => {
+                        Some(s.galley.rect.translate(s.pos.to_vec2()))
+                    }
+                    _ => None,
+                })
+                .expect("reason row")
+        };
+        let gap = row(Why::ProtectedFor).top() - row(Why::MemoryPressure).bottom();
+        assert!(
+            (gap - theme.spacing_xs.value()).abs() < 0.5,
+            "gap {gap}, spacing_xs {}",
+            theme.spacing_xs.value()
+        );
     }
 }

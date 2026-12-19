@@ -1,6 +1,6 @@
 //! runner task 의 예산 대기를 화면이 읽는 모양으로 줄인다.
 //!
-//! 장부 조회([`super::view`])는 대기 항목마다 사유 여럿을 싣는다. workflow 화면은 task 하나에 사유 하나와,
+//! 장부 조회([`super::view`])는 대기 항목마다 사유 여럿을 싣는다. workflow 화면은 task 하나에 그 이유 모두와,
 //! 몫이 잡혀 있는 상대 요청을 보인다.
 
 use super::{EntryOrigin, EntryState, LedgerView, WaitReason};
@@ -43,25 +43,38 @@ pub enum HeldFor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskWait {
     pub task_id: String,
-    pub why: TaskWaitWhy,
+    /// 비어 있지 않다. 장부가 붙인 순서다.
+    pub whys: Vec<TaskWaitWhy>,
     pub held_for: Option<HeldFor>,
 }
 
-/// 사유 여럿을 하나로 줄인다. 먼저 붙은 사유가 이기고, CPU 와 메모리가 함께 모자라면 한 사유로 합친다.
-fn reduce(reasons: &[WaitReason]) -> Option<(TaskWaitWhy, Option<&str>)> {
-    let cpu = reasons.contains(&WaitReason::InsufficientCpu);
-    let memory = reasons.contains(&WaitReason::InsufficientMemory);
-    Some(match reasons.first()? {
-        WaitReason::NoCandidate => (TaskWaitWhy::NoCandidate, None),
-        WaitReason::MemoryPressure => (TaskWaitWhy::MemoryPressure, None),
-        WaitReason::BlockedByDirect => (TaskWaitWhy::BlockedByDirect, None),
-        WaitReason::ProtectedFor { request } => (TaskWaitWhy::ProtectedFor, Some(request.as_str())),
-        WaitReason::InsufficientCpu | WaitReason::InsufficientMemory if cpu && memory => {
-            (TaskWaitWhy::InsufficientBoth, None)
+/// 화면이 보일 이유를 장부가 붙인 순서대로 모은다. CPU 와 메모리가 함께 모자라면 먼저 나온 자리에 한 이유로
+/// 합친다. 상대 요청은 `ProtectedFor` 가 가리키는 것이다.
+fn reasons_of(reasons: &[WaitReason]) -> (Vec<TaskWaitWhy>, Option<&str>) {
+    let both = reasons.contains(&WaitReason::InsufficientCpu)
+        && reasons.contains(&WaitReason::InsufficientMemory);
+    let mut whys = Vec::new();
+    let mut held_for = None;
+    for reason in reasons {
+        let why = match reason {
+            WaitReason::NoCandidate => TaskWaitWhy::NoCandidate,
+            WaitReason::MemoryPressure => TaskWaitWhy::MemoryPressure,
+            WaitReason::BlockedByDirect => TaskWaitWhy::BlockedByDirect,
+            WaitReason::ProtectedFor { request } => {
+                held_for = Some(request.as_str());
+                TaskWaitWhy::ProtectedFor
+            }
+            WaitReason::InsufficientCpu | WaitReason::InsufficientMemory if both => {
+                TaskWaitWhy::InsufficientBoth
+            }
+            WaitReason::InsufficientCpu => TaskWaitWhy::InsufficientCpu,
+            WaitReason::InsufficientMemory => TaskWaitWhy::InsufficientMemory,
+        };
+        if !whys.contains(&why) {
+            whys.push(why);
         }
-        WaitReason::InsufficientCpu => (TaskWaitWhy::InsufficientCpu, None),
-        WaitReason::InsufficientMemory => (TaskWaitWhy::InsufficientMemory, None),
-    })
+    }
+    (whys, held_for)
 }
 
 /// 이 workspace 의 runner task 가운데 예산 게이트가 사유를 붙여 미룬 것들.
@@ -94,10 +107,10 @@ pub fn task_waits(view: &LedgerView, workspace_id: u32) -> Vec<TaskWait> {
             if *w != workspace_id {
                 return None;
             }
-            let (why, request) = reduce(&e.reasons)?;
-            Some(TaskWait {
+            let (whys, request) = reasons_of(&e.reasons);
+            (!whys.is_empty()).then(|| TaskWait {
                 task_id: task_id.clone(),
-                why,
+                whys,
                 held_for: request.map(held_for),
             })
         })
@@ -162,11 +175,11 @@ mod tests {
         assert_eq!(
             waits
                 .iter()
-                .map(|w| (w.task_id.as_str(), w.why))
+                .map(|w| (w.task_id.as_str(), w.whys.as_slice()))
                 .collect::<Vec<_>>(),
             vec![
-                ("a", TaskWaitWhy::InsufficientBoth),
-                ("b", TaskWaitWhy::InsufficientMemory)
+                ("a", [TaskWaitWhy::InsufficientBoth].as_slice()),
+                ("b", [TaskWaitWhy::InsufficientMemory].as_slice())
             ],
             "a wait without a reason and another workspace's task are left out"
         );
@@ -200,13 +213,44 @@ mod tests {
     }
 
     #[test]
-    fn the_first_reason_wins_over_a_shortage() {
-        let v = view(vec![runner(
-            "r1",
-            1,
-            "a",
-            vec![WaitReason::MemoryPressure, WaitReason::InsufficientCpu],
-        )]);
-        assert_eq!(task_waits(&v, 1)[0].why, TaskWaitWhy::MemoryPressure);
+    fn every_reason_is_kept_in_the_ledger_order() {
+        let v = view(vec![
+            runner(
+                "r1",
+                1,
+                "a",
+                vec![
+                    WaitReason::MemoryPressure,
+                    WaitReason::BlockedByDirect,
+                    WaitReason::InsufficientCpu,
+                    WaitReason::InsufficientMemory,
+                ],
+            ),
+            runner(
+                "r2",
+                1,
+                "b",
+                vec![
+                    WaitReason::MemoryPressure,
+                    WaitReason::ProtectedFor {
+                        request: "r1".into(),
+                    },
+                ],
+            ),
+        ]);
+        let waits = task_waits(&v, 1);
+        assert_eq!(
+            waits[0].whys,
+            [
+                TaskWaitWhy::MemoryPressure,
+                TaskWaitWhy::BlockedByDirect,
+                TaskWaitWhy::InsufficientBoth
+            ]
+        );
+        assert_eq!(
+            waits[1].whys,
+            [TaskWaitWhy::MemoryPressure, TaskWaitWhy::ProtectedFor]
+        );
+        assert_eq!(waits[1].held_for, Some(HeldFor::Task("a".into())));
     }
 }

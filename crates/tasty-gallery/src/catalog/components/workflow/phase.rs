@@ -115,7 +115,7 @@ impl Node {
         };
         let mut lines = vec![format!("{} \u{2014} {head}", self.name)];
         if let Some(budget) = self.budget_wait() {
-            lines.push(format!("Why: {}", budget.why.text()));
+            lines.extend(budget.whys.iter().map(|why| format!("Why: {}", why.text())));
         }
         match (&self.status, &self.skip, &self.reason) {
             (Status::Skipped, Some(Skip::BranchNotSelected), _) => {

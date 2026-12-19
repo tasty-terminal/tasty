@@ -151,8 +151,8 @@ tasty split --level surface --surface <SID> --type workflow_graph
 
 장비 예산이 있고 예산 게이트가 사유를 붙여 미룬 runner task 는 Ready 그대로다. 카드는 ready 모양(기호·색)을 유지하고 라벨만 `BUDGET WAIT` 로 바뀌므로 집계·필터·목록 행은 Ready 로 센다. 예산이 없거나 task 가 자원을 요구하지 않으면 일반 Ready 다.
 
-- 호버는 `이름 — Waiting for room in the budget` 으로 시작하고 이유 한 줄을 붙인다. 이유는 일곱 가지다: CPU 부족 · 메모리 부족 · 둘 다 부족 · 더 오래 기다린 요청에 몫이 잡힘(`protected_for`) · 요청이 예산 전체보다 큼(`no_candidate`) · 시스템 여유 메모리 부족(`memory_pressure`) · 잡아 둔 몫을 직접 띄운 세션이 씀(`blocked_by_direct`). 장부가 한 항목에 사유 여럿을 붙이면 먼저 붙은 사유를 보이고, CPU 와 메모리가 함께 모자라면 한 사유로 합친다.
-- 상세는 상태 줄 아래 "Reason for waiting" 과 이유 문장을 둔다. `protected_for` 면 "Reserved for" 아래 그 요청을 적는다: 이 workflow 의 task 면 이름 아래 id 를 둔 행(누르면 그 task 로 선택이 옮겨 간다), 그 밖의 요청(다른 workspace 의 task, 외부 예약)이면 장부 항목 id 를 mono 로 줄을 바꿔 끝까지 보인다.
+- 호버는 `이름 — Waiting for room in the budget` 으로 시작하고 이유마다 한 줄을 붙인다. 이유는 일곱 가지다: CPU 부족 · 메모리 부족 · 둘 다 부족 · 더 오래 기다린 요청에 몫이 잡힘(`protected_for`) · 요청이 예산 전체보다 큼(`no_candidate`) · 시스템 여유 메모리 부족(`memory_pressure`) · 잡아 둔 몫을 직접 띄운 세션이 씀(`blocked_by_direct`). 장부가 한 항목에 사유 여럿을 붙이면 붙은 순서대로 모두 보이고, CPU 와 메모리가 함께 모자라면 한 사유로 합친다.
+- 상세는 상태 줄 아래 "Reason for waiting" 과 이유마다 한 문장을 둔다. `protected_for` 면 "Reserved for" 아래 그 요청을 적는다: 이 workflow 의 task 면 이름 아래 id 를 둔 행(누르면 그 task 로 선택이 옮겨 간다), 그 밖의 요청(다른 workspace 의 task, 외부 예약)이면 장부 항목 id 를 mono 로 줄을 바꿔 끝까지 보인다.
 - 이유는 경고나 오류 색으로 그리지 않는다. 예산 대기는 정상적인 줄 서기다.
 - 원격 Tasty 의 workflow 에는 예산 대기가 보이지 않는다(원격 스냅샷이 싣지 않는다).
 

@@ -457,7 +457,7 @@ impl WorkflowNodeData {
             lines.push(t("workflow.why.retry_or_cancel").to_string());
         }
         if let Some(budget) = &self.budget {
-            lines.push(why(budget.why_text()));
+            lines.extend(budget.why_texts().map(&why));
         }
         if let Some(line) = self.wait_why(now_ms) {
             lines.push(line);

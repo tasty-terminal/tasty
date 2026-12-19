@@ -1768,9 +1768,9 @@ pub fn pages() -> Vec<Page> {
                     "Workflows · budget wait",
                     specs!{
                         "budget-wait-card-and-reasons", "A Ready task the budget holds — card and tooltip, one per reason", components::workflow::budget::draw_cards =>
-                            Some("Ready 그대로 · 라벨만 BUDGET WAIT · 툴팁에 이유 한 줄");
+                            Some("Ready 그대로 · 라벨만 BUDGET WAIT · 툴팁에 이유마다 한 줄");
                         "budget-wait-drawer", "Drawer — Reason for waiting, and the request a share is held for", components::workflow::budget::draw_drawer =>
-                            Some("이유 한 문장 · protected_for 는 몫이 잡힌 상대 요청");
+                            Some("이유마다 한 문장 · protected_for 는 몫이 잡힌 상대 요청");
                     },
                 ),
                 section(
