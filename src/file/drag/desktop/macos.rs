@@ -174,6 +174,7 @@ pub(super) fn start(request: &Request, completion: Completion) -> Result<(), Str
         event,
         ProtocolObject::from_ref(&*source),
     );
+    request.taken.store(true, Ordering::Release);
     ACTIVE.with(|active| {
         active.borrow_mut().insert(
             request.id,

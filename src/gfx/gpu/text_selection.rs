@@ -116,7 +116,9 @@ impl GpuState {
     pub(super) fn apply_egui_output(&mut self, window: &Window, output: egui::PlatformOutput) {
         let output = self.edit_keys_after_pass(window, output);
         let output = hold_copied_text(&mut self.egui_copy, output);
-        self.egui_state.handle_platform_output(window, output);
+        for output in self.after_cursor_reset(output) {
+            self.egui_state.handle_platform_output(window, output);
+        }
     }
 
     /// The text an egui widget of this window copied since the last call. The window's owner

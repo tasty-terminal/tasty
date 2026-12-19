@@ -28,6 +28,7 @@ mod surface_lifecycle;
 #[cfg(all(test, target_os = "linux"))]
 mod terminal_display_tests;
 pub(crate) mod text_selection;
+mod window_cursor;
 mod window_layers;
 mod window_pass;
 
@@ -266,6 +267,8 @@ pub struct GpuState {
     /// egui 입력 큐를 끊은 자리들(`cut_egui_input_here`). 패스마다 앞 자리 하나에서 나눠 뒤 사건을 그다음 패스로
     /// 넘긴다.
     pub(super) egui_input_cuts: crate::adapters::ui::popup::frame_keys::InputCuts,
+    /// 창 커서를 직접 기본으로 되돌렸고 egui-winit은 아직 모른다(`window_cursor`).
+    window_cursor_reset: bool,
     /// 타이틀바 닫기 등을 해당 창의 AppEvent로 보내는 proxy.
     pub(super) proxy: EventLoopProxy<AppEvent>,
 }
@@ -472,6 +475,7 @@ impl GpuState {
             terminal_cursor_restore_pending: false,
             layout_resweep_pending: false,
             egui_input_cuts: Default::default(),
+            window_cursor_reset: false,
             proxy,
         })
     }

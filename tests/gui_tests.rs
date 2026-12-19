@@ -4,6 +4,9 @@
 //! 설정 창은 열기 요청 래치 대신 실제 모달 상태와 종류로 기다린다.
 
 mod gui_common;
+#[cfg(target_os = "linux")]
+#[path = "gui_tests/popup_cursor.rs"]
+mod popup_cursor;
 
 #[cfg(unix)]
 use tasty_utils::local_path::LocalPathExt as _;

@@ -24,6 +24,14 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 pub(crate) struct Handle {
     pub(crate) id: u64,
     cancelled: Arc<AtomicBool>,
+    taken: Arc<AtomicBool>,
+}
+impl Handle {
+    /// The OS ran this drag and chose its cursors: on Windows OLE asked for drag feedback, on macOS the dragging
+    /// session began. False when the request failed or was cancelled before that.
+    pub(crate) fn os_took_over(&self) -> bool {
+        self.taken.load(Ordering::Acquire)
+    }
 }
 impl Drop for Handle {
     fn drop(&mut self) {
@@ -35,6 +43,7 @@ pub(crate) struct Request {
     paths: Vec<PathBuf>,
     id: u64,
     cancelled: Arc<AtomicBool>,
+    taken: Arc<AtomicBool>,
     #[cfg(target_os = "macos")]
     pub(crate) event: Option<GestureEvent>,
 }
@@ -42,16 +51,22 @@ impl Request {
     pub(crate) fn new(window: Arc<Window>, paths: Vec<PathBuf>) -> (Self, Handle) {
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         let cancelled = Arc::new(AtomicBool::new(false));
+        let taken = Arc::new(AtomicBool::new(false));
         (
             Self {
                 window,
                 paths,
                 id,
                 cancelled: cancelled.clone(),
+                taken: taken.clone(),
                 #[cfg(target_os = "macos")]
                 event: None,
             },
-            Handle { id, cancelled },
+            Handle {
+                id,
+                cancelled,
+                taken,
+            },
         )
     }
     pub(crate) fn start(self, proxy: EventLoopProxy<crate::AppEvent>) {

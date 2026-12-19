@@ -39,6 +39,7 @@ use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[implement(IDropSource, IDropSourceNotify)]
 struct Source {
     cancelled: Arc<AtomicBool>,
+    taken: Arc<AtomicBool>,
     own_target: Cell<bool>,
     no_drop: HCURSOR,
     window: HWND,
@@ -62,6 +63,8 @@ impl IDropSource_Impl for Source_Impl {
         }
     }
     fn GiveFeedback(&self, _effect: DROPEFFECT) -> HRESULT {
+        // OLE asks for a cursor only while it runs the drag. DoDragDrop can fail or be cancelled before that.
+        self.taken.store(true, Ordering::Release);
         if self.own_target.get() {
             // SAFETY: A shared system cursor requires no bitmap or DestroyCursor ownership.
             unsafe {
@@ -154,6 +157,7 @@ pub(super) fn start(request: &Request) -> Result<Outcome, String> {
     let no_drop = unsafe { LoadCursorW(None, IDC_NO) }.map_err(|e| e.to_string())?;
     let source: IDropSource = Source {
         cancelled: request.cancelled.clone(),
+        taken: request.taken.clone(),
         own_target: Cell::new(false),
         no_drop,
         window: hwnd,

@@ -15,6 +15,9 @@ pub(crate) struct Gesture {
     /// X11 session opened while the pointer is still inside. Not handed off yet.
     #[cfg(target_os = "linux")]
     armed: Option<(Vec<PathBuf>, crate::file::drag::Session)>,
+    /// This drag set the window cursor itself. OS drags report it through their handle.
+    #[cfg(target_os = "linux")]
+    cursor_changed: bool,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     desktop: Option<crate::file::drag::desktop::Handle>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -32,6 +35,21 @@ impl Gesture {
             ..Self::default()
         }
     }
+
+    /// Whether this drag changed the window cursor. A handle alone does not: the drag can end before the first
+    /// poll sets a cursor, or before the OS takes the drag over.
+    fn changed_cursor(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        {
+            self.cursor_changed
+        }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        {
+            self.desktop
+                .as_ref()
+                .is_some_and(crate::file::drag::desktop::Handle::os_took_over)
+        }
+    }
 }
 impl MainView {
     pub(crate) fn has_outbound_drag(&self) -> bool {
@@ -45,11 +63,17 @@ impl MainView {
         }
     }
 
+    /// Every frame with a focused popup, dialog or stage calls this, mostly without a drag to end. The window
+    /// cursor is reset only after a drag that changed it: egui-winit does not set an unchanged cursor again, so
+    /// a reset here would hide the cursor the popup asked for. egui is told that the pointer left because the drag
+    /// took every motion: its last position is stale, and the next motion sets the cursor of that place.
     pub(super) fn cancel_outbound_drag(&mut self) {
+        let changed_cursor = self.file_drag.changed_cursor();
         #[cfg(target_os = "linux")]
         {
             self.file_drag.native = None;
             self.file_drag.armed = None;
+            self.file_drag.cursor_changed = false;
         }
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         {
@@ -57,9 +81,11 @@ impl MainView {
             self.file_drag.pending = None;
         }
         self.file_drag.source = None;
-        self.base
-            .winit
-            .set_cursor(winit::window::CursorIcon::Default);
+        if changed_cursor {
+            self.base.gpu.reset_window_cursor(&self.base.winit);
+            self.base.gpu.push_egui_pointer_gone();
+            self.base.mark_dirty();
+        }
     }
 
     /// Native Wayland incoming drags hold no outbound state: an outbound drag pending native
@@ -103,11 +129,14 @@ impl MainView {
                     self.file_drag.held = false;
                     self.file_drag.handed_off = false;
                 }
-                Ok(None) => self.base.winit.set_cursor(if native.accepted() {
-                    winit::window::CursorIcon::Copy
-                } else {
-                    winit::window::CursorIcon::NoDrop
-                }),
+                Ok(None) => {
+                    self.base.winit.set_cursor(if native.accepted() {
+                        winit::window::CursorIcon::Copy
+                    } else {
+                        winit::window::CursorIcon::NoDrop
+                    });
+                    self.file_drag.cursor_changed = true;
+                }
                 Err(error) => self.outbound_failed(error),
             }
         }
