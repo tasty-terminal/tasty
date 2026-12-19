@@ -111,6 +111,11 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 - 자식이 0개인 부모는 비활성으로 보인다(`MenuItem::is_active`).
 - 펼치는 방향은 OS가 정한다. 방향을 지정하는 API는 없다.
 
+플랫폼별 구현:
+
+- **Linux**: 하위 메뉴는 별도 창이다. 바깥 클릭은 열려 있는 모든 메뉴의 화면 영역과 비교해 판정하고, 닫을 때는
+  안쪽 메뉴부터 닫는다. 최상위 메뉴의 `popdown()`은 펼쳐진 하위 메뉴 창을 닫지 않는다(`linux_tree.rs`).
+
 ### 선택적 단색 아이콘
 
 `MenuItem::with_icon(MenuIcon::from_svg(svg, size))`로 아이콘을 전달한다. 기본값은
@@ -173,7 +178,7 @@ winit 이 소유한 창은 GTK 소유가 아니라 기본적으로 대응하는 
 
 - **raw Xlib grab(`XGrabPointer`/`XGrabKeyboard`) 이 아니라 `gdk::Seat::grab()` 을 쓰는 이유**: GDK3 의 X11 백엔드는 XInput2(XI2) 로만 이벤트를 받는다. raw core-protocol grab 으로 리다이렉트된 클릭은 X11 프로토콜 레벨에서는 메뉴 창으로 도착하지만 GDK 의 이벤트 소스가 XI2 이벤트만 인식하므로 `GdkEventButton` 으로 변환되지 않아 GTK 위젯 로직(activate, 우리가 추가한 바깥 클릭 감지 핸들러 모두)에 전혀 도달하지 못한다(raw grab 으로 실제 테스트해 확인된 사실).
 - **`owner_events=true` 로 잡는 이유**: `false` 로 잡으면 메뉴 "안" 클릭까지 전부 grab 창(메뉴 자신)으로 강제 리다이렉트되면서 GTK 내부 hit-test 가 깨져 항목 클릭(activate)이 아예 씹힌다(실측 회귀 — Rename 클릭 시 다이얼로그가 안 뜸). `true` 로 두면 자신이 소유한 서브윈도우 위의 클릭은 정상 라우팅되어 항목 클릭이 그대로 동작하고, 소유하지 않은 다른 창(tasty 메인 창 등) 위의 클릭만 grab 창으로 리다이렉트된다.
-- 리다이렉트된 바깥 클릭은 `menu.connect_button_press_event` 핸들러가 좌표를 메뉴 자신의 allocation 과 비교해 밖이면 직접 `popdown()` 한다 — GTK 의 기본 deactivate 로직은 (트리거 이벤트 없이 잡은) grab 소유 여부를 스스로 신뢰하지 못해 기대할 수 없다.
+- 리다이렉트된 바깥 클릭은 메뉴마다 건 `connect_button_press_event` 핸들러가 화면 좌표를 열려 있는 모든 메뉴의 영역과 비교해 전부 밖이면 직접 닫는다 — GTK 의 기본 deactivate 로직은 (트리거 이벤트 없이 잡은) grab 소유 여부를 스스로 신뢰하지 못해 기대할 수 없다.
 - `Seat::grab` 이 실패(`GrabStatus::Success` 가 아님)해도 패닉하지 않고 경고만 남긴 뒤 grab 없이 진행한다 — 이 경우 바깥 클릭이 GTK 에 도달하지 않지만, **그 클릭은 winit 이 받으므로** `mouse.rs` 의 press 핸들러가 `MenuHandle::dismiss()` 를 호출해 메뉴를 닫는다(아래 "메뉴를 닫는 클릭 처리" 참고). 즉 grab 실패해도 바깥 클릭 dismiss 는 그대로 동작하고, 메뉴 자체나 항목 클릭도 영향받지 않는다.
 - 완료(선택/취소/타임아웃) 시 `grabbed` 가 true 였으면 반드시 `seat.ungrab()` 으로 대칭 해제한다. 결과를 회수하지 않고 핸들이 버려지는 경로(창 종료 등)는 `Drop` 이 `popdown()` + 같은 해제를 수행한다.
 
@@ -204,11 +209,13 @@ press로 메뉴를 닫은 뒤 release 전에 `poll_pending_native_menu`가 메�
 | `TASTY_DEBUG_NATIVE_MENU_FORCE_GRAB_FAIL` | grab 을 시도하지 않아 "grab 실패" 상태를 강제 |
 | `TASTY_DEBUG_NATIVE_MENU_TIMEOUT_MS` | 30초 워치독을 짧은 값으로 override |
 
-`crates/tasty-platform/src/native_menu/linux.rs` 의 `#[ignore]` 테스트(`forced_grab_failure_resolves_via_watchdog_without_blocking`)가 이 둘을 써서 "즉시 반환 · 폴링 비블로킹 · 워치독 해소"를 실제 GTK 백엔드로 검증한다. 실행에는 X11 디스플레이가 필요하다:
+`crates/tasty-platform/src/native_menu/linux.rs` 의 `#[ignore]` 테스트(`forced_grab_failure_resolves_via_watchdog_without_blocking`)가 이 둘을 써서 "즉시 반환 · 폴링 비블로킹 · 워치독 해소"를 실제 GTK 백엔드로 검증한다. 하위 메뉴는 `linux_submenu_tests.rs` 의 `#[ignore]` 시험이 실제 포인터·키 입력으로 펼침, 선택, 바깥 클릭, 강제 닫기를 검증한다. 실행에는 X11 디스플레이가 필요하다. GTK 는 처음 초기화한 스레드에서만 쓸 수 있고 시험 하네스는 시험마다 스레드를 새로 만들므로 **시험 하나를 프로세스 하나로** 실행한다:
 
 ```
-cargo test -p tasty-platform --lib --features gui -- --ignored --test-threads=1 native_menu::linux
+xvfb-run -a env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::submenu_tests::submenu_child_click_returns_the_child_id
 ```
+
+시험 이름은 `cargo test -p tasty-platform --lib --features gui -- --ignored --list` 로 본다.
 
 패키지와 `--features gui` 를 둘 다 줘야 한다. 이 모듈은 `tasty-platform` 의 기본
 feature 에 없으므로, 둘 중 하나라도 빠지면 이름 필터에 **실행된 시험이 0개인데도 성공**으로 끝난다 —

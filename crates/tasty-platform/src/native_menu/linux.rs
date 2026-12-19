@@ -4,6 +4,8 @@
 
 #[path = "linux_icon.rs"]
 mod icon;
+#[path = "linux_tree.rs"]
+mod tree;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -57,7 +59,11 @@ fn force_grab_failure() -> bool {
 
 /// 메뉴와 신호 상태·watchdog·X11 display를 메뉴가 닫힐 때까지 보유한다.
 pub struct GtkMenuHandle {
+    /// 최상위 메뉴를 살려 둔다. 하위 메뉴는 부모 행이 소유한다.
+    // 이유: 소유만 하고 닫기는 tree가 한다. 시험만 이 메뉴를 읽는다.
+    #[cfg_attr(not(test), allow(dead_code))]
     menu: gtk::Menu,
+    tree: tree::MenuTree,
     display: gdkx11::X11Display,
     selected: Rc<Cell<Option<u32>>>,
     done: Rc<Cell<bool>>,
@@ -88,7 +94,7 @@ impl GtkMenuHandle {
         if self.done.get() {
             return;
         }
-        self.menu.popdown();
+        self.tree.close();
         self.done.set(true);
     }
 
@@ -138,7 +144,7 @@ impl Drop for GtkMenuHandle {
         }
         // 결과를 회수하지 않고 핸들이 버려지는 경로(창 종료 등) — 유령 메뉴와
         // 잡힌 채 남는 포인터 grab 을 남기지 않는다.
-        self.menu.popdown();
+        self.tree.close();
         self.release();
     }
 }
@@ -235,30 +241,8 @@ pub fn show_context_menu(
         }
     };
 
-    let menu = gtk::Menu::new();
     let selected: Rc<Cell<Option<u32>>> = Rc::new(Cell::new(None));
-
-    for item in items {
-        if item.is_separator() {
-            let sep = gtk::SeparatorMenuItem::new();
-            menu.append(&sep);
-        } else {
-            let mi = menu_item(item);
-            mi.set_sensitive(item.enabled);
-            if let Some(tooltip) = &item.tooltip {
-                mi.set_tooltip_text(Some(tooltip));
-            }
-            if item.enabled {
-                let id = item.id;
-                let selected = Rc::clone(&selected);
-                mi.connect_activate(move |_| {
-                    selected.set(Some(id));
-                });
-            }
-            menu.append(&mi);
-        }
-    }
-    menu.show_all();
+    let (menu, tree) = tree::MenuTree::build(items, &selected);
 
     let done: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     {
@@ -270,19 +254,7 @@ pub fn show_context_menu(
 
     // 메뉴 밖으로 전달된 클릭은 직접 닫는다. grab이 실패해 GTK에 클릭이 오지 않으면
     // 호스트 winit 입력 경로가 MenuHandle::dismiss를 호출한다.
-    {
-        let done = Rc::clone(&done);
-        menu.connect_button_press_event(move |menu_widget, event| {
-            let (px, py) = event.position();
-            let w = f64::from(menu_widget.allocated_width());
-            let h = f64::from(menu_widget.allocated_height());
-            if px < 0.0 || py < 0.0 || px >= w || py >= h {
-                menu_widget.popdown();
-                done.set(true);
-            }
-            gtk::glib::Propagation::Proceed
-        });
-    }
+    tree.close_on_outside_press(&done);
 
     // GDK 이벤트 경로로 클릭을 받으려고 Seat::grab을 사용한다.
     // popup_at_rect의 map이 처리된 뒤 grab하도록 idle 콜백에 등록한다.
@@ -352,21 +324,20 @@ pub fn show_context_menu(
     let timeout_id = {
         let done = Rc::clone(&done);
         let timed_out = Rc::clone(&timed_out);
-        let menu_weak = menu.downgrade();
+        let tree = tree.clone();
         gtk::glib::timeout_add_local_once(watchdog, move || {
             if done.get() {
                 return;
             }
             timed_out.set(true);
             done.set(true);
-            if let Some(menu) = menu_weak.upgrade() {
-                menu.popdown();
-            }
+            tree.close();
         })
     };
 
     MenuOutcome::Pending(super::MenuHandle::from_gtk(GtkMenuHandle {
         menu,
+        tree,
         display: x11_gdk_display,
         selected,
         done,
@@ -381,7 +352,9 @@ pub fn show_context_menu(
 /// 항목 하나. 단축키가 있으면 GTK 가속키 표시와 같은 모양으로 이름 오른쪽에 붙인다.
 /// `AccelLabel` 은 키 이름을 GTK 가 정하므로 다른 OS 와 같은 표시 문자열을 직접 쓴다.
 fn menu_item(item: &MenuItem) -> gtk::MenuItem {
-    if item.shortcut.is_none() && item.icon.is_none() {
+    // 부모 행의 단축키는 표시하지 않는다(`MenuItem`의 계약).
+    let shortcut = item.shortcut.as_ref().filter(|_| item.submenu.is_none());
+    if shortcut.is_none() && item.icon.is_none() {
         return gtk::MenuItem::with_label(&item.label);
     }
     let mi = gtk::MenuItem::new();
@@ -394,7 +367,7 @@ fn menu_item(item: &MenuItem) -> gtk::MenuItem {
         row.pack_start(&image, false, false, 0);
     }
     row.pack_start(&label, true, true, 0);
-    if let Some(shortcut) = &item.shortcut {
+    if let Some(shortcut) = shortcut {
         let accel = gtk::Label::new(Some(&shortcut.display));
         accel.style_context().add_class("accelerator");
         row.pack_end(&accel, false, false, 0);
@@ -404,12 +377,16 @@ fn menu_item(item: &MenuItem) -> gtk::MenuItem {
 }
 
 #[cfg(test)]
+#[path = "linux_submenu_tests.rs"]
+mod submenu_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     /// 테스트에서만 쓰는 X11 윈도우 핸들 어댑터 — GTK 가 만든 실제 창의 XID 를
     /// `show_context_menu` 가 요구하는 `HasWindowHandle` 로 감싼다.
-    struct XlibWindow(std::os::raw::c_ulong);
+    pub(super) struct XlibWindow(pub(super) std::os::raw::c_ulong);
 
     impl HasWindowHandle for XlibWindow {
         fn window_handle(
@@ -459,7 +436,8 @@ mod tests {
 
     /// 아이콘과 라벨 사이는 시안 space-sm 이고, 행을 메뉴에 붙인 뒤에도 그대로다.
     /// 붙기 전 GTK style padding 은 0 이라 그 값을 읽으면 간격이 사라진다.
-    /// 실행: cargo test -p tasty-platform --lib --features gui -- --ignored --test-threads=1 native_menu::linux
+    /// 시험 하나를 프로세스 하나로 실행한다(docs/dev-guide/context-menu.md "Linux 구현"):
+    /// xvfb-run -a env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::tests::icon_keeps_the_design_gap_before_its_label
     #[test]
     #[ignore]
     fn icon_keeps_the_design_gap_before_its_label() {
@@ -565,13 +543,14 @@ mod tests {
     }
 
     /// X11의 실제 GTK 메뉴로 강제 grab 실패 뒤 반환·poll·watchdog 처리를 확인한다.
-    /// 실행: cargo test -p tasty-platform --lib --features gui -- --ignored --test-threads=1 native_menu::linux
+    /// 시험 하나를 프로세스 하나로 실행한다(docs/dev-guide/context-menu.md "Linux 구현"):
+    /// xvfb-run -a env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::tests::forced_grab_failure_resolves_via_watchdog_without_blocking
     /// 실제 메뉴가 잠시 뜨므로 격리 X11 디스플레이에서 실행한다. gui를 빼면 이 시험은 포함되지 않는다.
     #[test]
     #[ignore]
     fn forced_grab_failure_resolves_via_watchdog_without_blocking() {
         // 가드가 원값 복원까지 맡는다 — 아래 단언 중 하나가 패닉해도 env 오염이
-        // 남지 않는다. 동시 경합은 `#[ignore]` + `--test-threads=1` 실행 조건이 막는다.
+        // 남지 않는다. 동시 경합은 `#[ignore]`와 시험 하나를 프로세스 하나로 돌리는 실행 조건이 막는다.
         let _force_fail =
             tasty_test_support::EnvVarGuard::set("TASTY_DEBUG_NATIVE_MENU_FORCE_GRAB_FAIL", "1");
         let _timeout =
