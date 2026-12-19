@@ -98,14 +98,15 @@ fn a_plugin_without_manifest_popups_declares_and_opens_one() {
     assert!(!inst.contribute.dismiss_on_outside_click);
 }
 
-/// 덮음·좁은 범위·Esc 선언은 여는 인스턴스까지 그대로 간다. 매니페스트 선언은 기본값이다.
+/// 덮음·좁은 범위·Esc·키 선언은 여는 인스턴스까지 그대로 간다. 매니페스트 선언은 기본값이고 키는 `Text`다.
 #[test]
 fn the_layout_of_a_run_time_declaration_reaches_the_instance() {
-    use tasty_plugin_protocol::popup_decl::{PopupEscape, PopupFit};
+    use tasty_plugin_protocol::popup_decl::{PopupEscape, PopupFit, PopupKeyboard};
     let (mut mgr, _tap) = manager();
     let layout_decl = decl(json!({
         "scope_kind": "surface", "size": { "width": 360, "height": 150 },
-        "covers_scope": false, "fit": "shrink", "scope_inset": false, "escape": "ignore"
+        "covers_scope": false, "fit": "shrink", "scope_inset": false, "escape": "ignore",
+        "keyboard": "none"
     }));
     mgr.declare_popup(PLUGIN, "confirm", layout_decl)
         .expect("declare");
@@ -121,13 +122,18 @@ fn the_layout_of_a_run_time_declaration_reaches_the_instance() {
     assert_eq!(layout.fit, PopupFit::Shrink);
     assert!(!layout.scope_inset);
     assert_eq!(layout.escape, PopupEscape::Ignore);
+    assert_eq!(layout.keyboard, PopupKeyboard::None);
+    assert_eq!(inst.contribute.to_decl().keyboard, PopupKeyboard::None);
     assert_eq!(layout, tasty_plugin_manifest::PopupLayout::of(&layout_decl));
     assert_eq!(
         tasty_plugin_manifest::PopupLayout::default(),
-        tasty_plugin_manifest::PopupLayout::of(&PopupDecl::new(
-            PopupScopeKind::Window,
-            tasty_plugin_manifest::DEFAULT_POPUP_SIZE
-        ))
+        tasty_plugin_manifest::PopupLayout {
+            keyboard: PopupKeyboard::Text,
+            ..tasty_plugin_manifest::PopupLayout::of(&PopupDecl::new(
+                PopupScopeKind::Window,
+                tasty_plugin_manifest::DEFAULT_POPUP_SIZE
+            ))
+        }
     );
 }
 

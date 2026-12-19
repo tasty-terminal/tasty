@@ -21,6 +21,11 @@ use tasty_model::{NodeKey, OwnedNodeKey};
 
 type List = HashMap<NodeKey, Entry>;
 
+/// Ranks of popups that take focus start above this value. A plugin popup declared without keys is
+/// ranked at or below it, so it stays under every other popup; host popups declared without keys
+/// share rank 0 below those.
+const QUIET_RANK_MAX: u64 = 1 << 32;
+
 struct Entry {
     content: Content,
     children: List,
@@ -203,6 +208,7 @@ pub(super) struct PopupLists {
     parent_closed_plugins: Vec<u64>,
     order: Vec<PopupInstanceId>,
     last_rank: u64,
+    last_quiet_rank: u64,
     placement_pass: u64,
     layout: Option<(NodeKey, Arc<tasty_core::TreeIndex>)>,
 }
@@ -210,7 +216,14 @@ pub(super) struct PopupLists {
 impl PopupLists {
     fn next_rank(&mut self) -> u64 {
         self.last_rank += 1;
-        self.last_rank
+        QUIET_RANK_MAX + self.last_rank
+    }
+
+    /// Plugin popups need distinct ranks even among themselves: equal ranks do not occlude each
+    /// other, so one press would reach both.
+    fn next_quiet_rank(&mut self) -> u64 {
+        self.last_quiet_rank += 1;
+        self.last_quiet_rank.min(QUIET_RANK_MAX)
     }
 
     pub(super) fn rank_host(&mut self, id: PopupInstanceId) {
@@ -870,9 +883,19 @@ impl PopupManager {
 
     /// A mounted instance keeps the input declaration it opened with. A restored or
     /// externally supplied instance can receive its declaration on its first frame.
+    ///
+    /// A popup declared without keys moves below the popups that take focus.
     pub(crate) fn init_plugin_policy(&mut self, id: u64, policy: PopupInputPolicy) {
-        if let Some(p) = self.popups.plugin_mut(id) {
-            p.policy.get_or_insert(policy);
+        let quiet_rank = match self.popups.plugin(id) {
+            Some((_, p)) if p.policy.is_none() => {
+                (!policy.takes_focus()).then(|| self.popups.next_quiet_rank())
+            }
+            _ => return,
+        };
+        let p = self.popups.plugin_mut(id).expect("live plugin");
+        p.policy = Some(policy);
+        if let Some(rank) = quiet_rank {
+            p.rank = rank;
         }
     }
 
@@ -909,8 +932,10 @@ impl PopupManager {
         self.popups.plugin(id).map(|(scope, p)| (scope, p.rank))
     }
 
+    /// Puts a live plugin popup in front. Like a host popup (`PopupManager::bring_to_front`), one
+    /// declared without keys stays where it is.
     pub(crate) fn raise_plugin(&mut self, id: u64) -> bool {
-        if !self.popups.plugins.contains_key(&id) {
+        if !self.popups.plugins.contains_key(&id) || !self.plugin_takes_focus(id) {
             return false;
         }
         let next = self.popups.next_rank();

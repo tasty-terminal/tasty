@@ -236,7 +236,8 @@ pub struct MainViewState {
     pub(crate) shell_integration_hint_shown: std::collections::HashSet<u32>,
     /// kind별 최근 파일 목록. 읽기·저장은 RecentFilesStore가 담당한다.
     pub(crate) recent_files: crate::recent_files::RecentFiles,
-    /// 현재 프레임에 보이는 플러그인 mesh 팝업이 있는지 나타낸다.
+    /// 현재 프레임에 보이는 플러그인 mesh 팝업이 있는지 나타낸다. WebView에 구멍으로 보이는 팝업
+    /// (`PopupManager::plugin_cuts_webview_hole`)은 세지 않는다.
     /// 키·IME 처리에서 매니저 대신 이 캐시를 읽으며 draw_plugin_popups가 매번 초기화·갱신한다.
     // release 헤드리스에는 이 값을 읽는 경로가 없다.
     #[cfg(any(feature = "gui", debug_assertions))]

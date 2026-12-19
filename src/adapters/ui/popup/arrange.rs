@@ -1,10 +1,12 @@
 //! 선언이 정하는 배치·포커스 규칙: 포커스를 받지 않는 팝업, 그립으로만 바꾸는 크기, 안내 열,
 //! 위에 붙은 팝업이 차지한 띠.
 
+use super::occlusion::PluginClip;
 use super::{
     PopupAnchor, PopupDecl, PopupFit, PopupInstanceId, PopupKeyboard, PopupManager,
     PopupResizeHandle, PopupState, ResizeEdges,
 };
+use crate::state::webview_overlay::painted_box;
 use tasty_type_geometry::length::LogicalPx;
 
 /// 인스턴스가 선언에서 받아 두는 배치·포커스 값.
@@ -120,13 +122,68 @@ impl PopupManager {
         })
     }
 
-    /// 포커스를 받지 않는 보이는 팝업의 사각형(logical px). native WebView는 숨김·bounds·키보드 포커스를
-    /// 그대로 두고 이 부분만 그림과 포인터에서 빼서 팝업이 보이게 한다.
-    pub fn quiet_popup_rects(&self) -> Vec<egui::Rect> {
+    /// plugin 팝업을 WebView의 구멍으로 보이는지. 참이면 WebView를 숨기지 않고 오버레이 대상에도 넣지 않는다.
+    /// 구멍·오버레이 대상·가림 캐시(`MainViewState::plugin_popup_open`)가 모두 이 판정을 쓴다.
+    ///
+    /// 열린 인스턴스의 선언이 키를 받지 않고, 바깥 클릭으로 닫히지 않으며, 마지막 배치(`paint`)에서 범위를 덮지 않을
+    /// 때만 참이다. 구멍 밖의 페이지는 입력을 직접 받으므로, 덮거나 바깥 클릭으로 닫히는 팝업은 페이지의 입력을
+    /// host로 돌리는 오버레이 대상이어야 한다.
+    pub(crate) fn plugin_cuts_webview_hole(
+        &self,
+        id: u64,
+        paint: &super::occlusion::PopupPaint,
+    ) -> bool {
+        let node = super::focus::PopupNode::Plugin(id);
+        let Some(input) = self.input_node(node, paint) else {
+            return false;
+        };
+        let owner = self.plugin_node_key(id).map(|key| (node, key));
+        !input.takes_focus
+            && !input.policy.close_outside
+            && !paint.plugin.covers.iter().any(|cover| cover.owner == owner)
+    }
+
+    /// WebView에 구멍으로 보이는 팝업의 그림 사각형(logical px). host 팝업은 포커스를 받지 않는 것, plugin 팝업은
+    /// [`Self::plugin_cuts_webview_hole`]이 고른 것이다. native WebView는 숨김·bounds·키보드 포커스를 그대로 두고
+    /// 이 부분만 그림과 포인터에서 빼서 팝업이 보이게 한다. plugin 팝업의 자리는 마지막 배치(`paint`)에서 읽고, 그
+    /// 뒤에 닫힌 인스턴스는 뺀다.
+    ///
+    /// 상자 바깥에 테두리를 그리는 팝업은 소속 범위로 자른 테두리까지 넣는다(`outlined_box`). 접힌 plugin 팝업은 범위보다
+    /// 큰 프레임을 범위에서 잘라 그리므로 사각형도 자르고, 남는 부분이 없으면 뺀다. host의 포인터 판정에는 쓰지 않는다.
+    /// `pixels_per_point`는 그릴 때의 배율이다.
+    pub(crate) fn quiet_popup_rects(
+        &self,
+        paint: &super::occlusion::PopupPaint,
+        pixels_per_point: f32,
+    ) -> Vec<egui::Rect> {
+        let border = crate::theme::theme().border_width;
+        let painted = |rect: egui::Rect, outline_scope: Option<egui::Rect>| match outline_scope {
+            Some(scope) => {
+                crate::state::webview_overlay::outlined_box(rect, border, scope, pixels_per_point)
+            }
+            None => rect,
+        };
+        let plugin = paint.plugin.boxes.iter().filter_map(|shown| {
+            let (super::focus::PopupNode::Plugin(id), _) = shown.live_owner(self)? else {
+                return None;
+            };
+            if !self.plugin_cuts_webview_hole(id, paint) {
+                return None;
+            }
+            match *paint.plugin_clips.get(&id)? {
+                PluginClip::Outlined(scope) => Some(painted(shown.rect, Some(scope))),
+                PluginClip::Collapsed(scope) => {
+                    let shown = painted_box(shown.rect, pixels_per_point)
+                        .intersect(painted_box(scope, pixels_per_point));
+                    shown.is_positive().then_some(shown)
+                }
+            }
+        });
         self.popups
             .iter()
             .filter(|p| p.open && p.scope_visible && !p.arrange.takes_focus)
             .map(|p| p.popup_rect())
+            .chain(plugin)
             .collect()
     }
 

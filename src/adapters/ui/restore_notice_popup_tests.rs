@@ -142,7 +142,10 @@ fn restore_notices_leave_the_webview_alone() {
         state.popups.visible_passive_rects().is_empty(),
         "a notice must not hide the WebView under it"
     );
-    assert_eq!(state.popups.quiet_popup_rects(), rects);
+    assert_eq!(
+        state.popups.quiet_popup_rects(&state.popup_paint, 1.0),
+        rects
+    );
 }
 
 /// Given 사용자 경로로 연 안내(포커스를 받지 않는 선언), Then 출처와 관계없이 WebView 처리는 같다.
@@ -172,7 +175,10 @@ fn a_quiet_popup_opened_by_the_user_still_leaves_the_webview_alone() {
     assert!(!state.popups.has_visible_open());
     assert!(!state.has_egui_overlay_open());
     assert!(state.popups.visible_passive_rects().is_empty());
-    assert_eq!(state.popups.quiet_popup_rects(), notice_rects(&state));
+    assert_eq!(
+        state.popups.quiet_popup_rects(&state.popup_paint, 1.0),
+        notice_rects(&state)
+    );
 }
 
 /// Given 그려진 안내, Then 그 카드 위의 포인터는 포인터 대상 찾기에서 팝업 노드다(아래 pane을 활성화하지

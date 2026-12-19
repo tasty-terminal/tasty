@@ -2,6 +2,7 @@
 //! 창 둘은 MainViewState 둘이다. 열기는 도구 메뉴와 같은 `invoke_tool_on`, 그리기는 `draw_plugin_popups`를 거친다.
 
 mod popup_ownership_tests;
+mod quiet_popup_tests;
 
 use std::sync::Arc;
 
@@ -63,9 +64,28 @@ fn drawn(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     mgr: &PluginManager,
 ) -> Vec<u64> {
+    drawn_in(state, engine, mgr, None)
+}
+
+fn drawn_in(
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    mgr: &PluginManager,
+    layout: Option<&crate::adapters::ui::LayoutContext>,
+) -> Vec<u64> {
+    drawn_on(state, engine, mgr, layout, Vec2::new(1280.0, 800.0))
+}
+
+fn drawn_on(
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    mgr: &PluginManager,
+    layout: Option<&crate::adapters::ui::LayoutContext>,
+    screen: Vec2,
+) -> Vec<u64> {
     let ctx = Context::default();
     let input = egui::RawInput {
-        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
         ..Default::default()
     };
     let _full_output = ctx.run(input, |ctx| {
@@ -74,7 +94,7 @@ fn drawn(
             state,
             engine,
             Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
-            None,
+            layout,
         );
     });
     state
@@ -764,21 +784,22 @@ fn two_windows_rank_locally_while_debug_lists_track_opens_and_raises_across_wind
     let right = open_host(&mut second);
     let other = host_stamp(&second);
     assert!(first_stamp < opened && opened < other);
-    assert_eq!(first.popups.instance(left).unwrap().z_seq, 1);
-    assert_eq!(second.popups.instance(right).unwrap().z_seq, 1);
-    assert_eq!(first.popups.plugin_scope_and_rank(id).unwrap().1, 2);
+    // 순번의 시작 값은 두 창이 같고 그 뒤는 창마다 따로 센다.
+    let start = first.popups.instance(left).unwrap().z_seq;
+    assert_eq!(second.popups.instance(right).unwrap().z_seq, start);
+    assert_eq!(first.popups.plugin_scope_and_rank(id).unwrap().1, start + 1);
     assert!(second.popups.plugin_scope_and_rank(id).is_none());
 
     assert!(first.popups.focus_passive(name));
     let raised_host = host_stamp(&first);
     assert!(other < raised_host);
     assert_eq!(host_stamp(&second), other);
-    assert_eq!(first.popups.instance(left).unwrap().z_seq, 3);
+    assert_eq!(first.popups.instance(left).unwrap().z_seq, start + 2);
     first.plugin_popup_focus_bumps.push(id);
     drain_plugin_popup_events([&mut first, &mut second].into_iter(), Some(&mut mgr));
     assert!(raised_host < plugin_stamp(&mgr));
-    assert_eq!(first.popups.plugin_scope_and_rank(id).unwrap().1, 4);
+    assert_eq!(first.popups.plugin_scope_and_rank(id).unwrap().1, start + 3);
     assert!(second.popups.focus_passive(name));
-    assert_eq!(second.popups.instance(right).unwrap().z_seq, 2);
+    assert_eq!(second.popups.instance(right).unwrap().z_seq, start + 1);
     assert!(plugin_stamp(&mgr) < host_stamp(&second));
 }

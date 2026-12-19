@@ -92,9 +92,7 @@ pub(crate) fn mount_opened_popup(
     {
         state.popups.mount_plugin(id, key, &scope, None);
         if let Some(instance) = mgr.popup_instance(id) {
-            let decl = mgr
-                .popup_decl(&instance.plugin_id, &instance.popup_id)
-                .unwrap_or_else(|| instance.contribute.to_decl());
+            let decl = instance.contribute.to_decl();
             state.popups.init_plugin_policy(id, (&decl).into());
         }
     }

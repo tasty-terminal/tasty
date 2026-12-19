@@ -74,7 +74,7 @@ impl PluginManager {
 ///
 /// 범위는 선언이 지정하고 실제 부모는 여는 요청의 대상이 정한다.
 /// `scope_top`·`at_point`·`column`은 범위 가운데에 놓는다. 크기는 정수 논리 픽셀로 반올림한다.
-/// 덮음·좁은 범위·Esc 선언은 그대로 옮긴다(`layout`).
+/// 덮음·좁은 범위·Esc·키 선언은 그대로 옮긴다(`layout`).
 // TODO(popup): 인스턴스가 PopupHost로 옮겨지면 선언을 그대로 담고 이 변환을 없앤다.
 fn instance_contribute(popup_id: &str, decl: &PopupDecl) -> PopupContribute {
     let scope = match decl.scope_kind {

@@ -126,7 +126,10 @@ fn the_hint_is_a_window_instance_that_never_takes_focus() {
         state.popups.visible_passive_rects().is_empty(),
         "the hint must not hide the WebView under it"
     );
-    assert_eq!(state.popups.quiet_popup_rects(), vec![want]);
+    assert_eq!(
+        state.popups.quiet_popup_rects(&state.popup_paint, 1.0),
+        vec![want]
+    );
 
     state
         .modifier_hint

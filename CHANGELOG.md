@@ -35,6 +35,7 @@
 - 플러그인 창의 [확인 필요 탭](docs/features/plugin-system/index.md)에서 미승인 플러그인의 설명이 "이 플러그인은 승인되지 않았습니다."로 짧아졌다. 실행되지 않는다는 안내와 설치 승인 도입 전에 설치한 플러그인에 관한 설명은 뺐다.
 - 승인 요청 [알림](docs/features/notifications/index.md)은 짧은 간격으로 이어져도 합치지 않고 요청마다 하나씩 남긴다.
 - 플러그인이 `keyboard: none`으로 선언한 [팝업](docs/design/systems/popup.md#plugin-popup-의-실행-중-선언과-열기)은 열거나 눌러도 키보드 포커스를 받지 않는다. 누름·스크롤과 바깥 클릭 닫기는 그대로다. Esc로 닫아야 하거나 키를 받는 팝업은 `keys`나 `text`로 선언한다.
+- `keyboard: none`으로 선언한 플러그인 팝업은 같은 선언의 호스트 팝업처럼 다른 팝업 아래에 그린다. 눌러도 앞으로 오지 않는다. 범위를 덮지 않고(`covers_scope: false`) 바깥 클릭으로 닫히지 않는 팝업은 겹친 WebView를 숨기지 않고 테두리까지 함께 보인다.
 
 ### Fixed
 

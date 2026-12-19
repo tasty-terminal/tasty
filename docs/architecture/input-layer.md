@@ -191,7 +191,7 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 |------|------|-----------|
 | `MainViewState::keyboard_overlay_open()` (`src/state.rs`, 순수 술어는 같은 파일 하단) | settings + 포커스 노드인 input dialog + focused host popup(튜토리얼·복원 안내의 키 포커스 포함) + 키 주인 plugin popup + 키 포커스를 가진 html 주소 입력칸 | 키/IME 를 host egui 로 들여보낼지(= 터미널 포워딩을 막을지). 경로 키는 이 값 대신 [키 경로의 수신자](#키-경로와-수신자)로 정한다 |
 | `MainView::mouse_overlay_open()` (`src/view/main/mouse.rs`) | settings + **무대** | 메인 화면의 좌표로 마우스를 처리할지 |
-| `MainViewState::has_egui_overlay_open()` (`src/state.rs`) | dialog + plugin popup + html 주소의 파일 메뉴 + popup(visible) + **무대** + tutorial | WebView(OS 네이티브 자식 뷰) 위에 대상 오버레이가 있는지. 숨길지는 이 값과 별도의 오버레이 모드(`state::webview_overlay`)가 정한다. 모드가 숨김이면 모두 숨기고, 아니면 보인 채 대상 영역을 backend 에 넘긴다([WebView](../design/systems/webview.md#모드-결정)). 토스트는 여기에 들어가지 않고 카드와 겹치는 WebView 중 키를 받지 않는 것만 숨긴다([토스트](../design/systems/toast.md#native-webview-위의-토스트)) |
+| `MainViewState::has_egui_overlay_open()` (`src/state.rs`) | dialog + plugin popup(구멍으로 보이는 것 제외) + html 주소의 파일 메뉴 + popup(visible) + **무대** + tutorial | WebView(OS 네이티브 자식 뷰) 위에 대상 오버레이가 있는지. 숨길지는 이 값과 별도의 오버레이 모드(`state::webview_overlay`)가 정한다. 모드가 숨김이면 모두 숨기고, 아니면 보인 채 대상 영역을 backend 에 넘긴다([WebView](../design/systems/webview.md#모드-결정)). 토스트는 여기에 들어가지 않고 카드와 겹치는 WebView 중 키를 받지 않는 것만 숨긴다([토스트](../design/systems/toast.md#native-webview-위의-토스트)) |
 
 왜 조합이 다른가:
 

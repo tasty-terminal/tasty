@@ -6,6 +6,7 @@ use serde_json::json;
 
 use crate::plugin::PluginManager;
 use tasty_ipc::protocol::JsonRpcResponse;
+use tasty_plugin_protocol::popup_decl::PopupKeyboard;
 
 pub fn handle_list(
     mgr: Option<&PluginManager>,
@@ -33,8 +34,12 @@ pub fn handle_list(
                 "instance_id": inst_id,
                 "plugin_id": inst.plugin_id,
                 "popup_id": inst.popup_id,
-                // 호스트 팝업과 같은 순번을 써 겹침 순서를 비교할 수 있다.
-                "z_seq": inst.z_seq,
+                // 호스트 팝업과 같은 순번을 써 겹침 순서를 비교할 수 있다. 키를 받지 않는 팝업은 host와 같이 0이다.
+                // 같은 id를 다시 선언해도 열린 인스턴스는 연 때의 선언을 유지한다.
+                "z_seq": match inst.contribute.layout.keyboard {
+                    PopupKeyboard::None => 0,
+                    _ => inst.z_seq,
+                },
                 "scope": match inst.contribute.scope {
                     crate::plugin::manifest::PopupScopeDecl::Window => "window",
                     crate::plugin::manifest::PopupScopeDecl::Workspace => "workspace",

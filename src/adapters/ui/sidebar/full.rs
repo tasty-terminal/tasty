@@ -476,21 +476,27 @@ pub(crate) fn webview_notice_cards(
     state: &MainViewState,
     scale_factor: f32,
 ) -> Vec<crate::model::PhysicalRect> {
+    let physical = |r: egui::Rect| {
+        crate::model::LogicalRect {
+            x: crate::model::LogicalPx(r.min.x),
+            y: crate::model::LogicalPx(r.min.y),
+            width: crate::model::LogicalPx(r.width()),
+            height: crate::model::LogicalPx(r.height()),
+        }
+        .to_physical(scale_factor)
+    };
+    // 팝업 테두리는 픽셀 경계에 맞춘 값이다. f32 곱셈 오차만 남은 변을 정수로 붙여, 구멍을 바깥 정수로 넓힐 때
+    // 그리지 않은 한 줄이 생기지 않게 한다.
     state
         .popups
-        .quiet_popup_rects()
+        .quiet_popup_rects(&state.popup_paint, scale_factor)
         .into_iter()
-        .chain(webview_holes(state))
-        .chain(state.banners.card_rects())
-        .map(|r| {
-            crate::model::LogicalRect {
-                x: crate::model::LogicalPx(r.min.x),
-                y: crate::model::LogicalPx(r.min.y),
-                width: crate::model::LogicalPx(r.width()),
-                height: crate::model::LogicalPx(r.height()),
-            }
-            .to_physical(scale_factor)
-        })
+        .map(|r| crate::state::webview_overlay::snap_float_noise(physical(r)))
+        .chain(
+            webview_holes(state)
+                .chain(state.banners.card_rects())
+                .map(physical),
+        )
         .collect()
 }
 

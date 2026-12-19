@@ -37,10 +37,21 @@ impl PaintedRegions {
     }
 }
 
+/// plugin 셸을 자르는 소속 범위와 테두리를 그리는 쪽.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum PluginClip {
+    /// 테두리를 상자 바깥에 그리는 셸.
+    Outlined(Rect),
+    /// 테두리를 상자 안쪽에 그리는 접힌 프레임. 범위보다 클 수 있다.
+    Collapsed(Rect),
+}
+
 #[derive(Default)]
 pub(crate) struct PopupPaint {
     pub(crate) host: PaintedRegions,
     pub(crate) plugin: PaintedRegions,
+    /// plugin 셸을 자르는 소속 범위(인스턴스 id별). 입력 판정은 이 값을 읽지 않는다.
+    pub(crate) plugin_clips: std::collections::BTreeMap<u64, PluginClip>,
 }
 
 impl PopupPaint {

@@ -342,7 +342,7 @@ pub fn webview_regions(
 /// 픽셀 경계에 맞춘 불투명 영역은 물리로 되돌리면 정수여야 하지만 f32 곱셈 오차로 정수 바로 옆에 놓일 수
 /// 있다(배율 1.1·1.2·1.75 등). 그대로 바깥으로 넓히면 그리지 않은 한 줄이 생기므로 이 오차만 정수로 붙인다.
 /// 배율이 정수가 아니라 테두리 바깥 끝이 실제로 픽셀 중간에 오는 경우는 오차보다 훨씬 커서 그대로 남는다.
-fn snap_float_noise(r: PhysicalRect) -> PhysicalRect {
+pub(crate) fn snap_float_noise(r: PhysicalRect) -> PhysicalRect {
     const NOISE: PhysicalPx = PhysicalPx(1.0 / 256.0);
     let snap = |v: PhysicalPx| {
         let nearest = PhysicalPx(v.value().round());

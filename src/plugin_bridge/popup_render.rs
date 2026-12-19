@@ -72,6 +72,20 @@ pub(crate) fn draw_prepared_plugin_popups(
     withdraw_escape(ctx, &put, false);
 }
 
+/// WebView에 구멍으로 보이는 팝업(`PopupManager::plugin_cuts_webview_hole`)이 아니면 오버레이 대상에 넣는다.
+fn push_overlay_target(
+    state: &mut RequestContext,
+    id: u64,
+    target: impl FnOnce() -> crate::state::webview_overlay::OverlayTarget,
+) {
+    if !state
+        .popups
+        .plugin_cuts_webview_hole(id, &state.popup_paint)
+    {
+        state.webview_overlay.targets.push(target());
+    }
+}
+
 fn draw_plugin_popups_with_keys(
     ctx: &Context,
     state: &mut RequestContext,
@@ -179,7 +193,11 @@ fn draw_plugin_popups_with_keys(
         .copied()
         .chain(press.as_ref().and_then(|p| p.occluder))
         .collect();
-    state.plugin_popup_open = true;
+    state.plugin_popup_open = placed.iter().any(|(snap, _)| {
+        !state
+            .popups
+            .plugin_cuts_webview_hole(snap.instance_id, &state.popup_paint)
+    });
 
     // 셸(보기 버튼·접기 버튼)의 키 통로. Enter·Space 만 받고, 이번 프레임 키 주인 팝업에만 키를 준다.
     let edits = crate::adapters::ui::input::edit_key::EditBindings::from_settings(
@@ -239,22 +257,21 @@ fn draw_plugin_popups_with_keys(
                 on_scrim: snap.layout.covers_scope,
                 ring: has_key_focus,
                 border: crate::adapters::ui::popup::focus_border::judge(
-                    true,
+                    input.takes_focus,
                     &snap.scope,
                     has_key_focus,
                 ),
             };
-            state
-                .webview_overlay
-                .targets
-                .push(display::collapsed_overlay_target(
+            push_overlay_target(state, snap.instance_id, || {
+                display::collapsed_overlay_target(
                     crate::state::webview_overlay::TargetKind::PluginPopup,
                     layer_id,
                     frame.rect,
                     scope_rect,
                     &look,
                     ppp,
-                ));
+                )
+            });
             let th = crate::theme::theme();
             if display::draw_collapsed(
                 ctx,
@@ -320,12 +337,10 @@ fn draw_plugin_popups_with_keys(
         // 어두운 배경에서도 경계가 보이도록 팝업 배경보다 먼저 그림자를 그린다.
         let shadow = edge.shadow(&th, th.shadow_modal()).to_egui();
         painter.add(shadow.as_shape(rect, radius));
-        let target_rect =
-            crate::state::webview_overlay::plugin_box(layer_id, rect, &prev_plugin_rects);
-        state
-            .webview_overlay
-            .targets
-            .push(crate::state::webview_overlay::OverlayTarget {
+        push_overlay_target(state, snap.instance_id, || {
+            let target_rect =
+                crate::state::webview_overlay::plugin_box(layer_id, rect, &prev_plugin_rects);
+            crate::state::webview_overlay::OverlayTarget {
                 kind: crate::state::webview_overlay::TargetKind::PluginPopup,
                 layer: layer_id,
                 rect: target_rect,
@@ -337,7 +352,8 @@ fn draw_plugin_popups_with_keys(
                 ),
                 paint_rect: (target_rect + shadow.margin()).intersect(scope_rect),
                 scrim,
-            });
+            }
+        });
         state
             .webview_overlay
             .prev_plugin_rects
@@ -354,9 +370,13 @@ fn draw_plugin_popups_with_keys(
             radius,
             Stroke::new(
                 th.border_width.value(),
-                // plugin 팝업은 열면 키를 받는다. 배치 범위로 판정하므로 창 위로 펼친 팝업은 자기 토큰이다.
-                crate::adapters::ui::popup::focus_border::judge(true, &snap.scope, has_key_focus)
-                    .color(&th, th.border_default().to_egui()),
+                // 배치 범위로 판정하므로 창 위로 펼친 팝업은 자기 토큰이다.
+                crate::adapters::ui::popup::focus_border::judge(
+                    input.takes_focus,
+                    &snap.scope,
+                    has_key_focus,
+                )
+                .color(&th, th.border_default().to_egui()),
             ),
             egui::StrokeKind::Outside,
         );
@@ -590,8 +610,7 @@ struct MeshSnap {
     /// 선언·결속으로 정한 논리 범위. 바뀌지 않는다.
     logical_scope: PopupScope,
     size: Vec2,
-    policy: popup::PopupInputPolicy,
-    /// 덮음·좁은 범위·Esc 선언.
+    /// 덮음·좁은 범위·Esc·키 선언.
     layout: tasty_plugin_manifest::PopupLayout,
     z_seq: u64,
     display: SnapDisplay,
@@ -660,7 +679,6 @@ fn mesh_snapshots<'manager, 'view>(
                 scope: scope.clone(),
                 logical_scope: scope.clone(),
                 size,
-                policy: (&inst.contribute.to_decl()).into(),
                 layout: inst.contribute.layout,
                 z_seq: rank,
                 display: SnapDisplay::Fits,

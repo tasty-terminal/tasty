@@ -2,9 +2,12 @@
 
 use egui::{Context, Pos2, Rect};
 
-use super::{MeshSnap, mesh_snapshots, place_visible, scrim_plan};
+use super::{MeshSnap, SnapDisplay, mesh_snapshots, place_visible, scrim_plan};
 use crate::adapters::ui::LayoutContext;
-use crate::adapters::ui::popup::{self, display, occlusion::Occluder};
+use crate::adapters::ui::popup::{
+    self, display,
+    occlusion::{Occluder, PluginClip},
+};
 use crate::app::plugin_display::PluginDisplay;
 use crate::state::RequestContext;
 
@@ -22,6 +25,7 @@ pub(crate) fn prepare_plugin_popups(
     manager: Option<PluginDisplay<'_>>,
     layout: Option<&LayoutContext>,
 ) -> PreparedPopups {
+    init_policies(state, manager);
     let snaps = manager
         .map(|m| mesh_snapshots(m.local_popups(&state.popups)))
         .unwrap_or_default();
@@ -59,14 +63,27 @@ pub(crate) fn prepare_plugin_popups(
     prepared
 }
 
+/// 순번을 복사하기 전에 선언을 넣는다. 처음 그리는 인스턴스의 순번은 이때 선언에 따라 바뀔 수 있고, 상자·덮개·그리기
+/// 순서가 모두 바뀐 순번을 써야 한다.
+fn init_policies(state: &mut RequestContext, manager: Option<PluginDisplay<'_>>) {
+    let Some(manager) = manager else {
+        return;
+    };
+    let policies: Vec<(u64, popup::PopupInputPolicy)> = manager
+        .local_popups(&state.popups)
+        .map(|(id, inst, ..)| (id, (&inst.contribute.to_decl()).into()))
+        .collect();
+    for (id, policy) in policies {
+        state.popups.init_plugin_policy(id, policy);
+    }
+}
+
 impl PreparedPopups {
     fn publish(&self, state: &mut RequestContext) {
         state.popup_paint.plugin.boxes.clear();
         state.popup_paint.plugin.covers.clear();
+        state.popup_paint.plugin_clips.clear();
         for ((snap, rect), cover) in self.placed.iter().zip(&self.scrims.0) {
-            state
-                .popups
-                .init_plugin_policy(snap.instance_id, snap.policy);
             let owner = self
                 .live_plugins
                 .get(&snap.instance_id)
@@ -76,6 +93,12 @@ impl PreparedPopups {
                 rect: *rect,
                 z_seq: snap.z_seq,
             });
+            let clip = match snap.display {
+                SnapDisplay::Collapsed(_) => PluginClip::Collapsed(*cover),
+                _ => PluginClip::Outlined(*cover),
+            };
+            let clips = &mut state.popup_paint.plugin_clips;
+            clips.insert(snap.instance_id, clip);
             if snap.covers() {
                 state.popup_paint.plugin.covers.push(Occluder {
                     owner,

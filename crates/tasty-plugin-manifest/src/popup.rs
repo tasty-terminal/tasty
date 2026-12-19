@@ -14,13 +14,14 @@ pub const DEFAULT_POPUP_SIZE: PopupSize = PopupSize {
     height: LogicalPx(200.0),
 };
 
-/// 렌더러가 인스턴스에 보관하는 덮음·좁은 범위·Esc 선언.
+/// 렌더러가 인스턴스에 보관하는 덮음·좁은 범위·Esc·키 선언. 같은 id를 다시 선언해도 열린 인스턴스의 값은 그대로다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PopupLayout {
     pub covers_scope: bool,
     pub fit: PopupFit,
     pub scope_inset: bool,
     pub escape: PopupEscape,
+    pub keyboard: PopupKeyboard,
 }
 
 impl PopupLayout {
@@ -31,16 +32,20 @@ impl PopupLayout {
             fit: decl.fit,
             scope_inset: decl.scope_inset,
             escape: decl.escape,
+            keyboard: decl.keyboard,
         }
     }
 }
 
 impl Default for PopupLayout {
     fn default() -> Self {
-        Self::of(&PopupDecl::plugin(
-            PopupScopeKind::Window,
-            DEFAULT_POPUP_SIZE,
-        ))
+        Self {
+            keyboard: PopupKeyboard::Text,
+            ..Self::of(&PopupDecl::plugin(
+                PopupScopeKind::Window,
+                DEFAULT_POPUP_SIZE,
+            ))
+        }
     }
 }
 
@@ -49,7 +54,7 @@ impl PopupContribute {
     ///
     /// - 두 가운데 기준(`screen-center`, `active-surface-center`)은 모두 범위 가운데다.
     /// - `dismiss_on_outside_click`이 거짓이면 바깥 클릭을 무시한다.
-    /// - 인스턴스는 (plugin, popup)당 하나이고, 열면 키를 받으며 입력칸을 가질 수 있다.
+    /// - 인스턴스는 (plugin, popup)당 하나다. 키 선언이 없으면 열 때 키를 받으며 입력칸을 가질 수 있다(`Text`).
     pub fn to_decl(&self) -> PopupDecl {
         let size = self.size_hint.map_or(DEFAULT_POPUP_SIZE, |s| PopupSize {
             width: LogicalPx(s.width as f32),
@@ -73,7 +78,7 @@ impl PopupContribute {
             PopupOutsideClick::Ignore
         };
         d.instances = PopupInstances::Single;
-        d.keyboard = PopupKeyboard::Text;
+        d.keyboard = self.layout.keyboard;
         d.covers_scope = self.layout.covers_scope;
         d.fit = self.layout.fit;
         d.scope_inset = self.layout.scope_inset;
