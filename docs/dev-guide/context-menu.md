@@ -113,6 +113,9 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 
 플랫폼별 구현:
 
+- **macOS**: 말단 항목마다 target/action을 달아 실행된 항목의 id를 받는다. 팝업 호출은 선택 여부만 돌려주고,
+  최상위 메뉴의 `highlightedItem`은 하위 메뉴에서 고른 항목을 알려 주는 계약이 아니다.
+  `setAutoenablesItems(false)`는 메뉴마다 설정한다.
 - **Windows**: `TPM_RETURNCMD`가 하위 메뉴 항목의 id도 돌려준다. `MF_POPUP` 행은 명령 id 자리에 하위 메뉴
   핸들이 들어가므로 아이콘은 위치로 붙인다. 최상위 메뉴를 파괴하면 연결된 하위 메뉴도 파괴되지만, 연결하지
   못한 하위 메뉴는 따로 파괴한다. 라벨과 bitmap은 모든 메뉴를 파괴한 뒤 해제하며, 파괴에 실패하면 둘 다
