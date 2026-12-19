@@ -51,9 +51,9 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new(
-                "accent-info",
+                "accent-info-raised",
                 "oid · refs · main",
-                theme.accent_info().to_egui(),
+                theme.accent_info_raised().to_egui(),
             ),
             TokenChip::new(
                 "accent-success",
@@ -369,7 +369,7 @@ fn wt_row(
             if selected {
                 theme.text_on_active()
             } else {
-                theme.accent_info()
+                theme.accent_info_raised()
             }
             .to_egui(),
         );
@@ -541,7 +541,7 @@ fn cm_row(
         &mut left,
         oid,
         theme.font_size_caption.value(),
-        theme.accent_info(),
+        theme.accent_info_raised(),
     );
     for r in refs {
         tag_mono(&mut left, theme, r, TagVariant::Info, false);

@@ -12,7 +12,7 @@ use tasty_ui_widgets::{
 use crate::catalog::icons::{FILE, FOLDER, IMAGE, MockGlyph};
 use crate::catalog::spec::{StageVariant, TokenChip, body_column, cluster, meta, note, stage};
 
-/// 샘플 항목의 종류. 이미지는 accent-info 로 칠한다(본체 explorer 와 같은 규칙).
+/// 샘플 항목의 종류. 이미지는 accent-info-raised 로 칠한다(본체 explorer 와 같은 규칙).
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Folder,
@@ -31,17 +31,20 @@ impl Kind {
         }
     }
 
-    /// 이미지만 accent-info, 나머지는 `glyph`(호출부가 정한 글리프 색)를 쓴다.
+    /// 이미지만 accent-info-raised, 나머지는 `glyph`(호출부가 정한 글리프 색)를 쓴다.
     fn tint(self, theme: &Theme, glyph: egui::Color32) -> egui::Color32 {
         match self {
-            Kind::Image | Kind::Thumb => egui::Color32::from(theme.accent_info()),
+            Kind::Image | Kind::Thumb => egui::Color32::from(theme.accent_info_raised()),
             Kind::Folder | Kind::File => glyph,
         }
     }
 
     /// 선택 행의 글리프 색. 본체 `entry_icon` 과 같다.
     fn selected_tint(self, theme: &Theme) -> egui::Color32 {
-        theme.text_on_active().into()
+        match self {
+            Kind::Image | Kind::Thumb => theme.accent_info_on_active().into(),
+            Kind::Folder | Kind::File => theme.text_on_active().into(),
+        }
     }
 }
 
@@ -288,7 +291,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             ("selected", "surface-active (no border)"),
             ("detail name", "table-row-fg · selected text-primary"),
-            ("glyph", "folder/file text-muted · image accent-info"),
+            (
+                "glyph",
+                "folder/file text-secondary · image accent-info-raised",
+            ),
             (
                 "cut",
                 "cut-pending-fg · italic name until paste · no opacity",
@@ -626,6 +632,34 @@ fn static_row_hover(ui: &mut egui::Ui, theme: &Theme) {
             theme.corner_radius_sm.value(),
             theme.tree_row_bg_hover().to_egui_premultiplied(),
         );
+    }
+}
+
+#[cfg(test)]
+mod glyph_ink_tests {
+    use super::*;
+
+    /// 이미지 글리프는 쉴 때 accent-info-raised, 선택 행에서 accent-info-on-active다. 폴더와 파일은
+    /// 호출부의 글리프 색과 text-on-active다.
+    #[test]
+    fn image_glyphs_take_the_info_inks_of_their_ground() {
+        for (name, theme) in crate::catalog::components::painted::mocha_latte() {
+            let rest: egui::Color32 = theme.text_secondary().into();
+            for kind in [Kind::Image, Kind::Thumb] {
+                assert_eq!(
+                    kind.tint(&theme, rest),
+                    theme.accent_info_raised().into(),
+                    "{name}"
+                );
+                let on_active: egui::Color32 = theme.accent_info_on_active().into();
+                assert_eq!(kind.selected_tint(&theme), on_active, "{name}");
+            }
+            for kind in [Kind::Folder, Kind::File] {
+                assert_eq!(kind.tint(&theme, rest), rest, "{name}");
+                let on_active: egui::Color32 = theme.text_on_active().into();
+                assert_eq!(kind.selected_tint(&theme), on_active, "{name}");
+            }
+        }
     }
 }
 

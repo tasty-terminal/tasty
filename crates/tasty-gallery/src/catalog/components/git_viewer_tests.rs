@@ -17,6 +17,37 @@ fn painted_diff(theme: &Theme) -> Painted {
     })
 }
 
+/// 커밋 행의 oid는 정본 git 뷰어와 같은 accent-info-raised다.
+#[test]
+fn commit_rows_ink_the_oid_with_the_raised_info_accent() {
+    let latte = latte();
+    assert_ne!(
+        latte.accent_info(),
+        latte.accent_info_raised(),
+        "Latte must separate the two info inks"
+    );
+    for theme in [tasty_themes::mocha_fallback(), latte] {
+        let p = paint(|ui| {
+            let area = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 120.0));
+            cm_row(
+                ui,
+                &theme,
+                area,
+                LogicalPx(0.0),
+                "25b2908c",
+                &[],
+                "fix(build): mark script executable",
+                "user",
+                "2026-06-30 16:10",
+            );
+        });
+        assert_eq!(
+            p.text("25b2908c").color,
+            theme.accent_info_raised().to_egui()
+        );
+    }
+}
+
 /// 표본의 hunk·추가·삭제 줄 본문.
 const HUNK: &str = "@@ -1,4 +1,6 @@ fn draw";
 const ADD: &str = "let strip = section();";

@@ -973,15 +973,18 @@ pub fn draw_thumbnails(ui: &mut egui::Ui, theme: &Theme) {
             ("scope", "Grid only · local only"),
             ("slot", "explorer-grid-thumb-size 40 · every cell"),
             ("thumbnail", "fit 40 × 40 · 1px separator · radius-sm"),
-            ("loading / over limit", "image glyph 16 · accent-info"),
+            (
+                "loading / over limit",
+                "image glyph 16 · accent-info-raised",
+            ),
             ("cell", "80 wide (unchanged) · +24 tall"),
         ],
         &[
             TokenChip::without_color("explorer-grid-thumb-size", "→ size-40"),
             TokenChip::new(
-                "accent-info",
+                "accent-info-raised",
                 "image glyph fallback",
-                theme.accent_info().to_egui(),
+                theme.accent_info_raised().to_egui(),
             ),
             TokenChip::new(
                 "separator",
