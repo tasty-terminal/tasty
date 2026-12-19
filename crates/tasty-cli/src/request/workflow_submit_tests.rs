@@ -13,6 +13,7 @@ fn req(args: &[&str]) -> tasty_ipc::protocol::JsonRpcRequest {
 
 #[test]
 fn workflow_submit_reads_the_file_fills_job_workspaces_and_sends_a_request_key() {
+    let _guard = super::SURFACE_ENV_LOCK.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join_local("run.json");
     std::fs::write(

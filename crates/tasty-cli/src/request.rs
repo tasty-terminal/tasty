@@ -976,6 +976,10 @@ fn tool_command_to_method_params(command: &ToolCommands) -> (&'static str, serde
     }
 }
 
+// 제출과 dry-run을 비교하는 동안 호출자 surface가 바뀌지 않게 한다.
+#[cfg(test)]
+static SURFACE_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod caller_agent_id_tests;
 #[cfg(test)]
@@ -1266,6 +1270,7 @@ mod tests {
             workspace: None,
         };
 
+        let _guard = SURFACE_ENV_LOCK.lock().unwrap();
         let env = SurfaceIdEnvGuard::new();
 
         env.set("42");
