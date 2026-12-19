@@ -51,6 +51,10 @@
 
 `scripts/check-plugin-version-bump.sh`의 `build_affecting` case 패턴과 `crates/tasty-doc-guards/tests/plugin_build_inputs_are_judged.rs`의 `JUDGED_PATTERNS`가 같은 목록이다. 스크립트는 바뀐 파일이 비교 위치인지 판정하고, 시험은 빌드 입력이 비교 위치 밖인지 판정한다. `the_judged_patterns_match_the_gate_script`가 스크립트의 case 줄을 읽어 두 목록을 순서까지 대조한다. 패턴을 바꾸면 CI 경로 필터(`plugin-version-check.yml`)도 함께 확인한다.
 
+## 원격 프로필의 아는 종류
+
+미등록 표시를 붙이지 않는 프로필 종류는 `crates/tasty-remote-profiles/src/profile.rs`의 `BUILTIN_KINDS`와 `SUGGESTED_KINDS`가 정하고 CLI와 GUI가 `is_known_kind`로 함께 읽는다. 갤러리는 이 크레이트에 의존하지 않아 `crates/tasty-gallery/src/catalog/components/remote.rs`의 `KNOWN_PROFILE_TYPES`에 사본을 둔다. 갤러리 표본은 Profiles 탭이므로 Attach 탭이 따로 다루는 `tasty-attach`는 사본에 없다. doc-guards `remote_profile_kinds_match_the_gallery`가 두 상수의 합집합에서 `tasty-attach`를 뺀 것과 사본을 집합으로 대조한다.
+
 ## 공식 플러그인 id 집합
 
 공식 플러그인 id는 잠금 파일 `official-plugins.lock.toml`의 `[[plugin]]`, `crates/tasty-host-plugin/src/builtin.rs`의 `BUILTINS`, `crates/tasty-host-plugin/src/official.rs`의 `OFFICIAL_PLUGIN_IDS`에 있다. `BUILTINS`는 잠금 파일의 `bundle = true` id를 모두 담고 잠금 파일 밖의 id를 갖지 않으며, `OFFICIAL_PLUGIN_IDS`는 잠금 파일의 id를 모두 담는다. 배포 패키지에 넣는 집합은 잠금 파일의 `bundle = true`다. `fetch-official-plugins.sh`가 잠금 파일에서 고르므로, doc-guards `official_plugins_lock`은 배포 패키지 스크립트가 `--all` 없이, 개발 번들 스크립트가 `--all`로 부르는지 호출 옵션을 본다. Bash 스크립트는 스텁 fetch를 둔 임시 루트에서 실제 bash로 실행해 받은 인자를 보고(Unix), PowerShell 줄은 원문을 읽는다. 잠금 항목의 `bundle`과 매니페스트의 `bundle`이 같은지는 아래 픽스처 가드가 본다. id 집합 대조(`BUILTINS`·`OFFICIAL_PLUGIN_IDS`)도 `official_plugins_lock`이 하고, 잠금 파일 형식과 갱신 절차는 [플러그인 패키징](plugin-packaging.md#공식-플러그인-잠금-파일)에 있다.

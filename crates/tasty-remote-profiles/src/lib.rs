@@ -31,5 +31,6 @@ pub use ssh_config::{
 
 pub use profile::{
     AttachView, BUILTIN_KINDS, FieldValue, PORT_MODES, RemoteProfile, RemoteProfiles, SHELLS,
-    SshView, is_builtin_kind, is_valid_port_mode, is_valid_shell, shell_to_port_mode,
+    SUGGESTED_KINDS, SshView, is_builtin_kind, is_known_kind, is_valid_port_mode, is_valid_shell,
+    shell_to_port_mode,
 };

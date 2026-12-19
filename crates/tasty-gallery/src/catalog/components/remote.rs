@@ -117,7 +117,8 @@ const PROFILES: &[Profile] = &[
 /// 시안 seed 의 passkey 이름. 이 밖을 가리키는 프로필은 `passkey missing` 배지를 단다.
 const PASSKEY_NAMES: &[&str] = &["ed25519-main", "edge-pem", "nas-cred", "deploy-token"];
 
-/// tasty 가 전용 폼을 가진 프로필 type. 이 밖은 Tag 대신 경고 배지로 보인다.
+/// 본체 Profiles 탭이 아는 type. 이 밖은 Tag 대신 경고 배지로 보인다. `tasty-remote-profiles` 의 목록을 옮긴
+/// 사본이며 doc-guards `remote_profile_kinds_match_the_gallery` 가 대조한다.
 const KNOWN_PROFILE_TYPES: &[&str] = &["ssh", "smb", "http"];
 
 /// 로컬 ssh config 항목 — 본체와 같은 타입으로 둔다(공용 view 의 입력).

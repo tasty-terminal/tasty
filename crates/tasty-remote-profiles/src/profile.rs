@@ -19,6 +19,14 @@ pub fn is_builtin_kind(kind: &str) -> bool {
     BUILTIN_KINDS.contains(&kind)
 }
 
+/// 새 프로필의 타입으로 제안하는 목록. GUI 는 이 순서로 보인다. `tasty-attach` 는 Attach 탭이 따로 다룬다.
+pub const SUGGESTED_KINDS: &[&str] = &["ssh", "smb", "http"];
+
+/// 미등록 표시를 붙이지 않는 타입인지. GUI 배지와 CLI STATUS 열이 같이 쓴다.
+pub fn is_known_kind(kind: &str) -> bool {
+    is_builtin_kind(kind) || SUGGESTED_KINDS.contains(&kind)
+}
+
 /// ssh kind 의 `shell` 필드가 가질 수 있는 값(GUI/CLI 드롭다운·검증 공용). `auto` 는
 /// 자동감지. ssh 도메인 지식이라 이 크레이트가 단일 출처로 보관한다.
 pub const SHELLS: &[&str] = &["powershell", "cmd", "bash", "zsh", "auto"];
@@ -538,6 +546,9 @@ mod tests {
         assert!(is_builtin_kind("smb"));
         assert!(!is_builtin_kind("http")); // 플러그인 제공
         assert!(!is_builtin_kind("asdf"));
+        assert!(is_known_kind("http"));
+        assert!(is_known_kind("tasty-attach"));
+        assert!(!is_known_kind("asdf"));
     }
 
     #[test]

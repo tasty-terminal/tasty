@@ -6,8 +6,8 @@ use tasty_i18n::{t, t_args, t_fmt, t_fmt2};
 use tasty_remote_profiles::{
     ConfigAvailability, ImportError, PasskeyCommand, Passkeys, ProfileCommand, ProfileOutcome,
     ProfilePatch, RemoteFileStore, RemoteProfile, RemoteProfiles, SshConfigHost,
-    config_availability, enumerate_hosts, imported_as, is_valid_shell, prepare_import,
-    sanitize_passkey_name, user_config_path,
+    config_availability, enumerate_hosts, imported_as, is_known_kind, is_valid_shell,
+    prepare_import, sanitize_passkey_name, user_config_path,
 };
 
 use crate::commands::remote_profile::RemoteProfileCommands;
@@ -585,7 +585,7 @@ fn summarize(p: &RemoteProfile) -> (String, String) {
 fn status_of(p: &RemoteProfile) -> &'static str {
     if p.as_ssh().map(|v| v.is_disabled()).unwrap_or(false) {
         t("cli.remote_profile.status_detect_failed")
-    } else if !p.is_builtin_kind() {
+    } else if !is_known_kind(&p.kind) {
         t("cli.remote_profile.status_unknown_kind")
     } else {
         ""
@@ -614,6 +614,18 @@ fn report_detect(name: &str, detect: &Option<Result<crate::ssh::PortMode>>) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// STATUS 열은 GUI 배지와 같은 타입을 미등록으로 본다.
+    #[test]
+    fn status_marks_only_the_kinds_the_gui_marks_unknown() {
+        for kind in ["ssh", "smb", "tasty-attach", "http"] {
+            assert_eq!(status_of(&RemoteProfile::new("p", kind)), "", "{kind}");
+        }
+        assert_eq!(
+            status_of(&RemoteProfile::new("p", "ftp")),
+            t("cli.remote_profile.status_unknown_kind")
+        );
+    }
 
     /// 기본 경로에서 CLI의 부재·못 읽음 문장이 GUI 섹션 문장과 같은지.
     #[test]

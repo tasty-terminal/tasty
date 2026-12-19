@@ -23,8 +23,8 @@ use std::sync::{
 
 use tasty_remote_profiles::{
     KNOWN_PASSKEY_KINDS, PORT_MODES, Passkey, Passkeys, RemoteProfile, RemoteProfiles, SHELLS,
-    SshConfigHost, config_availability, enumerate_hosts_at, imported_as, is_builtin_kind,
-    user_config_path,
+    SUGGESTED_KINDS, SshConfigHost, config_availability, enumerate_hosts_at, imported_as,
+    is_known_kind, user_config_path,
 };
 
 use crate::adapters::ui::icons;
@@ -50,8 +50,6 @@ pub const REMOTE_TOOL_POPUP_ID: &str = "remote_tool";
 fn panel_pad_x(th: &Theme) -> i8 {
     th.remote_pad_x().value() as i8
 }
-
-const KNOWN_TYPES: &[&str] = &["ssh", "smb", "http"];
 
 const UI_MEMORY_ID: &str = "remote_tool.ui";
 
@@ -236,7 +234,7 @@ fn write_filter(ctx: &egui::Context, hidden: HashSet<String>) {
     ctx.memory_mut(|m| m.data.insert_temp(egui::Id::new(FILTER_MEMORY_ID), hidden));
 }
 
-/// 현재 프로필들의 `kind` 집합(=프로토콜). KNOWN_TYPES 순서 우선, 나머지(플러그인/
+/// 현재 프로필들의 `kind` 집합(=프로토콜). SUGGESTED_KINDS 순서 우선, 나머지(플러그인/
 /// unknown)는 알파벳. 디자인 `protocols` 도출 로직 전사. 프로필 0개인 kind 는 없음.
 /// `tasty-attach` 는 Attach 탭 전담이라 프로토콜이 아니다 — 항상 제외.
 fn protocol_set(profiles: &[RemoteProfile]) -> Vec<String> {
@@ -247,23 +245,18 @@ fn protocol_set(profiles: &[RemoteProfile]) -> Vec<String> {
             seen.push(k.to_string());
         }
     }
-    let mut out: Vec<String> = KNOWN_TYPES
+    let mut out: Vec<String> = SUGGESTED_KINDS
         .iter()
         .filter(|t| seen.iter().any(|s| s == *t))
         .map(|t| t.to_string())
         .collect();
     let mut extra: Vec<String> = seen
         .into_iter()
-        .filter(|s| !KNOWN_TYPES.contains(&s.as_str()))
+        .filter(|s| !SUGGESTED_KINDS.contains(&s.as_str()))
         .collect();
     extra.sort();
     out.extend(extra);
     out
-}
-
-/// 코어/플러그인이 모르는 kind(필터 목록에서 ⚠ 표식 대상). row 배지 로직과 동일.
-fn is_unknown_kind(kind: &str) -> bool {
-    !is_builtin_kind(kind) && !KNOWN_TYPES.contains(&kind)
 }
 
 /// 닫을 때 폼·조회 슬롯·필터 초안을 버린다. 적용된 필터는 별도 키에 남긴다.
@@ -726,7 +719,7 @@ fn draw_protocol_filter(
         .iter()
         .map(|p| ProtocolFilterItem {
             name: p,
-            unknown: is_unknown_kind(p),
+            unknown: !is_known_kind(p),
         })
         .collect();
     let labels = ProtocolFilterLabels {
@@ -794,7 +787,7 @@ fn draw_profile_row(
     let is_ssh = ssh.is_some();
     let disabled = ssh.as_ref().map(|v| v.is_disabled()).unwrap_or(false);
     let detecting_now = detecting == Some(p.name.as_str());
-    let kind_chip = if is_builtin_kind(&p.kind) || KNOWN_TYPES.contains(&p.kind.as_str()) {
+    let kind_chip = if is_known_kind(&p.kind) {
         RemoteRowChip::TagMono(&p.kind)
     } else {
         RemoteRowChip::Warn {
@@ -1050,9 +1043,7 @@ fn draw_profile_form(ui: &mut egui::Ui, pen: Pen<'_>, st: &mut UiState, passkeys
 
             let f = &mut st.pform;
             let is_ssh = f.kind.trim() == "ssh";
-            let unknown = !f.kind.trim().is_empty()
-                && !is_builtin_kind(f.kind.trim())
-                && !KNOWN_TYPES.contains(&f.kind.trim());
+            let unknown = !f.kind.trim().is_empty() && !is_known_kind(f.kind.trim());
 
             ui.spacing_mut().item_spacing.y = th.spacing_sm.value();
 
@@ -1077,7 +1068,7 @@ fn draw_profile_form(ui: &mut egui::Ui, pen: Pen<'_>, st: &mut UiState, passkeys
                         "",
                         Some(combo_w),
                         |ui| {
-                            for kt in KNOWN_TYPES {
+                            for kt in SUGGESTED_KINDS {
                                 tasty_ui_widgets::menu_option_value(
                                     ui,
                                     th,
@@ -2624,10 +2615,10 @@ mod tests {
 
     #[test]
     fn unknown_kind_detection() {
-        assert!(is_unknown_kind("ftp")); // 코어/known 모두 모름
-        assert!(!is_unknown_kind("ssh")); // builtin
-        assert!(!is_unknown_kind("smb")); // builtin
-        assert!(!is_unknown_kind("http")); // KNOWN_TYPES
+        assert!(!is_known_kind("ftp")); // 내장도 제안 타입도 아님
+        assert!(is_known_kind("ssh")); // builtin
+        assert!(is_known_kind("smb")); // builtin
+        assert!(is_known_kind("http")); // SUGGESTED_KINDS
     }
 
     // ---- 팝업 층 Esc(T-4a3-5b·22·23). 창의 Esc 판정을 거친 Esc 로 팝업 층을 그린다. ----
