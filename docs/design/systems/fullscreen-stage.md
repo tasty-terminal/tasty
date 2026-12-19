@@ -9,7 +9,7 @@
 [concepts/ubiquitous-language](../../concepts/ubiquitous-language.md), 독립 무대와 창별 소유의 이유는 아래 설계 기준에 있다. 이 문서는 시스템 *동작 모델* 이고, 끝의 [기능 명세](#기능-명세--상태--인터페이스--acceptance-criteria) 절이 상태 · 인터페이스 · Acceptance Criteria 를 담는다.
 
 구현: `src/adapters/ui/fullscreen.rs`(무대 셸·닫힘 훅 처리) + `.../fullscreen/defs.rs`(정적
-테이블) + `src/fullscreen_stages.rs`(gui 무관 메타) + `MainViewState`(상태) + `Gpu::prepare_frame`(렌더 분기).
+테이블) + `src/fullscreen_stages.rs`(gui 무관 메타) + `MainViewState`(상태) + `GpuState::prepare_frame`(렌더 분기).
 
 ## 모델
 
@@ -110,7 +110,7 @@ popup 버튼으로 여는 무대는 **알림 무대**(`notifications`)다: popup
 
 ## 렌더 파이프라인과 무대 분기 위치
 
-무대 분기는 `Gpu::prepare_frame` 안, **offscreen surface 스크린샷 처리 뒤 · 레이아웃/렌더 패스 앞**에
+무대 분기는 `GpuState::prepare_frame` 안, **offscreen surface 스크린샷 처리 뒤 · 레이아웃/렌더 패스 앞**에
 있다. 프레임 순서는 `App::redraw_main_window`(`src/app/view_frame.rs`)가 정한다. 이것은 "조기 반환" 이 아니라 background live-frame 과 stage frame 의 **분리**다:
 
 1. attach mesh relay(`relay_subscribed_mesh`) — 무대와 무관하게 항상
