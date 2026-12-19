@@ -264,18 +264,13 @@ fn run_gui(
     );
     crate::stall_watchdog::spawn();
     app.run_window_loop(event_loop)?;
-    let code = app
-        .state
-        .shutdown
-        .as_ref()
-        .map_or(0, |state| state.exit_code);
     // 저널 잠금은 App과 함께 놓이므로, 다음 소유자가 낡은 기록을 보지 않게 그 전에 지운다.
     single_instance::instance_file::remove_owned();
     drop_app_with_trace(app);
     #[cfg(target_os = "linux")]
     drop(display_owner);
 
-    Ok(std::process::ExitCode::from(code))
+    Ok(std::process::ExitCode::SUCCESS)
 }
 
 /// App 생성이나 첫 화면 조립처럼 터미널을 열기 전 내부 단계의 실패 문구. 같은 내용을 로그에 남긴다.

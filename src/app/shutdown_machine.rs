@@ -53,8 +53,6 @@ impl ShutdownPhase {
 }
 
 pub(crate) struct ShutdownState {
-    pub(crate) exit_code: u8,
-    save_final_view: bool,
     pub(crate) phase: ShutdownPhase,
     final_view_sequence: Option<u64>,
     port_scan_deadline: Option<Instant>,
@@ -75,10 +73,8 @@ pub(crate) struct ShutdownState {
 }
 
 impl ShutdownState {
-    pub(super) fn saving_layout(exit_code: u8, save_final_view: bool) -> Self {
+    pub(super) fn saving_layout() -> Self {
         Self {
-            exit_code,
-            save_final_view,
             phase: ShutdownPhase::SavingLayout,
             final_view_sequence: None,
             port_scan_deadline: Some(Instant::now() + PORT_SCAN_RECLAIM_TIMEOUT),
@@ -106,21 +102,16 @@ enum StepOutcome {
 impl App {
     /// 종료 시작 시각과 순서를 공유한다. 이미 종료 중이면 다시 시작하지 않는다.
     pub(crate) fn begin_shutdown(&mut self, event_loop: &ActiveEventLoop) {
-        self.start_shutdown(event_loop, 0, true);
+        self.start_shutdown(event_loop);
     }
 
-    fn start_shutdown(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        exit_code: u8,
-        save_final_view: bool,
-    ) {
+    fn start_shutdown(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.shutdown.is_some() {
             return;
         }
         self.stop_plugin_file_producers();
         shutdown_trace::mark_start();
-        self.state.shutdown = Some(ShutdownState::saving_layout(exit_code, save_final_view));
+        self.state.shutdown = Some(ShutdownState::saving_layout());
 
         // 게이트 결과를 기다리던 요청은 실행하지 않고 종료 오류로 답한다. IPC 서버가 닫히기 전이다.
         self.native_calls.reject_all();
@@ -304,32 +295,23 @@ impl App {
             .as_ref()
             .is_some_and(|shutdown| shutdown.final_view_sequence.is_none())
         {
-            // Error dialogs may describe failed persistence initialization. Do not replace
-            // the last checkpoint with fallback presentation, but drain already accepted work.
-            if self
-                .state
-                .shutdown
-                .as_ref()
-                .is_some_and(|state| state.save_final_view)
-            {
-                self.flush_layout_persistence(true);
-                if !self.journal.is_halted() {
-                    for session in self.engines.all_sessions_mut() {
-                        if !session.runtime.settings.general.restore_layout
-                            && let Some(binding) = session.journal_binding.clone()
-                        {
-                            self.journal.retire_engine(session.id, binding, false);
-                        }
+            self.flush_layout_persistence(true);
+            if !self.journal.is_halted() {
+                for session in self.engines.all_sessions_mut() {
+                    if !session.runtime.settings.general.restore_layout
+                        && let Some(binding) = session.journal_binding.clone()
+                    {
+                        self.journal.retire_engine(session.id, binding, false);
                     }
-                    let sessions: Vec<&crate::runtime::engine_session::EngineSession> =
-                        self.engines.all_sessions().collect();
-                    retire_kept_layouts_at_shutdown(
-                        &mut self.journal,
-                        self.services.latest_settings(),
-                        &sessions,
-                        crate::settings::Settings::load,
-                    );
                 }
+                let sessions: Vec<&crate::runtime::engine_session::EngineSession> =
+                    self.engines.all_sessions().collect();
+                retire_kept_layouts_at_shutdown(
+                    &mut self.journal,
+                    self.services.latest_settings(),
+                    &sessions,
+                    crate::settings::Settings::load,
+                );
             }
             self.state
                 .shutdown
@@ -741,8 +723,6 @@ mod capture_file_tests {
                         ));
                     }
                     app.state.shutdown = Some(ShutdownState {
-                        exit_code: 0,
-                        save_final_view: false,
                         phase: ShutdownPhase::StoppingPlugins,
                         final_view_sequence: None,
                         port_scan_deadline: None,

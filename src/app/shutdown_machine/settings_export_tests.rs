@@ -5,8 +5,6 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 fn state(file_drain: crate::app::writer_drain::WriterDrain) -> ShutdownState {
     ShutdownState {
-        exit_code: 0,
-        save_final_view: false,
         phase: ShutdownPhase::StoppingPlugins,
         final_view_sequence: None,
         port_scan_deadline: None,

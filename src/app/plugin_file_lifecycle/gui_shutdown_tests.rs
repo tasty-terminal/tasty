@@ -4,8 +4,6 @@ use tasty_utils::local_path::LocalPathExt as _;
 fn start(app: &mut App, file_drain: crate::app::writer_drain::WriterDrain) {
     app.stop_plugin_file_producers();
     app.state.shutdown = Some(ShutdownState {
-        exit_code: 0,
-        save_final_view: false,
         phase: ShutdownPhase::StoppingPlugins,
         final_view_sequence: None,
         port_scan_deadline: None,
