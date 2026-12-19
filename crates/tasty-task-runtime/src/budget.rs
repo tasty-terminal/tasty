@@ -80,6 +80,20 @@ impl BudgetRuntime {
         probe.read()
     }
 
+    /// 화면이 읽는 장부 조회 모양. 예산이 없으면 대기 사유가 생기지 않아 읽지 않는다. 장부를 읽지 못하면
+    /// `None` 이라 부르는 쪽은 사유 없이 그린다(그래프 읽기를 실패시키지 않는다).
+    pub fn ledger_view(
+        &self,
+        mem: &mut dyn MemoryStorage,
+        now_ms: u64,
+    ) -> Option<budget::LedgerView> {
+        if self.budget().is_unlimited() {
+            return None;
+        }
+        let ledger = LedgerStore::new(mem, HOST_OWNER).load().ok()?;
+        Some(budget::view(&ledger, &self.snapshot(now_ms).context()))
+    }
+
     /// 장부 한 번의 쓰기에 실을 바깥 값.
     pub(crate) fn snapshot(&self, now_ms: u64) -> Snapshot {
         let budget = self.budget();

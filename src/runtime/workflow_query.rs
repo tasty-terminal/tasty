@@ -12,7 +12,7 @@ pub(crate) struct WorkspaceSnapshot {
     pub(crate) workflows: Vec<tasty_agent::WorkflowSummary>,
     /// 실행(`kind: run`)마다의 job 층. 원격에서 받은 스냅샷에는 없다.
     pub(crate) runs: Vec<tasty_agent::task::RunView>,
-    /// 예산 게이트가 사유를 붙여 미룬 task. 예산이 없으면 비어 있고, 원격에서 받은 스냅샷에도 없다.
+    /// 예산 게이트가 사유를 붙여 미룬 task. 예산이 없으면 비어 있고, 대기를 싣지 않는 옛 원격에서 받은 스냅샷도 비어 있다.
     pub(crate) budget_waits: Vec<tasty_agent::budget::TaskWait>,
     pub(crate) runner: (bool, bool),
 }

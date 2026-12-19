@@ -175,29 +175,6 @@ type WorkspaceGroups = (
     Vec<tasty_agent::budget::TaskWait>,
 );
 
-/// 예산이 있을 때의 장부 조회 모양. 예산이 없으면 대기 사유가 생기지 않아 읽지 않는다. 장부를 읽지
-/// 못하면 사유 없이 그린다(그래프 읽기를 실패시키지 않는다).
-fn budget_view(
-    mem: &mut dyn tasty_memory::MemoryStorage,
-    rt: &tasty_task_runtime::budget::BudgetRuntime,
-    now_ms: u64,
-) -> Option<tasty_agent::budget::LedgerView> {
-    let budget = rt.budget();
-    if budget.is_unlimited() {
-        return None;
-    }
-    let ledger = tasty_agent::budget::LedgerStore::new(mem, tasty_memory::HOST_OWNER)
-        .load()
-        .ok()?;
-    let ctx = tasty_agent::budget::Context {
-        budget,
-        now_ms,
-        pressure: rt.pressure(budget),
-        probe: &tasty_agent::budget::SystemProbe,
-    };
-    Some(tasty_agent::budget::view(&ledger, &ctx))
-}
-
 /// 화면 workflow 목록을 writer 요청 하나로 읽는다. 결과는 짧게 나눠 기다리며, 종료하거나 요청이 버려지면
 /// 기다림을 그만둔다. 요청은 읽기만 하므로 결과를 버려도 남는 것이 없다. writer 가 멈춰 있어도
 /// worker 는 종료 요청을 보고 끝난다.
@@ -219,7 +196,7 @@ fn read(
     let now_ms = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map_or(0, |d| d.as_millis() as u64);
     let request = tasty_memory::writer::MemoryRequest::unit(0, move |mem| {
-        let ledger = budget_view(&mut *mem, &rt, now_ms);
+        let ledger = rt.ledger_view(&mut *mem, now_ms);
         Ok(ids
             .iter()
             .map(|workspace| {

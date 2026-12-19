@@ -1,5 +1,6 @@
 //! Only fields used to draw workflows cross the holder stream. This data cannot dispatch or complete a task.
 use serde_json::{Value, json};
+use tasty_agent::budget::TaskWait;
 use tasty_agent::{Task, TaskCommand};
 use tasty_ipc::graph_hop::{Gap, MAX_BYTES, MAX_NODES};
 
@@ -71,9 +72,63 @@ pub(super) fn tasks(tasks: &[Task]) -> Result<Value, Gap> {
     }
     Ok(Value::Array(rows))
 }
+/// Room kept for the message around the two arrays, so waits never push a result that fits over the limit.
+const ENVELOPE_BYTES: usize = 1024;
+/// The waits to send beside `tasks`. They only explain Ready cards, so they are left out when the frame
+/// has no room for them.
+pub(super) fn budget_waits(tasks: &Value, waits: &[TaskWait]) -> Value {
+    if waits.is_empty() {
+        return Value::Null;
+    }
+    let size = |value: &Value| serde_json::to_vec(value).map_or(MAX_BYTES, |bytes| bytes.len());
+    let Ok(row) = serde_json::to_value(waits) else {
+        return Value::Null;
+    };
+    if size(tasks) + size(&row) + ENVELOPE_BYTES > MAX_BYTES {
+        tracing::debug!("graph workflow budget waits left out: no room in the frame");
+        return Value::Null;
+    }
+    row
+}
+/// The waits a holder sent. One this version cannot read is skipped and its card stays plain Ready.
+#[cfg(feature = "gui")]
+pub(super) fn read_budget_waits(sent: &Value) -> Vec<TaskWait> {
+    use serde::Deserialize as _;
+    sent.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|wait| TaskWait::deserialize(wait).ok())
+        .filter(|wait| !wait.whys.is_empty())
+        .collect()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tasty_agent::budget::{HeldFor, TaskWaitWhy};
+    fn wait(id: &str) -> TaskWait {
+        TaskWait {
+            task_id: id.into(),
+            whys: vec![TaskWaitWhy::MemoryPressure, TaskWaitWhy::ProtectedFor],
+            held_for: Some(HeldFor::Task("older".into())),
+        }
+    }
+    #[test]
+    fn budget_waits_are_left_out_when_the_frame_has_no_room() {
+        let full = json!(["x".repeat(MAX_BYTES - ENVELOPE_BYTES)]);
+        assert!(budget_waits(&full, &[wait("a")]).is_null());
+        assert!(budget_waits(&json!([]), &[]).is_null());
+        assert!(budget_waits(&json!([]), &[wait("a")]).is_array());
+    }
+    #[cfg(feature = "gui")]
+    #[test]
+    fn budget_waits_survive_the_wire_and_an_unknown_reason_is_skipped() {
+        let mut sent = budget_waits(&json!([]), &[wait("a")]);
+        sent.as_array_mut()
+            .unwrap()
+            .push(json!({"task_id":"b","whys":["a_later_reason"]}));
+        assert_eq!(read_budget_waits(&sent), [wait("a")]);
+        assert!(read_budget_waits(&Value::Null).is_empty());
+    }
     #[test]
     fn runtime_arguments_and_report_credentials_are_absent_from_remote_cards() {
         let task:Task=serde_json::from_value(json!({"id":"t-x","name":"test","workspace_id":7,"state":{"kind":"ready"},"created_at":1,"command":{"kind":"custom","ipc_method":"test.read","params":{"private":"internal-value"}},"metadata":{"workflow":"test","unrelated":"internal-value"}})).unwrap();

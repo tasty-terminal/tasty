@@ -19,6 +19,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- 원격 워크스페이스의 workflow 그래프도 [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)과 그 이유를 보인다. 원격 쪽 Tasty도 이 버전 이상이어야 한다.
+
 ### Fixed
 
 - Linux에서 [우클릭 메뉴](docs/dev-guide/context-menu.md)를 30초 시간 제한에 맞닿아 닫으면 앱이 비정상 종료할 수 있던 문제를 고쳤다.

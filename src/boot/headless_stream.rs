@@ -355,6 +355,7 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
             if !hops::workflows::poll(
                 engine,
                 app.services.memory_access(),
+                app.services.tasks.budget(),
                 &app.stream_hub,
                 peer,
                 id,

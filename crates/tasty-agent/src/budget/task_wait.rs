@@ -3,10 +3,13 @@
 //! 장부 조회([`super::view`])는 대기 항목마다 사유 여럿을 싣는다. workflow 화면은 task 하나에 그 이유 모두와,
 //! 몫이 잡혀 있는 상대 요청을 보인다.
 
+use serde::{Deserialize, Serialize};
+
 use super::{EntryOrigin, EntryState, LedgerView, WaitReason};
 
 /// task 하나가 예산 게이트에서 기다리는 이유. 화면 문구 키(`workflow.budget.why.<key>`)와 1:1 이다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum TaskWaitWhy {
     InsufficientCpu,
     InsufficientMemory,
@@ -32,7 +35,8 @@ impl TaskWaitWhy {
 }
 
 /// 몫이 잡혀 있는 상대 요청.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum HeldFor {
     /// 같은 workspace 의 runner task. 값은 task id.
     Task(String),
@@ -40,11 +44,13 @@ pub enum HeldFor {
     Request(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 원격 workflow 조회도 이 모양을 싣는다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskWait {
     pub task_id: String,
     /// 비어 있지 않다. 장부가 붙인 순서다.
     pub whys: Vec<TaskWaitWhy>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held_for: Option<HeldFor>,
 }
 

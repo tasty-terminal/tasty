@@ -1052,6 +1052,8 @@ capture·Git·markdown의 custom control event 태그 검사는 client wire 파�
 
 원격 workflow 조회(`graph_workflow_request`·`graph_workflow_result`)는 `ipc.stream.graph-hop`과 같은 hello·peer를 쓰지만, descriptor에 `ipc.stream.graph-hop.workflow`를 함께 실은 서버에만 보낸다. 공용 graph-hop 버전은 그대로라 이 capability가 없는 이전 서버와도 자식 그래프 조회는 되고, workflow 조회만 `unsupported`로 보인다. 이전 client가 보내는 옛 이름의 조회는 새 서버가 알아보지 못해 버리므로 그 client에서는 응답 없이 `timeout`으로 보인다. 연결은 끊지 않는다. 원격 workflow 조회는 요청한 workspace의 holder만 사용할 수 있다. 결과를 보낼 때 점유를 다시 확인한다. UI는 원격 작업을 원래 workspace의 workflow로 묶고, 생성 터미널과 입력 대기 세션을 현재 mirror 번호에 대응시킨다.
 
+결과의 `budget_waits`에는 서버의 예산 게이트가 미룬 task와 그 이유, 몫이 잡힌 상대 요청을 싣는다. 대기가 없거나 프레임 상한에 자리가 없으면 필드를 뺀다. 이 필드가 없는 이전 서버의 결과도 그대로 읽고, 이전 client는 모르는 필드를 무시하므로 capability와 버전은 올리지 않는다. client가 모르는 이유가 든 대기는 건너뛰고 그 task를 일반 Ready로 그린다.
+
 ### 한 인스턴스의 두 역할
 
 `RemoteState.host`는 이 장비가 제공하는 화면의 구독, 전달 이력과 전송 큐를 관리한다.

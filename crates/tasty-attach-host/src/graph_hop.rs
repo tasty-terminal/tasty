@@ -98,6 +98,10 @@ pub struct WorkspaceWorkflow {
     pub workspace: u32,
     pub tasks: serde_json::Value,
     pub runner: (bool, bool),
+    /// Tasks the holder's budget gate deferred, with their reasons. An older holder leaves it out
+    /// and an older mirror ignores it, so the workflow version stays the same.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub budget_waits: serde_json::Value,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,6 +193,25 @@ mod tests {
         };
         assert_eq!(GraphHopMsg::decode(&msg.encode().unwrap()), Some(msg));
         assert!(GraphHopMsg::decode(&vec![b' '; MAX_BYTES + 1]).is_none());
+    }
+
+    /// A holder without the budget wait field still decodes, and a result without waits has the
+    /// same wire shape as before.
+    #[test]
+    fn a_workflow_result_decodes_without_budget_waits() {
+        let old = br#"{"event":"graph_workflow_result","request_id":4,"instance":"host-b","result":{"Ok":{"workspace":2,"tasks":[],"runner":[true,false]}}}"#;
+        let msg = GraphHopMsg::decode(old).expect("old holder result");
+        let GraphHopMsg::GraphWorkflowResult {
+            result: Ok(data), ..
+        } = &msg
+        else {
+            panic!("workflow result");
+        };
+        assert!(data.budget_waits.is_null());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&msg.encode().unwrap()).unwrap(),
+            serde_json::from_slice::<serde_json::Value>(old).unwrap()
+        );
     }
 
     /// Workflow reads use the workflow event names. A frame with the old dag names is not a
