@@ -55,6 +55,8 @@ pub struct PreviewPane {
     known: Option<ExplorerPreview>,
     /// 사용자가 토글·폭을 바꿔 model 에 아직 남기지 않았다.
     changed: bool,
+    /// 경계선을 끌어 폭을 바꿨고 그 끌기가 끝나지 않았다.
+    resizing: bool,
 }
 
 impl Default for PreviewPane {
@@ -67,6 +69,7 @@ impl Default for PreviewPane {
             body: Body::NoTarget,
             known: None,
             changed: false,
+            resizing: false,
         }
     }
 }
@@ -90,6 +93,7 @@ impl PreviewPane {
         }
         self.known = Some(*model);
         self.changed = false;
+        self.resizing = false;
         if self.open && !model.open {
             self.shown = None;
             self.query = None;
@@ -111,6 +115,11 @@ impl PreviewPane {
         // model 이 곧 이 값이 된다. 다음 프레임에 자기 변경을 다시 받지 않게 한다.
         self.known = Some(preview);
         Some(preview)
+    }
+
+    /// 경계선 끌기가 끝났으면 바꾼 폭을 한 번 남기게 한다. 폭이 바뀌지 않은 누름은 남길 것이 없다.
+    fn finish_resize(&mut self) {
+        self.changed |= std::mem::take(&mut self.resizing);
     }
 
     pub(super) fn poll(&mut self, owner: &mut ReadRequests) -> bool {
@@ -190,6 +199,7 @@ fn split_panel(
     let line = theme.border_width.value();
     let list_min = theme.explorer_list_min_width().value();
     if full.width() < min + line + list_min {
+        view.preview.finish_resize();
         return whole(ui);
     }
     let zoom = theme.ui_zoom;
@@ -219,11 +229,14 @@ fn split_panel(
     }
     if resp.dragged() {
         let next = (width - resp.drag_delta().x).clamp(min, max);
-        view.preview.width = Some(next / zoom);
-    }
-    // 끌기를 마쳤을 때 한 번만 model 에 남긴다.
-    if resp.drag_stopped() {
-        view.preview.changed = true;
+        if next != width {
+            view.preview.width = Some(next / zoom);
+            view.preview.resizing = true;
+        }
+    } else {
+        // 끌기가 끝나면 한 번만 model 에 남긴다. 모달이 열려 버려진 끌기는 `drag_stopped` 가 오지 않으므로 끄는
+        // 중인지로 본다.
+        view.preview.finish_resize();
     }
     ui.painter().vline(
         edge_x,
@@ -710,6 +723,86 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// 경계선을 끄는 시험의 창 폭. 패널은 오른쪽에 기본 폭으로 선다.
+    const WIDE: f32 = 1000.0;
+
+    /// 한 화면에 패널을 한 패스 그리고, 그 패스가 model 에 남기려는 값을 돌려준다.
+    fn drag_frame(
+        ctx: &egui::Context,
+        view: &mut ExplorerView,
+        events: Vec<egui::Event>,
+    ) -> Option<ExplorerPreview> {
+        let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(WIDE, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let _output = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    split(ui, &theme, view, "test");
+                });
+        });
+        view.preview.take_change()
+    }
+
+    /// Given 미리보기 경계선을 누른 채(끌었거나 그대로), When 버튼을 떼거나 모달이 열려 포인터를 끝내면, Then 끈
+    /// 때만 마지막으로 보인 폭이 한 번 나가고 끌지 않았으면 나가지 않는다.
+    #[test]
+    fn the_dragged_width_is_reported_once_however_the_drag_ends() {
+        let start = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0)
+            .explorer_preview_width()
+            .value();
+        let grip = egui::pos2(WIDE - start, 300.0);
+        let button = |x: f32, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(x, grip.y),
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let moved = |x: f32| egui::Event::PointerMoved(egui::pos2(x, grip.y));
+        for (modal, by) in [(false, 40.0), (true, 40.0), (false, 0.0), (true, 0.0)] {
+            let mut store = ExplorerViewStore::default();
+            let mut panel = crate::model::ExplorerPanel::new(5, PathBuf::from("/w"));
+            panel.preview.open = true;
+            let view = store.get_or_init(&panel, None);
+            let ctx = egui::Context::default();
+            drag_frame(&ctx, view, vec![]);
+            drag_frame(&ctx, view, vec![moved(grip.x)]);
+            drag_frame(&ctx, view, vec![button(grip.x, true)]);
+            if by != 0.0 {
+                assert_eq!(drag_frame(&ctx, view, vec![moved(grip.x - by)]), None);
+            }
+            let mut events = vec![];
+            if modal {
+                let mut cuts = crate::adapters::ui::popup::frame_keys::InputCuts::default();
+                let mut popups = crate::adapters::ui::PopupManager::new();
+                crate::gfx::gpu::pointer_end::end_pointer(
+                    &ctx,
+                    &mut events,
+                    &mut cuts,
+                    &mut popups,
+                );
+            } else {
+                events.push(button(grip.x - by, false));
+            }
+            let mut sent = vec![drag_frame(&ctx, view, events)];
+            sent.extend((0..3).map(|_| drag_frame(&ctx, view, vec![])));
+            let sent: Vec<_> = sent.into_iter().flatten().collect();
+            let want = ExplorerPreview {
+                open: true,
+                width: Some(LogicalPx(start + by)),
+            };
+            let want = if by == 0.0 { vec![] } else { vec![want] };
+            assert_eq!(sent, want, "modal={modal} by={by}");
+        }
     }
 
     #[test]

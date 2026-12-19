@@ -97,6 +97,14 @@ impl HandedEscape {
         self.held_before = held_before;
     }
 
+    /// 입력 큐의 `at` 자리에 사건 `by`개가 끼었다(`PopupManager::insert_input`). `at`과 그 뒤의 원래 자리를 민다.
+    #[cfg(feature = "gui")]
+    pub(super) fn make_room(&mut self, at: usize, by: usize) {
+        for (slot, _) in self.events.iter_mut().filter(|(slot, _)| *slot >= at) {
+            *slot += by;
+        }
+    }
+
     /// 앞의 `by` 사건이 이번 그리기 몫으로 빠졌다. 원래 자리를 그만큼 앞당긴다.
     pub(crate) fn shifted_back(mut self, by: usize) -> Self {
         for (at, _) in &mut self.events {

@@ -38,6 +38,14 @@ impl App {
         for main in self.main_windows_iter_mut() {
             main.release_held_keys_on_modal_entry();
         }
+        // 포인터의 뗌과 이동도 막힌다.
+        for (id, view) in &mut self.view.views {
+            if let Some(main) = view.as_main_mut()
+                && let Some(engine) = self.engines.window_read(*id)
+            {
+                main.end_pointer_on_modal_entry(&engine);
+            }
+        }
         self.view.views.insert(window_id, modal);
         self.view.set_active_modal(window_id, kind);
     }

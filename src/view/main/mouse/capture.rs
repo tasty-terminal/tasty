@@ -19,7 +19,7 @@ fn hit_body_minimized(
 }
 
 impl MainView {
-    pub(super) fn cancel_button(&mut self, button: MouseButton) {
+    pub(in crate::view::main) fn cancel_button(&mut self, button: MouseButton) {
         if button == MouseButton::Left {
             if let Some(drag) = self.dragging_divider.take() {
                 self.state.layout_previews.cancel(drag.sequence);

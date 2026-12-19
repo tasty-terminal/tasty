@@ -32,6 +32,7 @@ mod move_menu;
 pub(crate) mod plugin_menu;
 pub(crate) mod plugin_popup_keys;
 mod plugin_surface_keys;
+mod pointer_end;
 mod preset_actions;
 pub(crate) mod redraw;
 pub(crate) mod role;

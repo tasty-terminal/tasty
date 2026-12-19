@@ -19,6 +19,7 @@ mod overlay_bitmap;
 mod overlay_paint;
 pub(crate) mod overlay_surface;
 pub(crate) mod plugin_paste_read;
+pub(crate) mod pointer_end;
 mod render_pass;
 mod screenshot;
 mod shell_setup;

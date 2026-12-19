@@ -304,6 +304,31 @@ impl PopupManager {
         !self.keys.escape.is_empty() || self.keys.after_cut.iter().any(|a| !a.escape.is_empty())
     }
 
+    /// 창의 egui 입력 큐 `queue`의 `at` 자리에 `events`를 끼운다. 큐의 자리를 기억하는 값(창의 끊은 자리 `cuts`, 뒤 몫의
+    /// 시작, 넘길 Esc)을 함께 민다. `at`에 있던 끊은 자리와 Esc도 밀리므로 끼운 사건은 앞 사건과 같은 몫에 남고 그
+    /// 자리의 Esc보다 앞선다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn insert_input(
+        &mut self,
+        queue: &mut Vec<egui::Event>,
+        cuts: &mut InputCuts,
+        at: usize,
+        events: Vec<egui::Event>,
+    ) {
+        let by = events.len();
+        queue.splice(at..at, events);
+        let after = self.keys.after_cut.iter_mut();
+        for cut in cuts.0.iter_mut().chain(after.map(|a| &mut a.at)) {
+            if *cut >= at {
+                *cut += by;
+            }
+        }
+        self.keys.escape.make_room(at, by);
+        for after in &mut self.keys.after_cut {
+            after.escape.make_room(at, by);
+        }
+    }
+
     /// 이번 프레임 키 주인에게 넘길 Esc 사건을 꺼낸다. host 그리기가 host 키 주인일 때, 남은 것은 plugin 렌더가
     /// 꺼낸다.
     pub(crate) fn take_handed_escape(&mut self) -> HandedEscape {

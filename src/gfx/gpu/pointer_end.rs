@@ -1,0 +1,118 @@
+//! 창이 포인터 사건을 더 받지 못하게 될 때 egui의 포인터 상태를 끝낸다.
+use super::GpuState;
+use crate::adapters::ui::popup::{PopupManager, frame_keys::InputCuts};
+
+const BUTTONS: [egui::PointerButton; egui::NUM_POINTER_BUTTONS] = [
+    egui::PointerButton::Primary,
+    egui::PointerButton::Secondary,
+    egui::PointerButton::Middle,
+    egui::PointerButton::Extra1,
+    egui::PointerButton::Extra2,
+];
+
+impl GpuState {
+    /// 눌린 버튼을 클릭·끌기 끝·드롭 없이 풀고 포인터가 떠났다고 알린다([`end_pointer`]).
+    pub(crate) fn end_egui_pointer(&mut self, popups: &mut PopupManager) {
+        end_pointer(
+            &self.egui_ctx,
+            &mut self.egui_state.egui_input_mut().events,
+            &mut self.egui_input_cuts,
+            popups,
+        );
+    }
+}
+
+/// `events`(다음 패스들의 입력)와 그 뒤의 포인터를 끝낸다. 창은 큐를 끊은 자리(`cuts`)마다 패스 하나로 나눠 그리므로
+/// 뗌을 큐 끝에 두면, 앞 몫에 남은 누름이 끌기를 시작하고 그 뗌이 끌기를 확정한다. 그래서 누름마다 같은 몫 안에서
+/// 끝낸다. 이미 패스에 들어간 누름은 큐 맨 앞에서, 큐에서 기다리는 누름은 바로 뒤에서 뗀다. 다른 사건의 순서와
+/// 끊은 자리의 수는 그대로다. 큐의 자리를 함께 기억하는 키 관리자(`popups`)를 거쳐 끼운다
+/// (`PopupManager::insert_input`).
+pub(crate) fn end_pointer(
+    ctx: &egui::Context,
+    events: &mut Vec<egui::Event>,
+    cuts: &mut InputCuts,
+    popups: &mut PopupManager,
+) {
+    let (mut held, latest) = ctx.input(|i| {
+        (
+            BUTTONS.map(|b| i.pointer.button_down(b)),
+            i.pointer.latest_pos(),
+        )
+    });
+    // 뗌이 없는 누름의 자리.
+    let mut waiting = [None; egui::NUM_POINTER_BUTTONS];
+    for (at, event) in events.iter().enumerate() {
+        if let egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            ..
+        } = event
+        {
+            held[*button as usize] = false;
+            waiting[*button as usize] = pressed.then_some((at, *pos, *button));
+        }
+    }
+    let mut waiting: Vec<_> = waiting.into_iter().flatten().collect();
+    if held.contains(&true) || !waiting.is_empty() {
+        ctx.stop_dragging();
+        egui::DragAndDrop::clear_payload(ctx);
+    }
+    // 뒤에서부터 넣어 앞 자리가 밀리지 않는다.
+    waiting.sort_unstable_by_key(|(at, ..)| std::cmp::Reverse(*at));
+    for (at, pos, button) in waiting {
+        let end = vec![beyond_click(ctx, pos), release(pos, button)];
+        popups.insert_input(events, cuts, at + 1, end);
+    }
+    let held: Vec<_> = BUTTONS.into_iter().filter(|b| held[*b as usize]).collect();
+    if let Some(first) = held.first() {
+        let origin = press_origin(ctx, *first, latest.unwrap_or_default());
+        let pos = latest.unwrap_or(origin);
+        let mut end = vec![beyond_click(ctx, origin)];
+        end.extend(held.iter().map(|b| release(pos, *b)));
+        popups.insert_input(events, cuts, 0, end);
+    }
+    events.push(egui::Event::PointerGone);
+}
+
+/// 클릭 거리보다 먼 이동. egui는 그만큼 움직인 누름의 뗌을 클릭으로 세지 않는다.
+fn beyond_click(ctx: &egui::Context, origin: egui::Pos2) -> egui::Event {
+    let away = ctx.options(|o| o.input_options.max_click_dist) + 1.0;
+    egui::Event::PointerMoved(origin + egui::vec2(away, 0.0))
+}
+
+fn release(pos: egui::Pos2, button: egui::PointerButton) -> egui::Event {
+    egui::Event::PointerButton {
+        pos,
+        button,
+        pressed: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// 누른 자리. 다른 버튼을 떼면 egui는 `held`가 눌려 있어도 이 값을 비우고, 누른 자리가 없으면 거리를 재지 못해 다음
+/// 뗌을 클릭으로 센다. 그때는 `pos`에서 다시 누른 상태로 되돌린다. 패스 밖이라 위젯은 이 누름을 보지 않는다.
+fn press_origin(ctx: &egui::Context, held: egui::PointerButton, pos: egui::Pos2) -> egui::Pos2 {
+    if let Some(origin) = ctx.input(|i| i.pointer.press_origin()) {
+        return origin;
+    }
+    let (input, options) = (ctx.input(Clone::clone), ctx.options(Clone::clone));
+    let raw = egui::RawInput {
+        time: Some(input.time),
+        events: vec![egui::Event::PointerButton {
+            pos,
+            button: held,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        ..Default::default()
+    };
+    let scale = input.pixels_per_point;
+    let pressed = input.begin_pass(raw, false, scale, &options).pointer;
+    ctx.input_mut(|i| i.pointer = pressed);
+    pos
+}
+
+#[cfg(test)]
+#[path = "pointer_end_tests.rs"]
+mod tests;

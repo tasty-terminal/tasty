@@ -206,20 +206,11 @@ impl MainView {
             self.clear_ime_preedit(engine);
         }
 
-        // 분할선은 마지막 유효 비율을 확정하고 나머지 포인터 제스처를 끝낸다.
-        self.finish_divider_drag(engine);
-        self.left_mouse_down = false;
-        self.left_select_bypass = false;
-        self.state.popups.cancel_pointer_interactions();
-
-        // 뒤 좌표 기반 hover 잔재 — 무대 중에는 갱신도 안 되므로 여기서 비운다.
-        self.hovered_link = None;
-        self.state.pending_resize_cursor = None;
+        self.end_pointer_gestures(engine);
 
         // OS 메뉴는 무대 위에도 표시되므로 닫고, 아직 열지 않은 요청도 버린다.
         self.dismiss_pending_native_menu();
         self.state.dialogs.pending_native_menu = None;
-        self.cancel_outbound_drag();
 
         self.mark_dirty();
     }

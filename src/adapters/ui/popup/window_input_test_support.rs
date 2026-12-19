@@ -275,6 +275,30 @@ impl WindowInput {
         });
     }
 
+    /// 이미 끊어 둔 큐. 창 상태 없이 몫의 순서만 보는 시험이 쓴다.
+    pub(crate) fn queued(queue: Vec<egui::Event>, cuts: InputCuts) -> Self {
+        Self {
+            queue,
+            cuts,
+            ..Self::default()
+        }
+    }
+
+    /// 창이 포인터를 끝낼 때 고치는 큐와 끊은 자리(`GpuState::end_egui_pointer`).
+    pub(crate) fn queue_and_cuts(&mut self) -> (&mut Vec<egui::Event>, &mut InputCuts) {
+        (&mut self.queue, &mut self.cuts)
+    }
+
+    /// 남은 몫을 앞에서부터 하나씩 `pass`에 넘긴다.
+    pub(crate) fn drain(mut self, mut pass: impl FnMut(Vec<egui::Event>)) {
+        loop {
+            pass(self.split_off_pass());
+            if !self.split {
+                return;
+            }
+        }
+    }
+
     /// 다음 egui 패스의 입력. 몫을 닫지 않는 시험이 쓴다.
     pub(crate) fn take_pass(
         &mut self,

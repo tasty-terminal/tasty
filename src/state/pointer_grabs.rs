@@ -109,6 +109,23 @@ impl PointerGrabs {
         self.hold_node(button, PointerHit::Window);
     }
 
+    /// 앱이나 plugin에 알리지 않은 누름(위 층, 보고하지 않은 아래 내용)의 기록을 누름 노드까지 지우고 그 버튼을
+    /// 돌려준다. 모달이 열려 뗌이 오지 않을 때, 이어지는 이동이 잡은 이동으로 남지 않게 한다. 모달이 먼저 닫혀 뗌이
+    /// 오면 기록이 없어 받는 곳도 없다. 터미널 앱에 보고한 누름과 mesh leaf의 누름은 짝이 되는 뗌을 보내야 하므로
+    /// 둔다.
+    pub(crate) fn forget_untold(&mut self) -> Vec<MouseButton> {
+        let untold: Vec<MouseButton> = self
+            .held
+            .iter()
+            .filter(|(_, g)| matches!(g, Grab::Above | Grab::Content { report: None }))
+            .map(|(b, _)| *b)
+            .collect();
+        for button in &untold {
+            self.release(*button);
+        }
+        untold
+    }
+
     /// 마지막으로 누른 채인 mesh leaf(로컬·attach 가리지 않는다). 누른 동안의 포인터 이동·휠이 이 leaf로 간다.
     #[cfg(test)]
     pub(crate) fn last_mesh(&self) -> Option<MeshPress> {
@@ -193,6 +210,56 @@ impl crate::view::os_resize_press::ResizeButtons for PointerGrabs {
         }
         self.forget(button);
         true
+    }
+}
+
+#[cfg(test)]
+mod untold_tests {
+    use super::{Grab, PointerGrabs};
+    use crate::input::tree::pointer::PointerHit;
+    use crate::state::mesh_frames::{MeshPress, MeshSide};
+    use winit::event::MouseButton::{self, Back, Left, Middle, Right};
+
+    fn held(presses: &[(MouseButton, Grab)]) -> PointerGrabs {
+        let mut grabs = PointerGrabs::default();
+        for (button, grab) in presses {
+            grabs.press(*button, *grab);
+            grabs.hold_node(*button, PointerHit::Window);
+        }
+        grabs
+    }
+
+    /// Given 분할선이나 터미널 본문의 누름(보고하지 않음)과 위 층의 누름, When 모달이 열려 기록을 지우면, Then 다음
+    /// 이동은 잡은 이동이 아니고 늦게 온 뗌을 받는 곳도 누름 노드도 없다.
+    #[test]
+    fn an_untold_press_holds_neither_the_motion_nor_a_late_release() {
+        for grab in [Grab::Content { report: None }, Grab::Above] {
+            let mut grabs = held(&[(Left, grab)]);
+            assert_eq!(grabs.motion_grab(), Some((Left, grab)));
+            assert_eq!(grabs.forget_untold(), [Left]);
+            assert_eq!(grabs.motion_grab(), None, "{grab:?}");
+            assert_eq!(grabs.node_of(Left), None, "{grab:?}");
+            assert_eq!(grabs.release(Left), None, "{grab:?}");
+        }
+    }
+
+    /// Given 앱에 보고한 누름과 mesh leaf의 누름, When 기록을 지우면, Then 둘은 짝이 되는 뗌을 위해 남는다.
+    #[test]
+    fn a_press_an_app_or_a_plugin_knows_keeps_its_record() {
+        let reported = Grab::Content { report: Some(5) };
+        let mesh = Grab::Mesh(MeshPress {
+            id: 1,
+            side: MeshSide::Local,
+        });
+        let mut grabs = held(&[
+            (Left, reported),
+            (Middle, mesh),
+            (Right, Grab::Content { report: None }),
+            (Back, Grab::Above),
+        ]);
+        assert_eq!(grabs.forget_untold(), [Right, Back]);
+        assert_eq!(grabs.release(Left), Some(reported));
+        assert_eq!(grabs.release(Middle), Some(mesh));
     }
 }
 

@@ -215,45 +215,63 @@ fn native_menu_polling_stays_after_render() {
 #[test]
 fn stage_entry_discards_every_in_flight_gesture() {
     let src = read("src/view/main/redraw.rs");
-    let body = fn_body(&src, "fn sync_fullscreen_stage_transition(");
-    for (line, why) in [
+    let stage = fn_body(&src, "fn sync_fullscreen_stage_transition(");
+    // 포인터 동작의 정리는 모달이 열릴 때와 함께 쓴다.
+    let shared = read("src/view/main/pointer_end.rs");
+    let pointer = fn_body(&shared, "fn end_pointer_gestures(");
+    for (body, line, why) in [
         (
+            stage,
             "self.clear_ime_preedit(engine);",
             "조합 중 IME 가 뒤 PTY 로 확정된다",
         ),
         (
+            stage,
+            "self.end_pointer_gestures(engine);",
+            "진행 중인 포인터 동작이 하나도 끝나지 않는다",
+        ),
+        (
+            pointer,
             "self.finish_divider_drag(engine);",
             "마지막 유효 비율을 확정하며 분할선 제스처를 끝내지 않는다",
         ),
         (
+            pointer,
             "self.left_mouse_down = false;",
             "좌클릭 선택 게이트가 눌린 채로 남는다",
         ),
         (
+            pointer,
             "self.left_select_bypass = false;",
             "Shift+클릭 우회 플래그가 남아 다음 클릭 경로가 어긋난다",
         ),
         (
+            pointer,
             "self.state.popups.cancel_pointer_interactions();",
             "팝업 이동·크기 조절 상태가 해제되지 않는다",
         ),
         (
+            pointer,
             "self.hovered_link = None;",
             "뒤쪽 UI 좌표로 계산한 링크 hover가 남는다",
         ),
         (
+            pointer,
             "self.state.pending_resize_cursor = None;",
             "뒤쪽 UI의 크기 조절 커서가 남는다",
         ),
         (
+            stage,
             "self.dismiss_pending_native_menu();",
             "떠 있던 네이티브 메뉴가 무대 위에 남는다",
         ),
         (
+            stage,
             "self.state.dialogs.pending_native_menu = None;",
             "진입 직전 큐잉된 메뉴 요청이 무대를 나온 뒤 엉뚱한 자리에 뜬다",
         ),
         (
+            pointer,
             "self.cancel_outbound_drag();",
             "아무도 누르고 있지 않은 파일 드래그가 시작된다",
         ),
