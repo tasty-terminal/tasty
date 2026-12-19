@@ -165,15 +165,23 @@ fn answer_applies(answer: Option<&MenuAnswer>, opening: Option<&str>) -> bool {
     matches!((answer, opening), (Some(a), Some(kind)) if a.menu == kind)
 }
 
-/// 사용자가 고를 수 있는 항목만 고른다. 구분선과 비활성 항목은 고를 수 없다.
+/// 사용자가 고를 수 있는 항목만 고른다. 구분선, 비활성 항목, 하위 메뉴를 여는 부모 행과 비활성 부모 아래의
+/// 항목은 고를 수 없다.
 fn resolve_answer(choice: &MenuChoice, items: &[MenuItem]) -> Option<u32> {
-    let pickable = |item: &&MenuItem| item.enabled && !item.is_separator();
-    match choice {
-        MenuChoice::Item(id) => items.iter().filter(pickable).find(|i| i.id == *id),
-        MenuChoice::Label(label) => items.iter().filter(pickable).find(|i| i.label == *label),
-        MenuChoice::Dismiss => None,
-    }
-    .map(|item| item.id)
+    items
+        .iter()
+        .filter(|item| item.is_active() && !item.is_separator())
+        .find_map(|item| {
+            if let Some(children) = &item.submenu {
+                return resolve_answer(choice, children);
+            }
+            let chosen = match choice {
+                MenuChoice::Item(id) => item.id == *id,
+                MenuChoice::Label(label) => item.label == *label,
+                MenuChoice::Dismiss => false,
+            };
+            chosen.then_some(item.id)
+        })
 }
 
 fn pending_move_json(pending: Option<PendingMove>) -> serde_json::Value {
@@ -219,6 +227,47 @@ mod tests {
             None
         );
         assert_eq!(resolve_answer(&MenuChoice::Dismiss, &items()), None);
+    }
+
+    #[test]
+    fn an_answer_picks_submenu_items_but_not_their_parents() {
+        let off = |label, children| MenuItem {
+            enabled: false,
+            ..MenuItem::submenu(label, children)
+        };
+        let items = [
+            MenuItem {
+                id: 5,
+                ..MenuItem::submenu(
+                    "Move to category",
+                    vec![
+                        MenuItem::new(11, "Work"),
+                        MenuItem::disabled(12, "Archive"),
+                        MenuItem::submenu("More", vec![MenuItem::new(21, "Deep")]),
+                        off("Off", vec![MenuItem::new(22, "Deep off")]),
+                    ],
+                )
+            },
+            off(
+                "Disabled parent",
+                vec![MenuItem::submenu(
+                    "Inner",
+                    vec![MenuItem::new(31, "Hidden")],
+                )],
+            ),
+            MenuItem::new(2, "Close"),
+        ];
+        let by_id = |id| resolve_answer(&MenuChoice::Item(id), &items);
+        let by_label = |label: &str| resolve_answer(&MenuChoice::Label(label.into()), &items);
+        assert_eq!((by_id(11), by_label("Work")), (Some(11), Some(11)));
+        assert_eq!((by_id(21), by_label("Deep")), (Some(21), Some(21)));
+        assert_eq!((by_id(2), by_label("Close")), (Some(2), Some(2)));
+        for id in [0, 5, 12, 22, 31] {
+            assert_eq!(by_id(id), None, "id={id}");
+        }
+        for label in ["Move to category", "More", "Archive", "Deep off", "Hidden"] {
+            assert_eq!(by_label(label), None, "label={label}");
+        }
     }
 
     #[test]
