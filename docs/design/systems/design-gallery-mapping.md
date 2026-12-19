@@ -417,7 +417,7 @@ crate 쪽 view 가 **소유하지 않는 것**(=본체 wrapper 잔류): `egui::A
 
 footer에는 “Always open …” 체크박스를 두지 않는다. 파일 피커는 이번 열기만 처리하며 저장되는 연결 설정은 설정 › 핸들러에서 관리한다. 행 아이콘은 action이 여는 surface kind에서 고르고, 알 수 없으면 `file`을 쓴다. 이름은 선언된 이름을 우선하며 없으면 ID의 마지막 `/` 뒤 부분을 고정폭 글꼴로 표시한다.
 
-디자인의 “Footer — settled” 예제에는 기각한 체크박스 두 형태도 있지만 갤러리에는 확정한 footer만 표시한다. 그룹 라벨은 대문자·11px·색을 적용한다. 디자인 `FhGroup`의 자간 `0.06em`은 본체와 갤러리 모두 적용하지 않는다.
+디자인의 “Footer — settled” 예제에는 기각한 체크박스 두 형태도 있지만 갤러리에는 확정한 footer만 표시한다. 그룹 라벨은 대문자·11px·색과 디자인 `FhGroup`의 자간 `0.06em`을 적용한다. 대응 자간 토큰이 없어 본체와 갤러리가 공용 상수 `FH_GROUP_TRACKING_EM`을 읽는다.
 
 ## Overlays — plugins window
 

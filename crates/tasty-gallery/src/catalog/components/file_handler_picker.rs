@@ -105,7 +105,7 @@ pub fn draw_recent(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             ("groups", "Suggested → rule → Recent"),
-            ("group label", "11px uppercase, text-secondary"),
+            ("group label", "11px uppercase, +0.06em, text-secondary"),
             ("count", "mono, next to the label"),
             ("caption", "11px muted, one line"),
             ("recent meta", "origin · relative time"),

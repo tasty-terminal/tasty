@@ -3,9 +3,9 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::file_handler as fh_model;
 use tasty_ui_widgets::tokens::{
-    FH_EDGE_PAD_X, FH_EMPTY_PAD_Y, FH_FRAME_WIDTH, FH_GAP_SM, FH_HEADER_PAD_BOTTOM,
-    FH_HEADER_PAD_TOP, FH_ID_LINE_GAP, FH_LIST_FADE_HEIGHT, FH_LIST_MAX_HEIGHT, FH_LIST_PAD,
-    FH_RECENT_DIM_OPACITY, FH_ROW_GAP, FH_ROW_PAD_X, STRUCT_GAP_2,
+    FH_EDGE_PAD_X, FH_EMPTY_PAD_Y, FH_FRAME_WIDTH, FH_GAP_SM, FH_GROUP_TRACKING_EM,
+    FH_HEADER_PAD_BOTTOM, FH_HEADER_PAD_TOP, FH_ID_LINE_GAP, FH_LIST_FADE_HEIGHT,
+    FH_LIST_MAX_HEIGHT, FH_LIST_PAD, FH_RECENT_DIM_OPACITY, FH_ROW_GAP, FH_ROW_PAD_X, STRUCT_GAP_2,
 };
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, TagVariant, tag, tag_mono, tag_width};
 
@@ -461,7 +461,7 @@ fn fh_row(ui: &mut egui::Ui, theme: &Theme, r: &Row, sel: bool, dim: bool) {
     }
 }
 
-/// 그룹 제목과 개수, 설명. 디자인에 별도 자간 값이 없어 기본 자간을 사용한다.
+/// 그룹 제목과 개수, 설명. 제목 자간은 디자인 원본의 0.06em이다.
 fn fh_group(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -490,6 +490,9 @@ fn fh_group(
                 ui.label(
                     egui::RichText::new(label.to_uppercase())
                         .size(theme.font_size_caption.value())
+                        .extra_letter_spacing(
+                            theme.font_size_caption.scaled(FH_GROUP_TRACKING_EM).value(),
+                        )
                         .color(label_color.to_egui()),
                 );
                 ui.label(

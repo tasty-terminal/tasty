@@ -118,6 +118,9 @@ pub const FH_HEADER_PAD_BOTTOM: LogicalPx = LogicalPx(10.0);
 /// gap(`flexDirection: column, gap: 6`)과 그룹 라벨↔count 가로 gap.
 pub const FH_GAP_SM: LogicalPx = LogicalPx(6.0);
 
+/// 파일 핸들러 선택기 그룹 라벨의 자간(em, 디자인 FhGroup letterSpacing 0.06em). 대응 자간 토큰이 없다.
+pub const FH_GROUP_TRACKING_EM: f32 = 0.06;
+
 /// 목록 영역의 안쪽 여백. 디자인 `listStyle = { padding: 6 }`.
 pub const FH_LIST_PAD: LogicalPx = LogicalPx(6.0);
 

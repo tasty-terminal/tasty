@@ -6,9 +6,9 @@
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::file_handler as fh_model;
 use tasty_ui_widgets::tokens::{
-    FH_EDGE_PAD_X, FH_EMPTY_PAD_Y, FH_FRAME_WIDTH, FH_GAP_SM, FH_HEADER_PAD_BOTTOM,
-    FH_HEADER_PAD_TOP, FH_ID_LINE_GAP, FH_LIST_FADE_HEIGHT, FH_LIST_MAX_HEIGHT, FH_LIST_PAD,
-    FH_RECENT_DIM_OPACITY, FH_ROW_GAP, FH_ROW_PAD_X, STRUCT_GAP_2,
+    FH_EDGE_PAD_X, FH_EMPTY_PAD_Y, FH_FRAME_WIDTH, FH_GAP_SM, FH_GROUP_TRACKING_EM,
+    FH_HEADER_PAD_BOTTOM, FH_HEADER_PAD_TOP, FH_ID_LINE_GAP, FH_LIST_FADE_HEIGHT,
+    FH_LIST_MAX_HEIGHT, FH_LIST_PAD, FH_RECENT_DIM_OPACITY, FH_ROW_GAP, FH_ROW_PAD_X, STRUCT_GAP_2,
 };
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, TagVariant, tag, tag_mono, tag_width};
 use tasty_ui_widgets::{RowParent, RowState};
@@ -451,7 +451,7 @@ fn fallback_strip(ui: &mut egui::Ui, props: &FileHandlerPickerProps<'_>) {
     );
 }
 
-/// 그룹 제목·개수·설명. 디자인 원본에 그룹 제목의 자간 값이 없어 별도 자간은 적용하지 않는다.
+/// 그룹 제목·개수·설명. 제목 자간은 디자인 원본의 0.06em이다.
 fn group_head(ui: &mut egui::Ui, th: &Theme, head: &GroupHead<'_>) {
     egui::Frame::new()
         .inner_margin(egui::Margin {
@@ -473,6 +473,9 @@ fn group_head(ui: &mut egui::Ui, th: &Theme, head: &GroupHead<'_>) {
                 ui.label(
                     egui::RichText::new(head.label.to_uppercase())
                         .size(th.font_size_caption.value())
+                        .extra_letter_spacing(
+                            th.font_size_caption.scaled(FH_GROUP_TRACKING_EM).value(),
+                        )
                         .color(label_color),
                 );
                 ui.label(
@@ -1290,6 +1293,41 @@ mod tests {
         let expected = (room.value() / FH_TARGET_MONO_ADVANCE.value()).floor() as usize;
         assert!(expected > 1, "word {word_w:?}, room {room:?}");
         assert_eq!(budget, expected, "word {word_w:?}");
+    }
+
+    /// 그룹 라벨의 자간은 글자 크기의 0.06em이고 개수에는 자간이 없다.
+    #[test]
+    fn the_group_label_is_tracked_and_its_count_is_not() {
+        let th = test_theme();
+        let ctx = egui::Context::default();
+        let head = GroupHead {
+            label: "Suggested",
+            count: 3,
+            caption: None,
+            attention: false,
+        };
+        let mut tracked = Vec::new();
+        for _ in 0..2 {
+            let out = ctx.run(egui::RawInput::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| group_head(ui, &th, &head));
+            });
+            tracked = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => Some((
+                        t.galley.text().to_string(),
+                        t.galley.job.sections[0].format.extra_letter_spacing,
+                    )),
+                    _ => None,
+                })
+                .collect();
+        }
+        let em = th.font_size_caption.value() * 0.06;
+        assert_eq!(
+            tracked,
+            vec![("SUGGESTED".to_string(), em), ("3".to_string(), 0.0)]
+        );
     }
 
     /// 실제 앱 폰트로 경로 길이를 계산한다. 단일 글리프 폭과 글자 추가 시 증분의 차이도 확인한다.

@@ -568,8 +568,8 @@ max 를 이긴다(트리거가 320 보다 넓으면 트리거를 따른다). 행
 > 두 색이 `#313244` 로 동일했다). `popup_shell_fill_keeps_the_default_tag_visible`
 > 가 두 값이 갈린다는 것을 고정한다.
 
-> **전사되지 않은 디자인 속성 하나**: 그룹 라벨의 자간. 시안 `FhGroup` 은 `letterSpacing: 0.06em` 을
-> 선언하지만 본체와 갤러리는 대문자 · 11px · 색까지만 그리고 자간은 적용하지 않는다.
+> **그룹 라벨의 자간에는 대응 토큰이 없다.** 시안 `FhGroup` 의 `letterSpacing: 0.06em` 을 본체와 갤러리가
+> 공용 상수 `FH_GROUP_TRACKING_EM` 으로 적용한다.
 
 > **`FH_EDGE_PAD_X`(14) · `FH_HEADER_PAD_TOP`(14) · `FH_EMPTY_PAD_Y`(32)는 값이 스케일의
 > 어떤 토큰과 겹치지만 그 축이 아니다** — 14 는 `icon_glyph_size_sm`·`font_size_max` 와,
