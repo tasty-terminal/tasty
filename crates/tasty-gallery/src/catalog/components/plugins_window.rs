@@ -284,18 +284,11 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab) {
         egui::pos2(rect.max.x - pad_right - close, cy - close * 0.5),
         egui::vec2(close, close),
     );
-    CLOSE
-        .image(
-            theme.icon_glyph_size_md.value(),
-            theme.text_secondary_raised().to_egui(),
-        )
-        .paint_at(
-            ui,
-            egui::Rect::from_center_size(
-                close_rect.center(),
-                egui::Vec2::splat(theme.icon_glyph_size_md.value()),
-            ),
-        );
+    ui.scope_builder(egui::UiBuilder::new().max_rect(close_rect), |ui| {
+        tasty_ui_widgets::IconButton::new().show(ui, theme, &|ui, rect, color| {
+            CLOSE.image(rect.width(), color).paint_at(ui, rect);
+        });
+    });
 
     if !matches!(tab, Tab::Installed { .. }) {
         return;

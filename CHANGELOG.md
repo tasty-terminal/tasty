@@ -28,6 +28,7 @@
 - 워크스페이스 우클릭 메뉴의 ["카테고리로 이동"](docs/features/workspace-category/index.md)이 하위 메뉴로 펼쳐진다. 카테고리가 늘어도 메뉴가 길어지지 않으며, 옮길 다른 카테고리가 없으면 비활성으로 보인다. GTK 메뉴를 열 수 없는 Linux 환경에서는 전과 같이 비활성 머리글과 [평면 목록](docs/dev-guide/context-menu.md#하위-메뉴)으로 보인다.
 - [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)의 외관 단계에서 테마를 고르면 완료하기 전에 마법사가 바로 그 테마로 바뀐다. 다른 창과 저장된 설정은 완료할 때 바뀐다.
 - 플러그인 창의 ["플러그인 추가" 탭](docs/features/plugin-system/index.md)에서 취소 버튼은 취소할 것이 있을 때만 보인다. 취소하면 키보드 포커스가 경로 입력으로 간다.
+- 플러그인 창 헤더의 닫기(X)가 다른 아이콘 버튼과 같은 색과 포커스 표시를 쓰고 UI 배율을 따른다. Tab 키는 화면 순서대로 검색 입력 다음에 X로 간다.
 - 플러그인 창과 [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)에서 OS 인증에 한 번 성공하면 그 창을 닫을 때까지 같은 창의 설치·재설치·승인·제거에 인증을 다시 요청하지 않는다. IPC와 CLI 요청은 지금처럼 [매번 인증을 요청한다](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조).
 - 설정 › Appearance › Display의 [UI 배율](docs/features/settings/index.md#draft--save-모델)은 Save를 누르지 않아도 고르는 즉시 적용·저장된다. Cancel로 되돌아가지 않는다.
 - 플러그인 창의 [확인 필요 탭](docs/features/plugin-system/index.md)에서 미승인 플러그인의 설명이 "이 플러그인은 승인되지 않았습니다."로 짧아졌다. 실행되지 않는다는 안내와 설치 승인 도입 전에 설치한 플러그인에 관한 설명은 뺐다.

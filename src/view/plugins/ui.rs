@@ -440,15 +440,22 @@ pub fn draw_plugins_panel(
                         ui_state.active_tab = PluginsTab::Add;
                     }
 
-                    // 우측 클러스터 (오른쪽→왼쪽): X 닫기 → 검색 입력.
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if close_icon_button(ui, &th) {
-                            actions.push(PluginsAction::Close);
-                        }
-                        // 검색/필터는 목록이 있는 Installed 탭에서만 동작 (Add 탭은
-                        // 로컬 경로 설치 폼이라 필터 대상 목록이 없다).
-                        if ui_state.active_tab == PluginsTab::List {
-                            hspace(ui, th.spacing_sm);
+                    // 우측 클러스터: 검색 입력 → X 닫기. 자리는 오른쪽 끝에서 정하고, Tab 이 화면 순서를 따르도록
+                    // 왼쪽 것부터 만든다.
+                    let area = ui.available_rect_before_wrap();
+                    let ending_at = |right: f32| {
+                        egui::UiBuilder::new()
+                            .max_rect(area.with_max_x(right))
+                            .layout(egui::Layout::right_to_left(egui::Align::Center))
+                    };
+                    // X와 그 왼쪽 간격. 가로 item_spacing 에 `spacing_sm` 을 더한다.
+                    let close_w = tasty_ui_widgets::ControlSize::Md.height(&th)
+                        + ui.spacing().item_spacing.x
+                        + th.spacing_sm.value();
+                    // 검색/필터는 목록이 있는 Installed 탭에서만 동작 (Add 탭은
+                    // 로컬 경로 설치 폼이라 필터 대상 목록이 없다).
+                    if ui_state.active_tab == PluginsTab::List {
+                        ui.scope_builder(ending_at(area.right() - close_w), |ui| {
                             let edit = egui::TextEdit::singleline(&mut ui_state.filter)
                                 .hint_text(tasty_egui_theme::hint_text(
                                     &th,
@@ -456,6 +463,11 @@ pub fn draw_plugins_panel(
                                 ))
                                 .desired_width(th.field_width_lg.value());
                             ui.add(edit);
+                        });
+                    }
+                    ui.scope_builder(ending_at(area.right()), |ui| {
+                        if close_icon_button(ui, &th) {
+                            actions.push(PluginsAction::Close);
                         }
                     });
                 });
@@ -489,32 +501,13 @@ fn draw_header_divider(ui: &mut egui::Ui, th: &theme::Theme) {
         .rect_filled(rect, 0.0, th.separator.to_egui_premultiplied());
 }
 
-/// 헤더 우측 X 닫기 버튼 (IconButton). 클릭 시 true.
+/// 헤더 우측 X 닫기 버튼. 클릭 시 true.
 fn close_icon_button(ui: &mut egui::Ui, th: &theme::Theme) -> bool {
-    let size = 28.0;
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
-    if resp.is_pointer_button_down_on() {
-        ui.painter().rect_filled(
-            rect,
-            th.corner_radius.value(),
-            th.overlay_active().to_egui_premultiplied(),
-        );
-    } else if resp.hovered() {
-        ui.painter().rect_filled(
-            rect,
-            th.corner_radius.value(),
-            th.overlay_hover().to_egui_premultiplied(),
-        );
-    }
-    let color = if resp.hovered() {
-        egui::Color32::from(th.text_primary())
-    } else {
-        egui::Color32::from(th.text_muted())
-    };
-    let glyph = 16.0;
-    let icon_rect = egui::Rect::from_center_size(rect.center(), egui::vec2(glyph, glyph));
-    icons::CLOSE.image(glyph, color).paint_at(ui, icon_rect);
-    resp.clicked()
+    tasty_ui_widgets::IconButton::new()
+        .show(ui, th, &|ui, rect, color| {
+            icons::CLOSE.image(rect.width(), color).paint_at(ui, rect);
+        })
+        .clicked()
 }
 
 /// 디자인 pill 세그먼트 탭 한 개. active 면 surface-raised 배경 + inset border,
@@ -629,6 +622,8 @@ fn segment_tab(
 
 mod add;
 mod attention;
+#[cfg(test)]
+mod header_tests;
 mod list;
 #[cfg(test)]
 mod tests;

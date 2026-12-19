@@ -20,7 +20,7 @@ fn plugin(id: &str) -> PluginEntry {
 }
 
 /// 창 전체를 한 프레임 그린다. `events` 를 넣고, 그린 뒤 Esc 가 아직 남아 있는지 돌려준다.
-fn run_window(
+pub(super) fn run_window(
     ctx: &egui::Context,
     snapshot: &PluginsSnapshot,
     ui_state: &mut PluginsUiState,
