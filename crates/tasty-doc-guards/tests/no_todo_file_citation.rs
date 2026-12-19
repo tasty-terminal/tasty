@@ -38,7 +38,7 @@ const ALLOWLIST: &[(&str, &[&str])] = &[
 type Finder = fn(&str) -> Option<String>;
 const PATTERNS: &[(&str, &str, Finder)] = &[
     ("P1", "번호 인용", find_p1),
-    ("P2", "conductor 번호 인용", find_p2),
+    ("P2", "분류별 번호 인용", find_p2),
     ("P3", "경로 인용", find_p3),
     ("P4", "디자인 changelog slug", find_p4),
     ("P5", "앵커 슬러그 번호", find_p5),
@@ -49,7 +49,7 @@ const PATTERNS: &[(&str, &str, Finder)] = &[
     ("P10", "회차 번호", find_p10),
 ];
 
-/// 제외할 파일·디렉터리 이름. worktree의 .git은 파일일 수도 있다.
+/// 제외할 파일·디렉터리 이름. `.git`은 파일일 수도 있다.
 const PRUNE_DIRS: &[&str] = &[
     "target",
     "dist",
@@ -96,9 +96,6 @@ fn is_pruned_dir(path: &Path, name: &str) -> bool {
         || tasty_doc_guards::is_build_cache_dir(path)
         || tasty_doc_guards::is_official_plugin_fixtures_dir(path)
 }
-
-/// 금지되는 하위 디렉토리 — 이 넷 뒤에 오는 경로만 P3 가 잡는다.
-const FORBIDDEN_SUBDIRS: &[&str] = &["todo-conductor", "todo", "plans", "conductor"];
 
 /// 이름 **바로 앞** 에 붙는 홈 경로 접두. 경로 구분자 한 겹은 벗기고 본다.
 const HOME_PREFIXES: &[&str] = &["~", "$home", "%userprofile%"];
@@ -193,19 +190,26 @@ fn korean_ordinal_start(line: &str, todo_at: usize) -> Option<usize> {
     (num_start < digits.len()).then_some(num_start)
 }
 
-/// P2 — `todo-conductor`(대소문자 무시) + 구분자 런 + 숫자.
+/// P2 — 접두사 뒤에 영문 분류명과 번호가 붙은 인용을 찾는다.
 fn find_p2(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
     let bytes = lower.as_bytes();
-    let needle = "todo-conductor";
+    let needle = "todo-";
     let mut from = 0;
     while let Some(pos) = lower[from..].find(needle) {
         let start = from + pos;
-        let i = skip_run(bytes, start + needle.len(), b" \t/_-");
+        let label = start + needle.len();
+        from = label;
+        while bytes.get(from).is_some_and(u8::is_ascii_alphabetic) {
+            from += 1;
+        }
+        if from == label {
+            continue;
+        }
+        let i = skip_run(bytes, from, b" \t/_-");
         if let Some(end) = digits_end(bytes, i) {
             return Some(line[start..end].to_string());
         }
-        from = start + needle.len();
     }
     None
 }
@@ -223,10 +227,11 @@ fn find_p3(line: &str) -> Option<String> {
         if after == from {
             continue; // 폴더 이름 뒤에 경로 구분자가 없다 — 하위 인용이 아니다.
         }
-        if let Some(sub) = FORBIDDEN_SUBDIRS
-            .iter()
-            .find(|s| lower[after..].starts_with(**s))
-        {
+        let sub = lower[after..]
+            .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'))
+            .next()
+            .unwrap_or_default();
+        if !sub.is_empty() && sub != "temp" {
             return Some(format!("{dir}/{sub}"));
         }
     }
@@ -533,7 +538,7 @@ fn gather(path: &Path, root: &Path, out: &mut Vec<PathBuf>) {
             .unwrap_or_else(|e| panic!("디렉토리 항목을 읽지 못했다: {} — {e}", path.display()));
         let p = entry.path();
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        // worktree의 .git은 파일일 수 있어 종류를 확인하기 전에 이름으로 제외한다.
+        // `.git`은 파일일 수 있어 종류를 확인하기 전에 이름으로 제외한다.
         if is_pruned(name) {
             continue;
         }
@@ -706,25 +711,25 @@ fn p1_catches_bracketed_ticket_numbers() {
 }
 
 #[test]
-fn p2_catches_conductor_ticket_numbers() {
+fn p2_catches_category_ticket_numbers() {
     assert_eq!(
-        find_p2(fx!("todo-conductor", "/12 참조")),
-        Some(fx!("todo-conductor", "/12").into())
+        find_p2(fx!("todo-sample", "/12 참조")),
+        Some(fx!("todo-sample", "/12").into())
     );
     assert_eq!(
-        find_p2(fx!("TODO-CONDUCTOR", " 3")),
-        Some(fx!("TODO-CONDUCTOR", " 3").into())
+        find_p2(fx!("TODO-SAMPLE", " 3")),
+        Some(fx!("TODO-SAMPLE", " 3").into())
     );
     assert_eq!(
-        find_p2(fx!("todo-conductor", "//12")),
-        Some(fx!("todo-conductor", "//12").into())
+        find_p2(fx!("todo-sample", "//12")),
+        Some(fx!("todo-sample", "//12").into())
     );
     assert_eq!(
-        find_p2(fx!("todo-conductor", "  12")),
-        Some(fx!("todo-conductor", "  12").into())
+        find_p2(fx!("todo-sample", "  12")),
+        Some(fx!("todo-sample", "  12").into())
     );
-    assert_eq!(find_p2("todo-conductor 디렉토리"), None);
-    assert_eq!(find_p2("todo-conductor#12"), None);
+    assert_eq!(find_p2("todo-sample 디렉토리"), None);
+    assert_eq!(find_p2("todo-sample#12"), None);
 }
 
 #[test]
@@ -740,6 +745,10 @@ fn p3_catches_workspace_subdir_paths() {
     assert_eq!(
         find_p3(fx!("claude", "-workspace//todo", "/3.md")),
         Some(fx!("claude", "-workspace/todo").into())
+    );
+    assert_eq!(
+        find_p3(fx!("claude", "-workspace/sample/run.md")),
+        Some(fx!("claude", "-workspace/sample").into())
     );
     assert_eq!(find_p3(fx!("claude", "-workspace/temp/x.png")), None);
 }
@@ -763,7 +772,7 @@ fn p5_catches_anchor_slug_number() {
     assert!(find_p5(fx!("[링크](x.md#a-todo", "-12-b)")).is_some());
     assert!(find_p5(fx!("[링크](x.md#a-TODO", "-12-b)")).is_some());
     assert!(find_p5(fx!("[링크](x.md#a-todo", "--12)")).is_some());
-    assert_eq!(find_p5("[링크](x.md#todo-conductor-notes)"), None);
+    assert_eq!(find_p5("[링크](x.md#todo-sample-notes)"), None);
     assert_eq!(find_p5(fx!("[링크](x.md#todo", "12)")), None);
     assert_eq!(find_p5("# 평범한 마크다운 제목"), None);
 }
@@ -860,7 +869,7 @@ fn p7_catches_prose_todo_but_not_task_markers() {
         Some("TODO".into())
     );
     assert_eq!(
-        find_p7("/// (conductor-scoped — a separate TODO if needed)."),
+        find_p7("/// (module-scoped — a separate TODO if needed)."),
         Some("TODO".into())
     );
     assert_eq!(
@@ -978,7 +987,7 @@ fn scan_target_covers_scripts_ci_and_root_docs() {
     ));
 }
 
-/// worktree와 일반 checkout의 .git 형태가 다르므로 합성 파일로 이름 제외를 검사한다.
+/// `.git`이 파일인 경우도 있으므로 합성 파일로 이름 제외를 검사한다.
 #[test]
 fn pruning_is_by_name_not_by_kind() {
     let scratch = tasty_doc_guards::temp_scratch::Scratch::new("todo-prune");

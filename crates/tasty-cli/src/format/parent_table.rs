@@ -179,7 +179,7 @@ mod tests {
                 "n104",
                 "lane-b",
                 "exited",
-                "/work/repo-b/wt-01",
+                "/work/repo-b/dir-01",
                 "-",
             ],
             [
@@ -187,7 +187,7 @@ mod tests {
                 "n104",
                 "-",
                 "idle",
-                "/work/repo-a/wt-02",
+                "/work/repo-a/dir-02",
                 "2026-01-05T11:58:12Z",
             ],
             [
@@ -195,7 +195,7 @@ mod tests {
                 "-",
                 "lane-a",
                 "active",
-                "/work/repo-a/wt-01",
+                "/work/repo-a/dir-01",
                 "2026-01-05T11:40:00Z",
             ],
         ];
@@ -216,9 +216,9 @@ mod tests {
             table,
             "| id | parents | nickname | state | cwd | last_report_at |\n\
              |---|---|---|---|---|---|\n\
-             | n104 | - | lane-a | active | /work/repo-a/wt-01 | 2026-01-05T11:40:00Z |\n\
-             | n230 | n104 | - | idle | /work/repo-a/wt-02 | 2026-01-05T11:58:12Z |\n\
-             | n587 | n104 | lane-b | exited | /work/repo-b/wt-01 | - |\n"
+             | n104 | - | lane-a | active | /work/repo-a/dir-01 | 2026-01-05T11:40:00Z |\n\
+             | n230 | n104 | - | idle | /work/repo-a/dir-02 | 2026-01-05T11:58:12Z |\n\
+             | n587 | n104 | lane-b | exited | /work/repo-b/dir-01 | - |\n"
         );
     }
 

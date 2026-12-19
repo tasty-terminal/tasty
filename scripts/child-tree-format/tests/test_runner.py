@@ -254,11 +254,11 @@ class Failures(Base):
     def test_the_warning_option_continues_and_notes_a_later_warning(self):
         first = self.stop_on_seven_day_warning()
         before = self.raw()[-1]["windows"]
-        self.assertEqual(runner.resume(self.data, "pilot", None, {"proposal": "L0"}, "director", "the reason"), 0)
+        self.assertEqual(runner.resume(self.data, "pilot", None, {"proposal": "L0"}, "reviewer", "the reason"), 0)
         entry = self.log()[-1]
         self.assertEqual(
             (entry["kind"], entry["allow_warning"], entry["approved_by"], entry["warning_reason"]),
-            ("resume", True, "director", "the reason"),
+            ("resume", True, "reviewer", "the reason"),
         )
         self.assertEqual(entry["warned_windows"]["seven_day"]["status"], "allowed_warning")
         self.assertEqual(runner.run(self.config()), 0)
@@ -271,7 +271,7 @@ class Failures(Base):
 
     def test_without_the_option_a_seven_day_warning_is_refused_as_before(self):
         self.stop_on_seven_day_warning()
-        self.assertEqual(runner.resume(self.data, "pilot", None, {"proposal": "stop"}, "director"), 1)
+        self.assertEqual(runner.resume(self.data, "pilot", None, {"proposal": "stop"}, "reviewer"), 1)
         self.assertEqual(self.log()[-1]["kind"], "resume_refused")
         self.assertNotIn("allow_warning", self.log()[-1])
         self.assertEqual(runner.run(self.config()), 3)
@@ -280,7 +280,7 @@ class Failures(Base):
         first = next(i for i, r in enumerate(self.rows()) if MODELS[r["model"]]["cli"] == "claude")
         self.scenarios(["normal"] * first + ["allowed_warning"])
         self.assertEqual(runner.run(self.config()), 3)
-        self.assertEqual(runner.resume(self.data, "pilot", None, {"proposal": "L0"}, "director", "the reason"), 1)
+        self.assertEqual(runner.resume(self.data, "pilot", None, {"proposal": "L0"}, "reviewer", "the reason"), 1)
         self.assertEqual(self.log()[-1]["kind"], "resume_refused")
         self.assertEqual(self.log()[-1]["warning_reason"], "the reason")
 
@@ -290,7 +290,7 @@ class Failures(Base):
         usage.write_text('{"proposal": "L0"}', encoding="utf-8")
         with contextlib.redirect_stderr(io.StringIO()):
             code = runner.main(["--data", str(self.data), "resume", "--phase", "pilot", "--usage", str(usage),
-                                "--approved-by", "director", "--allow-warning", " "])
+                                "--approved-by", "reviewer", "--allow-warning", " "])
         self.assertEqual(code, 2)
 
     def test_a_resume_on_an_unread_window_needs_a_named_person(self):

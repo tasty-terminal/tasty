@@ -25,7 +25,7 @@ MARKERS = {
 }
 PRIVATE_TERM = "acme-hidden-" + "name"
 NICKNAME = "fix the " + "secret_widget" + " thing"
-CWD_PART = "acme-" + "worktree-7"
+CWD_PART = "acme-" + "sample-7"
 
 
 def quiet(argv, stdin=None):

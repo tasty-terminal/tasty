@@ -1758,7 +1758,11 @@ mod tests {
     fn try_acquire_lease_pool_fixed_distributes_distinct_resources_and_defers() {
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx);
-        let candidates = vec!["wt-1".to_string(), "wt-2".to_string(), "wt-3".to_string()];
+        let candidates = vec![
+            "slot-1".to_string(),
+            "slot-2".to_string(),
+            "slot-3".to_string(),
+        ];
 
         let mut got = Vec::new();
         for i in 0..3 {
@@ -1798,7 +1802,11 @@ mod tests {
     fn try_acquire_lease_pool_elastic_unbounded_synthesizes_beyond_candidates() {
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx);
-        let candidates = vec!["wt-1".to_string(), "wt-2".to_string(), "wt-3".to_string()];
+        let candidates = vec![
+            "slot-1".to_string(),
+            "slot-2".to_string(),
+            "slot-3".to_string(),
+        ];
 
         let mut got = Vec::new();
         for i in 0..5 {
@@ -1828,7 +1836,11 @@ mod tests {
     fn try_acquire_lease_pool_elastic_max_candidates_caps_synthesis() {
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx);
-        let candidates = vec!["wt-1".to_string(), "wt-2".to_string(), "wt-3".to_string()];
+        let candidates = vec![
+            "slot-1".to_string(),
+            "slot-2".to_string(),
+            "slot-3".to_string(),
+        ];
 
         let mut acquired = 0;
         for i in 0..6 {
@@ -2241,7 +2253,7 @@ mod tests {
         let ipc = scripted_ipc::install(
             &ctx,
             vec![scripted_ipc::Step::Reply(Box::new(|cmd| {
-                assert_eq!(cmd.request.params.get("cwd"), Some(&json!("wt-1")));
+                assert_eq!(cmd.request.params.get("cwd"), Some(&json!("slot-1")));
                 json!({ "ok": true })
             }))],
             false,
@@ -2258,7 +2270,7 @@ mod tests {
             state: tasty_agent::TaskState::Ready,
             depends_on: vec![],
             on_failure: OnFailure::Abort,
-            metadata: json!({ "lease": { "candidates": ["wt-1"] } }),
+            metadata: json!({ "lease": { "candidates": ["slot-1"] } }),
             result: None,
             created_at: 0,
             started_at: None,
@@ -2288,7 +2300,7 @@ mod tests {
     fn release_permit_returns_pool_resource_for_next_holder() {
         let (_td, ctx) = fresh_ctx();
         let mut exec = HostExecutor::new(ctx);
-        let candidates = vec!["wt-1".to_string()];
+        let candidates = vec!["slot-1".to_string()];
 
         let mut task_a = mk_run_task("t-rel-a", vec!["true"]);
         task_a.metadata = json!({ "lease": { "candidates": candidates } });
@@ -2304,7 +2316,7 @@ mod tests {
         assert_eq!(exec.try_acquire_lease(&task_b).unwrap(), Some(true));
         assert_eq!(
             exec.held_leases.get(&task_b.id).unwrap().1,
-            "wt-1".to_string()
+            "slot-1".to_string()
         );
     }
 }

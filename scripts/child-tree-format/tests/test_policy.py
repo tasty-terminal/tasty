@@ -218,14 +218,14 @@ ALLOW = {"kind": "resume", "allow_warning": True, "calls_seen": 1}
 
 
 class WarningOption(unittest.TestCase):
-    def decide(self, records, usage=True, by="director", log=()):
+    def decide(self, records, usage=True, by="reviewer", log=()):
         return policy.resume_decision(policy.replay(records, log), 5, usage, by, allow_warning=True)
 
     def test_a_seven_day_warning_resumes_and_keeps_the_real_status(self):
         allowed, values = self.decide([warned("a", "seven_day")])
         self.assertTrue(allowed)
         self.assertEqual(values["abort_reason"], "allowed_warning")
-        self.assertEqual(values["approved_by"], "director")
+        self.assertEqual(values["approved_by"], "reviewer")
         self.assertEqual(values["warned_windows"]["seven_day"]["status"], "allowed_warning")
 
     def test_a_named_person_and_the_table_are_still_needed(self):
@@ -234,7 +234,7 @@ class WarningOption(unittest.TestCase):
 
     def test_without_the_option_the_warning_table_still_refuses(self):
         ledger = policy.replay([warned("a", "seven_day")])
-        self.assertFalse(policy.resume_decision(ledger, 5, False, "director")[0])
+        self.assertFalse(policy.resume_decision(ledger, 5, False, "reviewer")[0])
 
     def test_other_warnings_and_stops_refuse_the_option(self):
         cases = {
@@ -251,13 +251,13 @@ class WarningOption(unittest.TestCase):
     def test_only_the_warning_stop_can_use_its_windows(self):
         windows = {"seven_day": {"status": "allowed_warning"}}
         ledger = policy.Ledger(abort="usage_unit_suspect", abort_values={"windows": windows})
-        self.assertFalse(policy.resume_decision(ledger, 5, True, "director", allow_warning=True)[0])
+        self.assertFalse(policy.resume_decision(ledger, 5, True, "reviewer", allow_warning=True)[0])
 
     def test_a_rise_refuses_the_option(self):
         log = [approval({"claude": 10.0, "codex": None})]
         ledger = policy.replay([raw("a", seven=20.0)], log)
         self.assertEqual(ledger.abort, "u_exceeded")
-        self.assertFalse(policy.resume_decision(ledger, 5, True, "director", allow_warning=True)[0])
+        self.assertFalse(policy.resume_decision(ledger, 5, True, "reviewer", allow_warning=True)[0])
 
     def test_the_tool_violation_stop_refuses_the_option(self):
         records = [raw("a", tools=1), raw("a", tools=1)]

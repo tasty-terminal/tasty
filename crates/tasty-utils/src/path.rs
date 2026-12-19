@@ -271,8 +271,8 @@ mod tests {
     #[cfg(windows)]
     fn strips_verbatim_disk_prefix() {
         assert_eq!(
-            strip_verbatim_prefix(r"\\?\E:\workspace\tasty\.worktree\wt-1"),
-            r"E:\workspace\tasty\.worktree\wt-1"
+            strip_verbatim_prefix(r"\\?\E:\workspace\tasty\samples\demo"),
+            r"E:\workspace\tasty\samples\demo"
         );
     }
 

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// 안 읽은 메시지가 남아 있을 때 같은 surface에 다시 알리는 최소 간격.
-/// 여러 lane이 한 conductor에 연달아 보고해도 받는 Claude에 프롬프트가 쌓이지 않게 하면서,
+/// 여러 발신자가 같은 surface로 연달아 메시지를 보내도 알림이 쌓이지 않게 하면서,
 /// 받는 쪽이 첫 줄을 놓쳤을 때(세션 시작 전에 온 줄 등) 1분 안에는 다시 깨우도록 정한 값이다.
 pub(crate) const QUEUE_NOTICE_REPEAT: Duration = Duration::from_secs(60);
 

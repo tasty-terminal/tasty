@@ -218,7 +218,7 @@ fn context_strip(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect) {
     cui.label(egui::RichText::new("·").color(theme.text_disabled().to_egui()));
     mono_label(
         &mut cui,
-        "conductor/mesh-b3",
+        "feature/mesh-b3",
         theme.font_size_term_sm.value(),
         theme.text_secondary(),
     );
@@ -226,7 +226,7 @@ fn context_strip(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect) {
     ui.painter().text(
         egui::pos2(rect.right() - pad, rect.center().y),
         egui::Align2::RIGHT_CENTER,
-        "~/work/tasty/.worktree/wt-3",
+        "~/work/preview",
         egui::FontId::monospace(theme.font_size_caption.value()),
         theme.text_muted().to_egui(),
     );

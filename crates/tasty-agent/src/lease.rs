@@ -21,7 +21,7 @@
 //!
 //! acquire_any는 후보 중 하나를 배정한다. 단일 acquire와 같은 lease 키를 사용한다.
 //! 단일 충돌의 LeaseConflict와 후보 소진 오류는 서로 다른 응답이므로 두 API를 유지한다.
-//! 이름을 배정할 뿐 실제 파일이나 Git 워크트리를 만들지는 않는다.
+//! 저장소는 이름을 배정하고 호출자는 실제 자원을 준비한다.
 //!
 //! 두 서브모드:
 //! - **fixed** (기본, `elastic` 생략): 주어진 `candidates` 안에서만 순회.
@@ -689,7 +689,7 @@ mod tests {
     fn acquire_any_fixed_distributes_distinct_resources_and_blocks_when_exhausted() {
         let (_td, mut mem) = fresh();
         let mut store = LeaseStore::new(&mut mem, "_host");
-        let pool = candidates(&["wt-1", "wt-2", "wt-3"]);
+        let pool = candidates(&["slot-1", "slot-2", "slot-3"]);
         let mut got = Vec::new();
         for i in 0..3 {
             let o = store
@@ -751,7 +751,7 @@ mod tests {
     fn acquire_any_fixed_idempotent_same_holder_returns_same_resource() {
         let (_td, mut mem) = fresh();
         let mut store = LeaseStore::new(&mut mem, "_host");
-        let pool = candidates(&["wt-1", "wt-2"]);
+        let pool = candidates(&["slot-1", "slot-2"]);
         let o1 = store
             .acquire_any(1, &pool, "h0", Some(500), LeaseMode::Block, None, 1000)
             .unwrap();
@@ -773,7 +773,7 @@ mod tests {
     fn acquire_any_elastic_unbounded_synthesizes_beyond_fixed_candidates() {
         let (_td, mut mem) = fresh();
         let mut store = LeaseStore::new(&mut mem, "_host");
-        let pool = candidates(&["wt-1", "wt-2", "wt-3"]);
+        let pool = candidates(&["slot-1", "slot-2", "slot-3"]);
         let elastic = ElasticSpec::default(); // {} — 무제한.
         let mut got = Vec::new();
         for i in 0..5 {
@@ -810,7 +810,7 @@ mod tests {
     fn acquire_any_elastic_max_candidates_caps_synthesis() {
         let (_td, mut mem) = fresh();
         let mut store = LeaseStore::new(&mut mem, "_host");
-        let pool = candidates(&["wt-1", "wt-2", "wt-3"]);
+        let pool = candidates(&["slot-1", "slot-2", "slot-3"]);
         let elastic = ElasticSpec {
             max_candidates: Some(4),
             overflow_prefix: None,
@@ -845,9 +845,9 @@ mod tests {
     fn acquire_any_elastic_reuses_released_synthesized_candidate() {
         let (_td, mut mem) = fresh();
         let mut store = LeaseStore::new(&mut mem, "_host");
-        let pool = candidates(&["wt-1"]);
+        let pool = candidates(&["slot-1"]);
         let elastic = ElasticSpec::default();
-        // wt-1 을 채우고, 2번째 holder 가 합성 자원을 받는다.
+        // slot-1을 채우고, 2번째 holder 가 합성 자원을 받는다.
         store
             .acquire_any(1, &pool, "h0", None, LeaseMode::Block, Some(&elastic), 1000)
             .unwrap();

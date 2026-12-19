@@ -139,7 +139,7 @@ mod tests {
             u32::MAX
         );
 
-        let e = require_u32(&json!({ "s": "conductor" }), "s", &id()).unwrap_err();
+        let e = require_u32(&json!({ "s": "bad-id" }), "s", &id()).unwrap_err();
         let m = format!("{e:?}");
         assert!(m.contains("32 bits"), "{m}");
         assert!(!m.contains("missing"), "값이 왔는데 없다고 답한다: {m}");

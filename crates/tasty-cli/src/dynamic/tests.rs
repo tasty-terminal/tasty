@@ -306,7 +306,7 @@ fn stdin_json_non_numeric_value_for_a_number_flag_is_rejected() {
     let g = spawn_group(&entry);
 
     for bad in [
-        serde_json::json!({ "surface": "conductor" }),
+        serde_json::json!({ "surface": "bad-id" }),
         serde_json::json!({ "surface": 1.5 }),
         serde_json::json!({ "surface": true }),
         serde_json::json!({ "surface": { "id": 1 } }),
@@ -333,7 +333,7 @@ fn stdin_json_does_not_override_a_value_the_cli_already_gave() {
     let mut params = Map::new();
     params.insert("surface".into(), Value::from(7u32));
     params.insert("prompt".into(), Value::String("hi".into()));
-    let stdin = serde_json::json!({ "surface": "conductor", "prompt": "bye" });
+    let stdin = serde_json::json!({ "surface": "bad-id", "prompt": "bye" });
     merge_stdin_params(&mut params, g, &stdin).expect("CLI 값이 우선이라 통과한다");
     assert_eq!(params.get("surface"), Some(&Value::from(7u32)));
     assert_eq!(params.get("prompt"), Some(&Value::String("hi".into())));
@@ -357,7 +357,7 @@ fn non_numeric_value_for_a_number_flag_is_rejected_not_dropped() {
     // 이유: 다른 시험과 같은 OnceLock 초기값을 사용해 번역 로드 순서에 의존하지 않는다.
     tasty_i18n::init("en");
     let entries = vec![sample_entry()];
-    let m = parse(&["codex", "spawn", "--surface", "conductor", "--prompt", "hi"]);
+    let m = parse(&["codex", "spawn", "--surface", "bad-id", "--prompt", "hi"]);
     let err = matches_to_request(&entries, &[], &m, &mut |_| false)
         .expect_err("비수치 --surface 는 오류여야 한다");
     let msg = err.to_string();
@@ -369,7 +369,7 @@ fn non_numeric_value_for_a_number_flag_is_rejected_not_dropped() {
         msg.contains("surface"),
         "어느 플래그인지 담아야 한다: {msg}"
     );
-    assert!(msg.contains("conductor"), "받은 값을 담아야 한다: {msg}");
+    assert!(msg.contains("bad-id"), "받은 값을 담아야 한다: {msg}");
 }
 
 #[test]
@@ -390,7 +390,7 @@ fn an_out_of_range_number_is_not_reported_as_a_non_number() {
     );
 
     // 대우 — 진짜 숫자가 아닌 것은 종전 문구 그대로다.
-    let m = parse(&["codex", "spawn", "--surface", "conductor", "--prompt", "hi"]);
+    let m = parse(&["codex", "spawn", "--surface", "bad-id", "--prompt", "hi"]);
     let msg = matches_to_request(&entries, &[], &m, &mut |_| false)
         .expect_err("비수치는 오류")
         .to_string();

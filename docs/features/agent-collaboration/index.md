@@ -163,8 +163,8 @@ Claude / Codex 자식을 **띄우고 그 완료를 기다리는 일**을 Task DA
 ```sh
 tasty agent task-create --workspace 1 --name spawn-worker \
   --command '{"kind":"custom","ipc_method":"claude.spawn",
-              "params":{"surface_id":560,"workspace":"wt-11",
-                        "cwd":"/home/me/work/wt-11","prompt":"이 디렉토리의 테스트를 고쳐라"}}'
+              "params":{"surface_id":560,"workspace":"11",
+                        "cwd":"/home/me/work/sample","prompt":"이 디렉토리의 테스트를 고쳐라"}}'
 ```
 
 **`poll` 을 주지 않는 것이 요점이다.** 두 plugin 이 자기 매니페스트에 `[[contributes.completion_strategy]]` 를 선언하면서 `default_for_methods` 로 자기 `spawn`/`tell` 메서드를 지목해 두었으므로, 러너가 dispatch 시점에 그 전략을 자동으로 집어 폴링 모드로 전이한다. 전략이 없으면(= 해당 plugin 이 비활성이면) `custom` 노드는 dispatch 성공 즉시 `Succeeded` 가 되므로, 자식이 도는 동안 기다려주지 않는다.

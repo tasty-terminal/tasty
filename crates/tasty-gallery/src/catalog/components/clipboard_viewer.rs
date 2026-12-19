@@ -34,7 +34,7 @@ const SEGMENTED_TYPES: &[(MockGlyph, &str)] = &[(icons::TEXT_LEFT, "Text"), (ico
 /// body well 안 mono 미리보기 샘플 — 현재 클립보드 text 표현.
 const PREVIEW: &[&str] = &[
     "cargo build -p tasty-gallery",
-    "git switch wt-5/T8-code",
+    "git switch feature/search",
     "tasty read screen --surface 3",
 ];
 

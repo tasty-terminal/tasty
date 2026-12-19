@@ -126,7 +126,7 @@ v1 task 는 회차 id 가 없어 상태만 본다. 시작 뒤 handle 저장이 �
 > 자식 에이전트 예 — **`poll` 을 아예 생략한다.** claude plugin 매니페스트가 `claude.spawn` 을 `default_for_methods` 로 지목한 전략을 이미 선언해 두었으므로, dispatch 시 `resolve_default_for_method` 가 그것을 집어 `PolledDispatch` 로 전이한다(위 표의 `poll: None` 행). 자식이 terminal 상태에 도달할 때까지 러너가 대신 기다린다:
 > ```json
 > {"kind":"custom","ipc_method":"claude.spawn",
->  "params":{"surface_id":560,"workspace":"wt-11","cwd":"/home/me/work/wt-11",
+>  "params":{"surface_id":560,"workspace":"11","cwd":"/home/me/work/sample",
 >            "prompt":"이 디렉토리의 테스트를 고쳐라"}}
 > ```
 > `params.surface_id` 는 **부모** surface(자식을 매달 대상)이고, spawn 응답의 `child_surface_id` 가 `map_from_response` 로 poll 호출의 파라미터가 된다. `codex.spawn` 도 같은 모양이며, 두 plugin 의 전략 값 차이(poll 파라미터 키 이름 · 상태 목록)는 [features/agent-collaboration §자식 에이전트를 DAG 노드로](../features/agent-collaboration/index.md#자식-에이전트를-dag-노드로) 참조. 해당 plugin 이 비활성이면 전략이 레지스트리에 없으므로 `poll` 생략은 `CustomImmediate`(= dispatch 성공 즉시 Succeeded)로 떨어진다.
@@ -575,14 +575,14 @@ tasty agent semaphore-list --workspace 1
 
 ### 자원 풀 배정 (lease pool — `candidates`/`elastic`)
 
-`Semaphore`(동시성 제한)는 "몇 개까지"만 표현한다 — 어느 task 가 어느 슬롯을 받았는지는 알 수 없다. `Lease` pool 모드는 "N개 후보(예: `wt-1..wt-N` 워크트리) 중 하나를 배정받고, dispatch된 task 가 실제로 어느 걸 받았는지 알아야" 하는 시나리오(worktree pool 등)를 표현한다. `task.metadata.lease` 를 아래처럼 확장한다:
+`Semaphore`는 동시 실행 수를 제한한다. 각 task가 어느 자원을 배정받았는지도 알아야 할 때는 `Lease` pool을 쓴다. `task.metadata.lease`에 후보 목록을 지정하면 그중 하나를 배정한다.
 
 ```jsonc
 {
   "lease": {
-    "candidates": ["wt-1", "wt-2", "wt-3"],   // resource(단일 문자열) 대신 후보 배열
+    "candidates": ["slot-1", "slot-2", "slot-3"],   // resource(단일 문자열) 대신 후보 배열
     "holder": "...", "ttl_ms": 0, "mode": "block",  // 기존 필드와 동일 의미
-    "elastic": { "max_candidates": 4, "overflow_prefix": "wt-overflow-" }  // 생략하면 fixed
+    "elastic": { "max_candidates": 4, "overflow_prefix": "slot-overflow-" }  // 생략하면 fixed
   }
 }
 ```
@@ -594,7 +594,7 @@ tasty agent semaphore-list --workspace 1
 - **fixed**(`elastic` 생략, 기본): `candidates` 안에서만 순회한다. 전부 점유 중이면 `mode` 에 따라 실패(`fail`) 또는 대기(`block` → Deferred, 다음 tick 재시도).
 - **elastic**(`elastic: {...}` — 빈 객체 `{}` 도 opt-in으로 인정): candidates 가 전부 소진되면 `overflow_prefix + N` 형태의 새 후보 이름을 store 가 원자적으로 합성해 즉시 배정한다. `max_candidates` 를 주면 그 상한(고정 candidates 개수 + 합성된 개수)까지만 증설하고, 넘으면 fixed 와 동일하게 대기한다.
 
-elastic은 store에서 새 자원 이름을 배정한다. 실제 워크트리나 디렉터리는 만들지 않는다.
+elastic은 새 자원 이름을 배정한다. 실제 자원은 task가 준비한다.
 다만 호출자가 그 이름을 받아 자원을 생성하면 추가 비용이 생기므로 자동 증설은 명시적으로
 선택해야 한다. 기본 fixed 모드는 선언한 후보 안에서만 배정한다.
 
@@ -607,9 +607,9 @@ elastic은 store에서 새 자원 이름을 배정한다. 실제 워크트리나
 - `TaskCommand::Run`: `cwd` 가 `None` 이면 곧장 그 resource 경로로 채운다(가장 흔한 용법 — "이 후보에서 실행해라"). `cwd`/`command` 인자 안에 `${lease.resource}` placeholder 가 있으면 그 부분만 실제 resource 로 치환한다(원래 값을 통째로 덮지 않음).
 - `TaskCommand::Custom.params`: JSON 트리 전체를 재귀적으로 훑어 문자열 값 안의 `${lease.resource}` 를 치환한다(예: `claude.spawn` 의 `cwd` 파라미터).
 - `${lease.resource}` 는 두 placeholder 중 하나다 — 선행 task 의 출력을 파라미터로 넘기는 `${task.<id>.output<pointer>}` 는 위 "선행 task 출력을 파라미터로 넘기기" 참조. 둘은 같은 dispatch 지점에서 lease → 출력 순으로 적용된다.
-- elastic 으로 새로 합성된 이름이 가리키는 실제 워크트리를 만드는 건(예: `git worktree add`) task 의 Run 커맨드 쪽 자원 생성 책임이다 — lease primitive 는 포트/임시디렉토리/GPU 슬롯 등에도 쓰이는 범용 도구라 워크트리 특화 side-effect 를 store 안에 넣지 않는다.
+- 배정된 이름에 해당하는 자원의 생성과 정리는 workflow 작성자가 스크립트에 정의한다.
 
-**주의 — `cwd` 를 배정된 resource 로 직접 채우는 방식은 elastic 자원 생성과 함께 쓸 수 없다.** `cwd` 는 프로세스 spawn(`chdir`)이 그 경로로 실제로 이동을 시도하는 시점에 적용되는데, 이 chdir 은 커맨드가 실행되기 **이전에** OS 레벨에서 일어난다 — 아직 디스크에 없는 합성 경로를 `cwd` 로 주면 `Run spawn 'sh': No such file or directory` 로 spawn 자체가 즉시 실패하고, `command` 안에 `mkdir -p` 를 아무리 앞세워도 그 스크립트도 실행되지 못한다. 자원 생성이 필요하면 `cwd` 는 항상 존재하는 고정 경로(예: `/tmp`, 부모 워크트리 루트)로 지정해 두고, `${lease.resource}` 는 **`command` 인자 쪽**에서 받아 그 안에서 `mkdir -p`/`cd` 를 수행한다(아래 elastic 라이브 검증 예 참조).
+**아직 없는 디렉터리를 `cwd`로 지정하면 명령이 시작되지 않는다.** 운영체제는 명령 실행 전에 작업 디렉터리로 이동한다. 스크립트가 디렉터리를 만들려면 기존 경로(예: `/tmp`)를 `cwd`로 지정하고 `${lease.resource}`를 인자로 받아 디렉터리를 만든 뒤 이동한다.
 
 **release**: pool 모드로 얻은 자원도 일반 lease 와 동일하게 `release_lease`(task 종결 시 자동 호출)로 반환된다 — `held_leases` 가 이미 "실제로 받은 resource 문자열"만 저장하므로 pool 여부와 무관하게 그대로 동작한다(재설계 불필요).
 
@@ -618,29 +618,29 @@ lease pool 전용 CLI 플래그는 없다. `--metadata '{"lease":{"candidates":[
 라이브 검증 예(3개 candidates 에 5개 task, fixed):
 
 ```sh
-mkdir -p /tmp/wt-1 /tmp/wt-2 /tmp/wt-3
+mkdir -p /tmp/slot-1 /tmp/slot-2 /tmp/slot-3
 for i in 1 2 3 4 5; do
   tasty agent task-create --workspace 1 --name "t$i" \
     --command '{"kind":"run","command":["pwd"]}' \
-    --metadata '{"lease":{"candidates":["/tmp/wt-1","/tmp/wt-2","/tmp/wt-3"]}}'
+    --metadata '{"lease":{"candidates":["/tmp/slot-1","/tmp/slot-2","/tmp/slot-3"]}}'
 done
 tasty agent task-run --workspace 1 --action start
 tasty agent task-list --workspace 1   # 3개만 running(서로 다른 cwd), 2개는 ready(대기)
 tasty agent task-get --workspace 1 --id t-...   # command.cwd 로 실제 배정된 candidate 확인
 ```
 
-elastic 을 켜면 5개 모두 대기 없이 동시 실행되고, 그중 2개는 `/tmp/wt-3-overflow-1`/`-2` 처럼 아직 디스크에 없는 합성 경로를 받는다 — 위 "주의" 대로 `cwd` 를 그 합성 경로로 직접 채우면(fill-when-absent) spawn 이 즉시 실패하므로, `cwd` 는 존재하는 고정 경로에 두고 `${lease.resource}` 를 command 인자로 받아 스스로 `mkdir -p`/`cd` 하게 한다:
+elastic 을 켜면 5개 모두 대기 없이 동시 실행되고, 그중 2개는 `/tmp/slot-3-overflow-1`/`-2` 처럼 아직 디스크에 없는 합성 경로를 받는다 — 위 "주의" 대로 `cwd` 를 그 합성 경로로 직접 채우면(fill-when-absent) spawn 이 즉시 실패하므로, `cwd` 는 존재하는 고정 경로에 두고 `${lease.resource}` 를 command 인자로 받아 스스로 `mkdir -p`/`cd` 하게 한다:
 
 ```sh
-mkdir -p /tmp/wt-1 /tmp/wt-2 /tmp/wt-3
+mkdir -p /tmp/slot-1 /tmp/slot-2 /tmp/slot-3
 for i in 1 2 3 4 5; do
   tasty agent task-create --workspace 1 --name "e$i" \
     --command '{"kind":"run","command":["sh","-c","mkdir -p \"$1\" && cd \"$1\" && pwd","_","${lease.resource}"],"cwd":"/tmp"}' \
-    --metadata '{"lease":{"candidates":["/tmp/wt-1","/tmp/wt-2","/tmp/wt-3"],"elastic":{}}}'
+    --metadata '{"lease":{"candidates":["/tmp/slot-1","/tmp/slot-2","/tmp/slot-3"],"elastic":{}}}'
 done
 tasty agent task-run --workspace 1 --action start
 tasty agent task-list --workspace 1   # 5개 모두 즉시 running, 대기 없음
-tasty agent lease-list --workspace 1  # 3개 원본 + wt-3-overflow-1/-2 총 5개 holder
+tasty agent lease-list --workspace 1  # 3개 원본 + slot-3-overflow-1/-2 총 5개 holder
 ```
 
 `cwd:"/tmp"`는 이미 존재하는 경로이므로 미생성 lease 경로 때문에 spawn이 실패하는 문제를 피한다. `sh -c '...' _ ${lease.resource}` 에서 `$1` 로 실제 배정된(원본 또는 합성) 경로를 받아 그 안에서 직접 생성·이동한다 — `${lease.resource}` 를 `cwd` 자체에 두는 방식(위 "주의")과 달리 이 패턴은 elastic 로 새로 합성된, 아직 존재하지 않는 경로에도 그대로 쓸 수 있다.
