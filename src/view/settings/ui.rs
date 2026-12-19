@@ -205,6 +205,8 @@ pub struct SettingsUiState {
     pub(super) setup: Option<Box<crate::app::first_run::Screen>>,
     pub(super) setup_only: bool,
     setup_installs: Vec<String>,
+    /// 이 설정 창의 마법사에서 성공한 OS 인증. 창과 함께 사라진다.
+    pub(super) os_auth: tasty_host_plugin::install_approval::window::WindowAuth,
     active_tab: SettingsTab,
     /// Working copy of settings being edited.
     draft: Option<Settings>,
@@ -491,6 +493,7 @@ impl SettingsUiState {
             setup: None,
             setup_only: false,
             setup_installs: Vec::new(),
+            os_auth: Default::default(),
             active_tab: SettingsTab::General,
             draft: None,
             languages: None,
@@ -1877,6 +1880,7 @@ fn draw_active_content(
                         ui_state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
                             ui.ctx(),
                             draft.clone(),
+                            &ui_state.os_auth,
                         )));
                     }
                 });
@@ -2030,6 +2034,9 @@ fn draw_misc_content(ui: &mut egui::Ui, draft: &mut Settings, ui_state: &mut Set
 
 #[cfg(test)]
 mod file_chooser_popup_tests;
+
+#[cfg(test)]
+mod setup_auth_tests;
 
 #[cfg(test)]
 mod plugin_number_save_tests;

@@ -174,10 +174,17 @@ pub(super) fn draw_attention_tab(
         } else {
             t("plugins.attn_not_started")
         },
+        // 이 창에서 이미 인증했으면 시스템 확인을 다시 요청하지 않으므로 그 안내도 보이지 않는다.
         note: if ui_state.add_in_flight {
-            t("plugin_auth.waiting")
+            if ui_state.os_auth.approved() {
+                t("plugin_auth.installing")
+            } else {
+                t("plugin_auth.waiting")
+            }
         } else if confirming_files {
             t("plugins.attn_approve_note")
+        } else if ui_state.os_auth.approved() {
+            ""
         } else {
             t("plugins.attn_recover_note")
         },

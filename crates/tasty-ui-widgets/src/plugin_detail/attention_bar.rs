@@ -159,7 +159,10 @@ impl PluginRecoveryBar<'_> {
                         egui::Vec2::splat(theme.icon_glyph_size_sm.value()),
                         egui::Sense::hover(),
                     );
-                    lock(ui, r, theme.text_muted().to_egui());
+                    // 안내가 비어도 줄 높이는 그대로 두어 버튼 자리가 움직이지 않는다.
+                    if !self.note.is_empty() {
+                        lock(ui, r, theme.text_muted().to_egui());
+                    }
                     ui.label(
                         egui::RichText::new(self.note)
                             .size(theme.font_size_caption.value())

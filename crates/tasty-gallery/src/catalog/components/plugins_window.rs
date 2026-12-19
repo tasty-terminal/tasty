@@ -749,24 +749,34 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 pub fn draw_recovery(ui: &mut egui::Ui, theme: &Theme) {
     use tasty_i18n::t;
     use tasty_ui_widgets::PluginRecoveryBar;
-    for (label, body, confirming) in [
+    // 마지막 줄은 이 창에서 이미 OS 인증에 성공한 상태다. 본체처럼 안내를 비운다.
+    for (label, body, confirming, approved) in [
         (
             "plugins.attn_no_approval_label",
             "plugins.attn_no_approval_blurb",
+            false,
             false,
         ),
         (
             "plugins.attn_files_changed_label",
             "plugins.attn_files_changed_blurb",
             true,
+            false,
         ),
         (
             "plugins.attn_record_damaged_label",
             "plugins.attn_record_damaged_blurb",
             false,
+            false,
+        ),
+        (
+            "plugins.attn_no_approval_label",
+            "plugins.attn_no_approval_blurb",
+            false,
+            true,
         ),
     ] {
-        ui.push_id(label, |ui| {
+        ui.push_id((label, approved), |ui| {
             ui.set_max_width(theme.plugin_trust_specimen_width().value());
             ui.label(egui::RichText::new(t(label)).color(theme.accent_danger_raised().to_egui()));
             ui.label(t(body));
@@ -778,6 +788,8 @@ pub fn draw_recovery(ui: &mut egui::Ui, theme: &Theme) {
                 },
                 note: if confirming {
                     t("plugins.attn_approve_note")
+                } else if approved {
+                    ""
                 } else {
                     t("plugins.attn_recover_note")
                 },

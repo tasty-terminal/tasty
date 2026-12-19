@@ -255,6 +255,8 @@ impl crate::view::window_input::WindowPopups for PluginsUiState {
 /// 모달 자체 상태 (탭, 선택, 검색 입력 등).
 #[derive(Debug, Default)]
 pub struct PluginsUiState {
+    /// 이 창에서 성공한 OS 인증. 창과 함께 사라진다.
+    pub(crate) os_auth: tasty_host_plugin::install_approval::window::WindowAuth,
     pub(crate) folder_chooser: crate::view::file_chooser::WindowFileChooser,
     pub active_tab: PluginsTab,
     pub selected_id: Option<String>,

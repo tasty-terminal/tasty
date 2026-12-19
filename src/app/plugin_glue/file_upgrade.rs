@@ -1,3 +1,4 @@
+use super::os_approval;
 use crate::app::{
     App,
     command::{CoreEvent, PluginRegistryChange},
@@ -104,7 +105,13 @@ impl App {
             app.run_plugin_file(
                 (bytes,0),
                 move || {
-                    file_upgrade::prepare_for(root, bundle, known, config,(force,&restore,all),tasty_host_plugin::install_approval::Origin::Host,|lines| confirm_upgrade(&proxy, lines))
+                    file_upgrade::prepare_for(root, bundle, known, config, (force, &restore, all), file_upgrade::Approval {
+                        origin: tasty_host_plugin::install_approval::Origin::Host,
+                        required: os_approval::required(),
+                        report: |lines: &[String]| confirm_upgrade(&proxy, lines),
+                        // 열려 있는 창의 인증을 쓰지 않는다.
+                        authorize: |request| os_approval::authorize(None, request),
+                    })
                         .map_err(|e| e.to_string())
                 },
                 |result| match result {

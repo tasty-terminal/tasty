@@ -99,12 +99,16 @@ fn upgrade(home: &Path, force: bool, restore: &[String], all: bool, restart: boo
         home.join_local("known-plugins.toml"),
         PluginsConfig::load(),
         (force, restore, all),
-        Origin::CliTerminal,
-        |lines| {
-            for line in lines {
-                tasty_cli::out::err_line(format_args!("{line}"));
-            }
-            true
+        file_upgrade::Approval {
+            origin: Origin::CliTerminal,
+            required: false,
+            report: |lines: &[String]| {
+                for line in lines {
+                    tasty_cli::out::err_line(format_args!("{line}"));
+                }
+                true
+            },
+            authorize: install_approval::os::authorize,
         },
     )?;
     let mut config = plan.config;

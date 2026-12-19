@@ -46,7 +46,8 @@ fn file<'a>(files: &'a [(String, String)], rel: &str) -> &'a str {
 const REGISTRY: &str = "src/view/mod.rs";
 const OWNER: &str = "src/app/modal.rs";
 /// 최소화는 모달 View를 함께 버리므로 닫기 처리 없이 원본만 비운다.
-const MINIMIZE: &str = "src/app/event_handler.rs";
+const MINIMIZE: &str = "src/app/window_lifecycle.rs";
+const MINIMIZE_CALLER: &str = "src/app/event_handler.rs";
 const ROUTING: &str = "src/app/ipc/routing.rs";
 
 /// 창별 AppState에 사본이 다시 생기면 parked 상태나 다른 창과 값이 갈라진다.
@@ -134,12 +135,30 @@ fn only_close_and_minimize_clear_the_active_modal() {
     );
     let minimize = file(&files, MINIMIZE);
     let at = minimize
-        .find("fn handle_minimize(")
-        .expect("`handle_minimize` 를 못 찾았다");
+        .find("fn park_all_windows(")
+        .expect("`park_all_windows` 를 못 찾았다");
+    let end = at
+        + minimize[at..]
+            .find("\n    }\n")
+            .expect("`park_all_windows` 의 끝을 못 찾았다");
     assert_eq!(minimize.matches("take_active_modal(").count(), 1);
     assert!(
-        minimize[at..].contains("take_active_modal("),
+        minimize[at..end].contains("take_active_modal("),
         "`{MINIMIZE}` 의 활성 모달 지우기가 최소화 처리 밖에 있다"
+    );
+    assert_eq!(
+        callers_of(&files, "self.park_all_windows("),
+        vec![MINIMIZE_CALLER.to_string()],
+        "창을 모두 park하는 함수는 최소화 처리에서만 부른다"
+    );
+    let caller = file(&files, MINIMIZE_CALLER);
+    let minimize_at = caller
+        .find("fn handle_minimize(")
+        .expect("`handle_minimize` 를 못 찾았다");
+    assert_eq!(caller.matches("self.park_all_windows(").count(), 1);
+    assert!(
+        caller[minimize_at..].contains("self.park_all_windows("),
+        "`{MINIMIZE_CALLER}` 의 호출이 최소화 처리 밖에 있다"
     );
 }
 

@@ -85,9 +85,23 @@ fn prepare(
         known,
         before,
         (force, restore, restore_all),
-        Origin::Host,
-        |_| true,
+        Approval {
+            origin: Origin::Host,
+            required: false,
+            report: |_: &[String]| true,
+            authorize: install_approval::os::authorize,
+        },
     )
+}
+
+/// How one batch is reviewed and approved. A caller without a window passes an authorizer that always asks the OS.
+pub struct Approval<R, A> {
+    pub origin: Origin,
+    /// Approve in a development build too. A release build always approves, whatever this says.
+    pub required: bool,
+    /// Shows the reviewed batch and returns whether to go on.
+    pub report: R,
+    pub authorize: A,
 }
 
 pub fn prepare_for(
@@ -96,8 +110,10 @@ pub fn prepare_for(
     known: PathBuf,
     before: PluginsConfig,
     selection: (bool, &[String], bool),
-    origin: Origin,
-    report: impl FnOnce(&[String]) -> bool,
+    approval: Approval<
+        impl FnOnce(&[String]) -> bool,
+        impl FnOnce(install_approval::Request) -> install_approval::ApprovalReply,
+    >,
 ) -> std::io::Result<Plan> {
     let (force, restore, restore_all) = selection;
     let known_path = known;
@@ -123,12 +139,12 @@ pub fn prepare_for(
             )
         })
         .collect();
-    if !cfg!(debug_assertions) {
+    if approval.required || !cfg!(debug_assertions) {
         approve_writes(
             &mut entries,
-            origin,
-            report,
-            install_approval::os::authorize,
+            approval.origin,
+            approval.report,
+            approval.authorize,
         )
         .map_err(std::io::Error::other)?;
         // Keep removal flags on excluded or missing packages. No restore intent is committed
@@ -606,13 +622,21 @@ command="unused"
             .is_err()
         );
         assert!(!dest.exists());
-        approve_writes(
-            &mut entries,
-            Origin::Host,
-            |_| true,
-            |r| r.finish(AuthResult::Approved),
-        )
-        .unwrap();
+        // An update carries no window approval, so each batch asks even after a success.
+        let mut asked = 0;
+        for _ in 0..2 {
+            approve_writes(
+                &mut entries,
+                Origin::Host,
+                |_| true,
+                |r| {
+                    asked += 1;
+                    r.finish(AuthResult::Approved)
+                },
+            )
+            .unwrap();
+        }
+        assert_eq!(asked, 2);
         let [Entry::Write(write)] = entries else {
             panic!("expected a write")
         };

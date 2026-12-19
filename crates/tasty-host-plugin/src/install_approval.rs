@@ -3,6 +3,7 @@
 //! deliberately have no wire or persistence representation.
 pub mod os;
 pub mod record;
+pub mod window;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

@@ -434,6 +434,20 @@ impl App {
         }
     }
 
+    /// macOS 최소화: 창을 모두 없애고 MainView 상태만 park한다. 모달 View는 park하지 않고 버리므로 그 창이 들고 있던
+    /// OS 인증도 사라진다.
+    #[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
+    pub(crate) fn park_all_windows(&mut self) {
+        let drained: Vec<_> = self.view.views.drain().collect();
+        for (wid, w) in drained {
+            if let Some(main_box) = crate::view::unbox_main(w) {
+                self.park_main_window(wid, main_box);
+            }
+        }
+        self.view.focused_view_id = None;
+        self.view.take_active_modal();
+    }
+
     /// 창 관계를 끊고 레이아웃 복원 설정에 따라 저장하거나 슬롯 파일을 지운 뒤 View, engine 순서로 버린다.
     pub(crate) fn retire_main_window(
         &mut self,

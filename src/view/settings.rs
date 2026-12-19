@@ -159,6 +159,7 @@ impl SettingsView {
         self.settings_ui_state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
             &self.base.gpu.egui_ctx,
             self.settings.clone(),
+            &self.settings_ui_state.os_auth,
         )));
     }
 

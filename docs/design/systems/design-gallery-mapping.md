@@ -1660,7 +1660,7 @@ tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardPanel과
 
 ## 설치 승인 복구
 
-`gallery/overlays-windows/plugin-approval.jsx`의 승인 없음, 파일 변경, 승인 기록 읽기 실패와 현재 파일 승인 확인은 Overlays의 `plugin-recovery-actions`에 있다. `PluginRecoveryBar`가 두 복구 동작과 확인 단계를 그린다.
+`gallery/overlays-windows/plugin-approval.jsx`의 승인 없음, 파일 변경, 승인 기록 읽기 실패와 현재 파일 승인 확인은 Overlays의 `plugin-recovery-actions`에 있다. `PluginRecoveryBar`가 두 복구 동작과 확인 단계를 그린다. 마지막 표본은 이 창에서 이미 OS 인증에 성공한 상태다. 안내 문구와 그 줄의 자물쇠를 그리지 않고 줄 높이와 버튼의 자물쇠는 그대로 둔다.
 
 ### 프리셋 종류 아이콘
 

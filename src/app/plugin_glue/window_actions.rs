@@ -1,7 +1,9 @@
 //! Plugins 모달에서 요청한 작업을 실행한다.
 
+use super::file_install::ReviewedSource;
 use crate::app::App;
 use crate::{plugins_ui, window};
+use tasty_host_plugin::install_approval::window::WindowGrant;
 
 #[derive(Clone, Copy)]
 enum InstallAction {
@@ -37,8 +39,8 @@ impl App {
         }
     }
 
-    fn handle_uninstall(&mut self, id: String) {
-        if let Err(error) = self.enqueue_plugin_remove(id, |app, result| {
+    fn handle_uninstall(&mut self, id: String, auth: WindowGrant) {
+        if let Err(error) = self.enqueue_window_remove(id, auth, |app, result| {
             if let Err(error) = result {
                 app.toast_settings_result(error.message, crate::adapters::ui::ToastKind::Error);
             }
@@ -64,15 +66,19 @@ impl App {
     fn handle_install(
         &mut self,
         src_path: &str,
-        choice: &super::install_trust::InstallChoice,
-        reviewed: &str,
+        choice: super::install_trust::InstallChoice,
+        reviewed: String,
+        auth: WindowGrant,
     ) {
         let modal = self.view.active_modal_id();
-        let admitted = self.enqueue_plugin_install(
-            src_path.into(),
-            choice.clone(),
-            Some(reviewed.into()),
+        let admitted = self.enqueue_window_install(
+            ReviewedSource {
+                source: src_path.into(),
+                choice,
+                manifest_sha256: reviewed,
+            },
             true,
+            auth,
             move |app, result| {
                 app.finish_plugin_add(modal, result, InstallAction::Add);
             },
@@ -82,7 +88,7 @@ impl App {
         }
     }
 
-    fn handle_register_unverified(&mut self, id: &str, reviewed: &str) {
+    fn handle_register_unverified(&mut self, id: &str, reviewed: String, auth: WindowGrant) {
         let modal = self.view.active_modal_id();
         let rejected = self
             .plugin_manager
@@ -111,11 +117,14 @@ impl App {
             );
             return;
         };
-        let admitted = self.enqueue_plugin_install(
-            source,
-            super::install_trust::InstallChoice::AllowUnverified,
-            Some(reviewed.into()),
+        let admitted = self.enqueue_window_install(
+            ReviewedSource {
+                source,
+                choice: super::install_trust::InstallChoice::AllowUnverified,
+                manifest_sha256: reviewed,
+            },
             false,
+            auth,
             move |app, result| app.finish_plugin_add(modal, result, action),
         );
         if let Err(error) = admitted {
@@ -181,6 +190,7 @@ impl App {
             return;
         };
         let actions = std::mem::take(&mut plugins_window.pending_actions);
+        let auth = plugins_window.os_auth();
         if actions.is_empty() {
             return;
         }
@@ -200,7 +210,7 @@ impl App {
                     self.handle_set_enabled(id, enabled);
                 }
                 plugins_ui::PluginsAction::Uninstall { id } => {
-                    self.handle_uninstall(id);
+                    self.handle_uninstall(id, auth.clone());
                 }
                 plugins_ui::PluginsAction::OpenSettings => {
                     close_modal = true;
@@ -224,8 +234,9 @@ impl App {
                 } => {
                     self.handle_install(
                         &src_path,
-                        &super::install_trust::InstallChoice::VerifiedOnly,
-                        &manifest_sha256,
+                        super::install_trust::InstallChoice::VerifiedOnly,
+                        manifest_sha256,
+                        auth.clone(),
                     );
                 }
                 plugins_ui::PluginsAction::InstallUnverified {
@@ -234,8 +245,9 @@ impl App {
                 } => {
                     self.handle_install(
                         &src_path,
-                        &super::install_trust::InstallChoice::AllowUnverified,
-                        &manifest_sha256,
+                        super::install_trust::InstallChoice::AllowUnverified,
+                        manifest_sha256,
+                        auth.clone(),
                     );
                 }
                 plugins_ui::PluginsAction::Reinstall {
@@ -253,11 +265,14 @@ impl App {
                     };
                     let modal = self.view.active_modal_id();
                     if let Err(error) = self.enqueue_reinstall(
-                        src_path.into(),
-                        choice,
-                        manifest_sha256,
+                        ReviewedSource {
+                            source: src_path.into(),
+                            choice,
+                            manifest_sha256,
+                        },
                         id,
                         previous,
+                        auth.clone(),
                         move |app, result| {
                             app.finish_plugin_add(modal, result, InstallAction::Reinstall)
                         },
@@ -269,7 +284,7 @@ impl App {
                     id,
                     manifest_sha256,
                 } => {
-                    self.handle_register_unverified(&id, &manifest_sha256);
+                    self.handle_register_unverified(&id, manifest_sha256, auth.clone());
                 }
                 plugins_ui::PluginsAction::TrustAndInstall {
                     src_path,
@@ -278,8 +293,9 @@ impl App {
                 } => {
                     self.handle_install(
                         &src_path,
-                        &super::install_trust::InstallChoice::TrustKey { pubkey_b64 },
-                        &manifest_sha256,
+                        super::install_trust::InstallChoice::TrustKey { pubkey_b64 },
+                        manifest_sha256,
+                        auth.clone(),
                     );
                 }
             }
@@ -328,5 +344,7 @@ mod rfc3339_tests {
 }
 
 // X11 EventLoop 도우미로 App 을 세우는 시험이라 Linux 에서만 컴파일한다.
+#[cfg(all(test, target_os = "linux"))]
+mod os_auth_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod settings_conform_tests;

@@ -95,9 +95,10 @@ impl Screen {
         } else if let Some((job, _)) = &self.loading {
             Some(match job {
                 super::PluginJob::Scan => t("setup.plugins_checking"),
+                super::PluginJob::Install if self.os_auth.approved() => t("plugin_auth.installing"),
                 super::PluginJob::Install => t("plugin_auth.waiting"),
             })
-        } else if install {
+        } else if install && !self.os_auth.approved() {
             Some(t("plugin_auth.needs_confirm"))
         } else {
             None
@@ -619,5 +620,70 @@ require=[{item="online",equals=true}]
         assert!(screen.review_valid());
         advance(&mut screen, SetupAction::Next);
         assert_eq!(screen.wizard.step(), SetupStep::Done);
+    }
+
+    /// 이 창에서 인증에 성공한 뒤에는 설치 버튼 옆에 시스템 확인을 안내하지 않는다.
+    #[test]
+    fn an_approved_window_does_not_announce_a_system_confirmation() {
+        use crate::view::plugins::ui::text_probe::visible_text_rects;
+        use tasty_host_plugin::install_approval::{Operation, Origin, Request};
+        use tasty_utils::local_path::LocalPathExt as _;
+        tasty_i18n::init("en");
+        let home = tempfile::tempdir().unwrap();
+        let dir = home.path().join_local("bundle/com.tasty.html");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join_local("tasty-plugin.toml"),
+            "manifest_version=1\nid=\"com.tasty.html\"\nname=\"HTML\"\nversion=\"1.0.0\"\n\
+             api_version=\"1\"\n[entry]\ntype=\"process\"\ncommand=\"viewer\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join_local("viewer"), "test").unwrap();
+        let mut screen = Screen::new(WizardOrigin::Reopen, Settings::default());
+        screen.bundle = Some(
+            Bundle::scan(
+                home.path().to_owned(),
+                Some(home.path().join_local("bundle")),
+            )
+            .unwrap(),
+        );
+        for _ in 0..5 {
+            screen.wizard.next();
+        }
+        assert_eq!(screen.wizard.step(), SetupStep::Plugins);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
+        let shows = |screen: &mut Screen, key: &str| {
+            let ctx = egui::Context::default();
+            let mut found = false;
+            for _ in 0..2 {
+                let raw = egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                };
+                let out = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+                });
+                found = visible_text_rects(&out, rect)
+                    .iter()
+                    .any(|(text, _)| text == t(key));
+            }
+            found
+        };
+        assert!(shows(&mut screen, "plugin_auth.needs_confirm"));
+        assert!(shows(&mut screen, "setup.plugins_install"));
+        let request = Request::new(
+            Operation::Install,
+            Origin::Host,
+            [("a".into(), "1".into())].into(),
+        );
+        screen
+            .os_auth_grant()
+            .authorize(request, |r| r.finish(AuthResult::Approved));
+        assert!(!shows(&mut screen, "plugin_auth.needs_confirm"));
+        assert!(shows(&mut screen, "setup.plugins_install"));
+        let (_tx, rx) = std::sync::mpsc::channel();
+        screen.loading = Some((super::super::PluginJob::Install, rx));
+        assert!(shows(&mut screen, "plugin_auth.installing"));
+        assert!(!shows(&mut screen, "plugin_auth.waiting"));
     }
 }

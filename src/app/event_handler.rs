@@ -1061,15 +1061,7 @@ impl App {
         let _unused = event_loop;
         #[cfg(target_os = "macos")]
         {
-            let drained: Vec<_> = self.view.views.drain().collect();
-            for (wid, w) in drained {
-                if let Some(main_box) = crate::view::unbox_main(w) {
-                    self.park_main_window(wid, main_box);
-                }
-            }
-            self.view.focused_view_id = None;
-            // 모달 View는 위에서 함께 버렸으므로 park하지 않고 활성 모달도 비운다.
-            self.view.take_active_modal();
+            self.park_all_windows();
             tracing::info!(
                 "minimized to background ({} states parked)",
                 self.engines().parked_count()

@@ -660,3 +660,65 @@ fn recovery_offers_two_actions_and_escape_cancels_only_the_confirmation() {
         assert!(actions.is_empty());
     }
 }
+
+/// 이 창에서 인증에 성공한 뒤에는 시스템 확인을 안내하지 않는다. 버튼 자리는 그대로다.
+#[test]
+fn an_approved_window_does_not_announce_a_system_confirmation() {
+    use tasty_host_plugin::install_approval::{AuthResult, Operation, Origin, Request, record};
+    crate::i18n::init("en");
+    let snapshot = PluginsSnapshot {
+        attention: vec![entry(AttentionKind::ApprovalRequired(
+            record::Problem::Missing,
+        ))],
+        ..Default::default()
+    };
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
+    let mut state = attention_state();
+    let shown = |state: &mut PluginsUiState| {
+        let ctx = egui::Context::default();
+        let mut texts = Vec::new();
+        for _ in 0..2 {
+            let raw = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let out = ctx.run(raw, |ctx| {
+                draw_attention_tab(ctx, &snapshot, state, &mut Vec::new());
+            });
+            texts = visible_text_rects(&out, screen);
+        }
+        texts
+    };
+    let find = |texts: &[(String, egui::Rect)], key: &str| {
+        texts
+            .iter()
+            .find(|(text, _)| text == t(key))
+            .map(|(_, r)| *r)
+    };
+
+    let before = shown(&mut state);
+    assert!(find(&before, "plugins.attn_recover_note").is_some());
+    state.add_in_flight = true;
+    let waiting = shown(&mut state);
+    assert!(find(&waiting, "plugin_auth.waiting").is_some());
+    state.add_in_flight = false;
+
+    let request = Request::new(
+        Operation::Install,
+        Origin::Host,
+        [("a".into(), "1".into())].into(),
+    );
+    state
+        .os_auth
+        .grant()
+        .authorize(request, |r| r.finish(AuthResult::Approved));
+    let after = shown(&mut state);
+    assert!(find(&after, "plugins.attn_recover_note").is_none());
+    let button = find(&before, "plugins.attn_approve_files");
+    assert!(button.is_some());
+    assert_eq!(find(&after, "plugins.attn_approve_files"), button);
+    state.add_in_flight = true;
+    let installing = shown(&mut state);
+    assert!(find(&installing, "plugin_auth.installing").is_some());
+    assert!(find(&installing, "plugin_auth.waiting").is_none());
+}

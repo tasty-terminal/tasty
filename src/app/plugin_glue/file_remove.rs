@@ -1,3 +1,4 @@
+use super::os_approval;
 use crate::{
     app::{
         App,
@@ -8,8 +9,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 use tasty_host_plugin::{
-    PluginsConfig, file_persistence::ConfigUpdate, known_plugins::KnownPlugins,
-    manager::file_config::ConfigChange, package_files::PackageFiles,
+    PluginsConfig, file_persistence::ConfigUpdate, install_approval::window::WindowGrant,
+    known_plugins::KnownPlugins, manager::file_config::ConfigChange, package_files::PackageFiles,
 };
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -20,9 +21,29 @@ struct ReviewedRemoval {
 
 type Finish = Box<dyn FnOnce(&mut App, Result<Value, Failure>)>;
 impl App {
+    /// 창이 없는 요청(IPC·CLI)의 제거. 열려 있는 창의 OS 인증을 쓰지 않는다.
     pub(crate) fn enqueue_plugin_remove(
         &mut self,
         id: String,
+        finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
+    ) -> Result<(), Failure> {
+        self.enqueue_remove(id, None, finish)
+    }
+
+    /// 플러그인 창에서 누른 제거.
+    pub(super) fn enqueue_window_remove(
+        &mut self,
+        id: String,
+        window: WindowGrant,
+        finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
+    ) -> Result<(), Failure> {
+        self.enqueue_remove(id, Some(window), finish)
+    }
+
+    fn enqueue_remove(
+        &mut self,
+        id: String,
+        window: Option<WindowGrant>,
         finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
     ) -> Result<(), Failure> {
         let root =
@@ -33,7 +54,7 @@ impl App {
             id.len()
                 .saturating_add(root.as_os_str().len())
                 .saturating_add(known.as_os_str().len()),
-            move |app| app.review_plugin_remove(id, root, known, Box::new(finish)),
+            move |app| app.review_plugin_remove(id, root, known, window, Box::new(finish)),
         )?;
         (self.services.reply_wake())();
         Ok(())
@@ -44,9 +65,10 @@ impl App {
         id: String,
         root: std::path::PathBuf,
         known: std::path::PathBuf,
+        window: Option<WindowGrant>,
         finish: Finish,
     ) {
-        if cfg!(debug_assertions) {
+        if !os_approval::required() {
             return self.start_plugin_remove(id, root, known, None, finish);
         }
         let dir = root.join_local(&id);
@@ -54,11 +76,9 @@ impl App {
         self.run_plugin_file(
             (dir.as_os_str().len() + id.len(), 0),
             move || {
-                approve_remove(
-                    &dir,
-                    &key,
-                    tasty_host_plugin::install_approval::os::authorize,
-                )
+                approve_remove(&dir, &key, |request| {
+                    os_approval::authorize(window.as_ref(), request)
+                })
                 .map_err(Failure::before)
             },
             |result| match result {

@@ -31,6 +31,9 @@
 - 원격 workflow 조회가 한 번 시간을 넘겨도 [workflow 그래프](docs/surfaces/workflow-graph/screens/graph.md#상태별-시각)와 목록이 사라지지 않고 마지막 내용을 유지한다.
 - 다른 워크스페이스로 전환해 가려진 [workflow 목록 팝업](docs/features/agent-collaboration/screens/workflow-list-popup.md#갱신과-비용)이 0.5초마다 창을 다시 그리던 문제를 고쳤다.
 - [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)에 이유가 여럿이면 workflow 그래프의 호버와 상세가 모두 보인다. 전에는 첫 이유만 보였다.
+### Changed
+
+- 플러그인 창과 [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)에서 OS 인증에 한 번 성공하면 그 창을 닫을 때까지 같은 창의 설치·재설치·승인·제거에 인증을 다시 요청하지 않는다. IPC와 CLI 요청은 지금처럼 [매번 인증을 요청한다](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조).
 
 ## [0.17.3] - 2026-12-19
 

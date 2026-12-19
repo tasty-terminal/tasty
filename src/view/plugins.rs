@@ -44,6 +44,11 @@ impl PluginsView {
         }
     }
 
+    /// 이 창에서 누른 작업에 넘기는 OS 인증. 창이 사라지면 쓸 수 없다.
+    pub(crate) fn os_auth(&self) -> tasty_host_plugin::install_approval::window::WindowGrant {
+        self.ui_state.os_auth.grant()
+    }
+
     /// 메인 루프가 actions를 적용한 뒤 호출하여 화면을 새 데이터로 갱신.
     pub fn refresh_snapshot(&mut self, snapshot: PluginsSnapshot) {
         self.snapshot = snapshot;

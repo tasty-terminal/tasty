@@ -234,6 +234,39 @@ command = "viewer"
         assert!(b.apply(|_| panic!("already committed")).unwrap().is_none());
     }
     #[test]
+    fn a_retry_after_a_failed_install_reviews_again_without_another_prompt() {
+        use install_approval::window::WindowAuth;
+        use std::cell::Cell;
+        let (home, mut b) = fixture();
+        let window = WindowAuth::default();
+        let asked = Cell::new(0);
+        let apply = |b: &mut Bundle| {
+            b.apply(|request| {
+                window.grant().authorize(request, |r| {
+                    asked.set(asked.get() + 1);
+                    r.finish(AuthResult::Approved)
+                })
+            })
+            .unwrap()
+        };
+        let blocked = home.path().join_local("plugins/com.tasty.image");
+        fs::create_dir_all(&blocked).unwrap();
+        assert!(apply(&mut b).is_none());
+        assert!(b.step.install_error().is_some());
+        fs::remove_dir(&blocked).unwrap();
+
+        // The window approval does not stand in for the review of the files.
+        let viewer = home.path().join_local("bundle/com.tasty.html/viewer");
+        fs::write(&viewer, "second").unwrap();
+        assert!(apply(&mut b).is_none());
+        assert!(!home.path().join_local("plugins/com.tasty.html").exists());
+        fs::write(&viewer, "test").unwrap();
+
+        let effect = apply(&mut b);
+        assert!(matches!(effect, Some(ExternalEffect::PluginsInstalled(ids)) if ids.len() == 2));
+        assert_eq!(asked.get(), 1);
+    }
+    #[test]
     fn changed_selection_or_failed_second_copy_never_adopts_the_previous_files() {
         let (home, mut b) = fixture();
         let changed = home.path().join_local("bundle/com.tasty.html/viewer");
