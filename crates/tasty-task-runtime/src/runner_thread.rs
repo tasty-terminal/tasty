@@ -7,6 +7,7 @@ mod attempt_tests;
 mod completion_reports;
 mod restart_holders;
 pub(crate) mod settle;
+mod task_gc;
 use completion_reports::CompletionReports;
 use restart_holders::{purge_stale_lease_holders, purge_stale_semaphore_holders};
 pub(crate) use settle::{settle_ended_task, settle_ended_tasks_in_background, stored_handle_ids};
@@ -27,8 +28,8 @@ use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
 
 use super::runner_host::{
     DISPATCH_OUTCOME_UNKNOWN, HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, HostExecutor,
-    RUN_RESULT_LOST, RunnerContext, evict_run_result, evict_task_side_keys, handle_key,
-    load_run_result, process_of_record, restored_postprocess_handle,
+    RUN_RESULT_LOST, RunnerContext, evict_run_result, handle_key, load_run_result,
+    process_of_record, restored_postprocess_handle,
 };
 use tasty_agent::runner::PollOutcome;
 use tasty_agent::task::postprocess::PostprocessCause;
@@ -957,81 +958,11 @@ pub(crate) fn purge_stale_agent_state_on_boot(ctx: &RunnerContext, workspace_ids
     for &workspace_id in workspace_ids {
         // 아직 러너가 없어 복원 결과는 사용하지 않는다. 수동 시작 때 다시 읽는다.
         let _ = purge_and_reload_on_restart(ctx, workspace_id);
-        gc_stale_tasks(ctx, workspace_id);
+        task_gc::gc_stale_tasks(ctx, workspace_id);
     }
     // 장부는 인스턴스 하나다. 복원하지 않은 workspace 의 항목까지 맞추고, runner 가 없는 동안
     // 모든 runner 대기 항목을 순서·보호에서 뺀다.
     crate::runner_host::budget_gate::reconcile_on_boot(ctx);
-}
-
-/// 사용자가 며칠 안에 결과를 확인한다는 가정으로 정한 잠정 보존 기간. 실사용 측정에 근거한 값은 아니다.
-const AGENT_TASK_GC_MIN_AGE_MS: u64 = 7 * 24 * 60 * 60 * 1000;
-
-/// memory TTL 대신 TaskStore의 참조·Running 보호 규칙을 거쳐 오래된 작업을 지운다.
-/// 완료 상태만 고르면 방치된 Waiting 작업과 그 입력을 계속 남기므로 상태 필터는 두지 않는다.
-fn gc_stale_tasks(ctx: &RunnerContext, workspace_id: u32) {
-    let Some(plan) = gc_plan_sweep(ctx, workspace_id) else {
-        return;
-    };
-    if plan.deleted.is_empty() {
-        return;
-    }
-    if !gc_apply_sweep_plan(ctx, workspace_id, &plan) {
-        return;
-    }
-    for id in &plan.deleted {
-        evict_task_side_keys(ctx, workspace_id, id);
-    }
-    tracing::info!(
-        "agent runner ws{workspace_id}: GC swept {} stale task(s), {} retained (still referenced)",
-        plan.deleted.len(),
-        plan.retained.len()
-    );
-}
-
-fn gc_plan_sweep(
-    ctx: &RunnerContext,
-    workspace_id: u32,
-) -> Option<tasty_agent::task::TaskSweepPlan> {
-    let filter = tasty_agent::task::TaskPurgeFilter {
-        states: None,
-        older_than_ms: Some(AGENT_TASK_GC_MIN_AGE_MS),
-        now_ms: now_ms(),
-    };
-    let seq = ctx.agent_seq.clone();
-    // 이전 회차의 종료를 확인하는 중인 task 는 지우지 않는다. 지우면 handle 이 사라져 점유를 반환할
-    // 정리가 없어진다.
-    let plan = ctx.with_memory(move |mem| {
-        let keep = stored_handle_ids(&*mem, workspace_id);
-        let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        store.plan_sweep(workspace_id, &filter, &keep)
-    });
-    match plan {
-        Ok(p) => Some(p),
-        Err(e) => {
-            tracing::warn!("agent task GC ws{workspace_id}: plan_sweep failed: {e}");
-            None
-        }
-    }
-}
-
-fn gc_apply_sweep_plan(
-    ctx: &RunnerContext,
-    workspace_id: u32,
-    plan: &tasty_agent::task::TaskSweepPlan,
-) -> bool {
-    let (seq, plan) = (ctx.agent_seq.clone(), plan.clone());
-    let res = ctx.with_memory(move |mem| {
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        store.apply_sweep_plan(workspace_id, &plan)
-    });
-    match res {
-        Ok(()) => true,
-        Err(e) => {
-            tracing::warn!("agent task GC ws{workspace_id}: apply_sweep_plan failed: {e}");
-            false
-        }
-    }
 }
 
 /// snapshot 조회 실패를 세고 로그를 남긴 뒤 빈 목록으로 tick을 호출한다.
