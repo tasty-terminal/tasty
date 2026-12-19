@@ -118,7 +118,7 @@ mod webhook_tests {
             "HTTP producer was left waiting during drain"
         );
         assert!(
-            matches!(job.join().unwrap(),Err(tasty_ipc::host_call::InjectError::Rpc {code:-32000,message}) if message=="host is shutting down")
+            matches!(job.join().unwrap(),Err(tasty_ipc::host_call::InjectError::Rpc {code:-32000,message,..}) if message=="host is shutting down")
         );
     }
 }

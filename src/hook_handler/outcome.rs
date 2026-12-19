@@ -215,14 +215,16 @@ mod tests {
         assert!(matches!(
             StepStatus::from_error(&InjectError::Rpc {
                 code: -32601,
-                message: "Method not found".into()
+                message: "Method not found".into(),
+                data: None,
             }),
             StepStatus::Failed(_)
         ));
         assert!(matches!(
             StepStatus::from_error(&InjectError::Rpc {
                 code: ERR_RESPONSE_TIMEOUT_OUTCOME_UNKNOWN,
-                message: "timeout".into()
+                message: "timeout".into(),
+                data: None,
             }),
             StepStatus::Unknown(_)
         ));

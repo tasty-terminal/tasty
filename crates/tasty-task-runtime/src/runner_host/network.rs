@@ -176,11 +176,16 @@ impl Reach {
         match self {
             Self::Link(link) => link.request(method, params, key),
             Self::Here(host) => host
-                .dispatch(method, params, HERE_TIMEOUT)
+                .dispatch_keyed(method, params, HERE_TIMEOUT, key)
                 .map_err(|error| match error {
-                    InjectError::Rpc { code, message } => CallError::Refused {
+                    InjectError::Rpc {
+                        code,
+                        message,
+                        data,
+                    } => CallError::Refused {
                         code: i64::from(code),
                         message,
+                        data,
                     },
                     other => CallError::Unreachable(other.to_string()),
                 }),
@@ -232,8 +237,12 @@ fn hand_over(link: &Reach, key: &str, params: &Value) -> Result<Option<Placed>, 
         json!({"workspace_id": workspace_id, "action": "start"}),
         None,
     )?;
-    let request = placed::submission(params, workspace_id)
-        .map_err(|message| CallError::Refused { code: 0, message })?;
+    let request =
+        placed::submission(params, workspace_id).map_err(|message| CallError::Refused {
+            code: 0,
+            message,
+            data: None,
+        })?;
     let answer = link.request("agent.workflow_submit", request, Some(key))?;
     if answer.get("admission") == Some(&json!("busy")) {
         return Ok(None);

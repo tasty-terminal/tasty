@@ -138,7 +138,12 @@ pub(crate) fn probe_method_bound<'a>(
 #[derive(Debug)]
 pub enum RequestError {
     /// 상대 Tasty 가 JSON-RPC 오류로 답했다.
-    Refused { code: i64, message: String },
+    Refused {
+        code: i64,
+        message: String,
+        /// 오류의 구조화된 추가 정보. 요청이 실행됐는지 모른다는 표시(`outcome`)도 여기 온다.
+        data: Option<serde_json::Value>,
+    },
     /// 답을 받지 못했다(연결 실패, 시간 초과, 읽을 수 없는 응답). 요청이 실행됐는지는 알 수 없다.
     Unanswered(anyhow::Error),
 }
@@ -156,6 +161,7 @@ pub fn request<'a>(
         Some(err) => Err(RequestError::Refused {
             code: i64::from(err.code),
             message: err.message,
+            data: err.data,
         }),
         None => Ok(response.result.unwrap_or(serde_json::Value::Null)),
     }

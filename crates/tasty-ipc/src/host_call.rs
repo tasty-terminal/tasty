@@ -31,6 +31,8 @@ pub enum InjectError {
         code: i32,
         /// 에러 문구.
         message: String,
+        /// 구조화된 추가 정보. 실행 여부를 모른다는 표시(`outcome`)도 여기 온다.
+        data: Option<Value>,
     },
     /// 응답 대기 상한이 지났다 — **결과 불명**. 기한을 실은 주입([`HostIpcInjector::dispatch`])
     /// 이면 명령은 이미 시작됐고 handler 에서 계속 갈 수 있다. 기한 없는 주입이면 큐에 남아
@@ -64,7 +66,7 @@ impl fmt::Display for InjectError {
                 )
             }
             InjectError::Send(e) => write!(f, "inject IpcCommand: {e}"),
-            InjectError::Rpc { code, message } => write!(f, "rpc error {code}: {message}"),
+            InjectError::Rpc { code, message, .. } => write!(f, "rpc error {code}: {message}"),
             InjectError::Timeout(t) => write!(f, "host_dispatch timeout after {t:?}"),
             InjectError::Expired(t) => write!(
                 f,
@@ -116,6 +118,20 @@ impl HostIpcInjector {
         timeout: Duration,
     ) -> Result<Value, InjectError> {
         self.dispatch_inner(method, params, timeout, true)
+    }
+
+    /// [`Self::dispatch`] 와 같지만, 요청에 호출자의 멱등 키를 싣는다. 응답을 잃은 호출자가 같은 키로
+    /// 다시 보내거나 그 키로 남은 결과를 찾을 수 있다.
+    pub fn dispatch_keyed(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        key: Option<&str>,
+    ) -> Result<Value, InjectError> {
+        self.send_keyed(method, params, Some(deadline_ms(timeout)), key)?
+            .wait(timeout, true)
+            .into_inject()
     }
 
     /// [`Self::dispatch`] 와 같지만, 시작한 뒤 상한이 지나면 응답 통로를 [`LateAnswer`] 로 남긴다.
@@ -173,11 +189,21 @@ impl HostIpcInjector {
         params: Value,
         response_timeout_ms: Option<u64>,
     ) -> Result<Sent, InjectError> {
+        self.send_keyed(method, params, response_timeout_ms, None)
+    }
+
+    fn send_keyed(
+        &self,
+        method: &str,
+        params: Value,
+        response_timeout_ms: Option<u64>,
+        key: Option<&str>,
+    ) -> Result<Sent, InjectError> {
         let (resp_tx, resp_rx) = mpsc::sync_channel::<JsonRpcResponse>(1);
         let req = JsonRpcRequest {
             caller_agent_id: None,
             response_timeout_ms,
-            idempotency_key: None,
+            idempotency_key: key.map(str::to_string),
             jsonrpc: "2.0".to_string(),
             method: method.to_string(),
             id: Some(Value::from(1u64)),
@@ -335,6 +361,7 @@ fn answer(
         Some(err) => Err(InjectError::Rpc {
             code: err.code,
             message: err.message,
+            data: err.data,
         }),
         None => Ok(resp.result.unwrap_or(Value::Null)),
     }
@@ -402,6 +429,19 @@ mod tests {
             Some(tasty_telemetry::slow_requests::HostOutcome::Error { code: -32601 }),
             "the waiter records the answer it received"
         );
+    }
+
+    #[test]
+    fn a_keyed_dispatch_carries_the_callers_key() {
+        let (tx, rx) = mpsc::channel::<IpcCommand>();
+        let injector = HostIpcInjector::new(tx, noop_waker());
+        for key in [Some("placed:1:a:1"), None] {
+            injector
+                .dispatch_keyed("noop", Value::Null, Duration::from_millis(1), key)
+                .expect_err("nobody answers");
+            let sent = rx.try_recv().expect("the command is queued");
+            assert_eq!(sent.request.idempotency_key.as_deref(), key);
+        }
     }
 
     fn stats() -> Arc<crate::dispatch::DispatchStats> {
@@ -695,10 +735,25 @@ mod tests {
         assert_eq!(
             InjectError::Rpc {
                 code: -1,
-                message: "m".into()
+                message: "m".into(),
+                data: None,
             }
             .to_string(),
             "rpc error -1: m"
+        );
+    }
+
+    #[test]
+    fn an_error_answer_keeps_its_data() {
+        let data = serde_json::json!({"outcome": "unknown"});
+        let resp = JsonRpcResponse::error_with_data(Value::from(1), -32603, "m", data.clone());
+        assert_eq!(
+            answer(resp, Duration::from_secs(1), true),
+            Err(InjectError::Rpc {
+                code: -32603,
+                message: "m".into(),
+                data: Some(data),
+            })
         );
     }
 

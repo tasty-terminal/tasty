@@ -74,7 +74,15 @@ impl Link {
             key,
         )
         .map_err(|error| match error {
-            RequestError::Refused { code, message } => CallError::Refused { code, message },
+            RequestError::Refused {
+                code,
+                message,
+                data,
+            } => CallError::Refused {
+                code,
+                message,
+                data,
+            },
             RequestError::Unanswered(why) => CallError::Unreachable(format!("{why:#}")),
         })
     }
@@ -89,8 +97,12 @@ impl Link {
 /// [`Link::request`] 의 실패.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallError {
-    /// 그 머신의 Tasty 가 오류로 답했다. 같은 요청을 다른 때 다시 보내도 같은 답일 수 있다.
-    Refused { code: i64, message: String },
+    /// 그 머신의 Tasty 가 오류로 답했다. 실행됐는지, 다시 보내도 되는지는 코드와 `data` 가 정한다.
+    Refused {
+        code: i64,
+        message: String,
+        data: Option<Value>,
+    },
     /// 답을 받지 못했다(접속 실패, 시간 초과, 읽을 수 없는 답). 요청이 실행됐는지는 알 수 없다.
     Unreachable(String),
 }
@@ -98,7 +110,7 @@ pub enum CallError {
 impl std::fmt::Display for CallError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Refused { code, message } => write!(f, "refused (code {code}): {message}"),
+            Self::Refused { code, message, .. } => write!(f, "refused (code {code}): {message}"),
             Self::Unreachable(why) => write!(f, "unreachable: {why}"),
         }
     }
