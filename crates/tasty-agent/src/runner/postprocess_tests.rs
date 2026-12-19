@@ -45,6 +45,7 @@ impl TaskExecutor for Exec {
             }
             DispatchHandle::PostprocessProcess { run, .. } => PollOutcome::Postprocessed(
                 self.script.get(run).cloned().unwrap_or(PostprocessReport {
+                    finished_at: None,
                     run: *run,
                     exit_code: Some(0),
                     stderr: None,

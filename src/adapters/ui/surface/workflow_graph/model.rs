@@ -216,6 +216,7 @@ pub struct WorkflowNodeData {
     pub on_failure_kind: &'static str,
     /// 상세 패널의 `Command` 블록에 그대로 실리는 사람이 읽는 형태.
     pub command_text: String,
+    pub activity: Option<tasty_agent::task::timing::Activity>,
     pub started_at: Option<u64>,
     pub finished_at: Option<u64>,
     pub exit_code: Option<i32>,
@@ -317,6 +318,7 @@ enum LabelPart {
     RetryWait(u32),
     NotSelected,
     BudgetWait,
+    WaitingFor(&'static str),
     Status(WorkflowStatus),
 }
 
@@ -339,6 +341,7 @@ impl WorkflowNodeData {
                 t_fmt("workflow.phase.run", &run.to_string())
             ),
             LabelPart::NotSelected => t("workflow.status.not_selected").to_string(),
+            LabelPart::WaitingFor(text) => text.to_string(),
             LabelPart::BudgetWait => t("workflow.budget.label").to_uppercase(),
             LabelPart::Status(status) => status.label().to_string(),
         }
@@ -362,6 +365,7 @@ impl WorkflowNodeData {
                 t_fmt("workflow.tooltip.run", &run.to_string())
             ),
             LabelPart::NotSelected => t("workflow.tooltip.not_selected").to_string(),
+            LabelPart::WaitingFor(text) => text.to_string(),
             LabelPart::BudgetWait => t("workflow.budget.tooltip").to_string(),
             LabelPart::Status(status) => status.tooltip_label().to_string(),
         }
@@ -374,6 +378,14 @@ impl WorkflowNodeData {
             } else {
                 LabelPart::AwaitingInput
             };
+        }
+        match self.activity.as_ref().map(|a| a.phase) {
+            Some("postprocess_wait") => {
+                return LabelPart::WaitingFor(t("workflow.phase.postprocess_wait"));
+            }
+            Some("child_wait") => return LabelPart::WaitingFor(t("workflow.phase.child_wait")),
+            Some("barrier_wait") => return LabelPart::WaitingFor(t("workflow.phase.barrier_wait")),
+            _ => {}
         }
         match (&self.phase, self.status, &self.skip) {
             (Some(NodePhase::AwaitingInput { .. }), _, _) => LabelPart::AwaitingInput,
@@ -590,6 +602,7 @@ pub struct RunnerBadgeData {
     /// 현재 workflow 안의 Ready 개수. 워크스페이스 전체 개수는 아니다.
     pub ready: usize,
     pub running_count: usize,
+    pub waiting_count: usize,
 }
 
 impl RunnerBadgeData {
@@ -652,6 +665,7 @@ pub fn build_graph(
             command_kind: task_command_kind(&t.command),
             on_failure_kind: on_failure_kind(&t.on_failure),
             command_text: command_text(t),
+            activity: Some(t.activity()),
             started_at: t.started_at,
             finished_at: t.finished_at,
             exit_code: t.result.as_ref().and_then(|r| r.exit_code),
@@ -793,6 +807,9 @@ pub fn format_clock(epoch_ms: u64) -> String {
 
 /// 시간 값의 단위와 자릿수 표기는 번역 키에서 정한다.
 pub fn format_duration_ms(ms: u64) -> String {
+    if ms < 1000 {
+        return t_fmt("workflow.duration.ms", &ms.to_string());
+    }
     let secs = ms / 1000;
     if secs < 10 {
         return t_fmt2(
@@ -893,6 +910,8 @@ mod tests {
             kind: "keyed",
             task_count: 0,
             state_counts: Default::default(),
+            attention: vec![],
+            activity_counts: Default::default(),
             rollup_state: "waiting",
             created_at: 0,
             updated_at: 0,

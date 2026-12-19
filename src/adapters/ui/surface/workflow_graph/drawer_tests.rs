@@ -21,6 +21,7 @@ fn node(id: &str, status: WorkflowStatus) -> WorkflowNodeData {
         command_kind: "agent",
         on_failure_kind: "abort",
         command_text: String::new(),
+        activity: None,
         started_at: None,
         finished_at: None,
         exit_code: None,

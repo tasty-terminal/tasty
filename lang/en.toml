@@ -2763,6 +2763,7 @@ not_selected = "({} not selected)"
 not_started = "{} not started"
 
 [workflow.runner]
+split = "Runner · {} running · {} waiting · {} ready"
 running = "Runner · {} running · {} ready"
 idle = "Runner stopped · no work"
 stalled = "Runner stopped · {} ready"
@@ -2828,6 +2829,9 @@ agent = "Agent"
 human_input = "Human input"
 
 [workflow.phase]
+postprocess_wait = "Waiting for processing"
+barrier_wait = "Barrier wait"
+child_wait = "Waiting for workflow"
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
 awaiting_input = "NEEDS INPUT"
 postprocessing = "POSTPROCESS"
@@ -2876,12 +2880,16 @@ continue_downstream = "Continue downstream"
 fallback = "Fallback"
 
 [workflow.duration]
+ms = "{}ms"
 sub_ten = "{}.{}s"
 seconds = "{}s"
 minutes = "{}m {}s"
 hours = "{}h {}m"
 
 [workflow.detail]
+unmeasured = "Unmeasured"
+executing = "Execution"
+waiting = "Waiting"
 close = "Close details"
 copy = "Copy"
 on_failure = "On failure"
@@ -2988,6 +2996,8 @@ not_started = "Not started"
 judgment_pending = "Result pending"
 
 [workflow_list]
+times = "Wait {} · Run {}"
+attention = "Needs attention"
 tools_menu_item = "Workflows"
 title = "Workflows"
 back = "Back to list"

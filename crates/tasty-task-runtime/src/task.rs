@@ -403,7 +403,10 @@ pub fn task_phase_with_handle(task: &Task, has_stored_handle: bool) -> Option<&'
     if matches!(task.state, TaskState::Ready) && has_stored_handle {
         return Some(WAITING_PREVIOUS_ATTEMPT);
     }
-    task.phase()
+    match task.phase() {
+        Some("executing") => Some(task.activity_phase()),
+        other => other,
+    }
 }
 
 /// 이전 회차의 종료 확인을 기다리는 Ready task 의 단계 이름.

@@ -50,7 +50,7 @@ fn card(task: &Task) -> Value {
     });
     let attempt=task.attempt.as_ref().map(|a|{
         let post=a.postprocess.as_ref().map(|p|json!({"execution":{},"main_digest":"","phase":p.phase}));
-        json!({"id":"","number":a.number,"started_at":a.started_at,"agent":a.agent,"postprocess":post,"input_wait":a.input_wait})
+        json!({"id":"","number":a.number,"clock":a.clock,"started_at":a.started_at,"agent":a.agent,"postprocess":post,"input_wait":a.input_wait})
     });
     json!({"id":task.id,"workspace_id":task.workspace_id,"name":task.name,"command":cmd,"depends_on":task.depends_on,
         "state":task.state,"created_at":task.created_at,"started_at":task.started_at,"finished_at":task.finished_at,"result":task.result,

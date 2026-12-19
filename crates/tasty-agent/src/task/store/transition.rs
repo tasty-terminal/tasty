@@ -70,6 +70,7 @@ impl TaskStore<'_> {
             input_wait::close_on_end(attempt, otherwise, now_ms);
         }
         task.state = new_state.clone();
+        task.checkpoint(now_ms);
         self.put(&task)?;
         let transitioned = self.propagate_transition(workspace_id, &task, now_ms)?;
         Ok((task, transitioned))

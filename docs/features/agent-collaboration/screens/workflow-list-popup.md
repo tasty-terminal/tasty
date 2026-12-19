@@ -31,7 +31,7 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 |------|------|
 | 타이틀바 | gitTree 아이콘 · "Workflows" · 닫기. 드래그 핸들 |
 | 검색·필터 줄 | 검색 입력(이름 / workspace 이름) · 상태 **다중선택** 드롭다운(rollup 7 종) |
-| 토글 줄 | "이 워크스페이스만" 체크박스 |
+| 토글 줄 | "이 워크스페이스만"과 "조치 필요" 체크박스. 검색·상태 필터와 함께 적용한다. |
 | 목록 | workflow 행(스크롤). 비면 빈 상태 3 종 |
 | 푸터 | `보이는 수 of 전체 수 workflows`(caption) · 닫기 버튼 |
 | 디테일 | back bar(← + workflow 이름 + actions 슬롯에 줌 클러스터 · 러너 배지) + [그래프 화면 한 벌](../../../surfaces/workflow-graph/screens/graph.md)의 캔버스·시트 |
@@ -39,14 +39,12 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 ### 목록 행
 
 `ListCtrl` 행 하나 = gitTree 아이콘 + workflow 이름 + `workspace · 마지막 갱신` 설명 +
-trailing 클러스터. trailing 은 왼쪽부터 네 조각이다:
+trailing 클러스터. 저장된 실행의 설명에는 하위 실행까지 포함한 대기·실행 시간과, 측정할 수 없는 구간이 있으면 그 시간도 붙인다. 병렬로 겹친 실행 시간은 한 번만 센다.
 
 - **출처 태그** — 모든 행에 묶음의 종류를 적는다. `run` 은 저장된 실행, `keyed` 는 사용자가
   `metadata.workflow` 로 선언한 그룹, `connected` 는 의존 연결성에서 도출한 그룹이다(묶는 규칙은
   [부모 기획](../index.md)).
-- **입력 대기 수** — agent 세션이 사람의 입력을 기다리는 task(`state_counts.awaiting_input`)가
-  있을 때만 rollup 앞에 caption 크기로 `! {n} need input`(`workflow_list.awaiting`, 1개면 `needs`)을
-  `workflow-phase-awaiting-label` 색으로 붙인다. rollup 은 그대로 실행 중이다.
+- **조치 필요 수** — 입력 대기, 결과 불명, 진행이 막힌 대기, 폴백으로 복구되지 않은 실패를 모은다. 모두 입력 대기면 입력 대기 수로 표시한다. 조치 필요 필터는 해당 작업이 속한 행을 남긴다. 하위 실행의 작업은 하위 실행 행에 표시한다. 일반 순서 대기와 하위 실행을 기다리는 부모는 제외한다.
 - **rollup 상태** — 노드와 같은 글리프·상태 이름을 쓴다. workflow의 대표 상태는 아래의
   7종이다. 작은 글자의 대비를 4.5:1로 유지하도록 라벨 색은 상태 accent 대신
   `-label` 색상에서 읽는다.

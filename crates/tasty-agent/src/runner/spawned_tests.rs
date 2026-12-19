@@ -190,6 +190,7 @@ fn typed(state: TaskState, attempt: Option<u32>) -> Task {
         input_wait: None,
         input_waits_closed: Vec::new(),
         input_waits_opened: 0,
+        clock: None,
     });
     t
 }

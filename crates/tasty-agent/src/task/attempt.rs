@@ -36,6 +36,8 @@ pub struct TaskAttempt {
     /// 이 회차가 연 대기 수. 다음 wait id 의 순번을 정한다.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub input_waits_opened: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clock: Option<super::timing::Clock>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -70,6 +72,12 @@ pub fn next_attempt(task: &Task, now_ms: u64) -> Option<TaskAttempt> {
         input_wait: None,
         input_waits_closed: Vec::new(),
         input_waits_opened: 0,
+        clock: Some(super::timing::Clock::new(
+            task.attempt
+                .as_ref()
+                .and_then(|a| a.clock.as_ref())
+                .map_or(task.created_at, |c| c.queued_at()),
+        )),
     };
     // human_input 은 실행할 것이 없다. 회차를 만드는 쓰기가 곧 대기를 여는 쓰기다.
     if let super::TaskCommand::HumanInput {
@@ -248,6 +256,7 @@ impl Completion {
         let failed = Self::postprocessed(
             self.attempt_id.clone(),
             PostprocessReport {
+                finished_at: report.finished_at,
                 run: report.run,
                 exit_code: report.exit_code,
                 stderr: None,

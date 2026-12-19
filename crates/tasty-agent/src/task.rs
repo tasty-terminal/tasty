@@ -464,6 +464,7 @@ pub mod report;
 pub mod route;
 mod store;
 pub mod terminal;
+pub mod timing;
 pub mod types;
 pub mod workflow;
 

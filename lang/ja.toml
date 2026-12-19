@@ -2691,6 +2691,7 @@ not_selected = "(未選択 {} 件)"
 not_started = "{} 件未開始"
 
 [workflow.runner]
+split = "実行 {} · 待機 {} · 準備完了 {}"
 running = "ランナー · {} 件実行 · 待機 {} 件"
 idle = "ランナー停止 · 作業なし"
 stalled = "ランナー停止 · 待機 {} 件"
@@ -2754,6 +2755,9 @@ agent = "エージェント"
 human_input = "手動入力"
 
 [workflow.phase]
+postprocess_wait = "後処理待ち"
+barrier_wait = "バリア待ち"
+child_wait = "子の実行待ち"
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
 awaiting_input = "入力待ち"
 postprocessing = "後処理"
@@ -2802,12 +2806,16 @@ continue_downstream = "後続タスクを継続"
 fallback = "フォールバック"
 
 [workflow.duration]
+ms = "{}ミリ秒"
 sub_ten = "{}.{}秒"
 seconds = "{}秒"
 minutes = "{}分 {}秒"
 hours = "{}時間 {}分"
 
 [workflow.detail]
+unmeasured = "未計測"
+executing = "実行時間"
+waiting = "待機時間"
 close = "詳細を閉じる"
 copy = "コピー"
 on_failure = "失敗時"
@@ -2914,6 +2922,8 @@ not_started = "未開始"
 judgment_pending = "結果確定待ち"
 
 [workflow_list]
+times = "待機 {} · 実行 {}"
+attention = "要対応"
 tools_menu_item = "ワークフロー"
 title = "ワークフロー"
 back = "一覧に戻る"

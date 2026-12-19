@@ -447,6 +447,16 @@ fn format_task_get(result: &serde_json::Value) -> Result<()> {
     } else {
         outln!("state: {state}")?;
     }
+    if let Some(activity) = result.get("activity").and_then(|v| v.as_str()) {
+        outln!("activity: {activity}")?;
+    }
+    if let Some(timing) = result.get("timing") {
+        for key in ["waiting_ms", "executing_ms", "unmeasured_ms"] {
+            if let Some(ms) = timing.get(key).and_then(|v| v.as_u64()) {
+                outln!("{key}: {ms}")?;
+            }
+        }
+    }
     for line in task_postprocess_lines(result) {
         outln!("{line}")?;
     }

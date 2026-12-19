@@ -35,7 +35,7 @@ impl TaskStore<'_> {
         completion: Completion,
         now_ms: u64,
     ) -> Result<CompletionReceipt> {
-        let task = self
+        let mut task = self
             .get(workspace_id, id)?
             .ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
         let requested = completion.outcome.state();
@@ -62,6 +62,8 @@ impl TaskStore<'_> {
                 CompletionRejection::StaleAttempt,
             ));
         }
+        let mut completion = completion;
+        task.record_process(&mut completion, now_ms);
         let digest = completion.digest();
         if task.state.is_terminal() {
             let done = task.attempt.as_ref().and_then(|a| a.completion.as_ref());
@@ -112,6 +114,7 @@ impl TaskStore<'_> {
             task.state = requested;
             super::super::postprocess::close_phase(&mut task);
             close_wait_on_end(&mut task, now_ms);
+            task.checkpoint(now_ms);
             self.put(&task)?;
             return Ok(CompletionReceipt {
                 task,
@@ -138,6 +141,7 @@ impl TaskStore<'_> {
                 "injected completion failure".into(),
             ));
         }
+        task.checkpoint(now_ms);
         self.put(&task)?;
         let transitioned = self.propagate_transition(workspace_id, &task, now_ms)?;
         Ok(CompletionReceipt {

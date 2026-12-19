@@ -51,6 +51,7 @@ fn main_ok() -> TaskResult {
 
 fn collected(run: u32, stdout: Value) -> PostprocessReport {
     PostprocessReport {
+        finished_at: None,
         run,
         exit_code: Some(0),
         stderr: Some("thinking...\n".into()),

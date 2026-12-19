@@ -290,6 +290,7 @@ fn shift_escape_over_the_graph_clears_only_the_selection() {
         command_kind: "agent",
         on_failure_kind: "abort",
         command_text: String::new(),
+        activity: None,
         started_at: None,
         finished_at: None,
         exit_code: None,

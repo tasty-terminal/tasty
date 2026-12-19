@@ -60,11 +60,11 @@ impl TaskStore<'_> {
                     },
                     failed_runs: Vec::new(),
                 };
-                self.keep_running(task, progress, false)
+                self.keep_running(task, progress, false, now_ms)
             }
             (None, Some(p)) => {
                 if p.main_digest == completion.digest() {
-                    self.keep_running(task, p, true)
+                    self.keep_running(task, p, true, now_ms)
                 } else {
                     Err(rejected(
                         task,
@@ -85,7 +85,7 @@ impl TaskStore<'_> {
                             && r.exit_code == report.exit_code
                     });
                     return if same {
-                        self.keep_running(task, p, true)
+                        self.keep_running(task, p, true, now_ms)
                     } else {
                         Err(rejected(
                             task,
@@ -121,7 +121,7 @@ impl TaskStore<'_> {
                         run,
                         not_before_ms: now_ms.saturating_add(spec.retry_delay_ms()),
                     };
-                    return self.keep_running(task, p, false);
+                    return self.keep_running(task, p, false, now_ms);
                 }
                 if completion.main_copy_dropped {
                     // 기록하지 못한 보고를 대신한 보고다. 레코드의 큰 몫인 본 작업 결과 사본(회차
@@ -147,11 +147,13 @@ impl TaskStore<'_> {
         task: &mut Task,
         progress: PostprocessProgress,
         duplicate: bool,
+        now_ms: u64,
     ) -> Result<PostprocessStep> {
         if !duplicate {
             if let Some(a) = task.attempt.as_mut() {
                 a.postprocess = Some(progress);
             }
+            task.checkpoint(now_ms);
             self.put(task)?;
         }
         Ok(PostprocessStep::Continue(Box::new(CompletionReceipt {
@@ -208,6 +210,7 @@ impl TaskStore<'_> {
             started_at: now_ms,
         };
         let execution = progress.execution.clone();
+        task.checkpoint(now_ms);
         self.put(&task)?;
         Ok((task, spec, execution))
     }

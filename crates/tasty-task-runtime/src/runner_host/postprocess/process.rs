@@ -324,6 +324,7 @@ fn report_for(
         ),
     };
     PostprocessReport {
+        finished_at: None,
         run,
         exit_code: status.code(),
         stderr: Some(String::from_utf8_lossy(&stderr.tail).into_owned()),

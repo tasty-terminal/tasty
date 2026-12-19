@@ -103,7 +103,7 @@ fn v2_run_accepts_declared_exit_codes_and_reports_the_code_as_output() {
         );
         let raw = &task.typed_result.as_ref().unwrap().raw;
         assert_eq!(raw.exit_code, Some(7));
-        tasty_agent::task::report::project_task(&task, &[], &[], None, true)
+        tasty_agent::task::report::project_task(&task, &[], &[], None, true, 100)
     });
     assert_eq!(report["auto"]["exit_code"], json!(7), "{report}");
     assert_eq!(report["auto"]["raw"]["stdout"]["text"], json!("out\n"));

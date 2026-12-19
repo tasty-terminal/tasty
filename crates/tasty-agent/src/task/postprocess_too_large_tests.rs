@@ -64,6 +64,7 @@ fn into_postprocess(store: &mut TaskStore, main: usize) -> String {
 
 fn collected(stdout: Value) -> PostprocessReport {
     PostprocessReport {
+        finished_at: None,
         run: 1,
         exit_code: Some(0),
         stderr: Some("e".repeat(16 * KIB)),

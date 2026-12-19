@@ -119,6 +119,42 @@ impl WorkflowStateCounts {
     }
 }
 
+/// 관찰된 조치 대상. 입력 대기에는 대기 id 또는 provider 세션이 있다.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Attention {
+    pub workspace_id: WorkspaceId,
+    pub workflow: String,
+    pub task_id: TaskId,
+    pub reason: &'static str,
+    pub attempt_id: Option<String>,
+    pub wait_id: Option<String>,
+    pub surface_id: Option<u32>,
+}
+
+impl Attention {
+    pub(crate) fn of(t: &Task, workflow: &str, blocked: bool, recovered: bool) -> Option<Self> {
+        let reason = match &t.state {
+            TaskState::Running if t.phase() == Some("awaiting_input") => "awaiting_input",
+            TaskState::Unknown { .. } => "unknown",
+            TaskState::Failed { .. } if !recovered => "failed",
+            TaskState::Waiting if blocked => "blocked",
+            _ => return None,
+        };
+        let a = t.attempt.as_ref();
+        Some(Self {
+            workspace_id: t.workspace_id,
+            workflow: workflow.to_owned(),
+            task_id: t.id.clone(),
+            reason,
+            attempt_id: a.map(|a| a.id.clone()),
+            wait_id: a
+                .and_then(|a| a.input_wait.as_ref())
+                .map(|w| w.wait_id.clone()),
+            surface_id: a.and_then(|a| a.agent.as_ref()).map(|l| l.surface_id),
+        })
+    }
+}
+
 /// 한 workflow 의 요약. `agent.workflow_list` 응답 원소이자 `agent.workflow_get` 의 헤더.
 ///
 /// **열거 범위 주의**: 이 타입 자체는 `&[Task]` 만 보지만, 호스트의 `agent.workflow_list` 는
@@ -141,6 +177,8 @@ pub struct WorkflowSummary {
     pub kind: &'static str,
     pub task_count: usize,
     pub state_counts: WorkflowStateCounts,
+    pub attention: Vec<Attention>,
+    pub activity_counts: BTreeMap<&'static str, usize>,
     /// [`WorkflowStateCounts::rollup`] 결과.
     pub rollup_state: &'static str,
     /// 소속 task 의 `created_at` 최소.
@@ -321,7 +359,11 @@ fn weakly_connected_components<'a>(pool: &[&'a Task]) -> Vec<Vec<&'a Task>> {
 
 /// 실패한 task 를 그룹 안의 fallback 이 대신 성공했는가. fallback 도 실패했으면 그 fallback 의
 /// fallback 을 따라간다. 그룹 밖 fallback 은 보지 않는다. `seen` 은 fallback 순환을 끊는다.
-fn recovered_by_fallback<'a>(task: &'a Task, group: &[&'a Task], seen: &mut Vec<&'a str>) -> bool {
+pub(crate) fn recovered_by_fallback<'a>(
+    task: &'a Task,
+    group: &[&'a Task],
+    seen: &mut Vec<&'a str>,
+) -> bool {
     if !matches!(task.state, TaskState::Failed { .. }) || seen.contains(&task.id.as_str()) {
         return false;
     }
@@ -459,12 +501,26 @@ fn summarize(
     let mut sorted: Vec<&Task> = group.to_vec();
     sorted.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
 
+    let mut attention = Vec::new();
+    let mut activity_counts = BTreeMap::new();
     let mut state_counts = WorkflowStateCounts::default();
     let mut created_at = u64::MAX;
     let mut updated_at = 0u64;
     for t in &sorted {
         state_counts.add(t);
-        if recovered_by_fallback(t, &sorted, &mut Vec::new()) {
+        let recovered = recovered_by_fallback(t, &sorted, &mut Vec::new());
+        let stalled = blocked.contains(t.id.as_str());
+        if let Some(item) = Attention::of(t, &id, stalled, recovered) {
+            attention.push(item);
+        }
+        *activity_counts
+            .entry(if stalled {
+                "blocked"
+            } else {
+                t.activity_phase()
+            })
+            .or_default() += 1;
+        if recovered {
             state_counts.recovered += 1;
         }
         if blocked.contains(t.id.as_str()) {
@@ -569,6 +625,8 @@ fn summarize(
         task_count: sorted.len(),
         rollup_state: state_counts.rollup(),
         state_counts,
+        attention,
+        activity_counts,
         created_at,
         updated_at,
         root_task_ids,

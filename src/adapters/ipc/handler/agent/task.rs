@@ -284,8 +284,17 @@ fn task_with_phase(task: &Task, handles: &std::collections::HashSet<TaskId>) -> 
 
 /// 입력을 기다리는 task 면 기다리는 내용과 답할 명령(`awaiting_input`)을 싣는다.
 pub(super) fn with_task_status(v: &mut Value, task: &Task) {
+    let now = now_ms();
+    if let Some(obj) = v.as_object_mut() {
+        let activity = task.activity();
+        obj.insert("activity".into(), json!(activity.phase));
+        obj.insert("timing".into(), json!(activity.timing(now)));
+        if let Some(a) = obj.get_mut("attempt").and_then(Value::as_object_mut) {
+            a.remove("clock");
+        }
+    }
     if let (Some(view), Some(obj)) = (
-        tasty_agent::task::input_wait::awaiting_view(task, now_ms()),
+        tasty_agent::task::input_wait::awaiting_view(task, now),
         v.as_object_mut(),
     ) {
         obj.insert("awaiting_input".to_string(), view);
@@ -706,6 +715,7 @@ pub fn handle_workflow_list(
                 id,
                 json!({
                     "total": rendered.len(),
+                    "attention":workflows.iter().flat_map(|w|&w.attention).collect::<Vec<_>>(),
                     "workflows": rendered,
                     // 삭제된 workspace에 남은 작업은 이 목록에 포함되지 않는다.
                     "scope": "live_workspaces",

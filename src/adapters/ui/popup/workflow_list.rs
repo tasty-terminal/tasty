@@ -22,7 +22,8 @@ use crate::adapters::ui::surface::workflow_graph::{
     chrome::{ChromeAction, draw_detail_backbar_actions},
     draw_workflow_graph,
     model::{
-        WorkflowStatus, WorkflowStatusText as _, format_clock, run_count_suffix, skip_count_suffix,
+        WorkflowStatus, WorkflowStatusText as _, format_clock, format_duration_ms,
+        run_count_suffix, skip_count_suffix,
     },
     node::status_colors,
     view::{POLL_INTERVAL, WorkflowGraphView, WorkflowSourceTarget},
@@ -68,6 +69,7 @@ pub struct WorkflowRow {
     not_selected: usize,
     /// agent 세션이 사람의 입력을 기다리는 task 수. rollup 은 running 그대로이므로 따로 알린다.
     awaiting: usize,
+    attention: usize,
     updated_at: u64,
 }
 
@@ -79,6 +81,7 @@ struct RunCounts {
     not_started: usize,
     /// 실행의 상태 값이 `open` 인가. job 수에서 계산하지 않는다.
     open: bool,
+    timing: tasty_agent::task::timing::Timing,
 }
 
 impl RunCounts {
@@ -94,6 +97,7 @@ impl RunCounts {
                 + not_started,
             total: run.jobs.len(),
             not_started,
+            timing: run.timing,
             open: run.state == RunState::Open,
         }
     }
@@ -120,6 +124,7 @@ pub struct WorkflowListState {
     open_workflow: Option<String>,
     query: String,
     this_workspace_only: bool,
+    attention_only: bool,
     /// 상태 필터 — `WorkflowStatus::ROLLUP_ALL` 과 같은 길이·순서의 on/off 배열.
     /// 기본값(전부 off)은 "모든 상태" 와 같은 의미로, 필터가 아무것도 거르지 않는다.
     status_filter: [bool; WorkflowStatus::ROLLUP_ALL.len()],
@@ -198,12 +203,16 @@ impl WorkflowListState {
                 snapshots
                     .into_iter()
                     .flat_map(|snapshot| {
-                        let runs = snapshot.runs;
+                        let runs: std::collections::HashMap<_, _> = snapshot
+                            .runs
+                            .into_iter()
+                            .map(|r| {
+                                let counts = RunCounts::of(&r);
+                                (r.run_id, counts)
+                            })
+                            .collect();
                         snapshot.workflows.into_iter().map(move |s| {
-                            let jobs =
-                                s.id.strip_prefix("w:")
-                                    .and_then(|id| runs.iter().find(|r| r.run_id == id))
-                                    .map(RunCounts::of);
+                            let jobs = s.id.strip_prefix("w:").and_then(|id| runs.get(id).copied());
                             (s, jobs)
                         })
                     })
@@ -233,6 +242,7 @@ impl WorkflowListState {
                                 total: s.task_count,
                                 skipped: c.skipped,
                                 not_selected: c.not_selected,
+                                attention: s.attention.len(),
                                 awaiting: c.awaiting_input,
                                 updated_at: s.updated_at,
                             }
@@ -271,6 +281,9 @@ impl WorkflowListState {
             .iter()
             .enumerate()
             .filter(|(_, r)| {
+                if self.attention_only && r.attention == 0 {
+                    return false;
+                }
                 if self.this_workspace_only && active_workspace_id != Some(r.workspace_id) {
                     return false;
                 }
@@ -489,14 +502,25 @@ fn draw_list(
     let toggle_ir = egui::Frame::NONE
         .inner_margin(margin_sym(theme.spacing_md, theme.spacing_xs))
         .show(ui, |ui| {
-            checkbox(
-                ui,
-                theme,
-                &mut workflow.this_workspace_only,
-                t("workflow_list.this_workspace_only"),
-                true,
-                tasty_ui_widgets::Ground::Panel,
-            );
+            ui.horizontal_wrapped(|ui| {
+                checkbox(
+                    ui,
+                    theme,
+                    &mut workflow.this_workspace_only,
+                    t("workflow_list.this_workspace_only"),
+                    true,
+                    tasty_ui_widgets::Ground::Panel,
+                );
+                hspace(ui, theme.spacing_md);
+                checkbox(
+                    ui,
+                    theme,
+                    &mut workflow.attention_only,
+                    t("workflow_list.attention"),
+                    true,
+                    tasty_ui_widgets::Ground::Panel,
+                );
+            });
         });
     ui.painter()
         .hline(x_range, toggle_ir.response.rect.bottom(), sep);
@@ -531,6 +555,24 @@ fn draw_list(
                             &r.workspace_name,
                             &format_clock(r.updated_at),
                         );
+                        let meta = if let Some(j) = r.jobs {
+                            let time = j.timing;
+                            let mut text = t_fmt2(
+                                "workflow_list.times",
+                                &format_duration_ms(time.waiting_ms),
+                                &format_duration_ms(time.executing_ms),
+                            );
+                            if time.unmeasured_ms > 0 {
+                                text.push_str(&format!(
+                                    " · {} {}",
+                                    t("workflow.detail.unmeasured"),
+                                    format_duration_ms(time.unmeasured_ms)
+                                ));
+                            }
+                            format!("{text} · {meta}")
+                        } else {
+                            meta
+                        };
                         (meta, r)
                     })
                     .collect();
@@ -646,15 +688,19 @@ fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
                 .size(theme.font_size_caption.value())
                 .color(label_fg.to_egui()),
         );
-        if row.awaiting > 0 {
+        if row.attention > 0 {
             ui.label(
                 egui::RichText::new(format!(
                     "! {}",
-                    t_count(
-                        "workflow_list.awaiting",
-                        row.awaiting as u64,
-                        &[&row.awaiting.to_string()]
-                    )
+                    if row.attention != row.awaiting {
+                        format!("{} {}", t("workflow_list.attention"), row.attention)
+                    } else {
+                        t_count(
+                            "workflow_list.awaiting",
+                            row.awaiting as u64,
+                            &[&row.awaiting.to_string()],
+                        )
+                    }
                 ))
                 .family(tasty_ui_widgets::label_font_family())
                 .size(theme.font_size_caption.value())
@@ -772,9 +818,26 @@ mod tests {
             total: 0,
             skipped: 0,
             not_selected: 0,
+            attention: 0,
             awaiting: 0,
             updated_at,
         }
+    }
+
+    #[test]
+    fn attention_combines_with_workspace_filter() {
+        let mut input = row("input", 1, 1);
+        input.attention = 1;
+        let mut other = row("failed", 1, 2);
+        other.attention = 1;
+        let mut state = WorkflowListState {
+            rows: vec![input, row("queued", 1, 1), other],
+            attention_only: true,
+            ..Default::default()
+        };
+        assert_eq!(state.visible(Some(1)), vec![0, 2]);
+        state.this_workspace_only = true;
+        assert_eq!(state.visible(Some(1)), vec![0]);
     }
 
     fn ids(rows: &[WorkflowRow]) -> Vec<&str> {

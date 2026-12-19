@@ -29,7 +29,12 @@ impl TaskStore<'_> {
         if attempt.agent.as_ref() == Some(&link) {
             return Ok(true);
         }
+        let now_ms = link.awaiting_input_since.unwrap_or_else(|| {
+            use tasty_utils::time::{now_system, unix_millis};
+            unix_millis(now_system()).unwrap_or_default() as u64
+        });
         attempt.agent = Some(link);
+        task.checkpoint(now_ms);
         self.put(&task)?;
         Ok(true)
     }

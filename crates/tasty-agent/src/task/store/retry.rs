@@ -41,7 +41,10 @@ impl TaskStore<'_> {
             )));
         }
         if task.is_typed() {
-            self.settle_report_block(&task)?;
+            self.settle_report_block(&task, now_ms)?;
+            if let Some(a) = task.attempt.as_mut() {
+                a.clock = Some(super::super::timing::Clock::new(now_ms));
+            }
         }
         task.state = TaskState::Waiting;
         task.started_at = None;

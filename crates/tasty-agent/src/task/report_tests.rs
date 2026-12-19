@@ -284,7 +284,7 @@ fn each_attempt_keeps_its_own_block_across_retry_and_a_reopened_store() {
     assert_eq!(sealed[0].1["state"]["kind"], json!("failed"));
     assert_eq!(sealed[0].1["failure"]["message"], json!("boom"));
 
-    let report = project_task(&task, &blocks, &sealed, None, false);
+    let report = project_task(&task, &blocks, &sealed, None, false, 100);
     let attempts = report["attempts"].as_array().unwrap();
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0]["state"]["kind"], json!("failed"));
@@ -294,7 +294,7 @@ fn each_attempt_keeps_its_own_block_across_retry_and_a_reopened_store() {
     assert!(attempts[1].get("auto").is_none());
     assert_eq!(report["auto"]["exit_code"], json!(0));
     // 이전 회차만 고르면 맨 위 auto 는 그 회차의 굳힌 값이다.
-    let only_first = project_task(&task, &blocks, &sealed, Some(1), false);
+    let only_first = project_task(&task, &blocks, &sealed, Some(1), false, 100);
     assert_eq!(only_first["auto"]["state"]["kind"], json!("failed"));
     assert_eq!(only_first["attempts"].as_array().unwrap().len(), 1);
 }
@@ -324,16 +324,16 @@ fn a_retried_attempt_keeps_its_auto_and_raw_only_shows_when_asked() {
     assert!(task.typed_result.is_none());
     let sealed = store.sealed_autos(&task).unwrap();
     let blocks = store.report_blocks(&task).unwrap();
-    let plain = project_task(&task, &blocks, &sealed, Some(1), false);
+    let plain = project_task(&task, &blocks, &sealed, Some(1), false, 100);
     assert_eq!(plain["auto"]["exit_code"], json!(2));
     assert_eq!(plain["auto"]["failure"]["message"], json!("exit 2"));
     assert!(plain["auto"].get("raw").is_none());
     // 다음 회차가 열리기 전에도 닫힌 회차는 굳힌 값으로 보이고, 맨 위 auto 는 지금 레코드다.
-    let whole = project_task(&task, &blocks, &sealed, None, false);
+    let whole = project_task(&task, &blocks, &sealed, None, false, 100);
     assert_eq!(whole["auto"]["state"]["kind"], json!("ready"));
     assert_eq!(whole["attempts"][0]["auto"]["exit_code"], json!(2));
     assert_eq!(whole["attempts"][0]["state"]["kind"], json!("failed"));
-    let raw = project_task(&task, &blocks, &sealed, Some(1), true);
+    let raw = project_task(&task, &blocks, &sealed, Some(1), true, 100);
     assert_eq!(raw["auto"]["raw"]["stdout"]["text"], json!("o1"));
     assert_eq!(
         raw["attempts"][0]["auto"]["raw"]["stderr"]["text"],
@@ -423,14 +423,14 @@ fn the_auto_part_projects_stored_values_and_hides_streams_unless_asked() {
         .complete(1, &ok, Completion::succeeded(None, result), 5)
         .unwrap();
     let task = store.get(1, &ok).unwrap().unwrap();
-    let r = project_task(&task, &[], &[], None, false);
+    let r = project_task(&task, &[], &[], None, false, 100);
     assert_eq!(r["auto"]["kind"], json!("run"));
     assert_eq!(r["auto"]["state"]["kind"], json!("succeeded"));
     assert_eq!(r["auto"]["exit_code"], json!(0));
     // int64 출력은 wire 형식(10진 문자열)이다.
     assert_eq!(r["auto"]["output"], json!("0"));
     assert!(r["auto"].get("raw").is_none());
-    let with_raw = project_task(&task, &[], &[], None, true);
+    let with_raw = project_task(&task, &[], &[], None, true, 100);
     assert_eq!(with_raw["auto"]["raw"]["stdout"]["text"], json!("out"));
     assert_eq!(with_raw["auto"]["raw"]["stderr"]["text"], json!("err"));
     // 블록이 없어도 실행한 회차는 나온다.
@@ -443,8 +443,39 @@ fn the_auto_part_projects_stored_values_and_hides_streams_unless_asked() {
         .complete(1, &bad, Completion::failed(None, "exit 3".into()), 6)
         .unwrap();
     let task = store.get(1, &bad).unwrap().unwrap();
-    let r = project_task(&task, &[], &[], None, false);
+    let r = project_task(&task, &[], &[], None, false, 100);
     assert_eq!(r["auto"]["failure"]["stage"], json!("execution"));
     assert_eq!(r["auto"]["failure"]["message"], json!("exit 3"));
     assert_eq!(r["auto"]["output"], Value::Null);
+}
+
+#[test]
+fn process_time_excludes_poll_delay_and_is_sealed_across_retry() {
+    let (_td, mut mem, seq) = fresh();
+    let mut store = TaskStore::new(&mut mem, "_host", &seq);
+    let id = typed_run(&mut store, "run");
+    open_attempt(&mut store, &id, 1, "t");
+    let mut result = exit(7);
+    result.output.as_mut().unwrap()[crate::task::timing::RUN_SPAN] = json!([12, 27]);
+    let completion = Completion::exited(None, result);
+    let done = store
+        .complete(1, &id, completion.clone(), 100)
+        .unwrap()
+        .task;
+    assert!(store.complete(1, &id, completion, 110).unwrap().duplicate);
+    let timing = done.activity().timing(200);
+    assert_eq!((timing.executing_ms, timing.waiting_ms), (15, 85));
+    assert!(
+        !serde_json::to_string(&done)
+            .unwrap()
+            .contains(crate::task::timing::RUN_SPAN)
+    );
+    store.retry(1, &id, false, 140).unwrap();
+    let next = store.set_state(1, &id, TaskState::Running, 160).unwrap().0;
+    let t = next.activity().timing(165);
+    assert_eq!((t.executing_ms, t.waiting_ms), (5, 20));
+    assert_eq!(
+        store.sealed_autos(&next).unwrap()[0].1["timing"]["executing_ms"],
+        15
+    );
 }

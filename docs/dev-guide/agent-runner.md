@@ -1426,6 +1426,16 @@ custom 기록은 회차마다 memory 키 하나(`tasty.agent.task_report.<task i
 | agent | 지시문 끝에 사용법을 읽는 명령(`tasty agent report usage`) 한 줄과 그 회차의 주소를 붙인다. 에이전트는 `tasty agent report append --address '<주소>' '<text>'` 로 쓴다 |
 | custom(IPC 메서드) · reduce 기본 전략 · wait_barrier | custom 기록이 없다. 자동 항목만 있다 |
 
+#### 대기와 실행 시간
+
+`workflow_list`의 최상위 `attention`은 반환한 그룹의 조치 대상을 한데 모은다. 그룹의 `attention`과 `activity_counts`는 직접 속한 작업 기준이다. `workflow_report`의 최상위 `attention`과 저장된 실행의 `run.attention`은 하위 실행까지 포함한다. 각 항목은 `workspace_id`, `workflow`, `task_id`, `attempt_id`, `wait_id`, `surface_id`, `reason`을 담는다. 입력 대기(`awaiting_input`), 결과 불명(`unknown`), 진행 불가(`blocked`), 폴백으로 복구되지 않은 실패(`failed`)를 작업 단위로 센다. 조치 대상 표시는 재시도 가능 여부나 복구 방법을 정하지 않는다.
+
+`task_get`과 `task_list`의 `phase`는 v2 하위 호출과 배리어 대기를 각각 `child_wait`, `barrier_wait`로 구분한다. 후처리 단계에서는 `activity`로 첫 후처리 대기와 실행을 구분한다.
+
+보고서의 `auto.activity`는 현재 상태를 세분한다. 실행 중에는 `executing`, `awaiting_input`, `barrier_wait`, `child_wait`, `postprocess_wait`, `postprocessing`, `retry_wait`로 구분한다. `auto.timing`은 현재 회차 기준이며 재시도 직전에 이전 회차 값을 저장한다. 최초 접수 또는 재시도부터 종결 또는 조회까지 `elapsed_ms = waiting_ms + executing_ms + unmeasured_ms`다. 실행 전 대기, 입력 대기, 배리어와 하위 실행 대기, 후처리 시작·재시도 대기를 대기로 센다. v2 run은 프로세스 시작부터 출력 수집까지를 기록하고 다음 폴링까지는 대기로 센다. 외부 작업의 내부 대기는 별도로 선언하지 않으면 실행에 포함된다. 에이전트와 외부 비동기 작업은 엔진이 관찰한 상태 전이 시각을 쓴다.
+
+저장된 실행의 `run.timing`은 하위 실행까지 포함해 하나 이상의 작업이 실행된 구간의 합집합을 쓴다. 이전 회차나 구간 기록이 없는 부분은 겹침을 알 수 없어 미측정으로 표시한다. 한 회차에서 최근 실행 구간 64개를 넘으면 오래된 구간의 합만 유지한다. 이때 작업의 실행 합계는 유지하며 실행 전체에서 겹침을 판정할 수 없는 구간은 미측정으로 남긴다.
+
 조회는 `agent.workflow_report`(`{id, workspace_id?, task?, attempt?, include_raw?}`, CLI `tasty agent workflow-report <workflow> [--workspace N] [--task <id> [--attempt <n>]] [--include-raw]`)다. 응답은 `{workflow, workspace_id, name, tasks: [{task_id, name, auto, attempts: [{attempt, state, custom, auto?}]}]}` 이다. 맨 위 `auto` 는 고른 회차(주지 않으면 지금 레코드)의 자동 항목이다. retry 로 닫힌 회차는 `attempts[]` 항목에도 굳힌 `auto` 가 실리고, 굳힌 값이 없는 회차(이 저장이 생기기 전에 닫힌 회차)는 `null` 이다. 지금 회차의 항목에는 `auto` 가 없다(맨 위와 같다). 굳힌 `raw` 도 `include_raw` 일 때만 싣는다. `attempt` 는 `task` 가 있어야 한다. append 는 `agent.report_append`(`{address, text}`, 응답 `{result: "stored", seq, omit_by_limit?}` 또는 `{result: "omitted", seq}`)다. agent task 의 세션은 세션 토큰으로 부르므로 `agent` 권한으로 열려 있다. 세션 호출은 자기 세션의 회차로 묶이고, 그 밖의 호출은 주소의 토큰이 쓸 블록을 정한다. CLI `tasty agent report append` 는 성공하면 아무것도 출력하지 않고 종료 코드 0 으로 끝난다(잘리거나 세기만 한 경우도 같다). 거절·연결 실패만 표준 오류에 쓰고 0 이 아닌 코드로 끝난다. 후처리와 reduce 셸에서는 표준 출력이 결과 자리이기 때문이다.
 
 ### 저장 형식

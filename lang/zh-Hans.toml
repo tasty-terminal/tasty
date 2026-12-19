@@ -2707,6 +2707,7 @@ not_selected = "（{} 个未选中）"
 not_started = "{} 个未开始"
 
 [workflow.runner]
+split = "执行 {} · 等待 {} · 就绪 {}"
 running = "运行器 · {} 个运行中 · {} 个就绪"
 idle = "运行器已停止 · 无任务"
 stalled = "运行器已停止 · {} 个就绪"
@@ -2770,6 +2771,9 @@ agent = "智能体"
 human_input = "人工输入"
 
 [workflow.phase]
+postprocess_wait = "等待后处理"
+barrier_wait = "等待屏障"
+child_wait = "等待子工作流"
 # 실행 중 세부 단계. run 은 라벨 뒤에 붙는 후처리 실행 번호다.
 awaiting_input = "需要输入"
 postprocessing = "后处理"
@@ -2818,12 +2822,16 @@ continue_downstream = "继续执行下游任务"
 fallback = "回退"
 
 [workflow.duration]
+ms = "{}毫秒"
 sub_ten = "{}.{} 秒"
 seconds = "{} 秒"
 minutes = "{} 分 {} 秒"
 hours = "{} 小时 {} 分"
 
 [workflow.detail]
+unmeasured = "未计时"
+executing = "执行时间"
+waiting = "等待时间"
 close = "关闭详情"
 copy = "复制"
 on_failure = "失败时"
@@ -2930,6 +2938,8 @@ not_started = "未开始"
 judgment_pending = "结果待定"
 
 [workflow_list]
+times = "等待 {} · 执行 {}"
+attention = "需要处理"
 tools_menu_item = "工作流"
 title = "工作流"
 back = "返回列表"

@@ -240,6 +240,7 @@ pub(super) fn reply_runs_by_key(
                 id,
                 json!({
                     "total": rendered.len(),
+                    "attention": runs.iter().flat_map(|w| &w.attention).collect::<Vec<_>>(),
                     "workflows": rendered,
                     "scope": "live_workspaces",
                 }),

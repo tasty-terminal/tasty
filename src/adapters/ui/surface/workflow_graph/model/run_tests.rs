@@ -50,6 +50,8 @@ fn summary() -> WorkflowSummary {
         kind: "run",
         task_count: 0,
         state_counts: Default::default(),
+        attention: vec![],
+        activity_counts: Default::default(),
         rollup_state: "running",
         created_at: 0,
         updated_at: 0,
@@ -78,6 +80,8 @@ fn job(id: &str, state: JobState, needs: &[&str], tasks: &[&str]) -> JobView {
 
 fn run_view(jobs: Vec<JobView>) -> RunView {
     RunView {
+        timing: Default::default(),
+        attention: vec![],
         parent: None,
         children: Default::default(),
         run_id: "r1".to_string(),

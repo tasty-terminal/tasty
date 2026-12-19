@@ -182,6 +182,8 @@ pub fn check_spec(spec: &PostprocessSpec) -> Result<(), TaskFailure> {
 /// 후처리 실행 한 번의 보고. 호스트 실행기가 만들고 저장소가 결과를 확정한다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PostprocessReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<u64>,
     /// 회차 안의 실행 번호(1부터).
     pub run: u32,
     /// 프로세스 종료 코드. 시작하지 못했거나 신호로 끝났으면 없다.
@@ -288,6 +290,7 @@ impl PostprocessReport {
     /// 프로세스 없이 끝난 실패 보고.
     pub fn failed(run: u32, cause: PostprocessCause, message: impl Into<String>) -> Self {
         Self {
+            finished_at: None,
             run,
             exit_code: None,
             stderr: None,

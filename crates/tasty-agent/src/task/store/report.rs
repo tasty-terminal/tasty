@@ -173,7 +173,7 @@ impl TaskStore<'_> {
     /// 다음 회차가 시작되기 전(retry) 끝난 회차의 상태를 그 블록에 남기고 auto 투영을 굳혀
     /// 저장한다. retry 는 이 뒤에 레코드의 결과·입력 snapshot 을 지우므로, 굳힌 auto 가 그 회차의
     /// 유일한 사본이 된다. 실행한 적 없는(skipped) 회차는 남기지 않는다.
-    pub(super) fn settle_report_block(&mut self, task: &Task) -> Result<()> {
+    pub(super) fn settle_report_block(&mut self, task: &Task, now_ms: u64) -> Result<()> {
         let Some(n) = super::super::report::current_attempt(task) else {
             return Ok(());
         };
@@ -198,7 +198,7 @@ impl TaskStore<'_> {
             &self.owner,
             &Scope::Workspace(task.workspace_id),
             &report_auto_key(&task.id, n)?,
-            &MemoryValue::Json(project_auto(task, true)),
+            &MemoryValue::Json(project_auto(task, true, now_ms)),
             &PutOpts::default(),
         )?;
         self.put_report_block(task.workspace_id, &task.id, &block)

@@ -162,6 +162,7 @@ impl TaskStore<'_> {
                 })
             }
             WaitSource::Declared => {
+                task.checkpoint(now_ms);
                 self.put(&task)?;
                 Ok(AnswerOutcome::Accepted {
                     task: Box::new(task),
@@ -405,6 +406,7 @@ impl TaskStore<'_> {
             request.timeout_ms,
             now_ms,
         );
+        task.checkpoint(now_ms);
         self.put(&task)?;
         Ok(DeclareOutcome::Open {
             wait_id,
@@ -429,6 +431,7 @@ impl TaskStore<'_> {
             return Ok(false);
         };
         input_wait::close(attempt, reason, None, now_ms);
+        task.checkpoint(now_ms);
         self.put(&task)?;
         Ok(true)
     }

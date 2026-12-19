@@ -13,12 +13,18 @@ use super::super::workflow::{
     WorkflowSummary, blocked_ids, group_tasks_into_workflows_named, summarize_run,
 };
 use super::super::{GraphDurability, Task, TaskId};
+use super::super::{
+    timing::{Timing, wall},
+    workflow::Attention,
+};
 use super::TaskStore;
 use crate::Result;
 
 /// 실행 하나의 조회 결과.
 #[derive(Debug, Clone, Serialize)]
 pub struct RunView {
+    pub timing: Timing,
+    pub attention: Vec<Attention>,
     pub run_id: String,
     pub name: Option<String>,
     pub state: RunState,
@@ -83,6 +89,70 @@ pub struct WaitingOn {
     pub state: String,
 }
 
+/// 목록에서 실행마다 workspace 전체를 다시 걸으며 task 본문과 결과를 복제하지 않는다.
+#[derive(Default)]
+struct RunIndex<'a> {
+    tasks: HashMap<&'a str, Vec<&'a Task>>,
+    children: HashMap<&'a str, Vec<&'a str>>,
+    blocked: std::collections::BTreeSet<String>,
+}
+
+impl<'a> RunIndex<'a> {
+    fn new(tasks: &'a [Task], heads: &'a [record::RunHead]) -> Self {
+        let mut index = Self {
+            blocked: blocked_ids(tasks),
+            ..Self::default()
+        };
+        for t in tasks {
+            if let Some(id) = run_of(t) {
+                index.tasks.entry(id).or_default().push(t);
+            }
+        }
+        for h in heads {
+            index.children.insert(
+                &h.run_id,
+                h.children.values().flatten().map(String::as_str).collect(),
+            );
+        }
+        index
+    }
+    fn overview(&self, head: &record::RunHead, now: u64) -> (Timing, Vec<Attention>) {
+        let mut tasks = Vec::new();
+        let mut attention = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut stack = vec![head.run_id.as_str()];
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            if let Some(own) = self.tasks.get(id) {
+                let workflow = format!("w:{id}");
+                for t in own {
+                    tasks.push(*t);
+                    let recovered =
+                        super::super::workflow::recovered_by_fallback(t, own, &mut Vec::new());
+                    if let Some(a) =
+                        Attention::of(t, &workflow, self.blocked.contains(&t.id), recovered)
+                    {
+                        attention.push(a);
+                    }
+                }
+            }
+            if let Some(ids) = self.children.get(id) {
+                stack.extend(ids.iter().rev().copied());
+            }
+        }
+        (
+            wall(
+                tasks.into_iter(),
+                head.created_at,
+                head.finished_at.unwrap_or(now),
+            ),
+            attention,
+        )
+    }
+}
+
 impl TaskStore<'_> {
     /// workspace 의 task 전체와 그것을 묶은 workflow 목록(`run`·`keyed`·`connected`). 목록·단건
     /// 조회와 화면이 함께 쓴다. 실행의 이름은 실행 머리에서 읽는다. 읽지 못한 머리의 실행은 이름
@@ -90,21 +160,31 @@ impl TaskStore<'_> {
     /// 없으면 머리를 읽지 않는다.
     pub fn workflow_groups(&self, ws: WorkspaceId) -> Result<(Vec<Task>, Vec<WorkflowSummary>)> {
         let tasks = self.list(ws)?;
-        let mut names: HashMap<String, String> = HashMap::new();
-        if tasks.iter().any(|t| run_of(t).is_some()) {
+        let (groups, _) = self.groups_and_heads(ws, &tasks)?;
+        Ok((tasks, groups))
+    }
+
+    fn groups_and_heads(
+        &self,
+        ws: WorkspaceId,
+        tasks: &[Task],
+    ) -> Result<(Vec<WorkflowSummary>, Vec<record::RunHead>)> {
+        let heads = if tasks.iter().any(|t| run_of(t).is_some()) {
             let list = record::list_heads(&*self.mem, ws)?;
             for (run_id, error) in &list.broken {
-                tracing::warn!(%error, run_id, "workflow run head unreadable; listed under its id");
+                tracing::warn!(%error, run_id,"workflow run head unreadable; listed under its id");
             }
-            names.extend(
-                list.heads
-                    .into_iter()
-                    .filter_map(|h| h.name.map(|name| (h.run_id, name))),
-            );
-        }
+            list.heads
+        } else {
+            vec![]
+        };
+        let names: HashMap<_, _> = heads
+            .iter()
+            .filter_map(|h| h.name.as_ref().map(|name| (h.run_id.as_str(), name)))
+            .collect();
         let groups =
-            group_tasks_into_workflows_named(&tasks, &|_, run_id| names.get(run_id).cloned());
-        Ok((tasks, groups))
+            group_tasks_into_workflows_named(tasks, &|_, id| names.get(id).copied().cloned());
+        Ok((groups, heads))
     }
 
     /// 실행 하나의 요약·task·job 층. 실행이 없으면 없다. 판정 대기는 판정을 메모리에서만 돌려 보고
@@ -120,12 +200,18 @@ impl TaskStore<'_> {
         };
         let all = self.list(ws)?;
         let summary = summarize_run(&all, ws, run_id, head.name.as_deref());
-        let blocked = blocked_ids(&all);
+        let heads = if head.children.is_empty() {
+            vec![]
+        } else {
+            record::list_heads(&*self.mem, ws)?.heads
+        };
+        let index = RunIndex::new(&all, &heads);
+        let view = self.run_view_of(ws, head, &index, now_ms)?;
         let tasks: Vec<Task> = all
             .into_iter()
             .filter(|t| run_of(t) == Some(run_id))
             .collect();
-        let view = self.run_view_of(ws, head, &tasks, &blocked, now_ms)?;
+
         Ok(Some((summary, tasks, view)))
     }
 
@@ -134,10 +220,16 @@ impl TaskStore<'_> {
         &mut self,
         ws: WorkspaceId,
         head: record::RunHead,
-        tasks: &[Task],
-        blocked: &std::collections::BTreeSet<String>,
+        index: &RunIndex<'_>,
         now_ms: u64,
     ) -> Result<RunView> {
+        let (timing, attention) = index.overview(&head, now_ms);
+        let tasks = index
+            .tasks
+            .get(head.run_id.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let blocked = &index.blocked;
         let pending = self.pending_judgment(ws, &head.run_id, now_ms)?;
         let mut jobs = Vec::with_capacity(head.jobs.len());
         for job in &head.jobs {
@@ -189,6 +281,8 @@ impl TaskStore<'_> {
             *job_state_counts.entry(job.state.name()).or_default() += 1;
         }
         let view = RunView {
+            timing,
+            attention,
             job_state_counts,
             run_id: head.run_id,
             name: head.name,
@@ -212,18 +306,14 @@ impl TaskStore<'_> {
         ws: WorkspaceId,
         now_ms: u64,
     ) -> Result<(Vec<Task>, Vec<WorkflowSummary>, Vec<RunView>)> {
-        let (tasks, groups) = self.workflow_groups(ws)?;
+        let tasks = self.list(ws)?;
+        let (groups, heads) = self.groups_and_heads(ws, &tasks)?;
         let mut runs = Vec::new();
-        if tasks.iter().any(|t| run_of(t).is_some()) {
-            let blocked = blocked_ids(&tasks);
-            for head in record::list_heads(&*self.mem, ws)?.heads {
-                let own: Vec<Task> = tasks
-                    .iter()
-                    .filter(|t| run_of(t) == Some(head.run_id.as_str()))
-                    .cloned()
-                    .collect();
-                if !own.is_empty() {
-                    runs.push(self.run_view_of(ws, head, &own, &blocked, now_ms)?);
+        if !heads.is_empty() {
+            let index = RunIndex::new(&tasks, &heads);
+            for head in &heads {
+                if index.tasks.contains_key(head.run_id.as_str()) {
+                    runs.push(self.run_view_of(ws, head.clone(), &index, now_ms)?);
                 }
             }
         }

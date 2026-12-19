@@ -242,7 +242,8 @@ impl HostExecutor {
             thread::Builder::new()
                 .name(format!("agent-postprocess-pid{pid}"))
                 .spawn(move || {
-                    let report = started.wait(&stop);
+                    let mut report = started.wait(&stop);
+                    report.finished_at = Some(now_ms());
                     persist_report(&memory, ws, &task_id, &attempt, &report);
                     *tasty_utils::poison::recover_mutex(
                         cell.lock(),

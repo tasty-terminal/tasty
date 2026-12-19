@@ -339,7 +339,19 @@ fn present(
             running_count: g
                 .nodes
                 .iter()
-                .filter(|n| n.status == WorkflowStatus::Running)
+                .filter(|n| {
+                    n.status == WorkflowStatus::Running
+                        && n.activity.as_ref().is_none_or(|a| a.is_executing())
+                })
+                .count(),
+            waiting_count: g
+                .nodes
+                .iter()
+                .filter(|n| {
+                    n.status == WorkflowStatus::Waiting
+                        || (n.status == WorkflowStatus::Running
+                            && n.activity.as_ref().is_some_and(|a| !a.is_executing()))
+                })
                 .count(),
         })
         .unwrap_or(RunnerBadgeData {
@@ -653,6 +665,7 @@ mod tests {
                     command_kind: "run",
                     on_failure_kind: "abort",
                     command_text: String::new(),
+                    activity: None,
                     started_at: None,
                     finished_at: None,
                     exit_code: None,
@@ -698,6 +711,8 @@ mod tests {
             kind: "keyed",
             task_count: 0,
             state_counts: Default::default(),
+            attention: vec![],
+            activity_counts: Default::default(),
             rollup_state: rollup,
             created_at: 0,
             updated_at,

@@ -176,6 +176,17 @@ fn an_unknown_task_does_not_keep_a_failed_workflow_in_progress() {
 
     let d = summary(&store);
     assert_eq!((d.state_counts.unknown, d.state_counts.blocked), (1, 1));
+    assert_eq!(d.attention.len(), 2);
+    assert!(
+        d.attention
+            .iter()
+            .any(|a| a.task_id == lost.id && a.reason == "unknown")
+    );
+    assert!(
+        d.attention
+            .iter()
+            .any(|a| a.task_id == after.id && a.reason == "blocked")
+    );
     assert_eq!(d.rollup_state, "waiting");
 
     let bad = store

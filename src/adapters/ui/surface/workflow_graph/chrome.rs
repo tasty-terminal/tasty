@@ -253,11 +253,22 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.workflow_runner_border(),
             theme.workflow_runner_fg(),
             theme.status_dot_success(),
-            t_fmt2(
-                "workflow.runner.running",
-                &runner.running_count.to_string(),
-                &runner.ready.to_string(),
-            ),
+            if runner.waiting_count == 0 {
+                t_fmt2(
+                    "workflow.runner.running",
+                    &runner.running_count.to_string(),
+                    &runner.ready.to_string(),
+                )
+            } else {
+                crate::i18n::t_args(
+                    "workflow.runner.split",
+                    &[
+                        &runner.running_count.to_string(),
+                        &runner.waiting_count.to_string(),
+                        &runner.ready.to_string(),
+                    ],
+                )
+            },
         )
     } else {
         (

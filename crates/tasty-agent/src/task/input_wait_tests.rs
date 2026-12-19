@@ -349,6 +349,7 @@ fn the_closed_list_keeps_the_most_recent_waits() {
         input_wait: None,
         input_waits_closed: Vec::new(),
         input_waits_opened: 0,
+        clock: None,
     };
     for i in 0..(input_wait::CLOSED_WAITS_KEPT as u64 + 3) {
         let id = input_wait::open(
@@ -542,6 +543,7 @@ fn a_running_task_declares_a_wait_and_an_answer_closes_it_without_ending_the_att
     );
     let task = get(&store, "job");
     assert_eq!(task.phase(), Some("awaiting_input"));
+    assert_eq!(task.activity().timing(25).executing_ms, 10);
     let view = input_wait::awaiting_view(&task, 21).expect("view");
     assert_eq!(view["source"], json!("declared"));
     assert_eq!(wait_status(&task, "1.1"), WaitStatus::Open);
@@ -570,6 +572,7 @@ fn a_running_task_declares_a_wait_and_an_answer_closes_it_without_ending_the_att
     assert_eq!(task.state, TaskState::Running, "the attempt goes on");
     assert!(transitioned.is_empty());
     assert_eq!(task.phase(), Some("executing"));
+    assert_eq!(task.activity().timing(35).executing_ms, 15);
     let WaitStatus::Closed(closed) = wait_status(&task, "1.1") else {
         panic!("expected a closed wait");
     };

@@ -325,6 +325,7 @@ pub fn project_task(
     sealed: &[(u32, Value)],
     attempt: Option<u32>,
     include_raw: bool,
+    now_ms: u64,
 ) -> Value {
     // retry 뒤 다음 회차가 열리기 전에는 레코드가 아직 닫힌 회차 번호를 가리킨다. 굳힌 값이
     // 있는 회차는 닫혔으므로 레코드에서 투영하지 않는다.
@@ -337,7 +338,7 @@ pub fn project_task(
     };
     let auto = match attempt {
         Some(n) if Some(n) != current => sealed_view(n),
-        _ => project_auto(task, include_raw),
+        _ => project_auto(task, include_raw, now_ms),
     };
     let mut numbers: Vec<u32> = blocks
         .iter()
@@ -405,12 +406,14 @@ fn without_raw(auto: &Value, include_raw: bool) -> Value {
     v
 }
 
-pub(super) fn project_auto(task: &Task, include_raw: bool) -> Value {
+pub(super) fn project_auto(task: &Task, include_raw: bool, now_ms: u64) -> Value {
     let typed = task.typed_result.as_ref();
     let mut auto = json!({
         "kind": super::contract::command_kind(&task.command),
         "state": task.state,
         "started_at": task.started_at,
+        "activity": task.activity_phase(),
+        "timing":task.activity().timing(now_ms),
         "finished_at": task.finished_at,
         "input": task.input_snapshot.as_ref().map(|s| s.value.to_wire()),
         "output": match typed {

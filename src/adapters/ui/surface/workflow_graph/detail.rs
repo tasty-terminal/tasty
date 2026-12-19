@@ -78,7 +78,35 @@ pub fn draw_detail(
                 &format_clock(started),
             );
         }
-        if let Some(d) = node_duration(node, now_ms) {
+        if let Some(activity) = &node.activity {
+            let timing = activity.timing(now_ms);
+            row(
+                ui,
+                theme,
+                t("workflow.detail.duration"),
+                &format_duration_ms(timing.elapsed_ms),
+            );
+            row(
+                ui,
+                theme,
+                t("workflow.detail.waiting"),
+                &format_duration_ms(timing.waiting_ms),
+            );
+            row(
+                ui,
+                theme,
+                t("workflow.detail.executing"),
+                &format_duration_ms(timing.executing_ms),
+            );
+            if timing.unmeasured_ms > 0 {
+                row(
+                    ui,
+                    theme,
+                    t("workflow.detail.unmeasured"),
+                    &format_duration_ms(timing.unmeasured_ms),
+                );
+            }
+        } else if let Some(d) = node_duration(node, now_ms) {
             row(ui, theme, t("workflow.detail.duration"), &d);
         }
         if let Some(code) = node.exit_code {

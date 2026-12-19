@@ -171,6 +171,7 @@ fn a_started_run_with_a_recorded_result_finishes_with_that_result() {
     let attempt = after_main(&ctx, &log, Value::Null);
     begin(&ctx, &attempt, 1);
     let report = PostprocessReport {
+        finished_at: None,
         run: 1,
         exit_code: Some(0),
         stderr: None,
@@ -198,6 +199,7 @@ fn a_result_from_another_attempt_is_not_used() {
     let attempt = after_main(&ctx, &log, Value::Null);
     begin(&ctx, &attempt, 1);
     let report = PostprocessReport {
+        finished_at: None,
         run: 1,
         exit_code: Some(0),
         stderr: None,

@@ -208,6 +208,7 @@ impl HostExecutor {
                 if stdin_payload.is_some() {
                     cmd.stdin(std::process::Stdio::piped());
                 }
+                let run_start = task.is_typed().then(now_ms);
                 let mut child = cmd
                     .spawn()
                     .map_err(|e| format!("Run spawn '{program}': {e}"))?;
@@ -281,7 +282,8 @@ impl HostExecutor {
                         let stderr = stderr_thread.join().unwrap_or_default();
                         // 리더와 출력이 모두 끝나야 Run 이 끝난다. 그 전의 취소는 그룹을 끝낸다.
                         run_group::forget(pid);
-                        let outcome = match status {
+                        let run_end = now_ms();
+                        let mut outcome = match status {
                             Ok(status) => {
                                 let success = match &allowed_exit {
                                     None => status.success(),
@@ -299,6 +301,14 @@ impl HostExecutor {
                             }
                             Err(e) => PollOutcome::Failed(format!("Run wait: {e}")),
                         };
+                        // 프로세스와 출력 수집이 끝난 시각을 보존한다. 다음 poll까지는 대기다.
+                        if let Some(start) = run_start
+                            && let PollOutcome::Done(result) | PollOutcome::Exited(result) =
+                                &mut outcome
+                            && let Some(output) = &mut result.output
+                        {
+                            output[tasty_agent::task::timing::RUN_SPAN] = json!([start, run_end]);
+                        }
                         persist_run_result(&mem_clone, ws, &task_id_clone, &outcome);
                         // 결과를 기록하지 못하면 poll은 계속 Active라 poison을 알리고 cell을 사용한다.
                         *tasty_utils::poison::recover_mutex(

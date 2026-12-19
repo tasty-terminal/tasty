@@ -789,15 +789,30 @@ impl<'a> TaskTx<'a> {
             include_raw,
         } = selection;
         let (task, attempt, include_raw) = (task.as_deref(), *attempt, *include_raw);
-        let Some((workflow, tasks)) = self.workflow_get(scope, workspace_ids, workflow_id)? else {
-            return Ok(None);
+        let (workflow, tasks, run) = if let Some(run_id) = workflow_id.strip_prefix("w:") {
+            let Some((summary, tasks, run)) =
+                self.workflow_run_get(scope, workspace_ids, run_id, now_ms)?
+            else {
+                return Ok(None);
+            };
+            (summary, tasks, Some(run))
+        } else {
+            let Some((summary, tasks)) = self.workflow_get(scope, workspace_ids, workflow_id)?
+            else {
+                return Ok(None);
+            };
+            (summary, tasks, None)
         };
         let selected: Vec<_> = match task {
-            None => workflow
-                .task_ids
-                .iter()
-                .filter_map(|id| tasks.iter().find(|t| &t.id == id))
-                .collect(),
+            None => {
+                let by_id: std::collections::HashMap<_, _> =
+                    tasks.iter().map(|t| (&t.id, t)).collect();
+                workflow
+                    .task_ids
+                    .iter()
+                    .filter_map(|id| by_id.get(id).copied())
+                    .collect()
+            }
             Some(id) => {
                 let t = tasks.iter().find(|t| t.id == id).ok_or_else(|| {
                     AgentError::InvalidArgument(format!(
@@ -808,7 +823,7 @@ impl<'a> TaskTx<'a> {
             }
         };
         let seq = scope.agent_seq().clone();
-        let mut store = self.store(&seq);
+        let store = self.store(&seq);
         let entries = selected
             .iter()
             .map(|t| {
@@ -818,6 +833,7 @@ impl<'a> TaskTx<'a> {
                     &store.sealed_autos(t)?,
                     attempt,
                     include_raw,
+                    now_ms,
                 );
                 if let (Some(job), Some(obj)) = (job_of(t), entry.as_object_mut()) {
                     obj.insert("job".to_string(), serde_json::json!(job));
@@ -830,23 +846,16 @@ impl<'a> TaskTx<'a> {
             "workspace_id": workflow.workspace_id,
             "name": workflow.name,
             "kind": workflow.kind,
+            "attention":workflow.attention,
+            "activity_counts":workflow.activity_counts,
             "tasks": entries,
         });
-        if let Some(run_id) = selected_run(&workflow) {
-            let run = store
-                .workflow_run_view(workflow.workspace_id, run_id, now_ms)?
-                .map(|(_, _, run)| run);
-            report["run"] = serde_json::to_value(run)?;
+        if let Some(view) = run {
+            report["attention"] = serde_json::to_value(&view.attention)?;
+            report["run"] = serde_json::to_value(view)?;
         }
         Ok(Some(report))
     }
-}
-
-/// `run` kind 요약의 실행 id.
-fn selected_run(workflow: &WorkflowSummary) -> Option<&str> {
-    (workflow.kind == tasty_agent::task::workflow::KIND_RUN)
-        .then(|| workflow.id.strip_prefix("w:"))
-        .flatten()
 }
 
 impl TaskService {
