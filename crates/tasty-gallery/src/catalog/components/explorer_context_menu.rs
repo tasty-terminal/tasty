@@ -147,11 +147,15 @@ fn remote_off(glyph: Option<MockGlyph>, label: &'static str, reason_key: &'stati
     Mi::Off(glyph, label, None, Some(t(reason_key).to_owned()))
 }
 
-/// Windows 메뉴: 같은 행과 구분선, 이유 툴팁은 없다(라벨도 그대로).
-fn without_tooltips(items: Vec<Mi>) -> Vec<Mi> {
+/// Windows 메뉴: 같은 행과 구분선, 이유 툴팁은 없다. 본체처럼 Undo · Redo 만 이유를 행 이름으로 보이고
+/// 나머지 행은 이름이 그대로다.
+fn windows_look(items: Vec<Mi>) -> Vec<Mi> {
     items
         .into_iter()
         .map(|i| match i {
+            Mi::Off(glyph, _, field @ Some("explorer_undo" | "explorer_redo"), Some(_)) => {
+                Mi::Off(glyph, t("explorer.menu.undo_remote_reason"), field, None)
+            }
             Mi::Off(glyph, label, field, _) => Mi::Off(glyph, label, field, None),
             Mi::Row(label, field, enabled, _) => Mi::Row(label, field, enabled, None),
             other => other,
@@ -472,12 +476,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             &remote_folder_with_local_list_menu(),
         );
     });
-    // 같은 D6 메뉴의 Windows 모양: 행과 구분선은 같고 툴팁이 없다. 문서 칸 폭에 맞춰 세 장씩 둔다.
+    // 같은 D6 메뉴의 Windows 모양: 행과 구분선은 같고 툴팁이 없다. Undo · Redo 는 이유가 행 이름이다. 문서 칸 폭에 맞춰 세 장씩 둔다.
     for row in WINDOWS_VARIANTS.chunks(3) {
         stage(ui, theme, StageVariant::Wrap, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(MENU_GAP.value(), theme.spacing_lg.value());
             for (caption, build) in row {
-                menu_column(ui, theme, menu_w, caption, &without_tooltips(build()));
+                menu_column(ui, theme, menu_w, caption, &windows_look(build()));
             }
         });
     }
@@ -513,7 +517,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "remote cell",
-                "rows a remote can't run stay in place, disabled · reason tooltip on Linux / macOS · Windows: same rows, no tooltip, labels kept · Open in new tab (folder and favorite rows) · Undo / Redo with bare labels, shortcut column kept",
+                "rows a remote can't run stay in place, disabled · reason tooltip on Linux / macOS · Windows: same rows, no tooltip, labels kept except Undo / Redo, which show the reason as their label · Open in new tab (folder and favorite rows) · Undo / Redo with bare labels on Linux / macOS, shortcut column kept",
             ),
             (
                 "stale step",
@@ -794,18 +798,43 @@ mod tests {
         assert!(remote_menu_windows().iter().any(
             |i| matches!(i, Mi::Off(_, label, _, _) if *label == t("explorer.context_menu.reveal_explorer"))
         ));
-        // Windows 변형은 같은 행에서 툴팁만 뺀다.
-        for (_, build) in WINDOWS_VARIANTS {
-            let win = without_tooltips(build());
-            assert_eq!(win.len(), build().len());
-            assert!(
-                !win.iter()
-                    .any(|i| matches!(i, Mi::Off(_, _, _, Some(_)) | Mi::Row(_, _, _, Some(_))))
-            );
-        }
         assert!(matches!(
             &local_with_remote_list_menu()[3],
             Mi::Row(_, "paste", false, Some(why)) if why == t("explorer.state.remote_paste_unsupported")
         ));
+    }
+
+    /// Windows 변형은 같은 행에서 툴팁을 뺀다. 이유를 행 이름으로 보이는 것은 원격 빈 영역의 Undo · Redo 뿐이다.
+    #[test]
+    fn windows_look_names_the_reason_only_on_undo_and_redo() {
+        let reason = t("explorer.menu.undo_remote_reason");
+        let mut reason_labels = Vec::new();
+        for (caption, build) in WINDOWS_VARIANTS {
+            let (win, gtk) = (windows_look(build()), build());
+            assert_eq!(win.len(), gtk.len());
+            assert!(
+                !win.iter()
+                    .any(|i| matches!(i, Mi::Off(_, _, _, Some(_)) | Mi::Row(_, _, _, Some(_))))
+            );
+            for (win, gtk) in win.iter().zip(&gtk) {
+                let (Mi::Off(_, label, field, _), Mi::Off(_, plain, plain_field, _)) = (win, gtk)
+                else {
+                    continue;
+                };
+                assert_eq!(field, plain_field, "the shortcut column is kept");
+                if *label == reason {
+                    reason_labels.push((caption, *field));
+                } else {
+                    assert_eq!(label, plain, "{caption}");
+                }
+            }
+        }
+        assert_eq!(
+            reason_labels,
+            [
+                ("windows · remote cell · empty area", Some("explorer_undo")),
+                ("windows · remote cell · empty area", Some("explorer_redo")),
+            ]
+        );
     }
 }

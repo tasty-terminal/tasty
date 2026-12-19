@@ -82,11 +82,24 @@ fn history_items_for_platform(
 
 /// 원격 칸의 Undo · Redo. 원격 작업은 이력에 쌓지 않으므로 이력이 없는 맨 이름으로 끄고 그 이유를 단다.
 fn remote_history_items() -> Vec<MenuItem> {
+    remote_history_items_for_platform(cfg!(windows))
+}
+
+fn remote_history_items_for_platform(reason_in_label: bool) -> Vec<MenuItem> {
     let why = crate::i18n::t("explorer.menu.undo_remote_reason");
-    vec![
-        MenuItem::disabled(UNDO, crate::i18n::t("explorer.menu.undo_none")).with_tooltip(why),
-        MenuItem::disabled(REDO, crate::i18n::t("explorer.menu.redo_none")).with_tooltip(why),
+    [
+        (UNDO, "explorer.menu.undo_none"),
+        (REDO, "explorer.menu.redo_none"),
     ]
+    .into_iter()
+    .map(|(id, name)| {
+        if reason_in_label {
+            MenuItem::disabled(id, why)
+        } else {
+            MenuItem::disabled(id, crate::i18n::t(name)).with_tooltip(why)
+        }
+    })
+    .collect()
 }
 
 /// 칸 이력으로 메뉴 행을 만들고, 고른 행이 이 이력을 실행하도록 지금 이력을 적어 둔다.

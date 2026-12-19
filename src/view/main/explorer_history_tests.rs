@@ -383,7 +383,7 @@ fn windows_disabled_rows_show_reasons_and_keep_their_shortcuts() {
 /// 원격 칸의 Undo · Redo 는 맨 이름으로 꺼지고 원격 이력 없음 이유를 단다.
 #[test]
 fn a_remote_cell_keeps_bare_undo_and_redo_disabled_with_a_reason() {
-    let items = super::remote_history_items();
+    let items = super::remote_history_items_for_platform(false);
     let why = crate::i18n::t("explorer.menu.undo_remote_reason");
     let rows: Vec<_> = items
         .iter()
@@ -406,4 +406,20 @@ fn a_remote_cell_keeps_bare_undo_and_redo_disabled_with_a_reason() {
             ),
         ]
     );
+}
+
+/// 항목 툴팁이 없는 Windows 에서는 원격 칸의 두 행도 이유를 행 이름으로 보인다.
+#[test]
+fn a_remote_cell_names_the_reason_where_items_have_no_tooltip() {
+    let rows = super::remote_history_items_for_platform(true);
+    let why = crate::i18n::t("explorer.menu.undo_remote_reason");
+    assert_eq!(
+        rows.iter().map(|row| row.id).collect::<Vec<_>>(),
+        [super::UNDO, super::REDO]
+    );
+    for row in &rows {
+        assert_eq!(row.label, why);
+        assert!(!row.enabled);
+        assert!(row.tooltip.is_none());
+    }
 }

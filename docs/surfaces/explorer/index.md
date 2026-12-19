@@ -295,7 +295,7 @@ Grid 셀은 모두 `explorer_grid_thumb_size`(40) 슬롯을 잡아 썸네일 유
 
 ### 컨텍스트 메뉴 · 파일 조작
 
-바인딩이 있는 행은 설정의 첫 단축키를 표시하며, 빈 영역의 Undo·Redo는 이력이 없어도 꺼진 행으로 남는다. mirror explorer 의 빈 영역은 이력 대신 꺼진 Undo·Redo 두 행을 두고 툴팁에 `explorer.menu.undo_remote_reason` 을 단다(`remote_history_items`). [파일 조작](file-operations.md)의 이력 메뉴 규칙을 따른다.
+바인딩이 있는 행은 설정의 첫 단축키를 표시하며, 빈 영역의 Undo·Redo는 이력이 없어도 꺼진 행으로 남는다. mirror explorer 의 빈 영역은 이력 대신 꺼진 Undo·Redo 두 행을 두고 Linux·macOS에서는 툴팁에, 항목 툴팁이 없는 Windows에서는 행 이름에 `explorer.menu.undo_remote_reason` 을 보인다(`remote_history_items`). [파일 조작](file-operations.md)의 이력 메뉴 규칙을 따른다.
 
 진입점별 대상 결정, 작업별 결과·피드백, 지원하지 않는 작업은 [파일 작업 계약](file-operations.md)에 있다.
 

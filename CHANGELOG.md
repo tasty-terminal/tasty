@@ -45,6 +45,7 @@
 - `terminal.kill`과 `--cwd`를 준 respawn도 `--child` 번호가 틀리면 [올바른 번호](docs/features/child-terminal/index.md)를 안내한다.
 - `tasty tool remote-profile list`가 `http` [프로필](docs/features/remote-profiles/index.md)을 미등록 타입으로 표시하던 문제를 고쳤다. GUI와 같은 기준으로 판정한다.
 - `process.exited` 이벤트가 `exit_code`를, `hook.fired` 이벤트가 관측 값 `payload`를 싣는다. `output-match` 훅에 맞은 출력 줄은 이벤트에 싣지 않는다. 필드는 [이벤트 카탈로그](docs/reference/event-catalog.md)에 있다.
+- Windows에서 원격 [탐색기](docs/surfaces/explorer/file-operations.md)의 꺼진 실행 취소·다시 실행 행이 이유를 행 이름으로 보인다.
 
 ## [0.17.3] - 2026-12-19
 
