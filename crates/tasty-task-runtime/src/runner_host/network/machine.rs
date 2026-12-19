@@ -1,6 +1,6 @@
 //! 머신 하나에 보내는 요청과, 그 답이 무엇을 뜻하는지의 판정.
 //!
-//! 오류 코드의 뜻은 `docs/dev-guide/api-conventions.md` 의 표를 따른다. 맡기기·이어받기·기다리기가
+//! 오류 코드의 뜻은 `docs/dev-guide/api-conventions.md` 의 표를 따른다. 맡기기·이어받기·기다리기·회수가
 //! 모두 [`meaning`] 하나로 판정한다.
 
 use std::time::Duration;
@@ -297,6 +297,60 @@ pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Option<Placed>, Ca
             "workflow_list answered a run without its id".into(),
         )),
     }
+}
+
+/// 그 머신이 끝난 실행의 프로세스까지 정리했는가. 실행 삭제의 미리보기로 묻는다: 그 머신은 프로세스가
+/// 끝난 것을 확인하지 못한 task 가 있으면 삭제를 거절한다. 미리보기는 아무것도 지우지 않는다.
+/// 실행이 끝난 것을 조회로 확인한 뒤에만 부른다.
+pub(super) fn settled(link: &Reach, at: &Placed) -> Result<bool, CallError> {
+    match preview_delete(link, at.workspace_id, &at.run_id, None) {
+        Ok(()) => Ok(true),
+        // 방금 조회한 실행이므로 인자 오류는 정리 중이라는 거절이다.
+        Err(CallError::Refused {
+            code: INVALID_PARAMS,
+            ..
+        }) => Ok(false),
+        Err(error) if meaning(&error) == Meaning::Absent => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
+/// 제출의 멱등 키를 먼저 차지한 결과.
+pub(super) enum Occupied {
+    /// 이 키를 차지했다. 뒤늦게 닿는 제출은 같은 키의 다른 요청이라 거절된다.
+    Ours,
+    /// 그 머신이 이 키의 제출을 이미 안다.
+    ByTheSubmission,
+}
+
+/// 아직 닿지 않은 제출이 뒤늦게 실행되지 않도록 그 키를 다른 요청으로 차지한다. 요청은 있을 수 없는
+/// 실행의 삭제 미리보기라 그 머신에서 아무것도 바꾸지 않는다.
+pub(super) fn occupy_key(link: &Reach, sent: &Target) -> Result<Occupied, CallError> {
+    match preview_delete(link, sent.workspace_id, "withdrawn", Some(&sent.key)) {
+        Err(error) if meaning(&error) == Meaning::KeyTaken => Ok(Occupied::ByTheSubmission),
+        Err(CallError::Refused {
+            code: WORKFLOW_REFUSED,
+            ..
+        }) => Ok(Occupied::Ours),
+        Ok(()) => Err(CallError::Unreachable(
+            "the preview named a run that cannot exist".into(),
+        )),
+        Err(error) => Err(error),
+    }
+}
+
+fn preview_delete(
+    link: &Reach,
+    workspace_id: u32,
+    run_id: &str,
+    key: Option<&str>,
+) -> Result<(), CallError> {
+    link.request(
+        "agent.workflow_delete",
+        json!({"workspace_id": workspace_id, "run_id": run_id, "dry_run": true}),
+        key,
+    )
+    .map(drop)
 }
 
 #[cfg(test)]

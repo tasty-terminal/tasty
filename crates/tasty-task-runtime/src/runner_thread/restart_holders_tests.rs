@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use tasty_utils::local_path::LocalPathExt as _;
 
-use tasty_agent::runner::TaskExecutor;
+use tasty_agent::runner::{DispatchHandle, TaskExecutor};
 use tasty_agent::task::TaskCreateOpts;
 use tasty_agent::{
     LeaseMode, LeaseStore, OnFailure, SemaphoreStore, TaskCommand, TaskState, TaskStore,
@@ -38,6 +38,19 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
 
 /// Running run task 하나. `metadata` 로 점유를 정하고 그 점유를 실제로 얻어 둔다.
 fn running_holder(ctx: &RunnerContext, metadata: serde_json::Value) -> String {
+    let command = TaskCommand::Run {
+        command: vec!["sleep".into(), "40".into()],
+        workspace_id: 1,
+        cwd: None,
+    };
+    running_holder_of(ctx, metadata, command)
+}
+
+fn running_holder_of(
+    ctx: &RunnerContext,
+    metadata: serde_json::Value,
+    command: TaskCommand,
+) -> String {
     ctx.with_store(|mem| {
         let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
         let t = store
@@ -45,11 +58,7 @@ fn running_holder(ctx: &RunnerContext, metadata: serde_json::Value) -> String {
                 created_by_surface: None,
                 workspace_id: 1,
                 name: "semhold".into(),
-                command: TaskCommand::Run {
-                    command: vec!["sleep".into(), "40".into()],
-                    workspace_id: 1,
-                    cwd: None,
-                },
+                command,
                 depends_on: vec![],
                 on_failure: OnFailure::Abort,
                 metadata,
@@ -244,6 +253,44 @@ fn the_runner_returns_the_permit_of_a_run_it_adopted() {
     exec.adopt_restored_run(1, &task);
     exec.release_permit(&id);
     assert!(gpu_holders(&ctx).is_empty());
+}
+
+/// 맡긴 실행을 넘겨받은 러너가 한 번도 조회하기 전에 그 task 가 취소돼도, 맡은 머신의 실행이 끝난
+/// 것을 확인할 때까지 permit 과 handle 을 남긴다.
+#[test]
+fn a_placed_run_cancelled_before_its_first_poll_keeps_the_permit() {
+    let (_td, ctx) = ctx();
+    let method = tasty_agent::task::workflow::placed::RUN_METHOD;
+    let command = serde_json::from_value(serde_json::json!({
+        "kind": "custom", "ipc_method": method, "params": {}}))
+    .unwrap();
+    let semaphore = serde_json::json!({"semaphore": {"name": "gpu"}});
+    let id = running_holder_of(&ctx, semaphore, command);
+    gpu_with_one_permit(&ctx, &id);
+    // 어느 머신 목록에도 없는 이름이라 회수가 닿을 곳이 없다.
+    let mut handle = serde_json::to_value(DispatchHandle::PolledDispatch {
+        workspace_id: 1,
+        poll_method: method.into(),
+        poll_params: serde_json::json!({"key": "k", "params": {}}),
+        state_field: "state".into(),
+        terminal_states: vec![],
+        failure_states: vec![],
+        interval_ms: 250,
+        deadline_ms: None,
+    })
+    .unwrap();
+    handle["placed"] = serde_json::json!({"state": "running", "workspace_id": 4,
+        "machine": "no-such-machine-in-tests", "workflow": "w:abc", "run_id": "abc"});
+    put(&ctx, &handle_key(&id), handle);
+
+    let restored = purge_and_reload_on_restart(&ctx, 1);
+    assert_eq!(restored.len(), 1);
+    let mut exec = HostExecutor::new(ctx.clone());
+    super::adopt_reloaded(&ctx, 1, &mut exec, &id);
+    cancel(&ctx, &id);
+    exec.release_permit(&id);
+    assert_eq!(gpu_holders(&ctx), vec![id.clone()]);
+    assert!(handle_left(&ctx, &id));
 }
 
 fn cancel(ctx: &RunnerContext, id: &str) {

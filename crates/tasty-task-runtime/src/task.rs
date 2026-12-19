@@ -420,6 +420,7 @@ impl TaskService {
             .run_blocking(0, move |mem| {
                 crate::runner_thread::stored_handle_ids(&*mem, workspace_id)
             })
+            .unwrap_or_else(|error| Err(error.to_memory_error()))
             .unwrap_or_else(|error| {
                 tracing::warn!(%error, workspace_id, "stored handles not read");
                 HashSet::new()

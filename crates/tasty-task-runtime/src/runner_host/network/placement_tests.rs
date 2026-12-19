@@ -1,8 +1,8 @@
-//! 맡긴 자리의 기록과 이어받기의 판단.
+//! 맡긴 자리의 기록과 이어받기, 회수의 판단.
 
 use super::*;
 
-/// 어느 머신 목록에도 없는 이름. 이어받기 스레드가 이 컴퓨터의 목록을 읽어도 닿을 곳이 없다.
+/// 어느 머신 목록에도 없는 이름. 회수·이어받기 스레드가 이 컴퓨터의 목록을 읽어도 닿을 곳이 없다.
 const MACHINE: &str = "no-such-machine-in-tests";
 
 fn sent() -> Target {
@@ -193,6 +193,11 @@ mod answered {
         (next, shown)
     }
 
+    fn finished() -> Step {
+        Step::answer(json!({"run": {"state": "finished", "jobs": [
+            {"state": "succeeded", "result": {"outputs": {"output": 0}}}]}}))
+    }
+
     #[test]
     fn a_passing_error_while_watching_keeps_the_place() {
         for step in [
@@ -220,6 +225,20 @@ mod answered {
             tasty_utils::target::unowned_target_message("workspace", 4, "agent.workflow_get"),
         )]);
         assert!(matches!(next, Err(Status::Lost(_))), "{next:?}");
+    }
+
+    #[test]
+    fn a_finished_run_leaves_nothing_only_after_its_machine_settled_it() {
+        let (next, _) = watched(vec![finished(), Step::answer(json!({"dry_run": true}))]);
+        assert_eq!(next, Err(Status::Done(json!(0), Remote::Gone)));
+        for step in [
+            Step::Error(-32602, "waiting for exit confirmation".into()),
+            Step::Error(-32065, "queue full".into()),
+            Step::Error(-32603, "unreadable record".into()),
+        ] {
+            let (next, _) = watched(vec![finished(), step]);
+            assert_eq!(next, Err(Status::Done(json!(0), Remote::MayRemain)));
+        }
     }
 
     #[test]
@@ -262,6 +281,14 @@ mod answered {
         ));
     }
 
+    fn accepted_run(
+        reach: &Reach,
+        sent: &mut Target,
+        params: &Value,
+    ) -> Result<Option<Placed>, tasty_machines::CallError> {
+        withdraw::accepted_run(reach, sent, params, &mut |_| {})
+    }
+
     fn no_run() -> Step {
         Step::answer(json!({"workflows": []}))
     }
@@ -297,9 +324,107 @@ mod answered {
         ));
     }
 
+    /// 앞의 제출이 저장하지 못한 채 끝났으면 회수할 실행이 없다.
+    #[test]
+    fn a_withdrawal_ends_when_the_submission_was_not_stored() {
+        let find = |lookup| {
+            let known = Step::Error(-32063, "key already used".into());
+            let (reach, scripted) =
+                machine(vec![no_run(), known, maybe_stored("disk_full"), lookup]);
+            let found = accepted_run(&reach, &mut sent(), &params());
+            scripted.assert_all_steps_used();
+            found
+        };
+        assert_eq!(find(no_run()), Ok(None));
+        assert_eq!(find(the_run()), Ok(Some(sent().accepted_as("w:abc"))));
+        assert!(find(Step::Error(-32065, "queue full".into())).is_err());
+    }
+
+    /// 키를 차지한 뒤에도 없을 때만 실행이 없다. 차지하는 사이 접수된 실행은 다시 찾은 조회에 나온다.
+    #[test]
+    fn a_submission_never_ran_only_once_its_key_is_taken() {
+        let find = |steps| {
+            let (reach, scripted) = machine(steps);
+            let found = accepted_run(&reach, &mut sent(), &params());
+            scripted.assert_all_steps_used();
+            found
+        };
+        let taken = || Step::ErrorWith(-32023, json!({"reason": "run_not_found"}));
+        let known = || Step::Error(-32063, "key already used".into());
+        let run = Some(sent().accepted_as("w:abc"));
+        assert_eq!(find(vec![the_run()]), Ok(run.clone()));
+        assert_eq!(find(vec![no_run(), taken(), no_run()]), Ok(None));
+        assert_eq!(find(vec![no_run(), taken(), the_run()]), Ok(run.clone()));
+        let replayed = Step::answer(json!({"id": "w:abc"}));
+        assert_eq!(find(vec![no_run(), known(), replayed]), Ok(run));
+        let refused = Step::answer(json!({"admission": "busy"}));
+        assert_eq!(find(vec![no_run(), known(), refused]), Ok(None));
+        let running = Step::Error(-32061, "still running".into());
+        assert!(find(vec![no_run(), known(), running]).is_err());
+        let full = Step::Error(-32065, "queue full".into());
+        assert!(find(vec![no_run(), full]).is_err());
+    }
+
+    /// 다시 보내지 말라는 답을 받은 제출은 회수를 되풀이해도 다시 보내지 않는다. 모의 머신은 예정하지 않은
+    /// 요청이 오면 실패한다.
+    #[test]
+    fn a_submission_answered_with_do_not_resend_is_only_looked_up_afterwards() {
+        let find = |sent: &mut Target, steps| {
+            let (reach, scripted) = machine(steps);
+            let found = accepted_run(&reach, sent, &params());
+            scripted.assert_all_steps_used();
+            found
+        };
+        let known = || Step::Error(-32063, "key already used".into());
+        let ran = || Step::Error(-32064, "did run, answer not kept".into());
+        let full = || Step::Error(-32065, "queue full".into());
+        let run = Some(sent().accepted_as("w:abc"));
+
+        for (answer, expected) in [(the_run(), run), (no_run(), None)] {
+            let mut sent = sent();
+            assert_eq!(
+                find(&mut sent, vec![no_run(), known(), ran(), answer]),
+                Ok(expected)
+            );
+        }
+        let mut already = sent();
+        assert!(find(&mut already, vec![no_run(), known(), ran(), full()]).is_err());
+        assert_eq!(find(&mut already, vec![no_run()]), Ok(None));
+
+        // 키를 쥔 것이 모양이 다른 앞의 제출일 수 있어, 직접 차지할 때까지 없다고 하지 않는다.
+        let mut taken = sent();
+        assert!(find(&mut taken, vec![no_run(), known(), known()]).is_err());
+        assert!(find(&mut taken, vec![no_run(), known()]).is_err());
+        let ours = Step::ErrorWith(-32023, json!({"reason": "run_not_found"}));
+        assert_eq!(find(&mut taken, vec![no_run(), ours, no_run()]), Ok(None));
+    }
+
+    /// 실행 기록을 해석하지 못했다는 답은 실행이 없다는 답이 아니다.
+    #[test]
+    fn a_cancelled_run_is_over_only_when_the_machine_says_it_is_absent() {
+        let at = sent().accepted_as("w:abc");
+        let cancelled = |view| {
+            let (reach, scripted) =
+                machine(vec![Step::Error(-32603, "unreadable record".into()), view]);
+            let step = withdraw::cancel(&reach, &at);
+            scripted.assert_all_steps_used();
+            step
+        };
+        for (code, message) in [
+            (-32603, "unreadable record"),
+            (-32602, "workflow_run is not json"),
+        ] {
+            let unread = cancelled(Step::Error(code, message.into()));
+            assert!(matches!(unread, withdraw::Step::Unknown(_)), "{unread:?}");
+        }
+        let absent = cancelled(Step::Error(-32602, "unknown workflow id: w:abc".into()));
+        assert_eq!(absent, withdraw::Step::Over);
+    }
+
     mod held {
         use std::time::Instant;
 
+        use tasty_agent::runner::{DispatchOutcome, RunnerLoop, TaskExecutor};
         use tasty_agent::task::{TaskCreateOpts, contract::TaskContract};
         use tasty_agent::{OnFailure, SemaphoreStore, TaskCommand, TaskState};
         use tasty_memory::testing::faults::{Faults, FaultyStore};
@@ -390,7 +515,8 @@ mod answered {
             }
 
             fn stand(&self, exec: &HostExecutor) -> Stand {
-                exec.stored_placement(1, &self.task.id).unwrap()
+                let found = exec.stored_placement(1, &self.task.id).unwrap();
+                found.expect("the handle stays").1
             }
 
             fn holders(&self) -> usize {
@@ -403,8 +529,8 @@ mod answered {
             }
         }
 
-        /// 같은 머신에 다른 Tasty 가 같은 workspace·task·회차의 키로 남긴 실행이 있어도 그것을 이어받지
-        /// 않는다.
+        /// 같은 머신에 다른 Tasty 가 같은 workspace·task·회차의 키로 남긴 실행이 있어도 그것을 이어받거나
+        /// 취소하지 않는다.
         #[test]
         fn a_new_placement_does_not_take_a_run_someone_else_left_under_the_old_key() {
             let f = Placing::new(None, None);
@@ -433,10 +559,13 @@ mod answered {
                         Step::answer(json!({"workflows": [{"id": "w:theirs"}]}))
                     }
                     "agent.workflow_list" => no_run(),
-                    "agent.workflow_submit" if of_old => {
+                    "agent.workflow_submit" | "agent.workflow_delete" if of_old => {
                         Step::Error(-32063, "key already used".into())
                     }
                     "agent.workflow_submit" => Step::answer(json!({"id": "w:ours"})),
+                    "agent.workflow_delete" => {
+                        Step::ErrorWith(-32023, json!({"reason": "run_not_found"}))
+                    }
                     other => panic!("unexpected command {other}"),
                 }
             });
@@ -445,8 +574,10 @@ mod answered {
             let Ok(Choice::Stand(stand, _)) = choice else {
                 panic!("the task was not placed");
             };
-            let mine = Target { key, ..sent() };
+            let mut mine = Target { key, ..sent() };
             assert_eq!(stand, Stand::At(mine.accepted_as("w:ours")));
+            let reach = Reach::Here(here.clone());
+            assert_eq!(accepted_run(&reach, &mut mine, &params()), Ok(None));
             assert_ne!(mine.key, again);
         }
 
@@ -486,30 +617,282 @@ mod answered {
         }
 
         #[test]
-        fn an_unread_record_does_not_place_again() {
+        fn cancelling_before_the_first_poll_after_a_restore_keeps_the_holdings() {
+            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let mut exec = f.restored();
+            exec.release_permit(&f.task.id);
+            assert_eq!(f.holders(), 1);
+            assert_eq!(f.stand(&exec), Stand::At(Placing::at()));
+        }
+
+        #[test]
+        fn a_task_that_was_never_handed_over_returns_its_holdings_at_once() {
+            let f = Placing::new(Some(json!({"state": "waiting", "reason": "busy"})), None);
+            let mut exec = f.restored();
+            exec.release_permit(&f.task.id);
+            assert_eq!(f.holders(), 0);
+            assert!(exec.stored_placement(1, &f.task.id).unwrap().is_none());
+        }
+
+        #[test]
+        fn an_unread_record_neither_places_again_nor_returns_the_holdings() {
             let f = Placing::new(Some(Placing::at().status("running")), None);
             let mut exec = f.restored();
             Faults::arm(&f.faults.key_reads, 1);
             let outcome = exec.poll_network(&f.task.id, 1, &f.ticket);
             assert!(matches!(outcome, PollOutcome::Active));
+            assert!(matches!(
+                exec.placements.get(&f.task.id),
+                Some(Placement::Restored)
+            ));
+            Faults::arm(&f.faults.key_reads, 1);
+            exec.release_permit(&f.task.id);
             assert_eq!(f.faults.key_reads.load(Ordering::SeqCst), 0);
-            assert!(exec.placements.is_empty());
+            assert_eq!(f.holders(), 1);
             assert_eq!(f.stand(&exec), Stand::At(Placing::at()));
         }
 
-        /// 확인할 수 없는 실행은 실패가 아니라 결과 불명으로 끝난다.
+        /// 확인할 수 없는 실행은 결과 불명으로 끝나고, 회수를 확인할 때까지 점유가 남는다.
         #[test]
-        fn a_lost_run_ends_unknown() {
+        fn a_lost_run_ends_unknown_and_keeps_the_holdings() {
             let f = Placing::new(Some(Placing::at().status("running")), None);
             let mut exec = f.restored();
             let board = Board::new(&Stand::At(Placing::at()));
             board.set(Status::Lost("its run cannot be read".into()));
-            exec.placements.insert(f.task.id.clone(), Flight(board));
+            let flight = Placement::Flying(Flight(board));
+            exec.placements.insert(f.task.id.clone(), flight);
             let outcome = exec.poll_network(&f.task.id, 1, &f.ticket);
             let PollOutcome::Lost(reason) = outcome else {
                 panic!("{outcome:?}");
             };
             assert!(reason.starts_with(DISPATCH_OUTCOME_UNKNOWN), "{reason}");
+            exec.release_permit(&f.task.id);
+            assert_eq!(f.holders(), 1);
+        }
+
+        /// 러너가 취소를 보기 전에 재시도가 저장돼도 옛 실행을 회수하고, 회수가 끝나면 재시도한 회차를
+        /// 시작한다.
+        #[test]
+        fn a_retry_saved_before_the_runner_saw_the_cancel_withdraws_the_run_and_then_starts() {
+            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let id = f.task.id.clone();
+            let mut runner = RunnerLoop::new(f.restored());
+            runner
+                .running
+                .insert(id.clone(), polled(1, f.ticket.clone()));
+            let in_store = |work: &dyn Fn(&mut TaskStore<'_>)| {
+                f.ctx
+                    .with_store(|mem| work(&mut TaskStore::new(mem, HOST_OWNER, &f.ctx.agent_seq)));
+            };
+            in_store(&|store| {
+                store.cancel(1, &id, 1200).unwrap();
+                store.retry(1, &id, false, 1300).unwrap();
+            });
+            let current = || {
+                let found = Cell::new(None);
+                in_store(&|store| found.set(store.get(1, &id).unwrap()));
+                found.into_inner().unwrap()
+            };
+            let tick = |runner: &mut RunnerLoop<HostExecutor>| {
+                runner.tick(
+                    1,
+                    1400,
+                    &[current()],
+                    |_, id, state, now| {
+                        in_store(&|store| {
+                            drop(store.set_state(1, id, state.clone(), now).unwrap())
+                        });
+                        Ok(())
+                    },
+                    |_, id, _, _| panic!("{id} has nothing to report"),
+                );
+            };
+
+            tick(&mut runner);
+            assert_eq!(current().state, TaskState::Ready);
+            assert_eq!(f.holders(), 1);
+            assert_eq!(f.stand(&runner.executor), Stand::At(Placing::at()));
+            let over = runner.executor.withdrawals.get(&id).expect("a withdrawal");
+
+            over.store(true, Ordering::Release);
+            tick(&mut runner);
+            let task = current();
+            assert_eq!(task.state, TaskState::Running);
+            assert_eq!(task.attempt.unwrap().number, 2);
+            assert_eq!(f.holders(), 1);
+            assert!(matches!(
+                runner.executor.placements.get(&id),
+                Some(Placement::Flying(_))
+            ));
+        }
+
+        /// 0.17.3 은 맡긴 곳을 접수 응답에만 적었고 재시도는 그 응답을 지운다. 새 버전으로 다시 시작할 때
+        /// handle 에 옮겨 적으므로, 러너가 취소를 보기 전에 재시도해도 옛 실행을 회수한다.
+        #[test]
+        fn a_restart_moves_an_accepted_place_to_the_handle_before_a_retry_can_erase_it() {
+            let f = Placing::new(None, Some(Placing::at().status("running")));
+            crate::runner_thread::purge_stale_agent_state_on_boot(&f.ctx, &[1]);
+            let task = f.ctx.with_store(|mem| {
+                let mut store = TaskStore::new(mem, HOST_OWNER, &f.ctx.agent_seq);
+                store.cancel(1, &f.task.id, 1200).unwrap();
+                store.retry(1, &f.task.id, false, 1300).unwrap()
+            });
+            assert!(task.accepted.is_none());
+            crate::runner_thread::settle::settle_unwatched_handles(&f.ctx, 1, |_| false);
+            assert_eq!(f.holders(), 1);
+            let exec = HostExecutor::new(f.ctx.clone());
+            assert_eq!(f.stand(&exec), Stand::At(Placing::at()));
+        }
+
+        /// 회수 중에 다시 보내지 말라는 답을 받은 머신. 그 답을 낸 뒤 첫 조회에서 호스트가 꺼진다.
+        struct Refusing {
+            _home: Home,
+            _scripted: Scripted,
+            submissions: Arc<AtomicU64>,
+        }
+
+        /// 이 스레드의 데이터 홈. 이 컴퓨터 자신을 [`MACHINE`] 으로 등록한다.
+        struct Home(tempfile::TempDir);
+
+        impl Home {
+            fn new() -> Self {
+                let home = Self(tempfile::tempdir().unwrap());
+                tasty_utils::path::push_home_override(home.0.path().to_path_buf());
+                this_machine().save_to(&Machines::path().unwrap()).unwrap();
+                home
+            }
+        }
+
+        impl Drop for Home {
+            fn drop(&mut self) {
+                tasty_utils::path::pop_home_override();
+            }
+        }
+
+        impl Refusing {
+            fn behind(f: &Placing, refusal: i32, on_refusal: impl Fn() + Send + 'static) -> Self {
+                let submissions = Arc::new(AtomicU64::new(0));
+                let (count, stopping) = (submissions.clone(), f.ctx.scope_stopping.clone());
+                let scripted =
+                    install_responder(&f.ctx, move |cmd| match cmd.request.method.as_str() {
+                        "agent.workflow_delete" => {
+                            // 답을 받은 뒤의 시도다. 여기까지 왔으면 그만둔다.
+                            if count.load(Ordering::SeqCst) > 0 {
+                                stopping.store(true, Ordering::SeqCst);
+                            }
+                            Step::Error(-32063, "key already used".into())
+                        }
+                        "agent.workflow_submit" => {
+                            count.fetch_add(1, Ordering::SeqCst);
+                            stopping.store(true, Ordering::SeqCst);
+                            on_refusal();
+                            Step::Error(refusal, "do not resend".into())
+                        }
+                        "agent.workflow_list" if stopping.load(Ordering::SeqCst) => {
+                            Step::Error(-32065, "queue full".into())
+                        }
+                        "agent.workflow_list" => no_run(),
+                        other => panic!("unexpected command {other}"),
+                    });
+                Self {
+                    _home: Home::new(),
+                    _scripted: scripted,
+                    submissions,
+                }
+            }
+
+            /// 저장된 handle 을 새로 읽어 회수한다.
+            fn withdraw(&self, f: &Placing) -> bool {
+                f.ctx.scope_stopping.store(false, Ordering::SeqCst);
+                let exec = HostExecutor::new(f.ctx.clone());
+                let (handle, stand) = exec.stored_placement(1, &f.task.id).unwrap().unwrap();
+                withdraw::until_over(&f.ctx, 1, &f.task.id, &handle, stand)
+            }
+        }
+
+        #[test]
+        fn a_withdrawal_started_again_does_not_resend_a_refused_submission() {
+            let f = Placing::new(Some(sent().status("unreachable")), None);
+            let machine = Refusing::behind(&f, -32064, || {});
+            assert!(!machine.withdraw(&f));
+            assert_eq!(machine.submissions.load(Ordering::SeqCst), 1);
+            let exec = HostExecutor::new(f.ctx.clone());
+            let resend = Resend::Ran;
+            assert_eq!(f.stand(&exec), Stand::Maybe(Target { resend, ..sent() }));
+            assert!(machine.withdraw(&f));
+            assert_eq!(machine.submissions.load(Ordering::SeqCst), 1);
+        }
+
+        /// 저장하지 못했으면 다음 시도에서 다시 저장한다.
+        #[test]
+        fn a_refusal_that_was_not_saved_is_saved_by_the_next_try() {
+            let f = Placing::new(Some(sent().status("unreachable")), None);
+            let (faults, stopping) = (f.faults.clone(), f.ctx.scope_stopping.clone());
+            let machine = Refusing::behind(&f, -32063, move || {
+                Faults::arm(&faults.key_reads, 1);
+                stopping.store(false, Ordering::SeqCst);
+            });
+            assert!(!machine.withdraw(&f));
+            assert_eq!(f.faults.key_reads.load(Ordering::SeqCst), 0);
+            assert_eq!(machine.submissions.load(Ordering::SeqCst), 1);
+            let exec = HostExecutor::new(f.ctx.clone());
+            let resend = Resend::KeyTaken;
+            assert_eq!(f.stand(&exec), Stand::Maybe(Target { resend, ..sent() }));
+        }
+
+        /// 같은 task 의 새 회차가 handle 을 바꿔 썼으면 옛 회차의 답을 적지 않는다.
+        #[test]
+        fn a_refusal_is_not_written_over_the_handle_of_a_later_attempt() {
+            let f = Placing::new(Some(sent().status("unreachable")), None);
+            let (ctx, id) = (f.ctx.clone(), f.task.id.clone());
+            let later = Target {
+                key: "placed:later".into(),
+                ..sent()
+            };
+            let handle = serde_json::to_value(polled(1, f.ticket.clone())).unwrap();
+            let handle = with_placed(handle, &later.status("placing"));
+            let machine = Refusing::behind(&f, -32064, move || {
+                let value = handle_value(handle.clone(), Some("a later attempt"));
+                let (scope, key) = (Scope::Workspace(1), handle_key(&id));
+                ctx.with_store(|mem| {
+                    mem.put(HOST_OWNER, &scope, &key, &value, &PutOpts::default())
+                })
+                .unwrap();
+            });
+            assert!(!machine.withdraw(&f));
+            let exec = HostExecutor::new(f.ctx.clone());
+            assert_eq!(f.stand(&exec), Stand::Maybe(later));
+        }
+
+        /// 러너가 없는 정리도 읽지 못한 handle 을 없는 것으로 보지 않는다.
+        #[test]
+        fn settling_keeps_a_handle_it_could_not_read() {
+            let f = Placing::new(Some(Placing::at().status("running")), None);
+            Faults::arm(&f.faults.key_reads, 1);
+            assert!(!crate::runner_thread::settle_ended_task(&f.ctx, 1, &f.task));
+            assert_eq!(f.holders(), 1);
+        }
+
+        #[test]
+        fn an_attempt_is_not_started_while_an_earlier_handle_is_unread_or_the_task_has_ended() {
+            let f = Placing::new(Some(Placing::at().status("running")), None);
+            let mut exec = HostExecutor::new(f.ctx.clone());
+            Faults::arm(&f.faults.key_reads, 1);
+            assert!(matches!(exec.dispatch(&f.task), DispatchOutcome::Deferred));
+            f.ctx.with_store(|mem| {
+                mem.delete(
+                    HOST_OWNER,
+                    &Scope::Workspace(1),
+                    &handle_key(&f.task.id),
+                    None,
+                )
+                .unwrap();
+                TaskStore::new(mem, HOST_OWNER, f.ctx.agent_seq.as_ref())
+                    .cancel(1, &f.task.id, 1200)
+                    .unwrap();
+            });
+            assert!(matches!(exec.dispatch(&f.task), DispatchOutcome::Deferred));
+            assert!(exec.placements.is_empty());
         }
 
         /// 맡기는 스레드가 멈춘 뒤에도 자리가 남는지 잠시 본다. 자리를 잃는 쓰기는 runner 의 조회에서만

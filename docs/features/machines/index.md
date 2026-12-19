@@ -21,7 +21,10 @@
 
 ## 이 목록을 쓰는 기능
 
-- workflow 의 task 배치: `"placement": "network"` 를 적은 task 는 이 목록의 머신 가운데 하나에서 돈다. 고르는 규칙과 넘어가는 것은 [agent-runner](../../dev-guide/agent-runner.md)의 "배치" 항목에 있다.
+- workflow 의 task 배치: `"placement": "network"` 를 적은 task 는 이 목록의 머신 가운데 하나에서 돈다. 고르는 규칙과 넘어가는 것은 [agent-runner](../../dev-guide/agent-runner.md)의 "배치" 항목에 있다. 맡긴 task 가 끝나기 전에 그 머신을 목록에서 빼면 다음과 같다.
+  - 결과: 이미 열어 둔 연결이 살아 있으면 그 연결로 계속 기다려 결과를 받는다. 연결이 없거나 끊겨 다시 접속해야 하면 목록에서 머신을 찾지 못해 task 가 `unreachable` 로 기다린다.
+  - 취소: 매번 목록을 읽어 새로 접속하므로 그 머신의 실행을 멈추지 못한다. 실행이 남았을 수 있어 task 의 점유도 돌려주지 않는다.
+  - 같은 이름으로 다시 등록하면 둘 다 이어진다.
 
 ## 인터페이스
 

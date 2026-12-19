@@ -43,7 +43,7 @@ fn gc_plan_sweep(
     // 이전 회차의 종료를 확인하는 중인 task 는 지우지 않는다. 지우면 handle 이 사라져 점유를 반환할
     // 정리가 없어진다.
     let plan = ctx.with_memory(move |mem| {
-        let keep = stored_handle_ids(&*mem, workspace_id);
+        let keep = stored_handle_ids(&*mem, workspace_id)?;
         let store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
         store.plan_sweep(workspace_id, &filter, &keep)
     });

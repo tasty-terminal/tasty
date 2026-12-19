@@ -54,7 +54,7 @@ pub(crate) fn resumes_after_restart(
 }
 
 /// 머신 네트워크에 배치를 맡긴 task 인가.
-fn is_placed(task: &Task) -> bool {
+pub(super) fn is_placed(task: &Task) -> bool {
     matches!(&task.command, TaskCommand::Custom { ipc_method, .. } if ipc_method == RUN_METHOD)
 }
 
@@ -165,6 +165,7 @@ impl HostExecutor {
     /// 되살린다. 그래야 회차가 끝날 때 `release_resources` 가 반환한다.
     pub(crate) fn adopt_restored_run(&mut self, workspace_id: u32, task: &Task) {
         self.held_handles.insert(task.id.clone(), workspace_id);
+        self.adopt_placement(task);
         let id = task.id.clone();
         let proc = self
             .ctx

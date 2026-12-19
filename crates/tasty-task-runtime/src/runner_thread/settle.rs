@@ -9,6 +9,9 @@
 //! 취소 IPC 는 기다리지 않는다([`settle_ended_tasks_in_background`]). IPC 는 앱의 처리 경로에서
 //! 차례로 처리되므로, SIGKILL 이 늦게 듣는 프로세스(D 상태 등)가 다른 IPC 를 막지 않게 한다.
 //! 확인과 반환은 별도 스레드가 하고, 그 전까지 점유는 그대로 남는다.
+//!
+//! 다른 머신에 맡긴 실행도 같은 규칙으로 정리한다. 맡은 머신에서 취소하고 끝난 것을 확인하는 일은
+//! [`withdraw`] 가 한다.
 
 use std::time::{Duration, Instant};
 
@@ -17,6 +20,7 @@ use tasty_agent::{Task, TaskId, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
 
 use super::RunnerContext;
+use crate::runner_host::network::withdraw;
 use crate::runner_host::{
     HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RunProc, handle_key, process_of_record,
     release_own_holdings,
@@ -89,6 +93,11 @@ impl CapturedSettlement {
 }
 
 fn settle_captured(ctx: &RunnerContext, workspace: u32, captured: &CapturedSettlement) -> bool {
+    if let MemoryValue::Json(handle) = &captured.handle.value
+        && withdraw::takes_over(ctx, workspace, &captured.task.id, handle)
+    {
+        return false;
+    }
     let check = captured.clone();
     match ctx.store(move |mem| check.matches(mem, workspace)) {
         Ok(Ok(true)) => {}
@@ -152,9 +161,18 @@ pub(crate) fn settle_ended_tasks_in_background(
 }
 
 fn settle_within(ctx: &RunnerContext, workspace_id: u32, task: &Task, limit: Duration) -> bool {
-    let Some(stored) = read_stored(ctx, workspace_id, &task.id) else {
-        return true;
+    let handle = match read_handle(ctx, workspace_id, &task.id) {
+        Ok(Some(handle)) => handle,
+        Ok(None) => return true,
+        Err(error) => {
+            tracing::warn!(%error, "agent task {} (ws {workspace_id}): handle read failed; it stays until the runner retries", task.id);
+            return false;
+        }
     };
+    if withdraw::takes_over(ctx, workspace_id, &task.id, &handle) {
+        return false;
+    }
+    let stored = Stored::of(&handle);
     // 시작 시각이 없는 옛 handle 은 같은 프로세스인지 알 수 없어 기다리지 않는다(이전 동작).
     if let Some(proc) = stored.proc.filter(|p| p.started_at.is_some()) {
         // 리더가 이미 끝났어도 그룹 구성원이 남았을 수 있어 신호를 보냈는지와 관계없이 확인한다.
@@ -197,24 +215,27 @@ pub(crate) fn settle_unwatched_handles(
             continue;
         }
         let (seq, id) = (ctx.agent_seq.clone(), task_id.clone());
-        // 읽지 못하면 읽기 실패와 같이 Running 이 아닌 것으로 본다.
+        // 읽지 못하면 정리하지 않는다. Running 인 task 의 프로세스나 맡긴 실행을 끝낼 수 있다.
         let running = ctx
             .store(move |mem| {
                 TaskStore::new(mem, HOST_OWNER, seq.as_ref())
                     .get(workspace_id, &id)
-                    .ok()
-                    .flatten()
-                    .is_some_and(|t| matches!(t.state, TaskState::Running))
+                    .map(|task| task.is_some_and(|t| matches!(t.state, TaskState::Running)))
             })
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "agent task {task_id}: state read not answered");
-                false
-            });
-        // Running 인데 러너가 모르는 handle 은 reload 가 정한다(여기서 끝내지 않는다).
-        if running {
-            continue;
+            .unwrap_or_else(|error| Err(error.to_memory_error().into()));
+        match running {
+            // Running 인데 러너가 모르는 handle 은 reload 가 정한다(여기서 끝내지 않는다).
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(%error, "agent task {task_id}: state not read; its handle stays");
+                continue;
+            }
         }
         let stored = match &e.value {
+            MemoryValue::Json(v) if withdraw::takes_over(ctx, workspace_id, &task_id, v) => {
+                continue;
+            }
             MemoryValue::Json(v) => Stored::of(v),
             _ => Stored {
                 proc: None,
@@ -232,20 +253,21 @@ pub(crate) fn settle_unwatched_handles(
     }
 }
 
-/// handle 이 남은 task id. Running 이 아닌 task 에 남았으면 이전 회차의 종료를 확인하는 중이다.
+/// handle 이 남은 task id. Running 이 아닌 task 에 남았으면 이전 회차의 종료를 확인하는 중이다. 읽지
+/// 못하면 남은 handle 이 없는 것으로 돌려주지 않고 오류를 낸다.
 pub(crate) fn stored_handle_ids(
     mem: &dyn tasty_memory::MemoryStorage,
     workspace_id: u32,
-) -> std::collections::HashSet<TaskId> {
+) -> tasty_memory::Result<std::collections::HashSet<TaskId>> {
     let opts = ListOpts {
         prefix: Some(HANDLE_KEY_PREFIX.to_string()),
         ..Default::default()
     };
-    mem.list(&Scope::Workspace(workspace_id), &opts)
-        .unwrap_or_default()
+    Ok(mem
+        .list(&Scope::Workspace(workspace_id), &opts)?
         .into_iter()
         .filter_map(|e| e.key.strip_prefix(HANDLE_KEY_PREFIX).map(str::to_string))
-        .collect()
+        .collect())
 }
 
 /// 저장된 handle 한 건의 프로세스와 회차. 정리할 handle 이 확인한 그 handle 인지 가리는 데 쓴다
@@ -272,20 +294,19 @@ fn record_attempt(value: &Value) -> Option<String> {
         .map(str::to_string)
 }
 
-fn read_stored(ctx: &RunnerContext, workspace_id: u32, task_id: &str) -> Option<Stored> {
+/// 저장된 handle 값. JSON 이 아닌 값은 프로세스도 맡긴 곳도 없는 것으로 읽는다.
+fn read_handle(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    task_id: &str,
+) -> tasty_agent::Result<Option<Value>> {
     let key = handle_key(task_id);
     ctx.with_memory(move |mem| {
-        let entry = mem
-            .get(&Scope::Workspace(workspace_id), &key)
-            .ok()
-            .flatten()?;
-        Some(match entry.value {
-            MemoryValue::Json(v) => Stored::of(&v),
-            _ => Stored {
-                proc: None,
-                attempt: None,
-            },
-        })
+        let entry = mem.get(&Scope::Workspace(workspace_id), &key)?;
+        Ok(entry.map(|entry| match entry.value {
+            MemoryValue::Json(value) => value,
+            _ => Value::Null,
+        }))
     })
 }
 

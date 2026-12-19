@@ -397,8 +397,9 @@ impl<'a> TaskTx<'a> {
         Ok(out)
     }
 
-    /// 종결된 실행을 통째로 지운다. 정리 중 handle 이 있는 task 가 있으면 개별 삭제와 같은 이유로
-    /// 거절한다. 지운 task 의 실행 결과도 commit 뒤 정리한다.
+    /// 종결된 실행을 통째로 지운다. 정리 중 handle 이 있거나 러너가 지금 시작하고 있는 task 가 있으면
+    /// 개별 삭제와 같은 이유로 거절한다. 다른 머신에 맡긴 쪽은 미리보기로 프로세스가 끝났는지 묻는다.
+    /// 지운 task 의 실행 결과도 commit 뒤 정리한다.
     pub fn workflow_delete(
         &mut self,
         scope: &TaskScope,
@@ -407,11 +408,16 @@ impl<'a> TaskTx<'a> {
         dry_run: bool,
     ) -> Result<WorkflowDeleteReport, AgentError> {
         let seq = scope.agent_seq().clone();
-        let settling = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id);
+        let settling = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id)?;
         let preview = self
             .store(&seq)
             .delete_workflow_run(workspace_id, run_id, true)?;
-        if let Some(t) = preview.deleted.iter().find(|t| settling.contains(*t)) {
+        let starting = |t: &TaskId| scope.waker_hub().is_starting(workspace_id, t);
+        if let Some(t) = preview
+            .deleted
+            .iter()
+            .find(|t| settling.contains(*t) || starting(t))
+        {
             return Err(crate::task::settling_refusal(t));
         }
         if dry_run {
@@ -668,7 +674,7 @@ impl<'a> TaskTx<'a> {
         opts: TaskDeleteOpts,
     ) -> Result<TaskDeleteReport, AgentError> {
         let seq = scope.agent_seq().clone();
-        let settling = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id);
+        let settling = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id)?;
         let mut store = self.store(&seq);
         // 실행 소유 거절(workflow_owned, 실행·job id)이 종료 대기 거절보다 먼저다.
         store.refuse_owned_delete(workspace_id, task_id, opts.cascade)?;
@@ -699,7 +705,7 @@ impl<'a> TaskTx<'a> {
         }
         let seq = scope.agent_seq().clone();
         // 이전 회차의 종료를 확인하는 중인 task 는 건너뛴다(`skipped`). 지우면 점유를 반환할 정리가 없어진다.
-        let keep = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id);
+        let keep = crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id)?;
         let plan = self.store(&seq).plan_sweep(workspace_id, &filter, &keep)?;
         if dry_run {
             return Ok(plan);
@@ -722,7 +728,10 @@ impl<'a> TaskTx<'a> {
 
     /// handle 이 남은 task id(이전 회차 종료 확인 중이거나 실행 중).
     pub fn stored_handle_ids(&mut self, workspace_id: u32) -> HashSet<TaskId> {
-        crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id)
+        crate::runner_thread::stored_handle_ids(&*self.mem, workspace_id).unwrap_or_else(|error| {
+            tracing::warn!(%error, workspace_id, "stored handles not read");
+            HashSet::new()
+        })
     }
 
     /// task 한 건의 handle 이 남았는가. 키 하나만 읽는다.

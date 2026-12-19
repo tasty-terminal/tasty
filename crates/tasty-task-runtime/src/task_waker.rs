@@ -61,7 +61,9 @@ pub struct TaskWakerHub {
     // 러너가 멈춰도 같은 호스트의 프로세스 감시자는 종료 결과를 기록한다.
     collecting: Mutex<HashSet<(u32, TaskId, u32)>>,
     /// 머신 네트워크에 맡긴 task 를 지금 다루는 스레드. 러너가 멈춰도 그 스레드는 잠시 남는다.
-    placements: Mutex<HashSet<(u32, TaskId)>>,
+    placements: Mutex<HashSet<PlacementKey>>,
+    /// 러너가 지금 회차를 시작하고 있는 task.
+    starting: Mutex<HashSet<(u32, TaskId)>>,
     waiters: Mutex<Waiters>,
     delivered: Mutex<DeliveryRegistry>,
     /// 조회 후 즉시 반환하거나 시간 초과한 대기자만 골라 지우는 데 쓴다.
@@ -77,8 +79,26 @@ impl Drop for CollectingRun<'_> {
     }
 }
 
+/// [`TaskWakerHub::begin_start`] 의 표시. 버리면 지운다.
+pub(crate) struct StartingTask(std::sync::Arc<TaskWakerHub>, (u32, TaskId));
+impl Drop for StartingTask {
+    fn drop(&mut self) {
+        self.0.starting().remove(&self.1);
+    }
+}
+
+/// 맡긴 task 하나를 다루는 일의 종류. 종류마다 한 스레드만 한다.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum PlacementWork {
+    /// 맡기고 기다린다. 회수도 취소를 보내기 전에 이 자리를 얻어 제출과 겹치지 않는다.
+    Place,
+    Withdraw,
+}
+
+type PlacementKey = (u32, TaskId, PlacementWork);
+
 /// [`TaskWakerHub::begin_placement`] 가 준 자리. 버리면 돌려준다.
-pub(crate) struct PlacementHold(std::sync::Arc<TaskWakerHub>, (u32, TaskId));
+pub(crate) struct PlacementHold(std::sync::Arc<TaskWakerHub>, PlacementKey);
 impl Drop for PlacementHold {
     fn drop(&mut self) {
         self.0.placements().remove(&self.1);
@@ -86,7 +106,7 @@ impl Drop for PlacementHold {
 }
 
 impl TaskWakerHub {
-    fn placements(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId)>> {
+    fn placements(&self) -> std::sync::MutexGuard<'_, HashSet<PlacementKey>> {
         tasty_utils::poison::recover_mutex(
             self.placements.lock(),
             "placed task threads",
@@ -94,16 +114,43 @@ impl TaskWakerHub {
         )
     }
 
-    /// 이 task 를 맡기고 기다리는 스레드가 없으면 자리를 얻는다.
+    /// 이 task 의 그 일을 하는 스레드가 없으면 자리를 얻는다.
     pub(crate) fn begin_placement(
         self: &std::sync::Arc<Self>,
         ws: u32,
         id: &TaskId,
+        work: PlacementWork,
     ) -> Option<PlacementHold> {
-        let key = (ws, id.clone());
+        let key = (ws, id.clone(), work);
         self.placements()
             .insert(key.clone())
             .then(|| PlacementHold(self.clone(), key))
+    }
+
+    /// 이 task 의 회수가 돌고 있는가.
+    pub(crate) fn is_withdrawing(&self, ws: u32, id: &TaskId) -> bool {
+        self.placements()
+            .contains(&(ws, id.clone(), PlacementWork::Withdraw))
+    }
+
+    fn starting(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId)>> {
+        tasty_utils::poison::recover_mutex(
+            self.starting.lock(),
+            "starting task attempts",
+            &TASK_WAKER_POISONED,
+        )
+    }
+
+    /// 러너가 이 task 의 회차를 시작하는 동안 표시한다. 프로세스를 띄우고 handle 을 저장하기까지는
+    /// handle 이 없어도 프로세스가 있을 수 있다.
+    pub(crate) fn begin_start(self: &std::sync::Arc<Self>, ws: u32, id: &TaskId) -> StartingTask {
+        let key = (ws, id.clone());
+        self.starting().insert(key.clone());
+        StartingTask(self.clone(), key)
+    }
+
+    pub(crate) fn is_starting(&self, ws: u32, id: &TaskId) -> bool {
+        self.starting().contains(&(ws, id.clone()))
     }
 
     fn collecting(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId, u32)>> {
@@ -166,7 +213,8 @@ impl TaskWakerHub {
         Self {
             runners: Mutex::default(),
             collecting: Mutex::default(),
-            placements: Mutex::default(),
+            placements: Mutex::new(HashSet::new()),
+            starting: Mutex::default(),
             waiters: Mutex::new(HashMap::new()),
             delivered: Mutex::new(HashMap::new()),
             next_waiter: std::sync::atomic::AtomicU64::new(0),

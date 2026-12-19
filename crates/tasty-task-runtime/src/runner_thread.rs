@@ -546,6 +546,7 @@ pub(crate) fn reload_persistent_handles(
             }
             HandleClassification::Dead(task_id, attempt, err) => dead.push((task_id, attempt, err)),
             HandleClassification::Stale(task_id) => stale.push(task_id),
+            HandleClassification::Withdrawing => {}
             HandleClassification::Unread(task_id) => {
                 tracing::warn!("agent runner ws{workspace_id}: task {task_id} unread, handle kept")
             }
@@ -595,6 +596,8 @@ enum HandleClassification {
     /// ([`settle_ended_task`]). 반환할 러너가 그때 없었기 때문이다.
     NotRunning(Box<tasty_agent::Task>),
     Precise(TaskId, Option<String>, PollOutcome),
+    /// 맡은 머신의 실행을 회수하고 있다. 이 복원이 할 일이 없다.
+    Withdrawing,
 }
 
 /// handle별 정리 계획을 만든다. 저장소 변경은 분류를 모은 뒤 별도 함수에서 수행한다.
@@ -613,6 +616,7 @@ fn classify_persisted_handle(
         return HandleClassification::Stale(task_id);
     };
     let proc = process_of_record(&v);
+    let record = v.clone();
     let attempt = v
         .get(HANDLE_ATTEMPT_FIELD)
         .and_then(|a| a.as_str())
@@ -633,9 +637,21 @@ fn classify_persisted_handle(
     });
     let task = match read {
         Some(Ok(Some(task))) => task,
+        // 지워진 task 라도 맡은 머신에 실행이 남았으면 회수를 마친 쪽이 handle 을 지운다.
+        Some(Ok(None))
+            if crate::runner_host::network::withdraw::takes_over(
+                ctx,
+                workspace_id,
+                &task_id,
+                &record,
+            ) =>
+        {
+            return HandleClassification::Withdrawing;
+        }
         Some(Ok(None)) => return HandleClassification::Stale(task_id),
         _ => return HandleClassification::Unread(task_id),
     };
+    crate::runner_host::network::move_place_to_handle(ctx, workspace_id, &task, &record);
     if !matches!(task.state, TaskState::Running) {
         return HandleClassification::NotRunning(Box::new(task));
     }

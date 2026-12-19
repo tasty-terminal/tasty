@@ -1,4 +1,4 @@
-//! 다른 머신에 맡긴 task 의 이어받기와 중복 방지.
+//! 다른 머신에 맡긴 task 의 이어받기와 중복 방지. 취소는 `machines_withdraw` 가 본다.
 //!
 //! 맡은 머신에서 도는 스크립트는 시작할 때 `runs` 에 한 줄을 적고, `go` 가 생길 때까지 `beat` 에 계속
 //! 적는다. `runs` 의 줄 수가 실제로 실행된 횟수이고, `beat` 가 늘지 않으면 실행이 멈춘 것이다.
@@ -11,18 +11,18 @@ use common::spawn_diag::{self, ChildReaper, StderrCapture};
 use common::{SharedHome, TastyInstance};
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tasty_ipc::connection_record::{ConnectionRecord, read_record, record_path_for};
 use tasty_utils::local_path::LocalPathExt as _;
 
-const SUBMIT: &str = "agent.workflow_submit";
-const VIEW: &str = "agent.workflow_get";
+pub(crate) const SUBMIT: &str = "agent.workflow_submit";
+pub(crate) const VIEW: &str = "agent.workflow_get";
 const WAIT: Duration = Duration::from_secs(60);
 
-fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+pub(crate) fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     assert!(
         tasty_utils::test_wait::holds_by_every(
             Instant::now() + WAIT,
@@ -35,14 +35,14 @@ fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
 
 /// 같은 홈으로 다시 시작할 수 있는 호스트. GUI 빌드는 workspace 를 복원한다. headless 빌드는 복원하지
 /// 않아, 다시 시작하면 그 workspace 의 실행을 조회하거나 다룰 수 없다.
-struct Host {
+pub(crate) struct Host {
     home: SharedHome,
     running: Option<(ChildReaper, StderrCapture)>,
     port: u16,
 }
 
 impl Host {
-    fn start() -> Self {
+    pub(crate) fn start() -> Self {
         let home = SharedHome::new();
         let config = home.tasty_home().join_local("config.toml");
         let text = std::fs::read_to_string(&config).expect("config");
@@ -80,14 +80,14 @@ impl Host {
     }
 
     /// 정리할 틈을 주지 않고 끝낸다. 같은 홈으로 [`Self::boot`] 할 수 있다.
-    fn crash(&mut self) {
+    pub(crate) fn crash(&mut self) {
         if let Some((child, mut stderr)) = self.running.take() {
             drop(child);
             stderr.join();
         }
     }
 
-    fn call(&self, method: &str, params: Value) -> Value {
+    pub(crate) fn call(&self, method: &str, params: Value) -> Value {
         let answer = common::exchange(self.port, method, &params, WAIT).expect(method);
         assert!(answer["error"].is_null(), "{method}: {answer}");
         answer["result"].clone()
@@ -101,8 +101,7 @@ impl Host {
     }
 
     /// 사용자 홈. 데이터 홈(`.tasty`)의 부모다.
-    #[cfg(feature = "gui")]
-    fn user_home(&self) -> std::path::PathBuf {
+    fn user_home(&self) -> PathBuf {
         self.home.tasty_home().parent().expect("root").to_path_buf()
     }
 }
@@ -114,11 +113,14 @@ impl Drop for Host {
 }
 
 /// 중계가 한 메서드의 다음 요청 하나에 하는 일.
-enum Meddle {
+pub(crate) enum Meddle {
     /// 전달하지 않고 이 오류로 답한다.
     Refuse(Value),
     /// 전달하고, 온 답 대신 이 오류로 답한다.
     Replace(Value),
+    /// 그대로 전달한다. 뒤의 요청에 할 일을 정할 때 앞의 요청을 건너뛰게 한다.
+    #[cfg(feature = "gui")]
+    Pass,
     /// 전달하고 답을 버린다.
     Lose,
     /// [`Self::Lose`] 뒤로 접속도 끊는다.
@@ -146,16 +148,18 @@ struct RelayState {
     seen: Mutex<Vec<String>>,
     held: Mutex<Option<String>>,
     cut: AtomicBool,
+    /// 끊긴 동안 거절한 접속의 수.
+    refused: AtomicUsize,
 }
 
 /// 맡기는 머신과 맡은 머신 사이의 중계. 요청을 붙잡거나 답을 바꾸거나 접속을 끊을 수 있다.
-struct Relay {
-    port: u16,
+pub(crate) struct Relay {
+    pub(crate) port: u16,
     state: Arc<RelayState>,
 }
 
 impl Relay {
-    fn to(target: u16) -> Self {
+    pub(crate) fn to(target: u16) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).expect("relay");
         let port = listener.local_addr().expect("addr").port();
         let state = Arc::new(RelayState::default());
@@ -171,37 +175,42 @@ impl Relay {
     }
 
     /// 이 메서드의 다음 요청 하나에 할 일을 더한다.
-    fn plan(&self, method: &str, meddle: Meddle) {
+    pub(crate) fn plan(&self, method: &str, meddle: Meddle) {
         let mut plans = self.state.plans.lock().expect("plans");
         plans.next.push((method.to_string(), meddle));
     }
 
     /// 예정한 일이 모두 효과까지 끝났는가. 참이면 그 뒤에 중계가 예정한 일로 접속을 끊거나 답을 버리지 않는다.
-    fn spent(&self) -> bool {
+    pub(crate) fn spent(&self) -> bool {
         let plans = self.state.plans.lock().expect("plans");
         plans.next.is_empty() && plans.underway == 0
     }
 
-    fn seen(&self, method: &str) -> usize {
+    pub(crate) fn seen(&self, method: &str) -> usize {
         let seen = self.state.seen.lock().expect("seen");
         seen.iter().filter(|m| *m == method).count()
     }
 
     /// 쥐고 있던 요청을 이제 전달하고 그 답을 돌려준다.
-    fn deliver(&self) -> Value {
+    pub(crate) fn deliver(&self) -> Value {
         let request = self.state.held.lock().expect("held").take().expect("held");
         let answer = forward(&request, self.state.target.load(Ordering::SeqCst)).expect("answer");
         serde_json::from_str(&answer).expect("json")
     }
 
-    fn set_cut(&self, cut: bool) {
+    pub(crate) fn set_cut(&self, cut: bool) {
         self.state.cut.store(cut, Ordering::SeqCst);
+    }
+
+    pub(crate) fn refused(&self) -> usize {
+        self.state.refused.load(Ordering::SeqCst)
     }
 }
 
 impl RelayState {
     fn serve(&self, client: &TcpStream) {
         if self.cut.load(Ordering::SeqCst) {
+            self.refused.fetch_add(1, Ordering::SeqCst);
             return;
         }
         let mut request = String::new();
@@ -227,6 +236,8 @@ impl RelayState {
         let error = |error: Value| format!("{}\n", json!({"jsonrpc":"2.0","id":1,"error":error}));
         let answer = match planned {
             None => forward(&request, target),
+            #[cfg(feature = "gui")]
+            Some(Meddle::Pass) => forward(&request, target),
             Some(Meddle::Refuse(with)) => Some(error(with)),
             Some(Meddle::Replace(with)) => forward(&request, target).map(|_| error(with)),
             Some(Meddle::Lose) => forward(&request, target).and(None),
@@ -307,7 +318,7 @@ fn enroll(tasty_home: &Path, machines: &[(&str, u16)]) {
         .expect("machines");
 }
 
-fn node_record(node: &TastyInstance) -> ConnectionRecord {
+pub(crate) fn node_record(node: &TastyInstance) -> ConnectionRecord {
     read_record(&node.connection_record_path()).expect("node record")
 }
 
@@ -315,14 +326,14 @@ fn node_record(node: &TastyInstance) -> ConnectionRecord {
 const PERMIT: &str = "placed-one";
 
 /// 맡긴 스크립트가 쓰는 폴더.
-struct Work(tempfile::TempDir);
+pub(crate) struct Work(pub(crate) tempfile::TempDir);
 
 impl Work {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self(tempfile::tempdir().expect("work"))
     }
 
-    fn definition(&self, ws: u64) -> Value {
+    pub(crate) fn definition(&self, ws: u64) -> Value {
         let dir = self.0.path().to_str().expect("utf-8");
         // 시험이 중간에 끝나도 스크립트가 남지 않도록 반복에 상한(약 4분)을 둔다.
         let script = "echo run >> \"$0/runs\"; for i in $(seq 1 2400); do \
@@ -344,31 +355,41 @@ impl Work {
     }
 
     /// 실패했을 때만 도는 대체 task 가 돌았는가.
-    fn fell_back(&self) -> bool {
+    pub(crate) fn fell_back(&self) -> bool {
         self.0.path().join_local("fallback").exists()
     }
 
-    fn runs(&self) -> usize {
+    pub(crate) fn runs(&self) -> usize {
         std::fs::read_to_string(self.0.path().join_local("runs"))
             .map_or(0, |text| text.lines().count())
     }
 
-    fn beat(&self) -> u64 {
+    pub(crate) fn beat(&self) -> u64 {
         std::fs::metadata(self.0.path().join_local("beat")).map_or(0, |m| m.len())
     }
 
-    fn started(&self) {
+    pub(crate) fn started(&self) {
         eventually("the script runs", || self.runs() > 0 && self.beat() > 0);
     }
 
-    fn release(&self) {
+    pub(crate) fn release(&self) {
         std::fs::write(self.0.path().join_local("go"), "").expect("go");
+    }
+
+    /// 스크립트가 멈출 때까지 기다린다. 0.1초마다 적으므로 1초 동안 늘지 않으면 멈춘 것이다.
+    pub(crate) fn stopped(&self) {
+        assert!(self.beat() > 0, "the script never ran");
+        eventually("the script stops", || {
+            let before = self.beat();
+            tasty_utils::time::sleep(Duration::from_secs(1));
+            self.beat() == before
+        });
     }
 }
 
-type Call<'a> = &'a dyn Fn(&str, Value) -> Value;
+pub(crate) type Call<'a> = &'a dyn Fn(&str, Value) -> Value;
 
-fn start_runner(call: Call<'_>, ws: u64) {
+pub(crate) fn start_runner(call: Call<'_>, ws: u64) {
     call(
         "agent.task_run",
         json!({"workspace_id":ws,"action":"start"}),
@@ -376,16 +397,17 @@ fn start_runner(call: Call<'_>, ws: u64) {
 }
 
 /// 실행을 제출하고 workflow id 와 저장된 task id 를 돌려준다.
-fn submit(call: Call<'_>, ws: u64, work: &Work) -> (String, String) {
+pub(crate) fn submit(call: Call<'_>, ws: u64, work: &Work) -> (String, String) {
+    submit_definition(call, ws, &work.definition(ws))
+}
+
+pub(crate) fn submit_definition(call: Call<'_>, ws: u64, definition: &Value) -> (String, String) {
     call(
         "agent.semaphore_create",
         json!({"workspace_id":ws,"name":PERMIT,"permits":1}),
     );
     start_runner(call, ws);
-    let submitted = call(
-        SUBMIT,
-        json!({"workspace_id":ws,"workflow":work.definition(ws)}),
-    );
+    let submitted = call(SUBMIT, json!({"workspace_id":ws,"workflow":definition}));
     let run = submitted["run_id"].as_str().expect("run id");
     (format!("w:{run}"), format!("{run}.build"))
 }
@@ -408,7 +430,7 @@ fn job_when_finished(call: Call<'_>, ws: u64, workflow: &str) -> Value {
 }
 
 /// 맡긴 실행의 자리가 기록될 때까지 기다린다.
-fn recorded_as_running(call: Call<'_>, ws: u64, task: &str) {
+pub(crate) fn recorded_as_running(call: Call<'_>, ws: u64, task: &str) {
     eventually("the placement is recorded", || {
         let task = call("agent.task_get", json!({"workspace_id":ws,"id":task}));
         task["accepted"]["response"]["state"] == "running"
@@ -416,7 +438,7 @@ fn recorded_as_running(call: Call<'_>, ws: u64, task: &str) {
 }
 
 /// 맡기는 머신에서 task 의 semaphore 를 쥔 회차의 수.
-fn permits_held(call: Call<'_>, ws: u64) -> usize {
+pub(crate) fn permits_held(call: Call<'_>, ws: u64) -> usize {
     let list = call("agent.semaphore_list", json!({"workspace_id":ws}));
     let rows = list["semaphores"].as_array().expect("semaphores");
     rows.iter()
@@ -425,19 +447,18 @@ fn permits_held(call: Call<'_>, ws: u64) -> usize {
         .sum()
 }
 
-fn task_state(call: Call<'_>, ws: u64, task: &str) -> Value {
+pub(crate) fn task_state(call: Call<'_>, ws: u64, task: &str) -> Value {
     let task = call("agent.task_get", json!({"workspace_id":ws,"id":task}));
     task["state"]["kind"].clone()
 }
 
 /// 맡은 머신이 접수한 실행의 수.
-fn accepted_runs(call: Call<'_>) -> Value {
+pub(crate) fn accepted_runs(call: Call<'_>) -> Value {
     call("agent.workflow_list", json!({}))["total"].clone()
 }
 
 /// 재시작하는 맡기는 머신. 중계를 거쳐 닿는 머신 하나를 등록한다.
-#[cfg(feature = "gui")]
-fn restartable_central(node: &TastyInstance, relay: &Relay) -> (Host, u64) {
+pub(crate) fn restartable_central(node: &TastyInstance, relay: &Relay) -> (Host, u64) {
     let central = Host::start();
     let record = node_record(node);
     publish(&central.user_home(), ".tasty-debug", record, relay.port);
@@ -449,7 +470,7 @@ fn restartable_central(node: &TastyInstance, relay: &Relay) -> (Host, u64) {
 }
 
 /// 맡기는 머신. 중계를 거쳐 닿는 머신 하나를 등록한다.
-fn central_behind(relay: &Relay, record: ConnectionRecord) -> (TastyInstance, u64) {
+pub(crate) fn central_behind(relay: &Relay, record: ConnectionRecord) -> (TastyInstance, u64) {
     let central = TastyInstance::spawn();
     publish(central.user_home(), ".tasty-debug", record, relay.port);
     enroll(&central.tasty_home(), &[("node-a", relay.port)]);
@@ -458,7 +479,7 @@ fn central_behind(relay: &Relay, record: ConnectionRecord) -> (TastyInstance, u6
 }
 
 #[cfg(feature = "gui")]
-fn restart(central: &mut Host, ws: u64) {
+pub(crate) fn restart(central: &mut Host, ws: u64) {
     central.crash();
     central.boot();
     eventually("the workspace is restored", || {

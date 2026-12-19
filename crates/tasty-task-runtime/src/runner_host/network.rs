@@ -18,9 +18,10 @@
 //! 실행을 찾고, 없을 때만 같은 workspace 에 같은 키로 다시 맡긴다. 앞의 제출이 뒤늦게 닿아도 그 머신은 같은
 //! 키의 같은 요청을 한 번만 실행한다. 실행했을 수 있는데 확인할 길이 없으면 결과 불명으로 끝낸다.
 //!
-//! 이 머신의 task 가 먼저 끝나면(취소 등) 스레드가 맡은 머신의 실행에 취소를 보내고 끝난다.
+//! 이 머신의 task 가 먼저 끝나면(취소 등) 맡은 머신의 실행을 회수한다([`withdraw`]).
 
 mod machine;
+pub(crate) mod withdraw;
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,9 +38,12 @@ use tasty_ipc::host_call::HostIpcInjector;
 use tasty_machines::{Machines, Usage};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
-use super::attempt_record::handle_value;
-use super::{DISPATCH_OUTCOME_UNKNOWN, HostExecutor, dispatch_attempt, handle_key};
-use machine::{Handed, Meaning, Reach, find_run, meaning, open, start_runner, submit, workspace};
+use super::attempt_record::{HANDLE_ATTEMPT_FIELD, handle_value};
+use super::{DISPATCH_OUTCOME_UNKNOWN, HostExecutor, RunnerContext, dispatch_attempt, handle_key};
+use crate::task_waker::PlacementWork;
+use machine::{
+    Handed, Meaning, Reach, find_run, meaning, open, settled, start_runner, submit, workspace,
+};
 
 /// 맡은 머신에서 task 를 돌리는 workspace 의 이름. 없으면 만든다.
 pub(crate) const REMOTE_WORKSPACE: &str = "remote-tasks";
@@ -171,6 +175,14 @@ impl Stand {
         }
     }
 
+    fn machine(&self) -> Option<&str> {
+        match self {
+            Self::Nowhere => None,
+            Self::Maybe(sent) => Some(&sent.machine),
+            Self::At(placed) => Some(&placed.machine),
+        }
+    }
+
     fn status(&self, state: &str) -> Value {
         match self {
             Self::Nowhere => json!({"state": state}),
@@ -221,10 +233,18 @@ fn forgets_the_machine(stored: &Stand, status: &Value) -> bool {
 enum Status {
     /// 진행 중. 값은 조회에 보일 상태다.
     Working(Value),
-    Done(Value),
-    Failed(String),
+    Done(Value, Remote),
+    Failed(String, Remote),
     /// 실행했을 수 있는데 확인할 수 없다.
     Lost(String),
+}
+
+/// 이 task 를 끝낼 때 맡은 머신에 남은 것.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Remote {
+    /// 실행이 없거나, 그 프로세스까지 끝난 것을 확인했다.
+    Gone,
+    MayRemain,
 }
 
 /// 맡기는 스레드와 runner 가 함께 보는 칸.
@@ -234,8 +254,6 @@ struct Board {
     /// 저장소에 마지막으로 적은 상태.
     recorded: Arc<Mutex<Option<Value>>>,
     stop: Arc<AtomicBool>,
-    /// 그만둘 때 맡긴 실행에 취소를 보낸다.
-    cancel: Arc<AtomicBool>,
 }
 
 impl Board {
@@ -245,7 +263,6 @@ impl Board {
             status: Arc::new(Mutex::new(Status::Working(stand.working()))),
             recorded: Arc::default(),
             stop: Arc::default(),
-            cancel: Arc::default(),
         }
     }
 
@@ -281,7 +298,8 @@ fn recover<T>(cell: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     tasty_utils::poison::recover_mutex(cell.lock(), "machine task status", &STATUS_POISON_REPORTED)
 }
 
-/// 배치를 맡긴 task 하나의 진행. 버리면 스레드가 그만둔다. 맡은 머신의 실행은 그대로 둔다.
+/// 배치를 맡긴 task 하나의 진행. 버리면 스레드가 그만둔다. 맡은 머신의 실행은 그대로 두며, 그것을
+/// 멈추는 일은 [`withdraw`] 가 한다.
 pub(super) struct Flight(Board);
 
 impl Drop for Flight {
@@ -291,11 +309,6 @@ impl Drop for Flight {
 }
 
 impl Flight {
-    /// 그만둔다. 이미 맡긴 실행이 있으면 스레드가 그 머신에 취소를 보내고 끝난다.
-    pub(super) fn cancel(self) {
-        self.0.cancel.store(true, Ordering::Relaxed);
-    }
-
     fn start(
         id: &TaskId,
         ticket: &Value,
@@ -314,7 +327,7 @@ impl Flight {
                     if shared.stopped() {
                         return;
                     }
-                    match hub.begin_placement(ws, &task) {
+                    match hub.begin_placement(ws, &task, PlacementWork::Place) {
                         Some(hold) => break hold,
                         None => shared.pause(Duration::from_millis(100)),
                     }
@@ -544,26 +557,6 @@ impl Pilot<'_> {
                 Err(last) => return self.board.set(last),
             }
         }
-        if let Stand::At(at) = &stand
-            && self.board.cancel.load(Ordering::Relaxed)
-        {
-            self.withdraw(at, link);
-        }
-    }
-
-    /// 맡긴 실행을 그 머신에서 취소한다. 닿지 못하면 기록만 남긴다.
-    fn withdraw(&self, at: &Placed, link: Option<Reach>) {
-        let task = format!("{}.{}", at.run_id, placed::REMOTE_TASK);
-        let params = json!({"workspace_id": at.workspace_id, "id": task});
-        let sent = link
-            .map_or_else(|| open(&at.machine, self.here), Ok)
-            .and_then(|link| {
-                link.request("agent.task_cancel", params, None)
-                    .map_err(|error| error.to_string())
-            });
-        if let Err(error) = sent {
-            tracing::warn!("task on {} not cancelled: {error}", at.machine);
-        }
     }
 
     fn settle_at(&self, stand: Stand) -> Stand {
@@ -582,7 +575,7 @@ impl Pilot<'_> {
         let choice = place(&self.next_key(), self.params, self.here, &|sent| {
             self.announce(sent)
         });
-        match choice.map_err(Status::Failed)? {
+        match choice.map_err(|why| Status::Failed(why, Remote::Gone))? {
             Choice::Stand(stand, opened) => {
                 *link = opened;
                 Ok(Some(self.settle_at(stand)))
@@ -667,9 +660,10 @@ impl Pilot<'_> {
                     self.settle_at(Stand::Maybe(Target { resend, ..sent })),
                 ))
             }
-            Handed::Refused(why) => Err(Status::Failed(format!(
-                "machine {machine} refused the task: {why}"
-            ))),
+            Handed::Refused(why) => Err(Status::Failed(
+                format!("machine {machine} refused the task: {why}"),
+                Remote::Gone,
+            )),
         }
     }
 
@@ -713,9 +707,14 @@ impl Pilot<'_> {
             self.board.pause(POLL_EVERY);
             return Ok(None);
         };
+        // 실행이 끝났다고 답해도 그 프로세스는 아직 살아 있을 수 있다(시한이 지난 task 등).
+        let remote = match settled(&opened, at) {
+            Ok(true) => Remote::Gone,
+            Ok(false) | Err(_) => Remote::MayRemain,
+        };
         Err(match outcome {
-            Ok(output) => Status::Done(output),
-            Err(why) => Status::Failed(format!("task on {}: {why}", at.machine)),
+            Ok(output) => Status::Done(output, remote),
+            Err(why) => Status::Failed(format!("task on {}: {why}", at.machine), remote),
         })
     }
 }
@@ -732,6 +731,20 @@ fn polled(ws: u32, ticket: Value) -> DispatchHandle {
         deadline_ms: None,
     }
 }
+
+/// 이 executor 가 보는 배치 task 하나.
+pub(super) enum Placement {
+    Flying(Flight),
+    /// 재시작 뒤 넘겨받았고 아직 조회하지 않았다. 맡긴 곳은 저장된 기록에 있다.
+    Restored,
+    /// 이 task 는 끝났지만 맡은 머신의 실행은 남았을 수 있다.
+    Leaving,
+    /// 맡은 머신의 실행이 끝났거나 맡기지 못했다. 회수할 것이 없다.
+    Over,
+}
+
+/// 러너가 종결을 기다리는 회수. 스레드가 확인을 마치면 참이 된다.
+pub(super) type Withdrawal = Arc<AtomicBool>;
 
 impl HostExecutor {
     /// 배치를 맡기는 task 의 회차를 시작한다. 머신을 고르는 일은 스레드가 하고, 여기서는 그 스레드를
@@ -756,19 +769,32 @@ impl HostExecutor {
             self.ctx.task_waker_hub.clone(),
             task.workspace_id,
         )?;
-        self.placements.insert(task.id.clone(), flight);
+        self.placements
+            .insert(task.id.clone(), Placement::Flying(flight));
         Ok(polled(task.workspace_id, ticket))
     }
 
-    /// 저장된 handle 이 말하는 맡긴 곳. 읽지 못하면 오류다.
-    fn stored_placement(&self, ws: u32, id: &TaskId) -> tasty_agent::Result<Stand> {
+    /// 재시작 뒤 넘겨받은 task 가 배치를 맡긴 것이면 기억한다. 첫 조회 전에 끝나도 회수하기 위해서다.
+    pub(super) fn adopt_placement(&mut self, task: &Task) {
+        if super::holdings::is_placed(task) {
+            self.placements.insert(task.id.clone(), Placement::Restored);
+        }
+    }
+
+    /// 저장된 handle 과 맡긴 곳. handle 이 없으면 `None` 이고, 읽지 못하면 오류다.
+    fn stored_placement(
+        &self,
+        ws: u32,
+        id: &TaskId,
+    ) -> tasty_agent::Result<Option<(Value, Stand)>> {
         let (seq, id) = (self.ctx.agent_seq.clone(), id.clone());
         self.ctx.with_memory(move |mem| {
             let entry = mem.get(&Scope::Workspace(ws), &handle_key(&id))?;
             let Some(MemoryValue::Json(handle)) = entry.map(|entry| entry.value) else {
-                return Ok(Stand::Nowhere);
+                return Ok(None);
             };
-            stand_in(mem, seq.as_ref(), ws, &id, &handle)
+            let stand = stand_in(mem, seq.as_ref(), ws, &id, &handle)?;
+            Ok(Some((handle, stand)))
         })
     }
 
@@ -813,9 +839,9 @@ impl HostExecutor {
     }
 
     pub(super) fn poll_network(&mut self, id: &TaskId, ws: u32, ticket: &Value) -> PollOutcome {
-        if !self.placements.contains_key(id) {
+        if !matches!(self.placements.get(id), Some(Placement::Flying(_))) {
             let stand = match self.stored_placement(ws, id) {
-                Ok(stand) => stand,
+                Ok(found) => found.map_or(Stand::Nowhere, |(_, stand)| stand),
                 // 맡긴 곳을 모르는 채 시작하면 또 맡긴다.
                 Err(e) => {
                     tracing::warn!("placement of task {id} not read; trying again: {e}");
@@ -831,7 +857,8 @@ impl HostExecutor {
                 ws,
             ) {
                 Ok(flight) => {
-                    self.placements.insert(id.clone(), flight);
+                    self.placements
+                        .insert(id.clone(), Placement::Flying(flight));
                 }
                 Err(e) => {
                     tracing::warn!("placed task {id} is not watched yet: {e}");
@@ -839,10 +866,10 @@ impl HostExecutor {
                 }
             }
         }
-        let Some(Flight(board)) = self.placements.get(id) else {
+        let Some(Placement::Flying(Flight(board))) = self.placements.get(id) else {
             return PollOutcome::Active;
         };
-        let outcome = match board.read() {
+        let (outcome, remote) = match board.read() {
             Status::Working(status) => {
                 if !board.is_recorded(&status) {
                     match self.record_placement(ws, id, ticket, &status) {
@@ -852,22 +879,89 @@ impl HostExecutor {
                 }
                 return PollOutcome::Active;
             }
-            Status::Done(output) => {
+            Status::Done(output, remote) => {
                 let result = TaskResult {
                     exit_code: None,
                     output: Some(output),
                     error: None,
                 };
-                PollOutcome::Done(result)
+                (PollOutcome::Done(result), remote)
             }
-            Status::Failed(why) => PollOutcome::Failed(why),
+            Status::Failed(why, remote) => (PollOutcome::Failed(why), remote),
             Status::Lost(why) => {
                 let reason = format!("{DISPATCH_OUTCOME_UNKNOWN}: {why}");
-                PollOutcome::Lost(reason)
+                (PollOutcome::Lost(reason), Remote::MayRemain)
             }
         };
-        self.placements.remove(id);
+        let left = match remote {
+            Remote::Gone => Placement::Over,
+            Remote::MayRemain => Placement::Leaving,
+        };
+        self.placements.insert(id.clone(), left);
         outcome
+    }
+
+    /// 이 task 를 끝내면서 맡은 머신에 실행이 남았을 수 있으면 회수를 시작한다(`true`). 점유와 handle
+    /// 은 회수를 확인한 tick 에 놓는다.
+    pub(super) fn withdraw_placement(&mut self, id: &TaskId) -> bool {
+        match self.placements.remove(id) {
+            None | Some(Placement::Over) => return false,
+            Some(Placement::Flying(_) | Placement::Restored | Placement::Leaving) => {}
+        }
+        // 이 executor 가 쥔 handle 이 아니면 남은 handle 의 정리가 회수한다.
+        if !self.held_handles.contains_key(id) {
+            return false;
+        }
+        self.withdrawals.insert(id.clone(), Withdrawal::default());
+        self.press_withdrawal(id)
+    }
+
+    /// 회수가 돌고 있지 않으면 (다시) 시작한다. 회수할 것이 없으면 거짓이다.
+    fn press_withdrawal(&mut self, id: &TaskId) -> bool {
+        let (Some(ws), Some(over)) = (
+            self.held_handles.get(id).copied(),
+            self.withdrawals.get(id).cloned(),
+        ) else {
+            return false;
+        };
+        match self.stored_placement(ws, id) {
+            Ok(Some((handle, stand))) if stand != Stand::Nowhere => {
+                withdraw::start(
+                    &self.ctx,
+                    ws,
+                    id,
+                    &handle,
+                    stand,
+                    Some(Arc::downgrade(&over)),
+                );
+                true
+            }
+            Ok(_) => {
+                self.withdrawals.remove(id);
+                false
+            }
+            Err(e) => {
+                tracing::warn!("placement of task {id} not read; trying again: {e}");
+                true
+            }
+        }
+    }
+
+    /// 맡은 머신의 실행이 끝난 것을 확인한 task.
+    pub(super) fn withdrawn(&mut self) -> Vec<TaskId> {
+        let ids: Vec<_> = self.withdrawals.keys().cloned().collect();
+        ids.into_iter()
+            .filter(|id| {
+                let over = self
+                    .withdrawals
+                    .get(id)
+                    .is_none_or(|over| over.load(Ordering::Acquire));
+                if over {
+                    self.withdrawals.remove(id);
+                }
+                over || !self.press_withdrawal(id)
+            })
+            .collect()
     }
 }
 
@@ -875,6 +969,48 @@ impl HostExecutor {
 /// 있으므로 무작위 값을 붙인다. 키는 제출보다 먼저 handle 에 저장되고, 다시 시작하면 저장된 것을 쓴다.
 fn ticket_key(attempt: &str) -> String {
     format!("placed:{attempt}:{:032x}", rand::random::<u128>())
+}
+
+/// 0.17.3 까지의 handle 에는 맡긴 곳이 없고 접수 응답에만 있다. 재시도가 그 응답을 지워도 옛 실행을 회수할
+/// 수 있도록, 저장된 handle 을 읽는 부팅과 러너 시작에서 handle 로 옮겨 적는다.
+pub(crate) fn move_place_to_handle(ctx: &RunnerContext, ws: u32, task: &Task, handle: &Value) {
+    if handle.get(PLACED_FIELD).is_some() {
+        return;
+    }
+    let Some(status) = task.accepted.as_ref().and_then(|a| a.response.as_ref()) else {
+        return;
+    };
+    if Stand::recorded(handle, || Some(status.clone())) == Stand::Nowhere {
+        return;
+    }
+    if let Err(error) = write_place(ctx, ws, &task.id, handle, status) {
+        let id = &task.id;
+        tracing::warn!("placement of task {id} (ws {ws}) not moved to its handle: {error}");
+    }
+}
+
+/// 저장된 handle 이 `of` 와 같은 회차의 것일 때만 맡긴 곳을 적는다. 재시도한 새 회차의 기록을 덮지 않는다.
+fn write_place(
+    ctx: &RunnerContext,
+    ws: u32,
+    id: &TaskId,
+    of: &Value,
+    status: &Value,
+) -> tasty_agent::Result<()> {
+    let attempt = of.get(HANDLE_ATTEMPT_FIELD).cloned();
+    let (key, status) = (handle_key(id), status.clone());
+    ctx.with_memory(move |mem| {
+        let scope = Scope::Workspace(ws);
+        let Some(MemoryValue::Json(stored)) = mem.get(&scope, &key)?.map(|entry| entry.value)
+        else {
+            return Ok(());
+        };
+        if stored.get(HANDLE_ATTEMPT_FIELD) == attempt.as_ref() {
+            let value = MemoryValue::Json(with_placed(stored, &status));
+            mem.put(HOST_OWNER, &scope, &key, &value, &PutOpts::default())?;
+        }
+        Ok(())
+    })
 }
 
 /// 맡긴 곳을 적은 handle 값.

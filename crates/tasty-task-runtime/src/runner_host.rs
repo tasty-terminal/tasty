@@ -13,7 +13,7 @@ mod dispatch;
 pub(crate) mod holding_warning;
 mod holdings;
 mod late_answer;
-mod network;
+pub(crate) mod network;
 mod poll;
 mod postprocess;
 mod preprocess;
@@ -63,7 +63,7 @@ use std::time::Duration;
 
 use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, TaskExecutor};
-use tasty_agent::{Task, TaskCommand, TaskId, TaskResult};
+use tasty_agent::{Task, TaskCommand, TaskId, TaskResult, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 pub(crate) use store_keys::{
@@ -222,7 +222,9 @@ pub(crate) struct HostExecutor {
     /// Child는 watcher가 소유하고 Clone 가능한 DispatchHandle에는 PID만 남긴다.
     shell_children: HashMap<u32, ShellChildEntry>,
     /// 머신 네트워크에 배치를 맡긴 task 의 진행.
-    placements: HashMap<TaskId, network::Flight>,
+    placements: HashMap<TaskId, network::Placement>,
+    /// 끝난 배치 task 가운데 맡은 머신의 실행이 끝나기를 기다리는 것.
+    withdrawals: HashMap<TaskId, network::Withdrawal>,
     /// task 가 끝나면 닫을 agent 세션.
     closing: agent_spawn::ClosingSessions,
     /// 실행 중인 전처리. 끝나면 본 작업을 시작한다.
@@ -265,6 +267,7 @@ impl HostExecutor {
             ctx,
             shell_children: HashMap::new(),
             placements: HashMap::new(),
+            withdrawals: HashMap::new(),
             preprocesses: HashMap::new(),
             closing: Default::default(),
             held_permits: HashMap::new(),
@@ -402,20 +405,32 @@ impl TaskExecutor for HostExecutor {
         // 이전 회차의 handle 이 남았으면 그 프로세스가 끝난 것을 아직 확인하지 못했다. 같은 holder id 로
         // 점유를 다시 얻으면 옛 프로세스와 새 회차가 자원을 함께 쓰므로, 정리될 때까지 Ready 로 둔다.
         let (ws, id) = (task.workspace_id, task.id.clone());
-        // 읽지 못하면 읽기 실패와 같이 남지 않은 것으로 본다(has_stored_handle).
-        if self
-            .ctx
-            .store(move |mem| has_stored_handle(&*mem, ws, &id))
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "agent task {}: handle read not answered", task.id);
-                false
-            })
-        {
-            tracing::debug!(
-                "agent task {}: an earlier attempt's handle is still being settled; deferring",
-                task.id
-            );
-            return DispatchOutcome::Deferred;
+        // 표시한 뒤에 task 를 읽는다. 그 사이 종결된 task 는 시작하지 않으므로, 종결된 뒤에 표시도
+        // handle 도 없으면 프로세스가 없다.
+        let _starting = self.ctx.task_waker_hub.begin_start(ws, &id);
+        let seq = self.ctx.agent_seq.clone();
+        let read = self.ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
+            let settling = mem.get(&Scope::Workspace(ws), &handle_key(&id))?.is_some();
+            let ended = TaskStore::new(mem, HOST_OWNER, seq.as_ref())
+                .get(ws, &id)?
+                .is_some_and(|task| task.state.is_terminal());
+            Ok((settling, ended))
+        });
+        match read {
+            Ok((false, false)) => {}
+            Ok((true, _)) => {
+                tracing::debug!(
+                    "agent task {}: an earlier attempt's handle is still being settled; deferring",
+                    task.id
+                );
+                return DispatchOutcome::Deferred;
+            }
+            Ok((false, true)) => return DispatchOutcome::Deferred,
+            // 남은 handle 이 없다고 확인하지 못했다.
+            Err(error) => {
+                tracing::warn!(%error, "agent task {}: handle not read; deferring", task.id);
+                return DispatchOutcome::Deferred;
+            }
         }
         // 상한이 생기기 전에 저장된 큰 정의는 실행하지 않는다(완료를 기록할 몫이 없다).
         if let Err(e) = self.record_fits(task, "the definition") {
@@ -504,8 +519,8 @@ impl TaskExecutor for HostExecutor {
     fn release_permit(&mut self, task_id: &TaskId) {
         self.next_poll_ms.remove(task_id);
         self.calls.remove(task_id);
-        if let Some(flight) = self.placements.remove(task_id) {
-            flight.cancel();
+        if self.withdraw_placement(task_id) {
+            return;
         }
         if let Some(flight) = self.preprocesses.remove(task_id) {
             flight.cancel();
@@ -525,6 +540,9 @@ impl TaskExecutor for HostExecutor {
             self.release_resources(&task_id);
         }
         for task_id in self.stopped_runs() {
+            self.release_resources(&task_id);
+        }
+        for task_id in self.withdrawn() {
             self.release_resources(&task_id);
         }
         self.retry_budget_releases();
