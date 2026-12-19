@@ -96,9 +96,20 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 | `MenuHandle::poll()` | 비블로킹 펌프 1 회. `None`=아직 열림 / `Some(result)`=닫힘 |
 | `MenuHandle::dismiss()` | 바깥 클릭 등으로 강제 닫기(결과는 다음 `poll()` 로 나온다) |
 | `MenuItem::new(id, label)` / `disabled(id, label)` / `separator()` | 항목 / 비활성 / 구분선 |
+| `MenuItem::submenu(label, items)` | 하위 메뉴를 여는 부모 행 |
 
 `macos.rs` / `windows.rs` / `linux.rs` 가 플랫폼 구현.
 
+### 하위 메뉴
+
+`MenuItem`의 `submenu`가 `Some(items)`이면 그 행은 하위 메뉴를 여는 부모 행이다. 깊이는 제한하지 않는다.
+자식에도 그 OS가 최상위에서 지원하는 속성(비활성·구분선·tooltip·단축키·아이콘)이 똑같이 적용된다.
+
+- 고를 수 있는 말단 항목의 id는 0이 아니고 하위 메뉴까지 통틀어 유일하다. 0은 구분선과 Windows의 취소가 쓴다.
+- 부모 행은 선택 결과가 되지 않는다. 부모의 `id`와 `shortcut`은 쓰지 않는다.
+- 비활성 부모는 펼쳐지지 않으며 그 아래 항목도 고를 수 없다.
+- 자식이 0개인 부모는 비활성으로 보인다(`MenuItem::is_active`).
+- 펼치는 방향은 OS가 정한다. 방향을 지정하는 API는 없다.
 
 ### 선택적 단색 아이콘
 

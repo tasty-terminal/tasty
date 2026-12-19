@@ -134,6 +134,15 @@ impl MenuHandle {
 }
 
 /// A single item in a native context menu.
+///
+/// `submenu`가 `Some`이면 하위 메뉴를 여는 부모 행이고, `None`이면 고를 수 있는 말단 행(또는 구분선)이다.
+/// 깊이는 제한하지 않으며 모든 백엔드가 같은 계약을 지킨다.
+///
+/// - 고를 수 있는 말단 행의 id는 0이 아니고 하위 메뉴까지 통틀어 유일하다. 0은 구분선과 Windows의 취소가 쓴다.
+/// - 부모 행은 선택 결과가 되지 않는다. 부모의 `id`와 `shortcut`은 읽지 않는다.
+/// - 비활성 부모는 펼쳐지지 않으므로 그 아래 행도 고를 수 없다.
+/// - 자식이 0개인 부모는 비활성으로 보인다([`MenuItem::is_active`]).
+/// - 펼치는 방향은 OS가 정한다.
 #[derive(Clone)]
 pub struct MenuItem {
     /// Unique identifier returned when this item is selected.
@@ -149,6 +158,8 @@ pub struct MenuItem {
     pub shortcut: Option<MenuShortcut>,
     /// 단색 SVG 글리프. None이면 기존 텍스트 메뉴 표현을 유지한다.
     pub icon: Option<MenuIcon>,
+    /// 이 행이 여는 하위 메뉴의 항목. None이면 하위 메뉴가 없는 행이다.
+    pub submenu: Option<Vec<MenuItem>>,
 }
 
 /// 메뉴 항목 옆에 보일 단축키. macOS 는 `binding` 을 key equivalent 로 바꿔 AppKit 이 그리고,
@@ -169,6 +180,7 @@ impl MenuItem {
             shortcut: None,
             tooltip: None,
             icon: None,
+            submenu: None,
         }
     }
 
@@ -180,6 +192,15 @@ impl MenuItem {
             shortcut: None,
             tooltip: None,
             icon: None,
+            submenu: None,
+        }
+    }
+
+    /// 하위 메뉴를 여는 부모 행. 선택 결과가 되지 않으므로 id를 받지 않는다.
+    pub fn submenu(label: impl Into<String>, items: Vec<MenuItem>) -> Self {
+        Self {
+            submenu: Some(items),
+            ..Self::new(0, label)
         }
     }
 
@@ -191,6 +212,7 @@ impl MenuItem {
             shortcut: None,
             tooltip: None,
             icon: None,
+            submenu: None,
         }
     }
 
@@ -211,8 +233,14 @@ impl MenuItem {
         self
     }
 
+    /// 라벨이 빈 말단 행이 구분선이다. 하위 메뉴가 있으면 라벨이 비어도 부모 행이다.
     pub fn is_separator(&self) -> bool {
-        self.label.is_empty()
+        self.label.is_empty() && self.submenu.is_none()
+    }
+
+    /// 화면에 활성으로 보이는 행인지. 자식이 0개인 부모는 `enabled`와 관계없이 비활성이다.
+    pub fn is_active(&self) -> bool {
+        self.enabled && self.submenu.as_ref().is_none_or(|items| !items.is_empty())
     }
 }
 
@@ -249,6 +277,30 @@ mod tests {
         assert_eq!(handle.poll(), None);
         handle.dismiss();
         assert_eq!(handle.poll(), Some(None));
+    }
+
+    #[test]
+    fn a_parent_without_children_is_inactive() {
+        let parent = MenuItem::submenu("Move to", vec![MenuItem::new(1, "Work")]);
+        assert!(parent.is_active());
+        let disabled = MenuItem {
+            enabled: false,
+            ..parent
+        };
+        assert!(!disabled.is_active());
+        assert!(!MenuItem::submenu("Move to", Vec::new()).is_active());
+        assert!(MenuItem::new(1, "Work").is_active());
+        assert!(!MenuItem::disabled(1, "Work").is_active());
+    }
+
+    #[test]
+    fn a_parent_with_an_empty_label_is_not_a_separator() {
+        let parent = MenuItem::submenu("", vec![MenuItem::new(7, "Child")]);
+        assert!(!parent.is_separator());
+        assert!(parent.is_active());
+        assert!(MenuItem::separator().is_separator());
+        assert!(MenuItem::new(1, "").is_separator());
+        assert!(!MenuItem::new(1, "Child").is_separator());
     }
 
     #[test]

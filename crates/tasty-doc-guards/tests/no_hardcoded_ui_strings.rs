@@ -177,6 +177,7 @@ const WIDGET_CALLS: &[&str] = &[
 const NATIVE_CALLS: &[&str] = &[
     "NSString::from_str(",
     "MenuItem::new(",
+    "MenuItem::submenu(",
     ".with_tooltip(",
     "w!(",
 ];
