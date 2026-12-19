@@ -433,3 +433,20 @@ mod tests {
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod faults;
+
+/// 파일 저장소가 지금보다 커지지 못하게 한다. 새 페이지가 필요한 쓰기는 볼륨이 찼을 때와 같은
+/// `SQLITE_FULL` 로 실패한다.
+#[cfg(any(test, feature = "test-support"))]
+pub fn stop_growing(store: &crate::MemoryStore) {
+    let pages: i64 = store
+        .conn
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .expect("page count");
+    let limit: i64 = store
+        .conn
+        .query_row(&format!("PRAGMA max_page_count={pages}"), [], |row| {
+            row.get(0)
+        })
+        .expect("page limit");
+    assert_eq!(limit, pages);
+}

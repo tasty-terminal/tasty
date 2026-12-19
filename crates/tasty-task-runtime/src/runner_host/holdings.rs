@@ -9,7 +9,8 @@
 use serde_json::Value;
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::postprocess::PostprocessPhase;
-use tasty_agent::{LeaseStore, SemaphoreStore, Task};
+use tasty_agent::task::workflow::placed::RUN_METHOD;
+use tasty_agent::{LeaseStore, SemaphoreStore, Task, TaskCommand};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 
 use super::{HANDLE_ATTEMPT_FIELD, HostExecutor, handle_key};
@@ -38,7 +39,8 @@ fn own_holding(task: &Task, kind: &str, field: &str) -> Option<String> {
 /// 후처리 실행을 시작한(`Started`) 회차면 후처리 handle 이다. 후처리를 기다리는(`Pending`, 재시도
 /// 대기 포함) 회차는 실행 중인 프로세스가 없지만 예약대로 후처리를 실행하므로 점유를 쥔 채
 /// 이어 간다(점유가 없는 같은 단계의 task 와 같다). 그때 저장된 handle 은 직전 본 작업이나
-/// 후처리 실행의 것이다.
+/// 후처리 실행의 것이다. 다른 머신에 맡긴 회차도 이어 간다. 그 실행은 이 호스트가 꺼진 동안에도 돈다.
+/// 그 handle 을 읽지 못하면 실행이 남은 것으로 본다.
 pub(crate) fn resumes_after_restart(
     mem: &dyn MemoryStorage,
     workspace_id: u32,
@@ -46,11 +48,17 @@ pub(crate) fn resumes_after_restart(
 ) -> bool {
     match mem.get(&Scope::Workspace(workspace_id), &handle_key(&task.id)) {
         Ok(Some(entry)) => handle_resumes(entry.value, task),
-        _ => false,
+        Ok(None) => false,
+        Err(_) => is_placed(task),
     }
 }
 
-/// 지금 회차의 Run 또는 후처리를 복원할 수 있는지 확인한다.
+/// 머신 네트워크에 배치를 맡긴 task 인가.
+fn is_placed(task: &Task) -> bool {
+    matches!(&task.command, TaskCommand::Custom { ipc_method, .. } if ipc_method == RUN_METHOD)
+}
+
+/// 지금 회차의 Run, 후처리, 다른 머신의 실행을 복원할 수 있는지 확인한다.
 fn handle_resumes(value: MemoryValue, task: &Task) -> bool {
     let attempt = task.attempt.as_ref();
     let phase = attempt
@@ -66,6 +74,7 @@ fn handle_resumes(value: MemoryValue, task: &Task) -> bool {
     }
     match (serde_json::from_value::<DispatchHandle>(value), phase) {
         (Ok(DispatchHandle::ShellProcess { .. }), None) => true,
+        (Ok(DispatchHandle::PolledDispatch { poll_method, .. }), None) => poll_method == RUN_METHOD,
         (
             Ok(DispatchHandle::PostprocessProcess { run, .. }),
             Some(PostprocessPhase::Started { run: started, .. }),
@@ -152,7 +161,7 @@ pub(crate) fn release_own_holdings(
 }
 
 impl HostExecutor {
-    /// 재시작 뒤 복원한 회차(Run·후처리)의 점유와 저장된 handle 을 이 executor 의 기록으로
+    /// 재시작 뒤 복원한 회차(Run·후처리·다른 머신의 실행)의 점유와 저장된 handle 을 이 executor 의 기록으로
     /// 되살린다. 그래야 회차가 끝날 때 `release_resources` 가 반환한다.
     pub(crate) fn adopt_restored_run(&mut self, workspace_id: u32, task: &Task) {
         self.held_handles.insert(task.id.clone(), workspace_id);

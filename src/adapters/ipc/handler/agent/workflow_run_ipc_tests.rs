@@ -440,6 +440,42 @@ fn an_unreadable_run_is_answered_differently_from_an_absent_one() {
     assert_eq!(code, -32602);
 }
 
+/// 디스크가 차서 접수를 저장하지 못한 제출의 답. 다른 머신에 실행을 맡기는 쪽이 이 모양으로 판정하며, 맡기기의
+/// 통합 시험이 같은 파일의 답을 쓴다.
+#[test]
+fn a_submission_that_meets_a_full_disk_answers_that_its_outcome_is_unknown() {
+    use crate::ipc::handler::deferred::tests::{make_request, run_request, writer_core_with};
+    use tasty_utils::local_path::LocalPathExt as _;
+    let answered: Value = serde_json::from_str(include_str!(
+        "../../../../../tests/attach_common/unstored_submission.json"
+    ))
+    .expect("json");
+    let dir = tempfile::tempdir().expect("dir");
+    let store =
+        tasty_memory::MemoryStore::open(&dir.path().join_local("memory.db")).expect("store");
+    tasty_memory::testing::stop_growing(&store);
+    let memory = std::sync::Arc::new(std::sync::Mutex::new(store));
+    let mut core = writer_core_with(memory, usize::MAX);
+    let mut large = workflow();
+    large["jobs"][0]["graph"]["tasks"][0]["command"]["params"] =
+        json!({"text": "x".repeat(64 * 1024)});
+    let params = json!({"workspace_id": 1, "workflow": large});
+    let key = Some("meets-a-full-disk");
+    // 둘째 답은 키와 함께 보관한 것이다.
+    for id in [1, 2] {
+        let request = make_request(id, "agent.workflow_submit", params.clone(), key);
+        let (response, _) = run_request(&mut core, &request);
+        let error = serde_json::to_value(response.error.expect("an error")).expect("json");
+        assert_eq!(error, answered);
+    }
+    let lookup = json!({"workspace_id": 1, "request_key": "meets-a-full-disk"});
+    let (response, _) = run_request(
+        &mut core,
+        &make_request(3, "agent.workflow_list", lookup, None),
+    );
+    assert_eq!(ok(response)["total"], json!(0));
+}
+
 /// 같은 `request_key` 의 실행 둘 가운데 하나의 job 기록을 읽지 못해도 키 조회는 두 실행을 모두
 /// 낸다(요약은 실행 머리와 task 로 만든다).
 #[test]

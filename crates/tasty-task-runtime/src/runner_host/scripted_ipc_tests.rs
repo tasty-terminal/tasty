@@ -30,6 +30,9 @@ pub(crate) enum Step {
     /// 시작시키고 그 자리에서 이 RPC 오류로 답한다. 쓰는 시험(poll_interval_tests)이 unix 전용이다.
     #[cfg(unix)]
     Error(i32, String),
+    /// [`Step::Error`] 와 같고 오류의 `data` 를 함께 싣는다.
+    #[cfg(unix)]
+    ErrorWith(i32, Value),
     /// 시작 전에 철회하고 시작 전 만료 오류로 답한다. 호스트가 큐에서 만료된 명령을 철회한 뒤 실행 없이
     /// 보내는 답이다.
     #[cfg(unix)]
@@ -138,6 +141,14 @@ fn attach(
                 Step::Error(code, message) => {
                     assert_eq!(claim(&cmd), Claim::Run);
                     respond_with(cmd, code, &message);
+                }
+                #[cfg(unix)]
+                Step::ErrorWith(code, data) => {
+                    assert_eq!(claim(&cmd), Claim::Run);
+                    let id = cmd.request.id.clone().unwrap_or(Value::Null);
+                    cmd.response_tx
+                        .send(JsonRpcResponse::error_with_data(id, code, "scripted", data))
+                        .expect("send error resp");
                 }
                 #[cfg(unix)]
                 Step::ExpiredBeforeRun => {

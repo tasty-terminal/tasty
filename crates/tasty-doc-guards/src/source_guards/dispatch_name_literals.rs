@@ -56,6 +56,7 @@ const ROUTERS: &[&str] = &[
     "src/app/ipc/debug_remote_download.rs",
     "src/app/ipc/window_required.rs",
     "src/boot/headless_dispatch.rs",
+    "crates/tasty-task-runtime/src/runner_host/network/placement_tests.rs",
 ];
 
 /// 라우터 형식을 합성 입력으로 갖는 검사 코드와 IPC를 처리하지 않는 문서 검사 크레이트는 제외한다.

@@ -33,6 +33,14 @@ const LOCAL_KEYS: [&str; 6] = [
 /// 이 머신에서 판정하는 점유. 맡은 머신으로 넘기지 않는다.
 const LOCAL_GATES: [&str; 2] = ["semaphore", "resource"];
 
+/// 맡은 머신이 조회·취소에 낸 인자 오류(`-32602`)의 메시지가, 그 실행이나 workspace 가 없다는 답인가.
+/// 다른 인자 오류는 실행이 없다는 뜻이 아니다. 0.17.3 까지의 머신은 해석하지 못한 기록에도 같은 코드로
+/// 답한다.
+pub fn says_absent(message: &str) -> bool {
+    message.starts_with("unknown workflow id:")
+        || tasty_utils::target::says_no_live(message, "workspace")
+}
+
 fn labels_of(task: &Map<String, Value>, at: &str) -> Result<Vec<Value>, Located> {
     let bad = || {
         (

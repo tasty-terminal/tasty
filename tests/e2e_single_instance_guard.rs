@@ -64,6 +64,8 @@ const EXPECTED_INSTANCE_TESTS: &[&str] = &[
     "tests/notification_retry.rs",
     // 플러그인 활성 상태는 프로세스 전역이라 다른 Markdown 시험과 같은 바이너리에 넣지 않는다.
     "tests/plugin_disable_withdraws_surface_kinds.rs",
+    // 시험마다 호스트를 둘 이상 띄워, 응답 상한이 있는 시험과 같은 바이너리에 넣지 않는다.
+    "tests/placed_task_loopback.rs",
     "tests/remote_attach_token_caller.rs",
     "tests/remote_path_peer.rs",
     "tests/shared_instance_harness.rs",
@@ -311,6 +313,7 @@ fn daemon_kind_roster_matches_instance_test_roster() {
     // notification_retry는 GUI 빌드에서 GUI 라우터를, 헤드리스 빌드에서 헤드리스 처리기를 검사한다.
     // remote_attach_token_caller는 GUI에서 mirror 생성을, 헤드리스에서 미지원 응답을 검사한다.
     // attach_request_channel_loopback의 workspace.overview는 GUI 라우터와 헤드리스 처리기가 따로 답한다.
+    // placed_task_loopback의 호스트는 GUI에서만 다시 시작할 때 workspace를 복원한다.
     let same_combo: BTreeSet<String> = [
         "e2e_tests",
         "gui_tests",
@@ -318,6 +321,7 @@ fn daemon_kind_roster_matches_instance_test_roster() {
         "notification_retry",
         "remote_attach_token_caller",
         "attach_request_channel_loopback",
+        "placed_task_loopback",
     ]
     .iter()
     .map(|s| (*s).to_string())

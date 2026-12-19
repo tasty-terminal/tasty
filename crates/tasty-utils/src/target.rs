@@ -17,6 +17,18 @@ pub fn says_no_live_target(message: &str, kind: &str, id: u64) -> bool {
     message.contains(&refusal_head(kind, id))
 }
 
+/// 같은 문구가 id 와 관계없이 이 종류의 대상이 없다고 말하는지 검사한다.
+pub fn says_no_live(message: &str, kind: &str) -> bool {
+    let head = format!("no live {kind} ");
+    message.match_indices(&head).any(|(at, _)| {
+        let rest = &message[at + head.len()..];
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        rest[..digits]
+            .parse()
+            .is_ok_and(|id| says_no_live_target(message, kind, id))
+    })
+}
+
 /// 생성과 판별이 함께 쓰는 머리 문구. id 뒤 구분자까지 담는다.
 fn refusal_head(kind: &str, id: u64) -> String {
     format!("no live {kind} {id} (named by '")
@@ -33,6 +45,14 @@ mod tests {
             "no live surface 424242 (named by 'agent_stream.turn_start'); list the resource \
              to get a live id — a named target is never resolved by focus"
         );
+    }
+
+    #[test]
+    fn an_absence_is_recognised_for_any_id_of_its_kind_only() {
+        let msg = unowned_target_message("workspace", 4, "agent.workflow_get");
+        assert!(says_no_live(&msg, "workspace"));
+        assert!(!says_no_live(&msg, "surface"));
+        assert!(!says_no_live("no live workspace is selected", "workspace"));
     }
 
     /// 만드는 쪽과 알아보는 쪽이 붙어 있다 — 문구를 바꾸면 이 왕복이 먼저 깨진다.
