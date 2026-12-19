@@ -19,6 +19,8 @@
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-19
+
 ### Changed
 
 - [워크플로 러너](docs/dev-guide/agent-runner.md)가 작업 접수와 완료, 하위 실행 생성 직후 깨어나 후속 작업을 진행한다.
@@ -27,7 +29,6 @@
 
 - [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)의 항목별 상태와 실패 위치를 보고서에서 확인한다. `foreach.collect`로 일부 항목 실패 시에도 전체 결과 또는 실행 참조를 다음 작업에 넘길 수 있다.
 - [워크플로 목록](docs/features/agent-collaboration/screens/workflow-list-popup.md)에서 조치가 필요한 작업을 걸러 보고, 실행 목록·작업 상세·보고서에서 대기 시간과 실행 시간을 따로 확인할 수 있다.
-
 - [하위 Workflow](docs/dev-guide/agent-runner.md#하위-workflow-호출)를 호출하고 지정한 잡의 결과를 받는다. 조건에 따라 반복하거나 목록 항목별로 병렬 실행할 수 있다.
 - [Workflow](docs/dev-guide/agent-runner.md#workflow-실행) 정의를 `workflow-submit`과 `workflow-run`의 `--dry-run`으로 실행 없이 검사할 수 있다. `input_mapping.cwd`로 앞 작업이 만든 경로에서 명령이나 새 에이전트 세션을 시작할 수 있다.
 
@@ -35,7 +36,6 @@
 
 - 원격 파일의 [다운로드 후 실행](docs/features/remote-attach/index.md#원격-파일-다운로드-후-실행) 대화상자가 이 컴퓨터에 플러그인이 없을 때도 원격 호스트에 핸들러가 없다고 안내하던 문제를 고쳤다. 이제 이 컴퓨터에 핸들러가 없는 경우와 원격 연결이 그 핸들러를 지원하지 않는 경우를 나누어 알린다.
 - 명령 실행 중 러너를 멈췄다 다시 켜면 기존 감시자가 저장한 종료 결과를 회수한다.
-
 - macOS에서 2벌식을 켠 채 Tasty를 처음 활성화하면 첫 한글 글자의 자음이 따로 입력되던 문제를 고쳤다. 고쳐진 조건은 [빌드 가이드](docs/dev-guide/build.md#격리-인스턴스에서-측정할-때)에 있다.
 
 ## [0.17.0] - 2026-12-18
