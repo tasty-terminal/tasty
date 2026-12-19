@@ -481,7 +481,7 @@ fn item_parts(ui: &egui::Ui, th: &Theme, item: &ToolbarItemSpec<'_>) -> ItemPart
     let icon = th.icon_glyph_size_md.value();
     let label = label_galley(ui, th, item.label, f32::INFINITY).size().x;
     let badge = if item.count > 0 {
-        super::view::alert_badge_size(ui, th, item.count)
+        tasty_ui_widgets::badge_size(ui.painter(), th, &item.count.to_string())
     } else {
         egui::Vec2::ZERO
     };
@@ -679,7 +679,13 @@ fn draw_item(
             egui::pos2(tail_x, rect.center().y - part.badge.y / 2.0),
             part.badge,
         );
-        super::view::paint_alert_badge_in(ui, th, badge, item.count);
+        tasty_ui_widgets::paint_badge_at(
+            ui.painter(),
+            th,
+            badge.min,
+            &item.count.to_string(),
+            tasty_ui_widgets::BadgeVariant::Danger,
+        );
         tail_x = badge.right() + th.spacing_xs.value();
     }
     if item.dropdown {

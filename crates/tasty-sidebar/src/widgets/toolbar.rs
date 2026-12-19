@@ -2,7 +2,7 @@
 
 use super::super::view::{
     DrawSink, DropdownTail, SidebarFullAction, SidebarFullProps, btn_height, draw_ghost_block_item,
-    draw_ghost_block_item_with, paint_alert_badge,
+    draw_ghost_block_item_with, paint_plugin_alert,
 };
 use super::WidgetPlace;
 use crate::{ItemAction, ItemLook, ToolbarItemSpec};
@@ -89,7 +89,7 @@ pub(crate) fn draw(
             });
         }
         if *item == ToolbarItem::Plugins && props.plugin_alert > 0 {
-            paint_alert_badge(ui, th, response.rect, props.plugin_alert);
+            paint_plugin_alert(ui, th, response.rect, props.plugin_alert);
         }
     }
     vspace(ui, th.spacing_sm);

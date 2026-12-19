@@ -401,6 +401,74 @@ fn a_segment_tab_count_starts_space_sm_after_its_label() {
     }
 }
 
+/// 확인 필요 탭 하나를 그려 (탭 사각형, danger 채움 사각형, 글자)를 돌려준다.
+fn attention_tab(
+    th: &theme::Theme,
+    count: usize,
+    selected: bool,
+) -> (egui::Rect, Option<egui::Rect>, Vec<String>) {
+    let ctx = egui::Context::default();
+    let mut seen = None;
+    for _ in 0..2 {
+        let mut tab = egui::Rect::NOTHING;
+        let out = ctx.run(egui::RawInput::default(), |c| {
+            egui::CentralPanel::default().show(c, |ui| {
+                let drawn =
+                    ui.scope(|ui| segment_tab(ui, th, "Attention", Some(count), true, selected));
+                tab = drawn.response.rect;
+            });
+        });
+        let danger = egui::Color32::from(th.badge_danger_bg());
+        let badge = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.fill == danger => Some(r.rect),
+            _ => None,
+        });
+        let texts = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            })
+            .collect();
+        seen = Some((tab, badge, texts));
+    }
+    seen.expect("그린 패스")
+}
+
+/// 확인 필요 탭은 0건이면 배지 없이 라벨만 그리고, 있으면 `badge-size` 높이의 배지를 라벨에서 `space-sm` 띄워
+/// 탭 세로 가운데에 놓는다. 탭은 그만큼 넓어지고, 선택 여부는 자리를 바꾸지 않는다.
+#[test]
+fn the_attention_tab_holds_the_shared_badge_and_hides_it_at_zero() {
+    for zoom in [0.85, 1.0, 1.2] {
+        let th =
+            theme::Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
+        let (empty, none, texts) = attention_tab(&th, 0, false);
+        assert_eq!(none, None, "0건인데 배지가 있다");
+        assert_eq!(texts, ["Attention"], "0건이면 라벨만 있다");
+        for count in [7, 12, 120] {
+            let mut places = Vec::new();
+            for selected in [false, true] {
+                let case = format!("배율 {zoom} 개수 {count} 선택 {selected}");
+                let (tab, badge, texts) = attention_tab(&th, count, selected);
+                let badge = badge.unwrap_or_else(|| panic!("{case}: 배지가 없다"));
+                assert_eq!(texts, ["Attention".to_owned(), count.to_string()], "{case}");
+                let near = |got: f32, want: f32, what: &str| {
+                    assert!((got - want).abs() < 0.05, "{case}: {what} {got} != {want}");
+                };
+                near(badge.height(), th.badge_size().value(), "배지 높이");
+                near(badge.center().y, tab.center().y, "배지 세로 가운데");
+                // 배지가 없는 탭의 오른쪽 끝이 라벨 끝 + 안쪽 여백이다.
+                let gap = th.spacing_sm.value();
+                near(tab.width(), empty.width() + gap + badge.width(), "탭 폭");
+                near(tab.right() - badge.right(), 12.0, "배지 오른쪽 여백");
+                places.push(badge);
+            }
+            assert_eq!(places[0], places[1], "선택이 배지 자리를 바꿨다");
+        }
+    }
+}
+
 /// 헤더 구분선은 보더 폭 × 정본 `plugins-header-divider-height` 이고 배율을 따른다.
 #[test]
 fn the_header_divider_is_plugins_header_divider_height_tall() {

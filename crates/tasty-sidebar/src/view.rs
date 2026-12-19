@@ -245,48 +245,21 @@ pub(super) fn btn_height(th: &Theme) -> f32 {
     th.item_height_tab.value()
 }
 
-/// Plugins 버튼의 "확인 필요" danger 배지 (개수 표기 pill). 버튼 우측 가장자리 세로 중앙에 그린다.
-pub(super) fn paint_alert_badge(ui: &egui::Ui, th: &Theme, btn_rect: egui::Rect, count: usize) {
-    let size = alert_badge_size(ui, th, count);
-    let center = egui::pos2(btn_rect.right() - size.x / 2.0 - 10.0, btn_rect.center().y);
-    paint_alert_badge_in(ui, th, egui::Rect::from_center_size(center, size), count);
-}
-
-/// "확인 필요" 배지의 크기. 높이 15, 숫자 양옆 4씩, 폭은 높이 이상이다.
-pub(super) fn alert_badge_size(ui: &egui::Ui, th: &Theme, count: usize) -> egui::Vec2 {
-    let h = 15.0;
-    let galley = ui.painter().layout_no_wrap(
-        count.to_string(),
-        egui::FontId::proportional(th.badge_font_size().value()),
-        egui::Color32::from(th.text_on_accent()),
+/// Plugins 버튼의 "확인 필요" danger 배지. 버튼 우측 가장자리 세로 중앙에 공용 Badge를 그린다.
+pub(super) fn paint_plugin_alert(ui: &egui::Ui, th: &Theme, btn_rect: egui::Rect, count: usize) {
+    let label = count.to_string();
+    let size = tasty_ui_widgets::badge_size(ui.painter(), th, &label);
+    let min = egui::pos2(
+        btn_rect.right() - size.x - 10.0,
+        btn_rect.center().y - size.y / 2.0,
     );
-    let pad = 4.0;
-    egui::vec2((galley.size().x + pad * 2.0).max(h), h)
-}
-
-/// "확인 필요" 배지를 `badge_rect`에 그린다.
-pub(super) fn paint_alert_badge_in(
-    ui: &egui::Ui,
-    th: &Theme,
-    badge_rect: egui::Rect,
-    count: usize,
-) {
-    let galley = ui.painter().layout_no_wrap(
-        count.to_string(),
-        egui::FontId::proportional(th.badge_font_size().value()),
-        egui::Color32::from(th.text_on_accent()),
+    tasty_ui_widgets::paint_badge_at(
+        ui.painter(),
+        th,
+        min,
+        &label,
+        tasty_ui_widgets::BadgeVariant::Danger,
     );
-    ui.painter().rect_filled(
-        badge_rect,
-        badge_rect.height() / 2.0,
-        egui::Color32::from(th.accent_danger()),
-    );
-    let gp = egui::pos2(
-        badge_rect.center().x - galley.size().x / 2.0,
-        badge_rect.center().y - galley.size().y / 2.0,
-    );
-    ui.painter()
-        .galley(gp, galley, egui::Color32::from(th.text_on_accent()));
 }
 
 /// 펼친 사이드바의 안쪽(호출처가 사이드바 사각형에 연 `ui`, 본체는 [`crate::show_bay`])을 위젯 목록으로 그리고
@@ -463,17 +436,21 @@ pub(super) fn draw_ghost_block_item_with(
     if count > 0 {
         match chevron {
             Some(glyph) => {
-                let size = alert_badge_size(ui, th, count);
-                let badge = egui::Rect::from_min_size(
-                    egui::pos2(
-                        glyph.left() - th.spacing_xs.value() - size.x,
-                        rect.center().y - size.y / 2.0,
-                    ),
-                    size,
+                let label = count.to_string();
+                let size = tasty_ui_widgets::badge_size(ui.painter(), th, &label);
+                let min = egui::pos2(
+                    glyph.left() - th.spacing_xs.value() - size.x,
+                    rect.center().y - size.y / 2.0,
                 );
-                paint_alert_badge_in(ui, th, badge, count);
+                tasty_ui_widgets::paint_badge_at(
+                    ui.painter(),
+                    th,
+                    min,
+                    &label,
+                    tasty_ui_widgets::BadgeVariant::Danger,
+                );
             }
-            None => paint_alert_badge(ui, th, rect, count),
+            None => paint_plugin_alert(ui, th, rect, count),
         }
     }
     resp

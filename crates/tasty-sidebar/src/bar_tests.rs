@@ -704,3 +704,82 @@ fn vertical_items_and_notification_summary_skip_tab_focus() {
         assert_eq!(ctx.memory(|m| m.focused()), None);
     }
 }
+
+/// danger 채움 사각형 — 도구 모음의 개수 배지.
+fn count_badges(th: &Theme, output: &egui::FullOutput) -> Vec<egui::Rect> {
+    let danger = th.badge_danger_bg().to_egui();
+    output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.fill == danger => Some(r.rect),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 가로 바와 세로 사이드바의 도구 모음 배지는 공용 Badge 크기이고 항목 세로 가운데에 있다. 좁은 폭의 세로 항목에서도
+/// 배지는 라벨과 겹치지 않는다.
+#[test]
+fn toolbar_counts_use_the_shared_badge_across_and_down() {
+    for zoom in ZOOMS {
+        let th = theme(zoom);
+        let ctx = context(&th);
+        let height = th.badge_size().value();
+        let bar = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 32.0 * zoom));
+        let widgets = widgets([200.0, 200.0, 700.0]);
+        let (_, output) = run(&ctx, bar, &props(&th, &widgets), Vec::new());
+        // 알림 요약의 오류 배지도 같은 색이라 도구 모음 칸의 것만 본다.
+        let mut badges = count_badges(&th, &output);
+        badges.retain(|b| b.left() > 400.0);
+        assert_eq!(badges.len(), 1, "배율 {zoom}: {badges:?}");
+        assert!((badges[0].height() - height).abs() < 0.01, "{badges:?}");
+
+        for dropdown in [None, Some(super::super::view::DropdownTail { open: false })] {
+            for count in [3, 12, 120] {
+                let width = th.sidebar_width_narrow().value();
+                let mut row = egui::Rect::NOTHING;
+                let output = ctx.run(egui::RawInput::default(), |ctx| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(ctx, |ui| {
+                            ui.set_max_width(width);
+                            row = super::super::view::draw_ghost_block_item_with(
+                                ui,
+                                &th,
+                                Some(icons::PLUG),
+                                "Plugins",
+                                dropdown,
+                                Some(ItemLook::Rest),
+                                count,
+                            )
+                            .rect;
+                        });
+                });
+                let case = format!("배율 {zoom} 개수 {count} 드롭다운 {}", dropdown.is_some());
+                let badges = count_badges(&th, &output);
+                assert_eq!(badges.len(), 1, "{case}: {badges:?}");
+                let badge = badges[0];
+                assert!((badge.height() - height).abs() < 0.01, "{case}: {badge:?}");
+                assert!(
+                    (badge.center().y - row.center().y).abs() < 0.01,
+                    "{case}: {badge:?}"
+                );
+                let label = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == "Plugins" => {
+                            Some(t.visual_bounding_rect())
+                        }
+                        _ => None,
+                    })
+                    .expect("라벨");
+                assert!(
+                    label.right() < badge.left() && badge.right() <= row.right(),
+                    "{case}: 라벨 {label:?}, 배지 {badge:?}, 행 {row:?}"
+                );
+            }
+        }
+    }
+}

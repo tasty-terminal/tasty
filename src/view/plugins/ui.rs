@@ -547,16 +547,11 @@ fn segment_tab(
     );
 
     // danger 배지로 그릴지 / mono 카운트로 그릴지 결정.
-    let badge = danger && count.is_some_and(|c| c > 0);
-    let badge_galley = if badge {
-        Some(ui.painter().layout_no_wrap(
-            count.unwrap().to_string(),
-            egui::FontId::proportional(th.badge_font_size().value()),
-            egui::Color32::from(th.text_on_accent()),
-        ))
-    } else {
-        None
-    };
+    let badge = count.filter(|c| danger && *c > 0).map(|c| {
+        let text = c.to_string();
+        let size = tasty_ui_widgets::badge_size(ui.painter(), th, &text);
+        (text, size)
+    });
     let count_galley = if !danger {
         count.map(|c| {
             ui.painter().layout_no_wrap(
@@ -573,14 +568,12 @@ fn segment_tab(
     // 라벨과 개수(또는 배지) 사이는 정본 `space-sm` 이다.
     let gap = th.spacing_sm.value();
     let height = th.plugins_tab_height().value();
-    let badge_h = 15.0;
-    let badge_pad = 4.0;
     let mut width = label_galley.size().x + pad_x * 2.0;
     if let Some(g) = &count_galley {
         width += gap + g.size().x;
     }
-    if let Some(g) = &badge_galley {
-        width += gap + (g.size().x + badge_pad * 2.0).max(badge_h);
+    if let Some((_, size)) = &badge {
+        width += gap + size.x;
     }
 
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
@@ -611,24 +604,15 @@ fn segment_tab(
         let cy = rect.center().y - g.size().y / 2.0;
         ui.painter().galley(egui::pos2(x, cy), g, count_color);
     }
-    if let Some(g) = badge_galley {
+    if let Some((text, size)) = badge {
         x += label_w + gap;
-        let badge_w = (g.size().x + badge_pad * 2.0).max(badge_h);
-        let badge_rect = egui::Rect::from_min_size(
-            egui::pos2(x, rect.center().y - badge_h / 2.0),
-            egui::vec2(badge_w, badge_h),
+        tasty_ui_widgets::paint_badge_at(
+            ui.painter(),
+            th,
+            egui::pos2(x, rect.center().y - size.y / 2.0),
+            &text,
+            tasty_ui_widgets::BadgeVariant::Danger,
         );
-        ui.painter().rect_filled(
-            badge_rect,
-            badge_h / 2.0,
-            egui::Color32::from(th.accent_danger()),
-        );
-        let gp = egui::pos2(
-            badge_rect.center().x - g.size().x / 2.0,
-            badge_rect.center().y - g.size().y / 2.0,
-        );
-        ui.painter()
-            .galley(gp, g, egui::Color32::from(th.text_on_accent()));
     }
     // 탭 사이(plugins_tab_gap)가 링 폭보다 넓어 탭 안에서 그려도 이웃 탭에 덮이지 않는다.
     if resp.has_focus() {
