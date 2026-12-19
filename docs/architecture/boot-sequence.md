@@ -197,7 +197,7 @@ warn 이라 콘솔 노이즈는 없다. release 검증은 `TASTY_LOG=info` 로 �
 |------|------|
 | T1 window_create | `resumed()` 진입 → `create_window` 반환 (hidden) |
 | T2 gpu_init | `create_gpu_state` |
-| T2.5 db_theme | `begin_boot` 안의 state.db 열기와 테마 적용 |
+| T2.5 db_theme | `begin_boot` 안의 state.db 초기화(열기, writer 시작, 공유 핸들 공개)와 테마 적용 |
 | T2.9 window_visible | 부팅 시작 → `set_visible(true)` (첫 로딩 프레임 present 후) |
 | resumed_total | `resumed()` 전체 (T1~T2.5 + 첫 프레임 — 메인 스레드 점유 구간) |
 | T2.6 engine_init | EngineSession 실행 owner 준비 (**부팅 워커 스레드**에서 계측; journal 선택·복원은 별도 대기) |

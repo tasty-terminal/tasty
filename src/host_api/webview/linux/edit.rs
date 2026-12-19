@@ -97,7 +97,7 @@ impl EditGuard {
         newer
     }
 
-    /// 새 문서가 commit됐다. 그 문서의 리스너가 준비됐다는 알림 전까지 키 경로의 Copy·Cut은 실행하지 않는다.
+    /// 새 문서가 commit됐다. 그 문서의 리스너가 준비됐다는 알림 전까지 키 경로의 Copy·Cut·Paste는 실행하지 않는다.
     pub(super) fn unready(&self) {
         self.ready.set(None);
         self.document.set(None);
@@ -295,8 +295,9 @@ fn command_name(action: WebViewEditAction) -> &'static str {
 /// 보낸다(Proceed). 확장의 keydown 리스너가 그 키를 입력 순서대로 받아 기본 동작을 막고 답하면
 /// [`on_view_message`]가 명령을 실행한다. 그래서 앞서 입력한 선택 키와 뒤의 키 사이에서 순서가 지켜진다.
 /// 범위 선택이 없는 Copy·Cut은 확장이 막지 않고 답하므로 명령을 실행하지 않고 키는 엔진·페이지로 간다.
-/// 포인터 입력은 WebKit의 다른 큐라서 같은 묶음의 드래그와의 순서는 보장하지 않는다. 준비되지 않았거나 키를 keyCode로 옮길 수 없으면 Copy·Cut은 실행하지 않고(엔진의 빈 복사를
-/// 막도록 키를 소비한다), 다른 명령은 바로 실행한다. 함께 돌려주는 번호는 [`echo_arm`]의 무장 번호다.
+/// 포인터 입력은 WebKit의 다른 큐라서 같은 묶음의 드래그와의 순서는 보장하지 않는다. 준비되지 않았거나
+/// 키를 keyCode로 옮길 수 없으면 Copy·Cut·Paste는 실행하지 않고 키를 엔진과 페이지로 보내며, 다른 명령은
+/// 바로 실행하고 키를 소비한다. 함께 돌려주는 번호는 [`echo_arm`]의 무장 번호다.
 pub(super) fn run_key_action(
     webview: &WebView,
     event: &gtk::gdk::EventKey,

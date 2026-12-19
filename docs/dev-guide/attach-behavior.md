@@ -795,14 +795,14 @@ mirror workspace 는 즉시 걷히지 않는다 — 세션이 `SessionState::Rec
 
 ## 재연결 시 세션 상태 보존
 
-backoff 재연결이 매번 `start_gui_attach` 로 완전 신규 mirror workspace/터미널을
+backoff 재연결이 매번 `install_new_mirror` 로 완전 신규 mirror workspace/터미널을
 만들면 scrollback 과 local id 가 재연결마다 사라진다. 이를 막기 위해 `reconnect_session`
 (`src/app/attach_client/connection.rs`)은 endpoint 해소 뒤 신규 연결과 같은 Remote handshake 경로를
 수행하되, 워크스페이스/터미널은 **기존 것을 그대로 재사용**한다:
 
 - **`merge_survivor_mapping`**: 기존 `apply_mirror_structural_delta` 의 survivor-mapping
   로직(옛 remote_id→local_id 매핑과 새 원격 구조를 비교해 양쪽에 다 있는 surface 는
-  local id/Terminal 인스턴스를 그대로 재사용)을 공용 함수로 추출해, `start_gui_attach`(빈
+  local id/Terminal 인스턴스를 그대로 재사용)을 공용 함수로 추출해, `install_new_mirror`(빈
   old_map)·`apply_mirror_structural_delta`·`reconnect_session` 세 곳이 공유한다.
   `reconnect_session` 은 재연결 직전의 `remote_to_local` 매핑을 old_map 으로 넘겨 재연결
   전후 살아있는 surface 의 scrollback/local id 를 보존한다.

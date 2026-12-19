@@ -1,4 +1,4 @@
-//! 준비용 임시 폴더(`.tasty-copy-*`)를 지우지 못한 결과 카드 — 디자인 `gallery/explorer-ops-staging.jsx`
+//! 준비용 임시 폴더(`.tasty-copy-*`)를 지우지 못한 결과 카드 — 디자인 `gallery/explorer-ops/staging-left.jsx`
 //! (#stagingleft) 예제를 옮겼다. 종류는 항목 결과와 Warning 중 높은 쪽, 제목은 항목 결과 그대로이며
 //! 남은 폴더 줄은 항목 줄 뒤에 온다. 동작 버튼은 본체 `card_actions` 와 같다.
 

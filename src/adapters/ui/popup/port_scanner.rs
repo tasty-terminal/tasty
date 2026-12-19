@@ -1739,7 +1739,7 @@ fn cell_l(ui: &mut egui::Ui, content: impl FnOnce(&mut egui::Ui)) {
     content(ui);
 }
 
-/// 7컬럼 공용 [`Table`] 위젯. 컬럼 폭은 디자이너 확정값.
+/// 7컬럼 공용 [`Table`] 위젯. 컬럼 폭은 [`column_widths`]가 정한다.
 fn draw_table(
     ui: &mut egui::Ui,
     props: &PortScannerProps<'_>,

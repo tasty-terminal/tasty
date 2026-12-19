@@ -1,5 +1,5 @@
 //! 플러그인 이름의 첫 글자로 사각 아바타를 그린다.
-//! 매니페스트에 카테고리가 없어 기본 강조색을 사용한다.
+//! 색은 모든 플러그인이 같은 plugin-avatar-bg·plugin-avatar-border·plugin-avatar-fg를 쓴다.
 //! 머리글자 크기는 목록 plugin-avatar-initial-font-size-sm(= font-size-body 13),
 //! 상세 plugin-avatar-initial-font-size-lg(= font-size-max 14)이며 굵기는 normal이다.
 

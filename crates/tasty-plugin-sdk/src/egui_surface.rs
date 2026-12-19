@@ -739,8 +739,9 @@ impl EguiMeshSurface {
         self.run_frame_inner(params, run_ui).map(|f| f.bytes)
     }
 
-    /// 호스트는 pane surface 에 키 누름만 보낸다(뗌 없음). 그래서 frame 전체를 뗌 없는 표면 문맥
-    /// ([`tasty_ui_widgets::press_only_keys_ctx`]) 안에서 그린다. popup·banner 는 감싸지 않는다.
+    /// 호스트는 pane surface 에 키 누름과 뗌을 모두 보내지만 버튼의 눌림 표시는 뗌을 기다리지 않는다.
+    /// 그래서 frame 전체를 누름만 보는 문맥([`tasty_ui_widgets::pane_button_keys_ctx`]) 안에서 그린다.
+    /// popup·banner 는 감싸지 않는다.
     fn run_frame_inner(
         &mut self,
         params: &SurfaceSetContextParams,
@@ -771,7 +772,7 @@ impl EguiMeshSurface {
         )
     }
 
-    /// 캐시한 컨텍스트로 다시 그린다. [`run_frame`](Self::run_frame)처럼 뗌 없는 표면 문맥 안이다.
+    /// 캐시한 컨텍스트로 다시 그린다. [`run_frame`](Self::run_frame)처럼 누름만 보는 문맥 안이다.
     fn repaint_last_frame(&mut self, mut run_ui: impl FnMut(&Context)) -> Option<MeshFrame> {
         self.core
             .repaint_last(|ctx| tasty_ui_widgets::press_only_keys_ctx(ctx, || run_ui(ctx)))

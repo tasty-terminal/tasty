@@ -15,7 +15,7 @@ pub(crate) enum FramePhase {
     Geometry,
     /// prepare_render_inputs 뒤. 입력·mesh context가 mesh 중계와 draw 전에 전달된다.
     Inputs,
-    /// render_if_dirty 뒤. HTML gate와 plugin 표시 context가 finish_redraw·native 동기화 전에 반영된다.
+    /// prepare_surface_frame 뒤. HTML gate와 plugin 표시 context가 finish_redraw·native 동기화 전에 반영된다.
     Draw,
 }
 

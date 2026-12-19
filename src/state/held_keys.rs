@@ -9,8 +9,9 @@
 //!   않는다). 그 노드에 반복을 보내는 일은 egui 노드 입력을 노드 문맥으로 옮기는 단위(U2b) 몫이다.
 //! - 뗌은 짝 누름의 수신자에게 간다: 누름을 egui 에 실었으면 지금 게이트와 관계없이 egui 입력 순서대로 싣는다(egui 의
 //!   눌림 기록이 풀린다). 그 누름을 받은 plugin 팝업이 지금 수신자가 아니거나 그려지지 않아도 뗌은 그 팝업에만 간다:
-//!   plugin wire 수집이 창의 키 결속으로 보낸다(`plugin_bridge::PluginKeyBindings`). 누름을 egui 에 싣지 않았으면
-//!   (터미널·egui-mesh 는 누름만 받는다) 뗌도 egui 로 보내지 않는다. 뗌은 그 키의 기록을 지운다.
+//!   plugin wire 수집이 창의 키 결속으로 보낸다(`plugin_bridge::PluginKeyBindings`). 누름을 창 egui 에 싣지 않았으면
+//!   (끝 목적지가 터미널·egui-mesh·attach mesh) 뗌도 창 egui 로 보내지 않는다. 터미널은 누름만 받고, mesh 에는 창이
+//!   그 누름을 받은 surface 로 뗌을 따로 보낸다(`MainView::release_mesh_key`). 뗌은 그 키의 기록을 지운다.
 //! - OS 포커스 상실과 모달 진입은 뗌 사건을 기다리지 않고 그 자리에서 남은 눌림을 모두 푸는 뗌을 egui 입력 끝에 싣고
 //!   표를 비운다. Escape 는 Esc 몫의 기록(`PopupManager::note_unfed_escape_release`)이 맡아 이 표에 넣지 않는다.
 

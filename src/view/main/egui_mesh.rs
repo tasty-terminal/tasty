@@ -406,7 +406,7 @@ impl MainView {
     }
 
     /// 활성 workspace 의 egui-mesh surface 들에 렌더 컨텍스트를 forward.
-    /// [`MainView::handle_redraw`] 가 합성(`gpu.render`) 직전에 부른다.
+    /// [`MainView::prepare_render_inputs`]가 렌더 준비(`prepare_surface_frame`) 전에 부른다.
     pub(super) fn forward_egui_mesh_context(
         &mut self,
         engine: &crate::runtime::engine_read::EngineRead<'_>,

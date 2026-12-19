@@ -255,7 +255,7 @@ impl App {
         tracing::info!(
             target: "tasty::boot",
             ms = t_db_theme.elapsed().as_secs_f64() * 1000.0,
-            "T2.5 db_theme (begin_boot enter -> first loading frame)"
+            "T2.5 db_theme (state.db init + theme apply)"
         );
         (db_init_error, invalid_theme_name)
     }

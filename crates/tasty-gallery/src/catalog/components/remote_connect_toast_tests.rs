@@ -1,5 +1,6 @@
 //! 연결 실패 토스트 표본(`remote-connect-failed-toast`)의 자리·View·카드 글·배치를 잰다.
-//! 기대 글은 lang 파일을 이 시험에서 따로 읽어 만들고, 길이·자르는 위치는 디자이너 보고서의 값이다.
+//! 기대 글은 lang 파일을 이 시험에서 따로 읽어 만든다. 표본의 짧은 사유는 줄이지 않고, 긴 사유는 앞 51자와 뒤 104자만
+//! 남겨 토스트 전체가 200자가 된다.
 
 use std::collections::HashMap;
 use tasty_utils::local_path::LocalPathExt as _;
@@ -115,7 +116,7 @@ fn every_language_keeps_the_whole_reason() {
         .iter()
         .map(|(l, t)| (l.clone(), t.chars().count()))
         .collect();
-    // 디자이너 보고서: 프로필 host 의 target_changed 전체 길이.
+    // 프로필을 넣은 target_changed 토스트 전체 문자열의 글자 수. 아래에서 생략 표시가 없는지도 본다.
     let target: Vec<usize> = lens.iter().step_by(2).map(|(_, n)| *n).collect();
     assert_eq!(target, [178, 98, 98, 63], "{lens:?}");
     for (i, lang) in LANGS.iter().enumerate() {

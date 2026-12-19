@@ -26,7 +26,9 @@ fn subscribed_manager() -> (
     (mgr, stub)
 }
 
-/// 창이 프레임 하나를 화면에 낸 것처럼 마친다(`render_if_dirty`의 두 호출).
+/// 창이 프레임 하나를 화면에 낸 뒤의 키 포커스 상태를 만든다. `show_key_focus_frame`이 프레임 값을 다시 정하고
+/// `finish_frame_key_focus`까지 부르며, 이어 `note_shown_key_focus`를 부른다. 제품의 `finish_surface_frame`은 이미 정한
+/// 값으로 `finish_frame_key_focus`와 `note_shown_key_focus`를 부르고 텍스처 재전송 요청도 처리한다. 재전송은 여기서 다루지 않는다.
 fn show(state: &mut RequestContext, session: &mut EngineSession) {
     let engine = session.borrow_mut();
     let read = engine.read();

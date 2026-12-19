@@ -458,7 +458,7 @@ pub(crate) fn display_plugin_rss_anomalies(
 }
 
 /// 점유자가 아닌 호출자의 workspace 구조 변경을 IPC 라우터에서 거절한다.
-/// holder의 forward는 structural_exec을 직접 호출하므로 이 검사를 거치지 않는다.
+/// holder의 forward는 `JournalApplication::admit_remote`로 접수하므로 이 검사를 거치지 않는다.
 /// 공통 도메인 실행부에 검사하면 정당한 forward까지 막힌다(docs/dev-guide/attach-behavior.md).
 ///
 /// terminal.spawn은 pane 재지정 이후의 spawn_target_guard에서 검사한다.

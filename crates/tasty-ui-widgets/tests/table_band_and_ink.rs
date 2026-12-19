@@ -1,5 +1,5 @@
 //! 선택 행 띠가 표 영역의 좌우 끝을 넘어 보이지 않는지, 색을 지정하지 않은 라벨이 행에서는
-//! table-row-fg, hover 행에서는 text-primary, 선택 행에서는 table-row-fg-selected 로 그려지는지 검사한다. 계약은 docs/architecture/ui-widgets-crate.md 를 따른다.
+//! table-row-fg, hover 행에서는 text-secondary-raised, 선택 행에서는 table-row-fg-selected 로 그려지는지 검사한다. 계약은 docs/architecture/ui-widgets-crate.md 를 따른다.
 
 use std::cell::RefCell;
 
@@ -187,7 +187,7 @@ fn render_hovering(
     cells.into_inner()
 }
 
-/// 시안의 행 글자색은 table-row-fg 이고, hover 행에서 text-primary 가 된다.
+/// 행 글자색은 table-row-fg 이고, hover 행에서 text-secondary-raised 가 된다.
 #[test]
 fn an_uncoloured_label_uses_table_row_fg_and_the_raised_band_when_hovered() {
     let theme = tasty_themes::mocha_fallback();

@@ -1,6 +1,10 @@
 //! 전체화면 무대의 렌더 분기 순서와 캡처·화면 제출·격자 유지 경로를 소스에서 확인한다.
 //! 서피스 캡처는 무대 분기 전에 처리하고, 원본 레이아웃 갱신은 무대 중 생략해야 한다.
-//! 무대 화면의 window 캡처와 present는 유지하며 attach 중계가 있는 render_if_dirty를 중단하지 않는다.
+//! 무대 화면의 window 캡처와 present는 유지한다. 무대 화면도 prepare_surface_frame이 부르는
+//! GpuState::prepare_frame이 그리므로 prepare_surface_frame은 무대 상태를 보지 않는다.
+//! attach 구독자 중계(redraw_main_window의 relay_subscribed_mesh)와 그 프레임을 만들게 하는 컨텍스트 전송
+//! (prepare_render_inputs)은 무대 중에도 계속한다. 두 검사는 호출 앞의 코드가 무대 상태를 읽는지만 본다. 호출한 함수의
+//! 본문, 두 함수를 부르는 쪽, 실제 전송은 검사하지 않는다.
 //! 무대 상태는 레이아웃에 저장하지 않는다. 이 검사는 core/layout_persistence만 확인하고
 //! app/persistence와 명시적인 프리셋 캡처는 검사하지 않는다.
 //! 같은 redraw 함수의 순서에 의존하는 모달 열기 요청 처리도 함께 확인한다.
@@ -88,12 +92,58 @@ fn stage_frame_keeps_window_capture_and_present() {
 }
 
 #[test]
-fn render_if_dirty_has_no_stage_early_return() {
+fn prepare_surface_frame_has_no_stage_early_return() {
     let src = read("src/view/main/redraw.rs");
     let body = fn_body(&src, "fn prepare_surface_frame(");
     assert!(
         !body.contains("fullscreen_stage"),
-        "render_if_dirty가 무대를 참조한다. attach 중계를 중단하지 않도록 무대 렌더 분기는 Gpu::render에 둔다."
+        "prepare_surface_frame이 무대를 참조한다. 무대 화면은 이 함수가 부르는 GpuState::prepare_frame의 무대 분기가 그린다. \
+         여기서 빠져나가면 무대 프레임이 나오지 않고 finish_surface_frame의 마무리도 불리지 않는다."
+    );
+}
+
+/// 주석·리터럴을 가린 코드가 무대 상태를 읽는지. `FocusNode::Stage`도 잡도록 대소문자를 가리지 않는다.
+fn reads_stage(code: &str) -> bool {
+    code.to_ascii_lowercase().contains("stage")
+}
+
+/// 로컬 무대 중에도 attach 구독자는 mesh를 받아야 한다. 중계를 부르기 전의 코드가 무대 상태를 읽지 않는지 본다.
+#[test]
+fn subscriber_mesh_relay_is_not_gated_by_the_stage() {
+    let src = read("src/app/view_frame.rs");
+    let code = tasty_doc_guards::source_text::mask_non_code_aligned(&src);
+    let body = fn_body(&code, "fn redraw_main_window(");
+    let relay = only_at(body, "relay_subscribed_mesh(", "attach 구독자 mesh 중계");
+    assert!(
+        !reads_stage(&body[..relay]),
+        "redraw_main_window가 relay_subscribed_mesh 앞에서 무대 상태를 읽는다. 무대로 빠져나가거나 중계를 건너뛰면 \
+         로컬 전체화면이 원격 구독자의 화면 갱신을 멈춘다. 무대 분기는 GpuState::prepare_frame에 두고, \
+         무대 상태를 읽어야 하면 중계 뒤에서 읽는다."
+    );
+}
+
+/// 구독자 중계는 로컬 플러그인이 그린 프레임을 전달한다. 그 프레임을 만들게 하는 컨텍스트와, 이쪽 mirror surface의
+/// 크기·테마·포커스·입력을 원격 호스트로 보내는 컨텍스트는 무대 중에도 보내야 하므로, 두 전송 앞의 코드가 무대 상태를 읽지 않는지 본다.
+#[test]
+fn mesh_context_forwarding_is_not_gated_by_the_stage() {
+    let src = read("src/view/main/redraw.rs");
+    let code = tasty_doc_guards::source_text::mask_non_code_aligned(&src);
+    let body = fn_body(&code, "fn prepare_render_inputs(");
+    let local = only_at(
+        body,
+        "forward_egui_mesh_context(",
+        "로컬 플러그인 컨텍스트 전송",
+    );
+    let mirror = only_at(
+        body,
+        "forward_attach_mesh_context(",
+        "mirror surface의 원격 호스트로 컨텍스트 전송",
+    );
+    assert!(
+        !reads_stage(&body[..local.max(mirror)]),
+        "prepare_render_inputs가 mesh 컨텍스트 전송 앞에서 무대 상태를 읽는다. 무대로 빠져나가면 로컬 플러그인이 새 mesh를 \
+         만들지 않아 attach 구독자에게 중계할 프레임이 없고, mirror surface의 원격 호스트는 크기·테마·포커스·입력을 받지 못한다. \
+         무대 분기는 GpuState::prepare_frame에 두고, 무대 상태를 읽어야 하면 두 전송 뒤에서 읽는다."
     );
 }
 
@@ -113,7 +163,7 @@ fn terminal_resize_request_is_gated_in_prepare_redraw() {
     );
 }
 
-/// 모달 열기 요청은 render_if_dirty 안의 egui 처리에서 설정된다.
+/// 모달 열기 요청은 prepare_surface_frame 안의 egui 처리에서 설정된다.
 /// 요청 처리가 render 뒤에 있으면 같은 프레임에서 설정·해제가 끝나 다른 입력 이벤트가 요청 상태를 볼 수 없다.
 /// 여기서는 처리 순서만 확인하며 실제 지속 시간과 설정 함수의 호출 경로는 검증하지 않는다.
 #[test]
@@ -129,7 +179,7 @@ fn the_modal_open_latch_is_cleared_before_the_pass_that_sets_it() {
     let render = only_at(&frame, "view.prepare_surface_frame(", "렌더 호출");
     assert!(
         prepare < render,
-        "모달 열기 요청 처리가 render_if_dirty 뒤에 있다. 같은 redraw에서 요청 설정과 해제가 끝나면 다른 입력 이벤트가 요청 상태를 볼 수 없다. 순서를 복원하거나 요청 상태를 읽는 경로와 계약을 함께 재검토한다."
+        "모달 열기 요청 처리가 prepare_surface_frame 뒤에 있다. 같은 redraw에서 요청 설정과 해제가 끝나면 다른 입력 이벤트가 요청 상태를 볼 수 없다. 순서를 복원하거나 요청 상태를 읽는 경로와 계약을 함께 재검토한다."
     );
 }
 

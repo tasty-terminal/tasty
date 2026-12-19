@@ -1,4 +1,4 @@
-//! 공용 Button 의 Space·Enter 눌림 표시를 pane(뗌 없음)과 popup(뗌 있음) 경로로 그려 본다. 판정은 보낸 mesh 를
+//! 공용 Button 의 Space·Enter 눌림 표시를 pane(누름만 보는 문맥)과 popup(뗌까지 보는 문맥) 경로로 그려 본다. 판정은 보낸 mesh 를
 //! decode 한 정점 색(button-overlay-active)과 클릭 횟수다.
 
 use std::cell::Cell;
@@ -124,7 +124,7 @@ enum Next {
     RepaintLast,
 }
 
-/// pane surface 는 뗌을 받지 않는다. Space·Enter 누름의 눌림 표시는 누른 frame 에만 있고, egui 가 요청한
+/// pane surface 의 눌림 표시는 뗌을 기다리지 않는다. Space·Enter 누름의 눌림 표시는 누른 frame 에만 있고, egui 가 요청한
 /// 다음 frame(사건 없음)에 풀린다. 클릭은 한 번이다.
 #[test]
 fn a_pane_button_press_look_ends_on_the_next_frame_without_a_release() {

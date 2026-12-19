@@ -57,13 +57,13 @@ fn on_banner_surface(ui: &egui::Ui) -> bool {
     in_banner_surface(ui.ctx())
 }
 
-/// 키 누름만 오고 뗌은 오지 않는 표면이라는 문맥을 기록하는 egui 임시 데이터 키. 값은 중첩 깊이다.
+/// 버튼의 눌림 표시가 키 뗌을 기다리지 않는 문맥을 기록하는 egui 임시 데이터 키. 값은 중첩 깊이다.
 fn press_only_keys_id() -> egui::Id {
     egui::Id::new("tasty_ui_widgets::button::press_only_keys")
 }
 
-/// `content`가 `ctx`에 그리는 동안 키 뗌이 오지 않는 표면 문맥을 연다. 호스트는 plugin pane의
-/// egui-mesh surface에 키 누름만 보내므로 egui의 `key_down`이 풀리지 않는다. plugin SDK의
+/// `content`가 `ctx`에 그리는 동안 버튼의 눌림 표시를 키 누름이 든 패스에만 그리는 문맥을 연다.
+/// 이 문맥은 egui의 `key_down`을 보지 않으므로 뗌이 늦거나 오지 않아도 표시가 남지 않는다. plugin SDK의
 /// `EguiMeshSurface`가 매 프레임을 이것으로 감싼다. 끝나면 이전 깊이로 돌아간다.
 pub fn press_only_keys_ctx<R>(ctx: &egui::Context, content: impl FnOnce() -> R) -> R {
     let id = press_only_keys_id();
@@ -74,7 +74,7 @@ pub fn press_only_keys_ctx<R>(ctx: &egui::Context, content: impl FnOnce() -> R) 
     out
 }
 
-/// `ctx`에 지금 키 뗌이 오지 않는 표면 문맥이 열려 있는지.
+/// `ctx`에 지금 누름만 보는 문맥([`press_only_keys_ctx`])이 열려 있는지.
 pub fn keys_are_press_only(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u32>(press_only_keys_id()))
         .unwrap_or(0)
@@ -98,8 +98,8 @@ pub fn pane_button_keys_ctx<R>(
     result
 }
 
-/// 포커스된 버튼에서 Space·Enter가 눌린 상태인지. 뗌이 오는 표면에서는 누르고 있는 동안이고,
-/// 뗌이 오지 않는 표면([`press_only_keys_ctx`])에서는 누름 사건이 든 패스에서만이다.
+/// 포커스된 버튼에서 Space·Enter가 눌린 상태인지. 보통은 누르고 있는 동안이고,
+/// 누름만 보는 문맥([`press_only_keys_ctx`])에서는 누름 사건이 든 패스에서만이다.
 fn key_held(ui: &egui::Ui) -> bool {
     let press_only = keys_are_press_only(ui.ctx());
     ui.input(|i| {
@@ -318,9 +318,9 @@ impl<'a> Button<'a> {
         request_initial_focus(&resp, self.request_focus && self.enabled);
 
         // 포커스된 버튼에서 Space·Enter가 눌린 상태(`key_held`)도 포인터 누름과 같은 눌림 상태다.
-        // 뗌이 오는 표면에서는 누르고 있는 동안이고, 뗌이 오지 않는 표면에서는 누름 사건이 든 패스에서만이다.
+        // 보통은 누르고 있는 동안이고, 누름만 보는 문맥에서는 누름 사건이 든 패스에서만이다.
         let key_look = resp.has_focus() && key_held(ui);
-        // 뗌이 오지 않는 표면에서는 다음 패스가 이 모양을 지운다. 같은 패스에서 누름 사건이 소비되면
+        // 누름만 보는 문맥에서는 다음 패스가 이 모양을 지운다. 같은 패스에서 누름 사건이 소비되면
         // egui가 남은 사건으로 다음 패스를 요청하지 않으므로 여기서 직접 요청한다.
         if key_look && keys_are_press_only(ui.ctx()) {
             ui.ctx().request_repaint();
@@ -763,8 +763,8 @@ mod tests {
     }
 
     /// 첫 패스에 포커스를 준 Primary 버튼을 패스마다 `frames`의 사건으로 그린다. 패스마다 눌림 덮개
-    /// (button-overlay-active 채움)를 그렸는지와 클릭했는지를 돌려준다. `press_only`면 매 패스를 뗌이 오지
-    /// 않는 표면 문맥으로 감싼다.
+    /// (button-overlay-active 채움)를 그렸는지와 클릭했는지를 돌려준다. `press_only`면 매 패스를 누름만
+    /// 보는 문맥으로 감싼다.
     fn press_frames(press_only: bool, frames: &[Vec<egui::Event>]) -> Vec<(bool, bool)> {
         let theme = tasty_themes::mocha_fallback();
         let overlay = theme.button_overlay_active().to_egui_premultiplied();
@@ -801,10 +801,10 @@ mod tests {
         out
     }
 
-    /// 뗌이 오지 않는 표면에서는 Space·Enter 누름의 눌림 덮개가 누른 패스에만 있고 다음 패스에 풀린다.
-    /// 뗌이 오는 표면에서는 뗌 패스까지 남는다. 두 표면 모두 클릭은 누른 패스에 한 번이다.
+    /// 누름만 보는 문맥에서는 Space·Enter 누름의 눌림 덮개가 누른 패스에만 있고 다음 패스에 풀린다.
+    /// 그 문맥 밖에서는 뗌이 든 패스에서 풀린다. 두 경우 모두 클릭은 누른 패스에 한 번이다.
     #[test]
-    fn a_key_press_look_ends_next_pass_only_where_releases_never_come() {
+    fn a_key_press_look_ends_next_pass_only_in_a_press_only_context() {
         for k in [egui::Key::Space, egui::Key::Enter] {
             let frames = [
                 vec![key(k, true)],
@@ -815,12 +815,12 @@ mod tests {
             assert_eq!(
                 press_frames(true, &frames),
                 [(true, true), (false, false), (false, false), (false, false)],
-                "{k:?} 뗌 없는 표면"
+                "{k:?} 누름만 보는 문맥"
             );
             assert_eq!(
                 press_frames(false, &frames),
                 [(true, true), (true, false), (false, false), (false, false)],
-                "{k:?} 뗌 있는 표면"
+                "{k:?} 누름만 보는 문맥 밖"
             );
         }
     }
