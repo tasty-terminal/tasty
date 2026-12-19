@@ -17,14 +17,22 @@ use crate::i18n::t;
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         spec::cluster(ui, theme, "ready", |ui| {
-            dialog_card(ui, theme, "/srv/reports/q3-summary.xlsx", true);
+            dialog_card(ui, theme, "/srv/reports/q3-summary.xlsx", true, false);
         });
+        spec::cluster(
+            ui,
+            theme,
+            "connection cause — handler present, not usable on this connection",
+            |ui| {
+                dialog_card(ui, theme, "/srv/site/index.html", true, true);
+            },
+        );
         spec::cluster(
             ui,
             theme,
             "old server — action disabled, reason shown",
             |ui| {
-                dialog_card(ui, theme, "/srv/reports/q3-summary.xlsx", false);
+                dialog_card(ui, theme, "/srv/reports/q3-summary.xlsx", false, false);
             },
         );
         spec::cluster(ui, theme, "long path — front elided", |ui| {
@@ -33,6 +41,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 theme,
                 "/home/builder/workspace/monorepo/services/ingest/fixtures/2026/11/very-long-capture-name.bin",
                 true,
+                false,
             );
         });
     });
@@ -42,7 +51,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             (
                 "when",
-                "user file open on a mirror with no handler the remote host can open",
+                "user file open on a mirror when no handler on this computer can open the remote file; title and description name the cause (this computer or the connection)",
             ),
             (
                 "header",
@@ -250,7 +259,25 @@ fn failed_card(ui: &mut egui::Ui, theme: &Theme, reason: &str) {
     });
 }
 
-fn dialog_card(ui: &mut egui::Ui, theme: &Theme, path: &str, capable: bool) {
+/// `connection_cause`면 연결 쪽 까닭의 제목과 설명을, 아니면 이 컴퓨터 쪽 까닭의 것을 쓴다.
+fn dialog_card(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    path: &str,
+    capable: bool,
+    connection_cause: bool,
+) {
+    let (title_key, description_key) = if connection_cause {
+        (
+            "download_run.dialog.title_viewer",
+            "download_run.dialog.description_viewer",
+        )
+    } else {
+        (
+            "download_run.dialog.title",
+            "download_run.dialog.description",
+        )
+    };
     frame(ui, theme, |ui| {
         let head = egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(
@@ -262,7 +289,7 @@ fn dialog_card(ui: &mut egui::Ui, theme: &Theme, path: &str, capable: bool) {
                 ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
                 ui.add(
                     egui::Label::new(
-                        egui::RichText::new(t("download_run.dialog.title"))
+                        egui::RichText::new(t(title_key))
                             .size(theme.font_size_max.value())
                             .strong()
                             .line_height(Some(line_h(theme, theme.font_size_max).value()))
@@ -295,7 +322,7 @@ fn dialog_card(ui: &mut egui::Ui, theme: &Theme, path: &str, capable: bool) {
             wrapped(
                 ui,
                 theme,
-                t("download_run.dialog.description"),
+                t(description_key),
                 theme.font_size_body,
                 theme.text_secondary().to_egui(),
             );

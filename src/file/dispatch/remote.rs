@@ -10,6 +10,18 @@ use crate::runtime::engine_access::{EngineMut, EngineRef};
 use crate::runtime::engine_read::EngineRead;
 use crate::state::RequestContext;
 
+/// 원격에 열 수 있는 핸들러가 없는 까닭. "다운로드 후 실행" 대화상자의 제목과 설명을 고른다.
+/// 판정은 client의 핸들러와 등록된 kind만 본다. 원격 호스트에 그 kind가 있는지는 forward한 뒤의
+/// 실패 회신으로만 알 수 있어 여기에 없다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum RemoteOpenBlock {
+    /// client에 원격 콘텐츠를 mirror하는 kind의 핸들러가 없다. 그 형식의 plugin이 없거나 꺼진 경우다.
+    #[default]
+    NoLocalHandler,
+    /// client에 핸들러가 있지만 이 연결이 그 kind의 viewer를 협상하지 않았다.
+    ViewerNotNegotiated,
+}
+
 /// 원격에 열 수 있는 핸들러인지 확인한다.
 /// OpenSurface이면서 client가 그 kind의 콘텐츠를 mirror하는 경우만 대상이다.
 /// System·Ipc는 원격 경로를 client의 OS나 plugin이 로컬 파일로 열게 되어 제외한다.
@@ -18,11 +30,38 @@ pub(crate) fn is_remote_openable(
     handler: &FileHandler,
     origin_surface_id: Option<u32>,
 ) -> bool {
+    handler_block(engine, handler, origin_surface_id).is_none()
+}
+
+/// 이 핸들러를 원격에 열 수 없는 까닭. 열 수 있으면 None이다.
+fn handler_block(
+    engine: &EngineRead<'_>,
+    handler: &FileHandler,
+    origin_surface_id: Option<u32>,
+) -> Option<RemoteOpenBlock> {
     match &handler.action {
         HandlerAction::OpenSurface { surface_kind, .. } => {
-            mirrors_content(engine, surface_kind, origin_surface_id)
+            kind_block(engine, surface_kind, origin_surface_id)
         }
-        HandlerAction::Ipc { .. } | HandlerAction::System => false,
+        HandlerAction::Ipc { .. } | HandlerAction::System => Some(RemoteOpenBlock::NoLocalHandler),
+    }
+}
+
+/// 후보 핸들러가 모두 막혔을 때 대화상자에 알릴 까닭. 연결의 협상만 빠진 핸들러가 하나라도 있으면
+/// 그쪽을 알린다. client에 plugin을 더해도 그 핸들러는 이 연결에서 열리지 않기 때문이다.
+fn block_cause(
+    engine: &EngineRead<'_>,
+    handlers: &[FileHandler],
+    origin_surface_id: u32,
+) -> RemoteOpenBlock {
+    let waits_for_viewer = handlers.iter().any(|handler| {
+        handler_block(engine, handler, Some(origin_surface_id))
+            == Some(RemoteOpenBlock::ViewerNotNegotiated)
+    });
+    if waits_for_viewer {
+        RemoteOpenBlock::ViewerNotNegotiated
+    } else {
+        RemoteOpenBlock::NoLocalHandler
     }
 }
 
@@ -44,24 +83,27 @@ pub(crate) fn rejects_handler_for_origin(
     rejected
 }
 
-/// client에 등록한 kind가 원문 mirror(`mirror_content`)를 선언했거나 egui-mesh인지 확인한다.
+/// client에 등록한 kind의 콘텐츠를 원격에서 mirror할 수 없는 까닭. mirror할 수 있으면 None이다.
+/// 원문 mirror(`mirror_content`)를 선언했거나 egui-mesh인 plugin kind가 대상이다.
 /// egui-mesh는 서버가 plugin ID와 무관하게 mesh mirror로 보낸다(docs/dev-guide/attach-behavior.md).
 /// 원격 HTTP 제공(`remote_http_serve`)을 선언한 kind는 원래 workspace의 viewer 협상을 추가로 확인한다.
-fn mirrors_content(engine: &EngineRead<'_>, kind: &str, origin: Option<u32>) -> bool {
+fn kind_block(engine: &EngineRead<'_>, kind: &str, origin: Option<u32>) -> Option<RemoteOpenBlock> {
     let Some(def) = engine.surface_registry.get_live(kind) else {
-        return false;
+        return Some(RemoteOpenBlock::NoLocalHandler);
     };
     if def.source.plugin_id().is_none() {
-        return false;
+        return Some(RemoteOpenBlock::NoLocalHandler);
     }
     if def.capabilities.remote_http_serve {
-        return origin
+        let negotiated = origin
             .and_then(|id| engine.find_workspace_index_for_surface(id))
             .and_then(|(index, _)| engine.workspace_at(index))
             .is_some_and(|workspace| engine.html_entry_available(workspace.id));
+        return (!negotiated).then_some(RemoteOpenBlock::ViewerNotNegotiated);
     }
-    def.capabilities.mirror_content
-        || def.rendering == crate::runtime::surface_registry::RegisteredRendering::EguiMesh
+    let mirrors = def.capabilities.mirror_content
+        || def.rendering == crate::runtime::surface_registry::RegisteredRendering::EguiMesh;
+    (!mirrors).then_some(RemoteOpenBlock::NoLocalHandler)
 }
 
 /// mirror origin의 식별 결과를 적용한다. 로컬 핸들러 전체 picker는 띄우지 않는다.
@@ -86,8 +128,9 @@ pub(crate) fn apply_remote_identify_result(
         .first()
         .is_some_and(|h| is_remote_openable(&engine.read(), h, Some(origin_surface_id)));
     let openable: Vec<FileHandler> = handlers
-        .into_iter()
+        .iter()
         .filter(|h| is_remote_openable(&engine.read(), h, Some(origin_surface_id)))
+        .cloned()
         .collect();
     let Some(first) = openable.first() else {
         let engine = engine.read();
@@ -99,6 +142,7 @@ pub(crate) fn apply_remote_identify_result(
             dispatch_origin,
             origin_surface_id,
             workspace,
+            block_cause(&engine, &handlers, origin_surface_id),
         );
         crate::file::dispatch::fail_run(
             policy.run,
@@ -219,12 +263,15 @@ pub(crate) fn open_remote_link_picker(
     if openable.is_empty() {
         let workspace = mirror_workspace(engine, origin_surface_id)
             .map(|id| (id, engine.mirror_host_text(origin_surface_id)));
+        // 식별 없이 전체 핸들러를 본 결과라 이 파일의 형식에 맞는 핸들러가 무엇인지 모른다.
+        // 연결 협상만 빠진 핸들러가 있어도 이 파일의 까닭으로 알리지 않는다.
         report_unsupported(
             state,
             &target,
             FileDispatchOrigin::User,
             origin_surface_id,
             workspace,
+            RemoteOpenBlock::NoLocalHandler,
         );
         return;
     }
@@ -254,14 +301,15 @@ fn mirror_workspace(engine: &EngineRead<'_>, origin_surface_id: u32) -> Option<u
 }
 
 /// 원격에 열 핸들러가 없다. 사용자 요청은 진입 경로와
-/// 관계없이 "다운로드 후 실행" 대화상자로 묻는다(핸들러 picker를 띄우는 범위와 같다). 에이전트 요청은
-/// 사용자 화면에 팝업을 만들지 않으므로 로그로 끝낸다.
+/// 관계없이 "다운로드 후 실행" 대화상자로 묻는다(핸들러 picker를 띄우는 범위와 같다). 대화상자는
+/// `cause`에 맞는 제목과 설명을 쓴다. 에이전트 요청은 사용자 화면에 팝업을 만들지 않으므로 로그로 끝낸다.
 fn report_unsupported(
     state: &mut RequestContext,
     target: &FileTarget,
     origin: FileDispatchOrigin,
     origin_surface_id: u32,
     workspace: Option<(u32, String)>,
+    cause: RemoteOpenBlock,
 ) {
     match (origin, workspace) {
         (FileDispatchOrigin::Agent, _) => tracing::warn!(
@@ -274,6 +322,7 @@ fn report_unsupported(
             origin_surface_id,
             target.display(),
             host,
+            cause,
             origin,
         ),
         (_, None) => tracing::warn!(

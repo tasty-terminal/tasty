@@ -602,6 +602,83 @@ fn html_openability_is_bound_to_the_origin_connection_and_owned_plugin() {
     assert!(!is_remote_openable(&engine.read(), &html, Some(sid)));
 }
 
+/// 대화상자가 알리는 까닭. 원격에 열 수 있는 핸들러가 client에 없으면 client 쪽 까닭이고,
+/// html 핸들러가 있는데 연결이 viewer를 협상하지 않았으면 연결 쪽 까닭이다.
+#[test]
+fn the_download_dialog_names_whether_this_computer_or_the_connection_blocks_the_open() {
+    use super::RemoteOpenBlock;
+    let asked_cause = |with_html_handler: bool| {
+        let (mut core, _) = build_test_core();
+        let (mut state, mut engine_session) = crate::state::tests::test_mirror_state();
+        let mut engine = engine_session.borrow_mut();
+        // System 핸들러와 같이 원격에 열 수 없는 핸들러는 늘 있다.
+        install_handler(
+            &engine,
+            "com.example.ipc",
+            serde_json::json!({"kind": "ipc", "method": "example.open"}),
+        );
+        if with_html_handler {
+            register_kind(&engine, "com.tasty.html", "html");
+            install_handler(
+                &engine,
+                "com.tasty.html",
+                serde_json::json!({"kind": "open_surface", "surface_kind": "html", "param_key": "file"}),
+            );
+        }
+        let sid = engine.workspace_at(0).unwrap().all_surface_ids()[0];
+        apply_identify_result(
+            &mut core,
+            &mut state,
+            &mut engine,
+            FileTarget::new("/remote/page.html"),
+            Some(DetectorId::new("remote-test")),
+            Some(sid),
+            crate::file::dispatch::FileDispatchPolicy {
+                dispatch_origin: FileDispatchOrigin::User,
+                ignore_size_limit: false,
+                run: None,
+                result_place: Default::default(),
+            },
+        );
+        let by_identify = state
+            .dialogs
+            .download_run
+            .ask
+            .take()
+            .expect("the dialog asks")
+            .cause;
+        // 링크의 "연결 동작"은 식별 없이 전체 핸들러를 보므로 연결 쪽 까닭을 이 파일에 붙이지 않는다.
+        super::open_remote_link_picker(
+            &mut state,
+            &engine.read(),
+            FileTarget::new("/remote/page.html"),
+            sid,
+        );
+        let by_link = state
+            .dialogs
+            .download_run
+            .ask
+            .take()
+            .expect("the dialog asks")
+            .cause;
+        (by_identify, by_link)
+    };
+    assert_eq!(
+        asked_cause(false),
+        (
+            RemoteOpenBlock::NoLocalHandler,
+            RemoteOpenBlock::NoLocalHandler
+        )
+    );
+    assert_eq!(
+        asked_cause(true),
+        (
+            RemoteOpenBlock::ViewerNotNegotiated,
+            RemoteOpenBlock::NoLocalHandler
+        )
+    );
+}
+
 /// 터미널 링크 Ctrl+클릭 입구가 만든 요청을 식별 요청과 식별 결과 적용까지 그대로 흘려 보낸다.
 fn click_terminal_link(
     core: &mut crate::app::services::AppServices,

@@ -957,7 +957,7 @@ pub fn pages() -> Vec<Page> {
                             "400px · scrim-centered · recessed 4px track + accent fill, 0ms · row-repeat for multiple files";
                         "transfer-failed", "Failed — rejected (Dismiss) vs. mid-transfer (Retry)", components::transfer::draw_error =>
                             "danger glyph · mono reason well (command-well) · no danger-fill button";
-                        "download-run-dialog", "Download and run — asked when no remote handler can open the file", components::download_run::draw =>
+                        "download-run-dialog", "Download and run — asked when no handler here can open the remote file", components::download_run::draw =>
                             "400px · title + front-elided path · one-file line · old server disables the action";
                         "download-run-large-file", "Download and run — over 1 MiB, asked once", components::download_run::draw_large =>
                             Some("attention glyph · name and rounded-up size · Esc = Cancel");

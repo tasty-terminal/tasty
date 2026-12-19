@@ -18,6 +18,7 @@ use super::transfer::{
 };
 use crate::adapters::ui::icons;
 use crate::adapters::ui::popup::PopupAction;
+use crate::file::dispatch::remote::RemoteOpenBlock;
 use crate::i18n::t;
 use crate::remote::file_download::client::{self as downloads, Failure};
 use crate::runtime::engine_read::EngineRead;
@@ -55,7 +56,23 @@ pub struct DownloadRunAsk {
     pub host: String,
     /// 서버가 파일 다운로드를 알렸는지. 대화상자를 열 때마다 다시 읽는다.
     pub capable: bool,
+    /// 원격에 열 수 없는 까닭. 제목과 설명을 고른다.
+    pub cause: RemoteOpenBlock,
     pub content_height: Option<LogicalPx>,
+}
+
+/// 까닭에 맞는 제목과 설명의 번역 키.
+fn cause_keys(cause: RemoteOpenBlock) -> (&'static str, &'static str) {
+    match cause {
+        RemoteOpenBlock::NoLocalHandler => (
+            "download_run.dialog.title",
+            "download_run.dialog.description",
+        ),
+        RemoteOpenBlock::ViewerNotNegotiated => (
+            "download_run.dialog.title_viewer",
+            "download_run.dialog.description_viewer",
+        ),
+    }
 }
 
 #[derive(Debug)]
@@ -90,6 +107,7 @@ pub(crate) fn ask(
     surface: u32,
     path: String,
     host: String,
+    cause: RemoteOpenBlock,
     origin: crate::file::dispatch::FileDispatchOrigin,
 ) {
     let capable = downloads::client().capable(workspace);
@@ -99,6 +117,7 @@ pub(crate) fn ask(
         path,
         host,
         capable,
+        cause,
         content_height: None,
     });
     // 새 요청이 내용을 바꾸므로 다른 surface에 열려 있으면 그 surface 범위로 다시 연다.
@@ -405,6 +424,7 @@ pub(super) fn draw_download_run(
     let path = &ask.path;
     let host = &ask.host;
     let capable = ask.capable;
+    let (title_key, description_key) = cause_keys(ask.cause);
     let mut cancel = false;
     let mut run = false;
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
@@ -422,7 +442,7 @@ pub(super) fn draw_download_run(
                 wrapped(
                     ui,
                     &th,
-                    egui::RichText::new(t("download_run.dialog.title"))
+                    egui::RichText::new(t(title_key))
                         .size(th.font_size_max.value())
                         .strong()
                         .color(th.text_primary()),
@@ -454,7 +474,7 @@ pub(super) fn draw_download_run(
             wrapped(
                 ui,
                 &th,
-                egui::RichText::new(t("download_run.dialog.description"))
+                egui::RichText::new(t(description_key))
                     .size(th.font_size_body.value())
                     .color(th.text_secondary()),
                 th.font_size_body,

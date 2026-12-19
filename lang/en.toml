@@ -2202,8 +2202,12 @@ retry = "Retry"
 title_download_run = "Download failed"
 
 [download_run.dialog]
-title = "No handler on the remote host can open this file"
-description = "Download this file to this computer and open it with the locally configured handler? The file on the remote host stays unchanged."
+# The cause is on this computer: none of its handlers can show a remote file of this type.
+title = "No handler on this computer can open this remote file"
+description = "To open a remote file in a tab, this computer needs an installed and enabled plugin for this file type. Download this file to this computer and open it with the locally configured handler instead? The file on the remote host stays unchanged."
+# The cause is the connection: this computer has a handler, but the connection did not negotiate what that handler needs.
+title_viewer = "This remote connection can't use the handler for this file"
+description_viewer = "This computer has a handler for this file, but this remote connection doesn't support opening remote files with it. Download this file to this computer and open it with the locally configured handler instead? The file on the remote host stays unchanged."
 single_file = "One file only. Folders are not supported."
 run = "Download and run"
 cancel = "Cancel"

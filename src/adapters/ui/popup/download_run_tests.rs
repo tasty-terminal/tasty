@@ -132,6 +132,7 @@ fn the_ask_opens_in_the_surface_that_opened_the_remote_file() {
         101,
         "/remote/a.bin".into(),
         String::new(),
+        Default::default(),
         crate::file::dispatch::FileDispatchOrigin::User,
     );
     assert_eq!(
@@ -201,6 +202,7 @@ fn a_second_ask_from_another_surface_moves_the_dialog_there() {
             surface,
             path.into(),
             String::new(),
+            Default::default(),
             crate::file::dispatch::FileDispatchOrigin::User,
         );
         crate::intent::popup::apply_pending(&mut state, &mut session);
