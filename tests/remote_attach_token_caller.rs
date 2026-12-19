@@ -200,17 +200,34 @@ mod gui {
         assert!(reply["result"]["notices"].is_array(), "{reply}");
     }
 
+    /// 자기 포트는 접수한 뒤 handshake가 거절한다. 레코드를 자기 홈에 게시해야 handshake까지 가므로, 같은
+    /// 자리에 다른 서버의 레코드를 두는 시험과 겹치지 않게 전용 인스턴스를 쓴다.
     #[test]
     fn the_own_port_is_refused_for_a_token_too() {
-        let client = common::shared();
-        let token = issue_token(client, "no-permissions");
+        let client = TastyInstance::spawn();
+        let _record = publish_for_the_client_user(&client, &client);
+        let token = issue_token(&client, "no-permissions");
+        let own = client.create_workspace("own-port");
         let reply = call_as(
-            client,
+            &client,
             &token,
             "remote.attach",
-            json!({ "profile": client.loopback_profile(client.port()), "remote_workspace": 1 }),
+            json!({ "profile": client.loopback_profile(client.port()), "remote_workspace": own.id }),
         );
-        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+        let accepted = &reply["result"];
+        assert_eq!(accepted["attaching"], true, "{reply}");
+        assert!(accepted["attempt"].is_u64(), "{reply}");
+        let finished = wait_for_run(&client, &token, &accepted["run"]);
+        assert_eq!(finished["state"], "failed", "{finished}");
+
+        let listed = call_as(&client, &token, "remote.refusals", json!({}));
+        let refusal = listed["result"]["refusals"]
+            .as_array()
+            .and_then(|all| all.iter().find(|r| r["attempt"] == accepted["attempt"]))
+            .unwrap_or_else(|| panic!("no refusal for {accepted}: {finished} {listed}"));
+        assert_eq!(refusal["remote_workspace"], own.id, "{listed}");
+        assert_eq!(refusal["port"], client.port(), "{listed}");
+        assert!(mirrors(&client).is_empty(), "{:?}", mirrors(&client));
     }
 }
 

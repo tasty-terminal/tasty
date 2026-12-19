@@ -330,7 +330,8 @@ fn attach_into_gui_through_a_tunnel_to_itself_is_refused_by_the_handshake() {
     assert!(!is_attached(server, ws.surface_id));
 }
 
-/// IPC remote.attach가 loopback 주소로 자기 포트를 가리키면 연결 시도를 시작하기 전에 오류로 응답한다.
+/// IPC remote.attach가 loopback 주소로 자기 포트를 가리키면 시도 번호로 접수하고, handshake의 거절을
+/// remote.refusals에 남긴다.
 #[cfg(feature = "gui")]
 #[test]
 fn remote_attach_to_the_own_port_is_refused_after_queueing() {

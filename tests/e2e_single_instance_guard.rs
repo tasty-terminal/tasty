@@ -28,14 +28,15 @@ const INSTANCE_HARNESS_MARKERS: &[&str] =
 /// 전용 인스턴스가 필요한 파일과 허용 횟수다. 미등록 파일은 허용하지 않는다.
 /// soak_memory는 다른 시험의 활동 없이 RSS를 측정한다. attach_convert_cwd는 기동 시 inherit_cwd 설정이 필요하다.
 /// 웹훅 하네스는 HOME과 설정을 개별 준비하며, webhook_integration은 같은 HOME으로 재시작도 검사한다.
-/// remote_attach_token_caller는 mirror를 받는 쪽과 다른 프로세스의 서버가 필요하다.
+/// remote_attach_token_caller는 mirror를 받는 쪽과 다른 프로세스의 서버가 필요하다. 자기 포트 거절 시험은 자기 홈에
+/// 자기 레코드를 게시하므로, 같은 자리에 다른 서버의 레코드를 두는 공유 인스턴스를 쓸 수 없다.
 /// e2e_tests는 같은 홈의 writer 잠금 충돌을 재현하려고 같은 홈에 호스트 둘(실행 중인 A, 거절될 B)을 띄운다.
 const ALLOWLIST_FILES: &[(&str, usize)] = &[
     ("tests/e2e_tests.rs", 2),
     ("tests/soak_memory.rs", 1),
     ("tests/attach_convert_cwd_loopback.rs", 1),
     ("tests/hook_env_integration.rs", 1),
-    ("tests/remote_attach_token_caller.rs", 1),
+    ("tests/remote_attach_token_caller.rs", 2),
     ("tests/webhook_integration.rs", 2),
 ];
 
