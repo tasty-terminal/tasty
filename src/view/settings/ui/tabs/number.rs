@@ -388,6 +388,8 @@ fn field(
             }
 
             if let Some(sfx) = spec.suffix {
+                let gap = theme.number_field_unit_gap().value();
+                ui.add_space((gap - ui.spacing().item_spacing.x).max(0.0));
                 let ink = if spec.enabled {
                     theme.text_muted()
                 } else {
@@ -564,6 +566,39 @@ mod tests {
             used.height() > th.settings_row_min_height().value(),
             "단위가 아래 줄로 내려가지 않았다: {used:?}"
         );
+    }
+
+    /// 설정 행은 컨트롤 영역의 가로 간격을 0으로 둔다. 그 안에서도 칸과 단위 사이는 `number-field-unit-gap`이다.
+    #[test]
+    fn the_suffix_keeps_the_unit_gap_in_a_row_without_item_spacing() {
+        let (ctx, th) = setup();
+        let spec = NumberSpec::int(10.0, 200.0).suffix("pt");
+        for spacing in [0.0, th.number_field_unit_gap().value()] {
+            let mut field = egui::Rect::NOTHING;
+            let mut unit = f32::NAN;
+            let out = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing.x = spacing;
+                    let mut value = 50;
+                    integer_field(ui, &th, "gap", &spec, &mut value);
+                });
+            });
+            for c in &out.shapes {
+                match &c.shape {
+                    egui::Shape::Text(t) if t.galley.text() == "pt" => {
+                        // 줄바꿈 행의 글자 사각형은 행 시작부터라 첫 글리프의 자리로 잰다.
+                        unit = t.pos.x + t.galley.rows[0].glyphs[0].pos.x;
+                    }
+                    egui::Shape::Rect(r) if r.stroke.width > 0.0 => field = r.rect,
+                    _ => {}
+                }
+            }
+            let gap = unit - field.right();
+            assert!(
+                (gap - th.number_field_unit_gap().value()).abs() <= 0.5,
+                "spacing {spacing}: {field:?} {unit:?}"
+            );
+        }
     }
 
     /// 성능 탭 디스크 보관 줄 수와 같은 칸.

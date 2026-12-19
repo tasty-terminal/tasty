@@ -46,6 +46,7 @@
 - `tasty tool remote-profile list`가 `http` [프로필](docs/features/remote-profiles/index.md)을 미등록 타입으로 표시하던 문제를 고쳤다. GUI와 같은 기준으로 판정한다.
 - `process.exited` 이벤트가 `exit_code`를, `hook.fired` 이벤트가 관측 값 `payload`를 싣는다. `output-match` 훅에 맞은 출력 줄은 이벤트에 싣지 않는다. 필드는 [이벤트 카탈로그](docs/reference/event-catalog.md)에 있다.
 - Windows에서 원격 [탐색기](docs/surfaces/explorer/file-operations.md)의 꺼진 실행 취소·다시 실행 행이 이유를 행 이름으로 보인다.
+- 설정의 휠 스크롤 거리와 토스트 표시 시간에서 입력 칸과 단위가 붙어 보이던 문제를 고쳤다.
 - 원격 [파일 선택 창](docs/features/native-file-picker/index.md)의 호스트 배지 아이콘 크기와 간격을 디자인 토큰에 맞췄다.
 - [파일 핸들러 선택기](docs/features/file-handler/index.md)의 그룹 라벨 자간을 디자인에 맞췄다.
 
