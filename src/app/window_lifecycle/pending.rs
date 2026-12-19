@@ -248,7 +248,7 @@ impl App {
     }
 
     /// 결속 전에 실패한 대기 창을 닫는다. engine은 발행한 자원이 없으므로 바로 놓는다.
-    fn fail_unbound_pending_window(&mut self, error: String) {
+    pub(in crate::app) fn fail_unbound_pending_window(&mut self, error: String) {
         let Some(mut pending) = self.pending_window.take() else {
             return;
         };

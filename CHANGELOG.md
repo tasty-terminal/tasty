@@ -38,6 +38,7 @@
 - 다른 워크스페이스로 전환해 가려진 [workflow 목록 팝업](docs/features/agent-collaboration/screens/workflow-list-popup.md#갱신과-비용)이 0.5초마다 창을 다시 그리던 문제를 고쳤다.
 - [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)에 이유가 여럿이면 workflow 그래프의 호버와 상세가 모두 보인다. 전에는 첫 이유만 보였다.
 - 메인 창과 그 창이 주인인 [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)만 있을 때 메인 창을 닫으면 종료 확인 없이 모든 창이 닫히던 문제를 고쳤다. 이제 닫기 동작 설정을 따르고, `window.close`는 마지막 창을 닫을 때처럼 거절한다.
+- [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)이 첫 surface를 준비하는 동안 주인 창이 닫히거나 해서 취소되면 플러그인에 닫힘을 알리지 않던 문제를 고쳤다. `window.open`이 돌려준 창 ID로 `window.closed`를 한 번 보낸다.
 
 ## [0.17.3] - 2026-12-19
 

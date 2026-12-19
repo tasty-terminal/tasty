@@ -964,4 +964,4 @@ label_i18n_key = "viewer.document"
 action = { kind = "open_window", window_id = "document" }
 ```
 
-도구 항목을 누르면 빈 인자로 새 문서를 연다. 파일이 필요한 경우 surface 문맥 메뉴 명령에서 `open_window`를 호출한다. 창 종료는 `window.closed`를 구독해 확인한다. 플러그인 프로세스가 끝나면 창과 선언이 사라진다. 현재 모델리스 창만 제공하며 재시작 복원은 지원하지 않는다.
+도구 항목을 누르면 빈 인자로 새 문서를 연다. 파일이 필요한 경우 surface 문맥 메뉴 명령에서 `open_window`를 호출한다. 창 종료는 `window.closed`를 구독해 확인한다. 첫 surface를 준비하는 동안 주인 창이 닫히는 등으로 취소된 창도 `host.open_window`가 돌려준 ID로 한 번 알린다. 플러그인 프로세스가 끝나면 창과 선언이 사라진다. 현재 모델리스 창만 제공하며 재시작 복원은 지원하지 않는다.

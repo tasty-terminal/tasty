@@ -66,6 +66,52 @@ impl Book {
     }
 }
 
+#[cfg(all(test, target_os = "linux"))]
+impl App {
+    /// 첫 surface 준비가 성공하는 플러그인 창을 만들기 시작한다. `empty`는 플러그인 없이도 등록된 종류다.
+    pub(super) fn begin_plugin_window_for_test(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        owner: Option<WindowId>,
+    ) -> WindowId {
+        self.begin_plugin_window_of_kind_for_test(event_loop, "empty", owner)
+    }
+
+    /// 첫 surface가 `kind`이고 `owner`가 주인인 플러그인 창을 실제 생성 경로로 만들기 시작한다. 창은 만드는 중인
+    /// 상태로 남는다. 등록되지 않은 `kind`를 주면 첫 surface 준비가 실패한다.
+    pub(super) fn begin_plugin_window_of_kind_for_test(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        kind: &str,
+        owner: Option<WindowId>,
+    ) -> WindowId {
+        let decl = Declaration {
+            id: "document".into(),
+            kind: kind.into(),
+            title_i18n_key: "viewer.document".into(),
+            default_size: Some([128, 128]),
+            min_size: None,
+            resizable: true,
+            multi_instance: true,
+            owner: owner.map_or(Owner::None, |_| Owner::Window),
+        };
+        self.plugin_windows.creating = Some(Request {
+            key: ("com.example.viewer".into(), "document".into()),
+            decl,
+            params: json!({}),
+            owner,
+            user: false,
+            reply: None,
+        });
+        let id = self
+            .create_new_window(event_loop, WindowRequestOrigin::Agent)
+            .expect("a window being created");
+        self.plugin_windows.creating = None;
+        self.plugin_windows.own_for_test(id, owner);
+        id
+    }
+}
+
 impl App {
     fn reply_window(&mut self, call: Option<&PendingPluginCall>, result: Result<Value, String>) {
         if let (Some(call), Some(mgr)) = (call, self.plugin_manager.as_mut())
@@ -285,9 +331,31 @@ impl App {
             .is_some_and(|p| p.window.id() == id)
         {
             self.plugin_windows.cancelled = Some(id);
-            self.plugin_windows.open.remove(&id);
+            // `window.open`이 이미 이 ID로 성공을 답했으므로 화면에 나오지 않은 창도 닫힘을 알린다. 뒤이은 정리나
+            // 만들기 실패는 통지하지 않으므로, 등록을 지운 이번 한 번뿐이다.
+            if self.plugin_windows.open.remove(&id).is_some() {
+                self.emit_cancelled_window_closed(id, reason);
+            }
         } else {
             self.close_main_window(id, reason);
+        }
+    }
+    /// 만들기를 취소한 창의 `window.closed`. 창이 만들어졌다는 통지가 나간 적이 없으므로 그와 짝인 Lua 훅은 부르지 않는다.
+    fn emit_cancelled_window_closed(
+        &mut self,
+        id: WindowId,
+        reason: tasty_plugin_protocol::LifecycleReason,
+    ) {
+        if let Some(mgr) = self.plugin_manager.as_mut() {
+            let payload = tasty_plugin_protocol::events::payloads::WindowClosed {
+                window_id: u64::from(id),
+                reason,
+            };
+            mgr.emit_host_event(
+                "window.closed",
+                &payload,
+                tasty_plugin_protocol::EventScope::System,
+            );
         }
     }
     pub(super) fn forget_pending_plugin_window(&mut self, id: WindowId) {

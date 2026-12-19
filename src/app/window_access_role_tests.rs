@@ -375,3 +375,133 @@ fn owned_plugin_windows_do_not_keep_the_app_open() {
         assert_eq!(app.remaining_workspace_windows_after_close(*main), 2);
     });
 }
+
+fn start_plugin_manager(app: &mut App) {
+    app.plugin_manager = Some(crate::plugin::PluginManager::with_registries(
+        std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+        app.services.registries.file_format.clone(),
+        app.services.registries.file_handler.clone(),
+    ));
+}
+
+/// 지금까지 나간 `window.closed`의 창 ID와 사유. 순서는 보지 않는다.
+fn closed_notices(app: &App) -> Vec<(u64, String)> {
+    let manager = app.plugin_manager.as_ref().expect("plugin manager");
+    let mut notices: Vec<_> = manager
+        .event_bus
+        .fetch(0, 64, Some("window.closed"))
+        .events
+        .iter()
+        .map(|(_, event)| {
+            let payload = &event.payload;
+            (
+                payload["window_id"].as_u64().unwrap(),
+                payload["reason"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    notices.sort();
+    notices
+}
+
+/// 만드는 중인 창이 정리될 때까지 이벤트 루프가 하던 대로 journal과 창 생성을 진행한다.
+fn settle_pending_window(app: &mut App) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    assert!(
+        tasty_utils::test_wait::holds_by(deadline, || {
+            app.poll_journal_application();
+            app.poll_pending_window();
+            app.pending_window.is_none()
+        }),
+        "the pending window never settled"
+    );
+}
+
+/// `window.created`가 나간 창 ID.
+fn created_windows(app: &App) -> Vec<u64> {
+    let manager = app.plugin_manager.as_ref().expect("plugin manager");
+    manager
+        .event_bus
+        .fetch(0, 64, Some("window.created"))
+        .events
+        .iter()
+        .map(|(_, event)| event.payload["window_id"].as_u64().unwrap())
+        .collect()
+}
+
+/// 만드는 중인 플러그인 창은 `window.open`이 이미 ID로 성공을 답했다. 주인 창이 먼저 닫혀 취소되면 그 ID의 닫힘을 한
+/// 번 알리고, 첫 surface 준비가 성공해도 창을 열지 않는다. 취소하지 않은 같은 종류의 창은 열린다.
+#[test]
+fn a_cancelled_plugin_window_stays_closed_when_its_surface_becomes_ready() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_cancelled_plugin_window_stays_closed_when_its_surface_becomes_ready",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN], 0, |app, ids, active| {
+        let [owner, other] = ids else { unreachable!() };
+        start_plugin_manager(app);
+
+        let opened = app.begin_plugin_window_for_test(active, Some(*other));
+        settle_pending_window(app);
+        assert!(app.view.views.contains_key(&opened), "the surface is ready");
+        assert_eq!(created_windows(app), [u64::from(opened)]);
+
+        let cancelled = app.begin_plugin_window_for_test(active, Some(*owner));
+        assert!(app.pending_window.is_some());
+        app.close_main_window(*owner, tasty_plugin_protocol::LifecycleReason::User);
+        let mut expected = vec![
+            (u64::from(*owner), "user".to_owned()),
+            (u64::from(cancelled), "owner_closed".to_owned()),
+        ];
+        expected.sort();
+        assert_eq!(closed_notices(app), expected);
+        settle_pending_window(app);
+        assert!(!app.view.views.contains_key(&cancelled), "it opened");
+        assert!(app.engines.of_window(cancelled).is_none());
+        assert!(!app.plugin_windows.contains(cancelled));
+        assert_eq!(created_windows(app), [u64::from(opened)]);
+        assert_eq!(closed_notices(app), expected);
+    });
+}
+
+/// 취소한 창의 만들기가 실패로 끝나도 닫힘을 다시 알리지 않는다. 첫 surface 준비의 실패와 저장 기록에 묶이기 전의
+/// 실패를 각각 일으킨다.
+#[test]
+fn a_failure_after_the_cancel_does_not_report_the_close_again() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_failure_after_the_cancel_does_not_report_the_close_again",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN, MAIN], 0, |app, ids, active| {
+        let [first, second, _] = ids else {
+            unreachable!()
+        };
+        start_plugin_manager(app);
+        let mut expected = Vec::new();
+        let finish: [(_, fn(&mut App)); 2] = [
+            (first, settle_pending_window),
+            (second, |app| {
+                app.fail_unbound_pending_window("the test fails this window".into())
+            }),
+        ];
+        for (owner, finish) in finish {
+            // 아무도 등록하지 않은 종류라 첫 surface 준비가 실패한다.
+            let pending = app.begin_plugin_window_of_kind_for_test(active, "viewer", Some(*owner));
+            app.close_main_window(*owner, tasty_plugin_protocol::LifecycleReason::User);
+            expected.extend([
+                (u64::from(*owner), "user".to_owned()),
+                (u64::from(pending), "owner_closed".to_owned()),
+            ]);
+            expected.sort();
+            assert_eq!(closed_notices(app), expected);
+            finish(app);
+            assert!(app.pending_window.is_none());
+            assert!(!app.view.views.contains_key(&pending));
+            assert_eq!(closed_notices(app), expected);
+        }
+    });
+}

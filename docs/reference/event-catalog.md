@@ -150,7 +150,7 @@ agent
 | `workspace.activated` | `workspace_id, prev_workspace_id?` |
 | `workspace.renamed` | `workspace_id, name?, subtitle?, description?` |
 | `window.created` | `window_id, kind, modality` |
-| `window.closed` | `window_id, reason` · 직접 닫음 `user`, 소유 창 닫힘 `owner_closed`, 플러그인 종료 `plugin_stopped` |
+| `window.closed` | `window_id, reason` · 직접 닫음 `user`, 소유 창 닫힘 `owner_closed`, 플러그인 종료 `plugin_stopped`. 첫 surface를 준비하는 동안 취소된 플러그인 창은 `window.created` 없이 이 이벤트만 낸다 |
 | `window.focused` | `window_id` |
 | `window.relayed` | `from_window_id, to_window_id, direction, event, payload` |
 
