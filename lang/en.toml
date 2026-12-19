@@ -99,7 +99,7 @@ skipped = "The confirmation window could not be opened, so Tasty is quitting wit
 
 [plugins]
 attn_no_approval_label = "Not approved"
-attn_no_approval_blurb = "This plugin has no install approval, so it doesn't run. Plugins installed before install approvals were introduced also appear here."
+attn_no_approval_blurb = "This plugin isn't approved."
 attn_files_changed_label = "Files changed"
 attn_files_changed_blurb = "This plugin's files differ from those approved at installation, so it doesn't run."
 attn_record_damaged_label = "Approval unreadable"

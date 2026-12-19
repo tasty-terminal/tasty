@@ -99,7 +99,7 @@ skipped = "확인 윈도우를 열 수 없어 확인 없이 종료합니다."
 
 [plugins]
 attn_no_approval_label = "미승인"
-attn_no_approval_blurb = "이 플러그인은 설치 승인이 없어 실행되지 않습니다. 설치 승인 기능이 도입되기 전에 설치한 플러그인도 여기에 표시됩니다."
+attn_no_approval_blurb = "이 플러그인은 승인되지 않았습니다."
 attn_files_changed_label = "파일 변경됨"
 attn_files_changed_blurb = "현재 파일이 설치할 때 승인된 파일과 달라 이 플러그인은 실행되지 않습니다."
 attn_record_damaged_label = "승인 기록 읽기 실패"

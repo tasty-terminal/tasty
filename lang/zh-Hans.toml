@@ -99,7 +99,7 @@ skipped = "无法打开确认窗口，Tasty 将直接退出，不再询问。"
 
 [plugins]
 attn_no_approval_label = "未批准"
-attn_no_approval_blurb = "此插件缺少安装批准，因此不会运行。引入安装批准机制之前安装的插件也会显示在此处。"
+attn_no_approval_blurb = "此插件未获批准。"
 attn_files_changed_label = "文件已更改"
 attn_files_changed_blurb = "当前文件与安装时批准的文件不同，因此此插件不会运行。"
 attn_record_damaged_label = "无法读取批准记录"

@@ -99,7 +99,7 @@ skipped = "確認ウィンドウを開けなかったため、確認なしで終
 
 [plugins]
 attn_no_approval_label = "未承認"
-attn_no_approval_blurb = "このプラグインはインストール承認がないため実行されません。インストール承認の導入前にインストールされたプラグインもここに表示されます。"
+attn_no_approval_blurb = "このプラグインは承認されていません。"
 attn_files_changed_label = "ファイル変更あり"
 attn_files_changed_blurb = "現在のファイルがインストール時に承認されたファイルと異なるため、このプラグインは実行されません。"
 attn_record_damaged_label = "承認記録の読み取り不可"
