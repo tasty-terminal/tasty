@@ -176,7 +176,7 @@ impl ApprovalChoice {
     }
 }
 
-/// 위험도. UI/notification 채널 선택에 사용.
+/// 위험도. 팝업의 등급 표시와 알림 제목의 표지를 고른다. 모든 등급이 팝업과 알림을 함께 낸다.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 #[derive(Default)]

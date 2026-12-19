@@ -99,7 +99,7 @@ Popup 은 View 내부에 존재하는 가상 창이다 — 터미널과 공존�
 - ❌ 사용자 조작 근거가 없는 IPC/CLI/Plugin·시스템 요청으로 키보드 포커스를 가져오는 팝업 열기
 - ❌ 결정이 필요 없는 시스템 조건(PTY 종료·시간 경과)으로 자동 popup — 대신 *Domain Intent 로 데이터만 변경*(NotificationStore push 등)하고 UI에서 사용자가 확인. 복원 실패·저장 중단의 복원 안내는 아래 예외다
 - ✅ debug 의 `debug.popup.*` — *사용자 입력 재현* 한정 ([debug-ipc](../../dev-guide/debug-ipc.md))
-- ✅ 사용자 결정을 기다리는 요청의 **passive 팝업**(아래). 허용 범위는 [승인 팝업](../../features/human-handoff/index.md) 하나다 — `approval.request`, 권한 상승 요청, telemetry cap 의 `require_approval` 이 이 팝업을 쓴다. 다른 팝업을 사용자 조작 근거 없이 열려면 먼저 이 목록에 허용 범위로 추가한다.
+- ✅ 사용자 결정을 기다리는 요청의 **passive 팝업**(아래). 허용 범위는 [승인 팝업](../../features/human-handoff/index.md) 하나다 — `approval.request`(등급과 관계없이), 권한 상승 요청, telemetry cap 의 `require_approval` 이 이 팝업을 쓴다. 다른 팝업을 사용자 조작 근거 없이 열려면 먼저 이 목록에 허용 범위로 추가한다.
 - ✅ 복원 자료를 읽지 못했거나 저장이 멈춘 시스템 사건의 **복원 안내**(`restore_notice`). [복구 원칙](../../principles/feedback-and-recovery.md)이 알리게 한 대상이라 시스템이 passive 로 연다(`restore_notice::push`). `keyboard = None` 이라 팝업 포커스를 받지 않는다([복원 오류 안내의 포커스](#복원-오류-안내의-포커스)).
 
 ### passive 팝업
