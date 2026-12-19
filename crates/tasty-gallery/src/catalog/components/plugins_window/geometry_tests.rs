@@ -1,5 +1,6 @@
 //! 플러그인 창 표본의 헤더·탭·목록 치수를 그린 도형에서 잰다. 값은 본체 `src/view/plugins/` 와 같은 토큰이다.
 
+use super::add::Stage;
 use super::{ListWidths, Tab, installed, window, window_with};
 use crate::catalog::components::painted::{Painted, paint};
 use tasty_type_appearance::theme::Theme;
@@ -336,8 +337,8 @@ fn the_header_divider_is_plugins_header_divider_height_tall() {
 #[test]
 fn the_add_tab_body_starts_space_xl_inside_the_window() {
     let th = theme();
-    for preview in [false, true] {
-        let (painted, frame) = painted_window(&th, Tab::Add { preview });
+    for stage in [Stage::Untouched, Stage::Path, Stage::Verified] {
+        let (painted, frame) = painted_window(&th, Tab::Add(stage));
         let band = frame.top() + th.plugins_header_height().value();
         let left = painted
             .texts
@@ -349,7 +350,7 @@ fn the_add_tab_body_starts_space_xl_inside_the_window() {
         let inset = left - frame.left();
         assert!(
             (inset - th.spacing_xl.value()).abs() < 1.0,
-            "Add(preview {preview}): 본문 가장 왼쪽 글자가 창 왼쪽에서 {inset} 떨어져 있다. spacing_xl {} 가 아니다",
+            "Add({stage:?}): 본문 가장 왼쪽 글자가 창 왼쪽에서 {inset} 떨어져 있다. spacing_xl {} 가 아니다",
             th.spacing_xl.value()
         );
     }
@@ -365,12 +366,12 @@ fn the_add_tab_body_ends_space_xl_inside_a_narrow_window() {
         width - 2.0 * th.spacing_xl.value() < th.measure_xl.value(),
         "본문 열이 measure_xl 에 닿지 않을 만큼 좁은 창이어야 한다"
     );
-    for verified in [false, true] {
+    for stage in [Stage::Untouched, Stage::Path, Stage::Verified] {
         let mut pane = egui::Rect::NOTHING;
         let painted = paint(|ui| {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 480.0), egui::Sense::hover());
             pane = rect;
-            super::add::form_pane(ui, &th, rect, verified);
+            super::add::form_pane(ui, &th, rect, stage);
         });
         let verify = painted
             .texts_with(crate::i18n::t_lang("en", "plugins.add_confirm_path"))
@@ -394,7 +395,7 @@ fn the_add_tab_body_ends_space_xl_inside_a_narrow_window() {
         let inset = pane.right() - button.right();
         assert!(
             (inset - th.spacing_xl.value()).abs() < 0.5,
-            "Add(verified {verified}): Verify 버튼 상자 오른쪽 끝이 창 오른쪽에서 {inset} 떨어져 있다. spacing_xl {} 이 아니다",
+            "Add({stage:?}): Verify 버튼 상자 오른쪽 끝이 창 오른쪽에서 {inset} 떨어져 있다. spacing_xl {} 이 아니다",
             th.spacing_xl.value()
         );
     }
@@ -415,5 +416,46 @@ fn the_selected_header_tab_is_raised_with_a_border_strong_edge() {
         assert_eq!(edges.len(), 1, "선택 탭 {tab:?}: {edges:?}");
         assert_eq!(edges[0].1, th.surface_raised().to_egui(), "채움");
         assert_eq!(edges[0].2, th.border_strong().to_egui(), "테두리");
+    }
+}
+
+/// Add 탭은 막 열면 취소 버튼이 없고 경로만 있으면 취소만 있다. 액션 바의 구분선은 세 상태 모두 창 아래에서 같은
+/// 높이에 있다(안쪽 높이 + 위아래 `spacing_md`).
+#[test]
+fn the_add_bar_shows_cancel_with_a_path_and_keeps_its_height_without_it() {
+    let th = theme();
+    let bar = tasty_ui_widgets::ControlSize::Md.height(&th) + th.spacing_md.value() * 2.0;
+    for (stage, cancels) in [
+        (Stage::Untouched, 0),
+        (Stage::Path, 1),
+        (Stage::Verified, 1),
+    ] {
+        let (painted, frame) = painted_window(&th, Tab::Add(stage));
+        let cancel = crate::i18n::t_lang("en", "button.cancel");
+        let shown = painted.texts.iter().filter(|t| t.text == cancel).count();
+        assert_eq!(shown, cancels, "{stage:?}");
+        let ink = th.separator.to_egui_premultiplied();
+        let rule = painted
+            .shapes
+            .iter()
+            .filter_map(|s| match s {
+                egui::Shape::LineSegment { points, stroke }
+                    if stroke.color == ink && points[0].y == points[1].y =>
+                {
+                    Some((points[0], points[1]))
+                }
+                _ => None,
+            })
+            .max_by(|a, b| a.0.y.total_cmp(&b.0.y))
+            .expect("액션 바 구분선이 없다");
+        assert!(
+            (frame.bottom() - rule.0.y - bar).abs() < 0.5,
+            "{stage:?}: 구분선 {rule:?} 가 창 {frame:?} 아래에서 {bar} 가 아니다"
+        );
+        assert!(
+            (rule.1.x - rule.0.x - frame.width()).abs() < 0.5,
+            "{stage:?}: 구분선 {rule:?} 이 창 폭 {} 전체가 아니다",
+            frame.width()
+        );
     }
 }

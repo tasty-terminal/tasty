@@ -408,6 +408,8 @@ pub struct PluginAddBarView<'a> {
     /// 왼쪽 문구. 추가할 수 없으면 이유, 아니면 빈 문자열.
     pub left: &'a str,
     pub cancel: &'a str,
+    /// 취소가 지울 것이 있다. 없으면 Cancel 을 두지 않는다. 추가 중(`busy`)에는 이 값과 관계없이 보인다.
+    pub can_cancel: bool,
     /// 추가 버튼 문구. 매니페스트를 확인하기 전에는 `None`이다. 추가 중에도 바뀌지 않는다.
     pub add: Option<&'a str>,
     pub add_enabled: bool,
@@ -429,8 +431,9 @@ pub struct PluginAddBarClicks {
 }
 
 /// 위 구분선 아래에 왼쪽 문구, 오른쪽 Cancel(ghost) + 추가(primary, 미인증이면 danger)를 둔다.
-/// 추가할 수 없으면 추가 버튼을 숨기지 않고 disabled로 둔다. 매니페스트를 확인하기 전에는
-/// Cancel 만 둔다. 기본 버튼은 없다 — Enter 는 포커스가 있는 버튼만 누른다.
+/// 추가할 수 없으면 추가 버튼을 숨기지 않고 disabled로 둔다. Cancel 은 취소할 것이 있거나 추가 중일 때만
+/// 둔다. 버튼이 하나도 없어도 바의 폭·높이와 구분선은 같아, 경로 첫 글자에서 본문이 움직이지 않는다.
+/// 기본 버튼은 없다 — Enter 는 포커스가 있는 버튼만 누른다.
 pub fn plugin_add_bar(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -443,10 +446,12 @@ pub fn plugin_add_bar(
             theme.spacing_md.value() as i8,
         ))
         .show(ui, |ui| {
+            let size = egui::vec2(ui.available_width(), ControlSize::Md.height(theme));
             ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), ControlSize::Md.height(theme)),
+                size,
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
+                    ui.set_min_size(size);
                     ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
                     if !view.left.is_empty() {
                         ui.label(
@@ -469,12 +474,14 @@ pub fn plugin_add_bar(
                                 .clicked();
                         }
                         // 초기 포커스는 할당 직후 요청해 첫 표시 패스에 링이 있다.
-                        clicks.cancel = Button::new(view.cancel)
-                            .variant(ButtonVariant::Ghost)
-                            .enabled(!view.busy)
-                            .request_focus(view.focus_cancel && !view.busy)
-                            .show(ui, theme)
-                            .clicked();
+                        if view.can_cancel || view.busy {
+                            clicks.cancel = Button::new(view.cancel)
+                                .variant(ButtonVariant::Ghost)
+                                .enabled(!view.busy)
+                                .request_focus(view.focus_cancel && !view.busy)
+                                .show(ui, theme)
+                                .clicked();
+                        }
                         if view.busy {
                             ui.with_layout(
                                 egui::Layout::left_to_right(egui::Align::Center),
@@ -630,6 +637,8 @@ pub struct PluginAddPickerView<'a> {
     pub verify_enabled: bool,
     /// 아래 설명 문단. 백틱으로 감싼 부분은 mono text-secondary 로 그린다.
     pub help: &'a str,
+    /// 경로 입력의 id. 호출부가 이 입력으로 포커스를 옮길 때 준다. 없으면 자리로 정한다.
+    pub path_id: Option<egui::Id>,
 }
 
 /// 경로 선택 블록에서 일어난 일.
@@ -679,15 +688,19 @@ pub fn plugin_add_path_picker(
                         })
                         .show(ui, theme)
                         .clicked();
-                    let resp = Input::new()
+                    let paint_folder = |ui: &mut egui::Ui, rect: egui::Rect, c: egui::Color32| {
+                        tasty_icons::FOLDER
+                            .image(rect.height(), c)
+                            .paint_at(ui, rect)
+                    };
+                    let mut input = Input::new()
                         .mono(true)
                         .placeholder(view.placeholder)
-                        .icon(&|ui, rect, c| {
-                            tasty_icons::FOLDER
-                                .image(rect.height(), c)
-                                .paint_at(ui, rect)
-                        })
-                        .show(ui, theme, path);
+                        .icon(&paint_folder);
+                    if let Some(id) = view.path_id {
+                        input = input.id(id);
+                    }
+                    let resp = input.show(ui, theme, path);
                     out.changed = resp.changed();
                     if resp.lost_focus()
                         && ui.input(|i| i.key_pressed(egui::Key::Enter))

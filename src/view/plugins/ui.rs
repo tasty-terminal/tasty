@@ -294,10 +294,7 @@ impl PluginsUiState {
         self.add_in_flight = false;
         self.approve_current = None;
         if installed {
-            self.reinstall = None;
-            self.add_preview = None;
-            self.add_error = None;
-            self.add_path_input.clear();
+            add::reset_add_state(self);
         }
     }
 

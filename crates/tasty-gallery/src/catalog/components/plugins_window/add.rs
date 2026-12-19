@@ -24,9 +24,21 @@ fn sample_strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_owned()).collect()
 }
 
+/// Add 탭 예제의 상태.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stage {
+    /// 막 열었다. 취소할 것이 없어 액션 바가 비어 있다.
+    Untouched,
+    /// 경로만 있다. 액션 바에 Cancel 만 있다.
+    Path,
+    /// 매니페스트를 확인했다.
+    Verified,
+}
+
 /// 시안 `AddPluginForm` — 경로 선택 블록 아래에 안내 상자 또는 매니페스트 카드와 신뢰 상자,
 /// 맨 아래 액션 바. 본체 `draw_add_form`과 같은 공용 view를 쓴다.
-pub(super) fn form_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, verified: bool) {
+pub(super) fn form_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, stage: Stage) {
+    let verified = stage == Stage::Verified;
     ui.painter_at(rect)
         .rect_filled(rect, 0.0, theme.bg_panel().to_egui());
     let bar_h = ControlSize::Md.height(theme) + theme.spacing_md.value() * 2.0;
@@ -40,7 +52,12 @@ pub(super) fn form_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, veri
     child.set_max_width(theme.measure_xl.value().min(inner.width()));
     child.spacing_mut().item_spacing.y = theme.spacing_lg.value();
 
-    let mut path = if verified { "~/dev/tasty-logwatch" } else { "" }.to_owned();
+    let mut path = if stage == Stage::Untouched {
+        ""
+    } else {
+        "~/dev/tasty-logwatch"
+    }
+    .to_owned();
     plugin_add_path_picker(
         &mut child,
         theme,
@@ -49,8 +66,9 @@ pub(super) fn form_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, veri
             placeholder: "~/dev/my-plugin",
             find: "Find folder…",
             verify: "Verify",
-            verify_enabled: verified,
+            verify_enabled: stage != Stage::Untouched,
             help: help(),
+            path_id: None,
         },
         &mut path,
     );
@@ -82,21 +100,27 @@ pub(super) fn form_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, veri
             },
         );
     } else {
-        plugin_add_bar(
-            &mut bar_ui,
-            theme,
-            &PluginAddBarView {
-                left: "",
-                cancel: "Cancel",
-                add: None,
-                add_enabled: false,
-                danger: false,
-                busy: false,
-                progress: "",
-                focus_cancel: false,
-            },
-        );
+        bar_before_verify(&mut bar_ui, theme, stage == Stage::Path, false);
     }
+}
+
+/// 매니페스트를 확인하기 전의 액션 바. 추가 버튼이 없고, 취소할 것도 처리 중인 것도 없으면 빈 띠다.
+fn bar_before_verify(ui: &mut egui::Ui, theme: &Theme, can_cancel: bool, busy: bool) {
+    plugin_add_bar(
+        ui,
+        theme,
+        &PluginAddBarView {
+            left: "",
+            cancel: "Cancel",
+            can_cancel,
+            add: None,
+            add_enabled: false,
+            danger: false,
+            busy,
+            progress: crate::i18n::t("plugins.add_adding"),
+            focus_cancel: false,
+        },
+    );
 }
 
 /// 시안 `SAMPLE_MANIFEST` 카드. `open_values`면 Homepage 링크와 빈 목록(`None`)을 보인다.
@@ -258,6 +282,7 @@ fn action_bar(ui: &mut egui::Ui, theme: &Theme, spec: BarSpec) {
                 ""
             },
             cancel: "Cancel",
+            can_cancel: true,
             add: Some(label),
             add_enabled: !spec.blocked,
             danger: !spec.blocked && spec.kind.is_unverified(),
@@ -277,12 +302,23 @@ fn first_request(ui: &egui::Ui) -> bool {
     first
 }
 
-/// 디자인 `Bar`·`AddBarG` 줄. 신뢰·미인증 네 가지(모르는 키는 Cancel 포커스),
-/// 추가 중, 이미 설치됨.
+/// 디자인 `Bar`·`AddBarG` 줄. 확인 전 세 가지(취소할 것 없음 · 경로만 있음 · 취소할 것 없이 처리 중),
+/// 신뢰·미인증 네 가지(모르는 키는 Cancel 포커스), 추가 중, 이미 설치됨.
 pub(super) fn add_bars(ui: &mut egui::Ui, theme: &Theme, width: f32) {
     use PluginTrustKind as K;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
+        let row = |ui: &mut egui::Ui, draw: &dyn Fn(&mut egui::Ui)| {
+            egui::Frame::new()
+                .fill(theme.bg_panel().to_egui())
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    draw(ui);
+                });
+        };
+        for (can_cancel, busy) in [(false, false), (true, false), (false, true)] {
+            row(ui, &|ui| bar_before_verify(ui, theme, can_cancel, busy));
+        }
         for spec in [
             BarSpec::of(K::Trusted),
             BarSpec {
@@ -301,12 +337,7 @@ pub(super) fn add_bars(ui: &mut egui::Ui, theme: &Theme, width: f32) {
                 ..BarSpec::of(K::Trusted)
             },
         ] {
-            egui::Frame::new()
-                .fill(theme.bg_panel().to_egui())
-                .show(ui, |ui| {
-                    ui.set_width(width);
-                    action_bar(ui, theme, spec);
-                });
+            row(ui, &|ui| action_bar(ui, theme, spec));
         }
     });
 }

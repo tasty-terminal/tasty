@@ -31,8 +31,8 @@ enum Tab {
     /// Attention 은 대상이 0 이면 본문이 통째로 안내로 바뀌고 세그먼트 배지도 사라진다.
     /// `selected` 는 상세에 펼칠 `attention::ENTRIES` 의 위치다.
     Attention { empty: bool, selected: usize },
-    /// `Add plugin` 은 상태가 둘이라 어느 쪽을 그릴지 함께 든다.
-    Add { preview: bool },
+    /// `Add plugin` 은 확인 단계마다 본문과 액션 바가 달라 어느 쪽을 그릴지 함께 든다.
+    Add(add::Stage),
 }
 
 /// 목록 열의 폭. 본체·정본처럼 Installed 목록은 `plugins_list_width`, Attention 목록은
@@ -55,7 +55,7 @@ impl ListWidths {
     fn for_tab(self, tab: Tab) -> LogicalPx {
         match tab {
             Tab::Attention { .. } => self.attention,
-            Tab::Installed { .. } | Tab::Add { .. } => self.installed,
+            Tab::Installed { .. } | Tab::Add(_) => self.installed,
         }
     }
 }
@@ -67,7 +67,7 @@ fn stage_size(theme: &Theme, tab: Tab, widths: ListWidths) -> egui::Vec2 {
         Tab::Installed { .. } | Tab::Attention { empty: false, .. } => theme.measure_xl,
         // 경로 선택 블록 아래 매니페스트 카드와 신뢰 상자, fingerprint 줄까지 담아야 액션 바가
         // 무대 안에 든다.
-        Tab::Add { preview: true } => ADD_VERIFIED_STAGE_H.scaled(theme.ui_zoom),
+        Tab::Add(add::Stage::Verified) => ADD_VERIFIED_STAGE_H.scaled(theme.ui_zoom),
         _ => theme.measure_sm,
     };
     let w = widths.for_tab(tab) + theme.measure_md;
@@ -251,7 +251,7 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab) {
             label: "Add plugin",
             count: None,
             danger: false,
-            selected: matches!(tab, Tab::Add { .. }),
+            selected: matches!(tab, Tab::Add(_)),
         },
     ];
     let mut ring = None;
@@ -385,7 +385,7 @@ fn window_with(ui: &mut egui::Ui, theme: &Theme, tab: Tab, widths: ListWidths) {
             }
             divider(ui, l.max.x);
         }
-        Tab::Add { preview } => add::form_pane(ui, theme, body, preview),
+        Tab::Add(stage) => add::form_pane(ui, theme, body, stage),
     }
 }
 
@@ -564,10 +564,17 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 selected: attention::SELECTED,
             },
         ),
-        ("Add plugin — before Verify", Tab::Add { preview: false }),
+        (
+            "Add plugin — just opened: no Cancel, the bar stays empty",
+            Tab::Add(add::Stage::Untouched),
+        ),
+        (
+            "Add plugin — a path in the field: Cancel alone",
+            Tab::Add(add::Stage::Path),
+        ),
         (
             "Add plugin — verified manifest under the input (untrusted)",
-            Tab::Add { preview: true },
+            Tab::Add(add::Stage::Verified),
         ),
     ] {
         spec::cluster(ui, theme, label, |ui| {
@@ -589,7 +596,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::cluster(
         ui,
         theme,
-        "Add plugin — action bar (trusted · 4 unverified · adding · already installed)",
+        "Add plugin — action bar (nothing to cancel · a path · busy with nothing to cancel · trusted · 4 unverified · adding · already installed)",
         |ui| {
             theme_pair(ui, theme, &mocha, &latte, |ui, th| {
                 add::add_bars(ui, th, th.measure_xl.value());
@@ -657,7 +664,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "add",
-                "단일 열 · 제목 없이 경로 선택 블록(Plugin folder 머리글 · mono 입력 + Find folder…(secondary) + Verify(primary) · 설명 문단) 바로 아래에 확인 전 안내 상자 또는 매니페스트 카드(아바타 lg · 이름 + 버전 Tag · id · 작성자 · 설명 · Surface kinds Tag, 비면 caption None · Source · Homepage 링크) + 신뢰 상자 · 액션 바는 왼쪽 막힌 이유(caption, text-muted, 막히지 않았으면 비움) + 오른쪽 Cancel(ghost) + Add plugin(primary), 미인증 네 가지는 Add anyway(danger, 모르는 키는 Trust key & add anyway)이고 처음 포커스는 Cancel, 추가 중에는 두 버튼 disabled + Spinner Adding…, 막힘은 이미 설치됨뿐, 확인 전에는 Cancel 만",
+                "단일 열 · 제목 없이 경로 선택 블록(Plugin folder 머리글 · mono 입력 + Find folder…(secondary) + Verify(primary) · 설명 문단) 바로 아래에 확인 전 안내 상자 또는 매니페스트 카드(아바타 lg · 이름 + 버전 Tag · id · 작성자 · 설명 · Surface kinds Tag, 비면 caption None · Source · Homepage 링크) + 신뢰 상자 · 액션 바는 왼쪽 막힌 이유(caption, text-muted, 막히지 않았으면 비움) + 오른쪽 Cancel(ghost) + Add plugin(primary), 미인증 네 가지는 Add anyway(danger, 모르는 키는 Trust key & add anyway)이고 처음 포커스는 Cancel, 추가 중에는 두 버튼 disabled + Spinner Adding…, 막힘은 이미 설치됨뿐 · Cancel 은 취소할 것(경로 글자 · 확인한 매니페스트 · 읽기·검사 오류 · 진행 중인 재설치)이 있거나 추가 중일 때만 있고, 없어도 바의 높이와 구분선은 같다",
             ),
             (
                 "copy fingerprint",

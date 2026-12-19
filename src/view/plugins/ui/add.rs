@@ -50,13 +50,7 @@ fn draw_add_form(
                 .sizing_pass()
                 .invisible(),
         );
-        draw_add_footer(
-            &mut probe,
-            ui_state.add_preview.as_ref(),
-            ui_state.add_in_flight,
-            ui_state.reinstall.is_some(),
-            false,
-        );
+        draw_add_footer(&mut probe, ui_state, false);
         probe.min_rect().height()
     };
     let scroll_height =
@@ -97,13 +91,7 @@ fn draw_add_form(
 
     let preview = ui_state.add_preview.clone();
     let focus_cancel = std::mem::take(&mut ui_state.add_focus_pending);
-    let footer = draw_add_footer(
-        ui,
-        preview.as_ref(),
-        ui_state.add_in_flight,
-        ui_state.reinstall.is_some(),
-        focus_cancel,
-    );
+    let footer = draw_add_footer(ui, ui_state, focus_cancel);
     if footer.add
         && !ui_state.add_in_flight
         && let Some(preview) = &preview
@@ -135,7 +123,15 @@ fn draw_add_form(
         && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     if (footer.cancel || esc_cancels) && !ui_state.add_in_flight {
         reset_add_state(ui_state);
+        // 누른 버튼이 사라지므로 포커스는 다음에 쓸 경로 입력으로 간다.
+        ui.memory_mut(|m| m.request_focus(path_input_id()));
+        ui.ctx().request_repaint();
     }
+}
+
+/// 경로 입력의 id. 재설치 제목 줄이 사라져 자리가 바뀌어도 같은 입력을 가리킨다.
+fn path_input_id() -> egui::Id {
+    egui::Id::new("plugins_add_path")
 }
 
 /// 스크롤 본문에 더할 좌우 여백: 정본 `space-xl` 에서 패널 기본 틀의 좌우 몫을 뺀 나머지.
@@ -190,6 +186,7 @@ fn draw_path_picker(
             verify: t("plugins.add_confirm_path"),
             verify_enabled: !ui_state.add_path_input.trim().is_empty(),
             help: t("plugins.add_help"),
+            path_id: Some(path_input_id()),
         },
         &mut ui_state.add_path_input,
     );
@@ -246,21 +243,20 @@ fn draw_preview(
     });
 }
 
-/// 하단 액션 바. 높이 측정과 실제 그리기가 같은 함수를 쓴다.
-/// 매니페스트가 없으면 Cancel 만 둔다. 추가할 수 없으면 추가 버튼을 disabled로 두고 이유를
-/// 왼쪽에 적는다. 미인증이면 추가 버튼이 danger 다.
+/// 하단 액션 바. 높이 측정과 실제 그리기가 같은 함수에 같은 상태를 넘긴다.
+/// Cancel 은 취소할 것이 있거나 추가 중일 때만 둔다. 추가할 수 없으면 추가 버튼을 disabled로 두고
+/// 이유를 왼쪽에 적는다. 미인증이면 추가 버튼이 danger 다.
 fn draw_add_footer(
     ui: &mut egui::Ui,
-    preview: Option<&AddPreview>,
-    busy: bool,
-    reinstall: bool,
+    ui_state: &PluginsUiState,
     focus_cancel: bool,
 ) -> PluginAddBarClicks {
     let th = theme::theme();
+    let preview = ui_state.add_preview.as_ref();
     let blocked_key = preview.and_then(add_blocked_reason_key);
     let left = blocked_key.map_or("", t);
     let add = preview.map(|p| {
-        if reinstall {
+        if ui_state.reinstall.is_some() {
             t("plugins.attn_reinstall")
         } else {
             t(add_button_key(p, blocked_key))
@@ -272,10 +268,11 @@ fn draw_add_footer(
         &PluginAddBarView {
             left,
             cancel: t("button.cancel"),
+            can_cancel: has_add_state(ui_state),
             add,
             add_enabled: blocked_key.is_none(),
             danger: blocked_key.is_none() && preview.is_some_and(|p| p.trust_state.is_unverified()),
-            busy,
+            busy: ui_state.add_in_flight,
             progress: t("plugins.add_adding"),
             focus_cancel,
         },
@@ -360,8 +357,17 @@ fn draw_trust_box(ui: &mut egui::Ui, state: &AddTrustState, th: &theme::Theme) {
     });
 }
 
+/// [`reset_add_state`]가 지울 것이 있는지. 취소 버튼의 표시 조건이며, 지우는 상태를 더하면 여기도 더한다.
+/// 취소는 경로의 공백도 지우므로 공백만 있어도 참이다.
+fn has_add_state(ui_state: &PluginsUiState) -> bool {
+    ui_state.reinstall.is_some()
+        || ui_state.add_preview.is_some()
+        || ui_state.add_error.is_some()
+        || !ui_state.add_path_input.is_empty()
+}
+
 /// `Add` 탭의 상태를 초기 입력 화면으로 되돌린다.
-fn reset_add_state(ui_state: &mut PluginsUiState) {
+pub(super) fn reset_add_state(ui_state: &mut PluginsUiState) {
     ui_state.reinstall = None;
     ui_state.add_preview = None;
     ui_state.add_error = None;
@@ -489,7 +495,7 @@ mod tests {
     use super::*;
     use crate::view::plugins::ui::text_probe::visible_text_rects;
 
-    fn preview(trust_state: AddTrustState, already_installed: bool) -> AddPreview {
+    pub(super) fn preview(trust_state: AddTrustState, already_installed: bool) -> AddPreview {
         AddPreview {
             src_path: "/tmp/p".into(),
             id: "com.example.p".into(),
@@ -598,7 +604,7 @@ mod tests {
         }
     }
 
-    fn run_frames(
+    pub(super) fn run_frames(
         ui_state: &mut PluginsUiState,
         height: f32,
         events: &[Vec<egui::Event>],
@@ -627,7 +633,7 @@ mod tests {
         (actions, output.expect("drawn"))
     }
 
-    fn key(key: egui::Key) -> Vec<egui::Event> {
+    pub(super) fn key(key: egui::Key) -> Vec<egui::Event> {
         [true, false]
             .into_iter()
             .map(|pressed| egui::Event::Key {
@@ -963,5 +969,7 @@ fn apply_folder_outcome(
     }
 }
 
+#[cfg(test)]
+mod cancel_tests;
 #[cfg(test)]
 mod folder_tests;
