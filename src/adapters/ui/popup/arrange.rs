@@ -182,7 +182,13 @@ impl PopupManager {
         self.popups
             .iter()
             .filter(|p| p.open && p.scope_visible && !p.arrange.takes_focus)
-            .map(|p| p.popup_rect())
+            .map(|p| {
+                // 접힌 팝업은 보기 버튼 프레임의 테두리를 안쪽에 그린다.
+                let collapsed = matches!(p.display, super::display::PopupDisplay::Collapsed(_));
+                let scope = paint.host_outline_scopes.get(&p.instance);
+                let scope = scope.copied().filter(|_| !collapsed);
+                painted(p.popup_rect(), scope)
+            })
             .chain(plugin)
             .collect()
     }

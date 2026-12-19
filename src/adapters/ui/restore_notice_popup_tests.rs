@@ -142,10 +142,30 @@ fn restore_notices_leave_the_webview_alone() {
         state.popups.visible_passive_rects().is_empty(),
         "a notice must not hide the WebView under it"
     );
-    assert_eq!(
-        state.popups.quiet_popup_rects(&state.popup_paint, 1.0),
-        rects
-    );
+    let physical = |v: f32, ppp: f32| crate::model::LogicalPx(v).to_physical(ppp);
+    for ppp in [1.0_f32, 1.25, 1.5, 2.0] {
+        let page = PhysicalRect {
+            width: physical(1600.0, ppp),
+            height: physical(900.0, ppp),
+            ..term_rect()
+        };
+        let cards = crate::adapters::ui::sidebar::full::webview_notice_cards(&state, ppp);
+        let holes: Vec<_> = crate::state::webview_edges::notice_clip_holes(page, &cards)
+            .iter()
+            .map(|h| [h.x.0, h.y.0, (h.x + h.width).0, (h.y + h.height).0])
+            .collect();
+        // 카드는 테두리를 상자 바깥에 그린다. 구멍은 픽셀에 맞춘 상자에서 그 1 논리 px 테두리가 닿는 픽셀까지다.
+        let border = physical(1.0, ppp).0;
+        let low = |v: f32| (physical(v, ppp).0.round() - border).floor();
+        let high = |v: f32| (physical(v, ppp).0.round() + border).ceil();
+        let expected: Vec<_> = rects
+            .iter()
+            .map(|r| [low(r.min.x), low(r.min.y), high(r.max.x), high(r.max.y)])
+            .collect();
+        assert_eq!(holes, expected, "ppp {ppp}");
+    }
+    let above = egui::pos2(rects[0].center().x, rects[0].min.y - 0.5);
+    assert!(!state.popup_owns_point(above), "the border takes no press");
 }
 
 /// Given 사용자 경로로 연 안내(포커스를 받지 않는 선언), Then 출처와 관계없이 WebView 처리는 같다.
@@ -175,9 +195,10 @@ fn a_quiet_popup_opened_by_the_user_still_leaves_the_webview_alone() {
     assert!(!state.popups.has_visible_open());
     assert!(!state.has_egui_overlay_open());
     assert!(state.popups.visible_passive_rects().is_empty());
+    let with_border: Vec<_> = notice_rects(&state).iter().map(|r| r.expand(1.0)).collect();
     assert_eq!(
         state.popups.quiet_popup_rects(&state.popup_paint, 1.0),
-        notice_rects(&state)
+        with_border
     );
 }
 

@@ -93,6 +93,14 @@ pub(crate) fn push(state: &mut MainViewState, entry: RestoreNoticeEntry) -> bool
     true
 }
 
+/// 테두리를 상자 바깥에 그리는 안내 인스턴스와 그 테두리를 자르는 범위(`screen`, 창 전체).
+pub(crate) fn outline_scopes(
+    popups: &crate::adapters::ui::PopupManager,
+    screen: egui::Rect,
+) -> std::collections::BTreeMap<crate::adapters::ui::popup::PopupInstanceId, egui::Rect> {
+    notices(popups).map(|(p, _)| (p.instance, screen)).collect()
+}
+
 /// 아직 그리지 않은 안내가 있는지.
 pub(crate) fn has_undrawn(state: &MainViewState) -> bool {
     notices(&state.popups).any(|(_, notice)| !notice.drawn)
