@@ -10,7 +10,9 @@ mod reserved;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{ControlSize, paint_dashed_outline};
+use tasty_ui_widgets::{
+    BadgeVariant, ControlSize, badge_size, paint_badge_at, paint_dashed_outline,
+};
 
 use crate::catalog::icons::{CLOSE, PLUG};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -107,13 +109,10 @@ fn segment_tab(
     let label_font = egui::FontId::proportional(SEGMENT_TAB_LABEL_PRIMITIVE_12.value());
     let label_galley = p.layout_no_wrap(label.to_string(), label_font, label_color);
 
-    let badge = danger && count.is_some_and(|c| c > 0);
-    let badge_galley = badge.then(|| {
-        p.layout_no_wrap(
-            count.unwrap_or(0).to_string(),
-            egui::FontId::proportional(theme.badge_font_size().value()),
-            theme.text_on_accent().to_egui(),
-        )
+    let badge = count.filter(|c| danger && *c > 0).map(|c| {
+        let text = c.to_string();
+        let size = badge_size(p, theme, &text);
+        (text, size)
     });
     let count_galley = (!danger)
         .then(|| {
@@ -130,15 +129,13 @@ fn segment_tab(
     let pad_x = theme.spacing_md.value();
     let gap = theme.spacing_sm.value();
     let height = theme.plugins_tab_height().value();
-    let badge_h = theme.spacing_lg.value();
-    let badge_pad = theme.spacing_xs.value();
 
     let mut width = label_galley.size().x + pad_x * 2.0;
     if let Some(g) = &count_galley {
         width += gap + g.size().x;
     }
-    if let Some(g) = &badge_galley {
-        width += gap + (g.size().x + badge_pad * 2.0).max(badge_h);
+    if let Some((_, size)) = &badge {
+        width += gap + size.x;
     }
 
     let rect = egui::Rect::from_min_size(at, egui::vec2(width, height));
@@ -167,26 +164,10 @@ fn segment_tab(
             count_color,
         );
     }
-    if let Some(g) = badge_galley {
+    if let Some((text, size)) = badge {
         x += gap;
-        let bw = (g.size().x + badge_pad * 2.0).max(badge_h);
-        let brect = egui::Rect::from_min_size(
-            egui::pos2(x, rect.center().y - badge_h * 0.5),
-            egui::vec2(bw, badge_h),
-        );
-        p.rect_filled(
-            brect,
-            theme.corner_radius.value(),
-            theme.accent_danger().to_egui(),
-        );
-        p.galley(
-            egui::pos2(
-                brect.center().x - g.size().x * 0.5,
-                brect.center().y - g.size().y * 0.5,
-            ),
-            g,
-            theme.text_on_accent().to_egui(),
-        );
+        let min = egui::pos2(x, rect.center().y - size.y * 0.5);
+        paint_badge_at(p, theme, min, &text, BadgeVariant::Danger);
     }
     // 선택되지 않은 탭도 같은 폭을 차지한다 (본체 allocate_exact_size 와 동일).
     let _ = ui;

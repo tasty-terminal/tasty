@@ -7,9 +7,9 @@ use tasty_sidebar::{
 };
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    LoadingPlacement, NotificationSummary, RowParent, RowState, TagVariant, paint_dashed_outline,
-    paint_loading_overlay, paint_num_keycap, paint_running_count, running_count_column_width,
-    tag_caps, workspace_row_body_offset,
+    BadgeVariant, LoadingPlacement, NotificationSummary, RowParent, RowState, TagVariant,
+    badge_size, paint_badge_at, paint_dashed_outline, paint_loading_overlay, paint_num_keycap,
+    paint_running_count, running_count_column_width, tag_caps, workspace_row_body_offset,
 };
 
 use crate::catalog::icons::{MockGlyph, REMOTE};
@@ -67,51 +67,20 @@ fn mirror_pill_line(
     tag_caps(&mut tag_ui, theme, "remote", TagVariant::Info, false);
 }
 
-/// 오른쪽 끝에서 offset만큼 떨어진 곳에 개수 배지를 그린다.
-/// 반환한 폭은 다음 배지를 배치할 때 사용한다.
-pub(crate) fn paint_ws_count_badge_at(
+/// 행 오른쪽 끝에 공용 Badge를 그린다.
+pub(crate) fn paint_ws_count_badge(
     p: &egui::Painter,
     theme: &Theme,
     row: egui::Rect,
-    right_offset: f32,
     label: &str,
-    fill: egui::Color32,
-) -> f32 {
-    let size = theme.badge_size().value();
-    let pad_x = theme.badge_padding_x().value();
-    let galley = p.layout_no_wrap(
-        label.to_string(),
-        egui::FontId::monospace(theme.badge_font_size().value()),
-        egui::Color32::from(theme.text_on_accent()),
+    variant: BadgeVariant,
+) {
+    let size = badge_size(p, theme, label);
+    let min = egui::pos2(
+        row.max.x - theme.spacing_sm.value() - size.x,
+        row.center().y - size.y * 0.5,
     );
-    let w = (galley.size().x + pad_x * 2.0).max(size);
-    let badge_rect = egui::Rect::from_min_size(
-        egui::pos2(
-            row.max.x - theme.spacing_sm.value() - right_offset - w,
-            row.center().y - size * 0.5,
-        ),
-        egui::vec2(w, size),
-    );
-    p.rect_filled(badge_rect, size / 2.0, fill);
-    let gp = egui::pos2(
-        badge_rect.center().x - galley.size().x / 2.0,
-        badge_rect.center().y - galley.size().y / 2.0,
-    );
-    p.galley(gp, galley, egui::Color32::from(theme.text_on_accent()));
-    w
-}
-
-/// Completion(파랑) 단일 배지 — 기존 데모 행(`WORKSPACES`/`CATEGORY_SECTIONS`)이
-/// 쓰는 단순 형태.
-fn paint_ws_count_badge(p: &egui::Painter, theme: &Theme, row: egui::Rect, label: &str) {
-    paint_ws_count_badge_at(
-        p,
-        theme,
-        row,
-        0.0,
-        label,
-        egui::Color32::from(theme.accent_primary()),
-    );
+    paint_badge_at(p, theme, min, label, variant);
 }
 
 /// 표본 사이드바의 워크스페이스 행. 본체 행 입력(`WorkspaceEntryView`)을 그대로 쓴다.
@@ -468,7 +437,7 @@ pub(crate) fn paint_ws_row(ui: &mut egui::Ui, theme: &Theme, card: egui::Rect, r
         ),
     );
     if let Some(b) = row.badge {
-        paint_ws_count_badge(&p, theme, title, b);
+        paint_ws_count_badge(&p, theme, title, b, BadgeVariant::Primary);
     }
     mirror_pill_line(ui, theme, title, name_x, row.mirror, active);
     if let Some(sub) = row.subtitle {

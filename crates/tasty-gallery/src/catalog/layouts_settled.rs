@@ -11,7 +11,7 @@ use tasty_ui_widgets::{TagVariant, tag_mono};
 
 use tasty_ui_widgets::surface_bed;
 
-use crate::catalog::components::sidebar::paint_ws_count_badge_at;
+use crate::catalog::components::sidebar::paint_ws_count_badge;
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, dont, meta, note, stage};
 
 /// 섞인 분할 무대의 높이와 폭.
@@ -288,7 +288,7 @@ struct Kind {
     name: &'static str,
     what: &'static str,
     role: &'static str,
-    fill: Option<(egui::Color32, egui::Color32)>,
+    fill: Option<(egui::Color32, tasty_ui_widgets::BadgeVariant)>,
 }
 
 fn scale_cell(ui: &mut egui::Ui, w: LogicalPx, body: impl FnOnce(&mut egui::Ui)) {
@@ -319,7 +319,7 @@ pub fn draw_attention_scale(ui: &mut egui::Ui, theme: &Theme) {
             role: "accent-warning",
             fill: Some((
                 ec(theme.attention_needs_input()),
-                ec(theme.badge_warning_bg()),
+                tasty_ui_widgets::BadgeVariant::Warning,
             )),
         },
         Kind {
@@ -336,7 +336,7 @@ pub fn draw_attention_scale(ui: &mut egui::Ui, theme: &Theme) {
             role: "accent-primary",
             fill: Some((
                 ec(theme.attention_completion()),
-                ec(theme.badge_primary_bg()),
+                tasty_ui_widgets::BadgeVariant::Primary,
             )),
         },
     ];
@@ -444,13 +444,13 @@ pub fn draw_attention_scale(ui: &mut egui::Ui, theme: &Theme) {
                         );
                         let p = ui.painter();
                         match k.fill {
-                            Some((fill, badge_fill)) => {
+                            Some((fill, badge)) => {
                                 p.rect_filled(swatch, r, fill);
                                 let badge_row = egui::Rect::from_min_max(
                                     egui::pos2(swatch.right(), cell.top()),
                                     egui::pos2(cell.right(), cell.bottom()),
                                 );
-                                paint_ws_count_badge_at(p, theme, badge_row, 0.0, "3", badge_fill);
+                                paint_ws_count_badge(p, theme, badge_row, "3", badge);
                             }
                             None => {
                                 p.rect_stroke(

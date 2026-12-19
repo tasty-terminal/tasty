@@ -2,7 +2,9 @@
 //! 이 예제의 표시 범위가 본체 전체의 배율 적용 범위를 뜻하지는 않는다.
 
 use tasty_type_appearance::theme::Theme;
+use tasty_ui_widgets::{BadgeVariant, badge};
 
+use crate::catalog::components::sidebar::with_zoom;
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, meta, note, stage};
 
 /// 디자인 `--tasty-ui-scale-{sm,md,lg}` stop 값.
@@ -74,28 +76,9 @@ fn scaled_sidebar_row(ui: &mut egui::Ui, theme: &Theme, scale: f32) {
                         .size(theme.font_size_body.value() * scale)
                         .color(ec(theme.text_secondary())),
                 );
-                mini_badge(ui, theme, "2", scale);
+                // 다른 치수는 위에서 직접 배율을 곱하지만 Badge는 Theme에서 크기를 읽으므로 이 배율의 Theme을 준다.
+                let scaled = with_zoom(theme, theme.ui_zoom * scale);
+                badge(ui, &scaled, "2", BadgeVariant::Primary);
             });
         });
-}
-
-/// 배율 적용 count pill — accent-danger fill + caption 텍스트.
-fn mini_badge(ui: &mut egui::Ui, theme: &Theme, count: &str, scale: f32) {
-    let font = theme.font_size_caption.value() * scale;
-    let galley = ui.painter().layout_no_wrap(
-        count.to_owned(),
-        egui::FontId::proportional(font),
-        ec(theme.text_on_accent()),
-    );
-    let pad = theme.spacing_xs.value() * scale;
-    let h = galley.rect.height() + pad * 2.0;
-    let w = galley.rect.width() + pad * 3.0;
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w.max(h), h), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect, h * 0.5, ec(theme.accent_danger()));
-    ui.painter().galley(
-        rect.center() - galley.rect.size() * 0.5,
-        galley,
-        ec(theme.text_on_accent()),
-    );
 }
