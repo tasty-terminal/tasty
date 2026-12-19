@@ -370,7 +370,7 @@ pub struct ThemeSizing {
     pub status_dot_size: LogicalPx,
     /// 스피너 지름 (16px).
     pub spinner_size: LogicalPx,
-    /// 토스트 좌측 accent 바 두께 (3px).
+    /// 토스트 좌측 accent 바 두께 (2px).
     pub toast_accent_width: LogicalPx,
     /// 선택 항목의 한쪽 변에 붙는 띠 두께 (2px).
     pub selection_edge_width: LogicalPx,
@@ -995,6 +995,8 @@ pub struct Theme {
     pub tooltip_max_width: LogicalPx,
     pub status_dot_size: LogicalPx,
     pub spinner_size: LogicalPx,
+    /// 토스트 좌측 accent 바. design `--tasty-toast-accent-width` = `--tasty-tint-edge-width`.
+    /// hairline 띠이므로 UI zoom 제외.
     pub toast_accent_width: LogicalPx,
     /// 선택 항목의 한쪽 변 띠(탭 밑줄·활성 워크스페이스 행·remote attach·preset 목록 행).
     /// hairline 띠이므로 UI zoom 제외.
@@ -1193,7 +1195,7 @@ impl Theme {
             tooltip_max_width: zoomed(SIZING.tooltip_max_width),
             status_dot_size: zoomed(SIZING.status_dot_size),
             spinner_size: zoomed(SIZING.spinner_size),
-            toast_accent_width: zoomed(SIZING.toast_accent_width),
+            toast_accent_width: SIZING.toast_accent_width,
             selection_edge_width: SIZING.selection_edge_width,
             tint_edge_width: SIZING.tint_edge_width,
             border_dash: SIZING.border_dash,
@@ -2239,6 +2241,7 @@ pub(crate) mod tests {
             let t = Theme::with_colors_and_zoom(dummy_colors(), false, z);
             assert_eq!(t.selection_edge_width, LogicalPx(2.0), "배율 {z}");
             assert_eq!(t.tint_edge_width, LogicalPx(2.0), "배율 {z}");
+            assert_eq!(t.toast_accent_width, LogicalPx(2.0), "배율 {z}");
             assert_eq!(
                 t.workspace_row_active_bar_width(),
                 LogicalPx(2.0),

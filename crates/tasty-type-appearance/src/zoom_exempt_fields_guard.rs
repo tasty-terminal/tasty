@@ -63,6 +63,7 @@ const EXEMPT: &[(&str, Reason)] = &[
     ("icon_stroke_width", Reason::Hairline),
     ("selection_edge_width", Reason::Hairline),
     ("tint_edge_width", Reason::Hairline),
+    ("toast_accent_width", Reason::Hairline),
     ("border_dash", Reason::Hairline),
     ("border_dash_gap", Reason::Hairline),
     ("status_dot_ring_width", Reason::Hairline),
@@ -455,6 +456,7 @@ mod tests {
         "focus_ring_offset",
         "selection_edge_width",
         "tint_edge_width",
+        "toast_accent_width",
     ];
 
     /// 배율 적용 여부에 따라 값이 달라지지 않는 필드 집합을 대조한다.
