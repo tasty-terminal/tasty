@@ -14,10 +14,11 @@ use tasty_ui_widgets::{
 use crate::catalog::icons;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
+use crate::catalog::widgets::menu_submenu::{
+    MENU_MIN_W, ParentLook, menu_box, parent_menu_width, parent_row, with_submenu,
+};
 use crate::i18n::{t_lang, translated_languages};
 
-/// 시안 메뉴 최소 폭(`minWidth: 176`, 테두리·안쪽 여백 포함). 사이드바 메뉴와 같다.
-const MENU_MIN_W: LogicalPx = LogicalPx(176.0);
 /// 캡션과 메뉴 사이 간격 6(시안 stage gap).
 const CAPTION_GAP: LogicalPx = LogicalPx(6.0);
 /// 확인 대화 무대 높이(시안 Backdrop 300 · last 320).
@@ -27,14 +28,21 @@ const CONFIRM_LAST_STAGE_H: LogicalPx = LogicalPx(340.0);
 const ROW_NAME: &str = "tasty-core";
 const PROFILE: &str = "host";
 
+/// 예시 행이 옮겨 갈 수 있는 카테고리(시안 기본값).
+const TARGETS: &[&str] = &["Workspaces", "Services"];
+
 enum Row {
     Item(String, bool),
+    /// "카테고리로 이동"과 옮길 카테고리가 있는지. 대상은 하위 메뉴에만 있다.
+    Parent(String, bool),
     Sep,
 }
 
 /// 저장 행 메뉴의 항목. 순서는 본체 workspace 메뉴와 `saved_row_menu_items`와 같다.
 /// 강제 끊기는 없다. mirror 는 다른 client 가 점유할 수 없어 종류상 없는 액션이다.
-fn rows(lang: &str, state: RemoteRowState, closed: bool, categories: &[&str]) -> Vec<Row> {
+/// `categories`는 옮길 수 있는 카테고리다. None 이면 카테고리를 꺼 묶음이 없고, 비었으면 다른 카테고리가
+/// 없어 "카테고리로 이동"이 꺼진 채 남는다.
+fn rows(lang: &str, state: RemoteRowState, closed: bool, categories: Option<&[&str]>) -> Vec<Row> {
     let on = remote_row_menu(state, closed);
     let tx = |key: &'static str| t_lang(lang, key).to_owned();
     let mut rows = vec![
@@ -46,10 +54,12 @@ fn rows(lang: &str, state: RemoteRowState, closed: bool, categories: &[&str]) ->
         Row::Sep,
         Row::Item(tx("preset.context.save_as_workspace_preset"), true),
     ];
-    if !categories.is_empty() {
+    if let Some(targets) = categories {
         rows.push(Row::Sep);
-        rows.push(Row::Item(tx("workspace_category.move_to_category"), false));
-        rows.extend(categories.iter().map(|c| Row::Item((*c).to_owned(), true)));
+        rows.push(Row::Parent(
+            tx("workspace_category.move_to_category"),
+            !targets.is_empty(),
+        ));
         rows.push(Row::Sep);
         rows.push(Row::Item(tx("workspace_category.new_category"), true));
     }
@@ -64,7 +74,50 @@ fn rows(lang: &str, state: RemoteRowState, closed: bool, categories: &[&str]) ->
     rows
 }
 
-fn menu(ui: &mut egui::Ui, theme: &Theme, caption: &str, rows: &[Row]) {
+/// 메뉴 하나를 그리고 "카테고리로 이동" 행의 자리를 돌려준다. `look`은 대상이 있는 그 행의 모습이다.
+fn menu_rows(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    rows: &[Row],
+    look: ParentLook,
+) -> Option<egui::Rect> {
+    let width = rows
+        .iter()
+        .find_map(|row| match row {
+            Row::Parent(label, _) => Some(parent_menu_width(ui.ctx(), theme, false, label)),
+            _ => None,
+        })
+        .unwrap_or(MENU_MIN_W);
+    menu_box(ui, theme, width, |ui| {
+        let mut parent = None;
+        for row in rows {
+            match row {
+                Row::Sep => menu_separator(ui, theme),
+                Row::Parent(label, on) => {
+                    let look = if *on { look } else { ParentLook::Off };
+                    parent = Some(parent_row(ui, theme, None, label, look));
+                }
+                Row::Item(label, enabled) => {
+                    menu_item(
+                        ui,
+                        theme,
+                        None,
+                        label,
+                        None,
+                        MenuItemVariant::Normal,
+                        false,
+                        *enabled,
+                    );
+                }
+            }
+        }
+        parent
+    })
+    .flatten()
+}
+
+/// 캡션을 붙인 표본 하나.
+fn specimen(ui: &mut egui::Ui, theme: &Theme, caption: &str, add: impl FnOnce(&mut egui::Ui)) {
     spec::wrap_item(ui, |ui| {
         ui.spacing_mut().item_spacing.y = CAPTION_GAP.value();
         ui.label(
@@ -73,31 +126,13 @@ fn menu(ui: &mut egui::Ui, theme: &Theme, caption: &str, rows: &[Row]) {
                 .size(theme.font_size_micro.value())
                 .color(theme.text_muted_raised().to_egui()),
         );
-        kit::frame_card_menu(ui, theme, MENU_MIN_W, |ui| {
-            let ring = theme.popup_content_margin().value();
-            egui::Frame::NONE
-                .inner_margin(egui::Margin::same(ring as i8))
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    for row in rows {
-                        match row {
-                            Row::Sep => menu_separator(ui, theme),
-                            Row::Item(label, enabled) => {
-                                menu_item(
-                                    ui,
-                                    theme,
-                                    None,
-                                    label,
-                                    None,
-                                    MenuItemVariant::Normal,
-                                    false,
-                                    *enabled,
-                                );
-                            }
-                        }
-                    }
-                });
-        });
+        add(ui);
+    });
+}
+
+fn menu(ui: &mut egui::Ui, theme: &Theme, caption: &str, rows: &[Row]) {
+    specimen(ui, theme, caption, |ui| {
+        menu_rows(ui, theme, rows, ParentLook::Rest);
     });
 }
 
@@ -150,22 +185,36 @@ pub fn draw_menu(ui: &mut egui::Ui, theme: &Theme) {
                     ui,
                     theme,
                     "connected · categories on",
-                    &rows(
-                        "en",
-                        RemoteRowState::Connected,
-                        false,
-                        &["Workspaces", "Services"],
-                    ),
+                    &rows("en", RemoteRowState::Connected, false, Some(TARGETS)),
+                );
+                menu(
+                    ui,
+                    theme,
+                    "connected · no other category",
+                    &rows("en", RemoteRowState::Connected, false, Some(&[])),
                 );
                 for (caption, state) in &STATES[..4] {
-                    menu(ui, theme, caption, &rows("en", *state, false, &[]));
+                    menu(ui, theme, caption, &rows("en", *state, false, None));
                 }
                 menu(
                     ui,
                     theme,
                     "closed elsewhere (remote workspace gone)",
-                    &rows("en", RemoteRowState::Disconnected, true, &[]),
+                    &rows("en", RemoteRowState::Disconnected, true, None),
                 );
+            },
+        );
+    });
+    spec::stage(ui, theme, StageVariant::Wrap, |ui| {
+        specimen(
+            ui,
+            theme,
+            "connected, categories on · pointer on Move to category · submenu open",
+            |ui| {
+                let rows = rows("en", RemoteRowState::Connected, false, Some(TARGETS));
+                with_submenu(ui, theme, TARGETS, None, |ui| {
+                    menu_rows(ui, theme, &rows, ParentLook::Marked)
+                });
             },
         );
     });
@@ -175,15 +224,19 @@ pub fn draw_menu(ui: &mut egui::Ui, theme: &Theme) {
             |ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(theme.spacing_xl.value(), 0.0);
                 for lang in translated_languages() {
-                    for (word, state) in [
-                        ("connected", RemoteRowState::Connected),
-                        ("disconnected", RemoteRowState::Disconnected),
+                    for (word, state, categories) in [
+                        (
+                            "connected · categories on",
+                            RemoteRowState::Connected,
+                            Some(TARGETS),
+                        ),
+                        ("disconnected", RemoteRowState::Disconnected, None),
                     ] {
                         menu(
                             ui,
                             theme,
                             &format!("{lang} · {word}"),
-                            &rows(lang, state, false, &[]),
+                            &rows(lang, state, false, categories),
                         );
                     }
                 }
@@ -232,7 +285,7 @@ pub fn draw_menu(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "The app draws this menu with the OS menu, so only order, wording, separators and disabled items carry over. Each connection item is disabled, not hidden, where it cannot act. The menu opens with or without categories; the category block appears only with categories on. Copy: remote.row.popup.connect · child_graph.reconnect · remote.row.menu.disconnect · remote.row.menu.close_local · remote.row.menu.close_remote.",
+        "The app draws this menu with the OS menu, so only order, wording, separators and disabled items carry over. Each connection item is disabled, not hidden, where it cannot act. The menu opens with or without categories; the category block (the parent Move to category with the categories in its submenu, then New category) appears only with categories on. With no other category the parent stays in its place, disabled. Copy: remote.row.popup.connect · child_graph.reconnect · remote.row.menu.disconnect · remote.row.menu.close_local · remote.row.menu.close_remote.",
     );
     spec::dont(
         ui,
@@ -369,12 +422,28 @@ mod tests {
     #[test]
     fn a_saved_remote_row_has_no_force_detach() {
         for state in [RemoteRowState::Connected, RemoteRowState::Disconnected] {
-            let rows = rows("en", state, false, &["Workspaces"]);
+            let rows = rows("en", state, false, Some(&["Workspaces"]));
             assert!(
                 !rows
                     .iter()
                     .any(|r| matches!(r, Row::Item(label, _) if label == "Force detach"))
             );
         }
+    }
+
+    /// 카테고리를 끈 메뉴에는 묶음이 없고, 다른 카테고리가 없는 메뉴에는 꺼진 부모가 남는다.
+    #[test]
+    fn the_category_parent_is_left_out_only_when_categories_are_off() {
+        let parent = |categories| {
+            rows("en", RemoteRowState::Connected, false, categories)
+                .into_iter()
+                .find_map(|row| match row {
+                    Row::Parent(_, on) => Some(on),
+                    _ => None,
+                })
+        };
+        assert_eq!(parent(None), None);
+        assert_eq!(parent(Some(&[])), Some(false));
+        assert_eq!(parent(Some(TARGETS)), Some(true));
     }
 }

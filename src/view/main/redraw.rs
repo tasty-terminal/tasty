@@ -1123,7 +1123,7 @@ impl MainView {
     /// workspace 우클릭 컨텍스트 메뉴 항목 구성 + "카테고리로 이동" 대상 목록.
     /// 반환된 `Vec<WorkspaceCategoryId>` 는 인덱스 i 가 메뉴 항목 id `200+i` 에
     /// 대응한다(카테고리 토글이 꺼져 있으면 빈 벡터).
-    fn build_workspace_context_menu_items(
+    pub(super) fn build_workspace_context_menu_items(
         pending_move: Option<crate::state::PendingMove>,
         engine: &crate::runtime::engine_read::EngineRead<'_>,
         ws_idx: usize,
@@ -1167,36 +1167,8 @@ impl MainView {
         {
             items.push(menu_row(14, "context_menu.pop_out_workspace"));
         }
-        // 현재 카테고리를 제외한 이동 대상과 새 카테고리 항목을 만든다.
-        let mut move_targets: Vec<crate::model::WorkspaceCategoryId> = Vec::new();
-        if engine.settings.general.workspace_categories_enabled
-            && ws_idx < engine.workspaces().len()
-        {
-            let cur_cat = engine
-                .workspace_at(ws_idx)
-                .expect("workspace index is valid")
-                .category;
-            items.push(MenuItem::separator());
-            // 비클릭 헤더(disabled) + 대상 카테고리 항목들.
-            items.push(MenuItem::disabled(
-                0,
-                crate::i18n::t("workspace_category.move_to_category"),
-            ));
-            for cat in engine.categories() {
-                if cat.id == cur_cat {
-                    continue;
-                }
-                let label = if cat.is_normal() {
-                    crate::i18n::t("sidebar.workspaces_heading").to_string()
-                } else {
-                    cat.name.clone()
-                };
-                items.push(MenuItem::new(200 + move_targets.len() as u32, label));
-                move_targets.push(cat.id);
-            }
-            items.push(MenuItem::separator());
-            items.push(menu_row(100, "workspace_category.new_category"));
-        }
+        let (category_items, move_targets) = super::category_menu::items(engine, ws_idx);
+        items.extend(category_items);
 
         if let Some(ws) = engine.workspace_at(ws_idx) {
             let held = engine.live.occupancy.workspace_holder(ws.id).is_some();

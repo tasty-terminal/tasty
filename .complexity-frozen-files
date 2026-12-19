@@ -18,6 +18,7 @@ crates/tasty-task-runtime/src/runner_host/acquire.rs
 crates/tasty-task-runtime/src/runner_host/dispatch.rs
 crates/tasty-task-runtime/src/runner_host/poll.rs
 src/view/main/redraw.rs
+src/view/main/category_menu.rs
 src/view/settings/ui.rs
 src/view/settings/ui/tabs/appearance.rs
 crates/tasty-gallery/src/catalog/components/preset_editor.rs

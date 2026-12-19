@@ -11,6 +11,7 @@ pub mod html_script_banner;
 pub mod html_web_page;
 pub mod layout_1depth;
 pub mod layout_2depth;
+pub mod menu_submenu;
 pub mod multi_tab_layout;
 pub mod toast;
 pub mod tutorial;

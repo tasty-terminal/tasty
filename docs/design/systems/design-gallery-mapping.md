@@ -215,15 +215,18 @@ kind 소스로 쓴다. 설정 화면(`draw_settings_detail`)도 같은 캐시 �
 |---|---|---|
 | `chrome.jsx` `CategoryHeader` | `crates/tasty-sidebar/src/widgets/workspaces.rs::draw_category_header` | `sidebar` "Categories · full" (`sidebar.rs::full_categories`) |
 | `chrome.jsx` `Sidebar`(grouped) | `crates/tasty-sidebar/src/view.rs::draw_full_sidebar_view`(+`full.rs::build_category_sections`) | `sidebar` "Categories · full" |
-| `overlays/sidebar_context_menu.jsx` `SidebarContextMenu` | `view/main/redraw.rs`(native menu: Workspace/WorkspaceCategoryHeader/SidebarBackground) | `sidebar-context-menu` 대상별 다섯 메뉴(`sidebar_context_menu.rs`, 시안 정적 사본. workspace 행은 강제 끊기가 꺼진 것과 켜진 것 둘) |
+| `overlays/sidebar_context_menu.jsx` `SidebarContextMenu` | `view/main/redraw.rs`(native menu: Workspace/WorkspaceCategoryHeader/SidebarBackground) | `sidebar-context-menu` 대상별 여섯 메뉴와 하위 메뉴를 편 두 모습(`sidebar_context_menu.rs`, 시안 정적 사본. workspace 행은 강제 끊기가 꺼진 것과 켜진 것, 다른 카테고리가 없는 것 셋) |
 | `gallery/parts/overlay-frames.jsx` `RenameFrame` · `gallery/explorer-ops/remote-writes.jsx` `RenamePending` | `dialog.rs::draw_rename_popup` → 공용 `tasty_ui_widgets::rename_popup` | `rename_popup`(Workspace title · Long name · Latte · Validation error) · `explorer_rename_popup` · `explorer_favorite_popup`(즐겨찾기 추가) · `explorer-rename-popup-ground`. 예제는 본체와 같은 view 를 부르고 자동 포커스만 끈다. 대상별 치수 변형은 `RenamePopupLayout`(Dialog = `RenameFrame`, Explorer = `RenamePending`)이다 |
 | `gallery/parts/overlay-frames.jsx` `CategoryEditFrame` | `dialog.rs::draw_rename_popup`(+`RenameTarget::NewCategory`/`CategoryName`, 라이브 검증) | `workspace-categories` "Create / rename" · "Validation error" (`category_dialogs.rs::edit_dialog`, 같은 공용 rename view) |
 | `gallery/parts/overlay-frames.jsx` `CategoryDeleteFrame` | `popup/confirm_delete_category.rs::draw_confirm_delete_category` | `workspace-categories` "Delete confirm" (`category_dialogs.rs::delete_confirm`) |
 
 **갤러리 vs 본체 차이**: 본체 컨텍스트 메뉴는 OS native(`show_context_menu`)라 같은 함수를 호출할 수 없다.
-갤러리 `sidebar-context-menu`는 시안의 대상별 다섯 메뉴를 공용 메뉴 항목으로 옮긴 정적 사본이다. 시안과
-본체 모두 "카테고리로 이동"을 하위 메뉴 없이 비활성 머리글로 두고, 그 아래에 현재 카테고리를 뺀 대상
-카테고리를 평면 나열한다. 나머지는 Theme 토큰으로 시각만 재현하며 상태(접힘/빈 카테고리/검증 에러)는
+갤러리 `sidebar-context-menu`는 시안의 대상별 여섯 메뉴를 공용 메뉴 항목으로 옮긴 정적 사본이다. 시안과
+본체 모두 "카테고리로 이동"이 하위 메뉴를 여는 부모이고, 현재 카테고리를 뺀 대상 카테고리는 그 하위
+메뉴에만 있다. 대상이 없으면 부모가 비활성으로 남는다. 다만 GTK 메뉴를 열 수 없는 Linux 환경에서는 본체가
+직접 그리는 메뉴가 비활성 머리글과 평면 대상 목록을 보인다([하위 메뉴](../../dev-guide/context-menu.md#하위-메뉴)).
+OS 메뉴에서는 펼침과 배치를 OS가 맡으므로 갤러리의 펼친 모습(`widgets/menu_submenu.rs`)은 행 구성만
+보인다. 나머지는 Theme 토큰으로 시각만 재현하며 상태(접힘/빈 카테고리/검증 에러)는
 mock 데이터로 주입한다. 앵커 메뉴 팝업(Tools 메뉴·컨텍스트 메뉴 예제)의 틀은 메뉴
 컨테이너 토큰(`menu-bg`·`menu-border`·`menu-radius`)이고 안쪽 둘레는 네 변 모두 `popup-content-margin`이다.
 
