@@ -6,13 +6,11 @@
 
 #[path = "windows_icon.rs"]
 mod icon;
+#[path = "windows_tree.rs"]
+mod tree;
 
 use windows::Win32::Foundation::{HWND, POINT};
-use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, MF_ENABLED, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-};
-use windows::core::PCWSTR;
+use windows::Win32::UI::WindowsAndMessaging::{TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::{MenuItem, MenuOutcome};
@@ -42,48 +40,16 @@ fn show_context_menu_sync(
         _ => return None,
     };
 
+    // 메뉴·라벨·아이콘은 이 값이 함께 소유하고 TrackPopupMenu가 돌아온 뒤 Drop에서 해제한다.
+    let menu = tree::PopupMenu::build(hwnd, items)
+        .inspect_err(|e| tracing::warn!("native context menu: {e}"))
+        .ok()?;
+
     // SAFETY: 네이티브 컨텍스트 메뉴는 winit 윈도우의 main thread (winit event loop)
     // 에서만 호출된다 (PendingNativeMenu 패턴, docs/dev-guide/context-menu.md 참조).
-    // hwnd는 위에서 RawWindowHandle::Win32에서 가져온 활성 윈도우 핸들이고, AppendMenuW에
-    // 넘기는 PCWSTR은 `label_bufs`에 보관된 Vec<u16>의 포인터이며, `label_bufs`는 이
-    // unsafe 블록 전체(TrackPopupMenu, DestroyMenu 호출 포함)가 끝날 때까지 살아있다 —
-    // Win32의 문서화되지 않은 내부 복사 관례에 기대지 않는다. DestroyMenu는 마지막에
-    // 호출 (아래 정리부).
+    // hwnd는 위에서 RawWindowHandle::Win32에서 가져온 활성 윈도우 핸들이고, 메뉴 핸들은
+    // `menu`가 이 블록 뒤까지 소유한다.
     unsafe {
-        let hmenu = CreatePopupMenu().ok()?;
-
-        let mut bitmaps = Vec::new();
-        let mut label_bufs: Vec<Vec<u16>> = Vec::new();
-        for item in items {
-            if item.is_separator() {
-                if let Err(e) = AppendMenuW(hmenu, MF_SEPARATOR, 0, PCWSTR::null()) {
-                    tracing::warn!("AppendMenuW separator failed: {e}");
-                }
-            } else {
-                let flags = MF_STRING | if item.enabled { MF_ENABLED } else { MF_GRAYED };
-                // Encode label as null-terminated UTF-16.
-                // 탭 뒤 글자는 Win32 메뉴가 항목 오른쪽 단축키 열에 그린다.
-                let text = match &item.shortcut {
-                    Some(shortcut) => format!("{}\t{}", item.label, shortcut.display),
-                    None => item.label.clone(),
-                };
-                label_bufs.push(text.encode_utf16().chain(std::iter::once(0)).collect());
-                let wide_ptr = label_bufs.last().unwrap().as_ptr();
-                if let Err(e) = AppendMenuW(hmenu, flags, item.id as usize, PCWSTR(wide_ptr)) {
-                    tracing::warn!("AppendMenuW item '{}' failed: {e}", item.label);
-                    continue;
-                }
-                if let Some(glyph) = item.icon {
-                    match icon::MenuBitmap::new(glyph, hwnd, item.enabled)
-                        .and_then(|bitmap| bitmap.attach(hmenu, item.id))
-                    {
-                        Ok(bitmap) => bitmaps.push(bitmap),
-                        Err(e) => tracing::warn!("native menu icon: {e}"),
-                    }
-                }
-            }
-        }
-
         // Convert client coordinates to screen coordinates.
         let mut pt = POINT {
             x: x as i32,
@@ -94,7 +60,7 @@ fn show_context_menu_sync(
         }
 
         let selected = TrackPopupMenu(
-            hmenu,
+            menu.handle(),
             TPM_RETURNCMD | TPM_RIGHTBUTTON,
             pt.x,
             pt.y,
@@ -103,12 +69,7 @@ fn show_context_menu_sync(
             None,
         );
 
-        if let Err(e) = DestroyMenu(hmenu) {
-            tracing::warn!("DestroyMenu failed: {e}");
-            // 파괴에 실패한 메뉴가 빌린 bitmap을 계속 가리킬 수 있어 조기 해제를 피한다.
-            std::mem::forget(bitmaps);
-        }
-
+        // TPM_RETURNCMD는 하위 메뉴에서 고른 항목의 id도 돌려준다. 부모 행은 고를 수 없다.
         let id = selected.0 as u32;
         if id == 0 { None } else { Some(id) }
     }

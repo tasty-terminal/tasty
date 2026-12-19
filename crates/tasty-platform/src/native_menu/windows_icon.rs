@@ -56,7 +56,8 @@ impl MenuBitmap {
         }
         Ok(bitmap)
     }
-    pub fn attach(self, menu: HMENU, id: u32) -> anyhow::Result<Self> {
+    /// 위치로 항목을 찾는다. 하위 메뉴를 여는 행은 명령 id가 없다.
+    pub fn attach(self, menu: HMENU, position: u32) -> anyhow::Result<Self> {
         let info = MENUITEMINFOW {
             cbSize: std::mem::size_of::<MENUITEMINFOW>() as u32,
             fMask: MIIM_BITMAP,
@@ -65,7 +66,7 @@ impl MenuBitmap {
         };
         // SAFETY: 호출자가 소유한 메뉴 항목에 이 객체가 살아 있는 동안 bitmap을 빌려 준다.
         unsafe {
-            SetMenuItemInfoW(menu, id, false, &info)?;
+            SetMenuItemInfoW(menu, position, true, &info)?;
         }
         Ok(self)
     }
