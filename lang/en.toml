@@ -6825,6 +6825,9 @@ help = "Format: table | json | dot. Default: table (parent ID table). The table 
 about = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds"
 long = "Submit a stored workflow run: jobs, each one task graph, that open when the jobs they need have finished and their start condition holds.\n\nThe whole run is validated first and stored in one atomic write; a run that fails validation stores nothing. Root jobs open right after the run is stored. Run and agent commands without a `workspace_id` get `--workspace`, as in `task-graph-submit`."
 
+[cli.help._root.agent.workflow-submit.arg.dry_run]
+help = "Validate without storing or executing the workflow"
+
 [cli.help._root.agent.workflow-submit.arg.workspace_id]
 help = "Workspace id (focus-independent — required)"
 
@@ -6848,6 +6851,9 @@ help = "Run only this task, one the workflow declares under `tasks`. Its input f
 
 [cli.help._root.agent.workflow-run]
 about = "Run a saved workflow definition. Works like `workflow-submit` with the file that `workflow-def-save` stored"
+
+[cli.help._root.agent.workflow-run.arg.dry_run]
+help = "Validate without storing or executing the workflow"
 
 [cli.help._root.agent.workflow-run.arg.workspace_id]
 help = "Workspace id (focus-independent — required)"

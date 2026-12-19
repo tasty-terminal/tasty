@@ -6938,6 +6938,9 @@ help = "格式：table | json | dot。默认值：table（父 ID 表）。表中
 about = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开"
 long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n先校验整个运行，再以一次原子写入保存；校验失败时不保存任何内容。没有前置 job 的 job 在保存后立即打开。没有 `workspace_id` 的 run 和 agent 命令会获得 `--workspace`，与 `task-graph-submit` 相同。"
 
+[cli.help._root.agent.workflow-submit.arg.dry_run]
+help = "仅验证工作流，不存储也不运行"
+
 [cli.help._root.agent.workflow-submit.arg.workspace_id]
 help = "工作区 ID（不依赖焦点，必填）"
 
@@ -6961,6 +6964,9 @@ help = "只运行工作流在 `tasks` 中声明的这一个任务。它的输入
 
 [cli.help._root.agent.workflow-run]
 about = "运行已保存的工作流定义。相当于用 `workflow-def-save` 保存的文件执行 `workflow-submit`"
+
+[cli.help._root.agent.workflow-run.arg.dry_run]
+help = "仅验证工作流，不存储也不运行"
 
 [cli.help._root.agent.workflow-run.arg.workspace_id]
 help = "工作区 ID（与焦点无关，必填）"

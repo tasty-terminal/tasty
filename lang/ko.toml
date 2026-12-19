@@ -6725,6 +6725,9 @@ help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). �
 about = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다"
 long = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다.\n\n실행 전체를 먼저 검증하고 원자적 쓰기 한 번으로 저장합니다. 검증에 실패하면 아무것도 저장하지 않습니다. 앞선 job 이 없는 job 은 저장 직후 열립니다. `workspace_id` 가 없는 run·agent 명령에는 `task-graph-submit` 처럼 `--workspace` 를 넣습니다."
 
+[cli.help._root.agent.workflow-submit.arg.dry_run]
+help = "워크플로를 저장하거나 실행하지 않고 검증만 합니다"
+
 [cli.help._root.agent.workflow-submit.arg.workspace_id]
 help = "워크스페이스 id (포커스 무관 — 필수)"
 
@@ -6748,6 +6751,9 @@ help = "워크플로가 `tasks` 에 선언한 이 작업 하나만 실행한다.
 
 [cli.help._root.agent.workflow-run]
 about = "저장한 워크플로 정의를 실행합니다. `workflow-def-save` 가 저장한 파일로 `workflow-submit` 을 하는 것과 같습니다"
+
+[cli.help._root.agent.workflow-run.arg.dry_run]
+help = "워크플로를 저장하거나 실행하지 않고 검증만 합니다"
 
 [cli.help._root.agent.workflow-run.arg.workspace_id]
 help = "워크스페이스 ID (포커스와 무관, 필수)"
