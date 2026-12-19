@@ -49,6 +49,21 @@ impl Book {
     pub(super) fn contains(&self, id: WindowId) -> bool {
         self.open.contains_key(&id)
     }
+
+    /// `owner`가 주인인 열린 플러그인 창.
+    pub(super) fn owned_by(&self, owner: WindowId) -> impl Iterator<Item = WindowId> + '_ {
+        self.open
+            .iter()
+            .filter_map(move |(&child, (_, of))| (*of == Some(owner)).then_some(child))
+    }
+
+    /// 열린 창 `child`를 `owner`가 주인인 플러그인 창으로 적는다.
+    // 쓰는 시험(window_access_role_tests)이 Linux에서만 컴파일된다.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn own_for_test(&mut self, child: WindowId, owner: Option<WindowId>) {
+        let key = ("com.example.viewer".to_owned(), "document".to_owned());
+        self.open.insert(child, (key, owner));
+    }
 }
 
 impl App {
@@ -284,12 +299,7 @@ impl App {
     pub(crate) fn plugin_window_closed(&mut self, id: WindowId) {
         self.plugin_windows.open.remove(&id);
 
-        let children: Vec<_> = self
-            .plugin_windows
-            .open
-            .iter()
-            .filter_map(|(&child, (_, owner))| (*owner == Some(id)).then_some(child))
-            .collect();
+        let children: Vec<_> = self.plugin_windows.owned_by(id).collect();
         for wid in children {
             self.close_or_cancel_plugin(wid, tasty_plugin_protocol::LifecycleReason::OwnerClosed);
         }

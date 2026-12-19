@@ -344,3 +344,34 @@ fn last_group_refuses_ipc_close() {
         assert_eq!(app.workspace_window_count(), 2);
     });
 }
+
+/// 대상이 주인인 플러그인 창은 함께 닫히므로 남는 창이 아니다. 주인이 없는 플러그인 창과 다른 창이 주인인
+/// 플러그인 창은 남는다.
+#[test]
+fn owned_plugin_windows_do_not_keep_the_app_open() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "owned_plugin_windows_do_not_keep_the_app_open",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY, MAIN, MAIN], 0, |app, ids, _| {
+        let [main, display, viewer, nested] = ids else {
+            unreachable!()
+        };
+        app.set_display_link(*display, Some(*main)).unwrap();
+        app.plugin_windows.own_for_test(*viewer, Some(*main));
+        app.plugin_windows.own_for_test(*nested, Some(*viewer));
+        assert_eq!(app.remaining_workspace_windows_after_close(*main), 0);
+        assert_eq!(app.remaining_workspace_windows_after_close(*viewer), 2);
+        let refused = window_close(app, *main);
+        assert_eq!(refused["error"]["code"], -32000, "{refused}");
+        assert_eq!(app.workspace_window_count(), 4);
+        // 연결된 디스플레이 창이 주인인 플러그인 창도 함께 닫힌다.
+        app.plugin_windows.own_for_test(*viewer, Some(*display));
+        assert_eq!(app.remaining_workspace_windows_after_close(*main), 0);
+        // 주인이 없는 플러그인 창은 메인 창을 닫아도 남는다.
+        app.plugin_windows.own_for_test(*viewer, None);
+        assert_eq!(app.remaining_workspace_windows_after_close(*main), 2);
+    });
+}

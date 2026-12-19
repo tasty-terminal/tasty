@@ -953,7 +953,7 @@ WebView에서 복사를 제공하고, 로컬 mesh에서 플러그인이 기여�
 {"id":"document","kind":"viewer","title_i18n_key":"viewer.document","default_size":[900,640],"min_size":[480,320],"resizable":true,"multi_instance":false,"owner":"window"}
 ```
 
-크기는 논리 픽셀 단위다. 생략하면 본체 새 창의 크기를 쓴다. `owner`의 기본값은 `none`이다. `window`이면 요청을 받은 창을 닫을 때 함께 닫힌다. 같은 ID로 선언을 다시 보내면 앞으로 여는 창에 적용된다. `window.undeclare`는 `{"id":"document"}`를 받아 새로 열기를 중단한다.
+크기는 논리 픽셀 단위다. 생략하면 본체 새 창의 크기를 쓴다. `owner`의 기본값은 `none`이다. `window`이면 요청을 받은 창을 닫을 때 함께 닫힌다. 함께 닫힐 플러그인 창만 남는 메인 창을 닫으면 마지막 창을 닫을 때와 같은 종료 절차(닫기 동작 설정)를 따른다. 같은 ID로 선언을 다시 보내면 앞으로 여는 창에 적용된다. `window.undeclare`는 `{"id":"document"}`를 받아 새로 열기를 중단한다.
 
 `host.open_window("document", json!({"file":path}))`는 창 ID를 돌려준다. 응답 시점에 첫 surface 준비는 진행 중일 수 있다. 명령을 처리하는 동안 SDK가 현재 요청 번호를 함께 보내면 호스트가 입력 출처를 확인한다. 다른 스레드나 타이머에서 열면 포커스를 옮기지 않는다. 단일 인스턴스에서 다시 열면 같은 ID를 돌려주며 기존 문서 내용은 유지한다.
 

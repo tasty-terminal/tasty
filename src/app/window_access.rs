@@ -421,10 +421,31 @@ impl App {
         )
     }
 
-    /// `target`을 닫은 뒤 남는 작업 공간 창 수. `target`이 작업 공간 창이면 1을 뺀다.
+    /// `target`을 닫은 뒤 남는 작업 공간 창 수. `target`과 함께 닫히는 창은 세지 않는다.
     pub(crate) fn remaining_workspace_windows_after_close(&self, target: WindowId) -> usize {
-        view::main::role::remaining_after_close(target, &self.window_roles())
-            .saturating_sub(self.linked_windows(target).len())
+        view::main::role::remaining_after_close(
+            &self.windows_closing_with(target),
+            &self.window_roles(),
+        )
+    }
+
+    /// `target`과, `target`을 닫으면 이어서 닫히는 창: 연결된 디스플레이 창과 닫히는 창이 주인인 플러그인 창.
+    fn windows_closing_with(&self, target: WindowId) -> Vec<WindowId> {
+        let mut closing = vec![target];
+        let mut next = 0;
+        while let Some(&window) = closing.get(next) {
+            next += 1;
+            let followers = self
+                .linked_windows(window)
+                .into_iter()
+                .chain(self.plugin_windows.owned_by(window));
+            for follower in followers {
+                if !closing.contains(&follower) {
+                    closing.push(follower);
+                }
+            }
+        }
+        closing
     }
 
     /// 닫기 요청(일반·halt)의 입구 판정. `target`이 창 맵에 없으면(이미 닫힌 창의 늦은 `CloseWindow`, IPC

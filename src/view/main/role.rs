@@ -86,14 +86,14 @@ pub(crate) fn focus_after_close<W: Copy>(windows: &[(W, Option<WindowRole>)]) ->
         .or_else(|| first_in(RoleScope::Workspace, windows.iter().copied()))
 }
 
-/// `target`을 닫은 뒤 남는 작업 공간 창 수. `target`이 작업 공간 창이 아니면 작업 공간 창 수 그대로다.
+/// `closing`을 모두 닫은 뒤 남는 작업 공간 창 수. 작업 공간 창이 아닌 창은 세지 않는다.
 pub(crate) fn remaining_after_close<W: PartialEq>(
-    target: W,
+    closing: &[W],
     windows: &[(W, Option<WindowRole>)],
 ) -> usize {
     windows
         .iter()
-        .filter(|(id, role)| *id != target && RoleScope::Workspace.admits(*role))
+        .filter(|(id, role)| !closing.contains(id) && RoleScope::Workspace.admits(*role))
         .count()
 }
 

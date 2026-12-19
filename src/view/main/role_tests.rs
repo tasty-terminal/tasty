@@ -73,11 +73,12 @@ fn last_main_cascade_still_parks_with_display_open() {
 }
 
 #[test]
-fn remaining_after_close_drops_only_a_workspace_target() {
+fn remaining_after_close_drops_only_closing_workspace_windows() {
     let windows = [(1, MAIN), (2, DISPLAY), (4, OTHER)];
-    assert_eq!(remaining_after_close(1, &windows), 1);
-    assert_eq!(remaining_after_close(2, &windows), 1);
+    assert_eq!(remaining_after_close(&[1], &windows), 1);
+    assert_eq!(remaining_after_close(&[2], &windows), 1);
     // 작업 공간 창이 아닌 대상은 빼지 않는다.
-    assert_eq!(remaining_after_close(4, &windows), 2);
-    assert_eq!(remaining_after_close(2, &[(2, DISPLAY), (4, OTHER)]), 0);
+    assert_eq!(remaining_after_close(&[4], &windows), 2);
+    assert_eq!(remaining_after_close(&[2], &[(2, DISPLAY), (4, OTHER)]), 0);
+    assert_eq!(remaining_after_close(&[1, 2], &windows), 0);
 }

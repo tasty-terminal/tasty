@@ -23,6 +23,12 @@
 
 - 원격 워크스페이스의 workflow 그래프도 [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)과 그 이유를 보인다. 원격 쪽 Tasty도 이 버전 이상이어야 한다.
 
+### Changed
+
+- 워크스페이스 우클릭 메뉴의 ["카테고리로 이동"](docs/features/workspace-category/index.md)이 하위 메뉴로 펼쳐진다. 카테고리가 늘어도 메뉴가 길어지지 않으며, 옮길 다른 카테고리가 없으면 비활성으로 보인다. GTK 메뉴를 열 수 없는 Linux 환경에서는 전과 같이 비활성 머리글과 [평면 목록](docs/dev-guide/context-menu.md#하위-메뉴)으로 보인다.
+- [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)의 외관 단계에서 테마를 고르면 완료하기 전에 마법사가 바로 그 테마로 바뀐다. 다른 창과 저장된 설정은 완료할 때 바뀐다.
+- 플러그인 창과 [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)에서 OS 인증에 한 번 성공하면 그 창을 닫을 때까지 같은 창의 설치·재설치·승인·제거에 인증을 다시 요청하지 않는다. IPC와 CLI 요청은 지금처럼 [매번 인증을 요청한다](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조).
+
 ### Fixed
 
 - Linux에서 [우클릭 메뉴](docs/dev-guide/context-menu.md)를 30초 시간 제한에 맞닿아 닫으면 앱이 비정상 종료할 수 있던 문제를 고쳤다.
@@ -31,11 +37,7 @@
 - 원격 workflow 조회가 한 번 시간을 넘겨도 [workflow 그래프](docs/surfaces/workflow-graph/screens/graph.md#상태별-시각)와 목록이 사라지지 않고 마지막 내용을 유지한다.
 - 다른 워크스페이스로 전환해 가려진 [workflow 목록 팝업](docs/features/agent-collaboration/screens/workflow-list-popup.md#갱신과-비용)이 0.5초마다 창을 다시 그리던 문제를 고쳤다.
 - [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)에 이유가 여럿이면 workflow 그래프의 호버와 상세가 모두 보인다. 전에는 첫 이유만 보였다.
-### Changed
-
-- 워크스페이스 우클릭 메뉴의 ["카테고리로 이동"](docs/features/workspace-category/index.md)이 하위 메뉴로 펼쳐진다. 카테고리가 늘어도 메뉴가 길어지지 않으며, 옮길 다른 카테고리가 없으면 비활성으로 보인다. GTK 메뉴를 열 수 없는 Linux 환경에서는 전과 같이 비활성 머리글과 [평면 목록](docs/dev-guide/context-menu.md#하위-메뉴)으로 보인다.
-- [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)의 외관 단계에서 테마를 고르면 완료하기 전에 마법사가 바로 그 테마로 바뀐다. 다른 창과 저장된 설정은 완료할 때 바뀐다.
-- 플러그인 창과 [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)에서 OS 인증에 한 번 성공하면 그 창을 닫을 때까지 같은 창의 설치·재설치·승인·제거에 인증을 다시 요청하지 않는다. IPC와 CLI 요청은 지금처럼 [매번 인증을 요청한다](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조).
+- 메인 창과 그 창이 주인인 [플러그인 창](docs/dev-guide/plugin-development.md#플러그인-창)만 있을 때 메인 창을 닫으면 종료 확인 없이 모든 창이 닫히던 문제를 고쳤다. 이제 닫기 동작 설정을 따르고, `window.close`는 마지막 창을 닫을 때처럼 거절한다.
 
 ## [0.17.3] - 2026-12-19
 

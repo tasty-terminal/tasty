@@ -67,7 +67,7 @@ parked는 OS 최소화가 아니고 headless도 아니다. OS 최소화된 창�
 | 이전 조건 | 사건·조작 | 이후 | 실패·거절 | 다른 계층 영향 |
 |---|---|---|---|---|
 | — | 새 창 | parked engine이 있으면 가장 먼저 보관한 메인 창의 것을 이어받고(`unpark_first_main`), 없으면 새 engine. 디스플레이 창은 지정한 engine만 이어받고(`unpark_engine`) 플러그인 창은 이어받지 않는다 | — | 이어받은 engine의 workspace와 선택이 그대로 보인다 |
-| 플러그인 창이거나, [닫은 뒤 남는 창](../../architecture/multi-window.md#창-역할) 수가 1 이상. 이 수는 작업 공간 창에서 닫을 창 자체를 빼고, 거기에 연결된 디스플레이 창도 뺀 것이다 | 사용자 창 닫기, IPC `window.close` | View 제거, engine retiring. 연결된 디스플레이 창과 그 창이 주인인 플러그인 창도 함께 닫는다 | IPC는 플러그인 창이라도 남는 창 수가 0이면 거절한다 | 포커스 View였으면 남은 메인 창, 없으면 다른 MainView로 바꾼다 |
+| 플러그인 창이거나, [닫은 뒤 남는 창](../../architecture/multi-window.md#창-역할) 수가 1 이상. 이 수는 작업 공간 창에서 닫을 창과 함께 닫히는 창(연결된 디스플레이 창, 닫히는 창이 주인인 플러그인 창)을 뺀 것이다 | 사용자 창 닫기, IPC `window.close` | View 제거, engine retiring. 연결된 디스플레이 창과 그 창이 주인인 플러그인 창도 함께 닫는다 | IPC는 플러그인 창이라도 남는 창 수가 0이면 거절한다 | 포커스 View였으면 남은 메인 창, 없으면 다른 MainView로 바꾼다 |
 | 플러그인 창이 아니고, 위의 남는 창 수가 0 | 사용자 창 닫기 | 설정 `close_behavior`에 따라 종료, 최소화, 종료 확인 모달(`src/app/modal/quit.rs`) | 확인 모달을 만들 수 없으면 확인 없이 종료를 진행한다 | — |
 | 마지막 메인 창 | 마지막 workspace가 닫혀 View가 스스로 닫기 요청(`close_requested`) | engine을 park | — | 레이아웃 슬롯 유지 |
 | 다른 메인 창이 있거나 디스플레이 창 | 위와 같은 스스로 닫기 요청 | engine retiring | — | — |
