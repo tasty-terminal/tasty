@@ -579,16 +579,7 @@ fn foreach_preserves_mixed_results_and_references_in_input_order() {
             s.child_summaries(&batch, &view.children[&batch.attempt.as_ref().unwrap().id])
                 .unwrap()
         });
-        assert_eq!(refs.len(), 3);
-        assert_eq!(refs[1]["errors"][0]["exit_code"], 7);
-        assert_eq!(refs[1]["errors"][0]["stage"], "execution");
-        assert_eq!(
-            refs[1]["errors"][0]["location"],
-            "/jobs/0/graph/tasks/0/command"
-        );
-        assert_eq!(refs[1]["output_missing"][0]["reason"], "not_succeeded");
-        assert_eq!(refs[2]["state"], "succeeded");
-        assert!(refs.iter().all(|r| r.get("outputs").is_none()));
+        assert_mixed_child_summaries(&refs);
         if mode == "strict" {
             assert!(matches!(batch.state, TaskState::Failed { .. }));
             continue;
@@ -609,4 +600,18 @@ fn foreach_preserves_mixed_results_and_references_in_input_order() {
             assert!(values[0].get("outputs").is_none());
         }
     }
+}
+
+#[cfg(unix)]
+fn assert_mixed_child_summaries(refs: &[serde_json::Value]) {
+    assert_eq!(refs.len(), 3);
+    assert_eq!(refs[1]["errors"][0]["exit_code"], 7);
+    assert_eq!(refs[1]["errors"][0]["stage"], "execution");
+    assert_eq!(
+        refs[1]["errors"][0]["location"],
+        "/jobs/0/graph/tasks/0/command"
+    );
+    assert_eq!(refs[1]["output_missing"][0]["reason"], "not_succeeded");
+    assert_eq!(refs[2]["state"], "succeeded");
+    assert!(refs.iter().all(|r| r.get("outputs").is_none()));
 }
