@@ -100,6 +100,13 @@ impl WaitingScreen {
     }
 }
 
+/// 읽고 있는 목록.
+struct Loading {
+    result: Receiver<ListResult>,
+    /// 읽기 시작할 때까지 끝난 설치·제거의 수. 그 뒤에 끝난 것은 이 목록의 설치 기록에 없을 수 있다.
+    done_before: usize,
+}
+
 /// 끝난 설치·제거.
 #[derive(Clone)]
 struct Done {
@@ -132,16 +139,19 @@ thread_local! {
 }
 
 impl Changes {
-    /// 같은 폴더를 쓰는 화면의 것을 함께 쓰고, 없으면 새로 만든다. 열린 화면이 없는 동안 끝난 작업은 볼 화면이 없으므로
-    /// 테마 목록만 다시 읽고 결과는 버린다.
+    /// 같은 폴더를 쓰는 화면의 것을 함께 쓰고, 없으면 새로 만든다. 열린 화면이 없는 동안 끝난 작업은 테마 목록을 다시 읽고,
+    /// 설치·업데이트만 남겨 이 화면이 거두게 한다. 쓰고 있는 테마이면 새 색을 읽어야 한다. 실패와 제거는 버린다.
     fn join(dir: &std::path::Path, opened_with: &str) -> Rc<RefCell<Self>> {
         SHARED.with_borrow_mut(|shared| {
             if let Some(changes) = shared.as_ref().filter(|it| it.borrow().dir == dir) {
                 // 남은 하나는 `SHARED`의 것이다.
                 if Rc::strong_count(changes) == 1 {
                     let mut changes = changes.borrow_mut();
-                    changes.collect();
                     changes.done.clear();
+                    changes.collect();
+                    changes
+                        .done
+                        .retain(|done| matches!(done.outcome, Ok(Finished::Installed(_))));
                     changes.saved = opened_with.to_owned();
                 }
                 return changes.clone();
@@ -199,7 +209,7 @@ pub(crate) struct HubThemes {
     installed: Installed,
     /// 화면을 열 때 쓰던 테마. 취소하면 이 테마로 돌아가므로 제거하지 않는다.
     opened_with: String,
-    loading: Option<Receiver<ListResult>>,
+    loading: Option<Loading>,
     changes: Rc<RefCell<Changes>>,
     /// `changes`에서 이 화면의 번호.
     id: u64,
@@ -227,10 +237,13 @@ impl HubThemes {
 
     fn with_dir(address: HubAddress, dir: PathBuf, opened_with: String) -> Self {
         let changes = Changes::join(&dir, &opened_with);
+        let first = Rc::strong_count(&changes) == 2;
         let (id, seen) = {
             let mut changes = changes.borrow_mut();
             changes.next_id += 1;
-            (changes.next_id, changes.done.len())
+            // 첫 화면은 열린 화면이 없는 동안 끝난 설치를 본다. 나머지 하나는 `SHARED`의 것이다.
+            let seen = if first { 0 } else { changes.done.len() };
+            (changes.next_id, seen)
         };
         Self {
             store: InstalledThemes::new(dir.clone(), &address),
@@ -318,6 +331,11 @@ impl HubThemes {
         self.take_over(draft, ctx);
     }
 
+    /// 연 때의 테마가 제거되어 마법사의 바탕이 `theme`으로 바뀌었다. 취소해도 이 테마로 돌아간다.
+    pub(crate) fn set_opened_with(&mut self, theme: &str) {
+        self.opened_with = theme.to_owned();
+    }
+
     /// 테마 `theme`을 제거하는 중이다. 끝나야 그 테마로 저장할 수 있는지 안다.
     pub(crate) fn is_removing(&self, theme: &str) -> bool {
         let changes = self.changes.borrow();
@@ -337,6 +355,11 @@ impl HubThemes {
         if let Some(removal) = &mut running.removal {
             removal.before = draft.clone();
         }
+    }
+
+    /// 끝난 제거가 지운 테마. [`Self::selection_before_removal`]이 결과를 가져가기 전까지 있다.
+    pub(crate) fn removed_theme(&self) -> Option<&str> {
+        self.removal.as_ref().map(|it| it.theme_id.as_str())
     }
 
     /// 끝난 제거가 `selected`의 파일을 지웠으면 제거를 시작할 때의 외관 설정을 한 번 돌려준다. 되돌릴 수 있을 때
@@ -418,6 +441,7 @@ impl HubThemes {
             content,
             page: self.page,
             pages: self.pages,
+            locked: running.is_some(),
         };
         hub_themes(ui, theme, view, &mut self.query)
     }
@@ -444,9 +468,26 @@ impl HubThemes {
             Ok((themes, store.list()?))
         };
         match run("hub-theme-list", wake(ctx), work) {
-            Ok(result) => self.loading = Some(result),
+            Ok(result) => self.await_list(result),
             Err(error) => self.listing = Listing::Failed(error),
         }
+    }
+
+    fn await_list(&mut self, result: Receiver<ListResult>) {
+        self.loading = Some(Loading {
+            result,
+            done_before: self.changes.borrow().done.len(),
+        });
+    }
+
+    /// 목록과 함께 읽은 설치 기록보다 새 기록이 있거나 곧 오는지.
+    fn has_newer_record(&self, done_before: usize) -> bool {
+        let changes = self.changes.borrow();
+        // 이어받은 화면은 아직 기록이 없어, 진행 중인 작업이 끝날 때까지 목록의 것을 쓴다.
+        (changes.running.is_some() && !self.installed.is_empty())
+            || changes.done[done_before..]
+                .iter()
+                .any(|done| done.installed.is_some())
     }
 
     fn change(
@@ -511,12 +552,15 @@ impl HubThemes {
 
     /// 끝난 작업을 하나 거둔다. 영역이 보이지 않는 동안에도 화면을 그릴 때마다 부른다.
     pub(crate) fn poll(&mut self) -> Option<Finished> {
-        if let Some(result) = self.loading.as_ref().and_then(take) {
+        if let Some((result, done_before)) = self
+            .loading
+            .as_ref()
+            .and_then(|it| Some((take(&it.result)?, it.done_before)))
+        {
             self.loading = None;
             self.listing = match result.unwrap_or_else(|| Err(stopped())) {
                 Ok((page, installed)) => {
-                    // 설치·제거 중이면 그 결과가 더 새 기록을 가져온다. 이어받은 화면은 아직 기록이 없어 먼저 쓴다.
-                    if self.installed.is_empty() || self.changes.borrow().running.is_none() {
+                    if !self.has_newer_record(done_before) {
                         self.installed = installed;
                     }
                     self.page = page.page;
@@ -556,6 +600,10 @@ impl HubThemes {
         change: Change,
         removal: Option<Removal>,
     ) -> impl FnOnce(Result<Finished, HubError>) + use<> {
+        // 제거한 테마는 작업 뒤의 설치 기록에 없다.
+        let gone = removal.as_ref().map(|it| it.theme_id.clone());
+        let mut installed = self.installed.clone();
+        installed.retain(|_, theme| Some(&theme.theme_id) != gone.as_ref());
         let (tx, rx) = sync_channel(1);
         self.changes.borrow_mut().running = Some(Running {
             owner: self.id,
@@ -565,11 +613,19 @@ impl HubThemes {
             result: rx,
             screen: WaitingScreen::new(&egui::Context::default()),
         });
-        let installed = self.installed.clone();
         move |outcome| {
             tx.send((installed, outcome))
                 .expect("the change is still held");
         }
+    }
+
+    /// 작업 스레드 없이 목록을 읽는 중인 상태를 둔다. 돌려준 함수에 응답을 넣으면 거두기를 기다린다.
+    #[cfg(test)]
+    fn begin_load(&mut self) -> impl FnOnce(ListResult) + use<> {
+        let (tx, rx) = sync_channel(1);
+        self.listing = Listing::Loading;
+        self.await_list(rx);
+        move |result| tx.send(result).expect("the list is still awaited")
     }
 
     #[cfg(test)]

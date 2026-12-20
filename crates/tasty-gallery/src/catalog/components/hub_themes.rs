@@ -119,14 +119,9 @@ enum Sample {
 }
 
 /// 누른 것은 버린다.
-fn area(
-    ui: &mut egui::Ui,
-    th: &Theme,
-    heading: egui::RichText,
-    sample: Sample,
-    (page, pages): (u32, u32),
-    query: &str,
-) {
+fn area(ui: &mut egui::Ui, th: &Theme, heading: egui::RichText, case: &Case) {
+    let sample = case.sample;
+    let (page, pages) = case.pages;
     let lines = failure_lines();
     let rows = match sample {
         Sample::Rows(rows) => rows(&lines),
@@ -148,8 +143,9 @@ fn area(
         content,
         page,
         pages,
+        locked: case.changing_elsewhere || rows.iter().any(|row| row.busy.is_some()),
     };
-    hub_themes(ui, th, view, &mut query.to_owned());
+    hub_themes(ui, th, view, &mut case.query.to_owned());
 }
 
 struct Case {
@@ -157,6 +153,8 @@ struct Case {
     sample: Sample,
     pages: (u32, u32),
     query: &'static str,
+    /// 이 쪽에 없는 항목을 설치하거나 제거하는 중이다.
+    changing_elsewhere: bool,
 }
 
 const fn case(label: &'static str, sample: Sample) -> Case {
@@ -165,6 +163,7 @@ const fn case(label: &'static str, sample: Sample) -> Case {
         sample,
         pages: (1, 1),
         query: "",
+        changing_elsewhere: false,
     }
 }
 
@@ -191,7 +190,7 @@ fn cases(ui: &mut egui::Ui, theme: &Theme, spec_id: &'static str, cases: &[Case]
                                 let heading = egui::RichText::new(t("hub.themes.title"))
                                     .strong()
                                     .color(th.text_primary());
-                                area(ui, &th, heading, case.sample, case.pages, case.query);
+                                area(ui, &th, heading, case);
                             });
                         });
                     });
@@ -323,6 +322,11 @@ pub fn draw_rows(ui: &mut egui::Ui, theme: &Theme) {
                 )
             },
             case("installing", Sample::Rows(installing)),
+            Case {
+                pages: (2, 3),
+                changing_elsewhere: true,
+                ..case("a theme on another page changes", Sample::Rows(every_state))
+            },
             case("failed", Sample::Rows(failed)),
         ],
     );
@@ -340,7 +344,7 @@ pub fn draw_rows(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "buttons",
-                "Install, Update, Try again: secondary sm · Remove: ghost sm · disabled in every row while one is busy",
+                "Install, Update, Try again: secondary sm · Remove: ghost sm · disabled in every row while any theme changes, on this page or not",
             ),
             (
                 "in use",
@@ -436,6 +440,6 @@ fn setup(ui: &mut egui::Ui, th: &Theme, sample: Sample) {
         hub_themes_rule(ui, th);
         ui.add_space(gap);
         let heading = egui::RichText::new(t("hub.themes.title"));
-        area(ui, th, heading, sample, (1, 1), "");
+        area(ui, th, heading, &case("", sample));
     });
 }

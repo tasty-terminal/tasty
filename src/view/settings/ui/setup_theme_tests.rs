@@ -152,7 +152,7 @@ fn a_removal_started_in_settings_ends_in_the_wizard_too() {
     assert_eq!(done.theme_overrides, start.theme_overrides);
 }
 
-/// 제거하는 동안 고른 ocean을 초안에 둔 채 마법사를 열었다가 취소해도 초안은 앞서 고른 테마와 색으로 돌아간다. 테마
+/// 제거하는 동안 고른 ocean을 초안에 둔 채 마법사를 열었다가 취소하거나 완료하면 앞서 고른 테마와 색으로 돌아간다. 테마
 /// 목록이 프로세스 전역이라 혼자 돈다.
 #[test]
 fn a_draft_on_a_theme_removed_during_the_wizard_returns_to_the_earlier_one() {
@@ -171,17 +171,66 @@ fn a_draft_on_a_theme_removed_during_the_wizard_returns_to_the_earlier_one() {
         window.open_wizard();
         std::fs::remove_file(&ocean).expect("remove");
         end(Ok(Finished::Removed));
-        if finishes {
-            assert_eq!(finish_open(&mut window).theme, LATTE);
-            continue;
-        }
-        window.pass(Vec::new());
-        window.cancel_wizard();
-        window.pass(Vec::new());
-        assert_eq!(draft(&mut window).theme, LATTE);
-        assert_eq!(draft(&mut window).theme_base.base, start.theme_base.base);
-        assert_eq!(draft(&mut window).theme_overrides, start.theme_overrides);
+        let done = if finishes {
+            finish_open(&mut window)
+        } else {
+            window.pass(Vec::new());
+            window.cancel_wizard();
+            window.pass(Vec::new());
+            draft(&mut window).clone()
+        };
+        let case = format!("finishes {finishes}");
+        assert_eq!(done.theme, LATTE, "{case}");
+        assert!(done.theme_is_light, "{case}");
+        assert_eq!(done.theme_base.base, start.theme_base.base, "{case}");
+        assert_eq!(done.theme_overrides, start.theme_overrides, "{case}");
     }
+}
+
+/// 초안이 제거 중인 ocean일 때 연 마법사에서 다른 테마를 골라 둔 동안 제거가 끝나면, 고른 테마는 그대로이고 앞서 고른
+/// 테마로 돌아가면 고친 색도 돌아온다. 테마 목록이 프로세스 전역이라 혼자 돈다.
+#[test]
+fn a_theme_removed_while_the_wizard_shows_another_gives_back_the_earlier_colors() {
+    if rerun_alone(
+        module_path!(),
+        "a_theme_removed_while_the_wizard_shows_another_gives_back_the_earlier_colors",
+    ) {
+        return;
+    }
+    let _home = IsolatedHome::new();
+    let start = edited(LATTE);
+    let mut failed = Vec::new();
+    for (during, after) in [(MOCHA, None), (MOCHA, Some(LATTE)), (LATTE, None)] {
+        let ocean = write_ocean("#102331");
+        let (mut window, end) = removing_ocean(&start);
+        tasty_themes::apply_theme(draft(&mut window), "ocean");
+        window.open_wizard();
+        let setup = window.state.setup.as_mut().expect("wizard");
+        setup.pick_theme_for_test(during);
+        window.pass(Vec::new());
+        std::fs::remove_file(&ocean).expect("remove");
+        end(Ok(Finished::Removed));
+        window.pass(Vec::new());
+        let setup = window.state.setup.as_mut().expect("wizard");
+        if let Some(after) = after {
+            setup.pick_theme_for_test(after);
+        }
+        let done = finish_open(&mut window);
+        let case = format!("{during} then {after:?}");
+        let theme = after.unwrap_or(during);
+        assert_eq!(done.theme, theme, "{case}");
+        let expected = if theme == LATTE {
+            start.clone()
+        } else {
+            plain(theme)
+        };
+        assert_eq!(done.theme_is_light, expected.theme_is_light, "{case}");
+        assert_eq!(done.theme_base.base, expected.theme_base.base, "{case}");
+        if done.theme_overrides != expected.theme_overrides {
+            failed.push(case);
+        }
+    }
+    assert!(failed.is_empty(), "other edited colors: {failed:?}");
 }
 
 /// 열린 마법사를 그대로 완료해 저장될 외관 설정을 돌려준다.
@@ -308,12 +357,7 @@ fn a_reopened_window_waits_for_the_removal_left_by_the_closed_one() {
             let mut window = Window::open();
             window.settings.appearance = saved.clone();
             if opens == "wizard alone" {
-                window.state.setup_only = true;
-                window.state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
-                    &egui::Context::default(),
-                    window.settings.clone(),
-                    &window.state.os_auth,
-                )));
+                show_only_the_wizard(&mut window);
             }
             window.pass(Vec::new());
             if opens == "settings" {
@@ -344,6 +388,69 @@ fn a_reopened_window_waits_for_the_removal_left_by_the_closed_one() {
             }
         }
     }
+}
+
+/// 설정 창을 거치지 않고 마법사만 연 창으로 만든다.
+fn show_only_the_wizard(window: &mut Window) {
+    window.state.setup_only = true;
+    window.state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
+        &egui::Context::default(),
+        window.settings.clone(),
+        &window.state.os_auth,
+    )));
+}
+
+/// 창이 모두 닫힌 동안 쓰고 있는 ocean의 업데이트가 끝나면 다음에 연 창이 새 기본색을 저장하고 고친 색은 남긴다. 다른
+/// 테마의 설치가 끝났으면 밖에서 고친 ocean의 색을 읽지 않는다. 테마 목록이 프로세스 전역이라 혼자 돈다.
+#[test]
+fn an_update_that_ends_while_no_window_is_open_changes_the_next_draft_colors() {
+    if rerun_alone(
+        module_path!(),
+        "an_update_that_ends_while_no_window_is_open_changes_the_next_draft_colors",
+    ) {
+        return;
+    }
+    let _home = IsolatedHome::new();
+    let mut failed = Vec::new();
+    for installed in ["ocean", "dune"] {
+        for opens in ["settings", "wizard in settings", "wizard alone"] {
+            write_ocean("#102331");
+            let start = edited("ocean");
+            let mut closed = window(start.clone(), start.clone());
+            let hub = closed.state.hub_themes.as_mut().expect("hub area");
+            let end = hub.begin_install();
+            drop(closed);
+            write_ocean("#405060");
+            let updated = edited("ocean");
+            end(Ok(Finished::Installed(installed.into())));
+
+            let mut window = Window::open();
+            window.settings.appearance = start.clone();
+            if opens == "wizard alone" {
+                show_only_the_wizard(&mut window);
+            }
+            window.pass(Vec::new());
+            let done = match opens {
+                "settings" => {
+                    assert_eq!(window.click("button.save"), Some(true));
+                    window.settings.appearance.clone()
+                }
+                "wizard in settings" => finish(&mut window, None),
+                _ => finish_open(&mut window),
+            };
+            let expected = if installed == "ocean" {
+                &updated
+            } else {
+                &start
+            };
+            assert_eq!(done.theme, "ocean", "{installed}, {opens}");
+            assert_eq!(done.theme_overrides, start.theme_overrides);
+            if done.theme_base != expected.theme_base {
+                failed.push(format!("{installed}, {opens}: {:?}", done.theme_base.base));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
 }
 
 /// 창이 모두 닫힌 동안 끝난 작업은 나중에 연 창의 선택을 바꾸거나 실패로 보이지 않는다. 테마 목록은 새로 읽는다. 테마

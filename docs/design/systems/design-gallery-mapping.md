@@ -1662,6 +1662,7 @@ tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardPanel과
 - 영역 제목은 앱의 같은 화면에 있는 다른 제목의 글자를 따른다. 설정에서는 body 크기 `text-primary`, 마법사에서는 기본 라벨이다.
 - 설정의 테마 카드는 2열이 아니라 한 줄에 하나다. 카드 순서는 설치 순서가 아니라 이름 순서다.
 - 작업 중 표시는 공용 `busy_caption`이며 스피너와 글자 사이가 `space-sm`이다.
+- 진행 중인 항목이 없는 쪽의 표본(`a theme on another page changes`)은 앱 갤러리에만 있다. 버튼은 디자인의 비활성 모양 그대로다.
 
 ## 설치 승인 복구
 

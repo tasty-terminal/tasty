@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::path::PathBuf;
 
+use tasty_settings::AppearanceSettings;
+
 use crate::settings::{KeybindingSettings, PluginSettingValue, Settings};
 
 /// 마법사 단계. 순서는 [`SetupStep::ORDER`]다.
@@ -257,6 +259,14 @@ enum CommitState {
     },
 }
 
+/// 테마의 id, 기본색, 밝기와 사용자가 고친 색을 옮긴다.
+pub(super) fn copy_theme(from: &AppearanceSettings, to: &mut AppearanceSettings) {
+    to.theme.clone_from(&from.theme);
+    to.theme_base.clone_from(&from.theme_base);
+    to.theme_overrides.clone_from(&from.theme_overrides);
+    to.theme_is_light = from.theme_is_light;
+}
+
 /// 마법사 한 번의 진행 상태.
 #[derive(Debug, Clone)]
 pub(crate) struct SetupWizard {
@@ -321,6 +331,14 @@ impl SetupWizard {
         Ok(())
     }
 
+    /// 연 때의 테마와 색을 `appearance`의 것으로 바꾼다. 연 때의 테마가 없어졌을 때 쓴다. 골라 둔 다른 테마는 남는다.
+    pub(crate) fn replace_opened_theme(&mut self, appearance: &AppearanceSettings) {
+        copy_theme(appearance, &mut self.base.appearance);
+        let base = &self.base;
+        self.edits
+            .retain(|key, edit| *key != EditKey::Theme || !edit.holds_in(base));
+    }
+
     /// 연 때의 값에 편집을 덮은 값. 단계 화면이 현재 값을 보이는 데 쓴다.
     pub(crate) fn preview(&self) -> Settings {
         let mut settings = self.base.clone();
@@ -350,17 +368,19 @@ impl SetupWizard {
         }
     }
 
-    /// 소유자의 최신값 위에 편집한 필드만 덮고, 런타임 검사를 통과하면 완료 저장을 넣는다.
-    /// 결과는 [`Self::on_commit_result`]로 받는다.
+    /// 소유자의 최신값 위에 편집한 필드만 덮고, 런타임 검사를 통과하면 완료 저장을 넣는다. 편집은 테마의 id만
+    /// 덮으므로 저장할 테마와 색은 `put_theme`이 넣는다. 결과는 [`Self::on_commit_result`]로 받는다.
     pub(crate) fn commit(
         &mut self,
         owner: &mut dyn SettingsOwnerPort,
+        put_theme: impl FnOnce(&mut AppearanceSettings),
     ) -> Result<CommitTicket, CommitError> {
         if self.is_pending() {
             return Err(CommitError::Busy);
         }
         let mut settings = owner.latest();
         self.apply_edits(&mut settings);
+        put_theme(&mut settings.appearance);
         settings.validate_runtime().map_err(CommitError::Invalid)?;
         let id = owner
             .submit_wizard(settings.clone())

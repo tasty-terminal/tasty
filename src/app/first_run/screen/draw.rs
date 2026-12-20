@@ -302,18 +302,37 @@ impl Screen {
     }
     /// 저장을 기다리는 동안 끝난 제거는 그대로 두었다가, 저장이 되지 않아 마법사가 남으면 그때 되돌린다.
     fn leave_removed_theme(&mut self, ctx: &egui::Context) {
-        let selected = self.wizard.preview().appearance.theme;
-        let restored = self
-            .hub
-            .as_mut()
-            .and_then(|hub| hub.selection_before_removal(&selected));
-        if let Some(mut before) = restored {
-            // 되돌아갈 테마의 파일도 없으면 설정 창과 같은 대체 테마를 고른다.
-            let theme = before.theme.clone();
-            tasty_themes::preview_theme(&mut before, &theme);
+        let Some(hub) = &mut self.hub else {
+            return;
+        };
+        // 연 때의 테마가 없어졌으면 지금 다른 테마를 골라 두었어도 바탕을 바꿔야 한다.
+        let opened = hub.removed_theme() == Some(self.opened_theme.as_str());
+        let used = if opened {
+            self.opened_theme.clone()
+        } else {
+            self.wizard.preview().appearance.theme
+        };
+        let Some(mut before) = hub.selection_before_removal(&used) else {
+            return;
+        };
+        // 되돌아갈 테마의 파일도 없으면 설정 창과 같은 대체 테마를 고른다.
+        let (theme, overrides) = (before.theme.clone(), before.theme_overrides.clone());
+        tasty_themes::preview_theme(&mut before, &theme);
+        if opened {
+            // 제거 중인 테마를 쓰는 초안에서 열었다. 초안이 돌아갈 테마와 색을 마법사의 바탕으로 삼는다.
+            if before.theme == theme {
+                before.theme_overrides = overrides;
+            }
+            self.opened_theme.clone_from(&before.theme);
+            self.opened_theme_updated = true;
+            hub.set_opened_with(&before.theme);
+            self.wizard.replace_opened_theme(&before);
+            // 카드의 색은 바탕에서 나온다.
+            self.themes = None;
+        } else {
             self.edit(SetupEdit::Theme(before.theme));
-            ctx.request_repaint();
         }
+        ctx.request_repaint();
     }
     fn appearance(&mut self, ui: &mut Ui, th: &Theme) {
         let mut appearance = self.wizard.preview().appearance;
@@ -1159,7 +1178,7 @@ require=[{item="online",equals=true}]
             assert!(summary(&mut screen, "ocean"), "{case}");
             let ticket = screen
                 .wizard
-                .commit(&mut HeldOwner(settings.clone()))
+                .commit(&mut HeldOwner(settings.clone()), |_| {})
                 .expect("the save is accepted");
             let (done, wait) = pair(std::sync::Arc::new(|| {}));
             screen.wait = Some((ticket, wait));
@@ -1414,6 +1433,143 @@ require=[{item="online",equals=true}]
             let saved = services.latest_settings().expect("the finish is saved");
             assert_eq!(saved.appearance.theme, MOCHA, "{opened}");
         }
+    }
+
+    /// 첫 실행은 고른 테마의 id와 함께 그 테마의 색과 밝기를 저장한다. 연 때의 테마를 그대로 두었으면 고친 색을 남기고,
+    /// 여는 동안 업데이트한 기본색을 넣는다.
+    #[test]
+    fn the_first_run_saves_the_colors_of_the_theme_it_shows() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "the_first_run_saves_the_colors_of_the_theme_it_shows",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut failed = Vec::new();
+        for (opened, picked) in [
+            (MOCHA, Some(LATTE)),
+            (MOCHA, Some("ocean")),
+            ("ocean", None),
+        ] {
+            write_theme("ocean", "is_light = true\n[palette]\ncrust = \"#102331\"\n");
+            let mut settings = settings_in(opened);
+            settings.appearance.theme_overrides.blue = Some(settings.appearance.theme_base.red);
+            let own = settings.appearance.theme_overrides.clone();
+            let mut expected = settings.appearance.clone();
+            let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core();
+            let mut screen = Screen::new(WizardOrigin::FirstRun, settings);
+            if picked.is_none() {
+                write_theme("ocean", "is_light = true\n[palette]\ncrust = \"#405060\"\n");
+                end_hub_change(&mut screen, Ok(Finished::Installed("ocean".into())));
+            }
+            screen.finish_for_test(picked);
+            drawn_texts(&mut screen);
+            assert!(screen.drive(&mut services).is_none());
+            let saved = services.latest_settings().expect("the finish is saved");
+            let saved = &saved.appearance;
+            let theme = picked.unwrap_or(opened);
+            assert_eq!(saved.theme, theme);
+            // 테마 파일에 없는 색은 설정 창에서 고를 때처럼 앞 값을 남긴다.
+            tasty_themes::apply_theme(&mut expected, theme);
+            if picked.is_none() {
+                expected.theme_overrides = own;
+            }
+            let colors = |it: &AppearanceSettings| {
+                format!(
+                    "{:?} {:?} {:?}",
+                    it.theme_is_light, it.theme_base, it.theme_overrides
+                )
+            };
+            if colors(saved) != colors(&expected) {
+                failed.push(format!("{opened} to {theme}"));
+            }
+        }
+        assert!(failed.is_empty(), "saved with other colors: {failed:?}");
+    }
+
+    /// 첫 저장만 실패하는 저장소.
+    struct FailsFirst(std::sync::atomic::AtomicBool);
+
+    impl tasty_settings::SettingsStorage for FailsFirst {
+        fn load(&self) -> Settings {
+            Settings::default()
+        }
+        fn save(&self, _: &Settings) -> anyhow::Result<()> {
+            if self.0.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                anyhow::bail!("disk full");
+            }
+            Ok(())
+        }
+    }
+
+    /// 첫 실행은 마법사가 보인 테마와 색을 저장한다. 앞 저장이 실패해 최신 설정에 그 시도의 테마가 남아도 같다. 테마 밖의
+    /// 값은 최신 설정의 것을 지킨다.
+    #[test]
+    fn the_first_run_saves_the_theme_it_shows_after_a_failed_save() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "the_first_run_saves_the_theme_it_shows_after_a_failed_save",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+        let mut opened = settings_in(MOCHA);
+        opened.appearance.theme_overrides.blue = Some(opened.appearance.theme_base.red);
+        let theme = |it: &AppearanceSettings| {
+            format!(
+                "{} {:?} {:?} {:?}",
+                it.theme, it.theme_is_light, it.theme_base, it.theme_overrides
+            )
+        };
+        let mut failed = Vec::new();
+        for (fails_with, picked) in [
+            (Some(LATTE), Some("ocean")),
+            (Some(LATTE), Some(MOCHA)),
+            (None, None),
+        ] {
+            let case = format!("{fails_with:?} then {picked:?}");
+            let storage = FailsFirst(fails_with.is_some().into());
+            let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core_builder()
+                .with_settings_storage(std::sync::Arc::new(storage))
+                .build()
+                .expect("test AppServices");
+            let mut screen = Screen::new(WizardOrigin::FirstRun, opened.clone());
+            screen.edit(SetupEdit::FontSize(21.0));
+            let mut latest = opened.clone();
+            if fails_with.is_some() {
+                screen.finish_for_test(fails_with);
+                drawn_texts(&mut screen);
+                assert!(screen.drive(&mut services).is_none(), "{case}");
+                crate::intent::headless::settle_settings_saves(&mut services);
+                assert!(screen.drive(&mut services).is_none(), "{case}");
+                assert!(screen.error.is_some() && !screen.busy(), "{case}");
+                latest = services.latest_settings().expect("submitted").clone();
+                assert_eq!(latest.appearance.theme, LATTE, "{case}");
+            }
+            latest.appearance.tab_width = 321.0;
+            services.submit_settings_save(latest, None, None);
+
+            let mut expected = opened.appearance.clone();
+            if let Some(other) = picked.filter(|picked| *picked != MOCHA) {
+                tasty_themes::apply_theme(&mut expected, other);
+            }
+            screen.finish_for_test(picked);
+            drawn_texts(&mut screen);
+            let shown = screen.wizard.preview().appearance;
+            let shown = screen.theme_look(&shown, &shown.theme);
+            assert_eq!(theme(&shown), theme(&expected), "{case}");
+            assert!(screen.drive(&mut services).is_none(), "{case}");
+            crate::intent::headless::settle_settings_saves(&mut services);
+            let saved = screen.drive(&mut services).expect("the finish is saved");
+            assert_eq!(saved.appearance.tab_width, 321.0, "{case}");
+            assert_eq!(saved.appearance.default_font.font_size, 21.0, "{case}");
+            if theme(&saved.appearance) != theme(&expected) {
+                failed.push(format!("{case} saved {}", saved.appearance.theme));
+            }
+        }
+        assert!(failed.is_empty(), "saved another theme: {failed:?}");
     }
 
     /// 제거하던 스레드가 결과 없이 죽어도 첫 실행 화면을 깨워, 입력이 없어도 완료가 이어진다.

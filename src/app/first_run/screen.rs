@@ -5,7 +5,7 @@ use super::{
     bundle::Bundle,
     wizard::{
         CommitError, CommitOutcome, CommitTicket, ExternalEffect, SettingsOwnerPort, SetupStep,
-        SetupWizard, WizardOrigin, WizardSaveResult,
+        SetupWizard, WizardOrigin, WizardSaveResult, copy_theme,
     },
 };
 use crate::{
@@ -14,11 +14,12 @@ use crate::{
         settings_change::{self, SettingsOutcome, SettingsPoll, SettingsWait},
     },
     settings::Settings,
-    view::hub_themes::{Finished, HubThemes},
+    view::hub_themes::{Finished, HubThemes, apply_wizard_theme},
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use tasty_host_plugin::install_approval::{os, window::WindowAuth};
 use tasty_i18n::{t, t_fmt};
+use tasty_settings::AppearanceSettings;
 use tasty_ui_widgets::SetupAction;
 
 type JobResult = Result<(Bundle, Option<ExternalEffect>), String>;
@@ -73,6 +74,19 @@ impl SettingsOwnerPort for Owner<'_> {
             .submit_settings_save(settings, None, Some(done));
         self.wait = Some(wait);
         Ok(1)
+    }
+}
+
+/// 첫 실행이 저장할 테마의 색을 넣는다. 연 때의 테마를 그대로 두었고 업데이트하지 않았으면 설정이 이미 그 색을 갖는다.
+/// 읽을 수 없는 테마는 고른 id를 남긴다. 이어지는 부팅이 대체 테마를 쓰고 사용자에게 알린다.
+fn put_theme_colors(opened_with: &str, updated: bool, appearance: &mut AppearanceSettings) {
+    if appearance.theme == opened_with && !updated {
+        return;
+    }
+    let mut colored = appearance.clone();
+    apply_wizard_theme(opened_with, &mut colored);
+    if colored.theme == appearance.theme {
+        *appearance = colored;
     }
 }
 
@@ -358,7 +372,11 @@ impl Screen {
                         base: self.wizard.preview(),
                         wait: None,
                     };
-                    match self.wizard.commit(&mut owner) {
+                    // 최신 설정에는 실패한 앞 저장의 테마가 남아 있을 수 있다. 마법사가 보인 테마를 넣는다.
+                    let mut shown = self.wizard.preview().appearance;
+                    put_theme_colors(&self.opened_theme, self.opened_theme_updated, &mut shown);
+                    let put_theme = |latest: &mut AppearanceSettings| copy_theme(&shown, latest);
+                    match self.wizard.commit(&mut owner, put_theme) {
                         Ok(ticket) => self.wait = owner.wait.map(|wait| (ticket, wait)),
                         Err(CommitError::Invalid(reason) | CommitError::Rejected(reason)) => {
                             self.error = Some(t_fmt("setup.save_failed", &reason))

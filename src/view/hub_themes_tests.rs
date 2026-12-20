@@ -500,3 +500,142 @@ fn a_worker_wakes_the_screen_once_after_its_result_is_ready() {
         assert!(wakes.recv().is_err(), "dies {dies}: woken twice");
     }
 }
+
+/// 항목 `id`의 `version`이 하나 있는 목록.
+fn page_of(items: &[(&str, &str)]) -> ThemePage {
+    let themes = items.iter().map(|(id, version)| tasty_hub::ThemeSummary {
+        id: (*id).into(),
+        name: (*id).into(),
+        summary: String::new(),
+        owner: "mina".into(),
+        version: (*version).into(),
+    });
+    ThemePage {
+        themes: themes.collect(),
+        page: 1,
+        pages: 1,
+    }
+}
+
+/// 항목 `item`을 테마 `theme_id`의 1.0.0으로 받은 기록.
+fn record_of(item: &str, theme_id: &str) -> Installed {
+    let theme = InstalledTheme {
+        theme_id: theme_id.into(),
+        version: "1.0.0".into(),
+    };
+    [(item.to_owned(), theme)].into()
+}
+
+/// 영역에서 글자가 `key`인 버튼을 누르고 나온 요청을 돌려준다. 요청은 시작하지 않는다.
+fn click(themes: &mut HubThemes, key: &str) -> Option<HubThemesAction> {
+    use crate::view::plugins::ui::text_probe::visible_text_rects;
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 900.0));
+    let theme = crate::theme::theme().clone();
+    let ctx = egui::Context::default();
+    let mut pass = |events: Vec<egui::Event>| {
+        let raw = egui::RawInput {
+            screen_rect: Some(screen),
+            events,
+            ..Default::default()
+        };
+        let mut action = None;
+        let out = ctx.run(raw, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                action = themes.draw(ui, &theme, egui::RichText::new("hub"), "mocha");
+            });
+        });
+        (out, action)
+    };
+    pass(Vec::new());
+    let (out, _) = pass(Vec::new());
+    let texts = visible_text_rects(&out, screen);
+    let at = texts
+        .iter()
+        .find(|(text, _)| text == t(key))
+        .unwrap_or_else(|| panic!("{key} is not drawn: {texts:?}"))
+        .1
+        .center();
+    let button = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    pass(vec![egui::Event::PointerMoved(at), button(true)]);
+    pass(vec![button(false)]).1
+}
+
+/// 보이는 쪽에 없는 항목을 설치하거나 제거하는 동안에도 모든 버튼이 꺼지고, 끝나면 다시 켜진다. 시작한 화면과 함께 보는
+/// 화면이 같다.
+#[test]
+fn the_buttons_are_off_while_an_item_on_another_page_changes() {
+    crate::i18n::init("en");
+    let _home = tasty_test_support::IsolatedHome::new();
+    let open = || {
+        let mut themes = HubThemes::new("mocha").expect("hub area");
+        themes.installed = record_of("dune", "dune");
+        themes.listing = Listing::Ready(page_of(&[("new", "1.0.0"), ("dune", "2.0.0")]));
+        themes
+    };
+    let buttons = [
+        ("hub.themes.install", HubThemesAction::Install("new".into())),
+        ("hub.themes.update", HubThemesAction::Install("dune".into())),
+        ("hub.themes.remove", HubThemesAction::Remove("dune".into())),
+    ];
+    let mut on = Vec::new();
+    for change in [Change::Install, Change::Remove] {
+        let mut screens = [open(), open()];
+        let end = screens[0].begin_change(change, None);
+        for (n, screen) in screens.iter_mut().enumerate() {
+            for (key, _) in &buttons {
+                if click(screen, key).is_some() {
+                    on.push(format!("{change:?}, screen {n}: {key}"));
+                }
+            }
+        }
+        end(match change {
+            Change::Install => Ok(Finished::Installed("ocean".into())),
+            Change::Remove => Ok(Finished::Removed),
+        });
+        for screen in &mut screens {
+            assert!(screen.poll().is_some());
+            for (key, action) in &buttons {
+                assert_eq!(click(screen, key).as_ref(), Some(action), "{change:?}");
+            }
+        }
+    }
+    assert!(on.is_empty(), "these buttons do nothing: {on:#?}");
+}
+
+/// 제거하기 전의 설치 기록을 읽은 목록이 제거 결과보다 늦게 와도 지운 테마를 되살리지 않는다. 제거가 결과 없이 끝났거나
+/// 제거가 끝난 뒤에 읽기 시작한 목록의 기록은 쓴다.
+#[test]
+fn a_list_read_before_a_removal_does_not_bring_the_theme_back() {
+    let _home = tasty_test_support::IsolatedHome::new();
+    let before = tasty_settings::Settings::default().appearance;
+    let record = record_of("abc", "ocean");
+    let page = || page_of(&[("abc", "1.0.0")]);
+    for ends in [true, false] {
+        let mut themes = HubThemes::new("mocha").expect("hub area");
+        themes.installed = record.clone();
+        let answer = themes.begin_load();
+        let end = themes.begin_removal("ocean", &before);
+        if ends {
+            end(Ok(Finished::Removed));
+            assert_eq!(themes.poll(), Some(Finished::Removed));
+            assert!(themes.installed.is_empty());
+        } else {
+            drop(end);
+            assert_eq!(themes.poll(), Some(Finished::Failed));
+        }
+        answer(Ok((page(), record.clone())));
+        assert_eq!(themes.poll(), None);
+        assert!(matches!(themes.listing, Listing::Ready(_)));
+        assert_eq!(themes.installed.contains_key("abc"), !ends, "ends {ends}");
+
+        let answer = themes.begin_load();
+        answer(Ok((page(), record.clone())));
+        assert_eq!(themes.poll(), None);
+        assert!(themes.installed.contains_key("abc"), "a later list");
+    }
+}

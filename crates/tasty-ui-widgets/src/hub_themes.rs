@@ -77,6 +77,8 @@ pub struct HubThemesView<'a> {
     pub content: Option<HubThemesContent<'a>>,
     pub page: u32,
     pub pages: u32,
+    /// 이 목록에 없는 항목이라도 설치나 제거가 진행 중이다. 한 번에 하나만 하므로 모든 행의 버튼을 끈다.
+    pub locked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,7 +141,7 @@ pub fn hub_themes(
                 .show(ui, theme, None)
                 .action_clicked
                 .then_some(HubThemesAction::Retry),
-            HubThemesContent::List(rows) => list(ui, theme, labels, rows),
+            HubThemesContent::List(rows) => list(ui, theme, labels, rows, view.locked),
         };
         toolbar.or(shown)
     })
@@ -272,8 +274,8 @@ fn list(
     theme: &Theme,
     labels: &HubThemesLabels<'_>,
     rows: &[HubThemeRow<'_>],
+    locked: bool,
 ) -> Option<HubThemesAction> {
-    let locked = rows.iter().any(|row| row.busy.is_some());
     ui.spacing_mut().item_spacing.y = 0.0;
     hub_themes_rule(ui, theme);
     let mut action = None;
@@ -584,7 +586,7 @@ mod tests {
                         busy: (id == "first" && (4..7).contains(&n)).then_some("busy"),
                         failed: None,
                     });
-                    if let Some(action) = list(ui, &theme, &labels, &rows) {
+                    if let Some(action) = list(ui, &theme, &labels, &rows, (4..7).contains(&n)) {
                         actions.push(action);
                     }
                 });
