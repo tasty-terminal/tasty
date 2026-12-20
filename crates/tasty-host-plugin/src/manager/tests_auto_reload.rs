@@ -48,6 +48,14 @@ fn make_pkg_with_binary(version: &str) -> (tempfile::TempDir, PluginPackage) {
     (tmp, pkg)
 }
 
+/// 로그 폴더는 플러그인을 띄울 때 만든다. 생성자가 만들면 매니저만 쓰는 시험도 홈에 폴더를 남긴다.
+#[test]
+fn creating_a_manager_leaves_the_home_empty() {
+    let home = crate::test_support::HomeEnvGuard::tasty_home();
+    let _m = mgr();
+    assert_eq!(std::fs::read_dir(home.path()).expect("home").count(), 0);
+}
+
 #[test]
 fn fields_default_to_disabled() {
     let m = mgr();
@@ -217,6 +225,8 @@ fn check_for_updates_skips_plugins_not_running() {
 #[test]
 fn auto_reload_one_updates_baseline_even_when_respawn_fails() {
     // 가짜 바이너리의 재실행 결과와 관계없이 종료 뒤 파일 상태를 기록해야 한다.
+    // 재실행이 홈에 데이터 폴더와 로그를 만든다.
+    let _home = crate::test_support::HomeEnvGuard::tasty_home();
     let (tmp, pkg) = make_pkg_with_binary("0.1.0");
     let pid = pkg.manifest.id.clone();
     let mut m = mgr();

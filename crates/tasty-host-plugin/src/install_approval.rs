@@ -7,8 +7,27 @@ pub mod window;
 
 use tasty_utils::local_path::LocalPathExt as _;
 
+/// Holds the plugin file lock until it is dropped.
+#[derive(Debug)]
+#[must_use = "dropping the guard releases the plugin file lock"]
+pub struct FileLock {
+    _file: std::fs::File,
+}
+
+// On Unix a child started by another thread holds a duplicate of the descriptor until exec.
+// Closing ours alone would leave the lock held for that moment, and the next nonblocking
+// attempt would fail although nobody is changing plugin files.
+#[cfg(unix)]
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        if let Err(error) = self._file.unlock() {
+            tracing::warn!(%error, "could not release the plugin file lock before close");
+        }
+    }
+}
+
 /// A short, nonblocking commit barrier. A prompt never holds the server's launch path.
-pub fn file_lock(home: &std::path::Path, writing: bool) -> anyhow::Result<std::fs::File> {
+pub fn file_lock(home: &std::path::Path, writing: bool) -> anyhow::Result<FileLock> {
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -20,7 +39,7 @@ pub fn file_lock(home: &std::path::Path, writing: bool) -> anyhow::Result<std::f
     } else {
         file.try_lock_shared()?;
     }
-    Ok(file)
+    Ok(FileLock { _file: file })
 }
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -153,6 +172,22 @@ mod tests {
             ]),
         )
     }
+    /// A duplicated descriptor stands in for the copy a child process holds between fork and exec.
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_lock_is_free_while_a_child_still_holds_the_descriptor() {
+        let home = tempfile::tempdir().unwrap();
+        for writing in [false, true] {
+            let lock = file_lock(home.path(), writing).unwrap();
+            let inherited = lock._file.try_clone().unwrap();
+            assert!(file_lock(home.path(), true).is_err(), "writing={writing}");
+            drop(lock);
+            let next = file_lock(home.path(), true);
+            assert!(next.is_ok(), "writing={writing}: {next:?}");
+            drop(inherited);
+        }
+    }
+
     #[test]
     fn a_prompt_is_bounded_without_splitting_an_entry() {
         let req = request();

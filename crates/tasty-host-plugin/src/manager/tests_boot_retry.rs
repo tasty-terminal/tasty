@@ -1,5 +1,5 @@
 //! 부팅 기동의 실패는 자동 재시작과 같은 백오프·한도로 다시 띄우고, 사용자가 켠 기동의 실패는
-//! 재시도 없이 바로 알리는지 확인한다. 재시도 시각은 pump에 넘기는 now로 건너뛴다. 실제 기동은
+//! 재시도 없이 바로 알리는지 확인한다. 로그를 만들지 못한 실패의 문구도 확인한다. 재시도 시각은 pump에 넘기는 now로 건너뛴다. 실제 기동은
 //! bash /dev/tcp 가짜 플러그인을 쓰므로 Unix에서만 실행한다.
 #![cfg(unix)]
 
@@ -353,4 +353,43 @@ fn a_boot_start_without_a_listener_is_retried() {
     });
     assert!(!mgr.respawn_streaks.contains_key(ID));
     shut_down(&mut mgr);
+}
+
+/// 사용자 기동을 시키고 띄우기 실패로 기록된 문구를 돌려준다.
+fn spawn_failure_message(mgr: &mut PluginManager) -> String {
+    mgr.start_one_enabled(ID);
+    assert!(!mgr.is_running(ID));
+    let failure = mgr.last_failure(ID).expect("실패가 기록되지 않았다");
+    assert_eq!(failure.kind, FailureKind::SpawnFailed);
+    failure.message.clone()
+}
+
+/// 로그 폴더나 로그 파일을 만들지 못하면 띄우지 않고, 실패 문구에 그 경로와 OS가 낸 원인을 담는다.
+#[test]
+fn a_start_that_cannot_create_its_log_names_the_path_and_the_cause() {
+    let home = HomeEnvGuard::tasty_home();
+    let pkg = write_plugin(&home.path().join_local("plugin"), Some(CONNECTS));
+
+    let mut mgr = PluginManager::new(Arc::new(NoopWakerFactory));
+    mgr.set_packages_for_tests(vec![pkg.clone()]);
+    mgr.ensure_listener();
+    let folder = mgr.log_dir.clone();
+    std::fs::create_dir_all(folder.parent().expect("parent")).expect("parent folder");
+    std::fs::write(&folder, "not a folder").expect("file in place of the folder");
+    let cause = std::fs::create_dir_all(&folder).expect_err("a file is in the way");
+    let message = spawn_failure_message(&mut mgr);
+    assert!(
+        message.contains(&format!("folder {}: {cause}", folder.display())),
+        "로그 폴더의 경로와 원인이 없다: {message}"
+    );
+
+    std::fs::remove_file(&folder).expect("remove the file");
+    let file = folder.join_local(format!("{ID}.log"));
+    std::fs::create_dir_all(&file).expect("folder in place of the log file");
+    let cause = std::fs::File::create(&file).expect_err("a folder is in the way");
+    let message = spawn_failure_message(&mut mgr);
+    assert!(
+        message.contains(&format!("file {}: {cause}", file.display())),
+        "로그 파일의 경로와 원인이 없다: {message}"
+    );
 }

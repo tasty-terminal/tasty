@@ -34,6 +34,7 @@ fn busy_tick(session: &mut crate::runtime::engine_session::EngineSession, hub: &
 /// 한 번씩 나간다. 준비 전 점유를 거르지 않으면 첫 Control이 activity가 되어 실패한다.
 #[test]
 fn a_busy_tick_before_the_descriptor_does_not_overtake_it() {
+    let _home = crate::test_support::IsolatedHome::new();
     let mut journal = JournalApplication::new(std::sync::Arc::new(|| {})).expect("journal");
     let (_, mut session) = crate::state::tests::test_state();
     let hub = StreamHub::new();
@@ -109,6 +110,7 @@ fn rejection_reason(rx: &tasty_ipc::stream_hub::SinkReceiver) -> Option<String> 
 /// mirror workspace와 그 surface는 다시 mirror할 수 없다. 접수에서 거절하고 점유를 잡지 않는다.
 #[test]
 fn attaching_to_a_mirror_workspace_or_its_surface_is_refused() {
+    let _home = crate::test_support::IsolatedHome::new();
     let journal = JournalApplication::new(std::sync::Arc::new(|| {})).expect("journal");
     let (mut state, mut session) = crate::state::tests::test_state();
     let hub = StreamHub::new();

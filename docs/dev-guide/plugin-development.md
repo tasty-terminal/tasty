@@ -630,6 +630,9 @@ Local 이외 호출자도 기존 생성 권한을 만족하면 같은 시작 정
 #### 기동과 연결
 
 토큰을 listener에 등록한 뒤 자식을 spawn한다. 연결을 먼저 시도한 자식이 unknown token으로 거절되는 경합을 피한다.
+그 전에 로그 폴더와 로그 파일(`plugins-logs/<id>.log`)을 만든다. 어느 하나라도 만들지 못하면 토큰을 등록하거나
+자식을 띄우지 않고 실패한다(`PluginProcess::spawn`). 경로와 OS 원인이 든 문구가 `last_failure`(`spawn_failed`)와
+`plugin.error`에 실리고, 아래의 실패 알림 본문에도 들어간다.
 연결 대기는 `plugin-connect-<id>`가 최대 `HANDSHAKE_TIMEOUT`(10 초) 동안 수행한다.
 연결 전에도 running:true이며 송신 큐에 쌓은 요청은 연결 후 순서대로 보낸다.
 요청 기한은 연결 완료부터 계산한다. 전체 기동의 여러 연결 대기는 겹쳐 진행된다.

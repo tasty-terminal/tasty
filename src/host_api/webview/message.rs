@@ -249,7 +249,7 @@ console.log(JSON.stringify(received[0].detail));
         let output = std::process::Command::new("node")
             .args(["-e", &body])
             .output()
-            .unwrap();
+            .expect("node 를 실행하지 못했다. 이 시험은 node 가 필요하다. 설치해 PATH 에 넣는다");
         assert!(
             output.status.success(),
             "{}",

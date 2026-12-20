@@ -298,9 +298,19 @@ impl PluginProcess {
             None
         };
         let token = generate_token();
-        std::fs::create_dir_all(log_dir).ok();
+        std::fs::create_dir_all(log_dir).map_err(|e| {
+            anyhow::anyhow!(
+                "failed to create plugin log folder {}: {e}",
+                log_dir.display()
+            )
+        })?;
         let log_path = log_dir.join_local(format!("{}.log", sanitize_id(&package.manifest.id)));
-        let log_file = std::fs::File::create(&log_path)?;
+        let log_file = std::fs::File::create(&log_path).map_err(|e| {
+            anyhow::anyhow!(
+                "failed to create plugin log file {}: {e}",
+                log_path.display()
+            )
+        })?;
         let log_clone = log_file.try_clone()?;
         let entry_path = package.entry_command_path();
 

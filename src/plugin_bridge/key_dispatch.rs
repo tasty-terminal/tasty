@@ -204,7 +204,7 @@ mod tests {
         fn uninstall_plugin(&self, _: &str) {}
     }
 
-    /// 매니저는 생성 중 plugins-logs를 만들므로 격리 홈을 먼저 설정한다.
+    /// 매니저는 생성 중 홈에서 로그 폴더 경로를 정하므로 격리 홈을 먼저 설정한다.
     /// 반환한 홈 가드를 이름 있는 변수로 보관해 매니저보다 먼저 해제되지 않게 한다.
     fn mgr() -> (crate::test_support::IsolatedHome, PluginManager) {
         let home = crate::test_support::IsolatedHome::new();

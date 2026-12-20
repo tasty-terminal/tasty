@@ -619,6 +619,8 @@ mod tests {
     /// 않아도 되는 근거다.
     #[test]
     fn snapshot_read_returns_last_refreshed_value() {
+        // 갱신이 확인한 권한을 홈에 적는다.
+        let _home = tasty_test_support::IsolatedHome::new();
         let refreshed = refresh_permission_snapshot();
         assert_eq!(permission_snapshot(), refreshed);
     }

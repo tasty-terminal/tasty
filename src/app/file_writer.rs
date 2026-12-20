@@ -131,10 +131,34 @@ impl FileWriteStats {
 pub(crate) struct FileExecutor {
     settings: Arc<dyn SettingsStorage>,
     stats: Arc<FileWriteStats>,
+    /// 시험이 격리한 홈은 스레드마다 따로다. worker가 저장할 때 시작한 스레드의 홈을 쓰게 한다.
+    #[cfg(test)]
+    home: Option<std::path::PathBuf>,
+}
+
+/// worker 스레드에 세운 시험용 홈. 저장이 패닉해도 drop에서 내린다.
+#[cfg(test)]
+struct WorkerHome;
+
+#[cfg(test)]
+impl WorkerHome {
+    fn enter(home: Option<&std::path::PathBuf>) -> Option<Self> {
+        tasty_utils::path::push_home_override(home?.clone());
+        Some(Self)
+    }
+}
+
+#[cfg(test)]
+impl Drop for WorkerHome {
+    fn drop(&mut self) {
+        tasty_utils::path::pop_home_override();
+    }
 }
 
 impl FileExecutor {
     fn run_one(&self, request: &mut FileRequest) -> Result<FileOutput, FileError> {
+        #[cfg(test)]
+        let _home = WorkerHome::enter(self.home.as_ref());
         match request {
             FileRequest::Command(command) => command
                 .execute()
@@ -253,6 +277,8 @@ pub(crate) fn start(
         FileExecutor {
             settings,
             stats: stats.clone(),
+            #[cfg(test)]
+            home: tasty_utils::path::tasty_home(),
         },
         limits,
         clock,

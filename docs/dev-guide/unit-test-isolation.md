@@ -595,7 +595,10 @@ CI 는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡이 �
   쓰지 않는다. 그 뒤에 필드를 더할 때는 drop이 홈을 건드리지 않는지 확인한다.
 - 엔진 없이 홈을 읽는 것을 만드는 시험은 그 헬퍼가 직접 가드를 쥔다 —
   `plugin_bridge::key_dispatch` 의 `mgr()` 이 그 형태다(`PluginManager::with_registries` 가
-  생성 중에 `plugins-logs` 를 만든다).
+  생성 중에 홈에서 로그 폴더 경로를 정한다. 폴더는 플러그인을 띄울 때 만든다).
+- override는 스레드마다 따로라 저장을 맡은 worker 스레드에는 이어지지 않는다. `file_writer::start`는
+  시험 빌드에서 시작한 스레드의 홈을 worker에 넘긴다. 그래서 격리 홈을 먼저 세우고 `App`을 만든
+  시험은 설정 저장도 그 홈에 한다.
 
 **시험마다 다른 키(surface id 등)를 고르는 완화책은 처방이 아니다.** 같은 파일을 쓰는 자리가
 하나 늘 때마다 손으로 지켜야 하고, 그 규율이 지켜졌는지 재는 채널이 없다 — 어겨도 완주는

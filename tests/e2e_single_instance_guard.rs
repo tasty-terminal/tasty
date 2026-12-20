@@ -1,4 +1,4 @@
-//! 테스트 진입 파일의 전용 인스턴스 생성 횟수와 하네스 사용 목록을 고정한다.
+//! 시험 소스의 전용 인스턴스 생성 횟수와 진입 파일의 하네스 사용 목록을 고정한다.
 //! 기본은 바이너리당 인스턴스 하나를 공유하고 워크스페이스로 격리하는 것이다.
 //! 바이너리 선택, 전용 홈, 번들 준비도 같은 소스 목록에서 확인한다.
 //! 소스 문자열을 세는 검사이며 실제 PID 수나 각 호출의 실행 여부를 확인하지 않는다.
@@ -21,6 +21,13 @@ const DEDICATED_SPAWN_MARKERS: &[&str] = &[
     ".host_command()",
 ];
 
+/// 생성자를 정의하는 하네스 폴더다. 안의 호출은 공유 인스턴스를 만들거나 생성자를 구현하는 것이라 세지 않는다.
+const SPAWN_HARNESS_DIRS: &[&str] = &[
+    "tests/common/",
+    "tests/gui_common/",
+    "tests/webhook_common/",
+];
+
 /// 호출을 import할 수 있어 하네스 모듈 선언으로 사용 파일을 찾는다. 프로토콜 헬퍼인 attach_common은 제외한다.
 const INSTANCE_HARNESS_MARKERS: &[&str] =
     &["mod common;", "mod gui_common;", "mod webhook_common;"];
@@ -31,6 +38,20 @@ const INSTANCE_HARNESS_MARKERS: &[&str] =
 /// remote_attach_token_caller는 mirror를 받는 쪽과 다른 프로세스의 서버가 필요하다. 자기 포트 거절 시험은 자기 홈에
 /// 자기 레코드를 게시하므로, 같은 자리에 다른 서버의 레코드를 두는 공유 인스턴스를 쓸 수 없다.
 /// e2e_tests는 같은 홈의 writer 잠금 충돌을 재현하려고 같은 홈에 호스트 둘(실행 중인 A, 거절될 B)을 띄운다.
+/// 진입 파일이 들이는 하위 모듈은 호출이 있는 파일마다 따로 등록한다.
+/// attach_common/workflow에서 전용이 필요한 시험은 competing_runs_cannot_both_take_the_last_cpu 하나다. 인스턴스
+/// 전역인 예산을 바꾸고 전체 사용량을 단언한다. 나머지 셋은 자기 workspace의 runner와 실행만 쓰므로 전용이어야 할
+/// 이유가 없지만, 지금 전용으로 띄우므로 횟수에 넣는다.
+/// machines에서 a_link_reads_the_limit_and_use_of_a_running_instance는 호스트 하나의 예산을 바꾸고 전체 사용량을
+/// 단언한다. this_machine_takes_a_placed_task_only_when_it_is_on_the_list는 호스트 하나가 자기에게 맡기며, 그
+/// 인스턴스의 예산과 machines.json을 바꾼다. 나머지 셋은 맡기는 호스트와 맡는 호스트가 서로 다른 프로세스여야 하고
+/// 맡기는 쪽 홈의 machines.json을 바꾼다.
+/// machines_withdraw와 machines_recovery의 시험도 맡기는 호스트와 맡는 호스트가 따로 필요하다. 다시 시작하는
+/// 호스트는 machines_recovery의 host_command 한 곳으로 띄운다. 예외는
+/// a_machine_names_an_absent_run_and_an_absent_workspace다. 호스트 하나에 없는 실행과 없는 workspace를 조회할 뿐이라
+/// 전용이어야 할 이유가 없지만, 지금 전용으로 띄우므로 횟수에 넣는다.
+/// e2e_tests의 webview와 네이티브 메뉴 시험은 창 포커스와 실제 입력을 혼자 쓴다. windows_webview_input은 포커스를
+/// 가져갈 둘째 인스턴스도 띄운다. engine_during_present는 저장된 레이아웃이 있는 홈으로 다시 시작한다.
 const ALLOWLIST_FILES: &[(&str, usize)] = &[
     ("tests/e2e_tests.rs", 2),
     ("tests/soak_memory.rs", 1),
@@ -38,6 +59,15 @@ const ALLOWLIST_FILES: &[(&str, usize)] = &[
     ("tests/hook_env_integration.rs", 1),
     ("tests/remote_attach_token_caller.rs", 2),
     ("tests/webhook_integration.rs", 2),
+    ("tests/attach_common/machines.rs", 8),
+    ("tests/attach_common/machines_recovery.rs", 16),
+    ("tests/attach_common/machines_withdraw.rs", 8),
+    ("tests/attach_common/workflow.rs", 4),
+    ("tests/e2e_tests/engine_during_present.rs", 1),
+    ("tests/e2e_tests/linux_webview_ime.rs", 1),
+    ("tests/e2e_tests/macos_webview_input.rs", 1),
+    ("tests/e2e_tests/native_tab_menu.rs", 1),
+    ("tests/e2e_tests/windows_webview_input.rs", 2),
 ];
 
 /// 각 바이너리가 인스턴스를 하나씩만 띄워도 총수가 늘 수 있어 진입 파일 목록도 고정한다.
@@ -227,16 +257,22 @@ fn count_markers(contents: &str, markers: &[&str]) -> usize {
     markers.iter().map(|m| contents.matches(m).count()).sum()
 }
 
-#[test]
-fn dedicated_instance_spawns_stay_within_allowlist() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut violations = Vec::new();
+/// 전용 인스턴스 호출을 세는 파일인지 본다. 하위 모듈도 세고, 생성자를 정의하는 하네스와 이 파일만 뺀다.
+fn counts_dedicated_spawns(rel: &str) -> bool {
+    rel.strip_prefix("tests/") != Some(SELF_FILE)
+        && !SPAWN_HARNESS_DIRS.iter().any(|dir| rel.starts_with(dir))
+}
 
-    for (rel, contents) in test_entry_files(&root.join_local("tests")) {
-        let found = count_markers(&contents, DEDICATED_SPAWN_MARKERS);
+fn spawns_over_allowance(sources: &[(String, String)]) -> Vec<String> {
+    let mut violations = Vec::new();
+    for (rel, contents) in sources {
+        if !counts_dedicated_spawns(rel) {
+            continue;
+        }
+        let found = count_markers(contents, DEDICATED_SPAWN_MARKERS);
         let allowed = ALLOWLIST_FILES
             .iter()
-            .find(|(f, _)| *f == rel)
+            .find(|(f, _)| f == rel)
             .map(|(_, n)| *n)
             .unwrap_or(0);
         if found > allowed {
@@ -245,12 +281,33 @@ fn dedicated_instance_spawns_stay_within_allowlist() {
             ));
         }
     }
+    violations
+}
+
+#[test]
+fn dedicated_instance_spawns_stay_within_allowlist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let violations = spawns_over_allowance(&all_test_sources(&root.join_local("tests")));
 
     assert!(
         violations.is_empty(),
         "전용 인스턴스 호출 수가 허용값을 넘었다. 기본은 common::shared()를 공유하고 create_workspace()로 격리하는 것이다. 프로세스 경계 자체를 검사한다면 ALLOWLIST_FILES에 이유와 함께 등록한다. 원칙: {DOC}\n{}",
         violations.join("\n")
     );
+}
+
+#[test]
+fn detects_an_unlisted_spawn_in_a_submodule_but_not_in_a_harness() {
+    let spawn = DEDICATED_SPAWN_MARKERS[0].to_string();
+    let source = |rel: &str| (rel.to_string(), spawn.clone());
+    let found = spawns_over_allowance(&[
+        source("tests/attach_common/unlisted.rs"),
+        source("tests/common/mod.rs"),
+        source("tests/unlisted.rs"),
+    ]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].contains("tests/attach_common/unlisted.rs"));
+    assert!(found[1].contains("tests/unlisted.rs"));
 }
 
 #[test]

@@ -49,6 +49,42 @@ fn wait_saves(saves: &mut SettingsSaves, n: usize) -> Vec<SettledSave> {
     );
     results
 }
+/// 저장하는 스레드가 보는 홈을 적는다.
+struct HomeProbe(Mutex<mpsc::Sender<Option<std::path::PathBuf>>>);
+impl SettingsStorage for HomeProbe {
+    fn load(&self) -> Settings {
+        Settings::default()
+    }
+    fn save(&self, _: &Settings) -> anyhow::Result<()> {
+        self.0
+            .lock()
+            .unwrap()
+            .send(tasty_utils::path::tasty_home())?;
+        Ok(())
+    }
+}
+
+#[test]
+fn a_save_uses_the_isolated_home_of_the_thread_that_started_the_writer() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let (sender, seen) = mpsc::channel();
+    let storage = Arc::new(HomeProbe(Mutex::new(sender)));
+    let mut parts = start(
+        storage.clone(),
+        Limits::default(),
+        Arc::new(batch_writer::SystemClock),
+        Arc::new(|| {}),
+    )
+    .unwrap();
+    let mut saves = SettingsSaves::new(Some(parts.writer.handle()), storage);
+    saves.submit(settings(1), None, None);
+    let used = seen.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(used, tasty_utils::path::tasty_home());
+    assert_eq!(wait_saves(&mut saves, 1).len(), 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    assert!(holds_by(deadline, || parts.writer.poll_shutdown() == 0));
+}
+
 #[test]
 fn older_completion_does_not_clear_newer_dirty_and_failure_keeps_it() {
     let (entered, received) = mpsc::channel();

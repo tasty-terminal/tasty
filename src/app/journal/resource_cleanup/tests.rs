@@ -1,14 +1,21 @@
 //! Which retirement phases pause observation, and what an in-flight retirement still holds.
 use super::*;
 
-fn journal_with_cleanup() -> (JournalApplication, EngineId, OperationId) {
+/// The journal keeps its files in the Tasty home, so the returned guard must outlive it.
+fn journal_with_cleanup() -> (
+    crate::test_support::IsolatedHome,
+    JournalApplication,
+    EngineId,
+    OperationId,
+) {
+    let home = crate::test_support::IsolatedHome::new();
     let mut journal = JournalApplication::new(std::sync::Arc::new(|| {})).unwrap();
     let engine = EngineId::for_test();
     let operation = OperationId("cmd-1-1/prepare/0".into());
     journal
         .queue_resource_retirement(engine, "structure:slot-1".into(), operation.clone())
         .unwrap();
-    (journal, engine, operation)
+    (home, journal, engine, operation)
 }
 
 fn set_phase(journal: &mut JournalApplication, phase: Phase) {
@@ -27,7 +34,7 @@ fn set_phase(journal: &mut JournalApplication, phase: Phase) {
 
 #[test]
 fn only_claim_and_finish_pause_observation() {
-    let (mut journal, _, operation) = journal_with_cleanup();
+    let (_home, mut journal, _, operation) = journal_with_cleanup();
     assert!(journal.cleanup_pauses_observation(), "Claim");
     assert!(!journal.cleanup_awaits_receipts(&operation));
     set_phase(&mut journal, Phase::Running);
@@ -44,7 +51,7 @@ fn only_claim_and_finish_pause_observation() {
 /// Engine retirement waits for receipts independently of the observation pause.
 #[test]
 fn a_running_retirement_still_holds_its_engine() {
-    let (mut journal, engine, _) = journal_with_cleanup();
+    let (_home, mut journal, engine, _) = journal_with_cleanup();
     set_phase(&mut journal, Phase::Running);
     assert!(journal.has_resource_cleanup(engine));
     #[cfg(feature = "gui")]
@@ -54,7 +61,7 @@ fn a_running_retirement_still_holds_its_engine() {
 
 #[test]
 fn another_operation_is_not_mistaken_for_one_awaiting_receipts() {
-    let (mut journal, _, _) = journal_with_cleanup();
+    let (_home, mut journal, _, _) = journal_with_cleanup();
     set_phase(&mut journal, Phase::Running);
     assert!(!journal.cleanup_awaits_receipts(&OperationId("cmd-1-2/prepare/0".into())));
 }
@@ -63,7 +70,7 @@ fn another_operation_is_not_mistaken_for_one_awaiting_receipts() {
 /// its recorded outcome, so it still waits for that phase.
 #[test]
 fn shutdown_waits_for_a_retirement_that_only_awaits_receipts() {
-    let (mut journal, _, _) = journal_with_cleanup();
+    let (_home, mut journal, _, _) = journal_with_cleanup();
     set_phase(&mut journal, Phase::Running);
     assert!(!journal.pauses_observation());
     assert!(journal.shutdown_waits_for_publication());
@@ -77,7 +84,7 @@ fn shutdown_waits_for_a_retirement_that_only_awaits_receipts() {
 /// ends by halting: nothing reports the unfinished retirement as done.
 #[test]
 fn shutdown_stops_waiting_for_publication_at_its_first_deadline() {
-    let (mut journal, _, _) = journal_with_cleanup();
+    let (_home, mut journal, _, _) = journal_with_cleanup();
     set_phase(&mut journal, Phase::Claim);
     let start = std::time::Instant::now();
     let mut deadline = None;

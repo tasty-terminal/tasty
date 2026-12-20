@@ -123,9 +123,6 @@ impl PluginManager {
         let log_dir = tasty_utils::path::tasty_home()
             .map(|d| d.join_local("plugins-logs"))
             .unwrap_or_else(|| PathBuf::from("./plugin-logs"));
-        if let Err(e) = std::fs::create_dir_all(&log_dir) {
-            tracing::warn!("plugin log dir {} create failed: {e}", log_dir.display());
-        }
         let (host_cmd_tx, host_cmd_rx) = mpsc::channel();
         // 플러그인 수명 결박 reaper. Windows 는 Job Object 생성을 시도하고, 실패 시
         // 결박 없이 기존 kill 기반 정리로 degrade. 비-Windows 는 무조건 성공(stub).
