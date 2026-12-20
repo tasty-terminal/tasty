@@ -110,6 +110,14 @@ impl App {
         self.plugin_windows.own_for_test(id, owner);
         id
     }
+
+    /// 대기열의 창 요청을 이벤트 루프가 `AppEvent::PluginWindow`를 받았을 때처럼 처리한다.
+    pub(super) fn open_queued_plugin_windows_for_test(&mut self, event_loop: &ActiveEventLoop) {
+        let queued: Vec<_> = self.plugin_windows.queued.keys().copied().collect();
+        for id in queued {
+            self.open_plugin_window(event_loop, id);
+        }
+    }
 }
 
 impl App {
@@ -305,6 +313,9 @@ impl App {
             }
             return Ok(wid);
         }
+        // `tab.create`와 같이 없는 폴더는 거절한다. 열린 창을 돌려줄 때는 cwd를 쓰지 않으므로 보지 않는다.
+        use crate::app::journal::commands::create_spec::{explicit_cwd, refuse_missing_cwd};
+        refuse_missing_cwd(explicit_cwd(&request.params).as_deref())?;
         self.plugin_windows.creating = Some(request.clone());
         let origin = if request.user {
             WindowRequestOrigin::User

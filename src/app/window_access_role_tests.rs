@@ -1103,3 +1103,83 @@ fn closing_a_window_tells_a_composition_whose_surface_moved_away() {
         assert_eq!(told_around_close(app), expected);
     });
 }
+
+/// 새 창을 여는 `window.open`은 없는 폴더를 `cwd`로 받으면 오류를 한 번 답하고 창을 만들지 않는다. 이미 열린 단일
+/// 인스턴스 창은 새로 만들지 않으므로 같은 인자로도 그 창의 ID를 답한다.
+#[test]
+fn a_missing_cwd_refuses_a_new_plugin_window_but_not_the_open_one() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_missing_cwd_refuses_a_new_plugin_window_but_not_the_open_one",
+    ) {
+        return;
+    }
+    use tasty_utils::local_path::LocalPathExt;
+    const PLUGIN: &str = "com.example.viewer";
+    with_windows(&[MAIN, MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        let manager = app.plugin_manager.as_mut().expect("plugin manager");
+        let manifest = toml::from_str(&format!(
+            "manifest_version = 1\nid = \"{PLUGIN}\"\nname = \"Viewer\"\nversion = \"1.0.0\"\n\
+             api_version = \"{}\"\n[entry]\ntype = \"process\"\ncommand = \"echo\"\n\
+             [[surface_kinds]]\nkind = \"viewer\"\ndisplay_name_i18n_key = \"surface.kind.viewer\"\n",
+            crate::plugin::manifest::HOST_API_VERSION
+        ))
+        .expect("manifest");
+        manager.install_packages_for_test(vec![tasty_host_plugin::PluginPackage {
+            dir: std::path::PathBuf::from("/nonexistent/viewer"),
+            manifest,
+        }]);
+        let stub = manager.attach_caller_stub_for_test(PLUGIN);
+        let mut kind = crate::runtime::surface_registry::test_definition("viewer");
+        kind.source = crate::runtime::surface_registry::KindSource::Plugin(PLUGIN.into());
+        let (engine, _) = first_surface(app, ids[0]);
+        let session = app.engines.session_mut(engine).expect("session");
+        session.borrow_mut().runtime.surface_registry.register(kind);
+
+        let call = |app: &mut App, id, method: &str, params| {
+            let manager = app.plugin_manager.as_mut().expect("plugin manager");
+            manager.queue_plugin_call_for_test(PLUGIN, id, method, params);
+            for call in manager.take_pending_plugin_calls() {
+                app.plugin_window_request(call);
+            }
+            app.open_queued_plugin_windows_for_test(active);
+            stub.drain_requests()
+                .into_iter()
+                .filter(|(method, _)| method == "ipc.result")
+                .map(|(_, reply)| reply)
+                .collect::<Vec<_>>()
+        };
+        let declaration = serde_json::json!({
+            "id": "document", "kind": "viewer", "title_i18n_key": "viewer.document",
+        });
+        let declared = call(app, 1, "window.declare", declaration);
+        assert_eq!(declared.len(), 1);
+        assert_eq!(declared[0]["result"], serde_json::json!({}), "{declared:?}");
+
+        let folder = tempfile::tempdir().expect("temporary folder");
+        let missing = folder.path().join_local("missing");
+        let open = serde_json::json!({"id": "document", "params": {"cwd": missing}});
+        let refused = call(app, 2, "window.open", open.clone());
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert_eq!(refused[0]["call_id"], 2);
+        assert_eq!(
+            refused[0]["error"],
+            format!("cwd does not exist: {}", missing.display())
+        );
+        assert!(app.plugin_windows.creating.is_none());
+        assert!(app.pending_window.is_none());
+        assert_eq!(app.view.views.len(), 2);
+
+        app.plugin_windows.own_for_test(ids[1], None);
+        let reused = call(app, 3, "window.open", open);
+        assert_eq!(reused.len(), 1, "{reused:?}");
+        assert_eq!(
+            reused[0]["result"],
+            serde_json::json!({"window_id": u64::from(ids[1])}),
+            "{reused:?}"
+        );
+        assert!(app.pending_window.is_none());
+        assert_eq!(app.view.views.len(), 2);
+    });
+}

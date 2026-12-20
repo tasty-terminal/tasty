@@ -435,3 +435,156 @@ fn a_first_workspace_whose_shell_cannot_start_does_not_halt_the_journal() {
     let response = reply(&mut journal, &mut [&mut first, &mut second], &created);
     assert!(response.error.is_none(), "{response:?}");
 }
+
+/// A window opened on a chosen kind names its first tab and passes its surface the same values as
+/// `tab.create` with that kind and those parameters, and leaves the tab without a user-given name.
+#[test]
+fn a_window_opened_on_a_kind_creates_its_first_tab_like_a_new_tab() {
+    const KIND: &str = "first-tab-reader";
+    let (mut first, mut journal) = boot();
+    let folder = tempfile::tempdir().unwrap();
+    let project = folder.path().join_local("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let cwd = project.to_string_lossy().into_owned();
+    let none: &[(&str, &str)] = &[];
+    let home = crate::model::default_root();
+    let home = home.file_name().unwrap().to_string_lossy();
+    for (id, (kind, defaults, params, expected)) in (860..).zip([
+        (
+            KIND,
+            none,
+            serde_json::json!({"file": "/notes/README.md"}),
+            "README.md",
+        ),
+        // Without a file the kind's display name is used; this one has no translation.
+        (KIND, none, serde_json::json!({}), "test.dummy"),
+        // A value the manifest fills in names the tab, and a given value wins over it.
+        (
+            KIND,
+            &[("file", "/notes/DEFAULT.md"), ("mode", "read")],
+            serde_json::json!({}),
+            "DEFAULT.md",
+        ),
+        (
+            KIND,
+            &[("file", "/notes/DEFAULT.md")],
+            serde_json::json!({"file": "/notes/GIVEN.md"}),
+            "GIVEN.md",
+        ),
+        // `@home` is filled only without a cwd.
+        (KIND, &[("file", "@home")], serde_json::json!({}), &*home),
+        (
+            KIND,
+            &[("file", "@home")],
+            serde_json::json!({"cwd": cwd}),
+            "test.dummy",
+        ),
+        (
+            KIND,
+            none,
+            serde_json::json!({"file": "notes/../RELATIVE.md"}),
+            "RELATIVE.md",
+        ),
+        (
+            "explorer",
+            none,
+            serde_json::json!({"path": cwd}),
+            "project",
+        ),
+        ("terminal", none, serde_json::json!({}), "Shell"),
+    ]) {
+        let mut window = EngineSession::new_with_ids_and_settings(
+            crate::runtime::engine_session::EngineSessionSpec {
+                cols: 80,
+                rows: 24,
+                waker: Arc::new(|| {}),
+                shared_ids: None,
+                layout_slot: None,
+                memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(
+                    std::sync::Mutex::new(tasty_memory::testing::InMemoryStorage::new()),
+                )),
+                runner_registry: Arc::new(tasty_task_runtime::RunnerRegistry::new()),
+            },
+            first.runtime.settings.clone(),
+        )
+        .unwrap();
+        let received = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut reader = crate::runtime::surface_registry::test_definition(KIND);
+        reader.name_from_param = Some("file".into());
+        reader.default_params = defaults
+            .iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        let log = received.clone();
+        reader.create = Arc::new(move |id, cwd, params| {
+            let mut params = params.clone();
+            // Where `tab.create` puts the tab; not a value for the surface.
+            let fields = params.as_object_mut().unwrap();
+            fields.remove("pane_id");
+            fields.remove("type");
+            log.lock()
+                .unwrap()
+                .push((cwd.map(std::path::Path::to_path_buf), params));
+            Ok(crate::runtime::surface_registry::PreparedKind::local(
+                Box::new(crate::model::AttachMeshSurface::new(
+                    id,
+                    KIND,
+                    "com.example.reader".into(),
+                    KIND.into(),
+                    false,
+                )),
+            ))
+        });
+        window.runtime.surface_registry.register(reader);
+        if kind != "terminal" {
+            window.first_plugin_surface = Some((kind.into(), params.clone()));
+        }
+        journal
+            .begin_engine(&window, EngineSelection::FreshHeadless)
+            .unwrap();
+        let engine = window.id;
+        wait_until(
+            &mut journal,
+            &mut [&mut first, &mut window],
+            "window with a chosen first kind",
+            |journal, _| journal.is_ready(engine),
+        );
+
+        let surface = window.core_state.local_workspaces()[0].all_surface_ids()[0];
+        let pane = window.core_state.find_pane_for_surface(surface).unwrap();
+        let mut create = params.clone();
+        create["pane_id"] = pane.into();
+        create["type"] = kind.into();
+        let sent = send(&mut journal, request("tab.create", create, None, id));
+        let mut stall = StallBudget::new(&journal);
+        let response = loop {
+            journal
+                .poll_bootstrap(&mut [&mut first, &mut window], None)
+                .unwrap();
+            for (ticket, _) in journal.requests_needing_resolution() {
+                journal.resolve_public_creation(ticket, &mut window);
+            }
+            if let Ok(response) = sent.try_recv() {
+                break response;
+            }
+            stall.nap("new tab reply");
+        };
+        assert!(response.error.is_none(), "{kind} {params}: {response:?}");
+
+        let tabs: Vec<_> = window
+            .core_state
+            .find_pane_by_id(pane)
+            .unwrap()
+            .tabs
+            .iter()
+            .map(|tab| (tab.name.clone(), tab.explicit_name.clone()))
+            .collect();
+        let expected = (expected.to_owned(), None);
+        assert_eq!(tabs, [expected.clone(), expected], "{kind} {params}");
+        let received = received.lock().unwrap();
+        if kind == KIND {
+            assert_eq!(received.len(), 2, "{params}");
+            assert_eq!(received[0], received[1], "{params}");
+        }
+    }
+}

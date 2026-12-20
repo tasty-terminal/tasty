@@ -8,6 +8,12 @@ const FILE_BASE_KEY: &str = "file_base";
 /// 상대 `file`을 호출자 폴더 기준 절대 경로로 바꾸고 기준 키를 지운다. `local`이 거짓이면 file은
 /// 원격 경로이므로 그대로 두고, 이쪽 폴더인 기준 키만 지워 플러그인과 원격에 넘기지 않는다.
 pub(super) fn resolve_relative_file(params: &mut serde_json::Value, local: bool) {
+    let kind = params.get("type").and_then(|v| v.as_str());
+    let kind = kind.map(str::to_owned);
+    resolve_relative_paths(kind.as_deref(), params, local);
+}
+
+fn resolve_relative_paths(kind: Option<&str>, params: &mut serde_json::Value, local: bool) {
     let Some(object) = params.as_object_mut() else {
         return;
     };
@@ -19,7 +25,7 @@ pub(super) fn resolve_relative_file(params: &mut serde_json::Value, local: bool)
         .as_ref()
         .and_then(|v| v.as_str())
         .map(std::path::Path::new);
-    let extra = match object.get("type").and_then(|v| v.as_str()) {
+    let extra = match kind {
         Some("explorer") => Some("path"),
         Some("html") => Some("url"),
         _ => None,
@@ -45,6 +51,46 @@ pub(super) fn resolve_relative_file(params: &mut serde_json::Value, local: bool)
             object.insert(key.into(), serde_json::Value::from(path));
         }
     }
+}
+
+/// 인자가 정한 cwd.
+pub(in crate::app) fn explicit_cwd(params: &serde_json::Value) -> Option<std::path::PathBuf> {
+    params
+        .get("cwd")
+        .and_then(|value| value.as_str())
+        .map(std::path::PathBuf::from)
+}
+
+/// 없는 폴더를 cwd 로 받은 생성 요청의 거절 사유.
+pub(in crate::app) fn refuse_missing_cwd(cwd: Option<&std::path::Path>) -> Result<(), String> {
+    match cwd {
+        Some(path) if !path.is_dir() => Err(format!("cwd does not exist: {}", path.display())),
+        _ => Ok(()),
+    }
+}
+
+/// 없는 키에 종류의 기본값을 넣는다. 명시 cwd 가 있으면 @home 기본값이 그 cwd 를 가리지 않게 홈을 주지 않는다.
+fn fill_new_tab_defaults(
+    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    kind: &str,
+    params: &mut serde_json::Value,
+    has_cwd: bool,
+) {
+    if let Some(definition) = engine.runtime.surface_registry.get(kind) {
+        let home = (!has_cwd).then(tasty_utils::path::os_home_dir);
+        engine.apply_kind_default_params(&definition, params, home.flatten().as_deref());
+    }
+}
+
+/// 종류를 정해 연 창의 첫 surface 인자를 `tab.create` 와 같은 규칙으로 채운다.
+pub(in crate::app::journal) fn complete_first_surface_params(
+    engine: &crate::runtime::engine_access::EngineRef<'_>,
+    kind: &str,
+    params: &mut serde_json::Value,
+    has_cwd: bool,
+) {
+    fill_new_tab_defaults(engine, kind, params, has_cwd);
+    resolve_relative_paths(Some(kind), params, true);
 }
 
 fn default_placement() -> tasty_core::Placement {
@@ -273,10 +319,7 @@ impl Spec {
             .and_then(|value| value.as_str())
             .unwrap_or("terminal")
             .to_owned();
-        let explicit_cwd = input
-            .get("cwd")
-            .and_then(|value| value.as_str())
-            .map(std::path::PathBuf::from);
+        let explicit_cwd = explicit_cwd(&input);
         let selected = |pane: u32| selected_in_view(engine.core, view, pane);
         // `selected`는 View 규칙의 상속 원본이다. 원격 요청이 원본을 정했으면 그 값만 쓴다.
         let inherit = |selected: Option<u32>| match source {
@@ -334,15 +377,7 @@ impl Spec {
                 if engine.find_pane_by_id(pane).is_none() {
                     return Err(bad(format!("Pane {pane} not found")));
                 }
-                if let Some(definition) = engine.runtime.surface_registry.get(&kind) {
-                    // 명시 cwd 가 있으면 @home 기본값이 그 cwd 를 가리지 않게 홈을 주지 않는다.
-                    let home = explicit_cwd.is_none().then(tasty_utils::path::os_home_dir);
-                    engine.apply_kind_default_params(
-                        &definition,
-                        &mut input,
-                        home.flatten().as_deref(),
-                    );
-                }
+                fill_new_tab_defaults(engine, &kind, &mut input, explicit_cwd.is_some());
                 // 명시 cwd 는 kind 와 관계없이 넘긴다. 상속은 terminal 만 한다.
                 let cwd = if kind == "terminal" {
                     explicit_cwd.or_else(|| inherit(selected(pane)))
@@ -372,11 +407,7 @@ impl Spec {
                         "Cannot specify both 'target_surface' and 'target_pane'. Use one.".into(),
                     ));
                 }
-                if let Some(path) = &explicit_cwd
-                    && !path.is_dir()
-                {
-                    return Err(bad(format!("cwd does not exist: {}", path.display())));
-                }
+                refuse_missing_cwd(explicit_cwd.as_deref()).map_err(&bad)?;
                 if let Some(definition) = engine.runtime.surface_registry.get_live(&kind)
                     && let Some(missing) = definition.first_missing_required_param(&input)
                 {
@@ -453,11 +484,7 @@ impl Spec {
             }
             _ => return Err(bad("unsupported kind creation method".into())),
         };
-        if let Some(path) = &cwd
-            && !path.is_dir()
-        {
-            return Err(bad(format!("cwd does not exist: {}", path.display())));
-        }
+        refuse_missing_cwd(cwd.as_deref()).map_err(&bad)?;
         let mirror = match &destination {
             Destination::Tab { pane, .. } | Destination::Pane { target: pane, .. } => {
                 selected(*pane).is_some_and(|surface| engine.is_mirror_surface(surface))

@@ -83,16 +83,12 @@ impl Request {
         let category = 0;
         let shell = crate::core::state::ShellConfig::from_settings(&session.runtime.settings);
         let display_index = core.workspaces().len();
-        let tab_name = if kind == "terminal" {
-            "Shell".into()
-        } else {
-            crate::runtime::surface_registry::default_tab_name_for_kind(
-                kind,
-                cwd.as_deref(),
-                params,
-                session.runtime.surface_registry.get_live(kind).as_deref(),
-            )
-        };
+        let tab_name = crate::runtime::surface_registry::new_tab_name(
+            &session.runtime.surface_registry,
+            kind,
+            cwd.as_deref(),
+            params,
+        );
         Ok(Self {
             engine: session.id,
             binding: session

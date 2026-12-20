@@ -2008,7 +2008,7 @@ startup = "启动命令"
 startup_hint = "启动时运行的命令"
 subtitle_hint = "副标题"
 
-# 플러그인 번역을 읽지 못하면 이 값을 사용한다. 플러그인은 같은 키를 덮어쓸 수 있다.
+# 플러그인이 같은 키를 선언해도 이 값을 쓴다. 본체 카탈로그를 먼저 조회한다.
 [preset.settings]
 pane = "窗格 {}"
 surface = "Surface {}"

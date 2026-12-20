@@ -355,7 +355,7 @@ plugin 작성자가 의미적 변경 시 `tasty-plugin.toml::version` 을 올려
 
 ### i18n 키 충돌
 
-plugin 의 `lang/` 키는 **plugin id prefix** 권장(`com.example.explorer.menu.refresh`). 충돌 시 마지막 로드가 이김. 1.0 시점에 prefix 강제 여부 결정.
+`lang/`의 키 가운데 host가 조회하는 키(매니페스트의 `*_i18n_key` 등)는 매니페스트 ID의 마지막 마디로 만든 prefix로 시작한다(`com.example.file-explorer`이면 `file_explorer.menu.refresh`). 본체와 겹치면 본체 문구가 나오고, plugin끼리 겹치면 어느 쪽이 나올지 정해져 있지 않다. prefix와 겹침은 검사하지 않는다. plugin이 자기 프로세스에서 그리는 키는 겹쳐도 바뀌지 않는다. 자세한 규칙은 [국제화](i18n.md#키-이름과-겹칠-때)에 있다.
 
 ## 트러블슈팅
 

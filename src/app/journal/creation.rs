@@ -217,10 +217,17 @@ impl Creation {
         worker: &JournalWorker,
     ) -> Result<Self, String> {
         let shell = crate::core::state::ShellConfig::from_settings(&session.runtime.settings);
-        let (kind, params) = session
+        let (kind, mut params) = session
             .first_plugin_surface
             .clone()
             .unwrap_or_else(|| ("terminal".into(), serde_json::json!({})));
+        let cwd = super::commands::create_spec::explicit_cwd(&params);
+        super::commands::create_spec::complete_first_surface_params(
+            &session.as_ref(),
+            &kind,
+            &mut params,
+            cwd.is_some(),
+        );
         let binding = session
             .journal_binding
             .clone()
@@ -258,7 +265,7 @@ impl Creation {
                 adopt: None,
                 child: None,
                 kind,
-                cwd: None,
+                cwd,
                 params,
                 restore: None,
                 discard_capture: false,
@@ -441,11 +448,12 @@ impl Creation {
                             kind: self.input.kind.clone(),
                             data: None,
                         },
-                        tab_name: if self.input.kind == "terminal" {
-                            "Shell".into()
-                        } else {
-                            self.input.kind.clone()
-                        },
+                        tab_name: crate::runtime::surface_registry::new_tab_name(
+                            &session.runtime.surface_registry,
+                            &self.input.kind,
+                            self.input.cwd.as_deref(),
+                            &self.input.params,
+                        ),
                         explicit_name: None,
                     }
                 };

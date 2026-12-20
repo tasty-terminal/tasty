@@ -488,6 +488,19 @@ impl tasty_plugin_protocol::host_port::SurfaceRegistry for SurfaceKindRegistry {
     }
 }
 
+/// 새 탭이 처음 갖는 이름. 새 탭·새 워크스페이스와 새 창의 첫 탭이 함께 쓴다.
+pub(crate) fn new_tab_name(
+    registry: &SurfaceKindRegistry,
+    kind: &str,
+    cwd: Option<&Path>,
+    params: &serde_json::Value,
+) -> String {
+    if kind == "terminal" {
+        return "Shell".into();
+    }
+    default_tab_name_for_kind(kind, cwd, params, registry.get_live(kind).as_deref())
+}
+
 /// name_from_param의 마지막 경로 성분을 우선한다. 그 키가 없으면 종류의 tab_name_from_params 를,
 /// 그것도 없으면 번역된 종류 이름 또는 kind 문자열을 쓴다.
 pub(crate) fn default_tab_name_for_kind(

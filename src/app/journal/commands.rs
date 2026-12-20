@@ -5,7 +5,7 @@ mod child;
 mod close;
 mod completion;
 mod create;
-mod create_spec;
+pub(in crate::app) mod create_spec;
 mod display;
 #[cfg(feature = "gui")]
 mod divider;

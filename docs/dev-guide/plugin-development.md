@@ -114,7 +114,7 @@ surface kind 선언에는 host 가 kind-agnostic 하게 소비하는 메타가 �
 - **`icon`** — 탭/프리셋 leading 아이콘의 **이름**. host 가 자기 아이콘 세트에서 `icons::from_name` 으로 glyph 에 매핑한다(현재 이름: `markdown`/`folder`/`image`/`html`/`terminal`/`git_tree`/`list`/`port`/`file`; 미지의 이름은 `file` 로 fallback). 예: markdown 의 `icon = "markdown"`.
 - **`preset_fields`** — 프리셋 편집기가 이 kind 를 편집할 때 노출할 입력 필드 스키마. `required = true` 인 `param_key` 는 surface 생성 IPC(`pane.split`/`workspace.new`)의 **필수 파라미터**로도 쓰인다(공통 선언). 예: markdown 은 `file` 필드 하나(required).
 - **`param_aliases`** — 옛 caller 가 넘기는 alias 키 → canonical 키 매핑. host 가 convert 경로에서 정규화한다. 예: markdown 의 `{ file_path = "file" }`.
-- **`default_params`** — surface 생성 시 params 에 없으면 host 가 주입하는 기본값(키 → 리터럴 또는 정책 토큰). 정책 토큰: `@settings.explorer_view_mode`(Settings 의 마지막 explorer view mode), `@home`(홈 디렉토리 — **새 탭 생성 fresh-context 에서만** 해석; split/preset/workspace 처럼 cwd 를 상속·carry 하는 경로에선 건너뛴다). 예: explorer(builtin)의 `{ view_mode = "@settings.explorer_view_mode", path = "@home" }`.
+- **`default_params`** — params 에 없는 키에 host 가 넣는 기본값(키 → 리터럴 또는 정책 토큰). `tab.create`(IPC·CLI)로 만든 탭, 플러그인 창의 첫 surface, 프리셋으로 만든 surface 에만 넣는다. 도구 메뉴 등 화면에서 연 탭, split, workspace 생성에는 넣지 않는다. 정책 토큰: `@settings.explorer_view_mode`(Settings 의 마지막 explorer view mode), `@home`(홈 디렉토리 — `cwd` 를 주지 않은 `tab.create` 와 플러그인 창의 첫 surface 에서만 해석하고 프리셋에서는 건너뛴다). 예: explorer(builtin)의 `{ view_mode = "@settings.explorer_view_mode", path = "@home" }`.
 - **capability flags**(모두 기본 false) — host 의 입력/줌/복사/붙여넣기 게이트를 kind 하드코딩 없이 판정한다:
   - **`consumes_egui_input`** — 포커스된 본문에서 호스트 egui가 winit 키와 IME를 받을 수 있게 한다. 플러그인이 자체 UI에서 입력을 받으려면 기본값 `false`를 유지한다. 이 값으로 렌더러나 네이티브 포커스가 바뀌지는 않는다.
     - **egui-mesh** — Linux X11에서 SDK 버튼에 Space를 눌렀다 떼어 측정했다. 기본값에서는 `Key` 누름과 뗌, 클릭 한 번을 받았다. `true`에서는 호스트 egui 경로가 키를 가져가 버튼에 도달하지 않았다. IME는 코드로 확인했다. 호스트가 받은 조합은 mesh로 중복 전송하지 않으며, 호스트가 받지 않은 조합은 포커스와 조합 시작 대상을 확인한 뒤 mesh에 보낸다.
@@ -806,8 +806,8 @@ Unix에서는 PTY master가 닫히며 SIGHUP이 전경 프로세스 그룹에 �
 
 ## 8. 규약
 
-- **이름**: crate `tasty-plugin-<name>` = binary 이름, id `com.x.<name>`(다어절 hyphen), IPC prefix = id 마지막 segment 의 `_` 변환, i18n key root = prefix.
-- **i18n**: 매니페스트 `*_i18n_key` 는 host 가 lookup. 플러그인이 직접 그리는 텍스트는 `tasty_plugin_sdk::i18n::Translator`(`TASTY_LOCALE` 주입 — host 가 부팅 시 `general.language` 에서 set, §7 표). 키는 자기 prefix 안에만(`surface.kind.<own>` 만 예외).
+- **이름**: crate `tasty-plugin-<name>` = binary 이름, id `com.x.<name>`(다어절 hyphen), IPC prefix 와 i18n key root 는 각각 id 마지막 segment 의 `_` 변환. 이름을 짓는 관례이며, 선언한 `contributes.ipc_namespace` 가 id 나 i18n key root 와 같은지는 검사하지 않는다.
+- **i18n**: 매니페스트 `*_i18n_key` 는 host 가 lookup. 플러그인이 직접 그리는 텍스트는 `tasty_plugin_sdk::i18n::Translator`(`TASTY_LOCALE` 주입 — host 가 부팅 시 `general.language` 에서 set, §7 표). host 가 lookup 하는 키는 위 i18n key root 로 시작한다. `surface.kind.<kind>` 같은 예외와 겹쳤을 때의 동작은 [국제화](i18n.md#키-이름과-겹칠-때)에 있다.
 - **자식 agent 토큰**: 자식 agent 에게 줄 토큰은 `session.issue` 로 필요한 것만 넘긴다. plugin 은 자기가 쥐지 않은 토큰도 넘길 수 있다([plugin-permissions](plugin-permissions.md#agent-caller--session-token--temp-grants)).
 - **모듈 분리**: `main.rs`가 약 300줄을 넘으면 역할에 따라 `state.rs`·`handlers.rs`·
   `install.rs` 등으로 나눈다. Claude·Codex·image plugin의 모듈 구성을 참고한다.
@@ -958,7 +958,7 @@ WebView에서 복사를 제공하고, 로컬 mesh에서 플러그인이 기여�
 
 크기는 논리 픽셀 단위다. 생략하면 본체 새 창의 크기를 쓴다. `owner`의 기본값은 `none`이다. `window`이면 요청을 받은 창을 닫을 때 함께 닫힌다. 함께 닫힐 플러그인 창만 남는 메인 창을 닫으면 마지막 창을 닫을 때와 같은 종료 절차(닫기 동작 설정)를 따른다. 같은 ID로 선언을 다시 보내면 앞으로 여는 창에 적용된다. `window.undeclare`는 `{"id":"document"}`를 받아 새로 열기를 중단한다.
 
-`host.open_window("document", json!({"file":path}))`는 창 ID를 돌려준다. 응답 시점에 첫 surface 준비는 진행 중일 수 있다. 명령을 처리하는 동안 SDK가 현재 요청 번호를 함께 보내면 호스트가 입력 출처를 확인한다. 다른 스레드나 타이머에서 열면 포커스를 옮기지 않는다. 단일 인스턴스에서 다시 열면 같은 ID를 돌려주며 기존 문서 내용은 유지한다.
+`host.open_window("document", json!({"file":path}))`는 창 ID를 돌려준다. 응답 시점에 첫 surface 준비는 진행 중일 수 있다. 명령을 처리하는 동안 SDK가 현재 요청 번호를 함께 보내면 호스트가 입력 출처를 확인한다. 다른 스레드나 타이머에서 열면 포커스를 옮기지 않는다. 첫 surface의 인자는 `tab.create`(IPC·CLI)로 만든 새 탭과 같은 규칙으로 정한다. 없는 키에는 `default_params`를 채우고, 상대 경로인 `file`은 절대 경로로 바꾸며, 새 창을 만들 때 `cwd`가 없는 폴더이면 `window.open`을 거절한다. 도구 메뉴 등 화면에서 연 새 탭은 이 셋을 하지 않는다. 상대 경로는 인자에 `file_base`가 있으면 그 폴더, 없으면 요청의 `cwd`가 아니라 Tasty의 실행 폴더를 기준으로 푼다([경로 해석](../concepts/path-resolution.md#실행-폴더)). 실행 폴더를 알 수 없는 경우처럼 풀지 못하면 요청을 거절하지 않고 받은 값을 그대로 넘긴다. `html` 종류의 `url`에 든 파일 경로도 같다. 첫 탭의 이름은 새 탭의 자동 이름과 같은 규칙으로 정하고, 인자에 든 `name`은 탭 이름으로 쓰지 않는다. 자동 이름은 `name_from_param`이 가리키는 인자가 있으면 그 경로의 마지막 이름이고, 없으면 `display_name_i18n_key`의 번역이다. 그 키의 번역이 없으면 키 문자열이 그대로 나온다. 단일 인스턴스에서 다시 열면 같은 ID를 돌려주며 기존 문서 내용은 유지한다.
 
 ```toml
 [[contributes.tool]]

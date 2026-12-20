@@ -568,8 +568,12 @@ pub struct Translations {
     base: HashMap<String, &'static str>,
     /// Per-plugin namespace overlays. Looked up after `base` misses.
     /// Iteration order is not stable; collisions across namespaces resolve
-    /// to whichever shows up first in the iteration — plugins should prefix
-    /// their keys with their plugin id to avoid collisions in practice.
+    /// to whichever shows up first in the iteration. By convention plugins
+    /// avoid them by starting the keys the host looks up (`*_i18n_key` in the
+    /// manifest) with the last part of their id, `-` replaced by `_`
+    /// (`git_viewer.`). Nothing checks this, nor that it equals the declared
+    /// IPC namespace. Strings a plugin draws in its own process never go
+    /// through here.
     namespaces: RwLock<HashMap<String, HashMap<String, &'static str>>>,
     /// Active language code; used by `register_namespace` to decide which
     /// language file to load from a plugin's lang dir.
