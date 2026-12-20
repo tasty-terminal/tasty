@@ -1215,11 +1215,8 @@ impl App {
             if effect.redraw {
                 window.request_redraw();
             }
-            if effect.exit && !self.setup_screen.as_ref().is_some_and(|s| s.busy()) {
-                if let Some(screen) = &mut self.setup_screen {
-                    screen.cancel();
-                }
-                event_loop.exit();
+            if effect.exit {
+                self.leave_shell_setup(event_loop);
             }
         }
     }
@@ -1255,6 +1252,7 @@ impl App {
     /// 부팅 오류 화면에서 종료를 요청하면 실패 코드 1로 끝낸다.
     fn handle_boot_error_window_event(&mut self, event: WindowEvent) {
         use crate::app::offview_window_events::{offview_event_effect, render_error_reconfigures};
+        use crate::app::preboot_quit::exit_from_boot_error;
         if let WindowEvent::RedrawRequested = &event {
             let quit = if let (Some(gpu), Some(window), Some(info)) = (
                 &mut self.boot_error_gpu,
@@ -2525,13 +2523,6 @@ fn boot_shell_usable(settings: &crate::settings::Settings) -> bool {
             true
         }
     }
-}
-
-/// 부팅 오류 화면을 닫으면 이 실행이 쓴 instance 파일을 지우고 실패 코드로 끝낸다.
-/// 정상 종료 경로를 타지 않으므로 다음 실행이 낡은 기록을 읽지 않게 여기서 지운다.
-fn exit_from_boot_error() -> ! {
-    crate::boot::single_instance::instance_file::remove_owned();
-    std::process::exit(1);
 }
 
 impl tasty_attach_host::router::HostRouter for App {

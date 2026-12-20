@@ -66,6 +66,12 @@ assert!(path.starts_with(home.path().join("screenshots")));
 대상이면 `TastyHomeGuard`, 그저 사용자 홈을 안 읽으면 되는 것이면 `IsolatedHome` 이다.
 후자가 §7 형태 D 의 표준 처방이다.
 
+`IsolatedHome` 은 그 스레드에만 적용된다. `begin_boot` 처럼 홈에 파일을 쓰는 스레드를 시작하는 시험은
+`tasty_test_support::rerun_alone_in_temp_home` 으로 실행한다. 시험을 새 프로세스에서 혼자 돌리면서 그
+프로세스의 `TASTY_HOME` 을 빈 임시 폴더로 주고, 자식이 끝난 뒤 부모가 폴더를 지운다.
+임시 폴더의 경로가 UTF-8이 아니거나 `tasty_home()` 이 다른 경로로 읽을 값이면 자식을 띄우지 않고
+실패한다. 폴더를 지우지 못해도 실패한다.
+
 다른 crate 는 `test_support` 에 접근할 수 없으므로 같은 형태의 가드를 crate 안에 둔다.
 
 | crate | 가드 | 다루는 키 | 락 |

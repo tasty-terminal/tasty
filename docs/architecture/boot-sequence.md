@@ -46,13 +46,15 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
   = 스텝 구동, Resized = gpu.resize, Focused = egui의 OS 포커스 갱신, CloseRequested = 종료, 그 외 무시).
   부팅 중 받은 포커스를 버리면 첫 화면의 입력칸이 계속 비포커스로 판정되어 Enter 확정이 막히므로,
   포커스는 입력 실행과 분리해 로딩 화면부터 보존한다.
-  CloseRequested 시 `shutdown_step_reclaim_boot_worker` 가 먼저 불려 —
-  `WaitingEngine` 체류 중이면 워커 결과(최대 5s 대기)를 회수해 그 안의
-  `PluginManager` 를 graceful shutdown 한다(잔존 plugin 자식 프로세스 방지).
-  WaitingEngine 이 아니거나 부팅 완료 후(steady-state 종료 cascade)에는 no-op.
-  이 구간의 계측은 종료 쪽 마커 `S2 boot_worker_reclaim` 이다 —
+  CloseRequested는 종료 상태 머신(`begin_shutdown`)을 시작한다. 레이아웃 저장과 저널 정착
+  (`shutdown_step_saving_layout`)을 먼저 하고, 그다음 회수할 부팅 워커가 있을 때만
+  `shutdown_step_reclaim_boot_worker`가 워커 결과(최대 5s 대기)를 회수한다. 회수한 `PluginManager`는
+  뒤의 종료 단계에서 graceful shutdown 한다(잔존 plugin 자식 프로세스 방지).
+  `WaitingEngine`이 아니거나 부팅이 끝난 뒤의 종료에서는 회수 단계를 건너뛴다.
+  회수 구간의 계측은 종료 쪽 마커 `S2 boot_worker_reclaim` 이다 —
   [shutdown-sequence](shutdown-sequence.md).
-- **AppEvent** 중 종료 요청과 `JournalReady`는 즉시 처리한다. 로딩 창은
+- **AppEvent** 중 종료 요청과 `JournalReady`는 즉시 처리한다. 종료 요청은 닫기 동작 설정과 관계없이
+  확인 창을 열지 않고 로딩 창의 CloseRequested와 같은 절차로 끝낸다. 로딩 창은
   `drive_boot_frame`이 다음 프레임을 직접 요청하므로 이 창의 즉시 `EguiRepaint`는
   보류하지 않고 버린다. 나머지 이벤트는 journal 게시 중에는 `PublicationInputs`에,
   그 외에는 `BootResources.pending_events`에 보관해 부팅 완료 후 처리한다. 특히
@@ -64,6 +66,9 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
 - **IPC** 는 복원이 끝나 첫 엔진이 준비된 뒤 `BootWork::advance`가 서버를 시작하므로 그 전에는
   유입이 없다. 서버는 `finish_boot`의 창 등록보다 먼저 열린다. `about_to_wait` 의 steady-state 파이프라인(plugin pump / intent drain 등)도
   부팅 미완 동안 타지 않는다.
+- **새 창 요청**은 로딩 중이면 다른 AppEvent와 같이 부팅 완료 후로 보류한다. 셸 경로 설정, 첫 실행 마법사,
+  App 안의 부팅 오류 화면에서는 보류하지 않고 거절한다(`create_workspace_window`). 응답을 기다리는 요청에는
+  오류로 답하고, 메뉴처럼 기다리는 쪽이 없으면 무시한다.
 - `resumed()` 재진입(macOS 등)은 `boot.is_some()` 가드로 창 중복 생성을 막는다.
 
 ## 부팅에 걸리는 일 (트리거와 무관한 일)

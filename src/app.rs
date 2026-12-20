@@ -91,6 +91,8 @@ pub(crate) mod plugin_lifecycle;
 mod plugin_popup_edit;
 pub(crate) mod plugin_settings_conform;
 pub(crate) mod plugin_settings_notice;
+#[cfg(feature = "gui")]
+mod preboot_quit;
 pub(crate) mod preset_commands;
 pub(crate) mod process_exit;
 pub(crate) mod publication_input;

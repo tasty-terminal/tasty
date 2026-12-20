@@ -23,6 +23,9 @@ impl App {
     }
 
     pub(crate) fn handle_quit_requested(&mut self, event_loop: &ActiveEventLoop) {
+        if self.quit_before_boot(event_loop) {
+            return;
+        }
         let quit_modal_open = self
             .view
             .active_modal_id()

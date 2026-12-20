@@ -650,6 +650,10 @@ impl App {
         )>,
         pop: Option<tasty_core::EntityId>,
     ) -> Result<winit::window::WindowId, String> {
+        if self.shows_preboot_screen() {
+            tracing::info!("new window refused: a screen before boot is up");
+            return Err("Tasty has not finished starting".into());
+        }
         if self.pending_window.is_some() {
             return Err("another window is waiting for its committed engine".into());
         }

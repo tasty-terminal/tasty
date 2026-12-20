@@ -148,6 +148,9 @@
 - [마우스 캡처 배너](docs/design/systems/banner.md)의 더보기 메뉴가 열린 동안 창 크기나 배율이 바뀌거나 다른 배너가 사라지면, ⋯ 버튼이 키보드 포커스를 잃어 Enter나 Space로 메뉴를 닫을 수 없던 문제를 고쳤다.
 - [배너](docs/design/systems/banner.md)가 새 배너로 바뀔 때 앞 배너의 닫기 버튼에 있던 키보드 포커스나 마우스 누름이 이어져, Enter·Space나 버튼을 떼는 동작이 새 배너를 닫을 수 있던 문제를 고쳤다.
 - [플러그인이 연 새 창](docs/dev-guide/plugin-development.md#플러그인-창)의 첫 탭 이름이 `markdown` 같은 종류 ID로 나오던 문제를 고쳤다. 이제 새 탭의 자동 이름과 같은 규칙으로 이름을 정한다. `tab.create`로 만든 새 탭처럼 매니페스트의 `default_params`를 채우고, `window.open`의 `file`이 상대 경로이면 절대 경로로 바꾸며, 새 창을 만들 때 `cwd`가 없는 폴더이면 요청을 거절한다.
+- macOS의 셸 경로 설정, 첫 실행 마법사, 앱을 여는 도중에 나오는 부팅 오류 화면(데이터 폴더 사용 중 안내와 앱 생성 실패 안내는 제외)에서 메뉴의 Quit이나 그 단축키를 처음 누르면 종료 확인 창이 숨은 채 남아 아무 반응이 없고 두 번째에야 끝나던 문제를 고쳤다. 이제 처음부터 [확인 없이 끝난다](docs/architecture/shutdown-sequence.md#시퀀스). 마법사가 설정을 저장하거나 동봉 플러그인을 확인·설치하는 동안에는 종료 요청을 무시한다.
+- macOS에서 Tasty를 여는 로딩 화면 중에 메뉴의 Quit이나 그 단축키를 누르면 종료 확인 창이 보이지 않던 문제를 고쳤다. 이제 로딩 창을 닫을 때와 같이 [확인 없이 끝난다](docs/architecture/boot-sequence.md#부팅-가드-bootstrap-불변식).
+- 첫 실행 마법사에서 메뉴의 New Window 등으로 새 창을 요청하면 내용이 그려지지 않는 창이 열리던 문제를 고쳤다. 이제 첫 실행 마법사와 셸 경로 설정, 앱을 여는 도중에 나오는 부팅 오류 화면(데이터 폴더 사용 중 안내와 앱 생성 실패 안내는 제외)에서는 [새 창을 만들지 않는다](docs/architecture/boot-sequence.md#부팅-가드-bootstrap-불변식).
 
 ### Removed
 
