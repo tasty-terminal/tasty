@@ -27,7 +27,7 @@ pub(crate) use repaint::{RepaintSource, install_redraw_caps};
 pub(crate) use settings::SettingsView;
 pub(crate) use tasty_view::{key_event, repaint, state};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use winit::event_loop::EventLoopProxy;
 use winit::window::WindowId;
@@ -130,6 +130,9 @@ pub(crate) struct ViewRegistry {
     active_modal: Option<ActiveModal>,
     /// The view that currently has focus (receives IPC commands targeting "focused" view).
     pub focused_view_id: Option<WindowId>,
+    /// 에이전트가 열었고 OS 포커스를 받은 적이 없는 창. `focused_view_id`가 되면 요청 대상으로는 쓰고,
+    /// 조회 응답에는 포커스로 알리지 않는다.
+    awaiting_os_focus: HashSet<WindowId>,
     /// 모든 View(모달 포함). `active_modal`로 현재 활성 모달을 식별한다.
     /// 모달도 여기에 들어가며, 모달은 엔진 전역에 최대 1개라는 불변식을 유지한다.
     /// key 는 winit `WindowId`.
@@ -143,8 +146,41 @@ impl ViewRegistry {
             proxy,
             active_modal: None,
             focused_view_id: None,
+            awaiting_os_focus: HashSet::new(),
             views: HashMap::new(),
         }
+    }
+
+    /// 새 창을 등록한 뒤의 포커스 창을 정한다.
+    pub(crate) fn focus_registered(
+        &mut self,
+        id: WindowId,
+        origin: crate::app::event::WindowRequestOrigin,
+    ) {
+        use crate::app::event::WindowRequestOrigin::Agent;
+        if matches!(origin, Agent) {
+            self.awaiting_os_focus.insert(id);
+        } else {
+            self.awaiting_os_focus.remove(&id);
+        }
+        self.focused_view_id =
+            crate::app::window_lifecycle::focus_after_register(self.focused_view_id, id, origin);
+    }
+
+    /// 창 `id`가 OS 포커스를 받았다.
+    pub(crate) fn note_os_focus(&mut self, id: WindowId) {
+        self.awaiting_os_focus.remove(&id);
+    }
+
+    /// 닫힌 창 `id`의 기록을 지운다. OS가 그 ID를 다시 쓸 수 있다.
+    pub(crate) fn forget_closed_window(&mut self, id: WindowId) {
+        self.awaiting_os_focus.remove(&id);
+    }
+
+    /// 조회 응답의 `focused`. 요청 대상인 창이면 앱이 뒤로 가도 참이고, 에이전트가 연 창은 OS 포커스를 받은 적이
+    /// 있어야 참이다.
+    pub(crate) fn reports_focus(&self, id: WindowId) -> bool {
+        self.focused_view_id == Some(id) && !self.awaiting_os_focus.contains(&id)
     }
 
     /// Check if a modal is active.

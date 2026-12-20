@@ -220,8 +220,8 @@ impl ColumnVisibility {
     }
 }
 
-/// User-controlled view state, persisted in `egui::Memory` across frames
-/// (Id: `"port_scanner.filter"`).
+/// User-controlled view state. `MainViewState::port_filter` keeps it after the popup closes
+/// and while the window is gone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FilterState {
     pub show_all_system: bool,
@@ -403,7 +403,6 @@ pub enum PortScannerAction {
     ToggleFavorite(String, u16),
 }
 
-const FILTER_MEMORY_ID: &str = "port_scanner.filter";
 /// egui temp-memory id for the state-filter dropdown's editing buffer
 /// (apply-on-confirm draft). Seeded from `visible_states` when the dropdown
 /// opens; committed via `SetVisibleStates` on Apply.
@@ -415,33 +414,45 @@ const STATE_FILTER_POPUP_ID: &str = "port_scanner.state_filter_popup";
 /// egui popup id for the column-chooser dropdown (`draw_column_chooser`).
 const COLUMN_CHOOSER_POPUP_ID: &str = "port_scanner.columns_chooser";
 
-fn read_filter_state(ctx: &egui::Context) -> FilterState {
-    ctx.memory(|mem| {
-        mem.data
-            .get_temp::<FilterState>(egui::Id::new(FILTER_MEMORY_ID))
-            .unwrap_or_default()
-    })
+/// 열려 있는 상태 필터 드롭다운에서 고르는 중인 선택. 드롭다운이 닫혀 있으면 `None`이다.
+/// egui 메모리는 창과 함께 사라지므로, 창을 없앴다가 다시 열 때 드롭다운을 되살릴 값을 인스턴스에 둔다.
+pub type OpenStateFilter = Option<HashSet<PortState>>;
+
+/// 이 egui 컨텍스트에서 처음 그리면 고르던 상태 필터 드롭다운을 다시 연다.
+fn restore_state_filter(
+    ctx: &egui::Context,
+    instance: super::PopupInstanceId,
+    payload: &super::PopupPayload,
+) {
+    if super::child_popup_ids::first_draw_in_context(ctx, PORT_SCANNER_POPUP_ID, instance)
+        && let super::PopupPayload::PortScanner(Some(draft)) = payload
+    {
+        write_state_draft(ctx, draft.clone());
+        ctx.memory_mut(|m| m.open_popup(egui::Id::new(STATE_FILTER_POPUP_ID)));
+    }
 }
 
-fn write_filter_state(ctx: &egui::Context, filter: FilterState) {
-    ctx.memory_mut(|mem| {
-        mem.data
-            .insert_temp(egui::Id::new(FILTER_MEMORY_ID), filter);
-    });
+/// 드롭다운이 열려 있으면 고르는 중인 선택을 인스턴스에 남긴다.
+fn keep_state_filter(ctx: &egui::Context, payload: &mut super::PopupPayload) {
+    let open = ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID)));
+    *payload = super::PopupPayload::PortScanner(open.then(|| read_state_draft(ctx)));
 }
 
 pub(super) fn draw_port_scanner_popup(
     ui: &mut egui::Ui,
-    scan: &mut PortScanState,
-    favorites_scan: &mut PortScanState,
+    (scan, favorites_scan): (&mut PortScanState, &mut PortScanState),
+    filter: &mut FilterState,
     navigation: &dyn crate::model::StructurePresentation,
     engine: &EngineRead<'_>,
     instance: super::PopupInstanceId,
+    payload: &mut super::PopupPayload,
 ) -> super::PopupChoice<crate::intent::DispatchedIntent> {
     let th = theme::theme();
     let ctx = ui.ctx().clone();
 
-    let mut filter_state = read_filter_state(&ctx);
+    restore_state_filter(&ctx, instance, payload);
+
+    let mut filter_state = filter.clone();
     let target_show_all_system = filter_state.show_all_system;
 
     let need_kick = match &*scan {
@@ -579,6 +590,7 @@ pub(super) fn draw_port_scanner_popup(
     };
 
     let action = draw_port_scanner_view(ui, &props);
+    keep_state_filter(&ctx, payload);
 
     match action {
         PortScannerAction::None => super::PopupChoice::Stay,
@@ -597,7 +609,7 @@ pub(super) fn draw_port_scanner_popup(
             } else {
                 Some(port)
             };
-            write_filter_state(&ctx, filter_state);
+            *filter = filter_state;
             super::PopupChoice::Stay
         }
         PortScannerAction::CopyAddress(addr) => {
@@ -606,18 +618,18 @@ pub(super) fn draw_port_scanner_popup(
         }
         PortScannerAction::SetShowAllSystem(v) => {
             filter_state.show_all_system = v;
-            write_filter_state(&ctx, filter_state);
+            *filter = filter_state;
             super::PopupChoice::Stay
         }
         PortScannerAction::SetQuery(q) => {
             filter_state.query = q;
-            write_filter_state(&ctx, filter_state);
+            *filter = filter_state;
             super::PopupChoice::Stay
         }
         PortScannerAction::SetColumnVisible(col, visible) => {
             // 열을 숨겨도 정렬과 선택은 유지한다.
             filter_state.columns.set(col, visible);
-            write_filter_state(&ctx, filter_state);
+            *filter = filter_state;
             super::PopupChoice::Stay
         }
         PortScannerAction::SetSort(key) => {
@@ -630,13 +642,13 @@ pub(super) fn draw_port_scanner_popup(
                 filter_state.sort_key = key;
                 filter_state.sort_dir = SortDir::Asc;
             }
-            write_filter_state(&ctx, filter_state);
+            *filter = filter_state;
             super::PopupChoice::Stay
         }
         PortScannerAction::SetVisibleStates(set) => {
-            // 필터는 egui 임시 메모리에 보관해 같은 실행 중 다시 열 때 유지한다.
+            // 필터는 창 상태에 보관해 같은 실행 중 다시 열 때 유지한다.
             filter_state.visible_states = set;
-            write_filter_state(&ctx, filter_state);
+            *filter = filter_state;
             super::PopupChoice::Stay
         }
         PortScannerAction::ToggleFavorite(addr_display, port) => {
@@ -666,11 +678,12 @@ fn draw_for_test(
 ) -> PopupAction {
     draw_port_scanner_popup(
         ui,
-        &mut state.port_scan,
-        &mut state.port_favorites_scan,
+        (&mut state.port_scan, &mut state.port_favorites_scan),
+        &mut state.port_filter,
         &state.navigation,
         engine,
         instance,
+        &mut super::PopupPayload::None,
     )
     .finish(|intent| state.dispatch_intent(intent))
 }
@@ -2814,6 +2827,40 @@ mod tests {
             matches!(state.port_scan, PortScanState::Ready { .. }),
             "스캔 상태가 남는다"
         );
+    }
+
+    /// 창을 없애면 egui 컨텍스트가 함께 사라진다. 새 컨텍스트로 다시 그려도 검색어와 적용한 필터가 남고, 열려 있던
+    /// 상태 필터가 고르던 선택과 함께 다시 열린다. 사용자가 닫은 뒤에는 다시 열지 않는다.
+    #[test]
+    fn a_new_egui_context_keeps_the_query_and_the_open_state_filter() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        ready_scanner(&mut state);
+        state.port_filter.query = "30".into();
+        let ctx = egui::Context::default();
+        open_state_filter(&ctx, &mut state, &read);
+        let chosen = HashSet::from([PortState::Established]);
+        write_state_draft(&ctx, chosen.clone());
+        layer_frame(&ctx, &mut state, &read, Vec::new());
+
+        let again = egui::Context::default();
+        let open = |ctx: &egui::Context| {
+            ctx.memory(|m| m.is_popup_open(egui::Id::new(STATE_FILTER_POPUP_ID)))
+        };
+        layer_frame(&again, &mut state, &read, Vec::new());
+        layer_frame(&again, &mut state, &read, Vec::new());
+        assert!(open(&again), "고르던 필터가 다시 열린다");
+        assert_eq!(read_state_draft(&again), chosen);
+        assert_eq!(state.port_filter.query, "30");
+        assert_eq!(
+            state.port_filter.visible_states,
+            FilterState::default().visible_states,
+            "적용하지 않은 선택은 적용하지 않는다"
+        );
+        escape_frame(&again, &mut state, &read);
+        layer_frame(&again, &mut state, &read, Vec::new());
+        assert!(!open(&again), "닫은 필터는 닫힌 채다");
     }
 
     /// T-4a3-10: Given 상태 필터가 열린 키 주인 스캐너, When Esc 가 두 패스에 하나씩 오면, Then 첫 Esc 뒤 필터만 닫히고

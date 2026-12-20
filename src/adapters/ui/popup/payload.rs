@@ -44,6 +44,12 @@ pub enum PopupPayload {
     /// workflow 목록의 검색·필터·보기 상태.
     ChildGraph(Box<crate::adapters::ui::surface::child_graph::ChildView>),
     WorkflowList(Box<super::workflow_list::WorkflowListState>),
+    /// 원격 도구의 탭·양식·조회 상태.
+    RemoteTool(Box<super::remote_tool::UiState>),
+    /// 원격 연결에서 고른 프로필·목록·진행 상태.
+    RemoteAttach(Box<super::remote_attach::UiState>),
+    /// 포트 스캐너의 상태 필터 드롭다운에서 고르는 중인 선택.
+    PortScanner(super::port_scanner::OpenStateFilter),
     /// 승인 팝업이 보이는 요청과 그 코멘트.
     Approval(super::approval::ShownApproval),
     /// 명령 팔레트의 검색어와 선택.
@@ -168,6 +174,10 @@ impl std::fmt::Debug for PopupPayload {
             Self::HubInstall(_) => f.write_str("HubInstall"),
             Self::ChildGraph(_) => f.write_str("ChildGraph"),
             Self::WorkflowList(_) => f.write_str("WorkflowList"),
+            // 패스키 값이 들어 있을 수 있어 내용을 쓰지 않는다.
+            Self::RemoteTool(_) => f.write_str("RemoteTool"),
+            Self::RemoteAttach(_) => f.write_str("RemoteAttach"),
+            Self::PortScanner(_) => f.write_str("PortScanner"),
             Self::Approval(a) => f.debug_tuple("Approval").field(a).finish(),
             Self::CommandPalette(p) => f.debug_tuple("CommandPalette").field(p).finish(),
             Self::RemoteRow(r) => f.debug_tuple("RemoteRow").field(r).finish(),

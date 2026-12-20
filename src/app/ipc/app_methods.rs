@@ -352,7 +352,6 @@ impl App {
 
     /// MainView만 열거한다. parked engine은 슬롯을 점유해도 창 ID가 없어 이 목록에 넣지 않는다.
     fn ipc_handle_window_list(&self, cmd: &IpcCommand) -> IpcStep {
-        let focused_id = self.view.focused_view_id;
         let list: Vec<_> = self
             .engines()
             .window_pairs()
@@ -360,7 +359,7 @@ impl App {
                 self.window_links(id)
                     .fields(host_ipc::handler::window_info_fields(
                         id,
-                        focused_id == Some(id),
+                        self.view.reports_focus(id),
                         &engine.read(),
                         main.state.active_workspace_index(engine.core),
                         engine.persistence.display,

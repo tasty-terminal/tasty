@@ -2606,6 +2606,7 @@ select_profile_hint = "Pick a profile on the left to connect and list the remote
 connecting = "Connecting…"
 connecting_hint = "Establishing the SSH tunnel to {name} and listing workspaces. If the host does not respond, the lookup stops on its own after {secs}s."
 timeout = "The remote host did not respond within {secs}s, so the lookup was stopped."
+owner_not_found = "Couldn't load the list because the window that requested it was not found."
 cant_connect = "Can't connect"
 no_workspaces_line = "{name} is reachable but has no workspaces yet."
 in_use = "in use"

@@ -120,3 +120,17 @@ pub(crate) fn child_overlay_entry(
             .copied()
     })
 }
+/// 이 egui 컨텍스트에서 `instance`를 처음 그리는지. 창을 없앴다가 다시 열면 컨텍스트가 새것이라 열려 있던
+/// 드롭다운도 사라진다. 본문은 이 값으로 인스턴스에 남은 드롭다운을 한 번만 되살린다.
+pub(super) fn first_draw_in_context(
+    ctx: &egui::Context,
+    popup: super::PopupId,
+    instance: PopupInstanceId,
+) -> bool {
+    let key = egui::Id::new("popup.drawn_in_context").with(popup);
+    ctx.data_mut(|d| {
+        let first = d.get_temp::<PopupInstanceId>(key) != Some(instance);
+        d.insert_temp(key, instance);
+        first
+    })
+}

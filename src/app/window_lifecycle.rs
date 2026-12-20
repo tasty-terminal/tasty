@@ -430,6 +430,7 @@ impl App {
         }
         let crate::view::main::MainView { mut state, .. } = *main;
         state.banners.retain_instances(|_| false);
+        self.forget_remote_tool_secrets(&mut state);
         if self.engines_mut().park(wid, state).is_none() {
             tracing::error!("parking window {wid:?} without an engine relation");
         }
@@ -444,6 +445,7 @@ impl App {
         self.close_plugin_windows_before_parking();
         let drained: Vec<_> = self.view.views.drain().collect();
         for (wid, w) in drained {
+            self.view.forget_closed_window(wid);
             if let Some(main_box) = crate::view::unbox_main(w) {
                 self.park_main_window(wid, main_box);
             }
@@ -561,6 +563,7 @@ impl App {
         state.move_slot = self.move_slot.clone();
         state.tutorial_history.client = self.tutorial_progress.client();
         let focus = state.window_focus.clone();
+        let parked_view = state.webview_identity.clone();
         let main = window::main::MainView::new(
             gpu,
             state,
@@ -580,10 +583,10 @@ impl App {
             .views
             .insert(window_id, Box::new(main).with_role(role));
         self.engines.attach_window(window_id, engine, focus);
+        self.resume_view_requests(&parked_view, window_id);
         self.refresh_sub_targets();
         self.mark_program_focus(window_id, crate::app::display::relay::Origin::Reaction);
-        self.view.focused_view_id =
-            focus_after_register(self.view.focused_view_id, window_id, origin);
+        self.view.focus_registered(window_id, origin);
         let scripts = self.autofire_scripts();
         if let Some(mgr) = self.plugin_manager.as_mut() {
             use tasty_plugin_protocol::EventScope;

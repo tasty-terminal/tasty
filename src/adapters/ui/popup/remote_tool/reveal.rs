@@ -1,4 +1,5 @@
 //! A reveal belongs to one edit or list activation, and an edit never becomes untouched again.
+//! A save belongs to the edit that asked for it.
 use super::*;
 
 pub(super) fn begin_form(state: &mut UiState) {
@@ -33,11 +34,19 @@ pub(super) fn capture(state: &UiState, action: &FileAction) -> Option<Weak<Atomi
             key,
             editing: false,
         } => state.reveal_owners.get(&key.name).map(Arc::downgrade),
+        FileAction::SaveProfile(_) => Some(Arc::downgrade(&state.profile_edit)),
+        FileAction::SaveAttach(_) => Some(Arc::downgrade(&state.attach_edit)),
+        FileAction::SavePasskey(_) => Some(Arc::downgrade(&state.key_edit)),
         _ => None,
     }
 }
+/// 저장 `request`를 낸 편집이 지금 편집 `edit`인지. 내용이 같아도 취소하고 다시 연 편집이면 아니다.
+pub(super) fn saved_by(request: &FileRequest, edit: &Arc<AtomicBool>) -> bool {
+    let owner = request.owner.as_ref();
+    owner.is_some_and(|owner| owner.ptr_eq(&Arc::downgrade(edit)))
+}
 fn matches(state: &UiState, request: &FileRequest, key: &Passkey, editing: bool) -> bool {
-    let Some(owner) = request.reveal_owner.as_ref().and_then(Weak::upgrade) else {
+    let Some(owner) = request.owner.as_ref().and_then(Weak::upgrade) else {
         return false;
     };
     if owner.load(Ordering::Relaxed) {

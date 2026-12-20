@@ -260,10 +260,14 @@ impl Remote {
                     BrowserUpdate::Listed(rows)
                 }
                 Ok(ResultValue::Created(id)) => BrowserUpdate::Created(id),
-                Err(message) => BrowserUpdate::Failed {
-                    creating: session.creating,
-                    message,
-                },
+                Err(message) => {
+                    let creating = session.creating;
+                    // 목록을 받지 못한 세션에는 연결할 원격 인스턴스가 없다. 다시 시도는 새 조회로 시작한다.
+                    if session.instance.is_none() {
+                        self.browsers.sessions.remove(&outcome.id);
+                    }
+                    BrowserUpdate::Failed { creating, message }
+                }
             };
             updates.push((outcome.id, update));
         }
@@ -283,13 +287,13 @@ impl Remote {
             .map(|(id, session)| (*id, session.creating))
             .collect();
         for (id, creating) in expired {
-            if let Some(attempt) = self
-                .browsers
-                .sessions
-                .get_mut(&id)
-                .and_then(|session| session.attempt.take())
-            {
-                self.cancel_attempt(&attempt);
+            match self.browsers.sessions.get_mut(&id) {
+                Some(session) if session.instance.is_some() => {
+                    if let Some(attempt) = session.attempt.take() {
+                        self.cancel_attempt(&attempt);
+                    }
+                }
+                _ => self.cancel_browser(id),
             }
             updates.push((
                 id,
@@ -352,6 +356,75 @@ mod tests {
             tasty_i18n::t_fmt("remote.row.reason.incompatible", "rv")
         );
         assert!(!text.contains(&library), "{text}");
+    }
+
+    /// 진행 중인 조회 또는 생성 하나. `listed`면 목록을 이미 받은 세션이다.
+    fn running(remote: &mut Remote, id: BrowserId, listed: bool) -> AttemptToken {
+        let attempt = remote.begin_attempt(None, None).unwrap();
+        remote.browsers.sessions.insert(
+            id,
+            Session {
+                attempt: Some(attempt.clone()),
+                profile: "test".to_owned(),
+                instance: listed.then(|| "peer".to_owned()),
+                started: Instant::now(),
+                creating: listed,
+            },
+        );
+        attempt
+    }
+
+    fn refused(remote: &mut Remote, id: BrowserId, attempt: AttemptToken) -> Option<bool> {
+        let outcome = Outcome {
+            id,
+            attempt,
+            result: Err("refused".into()),
+        };
+        assert!(remote.browsers.tx.try_send(outcome).is_ok());
+        failed(remote)
+    }
+
+    /// 결과를 거두고, 실패 하나가 왔으면 그것이 생성 실패인지 돌려준다.
+    fn failed(remote: &mut Remote) -> Option<bool> {
+        match remote.poll_browsers().as_slice() {
+            [(_, BrowserUpdate::Failed { creating, .. })] => Some(*creating),
+            _ => None,
+        }
+    }
+
+    fn expire(remote: &mut Remote, id: BrowserId) {
+        let session = remote.browsers.sessions.get_mut(&id).unwrap();
+        session.started = Instant::now().checked_sub(BROWSE_DEADLINE).unwrap();
+    }
+
+    /// 최초 조회가 실패하거나 제한 시간을 넘기면 세션이 자리를 돌려준다.
+    #[test]
+    fn a_failed_or_expired_first_listing_releases_its_session() {
+        let mut remote = Remote::new();
+        let attempt = running(&mut remote, 1, false);
+        assert_eq!(refused(&mut remote, 1, attempt), Some(false));
+        assert_eq!(remote.browsers.sessions.len(), 0);
+
+        let attempt = running(&mut remote, 2, false);
+        expire(&mut remote, 2);
+        assert_eq!(failed(&mut remote), Some(false));
+        assert_eq!(remote.browsers.sessions.len(), 0);
+        assert!(!attempt.is_active());
+    }
+
+    /// 목록을 받은 뒤 생성이 실패하거나 제한 시간을 넘겨도 세션은 남아 그 목록으로 연결할 수 있다.
+    #[test]
+    fn a_failed_or_expired_create_keeps_the_listed_session() {
+        let mut remote = Remote::new();
+        let attempt = running(&mut remote, 1, true);
+        assert_eq!(refused(&mut remote, 1, attempt), Some(true));
+        assert_eq!(remote.browsers.sessions.len(), 1);
+
+        running(&mut remote, 1, true);
+        expire(&mut remote, 1);
+        assert_eq!(failed(&mut remote), Some(true));
+        assert_eq!(remote.browsers.sessions.len(), 1);
+        assert!(remote.take_browser_connection(1).is_ok());
     }
 
     #[test]

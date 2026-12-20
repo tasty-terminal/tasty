@@ -14,7 +14,7 @@
 
 ### 스캔 상태 머신
 
-`Idle → (열림 / scope 변경 / Refresh) → Loading → (poll) → Ready | Failed`. 팝업을 닫으면 `Idle` 로 reset.
+`Idle → (열림 / scope 변경 / Refresh) → Loading → (poll) → Ready | Failed`. 팝업 본문의 닫기 버튼이나 Escape로 닫으면 `Idle`로 돌아가고 진행 중이던 스캔의 결과는 버린다. 다른 방법(제목줄의 닫기 버튼·바깥 클릭·명령 등)으로 닫으면 상태가 남아 다시 열 때 이어 보인다. 마지막 창을 닫거나 macOS에서 최소화해 창이 없어진 동안 끝난 스캔은 보관한 창 상태가 받고, 남은 스캔은 다시 연 창이 이어받는다.
 
 - 백그라운드 스레드가 스캔하고 mpsc 채널로 결과를 보낸다. 메인 루프가 매 프레임 poll 한다.
 - 동일 scope 결과는 캐시(`CachedScan`)로 재사용한다.
@@ -46,7 +46,7 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 
 - **검색**: 전 컬럼 case-insensitive substring (port / addr / pid / process / workspace / tab). 빈 query 는 전체 통과. **데이터 기준**이라 컬럼 숨김과 독립(숨긴 컬럼도 검색 대상).
 - **정렬**: Port / Address / Process / Workspace / Tab 가능, **Proto / State 는 불가**. None·빈 값은 정렬 방향과 무관하게 항상 tail. 숨긴 컬럼이 활성 sort key 여도 정렬은 그대로 유지(데이터 정렬은 표시와 독립).
-- 필터·정렬·컬럼 표시 상태는 `egui::Memory` 에 영속.
+- 필터·정렬·컬럼 표시 상태는 `MainViewState.port_filter`에 둔다. 팝업을 닫거나 창을 최소화했다 되돌려도 남고 앱을 끝내면 사라진다.
 
 ### 컬럼 폭 / 가로 스크롤
 
@@ -59,15 +59,15 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 
 - 헤더 우측 컬럼 아이콘 버튼을 누르면 컬럼 목록 팝업이 열리고, 컬럼별 체크박스로 표시/숨김을 토글한다 (예: System scope 에서 의미가 옅은 Workspace / Tab 숨김).
 - **Port 는 식별 / 기본 정렬 컬럼이라 항상 표시**(체크박스 잠금) — 전부 숨김이 구조적으로 불가능하다.
-- 표시 상태는 `egui::Memory` 에 영속하여 팝업을 닫았다 열어도 유지된다. (per-column 값 필터가 아니라 컬럼 전체의 표시/숨김이다.)
+- 표시 상태는 `MainViewState.port_filter`에 두어 팝업을 닫았다 열어도 유지된다. (per-column 값 필터가 아니라 컬럼 전체의 표시/숨김이다.)
 - 키: 체크박스는 Tab 순서에서 컬럼 버튼 바로 뒤, Refresh 앞에 든다. 잠긴 Port 체크박스와 팝업 영역 자체는 건너뛴다. 첫 Escape 는 팝업만 닫고 포커스를 컬럼 버튼으로 돌리며, 다음 Escape 가 창을 닫는다. 순서와 두 단계는 `port_scanner.rs` 시험 `tab_walks_the_header_and_the_column_chooser_in_screen_order`·`the_first_escape_closes_the_chooser_onto_columns_and_the_second_closes_the_scanner` 가 잰다.
 
 ### 상태 필터 (state filter, 기본 LISTEN-only)
 
 - 필터 행 우측의 funnel 버튼을 누르면 **표시할 TCP 상태** 드롭다운이 열린다. `FilterState.visible_states` 는 **표시(shown) 집합**으로, 기본값은 `{Listen}`(LISTEN-only). 백엔드가 전 상태를 수집해도 뷰어는 기본적으로 listening 소켓만 보여준다.
 - 드롭다운은 **현재 scope 에 실제로 존재하는 상태들**(필터 전 전체 rows 에서 도출, LISTEN 선두 + 알파벳)만 체크박스로 나열한다 — 꺼둔 상태도 다시 켤 수 있다. 체크 = 표시. **모두 선택 / 모두 해제 / 초기화(LISTEN-only 복원) / 적용** 버튼을 제공한다.
-- **Apply-on-confirm**: 드롭다운 편집은 임시 draft(egui temp memory)에만 쌓이고 **적용**을 눌러야 반영된다. 드롭다운이 열려 있을 때 Escape 는 드롭다운만 닫고 팝업은 유지한다.
-- 표시 상태 집합은 `egui::Memory` 에 영속해 재오픈에도 유지된다(앱 종료 시 휘발 → LISTEN-only 복원).
+- **Apply-on-confirm**: 드롭다운 편집은 적용 전 초안(egui 임시 메모리)에 쌓이고 **적용**을 눌러야 반영된다. 팝업이 열린 동안에는 초안을 팝업 인스턴스 데이터에도 적어 둔다. 드롭다운이 열려 있을 때 Escape 는 드롭다운만 닫고 팝업은 유지한다. 드롭다운을 연 채 창을 최소화했다 되돌리면 고르던 선택 그대로 다시 열린다.
+- 표시 상태 집합은 `MainViewState.port_filter`에 두어 재오픈에도 유지된다(앱 종료 시 휘발 → LISTEN-only 복원).
 - **적용 순서**: 상태 필터 → 검색 → 정렬. footer `total` 은 *상태 통과·검색 전* 개수, 헤더 `{listening} listening` 은 상태 필터와 무관한 scope 전체 LISTEN 개수다.
 
 ### 빈 결과 4분기
@@ -89,7 +89,7 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 
 ### 행 선택 / 주소 복사
 
-- 행을 클릭하면 선택(강조)되고, 같은 행을 다시 클릭하면 해제된다(`selected_port`, `egui::Memory` 영속). 셀 글자(주소·프로세스명 등) 위에서도 동일하게 행 선택이 잡힌다 — 대신 셀 텍스트를 드래그로 선택·복사할 수는 없다([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md), 대체는 아래 `Copy address`).
+- 행을 클릭하면 선택(강조)되고, 같은 행을 다시 클릭하면 해제된다(`selected_port`, `MainViewState.port_filter`). 셀 글자(주소·프로세스명 등) 위에서도 동일하게 행 선택이 잡힌다 — 대신 셀 텍스트를 드래그로 선택·복사할 수는 없다([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md), 대체는 아래 `Copy address`).
 - footer `Copy address` 는 선택 행의 `host:port`(IPv6 는 `[..]` bracket)를 클립보드에 복사한다(egui 복사 출력 → [텍스트 복사의 공통 경로](../clipboard/index.md#텍스트-복사의-공통-경로)). 성공하면 창 범위 `toast.copied` 토스트가 뜬다.
 
 ## 인터페이스
@@ -131,7 +131,7 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 
 - crate `tasty-portscan` — `scan_all()` / `scan_for_pids(pids)` / `collect_descendant_pids(pid)`, OS 백엔드 분기(Linux `/proc/net/tcp`, macOS `lsof`, Windows `GetExtendedTcpTable`), 캐시 `cache.rs`.
 - popup: `src/adapters/ui/popup/port_scanner.rs` — `draw_port_scanner_popup`(상태 연결) + `draw_port_scanner_view`(pure view).
-- 비동기 상태: `MainViewState.port_scan: PortScanState`(메인 테이블, Tasty/System scope) + `MainViewState.port_favorites_scan: PortScanState`(즐겨찾기 전용, 항상 system-wide `scan_all()`, 즐겨찾기 1개 이상일 때만 kick). 둘 다 `kick_off_scan`/`poll_state` 를 공유하는 동일한 `PortScanState` 슬롯이다. 필터 상태: `egui::Memory`.
+- 비동기 상태: `MainViewState.port_scan: PortScanState`(메인 테이블, Tasty/System scope) + `MainViewState.port_favorites_scan: PortScanState`(즐겨찾기 전용, 항상 system-wide `scan_all()`, 즐겨찾기 1개 이상일 때만 kick). 둘 다 `kick_off_scan`/`poll_state` 를 공유하는 동일한 `PortScanState` 슬롯이다. 필터 상태: `MainViewState.port_filter`.
 - 즐겨찾기 영속: `src/core/port_favorites.rs` 의 `PortFavorites`(`~/.tasty/port-favorites.toml`). 프로세스 원본 `RuntimeRegistries::port_favorites`(`SharedList<PortFavorites>`)를 두고 engine 의 `EngineRuntime::port_favorites` 는 그리기용 사본이다. 별 토글은 `EngineAction::TogglePortFavorite` 가 원본 기준으로 `contains`/`add`/`remove` 한 뒤 원본 전체 snapshot을 file writer에 제출한다. 표시 revision과 저장 완료를 구분하고 실패하면 경고 알림을 남기며 목록은 유지한다. 동작 규칙은 [App·Engine·View 상태 소유권](../../dev-guide/app-state-ownership.md#윈도우가-함께-쓰는-영속-목록).
 - gallery 데모: `crates/tasty-gallery/src/catalog/components/port_scanner.rs`.
 

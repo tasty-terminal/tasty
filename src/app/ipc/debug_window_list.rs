@@ -11,7 +11,6 @@ use crate::view::ui::View;
 impl App {
     pub(super) fn ipc_handle_debug_window_list(&self, cmd: &IpcCommand) -> IpcStep {
         let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
-        let focused = self.view.focused_view_id;
         let modal = self.view.active_modal_id();
         let mut windows: Vec<_> = self
             .view
@@ -35,7 +34,7 @@ impl App {
                     "inner_size": { "width": size.width, "height": size.height },
                     "inner_position": position,
                     "scale_factor": winit.scale_factor(),
-                    "focused": focused == Some(*wid),
+                    "focused": self.view.reports_focus(*wid),
                     "modal": modal == Some(*wid),
                 })
             })

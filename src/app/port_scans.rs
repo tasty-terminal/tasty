@@ -4,12 +4,10 @@ use crate::view::ui::View;
 use std::collections::HashSet;
 use std::sync::{Weak, mpsc};
 use std::thread::JoinHandle;
-use winit::window::WindowId;
 
 const MAX_SCAN_JOBS: usize = 8;
 
 struct ScanJob {
-    window: WindowId,
     view: Weak<()>,
     ticket: Weak<()>,
     favorites: bool,
@@ -86,30 +84,31 @@ impl super::App {
             if job.worker.join().is_err() {
                 tracing::warn!("port scan worker panicked");
             }
-            let Some(view) = self
-                .view
-                .views
-                .get_mut(&job.window)
-                .and_then(|view| view.as_main_mut())
-            else {
+            let Some((state, window)) = self.view_state_mut(&job.view) else {
                 continue;
             };
-            if !view.base.state.matches_identity(&job.view) {
-                continue;
-            }
             let slot = if job.favorites {
-                &mut view.state.port_favorites_scan
+                &mut state.port_favorites_scan
             } else {
-                &mut view.state.port_scan
+                &mut state.port_scan
             };
             if slot.accept(&job.ticket, result) {
-                view.mark_dirty();
+                self.mark_view_dirty(window);
+            }
+        }
+    }
+
+    /// 다시 연 창 `to`가 없앤 창 `from`의 스캔을 이어받는다.
+    pub(super) fn move_port_scans(&mut self, from: &Weak<()>, to: &Weak<()>) {
+        for job in &mut self.port_scans.jobs {
+            if job.view.ptr_eq(from) {
+                job.view = to.clone();
             }
         }
     }
 
     fn start_pending_port_scans(&mut self) {
-        for (&window, view) in &mut self.view.views {
+        for view in self.view.views.values_mut() {
             let Some(view) = view.as_main_mut() else {
                 continue;
             };
@@ -118,11 +117,11 @@ impl super::App {
                 // Refresh replaces the View's pending snapshot, never an in-flight worker.
                 // Defer admission without dropping that latest request until capacity is free.
                 if self.port_scans.jobs.len() >= MAX_SCAN_JOBS
-                    || self.port_scans.jobs.iter().any(|job| {
-                        job.window == window
-                            && job.view.ptr_eq(&identity)
-                            && job.favorites == favorites
-                    })
+                    || self
+                        .port_scans
+                        .jobs
+                        .iter()
+                        .any(|job| job.view.ptr_eq(&identity) && job.favorites == favorites)
                 {
                     continue;
                 }
@@ -136,7 +135,6 @@ impl super::App {
                 };
                 match spawn_scan_worker(&self.view.proxy, snapshot) {
                     Ok((result, worker)) => self.port_scans.jobs.push(ScanJob {
-                        window,
                         view: identity.clone(),
                         ticket,
                         favorites,

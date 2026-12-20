@@ -1,6 +1,7 @@
 //! App binds Remote browse tickets to the requesting engine and View incarnation.
 use super::App;
-use crate::view::ui::View as _;
+use crate::adapters::ui::popup::remote_attach::receive_update;
+use tasty_remote::browser::BrowserUpdate;
 #[derive(Clone, Debug)]
 pub(crate) enum BrowserRequest {
     Browse {
@@ -26,7 +27,7 @@ pub(crate) enum BrowserRequest {
 }
 pub(crate) struct BrowserTarget {
     engine: crate::runtime::engine_session::EngineId,
-    window: winit::window::WindowId,
+    /// 요청한 창 상태의 표지. 창은 필요할 때 이 표지로 찾는다(보관 중이면 없다).
     view: std::sync::Weak<()>,
     /// 이 창에서 고른 attach 프로필 이름. 연결한 mirror의 호스트 글자가 된다.
     profile: String,
@@ -58,25 +59,20 @@ impl App {
         });
         match request {
             BrowserRequest::Browse { id, profile, view } => {
-                let target = self
-                    .engines()
-                    .window_pairs()
-                    .find_map(|(window, main, _)| {
-                        (self.engines.of_window(window) == Some(engine)
-                            && main.base.state.matches_identity(&view))
-                        .then(|| BrowserTarget {
-                            engine,
-                            window,
-                            view: main.base.state.identity(),
-                            profile: profile.clone(),
-                        })
-                    })
-                    .ok_or("remote browser View disappeared")?;
+                if self.view_state_engine(&view) != Some(engine) {
+                    self.fail_unowned_browse(id);
+                    return Err("remote browser View disappeared".into());
+                }
+                let target = BrowserTarget {
+                    engine,
+                    view,
+                    profile: profile.clone(),
+                };
                 self.state.remote_browsers.insert(id, target);
                 if let Err(message) = self.remote.begin_browser(id, profile, wake) {
                     self.display_browser_update(
                         id,
-                        tasty_remote::browser::BrowserUpdate::Failed {
+                        BrowserUpdate::Failed {
                             creating: false,
                             message,
                         },
@@ -91,7 +87,7 @@ impl App {
                 if let Err(message) = self.remote.create_in_browser(id, wake, inherit_cwd) {
                     self.display_browser_update(
                         id,
-                        tasty_remote::browser::BrowserUpdate::Failed {
+                        BrowserUpdate::Failed {
                             creating: true,
                             message,
                         },
@@ -217,11 +213,12 @@ impl App {
     /// 서버인지 판정할 수 없으면(포커스가 로컬 surface, 프로필 없이 붙은 mirror, 다른 프로필) 싣지 않아
     /// 원격 Tasty가 자기 포커스와 자기 설정으로 정한다.
     fn browser_inherit_cwd(&mut self, id: u64) -> Option<tasty_ipc::stream::InheritCwd> {
-        let (engine, window, profile) = self
+        let (engine, view, profile) = self
             .state
             .remote_browsers
             .get(&id)
-            .map(|target| (target.engine, target.window, target.profile.clone()))?;
+            .map(|target| (target.engine, target.view.clone(), target.profile.clone()))?;
+        let window = self.view_state_mut(&view).and_then(|(_, window)| window)?;
         let (main, session) = self.engines().window_pair(window)?;
         if self.engines.of_window(window) != Some(engine) {
             return None;
@@ -255,35 +252,65 @@ impl App {
         engine: crate::runtime::engine_session::EngineId,
     ) -> bool {
         self.state.remote_browsers.get(&id).is_some_and(|target| {
-            target.engine == engine
-                && self.engines.of_window(target.window) == Some(engine)
-                && self
-                    .view
-                    .views
-                    .get(&target.window)
-                    .and_then(|view| view.as_main())
-                    .is_some_and(|view| view.base.state.matches_identity(&target.view))
+            target.engine == engine && self.view_state_engine(&target.view) == Some(engine)
         })
     }
-    fn display_browser_update(&mut self, id: u64, update: tasty_remote::browser::BrowserUpdate) {
+    fn display_browser_update(&mut self, id: u64, update: BrowserUpdate) {
         let Some(target) = self.state.remote_browsers.get(&id) else {
             return;
         };
         if !self.browser_target_is_current(id, target.engine) {
             return;
         }
-        if let Some(main) = self
-            .view
-            .views
-            .get_mut(&target.window)
-            .and_then(|view| view.as_main_mut())
+        let view = target.view.clone();
+        // 최초 조회가 실패하면 세션도 끝났다(`Remote::poll_browsers`).
+        if let BrowserUpdate::Failed {
+            creating: false, ..
+        } = &update
         {
-            crate::adapters::ui::popup::remote_attach::receive_update(
-                &main.base.gpu.egui_ctx,
-                id,
-                update,
-            );
-            main.mark_dirty();
+            self.state.remote_browsers.remove(&id);
+        }
+        if let Some((state, window)) = self.view_state_mut(&view) {
+            receive_update(state, id, update);
+            self.mark_view_dirty(window);
+        }
+    }
+    /// 주인을 찾지 못한 조회 `id`를 기다리는 팝업이 있으면 실패를 넣는다. 조회 번호는 앱 전체에서 하나뿐이다.
+    fn fail_unowned_browse(&mut self, id: u64) {
+        let windows = self.view.views.values_mut();
+        let open = windows.filter_map(|w| Some(&mut w.as_main_mut()?.state));
+        for state in open.chain(self.engines.parked_popup_views_mut()) {
+            let update = BrowserUpdate::Failed {
+                creating: false,
+                message: crate::i18n::t("remote_attach.owner_not_found").into(),
+            };
+            receive_update(state, id, update);
+        }
+        for view in self.view.views.values_mut() {
+            view.mark_dirty();
+        }
+    }
+    /// 다시 연 창 `to`가 없앤 창 `from`의 조회를 이어받는다. 아직 처리하지 않은 조회 요청도 함께 옮긴다.
+    pub(super) fn move_remote_browsers(
+        &mut self,
+        from: &std::sync::Weak<()>,
+        to: &std::sync::Weak<()>,
+    ) {
+        for target in self.state.remote_browsers.values_mut() {
+            if target.view.ptr_eq(from) {
+                target.view = to.clone();
+            }
+        }
+        let Some((state, _)) = self.view_state_mut(to) else {
+            return;
+        };
+        for intent in &mut state.pending_intents {
+            if let crate::intent::Intent::RemoteBrowser(BrowserRequest::Browse { view, .. }) =
+                &mut intent.body
+                && view.ptr_eq(from)
+            {
+                *view = to.clone();
+            }
         }
     }
     pub(crate) fn poll_remote_browsers(&mut self) {
@@ -320,6 +347,33 @@ fn remote_surface_of_profile<'a>(
                 .find(|(_, mapped)| **mapped == local)
                 .map(|(remote, _)| *remote)
         })
+}
+
+/// `App`과 창을 만드는 데 X11 디스플레이가 필요해 Linux에서만 컴파일한다.
+#[cfg(all(test, target_os = "linux"))]
+impl App {
+    /// 시험용: `window`의 창 상태가 조회 `id`를 냈다고 적는다.
+    pub(crate) fn own_browser_for_test(&mut self, id: u64, window: winit::window::WindowId) {
+        let engine = self.engines.of_window(window).expect("a window engine");
+        let main = self.view.views.get(&window).and_then(|w| w.as_main());
+        let target = BrowserTarget {
+            engine,
+            view: main.expect("a main window").base.state.identity(),
+            profile: "host".into(),
+        };
+        self.state.remote_browsers.insert(id, target);
+    }
+
+    /// 시험용: 조회 `id`가 `message`로 끝난 것처럼 결과를 넘긴다.
+    pub(crate) fn fail_browser_for_test(&mut self, id: u64, message: &str) {
+        self.display_browser_update(
+            id,
+            BrowserUpdate::Failed {
+                creating: false,
+                message: message.into(),
+            },
+        );
+    }
 }
 
 #[cfg(test)]

@@ -112,6 +112,8 @@
 - 제거 중인 테마를 고른 설정 창에서 설정 마법사를 열고 제거가 끝난 뒤 완료하면, [앞서 고른 테마](docs/features/themes/index.md#tasty-hub에서-받기)에서 고쳐 둔 색이 사라지던 문제를 고쳤다. 제거가 끝날 때 마법사에서 다른 테마를 골라 두었다가 앞서 고른 테마로 돌아가도 같다.
 - 설정 창을 모두 닫은 동안 쓰고 있는 [Tasty Hub 테마](docs/features/themes/index.md#tasty-hub에서-받기)의 업데이트가 끝나면, 다음에 연 설정 창이 옛 기본색을 저장하던 문제를 고쳤다.
 - [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)을 완료하면 설정 파일에 고른 테마의 id와 앞 테마의 기본색·밝기가 함께 저장되던 문제를 고쳤다. 저장이 실패한 뒤 처음 테마로 되돌려 다시 완료하면 실패한 시도의 테마가 저장되던 문제도 고쳤다.
+- macOS에서 앱을 최소화했다가 돌아오거나 마지막 창을 닫았다가 다시 열면 [원격 도구](docs/features/remote-profiles/screens/remote-tool.md#상태별-시각)의 양식, 원격 연결에서 고른 프로필과 목록, [포트 스캐너](docs/features/listening-ports/index.md)의 검색어와 필터가 사라지던 문제를 고쳤다. 그동안 끝난 원격 조회와 저장의 결과도 받는다. 입력하던 패스키 값은 남기지 않으므로 다시 입력해야 한다. 종류가 `path`인 패스키의 파일 경로는 남는다. 저장된 값을 불러오던 중이었다면 패스키 값은 버리고, 편집하던 `path` 패스키의 파일 경로는 다시 연 뒤에 채운다.
+- 열린 창이 없을 때 `tasty new window`로 연 창이 키보드 입력을 받지 않는데도 [`tasty list windows`](docs/reference/api.md)가 포커스라고 답하던 문제를 고쳤다. 이제 에이전트가 연 창은 OS가 그 창에 포커스를 준 뒤에 포커스로 표시한다.
 - macOS에서 앱을 켤 때 권한 안내가 떠 있으면 첫 창에서 [앱 최소화 단축키](docs/features/keybindings/index.md)가 듣지 않던 문제를 고쳤다. 명령 팔레트처럼 창을 덮는 다른 팝업이 떠 있을 때도 이제 최소화된다.
 - `tasty webhook`과 `tasty remote` 도움말의 틀린 설명을 고쳤다. [저장한 웹훅 포트를 열 수 없으면](docs/features/webhook/index.md#리스너-주소와-포트) Tasty는 시작을 멈추지 않고 리스너 없이 실행하며, 웹훅 실행 실패는 로그뿐 아니라 알림에도 남는다. `remote workspaces`와 `remote new-workspace`는 루프백 프로필이면 SSH 없이 연결하고, `remote check`는 원격이 포트 번호만 게시하면 실패한다. `tasty remote`의 짧은 설명은 워크스페이스 나열·생성과 GUI 미러가 루프백 포트로도 연결된다고 알린다.
 - 플러그인 파일을 바꾸는 다른 작업이 없는데도 [플러그인](docs/features/plugin-system/index.md) 설치·제거·실행이 잠금 오류로 가끔 실패하던 문제를 고쳤다. 같은 순간에 다른 프로그램을 시작하면 이미 놓은 잠금이 잠깐 남아 있었다.

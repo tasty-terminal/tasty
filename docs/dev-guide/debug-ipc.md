@@ -126,7 +126,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 | `settings_open_requested` | 설정 열기 요청이 있는지 나타낸다. 모달이 실제로 표시됐다는 뜻은 아니다 |
 | `modal_open`, `active_modal_kind` | 모달 표시 여부와 종류. 설정 창을 기다리는 검증은 plugins·quit 창과 구분하도록 종류도 확인한다 |
 | `gate_host_popup_focused`, `gate_plugin_popup_owns_keys`, `notification_panel_open` | 호스트 팝업 포커스, 플러그인 팝업이 키 주인인지, 알림 패널 표시 여부 |
-| `focus_node` | 창의 포커스 노드. `kind`가 `stage`·`settings_request`·`host_popup`(`instance`)·`plugin_popup`(`instance`)·`html_address`(`surface`)·`tutorial`·`surface`(`surface`) 중 하나다. 키는 이 노드에서 시작한다. 헤드리스 debug 빌드는 포커스 노드가 없어 `null` 이다 |
+| `focus_node` | 창의 포커스 노드. `kind`가 `stage`·`settings_request`·`host_popup`(`instance`)·`plugin_popup`(`instance`)·`html_address`(`surface`)·`tutorial`·`surface`(`surface`) 중 하나다. 키는 이 노드에서 시작한다. 창이 OS 포커스를 가졌다는 뜻은 아니다. `window.list`의 `focused`도 OS 포커스의 현재 상태가 아니다. 뜻은 [IPC / CLI API 레퍼런스](../reference/api.md)에 있다. 헤드리스 debug 빌드는 포커스 노드가 없어 `null` 이다 |
 | `gate_restore_notice_focused` | 오른쪽 위 복원 안내 안쪽 컨트롤이 직전 프레임에 키보드 포커스를 가졌는지. 참이면 키가 egui(안내)로 간다 |
 | `active_workspace`, `workspace_count` | 활성 워크스페이스 인덱스와 워크스페이스 수 |
 | `pane_count`, `tab_count` | 활성 워크스페이스의 pane 수와 포커스된 pane의 탭 수 |

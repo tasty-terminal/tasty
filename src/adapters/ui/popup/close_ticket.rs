@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use super::{ClosedPopup, PopupCloseReason, PopupInstanceId, PopupState};
+use super::{ClosedPopup, PopupCloseReason, PopupId, PopupInstanceId, PopupManager, PopupState};
 use tasty_model::{NodeKey, OwnedNodeKey};
 
 #[derive(Debug, Default)]
@@ -53,6 +53,16 @@ impl PopupState {
 
     pub(super) fn node_key(&self) -> Option<NodeKey> {
         self.ticket.as_ref().map(|ticket| ticket.key.get())
+    }
+}
+
+impl PopupManager {
+    /// 닫혔지만 닫기 훅이 아직 처리하지 않은 `id` 인스턴스의 데이터를 버린다. 닫힘 기록은 남는다.
+    pub(crate) fn discard_closed_payloads(&mut self, id: PopupId) {
+        let mut lifetimes = self.lifetimes.borrow_mut();
+        for closed in lifetimes.closed.iter_mut().filter(|c| c.id == id) {
+            closed.payload = super::PopupPayload::None;
+        }
     }
 }
 

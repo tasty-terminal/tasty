@@ -38,7 +38,8 @@ pub(crate) struct FileRequest {
     pub(crate) popup: Weak<()>,
     pub(crate) view: Weak<()>,
     pub(crate) action: FileAction,
-    pub(crate) reveal_owner: Option<Weak<std::sync::atomic::AtomicBool>>,
+    /// 이 요청을 낸 편집 또는 목록 공개의 표지. 저장과 값 조회만 가진다.
+    pub(crate) owner: Option<Weak<std::sync::atomic::AtomicBool>>,
     pub(crate) _pending: Arc<PendingToken>,
 }
 pub(crate) enum FileValue {
@@ -52,7 +53,6 @@ pub(crate) struct Pending {
     requests: Vec<Waiting>,
 }
 struct Waiting {
-    window: winit::window::WindowId,
     request: FileRequest,
     ticket: files::Ticket,
     _retained: retention::Reservation,
@@ -108,7 +108,7 @@ impl super::App {
             {
                 Ok(reservation) => reservation,
                 Err(error) => {
-                    remote_tool::accept_file_result(&ctx, &request, Err(error.into()));
+                    self.deliver_remote_file(&request, Err(error.into()));
                     continue;
                 }
             };
@@ -118,26 +118,51 @@ impl super::App {
                     .profile_detections
                     .enqueue(name.clone())
                     .map(|id| FileValue::Detection(id, name.clone()));
-                remote_tool::accept_file_result(&ctx, &request, result);
+                self.deliver_remote_file(&request, result);
                 continue;
             }
             let command = match prepare(request.action.clone()) {
                 Ok(command) => command,
                 Err(error) => {
-                    remote_tool::accept_file_result(&ctx, &request, Err(error));
+                    self.deliver_remote_file(&request, Err(error));
                     continue;
                 }
             };
             match files::submit(&self.services, command) {
                 Ok(ticket) => self.remote_io.requests.push(Waiting {
-                    window: id,
                     request,
                     ticket,
                     _retained: retained,
                 }),
                 Err(error) => {
-                    remote_tool::accept_file_result(&ctx, &request, Err(error.gui_message()));
+                    self.deliver_remote_file(&request, Err(error.gui_message()));
                 }
+            }
+        }
+    }
+    /// 결과를 요청한 팝업에 넘기고 받았는지 돌려준다. 창을 없앤 동안에는 보관한 창 상태에 그 팝업이 있다.
+    fn deliver_remote_file(
+        &mut self,
+        request: &FileRequest,
+        result: Result<FileValue, String>,
+    ) -> bool {
+        let Some((state, window)) = self.view_state_mut(&request.view) else {
+            return false;
+        };
+        let delivered = remote_tool::accept_file_result(state, request, result);
+        self.mark_view_dirty(window);
+        delivered
+    }
+    /// 창을 없애기 전에 그 창의 원격 도구가 든 패스키 값을 지운다.
+    pub(crate) fn forget_remote_tool_secrets(&mut self, state: &mut crate::state::MainViewState) {
+        let pending = self.remote_io.requests.iter_mut();
+        remote_tool::forget_secrets(state, pending.map(|waiting| &mut waiting.request));
+    }
+    /// 다시 연 창 `to`가 없앤 창 `from`의 요청을 이어받는다.
+    pub(super) fn move_remote_files(&mut self, from: &Weak<()>, to: &Weak<()>) {
+        for waiting in &mut self.remote_io.requests {
+            if waiting.request.view.ptr_eq(from) {
+                waiting.request.view = to.clone();
             }
         }
     }
@@ -160,21 +185,7 @@ impl super::App {
                 })
                 .map_err(|error| error.gui_message());
             let error = result.as_ref().err().cloned();
-            let delivered = self
-                .view
-                .views
-                .get_mut(&pending.window)
-                .and_then(|view| view.as_main_mut())
-                .filter(|main| pending.request.view.ptr_eq(&main.base.state.identity()))
-                .is_some_and(|main| {
-                    let delivered = remote_tool::accept_file_result(
-                        &main.base.gpu.egui_ctx,
-                        &pending.request,
-                        result,
-                    );
-                    main.mark_dirty();
-                    delivered
-                });
+            let delivered = self.deliver_remote_file(&pending.request, result);
             if !delivered && let Some(error) = error {
                 tracing::warn!(%error,"remote file request failed after its observer retired");
             }
@@ -185,10 +196,13 @@ impl super::App {
         for update in self.services.profile_detections.poll() {
             for view in self.view.views.values_mut() {
                 if let Some(main) = view.as_main_mut()
-                    && remote_tool::accept_detection(&main.base.gpu.egui_ctx, &update)
+                    && remote_tool::accept_detection(&mut main.state, &update)
                 {
                     main.mark_dirty();
                 }
+            }
+            for state in self.engines.parked_popup_views_mut() {
+                remote_tool::accept_detection(state, &update);
             }
         }
     }

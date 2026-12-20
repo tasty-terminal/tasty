@@ -12,7 +12,9 @@ mod reveal;
 mod reveal_tests;
 pub(crate) use forms::{AttachForm, PasskeyForm, ProfileForm};
 use receipts::enqueue;
-pub(crate) use receipts::{accept_file_result, take_file_requests};
+pub(crate) use receipts::{accept_file_result, forget_secrets, take_file_requests};
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use receipts::{profile_form_for_test, save_profile_for_test};
 
 use crate::app::remote_tool_files::{FileAction, FileRequest, FileValue, PendingToken};
 use std::collections::HashSet;
@@ -51,11 +53,6 @@ fn panel_pad_x(th: &Theme) -> i8 {
     th.remote_pad_x().value() as i8
 }
 
-const UI_MEMORY_ID: &str = "remote_tool.ui";
-
-/// 적용된 필터는 팝업 상태와 별도 키로 보관해 다시 열어도 유지한다. 앱을 종료하면 사라진다.
-const FILTER_MEMORY_ID: &str = "remote_tool.filter";
-
 /// 프로토콜 필터 드롭다운 egui popup id. Escape/바깥클릭 닫힘 판정에 사용.
 const FILTER_POPUP_ID: &str = "remote_tool.filter_popup";
 
@@ -84,13 +81,19 @@ struct DetectJob {
     id: tasty_remote::profile_detection::DetectionId,
 }
 
+/// 팝업 인스턴스가 가진 상태. 창을 없앴다가 다시 열어도 남고, 닫으면 사라진다.
+/// 패스키 값은 창이 있는 동안만 든다(`forget_secrets`).
 #[derive(Clone, Default)]
-struct UiState {
+pub struct UiState {
     pending: Arc<AtomicUsize>,
     identity: Arc<()>,
     view: Weak<()>,
     revealed_values: std::collections::HashMap<String, (Passkey, String)>,
+    /// 편집을 시작할 때마다 새로 만드는 표지. 저장과 값 조회의 결과가 그 편집의 것인지 가린다. 값은 패스키 편집만 쓰며,
+    /// 참이면 늦은 값 조회를 받지 않는다.
     key_edit: Arc<AtomicBool>,
+    profile_edit: Arc<AtomicBool>,
+    attach_edit: Arc<AtomicBool>,
     reveal_owners: std::collections::HashMap<String, Arc<AtomicBool>>,
     tab: Tab,
     profile_view: Sub,
@@ -99,6 +102,8 @@ struct UiState {
     pform: ProfileForm,
     aform: AttachForm,
     kform: PasskeyForm,
+    /// `kform.value`에 파일 경로가 아닌 값이 들어간 적이 있다. 종류를 path로 바꿔도 값은 남으므로 따로 적는다.
+    kform_secret: bool,
     perr: Option<String>,
     aerr: Option<String>,
     kerr: Option<String>,
@@ -106,6 +111,8 @@ struct UiState {
     detecting: Option<DetectJob>,
     /// 적용 버튼을 누르기 전의 필터. 팝업이 닫히면 버린다.
     filter_draft: HashSet<String>,
+    /// 필터 드롭다운이 열려 있다. egui는 이 값을 창과 함께 버리므로 다시 연 창에서 되살리는 데 쓴다.
+    filter_open: bool,
     /// 팝업을 여는 동안 한 번 읽는 SSH config 캐시. 닫으면 지우며 파일 변경 감시는 하지 않는다.
     local: Option<LocalSshCache>,
 }
@@ -201,37 +208,39 @@ fn profile_empty_key(has_non_attach: bool, any_visible: bool) -> Option<&'static
     }
 }
 
-fn read_ui(ctx: &egui::Context) -> UiState {
-    ctx.memory(|m| {
-        m.data
-            .get_temp::<UiState>(egui::Id::new(UI_MEMORY_ID))
-            .unwrap_or_default()
-    })
-}
-fn write_ui(ctx: &egui::Context, ui: UiState) {
-    ctx.memory_mut(|m| {
-        let previous = m
-            .data
-            .get_temp_mut_or_default::<UiState>(egui::Id::new(UI_MEMORY_ID));
-        let mut next = ui;
-        reveal::retire_changed(previous, &mut next);
-        *previous = next;
-    });
-}
-fn clear_ui(ctx: &egui::Context) {
-    ctx.memory_mut(|m| m.data.remove::<UiState>(egui::Id::new(UI_MEMORY_ID)));
+impl UiState {
+    /// 프로필 양식의 편집을 시작한다.
+    fn open_profile_form(&mut self, form: ProfileForm) {
+        self.profile_edit = Arc::default();
+        self.pform = form;
+        self.perr = None;
+        self.profile_view = Sub::Form;
+    }
+
+    /// Attach 양식의 편집을 시작한다.
+    fn open_attach_form(&mut self, form: AttachForm) {
+        self.attach_edit = Arc::default();
+        self.aform = form;
+        self.aerr = None;
+        self.attach_view = Sub::Form;
+    }
 }
 
-/// 적용된 필터 제외 집합(hidden) 읽기. 미설정=빈 set=필터 없음(전체 표시).
-fn read_filter(ctx: &egui::Context) -> HashSet<String> {
-    ctx.memory(|m| {
-        m.data
-            .get_temp::<HashSet<String>>(egui::Id::new(FILTER_MEMORY_ID))
-            .unwrap_or_default()
-    })
+fn read_ui(payload: &super::PopupPayload) -> UiState {
+    match payload {
+        super::PopupPayload::RemoteTool(ui) => (**ui).clone(),
+        _ => UiState::default(),
+    }
 }
-fn write_filter(ctx: &egui::Context, hidden: HashSet<String>) {
-    ctx.memory_mut(|m| m.data.insert_temp(egui::Id::new(FILTER_MEMORY_ID), hidden));
+fn write_ui(payload: &mut super::PopupPayload, ui: UiState) {
+    let mut next = ui;
+    if let super::PopupPayload::RemoteTool(previous) = payload {
+        reveal::retire_changed(previous, &mut next);
+        **previous = next;
+    } else {
+        reveal::retire_changed(&UiState::default(), &mut next);
+        *payload = super::PopupPayload::RemoteTool(Box::new(next));
+    }
 }
 
 /// 현재 프로필들의 `kind` 집합(=프로토콜). SUGGESTED_KINDS 순서 우선, 나머지(플러그인/
@@ -259,28 +268,25 @@ fn protocol_set(profiles: &[RemoteProfile]) -> Vec<String> {
     out
 }
 
-/// 닫을 때 폼·조회 슬롯·필터 초안을 버린다. 적용된 필터는 별도 키에 남긴다.
-pub fn on_close_remote_tool_popup(
-    ctx: &egui::Context,
-    _state: &mut MainViewState,
-    _engine: &crate::runtime::engine_read::EngineRead<'_>,
-) {
-    clear_ui(ctx);
-}
-
 /// PopupDef.draw_fn 진입점.
 pub(super) fn draw_remote_tool_popup(
     ui: &mut egui::Ui,
     view: std::sync::Weak<()>,
+    filter: &mut HashSet<String>,
     cx: &mut super::PopupCx<'_>,
 ) -> PopupAction {
     let instance = cx.instance;
     let th = theme::theme();
     let pen = Pen { th: &th, instance };
     let ctx = ui.ctx().clone();
-    let mut st = read_ui(&ctx);
+    let mut st = read_ui(cx.payload);
 
     st.view = view;
+    if super::child_popup_ids::first_draw_in_context(&ctx, REMOTE_TOOL_POPUP_ID, instance)
+        && st.filter_open
+    {
+        ctx.memory_mut(|m| m.open_popup(egui::Id::new(FILTER_POPUP_ID)));
+    }
 
     let mut profiles = RemoteProfiles::load();
     let passkeys = Passkeys::load();
@@ -297,7 +303,7 @@ pub(super) fn draw_remote_tool_popup(
         && cx.keys.consume(super::keys::BasicKey::Escape)
     {
         *sub = Sub::List;
-        write_ui(&ctx, st);
+        write_ui(cx.payload, st);
         return PopupAction::None;
     }
 
@@ -350,17 +356,19 @@ pub(super) fn draw_remote_tool_popup(
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing = saved_spacing;
             match st.tab {
-                Tab::Profiles => draw_profiles_tab(ui, pen, &mut st, &mut profiles, &passkeys),
+                Tab::Profiles => {
+                    draw_profiles_tab(ui, pen, &mut st, &mut profiles, &passkeys, filter)
+                }
                 Tab::Attach => draw_attach_tab(ui, pen, &mut st, &mut profiles, &passkeys),
                 Tab::Passkeys => draw_passkeys_tab(ui, &th, &mut st, &passkeys),
             }
         });
 
+    st.filter_open = ctx.memory(|m| m.is_popup_open(egui::Id::new(FILTER_POPUP_ID)));
+    write_ui(cx.payload, st);
     if close {
-        clear_ui(&ctx);
         PopupAction::Close
     } else {
-        write_ui(&ctx, st);
         PopupAction::None
     }
 }
@@ -518,10 +526,11 @@ fn draw_profiles_tab(
     st: &mut UiState,
     profiles: &mut RemoteProfiles,
     passkeys: &Passkeys,
+    filter: &mut HashSet<String>,
 ) {
     let th = pen.th;
     match st.profile_view.clone() {
-        Sub::List => draw_profile_list(ui, pen, st, profiles, passkeys),
+        Sub::List => draw_profile_list(ui, pen, st, profiles, passkeys, filter),
         Sub::Form => draw_profile_form(ui, pen, st, passkeys),
         Sub::ConfirmDelete(name) => {
             if let Some(act) = draw_confirm_delete(
@@ -548,11 +557,10 @@ fn draw_profile_list(
     st: &mut UiState,
     profiles: &RemoteProfiles,
     passkeys: &Passkeys,
+    filter: &mut HashSet<String>,
 ) {
     let th = pen.th;
-    let ctx = ui.ctx().clone();
     let protocols = protocol_set(&profiles.profiles);
-    let applied_hidden = read_filter(&ctx);
 
     let mut add_clicked = false;
     let mut new_filter: Option<HashSet<String>> = None;
@@ -560,23 +568,21 @@ fn draw_profile_list(
         add_clicked = add_button(ui, th, t("remote_tool.profile_add")).clicked();
         if protocols.len() >= 2 {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                new_filter = draw_protocol_filter(ui, pen, st, &protocols, &applied_hidden);
+                new_filter = draw_protocol_filter(ui, pen, st, &protocols, filter);
             });
         }
     });
-    if let Some(h) = &new_filter {
-        write_filter(&ctx, h.clone());
+    if let Some(hidden) = new_filter {
+        *filter = hidden;
     }
-    let applied_hidden = new_filter.unwrap_or(applied_hidden);
+    let applied_hidden = &*filter;
 
     if add_clicked {
-        st.pform = ProfileForm {
+        st.open_profile_form(ProfileForm {
             kind: "ssh".into(),
             shell: "auto".into(),
             ..Default::default()
-        };
-        st.perr = None;
-        st.profile_view = Sub::Form;
+        });
         return;
     }
     ui.add_space(th.spacing_xs.value());
@@ -624,19 +630,13 @@ fn draw_profile_list(
         local_import = draw_local_ssh_section(ui, th, local, profiles);
     });
     if let Some(alias) = local_import {
-        st.pform = import_prefill(&alias);
-        st.perr = None;
-        st.profile_view = Sub::Form;
+        st.open_profile_form(import_prefill(&alias));
         return;
     }
     if let Some((i, a)) = action {
         let p = &profiles.profiles[i];
         match a {
-            ProfileRowAction::Edit => {
-                st.pform = form_from_profile(p, passkeys);
-                st.perr = None;
-                st.profile_view = Sub::Form;
-            }
+            ProfileRowAction::Edit => st.open_profile_form(form_from_profile(p, passkeys)),
             ProfileRowAction::Delete => {
                 st.profile_view = Sub::ConfirmDelete(p.name.clone());
             }
@@ -1253,15 +1253,13 @@ fn draw_attach_tab(
 
 fn draw_attach_list(ui: &mut egui::Ui, th: &Theme, st: &mut UiState, profiles: &RemoteProfiles) {
     if add_button(ui, th, t("remote_tool.attach_add")).clicked() {
-        st.aform = AttachForm {
+        st.open_attach_form(AttachForm {
             mode_ref: true,
             shell: "auto".into(),
             remote_tasty: "tasty".into(),
             port_mode: "auto".into(),
             ..Default::default()
-        };
-        st.aerr = None;
-        st.attach_view = Sub::Form;
+        });
         return;
     }
     ui.add_space(th.spacing_xs.value());
@@ -1293,9 +1291,7 @@ fn draw_attach_list(ui: &mut egui::Ui, th: &Theme, st: &mut UiState, profiles: &
         match a {
             AttachRowAction::Edit => {
                 if let Some(p) = profiles.get(&name) {
-                    st.aform = form_from_attach(p);
-                    st.aerr = None;
-                    st.attach_view = Sub::Form;
+                    st.open_attach_form(form_from_attach(p));
                 }
             }
             AttachRowAction::Delete => {
@@ -1854,6 +1850,7 @@ fn draw_passkey_form(ui: &mut egui::Ui, th: &Theme, st: &mut UiState) {
             if changed {
                 st.key_edit.store(true, Ordering::Relaxed);
             }
+            st.kform_secret = receipts::holds_secret(&st.kform, st.kform_secret);
             selectable_label(
                 ui,
                 t("remote_tool.passkey_value_note"),
@@ -2124,21 +2121,19 @@ fn indented_hint(
 }
 
 pub(crate) fn accept_detection(
-    ctx: &egui::Context,
+    view: &mut MainViewState,
     update: &tasty_remote::profile_detection::DetectionUpdate,
 ) -> bool {
-    let mut state = read_ui(ctx);
-    if !state
-        .detecting
-        .as_ref()
-        .is_some_and(|job| job.id == update.id)
-    {
-        return false;
+    let mut accepted = false;
+    for popup in view.popups.entries_of_mut(REMOTE_TOOL_POPUP_ID) {
+        if let super::PopupPayload::RemoteTool(ui) = &mut popup.payload
+            && ui.detecting.as_ref().is_some_and(|job| job.id == update.id)
+        {
+            ui.detecting = None;
+            accepted = true;
+        }
     }
-    state.detecting = None;
-    write_ui(ctx, state);
-    ctx.request_repaint();
-    true
+    accepted
 }
 
 // 테스트는 의도적으로 무시하는 결과가 많아 let _ 사유 검사에서 제외한다.
@@ -2219,27 +2214,64 @@ mod tests {
         RemoteProfile::new(name, kind)
     }
 
+    fn shown(state: &MainViewState) -> UiState {
+        read_ui(
+            state
+                .popups
+                .topmost_payload(REMOTE_TOOL_POPUP_ID)
+                .expect("open"),
+        )
+    }
+
+    /// 닫으면 양식과 고르던 필터는 사라지고, 적용한 필터는 다시 열어도 남는다.
     #[test]
-    fn on_close_clears_ui_state_but_preserves_filter() {
+    fn closing_drops_the_forms_but_keeps_the_applied_filter() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        let read = engine.read();
         let ctx = egui::Context::default();
-        write_ui(
-            &ctx,
-            UiState {
-                tab: Tab::Attach,
-                ..Default::default()
-            },
-        );
-        write_filter(&ctx, ["ssh".to_string()].into_iter().collect());
+        let iid = remote_tool_form(&ctx, &mut state, &read);
+        state.remote_tool_filter.insert("ssh".into());
+        state
+            .popups
+            .close_instance(iid, super::super::PopupCloseReason::Command);
+        layer_frame(&ctx, &mut state, &read, Vec::new());
+        open_remote_tool(&mut state);
+        layer_frame(&ctx, &mut state, &read, Vec::new());
+        assert_eq!(shown(&state).profile_view, Sub::List);
+        assert_eq!(state.remote_tool_filter, ["ssh".to_string()].into());
+    }
 
-        let (mut state, mut engine_session) = crate::state::tests::test_state();
-        let engine = engine_session.borrow_mut();
-        on_close_remote_tool_popup(&ctx, &mut state, &engine.read());
+    /// 창을 없애면 egui 컨텍스트가 함께 사라진다. 새 컨텍스트로 다시 그려도 양식과 고르던 필터가 남고,
+    /// 열려 있던 필터 드롭다운이 다시 열린다.
+    #[test]
+    fn a_new_egui_context_keeps_the_form_and_the_open_filter() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let ctx = egui::Context::default();
+        let iid = remote_tool_form(&ctx, &mut state, &read);
+        let popup = state.popups.instance_mut(iid).expect("open");
+        let mut ui = read_ui(&popup.payload);
+        ui.pform.name = "half typed".into();
+        write_ui(&mut popup.payload, ui);
 
-        assert!(
-            ctx.memory(|m| m.data.get_temp::<UiState>(egui::Id::new(UI_MEMORY_ID)))
-                .is_none()
-        );
-        assert_eq!(read_filter(&ctx), ["ssh".to_string()].into_iter().collect());
+        let again = egui::Context::default();
+        layer_frame(&again, &mut state, &read, Vec::new());
+        assert_eq!(shown(&state).profile_view, Sub::Form);
+        assert_eq!(shown(&state).pform.name, "half typed");
+
+        let popup = state.popups.instance_mut(iid).expect("open");
+        let mut ui = read_ui(&popup.payload);
+        ui.filter_open = true;
+        write_ui(&mut popup.payload, ui);
+        let third = egui::Context::default();
+        layer_frame(&third, &mut state, &read, Vec::new());
+        assert!(third.memory(|m| m.is_popup_open(egui::Id::new(FILTER_POPUP_ID))));
+        // 같은 컨텍스트에서는 사용자가 닫은 드롭다운을 다시 열지 않는다.
+        third.memory_mut(|m| m.close_popup());
+        layer_frame(&third, &mut state, &read, Vec::new());
+        assert!(!shown(&state).filter_open);
     }
 
     #[test]
@@ -2318,10 +2350,7 @@ mod tests {
     /// 실제 그린 텍스트를 모아 로컬 섹션 표시를 검사한다.
     fn painted_text(profiles: &RemoteProfiles, st: &mut UiState, hidden: &[&str]) -> Vec<String> {
         let ctx = egui::Context::default();
-        write_filter(
-            &ctx,
-            hidden.iter().map(|s| s.to_string()).collect::<HashSet<_>>(),
-        );
+        let mut filter: HashSet<String> = hidden.iter().map(|s| s.to_string()).collect();
         let th = theme::theme();
         let passkeys = Passkeys::default();
         let mut out = Vec::new();
@@ -2331,7 +2360,8 @@ mod tests {
             let full = ctx.run(egui::RawInput::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let instance = crate::adapters::ui::popup::PopupInstanceId(1);
-                    draw_profile_list(ui, Pen { th: &th, instance }, st, profiles, &passkeys);
+                    let pen = Pen { th: &th, instance };
+                    draw_profile_list(ui, pen, st, profiles, &passkeys, &mut filter);
                 });
             });
             for shape in full.shapes.iter() {
@@ -2627,17 +2657,8 @@ mod tests {
         layer_click, layer_escape, layer_frame, painted_at,
     };
 
-    /// remote_tool 을 키 주인으로 열고 프로필 추가 양식까지 들어간다.
-    fn remote_tool_form(
-        ctx: &egui::Context,
-        state: &mut MainViewState,
-        engine: &crate::runtime::engine_read::EngineRead<'_>,
-    ) -> super::super::PopupInstanceId {
-        crate::i18n::init("en");
-        for def in super::super::defs::all_defs() {
-            state.popups.register_def(def, 1.0);
-        }
-        let iid = state
+    fn open_remote_tool(state: &mut MainViewState) -> super::super::PopupInstanceId {
+        state
             .popups
             .open_request(
                 &crate::intent::OpenRequest::new(
@@ -2648,12 +2669,25 @@ mod tests {
                 .focused(),
                 true,
             )
-            .expect("remote_tool opens");
+            .expect("remote_tool opens")
+    }
+
+    /// remote_tool 을 키 주인으로 열고 프로필 추가 양식까지 들어간다.
+    fn remote_tool_form(
+        ctx: &egui::Context,
+        state: &mut MainViewState,
+        engine: &crate::runtime::engine_read::EngineRead<'_>,
+    ) -> super::super::PopupInstanceId {
+        crate::i18n::init("en");
+        for def in super::super::defs::all_defs() {
+            state.popups.register_def(def, 1.0);
+        }
+        let iid = open_remote_tool(state);
         layer_frame(ctx, state, engine, Vec::new());
         let texts = layer_frame(ctx, state, engine, Vec::new());
         let add = painted_at(&texts, t("remote_tool.profile_add")).expect("추가 버튼");
         layer_click(ctx, state, engine, add.center());
-        assert_eq!(read_ui(ctx).profile_view, Sub::Form, "양식이다");
+        assert_eq!(shown(state).profile_view, Sub::Form, "양식이다");
         iid
     }
 
@@ -2670,7 +2704,7 @@ mod tests {
         let ctx = egui::Context::default();
         let iid = remote_tool_form(&ctx, &mut state, &read);
         layer_escape(&ctx, &mut state, &read);
-        assert_eq!(read_ui(&ctx).profile_view, Sub::List, "목록으로 돌아간다");
+        assert_eq!(shown(&state).profile_view, Sub::List, "목록으로 돌아간다");
         assert!(tool_open(&state, iid), "열린 채다");
     }
 
@@ -2698,7 +2732,7 @@ mod tests {
             painted_at(&texts, t("remote_tool.field_passkey")).is_some(),
             "그 패스에 양식이 그려졌다"
         );
-        assert_eq!(read_ui(&ctx).profile_view, Sub::Form, "양식은 그대로다");
+        assert_eq!(shown(&state).profile_view, Sub::Form, "양식은 그대로다");
         assert!(tool_open(&state, iid));
     }
 
@@ -2796,7 +2830,7 @@ mod tests {
             drop(output);
             passes.push((
                 egui::ComboBox::is_open(&ctx, button),
-                read_ui(&ctx).profile_view,
+                shown(&state).profile_view,
             ));
             if input.is_empty() || passes.len() > 4 {
                 break;
@@ -2879,6 +2913,7 @@ mod tests {
                             st,
                             &profiles,
                             &passkeys,
+                            &mut HashSet::new(),
                         );
                         PopupAction::None
                     },

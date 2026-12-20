@@ -2537,6 +2537,7 @@ select_profile_hint = "왼쪽에서 프로필을 골라 연결하면 원격 인�
 connecting = "연결 중…"
 connecting_hint = "{name} 로의 SSH 터널을 세우고 워크스페이스를 조회하는 중입니다. 응답이 없으면 {secs}초 후 자동으로 중단합니다."
 timeout = "원격 호스트가 {secs}초 안에 응답하지 않아 조회를 중단했습니다."
+owner_not_found = "요청한 윈도우를 찾지 못해 목록을 가져오지 못했습니다."
 cant_connect = "연결할 수 없습니다"
 no_workspaces_line = "{name} 에 접속되지만 아직 워크스페이스가 없습니다."
 in_use = "사용 중"

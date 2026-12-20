@@ -1359,6 +1359,7 @@ impl App {
     fn handle_window_focused(&mut self, id: WindowId) {
         self.restack_linked_displays(id);
         self.relay_focus(id);
+        self.view.note_os_focus(id);
         // focused_view_id는 모달이 아닌 MainView를 가리킨다.
         let is_main = self
             .view
@@ -1509,6 +1510,7 @@ impl App {
     /// 내부 close_requested를 처리한다. 버튼 닫기와 달리 plugin·Lua 창 닫기 통지는 보내지 않는다.
     fn close_self_requesting_window(&mut self, id: WindowId) {
         self.pending_focus_hint_clear.remove(&id);
+        self.view.forget_closed_window(id);
         // 조건식 안에서 drop되지 않게 먼저 꺼내 은퇴 처리를 수행한다.
         if let Some(w) = self.view.views.remove(&id) {
             let was_last_main = crate::view::main::role::parks_on_self_close(
@@ -1634,6 +1636,7 @@ impl App {
         self.close_linked_windows(id, reason);
         // engine이 drop되기 전에 슬롯을 마무리하고 닫기 통지를 보낸다.
         self.pending_focus_hint_clear.remove(&id);
+        self.view.forget_closed_window(id);
         // 창 맵에 없던 창(이미 닫힘)이면 닫기 통지를 다시 내지 않는다. 입구 판정을 거치지 않은 호출자 몫의 방어다.
         let Some(removed) = self.view.views.remove(&id) else {
             tracing::debug!(window = ?id, "window already closed; no close notice");

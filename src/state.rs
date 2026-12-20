@@ -412,6 +412,10 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             port_favorites_scan: crate::adapters::ui::popup::port_scanner::PortScanState::Idle,
             #[cfg(feature = "gui")]
+            port_filter: Default::default(),
+            #[cfg(feature = "gui")]
+            remote_tool_filter: Default::default(),
+            #[cfg(feature = "gui")]
             approval_inbox: Default::default(),
             #[cfg(feature = "gui")]
             command_palette: crate::state::command_palette::CommandPaletteState::default(),

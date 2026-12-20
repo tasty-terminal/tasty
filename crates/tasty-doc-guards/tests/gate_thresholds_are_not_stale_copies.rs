@@ -135,9 +135,9 @@ const EXCLUDED: &[(&str, Kind, &str)] = &[
         "crates 바로 아래 디렉터리 실측 수 54이며 공용 순회 래칫 상한이 아니다",
     ),
     (
-        "docs/design/systems/design-gallery-mapping.md",
+        "crates/tasty-doc-guards/tests/plugin_locale_font_call_convention.rs",
         Kind::OtherMeaning,
-        "갤러리 버튼과 페이드 높이 등 UI 치수 20이며 doc 주석 계측 편향이 아니다",
+        "크레이트 수 하한에 남긴 여유 비율 약 18%이며 doc 주석 계측 편향이 아니다",
     ),
     (
         "src/app/anomaly_settings.rs",

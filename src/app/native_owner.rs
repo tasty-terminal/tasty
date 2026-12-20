@@ -116,6 +116,7 @@ impl Domain {
                 links: Default::default(),
                 engine: initial.id,
                 window: None,
+                reports_focus: false,
                 draft_selected: false,
                 input: crate::ipc::request_scope::RequestPresentation::initial(
                     &initial.core_state,

@@ -206,6 +206,12 @@ pub struct MainViewState {
     /// Reset to `Idle` when the popup closes.
     #[cfg(feature = "gui")]
     pub(crate) port_favorites_scan: crate::adapters::ui::popup::port_scanner::PortScanState,
+    /// 포트 스캐너의 검색어·정렬·열·적용한 상태 필터. 팝업을 닫거나 창을 없앴다가 다시 열어도 유지한다.
+    #[cfg(feature = "gui")]
+    pub(crate) port_filter: crate::adapters::ui::popup::port_scanner::FilterState,
+    /// 원격 도구 프로필 목록에서 숨긴 프로토콜. 비어 있으면 모두 표시한다. `port_filter`처럼 유지한다.
+    #[cfg(feature = "gui")]
+    pub(crate) remote_tool_filter: std::collections::HashSet<String>,
     /// 응답을 기다리는 승인 요청. 승인 팝업이 맨 앞 요청을 보인다.
     #[cfg(feature = "gui")]
     pub(crate) approval_inbox: crate::adapters::ui::popup::approval::ApprovalInbox,

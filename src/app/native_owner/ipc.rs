@@ -143,6 +143,8 @@ impl WindowCalls {
 pub(super) struct SessionPresentation {
     pub(super) links: crate::app::ipc::pin_list::Links,
     pub(super) window: Option<winit::window::WindowId>,
+    /// `window.list`의 `focused`(`ViewRegistry::reports_focus`). 요청 대상을 고르는 `Domain::focus`와 다를 수 있다.
+    pub(super) reports_focus: bool,
     pub(super) draft_selected: bool,
     pub(super) engine: EngineId,
     pub(super) input: RequestPresentation,
@@ -279,7 +281,7 @@ impl Domain {
                             .active_workspace_index(&session.core_state);
                         Some(p.links.fields(crate::ipc::handler::window_info_fields(
                             window,
-                            self.focus == Some(window),
+                            p.reports_focus,
                             &session.read(),
                             active,
                             session.persistence.display,
@@ -507,6 +509,7 @@ impl crate::app::App {
             .map(|(engine, window, view, owner)| SessionPresentation {
                 links: window.map(|w| self.window_links(w)).unwrap_or_default(),
                 window,
+                reports_focus: window.is_some_and(|w| self.view.reports_focus(w)),
                 engine,
                 draft_selected: view.draft_selected(owner.core),
                 input: RequestPresentation::capture(
@@ -514,6 +517,15 @@ impl crate::app::App {
                     Some(self.services.navigation_proofs.clone()),
                 ),
             })
+            .collect()
+    }
+
+    /// 시험용: 작업 스레드에 싣는 창마다의 포커스 표시.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::app) fn published_focus_for_test(&self) -> Vec<(winit::window::WindowId, bool)> {
+        self.capture_session_presentations()
+            .iter()
+            .filter_map(|p| Some((p.window?, p.reports_focus)))
             .collect()
     }
 

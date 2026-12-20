@@ -775,6 +775,8 @@ pub(crate) mod frame_effect;
 
 #[cfg(feature = "gui")]
 mod view_frame;
+#[cfg(feature = "gui")]
+mod view_requests;
 
 #[cfg(feature = "gui")]
 mod plugin_copied_texts;

@@ -316,6 +316,10 @@ SSH 너머의 attach 상대가 자기 자신인지 판정하는 데 쓴다. `sys
 `window.list`에는 각 작업 공간 창(메인·디스플레이)의 `id`, `focused`, `title`과 함께 같은 engine 조회 필드가
 들어간다. parked engine은 OS 창 ID가 없어 목록에 포함하지 않는다. `workspace.list`는
 parked engine까지 포함한 전체 workspace 목록이며 그 길이가 전체 개수다.
+`focused`는 대상을 생략한 요청이 포커스 창으로 쓰는 창이면 참이고, 다른 앱이 앞에 와도 그대로다. 포커스된
+창이 닫히면 남은 창 하나가 이어받는다. 사용자가 연 창은 열자마자 이 창이 되므로 OS의 포커스 통지보다 먼저 참일 수
+있다. 에이전트가 연 창(`tasty new window`)은 포커스를 가져가지 않으므로, 이 창이 되더라도 OS가 포커스를 준
+적이 없으면 `focused`가 거짓이다. 그동안에도 대상을 생략한 요청은 그 창으로 간다.
 이 조회를 위해 포커스를 바꿀 필요는 없다.
 
 헤드리스 빌드에는 창이 없어 `window.list`·`view.list`·`window.create`를 제공하지 않는다.

@@ -25,8 +25,6 @@ use crate::theme::Theme;
 
 pub const REMOTE_ATTACH_POPUP_ID: &str = "remote_attach";
 
-const UI_MEMORY_ID: &str = "remote_attach.ui";
-
 /// attach kind(같은 레지스트리의 예약 kind, docs/features/remote-profiles/index.md). remote_tool Attach 탭이 편집하고
 /// 이 팝업은 **소비만** 한다.
 const ATTACH_KIND: &str = "tasty-attach";
@@ -68,8 +66,9 @@ enum NewWsPhase {
     Failed(String),
 }
 
+/// 팝업 인스턴스가 가진 상태. 창을 없앴다가 다시 열어도 남고, 닫으면 사라진다.
 #[derive(Clone, Default)]
-struct UiState {
+pub struct UiState {
     offer: Option<u32>,
     terminal_only: Option<u32>,
     /// 선택된 attach 프로필명.
@@ -101,18 +100,14 @@ impl UiState {
     }
 }
 
-fn read_ui(ctx: &egui::Context) -> UiState {
-    ctx.memory(|m| {
-        m.data
-            .get_temp::<UiState>(egui::Id::new(UI_MEMORY_ID))
-            .unwrap_or_default()
-    })
+fn read_ui(payload: &super::PopupPayload) -> UiState {
+    match payload {
+        super::PopupPayload::RemoteAttach(ui) => (**ui).clone(),
+        _ => UiState::default(),
+    }
 }
-fn write_ui(ctx: &egui::Context, ui: UiState) {
-    ctx.memory_mut(|m| m.data.insert_temp(egui::Id::new(UI_MEMORY_ID), ui));
-}
-fn clear_ui(ctx: &egui::Context) {
-    ctx.memory_mut(|m| m.data.remove::<UiState>(egui::Id::new(UI_MEMORY_ID)));
+fn write_ui(payload: &mut super::PopupPayload, ui: UiState) {
+    *payload = super::PopupPayload::RemoteAttach(Box::new(ui));
 }
 
 /// attach 프로필의 표시 요약.
@@ -232,27 +227,33 @@ fn cancel_browse(send: &mut dyn FnMut(BrowserRequest), st: &mut UiState) {
     }
     *st = UiState::default();
 }
-fn cleanup(ctx: &egui::Context, state: &mut MainViewState) {
-    cancel_browse(&mut |request| enqueue(state, request), &mut read_ui(ctx));
-    clear_ui(ctx);
-}
+/// 팝업이 닫히면 남은 조회를 취소한다. 본문이 연결로 넘긴 조회는 이미 상태에서 빠져 있다.
 pub fn on_close_remote_attach_popup(
-    ctx: &egui::Context,
+    _ctx: &egui::Context,
     state: &mut MainViewState,
     _engine: &crate::runtime::engine_read::EngineRead<'_>,
+    closed: &super::ClosedPopup,
 ) {
-    cleanup(ctx, state);
+    if let Some(id) = read_ui(&closed.payload).request {
+        enqueue(state, BrowserRequest::Cancel { id });
+    }
 }
-/// App applies values only to the still-open ticket. No worker handle or tunnel enters egui storage.
+/// App applies values only to the still-open ticket. No worker handle or tunnel enters popup data.
 pub(crate) fn receive_update(
-    ctx: &egui::Context,
+    view: &mut MainViewState,
     id: u64,
     update: tasty_remote::browser::BrowserUpdate,
 ) {
-    let mut state = read_ui(ctx);
-    if state.request != Some(id) {
+    let Some(state) = view
+        .popups
+        .entries_of_mut(REMOTE_ATTACH_POPUP_ID)
+        .find_map(|popup| match &mut popup.payload {
+            super::PopupPayload::RemoteAttach(ui) if ui.request == Some(id) => Some(ui),
+            _ => None,
+        })
+    else {
         return;
-    }
+    };
     match update {
         tasty_remote::browser::BrowserUpdate::Listed(rows) => {
             state.ws_sel = rows.is_empty().then_some(WsSel::New);
@@ -273,8 +274,6 @@ pub(crate) fn receive_update(
             }
         }
     }
-    write_ui(ctx, state);
-    ctx.request_repaint();
 }
 
 pub(super) fn local_target(
@@ -292,26 +291,30 @@ pub(super) fn local_target(
     Some((row.id, row.name.clone(), terminal))
 }
 
+/// 새로 만든 원격 워크스페이스가 있으면 그것에 연결하고 팝업을 닫게 한다.
+fn attach_created(send: &mut dyn FnMut(BrowserRequest), st: &mut UiState) -> bool {
+    let Some(new_ws) = st.created.take() else {
+        return false;
+    };
+    push_attach(send, st, new_ws);
+    true
+}
+
 /// PopupDef.draw_fn 진입점.
 pub(super) fn draw_remote_attach_popup(
     ui: &mut egui::Ui,
     view: std::sync::Weak<()>,
     mut send: impl FnMut(BrowserRequest),
-    keys: &mut super::keys::PopupKeys,
+    cx: &mut super::PopupCx<'_>,
     local: Option<(u32, String, Option<u32>)>,
 ) -> PopupAction {
     let th = theme::theme();
-    let ctx = ui.ctx().clone();
-    let mut st = read_ui(&ctx);
+    let mut st = read_ui(cx.payload);
 
     // 목록 글자 선택이 행 조작을 가로채지 않도록 이 팝업에서 텍스트 선택을 끈다.
     ui.style_mut().interaction.selectable_labels = false;
 
-    let mut close = false;
-    if let Some(new_ws) = st.created.take() {
-        push_attach(&mut send, &mut st, new_ws);
-        close = true;
-    }
+    let mut close = attach_created(&mut send, &mut st);
 
     let profiles = RemoteProfiles::load();
     let summaries = attach_summaries(&profiles);
@@ -417,7 +420,7 @@ pub(super) fn draw_remote_attach_popup(
         st.offer = None;
     }
     if st.offer.is_none() {
-        let (scroll_to_sel, enter) = nav::handle_keys(keys, &mut st);
+        let (scroll_to_sel, enter) = nav::handle_keys(&mut cx.keys, &mut st);
         do_connect |= enter;
         match draw_right_pane(ui, &th, right_rect, &mut st, scroll_to_sel) {
             RightAction::RetryBrowse => {
@@ -471,10 +474,11 @@ pub(super) fn draw_remote_attach_popup(
 
     if close {
         cancel_browse(&mut send, &mut st);
-        clear_ui(&ctx);
+    }
+    write_ui(cx.payload, st);
+    if close {
         PopupAction::Close
     } else {
-        write_ui(&ctx, st);
         PopupAction::None
     }
 }
@@ -1241,5 +1245,95 @@ fn narrow_remote_attach_header_leaves_room_for_close() {
         let title = p.text_rect(t("remote_attach.heading"));
         let gap = rect.right() - title.right();
         assert!(gap > th.item_height_interactive.value() + th.spacing_sm.value());
+    }
+}
+
+/// 시험용: 조회 `id`를 기다리는 원격 연결 팝업을 `state`에 연다.
+#[cfg(test)]
+pub(crate) fn open_connecting_for_test(
+    state: &mut MainViewState,
+    id: u64,
+) -> super::PopupInstanceId {
+    for def in super::defs::all_defs() {
+        state.popups.register_def(def, 1.0);
+    }
+    // intent-exempt: 시험 전용 도우미
+    let iid = state
+        .popups
+        .open_request(
+            &crate::intent::OpenRequest::new(
+                REMOTE_ATTACH_POPUP_ID,
+                crate::model::popup_kind::PopupScope::Window,
+            ),
+            true,
+        )
+        .expect("remote_attach opens");
+    let ui = UiState {
+        attach_sel: Some("host".into()),
+        conn: Conn::Connecting,
+        request: Some(id),
+        ..UiState::default()
+    };
+    write_ui(
+        &mut state.popups.instance_mut(iid).expect("open").payload,
+        ui,
+    );
+    iid
+}
+
+/// 시험용: `view`가 낸 조회 `id`를 기다리는 팝업을 열고 그 조회 요청을 `state`의 큐에 넣는다.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn queue_browse_for_test(state: &mut MainViewState, id: u64, view: std::sync::Weak<()>) {
+    open_connecting_for_test(state, id);
+    enqueue(
+        state,
+        BrowserRequest::Browse {
+            id,
+            profile: "host".into(),
+            view,
+        },
+    );
+}
+
+/// 시험용: 열린 팝업이 고른 프로필과 조회 실패 문구.
+#[cfg(test)]
+pub(crate) fn shown_for_test(state: &MainViewState) -> (Option<String>, Option<String>) {
+    let ui = read_ui(
+        state
+            .popups
+            .topmost_payload(REMOTE_ATTACH_POPUP_ID)
+            .expect("open"),
+    );
+    let error = match ui.conn {
+        Conn::Error(message) => Some(message),
+        _ => None,
+    };
+    (ui.attach_sel, error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tasty_remote::browser::BrowserUpdate;
+
+    fn failed(message: &str) -> BrowserUpdate {
+        BrowserUpdate::Failed {
+            creating: false,
+            message: message.into(),
+        }
+    }
+
+    /// 조회 결과는 그 조회를 낸 팝업만 받는다.
+    #[test]
+    fn only_the_popup_that_asked_takes_the_update() {
+        let (mut state, _session) = crate::state::tests::test_state();
+        open_connecting_for_test(&mut state, 7);
+        receive_update(&mut state, 6, failed("other"));
+        assert_eq!(shown_for_test(&state), (Some("host".into()), None));
+        receive_update(&mut state, 7, failed("refused"));
+        assert_eq!(
+            shown_for_test(&state),
+            (Some("host".into()), Some("refused".into()))
+        );
     }
 }
