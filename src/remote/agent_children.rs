@@ -575,10 +575,11 @@ pub(crate) fn tick(hub: &StreamHub, engines: &[EngineRef<'_>]) {
             send(hub, client, &msg);
         }
     }
+    // 준비 전 점유의 client는 descriptor를 아직 받지 않았다. 통지는 outbox에 남아 준비된 뒤에 간다.
     let holder_of = |workspace: u32| {
         engines
             .iter()
-            .find_map(|e| e.live.occupancy.workspace_holder(workspace))
+            .find_map(|e| e.live.occupancy.ready_workspace_holder(workspace))
     };
     let due = server().due(now, holder_of);
     for (client, msg) in due {
@@ -624,6 +625,56 @@ mod tests {
         }
         // 형식이 틀린 요청은 호출자 결함이라 오류다.
         assert!(plugin_notice(&caller, &json!({ "surface_id": 1 })).is_err());
+    }
+
+    /// 이전 연결에서 확인받지 못한 자식 통지는 새 연결이 descriptor를 받은 뒤에 보낸다. 그 전에 보내면
+    /// 첫 Control이 `attached_workspace`가 아니게 된다. 기다린 통지는 빠지지 않는다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_child_notice_waits_until_the_holder_has_its_descriptor() {
+        // 이 시험만 쓰는 연결·surface 번호. 서버 상태는 프로세스가 함께 쓴다.
+        const CLIENT: u32 = 9_400_001;
+        const CHILD: u32 = 9_400_002;
+        let (_, mut session) = crate::state::tests::test_state();
+        let workspace = session.core_state.workspace_at(0).expect("workspace").id;
+        let hub = StreamHub::new();
+        let rx = hub.register(CLIENT);
+        let now = Instant::now();
+        {
+            let mut server = server();
+            let AgentServerMsg::AgentHelloAck { origin, .. } = server.hello(CLIENT, None, now)
+            else {
+                panic!("hello must be acknowledged");
+            };
+            let Begin::Start { context, .. } = server.begin_call(CLIENT, 1, "p", workspace, now)
+            else {
+                panic!("the call must start");
+            };
+            server.record_slot(&context, 0);
+            server.finish_call(origin, 1, &BTreeMap::from([(0, CHILD)]), Ok(json!({})));
+            assert_eq!(server.commit(CLIENT, 1, &[CHILD]), 1);
+            let notice = Notice::Event {
+                name: "done".into(),
+            };
+            server.relay(origin, workspace, CHILD, notice, now);
+        }
+        let grant = session
+            .live
+            .occupancy
+            .acquire_workspace(workspace, &[], &[], CLIENT)
+            .unwrap()
+            .granted_seq;
+        let mut notices_when = |ready: bool| {
+            let occupancy = &mut session.live.occupancy;
+            occupancy.set_attachment_ready(CLIENT, grant, ready);
+            tick(&hub, &[session.borrow_mut().as_ref()]);
+            std::iter::from_fn(|| rx.try_recv().ok())
+                .filter(|frame| String::from_utf8_lossy(&frame.payload).contains("child_notice"))
+                .count()
+        };
+        assert_eq!(notices_when(false), 0);
+        assert_eq!(notices_when(true), 1);
+        disconnect(CLIENT);
     }
 
     #[test]

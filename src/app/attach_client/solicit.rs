@@ -55,6 +55,10 @@ fn send(hub: &StreamHub, p: &Outgoing, request_id: u64, action: OfferQuery) -> R
     }
     Ok(())
 }
+/// 이 client에게 역점유 요청을 보낼 수 있는지. descriptor를 받기 전의 점유자는 아직 활성 holder가 아니다.
+fn can_be_asked(occupancy: &crate::core::attach::OccupancyRegistry, client: u32) -> bool {
+    occupancy.ready_workspace_holders().contains(&client)
+}
 impl Broker {
     fn authorizes(&self, session: &tasty_remote::client_session::AttachClientSession) -> bool {
         matches!((&session.state.profile,&session.transport.offer_key),(Some(profile),Some(key)) if self.trusted.get(profile)==Some(key))
@@ -182,7 +186,7 @@ impl App {
         if !self
             .engines
             .all_sessions()
-            .any(|s| s.live.occupancy.workspace_held_by(client).is_some())
+            .any(|s| can_be_asked(&s.live.occupancy, client))
         {
             return Err("active workspace holder required".into());
         }
@@ -441,6 +445,20 @@ mod tests {
     use super::*;
     fn peer() -> tasty_remote::client_session::AttachClientSession {
         crate::app::attach_client::tests::test_session(22, HashMap::new())
+    }
+    /// 첫 Control은 `attached_workspace`여야 하므로 descriptor를 받기 전의 점유자에게는 묻지 않는다.
+    #[test]
+    fn a_holder_still_waiting_for_its_descriptor_is_not_asked() {
+        let mut occupancy = crate::core::attach::OccupancyRegistry::new();
+        let grant = occupancy
+            .acquire_workspace(1, &[10], &[10], 7)
+            .unwrap()
+            .granted_seq;
+        occupancy.set_attachment_ready(7, grant, false);
+        assert!(!can_be_asked(&occupancy, 7));
+        occupancy.set_attachment_ready(7, grant, true);
+        assert!(can_be_asked(&occupancy, 7));
+        assert!(!can_be_asked(&occupancy, 8));
     }
     #[test]
     fn unverified_peers_cannot_register_when_approving() {

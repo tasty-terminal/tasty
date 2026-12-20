@@ -384,5 +384,7 @@ pub(crate) fn cancel_engine(
     }
 }
 
+#[cfg(all(test, feature = "gui"))]
+mod first_event_tests;
 #[cfg(test)]
 mod order_tests;

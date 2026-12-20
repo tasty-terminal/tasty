@@ -790,7 +790,7 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 - Given mirror markdown 문서 When 새로고침 버튼을 누르거나 `markdown.reload` 를 부른다 Then 원격 원문을 다시 요청하고, 늦게 온 옛 회신은 버린다(`tasty-official-plugins/crates/tasty-plugin-markdown/src/tests.rs`). 실측(GUI 두 인스턴스): 버튼 클릭과 `markdown.reload` 모두 원문을 다시 받아 stale 표시를 끈 문서로 다시 그린다.
 - Given mirror markdown 문서(원문을 기다리는 중이든 이미 표시 중이든) When 저장된 원격 행 세션의 attach 연결이 끊겨 재연결 대기에 들어감 Then 문서는 로딩 상태로 멈추지도 옛 원문을 최신처럼 남기지도 않고 "원격 연결이 끊어졌다" 는 끊김 화면으로 바뀐다 — 요청 송신 자체가 실패해도 같은 실패 결과가 간다. plugin 이 abandon 을 받으면 원문을 받은 뒤에도 끊김 상태가 되는 것(`tasty-official-plugins/crates/tasty-plugin-markdown/src/tests.rs`)과 끊김 상태가 원문보다 앞서 그려지는 것(`tasty-official-plugins/crates/tasty-plugin-markdown/src/render.rs` 단위 테스트)을 고정한다. 실측(GUI 두 인스턴스, 서버 종료): 원문을 표시 중이던 문서가 끊김 문구 화면으로 다시 그려졌다. 저장되지 않은 mirror 는 mirror 워크스페이스째 정리되고 끊김 toast 가 뜬다(실측).
 - Given 끊김 화면을 보이는 survivor mirror markdown 문서 When 같은 서버에 재연결 Then 사용자가 누르지 않아도 원문을 다시 받아 그린다 — 끊긴 동안 바뀐 원문이면 바뀐 원문이 온다. client 가 재연결 직후 survivor 문서마다 변경 신호를 한 번 보내고, plugin 은 그 신호로 원문을 보여 주던 문서는 stale 표시만, 원문을 못 보여 주던 문서(끊김·실패)는 재요청한다(`tasty-official-plugins/crates/tasty-plugin-markdown/src/tests.rs`). 실측(GUI 두 인스턴스, 서버를 SIGSTOP 해 heartbeat 만료로 끊고 SIGCONT 로 재연결): 같은 로컬 surface 가 끊김 화면에서 원문으로 돌아왔고, 재연결 신호 송신을 빼는 변이에서는 끊김 화면에 머물렀다. 서버를 재시작하면 원격 surface id 가 바뀌어 survivor 가 아니라 새 leaf 로 만들어지고 새로 원문을 받는다(실측).
-- Given mirror markdown 문서가 원문을 받아 표시 중 When 원격(GUI 서버)에서 그 문서가 다시 그려짐(파일 수정·테마 변경 등) Then client 는 원문을 자동으로 다시 받지 않고 새로고침 버튼 색만 바뀌며, 버튼을 누르면 그때 최신 원문이 온다 — 서버가 신호를 워크스페이스를 점유한 client 전부에 한 번씩 보내는 것과 점유가 없으면 아무것도 안 보내는 것(`src/remote/server/content_queries.rs` 단위 테스트), client 가 자기 mirror 문서의 신호만 plugin 에 넘기는 것(`src/app/attach_client/output/tests.rs` 단위 테스트), plugin 이 신호로는 stale 표시만 켜는 것(`tasty-official-plugins/crates/tasty-plugin-markdown/src/tests.rs`)을 각각 고정한다.
+- Given mirror markdown 문서가 원문을 받아 표시 중 When 원격(GUI 서버)에서 그 문서가 다시 그려짐(파일 수정·테마 변경 등) Then client 는 원문을 자동으로 다시 받지 않고 새로고침 버튼 색만 바뀌며, 버튼을 누르면 그때 최신 원문이 온다 — 서버가 신호를 워크스페이스를 점유하고 descriptor 를 받은 client 전부에 한 번씩 보내는 것과 점유가 없으면 아무것도 안 보내는 것(`src/remote/server/content_queries.rs` 단위 테스트), client 가 자기 mirror 문서의 신호만 plugin 에 넘기는 것(`src/app/attach_client/output/tests.rs` 단위 테스트), plugin 이 신호로는 stale 표시만 켜는 것(`tasty-official-plugins/crates/tasty-plugin-markdown/src/tests.rs`)을 각각 고정한다.
   `webview.set_url` 수신이 그 신호 송신으로 이어지는 것은 `src/adapters/ipc/handler/webview.rs` 단위 테스트가 고정한다(신호 호출을 빼는 변이에서 실패).
   실측(GUI 두 인스턴스): 서버에서 원문 파일을 고치자 client 문서는 원문을 다시 받지 않고, 새로고침 버튼의 stale 표시만 바뀐 HTML 로 다시 그려졌다(HTML 크기 차이가 툴팁 문구 차이와 같다).
   서버가 헤드리스면 이 신호는 없다(원격 문서가 다시 그려지는 경로가 host 에 닿지 않는다).
@@ -865,7 +865,7 @@ bulk 파일 전송과 mirror 터미널 이미지 붙여넣기 업로드에 대�
 
 ## 이미 연결한 상대에게 역점유 요청하기
 
-기존 워크스페이스를 점유한 쪽만 요청을 받는다. 서버에서 IPC `attach.list`의 holder 번호를 사용한다. 역점유 요청은 원본 측이 직접 제공을 시작하기 전까지 권한을 바꾸지 않는다. 원본에서 승인하고 요청한 쪽에서 수신을 확인하면 기존 미러와 별개로 열린다.
+기존 워크스페이스를 점유한 쪽만 요청을 받는다. 연결을 준비하는 중이라 워크스페이스 정보를 아직 받지 않은 쪽에는 보낼 수 없고 요청이 오류로 끝난다. 서버에서 IPC `attach.list`의 holder 번호를 사용한다. 역점유 요청은 원본 측이 직접 제공을 시작하기 전까지 권한을 바꾸지 않는다. 원본에서 승인하고 요청한 쪽에서 수신을 확인하면 기존 미러와 별개로 열린다.
 
 - `tasty remote request-offer --client 1`은 번호 목록을 요청한다. 상대가 승인하면 `run.result`의 workspaces와 terminals에 원본 ID만 온다. 미러는 제외한다.
 - `--workspace 513` 또는 `--surface 513`으로 대상 하나를 지정한다. 후자는 터미널에 사용한다. 응답 offering은 제공 요청을 시작했다는 뜻이다. 실제 제어권은 attach.list로 확인한다.

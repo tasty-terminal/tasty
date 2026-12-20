@@ -436,13 +436,27 @@ impl OccupancyRegistry {
         self.workspace_locks.values().any(|l| l.holder == client_id)
     }
 
-    /// workspace 점유 client를 중복 없이 정렬한다. 인가와 변경 통지가 같은 점유 표를 사용한다.
-    pub fn workspace_holders(&self) -> Vec<AttachClientId> {
-        let mut holders: Vec<AttachClientId> =
-            self.workspace_locks.values().map(|l| l.holder).collect();
+    /// descriptor를 받은 workspace 점유 client를 중복 없이 정렬한다. 준비 전 점유의 client는
+    /// `attached_workspace`를 아직 받지 않아서 그보다 먼저 다른 Control을 받으면 attach가 실패한다.
+    /// 서버가 먼저 보내는 통지의 수신자는 이 집합에서 고른다.
+    pub fn ready_workspace_holders(&self) -> Vec<AttachClientId> {
+        let mut holders: Vec<AttachClientId> = self
+            .workspace_locks
+            .values()
+            .filter(|l| l.ready)
+            .map(|l| l.holder)
+            .collect();
         holders.sort_unstable();
         holders.dedup();
         holders
+    }
+
+    /// [`Self::workspace_holder`] 중 descriptor를 받은 client만.
+    pub fn ready_workspace_holder(&self, workspace_id: WorkspaceId) -> Option<AttachClientId> {
+        self.workspace_locks
+            .get(&workspace_id)
+            .filter(|l| l.ready)
+            .map(|l| l.holder)
     }
 
     /// workspace와 멤버 점유를 지우고 통지 대상 holder를 반환한다.
@@ -589,6 +603,26 @@ mod tests {
         reg.acquire_workspace(100, &[10], &[10, 12], 1).unwrap();
         reg.set_readonly_view(10, grant, true);
         assert!(!reg.shows_readonly(10));
+    }
+
+    /// 준비 전 점유는 점유로는 세지만 서버가 먼저 보내는 통지의 수신자는 아니다.
+    #[test]
+    fn a_holder_is_notified_only_once_its_attachment_is_ready() {
+        let mut reg = OccupancyRegistry::new();
+        let grant = reg
+            .acquire_workspace(100, &[10], &[10], 1)
+            .unwrap()
+            .granted_seq;
+        reg.acquire_workspace(200, &[20], &[20], 2).unwrap();
+        reg.acquire_workspace(300, &[30], &[30], 2).unwrap();
+        assert_eq!(reg.ready_workspace_holders(), [1, 2]);
+        reg.set_attachment_ready(1, grant, false);
+        assert_eq!(reg.workspace_holder(100), Some(1));
+        assert_eq!(reg.ready_workspace_holder(100), None);
+        assert_eq!(reg.ready_workspace_holders(), [2]);
+        reg.set_attachment_ready(1, grant, true);
+        assert_eq!(reg.ready_workspace_holder(100), Some(1));
+        assert_eq!(reg.ready_workspace_holders(), [1, 2]);
     }
 
     #[test]

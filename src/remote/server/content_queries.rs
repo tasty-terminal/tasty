@@ -349,6 +349,7 @@ pub(crate) fn handle_markdown_content_request(
 /// webview.set_url로 문서가 바뀌었을 때 workspace holder에 통지를 시도한다.
 /// Markdown은 사용자 요청으로 원문을 읽고 HTTP mirror는 새 메타데이터를 요청한다.
 /// notifier·점유가 없으면 생략한다. 반환값은 큐에 실린 client 수다.
+/// descriptor를 아직 받지 않은 holder에게는 보내지 않는다. descriptor와 그 뒤의 조회가 바뀐 문서를 담는다.
 /// webview.set_url이 GUI 전용이므로 헤드리스에서는 이 통지를 보내지 않는다.
 #[cfg(feature = "gui")]
 pub(crate) fn notify_markdown_changed(
@@ -363,7 +364,7 @@ pub(crate) fn notify_markdown_changed(
     let Some(hub) = remote.notifier() else {
         return 0;
     };
-    let holders = attach.workspace_holders();
+    let holders = attach.ready_workspace_holders();
     if holders.is_empty() {
         return 0;
     }
