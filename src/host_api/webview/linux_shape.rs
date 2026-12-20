@@ -45,6 +45,8 @@ pub(super) struct ShapeState {
     /// 대상 팝업이 떠 있는 동안 오버레이가 가져가는 부분.
     overlay: Option<OverlayCut>,
     applied: Option<WindowShape>,
+    /// 마지막 `take_change` 들에서 페이지 그림이 다시 드러난 자리가 생겼다. `take_revealed` 가 꺼낸다.
+    revealed: bool,
 }
 
 impl ShapeState {
@@ -85,9 +87,29 @@ impl ShapeState {
         if self.applied.as_ref() == Some(&shape) {
             return None;
         }
+        self.revealed |= self
+            .applied
+            .as_ref()
+            .is_some_and(|before| reveals(&before.bounding, &shape.bounding));
         self.applied = Some(shape.clone());
         Some(shape)
     }
+
+    /// 지난번에 꺼낸 뒤 그림 구멍이 줄거나 사라져 페이지가 다시 드러난 자리가 있는지.
+    pub fn take_revealed(&mut self) -> bool {
+        std::mem::take(&mut self.revealed)
+    }
+}
+
+/// 그림 구멍이 `before` 에서 `after` 로 바뀔 때 페이지가 다시 드러나는지. 앞 구멍 하나가 새 구멍 하나에
+/// 다 들어가지 않으면 드러난 것으로 본다. 여러 새 구멍이 나눠 덮는 경우에도 참이라 한 번 더 그릴 수 있다.
+fn reveals(before: &[Rect], after: &[Rect]) -> bool {
+    let holds = |[ax, ay, aw, ah]: Rect, [bx, by, bw, bh]: Rect| {
+        ax <= bx && ay <= by && ax + aw >= bx + bw && ay + ah >= by + bh
+    };
+    before
+        .iter()
+        .any(|&hole| !after.iter().any(|&new| holds(new, hole)))
 }
 
 /// 입력 shape. `Whole` 은 shape 를 지워 창 사각형 전체로 되돌린다.
@@ -339,6 +361,44 @@ mod tests {
             Some(compose(SIZE, &[DIVIDER], &[NOTICE], None))
         );
         assert!(!state.set_overlay(None));
+    }
+
+    /// 구멍이 줄거나 옮겨 가거나 사라지면 드러난 것이고, 생기거나 커지거나 입력만 바뀌면 아니다.
+    #[test]
+    fn a_hole_that_shrinks_moves_or_goes_reveals_the_page_once() {
+        let mut state = ShapeState::default();
+        let mut step = |input: &[Rect], clip: &[Rect]| {
+            state.set_native_holes(input, clip, true, || panic!());
+            state.take_change(SIZE);
+            (state.take_revealed(), state.take_revealed())
+        };
+        let smaller = [600, 0, 150, 40];
+        let moved = [500, 0, 150, 40];
+        assert_eq!(step(&[], &[]), (false, false));
+        assert_eq!(step(&[], &[smaller]), (false, false), "a new hole");
+        assert_eq!(step(&[], &[NOTICE]), (false, false), "a larger hole");
+        assert_eq!(step(&[DIVIDER], &[NOTICE]), (false, false), "input only");
+        assert_eq!(step(&[], &[NOTICE, POPUP]), (false, false), "one more hole");
+        assert_eq!(step(&[], &[NOTICE]), (true, false), "one hole gone");
+        assert_eq!(step(&[], &[smaller]), (true, false), "a smaller hole");
+        assert_eq!(step(&[], &[moved]), (true, false), "a moved hole");
+        assert_eq!(step(&[], &[]), (true, false), "the last hole gone");
+    }
+
+    /// 투명 모드의 팝업은 페이지 그림을 자르지 않으므로 닫혀도 드러난 자리가 없다.
+    #[test]
+    fn closing_a_popup_reveals_the_page_only_where_its_paint_was_cut() {
+        for cuts_paint in [true, false] {
+            let mut state = ShapeState::default();
+            let mut cut = overlay(true);
+            cut.cuts_paint = cuts_paint;
+            state.set_overlay(Some(cut));
+            state.take_change(SIZE);
+            assert!(!state.take_revealed());
+            state.set_overlay(None);
+            state.take_change(SIZE);
+            assert_eq!(state.take_revealed(), cuts_paint);
+        }
     }
 
     #[test]

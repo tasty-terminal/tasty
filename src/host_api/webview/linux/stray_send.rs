@@ -34,6 +34,8 @@ pub(super) struct KeyFields {
     pub(super) group: u8,
     /// GDK 사건 시각(X 서버 ms).
     pub(super) time: u32,
+    /// 수식키 자신의 누름·뗌인지.
+    pub(super) modifier: bool,
 }
 
 /// 부모 창 기준 포인터 조회 결과.
@@ -89,6 +91,8 @@ pub(super) trait XKeyOps {
         mask: c_long,
         event: &mut xlib::XKeyEvent,
     ) -> bool;
+    /// `window` 에 서버의 지금 수식키 상태를 알린다(`modifier_notify`).
+    fn notify_modifiers(&self, window: c_ulong, time: u32);
 }
 
 /// 부모 창에 보낼 X 키 사건. `window` 는 부모 XID, `root` 는 부모 창 화면의 root, `subwindow` 는 운반 표지
@@ -221,6 +225,9 @@ fn send_while_protected(
     let sent = ops.send_event(parent, false, mask, &mut event);
     if !sent {
         tracing::debug!("stray WebView key: XSendEvent failed");
+    } else if fields.modifier {
+        // 키의 state 는 바뀌기 전 상태라 winit 이 그 값으로 되돌아간다. 바뀐 상태를 이어 알린다.
+        ops.notify_modifiers(parent, fields.time);
     }
     Resend {
         sent,
@@ -437,6 +444,12 @@ impl XKeyOps for X11KeyOps {
         let failed = trap.end();
         status != 0 && !failed
     }
+
+    fn notify_modifiers(&self, window: c_ulong, time: u32) {
+        if let Err(error) = super::modifier_notify::send(self.display, window, time) {
+            tracing::warn!("stray WebView key: the modifier state was not sent: {error}");
+        }
+    }
 }
 
 #[cfg(test)]
@@ -542,6 +555,12 @@ mod tests {
                 .push((window, propagate, mask, *event));
             self.send_ok
         }
+
+        fn notify_modifiers(&self, window: c_ulong, time: u32) {
+            self.calls
+                .borrow_mut()
+                .push(format!("modifiers {window} at {time}"));
+        }
     }
 
     fn fields(press: bool) -> KeyFields {
@@ -552,6 +571,7 @@ mod tests {
             state: 0b101 | (1 << 28),
             group: 1,
             time: 1234,
+            modifier: false,
         }
     }
 
@@ -620,6 +640,31 @@ mod tests {
         let mut ops = FakeOps::new(PARENT);
         ops.send_ok = false;
         assert_eq!(send(&ops, true), Resend::NOT_SENT, "송신 실패");
+    }
+
+    /// 수식키는 누름·뗌 모두 키를 보낸 뒤 같은 보호 구간에서 수식키 상태를 알린다. 키를 보내지 못했으면 알리지 않는다.
+    #[test]
+    fn a_resent_modifier_is_followed_by_the_modifier_state() {
+        let send = |ops: &FakeOps, press| {
+            let fields = KeyFields {
+                modifier: true,
+                ..fields(press)
+            };
+            send_to_parent(ops, fields, std::ptr::null_mut(), PARENT, ROOT, TAG)
+        };
+        for press in [true, false] {
+            let ops = FakeOps::new(PARENT);
+            assert_eq!(send(&ops, press), SENT_NOT_RETURNED);
+            assert_eq!(
+                *ops.calls.borrow(),
+                ["grab", "send 100", "modifiers 100 at 1234", "ungrab"],
+                "press {press}"
+            );
+        }
+        let mut ops = FakeOps::new(PARENT);
+        ops.send_ok = false;
+        assert_eq!(send(&ops, true), Resend::NOT_SENT);
+        assert_eq!(*ops.calls.borrow(), ["grab", "send 100", "ungrab"]);
     }
 
     /// 송신 직전 X focus 가 부모 밖·None·PointerRoot 면 서버를 잡지도 보내지도 않는다.

@@ -10,7 +10,7 @@ use super::super::keys::WebViewKeySink;
 use super::super::{StrayDecision, StrayRoute};
 use super::key_replay::KeyReplay;
 use super::stray_send::{self, KeyFields, X11KeyOps};
-use super::{edit, selection};
+use super::{edit, modifier_notify, selection};
 use super::{gdk_keyval_to_winit_key, gdk_state_to_winit_mods, x11_keycode_to_physical};
 
 pub(super) fn connect(
@@ -133,6 +133,7 @@ fn route_stray(
                 state: ev.state().bits(),
                 group: ev.group(),
                 time: ev.time(),
+                modifier: modifier_notify::is_modifier_keysym(*ev.keyval()),
             };
             let resend = ops.map(|ops| {
                 stray_send::carry_to_parent(bridge, decision.press, |tag| {

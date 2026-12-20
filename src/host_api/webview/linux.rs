@@ -36,6 +36,7 @@ mod key_give;
 pub use key_give::sync_gdk_with_server;
 mod key_press;
 mod key_replay;
+mod modifier_notify;
 mod navigation_policy;
 mod overlay_backend;
 mod remote_block;
@@ -646,9 +647,12 @@ impl PlatformWebView {
         let Some(fixes) = &self.xfixes else {
             return;
         };
-        let Some(shape) = self.shape.borrow_mut().take_change(self.x11_size.get()) else {
+        let mut state = self.shape.borrow_mut();
+        let Some(shape) = state.take_change(self.x11_size.get()) else {
             return;
         };
+        let revealed = state.take_revealed();
+        drop(state);
         // SAFETY: self 가 살아 있으면 display·x11_window 는 유효하고 호출부가 origin thread 를 확인했다.
         unsafe {
             linux_shape::apply(
@@ -659,6 +663,13 @@ impl PlatformWebView {
                 &shape,
             );
         }
+        if revealed {
+            // GDK가 GL로 그리는 환경 중에는 일부만 다시 그린 결과가 화면에 나오지 않는 곳이 있다(Mesa 소프트웨어
+            // GLX에서 측정). 드러난 자리의 노출만으로는 서버가 칠한 검은 배경이 남으므로 페이지 전체를 다시
+            // 그린다. 노출이 먼저 GDK 대기열에 들어가야 두 무효 영역이 한 프레임에 합쳐진다.
+            self.sync_shape();
+            self.webview.queue_draw();
+        }
     }
 
     /// 저장이 멈춘 뒤 이 페이지의 키·포인터 입력을 버린다. 되돌리지 않는다.
@@ -666,12 +677,17 @@ impl PlatformWebView {
         self.input_held.set(true);
     }
 
-    /// 저장이 멈춘 동안 바뀐 shape를 GDK가 받게 한다. 이 창의 X 요청을 서버가 처리하게 한 뒤 GDK 연결을
-    /// 왕복시켜 노출 이벤트를 GDK 대기열에 넣는다. GTK 대기열은 여기서 비우지 않는다. 다른 창의 페이지
+    /// 저장이 멈춘 동안 바뀐 shape를 GDK가 받게 한다. GTK 대기열은 여기서 비우지 않는다. 다른 창의 페이지
     /// 입력까지 모두 막은 뒤 halt 중 GTK 처리 주기(`App::halted_webview_paint_deadline`)가 비운다.
     pub fn sync_halted_shape(&self) {
         self.assert_origin_thread();
-        // SAFETY: self가 살아 있으면 display는 유효하고 origin thread다(위 assert).
+        self.sync_shape();
+    }
+
+    /// 이 창의 X 요청을 서버가 처리하게 한 뒤 GDK 연결을 왕복시켜 노출 이벤트를 GDK 대기열에 넣는다.
+    /// 호출부가 생성 스레드를 확인한다.
+    fn sync_shape(&self) {
+        // SAFETY: self가 살아 있으면 display는 유효하고 origin thread다(호출부 확인).
         unsafe {
             (self.xlib.XSync)(self.x11_display as _, 0 /* discard = False */);
         }

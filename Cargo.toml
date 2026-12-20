@@ -335,7 +335,8 @@ gtk = { version = "0.18", optional = true }
 gdkx11 = { version = "0.18", optional = true }
 x11-dl = { version = "2.21", optional = true }
 # Explorer 파일 클립보드: arboard 가 쓰지 못하는 GNOME·KDE 잘라내기 형식까지 CLIPBOARD 선택을 직접 소유하고 읽는다.
-x11rb = { version = "0.13", optional = true }
+# WebView 가 받은 수식키를 창에 돌려준 뒤 winit 의 X 연결로 XKB 상태 알림을 보낸다(allow-unsafe-code, dl-libxcb, xkb).
+x11rb = { version = "0.13", features = ["allow-unsafe-code", "dl-libxcb", "xkb"], optional = true }
 # Same-client Wayland drag source; libwayland owns the shared winit display.
 wayland-client = { version = "0.31.13", optional = true }
 wayland-backend = { version = "0.3.14", features = ["client_system"], optional = true }

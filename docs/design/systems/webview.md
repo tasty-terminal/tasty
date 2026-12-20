@@ -616,6 +616,13 @@ surface가 다음 키가 볼 키 쥘 곳(대기 알림까지 적용한 값, `hol
 GDK 가상 비트(Super·Meta 등)는 뺀다. 좌표는 부모 기준 `XQueryPointer`가 같은 화면이면 그대로, 다른 화면이면 0·0과
 `same_screen` 거짓이다. 조회 오류면 보내지 않는다.
 
+state는 X 규약대로 그 키가 바뀌기 전의 상태이고 입력기도 읽으므로 고치지 않는다. 그런데 서버의 `XkbStateNotify`는 다시 보낸
+키보다 먼저 winit에 닿으므로, 키만 보내면 winit은 수식키를 누르는 동안 눌리지 않은 것으로, 뗀 뒤에는 눌린 것으로 안다. 그래서
+수식키를 보낸 뒤에는 같은 연결과 같은 보호 구간에서 서버의 지금 XKB 상태를 읽어 부모 창에 `XkbStateNotify`로 알린다
+(`linux/modifier_notify.rs`). 수식키인지는 keysym으로 판정한다. gdk 바인딩의 `is_modifier()`는 C 구조체의 비트필드와 다른 자리를
+읽어 쓸 수 없다. 이 알림이 없을 때 포인터가 페이지 위면 단축키 도움말이 누르는 동안 뜨지 않고 뗀 뒤에 뜨는 것을 창 관리자가 없는
+X11과 openbox에서 측정했다. 격리한 GNOME XWayland에서는 알림이 없어도 정상이었고 이유는 확인하지 않았다.
+
 - 보장하는 장면은 판정 때 대기열이 비고 소비 중이 아니며, 송신 때 창 소유가 유효한 경우다(그 밖은 아래 경계).
 - X focus가 부모 창 밖이거나 None·PointerRoot면 보내지 않는다(새로 판정한 누름이면 그 반복·뗌도 버린다). Tasty가 X focus를 갖지 않은
   동안의 키를 Tasty 창 키로 만들지 않는다. 이 검사는 창으로 보낼 키(창 행)의 것이다. 페이지가 받은 누름의 반복·뗌(같은
@@ -1075,6 +1082,7 @@ debug 빌드의 `debug.webview.overlay`(CLI `tasty debug webview-overlay [--forc
 - `overlay_paint_source`: 불투명은 주 표면이라 오버레이 창을 만들지 않는다. 투명은 오버레이 창이다.
 - `apply_overlay`: 숨김이면 `Unsupported`다. 요청 영역과 `host_takes_pointer`를 저장하고 shape를 다시 맞춘다. `clear_overlay`는 저장을 지우고 다시 맞춘다.
 - shape 합성: X 창의 shape는 하나라서 `set_native_holes`의 입력 구멍·그림 구멍과 오버레이 영역을 한 함수(`linux_shape::compose`)로 합친다. 그림(`ShapeBounding`)에서는 안내 카드와 불투명 모드의 팝업 상자를 뺀다. 투명 모드는 페이지 그림을 그대로 두고 입력만 가져간다. 입력(`ShapeInput`)은 `host_takes_pointer`면 빈 region이고, 아니면 모든 구멍을 뺀다. 마지막 적용값과 같으면 X 요청을 보내지 않는다. 동기화는 `apply_overlay`를 `set_bounds`보다 먼저 부르므로 창 크기가 바뀐 프레임은 뒤의 `set_native_holes`가 새 크기로 다시 맞춘다. 오버레이를 지우면 native 구멍만 남은 shape로 돌아간다.
+- 구멍이 닫힌 뒤 그리기: 그림 구멍이 줄거나 사라지면 X 서버가 드러난 자리를 검은 배경으로 칠하고 노출을 보낸다. GDK가 GL로 그리는 환경 중에는 일부만 다시 그린 결과가 화면에 나오지 않는 곳이 있어(Mesa 소프트웨어 GLX에서 측정), `refresh_shape`가 X 연결과 GDK 연결을 차례로 왕복시켜 노출이 GDK에 들어오게 한 뒤 페이지 전체를 다시 그리게 한다. 앞 그림 구멍 중 하나라도 새 그림 구멍 하나에 다 들어가지 않으면 드러난 것으로 본다(`ShapeState::take_revealed`). 그래서 새 구멍 여럿이 앞 구멍을 나눠 덮으면 드러난 자리가 없어도 한 번 더 그릴 수 있다. 입력만 자른 영역이 닫힐 때는 다시 그리지 않는다.
 - 키: 입력 shape가 비면 포인터가 페이지 위에 있어도 X 서버가 키를 부모 창으로 보낸다. 그래서 오버레이가 포인터를 가져간 동안 `receives_keyboard_input`은 X 포커스가 WebView 안에 있는지만 본다. 포커스 회수와 넘김(위 "포커스" 절)은 공통 동기화가 그대로 맡는다. 이 backend는 포커스를 옮기지 않는다.
 - 표시: GTK `show_all`이 매 프레임 불려도 X 창 shape는 유지됐다(아래 측정).
 

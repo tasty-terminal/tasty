@@ -51,6 +51,8 @@
 
 ### Fixed
 
+- Linux에서 [WebView](docs/design/systems/webview.md) 위의 안내나 단축키 도움말을 닫은 뒤 그 자리가 검게 남는 경우가 있던 것을 고쳤다. 잘라 냈던 페이지 그림이 다시 드러나면 페이지 전체를 다시 그린다.
+- 일부 Linux X11 환경(창 관리자가 없거나 openbox)에서 포인터가 웹 페이지 위에 있으면 터미널에 포커스가 있어도 Ctrl·Alt·Shift를 누르는 동안 [단축키 도움말](docs/design/systems/webview.md#키보드--별도-계약)이 뜨지 않고, 키를 뗀 뒤에 뜨던 문제를 고쳤다.
 - Linux에서 `aplay`로 [터미널 벨과 알림음](docs/features/notifications/index.md#알림-소리)을 재생할 때 “Front Center”라는 음성이 나오던 문제를 고쳤다.
 - 탭을 닫는 등 Tasty가 잠깐 입력을 미루는 동안 마우스를 움직이면 입력이 너무 많이 들어왔다는 알림이 뜨고 키 입력과 클릭이 버려질 수 있던 문제를 고쳤다.
 - 자식 그래프와 워크플로 목록 등 [팝업](docs/design/systems/popup.md)의 테두리에 포인터를 올리거나 끌 때 크기 조절 커서가 보이지 않던 문제를 고쳤다. 제목 줄의 이동 커서와 버튼의 손 모양 커서도 다시 보인다.
