@@ -118,6 +118,7 @@ impl HostExecutor {
             AgentSession::New {
                 parent_surface,
                 cwd,
+                options,
                 close_when_done,
             } => {
                 if *close_when_done {
@@ -134,6 +135,14 @@ impl HostExecutor {
                 }
                 if let Some(cwd) = cwd {
                     params["cwd"] = json!(cwd);
+                }
+                let options = options.as_ref().or_else(|| {
+                    task.input_snapshot
+                        .as_ref()
+                        .map(|snapshot| &snapshot.execution.session_options)
+                });
+                if let Some(options) = options.filter(|options| !options.is_empty()) {
+                    params["options"] = json!(options);
                 }
                 let method = format!("{provider}.spawn");
                 let inj = self

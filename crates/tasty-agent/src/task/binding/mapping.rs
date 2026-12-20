@@ -6,8 +6,9 @@ use tasty_utils::local_path::LocalPathExt as _;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::super::agent::AgentSession;
 use super::super::contract::{TaskContract, TaskFailure};
-use super::super::types::{TypeDefs, TypeKind, TypeSchema, TypedValue};
+use super::super::types::{ResolvedSchema, TypeDefs, TypeKind, TypeSchema, TypedValue};
 use super::super::{Task, TaskCommand, TaskId};
 use super::{escape, input_failure, pointer_tokens, schema_at, typed_failure, value_at};
 
@@ -33,6 +34,9 @@ pub struct InputMapping {
     pub barrier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// 새 agent 세션의 옵션 객체를 담은 입력의 JSON Pointer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_options: Option<String>,
 }
 
 /// run argv 요소 하나의 출처.
@@ -69,6 +73,7 @@ impl InputMapping {
             && !self.input_block
             && self.barrier.is_none()
             && self.cwd.is_none()
+            && self.session_options.is_none()
     }
 }
 
@@ -92,6 +97,8 @@ pub struct ResolvedExecution {
     pub barrier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub session_options: Map<String, Value>,
 }
 
 impl ResolvedExecution {
@@ -102,6 +109,7 @@ impl ResolvedExecution {
             && self.instruction.is_none()
             && self.barrier.is_none()
             && self.cwd.is_none()
+            && self.session_options.is_empty()
     }
 }
 
@@ -154,7 +162,7 @@ pub(super) fn check_mapping(
     let selects_session = matches!(
         command,
         TaskCommand::Agent {
-            session: crate::task::agent::AgentSession::FromInput { .. },
+            session: AgentSession::FromInput { .. },
             ..
         }
     );
@@ -163,9 +171,10 @@ pub(super) fn check_mapping(
         && !mapping.input_block
         && !selects_session
         && mapping.cwd.is_none()
+        && mapping.session_options.is_none()
     {
         return Err(fail(
-            "agent input reaches the session only through input_mapping input_block".into(),
+            "agent input requires input_mapping input_block, cwd, session_options or a from_input session".into(),
             loc,
         ));
     }
@@ -241,7 +250,7 @@ pub(super) fn check_mapping(
             command,
             TaskCommand::Run { cwd: None, .. }
                 | TaskCommand::Agent {
-                    session: crate::task::agent::AgentSession::New { cwd: None, .. },
+                    session: AgentSession::New { cwd: None, .. },
                     ..
                 }
         ) {
@@ -257,6 +266,15 @@ pub(super) fn check_mapping(
         if !matches!(r.kind, TypeKind::String { .. }) || r.nullable {
             return Err(fail(format!("cwd at '{pointer}' must be a string"), l));
         }
+    }
+    if let Some(pointer) = &mapping.session_options {
+        let l = format!("{loc}/session_options");
+        check_session_options_source(command).map_err(|msg| fail(msg.into(), l.clone()))?;
+        let schema = present_at(pointer, l.clone())?;
+        let r = defs
+            .resolve(&schema)
+            .map_err(|e| typed_failure(Some(task_id), e, l.clone(), None))?;
+        check_session_options_type(&r, pointer).map_err(|msg| fail(msg, l))?;
     }
     if let Some(pointer) = &mapping.barrier {
         let l = format!("{loc}/barrier");
@@ -353,6 +371,27 @@ pub(super) fn check_readable_file(path: &str, cwd: Option<&std::path::Path>) -> 
         .map_err(|e| format!("cannot be read: {e}"))
 }
 
+fn check_session_options_source(command: &TaskCommand) -> Result<(), &'static str> {
+    match command {
+        TaskCommand::Agent {
+            session: AgentSession::New { options: None, .. },
+            ..
+        } => Ok(()),
+        TaskCommand::Agent {
+            session: AgentSession::New { .. },
+            ..
+        } => Err("set session options or input_mapping session_options, not both"),
+        _ => Err("input_mapping session_options requires a new agent session"),
+    }
+}
+
+fn check_session_options_type(schema: &ResolvedSchema<'_>, pointer: &str) -> Result<(), String> {
+    if schema.nullable || !matches!(schema.kind, TypeKind::Object { .. } | TypeKind::Json) {
+        return Err(format!("session options at '{pointer}' must be an object"));
+    }
+    Ok(())
+}
+
 pub(super) fn resolve_execution(
     task: &Task,
     contract: &TaskContract,
@@ -376,6 +415,17 @@ pub(super) fn resolve_execution(
             ));
         };
         out.cwd = Some(dir.clone());
+    }
+    if let Some(pointer) = &mapping.session_options {
+        let loc = "/input_mapping/session_options";
+        check_session_options_source(&task.command).map_err(|msg| fail(msg.into(), loc.into()))?;
+        let Some(Value::Object(options)) = internal.pointer(pointer) else {
+            return Err(fail(
+                format!("session options at '{pointer}' must be an object"),
+                loc.into(),
+            ));
+        };
+        out.session_options = options.clone();
     }
     let cwd = match &task.command {
         TaskCommand::Run { .. } if out.cwd.is_some() => {

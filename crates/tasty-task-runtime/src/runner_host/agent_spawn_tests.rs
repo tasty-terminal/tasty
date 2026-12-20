@@ -2,11 +2,15 @@
 
 use std::time::{Duration, Instant};
 
+use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, DispatchOutcome, PollOutcome, TaskExecutor};
 use tasty_agent::task::FailureCode;
 use tasty_agent::task::agent::{AgentSession, report};
+use tasty_agent::task::contract::FailureStage;
+use tasty_agent::{TaskResult, TaskState, TaskStore};
+use tasty_memory::HOST_OWNER;
 
-use super::{FakeProvider, create, dispatch, existing, ours, v2};
+use super::{FakeProvider, create, dispatch, existing, ours, v2, wait_spawned};
 use crate::agent_turns::{TurnEnd, TurnEvent};
 use crate::runner_host::tests::fresh_ctx;
 use crate::runner_host::{HostExecutor, load_dispatch_handle};
@@ -15,7 +19,139 @@ fn new_session() -> AgentSession {
     AgentSession::New {
         parent_surface: Some(3),
         cwd: None,
+        options: None,
         close_when_done: false,
+    }
+}
+
+#[test]
+fn spawn_nests_opaque_options_and_omits_empty_objects() {
+    for options in [
+        None,
+        Some(json!({})),
+        Some(json!({
+            "model": "custom", "reasoning": "highest", "tokens": 12345,
+            "workspace": 99, "surface": 99, "cwd": "/other", "prompt": "other",
+            "future": {"value": ["${task.previous.output}", null, true]}
+        })),
+    ] {
+        let (_td, ctx) = fresh_ctx();
+        let fake = FakeProvider::install_with(&ctx, "idle", true);
+        let mut exec = HostExecutor::new(ctx.clone());
+        let mut session = json!({"kind": "new", "parent_surface": 3, "cwd": "/work"});
+        if let Some(options) = &options {
+            session["options"] = options.clone();
+        }
+        let created = create(&ctx, serde_json::from_value(session).unwrap(), v2());
+        let task = ctx.with_store(|mem| {
+            TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+                .get(1, &created.id)
+                .unwrap()
+                .unwrap()
+        });
+        let handle = dispatch(&mut exec, &ctx, &task);
+        let spawn = fake.held_spawn();
+        let params = &spawn.request.params;
+        assert_eq!(params["workspace"], "1");
+        assert_eq!(params["surface"], 3);
+        assert_eq!(params["cwd"], "/work");
+        assert!(params["prompt"].as_str().unwrap().starts_with("review"));
+        assert!(params.get("model").is_none());
+        assert_eq!(
+            params.get("options"),
+            options
+                .as_ref()
+                .filter(|v| !v.as_object().unwrap().is_empty()),
+        );
+        FakeProvider::answer_spawn(spawn);
+        wait_spawned(&mut exec, &ctx, &task, &handle);
+    }
+}
+
+#[test]
+fn prior_task_output_supplies_spawn_options_or_fails_before_spawn() {
+    for (output, accepted) in [
+        (
+            json!({"pick/one": {"model": "custom", "tokens": 9223372036854775807_i64}}),
+            true,
+        ),
+        (json!({"pick/one": {}}), true),
+        (json!({"pick/one": ["custom"]}), false),
+        (json!({}), false),
+    ] {
+        let (_td, ctx) = fresh_ctx();
+        tasty_test_support::namespace_owners::publish_fixture();
+        let fake = FakeProvider::install_with(&ctx, "idle", true);
+        let mut exec = HostExecutor::new(ctx.clone());
+        let task = ctx.with_store(|mem| {
+            let mut store = TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref());
+            let graph = json!({"contract_version": 2, "tasks": [
+                {"id": "choose", "command": {"kind": "custom", "ipc_method": "system.ping"},
+                 "output_schema": {"type": "json"}},
+                {"id": "work", "command": {"kind": "agent", "provider": "claude",
+                     "workspace_id": 1, "session": {"kind": "new"}, "instruction": "review"},
+                 "input_schema": {"type": "object", "fields": {"selection": {"type": "json"}}},
+                 "bindings": {"selection": {"from_task": "choose"}},
+                 "input_mapping": {"session_options": "/selection/pick~1one"}}
+            ]});
+            store
+                .submit_graph(1, serde_json::from_value(graph).unwrap(), 0)
+                .unwrap();
+            let choose = "choose".to_string();
+            store.set_state(1, &choose, TaskState::Running, 1).unwrap();
+            store
+                .set_result(
+                    1,
+                    &choose,
+                    TaskResult {
+                        exit_code: None,
+                        output: Some(output.clone()),
+                        error: None,
+                    },
+                )
+                .unwrap();
+            store
+                .set_state(1, &choose, TaskState::Succeeded, 2)
+                .unwrap();
+            store.get(1, &"work".into()).unwrap().unwrap()
+        });
+        let handle = if accepted {
+            Some(dispatch(&mut exec, &ctx, &task))
+        } else {
+            let outcome = exec.dispatch(&task);
+            assert!(
+                matches!(outcome, DispatchOutcome::PermanentFail(_)),
+                "{outcome:?}"
+            );
+            None
+        };
+        let stored = ctx.with_store(|mem| {
+            TaskStore::new(mem, HOST_OWNER, ctx.agent_seq.as_ref())
+                .get(1, &task.id)
+                .unwrap()
+                .unwrap()
+        });
+        assert_eq!(stored.command, task.command);
+        let snapshot = stored.input_snapshot.unwrap();
+        if let Some(handle) = handle {
+            let spawn = fake.held_spawn();
+            let expected = output["pick/one"].as_object().unwrap();
+            assert_eq!(&snapshot.execution.session_options, expected);
+            assert_eq!(
+                spawn.request.params.get("options"),
+                (!expected.is_empty()).then_some(&output["pick/one"])
+            );
+            FakeProvider::answer_spawn(spawn);
+            wait_spawned(&mut exec, &ctx, &task, &handle);
+        } else {
+            let failure = snapshot.failure.unwrap();
+            assert_eq!(failure.stage, FailureStage::Input);
+            assert_eq!(
+                failure.location.as_deref(),
+                Some("/input_mapping/session_options")
+            );
+            assert!(fake.sent(".spawn").is_empty());
+        }
     }
 }
 

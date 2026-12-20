@@ -166,7 +166,7 @@ fn agent_provider_qualification_follows_plugin_information() {
 }
 
 #[test]
-fn agent_input_reaches_the_session_only_through_the_input_block() {
+fn an_agent_task_rejects_unmapped_input_and_a_run_task_rejects_input_block() {
     let (_td, mut mem, seq) = fresh_store();
     let mut store = TaskStore::new(&mut mem, "host", &seq);
     let typed_input = json!({
@@ -211,6 +211,99 @@ fn the_composed_instruction_keeps_the_input_as_a_json_block() {
     assert!(text.contains(agent::INPUT_BLOCK_HEADER));
     assert!(text.contains("\"n\": \"1\""));
     assert_eq!(agent::compose_instruction("do it", None), "do it");
+}
+
+#[test]
+fn only_new_sessions_accept_an_options_object() {
+    let old = json!({"kind": "new", "parent_surface": 7, "cwd": "/work"});
+    let with_options = json!({
+        "kind": "new", "options": {"model": "custom", "future": [true, null, {"n": 42}]}
+    });
+    for wire in [old, with_options] {
+        let session: AgentSession = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(session).unwrap(), wire);
+    }
+
+    for invalid in [
+        json!({"kind": "new", "options": null}),
+        json!({"kind": "new", "options": []}),
+        json!({"kind": "new", "options": "model"}),
+        json!({"kind": "existing", "surface_id": 7, "options": {}}),
+        json!({"kind": "from_task", "task": "source", "options": {}}),
+        json!({"kind": "from_input", "pointer": "", "options": {}}),
+    ] {
+        assert!(
+            serde_json::from_value::<AgentSession>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn a_session_options_mapping_requires_a_new_session_and_an_object_input() {
+    let (_td, mut mem, seq) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "host", &seq);
+    let new_agent = |session| {
+        let mut command = agent_cmd("claude");
+        if let TaskCommand::Agent {
+            session: target, ..
+        } = &mut command
+        {
+            *target = serde_json::from_value(session).unwrap();
+        }
+        command
+    };
+    let new = new_agent(json!({"kind": "new"}));
+    let valid = json!({
+        "contract_version": 2,
+        "input_schema": {"type": "object", "fields": {"opts": {"type": "json"}}},
+        "bindings": {"opts": {"literal": {"model": "custom"}}},
+        "input_mapping": {"session_options": "/opts"}
+    });
+    store
+        .create_typed(opts(new.clone()), contract(valid.clone()))
+        .unwrap();
+
+    for command in [
+        agent_cmd("claude"),
+        new_agent(json!({"kind": "new", "options": {}})),
+        TaskCommand::Run {
+            command: vec!["true".into()],
+            workspace_id: 1,
+            cwd: None,
+        },
+    ] {
+        let f = input_failure(
+            store
+                .create_typed(opts(command), contract(valid.clone()))
+                .unwrap_err(),
+        );
+        assert!(
+            f.location
+                .unwrap()
+                .ends_with("/input_mapping/session_options")
+        );
+    }
+    for (schema, pointer) in [
+        (json!({"type": "string"}), "/opts"),
+        (json!({"type": "json", "optional": true}), "/opts"),
+        (json!({"type": "json"}), "opts"),
+    ] {
+        let mut invalid = valid.clone();
+        invalid["input_schema"]["fields"]["opts"] = schema;
+        invalid["bindings"] = json!({"opts": {"literal": "custom"}});
+        invalid["input_mapping"]["session_options"] = json!(pointer);
+        let f = input_failure(
+            store
+                .create_typed(opts(new.clone()), contract(invalid))
+                .unwrap_err(),
+        );
+        assert!(
+            f.location
+                .unwrap()
+                .ends_with("/input_mapping/session_options")
+        );
+    }
 }
 
 #[test]

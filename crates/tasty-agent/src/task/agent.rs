@@ -4,6 +4,7 @@
 //! 턴 종료 보고로 실행과 관측을 맡고, 결과 검증과 종결은 호스트가 한다.
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 
 /// 결과 수집을 지원하는 provider 인지 판정한다. provider 는 IPC namespace 이름이며, 그 namespace 를
 /// 소유한 설치 플러그인이 활성이면 자격이 있다. 턴 보고는 `agent.task_turn_report` 가 보고하는
@@ -41,6 +42,13 @@ pub enum AgentSession {
         parent_surface: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
+        /// provider 의 spawn 에 그대로 넘기는 옵션 객체.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "deserialize_options"
+        )]
+        options: Option<Map<String, Value>>,
         /// task 가 끝나면(성공·실패·취소) 이 task 가 연 세션을 닫는다. 닫히는 세션은 다른 task 가
         /// 이어 쓰거나 값으로 읽을 수 없다.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -55,6 +63,13 @@ pub enum AgentSession {
     /// (`{provider, surface_id}`, [`session_schema`])이 있는 위치다. 세션 값은 binding 이 다른 task 의
     /// 세션(`read: session`)이나 앞 job 의 결과 문서에서 가져온다.
     FromInput { pointer: String },
+}
+
+fn deserialize_options<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Map<String, Value>>, D::Error> {
+    // 필드 생략은 default 가 처리한다. 명시한 값은 객체여야 한다.
+    Map::deserialize(deserializer).map(Some)
 }
 
 /// 부모 surface 없이 여는 세션의 부모 키. workflow 실행의 task 는 그 실행(`run:<실행 id>`)이고,

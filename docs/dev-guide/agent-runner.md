@@ -1037,7 +1037,7 @@ stdout 해석과 성공 판정:
 
 #### 실행할 때
 
-러너는 dispatch 직전에(lease 와 v1 placeholder 치환 뒤) binding 을 해석해 입력 값을 만들고 입력 스키마로 검사한다. 결과는 task 의 `input_snapshot` 에 저장한다: `resolved_at`, `value`(선언 타입대로 직렬화), `sources`(읽은 원본마다 필드·task·포인터와 값을 낸 원본 회차 `producer_attempt`), `execution`(실제로 넘긴 argv 요소·stdin 여부·custom params·agent 지시문·wait_barrier 의 barrier 이름), 실패 시 `failure`. 원본을 나중에 다시 실행해도 snapshot 은 바뀌지 않는다. `retry` 는 snapshot 을 지운다. 해석이나 검사에 실패하면 실행하지 않고 실패 단계 `input` 으로 끝난다(`error.location` 은 `/bindings/<필드>`).
+러너는 dispatch 직전에(lease 와 v1 placeholder 치환 뒤) binding 을 해석해 입력 값을 만들고 입력 스키마로 검사한다. 결과는 task 의 `input_snapshot` 에 저장한다: `resolved_at`, `value`(선언 타입대로 직렬화), `sources`(읽은 원본마다 필드·task·포인터와 값을 낸 원본 회차 `producer_attempt`), `execution`(실제로 넘긴 argv 요소·stdin 여부·custom params·agent 지시문과 새 세션 옵션·wait_barrier 의 barrier 이름), 실패 시 `failure`. 원본을 나중에 다시 실행해도 snapshot 은 바뀌지 않는다. `retry` 는 snapshot 을 지운다. 해석이나 검사에 실패하면 실행하지 않고 실패 단계 `input` 으로 끝난다(`error.location` 은 `/bindings/<필드>`).
 
 입력은 `input_mapping` 이 정한 자리에만 값으로 들어간다. 원본 command 는 바꾸지 않으며 값 안의 `${...}`·`$(...)`·공백을 다시 해석하지 않는다.
 
@@ -1048,9 +1048,10 @@ stdout 해석과 성공 판정:
 | `stdin` | `run` | `true` 면 입력 전체를 wire 형식 JSON 한 문서로 stdin 에 쓴다(int64 는 10진 문자열). 별도 스레드에서 쓰고 닫으며, 명령이 읽지 않고 끝나도 결과는 종료 코드로 정한다 |
 | `params` | `custom` | params 포인터 → 입력 포인터. params 의 그 자리에 값을 넣는다. 부모 object 는 원래 params 에 있어야 한다. 값은 내부 표현이라 int64 가 JSON 정수다. snapshot 의 `execution.params` 도 같은 JSON 정수라, 2^53 을 넘는 값은 JavaScript 같은 f64 소비자가 읽으면 바뀐다(정확한 값은 `input_snapshot.value` 의 10진 문자열) |
 | `input_block` | `agent` | `true` 면 입력 전체를 wire 형식 JSON 블록(`Task input (JSON):` 머리말)으로 지시문 끝에 붙인다. snapshot 의 `execution.instruction` 이 실제로 보낸 지시문이다 |
+| `session_options` | 새 `agent` 세션 | 옵션 객체를 담은 JSON Pointer. 빈 문자열은 입력 전체를 가리킨다. 정적 `session.options` 와 함께 쓸 수 없다. [새 세션 옵션](#새-세션-옵션) 참고. |
 | `barrier` | `wait_barrier` | 기다릴 barrier 이름을 담은 입력 포인터. 그 자리는 string 이어야 한다. snapshot 의 `execution.barrier` 가 받은 이름이다 |
 
-매핑하는 입력 위치는 항상 값이 있어야 한다. `reduce` 는 입력을 받지 않으므로 입력 스키마가 unit 이어야 한다. `wait_barrier` 도 `barrier` 매핑이 없으면 unit 이어야 한다. unit 이 아닌 입력을 받는 `agent` 는 `input_block` 이 필요하다.
+매핑하는 입력 위치는 항상 값이 있어야 한다. `reduce` 는 입력을 받지 않으므로 입력 스키마가 unit 이어야 한다. `wait_barrier` 도 `barrier` 매핑이 없으면 unit 이어야 한다. unit 이 아닌 입력을 받는 `agent` 는 `input_block`, 새 세션의 `cwd` 또는 `session_options` 매핑, 혹은 `from_input` 세션으로 입력을 사용한다.
 
 #### run 입력 파일
 
@@ -1324,7 +1325,7 @@ workflow 요약(`agent.workflow_list`·`agent.workflow_get`)의 `state_counts.no
 
 | `session` | 동작 |
 |---|---|
-| `{"kind": "new", "parent_surface"?: N, "cwd"?: "...", "close_when_done"?: bool}` | `<provider>.spawn` 으로 자식을 띄우고 지시를 첫 프롬프트로 준다. `parent_surface` 를 적으면 그 surface 의 자식이고(`surface: N`), 생략하면 surface 가 아니라 이 task 의 실행이 부모다: spawn 에 `parent_external` 로 workflow 실행의 task 면 `run:<실행 id>`, 실행 밖의 task 면 `task:<task id>` 를 준다. 그래서 같은 실행이 연 세션이 한 부모 아래 모이고, 사람이 보는 터미널이 없는 머신에서도 세션을 열 수 있다. provider 플러그인의 spawn 이 `parent_external` 을 받아야 한다(받지 않는 버전이면 spawn 이 거절해 `agent_unavailable` 로 끝난다). `close_when_done: true` 면 task 가 끝나 점유를 놓을 때(성공·실패·취소 모두) 이 task 가 연 세션을 `surface.close` 로 닫는다. spawn 응답의 세대 표지를 함께 보내, 그 사이 respawn 된 surface 는 닫지 않는다. 닫히는 세션은 이어 쓸 수 없으므로 다른 task 가 `from_task` 로 가리키거나 binding `read: session` 으로 읽으면 제출 때 거절한다. 닫을 세션의 기록은 실행기 안에만 있어, 세션이 열린 채 호스트가 다시 뜨면 그 세션은 닫지 않고 남는다. 그 자식의 첫 턴이 이 회차의 턴이다. spawn 은 다시 보내면 세션이 하나 더 생기므로 일반 호출(5초)보다 긴 30초까지 응답을 기다린다. 기다리는 일은 spawn 마다 띄운 스레드가 맡고, 러너는 poll 마다 응답이 왔는지만 본다(그동안 다른 task 가 진행된다). 응답이 오면 그 스레드가 바로 턴 표에 묶는다. 30초까지 답이 없으면 `agent_unavailable` 로 끝난다. 그 뒤에도 spawn 응답을 5분까지 기다려, 그 사이 뜬 세션은 task 가 `surface.close` 로 닫는다(이 task 가 만든 세션이라 회차에 묶이지 않은 채 남기지 않는다). 응답을 기다리는 중이나 응답을 넘겨받기 전에 task 를 취소하거나 러너를 멈춰도 같게 닫는다. 5분이 지나도 답이 없으면 결과를 알 수 없어 닫지 못한다. 응답을 기다리는 동안 호스트가 재시작하거나 러너를 다시 켜면 `unknown` 이다 |
+| `{"kind": "new", "parent_surface"?: N, "cwd"?: "...", "close_when_done"?: bool, "options"?: {...}}` | `<provider>.spawn` 으로 자식을 띄우고 지시를 첫 프롬프트로 준다. `parent_surface` 를 적으면 그 surface 의 자식이고(`surface: N`), 생략하면 surface 가 아니라 이 task 의 실행이 부모다: spawn 에 `parent_external` 로 workflow 실행의 task 면 `run:<실행 id>`, 실행 밖의 task 면 `task:<task id>` 를 준다. 그래서 같은 실행이 연 세션이 한 부모 아래 모이고, 사람이 보는 터미널이 없는 머신에서도 세션을 열 수 있다. provider 플러그인의 spawn 이 `parent_external` 을 받아야 한다(받지 않는 버전이면 spawn 이 거절해 `agent_unavailable` 로 끝난다). `close_when_done: true` 면 task 가 끝나 점유를 놓을 때(성공·실패·취소 모두) 이 task 가 연 세션을 `surface.close` 로 닫는다. spawn 응답의 세대 표지를 함께 보내, 그 사이 respawn 된 surface 는 닫지 않는다. 닫히는 세션은 이어 쓸 수 없으므로 다른 task 가 `from_task` 로 가리키거나 binding `read: session` 으로 읽으면 제출 때 거절한다. 닫을 세션의 기록은 실행기 안에만 있어, 세션이 열린 채 호스트가 다시 뜨면 그 세션은 닫지 않고 남는다. 그 자식의 첫 턴이 이 회차의 턴이다. spawn 은 다시 보내면 세션이 하나 더 생기므로 일반 호출(5초)보다 긴 30초까지 응답을 기다린다. 기다리는 일은 spawn 마다 띄운 스레드가 맡고, 러너는 poll 마다 응답이 왔는지만 본다(그동안 다른 task 가 진행된다). 응답이 오면 그 스레드가 바로 턴 표에 묶는다. 30초까지 답이 없으면 `agent_unavailable` 로 끝난다. 그 뒤에도 spawn 응답을 5분까지 기다려, 그 사이 뜬 세션은 task 가 `surface.close` 로 닫는다(이 task 가 만든 세션이라 회차에 묶이지 않은 채 남기지 않는다). 응답을 기다리는 중이나 응답을 넘겨받기 전에 task 를 취소하거나 러너를 멈춰도 같게 닫는다. 5분이 지나도 답이 없으면 결과를 알 수 없어 닫지 못한다. 응답을 기다리는 동안 호스트가 재시작하거나 러너를 다시 켜면 `unknown` 이다 |
 | `{"kind": "existing", "surface_id": N}` | 세션이 idle 이고 다른 task 가 쥐지 않았을 때만 `<provider>.tell` 로 보낸다. 사용자의 턴이 진행 중이거나 입력을 기다리면 끼어들지 않고 기다린다(`timeout_ms` 가 지나면 `timed_out`). tell 이 5초 안에 답하지 않으면 실행되지 않았음이 확실할 때(큐 대기 중 만료)만 다시 보내고, 시작된 tell 은 다시 보내지 않고 늦은 응답을 기다린다(위 §호스트 응답 지연) |
 | `{"kind": "from_task", "task": "<task id>"}` | 다른 agent task 가 쓴 세션을 이어 쓴다. 제출 때 `task` 가 같은 provider 의 다른 agent task 인지 검사하고(workflow job 안에서는 같은 job 의 task 만), 어긋나면 `/tasks/<i>/command/session/task` 위치로 거절한다. surface 는 dispatch 때 그 task 의 마지막 회차 기록에서 읽는다(회차의 세션 연결 `attempt.agent.surface_id`, 없으면 결과 원본 `raw.execution.surface_id`). 그래서 실패하거나 취소된 task 의 세션도 이어 쓸 수 있다. 그 task 가 세션을 쓴 적이 없거나(아직 실행 전, spawn 실패) `<provider>.state` 가 `exited` 면 지시를 보내지 않고 `agent_unavailable` 로 끝난다. 순서는 `depends_on` 이나 `transitions` 로 따로 정한다. 지시를 보내는 규칙은 `existing` 과 같다 |
 | `{"kind": "from_input", "pointer": "<JSON Pointer>"}` | 입력 값 안의 세션 값(`{provider, surface_id}`)이 가리키는 세션을 이어 쓴다. 세션 값은 binding 이 다른 task 의 세션(`read: session`)이나 앞 job 의 결과 문서(`from_job`)에서 가져온다. 생성 때 입력 타입의 그 위치가 세션 값 타입인지 검사한다. 이 세션을 쓰는 task 는 `input_mapping.input_block` 없이도 입력을 가질 수 있다. dispatch 때 값의 `provider` 가 이 task 의 provider 와 다르거나 `<provider>.state` 가 `exited` 면 지시를 보내지 않고 `agent_unavailable` 로 끝난다 |
@@ -1358,6 +1359,12 @@ workflow 요약(`agent.workflow_list`·`agent.workflow_get`)의 `state_counts.no
 
 - Codex 세션이 샌드박스(네트워크·loopback 차단) 안에서 돌면 `tasty agent task-submit` 이 호스트에 닿지 못한다. 구조화 출력은 제출이 없어 `result_missing` 으로 끝난다. 기본 `string` 출력은 턴 보고로 받으므로 영향이 없다. 구조화 출력이 필요한 Codex agent task 는 loopback 을 허용하는 실행 모드로 띄운다.
 - 훅이 프롬프트를 넘기지 않는 provider 의 기존 세션은 묶음과 지시 전달 사이에 사용자가 시작한 턴을 가리지 못한다(위 턴 귀속 문단).
+
+#### 새 세션 옵션
+
+정적 옵션은 `command.session` 에 `{"kind": "new", "options": {…}}` 로 적는다. 앞 task 의 출력으로 옵션을 정하려면 `bindings` 로 입력을 채우고 `input_mapping.session_options` 에 그 객체의 JSON Pointer(예를 들어 `"/launch"`)를 적는다. 정적 `options` 를 명시하면 빈 객체라도 같은 task 에서 매핑을 쓸 수 없다. 입력 포인터는 항상 존재하는 object 또는 `json` 타입 위치를 가리켜야 한다. 실행 시 그 자리에 객체가 없으면 spawn 전에 `input` 단계와 `/input_mapping/session_options` 위치를 기록하고 실패한다. 해석한 객체는 `input_snapshot.execution.session_options` 에 고정한다. typed `int64` 값은 custom params 와 같은 내부 표현인 JSON 정수로 전달된다.
+
+Tasty 는 옵션을 `<provider>.spawn` 의 `params.options` 안에 그대로 넣는다. provider 플러그인이 모델·추론·토큰 등의 키와 값, 알 수 없는 키를 처리한다. 빈 객체나 옵션 생략 시 spawn 요청에서 `options` 키를 생략한다. 옵션을 쓰는 원격 배치에는 해당 필드를 지원하는 Tasty 와 provider 플러그인이 필요하다. 옵션이 없는 기존 task 는 같은 형식으로 복원하고 실행한다.
 
 ### 입력 대기
 

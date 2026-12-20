@@ -21,6 +21,7 @@
 
 ### Added
 
+- Workflow가 여는 [새 agent 세션](docs/dev-guide/agent-runner.md#새-세션-옵션)에 provider 옵션을 지정하거나 앞 단계의 결과로 선택할 수 있다.
 - 원격 워크스페이스의 workflow 그래프도 [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)과 그 이유를 보인다. 원격 쪽 Tasty도 이 버전 이상이어야 한다.
 
 ### Changed

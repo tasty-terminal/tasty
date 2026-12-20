@@ -350,6 +350,7 @@ fn a_structured_output_needs_a_submission_and_the_new_session_is_told_how() {
         AgentSession::New {
             parent_surface: Some(3),
             cwd: None,
+            options: None,
             close_when_done: false,
         },
         c,
@@ -504,6 +505,7 @@ fn a_session_in_another_workspace_submits_to_the_task_workspace() {
     let new = AgentSession::New {
         parent_surface: Some(3),
         cwd: None,
+        options: None,
         close_when_done: false,
     };
     let task = create_in(&ctx, 1, 5, new, c);
@@ -539,6 +541,7 @@ fn a_slow_spawn_still_binds_the_new_session() {
         AgentSession::New {
             parent_surface: Some(3),
             cwd: None,
+            options: None,
             close_when_done: false,
         },
         v2(),

@@ -398,6 +398,43 @@ mod tests {
     }
 
     #[test]
+    fn network_agent_submission_preserves_both_options_sources() {
+        let options = json!({"model": "custom", "future": [42, null]});
+        for mapped in [false, true] {
+            let mut task = json!({
+                "id": "work", "placement": "network",
+                "command": {"kind": "agent", "provider": "claude", "workspace_id": 3,
+                    "session": {"kind": "new"}, "instruction": "do it"}
+            });
+            if mapped {
+                task["input_schema"] =
+                    json!({"type": "object", "fields": {"opts": {"type": "json"}}});
+                task["input_mapping"] = json!({"session_options": "/opts"});
+            } else {
+                task["command"]["session"]["options"] = options.clone();
+            }
+            let mut workflow = definition(task);
+            rewrite(&mut workflow).unwrap();
+            let mut params = workflow["jobs"][0]["graph"]["tasks"][0]["command"]["params"].clone();
+            if mapped {
+                params["input"] = json!({"opts": options});
+            }
+            let request = submission(&params, 8).unwrap();
+            let remote = &request["workflow"]["tasks"][REMOTE_TASK];
+            assert_eq!(remote["command"]["workspace_id"], 8);
+            assert_eq!(remote["command"]["session"]["close_when_done"], true);
+            if mapped {
+                assert_eq!(remote["input_mapping"], json!({"session_options": "/opts"}));
+                assert_eq!(request["inputs"]["opts"], options);
+            } else {
+                assert_eq!(remote["command"]["session"]["options"], options);
+            }
+            super::super::run::WorkflowSpec::from_json_for(&request["workflow"], Some(REMOTE_TASK))
+                .unwrap();
+        }
+    }
+
+    #[test]
     fn the_submission_runs_the_one_task_alone_in_the_other_workspace() {
         let params = json!({"labels": [], "input": {"sha": "abc"},
             "definition": {"contract_version": 2, "tasks": {REMOTE_TASK: {

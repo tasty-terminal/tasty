@@ -245,6 +245,7 @@ fn a_new_session_holds_its_share_only_until_the_spawn_answers() {
         AgentSession::New {
             parent_surface: Some(3),
             cwd: None,
+            options: None,
             close_when_done: false,
         },
         v2(),
