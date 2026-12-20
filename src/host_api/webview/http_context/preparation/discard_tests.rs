@@ -196,7 +196,7 @@ fn a_refused_cleanup_is_not_tried_again() {
     fs::write(&record, &changed).unwrap();
     drop(receipt);
     joined(worker);
-    // A parallel child can still answer Busy first; only the refusal count is exact.
+    // A Busy would be retried and is not a refusal, so only the refusal count is judged.
     assert_eq!(attempts.refused.load(Ordering::Acquire), 1);
     assert_eq!(roots(home.path()), left);
     assert_eq!(fs::read(&record).unwrap(), changed);

@@ -248,10 +248,10 @@ impl ProfileWork {
 }
 impl ProfileWork {
     /// Removes an unpublished root on the worker that owns it. Busy returns before anything is
-    /// removed, and its holder is ordinarily brief: another worker's sweep or create, or a child
-    /// between fork and exec that still has this process's lock description. Unlike admission this
-    /// runs because the work was cancelled, so it does not stop on retirement. No state lock is
-    /// held, so the receipt keeps answering. Any other error, or Busy past the wait, keeps the root.
+    /// removed, and its holder is ordinarily brief: another worker's sweep, create or
+    /// cleanup like this one. Unlike admission this runs because the work was cancelled, so it does
+    /// not stop on retirement. No state lock is held, so the receipt keeps answering. Any other
+    /// error, or Busy past the wait, keeps the root.
     fn discard(&self, result: Result<PreparedProfile, PrepareError>) {
         let Ok(profile) = result else {
             return;

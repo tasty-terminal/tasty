@@ -74,8 +74,8 @@ impl InheritedLock {
         assert_eq!(locked, 0);
         Self::inherit(lock)
     }
-    /// Takes the existing namespace lock of a prepared `home` into a forked child. A parallel
-    /// test's child can hold that description for a moment, so only that refusal is retried.
+    /// Takes the existing namespace lock of a prepared `home` into a forked child. Only the
+    /// refusal that means something else holds the lock at that moment is retried.
     fn take(home: &Path) -> Self {
         let lock = OpenOptions::new()
             .read(true)

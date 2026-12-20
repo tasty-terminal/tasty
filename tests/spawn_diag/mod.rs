@@ -485,7 +485,7 @@ fn detect_blocker(stderr_tail: &str) -> Option<BootBlocker> {
 pub fn boot_blocker_verdict(stderr_tail: &str) -> Option<String> {
     match detect_blocker(stderr_tail)? {
         BootBlocker::NoDisplay(marker) => Some(format!(
-            "디스플레이 설정 또는 연결 오류가 있다(시그니처: {marker}). DISPLAY·Wayland 설정과 접근 가능 여부를 확인하고 격리된 xvfb-run -a 등의 디스플레이에서 실행한다."
+            "디스플레이 설정 또는 연결 오류가 있다(시그니처: {marker}). DISPLAY·Wayland 설정과 접근 가능 여부를 확인하고 격리된 디스플레이에서 실행한다(--test 타깃, 시험 이름, --ignored 같은 옵션은 실패한 실행의 것으로 바꾼다). 예: xvfb-run -a --server-args=\"-screen 0 1920x1080x24 -noreset\" sh -c '{DISPLAY_ENV}=\"$DISPLAY\" cargo test --locked --test e2e_tests -- multi_window_owner_routing --exact'"
         )),
         BootBlocker::GpuFallback(marker) => Some(format!(
             "GPU 관련 로그가 있다(시그니처: {marker}). 정상 부팅에서도 나올 수 있어 이것만으로는 원인 판정이 되지 않는다. 다른 워크트리의 실행 상황과 부팅·플러그인·셸 로그를 함께 확인한다."
@@ -1752,7 +1752,7 @@ fn display_required() -> bool {
 
 fn unspecified_display_message() -> String {
     format!(
-        "{DISPLAY_ENV}가 지정되지 않았다. GUI 시험에 쓸 디스플레이를 명시한다.\n전용 디스플레이 예:\n  Xvfb :77 -screen 0 1920x1080x24 -nolisten tcp -ac &\n  {DISPLAY_ENV}=:77 cargo test ...\n부모 화면 사용이 의도라면 {DISPLAY_ENV}={DISPLAY_INHERIT}로 지정한다. 창이 필요 없는 시험의 헤드리스 데몬 절차는 docs/dev-guide/e2e-tests.md를 따른다."
+        "{DISPLAY_ENV}가 지정되지 않았다. GUI 시험에 쓸 디스플레이를 명시한다.\n전용 디스플레이 예:\n  Xvfb :77 -screen 0 1920x1080x24 -nolisten tcp -ac -noreset &\n  {DISPLAY_ENV}=:77 cargo test ...\n부모 화면 사용이 의도라면 {DISPLAY_ENV}={DISPLAY_INHERIT}로 지정한다. 창이 필요 없는 시험의 헤드리스 데몬 절차는 docs/dev-guide/e2e-tests.md를 따른다."
     )
 }
 

@@ -466,7 +466,7 @@ try:
     env |= {"HOME": str(ROOT / "xvfb-home"), "TASTY_HOME": str(ROOT / "xvfb-home"), "GDK_BACKEND": "x11", "LIBGL_ALWAYS_SOFTWARE": "1"}
     read_fd, write_fd = os.pipe()
     with (ROOT / "xvfb.log").open("w") as output:
-        xvfb = subprocess.Popen(["Xvfb", "-displayfd", str(write_fd), "-screen", "0", "1024x768x24", "-nolisten", "tcp"], env=env, pass_fds=(write_fd,), stdout=output, stderr=subprocess.STDOUT)
+        xvfb = subprocess.Popen(["Xvfb", "-displayfd", str(write_fd), "-screen", "0", "1024x768x24", "-nolisten", "tcp", "-noreset"], env=env, pass_fds=(write_fd,), stdout=output, stderr=subprocess.STDOUT)
     remember(xvfb.pid)
     os.close(write_fd)
     display = ":" + os.read(read_fd, 32).decode().strip()

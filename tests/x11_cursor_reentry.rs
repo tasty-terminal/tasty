@@ -202,7 +202,7 @@ fn require_display() {
     let Some(pinned) = pinned else {
         panic!(
             "{DISPLAY_ENV}가 지정되지 않았다. 이 시험에 쓸 X11 디스플레이를 명시한다.\n\
-             예: xvfb-run -a sh -c '{DISPLAY_ENV}=\"$DISPLAY\" cargo test --locked --test x11_cursor_reentry -- --ignored'\n\
+             예: xvfb-run -a --server-args=\"-screen 0 1920x1080x24 -noreset\" sh -c '{DISPLAY_ENV}=\"$DISPLAY\" cargo test --locked --test x11_cursor_reentry -- --ignored'\n\
              부모 화면(DISPLAY) 사용이 의도라면 {DISPLAY_ENV}={DISPLAY_INHERIT}로 지정한다."
         );
     };

@@ -294,7 +294,8 @@ async fn socket_capacity_precedes_authentication_and_retirement_releases_only_af
     assert_eq!(budget.active_connections(), 0);
     assert_eq!(budget.active_owners(), 0);
 }
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+// The clock can only be paused on a current-thread runtime.
+#[tokio::test]
 async fn body_question_wait_does_not_consume_io_deadline_and_close_drops_the_owned_waiter() {
     struct Dropped(Arc<AtomicBool>);
     impl Drop for Dropped {
@@ -315,8 +316,8 @@ async fn body_question_wait_does_not_consume_io_deadline_and_close_drops_the_own
         })
     });
     let budget = EndpointBudget::new();
-    let mut config = config("http://remote.example:8080/doc".into(), handler);
-    config.limits.io_timeout = Duration::from_millis(20);
+    let config = config("http://remote.example:8080/doc".into(), handler);
+    let io_timeout = config.limits.io_timeout;
     let native = config.native_budget.clone();
     let endpoint = Endpoint::start(Handle::current(), config, budget.clone())
         .await
@@ -343,7 +344,12 @@ async fn body_question_wait_does_not_consume_io_deadline_and_close_drops_the_own
         }
         tokio::task::yield_now().await;
     }
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    // The same limit covers authentication, routing and the request head, so those ran on the real
+    // clock. Only the wait for the body is moved past it. The paused clock advances when every task
+    // is idle, so a timer on that wait would have fired and closed the connection before this returns.
+    tokio::time::pause();
+    tokio::time::sleep(io_timeout * 3).await;
+    tokio::time::resume();
     assert_eq!(budget.active_connections(), 1);
     assert!(native.used() > 0);
     let mut byte = [0];

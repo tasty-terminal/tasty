@@ -213,6 +213,19 @@ fn open(parent: &Dir, name: &OsStr, flags: i32, mode: u32) -> Result<File, Profi
     // SAFETY: successful openat2 returned a fresh fd owned exactly once by File.
     Ok(unsafe { File::from_raw_fd(raw as i32) })
 }
+/// Holds the namespace lock until it is dropped.
+#[derive(Debug)]
+#[must_use = "dropping the guard releases the namespace lock"]
+pub(super) struct NamespaceLock(pub(super) File);
+// A child started by another thread holds a duplicate of the descriptor until exec. Closing ours
+// alone would leave the namespace locked for that moment, and the next attempt would report Busy.
+impl Drop for NamespaceLock {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.unlock() {
+            tracing::warn!(%error, "could not release the private profile namespace lock before close");
+        }
+    }
+}
 pub(super) struct Namespace {
     pub path: PathBuf,
     pub dir: Dir,
@@ -245,9 +258,9 @@ impl Namespace {
         }
         Ok(())
     }
-    pub fn lock(&self) -> Result<File, ProfileError> {
+    pub fn lock(&self) -> Result<NamespaceLock, ProfileError> {
         let name = OsStr::new(LOCK);
-        let mut file = match self.dir.create_file(name) {
+        let file = match self.dir.create_file(name) {
             Ok(mut f) => {
                 f.write_all(LOCK_CONTENT)?;
                 f.sync_all()?;
@@ -267,17 +280,19 @@ impl Namespace {
                 e.into()
             });
         }
-        file.rewind()?;
+        let mut lock = NamespaceLock(file);
+        lock.0.rewind()?;
         let mut content = Vec::new();
-        (&mut file).take(64).read_to_end(&mut content)?;
+        (&mut lock.0).take(64).read_to_end(&mut content)?;
         if content != LOCK_CONTENT {
             return Err(ProfileError::Ownership);
         }
         self.validate()?;
-        if Object::from(&file.metadata()?) != Object::from(&self.dir.open_file(name)?.metadata()?) {
+        if Object::from(&lock.0.metadata()?) != Object::from(&self.dir.open_file(name)?.metadata()?)
+        {
             return Err(ProfileError::Ownership);
         }
-        Ok(file)
+        Ok(lock)
     }
     pub fn entries(&self, max: usize) -> Result<(Vec<OsString>, bool), ProfileError> {
         self.dir.names(max, true)

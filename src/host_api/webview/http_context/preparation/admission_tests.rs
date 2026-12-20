@@ -51,8 +51,8 @@ pub(super) fn hold(parent: &std::path::Path) -> File {
     });
     lock
 }
-// Parallel owned fork fixtures can inherit an unrelated setup lock description. Retry
-// only typed Busy while seeding this positive fixture, never Capacity or a refusal control.
+// Busy means that something holds the namespace lock at that moment. Retry only typed Busy while
+// seeding this positive fixture, never Capacity or a refusal control.
 fn setup_positive<T>(mut operation: impl FnMut() -> Result<T, ProfileError>) -> T {
     let deadline = Instant::now() + Duration::from_secs(2);
     // holds_by_every 로 바꾸지 않는다. Busy 가 풀렸는지는 새 시도로만 알 수 있어, 기한 뒤에 시도 없이

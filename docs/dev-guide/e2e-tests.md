@@ -202,7 +202,7 @@ port file 이 안 써진다(§5 의 `NO_DISPLAY_MARKERS` 가 그 시그니처다
 ([유닛 테스트 격리 — 사용자 환경을 읽지 않는다](unit-test-isolation.md)).
 
 ```
-Xvfb :77 -screen 0 1920x1080x24 -nolisten tcp -ac &
+Xvfb :77 -screen 0 1920x1080x24 -nolisten tcp -ac -noreset &
 XVFB_PID=$!
 TASTY_E2E_DISPLAY=:77 cargo test --test e2e_tests
 ```
@@ -341,10 +341,15 @@ handshake/raise/read/clear/quiet 경과와 frame tag가 없는 과거 총시간�
 
 ## 6. Flaky 대응 절차
 
-0. **panic 메시지 두 번째 줄의 판정문을 먼저 읽는다.** 하네스가 stderr 시그니처로 단서를 미리 갈라 놓는다. 단서마다 **확신 수준이 다르다** — 문장이 단정하는 것만 원인으로 받아들인다.
-   - "디스플레이 서버가 없다 — 코드 인과가 아니다" → **단정.** 이 시그니처는 정상 부팅 stderr 에 나오지 않는다. `xvfb-run -a` 위에서 다시 돌린다.
-   - "GPU 가속 경로 폴백 흔적이 있다 — 이것만으로는 원인 판정이 되지 않는다" → **단정이 아니다.** 아래 6-1 로 가되, 거기서 GPU 경합이 아니라고 판명되면 1~4 의 일반 절차를 그대로 밟는다. 이 줄을 봤다고 코드를 건너뛰지 않는다.
-   - "부팅 차단 시그니처는 없다" → 아래 1~4 의 일반 절차로.
+0. **panic 메시지 두 번째 줄의 판정문을 먼저 읽는다.** 하네스가 stderr 시그니처로 단서를 미리 갈라 놓는다. 단서마다 **가리키는 범위가 다르다** — 문장이 말하는 것까지만 받아들인다.
+   - "디스플레이 설정 또는 연결 오류가 있다" → 디스플레이 변수가 없을 때와 디스플레이에 연결하지 못했을 때를 함께 가리킨다. 어느 쪽 로그가 나왔는지는 괄호 안의 시그니처로 구분한다. `neither WAYLAND_DISPLAY nor WAYLAND_SOCKET nor DISPLAY is set`은 설정 부재, `cannot open display`는 연결 실패다. 왜 그렇게 됐는지는 이 줄만으로 정하지 않는다. `DISPLAY`·Wayland 설정과 접근 가능 여부를 확인하고 격리된 디스플레이에서 다시 돌린다. 하네스는 `TASTY_E2E_DISPLAY`를 읽으므로 `xvfb-run`이 정한 `DISPLAY`를 안쪽 셸에서 넘긴다. `--test` 타깃, 시험 이름, `--ignored` 같은 옵션은 실패한 실행의 것으로 바꾼다.
+
+     ```
+     xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" sh -c 'TASTY_E2E_DISPLAY="$DISPLAY" cargo test --locked --test e2e_tests -- multi_window_owner_routing --exact'
+     ```
+   - "GPU 관련 로그가 있다" → **단정이 아니다.** 정상 부팅에서도 나올 수 있다고 판정문이 함께 적는다. 아래 6-1 로 가되, 거기서 GPU 경합이 아니라고 판명되면 1~4 의 일반 절차를 그대로 밟는다. 이 줄을 봤다고 코드를 건너뛰지 않는다.
+   - "수집된 꼬리에서 등록된 부팅 시그니처를 찾지 못했다"(시간 초과) 또는 "stderr 의 마지막 오류를 그대로 읽는다"(부팅 중 종료) → 아래 1~4 의 일반 절차로.
+   - "수집된 stderr가 비어 있다" → 로그를 내지 않았는지 배출이 늦는지 구별할 수 없다. 자식 상태와 로그 수집을 확인하고 아래 1~4 의 일반 절차로.
 1. panic 의 `--- stderr (last 30 lines) ---` 확인.
 2. 범용 하네스는 `startup failure`의 `pending`과 네 이정표로 포트 전·첫 응답 전·셸 출력 전을 구분한다. 다른 하네스는 실패한 호출 단계를 함께 읽는다. `IPC server listening` 줄의 부재는 기본 필터·tail 탈락으로도 생기고, 존재는 dispatch 준비를 보증하지 않으므로 그 한 줄로 S1/S2를 판정하지 않는다.
 3. 재현: `cargo test --test e2e_tests -- --nocapture`.
@@ -376,9 +381,9 @@ renderD128·VK_ERROR_·DRI3·libEGL·tu_knl·failed to open device 같은 메시
 - 이 시험은 창이 배율 2로 2560x1440이므로 그보다 큰 격리 Xvfb와 번들 plugin(html)이 필요하다. 자식 창이 화면 밖으로 나가면 시험은 픽셀을 읽지 않고 화면을 키우라는 오류로 끝난다.
 
 ```
-Xvfb :<n> -screen 0 2600x1600x24 -nolisten tcp -ac &
+Xvfb :77 -screen 0 2600x1600x24 -nolisten tcp -ac -noreset &
 XVFB_PID=$!
-TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact \
+TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact \
   webview_page_viewport_fills_its_native_window_under_gtk_scale_two
 ```
 
@@ -394,7 +399,7 @@ Xvfb는 저장한 PID로 회수한다.
 - 포인터를 움직이므로 다른 GUI 시험과 같은 디스플레이에서 동시에 돌리지 않는다. 번들 plugin(html)과 기본 크기 Xvfb에서 실행할 수 있다.
 
 ```
-TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact \
+TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact \
   webview_fills_its_surface_and_leaves_host_input_bands_to_the_host
 ```
 
@@ -406,7 +411,7 @@ TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact
 - 2600x1600 이상 Xvfb 가 필요하다(기본 창 2560x1440 이 화면 안에 있어야 한다).
 
 ```
-TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact \
+TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact \
   webview_lets_the_first_press_drag_the_pane_divider_below_it_at_scale_two
 ```
 

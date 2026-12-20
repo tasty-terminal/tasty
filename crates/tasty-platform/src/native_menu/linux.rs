@@ -443,7 +443,7 @@ mod tests {
     /// 아이콘과 라벨 사이는 시안 space-sm 이고, 행을 메뉴에 붙인 뒤에도 그대로다.
     /// 붙기 전 GTK style padding 은 0 이라 그 값을 읽으면 간격이 사라진다.
     /// 시험 하나를 프로세스 하나로 실행한다(docs/dev-guide/context-menu.md "Linux 구현"):
-    /// xvfb-run -a env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::tests::icon_keeps_the_design_gap_before_its_label
+    /// xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::tests::icon_keeps_the_design_gap_before_its_label
     #[test]
     #[ignore]
     fn icon_keeps_the_design_gap_before_its_label() {
@@ -550,7 +550,7 @@ mod tests {
 
     /// X11의 실제 GTK 메뉴로 강제 grab 실패 뒤 반환·poll·watchdog 처리를 확인한다.
     /// 시험 하나를 프로세스 하나로 실행한다(docs/dev-guide/context-menu.md "Linux 구현"):
-    /// xvfb-run -a env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::tests::forced_grab_failure_resolves_via_watchdog_without_blocking
+    /// xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::tests::forced_grab_failure_resolves_via_watchdog_without_blocking
     /// 실제 메뉴가 잠시 뜨므로 격리 X11 디스플레이에서 실행한다. gui를 빼면 이 시험은 포함되지 않는다.
     #[test]
     #[ignore]

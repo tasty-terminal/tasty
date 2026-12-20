@@ -180,9 +180,9 @@ fn retired_or_unrun_work_never_creates_a_namespace_or_leaks_receiving() {
     );
 }
 /// 20 ms is the claim deadline this test expects to expire, and also the namespace admission
-/// budget. A lock contended past it, by a parallel test's child between fork and exec, ends the
-/// attempt as `AdmissionTimeout` before any claim exists: that says nothing about the claim, so the
-/// attempt starts over in a new home. Every other answer is judged, and no attempt may leave a root.
+/// budget. A namespace lock that something else holds past it ends the attempt as
+/// `AdmissionTimeout` before any claim exists: that says nothing about the claim, so the attempt
+/// starts over in a new home. Every other answer is judged, and no attempt may leave a root.
 #[test]
 fn abandoned_native_claim_times_out_and_cleans_only_unpublished_root() {
     let deadline = Instant::now() + HANG_LIMIT;

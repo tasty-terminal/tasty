@@ -2897,8 +2897,8 @@ fn x11_capture_webview(display: &str, parent: u64) -> Result<Option<X11WebViewCa
 /// 창과 같으면 창의 네 변 모두에 테두리 색이 보인다. host 가 GTK 크기·allocation 에 물리 px 를
 /// 그대로 주면 viewport 가 창의 두 배로 잡혀 오른쪽·아래 변에 페이지 바탕색이 나오고 실패한다.
 /// 실행: 창이 배율 2 로 2560x1440 이므로 화면이 그보다 큰 격리 Xvfb(예:
-/// `Xvfb :<n> -screen 0 2600x1600x24`)와 번들 plugin 준비 뒤
-/// `TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact webview_page_viewport_fills_its_native_window_under_gtk_scale_two`.
+/// `Xvfb :77 -screen 0 2600x1600x24 -noreset`)와 번들 plugin 준비 뒤
+/// `TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact webview_page_viewport_fills_its_native_window_under_gtk_scale_two`.
 #[cfg(all(target_os = "linux", feature = "gui"))]
 #[test]
 #[ignore = "2560x1440 보다 큰 Linux X11 디스플레이와 번들 html plugin 이 필요해 기본 실행·CI 에서 돌리지 않는다"]
@@ -3136,7 +3136,7 @@ fn webview_takes_input_at(display: &str, capture: &X11WebViewCapture, px: i32, p
 /// - 단일 pane(왼쪽 pane 을 닫는다): 왼쪽 끝은 사이드바와 닿아 입력 영역 안, 오른쪽 밴드는 밖.
 ///
 /// 창 리사이즈 자체는 창 관리자가 필요해 이 시험이 재지 않는다. 실행: 격리 Xvfb 와 번들 plugin(html)
-/// 준비 뒤 `TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact webview_fills_its_surface_and_leaves_host_input_bands_to_the_host`.
+/// 준비 뒤 `TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact webview_fills_its_surface_and_leaves_host_input_bands_to_the_host`.
 #[cfg(all(target_os = "linux", feature = "gui"))]
 #[test]
 #[ignore = "Linux X11 디스플레이와 번들 html plugin 이 필요하고 포인터를 움직여 기본 실행·CI 에서 돌리지 않는다"]
@@ -3361,7 +3361,7 @@ fn webview_fills_its_surface_and_leaves_host_input_bands_to_the_host() {
 /// - 서쪽 창 리사이즈 밴드는 입력 영역 밖이고, 사이드바와 닿는 동쪽 끝과 가운데는 안이다.
 ///
 /// 실행: 격리 Xvfb 와 번들 plugin(html) 준비 뒤
-/// `TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host`.
+/// `TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host`.
 #[cfg(all(target_os = "linux", feature = "gui"))]
 #[test]
 #[ignore = "Linux X11 디스플레이와 번들 html plugin 이 필요하고 포인터를 움직여 기본 실행·CI 에서 돌리지 않는다"]
@@ -3441,7 +3441,7 @@ fn webview_beside_a_right_sidebar_leaves_the_west_band_to_the_host() {
 ///   (분할선 hit 판정이 click-to-activate 보다 먼저다).
 ///
 /// 실행: 2600x1600 이상 Xvfb 와 번들 plugin(html) 준비 뒤
-/// `TASTY_E2E_DISPLAY=:<n> cargo test --locked --test e2e_tests -- --ignored --exact webview_lets_the_first_press_drag_the_pane_divider_below_it_at_scale_two`.
+/// `TASTY_E2E_DISPLAY=:77 cargo test --locked --test e2e_tests -- --ignored --exact webview_lets_the_first_press_drag_the_pane_divider_below_it_at_scale_two`.
 #[cfg(all(target_os = "linux", feature = "gui"))]
 #[test]
 #[ignore = "Linux X11 디스플레이와 번들 html plugin 이 필요하고 포인터를 움직여 기본 실행·CI 에서 돌리지 않는다"]

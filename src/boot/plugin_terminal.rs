@@ -34,15 +34,7 @@ pub(super) fn run(command: &PluginCommands, port: Option<&str>) -> Result<()> {
     let home = root.parent().context("plugin home unavailable")?;
     // Require a compatible headless instance before changing its profile.
     rescan_headless_plugins(&[], false)?;
-    let writer = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(home.join_local("plugin-terminal.lock"))?;
-    writer
-        .try_lock()
-        .context("another plugin operation is in progress")?;
+    let _writer = install_approval::terminal_lock(home)?;
     if let PluginCommands::UpgradeBuiltins {
         force,
         restore_removed,

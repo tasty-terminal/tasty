@@ -5,41 +5,54 @@ pub mod os;
 pub mod record;
 pub mod window;
 
+use anyhow::Context as _;
 use tasty_utils::local_path::LocalPathExt as _;
 
-/// Holds the plugin file lock until it is dropped.
+/// Holds a plugin lock file until it is dropped.
 #[derive(Debug)]
-#[must_use = "dropping the guard releases the plugin file lock"]
+#[must_use = "dropping the guard releases the plugin lock"]
 pub struct FileLock {
     _file: std::fs::File,
 }
 
 // On Unix a child started by another thread holds a duplicate of the descriptor until exec.
 // Closing ours alone would leave the lock held for that moment, and the next nonblocking
-// attempt would fail although nobody is changing plugin files.
+// attempt would fail although nobody holds the lock.
 #[cfg(unix)]
 impl Drop for FileLock {
     fn drop(&mut self) {
         if let Err(error) = self._file.unlock() {
-            tracing::warn!(%error, "could not release the plugin file lock before close");
+            tracing::warn!(%error, "could not release a plugin lock before close");
         }
     }
 }
 
 /// A short, nonblocking commit barrier. A prompt never holds the server's launch path.
 pub fn file_lock(home: &std::path::Path, writing: bool) -> anyhow::Result<FileLock> {
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(home.join_local("plugin-files.lock"))?;
+    let file = open_lock(home, "plugin-files.lock")?;
     if writing {
         file.try_lock()?;
     } else {
         file.try_lock_shared()?;
     }
     Ok(FileLock { _file: file })
+}
+
+/// Lets one terminal change plugins at a time. Nonblocking, and held through its prompts.
+pub fn terminal_lock(home: &std::path::Path) -> anyhow::Result<FileLock> {
+    let file = open_lock(home, "plugin-terminal.lock")?;
+    file.try_lock()
+        .context("another plugin operation is in progress")?;
+    Ok(FileLock { _file: file })
+}
+
+fn open_lock(home: &std::path::Path, name: &str) -> std::io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(home.join_local(name))
 }
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -186,6 +199,23 @@ mod tests {
             assert!(next.is_ok(), "writing={writing}: {next:?}");
             drop(inherited);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dropped_terminal_lock_is_free_while_a_child_still_holds_the_descriptor() {
+        let home = tempfile::tempdir().unwrap();
+        let lock = terminal_lock(home.path()).unwrap();
+        let inherited = lock._file.try_clone().unwrap();
+        let refused = terminal_lock(home.path()).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "another plugin operation is in progress"
+        );
+        drop(lock);
+        let next = terminal_lock(home.path());
+        assert!(next.is_ok(), "{next:?}");
+        drop(inherited);
     }
 
     #[test]

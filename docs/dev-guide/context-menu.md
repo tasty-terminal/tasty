@@ -285,7 +285,7 @@ press로 메뉴를 닫은 뒤 release 전에 `poll_pending_native_menu`가 메�
 `crates/tasty-platform/src/native_menu/linux.rs` 의 `#[ignore]` 테스트(`forced_grab_failure_resolves_via_watchdog_without_blocking`)가 이 둘을 써서 "즉시 반환 · 폴링 비블로킹 · 워치독 해소"를 실제 GTK 백엔드로 검증한다. 하위 메뉴는 `linux_submenu_tests.rs` 의 `#[ignore]` 시험이 실제 포인터·키 입력으로 펼침, 선택, 바깥 클릭, 강제 닫기를 검증한다. 실행에는 X11 디스플레이가 필요하다. GTK 는 처음 초기화한 스레드에서만 쓸 수 있고 시험 하네스는 시험마다 스레드를 새로 만들므로 **시험 하나를 프로세스 하나로** 실행한다:
 
 ```
-xvfb-run -a env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::submenu_tests::submenu_child_click_returns_the_child_id
+xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::submenu_tests::submenu_child_click_returns_the_child_id
 ```
 
 시험 이름은 `cargo test -p tasty-platform --lib --features gui -- --ignored --list` 로 본다.

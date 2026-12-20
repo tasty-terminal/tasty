@@ -620,27 +620,28 @@ inode 라 소용없다. 병렬 시험이 프로세스를 많이 띄울수록 자
 
 ### 실제 private profile의 잠금 admission
 
-Linux profile의 namespace lock도 fork 자식이 같은 open-file description을 물려받으면
-부모가 fd를 닫은 뒤까지 유지된다. `O_CLOEXEC`는 이 구간의 `LOCK_NB` 거절을 막지 못한다.
+Linux profile의 namespace lock은 닫기 전에 명시적으로 푼다. fork 자식이 같은 open-file description의
+사본을 쥐고 있어도 놓은 잠금은 남지 않는다. Busy는 지금 누군가 잠금을 쥐고 있다는 뜻이다.
+예를 들면 다른 worker의 sweep, create, 취소된 준비의 정리나 잠금을 직접 잡는 시험 fixture다.
 namespace 잠금의 WouldBlock은 실제 용량 부족과 별개인 Busy로 분류한다.
 production `ProfileWork`가 기존 worker permit을 보유한 채 제한된 admission 기한 안에서만
 Busy를 기다리므로, runtime 양성 fixture는 terminal Capacity를 재시도하지 않는다.
 root 상한 8개와 readiness 이후 claim 기한은 그대로다.
 
-취소된 준비의 정리도 같은 잠금을 잡는다. 같은 바이너리의 자식 생성 시험이 fork~exec 창에 그 잠금을 물려받으면
+취소된 준비의 정리도 같은 잠금을 잡는다. 다른 worker의 sweep, create, 정리가 잠금을 쥐고 있으면
 Busy가 나므로, `ProfileWork`의 정리는 Busy만 다시 시도하고 그동안 receipt 상태 잠금을 쥐지 않는다. 시험은 worker가
 첫 Busy를 받은 뒤에 잠금을 풀어야 한다. 그 전에 풀면 재시도가 없어도 통과한다. `preparation::discard_tests`가 이
 순서를 지키고, Busy와 그 밖의 거절을 나누어 세는 시험 전용 계측으로 판정한다.
 
-`runtime::tests::profile_fixture`는 CLOEXEC fd를 실제 fork 자식에 남겨 admission 만료를
-확인한 뒤 그 정확한 자식을 해제·회수하고 실제 profile/lease를 받는다.
+`runtime::tests::profile_fixture`는 flock을 직접 잡고 풀지 않은 채 닫는다. 그래서 잠금이 실제 fork 자식의
+CLOEXEC fd에 남는다. 이 상태로 admission 만료를 확인한 뒤 그 정확한 자식을 해제·회수하고
+실제 profile/lease를 받는다.
 채워진 namespace의 Capacity는 terminal이며, 여덟 actual profile job의 잠금 대기가
 permit을 유지하고 아홉 번째 job을 거절하는 별도 제어 시험을 둔다.
 `preparation::admission_tests`는 세 실제 live root가 있는 namespace에서 sweep 및 create
 잠금을 각각 잡고 해제한 뒤 하나의 실제 profile이 준비되는지 검사한다. 세 live root를
-만드는 양성 fixture 초기화와 제어용 잠금 획득은, 병렬 fork가 물려받은 setup 잠금의
-typed Busy만 최대 2초 재시도한다. 실제 held-lock 단계나 Capacity 거절 제어는 이 setup
-재시도로 감싸지 않는다. receipt Drop과
+만드는 양성 fixture 초기화와 제어용 잠금 획득은 typed Busy만 최대 2초
+재시도한다. 실제 held-lock 단계나 Capacity 거절 제어는 이 setup 재시도로 감싸지 않는다. receipt Drop과
 current만 바뀐 취소도 잠금을 해제하기 전에 worker를 끝내며, poison·안전하지 않은 경로는
 복구하거나 chmod하지 않는다. 실제 WebKit 수명이나 과거 native 실패의 잠금 소유자를
 증명하는 시험은 아니다.

@@ -76,6 +76,19 @@ fn explicit_unpublished_discard_removes_only_owned_root() {
         b"outside"
     );
 }
+/// A duplicated descriptor stands in for the copy a child process holds between fork and exec.
+#[test]
+fn a_dropped_namespace_lock_is_free_while_a_child_still_holds_the_descriptor() {
+    let parent = namespace();
+    let namespace = fs::Namespace::open(parent.path()).unwrap();
+    let lock = namespace.lock().unwrap();
+    let inherited = lock.0.try_clone().unwrap();
+    assert!(matches!(namespace.lock(), Err(ProfileError::Busy)));
+    drop(lock);
+    let next = namespace.lock();
+    assert!(next.is_ok(), "{next:?}");
+    drop(inherited);
+}
 #[test]
 fn capacity_counts_unclassified_entries_and_parallel_owners() {
     let parent = namespace();
@@ -629,14 +642,11 @@ fn deletion_error_retains_ownership_record_for_remaining_root() {
     discard(p).unwrap();
 }
 
-// Creating a process anywhere in this multi-threaded test binary copies every open
-// descriptor into the child until it execs or closes them, so a namespace lock description
-// one of these tests just closed can stay locked in a child for a moment. For create and the
-// reclaim_dead sweep, production admission (preparation/admission.rs) retries exactly this
-// typed Busy before a deadline; these tests call the nonblocking API directly, so they take
-// the same bounded admission and then judge the first other result. The unpublished discard
-// gets the same retry here as on the production worker (preparation.rs): Busy returns before
-// anything is removed.
+// Another thread can hold the namespace lock for a moment. For create and the reclaim_dead
+// sweep, production admission (preparation/admission.rs) retries exactly this typed Busy before
+// a deadline; these tests call the nonblocking API directly, so they take the same bounded
+// admission and then judge the first other result. The unpublished discard gets the same retry
+// here as on the production worker (preparation.rs): Busy returns before anything is removed.
 pub(super) fn admitted<T>(
     mut operation: impl FnMut() -> Result<T, ProfileError>,
 ) -> Result<T, ProfileError> {
@@ -665,8 +675,10 @@ pub(super) fn reclaim_positive(parent: &Path, max: usize) -> CleanupReport {
 pub(super) fn swept_until_removed(parent: &Path, max: usize) -> CleanupReport {
     until_removed(parent, || reclaim_positive(parent, max))
 }
-/// How long a retried sweep or admission may be refused. A child forked elsewhere in this binary
-/// holds what it copied until it execs, and a loaded machine can leave it unscheduled for seconds.
+/// How long a retried sweep or admission may be refused. Admission is refused while something holds
+/// the namespace lock. A sweep is refused a file's lease while a child forked elsewhere in this
+/// binary holds its copy of that file, which lasts until it execs, and a loaded machine can leave
+/// that child unscheduled for seconds.
 /// Both loops return at their first success, so only something that keeps holding reaches this.
 pub(super) const SWEEP_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// Sweeps until one removes a root under `parent`. A root still retained at `SWEEP_LIMIT` fails
