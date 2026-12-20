@@ -1,45 +1,51 @@
 //! Synchronous OS prompts. The caller presents the review and runs this off the UI thread.
 //! No password, reusable token, or authorization handle leaves this module.
+//!
+//! Each prompt is the privileged write of the request's anchors. Success means the
+//! administrator-owned store now holds them; nothing else is remembered.
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
-pub mod windows;
-use super::{ApprovalReply, AuthResult, Request};
+mod windows;
+use super::{ApprovalReply, AuthResult, Request, anchor::Change};
 
 pub fn authorize(request: Request) -> ApprovalReply {
-    let result = if request.packages().is_empty() {
-        AuthResult::Failed("empty plugin approval request".into())
-    } else {
-        platform(&request)
+    let result = match request.anchors() {
+        _ if request.packages().is_empty() => {
+            AuthResult::Failed("empty plugin approval request".into())
+        }
+        None | Some([]) => AuthResult::Failed("plugin approval request has no target".into()),
+        Some(changes) => platform(&request, changes),
     };
     request.finish(result)
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn platform(request: &Request) -> AuthResult {
+fn platform(request: &Request, changes: &[Change]) -> AuthResult {
     if request.origin() == super::Origin::CliTerminal {
-        return terminal();
+        return terminal(changes);
     }
     #[cfg(target_os = "linux")]
-    return linux::authorize();
+    return linux::authorize(changes);
     #[cfg(target_os = "macos")]
-    return macos::authorize(request);
+    return macos::authorize(request, changes);
 }
 
 #[cfg(windows)]
-fn platform(_: &Request) -> AuthResult {
-    windows::authorize()
+fn platform(_: &Request, changes: &[Change]) -> AuthResult {
+    windows::authorize(changes)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn platform(_: &Request) -> AuthResult {
+fn platform(_: &Request, _: &[Change]) -> AuthResult {
     AuthResult::Unavailable("no plugin authorization provider for this platform".into())
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
-fn terminal() -> AuthResult {
+fn terminal(changes: &[Change]) -> AuthResult {
+    use super::anchor::unix;
     use std::io::IsTerminal;
     use std::os::unix::process::ExitStatusExt;
     if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
@@ -47,7 +53,8 @@ fn terminal() -> AuthResult {
     }
     // With a command, -k ignores the existing timestamp without updating it.
     match std::process::Command::new("/usr/bin/sudo")
-        .args(["-k", "--", "/usr/bin/true"])
+        .args(["-k", "--", "/bin/sh"])
+        .args(unix::arguments(std::path::Path::new(unix::BASE), changes))
         .status()
     {
         Ok(status) if status.success() => AuthResult::Approved,
@@ -61,12 +68,19 @@ fn terminal() -> AuthResult {
 mod tests {
     use super::*;
     #[test]
-    fn an_empty_batch_never_launches_an_os_prompt() {
+    fn an_empty_or_unbound_batch_never_launches_an_os_prompt() {
         use crate::install_approval::{Operation, Origin};
-        let request = Request::new(Operation::Install, Origin::Host, Default::default());
-        assert!(matches!(
-            request.accept(authorize(request.clone())),
-            Some(AuthResult::Failed(_))
-        ));
+        let empty = Request::new(Operation::Install, Origin::Host, Default::default());
+        let unbound = Request::new(
+            Operation::Install,
+            Origin::Host,
+            [("a".into(), "1".into())].into(),
+        );
+        for request in [empty, unbound] {
+            assert!(matches!(
+                request.accept(authorize(request.clone())),
+                Some(AuthResult::Failed(_))
+            ));
+        }
     }
 }

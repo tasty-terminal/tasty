@@ -17,7 +17,7 @@ use crate::{
     view::hub_themes::{Finished, HubThemes, apply_wizard_theme},
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use tasty_host_plugin::install_approval::{os, window::WindowAuth};
+use tasty_host_plugin::install_approval::os;
 use tasty_i18n::{t, t_fmt};
 use tasty_settings::AppearanceSettings;
 use tasty_ui_widgets::SetupAction;
@@ -52,8 +52,6 @@ pub(crate) struct Screen {
     bundle: Option<Bundle>,
     loading: Option<(PluginJob, Receiver<JobResult>)>,
     cli: Option<command_line::Plan>,
-    /// 이 마법사를 띄운 창에서 성공한 OS 인증. 첫 실행은 이 화면이, 다시 연 마법사는 설정 창이 수명을 정한다.
-    os_auth: WindowAuth,
 }
 
 struct Owner<'a> {
@@ -113,7 +111,6 @@ impl Screen {
             bundle: None,
             loading: None,
             cli: None,
-            os_auth: WindowAuth::default(),
         }
     }
     pub(crate) fn installed_ids(&self) -> impl Iterator<Item = &String> {
@@ -161,15 +158,13 @@ impl Screen {
             PluginJob::Scan
         };
         let (tx, rx) = mpsc::sync_channel(1);
-        let auth = self.os_auth.grant();
         let started = std::thread::Builder::new()
             .name("setup-plugins".into())
             .spawn(move || {
                 let result = (|| -> anyhow::Result<_> {
                     match bundle {
                         Some(mut bundle) => {
-                            let effect =
-                                bundle.apply(|request| auth.authorize(request, os::authorize))?;
+                            let effect = bundle.apply(os::authorize)?;
                             Ok((bundle, effect))
                         }
                         None => Ok((Bundle::scan(home, root)?, None)),
@@ -190,17 +185,9 @@ impl Screen {
         let wake = services.reply_wake();
         self.advance(Some(services), wake)
     }
-    /// `os_auth`는 이 마법사를 띄운 설정 창의 것이다. 마법사만 닫아도 설정 창이 열려 있으면 남는다.
-    pub fn reopen(ctx: &egui::Context, base: Settings, os_auth: &WindowAuth) -> Self {
+    pub fn reopen(ctx: &egui::Context, base: Settings) -> Self {
         ctx.request_repaint();
-        Self {
-            os_auth: os_auth.clone(),
-            ..Self::new(WizardOrigin::Reopen, base)
-        }
-    }
-    #[cfg(test)]
-    pub(crate) fn os_auth_grant(&self) -> tasty_host_plugin::install_approval::window::WindowGrant {
-        self.os_auth.grant()
+        Self::new(WizardOrigin::Reopen, base)
     }
     #[cfg(test)]
     pub(crate) fn hub_for_test(&mut self) -> &mut HubThemes {

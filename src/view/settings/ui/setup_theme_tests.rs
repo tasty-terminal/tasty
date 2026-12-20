@@ -1,6 +1,6 @@
 //! 설정 창의 초안에서 마법사를 열고 닫은 뒤 초안의 테마와 사용자가 고친 색을 확인한다.
 
-use super::setup_auth_tests::Window;
+use super::setup_test_window::Window;
 use super::*;
 use crate::test_support::{IsolatedHome, rerun_alone};
 use crate::view::hub_themes::Finished;
@@ -396,7 +396,6 @@ fn show_only_the_wizard(window: &mut Window) {
     window.state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
         &egui::Context::default(),
         window.settings.clone(),
-        &window.state.os_auth,
     )));
 }
 

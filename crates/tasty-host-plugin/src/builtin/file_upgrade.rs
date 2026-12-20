@@ -140,9 +140,12 @@ pub fn prepare_for(
         })
         .collect();
     if approval.required || !cfg!(debug_assertions) {
+        let home = root
+            .parent()
+            .ok_or_else(|| std::io::Error::other("plugin home unavailable"))?;
         approve_writes(
             &mut entries,
-            approval.origin,
+            (approval.origin, home),
             approval.report,
             approval.authorize,
         )
@@ -190,7 +193,7 @@ pub fn prepare_for(
 
 fn approve_writes(
     entries: &mut [Entry],
-    origin: Origin,
+    (origin, home): (Origin, &Path),
     report: impl FnOnce(&[String]) -> bool,
     authorize: impl FnOnce(install_approval::Request) -> install_approval::ApprovalReply,
 ) -> anyhow::Result<()> {
@@ -198,7 +201,7 @@ fn approve_writes(
         Entry::Write(write) => Some(write.source.clone()),
         Entry::Done(_) => None,
     });
-    let (review, refused) = Review::prepare(Operation::Update, origin, paths)?;
+    let (review, refused) = Review::prepare(Operation::Update, origin, home, paths)?;
     for entry in entries.iter_mut() {
         let Entry::Write(write) = entry else {
             continue;
@@ -644,7 +647,7 @@ command="unused"
         assert!(
             approve_writes(
                 &mut entries,
-                Origin::Host,
+                (Origin::Host, home.path()),
                 |_| true,
                 |r| r.finish(AuthResult::Cancelled)
             )
@@ -656,7 +659,7 @@ command="unused"
         for _ in 0..2 {
             approve_writes(
                 &mut entries,
-                Origin::Host,
+                (Origin::Host, home.path()),
                 |_| true,
                 |r| {
                     asked += 1;

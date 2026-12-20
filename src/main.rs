@@ -13,10 +13,6 @@ use anyhow::Result;
 static ALLOC: dhat::Alloc = dhat::Alloc;
 
 fn main() -> Result<std::process::ExitCode> {
-    #[cfg(windows)]
-    if let Some(exit) = tasty_host_plugin::install_approval::os::windows::probe_exit() {
-        return Ok(exit);
-    }
     #[cfg(all(target_os = "linux", feature = "gui"))]
     if std::env::var_os("DISPLAY").is_some()
         && std::env::var_os("GTK_IM_MODULE").as_deref() == Some(std::ffi::OsStr::new("xim"))

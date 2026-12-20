@@ -177,8 +177,7 @@ impl App {
                         origin: tasty_host_plugin::install_approval::Origin::Host,
                         required: os_approval::required(),
                         report: |lines: &[String]| confirm_upgrade(&proxy, lines, restart),
-                        // 열려 있는 창의 인증을 쓰지 않는다.
-                        authorize: |request| os_approval::authorize(None, request),
+                        authorize: os_approval::authorize,
                     })
                         .map_err(|e| e.to_string())
                 },

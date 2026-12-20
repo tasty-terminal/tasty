@@ -1,6 +1,10 @@
 //! A staged package can produce an install record only after its own prompt succeeds.
 //! The caller owns the directory swap. Persist after the swap, before enabling the plugin.
-use super::{ApprovalReply, Operation, Origin, Request};
+//!
+//! The record lists the approved files but is written with the user's own rights. What makes
+//! it an approval is the anchor the prompt wrote: the digest of the same package in the
+//! administrator-owned store ([`super::anchor`]).
+use super::{ApprovalReply, Operation, Origin, Request, anchor};
 use crate::package_files::PackageFiles;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -43,6 +47,13 @@ fn location(home: &Path, id: &str) -> PathBuf {
     ))
 }
 
+/// The value an anchor holds for a package: its identity, version, build target and every file.
+/// The approval time and the install/update distinction are not part of it.
+fn seal(id: &str, version: &str, files: &PackageFiles) -> Result<String> {
+    let bytes = serde_json::to_vec(&(FORMAT, id, version, TARGET, files))?;
+    Ok(hex::encode(Sha256::digest(bytes)))
+}
+
 #[derive(Clone)]
 struct Staged {
     dir: PathBuf,
@@ -53,7 +64,26 @@ struct Staged {
 pub struct Review {
     request: Request,
     action: Action,
+    home: PathBuf,
     staged: BTreeMap<String, Staged>,
+}
+
+/// One anchor per package of `request`, in the request's own order.
+fn bind(request: &Request, home: &Path, staged: &BTreeMap<String, Staged>) -> Result<()> {
+    let changes = request
+        .packages()
+        .keys()
+        .map(|id| {
+            let item = staged
+                .get(id)
+                .context("package is outside the reviewed set")?;
+            Ok(anchor::Change::set(
+                anchor::scope(home, id)?,
+                seal(id, &item.version, &item.files)?,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    request.bind(changes)
 }
 
 /// An item excluded before the prompt, with its staging path and diagnostic.
@@ -93,9 +123,11 @@ impl Staged {
 
 impl Review {
     /// Empty batches never yield a prompt. Rejected packages are reported individually.
+    /// `home` is the data folder the packages are installed under; it must already exist.
     pub fn prepare(
         operation: Operation,
         origin: Origin,
+        home: &Path,
         dirs: impl IntoIterator<Item = PathBuf>,
     ) -> Result<(Option<Self>, Vec<Refusal>)> {
         let action = match operation {
@@ -126,10 +158,13 @@ impl Review {
             .iter()
             .map(|(id, item)| (id.clone(), item.version.clone()))
             .collect();
+        let request = Request::new(operation, origin, packages);
+        bind(&request, home, &staged)?;
         Ok((
             Some(Self {
-                request: Request::new(operation, origin, packages),
+                request,
                 action,
+                home: home.to_owned(),
                 staged,
             }),
             refused,
@@ -161,9 +196,11 @@ impl Review {
             .filter(|(id, _)| request.packages().contains_key(*id))
             .map(|(id, item)| (id.clone(), item.clone()))
             .collect();
+        bind(&request, &self.home, &staged)?;
         Ok(Self {
             request,
             action: self.action,
+            home: self.home.clone(),
             staged,
         })
     }
@@ -309,6 +346,16 @@ pub enum Status {
 
 /// A missing or malformed record is never reconstructed from the files it would approve.
 pub fn check(home: &Path, dir: &Path, id: &str) -> Status {
+    check_against(home, dir, id, anchor::enforced().then_some(&anchor::lookup))
+}
+
+/// With `lookup`, the record counts only if the administrator-owned store holds its seal.
+fn check_against(
+    home: &Path,
+    dir: &Path,
+    id: &str,
+    lookup: Option<&dyn Fn(&str) -> anchor::Lookup>,
+) -> Status {
     let path = location(home, id);
     let bytes = match fs::read(path) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Status::Missing,
@@ -336,7 +383,22 @@ pub fn check(home: &Path, dir: &Path, id: &str) -> Status {
     {
         return Status::Changed;
     }
-    Status::Approved
+    let Some(lookup) = lookup else {
+        return Status::Approved;
+    };
+    let (Ok(scope), Ok(seal)) = (
+        anchor::scope(home, id),
+        seal(id, &record.version, &record.files),
+    ) else {
+        return Status::Damaged;
+    };
+    match lookup(&scope) {
+        anchor::Lookup::Present(anchored) if anchored == seal => Status::Approved,
+        // The files and the record agree with each other but not with what was approved.
+        anchor::Lookup::Present(_) => Status::Changed,
+        anchor::Lookup::Absent => Status::Missing,
+        anchor::Lookup::Untrusted => Status::Damaged,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

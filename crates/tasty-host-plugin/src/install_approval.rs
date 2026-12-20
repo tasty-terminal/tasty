@@ -1,9 +1,13 @@
 //! Process-local handoff between a plugin operation and its OS prompt.
 //! A reply is meaningful only to the request that created it. These types
 //! deliberately have no wire or persistence representation.
+//!
+//! The prompt is not a question with a yes or no answer. It is the privileged write of the
+//! request's anchors ([`anchor`]), which the OS allows only after authentication. A request
+//! without anchors cannot be approved.
+pub mod anchor;
 pub mod os;
 pub mod record;
-pub mod window;
 
 use anyhow::Context as _;
 use tasty_utils::local_path::LocalPathExt as _;
@@ -55,7 +59,10 @@ fn open_lock(home: &std::path::Path, name: &str) -> std::io::Result<std::fs::Fil
         .open(home.join_local(name))
 }
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
@@ -84,6 +91,8 @@ struct Batch {
     operation: Operation,
     origin: Origin,
     packages: BTreeMap<String, String>,
+    /// What the prompt writes. Set once by whoever knows the data folder and the packages.
+    anchors: OnceLock<Vec<anchor::Change>>,
 }
 
 #[derive(Debug)]
@@ -98,7 +107,41 @@ impl Request {
             operation,
             origin,
             packages,
+            anchors: OnceLock::new(),
         }))
+    }
+
+    /// A removal clears the anchor of every package it names under `home`.
+    pub fn removal(
+        origin: Origin,
+        home: &std::path::Path,
+        packages: BTreeMap<String, String>,
+    ) -> anyhow::Result<Self> {
+        let request = Self::new(Operation::Remove, origin, packages);
+        let changes = request
+            .packages()
+            .keys()
+            .map(|id| Ok(anchor::Change::clear(anchor::scope(home, id)?)))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        request.bind(changes)?;
+        Ok(request)
+    }
+
+    /// Attach the anchors this request's prompt writes. They cannot be replaced afterwards.
+    pub(crate) fn bind(&self, changes: Vec<anchor::Change>) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            changes.len() == self.0.packages.len(),
+            "approval anchors do not match the request"
+        );
+        self.0
+            .anchors
+            .set(changes)
+            .map_err(|_| anyhow::anyhow!("approval request is already bound"))
+    }
+
+    /// The anchors to write, one per package. `None` until the request is bound.
+    pub fn anchors(&self) -> Option<&[anchor::Change]> {
+        self.0.anchors.get().map(Vec::as_slice)
     }
 
     pub fn operation(&self) -> Operation {

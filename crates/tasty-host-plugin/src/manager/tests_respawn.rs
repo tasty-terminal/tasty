@@ -526,10 +526,15 @@ fn changed_files_during_restart_requires_review_without_retrying() {
     let mut mgr = manager(&pkg);
     mgr.begin_respawn_streak(ID);
     use crate::install_approval::{AuthResult, Operation, Origin, record::Review};
-    let review = Review::prepare(Operation::Install, Origin::Host, [pkg.dir.clone()])
-        .unwrap()
-        .0
-        .unwrap();
+    let review = Review::prepare(
+        Operation::Install,
+        Origin::Host,
+        home.path(),
+        [pkg.dir.clone()],
+    )
+    .unwrap()
+    .0
+    .unwrap();
     let reply = review.request().clone().finish(AuthResult::Approved);
     review
         .complete(reply)

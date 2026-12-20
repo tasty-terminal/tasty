@@ -1,6 +1,5 @@
 //! 플러그인 창에서 누른 작업과 IPC 요청이 OS 인증을 몇 번 요청하는지 잰다. OS는 요청을 세는 대역으로 바꾼다.
-//! Plugins 창은 GPU가 있어야 만들어지므로 창이 소유하는 상태([`PluginsUiState`])를 시험이 들고, 창이 부르는 처리
-//! 함수부터 부른다. 창이 사라지면 이 상태도 함께 버려진다.
+//! Plugins 창은 GPU가 있어야 만들어지므로 창이 부르는 처리 함수부터 부른다.
 //! `App`을 만드는 데 X11 디스플레이가 필요하고 winit `EventLoop`와 대역이 프로세스에 하나뿐이라 새 프로세스에서
 //! 혼자 돈다.
 
@@ -97,12 +96,12 @@ impl Fixture {
     fn dir(&self, id: &str) -> PathBuf {
         self.home.join_local("plugins").join_local(id)
     }
-    fn approve_current(&mut self, id: &str, window: &PluginsUiState) {
+    /// Plugins 창에서 현재 파일 승인을 누른다.
+    fn approve_current(&mut self, id: &str) {
         let digest = manifest_digest(&self.dir(id)).unwrap();
-        self.app
-            .handle_register_unverified(id, digest, window.os_auth.grant());
+        self.app.handle_register_unverified(id, digest);
     }
-    /// 활성 모달을 닫고 인증하지 않은 Plugins 창을 활성 모달로 연다.
+    /// 활성 모달을 닫고 Plugins 창을 활성 모달로 연다.
     fn open_window(&mut self) {
         self.app.close_active_modal();
         assert!(self.app.view.views.is_empty());
@@ -111,20 +110,6 @@ impl Fixture {
             winit::window::WindowId::from(u64::MAX / 2),
             ModalKind::Plugins,
         );
-    }
-    /// 활성 모달로 열린 Plugins 창이 소유한 상태.
-    fn window(&self) -> &PluginsUiState {
-        let id = self.app.view.active_modal_id().expect("an open window");
-        self.app.view.views[&id]
-            .as_any()
-            .downcast_ref()
-            .expect("the plugins window")
-    }
-    /// 활성 모달로 열린 Plugins 창에서 현재 파일 승인을 누른다.
-    fn approve_in_window(&mut self, id: &str) {
-        let digest = manifest_digest(&self.dir(id)).unwrap();
-        let grant = self.window().os_auth.grant();
-        self.app.handle_register_unverified(id, digest, grant);
     }
     /// 대기열을 모두 끝내고 그동안 OS에 요청한 작업을 돌려준다.
     fn asked(&mut self) -> Vec<Operation> {
@@ -173,22 +158,20 @@ fn alone_with_events(
     body(fixture, &mut event_loop);
 }
 
-/// Given 승인 기록이 없는 플러그인들, When 한 창에서 현재 파일 승인·제거·추가·재설치를 차례로 누름, Then OS에는 처음 한
-/// 번만 묻고 작업은 모두 끝난다. 창을 새로 열면 다시 묻는다.
+/// Given 승인 기록이 없는 플러그인들, When 한 창에서 현재 파일 승인·제거·추가·재설치를 차례로 누름, Then 작업마다 OS에
+/// 한 번씩 묻고 작업은 모두 끝난다.
 #[test]
-fn one_window_asks_once_for_all_four_actions() {
-    alone("one_window_asks_once_for_all_four_actions", |mut f| {
-        let window = PluginsUiState::default();
-        f.approve_current(IDS[0], &window);
+fn every_action_of_one_window_asks_the_os() {
+    alone("every_action_of_one_window_asks_the_os", |mut f| {
+        f.approve_current(IDS[0]);
         assert_eq!(f.asked(), [Install]);
         assert!(f.approved(IDS[0]));
-        f.approve_current(IDS[1], &window);
-        assert_eq!(f.asked(), []);
+        f.approve_current(IDS[1]);
+        assert_eq!(f.asked(), [Install]);
         assert!(f.approved(IDS[1]));
 
-        f.app
-            .handle_uninstall(IDS[0].into(), window.os_auth.grant());
-        assert_eq!(f.asked(), []);
+        f.app.handle_uninstall(IDS[0].into());
+        assert_eq!(f.asked(), [Remove]);
         assert!(!f.dir(IDS[0]).exists());
 
         let source = f.source("org.example.added");
@@ -196,9 +179,8 @@ fn one_window_asks_once_for_all_four_actions() {
             source.to_str().unwrap(),
             InstallChoice::AllowUnverified,
             manifest_digest(&source).unwrap(),
-            window.os_auth.grant(),
         );
-        assert_eq!(f.asked(), []);
+        assert_eq!(f.asked(), [Install]);
         assert!(f.approved("org.example.added"));
 
         let source = f.source(IDS[2]);
@@ -213,109 +195,74 @@ fn one_window_asks_once_for_all_four_actions() {
                 },
                 IDS[2].into(),
                 previous,
-                window.os_auth.grant(),
                 |_, result| assert!(result.is_ok(), "{result:?}"),
             )
             .unwrap();
-        assert_eq!(f.asked(), []);
+        assert_eq!(f.asked(), [Install]);
         assert!(f.approved(IDS[2]));
         assert_eq!(
             std::fs::read(f.dir(IDS[2]).join_local("unused")).unwrap(),
             b"restored"
         );
-
-        drop(window);
-        f.approve_current(IDS[3], &PluginsUiState::default());
-        assert_eq!(f.asked(), [Install]);
-        assert!(f.approved(IDS[3]));
     });
 }
 
-/// Given OS 인증이 취소·실패·불가로 끝난 창, When 다시 누름, Then 매번 다시 묻고 그때까지 아무것도 바꾸지 않는다.
+/// Given OS 인증이 취소·실패·불가로 끝남, When 다시 누름, Then 매번 다시 묻고 그때까지 아무것도 바꾸지 않는다.
 #[test]
-fn a_window_without_a_success_asks_every_time() {
-    alone("a_window_without_a_success_asks_every_time", |mut f| {
-        let window = PluginsUiState::default();
+fn an_action_without_a_success_changes_nothing() {
+    alone("an_action_without_a_success_changes_nothing", |mut f| {
         for result in [
             AuthResult::Cancelled,
             AuthResult::Failed("os".into()),
             AuthResult::Unavailable("os".into()),
         ] {
             f.answer(result);
-            f.approve_current(IDS[0], &window);
+            f.approve_current(IDS[0]);
             assert_eq!(f.asked(), [Install]);
             assert!(!f.approved(IDS[0]));
         }
-        f.app
-            .handle_uninstall(IDS[0].into(), window.os_auth.grant());
+        f.app.handle_uninstall(IDS[0].into());
         assert_eq!(f.asked(), [Remove]);
         assert!(f.dir(IDS[0]).exists());
         f.answer(AuthResult::Approved);
-        f.approve_current(IDS[0], &window);
+        f.approve_current(IDS[0]);
         assert_eq!(f.asked(), [Install]);
         assert!(f.approved(IDS[0]));
     });
 }
 
-/// Given 인증한 창과 대기열에 든 두 작업, When 작업이 돌기 전에 창이 사라짐, Then 두 작업이 각각 다시 묻는다. 늦게 받은
-/// 승인은 새 창으로 이어지지 않는다.
+/// Given 대기열에 든 두 작업, When 차례로 돎, Then 앞 작업의 성공과 무관하게 각각 묻는다.
 #[test]
-fn queued_work_does_not_outlive_its_window_approval() {
-    alone(
-        "queued_work_does_not_outlive_its_window_approval",
-        |mut f| {
-            let window = PluginsUiState::default();
-            f.approve_current(IDS[0], &window);
-            assert_eq!(f.asked(), [Install]);
-            f.approve_current(IDS[1], &window);
-            f.approve_current(IDS[2], &window);
-            drop(window);
-            let reopened = PluginsUiState::default();
-            assert_eq!(f.asked(), [Install, Install]);
-            assert!(f.approved(IDS[1]) && f.approved(IDS[2]));
-            assert!(!reopened.os_auth.approved());
-            f.approve_current(IDS[3], &reopened);
-            assert_eq!(f.asked(), [Install]);
-        },
-    );
+fn queued_actions_each_ask_the_os() {
+    alone("queued_actions_each_ask_the_os", |mut f| {
+        f.approve_current(IDS[0]);
+        f.approve_current(IDS[1]);
+        assert_eq!(f.asked(), [Install, Install]);
+        assert!(f.approved(IDS[0]) && f.approved(IDS[1]));
+    });
 }
 
-/// Given Plugins 창이 활성 모달로 열려 있음, When IPC로 설치·제거를 요청함, Then 그 창이 인증했어도 매번 묻고, 인증하지
-/// 않았으면 IPC 승인이 끝나도 그 창에 인증이 생기지 않는다.
+/// Given Plugins 창이 활성 모달로 열려 있음, When 창의 작업과 IPC 설치·제거를 섞어 요청함, Then 요청마다 묻는다.
 #[test]
-fn ipc_requests_neither_use_nor_grant_a_window_approval() {
+fn ipc_requests_and_window_actions_each_ask_the_os() {
     alone(
-        "ipc_requests_neither_use_nor_grant_a_window_approval",
+        "ipc_requests_and_window_actions_each_ask_the_os",
         |mut f| {
-            let install = |f: &mut Fixture, id: &str| {
-                let source = f.source(id);
-                let params = serde_json::json!({"path": source, "allow_unverified": true});
-                f.ipc("plugin.install", params);
-                assert_eq!(f.asked(), [Install]);
-                assert!(f.approved(id));
-            };
-            let remove = |f: &mut Fixture, id: &str| {
+            f.open_window();
+            f.approve_current(IDS[0]);
+            assert_eq!(f.asked(), [Install]);
+
+            let source = f.source("org.example.ipc");
+            let params = serde_json::json!({"path": source, "allow_unverified": true});
+            f.ipc("plugin.install", params);
+            assert_eq!(f.asked(), [Install]);
+            assert!(f.approved("org.example.ipc"));
+            for id in ["org.example.ipc", IDS[0]] {
                 f.ipc("plugin.remove", serde_json::json!({"id": id}));
                 assert_eq!(f.asked(), [Remove]);
                 assert!(!f.dir(id).exists());
-            };
-
-            f.open_window();
-            f.approve_in_window(IDS[0]);
-            assert_eq!(f.asked(), [Install]);
-            assert!(f.window().os_auth.approved());
-            install(&mut f, "org.example.ipc");
-            remove(&mut f, "org.example.ipc");
-            remove(&mut f, IDS[0]);
-            f.approve_in_window(IDS[1]);
-            assert_eq!(f.asked(), []);
-
-            f.open_window();
-            install(&mut f, "org.example.ipc");
-            assert!(!f.window().os_auth.approved(), "an IPC install stayed");
-            remove(&mut f, "org.example.ipc");
-            assert!(!f.window().os_auth.approved(), "an IPC removal stayed");
-            f.approve_in_window(IDS[2]);
+            }
+            f.approve_current(IDS[1]);
             assert_eq!(f.asked(), [Install]);
         },
     );
@@ -349,20 +296,16 @@ impl View for PluginsWindow {
     }
 }
 
-/// Given 인증한 Plugins 창이 모달로 열려 있고 두 작업이 대기 중, When macOS 최소화가 쓰는 경로로 창을 모두 없앰, Then
-/// 모달 창도 버려져 두 작업이 각각 다시 묻는다.
+/// Given Plugins 창이 모달로 열려 있고 두 작업이 대기 중, When macOS 최소화가 쓰는 경로로 창을 모두 없앰, Then
+/// 모달 창이 버려져도 두 작업은 각각 묻고 끝난다.
 #[test]
-fn parking_every_window_drops_the_plugin_window_approval() {
+fn parking_every_window_keeps_queued_actions_asking() {
     alone(
-        "parking_every_window_drops_the_plugin_window_approval",
+        "parking_every_window_keeps_queued_actions_asking",
         |mut f| {
             f.open_window();
-            f.approve_in_window(IDS[0]);
-            assert_eq!(f.asked(), [Install]);
-            f.approve_in_window(IDS[1]);
-            assert_eq!(f.asked(), []);
-            f.approve_in_window(IDS[2]);
-            f.approve_in_window(IDS[3]);
+            f.approve_current(IDS[2]);
+            f.approve_current(IDS[3]);
             f.app.park_all_windows();
             assert!(f.app.view.views.is_empty() && !f.app.view.is_modal_active());
             assert_eq!(f.asked(), [Install, Install]);
@@ -397,56 +340,44 @@ impl winit::application::ApplicationHandler<crate::AppEvent> for ReviewPrompt {
     }
 }
 
-/// Given Plugins 창이 활성 모달로 열려 있음, When IPC로 번들 업데이트를 요청함, Then 그 창이 인증했어도 매번 묻고, 인증하지
-/// 않았으면 IPC 승인이 끝나도 그 창에 인증이 생기지 않는다.
+/// Given Plugins 창이 활성 모달로 열려 있음, When IPC로 번들 업데이트를 거듭 요청함, Then 요청마다 묻는다.
 #[test]
-fn ipc_bundle_updates_neither_use_nor_grant_a_window_approval() {
+fn ipc_bundle_updates_each_ask_the_os() {
     use winit::platform::pump_events::EventLoopExtPumpEvents;
-    alone_with_events(
-        "ipc_bundle_updates_neither_use_nor_grant_a_window_approval",
-        |mut f, event_loop| {
-            let bundle = f.home.join_local("bundle");
-            write_package(&bundle.join_local(BUILTIN), BUILTIN);
-            let _bundle =
-                tasty_test_support::EnvVarGuard::set("TASTY_BUILTIN_PLUGINS_DIR", &bundle);
-            let mut prompt = ReviewPrompt {
-                accept: true,
-                ..Default::default()
-            };
-            let mut update = |f: &mut Fixture| {
-                f.ipc(
-                    "plugin.upgrade_builtins",
-                    serde_json::json!({"force": true}),
-                );
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-                assert!(
-                    tasty_utils::test_wait::holds_by(deadline, || {
-                        event_loop.pump_app_events(Some(std::time::Duration::ZERO), &mut prompt);
-                        gui::tick(&mut f.app);
-                        f.app.plugin_files_pending() == 0
-                    }),
-                    "the bundle update did not finish"
-                );
-                assert_eq!(f.asked(), [Update]);
-                assert!(f.approved(BUILTIN));
-            };
+    alone_with_events("ipc_bundle_updates_each_ask_the_os", |mut f, event_loop| {
+        let bundle = f.home.join_local("bundle");
+        write_package(&bundle.join_local(BUILTIN), BUILTIN);
+        let _bundle = tasty_test_support::EnvVarGuard::set("TASTY_BUILTIN_PLUGINS_DIR", &bundle);
+        let mut prompt = ReviewPrompt {
+            accept: true,
+            ..Default::default()
+        };
+        let mut update = |f: &mut Fixture| {
+            f.ipc(
+                "plugin.upgrade_builtins",
+                serde_json::json!({"force": true}),
+            );
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            assert!(
+                tasty_utils::test_wait::holds_by(deadline, || {
+                    event_loop.pump_app_events(Some(std::time::Duration::ZERO), &mut prompt);
+                    gui::tick(&mut f.app);
+                    f.app.plugin_files_pending() == 0
+                }),
+                "the bundle update did not finish"
+            );
+            assert_eq!(f.asked(), [Update]);
+            assert!(f.approved(BUILTIN));
+        };
 
-            f.open_window();
-            f.approve_in_window(IDS[0]);
-            assert_eq!(f.asked(), [Install]);
-            assert!(f.window().os_auth.approved());
-            update(&mut f);
-            update(&mut f);
-            f.approve_in_window(IDS[1]);
-            assert_eq!(f.asked(), []);
-
-            f.open_window();
-            update(&mut f);
-            assert!(!f.window().os_auth.approved(), "an IPC update stayed");
-            f.approve_in_window(IDS[2]);
-            assert_eq!(f.asked(), [Install]);
-        },
-    );
+        f.open_window();
+        f.approve_current(IDS[0]);
+        assert_eq!(f.asked(), [Install]);
+        update(&mut f);
+        update(&mut f);
+        f.approve_current(IDS[1]);
+        assert_eq!(f.asked(), [Install]);
+    });
 }
 
 /// Given 플러그인 관리자가 없는 앱에 열린 Plugins 창, When 헤더의 X를 누름, Then 창이 닫힌다. 다른 동작은 창을 그대로 둔다.
@@ -460,8 +391,7 @@ fn the_header_close_works_without_a_plugin_manager() {
             f.app.plugin_manager = None;
             let id = f.app.view.active_modal_id().expect("an open window");
             let press = |f: &mut Fixture, action: PluginsAction| {
-                let grant = f.window().os_auth.grant();
-                f.app.run_plugins_window_actions(id, vec![action], grant);
+                f.app.run_plugins_window_actions(id, vec![action]);
             };
             press(
                 &mut f,

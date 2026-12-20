@@ -207,6 +207,7 @@ fn install(
     let (review, refused) = Review::prepare(
         Operation::Install,
         Origin::CliTerminal,
+        home,
         [stage.path().to_owned()],
     )?;
     if let Some(item) = refused.first() {
@@ -267,11 +268,11 @@ fn remove(
         "{}",
         tasty_i18n::t_args("cli.plugin.review_remove", &[id, &manifest.version])
     ));
-    let request = Request::new(
-        Operation::Remove,
+    let request = Request::removal(
         Origin::CliTerminal,
+        home,
         [(manifest.id, manifest.version)].into(),
-    );
+    )?;
     request.require_approved(authorize(request.clone()))?;
     let _guard = install_approval::file_lock(home, true)?;
     ensure!(

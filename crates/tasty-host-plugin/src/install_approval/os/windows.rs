@@ -1,10 +1,12 @@
-//! UAC runs a fixed no-op mode of this executable. Only the caller touches plugin files.
+//! Write the request's anchors as an administrator through UAC. The elevated process is the
+//! system's own command interpreter running `reg`; no Tasty code is elevated.
 use super::AuthResult;
-use std::os::windows::ffi::OsStrExt;
+use crate::install_approval::anchor::{Change, windows as store};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, ERROR_CANCELLED, GetLastError, WAIT_OBJECT_0},
     System::{
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize},
+        SystemInformation::GetSystemDirectoryW,
         Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
     },
     UI::Shell::{
@@ -12,23 +14,33 @@ use windows_sys::Win32::{
         ShellExecuteExW,
     },
 };
-const ARG: &str = "--tasty-plugin-approval-probe";
-const SUCCESS: u8 = 73;
 
-/// Called before logging, settings, app initialization or command parsing.
-pub fn probe_exit() -> Option<std::process::ExitCode> {
-    let mut args = std::env::args_os().skip(1);
-    (args.next().as_deref() == Some(std::ffi::OsStr::new(ARG)) && args.next().is_none())
-        .then_some(std::process::ExitCode::from(SUCCESS))
+/// The system folder as the OS reports it. The environment is not consulted: it belongs to
+/// the user and would let another program choose what runs elevated.
+fn system_directory() -> Option<String> {
+    let mut buffer = [0u16; 260];
+    // SAFETY: the buffer is writable for the length passed.
+    let length = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if length == 0 || length >= buffer.len() {
+        return None;
+    }
+    let path = String::from_utf16(&buffer[..length]).ok()?;
+    // These would change how the command interpreter reads the quoted path.
+    (!path.contains(['"', '%', '^', '!'])).then_some(path)
 }
 
-pub(super) fn authorize() -> AuthResult {
-    let exe = match std::env::current_exe() {
-        Ok(exe) => exe,
-        Err(error) => return AuthResult::Unavailable(error.to_string()),
+pub(super) fn authorize(changes: &[Change]) -> AuthResult {
+    let Some(system) = system_directory() else {
+        return AuthResult::Unavailable("system directory unavailable".into());
     };
-    let file: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
-    let params: Vec<_> = ARG.encode_utf16().chain([0]).collect();
+    let parameters = match store::parameters(&system, changes) {
+        Ok(parameters) => parameters,
+        Err(reason) => return AuthResult::Failed(reason),
+    };
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain([0]).collect() };
+    let file = wide(&format!("{system}\\cmd.exe"));
+    let params = wide(&parameters);
+    let directory = wide(&system);
     // SAFETY: the reserved pointer is null. Only successful initializations are balanced.
     let hr = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
     if hr < 0 {
@@ -41,6 +53,9 @@ pub(super) fn authorize() -> AuthResult {
     info.lpVerb = windows_sys::core::w!("runas");
     info.lpFile = file.as_ptr();
     info.lpParameters = params.as_ptr();
+    info.lpDirectory = directory.as_ptr();
+    // SW_HIDE: the interpreter has nothing to show.
+    info.nShow = 0;
     // SAFETY: the struct is initialized and the call completes before its strings are dropped.
     let result = if unsafe { ShellExecuteExW(&mut info) } == 0 {
         // SAFETY: read this thread's error immediately after the failed call.
@@ -51,7 +66,7 @@ pub(super) fn authorize() -> AuthResult {
     } else if info.hProcess.is_null() {
         AuthResult::Failed("missing UAC process handle".into())
     } else {
-        let mut exit = 0;
+        let mut exit = 1;
         // SAFETY: the shell returned a non-null process handle owned by this call.
         let waited = unsafe { WaitForSingleObject(info.hProcess, INFINITE) };
         // SAFETY: the handle is still open and exit is writable.
@@ -59,10 +74,10 @@ pub(super) fn authorize() -> AuthResult {
             waited == WAIT_OBJECT_0 && unsafe { GetExitCodeProcess(info.hProcess, &mut exit) } != 0;
         // SAFETY: release the handle once after the last query.
         unsafe { CloseHandle(info.hProcess) };
-        if finished && exit == u32::from(SUCCESS) {
+        if finished && exit == 0 {
             AuthResult::Approved
         } else {
-            AuthResult::Failed("UAC probe did not complete successfully".into())
+            AuthResult::Failed("approval write did not complete successfully".into())
         }
     };
     // SAFETY: this thread completed CoInitializeEx successfully above.

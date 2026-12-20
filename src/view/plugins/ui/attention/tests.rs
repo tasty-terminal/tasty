@@ -661,10 +661,10 @@ fn recovery_offers_two_actions_and_escape_cancels_only_the_confirmation() {
     }
 }
 
-/// 이 창에서 인증에 성공한 뒤에는 시스템 확인을 안내하지 않는다. 버튼 자리는 그대로다.
+/// 복구 막대는 시스템 확인을 안내하고, 작업이 도는 동안에는 시스템 확인을 기다린다고 알린다.
 #[test]
-fn an_approved_window_does_not_announce_a_system_confirmation() {
-    use tasty_host_plugin::install_approval::{AuthResult, Operation, Origin, Request, record};
+fn the_recovery_bar_announces_the_system_confirmation() {
+    use tasty_host_plugin::install_approval::record;
     crate::i18n::init("en");
     let snapshot = PluginsSnapshot {
         attention: vec![entry(AttentionKind::ApprovalRequired(
@@ -702,23 +702,5 @@ fn an_approved_window_does_not_announce_a_system_confirmation() {
     let waiting = shown(&mut state);
     assert!(find(&waiting, "plugin_auth.waiting").is_some());
     state.add_in_flight = false;
-
-    let request = Request::new(
-        Operation::Install,
-        Origin::Host,
-        [("a".into(), "1".into())].into(),
-    );
-    state
-        .os_auth
-        .grant()
-        .authorize(request, |r| r.finish(AuthResult::Approved));
-    let after = shown(&mut state);
-    assert!(find(&after, "plugins.attn_recover_note").is_none());
-    let button = find(&before, "plugins.attn_approve_files");
-    assert!(button.is_some());
-    assert_eq!(find(&after, "plugins.attn_approve_files"), button);
-    state.add_in_flight = true;
-    let installing = shown(&mut state);
-    assert!(find(&installing, "plugin_auth.installing").is_some());
-    assert!(find(&installing, "plugin_auth.waiting").is_none());
+    assert!(find(&before, "plugins.attn_approve_files").is_some());
 }

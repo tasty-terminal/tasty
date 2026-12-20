@@ -54,7 +54,7 @@ impl Bundle {
                 }
             }
         }
-        let (review, refused) = Review::prepare(Operation::Install, Origin::Host, paths)?;
+        let (review, refused) = Review::prepare(Operation::Install, Origin::Host, &home, paths)?;
         for refusal in refused {
             excluded.push((
                 refusal
@@ -234,18 +234,14 @@ command = "viewer"
         assert!(b.apply(|_| panic!("already committed")).unwrap().is_none());
     }
     #[test]
-    fn a_retry_after_a_failed_install_reviews_again_without_another_prompt() {
-        use install_approval::window::WindowAuth;
+    fn a_retry_after_a_failed_install_reviews_again_and_asks_again() {
         use std::cell::Cell;
         let (home, mut b) = fixture();
-        let window = WindowAuth::default();
         let asked = Cell::new(0);
         let apply = |b: &mut Bundle| {
             b.apply(|request| {
-                window.grant().authorize(request, |r| {
-                    asked.set(asked.get() + 1);
-                    r.finish(AuthResult::Approved)
-                })
+                asked.set(asked.get() + 1);
+                request.finish(AuthResult::Approved)
             })
             .unwrap()
         };
@@ -255,7 +251,7 @@ command = "viewer"
         assert!(b.step.install_error().is_some());
         fs::remove_dir(&blocked).unwrap();
 
-        // The window approval does not stand in for the review of the files.
+        // An earlier approval does not stand in for the review of the files.
         let viewer = home.path().join_local("bundle/com.tasty.html/viewer");
         fs::write(&viewer, "second").unwrap();
         assert!(apply(&mut b).is_none());
@@ -264,7 +260,8 @@ command = "viewer"
 
         let effect = apply(&mut b);
         assert!(matches!(effect, Some(ExternalEffect::PluginsInstalled(ids)) if ids.len() == 2));
-        assert_eq!(asked.get(), 1);
+        // The failed attempt and the successful one each had their own prompt.
+        assert_eq!(asked.get(), 2);
     }
     #[test]
     fn changed_selection_or_failed_second_copy_never_adopts_the_previous_files() {

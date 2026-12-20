@@ -15,7 +15,6 @@ use std::path::PathBuf;
 use tasty_host_plugin::install_approval::{
     self, Operation, Origin,
     record::{Approved, Review},
-    window::WindowGrant,
 };
 use tasty_host_plugin::known_plugins::KnownPlugins;
 use tasty_utils::local_path::LocalPathExt as _;
@@ -103,7 +102,6 @@ struct InstallRequest {
     choice: InstallChoice,
     reviewed: Option<String>,
     copy: bool,
-    window: Option<WindowGrant>,
 }
 
 /// 창에서 확인한 폴더와 그때의 매니페스트 해시.
@@ -119,7 +117,6 @@ struct InstallTarget {
     reviewed: Option<String>,
     copy: bool,
     recovery: Option<Recovery>,
-    window: Option<WindowGrant>,
 }
 #[derive(Default)]
 struct Cleanup {
@@ -247,9 +244,7 @@ impl InstallRequest {
             )?;
             None
         } else {
-            Some(self.approve(source, &manifest.id, |request| {
-                os_approval::authorize(self.window.as_ref(), request)
-            })?)
+            Some(self.approve(home, source, &manifest.id, os_approval::authorize)?)
         };
         let _commit = if approval.is_some() {
             Some(install_approval::file_lock(home, true)?)
@@ -291,12 +286,13 @@ impl InstallRequest {
     }
     fn approve(
         &self,
+        home: &std::path::Path,
         source: &std::path::Path,
         id: &str,
         authorize: impl FnOnce(install_approval::Request) -> install_approval::ApprovalReply,
     ) -> anyhow::Result<Approved> {
         let (review, refused) =
-            Review::prepare(Operation::Install, Origin::Host, [source.to_owned()])?;
+            Review::prepare(Operation::Install, Origin::Host, home, [source.to_owned()])?;
         if let Some(item) = refused.first() {
             anyhow::bail!("{}", item.reason);
         }
@@ -385,7 +381,6 @@ impl App {
                 reviewed,
                 copy,
                 recovery: None,
-                window: None,
             },
             finish,
         )
@@ -395,7 +390,6 @@ impl App {
         &mut self,
         files: ReviewedSource,
         copy: bool,
-        window: WindowGrant,
         finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
     ) -> Result<(), Failure> {
         self.enqueue_install_target(
@@ -405,7 +399,6 @@ impl App {
                 reviewed: Some(files.manifest_sha256),
                 copy,
                 recovery: None,
-                window: Some(window),
             },
             finish,
         )
@@ -415,7 +408,6 @@ impl App {
         files: ReviewedSource,
         id: String,
         previous: String,
-        window: WindowGrant,
         finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
     ) -> Result<(), Failure> {
         let mgr = self
@@ -440,7 +432,6 @@ impl App {
                 reviewed: Some(files.manifest_sha256),
                 copy: true,
                 recovery: Some(recovery),
-                window: Some(window),
             },
             finish,
         )
@@ -456,7 +447,6 @@ impl App {
             reviewed,
             copy,
             recovery,
-            window,
         } = target;
         let root = crate::plugin::plugin_root()
             .ok_or_else(|| Failure::before("plugin directory unavailable"))?;
@@ -496,7 +486,6 @@ impl App {
                         choice,
                         reviewed,
                         copy,
-                        window,
                     }
                     .execute()
                 },
@@ -647,7 +636,6 @@ command="unused"
             reviewed: None,
             copy: true,
             recovery: None,
-            window: None,
         }
     }
     #[cfg(target_os = "linux")]
@@ -671,7 +659,7 @@ command="unused"
             let mut app = gui::app(&event_loop, &home);
             app.plugin_manager = Some(gui::manager(&app));
             assert!(read_setup_install(&home, ID).is_err());
-            let review = Review::prepare(Operation::Install, Origin::Host, [dir.clone()])
+            let review = Review::prepare(Operation::Install, Origin::Host, &home, [dir.clone()])
                 .unwrap()
                 .0
                 .unwrap();
@@ -734,7 +722,7 @@ command="unused"
         fs::write(req.source.join_local("unused"), "restored").unwrap();
         let prior = PackageFiles::capture(&dest).unwrap();
         let approve = || {
-            req.approve(&req.source, id, |r| {
+            req.approve(home, &req.source, id, |r| {
                 r.finish(install_approval::AuthResult::Approved)
             })
             .unwrap()
@@ -763,16 +751,19 @@ command="unused"
         let mut req = request(home.path(), InstallChoice::VerifiedOnly);
         let id = "com.example.worker-install";
         assert!(
-            req.approve(&req.source, id, |_| panic!("missing explicit review"))
-                .is_err()
+            req.approve(home.path(), &req.source, id, |_| panic!(
+                "missing explicit review"
+            ))
+            .is_err()
         );
         req.choice = InstallChoice::AllowUnverified;
         assert!(
-            req.approve(&req.source, id, |r| r.finish(AuthResult::Cancelled))
+            req.approve(home.path(), &req.source, id, |r| r
+                .finish(AuthResult::Cancelled))
                 .is_err()
         );
         assert!(
-            req.approve(&req.source, id, |r| {
+            req.approve(home.path(), &req.source, id, |r| {
                 std::fs::write(req.source.join_local("extra"), "after review").unwrap();
                 r.finish(AuthResult::Approved)
             })
@@ -781,42 +772,15 @@ command="unused"
         assert!(!req.root.exists());
         assert!(!req.known.exists());
         let approved = req
-            .approve(&req.source, id, |r| r.finish(AuthResult::Approved))
+            .approve(home.path(), &req.source, id, |r| {
+                r.finish(AuthResult::Approved)
+            })
             .unwrap();
         approved.persist(home.path(), &req.source).unwrap();
         assert!(matches!(
             install_approval::record::check(home.path(), &req.source, id),
             install_approval::record::Status::Approved
         ));
-    }
-
-    #[test]
-    fn a_kept_window_approval_still_refuses_files_changed_after_the_review() {
-        use install_approval::{AuthResult, Request, window::WindowAuth};
-        let home = tempfile::tempdir().unwrap();
-        let req = request(home.path(), InstallChoice::AllowUnverified);
-        let id = "com.example.worker-install";
-        let window = WindowAuth::default();
-        let earlier = Request::new(
-            Operation::Remove,
-            Origin::Host,
-            [("a".into(), "1".into())].into(),
-        );
-        window
-            .grant()
-            .authorize(earlier, |r| r.finish(AuthResult::Approved));
-        let kept = |r| window.grant().authorize(r, |_| panic!("asked again"));
-        let extra = req.source.join_local("extra");
-        assert!(
-            req.approve(&req.source, id, |r| {
-                std::fs::write(&extra, "after review").unwrap();
-                kept(r)
-            })
-            .is_err()
-        );
-        assert!(!home.path().join_local("plugin-approvals").exists());
-        std::fs::remove_file(&extra).unwrap();
-        assert!(req.approve(&req.source, id, kept).is_ok());
     }
 
     #[test]

@@ -9,8 +9,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 use tasty_host_plugin::{
-    PluginsConfig, file_persistence::ConfigUpdate, install_approval::window::WindowGrant,
-    known_plugins::KnownPlugins, manager::file_config::ConfigChange, package_files::PackageFiles,
+    PluginsConfig, file_persistence::ConfigUpdate, known_plugins::KnownPlugins,
+    manager::file_config::ConfigChange, package_files::PackageFiles,
 };
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -21,29 +21,18 @@ struct ReviewedRemoval {
 
 type Finish = Box<dyn FnOnce(&mut App, Result<Value, Failure>)>;
 impl App {
-    /// 창이 없는 요청(IPC·CLI)의 제거. 열려 있는 창의 OS 인증을 쓰지 않는다.
+    /// 플러그인 창과 IPC·CLI 요청의 제거. 요청마다 OS 인증을 받는다.
     pub(crate) fn enqueue_plugin_remove(
         &mut self,
         id: String,
         finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
     ) -> Result<(), Failure> {
-        self.enqueue_remove(id, None, finish)
-    }
-
-    /// 플러그인 창에서 누른 제거.
-    pub(super) fn enqueue_window_remove(
-        &mut self,
-        id: String,
-        window: WindowGrant,
-        finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
-    ) -> Result<(), Failure> {
-        self.enqueue_remove(id, Some(window), finish)
+        self.enqueue_remove(id, finish)
     }
 
     fn enqueue_remove(
         &mut self,
         id: String,
-        window: Option<WindowGrant>,
         finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
     ) -> Result<(), Failure> {
         let root =
@@ -54,7 +43,7 @@ impl App {
             id.len()
                 .saturating_add(root.as_os_str().len())
                 .saturating_add(known.as_os_str().len()),
-            move |app| app.review_plugin_remove(id, root, known, window, Box::new(finish)),
+            move |app| app.review_plugin_remove(id, root, known, Box::new(finish)),
         )?;
         (self.services.reply_wake())();
         Ok(())
@@ -65,7 +54,6 @@ impl App {
         id: String,
         root: std::path::PathBuf,
         known: std::path::PathBuf,
-        window: Option<WindowGrant>,
         finish: Finish,
     ) {
         if !os_approval::required() {
@@ -75,12 +63,7 @@ impl App {
         let key = id.clone();
         self.run_plugin_file(
             (dir.as_os_str().len() + id.len(), 0),
-            move || {
-                approve_remove(&dir, &key, |request| {
-                    os_approval::authorize(window.as_ref(), request)
-                })
-                .map_err(Failure::before)
-            },
+            move || approve_remove(&dir, &key, os_approval::authorize).map_err(Failure::before),
             |result| match result {
                 Ok(review) => review.bytes,
                 Err(e) => e.message.len(),
@@ -204,18 +187,18 @@ fn approve_remove(
         tasty_host_plugin::install_approval::Request,
     ) -> tasty_host_plugin::install_approval::ApprovalReply,
 ) -> anyhow::Result<ReviewedRemoval> {
-    use tasty_host_plugin::install_approval::{Operation, Origin, Request};
+    use tasty_host_plugin::install_approval::{Origin, Request};
     let files = PackageFiles::capture(dir)?;
     let manifest = crate::plugin::Manifest::load(dir)?;
     anyhow::ensure!(
         manifest.id == id && dir.file_name() == Some(std::ffi::OsStr::new(id)),
         "plugin identity changed"
     );
-    let request = Request::new(
-        Operation::Remove,
-        Origin::Host,
-        [(manifest.id, manifest.version)].into(),
-    );
+    let home = dir
+        .parent()
+        .and_then(std::path::Path::parent)
+        .ok_or_else(|| anyhow::anyhow!("plugin home unavailable"))?;
+    let request = Request::removal(Origin::Host, home, [(manifest.id, manifest.version)].into())?;
     request.require_approved(authorize(request.clone()))?;
     anyhow::ensure!(
         files == PackageFiles::capture(dir)?,
@@ -367,7 +350,7 @@ command="unused""#
             Origin,
             record::{Review, Status, check},
         };
-        let install = Review::prepare(Operation::Install, Origin::Host, [dir.clone()])
+        let install = Review::prepare(Operation::Install, Origin::Host, home.path(), [dir.clone()])
             .unwrap()
             .0
             .unwrap();

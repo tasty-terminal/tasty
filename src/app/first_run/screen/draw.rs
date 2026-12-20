@@ -152,10 +152,9 @@ impl Screen {
         } else if let Some((job, _)) = &self.loading {
             Some(match job {
                 super::PluginJob::Scan => t("setup.plugins_checking"),
-                super::PluginJob::Install if self.os_auth.approved() => t("plugin_auth.installing"),
                 super::PluginJob::Install => t("plugin_auth.waiting"),
             })
-        } else if install && !self.os_auth.approved() {
+        } else if install {
             Some(t("plugin_auth.needs_confirm"))
         } else {
             None
@@ -749,11 +748,10 @@ require=[{item="online",equals=true}]
         assert_eq!(screen.wizard.step(), SetupStep::Done);
     }
 
-    /// 이 창에서 인증에 성공한 뒤에는 설치 버튼 옆에 시스템 확인을 안내하지 않는다.
+    /// 설치 버튼 옆에 시스템 확인을 안내하고, 설치가 도는 동안에는 시스템 확인을 기다린다고 알린다.
     #[test]
-    fn an_approved_window_does_not_announce_a_system_confirmation() {
+    fn the_install_step_announces_the_system_confirmation() {
         use crate::view::plugins::ui::text_probe::visible_text_rects;
-        use tasty_host_plugin::install_approval::{Operation, Origin, Request};
         tasty_i18n::init("en");
         let home = tempfile::tempdir().unwrap();
         let dir = home.path().join_local("bundle/com.tasty.html");
@@ -797,20 +795,9 @@ require=[{item="online",equals=true}]
         };
         assert!(shows(&mut screen, "plugin_auth.needs_confirm"));
         assert!(shows(&mut screen, "setup.plugins_install"));
-        let request = Request::new(
-            Operation::Install,
-            Origin::Host,
-            [("a".into(), "1".into())].into(),
-        );
-        screen
-            .os_auth_grant()
-            .authorize(request, |r| r.finish(AuthResult::Approved));
-        assert!(!shows(&mut screen, "plugin_auth.needs_confirm"));
-        assert!(shows(&mut screen, "setup.plugins_install"));
         let (_tx, rx) = std::sync::mpsc::channel();
         screen.loading = Some((super::super::PluginJob::Install, rx));
-        assert!(shows(&mut screen, "plugin_auth.installing"));
-        assert!(!shows(&mut screen, "plugin_auth.waiting"));
+        assert!(shows(&mut screen, "plugin_auth.waiting"));
     }
 
     /// 기본값이 아닌 배율과 모션 감소를 가진 앱 테마.

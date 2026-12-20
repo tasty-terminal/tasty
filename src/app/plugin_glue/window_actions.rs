@@ -3,7 +3,6 @@
 use super::file_install::ReviewedSource;
 use crate::app::App;
 use crate::{plugins_ui, window};
-use tasty_host_plugin::install_approval::window::WindowGrant;
 
 #[derive(Clone, Copy)]
 enum InstallAction {
@@ -39,8 +38,8 @@ impl App {
         }
     }
 
-    fn handle_uninstall(&mut self, id: String, auth: WindowGrant) {
-        if let Err(error) = self.enqueue_window_remove(id, auth, |app, result| {
+    fn handle_uninstall(&mut self, id: String) {
+        if let Err(error) = self.enqueue_plugin_remove(id, |app, result| {
             if let Err(error) = result {
                 app.toast_settings_result(error.message, crate::adapters::ui::ToastKind::Error);
             }
@@ -68,7 +67,6 @@ impl App {
         src_path: &str,
         choice: super::install_trust::InstallChoice,
         reviewed: String,
-        auth: WindowGrant,
     ) {
         let modal = self.view.active_modal_id();
         let admitted = self.enqueue_window_install(
@@ -78,7 +76,6 @@ impl App {
                 manifest_sha256: reviewed,
             },
             true,
-            auth,
             move |app, result| {
                 app.finish_plugin_add(modal, result, InstallAction::Add);
             },
@@ -88,7 +85,7 @@ impl App {
         }
     }
 
-    fn handle_register_unverified(&mut self, id: &str, reviewed: String, auth: WindowGrant) {
+    fn handle_register_unverified(&mut self, id: &str, reviewed: String) {
         let modal = self.view.active_modal_id();
         let rejected = self
             .plugin_manager
@@ -124,7 +121,6 @@ impl App {
                 manifest_sha256: reviewed,
             },
             false,
-            auth,
             move |app, result| app.finish_plugin_add(modal, result, action),
         );
         if let Err(error) = admitted {
@@ -190,11 +186,10 @@ impl App {
             return;
         };
         let actions = std::mem::take(&mut plugins_window.pending_actions);
-        let auth = plugins_window.os_auth();
         if actions.is_empty() {
             return;
         }
-        self.run_plugins_window_actions(modal_id, actions, auth);
+        self.run_plugins_window_actions(modal_id, actions);
     }
 
     /// 활성 모달 `modal_id`인 플러그인 창에서 누른 동작을 실행한다.
@@ -202,7 +197,6 @@ impl App {
         &mut self,
         modal_id: winit::window::WindowId,
         actions: Vec<plugins_ui::PluginsAction>,
-        auth: WindowGrant,
     ) {
         if self.plugin_manager.is_none() {
             // 관리자가 없으면 플러그인 동작은 할 수 없다. 헤더의 X는 창의 유일한 닫기 버튼일 수 있어 그대로 닫는다.
@@ -226,7 +220,7 @@ impl App {
                     self.handle_set_enabled(id, enabled);
                 }
                 plugins_ui::PluginsAction::Uninstall { id } => {
-                    self.handle_uninstall(id, auth.clone());
+                    self.handle_uninstall(id);
                 }
                 plugins_ui::PluginsAction::OpenSettings => {
                     close_modal = true;
@@ -252,7 +246,6 @@ impl App {
                         &src_path,
                         super::install_trust::InstallChoice::VerifiedOnly,
                         manifest_sha256,
-                        auth.clone(),
                     );
                 }
                 plugins_ui::PluginsAction::InstallUnverified {
@@ -263,7 +256,6 @@ impl App {
                         &src_path,
                         super::install_trust::InstallChoice::AllowUnverified,
                         manifest_sha256,
-                        auth.clone(),
                     );
                 }
                 plugins_ui::PluginsAction::Reinstall {
@@ -288,7 +280,6 @@ impl App {
                         },
                         id,
                         previous,
-                        auth.clone(),
                         move |app, result| {
                             app.finish_plugin_add(modal, result, InstallAction::Reinstall)
                         },
@@ -300,7 +291,7 @@ impl App {
                     id,
                     manifest_sha256,
                 } => {
-                    self.handle_register_unverified(&id, manifest_sha256, auth.clone());
+                    self.handle_register_unverified(&id, manifest_sha256);
                 }
                 plugins_ui::PluginsAction::TrustAndInstall {
                     src_path,
@@ -311,7 +302,6 @@ impl App {
                         &src_path,
                         super::install_trust::InstallChoice::TrustKey { pubkey_b64 },
                         manifest_sha256,
-                        auth.clone(),
                     );
                 }
             }

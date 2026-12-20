@@ -255,8 +255,6 @@ impl crate::view::window_input::WindowPopups for PluginsUiState {
 /// 모달 자체 상태 (탭, 선택, 검색 입력 등).
 #[derive(Debug, Default)]
 pub struct PluginsUiState {
-    /// 이 창에서 성공한 OS 인증. 창과 함께 사라진다.
-    pub(crate) os_auth: tasty_host_plugin::install_approval::window::WindowAuth,
     pub(crate) folder_chooser: crate::view::file_chooser::WindowFileChooser,
     /// OS 제목 줄에 닫기 버튼이 있어 헤더에 X를 두지 않는다. 기본값은 확인되지 않은 창처럼 X를 보인다.
     pub os_close: bool,

@@ -2,7 +2,7 @@
 //! 프로세스 전역이라 시험마다 혼자 돈다.
 
 use super::file_chooser_popup_tests::conflicting_binding;
-use super::setup_auth_tests::Window;
+use super::setup_test_window::Window;
 use super::setup_theme_tests::{LATTE, MOCHA, draft, edited, removing_ocean, write_ocean};
 use super::*;
 use crate::test_support::{IsolatedHome, rerun_alone};

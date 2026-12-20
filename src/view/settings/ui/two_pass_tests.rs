@@ -1,6 +1,6 @@
 //! egui가 한 프레임의 패스를 다시 돌릴 때 첫 패스에서 누른 푸터 버튼이 남는지 확인한다.
 
-use super::setup_auth_tests::Window;
+use super::setup_test_window::Window;
 use super::*;
 
 /// 첫 패스에 푸터의 `button`을 누르고 두 번째 패스까지 그린 결과와, 저장한 스크롤백 줄 수.
