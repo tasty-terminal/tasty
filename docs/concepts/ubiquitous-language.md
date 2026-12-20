@@ -32,7 +32,7 @@
 
 - **원격 접속 프로필(Remote profile)** — 확장 가능한 문자열 `kind`로 연결 유형을 구분한다. 비밀 값은 담지 않고 Passkey 이름을 참조한다. `ssh`는 연결 정보, `tasty-attach`는 attach 설정이다. `tasty-attach`는 `ssh_ref` 또는 인라인 SSH 정보와 `remote_tasty`·`port_mode`·`port_file`을 사용한다. attach는 `tasty-attach`만 받는다(docs/features/remote-profiles/index.md).
 - **Passkey** — 이름으로 관리하는 자격증명. `kind=path`는 기존 파일을 참조하고 `inline`은 값을 권한 0600 파일에 저장한다. TOML에는 비밀 대신 파일 경로를 기록한다. 값은 로컬 GUI의 Reveal에서만 볼 수 있고 IPC·에이전트에는 공개하지 않는다([에이전트 메모리 시스템](../design/systems/memory.md)).
-- **미등록 타입** — 내장 기능(ssh/smb)이나 설치된 플러그인이 처리한다고 선언하지 않은 `kind`. 등록은 허용하되 노란 배지로 알린다.
+- **미등록 타입** — core 내장 타입(ssh/tasty-attach/smb)도, 새 프로필에 제안하는 타입(http)도 아닌 `kind`. 플러그인이 타입을 선언하는 장치는 없다. 등록은 허용하되 노란 배지로 알린다.
 
 ### 구조 (→ [hierarchy.md](hierarchy.md))
 

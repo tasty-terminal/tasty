@@ -773,6 +773,8 @@ SDK 가 셋으로 노출한다.
 **무엇이 버려졌는지는 알 수 없다** — 호스트도 안 들고 있다. 그래서 처방은 재요청이
 아니라 **자기 작업량을 줄이는 것**이다(polling 간격, 렌더 빈도, 사용자 통지).
 
+포화로 버려진 요청이 plugin 이 부른 호스트 호출의 결과(`ipc.result`)였으면 호스트는 그 호출을 더 일찍 끝내지 않는다. SDK 수신 루프가 계속 돌면 `HostHandle::call` 은 요청을 보낸 뒤 `HostHandle::timeout`(기본 60초)이 지나 `PluginError::HostCallTimeout` 으로 돌아온다. 다음 요청에 실린 `dropped_requests` 도 그 호출을 끝내지 않는다. 그 전에 연결이 끊기거나 `shutdown` 메시지를 받아 수신 루프가 끝나면 기다리던 호출은 `PluginError::HostClosed` 로 돌아온다.
+
 ### 프로세스 수명 결박 (3 OS — 크래시·강제종료 포함)
 
 정상 종료에서는 `PluginProcess::shutdown`과 `Drop`이 자식을 정리한다.

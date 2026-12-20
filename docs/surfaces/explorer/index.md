@@ -108,7 +108,7 @@ docs/features/remote-attach/index.md에 따라 mirror explorer 의 파일 변경
 - **시스템에서 열기·파일 관리자에서 보기·새 탭으로 열기**: server 의 쓰기 지원과 관계없이 mirror 에서는 숨기지 않고 제자리에서 꺼 두며 핸들러에서도 막는다(`CoreState::is_mirror_surface`). 앞의 두 행은 구분선과 함께 남고 툴팁에 `explorer.menu.local_only_reason` 을, 새 탭으로 열기는 `explorer.menu.new_tab_remote_reason` 을 단다(Linux·macOS. Windows 네이티브 메뉴는 같은 행과 구분선만 보인다). 즐겨찾기 추가는 켜진 채 남고, server 가 즐겨찾기 기능을 알리지 않았으면 핸들러가 막는다(아래 "즐겨찾기").
 - **rename 팝업의 대상 게이트**(`rename_target_exists`, `src/adapters/ui/dialog.rs`)는 메뉴 시점 세대가 그대로일 때만 팝업을 유지한다. 로컬 경로는 경로가 남아 있는지도 확인하고, 원격 경로는 이 컴퓨터에서 확인하지 않는다. 이름 규칙은 원격 경로의 모양(드라이브 문자·UNC 면 Windows 규칙, 아니면 POSIX 규칙)으로 고르고 최종 판정은 server 가 한다.
 - **즐겨찾기**: 원격 목록은 해당 서버에서 읽고 추가와 삭제도 서버에 요청한다. 서버가 이 기능을 알리지 않으면 로컬 목록을 대신 표시하지 않고, 추가와 제거는 `remote_write_unsupported` 토스트로 거절한다.
-- **새 탭으로 열기**: 꺼진 메뉴 행(탐색기 항목 메뉴와 즐겨찾기 행 메뉴, 이유 툴팁 `explorer.menu.new_tab_remote_reason`)과 핸들러 가드(`explorer_menu_open_in_new_tab`, `remote_write_unsupported` 토스트)로 막는다. 파일을 바꾸는 작업이 아니므로 원격 쓰기 지원과는 별개의 제한이다. 이 메뉴가 보내는 `Intent::NewTab`(해석 결과 `DomainIntent::CreateTab`)은 mirror pane 이면 App 이 원격 `StructuralOp::NewTab` 으로 전달하므로(`src/app/services/impl_mirror.rs`) 탭이 로컬에만 생기는 경로는 없다. 이 제한을 유지할지는 정해지지 않았다.
+- **새 탭으로 열기**: 꺼진 메뉴 행(탐색기 항목 메뉴와 즐겨찾기 행 메뉴, 이유 툴팁 `explorer.menu.new_tab_remote_reason`)과 핸들러 가드(`explorer_menu_open_in_new_tab`, `remote_write_unsupported` 토스트)로 막는다. 파일을 바꾸는 작업이 아니므로 원격 쓰기 지원과는 별개의 제한이다. 이 메뉴가 보내는 `Intent::NewTab`(해석 결과 `DomainIntent::CreateTab`)은 mirror pane 이면 App 이 원격 `StructuralOp::NewTab` 으로 전달하므로(`src/app/services/impl_mirror.rs`) 탭이 로컬에만 생기는 경로는 없다.
 
 ### mirror explorer 의 파일 열기
 

@@ -37,7 +37,7 @@ tasty 는 다른 호스트와의 암호화와 접속 허용을 SSH 에 위임하
   - 같은 계층 안에서는 한 대상의 점유자가 하나다. soft는 다른 parent의 soft가 있으면 `acquire_soft`가 거절하고, surface hard는 살아 있는 다른 holder가 있으면 `acquire`가 거절한다. workspace hard는 `acquire_workspace`가 같은 방식으로 거절한다.
   - 계층이 달라도 함께 걸리지 않는다. 획득 함수가 다른 계층의 표도 확인한다. soft는 살아 있는 holder의 hard 점유가 있으면 거절하고, hard는 surface soft나 workspace soft가 걸린 대상을 거절한다. 원격 attach는 이때 `already_attached`로 거절된다. workspace 점유는 멤버 하나라도 충돌하는 점유가 있으면 전체를 거절한다. 같은 점유자가 이미 가진 점유를 다시 요청하면 성공한다.
   - 입력 제한은 hard만 본다(`is_hard_occupied`). 사용자 포커스 정리 `reconcile_soft_occupancy_on_focus`는 parent surface가 사라진 soft만 지운다. 로컬 사용자 강제 해제 `release_occupancy`는 hard를 먼저 풀고, hard가 없으면 soft를 지운다(`src/core/state/soft_occupancy.rs`).
-  - 점유 상태는 soft/hard 외 상태를 담는 별도 상태 모델로 다시 설계할 예정이다.
+  - 점유 상태는 soft와 hard 두 가지뿐이다. 그 밖의 상태는 담지 않는다.
 - **다중성**: 원격 사용자는 여럿이 동시에 접속할 수 있고, 한 주체가 여러 대상을 동시에 점유할 수 있다.
 
 ## 정리

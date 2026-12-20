@@ -164,7 +164,7 @@ agent
 | `process.started` | surface | `surface_id, pid, command` |
 | `process.exited` | surface | `surface_id, exit_code?` |
 
-`process.started` 는 surface에 새 프로세스를 띄울 때마다 한 번 낸다(생성·respawn·복원). `command` 는 띄운 프로그램과 인자를 공백으로 이은 값이다(예: `/usr/bin/zsh -li`). 처음에 넣어 준 입력과 셸 안에서 친 명령은 들어가지 않는다. 같은 surface의 `surface.created` 가 함께 나가면 그 뒤에 오고, 그 프로세스의 `process.exited` 보다 먼저 온다. 생성을 알리기 전에 surface가 닫히면 시작과 종료를 내지 않는다. 이미 돌던 프로세스를 surface로 옮기는 `pty.attach_surface`, surface가 없는 `pty.spawn`, attach로 보는 원격 surface, 창이 없는 headless 실행은 내지 않는다.
+`process.started` 는 surface에 새 프로세스를 띄울 때마다 한 번 낸다(생성·respawn·복원). `command` 는 띄운 프로그램과 인자를 공백으로 이은 값이다(예: `/usr/bin/zsh -li`). 처음에 넣어 준 입력과 셸 안에서 친 명령은 들어가지 않는다. 같은 surface의 `surface.created` 가 함께 나가면 그 뒤에 오고, 그 프로세스의 `process.exited` 보다 먼저 온다. 생성을 알리기 전에 surface가 닫히면 시작과 종료를 내지 않는다. 프로세스가 끝나며 그 surface가 함께 닫힐 때 `process.exited` 와 그 surface의 `surface.closed` 사이의 순서는 보장하지 않는다. `surface.closed` 가 먼저 올 수 있다. 이미 돌던 프로세스를 surface로 옮기는 `pty.attach_surface`, surface가 없는 `pty.spawn`, attach로 보는 원격 surface, 창이 없는 headless 실행은 내지 않는다.
 
 `exit_code` 는 자식 프로세스의 종료 코드다. 관측하지 못했으면 생략한다. Unix 에서 신호로 끝난 프로세스는 `1` 이다(headless PTY 의 종료 코드와 같은 값).
 

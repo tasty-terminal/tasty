@@ -10,7 +10,7 @@
 ## 데이터 모델
 
 - **원격 접속 프로필** — `~/.tasty/remote-profiles.toml`. `{ name, label?, kind, passkey_ref?, fields }`.
-  - `kind` 는 **열린 string**. known = core 내장(`ssh`/`tasty-attach`/`smb`) ∪ 설치 플러그인 선언 타입. `http` 는 새 프로필 타입으로 제안하는 이름이라 처리하는 플러그인이 없어도 아는 타입으로 본다. GUI 배지와 CLI `list` 의 STATUS 열은 같은 판정(`is_known_kind`)을 쓴다. 미등록 타입도 저장되며 노란 "미등록 타입" 배지로만 경고.
+  - `kind` 는 **열린 string**. known = core 내장(`ssh`/`tasty-attach`/`smb`) ∪ 새 프로필 타입으로 제안하는 이름(`ssh`/`smb`/`http`). `http` 는 처리하는 기능이 없어도 아는 타입으로 본다. 플러그인이 타입을 선언하는 장치는 없어서 그 밖의 타입은 모두 미등록으로 보인다. GUI 배지와 CLI `list` 의 STATUS 열은 같은 판정(`is_known_kind`)을 쓴다. 미등록 타입도 저장되며 노란 "미등록 타입" 배지로만 경고.
   - `fields` 는 타입별 자유 키-값(`FieldValue = Str | List`, TOML 스칼라/배열). typed 접근은 kind 별 view.
   - **2-레이어**(docs/features/remote-profiles/index.md):
     - **`ssh`** = 순수 연결 정보. `host`/`user`/`port`/`extra_options` + `shell`/`detect_failed`(셸 감지 상태). `SshView` 로 접근. **attach 전용 필드(`remote_tasty`/`port_mode`)는 여기 없다.**

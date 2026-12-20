@@ -10,11 +10,11 @@ use serde::{Deserialize, Serialize};
 use tasty_utils::path::tasty_home;
 
 /// 호스트의 내장 타입 목록. smb는 예약된 타입이며 소비자는 아직 구현하지 않았다.
-/// 설치 플러그인이 추가로 선언한 타입은 호스트가 합쳐 판단한다.
+/// 플러그인이 타입을 더하는 장치는 없다.
 pub const BUILTIN_KINDS: &[&str] = &["ssh", "tasty-attach", "smb"];
 
-/// core 내장 타입인지. 미등록(노란 배지) 최종 판정은 런타임 집합 기준(상위)이며 이
-/// 함수는 core 내장 여부만 답한다.
+/// core 내장 타입인지. 미등록(노란 배지) 판정은 이 함수와 [`SUGGESTED_KINDS`]를 함께 보는
+/// [`is_known_kind`]가 한다.
 pub fn is_builtin_kind(kind: &str) -> bool {
     BUILTIN_KINDS.contains(&kind)
 }
