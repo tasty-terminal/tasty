@@ -10,7 +10,7 @@ CI에서도 실행하는 검사와 로컬 훅에서만 실행하는 검사는 [c
 
 | ID | 검사 | 범위와 수정 방법 |
 |----|------|------------------|
-| M.1 | merge 커밋 차단 | 충돌을 해결한 뒤 커밋하려는 merge 커밋을 모두 막는다([pre-merge-commit](#pre-merge-commit)). 진행 중인 merge를 취소하고 rebase 후 fast-forward merge한다. |
+| M.1 | merge 커밋 차단 | 충돌을 해결한 뒤 커밋하려는 merge 커밋을 모두 막는다([pre-merge-commit](#pre-merge-commit)). 진행 중인 merge를 취소하고, 그다음은 [pre-merge-commit](#pre-merge-commit)의 안내를 따른다. |
 | A.1 | `mod`와 `use` 선언 순서 | 커밋 대상 Rust 파일의 선언 영역에서 `mod`를 `use`보다 앞에 둔다. |
 | A.3 | 셸 스크립트 정적 검사 | `scripts/check-shell-assets.sh`에 커밋 대상 파일을 전달한다. `shellcheck`가 없거나 warning 이상의 문제가 있으면 중단한다. |
 | C.6 | `let _ =`의 사유 주석 | 추가된 코드(테스트 코드 포함)에서 값을 무시하는 이유를 같은 줄, 윗줄 또는 `let _ =`가 있는 줄의 다음 줄의 주석으로 설명한다. 윗줄을 찾을 때 빈 줄과 속성 줄(`#[`·`#![`, `#`·`!` 뒤에 공백을 둔 꼴 포함)은 건너뛴다(여러 줄 속성의 안쪽 줄에서는 멈추고, 판정기 사본이 없으면 바로 윗줄만 본다). |
@@ -34,7 +34,7 @@ pre-commit은 Cargo를 부르지 않는다. 예전 pre-commit의 세 검사는 p
 | B.7 | `no_todo_file_citation` | doc-guards 전체에 이 시험이 들어 있다. |
 | B.9 | staged 내용과 `develop` 공통 조상의 플러그인 버전 비교 | 원격의 기존 tip과 push할 tip을 비교한다. 새 ref는 비교할 원격 버전이 없어 0건이고, 같은 범위의 다른 커밋이 올린 증가가 중간 커밋의 누락을 가린다. |
 
-검사가 push 시점으로 늦어지므로 형식·문서 참조·버전 문제는 커밋할 때 드러나지 않는다. 원격 확장에 맡기면 커밋된 트리만 검사하므로 커밋하지 않은 작업 트리 상태는 대상이 아니다. `develop`에 반영된 커밋마다 플러그인 증가가 들어 있다는 보장은 아래 병합 단계의 fixup과 커밋별 검사가 맡는다. 같은 검사를 커밋 전에 돌리려면 `cargo fmt --check`, `cargo test -p tasty-doc-guards --test no_todo_file_citation`, `bash scripts/check-plugin-version-bump.sh --staged --base <기준>`을 직접 실행한다.
+검사가 push 시점으로 늦어지므로 형식·문서 참조·버전 문제는 커밋할 때 드러나지 않는다. 원격 확장에 맡기면 커밋된 트리만 검사하므로 커밋하지 않은 작업 트리 상태는 대상이 아니다. `develop`에 반영된 커밋마다 플러그인 증가가 들어 있다는 보장은 아래 병합 단계의 fixup과 반영할 커밋의 검사가 맡는다. 같은 검사를 커밋 전에 돌리려면 `cargo fmt --check`, `cargo test -p tasty-doc-guards --test no_todo_file_citation`, `bash scripts/check-plugin-version-bump.sh --staged --base <기준>`을 직접 실행한다.
 
 플러그인 버전 검사는 파일 경로로 대상을 미리 제한하지 않는다. 공용 라이브러리나 vendor 의존성 변경도 플러그인에 영향을 줄 수 있기 때문이다. 검사 스크립트가 실제 의존 관계를 확인한다.
 
@@ -42,26 +42,24 @@ pre-commit은 Cargo를 부르지 않는다. 예전 pre-commit의 세 검사는 p
 
 아래 절차는 이 저장소에서 빌드하는 매니페스트 플러그인이 있을 때만 적용한다. 현재는 해당 크레이트가 없다. B.9는 `official-plugins.lock.toml`의 공식 ID와 시험용 매니페스트를 제외한다. 공식 플러그인은 [해당 저장소의 브랜치 규칙](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/branching.md)을 따른다. 그곳의 `tasty.pluginBump` 설정은 해당 작업 트리의 P.1에만 적용된다. 이 저장소의 커밋 훅에는 P.1이 없다.
 
-`develop`에 반영된 커밋마다 플러그인 내용 변경과 그 patch 증가를 같은 커밋에 담는 정책은 그대로다. 여러 작업 브랜치를 병렬로 진행해 차례로 합치는 경우에는 증가를 병합할 때 붙일 수 있다. 여러 작업 브랜치가 같은 플러그인의 버전 줄을 각자 올리면 rebase 때마다 `Cargo.toml`·`tasty-plugin.toml`·`Cargo.lock`의 같은 줄에서 충돌하기 때문이다.
+`develop`에 반영된 커밋마다 플러그인 내용 변경과 그 patch 증가를 같은 커밋에 담는 정책은 그대로다. `develop`에는 작업 하나가 [커밋 하나로 합쳐져](branching.md#작업-브랜치와-develop-반영) 들어가므로 증가도 그 합친 커밋에 들어간다. 여러 작업 브랜치를 병렬로 진행해 차례로 합치는 경우에는 증가를 병합할 때 붙일 수 있다. 여러 작업 브랜치가 같은 플러그인의 버전 줄을 각자 올리면 rebase 때마다 `Cargo.toml`·`tasty-plugin.toml`·`Cargo.lock`의 같은 줄에서 충돌하기 때문이다.
 
-작업 브랜치에서는 플러그인 버전 줄을 건드리지 않고, 병합할 때 아래 절차로 커밋마다 증가를 붙인다. 커밋 훅은 플러그인 버전을 검사하지 않으므로 작업 브랜치의 작업 트리에 따로 설정할 것은 없다.
+작업 브랜치에서는 플러그인 버전 줄을 건드리지 않고, 병합할 때 아래 절차로 합친 커밋에 증가를 붙인다. 커밋 훅은 플러그인 버전을 검사하지 않으므로 작업 브랜치의 작업 트리에 따로 설정할 것은 없다.
 
-B.9는 커밋마다 검사하지 않는다. 원격의 기존 ref와 push할 끝 커밋을 `--range <원격 커밋> <로컬 커밋>`으로 한 번 비교해, push 범위 전체에서 증가가 빠진 플러그인을 막는다. 같은 범위 안의 다른 커밋이 이미 올렸다면 중간 커밋의 누락은 드러나지 않고, 새 ref는 비교할 원격 버전이 없어 건너뛴다. 따라서 `develop`에 반영된 커밋마다 증가가 들어 있다는 보장은 아래 병합 단계의 커밋별 검사가 맡는다.
+B.9는 커밋마다 검사하지 않는다. 원격의 기존 ref와 push할 끝 커밋을 `--range <원격 커밋> <로컬 커밋>`으로 한 번 비교해, push 범위 전체에서 증가가 빠진 플러그인을 막는다. 같은 범위 안의 다른 커밋이 이미 올렸다면 중간 커밋의 누락은 드러나지 않고, 새 ref는 비교할 원격 버전이 없어 건너뛴다. 따라서 `develop`에 반영된 커밋마다 증가가 들어 있다는 보장은 아래 병합 단계에서 반영할 커밋을 검사해 확인한다.
 
-병합할 때는 작업 브랜치의 작업 트리에서 그 브랜치를 기준 위로 rebase하면서 커밋마다 버전을 붙이고, 그 뒤 `develop`에 반영할 커밋을 하나씩 검사한다.
+병합할 때는 먼저 작업 브랜치의 커밋을 [하나로 합친다](branching.md#작업-브랜치와-develop-반영). 그다음 작업 브랜치의 작업 트리에서 그 커밋을 기준 위로 rebase하면서 버전을 붙이고, `develop`에 반영할 그 커밋을 검사한다.
 
 ```sh
 git rebase --exec 'bash scripts/plugin-bump-fixup.sh' <기준>
-for c in $(git rev-list --reverse <기준>..HEAD); do
-    bash scripts/check-plugin-version-bump.sh --range "$c^" "$c" || exit 1
-done
+bash scripts/check-plugin-version-bump.sh --range HEAD^ HEAD
 ```
 
 rebase 중 `Cargo.toml`·`tasty-plugin.toml`·`Cargo.lock`의 플러그인 버전 줄이 충돌하면 기준 쪽 값으로 푼다. 기준에는 먼저 반영된 작업 브랜치의 증가가 들어 있고, 이 커밋에 필요한 증가는 이어서 도는 fixup 스크립트가 다시 붙인다.
 
-exec 에는 fixup 스크립트만 넣는다. 커밋별 시험은 exec 밖에서 실행한다. 이유와 방법은 [자체 검증](self-verification.md#커밋별로-검사할-때)에 있다.
+exec 에는 fixup 스크립트만 넣는다. 시험은 exec 밖에서 실행한다. 이유와 방법은 [자체 검증](self-verification.md#커밋별로-검사할-때)에 있다.
 
-amend 때 도는 pre-commit은 플러그인 버전을 보지 않는다. fixup이 합친 뒤 같은 범위를 다시 검사하고, 이어지는 커밋별 검사가 반영 범위를 확인한다.
+amend 때 도는 pre-commit은 플러그인 버전을 보지 않는다. fixup이 합친 뒤 같은 범위를 다시 검사하고, 이어지는 검사가 반영할 커밋을 확인한다.
 
 `scripts/plugin-bump-fixup.sh`는 HEAD 커밋을 부모와 비교한다. 판정은 `check-plugin-version-bump.sh --range HEAD^ HEAD --violations-out <파일>`을 그대로 쓴다.
 
@@ -80,7 +78,7 @@ amend 때 도는 pre-commit은 플러그인 버전을 보지 않는다. fixup이
 
 `tests/plugin_bump_fixup.rs`가 amend 훅 실패와 뒤쪽 플러그인의 version 불일치에서 트리가 깨끗하게 남는지, 이어 가기와 그만두기가 실제로 되는지 rebase 중에 확인한다.
 
-작업 브랜치의 커밋 하나하나가 각자 patch +1을 받는다. 같은 플러그인을 바꾼 커밋이 여럿이면 그 수만큼 올라간다. 작업 브랜치에서 이미 올린 커밋은 그대로 둔다. 그러나 작업 브랜치에서 버전 줄을 직접 바꾸면 rebase 충돌이 다시 생기므로, 작업 브랜치에서는 버전 줄을 건드리지 않는다.
+rebase의 exec는 커밋마다 fixup을 실행하므로, 합치기 전에 돌리면 같은 플러그인을 바꾼 커밋 수만큼 patch가 올라간다. 커밋을 하나로 합친 뒤에 돌려 작업 하나가 patch +1만 받게 한다. 합친 커밋에 이미 증가가 들어 있으면 fixup은 더 올리지 않는다. 그러나 작업 브랜치에서 버전 줄을 직접 바꾸면 rebase 충돌이 다시 생기므로, 작업 브랜치에서는 버전 줄을 건드리지 않는다.
 
 ## pre-push
 
@@ -164,7 +162,11 @@ B.10은 루트 크레이트를 시험 프로필로 따로 컴파일하므로 루
 
 merge 커밋을 모두 막는다. 현재 브랜치와 합치는 브랜치가 무엇이든 결과는 같고, 허용하는 예외는 없다([merge 커밋을 만들지 않는다](branching.md#merge-커밋을-만들지-않는다)). fast-forward merge에는 Git이 이 훅을 실행하지 않으므로 `git merge --ff-only`는 그대로 된다.
 
-차단되면 `git merge --abort`로 현재 merge를 취소한다. 작업 브랜치에서 `git rebase <대상-브랜치>`를 실행한 뒤 대상 브랜치로 전환해 `git merge --ff-only <작업-브랜치>`로 반영한다.
+차단되면 `git merge --abort`로 현재 merge를 취소한다. 그다음 할 일은 하려던 작업에 따라 다르다.
+
+- 작업 브랜치를 `develop`에 반영하던 중이면 [작업 브랜치와 develop 반영](branching.md#작업-브랜치와-develop-반영)의 순서를 따른다. 훅의 출력은 rebase와 fast-forward만 안내하므로, 출력만 따르면 작업 브랜치의 중간 커밋까지 `develop`에 들어간다.
+- 작업 브랜치에 `develop`의 변경을 가져오던 중이면 작업 브랜치를 `develop` 위로 rebase한다.
+- `release`나 `main`을 옮기던 중이면 fast-forward만 한다. 작업 브랜치를 이 두 브랜치에 합치지 않고, 두 브랜치를 rebase하지도 않는다. fast-forward가 안 될 때 할 일은 [merge 커밋을 만들지 않는다](branching.md#merge-커밋을-만들지-않는다)에 있다.
 
 충돌한 merge에는 Git이 이 훅을 실행하지 않는다. 충돌을 해결한 뒤 실행하는 `git commit`의 pre-commit M.1이 `MERGE_HEAD`가 있으면 그 커밋을 막는다.
 

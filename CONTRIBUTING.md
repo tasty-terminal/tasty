@@ -24,7 +24,7 @@ Thank you for your interest in Tasty. This guide lists what a pull request needs
 ### Branches and commits
 
 - Base your pull request on `develop` and keep it rebased on `develop`. See [Branching](docs/dev-guide/branching.md).
-- Follow [Conventional Commits](docs/dev-guide/commit-convention.md): `type(scope): description`. Write the subject and body in plain English without Markdown. Put one change in one commit.
+- Follow [Conventional Commits](docs/dev-guide/commit-convention.md): `type(scope): description`. Write the subject and body in plain English without Markdown. You may split commits freely inside your branch. A pull request lands on `develop` as one commit that describes the whole change.
 
 ## Checklist
 

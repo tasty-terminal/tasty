@@ -312,12 +312,16 @@ GUI의 ui.screenshot으로 PNG를 저장할 수 있다. hover와 애니메이션
 
 ## 커밋별로 검사할 때
 
-커밋마다 단독 트리를 검사할 때는 `git rebase --exec`(`-x`) 안에서 시험을 돌리지 않는다.
+검사는 작업 브랜치의 끝 커밋과 `develop`에 반영할 합친 커밋에서 한다. 합치면 사라질 중간 커밋은 하나씩
+검사하지 않아도 된다([커밋 단위](commit-convention.md#단위--develop의-한-커밋--한-작업)). 아래는 원인을 좁히는 것처럼 특정 커밋의
+트리를 따로 검사할 때의 방법이다.
+
+커밋의 단독 트리를 검사할 때는 `git rebase --exec`(`-x`) 안에서 시험을 돌리지 않는다.
 linked worktree 에서 rebase 는 exec 명령에 `GIT_DIR=<공용 저장소>/.git/worktrees/<이름>` 을 넘긴다.
 이를 상속한 시험이 임시 폴더에서 `git init --bare` 를 실행하면 임시 저장소가 아니라 공용 저장소의
 config 에 `core.bare=true` 를 써서 모든 worktree 의 git 이 멈춘다. `git add`·`git commit` 도
 바깥 저장소의 index 와 이력으로 들어간다.
-병합 단계의 `git rebase --exec 'bash scripts/plugin-bump-fixup.sh'` 는 지금 저장소의 커밋을 고치는 도구라
+병합 단계의 `git rebase --exec 'bash scripts/plugin-bump-fixup.sh'` 는 지금 저장소의 합친 커밋을 고치는 도구라
 exec 로 실행한다([Git 훅](git-hooks.md)). 시험과 `cargo test` 는 exec 에 넣지 않는다.
 
 커밋별 측정은 다음 둘 중 하나로 한다.

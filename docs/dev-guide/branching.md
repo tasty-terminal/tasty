@@ -19,8 +19,21 @@
 ## 작업 브랜치와 develop 반영
 
 - 작업 브랜치는 `develop`에서 갈라 `develop` 위로 rebase한다. 반영은 `git merge --ff-only <작업-브랜치>`로 한다. 작업 브랜치를 merge 커밋으로 합치지 않는다.
+- 반영하기 전에 작업 브랜치의 커밋을 하나로 합친다(squash, 2026-12-20 결정). 무엇이 작업 하나인지와 합친 커밋의 메시지는 [커밋 컨벤션](commit-convention.md#단위--develop의-한-커밋--한-작업)이 정한다. 방법은 아래에 있다.
+- `develop`·`release`·`main`에 들어간 커밋은 다시 쓰지 않는다. 작업 브랜치는 이미 push했더라도 `develop`에 반영하기 전에 합치고 rebase할 수 있다.
 - 외부 기여 PR의 base는 `develop`이다.
-- 플러그인 patch 증가는 `develop`에 반영하는 커밋에 들어간다. 여러 작업 브랜치를 병렬로 진행할 때 병합하면서 붙이는 방법은 [작업 브랜치의 플러그인 버전 증가](git-hooks.md#작업-브랜치의-플러그인-버전-증가)에 있다.
+- 플러그인 patch 증가는 `develop`에 반영하는 커밋, 곧 합친 커밋에 들어간다. 여러 작업 브랜치를 병렬로 진행할 때 병합하면서 붙이는 방법은 [작업 브랜치의 플러그인 버전 증가](git-hooks.md#작업-브랜치의-플러그인-버전-증가)에 있다.
+
+커밋하지 않은 변경이 없는 작업 브랜치에서 다음 순서로 합치고 반영한다. 커밋이 이미 하나면 처음 두 명령은 건너뛴다.
+
+```sh
+git reset --soft "$(git merge-base develop HEAD)"   # 갈라진 지점 뒤의 커밋을 풀고 변경은 staged로 남긴다
+git commit                                         # 작업 전체의 변경을 적은 커밋 하나
+git rebase develop
+git rev-list --count develop..HEAD                 # 1이어야 한다
+```
+
+rebase까지 끝난 이 커밋이 `develop`에 반영할 커밋이다. 이 커밋에서 검사한 뒤 `develop`에서 `git merge --ff-only <작업-브랜치>`를 실행한다. 그사이 `develop`이 움직여 fast-forward가 안 되면 다시 rebase하고 새 커밋에서 검사한다.
 
 ## release 승격
 
@@ -53,7 +66,7 @@
 
 `develop`·`release`·`main` 어디에도 merge 커밋을 만들지 않는다. 허용하는 예외는 없다. 브랜치를 옮기는 방법은 fast-forward(`git merge --ff-only`) 하나다.
 
-- 작업 브랜치가 `develop`보다 뒤처져 fast-forward가 안 되면 작업 브랜치를 `develop` 위로 rebase한다.
+- 작업 브랜치가 `develop`보다 뒤처져 fast-forward가 안 되면 작업 브랜치를 `develop` 위로 rebase한다. 반영하는 순서는 [작업 브랜치와 develop 반영](#작업-브랜치와-develop-반영)에 있다.
 - `release`나 `main`이 fast-forward되지 않으면 그 브랜치에 `develop`에 없는 커밋이 있는 것이다. 그 커밋을 merge로 합치지 않는다. 릴리스를 멈추고 그 커밋이 왜 생겼는지부터 확인한다.
 - 다른 브랜치의 커밋을 cherry-pick으로 `release`나 `main`에 넣지 않는다. cherry-pick한 커밋은 해시가 달라 다음 fast-forward가 되지 않는다.
 
