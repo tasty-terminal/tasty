@@ -8,7 +8,7 @@
 
 GUI와 헤드리스는 외부 요청의 실행 기한, 호출자 식별, journal 중단 여부와 저장소를 사용하는 요청 준비를 같은 순서로 처리한다(`src/app/request_gate.rs`의 `prepare_ipc`). 준비가 끝난 요청은 대상 엔진의 권한·사용량 검사로 넘어간다. writer 결과를 기다릴 때는 원래 요청과 진행 상태를 큐에 보관한다.
 
-권한과 사용량 제한을 판정할 때마다 현재 활성 workspace ID를 받아 엔진 세션에서 검사한다. 이 단계에서 생긴 알림은 발생 시각과 함께, 승인 팝업은 승인 요청 ID가 포함된 레코드로 반환한다. 창 쪽은 이 결과를 받아 알림과 팝업을 기존 순서로 적용한다. GUI에서는 창 스레드가 콜백을 실행하는 동안 창 스레드가, 네이티브 이벤트를 기다리거나 화면을 제출하는 동안 세션 스레드(`tasty-session-owner`, `src/app/native_owner.rs`)가 회차를 처리한다. 세션 스레드는 세션과 공유 서비스만으로 답할 수 있는 요청을 끝내고, 창이나 App 전체의 순서가 필요한 요청은 원래 응답 채널과 함께 `WindowCalls`(`src/app/native_owner/ipc.rs`)에 모아 창 스레드에 넘긴다.
+권한과 사용량 제한을 판정할 때마다 현재 활성 workspace ID를 받아 엔진 세션에서 검사한다. 이 단계에서 생긴 알림은 발생 시각과 함께, 승인 팝업은 승인 요청 ID가 포함된 레코드로 반환한다. 창 쪽은 이 결과를 받아 알림과 팝업을 기존 순서로 적용한다. GUI에서는 창 스레드가 콜백을 실행하는 동안 창 스레드가, 네이티브 이벤트를 기다리거나 화면을 제출하는 동안 세션 스레드(`tasty-session-owner`, `src/app/native_owner.rs`)가 회차를 처리한다. 세션 스레드는 세션과 공유 서비스만으로 답할 수 있는 요청을 끝내고, 창이나 App 전체의 순서가 필요한 요청은 원래 응답 채널과 함께 `WindowCalls`(`src/app/native_owner/ipc.rs`)에 모아 창 스레드에 넘긴다. 게이트 대기열에 선 플러그인 호출도 접수 순서대로 이어서 처리한다. 플러그인 호출 가운데 세션 스레드가 끝내는 것은 목록 조회(`workspace.list`·`surface.list`·`pane.list`·`tree`), 대상 surface를 지정한 `surface.meta.get`·`surface.meta.list`, `popup.declare`, `banner.declare`다(`src/app/native_owner/plugin.rs`). 회신은 창 스레드에서 처리할 때와 같다. 그 밖의 플러그인 호출(`popup.show`, `settings.initialize_input_rule` 등)은 창이 필요한지와 관계없이, 맨 앞에 있으면 뒤에 선 플러그인 호출과 외부 IPC를 창 스레드가 돌아올 때까지 기다리게 한다. 구조 저널이 중단된 뒤 GUI는 플러그인의 이 목록 조회도 권한과 사용량을 검사하기 전에 외부 IPC와 같은 오류(`-32000`)로 거절한다. 헤드리스는 플러그인의 목록 조회에서 저널 중단을 확인하지 않으므로, 중단 전에 대기열에 들어간 목록 조회를 그대로 처리한다(`src/boot/headless_plugins.rs`의 `dispatch_plugin_call`).
 
 ## 연결과 신뢰 범위
 

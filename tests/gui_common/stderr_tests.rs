@@ -70,6 +70,13 @@ impl Fixture {
     fn reply(&mut self, reads: usize, response: &'static str) -> std::thread::JoinHandle<()> {
         let listener = TcpListener::bind("127.0.0.1:0").expect("fake IPC listener");
         self.instance.port = listener.local_addr().expect("address").port();
+        // call은 접속한 포트와 같은 포트의 연결 레코드를 요구한다.
+        tasty_ipc::connection_record::PublishedRecord::publish(
+            tasty_ipc::connection_record::InstanceIdentity::issue().expect("fake identity"),
+            self.instance.port,
+            &tasty_ipc::connection_record::record_path_for(&self.instance.port_file),
+        )
+        .expect("fake connection record");
         std::thread::spawn(move || {
             for _ in 0..reads {
                 let (mut stream, _) = listener.accept().expect("fake IPC connection");

@@ -64,6 +64,17 @@ impl App {
         {
             return;
         }
+        if let Some(refusal) =
+            crate::app::request_gate::reject_halted_plugin_list(&self.journal, &request)
+        {
+            finish_plugin_call(
+                &mut self.services,
+                self.plugin_manager.as_mut(),
+                &call,
+                ipc::handler::Handled::Now(refusal),
+            );
+            return;
+        }
         if let Step::Pending =
             ipc::handler::gate::prepare(&self.services, &mut request, &caller, &mut progress)
         {

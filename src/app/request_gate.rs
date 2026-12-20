@@ -43,6 +43,17 @@ pub(crate) fn prepare_ipc(
     }
 }
 
+/// After the journal halts, a plugin list gets the answer prepare_ipc gives an external one:
+/// a partly published structure must not be listed. Checked before the gate consumes anything.
+#[cfg(feature = "gui")]
+pub(in crate::app) fn reject_halted_plugin_list(
+    journal: &super::journal::JournalApplication,
+    request: &JsonRpcRequest,
+) -> Option<crate::ipc::protocol::JsonRpcResponse> {
+    super::dispatch::list_global::SessionList::for_method(&request.method)?;
+    journal.reject_halted_request(request)
+}
+
 /// Admit one transport command on its engine owner. The caller keeps progress on a pending
 /// decision and delivers any approval/notification effects to the source window independently.
 pub(crate) fn admit_on_session(

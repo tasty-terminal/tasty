@@ -390,6 +390,289 @@ mod app_level {
         );
     }
 
+    /// 호출 하나를 게이트 대기열 뒤에 세운다.
+    fn park_plugin_call(app: &mut App, call_id: u64, method: &str, params: serde_json::Value) {
+        let manager = app.plugin_manager.as_mut().expect("manager");
+        manager.queue_plugin_call_for_test(PLUGIN, call_id, method, params);
+        for call in manager.take_pending_plugin_calls() {
+            let request = App::plugin_call_request(&call);
+            app.gate_queue.park(
+                crate::app::request_gate::Gated::Plugin {
+                    call,
+                    request,
+                    progress: Default::default(),
+                },
+                false,
+            );
+        }
+    }
+
+    /// 외부 IPC 명령 하나를 게이트 대기열 뒤에 세우고 그 응답을 받을 쪽을 돌려준다.
+    fn park_external(
+        app: &mut App,
+        method: &str,
+    ) -> std::sync::mpsc::Receiver<crate::ipc::protocol::JsonRpcResponse> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let request =
+            serde_json::from_value(json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}}))
+                .expect("request");
+        app.gate_queue.park(
+            crate::app::request_gate::Gated::Ipc {
+                cmd: crate::ipc::server::IpcCommand::new(request, tx),
+                progress: Default::default(),
+            },
+            false,
+        );
+        rx
+    }
+
+    /// 지금까지 온 `ipc.result` 회신.
+    fn drain_results(stub: &tasty_host_plugin::manager::CallerStub) -> Vec<serde_json::Value> {
+        stub.drain_requests()
+            .into_iter()
+            .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_IPC_RESULT)
+            .map(|(_, params)| params)
+            .collect()
+    }
+
+    /// 창 스레드가 멈춘 동안 세션 스레드가 호출 하나에 보낸 회신. 뒤에 선 외부 IPC의 응답까지 받으므로
+    /// 앞 호출은 그때 이미 끝났다.
+    fn replies_while_lent(
+        app: &mut App,
+        stub: &tasty_host_plugin::manager::CallerStub,
+    ) -> Vec<serde_json::Value> {
+        let behind = park_external(app, "system.info");
+        app.with_native_resources(|_, _| {
+            let answer = behind
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .expect("the external request stayed behind the plugin call");
+            assert!(answer.error.is_none(), "{answer:?}");
+            drain_results(stub)
+        })
+    }
+
+    #[test]
+    fn a_plugin_list_at_the_gate_front_does_not_hold_external_ipc() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_plugin_list_at_the_gate_front_does_not_hold_external_ipc",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let events = crate::x11_test_loop::x11_event_loop();
+        let mut app = app(&events);
+        let stub = app
+            .plugin_manager
+            .as_mut()
+            .unwrap()
+            .attach_caller_stub_for_test(PLUGIN);
+        park_plugin_call(&mut app, 1, "surface.list", json!({}));
+        let replies = replies_while_lent(&mut app, &stub);
+        assert_eq!(replies.len(), 1, "{replies:?}");
+        assert_eq!(replies[0]["call_id"], 1);
+        let rows = replies[0]["result"].as_array().expect("surface rows");
+        assert!(rows.iter().any(|row| row["id"] == 101), "{rows:?}");
+        assert!(app.plugin_calls_resumed);
+        assert!(app.gate_queue.is_empty());
+    }
+
+    /// 같은 호출의 회신은 창 스레드와 세션 스레드에서 같다. 성공한 호출은 어느 쪽도 감사 기록을 남기지 않는다.
+    #[test]
+    fn plugin_lists_reply_the_same_on_either_thread() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "plugin_lists_reply_the_same_on_either_thread",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let events = crate::x11_test_loop::x11_event_loop();
+        let mut app = app(&events);
+        let (state, session) = crate::state::tests::test_state();
+        app.engines.park_for_test(state, session);
+        let stub = app
+            .plugin_manager
+            .as_mut()
+            .unwrap()
+            .attach_caller_stub_for_test(PLUGIN);
+        for (call_id, method, params, fails) in [
+            (1, "workspace.list", json!({}), false),
+            (2, "surface.list", json!({}), false),
+            (3, "surface.list", json!({"workspace_id": 1}), false),
+            (4, "pane.list", json!({}), false),
+            (5, "tree", json!({}), false),
+            (6, "tree", json!({"all": true}), false),
+            (7, "tree", json!({"all": "yes"}), true),
+        ] {
+            let window = call(&mut app, &stub, call_id, method, params.clone());
+            park_plugin_call(&mut app, call_id, method, params.clone());
+            let session = replies_while_lent(&mut app, &stub);
+            assert_eq!(session, vec![window.clone()], "{method} {params}");
+            if fails {
+                assert_eq!(window["error_code"], -32602, "{method} {params}: {window}");
+            } else {
+                assert!(window["error"].is_null(), "{method} {params}: {window}");
+                assert!(!window["result"].is_null(), "{method} {params}: {window}");
+            }
+        }
+        assert_eq!(audit_records(&app), Vec::<serde_json::Value>::new());
+    }
+
+    /// 저장된 감사 기록을 시각과 순번을 빼고 돌려준다.
+    fn audit_records(app: &App) -> Vec<serde_json::Value> {
+        app.services
+            .memory_access()
+            .run_blocking(0, |mem| {
+                crate::store::audit::AuditStore::new(mem, tasty_memory::HOST_OWNER)
+                    .list(0, 0)
+                    .expect("audit list")
+            })
+            .expect("writer")
+            .into_iter()
+            .map(|record| {
+                let mut value = serde_json::to_value(record).expect("audit json");
+                let fields = value.as_object_mut().expect("audit object");
+                fields.remove("ts_ms");
+                fields.remove("seq");
+                value
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_refused_plugin_list_is_answered_and_audited_the_same_on_either_thread() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_refused_plugin_list_is_answered_and_audited_the_same_on_either_thread",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let events = crate::x11_test_loop::x11_event_loop();
+        let mut app = app(&events);
+        let manager = app.plugin_manager.as_mut().unwrap();
+        let stub = manager.attach_caller_stub_for_test(PLUGIN);
+        let agent = crate::ipc::caller::CallerContext::Plugin {
+            plugin_id: PLUGIN.into(),
+        }
+        .agent_id()
+        .as_str()
+        .to_string();
+        let cap = tasty_telemetry::CostCap {
+            id: "cap_list_probe".into(),
+            agent,
+            metric: "ipc_calls".into(),
+            threshold: 1.0,
+            window: tasty_telemetry::CapWindow::Total,
+            action: tasty_telemetry::CapAction::Pause,
+            created_at: 0,
+            triggered: Some(tasty_telemetry::CapTriggered { at: 0, value: 1.0 }),
+        };
+        app.services
+            .memory_access()
+            .run_blocking(0, move |mem| {
+                mem.put(
+                    tasty_memory::HOST_OWNER,
+                    &tasty_memory::Scope::Global,
+                    &tasty_telemetry::cap_key(&cap.id),
+                    &tasty_memory::MemoryValue::Json(serde_json::to_value(&cap).expect("cap")),
+                    &tasty_memory::PutOpts::default(),
+                )
+            })
+            .expect("writer")
+            .expect("cap stored");
+
+        let window = call(&mut app, &stub, 1, "surface.list", json!({}));
+        assert_eq!(window["error_code"], -32007, "{window}");
+        park_plugin_call(&mut app, 1, "surface.list", json!({}));
+        assert_eq!(replies_while_lent(&mut app, &stub), vec![window]);
+        let audited = audit_records(&app);
+        assert_eq!(audited.len(), 2, "{audited:?}");
+        assert_eq!(audited[0]["method"], "surface.list");
+        assert_eq!(audited[0]["decision"], "deny");
+        assert_eq!(audited[0], audited[1]);
+    }
+
+    /// 저널이 중단되면 대기열의 목록 조회는 두 스레드에서 모두 외부 IPC와 같은 오류를 받는다.
+    /// 게이트 판정 전에 거절하므로 사용량을 소비하지 않는다.
+    #[test]
+    fn a_halted_journal_refuses_queued_plugin_lists_on_either_thread() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_halted_journal_refuses_queued_plugin_lists_on_either_thread",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let events = crate::x11_test_loop::x11_event_loop();
+        let mut app = app(&events);
+        let stub = app
+            .plugin_manager
+            .as_mut()
+            .unwrap()
+            .attach_caller_stub_for_test(PLUGIN);
+        app.journal.halt_for_test("injected publication failure");
+        for (call_id, method) in [
+            (1, "workspace.list"),
+            (2, "surface.list"),
+            (3, "pane.list"),
+            (4, "tree"),
+        ] {
+            park_plugin_call(&mut app, call_id, method, json!({}));
+            app.advance_request_gates(&mut crate::app::ipc::StepTally::default());
+            let window = drain_results(&stub);
+
+            park_plugin_call(&mut app, call_id, method, json!({}));
+            let behind = park_external(&mut app, method);
+            let (external, session) = app.with_native_resources(|_, _| {
+                let answer = behind
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .expect("the external request stayed behind the plugin call");
+                (answer.error.expect("halted refusal"), drain_results(&stub))
+            });
+            assert_eq!(external.code, -32000);
+            let expected = json!({
+                "call_id": call_id,
+                "result": null,
+                "error": external.message,
+                "error_code": external.code,
+            });
+            assert_eq!(window, vec![expected.clone()], "window thread: {method}");
+            assert_eq!(session, vec![expected], "session thread: {method}");
+        }
+        assert_eq!(app.services.gate().snapshot().judged, 0);
+    }
+
+    /// 대기하는 사이 plugin process가 바뀌면 회신하지 않고 버린다. 뒤의 외부 IPC는 막지 않는다.
+    #[test]
+    fn a_list_from_a_replaced_plugin_process_is_dropped_on_the_session_thread() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_list_from_a_replaced_plugin_process_is_dropped_on_the_session_thread",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let events = crate::x11_test_loop::x11_event_loop();
+        let mut app = app(&events);
+        let manager = app.plugin_manager.as_mut().unwrap();
+        let old = manager.attach_caller_stub_for_test(PLUGIN);
+        park_plugin_call(&mut app, 1, "surface.list", json!({}));
+        let fresh = app
+            .plugin_manager
+            .as_mut()
+            .unwrap()
+            .attach_caller_stub_for_test(PLUGIN);
+        park_plugin_call(&mut app, 2, "surface.list", json!({}));
+        let replies = replies_while_lent(&mut app, &fresh);
+        assert_eq!(replies.len(), 1, "{replies:?}");
+        assert_eq!(replies[0]["call_id"], 2);
+        assert_eq!(drain_results(&old), Vec::<serde_json::Value>::new());
+        // 바뀐 process의 호출은 게이트 판정도 받지 않는다. 남은 호출과 외부 요청만 센다.
+        assert_eq!(app.services.gate().snapshot().judged, 2);
+    }
+
     #[test]
     fn banner_declarations_bind_to_layout_ids_and_retire_once() {
         use winit::platform::pump_events::EventLoopExtPumpEvents;

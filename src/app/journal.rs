@@ -642,6 +642,12 @@ impl JournalApplication {
     pub(crate) fn runtime_epoch(&self) -> Option<u64> {
         self.runtime_epoch
     }
+    // Its only caller is a Linux-only App test.
+    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    pub(crate) fn halt_for_test(&mut self, reason: &str) {
+        self.halted = Some(reason.into());
+    }
+
     pub(crate) fn is_halted(&self) -> bool {
         self.halted.is_some()
     }

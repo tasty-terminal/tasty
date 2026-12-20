@@ -1,8 +1,10 @@
 //! Resume plugin calls that need only the published session or the plugin manager.
 //! Calls that need a native window keep their place until the window owner returns.
 use super::Domain;
-use crate::app::dispatch::{plugin_ipc::finish_plugin_call, plugin_popup_ipc::declare_popup};
-use crate::app::request_gate::Gated;
+use crate::app::dispatch::{
+    list_global::SessionList, plugin_ipc::finish_plugin_call, plugin_popup_ipc::declare_popup,
+};
+use crate::app::request_gate::{Gated, reject_halted_plugin_list};
 use crate::ipc::handler::{self, Handled, gate};
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::window_port::IpcWindow;
@@ -15,7 +17,8 @@ impl Domain {
             Some(Gated::Ipc { .. }) => true,
             Some(Gated::Plugin { request, .. }) => {
                 !self.presentations.is_empty()
-                    && (request.method == "popup.declare"
+                    && (SessionList::for_method(&request.method).is_some()
+                        || request.method == "popup.declare"
                         || request.method == "banner.declare"
                         || (matches!(
                             request.method.as_str(),
@@ -38,6 +41,15 @@ impl Domain {
             .as_ref()
             .is_some_and(|mgr| mgr.plugin_call_is_current(&call))
         {
+            return;
+        }
+        if let Some(refusal) = reject_halted_plugin_list(&self.journal, &request) {
+            finish_plugin_call(
+                &mut self.services,
+                self.plugins.as_mut(),
+                &call,
+                Handled::Now(refusal),
+            );
             return;
         }
         let caller = crate::app::App::plugin_caller(&call);
@@ -106,7 +118,11 @@ impl Domain {
                 {
                     return;
                 }
-                self.read_surface_metadata(&checked)
+                // can_resume_gate admits lists by the same lookup, so the two cannot disagree.
+                match SessionList::for_method(&checked.request().method) {
+                    Some(list) => Handled::Now(self.collect_list(list, checked.request())),
+                    None => self.read_surface_metadata(&checked),
+                }
             }
         };
         finish_plugin_call(&mut self.services, self.plugins.as_mut(), &call, handled);

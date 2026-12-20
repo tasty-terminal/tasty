@@ -1,6 +1,7 @@
 //! Normal transport admission for a published session. Window work retains its original
 //! response channel. Requests with application-wide ordering or remote state return to App.
 use super::Domain;
+use crate::app::dispatch::list_global::SessionList;
 use crate::app::request_gate::{Gated, admit_on_session};
 use crate::ipc::handler::{AdmittedIpc, Handled, IpcAdmission, gate::GateProgress};
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
@@ -183,8 +184,28 @@ impl Domain {
         )
     }
 
+    /// External and plugin callers read the same rows from every published session.
+    pub(super) fn collect_list(
+        &self,
+        list: SessionList,
+        request: &JsonRpcRequest,
+    ) -> JsonRpcResponse {
+        let rows = self.presentations.iter().filter_map(|view| {
+            Some((
+                view.window.map(u64::from),
+                view.input.clone().begin(),
+                self.sessions.get(view.engine)?.as_ref(),
+            ))
+        });
+        list.collect(
+            request.id.clone().unwrap_or_default(),
+            &request.params,
+            &self.journal,
+            rows,
+        )
+    }
+
     fn poll_command(&mut self, cmd: IpcCommand, mut progress: GateProgress) {
-        use crate::app::dispatch::list_global::SessionList;
         let list = SessionList::for_method(&cmd.request.method);
         let observation = Self::native_observation(&cmd.request);
         let Some(auth) = self.presentations.first() else {
@@ -310,20 +331,7 @@ impl Domain {
             return;
         }
         if let Some(list) = list {
-            let rows = self.presentations.iter().filter_map(|view| {
-                Some((
-                    view.window.map(u64::from),
-                    view.input.clone().begin(),
-                    self.sessions.get(view.engine)?.as_ref(),
-                ))
-            });
-            let answer = list.collect(
-                request.id.clone().unwrap_or_default(),
-                &request.params,
-                &self.journal,
-                rows,
-            );
-            send_response(&command.response_tx, answer);
+            send_response(&command.response_tx, self.collect_list(list, request));
             return;
         }
         if request.method != "system.info"
