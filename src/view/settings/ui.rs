@@ -741,7 +741,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
             }
             ctx.request_repaint();
         } else {
-            let was_busy = setup.busy();
+            let before = setup.progress();
             let action = setup.action;
             if let Some(next) = setup.advance_reopened(ctx) {
                 let opened_with = setup.opened_theme();
@@ -760,7 +760,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                 commit_settings_save(settings, ui_state, &mut result);
                 return result;
             }
-            if was_busy != setup.busy() || action != tasty_ui_widgets::SetupAction::None {
+            if before != setup.progress() || action != tasty_ui_widgets::SetupAction::None {
                 ctx.request_repaint();
             }
         }

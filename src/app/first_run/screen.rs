@@ -1,5 +1,7 @@
 mod command_line;
 mod draw;
+#[cfg(test)]
+mod install_progress_tests;
 
 use super::{
     bundle::Bundle,
@@ -17,15 +19,25 @@ use crate::{
     view::hub_themes::{Finished, HubThemes, apply_wizard_theme},
 };
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use tasty_host_plugin::install_approval::os;
+use tasty_host_plugin::install_approval::{ApprovalReply, AuthResult, Request, os};
 use tasty_i18n::{t, t_fmt};
 use tasty_settings::AppearanceSettings;
 use tasty_ui_widgets::SetupAction;
 
 type JobResult = Result<(Bundle, Option<ExternalEffect>), String>;
 
-enum PluginJob {
+/// 작업 스레드가 보내는 소식. 인증이 거절되면 `Approved` 없이 끝난다.
+enum JobEvent {
+    Approved,
+    Finished(Box<JobResult>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PluginJob {
     Scan,
+    /// OS 인증을 기다린다.
+    Authorize,
+    /// 인증이 끝나 파일을 복사하고 기록을 저장한다.
     Install,
 }
 
@@ -50,7 +62,7 @@ pub(crate) struct Screen {
     wait: Option<(CommitTicket, SettingsWait)>,
     error: Option<String>,
     bundle: Option<Bundle>,
-    loading: Option<(PluginJob, Receiver<JobResult>)>,
+    loading: Option<(PluginJob, Receiver<JobEvent>)>,
     cli: Option<command_line::Plan>,
 }
 
@@ -136,6 +148,10 @@ impl Screen {
     pub fn busy(&self) -> bool {
         self.wizard.is_pending() || self.loading.is_some()
     }
+    /// 입력 없이도 바뀌는 진행 상태. 앞뒤로 다르면 화면을 다시 그린다.
+    pub fn progress(&self) -> (bool, Option<PluginJob>) {
+        (self.busy(), self.loading.as_ref().map(|(job, _)| *job))
+    }
     pub fn cancel(&mut self) {
         let out = self.wizard.cancel();
         if out.restore_language.is_some()
@@ -145,6 +161,14 @@ impl Screen {
         }
     }
     fn start_job(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>, install: bool) {
+        self.start_job_with(wake, install, os::authorize);
+    }
+    fn start_job_with(
+        &mut self,
+        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
+        install: bool,
+        authorize: impl FnOnce(Request) -> ApprovalReply + Send + 'static,
+    ) {
         let Some(home) = tasty_utils::path::tasty_home() else {
             self.error = Some("plugin home unavailable".into());
             return;
@@ -153,25 +177,33 @@ impl Screen {
         let bundle = if install { self.bundle.take() } else { None };
 
         let job = if bundle.is_some() {
-            PluginJob::Install
+            PluginJob::Authorize
         } else {
             PluginJob::Scan
         };
-        let (tx, rx) = mpsc::sync_channel(1);
+        let (tx, rx) = mpsc::sync_channel(2);
         let started = std::thread::Builder::new()
             .name("setup-plugins".into())
             .spawn(move || {
                 let result = (|| -> anyhow::Result<_> {
                     match bundle {
                         Some(mut bundle) => {
-                            let effect = bundle.apply(os::authorize)?;
+                            let effect = bundle.apply(|request| {
+                                let reply = authorize(request.clone());
+                                if request.inspect(&reply) == Some(&AuthResult::Approved)
+                                    && tx.send(JobEvent::Approved).is_ok()
+                                {
+                                    wake();
+                                }
+                                reply
+                            })?;
                             Ok((bundle, effect))
                         }
                         None => Ok((Bundle::scan(home, root)?, None)),
                     }
                 })()
                 .map_err(|e| e.to_string());
-                if tx.send(result).is_ok() {
+                if tx.send(JobEvent::Finished(Box::new(result))).is_ok() {
                     wake();
                 }
             });
@@ -251,11 +283,14 @@ impl Screen {
         services: Option<&mut AppServices>,
         wake: std::sync::Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Box<Settings>> {
-        if let Some((_, rx)) = &self.loading {
-            let result = match rx.try_recv() {
-                Ok(r) => r,
-                Err(TryRecvError::Empty) => return None,
-                Err(TryRecvError::Disconnected) => Err("plugin worker stopped".into()),
+        if let Some((job, rx)) = &mut self.loading {
+            let result = loop {
+                match rx.try_recv() {
+                    Ok(JobEvent::Approved) => *job = PluginJob::Install,
+                    Ok(JobEvent::Finished(result)) => break *result,
+                    Err(TryRecvError::Empty) => return None,
+                    Err(TryRecvError::Disconnected) => break Err("plugin worker stopped".into()),
+                }
             };
             self.loading = None;
             match result {

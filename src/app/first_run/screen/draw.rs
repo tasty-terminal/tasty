@@ -142,7 +142,8 @@ impl Screen {
         } else if let Some((job, _)) = &self.loading {
             Some(match job {
                 super::PluginJob::Scan => t("setup.plugins_checking"),
-                super::PluginJob::Install => t("plugin_auth.waiting"),
+                super::PluginJob::Authorize => t("plugin_auth.waiting"),
+                super::PluginJob::Install => t("plugin_auth.installing"),
             })
         } else if install {
             Some(t("plugin_auth.needs_confirm"))
@@ -786,7 +787,7 @@ require=[{item="online",equals=true}]
         assert!(shows(&mut screen, "plugin_auth.needs_confirm"));
         assert!(shows(&mut screen, "setup.plugins_install"));
         let (_tx, rx) = std::sync::mpsc::channel();
-        screen.loading = Some((super::super::PluginJob::Install, rx));
+        screen.loading = Some((super::super::PluginJob::Authorize, rx));
         assert!(shows(&mut screen, "plugin_auth.waiting"));
     }
 

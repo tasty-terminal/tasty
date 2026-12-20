@@ -365,7 +365,7 @@ fn replace_reviewed(
 }
 
 impl App {
-    /// 창이 없는 요청(IPC·CLI)의 설치. 열려 있는 창의 OS 인증을 쓰지 않는다.
+    /// 창이 없는 요청(IPC·CLI)의 설치.
     pub(crate) fn enqueue_plugin_install(
         &mut self,
         source: PathBuf,

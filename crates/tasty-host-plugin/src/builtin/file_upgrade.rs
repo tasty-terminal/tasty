@@ -94,7 +94,7 @@ fn prepare(
     )
 }
 
-/// How one batch is reviewed and approved. A caller without a window passes an authorizer that always asks the OS.
+/// How one batch is reviewed and approved.
 pub struct Approval<R, A> {
     pub origin: Origin,
     /// Approve in a development build too. A release build always approves, whatever this says.
@@ -654,7 +654,7 @@ command="unused"
             .is_err()
         );
         assert!(!dest.exists());
-        // An update carries no window approval, so each batch asks even after a success.
+        // Each batch asks, even after a success.
         let mut asked = 0;
         for _ in 0..2 {
             approve_writes(

@@ -1135,7 +1135,7 @@ impl App {
             event_loop.exit();
             return;
         }
-        let was_busy = screen.busy();
+        let before = screen.progress();
         let input = screen.action != tasty_ui_widgets::SetupAction::None;
         if let Some(settings) = screen.drive(&mut self.services) {
             self.state.shell_setup_mode = false;
@@ -1149,7 +1149,7 @@ impl App {
                 false,
             );
             self.setup_screen = None;
-        } else if (input || was_busy != screen.busy())
+        } else if (input || before != screen.progress())
             && let Some(window) = &self.shell_setup_window
         {
             window.request_redraw();
