@@ -25,6 +25,8 @@ mod webview_edit;
 mod window_control;
 mod zoom;
 
+#[cfg(test)]
+pub(crate) use explorer_keys::move_list_cursor;
 pub(crate) use explorer_keys::{ExplorerKeyUse, egui_dragging};
 #[cfg(test)]
 pub(crate) use explorer_keys::{explorer_cancels_address_check, explorer_takes_clear_selection};

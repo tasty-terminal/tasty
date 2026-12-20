@@ -31,9 +31,9 @@ pub(crate) trait InputPassState {
     fn find_paste_open(&self, ctx: &egui::Context) -> bool;
     /// egui 포커스 위젯이 든 surface 본문이 이번 몫의 키를 받는지. 거짓이면 그 위젯은 이번 패스의 키를 읽지 못한다.
     fn focus_body_takes_keys(&self, ctx: &egui::Context) -> bool;
-    /// 이번 몫의 키를 egui 포커스와 상관없이 움직이는 메뉴가 받는지. 참이면 그 몫의 Tab·화살표·Esc는 egui 포커스를
-    /// 옮기거나 놓지 않는다.
-    fn menu_takes_keys(&self) -> bool {
+    /// 이번 몫의 키가 egui 포커스를 움직이면 안 되는지. egui 포커스와 상관없이 움직이는 메뉴가 받거나, 그 키를 받은
+    /// 팝업이 이미 닫혔으면 참이다. 참이면 그 몫의 Tab·화살표·Esc는 egui 포커스를 옮기거나 놓지 않는다.
+    fn keys_leave_focus(&self) -> bool {
         false
     }
     fn scope_tab(&mut self, _ctx: &egui::Context, _events: &[egui::Event]) -> bool {
@@ -106,10 +106,11 @@ impl InputPassState for MainViewState {
     }
 
     /// 키가 든 몫의 노드만 본다. 포커스가 메뉴로 옮겨 간 뒤에도 앞 노드의 몫(조합 중이던 입력칸의 확정 글자 등)은 그
-    /// 노드가 받는다.
-    fn menu_takes_keys(&self) -> bool {
-        matches!(self.segment_focus, Some(crate::state::focus_node::FocusNode::Popup(node))
-            if crate::adapters::ui::menu_keys::is_menu(&self.popups, node))
+    /// 노드가 받는다. 닫힌 팝업에 묶인 몫은 어느 팝업이었는지와 관계없이 어디에서도 처리하지 않는다.
+    fn keys_leave_focus(&self) -> bool {
+        self.popups.frame_key_owner_closed()
+            || matches!(self.segment_focus, Some(crate::state::focus_node::FocusNode::Popup(node))
+                if crate::adapters::ui::menu_keys::is_menu(&self.popups, node))
     }
 
     fn fullscreen_stage_id(&self) -> Option<StageId> {
@@ -158,19 +159,19 @@ pub(crate) trait InputPassHost<S> {
 #[derive(Default)]
 struct Navigation {
     held: Vec<(usize, egui::Event)>,
-    /// The window holds the keys behind a Tab until the next pass. A menu's Tab moves no egui focus, so egui asks for
-    /// no next pass and the delivery has to.
+    /// The window holds the keys behind a Tab until the next pass. The Tab of a menu or of a closed popup moves no egui
+    /// focus, so egui asks for no next pass and the delivery has to.
     repaint: bool,
 }
 
 /// egui applies navigation to its focused widget in begin_pass, before per-body input is gated.
-/// When that widget belongs to a different surface, or a menu that keeps its own mark takes the keys,
-/// defer navigation until the receiver can see it. Raw input and the widget-facing list retain their order and repeat semantics.
+/// When that widget belongs to a different surface, or the keys go to a menu that keeps its own mark or to a popup
+/// that closed, defer navigation until the receiver can see it. Raw input and the widget-facing list retain their order and repeat semantics.
 fn take_navigation(
     events: &mut Vec<egui::Event>,
     foreign: bool,
     scoped_tab: bool,
-    menu: bool,
+    leave_focus: bool,
 ) -> Navigation {
     use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Escape, Tab};
     let mut held = Vec::new();
@@ -190,7 +191,7 @@ fn take_navigation(
         index += 1;
         !navigation
     });
-    let repaint = menu
+    let repaint = leave_focus
         && held
             .iter()
             .any(|(_, event)| matches!(event, egui::Event::Key { key: Tab, .. }));
@@ -259,10 +260,10 @@ pub(crate) fn run_input_pass<S: InputPassState>(
         .events
         .extend(found.into_iter().map(egui::Event::Paste));
     adjust(&mut raw_input);
-    let menu = state.menu_takes_keys();
-    let foreign = body_closed || menu;
+    let leave_focus = state.keys_leave_focus();
+    let foreign = body_closed || leave_focus;
     let mut navigation = if foreign || scoped_tab {
-        take_navigation(&mut raw_input.events, foreign, scoped_tab, menu)
+        take_navigation(&mut raw_input.events, foreign, scoped_tab, leave_focus)
     } else {
         Navigation::default()
     };

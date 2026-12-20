@@ -12,6 +12,26 @@ fn mouse_capture_more_menu_open_for(
         .collect()
 }
 
+/// 이번 몫의 키를 배너 버튼이 볼지. 배너는 팝업 층보다 나중에 그리므로, 팝업에 묶인 Enter·Space 를 팝업이 쓰지 않았어도
+/// 배너 버튼을 누르지 않는다. 배너가 연 더보기 메뉴가 받은 키는 포커스를 가진 그 ⋯ 버튼만 본다(메뉴를 닫는 토글).
+fn banners_take_keys(ctx: &egui::Context, state: &MainViewState) -> bool {
+    use super::popup::{PopupPayload, focus::PopupNode};
+    if state.surfaces_take_keys() {
+        return true;
+    }
+    let Some(PopupNode::Host(owner)) = state.popups.frame_bound_key_owner() else {
+        return false;
+    };
+    let Some(PopupPayload::MouseCaptureMenu(menu)) =
+        state.popups.instance(owner).map(|popup| &popup.payload)
+    else {
+        return false;
+    };
+    ctx.memory(|m| m.focused())
+        .and_then(|id| ctx.read_response(id))
+        .is_some_and(|focused| focused.rect == menu.trigger_rect)
+}
+
 /// 오버레이를 그린다. Foreground 레이어의 상대 순서는 egui_bridge에서도 조정한다.
 pub(crate) fn draw_overlays(
     ctx: &egui::Context,
@@ -52,14 +72,17 @@ pub(crate) fn draw_overlays(
     state
         .attach_size_syncs
         .sync_banner(&mut state.banners, active_workspace, tab_name);
-    let banner_result = state.banners.draw(
-        ctx,
-        draw_ctx,
-        &th,
-        Some(content_area),
-        reduced_motion,
-        &more_menu_open_for,
-    );
+    let takes_keys = banners_take_keys(ctx, state);
+    let banner_result = super::popup::body_keys::with_body_keys(ctx, takes_keys, || {
+        state.banners.draw(
+            ctx,
+            draw_ctx,
+            &th,
+            Some(content_area),
+            reduced_motion,
+            &more_menu_open_for,
+        )
+    });
     for action in banner_result.web_actions.script {
         state.dispatch_intent(
             crate::intent::Intent::Frame(crate::app::frame_effect::DrawEffect::Html(action).into())

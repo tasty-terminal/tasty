@@ -163,8 +163,9 @@ impl super::MainViewState {
         self.keyboard_overlay_open()
     }
 
-    /// 팝업 층 아래 egui 화면(surface UI·사이드바 등)이 이번 프레임 키 입력을 볼지. 창이 이번 프레임 키를 팝업
-    /// 키 주인에 묶었으면 그 키는 팝업 것이라 아래 화면은 보지 않는다(팝업 층보다 먼저 그리므로 이 값으로 막는다).
+    /// 팝업 층 밖의 egui 화면(surface UI·사이드바, 팝업 뒤에 그리는 안내 등)이 이번 프레임 키 입력을 볼지. 창이 이번 프레임 키를 팝업
+    /// 키 주인에 묶었으면 그 키는 팝업 것이라 그 화면들은 보지 않는다. 팝업 층보다 나중에 그리는 화면도 팝업이 쓰지 않고
+    /// 남긴 키를 보지 않는다. 값은 패스를 닫을 때까지 같다.
     /// 경로 키 몫의 결속은 단계 4 수신자다(`window_feeds_key`).
     pub(crate) fn surfaces_take_keys(&self) -> bool {
         self.popups.frame_bound_key_owner().is_none()

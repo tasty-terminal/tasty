@@ -262,6 +262,13 @@ host chrome·popup·오버레이가 아예 그려지지 않아 같은 tier 안�
 
 egui 적재는 `MainViewState::window_feeds_key`, 터미널 전달은 `MainViewState::window_key_holds_terminal`이 정한다. vi 복사 모드는 키가 해당 터미널에서 끝날 때 받는다. 키 사건의 공통 단계와 메인 창 구현은 `view::key_event::run_key_event`와 `view::main::key_event_steps`에 있다.
 
+팝업이 받은 Enter·Space는 그리기 전에 팝업이 닫혀도, 팝업이 그 키를 쓰지 않아도 창의 다른 위젯을 누르지 않는다. 배너의
+⋯ 버튼만 예외다. 자기 더보기 메뉴가 열린 동안 포커스가 있으면 Enter·Space로 그 메뉴를 닫는다. 닫힌 팝업과 Tasty가 직접
+그리는 메뉴(도구·우클릭)가 받은 Tab·화살표·Esc는 창 위젯의 포커스를 옮기거나 놓지 않는다. 열려 있는 그 밖의 팝업은 위의
+"일부 영역을 덮는 팝업의 Tab 이동"을 따른다. 범위를 덮지 않는 팝업이면 Tab이 창의 다른 위젯으로 포커스를 옮길 수 있다.
+팝업이 닫힌 뒤 새로 누른 키는 그때의 포커스 노드가 받는다. 한 입력 몫은 egui가 같은 패스를 다시 그려도 한 번만 꺼낸다.
+자세한 규칙은 [팝업 시스템](../design/systems/popup.md#포커스)의 "Esc 소유권"에 있다.
+
 ### 보류 줄
 
 보류 검사는 어느 단계도 사건을 읽기 전, 창 입력 맨 앞의 한 자리다. 메인 창은 App 입구(`App::route_input_steps`의 첫 줄),

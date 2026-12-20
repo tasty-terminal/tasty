@@ -2,7 +2,9 @@
 
 use egui::{Id, Key};
 
-use super::menu_test_support::{AFTER, BACK_TAB, BEHIND, Ev, KINDS, Kind, SCREEN, Window, key};
+use super::menu_test_support::{
+    AFTER, BACK_TAB, BEHIND, Ev, FILES, KINDS, Kind, SCREEN, Window, key,
+};
 use crate::intent::OpenRequest;
 use crate::model::popup_kind::PopupScope;
 
@@ -208,12 +210,24 @@ impl Next {
 struct Done {
     /// 포커스를 가진 위젯의 자리. 위젯 id에는 창마다 다른 값이 든다.
     focus: Option<egui::Rect>,
-    /// egui가 아니라 창의 명령으로 간 키와 그 수신자.
+    /// egui가 아니라 창의 명령으로 간 키와 그 수신자. 키가 한 일로는 세지 않는다.
     commands: Vec<String>,
     clicked: Vec<&'static str>,
+    /// 탐색기에서 연 것과 고른 항목.
+    opened: Vec<String>,
     file: Option<&'static str>,
     find: Option<(String, Option<usize>)>,
     palette: Option<String>,
+}
+
+impl Done {
+    /// 키가 간 곳을 빼고 화면에 남은 결과.
+    fn result(&self) -> Self {
+        Self {
+            commands: Vec::new(),
+            ..self.clone()
+        }
+    }
 }
 
 fn done(w: &Window) -> Done {
@@ -223,6 +237,7 @@ fn done(w: &Window) -> Done {
             .map(|id| w.ctx.read_response(id).expect("a drawn widget").rect),
         commands: w.commands.clone(),
         clicked: w.clicked.clone(),
+        opened: w.opened.clone(),
         file: w.selected_file(),
         find: w.find_text(),
         palette: w
@@ -249,7 +264,10 @@ fn modal(id: &'static str) -> OpenRequest {
 fn window_for(next: Next, dir: &std::path::Path) -> Window {
     let mut w = Window::explorer(dir, &TOOLS);
     match next {
-        Next::Button => w.ctx.memory_mut(|m| m.request_focus(Id::new(BEHIND[0]))),
+        Next::Button => {
+            w.select_file(FILES[1]);
+            w.ctx.memory_mut(|m| m.request_focus(Id::new(BEHIND[0])));
+        }
         Next::Files => {}
         Next::Find => {
             w.open_find();
@@ -265,17 +283,14 @@ fn window_for(next: Next, dir: &std::path::Path) -> Window {
 }
 
 /// 메뉴를 닫은 직후의 첫 키는 다음 수신자가 받아, 메뉴를 연 적이 없는 창에서와 같은 일을 한다. 닫는 사건과 첫 키는 같은
-/// 창 입구로 들어온다. `drawn`은 그 사이에 그린 패스 수다.
+/// 창 입구로 들어온다. `drawn`은 그 사이에 그린 패스 수다. 사이에 그리지 않아도 창은 앞 사건을 그린 패스 뒤에 첫 키의
+/// 수신자를 정한다.
 #[test]
 fn the_first_key_after_a_menu_closes_does_what_it_does_without_the_menu() {
     let dir = tempfile::tempdir().expect("a folder");
     let outside = egui::pos2(700.0, 600.0);
     let mut failed = Vec::new();
     let mut check = |close: Close, next: Next, first: &Ev, drawn: usize| {
-        // 같은 패스의 뒤 키는 그 패스가 닫은 메뉴의 몫이다.
-        if close == Close::RunARow && drawn == 0 {
-            return;
-        }
         let act = |w: &mut Window, events: Vec<Ev>| {
             for ev in events {
                 w.enter(ev);
@@ -291,7 +306,7 @@ fn the_first_key_after_a_menu_closes_does_what_it_does_without_the_menu() {
         idle.passes(2);
         let idle = done(&idle);
         let expected = act(&mut plain, close.without_menu(outside));
-        if expected == idle {
+        if expected.result() == idle.result() {
             failed.push(format!(
                 "{close:?} {next:?} {first:?}: the key does nothing without the menu: {idle:?}"
             ));
@@ -345,12 +360,14 @@ fn a_modal_over_the_menu_does_with_its_first_key_what_it_does_without_the_menu()
                     w.run(keys.iter().cloned());
                     w.passes(3);
                     assert!(w.state.popups.is_open(id));
+                    // 사용자가 여는 팔레트는 도구 메뉴를 대신한다.
+                    assert!(next != Next::Palette || !w.menu_open(Kind::Tools));
                     done(w)
                 };
                 let plain = || window_for(Next::Files, dir.path());
                 let idle = open(&mut plain(), &[]);
                 let expected = open(&mut plain(), std::slice::from_ref(&first));
-                if idle == expected {
+                if idle.result() == expected.result() {
                     failed.push(format!("{id} {first:?}: the key does nothing: {idle:?}"));
                 }
                 for kind in KINDS {
@@ -369,6 +386,229 @@ fn a_modal_over_the_menu_does_with_its_first_key_what_it_does_without_the_menu()
         }
     }
     assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 메뉴가 받은 키를 그리기 전에 다른 경로가 메뉴를 닫으면 그 키는 어디에서도 처리하지 않는다. 바로 뒤에 새로 누른 키는
+/// 메뉴를 연 적이 없는 창에서와 같은 일을 한다.
+#[test]
+fn a_key_of_a_menu_closed_before_it_is_drawn_does_nothing_and_the_next_key_works() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut failed = Vec::new();
+    for next in [Next::Button, Next::Files, Next::Find] {
+        for stale in [
+            key(Key::Tab),
+            BACK_TAB,
+            key(Key::ArrowUp),
+            key(Key::ArrowLeft),
+            key(Key::ArrowRight),
+            key(Key::Enter),
+            key(Key::Space),
+        ] {
+            for kind in KINDS {
+                let closed = || {
+                    let mut w = window_for(next, dir.path());
+                    w.open(kind);
+                    w.passes(12);
+                    w.watch();
+                    w.enter(stale.clone());
+                    w.close_from_outside(kind);
+                    w
+                };
+                let expected = done(&window_for(next, dir.path()));
+                let mut w = closed();
+                w.settle();
+                w.passes(2);
+                let got = done(&w);
+                if got != expected {
+                    failed.push(format!(
+                        "{kind:?} {next:?} {stale:?}: {got:?}\n    != {expected:?}"
+                    ));
+                }
+                for first in next.keys() {
+                    let mut plain = window_for(next, dir.path());
+                    plain.run([first.clone()]);
+                    plain.passes(2);
+                    let expected = done(&plain);
+                    let mut w = closed();
+                    w.run([first.clone()]);
+                    w.passes(2);
+                    let got = done(&w);
+                    if got != expected {
+                        failed.push(format!(
+                            "{kind:?} {next:?} {stale:?} then {first:?}: {got:?}\n    != {expected:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 도구 메뉴가 받은 키를 그리기 전에 팔레트가 메뉴를 대신하면, 그 키는 팔레트와 창 어디에서도 처리하지 않는다.
+#[test]
+fn a_key_of_the_tools_menu_is_not_used_by_the_palette_that_replaces_it() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let palette = || modal(Next::Palette.modal().expect("a modal"));
+    for stale in [
+        key(Key::Tab),
+        BACK_TAB,
+        key(Key::ArrowDown),
+        key(Key::Enter),
+    ] {
+        let replaced = |stale: Option<&Ev>| {
+            let mut w = window_for(Next::Button, dir.path());
+            w.open(Kind::Tools);
+            w.passes(12);
+            w.watch();
+            if let Some(stale) = stale {
+                w.enter(stale.clone());
+            }
+            w.open_popup(&palette());
+            assert!(!w.menu_open(Kind::Tools));
+            w.settle();
+            w.passes(2);
+            done(&w)
+        };
+        assert_eq!(replaced(Some(&stale)), replaced(None), "{stale:?}");
+    }
+}
+
+/// 팝업보다 나중에 그리는 버튼도 메뉴가 받은 키로 눌리지 않는다. 메뉴가 그 키를 쓰지 않은 채 열려 있거나 이미 닫혔어도
+/// 같다.
+#[test]
+fn a_key_of_the_menu_does_not_press_a_button_drawn_after_the_popups() {
+    let mut failed = Vec::new();
+    for press in [Key::Enter, Key::Space] {
+        let mut w = Window::new(&TOOLS);
+        let button = w.focus_failed_draft_button();
+        assert_eq!(w.focused(), Some(button));
+        w.press_focused(press);
+        w.settle();
+        assert!(!w.failed_draft_shown(), "{press:?} presses the button");
+        for kind in KINDS {
+            let opened = || {
+                let mut w = Window::new(&TOOLS);
+                w.focus_failed_draft_button();
+                w.open(kind);
+                w.passes(12);
+                w.run([key(Key::ArrowUp)]);
+                w.enter(key(press));
+                w
+            };
+            let mut w = opened();
+            w.close_from_outside(kind);
+            w.settle();
+            if !w.failed_draft_shown() {
+                failed.push(format!("{kind:?} {press:?} after the menu closed"));
+            }
+            // macOS의 Super(Cmd)는 egui 수식키로 온다.
+            if cfg!(not(target_os = "macos")) {
+                use winit::keyboard::ModifiersState;
+                let mut w = opened();
+                tasty_key_match::note_modifiers(&w.ctx, ModifiersState::SUPER);
+                w.settle();
+                if !w.failed_draft_shown() {
+                    failed.push(format!("{kind:?} {press:?} with Super pressed after it"));
+                }
+                tasty_key_match::note_modifiers(&w.ctx, ModifiersState::empty());
+                if w.menu_open(kind) {
+                    w.release(press);
+                    w.run([key(press)]);
+                }
+                assert_eq!(w.chosen(kind), ["Three"], "{kind:?} {press:?}");
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 팝업이 없으면 배너 버튼은 포커스가 있을 때 Enter·Space로 눌리고, 메뉴가 받은 키로는 눌리지 않는다.
+#[test]
+fn a_key_of_the_menu_does_not_press_a_banner_button() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let mut failed = Vec::new();
+    for press in [Key::Enter, Key::Space] {
+        let window = || {
+            let mut w = Window::explorer(dir.path(), &TOOLS);
+            let button = w.focus_size_sync_retry();
+            assert_eq!(w.focused(), Some(button));
+            w.take_size_sync_retries();
+            w
+        };
+        let mut w = window();
+        w.press_focused(press);
+        w.passes(2);
+        assert_eq!(w.take_size_sync_retries(), 1, "{press:?} without a popup");
+        for kind in KINDS {
+            let opened = || {
+                let mut w = window();
+                w.open(kind);
+                w.passes(12);
+                w.run([key(Key::ArrowUp)]);
+                w.enter(key(press));
+                w
+            };
+            let mut w = opened();
+            w.close_from_outside(kind);
+            w.settle();
+            if w.take_size_sync_retries() != 0 {
+                failed.push(format!("{kind:?} {press:?} after the menu closed"));
+            }
+            // macOS의 Super(Cmd)는 egui 수식키로 온다.
+            if cfg!(not(target_os = "macos")) {
+                use winit::keyboard::ModifiersState;
+                let mut w = opened();
+                tasty_key_match::note_modifiers(&w.ctx, ModifiersState::SUPER);
+                w.settle();
+                if w.take_size_sync_retries() != 0 {
+                    failed.push(format!("{kind:?} {press:?} with Super pressed after it"));
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 배너의 ⋯ 버튼은 자기 메뉴가 열려 키를 받는 동안에도 Enter·Space마다 메뉴를 여닫는다.
+#[test]
+fn the_banner_more_button_toggles_its_menu_with_every_press() {
+    let dir = tempfile::tempdir().expect("a folder");
+    for press in [Key::Enter, Key::Space] {
+        let mut w = Window::explorer(dir.path(), &TOOLS);
+        let button = w.focus_banner_more_button();
+        w.run_intents();
+        for open in [true, false, true] {
+            if w.more_menu_open() {
+                w.enter(key(press));
+            } else {
+                w.press_focused(press);
+            }
+            w.settle();
+            w.run_intents();
+            assert_eq!(w.more_menu_open(), open, "{press:?}");
+            assert_eq!(w.focused(), Some(button));
+            w.release(press);
+            w.passes(2);
+        }
+    }
+}
+
+/// 메뉴를 닫은 Esc를 뗀 패스를 egui가 두 번 그려도 egui의 Escape 눌림이 풀린다.
+#[test]
+fn the_escape_that_closed_a_menu_is_released_in_a_pass_drawn_twice() {
+    for kind in KINDS {
+        for rerun in [false, true] {
+            let mut w = Window::opened(kind, &TOOLS);
+            w.run([Ev::Escape]);
+            assert!(!w.menu_open(kind));
+            let down = |w: &Window| w.ctx.input(|i| i.key_down(Key::Escape));
+            assert!(down(&w), "{kind:?}: the Escape is still held");
+            w.rerun = rerun;
+            w.run([Ev::EscapeUp]);
+            assert!(!down(&w), "{kind:?} rerun={rerun}");
+        }
+    }
 }
 
 /// 목록이 바뀌는 시점. 활성 행을 고른 뒤 패스를 그리고 키를 주거나, 바뀐 바로 그 패스에 키가 온다.

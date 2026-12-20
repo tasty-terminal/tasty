@@ -13,6 +13,21 @@ pub(crate) fn draw(
     scale: f32,
     notice_column: NoticeColumnPlace,
 ) {
+    // 팝업 층보다 나중에 그린다. 팝업에 묶인 Enter·Space 를 팝업이 쓰지 않았어도 여기의 버튼을 누르지 않는다.
+    let takes_keys = state.surfaces_take_keys();
+    crate::adapters::ui::popup::body_keys::with_body_keys(ctx, takes_keys, || {
+        draw_waits(ctx, state, engine, rect, scale, notice_column);
+    });
+}
+
+fn draw_waits(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &EngineRead<'_>,
+    rect: PhysicalRect,
+    scale: f32,
+    notice_column: NoticeColumnPlace,
+) {
     let theme = crate::theme::theme();
     for (loading, area) in state.loading_regions(engine, rect, scale, ctx.screen_rect()) {
         let layer = egui::LayerId::new(

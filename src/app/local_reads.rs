@@ -366,6 +366,15 @@ impl LocalReads {
             std::thread::yield_now();
         }
     }
+    /// 시험에서 `poll` 이 낸 읽기를 worker 없이 부른 스레드에서 끝까지 실행한다. 결과는 다음 `poll` 이 받는다.
+    #[cfg(test)]
+    pub(crate) fn run_inline(poll: impl FnOnce(&mut ReadRequests)) {
+        let mut requests = Self::default().requests();
+        poll(&mut requests);
+        for request in requests.pending {
+            request.run(&|| {});
+        }
+    }
     pub(crate) fn reap(&mut self) {
         let mut i = 0;
         while i < self.jobs.len() {

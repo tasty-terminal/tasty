@@ -7,16 +7,19 @@ use tasty_type_geometry::length::PhysicalPx;
 use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::adapters::ui::input::edit_key::LineItem;
+use crate::adapters::ui::input::key_route::KeyReceiver;
+use crate::adapters::ui::input::shortcuts::{focused_explorer_surface_id, move_list_cursor};
 use crate::adapters::ui::popup::window_input_test_support::{PassHook, WindowInput};
 use crate::adapters::ui::{fallback_menu, tools_menu};
 use crate::gfx::gpu::edit_keys::{EditKeyOwner, EditKeyState, HeldEvent, LineEntry};
 use crate::gfx::gpu::text_selection::HeldPastes;
-use crate::intent::OpenRequest;
+use crate::intent::{DispatchedIntent, OpenRequest, UiIntent};
 use crate::model::popup_kind::PopupScope;
 use crate::platform::native_menu::MenuItem;
 use crate::plugin::manifest::ToolAction;
 use crate::plugin::tool_registry::ToolItem;
 use crate::state::RequestContext;
+use tasty_ipc::stream::StructuralOp;
 
 pub(super) const SCREEN: Vec2 = egui::vec2(1280.0, 800.0);
 /// 메뉴를 여는 자리.
@@ -29,6 +32,7 @@ const WIDGET: Vec2 = egui::vec2(20.0, 20.0);
 /// 탐색기 창의 탐색기 surface와 그 pane.
 const EXPLORER: u32 = 101;
 const EXPLORER_PANE: u32 = 10;
+const WORKSPACE: u32 = 1;
 /// 탐색기가 보이는 파일.
 pub(super) const FILES: [&str; 3] = ["apple.txt", "banana.txt", "cherry.txt"];
 const FADE_IN_PASSES: usize = 10;
@@ -120,8 +124,10 @@ pub(super) struct Window {
     pub(super) shapes: Vec<egui::Shape>,
     /// 클릭된 창 위젯의 이름.
     pub(super) clicked: Vec<&'static str>,
-    /// egui로 가지 않은 키와 창이 정한 수신자. 탐색기의 화살표·Enter는 창의 명령이 처리한다.
+    /// egui로 가지 않은 키와 창이 정한 수신자. 탐색기의 이동 키와 열기 키는 창의 명령이 처리하고 여기서도 실행한다.
     pub(super) commands: Vec<String>,
+    /// 탐색기의 열기 키가 연 것.
+    pub(super) opened: Vec<String>,
     /// 패스마다 끝난 뒤의 egui 포커스.
     pub(super) focus_log: Vec<Option<Id>>,
     /// egui가 패스마다 안에서 한 번 더 그리게 한다.
@@ -129,6 +135,8 @@ pub(super) struct Window {
     explorer: bool,
     /// 우클릭 메뉴의 라벨. 고른 항목의 이름을 되찾는다.
     labels: Vec<String>,
+    /// 생성 중인 탭의 초안이 살아 있는 동안 붙드는 창의 표지.
+    draft_view: std::sync::Arc<()>,
 }
 
 impl Window {
@@ -157,17 +165,19 @@ impl Window {
             shapes: Vec::new(),
             clicked: Vec::new(),
             commands: Vec::new(),
+            opened: Vec::new(),
             focus_log: Vec::new(),
             rerun: false,
             explorer,
             labels: Vec::new(),
+            draft_view: std::sync::Arc::default(),
         };
         window.set_tools(tools);
         window.pass();
         window
     }
 
-    /// 포커스 surface가 `dir`의 [`FILES`]를 보이는 탐색기인 창.
+    /// 포커스 surface가 `dir`의 [`FILES`]를 그리드로 보이는 탐색기인 창. 그리드에서는 좌우 화살표도 고른 항목을 옮긴다.
     pub(super) fn explorer(dir: &std::path::Path, tools: &[&str]) -> Self {
         use tasty_core::DomainEvent as E;
         for name in FILES {
@@ -180,7 +190,7 @@ impl Window {
                 index: 0,
             },
             E::WorkspaceCreated {
-                id: 1,
+                id: WORKSPACE,
                 name: "workspace".into(),
                 category: 0,
                 index: 0,
@@ -202,17 +212,18 @@ impl Window {
             crate::state::tests::test_state_from_model(crate::state::tests::test_model(events));
         session.install_surface_object(
             EXPLORER,
-            Box::new(crate::model::ExplorerPanel::new(EXPLORER, dir.into())),
+            Box::new(crate::model::ExplorerPanel::new_with_mode(
+                EXPLORER,
+                dir.into(),
+                crate::model::ExplorerViewMode::Grid,
+            )),
         );
         let mut window = Self::with_scene((state, session), true, tools);
-        // 폴더 읽기는 worker가 한다.
-        let mut reads = crate::app::local_reads::LocalReads::default();
-        for _ in 0..4000 {
-            reads.drive(|requests| window.state.explorer_views.poll_local_reads(requests));
-            if !window.view().shown_entries().is_empty() {
-                break;
-            }
-            tasty_utils::time::sleep(std::time::Duration::from_millis(1));
+        // 첫 조회가 낸 폴더 읽기를 이 스레드에서 끝내고, 둘째 조회가 그 결과를 받는다.
+        for _ in 0..2 {
+            crate::app::local_reads::LocalReads::run_inline(|requests| {
+                window.state.explorer_views.poll_local_reads(requests);
+            });
         }
         window.passes(2);
         assert_eq!(window.view().shown_entries().len(), FILES.len());
@@ -237,8 +248,27 @@ impl Window {
         assert_eq!(self.focused(), self.view().find_field_id());
     }
 
-    /// 탐색기에서 고른 파일의 이름.
+    /// 탐색기에서 `name` 파일을 고른다.
+    pub(super) fn select_file(&mut self, name: &str) {
+        let entries = self.view().shown_entries();
+        let path = entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .expect("the file is shown")
+            .path
+            .clone();
+        self.state
+            .explorer_views
+            .get_mut(EXPLORER)
+            .expect("the explorer is drawn")
+            .select_only(&path);
+    }
+
+    /// 탐색기에서 고른 파일의 이름. 상위 폴더 줄이면 `..`이다.
     pub(super) fn selected_file(&self) -> Option<&'static str> {
+        if self.view().selected.parent {
+            return Some("..");
+        }
         let path = self.view().selected_paths_text()?;
         FILES.into_iter().find(|name| path.ends_with(name))
     }
@@ -318,13 +348,153 @@ impl Window {
         window
     }
 
+    /// 사용자의 열기 요청으로 팝업을 연다. 그리지는 않는다.
     pub(super) fn open_popup(&mut self, request: &OpenRequest) {
-        // intent-exempt: 이 시험 창에는 Intent 큐를 처리하는 App이 없어 팝업을 직접 연다.
+        self.intent(UiIntent::OpenPopup(request.clone()).from_user_shortcut("test"));
+        assert!(self.state.popups.is_open(request.id), "the popup opens");
+    }
+
+    /// 다른 경로(IPC 등)의 요청으로 메뉴를 닫는다. 그리지는 않는다.
+    pub(super) fn close_from_outside(&mut self, kind: Kind) {
+        self.intent(UiIntent::ClosePopup { id: kind.popup() }.from_agent_ipc());
+        assert!(!self.menu_open(kind));
+    }
+
+    fn intent(&mut self, intent: DispatchedIntent) {
+        let mut engine = self.session.borrow_mut();
+        crate::intent::popup::handle(&mut self.state, &mut engine, &intent);
+        self.dirty = true;
+    }
+
+    /// 만들지 못한 새 탭의 안내를 띄우고 그 닫기 버튼에 egui 포커스를 둔다. 버튼의 위젯 id를 돌려준다. 안내는 팝업보다
+    /// 나중에 그린다.
+    pub(super) fn focus_failed_draft_button(&mut self) -> Id {
+        let draft = {
+            let engine = self.session.borrow_mut();
+            let read = engine.read();
+            let anchor = self.state.focused_surface_id(&read).expect("a surface");
+            let op = StructuralOp::NewTab {
+                anchor_surface_id: anchor,
+                surface_kind: "terminal".into(),
+                params: serde_json::json!({}),
+                inherit_cwd: None,
+            };
+            let pending = &mut self.state.attach_pending;
+            let draft = pending
+                .begin_local(
+                    &read,
+                    &self.state.navigation,
+                    &op,
+                    std::sync::Arc::downgrade(&self.draft_view),
+                    std::time::Instant::now(),
+                    false,
+                )
+                .expect("a draft of the tab");
+            pending.settle_local(draft, None, true);
+            draft
+        };
+        self.passes(3);
+        let at = self.row_center(crate::i18n::t("attach.pending.dismiss_error"));
+        let layer = egui::LayerId::new(egui::Order::Middle, Id::new(("attach_draft", draft.0)));
+        self.focus_widget(layer, at)
+    }
+
+    /// `layer`에서 `at`에 있는 위젯에 egui 포커스를 둔다. 위젯 id를 돌려준다.
+    fn focus_widget(&mut self, layer: egui::LayerId, at: Pos2) -> Id {
+        let widget = self
+            .ctx
+            .viewport(|v| {
+                v.prev_pass
+                    .widgets
+                    .get_layer(layer)
+                    .filter(|w| w.sense.is_focusable() && w.rect.contains(at))
+                    .last()
+                    .map(|w| w.id)
+            })
+            .expect("a focusable widget is drawn there");
+        self.ctx.memory_mut(|m| m.request_focus(widget));
+        self.passes(2);
+        widget
+    }
+
+    /// 원격 크기 맞춤 실패 배너를 띄우고 그 다시 시도 버튼에 egui 포커스를 둔다. 배너는 팝업보다 나중에 그린다.
+    pub(super) fn focus_size_sync_retry(&mut self) -> Id {
+        use crate::adapters::ui::attach_size_sync::SizeSyncFailure;
+        let failure = SizeSyncFailure {
+            origin: tasty_model::banner_kind::BannerOrigin::User,
+            surfaces: vec![EXPLORER],
+            retrying: false,
+        };
+        self.state
+            .attach_size_syncs
+            .replace(std::iter::once((WORKSPACE, failure)).collect());
+        self.passes(3);
+        let at = self.row_center(crate::i18n::t("remote.size_sync.retry"));
+        self.focus_widget(Self::banner_layer(), at)
+    }
+
+    /// 배너의 크기 맞춤을 다시 시도한 횟수. 세면 비운다.
+    pub(super) fn take_size_sync_retries(&mut self) -> usize {
+        use crate::intent::{AttachSizeSyncAction, Intent};
+        let retry = |intent: &DispatchedIntent| {
+            matches!(
+                intent.body,
+                Intent::AttachSizeSync(AttachSizeSyncAction::Retry { .. })
+            )
+        };
+        let intents = self.state.take_pending_intents();
+        intents.iter().filter(|intent| retry(intent)).count()
+    }
+
+    /// 마우스 캡처 배너를 띄우고 포인터를 올려 ⋯ 버튼에 egui 포커스를 둔다.
+    pub(super) fn focus_banner_more_button(&mut self) -> Id {
+        use crate::adapters::ui::banner::{BannerKey, BannerScope, BannerState, defs};
+        let id = defs::BANNER_MOUSE_CAPTURE;
+        let scope = BannerScope::Surface(EXPLORER);
+        self.state
+            .banners
+            .push(BannerState::persistent(id, scope.clone()));
+        self.passes(2);
+        let card = self
+            .state
+            .banners
+            .card_rect(&scope, &BannerKey::Host(id))
+            .expect("the banner is drawn");
+        self.point(card.center());
+        self.passes(2);
+        let th = crate::theme::theme();
+        let close = card.right() - th.spacing_sm.value();
+        let more = close - th.banner_more_reserve().value() * 0.75;
+        let top = card.top() + th.banner_padding_y().value() + 12.0;
+        self.focus_widget(Self::banner_layer(), egui::pos2(more, top))
+    }
+
+    fn banner_layer() -> egui::LayerId {
+        egui::LayerId::new(egui::Order::Foreground, Id::new("banner_layer"))
+    }
+
+    /// 배너의 더보기 메뉴가 열려 있는지.
+    pub(super) fn more_menu_open(&self) -> bool {
+        use crate::adapters::ui::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID;
         self.state
             .popups
-            .open_request(request, true)
-            .expect("the popup opens");
-        self.dirty = true;
+            .is_open(MOUSE_CAPTURE_BANNER_MENU_POPUP_ID)
+    }
+
+    /// 그리기가 낸 요청을 창처럼 패스 뒤에 처리한다.
+    pub(super) fn run_intents(&mut self) {
+        for intent in self.state.take_pending_intents() {
+            self.intent(intent);
+        }
+    }
+
+    /// 만들지 못한 새 탭의 안내가 남아 있는지.
+    pub(super) fn failed_draft_shown(&self) -> bool {
+        self.state
+            .attach_pending
+            .entries
+            .iter()
+            .any(|entry| entry.failed)
     }
 
     pub(super) fn menu_open(&self, kind: Kind) -> bool {
@@ -347,6 +517,30 @@ impl Window {
             .into_iter()
             .map(|(_, rect)| rect)
             .collect()
+    }
+
+    /// 팝업에 묶이지 않은 키가 egui 포커스 위젯에 간다.
+    pub(super) fn press_focused(&mut self, key: Key) {
+        self.input.queue_mut().push(Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        self.dirty = true;
+    }
+
+    /// 누르고 있던 키를 뗀다. 떼지 않고 다시 누르면 egui가 되풀이로 본다.
+    pub(super) fn release(&mut self, key: Key) {
+        self.input.queue_mut().push(Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        self.settle();
     }
 
     /// 창 입구에 온 사건 하나.
@@ -389,6 +583,28 @@ impl Window {
                         KeyDecision::Current => None,
                     };
                     self.commands.push(format!("{key:?} {receiver:?}"));
+                    if matches!(receiver, Some(KeyReceiver::Shortcut { .. }))
+                        && let Some(sid) = focused_explorer_surface_id(&self.state, &read)
+                    {
+                        let bindings = &read.settings.keybindings;
+                        let matches = |id: &str| {
+                            bindings.get_bindings(id).is_some_and(|bound| {
+                                tasty_key_match::binding_matches_egui(bound, key, modifiers, false)
+                            })
+                        };
+                        if matches("explorer_open") {
+                            let actions = self
+                                .state
+                                .explorer_views
+                                .get(sid)
+                                .expect("the explorer is drawn")
+                                .open_selected_actions();
+                            self.opened
+                                .extend(actions.iter().map(|action| format!("{action:?}")));
+                        } else {
+                            move_list_cursor(&mut self.state, sid, matches);
+                        }
+                    }
                 }
             }
             Ev::Char(c) => {
@@ -478,6 +694,14 @@ impl Window {
                             crate::adapters::ui::draw_egui_panels(ctx, state, &read, &panes, 1.0);
                         });
                         crate::adapters::ui::draw_popups(ctx, state, &read, &panes, terminal, 1.0);
+                        crate::adapters::ui::attach_loading::draw(
+                            ctx,
+                            state,
+                            &read,
+                            terminal,
+                            1.0,
+                            Default::default(),
+                        );
                         egui::Area::new(Id::new("menu_test_after_area"))
                             .fixed_pos(Pos2::ZERO)
                             .show(ctx, |ui| widget(ui, AFTER, WIDGET.x * 5.0));
@@ -627,6 +851,7 @@ impl Window {
     pub(super) fn watch(&mut self) {
         self.clicked.clear();
         self.commands.clear();
+        self.opened.clear();
         self.focus_log.clear();
     }
 

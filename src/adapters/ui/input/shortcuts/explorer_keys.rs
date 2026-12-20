@@ -118,6 +118,21 @@ fn matched_list_step(matches: impl Fn(&str) -> bool) -> Option<(Step, bool)> {
     })
 }
 
+/// `matches`가 고른 이동 바인딩으로 탐색기 `sid`의 현재 항목을 옮긴다. 이동 바인딩이 아니면 `None`이고, 영역 선택
+/// 중이라 옮기지 않았으면 `Some(false)`다.
+pub(crate) fn move_list_cursor(
+    state: &mut crate::state::MainViewState,
+    sid: u32,
+    matches: impl Fn(&str) -> bool,
+) -> Option<bool> {
+    let (step, extend) = matched_list_step(matches)?;
+    let view = state
+        .explorer_views
+        .get_mut(sid)
+        .filter(|view| !view.marquee.active());
+    Some(view.map(|view| view.move_cursor(step, extend)).is_some())
+}
+
 /// egui 가 무언가를 끄는 중인지. 그동안 Esc 는 끌기 취소에 쓰이므로 선택 해제가 받지 않는다.
 pub(crate) fn egui_dragging(ctx: &egui::Context) -> bool {
     egui::DragAndDrop::has_any_payload(ctx) || ctx.dragged_id().is_some()
@@ -202,14 +217,10 @@ impl MainView {
         if commands.has("explorer_clear_selection") {
             return self.explorer_key_clear_selection(sid);
         }
-        let Some((step, extend)) = matched_list_step(|id| commands.has(id)) else {
+        let Some(moved) = move_list_cursor(&mut self.state, sid, |id| commands.has(id)) else {
             return false;
         };
-
-        if let Some(view) = self.state.explorer_views.get_mut(sid)
-            && !view.marquee.active()
-        {
-            view.move_cursor(step, extend);
+        if moved {
             self.mark_dirty();
         }
         true

@@ -11,6 +11,9 @@
 //! 오면 그 키 자리에서 끊는다(`cut_key_frame`). 몫은 egui 패스마다 앞에서 하나씩
 //! 꺼낸다. 몫마다 결속과 넘길 Esc 가 따로 있어 창 게이트는 지금 받는 몫(`bound_input_key_owner`)을, 그리기는 그
 //! 그리기 몫(`frame_bound_key_owner`)을 읽는다. 한 패스에 끊는 자리 수에는 제한이 없다.
+//!
+//! egui 가 같은 `run` 안에서 패스를 다시 돌려도 몫은 한 번만 꺼낸다. 패스를 열 때(`begin_key_pass`)부터 닫을 때
+//! (`close_key_pass`)까지 그리기는 같은 몫을 읽고, 뒤 몫은 다음 패스에 남는다.
 
 use super::body_keys::HandedEscape;
 use super::focus::PopupNode;
@@ -120,8 +123,10 @@ pub(crate) struct KeySlots {
     frame: Option<FrameKeys>,
     /// 이번 프레임 키 주인에게 넘길 Esc 사건. 키 주인을 정할 때 옮긴다.
     frame_escape: HandedEscape,
-    /// 지금 패스가 자기 몫을 꺼냈는지. 패스를 닫을 때(`close_key_pass`) 꺼내지 않은 몫을 꺼내 버린다.
-    pass_taken: bool,
+    /// 패스를 열었고(`begin_key_pass`) 아직 닫지 않았는지.
+    pass_open: bool,
+    /// 지금 패스가 꺼낸 몫의 결속. 패스를 닫을 때(`close_key_pass`) 꺼내지 않은 몫을 꺼내 버린다.
+    pass_bound: Option<Option<Bound>>,
     /// 지금 받는 첫 몫에 egui 로 보내지 않은 Esc 뗌이 왔다.
     escape_released: bool,
     /// 이번 패스 몫에 egui 로 보내지 않은 Esc 뗌이 왔다. 패스를 닫을 때 egui 의 Escape 눌림을 푼다.
@@ -281,6 +286,8 @@ impl PopupManager {
     /// egui 패스를 시작한다. `escape_held` 는 직전 패스 끝의 Escape 눌림 상태다. 이 패스 몫으로 넘길 Esc 의 반복
     /// 판정은 이 값에서 시작한다(앞 몫의 누름·뗌을 반영한 값이라 끊은 뒤 몫도 egui 와 같은 출발점이다).
     pub(crate) fn begin_key_pass(&mut self, escape_held: bool) {
+        self.keys.pass_open = true;
+        self.keys.pass_bound = None;
         self.keys.escape.start_from(escape_held);
     }
 
@@ -343,53 +350,68 @@ impl PopupManager {
         })
     }
 
-    /// 이번 그리기 몫의 결속. 그리기 중 읽는다(끊은 뒤 몫은 다음 그리기 것이다).
+    /// 열린 패스가 이미 꺼낸 몫의 결속. 그 패스의 남은 그리기가 읽는다.
+    fn drawn_binding(&self) -> Option<Option<Bound>> {
+        self.keys.pass_bound.filter(|_| self.keys.pass_open)
+    }
+
+    /// 이번 그리기 몫의 결속. 그리기 중 읽는다(끊은 뒤 몫은 다음 그리기 것이다). 팝업 층이 몫을 꺼낸 뒤에도 패스를
+    /// 닫을 때까지 같은 값이다.
     pub(crate) fn frame_bound_key_owner(&self) -> Option<PopupNode> {
-        Bound::popup(self.keys.bound)
+        Bound::popup(self.drawn_binding().unwrap_or(self.keys.bound))
+    }
+
+    /// 이번 그리기 몫이 묶인 팝업이 이미 닫혔는지. 그 몫의 키는 어디에서도 처리하지 않는다.
+    pub(crate) fn frame_key_owner_closed(&self) -> bool {
+        self.frame_bound_key_owner().is_some_and(|node| match node {
+            PopupNode::Host(iid) => self.instance(iid).is_none(),
+            PopupNode::Plugin(id) => self.plugin_node_key(id).is_none(),
+        })
     }
 
     /// 이번 그리기 몫이 결속됐는지와 그 팝업. `Some(None)`이면 그 몫의 키는 팝업이 아닌 포커스 노드가 받았다.
     pub(crate) fn frame_binding(&self) -> Option<Option<PopupNode>> {
-        self.keys.bound.map(|bound| Bound::popup(Some(bound)))
+        self.drawn_binding()
+            .unwrap_or(self.keys.bound)
+            .map(|bound| Bound::popup(Some(bound)))
     }
 
     /// 이번 프레임 키 주인을 정해 이번 그리기에 남긴다. 창이 묶은 값이 있으면 그것이고, 없으면 `live`(이번
-    /// 프레임 범위·표시 판정 뒤 host·plugin 후보로 정한 값)다.
+    /// 프레임 범위·표시 판정 뒤 host·plugin 후보로 정한 값)다. 같은 패스를 다시 그리면 이미 꺼낸 몫의 결속으로 정하고,
+    /// 아직 아무도 읽지 않은 넘길 Esc 도 그대로 둔다.
     pub(crate) fn decide_frame_keys(&mut self, live: Option<PopupKeyOwner>) -> FrameKeys {
-        // 넘길 Esc 는 창이 묶은 주인 것이다. 묶인 값이 없는 프레임에는 넘길 Esc 도 없다.
-        let (bound, escape) = self.take_pass_segment();
-        let keys = match bound {
-            Some(Bound::Popup(PopupNode::Host(iid))) => {
-                self.keys.frame_escape = escape;
-                FrameKeys {
-                    owner: Some(PopupKeyOwner::Host),
-                    host: Some(iid),
-                    bound: true,
-                }
-            }
-            Some(Bound::Popup(PopupNode::Plugin(id))) => {
-                self.keys.frame_escape = escape;
-                FrameKeys {
-                    owner: Some(PopupKeyOwner::Plugin(id)),
-                    host: None,
-                    bound: true,
-                }
-            }
-            Some(Bound::NoPopup) => {
-                self.keys.frame_escape = HandedEscape::default();
-                FrameKeys::default()
-            }
+        let bound = match self.drawn_binding() {
+            Some(bound) => bound,
             None => {
-                self.keys.frame_escape = HandedEscape::default();
-                FrameKeys {
-                    owner: live,
-                    host: match live {
-                        Some(PopupKeyOwner::Host) => self.host_key_owner().map(|p| p.instance),
-                        _ => None,
-                    },
-                    bound: false,
-                }
+                let (bound, escape) = self.take_pass_segment();
+                // 넘길 Esc 는 창이 묶은 주인 것이다. 묶인 값이 없는 프레임에는 넘길 Esc 도 없다.
+                self.keys.frame_escape = match bound {
+                    Some(Bound::Popup(_)) => escape,
+                    _ => HandedEscape::default(),
+                };
+                bound
             }
+        };
+        let keys = match bound {
+            Some(Bound::Popup(PopupNode::Host(iid))) => FrameKeys {
+                owner: Some(PopupKeyOwner::Host),
+                host: Some(iid),
+                bound: true,
+            },
+            Some(Bound::Popup(PopupNode::Plugin(id))) => FrameKeys {
+                owner: Some(PopupKeyOwner::Plugin(id)),
+                host: None,
+                bound: true,
+            },
+            Some(Bound::NoPopup) => FrameKeys::default(),
+            None => FrameKeys {
+                owner: live,
+                host: match live {
+                    Some(PopupKeyOwner::Host) => self.host_key_owner().map(|p| p.instance),
+                    _ => None,
+                },
+                bound: false,
+            },
         };
         self.keys.frame = Some(keys);
         keys
@@ -438,8 +460,8 @@ impl PopupManager {
     /// 이번 패스의 몫(결속·넘길 Esc)을 꺼낸다. 끊은 뒤 첫 몫이 다음 패스의 몫이 된다. 이번 몫이 egui 입력 큐에서
     /// 빠졌으므로 남은 몫의 자리와 넘길 Esc 의 자리를 그만큼 앞당긴다.
     fn take_pass_segment(&mut self) -> (Option<Bound>, HandedEscape) {
-        self.keys.pass_taken = true;
         let bound = self.keys.bound.take();
+        self.keys.pass_bound = Some(bound);
         let escape = std::mem::take(&mut self.keys.escape);
         self.keys.pass_escape_released = std::mem::take(&mut self.keys.escape_released);
         self.keys.escape_loaded = false;
@@ -473,10 +495,11 @@ impl PopupManager {
     /// 패스와 몫이 하나씩 짝을 이룬다. 이번 패스의 키 주인과 남은 넘길 Esc 도 비운다. 이 몫에 egui 로 보내지 않은 Esc
     /// 뗌이 왔으면 참이다(호출자가 egui 의 Escape 눌림을 푼다).
     pub(crate) fn close_key_pass(&mut self) -> bool {
-        if !self.keys.pass_taken {
+        if self.keys.pass_bound.is_none() {
             drop(self.take_pass_segment());
         }
-        self.keys.pass_taken = false;
+        self.keys.pass_open = false;
+        self.keys.pass_bound = None;
         self.keys.frame = None;
         self.keys.frame_escape = HandedEscape::default();
         std::mem::take(&mut self.keys.pass_escape_released)
@@ -557,3 +580,7 @@ impl InputCuts {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "frame_keys_tests.rs"]
+mod tests;
