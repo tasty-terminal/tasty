@@ -16,9 +16,6 @@
 //! mode = "inherit"
 //! source = "clipboard.copy"
 //! ```
-//!
-//! 옛 파일에 남은 `[grants."<id>"]` 표는 읽지 않는다. 저장은 바뀐 칸만 고쳐 쓰므로 그 표는
-//! 지우지 않고 그대로 둔다. 플러그인 권한 허가는 더 이상 동작에 쓰이지 않는다.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -265,15 +262,15 @@ mod tests {
         assert!(!cfg.clear_removed_builtins());
     }
 
-    /// 옛 `[grants]` 표가 남아 있어도 읽기를 거절하지 않고 다른 칸은 그대로 읽는다.
+    /// 모르는 표가 있어도 읽기를 거절하지 않고 다른 칸은 그대로 읽는다.
     #[test]
-    fn leftover_grants_section_is_ignored() {
+    fn unknown_table_is_ignored() {
         let s = r#"
             [disabled]
             ids = ["com.example.y"]
 
-            [grants."com.example.x"]
-            granted = ["fs.read", "surface.write"]
+            [foreign."com.example.x"]
+            values = ["a", "b"]
         "#;
         let cfg: PluginsConfig = toml::from_str(s).unwrap();
         assert!(cfg.is_disabled("com.example.y"));

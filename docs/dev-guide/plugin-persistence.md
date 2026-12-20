@@ -1,6 +1,6 @@
 # Plugin 설정과 신뢰 기록의 파일 경계
 
-`plugins.toml`은 비활성·builtin 제거 표시, 명령별 단축키를 저장한다. 파일에 다른 표(예: `[grants]`)가 있어도 읽지 않고 그대로 둔다. `known-plugins.toml`은 공개 키와 미인증 선택을 기록한다. 두 파일 사이의 transaction은 없다. [Plugin 런타임](plugin-runtime.md)의 프로세스·세대 소유권은 저장 요청과 별도로 유지한다.
+`plugins.toml`은 비활성·builtin 제거 표시, 명령별 단축키를 저장한다. 파일에 다른 표가 있어도 읽지 않고 그대로 둔다. `known-plugins.toml`은 공개 키와 미인증 선택을 기록한다. 두 파일 사이의 transaction은 없다. [Plugin 런타임](plugin-runtime.md)의 프로세스·세대 소유권은 저장 요청과 별도로 유지한다.
 
 ## 읽기·병합·교체
 

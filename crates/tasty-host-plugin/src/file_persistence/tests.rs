@@ -17,10 +17,10 @@ fn entry(n: u8) -> KnownPluginEntry {
 fn independent_config_updates_merge_latest_ids_shortcuts_and_foreign_tables() {
     let home = tempfile::tempdir().unwrap();
     let path = home.path().join_local("plugins.toml");
-    // 옛 `[grants]` 표는 읽지 않지만 저장해도 지우지 않는다.
+    // 모르는 표는 읽지 않지만 저장해도 지우지 않는다.
     std::fs::write(
         &path,
-        "[foreign]\nvalue='keep'\n[grants.one]\ngranted=['fs.read']\n",
+        "[foreign]\nvalue='keep'\n[other.one]\nitems=['first']\n",
     )
     .unwrap();
     let a = PluginsConfig::load_from(path.clone());
@@ -43,10 +43,7 @@ fn independent_config_updates_merge_latest_ids_shortcuts_and_foreign_tables() {
     ));
     let table = document::read(&path).unwrap();
     assert_eq!(table["foreign"]["value"].as_str(), Some("keep"));
-    assert_eq!(
-        table["grants"]["one"]["granted"][0].as_str(),
-        Some("fs.read")
-    );
+    assert_eq!(table["other"]["one"]["items"][0].as_str(), Some("first"));
 }
 #[test]
 fn same_field_external_edit_is_a_conflict_and_invalid_original_stays_protected() {
@@ -251,7 +248,7 @@ fn trust_rollback_targets_its_owned_path_and_never_clobbers_a_later_choice() {
 fn config_and_trust_edits_preserve_comments_unknown_fields_and_inline_tables() {
     let home = tempfile::tempdir().unwrap();
     let config = home.path().join_local("plugins.toml");
-    std::fs::write(&config,"# heading\n[grants.p] # granted tools\ngranted = ['fs.read'] # caller comment\nfuture = { nested = 7 } # foreign\n\n[foreign]\nvalue = 'keep' # formatting\n").unwrap();
+    std::fs::write(&config,"# heading\n[other.p] # table comment\nitems = ['first'] # caller comment\nfuture = { nested = 7 } # foreign\n\n[foreign]\nvalue = 'keep' # formatting\n").unwrap();
     let before = PluginsConfig::load_from(config.clone());
     let mut after = before.clone();
     after.disable("p");
@@ -262,7 +259,7 @@ fn config_and_trust_edits_preserve_comments_unknown_fields_and_inline_tables() {
     let text = std::fs::read_to_string(config).unwrap();
     for comment in [
         "# heading",
-        "# granted tools",
+        "# table comment",
         "# caller comment",
         "future = { nested = 7 } # foreign",
         "value = 'keep' # formatting",
@@ -304,14 +301,14 @@ fn explicit_commands_override_stale_cache_noops_without_losing_other_actors() {
     let enable = ConfigUpdate::between(&cached, &cached)
         .unwrap()
         .with_enabled_intent("p", true);
-    std::fs::write(&path, "# external\n[disabled]\nids=['p','other']\n[grants.p]\ngranted=['fs.read','fs.write']\n[foreign]\nvalue=7\n").unwrap();
+    std::fs::write(&path, "# external\n[disabled]\nids=['p','other']\n[other.p]\nitems=['first','second']\n[foreign]\nvalue=7\n").unwrap();
     let committed = enable.execute().unwrap();
     assert!(!committed.is_disabled("p"));
     assert!(committed.is_disabled("other"));
     let raw = std::fs::read_to_string(path).unwrap();
     assert!(raw.contains("# external"));
     assert!(raw.contains("value=7"));
-    assert!(raw.contains("granted=['fs.read','fs.write']"));
+    assert!(raw.contains("items=['first','second']"));
 }
 
 #[test]
@@ -323,7 +320,7 @@ fn explicit_restore_uses_latest_and_cannot_coalesce() {
     let restore = plain().with_restore_builtins_intent(&[], true);
     assert!(restore.clone().coalesce(plain()).is_err());
     assert!(plain().coalesce(restore.clone()).is_err());
-    std::fs::write(&path, "[removed_builtins]\nids=['external']\n[grants.p]\ngranted=['fs.write']\n[grants.other]\ngranted=['fs.read']\n").unwrap();
+    std::fs::write(&path, "[removed_builtins]\nids=['external']\n[other.p]\nitems=['first']\n[other.q]\nitems=['second']\n").unwrap();
     let config = restore.execute().unwrap();
     assert!(config.removed_builtins.ids.is_empty());
 }

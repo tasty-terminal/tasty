@@ -49,13 +49,13 @@ command = "refused-bin"
     dir
 }
 
-/// 같은 ID의 비활성 표시·grant와 다른 플러그인의 기록이 있는 홈.
+/// 같은 ID의 비활성 표시·모르는 표와 다른 플러그인의 기록이 있는 홈.
 fn seeded_home() -> TempHome {
     let home = TempHome::new();
     std::fs::write(
         home.dir.path().join_local("plugins.toml"),
         format!(
-            "[disabled]\nids = [\"{ID}\"]\n\n[grants.\"{ID}\"]\ngranted = [\"fs.read\"]\n\n[grants.\"com.example.other\"]\ngranted = [\"network\"]\n"
+            "[disabled]\nids = [\"{ID}\"]\n\n[foreign.\"{ID}\"]\nitems = [\"first\"]\n\n[foreign.\"com.example.other\"]\nitems = [\"second\"]\n"
         ),
     )
     .expect("plugins.toml");
