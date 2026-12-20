@@ -76,6 +76,7 @@ pub fn handle_invoke(
             window_id.clone(),
             params["origin"] == "user",
         ));
+        crate::adapters::ui::tools_menu::note_plugin_tool(state, &item);
         return JsonRpcResponse::success(id, json!({"invoked":key}));
     }
     let read = engine.read();

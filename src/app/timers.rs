@@ -46,6 +46,9 @@ pub(crate) enum Tick {
     /// mirror 크기 요청 중 가장 이른 응답 마감에 깨운다. 마감 처리는 poll_attach_resize_sync가 한다.
     #[cfg(feature = "gui")]
     AttachResizeAck,
+    /// 쓰로틀로 미룬 surface.resized 중 가장 이른 발행 시각에 깨운다. 발행은 dispatch_pending_host_events가 한다.
+    #[cfg(feature = "gui")]
+    SurfaceResizeEvents,
     /// 접근 시 정리를 보완해 요청이 없어도 TTL이 지난 headless PTY를 회수한다.
     PtySweep,
     /// 다음 청크가 오지 않아도 만료한 업로드를 정리한다.
@@ -288,6 +291,26 @@ pub(crate) fn sync_attach_resize_timer(
             Precision::Strict,
         ),
         None => hub.cancel(Tick::AttachResizeAck),
+    }
+}
+
+/// 미룬 크기가 없으면 취소한다. 끌기가 멈춰 더 그리지 않아도 마지막 크기를 내려고 건다.
+#[cfg(feature = "gui")]
+pub(crate) fn sync_surface_resize_events_timer(
+    hub: &mut TimerHub<Tick>,
+    next_due: Option<Instant>,
+    now: Instant,
+) {
+    match next_due {
+        Some(at) => arm_derived(
+            hub,
+            Tick::SurfaceResizeEvents,
+            at,
+            now,
+            crate::runtime::surface_sizes::RESIZE_EVENT_INTERVAL,
+            Precision::Strict,
+        ),
+        None => hub.cancel(Tick::SurfaceResizeEvents),
     }
 }
 
@@ -718,6 +741,21 @@ mod tests {
         assert!(hub.is_registered(Tick::Busy));
         assert!(hub.is_registered(Tick::AttachView));
         assert!(hub.is_registered(Tick::WorkflowGraph(7)));
+    }
+
+    /// 미룬 크기의 발행 시각에 깨고, 미룬 크기가 없으면 깨우지 않는다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_waiting_surface_size_wakes_the_loop_once_it_is_due() {
+        let t0 = Instant::now();
+        let mut hub = TimerHub::new();
+        sync_surface_resize_events_timer(&mut hub, None, t0);
+        assert!(hub.next_deadline().is_none());
+        let due = t0 + Duration::from_millis(90);
+        sync_surface_resize_events_timer(&mut hub, Some(due), t0);
+        assert_eq!(hub.next_deadline(), Some(due));
+        sync_surface_resize_events_timer(&mut hub, None, t0);
+        assert!(!hub.is_registered(Tick::SurfaceResizeEvents));
     }
 
     #[cfg(feature = "gui")]

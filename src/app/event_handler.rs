@@ -570,6 +570,8 @@ impl ApplicationHandler<AppEvent> for App {
                 Tick::Reconnect(_) | Tick::ExplorerPoll => {}
                 // 아래 poll_attach_resize_sync가 마감을 처리한다.
                 Tick::AttachResizeAck => {}
+                // 아래 dispatch_pending_host_events가 미룬 크기를 낸다.
+                Tick::SurfaceResizeEvents => {}
                 // 아래의 메뉴 폴링이 실행되도록 깨운다.
                 Tick::NativeMenu => {}
                 // Linux의 별도 WebView 이벤트 큐를 확인하도록 깨운다.
@@ -705,6 +707,8 @@ impl ApplicationHandler<AppEvent> for App {
         self.sync_surface_poll_timers(now);
 
         self.sync_reconnect_timers(now);
+
+        self.sync_surface_resize_events_timer(std::time::Instant::now());
 
         self.flush_pending_pty_resizes();
 
@@ -1636,7 +1640,11 @@ impl App {
         };
         self.plugin_window_closed(id);
         if let Some(main_box) = crate::view::unbox_main(removed) {
+            let engine = self.engines.of_window(id);
             self.retire_main_window(id, main_box);
+            if let Some(engine) = engine {
+                self.publish_before_window_close(engine);
+            }
         }
         let scripts = self.autofire_scripts();
         if let Some(mgr) = self.plugin_manager.as_mut() {

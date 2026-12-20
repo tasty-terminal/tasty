@@ -314,6 +314,10 @@ impl RequestContext {
                                     surface_id: region.id,
                                     cols,
                                     rows,
+                                    size_px: (
+                                        region.rect.width.value().round() as u32,
+                                        region.rect.height.value().round() as u32,
+                                    ),
                                     drawn,
                                 },
                             ));

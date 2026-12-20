@@ -2,7 +2,12 @@
 
 use tasty_ipc::ipc_namespace::IpcNamespaceRegistry;
 
+use tasty_plugin_protocol::events::payloads::{
+    ExtensionActivated, ExtensionConflict, ExtensionPending,
+};
+
 use super::{PluginManager, PluginPackage};
+use crate::extension_registry::ExtensionNotice;
 
 const NAMESPACES_WHAT: &str = "the plugin IPC namespace table";
 static NAMESPACES_POISON_REPORTED: std::sync::atomic::AtomicBool =
@@ -110,6 +115,64 @@ impl PluginManager {
         let fresh = self.freshly_computed_extensions();
         self.extensions = fresh;
         self.recompute_shared_tables();
+        self.announce_extension_changes();
+    }
+
+    /// 앞 계산과 달라진 확장 상태만 id 순으로 알린다. 모든 설치·설정 변경이 재계산을 지나므로 경로마다
+    /// 따로 알리지 않는다.
+    fn announce_extension_changes(&mut self) {
+        let now: std::collections::BTreeMap<String, ExtensionNotice> = self
+            .packages
+            .iter()
+            .filter_map(|package| {
+                let id = &package.manifest.id;
+                let target = &package.manifest.extends.as_ref()?.plugin_id;
+                let state = self.extensions.state(id)?;
+                Some((id.clone(), ExtensionNotice::of(state, target)))
+            })
+            .collect();
+        if now == self.extension_notices {
+            return;
+        }
+        let before = std::mem::replace(&mut self.extension_notices, now.clone());
+        for (extension_id, notice) in now {
+            if before.get(&extension_id) == Some(&notice) {
+                continue;
+            }
+            let scope = tasty_plugin_protocol::EventScope::System;
+            match notice {
+                ExtensionNotice::Activated { target_id } => self.emit_host_event(
+                    "extension.activated",
+                    &ExtensionActivated {
+                        extension_id,
+                        target_id,
+                    },
+                    scope,
+                ),
+                ExtensionNotice::Pending { target_id, reason } => self.emit_host_event(
+                    "extension.pending",
+                    &ExtensionPending {
+                        extension_id,
+                        target_id,
+                        reason: reason.to_owned(),
+                    },
+                    scope,
+                ),
+                ExtensionNotice::Conflict {
+                    target_id,
+                    conflicting_id,
+                } => self.emit_host_event(
+                    "extension.conflict",
+                    &ExtensionConflict {
+                        extension_id,
+                        target_id,
+                        conflicting_id,
+                    },
+                    scope,
+                ),
+                ExtensionNotice::Disabled => {}
+            }
+        }
     }
 
     /// 이 매니저의 파생 상태를 다른 스레드가 읽는 공용 표에 반영하기 시작한다. 상속 환경변수

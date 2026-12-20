@@ -2,6 +2,18 @@
 //! 도메인이 창·plugin 모듈에 의존하지 않도록 여기서 일반 데이터로 정의한다.
 //! 메인 루프가 plugin 프로토콜로 변환한다.
 
+/// 사용자 설정이 들 수 있는 값. 이벤트를 Debug로 찍어도 드러나지 않는다.
+#[cfg(feature = "gui")]
+#[derive(Clone, PartialEq, Eq)]
+pub struct Unlogged(pub String);
+
+#[cfg(feature = "gui")]
+impl std::fmt::Debug for Unlogged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<hidden>")
+    }
+}
+
 /// surface 종료 통지. 메인 루프가 is_user_close를 LifecycleReason으로 바꾼다.
 // 헤드리스에서도 생성 경로는 컴파일되지만 큐를 비우는 쪽은 GUI뿐이다.
 #[cfg_attr(
@@ -43,6 +55,13 @@ pub enum PendingHostEvent {
         generation: tasty_terminal::ResourceGeneration,
         title: String,
     },
+    /// 그린 surface의 크기가 바뀌었다(물리 픽셀). 쓰로틀은 쌓기 전에 끝난다.
+    #[cfg(feature = "gui")]
+    SurfaceResized {
+        surface_id: u32,
+        width_px: u32,
+        height_px: u32,
+    },
     SurfaceCreated {
         surface_id: u32,
         kind: &'static str,
@@ -75,6 +94,30 @@ pub enum PendingHostEvent {
         tab_id: u32,
         title: String,
         user_direct: bool,
+    },
+    /// surface에 새로 띄운 프로세스. 설치를 되돌리면 generation이 같은 항목을 큐에서 뺀다.
+    #[cfg(feature = "gui")]
+    ProcessStarted {
+        surface_id: u32,
+        generation: tasty_terminal::ResourceGeneration,
+        pid: u32,
+        command: Unlogged,
+    },
+    /// surface에서 IME 조합을 시작했다.
+    #[cfg(feature = "gui")]
+    ImeCompositionStart {
+        surface_id: u32,
+    },
+    /// 조합이 끝났다. 확정했는지 취소했는지는 담지 않는다.
+    #[cfg(feature = "gui")]
+    ImeCompositionEnd {
+        surface_id: u32,
+    },
+    /// 도구 메뉴 항목을 실행했다. 본체 도구면 plugin_id가 None이다.
+    #[cfg(feature = "gui")]
+    ToolInvoked {
+        tool_id: String,
+        plugin_id: Option<String>,
     },
     /// 프로세스 종료 통지. 종료 코드를 관측하지 못했으면 exit_code는 None이다.
     ProcessExited {

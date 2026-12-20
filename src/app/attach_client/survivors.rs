@@ -33,6 +33,14 @@ fn mirror_descriptor_kind<'a>(
     }
 }
 
+/// 지금 놓인 mirror 객체의 원격 종류. [`mirror_descriptor_kind`]와 비교한다.
+fn mirrored_kind(surface: &dyn crate::model::Surface) -> &str {
+    surface
+        .as_any()
+        .downcast_ref::<crate::model::AttachMeshSurface>()
+        .map_or(surface.kind(), |mesh| mesh.remote_kind.as_str())
+}
+
 /// 재연결에서 살아남은 terminal mirror의 grid를 descriptor가 알린 서버 크기로 맞춘다.
 ///
 /// mirror grid는 서버 echo로만 바뀌므로, 끊긴 연결과 함께 사라진 echo가 있으면 재연결 뒤에도
@@ -139,6 +147,15 @@ pub(super) fn merge_survivor_mapping(
         let survivor_local = old_map.get(&remote_id).copied();
         let old_kind: Option<&'static str> =
             survivor_local.and_then(|l| objects.get(engine, l).map(|s| s.kind()));
+        // client가 모르는 mesh는 종류가 그대로여도 객체를 매번 새로 만든다. 입력 대상이 바뀌었는지는 원격 종류의
+        // 원문으로 가린다.
+        if let Some(l) = survivor_local
+            && objects
+                .get(engine, l)
+                .is_some_and(|old| mirrored_kind(old) != new_kind)
+        {
+            engine.runtime.input_target_changes.note(l);
+        }
         let local_id = match mapping(survivor_local, old_kind, new_kind) {
             Mapping::Keep(l) => l,
             Mapping::Replace(l) => {
@@ -273,7 +290,7 @@ pub(super) fn merge_survivor_mapping(
             engine.remote.client.explorer_sources.remove(local_id);
             engine.remote.client.attach_mesh_frames.remove(local_id);
             // 원격이 닫은 surface도 로컬 닫기처럼 soft 점유 등 점유 기록을 남기지 않는다.
-            engine.forget_closed_surface(local_id);
+            engine.forget_remotely_gone_surface(local_id);
             super::agent_children::forget_mirror_child(engine, local_id);
         }
     }

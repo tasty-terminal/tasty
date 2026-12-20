@@ -7,11 +7,15 @@ pub(crate) mod effect_runner;
 pub(crate) mod engine_access;
 pub(crate) mod engine_runtime;
 pub(crate) mod engine_session;
+#[cfg(feature = "gui")]
+pub(crate) mod input_target_changes;
 pub(crate) mod journal;
 pub(crate) mod journal_product;
 pub(crate) mod layout_stream;
 pub(crate) mod surface_objects;
 pub(crate) mod surface_restorer;
+#[cfg(feature = "gui")]
+pub(crate) mod surface_sizes;
 mod terminal_access;
 mod terminal_activity;
 mod terminal_output;

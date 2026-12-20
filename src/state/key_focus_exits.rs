@@ -34,10 +34,17 @@ pub(crate) enum KeyFocusMove {
 
 impl super::MainViewState {
     /// 그리기를 마친 직후(`finish_frame_key_focus` 바로 뒤) 부른다. 화면에 낸 프레임이면 그 프레임 값과, 그 값의
-    /// surface가 지금 plugin surface인지를 적는다.
+    /// surface가 지금 plugin surface인지를 적고, 키 포커스가 떠난 surface의 조합을 끝낸다.
     pub(crate) fn note_shown_key_focus(&mut self, engine: &EngineRead<'_>, shown: bool) {
         if shown {
             let frame = self.frame_key_focus();
+            // 주소 띠가 키를 가진 동안 조합은 호스트 입력칸의 것이다.
+            let body = match self.frame_focus_node() {
+                Some(super::focus_node::FocusNode::HtmlAddress(_)) => None,
+                _ => frame,
+            };
+            self.ime_composition
+                .note_body_focus(body, &mut self.pending_host_events);
             let exits = &mut self.key_focus_exits;
             exits.shown = frame;
             if let Some(sid) = frame {

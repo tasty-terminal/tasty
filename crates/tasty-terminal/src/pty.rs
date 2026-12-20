@@ -205,6 +205,8 @@ pub struct Pty {
     child: Option<Box<dyn portable_pty::Child + Send + Sync>>,
     /// raw read worker. [`Pty::start_reader`] 전에는 None이다.
     _reader_thread: Option<thread::JoinHandle<()>>,
+    /// 실행한 프로그램과 인자. 초기 입력과 환경은 들어가지 않는다.
+    launch_command: String,
 }
 
 impl Pty {
@@ -275,6 +277,13 @@ impl Pty {
             config.extra_env,
         );
 
+        let launch_command = cmd
+            .get_argv()
+            .iter()
+            .map(|arg| arg.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" ");
+
         // An error here leaves no child; see the stage boundary in spawn_error.
         let child = pair
             .slave
@@ -293,6 +302,7 @@ impl Pty {
             master: Some(pair.master),
             child: Some(child),
             _reader_thread: None,
+            launch_command,
         };
         let (mut pty_writer, pty_reader) = prepare(&pty).map_err(SpawnError::after_child)?;
 
@@ -507,6 +517,10 @@ impl Pty {
         if let Some(metadata) = &mut self.state.standalone {
             metadata.last_activity = now;
         }
+    }
+    /// 실행한 프로그램과 인자를 공백으로 이은 값. 인자에 사용자 설정이 들어가므로 로그에 남기지 않는다.
+    pub fn launch_command(&self) -> &str {
+        &self.launch_command
     }
     pub fn process_id(&self) -> Option<u32> {
         if self.state.exit().is_some() {

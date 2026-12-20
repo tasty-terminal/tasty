@@ -457,6 +457,12 @@ pub struct MainViewState {
     /// 도구 메뉴에서 선택한 이벤트 대기열. App이 매니저에 전달한다.
     #[cfg(feature = "gui")]
     pub(crate) pending_tool_events: Vec<(String, serde_json::Value)>,
+    /// 이 창의 입력에서 생긴 호스트 이벤트. `observe_window_focus`가 engine 큐로 옮긴다.
+    #[cfg(feature = "gui")]
+    pub(crate) pending_host_events: Vec<crate::core::host_event::PendingHostEvent>,
+    /// 이 창이 시작을 알린 IME 조합.
+    #[cfg(feature = "gui")]
+    pub(crate) ime_composition: crate::view::main::ime_events::CompositionEvents,
 
     /// App이 열 플러그인 팝업 요청.
     #[cfg(feature = "gui")]

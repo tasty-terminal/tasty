@@ -76,6 +76,21 @@ mod tests {
         assert_eq!(e.foreground_generation(4242), 0);
     }
 
+    /// 미룬 크기가 없어도 닫은 surface의 크기 기록은 남지 않는다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn closing_a_surface_forgets_its_drawn_size() {
+        let mut e_session = crate::state::tests::test_state().1;
+        let mut e = e_session.borrow_mut();
+        let now = std::time::Instant::now();
+        for id in [4245, 4246] {
+            e.runtime.surface_sizes.observe(id, (800, 600), now);
+        }
+        assert_eq!(e.runtime.surface_sizes.next_due(), None);
+        e.cleanup_surface_observations(4245);
+        assert_eq!(e.runtime.surface_sizes.recorded(), [4246]);
+    }
+
     /// 닫은 surface의 표시 모드 기록은 점유 기록과 같은 자리에서 지워진다. 같은 ID가 다시 쓰여도 일반으로 시작한다.
     #[test]
     fn closing_a_surface_forgets_its_display_mode() {

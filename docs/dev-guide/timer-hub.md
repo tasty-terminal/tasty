@@ -365,6 +365,7 @@ popup 은 `Tick::WorkflowListPopup` 이다(`src/app/event_handler.rs` 의 `sync_
 | `ExplorerPoll` | 포커스 창의 포커스 탭 탐색기의 마지막 확인 시각 + 확인 주기 | `EXTERNAL_POLL_INTERVAL` |
 | `Reconnect(anchor)` | `slot.next_attempt` | `RECONNECT_MIN_BACKOFF` |
 | `AttachResizeAck` | 응답을 기다리는 mirror 크기 요청 중 가장 이른 응답 마감 | `ATTACH_RESIZE_ACK_RECHECK` |
+| `SurfaceResizeEvents` | 쓰로틀로 미룬 `surface.resized` 중 가장 이른 발행 시각 | `RESIZE_EVENT_INTERVAL` |
 
 `NativeMenu` · `WebviewKeyPoll` · `EguiRepaint(창)` 은 예외인데, 그건 파생이 아니라 `once_after(주기)` = **상대 지연**이라
 정의상 과거가 될 수 없기 때문이다. 새 키가 절대시각을 쓴다면 예외가 아니다.

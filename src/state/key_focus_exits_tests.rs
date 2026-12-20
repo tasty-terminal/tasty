@@ -355,3 +355,87 @@ fn a_frame_that_was_not_shown_sends_no_unfocused() {
         vec![Ev::Unfocused(201, None)]
     );
 }
+
+/// 조합 중인 mesh surface에서 같은 창의 터미널이나 키를 가진 팝업으로 포커스가 옮겨 가면, 입력기가 아무 사건도
+/// 보내지 않아도 조합이 끝난다. 뒤늦은 확정은 시작도 끝도 더 만들지 않고, 돌아온 뒤의 조합은 새로 시작한다.
+#[test]
+fn a_composition_ends_when_the_keys_leave_its_surface() {
+    use crate::state::input_destination::InputDestination as To;
+    use crate::view::main::ime_events::tests::{Seen, compose, finish_late, told};
+    let (mut state, mut session) = scene();
+    let told = |state: &mut RequestContext, session: &mut EngineSession| {
+        show(state, session);
+        told(state, &mut session.borrow_mut())
+    };
+    for popup in [false, true] {
+        show(&mut state, &mut session);
+        compose(&mut state, &session.read(), To::EguiMesh(201));
+        assert_eq!(
+            told(&mut state, &mut session),
+            [Seen::Start(201)],
+            "keys still there"
+        );
+        assert_eq!(told(&mut state, &mut session), []);
+        if popup {
+            open_focused_popup(&mut state);
+        } else {
+            assert!(state.focus_surface_by_id(&session.borrow_mut().read(), 101));
+        }
+        assert_eq!(
+            told(&mut state, &mut session),
+            [Seen::End(201)],
+            "popup {popup}"
+        );
+        let late = if popup {
+            To::Overlay
+        } else {
+            To::Terminal(101)
+        };
+        finish_late(&mut state, &session.read(), late);
+        assert_eq!(told(&mut state, &mut session), [], "popup {popup}");
+        if popup {
+            state.popups.close("notifications");
+        } else {
+            assert!(state.focus_surface_by_id(&session.borrow_mut().read(), 201));
+        }
+    }
+}
+
+/// 조합을 받는 surface가 키 포커스와 달라도 포커스가 바뀌지 않았으면 조합을 끝내지 않는다.
+#[test]
+fn a_composition_away_from_the_keys_lasts_while_the_focus_stays() {
+    use crate::state::input_destination::InputDestination as To;
+    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    let (mut state, mut session) = scene();
+    show(&mut state, &mut session);
+    compose(&mut state, &session.read(), To::Terminal(101));
+    show(&mut state, &mut session);
+    assert_eq!(
+        told(&mut state, &mut session.borrow_mut()),
+        [Seen::Start(101)]
+    );
+    show(&mut state, &mut session);
+    assert_eq!(told(&mut state, &mut session.borrow_mut()), []);
+}
+
+/// 주소 띠가 키를 가지면 키 포커스 surface는 그대로지만 입력은 호스트 입력칸으로 가므로 조합이 끝난다.
+#[test]
+fn a_composition_ends_when_the_address_band_takes_the_keys() {
+    use crate::state::input_destination::InputDestination as To;
+    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    let (mut state, mut session) = scene();
+    show(&mut state, &mut session);
+    compose(&mut state, &session.read(), To::EguiMesh(201));
+    show(&mut state, &mut session);
+    assert_eq!(
+        told(&mut state, &mut session.borrow_mut()),
+        [Seen::Start(201)]
+    );
+    state.html_address.set_focused_for_test(201);
+    show(&mut state, &mut session);
+    assert_eq!(state.frame_key_focus(), Some(201));
+    assert_eq!(
+        told(&mut state, &mut session.borrow_mut()),
+        [Seen::End(201)]
+    );
+}

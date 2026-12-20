@@ -329,3 +329,48 @@ fn finishing_a_reconnect_rereads_that_mirrors_explorers() {
         "another mirror keeps its request"
     );
 }
+
+/// 원격이 없앤 mirror에는 닫기 알림이 없으므로 조합의 끝을 낸다. 사용자가 먼저 닫아 트리에 없는 surface의 정리는
+/// 끝을 남기지 않는다.
+#[test]
+fn removing_a_mirror_workspace_ends_its_composition() {
+    use crate::state::input_destination::InputDestination;
+    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    supply_ids(&engine);
+    let (ws_id, local) = (9_000, 9_003);
+    let mut workspace =
+        Workspace::new_with_terminal_marker(ws_id, "mirror".into(), 9_001, 9_002, local);
+    workspace.mirror = true;
+    engine.push_mirror_workspace(workspace);
+    let closed = 9_999;
+    for surface in [local, closed] {
+        compose(
+            &mut state,
+            &engine.read(),
+            InputDestination::Terminal(surface),
+        );
+    }
+    // 앞 조합은 갈래가 바뀌어 끝났다. 닫힌 surface의 시작은 나가지 않는다.
+    assert_eq!(
+        told(&mut state, &mut engine),
+        [Seen::Start(local), Seen::End(local)]
+    );
+    compose(
+        &mut state,
+        &engine.read(),
+        InputDestination::Terminal(local),
+    );
+    assert_eq!(told(&mut state, &mut engine), [Seen::Start(local)]);
+    let map = HashMap::from([(98, closed), (99, local)]);
+    assert!(remove_mirror_workspace_from_engine(
+        &mut engine,
+        &mut state,
+        ws_id,
+        &map
+    ));
+    assert_eq!(engine.runtime.departed_surfaces, [local]);
+    assert_eq!(told(&mut state, &mut engine), [Seen::End(local)]);
+    assert_eq!(told(&mut state, &mut engine), []);
+}

@@ -172,6 +172,7 @@ impl PluginManager {
             egui_mesh_frames: HashMap::new(),
             popup_mesh_frames: HashMap::new(),
             extensions: crate::extension_registry::ExtensionRegistry::new(),
+            extension_notices: Default::default(),
             inherited_env: std::collections::BTreeMap::new(),
             namespace_owners: std::collections::BTreeMap::new(),
             publishes_shared_tables: false,

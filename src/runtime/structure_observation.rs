@@ -38,6 +38,15 @@ impl EngineMut<'_> {
         if !structural {
             return;
         }
+        // 종류가 그대로인 변환(respawn 등)은 입력 대상이 바뀐 것이 아니다.
+        #[cfg(feature = "gui")]
+        for record in events {
+            if let E::SurfaceConverted { id, kind, .. } = &record.event
+                && before.surfaces.get(id).is_some_and(|old| old.kind != *kind)
+            {
+                self.runtime.input_target_changes.note(*id);
+            }
+        }
         if self.live.occupancy.soft_workspace_grants().next().is_some() {
             let members = self
                 .core

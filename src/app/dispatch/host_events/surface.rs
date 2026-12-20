@@ -1,13 +1,27 @@
-//! surface 상태 변경 이벤트를 전달한다. 닫기는 dispatch_pending_surface_lifecycle에서 처리한다.
+//! surface 상태 변경 이벤트를 전달한다. 닫기 큐는 dispatch_pending_surface_lifecycle이 꺼낸다.
 
 use tasty_plugin_protocol::EventScope;
 use tasty_plugin_protocol::events::payloads::{
-    SurfaceCreated, SurfaceCreatedBy, SurfaceFocused, SurfaceRefreshRequested, SurfaceTitleChanged,
-    SurfaceUnfocused, SurfaceZoomRequested,
+    ImeCompositionEnd, ImeCompositionStart, SurfaceClosed, SurfaceCreated, SurfaceCreatedBy,
+    SurfaceFocused, SurfaceRefreshRequested, SurfaceResized, SurfaceTitleChanged, SurfaceUnfocused,
+    SurfaceZoomRequested,
 };
 
 use crate::hooks::lua::AutofireCtx;
 use crate::plugin::PluginManager;
+
+pub(in crate::app) fn emit_closed(
+    mgr: &mut PluginManager,
+    closed: crate::state::PendingSurfaceClosed,
+) -> SurfaceClosed {
+    let payload = SurfaceClosed {
+        surface_id: closed.surface_id,
+        kind: closed.kind.unwrap_or_default(),
+        reason: super::close_reason(closed.is_user_close),
+    };
+    mgr.emit_host_event("surface.closed", &payload, EventScope::Surface);
+    payload
+}
 
 pub(super) fn emit_focused(mgr: &mut PluginManager, surface_id: u32, prev_surface_id: Option<u32>) {
     mgr.record_surface_focus(surface_id, true);
@@ -34,6 +48,34 @@ pub(super) fn emit_unfocused(
 pub(super) fn emit_title_changed(mgr: &mut PluginManager, surface_id: u32, title: String) {
     let payload = SurfaceTitleChanged { surface_id, title };
     mgr.emit_host_event("surface.title_changed", &payload, EventScope::Surface);
+}
+
+pub(in crate::app) fn emit_ime_start(mgr: &mut PluginManager, surface_id: u32) {
+    let payload = ImeCompositionStart { surface_id };
+    mgr.emit_host_event("ime.composition_start", &payload, EventScope::Surface);
+}
+
+/// 확정 문자는 싣지 않는다. raw 모드 프로그램 안의 비밀번호 입력을 일반 입력과 구별할 수 없다.
+pub(in crate::app) fn emit_ime_end(mgr: &mut PluginManager, surface_id: u32) {
+    let payload = ImeCompositionEnd {
+        surface_id,
+        committed_text: String::new(),
+    };
+    mgr.emit_host_event("ime.composition_end", &payload, EventScope::Surface);
+}
+
+pub(super) fn emit_resized(
+    mgr: &mut PluginManager,
+    surface_id: u32,
+    width_px: u32,
+    height_px: u32,
+) {
+    let payload = SurfaceResized {
+        surface_id,
+        width_px,
+        height_px,
+    };
+    mgr.emit_host_event("surface.resized", &payload, EventScope::Surface);
 }
 
 pub(super) fn emit_refresh_requested(

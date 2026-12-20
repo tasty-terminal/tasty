@@ -27,7 +27,18 @@ impl super::MainView {
                 crate::intent::Intent::CommitDivider(commit).from_user_menu("divider_drag"),
             );
         }
+        self.mark_drag_boundary();
         self.mark_dirty();
         true
+    }
+
+    /// 끌기의 첫 크기와 마지막 크기가 쓰로틀 간격을 기다리지 않게 한다.
+    pub(super) fn mark_drag_boundary(&mut self) {
+        self.state.dispatch_intent(
+            crate::intent::Intent::Frame(
+                crate::app::frame_effect::GeometryEffect::DragBoundary.into(),
+            )
+            .from_user_menu("divider_drag"),
+        );
     }
 }

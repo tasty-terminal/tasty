@@ -433,6 +433,9 @@ pub struct PluginManager {
     pub(super) popup_mesh_frames: HashMap<u64, EguiMeshFrame>,
     /// 확장 plugin의 Active·Pending·Disabled·Conflict 상태. hook 전달 대상을 찾는 데 사용한다.
     extensions: super::extension_registry::ExtensionRegistry,
+    /// 마지막으로 이벤트로 알린 확장 상태.
+    extension_notices:
+        std::collections::BTreeMap<String, super::extension_registry::ExtensionNotice>,
     /// 설치·활성 플러그인의 상속 환경변수 제거 규칙. `recompute_extensions`가 함께 갱신한다.
     inherited_env: std::collections::BTreeMap<String, tasty_utils::process::InheritedEnvRules>,
     /// 설치된 플러그인의 namespace 별 소유 상태(활성 여부). agent provider 자격 판정이 읽는다.
@@ -600,6 +603,9 @@ pub use test_support::{CallerStub, NamespaceStub};
 // 패키지 변경 뒤 확장 상태가 다시 계산되는지 검사한다.
 #[cfg(test)]
 mod tests_derived_freshness;
+
+#[cfg(test)]
+mod tests_extension_events;
 
 // 설치·활성 상태로 상속 환경변수 제거 규칙을 계산·반영하는지 검사한다.
 #[cfg(test)]

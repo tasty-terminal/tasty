@@ -29,6 +29,15 @@ pub(crate) struct EngineRuntime {
     pub(crate) waker: Waker,
     pub(crate) pending_host_events: Vec<crate::core::host_event::PendingHostEvent>,
     pub(crate) pending_lifecycle_events: Vec<crate::core::host_event::PendingSurfaceClosed>,
+    /// 닫기 알림 없이 이 engine을 떠난 surface(다른 engine으로 옮겼거나 원격이 없앴다). 발행이 이 surface의 조합
+    /// 이벤트를 버리지 않는다. 모든 창의 조합을 확인한 발행 뒤에 비운다.
+    #[cfg(feature = "gui")]
+    pub(crate) departed_surfaces: Vec<u32>,
+    #[cfg(feature = "gui")]
+    pub(crate) input_target_changes: super::input_target_changes::InputTargetChanges,
+    /// 그린 surface마다 마지막으로 알린 크기와 미룬 크기.
+    #[cfg(feature = "gui")]
+    pub(crate) surface_sizes: super::surface_sizes::SurfaceSizes,
     #[cfg(feature = "gui")]
     pub(crate) pending_plugin_retirements: Vec<(u32, tasty_host_plugin::host_cmd::SurfaceBinding)>,
     /// 대상별 출력 알림을 만드는 인터페이스. 도메인은 winit EventLoopProxy를 직접 보유하지 않는다.
@@ -126,6 +135,12 @@ impl EngineRuntime {
             waker: waker.clone(),
             pending_host_events: Vec::new(),
             pending_lifecycle_events: Vec::new(),
+            #[cfg(feature = "gui")]
+            departed_surfaces: Vec::new(),
+            #[cfg(feature = "gui")]
+            input_target_changes: Default::default(),
+            #[cfg(feature = "gui")]
+            surface_sizes: Default::default(),
             #[cfg(feature = "gui")]
             pending_plugin_retirements: Vec::new(),
             waker_factory: None,

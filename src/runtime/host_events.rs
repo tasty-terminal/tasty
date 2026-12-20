@@ -10,6 +10,28 @@ impl EngineMut<'_> {
         std::mem::take(&mut self.runtime.pending_host_events)
     }
 
+    /// 간격이 지난 마지막 surface 크기를 쌓는다. 그리기가 멈춰도 메인 루프가 회차마다 부른다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn enqueue_due_surface_sizes(&mut self, now: std::time::Instant) {
+        let core = &*self.core;
+        let due = self
+            .runtime
+            .surface_sizes
+            .take_due(now, |id| core.has_surface(id));
+        self.runtime.pending_host_events.extend(due);
+    }
+
+    /// 미룬 surface 크기를 간격을 기다리지 않고 모두 쌓는다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn enqueue_waiting_surface_sizes(&mut self, now: std::time::Instant) {
+        let core = &*self.core;
+        let waiting = self
+            .runtime
+            .surface_sizes
+            .settle(now, |id| core.has_surface(id));
+        self.runtime.pending_host_events.extend(waiting);
+    }
+
     /// 호스트 알림은 창에서 작업 공간을 모두 닫아도 저장한다.
     pub(crate) fn push_host_notification(
         &mut self,

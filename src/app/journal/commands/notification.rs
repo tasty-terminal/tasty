@@ -29,3 +29,27 @@ impl Notification {
         }
     }
 }
+
+#[cfg(feature = "gui")]
+impl super::JournalApplication {
+    /// 이 surface를 만드는 요청이 끝나지 않았거나 그 생성 알림이 아직 engine 큐로 옮겨지지 않았는가. 생성은 처음
+    /// 만든 engine의 큐로 가므로, 그사이 surface가 옮겨 갔어도 같은 답이 되게 engine은 묻지 않는다.
+    pub(crate) fn creation_unannounced(&self, surface: u32) -> bool {
+        self.commands.pending.values().any(|pending| {
+            pending
+                .created
+                .as_ref()
+                .is_some_and(|created| created.surface == surface)
+        }) || self
+            .commands
+            .completed_host_events
+            .iter()
+            .any(|(_, event)| {
+                matches!(
+                    event,
+                    Notification::Ready(PendingHostEvent::SurfaceCreated { surface_id, .. })
+                        if *surface_id == surface
+                )
+            })
+    }
+}

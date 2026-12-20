@@ -103,7 +103,8 @@ fn the_window_ime_path_picks_its_branch_through_the_input_destination() {
     }
     let body = squeeze(&fn_body(&src, "fn handle_event(").expect("handle_event"));
     for arm in [
-        "letdestination=matchroute(&w.state,&mutw.ime_request_target,engine,&event,egui_consumed,){",
+        "letroute=route(&w.state,&mutw.ime_request_target,engine,&event,egui_consumed,);",
+        "letdestination=matchroute{",
         "ImeRoute::To(destination)=>destination,",
         "ImeRoute::Closed=>InputDestination::Overlay,",
         "matchdestination{",

@@ -602,7 +602,7 @@ fn the_window_focus_pass_refreshes_titles_on_selection_and_queues_key_focus_entr
             .and_then(|t| t.osc_title.clone())
     };
     let focused = |session: &mut EngineSession| -> Vec<(u32, Option<u32>)> {
-        drain_session_host_events(&services, &mut session.borrow_mut())
+        drain_session_host_events(&services, &mut session.borrow_mut(), |_| false)
             .into_iter()
             .filter_map(|e| match e {
                 PendingHostEvent::SurfaceFocused {

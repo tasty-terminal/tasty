@@ -227,10 +227,13 @@ impl SessionRoots {
             .chain(unreturned)
     }
 
+    pub(super) fn unordered(&self) -> impl Iterator<Item = &EngineSession> {
+        self.roots().filter_map(|(_, session)| session)
+    }
+
     /// 모든 세션. engine id 발급 순서다. 세션이 루트 사이를 옮겨도 순서는 바뀌지 않는다.
     pub(super) fn ordered(&self) -> impl Iterator<Item = &EngineSession> {
-        let mut sessions: Vec<&EngineSession> =
-            self.roots().filter_map(|(_, session)| session).collect();
+        let mut sessions: Vec<&EngineSession> = self.unordered().collect();
         sessions.sort_unstable_by_key(|session| session.id);
         sessions.into_iter()
     }
@@ -238,6 +241,12 @@ impl SessionRoots {
     /// Publication borrows every live, parked and opening owner as one application batch.
     /// Sort by engine identity so rebinding a window never reorders a publication batch.
     pub(super) fn ordered_mut(&mut self) -> Vec<&mut EngineSession> {
+        let mut sessions: Vec<&mut EngineSession> = self.unordered_mut().collect();
+        sessions.sort_unstable_by_key(|session| session.id);
+        sessions
+    }
+
+    fn unordered_mut(&mut self) -> impl Iterator<Item = &mut EngineSession> {
         let SessionRoots {
             windows,
             parked,
@@ -245,15 +254,12 @@ impl SessionRoots {
             retiring,
             ..
         } = self;
-        let mut sessions: Vec<&mut EngineSession> = windows
+        windows
             .values_mut()
             .map(Box::as_mut)
             .chain(parked.iter_mut().map(Box::as_mut))
             .chain(pending.as_deref_mut())
             .chain(retiring.values_mut().map(|root| &mut *root.session))
-            .collect();
-        sessions.sort_unstable_by_key(|session| session.id);
-        sessions
     }
 
     pub(super) fn journal_engine(
@@ -420,6 +426,8 @@ impl EngineRegistry {
         let session = self.sessions.windows.remove(&wid)?;
         self.views.focus.remove(&wid);
         end_view_bound_runs(&mut state);
+        // 보관한 창에는 입력기 사건이 오지 않는다. 쌓은 끝은 보관된 동안 나간다.
+        state.ime_composition.finish(&mut state.pending_host_events);
         let id = session.id;
         self.sessions.root_of.insert(id, RootId::Parked(id));
         self.views.parked.push_back((id, state));
@@ -608,6 +616,17 @@ impl EngineRegistry {
                 Some(RootId::Window(_) | RootId::Parked(_))
             )
         })
+    }
+
+    /// [`Self::all_sessions`]와 같은 engine을 순서 없이 본다. 매 회차 묻는 곳이 정렬 목록을 만들지 않게 한다.
+    pub(crate) fn sessions_in_any_order(&self) -> impl Iterator<Item = &EngineSession> {
+        self.sessions.unordered()
+    }
+
+    /// [`Self::sessions_in_any_order`]의 가변판. 순서가 결과에 드러나지 않는 일에만 쓴다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn sessions_in_any_order_mut(&mut self) -> impl Iterator<Item = &mut EngineSession> {
+        self.sessions.unordered_mut()
     }
 
     pub(crate) fn all_sessions(&self) -> impl Iterator<Item = &EngineSession> {

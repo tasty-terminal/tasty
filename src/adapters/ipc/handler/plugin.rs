@@ -335,19 +335,21 @@ fn extension_state_to_json(state: &crate::plugin::extension_registry::ExtensionS
             "target_version": target_version,
         }),
         ExtensionState::Pending(reason) => {
+            let kind = reason.kind();
             let r = match reason {
-                PendingReason::TargetMissing => json!({ "kind": "target_missing" }),
-                PendingReason::TargetDisabled => json!({ "kind": "target_disabled" }),
+                PendingReason::TargetMissing | PendingReason::TargetDisabled => {
+                    json!({ "kind": kind })
+                }
                 PendingReason::VersionMismatch {
                     target_version,
                     required,
                 } => json!({
-                    "kind": "version_mismatch",
+                    "kind": kind,
                     "target_version": target_version,
                     "required": required,
                 }),
                 PendingReason::InvalidTargetVersion { target_version } => json!({
-                    "kind": "invalid_target_version",
+                    "kind": kind,
                     "target_version": target_version,
                 }),
             };

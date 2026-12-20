@@ -50,6 +50,20 @@ pub(crate) enum BuiltinAction {
     FilePicker,
 }
 
+impl BuiltinAction {
+    /// `tool.invoked`로 공개하는 도구 ID. 팝업을 여는 도구는 그 팝업의 ID다.
+    fn tool_id(self) -> &'static str {
+        match self {
+            Self::Popup(id) | Self::WorkspacePopup(id) => id,
+            Self::Window(WindowKind::Preset) => "preset",
+            Self::Window(WindowKind::Setup) => "setup",
+            Self::NewDisplay => "new_display",
+            Self::ChildGraph => "child_graph",
+            Self::FilePicker => super::popup::file_picker::FILE_PICKER_POPUP_ID,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum WindowKind {
     Preset,
@@ -128,14 +142,21 @@ impl ToolChoice {
         engine: &EngineRead<'_>,
         target: &CommandTarget,
     ) {
-        match self {
+        let builtin = match &self {
+            Self::Builtin(action) => Some(action.tool_id()),
+            // 플러그인 도구는 실제로 실행하는 자리에서 남긴다.
+            Self::Plugin(_) => None,
+        };
+        let ran = match self {
             Self::Plugin(item) => {
                 if let Err(blocked) = run_tool(state, engine, &item, target, None, |_| {}) {
                     blocked.log_not_run("tool", &item.key);
                 }
+                false
             }
             Self::Builtin(BuiltinAction::NewDisplay) => {
-                state.dialogs.displays.pending = Some(crate::app::display::Request::New)
+                state.dialogs.displays.pending = Some(crate::app::display::Request::New);
+                true
             }
             Self::Builtin(BuiltinAction::ChildGraph) => {
                 if let Some(sid) = target.surface_id() {
@@ -147,24 +168,36 @@ impl ToolChoice {
                         .from_user_context_menu(),
                     );
                 }
+                target.surface_id().is_some()
             }
             Self::Builtin(BuiltinAction::FilePicker) => {
-                crate::adapters::ui::file_open_tool::open(state, engine);
+                crate::adapters::ui::file_open_tool::open(state, engine)
             }
             Self::Builtin(BuiltinAction::Window(WindowKind::Setup)) => {
-                state.dialogs.pending_open_setup = true
+                state.dialogs.pending_open_setup = true;
+                true
             }
             Self::Builtin(BuiltinAction::Window(WindowKind::Preset)) => {
-                state.dialogs.pending_open_preset_window = true
+                state.dialogs.pending_open_preset_window = true;
+                true
             }
             Self::Builtin(BuiltinAction::Popup(id)) => {
-                open_tool_popup(state, id, popup::PopupScope::Window)
+                open_tool_popup(state, id, popup::PopupScope::Window);
+                true
             }
-            Self::Builtin(BuiltinAction::WorkspacePopup(id)) => open_tool_popup(
-                state,
-                id,
-                popup::PopupScope::Workspace(state.active_workspace(engine).id),
-            ),
+            Self::Builtin(BuiltinAction::WorkspacePopup(id)) => {
+                let scope = popup::PopupScope::Workspace(state.active_workspace(engine).id);
+                open_tool_popup(state, id, scope);
+                true
+            }
+        };
+        if let Some(tool_id) = builtin.filter(|_| ran) {
+            state
+                .pending_host_events
+                .push(crate::state::PendingHostEvent::ToolInvoked {
+                    tool_id: tool_id.to_owned(),
+                    plugin_id: None,
+                });
         }
     }
 }
@@ -464,8 +497,9 @@ pub(crate) fn run_tool(
                     if let Some(blocked) = open_pane_gone(engine, at) {
                         return Err(blocked);
                     }
-                    if let Some(invoked) = &invoked {
-                        notify(invoked);
+                    match &invoked {
+                        Some(invoked) => notify(invoked),
+                        None => note_plugin_tool(state, item),
                     }
                     if let ToolAction::OpenSurface { surface_kind } = &item.action {
                         open_surface_at(state, surface_kind, at);
@@ -484,11 +518,23 @@ pub(crate) fn run_tool(
     {
         return Err(blocked);
     }
-    if let Some(invoked) = &invoked {
-        notify(invoked);
+    match &invoked {
+        Some(invoked) => notify(invoked),
+        None => note_plugin_tool(state, item),
     }
     invoke_tool_on(state, engine, item, surface, at);
     Ok(ToolRun::Ran)
+}
+
+/// 플러그인 도구의 실행을 `tool.invoked`로 남긴다. 플러그인 명령은 `command.invoked`로 따로 알린다.
+pub(crate) fn note_plugin_tool(state: &mut MainViewState, item: &ToolItem) {
+    let crate::plugin::tool_registry::ToolSource::Plugin { plugin_id, tool_id } = &item.source;
+    state
+        .pending_host_events
+        .push(crate::state::PendingHostEvent::ToolInvoked {
+            tool_id: tool_id.clone(),
+            plugin_id: Some(plugin_id.clone()),
+        });
 }
 
 /// surface 열기를 입력 때 정한 pane 에 할 수 없는지. pane 이 정해지지 않았거나 그 사이 사라졌으면 다른 pane
@@ -697,7 +743,10 @@ pub(crate) fn run_deferred_tools(
         }
         match command {
             DeferredCommand::Tool { item, invoked } => {
-                notices.extend(invoked);
+                match invoked {
+                    Some(invoked) => notices.push(invoked),
+                    None => note_plugin_tool(state, &item),
+                }
                 // 걸어 둔 명령의 대상은 생성된 surface 이고 그 pane 은 생성 결과로 정해진다.
                 let at = crate::intent::StructureTarget {
                     pane: engine.find_pane_for_surface(local),
@@ -824,6 +873,29 @@ mod row_tests {
             Some(ToolChoice::Builtin(BuiltinAction::Popup(id)))
                 if id == super::popup::port_scanner::PORT_SCANNER_POPUP_ID
         ));
+
+        // 고른 하위 도구는 자기 ID로 한 번 남고, 묶음 행은 아무것도 남기지 않는다.
+        let parent = BUILTIN_TOOLS
+            .iter()
+            .position(|entry| matches!(entry, BuiltinEntry::Group { .. }))
+            .expect("a parent");
+        let (mut state, mut session) = crate::state::tests::two_pane_fixture();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let target = state.command_target(&read);
+        for (path, noted) in [
+            (vec![parent], None),
+            (vec![parent, 0], Some("new_display")),
+            (vec![parent, 1], Some(super::popup::display_windows::ID)),
+        ] {
+            let choice = rows.choice(&path);
+            assert_eq!(choice.is_some(), noted.is_some(), "{path:?}");
+            if let Some(choice) = choice {
+                choice.apply(&mut state, &read, &target);
+            }
+            let noted: Vec<_> = noted.map(|id| (id.to_owned(), None)).into_iter().collect();
+            assert_eq!(block_tests::invoked_tools(&mut state), noted, "{path:?}");
+        }
     }
 
     /// 본 상자의 크기는 최상위 행만으로 정한다.
@@ -1091,8 +1163,11 @@ mod block_tests {
             &[99],
         );
         assert_eq!(state.focused_surface_id(&read), Some(101));
+        assert_eq!(invoked_tools(&mut state), [], "held tools did not run yet");
         let notices = run_deferred_tools(&mut state, &read);
         assert_eq!(notices, vec![notice("confirm")]);
+        let tool = ("t".to_owned(), Some("com.example.viewer".to_owned()));
+        assert_eq!(invoked_tools(&mut state), [tool]);
         let opened: Vec<_> = state
             .pending_popup_opens
             .iter()
@@ -1164,5 +1239,93 @@ mod block_tests {
             state.pending_popup_opens[0].context["origin_surface_id"].as_u64(),
             Some(201)
         );
+    }
+    /// 이 창에 쌓인 도구 실행을 꺼낸다.
+    pub(super) fn invoked_tools(state: &mut MainViewState) -> Vec<(String, Option<String>)> {
+        std::mem::take(&mut state.pending_host_events)
+            .into_iter()
+            .map(|event| match event {
+                crate::state::PendingHostEvent::ToolInvoked { tool_id, plugin_id } => {
+                    (tool_id, plugin_id)
+                }
+                other => panic!("unexpected event {other:?}"),
+            })
+            .collect()
+    }
+
+    /// 실행할 수 있는 본체 도구 전부. 묶음은 그 안의 도구로 펼친다.
+    fn runnable_builtin_tools() -> Vec<&'static BuiltinTool> {
+        BUILTIN_TOOLS
+            .iter()
+            .flat_map(|entry| match entry {
+                BuiltinEntry::Tool(tool) => std::slice::from_ref(tool),
+                BuiltinEntry::Group { tools, .. } => *tools,
+            })
+            .collect()
+    }
+
+    /// 본체 도구는 하위 메뉴의 것까지 열 때마다 자기 ID로 한 번 남는다. 열지 못한 파일 피커와 대상 없는 자식 그래프는 남지 않는다.
+    #[test]
+    fn a_builtin_tool_is_noted_once_when_it_opens() {
+        let (mut state, mut session) = crate::state::tests::two_pane_fixture();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let target = state.command_target(&read);
+        let tools = runnable_builtin_tools();
+        let mut ids = Vec::new();
+        for tool in &tools {
+            ToolChoice::Builtin(tool.action).apply(&mut state, &read, &target);
+            let noted = invoked_tools(&mut state);
+            assert_eq!(noted, [(tool.action.tool_id().to_owned(), None)]);
+            ids.push(noted[0].0.clone());
+        }
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), tools.len(), "every tool has its own ID");
+        for id in ["new_display", super::super::popup::display_windows::ID] {
+            assert!(ids.iter().any(|noted| noted == id), "{id} is in a submenu");
+        }
+
+        ToolChoice::Builtin(BuiltinAction::FilePicker).apply(&mut state, &read, &target);
+        let nowhere = CommandTarget {
+            surface: None,
+            ..target
+        };
+        ToolChoice::Builtin(BuiltinAction::ChildGraph).apply(&mut state, &read, &nowhere);
+        assert_eq!(invoked_tools(&mut state), []);
+    }
+
+    /// 플러그인 도구는 실행할 때 한 번 남고, 막힌 실행과 플러그인 명령은 남지 않는다.
+    #[test]
+    fn a_plugin_tool_is_noted_once_when_it_runs() {
+        let (mut state, mut session) = crate::state::tests::two_pane_fixture();
+        state
+            .tool_registry
+            .set_surface_popups([SURFACE_POPUP.to_string()].into_iter().collect());
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let target = state.command_target(&read);
+        ToolChoice::Plugin(item(SURFACE_POPUP)).apply(&mut state, &read, &target);
+        let tool = ("t".to_owned(), Some("com.example.viewer".to_owned()));
+        assert_eq!(invoked_tools(&mut state), [tool]);
+
+        let command = Some(notice("confirm"));
+        run_tool(
+            &mut state,
+            &read,
+            &item(SURFACE_POPUP),
+            &target,
+            command,
+            |_| {},
+        )
+        .expect("runs");
+        assert_eq!(invoked_tools(&mut state), []);
+
+        let nowhere = CommandTarget {
+            surface: None,
+            ..target
+        };
+        ToolChoice::Plugin(item(SURFACE_POPUP)).apply(&mut state, &read, &nowhere);
+        assert_eq!(invoked_tools(&mut state), []);
     }
 }

@@ -843,6 +843,7 @@ impl MainView {
                 .state
                 .begin_pane_divider(engine, info, *terminal_rect, scale_factor)
                 .map(|sequence| DividerDrag { info, sequence });
+            self.mark_drag_boundary();
             true
         } else if let Some(info) =
             self.state
@@ -852,6 +853,7 @@ impl MainView {
                 .state
                 .begin_surface_divider(engine, info, *terminal_rect, scale_factor)
                 .map(|sequence| DividerDrag { info, sequence });
+            self.mark_drag_boundary();
             true
         } else {
             false

@@ -24,6 +24,10 @@
 - 데스크톱 앱을 시작할 때 [기본 제공 플러그인의 업데이트와 새 플러그인](docs/features/plugin-system/index.md#시작할-때-번들-업데이트)을 함께 확인하고 설치를 미룰 수 있다.
 - Workflow가 여는 [새 agent 세션](docs/dev-guide/agent-runner.md#새-세션-옵션)에 provider 옵션을 지정하거나 앞 단계의 결과로 선택할 수 있다.
 - 원격 워크스페이스의 workflow 그래프도 [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)과 그 이유를 보인다. 원격 쪽 Tasty도 이 버전 이상이어야 한다.
+- 창이 그리는 surface의 크기가 바뀌면 `surface.resized` 이벤트를 발행한다. 시점과 간격은 [이벤트 카탈로그](docs/reference/event-catalog.md#surface-scopesurface)에 있다.
+- surface에 프로세스를 띄우면 pid와 실행한 명령을 담은 [`process.started`](docs/reference/event-catalog.md#process-scope-표시) 이벤트를 발행한다. 셸에 친 내용은 담지 않는다.
+- 확장 플러그인의 상태가 바뀌면 `extension.activated`·`extension.pending`·`extension.conflict`를, 도구 메뉴의 항목을 실행하면 `tool.invoked`를 발행한다. 조건과 값은 [이벤트 카탈로그](docs/reference/event-catalog.md#plugin--extension--tool-scopesystem)에 있다.
+- 터미널이나 플러그인 surface에서 IME 조합을 시작하고 끝내면 `ime.composition_start`·`ime.composition_end`를 발행한다. 확정한 문자는 비밀번호일 수 있어 [싣지 않으므로](docs/reference/event-catalog.md#ime--theme--language--notification--hook--system) 확정과 취소를 구별할 수 없다.
 
 ### Changed
 
@@ -42,6 +46,7 @@
 - [도구 메뉴](docs/features/tools-menu/index.md)에서 고른 항목이 마우스를 따라가고, 양 끝에서 반대쪽 끝으로 이어진다.
 - [도구 메뉴](docs/features/tools-menu/index.md)의 "새 디스플레이 윈도우"와 "디스플레이 윈도우…"가 "디스플레이 윈도우" 항목의 하위 메뉴로 들어갔다. 명령 팔레트와 단축키는 그대로다.
 - Tasty가 직접 그리는 [우클릭 메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에 아이콘이 있는 항목이 하나라도 있으면 모든 항목의 글자가 같은 자리에서 시작한다.
+- 창을 닫으면 그 창에서 먼저 일어난 이벤트 대부분이 `window.closed`와 Lua `window.delete.post`보다 먼저 나간다. 예외는 [이벤트 카탈로그](docs/reference/event-catalog.md#workspace--window-scopesystem)에 있다.
 
 ### Fixed
 

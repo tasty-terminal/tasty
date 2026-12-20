@@ -93,6 +93,7 @@ pub(super) fn cancel_hidden_mirror_preedit(w: &mut MainView, focus: Option<u32>)
     }
     target.preedit_ended = true;
     target.flushed = true;
+    w.end_composition_event();
     w.base.winit.set_ime_allowed(false);
     w.base.winit.set_ime_allowed(true);
     if w.attach_mesh_input.contains_key(&sid) {
@@ -287,19 +288,36 @@ fn dispatch_send_text(
     );
 }
 
+fn on_wayland(w: &MainView) -> bool {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    matches!(
+        w.base.winit.window_handle().map(|handle| handle.as_raw()),
+        Ok(RawWindowHandle::Wayland(_))
+    )
+}
+
 pub(crate) fn handle_event(
     w: &mut MainView,
     engine: &EngineRead<'_>,
     event: Ime,
     egui_consumed: bool,
 ) {
-    let destination = match route(
+    let route = route(
         &w.state,
         &mut w.ime_request_target,
         engine,
         &event,
         egui_consumed,
-    ) {
+    );
+    let wayland = on_wayland(w);
+    w.state.ime_composition.observe(
+        engine,
+        route,
+        &event,
+        wayland,
+        &mut w.state.pending_host_events,
+    );
+    let destination = match route {
         ImeRoute::Egui => {
             if matches!(event, Ime::Commit(_) | Ime::Disabled) {
                 w.ime_request_target = None;
@@ -428,6 +446,7 @@ pub(super) fn recalc_anchor(w: &mut MainView, engine: &EngineRead<'_>) {
         cut.epoch,
     ) {
         discard_native_preedit(w);
+        w.end_composition_event();
         w.mark_dirty();
         return;
     }
@@ -473,6 +492,7 @@ pub(super) fn flush_preedit(w: &mut MainView, engine: &EngineRead<'_>) {
             w.record_typing_intent(engine, preedit.surface_id);
         }
     }
+    w.end_composition_event();
     w.presentation.ime_cursor_advance = 0;
     w.presentation.ime_advance_base = (0, 0);
     w.mark_dirty();
@@ -488,6 +508,7 @@ pub(super) fn clear_preedit(
     if w.presentation.ime_preedit.is_some() {
         discard_native_preedit(w);
     }
+    w.end_composition_event();
     w.presentation.ime_preedit = None;
     if let Some(target) = &mut w.ime_request_target {
         target.preedit_ended = true;

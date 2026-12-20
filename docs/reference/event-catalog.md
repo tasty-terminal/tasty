@@ -24,7 +24,7 @@
 | `meta.scope` | `system`(전역) 또는 `surface`(대상 id 는 payload 필드로) |
 
 - **Lifecycle `reason`** (종료 계열 `*.closed` / `plugin.unloaded`): `user`(사용자 직접) / `ipc`(CLI·plugin 자동화) / `crash`(비정상) / `owner_closed`(소유 창이 닫혀 함께 닫힘) / `plugin_stopped`(플러그인 종료로 호스트가 창을 회수). cascade 별도 분류는 없고 부모를 닫은 사유가 자식 reason 에 전파된다(메인 창에 연결된 디스플레이 창 등). 예외로 소유 창이 닫혀 함께 닫히는 플러그인 창의 사유는 원래 사유와 관계없이 `owner_closed` 다.
-- **쓰로틀**: `surface.resized`(키별), `split.ratio_changed`(group 별)는 150ms leading+trailing. drag 시작·종료엔 무조건 1 회. 두 키는 아직 발행하지 않으므로 발행할 때의 규칙이다.
+- **쓰로틀**: `surface.resized`(키별), `split.ratio_changed`(group 별)는 150ms leading+trailing. drag 시작·종료와 창을 닫을 때는 간격을 기다리지 않는다. 이때 같은 engine에서 끌지 않은 surface의 미룬 크기도 함께 바로 나간다. 값이 실제로 바뀌지 않으면 발행하지 않는다. `split.ratio_changed`는 아직 발행하지 않으므로 발행할 때의 규칙이다.
 
 ### 재발행과 응답
 
@@ -92,7 +92,7 @@ agent
 - **Experimental** — 개발자 판단에 따라 변경 가능. **경고일 뿐 구독 조건이 아니다** — 구독 조건은 등급과 무관하게 매니페스트 `event_subscribe` 패턴이 요청 패턴을 덮는가 하나다.
 - **Internal** — debug 빌드 전용.
 
-다음 키는 payload 타입만 정해져 있고 호스트가 아직 발행하지 않는다. 표에 *(미발행)* 으로 표시하며, 구독해도 오지 않는다: `surface.resized`, `split.ratio_changed`, `process.started`, `extension.activated`, `extension.pending`, `extension.conflict`, `tool.invoked`, `ime.composition_start`, `ime.composition_end`, `notification.dismissed`.
+다음 키는 payload 타입만 정해져 있고 호스트가 아직 발행하지 않는다. 표에 *(미발행)* 으로 표시하며, 구독해도 오지 않는다: `split.ratio_changed`, `notification.dismissed`.
 
 ## 카탈로그
 
@@ -103,7 +103,7 @@ agent
 | `surface.closed` | 종료 직전 | `surface_id, kind, reason` | Stable |
 | `surface.focused` | 화면에 낸(제출에 성공한) 프레임에서 host 키 포커스가 surface로 들어옴 | `surface_id, prev_surface_id`(null일 수 있음) | Stable |
 | `surface.unfocused` | 화면에 낸 프레임에서 host 키 포커스가 plugin surface를 떠남 | `surface_id, next_surface_id`(null일 수 있음) | Stable |
-| `surface.resized` *(미발행)* | 크기 변경(쓰로틀) | `surface_id, width_px, height_px` | Stable |
+| `surface.resized` | 창이 그리는 surface의 크기 변경(쓰로틀). 크기는 탭 바를 뺀 surface 영역의 물리 픽셀이다. 처음 그린 크기는 발행하지 않고, 가려진 탭은 다시 그릴 때 크기가 달라졌으면 발행한다 | `surface_id, width_px, height_px` | Stable |
 | `surface.title_changed` | 표시 이름 변경 | `surface_id, title` | Stable |
 | `surface.file_step_requested` | 이미지·Markdown에서 이전 또는 다음 파일 이동 요청 | `surface_id, kind, forward` | Experimental |
 | `surface.webview_created` | 지연 생성 WebView를 처음 만들거나 다시 만들었을 때 소유 플러그인에만 전달 | `surface_id` | Experimental |
@@ -150,7 +150,7 @@ agent
 | `workspace.activated` | `workspace_id, prev_workspace_id?` |
 | `workspace.renamed` | `workspace_id, name?, subtitle?, description?` |
 | `window.created` | `window_id, kind, modality` |
-| `window.closed` | `window_id, reason` · 직접 닫음 `user`, 소유 창 닫힘 `owner_closed`, 플러그인 종료 `plugin_stopped`. 첫 surface를 준비하는 동안 취소된 플러그인 창은 `window.created` 없이 이 이벤트만 낸다 |
+| `window.closed` | `window_id, reason` · 직접 닫음 `user`, 소유 창 닫힘 `owner_closed`, 플러그인 종료 `plugin_stopped`. 첫 surface를 준비하는 동안 취소된 플러그인 창은 `window.created` 없이 이 이벤트만 낸다. 그 창에서 먼저 일어난 이벤트(조합의 시작과 끝, `tool.invoked`, 간격을 기다리던 `surface.resized` 등) 뒤에 나간다. 다른 창의 이벤트는 앞당기지 않지만, 다른 창에서 기다리던 `surface.closed`와 Lua `surface.delete.post`는 이 이벤트보다 먼저 나갈 수 있다. 다른 창에서 옮겨 온 surface처럼 `surface.created`가 아직 나가지 않았으면, 그 surface의 `process.started`와 `process.exited`는 생성을 기다리므로 이 이벤트 뒤에 나갈 수 있다. 또한 새로 만들거나 닫는 surface를 저장 기록에 반영하는 중에 창을 닫으면 이벤트 발행이 잠시 멈춰 있어 이 이벤트가 먼저 나가고, 저장 기록에 문제가 생겨 멈춘 상태에서 닫으면 앞선 이벤트는 나가지 않는다 |
 | `window.focused` | `window_id` |
 | `window.relayed` | `from_window_id, to_window_id, direction, event, payload` |
 
@@ -161,8 +161,10 @@ agent
 ### Process (scope 표시)
 | 키 | scope | payload |
 |----|-------|---------|
-| `process.started` *(미발행)* | surface | `surface_id, pid, command` |
+| `process.started` | surface | `surface_id, pid, command` |
 | `process.exited` | surface | `surface_id, exit_code?` |
+
+`process.started` 는 surface에 새 프로세스를 띄울 때마다 한 번 낸다(생성·respawn·복원). `command` 는 띄운 프로그램과 인자를 공백으로 이은 값이다(예: `/usr/bin/zsh -li`). 처음에 넣어 준 입력과 셸 안에서 친 명령은 들어가지 않는다. 같은 surface의 `surface.created` 가 함께 나가면 그 뒤에 오고, 그 프로세스의 `process.exited` 보다 먼저 온다. 생성을 알리기 전에 surface가 닫히면 시작과 종료를 내지 않는다. 이미 돌던 프로세스를 surface로 옮기는 `pty.attach_surface`, surface가 없는 `pty.spawn`, attach로 보는 원격 surface, 창이 없는 headless 실행은 내지 않는다.
 
 `exit_code` 는 자식 프로세스의 종료 코드다. 관측하지 못했으면 생략한다. Unix 에서 신호로 끝난 프로세스는 `1` 이다(headless PTY 의 종료 코드와 같은 값).
 
@@ -176,10 +178,14 @@ agent
 | `plugin.installed` / `plugin.removed` | `plugin_id, detail` — 설치는 `detail.version`, 제거는 `detail` 이 `null` |
 | `plugin.surface_kind_registered` | `plugin_id, kind, rendering` |
 | `plugin.settings_changed` | `changed, removed` — **owner unicast**(broadcast 아님), 받는 plugin 자신의 설정만. Experimental |
-| `extension.activated` *(미발행)* | `extension_id, target_id` |
-| `extension.pending` *(미발행)* | `extension_id, target_id, reason` |
-| `extension.conflict` *(미발행)* | `extension_id, target_id, conflicting_id` |
-| `tool.invoked` *(미발행)* | `tool_id, source(builtin/plugin)` |
+| `extension.activated` | `extension_id, target_id` |
+| `extension.pending` | `extension_id, target_id, reason` |
+| `extension.conflict` | `extension_id, target_id, conflicting_id` |
+| `tool.invoked` | `tool_id, source(builtin/plugin)` |
+
+`extension.*` 는 확장 플러그인의 상태가 그 상태로 바뀔 때, 또는 같은 상태에서 대상·사유·상대가 바뀔 때 한 번 낸다. 설치·제거·켜기·끄기마다 다시 계산해도 결과가 같으면 내지 않는다. 시작할 때 처음 계산한 상태는 낸다. 사용자가 확장을 끈 것은 `plugin.disabled` 로 알린다. `reason` 은 `target_missing`, `target_disabled`, `version_mismatch`, `invalid_target_version` 중 하나이고 `plugin.extension.list` 의 `reason.kind` 와 같다. `conflicting_id` 는 같은 대상을 먼저 차지한 확장이다.
+
+`tool.invoked` 는 [도구 메뉴](../features/tools-menu/index.md)에서 사용자가 항목을 실행했고 호스트가 그 요청을 받아들였을 때 한 번 낸다. 그 뒤 팝업이나 창을 여는 단계가 실패해도 이미 나간 이벤트는 취소되지 않는다. 대상이 없거나 이미 열린 파일 피커 때문에 실행하지 못하면 내지 않고, 생성 대기 중인 surface에 걸어 둔 항목은 그 surface에서 요청을 받아들일 때 낸다. `source` 는 `{kind:builtin}` 또는 `{kind:plugin, plugin_id}` 다. 플러그인 도구의 `tool_id` 는 매니페스트에 선언한 도구 ID다. 본체 도구의 ID는 `command_palette`, `new_display`, `display_windows`, `port_scanner`, `remote_tool`, `preset`, `setup`, `tutorial_topics`, `workflow_list`, `child_graph`, `file_picker`, `screenshot_queue` 다. 같은 기능을 단축키나 명령 팔레트로 열면 내지 않는다. 플러그인 명령은 `command.invoked` 로 알린다.
 
 `plugin.settings_changed` 는 설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>` 가 바뀌었을 때 그 plugin 에만 한 번 보낸다. `changed` 는 새로 생기거나 바뀐 키와 새 값, `removed` 는 지운 키다. 구독 선언 없이 오고, 실행 중이 아니거나 송신 큐가 차면 버린다. 종료가 시작된 뒤 확정된 변경은 보내지 않는다. payload 는 `tasty_plugin_protocol::events::payloads::PluginSettingsChanged`, 계약은 [plugin 개발 — 자기 설정 변경 이벤트](../dev-guide/plugin-development.md#자기-설정-변경-이벤트).
 
@@ -219,7 +225,7 @@ scope=global command 단축키는 조합키만, scope=surface 는 단일 키도 
 ### IME / Theme / Language / Notification / Hook / System
 | 키 | scope | 등급 | payload |
 |----|-------|------|---------|
-| `ime.composition_start` / `_end` *(미발행)* | surface | Experimental | `surface_id` / `surface_id, committed_text` |
+| `ime.composition_start` / `_end` | surface | Experimental | `surface_id` / `surface_id, committed_text` |
 | `theme.changed` | system | Stable | `theme_id` |
 | `language.changed` | system | Stable | `language_code` |
 | `notification.created` | system | Stable | `id, level, title, body, source` |
@@ -228,6 +234,12 @@ scope=global command 단축키는 조합키만, scope=surface 는 단일 키도 
 | `system.startup_complete` | system | Stable | `{}` |
 | `system.shutdown_initiated` | system | Stable | `reason` |
 | `debug.*` | system | Internal | (가변, debug 빌드만) |
+
+`ime.composition_*` 는 호스트 창이 터미널이나 플러그인 surface의 입력으로 받은 조합마다 시작과 끝을 한 번씩 낸다. 글자가 바뀌는 중간 과정은 내지 않고, 조합 없이 바로 들어온 확정도 내지 않는다. 호스트의 입력칸(설정·팝업·탐색기 이름 변경 등)과 탐색기 같은 호스트 surface에서 일어난 조합은 내지 않는다. 네이티브 WebView 안의 입력칸에서 일어난 조합은 WebView가 직접 처리해 호스트가 보지 못하므로 내지 않는다.
+
+조합은 확정하거나 취소하거나, 입력기가 꺼지거나, 포커스가 떠나거나, 창을 닫거나(보관하는 경우 포함), 조합 중인 surface가 다른 창으로 옮겨 가거나 다른 종류로 바뀌면 끝난다. 종류가 바뀐 surface는 `surface_id` 가 그대로여도 새 조합을 시작부터 낸다. 같은 창의 다른 surface나 호스트 입력칸으로 포커스가 옮겨 가면 바뀐 화면을 그린 뒤에 끝난다. X11과 Windows에서는 입력기가 조합을 유지한 채 표시만 지울 수 있으며, 그때는 끝이 아니다. 다만 Windows에서 입력기가 커서 위치를 주지 않고 표시를 지우면 끝으로 처리한다. Wayland와 macOS에서는 그런 경우를 취소와 구별할 수 없어 표시가 비면 끝난다. 조합 중 surface를 로컬에서 닫으면 끝을 내지 않고 `surface.closed` 가 끝을 뜻한다. attach로 보는 surface가 원격 쪽 변경이나 연결 끊김으로 사라지면 `surface.closed` 가 오지 않으므로 조합의 끝을 낸다. 저장된 원격 워크스페이스 행을 로컬에서 닫을 때도 그 안의 surface에는 `surface.closed` 가 나가지 않으므로 조합의 끝을 낸다.
+
+`committed_text` 는 늘 빈 문자열이다. `ssh` 처럼 터미널을 raw 모드로 두는 프로그램 안의 비밀번호 입력을 일반 입력과 구별할 수 없어 확정한 문자를 싣지 않는다. 그래서 이 이벤트만으로는 확정과 취소를 구별할 수 없다.
 
 `theme.changed` 는 전역 Theme 의 색 세트나 UI 배율을 정하는 외관 값 — 테마 ID(`appearance.theme`)·기본 색(`appearance.theme_base`)·색 override(`appearance.theme_overrides`)·라이트 여부(`appearance.theme_is_light`)·UI 배율(`appearance.ui_scale`) — 중 하나라도 바뀐 설정 적용에서 새 전역 Theme 를 설치한 뒤에 한 번 발행한다. 한 번의 설정 적용에서 여러 값이 함께 바뀌어도 한 번이다. 테마 ID 외의 값만 바뀐 경우(같은 ID 의 테마 파일을 고쳐 다시 적용한 경우 포함) `theme_id` 는 직전과 같으므로, 구독자는 `theme_id` 가 달라졌는지로 재적용 여부를 정하지 않는다. payload 에 색·`is_light`·zoom 이 없으므로 구독자는 수신 후 `theme.query` 로 새 테마를 읽는다. `accessibility.reduced_motion` 은 전역 Theme 에 들어가지만 `theme.query` 응답에 없고 색이 아니므로 발행 조건이 아니다. 발행 조건을 이렇게 넓힌 것은 Stable 이벤트의 키·필드를 바꾸지 않는 발행 시점 확장이다.
 

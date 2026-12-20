@@ -246,7 +246,7 @@ fn fire<T: Serialize>(
 
 > `surface.change.post` 는 이벤트 발생 위치 없음(GUI 에서 surface 타입 직접 변경 경로 추가 시 등록).
 
-`.create/.delete` 이벤트는 **origin과 관계없이 발생한다** — GUI 경로와 IPC 경로가 같은 cascade 를 공유한다(`src/app/dispatch_domain.rs` 의 `cascade_*` 를 GUI dispatcher 와 `src/adapters/ipc/handler/*` 양쪽이 호출). `window.delete.post` 는 공통 helper `App::close_main_window`(`src/app/event_handler.rs`)에서 발생하며, GUI 닫기(`request_close_window`)와 IPC `window.close` 가 모두 이를 경유한다 (plugin payload 의 `reason` 만 `user`/`ipc` 로 갈린다). `window.relay.post`는 연결된 창에서 사용자가 직접 일으킨 사건만 전달한다. 수신 창은 `to_window_id`로 구분한다.
+`.create/.delete` 이벤트는 **origin과 관계없이 발생한다** — GUI 경로와 IPC 경로가 같은 cascade 를 공유한다(`src/app/dispatch_domain.rs` 의 `cascade_*` 를 GUI dispatcher 와 `src/adapters/ipc/handler/*` 양쪽이 호출). `window.delete.post` 는 공통 helper `App::close_main_window`(`src/app/event_handler.rs`)에서 발생하며, GUI 닫기(`request_close_window`)와 IPC `window.close` 가 모두 이를 경유한다 (plugin payload 의 `reason` 만 `user`/`ipc` 로 갈린다). 그 창에서 먼저 일어난 이벤트 뒤에 발생하며, 예외는 [`window.closed`](../../reference/event-catalog.md#workspace--window-scopesystem)와 같다. `window.relay.post`는 연결된 창에서 사용자가 직접 일으킨 사건만 전달한다. 수신 창은 `to_window_id`로 구분한다.
 
 #### change.post 의 user-direct 분기
 

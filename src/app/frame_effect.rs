@@ -35,6 +35,8 @@ pub(crate) enum GeometryEffect {
     Resize {
         targets: Vec<(SurfaceBinding, LayoutTarget)>,
     },
+    /// 분할선 끌기를 시작했거나 끝냈다. 미룬 `surface.resized`를 바로 내고 다음 변화도 바로 내게 한다.
+    DragBoundary,
 }
 
 /// 레이아웃 스윕이 surface 하나에 낸 목표 grid. `drawn`은 이 창이 지금 그 surface를 그리는지다.
@@ -43,6 +45,8 @@ pub(crate) struct LayoutTarget {
     pub(crate) surface_id: u32,
     pub(crate) cols: usize,
     pub(crate) rows: usize,
+    /// surface 사각형의 물리 픽셀 크기.
+    pub(crate) size_px: (u32, u32),
     pub(crate) drawn: bool,
 }
 
@@ -124,12 +128,22 @@ impl GeometryEffect {
                 engine.runtime.default_rows = *rows;
             }
             Self::Resize { targets } => {
-                let targets = targets
+                let targets: Vec<_> = targets
                     .iter()
                     .filter(|(binding, _)| binding.current(&engine.as_ref()))
                     .map(|(_, target)| *target)
                     .collect();
+                let now = std::time::Instant::now();
+                for target in targets.iter().filter(|target| target.drawn) {
+                    let sizes = &mut engine.runtime.surface_sizes;
+                    if let Some(event) = sizes.observe(target.surface_id, target.size_px, now) {
+                        engine.enqueue_host_event(event);
+                    }
+                }
                 crate::app::services::AppServices::resize_terminals(engine, targets, origin.into());
+            }
+            Self::DragBoundary => {
+                engine.enqueue_waiting_surface_sizes(std::time::Instant::now());
             }
         }
     }

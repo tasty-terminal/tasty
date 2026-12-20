@@ -11,23 +11,23 @@ use crate::state::{
 };
 
 /// 포커스 surface의 소속, 없으면 활성 workspace를 둘러보는 피커를 연다. 위치는 결과를 해석하려고 보관한다.
-/// 메뉴를 고른 지금의 포커스가 입력 대상이다.
-pub(crate) fn open(state: &mut MainViewState, engine: &EngineRead<'_>) {
+/// 메뉴를 고른 지금의 포커스가 입력 대상이다. 다른 피커가 열려 있어 열지 못했으면 false다.
+pub(crate) fn open(state: &mut MainViewState, engine: &EngineRead<'_>) -> bool {
     let surface = state.focused_surface_id(engine);
     let workspace = state.active_workspace_index(engine);
     let pane = state.focused_pane(engine).map(|pane| pane.id);
-    open_at(state, engine, surface, pane, workspace);
+    open_at(state, engine, surface, pane, workspace)
 }
 
 /// 명령 대상 `surface` 의 소속, 없으면 `workspace` 번째 workspace 를 둘러보는 피커를 연다.
-/// 고른 로컬 파일은 `pane` 에 연다.
+/// 고른 로컬 파일은 `pane` 에 연다. 열었는지를 돌려준다.
 pub(crate) fn open_at(
     state: &mut MainViewState,
     engine: &EngineRead<'_>,
     surface: Option<u32>,
     pane: Option<u32>,
     workspace: usize,
-) {
+) -> bool {
     let location = file_picker::locate(state, engine, surface, workspace, None);
     let request_id = FilePickerRequestId::next();
     if file_picker::open(
@@ -43,13 +43,14 @@ pub(crate) fn open_at(
     .is_err()
     {
         report_picker_busy(state);
-        return;
+        return false;
     }
     state.dialogs.file_picker_callers.open_file = Some(OpenFilePickerRequest {
         request_id,
         location,
         pane,
     });
+    true
 }
 
 /// 본체 사용자 조작에만 중복 거절을 알린다. IPC는 busy 응답으로 호출자에게 돌려준다.

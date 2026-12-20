@@ -309,6 +309,22 @@ impl Installation {
         let previous = match self.connection.take() {
             Some((mut terminal, mut pty)) => {
                 self.installed_candidate = Some(pty.generation());
+                // 넘겨받은 프로세스는 이미 돌고 있었으므로 시작이 아니다.
+                #[cfg(feature = "gui")]
+                if self.adoption.is_none()
+                    && let Some(pid) = pty.process_id()
+                {
+                    engine.enqueue_host_event(
+                        crate::core::host_event::PendingHostEvent::ProcessStarted {
+                            surface_id: self.surface_id,
+                            generation: pty.generation(),
+                            pid,
+                            command: crate::core::host_event::Unlogged(
+                                pty.launch_command().to_owned(),
+                            ),
+                        },
+                    );
+                }
                 if let Some(adoption) = &self.adoption {
                     if pty.generation().value() != adoption.resource_generation {
                         anyhow::bail!("standalone installation has another physical owner");
@@ -461,6 +477,17 @@ impl Installation {
         if self.adoption.is_some() {
             self.return_adopted_standalone(engine, installed_new);
             return;
+        }
+        // 확정되지 않은 프로세스를 거두므로 아직 내지 않은 시작 알림도 거둔다.
+        #[cfg(feature = "gui")]
+        if let Some(withdrawn) = self.installed_candidate {
+            engine.runtime.pending_host_events.retain(|event| {
+                !matches!(
+                    event,
+                    crate::core::host_event::PendingHostEvent::ProcessStarted { generation, .. }
+                        if *generation == withdrawn
+                )
+            });
         }
         let pair = if installed_new {
             engine

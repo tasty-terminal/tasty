@@ -234,8 +234,19 @@ impl EngineMut<'_> {
             notified,
         })
     }
+    /// 원격 변경으로 사라지는 surface의 기록을 지운다. 이 길에는 닫기 알림이 없다. 사용자가 먼저 닫은 surface는 이미
+    /// 트리에 없고 닫기 알림이 따로 나간다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn forget_remotely_gone_surface(&mut self, id: u32) {
+        if self.has_surface(id) {
+            self.runtime.departed_surfaces.push(id);
+        }
+        self.forget_closed_surface(id);
+    }
     pub(crate) fn forget_closed_surface(&mut self, id: u32) -> bool {
         self.live.display_modes.forget(id);
+        #[cfg(feature = "gui")]
+        self.runtime.surface_sizes.forget(id);
         let workspace = self.live.occupancy.workspace_of_surface(id);
         let changed = self.live.occupancy.forget_closed_surface(id);
         if let Some(workspace) = workspace

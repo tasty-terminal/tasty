@@ -203,6 +203,171 @@ fn merge_survivor_mapping_cleans_up_stale_terminal_on_convert_to_mesh() {
     );
 }
 
+/// 원격 구조 변경으로 사라진 surface에는 닫기 알림이 없으므로, 조합 중이었으면 그 끝을 낸다.
+#[test]
+fn merge_survivor_mapping_ends_the_composition_of_a_remotely_closed_surface() {
+    use crate::state::input_destination::InputDestination;
+    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    supply_ids(&engine);
+    let ids = test_ids();
+    let (tx, _rx) = tasty_remote::connection::channel();
+    let frame_tx: SharedFrameSender = tx;
+    let (ws_id, local) = (9_000, 9_003);
+    let mut workspace = crate::model::Workspace::new_with_terminal_marker(
+        ws_id,
+        "mirror".into(),
+        9_001,
+        9_002,
+        local,
+    );
+    workspace.mirror = true;
+    engine.push_mirror_workspace(workspace);
+    compose(
+        &mut state,
+        &engine.read(),
+        InputDestination::Terminal(local),
+    );
+    assert_eq!(told(&mut state, &mut engine), [Seen::Start(local)]);
+
+    let old = HashMap::from([(10, local)]);
+    let merged = merge_through_unplaced(&old, &[], &ids, &frame_tx, &mut engine)
+        .expect("fixture construction");
+    assert!(merged.remote_to_local.is_empty());
+    engine.remove_mirror_workspace(ws_id);
+    assert!(!engine.has_surface(local));
+    assert_eq!(told(&mut state, &mut engine), [Seen::End(local)]);
+    assert_eq!(told(&mut state, &mut engine), []);
+}
+
+/// 원격 surface 10이 놓인 로컬 ID. 처음 종류는 터미널이다.
+const REMOTE_TEN: u32 = 9_003;
+
+/// 원격 surface 10의 descriptor 하나를 병합한다. `kind`가 `terminal`이 아니면 mesh다.
+fn merge_ten(
+    kind: &str,
+    ids: &crate::runtime::id_reservations::ReservedIds,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+) {
+    let surface = if kind == "terminal" {
+        serde_json::json!({"remote_id": 10, "role": "terminal", "cols": 80, "rows": 24})
+    } else {
+        serde_json::json!({
+            "remote_id": 10, "role": "mesh", "kind": kind, "plugin_id": "com.example.future",
+        })
+    };
+    let (tx, _rx) = tasty_remote::connection::channel();
+    let old = HashMap::from([(10, REMOTE_TEN)]);
+    let merged =
+        merge_through_unplaced(&old, &[surface], ids, &tx, engine).expect("fixture construction");
+    assert_eq!(merged.remote_to_local[&10], REMOTE_TEN);
+}
+
+/// 원격 surface 10을 실제 터미널 객체로 트리에 놓는다.
+fn place_ten(
+    ids: &crate::runtime::id_reservations::ReservedIds,
+    engine: &mut crate::runtime::engine_access::EngineMut<'_>,
+) {
+    let mut workspace = crate::model::Workspace::new_with_terminal_marker(
+        9_000,
+        "mirror".into(),
+        9_001,
+        9_002,
+        REMOTE_TEN,
+    );
+    workspace.mirror = true;
+    merge_ten("terminal", ids, engine);
+    place_through_unplaced(&mut workspace, &HashMap::from([(10, REMOTE_TEN)]), engine);
+    engine.push_mirror_workspace(workspace);
+    let placed = engine.surface_object(REMOTE_TEN).map(|s| s.kind());
+    assert_eq!(placed, Some("terminal"));
+}
+
+/// 원격에서 종류가 바뀐 surface는 로컬 ID를 그대로 쓰지만 입력을 받는 대상은 다르다. 앞 대상의 조합을 끝내고 새 대상의
+/// 조합을 새로 시작한다. 종류가 그대로인 갱신은 client가 모르는 종류라도 조합을 끊지 않는다.
+#[test]
+fn merge_survivor_mapping_ends_the_composition_when_the_remote_kind_changes() {
+    use crate::state::input_destination::InputDestination;
+    use crate::view::main::ime_events::tests::{Seen, compose, told};
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    supply_ids(&engine);
+    let ids = test_ids();
+    place_ten(&ids, &mut engine);
+    let mut composing = None;
+    // client는 두 future 종류를 모두 모르며 같은 이름으로 접는다.
+    for kind in ["terminal", "future_kind", "future_other", "image"] {
+        let to = if kind == "terminal" {
+            InputDestination::Terminal(REMOTE_TEN)
+        } else {
+            InputDestination::AttachMesh(REMOTE_TEN)
+        };
+        merge_ten(kind, &ids, &mut engine);
+        assert!(engine.has_surface(REMOTE_TEN), "the ID stays in the tree");
+        let ended: Vec<_> = composing.take().into_iter().collect();
+        assert_eq!(told(&mut state, &mut engine), ended, "{kind}");
+
+        compose(&mut state, &engine.read(), to);
+        assert_eq!(
+            told(&mut state, &mut engine),
+            [Seen::Start(REMOTE_TEN)],
+            "{kind}"
+        );
+        for _ in 0..2 {
+            merge_ten(kind, &ids, &mut engine);
+            assert_eq!(told(&mut state, &mut engine), [], "{kind} did not change");
+            compose(&mut state, &engine.read(), to);
+            assert_eq!(told(&mut state, &mut engine), [], "{kind} did not change");
+        }
+        composing = Some(Seen::End(REMOTE_TEN));
+    }
+}
+
+/// 종류가 바뀐 뒤 이벤트를 내기 전에 새 대상의 조합이 시작해도 앞 조합과 섞이지 않는다. 앞 조합이 있었으면 그 끝이
+/// 먼저 나가고, 새 조합은 발행 때 끝나지 않는다.
+#[test]
+fn a_composition_begun_before_the_kind_change_is_told_stays_apart() {
+    use crate::state::input_destination::InputDestination;
+    use crate::view::main::ime_events::tests::{Seen, commit_to, compose, told};
+    let start = || Seen::Start(REMOTE_TEN);
+    let end = || Seen::End(REMOTE_TEN);
+    for (before, committed) in [(true, false), (false, false), (true, true), (false, true)] {
+        let case = format!("before={before} committed={committed}");
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let mut engine = session.borrow_mut();
+        supply_ids(&engine);
+        let ids = test_ids();
+        place_ten(&ids, &mut engine);
+        let mut expected = Vec::new();
+        if before {
+            compose(
+                &mut state,
+                &engine.read(),
+                InputDestination::Terminal(REMOTE_TEN),
+            );
+            assert_eq!(told(&mut state, &mut engine), [start()], "{case}");
+            expected.push(end());
+        }
+        merge_ten("future_kind", &ids, &mut engine);
+        let mesh = InputDestination::AttachMesh(REMOTE_TEN);
+        compose(&mut state, &engine.read(), mesh);
+        expected.push(start());
+        if committed {
+            commit_to(&mut state, &engine.read(), mesh);
+            expected.push(end());
+        }
+        assert_eq!(told(&mut state, &mut engine), expected, "{case}");
+        assert_eq!(told(&mut state, &mut engine), [], "{case}");
+        if !committed {
+            compose(&mut state, &engine.read(), mesh);
+            assert_eq!(told(&mut state, &mut engine), [], "{case}");
+            commit_to(&mut state, &engine.read(), mesh);
+            assert_eq!(told(&mut state, &mut engine), [end()], "{case}");
+        }
+    }
+}
+
 /// 원격이 닫은 mirror surface는 로컬 닫기처럼 attach 점유 기록도 남기지 않는다.
 /// forwarded terminal.kill이 남긴 soft 점유가 이 경로로 사라져야 한다.
 #[test]

@@ -33,6 +33,8 @@ pub(crate) struct EngineRead<'a> {
     #[cfg(feature = "gui")]
     pub(crate) attach_mesh_frames: &'a crate::remote::mesh_frames::AttachMeshFrameStore,
     #[cfg(feature = "gui")]
+    pub(crate) input_target_changes: &'a super::input_target_changes::InputTargetChanges,
+    #[cfg(feature = "gui")]
     explorer_writable: &'a HashSet<u32>,
     #[cfg(feature = "gui")]
     remote_favorites: &'a HashMap<u32, Vec<crate::core::explorer_favorites::ExplorerFavorite>>,
@@ -116,6 +118,8 @@ impl<'a> EngineRef<'a> {
             port_favorites: &self.runtime.port_favorites.items,
             #[cfg(feature = "gui")]
             attach_mesh_frames: &self.remote.client.attach_mesh_frames,
+            #[cfg(feature = "gui")]
+            input_target_changes: &self.runtime.input_target_changes,
             #[cfg(feature = "gui")]
             explorer_writable: &self.remote.client.explorer_writable,
             #[cfg(feature = "gui")]

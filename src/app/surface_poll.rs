@@ -6,6 +6,16 @@ use std::time::Instant;
 use crate::app::App;
 
 impl App {
+    /// 미룬 surface 크기 중 가장 이른 발행 시각에 깨운다.
+    pub(crate) fn sync_surface_resize_events_timer(&mut self, now: Instant) {
+        let next = self
+            .engines
+            .sessions_in_any_order()
+            .filter_map(|session| session.runtime.surface_sizes.next_due())
+            .min();
+        crate::app::timers::sync_surface_resize_events_timer(&mut self.timers, next, now);
+    }
+
     pub(crate) fn sync_surface_poll_timers(&mut self, now: Instant) {
         self.sync_workflow_poll_timers(now);
         let mut next: Option<Instant> = None;

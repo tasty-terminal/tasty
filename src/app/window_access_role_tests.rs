@@ -613,3 +613,493 @@ fn parking_all_windows_reports_the_close_of_a_window_being_created() {
         }
     });
 }
+
+/// 구독자에게 나간 이벤트를 나간 순서대로 돌려준다. `shown`에 적은 이벤트의 그 필드만 본다.
+fn told(app: &App, shown: &[(&str, &str)]) -> Vec<(String, u64)> {
+    let manager = app.plugin_manager.as_ref().expect("plugin manager");
+    let fetched = manager.event_bus.fetch(0, 256, None);
+    assert!(!fetched.truncated);
+    fetched
+        .events
+        .iter()
+        .filter_map(|(_, event)| {
+            let (_, field) = shown.iter().find(|(key, _)| *key == event.key)?;
+            let value = event.payload[*field].as_u64().unwrap_or_default();
+            Some((event.key.clone(), value))
+        })
+        .collect()
+}
+
+/// 이 시험이 쌓거나 일으킨 이벤트. 값은 이벤트가 가리키는 surface·창·탭이다.
+fn told_around_close(app: &App) -> Vec<(String, u64)> {
+    told(
+        app,
+        &[
+            ("ime.composition_start", "surface_id"),
+            ("ime.composition_end", "surface_id"),
+            ("surface.closed", "surface_id"),
+            ("surface.resized", "surface_id"),
+            ("window.closed", "window_id"),
+            ("tab.renamed", "tab_id"),
+            ("tool.invoked", "tool_id"),
+        ],
+    )
+}
+
+/// 창을 닫을 때 engine이 가는 길.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum CloseRoute {
+    /// 저장 기록을 은퇴시킨다.
+    Retire,
+    /// 레이아웃을 남긴다.
+    Preserve,
+    /// 저장 기록에 묶이지 않아 바로 해제한다.
+    Release,
+}
+
+impl CloseRoute {
+    /// 이 창의 engine이 닫을 때 이 길로 가게 한다.
+    fn take(self, session: &mut crate::runtime::engine_session::EngineSession, stream: &str) {
+        session.runtime.settings.general.restore_layout = self == Self::Preserve;
+        session.journal_binding =
+            (self != Self::Release).then(|| crate::runtime::journal_product::EngineBinding {
+                journal_id: "journal".into(),
+                stream: stream.into(),
+                incarnation: 1,
+                runtime_epoch: 1,
+                published_cut: Some(1),
+                revision: Some(1),
+            });
+    }
+}
+
+/// 조합 중인 창을 `route`로 닫는다. 창 상태는 바로 버려지지만 조합의 끝은 한 번 나가야 한다. engine과 창에 쌓여 있던
+/// 이벤트, 조합의 시작과 끝, 창의 닫힘 순서로 나간다. 시작이 먼저 나간 창과 시작도 아직 나가지 않은 창을 차례로
+/// 닫는다.
+fn close_composing_windows(route: CloseRoute) {
+    with_windows(&[MAIN, MAIN, MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        let mut expected = Vec::new();
+        for (id, start_told) in [(ids[0], true), (ids[1], false)] {
+            let engine = app.engines.of_window(id).expect("window engine");
+            let session = app.engines.session_mut(engine).expect("session");
+            route.take(session, &format!("slot-{start_told}"));
+            let workspace = session.core_state.workspace_at(0).unwrap();
+            let surface = workspace.all_surface_ids()[0];
+            let main = app
+                .view
+                .views
+                .get_mut(&id)
+                .and_then(|view| view.main_in_mut(RoleScope::Workspace))
+                .expect("a MainView");
+            crate::view::main::ime_events::tests::compose(
+                &mut main.state,
+                &session.borrow_mut().read(),
+                crate::state::input_destination::InputDestination::Terminal(surface),
+            );
+            let start = ("ime.composition_start".to_owned(), u64::from(surface));
+            if start_told {
+                app.dispatch_pending_host_events();
+                expected.push(start.clone());
+            }
+            assert_eq!(told_around_close(app), expected);
+            let earlier = crate::state::PendingHostEvent::TabRenamed {
+                tab_id: surface + 1_000,
+                title: "renamed".into(),
+                user_direct: false,
+            };
+            let session = app.engines.session_mut(engine).expect("session");
+            session.borrow_mut().enqueue_host_event(earlier);
+            let closed = crate::core::host_event::PendingSurfaceClosed {
+                surface_id: surface + 2_000,
+                kind: None,
+                is_user_close: true,
+            };
+            session.runtime.pending_lifecycle_events.push(closed);
+            let tool = crate::state::PendingHostEvent::ToolInvoked {
+                tool_id: "setup".into(),
+                plugin_id: None,
+            };
+            let view = app.view.views.get_mut(&id).expect("the window");
+            let main = view.main_in_mut(RoleScope::Workspace).expect("a MainView");
+            main.state.pending_host_events.push(tool);
+            expected.push(("surface.closed".into(), u64::from(surface) + 2_000));
+            expected.push(("tab.renamed".into(), u64::from(surface) + 1_000));
+            if !start_told {
+                expected.push(start);
+            }
+            expected.extend([
+                ("tool.invoked".to_owned(), 0),
+                ("ime.composition_end".to_owned(), u64::from(surface)),
+                ("window.closed".to_owned(), u64::from(id)),
+            ]);
+
+            app.request_close_window(id, active);
+            assert!(!app.view.views.contains_key(&id));
+            assert_eq!(told_around_close(app), expected);
+            assert!(app.engines.is_retiring_display(engine));
+            let preserved = app.engines.preserved_closes();
+            assert_eq!(
+                preserved.iter().any(|(kept, ..)| *kept == engine),
+                route == CloseRoute::Preserve
+            );
+            assert_eq!(
+                app.engines.releasing_ids().contains(&engine),
+                route == CloseRoute::Release
+            );
+            app.dispatch_pending_host_events();
+            app.dispatch_pending_host_events();
+            assert_eq!(told_around_close(app), expected);
+        }
+    });
+}
+
+#[test]
+fn closing_a_window_that_retires_ends_its_composition_once() {
+    if !crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_that_retires_ends_its_composition_once",
+    ) {
+        close_composing_windows(CloseRoute::Retire);
+    }
+}
+
+#[test]
+fn closing_a_window_that_keeps_its_layout_ends_its_composition_once() {
+    if !crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_that_keeps_its_layout_ends_its_composition_once",
+    ) {
+        close_composing_windows(CloseRoute::Preserve);
+    }
+}
+
+#[test]
+fn closing_an_unbound_window_ends_its_composition_once() {
+    if !crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_an_unbound_window_ends_its_composition_once",
+    ) {
+        close_composing_windows(CloseRoute::Release);
+    }
+}
+
+/// 창을 닫으며 먼저 내는 발행은 다른 창의 조합을 확인하지 않는다. 다른 창이 아직 보지 못한 기록은 다음 발행까지
+/// 남아 그 조합을 끝내고, 그 뒤에는 쌓이지 않는다.
+#[test]
+fn closing_a_window_keeps_what_other_windows_have_not_seen() {
+    use crate::state::input_destination::InputDestination;
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_keeps_what_other_windows_have_not_seen",
+    ) {
+        return;
+    }
+    const GONE: u32 = 9_999;
+    with_windows(&[MAIN, MAIN, MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        let compose = |app: &mut App, id: WindowId, gone: bool| {
+            let engine = app.engines.of_window(id).expect("window engine");
+            let session = app.engines.session_mut(engine).expect("session");
+            let workspace = session.core_state.workspace_at(0).unwrap();
+            let surface = if gone {
+                GONE
+            } else {
+                workspace.all_surface_ids()[0]
+            };
+            let view = app.view.views.get_mut(&id).expect("the window");
+            let main = view.main_in_mut(RoleScope::Workspace).expect("a MainView");
+            crate::view::main::ime_events::tests::compose(
+                &mut main.state,
+                &session.borrow_mut().read(),
+                InputDestination::Terminal(surface),
+            );
+            if gone {
+                session.runtime.departed_surfaces.push(surface);
+            } else {
+                session.runtime.input_target_changes.note(surface);
+            }
+            (engine, surface)
+        };
+        let (changed_engine, changed) = compose(app, ids[1], false);
+        let (gone_engine, _) = compose(app, ids[2], true);
+        app.request_close_window(ids[0], active);
+        app.dispatch_pending_host_events();
+        let mut told = told_around_close(app);
+        assert_eq!(told.remove(0), ("window.closed".into(), u64::from(ids[0])));
+        told.sort();
+        let mut expected = Vec::new();
+        for key in ["ime.composition_end", "ime.composition_start"] {
+            let surfaces = [changed, GONE].map(|surface| (key.to_owned(), u64::from(surface)));
+            expected.extend(surfaces);
+        }
+        assert_eq!(told, expected);
+        let session = app.engines.session_mut(changed_engine).expect("session");
+        assert!(!session.runtime.input_target_changes.since(changed, 0));
+        let session = app.engines.session_mut(gone_engine).expect("session");
+        assert_eq!(session.runtime.departed_surfaces, Vec::<u32>::new());
+    });
+}
+
+/// 창의 첫 surface와 그 engine.
+fn first_surface(app: &App, id: WindowId) -> (crate::runtime::engine_session::EngineId, u32) {
+    let engine = app.engines.of_window(id).expect("window engine");
+    let core = app.engines.get(engine).expect("session").core;
+    let workspace = core.workspace_at(0).expect("workspace");
+    (engine, workspace.all_surface_ids()[0])
+}
+
+fn renamed(tab_id: u32) -> crate::state::PendingHostEvent {
+    crate::state::PendingHostEvent::TabRenamed {
+        tab_id,
+        title: "renamed".into(),
+        user_direct: false,
+    }
+}
+
+/// 닫힌 surface의 알림을 빼면 닫는 창의 이벤트만 먼저 나간다. 다른 창은 일부 이벤트가 아직 창의 큐에 있으므로, 그
+/// engine의 큐와 기한이 된 크기를 앞당기면 그 창 안의 순서가 바뀐다. 앱 전체 큐도 정규 발행에서 나간다. 닫는 창이
+/// 앞선 engine이든 뒤선 engine이든 같다.
+#[test]
+fn closing_a_window_keeps_the_order_of_other_windows() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_keeps_the_order_of_other_windows",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN, MAIN, MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        app.dispatch_pending_host_events();
+        let mut expected = told_around_close(app);
+        assert!(expected.is_empty(), "{expected:?}");
+        for (stays, closes) in [(ids[1], ids[0]), (ids[2], ids[3])] {
+            let mut tabs = Vec::new();
+            for (id, tab) in [(stays, 1_000), (closes, 2_000)] {
+                let (engine, surface) = first_surface(app, id);
+                let session = app.engines.session_mut(engine).expect("session");
+                session.borrow_mut().enqueue_host_event(renamed(tab));
+                let closed = crate::core::host_event::PendingSurfaceClosed {
+                    surface_id: tab,
+                    kind: None,
+                    is_user_close: true,
+                };
+                session.runtime.pending_lifecycle_events.push(closed);
+                let view = app.view.views.get_mut(&id).expect("the window");
+                let main = view.main_in_mut(RoleScope::Workspace).expect("a MainView");
+                crate::view::main::ime_events::tests::compose(
+                    &mut main.state,
+                    &session.borrow_mut().read(),
+                    crate::state::input_destination::InputDestination::Terminal(surface),
+                );
+                tabs.push((engine, surface));
+            }
+            let [(engine, surface), (closing, closing_surface)] = tabs[..] else {
+                unreachable!()
+            };
+            // 간격이 이미 지난, 알리지 않은 크기.
+            let before = std::time::Instant::now() - std::time::Duration::from_secs(1);
+            let session = app.engines.session_mut(engine).expect("session");
+            let sizes = &mut session.runtime.surface_sizes;
+            for width in [800, 700, 600] {
+                drop(sizes.observe(surface, (width, 600), before));
+            }
+            assert!(sizes.next_due().is_some());
+            app.state.pending_host_events.push(renamed(3_000));
+
+            app.request_close_window(closes, active);
+            // 닫힌 surface의 알림은 engine 순서로 나간다. 정규 발행에서도 다른 이벤트보다 먼저다.
+            let mut closed = [(engine, 1_000), (closing, 2_000)];
+            closed.sort();
+            expected.extend(closed.map(|(_, id)| ("surface.closed".to_owned(), id)));
+            expected.extend([
+                ("tab.renamed".to_owned(), 2_000),
+                ("ime.composition_start".to_owned(), closing_surface.into()),
+                ("ime.composition_end".to_owned(), closing_surface.into()),
+                ("window.closed".to_owned(), closes.into()),
+            ]);
+            assert_eq!(told_around_close(app), expected);
+
+            app.dispatch_pending_host_events();
+            expected.extend([
+                ("tab.renamed".to_owned(), 3_000),
+                ("tab.renamed".to_owned(), 1_000),
+                ("ime.composition_start".to_owned(), surface.into()),
+                ("surface.resized".to_owned(), surface.into()),
+            ]);
+            assert_eq!(told_around_close(app), expected);
+            app.dispatch_pending_host_events();
+            assert_eq!(told_around_close(app), expected);
+        }
+    });
+}
+
+/// 간격 안에 크기를 두 번 바꾼 창을 바로 닫으면 마지막 크기가 닫기 통지보다 먼저 한 번 나간다. 쌓인 다른 이벤트가 없어
+/// engine을 바로 해제할 수 있는 길에서도 같다. 닫힌 surface의 크기는 내지 않는다.
+fn close_resized_window(route: CloseRoute) {
+    with_windows(&[MAIN, MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        let (engine, surface) = first_surface(app, ids[0]);
+        let session = app.engines.session_mut(engine).expect("session");
+        route.take(session, "slot");
+        let now = std::time::Instant::now();
+        for width in [800, 700, 600] {
+            for id in [surface, 9_999] {
+                let sizes = &mut session.runtime.surface_sizes;
+                if let Some(event) = sizes.observe(id, (width, 600), now) {
+                    session.borrow_mut().enqueue_host_event(event);
+                }
+            }
+        }
+        let shown = [
+            ("surface.resized", "width_px"),
+            ("window.closed", "window_id"),
+        ];
+        // 먼저 알린 크기만 내보내고, 마지막 크기는 간격을 기다리게 둔다.
+        let events =
+            crate::app::dispatch::host_events::take_current_host_events(&mut session.borrow_mut());
+        assert!(events.iter().any(|event| matches!(
+            event,
+            crate::state::PendingHostEvent::SurfaceResized { width_px: 700, .. }
+        )));
+        assert!(session.runtime.surface_sizes.next_due().is_some());
+
+        app.request_close_window(ids[0], active);
+        let expected = [
+            ("surface.resized".to_owned(), 600),
+            ("window.closed".to_owned(), u64::from(ids[0])),
+        ];
+        assert_eq!(told(app, &shown), expected);
+        app.dispatch_pending_host_events();
+        assert_eq!(told(app, &shown), expected);
+    });
+}
+
+#[test]
+fn closing_a_window_that_retires_tells_its_last_size_first() {
+    if !crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_that_retires_tells_its_last_size_first",
+    ) {
+        close_resized_window(CloseRoute::Retire);
+    }
+}
+
+#[test]
+fn closing_a_window_that_keeps_its_layout_tells_its_last_size_first() {
+    if !crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_that_keeps_its_layout_tells_its_last_size_first",
+    ) {
+        close_resized_window(CloseRoute::Preserve);
+    }
+}
+
+#[test]
+fn closing_an_unbound_window_tells_its_last_size_first() {
+    if !crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_an_unbound_window_tells_its_last_size_first",
+    ) {
+        close_resized_window(CloseRoute::Release);
+    }
+}
+
+/// 다른 창에서 옮겨 온 surface의 생성 알림이 아직 그 창의 engine 큐에 있으면, 창을 닫아도 프로세스의 시작과 종료를
+/// 먼저 내지 않는다. 정규 발행에서 생성 뒤에 나간다.
+#[test]
+fn closing_a_window_holds_a_process_whose_creation_waits_elsewhere() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_holds_a_process_whose_creation_waits_elsewhere",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN, MAIN, MAIN], 0, |app, ids, active| {
+        use crate::state::PendingHostEvent as E;
+        start_plugin_manager(app);
+        app.dispatch_pending_host_events();
+        let shown = [
+            ("surface.created", "surface_id"),
+            ("process.started", "surface_id"),
+            ("process.exited", "surface_id"),
+            ("window.closed", "window_id"),
+        ];
+        let mut expected = told(app, &shown);
+        for (made, closes) in [(ids[1], ids[0]), (ids[2], ids[3])] {
+            let (maker, _) = first_surface(app, made);
+            let (engine, surface) = first_surface(app, closes);
+            let session = app.engines.session_mut(maker).expect("session");
+            session.borrow_mut().enqueue_host_event(E::SurfaceCreated {
+                surface_id: surface,
+                kind: "terminal",
+                tab_id: 1,
+                pane_id: 1,
+                workspace_id: 1,
+                created_by_plugin: None,
+            });
+            let session = app.engines.session_mut(engine).expect("session");
+            let generation = session.runtime.terminals.generation(surface).expect("live");
+            for event in [
+                E::ProcessStarted {
+                    surface_id: surface,
+                    generation,
+                    pid: 1,
+                    command: crate::core::host_event::Unlogged("/bin/sh".into()),
+                },
+                E::ProcessExited {
+                    surface_id: surface,
+                    exit_code: Some(1),
+                },
+            ] {
+                session.borrow_mut().enqueue_host_event(event);
+            }
+
+            app.request_close_window(closes, active);
+            expected.push(("window.closed".to_owned(), closes.into()));
+            assert_eq!(told(app, &shown), expected);
+            app.dispatch_pending_host_events();
+            for key in ["surface.created", "process.started", "process.exited"] {
+                expected.push((key.to_owned(), surface.into()));
+            }
+            assert_eq!(told(app, &shown), expected);
+        }
+    });
+}
+
+/// 조합 중인 surface가 다른 engine으로 옮겨 간 직후 그 창을 닫아도, 쌓인 시작과 끝이 닫기 통지보다 먼저 나간다.
+#[test]
+fn closing_a_window_tells_a_composition_whose_surface_moved_away() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "closing_a_window_tells_a_composition_whose_surface_moved_away",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        const MOVED: u32 = 201;
+        let (state, session) = crate::state::tests::two_pane_fixture();
+        assert!(session.core_state.has_surface(MOVED));
+        app.engines.park_for_test(state, session);
+        let (engine, _) = first_surface(app, ids[0]);
+        let session = app.engines.session_mut(engine).expect("session");
+        assert!(!session.core_state.has_surface(MOVED));
+        let view = app.view.views.get_mut(&ids[0]).expect("the window");
+        let main = view.main_in_mut(RoleScope::Workspace).expect("a MainView");
+        crate::view::main::ime_events::tests::compose(
+            &mut main.state,
+            &session.borrow_mut().read(),
+            crate::state::input_destination::InputDestination::Terminal(MOVED),
+        );
+        app.request_close_window(ids[0], active);
+        let expected = [
+            ("ime.composition_start".to_owned(), u64::from(MOVED)),
+            ("ime.composition_end".to_owned(), u64::from(MOVED)),
+            ("window.closed".to_owned(), u64::from(ids[0])),
+        ];
+        assert_eq!(told_around_close(app), expected);
+        app.dispatch_pending_host_events();
+        assert_eq!(told_around_close(app), expected);
+    });
+}

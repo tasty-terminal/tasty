@@ -362,3 +362,91 @@ fn failed_published_leaf_installation_keeps_leaf_slots_and_index_consistent() {
         "the placeholder put before the error stays in the leaf"
     );
 }
+
+/// 큐에 쌓인 프로세스 시작을 꺼낸다.
+#[cfg(feature = "gui")]
+fn started(session: &mut EngineSession) -> Vec<(u32, u32, String)> {
+    std::mem::take(&mut session.runtime.pending_host_events)
+        .into_iter()
+        .filter_map(|event| match event {
+            crate::core::host_event::PendingHostEvent::ProcessStarted {
+                surface_id,
+                pid,
+                command,
+                ..
+            } => Some((surface_id, pid, command.0)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// 생성·분할·respawn은 새 프로세스마다 시작을 한 번 남기고, 프로세스를 띄우지 않는 이름 변경은 남기지 않는다.
+/// 설치가 실패해 거둔 프로세스의 시작은 남지 않는다.
+#[cfg(feature = "gui")]
+#[test]
+fn every_started_process_is_queued_once_and_a_withdrawn_one_is_not() {
+    let (mut session, mut journal) = boot();
+    started(&mut session);
+    let body = run(
+        &mut journal,
+        &mut session,
+        "workspace.create",
+        serde_json::json!({"name":"started"}),
+        1401,
+    );
+    let first = new_surface(&body);
+    let workspace = body["id"].as_u64().expect("workspace id");
+    let live = |session: &EngineSession, id: u32| {
+        let pty = session.runtime.terminals.pty(id).expect("pty");
+        (
+            id,
+            pty.process_id().expect("live pid"),
+            pty.launch_command().to_owned(),
+        )
+    };
+    let queued = started(&mut session);
+    assert_eq!(queued, [live(&session, first)]);
+    assert!(!queued[0].2.is_empty());
+
+    let body = run(
+        &mut journal,
+        &mut session,
+        "split",
+        serde_json::json!({"target_surface":first,"level":"surface","type":"terminal"}),
+        1402,
+    );
+    let other = new_surface(&body);
+    assert_eq!(started(&mut session), [live(&session, other)]);
+
+    run(
+        &mut journal,
+        &mut session,
+        "workspace.update",
+        serde_json::json!({"id":workspace,"name":"renamed"}),
+        1403,
+    );
+    assert_eq!(started(&mut session), []);
+
+    let before = live(&session, first);
+    run(
+        &mut journal,
+        &mut session,
+        "surface.respawn_terminal",
+        serde_json::json!({"surface_id":first}),
+        1404,
+    );
+    let after = live(&session, first);
+    assert_ne!(before.1, after.1, "respawn runs another process");
+    assert_eq!(started(&mut session), [after]);
+
+    INSTALL_FAULT.with(|slot| slot.set(Some(InstallFault::AfterSwap)));
+    let failed = answer(
+        &mut journal,
+        &mut session,
+        "surface.respawn_terminal",
+        serde_json::json!({"surface_id":other}),
+        1405,
+    );
+    assert!(failed.error.is_some());
+    assert_eq!(started(&mut session), []);
+}

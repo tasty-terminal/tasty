@@ -38,6 +38,54 @@ pub enum PendingReason {
     InvalidTargetVersion { target_version: String },
 }
 
+impl PendingReason {
+    /// IPC 응답과 `extension.pending` 이벤트가 함께 쓰는 사유 이름.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::TargetMissing => "target_missing",
+            Self::TargetDisabled => "target_disabled",
+            Self::VersionMismatch { .. } => "version_mismatch",
+            Self::InvalidTargetVersion { .. } => "invalid_target_version",
+        }
+    }
+}
+
+/// 이벤트로 알리는 상태. 값이 같으면 다시 알리지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ExtensionNotice {
+    Activated {
+        target_id: String,
+    },
+    Pending {
+        target_id: String,
+        reason: &'static str,
+    },
+    Conflict {
+        target_id: String,
+        conflicting_id: String,
+    },
+    /// 사용자가 껐다. 알리지 않지만 다시 켰을 때 알리도록 앞 상태를 대신한다.
+    Disabled,
+}
+
+impl ExtensionNotice {
+    pub(crate) fn of(state: &ExtensionState, target_id: &str) -> Self {
+        let target_id = target_id.to_owned();
+        match state {
+            ExtensionState::Active { .. } => Self::Activated { target_id },
+            ExtensionState::Pending(reason) => Self::Pending {
+                target_id,
+                reason: reason.kind(),
+            },
+            ExtensionState::Conflict { other_extension_id } => Self::Conflict {
+                target_id,
+                conflicting_id: other_extension_id.clone(),
+            },
+            ExtensionState::Disabled => Self::Disabled,
+        }
+    }
+}
+
 /// extension 등록 상태 머신. PluginManager가 소유.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ExtensionRegistry {

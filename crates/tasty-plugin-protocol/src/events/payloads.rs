@@ -188,7 +188,8 @@ pub enum SplitDirection {
 // ── Split (PaneGroup / SurfaceGroup) ─────────────────────────────────────────
 
 /// `split.ratio_changed` 페이로드. scope=System.
-/// 호스트가 150ms 쓰로틀 적용 후 발화. 드래그 시작·종료에는 무조건 1회씩.
+/// 호스트가 아직 발행하지 않는다. 발행할 때는 150ms 쓰로틀을 적용하고, 드래그 시작·종료에는 간격을 기다리지
+/// 않는다. 값이 바뀌지 않으면 발행하지 않는다.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SplitRatioChanged {
     pub group_id: u32,
@@ -326,7 +327,7 @@ pub struct ExtensionActivated {
 pub struct ExtensionPending {
     pub extension_id: String,
     pub target_id: String,
-    /// 자유 문자열. 예: "target_not_loaded", "version_incompatible".
+    /// `target_missing`, `target_disabled`, `version_mismatch`, `invalid_target_version` 중 하나.
     pub reason: String,
 }
 
@@ -411,6 +412,7 @@ pub struct ImeCompositionStart {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct ImeCompositionEnd {
     pub surface_id: u32,
+    /// 늘 빈 문자열이다. 비밀번호 입력을 구별할 수 없어 싣지 않으며, 확정과 취소를 구별할 수 없다.
     pub committed_text: String,
 }
 

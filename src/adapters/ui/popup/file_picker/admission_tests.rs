@@ -20,7 +20,9 @@ fn enter(
     engine: &mut EngineMut<'_>,
 ) -> Option<tasty_ipc::protocol::JsonRpcResponse> {
     match caller {
-        Caller::Tools => crate::adapters::ui::file_open_tool::open(state, &engine.read()),
+        Caller::Tools => {
+            crate::adapters::ui::file_open_tool::open(state, &engine.read());
+        }
         Caller::NewHtml => crate::adapters::ui::new_tab_picker::open(
             state,
             &engine.read(),

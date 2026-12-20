@@ -29,7 +29,9 @@ fn open_as(
     engine: &mut crate::runtime::engine_access::EngineMut<'_>,
 ) -> FilePickerRequestId {
     match caller {
-        "tools" => crate::adapters::ui::file_open_tool::open(state, &engine.read()),
+        "tools" => {
+            crate::adapters::ui::file_open_tool::open(state, &engine.read());
+        }
         "new_html" => {
             crate::adapters::ui::new_tab_picker::open(
                 state,

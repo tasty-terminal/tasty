@@ -4,10 +4,37 @@ use serde_json::json;
 use tasty_plugin_protocol::EventScope;
 use tasty_plugin_protocol::events::LifecycleReason;
 use tasty_plugin_protocol::events::payloads::{
-    HookFired, NotificationCreated, PluginError, PluginLoaded, ProcessExited,
+    HookFired, NotificationCreated, PluginError, PluginLoaded, ProcessExited, ProcessStarted,
+    ToolInvoked, ToolSource,
 };
 
 use crate::plugin::PluginManager;
+
+pub(super) fn emit_process_started(
+    mgr: &mut PluginManager,
+    surface_id: u32,
+    pid: u32,
+    command: crate::core::host_event::Unlogged,
+) {
+    let payload = ProcessStarted {
+        surface_id,
+        pid,
+        command: command.0,
+    };
+    mgr.emit_host_event("process.started", &payload, EventScope::Surface);
+}
+
+pub(super) fn emit_tool_invoked(
+    mgr: &mut PluginManager,
+    tool_id: String,
+    plugin_id: Option<String>,
+) {
+    let source = plugin_id.map_or(ToolSource::Builtin, |plugin_id| ToolSource::Plugin {
+        plugin_id,
+    });
+    let payload = ToolInvoked { tool_id, source };
+    mgr.emit_host_event("tool.invoked", &payload, EventScope::System);
+}
 
 pub(super) fn emit_process_exited(
     mgr: &mut PluginManager,
@@ -140,4 +167,45 @@ pub(super) fn emit_plugin_surface_kind_registered(
         &payload,
         EventScope::System,
     );
+}
+
+#[cfg(test)]
+mod tool_tests {
+    /// 본체 도구와 플러그인 도구의 출처가 구독자에게 다르게 간다.
+    #[test]
+    fn subscribers_receive_the_tool_and_its_source() {
+        let mut mgr = crate::plugin::PluginManager::with_registries(
+            std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
+            std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
+        );
+        let plugin = "com.example.tools";
+        let stub = mgr.attach_caller_stub_for_test(plugin);
+        mgr.event_bus
+            .set_plugin_declarations(plugin, vec!["tool.*".into()], vec![]);
+        mgr.event_bus
+            .subscribe_plugin(plugin, 1, "tool.*".into())
+            .expect("subscribes");
+        super::emit_tool_invoked(&mut mgr, "setup".into(), None);
+        super::emit_tool_invoked(&mut mgr, "t".into(), Some("com.example.viewer".into()));
+        let received: Vec<_> = stub
+            .drain_requests()
+            .into_iter()
+            .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_EVENT_DISPATCH)
+            .map(|(_, params)| {
+                assert_eq!(params["envelope"]["key"], "tool.invoked");
+                params["envelope"]["payload"].clone()
+            })
+            .collect();
+        assert_eq!(
+            received,
+            [
+                serde_json::json!({"tool_id": "setup", "source": {"kind": "builtin"}}),
+                serde_json::json!({
+                    "tool_id": "t",
+                    "source": {"kind": "plugin", "plugin_id": "com.example.viewer"}
+                }),
+            ]
+        );
+    }
 }

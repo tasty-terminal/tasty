@@ -11,6 +11,8 @@ pub struct AttachMeshSurface {
     pub id: SurfaceId,
     /// 원격 kind. 실제 지원 여부는 호스트의 attach 검증에서 결정한다.
     pub kind_static: &'static str,
+    /// 원격이 보낸 kind 원문. `kind_static`은 모르는 kind를 모두 `mesh`로 접는다.
+    pub remote_kind: String,
     /// 원격 plugin_id. 로컬 PluginManager 조회에 사용하지 않는다.
     pub plugin_id: String,
     pub display_name: String,
@@ -30,6 +32,7 @@ impl AttachMeshSurface {
         Self {
             id,
             kind_static: intern_known_kind(kind),
+            remote_kind: kind.to_owned(),
             plugin_id,
             display_name,
             bed_focus,

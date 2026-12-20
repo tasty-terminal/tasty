@@ -461,9 +461,19 @@ impl App {
         // 그 자식 파일 피커를 이 state에서 바로 닫는다.
         // 마지막 창은 park_main_window가 state를 보관하므로 여기로 오지 않고 결속도 남는다.
         self.close_retired_window_popups(&mut main.state);
+        main.end_composition_event();
         if let Some(id) = self.engines.of_window(wid)
             && let Some(session) = self.engines.session_mut(id)
         {
+            // 창 상태에 쌓인 이벤트는 engine이 이어받는다. engine은 이 큐가 나간 뒤에 해제된다.
+            session
+                .runtime
+                .pending_host_events
+                .append(&mut main.state.pending_host_events);
+            // 미룬 크기는 아래에서 engine을 바로 해제할 수 있으므로 지금 쌓는다.
+            session
+                .borrow_mut()
+                .enqueue_waiting_surface_sizes(std::time::Instant::now());
             crate::app::attach_activation::cancel_engine(
                 &mut self.pending_server_attaches,
                 id,

@@ -832,6 +832,14 @@ fn each_keyed_journal_request_reports_only_its_initial_retry_decision() {
 #[path = "divider_tests.rs"]
 mod divider;
 
+#[cfg(all(feature = "gui", unix))]
+#[path = "process_start_tests.rs"]
+mod process_start;
+
+#[cfg(all(feature = "gui", unix))]
+#[path = "composition_close_tests.rs"]
+mod composition_close;
+
 #[cfg(all(feature = "gui", target_os = "linux"))]
 #[path = "font_notice_tests.rs"]
 mod font_notice;

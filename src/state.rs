@@ -460,6 +460,10 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             pending_tool_events: Vec::new(),
             #[cfg(feature = "gui")]
+            pending_host_events: Vec::new(),
+            #[cfg(feature = "gui")]
+            ime_composition: Default::default(),
+            #[cfg(feature = "gui")]
             pending_popup_opens: Vec::new(),
             #[cfg(feature = "gui")]
             pending_handler_ipc: Vec::new(),

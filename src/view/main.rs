@@ -47,6 +47,7 @@ mod vi_key_node;
 mod x11_drop;
 
 pub(crate) mod ime;
+pub(crate) mod ime_events;
 mod ime_owner;
 #[cfg(target_os = "linux")]
 pub(crate) use fullscreen_window::window_size_is_locked;
@@ -959,6 +960,7 @@ impl MainView {
                     if self.presentation.ime_preedit.is_some() {
                         self.flush_ime_preedit(engine);
                     }
+                    self.end_composition_event();
                     self.base.state.modifiers = ModifiersState::empty();
                     self.state.clear_switch_overlay();
                     self.state.modifier_hint.clear();
