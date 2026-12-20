@@ -7,7 +7,7 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
-use crate::held_press::press_is_held;
+use crate::held_press::pointer_press;
 
 /// 행 아래에 그릴 오류 줄. `ink` 가 거짓이면 글자 없이 칸만 차지한다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,10 +61,10 @@ impl FieldErrorState {
     }
 }
 
-/// 어느 버튼이든 누른 프레임부터 그 뗌을 처리하는 프레임까지 참이다. 창이 포커스를 잃으면 거짓이다.
+/// 어느 버튼이든 누른 프레임부터 그 뗌을 처리하는 프레임까지 참이다. 뗌을 잃은 눌림은 세지 않는다([`pointer_press`]).
 fn pointer_held(ctx: &egui::Context) -> bool {
-    let held = press_is_held(ctx, egui::Id::new("field_error_stale_press"), false);
-    held || ctx.input(|i| i.focused && i.pointer.any_released() && !i.pointer.any_down())
+    let press = pointer_press(ctx, egui::Id::new("field_error_stale_press"), false);
+    press.held || press.released
 }
 
 /// `id` 로 지난 상태를 기억해 이번 프레임 상태를 정한다. 뗌을 처리한 프레임에는 이벤트가 있어 egui 가 바로

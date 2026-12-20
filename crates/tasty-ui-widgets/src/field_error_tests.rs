@@ -83,11 +83,15 @@ fn input(events: Vec<egui::Event>, focused: bool) -> egui::RawInput {
 }
 
 fn button(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
+    button_of(egui::PointerButton::Primary, pos, pressed)
+}
+
+fn button_of(button: egui::PointerButton, pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(pos),
         egui::Event::PointerButton {
             pos,
-            button: egui::PointerButton::Primary,
+            button,
             pressed,
             modifiers: egui::Modifiers::NONE,
         },
@@ -234,6 +238,82 @@ fn a_keyboard_exit_moves_the_box_on_the_same_frame() {
     rig.rejected = false;
     rig.ctx
         .memory_mut(|m| m.surrender_focus(egui::Id::new("field")));
+    rig.frame(input(vec![], true));
+    assert_eq!(rig.state, Clear);
+}
+
+/// 오른쪽 버튼의 뗌을 잃은 채 왼쪽으로 아래 컨트롤을 클릭해도 뗌을 처리하는 프레임까지 줄이 움직이지 않는다.
+#[test]
+fn a_click_lands_while_another_button_has_lost_its_release() {
+    use egui::PointerButton::Secondary;
+    let mut rig = Rig::new(true);
+    rig.settle_and_focus();
+    rig.frame(input(button_of(Secondary, rig.check.center(), true), true));
+    rig.frame(input(vec![], false));
+    rig.frame(input(vec![], true));
+    rig.settle_and_focus();
+    assert_eq!(rig.state, Held);
+    assert!(
+        rig.ctx
+            .input(|i| i.pointer.button_down(egui::PointerButton::Secondary))
+    );
+    rig.rejected = false;
+    let top = rig.check.top();
+
+    let [press, release, next] = rig.click_below();
+    assert_eq!(press, (Held, top));
+    assert_eq!(release, (Held, top));
+    assert!(rig.checked, "the click must land on the checkbox");
+    assert_eq!(next.0, Clear);
+    assert!(next.1 < top, "the row rises after the click");
+}
+
+/// 잃었던 뗌이 늦게 와도 그 프레임을 누르고 있는 것으로 보지 않는다.
+#[test]
+fn a_late_release_of_a_lost_press_does_not_hold_the_box() {
+    let mut rig = Rig::new(true);
+    rig.settle_and_focus();
+    let at = rig.check.center();
+    rig.frame(input(button(at, true), true));
+    rig.frame(input(vec![], false));
+    assert_eq!(rig.state, Shown);
+    rig.rejected = false;
+    rig.frame(input(button(at, false), true));
+    assert_eq!(rig.state, Clear);
+}
+
+/// 포커스를 가진 채 포인터만 창을 떠나 뗌을 잃은 왼쪽 누름은, 돌아와 오른쪽을 클릭한 뒤에도 줄을 붙잡지 않는다.
+#[test]
+fn a_press_that_left_the_window_does_not_lock_the_box() {
+    use egui::PointerButton::Secondary;
+    let mut rig = Rig::new(true);
+    rig.settle_and_focus();
+    rig.rejected = false;
+    let at = rig.check.center();
+    let top = rig.check.top();
+    rig.frame(input(button(at, true), true));
+    assert_eq!(rig.state, Held);
+    rig.frame(input(vec![egui::Event::PointerGone], true));
+    rig.frame(input(button_of(Secondary, at, true), true));
+    rig.frame(input(button_of(Secondary, at, false), true));
+    rig.frame(input(vec![], true));
+    assert_eq!(rig.state, Clear);
+    assert!(rig.check.top() < top, "the row rises");
+}
+
+/// 터치는 뗀 뒤 같은 패스에서 포인터가 사라진다. 온 뗌이므로 클릭이 컨트롤에 닿는다.
+#[test]
+fn a_touch_that_ends_in_the_release_pass_still_lands() {
+    let mut rig = Rig::new(true);
+    rig.settle_and_focus();
+    rig.rejected = false;
+    let at = rig.check.center();
+    let top = rig.check.top();
+    rig.frame(input(button(at, true), true));
+    let mut end = button(at, false);
+    end.push(egui::Event::PointerGone);
+    rig.frame(input(end, true));
+    assert_eq!((rig.state, rig.check.top()), (Held, top));
     rig.frame(input(vec![], true));
     assert_eq!(rig.state, Clear);
 }

@@ -37,6 +37,26 @@ fn frame(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     input: Input,
 ) {
+    drop(frame_output(ctx, state, engine, input));
+}
+
+fn frame_output(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    input: Input,
+) -> egui::FullOutput {
+    frame_output_in(ctx, state, engine, input, term_rect())
+}
+
+/// 작업 영역이 `work`인 한 프레임.
+fn frame_output_in(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    input: Input,
+    work: PhysicalRect,
+) -> egui::FullOutput {
     let mut raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -68,9 +88,9 @@ fn frame(
             modifiers: egui::Modifiers::NONE,
         }),
     }
-    drop(ctx.run(raw, |ctx| {
-        crate::adapters::ui::draw_popups(ctx, state, engine, &[], term_rect(), 1.0);
-    }));
+    ctx.run(raw, |ctx| {
+        crate::adapters::ui::draw_popups(ctx, state, engine, &[], work, 1.0);
+    })
 }
 
 fn notice_rects(state: &MainViewState) -> Vec<egui::Rect> {
@@ -118,6 +138,101 @@ fn restore_notices_are_window_multi_passive_noncovering_instances() {
     assert_eq!(rects[1].top(), rects[0].bottom() + gap);
     assert_eq!(rects[0].right(), rects[1].right());
     assert_eq!(state.restore_notices.column, Some(rects[0].union(rects[1])));
+}
+
+/// Given 처음 뜨는 안내, When 열린 직후부터 프레임마다 출력과 구멍을 함께 보면, Then 안내가 그려지지 않은 프레임에는 구멍이
+/// 없고, 처음 그려진 프레임부터 그린 카드와 테두리가 구멍에 들어간다.
+#[test]
+fn a_notice_cuts_its_hole_only_in_frames_that_paint_it() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let ctx = egui::Context::default();
+    let holes = |state: &MainViewState| state.popups.quiet_popup_rects(&state.popup_paint, 1.0);
+    for round in ["first", "reopened"] {
+        push(&mut state, entry(1, "/a"));
+        assert_eq!(holes(&state), [], "{round}: opened, not drawn");
+        let mut painted = Vec::new();
+        for at in 0..3 {
+            let output = frame_output(&ctx, &mut state, &read, Input::Idle);
+            let column = state.restore_notices.drawn.expect("drawn");
+            painted.push(crate::adapters::ui::popup::display::paints_in(
+                &output, column,
+            ));
+            if painted[at] {
+                assert_eq!(holes(&state), [column.expand(1.0)], "{round}: frame {at}");
+            } else {
+                assert_eq!(holes(&state), [], "{round}: frame {at}");
+            }
+        }
+        assert_eq!(painted, [false, true, true], "{round}");
+        state.popups.close(RESTORE_NOTICE_POPUP_ID);
+        assert_eq!(holes(&state), [], "{round}: closed");
+    }
+}
+
+/// 이 프레임에 그린 안내 카드의 사각형(위에서부터). 카드 틀만 바깥쪽에 테두리를 긋는다.
+fn painted_cards(output: &egui::FullOutput) -> Vec<egui::Rect> {
+    let card = |shape: &egui::Shape| match shape {
+        egui::Shape::Rect(r)
+            if r.stroke.width > 0.0 && r.stroke_kind == egui::StrokeKind::Outside =>
+        {
+            Some(r.rect)
+        }
+        _ => None,
+    };
+    let shapes = output.shapes.iter();
+    let mut cards: Vec<_> = shapes.filter_map(|s| card(&s.shape)).collect();
+    cards.sort_by(|a, b| a.top().total_cmp(&b.top()));
+    cards
+}
+
+/// Given 보이는 안내 한 장이나 두 장, When 작업 영역이 좁아져 줄바꿈이 늘거나 다시 넓어지면, Then 높이가 바뀐 그
+/// 프레임부터 구멍이 그 프레임에 그린 카드와 테두리다. 열의 자리는 직전에 잰 높이로 정하므로 카드와 다를 수 있다.
+#[test]
+fn the_hole_follows_the_card_painted_in_the_frame_that_rewraps_it() {
+    for paths in [&["/a"][..], &["/a", "/b"]] {
+        let (mut state, mut session) = test_state();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let ctx = egui::Context::default();
+        for (id, path) in (1..).zip(paths) {
+            let body = "a sentence that wraps when the column is narrow ".repeat(6);
+            push(
+                &mut state,
+                RestoreNoticeEntry {
+                    body,
+                    ..entry(id, path)
+                },
+            );
+        }
+        for _ in 0..3 {
+            frame(&ctx, &mut state, &read, Input::Idle);
+        }
+        let mut heights = Vec::new();
+        for width in [1600.0, 240.0, 240.0, 1600.0, 1600.0] {
+            let work = PhysicalRect {
+                width: crate::model::PhysicalPx(width),
+                ..term_rect()
+            };
+            let output = frame_output_in(&ctx, &mut state, &read, Input::Idle, work);
+            let cards = painted_cards(&output);
+            assert_eq!(cards.len(), paths.len());
+            let mut holes = state.popups.quiet_popup_rects(&state.popup_paint, 1.0);
+            holes.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            let framed = cards.iter().map(|card| {
+                crate::state::webview_overlay::outlined_box(
+                    *card,
+                    crate::theme::theme().border_width,
+                    ctx.screen_rect(),
+                    1.0,
+                )
+            });
+            assert_eq!(holes, Vec::from_iter(framed), "width {width}");
+            heights.push(cards[0].height());
+        }
+        assert!(heights[1] > heights[0], "{heights:?}");
+    }
 }
 
 /// Given 그려진 안내 둘, Then native WebView는 숨기거나 키보드 포커스를 회수하지 않고 카드 자리에만 구멍을 낸다.
@@ -182,7 +297,7 @@ fn a_quiet_popup_opened_by_the_user_still_leaves_the_webview_alone() {
                 .with_payload(PopupPayload::RestoreNotice(Box::new(NoticePayload {
                     entry: entry(1, "/a"),
                     height: None,
-                    drawn: false,
+                    drawn: None,
                     focused_inside: false,
                 }))),
             true,

@@ -342,3 +342,30 @@ fn a_vanished_scope_closes_the_direct_popup_first_whatever_the_paint_order() {
         check_tree(&mgr);
     }
 }
+
+/// Popups without keys keep the order they were mounted in, whenever their declarations arrive.
+/// A popup that takes keys keeps its own rank.
+#[test]
+fn quiet_popups_rank_by_mount_order_when_declarations_arrive_out_of_order() {
+    use crate::adapters::ui::popup::{PopupEscape, PopupInputPolicy, PopupKeyboard};
+    let mut popups = PopupManager::new();
+    for id in 1..=3 {
+        popups.mount_plugin_for_test(id, crate::model::popup_kind::PopupScope::Window);
+    }
+    let declared = |keyboard| PopupInputPolicy {
+        keyboard,
+        escape: PopupEscape::Ignore,
+        close_outside: false,
+    };
+    let rank = |popups: &PopupManager, id| popups.plugin_scope_and_rank(id).unwrap().1;
+    let keyed = rank(&popups, 2);
+    popups.init_plugin_policy(3, declared(PopupKeyboard::None));
+    popups.init_plugin_policy(2, declared(PopupKeyboard::Text));
+    popups.init_plugin_policy(1, declared(PopupKeyboard::None));
+    assert!(
+        rank(&popups, 1) < rank(&popups, 3),
+        "mounted first, drawn below"
+    );
+    assert_eq!(rank(&popups, 2), keyed);
+    assert!(rank(&popups, 3) < keyed);
+}

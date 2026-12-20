@@ -275,7 +275,7 @@ pub use graph_view::{
     workflow_kind_icon, workflow_status_border, workflow_status_colors,
     zoom_cluster_rect as graph_zoom_cluster_rect, zoom_cluster_size as graph_zoom_cluster_size,
 };
-pub use held_press::press_is_held;
+pub use held_press::{PointerPress, pointer_press};
 pub use help_hint::HelpHint;
 pub use horizontal_tab_bar::{
     TabScrollArrowInk, TabScrollArrowSide, horizontal_tab_bar_with_arrows, paint_tab_scroll_arrow,

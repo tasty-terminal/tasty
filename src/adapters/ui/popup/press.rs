@@ -6,7 +6,7 @@
 
 use crate::adapters::ui::LayoutContext;
 
-use super::occlusion::Occluder;
+use super::occlusion::{Occluder, covers_point};
 use super::route::RoutedPress;
 use super::{PopupCloseReason, PopupInstanceId, PopupManager, PopupScope, PopupState};
 
@@ -41,7 +41,7 @@ impl PopupState {
         pos: egui::Pos2,
     ) -> bool {
         self.input_rect(draw_ctx, ctx.screen_rect())
-            .is_some_and(|rect| rect.contains(pos))
+            .is_some_and(|rect| covers_point(rect, pos))
             || super::child_overlay_hit(ctx, self.instance, pos)
     }
 
@@ -71,7 +71,7 @@ impl PopupManager {
             let p = &self.popups[i];
             p.cover_rect(draw_ctx, screen_rect)
                 .is_some_and(|r| {
-                    r.contains(pos) && !super::occlusion::occluded_at(occluders, p.z_seq, pos)
+                    covers_point(r, pos) && !super::occlusion::occluded_at(occluders, p.z_seq, pos)
                 })
                 .then_some((p.instance, p.z_seq))
         })
@@ -227,7 +227,8 @@ pub(crate) struct OutsideTarget<'a> {
 
 /// 누름 하나를 팝업 하나의 범위 규칙으로 나눈다. host·plugin이 같이 쓴다.
 ///
-/// - 상자 안 누름과 배치 범위 밖 누름은 그 팝업에 아무 일도 하지 않는다.
+/// - 상자 안 누름과 배치 범위 밖 누름은 그 팝업에 아무 일도 하지 않는다. 상자가 범위로 잘려 남은 면적이 없으면
+///   어느 누름도 아무 일도 하지 않는다.
 /// - 위의 팝업(`occluders` 중 z가 더 큰 것)이 덮은 자리의 누름은 알림이 없다.
 /// - 누르기 직전 포커스가 논리 범위 밖이었으면 들어오는 첫 클릭이라 닫거나 포커스를 풀지 않는다.
 ///   덮는 팝업이면 그 범위 안 누름이 팝업 것이라 포커스를 준다.
@@ -237,7 +238,9 @@ pub(crate) fn outside_press(
     press: &RoutedPress,
     occluders: &[Occluder],
 ) -> OutsidePress {
-    if target.box_rect.is_some_and(|r| r.contains(press.pos))
+    if target
+        .box_rect
+        .is_some_and(|r| !r.is_positive() || r.contains(press.pos))
         || !press.path.contains(target.placement_scope)
         || super::occlusion::occluded_at(occluders, target.z_seq, press.pos)
     {
@@ -246,7 +249,10 @@ pub(crate) fn outside_press(
     let first_click = !press.focus_before.contains(target.logical_scope);
     if !first_click && target.closes_on_outside_click && !target.has_open_child {
         OutsidePress::Close
-    } else if target.cover_rect.is_some_and(|r| r.contains(press.pos)) {
+    } else if target
+        .cover_rect
+        .is_some_and(|r| covers_point(r, press.pos))
+    {
         OutsidePress::Focus
     } else if !first_click {
         OutsidePress::Unfocus

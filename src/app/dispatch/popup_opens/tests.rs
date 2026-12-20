@@ -76,6 +76,7 @@ fn drawn_in(
     drawn_on(state, engine, mgr, layout, Vec2::new(1280.0, 800.0))
 }
 
+/// egui는 접힌 팝업을 처음 그리는 프레임에 크기만 재므로 두 프레임을 그린다.
 fn drawn_on(
     state: &mut MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
@@ -84,11 +85,26 @@ fn drawn_on(
     screen: Vec2,
 ) -> Vec<u64> {
     let ctx = Context::default();
+    let _measured = frame_on(&ctx, state, engine, mgr, layout, screen);
+    let _painted = frame_on(&ctx, state, engine, mgr, layout, screen);
+    placed(state)
+}
+
+fn frame_on(
+    ctx: &Context,
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    mgr: &PluginManager,
+    layout: Option<&crate::adapters::ui::LayoutContext>,
+    screen: Vec2,
+) -> egui::FullOutput {
+    // 앱은 프레임을 시작할 때 지난 프레임의 대상을 지운다(`webview_overlay::begin_frame`).
+    state.webview_overlay.targets.clear();
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, screen)),
         ..Default::default()
     };
-    let _full_output = ctx.run(input, |ctx| {
+    ctx.run(input, |ctx| {
         crate::plugin_bridge::popup_render::draw_plugin_popups(
             ctx,
             state,
@@ -96,7 +112,10 @@ fn drawn_on(
             Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
             layout,
         );
-    });
+    })
+}
+
+fn placed(state: &MainViewState) -> Vec<u64> {
     state
         .popups
         .plugin_popup_ids()

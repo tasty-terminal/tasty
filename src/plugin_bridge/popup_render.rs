@@ -272,6 +272,10 @@ fn draw_plugin_popups_with_keys(
                     ppp,
                 )
             });
+            // 보이지 않게 그리는 패스에는 구멍을 내지 않는다(`quiet_popup_rects`).
+            if display::area_measures_only(ctx, layer_id) {
+                state.popup_paint.plugin_clips.remove(&snap.instance_id);
+            }
             let th = crate::theme::theme();
             if display::draw_collapsed(
                 ctx,
@@ -716,10 +720,11 @@ fn place_visible(
                 let placed = tasty_ui_widgets::place_expanded(screen_rect, centered, size);
                 return Some((snap, placed.frame));
             }
+            let scope_rect = (snap.scope != PopupScope::Window)
+                .then(|| PopupManager::scope_rect(&snap.scope, layout))
+                .flatten();
             let input = display::FitInput {
-                scope_rect: (snap.scope != PopupScope::Window)
-                    .then(|| PopupManager::scope_rect(&snap.scope, layout))
-                    .flatten(),
+                scope_rect,
                 fit: snap.layout.fit,
                 scope_inset: snap.layout.scope_inset,
                 needed: snap.size,
@@ -729,8 +734,10 @@ fn place_visible(
             };
             let inset_cap = crate::theme::theme().spacing_sm.value();
             if let Some(frame) = display::collapse_placement(input, inset_cap, frames) {
+                // 범위보다 큰 프레임은 범위 안에서만 그리므로 포인터 상자도 그 부분이다.
+                let shown = scope_rect.map_or(frame.rect, |scope| frame.rect.intersect(scope));
                 snap.display = SnapDisplay::Collapsed(frame);
-                return Some((snap, frame.rect));
+                return Some((snap, shown));
             }
             let rect = place_popup(
                 snap.anchor,

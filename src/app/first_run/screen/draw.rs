@@ -7,7 +7,7 @@ use tasty_settings::{
 };
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Ground, Input, SetupPanel, checkbox, hub_themes_rule, press_is_held, setup_choice,
+    Ground, Input, SetupPanel, checkbox, hub_themes_rule, pointer_press, setup_choice,
     setup_theme_card, setup_wizard_panel, setup_wizard_size,
 };
 
@@ -49,24 +49,14 @@ fn moves_window(_ctx: &egui::Context) -> bool {
     false
 }
 
-/// 이 패스의 사건 가운데 포인터나 창 포커스를 잃은 것이 마지막 누름보다 뒤에 있는지. 같은 패스에 돌아오면 패스 끝의
-/// 상태에는 잃은 흔적이 없다.
-fn release_lost_in_pass(events: &[egui::Event]) -> bool {
-    let last = events.iter().rev().find_map(|event| match event {
-        egui::Event::PointerGone | egui::Event::WindowFocused(false) => Some(true),
-        egui::Event::PointerButton { pressed: true, .. } => Some(false),
-        _ => None,
-    });
-    last == Some(true)
-}
-
-/// 포인터를 누르고 있는지. 포인터 위치나 창 포커스를 잃은 눌림(터치 취소, 창을 떠난 뒤의 뗌)과 창을 옮기기 시작한
-/// 눌림은 뗌이 오지 않을 수 있어 세지 않는다.
+/// 포인터를 누르고 있는지. 창을 옮기기 시작한 눌림도 뗌이 오지 않을 수 있어 세지 않는다.
 fn pointer_held(ctx: &egui::Context) -> bool {
-    let lost = ctx
-        .input(|i| i.pointer.latest_pos().is_none() || release_lost_in_pass(&i.raw.events))
-        || moves_window(ctx);
-    press_is_held(ctx, egui::Id::new("setup_wizard_stale_press"), lost)
+    pointer_press(
+        ctx,
+        egui::Id::new("setup_wizard_stale_press"),
+        moves_window(ctx),
+    )
+    .held
 }
 
 impl Screen {
@@ -1383,6 +1373,47 @@ require=[{item="online",equals=true}]
             finish_removal(Ok(Finished::Removed));
             let saved = pass(focused, Vec::new());
             assert_eq!(saved.as_deref(), Some(LATTE), "{lost:?}");
+        }
+    }
+
+    /// 뗌을 잃은 왼쪽 누름은 다른 버튼을 눌렀다 떼도 누르고 있는 것으로 돌아오지 않는다. 잃은 것과 다른 버튼의 누름이 한
+    /// 패스에 모여도 같다.
+    #[test]
+    fn a_lost_press_stays_lost_after_another_button_is_clicked() {
+        let button = |button, pressed| egui::Event::PointerButton {
+            pos: egui::pos2(5.0, 5.0),
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        use egui::PointerButton::{Primary, Secondary};
+        let back = egui::Event::PointerMoved(egui::pos2(5.0, 5.0));
+        for lost in [egui::Event::PointerGone, egui::Event::WindowFocused(false)] {
+            for passes in [
+                vec![
+                    vec![lost.clone()],
+                    vec![back.clone(), button(Secondary, true)],
+                ],
+                vec![vec![lost.clone(), back.clone(), button(Secondary, true)]],
+            ] {
+                let ctx = egui::Context::default();
+                let held = |events: Vec<egui::Event>| {
+                    let mut held = None;
+                    let raw = egui::RawInput {
+                        events,
+                        ..Default::default()
+                    };
+                    // 이유: 판정만 본다. 그리는 것이 없다.
+                    let _ = ctx.run(raw, |ctx| held = Some(pointer_held(ctx)));
+                    held.expect("the pass ran")
+                };
+                assert!(held(vec![back.clone(), button(Primary, true)]));
+                let after: Vec<bool> = passes.into_iter().map(&held).collect();
+                assert_eq!(after.last(), Some(&true), "{lost:?}");
+                assert!(!held(vec![button(Secondary, false)]), "{lost:?} {after:?}");
+                assert!(held(vec![button(Primary, true)]), "{lost:?}");
+                assert!(!held(vec![button(Primary, false)]), "{lost:?}");
+            }
         }
     }
 

@@ -400,6 +400,9 @@ pub struct PopupState {
     pub open: bool,
     /// Scope visibility from the latest draw; focus intent survives while hidden.
     scope_visible: bool,
+    /// 마지막으로 그린 패스에서 실제로 보이게 그린 상자. 열고 아직 그리지 않았거나 egui가 크기만 재는 첫 패스였으면
+    /// 없다. 내용이 셸까지 그리는 팝업은 배치에 쓴 크기와 다를 수 있다. WebView 구멍이 읽는다.
+    painted: Option<egui::Rect>,
     /// Position in logical pixels (top-left corner).
     pub pos: egui::Pos2,
     /// 그린 크기(logical px). 매 프레임 `needed_size`에서 범위 경계로 줄여 다시 정한다.
@@ -657,6 +660,7 @@ impl PopupState {
             title: title.into(),
             open: false,
             scope_visible: true,
+            painted: None,
             pos: egui::pos2(100.0, 100.0),
             size: default_size,
             needed_size: default_size,
@@ -778,54 +782,10 @@ impl PopupState {
         self
     }
 
-    /// 같은 선언의 새 인스턴스를 만들 바탕. 위치·크기·선언 값은 복사하고 인스턴스 데이터는 비운다.
-    /// 인스턴스 데이터는 진행 중인 읽기처럼 복제할 수 없는 값을 담을 수 있다.
-    fn fresh_copy(&self) -> Self {
-        Self {
-            id: self.id,
-            instance: self.instance,
-            instances: self.instances,
-            ticket: None,
-            title: self.title.clone(),
-            open: self.open,
-            scope_visible: self.scope_visible,
-            pos: self.pos,
-            size: self.size,
-            needed_size: self.needed_size,
-            dragging: self.dragging,
-            drag_offset: self.drag_offset,
-            layout: self.layout.clone(),
-            passive: self.passive,
-            child_open: false,
-            close_on_outside_click: self.close_on_outside_click,
-            headless: self.headless,
-            sticky_focus: self.sticky_focus,
-            request_center: self.request_center,
-            request_top: self.request_top,
-            drag_handle: self.drag_handle,
-            resizable: self.resizable,
-            min_size: self.min_size,
-            resizing: self.resizing,
-            z_seq: self.z_seq,
-            #[cfg(debug_assertions)]
-            debug_z_seq: self.debug_z_seq,
-            resize_start_rect: self.resize_start_rect,
-            size_user_overridden: self.size_user_overridden,
-            fullscreen_stage: self.fullscreen_stage,
-            look: self.look,
-            declared_look: self.declared_look,
-            arrange: self.arrange,
-            escape: self.escape,
-            keyboard: self.keyboard,
-            keymap: self.keymap,
-            display: self.display,
-            payload: PopupPayload::None,
-        }
-    }
-
     /// 닫힌 상태로 되돌린다. 위치·크기와 선언 값은 남긴다.
     fn reset_closed(&mut self) {
         self.open = false;
+        self.painted = None;
         self.dragging = false;
         self.passive = false;
         self.child_open = false;

@@ -576,7 +576,7 @@ impl Scan {
             masked[plugin.start + 1..plugin.end]
                 .split_whitespace()
                 .collect::<String>(),
-            "id:u64,key:OwnedNodeKey,rank:u64,expanded:bool,scope_visible:bool,placed_in:Option<u64>,policy:Option<PopupInputPolicy>,"
+            "id:u64,key:OwnedNodeKey,rank:u64,quiet_rank:u64,expanded:bool,scope_visible:bool,placed_in:Option<u64>,policy:Option<PopupInputPolicy>,"
         );
         let pub_fields = braced_bodies(masked, "PopupLists", true)
             .iter()

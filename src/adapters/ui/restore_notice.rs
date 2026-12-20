@@ -35,8 +35,8 @@ pub(crate) struct NoticePayload {
     pub(crate) entry: RestoreNoticeEntry,
     /// 직전 프레임에 그린 안내 높이. 처음 그리기 전에는 없다.
     height: Option<LogicalPx>,
-    /// 한 번이라도 그렸는지. 프레임을 그리지 않는 halt 중에 창을 다시 그리게 한다.
-    drawn: bool,
+    /// 마지막으로 그린 카드. 한 번도 그리지 않았으면 없다. 프레임을 그리지 않는 halt 중에 창을 다시 그리게 한다.
+    pub(super) drawn: Option<egui::Rect>,
     /// 직전 프레임에 안쪽 컨트롤이 키보드 포커스를 가졌는지. 이때만 키를 egui로 보낸다.
     focused_inside: bool,
 }
@@ -84,7 +84,7 @@ pub(crate) fn push(state: &mut MainViewState, entry: RestoreNoticeEntry) -> bool
             PopupPayload::RestoreNotice(Box::new(NoticePayload {
                 entry,
                 height: None,
-                drawn: false,
+                drawn: None,
                 focused_inside: false,
             })),
         ),
@@ -103,7 +103,7 @@ pub(crate) fn outline_scopes(
 
 /// 아직 그리지 않은 안내가 있는지.
 pub(crate) fn has_undrawn(state: &MainViewState) -> bool {
-    notices(&state.popups).any(|(_, notice)| !notice.drawn)
+    notices(&state.popups).any(|(_, notice)| notice.drawn.is_none())
 }
 
 /// 떠 있는 안내 수.
@@ -161,7 +161,7 @@ pub(crate) fn open_for_test(
                 .with_payload(PopupPayload::RestoreNotice(Box::new(NoticePayload {
                     entry,
                     height: None,
-                    drawn: false,
+                    drawn: None,
                     focused_inside,
                 }))),
             false,
@@ -241,7 +241,7 @@ pub(crate) fn draw_notice_popup(
         notice.height = Some(height);
         ui.ctx().request_repaint();
     }
-    notice.drawn = true;
+    notice.drawn = Some(output.rect);
     notice.focused_inside = output.focused_inside && !output.dismissed;
     if output.dismissed {
         return PopupAction::Close;

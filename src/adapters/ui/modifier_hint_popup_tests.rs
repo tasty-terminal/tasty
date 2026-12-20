@@ -32,6 +32,15 @@ fn frame(
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     pointer: Pointer,
 ) -> Vec<egui::LayerId> {
+    frame_output(ctx, state, engine, pointer).0
+}
+
+fn frame_output(
+    ctx: &egui::Context,
+    state: &mut MainViewState,
+    engine: &crate::runtime::engine_read::EngineRead<'_>,
+    pointer: Pointer,
+) -> (Vec<egui::LayerId>, egui::FullOutput) {
     let mut raw = egui::RawInput {
         screen_rect: Some(egui::Rect::from_min_size(
             egui::Pos2::ZERO,
@@ -64,7 +73,7 @@ fn frame(
         Pointer::Idle => {}
     }
     let mut layers = Vec::new();
-    drop(ctx.run(raw, |ctx| {
+    let output = ctx.run(raw, |ctx| {
         sync(ctx, state, engine);
         let mut popups =
             std::mem::replace(&mut state.popups, crate::adapters::ui::PopupManager::new());
@@ -81,8 +90,8 @@ fn frame(
         state.popups = popups;
         persist_released(state, engine, &drawn.released);
         layers = drawn.layers.into_iter().map(|(_, layer)| layer).collect();
-    }));
-    layers
+    });
+    (layers, output)
 }
 
 fn hint_rect(state: &MainViewState) -> egui::Rect {
@@ -126,6 +135,7 @@ fn the_hint_is_a_window_instance_that_never_takes_focus() {
         state.popups.visible_passive_rects().is_empty(),
         "the hint must not hide the WebView under it"
     );
+    frame(&ctx, &mut state, &read, Pointer::Idle);
     assert_eq!(
         state.popups.quiet_popup_rects(&state.popup_paint, 1.0),
         vec![want]
@@ -136,6 +146,28 @@ fn the_hint_is_a_window_instance_that_never_takes_focus() {
         .update_hold(false, false, false, false, std::time::Instant::now());
     frame(&ctx, &mut state, &read, Pointer::Idle);
     assert!(!state.popups.is_open(ID));
+}
+
+/// Given 처음 뜨는 도움말, When 프레임마다 출력과 구멍을 함께 보면, Then 도움말이 그려지지 않은 프레임에는 구멍이 없고,
+/// 그려진 프레임부터 있다.
+#[test]
+fn the_hint_cuts_its_hole_only_in_frames_that_paint_it() {
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut state, &read, Pointer::Idle);
+    hold_ctrl_long(&mut state);
+    let seen: Vec<(bool, bool)> = (0..3)
+        .map(|_| {
+            let (_, output) = frame_output(&ctx, &mut state, &read, Pointer::Idle);
+            let rect = hint_rect(&state);
+            let painted = crate::adapters::ui::popup::display::paints_in(&output, rect);
+            let holes = state.popups.quiet_popup_rects(&state.popup_paint, 1.0);
+            (painted, holes == [rect])
+        })
+        .collect();
+    assert_eq!(seen, [(false, false), (true, true), (true, true)]);
 }
 
 /// Given 열린 도움말, When 위쪽 띠(키캡·"held" 문구 위 포함)를 눌러 끌어 옮긴 뒤 놓으면, Then 놓은 프레임에

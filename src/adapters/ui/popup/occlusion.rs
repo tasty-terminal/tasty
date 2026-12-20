@@ -50,7 +50,8 @@ pub(crate) enum PluginClip {
 pub(crate) struct PopupPaint {
     pub(crate) host: PaintedRegions,
     pub(crate) plugin: PaintedRegions,
-    /// plugin 셸을 자르는 소속 범위(인스턴스 id별). 입력 판정은 이 값을 읽지 않는다.
+    /// plugin 셸을 자르는 소속 범위(인스턴스 id별). 이번 패스에 보이게 그리지 않은 접힌 팝업은 없다. 입력 판정은 이 값을
+    /// 읽지 않는다.
     pub(crate) plugin_clips: std::collections::BTreeMap<u64, PluginClip>,
     /// 내용이 테두리를 상자 바깥에 그리는 포커스 없는 host 팝업(복원 안내)의 소속 범위. 단축키 도움말은 안쪽에 그리므로
     /// 없다.
@@ -88,6 +89,12 @@ impl Occluder {
     }
 }
 
+/// `rect`가 이 자리를 갖는지. 범위로 잘려 면적이 남지 않은 사각형은 아무 자리도 갖지 않는다. `Rect::contains`는 경계선
+/// 위의 점을 포함하므로 폭이 0인 사각형에도 참일 수 있다.
+pub(crate) fn covers_point(rect: Rect, pos: Pos2) -> bool {
+    rect.is_positive() && rect.contains(pos)
+}
+
 /// 상위 팝업에 가려졌는지 먼저 확인한 뒤 내 영역 안인지 검사한다.
 /// 내 영역 밖이라도 위의 팝업이 덮고 있으면 바깥 클릭으로 처리하지 않는다.
 /// others 순서는 무관하고 자기 자신을 포함해도 된다. 같은 z는 가림으로 보지 않는다.
@@ -96,7 +103,7 @@ pub fn point_ownership(my_rect: Rect, my_z: u64, others: &[Occluder], p: Pos2) -
     if occluded_at(others, my_z, p) {
         return PointOwnership::OccludedByHigher;
     }
-    if my_rect.contains(p) {
+    if covers_point(my_rect, p) {
         return PointOwnership::Mine;
     }
     PointOwnership::OutsideAll
@@ -107,7 +114,7 @@ pub(crate) fn top_at<'a>(
     pos: Pos2,
 ) -> Option<Occluder> {
     regions
-        .filter(|region| region.rect.contains(pos))
+        .filter(|region| covers_point(region.rect, pos))
         .max_by_key(|region| region.z_seq)
         .copied()
 }
@@ -115,7 +122,7 @@ pub(crate) fn top_at<'a>(
 pub(super) fn occluded_at(regions: &[Occluder], rank: u64, pos: Pos2) -> bool {
     regions
         .iter()
-        .any(|o| o.z_seq > rank && o.rect.contains(pos))
+        .any(|o| o.z_seq > rank && covers_point(o.rect, pos))
 }
 
 /// 키 입력을 받는 팝업. host 쪽은 어느 팝업인지 가리지 않는다. host 팝업끼리는 host 규칙이 정한다.

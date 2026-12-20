@@ -99,6 +99,21 @@ pub(crate) fn collapsed_overlay_target(
     }
 }
 
+/// 이번 패스에 이 레이어의 `egui::Area`가 크기만 재고 아무것도 보이지 않게 그리는지. egui는 크기를 모르는 Area의 첫
+/// 패스를 숨긴다(`Area::begin`의 `sizing_pass`). 그 Area를 그리기 전에 물어야 한다.
+pub(crate) fn area_measures_only(ctx: &egui::Context, layer_id: egui::LayerId) -> bool {
+    egui::AreaState::load(ctx, layer_id.id).is_none_or(|state| state.size.is_none())
+}
+
+/// 한 프레임의 출력이 `rect` 안에 무엇이든 그렸는지.
+#[cfg(test)]
+pub(crate) fn paints_in(output: &egui::FullOutput, rect: egui::Rect) -> bool {
+    output.shapes.iter().any(|s| {
+        let shown = s.shape.visual_bounding_rect().intersect(s.clip_rect);
+        shown.intersect(rect).is_positive()
+    })
+}
+
 /// 접힌 팝업의 프레임과 보기 버튼을 그 팝업 레이어에 그린다. 버튼을 왼쪽 버튼으로 누르거나 셸이 넘긴 키 통로
 /// (`keys`, 이번 프레임 키 주인일 때만 키를 준다)로 펼치기 기본 조작(`BasicKey::Expand`)을 누르면 참이다. 수식키가
 /// 붙은 Enter·Space 는 펼치지 않는다. `clip`은 논리 범위 사각형이다.

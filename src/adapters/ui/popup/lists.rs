@@ -40,6 +40,9 @@ struct PluginPopup {
     id: u64,
     key: OwnedNodeKey,
     rank: u64,
+    /// The rank this popup takes if it is declared without keys. It is taken at mount, so the
+    /// order the declarations arrive in does not matter.
+    quiet_rank: u64,
     expanded: bool,
     scope_visible: bool,
     placed_in: Option<u64>,
@@ -464,6 +467,7 @@ impl PopupLists {
             },
         };
         let rank = self.next_rank();
+        let quiet_rank = self.next_quiet_rank();
         let previous = self.list_mut(&address).insert(
             node,
             Entry {
@@ -471,6 +475,7 @@ impl PopupLists {
                     id,
                     key,
                     rank,
+                    quiet_rank,
                     expanded: false,
                     scope_visible: true,
                     placed_in: None,
@@ -886,16 +891,15 @@ impl PopupManager {
     ///
     /// A popup declared without keys moves below the popups that take focus.
     pub(crate) fn init_plugin_policy(&mut self, id: u64, policy: PopupInputPolicy) {
-        let quiet_rank = match self.popups.plugin(id) {
-            Some((_, p)) if p.policy.is_none() => {
-                (!policy.takes_focus()).then(|| self.popups.next_quiet_rank())
-            }
-            _ => return,
+        let Some(p) = self.popups.plugin_mut(id) else {
+            return;
         };
-        let p = self.popups.plugin_mut(id).expect("live plugin");
+        if p.policy.is_some() {
+            return;
+        }
         p.policy = Some(policy);
-        if let Some(rank) = quiet_rank {
-            p.rank = rank;
+        if !policy.takes_focus() {
+            p.rank = p.quiet_rank;
         }
     }
 

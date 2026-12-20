@@ -18,7 +18,7 @@ use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::elide_popup_title as elide_for_width;
 
 use super::keys::PopupKeys;
-use super::occlusion::{Occluder, PointOwnership, point_ownership};
+use super::occlusion::{Occluder, PointOwnership, covers_point, point_ownership};
 use super::route::RoutedPress;
 use super::{
     PopupAction, PopupCloseReason, PopupCx, PopupDrawResult, PopupId, PopupInstanceId,
@@ -312,7 +312,7 @@ impl PopupManager {
                 ) {
                     continue;
                 }
-                if rect.contains(pos) {
+                if covers_point(rect, pos) {
                     hovered_popup = Some(popup.instance);
                     if popup.collapsed() {
                         // 접힌 프레임은 보기 버튼 하나뿐이다. 버튼은 그 Area의 egui 위젯이 받는다.
@@ -342,7 +342,7 @@ impl PopupManager {
                     break;
                 } else if popup
                     .cover_rect(draw_ctx, screen_rect)
-                    .is_some_and(|r| r.contains(pos))
+                    .is_some_and(|r| covers_point(r, pos))
                 {
                     // 덮는 팝업 아래로는 내려가지 않는다. 그 자리는 아래 팝업 것이 아니다.
                     break;
@@ -610,6 +610,9 @@ impl PopupManager {
                         super::PopupKeyboard::Keys,
                         edits,
                     );
+                    popup.painted = (!super::display::area_measures_only(ctx, layer_id))
+                        .then(|| frame.rect.intersect(scope_clip))
+                        .filter(|rect| rect.is_positive());
                     if super::display::draw_collapsed(
                         ctx, &th, layer_id, frame, scope_clip, look, &mut keys,
                     ) {
@@ -877,6 +880,9 @@ impl PopupManager {
                     area.interactable(false)
                         .show(ctx, |ui| ui.set_min_size(layout_size));
                 }
+                // 콘텐츠가 셸까지 그리는 팝업은 크기만 재는 패스에 아무것도 보이지 않는다.
+                let measures_only =
+                    shell_by_content && super::display::area_measures_only(ctx, layer_id);
                 area.interactable(true)
                     .sense(egui::Sense::hover())
                     .show(ctx, |ui| {
@@ -973,6 +979,12 @@ impl PopupManager {
                             handle_pressed = Some(popup_iid);
                         }
                     });
+                popup.painted = (!measures_only).then(|| {
+                    popup
+                        .payload
+                        .painted_box()
+                        .unwrap_or_else(|| popup.popup_rect())
+                });
             }
         }
 

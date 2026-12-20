@@ -218,8 +218,6 @@ fn a_collapsed_popup_follows_the_same_rule_and_an_expanded_one_is_a_target() {
             tab_content_rects: Vec::new(),
         };
         let mut draw = |state: &mut MainViewState| {
-            // 앱은 프레임을 시작할 때 지난 프레임의 대상을 지운다(`webview_overlay::begin_frame`).
-            state.webview_overlay.targets.clear();
             drawn_in(state, &session.borrow_mut().read(), &mgr, Some(&layout))
         };
         assert_eq!(draw(&mut state), [id], "{case}");
@@ -364,9 +362,10 @@ fn the_hole_of_a_collapsed_popup_larger_than_its_scope_is_cut_at_the_scope() {
             let scope = Rect::from_min_size(min, size.into());
             let (holes, frame, _state) =
                 all_hole_edges(Vec2::new(200.0, 100.0), 1280.0, Some(scope), ppp);
-            assert!(!scope.contains_rect(frame), "{frame:?} in {scope:?}");
-            let shown = frame.intersect(scope);
-            let expected = [shown.min.x, shown.min.y, shown.max.x, shown.max.y];
+            assert!(scope.contains_rect(frame), "{frame:?} in {scope:?}");
+            let cut = frame.max.x == scope.max.x || frame.max.y == scope.max.y;
+            assert!(cut, "{frame:?} reaches the edge of {scope:?}");
+            let expected = [frame.min.x, frame.min.y, frame.max.x, frame.max.y];
             let expected = expected.map(|v| painted_px(v, ppp));
             assert_eq!(holes, [expected], "ppp {ppp} scope {scope:?}");
         }
@@ -374,6 +373,116 @@ fn the_hole_of_a_collapsed_popup_larger_than_its_scope_is_cut_at_the_scope() {
     let empty = Rect::from_min_size(min, Vec2::new(0.0, 300.0));
     let (_, _, state) = all_hole_edges(Vec2::new(200.0, 100.0), 1280.0, Some(empty), 1.0);
     assert!(webview_notice_cards(&state, 1.0).is_empty(), "empty scope");
+}
+
+/// Given 좁은 surface에 접힌 `keyboard: none` 팝업, When 처음부터 프레임마다 출력과 구멍을 함께 보면, Then 팝업이 그려지지
+/// 않은 프레임에는 구멍이 없고, 그려진 프레임부터 있다.
+#[test]
+fn a_collapsed_popup_cuts_its_hole_only_in_frames_that_paint_it() {
+    let (mut mgr, _stub) = manager();
+    let (mut state, mut session) = crate::state::tests::test_state();
+    let surface = state
+        .focused_surface_id(&session.borrow_mut().read())
+        .expect("surface");
+    let fields = serde_json::json!({
+        "scope_kind": "surface", "keyboard": "none",
+        "covers_scope": false, "outside_click": "ignore",
+    });
+    let target = Some(surface);
+    open_declared(&mut mgr, &mut state, &mut session, "viewer", fields, target);
+    let scope = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(150.0, 300.0));
+    let layout = crate::adapters::ui::LayoutContext {
+        active_workspace: 0,
+        active_workspace_id: 0,
+        pane_rects: Vec::new(),
+        surface_rects: vec![(surface, scope)],
+        active_tab_ids: Vec::new(),
+        workspace_rect: None,
+        surface_owners: Vec::new(),
+        tab_content_rects: Vec::new(),
+    };
+    let ctx = Context::default();
+    let seen: Vec<(bool, bool)> = (0..3)
+        .map(|_| {
+            let output = frame_on(
+                &ctx,
+                &mut state,
+                &session.borrow_mut().read(),
+                &mgr,
+                Some(&layout),
+                Vec2::new(1280.0, 800.0),
+            );
+            let rect = state.popup_paint.plugin.boxes[0].rect;
+            let painted = crate::adapters::ui::popup::display::paints_in(&output, rect);
+            (painted, !webview_notice_cards(&state, 1.0).is_empty())
+        })
+        .collect();
+    assert_eq!(seen, [(false, false), (true, true), (true, true)]);
+}
+
+/// Given 아이콘 프레임보다 좁은 surface에 접힌 plugin 팝업, When 포인터 대상을 묻고 누르면, Then 범위로 자른 프레임만 팝업의
+/// 영역이다. 범위 밖에 걸친 프레임 자리는 이웃의 것이고 눌러도 팝업이 앞으로 오지 않는다.
+#[test]
+fn a_collapsed_popup_owns_the_pointer_only_inside_its_scope() {
+    for keyboard in ["none", "text"] {
+        let (mut mgr, _stub) = manager();
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let surface = state
+            .focused_surface_id(&session.borrow_mut().read())
+            .expect("surface");
+        let fields = serde_json::json!({
+            "scope_kind": "surface", "keyboard": keyboard,
+            "covers_scope": false, "outside_click": "ignore",
+        });
+        let target = Some(surface);
+        let id = open_declared(&mut mgr, &mut state, &mut session, "viewer", fields, target);
+        let scope = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(20.0, 300.0));
+        let layout = crate::adapters::ui::LayoutContext {
+            active_workspace: 0,
+            active_workspace_id: 0,
+            pane_rects: Vec::new(),
+            surface_rects: vec![(surface, scope)],
+            active_tab_ids: Vec::new(),
+            workspace_rect: None,
+            surface_owners: Vec::new(),
+            tab_content_rects: Vec::new(),
+        };
+        let inside = scope.center();
+        let outside = [scope.min.x - 1.0, scope.max.x + 1.0].map(|x| Pos2::new(x, inside.y));
+        let mut raised = |at: Pos2| {
+            // 앱은 프레임 끝에 누름 기록을 지운다.
+            state.press_snapshot = None;
+            state.plugin_popup_focus_bumps.clear();
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                events: vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            };
+            let _full_output = Context::default().run(input, |ctx| {
+                crate::plugin_bridge::popup_render::draw_plugin_popups(
+                    ctx,
+                    &mut state,
+                    &session.borrow_mut().read(),
+                    Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                    Some(&layout),
+                );
+            });
+            let owned = state.popup_owns_point(at);
+            (owned, state.plugin_popup_focus_bumps.contains(&id))
+        };
+        assert_eq!(raised(inside), (true, true), "{keyboard}");
+        for at in outside {
+            assert_eq!(raised(at), (false, false), "{keyboard} {at:?}");
+        }
+    }
 }
 
 /// Given 선언을 아직 받지 않은 채 장착된 `keyboard: none` 팝업이 키를 받는 팝업보다 나중에 열렸을 때, When 첫 프레임을
@@ -397,7 +506,14 @@ fn the_first_frame_of_a_popup_mounted_without_its_declaration_uses_the_declared_
     let mounted = rank(&state, quiet);
     assert!(mounted > rank(&state, keyed), "mounted in front");
 
-    drawn(&mut state, &session.borrow_mut().read(), &mgr);
+    let _first = frame_on(
+        &Context::default(),
+        &mut state,
+        &session.borrow_mut().read(),
+        &mgr,
+        None,
+        Vec2::new(1280.0, 800.0),
+    );
     assert!(rank(&state, quiet) < rank(&state, keyed), "declared rank");
     let expected = [quiet, keyed].map(|id| (PopupNode::Plugin(id), rank(&state, id)));
     let paint = &state.popup_paint.plugin;
@@ -433,5 +549,64 @@ fn the_debug_rank_follows_the_declaration_the_instance_opened_with() {
         mgr.declare_popup(PLUGIN, "viewer", decl(fields))
             .expect("redeclare");
         assert_eq!(stamp(&mgr), before, "{opened} -> {redeclared}");
+    }
+}
+
+/// Given 폭이 0인 surface에 접힌 plugin 팝업, When 범위의 경계선 위를 누르면, Then 그려지는 것이 없으므로 포인터 대상이
+/// 아니고 앞으로 오거나 닫히지도 않는다. 범위를 덮는 선언과 바깥 클릭으로 닫히는 선언에서도 같다.
+#[test]
+fn a_collapsed_popup_with_nothing_to_show_owns_no_pointer() {
+    for covers in [false, true] {
+        for outside in ["ignore", "close"] {
+            let case = format!("covers={covers} outside={outside}");
+            let (mut mgr, _stub) = manager();
+            let (mut state, mut session) = crate::state::tests::test_state();
+            let surface = state
+                .focused_surface_id(&session.borrow_mut().read())
+                .expect("surface");
+            let fields = serde_json::json!({
+                "scope_kind": "surface", "keyboard": "text",
+                "covers_scope": covers, "outside_click": outside,
+            });
+            let target = Some(surface);
+            open_declared(&mut mgr, &mut state, &mut session, "viewer", fields, target);
+            let scope = Rect::from_min_size(Pos2::new(100.0, 100.0), Vec2::new(0.0, 300.0));
+            let layout = crate::adapters::ui::LayoutContext {
+                active_workspace: 0,
+                active_workspace_id: 0,
+                pane_rects: Vec::new(),
+                surface_rects: vec![(surface, scope)],
+                active_tab_ids: Vec::new(),
+                workspace_rect: None,
+                surface_owners: Vec::new(),
+                tab_content_rects: Vec::new(),
+            };
+            let at = scope.center();
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                events: vec![
+                    egui::Event::PointerMoved(at),
+                    egui::Event::PointerButton {
+                        pos: at,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+                ..Default::default()
+            };
+            let _full_output = Context::default().run(input, |ctx| {
+                crate::plugin_bridge::popup_render::draw_plugin_popups(
+                    ctx,
+                    &mut state,
+                    &session.borrow_mut().read(),
+                    Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                    Some(&layout),
+                );
+            });
+            assert!(!state.popup_owns_point(at), "{case}");
+            assert!(state.plugin_popup_focus_bumps.is_empty(), "{case}");
+            assert!(state.plugin_popup_closes.is_empty(), "{case}");
+        }
     }
 }

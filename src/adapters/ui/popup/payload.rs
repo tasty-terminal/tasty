@@ -61,6 +61,14 @@ pub enum PopupPayload {
 }
 
 impl PopupPayload {
+    /// 내용이 이번에 그린 상자. 배치에 쓴 크기와 다를 수 있는 팝업(복원 안내)만 돌려준다.
+    pub(super) fn painted_box(&self) -> Option<egui::Rect> {
+        match self {
+            Self::RestoreNotice(notice) => notice.drawn,
+            _ => None,
+        }
+    }
+
     /// 큐 팝업(안내·승인·전송 실패)의 데이터인지. 데이터 없이 연 큐 인스턴스에 설치할 데이터를 거른다.
     pub(super) fn is_queue_data(&self) -> bool {
         matches!(

@@ -101,7 +101,8 @@ pub fn handle_open(
         );
     }
     // 에이전트가 연 팝업은 passive 다(`popup_scope::opened_by_user`의 `Agent`). 창의 포커스 노드를 바꾸지 않고,
-    // 덮는 팝업이면 창의 포커스 정규화가 포커스 노드로 한다.
+    // 덮는 팝업이면 창의 포커스 정규화가 포커스 노드로 한다. `keyboard: none`으로 선언한 팝업은 범위를 덮어도 포커스
+    // 노드가 되지 않는다.
     match mgr.open_popup_instance(plugin_id, popup_id, context) {
         Some(instance_id) => {
             let user_opened = crate::plugin_bridge::popup_scope::opened_by_user(
