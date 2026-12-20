@@ -747,12 +747,7 @@ fn labels() -> HubThemesLabels<'static> {
 
 /// 테마의 파일이 바뀐 뒤 그 색을 설정에 다시 넣는다. 같은 테마이므로 사용자가 고친 색은 남긴다.
 fn reload_colors(appearance: &mut AppearanceSettings) {
-    let overrides = appearance.theme_overrides.clone();
-    let theme = appearance.theme.clone();
-    tasty_themes::apply_theme(appearance, &theme);
-    if appearance.theme == theme {
-        appearance.theme_overrides = overrides;
-    }
+    tasty_themes::reapply_theme(appearance);
 }
 
 /// 마법사는 테마 id만 정한다. 그 테마의 색을 설정에 넣는다. `opened_with`는 마법사를 연 때의 초안 테마다.

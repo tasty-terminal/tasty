@@ -7,7 +7,7 @@ UI의 색·글꼴 크기·간격은 `Theme`에서 읽는다. 이 문서는 테�
 ```text
 [ 디스크 ] ~/.tasty/themes/<id>.toml          ← partial TOML, 파일명 stem = id
                   │  (settings 에서 테마 선택)
-[ tasty-themes ] apply_theme(settings, id)
+[ tasty-themes ] apply_theme(settings, id)        ← 테마를 바꿀 때. 같은 테마의 재적용은 reapply_theme(overrides 유지)
                   ├── theme_base.apply_partial(file)   ← 누락 필드 보존(누적)
                   └── theme_overrides.clear()
                   │  (픽커로 색 변경 시) theme_overrides.field = Some(new)
@@ -33,6 +33,7 @@ UI의 색·글꼴 크기·간격은 `Theme`에서 읽는다. 이 문서는 테�
 - **사용자 색 변경은 오직 `theme_overrides` 로만 들어간다.** settings 가 보관하는 partial 레이어로, base 위에 resolve 시점에 얹힌다. base(파일)를 어떻게 바꾸거나 동기화해도 사용자 override 는 보존된다 — 두 레이어가 분리돼 충돌이 없다.
 - **override 를 기록하는 정식 경로 = Settings › Appearance › Colors picker.** 픽커는 flat `PartialColors` 47색(Surfaces·Overlays·Text·Accents·Terminal-specific·ANSI 16) 을 그룹별 collapsible 로 노출한다. Terminal-specific 5행은 `selection_bg`·`vi_cursor_bg`·`search_match_bg`·`search_match_active_bg`·`search_match_active_fg` 순서이며, 활성 매치 글자색은 그 바탕색 바로 뒤에 둔다. 각 행의 "Default" 체크 = 그 필드 `None`(프리셋 base 추종), 해제 = `Some(hex)`. base 값은 resolved `theme_base` 에서 읽어 시드한다(하드코딩 없음). 행/그룹/전체 3단계 reset 으로 `None` 복귀. "Default"가 체크된 행의 hex 칸은 disabled가 아니라 읽기 전용 `Input`(mono, `field-width-xs`)이다 — 사용 중인 base 값을 text-secondary로 보여 주고 포커스·선택·복사를 허용하며, 체크를 풀면 일반 Input이 된다. Tasty 색 행과 Terminal surface 배경 행도 같다. 저장 시 `theme_overrides`가 바뀌면 설정 적용 경로가 모든 창에 즉시 반영한다(아래 "라이브 갱신"). `surface_themes`(맵 구조)는 이 flat 픽커에서 분리돼 `Tasty`/`Terminal` 섹션의 curated shortcut 으로 남되 같은 `theme_overrides` 에 기록된다.
 - **테마를 바꾸면 `theme_overrides` 를 비운다(설계).** `apply_theme` 의 `theme_overrides.clear()` 는 부수효과가 아니라 의도다 — 테마 전환 = 그 테마의 색을 깨끗하게 적용하고 이전 테마에 얹어둔 사용자 변경분은 폐기한다. 픽커가 채운 override 도 함께 비워진다.
+- **같은 테마를 다시 적용할 때는 `theme_overrides` 를 남긴다.** 앱을 켤 때와 새 창을 열 때, 쓰고 있는 테마의 Tasty Hub 설치·업데이트가 끝나 초안의 색을 다시 읽을 때, 제거하는 동안 고른 테마가 없어져 제거를 시작할 때(그 뒤 설정 창을 새로 열었으면 연 때)의 테마로 초안을 되돌릴 때, 연 때의 테마를 그대로 둔 설정 마법사를 완료하며 파일의 색을 읽을 때 `reapply_theme` 이 테마 파일의 색만 `theme_base` 에 다시 병합한다. 실행 중에 편집기로 테마 파일을 고치는 것만으로는 다시 적용하지 않는다. 저장된 테마가 없어 Mocha 로 대체되면 테마가 바뀐 것이므로 `apply_theme` 처럼 비운다. 앱을 끈 상태에서 설정 파일의 테마 id만 직접 바꾸면 `theme_overrides` 에 적힌 색은 그대로 새 테마 위에 얹힌다.
 
 ### Crate 책임
 
@@ -83,7 +84,7 @@ is_light = false      # 선택. 없으면 이전 is_light 보존
 
 ## 부팅 흐름 (`window_lifecycle.rs::boot_apply_theme`)
 
-`first_run_init()`(TOML이 없는 폴더면 mocha+latte 시드) → `sync_builtin_themes()`(빌트인을 임베드 정본과 동기화) → `rescan()` → `apply_theme(요청 id)`(실패 시 mocha) → `install_global_with_runtime(&settings.appearance, settings.theme_runtime())`. 요청 id ≠ 적용 id 면 InfoModal 로 알림.
+`first_run_init()`(TOML이 없는 폴더면 mocha+latte 시드) → `sync_builtin_themes()`(빌트인을 임베드 정본과 동기화) → `rescan()` → `reapply_theme`(저장된 테마를 다시 적용하고 `theme_overrides` 유지, 실패 시 mocha) → `install_global_with_runtime(&settings.appearance, settings.theme_runtime())`. 요청 id ≠ 적용 id 면 InfoModal 로 알림.
 
 이 초기 준비는 첫 로딩 프레임 전 완료 barrier이며 같은 디렉터리 안전 교체와 관측한 원본/링크 비교를 사용한다. 읽을 수 없는 파일을 덮어쓰지 않는다. 실행 중 fallback은 캐시 또는 내장 Mocha·Latte만 사용하고 파일을 쓰거나 다시 스캔하지 않는다. 추가 창도 초기 seed/sync를 반복하지 않는다. 설정의 명시 rescan은 읽기 전용이다.
 
@@ -406,7 +407,7 @@ disabled 컨트롤은 opacity로 흐리게 그리지 않는다. 변형과 관계
 ## 코드 위치
 
 - schema: `crates/tasty-type-appearance/src/{color,theme}.rs`
-- 전역/IO: `crates/tasty-themes/`(`theme()`, `apply_theme`, `resolve`, `install_global[_with_runtime]`, mocha/latte 임베드)
+- 전역/IO: `crates/tasty-themes/`(`theme()`, `apply_theme`, `reapply_theme`, `resolve`, `install_global[_with_runtime]`, mocha/latte 임베드)
 - settings: `crates/tasty-settings/src/appearance.rs`
 - 부팅: `src/app/window_lifecycle.rs::boot_apply_theme`
 

@@ -27,7 +27,7 @@
 
 ### 적용 흐름
 
-테마 변경 시: `theme_base` 에 새 partial 누적 → `theme_overrides`(picker 편집) **클리어**(설계) → 전역 Theme 갱신 → config 저장. 즉 테마를 바꾸면 직전 picker 편집은 사라진다(현재 테마 위 덧칠이라 의미를 잃음). 로드 실패/요청 id 부재 시 mocha fallback + InfoModal 알림.
+테마 변경 시: `theme_base` 에 새 partial 누적 → `theme_overrides`(picker 편집) **클리어**(설계) → 전역 Theme 갱신 → config 저장. 즉 테마를 바꾸면 직전 picker 편집은 사라진다(현재 테마 위 덧칠이라 의미를 잃음). 테마를 바꾸지 않으면 앱을 다시 켜거나 새 창을 열어도 남는다. 로드 실패/요청 id 부재 시 mocha fallback + InfoModal 알림.
 
 ### Tasty Hub에서 받기
 

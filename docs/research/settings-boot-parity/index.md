@@ -23,6 +23,8 @@
 
 D3과 D4는 특정 키가 아니라 값을 읽는 경로를 다룬다. 어느 키에서든 일어나므로 표의 행 판정에는 세지 않았다. D3은 측정 커밋의 결함이며 현재 코드에는 없다(아래 D3).
 
+표와 위 수치는 측정 커밋의 판정이다. 2026-12-20 코드에서는 D1과 D2도 고쳐졌고 D4만 남아 있다(각 절의 "현재 코드").
+
 ## 범위
 
 대상은 `crates/tasty-settings`의 `Settings`가 `config.toml`에 저장하는 값과 번들 플러그인 매니페스트가 선언한 `plugin_settings` 값이다. `webhooks.toml`의 포트, `PluginsConfig.keybindings`, `remote-profiles.toml`은 별도 저장소라 범위 밖이다. 측정은 Linux만 한다.
@@ -126,6 +128,8 @@ E2에서는 `surface_themes.terminal.focused_bg`도 같이 사라졌다.
 
 고치는 방향 후보: 재적용(비우지 않음)과 테마 전환(비움)을 다른 함수로 나눈다. 또는 비우는 동작을 전환 호출자로 옮긴다. 전환 호출자는 `src/view/settings/ui/tabs/appearance.rs` 100행 `apply_theme`을 부르는 설정 화면, `src/adapters/ui/status_bar.rs` 104행 `apply_theme`을 부르는 상태 바, debug 재적용이다.
 
+현재 코드(2026-12-20): 고쳐졌다. 시작과 새 창은 테마를 바꾸는 `apply_theme` 대신 같은 테마를 다시 적용하는 `reapply_theme`(`crates/tasty-themes/src/state.rs`)을 부르고, 이 함수는 `theme_overrides`를 남긴다. 저장된 테마가 없어 Mocha로 대체될 때는 지금도 비운다.
+
 ### D2. 글꼴 파일과 행 높이가 시작 때 적용되지 않는다
 
 대상: `appearance.default_font`와 `appearance.terminal_font`의 `custom_font_path`, `line_height` 4행.
@@ -158,6 +162,8 @@ F1과 F2의 재시작 뒤 값이 F3과 같으므로 파일이 렌더러에 들�
 
 고치는 방향 후보: 렌더러를 만들 때 재구성과 같은 입력(family, 파일, 행 높이)을 넘긴다. 파일만 지정한 경우의 결과는 별도로 정한다. 측정 커밋에는 이 수정이 들어 있지 않다.
 
+현재 코드(2026-12-20): 고쳐졌다. 창을 만들 때 `src/gfx/gpu/egui_bridge.rs`의 `boot_terminal_font`가 저장한 family, 파일, 크기, 행 높이로 글꼴을 구성하고, 그 구성의 서명을 `last_term_font_sig`에 넣는다.
+
 ### D3. 새 엔진의 설정 출처
 
 대상: 키와 무관한 읽기 경로.
@@ -177,6 +183,8 @@ F1과 F2의 재시작 뒤 값이 F3과 같으므로 파일이 렌더러에 들�
 측정 E6: 저장 실패 상태에서 `crust`가 `#445566`일 때 quit 모달을 열면 `#11111b`가 된다.
 
 고치는 방향 후보: 다른 모달처럼 포커스된 엔진의 값을 먼저 쓴다.
+
+현재 코드(2026-12-20): 남아 있다. `open_quit_modal`이 여전히 `Settings::load().appearance`로 GPU를 만든다. 코드로만 확인했다.
 
 ## 재시작이 필요한 값
 

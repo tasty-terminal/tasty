@@ -73,6 +73,17 @@ pub fn apply_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C, id: &str) {
     ctx.theme_overrides_mut().clear();
 }
 
+/// `ctx`가 이미 쓰는 테마를 다시 적용한다. 테마 파일의 색은 새로 병합하고, 테마를 바꾸는 것이 아니므로 사용자
+/// 변경분은 남긴다. 그 테마가 없어 다른 테마로 대체되면 [`apply_theme`]처럼 비운다.
+pub fn reapply_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C) {
+    let id = ctx.theme_id().to_owned();
+    let overrides = ctx.theme_overrides().clone();
+    apply_theme(ctx, &id);
+    if ctx.theme_id() == id {
+        *ctx.theme_overrides_mut() = overrides;
+    }
+}
+
 /// `apply_theme`과 같은 병합을 `ctx`에만 한다. 전역에 기록하는 사용자 정의 종류는 바꾸지 않으므로 고르기 전에
 /// 그 테마로 그려 볼 때 쓴다.
 pub fn preview_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C, id: &str) {
@@ -211,6 +222,35 @@ pub(crate) mod tests {
                 .0,
         );
         assert_eq!(ctx.base, colors);
+    }
+
+    /// 다시 적용하면 기본 색만 되돌아오고, 테마를 바꾸거나 없는 테마가 대체되면 사용자 변경분을 비운다.
+    #[test]
+    fn only_reapplying_the_same_theme_keeps_the_overrides() {
+        let _guard = crate::plugin_defaults::test_guard();
+        let own = HexColor::from_rgb(0, 0xff, 0);
+        let edited = |id: &str| {
+            let mut ctx = TestCtx::mocha();
+            ctx.id = id.to_string();
+            ctx.base.base = own;
+            ctx.overrides.blue = Some(own);
+            ctx
+        };
+
+        let mut same = edited(BUILTIN_MOCHA_ID);
+        reapply_theme(&mut same);
+        assert_eq!(same.id, BUILTIN_MOCHA_ID);
+        assert_ne!(same.base.base, own);
+        assert_eq!(same.overrides.blue, Some(own));
+
+        let mut switched = edited(BUILTIN_MOCHA_ID);
+        apply_theme(&mut switched, BUILTIN_LATTE_ID);
+        assert!(switched.overrides.is_empty());
+
+        let mut missing = edited("no-such-theme");
+        reapply_theme(&mut missing);
+        assert_eq!(missing.id, BUILTIN_MOCHA_ID);
+        assert!(missing.overrides.is_empty());
     }
 
     /// 설정에서 전달한 모션 감소 값이 Theme에 반영되는지 확인한다.

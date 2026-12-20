@@ -28,10 +28,11 @@ pub(super) fn boot_apply_theme(settings: &mut tasty_settings::Settings) -> Optio
 }
 
 /// Runtime/new-window apply uses only the catalog and embedded fallback, without file repair.
+/// The theme stays the same, so the colors the user edited stay too.
 fn apply_cached_theme(settings: &mut tasty_settings::Settings) -> Option<String> {
     let appearance = &mut settings.appearance;
     let requested = appearance.theme.clone();
-    tasty_themes::apply_theme(appearance, &requested);
+    tasty_themes::reapply_theme(appearance);
     tasty_themes::install_global_with_runtime(&settings.appearance, settings.theme_runtime());
     if settings.appearance.theme != requested {
         Some(requested)
@@ -940,6 +941,8 @@ mod new_engine_settings_tests;
 
 #[cfg(test)]
 mod register_focus_tests;
+#[cfg(test)]
+mod theme_overrides_tests;
 // X11 EventLoop 도우미로 App 을 세우는 시험이라 Linux 에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
 mod settings_conform_tests;

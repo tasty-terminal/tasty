@@ -7,6 +7,8 @@
 //!
 //! 표·맵은 키마다 내려가 병합한다. 목록은 [`LIST_KEYS`] 에 키가 정해진 것만 항목 단위로 병합하고,
 //! 나머지 목록은 값 하나로 다룬다.
+//!
+//! 테마 id와 거기에 딸린 값([`THEME_KEYS`])은 양쪽의 id가 다르면 나누지 않고 id를 준 쪽의 것을 모두 쓴다.
 
 use toml::Value;
 
@@ -29,7 +31,7 @@ const LIST_KEYS: &[(&[&str], ItemKey)] = &[
     (&["keybindings", "script_bindings"], ItemKey::Whole),
 ];
 
-/// 병합 결과와 양쪽이 다르게 바꿔 창 값을 고른 경로들.
+/// 병합 결과와 충돌 경로들. 양쪽이 다르게 바꿔 창 값을 고른 필드와, 다른 테마가 골라져 버린 색이다.
 pub struct MergeOutcome {
     pub settings: Settings,
     pub conflicts: Vec<String>,
@@ -43,7 +45,7 @@ pub fn merge_settings_edit(
     current: &Settings,
 ) -> MergeOutcome {
     let encode = |s: &Settings| Value::try_from(s);
-    let (o, e, c) = match (encode(opened), encode(edited), encode(current)) {
+    let (o, mut e, mut c) = match (encode(opened), encode(edited), encode(current)) {
         (Ok(o), Ok(e), Ok(c)) => (o, e, c),
         (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
             return MergeOutcome {
@@ -53,6 +55,7 @@ pub fn merge_settings_edit(
         }
     };
     let mut conflicts = Vec::new();
+    keep_theme_whole(&o, &mut e, &mut c, &mut conflicts);
     let mut path = Vec::new();
     let merged = merge_value(Some(&o), Some(&e), Some(&c), &mut path, &mut conflicts)
         .unwrap_or_else(|| e.clone());
@@ -112,6 +115,78 @@ fn whole_value(path: &[String]) -> bool {
     WHOLE_TABLES
         .iter()
         .any(|table| table.len() == path.len() && table.iter().zip(path).all(|(a, b)| a == b))
+}
+
+/// `appearance`에서 테마를 바꾸면 함께 바뀌는 값(`tasty_themes::apply_theme`이 쓰는 필드). 고친 색은 그 테마 위에
+/// 얹은 것이라 다른 테마의 id와 섞지 않는다.
+const THEME_KEYS: [&str; 4] = ["theme", "theme_base", OVERRIDES_KEY, "theme_is_light"];
+const OVERRIDES_KEY: &str = "theme_overrides";
+
+/// 창(`e`)과 현재(`c`)의 테마가 다르면 id를 줄 쪽의 [`THEME_KEYS`]를 다른 쪽에도 넣어, 이어지는 병합이 그 값을 그대로
+/// 고르게 한다. 창이 테마를 바꾸지 않았으면 현재, 바꿨으면 창이 준다. 다른 쪽에서 고쳤지만 쓰지 않는 색은 보고한다.
+fn keep_theme_whole(o: &Value, e: &mut Value, c: &mut Value, conflicts: &mut Vec<String>) {
+    let id = |v: &Value| v.get("appearance").and_then(|a| a.get("theme")).cloned();
+    let (opened, edited, current) = (id(o), id(e), id(c));
+    if edited == current {
+        return;
+    }
+    let from_window = edited != opened;
+    if from_window && current != opened {
+        conflicts.push("appearance.theme".into());
+    }
+    let (winner, loser) = if from_window { (e, c) } else { (c, e) };
+    let (Some(winner), Some(loser)) = (
+        winner.get("appearance").and_then(Value::as_table),
+        loser.get_mut("appearance").and_then(Value::as_table_mut),
+    ) else {
+        return;
+    };
+    // 진 쪽도 테마를 바꿨으면 그때 색이 비워졌으므로 빈 색과 비교한다.
+    let before = if from_window && current != opened {
+        None
+    } else {
+        o.get("appearance").and_then(|a| a.get(OVERRIDES_KEY))
+    };
+    report_lost_colors(
+        before,
+        loser.get(OVERRIDES_KEY),
+        winner.get(OVERRIDES_KEY),
+        &mut vec!["appearance".into(), OVERRIDES_KEY.into()],
+        conflicts,
+    );
+    for key in THEME_KEYS {
+        match winner.get(key) {
+            Some(value) => loser.insert(key.into(), value.clone()),
+            None => loser.remove(key),
+        };
+    }
+}
+
+/// 테마가 다른 쪽에서 와 쓰지 않는 색 편집을 찾는다. 편집 전 값(`before`)과 다르게 고친 값(`lost`)이 쓰는 값(`used`)과도
+/// 다르면 그 경로를 더한다.
+fn report_lost_colors(
+    before: Option<&Value>,
+    lost: Option<&Value>,
+    used: Option<&Value>,
+    path: &mut Vec<String>,
+    conflicts: &mut Vec<String>,
+) {
+    if same(lost, before) || same(lost, used) {
+        return;
+    }
+    let tables = [before, lost, used].map(|v| v.and_then(Value::as_table));
+    if tables.iter().all(Option::is_none) {
+        conflicts.push(render(path));
+        return;
+    }
+    let keys: std::collections::BTreeSet<&String> =
+        tables.iter().flatten().flat_map(|t| t.keys()).collect();
+    for key in keys {
+        let [before, lost, used] = tables.map(|t| t.and_then(|t| t.get(key)));
+        path.push(key.clone());
+        report_lost_colors(before, lost, used, path, conflicts);
+        path.pop();
+    }
 }
 
 /// 값 하나를 병합한다. `None` 은 그 필드가 없다는 뜻이다.
@@ -627,6 +702,117 @@ mod tests {
             }
         }
         out
+    }
+
+    /// 테마를 바꾼 설정. `apply_theme`처럼 기본색과 밝기를 바꾸고 고친 색을 비운다.
+    fn switched(from: &Settings, id: &str) -> Settings {
+        let mut s = from.clone();
+        let look = &mut s.appearance;
+        look.theme = id.into();
+        look.theme_base.base = look.theme_base.text;
+        look.theme_is_light = !look.theme_is_light;
+        look.theme_overrides.clear();
+        s
+    }
+
+    /// 테마 id와 거기에 딸린 값이 모두 `from`의 것인지 본다.
+    fn assert_theme_of(merged: &Settings, from: &Settings, case: &str) {
+        let (m, f) = (&merged.appearance, &from.appearance);
+        assert_eq!(m.theme, f.theme, "{case}");
+        assert_eq!(m.theme_base, f.theme_base, "{case}");
+        assert_eq!(m.theme_overrides, f.theme_overrides, "{case}");
+        assert_eq!(m.theme_is_light, f.theme_is_light, "{case}");
+    }
+
+    /// 창에서 색을 고치는 동안 지금 값의 테마가 바뀌었으면 새 테마에 딸린 값을 모두 쓴다. 버린 색은 보고하고, 테마와
+    /// 관계없는 외관 값은 필드마다 병합한다.
+    #[test]
+    fn colors_edited_in_the_window_do_not_land_on_a_theme_switched_elsewhere() {
+        let mut opened = Settings::default();
+        let colors = opened.appearance.theme_base.clone();
+        opened.appearance.theme_overrides.mantle = Some(colors.green);
+        let mut current = switched(&opened, "latte");
+        current.appearance.tab_width += 10.0;
+        let mut edited = opened.clone();
+        edited.appearance.theme_overrides.crust = Some(colors.red);
+        edited
+            .appearance
+            .theme_overrides
+            .surface_themes
+            .entry("terminal".into())
+            .or_default()
+            .focused_bg = Some(colors.red);
+        edited.appearance.tab_font_size += 1.0;
+
+        let out = merge(&opened, &edited, &current);
+        assert_theme_of(&out.settings, &current, "switched elsewhere");
+        assert_eq!(
+            out.conflicts,
+            [
+                "appearance.theme_overrides.crust",
+                "appearance.theme_overrides.surface_themes.terminal.focused_bg",
+            ]
+        );
+        let look = &out.settings.appearance;
+        assert_eq!(look.tab_width, current.appearance.tab_width);
+        assert_eq!(look.tab_font_size, edited.appearance.tab_font_size);
+    }
+
+    /// 창에서 테마를 바꾸는 동안 지금 값의 색이 바뀌었으면 창의 테마에 딸린 값을 모두 쓰고 버린 색을 보고한다.
+    #[test]
+    fn colors_edited_elsewhere_do_not_land_on_a_theme_switched_in_the_window() {
+        let opened = Settings::default();
+        let mut current = opened.clone();
+        current.appearance.theme_overrides.crust = Some(opened.appearance.theme_base.red);
+        let edited = switched(&opened, "latte");
+
+        let out = merge(&opened, &edited, &current);
+        assert_theme_of(&out.settings, &edited, "switched in the window");
+        assert_eq!(out.conflicts, ["appearance.theme_overrides.crust"]);
+
+        // 양쪽이 서로 다른 테마로 바꿨으면 창의 테마를 쓴다. 테마를 바꾸며 비운 색은 버린 편집이 아니다.
+        let mut opened = opened;
+        opened.appearance.theme_overrides.crust = Some(opened.appearance.theme_base.red);
+        let mut edited = switched(&opened, "latte");
+        edited.appearance.theme_overrides.crust = Some(opened.appearance.theme_base.green);
+        let mut current = switched(&opened, "ocean");
+        current.appearance.theme_overrides.blue = Some(opened.appearance.theme_base.red);
+        let out = merge(&opened, &edited, &current);
+        assert_theme_of(&out.settings, &edited, "switched on both sides");
+        assert_eq!(
+            out.conflicts,
+            ["appearance.theme", "appearance.theme_overrides.blue"]
+        );
+
+        // 바꾼 테마에 새로 넣은 색은 열 때의 값과 같아도 버린 편집이다.
+        current.appearance.theme_overrides.crust = opened.appearance.theme_overrides.crust;
+        let out = merge(&opened, &edited, &current);
+        assert_theme_of(&out.settings, &edited, "the same color again");
+        assert_eq!(
+            out.conflicts,
+            [
+                "appearance.theme",
+                "appearance.theme_overrides.blue",
+                "appearance.theme_overrides.crust",
+            ]
+        );
+    }
+
+    /// 테마가 같으면 양쪽이 고친 서로 다른 색이 모두 남는다.
+    #[test]
+    fn different_colors_edited_on_the_same_theme_both_stay() {
+        let opened = Settings::default();
+        let colors = &opened.appearance.theme_base;
+        let mut edited = opened.clone();
+        edited.appearance.theme_overrides.crust = Some(colors.red);
+        let mut current = opened.clone();
+        current.appearance.theme_overrides.blue = Some(colors.green);
+
+        let out = merge(&opened, &edited, &current);
+        assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
+        let overrides = &out.settings.appearance.theme_overrides;
+        assert_eq!(overrides.crust, Some(colors.red));
+        assert_eq!(overrides.blue, Some(colors.green));
     }
 
     /// 창이 아무것도 바꾸지 않았으면 저장 시점 설정 그대로다.

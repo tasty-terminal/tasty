@@ -131,7 +131,8 @@ General 의 닫기 동작(`close_behavior`: ask · minimize · quit), Terminal �
 **Save 는 필드 단위 3-way 병합으로 커밋한다**(`tasty_settings::merge::merge_settings_edit`, 호출은 `src/app/modal.rs` `close_active_modal`). 창은 열 때의 설정(`SettingsView::opened_settings`)을 들고 있다가, Save 때 그것·창의 결과·저장 시점의 현재 설정을 비교한다. 창이 열린 동안 agent IPC(입력 규칙·원격 전송·웹훅 외부 허용 등)나 스크립트 승인이 현재 설정을 바꿀 수 있기 때문이다.
 
 - 창이 바꾸지 않은 필드는 현재 값, 바꾼 필드는 창의 값을 쓴다. 표·맵은 키마다 내려가 비교한다.
-- 양쪽이 같은 필드를 다른 값으로 바꿨으면 창(사용자) 값을 쓰고, 그 경로들을 `settings save: fields also changed elsewhere …` warn 로그로 남긴다.
+- 양쪽이 같은 필드를 다른 값으로 바꿨으면 창(사용자) 값을 쓰고, 그 경로들을 `settings save: settings changed elsewhere while the window was open; …` warn 로그로 남긴다.
+- 테마 id와 거기에 딸린 값(`appearance` 의 `theme`·`theme_base`·`theme_overrides`·`theme_is_light`)은 창과 현재의 테마가 같으면 다른 필드처럼 병합한다. 다르면 나누지 않고 id를 준 쪽(창이 테마를 바꿨으면 창, 아니면 현재)의 값을 모두 쓴다. 이때 버린 색 편집의 경로도 같은 warn 로그에 남는다. 그 밖의 외관 설정은 필드마다 병합한다.
 - 목록은 기본적으로 값 하나로 비교한다. 아래 목록은 항목 단위로 맞춘다. 순서는 창의 결과를 따르고, 창을 연 뒤 다른 경로가 더한 항목은 뒤에 붙는다. 창이 지운 항목을 다른 경로가 바꿨으면 창의 삭제를 따르고 충돌로 남긴다.
 
 | 목록 | 항목 키 |

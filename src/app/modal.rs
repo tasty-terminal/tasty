@@ -80,7 +80,7 @@ impl App {
                     if !check.conflicts.is_empty() {
                         tracing::warn!(
                             fields = ?check.conflicts,
-                            "settings save: fields also changed elsewhere while the window was open; keeping the window's values"
+                            "settings save: settings changed elsewhere while the window was open; each listed field either kept the window's value or is a color dropped because another theme was saved"
                         );
                     }
                     check.settings
