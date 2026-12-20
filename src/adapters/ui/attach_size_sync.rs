@@ -48,6 +48,7 @@ impl AttachSizeSyncs {
             Some(BannerState::attach_size_sync(
                 BannerScope::Workspace(id),
                 id,
+                failure.surfaces.clone(),
                 names,
                 failure.retrying,
             ))
@@ -113,6 +114,7 @@ mod tests {
             BannerState::attach_size_sync(
                 BannerScope::Workspace(7),
                 7,
+                vec![3, 4],
                 vec!["tab-3".into(), "tab-4".into()],
                 false
             )
@@ -123,10 +125,13 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_retry_state_replaces_the_banner_and_an_unnamed_failure_shows_none() {
+    fn only_a_changed_list_makes_a_new_banner_and_an_unnamed_failure_shows_none() {
         let mut s = syncs(vec![3], false);
         let mut banners = BannerManager::new();
         s.sync_banner(&mut banners, Some(7), name);
+        let instance =
+            |banners: &BannerManager| banners.shown_banners().next().unwrap().instance_id;
+        let first = instance(&banners);
         assert!(!s.replace(HashMap::from([(
             7,
             SizeSyncFailure {
@@ -148,8 +153,27 @@ mod tests {
         assert_eq!(banner.len(), 1);
         assert_eq!(
             banner[0],
-            BannerState::attach_size_sync(BannerScope::Workspace(7), 7, vec!["tab-3".into()], true)
+            BannerState::attach_size_sync(
+                BannerScope::Workspace(7),
+                7,
+                vec![3],
+                vec!["tab-3".into()],
+                true
+            )
         );
+
+        assert_eq!(instance(&banners), first, "the retry state changes");
+        s.sync_banner(&mut banners, Some(7), |_| Some("renamed".into()));
+        assert_eq!(instance(&banners), first, "the title changes");
+        let renamed = vec!["renamed".to_owned()];
+        assert!(matches!(
+            &shown(&banners)[0].content,
+            crate::adapters::ui::banner::BannerContentSource::AttachSizeSync { names, .. }
+                if *names == renamed
+        ));
+        syncs(vec![3, 4], true).sync_banner(&mut banners, Some(7), name);
+        assert_ne!(instance(&banners), first, "the list changes");
+        assert_eq!(shown(&banners).len(), 1);
 
         let s = syncs(vec![99], false);
         s.sync_banner(&mut banners, Some(7), name);

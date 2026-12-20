@@ -3,7 +3,7 @@
 use egui::{Id, Key};
 
 use super::menu_test_support::{
-    AFTER, BACK_TAB, BEHIND, Ev, FILES, KINDS, Kind, SCREEN, Window, key,
+    AFTER, BACK_TAB, BEHIND, Ev, FILES, KINDS, Kind, PANE_SURFACES, SCREEN, Window, key,
 };
 use crate::intent::OpenRequest;
 use crate::model::popup_kind::PopupScope;
@@ -590,6 +590,379 @@ fn the_banner_more_button_toggles_its_menu_with_every_press() {
             assert_eq!(w.focused(), Some(button));
             w.release(press);
             w.passes(2);
+        }
+    }
+}
+
+/// 메뉴가 열린 동안 창 크기가 바뀌어 배너가 옮겨 가거나 앞서 그리던 다른 배너가 사라져도 ⋯ 버튼은 포커스를 지키고
+/// Enter·Space가 메뉴를 닫는다.
+#[test]
+fn the_banner_more_button_keeps_the_focus_when_the_banners_around_it_change() {
+    let [left, right] = PANE_SURFACES;
+    let mut failed = Vec::new();
+    for press in [Key::Enter, Key::Space] {
+        for resize in [true, false] {
+            let mut w = Window::two_panes(&TOOLS);
+            w.show_mouse_capture_banner(right);
+            let (target, other) = if resize {
+                (right, None)
+            } else {
+                w.show_mouse_capture_banner(left);
+                let drawn = w.banner_surfaces();
+                (drawn[1], Some(drawn[0]))
+            };
+            let button = w.focus_more_button_of(target);
+            w.press_focused(press);
+            w.settle();
+            w.run_intents();
+            w.release(press);
+            w.passes(2);
+            assert!(w.more_menu_open(), "{press:?} opens the menu");
+            assert_eq!(w.focused(), Some(button));
+            let before = w.banner_card(target);
+            match other {
+                Some(other) => w.close_banner(other),
+                None => w.screen.x += 101.0,
+            }
+            w.passes(3);
+            let moved = w.banner_card(target).left() as i32 != before.left() as i32;
+            assert_eq!(moved, resize);
+            assert!(w.more_menu_open(), "the menu stays open");
+            let case = format!("{press:?} resize={resize}");
+            if w.focused() != Some(button) {
+                failed.push(format!("{case}: the focus is on {:?}", w.focused()));
+            }
+            w.enter(key(press));
+            w.settle();
+            w.run_intents();
+            if w.more_menu_open() {
+                failed.push(format!("{case}: the key does not close the menu"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 배너보다 먼저 그린 쪽이 그 패스를 버리고 다시 그리게 해도 ⋯ 버튼은 포커스를 지키고, 그 패스에 온 키와 클릭은 배너에
+/// 닿는다.
+#[test]
+fn banner_buttons_take_the_input_of_a_pass_that_is_drawn_twice() {
+    let [surface, _] = PANE_SURFACES;
+    let mut failed = Vec::new();
+    // 누른 채 여러 패스를 그리면 시험의 시계가 egui의 클릭 한도를 넘으므로 누름 뒤에 한 번만 그린다.
+    let click = |w: &mut Window, at| {
+        w.enter(Ev::Press(at));
+        w.pass();
+        w.run([Ev::Release(at)]);
+    };
+    for rerun in [false, true] {
+        for press in [Key::Enter, Key::Space] {
+            let mut w = Window::two_panes(&TOOLS);
+            w.show_mouse_capture_banner(surface);
+            let button = w.focus_more_button_of(surface);
+            w.rerun = rerun;
+            w.pass();
+            if w.focused() != Some(button) {
+                failed.push(format!("{press:?} rerun={rerun}: the focus is lost"));
+            }
+            for open in [true, false] {
+                w.rerun = false;
+                w.focus_more_button_of(surface);
+                w.rerun = rerun;
+                if w.more_menu_open() {
+                    w.enter(key(press));
+                } else {
+                    w.press_focused(press);
+                }
+                w.settle();
+                w.run_intents();
+                if w.more_menu_open() != open {
+                    failed.push(format!("{press:?} rerun={rerun}: the menu is not {open}"));
+                }
+                w.release(press);
+            }
+        }
+        let mut w = Window::two_panes(&TOOLS);
+        w.show_mouse_capture_banner(surface);
+        let at = w.more_button_at(surface);
+        w.point(at);
+        w.passes(2);
+        w.rerun = rerun;
+        click(&mut w, at);
+        w.run_intents();
+        if !w.more_menu_open() {
+            failed.push(format!("rerun={rerun}: the click does not open the menu"));
+        }
+        let mut w = Window::two_panes(&TOOLS);
+        w.show_size_sync_failure(&[surface]);
+        let at = w.size_sync_close().center();
+        w.point(at);
+        w.rerun = rerun;
+        click(&mut w, at);
+        let closed = w.take_size_sync_dismissals();
+        if closed != 1 {
+            failed.push(format!("rerun={rerun}: the click closes {closed} banners"));
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 배너가 새 인스턴스로 바뀌면 앞 배너의 ×에 있던 포커스와 누름이 새 배너로 이어지지 않는다. 그대로면 그 키나 뗌이
+/// 배너를 닫는다.
+#[test]
+fn a_new_banner_does_not_take_over_the_focus_or_the_press_of_the_one_it_replaces() {
+    let [left, right] = PANE_SURFACES;
+    let mut failed = Vec::new();
+    for replaced in [false, true] {
+        for press in [Some(Key::Enter), Some(Key::Space), None] {
+            let case = format!("{press:?} replaced={replaced}");
+            let mut w = Window::two_panes(&TOOLS);
+            w.show_size_sync_failure(&[left]);
+            let at = w.size_sync_close().center();
+            let before = match press {
+                Some(_) => Some(w.focus_widget(Window::banner_layer(), at)),
+                None => {
+                    w.point(at);
+                    w.run([Ev::Press(at)]);
+                    None
+                }
+            };
+            if replaced {
+                w.show_size_sync_failure(&[left, right]);
+            } else {
+                w.passes(3);
+            }
+            assert!(w.size_sync_close().contains(at), "{case}: × stays in place");
+            if press.is_some() && (w.focused() == before) == replaced {
+                failed.push(format!("{case}: the focus is on {:?}", w.focused()));
+            }
+            assert_eq!(w.take_size_sync_dismissals(), 0, "{case}: not yet closed");
+            match press {
+                Some(press) => {
+                    w.press_focused(press);
+                    w.settle();
+                }
+                None => w.run([Ev::Release(at)]),
+            }
+            let closed = w.take_size_sync_dismissals();
+            if closed != usize::from(!replaced) {
+                failed.push(format!("{case}: {closed} banners are closed"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 실패한 surface 목록이 같으면 탭 제목이나 재시도 상태가 바뀌어도 크기 맞춤 실패 배너의 ×는 포커스와 누름을 지켜
+/// Enter·Space·버튼 뗌으로 닫힌다. 배너에는 새 내용이 보인다.
+#[test]
+fn the_size_sync_banner_keeps_the_focus_and_the_press_when_only_its_content_changes() {
+    let [surface, _] = PANE_SURFACES;
+    let mut failed = Vec::new();
+    for (change, retrying) in [
+        ("title", false),
+        ("retry starts", false),
+        ("retry ends", true),
+    ] {
+        for press in [Some(Key::Enter), Some(Key::Space), None] {
+            let case = format!("{press:?}, {change}");
+            let mut w = Window::two_panes(&TOOLS);
+            w.set_terminal_title(surface, "before");
+            w.show_size_sync(&[surface], retrying);
+            let shows = |w: &Window, text: &str| w.rows().iter().any(|row| row.0 == text);
+            assert!(shows(&w, "before"), "{case}: {:?}", w.rows());
+            let at = w.size_sync_close().center();
+            let before = press.map(|_| w.focus_widget(Window::banner_layer(), at));
+            if press.is_none() {
+                w.point(at);
+                w.enter(Ev::Press(at));
+                w.pass();
+            }
+            if change == "title" {
+                w.set_terminal_title(surface, "after");
+                w.passes(3);
+                assert!(shows(&w, "after") && !shows(&w, "before"), "{case}");
+            } else {
+                w.show_size_sync(&[surface], !retrying);
+            }
+            assert!(w.size_sync_close().contains(at), "{case}: × stays in place");
+            if w.focused() != before {
+                failed.push(format!("{case}: the focus is on {:?}", w.focused()));
+            }
+            assert_eq!(w.take_size_sync_dismissals(), 0, "{case}: not yet closed");
+            match press {
+                Some(press) => {
+                    w.press_focused(press);
+                    w.settle();
+                }
+                None => w.run([Ev::Release(at)]),
+            }
+            let closed = w.take_size_sync_dismissals();
+            if closed != 1 {
+                failed.push(format!("{case}: {closed} banners are closed"));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}
+
+/// 왼쪽 터미널의 더보기 메뉴를 연 창. `by_key`면 ⋯ 버튼에 포커스를 두고 Enter로, 아니면 마우스로 연다.
+fn opened_more_menu(program: Option<&str>, by_key: bool) -> Window {
+    let [surface, _] = PANE_SURFACES;
+    let mut w = Window::two_panes(&TOOLS);
+    if let Some(program) = program {
+        w.set_foreground_name(surface, program);
+    }
+    w.show_mouse_capture_banner(surface);
+    if by_key {
+        w.focus_more_button_of(surface);
+        w.press_focused(Key::Enter);
+        w.settle();
+        w.run_intents();
+        w.release(Key::Enter);
+    } else {
+        let at = w.more_button_at(surface);
+        w.point(at);
+        w.run([Ev::Press(at)]);
+        w.run([Ev::Release(at)]);
+        w.run_intents();
+    }
+    w.passes(12);
+    assert!(w.more_menu_open());
+    assert_eq!(w.focused().is_some(), by_key);
+    w
+}
+
+/// 포커스가 더보기 메뉴의 몇째 행에 있는지.
+fn focused_more_row(w: &Window) -> Option<usize> {
+    let focus = w.focused_rect()?;
+    let rows = w.rows();
+    [
+        "popup.mouse_capture_banner_menu.suppress_prefix",
+        "popup.mouse_capture_banner_menu.disable_prefix",
+    ]
+    .iter()
+    .position(|label| {
+        let label = crate::i18n::t(label);
+        rows.iter()
+            .any(|(text, at)| text == label && focus.contains(at.center()))
+    })
+}
+
+/// 더보기 메뉴가 열린 동안 Tab과 Shift+Tab은 메뉴에 갇히지 않고 창의 위젯을 돌며, 이름을 알 때는 두 행도 지난다.
+#[test]
+fn tab_goes_around_the_window_while_the_more_menu_is_open() {
+    for (program, rows) in [(Some("vim"), [Some(0), Some(1)].as_slice()), (None, &[])] {
+        let around = |step: Ev| {
+            let mut w = opened_more_menu(program, true);
+            let button = w.focused();
+            let mut seen = Vec::new();
+            let mut outside = BEHIND.to_vec();
+            let seen = loop {
+                w.run([step.clone()]);
+                w.passes(2);
+                assert!(w.more_menu_open() && seen.len() < 30, "{step:?}: {seen:?}");
+                if w.focused() == button {
+                    break seen;
+                }
+                seen.push((w.focused_rect(), focused_more_row(&w)));
+                outside.retain(|name| w.focused() != Some(Id::new(*name)));
+            };
+            assert!(outside.is_empty(), "{step:?} skips {outside:?}");
+            seen
+        };
+        let forward = around(key(Key::Tab));
+        let mut back = around(BACK_TAB);
+        back.reverse();
+        assert_eq!(forward, back, "{program:?}");
+        let visited: Vec<_> = forward
+            .iter()
+            .map(|at| at.1)
+            .filter(Option::is_some)
+            .collect();
+        assert_eq!(visited, rows, "{program:?}");
+    }
+}
+
+/// 화살표는 포커스가 있는 위젯에서 그 방향의 위젯으로 옮긴다. 포커스가 없으면 화살표·Enter·Space는 아무 일도 하지 않는다.
+#[test]
+fn arrows_move_from_the_focused_widget_while_the_more_menu_is_open() {
+    let mut w = opened_more_menu(Some("vim"), true);
+    let button = w.focused_rect().expect("the more button");
+    for row in [0, 1] {
+        w.run([key(Key::ArrowDown)]);
+        w.passes(2);
+        assert_eq!(focused_more_row(&w), Some(row));
+    }
+    let mut w = opened_more_menu(Some("vim"), true);
+    w.run([key(Key::ArrowRight)]);
+    w.passes(2);
+    let close = w.focused_rect().expect("the close button");
+    assert!(close.left() > button.right() && close.y_range() == button.y_range());
+    for press in [
+        Key::ArrowDown,
+        Key::ArrowUp,
+        Key::ArrowLeft,
+        Key::ArrowRight,
+        Key::Enter,
+        Key::Space,
+    ] {
+        let mut w = opened_more_menu(Some("vim"), false);
+        w.run([key(press)]);
+        w.passes(2);
+        assert_eq!(w.focused(), None, "{press:?}");
+        assert!(w.state.take_pending_intents().is_empty(), "{press:?}");
+        assert!(w.more_menu_open(), "{press:?}");
+    }
+}
+
+/// 포커스가 있는 행에서는 Enter와 Space가 그 행을 실행한다.
+#[test]
+fn enter_and_space_run_the_focused_row_of_the_more_menu() {
+    use crate::app::engine_action::SettingsPatch;
+    use crate::intent::Intent;
+    for press in [Key::Enter, Key::Space] {
+        for row in [0, 1] {
+            let mut w = opened_more_menu(Some("vim"), true);
+            for _ in 0..=row {
+                w.run([key(Key::ArrowDown)]);
+                w.passes(2);
+            }
+            assert_eq!(focused_more_row(&w), Some(row));
+            w.run([key(press)]);
+            let ran: Vec<_> = w
+                .state
+                .take_pending_intents()
+                .into_iter()
+                .filter_map(|intent| match intent.body {
+                    Intent::PatchSettings(SettingsPatch::SuppressMouseHint(app)) => Some((0, app)),
+                    Intent::PatchSettings(SettingsPatch::DisableMouseCapture(app)) => {
+                        Some((1, app))
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(ran, [(row, "vim".to_owned())], "{press:?}");
+            assert!(!w.more_menu_open(), "{press:?}");
+        }
+    }
+}
+
+/// Esc는 egui 포커스가 ⋯ 버튼이나 행에 있든 없든 더보기 메뉴를 닫는다. ⋯ 버튼의 포커스는 남는다.
+#[test]
+fn escape_closes_the_more_menu_wherever_the_focus_is() {
+    for (by_key, downs) in [(false, 0), (true, 0), (true, 1)] {
+        let mut w = opened_more_menu(Some("vim"), by_key);
+        let button = w.focused();
+        for _ in 0..downs {
+            w.run([key(Key::ArrowDown)]);
+            w.passes(2);
+        }
+        w.run([Ev::Escape]);
+        assert!(!w.more_menu_open(), "by_key={by_key} downs={downs}");
+        w.passes(2);
+        if downs == 0 {
+            assert_eq!(w.focused(), button, "by_key={by_key}");
         }
     }
 }

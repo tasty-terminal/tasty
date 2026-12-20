@@ -32,6 +32,8 @@ const WIDGET: Vec2 = egui::vec2(20.0, 20.0);
 /// 탐색기 창의 탐색기 surface와 그 pane.
 const EXPLORER: u32 = 101;
 const EXPLORER_PANE: u32 = 10;
+/// [`Window::two_panes`]의 왼쪽과 오른쪽에 보이는 surface.
+pub(super) const PANE_SURFACES: [u32; 2] = [101, 201];
 const WORKSPACE: u32 = 1;
 /// 탐색기가 보이는 파일.
 pub(super) const FILES: [&str; 3] = ["apple.txt", "banana.txt", "cherry.txt"];
@@ -400,7 +402,7 @@ impl Window {
     }
 
     /// `layer`에서 `at`에 있는 위젯에 egui 포커스를 둔다. 위젯 id를 돌려준다.
-    fn focus_widget(&mut self, layer: egui::LayerId, at: Pos2) -> Id {
+    pub(super) fn focus_widget(&mut self, layer: egui::LayerId, at: Pos2) -> Id {
         let widget = self
             .ctx
             .viewport(|v| {
@@ -419,57 +421,156 @@ impl Window {
 
     /// 원격 크기 맞춤 실패 배너를 띄우고 그 다시 시도 버튼에 egui 포커스를 둔다. 배너는 팝업보다 나중에 그린다.
     pub(super) fn focus_size_sync_retry(&mut self) -> Id {
+        self.show_size_sync_failure(&[EXPLORER]);
+        let at = self.row_center(crate::i18n::t("remote.size_sync.retry"));
+        self.focus_widget(Self::banner_layer(), at)
+    }
+
+    /// `surfaces`의 원격 크기 맞춤 실패 배너를 띄운다. 목록이 바뀌면 배너도 새 인스턴스로 바뀐다.
+    pub(super) fn show_size_sync_failure(&mut self, surfaces: &[u32]) {
+        self.show_size_sync(surfaces, false);
+    }
+
+    /// 다시 시도 응답을 기다리는지(`retrying`)까지 정해 크기 맞춤 실패 배너를 띄운다.
+    pub(super) fn show_size_sync(&mut self, surfaces: &[u32], retrying: bool) {
         use crate::adapters::ui::attach_size_sync::SizeSyncFailure;
         let failure = SizeSyncFailure {
             origin: tasty_model::banner_kind::BannerOrigin::User,
-            surfaces: vec![EXPLORER],
-            retrying: false,
+            surfaces: surfaces.to_vec(),
+            retrying,
         };
         self.state
             .attach_size_syncs
             .replace(std::iter::once((WORKSPACE, failure)).collect());
         self.passes(3);
-        let at = self.row_center(crate::i18n::t("remote.size_sync.retry"));
-        self.focus_widget(Self::banner_layer(), at)
+    }
+
+    /// 하나만 뜬 크기 맞춤 실패 배너의 × 버튼. 배너의 버튼 중 가장 오른쪽이다.
+    pub(super) fn size_sync_close(&self) -> Rect {
+        self.ctx
+            .viewport(|v| {
+                v.prev_pass
+                    .widgets
+                    .get_layer(Self::banner_layer())
+                    .filter(|w| w.sense.is_focusable())
+                    .map(|w| w.rect)
+                    .max_by(|a, b| a.right().total_cmp(&b.right()))
+            })
+            .expect("the banner has buttons")
     }
 
     /// 배너의 크기 맞춤을 다시 시도한 횟수. 세면 비운다.
     pub(super) fn take_size_sync_retries(&mut self) -> usize {
-        use crate::intent::{AttachSizeSyncAction, Intent};
-        let retry = |intent: &DispatchedIntent| {
-            matches!(
-                intent.body,
-                Intent::AttachSizeSync(AttachSizeSyncAction::Retry { .. })
-            )
-        };
-        let intents = self.state.take_pending_intents();
-        intents.iter().filter(|intent| retry(intent)).count()
+        use crate::intent::AttachSizeSyncAction;
+        self.take_size_sync_actions(|action| matches!(action, AttachSizeSyncAction::Retry { .. }))
     }
 
-    /// 마우스 캡처 배너를 띄우고 포인터를 올려 ⋯ 버튼에 egui 포커스를 둔다.
+    /// 크기 맞춤 실패 배너를 닫은 횟수. 세면 비운다.
+    pub(super) fn take_size_sync_dismissals(&mut self) -> usize {
+        use crate::intent::AttachSizeSyncAction;
+        self.take_size_sync_actions(|action| matches!(action, AttachSizeSyncAction::Dismiss { .. }))
+    }
+
+    fn take_size_sync_actions(
+        &mut self,
+        wanted: impl Fn(&crate::intent::AttachSizeSyncAction) -> bool,
+    ) -> usize {
+        use crate::intent::Intent;
+        let intents = self.state.take_pending_intents();
+        intents
+            .iter()
+            .filter(|intent| matches!(&intent.body, Intent::AttachSizeSync(a) if wanted(a)))
+            .count()
+    }
+
+    /// `surface`의 터미널이 탭 제목을 보낸 것으로 둔다.
+    pub(super) fn set_terminal_title(&mut self, surface: u32, title: &str) {
+        let engine = self.session.borrow_mut();
+        let titles = engine.live.surface_titles.entry(surface).or_default();
+        titles.osc_title = Some(title.into());
+        self.dirty = true;
+    }
+
+    /// `surface`의 전경 프로그램 이름을 정한다. 이름을 알면 더보기 메뉴의 두 행을 고를 수 있다.
+    pub(super) fn set_foreground_name(&mut self, surface: u32, name: &str) {
+        let engine = self.session.borrow_mut();
+        engine.live.foreground_names.insert(surface, name.into());
+    }
+
+    /// 좌우로 나뉜 두 pane에 터미널이 하나씩 보이는 창. 보이는 surface는 [`PANE_SURFACES`]다.
+    pub(super) fn two_panes(tools: &[&str]) -> Self {
+        Self::with_scene(crate::state::tests::two_pane_fixture(), false, tools)
+    }
+
+    /// 탐색기에 마우스 캡처 배너를 띄우고 ⋯ 버튼에 egui 포커스를 둔다.
     pub(super) fn focus_banner_more_button(&mut self) -> Id {
-        use crate::adapters::ui::banner::{BannerKey, BannerScope, BannerState, defs};
-        let id = defs::BANNER_MOUSE_CAPTURE;
-        let scope = BannerScope::Surface(EXPLORER);
-        self.state
-            .banners
-            .push(BannerState::persistent(id, scope.clone()));
+        self.show_mouse_capture_banner(EXPLORER);
+        self.focus_more_button_of(EXPLORER)
+    }
+
+    pub(super) fn show_mouse_capture_banner(&mut self, surface: u32) {
+        use crate::adapters::ui::banner::{BannerScope, BannerState, defs};
+        self.state.banners.push(BannerState::persistent(
+            defs::BANNER_MOUSE_CAPTURE,
+            BannerScope::Surface(surface),
+        ));
         self.passes(2);
-        let card = self
+    }
+
+    /// `surface`의 배너를 닫는다. 그리지는 않는다.
+    pub(super) fn close_banner(&mut self, surface: u32) {
+        use crate::adapters::ui::banner::BannerScope;
+        let closed = self
             .state
             .banners
-            .card_rect(&scope, &BannerKey::Host(id))
-            .expect("the banner is drawn");
-        self.point(card.center());
+            .close_shown(&BannerScope::Surface(surface));
+        assert!(closed.is_some(), "a banner is shown on {surface}");
+        self.dirty = true;
+    }
+
+    /// 배너가 보이는 surface들. 같은 우선순위에서는 이 순서로 그린다.
+    pub(super) fn banner_surfaces(&self) -> Vec<u32> {
+        use crate::adapters::ui::banner::BannerScope;
+        self.state
+            .banners
+            .shown_banners()
+            .filter_map(|banner| match banner.scope {
+                BannerScope::Surface(id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// `surface`에 그린 마우스 캡처 배너의 카드.
+    pub(super) fn banner_card(&self, surface: u32) -> Rect {
+        use crate::adapters::ui::banner::{BannerKey, BannerScope, defs};
+        self.state
+            .banners
+            .card_rect(
+                &BannerScope::Surface(surface),
+                &BannerKey::Host(defs::BANNER_MOUSE_CAPTURE),
+            )
+            .expect("the banner is drawn")
+    }
+
+    /// `surface`의 마우스 캡처 배너에 포인터를 올려 ⋯ 버튼에 egui 포커스를 둔다.
+    pub(super) fn focus_more_button_of(&mut self, surface: u32) -> Id {
+        self.point(self.banner_card(surface).center());
         self.passes(2);
+        self.focus_widget(Self::banner_layer(), self.more_button_at(surface))
+    }
+
+    /// `surface`의 마우스 캡처 배너에서 ⋯ 버튼이 있는 자리.
+    pub(super) fn more_button_at(&self, surface: u32) -> Pos2 {
+        let card = self.banner_card(surface);
         let th = crate::theme::theme();
         let close = card.right() - th.spacing_sm.value();
         let more = close - th.banner_more_reserve().value() * 0.75;
         let top = card.top() + th.banner_padding_y().value() + 12.0;
-        self.focus_widget(Self::banner_layer(), egui::pos2(more, top))
+        egui::pos2(more, top)
     }
 
-    fn banner_layer() -> egui::LayerId {
+    pub(super) fn banner_layer() -> egui::LayerId {
         egui::LayerId::new(egui::Order::Foreground, Id::new("banner_layer"))
     }
 
@@ -845,6 +946,13 @@ impl Window {
 
     pub(super) fn focused(&self) -> Option<Id> {
         self.ctx.memory(|m| m.focused())
+    }
+
+    /// egui 포커스를 가진 위젯을 직전 패스에 그린 자리.
+    pub(super) fn focused_rect(&self) -> Option<Rect> {
+        let id = self.focused()?;
+        self.ctx
+            .viewport(|v| v.prev_pass.widgets.get(id).map(|w| w.rect))
     }
 
     /// 지금부터 [`Self::disturbed`]가 볼 기록을 시작한다.

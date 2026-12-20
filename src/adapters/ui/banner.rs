@@ -3,6 +3,7 @@
 //! 사용자 동작에서 시작한 안내에 사용하며 강제 표시 시험은 디버그 경로로 제한한다.
 //! 자세한 동작은 docs/design/systems/banner.md와 docs/design/systems/popup.md을 따른다.
 
+mod size_sync;
 pub(crate) mod web_notice;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
@@ -58,6 +59,8 @@ pub enum BannerContentSource {
     AttachSizeSync {
         /// mirror 워크스페이스 ID.
         anchor: u32,
+        /// 실패한 로컬 surface. 같은 배너인지는 이름이 아니라 이 목록으로 정한다.
+        surfaces: Vec<u32>,
         /// 실패한 surface의 탭 제목.
         names: Vec<String>,
         retrying: bool,
@@ -126,23 +129,6 @@ impl BannerState {
             remaining_ms: ms,
             content: BannerContentSource::Host,
             origin_generation: None,
-        }
-    }
-
-    /// mirror 터미널 크기 동기화 실패의 Workspace 배너. 사용자가 닫거나 실패가 풀릴 때까지 유지한다.
-    pub fn attach_size_sync(
-        scope: BannerScope,
-        anchor: u32,
-        names: Vec<String>,
-        retrying: bool,
-    ) -> Self {
-        Self {
-            content: BannerContentSource::AttachSizeSync {
-                anchor,
-                names,
-                retrying,
-            },
-            ..Self::from_decl(defs::BANNER_ATTACH_SIZE_SYNC, scope, defs::ATTACH_SIZE_SYNC)
         }
     }
 
@@ -523,32 +509,6 @@ impl BannerManager {
         selected.is_some_and(|iid| self.close_by_instance(iid, BannerCloseReason::HostShutdown))
     }
 
-    /// 크기 동기화 실패 배너를 `desired` 하나로 맞춘다. 규칙은 `sync_single`과 같다.
-    pub fn sync_attach_size_sync(&mut self, desired: Option<BannerState>, origin: BannerOrigin) {
-        self.sync_single(defs::BANNER_ATTACH_SIZE_SYNC, desired, origin);
-    }
-
-    /// 종류 `id`의 배너를 `desired` 하나로 맞춘다. 같으면 그대로 두고, 다르면 모두 닫고 새로 넣는다.
-    fn sync_single(&mut self, id: BannerId, desired: Option<BannerState>, origin: BannerOrigin) {
-        let desired = desired.filter(|_| origin == BannerOrigin::User);
-        let current: Vec<&BannerState> = self
-            .scopes
-            .values()
-            .flat_map(|lane| lane.shown.iter().chain(lane.queue.iter()))
-            .filter(|b| b.id == id)
-            .map(|b| &b.state)
-            .collect();
-        if current.len() == usize::from(desired.is_some())
-            && current.first().copied() == desired.as_ref()
-        {
-            return;
-        }
-        while self.close_by_id(id) {}
-        if let Some(banner) = desired {
-            self.push_from(origin, banner);
-        }
-    }
-
     /// hover·비가시 상태에서는 TTL을 멈춘다. 만료 시 다음 배너를 표시하고 플러그인 종료를 기록한다.
     /// 시험에서는 경과 시간을 직접 전달할 수 있다.
     pub fn advance(&mut self, dt_ms: f32, is_paused: impl Fn(&BannerScope, &BannerKey) -> bool) {
@@ -741,6 +701,7 @@ impl BannerManager {
                     anchor,
                     names,
                     retrying,
+                    ..
                 } => Some((*anchor, names.clone(), *retrying)),
                 _ => None,
             };
@@ -812,7 +773,7 @@ impl BannerManager {
                     }
 
                     let mut mesh_content_rect: Option<egui::Rect> = None;
-                    let mut child = ui_at(area_ui, slot.zone);
+                    let mut child = ui_at(area_ui, slot.instance_id, slot.zone);
                     if let BannerScope::Surface(sid) = slot.scope
                         && slot.mesh.is_none()
                         && matches!(
@@ -1072,15 +1033,30 @@ impl BannerManager {
     }
 }
 
-/// 같은 Area 안에서 범위별 child Ui를 만들고 그 범위로 클리핑한다.
-fn ui_at(parent: &mut egui::Ui, rect: egui::Rect) -> egui::Ui {
-    let mut child = parent.new_child(
-        egui::UiBuilder::new()
-            .id_salt(("banner_zone", rect.left() as i32, rect.top() as i32))
-            .max_rect(rect),
-    );
-    child.set_clip_rect(rect);
-    child
+/// 같은 Area 안에서 배너마다 Ui를 만들고 그 범위로 클리핑한다.
+/// 배너 버튼의 위젯 ID는 배너 인스턴스로만 정해진다. 부모에서 나눈 child Ui의 ID는 좌표나 앞서 그린 배너 수에 따라
+/// 달라져 버튼이 egui 포커스를 잃으므로, 같은 레이어에 인스턴스의 ID로 Ui를 새로 만들고 부모의 그리기 상태를 옮긴다.
+/// 같은 자리에 새 인스턴스가 들어오면 ID도 새것이라 앞 배너의 포커스와 눌린 상태를 이어받지 않는다.
+fn ui_at(parent: &egui::Ui, instance: BannerInstanceId, rect: egui::Rect) -> egui::Ui {
+    let mut builder = egui::UiBuilder::new()
+        .layer_id(parent.layer_id())
+        .max_rect(rect)
+        .style(parent.style().clone());
+    if parent.is_sizing_pass() {
+        builder = builder.sizing_pass();
+    }
+    // `is_visible`은 버리고 다시 그릴 패스에서도 거짓이다. 숨긴 부모는 항상 비활성이므로 활성인 부모는 그대로 옮긴다.
+    // 그러지 않으면 그 패스에서 버튼이 비활성이 되어 포커스와 입력을 잃는다.
+    match (parent.is_enabled(), parent.is_visible()) {
+        (true, _) => {}
+        (false, true) => builder = builder.disabled(),
+        (false, false) => builder = builder.invisible(),
+    }
+    let id = egui::Id::new(("banner", instance.0));
+    let mut ui = egui::Ui::new(parent.ctx().clone(), id, builder);
+    ui.multiply_opacity(parent.opacity());
+    ui.set_clip_rect(rect);
+    ui
 }
 
 pub mod defs {
