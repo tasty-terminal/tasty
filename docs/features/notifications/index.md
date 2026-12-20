@@ -82,6 +82,7 @@ ID는 인스턴스의 공유 IdGenerator에서 발급하는 u64이며 재시작 
 
 `notification.sound`가 true이면 새 알림에 소리를 한 번 재생한다. macOS는 `NSBeep`,
 Windows는 `MessageBeep`, Linux는 `paplay` → `aplay` → `\a` 순서로 시도한다.
+Linux에서 `paplay`는 시스템의 `bell.oga`를 재생하고 `aplay`는 앱이 생성한 짧은 벨 소리를 재생한다.
 headless는 소리를 내지 않는다. 기존 항목에 합쳐진 알림은 소리를 재생하지 않는다.
 벨 알림(`general.bell_notification`)은 켜져 있어도 소리를 내지 않는다(`NotificationPush.sound = false`).
 터미널 BEL의 소리는 알림과 별개다. `general.bell_sound`(기본 켬, 설정 화면 터미널 탭 "벨 소리")가 켜져 있고,

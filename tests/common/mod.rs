@@ -159,6 +159,7 @@ fn write_isolated_config(
 
     let config = format!(
         r#"[general]
+bell_sound = false
 shell = "{shell}"
 shell_args = ""
 startup_command = ""

@@ -77,6 +77,7 @@ fn config_toml() -> String {
     };
     format!(
         r#"[general]
+bell_sound = false
 shell = "{shell}"
 shell_args = ""
 startup_command = ""

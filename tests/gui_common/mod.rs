@@ -145,7 +145,11 @@ impl GuiTestInstance {
         let isolated_home = root.path().join_local("home");
         // 이 시험은 첫 실행 안내가 끝난 기본 설정 창에서 시작한다.
         std::fs::create_dir_all(&isolated_home).unwrap();
-        std::fs::write(isolated_home.join_local("config.toml"), "").unwrap();
+        std::fs::write(
+            isolated_home.join_local("config.toml"),
+            "[general]\nbell_sound = false\n",
+        )
+        .unwrap();
 
         // debug 기록 모드로 native 메뉴를 실제로 열지 않고 IPC에서 확인한다.
         let mut command = Command::new(env!("CARGO_BIN_EXE_tasty"));
