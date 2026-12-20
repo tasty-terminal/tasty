@@ -319,6 +319,7 @@ impl Window {
     }
 
     pub(super) fn open_popup(&mut self, request: &OpenRequest) {
+        // intent-exempt: 이 시험 창에는 Intent 큐를 처리하는 App이 없어 팝업을 직접 연다.
         self.state
             .popups
             .open_request(request, true)

@@ -20,6 +20,7 @@ fn keys_held_while_a_menu_is_open_reach_it_after_a_redraw() {
         let request = crate::intent::OpenRequest::new(ID, PopupScope::Window)
             .at(pos)
             .focused();
+        // intent-exempt: 연 뒤에 그리는 패스 수를 정하려고 시험 준비가 메뉴를 그 자리에서 연다.
         rig.state()
             .popups
             .open_request(&request, true)

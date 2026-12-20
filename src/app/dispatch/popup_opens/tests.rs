@@ -328,8 +328,10 @@ fn a_cover_declared_without_keys_leaves_the_focus_where_it_is() {
             ));
         let mut request = crate::intent::OpenRequest::new("child", PopupScope::Window).focused();
         request.parent = Some(node);
+        // intent-exempt: App 없이 창 상태만 만든 시험이라 자식 팝업을 직접 열고 바로 포커스를 본다.
         let child = state.popups.open_request(&request, true).expect("child");
         assert_eq!(state.popups.focus(), Some(PopupNode::Host(child)));
+        // intent-exempt: App 없이 창 상태만 만든 시험이라 자식 팝업을 직접 닫고 바로 포커스를 본다.
         state
             .popups
             .close_instance(child, crate::adapters::ui::popup::PopupCloseReason::Command);
