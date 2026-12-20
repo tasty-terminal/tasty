@@ -798,8 +798,8 @@ impl<E: HeldEvent> EditKeyState<E> {
 }
 
 impl super::GpuState {
-    /// The applied edit bindings this window judges with. App windows pass the applied settings;
-    /// `None` leaves every key to egui-winit.
+    /// The edit bindings this window judges with. Main windows pass their engine's settings and
+    /// auxiliary windows the last submitted ones; `None` leaves every key to egui-winit.
     pub fn set_edit_bindings(&mut self, bindings: Option<EditBindings>) {
         self.edit_keys.set_bindings(bindings);
     }

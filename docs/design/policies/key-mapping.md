@@ -272,8 +272,8 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   `a_bare_escape_in_the_quit_window_waits_for_the_pass_of_an_unhandled_press`·
   `a_bare_escape_in_a_managed_window_reaches_its_receiver_without_an_edit_hold`·
   `a_key_a_covering_popup_does_not_use_is_not_loaded_into_egui` 가 정본이다.
-- 바인딩 출처: 메인 창은 그 창 engine의 설정, 보조 창은 최신 적용 설정(이벤트마다 맞춘다), 부팅 오류 화면은 그 화면에
-  들어갈 때의 최신 적용 설정, 셸 경로
+- 바인딩 출처: 메인 창은 그 창 engine의 설정, 보조 창은 마지막으로 제출한 설정(이벤트마다 맞춘다), 부팅 오류 화면은 그 화면에
+  들어갈 때 마지막으로 제출한 설정, 셸 경로
   설정 화면은 부팅 설정, 홈 사용 중 화면은 읽은 설정 파일(읽지 못하면 기본값)이다. 설정 창의 편집 초안은 쓰지 않는다.
   설정 창이 단축키를 녹화하는 동안에는 판정하지 않는다.
 

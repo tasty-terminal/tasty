@@ -132,7 +132,7 @@ General 의 닫기 동작(`close_behavior`: ask · minimize · quit), Terminal �
 
 - 창이 바꾸지 않은 필드는 현재 값, 바꾼 필드는 창의 값을 쓴다. 표·맵은 키마다 내려가 비교한다.
 - 양쪽이 같은 필드를 다른 값으로 바꿨으면 창(사용자) 값을 쓰고, 그 경로들을 `settings save: settings changed elsewhere while the window was open; …` warn 로그로 남긴다.
-- 테마 id와 거기에 딸린 값(`appearance` 의 `theme`·`theme_base`·`theme_overrides`·`theme_is_light`)은 창과 현재의 테마가 같으면 다른 필드처럼 병합한다. 다르면 나누지 않고 id를 준 쪽(창이 테마를 바꿨으면 창, 아니면 현재)의 값을 모두 쓴다. 이때 버린 색 편집의 경로도 같은 warn 로그에 남는다. 그 밖의 외관 설정은 필드마다 병합한다.
+- 테마 id와 거기에 딸린 값(`appearance` 의 `theme`·`theme_base`·`theme_overrides`·`theme_is_light`)은 창과 현재의 테마가 같으면 다른 필드처럼 병합한다. 다만 창이 연 때와 다른 테마를 골랐으면 `theme_base`·`theme_is_light` 와 테마 파일의 surface 색은 창의 것을 통째로 쓴다. `theme_base`·`theme_is_light` 가 현재와 다르면 그 경로를 같은 warn 로그에 남기고, surface 색의 차이는 남기지 않는다. 테마가 다르면 나누지 않고 id를 준 쪽(창이 테마를 바꿨으면 창, 아니면 현재)의 값을 모두 쓴다. 이때 버린 색 편집의 경로도 같은 warn 로그에 남는다. 그 밖의 외관 설정은 필드마다 병합한다.
 - 목록은 기본적으로 값 하나로 비교한다. 아래 목록은 항목 단위로 맞춘다. 순서는 창의 결과를 따르고, 창을 연 뒤 다른 경로가 더한 항목은 뒤에 붙는다. 창이 지운 항목을 다른 경로가 바꿨으면 창의 삭제를 따르고 충돌로 남긴다.
 
 | 목록 | 항목 키 |
@@ -142,10 +142,10 @@ General 의 닫기 동작(`close_behavior`: ask · minimize · quit), Terminal �
 | `scripts.scripts[].triggers` | 항목 값 |
 | `keybindings.script_bindings` | 항목 값 |
 
-- 직렬화·역직렬화에 실패하면 창의 결과를 그대로 쓰고 사유를 같은 warn 로그로 남긴다. 직렬화하지 않는 필드(`serde` skip — 저장 정책 `origin`, 읽은 파일의 관측값 `file_observation`, 레거시 `appearance.markdown_font`·`explorer_font`)는 비교에 나타나지 않으므로 `carry_unserialized` 가 창의 결과에서 잇는다. `tasty-settings` 소스의 skip 사용이 이 목록과 다르면 `serde_skipped_fields_match_the_carried_list` 시험이 실패하므로, 새 skip 필드를 더할 때 목록과 잇는 함수를 함께 고친다.
+- 직렬화·역직렬화에 실패하면 창의 결과를 그대로 쓰고 사유를 같은 warn 로그로 남긴다. 직렬화하지 않는 필드(`serde` skip — 저장 정책 `origin`, 읽은 파일의 관측값 `file_observation`, 레거시 `appearance.markdown_font`·`explorer_font`, 테마 파일의 surface 색 `appearance.theme_file_surfaces`)는 비교에 나타나지 않으므로 `carry_unserialized` 가 잇는다. `theme_file_surfaces` 밖의 필드는 창의 결과를 쓴다. `theme_file_surfaces` 는 창이 연 때와 다른 테마를 골랐으면 창의 값을, 창은 그대로인데 현재의 테마가 바뀌었으면 현재의 값을 쓴다. 테마가 셋 다 같으면 창이 이 값을 바꿨을 때만 창의 값을, 아니면 현재의 값을 쓴다. `tasty-settings` 소스의 skip 사용이 이 목록과 다르면 `serde_skipped_fields_match_the_carried_list` 시험이 실패하므로, 새 skip 필드를 더할 때 목록과 잇는 함수를 함께 고친다.
 - 사용자 입력으로 바꾸는 설정(테마 토글·줌·힌트 위치·마우스 캡처 메뉴 등)은 modal 이 열린 동안 메인 윈도우 입력이 막혀 이 병합에 들어오지 않는다(`src/view/main.rs` `handle_engine_event`). 일부 항목(FileHandler 의 파일 서브탭 → `~/.tasty/file-handlers.toml`, Hook Handlers → `~/.tasty/hook-handlers.toml`)은 Save 시 각 registry commit 후 user TOML 에 직접 atomic write.
 
-**설정 적용 결과도 기존 토스트로 알린다.** Save 한 설정이 검사·admission 에서 거절되면 Error 토스트(`toast.settings_not_applied`), 메모리에는 적용됐지만 `config.toml` 에 저장하지 못하면 Warning 토스트(`toast.settings_not_saved` — 이번 실행에만 적용되고 다시 시작하면 사라진다. 같은 실행에서 새로 여는 창도 적용한 값으로 시작한다)를 포커스된 main window(없으면 첫 main window)에 띄운다. 두 경우를 다른 종류·문구로 구분한다. 사유는 `t_fmt_fit` 으로 가운데를 줄인다. category 초기화(`workspace_categories_enabled` 끄기)의 journal 실패는 공통 적용 오류 보고가 맡는다. 에이전트·plugin 요청의 같은 결과는 토스트 대신 응답으로 돌려준다 → [완료 의미](../../architecture/data-flows.md#에이전트plugin-설정-변경-요청의-완료-의미)
+**설정 적용 결과도 기존 토스트로 알린다.** Save 한 설정이 검사·admission 에서 거절되면 Error 토스트(`toast.settings_not_applied`), 메모리에는 적용됐지만 `config.toml` 에 저장하지 못하면 Warning 토스트(`toast.settings_not_saved` — 이번 실행에만 적용되고 다시 시작하면 사라진다. 같은 실행에서 새로 여는 창은 마지막으로 제출한 설정으로 시작한다)를 포커스된 main window(없으면 첫 main window)에 띄운다. 두 경우를 다른 종류·문구로 구분한다. 사유는 `t_fmt_fit` 으로 가운데를 줄인다. category 초기화(`workspace_categories_enabled` 끄기)의 journal 실패는 공통 적용 오류 보고가 맡는다. 에이전트·plugin 요청의 같은 결과는 토스트 대신 응답으로 돌려준다 → [완료 의미](../../architecture/data-flows.md#에이전트plugin-설정-변경-요청의-완료-의미)
 
 ### 단축키 탭 (Keybindings)
 

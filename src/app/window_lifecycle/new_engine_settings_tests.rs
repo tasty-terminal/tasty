@@ -11,7 +11,7 @@ fn with_toast(ms: u64) -> Settings {
 }
 
 #[test]
-fn an_applied_snapshot_wins_without_reading_the_file() {
+fn a_submitted_snapshot_wins_without_reading_the_file() {
     let latest = with_toast(7_777);
     let loads = Cell::new(0);
 
@@ -48,9 +48,9 @@ impl tasty_settings::SettingsStorage for RefusingStorage {
     }
 }
 
-/// 저장이 실패해 파일은 옛 값으로 남아도 새 engine은 이번 실행에서 적용한 값으로 시작한다.
+/// 저장이 실패해 파일은 옛 값으로 남아도 새 engine은 이번 실행에서 마지막으로 제출한 값으로 시작한다.
 #[test]
-fn a_new_engine_keeps_the_applied_value_after_the_save_fails() {
+fn a_new_engine_keeps_the_submitted_value_after_the_save_fails() {
     let _home = crate::test_support::IsolatedHome::new();
     with_toast(1_111).save().expect("seed the settings file");
     let mut saves = SettingsSaves::new(None, Arc::new(RefusingStorage));

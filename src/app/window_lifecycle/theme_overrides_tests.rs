@@ -1,5 +1,6 @@
-//! 앱을 켤 때와 새 창을 열 때는 저장된 테마를 다시 적용한다. 테마를 바꾸는 것이 아니므로 사용자가 고친 색이 남아야
-//! 한다(`docs/design/systems/theme.md`). 전역 테마와 테마 목록 캐시를 쓰므로 새 프로세스에서 혼자 돈다.
+//! 앱을 켤 때는 저장된 테마의 파일을 다시 병합하고, 새 창은 이번 실행에서 마지막으로 제출한 설정의 색을 그대로 쓴다. 어느 쪽도
+//! 테마를 바꾸는 것이 아니므로 사용자가 고친 색이 남아야 한다(`docs/design/systems/theme.md`). 전역 테마와 테마 목록
+//! 캐시를 쓰므로 새 프로세스에서 혼자 돈다. 설정 창을 연 채 새 창을 여는 순서는 `unsaved_theme_tests`가 본다.
 
 use super::{boot_apply_theme, normalize_window_settings};
 use crate::settings::Settings;
@@ -108,7 +109,7 @@ fn opening_a_window_keeps_the_users_own_colors() {
     let _home = IsolatedHome::new();
     let before = saved_with_own_colors("mocha");
 
-    let (settings, missing, _) = normalize_window_settings(before.clone());
+    let (settings, missing, _) = normalize_window_settings(before.clone(), true);
 
     assert_eq!(missing, None);
     assert_own_colors(&settings, &before, "new window");
@@ -127,7 +128,7 @@ fn a_missing_theme_is_replaced_without_the_users_own_colors() {
     let before = saved_with_own_colors("ghost");
     let mut started = before.clone();
     assert_eq!(boot_apply_theme(&mut started), Some("ghost".to_string()));
-    let (window, missing, changed) = normalize_window_settings(before);
+    let (window, missing, changed) = normalize_window_settings(before, true);
     assert_eq!(missing, Some("ghost".to_string()));
     assert!(changed);
     for settings in [started, window] {

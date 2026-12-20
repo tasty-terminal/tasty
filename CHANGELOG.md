@@ -126,7 +126,11 @@
 - 저장 실패 등으로 [구조 변경 적용이 멈춘](docs/features/layout-persistence/index.md#실행-중-halt-안내) 뒤, 대기하던 플러그인 호출이 성공하거나 응답을 받지 못하던 문제를 고쳤다. 이제 CLI와 같은 오류로 답한다.
 - 화면 출력이 멈춘 동안 활성 워크스페이스가 닫히면, 사용 한도로 거절한 요청의 감사 기록에 다른 워크스페이스 ID가 남던 문제를 고쳤다.
 - 설정의 Appearance에서 [고친 테마 색](docs/features/themes/index.md#적용-흐름)이 앱을 다시 켜면 화면과 설정 파일에서 사라지고, 새 창을 열면 모든 창에서 테마 기본색으로 돌아가던 문제를 고쳤다. 테마를 바꾸면 지금처럼 비운다.
+- 설정 저장에 실패했거나 실행 중에 설정 파일을 밖에서 고친 상태에서 종료 확인 창을 열면, 모든 창의 [테마 색](docs/features/themes/index.md#적용-흐름)과 UI 배율이 설정 파일의 값으로 바뀌던 문제를 고쳤다.
+- 설정 창에서 쓰고 있는 [Tasty Hub 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 업데이트하고 저장하기 전에 새 창을 열면, 모든 창이 새 기본색이나 플러그인 화면의 새 색으로 바뀌고 취소해도 돌아오지 않던 문제를 고쳤다.
+- 쓰고 있는 테마의 업데이트에서 플러그인 화면의 색만 달라졌을 때, 저장해도 [`theme.changed`](docs/reference/event-catalog.md) 이벤트가 나가지 않아 열려 있는 문서가 이전 색으로 남던 문제를 고쳤다.
 - 설정 창을 연 동안 쓰고 있는 테마의 파일이 없어진 채 에이전트가 새 창을 열면, [저장](docs/features/settings/index.md#draft--save-모델)할 때 설정 창에서 고친 색이 대체된 테마에 섞일 수 있던 문제를 고쳤다.
+- 설정 창을 연 동안 다른 곳에서 테마를 바꾸고 그 테마의 파일이 달라진 뒤, 설정 창에서 같은 테마를 골라 [저장](docs/features/settings/index.md#draft--save-모델)하면 파일의 이전 색과 새 색이 섞일 수 있던 문제를 고쳤다.
 - [도구 메뉴나 우클릭 메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에서 누른 키를 처리하기 직전에 메뉴가 다른 이유로 닫히면, 그 Tab이나 화살표가 창의 다른 버튼으로 포커스를 옮기던 문제를 고쳤다.
 - [메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에서 누른 Enter나 Space가 메뉴 뒤에 있는 새 탭·분할 실패 안내나 [배너](docs/design/systems/banner.md)의 버튼을 누를 수 있던 문제를 고쳤다. Linux와 Windows에서 바로 이어 Win·Super 키를 누르거나, 키를 처리하기 전에 메뉴가 닫히면 일어났다.
 - 화면 배치를 다시 계산하는 순간에 Esc를 떼면 [팝업](docs/design/systems/popup.md)을 닫은 Esc가 계속 눌린 것으로 남던 문제를 고쳤다.

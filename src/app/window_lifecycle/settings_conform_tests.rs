@@ -98,7 +98,7 @@ fn a_new_window_starts_from_the_conformed_submitted_settings() {
     let settings = settings_for_new_engine(app.services.latest_settings(), || {
         panic!("제출한 설정이 있는데 파일을 읽었다")
     });
-    let (settings, _, _) = normalize_window_settings(settings);
+    let (settings, _, _) = normalize_window_settings(settings, true);
     app.ensure_engine_and_plugins((80, 24), &settings, None)
         .expect("new window engine");
     assert_eq!(

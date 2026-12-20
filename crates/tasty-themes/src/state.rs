@@ -5,7 +5,7 @@ use crate::fallback::mocha_fallback_colors;
 use crate::file::ThemeFile;
 use crate::global::set_theme;
 use crate::plugin_defaults::UserFields;
-use crate::scan::{ThemeEntry, scan_themes};
+use crate::scan::{ThemeEntry, with_themes};
 use crate::store::{BUILTIN_LATTE_ID, BUILTIN_MOCHA_ID};
 use tasty_type_appearance::theme::Theme;
 
@@ -49,27 +49,26 @@ pub fn install_global<C: ThemeApplyContext + ?Sized>(ctx: &C) {
     install_global_with_runtime(ctx, ThemeRuntime::default())
 }
 
-/// 런타임 설정을 반영해 전역 테마를 설치한다.
+/// `ctx`와 런타임 설정을 전역 테마로 설치한다. 테마 파일의 surface 색은 `ctx`가 든 것을 쓴다.
 pub fn install_global_with_runtime<C: ThemeApplyContext + ?Sized>(ctx: &C, rt: ThemeRuntime) {
     let mut t = resolve_with_runtime(ctx, rt);
-    crate::plugin_defaults::record_overrides(&ctx.theme_overrides().surface_themes);
+    crate::plugin_defaults::record_installed(
+        ctx.theme_file_surfaces(),
+        &ctx.theme_overrides().surface_themes,
+    );
     crate::plugin_defaults::apply_plugin_defaults_to(&mut t);
     set_theme(t);
 }
 
 /// 캐시에서 테마를 찾아 기본 색에 병합하고 사용자 변경분을 비운다.
 /// 기본 테마의 파일이 없으면 같은 테마의 내장 색을 쓴다. 그 밖의 없는 ID는 Mocha로 대체한다.
-/// ID와 파일에 명시된 밝기 모드도 갱신한다. 전역 테마 설치는 별도로 호출해야 한다.
+/// ID, 파일에 명시된 밝기 모드와 surface 색도 갱신한다. 전역 테마 설치는 별도로 호출해야 한다.
 pub fn apply_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C, id: &str) {
-    let entries = scan_themes();
-    let resolved_id = apply_inner(
-        ctx,
-        id,
-        /* allow_mocha_recursion */ true,
-        &entries,
-        crate::plugin_defaults::record_user_fields,
-    );
+    let (resolved_id, surfaces) = with_themes(|entries| {
+        apply_inner(ctx, id, /* allow_mocha_recursion */ true, entries)
+    });
     ctx.set_theme_id(&resolved_id);
+    ctx.set_theme_file_surfaces(surfaces);
     ctx.theme_overrides_mut().clear();
 }
 
@@ -84,30 +83,20 @@ pub fn reapply_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C) {
     }
 }
 
-/// `apply_theme`과 같은 병합을 `ctx`에만 한다. 전역에 기록하는 사용자 정의 종류는 바꾸지 않으므로 고르기 전에
-/// 그 테마로 그려 볼 때 쓴다.
-pub fn preview_theme<C: ThemeApplyContext + ?Sized>(ctx: &mut C, id: &str) {
-    let resolved_id =
-        crate::scan::with_themes(|entries| apply_inner(ctx, id, true, entries, |_| {}));
-    ctx.set_theme_id(&resolved_id);
-    ctx.theme_overrides_mut().clear();
-}
-
+/// 적용한 테마의 ID와 그 파일이 명시한 surface 색을 돌려준다.
 fn apply_inner<C: ThemeApplyContext + ?Sized>(
     ctx: &mut C,
     id: &str,
     allow_recursion: bool,
     entries: &[ThemeEntry],
-    record_user_fields: fn(UserFields),
-) -> String {
+) -> (String, UserFields) {
     if let Some(entry) = entries.iter().find(|e| e.id == id) {
         let (partial, is_light) = entry.file.to_partial();
-        record_user_fields(entry.file.surfaces.clone());
         ctx.theme_base_mut().apply_partial(&partial);
         if let Some(l) = is_light {
             ctx.set_theme_is_light(l);
         }
-        return id.to_string();
+        return (id.to_string(), entry.file.surfaces.clone());
     }
 
     if matches!(id, BUILTIN_MOCHA_ID | BUILTIN_LATTE_ID) {
@@ -118,7 +107,6 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
             crate::MOCHA_TOML_TEXT
         };
         let const_file = ThemeFile::parse(text).expect("embedded theme must be valid TOML");
-        record_user_fields(const_file.surfaces.clone());
         let (partial, is_light) = const_file.to_partial();
         // 현재 기본 색을 내장 전체 색상으로 먼저 초기화한다.
         *ctx.theme_base_mut() = mocha_fallback_colors();
@@ -128,14 +116,14 @@ fn apply_inner<C: ThemeApplyContext + ?Sized>(
         } else {
             ctx.set_theme_is_light(false);
         }
-        return id.to_owned();
+        return (id.to_owned(), const_file.surfaces);
     }
 
     tracing::warn!("theme '{id}' not found; falling back to mocha");
     if allow_recursion {
-        return apply_inner(ctx, BUILTIN_MOCHA_ID, false, entries, record_user_fields);
+        return apply_inner(ctx, BUILTIN_MOCHA_ID, false, entries);
     }
-    BUILTIN_MOCHA_ID.to_string()
+    (BUILTIN_MOCHA_ID.to_string(), UserFields::new())
 }
 
 #[cfg(test)]
@@ -152,6 +140,7 @@ pub(crate) mod tests {
         base: ThemeColors,
         overrides: PartialColors,
         is_light: bool,
+        file_surfaces: Option<UserFields>,
     }
 
     impl TestCtx {
@@ -161,6 +150,7 @@ pub(crate) mod tests {
                 base: mocha_fallback_colors(),
                 overrides: PartialColors::default(),
                 is_light: false,
+                file_surfaces: None,
             }
         }
     }
@@ -190,6 +180,12 @@ pub(crate) mod tests {
         fn set_theme_is_light(&mut self, v: bool) {
             self.is_light = v;
         }
+        fn theme_file_surfaces(&self) -> Option<&UserFields> {
+            self.file_surfaces.as_ref()
+        }
+        fn set_theme_file_surfaces(&mut self, surfaces: UserFields) {
+            self.file_surfaces = Some(surfaces);
+        }
     }
 
     #[test]
@@ -198,7 +194,7 @@ pub(crate) mod tests {
         let mut ctx = TestCtx::mocha();
         ctx.is_light = true;
         assert_eq!(
-            apply_inner(&mut ctx, "missing", true, &[], |_| {}),
+            apply_inner(&mut ctx, "missing", true, &[]).0,
             BUILTIN_MOCHA_ID
         );
         assert_eq!(ctx.base, mocha_fallback_colors());
@@ -210,7 +206,7 @@ pub(crate) mod tests {
         let _guard = crate::plugin_defaults::test_guard();
         let mut ctx = TestCtx::mocha();
         assert_eq!(
-            apply_inner(&mut ctx, BUILTIN_LATTE_ID, true, &[], |_| {}),
+            apply_inner(&mut ctx, BUILTIN_LATTE_ID, true, &[]).0,
             BUILTIN_LATTE_ID
         );
         assert!(ctx.is_light);

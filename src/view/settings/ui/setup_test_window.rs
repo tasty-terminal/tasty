@@ -168,3 +168,28 @@ impl Window {
         assert!(self.state.setup.is_none());
     }
 }
+
+/// 실제 설정 창을 여는 App 시험이 쓴다. 그 시험은 Linux에서만 컴파일한다.
+#[cfg(target_os = "linux")]
+impl SettingsUiState {
+    pub(in crate::view::settings) fn end_theme_update(&mut self, theme: &str) {
+        let hub = self.hub_themes.as_mut().expect("the first frame was drawn");
+        hub.end_change(Ok(crate::view::hub_themes::Finished::Installed(
+            theme.into(),
+        )));
+    }
+
+    pub(in crate::view::settings) fn press_footer(
+        &mut self,
+        settings: &mut Settings,
+        save: bool,
+    ) -> Option<bool> {
+        let mut result = None;
+        if save {
+            commit_settings_save(settings, self, &mut result);
+        } else {
+            discard_settings_draft(self, &mut result);
+        }
+        result
+    }
+}

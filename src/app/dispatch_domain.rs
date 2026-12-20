@@ -787,10 +787,10 @@ impl App {
 
         let appearance_changed =
             theme_order::appearance_changed(prev_appearance.as_ref(), &new_settings.appearance);
-        theme_order::install_theme_then(&new_settings, || {
+        theme_order::install_theme_then(&new_settings, |surfaces_changed| {
             self.announce_settings_change(
                 &new_settings,
-                appearance_changed,
+                appearance_changed || surfaces_changed,
                 prev_language,
                 prev_keybindings,
                 mapping_changed,
@@ -806,7 +806,7 @@ impl App {
     }
 
     /// 전역 Theme 설치 뒤에 창·터미널 색을 갱신하고 plugin에 설정 변경 이벤트를 발행한다.
-    /// `theme.changed`는 [`theme_order::appearance_changed`]가 참일 때 한 번 발행한다.
+    /// `theme.changed`는 `appearance_changed`가 참일 때 한 번 발행한다.
     fn announce_settings_change(
         &mut self,
         new_settings: &Settings,

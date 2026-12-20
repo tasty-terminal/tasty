@@ -241,7 +241,7 @@ scope=global command 단축키는 조합키만, scope=surface 는 단일 키도 
 
 `committed_text` 는 늘 빈 문자열이다. `ssh` 처럼 터미널을 raw 모드로 두는 프로그램 안의 비밀번호 입력을 일반 입력과 구별할 수 없어 확정한 문자를 싣지 않는다. 그래서 이 이벤트만으로는 확정과 취소를 구별할 수 없다.
 
-`theme.changed` 는 전역 Theme 의 색 세트나 UI 배율을 정하는 외관 값 — 테마 ID(`appearance.theme`)·기본 색(`appearance.theme_base`)·색 override(`appearance.theme_overrides`)·라이트 여부(`appearance.theme_is_light`)·UI 배율(`appearance.ui_scale`) — 중 하나라도 바뀐 설정 적용에서 새 전역 Theme 를 설치한 뒤에 한 번 발행한다. 한 번의 설정 적용에서 여러 값이 함께 바뀌어도 한 번이다. 테마 ID 외의 값만 바뀐 경우(같은 ID 의 테마 파일을 고쳐 다시 적용한 경우 포함) `theme_id` 는 직전과 같으므로, 구독자는 `theme_id` 가 달라졌는지로 재적용 여부를 정하지 않는다. payload 에 색·`is_light`·zoom 이 없으므로 구독자는 수신 후 `theme.query` 로 새 테마를 읽는다. `accessibility.reduced_motion` 은 전역 Theme 에 들어가지만 `theme.query` 응답에 없고 색이 아니므로 발행 조건이 아니다. 발행 조건을 이렇게 넓힌 것은 Stable 이벤트의 키·필드를 바꾸지 않는 발행 시점 확장이다.
+`theme.changed` 는 전역 Theme 의 색 세트나 UI 배율을 정하는 외관 값 — 테마 ID(`appearance.theme`)·기본 색(`appearance.theme_base`)·색 override(`appearance.theme_overrides`)·라이트 여부(`appearance.theme_is_light`)·UI 배율(`appearance.ui_scale`) — 중 하나라도 바뀌거나 화면의 surface 색이 달라진 설정 적용에서 새 전역 Theme 를 설치한 뒤에 한 번 발행한다. 한 번의 설정 적용에서 여러 값이 함께 바뀌어도 한 번이다. 테마 ID 외의 값만 바뀐 경우(같은 ID 의 테마 파일을 고쳐 다시 적용한 경우 포함) `theme_id` 는 직전과 같으므로, 구독자는 `theme_id` 가 달라졌는지로 재적용 여부를 정하지 않는다. payload 에 색·`is_light`·zoom 이 없으므로 구독자는 수신 후 `theme.query` 로 새 테마를 읽는다. `accessibility.reduced_motion` 은 전역 Theme 에 들어가지만 `theme.query` 응답에 없고 색이 아니므로 발행 조건이 아니다. 발행 조건을 이렇게 넓힌 것은 Stable 이벤트의 키·필드를 바꾸지 않는 발행 시점 확장이다.
 
 `hook.fired` 의 `payload` 는 훅 바인딩이 받는 [트리거 payload](../features/hooks/index.md#트리거-payload-이벤트별-key)와 같은 객체다. 등록한 조건이 아니라 실제 관측 값이며 `surface_id` 는 늘 있다. `output-match` 의 `matched_text` 는 뺀다. 이벤트 구독에는 화면 읽기 권한이 필요 없으므로 터미널 출력 원문을 이 이벤트로 보내지 않는다. 전역 훅은 이 이벤트를 내지 않는다.
 

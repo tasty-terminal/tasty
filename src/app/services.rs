@@ -214,7 +214,8 @@ impl AppServices {
         self.settings_saves.submit(settings, origin, done);
     }
 
-    /// New windows use the latest applied snapshot instead of reloading an older queued file.
+    /// The last submitted settings, which can differ from what the screen shows. New windows use them instead of
+    /// reloading an older queued file.
     #[cfg(any(feature = "gui", test))]
     pub(crate) fn latest_settings(&self) -> Option<&tasty_settings::Settings> {
         self.settings_saves.latest()

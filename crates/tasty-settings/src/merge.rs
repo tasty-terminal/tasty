@@ -8,7 +8,8 @@
 //! 표·맵은 키마다 내려가 병합한다. 목록은 [`LIST_KEYS`] 에 키가 정해진 것만 항목 단위로 병합하고,
 //! 나머지 목록은 값 하나로 다룬다.
 //!
-//! 테마 id와 거기에 딸린 값([`THEME_KEYS`])은 양쪽의 id가 다르면 나누지 않고 id를 준 쪽의 것을 모두 쓴다.
+//! 테마 id와 거기에 딸린 값([`THEME_KEYS`])은 양쪽의 id가 다르면 나누지 않고 id를 준 쪽의 것을 모두 쓴다. id가 같아도
+//! 창이 테마를 새로 골랐으면 테마 파일에서 온 값([`THEME_FILE_KEYS`])은 창의 것을 모두 쓴다.
 
 use toml::Value;
 
@@ -61,7 +62,7 @@ pub fn merge_settings_edit(
         .unwrap_or_else(|| e.clone());
     match merged.try_into::<Settings>() {
         Ok(mut settings) => {
-            carry_unserialized(edited, &mut settings);
+            carry_unserialized(opened, edited, current, &mut settings);
             MergeOutcome {
                 settings,
                 conflicts,
@@ -75,18 +76,26 @@ pub fn merge_settings_edit(
 }
 
 /// 직렬화되지 않는 필드. 병합은 직렬화한 값을 비교하므로 이 필드들은 병합 결과에서 기본값이 된다.
-/// [`carry_unserialized`] 가 창의 결과에서 잇고, 시험이 이 목록과 소스의 `serde` skip 사용을 대조한다.
+/// [`carry_unserialized`] 가 잇고, 시험이 이 목록과 소스의 `serde` skip 사용을 대조한다.
 #[cfg(test)]
-const UNSERIALIZED_FIELDS: [&str; 4] = [
+const UNSERIALIZED_FIELDS: [&str; 5] = [
     "origin",
     "file_observation",
     "markdown_font",
     "explorer_font",
+    "theme_file_surfaces",
 ];
 
 /// [`UNSERIALIZED_FIELDS`] 를 창의 결과에서 잇는다. `origin` 은 저장 정책이고, 레거시 폰트 둘은 로드 때
-/// 비워지지만 값이 남아 있으면 창의 사본 것을 쓴다.
-fn carry_unserialized(edited: &Settings, merged: &mut Settings) {
+/// 비워지지만 값이 남아 있으면 창의 사본 것을 쓴다. 테마 파일의 surface 색은 테마에 딸린 값이라 [`THEME_KEYS`]처럼
+/// id를 준 쪽의 것을 쓴다. 창이 테마를 새로 골랐으면 창의 것이고, 아니면서 양쪽의 id가 같으면 창이 바꿨을 때만 창의
+/// 것을 쓴다.
+fn carry_unserialized(
+    opened: &Settings,
+    edited: &Settings,
+    current: &Settings,
+    merged: &mut Settings,
+) {
     merged.origin = edited.origin;
     merged.file_observation = edited.file_observation.clone();
     merged
@@ -97,6 +106,14 @@ fn carry_unserialized(edited: &Settings, merged: &mut Settings) {
         .appearance
         .explorer_font
         .clone_from(&edited.appearance.explorer_font);
+    let (o, e, c) = (&opened.appearance, &edited.appearance, &current.appearance);
+    let from_window = e.theme != o.theme
+        || (e.theme == c.theme && e.theme_file_surfaces != o.theme_file_surfaces);
+    let source = if from_window { e } else { c };
+    merged
+        .appearance
+        .theme_file_surfaces
+        .clone_from(&source.theme_file_surfaces);
 }
 
 /// 병합에서 같은 값인가. toml 값 비교와 같되 NaN 실수 둘은 같은 값이다(그렇지 않으면 편집하지 않은 NaN 이
@@ -121,16 +138,21 @@ fn whole_value(path: &[String]) -> bool {
 /// 얹은 것이라 다른 테마의 id와 섞지 않는다.
 const THEME_KEYS: [&str; 4] = ["theme", "theme_base", OVERRIDES_KEY, "theme_is_light"];
 const OVERRIDES_KEY: &str = "theme_overrides";
+/// [`THEME_KEYS`] 중 테마 파일에서 온 값. 같은 테마라도 파일의 다른 판에서 읽은 값은 섞지 않는다.
+const THEME_FILE_KEYS: [&str; 2] = ["theme_base", "theme_is_light"];
 
 /// 창(`e`)과 현재(`c`)의 테마가 다르면 id를 줄 쪽의 [`THEME_KEYS`]를 다른 쪽에도 넣어, 이어지는 병합이 그 값을 그대로
 /// 고르게 한다. 창이 테마를 바꾸지 않았으면 현재, 바꿨으면 창이 준다. 다른 쪽에서 고쳤지만 쓰지 않는 색은 보고한다.
 fn keep_theme_whole(o: &Value, e: &mut Value, c: &mut Value, conflicts: &mut Vec<String>) {
     let id = |v: &Value| v.get("appearance").and_then(|a| a.get("theme")).cloned();
     let (opened, edited, current) = (id(o), id(e), id(c));
+    let from_window = edited != opened;
     if edited == current {
+        if from_window {
+            take_window_theme_file(e, c, conflicts);
+        }
         return;
     }
-    let from_window = edited != opened;
     if from_window && current != opened {
         conflicts.push("appearance.theme".into());
     }
@@ -158,6 +180,26 @@ fn keep_theme_whole(o: &Value, e: &mut Value, c: &mut Value, conflicts: &mut Vec
         match winner.get(key) {
             Some(value) => loser.insert(key.into(), value.clone()),
             None => loser.remove(key),
+        };
+    }
+}
+
+/// 양쪽이 같은 테마를 새로 골랐다. 창의 [`THEME_FILE_KEYS`]를 현재에도 넣어 통째로 고르게 하고, 다른 값은 보고한다.
+fn take_window_theme_file(e: &Value, c: &mut Value, conflicts: &mut Vec<String>) {
+    let (Some(window), Some(current)) = (
+        e.get("appearance").and_then(Value::as_table),
+        c.get_mut("appearance").and_then(Value::as_table_mut),
+    ) else {
+        return;
+    };
+    for key in THEME_FILE_KEYS {
+        if same(window.get(key), current.get(key)) {
+            continue;
+        }
+        conflicts.push(format!("appearance.{key}"));
+        match window.get(key) {
+            Some(value) => current.insert(key.into(), value.clone()),
+            None => current.remove(key),
         };
     }
 }
@@ -649,6 +691,55 @@ mod tests {
         );
     }
 
+    /// 테마 파일의 surface 색은 결과의 테마를 준 쪽에서 온다. 테마가 같으면 창이 업데이트했을 때만 창의 것이다.
+    #[test]
+    fn theme_file_surfaces_follow_the_theme_they_belong_to() {
+        let with = |theme: &str, kind: &str| {
+            let mut settings = Settings::default();
+            settings.appearance.theme = theme.into();
+            settings.appearance.theme_file_surfaces =
+                Some([(kind.to_string(), Default::default())].into());
+            settings
+        };
+        let opened = with("ocean", "opened");
+        for (edited, current, expected) in [
+            (&opened, &opened, "opened"),
+            (&with("ocean", "window"), &opened, "window"),
+            (&opened, &with("ocean", "elsewhere"), "elsewhere"),
+            (
+                &with("ocean", "window"),
+                &with("ocean", "elsewhere"),
+                "window",
+            ),
+            (
+                &with("sand", "window"),
+                &with("ocean", "elsewhere"),
+                "window",
+            ),
+            (
+                &with("ocean", "window"),
+                &with("sand", "elsewhere"),
+                "elsewhere",
+            ),
+            (
+                &with("sand", "window"),
+                &with("dusk", "elsewhere"),
+                "window",
+            ),
+            // 창이 고른 새 판의 색이 연 때의 테마와 같다.
+            (
+                &with("sand", "opened"),
+                &with("sand", "elsewhere"),
+                "opened",
+            ),
+        ] {
+            let out = merge(&opened, edited, current).settings.appearance;
+            let surfaces = out.theme_file_surfaces.expect("kept");
+            let case = format!("{} {}", edited.appearance.theme, current.appearance.theme);
+            assert!(surfaces.contains_key(expected), "{case}: {surfaces:?}");
+        }
+    }
+
     /// `serde` 로 직렬화를 건너뛰는 필드는 병합이 잃으므로 [`UNSERIALIZED_FIELDS`] 와 같아야 한다.
     /// 새 skip 필드를 더했다면 목록과 [`carry_unserialized`] 를 함께 고친다.
     #[test]
@@ -795,6 +886,33 @@ mod tests {
                 "appearance.theme_overrides.blue",
                 "appearance.theme_overrides.crust",
             ]
+        );
+    }
+
+    /// 창과 현재가 같은 테마의 다른 판을 골랐으면 창의 기본색과 밝기를 통째로 쓴다. 연 때의 테마와 같은 색도 현재의
+    /// 것으로 바꾸지 않는다. 사용자가 고친 색은 양쪽의 것이 남는다.
+    #[test]
+    fn a_theme_picked_again_in_the_window_is_not_mixed_with_the_current_edition() {
+        let opened = Settings::default();
+        let colors = opened.appearance.theme_base.clone();
+        let mut current = switched(&opened, "sand");
+        current.appearance.theme_base.crust = colors.red;
+        current.appearance.theme_overrides.blue = Some(colors.green);
+        let mut edited = opened.clone();
+        edited.appearance.theme = "sand".into();
+        edited.appearance.theme_base.mantle = colors.red;
+        edited.appearance.theme_overrides.crust = Some(colors.red);
+
+        let out = merge(&opened, &edited, &current);
+        let look = &out.settings.appearance;
+        assert_eq!(look.theme, "sand");
+        assert_eq!(look.theme_base, edited.appearance.theme_base);
+        assert_eq!(look.theme_is_light, edited.appearance.theme_is_light);
+        assert_eq!(look.theme_overrides.blue, Some(colors.green));
+        assert_eq!(look.theme_overrides.crust, Some(colors.red));
+        assert_eq!(
+            out.conflicts,
+            ["appearance.theme_base", "appearance.theme_is_light"]
         );
     }
 

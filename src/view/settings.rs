@@ -742,6 +742,32 @@ impl SettingsView {
     }
 }
 
+/// App 시험이 설정 창에 넣는 두 입력. 쓰는 시험이 X11 창을 열므로 Linux에서만 컴파일한다.
+#[cfg(all(test, target_os = "linux"))]
+impl SettingsView {
+    /// Hub 설치가 끝난 테마를 초안에 반영한다. 첫 프레임이 초안을 만들므로 앞뒤로 한 프레임씩 그린다.
+    pub(crate) fn end_theme_update_for_test(&mut self, theme: &str) {
+        self.mark_dirty();
+        self.render();
+        self.settings_ui_state.end_theme_update(theme);
+        self.mark_dirty();
+        self.render();
+    }
+
+    /// 첫 프레임이 만든 초안.
+    pub(crate) fn draft_for_test(&mut self) -> &mut Settings {
+        self.settings_ui_state.draft_mut().expect("a drawn window")
+    }
+
+    /// 푸터의 Save나 Cancel을 눌렀을 때의 결과를 넣는다. 닫기는 App이 한다.
+    pub(crate) fn press_footer_for_test(&mut self, save: bool) {
+        let action = self
+            .settings_ui_state
+            .press_footer(&mut self.settings, save);
+        self.close.panel_result(action, false);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::close_outcome;

@@ -41,14 +41,14 @@ pub(crate) fn replay_steps<E>(release: Release<E>) -> Vec<ReplayStep<E>> {
 }
 
 impl App {
-    /// 최신 적용 설정의 편집 바인딩. 설정 창의 편집 초안이 아니라 적용한 값이다.
+    /// 마지막으로 제출한 설정의 편집 바인딩. 설정 창의 편집 초안은 들어가지 않는다.
     pub(crate) fn applied_edit_bindings(&self) -> Option<EditBindings> {
         self.services
             .latest_settings()
             .map(|s| EditBindings::from_settings(&s.keybindings))
     }
 
-    /// 메인 창이 아닌 창(설정·Preset·Plugins·종료 확인)에 적용된 편집 바인딩을 넣는다. 열린 동안 바인딩을
+    /// 메인 창이 아닌 창(설정·Preset·Plugins·종료 확인)에 마지막으로 제출한 설정의 편집 바인딩을 넣는다. 열린 동안 바인딩을
     /// 바꿔도 다음 키부터 따라간다. 메인 창은 자기 engine 설정으로 판정한다.
     pub(crate) fn sync_auxiliary_edit_bindings(&mut self, id: WindowId) {
         let bindings = self.applied_edit_bindings();

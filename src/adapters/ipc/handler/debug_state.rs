@@ -171,6 +171,11 @@ pub(super) fn handle_debug_settings_apply(
     if let Err(e) = new_settings.validate_runtime() {
         return JsonRpcResponse::invalid_params(id, e);
     }
+    // 직렬화하지 않는 값이라 사본에서 빠졌다.
+    new_settings
+        .appearance
+        .theme_file_surfaces
+        .clone_from(&engine.runtime.settings.appearance.theme_file_surfaces);
     reapply_theme_on_change(
         &engine.runtime.settings.appearance.theme,
         &mut new_settings,

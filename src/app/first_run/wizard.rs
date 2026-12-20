@@ -202,10 +202,10 @@ pub(crate) struct CommitTicket(u64);
 
 /// 설정 소유자 쪽 포트. 실제 소유자는 일반 설정 제출과 마법사 완료를 같은 자리에서 직렬로 처리한다.
 pub(crate) trait SettingsOwnerPort {
-    /// 소유자의 최신 적용 설정. 없으면 디스크 값.
+    /// 소유자에 마지막으로 제출한 설정. 없으면 소유자가 가진 바탕 설정.
     fn latest(&self) -> Settings;
     /// 마법사 완료 저장을 넣는다. 받은 요청의 번호를 돌려주고 접수를 거절하면 사유를 돌려준다.
-    /// 소유자는 저장이 확정되기 전에 최신 적용 설정을 이 값으로 올리지 않는다.
+    /// 실제 소유자는 저장이 확정되기 전에도, 저장에 실패해도 이 값을 마지막으로 제출한 설정으로 둔다.
     fn submit_wizard(&mut self, settings: Settings) -> Result<u64, String>;
 }
 
@@ -259,12 +259,13 @@ enum CommitState {
     },
 }
 
-/// 테마의 id, 기본색, 밝기와 사용자가 고친 색을 옮긴다.
+/// 테마의 id, 기본색, 밝기, 테마 파일의 surface 색과 사용자가 고친 색을 옮긴다.
 pub(super) fn copy_theme(from: &AppearanceSettings, to: &mut AppearanceSettings) {
     to.theme.clone_from(&from.theme);
     to.theme_base.clone_from(&from.theme_base);
     to.theme_overrides.clone_from(&from.theme_overrides);
     to.theme_is_light = from.theme_is_light;
+    to.theme_file_surfaces.clone_from(&from.theme_file_surfaces);
 }
 
 /// 마법사 한 번의 진행 상태.

@@ -1,8 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use tasty_themes::{ThemeApplyContext, mocha_fallback_colors};
-use tasty_type_appearance::theme::{PartialColors, ThemeColors};
+use tasty_type_appearance::theme::{PartialColors, PartialSurfaceTheme, ThemeColors};
 
 pub use tasty_type_appearance::color::HexColor;
 
@@ -152,6 +152,10 @@ pub struct AppearanceSettings {
     pub theme_overrides: PartialColors,
     /// 현재 라이트/다크 플래그. 테마 파일이 명시하면 그 값으로 갱신.
     pub theme_is_light: bool,
+    /// `theme_base`에 병합한 테마 파일이 명시한 surface 색. 출처 표(`explicit_fields`)가 없는 `theme_base`에서 플러그인
+    /// 기본색보다 우선할 색을 가릴 때 쓴다. 파일에 저장하지 않으며 `None`은 아직 병합하지 않은 값이다.
+    #[serde(skip)]
+    pub theme_file_surfaces: Option<BTreeMap<String, PartialSurfaceTheme>>,
     pub background_opacity: f32,
     /// 터미널 폰트의 합자 표시 여부. 기본값은 켜짐이다.
     #[serde(default = "default_ligatures")]
@@ -190,6 +194,7 @@ impl Default for AppearanceSettings {
             theme_base: mocha_fallback_colors().as_seed(),
             theme_overrides: PartialColors::default(),
             theme_is_light: false,
+            theme_file_surfaces: None,
             background_opacity: 1.0,
             ligatures: default_ligatures(),
             ui_scale: "medium".to_string(),
@@ -229,6 +234,12 @@ impl ThemeApplyContext for AppearanceSettings {
     }
     fn set_theme_is_light(&mut self, v: bool) {
         self.theme_is_light = v;
+    }
+    fn theme_file_surfaces(&self) -> Option<&BTreeMap<String, PartialSurfaceTheme>> {
+        self.theme_file_surfaces.as_ref()
+    }
+    fn set_theme_file_surfaces(&mut self, surfaces: BTreeMap<String, PartialSurfaceTheme>) {
+        self.theme_file_surfaces = Some(surfaces);
     }
 }
 

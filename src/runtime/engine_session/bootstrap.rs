@@ -42,8 +42,8 @@ impl EngineSession {
     }
 
     /// 다른 engine과 발급기를 공유할 수 있다. 슬롯은 번호만 보관하고 저장된 레이아웃을 읽지 않는다.
-    /// runner 등록부는 TaskService가 가진 Arc를 넘긴다. 설정은 호출자가 고른다. 이번 실행에서 적용한
-    /// 값이 저장되지 않았을 수 있으므로 여기서 파일을 읽지 않는다.
+    /// runner 등록부는 TaskService가 가진 Arc를 넘긴다. 설정은 호출자가 고른다. 마지막으로 제출한
+    /// 설정이 아직 파일에 없을 수 있으므로 여기서 파일을 읽지 않는다.
     #[cfg(feature = "gui")]
     pub fn new_with_ids(
         spec: EngineSessionSpec,

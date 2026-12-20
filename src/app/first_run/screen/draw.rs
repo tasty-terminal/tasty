@@ -229,7 +229,7 @@ impl Screen {
         if !opened || self.opened_theme_updated {
             // 완료할 때와 같은 병합이다. 파일이 정하지 않은 색과 밝기는 설정이 가진 값을 따른다.
             let overrides = look.theme_overrides.clone();
-            tasty_themes::preview_theme(&mut look, id);
+            tasty_themes::apply_theme(&mut look, id);
             if opened && look.theme == id {
                 look.theme_overrides = overrides;
             }
@@ -307,7 +307,7 @@ impl Screen {
         };
         // 되돌아갈 테마의 파일도 없으면 설정 창과 같은 대체 테마를 고른다.
         let (theme, overrides) = (before.theme.clone(), before.theme_overrides.clone());
-        tasty_themes::preview_theme(&mut before, &theme);
+        tasty_themes::apply_theme(&mut before, &theme);
         if opened {
             // 제거 중인 테마를 쓰는 초안에서 열었다. 초안이 돌아갈 테마와 색을 마법사의 바탕으로 삼는다.
             if before.theme == theme {

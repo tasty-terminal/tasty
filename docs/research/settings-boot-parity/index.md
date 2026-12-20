@@ -23,7 +23,7 @@
 
 D3과 D4는 특정 키가 아니라 값을 읽는 경로를 다룬다. 어느 키에서든 일어나므로 표의 행 판정에는 세지 않았다. D3은 측정 커밋의 결함이며 현재 코드에는 없다(아래 D3).
 
-표와 위 수치는 측정 커밋의 판정이다. 2026-12-20 코드에서는 D1과 D2도 고쳐졌고 D4만 남아 있다(각 절의 "현재 코드").
+표와 위 수치는 측정 커밋의 판정이다. 2026-12-20 코드에서는 D1, D2, D4도 고쳐졌다(각 절의 "현재 코드").
 
 ## 범위
 
@@ -31,8 +31,8 @@ D3과 D4는 특정 키가 아니라 값을 읽는 경로를 다룬다. 어느 �
 
 칸의 뜻은 다음과 같다.
 
-- 시작 경로: 앱을 시작할 때 값을 읽는 위치다. `resumed`에서 `boot_load_normalized_settings`가 파일을 읽어 정규화하고, `begin_boot`이 테마를 적용한 뒤 그 값을 저장한다. 엔진은 `begin_boot`이 저장에 제출한 그 값을 `new_with_ids`의 인자로 받는다(D3).
-- 새 창 경로: 실행 중 새 창을 만들 때 값을 읽는 위치다. GPU와 새 엔진은 메모리의 최신 적용 설정을 보정한 같은 값을 받는다(D3). 표의 parked는 엔진을 남겨 둔 창의 복원 경로이고 미측정이다.
+- 시작 경로: 앱을 시작할 때 값을 읽는 위치다. `resumed`에서 `boot_load_normalized_settings`가 파일을 읽어 정규화하고, `begin_boot`이 테마를 적용한 뒤 그 값을 저장한다. 첫 실행 마법사가 이미 저장했고 테마를 대체하지 않았으면 다시 저장하지 않는다. 첫 엔진은 어느 쪽이든 `begin_boot`이 준비한 그 값을 `new_with_ids`의 인자로 받는다(D3).
+- 새 창 경로: 실행 중 새 창을 만들 때 값을 읽는 위치다. GPU와 새 엔진은 마지막으로 제출한 설정을, 제출한 것이 없으면 파일의 설정을 보정한 같은 값을 받는다(D3). 표의 parked는 엔진을 남겨 둔 창의 복원 경로이고 미측정이다.
 - 적용 경로: 설정 화면과 IPC 저장이 지나는 `apply_settings_after_structure`다.
 - 소비 지점: 값을 실제로 쓰는 코드다.
 - 헤드리스: `--no-default-features` 빌드의 읽기와 적용 위치다. 코드로만 판정했다.
@@ -128,7 +128,7 @@ E2에서는 `surface_themes.terminal.focused_bg`도 같이 사라졌다.
 
 고치는 방향 후보: 재적용(비우지 않음)과 테마 전환(비움)을 다른 함수로 나눈다. 또는 비우는 동작을 전환 호출자로 옮긴다. 전환 호출자는 `src/view/settings/ui/tabs/appearance.rs` 100행 `apply_theme`을 부르는 설정 화면, `src/adapters/ui/status_bar.rs` 104행 `apply_theme`을 부르는 상태 바, debug 재적용이다.
 
-현재 코드(2026-12-20): 고쳐졌다. 시작과 새 창은 테마를 바꾸는 `apply_theme` 대신 같은 테마를 다시 적용하는 `reapply_theme`(`crates/tasty-themes/src/state.rs`)을 부르고, 이 함수는 `theme_overrides`를 남긴다. 저장된 테마가 없어 Mocha로 대체될 때는 지금도 비운다.
+현재 코드(2026-12-20): 고쳐졌다. 시작은 테마를 바꾸는 `apply_theme` 대신 같은 테마를 다시 적용하는 `reapply_theme`(`crates/tasty-themes/src/state.rs`)을 부르고, 이 함수는 `theme_overrides`를 남긴다. 새 창은 마지막으로 제출한 설정의 값을 설치한다(`src/app/window_lifecycle.rs`의 `install_submitted_theme`). 예외는 [Theme 시스템](../../design/systems/theme.md)에 있다. 저장된 테마가 없어 Mocha로 대체될 때는 지금도 비운다.
 
 ### D2. 글꼴 파일과 행 높이가 시작 때 적용되지 않는다
 
@@ -168,7 +168,7 @@ F1과 F2의 재시작 뒤 값이 F3과 같으므로 파일이 렌더러에 들�
 
 대상: 키와 무관한 읽기 경로.
 
-현재 코드에서 새 엔진은 호출자가 넘긴 설정으로 시작한다. `src/runtime/engine_session/bootstrap.rs`의 `new_with_ids`는 설정을 인자로 받아 `for_journal`에 넘기며 파일을 읽지 않는다. 추가 창은 `src/app/window_lifecycle.rs`의 `create_new_window`가 `settings_for_new_engine`으로 값을 고른다. 이번 실행에서 적용한 설정(`latest_settings`)이 있으면 그 값을 쓰고, 없을 때만 `config.toml`을 읽는다. 고른 값은 보정한 뒤 GPU와 `ensure_engine_and_plugins`에 함께 넘긴다. 첫 부팅은 `begin_boot`이 저장에 제출한 snapshot을 부팅 워커와 동기 대체 경로에 넘긴다. 그래서 저장에 실패해도 한 창 안의 GPU와 엔진 값이 같다.
+현재 코드에서 새 엔진은 호출자가 넘긴 설정으로 시작한다. `src/runtime/engine_session/bootstrap.rs`의 `new_with_ids`는 설정을 인자로 받아 `for_journal`에 넘기며 파일을 읽지 않는다. 추가 창은 `src/app/window_lifecycle.rs`의 `create_new_window`가 `settings_for_new_engine`으로 값을 고른다. 이번 실행에서 마지막으로 제출한 설정(`latest_settings`)이 있으면 그 값을 쓰고, 없을 때만 `config.toml`을 읽는다. 고른 값은 보정한 뒤 GPU와 `ensure_engine_and_plugins`에 함께 넘긴다. 첫 부팅은 `begin_boot`이 저장에 제출한 snapshot을 부팅 워커와 동기 대체 경로에 넘긴다. 그래서 저장에 실패해도 한 창 안의 GPU와 엔진 값이 같다.
 
 측정 E5(측정 커밋 `0459df0c8`): 외부에서 파일을 바꾼 뒤 `coalesce_ms`를 적용했다. 응답은 `Error (-32603): settings applied for this run but not saved`이고 데이터는 `{"applied":true,"saved":false}`다. 파일 값은 500으로 남았고, 그 커밋의 새 창 엔진은 메모리 값이 아니라 파일 값 500으로 동작했다(2초 간격 알림 두 건이 따로 표시). 저장이 성공한 경우의 대조에서는 병합됐다. 저장 대기 중 경합은 미측정이다.
 
@@ -184,7 +184,7 @@ F1과 F2의 재시작 뒤 값이 F3과 같으므로 파일이 렌더러에 들�
 
 고치는 방향 후보: 다른 모달처럼 포커스된 엔진의 값을 먼저 쓴다.
 
-현재 코드(2026-12-20): 남아 있다. `open_quit_modal`이 여전히 `Settings::load().appearance`로 GPU를 만든다. 코드로만 확인했다.
+현재 코드(2026-12-20): 고쳐졌다. 엔진이 하나라도 있으면 `open_quit_modal`은 전역 테마를 다시 설치하지 않고 GPU를 만든다. 엔진의 값도 화면과 다를 수 있어서다(테마 파일이 없어져 새 창이 Mocha로 대체한 뒤의 이전 엔진). 엔진이 하나도 없을 때만 파일을 읽어 설치한다.
 
 ## 재시작이 필요한 값
 

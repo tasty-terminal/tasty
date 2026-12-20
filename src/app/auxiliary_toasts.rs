@@ -1,7 +1,7 @@
 //! 보조 창(설정·프리셋·플러그인·종료 확인)의 토스트 스택과 전역 수명 동기화.
 //! 메인 창은 overlay가 draw 직전에 전역 수명을 맞추지만, 보조 창의 View는 engine을 받지 않는다.
-//! 그래서 App이 이벤트를 넘기기 전에 같은 값을 넣는다. 값은 메인 창·엔진이 아니라 최신 적용 설정
-//! snapshot에서 읽으므로 메인 창이 없어도(마지막 창 park, macOS 최소화) 전역 값을 쓴다.
+//! 그래서 App이 이벤트를 넘기기 전에 같은 값을 넣는다. 값은 메인 창·엔진이 아니라 마지막으로 제출한
+//! 설정 snapshot에서 읽으므로 메인 창이 없어도(마지막 창 park, macOS 최소화) 전역 값을 쓴다.
 //! docs/design/systems/toast.md 참고.
 
 use winit::window::WindowId;
@@ -47,8 +47,8 @@ impl App {
     }
 }
 
-/// 보조 창 수명은 최신 적용 snapshot 하나로 맞춘다. 부팅(`begin_boot`)과 설정 적용이 저장 성공과
-/// 관계없이 채우고, 보조 창은 부팅 뒤에만 열리므로 비어 있으면 안 된다. 비어 있으면 기본 수명이다.
+/// 보조 창 수명은 마지막으로 제출한 설정 snapshot 하나로 맞춘다. 부팅(`begin_boot`)을 비롯해 설정 저장을
+/// 제출할 때 저장 성공과 관계없이 채운다. 아직 제출한 설정이 없으면 기본 수명이다.
 fn apply_global_lifetime(toasts: &mut ToastManager, latest: Option<u64>) {
     if latest.is_none() {
         tracing::warn!("no applied settings snapshot for an auxiliary window toast");
@@ -68,8 +68,8 @@ mod tests {
         toasts.card_lifetimes()
     }
 
-    /// Given 저장이 실패해 파일·새 엔진은 2000ms인데 최신 적용 snapshot은 5000ms,
-    /// When 2000ms로 맞춰 둔 보조 창 관리자를 동기화한다, Then 새 카드는 5000ms다.
+    /// Given 파일과 동기화 전 토스트 관리자는 2000ms이고 마지막으로 제출한 snapshot은 5000ms,
+    /// When 관리자를 동기화한다, Then 새 카드는 5000ms다.
     #[test]
     fn the_latest_applied_snapshot_wins_over_a_stale_value() {
         let mut toasts = ToastManager::new();
@@ -81,7 +81,7 @@ mod tests {
         );
     }
 
-    /// Given 7000ms로 맞춘 관리자, When snapshot 없이(도달하면 안 되는 상태) 동기화한다,
+    /// Given 7000ms로 맞춘 관리자, When snapshot 없이 동기화한다,
     /// Then 이전 값이 아니라 기본 수명 2000ms다.
     #[test]
     fn without_a_snapshot_the_manager_uses_the_default_lifetime() {

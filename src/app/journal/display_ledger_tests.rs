@@ -382,9 +382,9 @@ fn shutdown_drain_waits_for_ownerless_retire() {
     );
 }
 
-/// 모든 engine이 닫힌 뒤의 종료도 마지막으로 적용한 설정을 따른다.
+/// 모든 engine이 닫힌 뒤의 종료도 마지막으로 제출한 설정을 따른다.
 #[test]
-fn shutdown_without_engines_follows_the_last_applied_restore_setting() {
+fn shutdown_without_engines_follows_the_last_submitted_restore_setting() {
     use crate::app::shutdown_machine::retire_kept_layouts_at_shutdown;
     let mut session = session();
     write_display_stream(&mut session, DisplayId(2));
@@ -398,7 +398,7 @@ fn shutdown_without_engines_follows_the_last_applied_restore_setting() {
         panic!("the applied setting is known")
     });
     assert!(!journal.has_pending_retirements());
-    // 이번 실행에서 적용한 설정이 없으면 설정 파일의 값을 읽는다.
+    // 이번 실행에서 제출한 설정이 없으면 설정 파일의 값을 읽는다.
     retire_kept_layouts_at_shutdown(&mut journal, None, &[], || on.clone());
     assert!(!journal.has_pending_retirements());
     retire_kept_layouts_at_shutdown(&mut journal, Some(&off), &[], || {

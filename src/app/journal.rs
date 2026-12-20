@@ -977,7 +977,7 @@ mod stall_budget;
 #[cfg(all(test, any(not(feature = "gui"), target_os = "linux")))]
 pub(crate) mod test_logs;
 #[cfg(test)]
-mod test_shell;
+pub(crate) mod test_shell;
 // 기동 맞춤 시험은 X11 EventLoop 도우미로 GUI App 을 세운다.
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
 mod settings_conform_pending_tests;

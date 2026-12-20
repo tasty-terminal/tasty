@@ -175,6 +175,15 @@ prefix = "{prefix}"
         }
     }
 
+    /// 붙인 stub 이 이벤트 `key` 를 선언하고 구독한 것처럼 등록한다. 다른 선언은 지운다.
+    pub fn subscribe_stub_for_test(&mut self, plugin_id: &str, key: &str) {
+        self.event_bus
+            .set_plugin_declarations(plugin_id, vec![key.to_string()], vec![]);
+        self.event_bus
+            .subscribe_plugin(plugin_id, 1, key.to_string())
+            .expect("a declared subscription");
+    }
+
     /// 호출을 이벤트 채널로 보내는 호출자 stub 플러그인을 붙인다.
     pub fn attach_calling_stub_for_test(&mut self, plugin_id: &str) -> (CallerStub, CallerFeed) {
         let (process, tap, feed) = PluginProcess::stub_with_event_tx(plugin_id);

@@ -530,7 +530,7 @@ impl SettingsSaves {
         (self.visible > self.committed).then_some((self.visible, self.committed))
     }
 
-    /// Most recently applied/submitted settings, even while its replacement is pending or failed.
+    /// Most recently submitted settings, even while the write is pending or failed.
     #[cfg(any(feature = "gui", test))]
     pub(crate) fn latest(&self) -> Option<&Settings> {
         self.latest.as_deref()

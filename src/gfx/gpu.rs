@@ -290,7 +290,7 @@ impl GpuState {
             adapter,
             window,
             appearance,
-            theme_runtime,
+            Some(theme_runtime),
             wheel_line_scroll,
             proxy,
             None,
@@ -298,13 +298,14 @@ impl GpuState {
         .await
     }
 
+    /// `theme_runtime`이 없으면 전역 테마를 설치하지 않고 이미 설치된 것으로 그린다.
     #[allow(clippy::too_many_arguments)] // reason: same window bootstrap resources plus a premeasured terminal font
     pub(crate) async fn new_with_font(
         instance: &wgpu::Instance,
         adapter: &Arc<wgpu::Adapter>,
         window: Arc<Window>,
         appearance: &AppearanceSettings,
-        theme_runtime: tasty_themes::ThemeRuntime,
+        theme_runtime: Option<tasty_themes::ThemeRuntime>,
         wheel_line_scroll: f32,
         proxy: EventLoopProxy<AppEvent>,
         font: Option<BootFont>,
@@ -417,7 +418,9 @@ impl GpuState {
             crate::shortcuts::send_app_event(&repaint_proxy, event);
         });
 
-        tasty_themes::install_global_with_runtime(appearance, theme_runtime);
+        if let Some(theme_runtime) = theme_runtime {
+            tasty_themes::install_global_with_runtime(appearance, theme_runtime);
+        }
         Self::apply_theme(&egui_ctx, &appearance.theme);
 
         let egui_state = egui_winit::State::new(

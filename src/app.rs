@@ -657,6 +657,16 @@ impl App {
         self.create_gpu_with_font(window, appearance, None)
     }
 
+    /// 전역 테마를 바꾸지 않고 만든다. `appearance`는 글꼴에만 쓴다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn create_gpu_keeping_theme(
+        &mut self,
+        window: Arc<Window>,
+        appearance: &crate::settings::AppearanceSettings,
+    ) -> anyhow::Result<GpuState> {
+        self.build_gpu(window, appearance, None, None)
+    }
+
     #[cfg(feature = "gui")]
     pub(crate) fn create_gpu_with_font(
         &mut self,
@@ -664,13 +674,6 @@ impl App {
         appearance: &crate::settings::AppearanceSettings,
         font: Option<crate::gpu::BootFont>,
     ) -> anyhow::Result<GpuState> {
-        let instance = Arc::clone(&self.gpu_instance);
-        // 첫 창은 CoreState보다 먼저 만들어질 수 있어 없으면 기본 휠 거리를 사용한다.
-        let wheel_line_scroll = self
-            .engines()
-            .primary()
-            .map(|cs| cs.runtime.settings.general.wheel_line_scroll)
-            .unwrap_or(tasty_settings::DEFAULT_WHEEL_LINE_SCROLL);
         // 모달의 CoreState가 아직 없을 수 있으므로 배율은 이 창의 appearance를 사용한다.
         let theme_runtime = tasty_themes::ThemeRuntime {
             ui_zoom: appearance.ui_scale_factor(),
@@ -680,6 +683,24 @@ impl App {
                 .map(|cs| cs.runtime.settings.theme_runtime())
                 .unwrap_or_default()
         };
+        self.build_gpu(window, appearance, font, Some(theme_runtime))
+    }
+
+    #[cfg(feature = "gui")]
+    fn build_gpu(
+        &mut self,
+        window: Arc<Window>,
+        appearance: &crate::settings::AppearanceSettings,
+        font: Option<crate::gpu::BootFont>,
+        theme_runtime: Option<tasty_themes::ThemeRuntime>,
+    ) -> anyhow::Result<GpuState> {
+        let instance = Arc::clone(&self.gpu_instance);
+        // 첫 창은 CoreState보다 먼저 만들어질 수 있어 없으면 기본 휠 거리를 사용한다.
+        let wheel_line_scroll = self
+            .engines()
+            .primary()
+            .map(|cs| cs.runtime.settings.general.wheel_line_scroll)
+            .unwrap_or(tasty_settings::DEFAULT_WHEEL_LINE_SCROLL);
         let proxy = self.view.proxy.clone();
         let display_owner = self.view.display_owner.clone();
         let window_for_clipboard = window.clone();

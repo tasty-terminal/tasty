@@ -16,7 +16,7 @@ e2e 테스트의 격리 단위(프로세스 vs workspace)는 다른 축이다 �
 |---|---|---|
 | `EngineSession::new(cols, rows, waker)` | `Settings::default()` | 테스트(`cfg(test)`) |
 | `EngineSession::new_with_ids_and_settings(spec, settings)` | 호출자가 넘긴 설정 | 테스트(`cfg(test)`) |
-| `EngineSession::new_with_ids(spec, settings, registries)` | 호출자가 넘긴 설정. 앱 경로는 이번 실행의 최신 적용 설정을, 없으면 `config.toml`을 읽어 넘긴다 | host GUI 창 경로(첫 부팅·추가 창) |
+| `EngineSession::new_with_ids(spec, settings, registries)` | 호출자가 넘긴 설정. 첫 부팅은 `begin_boot`이 준비한 설정을, 추가 창은 이번 실행에서 마지막으로 제출한 설정을(없으면 `config.toml`을 읽어) 넘긴다 | host GUI 창 경로(첫 부팅·추가 창) |
 | `EngineSession::for_journal(spec, settings, registries)` | 호출자가 넘긴 설정 | 헤드리스 부팅, `new_with_ids`가 부르는 함수 |
 
 `new`는 `new_with_ids_and_settings`를 부르고, 이 함수는 `cfg(test)` 전용으로 조립 함수

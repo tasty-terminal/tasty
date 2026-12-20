@@ -27,7 +27,7 @@ pub(super) fn boot_apply_theme(settings: &mut tasty_settings::Settings) -> Optio
     apply_cached_theme(settings)
 }
 
-/// Runtime/new-window apply uses only the catalog and embedded fallback, without file repair.
+/// Applies the saved theme from the catalog or the embedded fallback, without file repair.
 /// The theme stays the same, so the colors the user edited stay too.
 fn apply_cached_theme(settings: &mut tasty_settings::Settings) -> Option<String> {
     let appearance = &mut settings.appearance;
@@ -39,6 +39,20 @@ fn apply_cached_theme(settings: &mut tasty_settings::Settings) -> Option<String>
     } else {
         None
     }
+}
+
+/// 이번 실행에서 마지막으로 제출한 설정으로 새 창을 열 때 테마를 설치한다. 전역 테마는 모든 창이 함께 쓰므로 `settings`에 든
+/// 색을 그대로 쓴다. 테마 목록의 색은 설정 창에서 업데이트하고 아직 저장하지 않은 파일의 것일 수 있다. 목록에 없는
+/// 테마만 대체한다.
+fn install_submitted_theme(settings: &mut tasty_settings::Settings) -> Option<String> {
+    let listed = tasty_themes::scan_themes()
+        .iter()
+        .any(|entry| entry.id == settings.appearance.theme);
+    if !listed {
+        return apply_cached_theme(settings);
+    }
+    tasty_themes::install_global_with_runtime(&settings.appearance, settings.theme_runtime());
+    None
 }
 
 /// GPU의 cell 크기가 필요하므로 메인 스레드에서 계산한 뒤 부팅 워커에 정수 크기를 넘긴다.
@@ -681,11 +695,11 @@ impl App {
             );
         }
 
-        let settings = settings_for_new_engine(
-            self.services.latest_settings(),
-            crate::settings::Settings::load,
-        );
-        let (settings, invalid_theme_name, changed) = normalize_window_settings(settings);
+        let latest = self.services.latest_settings();
+        let submitted = latest.is_some();
+        let settings = settings_for_new_engine(latest, crate::settings::Settings::load);
+        let (settings, invalid_theme_name, changed) =
+            normalize_window_settings(settings, submitted);
         if changed {
             self.services
                 .submit_settings_save(settings.clone(), None, None);
@@ -833,7 +847,7 @@ impl App {
     }
 }
 
-/// 새 창의 GPU와 engine이 함께 쓸 설정. 이번 실행에서 적용한 snapshot이 있으면 저장이 실패했거나
+/// 새 창의 GPU와 engine이 함께 쓸 설정. 이번 실행에서 제출한 snapshot이 있으면 저장이 실패했거나
 /// 아직 쓰이지 않았어도 그 값을 쓰고, 제출 이력이 없을 때만 파일을 읽는다.
 fn settings_for_new_engine(
     latest: Option<&crate::settings::Settings>,
@@ -842,11 +856,18 @@ fn settings_for_new_engine(
     latest.cloned().unwrap_or_else(load)
 }
 
+/// `submitted`는 `settings`가 이번 실행에서 제출한 값인지다. 파일에서 읽은 값이면 앱을 시작할 때처럼 정규화한 뒤 테마
+/// 파일의 색을 병합한다.
 fn normalize_window_settings(
     mut settings: crate::settings::Settings,
+    submitted: bool,
 ) -> (crate::settings::Settings, Option<String>, bool) {
     let normalize_report = settings.normalize();
-    let invalid_theme_name = apply_cached_theme(&mut settings);
+    let invalid_theme_name = if submitted {
+        install_submitted_theme(&mut settings)
+    } else {
+        apply_cached_theme(&mut settings)
+    };
     let changed = invalid_theme_name.is_some() || normalize_report.changed;
     (settings, invalid_theme_name, changed)
 }
@@ -949,6 +970,8 @@ mod theme_overrides_tests;
 // X11 EventLoop 도우미로 App 을 세우는 시험이라 Linux 에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
 mod settings_conform_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod unsaved_theme_tests;
 
 #[cfg(test)]
 mod tests {

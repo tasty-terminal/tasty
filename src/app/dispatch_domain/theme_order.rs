@@ -6,15 +6,18 @@
 use tasty_settings::{AppearanceSettings, Settings};
 
 /// 새 설정의 전역 Theme를 설치한 뒤 `announce`를 실행한다.
-/// `theme.changed` 발행은 `announce` 안에서만 한다.
-pub(super) fn install_theme_then<R>(settings: &Settings, announce: impl FnOnce() -> R) -> R {
+/// `theme.changed` 발행은 `announce` 안에서만 한다. `announce`는 설치로 화면의 surface 색이 달라졌는지를 받는다. 테마
+/// 파일의 surface 색만 달라진 변경은 [`appearance_changed`]가 보는 값에 나타나지 않는다.
+pub(super) fn install_theme_then<R>(settings: &Settings, announce: impl FnOnce(bool) -> R) -> R {
+    let before = crate::theme::theme().surface_themes.clone();
     tasty_themes::install_global_with_runtime(&settings.appearance, settings.theme_runtime());
-    announce()
+    let surfaces_changed = before != crate::theme::theme().surface_themes;
+    announce(surfaces_changed)
 }
 
 /// 전역 Theme 의 색 세트나 UI 배율을 정하는 외관 값이 하나라도 바뀌었는지.
 /// 테마 ID·기본 색(`theme_base`)·색 override·라이트 여부·UI 배율을 본다. 이전 설정이 없으면
-/// 바뀐 것으로 본다. 창·터미널 색 갱신과 `theme.changed` 발행이 이 판정 하나를 함께 쓴다.
+/// 바뀐 것으로 본다. 창·터미널 색 갱신과 `theme.changed` 발행은 이 판정과 [`install_theme_then`]이 넘기는 값을 함께 쓴다.
 /// 구독자가 `theme.query`로 되읽는 색·`is_light`·zoom 이 이 값들에서 나온다.
 /// `accessibility.reduced_motion` 도 전역 Theme 에 들어가지만 `theme.query` 응답(`ThemeWire`)에
 /// 없어 구독자가 다시 읽을 값이 없고 색이 아니므로 보지 않는다.
@@ -136,7 +139,7 @@ mod tests {
             let target = !crate::theme::theme().is_light;
             settings.appearance.theme_is_light = target;
             settings.appearance.theme = if target { "latte" } else { "mocha" }.to_string();
-            let seen = install_theme_then(&settings, || crate::theme::theme().is_light);
+            let seen = install_theme_then(&settings, |_| crate::theme::theme().is_light);
             assert_eq!(
                 seen, target,
                 "round {round}: theme.changed would carry the previous theme"

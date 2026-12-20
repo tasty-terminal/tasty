@@ -754,8 +754,8 @@ mod settings_export_tests;
 mod plugin_file_shutdown_tests;
 
 /// 레이아웃 복원을 끈 종료에서 engine 없이 보관된 디스플레이 레이아웃을 은퇴 대기열에 넣는다. 열린
-/// 디스플레이는 자기 engine으로 은퇴하므로 고르지 않는다. 설정은 마지막으로 적용한 값을 쓴다. 이번
-/// 실행에서 적용한 값이 없으면 engine의 값, engine도 없으면 설정 파일의 값이다. engine이 모두 닫힌
+/// 디스플레이는 자기 engine으로 은퇴하므로 고르지 않는다. 설정은 마지막으로 제출한 값을 쓴다. 이번
+/// 실행에서 제출한 값이 없으면 engine의 값, engine도 없으면 설정 파일의 값이다. engine이 모두 닫힌
 /// 뒤의 종료도 같은 설정을 따른다.
 pub(crate) fn retire_kept_layouts_at_shutdown(
     journal: &mut crate::app::journal::JournalApplication,
