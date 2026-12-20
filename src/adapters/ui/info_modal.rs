@@ -240,12 +240,14 @@ pub fn draw_info_modal(
         }
         ui.ctx().request_repaint_after(remaining);
         buttons.push(tasty_ui_widgets::InfoModalButton {
-            label: t("button.cancel"),
+            label: t("plugin_auth.later"),
             variant: ButtonVariant::Secondary,
         });
     }
     buttons.push(tasty_ui_widgets::InfoModalButton {
-        label: if matches!(current.style, InfoModalStyle::About(_)) {
+        label: if current.review.is_some() {
+            t("plugin_auth.update")
+        } else if matches!(current.style, InfoModalStyle::About(_)) {
             t("about.close")
         } else {
             t("button.ok")

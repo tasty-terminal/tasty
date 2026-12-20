@@ -77,6 +77,7 @@ fn the_first_boot_start_is_conformed_before_the_boot_pump_registers_its_hello() 
     tx.send(Ok((engine, manager))).expect("built engine");
     // 이룰 수 없는 kind 를 기다리게 해 부팅 pump 를 거듭 돌게 한다.
     let progress = BootProgress {
+        setup_finished: false,
         settings,
         settings_origin: tasty_settings::SettingsOrigin::Clean,
         phase: BootPhase::WaitingPlugins {

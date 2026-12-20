@@ -8201,6 +8201,13 @@ settings_label = "初回セットアップ："
 settings_button = "セットアップを再実行"
 
 [plugin_auth]
+updates = "プラグインの更新"
+update_count = "更新（{} 件）"
+install_count = "新しいプラグイン（{} 件）"
+restart_notice = "実行中のプラグインはバージョンが変わると再起動します。"
+later = "後で"
+update = "更新"
+update_failed = "一部のプラグインを更新できませんでした"
 headless_cli = "ヘッドレスサーバーは IPC 経由でプラグインの変更を承認できません。サーバーと同じ TASTY_HOME を使うターミナルで、配布版のヘッドレス CLI から {} を実行してください。"
 needs_confirm = "システムが確認を求めます。"
 waiting = "システムの確認を待機中…"

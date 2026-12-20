@@ -371,10 +371,14 @@ fn parking_every_window_drops_the_plugin_window_approval() {
     );
 }
 
-/// 번들 업데이트의 목록 확인에 사용자 대신 동의한다. 다른 이벤트는 버린다.
-struct Agree;
+/// 번들 검토 요청만 기록하고 선택한 응답을 보낸다.
+#[derive(Default)]
+struct ReviewPrompt {
+    accept: bool,
+    bodies: Vec<String>,
+}
 
-impl winit::application::ApplicationHandler<crate::AppEvent> for Agree {
+impl winit::application::ApplicationHandler<crate::AppEvent> for ReviewPrompt {
     fn resumed(&mut self, _: &winit::event_loop::ActiveEventLoop) {}
     fn window_event(
         &mut self,
@@ -384,8 +388,11 @@ impl winit::application::ApplicationHandler<crate::AppEvent> for Agree {
     ) {
     }
     fn user_event(&mut self, _: &winit::event_loop::ActiveEventLoop, event: crate::AppEvent) {
-        if let crate::AppEvent::ReviewPluginUpgrade { reply, .. } = event {
-            reply.send(()).expect("the update waits for the review");
+        if let crate::AppEvent::ReviewPluginUpgrade { body, reply, .. } = event {
+            self.bodies.push(body);
+            if self.accept {
+                reply.send(()).expect("the update waits for the review");
+            }
         }
     }
 }
@@ -402,6 +409,10 @@ fn ipc_bundle_updates_neither_use_nor_grant_a_window_approval() {
             write_package(&bundle.join_local(BUILTIN), BUILTIN);
             let _bundle =
                 tasty_test_support::EnvVarGuard::set("TASTY_BUILTIN_PLUGINS_DIR", &bundle);
+            let mut prompt = ReviewPrompt {
+                accept: true,
+                ..Default::default()
+            };
             let mut update = |f: &mut Fixture| {
                 f.ipc(
                     "plugin.upgrade_builtins",
@@ -410,7 +421,7 @@ fn ipc_bundle_updates_neither_use_nor_grant_a_window_approval() {
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
                 assert!(
                     tasty_utils::test_wait::holds_by(deadline, || {
-                        event_loop.pump_app_events(Some(std::time::Duration::ZERO), &mut Agree);
+                        event_loop.pump_app_events(Some(std::time::Duration::ZERO), &mut prompt);
                         gui::tick(&mut f.app);
                         f.app.plugin_files_pending() == 0
                     }),
@@ -462,6 +473,59 @@ fn the_header_close_works_without_a_plugin_manager() {
             press(&mut f, PluginsAction::Close);
             assert!(!f.app.view.is_modal_active());
             assert!(f.app.view.views.is_empty());
+        },
+    );
+}
+
+/// Given one new bundled plugin, When the user defers, then approves, then
+/// checks again, Then no file changes before approval and no third prompt appears.
+#[test]
+fn startup_bundle_review_is_optional_and_silent_when_current() {
+    use winit::platform::pump_events::EventLoopExtPumpEvents;
+    alone_with_events(
+        "startup_bundle_review_is_optional_and_silent_when_current",
+        |mut f, event_loop| {
+            let bundle = f.home.join_local("bundle");
+            let source = bundle.join_local(BUILTIN);
+            write_package(&source, BUILTIN);
+            let _bundle =
+                tasty_test_support::EnvVarGuard::set("TASTY_BUILTIN_PLUGINS_DIR", &bundle);
+            let mut check = |f: &mut Fixture, accept| {
+                let mut prompt = ReviewPrompt {
+                    accept,
+                    ..Default::default()
+                };
+                f.app.check_startup_plugin_updates();
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                assert!(tasty_utils::test_wait::holds_by(deadline, || {
+                    event_loop.pump_app_events(Some(std::time::Duration::ZERO), &mut prompt);
+                    gui::tick(&mut f.app);
+                    f.app.plugin_files_pending() == 0
+                }));
+                prompt.bodies
+            };
+            let deferred = check(&mut f, false);
+            assert_eq!(deferred.len(), 1);
+            assert!(deferred[0].contains(BUILTIN));
+            assert!(f.asked().is_empty());
+            assert!(!f.dir(BUILTIN).exists());
+
+            assert_eq!(check(&mut f, true), deferred);
+            assert_eq!(f.asked(), [Update]);
+            assert!(f.approved(BUILTIN));
+            assert!(check(&mut f, true).is_empty());
+            assert!(f.asked().is_empty());
+
+            let manifest = source.join_local("tasty-plugin.toml");
+            let next = std::fs::read_to_string(&manifest)
+                .unwrap()
+                .replace("1.0.0", "1.1.0");
+            std::fs::write(&manifest, next).unwrap();
+            let upgrade = check(&mut f, false);
+            assert_eq!(upgrade.len(), 1);
+            assert!(upgrade[0].contains("1.0.0 → 1.1.0"));
+            assert!(f.asked().is_empty());
+            assert!(f.approved(BUILTIN));
         },
     );
 }

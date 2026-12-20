@@ -200,6 +200,7 @@ impl App {
             input_simulation_enabled: self.state.input_simulation_enabled,
         };
         let progress = BootProgress {
+            setup_finished,
             settings,
             settings_origin,
             phase: BootPhase::GpuInit,
@@ -413,6 +414,7 @@ impl App {
             pending_events,
         } = boot;
         let BootProgress {
+            setup_finished,
             settings,
             settings_origin,
             phase: _,
@@ -475,6 +477,12 @@ impl App {
         for ev in pending_events {
             use winit::application::ApplicationHandler;
             self.user_event(event_loop, ev);
+        }
+
+        // Only the first GUI boot reaches this point. The setup wizard already
+        // offered its own choice of plugins.
+        if !setup_finished {
+            self.check_startup_plugin_updates();
         }
     }
 

@@ -8483,6 +8483,13 @@ settings_label = "初始设置："
 settings_button = "重新运行设置向导"
 
 [plugin_auth]
+updates = "插件更新"
+update_count = "更新（{} 个）"
+install_count = "新插件（{} 个）"
+restart_notice = "正在运行的插件若版本发生变化，将重新启动。"
+later = "稍后"
+update = "更新"
+update_failed = "部分插件未能完成更新"
 headless_cli = "无界面服务器无法通过 IPC 授权更改插件。请在使用与服务器相同 TASTY_HOME 的终端中，用正式发布的无界面 CLI 执行 {}。"
 needs_confirm = "系统会要求确认。"
 waiting = "正在等待系统确认…"

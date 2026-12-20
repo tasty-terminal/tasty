@@ -97,6 +97,7 @@ pub(crate) enum BootPhase {
 
 #[cfg(feature = "gui")]
 pub(crate) struct BootProgress {
+    pub(crate) setup_finished: bool,
     pub(crate) settings: crate::settings::Settings,
     pub(crate) settings_origin: tasty_settings::SettingsOrigin,
     pub(crate) phase: BootPhase,

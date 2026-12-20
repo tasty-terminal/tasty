@@ -139,7 +139,7 @@ impl ApplicationHandler<AppEvent> for App {
                     show_info_modal(
                         &mut view.state,
                         InfoModal {
-                            title: crate::i18n::t("plugins.title").to_owned(),
+                            title: crate::i18n::t("plugin_auth.updates").to_owned(),
                             body,
                             extra_buttons: Vec::new(),
                             style: tasty_ui_widgets::InfoModalStyle::Plain,

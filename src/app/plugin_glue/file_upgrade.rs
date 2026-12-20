@@ -4,7 +4,7 @@ use crate::app::{
     command::{CoreEvent, PluginRegistryChange},
     plugin_file_lifecycle::Failure,
 };
-use serde_json::Value;
+use crate::i18n::t;
 use std::collections::VecDeque;
 use tasty_host_plugin::{
     BuiltinUpgradeAction, BuiltinUpgradeItem, BuiltinUpgradeReport,
@@ -12,7 +12,7 @@ use tasty_host_plugin::{
     manager::{FileSwap, TakenRetry},
 };
 
-type Finish = Box<dyn FnOnce(&mut App, Result<Value, Failure>)>;
+type Finish = Box<dyn FnOnce(&mut App, Result<BuiltinUpgradeReport, Failure>)>;
 struct Upgrade {
     entries: VecDeque<Entry>,
     items: Vec<BuiltinUpgradeItem>,
@@ -27,15 +27,21 @@ struct Upgrade {
 fn confirm_upgrade(
     proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
     lines: &[String],
+    restart: bool,
 ) -> bool {
     let (reply, answer) = std::sync::mpsc::sync_channel(1);
     let timeout = std::time::Duration::from_secs(120);
+    let mut body = t("plugin_auth.needs_confirm").to_owned();
+    if restart {
+        body.push('\n');
+        body.push_str(t("plugin_auth.restart_notice"));
+    }
+    for line in lines {
+        body.push('\n');
+        body.push_str(line);
+    }
     let event = crate::AppEvent::ReviewPluginUpgrade {
-        body: format!(
-            "{}\n\n{}",
-            lines.join("\n"),
-            tasty_i18n::t("plugin_auth.needs_confirm")
-        ),
+        body,
         reply,
         deadline: std::time::Instant::now() + timeout,
     };
@@ -70,13 +76,75 @@ impl Upgrade {
     }
 }
 impl App {
+    pub(crate) fn check_startup_plugin_updates(&mut self) {
+        // Development builds sync their bundle before discovery.
+        if !os_approval::required() || self.plugin_files.stopping() {
+            return;
+        }
+        if let Err(error) = self.enqueue_builtin_upgrade(
+            false,
+            Vec::new(),
+            false,
+            true,
+            Self::finish_startup_plugin_updates,
+        ) {
+            tracing::warn!(error = %error.message, "cannot schedule plugin update check");
+        }
+    }
+
+    fn finish_startup_plugin_updates(&mut self, result: Result<BuiltinUpgradeReport, Failure>) {
+        use crate::adapters::ui::info_modal::{InfoModal, show_info_modal};
+        use crate::view::ui::View;
+        let message = match result {
+            Err(error) if error.message == t("plugin_auth.canceled") => return,
+            Err(error) => error.message,
+            Ok(report) => report
+                .items
+                .into_iter()
+                .filter_map(|item| {
+                    let reason = match item.action {
+                        BuiltinUpgradeAction::Failed { reason } => reason,
+                        BuiltinUpgradeAction::Upgraded {
+                            restart_error: Some(reason),
+                            ..
+                        }
+                        | BuiltinUpgradeAction::Reinstalled {
+                            restart_error: Some(reason),
+                            ..
+                        } => reason,
+                        _ => return None,
+                    };
+                    Some(format!("{} — {reason}", item.id))
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        if message.is_empty() {
+            return;
+        }
+        tracing::warn!(%message, "plugin startup update issue");
+        if let Some(view) = self.notice_window_mut() {
+            show_info_modal(
+                &mut view.state,
+                InfoModal {
+                    title: t("plugin_auth.update_failed").to_owned(),
+                    body: message,
+                    extra_buttons: Vec::new(),
+                    style: tasty_ui_widgets::InfoModalStyle::Plain,
+                    review: None,
+                },
+            );
+            view.mark_dirty();
+        }
+    }
+
     pub(crate) fn enqueue_builtin_upgrade(
         &mut self,
         force: bool,
         restore: Vec<String>,
         all: bool,
         restart: bool,
-        finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
+        finish: impl FnOnce(&mut App, Result<BuiltinUpgradeReport, Failure>) + 'static,
     ) -> Result<(), Failure> {
         let root = crate::plugin::plugin_root()
             .ok_or_else(|| Failure::before("plugin directory unavailable"))?;
@@ -108,7 +176,7 @@ impl App {
                     file_upgrade::prepare_for(root, bundle, known, config, (force, &restore, all), file_upgrade::Approval {
                         origin: tasty_host_plugin::install_approval::Origin::Host,
                         required: os_approval::required(),
-                        report: |lines: &[String]| confirm_upgrade(&proxy, lines),
+                        report: |lines: &[String]| confirm_upgrade(&proxy, lines, restart),
                         // 열려 있는 창의 인증을 쓰지 않는다.
                         authorize: |request| os_approval::authorize(None, request),
                     })
@@ -168,11 +236,10 @@ impl App {
                     let report = BuiltinUpgradeReport {
                         items: upgrade.items,
                     };
-                    let result = serde_json::to_value(report).map_err(Failure::before);
                     self.refresh_tool_registry();
                     self.refresh_palette_plugin_commands();
                     self.refresh_plugin_window_after_file();
-                    (upgrade.finish)(self, result);
+                    (upgrade.finish)(self, Ok(report));
                     return;
                 }
             }

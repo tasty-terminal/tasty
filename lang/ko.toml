@@ -8203,6 +8203,13 @@ settings_label = "초기 설정:"
 settings_button = "설정 다시 실행"
 
 [plugin_auth]
+updates = "플러그인 업데이트"
+update_count = "업데이트 {}개"
+install_count = "새 플러그인 {}개"
+restart_notice = "실행 중인 플러그인은 버전이 바뀌면 재시작합니다."
+later = "나중에"
+update = "업데이트"
+update_failed = "일부 플러그인을 업데이트하지 못했습니다"
 headless_cli = "헤드리스 서버는 IPC로 설치 승인을 받을 수 없습니다. 서버와 같은 TASTY_HOME을 사용하는 터미널에서 배포용 헤드리스 CLI의 {} 명령을 실행하세요."
 needs_confirm = "시스템에서 확인을 요청합니다."
 waiting = "시스템 확인 대기 중…"

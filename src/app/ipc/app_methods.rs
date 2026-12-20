@@ -662,7 +662,12 @@ impl App {
                     restore_removed,
                     restore_all,
                     restart_running,
-                    move |_, result| done.finish(result),
+                    move |_, result| {
+                        done.finish(result.and_then(|report| {
+                            serde_json::to_value(report)
+                                .map_err(crate::app::plugin_file_lifecycle::Failure::before)
+                        }))
+                    },
                 ) {
                     reply.finish(Err(error));
                 }

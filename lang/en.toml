@@ -8305,6 +8305,13 @@ settings_label = "First-run setup:"
 settings_button = "Run setup again"
 
 [plugin_auth]
+updates = "Plugin updates"
+update_count = "Updates ({})"
+install_count = "New plugins ({})"
+restart_notice = "Running plugins restart if their version changes."
+later = "Not now"
+update = "Update"
+update_failed = "Some plugin updates could not be completed"
 headless_cli = "The headless server cannot authorize plugin changes over IPC. Run {} with the release headless CLI in a terminal using the same TASTY_HOME as the server."
 needs_confirm = "Your system will ask you to confirm."
 waiting = "Waiting for system confirmation…"

@@ -228,11 +228,40 @@ fn approve_writes(
             ));
         }
     }
-    for (id, version) in review.request().packages() {
-        lines.push(tasty_i18n::t_args(
-            "cli.plugin.review_update",
-            &[id, version],
-        ));
+    let packages = review.request().packages();
+    if origin == Origin::Host {
+        let mut updates = Vec::new();
+        let mut installs = Vec::new();
+        for entry in entries.iter() {
+            let Entry::Write(write) = entry else { continue };
+            let id = &write.id;
+            let Some(version) = packages.get(id) else {
+                continue;
+            };
+            match (&write.kind, &write.action) {
+                (Kind::Install, _) => installs.push(format!("{id}   {version}")),
+                (_, BuiltinUpgradeAction::Upgraded { from, .. }) => {
+                    updates.push(format!("{id}   {from} → {version}"));
+                }
+                _ => updates.push(format!("{id}   {version}")),
+            }
+        }
+        for (key, group) in [
+            ("plugin_auth.update_count", updates),
+            ("plugin_auth.install_count", installs),
+        ] {
+            if !group.is_empty() {
+                lines.push(tasty_i18n::t_fmt(key, &group.len().to_string()));
+                lines.extend(group);
+            }
+        }
+    } else {
+        for (id, version) in packages {
+            lines.push(tasty_i18n::t_args(
+                "cli.plugin.review_update",
+                &[id, version],
+            ));
+        }
     }
     anyhow::ensure!(report(&lines), "{}", tasty_i18n::t("plugin_auth.canceled"));
     let reply = authorize(review.request().clone());
