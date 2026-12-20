@@ -200,3 +200,82 @@ fn an_external_report_before_the_deadline_is_kept() {
     assert_eq!(task(&ctx, &id).state, TaskState::Succeeded);
     assert!(ctx.hook_task_waits.is_empty());
 }
+
+/// 기한이 지났을 때 task 를 읽지 못했으면 대기를 잃지 않고 다음 검사에서 시간 초과로 끝낸다.
+#[test]
+fn a_restored_push_wait_whose_task_was_not_read_still_times_out() {
+    use tasty_memory::testing::faults::{Faults, FaultyStore};
+    let faults = Arc::new(Faults::default().reading("tasty.agent.task."));
+    let (_td, mut ctx) = ctx();
+    let store = FaultyStore::new(faults.clone());
+    ctx.memory = tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store)));
+    let (id, deadline) = running_push_wait(&ctx);
+    assert_eq!(purge_and_reload_on_restart(&ctx, 1).len(), 1);
+
+    Faults::arm(&faults.key_reads, 1);
+    expire_overdue_hook_waits(&ctx, deadline);
+    Faults::arm(&faults.key_reads, 0);
+    assert_eq!(task(&ctx, &id).state, TaskState::Running);
+    expire_overdue_hook_waits(&ctx, deadline);
+    assert_eq!(failed_error(&task(&ctx, &id)), TIMEOUT_ERROR);
+}
+
+/// 기한이 지난 뒤 실패를 기록하지 못해도 대기를 잃지 않고 다음 검사에서 다시 기록한다.
+#[test]
+fn a_restored_push_wait_whose_timeout_was_not_recorded_still_times_out() {
+    use tasty_memory::testing::faults::{Faults, FaultyStore};
+    let faults = Arc::new(Faults::default().reading("tasty.agent.task."));
+    let (_td, mut ctx) = ctx();
+    let store = FaultyStore::new(faults.clone());
+    ctx.memory = tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store)));
+    let (id, deadline) = running_push_wait(&ctx);
+    assert_eq!(purge_and_reload_on_restart(&ctx, 1).len(), 1);
+
+    // 회차가 아직 실행 중인지는 읽고, 실패를 기록할 때의 읽기가 실패한다.
+    Faults::arm(&faults.key_reads_passed, 1);
+    Faults::arm(&faults.key_reads, 1);
+    expire_overdue_hook_waits(&ctx, deadline);
+    let failed = faults
+        .key_reads
+        .swap(0, std::sync::atomic::Ordering::SeqCst)
+        == 0;
+    Faults::arm(&faults.key_reads_passed, 0);
+    assert!(failed, "the completion read did not fail");
+    assert_eq!(task(&ctx, &id).state, TaskState::Running);
+    expire_overdue_hook_waits(&ctx, deadline);
+    assert_eq!(failed_error(&task(&ctx, &id)), TIMEOUT_ERROR);
+}
+
+/// 다시 내도 기록되지 않는 오류(값이 저장 한도를 넘음)로 시간 초과를 기록하지 못하면 대기를 되돌리지 않는다.
+#[test]
+fn a_restored_push_wait_whose_timeout_can_never_be_recorded_is_not_put_back() {
+    let (td, mut ctx) = ctx();
+    let (id, deadline) = running_push_wait(&ctx);
+    assert_eq!(purge_and_reload_on_restart(&ctx, 1).len(), 1);
+    // 지금 레코드는 담지만 실패를 더한 레코드는 담지 못하는 한도로 같은 저장소를 다시 연다.
+    let key = format!("tasty.agent.task.{id}");
+    let stored = ctx.with_store(|mem| mem.get(&Scope::Workspace(1), &key).unwrap().unwrap());
+    let size = serde_json::to_vec(&stored.value).unwrap().len() as u64;
+    let config = tasty_memory::MemoryConfig {
+        entry_max_bytes: size + 8,
+        ..Default::default()
+    };
+    let path = td.path().join_local("mem.db");
+    let store = MemoryStore::open_with_config(&path, config).unwrap();
+    ctx.memory = tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store)));
+    let attempt = task(&ctx, &id).attempt.map(|a| a.id);
+    let refused = ctx.complete_task(1, &id, Completion::failed(attempt, TIMEOUT_ERROR.into()), 1);
+    assert!(
+        matches!(
+            refused,
+            Err(tasty_agent::AgentError::Memory(
+                tasty_memory::MemoryError::ValueTooLarge { .. }
+            ))
+        ),
+        "{refused:?}"
+    );
+
+    expire_overdue_hook_waits(&ctx, deadline);
+    assert_eq!(task(&ctx, &id).state, TaskState::Running);
+    assert!(ctx.hook_task_waits.is_empty(), "the wait was put back");
+}

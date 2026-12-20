@@ -165,6 +165,26 @@ fn an_identified_file_fails_its_run_after_the_halt() {
     assert_eq!(state_of(late), failed(&refusal), "late");
 }
 
+/// 관측 보류 중에 식별이 끝난 파일 열기를 미뤄 둘 자리가 없으면 그 실행을 바로 실패로 끝낸다.
+#[test]
+fn an_identified_file_that_cannot_be_held_fails_its_run() {
+    alone!("an_identified_file_that_cannot_be_held_fails_its_run");
+    let events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    let run = crate::request_runs::begin("file_handler.dispatch", None, Value::Null);
+    let engine = engine_of(&app);
+    app.journal.pause_observation_for_test(engine);
+    while app.publication_inputs.rejected == 0 {
+        app.defer_publication_event(crate::app::publication_input::DeferredEvent::App(
+            AppEvent::OpenPlugins,
+        ));
+    }
+    app.defer_publication_event(crate::app::publication_input::DeferredEvent::App(
+        identify_done(run),
+    ));
+    assert_eq!(state_of(run), failed("publication input queue is full"));
+}
+
 /// 플러그인 창을 여는 호출은 창을 여는 이벤트를 기다린다. 중단되면 창을 열지 않고 오류로 답한다.
 #[test]
 fn a_queued_plugin_window_is_refused_after_the_halt() {

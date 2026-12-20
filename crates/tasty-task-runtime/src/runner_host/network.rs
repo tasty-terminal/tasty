@@ -40,6 +40,7 @@ use tasty_machines::{Machines, Usage};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 use super::attempt_record::{HANDLE_ATTEMPT_FIELD, handle_value};
+use super::holdings::put_handle;
 use super::{DISPATCH_OUTCOME_UNKNOWN, HostExecutor, RunnerContext, dispatch_attempt, handle_key};
 use crate::task_waker::PlacementWork;
 use machine::{
@@ -904,6 +905,7 @@ impl HostExecutor {
     ) -> Result<(), tasty_agent::AgentError> {
         let fresh = serde_json::to_value(polled(ws, ticket.clone())).unwrap_or(Value::Null);
         let fresh = handle_value(fresh, ticket["attempt"].as_str());
+        let fresh = self.with_holdings(id, fresh);
         let (seq, id, status) = (self.ctx.agent_seq.clone(), id.clone(), status.clone());
         self.ctx.with_memory(move |mem| {
             let (scope, key) = (Scope::Workspace(ws), handle_key(&id));
@@ -924,7 +926,7 @@ impl HostExecutor {
                 )));
             }
             let handle = MemoryValue::Json(with_placed(handle, &status));
-            mem.put(HOST_OWNER, &scope, &key, &handle, &PutOpts::default())?;
+            put_handle(mem, ws, &id, &handle)?;
             TaskStore::new(mem, HOST_OWNER, seq.as_ref()).set_accepted(
                 ws,
                 &id,
@@ -940,10 +942,7 @@ impl HostExecutor {
                 Ok(Some((handle, stand))) => (stand, waiting_status(&handle)),
                 Ok(None) => (Stand::Nowhere, None),
                 // 맡긴 곳을 모르는 채 시작하면 또 맡긴다.
-                Err(e) => {
-                    tracing::warn!("placement of task {id} not read; trying again: {e}");
-                    return PollOutcome::Active;
-                }
+                Err(e) => return self.wait_unread(id, "placement", &e),
             };
             match Flight::start(
                 id,

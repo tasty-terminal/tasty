@@ -319,7 +319,7 @@ fn a_restored_wait_returns_its_permit_in_the_tick_it_ends() {
     let restored = purge_and_reload_on_restart(&ctx, 1);
     assert_eq!(restored.len(), 1);
     let mut exec = HostExecutor::new(ctx.clone());
-    adopt_reloaded(&ctx, 1, &mut exec, &task.id);
+    adopt_reloaded(&ctx, 1, &mut exec, &task.id).unwrap();
     // 외부 완료로 회차가 끝나면 러너가 같은 tick 에 점유를 놓는다.
     exec.release_permit(&task.id);
     assert!(
@@ -395,5 +395,29 @@ fn the_runner_tick_returns_an_unwatched_budget_run_without_a_handle() {
     assert_eq!(state_of(&ctx, &task.id), TaskState::Running);
     rejudge_unwatched_budget_runs(&ctx, 1, &|_| false);
     assert!(matches!(state_of(&ctx, &task.id), TaskState::Failed { .. }));
+    assert!(runner_states(&ctx).is_empty());
+}
+
+/// 다시 판정할 때 handle 을 한 번만 읽는다. 그 뒤 읽기가 실패해도 점유와 예약을 돌려주고 회차도 실패로 끝낸다.
+#[test]
+fn a_rejudged_run_is_settled_with_the_handle_read_for_the_judgement() {
+    let faults = Arc::new(Faults::default().reading(HANDLE_KEY_PREFIX));
+    let (_td, ctx) = faulty(&faults);
+    let task = create(
+        &ctx,
+        serde_json::json!({"semaphore": {"name": "gpu"}, "resources": {"memory": "1Gi"}}),
+        true,
+    );
+    hold_gpu(&ctx, &task);
+    ledger(&ctx, |l| {
+        budget::runner_request(l, 1, &task.id, gib(1), &at(0));
+    });
+    Faults::arm(&faults.key_reads_passed, 1);
+    Faults::arm(&faults.key_reads, 1);
+    rejudge_unwatched_budget_runs(&ctx, 1, &|_| false);
+    Faults::arm(&faults.key_reads_passed, 0);
+    Faults::arm(&faults.key_reads, 0);
+    assert!(matches!(state_of(&ctx, &task.id), TaskState::Failed { .. }));
+    assert!(gpu_holders(&ctx).is_empty());
     assert!(runner_states(&ctx).is_empty());
 }

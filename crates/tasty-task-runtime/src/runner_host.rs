@@ -42,9 +42,11 @@ pub(crate) use clock::now_ms;
 use command_inputs::{substitute_lease_resource, substitute_task_outputs};
 use dispatch::DispatchFailure;
 pub(crate) use holding_warning::current_holding_warnings;
+#[cfg(test)]
+pub(crate) use holdings::budget_resumes_after_restart;
 pub(crate) use holdings::{
-    BudgetResume, budget_resumes_after_restart, own_lease, own_semaphore, release_own_holdings,
-    resumes_after_restart,
+    BudgetResume, budget_judgement, handle_resumes, holdings_to_adopt, own_lease, own_semaphore,
+    records_holdings, release_own_holdings, release_recorded,
 };
 pub(crate) use late_answer::DISPATCH_OUTCOME_UNKNOWN;
 #[cfg(all(test, unix))]
@@ -55,7 +57,9 @@ pub(crate) use report::{SharedReportLimits, append as report_append};
 pub(crate) use run_group::Termination;
 #[cfg(all(test, unix))]
 pub(crate) use run_group::lookup_faults;
-pub(crate) use run_stop::{RunProc, proc_of, process_of_record, stored_process};
+#[cfg(all(test, unix))]
+pub(crate) use run_stop::stored_process;
+pub(crate) use run_stop::{RunProc, is_preparing, proc_of, process_of_record};
 use ttl_renewal::Holding;
 #[cfg(all(test, unix))]
 pub(crate) use ttl_renewal::MIN_HOLDING_TTL_MS;
@@ -74,7 +78,7 @@ use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
 pub(crate) use store_keys::{
     HANDLE_KEY_PREFIX, handle_key, has_stored_handle, load_dispatch_handle,
-    load_dispatch_handle_in, run_result_key,
+    load_dispatch_handle_in, read_handle, run_result_key,
 };
 
 use tasty_ipc::host_call::{HostIpcInjector, InjectError, LateAnswer, LateDispatch};
@@ -235,9 +239,9 @@ pub(crate) struct HostExecutor {
     closing: agent_spawn::ClosingSessions,
     /// 실행 중인 전처리. 끝나면 본 작업을 시작한다.
     preprocesses: preprocess::PreprocessRuns,
-    /// 이 executor가 얻은 permit. 재시작 시 메모리 기록은 없어져 러너 시작 단계에서 저장된 holder를 정리한다.
+    /// 이 executor가 얻은 permit. 재시작 뒤에는 저장된 handle에 적힌 점유로 되살린다.
     held_permits: HashMap<TaskId, holdings::Held>,
-    /// 이 executor가 얻은 lease. 재시작 정리는 metadata.resource와 task ID holder로 찾은 Running 작업에 한정된다.
+    /// 이 executor가 얻은 lease. 재시작 뒤에는 저장된 handle에 적힌 점유로 되살린다.
     held_leases: HashMap<TaskId, holdings::Held>,
     /// workspace가 없는 handle도 삭제할 수 있도록 저장 시 task별 workspace를 기억한다.
     held_handles: HashMap<TaskId, u32>,
@@ -269,6 +273,8 @@ pub(crate) struct HostExecutor {
     /// task별 마지막 조회가 끝난 뒤의 다음 조회 시각. 결과나 응답은 공유하지 않는다.
     next_poll_ms: HashMap<TaskId, u64>,
     calls: HashMap<TaskId, tasty_agent::task::workflow::call::Progress>,
+    /// 저장된 결과나 기록을 읽지 못해 다음 조회를 기다리는 task.
+    unread: HashSet<TaskId>,
     /// 이 executor를 돌리는 러너의 정지 요청. tick이 dispatch 사이마다 읽는다.
     stop_signal: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// 러너가 끝날 때 띄운 프로세스를 기다리는 기한. 한 번 정하면 바꾸지 않는다.
@@ -301,6 +307,7 @@ impl HostExecutor {
             late: Default::default(),
             next_poll_ms: HashMap::new(),
             calls: HashMap::new(),
+            unread: HashSet::new(),
             stop_signal: None,
             stop_deadline: None,
         }
@@ -538,6 +545,7 @@ impl TaskExecutor for HostExecutor {
     fn release_permit(&mut self, task_id: &TaskId) {
         self.next_poll_ms.remove(task_id);
         self.calls.remove(task_id);
+        self.unread.remove(task_id);
         if self.withdraw_placement(task_id) {
             return;
         }
@@ -856,8 +864,8 @@ mod tests {
             PollOutcome::Done(r) => assert_eq!(r.exit_code, Some(0)),
             other => panic!("expected Done, got {other:?}"),
         }
-        let loaded =
-            load_run_result(&ctx, 1, &task.id, exec.run_procs[&task.id]).expect("persisted");
+        let loaded = load_run_result(&ctx, 1, &task.id, exec.run_procs[&task.id]);
+        let loaded = loaded.expect("read").expect("persisted");
         match loaded {
             PollOutcome::Done(r) => assert_eq!(r.exit_code, Some(0)),
             other => panic!("expected persisted Done, got {other:?}"),

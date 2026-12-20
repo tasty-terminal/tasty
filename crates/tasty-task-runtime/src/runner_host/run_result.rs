@@ -181,20 +181,20 @@ fn is_result_of(record: &serde_json::Value, proc: RunProc) -> bool {
 }
 
 /// `proc` 이 남긴 결과. PID 나 시작 시각이 다르면 같은 task 의 다른 실행이 남긴 결과라 쓰지 않는다. 시작
-/// 시각을 모르는 실행은 PID 만 본다.
+/// 시각을 모르는 실행은 PID 만 본다. 읽지 못하면 오류다.
 pub(crate) fn load_run_result(
     ctx: &RunnerContext,
     workspace_id: u32,
     task_id: &str,
     proc: RunProc,
-) -> Option<PollOutcome> {
+) -> tasty_agent::Result<Option<PollOutcome>> {
     let key = run_result_key(task_id);
     ctx.with_memory(move |mem| {
-        let entry = mem.get(&Scope::Workspace(workspace_id), &key).ok()??;
-        match entry.value {
-            MemoryValue::Json(v) if is_result_of(&v, proc) => run_outcome_from_value(&v),
+        let entry = mem.get(&Scope::Workspace(workspace_id), &key)?;
+        Ok(match entry.map(|entry| entry.value) {
+            Some(MemoryValue::Json(v)) if is_result_of(&v, proc) => run_outcome_from_value(&v),
             _ => None,
-        }
+        })
     })
 }
 

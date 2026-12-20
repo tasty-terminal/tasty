@@ -7,11 +7,12 @@ use tasty_agent::task::{Completion, TaskGraphSpec};
 use tasty_memory::{MemoryValue, PutOpts};
 use tasty_utils::local_path::LocalPathExt as _;
 
-use super::super::runner_host::{handle_value, postprocess_result_key, resumes_after_restart};
+use super::super::runner_host::{handle_value, postprocess_result_key};
 use super::*;
 use crate::runner_host::HostExecutor;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
+use tasty_agent::task::postprocess::PostprocessPhase;
 use tasty_agent::{Task, TaskResult};
 use tasty_memory::MemoryStore;
 use tasty_memory::testing::faults::{Faults, FaultyStore};
@@ -385,11 +386,7 @@ fn spawn_postprocess_like() -> (
 fn restarted_runner(ctx: &RunnerContext) -> RunnerLoop<HostExecutor> {
     let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
     for (task_id, handle) in purge_and_reload_on_restart(ctx, 1) {
-        if let Some(task) = load_task(ctx, 1, &task_id)
-            && ctx.with_store(|mem| resumes_after_restart(mem, 1, &task))
-        {
-            runner.executor.adopt_restored_run(1, &task);
-        }
+        restart_holders::adopt_reloaded(ctx, 1, &mut runner.executor, &task_id).unwrap();
         runner.running.insert(task_id, handle);
     }
     runner
@@ -397,7 +394,7 @@ fn restarted_runner(ctx: &RunnerContext) -> RunnerLoop<HostExecutor> {
 
 /// 실제 러너 시작 경로로 만든 runner.
 fn started_runner(ctx: &RunnerContext) -> RunnerLoop<HostExecutor> {
-    restored_runner(ctx, 1, Arc::new(AtomicBool::new(false)))
+    restored_runner(ctx, 1, Arc::new(AtomicBool::new(false))).0
 }
 
 fn use_faulty_store(ctx: &mut RunnerContext, faults: &Arc<Faults>) {
@@ -766,7 +763,12 @@ fn recovers_the_main_result_and_goes_on(permit_writes_fail: bool) {
 /// 몇 번째 읽기가 실패하는지를 바꿔 가며 모두 본다.
 #[test]
 fn one_failed_read_during_the_start_does_not_leave_the_permit_behind() {
-    for key in ["tasty.agent.typed_task.", HANDLE_KEY_PREFIX] {
+    for key in [
+        "tasty.agent.typed_task.",
+        "tasty.agent.run_result.",
+        HANDLE_KEY_PREFIX,
+    ] {
+        let mut missed = false;
         for passed in 0.. {
             let case = format!("{key} 읽기 {passed}번 뒤 실패");
             let (td, mut ctx) = fresh_ctx();
@@ -777,16 +779,22 @@ fn one_failed_read_during_the_start_does_not_leave_the_permit_behind() {
 
             Faults::arm(&faults.key_reads_passed, passed);
             Faults::arm(&faults.key_reads, 1);
-            let mut runner = started_runner(&ctx);
+            let (mut runner, mut unread) =
+                restored_runner(&ctx, 1, Arc::new(AtomicBool::new(false)));
             let failed = faults
                 .key_reads
                 .swap(0, std::sync::atomic::Ordering::SeqCst)
                 == 0;
             Faults::arm(&faults.key_reads_passed, 0);
-            // 실패한 읽기에 따라 이 러너가 회차를 이어받지 못할 수 있다. 그때는 다음 시작이 이어받는다.
-            if !runner.running.contains_key(JUDGE) {
-                runner = started_runner(&ctx);
-            }
+            // 시작할 때 이어받지 못한 회차는 같은 러너의 다음 tick 이 이어받는다.
+            let taken = runner.running.contains_key(JUDGE);
+            retry_unread(&ctx, 1, &mut runner, &mut unread);
+            assert!(!unread.is_left(), "{case}");
+            assert!(
+                runner.running.contains_key(JUDGE) || judge(&ctx).state.is_terminal(),
+                "{case}: 회차를 잊었다"
+            );
+            missed |= !taken;
             if !judge(&ctx).state.is_terminal() {
                 tick_until(&ctx, &mut runner, &case, || judge(&ctx).state.is_terminal());
             }
@@ -796,6 +804,7 @@ fn one_failed_read_during_the_start_does_not_leave_the_permit_behind() {
                 break;
             }
         }
+        assert!(missed, "{key}: 읽기 실패가 복원에 닿지 않았다");
     }
 }
 
@@ -838,7 +847,7 @@ fn an_unresumable_postprocess_fails_even_if_its_permit_could_not_be_returned() {
             "started={started}: {state:?}"
         );
         assert_eq!(gpu_holders(&ctx), vec![JUDGE.to_string()]);
-        settle::settle_unwatched_handles(&ctx, 1, &mut HashSet::new(), |_| false);
+        settle::settle_unwatched_handles(&ctx, 1, &mut Default::default(), |_| false);
         assert!(gpu_holders(&ctx).is_empty(), "started={started}");
         assert_eq!(runs(&log), 0, "started={started}");
     }

@@ -259,7 +259,7 @@ fn a_restored_wait_with_budget_demand_keeps_its_ttl_lease_after_a_restart() {
     let (mut exec, at) = executor(&ctx);
     let restored = super::purge_and_reload_on_restart(&ctx, 1);
     assert_eq!(restored.len(), 1);
-    super::restart_holders::adopt_reloaded(&ctx, 1, &mut exec, &id);
+    super::restart_holders::adopt_reloaded(&ctx, 1, &mut exec, &id).unwrap();
     exec.maintain();
     keep_ticking(&mut exec, &at, TTL_MS * 3, |now| {
         assert!(

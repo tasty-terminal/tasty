@@ -4,46 +4,68 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use tasty_agent::TaskId;
 use tasty_agent::runner::{DispatchHandle, RunnerLoop};
 
-use super::{purge_and_reload_on_restart, restart_holders, settle};
-use crate::runner_host::{HostExecutor, RunnerContext, stored_process};
+use super::{
+    Unread, judge_at_start, judge_left_runs, resettle_waiting_tasks, restart_holders, settle,
+};
+use crate::runner_host::{HostExecutor, RunnerContext};
 
-/// 남은 회차를 정리하고 복원한 러너.
+/// 남은 회차를 정리하고 복원한 러너와, 읽지 못해 아직 판정하지 못한 회차.
 pub(super) fn restored_runner(
     ctx: &RunnerContext,
     workspace_id: u32,
     stopping: Arc<AtomicBool>,
-) -> RunnerLoop<HostExecutor> {
+) -> (RunnerLoop<HostExecutor>, Unread) {
     ctx.task_waker_hub.forget_kept(workspace_id);
-    let reloaded = purge_and_reload_on_restart(ctx, workspace_id);
+    let mut unread = Unread::default();
+    let reloaded = judge_at_start(ctx, workspace_id, &mut unread);
     crate::budget::runner_presence(ctx, workspace_id, false);
     let executor = HostExecutor::new(ctx.clone()).with_stop_signal(stopping);
     let mut runner = RunnerLoop::new(executor);
-    for (task_id, handle) in reloaded {
-        // 앞 호스트의 전처리는 프로세스를 알아야 이어서 확인한다. 읽지 못했으면 점유를 남기고 다음 복원에
-        // 맡긴다.
-        let preparation = match &handle {
-            DispatchHandle::AwaitDispatchAnswer { .. } => {
-                let id = task_id.clone();
-                let proc = ctx.with_memory(move |mem| stored_process(mem, workspace_id, &id));
-                if proc.is_none() {
-                    tracing::warn!(
-                        "agent runner ws{workspace_id}: the preprocess record of {task_id} not read; its holdings stay until the next restore"
-                    );
-                    continue;
-                }
-                proc
-            }
-            _ => None,
-        };
-        restart_holders::adopt_reloaded(ctx, workspace_id, &mut runner.executor, &task_id);
-        if let Some(proc) = preparation {
-            runner.executor.restore_preparation(&task_id, proc);
-        }
-        runner.running.insert(task_id, handle);
+    take_over(ctx, workspace_id, &mut runner, reloaded, &mut unread);
+    (runner, unread)
+}
+
+/// 시작할 때 읽지 못한 회차를 다시 판정해 이어받는다. 남은 것이 없으면 저장소에 가지 않는다.
+pub(super) fn retry_unread(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    runner: &mut RunnerLoop<HostExecutor>,
+    unread: &mut Unread,
+) {
+    if !unread.is_left() {
+        return;
     }
-    runner
+    unread.judge_again();
+    let reloaded = judge_left_runs(ctx, workspace_id, unread, &|id| {
+        runner.running.contains_key(id)
+            || runner.spawned.contains_key(id)
+            || runner.executor.watches(id)
+    });
+    if unread.settles() {
+        resettle_waiting_tasks(ctx, workspace_id, unread);
+    }
+    take_over(ctx, workspace_id, runner, reloaded, unread);
+}
+
+/// 복원한 회차를 러너에 넘긴다. 점유를 넘겨받지 못한 회차는 시작하지 않고 `unread` 에 남긴다.
+fn take_over(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    runner: &mut RunnerLoop<HostExecutor>,
+    reloaded: Vec<(TaskId, DispatchHandle)>,
+    unread: &mut Unread,
+) {
+    for (task_id, handle) in reloaded {
+        let adopted =
+            restart_holders::adopt_reloaded(ctx, workspace_id, &mut runner.executor, &task_id);
+        match adopted {
+            Ok(()) => drop(runner.running.insert(task_id, handle)),
+            Err(error) => unread.run(workspace_id, &task_id, &error),
+        }
+    }
 }
 
 /// 러너를 끝낸다. 저장하지 못한 handle 은 프로세스를 끝내기 전에 저장한다. 기다리는 동안 호스트가

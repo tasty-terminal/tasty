@@ -322,6 +322,10 @@ impl tracing::Subscriber for Warnings {
 }
 
 fn warnings_in(f: impl FnOnce()) -> usize {
+    // 수신자가 하나뿐이면 tracing 은 처음 불린 로그 지점을 켤지를 부른 스레드의 수신자로 정한다. 다른 시험이 먼저
+    // 부르면 꺼진 채 남아 여기서 세지 못하므로, 수신자를 늘 둘 이상으로 둔다.
+    static OTHER: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
+    OTHER.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
     let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     tracing::subscriber::with_default(Warnings(seen.clone()), f);
     seen.load(std::sync::atomic::Ordering::SeqCst)
@@ -396,4 +400,30 @@ fn an_unwatched_handle_that_cannot_be_settled_is_warned_about_once() {
     Faults::arm(&faults.key_writes, 0);
     settle();
     assert_eq!(left(&ctx, &task.id), (0, false, false));
+}
+
+/// task 의 상태를 계속 읽지 못하면 tick 마다 다시 읽고, 경고는 처음 한 번만 남긴다.
+#[test]
+fn a_state_that_keeps_failing_to_read_is_warned_about_once() {
+    let faults = Arc::new(Faults::default().reading("tasty.agent.task."));
+    let ctx = ctx(&faults);
+    let task = running(&ctx);
+    drop(watching(&ctx, &task));
+    set_state(&ctx, &task.id, TaskState::Cancelled);
+    let mut unreturned = Default::default();
+    Faults::arm(&faults.key_reads, u32::MAX);
+    let warnings = warnings_in(|| {
+        for _ in 0..5 {
+            crate::runner_thread::settle::settle_unwatched_handles(
+                &ctx,
+                1,
+                &mut unreturned,
+                |_| false,
+            );
+        }
+    });
+    let reads = u32::MAX - faults.key_reads.load(std::sync::atomic::Ordering::SeqCst);
+    Faults::arm(&faults.key_reads, 0);
+    assert_eq!((reads, warnings), (5, 1));
+    assert_eq!(left(&ctx, &task.id), (1, true, true));
 }

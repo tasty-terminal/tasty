@@ -222,7 +222,8 @@ fn exercise_native_stall(site: &str, entry: &str) {
     #[cfg(target_os = "linux")]
     if let Some(window) = window {
         use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt};
-        let (conn, _) = x11rb::connect(None).unwrap();
+        let display = super::common::spawn_diag::child_display();
+        let (conn, _) = x11rb::connect(display.as_deref()).unwrap();
         let geometry = conn.get_geometry(window).unwrap().reply().unwrap();
         conn.configure_window(
             window,

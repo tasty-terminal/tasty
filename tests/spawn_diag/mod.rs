@@ -1756,6 +1756,16 @@ fn unspecified_display_message() -> String {
     )
 }
 
+/// GUI 자식이 쓰는 X 서버의 이름. 자식의 창을 시험이 직접 다룰 때 이 서버에 연결한다. 부모의 디스플레이를
+/// 상속하면 없다. 그때는 `DISPLAY`가 가리키는 서버다.
+pub fn child_display() -> Option<String> {
+    let declared = std::env::var(DISPLAY_ENV).ok();
+    match display_policy(display_required(), declared.as_deref()) {
+        DisplayPolicy::Pin(display) => Some(display),
+        _ => None,
+    }
+}
+
 /// Pin은 DISPLAY를 설정하고 WAYLAND_DISPLAY를 제거한다. WAYLAND_SOCKET 등 다른 환경값까지 제거하지는 않는다.
 pub fn apply_display_policy(command: &mut std::process::Command) {
     match display_policy(

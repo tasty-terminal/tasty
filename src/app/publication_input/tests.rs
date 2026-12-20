@@ -177,3 +177,15 @@ fn motion_of_different_windows_stays_separate() {
     }
     assert_eq!(replayed(&mut queue), [Some(1.0), Some(2.0), Some(3.0)]);
 }
+
+/// 로그에 남기는 이벤트 이름에는 입력한 글자가 들어가지 않는다.
+#[test]
+fn a_window_event_is_named_without_its_content() {
+    for (event, name) in [
+        (WindowEvent::Ime(Ime::Commit("secret".into())), "Ime"),
+        (WindowEvent::Focused(true), "Focused"),
+        (WindowEvent::RedrawRequested, "RedrawRequested"),
+    ] {
+        assert_eq!(super::window_event_name(&event), name);
+    }
+}

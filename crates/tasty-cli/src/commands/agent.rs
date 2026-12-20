@@ -723,8 +723,8 @@ pub enum AgentCommands {
     ///
     /// Without `--ttl-ms` the lease never expires and only `lease-release` with
     /// the same holder id frees it, so a holder that dies keeps the resource. The
-    /// restart cleanup does not cover that case — it only releases leases a
-    /// running task holds under its own task id.
+    /// restart cleanup does not cover that case — it only returns leases
+    /// that a task run acquired.
     LeaseAcquire {
         /// Workspace id (focus-independent — required).
         #[arg(long = "workspace", visible_alias = "workspace-id")]

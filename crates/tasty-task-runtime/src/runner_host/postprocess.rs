@@ -210,11 +210,20 @@ impl HostExecutor {
             let task = self
                 .ctx
                 .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id));
-            let Ok(task) = task else {
-                return PollOutcome::Active;
+            let (task_id, handle) = (
+                task_id.clone(),
+                DispatchHandle::PostprocessProcess { pid, run },
+            );
+            let judged = task.and_then(|task| {
+                task.map_or(Ok(None), |task| {
+                    restored_handle(&self.ctx, ws, &task, &handle, restored)
+                })
+            });
+            let judged = match judged {
+                Ok(judged) => judged,
+                Err(error) => return self.wait_unread(&task_id, "postprocess report", &error),
             };
-            let handle = DispatchHandle::PostprocessProcess { pid, run };
-            match task.and_then(|task| restored_handle(&self.ctx, ws, &task, &handle, restored)) {
+            match judged {
                 Some(DispatchHandle::PostprocessProcess { .. }) => return PollOutcome::Active,
                 Some(DispatchHandle::PostprocessResolved(report))
                     if report.cause() != Some(PostprocessCause::OutcomeUnknown) =>
@@ -246,7 +255,6 @@ impl HostExecutor {
         attempt_id: &str,
         run: u32,
     ) -> DispatchHandle {
-        self.adopt_missed_holdings(task);
         let ws = task.workspace_id;
         let resolved = |report: PostprocessReport| DispatchHandle::PostprocessResolved(report);
         let (seq, id, attempt) = (
@@ -412,28 +420,26 @@ fn persist_report(
     }
 }
 
+/// 그 실행의 저장된 보고. 없으면 `None` 이고 읽지 못하면 오류다.
 fn load_report(
     ctx: &RunnerContext,
     workspace_id: u32,
     task_id: &str,
     attempt_id: &str,
     run: u32,
-) -> Option<PostprocessReport> {
+) -> tasty_agent::Result<Option<PostprocessReport>> {
     let key = postprocess_result_key(task_id);
-    let value = ctx.with_memory(move |mem| {
-        mem.get(&Scope::Workspace(workspace_id), &key)
-            .ok()
-            .flatten()
-            .map(|e| e.value)
+    let entry = ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
+        Ok(mem.get(&Scope::Workspace(workspace_id), &key)?)
     })?;
-    let MemoryValue::Json(v) = value else {
-        return None;
+    let Some(MemoryValue::Json(mut v)) = entry.map(|entry| entry.value) else {
+        return Ok(None);
     };
     if v.get("attempt_id").and_then(|a| a.as_str()) != Some(attempt_id) {
-        return None;
+        return Ok(None);
     }
-    let report: PostprocessReport = serde_json::from_value(v.get("report")?.clone()).ok()?;
-    (report.run == run).then_some(report)
+    let report = serde_json::from_value::<PostprocessReport>(v["report"].take()).ok();
+    Ok(report.filter(|report| report.run == run))
 }
 
 pub(crate) fn evict_postprocess_result(ctx: &RunnerContext, workspace_id: u32, task_id: &str) {
@@ -454,17 +460,21 @@ pub(crate) fn evict_postprocess_result(ctx: &RunnerContext, workspace_id: u32, t
 /// 증거가 아니므로 쓰지 않는다. 어느 쪽이든 재시작한 호스트는 그 출력을 받을 수 없다.
 ///
 /// 시간 초과나 취소로 멈춘 실행의 보고가 저장됐어도 그 handle 이 가리키는 묶음이 비지 않았으면 그 handle 로
-/// 기다린다.
+/// 기다린다. 보고를 읽지 못하면 오류다. 그때는 끝났다고 판정하지 않는다.
 pub(crate) fn restored_handle(
     ctx: &RunnerContext,
     workspace_id: u32,
     task: &Task,
     stored: &DispatchHandle,
     proc: Option<RunProc>,
-) -> Option<DispatchHandle> {
-    let attempt = task.attempt.as_ref()?;
-    let progress = attempt.postprocess.as_ref()?;
-    match progress.phase {
+) -> tasty_agent::Result<Option<DispatchHandle>> {
+    let Some(attempt) = &task.attempt else {
+        return Ok(None);
+    };
+    let Some(progress) = &attempt.postprocess else {
+        return Ok(None);
+    };
+    Ok(match progress.phase {
         PostprocessPhase::Pending { run, not_before_ms } => {
             Some(DispatchHandle::PostprocessPending { run, not_before_ms })
         }
@@ -474,16 +484,16 @@ pub(crate) fn restored_handle(
                     && matches!(stored, DispatchHandle::PostprocessProcess { pid, run: of }
                         if *pid == p.pid && *of == run)
             });
-            if let Some(report) = load_report(ctx, workspace_id, &task.id, &attempt.id, run) {
+            if let Some(report) = load_report(ctx, workspace_id, &task.id, &attempt.id, run)? {
                 let waits = was_stopped(&report) && proc.is_some_and(|p| !p.has_ended());
-                return Some(if waits {
+                return Ok(Some(if waits {
                     stored.clone()
                 } else {
                     DispatchHandle::PostprocessResolved(report)
-                });
+                }));
             }
             if proc.is_some_and(|p| p.is_running()) {
-                return Some(stored.clone());
+                return Ok(Some(stored.clone()));
             }
             Some(DispatchHandle::PostprocessResolved(
                 PostprocessReport::failed(
@@ -495,7 +505,7 @@ pub(crate) fn restored_handle(
             ))
         }
         PostprocessPhase::Finished { .. } => None,
-    }
+    })
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

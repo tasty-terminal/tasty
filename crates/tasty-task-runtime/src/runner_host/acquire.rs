@@ -182,7 +182,7 @@ impl HostExecutor {
         Ok(Some(acquired))
     }
 
-    fn held(&mut self, kind: Holding) -> &mut HashMap<TaskId, Held> {
+    pub(super) fn held(&mut self, kind: Holding) -> &mut HashMap<TaskId, Held> {
         match kind {
             Holding::Permit => &mut self.held_permits,
             Holding::Lease => &mut self.held_leases,

@@ -5,12 +5,10 @@ use std::sync::atomic::AtomicU64;
 
 use serde_json::Value;
 use tasty_agent::{TaskId, TaskState, TaskStore};
-use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
+use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 
-use super::{
-    HANDLE_ATTEMPT_FIELD, HostExecutor, handle_key, network, process_of_record,
-    release_own_holdings,
-};
+use super::holdings::{put_handle, release_recorded};
+use super::{HANDLE_ATTEMPT_FIELD, HostExecutor, handle_key, network, process_of_record};
 use crate::task_waker::StartingTask;
 
 /// 저장하지 못한 handle.
@@ -23,20 +21,15 @@ pub(super) struct Unsaved {
 }
 
 impl HostExecutor {
-    /// handle 값을 저장한다. 저장하지 못했으면 값을 남겨 다음 tick 에 다시 저장한다.
+    /// handle 값을 얻은 점유와 함께 저장한다. 저장하지 못했으면 값을 남겨 다음 tick 에 다시 저장한다.
     pub(super) fn save_handle(&mut self, ws: u32, task_id: &TaskId, value: MemoryValue) {
         let starting = self.ctx.task_waker_hub.begin_start(ws, task_id);
         self.unsaved_handles.remove(task_id);
-        let (key, put) = (handle_key(task_id), value.clone());
-        let saved = self.ctx.with_memory(move |mem| {
-            mem.put(
-                HOST_OWNER,
-                &Scope::Workspace(ws),
-                &key,
-                &put,
-                &PutOpts::default(),
-            )
-        });
+        let value = self.with_holdings(task_id, value);
+        let (id, put) = (task_id.clone(), value.clone());
+        let saved = self
+            .ctx
+            .with_memory(move |mem| put_handle(mem, ws, &id, &put));
         if let Err(e) = saved {
             tracing::warn!(
                 "persist handle {task_id}: {e}; saving it again on later ticks, and until then a host exit leaves no record of this run"
@@ -121,7 +114,7 @@ fn save_if_needed(
         attempt.is_none_or(|of| task.attempt.as_ref().is_some_and(|now| now.id == of))
     });
     if runs_this || process_of_record(handle).is_some_and(|proc| !proc.has_ended()) {
-        mem.put(HOST_OWNER, &scope, &key, value, &PutOpts::default())?;
+        put_handle(mem, ws, id, value)?;
         return Ok(true);
     }
     // 러너가 도는 동안의 점유는 이 task 를 놓는 tick 이 돌려준다.
@@ -129,7 +122,7 @@ fn save_if_needed(
         && running.is_none()
         && let Some(task) = &task
     {
-        release_own_holdings(mem, ws, task)?;
+        release_recorded(mem, ws, task, handle)?;
     }
     Ok(last)
 }

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 
+use tasty_agent::runner::completion_retryable;
 use tasty_agent::task::TaskId;
 
 use crate::task_waker::TaskWakerHub;
@@ -33,6 +34,31 @@ struct HookWait {
     owner: Option<HookWaitOwner>,
     /// 훅을 건 회차. 늦게 온 훅이 다음 회차를 끝내지 않게 완료 보고에 싣는다.
     attempt: Option<String>,
+    /// 기한이 지났지만 task 를 읽지 못해 다음 검사로 미뤘다.
+    unread: bool,
+}
+
+/// 복원한 대기의 시간 초과를 기록하지 못했을 때, 다음 검사에서 같은 보고를 다시 내면 기록될 수 있는가. 보고가
+/// 받아들여지지 않는 오류([`completion_retryable`] 이 거짓)와, 다시 내도 같은 값이라 같은 오류가 나는 저장 오류(값이
+/// 한도를 넘음, 다른 소유자의 키, 잘못된 키·scope·소유자·형식)는 아니다. 저장소 한도 초과(`QuotaExceeded`)는
+/// 공간이 생기면 기록되므로 다시 낸다.
+///
+/// 러너의 일반 완료 경로는 [`completion_retryable`] 을 그대로 쓴다. 그 경로는 줄일 수 없는 큰 보고도 보관해 다시
+/// 내며 회차를 놓지 않는다.
+pub(crate) fn timeout_may_be_recorded_later(e: &tasty_agent::AgentError) -> bool {
+    use tasty_memory::MemoryError as M;
+    let unchanged = matches!(
+        e,
+        tasty_agent::AgentError::Memory(
+            M::ValueTooLarge { .. }
+                | M::OwnedByOther { .. }
+                | M::InvalidKey(_)
+                | M::InvalidScope(_)
+                | M::InvalidOwner(_)
+                | M::InvalidContentType(_)
+        )
+    );
+    completion_retryable(e) && !unchanged
 }
 
 /// A global sweep can run in another engine; fallback IDs and notifications retain their owner.
@@ -48,6 +74,7 @@ pub(crate) struct ExpiredWait {
     pub(crate) attempt: Option<String>,
     /// 재시작 뒤 기한만 복원한 대기다. 그 사이 외부 보고로 끝났을 수 있다.
     pub(crate) restored: bool,
+    unread: bool,
 }
 
 /// 훅으로 찾은 대기 하나.
@@ -133,6 +160,7 @@ impl HookTaskWaits {
                 deadline,
                 owner: Some(owner),
                 attempt,
+                unread: false,
             },
         );
     }
@@ -161,8 +189,43 @@ impl HookTaskWaits {
                 deadline,
                 owner,
                 attempt,
+                unread: false,
             },
         );
+    }
+
+    /// 기한이 지난 복원 대기의 task 를 읽거나 그 실패를 기록하지 못했다. 다음 검사에서 다시 회수하도록 되돌려
+    /// 놓는다. 그 사이 새 회차가 훅을 걸었으면 그 대기가 task 를 대표한다. 경고는 처음 미룰 때만 남긴다.
+    pub(crate) fn judge_later(&self, wait: ExpiredWait, error: &dyn std::fmt::Display) {
+        let (workspace, task) = (wait.workspace, wait.task);
+        if wait.unread {
+            tracing::debug!(%error, "agent task {task} (ws {workspace}): expired push wait still not judged");
+        } else {
+            tracing::warn!(%error, "agent task {task} (ws {workspace}): expired push wait not judged; its task is read again later");
+        }
+        let mut guard = tasty_utils::poison::recover_mutex(
+            self.inner.lock(),
+            HOOK_WAIT_WHAT,
+            &HOOK_WAIT_POISONED,
+        );
+        let hooked = guard
+            .by_hook
+            .values()
+            .any(|wait| wait.workspace == workspace && wait.task == task);
+        if hooked {
+            return;
+        }
+        guard
+            .restored
+            .entry((workspace, task.clone()))
+            .or_insert(HookWait {
+                workspace,
+                task,
+                deadline: 0,
+                owner: wait.owner,
+                attempt: wait.attempt,
+                unread: true,
+            });
     }
 
     /// deadline <= now_ms인 항목을 락 안에서 제거한다. 여러 러너가 호출해도 중복 회수하지 않는다.
@@ -209,6 +272,7 @@ impl HookTaskWaits {
                 owner: wait.owner,
                 attempt: wait.attempt,
                 restored,
+                unread: wait.unread,
             })
             .collect()
     }

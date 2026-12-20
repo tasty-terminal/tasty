@@ -209,6 +209,16 @@ impl DeferredEvent {
     }
 }
 
+/// Variant name of a window event for logs. Key and IME events carry typed text, so only the name is
+/// taken from their debug output.
+#[cfg(feature = "gui")]
+pub(crate) fn window_event_name(event: &winit::event::WindowEvent) -> String {
+    let mut name = format!("{event:?}");
+    let end = name.find(|c: char| !c.is_ascii_alphanumeric());
+    name.truncate(end.unwrap_or(name.len()));
+    name
+}
+
 impl DeferredEvent {
     fn merge_wake(&mut self, _other: &Self) {
         #[cfg(feature = "gui")]
@@ -509,6 +519,9 @@ impl crate::app::App {
                     AppEvent::CreateWindow(_, Some(completion))
                     | AppEvent::Display(_, Some(completion)),
                 ) => completion.reply_err(code, refusal),
+                DeferredEvent::App(AppEvent::IdentifyDone { run, .. }) => {
+                    crate::file::dispatch::fail_run(run, refusal);
+                }
                 DeferredEvent::App(AppEvent::PluginWindow(id)) => {
                     self.refuse_queued_plugin_window(id, code, refusal.into());
                 }

@@ -224,7 +224,7 @@ impl Waiting {
 
     /// 앞 호스트가 남긴 전처리를 복원한 러너.
     fn restored(&self) -> RunnerLoop<HostExecutor> {
-        super::super::restored_runner(&self.ctx, 1, Arc::new(AtomicBool::new(false)))
+        super::super::restored_runner(&self.ctx, 1, Arc::new(AtomicBool::new(false))).0
     }
 
     /// 점유가 풀렸는가. 풀렸으면 그때 전처리 프로세스는 이미 없어야 한다.

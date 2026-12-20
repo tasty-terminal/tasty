@@ -288,7 +288,7 @@ fn a_placed_run_cancelled_before_its_first_poll_keeps_the_permit() {
     let restored = purge_and_reload_on_restart(&ctx, 1);
     assert_eq!(restored.len(), 1);
     let mut exec = HostExecutor::new(ctx.clone());
-    super::adopt_reloaded(&ctx, 1, &mut exec, &id);
+    super::adopt_reloaded(&ctx, 1, &mut exec, &id).unwrap();
     cancel(&ctx, &id);
     exec.release_permit(&id);
     assert_eq!(gpu_holders(&ctx), vec![id.clone()]);

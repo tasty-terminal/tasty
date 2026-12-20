@@ -6,33 +6,36 @@
 mod attempt_tests;
 mod completion_reports;
 mod lifetime;
+mod reload_report;
 mod restart_holders;
 pub(crate) mod settle;
 mod task_gc;
+mod unread;
 use completion_reports::CompletionReports;
 pub(crate) use lifetime::end_runner;
-use lifetime::restored_runner;
+use lifetime::{restored_runner, retry_unread};
+use reload_report::finalize_precise_tasks;
 pub(crate) use settle::{settle_ended_task, settle_ended_tasks_in_background, stored_handle_ids};
+use unread::Unread;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use tasty_agent::runner::{DispatchHandle, completion_retryable, shrink_too_large_completion};
+use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::Completion;
 use tasty_agent::{TaskId, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
 
 use super::runner_host::{
-    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, evict_run_result,
-    handle_key, load_run_result, lost_by_restart, proc_of, process_of_record,
-    restored_postprocess_handle,
+    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, handle_key,
+    load_run_result, lost_by_restart, proc_of, process_of_record, restored_postprocess_handle,
 };
 use tasty_agent::runner::PollOutcome;
-use tasty_agent::task::postprocess::{PostprocessCause, PostprocessPhase};
+use tasty_agent::task::postprocess::PostprocessCause;
 
 // The join slot only transfers an owned handle; recovery never treats a missing handle as joined.
 static JOIN_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
@@ -517,9 +520,12 @@ fn now_ms() -> u64 {
 /// ShellProcess는 PID가 없을 때만 저장된 종료 결과를 확인한다. PID 생존은 같은 자식임을 보장하지 않는다.
 /// PolledDispatch·BarrierPoll은 복원하며 즉시 완료 handle은 삭제 대상으로 본다.
 /// AwaitExternal은 reload 당시 만료됐으면 실패 처리하고, 미만료면 복원하면서 기한을 공유 대기에 다시 건다.
-pub(crate) fn reload_persistent_handles(
+/// 읽지 못한 회차는 handle 과 점유를 남기고 `unread` 에 적는다.
+fn reload_handles(
     ctx: &RunnerContext,
     workspace_id: u32,
+    unread: &mut Unread,
+    watched: &dyn Fn(&TaskId) -> bool,
 ) -> Vec<(TaskId, DispatchHandle)> {
     let now = now_ms();
     let scope = Scope::Workspace(workspace_id);
@@ -529,7 +535,11 @@ pub(crate) fn reload_persistent_handles(
             prefix: Some(HANDLE_KEY_PREFIX.to_string()),
             ..Default::default()
         };
-        mem.list(&listed, &opts).unwrap_or_default()
+        mem.list(&listed, &opts)
+    });
+    let entries = entries.unwrap_or_else(|error| {
+        unread.list(workspace_id, "handles", &error);
+        Vec::new()
     });
     let mut alive: Vec<(TaskId, DispatchHandle)> = Vec::new();
     let mut dead: Vec<(TaskId, Option<String>, String)> = Vec::new();
@@ -538,6 +548,10 @@ pub(crate) fn reload_persistent_handles(
     let mut precise: Vec<(TaskId, Option<String>, PollOutcome)> = Vec::new();
 
     for e in entries {
+        let id = e.key.strip_prefix(HANDLE_KEY_PREFIX).unwrap_or(&e.key);
+        if !unread.judges(&id.to_string(), watched) {
+            continue;
+        }
         match classify_persisted_handle(ctx, workspace_id, now, e) {
             HandleClassification::Alive(task_id, handle) => alive.push((task_id, handle)),
             HandleClassification::AwaitingExternal(task_id, attempt, handle) => {
@@ -547,8 +561,8 @@ pub(crate) fn reload_persistent_handles(
             HandleClassification::Dead(task_id, attempt, err) => dead.push((task_id, attempt, err)),
             HandleClassification::Stale(task_id) => stale.push(task_id),
             HandleClassification::Left => {}
-            HandleClassification::Unread(task_id) => {
-                tracing::warn!("agent runner ws{workspace_id}: task {task_id} unread, handle kept")
+            HandleClassification::Unread(task_id, error) => {
+                unread.run(workspace_id, &task_id, &error);
             }
             HandleClassification::NotRunning(task) => settled.push(*task),
             HandleClassification::Precise(task_id, attempt, outcome) => {
@@ -561,13 +575,13 @@ pub(crate) fn reload_persistent_handles(
     for task in &settled {
         settle_ended_task(ctx, workspace_id, task);
     }
-    restart_holders::mark_dead_tasks(ctx, workspace_id, &scope, now, &dead);
+    restart_holders::mark_dead_tasks(ctx, workspace_id, now, &dead, unread);
     alive.extend(finalize_precise_tasks(
         ctx,
         workspace_id,
-        &scope,
         now,
         &precise,
+        unread,
     ));
 
     if !alive.is_empty()
@@ -595,8 +609,8 @@ enum HandleClassification {
     AwaitingExternal(TaskId, Option<String>, DispatchHandle),
     Dead(TaskId, Option<String>, String),
     Stale(TaskId),
-    /// task 를 읽지 못했다. handle 을 지우지 않고 다음 복원·정리가 다시 판정한다.
-    Unread(TaskId),
+    /// task 나 저장된 결과를 읽지 못했다. handle 을 지우지 않고 다시 판정한다.
+    Unread(TaskId, tasty_agent::AgentError),
     /// handle 이 남았는데 task 는 이미 Running 이 아니다(러너가 꺼진 동안 취소 등). 남은 프로세스를
     /// 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 자기 id 로 쥔 점유도 반환한다
     /// ([`settle_ended_task`]). 반환할 러너가 그때 없었기 때문이다.
@@ -638,14 +652,10 @@ fn classify_persisted_handle(
 
     // task 가 없으면 handle 만 지운다. 읽지 못하면 handle 을 남겨 다음 판정에 맡긴다. Running 이
     // 아니면 쥔 점유도 반환한다.
-    let (seq, id) = (ctx.agent_seq.clone(), task_id.clone());
-    let read = ctx.with_memory(move |mem| {
-        Some(TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id))
-    });
-    let task = match read {
-        Some(Ok(Some(task))) => task,
+    let task = match read_task(ctx, workspace_id, &task_id) {
+        Ok(Some(task)) => task,
         // 지워진 task 라도 맡은 머신에 실행이 남았으면 회수를 마친 쪽이 handle 을 지운다.
-        Some(Ok(None))
+        Ok(None)
             if crate::runner_host::network::withdraw::takes_over(
                 ctx,
                 workspace_id,
@@ -655,15 +665,19 @@ fn classify_persisted_handle(
         {
             return HandleClassification::Left;
         }
-        Some(Ok(None)) => return HandleClassification::Stale(task_id),
-        _ => return HandleClassification::Unread(task_id),
+        Ok(None) => return HandleClassification::Stale(task_id),
+        Err(error) => return HandleClassification::Unread(task_id, error),
     };
     crate::runner_host::network::move_place_to_handle(ctx, workspace_id, &task, &record);
     if !matches!(task.state, TaskState::Running) {
         return HandleClassification::NotRunning(Box::new(task));
     }
     // 본 작업을 마친 후처리 단계는 저장된 handle 이 아니라 회차의 진행으로 복원한다.
-    if let Some(h) = restored_postprocess_handle(ctx, workspace_id, &task, &handle, proc) {
+    let restored = match restored_postprocess_handle(ctx, workspace_id, &task, &handle, proc) {
+        Ok(restored) => restored,
+        Err(error) => return HandleClassification::Unread(task_id, error),
+    };
+    if let Some(h) = restored {
         // 결과 불명은 다시 실행하지 않는 종결이라 Run 의 결과 불명처럼 지금 확정하고 점유를 반환한다.
         // 저장된 보고는 재시도로 이어질 수 있어 러너가 처리한다.
         if let DispatchHandle::PostprocessResolved(report) = &h
@@ -686,22 +700,18 @@ fn classify_persisted_handle(
                     .task_waker_hub
                     .is_collecting(workspace_id, &task_id, *pid)
             {
-                HandleClassification::Alive(task_id, handle)
-            } else if let Some(outcome) =
-                load_run_result(ctx, workspace_id, &task_id, proc_of(*pid, proc))
-            {
-                HandleClassification::Precise(task_id, attempt, outcome)
-            } else {
+                return HandleClassification::Alive(task_id, handle);
+            }
+            let outcome = match load_run_result(ctx, workspace_id, &task_id, proc_of(*pid, proc)) {
+                Ok(Some(outcome)) => outcome,
                 // 저장된 종료 결과가 없으면 그 종료 코드를 받을 방법이 없다(부모가 아니다). 실패로
                 // 꾸미지 않고 결과 불명으로 둔다.
-                HandleClassification::Precise(
-                    task_id,
-                    attempt,
-                    PollOutcome::Lost(format!(
-                        "{RUN_RESULT_LOST}: pid {pid} ended before the runner resumed watching it and no exit status was saved"
-                    )),
-                )
-            }
+                Ok(None) => PollOutcome::Lost(format!(
+                    "{RUN_RESULT_LOST}: pid {pid} ended before the runner resumed watching it and no exit status was saved"
+                )),
+                Err(error) => return HandleClassification::Unread(task_id, error),
+            };
+            HandleClassification::Precise(task_id, attempt, outcome)
         }
         // 비영속 hook 매핑은 사라졌으므로 저장된 기한으로 만료를 판단한다. 옛 누락 필드는 0이다.
         DispatchHandle::AwaitExternal { deadline_ms, .. } if *deadline_ms <= now => {
@@ -790,114 +800,19 @@ fn evict_stale_handles(ctx: &RunnerContext, scope: &Scope, stale: &[TaskId]) {
     });
 }
 
-/// 재시작 복구의 완료 보고를 기록한 결과.
-enum ReloadReport {
-    /// 기록했다. 후처리가 남았으면 task 는 아직 Running 이다.
-    Recorded(Box<tasty_agent::Task>),
-    /// 받아들여지지 않았다. 다시 내도 같아 handle 을 지운다.
-    Rejected,
-    /// 기록하지 못했다. 다음 reload 가 다시 보고하도록 handle 을 남긴다.
-    Kept,
-}
-
-/// 재시작 복구의 완료 보고를 기록한다.
-fn record_reload_completion(
+/// 저장된 task. 없으면 `None` 이고 읽지 못하면 오류다.
+fn read_task(
     ctx: &RunnerContext,
     workspace_id: u32,
-    task_id: &TaskId,
-    completion: Completion,
-    now: u64,
-) -> ReloadReport {
-    match ctx.complete_task(workspace_id, task_id, completion.clone(), now) {
-        Ok(receipt) => ReloadReport::Recorded(Box::new(receipt.task)),
-        Err(e) if let Some(shrunk) = shrink_too_large_completion(&e, &completion) => {
-            tracing::warn!(
-                "reload completion for {task_id} too large to record, settling it as a failure: {e}"
-            );
-            record_reload_completion(ctx, workspace_id, task_id, shrunk, now)
-        }
-        Err(e) => reload_completion_unrecorded(task_id, &e),
-    }
-}
-
-/// 기록하지 못한 재시작 복구 보고.
-fn reload_completion_unrecorded(task_id: &TaskId, e: &tasty_agent::AgentError) -> ReloadReport {
-    if completion_retryable(e) {
-        tracing::warn!("reload completion for {task_id} not recorded; kept for retry: {e}");
-        ReloadReport::Kept
-    } else {
-        tracing::warn!("reload completion for {task_id} rejected: {e}");
-        ReloadReport::Rejected
-    }
-}
-
-fn evict_handle(ctx: &RunnerContext, scope: &Scope, task_id: &TaskId) {
-    let (scope, key) = (scope.clone(), handle_key(task_id));
-    ctx.with_memory(move |mem| {
-        mem.delete(HOST_OWNER, &scope, &key, None)
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "failed to evict a finished task handle; reload will retry");
-            });
-    });
-}
-
-/// 결과를 확정하고 점유를 반환한다. 본 작업의 결과를 기록한 뒤 후처리가 남은 회차는 점유와 handle 을 남기고,
-/// 러너가 이어 갈 handle 을 돌려준다.
-fn finalize_precise_tasks(
-    ctx: &RunnerContext,
-    workspace_id: u32,
-    scope: &Scope,
-    now: u64,
-    precise: &[(TaskId, Option<String>, PollOutcome)],
-) -> Vec<(TaskId, DispatchHandle)> {
-    let mut resumed = Vec::new();
-    for (task_id, attempt, outcome) in precise {
-        let completion = match outcome {
-            PollOutcome::Done(r) => Completion::succeeded(attempt.clone(), r.clone()),
-            PollOutcome::Failed(err) => Completion::failed(attempt.clone(), err.clone()),
-            PollOutcome::Exited(r) => Completion::exited(attempt.clone(), r.clone()),
-            PollOutcome::Lost(reason) => Completion::lost(attempt.clone(), reason.clone()),
-            PollOutcome::Postprocessed(r) => Completion::postprocessed(attempt.clone(), r.clone()),
-            // 저장된 결과가 종결이 아니면 이전처럼 handle 만 지운다.
-            PollOutcome::Active => {
-                evict_handle(ctx, scope, task_id);
-                continue;
-            }
-        };
-        // 확정 전의 task 가 쥔 점유. 부팅 정리가 이 회차의 점유를 남겨 두었으므로(살아 있었을
-        // 수 있는 Run) 끝난 것을 확인한 지금 반환한다.
-        let held = load_task(ctx, workspace_id, task_id);
-        let recorded = record_reload_completion(ctx, workspace_id, task_id, completion, now);
-        if matches!(recorded, ReloadReport::Kept) {
-            continue;
-        }
-        evict_run_result(ctx, workspace_id, task_id);
-        if let ReloadReport::Recorded(task) = recorded
-            && let Some(PostprocessPhase::Pending { run, not_before_ms }) = pending_phase(&task)
-        {
-            let next = DispatchHandle::PostprocessPending { run, not_before_ms };
-            resumed.push((task_id.clone(), next));
-        } else if restart_holders::release_reloaded_holdings(ctx, workspace_id, task_id, held) {
-            evict_handle(ctx, scope, task_id);
-        }
-    }
-    resumed
-}
-
-/// Running 인 회차가 기다리는 후처리 단계.
-fn pending_phase(task: &tasty_agent::Task) -> Option<PostprocessPhase> {
-    let progress = task.attempt.as_ref()?.postprocess.as_ref()?;
-    (matches!(task.state, TaskState::Running)).then_some(progress.phase)
-}
-
-fn load_task(ctx: &RunnerContext, workspace_id: u32, task_id: &str) -> Option<tasty_agent::Task> {
+    task_id: &str,
+) -> tasty_agent::Result<Option<tasty_agent::Task>> {
     let (seq, id) = (ctx.agent_seq.clone(), task_id.to_string());
-    ctx.with_memory(move |mem| {
-        TaskStore::new(mem, HOST_OWNER, seq.as_ref())
-            .get(workspace_id, &id)
-            .ok()
-            .flatten()
-    })
+    ctx.with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id))
+}
+
+#[cfg(all(test, unix))]
+fn load_task(ctx: &RunnerContext, workspace_id: u32, task_id: &str) -> Option<tasty_agent::Task> {
+    read_task(ctx, workspace_id, task_id).unwrap()
 }
 
 /// 복원한 AwaitExternal의 저장된 기한을 공유 대기에 건다. 기한 검사는 hook 대기와 같이
@@ -925,14 +840,14 @@ fn restore_external_deadline(
 }
 
 /// 복원한 기한이 대표하는 회차가 아직 실행 중인지 본다. 기한 전에 외부 상태 변경으로 끝났거나
-/// 새 회차가 시작됐으면 시간 초과로 보고하지 않는다.
+/// 새 회차가 시작됐으면 시간 초과로 보고하지 않는다. 읽지 못하면 오류다.
 fn restored_wait_still_running(
     ctx: &RunnerContext,
     workspace_id: u32,
     task_id: &TaskId,
     attempt: Option<&str>,
-) -> bool {
-    let running = load_task(ctx, workspace_id, task_id).is_some_and(|task| {
+) -> tasty_agent::Result<bool> {
+    let running = read_task(ctx, workspace_id, task_id)?.is_some_and(|task| {
         matches!(task.state, TaskState::Running)
             && attempt.is_none_or(|a| task.attempt.as_ref().is_some_and(|cur| cur.id == a))
     });
@@ -941,11 +856,12 @@ fn restored_wait_still_running(
             "agent task {task_id} (ws {workspace_id}): restored push wait ended before its deadline"
         );
     }
-    running
+    Ok(running)
 }
 
-/// 대기 매핑을 먼저 회수한 뒤 만료 작업을 실패로 표시하고 대기자를 깨운다.
-/// 저장 실패는 경고하며 제거한 매핑을 재등록하지 않는다. 재시작 뒤 복원한 대기는 기한만으로 회수한다.
+/// 대기 매핑을 먼저 회수한 뒤 만료 작업을 실패로 표시하고 대기자를 깨운다. hook 으로 건 대기는 저장에
+/// 실패해도 경고만 하고 매핑을 다시 걸지 않는다. 재시작 뒤 복원한 대기는 기한만으로 회수하고, 다시 내면
+/// 기록될 수 있는 저장 실패면 되돌려 다음 검사에서 다시 기록한다.
 /// 공유 매핑의 제거가 락 안에서 이뤄져 여러 workspace 러너가 같은 항목을 중복 회수하지 않는다.
 fn expire_overdue_hook_waits(ctx: &RunnerContext, now_ms: u64) {
     for wait in ctx.hook_task_waits.take_expired(now_ms) {
@@ -954,24 +870,34 @@ fn expire_overdue_hook_waits(ctx: &RunnerContext, now_ms: u64) {
 }
 
 /// 회수한 대기 하나를 시간 초과 실패로 끝낸다. 복원한 대기는 그 회차가 아직 실행 중일 때만 끝낸다.
+/// task 를 읽지 못했거나 기록 실패가 다시 내면 기록될 수 있는 오류(`timeout_may_be_recorded_later`)일
+/// 때만 다음 검사로 미루고, 거절이나 다시 내도 같은 오류면 경고하고 버린다. hook 으로 건 대기는 기록
+/// 실패를 경고만 한다.
 fn expire_hook_wait(ctx: &RunnerContext, wait: crate::hook_wait::ExpiredWait, now_ms: u64) {
-    let workspace_id = wait.workspace;
-    let task_id = wait.task;
-    if wait.restored
-        && !restored_wait_still_running(ctx, workspace_id, &task_id, wait.attempt.as_deref())
-    {
-        return;
+    if wait.restored {
+        match restored_wait_still_running(ctx, wait.workspace, &wait.task, wait.attempt.as_deref())
+        {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(error) => return ctx.hook_task_waits.judge_later(wait, &error),
+        }
     }
+    let (workspace_id, task_id) = (wait.workspace, wait.task.clone());
     // 다른 engine 이 건 대기는 그 engine 의 id 발급기와 대기자 hub 로 끝낸다.
     let mut owner_ctx = ctx.clone();
-    if let Some(owner) = wait.owner {
-        owner_ctx.agent_seq = owner.agent_seq;
-        owner_ctx.task_waker_hub = owner.completion;
+    if let Some(owner) = &wait.owner {
+        owner_ctx.agent_seq = owner.agent_seq.clone();
+        owner_ctx.task_waker_hub = owner.completion.clone();
     }
     let error = "push completion strategy timed out waiting for external report".to_string();
-    let completion = Completion::failed(wait.attempt, error);
-    if let Err(e) = owner_ctx.complete_task(workspace_id, &task_id, completion, now_ms) {
-        tracing::warn!("hook wait timeout: completion for {task_id} not recorded: {e}");
+    let completion = Completion::failed(wait.attempt.clone(), error);
+    match owner_ctx.complete_task(workspace_id, &task_id, completion, now_ms) {
+        // 복원한 대기는 기한 말고 끝낼 길이 없다. 다시 낼 수 있는 실패면 다음 검사에서 다시 기록한다.
+        Err(e) if wait.restored && crate::hook_wait::timeout_may_be_recorded_later(&e) => {
+            return ctx.hook_task_waits.judge_later(wait, &e);
+        }
+        Err(e) => tracing::warn!("hook wait timeout: completion for {task_id} not recorded: {e}"),
+        Ok(_) => {}
     }
     tracing::warn!(
         "agent task {task_id} (ws {workspace_id}): push completion strategy timed out \
@@ -981,15 +907,15 @@ fn expire_hook_wait(ctx: &RunnerContext, wait: crate::hook_wait::ExpiredWait, no
 
 /// 부팅 또는 러너 시작 때 점유 정리, handle 복원, Waiting task 의 readiness 재평가를 수행한다.
 /// 부팅에서는 반환 handle을 버리고 수동 러너 시작 때 다시 읽는다. 저장 실패 항목은 남을 수 있다.
-fn purge_and_reload_on_restart(
+fn judge_at_start(
     ctx: &RunnerContext,
     workspace_id: u32,
+    unread: &mut Unread,
 ) -> Vec<(TaskId, DispatchHandle)> {
     crate::terminal_recovery::reconcile(ctx, workspace_id);
-    restart_holders::purge_stale_holders(ctx, workspace_id);
-    let reloaded = reload_persistent_handles(ctx, workspace_id);
+    let reloaded = judge_left_runs(ctx, workspace_id, unread, &|_| false);
     crate::runner_host::budget_gate::reconcile_after_restart(ctx, workspace_id);
-    resettle_waiting_tasks(ctx, workspace_id);
+    resettle_waiting_tasks(ctx, workspace_id, unread);
     // 종결되지 않은 workflow 실행 전체를 다시 판정한다. 결과를 굳힌 직후 멈췄어도 뒤 job 은
     // 활성화 레코드 기준으로 한 번만 열린다.
     crate::workflow_run::judge_open_runs(ctx, workspace_id);
@@ -997,9 +923,39 @@ fn purge_and_reload_on_restart(
     reloaded
 }
 
+/// 시험 전용. 읽지 못한 회차는 버리고 이어 갈 handle 만 돌려준다.
+#[cfg(test)]
+fn purge_and_reload_on_restart(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+) -> Vec<(TaskId, DispatchHandle)> {
+    judge_at_start(ctx, workspace_id, &mut Unread::default())
+}
+
+/// 시험 전용. 점유 정리 없이 저장된 handle 만 판정한다.
+#[cfg(test)]
+pub(crate) fn reload_persistent_handles(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+) -> Vec<(TaskId, DispatchHandle)> {
+    reload_handles(ctx, workspace_id, &mut Unread::default(), &|_| false)
+}
+
+/// 앞 러너가 남긴 회차를 정리하고, 이어 갈 handle 을 돌려준다. 읽지 못한 회차는 `unread` 에 남는다.
+/// `watched` 는 이미 러너가 맡은 회차라 보지 않는다.
+fn judge_left_runs(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    unread: &mut Unread,
+    watched: &dyn Fn(&TaskId) -> bool,
+) -> Vec<(TaskId, DispatchHandle)> {
+    restart_holders::purge_stale_holders(ctx, workspace_id, unread, watched);
+    reload_handles(ctx, workspace_id, unread, watched)
+}
+
 /// 완료 쓰기 뒤 하류 반영 전에 멈춘 task 를 마무리한다. 복원한 handle 의 보고를 먼저 기록한 뒤
 /// 평가해야 그 보고로 풀리는 하류도 같은 번에 맞춰진다.
-fn resettle_waiting_tasks(ctx: &RunnerContext, workspace_id: u32) {
+fn resettle_waiting_tasks(ctx: &RunnerContext, workspace_id: u32, unread: &mut Unread) {
     let seq = ctx.agent_seq.clone();
     let now = now_ms();
     let changed = ctx.with_memory(move |mem| {
@@ -1007,7 +963,7 @@ fn resettle_waiting_tasks(ctx: &RunnerContext, workspace_id: u32) {
     });
     match changed {
         Ok(tasks) => ctx.fire_terminal_tasks(workspace_id, tasks),
-        Err(e) => tracing::warn!("agent runner ws{workspace_id}: readiness resettle failed: {e}"),
+        Err(e) => unread.settlement(workspace_id, &e),
     }
 }
 
@@ -1015,7 +971,7 @@ fn resettle_waiting_tasks(ctx: &RunnerContext, workspace_id: u32) {
 pub(crate) fn purge_stale_agent_state_on_boot(ctx: &RunnerContext, workspace_ids: &[u32]) {
     for &workspace_id in workspace_ids {
         // 아직 러너가 없어 복원 결과는 사용하지 않는다. 수동 시작 때 다시 읽는다.
-        let _ = purge_and_reload_on_restart(ctx, workspace_id);
+        let _ = judge_at_start(ctx, workspace_id, &mut Unread::default());
         task_gc::gc_stale_tasks(ctx, workspace_id);
     }
     // 장부는 인스턴스 하나다. 복원하지 않은 workspace 의 항목까지 맞추고, runner 가 없는 동안
@@ -1080,12 +1036,12 @@ fn run_loop(
     if ctx.scope_stopping.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
         return;
     }
-    let mut runner = restored_runner(&ctx, workspace_id, stopping.clone());
+    let (mut runner, mut unread) = restored_runner(&ctx, workspace_id, stopping.clone());
     let mut reports = CompletionReports::default();
     let mut last_judge = std::time::Instant::now();
     let mut budget_prune_at = 0;
-    // 남은 handle 의 점유를 돌려주지 못한 task. 같은 경고를 tick 마다 남기지 않는 데 쓴다.
-    let mut unreturned = HashSet::new();
+    // 남은 handle 을 정리하지 못한 task. 같은 경고를 tick 마다 남기지 않는 데 쓴다.
+    let mut unsettled = settle::Unsettled::default();
     loop {
         if ctx.scope_stopping.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
             break;
@@ -1104,9 +1060,10 @@ fn run_loop(
         }
 
         // 러너가 지켜보지 않는 남은 handle(취소된 회차 등)의 종료를 다시 확인한다.
-        settle::settle_unwatched_handles(&ctx, workspace_id, &mut unreturned, |id| {
+        settle::settle_unwatched_handles(&ctx, workspace_id, &mut unsettled, |id| {
             runner.executor.watches(id)
         });
+        retry_unread(&ctx, workspace_id, &mut runner, &mut unread);
 
         let snapshot = tick_snapshot(&ctx, workspace_id, list_failures);
         restart_holders::prune_budget_due(&ctx, workspace_id, now, &mut budget_prune_at, &runner);
@@ -1145,6 +1102,7 @@ fn run_loop(
 
         // 외부 폴링과 유실 복구는 계속한다. 대기 중인 후처리의 기한은 앞당겨 반영한다.
         let idle = runner.running.is_empty()
+            && !unread.is_left()
             && runner.spawned.is_empty()
             && snapshot.iter().all(|t| t.state.is_terminal())
             && list_failures.load(Ordering::Relaxed) == 0;
@@ -2236,6 +2194,14 @@ mod lifecycle_tests {
 #[cfg(all(test, unix))]
 #[path = "runner_thread/postprocess_reload_tests.rs"]
 mod postprocess_reload_tests;
+
+#[cfg(all(test, unix))]
+#[path = "runner_thread/unread_at_restart_tests.rs"]
+mod unread_at_restart_tests;
+
+#[cfg(all(test, unix))]
+#[path = "runner_thread/recorded_holdings_tests.rs"]
+mod recorded_holdings_tests;
 
 #[cfg(all(test, unix))]
 #[path = "runner_thread/cancel_stop_tests.rs"]

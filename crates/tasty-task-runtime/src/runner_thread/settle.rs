@@ -24,7 +24,7 @@ use super::RunnerContext;
 use crate::runner_host::network::withdraw;
 use crate::runner_host::{
     HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RunProc, Termination, handle_key, process_of_record,
-    release_own_holdings,
+    read_handle, release_own_holdings,
 };
 
 /// 프로세스 묶음을 끝낸 뒤 종료를 확인할 때까지 기다리는 상한. SIGKILL·job 종료는 보통 수 ms
@@ -195,7 +195,8 @@ fn settle_within(
     task: &Task,
     deadline: impl FnOnce() -> Instant,
 ) -> bool {
-    let handle = match read_handle(ctx, workspace_id, &task.id) {
+    let id = task.id.clone();
+    let handle = match ctx.with_memory(move |mem| read_handle(mem, workspace_id, &id)) {
         Ok(Some(handle)) => handle,
         Ok(None) => return true,
         Err(error) => {
@@ -222,16 +223,25 @@ fn settle_within(
     finalize(ctx, workspace_id, &task.id, &stored)
 }
 
+/// 러너가 지켜보지 않는 handle 가운데 정리하지 못해 경고를 남긴 task.
+#[derive(Default)]
+pub(crate) struct Unsettled {
+    /// 상태를 읽지 못했다.
+    unread: HashSet<TaskId>,
+    /// 점유를 돌려주지 못했다.
+    unreturned: HashSet<TaskId>,
+}
+
 /// 러너가 지켜보지 않는 handle 을 tick 마다 다시 본다. 대상은 task 가 없거나 Running 이 아닌
 /// handle 이다(취소된 회차, 재시도로 Ready 가 된 task 의 옛 회차). 남은 프로세스 묶음을 끝내고,
 /// 끝난 것을 확인한 tick 에 정리한다. 기다리지 않으므로 확인이 늦어도 tick 을 막지 않고, 백그라운드
 /// 확인의 상한이나 reload 의 2초를 넘긴 handle 도 러너가 켜져 있는 동안 계속 다시 본다.
 ///
-/// 점유를 돌려주지 못한 task 는 `unreturned` 에 남는다. 경고는 거기에 처음 들어갈 때만 남긴다.
+/// 읽지 못했거나 점유를 돌려주지 못한 task 는 `unsettled` 에 남는다. 경고는 거기에 처음 들어갈 때만 남긴다.
 pub(crate) fn settle_unwatched_handles(
     ctx: &RunnerContext,
     workspace_id: u32,
-    unreturned: &mut HashSet<TaskId>,
+    unsettled: &mut Unsettled,
     watched: impl Fn(&TaskId) -> bool,
 ) {
     let entries = ctx.with_memory(move |mem| {
@@ -259,11 +269,20 @@ pub(crate) fn settle_unwatched_handles(
             })
             .unwrap_or_else(|error| Err(error.to_memory_error().into()));
         match running {
-            // Running 인데 러너가 모르는 handle 은 reload 가 정한다(여기서 끝내지 않는다).
-            Ok(true) => continue,
-            Ok(false) => {}
+            Ok(running) => {
+                unsettled.unread.remove(&task_id);
+                // Running 인데 러너가 모르는 handle 은 reload 가 정한다(여기서 끝내지 않는다).
+                if running {
+                    continue;
+                }
+            }
+            Err(error) if unsettled.unread.contains(&task_id) => {
+                tracing::debug!(%error, "agent task {task_id}: state still not read");
+                continue;
+            }
             Err(error) => {
                 tracing::warn!(%error, "agent task {task_id}: state not read; its handle stays");
+                unsettled.unread.insert(task_id);
                 continue;
             }
         }
@@ -286,14 +305,14 @@ pub(crate) fn settle_unwatched_handles(
         }
         match try_finalize(ctx, workspace_id, &task_id, &stored) {
             Ok(()) => {
-                unreturned.remove(&task_id);
+                unsettled.unreturned.remove(&task_id);
             }
-            Err(error) if unreturned.contains(&task_id) => {
+            Err(error) if unsettled.unreturned.contains(&task_id) => {
                 tracing::debug!(%error, "agent task {task_id}: holdings still not returned");
             }
             Err(error) => {
                 warn_unreturned(workspace_id, &task_id, &error);
-                unreturned.insert(task_id);
+                unsettled.unreturned.insert(task_id);
             }
         }
     }
@@ -376,22 +395,6 @@ fn record_attempt(value: &Value) -> Option<String> {
         .get(HANDLE_ATTEMPT_FIELD)
         .and_then(Value::as_str)
         .map(str::to_string)
-}
-
-/// 저장된 handle 값. JSON 이 아닌 값은 프로세스도 맡긴 곳도 없는 것으로 읽는다.
-fn read_handle(
-    ctx: &RunnerContext,
-    workspace_id: u32,
-    task_id: &str,
-) -> tasty_agent::Result<Option<Value>> {
-    let key = handle_key(task_id);
-    ctx.with_memory(move |mem| {
-        let entry = mem.get(&Scope::Workspace(workspace_id), &key)?;
-        Ok(entry.map(|entry| match entry.value {
-            MemoryValue::Json(value) => value,
-            _ => Value::Null,
-        }))
-    })
 }
 
 /// 확인한 handle(`expected`, 회차와 프로세스)이 아직 그대로면, task 가 Running 이 아닐 때 그 task 가 자기

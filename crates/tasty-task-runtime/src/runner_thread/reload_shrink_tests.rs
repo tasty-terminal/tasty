@@ -9,6 +9,7 @@ use tasty_agent::task::attempt::SHRUNK_ERROR_LIMIT;
 use tasty_agent::{OnFailure, TaskCommand};
 use tasty_memory::MemoryStore;
 
+use super::reload_report::{ReloadReport, record_reload_completion};
 use super::*;
 
 fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {

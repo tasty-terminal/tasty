@@ -6,8 +6,8 @@ use tasty_agent::{BarrierState, BarrierStore, TaskId, TaskResult};
 use tasty_memory::HOST_OWNER;
 
 use super::{
-    HostExecutor, INJECTOR_GRACE_MS, PluginCallError, RUN_RESULT_LOST, RUN_RESULT_POISON_REPORTED,
-    now_ms, summarize_poll_response,
+    HostExecutor, INJECTOR_GRACE_MS, PluginCallError, RUN_RESULT_POISON_REPORTED, now_ms,
+    summarize_poll_response,
 };
 
 impl HostExecutor {
@@ -23,15 +23,7 @@ impl HostExecutor {
             && !self.shell_children.contains_key(pid)
             && let Some(&ws) = self.held_handles.get(task_id)
         {
-            if self.restored_run_alive(*pid)
-                || self.ctx.task_waker_hub.is_collecting(ws, task_id, *pid)
-            {
-                return PollOutcome::Active;
-            }
-            let proc = super::proc_of(*pid, self.run_procs.get(task_id).copied());
-            if let Some(outcome) = super::load_run_result(&self.ctx, ws, task_id, proc) {
-                return outcome;
-            }
+            return self.poll_restored_run(ws, task_id, *pid);
         }
         let DispatchHandle::PolledDispatch {
             interval_ms,
@@ -186,9 +178,7 @@ impl HostExecutor {
                 if self.restored_run_alive(*pid) {
                     return PollOutcome::Active;
                 }
-                PollOutcome::Lost(format!(
-                    "{RUN_RESULT_LOST}: pid {pid} ended after a host restart and its exit status could not be collected"
-                ))
+                super::run_stop::run_result_lost(*pid)
             }
             DispatchHandle::ImmediateFail(err) => PollOutcome::Failed(err.clone()),
             DispatchHandle::AwaitDispatchAnswer {

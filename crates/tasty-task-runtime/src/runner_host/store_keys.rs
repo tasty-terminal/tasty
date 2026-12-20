@@ -1,5 +1,6 @@
 //! runner 가 workspace 메모리에 남기는 실행 handle·실행 결과의 키와 handle 읽기.
 
+use serde_json::Value;
 use tasty_agent::runner::DispatchHandle;
 use tasty_memory::{MemoryStorage, MemoryValue, Scope};
 
@@ -22,6 +23,20 @@ pub(crate) fn has_stored_handle(mem: &dyn MemoryStorage, workspace_id: u32, task
             false
         }
     }
+}
+
+/// 저장된 handle 레코드. 없으면 `None` 이고 읽지 못하면 오류다. JSON 이 아닌 값은 프로세스도 맡긴 곳도 없는
+/// 것으로 읽는다.
+pub(crate) fn read_handle(
+    mem: &dyn MemoryStorage,
+    workspace_id: u32,
+    task_id: &str,
+) -> tasty_agent::Result<Option<Value>> {
+    let entry = mem.get(&Scope::Workspace(workspace_id), &handle_key(task_id))?;
+    Ok(entry.map(|entry| match entry.value {
+        MemoryValue::Json(value) => value,
+        _ => Value::Null,
+    }))
 }
 
 /// IPC 조회가 외부 완료 신호의 wait_key·deadline도 보여줄 수 있도록 저장된 handle을 읽는다.

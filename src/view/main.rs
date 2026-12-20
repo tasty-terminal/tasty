@@ -1052,8 +1052,8 @@ impl View for MainView {
     fn handle_event(&mut self, event: WindowEvent, ctx: &mut ViewCtx<'_>) -> ViewAction {
         let Some(engine) = ctx.engine.take() else {
             // 키와 IME 이벤트에는 입력한 글자가 들어 있어 이벤트의 값은 남기지 않는다.
-            let kind = std::mem::discriminant(&event);
-            tracing::warn!(?kind, "main window event without an engine");
+            let kind = crate::app::publication_input::window_event_name(&event);
+            tracing::warn!(kind, "main window event without an engine");
             return ViewAction::None;
         };
         self.handle_engine_event(&engine, event, ctx)

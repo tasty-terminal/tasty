@@ -10,11 +10,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 use tasty_agent::TaskId;
-use tasty_agent::runner::DispatchHandle;
-use tasty_memory::{MemoryStorage, MemoryValue, Scope};
+use tasty_agent::runner::{DispatchHandle, PollOutcome};
+#[cfg(all(test, unix))]
+use tasty_memory::MemoryStorage;
+use tasty_memory::MemoryValue;
 
 use super::run_group::{self, Termination};
-use super::{HostExecutor, handle_key};
+use super::{HostExecutor, RUN_RESULT_LOST};
 
 /// 저장한 handle 레코드에서 프로세스 시작 시각을 담는 키. handle 의 `kind`·`data` 옆에 둔다.
 pub(crate) const HANDLE_STARTED_AT_FIELD: &str = "started_at";
@@ -111,20 +113,21 @@ pub(crate) fn process_of_record(value: &Value) -> Option<RunProc> {
     })
 }
 
-/// 저장된 handle 의 프로세스. 프로세스 handle 도 전처리 중의 handle 도 아니면 없다.
+/// 시험 전용. 저장된 handle 의 프로세스. 프로세스 handle 도 전처리 중의 handle 도 아니면 없다.
+#[cfg(all(test, unix))]
 pub(crate) fn stored_process(
     mem: &dyn MemoryStorage,
     workspace_id: u32,
     task_id: &str,
 ) -> Option<RunProc> {
-    let entry = mem
-        .get(&Scope::Workspace(workspace_id), &handle_key(task_id))
-        .ok()
-        .flatten()?;
-    let MemoryValue::Json(value) = entry.value else {
-        return None;
-    };
-    process_of_record(&value)
+    process_of_record(&super::read_handle(mem, workspace_id, task_id).ok()??)
+}
+
+/// 넘겨받은 Run 이 끝났고 저장된 결과가 없다.
+pub(super) fn run_result_lost(pid: u32) -> PollOutcome {
+    PollOutcome::Lost(format!(
+        "{RUN_RESULT_LOST}: pid {pid} ended after a host restart and its exit status could not be collected"
+    ))
 }
 
 /// 이 호스트의 watcher 가 `proc` 의 끝을 확인했는가. 그 뒤에 넘겨받은 다른 프로세스에는 적용하지 않는다.
@@ -201,6 +204,36 @@ impl HostExecutor {
             .find(|p| p.pid == pid)
             .and_then(|p| p.started_at);
         run_group::is_running(pid, started_at)
+    }
+
+    /// 이 executor 가 띄우지 않은 Run(재시작 뒤 넘겨받은 것)의 진행. 같은 프로세스가 살아 있거나 앞 watcher 가
+    /// 출력을 모으는 동안 기다리고, 끝났으면 그 watcher 가 저장한 결과를 쓴다. 저장된 결과가 없으면 종료 코드를
+    /// 받을 수 없으므로(부모가 아니다) 결과 불명이다. 읽지 못했으면 다음 조회에 다시 읽는다.
+    pub(super) fn poll_restored_run(&mut self, ws: u32, task_id: &TaskId, pid: u32) -> PollOutcome {
+        if self.restored_run_alive(pid) || self.ctx.task_waker_hub.is_collecting(ws, task_id, pid) {
+            return PollOutcome::Active;
+        }
+        let proc = proc_of(pid, self.run_procs.get(task_id).copied());
+        match super::load_run_result(&self.ctx, ws, task_id, proc) {
+            Ok(Some(outcome)) => outcome,
+            Ok(None) => run_result_lost(pid),
+            Err(error) => self.wait_unread(task_id, "run result", &error),
+        }
+    }
+
+    /// 저장된 것을 읽지 못한 회차를 다음 조회까지 기다린다. 경고는 처음 읽지 못했을 때만 남긴다.
+    pub(super) fn wait_unread(
+        &mut self,
+        task_id: &TaskId,
+        what: &str,
+        error: &dyn std::fmt::Display,
+    ) -> PollOutcome {
+        if self.unread.insert(task_id.clone()) {
+            tracing::warn!(%error, "agent task {task_id}: {what} not read; it waits until it can be");
+        } else {
+            tracing::debug!(%error, "agent task {task_id}: {what} still not read");
+        }
+        PollOutcome::Active
     }
 
     /// 재시작 뒤 넘겨받은 회차의 프로세스를 기록한다. 취소하면 이 기록으로 끝낸다.
