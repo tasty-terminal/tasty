@@ -49,6 +49,7 @@ impl GpuState {
         toasts: &mut crate::adapters::ui::ToastManager,
     ) -> Result<ShellSetupAction, wgpu::SurfaceError> {
         let mut wizard_screen = setup;
+        let pin = crate::theme::pin_theme();
         let th = crate::theme::theme();
         let output = self.acquire_surface()?;
         let view = output
@@ -109,6 +110,7 @@ impl GpuState {
                 false,
             );
         });
+        drop(pin);
 
         self.apply_egui_output(window, full_output.platform_output);
 

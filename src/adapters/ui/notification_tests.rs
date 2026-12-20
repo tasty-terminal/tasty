@@ -162,7 +162,6 @@ fn the_notifications_shortcut_opens_by_a_bar_summary() {
     let th = crate::theme::theme();
     let gap = th.spacing_xs.value();
     let popup_h = th.notifications_popup_height().value();
-    drop(th);
     let b = border();
     for side in [BaySide::Top, BaySide::Bottom] {
         let bars = &mut engine.runtime.settings.bars;
@@ -309,7 +308,6 @@ fn a_shortcut_before_the_first_draw_places_the_popup_on_the_first_pass() {
         gap + b,
         SCREEN.y - gap - th.notifications_popup_height().value() + b,
     );
-    drop(th);
     assert_eq!(popup(&state).min, expected);
 }
 
@@ -364,7 +362,6 @@ fn the_popup_outer_size_is_the_token_size() {
         th.notifications_popup_height().value(),
     );
     let titlebar = th.titlebar_height.value();
-    drop(th);
     assert_eq!(token, egui::vec2(352.0, 400.0));
     let screen = egui::vec2(1280.0, titlebar + token.y);
     for _ in 0..2 {

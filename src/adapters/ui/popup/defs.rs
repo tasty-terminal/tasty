@@ -32,7 +32,6 @@ pub(crate) fn panel_header_drag_strip(s: &PopupState) -> egui::Rect {
 pub fn all_defs() -> &'static [PopupDef] {
     static DEFS: OnceLock<Vec<PopupDef>> = OnceLock::new();
     DEFS.get_or_init(|| {
-        // Theme 읽기 잠금을 아래 vec! 식 전체 동안 잡고 있지 않도록 값만 먼저 꺼낸다.
         let th = crate::theme::theme();
         let palette_width = th.palette_width().value();
         let modhint_size = popup_size(egui::vec2(th.modhint_width().value(), th.modhint_height().value()));
@@ -58,7 +57,6 @@ pub fn all_defs() -> &'static [PopupDef] {
             unzoomed.remote_picker_height().value(),
         ));
     let notice_width = th.notice_column_width().value();
-        drop(th);
         vec![
             PopupDef {
                 id: crate::adapters::ui::capture_queue::ID,

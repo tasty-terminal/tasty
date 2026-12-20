@@ -349,7 +349,6 @@ fn draw_band(
         work_area,
         super::sidebar::full::separator_stroke(&th),
     );
-    drop(th);
 
     for action in result.actions {
         match action {

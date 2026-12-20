@@ -22,6 +22,7 @@ impl GpuState {
         let raw_input = self.take_egui_input(window);
         let mut quit = false;
 
+        let pin = crate::theme::pin_theme();
         let full_output = self.egui_ctx.run(raw_input, |ctx| {
             let th = crate::theme::theme();
             tasty_egui_theme::apply_theme_to_egui(&th, ctx);
@@ -49,6 +50,7 @@ impl GpuState {
                 false,
             );
         });
+        drop(pin);
 
         self.apply_egui_output(window, full_output.platform_output);
 

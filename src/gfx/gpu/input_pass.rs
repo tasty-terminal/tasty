@@ -236,6 +236,7 @@ fn deliver_navigation(ctx: &egui::Context, navigation: &mut Navigation) {
 /// 본문이 그 몫의 키를 받지 않으면(`MainViewState::focus_body_takes_keys`) 편집 보류에 알리고, 그 뒤 Find
 /// 입력칸이 받을 붙여넣기를 넣는다(`HeldPastes::receive_find`). `adjust` 뒤 패스를 돌리고 몫을 닫은 다음
 /// (`MainViewState::close_input_pass`) 그리기 중 전환을 봉인한다(`MainViewState::seal_after_drawing_transition`).
+/// 패스가 도는 동안 테마를 고정하므로 다른 스레드가 테마를 바꿔도 한 패스의 색이 섞이지 않는다.
 pub(crate) fn run_input_pass<S: InputPassState>(
     host: &mut impl InputPassHost<S>,
     state: &mut S,
@@ -268,6 +269,7 @@ pub(crate) fn run_input_pass<S: InputPassState>(
         Navigation::default()
     };
     let drawn = state.fullscreen_stage_id();
+    let _theme = crate::theme::pin_theme();
     // egui 가 패스를 다시 돌려도(최대 두 번) 매 패스 위젯보다 먼저 닫힌 레이어의 포커스를 놓고, 패스마다 IME 출력의
     // 출처를 적는다.
     let output = host.run(raw_input, state, |ctx, state| {
@@ -282,3 +284,7 @@ pub(crate) fn run_input_pass<S: InputPassState>(
     state.seal_after_drawing_transition(drawn, cuts, raw_left);
     output
 }
+
+#[cfg(test)]
+#[path = "input_pass_theme_tests.rs"]
+mod theme_tests;

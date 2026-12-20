@@ -20,7 +20,7 @@ pub mod testing;
 pub use apply_context::ThemeApplyContext;
 pub use fallback::{mocha_fallback, mocha_fallback_colors};
 pub use file::{ParseError, ThemeFile};
-pub use global::{mutate_theme, set_theme, theme};
+pub use global::{ThemePin, ThemeSnapshot, mutate_theme, pin_theme, set_theme, theme};
 pub use plugin_defaults::{add_plugin_surface_default, apply_plugin_defaults_to};
 pub use port::ThemeStorage;
 pub use scan::{ThemeEntry, rescan, scan_themes};

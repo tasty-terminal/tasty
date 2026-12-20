@@ -127,7 +127,7 @@ per-frame accumulator(`bg_instances`, `glyph_instances`, `surface_ranges`, `deco
 
 ### ② `append_terminal_viewport(...)`
 
-한 surface 의 셀들을 `BgInstance`/`GlyphInstance`/`LineInstance` 로 만들어 accumulator Vec 에 push 한다. 동시에 그 surface 의 `(scissor rect, bg range, glyph range)` 를 `surface_ranges` 에 기록한다. **viewport offset 은 per-instance 로 각 인스턴스에 baked** 되므로(전역 uniform 을 surface 마다 다시 쓰지 않는다), surface 마다 uniform 갱신/submit 이 필요 없다. theme lock(`ansi` 팔레트)은 호출자가 **프레임당 1회** 잡아 넘긴다(surface 마다 잠그지 않음).
+한 surface 의 셀들을 `BgInstance`/`GlyphInstance`/`LineInstance` 로 만들어 accumulator Vec 에 push 한다. 동시에 그 surface 의 `(scissor rect, bg range, glyph range)` 를 `surface_ranges` 에 기록한다. **viewport offset 은 per-instance 로 각 인스턴스에 baked** 되므로(전역 uniform 을 surface 마다 다시 쓰지 않는다), surface 마다 uniform 갱신/submit 이 필요 없다. `ansi` 팔레트는 호출자가 **프레임당 1회** 읽은 테마 사본에서 꺼내 넘긴다(surface 마다 테마를 다시 읽지 않음).
 
 셀 하나는 bg 인스턴스 하나다. 칸이 긋는 선은 `renderer/cell_decor.rs` 한 곳에서 고르고, 현재 화면 경로(`fill_surface`)와 스크롤한 위치의 경로(`render_cell`)가 같은 `push_cell`로 낸다. 선 판단은 공백 칸 검사 앞이라 글자가 없는 칸도 선을 긋고, 넓은 글자는 왼쪽 칸 기준으로 판단해 두 칸에 긋는다(줄 끝에서는 한 칸). preedit가 덮는 칸은 긋지 않는다. 숨긴 칸(SGR 8)은 바탕만 내고 글리프와 프로그램 선을 내지 않는다(`draws_glyph`, `lines_for_cell`).
 

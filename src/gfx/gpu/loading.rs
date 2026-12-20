@@ -28,6 +28,7 @@ impl GpuState {
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
 
+        let pin = crate::theme::pin_theme();
         let th = crate::theme::theme();
         let bg = th.bg_app();
 
@@ -75,6 +76,7 @@ impl GpuState {
                     });
                 });
         });
+        drop(pin);
         self.apply_egui_output(window, full_output.platform_output);
 
         let screen_descriptor = egui_wgpu::ScreenDescriptor {

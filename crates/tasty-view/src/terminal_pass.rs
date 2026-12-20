@@ -136,7 +136,7 @@ pub fn prepare_terminals(
     let mut cursor_restore_pending = false;
     let theme = tasty_themes::theme();
     let term_surface = theme.surface("terminal");
-    // ANSI 16 팔레트는 *프레임당 1회* 만 추출 — 셀별 lock 비용 제거.
+    // ANSI 16 팔레트는 *프레임당 1회* 읽은 테마 사본에서 꺼내 모든 surface 에 넘긴다.
     let ansi = theme.ansi_palette();
 
     // Accumulate instance data for every surface into the renderer's
@@ -238,7 +238,6 @@ pub fn prepare_terminals(
         );
     }
 
-    drop(theme);
     let changes = renderer.finish_change_frame();
     let build_ms = build_start.elapsed().as_secs_f64() * 1000.0;
     let submit_start = std::time::Instant::now();

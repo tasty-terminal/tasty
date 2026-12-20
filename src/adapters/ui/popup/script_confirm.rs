@@ -140,9 +140,9 @@ pub fn draw_script_confirm_popup(
     let name = pending.name.clone();
 
     let action = {
-        let theme_guard = theme::theme();
+        let th = theme::theme();
         let props = ScriptConfirmProps {
-            theme: &theme_guard,
+            theme: &th,
             name: &name,
         };
         let drawn = ui.scope(|ui| draw_script_confirm_view(ui, &props));

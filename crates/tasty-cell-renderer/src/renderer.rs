@@ -199,7 +199,7 @@ impl CellRenderer {
     }
 
     /// Append a terminal viewport's instances to the frame accumulator.
-    /// `ansi` is hoisted to the caller so the theme lock is taken once per
+    /// `ansi` is hoisted to the caller so the theme is read once per
     /// frame, not per surface.
     #[allow(clippy::too_many_arguments)]
     pub fn append_terminal_viewport(

@@ -289,7 +289,6 @@ fn draw_plugin_popups_with_keys(
                 state.popups.expand_plugin(snap.instance_id);
                 state.plugin_popup_focus_bumps.push(snap.instance_id);
             }
-            drop(th);
             route_press(
                 state,
                 snap.instance_id,

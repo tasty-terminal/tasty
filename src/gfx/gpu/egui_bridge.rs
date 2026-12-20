@@ -354,6 +354,7 @@ impl GpuState {
         raw_input: egui::RawInput,
         ui_fn: impl FnMut(&egui::Context),
     ) -> egui::FullOutput {
+        let _theme = crate::theme::pin_theme();
         self.egui_ctx.run(raw_input, ui_fn)
     }
 

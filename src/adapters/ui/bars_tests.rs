@@ -815,7 +815,6 @@ fn two_sidebars_draw_in_one_pass_and_keep_their_own_anchors_and_actions() {
         .expect("shown");
         assert!(lines.contains(&x), "{side:?} {x} {lines:?}");
     }
-    drop(th);
 
     // 다시 여는 탭 높이: 사이드바마다 그 원천의 위 끝.
     let titlebar = top.to_logical(1.0).value();

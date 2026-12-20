@@ -69,6 +69,7 @@ impl View for QuitView {
         let raw_input = self.base.gpu.take_egui_input(&self.base.winit);
         let pending = &mut self.pending_action;
         let toasts = &mut self.toasts;
+        let pin = crate::theme::pin_theme();
         let th = crate::theme::theme();
 
         let full_output = self.base.gpu.run_egui(raw_input, |ctx| {
@@ -123,6 +124,7 @@ impl View for QuitView {
                 false,
             );
         });
+        drop(pin);
 
         self.base.finish_egui_frame(full_output);
         if crate::clipboard::copy::copy_egui_text(

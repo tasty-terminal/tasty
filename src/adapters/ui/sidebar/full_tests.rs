@@ -222,7 +222,6 @@ fn the_notifications_popup_opens_toward_the_work_area() {
         th.notifications_popup_width().value(),
         th.notifications_popup_height().value(),
     ) - egui::Vec2::splat(2.0 * b);
-    drop(th);
     let summary = || egui::Rect::from_min_max(egui::pos2(1072.0, 600.0), egui::pos2(1276.0, 640.0));
     let outer = |side| {
         egui::Rect::from_min_size(
