@@ -157,9 +157,11 @@ pub fn pubkey_fingerprint(pk: &[u8; 32]) -> String {
 /// 검증 순서:
 /// 1. sidecar (`tasty-plugin.toml.sig`) 존재 / 길이 / digest 계산 — 실패 시 Err.
 /// 2. [`TRUSTED_PUBKEYS`] 순회 — 매칭 키 발견 시 `Trusted` (early return).
-/// 3. 매니페스트에서 plugin_id 추출 → [`KnownPlugins`] lookup.
+/// 3. debug 빌드에서만 매니페스트의 plugin_id 로 [`KnownPlugins`] 를 찾는다.
 ///    - 매칭 + 서명 검증 통과 → `Trusted`.
 ///    - 매칭 + 서명 검증 실패 → 무시하고 다음 단계로 (DB 의 키와 sig 가 안 맞음).
+///
+///    배포 빌드는 임베드 키만 본다. 사용자 데이터 폴더의 파일로 서명 판정이 바뀌지 않는다.
 /// 4. 위 모두 실패 → `Untrusted`.
 pub fn verify_bundle_signature(dir: &Path) -> Result<TrustDecision, SigVerifyError> {
     verify_bundle_signature_with(dir, &KnownPlugins::load().unwrap_or_default())
@@ -169,6 +171,14 @@ pub fn verify_bundle_signature(dir: &Path) -> Result<TrustDecision, SigVerifyErr
 pub fn verify_bundle_signature_with(
     dir: &Path,
     known: &KnownPlugins,
+) -> Result<TrustDecision, SigVerifyError> {
+    verify_with_stores(dir, cfg!(debug_assertions).then_some(known))
+}
+
+/// `per_plugin_keys` 가 None 이면 임베드 키만으로 판정한다.
+fn verify_with_stores(
+    dir: &Path,
+    per_plugin_keys: Option<&KnownPlugins>,
 ) -> Result<TrustDecision, SigVerifyError> {
     let (digest, sig_array) = read_digest_and_sig(dir)?;
     let sig = Signature::from_bytes(&sig_array);
@@ -188,7 +198,8 @@ pub fn verify_bundle_signature_with(
     // Step 2: known_plugins.toml lookup. load 실패는 비치명 (DB 없을 수 있음).
     let plugin_id = parse_manifest_id(dir);
 
-    if let Some(entry) = known.lookup(&plugin_id)
+    if let Some(known) = per_plugin_keys
+        && let Some(entry) = known.lookup(&plugin_id)
         && let Some(db_pk) = entry.pubkey_bytes()
         && let Ok(vk) = VerifyingKey::from_bytes(&db_pk)
         && vk.verify(&digest, &sig).is_ok()
@@ -477,7 +488,8 @@ mod integration_tests {
     }
 
     /// B-1: 임베드 키로는 검증 실패하지만 known_plugins.toml 의 trust 항목이
-    /// 일치 → `Trusted` 반환.
+    /// 일치 → `Trusted` 반환. debug 빌드의 동작이다.
+    #[cfg(debug_assertions)]
     #[test]
     fn known_plugins_trust_grants_trusted() {
         let home_tmp = HomeEnvGuard::derived_from_home();
@@ -492,6 +504,31 @@ mod integration_tests {
             matches!(result, TrustDecision::Trusted),
             "expected Trusted, got {result:?}"
         );
+    }
+
+    /// 배포 빌드의 판정: 신뢰 목록에 일치하는 키가 있어도 임베드 키가 아니면 신뢰하지 않는다.
+    #[test]
+    fn without_per_plugin_keys_a_listed_key_is_not_trusted() {
+        let bundle_tmp = TempDir::new().unwrap();
+        let sk = SigningKey::from_bytes(&[99u8; 32]);
+        let pk = make_bundle(bundle_tmp.path(), &sk, "com.example.bnk");
+        let mut known = KnownPlugins::default();
+        known.add(
+            "com.example.bnk".into(),
+            KnownPluginEntry {
+                pubkey: KnownPluginEntry::encode_pubkey(&pk),
+                trusted_at: "2026-06-09T00:00:00Z".into(),
+                publisher_fingerprint: String::new(),
+            },
+        );
+        assert!(matches!(
+            verify_with_stores(bundle_tmp.path(), Some(&known)),
+            Ok(TrustDecision::Trusted)
+        ));
+        assert!(!matches!(
+            verify_with_stores(bundle_tmp.path(), None),
+            Ok(TrustDecision::Trusted)
+        ));
     }
 
     /// 사용자 신뢰 목록이 비어 있고 임베드 키와 맞지 않는 서명은 신뢰하지 않는다.
