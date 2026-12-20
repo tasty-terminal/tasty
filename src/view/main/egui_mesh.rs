@@ -17,6 +17,7 @@ use crate::app::plugin_display::PluginDisplay;
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::plugin_bridge::MeshForwardCommon;
 use crate::state::mesh_frames::{MeshButtonRoute, MeshButtonStage, MeshPress, MeshSide};
+use crate::state::pointer_grabs::{EndedPress, Grab};
 
 use super::MainView;
 use crate::view::ui::View as _;
@@ -119,6 +120,16 @@ impl MainView {
             self.mark_dirty();
         }
         taken
+    }
+
+    /// 끝낸 누름 중 mesh leaf의 것을 그 leaf에서도 끝낸다([`end_mesh_presses`]).
+    pub(super) fn end_mesh_presses(&mut self, ended: &[EndedPress]) {
+        let modifiers = self.mesh_modifiers();
+        let (local, attach) = (&mut self.egui_mesh, &mut self.attach_mesh_input);
+        if end_mesh_presses(ended, local, attach, modifiers) {
+            self.update_mesh_hover(None);
+            self.mark_dirty();
+        }
     }
 
     /// 이번 배치에서 포인터를 받는 mesh 프레임 영역(로컬·attach). 최소화한 surface 는 그리지 않으므로 누름·이동·휠
@@ -700,6 +711,51 @@ pub(super) fn route_mesh_button(
         }
     }
     true
+}
+
+/// 끝낸 누름 `ended` 가운데 mesh leaf가 받은 것의 뗌을 누른 leaf로 보내고 포인터가 떠났다고 알린다. 뗌은 마지막으로
+/// 보낸 좌표에서 나므로 끌던 값이 바뀌지 않는다. 그 앞에 클릭 거리 밖으로 나갔다 돌아오는 이동을 두어 plugin의 egui가
+/// 그 뗌을 클릭으로 세지 않는다. egui는 누른 자리에서 거리를 재는데 마지막 좌표는 그 자리에서 클릭 거리까지 떨어져 있을
+/// 수 있으므로(더 멀면 이미 클릭이 아니다) 클릭 거리의 두 배보다 멀리 나간다. 다른 버튼의 뗌이 누른 자리를 비웠으면
+/// 먼저 다시 누른다. 거리는 egui의 기본 클릭 허용 거리로 정하므로, 그 값을 키운 plugin에서는 클릭으로 셀 수 있다.
+/// 보낸 것이 있으면 `true`다.
+pub(super) fn end_mesh_presses(
+    ended: &[EndedPress],
+    local: &mut std::collections::HashMap<u32, MeshForwardState>,
+    attach: &mut std::collections::HashMap<u32, super::attach_mesh_input::AttachMeshForwardState>,
+    modifiers: ModifiersWire,
+) -> bool {
+    let away = egui::Options::default().input_options.max_click_dist * 2.0 + 1.0;
+    let mut any = false;
+    for end in ended {
+        let (Grab::Mesh(press), Some((x, y)), Some(button)) =
+            (end.grab, end.sent, map_button(end.button))
+        else {
+            continue;
+        };
+        any = true;
+        let pointer_button = |pressed| RawInputEventWire::PointerButton {
+            x,
+            y,
+            button,
+            pressed,
+            modifiers,
+        };
+        let events = [
+            RawInputEventWire::PointerMoved { x: x + away, y },
+            RawInputEventWire::PointerMoved { x, y },
+            pointer_button(false),
+            RawInputEventWire::PointerGone,
+        ];
+        let again = end.origin_gone.then(|| pointer_button(true));
+        for event in again.into_iter().chain(events) {
+            match press.side {
+                MeshSide::Local => local.entry(press.id).or_default().events.push(event),
+                MeshSide::Attach => attach.entry(press.id).or_default().push_event(event),
+            }
+        }
+    }
+    any
 }
 
 /// 누른 채인 leaf로 가는 포인터 이동 사건. 보낸 논리 좌표 `at`을 누름 기록에 남겨 창 밖 뗌이 같은 좌표로 간다.

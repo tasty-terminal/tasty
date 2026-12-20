@@ -118,7 +118,7 @@ impl PreviewPane {
     }
 
     /// 경계선 끌기가 끝났으면 바꾼 폭을 한 번 남기게 한다. 폭이 바뀌지 않은 누름은 남길 것이 없다.
-    fn finish_resize(&mut self) {
+    pub(super) fn finish_resize(&mut self) {
         self.changed |= std::mem::take(&mut self.resizing);
     }
 

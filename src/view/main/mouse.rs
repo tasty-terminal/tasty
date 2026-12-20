@@ -2,7 +2,6 @@ mod capture;
 
 use crate::runtime::engine_read::EngineRead;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
-use winit::window::CursorIcon;
 
 use super::{DividerDrag, HoveredLink, MainView, MeshHoverTarget};
 use crate::app::command::{DomainIntent, SendPayload};
@@ -121,7 +120,7 @@ impl MainView {
         if let Some(pos) = self.cursor_position.take() {
             self.last_drag_position = Some(pos);
         }
-        self.base.winit.set_cursor(CursorIcon::Default);
+        self.base.gpu.reset_window_cursor(&self.base.winit);
         self.update_mesh_hover(None);
         // 창 밖으로 나갔다 같은 셀로 돌아오면 그건 새 hover 다 — dedup 키를 비워
         // 첫 보고가 삼켜지지 않게 한다.

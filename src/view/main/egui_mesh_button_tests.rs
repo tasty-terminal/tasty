@@ -8,8 +8,8 @@ use tasty_plugin_protocol::{ModifiersWire, PointerButtonWire, RawInputEventWire}
 use winit::event::MouseButton::{self, Left, Right};
 
 use super::{
-    MeshButtonWindow, MeshForwardState, MeshPass, local_point, pointer_moved_event,
-    route_mesh_button,
+    MeshButtonWindow, MeshForwardState, MeshPass, end_mesh_presses, local_point,
+    pointer_moved_event, route_mesh_button,
 };
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::state::mesh_frames::{MeshFrameRegion, MeshPress, MeshSide};
@@ -448,4 +448,211 @@ fn a_release_outside_the_window_keeps_the_dragged_value() {
         slider_pass(&ctx, &[], &mut value);
         assert_eq!(value, 65, "{side:?} 그 뒤 패스");
     }
+}
+
+/// plugin처럼 입력 큐를 egui에 넣어 한 패스를 돌린다. 클릭 수, 눌린 버튼이 있는지, 포인터 자리를 돌려준다.
+fn plugin_pass(
+    ctx: &egui::Context,
+    events: &[RawInputEventWire],
+) -> (usize, bool, Option<egui::Pos2>) {
+    let raw = egui::RawInput {
+        events: events.iter().filter_map(egui_event).collect(),
+        ..Default::default()
+    };
+    let mut seen = (0, false, None);
+    drop(ctx.run(raw, |ctx| {
+        seen = ctx.input(|i| {
+            let buttons = [egui::PointerButton::Primary, egui::PointerButton::Secondary];
+            let clicks = buttons.map(|b| usize::from(i.pointer.button_clicked(b)));
+            (
+                clicks.iter().sum(),
+                i.pointer.any_down(),
+                i.pointer.latest_pos(),
+            )
+        });
+    }));
+    seen
+}
+
+fn egui_event(event: &RawInputEventWire) -> Option<egui::Event> {
+    Some(match event {
+        RawInputEventWire::PointerMoved { x, y } => egui::Event::PointerMoved(egui::pos2(*x, *y)),
+        RawInputEventWire::PointerGone => egui::Event::PointerGone,
+        RawInputEventWire::PointerButton {
+            x,
+            y,
+            button,
+            pressed,
+            ..
+        } => egui::Event::PointerButton {
+            pos: egui::pos2(*x, *y),
+            button: match button {
+                PointerButtonWire::Primary => egui::PointerButton::Primary,
+                PointerButtonWire::Secondary => egui::PointerButton::Secondary,
+                PointerButtonWire::Middle => egui::PointerButton::Middle,
+            },
+            pressed: *pressed,
+            modifiers: egui::Modifiers::NONE,
+        },
+        _ => return None,
+    })
+}
+
+/// Given mesh leaf를 누르거나 끄는 중(누름을 plugin이 이미 받았거나 아직 받지 않음), When 모달이 열려 누름을 끝내면,
+/// Then 마지막 좌표에서 뗌이 한 번 가고 plugin의 egui에서는 클릭 없이 버튼이 풀리고 포인터가 떠난다.
+#[test]
+fn an_ended_press_is_released_in_its_leaf_without_a_click() {
+    for side in [MeshSide::Local, MeshSide::Attach] {
+        for (button, wire) in [
+            (Left, PointerButtonWire::Primary),
+            (Right, PointerButtonWire::Secondary),
+        ] {
+            for sent_before in [false, true] {
+                let region = region(1, 10.0, side);
+                let mut w = Window::default();
+                w.moved(region, (5.0, 20.0));
+                assert!(w.button(&[region], Some((5.0, 20.0)), (button, true), false));
+                w.moved(region, (7.0, 21.0));
+                let before = w.queue(side, 1);
+                let ctx = egui::Context::default();
+                if sent_before {
+                    assert!(plugin_pass(&ctx, &before).1);
+                }
+
+                let ended = w.presses.end_all();
+                let modifiers = ModifiersWire::default();
+                let what = format!("{side:?} {button:?} {sent_before}");
+                assert!(
+                    end_mesh_presses(&ended, &mut w.local, &mut w.attach, modifiers),
+                    "{what}"
+                );
+                let all = w.queue(side, 1);
+                let seen = w.events(side, 1);
+                assert_eq!(
+                    seen[seen.len() - 2..],
+                    [Seen::Button(wire, false, 7.0, 11.0), Seen::Gone],
+                    "{what}"
+                );
+                let rest = if sent_before {
+                    &all[before.len()..]
+                } else {
+                    &all[..]
+                };
+                assert_eq!(plugin_pass(&ctx, rest), (0, false, None), "{what}");
+            }
+        }
+    }
+}
+
+/// leaf 하나를 채우는 클릭 위젯 하나를 그리는 plugin 패스. 위젯의 (주 클릭, 보조 클릭)과 주 버튼 클릭이 입력에 기록됐는지를
+/// 돌려준다.
+fn widget_pass(ctx: &egui::Context, events: &[RawInputEventWire]) -> ([bool; 2], bool) {
+    let leaf = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 50.0));
+    let raw = egui::RawInput {
+        screen_rect: Some(leaf),
+        events: events.iter().filter_map(egui_event).collect(),
+        ..Default::default()
+    };
+    let mut seen = ([false; 2], false);
+    drop(ctx.run(raw, |ctx| {
+        let frame = egui::Frame::NONE;
+        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            let r = ui.interact(leaf, ui.id().with("button"), egui::Sense::click());
+            let primary = ui.input(|i| i.pointer.primary_clicked());
+            seen = ([r.clicked(), r.secondary_clicked()], primary);
+        });
+    }));
+    seen
+}
+
+/// Given mesh leaf의 위젯을 누르고 클릭 거리 안팎에서 어느 쪽으로든 움직였다, When 모달이 열려 누름을 끝내면, Then
+/// plugin의 egui에서 그 뗌은 클릭이 아니다. 누름이 지난 패스에 들어갔어도 같다.
+#[test]
+fn an_ended_press_is_no_click_wherever_the_pointer_moved() {
+    let (x, y) = (50.0, 35.0);
+    for side in [MeshSide::Local, MeshSide::Attach] {
+        for (dx, dy) in [
+            (0.0, 0.0),
+            (-1.0, 0.0),
+            (-6.0, 0.0),
+            (-9.0, 0.0),
+            (1.0, 0.0),
+            (6.0, 0.0),
+            (0.0, -1.0),
+            (0.0, -6.0),
+            (-4.0, -4.0),
+        ] {
+            for sent_before in [false, true] {
+                let region = region(1, 10.0, side);
+                let mut w = Window::default();
+                assert!(w.button(&[region], Some((x, y)), (Left, true), false));
+                w.moved(region, (x + dx, y + dy));
+                let ctx = egui::Context::default();
+                widget_pass(&ctx, &[]);
+                let mut sent = 0;
+                if sent_before {
+                    widget_pass(&ctx, &w.queue(side, 1));
+                    sent = w.queue(side, 1).len();
+                }
+                let ended = w.presses.end_all();
+                let modifiers = ModifiersWire::default();
+                end_mesh_presses(&ended, &mut w.local, &mut w.attach, modifiers);
+                let seen = widget_pass(&ctx, &w.queue(side, 1)[sent..]);
+                assert_eq!(
+                    seen,
+                    ([false; 2], false),
+                    "{side:?} moved by ({dx}, {dy}) sent_before={sent_before}"
+                );
+            }
+        }
+    }
+}
+
+/// Given mesh leaf를 왼쪽으로 누른 채 오른쪽을 눌렀다 뗐다, When 모달이 열려 왼쪽 누름을 끝내면, Then 실제 오른쪽
+/// 클릭만 남고 왼쪽은 클릭이 아니다. 오른쪽 뗌이 같은 패스에 들었든 지난 패스에 들었든 같다.
+#[test]
+fn an_ended_press_is_no_click_after_another_button_was_released() {
+    let at = Some((50.0, 35.0));
+    for side in [MeshSide::Local, MeshSide::Attach] {
+        for sent_before in [false, true] {
+            let region = region(1, 10.0, side);
+            let mut w = Window::default();
+            for event in [(Left, true), (Right, true), (Right, false)] {
+                assert!(w.button(&[region], at, event, false));
+            }
+            let ctx = egui::Context::default();
+            widget_pass(&ctx, &[]);
+            let what = format!("{side:?} sent_before={sent_before}");
+            let mut sent = 0;
+            if sent_before {
+                let seen = widget_pass(&ctx, &w.queue(side, 1));
+                assert_eq!(seen, ([false, true], false), "{what}");
+                sent = w.queue(side, 1).len();
+            }
+            let ended = w.presses.end_all();
+            let modifiers = ModifiersWire::default();
+            end_mesh_presses(&ended, &mut w.local, &mut w.attach, modifiers);
+            let seen = widget_pass(&ctx, &w.queue(side, 1)[sent..]);
+            assert_eq!(seen, ([false, !sent_before], false), "{what}");
+            assert!(!ctx.input(|i| i.pointer.any_down()), "{what}");
+        }
+    }
+}
+
+/// Given 터미널이나 위 층이 받은 누름, When 누름을 끝내면, Then mesh leaf에는 아무것도 가지 않는다.
+#[test]
+fn ending_other_presses_sends_nothing_to_a_leaf() {
+    use crate::state::pointer_grabs::Grab;
+    let mut w = Window::default();
+    w.presses.press(Left, Grab::Content { report: Some(1) });
+    w.presses.press(Right, Grab::Above);
+    let ended = w.presses.end_all();
+    let modifiers = ModifiersWire::default();
+    assert!(!end_mesh_presses(
+        &ended,
+        &mut w.local,
+        &mut w.attach,
+        modifiers
+    ));
+    assert!(w.local.is_empty() && w.attach.is_empty());
 }

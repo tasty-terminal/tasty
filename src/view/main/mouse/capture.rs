@@ -1,7 +1,7 @@
 //! 이동과 뗌은 버튼을 누른 노드가 계속 받는다.
 use super::*;
 use crate::state::mesh_frames::MeshSide;
-use crate::state::pointer_grabs::report_button_code;
+use crate::state::pointer_grabs::{EndedPress, report_button_code};
 
 /// 잡은 노드가 최소화한 surface 잎인지.
 fn hit_body_minimized(
@@ -202,6 +202,32 @@ impl MainView {
                 ElementState::Released,
                 surface.map(|sid| (sid, x, y)),
             );
+        }
+    }
+
+    /// 끝낸 누름 중 터미널 앱에 보고한 것의 뗌을 마지막 포인터 자리로 보고한다. 앱이 누른 채로 남지 않는다.
+    pub(in crate::view::main) fn report_ended_presses(
+        &mut self,
+        engine: &EngineRead<'_>,
+        ended: &[EndedPress],
+    ) {
+        let Some(pos) = self.cursor_position.or(self.last_drag_position) else {
+            return;
+        };
+        for press in ended {
+            let Grab::Content { report: Some(sid) } = press.grab else {
+                continue;
+            };
+            if let Some(code) = report_button_code(press.button)
+                && engine.find_terminal_by_id(sid).is_some_and(|t| {
+                    should_report_release_to_app(
+                        self.effective_click_tracking(engine, sid, t.mouse_tracking()),
+                        press.button == MouseButton::Left && self.link_click_consumed,
+                    )
+                })
+            {
+                self.report_mouse_event(engine, sid, pos.x as f32, pos.y as f32, code, false, true);
+            }
         }
     }
 

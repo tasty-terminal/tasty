@@ -1032,6 +1032,24 @@ impl ExplorerViewStore {
         view
     }
 
+    /// 이번 프레임에 그리지 않은(`drawn`에 없는) 탐색기의 미리보기 경계선 끌기를 끝내고, 바뀐 폭이 있으면 model에
+    /// 남길 값을 꺼낸다. 가려진 탐색기는 다시 그릴 때까지 끌기가 끝난 것을 보지 못한다.
+    pub(crate) fn end_hidden_resizes(
+        &mut self,
+        drawn: &[SurfaceId],
+    ) -> Vec<(SurfaceId, crate::model::ExplorerPreview)> {
+        let hidden = self
+            .views
+            .iter_mut()
+            .filter(|(sid, _)| !drawn.contains(sid));
+        hidden
+            .filter_map(|(sid, view)| {
+                view.preview.finish_resize();
+                Some((*sid, view.preview.take_change()?))
+            })
+            .collect()
+    }
+
     pub fn get(&self, sid: SurfaceId) -> Option<&ExplorerView> {
         self.views.get(&sid)
     }

@@ -6310,6 +6310,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tray-icon",
+ "wayland-backend",
  "windows 0.61.3",
  "winit",
  "x11-dl",

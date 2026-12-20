@@ -148,6 +148,7 @@ pub fn draw_egui_panels(
     // engine을 빌린 렌더 루프가 끝난 뒤 탐색기 액션을 적용한다.
     let mut pending_explorer_action: Option<(u32, crate::explorer_ui::ExplorerAction)> = None;
     let mut pending_explorer_previews: Vec<(u32, crate::model::ExplorerPreview)> = Vec::new();
+    let mut drawn_explorers: Vec<u32> = Vec::new();
     let mut pending_explorer_hidden: Vec<(u32, bool)> = Vec::new();
 
     let explorer_font = engine
@@ -349,6 +350,7 @@ pub fn draw_egui_panels(
                     }
                 });
             } else if let Some(ex_panel) = surface.explorer() {
+                drawn_explorers.push(ex_panel.id);
                 let view = explorer_views.get_or_init(ex_panel, mirror_ws_id);
                 // 다른 프로그램의 변경은 입력을 받는 창의 포커스 탭에 있는 칸만 확인한다.
                 view.poll_external(
@@ -696,6 +698,13 @@ pub fn draw_egui_panels(
             view.hide();
         }
     }
+    // 입력을 받지 않는 탐색기(연결 끊김·점유)의 변경은 그릴 때처럼 버린다. 최소화는 사용자가 자기 화면에서 한 것이라
+    // 끌던 폭을 남긴다.
+    let hidden_resizes = explorer_views.end_hidden_resizes(&drawn_explorers);
+    pending_explorer_previews.extend(hidden_resizes.into_iter().filter(|(sid, _)| {
+        !engine.live.disconnected_surfaces.contains(sid)
+            && !engine.live.occupancy.is_hard_occupied(*sid)
+    }));
     state.explorer_views = explorer_views;
     state.workflow_graph_views = workflow_views;
     state.html_content_insets = html_content_insets;
@@ -1050,6 +1059,8 @@ mod occupied;
 pub(crate) use occupied::draw_occupied_overlays;
 
 pub(crate) mod held_document;
+#[cfg(test)]
+mod hidden_preview_tests;
 #[cfg(test)]
 mod menu_fallback_tests;
 #[cfg(test)]

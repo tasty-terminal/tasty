@@ -55,6 +55,9 @@ pub mod window_chrome;
 /// 에이전트가 만든 창을 사용자 창 뒤에, 키 포커스 없이 보인다(docs/features/window-chrome/index.md#에이전트-창의-os-표시).
 #[cfg(feature = "gui")]
 pub mod window_stacking;
+/// Xlib 요청의 오류를 보낸 자리에서 받는다.
+#[cfg(all(target_os = "linux", feature = "gui"))]
+pub mod x11_errors;
 /// X11 XID → `GdkWindow` 변환. GTK 백엔드가 X11 인 Linux 에서만 쓴다.
 #[cfg(all(target_os = "linux", feature = "gui"))]
 pub mod x11_gdk_window;

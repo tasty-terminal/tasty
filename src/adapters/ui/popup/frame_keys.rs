@@ -555,6 +555,11 @@ impl InputCuts {
         self.0.len()
     }
 
+    /// 길이 `len`인 큐에서 `at` 자리 사건이 든 몫의 끝.
+    pub(crate) fn end_of_segment(&self, at: usize, len: usize) -> usize {
+        self.0.iter().copied().find(|cut| *cut > at).unwrap_or(len)
+    }
+
     /// 남은 끊은 자리가 없는지.
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {

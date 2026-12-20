@@ -24,7 +24,8 @@ impl GpuState {
 
 /// `events`(다음 패스들의 입력)와 그 뒤의 포인터를 끝낸다. 창은 큐를 끊은 자리(`cuts`)마다 패스 하나로 나눠 그리므로
 /// 뗌을 큐 끝에 두면, 앞 몫에 남은 누름이 끌기를 시작하고 그 뗌이 끌기를 확정한다. 그래서 누름마다 같은 몫 안에서
-/// 끝낸다. 이미 패스에 들어간 누름은 큐 맨 앞에서, 큐에서 기다리는 누름은 바로 뒤에서 뗀다. 다른 사건의 순서와
+/// 끝낸다. 이미 패스에 들어간 누름은 큐 맨 앞에서, 큐에서 기다리는 누름은 바로 뒤에서 뗀다. 먼저 눌려 있던 다른 버튼을
+/// 같은 몫에서 뗐으면 그 뗌 뒤에서 떼어, 이미 끝난 클릭을 지우지 않는다([`end_of_press`]). 다른 사건의 순서와
 /// 끊은 자리의 수는 그대로다. 큐의 자리를 함께 기억하는 키 관리자(`popups`)를 거쳐 끼운다
 /// (`PopupManager::insert_input`).
 pub(crate) fn end_pointer(
@@ -53,23 +54,34 @@ pub(crate) fn end_pointer(
             waiting[*button as usize] = pressed.then_some((at, *pos, *button));
         }
     }
-    let mut waiting: Vec<_> = waiting.into_iter().flatten().collect();
+    let waiting: Vec<_> = waiting.into_iter().flatten().collect();
     if held.contains(&true) || !waiting.is_empty() {
         ctx.stop_dragging();
         egui::DragAndDrop::clear_payload(ctx);
     }
+    let mut waiting: Vec<_> = waiting
+        .into_iter()
+        .map(|(at, pos, button)| {
+            let segment = cuts.end_of_segment(at, events.len());
+            let (end, pos) = end_of_press(events, at, segment).unwrap_or((at + 1, pos));
+            (end, at, pos, button)
+        })
+        .collect();
     // 뒤에서부터 넣어 앞 자리가 밀리지 않는다.
-    waiting.sort_unstable_by_key(|(at, ..)| std::cmp::Reverse(*at));
-    for (at, pos, button) in waiting {
-        let end = vec![beyond_click(ctx, pos), release(pos, button)];
-        popups.insert_input(events, cuts, at + 1, end);
+    waiting.sort_unstable_by_key(|(end, at, ..)| std::cmp::Reverse((*end, *at)));
+    for (end, at, pos, button) in waiting {
+        // 다른 버튼의 뗌이 누른 자리를 비웠으므로 다시 눌러야 다음 이동이 거리로 재어진다.
+        let again = (end > at + 1).then(|| pointer_button(pos, button, true));
+        let moved = [beyond_click(ctx, pos), pointer_button(pos, button, false)];
+        let events_end = again.into_iter().chain(moved).collect();
+        popups.insert_input(events, cuts, end, events_end);
     }
     let held: Vec<_> = BUTTONS.into_iter().filter(|b| held[*b as usize]).collect();
     if let Some(first) = held.first() {
         let origin = press_origin(ctx, *first, latest.unwrap_or_default());
         let pos = latest.unwrap_or(origin);
         let mut end = vec![beyond_click(ctx, origin)];
-        end.extend(held.iter().map(|b| release(pos, *b)));
+        end.extend(held.iter().map(|b| pointer_button(pos, *b, false)));
         popups.insert_input(events, cuts, 0, end);
     }
     events.push(egui::Event::PointerGone);
@@ -81,11 +93,34 @@ fn beyond_click(ctx: &egui::Context, origin: egui::Pos2) -> egui::Event {
     egui::Event::PointerMoved(origin + egui::vec2(away, 0.0))
 }
 
-fn release(pos: egui::Pos2, button: egui::PointerButton) -> egui::Event {
+/// `events`의 `at` 자리 누름 때 이미 눌려 있던 다른 버튼을 같은 몫(`segment` 앞) 안에서 뗐으면, 마지막 그 뗌의 뒤와 뗀
+/// 좌표. 남은 누름을 그 자리와 좌표에서 끝낸다. egui는 패스의 마지막 좌표로 모든 클릭의 위젯을 정하므로 누른 좌표에서
+/// 끝내면 이미 끝난 클릭이 그 좌표의 위젯에 간다.
+fn end_of_press(events: &[egui::Event], at: usize, segment: usize) -> Option<(usize, egui::Pos2)> {
+    let mut seen = [false; egui::NUM_POINTER_BUTTONS];
+    let mut end = None;
+    for (i, event) in events.iter().enumerate().take(segment).skip(at + 1) {
+        let egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            ..
+        } = event
+        else {
+            continue;
+        };
+        if !std::mem::replace(&mut seen[*button as usize], true) && !pressed {
+            end = Some((i + 1, *pos));
+        }
+    }
+    end
+}
+
+fn pointer_button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> egui::Event {
     egui::Event::PointerButton {
         pos,
         button,
-        pressed: false,
+        pressed,
         modifiers: egui::Modifiers::NONE,
     }
 }

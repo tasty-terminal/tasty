@@ -137,10 +137,10 @@ fn header_glyphs(th: &Theme, painted: &Painted, frame: egui::Rect) -> Vec<egui::
     glyphs
 }
 
-/// 헤더의 검색 입력 상자. 선택된 탭도 같은 채움이므로 가장 오른쪽 것이다.
+/// 헤더의 검색 입력 상자. 시험 화면은 egui 기본 스타일이라 입력란의 기본 채움으로 찾는다.
 fn header_filter(th: &Theme, painted: &Painted, frame: egui::Rect) -> egui::Rect {
     let header = header_band(th, frame);
-    let fill = th.surface_raised().to_egui();
+    let fill = egui::Visuals::default().extreme_bg_color;
     painted
         .shapes
         .iter()
@@ -148,7 +148,7 @@ fn header_filter(th: &Theme, painted: &Painted, frame: egui::Rect) -> egui::Rect
             egui::Shape::Rect(r) if r.fill == fill && header.contains_rect(r.rect) => Some(r.rect),
             _ => None,
         })
-        .max_by(|a, b| a.right().total_cmp(&b.right()))
+        .next()
         .expect("헤더 검색 입력이 없다")
 }
 
@@ -394,9 +394,9 @@ fn the_header_divider_is_plugins_header_divider_height_tall() {
         th.plugins_header_divider_height().value(),
         "헤더 구분선 {divider:?} 높이가 plugins_header_divider_height 가 아니다"
     );
-    let source = include_str!("../plugins_window.rs");
+    let source = include_str!("../../../../../tasty-ui-widgets/src/plugins_header.rs");
     assert!(
-        source.contains("let div_h = theme.plugins_header_divider_height().value();"),
+        source.contains("let h = theme.plugins_header_divider_height().value();"),
         "헤더 구분선 높이가 plugins_header_divider_height 를 읽지 않는다"
     );
 }

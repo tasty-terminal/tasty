@@ -18,14 +18,18 @@ impl MainView {
 
     /// 모달이 열리면 본창의 포인터 사건은 egui 앞에서 막힌다. 진행 중인 동작을 끝내고 egui에 포인터가 떠났다고
     /// 알린다. 그 프레임의 egui 출력이 기본 커서라 직전 모양이 남지 않고, 모달이 닫힌 뒤의 첫 이동이 새 hover다.
-    /// 터미널 앱에 보고한 누름과 mesh leaf의 누름만 예외로, 다음 누름이나 뗌까지 이동을 계속 가져간다.
+    /// 누름을 아는 터미널 앱과 plugin에는 뗌을 대신 보낸다. 모달 중의 뗌은 본창에 오지 않는다.
     pub(crate) fn end_pointer_on_modal_entry(&mut self, engine: &EngineRead<'_>) {
+        // 아래에서 왼쪽 누름 상태를 비우기 전에 앱에 보고한다.
+        let ended = self.state.pointer_grabs.end_all();
+        self.report_ended_presses(engine, &ended);
+        self.end_mesh_presses(&ended);
         self.end_pointer_gestures(engine);
         // 탭과 카드는 놓을 자리를 확정하지 않고 버린다.
         self.state.dialogs.tab_drag = None;
         self.state.dialogs.ws_drag = None;
-        for button in self.state.pointer_grabs.forget_untold() {
-            self.cancel_button(button);
+        for press in &ended {
+            self.cancel_button(press.button);
         }
         self.base.gpu.end_egui_pointer(&mut self.state.popups);
         self.mark_dirty();

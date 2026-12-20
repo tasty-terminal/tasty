@@ -1,4 +1,5 @@
 use super::*;
+use tasty_ui_widgets::plugins_segment_tab;
 
 fn plugin(id: &str) -> PluginEntry {
     PluginEntry {
@@ -275,7 +276,7 @@ fn tab_rings_the_plugin_segment_tab_one_offset_off_its_box() {
                     ui.horizontal(|ui| {
                         for (i, l) in ["Installed", "Attention", "Add plugin"].iter().enumerate() {
                             let left = ui.cursor().min.x;
-                            segment_tab(ui, &th, l, None, false, i == 0);
+                            plugins_segment_tab(ui, &th, l, None, false, i == 0);
                             cells.push(egui::Rect::from_x_y_ranges(
                                 left..=ui.min_rect().right(),
                                 ui.min_rect().y_range(),
@@ -360,7 +361,7 @@ fn segment_tab_texts(th: &theme::Theme, count: usize) -> Vec<(String, f32, f32)>
     for _ in 0..2 {
         let out = ctx.run(egui::RawInput::default(), |c| {
             egui::CentralPanel::default().show(c, |ui| {
-                segment_tab(ui, th, "Installed", Some(count), false, true);
+                plugins_segment_tab(ui, th, "Installed", Some(count), false, true);
             });
         });
         texts = out
@@ -413,8 +414,9 @@ fn attention_tab(
         let mut tab = egui::Rect::NOTHING;
         let out = ctx.run(egui::RawInput::default(), |c| {
             egui::CentralPanel::default().show(c, |ui| {
-                let drawn =
-                    ui.scope(|ui| segment_tab(ui, th, "Attention", Some(count), true, selected));
+                let drawn = ui.scope(|ui| {
+                    plugins_segment_tab(ui, th, "Attention", Some(count), true, selected)
+                });
                 tab = drawn.response.rect;
             });
         });
@@ -477,7 +479,15 @@ fn the_header_divider_is_plugins_header_divider_height_tall() {
             theme::Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
         let ctx = egui::Context::default();
         let out = ctx.run(egui::RawInput::default(), |c| {
-            egui::CentralPanel::default().show(c, |ui| draw_header_divider(ui, &th));
+            egui::CentralPanel::default().show(c, |ui| {
+                let header = PluginsHeader {
+                    title: "Plugins",
+                    tabs: &[],
+                    filter: None,
+                    close: false,
+                };
+                ui.horizontal(|ui| plugins_header(ui, &th, header));
+            });
         });
         let fill = th.separator.to_egui_premultiplied();
         let divider = out
@@ -597,7 +607,7 @@ fn the_selected_segment_tab_is_raised_with_a_border_strong_edge() {
     for th in crate::painted_test_support::themes() {
         assert_ne!(th.border_strong(), th.border_default());
         let p = crate::painted_test_support::paint(|ui| {
-            segment_tab(ui, &th, "Installed", Some(2), false, true);
+            plugins_segment_tab(ui, &th, "Installed", Some(2), false, true);
         });
         let edges = p.stroked_rects();
         assert_eq!(edges.len(), 1, "{edges:?}");

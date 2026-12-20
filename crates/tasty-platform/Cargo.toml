@@ -55,6 +55,8 @@ gtk = { version = "0.18", optional = true }
 gdkx11 = { version = "0.18", optional = true }
 # 에이전트 창의 X11 포커스·쌓임 요청(`window_stacking`). 본체가 이미 같은 버전을 쓴다.
 x11-dl = { version = "2.21", optional = true }
+# winit 이 연 Wayland 연결의 소켓을 얻는다(`window_chrome::os_close`). 본체가 이미 같은 버전을 쓴다.
+wayland-backend = { version = "0.3.14", features = ["client_system"], optional = true }
 # GTK 메뉴 행의 아이콘–라벨 간격을 Theme 원본 간격 토큰에서 읽는다(`native_menu/linux_icon.rs`).
 tasty-type-appearance = { path = "../tasty-type-appearance", optional = true }
 # hang 보고서의 프로세스 CPU·문맥 전환·page fault(getrusage)와 clock tick(sysconf).
@@ -85,6 +87,7 @@ gui = [
     "dep:gdkx11",
     "dep:tasty-type-appearance",
     "dep:x11-dl",
+    "dep:wayland-backend",
     "dep:libc",
 ]
 

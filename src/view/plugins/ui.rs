@@ -1,13 +1,9 @@
 //! 플러그인 관리 화면: 설치 목록, 확인 필요 항목, 새 플러그인 추가.
 //! PluginsSnapshot을 표시하고 조작은 PluginsAction 큐로 보낸다.
 
-use crate::adapters::ui::icons;
 use crate::i18n::t;
 use crate::theme;
-use tasty_type_geometry::length::LogicalPx;
-
-/// semantic 역할을 지정하지 않은 탭 라벨의 primitive 폰트 크기(docs/design/systems/theme.md).
-const SEGMENT_TAB_LABEL_PRIMITIVE_12: LogicalPx = LogicalPx(12.0);
+use tasty_ui_widgets::{PluginsHeader, PluginsHeaderFilter, PluginsHeaderTab, plugins_header};
 
 /// 상세 패널에 표시할 plugin command 한 줄.
 #[derive(Debug, Clone)]
@@ -383,99 +379,51 @@ pub fn draw_plugins_panel(
             .frame(header_frame(ctx, &th))
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    // 디자인 헤더: plug 아이콘 + 타이틀.
-                    // 헤더 장식 accent — `plugins-header-glyph` → `accent-decorative`(peach).
-                    // 크기는 정본 `icon-size-md` 다.
-                    ui.add(icons::PLUG.image(
-                        th.icon_glyph_size_md.value(),
-                        egui::Color32::from(th.plugins_header_glyph()),
-                    ));
-                    hspace(ui, th.spacing_xs);
-                    ui.label(
-                        egui::RichText::new(t("plugins.title"))
-                            .size(th.font_size_max.value())
-                            .strong()
-                            .color(egui::Color32::from(th.text_primary())),
-                    );
-                    hspace(ui, th.spacing_sm);
-                    draw_header_divider(ui, &th);
-                    hspace(ui, th.spacing_sm);
-
-                    // 세그먼트 탭 (Installed N / Attention N / Add plugin). 탭 사이는 정본 `plugins-tab-gap` 이다.
-                    // 가로 item_spacing 이 이미 들어가므로 그 나머지만 더한다.
-                    let tab_gap = th.plugins_tab_gap() - LogicalPx(ui.spacing().item_spacing.x);
-                    let installed_count = snapshot.plugins.len();
-                    if segment_tab(
-                        ui,
-                        &th,
-                        t("plugins.tab_list"),
-                        Some(installed_count),
-                        false,
-                        ui_state.active_tab == PluginsTab::List,
-                    ) {
-                        ui_state.active_tab = PluginsTab::List;
-                    }
-                    hspace(ui, tab_gap);
-                    // Attention 탭 — 확인 필요 plugin 개수를 danger 배지로 노출.
-                    let attention_count = snapshot.attention.len();
-                    if segment_tab(
-                        ui,
-                        &th,
-                        t("plugins.tab_attention"),
-                        Some(attention_count),
-                        true,
-                        ui_state.active_tab == PluginsTab::Attention,
-                    ) {
-                        ui_state.active_tab = PluginsTab::Attention;
-                    }
-                    hspace(ui, tab_gap);
-                    if segment_tab(
-                        ui,
-                        &th,
-                        t("plugins.tab_add"),
-                        None,
-                        false,
-                        ui_state.active_tab == PluginsTab::Add,
-                    ) {
-                        ui_state.active_tab = PluginsTab::Add;
-                    }
-
-                    // 우측 클러스터: 검색 입력 → X 닫기(OS 닫기 버튼이 없을 때). 자리는 오른쪽 끝에서 정하고, Tab 이
-                    // 화면 순서를 따르도록 왼쪽 것부터 만든다.
-                    let area = ui.available_rect_before_wrap();
-                    let ending_at = |right: f32| {
-                        egui::UiBuilder::new()
-                            .max_rect(area.with_max_x(right))
-                            .layout(egui::Layout::right_to_left(egui::Align::Center))
+                    let tab = |label, count, danger, which| PluginsHeaderTab {
+                        label,
+                        count,
+                        danger,
+                        selected: ui_state.active_tab == which,
                     };
-                    // X와 그 왼쪽 간격. 가로 item_spacing 에 `spacing_sm` 을 더한다. X가 없으면 검색 입력이 헤더 오른쪽
-                    // 여백에 붙는다.
-                    let close_w = if ui_state.os_close {
-                        0.0
-                    } else {
-                        tasty_ui_widgets::ControlSize::Md.height(&th)
-                            + ui.spacing().item_spacing.x
-                            + th.spacing_sm.value()
-                    };
+                    let tabs = [
+                        tab(
+                            t("plugins.tab_list"),
+                            Some(snapshot.plugins.len()),
+                            false,
+                            PluginsTab::List,
+                        ),
+                        // 확인 필요 plugin 개수를 danger 배지로 노출.
+                        tab(
+                            t("plugins.tab_attention"),
+                            Some(snapshot.attention.len()),
+                            true,
+                            PluginsTab::Attention,
+                        ),
+                        tab(t("plugins.tab_add"), None, false, PluginsTab::Add),
+                    ];
                     // 검색/필터는 목록이 있는 Installed 탭에서만 동작 (Add 탭은
                     // 로컬 경로 설치 폼이라 필터 대상 목록이 없다).
-                    if ui_state.active_tab == PluginsTab::List {
-                        ui.scope_builder(ending_at(area.right() - close_w), |ui| {
-                            let edit = egui::TextEdit::singleline(&mut ui_state.filter)
-                                .hint_text(tasty_egui_theme::hint_text(
-                                    &th,
-                                    t("plugins.filter_placeholder"),
-                                ))
-                                .desired_width(th.field_width_lg.value());
-                            ui.add(edit);
+                    let filter =
+                        (ui_state.active_tab == PluginsTab::List).then(|| PluginsHeaderFilter {
+                            text: &mut ui_state.filter,
+                            placeholder: t("plugins.filter_placeholder"),
                         });
+                    let out = plugins_header(
+                        ui,
+                        &th,
+                        PluginsHeader {
+                            title: t("plugins.title"),
+                            tabs: &tabs,
+                            filter,
+                            close: !ui_state.os_close,
+                        },
+                    );
+                    if let Some(i) = out.picked {
+                        ui_state.active_tab =
+                            [PluginsTab::List, PluginsTab::Attention, PluginsTab::Add][i];
                     }
-                    if !ui_state.os_close {
-                        ui.scope_builder(ending_at(area.right()), |ui| {
-                            if close_icon_button(ui, &th) {
-                                actions.push(PluginsAction::Close);
-                            }
-                        });
+                    if out.close {
+                        actions.push(PluginsAction::Close);
                     }
                 });
             });
@@ -499,134 +447,6 @@ fn header_frame(ctx: &egui::Context, th: &theme::Theme) -> egui::Frame {
     frame
 }
 
-/// 헤더의 타이틀 ↔ 세그먼트 사이 세로 구분선 (보더 폭 × `plugins-header-divider-height`).
-fn draw_header_divider(ui: &mut egui::Ui, th: &theme::Theme) {
-    let w = th.border_width.value();
-    let h = th.plugins_header_divider_height().value();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), egui::Sense::hover());
-    ui.painter()
-        .rect_filled(rect, 0.0, th.separator.to_egui_premultiplied());
-}
-
-/// 헤더 우측 X 닫기 버튼. 클릭 시 true.
-fn close_icon_button(ui: &mut egui::Ui, th: &theme::Theme) -> bool {
-    tasty_ui_widgets::IconButton::new()
-        .show(ui, th, &|ui, rect, color| {
-            icons::CLOSE.image(rect.width(), color).paint_at(ui, rect);
-        })
-        .clicked()
-}
-
-/// 디자인 pill 세그먼트 탭 한 개. active 면 surface-raised 배경 + inset border,
-/// hover 면 overlay. `count` 가 있으면 라벨 우측에 카운트를 덧붙인다.
-/// `danger` 면 카운트를 mono 텍스트 대신 accent-danger 필 배지로 그리고,
-/// `count == 0` 일 땐 배지를 숨긴다 (확인 필요 0건이면 깔끔하게).
-fn segment_tab(
-    ui: &mut egui::Ui,
-    th: &theme::Theme,
-    label: &str,
-    count: Option<usize>,
-    danger: bool,
-    selected: bool,
-) -> bool {
-    let label_color = if selected {
-        egui::Color32::from(th.text_primary())
-    } else {
-        egui::Color32::from(th.text_muted())
-    };
-    let count_color = if selected {
-        egui::Color32::from(th.text_secondary_raised())
-    } else {
-        egui::Color32::from(th.text_muted())
-    };
-    let label_galley = ui.painter().layout_no_wrap(
-        label.to_string(),
-        egui::FontId::proportional(SEGMENT_TAB_LABEL_PRIMITIVE_12.value()),
-        label_color,
-    );
-
-    // danger 배지로 그릴지 / mono 카운트로 그릴지 결정.
-    let badge = count.filter(|c| danger && *c > 0).map(|c| {
-        let text = c.to_string();
-        let size = tasty_ui_widgets::badge_size(ui.painter(), th, &text);
-        (text, size)
-    });
-    let count_galley = if !danger {
-        count.map(|c| {
-            ui.painter().layout_no_wrap(
-                c.to_string(),
-                egui::FontId::monospace(th.font_size_micro.value()),
-                count_color,
-            )
-        })
-    } else {
-        None
-    };
-
-    let pad_x = 12.0;
-    // 라벨과 개수(또는 배지) 사이는 정본 `space-sm` 이다.
-    let gap = th.spacing_sm.value();
-    let height = th.plugins_tab_height().value();
-    let mut width = label_galley.size().x + pad_x * 2.0;
-    if let Some(g) = &count_galley {
-        width += gap + g.size().x;
-    }
-    if let Some((_, size)) = &badge {
-        width += gap + size.x;
-    }
-
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
-    let radius = th.corner_radius.value();
-    if selected {
-        ui.painter().rect(
-            rect,
-            radius,
-            egui::Color32::from(th.surface_raised()),
-            egui::Stroke::new(
-                th.border_width.value(),
-                egui::Color32::from(th.border_strong()),
-            ),
-            egui::StrokeKind::Inside,
-        );
-    } else if resp.hovered() {
-        ui.painter()
-            .rect_filled(rect, radius, th.overlay_hover().to_egui_premultiplied());
-    }
-
-    let mut x = rect.left() + pad_x;
-    let label_y = rect.center().y - label_galley.size().y / 2.0;
-    let label_w = label_galley.size().x;
-    ui.painter()
-        .galley(egui::pos2(x, label_y), label_galley, label_color);
-    if let Some(g) = count_galley {
-        x += label_w + gap;
-        let cy = rect.center().y - g.size().y / 2.0;
-        ui.painter().galley(egui::pos2(x, cy), g, count_color);
-    }
-    if let Some((text, size)) = badge {
-        x += label_w + gap;
-        tasty_ui_widgets::paint_badge_at(
-            ui.painter(),
-            th,
-            egui::pos2(x, rect.center().y - size.y / 2.0),
-            &text,
-            tasty_ui_widgets::BadgeVariant::Danger,
-        );
-    }
-    // 탭 사이(plugins_tab_gap)가 링 폭보다 넓어 탭 안에서 그려도 이웃 탭에 덮이지 않는다.
-    if resp.has_focus() {
-        tasty_ui_widgets::paint_control_ring(
-            ui.painter(),
-            th,
-            rect,
-            radius,
-            tasty_ui_widgets::control_ring_gap(th),
-            th.border_focus().to_egui(),
-        );
-    }
-    resp.clicked()
-}
-
 mod add;
 mod attention;
 #[cfg(test)]
@@ -640,4 +460,3 @@ pub(crate) mod text_probe;
 use add::draw_add_tab;
 use attention::draw_attention_tab;
 use list::draw_list_tab;
-use tasty_ui_widgets::hspace;

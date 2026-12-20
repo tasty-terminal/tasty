@@ -858,7 +858,9 @@ fn draw_profile_row(
                         false,
                     );
                     if detecting_now {
-                        ui.add(egui::Spinner::new().size(th.remote_detect_spinner_size().value()));
+                        tasty_ui_widgets::Spinner::new()
+                            .size(th.remote_detect_spinner_size().value())
+                            .show(ui, th);
                         selectable_label(
                             ui,
                             t("remote_tool.detecting"),

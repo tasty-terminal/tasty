@@ -29,8 +29,9 @@ fn output(cmd: &mut Command) -> std::io::Result<Vec<u8>> {
 
 #[cfg(target_os = "macos")]
 fn sample() -> std::io::Result<Vec<u8>> {
+    use tasty_utils::local_path::LocalPathExt as _;
     let private = tempfile::tempdir()?;
-    let path = private.path().join("desktop.png");
+    let path = private.path().join_local("desktop.png");
     output(
         Command::new("screencapture")
             .args(["-m", "-x", "-t", "png"])

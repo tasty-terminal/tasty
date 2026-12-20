@@ -245,6 +245,96 @@ fn ending_the_pointer_records_no_click_after_another_button_was_released() {
     }
 }
 
+/// Given 아직 그리지 않은 한 몫에 두 버튼의 누름과 먼저 누른 버튼의 뗌이 있다, When 포인터를 끝내면, Then 이미 끝난
+/// 클릭은 남고 누른 채인 버튼은 클릭 없이 풀린다.
+#[test]
+fn ending_the_pointer_keeps_a_click_finished_while_another_button_is_held() {
+    use egui::PointerButton::{Primary, Secondary};
+    for (done, held) in [(Primary, Secondary), (Secondary, Primary)] {
+        let ctx = egui::Context::default();
+        clicks_at(&ctx, 1.0, vec![egui::Event::PointerMoved(ON)]);
+        let mut events = vec![
+            button(ON, done, true),
+            button(ON, held, true),
+            button(ON, done, false),
+        ];
+        end_alone(&ctx, &mut events);
+        let raw = egui::RawInput {
+            time: Some(1.1),
+            events,
+            ..Default::default()
+        };
+        let mut clicked = [false; 2];
+        let _output = ctx.run(raw, |ctx| {
+            clicked = ctx.input(|i| [done, held].map(|b| i.pointer.button_clicked(b)));
+        });
+        assert_eq!(clicked, [true, false], "{done:?} then {held:?}");
+        assert!(!ctx.input(|i| i.pointer.any_down()), "{done:?}");
+    }
+}
+
+/// Given 맞닿은 위젯 A와 B가 있고, 한 몫에서 A를 누르고 클릭 거리 안의 B 쪽에서 다른 버튼을 누른 뒤 A에서 먼저 누른
+/// 버튼을 뗐다, When 포인터를 끝내면, Then 클릭은 A에 가고 B에는 가지 않는다.
+#[test]
+fn ending_the_pointer_leaves_a_finished_click_on_its_own_widget() {
+    use egui::PointerButton::{Primary, Secondary};
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 50.0));
+    let (a, b) = screen.split_left_right_at_x(50.0);
+    let (on_a, on_b) = (egui::pos2(48.0, 25.0), egui::pos2(52.0, 25.0));
+    for (done, held) in [(Primary, Secondary), (Secondary, Primary)] {
+        let ctx = egui::Context::default();
+        let draw = |events| {
+            let raw = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut seen = [[false; 2]; 2];
+            let _output = ctx.run(raw, |ctx| {
+                let frame = egui::Frame::NONE;
+                egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+                    seen = [a, b].map(|rect| {
+                        let id = ui.id().with(rect.left() as i32);
+                        let r = ui.interact(rect, id, egui::Sense::click());
+                        [done, held].map(|button| r.clicked_by(button))
+                    });
+                });
+            });
+            seen
+        };
+        draw(vec![]);
+        let mut events = vec![
+            button(on_a, done, true),
+            egui::Event::PointerMoved(on_b),
+            button(on_b, held, true),
+            egui::Event::PointerMoved(on_a),
+            button(on_a, done, false),
+        ];
+        end_alone(&ctx, &mut events);
+        let seen = draw(events);
+        assert_eq!(seen, [[true, false], [false; 2]], "{done:?} then {held:?}");
+        assert!(!ctx.input(|i| i.pointer.any_down()), "{done:?}");
+    }
+}
+
+/// Given 먼저 누른 버튼의 뗌이 다음 몫에 있다, When 포인터를 끝내면, Then 누른 채인 버튼은 자기 몫 안에서 풀린다.
+#[test]
+fn ending_the_pointer_releases_a_press_inside_its_own_segment() {
+    use egui::PointerButton::{Primary, Secondary};
+    let ctx = egui::Context::default();
+    clicks_at(&ctx, 1.0, vec![egui::Event::PointerMoved(ON)]);
+    let first = [button(ON, Primary, true), button(ON, Secondary, true)];
+    let (mut events, mut cuts) = queue(&[&first, &[button(ON, Primary, false)]]);
+    end_pointer(&ctx, &mut events, &mut cuts, &mut PopupManager::new());
+    let rest = events.split_off(cuts.end_of_segment(0, events.len()));
+    assert!(!rest.is_empty());
+    clicks_at(&ctx, 1.1, events);
+    let down = [Primary, Secondary].map(|b| ctx.input(|i| i.pointer.button_down(b)));
+    assert_eq!(down, [true, false]);
+    clicks_at(&ctx, 1.2, rest);
+    assert!(!ctx.input(|i| i.pointer.any_down()));
+}
+
 /// Given 포인터를 끝낸 뒤, When 막힘이 풀려 그 누름의 실제 뗌이 오면, Then 클릭으로 기록되지 않는다.
 #[test]
 fn a_late_release_after_the_pointer_ended_is_not_a_click() {

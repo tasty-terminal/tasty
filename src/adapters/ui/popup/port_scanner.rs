@@ -1679,11 +1679,7 @@ fn draw_loading_body(ui: &mut egui::Ui, props: &PortScannerProps<'_>) {
         // 로딩·실패·빈 목록 메시지의 시작 높이를 맞춘다.
         vspace(ui, th.spacing_xl * 2.0);
         ui.horizontal(|ui| {
-            ui.add(
-                egui::Spinner::new()
-                    .size(th.icon_glyph_size_md.value())
-                    .color(th.text_muted()),
-            );
+            tasty_ui_widgets::Spinner::new().show(ui, th);
             ui.label(
                 egui::RichText::new(props.label_loading)
                     .color(th.text_muted())

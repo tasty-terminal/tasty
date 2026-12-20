@@ -34,8 +34,21 @@ pub(crate) struct PointerGrabs {
     /// 누른 채인 mesh leaf마다 마지막으로 보낸 사건(이동·누름·뗌)의 논리 좌표. 포인터가 창 밖으로 나가 좌표가 없을
     /// 때 온 뗌을 그 좌표 그대로 보낸다. 창 원점·배율이 그 사이 바뀌어도 plugin이 받은 좌표와 같다.
     sent: Vec<(MeshPress, (f32, f32))>,
+    /// 누른 채인 mesh leaf 중 마지막 누름 뒤에 다른 버튼을 뗀 것. 그 plugin의 egui에는 누른 자리가 없다.
+    origin_gone: Vec<MeshPress>,
     /// 버튼마다 그 누름의 hit 노드(누름 노드). 뗌 사건은 이 노드에서 시작해 버블한다(§2.3 잡기).
     nodes: Vec<(MouseButton, PointerHit)>,
+}
+
+/// [`PointerGrabs::end_all`]이 끝낸 누름 하나.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EndedPress {
+    pub(crate) button: MouseButton,
+    pub(crate) grab: Grab,
+    /// mesh leaf에 마지막으로 보낸 논리 좌표.
+    pub(crate) sent: Option<(f32, f32)>,
+    /// 그 leaf의 마지막 누름 뒤에 다른 버튼을 떼어, plugin의 egui에 누른 자리가 없다.
+    pub(crate) origin_gone: bool,
 }
 
 impl PointerGrabs {
@@ -50,6 +63,9 @@ impl PointerGrabs {
     /// `button`을 눌렀고 `grab`이 받았다. 그 버튼의 지난 기록은 지우고 가장 최근 누름으로 적는다.
     pub(crate) fn press(&mut self, button: MouseButton, grab: Grab) {
         self.forget(button);
+        if let Grab::Mesh(press) = grab {
+            self.origin_gone.retain(|p| *p != press);
+        }
         self.held.push((button, grab));
     }
 
@@ -70,17 +86,28 @@ impl PointerGrabs {
     /// `button`을 뗐다. 그 누름을 받은 곳을 돌려주고 기록(누름 노드 포함)을 지운다.
     pub(crate) fn release(&mut self, button: MouseButton) -> Option<Grab> {
         let grab = self.of(button);
+        if let Some(Grab::Mesh(press)) = grab
+            && !self.origin_gone.contains(&press)
+        {
+            self.origin_gone.push(press);
+        }
         self.forget(button);
         self.nodes.retain(|(b, _)| *b != button);
         grab
     }
 
-    /// `button`의 기록을 지운다. 그 버튼으로 누른 mesh leaf가 더 없으면 그 leaf의 보낸 좌표도 지운다.
+    /// `button`의 기록을 지운다. 그 버튼으로 누른 mesh leaf가 더 없으면 그 leaf의 기록도 지운다.
     pub(crate) fn forget(&mut self, button: MouseButton) {
         self.held.retain(|(b, _)| *b != button);
+        self.drop_unheld_leaves();
+    }
+
+    /// 누른 버튼이 없는 mesh leaf의 기록을 지운다.
+    fn drop_unheld_leaves(&mut self) {
         let held = &self.held;
-        self.sent
-            .retain(|(p, _)| held.iter().any(|(_, g)| *g == Grab::Mesh(*p)));
+        let pressed = |leaf: &MeshPress| held.iter().any(|(_, g)| *g == Grab::Mesh(*leaf));
+        self.sent.retain(|(leaf, _)| pressed(leaf));
+        self.origin_gone.retain(pressed);
     }
 
     /// `button`으로 누른 mesh leaf.
@@ -104,26 +131,32 @@ impl PointerGrabs {
         if let Some((_, grab)) = self.held.iter_mut().find(|(b, _)| *b == button) {
             *grab = Grab::Above;
         }
-        self.sent
-            .retain(|(p, _)| self.held.iter().any(|(_, g)| *g == Grab::Mesh(*p)));
+        self.drop_unheld_leaves();
         self.hold_node(button, PointerHit::Window);
     }
 
-    /// 앱이나 plugin에 알리지 않은 누름(위 층, 보고하지 않은 아래 내용)의 기록을 누름 노드까지 지우고 그 버튼을
-    /// 돌려준다. 모달이 열려 뗌이 오지 않을 때, 이어지는 이동이 잡은 이동으로 남지 않게 한다. 모달이 먼저 닫혀 뗌이
-    /// 오면 기록이 없어 받는 곳도 없다. 터미널 앱에 보고한 누름과 mesh leaf의 누름은 짝이 되는 뗌을 보내야 하므로
-    /// 둔다.
-    pub(crate) fn forget_untold(&mut self) -> Vec<MouseButton> {
-        let untold: Vec<MouseButton> = self
+    /// 창 테두리 리사이즈를 뺀 모든 누름의 기록을 누름 노드까지 지우고, 누른 순서대로 (버튼, 받은 곳, mesh leaf에
+    /// 마지막으로 보낸 좌표)를 돌려준다. 모달이 열려 뗌이 오지 않을 때 쓴다. 누름을 아는 앱과 plugin에는 부른 쪽이
+    /// 뗌을 대신 보낸다. 모달이 먼저 닫혀 뗌이 오면 기록이 없어 받는 곳도 없다.
+    pub(crate) fn end_all(&mut self) -> Vec<EndedPress> {
+        let ended: Vec<EndedPress> = self
             .held
             .iter()
-            .filter(|(_, g)| matches!(g, Grab::Above | Grab::Content { report: None }))
-            .map(|(b, _)| *b)
+            .filter(|(_, grab)| *grab != Grab::OsResize)
+            .map(|(button, grab)| EndedPress {
+                button: *button,
+                grab: *grab,
+                sent: match grab {
+                    Grab::Mesh(press) => self.sent_at(*press),
+                    _ => None,
+                },
+                origin_gone: matches!(grab, Grab::Mesh(p) if self.origin_gone.contains(p)),
+            })
             .collect();
-        for button in &untold {
-            self.release(*button);
+        for press in &ended {
+            self.release(press.button);
         }
-        untold
+        ended
     }
 
     /// 마지막으로 누른 채인 mesh leaf(로컬·attach 가리지 않는다). 누른 동안의 포인터 이동·휠이 이 leaf로 간다.
@@ -214,52 +247,55 @@ impl crate::view::os_resize_press::ResizeButtons for PointerGrabs {
 }
 
 #[cfg(test)]
-mod untold_tests {
-    use super::{Grab, PointerGrabs};
+mod end_all_tests {
+    use super::{EndedPress, Grab, PointerGrabs};
     use crate::input::tree::pointer::PointerHit;
     use crate::state::mesh_frames::{MeshPress, MeshSide};
-    use winit::event::MouseButton::{self, Back, Left, Middle, Right};
+    use winit::event::MouseButton::{Back, Left, Middle, Right};
 
-    fn held(presses: &[(MouseButton, Grab)]) -> PointerGrabs {
-        let mut grabs = PointerGrabs::default();
-        for (button, grab) in presses {
-            grabs.press(*button, *grab);
-            grabs.hold_node(*button, PointerHit::Window);
-        }
-        grabs
-    }
-
-    /// Given 분할선이나 터미널 본문의 누름(보고하지 않음)과 위 층의 누름, When 모달이 열려 기록을 지우면, Then 다음
-    /// 이동은 잡은 이동이 아니고 늦게 온 뗌을 받는 곳도 누름 노드도 없다.
+    /// Given 위 층, 터미널 본문, 터미널 앱, mesh leaf가 받은 누름, When 모달이 열려 모두 끝내면, Then 누른 순서대로
+    /// 나오고 다음 이동은 잡은 이동이 아니며 늦게 온 뗌을 받는 곳도 누름 노드도 없다.
     #[test]
-    fn an_untold_press_holds_neither_the_motion_nor_a_late_release() {
-        for grab in [Grab::Content { report: None }, Grab::Above] {
-            let mut grabs = held(&[(Left, grab)]);
-            assert_eq!(grabs.motion_grab(), Some((Left, grab)));
-            assert_eq!(grabs.forget_untold(), [Left]);
-            assert_eq!(grabs.motion_grab(), None, "{grab:?}");
-            assert_eq!(grabs.node_of(Left), None, "{grab:?}");
-            assert_eq!(grabs.release(Left), None, "{grab:?}");
-        }
-    }
-
-    /// Given 앱에 보고한 누름과 mesh leaf의 누름, When 기록을 지우면, Then 둘은 짝이 되는 뗌을 위해 남는다.
-    #[test]
-    fn a_press_an_app_or_a_plugin_knows_keeps_its_record() {
-        let reported = Grab::Content { report: Some(5) };
-        let mesh = Grab::Mesh(MeshPress {
+    fn an_ended_press_holds_neither_the_motion_nor_a_late_release() {
+        let press = MeshPress {
             id: 1,
             side: MeshSide::Local,
+        };
+        let presses = [
+            (Left, Grab::Content { report: Some(5) }, None),
+            (Middle, Grab::Mesh(press), Some((3.0, 4.0))),
+            (Right, Grab::Content { report: None }, None),
+            (Back, Grab::Above, None),
+        ];
+        let mut grabs = PointerGrabs::default();
+        for (button, grab, _) in presses {
+            grabs.press(button, grab);
+            grabs.hold_node(button, PointerHit::Window);
+        }
+        grabs.sent(press, (3.0, 4.0));
+        assert!(grabs.motion_grab().is_some());
+
+        let want = presses.map(|(button, grab, sent)| EndedPress {
+            button,
+            grab,
+            sent,
+            origin_gone: false,
         });
-        let mut grabs = held(&[
-            (Left, reported),
-            (Middle, mesh),
-            (Right, Grab::Content { report: None }),
-            (Back, Grab::Above),
-        ]);
-        assert_eq!(grabs.forget_untold(), [Right, Back]);
-        assert_eq!(grabs.release(Left), Some(reported));
-        assert_eq!(grabs.release(Middle), Some(mesh));
+        assert_eq!(grabs.end_all(), want);
+        assert_eq!(grabs.motion_grab(), None);
+        for (button, ..) in presses {
+            assert_eq!(grabs.node_of(button), None, "{button:?}");
+            assert_eq!(grabs.release(button), None, "{button:?}");
+        }
+    }
+
+    /// Given 창 테두리 리사이즈의 누름, When 모두 끝내면, Then 그 기록은 남아 뗌을 삼킨다.
+    #[test]
+    fn a_window_resize_keeps_its_record() {
+        let mut grabs = PointerGrabs::default();
+        grabs.press(Left, Grab::OsResize);
+        assert_eq!(grabs.end_all(), []);
+        assert_eq!(grabs.release(Left), Some(Grab::OsResize));
     }
 }
 

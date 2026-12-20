@@ -293,13 +293,22 @@ mesh 분리 규칙을 공유한다 — 규칙이 닮아서가 아니라 같은 M
 
 ## 입력 forward · 사용자 입력 경계
 
-host 가 받은 **실제 사용자 입력**만 surface-local 좌표로 변환해 `set_context.raw_input`
-으로 forward 한다. 포인터(클릭/스크롤/이동)에 더해 **포커스된 egui-mesh surface** 는
-키보드도 받는다:
+host 가 받은 **실제 사용자 입력**을 surface-local 좌표로 변환해 `set_context.raw_input`
+으로 forward 한다. host 가 만드는 사건은 로컬과 attach 모두 두 종류다.
+
+- **입력의 끝을 알리는 사건**: 모달이 열릴 때 누름을 끝내는 사건들, 창 밖 뗌 뒤와 surface 를 떠날 때의 `PointerGone`,
+  창이 포커스를 잃거나 누른 키가 다른 surface 로 옮겨 갈 때의 키 뗌, X11 에서 조합 중이던 attach surface 가 포커스를
+  잃을 때의 `Ime` `Disabled`.
+- **사용자가 정해 둔 키**: [Sub events](../features/keybindings/index.md#sub-events-서브탭)의 키 보내기로 녹화한 키의
+  누름·텍스트·뗌(`egui_mesh::sub_mesh_pair` ← `sub_key.rs` `sub_key_fallback`). 메인 윈도우에서 조합을 누르면 연결된
+  디스플레이 윈도우의 surface 가 받는다.
+
+포인터(클릭/스크롤/이동)에 더해 **포커스된 egui-mesh surface** 는 키보드도 받는다:
 
 | 입력 | wire 이벤트 | 누적 지점 |
 |---|---|---|
 | 포인터 버튼(로컬·attach 공통) | `PointerButton`(창 밖 뗌은 뗌 → `PointerGone` 순서. egui가 `PointerGone`에서 interact_pos를 남겨 그 패스에 hover가 한 번 보일 수 있고, plugin의 다음 패스에서 사라진다) | `egui_mesh::route_mesh_button` ← `mouse.rs` `handle_mouse_input`의 `forward_recorded_mesh_release`·`try_forward_mesh_button` |
+| 누른 채 모달이 열림 | 클릭 거리 밖으로 나갔다 돌아오는 `PointerMoved` 둘 → 마지막으로 보낸 좌표의 `PointerButton` 뗌 → `PointerGone`. 그 누름 뒤에 다른 버튼을 뗐으면 egui 에 누른 자리가 없어 거리를 재지 못하므로 맨 앞에 같은 좌표의 `PointerButton` 누름을 한 번 더 보낸다. 모달 중의 뗌은 창에 오지 않으므로 대신 보낸다. plugin의 egui는 이 뗌을 클릭으로 세지 않고 끌던 값은 그 좌표에 남는다. 나가는 거리는 egui의 기본 클릭 허용 거리(`max_click_dist`)로 정하므로, 이 값을 키운 plugin에서는 클릭으로 셀 수 있다 | `egui_mesh::end_mesh_presses` ← `pointer_end.rs` `end_pointer_on_modal_entry` |
 | 포인터 이동 | `PointerMoved` | `egui_mesh_push_pointer_moved`/`attach_mesh_push_pointer_moved`(사건은 `egui_mesh::pointer_moved_event`) |
 | 스크롤 | `Scroll` | `egui_mesh_push_scroll`/`attach_mesh_push_scroll` |
 | 포인터가 surface 밖으로 나감 | `PointerGone` | `egui_mesh_push_pointer_gone`/`attach_mesh_push_pointer_gone` ← `mouse.rs` `update_mesh_hover` |

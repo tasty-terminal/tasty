@@ -19,9 +19,10 @@ pub(super) fn main(window: &winit::window::Window) {
 
 pub(super) fn overlay(host: &dyn OverlayNativeHost) {
     // SAFETY: the host owns the NSView throughout this call. No surface escapes.
+    let target = unsafe { host.surface_target() };
     if let wgpu::SurfaceTargetUnsafe::RawHandle {
         raw_window_handle, ..
-    } = unsafe { host.surface_target() }
+    } = target
     {
         // SAFETY: the handle belongs to the borrowed overlay host.
         unsafe { enable(raw_window_handle) }
@@ -67,18 +68,17 @@ unsafe fn enable(handle: RawWindowHandle) {
 }
 
 fn set_timeout(layer: &CALayer) {
-    // SAFETY: both callers checked CAMetalLayer on the main thread. The property
-    // takes and returns BOOL, and is available from macOS 10.13.
-    unsafe {
-        if !layer.respondsToSelector(objc2::sel!(setAllowsNextDrawableTimeout:)) {
-            tracing::warn!("Metal drawable timeout selector unavailable");
-            return;
-        }
-        let _: () = msg_send![layer, setAllowsNextDrawableTimeout: true];
-        let enabled: bool = msg_send![layer, allowsNextDrawableTimeout];
-        if !enabled {
-            tracing::warn!("Metal drawable timeout remained disabled after configure");
-        }
-        tracing::debug!(target: "tasty::gpu::surface", enabled, "Metal drawable timeout");
+    if !layer.respondsToSelector(objc2::sel!(setAllowsNextDrawableTimeout:)) {
+        tracing::warn!("Metal drawable timeout selector unavailable");
+        return;
     }
+    // SAFETY: both callers checked CAMetalLayer on the main thread. The property
+    // takes a BOOL, and is available from macOS 10.13.
+    let _: () = unsafe { msg_send![layer, setAllowsNextDrawableTimeout: true] };
+    // SAFETY: same layer and thread as above. The property returns a BOOL.
+    let enabled: bool = unsafe { msg_send![layer, allowsNextDrawableTimeout] };
+    if !enabled {
+        tracing::warn!("Metal drawable timeout remained disabled after configure");
+    }
+    tracing::debug!(target: "tasty::gpu::surface", enabled, "Metal drawable timeout");
 }

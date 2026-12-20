@@ -731,3 +731,125 @@ fn a_modal_ends_a_held_divider_drag() {
         close_other_workspaces(inst, first);
     });
 }
+
+/// Given 끌기 보고를 켠 터미널 앱 안에서 누른 버튼, When 종료 확인 창이 열리고 버튼을 확인 창이 열린 동안이나 닫은
+/// 뒤에 떼면, Then 앱은 뗌을 한 번만 받고, 확인 창을 닫은 뒤의 이동을 누른 채 움직인 것으로 받지 않으며, 창
+/// 끝에서는 창 크기 조절 커서가 보인다.
+#[test]
+#[ignore]
+fn a_modal_ends_a_press_reported_to_a_terminal_app() {
+    with_cleanup(|inst, screen| {
+        let first = inst.active_workspace_id();
+        open_workspace(inst);
+        wait_for_shells(inst);
+        let surface = inst.debug_focused_surface().expect("focused surface");
+        let text = |inst: &GuiTestInstance| {
+            inst.call("surface.screen_text", json!({ "surface_id": surface }))["text"]
+                .as_str()
+                .expect("screen text")
+                .to_owned()
+        };
+        inst.call(
+            "surface.send",
+            json!({
+                "surface_id": surface,
+                "text": "stty -icanon -echo; printf '\\033[?1002h\\033[?1006h%s%s\\n' DRAG_ READY; cat -v\n",
+            }),
+        );
+        let wait_text = |inst: &GuiTestInstance, what: &str, want: &dyn Fn(&str) -> bool| {
+            let mut seen = String::new();
+            let held = holds_by(Instant::now() + WAIT, || {
+                seen = text(inst);
+                want(&seen)
+            });
+            assert!(held, "{what}: {seen}");
+        };
+        wait_text(inst, "reports are on", &|t| t.contains("DRAG_READY"));
+        let count = |t: &str, report: &str| t.replace('\n', "").matches(report).count();
+        let released = |t: &str| {
+            t.replace('\n', "")
+                .split("^[[<0;")
+                .skip(1)
+                .filter(|r| {
+                    r.trim_start_matches(|c: char| c.is_ascii_digit() || c == ';')
+                        .starts_with('m')
+                })
+                .count()
+        };
+        let [x, y, w, h] = surface_rect(inst, screen, surface);
+        let at = (x + w / 2.0, y + h / 2.0);
+        let mut wrong = Vec::new();
+        for (n, during) in [true, false].into_iter().enumerate() {
+            screen.move_to(at);
+            press(inst);
+            screen.move_to((at.0 - 60.0, at.1));
+            wait_text(inst, "the app hears the drag", &|t| count(t, "^[[<32;") > n);
+            screen.ask_to_close();
+            let modal = inst
+                .wait_for_ui("quit modal is up", WAIT, |s| s.modal_open)
+                .active_modal_id
+                .expect("modal window id");
+            screen.move_modal_away(modal);
+            if during {
+                release(inst);
+            }
+            inst.close_active_modal();
+            inst.wait_for_ui("quit modal is gone", WAIT, |s| !s.modal_open);
+            let drags = count(&text(inst), "^[[<32;");
+            for dx in [60.0, 120.0] {
+                screen.move_to((at.0 + dx, at.1));
+                if let Err(seen) = screen.holds(TEXT) {
+                    wrong.push(format!("during={during} terminal: {seen:?}"));
+                }
+            }
+            let window = inst.client_size().0 as f32 / screen.scale;
+            screen.move_to((window - 2.0, at.1));
+            if let Err(seen) = screen.holds(WINDOW_RIGHT) {
+                wrong.push(format!("during={during} window edge: {seen:?}"));
+            }
+            if !during {
+                release(inst);
+            }
+            // 새 누름과 뗌이 앱에 닿은 뒤에 세야 늦게 온 보고를 놓치지 않는다.
+            screen.move_to(at);
+            press(inst);
+            release(inst);
+            let ended = holds_by(Instant::now() + WAIT, || {
+                released(&text(inst)) >= 2 * (n + 1)
+            });
+            let now = text(inst);
+            if !ended || released(&now) != 2 * (n + 1) {
+                wrong.push(format!("during={during} releases: {}", released(&now)));
+            }
+            if count(&now, "^[[<32;") != drags {
+                wrong.push(format!(
+                    "during={during} drags after the modal: {drags} -> {}",
+                    count(&now, "^[[<32;")
+                ));
+            }
+        }
+        close_other_workspaces(inst, first);
+        assert!(wrong.is_empty(), "기대와 다르다:\n{}", wrong.join("\n"));
+    });
+}
+
+/// Given 터미널 위의 포인터, When 창을 나갔다가 같은 터미널로 돌아오는 사건이 한 프레임 안에 모이면, Then 화살표가
+/// 남지 않고 텍스트 커서가 보인다.
+#[test]
+#[ignore]
+fn the_terminal_cursor_returns_when_the_pointer_leaves_and_comes_back_within_a_frame() {
+    with_cleanup(|inst, screen| {
+        let surface = inst.debug_focused_surface().expect("focused surface");
+        let [x, y, w, h] = surface_rect(inst, screen, surface);
+        let terminal = (x + w / 2.0, y + h / 2.0);
+        let width = inst.client_size().0 as f32 / screen.scale;
+        screen.move_to(terminal);
+        assert_eq!(screen.holds(TEXT), Ok(()), "terminal");
+        in_one_batch(inst, |_| {
+            screen.move_to((width + 20.0, terminal.1));
+            screen.move_to(terminal);
+            screen.move_to((terminal.0 + 3.0, terminal.1));
+        });
+        assert_eq!(screen.holds(TEXT), Ok(()), "back over the terminal");
+    });
+}

@@ -11,14 +11,11 @@ mod reserved;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    BadgeVariant, ControlSize, badge_size, paint_badge_at, paint_dashed_outline,
+    ControlSize, PluginsHeader, PluginsHeaderFilter, PluginsHeaderTab, paint_dashed_outline,
+    plugins_header,
 };
 
-use crate::catalog::icons::{CLOSE, PLUG};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
-
-/// 본체 SEGMENT_TAB_LABEL_PRIMITIVE_12와 같은 12px 글꼴. 대응 semantic 토큰이 없다.
-const SEGMENT_TAB_LABEL_PRIMITIVE_12: LogicalPx = LogicalPx(12.0);
 
 /// 확인한 매니페스트를 보이는 Add 예제 창의 높이. 예제 무대 전용 값이다.
 const ADD_VERIFIED_STAGE_H: LogicalPx = LogicalPx(760.0);
@@ -74,108 +71,8 @@ fn stage_size(theme: &Theme, tab: Tab) -> egui::Vec2 {
     egui::vec2(theme.plugins_window_width().value(), h.value())
 }
 
-/// 한 세그먼트 탭의 표시 상태 — 본체 `segment_tab` 의 뒤쪽 인자 4개를 묶은 것.
-struct Segment<'a> {
-    label: &'a str,
-    count: Option<usize>,
-    danger: bool,
-    selected: bool,
-}
-
-/// 본체 `segment_tab` 전사 — 라벨 + (count 또는 danger 배지), selected 면 채운 배경.
-fn segment_tab(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    p: &egui::Painter,
-    at: egui::Pos2,
-    seg: &Segment<'_>,
-) -> f32 {
-    let Segment {
-        label,
-        count,
-        danger,
-        selected,
-    } = *seg;
-    let label_color = if selected {
-        theme.text_on_active().to_egui()
-    } else {
-        theme.text_muted().to_egui()
-    };
-    let count_color = if selected {
-        theme.text_on_active().to_egui()
-    } else {
-        theme.text_muted().to_egui()
-    };
-    let label_font = egui::FontId::proportional(SEGMENT_TAB_LABEL_PRIMITIVE_12.value());
-    let label_galley = p.layout_no_wrap(label.to_string(), label_font, label_color);
-
-    let badge = count.filter(|c| danger && *c > 0).map(|c| {
-        let text = c.to_string();
-        let size = badge_size(p, theme, &text);
-        (text, size)
-    });
-    let count_galley = (!danger)
-        .then(|| {
-            count.map(|c| {
-                p.layout_no_wrap(
-                    c.to_string(),
-                    egui::FontId::monospace(theme.font_size_micro.value()),
-                    count_color,
-                )
-            })
-        })
-        .flatten();
-
-    let pad_x = theme.spacing_md.value();
-    let gap = theme.spacing_sm.value();
-    let height = theme.plugins_tab_height().value();
-
-    let mut width = label_galley.size().x + pad_x * 2.0;
-    if let Some(g) = &count_galley {
-        width += gap + g.size().x;
-    }
-    if let Some((_, size)) = &badge {
-        width += gap + size.x;
-    }
-
-    let rect = egui::Rect::from_min_size(at, egui::vec2(width, height));
-    if selected {
-        p.rect(
-            rect,
-            theme.corner_radius.value(),
-            theme.surface_raised().to_egui(),
-            egui::Stroke::new(theme.border_width.value(), theme.border_strong().to_egui()),
-            egui::StrokeKind::Inside,
-        );
-    }
-
-    let mut x = rect.min.x + pad_x;
-    p.galley(
-        egui::pos2(x, rect.center().y - label_galley.size().y * 0.5),
-        label_galley.clone(),
-        label_color,
-    );
-    x += label_galley.size().x;
-    if let Some(g) = count_galley {
-        x += gap;
-        p.galley(
-            egui::pos2(x, rect.center().y - g.size().y * 0.5),
-            g,
-            count_color,
-        );
-    }
-    if let Some((text, size)) = badge {
-        x += gap;
-        let min = egui::pos2(x, rect.center().y - size.y * 0.5);
-        paint_badge_at(p, theme, min, &text, BadgeVariant::Danger);
-    }
-    // 선택되지 않은 탭도 같은 폭을 차지한다 (본체 allocate_exact_size 와 동일).
-    let _ = ui;
-    width
-}
-
 /// 헤더 밴드 (높이 48) — 본체 `TopBottomPanel::top("plugins_header")`.
-/// 선택 세그먼트와 필터 입력의 유무가 `tab` 에 달려 있다.
+/// 안은 본체와 같은 공용 `plugins_header` 다. 선택 세그먼트와 필터 입력의 유무가 `tab` 에 달려 있다.
 /// `os_close` 면 본체 `PluginsUiState::os_close` 처럼 닫기(X)와 그 옆 간격을 두지 않는다.
 fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close: bool) {
     let p = ui.painter_at(rect);
@@ -189,56 +86,18 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close
         ),
     );
 
-    let cy = rect.center().y;
     // 본체 헤더 틀처럼 정본 헤더 padding(1px 보더 안쪽 값)에 보더 폭을 더한다.
-    let pad_left = (theme.plugins_header_pad_left() + theme.border_width).value();
-    let pad_right = (theme.plugins_header_pad_right() + theme.border_width).value();
-    let mut x = rect.min.x + pad_left;
-
-    // 헤더 아이콘은 주의 환기가 아닌 장식용 색을 쓴다.
-    let icon = theme.icon_glyph_size_md.value();
-    PLUG.image(icon, theme.plugins_header_glyph().to_egui())
-        .paint_at(
-            ui,
-            egui::Rect::from_center_size(egui::pos2(x + icon * 0.5, cy), egui::vec2(icon, icon)),
-        );
-    x += icon + theme.spacing_xs.value();
-
-    let title_font = egui::FontId::proportional(theme.font_size_max.value());
-    let title = p.layout_no_wrap(
-        "Plugins".to_string(),
-        title_font,
-        theme.text_primary().to_egui(),
-    );
-    p.galley(
-        egui::pos2(x, cy - title.size().y * 0.5),
-        title.clone(),
-        theme.text_primary().to_egui(),
-    );
-    x += title.size().x + theme.spacing_sm.value();
-
-    // 본체 헤더 구분선과 같은 역할 토큰이다.
-    let div_h = theme.plugins_header_divider_height().value();
-    p.rect_filled(
-        egui::Rect::from_min_size(
-            egui::pos2(x, cy - div_h * 0.5),
-            egui::vec2(theme.border_width.value(), div_h),
-        ),
-        0.0,
-        theme.separator.to_egui_premultiplied(),
-    );
-    x += theme.border_width.value() + theme.spacing_sm.value();
-
-    let tab_h = theme.plugins_tab_height().value();
-    let tab_y = cy - tab_h * 0.5;
-    let segments = [
-        Segment {
+    let mut inner = rect;
+    inner.min.x += (theme.plugins_header_pad_left() + theme.border_width).value();
+    inner.max.x -= (theme.plugins_header_pad_right() + theme.border_width).value();
+    let tabs = [
+        PluginsHeaderTab {
             label: "Installed",
             count: Some(installed::ROWS.len()),
             danger: false,
             selected: matches!(tab, Tab::Installed { .. }),
         },
-        Segment {
+        PluginsHeaderTab {
             label: "Attention",
             // 0개일 때 배지가 사라지는 규칙도 이 함수에서 확인한다.
             count: Some(match tab {
@@ -248,82 +107,52 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close
             danger: true,
             selected: matches!(tab, Tab::Attention { .. }),
         },
-        Segment {
+        PluginsHeaderTab {
             label: "Add plugin",
             count: None,
             danger: false,
             selected: matches!(tab, Tab::Add(_)),
         },
     ];
-    let mut ring = None;
-    for (i, seg) in segments.iter().enumerate() {
-        let w = segment_tab(ui, theme, &p, egui::pos2(x, tab_y), seg);
-        if super::window_tab_focus::look() == Some(super::window_tab_focus::FocusLook::PluginTab(i))
-        {
-            ring = Some(egui::Rect::from_min_size(
-                egui::pos2(x, tab_y),
-                egui::vec2(w, tab_h),
-            ));
-        }
-        // 앱 탭 막대(src/view/plugins/ui.rs)와 같은 탭 사이 간격이다.
-        x += w + theme.plugins_tab_gap().value();
-    }
+    let mut text = String::new();
+    let filter = matches!(tab, Tab::Installed { .. }).then(|| PluginsHeaderFilter {
+        text: &mut text,
+        placeholder: "Filter installed…",
+    });
+    let out = ui
+        .scope_builder(
+            egui::UiBuilder::new()
+                .max_rect(inner)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            |ui| {
+                // 예제 무대가 바꾼 간격 대신 앱 창의 기본 간격을 쓴다.
+                ui.spacing_mut().item_spacing = ui.ctx().style().spacing.item_spacing;
+                plugins_header(
+                    ui,
+                    theme,
+                    PluginsHeader {
+                        title: "Plugins",
+                        tabs: &tabs,
+                        filter,
+                        close: !os_close,
+                    },
+                )
+            },
+        )
+        .inner;
     // 탭 사이가 링 폭보다 넓어 링은 mantle 위에만 놓인다. 세 탭을 모두 그린 뒤 얹는다.
-    if let Some(rect) = ring {
+    if let Some(super::window_tab_focus::FocusLook::PluginTab(i)) = super::window_tab_focus::look()
+        && let Some(tab_rect) = out.tab_rects.get(i)
+    {
         tasty_ui_widgets::paint_control_ring(
             &p,
             theme,
-            rect,
+            *tab_rect,
             theme.corner_radius.value(),
             tasty_ui_widgets::control_ring_gap(theme),
             theme.border_focus().to_egui(),
         );
     }
-
-    // 헤더 오른쪽 여백 안쪽 끝. X가 있으면 검색 입력은 그 왼쪽에 선다.
-    let mut right = rect.max.x - pad_right;
-    if !os_close {
-        let close = theme.item_height_interactive.value();
-        let close_rect = egui::Rect::from_min_size(
-            egui::pos2(right - close, cy - close * 0.5),
-            egui::vec2(close, close),
-        );
-        ui.scope_builder(egui::UiBuilder::new().max_rect(close_rect), |ui| {
-            tasty_ui_widgets::IconButton::new().show(ui, theme, &|ui, rect, color| {
-                CLOSE.image(rect.width(), color).paint_at(ui, rect);
-            });
-        });
-        // 정본의 검색 입력 ↔ X 간격은 헤더 gap 8 + space-sm 8 이다.
-        right = close_rect.min.x - theme.spacing_sm.value() * 2.0;
-    }
-
-    if !matches!(tab, Tab::Installed { .. }) {
-        return;
-    }
-
-    let filter_w = theme.field_width_lg.value();
-    let filter_h = theme.item_height_interactive.value();
-    let filter_rect = egui::Rect::from_min_size(
-        egui::pos2(right - filter_w, cy - filter_h * 0.5),
-        egui::vec2(filter_w, filter_h),
-    );
-    p.rect(
-        filter_rect,
-        theme.corner_radius.value(),
-        theme.surface_raised().to_egui(),
-        egui::Stroke::new(theme.border_width.value(), theme.border_default().to_egui()),
-        egui::StrokeKind::Inside,
-    );
-    p.text(
-        egui::pos2(
-            filter_rect.min.x + theme.spacing_sm.value(),
-            filter_rect.center().y,
-        ),
-        egui::Align2::LEFT_CENTER,
-        "Filter installed…",
-        egui::FontId::proportional(theme.font_size_body.value()),
-        theme.text_placeholder().to_egui(),
-    );
 }
 
 fn window(ui: &mut egui::Ui, theme: &Theme, tab: Tab) {

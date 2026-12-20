@@ -98,6 +98,7 @@ mod plugin_avatar;
 mod plugin_banner_body;
 mod plugin_detail;
 mod plugin_paths;
+mod plugins_header;
 mod popup_focus_border;
 mod popup_title;
 mod ports_header;
@@ -378,6 +379,10 @@ pub use plugin_detail::{
 pub use plugin_paths::{
     PluginInstallPathsView, plugin_detail_section, plugin_detail_section_gap, plugin_folder_path,
     plugin_install_paths,
+};
+pub use plugins_header::{
+    PluginsHeader, PluginsHeaderFilter, PluginsHeaderOutput, PluginsHeaderTab, plugins_header,
+    plugins_segment_tab,
 };
 pub use popup_focus_border::PopupFocusBorder;
 pub use popup_title::{

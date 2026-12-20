@@ -29,11 +29,6 @@ enum Side {
 
 const COPIED: &[(&str, Side, Side)] = &[
     (
-        "Plugins 세그먼트 탭 라벨 폰트(primitive 12 — semantic role 없음)",
-        Side::Lit("src/view/plugins/ui.rs", "SEGMENT_TAB_LABEL_PRIMITIVE_12"),
-        Side::Lit(GALLERY_PLUGINS_WINDOW, "SEGMENT_TAB_LABEL_PRIMITIVE_12"),
-    ),
-    (
         "Plugins Attention 본문 폰트(primitive 12 — semantic role 없음)",
         Side::Lit("src/view/plugins/ui/attention.rs", "ATTN_PRIMITIVE_12"),
         Side::Lit(GALLERY_PLUGINS_ATTENTION, "ATTN_PRIMITIVE_12"),
@@ -218,8 +213,6 @@ const GALLERY_KB_IMPORT_EXPORT: &str =
     "crates/tasty-gallery/src/catalog/components/kb_import_export.rs";
 const GALLERY_PRESET_EDITOR: &str = "crates/tasty-gallery/src/catalog/components/preset_editor.rs";
 const GALLERY_POPUP_FRAME: &str = "crates/tasty-gallery/src/catalog/popup_frame.rs";
-const GALLERY_PLUGINS_WINDOW: &str =
-    "crates/tasty-gallery/src/catalog/components/plugins_window.rs";
 const GALLERY_PLUGINS_ATTENTION: &str =
     "crates/tasty-gallery/src/catalog/components/plugins_window/attention.rs";
 const GALLERY_PLUGIN_SETTINGS_RULES: &str =
@@ -606,10 +599,10 @@ fn the_checkable_roster_premises_still_hold() {
     }
 
     // 있는 상수도 찾지 못하는 파서가 빈 결과로 통과하지 않도록 대조한다.
-    let known = read("src/view/plugins/ui.rs");
+    let known = read("src/view/plugins/ui/attention.rs");
     assert!(
-        const_site(&known, "SEGMENT_TAB_LABEL_PRIMITIVE_12").is_some(),
-        "기존 상수 SEGMENT_TAB_LABEL_PRIMITIVE_12를 찾지 못했다. 다른 상수가 없다는 결과를 판단하기 전에 파서를 확인한다."
+        const_site(&known, "ATTN_PRIMITIVE_12").is_some(),
+        "기존 상수 ATTN_PRIMITIVE_12를 찾지 못했다. 다른 상수가 없다는 결과를 판단하기 전에 파서를 확인한다."
     );
 }
 
@@ -625,7 +618,6 @@ const CONFESSED: &[(&str, &str)] = &[
         "FRAME_MAX_W",
     ),
     (GALLERY_KB_IMPORT_EXPORT, "SPECIMEN_W"),
-    (GALLERY_PLUGINS_WINDOW, "SEGMENT_TAB_LABEL_PRIMITIVE_12"),
     (GALLERY_PLUGINS_ATTENTION, "ATTN_PRIMITIVE_12"),
     (GALLERY_PLUGIN_SETTINGS_RULES, "FOOTER_PAD_X"),
     (
