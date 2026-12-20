@@ -12,6 +12,7 @@ use tasty_agent::budget::{EntryOrigin, EntryState, LedgerStore};
 use tasty_memory::HOST_OWNER;
 
 use super::holdings::{BudgetResume, budget_resumes_after_restart};
+use super::ttl_renewal::Holding;
 use super::{HostExecutor, RunnerContext};
 use crate::budget::{task_demand, transact};
 
@@ -34,8 +35,8 @@ impl HostExecutor {
             Ok(false) => DispatchOutcome::Deferred,
             Err(e) => DispatchOutcome::PermanentFail(format!("resources: {e}")),
         };
-        self.release_semaphore(&task.id);
-        self.release_lease(&task.id);
+        self.release_held(Holding::Permit, &task.id, false);
+        self.release_held(Holding::Lease, &task.id, false);
         Err(outcome)
     }
 
@@ -79,7 +80,6 @@ impl HostExecutor {
         match result {
             Ok(Ok(GateDecision::Granted)) => {
                 self.held_budget.insert(task.id.clone(), ws);
-                self.budget_release_due.remove(&task.id);
                 Ok(true)
             }
             Ok(Ok(GateDecision::Waiting(reasons))) => {
@@ -93,7 +93,7 @@ impl HostExecutor {
             // 승인됐는지 모른다. 이 task 의 항목을 지운 뒤 다음 tick 에 다시 세운다.
             Err(Blocked::Unknown(_)) => {
                 self.held_budget.insert(task.id.clone(), ws);
-                self.release_budget(&task.id);
+                self.release_budget(&task.id, false);
                 Ok(false)
             }
         }
@@ -152,7 +152,7 @@ impl HostExecutor {
 
     /// 이 executor 가 승인받은 예약을 반환한다. 풀린 몫으로 기다리던 외부 예약이 판정된다.
     /// 반환이 저장된 뒤에만 기록을 지운다. 저장하지 못하면 기록을 남겨 다음 tick 이 다시 반환한다.
-    pub(super) fn release_budget(&mut self, task_id: &TaskId) {
+    pub(super) fn release_budget(&mut self, task_id: &TaskId, late: bool) {
         let Some(&ws) = self.held_budget.get(task_id) else {
             return;
         };
@@ -165,20 +165,8 @@ impl HostExecutor {
         match res {
             Ok(()) => {
                 self.held_budget.remove(task_id);
-                self.budget_release_due.remove(task_id);
             }
-            Err(e) => {
-                tracing::warn!("budget release failed for task {task_id}, retried next tick: {e}");
-                self.budget_release_due.insert(task_id.clone());
-            }
-        }
-    }
-
-    /// 앞 tick 에 저장하지 못한 예산 반환을 다시 한다.
-    pub(super) fn retry_budget_releases(&mut self) {
-        let due: Vec<TaskId> = self.budget_release_due.iter().cloned().collect();
-        for task_id in due {
-            self.release_budget(&task_id);
+            Err(e) => self.owe(task_id, late, "budget reservation", &e),
         }
     }
 

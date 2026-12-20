@@ -500,15 +500,19 @@ impl crate::app::App {
             if matches!(&event, DeferredEvent::App(AppEvent::SessionOutputReady)) {
                 self.publication_inputs.missed_terminal_wake = true;
             }
-            if let DeferredEvent::App(
-                AppEvent::CreateWindow(_, Some(completion))
-                | AppEvent::Display(_, Some(completion)),
-            ) = event
-            {
-                completion.reply_err(
-                    crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
-                    "publication input queue is full",
-                );
+            let (code, refusal) = (
+                crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
+                "publication input queue is full",
+            );
+            match event {
+                DeferredEvent::App(
+                    AppEvent::CreateWindow(_, Some(completion))
+                    | AppEvent::Display(_, Some(completion)),
+                ) => completion.reply_err(code, refusal),
+                DeferredEvent::App(AppEvent::PluginWindow(id)) => {
+                    self.refuse_queued_plugin_window(id, code, refusal.into());
+                }
+                _ => {}
             }
         }
     }

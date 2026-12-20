@@ -7,7 +7,7 @@ use crate::runner_host::{
 };
 use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::Completion;
-use tasty_agent::{LeaseStore, SemaphoreStore, Task, TaskId, TaskResult, TaskState, TaskStore};
+use tasty_agent::{Task, TaskId, TaskResult, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, Scope};
 
 /// 예산 요구량이 있는 회차를 예산용 재시작 판정이 유지하는가(유지 또는 판정 불가). 그런 회차는
@@ -20,12 +20,9 @@ fn budget_keeps(mem: &dyn MemoryStorage, workspace_id: u32, task: &Task) -> bool
 /// 재시작 정리 대상: Running 이고 자기 id 로 점유를 쥔 task. 저장된 Run·후처리 handle 로 다시
 /// 감시할 회차는 뺀다. 그 프로세스는 살아 있을 수 있어 handle 복원이 점유를 유지하거나, 끝난 것을
 /// 확인한 뒤 반환한다([`crate::runner_host::release_own_holdings`]). 예산 요구량이 있는 회차는
-/// 예산용 판정([`budget_resumes_after_restart`])이 유지하거나 판정하지 못하면 뺀다.
-fn restart_candidates(
-    ctx: &RunnerContext,
-    workspace_id: u32,
-    holding: fn(&Task) -> Option<String>,
-) -> Vec<(String, String, String)> {
+/// 예산용 판정([`budget_resumes_after_restart`])이 유지하거나 판정하지 못하면 뺀다. 별도 holder 를 지정한
+/// 점유와, candidates 만 지정한 pool 에서 실제로 얻은 자원은 여기서 찾지 못한다.
+fn restart_candidates(ctx: &RunnerContext, workspace_id: u32) -> Vec<Task> {
     let seq = ctx.agent_seq.clone();
     ctx.with_memory(move |mem| {
         let listed = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).list(workspace_id);
@@ -36,105 +33,65 @@ fn restart_candidates(
         tasks
             .into_iter()
             .filter(|t| matches!(t.state, TaskState::Running))
+            .filter(|t| own_semaphore(t).is_some() || own_lease(t).is_some())
             .filter(|t| !resumes_after_restart(mem, workspace_id, t))
             .filter(|t| !budget_keeps(mem, workspace_id, t))
-            .filter_map(|t| {
-                let held = holding(&t)?;
-                let holder = t.id.clone();
-                Some((t.id, held, holder))
-            })
             .collect()
     })
 }
 
-/// 재시작 정리 대상 중 semaphore 를 쥔 task 의 permit 을 반환하고 host restart 실패로 표시한다.
-/// holder를 생략하면 task ID로 본다. 별도 holder를 지정한 외부 점유는 러너가 회수하지 않는다.
-pub(super) fn purge_stale_semaphore_holders(ctx: &RunnerContext, workspace_id: u32) {
-    let now = now_ms();
-    let candidates = restart_candidates(ctx, workspace_id, own_semaphore);
+/// 재시작 정리 대상의 점유를 반환하고 host restart 실패로 표시한다. 돌려주지 못해도 끝낸다.
+/// 저장된 handle 이 있으면 뒤이은 reload 와 러너 tick 이 그 handle 로 다시 돌려준다.
+pub(super) fn purge_stale_holders(ctx: &RunnerContext, workspace_id: u32) {
+    let candidates = restart_candidates(ctx, workspace_id);
     if candidates.is_empty() {
         return;
     }
-    let seq = ctx.agent_seq.clone();
-    let held = candidates.clone();
-    let transitioned = ctx.with_memory(move |mem| {
-        let candidates = &held;
-        let mut transitioned = Vec::new();
-        {
-            let mut sem = SemaphoreStore::new(mem, HOST_OWNER);
-            for (_task_id, name, holder) in candidates {
-                // 실패하면 permit이 영구히 묶인다. 바로 아래에서 작업을 실패로 마킹하므로
-                // 나중에 해제할 주체가 없다. 상태 처리는 그대로 이어간다.
-                if let Err(e) = sem.release(workspace_id, name, holder) {
-                    tracing::warn!(
-                        "semaphore '{name}' release for dead holder {holder} failed: {e}"
-                    );
-                }
-            }
-        }
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        for (task_id, _, _) in candidates {
-            fail_restarted_task(
-                &mut store,
-                workspace_id,
-                task_id,
-                now,
-                "purge",
-                &mut transitioned,
+    let count = candidates.len();
+    settle_and_fail(ctx, workspace_id, candidates, "purge", move |mem, task| {
+        if let Err(e) = release_own_holdings(mem, workspace_id, task) {
+            tracing::warn!(
+                "purge: holdings of {} not all returned; a later cleanup returns them if its handle is stored: {e}",
+                task.id
             );
         }
-        transitioned
+        true
     });
-    ctx.fire_terminal_tasks(workspace_id, transitioned);
     tracing::info!(
-        "agent runner ws{workspace_id}: processed {} stale semaphore holder candidate(s) during startup cleanup",
-        candidates.len()
+        "agent runner ws{workspace_id}: processed {count} stale holder candidate(s) during startup cleanup"
     );
 }
 
-/// metadata.lease.resource가 있고 holder가 task ID인 재시작 정리 대상만 정리한다.
-/// candidates만 지정한 pool은 여기서 실제 획득 자원을 복원하지 않는다.
-pub(super) fn purge_stale_lease_holders(ctx: &RunnerContext, workspace_id: u32) {
+/// task 마다 `settles` 를 부르고, 참을 돌려준 task 를 host restart 실패로 표시한다. 점유의 반환은 `settles` 가
+/// 시도한다. 반환에 실패했을 때 task 를 끝낼지도 `settles` 가 정한다.
+fn settle_and_fail(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    candidates: Vec<Task>,
+    context: &'static str,
+    settles: impl Fn(&mut dyn MemoryStorage, &Task) -> bool + Send + Sync + 'static,
+) {
     let now = now_ms();
-    let candidates = restart_candidates(ctx, workspace_id, own_lease);
-    if candidates.is_empty() {
-        return;
-    }
     let seq = ctx.agent_seq.clone();
-    let held = candidates.clone();
     let transitioned = ctx.with_memory(move |mem| {
-        let candidates = &held;
         let mut transitioned = Vec::new();
-        {
-            let mut lstore = LeaseStore::new(mem, HOST_OWNER);
-            for (_task_id, resource, holder) in candidates {
-                // 실패하면 lease가 영구히 묶인다. 바로 아래에서 작업을 실패로 마킹하므로
-                // 나중에 회수할 주체가 없다. 상태 처리는 그대로 이어간다.
-                if let Err(e) = lstore.release(workspace_id, resource, holder) {
-                    tracing::warn!(
-                        "lease '{resource}' release for dead holder {holder} failed: {e}"
-                    );
-                }
+        for task in &candidates {
+            if !settles(&mut *mem, task) {
+                continue;
             }
-        }
-        let mut store = TaskStore::new(mem, HOST_OWNER, seq.as_ref());
-        for (task_id, _, _) in candidates {
+            let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
             fail_restarted_task(
                 &mut store,
                 workspace_id,
-                task_id,
+                &task.id,
                 now,
-                "purge(lease)",
+                context,
                 &mut transitioned,
             );
         }
         transitioned
     });
     ctx.fire_terminal_tasks(workspace_id, transitioned);
-    tracing::info!(
-        "agent runner ws{workspace_id}: processed {} stale lease holder candidate(s) during startup cleanup",
-        candidates.len()
-    );
 }
 
 /// 복원한 회차가 부팅 정리가 남겨 둔 점유를 넘겨받는다. Run·후처리와, 예산용 판정이 유지한
@@ -165,7 +122,7 @@ pub(super) fn adopt_reloaded(
 }
 
 /// reload 때 이어 갈 수 없는 회차를 실패로 확정하고, handle 과 그 task 가 자기 id 로 쥔 점유를
-/// 반환한다. 기록하지 못하면 모두 남겨 다음 reload 가 다시 확정한다.
+/// 반환한다. 기록하지 못하면 모두 남겨 다음 reload 가 다시 확정한다. 점유를 돌려주지 못하면 handle 을 남긴다.
 pub(super) fn mark_dead_tasks(
     ctx: &RunnerContext,
     workspace_id: u32,
@@ -176,10 +133,10 @@ pub(super) fn mark_dead_tasks(
     for (task_id, attempt, err) in dead {
         let held = super::load_task(ctx, workspace_id, task_id);
         let completion = Completion::failed(attempt.clone(), err.clone());
-        if super::record_reload_completion(ctx, workspace_id, task_id, completion, now) {
-            if let Some(task) = held {
-                release_reloaded_holdings(ctx, workspace_id, task);
-            }
+        let recorded = super::record_reload_completion(ctx, workspace_id, task_id, completion, now);
+        if !matches!(recorded, super::ReloadReport::Kept)
+            && release_reloaded_holdings(ctx, workspace_id, task_id, held)
+        {
             super::evict_handle(ctx, scope, task_id);
         }
     }
@@ -207,15 +164,27 @@ pub(super) fn prune_budget_due(
     }
 }
 
-/// 다시 감시해 끝난 것을 확인한 회차의 점유를 돌려준다. 실패하면 경고만 남긴다.
-/// 예산의 남은 몫은 runner tick 이 반환한다.
-pub(super) fn release_reloaded_holdings(ctx: &RunnerContext, workspace_id: u32, task: Task) {
-    let task_id = task.id.clone();
+/// 다시 감시해 끝난 것을 확인한 회차의 점유를 돌려준다. task 를 읽지 못했거나(`None`) 돌려주지 못하면
+/// `false` 다. 그때 호출자는 handle 을 남기고, runner tick 이나 다음 reload 가 다시 돌려준다.
+pub(super) fn release_reloaded_holdings(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    task_id: &TaskId,
+    task: Option<Task>,
+) -> bool {
+    let Some(task) = task else {
+        tracing::warn!(
+            "agent runner ws{workspace_id}: {task_id} was not read; its handle stays until its holdings are returned"
+        );
+        return false;
+    };
     if let Err(e) = ctx.with_memory(move |mem| release_own_holdings(mem, workspace_id, &task)) {
         tracing::warn!(
-            "agent runner ws{workspace_id}: holdings of {task_id} not all returned; the runner tick returns its budget: {e}"
+            "agent runner ws{workspace_id}: holdings of {task_id} not all returned; its handle stays for a retry: {e}"
         );
+        return false;
     }
+    true
 }
 
 /// runner tick 의 재판정: 이 runner 가 지켜보지 않는 Running 회차 가운데 예산 승인 예약을 쥔 것을
@@ -251,31 +220,22 @@ pub(super) fn rejudge_unwatched_budget_runs(
     if candidates.is_empty() {
         return;
     }
-    let now = now_ms();
-    let seq = ctx.agent_seq.clone();
-    let transitioned = ctx.with_memory(move |mem| {
-        let mut transitioned = Vec::new();
-        for task in &candidates {
+    settle_and_fail(
+        ctx,
+        workspace_id,
+        candidates,
+        "budget re-check",
+        move |mem, task| {
             if budget_resumes_after_restart(&*mem, workspace_id, task) != BudgetResume::Return {
-                continue;
+                return false;
             }
-            if let Err(e) = release_own_holdings(&mut *mem, workspace_id, task) {
+            let returned = release_own_holdings(mem, workspace_id, task);
+            if let Err(e) = &returned {
                 tracing::warn!("budget re-check of {} kept its reservation: {e}", task.id);
-                continue;
             }
-            let mut store = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref());
-            fail_restarted_task(
-                &mut store,
-                workspace_id,
-                &task.id,
-                now,
-                "budget re-check",
-                &mut transitioned,
-            );
-        }
-        transitioned
-    });
-    ctx.fire_terminal_tasks(workspace_id, transitioned);
+            returned.is_ok()
+        },
+    );
 }
 
 // Failed result persistence must not prevent the state transition or downstream notifications.

@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use tasty_agent::{Task, TaskResult};
 use tasty_memory::MemoryStore;
+use tasty_memory::testing::faults::{Faults, FaultyStore};
 
 fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
     let td = tempfile::tempdir().unwrap();
@@ -394,6 +395,16 @@ fn restarted_runner(ctx: &RunnerContext) -> RunnerLoop<HostExecutor> {
     runner
 }
 
+/// 실제 러너 시작 경로로 만든 runner.
+fn started_runner(ctx: &RunnerContext) -> RunnerLoop<HostExecutor> {
+    restored_runner(ctx, 1, Arc::new(AtomicBool::new(false)))
+}
+
+fn use_faulty_store(ctx: &mut RunnerContext, faults: &Arc<Faults>) {
+    let store = FaultyStore::new(faults.clone());
+    ctx.memory = tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(store)));
+}
+
 fn tick(ctx: &RunnerContext, runner: &mut RunnerLoop<HostExecutor>) {
     let snapshot = store_op(ctx, |s| s.list(1).unwrap());
     let (a, b) = (ctx.clone(), ctx.clone());
@@ -669,4 +680,215 @@ fn a_pending_postprocess_keeps_its_permit_and_runs_as_scheduled_after_a_restart(
             gpu_holders(&ctx).is_empty()
         });
     }
+}
+
+/// 본 작업은 끝났고 결과도 저장됐지만 task 에 반영하기 전에 재시작한 회차. 결과를 되찾은 뒤 남은 후처리를
+/// 실행하고 점유를 돌려준다. 되찾는 동안 permit 을 쓸 수 없어도 같다.
+#[test]
+fn a_recovered_main_result_goes_on_to_the_postprocess_and_returns_its_permit() {
+    recovers_the_main_result_and_goes_on(false);
+}
+
+#[test]
+fn a_recovered_main_result_goes_on_even_if_its_permit_cannot_be_written_meanwhile() {
+    recovers_the_main_result_and_goes_on(true);
+}
+
+/// gpu(permit 1)를 쥔 judge. 본 작업이 성공한 결과는 저장됐지만 task 에는 아직 반영하지 않았다.
+fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::Path) {
+    let script = format!("echo pp >> '{}'; printf true", log.display());
+    let spec: TaskGraphSpec = serde_json::from_value(json!({
+        "contract_version": 2,
+        "tasks": [{"id": JUDGE, "output_schema": {"type": "boolean"},
+                   "metadata": {"semaphore": {"name": "gpu"}},
+                   "postprocess": {"command": ["sh", "-c", script], "timeout_ms": 10000},
+                   "command": {"kind": "run", "workspace_id": 1, "command": ["true"]}}]
+    }))
+    .expect("graph");
+    let id = JUDGE.to_string();
+    let attempt = store_op(ctx, |s| {
+        s.submit_graph(1, spec, 0).unwrap();
+        s.set_state(1, &id, TaskState::Running, 1).unwrap();
+        s.get(1, &id).unwrap().unwrap().attempt.unwrap().id
+    });
+    ctx.with_store(|mem| {
+        let mut sem = tasty_agent::SemaphoreStore::new(mem, HOST_OWNER);
+        sem.create(1, "gpu", 1, 1).unwrap();
+        assert!(sem.acquire(1, "gpu", JUDGE, None, 1).unwrap().acquired);
+    });
+    let pid = 0xFFFF_FFFE_u32;
+    let MemoryValue::Json(handle) = handle_value(
+        serde_json::to_value(DispatchHandle::ShellProcess { pid }).unwrap(),
+        Some(&attempt),
+    ) else {
+        panic!("handle value is JSON");
+    };
+    put(ctx, &handle_key(&id), handle);
+    put(
+        ctx,
+        &super::super::runner_host::run_result_key(&id),
+        json!({"kind": "done", "exit_code": 0, "pid": pid}),
+    );
+}
+
+fn recovers_the_main_result_and_goes_on(permit_writes_fail: bool) {
+    for boots in [false, true] {
+        let case = format!("permit_writes_fail={permit_writes_fail} boots={boots}");
+        let (td, mut ctx) = fresh_ctx();
+        let faults =
+            Arc::new(Faults::default().writing(tasty_agent::semaphore::SEMAPHORE_KEY_PREFIX));
+        use_faulty_store(&mut ctx, &faults);
+        let log = td.path().join_local("pp.log");
+        holding_judge_with_a_saved_main_result(&ctx, &log);
+
+        Faults::arm(
+            &faults.key_writes,
+            if permit_writes_fail { u32::MAX } else { 0 },
+        );
+        if boots {
+            purge_stale_agent_state_on_boot(&ctx, &[1]);
+        }
+        let mut runner = restarted_runner(&ctx);
+        Faults::arm(&faults.key_writes, 0);
+        assert_eq!(
+            gpu_holders(&ctx),
+            vec![JUDGE.to_string()],
+            "{case}: 후처리가 남았는데 permit 을 풀었다"
+        );
+        tick_until(&ctx, &mut runner, &case, || judge(&ctx).state.is_terminal());
+        assert_eq!(judge(&ctx).state, TaskState::Succeeded, "{case}");
+        assert_eq!(runs(&log), 1, "{case}");
+        tick_until(&ctx, &mut runner, &case, || gpu_holders(&ctx).is_empty());
+    }
+}
+
+/// 되찾은 본 작업의 점유를 넘겨받는 동안 저장소 읽기가 한 번 실패해도, 후처리까지 끝난 뒤 permit 이 남지 않는다.
+/// 몇 번째 읽기가 실패하는지를 바꿔 가며 모두 본다.
+#[test]
+fn one_failed_read_during_the_start_does_not_leave_the_permit_behind() {
+    for key in ["tasty.agent.typed_task.", HANDLE_KEY_PREFIX] {
+        for passed in 0.. {
+            let case = format!("{key} 읽기 {passed}번 뒤 실패");
+            let (td, mut ctx) = fresh_ctx();
+            let faults = Arc::new(Faults::default().reading(key));
+            use_faulty_store(&mut ctx, &faults);
+            let log = td.path().join_local("pp.log");
+            holding_judge_with_a_saved_main_result(&ctx, &log);
+
+            Faults::arm(&faults.key_reads_passed, passed);
+            Faults::arm(&faults.key_reads, 1);
+            let mut runner = started_runner(&ctx);
+            let failed = faults
+                .key_reads
+                .swap(0, std::sync::atomic::Ordering::SeqCst)
+                == 0;
+            Faults::arm(&faults.key_reads_passed, 0);
+            // 실패한 읽기에 따라 이 러너가 회차를 이어받지 못할 수 있다. 그때는 다음 시작이 이어받는다.
+            if !runner.running.contains_key(JUDGE) {
+                runner = started_runner(&ctx);
+            }
+            if !judge(&ctx).state.is_terminal() {
+                tick_until(&ctx, &mut runner, &case, || judge(&ctx).state.is_terminal());
+            }
+            assert!(gpu_holders(&ctx).is_empty(), "{case}: permit 이 남았다");
+            if !failed {
+                assert!(passed > 0, "{key} 를 읽지 않았다");
+                break;
+            }
+        }
+    }
+}
+
+/// 앞 정리가 permit 을 돌려주지 못한 후처리 단계의 회차도 host restart 실패로 끝난다. 후처리를 시작하지 않고,
+/// 남은 handle 로 다음 정리가 permit 을 돌려준다.
+#[test]
+fn an_unresumable_postprocess_fails_even_if_its_permit_could_not_be_returned() {
+    for started in [false, true] {
+        let (td, mut ctx) = fresh_ctx();
+        let faults =
+            Arc::new(Faults::default().writing(tasty_agent::semaphore::SEMAPHORE_KEY_PREFIX));
+        use_faulty_store(&mut ctx, &faults);
+        let log = td.path().join_local("pp.log");
+        holding_judge_pending(&ctx, &log, false);
+        let attempt = judge(&ctx).attempt.unwrap().id;
+        if started {
+            // 후처리의 시작을 적은 뒤 그 handle 은 저장하지 못했다. 남은 것은 본 작업의 handle 이다.
+            begin(&ctx, &attempt, 1);
+        } else {
+            let external = DispatchHandle::AwaitExternal {
+                wait_key: "1".into(),
+                deadline_ms: u64::MAX,
+            };
+            let MemoryValue::Json(external) =
+                handle_value(serde_json::to_value(external).unwrap(), Some(&attempt))
+            else {
+                panic!("handle value is JSON");
+            };
+            put(&ctx, &handle_key(JUDGE), external);
+        }
+
+        Faults::arm(&faults.key_writes, u32::MAX);
+        let mut runner = started_runner(&ctx);
+        tick(&ctx, &mut runner);
+        tick(&ctx, &mut runner);
+        Faults::arm(&faults.key_writes, 0);
+        let state = judge(&ctx).state;
+        assert!(
+            matches!(&state, TaskState::Failed { error } if error == "host restart"),
+            "started={started}: {state:?}"
+        );
+        assert_eq!(gpu_holders(&ctx), vec![JUDGE.to_string()]);
+        settle::settle_unwatched_handles(&ctx, 1, &mut HashSet::new(), |_| false);
+        assert!(gpu_holders(&ctx).is_empty(), "started={started}");
+        assert_eq!(runs(&log), 0, "started={started}");
+    }
+}
+
+/// 시간 초과로 끝낸 후처리의 보고를 반영하기 전에 다시 시작해도, 묶음에 구성원이 남은 동안 보고를 반영하지
+/// 않고 permit 을 쥔다. 구성원은 시험의 자식이라 시험이 회수할 때까지 묶음에 남는다.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_restart_still_waits_for_the_group_of_a_timed_out_postprocess() {
+    use std::os::unix::process::CommandExt;
+    let (_td, ctx) = fresh_ctx();
+    let sleeper = |group: i32| {
+        std::process::Command::new("sleep")
+            .arg("60")
+            .process_group(group)
+            .spawn()
+            .unwrap()
+    };
+    let mut leader = sleeper(0);
+    let pid = leader.id();
+    let started_at = tasty_agent::platform::process_start::start_time(pid).unwrap();
+    let mut member = sleeper(pid as i32);
+    holding_judge_in_postprocess(&ctx, pid, started_at);
+    let attempt = judge(&ctx).attempt.unwrap().id;
+    let report = PostprocessReport::failed(1, PostprocessCause::Timeout, "timed out");
+    put(
+        &ctx,
+        &postprocess_result_key(JUDGE),
+        json!({"attempt_id": attempt, "report": report}),
+    );
+    leader.kill().unwrap();
+    leader.wait().unwrap();
+
+    let mut runner = started_runner(&ctx);
+    tick(&ctx, &mut runner);
+    tick(&ctx, &mut runner);
+    let (waiting, held) = (judge(&ctx), gpu_holders(&ctx));
+    member.kill().unwrap();
+    member.wait().unwrap();
+    let phase = waiting.attempt.unwrap().postprocess.unwrap().phase;
+    assert!(
+        matches!(phase, PostprocessPhase::Started { run: 1, .. }),
+        "묶음이 비기 전에 보고를 반영했다: {phase:?}"
+    );
+    assert_eq!(held, vec![JUDGE.to_string()]);
+    // 묶음이 비면 저장된 시간 초과 보고를 반영해 남은 재시도를 예약한다.
+    tick_until(&ctx, &mut runner, "the timeout was reported", || {
+        let phase = judge(&ctx).attempt.unwrap().postprocess.unwrap().phase;
+        !matches!(phase, PostprocessPhase::Started { run: 1, .. })
+    });
+    assert!(!matches!(judge(&ctx).state, TaskState::Unknown { .. }));
 }

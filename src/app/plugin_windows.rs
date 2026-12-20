@@ -288,8 +288,9 @@ impl App {
         Ok(())
     }
 
-    /// 저널이 중단돼 열지 않는 창. 창을 요청한 플러그인 호출이 있으면 거절한다.
-    pub(super) fn refuse_queued_plugin_window(&mut self, id: u64, refusal: String) {
+    /// 저널이 중단됐거나 이벤트를 보류할 자리가 없어 열지 않는 창. 대기열에서 빼고, 창을 요청한 플러그인
+    /// 호출이 있으면 거절한다.
+    pub(super) fn refuse_queued_plugin_window(&mut self, id: u64, code: i32, refusal: String) {
         if let Some(call) = self
             .plugin_windows
             .queued
@@ -297,7 +298,7 @@ impl App {
             .and_then(|request| request.reply)
             && let Some(manager) = self.plugin_manager.as_mut()
         {
-            manager.send_plugin_call_result(&call, None, Some(refusal), Some(-32000));
+            manager.send_plugin_call_result(&call, None, Some(refusal), Some(code));
         }
     }
 

@@ -1,10 +1,14 @@
 //! 실행 전 점유(lease·semaphore) 획득과 종결 뒤 점유·handle 반환.
 
-use tasty_agent::{AgentError, ElasticSpec, LeaseMode, LeaseStore, SemaphoreStore, Task, TaskId};
-use tasty_memory::HOST_OWNER;
-use tasty_memory::writer::Blocked;
+use std::collections::HashMap;
 
-use super::{HostExecutor, ttl_renewal};
+use tasty_agent::{AgentError, ElasticSpec, LeaseMode, LeaseStore, SemaphoreStore, Task, TaskId};
+use tasty_memory::writer::Blocked;
+use tasty_memory::{HOST_OWNER, MemoryStorage};
+
+use super::HostExecutor;
+use super::holdings::{Held, release_stored};
+use super::ttl_renewal::Holding;
 
 impl HostExecutor {
     /// semaphore metadata가 없으면 None, 얻었으면 Some(true), 부족하면 Some(false)다. 잘못된 name·저장소 오류는 Err다.
@@ -44,16 +48,18 @@ impl HostExecutor {
             // 얻었는지 모른다. 같은 holder 로 다시 얻으면 갱신이라 돌려준 뒤 다음 tick 에 다시 얻는다.
             // 확정되지 않은 점유로 회차를 시작하지 않는다.
             Err(Blocked::Unknown(_)) => {
-                self.release_unknown(ws, Holding::Permit, &name, &holder, &task.id);
+                self.release_unknown(Holding::Permit, Held::new(ws, name, holder, None), &task.id);
                 return Ok(Some(false));
             }
         };
         if acquired {
-            self.held_permits
-                .insert(task.id.clone(), (ws, name, holder));
-            if let Some(ttl) = ttl_ms {
-                self.track_renewal(&task.id, ttl_renewal::Holding::Permit, ttl, now);
-            }
+            self.keep(
+                Holding::Permit,
+                &task.id,
+                Held::new(ws, name, holder, Some(now)),
+                ttl_ms,
+                now,
+            );
         }
         Ok(Some(acquired))
     }
@@ -157,38 +163,63 @@ impl HostExecutor {
             // 어느 후보를 얻었는지 모른다. 후보마다 같은 holder 의 점유를 돌려준 뒤 다음 tick 에 다시 얻는다.
             Err(Blocked::Unknown(_)) => {
                 for resource in &candidates {
-                    self.release_unknown(ws, Holding::Lease, resource, &holder, &task.id);
+                    let held = Held::new(ws, resource.clone(), holder.clone(), None);
+                    self.release_unknown(Holding::Lease, held, &task.id);
                 }
                 return Ok(Some(false));
             }
         };
         if acquired {
             let resource = resource.expect("acquire_any: acquired=true implies resource");
-            self.held_leases
-                .insert(task.id.clone(), (ws, resource, holder));
-            if let Some(ttl) = ttl_ms {
-                self.track_renewal(&task.id, ttl_renewal::Holding::Lease, ttl, now);
-            }
+            self.keep(
+                Holding::Lease,
+                &task.id,
+                Held::new(ws, resource, holder, Some(now)),
+                ttl_ms,
+                now,
+            );
         }
         Ok(Some(acquired))
     }
 
-    pub(super) fn release_lease(&mut self, task_id: &TaskId) {
-        self.ttl_renewals
-            .remove(&(task_id.clone(), ttl_renewal::Holding::Lease));
-        let Some((ws, resource, holder)) = self.held_leases.remove(task_id) else {
+    fn held(&mut self, kind: Holding) -> &mut HashMap<TaskId, Held> {
+        match kind {
+            Holding::Permit => &mut self.held_permits,
+            Holding::Lease => &mut self.held_leases,
+        }
+    }
+
+    /// 얻은 점유를 기록한다. 같은 holder 의 재획득은 저장소의 획득 시각을 바꾸므로 그
+    /// 점유를 함께 쥔 task 의 기록도 맞춘다.
+    fn keep(&mut self, kind: Holding, task_id: &TaskId, new: Held, ttl_ms: Option<u64>, now: u64) {
+        let held = self.held(kind);
+        for other in held.values_mut().filter(|other| other.is_same(&new)) {
+            other.since = new.since;
+        }
+        held.insert(task_id.clone(), new);
+        if let Some(ttl) = ttl_ms {
+            self.track_renewal(task_id, kind, ttl, now);
+        }
+    }
+
+    /// 이 executor 가 얻은 점유를 돌려준다. 저장하지 못하면 기록을 남겨 다음 tick 이 다시 돌려준다. `late` 는 그렇게
+    /// 다시 하는 반환이다. 그 사이 다른 쪽이 같은 holder 로 얻은 점유는 풀지 않고 자기 기록만 지운다.
+    pub(super) fn release_held(&mut self, kind: Holding, task_id: &TaskId, late: bool) {
+        self.ttl_renewals.remove(&(task_id.clone(), kind));
+        let all = self.held(kind);
+        let Some(held) = all.get(task_id).cloned() else {
             return;
         };
-        let (r, h) = (resource.clone(), holder.clone());
-        let res: Result<(), String> = self.ctx.with_memory(move |mem| {
-            let mut store = LeaseStore::new(mem, HOST_OWNER);
-            store
-                .release(ws, &r, &h)
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        });
-        if let Err(e) = res {
-            tracing::warn!("lease release failed for task {task_id} ({resource}/{holder}): {e}");
+        let shared = |(id, other): (&TaskId, &Held)| id != task_id && other.is_same(&held);
+        if late && all.iter().any(shared) {
+            all.remove(task_id);
+            return;
+        }
+        let what = held.describe(kind);
+        let release = move |mem: &mut dyn MemoryStorage| release_stored(mem, kind, &held, late);
+        match self.ctx.with_memory(release) {
+            Ok(()) => drop(self.held(kind).remove(task_id)),
+            Err(e) => self.owe(task_id, late, &what, &e),
         }
     }
 
@@ -199,64 +230,70 @@ impl HostExecutor {
         self.close_finished_session(task_id);
         self.late.forget(task_id);
         self.forget_renewals(task_id);
-        self.release_semaphore(task_id);
-        self.release_lease(task_id);
-        self.release_budget(task_id);
         if let Some(ws) = self.held_turns.remove(task_id) {
             self.ctx.agent_turns.release(ws, task_id);
         }
-        self.evict_handle(task_id);
+        self.release_holdings(task_id);
     }
 
-    /// 이 executor 가 얻은 permit 을 돌려준다.
-    pub(super) fn release_semaphore(&mut self, task_id: &TaskId) {
-        self.ttl_renewals
-            .remove(&(task_id.clone(), ttl_renewal::Holding::Permit));
-        if let Some((ws, name, holder)) = self.held_permits.remove(task_id) {
-            let (n, h) = (name.clone(), holder.clone());
-            let res: Result<(), String> = self.ctx.with_memory(move |mem| {
-                let mut store = SemaphoreStore::new(mem, HOST_OWNER);
-                store
-                    .release(ws, &n, &h)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
-            });
-            if let Err(e) = res {
-                tracing::warn!(
-                    "semaphore release failed for task {task_id} ({name}/{holder}): {e}"
-                );
+    /// lease·permit·예산을 돌려주고, 모두 돌려준 뒤에만 handle 을 지운다. 하나라도 저장하지 못하면
+    /// handle 을 남긴다. 다음 tick([`Self::retry_releases`])이 다시 돌려주고, 그 전에 러너가 끝나면
+    /// 남은 handle 을 보는 정리가 돌려준다. 이미 다시 돌려줄 차례를 기다리는 task 는 그때까지 시도하지 않는다.
+    fn release_holdings(&mut self, task_id: &TaskId) {
+        if self.release_due.contains(task_id) {
+            return;
+        }
+        self.return_holdings(task_id, false);
+        if !self.release_due.contains(task_id) {
+            self.evict_handle(task_id);
+        }
+    }
+
+    fn return_holdings(&mut self, task_id: &TaskId, late: bool) {
+        self.release_held(Holding::Permit, task_id, late);
+        self.release_held(Holding::Lease, task_id, late);
+        self.release_budget(task_id, late);
+    }
+
+    /// 앞 tick 에 저장하지 못한 점유 반환을 한 번씩 다시 한다. 새로 놓는 점유보다 먼저 불러야 같은 tick 에
+    /// 두 번 시도하지 않는다.
+    pub(crate) fn retry_releases(&mut self) {
+        for task_id in std::mem::take(&mut self.release_due) {
+            self.return_holdings(&task_id, true);
+            // 또 돌려주지 못한 것이 있으면 `owe` 가 다시 넣어 둔다.
+            if !self.release_due.contains(&task_id) {
+                tracing::info!("agent task {task_id}: holdings settled after an earlier failure");
+                self.evict_handle(&task_id);
             }
         }
     }
-}
 
-/// 얻었는지 모르는 점유의 종류.
-#[derive(Clone, Copy)]
-enum Holding {
-    Permit,
-    Lease,
-}
+    /// 돌려주지 못한 점유가 있는 task 로 둔다. 경고는 처음 실패할 때만 남긴다.
+    pub(super) fn owe(
+        &mut self,
+        task_id: &TaskId,
+        late: bool,
+        what: &str,
+        error: &dyn std::fmt::Display,
+    ) {
+        if late {
+            tracing::debug!("{what} of task {task_id} still not released: {error}");
+        } else {
+            tracing::warn!(
+                "{what} of task {task_id} not released, retried every tick until it is: {error}"
+            );
+        }
+        self.release_due.insert(task_id.clone());
+    }
 
-impl HostExecutor {
     /// 결과 불명으로 끝난 획득을 되돌린다. 같은 holder 의 점유만 돌려주므로 얻지 못했으면 바뀌는 것이
     /// 없다. 돌려주지 못하면 로그를 남긴다. 다음 획득이 같은 holder 로 갱신하고 회차가 끝날 때 돌려준다.
-    fn release_unknown(&self, ws: u32, kind: Holding, name: &str, holder: &str, task_id: &TaskId) {
-        let (n, h) = (name.to_string(), holder.to_string());
-        let released = self.ctx.with_memory(move |mem| -> Result<(), String> {
-            match kind {
-                Holding::Permit => SemaphoreStore::new(mem, HOST_OWNER)
-                    .release(ws, &n, &h)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string()),
-                Holding::Lease => LeaseStore::new(mem, HOST_OWNER)
-                    .release(ws, &n, &h)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string()),
-            }
-        });
-        if let Err(e) = released {
+    fn release_unknown(&self, kind: Holding, held: Held, task_id: &TaskId) {
+        let what = held.describe(kind);
+        let release = move |mem: &mut dyn MemoryStorage| release_stored(mem, kind, &held, false);
+        if let Err(e) = self.ctx.with_memory(release) {
             tracing::warn!(
-                "agent task {task_id}: holding '{name}' with an unknown acquire not released: {e}"
+                "agent task {task_id}: {what} with an unknown acquire not released: {e}"
             );
         }
     }

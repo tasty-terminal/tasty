@@ -12,10 +12,9 @@ mod task_gc;
 use completion_reports::CompletionReports;
 pub(crate) use lifetime::end_runner;
 use lifetime::restored_runner;
-use restart_holders::{purge_stale_lease_holders, purge_stale_semaphore_holders};
 pub(crate) use settle::{settle_ended_task, settle_ended_tasks_in_background, stored_handle_ids};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -29,10 +28,11 @@ use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
 
 use super::runner_host::{
     HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, evict_run_result,
-    handle_key, load_run_result, lost_by_restart, process_of_record, restored_postprocess_handle,
+    handle_key, load_run_result, lost_by_restart, proc_of, process_of_record,
+    restored_postprocess_handle,
 };
 use tasty_agent::runner::PollOutcome;
-use tasty_agent::task::postprocess::PostprocessCause;
+use tasty_agent::task::postprocess::{PostprocessCause, PostprocessPhase};
 
 // The join slot only transfers an owned handle; recovery never treats a missing handle as joined.
 static JOIN_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
@@ -562,7 +562,13 @@ pub(crate) fn reload_persistent_handles(
         settle_ended_task(ctx, workspace_id, task);
     }
     restart_holders::mark_dead_tasks(ctx, workspace_id, &scope, now, &dead);
-    finalize_precise_tasks(ctx, workspace_id, &scope, now, &precise);
+    alive.extend(finalize_precise_tasks(
+        ctx,
+        workspace_id,
+        &scope,
+        now,
+        &precise,
+    ));
 
     if !alive.is_empty()
         || !dead.is_empty()
@@ -681,7 +687,9 @@ fn classify_persisted_handle(
                     .is_collecting(workspace_id, &task_id, *pid)
             {
                 HandleClassification::Alive(task_id, handle)
-            } else if let Some(outcome) = load_run_result(ctx, workspace_id, &task_id) {
+            } else if let Some(outcome) =
+                load_run_result(ctx, workspace_id, &task_id, proc_of(*pid, proc))
+            {
                 HandleClassification::Precise(task_id, attempt, outcome)
             } else {
                 // 저장된 종료 결과가 없으면 그 종료 코드를 받을 방법이 없다(부모가 아니다). 실패로
@@ -782,17 +790,26 @@ fn evict_stale_handles(ctx: &RunnerContext, scope: &Scope, stale: &[TaskId]) {
     });
 }
 
-/// 재시작 복구의 완료 보고를 기록한다. 기록하지 못했으면 handle 을 남겨 다음 reload 가 다시
-/// 보고하게 `false` 를 돌려준다. 받아들여지지 않는 보고는 다시 내도 같아 handle 을 지운다.
+/// 재시작 복구의 완료 보고를 기록한 결과.
+enum ReloadReport {
+    /// 기록했다. 후처리가 남았으면 task 는 아직 Running 이다.
+    Recorded(Box<tasty_agent::Task>),
+    /// 받아들여지지 않았다. 다시 내도 같아 handle 을 지운다.
+    Rejected,
+    /// 기록하지 못했다. 다음 reload 가 다시 보고하도록 handle 을 남긴다.
+    Kept,
+}
+
+/// 재시작 복구의 완료 보고를 기록한다.
 fn record_reload_completion(
     ctx: &RunnerContext,
     workspace_id: u32,
     task_id: &TaskId,
     completion: Completion,
     now: u64,
-) -> bool {
+) -> ReloadReport {
     match ctx.complete_task(workspace_id, task_id, completion.clone(), now) {
-        Ok(_) => true,
+        Ok(receipt) => ReloadReport::Recorded(Box::new(receipt.task)),
         Err(e) if let Some(shrunk) = shrink_too_large_completion(&e, &completion) => {
             tracing::warn!(
                 "reload completion for {task_id} too large to record, settling it as a failure: {e}"
@@ -803,14 +820,14 @@ fn record_reload_completion(
     }
 }
 
-/// 기록하지 못한 재시작 복구 보고. 다시 시도할 오류면 handle 을 남기도록 `false` 다.
-fn reload_completion_unrecorded(task_id: &TaskId, e: &tasty_agent::AgentError) -> bool {
+/// 기록하지 못한 재시작 복구 보고.
+fn reload_completion_unrecorded(task_id: &TaskId, e: &tasty_agent::AgentError) -> ReloadReport {
     if completion_retryable(e) {
         tracing::warn!("reload completion for {task_id} not recorded; kept for retry: {e}");
-        false
+        ReloadReport::Kept
     } else {
         tracing::warn!("reload completion for {task_id} rejected: {e}");
-        true
+        ReloadReport::Rejected
     }
 }
 
@@ -824,13 +841,16 @@ fn evict_handle(ctx: &RunnerContext, scope: &Scope, task_id: &TaskId) {
     });
 }
 
+/// 결과를 확정하고 점유를 반환한다. 본 작업의 결과를 기록한 뒤 후처리가 남은 회차는 점유와 handle 을 남기고,
+/// 러너가 이어 갈 handle 을 돌려준다.
 fn finalize_precise_tasks(
     ctx: &RunnerContext,
     workspace_id: u32,
     scope: &Scope,
     now: u64,
     precise: &[(TaskId, Option<String>, PollOutcome)],
-) {
+) -> Vec<(TaskId, DispatchHandle)> {
+    let mut resumed = Vec::new();
     for (task_id, attempt, outcome) in precise {
         let completion = match outcome {
             PollOutcome::Done(r) => Completion::succeeded(attempt.clone(), r.clone()),
@@ -847,14 +867,27 @@ fn finalize_precise_tasks(
         // 확정 전의 task 가 쥔 점유. 부팅 정리가 이 회차의 점유를 남겨 두었으므로(살아 있었을
         // 수 있는 Run) 끝난 것을 확인한 지금 반환한다.
         let held = load_task(ctx, workspace_id, task_id);
-        if record_reload_completion(ctx, workspace_id, task_id, completion, now) {
-            if let Some(task) = held {
-                restart_holders::release_reloaded_holdings(ctx, workspace_id, task);
-            }
+        let recorded = record_reload_completion(ctx, workspace_id, task_id, completion, now);
+        if matches!(recorded, ReloadReport::Kept) {
+            continue;
+        }
+        evict_run_result(ctx, workspace_id, task_id);
+        if let ReloadReport::Recorded(task) = recorded
+            && let Some(PostprocessPhase::Pending { run, not_before_ms }) = pending_phase(&task)
+        {
+            let next = DispatchHandle::PostprocessPending { run, not_before_ms };
+            resumed.push((task_id.clone(), next));
+        } else if restart_holders::release_reloaded_holdings(ctx, workspace_id, task_id, held) {
             evict_handle(ctx, scope, task_id);
-            evict_run_result(ctx, workspace_id, task_id);
         }
     }
+    resumed
+}
+
+/// Running 인 회차가 기다리는 후처리 단계.
+fn pending_phase(task: &tasty_agent::Task) -> Option<PostprocessPhase> {
+    let progress = task.attempt.as_ref()?.postprocess.as_ref()?;
+    (matches!(task.state, TaskState::Running)).then_some(progress.phase)
 }
 
 fn load_task(ctx: &RunnerContext, workspace_id: u32, task_id: &str) -> Option<tasty_agent::Task> {
@@ -953,8 +986,7 @@ fn purge_and_reload_on_restart(
     workspace_id: u32,
 ) -> Vec<(TaskId, DispatchHandle)> {
     crate::terminal_recovery::reconcile(ctx, workspace_id);
-    purge_stale_semaphore_holders(ctx, workspace_id);
-    purge_stale_lease_holders(ctx, workspace_id);
+    restart_holders::purge_stale_holders(ctx, workspace_id);
     let reloaded = reload_persistent_handles(ctx, workspace_id);
     crate::runner_host::budget_gate::reconcile_after_restart(ctx, workspace_id);
     resettle_waiting_tasks(ctx, workspace_id);
@@ -1052,6 +1084,8 @@ fn run_loop(
     let mut reports = CompletionReports::default();
     let mut last_judge = std::time::Instant::now();
     let mut budget_prune_at = 0;
+    // 남은 handle 의 점유를 돌려주지 못한 task. 같은 경고를 tick 마다 남기지 않는 데 쓴다.
+    let mut unreturned = HashSet::new();
     loop {
         if ctx.scope_stopping.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
             break;
@@ -1070,7 +1104,9 @@ fn run_loop(
         }
 
         // 러너가 지켜보지 않는 남은 handle(취소된 회차 등)의 종료를 다시 확인한다.
-        settle::settle_unwatched_handles(&ctx, workspace_id, |id| runner.executor.watches(id));
+        settle::settle_unwatched_handles(&ctx, workspace_id, &mut unreturned, |id| {
+            runner.executor.watches(id)
+        });
 
         let snapshot = tick_snapshot(&ctx, workspace_id, list_failures);
         restart_holders::prune_budget_due(&ctx, workspace_id, now, &mut budget_prune_at, &runner);
@@ -1568,6 +1604,7 @@ mod tests {
             serde_json::json!({
                 "kind": "done",
                 "exit_code": 0,
+                "pid": dead_pid,
                 "output": { "pid": dead_pid },
                 "error": null,
             }),
@@ -1620,6 +1657,7 @@ mod tests {
             &task_id,
             serde_json::json!({
                 "kind": "failed",
+                "pid": dead_pid,
                 "error": "Run exited with code 2",
             }),
         );
@@ -1662,9 +1700,10 @@ mod tests {
             &task_id,
             serde_json::json!({
                 "kind": "failed",
+                "pid": dead_pid,
                 "error": "Run exited with code 5",
                 "exit_code": 5,
-                "output": {"pid": 1, "stdout": {"text": "tail"}},
+                "output": {"pid": dead_pid, "stdout": {"text": "tail"}},
             }),
         );
 

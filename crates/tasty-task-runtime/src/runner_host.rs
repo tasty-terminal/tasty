@@ -55,7 +55,8 @@ pub(crate) use report::{SharedReportLimits, append as report_append};
 pub(crate) use run_group::Termination;
 #[cfg(all(test, unix))]
 pub(crate) use run_group::lookup_faults;
-pub(crate) use run_stop::{RunProc, process_of_record, stored_process};
+pub(crate) use run_stop::{RunProc, proc_of, process_of_record, stored_process};
+use ttl_renewal::Holding;
 #[cfg(all(test, unix))]
 pub(crate) use ttl_renewal::MIN_HOLDING_TTL_MS;
 pub(crate) use ttl_renewal::check_holding_ttls;
@@ -235,9 +236,9 @@ pub(crate) struct HostExecutor {
     /// 실행 중인 전처리. 끝나면 본 작업을 시작한다.
     preprocesses: preprocess::PreprocessRuns,
     /// 이 executor가 얻은 permit. 재시작 시 메모리 기록은 없어져 러너 시작 단계에서 저장된 holder를 정리한다.
-    held_permits: HashMap<TaskId, (u32, String, String)>,
+    held_permits: HashMap<TaskId, holdings::Held>,
     /// 이 executor가 얻은 lease. 재시작 정리는 metadata.resource와 task ID holder로 찾은 Running 작업에 한정된다.
-    held_leases: HashMap<TaskId, (u32, String, String)>,
+    held_leases: HashMap<TaskId, holdings::Held>,
     /// workspace가 없는 handle도 삭제할 수 있도록 저장 시 task별 workspace를 기억한다.
     held_handles: HashMap<TaskId, u32>,
     /// 저장하지 못해 다음 tick 에 다시 저장할 handle.
@@ -246,8 +247,9 @@ pub(crate) struct HostExecutor {
     held_turns: HashMap<TaskId, u32>,
     /// 이 executor가 장비 예산에서 승인받은 회차의 workspace. 장부는 인스턴스 하나다.
     held_budget: HashMap<TaskId, u32>,
-    /// 반환을 저장하지 못해 다음 tick 에 다시 반환할 예산 기록.
-    budget_release_due: HashSet<TaskId>,
+    /// lease·permit·예산 가운데 반환을 저장하지 못한 것이 있어 다음 tick 에 다시 반환할 task. 반환할 때까지
+    /// 새 회차를 시작하지 않는다.
+    release_due: HashSet<TaskId>,
     /// workspace executor의 모든 PolledDispatch가 공유한다. 한 poll이라도 성공하면 유예를 초기화한다.
     injector_grace_deadline_ms: Option<u64>,
     postprocess: postprocess::PostprocessRuns,
@@ -288,7 +290,7 @@ impl HostExecutor {
             unsaved_handles: HashMap::new(),
             held_turns: HashMap::new(),
             held_budget: HashMap::new(),
-            budget_release_due: HashSet::new(),
+            release_due: HashSet::new(),
             injector_grace_deadline_ms: None,
             postprocess: Default::default(),
             run_procs: HashMap::new(),
@@ -410,8 +412,9 @@ impl TaskExecutor for HostExecutor {
     fn dispatch(&mut self, task: &Task) -> DispatchOutcome {
         // 이전 회차의 handle 이 남았으면 그 프로세스가 끝난 것을 아직 확인하지 못했다. 같은 holder id 로
         // 점유를 다시 얻으면 옛 프로세스와 새 회차가 자원을 함께 쓰므로, 정리될 때까지 Ready 로 둔다.
-        // 저장하지 못한 handle 도 여기서 본다.
-        if self.watches(&task.id) {
+        // 저장하지 못한 handle 도 여기서 본다. 앞 회차의 점유를 아직 돌려주지 못했을 때도 같다. 시작하면 늦은
+        // 반환이 새 회차의 점유를 놓는다.
+        if self.watches(&task.id) || self.release_due.contains(&task.id) {
             return DispatchOutcome::Deferred;
         }
         let (ws, id) = (task.workspace_id, task.id.clone());
@@ -459,12 +462,12 @@ impl TaskExecutor for HostExecutor {
             Ok(None) => {}
             Ok(Some(true)) => {}
             Ok(Some(false)) => {
-                self.release_lease(&task.id);
+                self.release_held(Holding::Lease, &task.id, false);
                 self.note_front_gate_deferred(task);
                 return DispatchOutcome::Deferred;
             }
             Err(e) => {
-                self.release_lease(&task.id);
+                self.release_held(Holding::Lease, &task.id, false);
                 return DispatchOutcome::PermanentFail(format!("semaphore: {e}"));
             }
         }
@@ -479,8 +482,8 @@ impl TaskExecutor for HostExecutor {
             self.issue_report_token(&mut substituted);
         }
         let leased = self.held_leases.get(&task.id).cloned();
-        if let Some((_, resource, _)) = &leased {
-            substitute_lease_resource(&mut substituted.command, resource);
+        if let Some(lease) = &leased {
+            substitute_lease_resource(&mut substituted.command, &lease.name);
         }
         let outputs_substituted = match self.collect_task_outputs(task) {
             Ok(outputs) if outputs.is_empty() => Ok(false),
@@ -491,8 +494,8 @@ impl TaskExecutor for HostExecutor {
         let dispatch_result = match outputs_substituted {
             Ok(changed) => {
                 // 바뀐 command만 저장해 조회와 실제 실행 인자를 맞춘다.
-                if let Some((ws, _, _)) = &leased {
-                    self.persist_substituted_command(*ws, &substituted);
+                if let Some(lease) = &leased {
+                    self.persist_substituted_command(lease.ws, &substituted);
                 } else if changed {
                     self.persist_substituted_command(task.workspace_id, &substituted);
                 }
@@ -523,6 +526,12 @@ impl TaskExecutor for HostExecutor {
     }
 
     fn poll_task(&mut self, task_id: &TaskId, handle: &DispatchHandle) -> PollOutcome {
+        // 실행하지 못한 회차는 점유를 모두 돌려준 뒤에 끝낸다. 먼저 끝내면 그 전에 러너가 멈췄을 때 다음 시작이
+        // 남은 점유를 찾지 못한다.
+        if matches!(handle, DispatchHandle::ImmediateFail(_)) && self.release_due.contains(task_id)
+        {
+            return PollOutcome::Active;
+        }
         self.poll_task_handle(task_id, handle)
     }
 
@@ -546,6 +555,8 @@ impl TaskExecutor for HostExecutor {
     }
 
     fn maintain(&mut self) {
+        // 아래에서 새로 놓는 점유보다 먼저 한다. 같은 tick 에 두 번 시도하지 않는다.
+        self.retry_releases();
         for task_id in self.preprocesses.terminated() {
             self.release_resources(&task_id);
         }
@@ -559,7 +570,6 @@ impl TaskExecutor for HostExecutor {
             self.release_resources(&task_id);
         }
         self.save_unsaved_handles();
-        self.retry_budget_releases();
         self.renew_holdings();
     }
 
@@ -846,7 +856,8 @@ mod tests {
             PollOutcome::Done(r) => assert_eq!(r.exit_code, Some(0)),
             other => panic!("expected Done, got {other:?}"),
         }
-        let loaded = load_run_result(&ctx, 1, &task.id).expect("persisted");
+        let loaded =
+            load_run_result(&ctx, 1, &task.id, exec.run_procs[&task.id]).expect("persisted");
         match loaded {
             PollOutcome::Done(r) => assert_eq!(r.exit_code, Some(0)),
             other => panic!("expected persisted Done, got {other:?}"),
@@ -1809,7 +1820,7 @@ mod tests {
                 Some(true),
                 "task {i} should acquire a distinct slot"
             );
-            got.push(exec.held_leases.get(&task.id).unwrap().1.clone());
+            got.push(exec.held_leases.get(&task.id).unwrap().name.clone());
         }
         let mut sorted = got.clone();
         sorted.sort();
@@ -1825,7 +1836,7 @@ mod tests {
         assert_eq!(exec.try_acquire_lease(&task4).unwrap(), Some(false));
         assert!(!exec.held_leases.contains_key(&task4.id));
 
-        for (resource, _holder) in exec.held_leases.values().map(|(_, r, h)| (r, h)) {
+        for resource in exec.held_leases.values().map(|held| &held.name) {
             assert!(
                 candidates.contains(resource),
                 "fixed mode must never synthesize, got {resource}"
@@ -1853,7 +1864,7 @@ mod tests {
                 Some(true),
                 "task {i} must not wait under unbounded elastic"
             );
-            got.push(exec.held_leases.get(&task.id).unwrap().1.clone());
+            got.push(exec.held_leases.get(&task.id).unwrap().name.clone());
         }
         let mut sorted = got.clone();
         sorted.sort();
@@ -2351,8 +2362,12 @@ mod tests {
 
         assert_eq!(exec.try_acquire_lease(&task_b).unwrap(), Some(true));
         assert_eq!(
-            exec.held_leases.get(&task_b.id).unwrap().1,
+            exec.held_leases.get(&task_b.id).unwrap().name,
             "slot-1".to_string()
         );
     }
 }
+
+#[cfg(test)]
+#[path = "runner_host/failed_release_tests.rs"]
+mod failed_release_tests;

@@ -154,7 +154,7 @@ rustfmt가 `state` / `.popups` / `.open(`처럼 여러 줄로 나눈 호출도 �
 호출도 호출별 `intent-exempt` 사유를 적는다. command의 순서·receipt·cache·파일 결과가 검증
 대상이면 Intent로 우회하지 않는다. 같은 시험 파일의 다른 호출까지 일괄 면제하지 않는다.
 
-`intent::watch`(`src/intent/watch.rs`)는 GUI debug 빌드의 큐 처리에서 `tracing::debug!` 로그를 남긴다. release와 헤드리스 큐 처리에는 이 로그가 없다.
+`intent::watch`(`src/intent/watch.rs`)는 GUI debug 빌드의 큐 처리에서 `tracing::debug!` 로그를 남긴다. release와 헤드리스 큐 처리에는 이 로그가 없다. 터미널로 보내는 입력(`SendPayload`)에는 비밀번호가 들어갈 수 있어 이 로그뿐 아니라 모든 `{:?}` 출력에서 종류와 바이트 수만 나온다. 대상 surface는 그대로 남긴다.
 
 ## dedup
 

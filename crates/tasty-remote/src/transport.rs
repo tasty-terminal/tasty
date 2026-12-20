@@ -195,9 +195,7 @@ impl AttachEndpoint {
         timeout: std::time::Duration,
         cancel: &remote_link::AttemptCancel,
     ) -> anyhow::Result<remote_link::RequestClient> {
-        let home = tasty_utils::path::tasty_home()
-            .ok_or_else(|| anyhow::anyhow!("missing device home"))?;
-        let config = remote_link::dial_config(remote_link::device_key_in(&home)?, timeout);
+        let config = remote_link::dial_config(remote_link::device_key()?, timeout);
         let client = remote_link::dial_request(self.connection(cancel)?, &config, cancel)?;
         if self
             .expected_instance()

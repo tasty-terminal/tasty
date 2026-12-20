@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use tasty_agent::runner::{DispatchHandle, PollOutcome};
 use tasty_agent::task::postprocess::{
-    PostprocessCause, PostprocessOutcome, PostprocessReport, StdoutFormat, StdoutSpec,
+    PostprocessOutcome, PostprocessReport, StdoutFormat, StdoutSpec,
 };
 use tasty_agent::task::preprocess::{PREPROCESS_FAILED, PreprocessSpec, stdin_document};
 use tasty_agent::{Task, TaskId, TaskState, TaskStore};
@@ -150,14 +150,6 @@ pub(crate) fn lost_by_restart(ipc_method: &str) -> String {
     )
 }
 
-/// 시간 초과나 취소로 멈춘 실행인가. 그때도 먼저 끝난 리더의 종료 코드가 보고에 남을 수 있다.
-fn was_stopped(report: &PostprocessReport) -> bool {
-    matches!(
-        report.cause(),
-        Some(PostprocessCause::Timeout | PostprocessCause::Cancelled)
-    )
-}
-
 /// 실패한 실행의 사유. stderr 의 끝부분을 붙인다.
 fn failure(report: &PostprocessReport) -> String {
     let what = match (&report.outcome, report.exit_code) {
@@ -247,7 +239,7 @@ impl HostExecutor {
                 let report = started.wait(&flag);
                 // 출력은 쓰지 않으므로 출력의 문제는 실패로 보지 않는다.
                 let outcome = match report.exit_code {
-                    Some(0) if !was_stopped(&report) => Ok(()),
+                    Some(0) if !super::postprocess::was_stopped(&report) => Ok(()),
                     _ => Err(failure(&report)),
                 };
                 *tasty_utils::poison::recover_mutex(

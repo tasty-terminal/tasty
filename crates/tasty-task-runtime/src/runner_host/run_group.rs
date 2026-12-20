@@ -13,7 +13,7 @@
 //! 끝낼 대상은 저장한 PID 와 시작 시각으로 같은 프로세스임을 확인한 뒤에만 정한다. 그룹 id 는
 //! 리더의 PID 이고, 리더나 그룹 구성원이 하나라도 남아 있는 동안 그 id 는 새 프로세스에 쓰이지
 //! 않는다. 리더가 끝난 뒤에는 이 호스트의 watcher 가 아직 출력을 기다리는 Run([`adopt`] 부터
-//! [`forget`] 까지)과 끝난 것을 확인하지 못한 전처리([`watch`] 부터 [`unwatch`] 까지)에만, 리더의 PID 가
+//! [`forget`] 까지)과 끝난 것을 확인하지 못한 전처리·후처리([`watch`] 부터 [`unwatch`] 까지)에만, 리더의 PID 가
 //! 비어 있는 것을 확인하고 그룹 신호를 보낸다. 출력을 쥔 프로세스가 그룹을 떠나 그룹이 비고 그 id 가
 //! 다시 쓰이는 경우(PID 가 한 바퀴 돈 뒤)는 막지 않는다. 확인과 신호 사이에 리더가 끝나고 PID 가
 //! 다시 쓰이는 짧은 틈도 막지 않는다.
@@ -126,7 +126,7 @@ thread_local! {
     pub(crate) static WATCHES: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
 }
 
-/// 이 호스트가 시작한 다른 묶음(전처리)도 [`unwatch`] 할 때까지 리더가 끝난 뒤의 [`terminate`] 대상으로
+/// 이 호스트가 시작한 다른 묶음(전처리·후처리)도 [`unwatch`] 할 때까지 리더가 끝난 뒤의 [`terminate`] 대상으로
 /// 둔다. job 은 만들지 않는다.
 pub(crate) fn watch(pid: u32, started_at: u64) {
     with_watched(|w| w.insert((pid, started_at)));

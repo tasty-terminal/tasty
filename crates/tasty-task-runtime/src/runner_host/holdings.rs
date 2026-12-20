@@ -13,6 +13,7 @@ use tasty_agent::task::workflow::placed::RUN_METHOD;
 use tasty_agent::{AgentError, LeaseStore, SemaphoreStore, Task, TaskCommand};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 
+use super::ttl_renewal::{Holding, holding_ttl};
 use super::{HANDLE_ATTEMPT_FIELD, HostExecutor, handle_key};
 
 /// task 가 자기 id 로 쥐는 semaphore 이름. 다른 holder 를 지정한 외부 점유는 러너가 다루지 않는다.
@@ -33,6 +34,83 @@ fn own_holding(task: &Task, kind: &str, field: &str) -> Option<String> {
         return None;
     }
     Some(meta.get(field)?.as_str()?.to_string())
+}
+
+/// 저장소의 lease 나 permit 하나.
+#[derive(Debug, Clone)]
+pub(super) struct Held {
+    pub(super) ws: u32,
+    pub(super) name: String,
+    pub(super) holder: String,
+    /// 저장소에 적힌 획득 시각. 재시작 뒤 넘겨받은 점유는 모른다.
+    pub(super) since: Option<u64>,
+}
+
+impl Held {
+    pub(super) fn new(ws: u32, name: String, holder: String, since: Option<u64>) -> Self {
+        Self {
+            ws,
+            name,
+            holder,
+            since,
+        }
+    }
+
+    /// 저장소에서 같은 점유인가. 같은 holder 로 여러 task 가 함께 쥘 수 있다.
+    pub(super) fn is_same(&self, other: &Held) -> bool {
+        (self.ws, &self.name, &self.holder) == (other.ws, &other.name, &other.holder)
+    }
+
+    /// 로그에 적을 이름.
+    pub(super) fn describe(&self, kind: Holding) -> String {
+        format!("{} '{}' ({})", kind.label(), self.name, self.holder)
+    }
+}
+
+/// task 가 자기 id 로 쥔 점유. 획득 시각은 모른다.
+fn own_held(ws: u32, name: String, task: &Task) -> Held {
+    Held::new(ws, name, task.id.clone(), None)
+}
+
+/// 저장소에서 점유를 푼다. `late` 는 앞에서 저장하지 못한 반환을 다시 하는 것이다. 그때는 자기가 얻은 뒤에
+/// 누가 같은 holder 로 다시 얻은 점유를 풀지 않는다.
+pub(super) fn release_stored(
+    mem: &mut dyn MemoryStorage,
+    kind: Holding,
+    held: &Held,
+    late: bool,
+) -> tasty_agent::Result<()> {
+    let (ws, name, holder) = (held.ws, &held.name, &held.holder);
+    let taken_again =
+        |stored: Option<u64>| late && held.since.zip(stored).is_some_and(|(own, now)| own != now);
+    match kind {
+        Holding::Permit => {
+            let mut store = SemaphoreStore::new(mem, HOST_OWNER);
+            let released = store.get(ws, name).and_then(|semaphore| {
+                let holders = semaphore.map(|s| s.holders).unwrap_or_default();
+                let stored = holders.iter().find(|h| h.id == *holder);
+                if taken_again(stored.and_then(|h| h.acquired_at)) {
+                    return Ok(());
+                }
+                store.release(ws, name, holder).map(drop)
+            });
+            match released {
+                // 지워졌거나 레코드를 해석할 수 없는 semaphore 에서는 돌려줄 permit 을 찾을 수 없다.
+                Err(AgentError::InvalidArgument(why)) => {
+                    tracing::warn!("{} has no permit to return: {why}", held.describe(kind));
+                    Ok(())
+                }
+                released => released,
+            }
+        }
+        Holding::Lease => {
+            let mut store = LeaseStore::new(mem, HOST_OWNER);
+            if taken_again(store.get(ws, name)?.map(|l| l.acquired_at)) {
+                return Ok(());
+            }
+            store.release(ws, name, holder).map(drop)
+        }
+    }
 }
 
 /// 저장된 handle(지금 회차의 것)로 다시 이어 갈 Running task 인가. 본 작업 중이면 Run handle,
@@ -145,26 +223,13 @@ pub(crate) fn release_own_holdings(
     workspace_id: u32,
     task: &Task,
 ) -> tasty_agent::Result<()> {
-    let permit = own_semaphore(task).map_or(Ok(()), |name| {
-        let released =
-            SemaphoreStore::new(&mut *mem, HOST_OWNER).release(workspace_id, &name, &task.id);
-        match released {
-            // 지워졌거나 레코드를 해석할 수 없는 semaphore 에서는 돌려줄 permit 을 찾을 수 없다.
-            Err(AgentError::InvalidArgument(why)) => {
-                tracing::warn!(
-                    "semaphore '{name}' of {} has no permit to return: {why}",
-                    task.id
-                );
-                Ok(())
-            }
-            released => released.map(drop),
-        }
-    });
-    let lease = own_lease(task).map_or(Ok(()), |resource| {
-        LeaseStore::new(&mut *mem, HOST_OWNER)
-            .release(workspace_id, &resource, &task.id)
-            .map(drop)
-    });
+    let mut release = |kind, name: Option<String>| {
+        name.map_or(Ok(()), |name| {
+            release_stored(&mut *mem, kind, &own_held(workspace_id, name, task), false)
+        })
+    };
+    let permit = release(Holding::Permit, own_semaphore(task));
+    let lease = release(Holding::Lease, own_lease(task));
     let id = task.id.clone();
     let budget = tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER)
         .transact(|l| tasty_agent::budget::runner_forget(l, workspace_id, &id))
@@ -173,6 +238,17 @@ pub(crate) fn release_own_holdings(
 }
 
 impl HostExecutor {
+    /// 복원할 때 저장소를 읽지 못해 넘겨받지 못한 점유를 후처리를 시작하기 전에 넘겨받는다. `task` 는 이미 읽은
+    /// 것이라 실패하지 않는다. 이 executor 가 이미 아는 회차에는 아무것도 하지 않는다.
+    pub(super) fn adopt_missed_holdings(&mut self, task: &Task) {
+        let known = self.held_handles.contains_key(&task.id)
+            || self.held_permits.contains_key(&task.id)
+            || self.held_leases.contains_key(&task.id);
+        if !known && (own_semaphore(task).is_some() || own_lease(task).is_some()) {
+            self.adopt_restored_run(task.workspace_id, task);
+        }
+    }
+
     /// 재시작 뒤 복원한 회차(Run·후처리·다른 머신의 실행)의 점유와 저장된 handle 을 이 executor 의 기록으로
     /// 되살린다. 그래야 회차가 끝날 때 `release_resources` 가 반환한다.
     pub(crate) fn adopt_restored_run(&mut self, workspace_id: u32, task: &Task) {
@@ -185,10 +261,9 @@ impl HostExecutor {
         if let Some(proc) = proc {
             self.adopt_process(&task.id, proc);
         }
-        use super::ttl_renewal::{Holding, holding_ttl};
         if let Some(name) = own_semaphore(task) {
             self.held_permits
-                .insert(task.id.clone(), (workspace_id, name, task.id.clone()));
+                .insert(task.id.clone(), own_held(workspace_id, name, task));
             // 내려가 있던 동안 지난 시간을 모르니 다음 tick 에 바로 늦춘다.
             if let Some(ttl) = holding_ttl(task, Holding::Permit) {
                 self.track_renewal(&task.id, Holding::Permit, ttl, 0);
@@ -196,7 +271,7 @@ impl HostExecutor {
         }
         if let Some(resource) = own_lease(task) {
             self.held_leases
-                .insert(task.id.clone(), (workspace_id, resource, task.id.clone()));
+                .insert(task.id.clone(), own_held(workspace_id, resource, task));
             if let Some(ttl) = holding_ttl(task, Holding::Lease) {
                 self.track_renewal(&task.id, Holding::Lease, ttl, 0);
             }

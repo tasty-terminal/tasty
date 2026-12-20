@@ -24,6 +24,14 @@ pub(crate) fn postprocess_result_key(task_id: &str) -> String {
     format!("{POSTPROCESS_RESULT_KEY_PREFIX}{task_id}")
 }
 
+/// 시간 초과나 취소로 멈춘 실행인가. 그때도 먼저 끝난 리더의 종료 코드가 보고에 남을 수 있다.
+pub(super) fn was_stopped(report: &PostprocessReport) -> bool {
+    matches!(
+        report.cause(),
+        Some(PostprocessCause::Timeout | PostprocessCause::Cancelled)
+    )
+}
+
 /// 실행 중인 후처리 하나.
 struct Entry {
     task_id: TaskId,
@@ -31,7 +39,31 @@ struct Entry {
     report: Arc<Mutex<Option<PostprocessReport>>>,
     /// 작업 스레드가 프로세스를 정리하고 보고를 만들었다.
     done: Arc<AtomicBool>,
+    proc: RunProc,
     _watcher: thread::JoinHandle<()>,
+}
+
+impl Entry {
+    /// 묶음이 비었는가. 리더를 회수했어도 구성원이 남았으면 전처리처럼 묶음에 신호를 보내고 기다린다.
+    /// 시작 시각을 읽지 못했으면 묶음을 확인할 수 없어 리더의 회수로 판단한다.
+    fn ended(&self) -> bool {
+        if !self.done.load(Ordering::Acquire) {
+            return false;
+        }
+        if self.proc.started_at.is_none() || self.proc.has_ended() {
+            return true;
+        }
+        self.proc.terminate();
+        false
+    }
+}
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        if let Some(started_at) = self.proc.started_at {
+            run_group::unwatch(self.proc.pid, started_at);
+        }
+    }
 }
 
 /// executor 가 소유한 후처리 실행들.
@@ -47,15 +79,18 @@ static POSTPROCESS_CELL_POISON_REPORTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 impl PostprocessRuns {
-    /// 이 executor 가 띄운 실행이면 그 보고. 아니면 `None`.
+    /// 이 executor 가 띄운 실행이면 그 보고. 아니면 `None`. 시간 초과로 끝낸 실행은 묶음이 빌 때까지 보고를 내지
+    /// 않는다. 그동안 점유를 쥐고 다음 실행도 시작하지 않는다. 스스로 끝난 실행은 기다리지 않는다.
     fn poll(&mut self, pid: u32) -> Option<PollOutcome> {
         let entry = self.active.get(&pid)?;
-        let taken = tasty_utils::poison::recover_mutex(
+        let mut report = tasty_utils::poison::recover_mutex(
             entry.report.lock(),
             "agent postprocess result cell",
             &POSTPROCESS_CELL_POISON_REPORTED,
-        )
-        .take();
+        );
+        let stopping = report.as_ref().is_some_and(was_stopped) && !entry.ended();
+        let taken = if stopping { None } else { report.take() };
+        drop(report);
         Some(match taken {
             Some(report) => {
                 self.active.remove(&pid);
@@ -74,12 +109,12 @@ impl PostprocessRuns {
             .find(|(_, e)| &e.task_id == task_id)
             .map(|(pid, _)| *pid)
         else {
-            return false;
+            return self.cancelling.iter().any(|e| &e.task_id == task_id);
         };
         let Some(entry) = self.active.remove(&pid) else {
             return false;
         };
-        if entry.done.load(Ordering::Acquire) {
+        if entry.ended() {
             return false;
         }
         entry.stop.store(process::STOP_CANCELLED, Ordering::Release);
@@ -91,9 +126,9 @@ impl PostprocessRuns {
     pub(crate) fn terminated(&mut self) -> Vec<TaskId> {
         let (done, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.cancelling)
             .into_iter()
-            .partition(|e| e.done.load(Ordering::Acquire));
+            .partition(Entry::ended);
         self.cancelling = waiting;
-        done.into_iter().map(|e| e.task_id).collect()
+        done.into_iter().map(|e| e.task_id.clone()).collect()
     }
 }
 
@@ -114,7 +149,7 @@ impl PostprocessRuns {
         self.active
             .values()
             .chain(&self.cancelling)
-            .filter(|e| !e.done.load(Ordering::Acquire))
+            .filter(|e| !e.ended())
             .count()
     }
 }
@@ -157,14 +192,37 @@ impl Drop for HostExecutor {
 
 impl HostExecutor {
     /// 후처리 실행 하나를 확인한다. 이 executor 가 띄우지 않은 실행(재시작 뒤 넘겨받은 것)은
-    /// 출력을 받을 수 없어, 같은 프로세스가 살아 있는 동안 기다리고 끝나면 결과 불명이다.
+    /// 출력을 받을 수 없어, 같은 프로세스가 살아 있는 동안 기다리고 끝나면 결과 불명이다. 저장된 보고가 있으면
+    /// 복원할 때와 같은 판정([`restored_handle`])으로 그 보고를 쓰거나 묶음이 비기를 기다린다.
     pub(super) fn poll_postprocess(&mut self, pid: u32, run: u32) -> PollOutcome {
         if let Some(outcome) = self.postprocess.poll(pid) {
             return outcome;
         }
-        let restored = self.run_procs.values().find(|p| p.pid == pid).copied();
+        let known = self.run_procs.iter().find(|(_, p)| p.pid == pid);
+        let restored = known.map(|(_, proc)| *proc);
         if restored.is_some_and(|p| p.started_at.is_some() && p.is_running()) {
             return PollOutcome::Active;
+        }
+        if let Some((task_id, _)) = known
+            && let Some(&ws) = self.held_handles.get(task_id)
+        {
+            let (seq, id) = (self.ctx.agent_seq.clone(), task_id.clone());
+            let task = self
+                .ctx
+                .with_memory(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).get(ws, &id));
+            let Ok(task) = task else {
+                return PollOutcome::Active;
+            };
+            let handle = DispatchHandle::PostprocessProcess { pid, run };
+            match task.and_then(|task| restored_handle(&self.ctx, ws, &task, &handle, restored)) {
+                Some(DispatchHandle::PostprocessProcess { .. }) => return PollOutcome::Active,
+                Some(DispatchHandle::PostprocessResolved(report))
+                    if report.cause() != Some(PostprocessCause::OutcomeUnknown) =>
+                {
+                    return PollOutcome::Postprocessed(report);
+                }
+                _ => {}
+            }
         }
         let message = if restored.is_some() {
             format!(
@@ -188,6 +246,7 @@ impl HostExecutor {
         attempt_id: &str,
         run: u32,
     ) -> DispatchHandle {
+        self.adopt_missed_holdings(task);
         let ws = task.workspace_id;
         let resolved = |report: PostprocessReport| DispatchHandle::PostprocessResolved(report);
         let (seq, id, attempt) = (
@@ -252,8 +311,8 @@ impl HostExecutor {
         // 프로세스를 회수하기 전이라 PID 가 다른 프로세스에 쓰이지 않는다. 재시작 뒤 같은 프로세스인지
         // 확인하도록 handle 과 함께 저장한다.
         let started_at = tasty_agent::platform::process_start::start_time(pid);
-        self.run_procs
-            .insert(task.id.clone(), RunProc { pid, started_at });
+        let proc = RunProc { pid, started_at };
+        self.run_procs.insert(task.id.clone(), proc);
         let stop = Arc::new(AtomicU8::new(process::STOP_NONE));
         let cell: Arc<Mutex<Option<PostprocessReport>>> = Arc::new(Mutex::new(None));
         let done = Arc::new(AtomicBool::new(false));
@@ -273,8 +332,8 @@ impl HostExecutor {
                         "agent postprocess result cell",
                         &POSTPROCESS_CELL_POISON_REPORTED,
                     ) = Some(report);
-                    hub.wake_runner(ws);
                     done.store(true, Ordering::Release);
+                    hub.wake_runner(ws);
                 })
         };
         let watcher = match watcher {
@@ -292,6 +351,9 @@ impl HostExecutor {
                 );
             }
         };
+        if let Some(started_at) = started_at {
+            run_group::watch(pid, started_at);
+        }
         self.postprocess.active.insert(
             pid,
             Entry {
@@ -299,6 +361,7 @@ impl HostExecutor {
                 stop,
                 report: cell,
                 done,
+                proc,
                 _watcher: watcher,
             },
         );
@@ -389,6 +452,9 @@ pub(crate) fn evict_postprocess_result(ctx: &RunnerContext, workspace_id: u32, t
 /// PID·시작 시각이 가리키는 같은 프로세스가 살아 있으면 끝날 때까지 그 handle 로 기다려 점유를
 /// 유지하고, 아니면 결과 불명으로 끝낸다. 시작 시각이 없는 handle 의 PID 는 같은 프로세스라는
 /// 증거가 아니므로 쓰지 않는다. 어느 쪽이든 재시작한 호스트는 그 출력을 받을 수 없다.
+///
+/// 시간 초과나 취소로 멈춘 실행의 보고가 저장됐어도 그 handle 이 가리키는 묶음이 비지 않았으면 그 handle 로
+/// 기다린다.
 pub(crate) fn restored_handle(
     ctx: &RunnerContext,
     workspace_id: u32,
@@ -403,16 +469,20 @@ pub(crate) fn restored_handle(
             Some(DispatchHandle::PostprocessPending { run, not_before_ms })
         }
         PostprocessPhase::Started { run, .. } => {
+            let proc = proc.filter(|p| {
+                p.started_at.is_some()
+                    && matches!(stored, DispatchHandle::PostprocessProcess { pid, run: of }
+                        if *pid == p.pid && *of == run)
+            });
             if let Some(report) = load_report(ctx, workspace_id, &task.id, &attempt.id, run) {
-                return Some(DispatchHandle::PostprocessResolved(report));
+                let waits = was_stopped(&report) && proc.is_some_and(|p| !p.has_ended());
+                return Some(if waits {
+                    stored.clone()
+                } else {
+                    DispatchHandle::PostprocessResolved(report)
+                });
             }
-            if let DispatchHandle::PostprocessProcess {
-                pid,
-                run: stored_run,
-            } = stored
-                && *stored_run == run
-                && proc.is_some_and(|p| p.pid == *pid && p.started_at.is_some() && p.is_running())
-            {
+            if proc.is_some_and(|p| p.is_running()) {
                 return Some(stored.clone());
             }
             Some(DispatchHandle::PostprocessResolved(
@@ -425,6 +495,18 @@ pub(crate) fn restored_handle(
             ))
         }
         PostprocessPhase::Finished { .. } => None,
+    }
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+impl HostExecutor {
+    /// 이 executor 의 후처리가 모두 직접 자식을 회수하고 작업 스레드를 마쳤는가.
+    fn postprocesses_reported(&self) -> bool {
+        self.postprocess
+            .active
+            .values()
+            .chain(&self.postprocess.cancelling)
+            .all(|e| e.done.load(Ordering::Acquire))
     }
 }
 

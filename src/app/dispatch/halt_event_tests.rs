@@ -187,6 +187,45 @@ fn a_queued_plugin_window_is_refused_after_the_halt() {
     assert!(app.view.views.is_empty());
 }
 
+/// 관측 보류 중에 이벤트를 미뤄 둘 자리가 없으면 창을 열지 않고 바로 오류로 답한다. 창 요청의 자리도 돌려준다.
+/// 돌려주지 않으면 동시에 둘 수 있는 요청 수(32)만큼 버려진 뒤 새 요청을 받지 못한다.
+#[test]
+fn a_plugin_window_that_cannot_be_held_is_refused_and_gives_its_place_back() {
+    alone!("a_plugin_window_that_cannot_be_held_is_refused_and_gives_its_place_back");
+    let mut events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    round(&mut events, &mut app);
+    let manager = app.plugin_manager.as_mut().expect("manager");
+    let (stub, _feed) = manager.attach_calling_stub_for_test(PLUGIN);
+    let engine = engine_of(&app);
+    app.journal.pause_observation_for_test(engine);
+    while app.publication_inputs.rejected == 0 {
+        app.defer_publication_event(crate::app::publication_input::DeferredEvent::App(
+            AppEvent::OpenPlugins,
+        ));
+    }
+    for call_id in 1..=33u64 {
+        let manager = app.plugin_manager.as_mut().expect("manager");
+        manager.queue_plugin_call_for_test(
+            PLUGIN,
+            call_id,
+            "window.open",
+            json!({"id": "document"}),
+        );
+        let call = manager.take_pending_plugin_calls().remove(0);
+        app.queue_plugin_window_for_test(call);
+        settle(&mut events, &mut app);
+        let expected = json!({
+            "call_id": call_id,
+            "result": null,
+            "error": "publication input queue is full",
+            "error_code": crate::ipc::protocol::ERR_COMMAND_QUEUE_FULL,
+        });
+        assert_eq!(drain_results(&stub), [expected]);
+    }
+    assert!(app.view.views.is_empty());
+}
+
 fn send_frame(app: &App, client: u32, control: &StreamControl) {
     let payload = serde_json::to_vec(control).expect("control frame");
     send(

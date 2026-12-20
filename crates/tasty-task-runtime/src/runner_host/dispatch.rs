@@ -285,6 +285,7 @@ impl HostExecutor {
                     .name(format!("agent-shell-watcher-pid{pid}"))
                     .spawn(move || {
                         let collecting = hub.collect_run(ws, &task_id_clone, pid);
+                        let proc = RunProc { pid, started_at };
                         let status = child.wait();
                         let (stdout, stderr) = (stdout_thread.join(), stderr_thread.join());
                         let confirmed = status.is_ok() && stdout.is_ok() && stderr.is_ok();
@@ -320,7 +321,7 @@ impl HostExecutor {
                         {
                             output[tasty_agent::task::timing::RUN_SPAN] = json!([start, run_end]);
                         }
-                        persist_run_result(&mem_clone, ws, &task_id_clone, &outcome);
+                        persist_run_result(&mem_clone, ws, &task_id_clone, proc, &outcome);
                         // 결과를 기록하지 못하면 poll은 계속 Active라 poison을 알리고 cell을 사용한다.
                         *tasty_utils::poison::recover_mutex(
                             cell_clone.lock(),

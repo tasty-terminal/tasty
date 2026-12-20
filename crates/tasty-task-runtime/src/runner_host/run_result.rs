@@ -1,5 +1,6 @@
 //! 작업 출력 캡처와 실행 결과의 직렬화·저장·조회.
 
+use super::run_stop::HANDLE_STARTED_AT_FIELD;
 use super::*;
 
 /// 출력 뒤쪽의 실패 요약을 보존한다. 앞부분의 오류는 빠질 수 있으며 ANSI escape는 유지한다.
@@ -146,14 +147,18 @@ fn exit_summary(code: Option<i32>) -> String {
     }
 }
 
-/// 자식 종료와 출력 수집 뒤 결과를 저장한다. 실패하면 경고하지만 cell에는 결과를 계속 전달한다.
+/// 자식 종료와 출력 수집 뒤 결과를 그 프로세스(PID 와 시작 시각)와 함께 저장한다. 실패하면 경고하지만 cell에는 결과를 계속 전달한다.
 pub(crate) fn persist_run_result(
     memory: &tasty_memory::writer::MemoryAccess,
     workspace_id: u32,
     task_id: &str,
+    proc: RunProc,
     outcome: &PollOutcome,
 ) {
-    let value = MemoryValue::Json(run_outcome_to_value(outcome));
+    let mut value = run_outcome_to_value(outcome);
+    value["pid"] = proc.pid.into();
+    value[HANDLE_STARTED_AT_FIELD] = proc.started_at.into();
+    let value = MemoryValue::Json(value);
     let key = run_result_key(task_id);
     let res = crate::store_call::blocking(memory, move |mem| {
         mem.put(
@@ -169,16 +174,25 @@ pub(crate) fn persist_run_result(
     }
 }
 
+fn is_result_of(record: &serde_json::Value, proc: RunProc) -> bool {
+    let number = |key| record.get(key).and_then(|v| v.as_u64());
+    number("pid") == Some(proc.pid.into())
+        && (proc.started_at.is_none() || number(HANDLE_STARTED_AT_FIELD) == proc.started_at)
+}
+
+/// `proc` 이 남긴 결과. PID 나 시작 시각이 다르면 같은 task 의 다른 실행이 남긴 결과라 쓰지 않는다. 시작
+/// 시각을 모르는 실행은 PID 만 본다.
 pub(crate) fn load_run_result(
     ctx: &RunnerContext,
     workspace_id: u32,
     task_id: &str,
+    proc: RunProc,
 ) -> Option<PollOutcome> {
     let key = run_result_key(task_id);
     ctx.with_memory(move |mem| {
         let entry = mem.get(&Scope::Workspace(workspace_id), &key).ok()??;
         match entry.value {
-            MemoryValue::Json(v) => run_outcome_from_value(&v),
+            MemoryValue::Json(v) if is_result_of(&v, proc) => run_outcome_from_value(&v),
             _ => None,
         }
     })

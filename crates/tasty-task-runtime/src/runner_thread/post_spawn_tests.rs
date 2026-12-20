@@ -93,7 +93,9 @@ fn fixture(faults: Faults) -> Fixture {
 /// `run_loop` 한 바퀴와 같은 순서로 돈다. Running 전이는 `running_fails` 가 남은 동안 답 없이 실패한다.
 fn tick(f: &mut Fixture, now: u64, running_fails: &AtomicU32) {
     let Fixture { ctx, runner, .. } = f;
-    super::settle::settle_unwatched_handles(ctx, 1, |id| runner.executor.watches(id));
+    super::settle::settle_unwatched_handles(ctx, 1, &mut Default::default(), |id| {
+        runner.executor.watches(id)
+    });
     let seq = ctx.agent_seq.clone();
     let snapshot = ctx
         .store(move |mem| TaskStore::new(mem, HOST_OWNER, seq.as_ref()).list(1))

@@ -45,6 +45,14 @@ impl RunProc {
     }
 }
 
+/// handle 의 PID 로 본 프로세스. 시작 시각은 같은 PID 의 기록(`known`)에서 얻는다.
+pub(crate) fn proc_of(pid: u32, known: Option<RunProc>) -> RunProc {
+    known.filter(|proc| proc.pid == pid).unwrap_or(RunProc {
+        pid,
+        started_at: None,
+    })
+}
+
 /// 프로세스 handle 이면 PID.
 fn process_pid(handle: &DispatchHandle) -> Option<u32> {
     match handle {

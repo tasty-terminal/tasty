@@ -52,6 +52,12 @@
 
 ### Fixed
 
+- 저장소 오류로 [task의 점유](docs/dev-guide/agent-runner.md#dispatch-게이트-lease--semaphore)를 돌려주지 못하면 semaphore나 lease가 계속 잡혀 있던 문제를 고쳤다. 러너가 켜져 있는 동안 돌려줄 때까지 다시 시도하며, 그동안 같은 task를 다시 시작하지 않는다. 러너가 먼저 꺼지면 남을 수 있는 경우는 같은 절의 "한계"에 있다.
+- 러너를 다시 시작할 때 앞 회차가 저장한 실행 결과로 지금 회차를 끝낼 수 있던 문제를 고쳤다.
+- Linux와 macOS에서 후처리를 취소하거나 후처리가 시간을 초과하면, 후처리의 프로세스 그룹에 남은 프로세스(스스로 다른 세션이나 그룹으로 옮긴 것은 제외)가 모두 끝나기 전에 [점유](docs/dev-guide/agent-runner.md#dispatch-게이트-lease--semaphore)를 돌려줄 수 있던 문제를 고쳤다. 후처리의 시작 시각을 읽지 못했을 때와 Windows에서는 전과 같이 직접 띄운 프로세스의 종료만 확인한다.
+- 본 작업이 끝난 직후 러너를 다시 시작하면 [후처리](docs/dev-guide/agent-runner.md#호스트-재시작-후-정리--핸들-영속)가 남은 task가 끝나지 않던 문제를 고쳤다. 이제 후처리를 이어 실행한다.
+- 이벤트가 밀려 플러그인 창을 열지 못할 때 플러그인이 답을 받지 못하고, 이것이 되풀이되면 새 창 요청이 모두 거절되던 문제를 고쳤다. 이제 [`-32065`](docs/architecture/boot-sequence.md)로 답한다.
+- 터미널로 보내는 입력이 debug 빌드 로그에, 엔진이 없는 창이 받은 키 입력이 경고 로그에 그대로 남던 문제를 고쳤다.
 - Linux에서 [WebView](docs/design/systems/webview.md) 위의 안내나 단축키 도움말을 닫은 뒤 그 자리가 검게 남는 경우가 있던 것을 고쳤다. 잘라 냈던 페이지 그림이 다시 드러나면 페이지 전체를 다시 그린다.
 - 일부 Linux X11 환경(창 관리자가 없거나 openbox)에서 포인터가 웹 페이지 위에 있으면 터미널에 포커스가 있어도 Ctrl·Alt·Shift를 누르는 동안 [단축키 도움말](docs/design/systems/webview.md#키보드--별도-계약)이 뜨지 않고, 키를 뗀 뒤에 뜨던 문제를 고쳤다.
 - Linux에서 `aplay`로 [터미널 벨과 알림음](docs/features/notifications/index.md#알림-소리)을 재생할 때 “Front Center”라는 음성이 나오던 문제를 고쳤다.

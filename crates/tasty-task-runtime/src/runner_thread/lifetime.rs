@@ -56,6 +56,8 @@ pub(crate) fn end_runner(
 ) {
     // 이 러너가 끝나면 저장하지 못한 handle 을 아는 곳이 없다.
     runner.executor.settle_unsaved_handles();
+    // handle 을 저장하기 전에 돌려주지 못한 점유도 이 러너만 안다.
+    runner.executor.retry_releases();
     crate::budget::runner_presence(ctx, workspace_id, true);
     let deadline = runner.executor.stop_children();
     settle::settle_at_runner_end(ctx, workspace_id, deadline);

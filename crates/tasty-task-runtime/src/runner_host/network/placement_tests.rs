@@ -780,7 +780,12 @@ mod answered {
                 store.retry(1, &f.task.id, false, 1300).unwrap()
             });
             assert!(task.accepted.is_none());
-            crate::runner_thread::settle::settle_unwatched_handles(&f.ctx, 1, |_| false);
+            crate::runner_thread::settle::settle_unwatched_handles(
+                &f.ctx,
+                1,
+                &mut Default::default(),
+                |_| false,
+            );
             assert_eq!(f.holders(), 1);
             let exec = HostExecutor::new(f.ctx.clone());
             assert_eq!(f.stand(&exec), Stand::At(Placing::at()));

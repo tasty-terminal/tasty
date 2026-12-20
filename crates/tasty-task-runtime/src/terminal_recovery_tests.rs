@@ -316,7 +316,7 @@ fn a_restart_completion_commit_can_lose_its_response_without_losing_notification
             &Default::default(),
         )
         .unwrap();
-        let result = serde_json::json!({"kind":"failed", "error":"stored before restart"});
+        let result = serde_json::json!({"kind":"failed", "pid":0xFFFF_FFFEu32, "error":"stored before restart"});
         mem.put(
             HOST_OWNER,
             &scope,

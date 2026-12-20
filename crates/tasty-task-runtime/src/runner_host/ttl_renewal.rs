@@ -61,7 +61,7 @@ pub(crate) enum Holding {
 }
 
 impl Holding {
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Holding::Lease => "lease",
             Holding::Permit => "semaphore",
@@ -110,12 +110,12 @@ impl HostExecutor {
                 Holding::Lease => self.held_leases.get(task_id),
                 Holding::Permit => self.held_permits.get(task_id),
             };
-            let (Some(r), Some((ws, name, holder))) =
-                (self.ttl_renewals.get(&key).copied(), held.cloned())
+            let (Some(r), Some(held)) = (self.ttl_renewals.get(&key).copied(), held.cloned())
             else {
                 self.ttl_renewals.remove(&key);
                 continue;
             };
+            let (ws, name, holder) = (held.ws, held.name, held.holder);
             let (which, n, h, ttl_ms) = (*kind, name.clone(), holder.clone(), r.ttl_ms);
             let renewed = self.ctx.with_memory(move |mem| match which {
                 Holding::Lease => LeaseStore::new(mem, HOST_OWNER).renew(ws, &n, &h, ttl_ms, now),

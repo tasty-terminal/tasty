@@ -28,15 +28,8 @@ impl HostExecutor {
             {
                 return PollOutcome::Active;
             }
-            if let Some(outcome) = super::load_run_result(&self.ctx, ws, task_id)
-                && let PollOutcome::Done(result) | PollOutcome::Exited(result) = &outcome
-                && result
-                    .output
-                    .as_ref()
-                    .and_then(|v| v.get("pid"))
-                    .and_then(|v| v.as_u64())
-                    == Some(u64::from(*pid))
-            {
+            let proc = super::proc_of(*pid, self.run_procs.get(task_id).copied());
+            if let Some(outcome) = super::load_run_result(&self.ctx, ws, task_id, proc) {
                 return outcome;
             }
         }

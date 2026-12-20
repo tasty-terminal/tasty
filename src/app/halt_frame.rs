@@ -59,7 +59,7 @@ impl App {
             AppEvent::CreateWindow(_, Some(completion))
             | AppEvent::Display(_, Some(completion)) => completion.reply_err(-32000, refusal()),
             AppEvent::IdentifyDone { run, .. } => crate::file::dispatch::fail_run(run, refusal()),
-            AppEvent::PluginWindow(id) => self.refuse_queued_plugin_window(id, refusal()),
+            AppEvent::PluginWindow(id) => self.refuse_queued_plugin_window(id, -32000, refusal()),
             _ => {}
         }
     }

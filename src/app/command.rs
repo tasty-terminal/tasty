@@ -24,7 +24,7 @@ pub(crate) enum ConvertSurfaceTarget {
 }
 
 /// Bytes는 send_bytes, Text는 UTF-8 바이트를 쓰는 send_key에 전달한다. 둘 다 비동기 쓰기 큐를 사용한다.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub(crate) enum SendPayload {
     Bytes(Vec<u8>),
     Text(String),
@@ -34,6 +34,19 @@ pub(crate) enum SendPayload {
         generation: tasty_terminal::ResourceGeneration,
         bytes: Vec<u8>,
     },
+}
+
+/// 입력에는 비밀번호가 들어갈 수 있어 종류와 바이트 수만 낸다. 이 값을 담은 요청의 `{:?}` 로그에도 적용된다.
+impl std::fmt::Debug for SendPayload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (kind, len) = match self {
+            Self::Bytes(bytes) => ("Bytes", bytes.len()),
+            Self::Text(text) => ("Text", text.len()),
+            #[cfg(feature = "gui")]
+            Self::Bound { bytes, .. } => ("Bound", bytes.len()),
+        };
+        f.debug_struct(kind).field("len", &len).finish()
+    }
 }
 
 /// 로컬 복원은 전체 목록에서, mirror 복원은 점유 workspace 범위에서 항목을 고른다.

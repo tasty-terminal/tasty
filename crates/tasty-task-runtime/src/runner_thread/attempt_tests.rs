@@ -182,7 +182,7 @@ fn a_late_restart_report_from_an_earlier_attempt_leaves_the_retried_run_alone() 
     put(
         &ctx,
         &run_result_key("p"),
-        serde_json::json!({"kind": "failed", "error": "old run"}),
+        serde_json::json!({"kind": "failed", "pid": 0xFFFF_FFFEu32, "error": "old run"}),
     );
     purge_and_reload_on_restart(&ctx, 1);
     assert_eq!(

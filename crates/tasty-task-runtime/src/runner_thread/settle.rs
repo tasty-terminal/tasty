@@ -13,6 +13,7 @@
 //! 다른 머신에 맡긴 실행도 같은 규칙으로 정리한다. 맡은 머신에서 취소하고 끝난 것을 확인하는 일은
 //! [`withdraw`] 가 한다.
 
+use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -225,9 +226,12 @@ fn settle_within(
 /// handle 이다(취소된 회차, 재시도로 Ready 가 된 task 의 옛 회차). 남은 프로세스 묶음을 끝내고,
 /// 끝난 것을 확인한 tick 에 정리한다. 기다리지 않으므로 확인이 늦어도 tick 을 막지 않고, 백그라운드
 /// 확인의 상한이나 reload 의 2초를 넘긴 handle 도 러너가 켜져 있는 동안 계속 다시 본다.
+///
+/// 점유를 돌려주지 못한 task 는 `unreturned` 에 남는다. 경고는 거기에 처음 들어갈 때만 남긴다.
 pub(crate) fn settle_unwatched_handles(
     ctx: &RunnerContext,
     workspace_id: u32,
+    unreturned: &mut HashSet<TaskId>,
     watched: impl Fn(&TaskId) -> bool,
 ) {
     let entries = ctx.with_memory(move |mem| {
@@ -280,7 +284,18 @@ pub(crate) fn settle_unwatched_handles(
                 continue;
             }
         }
-        finalize(ctx, workspace_id, &task_id, &stored);
+        match try_finalize(ctx, workspace_id, &task_id, &stored) {
+            Ok(()) => {
+                unreturned.remove(&task_id);
+            }
+            Err(error) if unreturned.contains(&task_id) => {
+                tracing::debug!(%error, "agent task {task_id}: holdings still not returned");
+            }
+            Err(error) => {
+                warn_unreturned(workspace_id, &task_id, &error);
+                unreturned.insert(task_id);
+            }
+        }
     }
 }
 
@@ -393,10 +408,28 @@ pub(crate) fn finalize(
     task_id: &str,
     expected: &Stored,
 ) -> bool {
+    let settled = try_finalize(ctx, workspace_id, task_id, expected);
+    if let Err(error) = &settled {
+        warn_unreturned(workspace_id, task_id, error);
+    }
+    settled.is_ok()
+}
+
+fn warn_unreturned(workspace_id: u32, task_id: &str, error: &tasty_agent::AgentError) {
+    tracing::warn!(%error, "agent task {task_id} (ws {workspace_id}): holdings not returned; its handle stays until a later cleanup returns them");
+}
+
+/// [`finalize`] 의 본문. 경고는 호출자가 남긴다.
+fn try_finalize(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    task_id: &str,
+    expected: &Stored,
+) -> tasty_agent::Result<()> {
     let scope = Scope::Workspace(workspace_id);
     let key = handle_key(task_id);
     let (seq, id, expected) = (ctx.agent_seq.clone(), task_id.to_string(), expected.clone());
-    let settled = ctx.with_memory(move |mem| -> tasty_agent::Result<()> {
+    ctx.with_memory(move |mem| -> tasty_agent::Result<()> {
         let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
             Some(MemoryValue::Json(value)) => Stored::of(&value),
             Some(_) => Stored {
@@ -414,11 +447,7 @@ pub(crate) fn finalize(
         }
         mem.delete(HOST_OWNER, &scope, &key, None)?;
         Ok(())
-    });
-    if let Err(error) = &settled {
-        tracing::warn!(%error, "agent task {task_id} (ws {workspace_id}): holdings not returned; its handle stays until the next cleanup");
-    }
-    settled.is_ok()
+    })
 }
 
 /// 프로세스 묶음을 끝내고 [`KILL_CONFIRM_WAIT`] 안에 끝난 것을 확인했는가. 시작 시각이 없는 기록은 같은

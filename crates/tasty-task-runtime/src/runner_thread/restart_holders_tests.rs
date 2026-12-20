@@ -6,10 +6,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use tasty_agent::runner::{DispatchHandle, TaskExecutor};
+use tasty_agent::semaphore::SEMAPHORE_KEY_PREFIX;
 use tasty_agent::task::TaskCreateOpts;
 use tasty_agent::{
     LeaseMode, LeaseStore, OnFailure, SemaphoreStore, TaskCommand, TaskState, TaskStore,
 };
+use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStore, MemoryValue, PutOpts, Scope};
 
 use super::super::purge_and_reload_on_restart;
@@ -172,7 +174,7 @@ fn an_ended_run_with_a_saved_result_finishes_and_returns_its_permit() {
     put(
         &ctx,
         &run_result_key(&id),
-        serde_json::json!({"kind": "done", "exit_code": 0}),
+        serde_json::json!({"kind": "done", "exit_code": 0, "pid": DEAD_PID}),
     );
 
     purge_and_reload_on_restart(&ctx, 1);
@@ -375,5 +377,132 @@ fn a_run_cancelled_while_the_runner_was_stopped_returns_its_holdings_on_start() 
         "취소한 run 의 permit 이 남았다"
     );
     assert_eq!(lease_holder(&ctx), None, "취소한 run 의 lease 가 남았다");
+    assert!(!handle_left(&ctx, &id));
+}
+
+/// 저장된 실행 결과가 다른 프로세스의 것이면 이 회차의 결과로 쓰지 않는다. 러너가 꺼진 동안 취소된 앞 회차의
+/// 결과는 handle 을 정리한 뒤에도 남을 수 있다.
+#[test]
+fn a_saved_result_of_another_process_does_not_finish_the_run() {
+    let (_td, ctx) = ctx();
+    let id = running_holder(&ctx, serde_json::json!({}));
+    put_run_handle(&ctx, &id, DEAD_PID);
+    put(
+        &ctx,
+        &run_result_key(&id),
+        serde_json::json!({"kind": "done", "exit_code": 0, "pid": 7, "output": {"pid": 7}}),
+    );
+    purge_and_reload_on_restart(&ctx, 1);
+    let state = state_of(&ctx, &id);
+    assert!(
+        matches!(state, TaskState::Unknown { .. }),
+        "다른 프로세스의 결과로 끝났다: {state:?}"
+    );
+}
+
+/// PID 가 같아도 시작 시각이 다르면 다른 프로세스의 결과다(PID 는 다시 쓰인다).
+#[test]
+fn a_saved_result_of_an_earlier_process_with_the_same_pid_does_not_finish_the_run() {
+    for (saved, finishes) in [(1, false), (2, true)] {
+        let (_td, ctx) = ctx();
+        let id = running_holder(&ctx, serde_json::json!({}));
+        put(
+            &ctx,
+            &handle_key(&id),
+            serde_json::json!({"kind": "shell_process", "data": {"pid": DEAD_PID}, "started_at": 2}),
+        );
+        put(
+            &ctx,
+            &run_result_key(&id),
+            serde_json::json!({"kind": "done", "exit_code": 0, "pid": DEAD_PID, "started_at": saved}),
+        );
+        purge_and_reload_on_restart(&ctx, 1);
+        let state = state_of(&ctx, &id);
+        assert_eq!(
+            state == TaskState::Succeeded,
+            finishes,
+            "started_at={saved}: {state:?}"
+        );
+    }
+}
+
+fn faulty_ctx(faults: &Arc<Faults>) -> RunnerContext {
+    let (_td, mut ctx) = ctx();
+    ctx.memory = tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(
+        FaultyStore::new(faults.clone()),
+    )));
+    ctx
+}
+
+fn db_leased_to(ctx: &RunnerContext, holder: &str) {
+    ctx.with_store(|mem| {
+        LeaseStore::new(mem, HOST_OWNER)
+            .acquire(1, "db", holder, None, LeaseMode::Fail, 1000)
+            .unwrap()
+    });
+}
+
+/// 감시할 실행이 없는 회차가 두 점유를 모두 쥐었으면 둘 다 돌려준다.
+#[test]
+fn a_holder_of_both_kinds_without_a_run_returns_both() {
+    let (_td, ctx) = ctx();
+    let id = running_holder(
+        &ctx,
+        serde_json::json!({"semaphore": {"name": "gpu"}, "lease": {"resource": "db"}}),
+    );
+    gpu_with_one_permit(&ctx, &id);
+    db_leased_to(&ctx, &id);
+    purge_and_reload_on_restart(&ctx, 1);
+    assert!(matches!(state_of(&ctx, &id), TaskState::Failed { error } if error == "host restart"));
+    assert!(gpu_holders(&ctx).is_empty());
+    assert_eq!(lease_holder(&ctx), None);
+}
+
+/// 정리가 점유를 돌려주지 못해도 task 는 실패로 끝난다. 남은 handle 로 다음 정리가 다시 돌려준다.
+fn failed_holder_with_a_handle_left(faults: &Arc<Faults>) -> (RunnerContext, String) {
+    let ctx = faulty_ctx(faults);
+    let id = running_holder(
+        &ctx,
+        serde_json::json!({"semaphore": {"name": "gpu"}, "lease": {"resource": "db"}}),
+    );
+    gpu_with_one_permit(&ctx, &id);
+    db_leased_to(&ctx, &id);
+    put(
+        &ctx,
+        &handle_key(&id),
+        serde_json::to_value(DispatchHandle::AwaitExternal {
+            wait_key: "1".into(),
+            deadline_ms: u64::MAX,
+        })
+        .unwrap(),
+    );
+    Faults::arm(&faults.key_writes, u32::MAX);
+    purge_and_reload_on_restart(&ctx, 1);
+    Faults::arm(&faults.key_writes, 0);
+    assert!(
+        matches!(state_of(&ctx, &id), TaskState::Failed { error } if error == "host restart"),
+        "돌려주지 못한 점유가 task 를 붙잡았다"
+    );
+    assert_eq!(gpu_holders(&ctx), vec![id.clone()]);
+    assert_eq!(lease_holder(&ctx), None, "쓸 수 있는 lease 는 돌려준다");
+    assert!(handle_left(&ctx, &id));
+    (ctx, id)
+}
+
+#[test]
+fn the_next_start_returns_what_the_cleanup_could_not() {
+    let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
+    let (ctx, id) = failed_holder_with_a_handle_left(&faults);
+    purge_and_reload_on_restart(&ctx, 1);
+    assert!(gpu_holders(&ctx).is_empty());
+    assert!(!handle_left(&ctx, &id));
+}
+
+#[test]
+fn a_running_runner_returns_what_the_cleanup_could_not() {
+    let faults = Arc::new(Faults::default().writing(SEMAPHORE_KEY_PREFIX));
+    let (ctx, id) = failed_holder_with_a_handle_left(&faults);
+    super::super::settle::settle_unwatched_handles(&ctx, 1, &mut Default::default(), |_| false);
+    assert!(gpu_holders(&ctx).is_empty());
     assert!(!handle_left(&ctx, &id));
 }

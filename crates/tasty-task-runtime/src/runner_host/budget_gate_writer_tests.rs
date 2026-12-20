@@ -121,7 +121,7 @@ fn a_release_that_was_not_saved_is_retried_on_the_next_tick() {
     assert_eq!(exec.try_acquire_budget(&task), Ok(true));
     // 반환 본문이 장부를 읽지 못하게 해 반환이 저장되지 않게 한다.
     Faults::arm(&faults.key_reads, 1);
-    exec.release_budget(&task.id);
+    exec.release_budget(&task.id, false);
     ctx.with_store(|mem| assert_eq!(states(mem), vec![EntryState::Granted]));
     assert!(exec.held_budget.contains_key(&task.id), "kept for a retry");
     exec.maintain();

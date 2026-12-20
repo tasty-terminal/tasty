@@ -549,6 +549,96 @@ mod through_the_runner {
         assert_eq!(get(&ctx, "judge").state, TaskState::Cancelled);
     }
 
+    /// permit 을 쥐고 후처리 중인 judge 와, 그 후처리의 묶음에 넣은 구성원. 구성원은 시험의 자식이라 시험이
+    /// 회수할 때까지 (끝난 뒤에는 좀비로) 묶음에 남는다.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn judge_with_a_member(
+        ctx: &RunnerContext,
+        timeout_ms: u64,
+    ) -> (RunnerLoop<HostExecutor>, std::process::Child) {
+        use std::os::unix::process::CommandExt as _;
+
+        ctx.with_store(|mem| {
+            SemaphoreStore::new(mem, HOST_OWNER)
+                .create(1, "gpu", 1, 0)
+                .unwrap()
+        });
+        submit(
+            ctx,
+            json!({"contract_version": 2, "tasks": [
+                {"id": "judge", "metadata": {"semaphore": {"name": "gpu"}},
+                 "command": {"kind": "run", "workspace_id": 1, "command": ["true"]},
+                 "postprocess": {"command": ["sleep", "60"], "timeout_ms": timeout_ms}}
+            ]}),
+        );
+        // 후처리 명령을 실행하기 전에 넣는다. 제한 시간은 그 뒤에야 보므로 시험 스레드가 늦어도 먼저 끝나지 않는다.
+        let (joined, member) = std::sync::mpsc::channel();
+        super::super::host_watch::GATE_HOLD.set(Some(Box::new(move |leader, _gate_w| {
+            let member = std::process::Command::new("sleep")
+                .arg("60")
+                .process_group(leader)
+                .spawn()
+                .unwrap();
+            joined.send(member).unwrap();
+        })));
+        let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+        let mut joined = None;
+        tick_until(ctx, &mut runner, "postprocess started", |_, _| {
+            joined = member.try_recv().ok();
+            joined.is_some()
+        });
+        let member = joined.unwrap();
+        (runner, member)
+    }
+
+    /// 직접 자식의 회수와 감시자의 완료를 확인한 뒤, 구성원이 남은 동안의 tick 은 permit 을 돌려주지 않고
+    /// 구성원이 회수된 뒤에는 돌려준다.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn assert_permit_waits_for_the_member(
+        ctx: &RunnerContext,
+        runner: &mut RunnerLoop<HostExecutor>,
+        mut member: std::process::Child,
+    ) {
+        tick_until(ctx, runner, "the direct child reaped", |_, r| {
+            r.executor.postprocesses_reported()
+        });
+        // 감시자가 끝난 뒤의 두 tick: 첫 tick 이 끝난 실행을 거두고, 그때 놓은 자원은 늦어도 다음 tick 에 풀린다.
+        for _ in 0..2 {
+            tick(ctx, runner, now_ms());
+        }
+        let held = holders(ctx);
+        member.wait().unwrap();
+        assert_eq!(held, ["judge"], "묶음이 비기 전에 permit 을 돌려줬다");
+        tick_until(ctx, runner, "permit released", |c, _| holders(c).is_empty());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_cancelled_postprocess_keeps_its_permit_until_its_whole_group_is_gone() {
+        let (_td, ctx) = fresh_ctx();
+        let (mut runner, member) = judge_with_a_member(&ctx, 60_000);
+        store_op(&ctx, |s| {
+            s.set_state(1, &"judge".to_string(), TaskState::Cancelled, now_ms())
+                .unwrap()
+        });
+        tick(&ctx, &mut runner, now_ms());
+        assert_permit_waits_for_the_member(&ctx, &mut runner, member);
+    }
+
+    /// 시간 초과로 끝낸 후처리도 묶음이 빈 뒤에 permit 을 돌려준다.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn a_timed_out_postprocess_keeps_its_permit_until_its_whole_group_is_gone() {
+        let (_td, ctx) = fresh_ctx();
+        let (mut runner, member) = judge_with_a_member(&ctx, 1_000);
+        assert_permit_waits_for_the_member(&ctx, &mut runner, member);
+        let state = get(&ctx, "judge").state;
+        assert!(
+            matches!(&state, TaskState::Failed { error } if error.contains("timeout")),
+            "{state:?}"
+        );
+    }
+
     #[test]
     fn stopping_the_runner_kills_the_postprocess_and_records_a_cancelled_report() {
         let (td, ctx) = fresh_ctx();

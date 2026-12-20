@@ -65,7 +65,10 @@ fn a_reload_failure_with_a_long_single_line_reason_is_stored_after_one_shrink() 
     });
     let report = Completion::failed(None, "e".repeat(1100 * 1024));
 
-    assert!(record_reload_completion(&ctx, 1, &id, report, 1002));
+    assert!(matches!(
+        record_reload_completion(&ctx, 1, &id, report, 1002),
+        ReloadReport::Recorded(_)
+    ));
 
     let t = store_op(&ctx, |s| s.get(1, &id).unwrap().expect("task"));
     let TaskState::Failed { error } = &t.state else {

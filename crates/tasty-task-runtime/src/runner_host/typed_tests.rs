@@ -184,7 +184,11 @@ fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
             error.len()
         );
         // 재시작용 셀이 저장된다.
-        persist_run_result(&ctx.memory, 1, &task.id, &outcome);
+        let proc = super::RunProc {
+            pid: 4242,
+            started_at: None,
+        };
+        persist_run_result(&ctx.memory, 1, &task.id, proc, &outcome);
         let stored = ctx.with_store(|mem| {
             mem.get(
                 &tasty_memory::Scope::Workspace(1),

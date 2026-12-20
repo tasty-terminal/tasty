@@ -400,8 +400,8 @@ Run 의 끝과 취소 때 끝내는 범위는 다르다.
 - **취소 때 끝내는 범위**: Run 이 끝나기 전에 취소하면 리더가 이미 끝났어도 그룹 전체에 SIGKILL 을
   보내고, 리더가 끝나고 그룹이 빈 것(`kill(-pgid, 0)` 이 ESRCH)을 확인한 뒤에 반환한다. 리더가 끝난
   뒤의 그룹 신호는 이 호스트의 watcher 가 아직 출력을 기다리는 Run(`run_group::adopt` 부터 `forget`
-  까지, 러너가 멈춰도 유지)과 끝난 것을 확인하지 못한 전처리에만, 리더의 PID 가 비어 있는 것을 확인하고
-  보낸다. 그룹에 구성원이 남아 있는 동안 그 id 는 새 프로세스에
+  까지, 러너가 멈춰도 유지)과 끝난 것을 확인하지 못한 전처리·후처리에만, 리더의 PID 가 비어 있는 것을
+  확인하고 보낸다. 그룹에 구성원이 남아 있는 동안 그 id 는 새 프로세스에
   쓰이지 않는다. 그래서 그 PID 에 시작 시각이 다른 프로세스가 있으면 그룹은 이미 빈 것으로 보고, 지금의 그룹에는
   신호를 보내지 않는다. 시작 시각을 조회할 권한이 없다는 답(Linux 의 EACCES·EPERM, Windows 의
   ERROR_ACCESS_DENIED)도 다른 프로세스가 그 PID 를 쓰는 것으로 본다. Windows 는 이 호스트가 시작했고 시작 시각을
@@ -426,6 +426,14 @@ Run 의 끝과 취소 때 끝내는 범위는 다르다.
   리더를 회수한 뒤에도 구성원이 남았으면 Run 처럼 묶음에 다시 신호를 보낸다. 실패한 전처리의 점유도 같은 확인
   뒤에 반환한다. 저장하는 handle 의 `preprocess` 키에 전처리의 PID 와 시작 시각을 적어, 러너 밖의 정리(러너가
   멈추는 중이거나 꺼진 동안의 취소)와 재시작 뒤의 정리도 같은 확인을 한다.
+- **후처리**: 취소하거나 시간 초과로 끝낸 후처리도 전처리처럼 리더를 회수하고 묶음이 빈 것을 확인한 tick 에
+  반환한다. 구성원이 남았으면 묶음에 다시 신호를 보낸다. 시간 초과는 그때까지 보고하지 않아 task 는 Running 이고
+  재시도도 시작하지 않는다. 스스로 끝난 후처리(종료 코드나 출력 검증으로 실패한 것 포함)는 남은 구성원을 기다리지
+  않는다.
+- **전처리·후처리의 묶음을 확인하지 못하는 경우**: Windows 는 전처리·후처리 job 에 남은 구성원을 확인하지 않는다.
+  job 종료를 요청하고 직접 자식을 회수하면 끝난 것으로 본다. job 을 만들지 못했거나 자식을 넣지 못했으면 직접 자식만
+  끝낸다. 시작 시각을 읽지 못한 전처리·후처리는 어느 OS 에서나 직접 자식의 회수로 판단한다. 그때는 남은 프로세스가
+  자원을 쓰는 동안 다른 task 가 같은 점유를 얻을 수 있다.
 - **전처리 뒤의 본 작업**: 전처리가 성공해도 본 작업을 시작하기 전에 저장된 task 를 다시 읽는다. 그 사이
   종결됐거나 회차가 바뀌었으면 시작하지 않고, 읽지 못했으면 다음 tick 에 다시 읽는다. 시작할 때는 읽기 전에
   시작하는 중이라고 표시하고 본 작업의 handle 을 저장한 뒤에 지운다. 러너 밖의 취소 정리는 이 표시가 있는 동안
@@ -437,13 +445,38 @@ Run 의 끝과 취소 때 끝내는 범위는 다르다.
   기다린 뒤, 종결된 task 에 남은 handle 을 한 번 정리해 점유를 반환한다. 3초는 프로세스를 기다리는 기한이다.
   기한이 지나면 다음 handle 의 정리를 시작하지 않지만, 이미 시작한 저장소 요청은 그보다 길어질 수 있다. 3초
   안에 끝나지 않은 프로세스의 handle, 기한 안에 정리하지 못한 handle, 취소 뒤 재시도까지 저장돼 종결 상태가
-  아닌 task 의 앞 handle 은 점유와 함께 남고 다음 러너 시작이 정리한다. Running 인 task 의 점유는 놓지 않는다.
-- **점유를 돌려주지 못했을 때**: 저장된 handle 로 하는 정리(`settle::finalize` 와 러너 밖의 취소 정리)는 점유를
-  먼저 반환하고 handle 을 지운다. task 를 읽지 못했거나 반환을
-  저장하지 못하면 handle 을 남겨, 러너 tick 이나 다음 러너 시작이 다시 정리한다.
+  아닌 task 의 앞 handle 은 점유와 함께 남고 다음 러너 시작이 정리한다. 실행 중인 회차의 점유는 놓지 않는다.
+  시작하지 못해 점유를 돌려주는 중인 회차만 예외로, task 가 아직 Running 이어도 한 번 더 반환한다.
+- **점유를 돌려주지 못했을 때**: 러너가 지켜보던 회차의 반환과 재시작 복원의 반환, 저장된 handle 로 하는
+  정리(`settle::finalize` 와 러너 밖의 취소 정리)는 모두 점유를 먼저 반환하고 handle 을 지운다. task 를 읽지
+  못했거나 반환을 저장하지 못하면 handle 을 남겨, 러너 tick 이나 다음 러너 시작이 다시 정리한다. 지켜보던
+  러너는 돌려주지 못한 lease·permit·예산을 tick 마다 한 번 다시 반환하고(`HostExecutor::retry_releases`), 모두
+  돌려줄 때까지 그 task 의 새 회차를 시작하지 않는다. 시작하지 못해 실패할 task 도 그때까지 Running 으로 둔다.
+  러너가 끝날 때도 한 번 더 반환한다. 재시작 때 이어 갈 수 없는 회차(`purge_stale_holders`)는 반환하지 못해도
+  바로 실패로 끝내고, 저장된 handle 이 있으면 위와 같이 다시 정리한다. 러너가 tick 마다
+  다시 하는 반환은 처음 실패할 때만 경고하고 이어지는 실패는 debug 로 남긴다. 러너 시작의 정리 단계
+  (`purge_stale_holders`, reload)와 그 뒤의 첫 tick 은 실패를 따로 세므로, 한 번의 시작에서 같은 점유의 경고가
+  단계마다 한 번씩 남을 수 있다. 지워진 semaphore 에는 돌려줄 permit 이 없으므로 반환한 것으로 본다.
+- **늦은 반환과 같은 holder**: 여러 task 가 metadata 의 `holder` 로 같은 holder 를 쓰면 점유 하나를 함께 쥐고, 먼저
+  끝난 task 의 반환이 그 점유를 푼다. 저장하지 못해 다시 하는 반환은 다르다. 같은 러너의 다른 task 가 그 점유를
+  쥐고 있거나, 저장소의 획득 시각이 자기가 얻은 시각과 다르면(그 뒤에 누가 같은 holder 로 다시 얻었다) 풀지 않고
+  자기 기록만 지운다.
 
 한계:
 
+- 반환을 저장하지 못한 채 러너가 끝나거나 호스트가 꺼지면, 다음 러너 시작은 저장된 handle 과 Running task 의
+  metadata 로만 남은 점유를 찾는다. 다음 점유는 찾지 못해 TTL 이 지나거나 `semaphore-release`·`lease-release` 로
+  풀 때까지 남는다.
+  - handle 을 저장하기 전(예산을 기다리며 앞의 두 점유를 돌려줄 때 등)에 반환이 실패했고, task 가 Running 이 아니다.
+    task 가 Ready 로 남아 다음 러너가 다시 시작하면 같은 holder 로 다시 얻어 끝날 때 반환한다. 그 전에 취소하거나
+    지우면 남는다.
+  - 재시작 정리(`purge_stale_holders`)가 반환에 실패했고, 저장된 handle 이 없거나 해석할 수 없다. task 는 이미
+    실패로 끝났다.
+  - metadata 에 `holder` 를 따로 지정한 점유. 러너가 꺼진 동안 끝난 회차의 것은 반환이 실패하지 않아도 남는다.
+  - `candidates` 풀에서 얻은 lease. 실제로 얻은 자원 이름은 저장하지 않으므로 위와 같이 남는다.
+- 시간 초과나 취소로 끝낸 후처리의 그룹에 구성원이 남은 채 재시작했을 때, 복원이나 그 뒤의 tick 에서 저장된 handle
+  이나 보고를 한 번 읽지 못하면 그룹이 빈 것을 확인하지 않고 task 를 `outcome_unknown` 으로 끝내 점유를 반환할 수
+  있다. 그때는 남은 재시도도 하지 않는다.
 - 전처리 뒤의 본 작업을 띄우고 그 handle 을 저장하기 전에 호스트가 꺼지면, 저장된 것은 끝난 전처리의 handle 뿐이다.
   다음 정리는 남은 본 작업을 알지 못한 채 task 를 `unknown` 으로 끝내고 점유를 반환한다. 러너가 끝날 때까지
   그 handle 을 저장하지 못한 경우도 다음 러너 시작은 남은 본 작업을 알지 못한다. 다만 `unknown` 으로 끝내는 것은
@@ -655,7 +688,7 @@ elastic은 새 자원 이름을 배정한다. 실제 자원은 task가 준비한
 
 **아직 없는 디렉터리를 `cwd`로 지정하면 명령이 시작되지 않는다.** 운영체제는 명령 실행 전에 작업 디렉터리로 이동한다. 스크립트가 디렉터리를 만들려면 기존 경로(예: `/tmp`)를 `cwd`로 지정하고 `${lease.resource}`를 인자로 받아 디렉터리를 만든 뒤 이동한다.
 
-**release**: pool 모드로 얻은 자원도 일반 lease 와 동일하게 `release_lease`(task 종결 시 자동 호출)로 반환된다 — `held_leases` 가 이미 "실제로 받은 resource 문자열"만 저장하므로 pool 여부와 무관하게 그대로 동작한다(재설계 불필요).
+**release**: pool 모드로 얻은 자원도 일반 lease 와 동일하게 `release_held`(task 종결 시 자동 호출)로 반환된다 — `held_leases` 가 이미 "실제로 받은 resource 문자열"만 저장하므로 pool 여부와 무관하게 그대로 동작한다(재설계 불필요).
 
 lease pool 전용 CLI 플래그는 없다. `--metadata '{"lease":{"candidates":[...],"elastic":{...}}}'`로 지정한다.
 
@@ -695,8 +728,8 @@ tasty agent lease-list --workspace 1  # 3개 원본 + slot-3-overflow-1/-2 총 5
 
 `held_permits`/`held_handles` 는 in-memory only이라 재시작 시 비지만, store 의 holders/handle 은 영속이라 leak 가능. `purge_and_reload_on_restart`(`crates/tasty-task-runtime/src/runner_thread.rs`)로 묶여 있고, **runner thread 없이도** 호출 가능하다 — 부팅 경로(위 "재시작 계약")와 `run_loop` 진입부(수동/plugin start) 양쪽이 이 함수 하나를 공유한다:
 
-- `purge_stale_{semaphore,lease}_holders` — Running task 중 `metadata.*.holder == task.id` 만 release + task=Failed("host restart"). 단 저장된 handle(지금 회차의 것)로 다시 감시할 task 는 건드리지 않는다(`runner_host/holdings.rs::resumes_after_restart`). 본 작업 중이면 `ShellProcess`, 후처리 실행을 시작한(`started`) 회차면 같은 실행 번호의 `PostprocessProcess` 다. 그 점유는 아래 reload 가 정한다. 후처리를 기다리는(`pending`, 재시도 대기 포함) 회차도 뺀다. 실행 중인 프로세스는 없지만 reload 가 예약대로 후처리를 실행하므로 점유를 쥔 채 이어 간다(그때 저장된 handle 은 직전 본 작업의 `ShellProcess` 나 직전 실행의 `PostprocessProcess` 다). 점유가 없는 같은 단계의 task 와 결과가 같다. 다른 머신에 맡긴 회차(`poll_method` 가 `machines.run` 인 `PolledDispatch`)도 뺀다. 그 실행은 이 호스트가 꺼진 동안에도 돌기 때문이다. 그 handle 을 읽지 못해도 실행이 남은 것으로 보고 뺀다. 전처리 중이던 회차(`preprocess` 를 적은 `AwaitDispatchAnswer`)도 빼고, 아래 reload 가 전처리가 끝난 것을 확인한 뒤 반환한다.
-- `reload_persistent_handles`(key `tasty.agent.handle.<task_id>`, workspace scope) — `ShellProcess` 는 저장한 PID·시작 시각으로 같은 프로세스가 살아 있는지 검사(`process_start::is_same_process`, 시작 시각이 없는 옛 레코드는 PID 생존만 본다. alive 복원 / dead 는 영속 `run_result`로 저장된 결과를 반영, 없으면 `unknown`). 같은 호스트에서 러너만 멈췄다 켜면 이전 감시자가 출력 수집과 결과 저장을 마칠 때까지 기다린다. 같은 workspace·작업·PID의 저장 결과가 있으면 새 러너가 해당 종료 코드와 출력을 회수한다. 호스트 자체를 재시작하면 기존 감시자는 사라진다. 프로세스가 살아 있는 동안 task 는 Running 이고 semaphore·lease 를 쥔다. 러너 시작 때 executor 가 그 점유와 handle 을 넘겨받아(`adopt_restored_run`) 끝날 때 반환한다. 끝날 때 회수할 결과가 없으면 `unknown`(`reason`: `run result lost: pid N ended after a host restart …`)이 된다. 저장된 결과가 없는 죽은 pid 도 `unknown`(`… ended before the runner resumed watching it …`)이다. 호스트가 내려간 동안 끝난 경우와, 부팅 정리 뒤 러너를 켜기 전에 끝난 경우(부팅 정리는 살아 있는 handle 을 복원만 하고 감시하지 않는다)가 여기에 든다. 이렇게 확정(저장 결과 또는 `unknown`)하면 그 task 가 쥔 점유를 반환한다(`release_own_holdings`). 그 사이 TTL 이 지나 다른 holder 가 얻은 자원은 holder 가 달라 건드리지 않는다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 자기 id 로 쥔 semaphore·lease 를 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. 전처리 중이던 회차면 남은 전처리 묶음을 먼저 끝낸다. 2초 안에 끝난 것을 확인하지 못하면 handle 과 점유를 남기고 러너가 넘겨받아, tick 마다 다시 확인하며 점유의 TTL 을 갱신하고 끝난 것을 확인하면 `unknown` 으로 확정해 반환한다. 부팅 정리처럼 넘겨받을 러너가 없으면 다음 러너 시작이 다시 확인한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원 — 단 poll 이 절대 관여하지 않는 계약이라 다음 재시작 전까지는 deadline 이 재판정되지 않는다(위 "재시작 계약" 참조).
+- `purge_stale_holders` — Running task 중 `metadata.*.holder` 가 자기 task id 이거나 생략된(기본값이 task id 다) semaphore·lease 와 그 task 의 예산 예약을 release 하고 task=Failed("host restart"). 돌려주지 못한 것이 있어도 실패로 끝낸다. 저장된 handle 이 있으면 남겨서 켜져 있는 러너의 tick(`settle::settle_unwatched_handles`)이나 다음 러너 시작이 그 handle 로 다시 돌려준다. handle 이 없으면 다시 돌려줄 근거가 없다(위 "dispatch 게이트"의 한계). 단 저장된 handle(지금 회차의 것)로 다시 감시할 task 는 건드리지 않는다(`runner_host/holdings.rs::resumes_after_restart`). 본 작업 중이면 `ShellProcess`, 후처리 실행을 시작한(`started`) 회차면 같은 실행 번호의 `PostprocessProcess` 다. 그 점유는 아래 reload 가 정한다. 후처리를 기다리는(`pending`, 재시도 대기 포함) 회차도 뺀다. 실행 중인 프로세스는 없지만 reload 가 예약대로 후처리를 실행하므로 점유를 쥔 채 이어 간다(그때 저장된 handle 은 직전 본 작업의 `ShellProcess` 나 직전 실행의 `PostprocessProcess` 다). 점유가 없는 같은 단계의 task 와 결과가 같다. 다른 머신에 맡긴 회차(`poll_method` 가 `machines.run` 인 `PolledDispatch`)도 뺀다. 그 실행은 이 호스트가 꺼진 동안에도 돌기 때문이다. 그 handle 을 읽지 못해도 실행이 남은 것으로 보고 뺀다. 전처리 중이던 회차(`preprocess` 를 적은 `AwaitDispatchAnswer`)도 빼고, 아래 reload 가 전처리가 끝난 것을 확인한 뒤 반환한다. 예산 요구량이 있는 회차는 예산용 판정(`budget_resumes_after_restart`)이 이어 간다고 보거나(기한 안의 `AwaitExternal`, `PolledDispatch`, `BarrierPoll` 등) handle 을 읽지 못해 판정하지 못하면 뺀다.
+- `reload_persistent_handles`(key `tasty.agent.handle.<task_id>`, workspace scope) — `ShellProcess` 는 저장한 PID·시작 시각으로 같은 프로세스가 살아 있는지 검사(`process_start::is_same_process`, 시작 시각이 없는 옛 레코드는 PID 생존만 본다. alive 복원 / dead 는 영속 `run_result`로 저장된 결과를 반영, 없으면 `unknown`). 같은 호스트에서 러너만 멈췄다 켜면 이전 감시자가 출력 수집과 결과 저장을 마칠 때까지 기다린다. 같은 workspace·작업·PID의 저장 결과가 있으면 새 러너가 해당 종료 코드와 출력을 회수한다. 결과 레코드의 `pid`·`started_at` 이 handle 의 PID·시작 시각과 다르면 다른 회차의 결과라 쓰지 않는다. handle 에 시작 시각이 없으면 PID 만 본다. 되찾은 결과가 본 작업의 성공이고 후처리가 남았으면 점유와 handle 을 남기고 러너가 후처리를 이어 실행한다. 호스트 자체를 재시작하면 기존 감시자는 사라진다. 프로세스가 살아 있는 동안 task 는 Running 이고 semaphore·lease 를 쥔다. 러너 시작 때 executor 가 그 점유와 handle 을 넘겨받아(`adopt_restored_run`) 끝날 때 반환한다. 끝날 때 회수할 결과가 없으면 `unknown`(`reason`: `run result lost: pid N ended after a host restart …`)이 된다. 저장된 결과가 없는 죽은 pid 도 `unknown`(`… ended before the runner resumed watching it …`)이다. 호스트가 내려간 동안 끝난 경우와, 부팅 정리 뒤 러너를 켜기 전에 끝난 경우(부팅 정리는 살아 있는 handle 을 복원만 하고 감시하지 않는다)가 여기에 든다. 이렇게 task 를 끝내면(저장 결과 또는 `unknown`) 그 task 가 자기 id 로 쥔 점유를 반환한다(`release_own_holdings`). 그 사이 TTL 이 지나 다른 holder 가 얻은 자원은 holder 가 달라 건드리지 않는다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 자기 id 로 쥔 semaphore·lease 를 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. 전처리 중이던 회차면 남은 전처리 묶음을 먼저 끝낸다. 2초 안에 끝난 것을 확인하지 못하면 handle 과 점유를 남기고 러너가 넘겨받아, tick 마다 다시 확인하며 점유의 TTL 을 갱신하고 끝난 것을 확인하면 `unknown` 으로 확정해 반환한다. 부팅 정리처럼 넘겨받을 러너가 없으면 다음 러너 시작이 다시 확인한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원 — 단 poll 이 절대 관여하지 않는 계약이라 다음 재시작 전까지는 deadline 이 재판정되지 않는다(위 "재시작 계약" 참조).
 
 `ReduceImmediate`/`CustomImmediate`/`ImmediateFail` 은 영속 안 함(다음 tick 즉시 흡수 + reload 시 재dispatch side-effect 위험).
 
@@ -1055,12 +1088,12 @@ stdout 해석과 성공 판정:
 프로세스 소유와 재시작:
 
 - 실행·출력 수집은 작업 스레드에서 하며 저장소 잠금은 시작 기록과 결과 저장에만 잡는다. stdin 쓰기와 stdout·stderr 읽기는 서로 다른 스레드라 stdin 을 읽지 않는 CLI 나 출력이 큰 CLI 도 막히지 않는다.
-- 시간 초과·취소는 그 실행이 만든 프로세스 그룹(Unix, 자식을 새 그룹 리더로 띄운다)이나 job(Windows)만 종료한다. 직접 자식이 끝난 뒤에도 자손이 파이프를 쥐고 있으면 EOF 를 기다리다 시간 초과로 그룹을 종료한다. Linux 는 끝난 리더를 회수하지 않고 관찰해 그룹을 종료할 때까지 그룹 id 가 재사용되지 않는다. 다른 Unix 는 리더를 회수한 뒤에는 그룹을 종료하지 않는다. 스스로 새 세션·그룹으로 옮긴 프로세스나 Windows 에서 job 에 넣기 전에 만든 프로세스는 종료 대상에 들지 않는다.
-- 취소된 task 의 permit 은 실행이 끝난 것을 확인한 다음 tick 에 놓는다.
-- 각 실행 보고는 `tasty.agent.postprocess_result.<task id>` 에 회차 id 와 함께 저장한다. 재시작하면 `phase` 로 복원한다. `pending` 은 점유를 쥔 채 예약대로 실행하고, `started` 는 같은 회차·번호의 저장된 보고가 있으면 그것으로 확정한다. 없으면 저장한 handle 의 PID·시작 시각(`started_at`)이 가리키는 같은 프로세스가 아직 살아 있는지 본다. 살아 있으면 그 handle 로 기다리며 task 는 Running, semaphore·lease 는 그대로 쥔다(재시작한 호스트는 출력 파이프를 읽을 수 없으니 기다리는 것은 끝뿐이다). 끝나면 `outcome_unknown`(`… ended after a host restart and its result could not be collected …`)으로 끝내고 점유를 반환한다. 살아 있지 않거나 시작 시각이 없는 handle 이면 reload 가 바로 `outcome_unknown` 으로 확정하고 점유를 반환한다(Run 의 결과 불명과 같다). 점유를 쥐었다고 `host restart` 실패가 되지 않는다. 결과 불명인 실행은 재시도 예산이 남아도 다시 실행하지 않는다. 다시 실행하려면 `retry` 로 새 회차를 연다(본 작업부터 실행한다).
+- 시간 초과·취소는 그 실행이 만든 프로세스 그룹(Unix, 자식을 새 그룹 리더로 띄운다)이나 job(Windows)만 종료한다. 직접 자식이 끝난 뒤에도 자손이 파이프를 쥐고 있으면 EOF 를 기다리다 시간 초과로 그룹을 종료한다. Linux 는 끝난 리더를 회수하지 않고 관찰해 그룹을 종료할 때까지 그룹 id 가 재사용되지 않는다. 다른 Unix 는 종료를 요청할 때 리더를 이미 회수했으면 바로 종료하지 않고, 그 뒤의 러너 tick 이 그룹이 빌 때까지 신호를 보낸다. 스스로 새 세션·그룹으로 옮긴 프로세스나 Windows 에서 job 에 넣기 전에 만든 프로세스는 종료 대상에 들지 않는다.
+- 취소하거나 시간 초과로 끝낸 실행의 permit 은 실행이 끝난 것을 확인한 tick 에 놓는다. 확인 범위는 위 "dispatch 게이트"의 후처리 항목에 있다.
+- 각 실행 보고는 `tasty.agent.postprocess_result.<task id>` 에 회차 id 와 함께 저장한다. 재시작하면 `phase` 로 복원한다. `pending` 은 점유를 쥔 채 예약대로 실행하고, `started` 는 같은 회차·번호의 저장된 보고가 있으면 그것으로 확정한다. 시간 초과나 취소로 멈춘 실행의 보고면, 저장한 handle 의 PID·시작 시각으로 프로세스 그룹이 빈 것을 확인한 뒤에 확정한다. 그때까지 task 는 Running 이고 점유를 쥔다. 이 확인은 그룹에 신호를 다시 보내지 않는다(리더가 끝나 그 id 가 다시 쓰였을 수 있다). 그동안 task 를 취소하면, 러너가 켜져 있을 때는 남은 구성원을 기다리지 않고 점유를 반환한다. 러너가 꺼져 있을 때는 취소 정리가 그룹이 빌 때까지 최대 10분(`BACKGROUND_CONFIRM_WAIT`)을 기다렸다가 반환하고, 그때까지 비지 않으면 handle 과 점유를 남긴다. 남은 것은 다음 러너 시작과 그 러너의 tick 이 그룹이 빈 것을 확인한 뒤 반환한다. 보고가 없으면 저장한 handle 의 PID·시작 시각(`started_at`)이 가리키는 같은 프로세스가 아직 살아 있는지 본다. 살아 있으면 그 handle 로 기다리며 task 는 Running, semaphore·lease 는 그대로 쥔다(재시작한 호스트는 출력 파이프를 읽을 수 없으니 기다리는 것은 끝뿐이다). 끝났을 때 보고가 저장돼 있으면 위와 같이 확정하고, 없으면 `outcome_unknown`(`… ended after a host restart and its result could not be collected …`)으로 끝내고 점유를 반환한다. 살아 있지 않거나 시작 시각이 없는 handle 이면 reload 가 바로 `outcome_unknown` 으로 확정하고 점유를 반환한다(Run 의 결과 불명과 같다). 점유를 쥐었다고 `host restart` 실패가 되지 않는다. 결과 불명인 실행은 재시도 예산이 남아도 다시 실행하지 않는다. 다시 실행하려면 `retry` 로 새 회차를 연다(본 작업부터 실행한다).
 - 러너가 멈추면(명시 stop·workspace 정리·앱 종료) 진행 중인 후처리를 `cancelled` 로 중단하고 보고를 저장한다. task 상태는 바꾸지 않으므로 다음 러너 시작이나 재시작까지 Running(`postprocessing`)으로 보인다. 그때 이 보고로 실패하며 재시도 예산이 남아도 다시 실행하지 않는다. 보고를 저장하기 전에 호스트가 끝났으면 `outcome_unknown` 이다.
 - 정상 종료 때는 그룹 종료와 보고 저장을 기다린다. executor 는 작업 스레드를 최대 3초, runner registry 는 runner 스레드를 최대 4초 기다린 뒤 경고하고 돌아간다. 보통은 수십 ms 안에 끝난다.
-- 비정상 종료(SIGTERM·SIGKILL 등, Tasty 에는 SIGTERM 처리기가 없다): Linux·macOS 는 후처리 그룹에 호스트 종료 감시자(`/bin/sh` 한 줄, `crates/tasty-task-runtime/src/runner_host/postprocess/host_watch.rs`)를 넣는다. 호스트가 끝나면 감시자가 그룹 전체에 SIGTERM 을 보내고 유예(`GRACE_SECS`) 뒤 SIGKILL 을 보내므로, 리더가 띄운 프로세스도 SIGTERM 을 무시하는 리더도 남지 않는다. 유예 타이머는 PATH 에 기대지 않는 `/bin/sleep` 이고, 그것이 없거나 실행되지 않으면 유예 없이 바로 SIGKILL 한다. 감시자는 기본 동작이 종료·정지인 신호 가운데 두 OS 의 `/bin/sh` 가 모두 이름을 아는 23개(HUP·INT·QUIT·ILL·TRAP·ABRT·BUS·FPE·USR1·SEGV·USR2·PIPE·ALRM·TERM·TSTP·TTIN·TTOU·XCPU·XFSZ·VTALRM·PROF·SYS·IO)를 무시하고, Linux 는 PWR·STKFLT 와 실시간 신호(SIGRTMIN~SIGRTMAX, glibc 에서 34~64)를 번호로, macOS 는 EMT 를 더 무시한다. 그래서 후처리가 자기 그룹에 보낸 이 신호들로는 끝나지 않는다. 감시자는 무시를 세운 뒤에 준비를 알리고 호스트는 그 뒤에야 명령을 실행하므로, 명령이 처음 보낸 그룹 신호도 감시자를 끝내지 않는다. 셸이 목록의 이름을 몰라 무시를 세우지 못하면 감시자는 준비를 알리지 않고 끝나며 명령은 실행되지 않는다. SIGKILL·SIGSTOP 은 막을 수 없고, glibc 가 스레드 구현에 쓰는 Linux 신호 32·33 은 목록에 없다. 후처리가 그룹에 이 신호를 보내면 감시자가 끝나거나 멈추고 그 뒤 호스트가 죽으면 그룹이 남을 수 있다. 호스트가 실행을 정리할 때(정상 끝남·취소·시간 초과) 감시자는 그룹에 신호를 보내지 않고 해제된다. Linux 는 리더를 회수하지 않고 관찰하므로 호스트가 그룹을 SIGKILL 로 끝내며 감시자도 함께 끝난다. macOS 는 리더가 먼저 끝나 회수한 뒤(정상 끝남, 또는 리더가 끝난 뒤의 취소·시간 초과)에는 그룹 SIGKILL 을 건너뛰고 감시자만 해제하므로, 그룹에 남은 구성원은 살아 있을 수 있다. 리더가 끝나도 남은 구성원(그룹을 떠난 자손 포함)이 stdout·stderr 를 쥐고 있으면, 그것이 끝나 출력이 닫히거나 `timeout_ms` 에 이를 때까지 후처리는 끝나지 않는다. 기한에 이르면 `timeout` 으로 실패한다. Linux 는 그때 그룹을 끝내고, macOS 는 리더를 이미 회수했으므로 그룹에 신호를 보내지 않는다. 예를 들어 `sh -c 'sleep 300 & exit 0'` 은 `sleep` 이 출력을 쥔다. `timeout_ms` 가 300초보다 길면 `sleep` 이 끝나 출력이 닫히는 약 300초 뒤에 후처리가 끝나고, 더 짧으면 기한에 `timeout` 으로 실패한다(시간 초과 정리). `sleep` 의 출력을 `>/dev/null 2>&1` 로 떼면 리더가 끝나는 대로 끝난다. 감시자를 띄우지 못하면 명령을 실행하지 않고 시작 실패(`spawn`)로 끝난다. macOS 는 감시자의 stdin 을 개인 임시 폴더의 FIFO 로 만든다(std 파이프는 CLOEXEC 를 나중에 세워 동시에 띄운 다른 자식에게 쓰기 끝이 샐 수 있다). 임시 폴더에 만들지 못하면 감시자를 띄우지 못한 것과 같다. 감시자가 그룹 구성원이라 기다리는 동안 그 그룹 id 는 다시 쓰이지 않는다. `/bin/sh` 가 없으면 Linux 는 리더만 호스트 수명에 묶어(`tasty_reaper::spawn_bound_to_host`, PDEATHSIG) 리더가 SIGTERM 을 받고, 그룹의 다른 프로세스는 리더가 전달하지 않으면 남는다. macOS 는 이때 묶지 않아 그룹 전체가 남는다. Windows 는 실행별 KILL_ON_JOB_CLOSE job 이 호스트 종료와 함께 닫혀 job 안의 프로세스가 끝난다. 재시작 뒤 리더가 살아 있으면 위처럼 끝날 때까지 점유를 쥐고 기다리며, 그동안 `cancel` 하면 그 그룹을 끝낸다. 리더가 끝난 뒤 남은 그룹 구성원은 정리하지 않는다. 재시작 판정은 리더만 보므로 구성원이 살아 있어도 task 는 `outcome_unknown` 으로 끝난다. Linux·macOS 에서 호스트가 유예 안에 다시 시작해 SIGTERM 을 무시한 리더가 아직 살아 있으면, 감시자의 SIGKILL 로 리더가 끝난 뒤 `outcome_unknown` 으로 끝나고 점유를 반환한다. 리더가 이미 끝났으면 SIGTERM 을 무시한 구성원이 유예 동안 남아 있어도 기다리지 않고 바로 `outcome_unknown` 으로 끝나 점유를 반환한다(그 구성원은 유예 뒤 감시자가 끝낸다). 예를 들어 `["sh", "-c", "sleep 300; echo x"]` 는 `sh`·`sleep` 이 모두 끝난다.
+- 비정상 종료(SIGTERM·SIGKILL 등, Tasty 에는 SIGTERM 처리기가 없다): Linux·macOS 는 후처리 그룹에 호스트 종료 감시자(`/bin/sh` 한 줄, `crates/tasty-task-runtime/src/runner_host/postprocess/host_watch.rs`)를 넣는다. 호스트가 끝나면 감시자가 그룹 전체에 SIGTERM 을 보내고 유예(`GRACE_SECS`) 뒤 SIGKILL 을 보내므로, 리더가 띄운 프로세스도 SIGTERM 을 무시하는 리더도 남지 않는다. 유예 타이머는 PATH 에 기대지 않는 `/bin/sleep` 이고, 그것이 없거나 실행되지 않으면 유예 없이 바로 SIGKILL 한다. 감시자는 기본 동작이 종료·정지인 신호 가운데 두 OS 의 `/bin/sh` 가 모두 이름을 아는 23개(HUP·INT·QUIT·ILL·TRAP·ABRT·BUS·FPE·USR1·SEGV·USR2·PIPE·ALRM·TERM·TSTP·TTIN·TTOU·XCPU·XFSZ·VTALRM·PROF·SYS·IO)를 무시하고, Linux 는 PWR·STKFLT 와 실시간 신호(SIGRTMIN~SIGRTMAX, glibc 에서 34~64)를 번호로, macOS 는 EMT 를 더 무시한다. 그래서 후처리가 자기 그룹에 보낸 이 신호들로는 끝나지 않는다. 감시자는 무시를 세운 뒤에 준비를 알리고 호스트는 그 뒤에야 명령을 실행하므로, 명령이 처음 보낸 그룹 신호도 감시자를 끝내지 않는다. 셸이 목록의 이름을 몰라 무시를 세우지 못하면 감시자는 준비를 알리지 않고 끝나며 명령은 실행되지 않는다. SIGKILL·SIGSTOP 은 막을 수 없고, glibc 가 스레드 구현에 쓰는 Linux 신호 32·33 은 목록에 없다. 후처리가 그룹에 이 신호를 보내면 감시자가 끝나거나 멈추고 그 뒤 호스트가 죽으면 그룹이 남을 수 있다. 호스트가 실행을 정리할 때(정상 끝남·취소·시간 초과) 감시자는 그룹에 신호를 보내지 않고 해제된다. Linux 는 리더를 회수하지 않고 관찰하므로 호스트가 그룹을 SIGKILL 로 끝내며 감시자도 함께 끝난다. macOS 는 리더가 먼저 끝나 회수한 뒤에는 이 자리의 그룹 SIGKILL 을 건너뛰고 감시자만 해제한다. 스스로 끝난 후처리면 그룹에 남은 구성원은 살아 있을 수 있다. 취소와 시간 초과면 그 뒤의 러너 tick 이 남은 구성원에 SIGKILL 을 보내고 그룹이 빈 뒤에 점유를 반환한다. 리더가 끝나도 남은 구성원(그룹을 떠난 자손 포함)이 stdout·stderr 를 쥐고 있으면, 그것이 끝나 출력이 닫히거나 `timeout_ms` 에 이를 때까지 후처리는 끝나지 않는다. 기한에 이르면 `timeout` 으로 실패한다. Linux 는 그때 그룹을 끝내고, macOS 는 다음 러너 tick 이 끝낸다. 예를 들어 `sh -c 'sleep 300 & exit 0'` 은 `sleep` 이 출력을 쥔다. `timeout_ms` 가 300초보다 길면 `sleep` 이 끝나 출력이 닫히는 약 300초 뒤에 후처리가 끝나고, 더 짧으면 기한에 `timeout` 으로 실패한다(시간 초과 정리). `sleep` 의 출력을 `>/dev/null 2>&1` 로 떼면 리더가 끝나는 대로 끝난다. 감시자를 띄우지 못하면 명령을 실행하지 않고 시작 실패(`spawn`)로 끝난다. macOS 는 감시자의 stdin 을 개인 임시 폴더의 FIFO 로 만든다(std 파이프는 CLOEXEC 를 나중에 세워 동시에 띄운 다른 자식에게 쓰기 끝이 샐 수 있다). 임시 폴더에 만들지 못하면 감시자를 띄우지 못한 것과 같다. 감시자가 그룹 구성원이라 기다리는 동안 그 그룹 id 는 다시 쓰이지 않는다. `/bin/sh` 가 없으면 Linux 는 리더만 호스트 수명에 묶어(`tasty_reaper::spawn_bound_to_host`, PDEATHSIG) 리더가 SIGTERM 을 받고, 그룹의 다른 프로세스는 리더가 전달하지 않으면 남는다. macOS 는 이때 묶지 않아 그룹 전체가 남는다. Windows 는 실행별 KILL_ON_JOB_CLOSE job 이 호스트 종료와 함께 닫혀 job 안의 프로세스가 끝난다. 재시작 뒤 리더가 살아 있으면 위처럼 끝날 때까지 점유를 쥐고 기다리며, 그동안 `cancel` 하면 그 그룹을 끝낸다. 리더가 끝난 뒤 남은 그룹 구성원은 정리하지 않는다. 저장된 보고가 없으면 재시작 판정은 리더만 보므로 구성원이 살아 있어도 task 는 `outcome_unknown` 으로 끝난다. 시간 초과나 취소 보고가 저장돼 있으면 위의 "각 실행 보고" 항목처럼 그룹이 빌 때까지 기다린 뒤 그 보고로 확정한다. 이어지는 두 경우도 저장된 보고가 없을 때다. Linux·macOS 에서 호스트가 유예 안에 다시 시작해 SIGTERM 을 무시한 리더가 아직 살아 있으면, 감시자의 SIGKILL 로 리더가 끝난 뒤 `outcome_unknown` 으로 끝나고 점유를 반환한다. 리더가 이미 끝났으면 SIGTERM 을 무시한 구성원이 유예 동안 남아 있어도 기다리지 않고 바로 `outcome_unknown` 으로 끝나 점유를 반환한다(그 구성원은 유예 뒤 감시자가 끝낸다). 예를 들어 `["sh", "-c", "sleep 300; echo x"]` 는 `sh`·`sleep` 이 모두 끝난다.
 
 ### 입력 binding
 

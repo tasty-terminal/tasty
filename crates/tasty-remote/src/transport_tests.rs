@@ -40,6 +40,25 @@ pub(crate) fn test_device_key() -> tasty_ipc::remote_link::DeviceKey {
     tasty_ipc::remote_link::device_key().expect("device key")
 }
 
+/// 요청 채널을 거는 스레드에는 시험의 홈 지정이 없어 실제 데이터 루트가 보인다. 시험 빌드는 그곳에 키를
+/// 만들지 않는다.
+#[test]
+fn a_request_channel_does_not_create_a_key_in_the_data_root() {
+    let _home = tasty_test_support::IsolatedHome::new();
+    let home = tasty_utils::path::tasty_home().expect("home");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("port");
+    let port = listener.local_addr().expect("address").port();
+    drop(listener);
+    let token = tasty_ipc::connection_record::ConnectionToken::issue().expect("token");
+    let mut endpoint = AttachEndpoint::with_token(port, token);
+    assert!(endpoint.request_client(Duration::from_secs(1)).is_err());
+    let left: Vec<_> = std::fs::read_dir(&home)
+        .expect("home")
+        .map(|entry| entry.expect("entry").file_name())
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
 /// 받는 쪽 시험 끝이 받아들이는 attach. 연결 번호는 7이다.
 struct AttachAll;
 
