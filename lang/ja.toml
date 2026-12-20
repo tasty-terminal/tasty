@@ -3352,7 +3352,7 @@ help = "ディレクトリパス（explorer 種別のとき）"
 help = "URL（html 種別のとき）"
 
 [cli.help._root.remote]
-about = "別ホストのサーフェス・ワークスペースにリモート（SSH）で attach する — `remote attach`"
+about = "SSH経由でリモートtastyインスタンスを操作。ワークスペースの一覧表示・作成とGUIへのミラーはループバックポート経由でも可能"
 
 [cli.help._root.remote.offer-trust]
 about = "終了まで許可した相手を表示または削除します"

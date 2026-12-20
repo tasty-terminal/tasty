@@ -129,8 +129,8 @@ popup 버튼으로 여는 무대는 **알림 무대**(`notifications`)다: popup
 "어차피 안 보이니 프레임을 아끼자" 는 최적화가 곧 원격 구독자에게 출력이 전달되지 않는 문제이다. 이 네 제약은
 `crates/tasty-doc-guards/tests/fullscreen_stage_render_gate.rs` 가 구조 가드로 고정한다.
 
-**PTY drain 은 계속 돈다.** drain 은 `AppEvent::TerminalOutput` 핸들러 몫이고 redraw 경로와
-분리돼 있어 무대가 건드리지 않는다 — 무대 중에도 스크롤백이 정상적으로 쌓인다.
+**PTY drain 은 계속 돈다.** drain 은 창 스레드의 `AppEvent::SessionOutputReady` 핸들러와 세션 스레드
+(`src/app/native_owner.rs`)의 몫이고 redraw 경로와 분리돼 있어 무대가 건드리지 않는다 — 무대 중에도 스크롤백이 정상적으로 쌓인다.
 
 ## OS 창 전환
 

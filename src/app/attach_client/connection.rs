@@ -598,7 +598,8 @@ impl App {
     }
 
     /// mirror 자원을 정리하며 사용자 닫힌 항목 기록에는 넣지 않는다.
-    /// from_disconnect일 때만 재활성화 대기 상태와 끊김 안내를 남긴다.
+    /// 저장된 행의 재연결·재활성화 대기는 from_disconnect와 관계없이 지운다. true일 때만 끊김 toast를
+    /// 띄우고, 응답을 받을 수 없는 조회·업로드를 끝낸다.
     pub(super) fn cleanup_mirror_workspace(
         &mut self,
         sess: &AttachClientSession,
@@ -680,7 +681,7 @@ impl App {
         self.finish_mirror_popup_layout(previous);
     }
 
-    /// mirror workspace가 창과 parked engine 어디에도 없으면 세션도 정리한다.
+    /// mirror workspace가 임시 engine, 창, parked engine 어디에도 없으면 세션도 정리한다.
     /// 창이 없다는 사실만으로 parked 세션을 고아로 판단하지 않는다.
     pub(crate) fn detach_orphaned_mirror_sessions(&mut self) {
         if self.remote.sessions.is_empty() {
@@ -803,6 +804,7 @@ fn log_mirror_cleanup(sess: &AttachClientSession, from_disconnect: bool) {
     }
 }
 
+/// 출력 적용·정리·고아 판정이 공유하는 parked engine 검색. 워크스페이스를 가진 engine이 나올 때까지 모든 항목을 본다.
 pub(in crate::app) fn find_parked_with_workspace<'a>(
     parked: impl IntoIterator<Item = (EngineId, &'a crate::core::CoreState)>,
     local_workspace: u32,

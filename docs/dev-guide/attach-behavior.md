@@ -785,11 +785,12 @@ mirror workspace 는 즉시 걷히지 않는다 — 세션이 `SessionState::Rec
   `cleanup_mirror_workspace(sess, from_disconnect=true)`)과
   `detach_orphaned_mirror_sessions`(사용자가 mirror ws 자체를 닫은 고아 세션 정리,
   `from_disconnect=false`)는 서로 다른 세션 식별 기준(전자는 관측 단계가 기록한 전송의 끝, 후자는
-  `local_workspace` 를 들고 있는 engine 이 창 있는 쪽·parked 쪽 어디에도 없음)으로 동작하고, 둘 다 단일 스레드 메인루프에서
+  `local_workspace` 를 들고 있는 engine 이 임시·창 있는 쪽·parked 쪽 어디에도 없음)으로 동작하고, 둘 다 단일 스레드 메인루프에서
   순차 실행돼(레이스 없음) 겹치는 세션이 있어도 먼저 처리한 쪽이 세션을 vec 에서 제거해
-  뒤쪽은 자연히 skip 한다. `from_disconnect` 플래그가 두 경로를 구분해 사용자가 mirror ws 를
-  직접 닫은 경우는 `Remote.pending_reactivation`/`Remote.reconnect` 에 들어가지
-  않는다(재진입 대기·재연결 스케줄 의미가 없음 — 사용자 스스로 걷어낸 것).
+  뒤쪽은 자연히 skip 한다. 사용자가 mirror ws 를 직접 닫으면 재연결하지 않는다.
+  `cleanup_mirror_workspace` 가 `from_disconnect` 값과 관계없이 `forget_row` 로 저장된 행의
+  `Remote.pending_reactivation`/`Remote.reconnect` 를 지우기 때문이다. `from_disconnect` 가 `true` 일 때만
+  하는 일은 끊김 toast 와, 응답을 받을 수 없는 조회·업로드를 끝내는 것이다.
 
 **서버측 점유 해제(이 문서)와는 독립이다**: 위 backoff 재연결은 순수 **client(GUI mirror)측** 복원력이고, 서버의 `OccupancyRegistry` 해제 타이밍(EOF-or-TTL, 위 "점유 레지스트리" 절)은 전혀 건드리지 않는다 — TTL 만료로 서버가 이미 lock 을 free 로 되돌린 뒤에도 client 는 그저 다시 처음부터 attach 를 재시도할 뿐이고, 재연결 도중 다른 client 가 그 lock 을 먼저 잡으면 `already_attached` 로 거부돼 위 영구 충돌 backoff 로 흡수된다. 서버가 원 client 를 위해 lock 을 더 오래 붙들어주는 "재연결 유예 창구"는 도입하지 않았으므로 서버가 점유를 유지하는 유예 기능과 구분해야 한다.
 
@@ -864,7 +865,7 @@ client 가 mirror 를 걷어내면 원격에 `Detach` 를 보내 원격 점유(h
   ([창 없는 상태의 세션 수명](../features/remote-attach/index.md#창-없는-상태parked에서의-세션-수명)).
   attach 설정 중에는 같은 동기 함수에서 워크스페이스를 만든 뒤 세션을 추가하므로,
   아직 워크스페이스를 만들지 않은 세션이 이 검사에 걸리지는 않는다.
-- **`cleanup_mirror_workspace`(공용, `from_disconnect: bool` 파라미터로 위 두 트리거 구분)**: mirror ws·터미널·mirror busy 엔트리·mesh 프레임 캐시 제거(창 있는 engine → parked engine 순으로 찾는다. 고아 판정과 달리 임시 engine은 찾지 않는다. 이미 없으면 skip) → 원격에 `Detach` push → 저장된 원격 행의 진행 중 시도 표지(`Remote.active`) 해제 → 원 transport와 터널을 Remote retirement에 넘겨 실제 회수 관측. `false`(로컬발/사용자 close)는 `forget_row`로 그 행의 대기·재연결 스케줄을 지워 이미 걷어낸 세션에 대한 재연결 시도를 남기지 않는다. 원격은 `Detach` 수신 시 read loop break → `Disconnected` → `release_all_for_client`(workspace+surface lock 해제).
+- **`cleanup_mirror_workspace`(공용, `from_disconnect: bool` 파라미터로 위 두 트리거 구분)**: mirror ws·터미널·mirror busy 엔트리·mesh 프레임 캐시 제거(창 있는 engine → parked engine 순으로 찾는다. 고아 판정과 달리 임시 engine은 찾지 않는다. 이미 없으면 skip) → `Detach`를 송신 큐에 넣는다 → `ClientTransport::close_locally`로 전송의 끝을 확정하고 소켓을 바로 닫는다 → 세션에 저장된 원격 행(`saved_row`)이 있으면 `from_disconnect` 값과 관계없이 `forget_row`로 그 행의 진행 중 시도 표지(`Remote.active`)와 대기·재연결 스케줄을 지워, 이미 걷어낸 세션에 대한 재연결 시도를 남기지 않는다 → 세션을 버릴 때 작업 스레드 join과 끝점(SSH 연결) 회수를 회수 스레드에 넘긴다. `true`일 때만 창에 끊김 toast를 띄우고, 응답을 받을 수 없는 원격 그래프 조회·git 조회·캡처 업로드를 끝낸다. 원격은 `Detach`를 받거나, 전달되지 못했으면 연결이 끝난 것을 보고 read loop break → `Disconnected` → `release_all_for_client`(workspace+surface lock 해제).
 - **적용 순회는 정리와 같은 범위다**: `apply_attach_client_output` 은 mirror 이벤트의 적용 대상을 창 있는 engine → parked engine 순으로 찾고(`mirror_output_host`), 찾은 뒤에만 reader 버퍼를 drain 한다 — 창이 없는 parked 구간에 도착한 출력·구조 delta 도 그 engine 에 즉시 적용된다(docs/dev-guide/attach-behavior.md). 고아 판정만 임시 engine 까지 찾으므로 정리·적용보다 범위가 넓다. mirror 워크스페이스가 임시 engine 에만 있으면 세션은 유지되지만 적용 대상은 없고, 그동안 reader 버퍼는 drain 하지 않는다. 새 mirror 는 실제 창에만 만든다(`install_new_mirror`).
 
 ## force-detach

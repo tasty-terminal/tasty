@@ -454,7 +454,10 @@ pub fn draw_name_input(ui: &mut egui::Ui, theme: &Theme) {
                         0,
                         false,
                         false,
-                        Some(&|ui, r, c| g.image(r.height(), c).paint_at(ui, r)),
+                        Some(&|ui, r, c| {
+                            g.image(r.height(), resting_glyph(theme, g, c))
+                                .paint_at(ui, r)
+                        }),
                         name,
                         None,
                         false,
@@ -687,6 +690,15 @@ fn detail_columns_table<R>(
         .show(ui, theme, rows, |_| false, cell);
 }
 
+/// 쉬는 행의 글리프 색. 이미지만 본체 `entry_icon`처럼 accent-info-raised이고 나머지는 `rest`다.
+fn resting_glyph(theme: &Theme, glyph: MockGlyph, rest: egui::Color32) -> egui::Color32 {
+    if glyph.uri == icons::IMAGE.uri {
+        theme.accent_info_raised().to_egui()
+    } else {
+        rest
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // 이유: 상세 표 한 행의 칸 값이 각각 따로 온다 — 묶을 구조체가 이 예제에만 쓰인다
 fn cell_text(
     ui: &mut egui::Ui,
@@ -706,8 +718,8 @@ fn cell_text(
                 ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
                 let sz = th.icon_glyph_size_md.value();
                 let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(sz), egui::Sense::hover());
-                g.image(sz, th.text_secondary().to_egui())
-                    .paint_at(ui, rect);
+                let tint = resting_glyph(th, g, th.text_secondary().to_egui());
+                g.image(sz, tint).paint_at(ui, rect);
                 detail_name(
                     ui,
                     th,

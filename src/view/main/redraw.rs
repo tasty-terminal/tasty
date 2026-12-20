@@ -121,7 +121,7 @@ impl MainView {
         #[cfg(any(windows, target_os = "macos"))]
         self.refresh_drop_position();
         self.state.reconcile_presentation(engine);
-        // 열기 요청은 render_if_dirty 전에 소비해야 한다. egui가 이번 프레임에 만든
+        // 열기 요청은 prepare_surface_frame 전에 소비해야 한다. egui가 이번 프레임에 만든
         // 요청이 다음 프레임까지 남아 키·마우스 차단과 Escape 취소에 사용되기 때문이다.
         // 순서 검증: crates/tasty-doc-guards/tests/fullscreen_stage_render_gate.rs.
         self.dispatch_pending_modal_opens();
@@ -129,7 +129,8 @@ impl MainView {
         // 렌더링 전에 무대 진입으로 중단된 드래그와 IME 조합을 정리한다.
         self.sync_fullscreen_stage_transition(engine);
 
-        // PTY 출력과 TerminalEvent 처리는 AppEvent::TerminalOutput에서 수행한다.
+        // PTY 출력과 TerminalEvent는 창 스레드의 AppEvent::SessionOutputReady 처리와 세션 스레드가 다룬다.
+        // redraw 경로에서는 하지 않는다.
 
         // 이번 프레임의 배치를 먼저 정한다. PTY 격자, 기본 격자, 입력 준비, 렌더가 모두 이 배치를 읽는다.
         self.resync_default_grid(engine, rescaled);
@@ -249,8 +250,9 @@ impl MainView {
         }
     }
 
-    /// dirty일 때 입력·mesh 중계와 GPU 렌더링, full 재전송 요청을 처리한다.
-    /// 로컬 무대 중에도 attach 구독자에게 mesh를 중계해야 하므로 조기 반환하지 않는다.
+    /// dirty일 때 프레임의 키 포커스와 IME 위치를 정하고, 로컬 plugin과 mirror의 원격에 보낼 mesh 컨텍스트·입력을
+    /// 넘긴다. 그리기는 prepare_surface_frame이, full 재전송 요청은 finish_surface_frame이 맡는다.
+    /// 로컬 무대 중에도 attach 구독자에게 중계할 mesh가 필요하므로 무대 상태로 조기 반환하지 않는다.
     pub(crate) fn prepare_render_inputs(
         &mut self,
         engine: &EngineRead<'_>,

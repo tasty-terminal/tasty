@@ -168,7 +168,8 @@ pub enum Commands {
         #[arg(long)]
         url: Option<String>,
     },
-    /// Remote (SSH) attach to a surface/workspace on another host — `remote attach`
+    /// Work with remote tasty instances over SSH; a loopback port also works for
+    /// listing or creating workspaces and for mirroring them in the GUI
     Remote {
         #[command(subcommand)]
         command: RemoteCommands,

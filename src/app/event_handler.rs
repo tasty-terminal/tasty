@@ -1751,9 +1751,9 @@ impl App {
         }
     }
 
-    /// mesh 구독·표시 정보와 입력은 대상과 점유를 가진 engine에 반영하고, 없으면 MeshError를 회신한다.
-    /// 헤드리스·GUI parked는 쌓인 입력을 공용 구동 경로가 소비한다.
-    /// 창이 살아 있는 GUI 서버는 이 입력 큐를 플러그인에 전달하는 경로가 아직 없다.
+    /// mesh 전체 재전송 요청을 대상과 점유를 가진 engine에 반영하고, 없으면 MeshError를 회신한다.
+    /// mesh 표시 정보와 입력은 apply_input_events_batch가 쌓는다. 쌓인 입력은 창이 있는 engine이면
+    /// relay_subscribed_mesh가, parked engine이면 forward_mesh_frames_for_engine이 플러그인에 전달한다.
     fn apply_mesh_batch(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
         for (client_id, surface_id) in outcome.mesh_full_resend_requests.drain(..) {
             if !self
@@ -2615,6 +2615,7 @@ mod tests {
     #[cfg(not(windows))]
     #[test]
     fn missing_configured_shell_is_not_overwritten_at_boot() {
+        let _home = crate::test_support::IsolatedHome::new();
         let Some(detected) = crate::settings::GeneralSettings::detect_bash() else {
             return;
         };

@@ -240,7 +240,7 @@ Background에도 적용되는 것은 아니다. plugin이 자유 위치 오버�
 
 **전체화면 무대는 이 체크리스트의 2 번 대상이 아니다.** 무대(`src/adapters/ui/fullscreen.rs`)는
 1 번대로 등록된 `Area`(`Order::Foreground`)로 그리지만 `enforce_foreground_z_order` 체인에는
-들어가지 않는다 — 무대는 **별개 프레임**에서 그려지고(`Gpu::render` 의 무대 분기) 그 프레임에는
+들어가지 않는다 — 무대는 **별개 프레임**에서 그려지고(`GpuState::prepare_frame` 의 무대 분기) 그 프레임에는
 host chrome·popup·오버레이가 아예 그려지지 않아 같은 tier 안에서 순서를 다툴 상대가 없기
 때문이다. 3 번(Area 미등록으로 최상단을 얻는 예외)에 기대지 않은 것도 같은 이유다. 상세
 [`design/systems/fullscreen-stage.md`](../design/systems/fullscreen-stage.md).

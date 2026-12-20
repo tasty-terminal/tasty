@@ -138,7 +138,7 @@ fn cell(ui: &mut egui::Ui, th: &Theme, r: &KindRow, col: usize) {
                 let tint = if r.broken {
                     th.explorer_link_broken_fg().to_egui()
                 } else if r.image {
-                    th.accent_info().to_egui()
+                    th.accent_info_raised().to_egui()
                 } else {
                     th.text_secondary().to_egui()
                 };

@@ -635,17 +635,16 @@ IPC `remote.attach`·`attach.into_gui`처럼 에이전트가 붙인 mirror는 �
 
 attach 세션의 수명은 **창(window)이 아니라 engine 에 매인다.** 마지막 창을 닫거나(macOS 는 최소화도) 창은 사라지지만 engine 은 `App.engines` 에 parked 관계로 그대로 살아 있고([multi-window](../../architecture/multi-window.md), [App·Engine·View 상태 소유권](../../dev-guide/app-state-ownership.md) — parked engine 은 레이아웃 슬롯 점유를 유지한다), mirror 워크스페이스와 그 mirror 터미널도 그 engine 안에 남는다. 따라서:
 
-- **parking 만으로는 세션이 끊기지 않는다.** 고아 판정(`detach_orphaned_mirror_sessions`)이 묻는 것은 "창이 있는가"가 아니라 **"그 mirror 워크스페이스를 들고 있는 engine 이 살아 있는가"** 다 — 창 있는 engine 과 parked engine 을 함께 본다. 창 유무로 판정하면 사용자가 창을 최소화했을 뿐인데 원격에 `Detach` 가 나가 점유가 조용히 풀린다.
+- **parking 만으로는 세션이 끊기지 않는다.** 고아 판정(`detach_orphaned_mirror_sessions`)이 묻는 것은 "창이 있는가"가 아니라 **"그 mirror 워크스페이스를 들고 있는 engine 이 살아 있는가"** 다 — 임시 engine, 창 있는 engine, parked engine 을 모두 본다(`mirror_workspace_engine_alive`). 창 유무로 판정하면 사용자가 창을 최소화했을 뿐인데 원격에 `Detach` 가 나가 점유가 조용히 풀린다.
 - **설치를 기다리던 첫 연결은 시작한 창이 park 되면 버린다.** 연결 준비가 끝나 설치를 기다리던 첫 연결(재연결이 아닌 시도)은 시작한 창과 View 가 그대로일 때만 설치한다. 재연결과 Resync 연결의 설치 대기는 창 대신 그 mirror 워크스페이스가 남아 있고 세션 연결 세대가 그대로인지로 판단하므로 park 만으로 버리지 않는다. 창이 없는 동안에는 설치를 미루고 창이 다시 생기면 이어서 설치한다. 재연결 시간 만료나 연결 오류 같은 다른 종료 조건은 park 중에도 그대로 적용된다. 첫 연결을 버릴 때 저장된 원격 행의 진행 중 시도 표지(`Remote.active`)는 행 연결 토큰이 그 시도의 것일 때만 지운다. 그사이 행을 닫거나 끊거나 원격 추가 팝업이 넘겨받았으면 그쪽이 표지를 정리하거나 새 시도가 가진다. 그 행은 다시 보이게 되거나 사용자가 다시 고를 때 연결할 행으로 남아, 창을 다시 열어도 연결 중으로 멈추지 않는다. 그 행을 기다리던 요청은 `window_parked` 로, 합류한 `remote.attach` run 은 같은 이유로 실패로 끝난다.
 - **사용자가 mirror 워크스페이스를 직접 닫으면** 어느 engine 에도 그 워크스페이스가 없으므로 고아로 판정되어 기존대로 정리된다 — `Detach` 통지 → 원격 점유 해제 + 저장된 원격 행의 진행 중 시도 표지(`Remote.active`) 해제 + 터널 kill. 두 상황(창이 없어졌을 뿐 vs 워크스페이스가 없어짐)은 이 판정으로 구분된다.
 - **정리는 parked engine 에도 동일하게 적용된다.** mirror 워크스페이스 행뿐 아니라 mirror 터미널·mirror busy 엔트리·mesh 프레임 캐시를 함께 걷어내고 `active_workspace` 인덱스를 클램프한다.
   걷어낸 뒤 그 engine 에 워크스페이스가 하나도 없으면(사용자가 로컬 워크스페이스를 다 닫고 mirror 만 남겼던 경우) 기본 터미널 워크스페이스를 다시 만들어 활성으로 삼는다 — 원격이 끊겼다고 사용자 창을 닫지 않고, 워크스페이스 0 개인 창이 다음 redraw 에서 죽지도 않는다(`MainViewState::recreate_workspace_if_empty`, 에이전트가 마지막 surface 를 닫은 경우와 같은 복구 — [Attach 메커니즘](../../dev-guide/attach-behavior.md)).
-  판정과 정리의 순회 범위는 **같아야** 한다 — 판정이 살아 있다고 본 engine 을 정리가 못 찾으면, 그 engine 이 나중에 창에 다시 실릴 때 아무 데도 연결되지 않은 mirror 워크스페이스가 되살아난다.
+  정리와 이벤트 적용은 창 있는 engine → parked engine 순으로 같은 범위를 찾는다. 정리가 parked engine 을 빠뜨리면, 그 engine 이 나중에 창에 다시 실릴 때 아무 데도 연결되지 않은 mirror 워크스페이스가 되살아난다. 고아 판정은 임시 engine 까지 찾아 범위가 더 넓다. mirror 워크스페이스가 임시 engine 에만 있으면 세션은 유지되지만 정리와 적용은 그 engine 을 찾지 못한다.
 - parked engine 에는 창이 없으므로 정리 시 toast 를 쌓지 않는다(토스트 수명이 wall-clock 기준이라 창 복원 시점엔 이미 만료된다).
 - **도착하는 mirror 이벤트도 parked engine 에 즉시 적용된다**([Attach 메커니즘](../../dev-guide/attach-behavior.md)).
   `apply_attach_client_output` 은 적용 대상을 **창 있는 engine → parked engine** 순으로 찾고(`mirror_output_host`), 대상을 찾은 **뒤에야** reader 버퍼를 drain 한다.
   창이 없는 동안 도착한 `Data`/`Resize`/`StructuralDelta`/`Activity`/`Attention`/`Cwd`/`Mesh` 는 그 engine 의 mirror 터미널·매핑·트리에 도착 순서대로 반영되므로, 창 복원 시 mirror 는 이미 최신이고 `remote_to_local` 매핑도 desync 되지 않는다 — 로컬 PTY 출력이 parked engine 에서도 파싱되는 것과 같은 대칭이다.
-  판정·정리·적용 세 순회의 범위는 **같다**.
   어느 engine 에도 워크스페이스가 없으면(고아) drain 하지 않고 두며, 같은 프레임의 고아 정리가 세션째 걷어낸다.
 - parked engine 에 적용될 때는 창 표면이 필요한 부수효과만 생략한다 — toast 는 로그로 대체(위와 같은 이유), repaint 요청은 없음(복원 시 새 창이 그 engine 을 그대로 그린다). 상태 변경(터미널 grid·트리·매핑)은 창 유무와 무관하게 항상 적용된다.
 

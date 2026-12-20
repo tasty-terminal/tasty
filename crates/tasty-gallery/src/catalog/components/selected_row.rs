@@ -186,7 +186,7 @@ fn rows(ui: &mut egui::Ui, th: &Theme, active: bool) {
         let image = if active {
             th.text_on_active()
         } else {
-            th.accent_info()
+            th.accent_info_raised()
         }
         .to_egui();
         glyph(ui, th, icons::IMAGE, image);

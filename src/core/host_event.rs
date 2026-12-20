@@ -1,6 +1,6 @@
-//! 도메인과 창 상태가 쌓고 GUI 메인 루프가 전달하는 이벤트.
+//! 도메인과 창 상태가 쌓는 이벤트. GUI 메인 루프는 전달하고, 헤드리스는 일부만 처리하고 버린다(`src/intent/headless.rs`).
 //! 도메인이 창·plugin 모듈에 의존하지 않도록 여기서 일반 데이터로 정의한다.
-//! 메인 루프가 plugin 프로토콜로 변환한다.
+//! GUI 메인 루프가 plugin 프로토콜로 변환한다.
 
 /// 사용자 설정이 들 수 있는 값. 이벤트를 Debug로 찍어도 드러나지 않는다.
 #[cfg(feature = "gui")]
@@ -14,13 +14,13 @@ impl std::fmt::Debug for Unlogged {
     }
 }
 
-/// surface 종료 통지. 메인 루프가 is_user_close를 LifecycleReason으로 바꾼다.
-// 헤드리스에서도 생성 경로는 컴파일되지만 큐를 비우는 쪽은 GUI뿐이다.
+/// surface 종료 통지. GUI 메인 루프가 is_user_close를 LifecycleReason으로 바꾼다.
+// 헤드리스도 큐를 비우지만 닫힌 surface의 예산 정리에 surface_id만 읽는다.
 #[cfg_attr(
     not(feature = "gui"),
     expect(
         dead_code,
-        reason = "only the gui main loop drains the host event queue"
+        reason = "headless drains the queue but reads only the closed surface id"
     )
 )]
 #[derive(Debug, Clone)]
@@ -31,12 +31,12 @@ pub struct PendingSurfaceClosed {
     pub(crate) is_user_close: bool,
 }
 
-/// plugin 이벤트와 Lua hook으로 전달할 큐 항목. 큐를 비우는 쪽은 GUI뿐이다.
+/// plugin 이벤트와 Lua hook으로 전달할 큐 항목. 헤드리스도 큐를 비우지만 HookFired만 처리하고 나머지는 버린다.
 #[cfg_attr(
     not(feature = "gui"),
     expect(
         dead_code,
-        reason = "only the gui main loop drains the host event queue"
+        reason = "headless drains the queue but handles only HookFired"
     )
 )]
 #[derive(Debug, Clone)]

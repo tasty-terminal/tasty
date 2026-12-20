@@ -3413,7 +3413,7 @@ help = "目录路径（用于 explorer 类型）"
 help = "URL（用于 html 类型）"
 
 [cli.help._root.remote]
-about = "通过远程（SSH）附加到其他主机上的 Surface/工作区——`remote attach`"
+about = "通过 SSH 操作远程 tasty 实例；列出、创建工作区以及在 GUI 中镜像工作区也可通过回环端口连接"
 
 [cli.help._root.remote.offer-trust]
 about = "列出或移除本次运行中已授权的对端"

@@ -100,7 +100,7 @@ impl App {
     /// 출력 회차 하나: 관측 → 설치 → 이벤트 적용 → 처리.
     ///
     /// 창이 있는 engine, parked engine 순서로 적용 대상을 찾은 뒤 출력 버퍼를 비운다.
-    /// 대상이 없으면 버퍼를 유지한다. 고아 판정·정리도 같은 engine 범위를 확인해야 한다.
+    /// 대상이 없으면 버퍼를 유지한다. 정리도 같은 범위에서 찾고, 고아 판정은 임시 engine까지 찾는다.
     pub(crate) fn apply_attach_client_output(&mut self) {
         let intake = self.observe_round();
         self.finish_round(intake);
@@ -343,8 +343,6 @@ fn mirror_output_host<'a>(
         find_parked_with_workspace(parked, local_workspace).map(MirrorOutputHost::Parked)
     })
 }
-
-/// 출력 적용·정리·고아 판정이 공유하는 parked engine 검색. 여러 항목 모두 확인한다.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DisconnectDisposition {

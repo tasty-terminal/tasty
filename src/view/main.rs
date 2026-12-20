@@ -1058,7 +1058,7 @@ impl View for MainView {
     }
 
     fn render(&mut self) {
-        // 메인 창은 별도 handle_redraw 경로로 그린다.
+        // View trait 때문에 둔 빈 구현이다. 메인 창은 App::redraw_main_window가 그린다.
     }
 }
 

@@ -3429,7 +3429,7 @@ help = "Directory path (for explorer type)"
 help = "URL (for html type)"
 
 [cli.help._root.remote]
-about = "Remote (SSH) attach to a surface/workspace on another host — `remote attach`"
+about = "Work with remote tasty instances over SSH; a loopback port also works for listing or creating workspaces and for mirroring them in the GUI"
 
 [cli.help._root.remote.offer-trust]
 about = "List or revoke SSH peers approved for this app session"

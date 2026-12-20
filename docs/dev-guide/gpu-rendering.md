@@ -254,17 +254,18 @@ Debug 빌드의 opt-in 결함 주입은 `src/gfx/gpu/debug_surface.rs`에 격리
 | 유발원 | `RepaintSource` | 상한 | 좌표 |
 |---|---|---|---|
 | 키·마우스·IME·리사이즈·포커스·구조 변경 | `Interactive` (기본값) | 입력 상한 | `mark_dirty()` 호출 전반 |
-| 입력 직후 같은 surface 의 PTY 출력(에코) | `InputEcho` | 입력 상한. DEC 2026 블록 안이면 보류([동기화 출력 보류](#동기화-출력-보류)) | `src/app/event_handler.rs` `handle_terminal_output`·`output_repaint_source` |
-| PTY 출력 | `TerminalOutput` | 출력 상한. DEC 2026 블록 안이면 보류([동기화 출력 보류](#동기화-출력-보류)) | `src/app/event_handler.rs` `handle_terminal_output` |
+| 입력 직후 같은 surface 의 PTY 출력(에코) | `InputEcho` | 입력 상한. surface 지정 처리에서 DEC 2026 블록 안이면 보류([동기화 출력 보류](#동기화-출력-보류)) | `src/app/event_handler.rs` `deliver_terminal_output`·`output_repaint_source` |
+| PTY 출력 | `TerminalOutput` | 출력 상한. surface 지정 처리에서 DEC 2026 블록 안이면 보류([동기화 출력 보류](#동기화-출력-보류)) | `src/app/event_handler.rs` `deliver_terminal_output` |
 | egui 내부 delay 0 즉시 repaint | `EguiAnimation` | 주사율까지 coalesce | `AppEvent::EguiRepaint` 핸들러 |
 | egui 지연 repaint(`request_repaint_after`) | `EguiAnimation` | 주사율까지 coalesce | `AppEvent::EguiRepaintAfter` → `Tick::EguiRepaint(창)` 발화 |
 | attach mirror 갱신 | `AttachMirror` | 주사율까지 coalesce | `src/app/attach_poll.rs`, `src/app/attach_client.rs` |
 
-PTY 출력은 보이는 surface가 바뀐 창만 다시 그린다. 보인다는 것은 그 창의 활성 워크스페이스에서 각 pane이 그리는 탭에 속한다는 뜻이다. attach 임시 탭이 그 pane을 덮으면 그 아래 탭은 보이지 않는다(`MainViewState::shows_any_surface` → `draws_tab`, `src/state/layout/accessors.rs`). 레이아웃 스윕도 같은 판정을 쓴다. 숨은 surface의 출력도 읽고 이벤트 후속 처리를 하지만 redraw는 요청하지 않는다. 보이게 될 때 전환이 다시 그린다.
+PTY 출력 때문에 다시 그리는 것은 처리한 surface가 보이는 창뿐이다. 새 출력이 있었는지는 아래의 전체 처리만 확인한다. 보인다는 것은 그 창의 활성 워크스페이스에서 각 pane이 그리는 탭에 속한다는 뜻이다. attach 임시 탭이 그 pane을 덮으면 그 아래 탭은 보이지 않는다(`MainViewState::shows_any_surface` → `draws_tab`, `src/state/layout/accessors.rs`). 레이아웃 스윕도 같은 판정을 쓴다. 숨은 surface의 출력도 읽고 이벤트 후속 처리를 하지만 redraw는 요청하지 않는다. 보이게 될 때 전환이 다시 그린다.
 
-- surface 지정 wake(`AppEvent::TerminalOutput(Some(id))`)는 그 surface를 처리한 뒤 보일 때만 창을 dirty로 만든다.
-- global drain(`AppEvent::TerminalOutput(None)`)은 창마다 모든 터미널을 처리하고, 이번 처리에서 새 출력이 있던 surface 목록(`ProcessPtyOutcome::output_surfaces`)을 받는다. 목록 중 보이는 surface가 있는 창만 아래 입력 에코 분류(`InputEcho`·`TerminalOutput`, `output_repaint_source`)로 dirty를 만들고, 없는 창은 아래 native webview 대기가 있을 때만 `TerminalOutput`으로 dirty를 만든다. 이 분기는 DEC 2026 동기화 보류를 하지 않는다. 터미널 출력 중 이 경로를 타는 것은 surface 없이 만든 터미널의 깨움, journal 관찰 보류 중 합쳐진 지정 wake(`src/app/publication_input.rs`), 그리고 `performance.targeted_pty_polling`이 꺼져 있을 때의 모든 PTY 출력이다. 꺼져 있으면 `EngineRef::make_waker`(`src/runtime/engine_access.rs`)가 터미널마다 engine 기본 waker를 준다.
-  - 같은 이벤트를 터미널 출력이 아닌 루프 깨움에도 쓴다. engine 기본 waker와 플러그인 default waker가 같은 이벤트다. 이 깨움들은 터미널 내용을 바꾸지 않으므로 출력 surface 목록이 비고, 보이는 surface 판정으로는 창을 다시 그리지 않는다. 깨움 뒤의 처리가 화면을 바꾸면 아래처럼 각자의 경로로 창을 dirty로 만든다.
+- GUI의 터미널 깨움은 대상(surface 하나 또는 전체)을 `DomainWake`의 대기 목록에 넣고, 세션 스레드와 창 스레드를 깨운다(`src/app/native_owner/terminal.rs`). 창 스레드를 깨우는 `AppEvent::SessionOutputReady`에는 대상이 없다. 출력은 창 스레드(`handle_terminal_output`)나 세션 스레드(`poll_terminal`)가 처리하고, 창을 dirty로 만드는 것은 어느 쪽이 처리했든 창 스레드의 `deliver_terminal_output`이다.
+- surface 지정 wake(대상 `Some(id)`)는 그 surface를 처리한 뒤 보일 때만 창을 dirty로 만들고 다시 그리기를 요청한다. 새 출력이 있었는지는 보지 않는다. DEC 2026 블록 안이면 안전 상한이 지나기 전까지 dirty만 세우고 요청은 보류한다([동기화 출력 보류](#동기화-출력-보류)).
+- global drain(대상 `None`)은 창의 engine과 parked engine의 모든 터미널을 처리하고, engine마다 이번 처리에서 새 출력이 있던 surface 목록(`ProcessPtyOutcome::output_surfaces`)을 받는다. parked engine에는 다시 그릴 창이 없다. 목록 중 보이는 surface가 있는 창만 아래 입력 에코 분류(`InputEcho`·`TerminalOutput`, `output_repaint_source`)로 dirty를 만들고, 없는 창은 아래 native webview 대기가 있을 때만 `TerminalOutput`으로 dirty를 만든다. 이 분기는 DEC 2026 동기화 보류를 하지 않는다. 터미널 출력 중 이 경로를 타는 것은 surface 없이 만든 터미널의 깨움, 대기 목록에서 전체 대상으로 합쳐진 지정 wake(전체 대상이 함께 대기 중이거나, 대기 중인 surface가 이미 `BATCH_LIMIT`(64)개일 때 다른 surface가 더해진 경우), 그리고 `performance.targeted_pty_polling`이 꺼져 있을 때의 모든 PTY 출력이다. 꺼져 있으면 `EngineRef::make_waker`(`src/runtime/engine_access.rs`)가 터미널마다 engine 기본 waker를 준다.
+  - 전체 대상 깨움은 터미널 출력이 아닌 루프 깨움에도 쓴다. engine 기본 waker와 플러그인 default waker가 이 깨움이다. 이 깨움들 자체는 터미널 내용을 바꾸지 않으므로, 같은 처리에 새 PTY 출력이 없으면 출력 surface 목록이 비고 보이는 surface 판정으로는 창을 다시 그리지 않는다. 다른 깨움과 합쳐져 새 PTY 출력이 함께 처리되면 그 출력은 위 규칙대로 창을 다시 그린다. 깨움 뒤의 처리가 화면을 바꾸면 아래처럼 각자의 경로로 창을 dirty로 만든다.
     - 플러그인 수신 스레드는 받은 줄마다 default waker를 부른다(`crates/tasty-host-plugin/src/process.rs`, `crates/tasty-host-plugin/src/process/connect.rs`). 수신 결과는 about_to_wait의 플러그인 처리가 다시 그린다(아래 host call 규칙과 surface frame·팝업·배너·intent 처리).
     - 에이전트 자식 회신(`src/adapters/ipc/handler/agent_children.rs`), 원격 surface 읽기(`src/adapters/ipc/handler/surface/remote_read.rs`), attach 클라이언트에 HTML 응답을 보내는 쪽(`src/remote/html_http_host.rs`), attach 구독 전송의 예산 소진 뒤 후속 처리(`src/remote/subscription.rs`)는 루프를 깨워 응답·전송을 이어 간다. 이 창의 화면을 바꾸지 않는다.
     - 본문 ACK 뒤 CR 제출(`src/runtime/pending_submit.rs`)은 루프를 깨워 제출을 진행한다. 깨움 자체는 화면을 바꾸지 않고, 제출 뒤 터미널 출력은 PTY 출력 경로로 다시 그린다.
@@ -308,7 +309,7 @@ egui 지연 repaint 는 repaint 콜백(`src/gfx/gpu.rs`)이 창마다 하나의 
 
 ### 동기화 출력 보류
 
-DEC 2026 동기화 출력(`CSI ? 2026 h` … `CSI ? 2026 l`) 블록 안에서 처리한 보이는 surface 출력은 redraw를 요청하지 않는다(`crates/tasty-view/src/sync_hold.rs`, `ViewBase::mark_surface_output`). 보류는 그 출력의 유발원과 관계없이 적용된다. 입력 에코로 분류된 출력(`InputEcho`)도 블록 안이면 보류된다. PTY 읽기가 블록 중간에서 끊겨도 그 출력이 반쯤 갱신된 화면으로 프레임을 열지 않게 하기 위해서다. 판정은 출력 처리를 마친 뒤 그 surface의 `Terminal::synchronized_output_block()`을 읽어 한다. 블록 밖이면 `None`이고, 블록 안이면 블록 세대를 돌려준다. 세대는 모드가 꺼진 상태에서 켜질 때마다 하나씩 오르는 값이다.
+DEC 2026 동기화 출력(`CSI ? 2026 h` … `CSI ? 2026 l`) 블록 안이면 surface 지정 처리는 보이는 surface의 redraw를 요청하지 않는다(`crates/tasty-view/src/sync_hold.rs`, `ViewBase::mark_block_output`). 안전 상한이 지난 블록은 예외다(아래 "안전 상한"). 전체 처리는 블록 상태를 읽지 않으므로, 이 절에서 보류를 걸고 푸는 출력은 모두 지정 처리의 출력이다. 보류는 그 출력의 유발원과 관계없이 적용된다. 입력 에코로 분류된 출력(`InputEcho`)도 블록 안이면 보류된다. PTY 읽기가 블록 중간에서 끊겨도 그 출력이 반쯤 갱신된 화면으로 프레임을 열지 않게 하기 위해서다. 판정은 출력 처리를 마친 뒤 그 surface의 `Terminal::synchronized_output_block()`을 읽어 한다. 블록 밖이면 `None`이고, 블록 안이면 블록 세대를 돌려준다. 세대는 모드가 꺼진 상태에서 켜질 때마다 하나씩 오르는 값이다.
 
 - **dirty는 세운다.** 보류는 그 surface 출력이 내는 요청만 막는다. 사용자 입력(`Interactive`)·다른 surface 출력·egui·attach mirror가 연 프레임은 그대로 그리고, mirror 중계도 그 프레임에서 계속된다.
 - **블록 종료**: 블록이 끝난 상태의 출력(`2026 l`을 포함한 출력)이 오면 보류를 풀고 그 출력의 유발원(입력 에코면 `InputEcho`, 아니면 `TerminalOutput`)으로 요청한다. 그래서 블록을 끝낸 입력 에코는 입력 상한을, 그 밖의 출력은 출력 상한을 따른다. RIS(`ESC c`)도 블록을 끝낸다.
@@ -316,7 +317,7 @@ DEC 2026 동기화 출력(`CSI ? 2026 h` … `CSI ? 2026 l`) 블록 안에서 �
 - **안전 상한**: 블록에 들어간 첫 출력부터 `SYNC_HOLD_LIMIT`(150ms)이 지나면 출력이 더 오지 않아도 그 시점 grid를 그린다. 마감은 `RepaintGate`의 지연 슬롯과 따로 두고 `drive_deferred_repaints`가 WaitUntil에 합친다. 지연 슬롯은 아무 present에서나 비워지므로 같은 슬롯에 두면 다른 프레임 하나로 마감 깨움이 사라진다. 마감으로 그린 surface는 블록이 끝날 때까지 다시 보류하지 않는다. 블록 중에 멈춘 앱의 출력은 평소처럼 그린다.
 - **숨은 surface**: 보류 기록은 그 창에 보이는 surface의 것만 둔다. `drive_deferred_repaints`는 마감을 처리하기 전에, 탭 전환 등으로 보이지 않게 됐거나 없어진 surface의 기록을 지운다(`MainView::forget_hidden_sync_holds`). 그래서 숨은 surface의 마감은 dirty도 redraw도 만들지 않는다. 숨은 surface의 출력은 원래 redraw를 요청하지 않는다. 다시 보이면 전환 프레임이 그 surface를 그리고, 그 뒤 블록 출력은 처음부터 다시 보류한다.
 - **미룬 요청의 소유**: 게이트가 미룬 요청이 모두 지금 보류 중인 surface의 출력이면, 만기돼도 그리지 않는다. 블록 시작 직전 출력이 미룬 요청이 블록 중간에 만기되어 중간 상태를 그리는 것을 막는다. 다른 원인이 하나라도 섞였으면 그린다. 그 surface는 블록 종료나 마감에서 다시 요청한다.
-- **한계**: 렌더러는 grid를 직접 읽으므로, 다른 원인이 연 프레임에서는 동기화 중인 surface의 블록 중간 상태가 보일 수 있다. 블록 동안 직전에 그린 상태를 유지하려면 surface 단위로 그린 결과를 보존해야 한다. 전역 출력 처리(surface를 지정하지 않은 깨움)와 attach mirror 출력(`AttachMirror`)은 보류하지 않는다. 전역 출력 처리는 입력 에코 분류만 하고 바로 요청한다.
+- **한계**: 렌더러는 grid를 직접 읽으므로, 다른 원인이 연 프레임에서는 동기화 중인 surface의 블록 중간 상태가 보일 수 있다. 블록 동안 직전에 그린 상태를 유지하려면 surface 단위로 그린 결과를 보존해야 한다. attach mirror 출력(`AttachMirror`)도 보류하지 않는다.
 
 ### 왜 present 층이 아니라 요청 층인가
 
