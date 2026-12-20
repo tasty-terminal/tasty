@@ -105,6 +105,16 @@ impl HandedEscape {
         }
     }
 
+    /// 넘긴 누름이 모두 누르고 있어 되풀이된 것인지. 창이 사건에 실은 OS 의 반복 값([`note_os_repeat`])이다. egui 의
+    /// 눌림 상태로 정하지 않으므로, egui 가 첫 누름을 보지 못했거나 뗌을 놓쳤어도 맞다.
+    fn repeated(&self) -> bool {
+        !self.events.is_empty()
+            && self
+                .events
+                .iter()
+                .all(|(_, event)| matches!(event, egui::Event::Key { repeat: true, .. }))
+    }
+
     /// 앞의 `by` 사건이 이번 그리기 몫으로 빠졌다. 원래 자리를 그만큼 앞당긴다.
     pub(crate) fn shifted_back(mut self, by: usize) -> Self {
         for (at, _) in &mut self.events {
@@ -134,7 +144,11 @@ pub(crate) fn hand_escape(ctx: &egui::Context, handed: &HandedEscape) -> PutEsca
         } else {
             i.keys_down.remove(&egui::Key::Escape);
         }
-        PutEscape { events, raw }
+        PutEscape {
+            events,
+            raw,
+            repeated: handed.repeated(),
+        }
     })
 }
 
@@ -144,12 +158,19 @@ pub(crate) fn hand_escape(ctx: &egui::Context, handed: &HandedEscape) -> PutEsca
 pub(crate) struct PutEscape {
     events: Vec<(usize, egui::Event)>,
     raw: Vec<(usize, egui::Event)>,
+    repeated: bool,
 }
 
 impl PutEscape {
     /// 넘긴 사건이 있는지.
     pub(crate) fn is_empty(&self) -> bool {
         self.events.is_empty()
+    }
+
+    /// 넘긴 누름이 OS 의 자동 반복인지(`HandedEscape::repeated`). 넣은 사건의 반복 값은 egui 의 눌림 상태로 정한 것이라
+    /// 이 값과 다를 수 있다.
+    pub(crate) fn repeated(&self) -> bool {
+        self.repeated
     }
 
     /// `events` 에 넣은 사건마다 그 목록 Esc 누름 가운데 순번과 넣은 값. plugin 렌더가 그 누름만 wire 에서 건너뛸 때
@@ -255,6 +276,16 @@ pub(crate) fn is_escape_press(event: &egui::Event) -> bool {
             ..
         }
     )
+}
+
+/// egui 입력에 방금 실은 Esc 누름에 OS 사건의 반복 값을 싣는다. egui-winit 은 그 값을 버리고 늘 거짓으로 싣는다. egui 가
+/// 처리하는 누름은 egui 가 다시 정하므로, 이 값은 창이 빼서 넘기는 누름([`HandedEscape`])에서만 쓰인다.
+pub(crate) fn note_os_repeat(events: &mut [egui::Event], repeated: bool) {
+    if let Some(egui::Event::Key { repeat, .. }) =
+        events.iter_mut().rev().find(|event| is_escape_press(event))
+    {
+        *repeat = repeated;
+    }
 }
 
 /// egui 로 보내지 않은 Esc 뗌을 egui 의 눌린 키 상태에 반영한다. 넘긴 Esc 누름은 egui 의 Escape 눌림으로 남으므로,

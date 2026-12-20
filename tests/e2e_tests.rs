@@ -4995,6 +4995,52 @@ fn popup_press_on_a_visible_surface_panel_closes_an_open_window_menu() {
         debug_host_popup(&app, "notifications")["instances"][0]["focused"],
         true
     );
+
+    // 메뉴 상자 밖으로 나온 하위 상자의 누름은 메뉴 안이다. 여백은 아무것도 고르지 않고 행은 실행된다.
+    open_debug_host_rank(&app, "tools_menu");
+    let until = |what: &str, check: &dyn Fn() -> bool| {
+        assert!(
+            tasty_utils::test_wait::holds_by_every(
+                std::time::Instant::now() + Duration::from_secs(5),
+                Duration::from_millis(60),
+                |_| check()
+            ),
+            "{what}"
+        );
+    };
+    // "디스플레이 윈도우"는 두 번째 행이다.
+    xdo(&["key", "Down", "Down", "Right"]);
+    until("the submenu did not open", &|| {
+        debug_host_popup(&app, "tools_menu")["instances"][0]["child_open"] == true
+    });
+    let menu = rect(&debug_host_popup(&app, "tools_menu"));
+    let th = tasty_type_appearance::theme::Theme::with_colors_and_zoom(
+        tasty_themes::mocha_fallback_colors(),
+        false,
+        1.0,
+    );
+    let (ring, row) = (
+        th.popup_content_margin().value(),
+        th.menu_item_height().value(),
+    );
+    let first_row = menu.top() + ring + row;
+    let click = |y: f32| {
+        xdo(&[
+            "mousemove",
+            "--window",
+            &window.to_string(),
+            &((menu.right() + 4.0 * ring).round() as i32).to_string(),
+            &(y.round() as i32).to_string(),
+            "click",
+            "1",
+        ]);
+    };
+    click(first_row - ring / 2.0);
+    click(first_row + row * 1.5);
+    until("the submenu row did not run", &|| {
+        debug_host_popup(&app, "display_windows")["open"] == true
+    });
+    assert_eq!(debug_host_popup(&app, "tools_menu")["open"], false);
 }
 
 #[cfg(all(target_os = "linux", feature = "gui", debug_assertions))]

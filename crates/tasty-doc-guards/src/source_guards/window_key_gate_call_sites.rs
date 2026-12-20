@@ -104,11 +104,18 @@ fn the_terminal_goes_through_the_window_hold_gate() {
         "letescape_held=self.base.gpu.egui_escape_held();",
         "창의 Esc 처리가 직전 egui 패스의 Escape 눌림 상태를 넘긴다",
     );
-    at(
+    // egui-winit 은 반복 값을 버린다. 이 호출이 없으면 누르고 있는 Esc 가 모두 새 누름이 된다.
+    let repeat = at(
+        &consume,
+        "ifself.escape_fed{crate::adapters::ui::popup::body_keys::note_os_repeat(self.base.gpu.egui_input_events_mut(),event.repeat,);}",
+        "창의 Esc 처리가 OS 사건의 반복 값을 싣는다",
+    );
+    let apply = at(
         &consume,
         ".apply_escape_key(&value,self.key_decision,self.escape_fed,self.base.gpu.egui_input_events_mut(),escape_held,)",
         "창의 Esc 처리가 사건 시점 수신자와 단계 8 적재 결과로 Esc 를 적용한다",
     );
+    assert!(repeat < apply, "Esc 를 넘긴 뒤에 반복 값을 싣는다");
     let feed =
         squeeze(&fn_body(&read("src/view/main.rs"), "fn feed_egui_keyboard(").expect("feed"));
     let mark = at(

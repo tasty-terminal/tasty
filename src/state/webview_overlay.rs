@@ -74,7 +74,7 @@ pub enum TargetKind {
     HostPopup,
     /// `draw_plugin_popups` 가 그린 plugin 팝업 셸.
     PluginPopup,
-    /// 팝오버 래퍼(`tasty_egui_theme::with_popover_frame`)가 그린 egui 드롭다운.
+    /// 팝오버 래퍼(`tasty_egui_theme::with_popover_frame`)가 그린 egui 드롭다운과 메뉴가 펼친 하위 상자.
     Dropdown,
 }
 
@@ -414,7 +414,8 @@ pub fn begin_frame(ctx: &egui::Context, frame: &mut OverlayFrame) {
 }
 
 /// 프레임 끝에 부른다. 열린 egui 드롭다운(팝업 레이어)을 대상에 더한다. 팝오버 래퍼가 기록한
-/// 드롭다운은 그때 정한 가장자리를 쓰고, 래퍼 밖에서 연 드롭다운도 열려 있으면 대상으로 둔다.
+/// 드롭다운은 그때 정한 가장자리를 쓰고, 래퍼 밖에서 연 드롭다운도 열려 있으면 대상으로 둔다. 메뉴의 하위 상자는 egui
+/// 팝업이 아니라서 메뉴 본문이 남긴 기록으로 더한다.
 pub fn end_frame(ctx: &egui::Context, frame: &mut OverlayFrame) {
     let records = tasty_egui_theme::overlay_edge::frame_popovers(ctx);
     let shadow = ctx.style().visuals.popup_shadow;
@@ -435,6 +436,22 @@ pub fn end_frame(ctx: &egui::Context, frame: &mut OverlayFrame) {
             layer,
             rect,
             // egui 드롭다운 Frame 은 테두리를 상자 안쪽에 그린다.
+            opaque_rect: painted_box(rect, ctx.pixels_per_point()),
+            paint_rect: rect + shadow.margin(),
+            scrim: None,
+        });
+    }
+    let th = crate::theme::theme();
+    for menu in tasty_egui_theme::overlay_edge::frame_menu_boxes(ctx) {
+        let Some(rect) = ctx.memory(|m| m.area_rect(menu.layer.id)) else {
+            continue;
+        };
+        let shadow = menu.edge.shadow(&th, th.shadow_popover()).to_egui();
+        frame.targets.push(OverlayTarget {
+            kind: TargetKind::Dropdown,
+            layer: menu.layer,
+            rect,
+            // 하위 상자의 영역은 테두리를 포함한다.
             opaque_rect: painted_box(rect, ctx.pixels_per_point()),
             paint_rect: rect + shadow.margin(),
             scrim: None,
@@ -665,6 +682,52 @@ mod tests {
         assert_eq!(dropdown.rect.min.y, 20.5);
         assert_eq!(dropdown.opaque_rect, painted_box(dropdown.rect, 1.0));
         assert_eq!(dropdown.opaque_rect.min.y, 21.0);
+    }
+
+    /// 메뉴가 펼친 하위 상자는 egui 팝업이 아니어도 대상이고, 그린 프레임에만 남는다.
+    #[test]
+    fn an_open_submenu_box_is_a_target_only_in_the_frame_that_draws_it() {
+        use tasty_ui_widgets::{MenuBody, MenuBodyItem, MenuMark, MenuRoom};
+        let ctx = egui::Context::default();
+        let screen = er(0.0, 0.0, 800.0, 600.0);
+        let room = MenuRoom {
+            rect: screen,
+            clip: screen,
+        };
+        let mut frame = OverlayFrame::default();
+        let mut boxes = Vec::new();
+        for open in [1, 0] {
+            let mut mark = MenuMark::at(&ctx, &[0], open);
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                ..Default::default()
+            };
+            let _output = ctx.run(input, |ctx| {
+                begin_frame(ctx, &mut frame);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.set_max_size(egui::vec2(200.0, 60.0));
+                    let th = crate::theme::theme();
+                    let items = [MenuBodyItem::parent(
+                        "a",
+                        vec![MenuBodyItem::row("b", true)],
+                    )];
+                    MenuBody::context(&th, &items).show(ui, &th, room, &mut mark, &[]);
+                });
+                end_frame(ctx, &mut frame);
+            });
+            let targets: Vec<_> = frame
+                .targets
+                .iter()
+                .map(|t| (t.kind, t.layer, t.rect))
+                .collect();
+            let drawn: Vec<_> = mark
+                .submenu_boxes()
+                .map(|(layer, rect)| (TargetKind::Dropdown, layer, rect))
+                .collect();
+            assert_eq!(targets, drawn);
+            boxes.push(drawn.len());
+        }
+        assert_eq!(boxes, [1, 0]);
     }
 
     /// 대상 팝업이 처음 뜬 프레임에는 그림이 없으므로 페이지를 드러내지 않는다. 같은 모드·그림 위치·페이지로

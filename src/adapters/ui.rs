@@ -33,7 +33,9 @@ pub(crate) mod menu_keys;
 #[cfg(all(test, feature = "gui"))]
 mod menu_parity_tests;
 #[cfg(all(test, feature = "gui"))]
-mod menu_test_support;
+mod menu_submenu_tests;
+#[cfg(all(test, feature = "gui"))]
+pub(crate) mod menu_test_support;
 #[cfg(all(test, feature = "gui"))]
 mod menu_window_tests;
 pub(crate) mod modifier_hint_overlay;

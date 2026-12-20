@@ -917,7 +917,7 @@ impl PopupManager {
                                 let escape_here = cx.focused && pass_escape;
                                 let keys = PopupKeys::new(ctx, takes_keys, popup.keyboard, edits)
                                     .with_window_route(routed_host == Some(popup.instance))
-                                    .with_handed_escape(escape_here);
+                                    .with_handed_escape(escape_here, handed_escape.repeated());
                                 bodies.push(text_focus::BodyKeys {
                                     area: layer_id.id,
                                     instance: popup.instance,

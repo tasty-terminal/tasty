@@ -190,10 +190,16 @@ impl MainView {
 
     /// 수식키 없는 Escape 누름은 단계 11 적용(`MainViewState::apply_escape_key`)이 사건 시점 수신자(`self.key_decision`)로
     /// 처리한다. 대상인지는 단계 4 와 같은 판정(`key_class::is_bare_escape_press`, 논리 키가 없으면 물리 키)이다.
-    /// 처리한 Esc 는 egui 입력에서 빼고, 키 주인이 읽을 몫은 그 원래 사건을 넘겨 둔다.
+    /// 처리한 Esc 는 egui 입력에서 빼고, 키 주인이 읽을 몫은 그 원래 사건을 OS 의 반복 값과 함께 넘겨 둔다.
     fn apply_escape_key_event(&mut self, event: &winit::event::KeyEvent) -> bool {
         let value = self.key_value(event);
         let escape_held = self.base.gpu.egui_escape_held();
+        if self.escape_fed {
+            crate::adapters::ui::popup::body_keys::note_os_repeat(
+                self.base.gpu.egui_input_events_mut(),
+                event.repeat,
+            );
+        }
         let consumed = self.state.apply_escape_key(
             &value,
             self.key_decision,

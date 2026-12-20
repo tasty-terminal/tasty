@@ -333,16 +333,26 @@ impl PopupState {
     /// 사건 시점에 이 인스턴스가 받은 bare Esc 가 그 포커스를 푸는지(두 창의 Esc 적용이 함께 읽는다). 펼친 팝업은 풀지
     /// 않고 넘긴다(쓰지 않았으면 중앙 단계가 다시 접는다). 마지막 패스 끝에 자식 팝업이 열려 있었으면 그 Esc 는 자식이
     /// 닫는 본문의 Esc 라(`escape_step` (c)) 풀지 않는다. 그래서 뒤 Esc 도 그 패스 뒤 이 노드에서 시작한다.
+    ///
+    /// 직접 그리는 메뉴도 풀지 않는다. 그 Esc 가 하위 메뉴를 접을지 메뉴를 닫을지는 본문이 자기 상태로 정하고, 마지막
+    /// 패스 끝의 자식 열림은 그 상태보다 늦을 수 있다. 메뉴가 열려 있는 동안 키는 메뉴에 남고, 닫기가 포커스를 돌려준다.
     pub(crate) fn escape_releases_focus(&self) -> bool {
-        !self.expanded() && !self.child_open
+        !self.expanded()
+            && !self.child_open
+            && !crate::adapters::ui::menu_keys::is_menu_popup(self.id)
     }
 
     /// 이 인스턴스가 받은 bare Esc 하나를 사건 시점 상태에 적용하고 그 Esc 가 포커스를 푸는지(`escape_releases_focus`)
     /// 돌려준다. 두 창의 Esc 적용이 부른다. 열린 자식이 그 Esc 를 받으면 자식은 닫히므로 사건 시점 자식 열림을 지운다.
     /// 그래서 같은 묶음의 다음 Esc 는 그리기 전이어도 본문 Esc 다. 펼침은 이 Esc 로 바꾸지 않는다.
+    ///
+    /// 직접 그리는 메뉴의 하위 메뉴는 이 Esc 에 닫힐지 본문이 정한다(되풀이된 Esc 는 무시한다). 그래서 그 열림은 지우지
+    /// 않고 본문을 그린 뒤의 값을 둔다.
     pub(crate) fn receive_escape(&mut self) -> bool {
         let releases = self.escape_releases_focus();
-        self.child_open = false;
+        if !crate::adapters::ui::menu_keys::is_menu_popup(self.id) {
+            self.child_open = false;
+        }
         releases
     }
 

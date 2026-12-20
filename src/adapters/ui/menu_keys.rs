@@ -1,20 +1,22 @@
 //! 직접 그리는 메뉴의 키. 도구 메뉴와 우클릭 메뉴가 같은 바인딩 판정([`BasicKey`])으로 누름을 고르고, 공용
 //! 본문(`tasty_ui_widgets::MenuBody`)에는 판정한 결과만 넘긴다.
 
-use tasty_ui_widgets::{MenuPress, MenuStep};
+use tasty_ui_widgets::{MenuBody, MenuMark, MenuPress, MenuRoom, MenuStep};
 
 use crate::adapters::ui::input::key_route::RouteKey;
-use crate::adapters::ui::popup::PopupManager;
 use crate::adapters::ui::popup::focus::PopupNode;
 use crate::adapters::ui::popup::keys::{BasicKey, PopupKeys};
+use crate::adapters::ui::popup::{PopupId, PopupInstanceId, PopupManager, menu_boxes};
 use crate::adapters::ui::sidebar::tools::TOOLS_MENU;
 
-const STEPS: [(BasicKey, MenuStep); 5] = [
+const STEPS: [(BasicKey, MenuStep); 7] = [
     (BasicKey::Down, MenuStep::Next),
     (BasicKey::Tab, MenuStep::Next),
     (BasicKey::Up, MenuStep::Previous),
     (BasicKey::BackTab, MenuStep::Previous),
     (BasicKey::Expand, MenuStep::Run),
+    (BasicKey::Right, MenuStep::Into),
+    (BasicKey::Left, MenuStep::Back),
 ];
 
 fn step(key: egui::Key, modifiers: egui::Modifiers, super_held: bool) -> Option<MenuStep> {
@@ -31,15 +33,50 @@ pub(crate) fn keymap(key: RouteKey, _: Option<&crate::settings::KeybindingSettin
         .is_some()
 }
 
+/// 이번 프레임의 키로 `body`를 움직이고 그린 뒤, 고른 행을 단계마다의 줄 번호로 돌려준다. 펼친 하위 상자는 팝업
+/// 층이 이 메뉴의 자리로 알도록 보고한다.
+pub(crate) fn show(
+    ui: &mut egui::Ui,
+    body: &MenuBody<'_>,
+    room: egui::Rect,
+    mark: &mut MenuMark,
+    keys: &mut PopupKeys,
+    instance: PopupInstanceId,
+) -> Option<Vec<usize>> {
+    let ctx = ui.ctx().clone();
+    let room = MenuRoom {
+        rect: room,
+        clip: ctx.screen_rect(),
+    };
+    let presses = take(keys, mark);
+    let chosen = body.show(ui, &crate::theme::theme(), room, mark, &presses);
+    menu_boxes::report(&ctx, instance, mark);
+    chosen
+}
+
 /// 이번 프레임의 메뉴 조작 누름을 소비해 도착한 순서로 돌려준다. 키 주인이 아니면 비어 있다.
-pub(crate) fn take(keys: &mut PopupKeys) -> Vec<MenuPress> {
+///
+/// Esc는 하위 메뉴가 열렸을 때만 가장 안쪽 하위 메뉴를 접는다. 그 밖의 새 Esc는 팝업 층이 메뉴를 닫도록 남긴다.
+/// 누르고 있어 되풀이된 Esc는 아무 일도 하지 않는다. 하위 메뉴를 접은 누름 하나가 메뉴까지 닫지 않는다.
+fn take(keys: &mut PopupKeys, mark: &MenuMark) -> Vec<MenuPress> {
     let super_held = keys.super_held();
-    keys.take_presses_with_repeat(
+    let mut presses = keys.take_presses_with_repeat(
         |modifiers, key, repeat| {
             step(key, modifiers, super_held).map(|step| MenuPress { step, repeat })
         },
         |_| true,
-    )
+    );
+    let repeated = keys.escape_repeated();
+    if mark.submenu_open() || repeated {
+        let consumed = keys.consume(BasicKey::Escape);
+        if consumed && !repeated {
+            presses.push(MenuPress {
+                step: MenuStep::Fold,
+                repeat: false,
+            });
+        }
+    }
+    presses
 }
 
 /// 이 팝업이 여기의 키 바인딩으로 조작하는, 직접 그리는 메뉴인지.
@@ -49,5 +86,10 @@ pub(crate) fn is_menu(popups: &PopupManager, node: PopupNode) -> bool {
     };
     popups
         .instance(instance)
-        .is_some_and(|popup| [TOOLS_MENU, super::fallback_menu::ID].contains(&popup.id))
+        .is_some_and(|popup| is_menu_popup(popup.id))
+}
+
+/// `popup` 선언이 직접 그리는 메뉴인지.
+pub(crate) fn is_menu_popup(popup: PopupId) -> bool {
+    [TOOLS_MENU, super::fallback_menu::ID].contains(&popup)
 }

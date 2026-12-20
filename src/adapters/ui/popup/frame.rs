@@ -255,7 +255,7 @@ pub(crate) fn draw_popup_layer(
                     .fallback_menu
                     .as_mut()
                     .map_or(super::PopupAction::Close, |menu| {
-                        menu.draw(ui, &mut cx.keys)
+                        menu.draw(ui, &mut cx.keys, cx.instance)
                     });
             }
             if let Some(def) = crate::adapters::ui::popup::defs::find(cx.id) {

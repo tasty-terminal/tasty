@@ -7,6 +7,7 @@
 
 mod fallback;
 mod history;
+mod submenu;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
@@ -343,6 +344,9 @@ const MENU_GAP: LogicalPx = LogicalPx(18.0);
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     stage(ui, theme, StageVariant::Wrap, |ui| {
         fallback::draw(ui, theme);
+    });
+    stage(ui, theme, StageVariant::Wrap, |ui| {
+        submenu::draw(ui, theme);
     });
     // 시안 메뉴 폭 220 은 테두리·안쪽 여백을 포함한 바깥 폭이다.
     let menu_w =

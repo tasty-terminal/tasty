@@ -67,6 +67,10 @@ fn popovers_id() -> egui::Id {
     egui::Id::new("tasty.webview_overlay.popovers")
 }
 
+fn menu_boxes_id() -> egui::Id {
+    egui::Id::new("tasty.webview_overlay.menu_boxes")
+}
+
 /// 이번 프레임에 보이는 불투명 모드 페이지 영역(egui 논리 좌표). 비우면 모든 상자가 원래 모양이다.
 pub fn set_opaque_pages(ctx: &egui::Context, pages: Vec<egui::Rect>) {
     ctx.data_mut(|d| d.insert_temp(pages_id(), pages));
@@ -101,7 +105,35 @@ pub struct PopoverRecord {
 
 /// 프레임 시작에 지운다. 그 프레임에 그린 드롭다운만 남아야 한다.
 pub fn clear_frame_popovers(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.insert_temp(popovers_id(), Vec::<PopoverRecord>::new()));
+    ctx.data_mut(|d| {
+        d.insert_temp(popovers_id(), Vec::<PopoverRecord>::new());
+        d.insert_temp(menu_boxes_id(), Vec::<PopoverRecord>::new());
+    });
+}
+
+/// 이번 프레임에 그린 메뉴의 하위 상자 하나를 기록한다. egui 팝업이 아니므로 열린 팝업 목록에 없다.
+pub fn record_menu_box(
+    ctx: &egui::Context,
+    parent: egui::LayerId,
+    layer: egui::LayerId,
+    edge: BoxEdge,
+) {
+    ctx.data_mut(|d| {
+        let list = d.get_temp_mut_or_default::<Vec<PopoverRecord>>(menu_boxes_id());
+        // egui가 한 프레임에 본문을 두 번 그리면 마지막 기록만 남긴다.
+        list.retain(|r| r.layer != layer);
+        list.push(PopoverRecord {
+            layer,
+            parent,
+            edge,
+        });
+    });
+}
+
+/// 이번 프레임에 그린 메뉴의 하위 상자. 영역은 `Memory::area_rect(layer.id)` 로 읽는다.
+pub fn frame_menu_boxes(ctx: &egui::Context) -> Vec<PopoverRecord> {
+    ctx.data(|d| d.get_temp::<Vec<PopoverRecord>>(menu_boxes_id()))
+        .unwrap_or_default()
 }
 
 /// 이번 프레임에 팝오버 래퍼가 그린 드롭다운. 영역은 `Memory::area_rect(layer.id)` 로 읽는다.

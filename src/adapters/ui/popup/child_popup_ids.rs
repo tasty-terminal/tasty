@@ -47,8 +47,8 @@ pub(super) fn retain(ctx: &egui::Context, open: impl Fn(PopupInstanceId) -> bool
     });
 }
 
-/// `instance`의 등록 자식(rect 등록부와 이 목록)의 egui popup id. 자식 팝업은 그 id의 Foreground Area로 그려진다.
-pub(super) fn child_layer_ids(ctx: &egui::Context, instance: PopupInstanceId) -> Vec<egui::Id> {
+/// `instance`의 등록 자식(rect 등록부와 이 목록)의 egui popup id.
+fn child_ids(ctx: &egui::Context, instance: PopupInstanceId) -> Vec<egui::Id> {
     let overlay = super::child_overlay_registry_id();
     ctx.memory(|m| {
         let rects = m
@@ -72,11 +72,21 @@ pub(super) fn child_layer_ids(ctx: &egui::Context, instance: PopupInstanceId) ->
     })
 }
 
-/// `instance`의 등록 자식 팝업 가운데 지금 egui 에서 열린 것이 있는지. 사각형만 남은 등록은 열림이 아니다. Esc 중앙
-/// 단계의 (c)와 하위 화면 갈래가 본문 전에 같은 값으로 읽는다(앞 패스 끝의 열림이다).
+/// `instance`의 등록 자식이 그려진 Foreground Area의 id. 자식 팝업은 egui popup id가 Area id이고, 마지막 패스에 그린
+/// 하위 메뉴 상자(`menu_boxes`)는 얕은 상자부터 그 뒤에 온다.
+pub(super) fn child_layer_ids(ctx: &egui::Context, instance: PopupInstanceId) -> Vec<egui::Id> {
+    let mut ids = child_ids(ctx, instance);
+    let boxes = super::menu_boxes::boxes(ctx, instance);
+    ids.extend(boxes.into_iter().map(|b| b.0));
+    ids
+}
+
+/// `instance`의 등록 자식 팝업 가운데 지금 egui 에서 열린 것이나 열린 하위 메뉴가 있는지. 사각형만 남은 등록은 열림이
+/// 아니다. Esc 중앙 단계의 (c)와 하위 화면 갈래가 본문 전에 같은 값으로 읽는다(앞 패스 끝의 열림이다).
 pub(crate) fn child_popup_open(ctx: &egui::Context, instance: PopupInstanceId) -> bool {
-    let ids = child_layer_ids(ctx, instance);
+    let ids = child_ids(ctx, instance);
     ctx.memory(|m| ids.iter().any(|id| m.is_popup_open(*id)))
+        || super::menu_boxes::submenu_open(ctx, instance)
 }
 
 #[cfg(test)]

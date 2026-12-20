@@ -336,15 +336,15 @@ fn scene_b(ui: &mut egui::Ui, th: &Theme, mode: Mode) {
 }
 
 /// 정본 C 예제의 Tools 메뉴 항목.
-const SCENE_C_BUILTIN: [&str; 8] = [
-    "command_palette.tools_menu_item",
-    "port_scanner.tools_menu_item",
-    "remote_tool.tools_menu_item",
-    "preset.tools.menu_item",
-    "tutorial.tools_menu_item",
-    "workflow_list.tools_menu_item",
-    "child_graph.tools_menu_item",
-    "filepicker.tools_menu_item",
+const SCENE_C_BUILTIN: [tools_menu::BuiltinRow; 8] = [
+    ("command_palette.tools_menu_item", &[]),
+    ("port_scanner.tools_menu_item", &[]),
+    ("remote_tool.tools_menu_item", &[]),
+    ("preset.tools.menu_item", &[]),
+    ("tutorial.tools_menu_item", &[]),
+    ("workflow_list.tools_menu_item", &[]),
+    ("child_graph.tools_menu_item", &[]),
+    ("filepicker.tools_menu_item", &[]),
 ];
 
 /// C — 배경을 어둡게 하지 않는 Tools 메뉴가 사이드바 | 페이지에 걸친다.
@@ -785,6 +785,18 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// 한 페이지의 도구 메뉴 예제끼리 위젯 ID가 겹치지 않는다.
+    #[test]
+    fn the_tools_menu_samples_do_not_share_widget_ids() {
+        let theme = tasty_themes::mocha_fallback();
+        let painted = paint(|ui| super::draw_tools(ui, &theme));
+        assert!(
+            painted.id_clashes().is_empty(),
+            "{:?}",
+            painted.id_clashes()
+        );
     }
 
     /// 메뉴 높이를 기억하지 못한 첫 프레임에도 메뉴 하단이 틀 아래 SCENE_C_MENU_BOTTOM 자리에

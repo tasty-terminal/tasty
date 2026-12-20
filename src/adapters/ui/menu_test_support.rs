@@ -41,6 +41,15 @@ pub(super) enum Kind {
 
 pub(super) const KINDS: [Kind; 2] = [Kind::Tools, Kind::Fallback];
 
+impl Kind {
+    fn popup(self) -> &'static str {
+        match self {
+            Self::Tools => "tools_menu",
+            Self::Fallback => fallback_menu::ID,
+        }
+    }
+}
+
 /// 창 입구에 온 사건.
 #[derive(Clone, Debug)]
 pub(super) enum Ev {
@@ -48,6 +57,9 @@ pub(super) enum Ev {
     /// 수식키 없는 글자 키. 창처럼 키 사건과 글자 사건이 함께 온다.
     Char(char),
     Escape,
+    /// 누르고 있어 되풀이된 Esc.
+    EscapeRepeat,
+    EscapeUp,
     Press(Pos2),
     Release(Pos2),
 }
@@ -63,7 +75,10 @@ impl HeldEvent for Ev {
         matches!(self, Self::Press(_) | Self::Release(_))
     }
     fn is_key(&self) -> bool {
-        matches!(self, Self::Key(..) | Self::Char(_) | Self::Escape)
+        matches!(
+            self,
+            Self::Key(..) | Self::Char(_) | Self::Escape | Self::EscapeRepeat | Self::EscapeUp
+        )
     }
     fn interrupts_await(&self) -> bool {
         matches!(self, Self::Press(_))
@@ -263,28 +278,35 @@ impl Window {
         let request = match kind {
             Kind::Tools => OpenRequest::new("tools_menu", PopupScope::Window).at(at),
             Kind::Fallback => {
-                let mut labels = tools_menu::builtin_labels();
-                let builtin = labels.len();
-                labels.extend(
-                    self.state
-                        .tool_registry
-                        .visible_items()
-                        .into_iter()
-                        .map(|item| item.label_i18n_key),
-                );
-                let mut items = Vec::new();
-                for (i, label) in labels.iter().enumerate() {
-                    if i == builtin {
-                        items.push(MenuItem::separator());
-                    }
-                    items.push(MenuItem::new(i as u32 + 1, label.clone()));
+                let mut labels: Vec<String> = Vec::new();
+                let mut item = |label: &str| {
+                    labels.push(label.to_owned());
+                    MenuItem::new(labels.len() as u32, label)
+                };
+                let mut items: Vec<MenuItem> = tools_menu::builtin_labels()
+                    .iter()
+                    .map(|(label, tools)| match tools.as_slice() {
+                        [] => item(label),
+                        tools => MenuItem::submenu(label, tools.iter().map(|t| item(t)).collect()),
+                    })
+                    .collect();
+                let plugins = self.state.tool_registry.visible_items();
+                if !plugins.is_empty() {
+                    items.push(MenuItem::separator());
                 }
-                let (menu, pos) = fallback_menu::Menu::new(&self.ctx, &items, at);
-                self.state.dialogs.fallback_menu = Some(menu);
+                items.extend(plugins.iter().map(|tool| item(&tool.label_i18n_key)));
                 self.labels = labels;
-                OpenRequest::new(fallback_menu::ID, PopupScope::Window).at(pos)
+                return self.open_items(&items, at);
             }
         };
+        self.open_popup(&request.focused());
+    }
+
+    /// `items`의 우클릭 메뉴를 연다. 그리지는 않는다.
+    pub(super) fn open_items(&mut self, items: &[MenuItem], at: Pos2) {
+        let (menu, pos) = fallback_menu::Menu::new(&self.ctx, items, at);
+        self.state.dialogs.fallback_menu = Some(menu);
+        let request = OpenRequest::new(fallback_menu::ID, PopupScope::Window).at(pos);
         self.open_popup(&request.focused());
     }
 
@@ -305,10 +327,25 @@ impl Window {
     }
 
     pub(super) fn menu_open(&self, kind: Kind) -> bool {
-        self.state.popups.is_open(match kind {
-            Kind::Tools => "tools_menu",
-            Kind::Fallback => fallback_menu::ID,
-        })
+        self.state.popups.is_open(kind.popup())
+    }
+
+    /// 열린 메뉴 팝업.
+    pub(super) fn popup(&self, kind: Kind) -> &crate::adapters::ui::popup::PopupState {
+        self.state
+            .popups
+            .entries_of(kind.popup())
+            .find(|popup| popup.open)
+            .expect("the menu is open")
+    }
+
+    /// 펼친 하위 상자. 테두리를 포함하고 얕은 상자부터다.
+    pub(super) fn submenus(&self, kind: Kind) -> Vec<Rect> {
+        let popup = self.popup(kind);
+        crate::adapters::ui::popup::menu_boxes::boxes(&self.ctx, popup.instance)
+            .into_iter()
+            .map(|(_, rect)| rect)
+            .collect()
     }
 
     /// 창 입구에 온 사건 하나.
@@ -361,6 +398,12 @@ impl Window {
             }
             Ev::Escape => {
                 self.input.escape(&self.ctx, &mut self.state, &read, true);
+            }
+            Ev::EscapeRepeat => {
+                self.input.escape_repeat(&self.ctx, &mut self.state, &read);
+            }
+            Ev::EscapeUp => {
+                self.input.escape(&self.ctx, &mut self.state, &read, false);
             }
             Ev::Press(pos) => self.input.press(&mut self.state, &read, pos),
             Ev::Release(pos) => self.input.queue_mut().push(Event::PointerButton {
@@ -487,6 +530,52 @@ impl Window {
         self.settle();
     }
 
+    /// 창이 OS 포커스를 잃는다. 그 뒤의 뗌은 오지 않는다.
+    pub(super) fn lose_focus(&mut self) {
+        let releases = self.state.release_on_window_focus(false);
+        self.input.queue_mut().extend(releases);
+        self.dirty = true;
+        self.settle();
+    }
+
+    /// 모달이 열린다. 모달이 열린 동안의 뗌은 오지 않는다.
+    pub(super) fn enter_modal(&mut self) {
+        let releases = self.state.release_on_modal_entry();
+        self.input.queue_mut().extend(releases);
+        self.dirty = true;
+        self.settle();
+    }
+
+    /// 키 포커스가 이 메뉴에 있는지.
+    pub(super) fn menu_has_keys(&self, kind: Kind) -> bool {
+        self.state
+            .popups
+            .is_instance_focused(self.popup(kind).instance)
+    }
+
+    /// 디버그 IPC가 답하는 하위 메뉴의 열림.
+    pub(super) fn child_open(&self, kind: Kind) -> bool {
+        let instances = self.state.popups.debug_instances(kind.popup());
+        instances[0]["child_open"] == true
+    }
+
+    /// 패스 하나를 그리고, 그 패스에 실제로 그린 하위 상자(WebView 덮개 대상)를 얕은 상자부터 돌려준다. 프레임 끝의
+    /// 레이어 순서도 창처럼 맞춘다.
+    pub(super) fn drawn_pass(&mut self) -> Vec<(egui::LayerId, Rect)> {
+        use crate::state::webview_overlay::{TargetKind, begin_frame, end_frame};
+        begin_frame(&self.ctx, &mut self.state.webview_overlay);
+        self.pass();
+        end_frame(&self.ctx, &mut self.state.webview_overlay);
+        crate::adapters::ui::popup::order_drawn_popups(&self.ctx, &self.state);
+        self.state
+            .webview_overlay
+            .targets
+            .iter()
+            .filter(|target| target.kind == TargetKind::Dropdown)
+            .map(|target| (target.layer, target.rect))
+            .collect()
+    }
+
     /// 포인터를 옮긴다.
     pub(super) fn point(&mut self, pos: Pos2) {
         self.input.queue_mut().push(Event::PointerMoved(pos));
@@ -586,6 +675,8 @@ fn rows(shapes: &[egui::Shape]) -> Vec<(String, Rect)> {
     let mut rows: Vec<_> = shapes
         .iter()
         .filter_map(|s| match s {
+            // 시험 창에는 이미지 로더가 없어 egui가 아이콘 자리에 이 글자를 그린다.
+            egui::Shape::Text(t) if t.galley.text() == "⚠" => None,
             egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
             _ => None,
         })
@@ -610,4 +701,42 @@ fn active(shapes: &[egui::Shape]) -> Option<String> {
         .into_iter()
         .find(|(_, rect)| marked.contains(rect.center()))
         .map(|(label, _)| label)
+}
+
+/// 하위 메뉴를 펼친 우클릭 메뉴 창.
+pub(crate) struct OpenSubmenu {
+    window: Window,
+    /// 테두리를 포함한 본 상자와 하위 상자.
+    pub(crate) menu: Rect,
+    pub(crate) submenu: Rect,
+}
+
+impl OpenSubmenu {
+    pub(crate) fn new() -> Self {
+        let mut window = Window::new(&[]);
+        let items = [
+            MenuItem::submenu(
+                crate::i18n::t("display_window.list_title"),
+                vec![MenuItem::new(11, crate::i18n::t("display_window.new"))],
+            ),
+            MenuItem::new(1, crate::i18n::t("command_palette.tools_menu_item")),
+        ];
+        window.open_items(&items, AT);
+        window.passes(FADE_IN_PASSES);
+        window.run([key(Key::ArrowDown), key(Key::ArrowRight)]);
+        window.pass();
+        let border = crate::theme::theme().border_width.value();
+        Self {
+            menu: window.popup(Kind::Fallback).popup_rect().expand(border),
+            submenu: window.submenus(Kind::Fallback)[0],
+            window,
+        }
+    }
+
+    /// 이 자리의 누름을 메뉴가 받는지.
+    pub(crate) fn takes(&self, pos: Pos2) -> bool {
+        self.window
+            .popup(Kind::Fallback)
+            .takes_pointer_at(&self.window.ctx, None, pos)
+    }
 }

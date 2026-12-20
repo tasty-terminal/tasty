@@ -14,7 +14,7 @@ const TOOLS: [&str; 3] = ["One", "Two", "Three"];
 fn the_first_tab_after_opening_moves_the_mark_once_and_the_menu_keeps_the_keys() {
     let mut failed = Vec::new();
     for kind in KINDS {
-        for (first, expected) in [(key(Key::Tab), 0), (BACK_TAB, 14)] {
+        for (first, expected) in [(key(Key::Tab), 0), (BACK_TAB, 13)] {
             for drawn in 0..3 {
                 for focus in [None, Some(BEHIND[0]), Some(BEHIND[1])] {
                     let mut w = Window::new(&TOOLS);

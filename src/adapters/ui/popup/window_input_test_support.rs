@@ -223,15 +223,51 @@ impl WindowInput {
             repeat: false,
             modifiers,
         };
+        self.escape_event(ctx, state, engine, event, false)
+    }
+
+    /// 누르고 있어 되풀이된 수식키 없는 Esc 하나. egui-winit 처럼 반복이 아닌 사건을 싣고, 창처럼 OS 의 반복 값을 뒤에
+    /// 싣는다(`note_os_repeat`).
+    pub(crate) fn escape_repeat(
+        &mut self,
+        ctx: &egui::Context,
+        state: &mut RequestContext,
+        engine: &crate::runtime::engine_read::EngineRead<'_>,
+    ) -> bool {
+        let event = egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: Some(egui::Key::Escape),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.escape_event(ctx, state, engine, event, true)
+    }
+
+    fn escape_event(
+        &mut self,
+        ctx: &egui::Context,
+        state: &mut RequestContext,
+        engine: &crate::runtime::engine_read::EngineRead<'_>,
+        event: egui::Event,
+        os_repeat: bool,
+    ) -> bool {
+        use crate::adapters::ui::popup::body_keys;
+        let pressed = body_keys::is_escape_press(&event);
         let decision = self.settle(state, engine, &event, false);
         self.last_escape_decision = decision;
         let bare = is_bare_escape_event(&event, self.held_super());
-        self.escape_fed = state.window_feeds_key(decision, false, true).is_some();
+        let fed = state.window_feeds_key(decision, false, true);
+        let fed = state.pair_key_release(Some((egui::Key::Escape, pressed)), fed);
+        self.escape_fed = fed.is_some();
         state.mark_escape_segment(self.escape_fed, bare);
         if self.escape_fed {
             self.queue.push(event);
         } else if !pressed {
             state.popups.note_unfed_escape_release();
+        }
+        if bare && self.escape_fed {
+            body_keys::note_os_repeat(&mut self.queue, os_repeat);
         }
         bare && state.apply_escape_decision(
             decision,

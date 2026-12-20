@@ -16,8 +16,17 @@ use crate::state::command_target::CommandTarget;
 use crate::theme;
 use tasty_ui_widgets::{MenuBody, MenuBodyItem, MenuBodyRow, MenuMark};
 
-/// Built-in tool entries that are not contributed by any plugin.
-/// `action` 으로 popup / 별도 winit 윈도우 오픈을 구분한다.
+/// 메뉴의 최상위에 보이는 내장 행 하나. 플러그인이 기여하지 않는다.
+enum BuiltinEntry {
+    Tool(BuiltinTool),
+    /// 하위 메뉴로 여는 묶음. 누르면 펼치기만 한다.
+    Group {
+        label_key: &'static str,
+        tools: &'static [BuiltinTool],
+    },
+}
+
+/// 내장 도구 하나. `action` 으로 popup / 별도 winit 윈도우 오픈을 구분한다.
 struct BuiltinTool {
     label_key: &'static str,
     action: BuiltinAction,
@@ -47,11 +56,7 @@ pub(crate) enum WindowKind {
     Setup,
 }
 
-const BUILTIN_TOOLS: &[BuiltinTool] = &[
-    BuiltinTool {
-        label_key: "command_palette.tools_menu_item",
-        action: BuiltinAction::Popup(super::popup::command_palette::COMMAND_PALETTE_POPUP_ID),
-    },
+const DISPLAY_WINDOW_TOOLS: &[BuiltinTool] = &[
     BuiltinTool {
         label_key: "display_window.new",
         action: BuiltinAction::NewDisplay,
@@ -60,44 +65,55 @@ const BUILTIN_TOOLS: &[BuiltinTool] = &[
         label_key: "display_window.list_menu_item",
         action: BuiltinAction::Popup(super::popup::display_windows::ID),
     },
-    BuiltinTool {
+];
+
+const BUILTIN_TOOLS: &[BuiltinEntry] = &[
+    BuiltinEntry::Tool(BuiltinTool {
+        label_key: "command_palette.tools_menu_item",
+        action: BuiltinAction::Popup(super::popup::command_palette::COMMAND_PALETTE_POPUP_ID),
+    }),
+    BuiltinEntry::Group {
+        label_key: "display_window.list_title",
+        tools: DISPLAY_WINDOW_TOOLS,
+    },
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "port_scanner.tools_menu_item",
         action: BuiltinAction::Popup(super::popup::port_scanner::PORT_SCANNER_POPUP_ID),
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "remote_tool.tools_menu_item",
         action: BuiltinAction::Popup(super::popup::remote_tool::REMOTE_TOOL_POPUP_ID),
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "preset.tools.menu_item",
         action: BuiltinAction::Window(WindowKind::Preset),
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "setup.tools_menu_item",
         action: BuiltinAction::Window(WindowKind::Setup),
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "tutorial.tools_menu_item",
         action: BuiltinAction::Popup(
             crate::adapters::ui::tutorial::topic_popup::TUTORIAL_TOPICS_POPUP_ID,
         ),
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "workflow_list.tools_menu_item",
         action: BuiltinAction::WorkspacePopup(super::popup::workflow_list::WORKFLOW_LIST_POPUP_ID),
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "child_graph.tools_menu_item",
         action: BuiltinAction::ChildGraph,
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "filepicker.tools_menu_item",
         action: BuiltinAction::FilePicker,
-    },
-    BuiltinTool {
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
         label_key: "screenshot_queue.menu_item",
         action: BuiltinAction::Popup(super::capture_queue::ID),
-    },
+    }),
 ];
 
 pub(crate) enum ToolChoice {
@@ -164,12 +180,19 @@ fn open_tool_popup(state: &mut MainViewState, id: &'static str, scope: popup::Po
     );
 }
 
-/// 내장 도구의 라벨.
+/// 내장 행의 라벨과, 묶음이면 그 하위 도구의 라벨.
 #[cfg(all(test, feature = "gui"))]
-pub(crate) fn builtin_labels() -> Vec<String> {
+pub(crate) fn builtin_labels() -> Vec<(String, Vec<String>)> {
+    let label = |key| t(key).to_owned();
     BUILTIN_TOOLS
         .iter()
-        .map(|entry| t(entry.label_key).to_owned())
+        .map(|entry| match entry {
+            BuiltinEntry::Tool(tool) => (label(tool.label_key), Vec::new()),
+            BuiltinEntry::Group { label_key, tools } => (
+                label(label_key),
+                tools.iter().map(|tool| label(tool.label_key)).collect(),
+            ),
+        })
         .collect()
 }
 
@@ -184,6 +207,8 @@ struct ToolRow {
     id: egui::Id,
     label: String,
     enabled: bool,
+    /// 묶음이면 하위 메뉴의 행.
+    tools: Option<Vec<ToolRow>>,
 }
 
 /// 도구의 고유 이름. 메뉴가 열린 동안 목록이 바뀌어도 활성 행과 누른 행을 이 이름으로 다시 찾는다.
@@ -194,54 +219,81 @@ enum ToolName<'a> {
     Plugin(&'a str),
 }
 
+impl ToolRow {
+    fn builtin(label_key: &'static str, tools: Option<&[BuiltinTool]>) -> Self {
+        Self {
+            id: egui::Id::new(ToolName::Builtin(label_key)),
+            label: t(label_key).to_owned(),
+            enabled: true,
+            tools: tools.map(|tools| {
+                tools
+                    .iter()
+                    .map(|tool| Self::builtin(tool.label_key, None))
+                    .collect()
+            }),
+        }
+    }
+
+    fn item(&self) -> MenuBodyItem<'_> {
+        MenuBodyItem::Row(MenuBodyRow {
+            id: Some(self.id),
+            label: &self.label,
+            keys: Vec::new(),
+            icon: None,
+            enabled: self.enabled,
+            tooltip: None,
+            submenu: self
+                .tools
+                .as_ref()
+                .map(|tools| tools.iter().map(Self::item).collect()),
+        })
+    }
+}
+
 impl ToolRows {
     fn new(registry: &ToolRegistry, target: Option<CommandSurfaceTarget>) -> Self {
         let plugins = registry.visible_items();
         let rows = BUILTIN_TOOLS
             .iter()
-            .map(|entry| ToolRow {
-                id: egui::Id::new(ToolName::Builtin(entry.label_key)),
-                label: t(entry.label_key).to_owned(),
-                enabled: true,
+            .map(|entry| match entry {
+                BuiltinEntry::Tool(tool) => ToolRow::builtin(tool.label_key, None),
+                BuiltinEntry::Group { label_key, tools } => {
+                    ToolRow::builtin(label_key, Some(*tools))
+                }
             })
             .chain(plugins.iter().map(|item| ToolRow {
                 id: egui::Id::new(ToolName::Plugin(&item.key)),
                 label: crate::adapters::ui::label_or_raw_key(&item.label_i18n_key),
                 enabled: tool_action_block(registry, &item.action, target).is_none(),
+                tools: None,
             }))
             .collect();
         Self { rows, plugins }
     }
 
     fn items(&self) -> Vec<MenuBodyItem<'_>> {
-        let mut items: Vec<_> = self
-            .rows
-            .iter()
-            .map(|row| {
-                MenuBodyItem::Row(MenuBodyRow {
-                    id: Some(row.id),
-                    label: &row.label,
-                    keys: Vec::new(),
-                    icon: None,
-                    enabled: row.enabled,
-                    tooltip: None,
-                })
-            })
-            .collect();
+        let mut items: Vec<_> = self.rows.iter().map(ToolRow::item).collect();
         if !self.plugins.is_empty() && !BUILTIN_TOOLS.is_empty() {
             items.insert(BUILTIN_TOOLS.len(), MenuBodyItem::Separator);
         }
         items
     }
 
-    /// [`Self::items`]의 `row`번째 행이 고르는 도구.
-    fn choice(&self, row: usize) -> Option<ToolChoice> {
+    /// [`Self::items`]에서 단계마다의 줄 번호 `path`가 고르는 도구.
+    fn choice(&self, path: &[usize]) -> Option<ToolChoice> {
+        let (&row, deeper) = path.split_first()?;
         if let Some(entry) = BUILTIN_TOOLS.get(row) {
-            return Some(ToolChoice::Builtin(entry.action));
+            let tool = match (entry, deeper) {
+                (BuiltinEntry::Tool(tool), []) => tool,
+                (BuiltinEntry::Group { tools, .. }, [row]) => tools.get(*row)?,
+                _ => return None,
+            };
+            return Some(ToolChoice::Builtin(tool.action));
         }
         let separator = usize::from(!BUILTIN_TOOLS.is_empty());
         self.plugins
             .get(row.checked_sub(BUILTIN_TOOLS.len() + separator)?)
+            .filter(|_| deeper.is_empty())
             .cloned()
             .map(ToolChoice::Plugin)
     }
@@ -258,10 +310,12 @@ pub(crate) fn draw_tools_menu(
     target: Option<CommandSurfaceTarget>,
     payload: &mut PopupPayload,
     keys: &mut popup::keys::PopupKeys,
+    instance: popup::PopupInstanceId,
 ) -> PopupChoice<ToolChoice> {
     let th = theme::theme();
     let rows = ToolRows::new(registry, target);
-    let measured = rows.size(ui.ctx(), super::sidebar::tools::room(ui.ctx()).size());
+    let room = super::sidebar::tools::room(ui.ctx());
+    let measured = rows.size(ui.ctx(), room.size());
     if !matches!(payload, PopupPayload::ToolsMenu { .. }) {
         *payload = PopupPayload::ToolsMenu {
             size: egui::Vec2::ZERO,
@@ -275,10 +329,10 @@ pub(crate) fn draw_tools_menu(
         *size = measured;
         ui.ctx().request_repaint();
     }
-    let presses = super::menu_keys::take(keys);
-    MenuBody::tools(&th, &rows.items())
-        .show(ui, &th, mark, &presses)
-        .and_then(|row| rows.choice(row))
+    let items = rows.items();
+    let body = MenuBody::tools(&th, &items);
+    super::menu_keys::show(ui, &body, room, mark, keys, instance)
+        .and_then(|path| rows.choice(&path))
         .map_or(PopupChoice::Stay, PopupChoice::Submit)
 }
 
@@ -296,6 +350,7 @@ pub(crate) fn draw_for_test(
         target.surface,
         cx.payload,
         &mut cx.keys,
+        cx.instance,
     )
     .finish(|choice| choice.apply(state, engine, &target))
 }
@@ -690,7 +745,7 @@ pub fn tools_menu_size(_state: &MainViewState, payload: &PopupPayload) -> egui::
     }
 }
 
-/// 등록할 때와 아직 재지 않았을 때의 크기. 하한 폭에 본체 항목만 쌓은 높이다.
+/// 등록할 때와 아직 재지 않았을 때의 크기. 하한 폭에 본체의 최상위 항목만 쌓은 높이다.
 pub fn tools_menu_default_size() -> egui::Vec2 {
     let th = theme::theme();
     let ring = popup::content_margin().scaled(2.0);
@@ -713,12 +768,76 @@ mod row_tests {
         let list = gallery
             .split_once("const BUILTIN:")
             .and_then(|(_, rest)| rest.split_once("= ["))
-            .and_then(|(_, rest)| rest.split_once("];"))
+            .and_then(|(_, rest)| rest.split_once("\n];"))
             .expect("the gallery lists its built-in tools")
             .0;
-        let shown: Vec<_> = list.split('"').skip(1).step_by(2).collect();
-        let app: Vec<_> = BUILTIN_TOOLS.iter().map(|tool| tool.label_key).collect();
+        let shown = list.replace(char::is_whitespace, "");
+        let shown = shown.replace(",]", "]").replace(",)", ")");
+        let app: String = BUILTIN_TOOLS
+            .iter()
+            .map(|entry| {
+                let (key, tools) = match entry {
+                    BuiltinEntry::Tool(tool) => (tool.label_key, &[][..]),
+                    BuiltinEntry::Group { label_key, tools } => (*label_key, *tools),
+                };
+                let tools: Vec<_> = tools
+                    .iter()
+                    .map(|tool| format!("{:?}", tool.label_key))
+                    .collect();
+                format!("({key:?},&[{}]),", tools.join(","))
+            })
+            .collect();
         assert_eq!(shown, app);
+    }
+
+    /// 묶음은 명령 팔레트 바로 다음에 있고, 하위에는 새 디스플레이 윈도우와 그 목록이 이 순서로만 있다.
+    #[test]
+    fn the_display_window_tools_are_only_under_their_parent() {
+        crate::i18n::init("en");
+        let rows = ToolRows::new(&ToolRegistry::default(), None);
+        let labels = |rows: &[ToolRow]| -> Vec<String> {
+            rows.iter().map(|row| row.label.clone()).collect()
+        };
+        let top = labels(&rows.rows);
+        assert_eq!(
+            top[..3],
+            ["Command palette…", "Display windows", "Listening ports…"]
+        );
+        let tools = rows.rows[1].tools.as_deref().expect("a parent");
+        let tools = labels(tools);
+        assert_eq!(tools, ["New display window", "Display windows…"]);
+        assert!(!top.iter().any(|label| tools.contains(label)), "{top:?}");
+        assert!(rows.choice(&[1]).is_none(), "the parent runs nothing");
+        assert!(matches!(
+            rows.choice(&[1, 0]),
+            Some(ToolChoice::Builtin(BuiltinAction::NewDisplay))
+        ));
+        assert!(matches!(
+            rows.choice(&[1, 1]),
+            Some(ToolChoice::Builtin(BuiltinAction::Popup(id)))
+                if id == super::popup::display_windows::ID
+        ));
+        assert!(rows.choice(&[1, 2]).is_none());
+        assert!(rows.choice(&[0, 0]).is_none(), "a tool holds no tools");
+        assert!(matches!(
+            rows.choice(&[2]),
+            Some(ToolChoice::Builtin(BuiltinAction::Popup(id)))
+                if id == super::popup::port_scanner::PORT_SCANNER_POPUP_ID
+        ));
+    }
+
+    /// 본 상자의 크기는 최상위 행만으로 정한다.
+    #[test]
+    fn the_menu_is_as_tall_as_its_top_rows() {
+        let ctx = egui::Context::default();
+        let _output = ctx.run(egui::RawInput::default(), |_| {});
+        let rows = ToolRows::new(&ToolRegistry::default(), None);
+        let size = rows.size(&ctx, egui::Vec2::INFINITY);
+        let th = theme::theme();
+        let top = th.menu_item_height().value() * BUILTIN_TOOLS.len() as f32
+            + th.popup_content_margin().value() * 2.0;
+        assert_eq!(size.y, top);
+        assert_eq!(tools_menu_default_size().y, top);
     }
 
     /// 행 번호는 구분선을 건너 플러그인 도구로 이어진다.
@@ -735,25 +854,25 @@ mod row_tests {
         );
         let rows = ToolRows::new(&registry, None);
         let n = BUILTIN_TOOLS.len();
-        let plugin = |row| match rows.choice(row) {
+        let plugin = |row| match rows.choice(&[row]) {
             Some(ToolChoice::Plugin(item)) => Some(item.key),
             _ => None,
         };
         assert_eq!(rows.items().len(), n + 3);
         assert!(matches!(
-            rows.choice(n - 1),
+            rows.choice(&[n - 1]),
             Some(ToolChoice::Builtin(BuiltinAction::Popup(id))) if id == super::super::capture_queue::ID
         ));
-        assert!(rows.choice(n).is_none(), "the separator chooses nothing");
+        assert!(rows.choice(&[n]).is_none(), "the separator chooses nothing");
         assert_eq!(plugin(n + 1).as_deref(), Some("com.example/one"));
         assert_eq!(plugin(n + 2).as_deref(), Some("com.example/two"));
-        assert!(rows.choice(n + 3).is_none());
+        assert!(rows.choice(&[n + 3]).is_none());
     }
 
     /// 플러그인 항목의 이름이 내장 항목의 이름과 같은 글자여도 다른 행이다.
     #[test]
     fn a_plugin_tool_named_like_a_built_in_one_is_another_row() {
-        let label = BUILTIN_TOOLS[0].label_key;
+        let label = "command_palette.tools_menu_item";
         let mut item = command_item(
             "a",
             "b",

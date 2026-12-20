@@ -217,34 +217,110 @@ pub fn region_sym(ui: &mut egui::Ui, x: LogicalPx, y: LogicalPx, add: impl FnOnc
     );
 }
 
-/// 공용 메뉴 본문을 `size`(테두리 제외)로 그린다. 카드 안에서 부른다. `active`는 처음 활성인 행이고, 그 뒤에는
-/// 포인터가 옮긴다. 갤러리 예제는 키를 받지 않는다.
+/// 메뉴 예제의 처음 모습. 그 뒤에는 포인터가 옮긴다. 갤러리 예제는 키를 받지 않는다.
+#[derive(Clone, Copy, Default)]
+pub struct MenuStart<'a> {
+    /// 단계마다 활성 행의 번호.
+    pub path: &'a [usize],
+    /// 열린 하위 메뉴 수.
+    pub open: usize,
+}
+
+/// 공용 메뉴 본문을 `size`(테두리 제외)로 그린다. 카드 안에서 부른다. 하위 메뉴는 보이는 자리 안에 펼친다.
 pub fn menu_body(
     ui: &mut egui::Ui,
     theme: &Theme,
     body: &tasty_ui_widgets::MenuBody<'_>,
     size: egui::Vec2,
-    active: Option<usize>,
+    start: MenuStart<'_>,
+) {
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let clip = ui.clip_rect();
+    let room = tasty_ui_widgets::MenuRoom { rect: clip, clip };
+    menu_body_at(ui, theme, body, rect, room, start);
+}
+
+fn menu_body_at(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    body: &tasty_ui_widgets::MenuBody<'_>,
+    rect: egui::Rect,
+    room: tasty_ui_widgets::MenuRoom,
+    start: MenuStart<'_>,
 ) {
     use tasty_ui_widgets::MenuMark;
     let ring = theme.popup_content_margin().value();
-    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     let mut inner = ui.new_child(
         egui::UiBuilder::new()
-            .id_salt("menu_body")
+            // 행 ID는 본문 ID에서 나온다. 같은 메뉴를 그린 예제끼리 ID가 겹치지 않게 한다.
+            .id_salt(("menu_body", ui.next_auto_id()))
             .max_rect(rect.shrink(ring))
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     let key = inner.id().with("mark");
-    let mut mark = ui.data(|d| d.get_temp::<MenuMark>(key)).unwrap_or_else(|| {
-        active.map_or_else(
-            || MenuMark::new(ui.ctx()),
-            |row| MenuMark::at(ui.ctx(), row),
-        )
-    });
+    let mut mark = ui
+        .data(|d| d.get_temp::<MenuMark>(key))
+        .unwrap_or_else(|| MenuMark::at(ui.ctx(), start.path, start.open));
     // 예제의 행을 눌러도 실행할 일이 없다.
-    let _chosen = body.show(&mut inner, theme, &mut mark, &[]);
-    ui.data_mut(|d| d.insert_temp(key, mark));
+    let _chosen = body.show(&mut inner, theme, room, &mut mark, &[]);
+    // egui는 잘린 자리에서 스크롤 위치를 잘못 잰다. 페이지를 스크롤해 다 보일 때까지는 처음 모습으로 다시 그린다.
+    if room.clip.contains_rect(room.rect) {
+        ui.data_mut(|d| d.insert_temp(key, mark));
+    }
+}
+
+/// 메뉴가 열린 창의 모서리.
+#[derive(Clone, Copy)]
+pub enum MenuCorner {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// 창 하나와 그 안에 열린 메뉴. 하위 메뉴가 창 안에서 어느 쪽에 펼쳐지는지 보인다.
+pub struct MenuWindow<'a> {
+    pub caption: &'a str,
+    pub size: egui::Vec2,
+    /// 메뉴가 창 가장자리에서 비우는 폭.
+    pub margin: LogicalPx,
+    pub corner: MenuCorner,
+    pub start: MenuStart<'a>,
+}
+
+impl MenuWindow<'_> {
+    pub fn show(&self, ui: &mut egui::Ui, theme: &Theme, body: &tasty_ui_widgets::MenuBody<'_>) {
+        ui.vertical(|ui| {
+            ui.set_max_width(self.size.x);
+            ui.label(self.caption);
+            let (window, _) = ui.allocate_exact_size(self.size, egui::Sense::hover());
+            let clip = window.intersect(ui.clip_rect());
+            let painter = ui.painter().with_clip_rect(clip);
+            painter.rect(
+                window,
+                theme.corner_radius.value(),
+                theme.bg_panel().to_egui(),
+                egui::Stroke::new(theme.border_width.value(), theme.border_default().to_egui()),
+                egui::StrokeKind::Inside,
+            );
+            let room = window.shrink(self.margin.value());
+            let border = theme.border_width.value();
+            let outer = body.size(ui.ctx(), theme, room.size()) + egui::Vec2::splat(border * 2.0);
+            // 시안의 누른 자리는 창 모서리에서 16만큼 안쪽이다.
+            let free = window.shrink(self.margin.value().max(theme.spacing_lg.value()));
+            let at = match self.corner {
+                MenuCorner::TopLeft => free.min,
+                MenuCorner::TopRight => free.right_top() - egui::vec2(outer.x, 0.0),
+                MenuCorner::BottomLeft => free.left_bottom() - egui::vec2(0.0, outer.y),
+                MenuCorner::BottomRight => free.max - outer,
+            };
+            let at = at.min(room.max - outer).max(room.min);
+            let rect = egui::Rect::from_min_size(at, outer);
+            tasty_ui_widgets::paint_menu_box(&painter, theme, rect, BoxEdge::NORMAL);
+            let room = tasty_ui_widgets::MenuRoom { rect: room, clip };
+            menu_body_at(ui, theme, body, rect.shrink(border), room, self.start);
+        });
+    }
 }
 
 /// 전체 폭 1px separator (모달 region 구분선 — border-bottom).

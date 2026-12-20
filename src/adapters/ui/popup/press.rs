@@ -33,6 +33,18 @@ pub(crate) fn block_pointer(ctx: &egui::Context, id: egui::Id, rect: egui::Rect)
 }
 
 impl PopupState {
+    /// `pos`가 이 팝업의 상자(테두리 포함)나 그 자식 드롭다운·하위 메뉴 안인지. 그 자리의 누름은 바깥 누름이 아니다.
+    pub(crate) fn takes_pointer_at(
+        &self,
+        ctx: &egui::Context,
+        draw_ctx: Option<&LayoutContext>,
+        pos: egui::Pos2,
+    ) -> bool {
+        self.input_rect(draw_ctx, ctx.screen_rect())
+            .is_some_and(|rect| rect.contains(pos))
+            || super::child_overlay_hit(ctx, self.instance, pos)
+    }
+
     /// 이 팝업이 덮는 사각형. 덮지 않는 팝업은 `None`이다. 배치 범위 사각형이 없으면(창 범위) 화면이다.
     pub(crate) fn cover_rect(
         &self,
@@ -125,7 +137,7 @@ impl PopupManager {
         let mut focus_to: Option<(PopupInstanceId, u64)> = None;
         for &i in open_indices {
             let popup = &self.popups[i];
-            if super::child_overlay_hit(ctx, popup.instance, press.pos) {
+            if popup.takes_pointer_at(ctx, draw_ctx, press.pos) {
                 continue;
             }
             // 더보기 버튼에서 시작한 클릭은 버튼이 직접 토글한다. 누름에 먼저 닫으면 뗄 때 다시 열린다.

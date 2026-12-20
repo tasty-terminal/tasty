@@ -14,10 +14,11 @@
 
 ### 두 출처
 
-- **빌트인 항목** (`BUILTIN_TOOLS`, 플러그인 무관 — 12개, 아래 순서):
+- **빌트인 항목** (`BUILTIN_TOOLS`, 플러그인 무관 — 최상위 11행, 아래 순서):
   - Command palette → 명령 팔레트 popup
-  - New display window → 새 디스플레이 창
-  - Display windows → 디스플레이 창 목록 popup
+  - Display windows → 하위 메뉴만 연다
+    - New display window → 새 디스플레이 창
+    - Display windows… → 디스플레이 창 목록 popup
   - Listening ports → 리스닝 포트 popup
   - Remote connections → 원격 접속 popup
   - Presets → 레이아웃 프리셋 창
@@ -31,7 +32,7 @@
 
 ### 레이아웃 / 크기
 
-빌트인 섹션 + (둘 다 있으면 구분선) + 플러그인 섹션. 메뉴 크기는 **현재 등록된 항목으로 매 프레임 다시 잰다**(`tools_menu::measure`). 높이는 위아래 안쪽 여백 `popup-content-margin` 둘, 행 높이 `menu-item-height` × 항목 수, 구분선 여백의 합이며 여분을 더하지 않는다. 그래서 위아래 여백이 같다. 높이가 자리를 넘으면 그 자리 높이로 자르고 행을 스크롤하며, 스크롤바 폭을 더한 뒤 폭의 하한·상한을 적용한다.
+빌트인 섹션 + (둘 다 있으면 구분선) + 플러그인 섹션. 메뉴 크기는 **현재 등록된 항목으로 매 프레임 다시 잰다**(`tools_menu::measure`). 높이는 위아래 안쪽 여백 `popup-content-margin` 둘, 행 높이 `menu-item-height` × 최상위 항목 수, 구분선 여백의 합이며 여분을 더하지 않는다. 그래서 위아래 여백이 같다. 높이가 자리를 넘으면 그 자리 높이로 자르고 행을 스크롤하며, 스크롤바 폭을 더한 뒤 폭의 하한·상한을 적용한다.
 
 ### 항목 실행 (`run_tool`)
 
@@ -44,7 +45,7 @@
 ## 인터페이스
 
 - **사용자**: 사이드바 또는 상·하 바의 도구 버튼 클릭 → 메뉴 표시, 항목 클릭 → 실행.
-- **키보드**: ↓·Tab 은 다음 항목, ↑·Shift+Tab 은 앞 항목을 고른다. 비활성 항목은 건너뛰고, 끝에서는 반대쪽 끝으로 이어진다. Enter·Space 는 고른 항목을 실행하며, 키를 누르고 있어 생긴 반복 입력은 실행하지 않는다. 고른 항목이 스크롤 밖이면 항목 전체가 보일 만큼만 스크롤한다. 고른 항목이 전혀 보이지 않을 때 Enter·Space 는 그 항목을 보여 주기만 한다.
+- **키보드**: ↓·Tab 은 다음 항목, ↑·Shift+Tab 은 앞 항목을 고른다. 비활성 항목은 건너뛰고, 끝에서는 반대쪽 끝으로 이어진다. Enter·Space 는 고른 항목을 실행하며, 키를 누르고 있어 생긴 반복 입력은 실행하지 않는다. 고른 항목이 스크롤 밖이면 항목 전체가 보일 만큼만 스크롤한다. 고른 항목이 전혀 보이지 않을 때 Enter·Space 는 그 항목을 보여 주기만 한다. → 와 Enter·Space 는 하위 메뉴를 열고 들어가며 ← 와 첫 Esc 는 하위 메뉴를 접는다. 하위 메뉴의 자세한 규칙은 [직접 그리는 메뉴](../../dev-guide/context-menu.md#하위-메뉴의-펼침)에 있다.
 - **포인터**: 포인터를 활성 항목 위로 움직이면 그 항목이 골라진다. 키와 포인터가 고르는 항목은 하나다. 메뉴가 멈춰 있는 포인터 아래에서 열리거나 스크롤되면 고른 항목은 그대로다.
 - **각 항목은 그 기능으로 연결**:
   - Command palette → [`features/command-palette/`](../command-palette/index.md)
@@ -67,7 +68,9 @@
 
 ## Acceptance Criteria
 
-- 사이드바 도구 버튼 클릭 시 빌트인 12개(Command palette / New display window / Display windows / Listening ports / Remote connections / Presets / Setup / Tutorial / Workflows / Open child graph / Open File / Screenshot queue)가 이 순서로 표시된다.
+- 사이드바 도구 버튼 클릭 시 빌트인 최상위 11개(Command palette / Display windows / Listening ports / Remote connections / Presets / Setup / Tutorial / Workflows / Open child graph / Open File / Screenshot queue)가 이 순서로 표시된다.
+- Given 열린 메뉴 When Display windows에 포인터를 두거나 그 행을 누른다 Then 옆에 New display window와 Display windows…가 이 순서로 펼쳐지고, 창이나 목록은 열리지 않는다. 두 항목은 최상위에 없다.
+- Given 하위 메뉴가 열린 메뉴 When Esc를 누른다 Then 하위 메뉴만 접히고 Display windows가 골라진다. 다음 Esc가 메뉴를 닫는다.
 - Given 상단바의 Tools 항목 When 누른다 Then 메뉴가 항목 아래에 항목 왼쪽 끝을 맞춰 열린다. 하단바에서는 항목 위에 열리고, 위쪽 자리가 모자라면 항목 아래에 열린다.
 - Given 상단바에서 연 메뉴 When 그 상단바를 접거나 그 바의 위젯 목록을 바꾼다 Then 메뉴가 닫힌다.
 - 활성 플러그인이 `[[contributes.tool]]` 로 선언한 항목이 빌트인 아래 구분선과 함께 추가된다.
@@ -76,12 +79,12 @@
 - Given 키로 고른 항목이 있는 메뉴 When 포인터를 다른 활성 항목 위로 움직인다 Then 그 항목이 골라지고 앞서 고른 항목의 배경은 사라진다.
 - Given 고른 항목이 있는 메뉴 When 다른 플러그인 항목이 추가·제거되어 자리가 바뀐다 Then 같은 항목이 골라진 채 남고 Enter 는 그 항목을 실행한다. 고른 항목이 사라지거나 비활성이 되면 아무것도 골라지지 않고, 다음 ↓·↑ 는 처음 연 메뉴처럼 첫 항목·마지막 항목을 고른다.
 - Given 항목을 누르고 있는 메뉴 When 떼기 전에 목록이 바뀐다 Then 누른 항목이 아닌 다른 항목은 실행되지 않는다.
-- 등록 항목 수에 따라 메뉴 높이가 달라진다.
+- 최상위 항목 수에 따라 메뉴 높이가 달라진다. 하위 메뉴의 항목은 본 상자의 폭·높이·스크롤에 들어가지 않는다.
 - 메뉴 폭은 가장 넓은 항목 라벨에 행 패딩(`menu-item-padding-x` 양쪽), 안쪽 고리(`popup-content-margin` 양쪽), 테두리를 더한 값이다. 테두리를 포함해 `tools-menu-min-width`(160)보다 좁아지지 않고 `tools-menu-max-width`(240)보다 넓어지지 않는다.
 - 상한에 걸린 라벨은 끝을 말줄임표로 줄인다. 번역 라벨도 언어별 폭 없이 같은 규칙으로 맞춘다.
-- 항목 행은 공용 MenuItem(`menu-item-height` 28, 행 사이 간격 0)이다. 글자는 `menu-item-fg`(text-secondary)이고 고른 항목 하나만 `surface-active` 배경(`menu-item-radius`)과 `menu-item-fg-hover`(text-on-active) 글자로 그린다. 호버 배경은 따로 없다.
+- 항목 행은 공용 MenuItem(`menu-item-height` 28, 행 사이 간격 0)이다. 글자는 `menu-item-fg`(text-secondary)이고 고른 항목 하나만 `surface-active` 배경(`menu-item-radius`)과 `menu-item-fg-hover`(text-on-active) 글자로 그린다. 호버 배경은 따로 없다. 예외로 고른 항목이 하위 메뉴 안에 있으면 그 하위 메뉴를 연 항목이 `menu-item-bg-hover` 배경을 유지한다.
 
-> GUI 메뉴라 시각 검증은 스크린샷, 항목 등록/실행은 `debug.tool.list`/`debug.tool.invoke`(debug IPC)로 검증 가능.
+> GUI 메뉴라 시각 검증은 스크린샷으로 한다. `debug.tool.list`/`debug.tool.invoke`(debug IPC)는 플러그인 항목만 다룬다. 빌트인 항목과 하위 메뉴는 메뉴를 열어 포인터와 키보드로 확인한다.
 
 ## 구현
 
@@ -122,11 +125,10 @@
 ```
 ┌─────────────────────────┐
 │ Command palette…         │  → command-palette
-│ New display window       │  → 디스플레이 창
-│ Display windows…         │  → 디스플레이 창 목록
-│ Listening ports…         │  → listening-ports
-│ Remote connections…      │  → remote_tool
-│ Presets                  │  → preset
+│ Display windows        › │  → 하위 메뉴 ┌─────────────────────┐
+│ Listening ports…         │              │ New display window  │  → 디스플레이 창
+│ Remote connections…      │              │ Display windows…    │  → 디스플레이 창 목록
+│ Presets                  │              └─────────────────────┘
 │ Setup…                   │  → 설정 마법사
 │ Tutorial…                │  → tutorial
 │ Workflows                │  → workflow-list (workspace 스코프)
@@ -143,7 +145,9 @@
 
 - **빌트인 항목** (각 → 해당 기능):
   - **Command palette** — 명령 팔레트를 연다. → [`features/command-palette/`](../command-palette/index.md)
-  - **New display window** — 새 디스플레이 창을 연다. **Display windows** — 디스플레이 창 목록을 연다. → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
+  - **Display windows** — 하위 메뉴를 연다. 오른쪽 끝에 꺾쇠가 있다. → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
+    - **New display window** — 새 디스플레이 창을 연다.
+    - **Display windows…** — 디스플레이 창 목록을 연다.
   - **Listening ports** — 리스닝 포트 뷰어를 연다. → [`features/listening-ports/`](../listening-ports/index.md)
   - **Remote connections** — 원격 접속 도구를 연다. → [`features/remote-profiles/`](../remote-profiles/index.md)
   - **Presets** — 레이아웃 프리셋 창을 연다. → [`features/layout-presets/`](../layout-presets/index.md)

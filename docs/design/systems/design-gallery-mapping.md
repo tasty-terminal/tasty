@@ -223,8 +223,8 @@ kind 소스로 쓴다. 설정 화면(`draw_settings_detail`)도 같은 캐시 �
 **갤러리 vs 본체 차이**: 본체 컨텍스트 메뉴는 OS native(`show_context_menu`)라 같은 함수를 호출할 수 없다.
 갤러리 `sidebar-context-menu`는 시안의 대상별 여섯 메뉴를 공용 메뉴 항목으로 옮긴 정적 사본이다. 시안과
 본체 모두 "카테고리로 이동"이 하위 메뉴를 여는 부모이고, 현재 카테고리를 뺀 대상 카테고리는 그 하위
-메뉴에만 있다. 대상이 없으면 부모가 비활성으로 남는다. 다만 GTK 메뉴를 열 수 없는 Linux 환경에서는 본체가
-직접 그리는 메뉴가 비활성 머리글과 평면 대상 목록을 보인다([하위 메뉴](../../dev-guide/context-menu.md#하위-메뉴)).
+메뉴에만 있다. 대상이 없으면 부모가 비활성으로 남는다. GTK 메뉴를 열 수 없는 Linux 환경에서 본체가 직접
+그리는 메뉴도 같은 항목을 [하위 메뉴로 펼친다](../../dev-guide/context-menu.md#하위-메뉴의-펼침).
 OS 메뉴에서는 펼침과 배치를 OS가 맡으므로 갤러리의 펼친 모습(`widgets/menu_submenu.rs`)은 행 구성만
 보인다. 나머지는 Theme 토큰으로 시각만 재현하며 상태(접힘/빈 카테고리/검증 에러)는
 mock 데이터로 주입한다. 앵커 메뉴 팝업(Tools 메뉴·컨텍스트 메뉴 예제)의 틀은 메뉴
@@ -385,8 +385,9 @@ crate 쪽 view 가 **소유하지 않는 것**(=본체 wrapper 잔류): `egui::A
 | 디자인 원본 | 본체 view | 갤러리 specimen |
 |---|---|---|
 | `overlays/search_bar.jsx` (CSS 셸 360×38 · Input 높이 28, 배율 1) | `src/adapters/ui/search_bar.rs::draw_search_bar` | `search_bar` (Overlays) |
-| `overlays/tools_menu.jsx` (내용 폭, `tools-menu-min-width` 160 ~ `tools-menu-max-width` 240) | `src/adapters/ui/tools_menu.rs::draw_tools_menu`(공용 본문 `MenuBody::tools`) | `tools_menu` (Overlays) |
+| `overlays/tools_menu.jsx` (내용 폭, `tools-menu-min-width` 160 ~ `tools-menu-max-width` 240) | `src/adapters/ui/tools_menu.rs::draw_tools_menu`(공용 본문 `MenuBody::tools`) | `tools_menu` (Overlays). 둘째 무대는 `tools-menu-submenu-parent`·`-row`·`-left`·`-narrow`다 |
 | `overlays/fallback_menu.jsx` (내용 폭, `fallback-menu-min-width` 160 ~ `fallback-menu-max-width` 320) | `src/adapters/ui/fallback_menu.rs`(공용 본문 `MenuBody::context`) | `explorer-context` (Overlays) 맨 위 표본 (`explorer_context_menu/fallback.rs`) |
+| `gallery/overlays-popups/menu-body.jsx` 하위 메뉴의 부모 행·펼친 상자·왼쪽·아래·스크롤·좁은 창·긴 이름 | 같은 공용 본문 `MenuBody`(`tasty-ui-widgets/src/menu_body/submenu.rs`·`mark.rs`) | `explorer-context` (Overlays) 둘째 표본 (`explorer_context_menu/submenu.rs`). 앱의 워크스페이스 메뉴에서 행 일부만 옮겼다 |
 | `overlays/command_palette.jsx` (`palette-width` 540, × UI 배율) | `src/adapters/ui/popup/command_palette.rs::draw_command_palette_view` | `command_palette` (Overlays "Command palette") |
 | `gallery/overlays-dialogs/index.jsx` §`convert` · kit `info_modal.jsx` `ConvertSurfacePopup` (`convert-popup-width` 240 × ui_scale) | `src/adapters/ui/popup/convert.rs::draw_convert_view`(공용 `menu_item_kbd` 행 — 끝에 단축키 키캡) | `convert` · `convert-shortcut` · `convert-narrow` (Overlays "Convert surface", `components/convert.rs::draw`·`draw_shortcut`·`draw_narrow`) |
 | `gallery/overlays-dialogs/index.jsx` §`filehandler` (420px · 프레임은 `gallery/parts/overlay-frames.jsx` `FileHandlerFrame`) | `src/adapters/ui/popup/file_handler_picker.rs::draw_file_handler_picker_view` | `file_handler_picker` (Overlays "File handler picker", `components/file_handler_picker.rs::draw`) |

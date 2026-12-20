@@ -52,18 +52,18 @@ fn more_menu() -> Vec<Line> {
 }
 
 /// 설명, 항목, 처음 활성인 행.
-type Sample = (&'static str, fn() -> Vec<Line>, Option<usize>);
+type Sample = (&'static str, fn() -> Vec<Line>, &'static [usize]);
 
 const SAMPLES: [Sample; 2] = [
     (
         "Explorer file menu · active: Show in File Manager",
         file_menu,
-        Some(8),
+        &[8],
     ),
     (
         "Explorer more menu · disabled rows · reason on hover",
         more_menu,
-        None,
+        &[],
     ),
 ];
 
@@ -77,7 +77,11 @@ pub(super) fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 let body = MenuBody::context(theme, &items);
                 let size = body.size(ui.ctx(), theme, egui::Vec2::INFINITY);
                 kit::frame_card_menu_edge(ui, theme, LogicalPx(size.x), BoxEdge::NORMAL, |ui| {
-                    kit::menu_body(ui, theme, &body, size, active);
+                    let start = kit::MenuStart {
+                        path: active,
+                        open: 0,
+                    };
+                    kit::menu_body(ui, theme, &body, size, start);
                 });
             });
         });
@@ -120,6 +124,7 @@ impl Drawn {
             }),
             enabled: tooltip.is_none(),
             tooltip,
+            submenu: None,
         })
     }
 }
@@ -177,7 +182,7 @@ mod tests {
                 "Show in enclosing folder|".into(),
             ]
         );
-        let active = SAMPLES[0].2.expect("an active row");
+        let active = SAMPLES[0].2[0];
         assert!(matches!(
             file_menu()[active],
             Line::Icon(_, label) if label == t("explorer.context_menu.reveal_files")

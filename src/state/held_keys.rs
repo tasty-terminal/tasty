@@ -13,7 +13,10 @@
 //!   (끝 목적지가 터미널·egui-mesh·attach mesh) 뗌도 창 egui 로 보내지 않는다. 터미널은 누름만 받고, mesh 에는 창이
 //!   그 누름을 받은 surface 로 뗌을 따로 보낸다(`MainView::release_mesh_key`). 뗌은 그 키의 기록을 지운다.
 //! - OS 포커스 상실과 모달 진입은 뗌 사건을 기다리지 않고 그 자리에서 남은 눌림을 모두 푸는 뗌을 egui 입력 끝에 싣고
-//!   표를 비운다. Escape 는 Esc 몫의 기록(`PopupManager::note_unfed_escape_release`)이 맡아 이 표에 넣지 않는다.
+//!   표를 비운다.
+//! - Escape 는 누름 노드를 적지 않고 게이트 결과도 바꾸지 않는다. egui 로 가지 않은 뗌은 Esc 몫의 기록
+//!   (`PopupManager::note_unfed_escape_release`)이 맡는다. 이 표에는 egui 에 실은 누름이 남아 있는지만 두어, 뗌이 오지
+//!   않을 때(포커스 상실·모달 진입) 다른 키와 함께 푼다.
 
 use super::MainViewState;
 use crate::adapters::ui::input::key_nodes::KeyDecision;
@@ -68,32 +71,36 @@ struct HeldPress {
 
 /// 창의 누름 표(모듈 머리).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct HeldPresses(Vec<HeldPress>);
+pub(crate) struct HeldPresses {
+    keys: Vec<HeldPress>,
+    /// egui 에 실은 Escape 누름의 뗌이 아직 오지 않았다.
+    escape: bool,
+}
 
 impl HeldPresses {
     fn at(&self, key: egui::Key) -> Option<usize> {
-        self.0.iter().position(|p| p.key == key)
+        self.keys.iter().position(|p| p.key == key)
     }
 
     fn entry(&mut self, key: egui::Key) -> &mut HeldPress {
         let at = match self.at(key) {
             Some(at) => at,
             None => {
-                self.0.push(HeldPress {
+                self.keys.push(HeldPress {
                     key,
                     node: None,
                     egui: false,
                 });
-                self.0.len() - 1
+                self.keys.len() - 1
             }
         };
-        &mut self.0[at]
+        &mut self.keys[at]
     }
 
     /// 지금 표의 누름 노드(시험).
     #[cfg(test)]
     pub(crate) fn node_of(&self, key: egui::Key) -> Option<PressNode> {
-        self.0.iter().find(|p| p.key == key)?.node
+        self.keys.iter().find(|p| p.key == key)?.node
     }
 }
 
@@ -115,7 +122,7 @@ impl MainViewState {
             KeyPhase::Release => return (decision, HeldRoute::Fresh),
             KeyPhase::Press => {
                 if let Some(at) = self.held_presses.at(key) {
-                    self.held_presses.0[at].node = None;
+                    self.held_presses.keys[at].node = None;
                 }
                 return (decision, HeldRoute::Fresh);
             }
@@ -124,7 +131,7 @@ impl MainViewState {
         let Some(node) = self
             .held_presses
             .at(key)
-            .and_then(|at| self.held_presses.0[at].node)
+            .and_then(|at| self.held_presses.keys[at].node)
         else {
             return (decision, HeldRoute::Fresh);
         };
@@ -213,7 +220,7 @@ impl MainViewState {
         core: &CoreState,
         key: egui::Key,
     ) -> Option<PopupNode> {
-        let held = self.held_presses.0.get(self.held_presses.at(key)?)?;
+        let held = self.held_presses.keys.get(self.held_presses.at(key)?)?;
         let PressNode::Popup { node, key } = held.node? else {
             return None;
         };
@@ -259,9 +266,13 @@ impl MainViewState {
         key: Option<(egui::Key, bool)>,
         fed: Option<bool>,
     ) -> Option<bool> {
-        let Some((key, pressed)) = key.filter(|(key, _)| *key != egui::Key::Escape) else {
+        let Some((key, pressed)) = key else {
             return fed;
         };
+        if key == egui::Key::Escape {
+            self.held_presses.escape = pressed && (fed.is_some() || self.held_presses.escape);
+            return fed;
+        }
         if pressed {
             if fed.is_some() {
                 self.held_presses.entry(key).egui = true;
@@ -269,7 +280,7 @@ impl MainViewState {
             return fed;
         }
         let at = self.held_presses.at(key)?;
-        let held = self.held_presses.0.swap_remove(at);
+        let held = self.held_presses.keys.swap_remove(at);
         held.egui.then(|| fed.unwrap_or(false))
     }
 
@@ -288,11 +299,14 @@ impl MainViewState {
     }
 
     fn take_held_key_releases(&mut self) -> Vec<egui::Event> {
-        std::mem::take(&mut self.held_presses.0)
+        let held = std::mem::take(&mut self.held_presses);
+        held.keys
             .into_iter()
             .filter(|held| held.egui)
-            .map(|held| egui::Event::Key {
-                key: held.key,
+            .map(|held| held.key)
+            .chain(held.escape.then_some(egui::Key::Escape))
+            .map(|key| egui::Event::Key {
+                key,
                 physical_key: None,
                 pressed: false,
                 repeat: false,

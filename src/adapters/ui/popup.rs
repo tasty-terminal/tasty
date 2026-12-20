@@ -38,6 +38,7 @@ pub(crate) mod keys;
 #[path = "popup/level_filter_tests.rs"]
 mod level_filter_tests;
 mod lists;
+pub(crate) mod menu_boxes;
 pub(crate) mod occlusion;
 pub(crate) mod open_when;
 mod payload;
@@ -567,23 +568,22 @@ pub fn report_dropdown_overlay(
 /// `instance` 소유의 열린 자식 오버레이 사각형.
 fn child_overlay_rects(ctx: &egui::Context, instance: PopupInstanceId) -> Vec<egui::Rect> {
     let id = child_overlay_registry_id();
-    ctx.memory(|m| {
+    let mut rects: Vec<_> = ctx.memory(|m| {
         let map: ChildOverlayMap = m.data.get_temp(id).unwrap_or_default();
         map.iter()
             .filter(|((owner, _), _)| *owner == instance)
             .map(|(_, (_, rect))| *rect)
             .collect()
-    })
+    });
+    rects.extend(menu_boxes::boxes(ctx, instance).into_iter().map(|b| b.1));
+    rects
 }
 
 /// `instance` 소유의 자식 오버레이 중 `pos` 를 포함하는 것이 있는지 hit-test.
 fn child_overlay_hit(ctx: &egui::Context, instance: PopupInstanceId, pos: egui::Pos2) -> bool {
-    let id = child_overlay_registry_id();
-    ctx.memory(|m| {
-        let map: ChildOverlayMap = m.data.get_temp(id).unwrap_or_default();
-        map.iter()
-            .any(|((owner, _), (_, rect))| *owner == instance && rect.contains(pos))
-    })
+    child_overlay_rects(ctx, instance)
+        .iter()
+        .any(|rect| rect.contains(pos))
 }
 
 /// 등록부와 자식 팝업 id 목록에서 `open`이 거짓인 인스턴스의 항목을 지운다. 관리자가 그리기 첫머리에 자기 열린 인스턴스로 부른다.
@@ -599,6 +599,7 @@ fn retain_child_overlays(ctx: &egui::Context, open: impl Fn(PopupInstanceId) -> 
             }
         }
     });
+    menu_boxes::retain(ctx, &open);
     child_popup_ids::retain(ctx, open);
 }
 

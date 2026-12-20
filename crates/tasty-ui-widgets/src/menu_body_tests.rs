@@ -53,10 +53,27 @@ fn frame(
         |ctx| {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
-                .show(ctx, |ui| chosen = body.show(ui, &th, mark, presses));
+                .show(ctx, |ui| {
+                    let room = MenuRoom {
+                        rect: ctx.screen_rect(),
+                        clip: ctx.screen_rect(),
+                    };
+                    chosen = body.show(ui, &th, room, mark, presses);
+                });
         },
     );
+    let chosen = chosen.map(|path| {
+        assert_eq!(path.len(), 1, "a row of the first box");
+        path[0]
+    });
     (chosen, out.shapes)
+}
+
+/// 활성인 최상위 행의 번호.
+fn marked(body: &MenuBody<'_>, mark: &MenuMark) -> Option<usize> {
+    let path = body.marked(mark);
+    assert!(path.len() <= 1, "{path:?}");
+    path.first().copied()
 }
 
 fn labels(shapes: &[egui::epaint::ClippedShape]) -> Vec<(String, egui::Rect, usize)> {
@@ -108,7 +125,7 @@ fn the_keys_skip_rows_that_cannot_run_and_wrap_at_both_ends() {
             (PREVIOUS, 4),
         ] {
             let (chosen, _) = frame(&ctx, &body, &mut mark, ROOM, Vec::new(), &[press]);
-            assert_eq!((body.marked(&mark), chosen), (Some(row), None));
+            assert_eq!((marked(&body, &mark), chosen), (Some(row), None));
         }
     }
     let items = [MenuBodyItem::row("off", false), MenuBodyItem::Separator];
@@ -122,7 +139,7 @@ fn the_keys_skip_rows_that_cannot_run_and_wrap_at_both_ends() {
         Vec::new(),
         &[next(false), run(false)],
     );
-    assert_eq!(body.marked(&mark), None, "no row can run");
+    assert_eq!(marked(&body, &mark), None, "no row can run");
 }
 
 #[test]
@@ -143,15 +160,15 @@ fn only_a_fresh_press_runs_the_marked_row() {
 #[test]
 fn a_row_that_can_no_longer_run_loses_the_mark() {
     let (ctx, th) = (context(), theme());
-    let mut mark = MenuMark::at(&ctx, 1);
+    let mut mark = MenuMark::at(&ctx, &[1], 0);
     let items = mixed();
     let body = MenuBody::tools(&th, &items);
     frame(&ctx, &body, &mut mark, ROOM, Vec::new(), &[]);
-    assert_eq!(body.marked(&mark), Some(1));
+    assert_eq!(marked(&body, &mark), Some(1));
     let items = [MenuBodyItem::row("a", true), MenuBodyItem::row("b", false)];
     let body = MenuBody::tools(&th, &items);
     let (chosen, _) = frame(&ctx, &body, &mut mark, ROOM, Vec::new(), &[run(false)]);
-    assert_eq!((body.marked(&mark), chosen), (None, None));
+    assert_eq!((marked(&body, &mark), chosen), (None, None));
 }
 
 /// 움직인 포인터만 행을 활성으로 만들고, 행에는 활성 채움 하나만 그린다. 비활성 행과 구분선은 활성 행을 바꾸지 않는다.
@@ -171,7 +188,7 @@ fn a_moved_pointer_takes_the_mark_and_no_row_is_tinted_on_hover() {
     let mut mark = MenuMark::new(&ctx);
     for _ in 0..3 {
         let (_, shapes) = frame(&ctx, &body, &mut mark, ROOM, Vec::new(), &[]);
-        assert_eq!(body.marked(&mark), None, "a still pointer marks nothing");
+        assert_eq!(marked(&body, &mark), None, "a still pointer marks nothing");
         let hover = th.menu_item_bg_hover().to_egui_premultiplied();
         assert_eq!(fills(&shapes, hover), 0);
         assert_eq!(fills(&shapes, th.surface_active().to_egui()), 0);
@@ -184,13 +201,17 @@ fn a_moved_pointer_takes_the_mark_and_no_row_is_tinted_on_hover() {
         moved(at(1.0) + egui::vec2(1.0, 0.0)),
         &[],
     );
-    assert_eq!(body.marked(&mark), Some(1));
+    assert_eq!(marked(&body, &mark), Some(1));
     frame(&ctx, &body, &mut mark, ROOM, moved(at(2.0)), &[]);
-    assert_eq!(body.marked(&mark), Some(1), "a disabled row takes no mark");
+    assert_eq!(
+        marked(&body, &mark),
+        Some(1),
+        "a disabled row takes no mark"
+    );
     frame(&ctx, &body, &mut mark, ROOM, Vec::new(), &[next(false)]);
     let (_, shapes) = frame(&ctx, &body, &mut mark, ROOM, Vec::new(), &[]);
     assert_eq!(
-        body.marked(&mark),
+        marked(&body, &mark),
         Some(4),
         "the keys go on from the marked row"
     );
@@ -305,7 +326,7 @@ fn a_menu_taller_than_the_room_is_cut_to_it_and_scrolls_to_the_marked_row() {
             frame(&ctx, &body, &mut mark, inner, Vec::new(), &[]);
         }
         let (_, shapes) = frame(&ctx, &body, &mut mark, inner, Vec::new(), &[]);
-        assert_eq!(body.marked(&mark), Some(19));
+        assert_eq!(marked(&body, &mark), Some(19));
         let last = labels(&shapes).pop().expect("rows drawn").1;
         assert!(last.bottom() <= inner.y + 0.5, "{last:?} in {inner:?}");
         let (chosen, _) = frame(&ctx, &body, &mut mark, inner, Vec::new(), &[run(false)]);
@@ -321,7 +342,7 @@ fn a_run_press_shows_a_hidden_marked_row_before_running_it() {
     let items: Vec<_> = (0..20).map(|_| MenuBodyItem::row("row", true)).collect();
     let body = MenuBody::context(&th, &items);
     let size = egui::vec2(200.0, 120.0);
-    let mut mark = MenuMark::at(&ctx, 19);
+    let mut mark = MenuMark::at(&ctx, &[19], 0);
     let mut press =
         |presses: &[MenuPress]| frame(&ctx, &body, &mut mark, size, Vec::new(), presses).0;
     assert_eq!(press(&[]), None);
@@ -344,6 +365,7 @@ fn one_icon_aligns_every_label() {
                 icon: icon.then(|| -> MenuIconPainter<'static> { Box::new(|_, _, _| {}) }),
                 enabled: true,
                 tooltip: None,
+                submenu: None,
             }),
         ];
         let body = MenuBody::context(&th, &items);
@@ -375,6 +397,7 @@ fn named(names: &[&'static str]) -> Vec<MenuBodyItem<'static>> {
                 icon: None,
                 enabled: true,
                 tooltip: None,
+                submenu: None,
             })
         })
         .collect()
@@ -388,7 +411,7 @@ fn a_named_row_keeps_the_mark_where_it_moves_to() {
         let items = named(names);
         let body = MenuBody::tools(&th, &items);
         let (chosen, _) = frame(&ctx, &body, mark, ROOM, Vec::new(), presses);
-        (body.marked(mark), chosen)
+        (marked(&body, mark), chosen)
     };
     let mut mark = MenuMark::default();
     let steps = [next(false), next(false)];
@@ -455,11 +478,11 @@ fn a_list_with_separators_scrolls_to_the_marked_row_and_takes_a_click_below_them
         let mut shown = |presses: &[MenuPress], events: Vec<egui::Event>| {
             let (chosen, shapes) = frame(&ctx, &body, &mut mark, size, events, presses);
             let fill = th.surface_active().to_egui();
-            let marked = shapes.iter().find_map(|c| match &c.shape {
+            let rect = shapes.iter().find_map(|c| match &c.shape {
                 egui::Shape::Rect(r) if r.fill == fill => Some(r.rect),
                 _ => None,
             });
-            (chosen, body.marked(&mark), marked)
+            (chosen, marked(&body, &mark), rect)
         };
         let mut order: Vec<usize> = (0..items.len()).filter(|i| *i != 6 && *i != 13).collect();
         order.push(0);

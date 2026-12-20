@@ -105,6 +105,8 @@ pub(crate) struct PopupKeys {
     routed: bool,
     /// 창이 사건 시점에 수식키 없는 Esc 로 정해 이 인스턴스에 넘긴 Esc 가 이번 패스에 있는지(`body_keys::hand_escape`).
     handed_escape: bool,
+    /// 그 Esc 가 누르고 있어 되풀이된 것인지(`body_keys::PutEscape::repeated`).
+    escape_repeated: bool,
 }
 
 /// 판정한 키 누름 하나와 그 판정에 쓴 수식키.
@@ -133,6 +135,7 @@ impl PopupKeys {
             consumed: Vec::new(),
             routed: false,
             handed_escape: false,
+            escape_repeated: false,
         }
     }
 
@@ -143,8 +146,10 @@ impl PopupKeys {
     }
 
     /// 창이 이번 패스에 이 인스턴스로 넘긴 Esc 가 있는지 싣는다. 관리자가 본문을 부르기 전에 정한다.
-    pub(crate) fn with_handed_escape(mut self, handed: bool) -> Self {
+    /// `repeated`는 그 Esc 가 OS 의 자동 반복인지다.
+    pub(crate) fn with_handed_escape(mut self, handed: bool, repeated: bool) -> Self {
         self.handed_escape = handed;
+        self.escape_repeated = handed && repeated;
         self
     }
 
@@ -237,6 +242,11 @@ impl PopupKeys {
                     .iter()
                     .any(|e| self.basic_press(basic, e).is_some_and(|p| self.in_set(p)))
             })
+    }
+
+    /// 이번 패스에 넘어온 Esc가 누르고 있어 되풀이된 것인지. OS 사건의 반복 값이다.
+    pub(crate) fn escape_repeated(&self) -> bool {
+        self.escape_repeated
     }
 
     /// 기본 조작 누름 가운데 소비 집합 안의 것을 소비한다. 소비했으면 기록하고 참이다. 지운 누름 바로 뒤의

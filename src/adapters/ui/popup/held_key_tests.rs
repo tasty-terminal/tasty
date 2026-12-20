@@ -184,6 +184,39 @@ fn a_release_of_a_loaded_press_is_loaded_in_order() {
     );
 }
 
+/// egui 에 실은 Esc 누름도 포커스 상실과 모달 진입 때 뗌 하나로 풀린다. 터미널로 간 Esc 와 이미 뗀 Esc 는 풀 것이 없다.
+#[test]
+fn an_escape_pressed_in_egui_is_released_when_the_window_stops_seeing_it() {
+    let mut s = open_scene(|_| {});
+    for leave in [
+        |s: &mut Scene| s.state.release_on_window_focus(false),
+        |s: &mut Scene| s.state.release_on_modal_entry(),
+    ] {
+        for (pressed, fed, count) in [
+            (&[true][..], Some(true), 1),
+            (&[true, true][..], Some(true), 1),
+            (&[true][..], None, 0),
+            (&[true, false][..], Some(true), 0),
+        ] {
+            for pressed in pressed {
+                let passed = s.state.pair_key_release(Some((Key::Escape, *pressed)), fed);
+                assert_eq!(passed, fed, "the gate's answer for Escape stands");
+            }
+            let releases = leave(&mut s);
+            assert_eq!(releases.len(), count, "{pressed:?} {fed:?}");
+            assert!(releases.iter().all(|event| matches!(
+                event,
+                Event::Key {
+                    key: Key::Escape,
+                    pressed: false,
+                    ..
+                }
+            )));
+            assert!(leave(&mut s).is_empty(), "released once");
+        }
+    }
+}
+
 /// Given host 팝업이 받은 A 누름이 남아 있다, When 키 주인이 바뀐 뒤 A 를 떼면, Then 뗌은 egui 로 간다.
 #[test]
 fn a_host_press_release_still_goes_to_egui() {

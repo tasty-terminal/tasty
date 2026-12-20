@@ -27,9 +27,30 @@ fn flatten(shape: &egui::Shape, out: &mut Vec<egui::Shape>) {
     }
 }
 
+impl Painted {
+    /// 같은 ID를 쓴 위젯에 egui가 덧그린 경고.
+    pub(crate) fn id_clashes(&self) -> Vec<&str> {
+        self.texts
+            .iter()
+            .map(|t| t.text.as_str())
+            .filter(|text| text.contains("widget ID"))
+            .collect()
+    }
+
+    /// `text`와 같은 글자를 그린 수.
+    pub(crate) fn count(&self, text: &str) -> usize {
+        self.texts.iter().filter(|t| t.text == text).count()
+    }
+}
+
 /// `draw`를 두 번 그려(글꼴·글리프 텍스처가 자리 잡게) 둘째 프레임의 도형을 모은다.
 pub(crate) fn paint(draw: impl FnMut(&mut egui::Ui)) -> Painted {
     paint_frames(2, draw)
+}
+
+/// `draw`를 `passes`번 그려 마지막 프레임의 도형을 모은다.
+pub(crate) fn paint_passes(passes: usize, draw: impl FnMut(&mut egui::Ui)) -> Painted {
+    paint_frames(passes, draw)
 }
 
 /// 새 Context에서 한 프레임만 그려 그 도형을 모은다. 직전 프레임 기억 없이 보이는 첫 화면이다.

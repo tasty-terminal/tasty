@@ -232,7 +232,7 @@ impl MainView {
                     self.state
                         .popups
                         .get_mut(crate::adapters::ui::fallback_menu::ID)
-                        .is_some_and(|menu| menu.popup_rect().contains(pos))
+                        .is_some_and(|m| m.takes_pointer_at(&self.base.gpu.egui_ctx, None, pos))
                 });
         menu_dismiss_swallow_step(
             &mut self.menu_dismiss_swallow,
@@ -1622,6 +1622,35 @@ mod menu_dismiss_tests {
             MouseButton::Left
         ));
         assert!(sw.is_empty());
+    }
+
+    /// 우클릭 메뉴가 펼친 하위 상자 안의 클릭은 메뉴를 닫는 클릭이 아니다. 본 상자 밖이어도 메뉴가 받는다. 두 상자
+    /// 밖의 클릭은 누름과 뗌을 모두 삼킨다.
+    #[cfg(feature = "gui")]
+    #[test]
+    fn a_click_in_the_submenu_box_is_not_the_click_that_dismisses_the_menu() {
+        let open = crate::adapters::ui::menu_test_support::OpenSubmenu::new();
+        let beside = egui::pos2(open.submenu.right() - 4.0, open.submenu.center().y);
+        assert!(!open.menu.contains(beside), "the submenu box sticks out");
+        for (pos, swallowed) in [
+            (open.menu.center(), false),
+            (open.menu.left_top() + egui::vec2(0.5, 0.5), false),
+            (beside, false),
+            (open.submenu.right_bottom() - egui::vec2(0.5, 0.5), false),
+            (open.submenu.right_bottom() + egui::vec2(1.0, 1.0), true),
+            (open.menu.left_top() - egui::vec2(1.0, 1.0), true),
+        ] {
+            let mut sw = Vec::new();
+            let mut step = |menu_open, state| {
+                menu_dismiss_swallow_step(&mut sw, menu_open, state, MouseButton::Left)
+            };
+            let outside = !open.takes(pos);
+            let seen = [
+                step(outside, ElementState::Pressed),
+                step(CLOSED, ElementState::Released),
+            ];
+            assert_eq!(seen, [swallowed; 2], "{pos:?}");
+        }
     }
 
     #[test]

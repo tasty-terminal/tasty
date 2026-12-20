@@ -949,7 +949,7 @@ macOS는 주 표면의 불투명 경로를 쓰고 debug의 강제 투명 모드�
 |---|---|---|
 | `HostPopup` | `PopupManager::draw` | 보이는 non-passive host 팝업. 텍스트 입력 다이얼로그(이름 바꾸기)도 host 팝업이다. 포커스를 받지 않는다고 선언한 팝업(`keyboard: None`)은 제외한다([passive 팝업](popup.md#passive-팝업)) |
 | `PluginPopup` | `draw_prepared_plugin_popups` | plugin 팝업 셸. `keyboard: none`이면서 범위를 덮지 않고 바깥 클릭으로 닫히지 않는 팝업은 구멍으로 보이므로 제외한다(`PopupManager::plugin_cuts_webview_hole`). 오버레이는 같은 레이어의 직전·현재 영역을 합치고, 호스트 팝업의 히트 테스트는 이번 프레임 배치를 사용한다 |
-| `Dropdown` | 프레임 끝 `webview_overlay::end_frame` | 열린 egui 팝업 레이어(`popup_below_widget`·`ComboBox` 등)다. 팝오버 래퍼(`with_popover_frame`)가 연 드롭다운은 부모 레이어와 가장자리를 함께 기록한다 |
+| `Dropdown` | 프레임 끝 `webview_overlay::end_frame` | 열린 egui 팝업 레이어(`popup_below_widget`·`ComboBox` 등)다. 팝오버 래퍼(`with_popover_frame`)가 연 드롭다운은 부모 레이어와 가장자리를 함께 기록한다. 메뉴가 펼친 하위 상자는 egui 팝업이 아니므로 본문이 남긴 기록(`overlay_edge::frame_menu_boxes`)으로 더한다 |
 
 | 층 | 모드 적용 |
 |---|---|

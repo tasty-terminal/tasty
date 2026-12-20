@@ -28,6 +28,7 @@ impl PopupManager {
                     "rect": { "x": r.min.x, "y": r.min.y, "w": r.width(), "h": r.height() },
                     "focused": self.is_instance_focused(p.instance),
                     "passive": p.passive,
+                    "child_open": p.child_open,
                     "parent": self.parent_of(p).and_then(super::focus::PopupNode::host).map(|id| id.0),
                 })
             })

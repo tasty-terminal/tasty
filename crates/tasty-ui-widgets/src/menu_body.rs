@@ -2,8 +2,17 @@
 //! 함께 쓴다. 메뉴마다 다른 것은 폭 한계와 긴 라벨을 다루는 방식뿐이다([`MenuBody::tools`],
 //! [`MenuBody::context`]). 어디에 열지와 고른 뒤의 처리는 메뉴를 연 쪽이 정한다.
 //!
+//! 행은 하위 메뉴를 가질 수 있다. 하위 상자의 자리·그리기·포인터와 키도 여기서 처리하고, 깊이 제한은 없다.
+//!
 //! 키는 읽지 않는다. 팝업의 키를 가진 호스트가 판정한 누름([`MenuPress`])만 받는다.
 
+mod mark;
+mod submenu;
+
+pub use mark::MenuMark;
+pub use submenu::{MenuRoom, paint_menu_box};
+
+use mark::DrawnBox;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
@@ -30,6 +39,8 @@ pub struct MenuBodyRow<'a> {
     pub enabled: bool,
     /// 행에 포인터를 올리면 보이는 설명. 비활성인 이유를 알린다.
     pub tooltip: Option<&'a str>,
+    /// 하위 메뉴의 항목. 있으면 이 행은 하위 메뉴를 열기만 하고 선택되지 않는다. 비어 있으면 비활성으로 그린다.
+    pub submenu: Option<Vec<MenuBodyItem<'a>>>,
 }
 
 impl<'a> MenuBodyItem<'a> {
@@ -42,11 +53,33 @@ impl<'a> MenuBodyItem<'a> {
             icon: None,
             enabled,
             tooltip: None,
+            submenu: None,
         })
     }
 
+    /// `items`를 하위 메뉴로 여는 행.
+    pub fn parent(label: &'a str, items: Vec<Self>) -> Self {
+        match Self::row(label, true) {
+            Self::Row(row) => Self::Row(MenuBodyRow {
+                submenu: Some(items),
+                ..row
+            }),
+            Self::Separator => Self::Separator,
+        }
+    }
+
+    /// 활성으로 만들 수 있는지. 하위 항목이 없는 부모는 그럴 수 없다.
     fn enabled(&self) -> bool {
-        matches!(self, Self::Row(row) if row.enabled)
+        matches!(self, Self::Row(row)
+            if row.enabled && row.submenu.as_ref().is_none_or(|items| !items.is_empty()))
+    }
+
+    /// 이 행이 여는 하위 메뉴의 항목. 열 수 없으면 `None`이다.
+    fn opens(&self) -> Option<&[Self]> {
+        match self {
+            Self::Row(row) if self.enabled() => row.submenu.as_deref(),
+            _ => None,
+        }
     }
 }
 
@@ -55,7 +88,14 @@ impl<'a> MenuBodyItem<'a> {
 pub enum MenuStep {
     Next,
     Previous,
+    /// 활성 행을 실행한다. 부모면 하위 메뉴를 열고 들어간다.
     Run,
+    /// 활성 행이 부모면 하위 메뉴를 열고 들어간다.
+    Into,
+    /// 부모로 돌아가며 하위 메뉴를 접는다.
+    Back,
+    /// 가장 안쪽 하위 메뉴 하나를 접고 그 부모를 활성으로 둔다.
+    Fold,
 }
 
 /// 누름 하나. `repeat`는 키를 누르고 있어 되풀이된 누름이다.
@@ -65,41 +105,12 @@ pub struct MenuPress {
     pub repeat: bool,
 }
 
-/// 메뉴의 활성 행. 키와 포인터가 함께 옮기며 한 번에 한 행이다.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MenuMark {
-    /// 활성 행의 식별자([`MenuBodyRow::id`]).
-    row: Option<egui::Id>,
-    /// 마지막으로 본 포인터 자리. 여기서 움직여야 행을 활성으로 만든다.
-    pointer: Option<egui::Pos2>,
-    /// 마지막으로 그린 본문 높이.
-    height: Option<f32>,
-}
-
-impl MenuMark {
-    /// 활성 행이 없는 새 메뉴. 지금 포인터 아래에서 열려도 포인터가 움직이기 전에는 행을 활성으로 만들지 않는다.
-    pub fn new(ctx: &egui::Context) -> Self {
-        Self {
-            pointer: ctx.input(|i| i.pointer.latest_pos()),
-            ..Self::default()
-        }
-    }
-
-    /// 목록의 `row`번째 행이 활성인 상태로 시작한다. 식별자가 없는 행에만 쓴다.
-    pub fn at(ctx: &egui::Context, row: usize) -> Self {
-        Self {
-            row: Some(place_id(row)),
-            ..Self::new(ctx)
-        }
-    }
-}
-
 /// 식별자가 없는 행의 식별자. 목록에서의 자리다.
 fn place_id(row: usize) -> egui::Id {
     egui::Id::new(row)
 }
 
-/// 항목 목록과 그 메뉴의 폭 한계·라벨 규칙.
+/// 항목 목록과 그 메뉴의 폭 한계·라벨 규칙. 하위 메뉴도 같은 한계와 규칙을 쓴다.
 pub struct MenuBody<'a> {
     items: &'a [MenuBodyItem<'a>],
     min_width: LogicalPx,
@@ -147,10 +158,27 @@ impl<'a> MenuBody<'a> {
         }
     }
 
-    /// 활성 행의 번호. 그 식별자의 행이 이 목록에 없거나 고를 수 없으면 `None`이다.
-    pub fn marked(&self, mark: &MenuMark) -> Option<usize> {
-        let id = mark.row?;
+    /// 활성 행까지 단계마다의 줄 번호. 활성 행이 없으면 비어 있다.
+    pub fn marked(&self, mark: &MenuMark) -> Vec<usize> {
+        self.settle(&mut mark.clone())
+    }
+
+    /// 식별자가 `id`인 고를 수 있는 행의 번호.
+    fn find(&self, id: egui::Id) -> Option<usize> {
         (0..self.items.len()).find(|&i| self.items[i].enabled() && self.row_id(i) == Some(id))
+    }
+
+    /// 부모 행 `at`이 여는 목록. `at`이 비어 있으면 이 목록이다. 열 수 없는 행이 끼면 `None`이다.
+    fn list(&self, at: &[usize]) -> Option<Self> {
+        let mut items = self.items;
+        for &row in at {
+            items = items.get(row)?.opens()?;
+        }
+        Some(Self {
+            items,
+            icon_slot: any_icon(items),
+            ..*self
+        })
     }
 
     fn row<'r>(&self, row: &'r MenuBodyRow<'_>) -> MenuRow<'r> {
@@ -160,6 +188,8 @@ impl<'a> MenuBody<'a> {
             keys: &row.keys,
             icon_slot: self.icon_slot,
             wrap: self.wrap,
+            submenu: row.submenu.is_some(),
+            open: false,
         }
     }
 
@@ -205,70 +235,167 @@ impl<'a> MenuBody<'a> {
         egui::vec2((outer(bar) - border).max(1.0), max_height.max(1.0))
     }
 
-    /// 본문을 그리고 이번에 고른 행을 돌려준다. `ui`는 안쪽 여백을 뺀 본문 자리다. 행이 다 들어가지 않으면
-    /// 세로로 스크롤한다.
+    /// 본문과 열린 하위 메뉴를 그리고 이번에 고른 행을 단계마다의 줄 번호로 돌려준다. `ui`는 안쪽 여백을 뺀 본문 자리다.
+    /// 행이 다 들어가지 않으면 상자마다 세로로 스크롤한다. 하위 상자는 자기 레이어에 그리고 `room` 안에 놓는다.
     ///
     /// 활성 행이 하나도 보이지 않을 때 실행 누름은 그 행을 보여 주기만 한다. 되풀이된 실행 누름은 아무 일도 하지 않는다.
     pub fn show(
         &self,
         ui: &mut egui::Ui,
         th: &Theme,
+        room: MenuRoom,
         mark: &mut MenuMark,
         presses: &[MenuPress],
-    ) -> Option<usize> {
-        let input = self.apply(ui, mark, presses);
-        // 스크롤이 생기거나 없어지는 패스에도 행의 위젯 id가 같도록 바깥 `ui`에서 정한다.
-        let body = ui.id();
-        // 디자인처럼 행 사이 간격 없이 쌓는다.
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let fits = self.rows_height(ui.ctx(), th, ui.available_width())
-            <= ui.available_height() + ROUNDING.value();
-        if fits {
-            return self.draw_rows(ui, th, body, mark, input);
-        }
-        egui::ScrollArea::vertical()
-            .id_salt("menu_body_rows")
-            .auto_shrink([false, false])
-            .max_height(ui.available_height())
-            // 행 누름과 다투지 않게 끌어서 스크롤은 끈다.
-            .drag_to_scroll(false)
-            .show(ui, |ui| self.draw_rows(ui, th, body, mark, input))
-            .inner
-    }
+    ) -> Option<Vec<usize>> {
+        let ctx = ui.ctx().clone();
+        self.settle(mark);
+        let was = mark.path.clone();
+        let keyed = self.press(mark, presses);
+        let before = std::mem::take(&mut mark.drawn);
+        let at = self.settle(mark);
 
-    /// 누름과 포인터를 활성 행에 반영한다.
-    fn apply(&self, ui: &egui::Ui, mark: &mut MenuMark, presses: &[MenuPress]) -> Input {
-        let before = self.marked(mark);
-        let mut row = before;
-        let mut stepped = false;
-        let mut run = false;
-        for press in presses {
-            match press.step {
-                MenuStep::Run if press.repeat || row.is_none() => {}
-                MenuStep::Run => {
-                    run = true;
-                    break;
-                }
-                step => {
-                    row = self.step(row, step == MenuStep::Next);
-                    stepped = true;
-                }
+        let (ring, border) = (th.popup_content_margin().value(), th.border_width.value());
+        let root = ui.id();
+        let mut outer = ui.max_rect().expand(ring + border);
+        let mut row_top = outer.top();
+        let mut layer = ui.layer_id();
+        let mut chosen = None;
+        let mut drawn = Vec::with_capacity(mark.open + 1);
+        for level in 0..=mark.open {
+            let Some(list) = self.list(&at[..level]) else {
+                break;
+            };
+            let parent = mark.path[..level].to_vec();
+            let kept = mark.path.get(level).copied();
+            let last = before.get(level).filter(|last| last.parent == parent);
+            let marked = level + 1 == at.len();
+            let look = Look {
+                kept: at.get(level).copied(),
+                marked,
+                run: marked && keyed.run,
+                // 키가 옮겼거나, 지난번에 그린 뒤 활성 행이나 본문 높이가 바뀌었다.
+                reveal: keyed.reveal && marked
+                    || was.get(level) != mark.path.get(level)
+                    || last.map_or(level > 0, |last| last.kept != kept || last.marked != marked),
+                moved: last
+                    .is_some_and(|last| last.kept == kept && last.row != at.get(level).copied()),
+                offset: last.map_or(0.0, |last| last.offset),
+                height: last.map(|last| last.height),
+                // 다시 연 하위 상자는 맨 위부터 보인다.
+                from_top: level > 0 && last.is_none(),
+            };
+            let body = parent.iter().fold(root, |id, row| id.with(row));
+            let out = if level == 0 {
+                list.draw_box(ui, th, body, look)
+            } else {
+                let size = list.size(&ctx, th, room.rect.size()) + egui::Vec2::splat(border * 2.0);
+                let pos = submenu::place(outer, row_top, size, room.rect, ring, border);
+                outer = egui::Rect::from_min_size(pos, size);
+                let (own, out) = submenu::show(
+                    &ctx,
+                    th,
+                    body.with("submenu"),
+                    layer,
+                    outer,
+                    room.clip,
+                    |ui| list.draw_box(ui, th, body, look),
+                );
+                layer = own;
+                out
+            };
+            if out.ran {
+                chosen = Some(at.clone());
+            }
+            row_top = out.kept_top.unwrap_or(outer.top());
+            drawn.push(DrawnBox {
+                parent,
+                layer,
+                rect: outer,
+                height: out.height,
+                kept,
+                row: look.kept,
+                marked,
+                offset: out.offset,
+                scrolled: out.scrolled,
+                hidden: out.hidden,
+                hovered: out.hovered,
+                under: out.under,
+                clicked: out.clicked,
+            });
+        }
+        // 누른 상자의 레이어를 egui가 맨 위로 올린다. 하위 상자가 부모 위에 남게 다시 쌓는다.
+        if ctx.input(|i| i.pointer.any_pressed()) {
+            for drawn in &drawn[1..] {
+                ctx.move_to_top(drawn.layer);
             }
         }
-        mark.row = row.and_then(|i| self.row_id(i));
-        // 키를 누른 패스의 포인터 자리는 다음 이동의 기준일 뿐이다. 스크롤로 행이 포인터 아래에 와도 활성이 되지 않는다.
-        let pointer = ui.input(|i| i.pointer.latest_pos());
-        let moved = !stepped && !run && pointer.is_some() && pointer != mark.pointer;
-        mark.pointer = pointer;
-        let height = ui.available_height();
-        let resized = mark.height.is_some_and(|before| before != height);
-        mark.height = Some(height);
-        Input {
-            active: row,
-            run,
-            moved,
-            reveal: row != before || resized,
+        mark.drawn = drawn;
+        let (path, open) = (mark.path.clone(), mark.open);
+        let clicked = self.point(&ctx, mark, keyed.used);
+        if (&mark.path, mark.open) != (&path, open) {
+            ctx.request_repaint();
         }
+        clicked.or(chosen)
+    }
+
+    /// 상자 하나의 행을 그린다. 행이 다 들어가지 않으면 스크롤한다.
+    fn draw_box(&self, ui: &mut egui::Ui, th: &Theme, body: egui::Id, look: Look) -> DrawnRows {
+        // 디자인처럼 행 사이 간격 없이 쌓는다.
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let height = ui.available_height();
+        let look = Look {
+            reveal: look.reveal || look.height.is_some_and(|before| before != height),
+            ..look
+        };
+        let fits =
+            self.rows_height(ui.ctx(), th, ui.available_width()) <= height + ROUNDING.value();
+        let rows = if fits {
+            self.draw_rows(ui, th, body, look)
+        } else {
+            let mut area = egui::ScrollArea::vertical()
+                .id_salt("menu_body_rows")
+                .auto_shrink([false, false])
+                .max_height(height)
+                // 행 누름과 다투지 않게 끌어서 스크롤은 끈다.
+                .drag_to_scroll(false);
+            let mut start = look.offset;
+            if look.from_top {
+                start = 0.0;
+                area = area.vertical_scroll_offset(start);
+            } else if let Some(row) = look.kept.filter(|_| look.moved) {
+                let bar = ui.spacing().scroll.allocated_width();
+                let width = ui.available_width() - bar;
+                let span = self.row_span(ui.ctx(), th, width, row);
+                start = scroll_to(span, start, height);
+                area = area.vertical_scroll_offset(start);
+            }
+            // 스크롤 자리는 자기 위의 휠만 쓰고, 쓴 휠을 입력에서 지운다.
+            let wheel = |ui: &egui::Ui| ui.input(|i| i.smooth_scroll_delta);
+            let before = wheel(ui);
+            let out = area.show(ui, |ui| self.draw_rows(ui, th, body, look));
+            let offset = out.state.offset.y;
+            // egui는 포인터가 스크롤바를 누르고 있거나 뗀 패스에 자리를 다시 정한다. 끌기가 되기 전에도 그렇다.
+            let bar = ui.ctx().read_response(out.id.with(VERTICAL));
+            let on_bar = bar.is_some_and(|bar| bar.interact_pointer_pos().is_some());
+            DrawnRows {
+                offset,
+                scrolled: wheel(ui) != before || on_bar && (offset - start).abs() > RECOMPUTED,
+                ..out.inner
+            }
+        };
+        DrawnRows { height, ..rows }
+    }
+
+    /// 폭 `width`에 쌓은 행 가운데 `row`번째 줄의 위와 아래.
+    fn row_span(&self, ctx: &egui::Context, th: &Theme, width: f32, row: usize) -> egui::Rangef {
+        let height = |count: usize| {
+            let items = &self.items[..count];
+            if items.is_empty() {
+                return 0.0;
+            }
+            Self { items, ..*self }.rows_height(ctx, th, width)
+        };
+        egui::Rangef::new(height(row), height(row + 1))
     }
 
     /// 다음이나 앞의 고를 수 있는 행. 끝에서 반대쪽 끝으로 돈다. 활성 행이 없으면 첫 행이나 끝 행이다.
@@ -286,68 +413,110 @@ impl<'a> MenuBody<'a> {
             .find(|&i| self.items[i].enabled())
     }
 
-    fn draw_rows(
-        &self,
-        ui: &mut egui::Ui,
-        th: &Theme,
-        body: egui::Id,
-        mark: &mut MenuMark,
-        input: Input,
-    ) -> Option<usize> {
-        let mut chosen = None;
-        let mut under_pointer = None;
+    fn draw_rows(&self, ui: &mut egui::Ui, th: &Theme, body: egui::Id, look: Look) -> DrawnRows {
+        let mut out = DrawnRows::default();
+        let pointer = ui.input(|i| i.pointer.latest_pos());
         for (i, item) in self.items.iter().enumerate() {
             let MenuBodyItem::Row(row) = item else {
                 menu_separator(ui, th);
                 continue;
             };
-            let active = input.active == Some(i);
-            // 위젯도 식별자로 이어 간다. 누름과 뗌 사이에 행이 밀려도 누른 행만 클릭된다.
-            let id = self.row_id(i).map(|id| body.with(id));
+            let kept = look.kept == Some(i);
+            let active = kept && look.marked;
+            let enabled = item.enabled();
+            let row_id = self.row_id(i);
             let response = MenuRow {
-                id,
+                // 위젯도 식별자로 이어 간다. 누름과 뗌 사이에 행이 밀려도 누른 행만 클릭된다.
+                id: row_id.map(|id| body.with(id)),
+                open: kept && !look.marked,
                 ..self.row(row)
             }
-            .show(ui, th, row.icon.as_deref(), active, row.enabled);
-            let visible = response.rect.intersect(ui.clip_rect()).is_positive();
-            if active && input.run && visible {
-                chosen = Some(i);
-            } else if active && (input.reveal || input.run) {
+            .show(ui, th, row.icon.as_deref(), active, enabled);
+            let seen = response.rect.intersect(ui.clip_rect());
+            let visible = seen.is_positive();
+            if !visible {
+                out.hidden.extend(row_id);
+            }
+            if kept {
+                out.kept_top = Some(response.rect.top());
+            }
+            if active && look.run && visible {
+                out.ran = true;
+            } else if kept && (look.reveal || look.run) {
                 response.scroll_to_me(None);
             }
-            if input.moved && row.enabled && visible && response.hovered() && !active {
-                under_pointer = Some(i);
-                response.scroll_to_me(None);
+            if visible && pointer.is_some_and(|p| seen.contains(p)) {
+                out.under = Some(i);
+            }
+            if visible && response.hovered() {
+                out.hovered = Some(i);
             }
             if let Some(text) = row.tooltip {
                 hover_tooltip_toward(ui, th, &response, text, TooltipPlacement::Right);
             }
-            if row.enabled && response.clicked_by(egui::PointerButton::Primary) {
-                chosen = Some(i);
+            if enabled && response.clicked_by(egui::PointerButton::Primary) {
+                out.clicked = Some(i);
             }
         }
-        if let Some(row) = under_pointer {
-            mark.row = self.row_id(row);
-            ui.ctx().request_repaint();
-        }
-        chosen
+        out
     }
+}
+
+/// 스크롤바를 누르고만 있어도 egui가 포인터 자리에서 스크롤을 다시 계산하며 생기는 실수 오차. 이만큼은 옮긴 것으로 보지
+/// 않는다. 화면의 한 픽셀보다 훨씬 작다.
+const RECOMPUTED: f32 = 0.01;
+
+/// egui가 세로 스크롤바의 위젯 식별자에 쓰는 축 번호.
+const VERTICAL: usize = 1;
+
+/// 높이 `view`인 자리가 `offset`만큼 스크롤돼 있을 때 `span`이 온전히 보이는 가장 가까운 스크롤.
+fn scroll_to(span: egui::Rangef, offset: f32, view: f32) -> f32 {
+    offset.max(span.max - view).min(span.min)
 }
 
 /// 크기를 잰 값과 그릴 자리의 반올림 차이. 이만큼은 넘친 것으로 보지 않는다.
 const ROUNDING: LogicalPx = LogicalPx(0.5);
 
-/// 한 패스의 입력을 활성 행에 반영한 결과.
+/// 상자 하나를 그릴 모습.
 #[derive(Clone, Copy)]
-struct Input {
-    /// 활성 행의 번호.
-    active: Option<usize>,
+struct Look {
+    /// 이 상자의 활성 행이나 열린 부모의 번호.
+    kept: Option<usize>,
+    /// `kept`가 활성 행이다. 거짓이면 열린 부모다.
+    marked: bool,
+    /// 활성 행을 실행한다. 보이지 않으면 보여 주기만 한다.
     run: bool,
-    moved: bool,
-    /// 활성 행 전체가 보이게 스크롤한다. 키가 활성 행을 옮겼거나 본문 높이가 바뀐 패스다.
+    /// `kept` 전체가 보이게 스크롤한다.
     reveal: bool,
+    /// 목록이 바뀌어 `kept`의 번호가 달라졌다. 하위 상자가 부모 행에 붙도록 이 패스부터 보인다.
+    moved: bool,
+    /// 마지막으로 그린 스크롤.
+    offset: f32,
+    /// 마지막으로 그린 높이.
+    height: Option<f32>,
+    from_top: bool,
 }
 
+/// 상자 하나를 그린 결과.
+#[derive(Default)]
+struct DrawnRows {
+    height: f32,
+    offset: f32,
+    /// 사용자가 휠이나 스크롤바로 이 목록을 스크롤했다. 목록이 바뀌어 자동으로 옮긴 것은 세지 않는다.
+    scrolled: bool,
+    /// `kept` 행의 위쪽.
+    kept_top: Option<f32>,
+    /// 활성 행을 실행했다.
+    ran: bool,
+    hidden: Vec<egui::Id>,
+    hovered: Option<usize>,
+    under: Option<usize>,
+    clicked: Option<usize>,
+}
+
+#[cfg(test)]
+#[path = "menu_body_submenu_tests.rs"]
+mod submenu_tests;
 #[cfg(test)]
 #[path = "menu_body_tests.rs"]
 mod tests;

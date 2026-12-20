@@ -229,6 +229,7 @@ pub(crate) fn register_test_mesh_owner(registry: &SurfaceKindRegistry, plugin: &
 mod tests {
     use super::*;
     use serde_json::json;
+    use tasty_utils::local_path::LocalPathExt as _;
 
     fn decl(kind: &str) -> SurfaceKindDecl {
         // 매니페스트 파서가 아닌 등록 조건만 검사할 입력이다.
@@ -494,8 +495,38 @@ mod tests {
         assert!(!def.consumes_egui_input);
     }
 
+    /// 자식 프로세스에서만 아래 시험의 본문을 돌리는 환경변수. 값은 완료 표지 파일 경로다.
+    const PALETTE_PROBE_ENV: &str = "TASTY_SURFACE_PALETTE_PROBE";
+
+    /// 색을 가진 선언은 프로세스 전역 Theme에 쓴다. 팝업 그리기는 Theme 읽기 락을 쥔 채 다시 읽으므로, 같은 프로세스의
+    /// 다른 시험이 그리는 사이에 쓰기가 기다리면 둘 다 멈춘다. 그래서 본문은 자식 프로세스에서 돌린다.
     #[test]
     fn only_an_accepted_declaration_replaces_the_surface_palette() {
+        if let Some(marker) = std::env::var_os(PALETTE_PROBE_ENV) {
+            accepted_declarations_replace_the_palette();
+            std::fs::write(marker, "done").expect("write the probe marker");
+            return;
+        }
+        let name = format!(
+            "{}::only_an_accepted_declaration_replaces_the_surface_palette",
+            module_path!()
+                .split_once("::")
+                .map_or(module_path!(), |(_, rest)| rest)
+        );
+        let dir = tempfile::tempdir().expect("a folder");
+        let marker = dir.path().join_local("probe-done");
+        let output = std::process::Command::new(std::env::current_exe().expect("test binary path"))
+            .args([name.as_str(), "--exact", "--test-threads=1"])
+            .env(PALETTE_PROBE_ENV, &marker)
+            .output()
+            .expect("run the test binary again");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stdout}\n{stderr}");
+        assert!(marker.exists(), "the probe did not run: {stdout}");
+    }
+
+    fn accepted_declarations_replace_the_palette() {
         let reg = SurfaceKindRegistry::new();
         let id = "com.example.palette";
         let kind = "test_palette";

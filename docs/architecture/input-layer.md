@@ -358,7 +358,8 @@ egui-mesh 의 뗌은 그 누름을 받은 surface 로 보낸다(`release_mesh_ke
 그 자리에서 모두 푸는 뗌을 egui 입력 끝에 싣는다. 그 뗌도 같은 수집 규칙으로 누름을 받은 팝업에 한 번 간다. 다음 첫 누름은
 새 누름이다. 장면은 `popup_render.rs`의 `a_key_release_goes_to_the_popup_that_took_its_press_in_order`·
 `a_new_press_after_a_release_on_another_popup_is_not_a_repeat`·`a_focus_loss_release_reaches_the_popup_that_took_the_press_once`
-가 정본이다. Escape 뗌은 Esc 몫 기록(`note_unfed_escape_release`)이 맡는다. 경로 키가 아닌 사건은 키 경로 이전의
+가 정본이다. egui 로 보내지 않는 Escape 뗌은 Esc 몫 기록(`note_unfed_escape_release`)이 맡는다. egui 에 실은 Escape 누름은
+누름 표에도 남겨, 포커스를 잃거나 모달이 열릴 때 다른 키와 함께 푼다. 경로 키가 아닌 사건은 키 경로 이전의
 게이트(`window_feeds_egui`·`window_holds_terminal_keys`·`window_keys_to_overlay`)를 그대로 지난다. 수식키 없는 Esc 도
 경로 키다. 그 판정은 `RouteKey::bare_escape` 하나이고(논리 키가 없으면 물리 키) 편집 바인딩보다
 먼저 본다. 수신자는 일반 키와 같은 노드 방문이 정하고, 그 결과는 단계 11 `MainViewState::apply_escape_key`가 적용한다.

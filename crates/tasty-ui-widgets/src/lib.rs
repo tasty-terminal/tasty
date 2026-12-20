@@ -331,7 +331,8 @@ pub use mac_permissions::{
     MacPermissionsOutput, MacPermissionsView, PermRow, PermState, mac_permissions,
 };
 pub use menu_body::{
-    MenuBody, MenuBodyItem, MenuBodyRow, MenuIconPainter, MenuMark, MenuPress, MenuStep,
+    MenuBody, MenuBodyItem, MenuBodyRow, MenuIconPainter, MenuMark, MenuPress, MenuRoom, MenuStep,
+    paint_menu_box,
 };
 pub use menu_item::{
     MenuItemVariant, menu_item, menu_item_kbd, menu_item_kbd_with_hover, menu_item_with_hover,

@@ -12,30 +12,6 @@ pub(crate) struct Menu {
     pub choice: Option<u32>,
 }
 
-/// 펼침 UI가 없는 이 메뉴에서도 모든 하위 항목을 고를 수 있게 한 단계 목록으로 편다.
-/// 부모는 비활성 머리글이 되고 자식이 그 아래에 이어진다. 비활성 부모 아래의 항목은 모두 비활성이다.
-fn flatten(items: &[MenuItem]) -> Vec<MenuItem> {
-    fn push(out: &mut Vec<MenuItem>, items: &[MenuItem], reachable: bool) {
-        for item in items {
-            let mut row = item.clone();
-            row.enabled = reachable && item.enabled;
-            if item.submenu.is_some() {
-                // 자식을 뺀 부모로 남긴다. 말단 행으로 바꾸면 라벨이 빈 머리글이 구분선이 된다.
-                row.submenu = Some(Vec::new());
-                row.enabled = false;
-                row.shortcut = None;
-            }
-            out.push(row);
-            if let Some(children) = &item.submenu {
-                push(out, children, reachable && item.enabled);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    push(&mut out, items, true);
-    out
-}
-
 /// 공용 메뉴 본문에 넘기는 항목.
 fn body_items(items: &[MenuItem]) -> Vec<MenuBodyItem<'_>> {
     items
@@ -64,6 +40,7 @@ fn body_items(items: &[MenuItem]) -> Vec<MenuBodyItem<'_>> {
                 }),
                 enabled: item.enabled,
                 tooltip: item.tooltip.as_deref(),
+                submenu: item.submenu.as_deref().map(body_items),
             })
         })
         .collect()
@@ -99,12 +76,11 @@ impl Menu {
     pub fn new(ctx: &egui::Context, items: &[MenuItem], at: egui::Pos2) -> (Self, egui::Pos2) {
         let th = theme();
         let room = room(ctx, &th);
-        let items = flatten(items);
-        let size = MenuBody::context(&th, &body_items(&items)).size(ctx, &th, room.size());
+        let size = MenuBody::context(&th, &body_items(items)).size(ctx, &th, room.size());
         let pos = place(at, size, room, th.border_width.value());
         (
             Self {
-                items,
+                items: items.to_vec(),
                 mark: MenuMark::new(ctx),
                 size,
                 choice: None,
@@ -113,92 +89,52 @@ impl Menu {
         )
     }
 
+    /// 열린 채로 항목을 바꾼다.
+    #[cfg(test)]
+    pub(super) fn set_items(&mut self, items: &[MenuItem]) {
+        self.items = items.to_vec();
+    }
+
     pub fn draw(
         &mut self,
         ui: &mut egui::Ui,
         keys: &mut super::popup::keys::PopupKeys,
+        instance: super::popup::PopupInstanceId,
     ) -> PopupAction {
         let th = theme();
-        let presses = super::menu_keys::take(keys);
         let items = body_items(&self.items);
-        let Some(row) = MenuBody::context(&th, &items).show(ui, &th, &mut self.mark, &presses)
+        let body = MenuBody::context(&th, &items);
+        let room = room(ui.ctx(), &th);
+        let Some(path) = super::menu_keys::show(ui, &body, room, &mut self.mark, keys, instance)
         else {
             return PopupAction::None;
         };
-        self.choice = Some(self.items[row].id);
+        self.choice = item_at(&self.items, &path).map(|item| item.id);
         PopupAction::Close
     }
+}
+
+/// 단계마다의 줄 번호 `path`가 가리키는 항목.
+fn item_at<'a>(items: &'a [MenuItem], path: &[usize]) -> Option<&'a MenuItem> {
+    let (row, deeper) = path.split_first()?;
+    let item = items.get(*row)?;
+    if deeper.is_empty() {
+        return Some(item);
+    }
+    item_at(item.submenu.as_deref()?, deeper)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn submenus_become_disabled_headers_with_flat_children() {
-        let items = [
-            MenuItem::new(1, "a"),
-            MenuItem::submenu(
-                "parent",
-                vec![
-                    MenuItem::new(11, "b"),
-                    MenuItem::separator(),
-                    MenuItem::disabled(12, "c"),
-                    MenuItem::submenu("nested", vec![MenuItem::new(21, "d")]),
-                ],
-            ),
-            MenuItem {
-                enabled: false,
-                ..MenuItem::submenu(
-                    "off",
-                    vec![
-                        MenuItem::new(31, "e"),
-                        MenuItem::submenu("off nested", vec![MenuItem::new(41, "f")]),
-                    ],
-                )
-            },
-            MenuItem::submenu("empty", Vec::new()),
-            MenuItem::submenu("", vec![MenuItem::new(51, "h")]),
-            MenuItem::new(2, "g"),
-        ];
-        let flat = flatten(&items);
-        assert!(
-            flat.iter()
-                .all(|i| i.submenu.as_ref().is_none_or(Vec::is_empty))
-        );
-        let separators = flat.iter().filter(|i| i.is_separator()).count();
-        assert_eq!(separators, 1, "an unnamed parent stays a header");
-        let rows: Vec<_> = flat
-            .iter()
-            .map(|i| (i.label.as_str(), i.enabled.then_some(i.id)))
-            .collect();
-        assert_eq!(
-            rows,
-            [
-                ("a", Some(1)),
-                ("parent", None),
-                ("b", Some(11)),
-                ("", None),
-                ("c", None),
-                ("nested", None),
-                ("d", Some(21)),
-                ("off", None),
-                ("e", None),
-                ("off nested", None),
-                ("f", None),
-                ("empty", None),
-                ("", None),
-                ("h", Some(51)),
-                ("g", Some(2)),
-            ]
-        );
-    }
+    use crate::adapters::ui::popup::PopupInstanceId;
     #[test]
     fn a_hidden_row_is_revealed_before_a_fresh_press_can_activate_it() {
         use crate::adapters::ui::popup::{PopupKeyboard, keys::PopupKeys};
         let ctx = egui::Context::default();
         let mut menu = Menu {
             items: (0..30).map(|i| MenuItem::new(i, "row")).collect(),
-            mark: MenuMark::at(&ctx, 29),
+            mark: MenuMark::at(&ctx, &[29], 0),
             size: egui::vec2(200., 120.),
             choice: None,
         };
@@ -213,7 +149,7 @@ mod tests {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let mut keys =
                             PopupKeys::new(ctx, true, PopupKeyboard::Keys, &Default::default());
-                        let _action = menu.draw(ui, &mut keys);
+                        let _action = menu.draw(ui, &mut keys, PopupInstanceId::NONE);
                     });
                 },
             );
@@ -250,7 +186,7 @@ mod tests {
         );
         let mut menu = Menu {
             items: vec![MenuItem::new(1, "first"), MenuItem::new(2, "second")],
-            mark: MenuMark::at(&ctx, 1),
+            mark: MenuMark::at(&ctx, &[1], 0),
             size: egui::vec2(200., 120.),
             choice: None,
         };
@@ -265,13 +201,13 @@ mod tests {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         let mut keys =
                             PopupKeys::new(ctx, true, PopupKeyboard::Keys, &Default::default());
-                        let _action = menu.draw(ui, &mut keys);
+                        let _action = menu.draw(ui, &mut keys, PopupInstanceId::NONE);
                     });
                 },
             );
             let items = body_items(&menu.items);
             let marked = MenuBody::context(&theme(), &items).marked(&menu.mark);
-            assert_eq!(marked, Some(expected));
+            assert_eq!(marked, [expected]);
         }
     }
 

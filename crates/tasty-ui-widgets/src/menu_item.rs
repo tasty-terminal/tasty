@@ -20,7 +20,7 @@ pub enum MenuItemVariant {
 enum Shortcut<'a> {
     Text(&'a str),
     Keys(&'a [&'a str]),
-    /// 메뉴 본문의 행. 키캡을 그리고 포인터 호버 색은 쓰지 않는다.
+    /// 메뉴 본문의 행. 키캡을 그리고 포인터 호버 색은 쓰지 않는다. 하위 메뉴가 열린 부모만 호버 색으로 그린다.
     Body(&'a MenuRow<'a>),
 }
 
@@ -294,7 +294,7 @@ fn menu_item_inner(
     // 옵션 행은 Tab 으로 포커스를 받고 Space/Enter 로 고른다. egui 선택 행처럼 포커스 행을 보이게
     // 키보드 active(surface-active) 채움으로 그린다. 선택 행이라도 채움은 포커스일 때만이다.
     let active = active || (option.is_some() && resp.has_focus());
-    let hovered = body.is_none() && enabled && (force_hover || resp.hovered());
+    let hovered = enabled && body.map_or(force_hover || resp.hovered(), |row| row.open);
     // disabled 항목의 아이콘·라벨·단축키 문구는 opacity 없이 disabled ink를 쓴다.
     let dim = |c: egui::Color32| {
         if enabled {
@@ -364,6 +364,18 @@ fn menu_item_inner(
                 }),
             )
             .paint_at(ui, crect);
+        right -= size + gap;
+    }
+    // 하위 메뉴 표시는 단축키 뒤, 행 오른쪽 끝에 둔다. 색은 행 아이콘과 같다.
+    if body.is_some_and(|row| row.submenu) {
+        let size = theme.icon_glyph_size_sm.value();
+        let chevron = egui::Rect::from_center_size(
+            egui::pos2(right - size * 0.5, rect.center().y),
+            egui::vec2(size, size),
+        );
+        tasty_icons::CHEVRON_RIGHT
+            .image(size, dim(icon_color))
+            .paint_at(ui, chevron);
         right -= size + gap;
     }
     match shortcut {
@@ -467,6 +479,10 @@ pub(crate) struct MenuRow<'a> {
     pub(crate) icon_slot: bool,
     /// 폭을 넘는 라벨을 다음 줄로 넘긴다. 거짓이면 한 줄에서 끝을 줄인다.
     pub(crate) wrap: bool,
+    /// 하위 메뉴를 여는 부모 행이다. 오른쪽 끝에 표시를 그린다.
+    pub(crate) submenu: bool,
+    /// 하위 메뉴가 열려 있고 활성 행은 그 안에 있다. 돌아갈 자리를 보이도록 호버 색으로 그린다.
+    pub(crate) open: bool,
 }
 
 impl MenuRow<'_> {
@@ -480,6 +496,9 @@ impl MenuRow<'_> {
         if !self.keys.is_empty() {
             let parts: Vec<_> = self.keys.iter().map(|s| crate::KbdKey::Text(s)).collect();
             w += crate::chip::kbd_parts_width(ctx, th, &parts).value() + gap;
+        }
+        if self.submenu {
+            w += th.icon_glyph_size_sm.value() + gap;
         }
         w
     }

@@ -56,6 +56,7 @@ src/catalog/components/explorer_context_menu.rs	Paste (into)	explorer.context_me
 src/catalog/components/explorer_context_menu.rs	Rename	context_menu.rename_title,explorer.context_menu.rename,explorer.popup.rename.rename,explorer.popup.rename.title,preset.toolbar.rename
 src/catalog/components/explorer_context_menu.rs	copy	explorer.remote.op_copy
 src/catalog/components/explorer_context_menu/fallback.rs	copy	explorer.remote.op_copy
+src/catalog/components/explorer_context_menu/submenu.rs	Workspaces	settings.bars.widget_workspaces
 src/catalog/components/explorer_file_info.rs	open	workflow.run_state.open
 src/catalog/components/explorer_file_info.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/explorer_jobs.rs	Archive	explorer.kind.archive
