@@ -798,22 +798,27 @@ impl Creation {
         }
     }
 
+    /// The stage that holds observation back, or `None` while other inputs may proceed.
+    ///
     /// Only an installed owner that the published structure does not yet describe pauses
     /// observation. Published, settling, rejected and withdrawn owners leave the live state
     /// consistent with the structure, so their receipts are observed without a pause.
-    pub(super) fn pauses_observation(&self) -> bool {
-        (self.transfers_existing
-            && matches!(self.stage, Stage::Prepared { .. } | Stage::Rejected { .. }))
-            || matches!(
-                self.stage,
-                Stage::Installing { .. }
-                    | Stage::Finish {
-                        publication: Publication::Pending,
-                        ..
-                    }
-                    | Stage::AwaitPublication(_)
-            )
-            || matches!(&self.stage, Stage::Uncertain(uncertain) if uncertain.holds_unpublished_installation())
+    pub(super) fn pause_stage(&self) -> Option<&'static str> {
+        match &self.stage {
+            Stage::Prepared { .. } | Stage::Rejected { .. } if self.transfers_existing => {
+                Some("creation transfer")
+            }
+            Stage::Installing { .. } => Some("creation install"),
+            Stage::Finish {
+                publication: Publication::Pending,
+                ..
+            } => Some("creation finish"),
+            Stage::AwaitPublication(_) => Some("creation publication"),
+            Stage::Uncertain(uncertain) if uncertain.holds_unpublished_installation() => {
+                Some("creation uncertain")
+            }
+            _ => None,
+        }
     }
 
     pub(super) fn needs_cleanup_poll(&self) -> bool {

@@ -28,6 +28,23 @@ pub(crate) struct InputTarget {
     host_focus: Option<(Option<crate::model::popup_kind::PopupId>, Option<egui::Id>)>,
 }
 
+#[cfg(feature = "gui")]
+impl InputTarget {
+    fn same_target(&self, other: &Self) -> bool {
+        self.engine == other.engine
+            && self.surface == other.surface
+            && self.resource == other.resource
+            && match (&self.remote, &other.remote) {
+                (Some(a), Some(b)) => a.same_instance(b),
+                (None, None) => true,
+                _ => false,
+            }
+            && self.revision == other.revision
+            && self.activation == other.activation
+            && self.host_focus == other.host_focus
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct PublicationInputs {
     events: VecDeque<(DeferredEvent, usize)>,
@@ -41,6 +58,8 @@ pub(crate) struct PublicationInputs {
     reset_all_gestures: bool,
     #[cfg(feature = "gui")]
     missed_terminal_wake: bool,
+    #[cfg(feature = "gui")]
+    pause: super::publication_pause::PauseLog,
     /// 보류했던 창 사건을 다시 넘기는 중이다. 버튼이 이미 떨어졌을 수 있어 그 사건으로 OS 창 이동·리사이즈를
     /// 시작하지 않게 한다(Linux 설정창).
     #[cfg(all(feature = "gui", target_os = "linux"))]
@@ -56,7 +75,21 @@ impl PublicationInputs {
             }
             event => event,
         };
-        // Only wake hints can merge. Never reorder input around a repaint.
+        #[cfg(feature = "gui")]
+        {
+            // winit on X11 sends one raw axis event per axis with every pointer motion. Tasty and
+            // egui-winit ignore them, so they must not take the slots of real input.
+            if event.is_axis_motion() {
+                return Ok(());
+            }
+            if let Some((last, _)) = self.events.back_mut()
+                && last.absorb_motion(&event)
+            {
+                return Ok(());
+            }
+        }
+        // Other than adjacent pointer motion, only wake hints can merge. Never reorder input
+        // around a repaint.
         let wake = event.wake_key();
         if let Some(key) = wake
             && let Some((queued, _)) = self
@@ -104,6 +137,76 @@ enum WakeKey {
     TimedRepaint(winit::window::WindowId),
     #[cfg(feature = "gui")]
     Redraw(winit::window::WindowId),
+}
+
+#[cfg(feature = "gui")]
+impl DeferredEvent {
+    fn is_axis_motion(&self) -> bool {
+        matches!(
+            self,
+            Self::Window {
+                event: winit::event::WindowEvent::AxisMotion { .. },
+                ..
+            }
+        )
+    }
+
+    /// Takes over the position of a motion that directly follows this one. A press, key or wake in
+    /// between keeps both, so each still runs with the pointer where it was.
+    fn absorb_motion(&mut self, next: &Self) -> bool {
+        use winit::event::WindowEvent::CursorMoved;
+        let (
+            Self::Window {
+                window,
+                event:
+                    CursorMoved {
+                        device_id,
+                        position,
+                    },
+                target,
+            },
+            Self::Window {
+                window: next_window,
+                event:
+                    CursorMoved {
+                        device_id: next_device,
+                        position: next_position,
+                    },
+                target: next_target,
+            },
+        ) = (self, next)
+        else {
+            return false;
+        };
+        let same_target = match (target, next_target) {
+            (Some(a), Some(b)) => a.same_target(b),
+            (None, None) => true,
+            _ => false,
+        };
+        if window != next_window || device_id != next_device || !same_target {
+            return false;
+        }
+        *position = *next_position;
+        true
+    }
+
+    /// Names the event class for the pause log. Input content is never logged.
+    fn kind(&self) -> &'static str {
+        use winit::event::WindowEvent as E;
+        match self {
+            Self::App(_) if self.wake_key().is_some() => "wake",
+            Self::App(_) => "app",
+            Self::Window { event, .. } => match event {
+                E::CursorMoved { .. } => "pointer motion",
+                E::MouseInput { .. } => "pointer button",
+                E::MouseWheel { .. } => "wheel",
+                E::KeyboardInput { .. } | E::ModifiersChanged(_) => "key",
+                E::Ime(_) => "ime",
+                E::RedrawRequested => "wake",
+                _ => "window",
+            },
+        }
+    }
 }
 
 impl DeferredEvent {
@@ -370,8 +473,30 @@ impl crate::app::App {
             )
     }
 
+    /// Follows the current pause and logs it once it ends. A halted journal ends it as well.
+    pub(crate) fn track_publication_pause(&mut self) {
+        let stage = if self.journal.is_halted() {
+            None
+        } else {
+            self.journal.pause_stage()
+        };
+        if let Some(report) = self
+            .publication_inputs
+            .pause
+            .observe(stage, std::time::Instant::now())
+        {
+            report.log();
+        }
+    }
+
     pub(crate) fn defer_publication_event(&mut self, event: DeferredEvent) {
+        self.track_publication_pause();
         if let Err(event) = self.publication_inputs.push(event) {
+            let inputs = &mut self.publication_inputs;
+            inputs.pause.reject(
+                event.kind(),
+                inputs.events.iter().map(|(held, _)| held.kind()),
+            );
             if matches!(&event, DeferredEvent::App(AppEvent::SessionOutputReady)) {
                 self.publication_inputs.missed_terminal_wake = true;
             }
@@ -385,7 +510,6 @@ impl crate::app::App {
                     "publication input queue is full",
                 );
             }
-            tracing::warn!("publication input queue rejected an event at its capacity limit");
         }
     }
 

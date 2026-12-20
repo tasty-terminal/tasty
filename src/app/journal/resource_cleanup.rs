@@ -19,10 +19,14 @@ pub(super) struct Cleanup {
 impl JournalApplication {
     /// Claim and Finish publish journal facts and pause observation. Running only awaits the
     /// receipts of owners that were already removed from the published structure, so it does not.
-    pub(super) fn cleanup_pauses_observation(&self) -> bool {
+    pub(super) fn cleanup_pause_stage(&self) -> Option<&'static str> {
         self.resource_cleanups
             .values()
-            .any(|entry| matches!(entry.phase, Phase::Claim | Phase::Finish { .. }))
+            .find_map(|entry| match entry.phase {
+                Phase::Claim => Some("retirement claim"),
+                Phase::Finish { .. } => Some("retirement finish"),
+                Phase::Running | Phase::Reconcile | Phase::Reconciled => None,
+            })
     }
     /// The retirement of `operation` only awaits its resource receipts.
     pub(super) fn cleanup_awaits_receipts(&self, operation: &OperationId) -> bool {

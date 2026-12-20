@@ -424,6 +424,11 @@ egui의 `request_repaint_after`는 `Tick::EguiRepaint(창)`으로 예약돼 그 
 구조 journal 이 멈췄거나(`is_halted`) 관측을 미루는 동안(`pauses_observation`)에도 `about_to_wait` 은
 `drain_due` 앞에서 return 하므로 타이머가 함께 멈춘다.
 
+관측을 미루는 동안 온 입력은 유한한 큐(`src/app/publication_input.rs`)에서 기다린다. 이어진 포인터 이동은
+마지막 위치 하나로 합치고, 쓰지 않는 `AxisMotion`은 넣지 않는다. 입력을 버렸거나 250ms 이상 미뤘으면 끝날 때
+`input waited for the structure journal` 경고를 한 줄 남긴다. 그 줄에는 단계별 시간, 버린 입력의 종류와
+큐를 채운 종류가 있고 입력 내용은 없다.
+
 가드가 풀리면 밀린 타이머는 **한 번만** 실행하고 위상이 재정렬된다(허브는 실행을
 큐잉하지 않는다).
 

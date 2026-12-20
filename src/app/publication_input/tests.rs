@@ -1,6 +1,7 @@
 use super::{AppEvent, DeferredEvent, MAX_EVENTS, PublicationInputs};
 use std::time::{Duration, Instant};
-use winit::event::{Ime, WindowEvent};
+use winit::dpi::PhysicalPosition;
+use winit::event::{DeviceId, ElementState, Ime, MouseButton, WindowEvent};
 use winit::window::WindowId;
 
 fn repaint(window_id: WindowId) -> DeferredEvent {
@@ -88,4 +89,91 @@ fn only_lost_input_triggers_the_input_warning() {
     assert!(queue.push(input(window)).is_err());
     assert_eq!(queue.rejected, 1);
     assert!(queue.rejected_windows.contains(&window));
+}
+
+fn window_event(window: WindowId, event: WindowEvent) -> DeferredEvent {
+    DeferredEvent::Window {
+        window,
+        event,
+        target: None,
+    }
+}
+
+fn motion(window: WindowId, x: f64) -> DeferredEvent {
+    window_event(
+        window,
+        WindowEvent::CursorMoved {
+            device_id: DeviceId::dummy(),
+            position: PhysicalPosition::new(x, 0.0),
+        },
+    )
+}
+
+fn press(window: WindowId) -> DeferredEvent {
+    window_event(
+        window,
+        WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Pressed,
+            button: MouseButton::Left,
+        },
+    )
+}
+
+/// Drains the queue as the pointer positions and presses it would replay.
+fn replayed(queue: &mut PublicationInputs) -> Vec<Option<f64>> {
+    std::iter::from_fn(|| queue.pop())
+        .map(|event| match event {
+            DeferredEvent::Window {
+                event: WindowEvent::CursorMoved { position, .. },
+                ..
+            } => Some(position.x),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn pointer_motion_never_fills_the_queue() {
+    let mut queue = PublicationInputs::default();
+    let window = WindowId::from(1);
+    for step in 0..MAX_EVENTS * 10 {
+        assert!(queue.push(motion(window, step as f64)).is_ok());
+        for axis in 0..2 {
+            let axis = WindowEvent::AxisMotion {
+                device_id: DeviceId::dummy(),
+                axis,
+                value: 1.0,
+            };
+            assert!(queue.push(window_event(window, axis)).is_ok());
+        }
+    }
+    assert_eq!(replayed(&mut queue), [Some((MAX_EVENTS * 10 - 1) as f64)]);
+    assert_eq!(queue.bytes, 0);
+    assert_eq!(queue.rejected, 0);
+}
+
+#[test]
+fn a_press_keeps_the_pointer_position_it_was_made_at() {
+    let mut queue = PublicationInputs::default();
+    let window = WindowId::from(1);
+    for event in [
+        motion(window, 1.0),
+        motion(window, 2.0),
+        press(window),
+        motion(window, 3.0),
+        motion(window, 4.0),
+    ] {
+        assert!(queue.push(event).is_ok());
+    }
+    assert_eq!(replayed(&mut queue), [Some(2.0), None, Some(4.0)]);
+}
+
+#[test]
+fn motion_of_different_windows_stays_separate() {
+    let mut queue = PublicationInputs::default();
+    for (window, x) in [(1, 1.0), (2, 2.0), (1, 3.0)] {
+        assert!(queue.push(motion(WindowId::from(window), x)).is_ok());
+    }
+    assert_eq!(replayed(&mut queue), [Some(1.0), Some(2.0), Some(3.0)]);
 }

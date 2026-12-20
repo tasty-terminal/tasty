@@ -212,7 +212,7 @@ fn boot_with(
                 .map(|(key, creation)| (
                     key,
                     creation.ticket,
-                    creation.pauses_observation(),
+                    creation.pause_stage().is_some(),
                     creation.needs_cleanup_poll()
                 ))
                 .collect::<Vec<_>>(),

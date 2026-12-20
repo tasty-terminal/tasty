@@ -94,6 +94,8 @@ pub(crate) mod plugin_settings_notice;
 pub(crate) mod preset_commands;
 pub(crate) mod process_exit;
 pub(crate) mod publication_input;
+#[cfg(feature = "gui")]
+mod publication_pause;
 pub(crate) mod queue_notice_writer;
 #[cfg(feature = "gui")]
 mod recovery_notices;

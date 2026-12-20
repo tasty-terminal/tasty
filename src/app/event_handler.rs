@@ -491,6 +491,7 @@ impl ApplicationHandler<AppEvent> for App {
             self.collect_plugin_file_shutdown();
         }
 
+        self.track_publication_pause();
         if self.journal.is_halted() {
             self.surface_halt_notice();
             self.ipc_pacer.loop_reached_about_to_wait();
@@ -504,6 +505,7 @@ impl ApplicationHandler<AppEvent> for App {
 
         self.flush_close_previews();
         self.poll_journal_application();
+        self.track_publication_pause();
         if !self.journal.pauses_observation() {
             self.poll_pending_window();
         }
@@ -521,6 +523,8 @@ impl ApplicationHandler<AppEvent> for App {
             return;
         }
         self.resume_publication_events(event_loop);
+        // A replayed input can start the next pause.
+        self.track_publication_pause();
         if self.state.shutdown.is_some()
             || self.journal.is_halted()
             || self.journal.pauses_observation()
@@ -711,6 +715,9 @@ impl ApplicationHandler<AppEvent> for App {
         self.sync_surface_resize_events_timer(std::time::Instant::now());
 
         self.flush_pending_pty_resizes();
+
+        // 이번 회차의 처리가 시작한 멈춤은 루프가 잠들기 전에 시작 시각을 잡는다.
+        self.track_publication_pause();
 
         // 타이머 대기를 먼저 정한 뒤 지연 repaint 시각과 이른 쪽으로 합친다.
         self.sync_timer_control_flow(event_loop);

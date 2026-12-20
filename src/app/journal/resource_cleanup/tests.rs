@@ -35,16 +35,24 @@ fn set_phase(journal: &mut JournalApplication, phase: Phase) {
 #[test]
 fn only_claim_and_finish_pause_observation() {
     let (_home, mut journal, _, operation) = journal_with_cleanup();
-    assert!(journal.cleanup_pauses_observation(), "Claim");
+    assert_eq!(
+        journal.cleanup_pause_stage(),
+        Some("retirement claim"),
+        "Claim"
+    );
     assert!(!journal.cleanup_awaits_receipts(&operation));
     set_phase(&mut journal, Phase::Running);
-    assert!(!journal.cleanup_pauses_observation(), "Running");
+    assert_eq!(journal.cleanup_pause_stage(), None, "Running");
     assert!(journal.cleanup_awaits_receipts(&operation));
     set_phase(&mut journal, Phase::Finish { uncertain: false });
-    assert!(journal.cleanup_pauses_observation(), "Finish");
+    assert_eq!(
+        journal.cleanup_pause_stage(),
+        Some("retirement finish"),
+        "Finish"
+    );
     assert!(!journal.cleanup_awaits_receipts(&operation));
     set_phase(&mut journal, Phase::Reconcile);
-    assert!(!journal.cleanup_pauses_observation(), "Reconcile");
+    assert_eq!(journal.cleanup_pause_stage(), None, "Reconcile");
     assert!(!journal.cleanup_awaits_receipts(&operation));
 }
 

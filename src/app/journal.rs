@@ -548,13 +548,23 @@ impl JournalApplication {
     }
 
     pub(crate) fn pauses_observation(&self) -> bool {
-        self.commands
-            .has_closing(|operation| self.cleanup_awaits_receipts(operation))
-            || self.cleanup_pauses_observation()
-            || self
-                .creations
-                .values()
-                .any(creation::Creation::pauses_observation)
+        self.pause_stage().is_some()
+    }
+
+    /// Names the publication step that holds observation back. A close is named last because the
+    /// retirement it waits for is the more specific step.
+    pub(crate) fn pause_stage(&self) -> Option<&'static str> {
+        self.cleanup_pause_stage()
+            .or_else(|| {
+                self.creations
+                    .values()
+                    .find_map(creation::Creation::pause_stage)
+            })
+            .or_else(|| {
+                self.commands
+                    .has_closing(|operation| self.cleanup_awaits_receipts(operation))
+                    .then_some("closing")
+            })
     }
 
     /// Queued requests wait out a paused observation. A halted journal never advances the work that
