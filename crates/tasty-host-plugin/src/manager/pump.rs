@@ -156,8 +156,9 @@ impl PluginManager {
     /// buffers are released and disconnected plugins are cleaned up, because neither is reported
     /// again. Sorting the events still writes plugin logs and records start phases. The rest are
     /// dropped: a halted journal starts no new plugin work, and unread events would fill the
-    /// channel in front of later calls.
-    pub fn collect_calls_while_halted(&mut self) {
+    /// channel in front of later calls. Calls already forwarded to a plugin are settled here too;
+    /// `refusal` answers those whose target has not started.
+    pub fn collect_calls_while_halted(&mut self, refusal: &str) {
         // Plugin events wake through this factory, which may belong to a session that is gone.
         // Release it before collecting, so that a call arriving in between wakes another round.
         self.waker.note_default_drained();
@@ -173,6 +174,7 @@ impl PluginManager {
             self.release_plugin_buffer(&plugin_id, buffer_id);
         }
         self.pending_plugin_calls.extend(new_calls);
+        self.settle_forwarded_calls_while_halted(refusal, Instant::now());
     }
 
     /// Advance only required retirements while the App hides a structural publication.
@@ -370,17 +372,24 @@ impl PluginManager {
     }
 
     fn restore_retirement_control_responses(&mut self) {
+        for (plugin, response) in self.take_held_responses() {
+            self.handle_plugin_response(&plugin, response);
+        }
+    }
+
+    /// Responses read while observation was paused, except those of a replaced process.
+    pub(super) fn take_held_responses(&mut self) -> Vec<(String, protocol::PluginResponse)> {
         let responses = std::mem::take(&mut self.retirement_control.responses);
         self.retirement_control.bytes = 0;
-        for (plugin, binding, response) in responses {
-            if self
-                .processes
-                .get(&plugin)
-                .is_some_and(|process| process.reply_binding().ptr_eq(&binding))
-            {
-                self.handle_plugin_response(&plugin, response);
-            }
-        }
+        responses
+            .into_iter()
+            .filter(|(plugin, binding, _)| {
+                self.processes
+                    .get(plugin)
+                    .is_some_and(|process| process.reply_binding().ptr_eq(binding))
+            })
+            .map(|(plugin, _, response)| (plugin, response))
+            .collect()
     }
 
     /// surface 갱신 요청을 가져간다. 호스트가 해당 View를 다시 그리는 데 쓴다.

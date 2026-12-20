@@ -694,6 +694,11 @@ impl PlatformWebView {
         self.gdk_window.display().sync();
     }
 
+    /// 마지막 [`set_visible`](Self::set_visible)이 정한 상태.
+    pub fn is_visible(&self) -> bool {
+        self.gtk_window.is_visible()
+    }
+
     pub fn set_visible(&self, visible: bool) {
         self.assert_origin_thread();
         if visible {

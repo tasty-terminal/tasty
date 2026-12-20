@@ -138,19 +138,25 @@ pub(crate) fn end_closed_connections() {
         if w.epoch.is_active() {
             return true;
         }
-        match w.awaiting {
-            Some(remote) => succeed(&w.run, None, Some(remote)),
-            None => {
-                finish(
-                    w.run.take(),
-                    RunState::Unknown,
-                    CONNECTION_ENDED,
-                    Value::Null,
-                );
-            }
-        }
+        end_without_result(w, CONNECTION_ENDED);
         false
     });
+}
+
+/// 앞으로 원격 결과를 처리하지 않을 때 남은 요청을 모두 끝낸다. 끝난 연결의 요청과 같은 규칙을 쓴다.
+pub(crate) fn end_unanswered(reason: &str) {
+    for watch in watches().drain(..) {
+        end_without_result(&watch, reason);
+    }
+}
+
+fn end_without_result(watch: &Watch, reason: &str) {
+    match watch.awaiting {
+        Some(remote) => succeed(&watch.run, None, Some(remote)),
+        None => {
+            finish(watch.run.take(), RunState::Unknown, reason, Value::Null);
+        }
+    }
 }
 
 #[cfg(test)]

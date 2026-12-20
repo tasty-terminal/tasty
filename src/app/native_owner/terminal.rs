@@ -173,7 +173,8 @@ impl crate::app::App {
         // Release before collecting: a call that arrives in between must wake another round.
         drop(self.native_owner.wake.take_for_window());
         if let Some(manager) = self.plugin_manager.as_mut() {
-            manager.collect_calls_while_halted();
+            let refusal = self.journal.halted_refusal().unwrap_or_default();
+            manager.collect_calls_while_halted(&refusal);
         }
     }
 

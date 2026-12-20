@@ -417,3 +417,229 @@ fn the_headless_loop_logs_the_halt_once() {
     let found = logs.matches("structure publication halted").count();
     assert_eq!(found, 1, "{logs}");
 }
+
+/// 중단 전에 접수한 원격 client의 구조 변경은 중단을 처리한 회차에 실패로 답한다.
+#[test]
+fn a_remote_operation_accepted_before_the_halt_is_refused() {
+    use crate::app::journal::commands::inbound::InboundOp;
+    use tasty_ipc::stream::{ForwardOrigin, StreamControl, StructuralOp};
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    let (_, session) = crate::state::tests::test_state();
+    rig.session = session;
+    let hub = rig.app.stream_hub.clone();
+    let client = hub.alloc_id();
+    let frames = hub.register(client);
+    let workspace = rig.session.core_state.local_workspaces()[0].id;
+    let surfaces = rig.session.core_state.local_workspaces()[0].all_surface_ids();
+    let occupancy = &mut rig.session.live.occupancy;
+    let lock = occupancy
+        .acquire_workspace(workspace, &surfaces, &surfaces, client)
+        .expect("the workspace is free");
+    occupancy.set_attachment_ready(client, lock.granted_seq, true);
+    rig.app
+        .journal
+        .admit_remote(
+            rig.session.id,
+            &rig.session.live,
+            1,
+            &hub,
+            InboundOp {
+                client,
+                op_id: 5,
+                op: StructuralOp::NewTab {
+                    anchor_surface_id: surfaces[0],
+                    surface_kind: "terminal".into(),
+                    params: json!({}),
+                    inherit_cwd: None,
+                },
+                origin: ForwardOrigin::User,
+            },
+        )
+        .expect("the journal accepts the operation");
+    rig.app.journal.queue_unowned_completion_for_test();
+    let mut results = Vec::new();
+    assert!(
+        holds_by_every(Instant::now() + LIMIT, Duration::from_millis(1), |_| {
+            assert!(rig.dispatch(crate::AppEvent::JournalReady).is_continue());
+            while let Ok(frame) = frames.try_recv() {
+                if let Ok(StreamControl::StructuralResult { op_id, ok, .. }) =
+                    serde_json::from_slice(&frame.payload)
+                {
+                    results.push((op_id, ok));
+                }
+            }
+            rig.app.journal.is_halted()
+        }),
+        "the journal never halted"
+    );
+    assert_eq!(results, [(5, false)]);
+}
+
+/// 중단 뒤 처음 온 원격 구조 변경과 attach도 거절한다. 나머지 메시지는 적용하지 않는다.
+#[test]
+fn remote_requests_sent_after_the_halt_are_refused() {
+    use tasty_ipc::stream::{StreamControl, StreamFrame, StreamTag, StructuralOp};
+    use tasty_ipc::stream_hub::StreamInbound;
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app.stream_wake.connect(rig.waker.stream_waker());
+    let hub = rig.app.stream_hub.clone();
+    let client = hub.alloc_id();
+    let frames = hub.register(client);
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    let op = StreamControl::StructuralOp {
+        op_id: 5,
+        op: StructuralOp::CloseSurface { surface_id: 1 },
+        origin: None,
+    };
+    let frame = StreamFrame::new(
+        StreamTag::Control,
+        serde_json::to_vec(&op).expect("control frame"),
+    );
+    for message in [
+        StreamInbound::Frame {
+            client_id: client,
+            frame,
+        },
+        StreamInbound::AttachWorkspaceRequest {
+            client_id: client,
+            target_workspace_id: 1,
+        },
+    ] {
+        rig.app.stream_inbound_tx.send(message).expect("the host");
+        rig.app.stream_wake.notify();
+    }
+    while let Ok(event) = rig.events.try_recv() {
+        assert!(rig.dispatch(event).is_continue());
+    }
+    let mut answers = Vec::new();
+    while let Ok(frame) = frames.try_recv() {
+        // 거절 뒤에는 본문이 빈 종료 프레임이 온다.
+        if let Ok(value) = serde_json::from_slice::<Value>(&frame.payload) {
+            answers.push((value["event"].clone(), value["reason"].clone()));
+        }
+    }
+    let refusal = rig.app.journal.halted_refusal().expect("halted");
+    assert_eq!(
+        answers,
+        [
+            (json!("structural_result"), json!(refusal)),
+            (json!("attach_error"), json!("engine_closed")),
+        ]
+    );
+    assert!(!rig.app.stream_wake.is_pending(), "the next one must wake");
+}
+
+impl Rig {
+    fn drain_events(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            assert!(self.dispatch(event).is_continue());
+        }
+    }
+}
+
+/// 업로드 확정, 접수 회신 붙여넣기, HTML 문서·HTTP 요청, 그래프 조회도 GUI와 같이 거절한다.
+#[test]
+fn remote_transfers_sent_after_the_halt_are_refused() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app.stream_wake.connect(rig.waker.stream_waker());
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    let queries = crate::app::halted_requests::samples::Queries::send(&rig.app);
+    rig.drain_events();
+    let refusal = rig.app.journal.halted_refusal().expect("halted");
+    queries.assert_refused(&refusal);
+}
+
+/// 중단 전에 접수한 HTTP 요청과 열어 둔 파일 문서는 실패를 한 번씩만 받는다. 뒤따르는 명령은 답을 더 만들지 않는다.
+#[test]
+fn pages_opened_before_the_halt_end_once() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app.stream_wake.connect(rig.waker.stream_waker());
+    let hub = rig.app.stream_hub.clone();
+    let viewer =
+        crate::app::halted_requests::samples::Viewer::open(&mut rig.session.borrow_mut(), &hub);
+    assert!(rig.halt_while_paused(Vec::new()).is_continue());
+    let refusal = rig.app.journal.halted_refusal().expect("halted");
+    viewer.assert_http_ended(&refusal);
+    viewer.continue_after_halt(&rig.app);
+    rig.drain_events();
+    viewer.assert_read_ended(&refusal);
+}
+
+/// 거절한 업로드의 버퍼와 끊긴 원격 client의 점유·버퍼는 중단 중에도 놓는다.
+#[test]
+fn a_remote_client_gone_after_the_halt_releases_what_it_held() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    let (_, session) = crate::state::tests::test_state();
+    rig.session = session;
+    rig.app.stream_wake.connect(rig.waker.stream_waker());
+    let hub = rig.app.stream_hub.clone();
+    let uploader =
+        crate::app::halted_requests::samples::Uploader::attach(&mut rig.session.borrow_mut(), &hub);
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    uploader.commit(&rig.app);
+    rig.drain_events();
+    uploader.assert_commits_released(&mut rig.session.borrow_mut());
+    uploader.disconnect(&rig.app);
+    rig.drain_events();
+    uploader.assert_released(&mut rig.session.borrow_mut());
+}
+
+/// 중단 중에 끝난 플러그인 끄기는 설정과 훅 선언에 적용하지만 다른 플러그인에는 알리지 않는다. 중단되지 않았으면
+/// 알린다.
+#[test]
+fn a_plugin_disabled_during_the_halt_is_not_announced() {
+    const TARGET: &str = "com.test.halt-disabled";
+    const WATCHER: &str = "com.test.halt-watcher";
+    for halted in [false, true] {
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut rig = Rig::new();
+        let manager = rig.app.plugin_manager.as_mut().expect("manager");
+        let _target = manager.attach_namespace_stub_for_test(TARGET, "haltdisabled");
+        let watcher = manager.attach_caller_stub_for_test(WATCHER);
+        manager.subscribe_stub_for_test(CALLER, "plugin.disabled");
+        manager.subscribe_stub_for_test(WATCHER, "plugin.unloaded");
+        let hooks = &rig.app.services.registries.plugin_hook_events;
+        hooks.register(TARGET, vec!["halt-disabled.done".into()]);
+        if halted {
+            rig.app
+                .journal
+                .halt_for_test("injected publication failure");
+        }
+        let applied = std::rc::Rc::new(std::cell::Cell::new(None));
+        let result = applied.clone();
+        let change = tasty_host_plugin::manager::file_config::ConfigChange::Enabled {
+            id: TARGET.into(),
+            enabled: false,
+        };
+        let queued = rig
+            .app
+            .enqueue_plugin_config(change, move |_, done| result.set(Some(done.is_ok())));
+        assert!(queued.is_ok(), "the change is admitted");
+        assert!(
+            holds_by_every(Instant::now() + LIMIT, Duration::from_millis(1), |_| {
+                rig.app.services.poll_file_writer();
+                rig.app.finish_plugin_files();
+                applied.get().is_some()
+            }),
+            "the change never finished"
+        );
+        assert_eq!(applied.get(), Some(true));
+        let told = [&rig.stub, &watcher].map(|stub| stub.drain_requests().len());
+        assert_eq!(told, [usize::from(!halted); 2], "halted: {halted}");
+        let manager = rig.app.plugin_manager.as_ref().expect("manager");
+        assert!(manager.config.is_disabled(TARGET) && !manager.is_running(TARGET));
+        let hooks = &rig.app.services.registries.plugin_hook_events;
+        assert!(!hooks.contains("halt-disabled.done"));
+    }
+}

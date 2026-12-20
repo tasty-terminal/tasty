@@ -1,6 +1,7 @@
 //! attach 점유를 터미널 출력·입력, mesh·문서 조회, 구조 변경과 파일 전송에 연결한다.
 //! GUI와 헤드리스 메인 루프가 StreamHub의 수신 결과를 이 모듈에 전달한다.
 mod attach_resize;
+mod client_release;
 mod content_queries;
 #[cfg(test)]
 mod stream_contract;
@@ -28,6 +29,7 @@ pub(crate) use attach_resize::finish_resize_request;
 pub(crate) use content_queries::notify_markdown_changed;
 pub(crate) use content_queries::{
     handle_git_query_request, handle_list_dir_request, handle_markdown_content_request,
+    push_git_query_result, push_list_dir_result,
 };
 
 impl EngineMut<'_> {
@@ -337,6 +339,18 @@ fn capture_result_payload(
 pub(crate) struct PreparedCapture {
     path: String,
     image: Result<crate::ports::clipboard::ClipboardImage, String>,
+}
+
+#[cfg(feature = "gui")]
+impl PreparedCapture {
+    /// 클립보드에 올리지 않고 끝낸 결과. 저장한 경로와 올리지 않은 이유를 싣는다.
+    pub(crate) fn unpublished(self, reason: &str) -> SavedCapture {
+        let error = reason.to_owned();
+        SavedCapture {
+            path: self.path,
+            copy: crate::ports::clipboard::CaptureCopy::Failed { error },
+        }
+    }
 }
 
 /// 저장·재읽기·디코딩. 클립보드 소유와 무관하므로 어느 스레드에서 불러도 된다. 오래 걸리므로
@@ -1384,7 +1398,7 @@ impl EngineRef<'_> {
     }
 }
 
-fn reject_bulk_transfer(hub: &StreamHub, client: u32, transfer: u64, reason: &str) {
+pub(crate) fn reject_bulk_transfer(hub: &StreamHub, client: u32, transfer: u64, reason: &str) {
     let Some(binding) = hub.client_binding(client) else {
         return;
     };

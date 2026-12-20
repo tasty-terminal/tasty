@@ -217,6 +217,17 @@ impl Client {
         out
     }
 
+    /// 앞으로 결과를 받지 않을 때, 아직 끝나지 않은 읽기를 모두 `message`로 실패시킨다.
+    pub fn fail_waiting(&mut self, message: &str) {
+        for p in self.pending.values_mut().filter(|p| p.done.is_none()) {
+            p.done = Some(Err(ReadError {
+                code: -32000,
+                message: message.to_owned(),
+                data: Value::Null,
+            }));
+        }
+    }
+
     /// 보내지 못한 요청을 실패로 끝낸다.
     pub fn send_failed(&mut self, request_id: u64) {
         if let Some(p) = self.pending.get_mut(&request_id) {

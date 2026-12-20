@@ -194,6 +194,15 @@ fn send(hub: &StreamHub, client: StreamClientId, payload: Vec<u8>) {
     let _ = hub.push(client, StreamFrame::new(StreamTag::Control, payload));
 }
 
+/// 작업을 시작하지 않은 이유를 보낸다.
+pub(crate) fn refuse(hub: &StreamHub, client: StreamClientId, op_id: u64, reason: RefusedOp) {
+    send(
+        hub,
+        client,
+        result_message(op_id, OpResult::Refused { reason }),
+    );
+}
+
 struct Running {
     op_id: u64,
     shared: Arc<Shared>,
@@ -270,13 +279,7 @@ impl RemoteJobs {
         op_id: u64,
         op: serde_json::Value,
     ) {
-        let refuse = |reason| {
-            send(
-                hub,
-                client,
-                result_message(op_id, OpResult::Refused { reason }),
-            );
-        };
+        let refuse = |reason| refuse(hub, client, op_id, reason);
         if !holder {
             refuse(RefusedOp::NotHolder);
             return;
@@ -367,11 +370,18 @@ pub(crate) fn serve_favorites(
     list: &crate::core::shared_list::SharedList<crate::core::explorer_favorites::ExplorerFavorites>,
     request: tasty_ipc::favorites::Request,
 ) {
-    use tasty_ipc::favorites::{Reply, Request};
-    let Request::ExplorerFavorites { change } = request;
-    let reply = Reply::ExplorerFavoritesResult {
-        result: crate::core::explorer_favorites::remote(list, holder, change),
-    };
+    let tasty_ipc::favorites::Request::ExplorerFavorites { change } = request;
+    let result = crate::core::explorer_favorites::remote(list, holder, change);
+    push_favorites(hub, client, result);
+}
+
+/// 즐겨찾기 요청의 결과나 거절 사유를 보낸다.
+pub(crate) fn push_favorites(
+    hub: &StreamHub,
+    client: StreamClientId,
+    result: Result<Vec<tasty_ipc::favorites::Favorite>, String>,
+) {
+    let reply = tasty_ipc::favorites::Reply::ExplorerFavoritesResult { result };
     if let Ok(bytes) = serde_json::to_vec(&reply) {
         send(hub, client, bytes);
     }

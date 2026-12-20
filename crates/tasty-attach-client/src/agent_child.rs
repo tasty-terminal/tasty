@@ -298,6 +298,27 @@ impl<P, H> Client<P, H> {
         }
     }
 
+    /// 앞으로 결과를 받지 않을 때, 끝나지 않은 call을 모두 끝낸다. 한 번도 보내지 않은 call은 실패이고, 보낸
+    /// call은 서버가 자식을 만들었을 수 있어 결과불명이다.
+    pub fn end_waiting(&mut self, reason: &str) {
+        for call in self.calls.values_mut() {
+            if !matches!(call.state, CallState::Waiting | CallState::Adopting) {
+                continue;
+            }
+            call.state = if call.sent || call.wire.is_some() {
+                CallState::Unknown(reason.to_owned())
+            } else {
+                call.outcome = Some(CallOutcome::Error(
+                    tasty_attach_protocol::agent_child::CallError {
+                        code: -32000,
+                        message: reason.to_owned(),
+                    },
+                ));
+                CallState::Done
+            };
+        }
+    }
+
     pub fn expire(&mut self, now: Instant) {
         self.calls.retain(|_, c| {
             let age = now.duration_since(c.started);

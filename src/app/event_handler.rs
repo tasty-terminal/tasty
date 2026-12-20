@@ -60,12 +60,7 @@ impl ApplicationHandler<AppEvent> for App {
                     | AppEvent::JournalReady
             )
         {
-            match event {
-                AppEvent::EguiRepaint { window_id } => self.request_halted_repaint(window_id),
-                // 타이틀바 닫기 버튼은 OS 닫기와 같은 경로로 창을 닫는다.
-                AppEvent::CloseWindow(id) => self.request_halted_close(id, event_loop),
-                _ => {}
-            }
+            self.handle_halted_app_event(event, event_loop);
             return;
         }
 
@@ -1686,13 +1681,9 @@ impl App {
     }
 
     pub(crate) fn release_attach_for_disconnected(&mut self, clients: &[u32]) {
-        for engine in self.engines_mut().windowed_and_parked() {
+        for mut engine in self.engines_mut().windowed_and_parked() {
             for &cid in clients {
-                engine.live.occupancy.release_all_for_client(cid);
-                engine.remote.forget_client_structures(cid);
-                engine.remote.host.bulk_transfers.clear_client(cid);
-                engine.remote.host.capture_uploads.clear_client(cid);
-                engine.remote.host.mesh_mirror.remove_for_client(cid);
+                engine.release_stream_client(cid);
             }
         }
     }
@@ -1959,13 +1950,7 @@ impl App {
                 client_id,
                 op,
             );
-            crate::app::journal::commands::inbound::reply(
-                hub,
-                client_id,
-                op_id,
-                false,
-                Some(reason),
-            );
+            crate::app::journal::commands::inbound::refuse(hub, client_id, op_id, reason);
         }
     }
 

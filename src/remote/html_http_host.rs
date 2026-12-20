@@ -108,6 +108,33 @@ impl HttpHost {
             }
         }
     }
+    /// 끝나지 않은 요청마다 실패를 한 번 보내고 업스트림 작업과 본문을 놓는다. 다시 불러도 더 보내지 않는다.
+    /// 문서를 지우면 보내기를 기다리는 완료 프레임도 버려지므로, 빈 문서는 연결이 끝날 때까지 남긴다.
+    fn fail_unfinished(&mut self, hub: &StreamHub, reason: &str) {
+        let code = wire::FailureCode::Closed;
+        let reason = super::html_transfer::fit_reason(reason);
+        for (key, document) in &mut self.documents {
+            let requests = std::mem::take(&mut document.requests);
+            let replies = match (&mut self.server, document.token.take()) {
+                (Some(server), Some(token)) => server.finish(&token, code, &reason),
+                // 실행 환경을 준비하는 동안에는 첫 요청만 기다린다.
+                _ if document.initial.take().is_some() => requests
+                    .into_keys()
+                    .map(|id| wire::HttpReply::Failure {
+                        id,
+                        source_generation: document.authority.generation,
+                        response: None,
+                        code,
+                        reason: reason.clone(),
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            for reply in replies {
+                super::html_transfer::send_http(hub, key.0, &document.authority.binding, &reply);
+            }
+        }
+    }
     fn start(&mut self, wake: Arc<dyn Fn() + Send + Sync>) -> core::Result<()> {
         if self.setup.is_none() {
             self.setup = Some(setup::Setup::start(wake)?);
@@ -462,6 +489,18 @@ impl EngineMut<'_> {
         let mut host = std::mem::take(&mut self.remote.host.html_http);
         host.handle(&self.as_ref(), hub, client, request);
         self.remote.host.html_http = host;
+    }
+    /// 구조 저널이 중단되면 [`Self::poll_http_transfers`]가 돌지 않는다. 그 전에 접수한 요청을 끝낸다.
+    pub(crate) fn fail_http_transfers(&mut self, hub: &StreamHub, reason: &str) {
+        self.remote.host.html_http.fail_unfinished(hub, reason);
+    }
+    /// 끊긴 client의 문서를 놓는다.
+    pub(crate) fn forget_http_transfers(&mut self, client: u32) {
+        let host = &mut self.remote.host.html_http;
+        let gone: Vec<_> = host.documents.keys().copied().collect();
+        for key in gone.into_iter().filter(|key| key.0 == client) {
+            host.retire(key);
+        }
     }
     pub(crate) fn poll_http_transfers(&mut self, hub: &StreamHub) {
         let mut host = std::mem::take(&mut self.remote.host.html_http);

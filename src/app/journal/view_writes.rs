@@ -26,6 +26,10 @@ impl ViewWrites {
         self.queued.insert(view.binding.stream.clone(), view);
         Ok(())
     }
+    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    pub(super) fn exhaust_for_test(&mut self) {
+        self.sequence = u64::MAX;
+    }
     pub(super) fn sequence(&self) -> u64 {
         self.sequence
     }

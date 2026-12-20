@@ -25,7 +25,7 @@ macro_rules! alone {
 
 /// 이벤트를 한 번 기다려 창 루프처럼 처리한다. 이벤트가 왔을 때만 회차를 돌고 그 여부를 돌려준다.
 /// 제한 시간이 지난 깨움은 제품 루프에 없으므로 회차를 돌지 않는다.
-fn turn(events: &mut EventLoop<crate::AppEvent>, app: &mut App, wait: Duration) -> bool {
+pub(super) fn turn(events: &mut EventLoop<crate::AppEvent>, app: &mut App, wait: Duration) -> bool {
     use winit::application::ApplicationHandler;
     let mut woken = false;
     #[allow(deprecated)] // reason: 시험은 App 을 소유한 채 한 회차씩 돌린다
@@ -41,7 +41,7 @@ fn turn(events: &mut EventLoop<crate::AppEvent>, app: &mut App, wait: Duration) 
 }
 
 /// 이벤트 없이 `about_to_wait` 한 번만 돈다.
-fn round(events: &mut EventLoop<crate::AppEvent>, app: &mut App) {
+pub(super) fn round(events: &mut EventLoop<crate::AppEvent>, app: &mut App) {
     use winit::application::ApplicationHandler;
     let mut ran = false;
     #[allow(deprecated)] // reason: 시험은 App 을 소유한 채 한 회차씩 돌린다
@@ -55,7 +55,7 @@ fn round(events: &mut EventLoop<crate::AppEvent>, app: &mut App) {
 }
 
 /// 남은 이벤트를 모두 처리한다.
-fn settle(events: &mut EventLoop<crate::AppEvent>, app: &mut App) {
+pub(super) fn settle(events: &mut EventLoop<crate::AppEvent>, app: &mut App) {
     let mut quiet = 0;
     while quiet < 3 {
         quiet = if turn(events, app, Duration::from_millis(20)) {
@@ -67,7 +67,7 @@ fn settle(events: &mut EventLoop<crate::AppEvent>, app: &mut App) {
 }
 
 /// 이벤트가 올 때만 회차를 돌며 조건을 기다린다.
-fn reached(
+pub(super) fn reached(
     events: &mut EventLoop<crate::AppEvent>,
     app: &mut App,
     limit: Duration,

@@ -418,6 +418,113 @@ fn queued_positive_response_loses_actual_grant_membership_or_source_before_write
     }
 }
 
+/// 저널 중단은 끝나지 않은 요청에만 실패를 한 번 보낸다. 보내기를 기다리는 완료 프레임은 그대로 나가고, 뒤따르는
+/// 중지와 닫기는 다 받은 응답을 실패로 바꾸지 않는다.
+#[test]
+fn a_halt_ends_unfinished_requests_once_and_keeps_a_queued_completion() {
+    let fixture = Fixture::new();
+    let url = fixture.url();
+    let mut host = Host::new(&url);
+    let response = host.commit(&url, &[]);
+    fixture.release();
+    let credit = |offset, max_bytes| HttpRequest::Credit {
+        response,
+        offset,
+        max_bytes,
+        allow_large: false,
+    };
+    host.send(credit(0, 16));
+    assert!(matches!(host.receive(), HttpReply::Chunk { .. }));
+    host.send(credit(10, 1));
+    let mut queued = None;
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    assert!(tasty_utils::test_wait::holds_by(until, || {
+        host.tick();
+        queued = host.rx.recv_held_timeout(Duration::ZERO).ok();
+        queued.is_some()
+    }));
+    let queued = queued.unwrap();
+    assert!(matches!(
+        serde_json::from_slice(&queued.payload).unwrap(),
+        HttpReply::Complete { .. }
+    ));
+    let mut next = host.begin(&url, &[]);
+    if let HttpRequest::Begin { id, .. } = &mut next {
+        id.request += 1;
+        id.transfer += 1;
+    }
+    let next_id = next.id();
+    host.send(next);
+    for _ in 0..2 {
+        let mut engine = host.session.as_mut().unwrap().borrow_mut();
+        engine.fail_http_transfers(&host.hub, "halted\nhere");
+    }
+    let mut replies: Vec<HttpReply> = std::iter::from_fn(|| host.rx.try_recv().ok())
+        .map(|frame| serde_json::from_slice(&frame.payload).unwrap())
+        .collect();
+    replies.retain(|reply| !matches!(reply, HttpReply::UploadReady { .. }));
+    assert!(
+        matches!(replies.as_slice(), [HttpReply::Failure { id, response: None, code: wire::FailureCode::Closed, reason, .. }] if *id == next_id && reason == "halted here"),
+        "{:?}",
+        replies.iter().map(describe).collect::<Vec<_>>()
+    );
+    assert!(
+        queued.is_current(),
+        "the finished response is still written"
+    );
+    for follow_up in [
+        HttpRequest::Stop {
+            entry: id(),
+            source_generation: 1,
+        },
+        HttpRequest::Close {
+            entry: id(),
+            source_generation: 1,
+        },
+    ] {
+        let control = tasty_ipc::stream_hub::HtmlControl::Http(follow_up);
+        let kept = crate::remote::html_transfer::refuse_halted(&host.hub, 41, control, "halted");
+        assert!(kept.is_none());
+    }
+    assert!(host.rx.try_recv().is_err(), "a follow-up has no answer");
+    let mut engine = host.session.as_mut().unwrap().borrow_mut();
+    engine.forget_http_transfers(41);
+    assert!(engine.remote.host.html_http.documents.is_empty());
+}
+
+/// 받은 본문을 다시 달라는 요청은 중단 뒤에 새로 기다리므로 거절을 한 번 받는다.
+#[test]
+fn a_reuse_sent_after_a_halt_is_refused_once() {
+    let hub = StreamHub::new();
+    let rx = hub.register(41);
+    let response = wire::ResponseId {
+        request: id(),
+        source_generation: 1,
+        serial: 1,
+    };
+    let reuse = tasty_ipc::stream_hub::HtmlControl::Http(HttpRequest::Reuse { response });
+    assert!(crate::remote::html_transfer::refuse_halted(&hub, 41, reuse, "halted").is_none());
+    let answer = rx.try_recv().expect("a reuse is answered");
+    assert!(
+        matches!(serde_json::from_slice(&answer.payload).unwrap(), HttpReply::Failure { id: refused, code: wire::FailureCode::Closed, .. } if refused == id())
+    );
+    assert!(rx.try_recv().is_err(), "answered once");
+}
+
+/// 응답을 받던 요청의 실패에는 그 응답의 번호가 있고, 업스트림 작업은 끝난다.
+#[test]
+fn a_halt_ends_a_response_in_progress() {
+    let fixture = Fixture::new();
+    let url = fixture.url();
+    let mut host = Host::new(&url);
+    let expected = host.commit(&url, &[]);
+    let mut engine = host.session.as_mut().unwrap().borrow_mut();
+    engine.fail_http_transfers(&host.hub, "halted");
+    assert!(
+        matches!(host.receive(), HttpReply::Failure { response: Some(response), code: wire::FailureCode::Closed, .. } if response == expected)
+    );
+}
+
 #[test]
 fn rejected_document_replacement_preserves_the_accepted_post() {
     let fixture = Fixture::new();

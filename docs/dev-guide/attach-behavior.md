@@ -309,7 +309,8 @@ workspace descriptor의 `ipc.stream.input-receipt`는 서버가 서버 파일 �
   입력 경로가 쓰기를 받았다는 뜻이고 셸 소비·명령 완료가 아니다. 거절 사유는 검사 순서대로 `unsupported`(사용
   표시 없음), `target_retired`(구독이 없거나, 토큰이 다르거나, 구독의 grant·터미널 세대·연결이 지금 것이 아님. 점유를
   푼 연결도 여기에 든다), `not_holder`(구독은 지금 것이지만 holder·준비 검사를 통과하지 못함),
-  `input_closed`(입력 경로가 쓰기를 받지 않음)다.
+  `input_closed`(입력 경로가 쓰기를 받지 않음)다. [구조 변경 적용이 멈춘](../architecture/ipc-server.md#원칙과-현재-동작)
+  서버는 표시가 있는 연결의 요청을 검사하지 않고 `input_closed`로 거절한다.
 - **회신을 넣지 못할 때**: 송신 큐가 가득 차 회신을 넣지 못하면 서버는 그 연결을 끝낸다
   (`StreamHub::reply_input_receipt`). 회신 없이 끝난 연결의 요청은 결과를 알 수 없다.
 - **구버전**: 구 client는 표시를 보내지 않으므로 새 메시지를 받지 않는다. 구 서버는 capability를 알리지 않고

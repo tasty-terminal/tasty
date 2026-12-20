@@ -16,6 +16,35 @@ use super::{
     PendingRequest, PendingRequestKind, PluginManager, PluginReplyError,
 };
 
+impl FinalCaller {
+    /// 대상의 응답을 그대로 이 호출자에게 전달할 대기 항목.
+    pub(super) fn waiting_for(self, plugin_id: String, deadline: Instant) -> PendingRequestKind {
+        match self {
+            Self::Local {
+                response_tx,
+                original_id,
+                origin: _,
+            } => PendingRequestKind::NamespaceInvoke {
+                plugin_id,
+                response_tx,
+                original_id,
+                deadline,
+            },
+            Self::Plugin {
+                caller_plugin_id,
+                call_id,
+                binding,
+            } => PendingRequestKind::PluginToPluginNamespace {
+                plugin_id,
+                caller_plugin_id,
+                call_id,
+                caller_binding: binding,
+                deadline,
+            },
+        }
+    }
+}
+
 impl PluginManager {
     pub fn take_pending_plugin_calls(&mut self) -> Vec<PendingPluginCall> {
         std::mem::take(&mut self.pending_plugin_calls)
@@ -493,40 +522,14 @@ impl PluginManager {
         let deadline = Instant::now() + NAMESPACE_CALL_TIMEOUT;
         let to = target_plugin_id.clone();
         let origin = final_caller.origin();
-        let kind = match (final_caller, post_hook) {
-            (
-                FinalCaller::Local {
-                    response_tx,
-                    original_id,
-                    origin: _,
-                },
-                None,
-            ) => PendingRequestKind::NamespaceInvoke {
-                plugin_id: target_plugin_id,
-                response_tx,
-                original_id,
-                deadline,
-            },
-            (
-                FinalCaller::Plugin {
-                    caller_plugin_id,
-                    call_id,
-                    binding,
-                },
-                None,
-            ) => PendingRequestKind::PluginToPluginNamespace {
-                plugin_id: target_plugin_id,
-                caller_plugin_id,
-                call_id,
-                caller_binding: binding,
-                deadline,
-            },
-            (fc, Some((ext_id, decl))) => PendingRequestKind::NamespaceInvokeWithPostHook {
+        let kind = match post_hook {
+            None => final_caller.waiting_for(target_plugin_id, deadline),
+            Some((ext_id, decl)) => PendingRequestKind::NamespaceInvokeWithPostHook {
                 target_plugin_id,
                 method,
                 extension_plugin_id: ext_id,
                 post_hook_decl: decl,
-                final_caller: fc,
+                final_caller,
                 deadline,
             },
         };

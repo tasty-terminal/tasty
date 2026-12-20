@@ -61,13 +61,44 @@ impl Book {
     // 쓰는 시험(window_access_role_tests)이 Linux에서만 컴파일된다.
     #[cfg(all(test, target_os = "linux"))]
     pub(super) fn own_for_test(&mut self, child: WindowId, owner: Option<WindowId>) {
-        let key = ("com.example.viewer".to_owned(), "document".to_owned());
+        self.own_by_plugin_for_test(child, "com.example.viewer", owner);
+    }
+
+    /// 열린 창 `child`를 `plugin`이 연 창으로 적는다.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn own_by_plugin_for_test(
+        &mut self,
+        child: WindowId,
+        plugin: &str,
+        owner: Option<WindowId>,
+    ) {
+        let key = (plugin.to_owned(), "document".to_owned());
         self.open.insert(child, (key, owner));
     }
 }
 
 #[cfg(all(test, target_os = "linux"))]
 impl App {
+    /// 선언된 창을 여는 호출 하나를 제품 경로로 대기열에 넣는다. 창은 뒤에 오는 이벤트가 연다.
+    pub(super) fn queue_plugin_window_for_test(&mut self, call: PendingPluginCall) {
+        let key = (call.plugin_id.clone(), "document".to_owned());
+        let decl = Declaration {
+            id: key.1.clone(),
+            kind: "empty".into(),
+            title_i18n_key: "viewer.document".into(),
+            default_size: None,
+            min_size: None,
+            resizable: true,
+            multi_instance: true,
+            owner: Owner::None,
+        };
+        self.plugin_windows
+            .declarations
+            .insert(key.clone(), (decl, call.clone()));
+        self.queue_plugin_window(key, json!({}), None, false, Some(call))
+            .expect("the declared window is queued");
+    }
+
     /// 첫 surface 준비가 성공하는 플러그인 창을 만들기 시작한다. `empty`는 플러그인 없이도 등록된 종류다.
     pub(super) fn begin_plugin_window_for_test(
         &mut self,
@@ -255,6 +286,19 @@ impl App {
         self.plugin_windows.queued.insert(id, request);
         crate::shortcuts::send_app_event(&self.view.proxy, crate::AppEvent::PluginWindow(id));
         Ok(())
+    }
+
+    /// 저널이 중단돼 열지 않는 창. 창을 요청한 플러그인 호출이 있으면 거절한다.
+    pub(super) fn refuse_queued_plugin_window(&mut self, id: u64, refusal: String) {
+        if let Some(call) = self
+            .plugin_windows
+            .queued
+            .remove(&id)
+            .and_then(|request| request.reply)
+            && let Some(manager) = self.plugin_manager.as_mut()
+        {
+            manager.send_plugin_call_result(&call, None, Some(refusal), Some(-32000));
+        }
     }
 
     pub(crate) fn open_plugin_window(&mut self, event_loop: &ActiveEventLoop, id: u64) {

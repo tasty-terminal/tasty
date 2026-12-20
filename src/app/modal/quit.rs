@@ -37,6 +37,14 @@ impl App {
             self.begin_shutdown(event_loop);
             return;
         }
+        // 중단된 저널에서는 확인 창이 입력을 받지 못하고 최소화 요청이 처리되지 않는다. 마지막 창을 닫을 때와 같다.
+        if self.journal.is_halted() {
+            tracing::info!(
+                "quit requested while the journal is halted; quitting without confirmation"
+            );
+            self.begin_shutdown(event_loop);
+            return;
+        }
 
         let behavior = self
             .engines()

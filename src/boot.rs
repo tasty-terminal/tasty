@@ -653,8 +653,15 @@ fn dispatch_headless_event(
             AppEvent::Shutdown | AppEvent::QuitRequested | AppEvent::IpcReady
         )
     {
-        if matches!(event, AppEvent::TerminalOutput(None)) {
-            headless_plugins::refuse_halted_plugin_calls(app, state, &mut session.borrow_mut());
+        match event {
+            AppEvent::TerminalOutput(None) => {
+                headless_plugins::refuse_halted_plugin_calls(app, state, &mut session.borrow_mut());
+            }
+            AppEvent::StreamReady => {
+                let release = app.refuse_halted_stream_requests();
+                release.apply(&mut session.borrow_mut(), &app.stream_hub);
+            }
+            _ => {}
         }
         return std::ops::ControlFlow::Continue(());
     }
@@ -741,6 +748,12 @@ fn handle_headless_journal_ready(
             &mut session.borrow_mut(),
             &app.stream_hub,
         );
+        headless_plugins::deliver_remote_results(app, session);
+        let refusal = app.journal.halted_refusal().unwrap_or_default();
+        session
+            .borrow_mut()
+            .fail_http_transfers(&app.stream_hub, &refusal);
+        headless_plugins::refuse_halted_plugin_calls(app, state, &mut session.borrow_mut());
     }
     if !app.journal.is_halted() && !app.journal.pauses_observation() {
         for request in app.journal.creation_requests_needing_kind() {
@@ -767,17 +780,7 @@ fn handle_headless_journal_ready(
             app.plugin_manager.as_mut(),
         );
         session.borrow_mut().poll_input_submissions();
-        for (remote, response) in app.journal.take_remote_results() {
-            if remote.engine == session.id {
-                crate::app::journal::commands::inbound::deliver_result(
-                    remote,
-                    response,
-                    &mut session.borrow_mut(),
-                    app.plugin_manager.as_mut(),
-                    &app.stream_hub,
-                );
-            }
-        }
+        headless_plugins::deliver_remote_results(app, session);
         if !app.journal.take_changed_engines().is_empty() {
             state.reconcile_presentation(&session.core_state);
             session
@@ -984,7 +987,11 @@ fn run_headless(
             crate::app::agent_events::emit(app.plugin_manager.as_mut(), agent_events, dropped);
         }
         app.dispatch_pending_memory_changes();
-        let deadline = if app.journal.is_halted() || app.journal.pauses_observation() {
+        let deadline = if app.journal.is_halted() {
+            app.plugin_manager
+                .as_ref()
+                .and_then(|manager| manager.halted_answer_deadline())
+        } else if app.journal.pauses_observation() {
             None
         } else {
             crate::app::timers::min_deadline(
@@ -1014,6 +1021,10 @@ fn run_headless(
         };
         let pending = match wait_for_event(&rx, deadline) {
             Wait::Event(ev) => Some(ev),
+            // 중단된 루프는 이 이벤트로 플러그인 응답을 거두고 기한이 지난 호출을 끝낸다.
+            Wait::Deadline if app.journal.is_halted() => {
+                Some(crate::AppEvent::TerminalOutput(None))
+            }
             Wait::Deadline
                 if app.journal.cleanup_poll_deadline().is_some()
                     || engine.runtime.input_submit_deadline().is_some() =>

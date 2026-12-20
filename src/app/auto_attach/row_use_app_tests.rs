@@ -578,3 +578,64 @@ fn a_halt_refuses_requests_waiting_for_a_row() {
         assert!(stub.drain_requests().is_empty(), "answered once");
     }
 }
+
+/// Given 연결을 시도 중인 행에 합류한 run, When 저널이 중단되면, Then 행의 상태를 바꿀 처리가 더 돌지
+/// 않으므로 그 회차에 run 을 실패로 끝낸다.
+#[test]
+fn a_halt_ends_a_joined_run() {
+    alone!("a_halt_ends_a_joined_run");
+    let event_loop = event_loop();
+    let mut app = app_with_saved_row(&event_loop, Some(SessionState::Reconnecting));
+    app.remote.active.insert(ROW);
+    let run = remote_attach(&mut app)["run"].as_u64().unwrap();
+    app.advance_row_waits();
+    assert_eq!(
+        crate::request_runs::lookup(run, None).unwrap()["state"],
+        "running"
+    );
+
+    app.journal.halt_for_test("injected publication failure");
+    app.process_ipc();
+    let ended = crate::request_runs::lookup(run, None).unwrap();
+    assert_eq!(ended["state"], "failed", "{ended}");
+    assert!(
+        ended["result"]
+            .as_str()
+            .is_some_and(|text| text.contains("injected publication failure")),
+        "{ended}"
+    );
+    assert!(app.row_waits.is_empty());
+}
+
+/// Given run 없이 시작한 자동 연결 시도에 합류한 `remote.attach`, When 구조 저널이 중단되면, Then 합류한 run 은
+/// 실패하고 시도도 취소된다. 시도가 남으면 원격의 점유를 얻은 채 설치되지 않는다.
+#[test]
+fn a_halt_cancels_the_automatic_attempt_a_request_joined() {
+    alone!("a_halt_cancels_the_automatic_attempt_a_request_joined");
+    let event_loop = event_loop();
+    let mut app = app_with_saved_row(&event_loop, Some(SessionState::Reconnecting));
+    app.ensure_row_token(ROW);
+    let token = app.remote.begin_attempt(Some(ROW), None).expect("attempt");
+    for resolving in [true, false] {
+        let target = app
+            .mirror_install_target(None, Some(ROW), Some(0), false)
+            .expect("the row");
+        assert!(target.run.is_none());
+        let attempts = &mut app.state.mirror_attempts;
+        if resolving {
+            attempts.register_endpoint(token.clone(), target);
+        } else {
+            let ticket = tasty_remote::pending_connection::ConnectionTicket(9_001);
+            attempts.register_connection(ticket, target);
+        }
+    }
+    app.remote.active.insert(ROW);
+    let run = remote_attach(&mut app)["run"].as_u64().expect("a run");
+    app.journal.halt_for_test("injected publication failure");
+    app.end_remote_waits_while_halted();
+    app.advance_row_waits();
+    let ended = crate::request_runs::lookup(run, None).unwrap();
+    assert_eq!(ended["state"], "failed", "{ended}");
+    assert!(!token.is_active(), "the endpoint lookup goes on");
+    assert_eq!(app.state.mirror_attempts.row_attempts(ROW).count(), 0);
+}

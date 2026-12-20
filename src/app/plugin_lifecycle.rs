@@ -174,6 +174,7 @@ impl App {
         }
         #[cfg(not(feature = "gui"))]
         crate::app::plugin_events::cascade_toggle_events_headless(
+            self.journal.is_halted(),
             self.plugin_manager.as_mut().expect("manager checked"),
             &self.services.registries.plugin_hook_events,
             events,

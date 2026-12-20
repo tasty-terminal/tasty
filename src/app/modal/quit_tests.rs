@@ -183,3 +183,40 @@ fn the_quit_window_reads_the_file_without_an_engine() {
         assert_eq!(open_and_cancel(app, active), (in_file(), in_file()));
     });
 }
+
+/// 저널이 중단되면 종료 확인 창은 입력을 받지 못하고 최소화 요청은 처리되지 않는다. 마지막 창을 닫을 때와 같이
+/// 첫 종료 요청에 확인 없이 종료한다.
+fn assert_the_first_halted_request_quits(behavior: &str) {
+    use winit::application::ApplicationHandler;
+    with_window(|app, id, active| {
+        let engine = app.engines.of_window(id).expect("its engine");
+        let session = app.engines.session_mut(engine).expect("session");
+        session.runtime.settings.general.close_behavior = behavior.to_string();
+        app.journal.halt_for_test("injected publication failure");
+        app.user_event(active, crate::AppEvent::QuitRequested);
+        assert!(
+            app.view.active_modal_id().is_none(),
+            "no confirmation opens"
+        );
+        assert!(app.state.shutdown.is_some(), "the first request quits");
+    });
+}
+
+#[test]
+fn a_halted_quit_request_does_not_ask() {
+    if crate::test_support::rerun_alone(module_path!(), "a_halted_quit_request_does_not_ask") {
+        return;
+    }
+    assert_the_first_halted_request_quits("ask");
+}
+
+#[test]
+fn a_halted_quit_request_is_not_lost_as_a_minimize() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_halted_quit_request_is_not_lost_as_a_minimize",
+    ) {
+        return;
+    }
+    assert_the_first_halted_request_quits("minimize");
+}

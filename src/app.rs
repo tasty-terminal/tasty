@@ -54,6 +54,7 @@ pub(crate) mod font_rejection;
 pub(crate) mod global_hooks;
 #[cfg(feature = "gui")]
 mod halt_frame;
+pub(crate) mod halted_requests;
 #[cfg(feature = "gui")]
 pub(crate) mod idle_hooks;
 #[cfg(feature = "gui")]

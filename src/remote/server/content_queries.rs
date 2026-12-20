@@ -33,6 +33,16 @@ pub(crate) fn handle_list_dir_request(
             truncated,
         }
     });
+    push_list_dir_result(hub, client_id, request_id, result);
+}
+
+/// 디렉터리 조회의 결과나 거절 사유를 보낸다.
+pub(crate) fn push_list_dir_result(
+    hub: &StreamHub,
+    client_id: u32,
+    request_id: u64,
+    result: Result<Listing, String>,
+) {
     let payload = ServerReply::ListDirResult {
         request_id,
         result: result.into(),
@@ -103,6 +113,17 @@ pub(crate) fn handle_git_query_request(
             },
         }
     };
+    push_git_query_result(hub, client_id, request_id, kind, result);
+}
+
+/// Git 조회의 결과나 거절 사유를 보낸다.
+pub(crate) fn push_git_query_result(
+    hub: &StreamHub,
+    client_id: u32,
+    request_id: u64,
+    kind: tasty_ipc::stream_hub::GitQueryKind,
+    result: Result<serde_json::Value, String>,
+) {
     let payload = ServerReply::GitQueryResult {
         request_id,
         kind: kind.as_wire_str(),

@@ -74,6 +74,18 @@ impl MirrorAttempts {
             false
         });
     }
+    /// 모든 시도를 취소하고 기다리던 run을 `reason`으로 실패시킨다. 결과를 더 적용하지 않을 때 부른다. run이 없는
+    /// 자동 시도도 남기면 원격의 점유를 얻은 채 설치되지 않는다.
+    pub(crate) fn fail_all(&mut self, reason: &str, remote: &mut Remote) {
+        for (token, pending) in self.endpoints.drain() {
+            pending.fail_run(reason);
+            remote.cancel_attempt(&token);
+        }
+        for (ticket, pending) in self.connections.drain() {
+            pending.fail_run(reason);
+            remote.cancel_connection(ticket);
+        }
+    }
     pub(crate) fn take_endpoint(&mut self, token: &AttemptToken) -> Option<PendingMirrorInstall> {
         self.endpoints.remove(token).filter(|_| token.is_active())
     }

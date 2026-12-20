@@ -60,6 +60,18 @@ fn can_be_asked(occupancy: &crate::core::attach::OccupancyRegistry, client: u32)
     occupancy.ready_workspace_holders().contains(&client)
 }
 impl Broker {
+    /// 연결 하나에 보낸 목록 요청의 답을 `run`이 기다리게 한다.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn wait_for_test(&mut self, run: u64, client: u32, binding: Weak<()>) {
+        let sent = Outgoing {
+            client,
+            binding,
+            since: Instant::now(),
+            action: OfferQuery::List,
+        };
+        self.outgoing.insert(run, sent);
+    }
+
     fn authorizes(&self, session: &tasty_remote::client_session::AttachClientSession) -> bool {
         matches!((&session.state.profile,&session.transport.offer_key),(Some(profile),Some(key)) if self.trusted.get(profile)==Some(key))
     }
@@ -131,6 +143,12 @@ impl Broker {
             status,
             extra,
         );
+    }
+    /// 상대의 답을 더 처리하지 않을 때, 답을 기다리던 요청을 결과를 모르는 것으로 끝낸다.
+    pub(super) fn end_waiting(&mut self, reason: &str) {
+        for (run, _) in self.outgoing.drain() {
+            request_runs::finish(run, RunState::Unknown, reason, Value::Null);
+        }
     }
     fn expire(&mut self, hub: &StreamHub) {
         self.outgoing.retain(|id, p| {

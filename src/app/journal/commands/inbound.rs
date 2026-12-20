@@ -1,7 +1,7 @@
 //! Remote holder authorization precedes admission; key lookup precedes target resolution.
 use super::*;
 use tasty_attach_host::model::{Admission, reply_with_created};
-pub(crate) use tasty_attach_host::model::{InboundOp, reply};
+pub(crate) use tasty_attach_host::model::{InboundOp, refuse};
 use tasty_ipc::stream::{
     ForwardOrigin, InheritCwd, StreamControl, StreamFrame, StreamTag, StructuralOp,
 };
@@ -453,7 +453,7 @@ pub(crate) fn deliver_result(
         return;
     }
     if let Some(error) = response.error {
-        reply(hub, remote.client, remote.op_id, false, Some(error.message));
+        refuse(hub, remote.client, remote.op_id, error.message);
         return;
     }
     if remote.restore
@@ -461,12 +461,11 @@ pub(crate) fn deliver_result(
             value.get("restored").and_then(|value| value.as_bool()) == Some(false)
         })
     {
-        reply(
+        refuse(
             hub,
             remote.client,
             remote.op_id,
-            false,
-            Some(tasty_ipc::stream::STRUCTURAL_REASON_RESTORE_EMPTY.into()),
+            tasty_ipc::stream::STRUCTURAL_REASON_RESTORE_EMPTY.into(),
         );
         return;
     }
@@ -475,12 +474,11 @@ pub(crate) fn deliver_result(
             value.get("closed").and_then(|value| value.as_bool()) == Some(false)
         })
     {
-        reply(
+        refuse(
             hub,
             remote.client,
             remote.op_id,
-            false,
-            Some("workspace was not closed".into()),
+            "workspace was not closed".into(),
         );
         return;
     }

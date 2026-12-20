@@ -171,6 +171,18 @@ fn large_without_allowance_fails_and_source_replacement_invalidates_allowance() 
     assert!(matches!(reply(&f.rx), HtmlReply::HtmlFailure { .. }));
     f.join();
 }
+/// 명령 송신부를 놓으면 읽기를 기다리던 작업 스레드가 답 없이 끝난다.
+#[test]
+fn a_worker_without_its_command_sender_ends_without_a_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("page.html");
+    std::fs::write(&path, b"page").unwrap();
+    let mut f = Fixture::new(&path);
+    assert!(matches!(reply(&f.rx), HtmlReply::HtmlMetadata { .. }));
+    f.tx = mpsc::sync_channel(1).0;
+    f.join();
+    assert!(f.rx.try_recv().is_err());
+}
 #[test]
 fn cancel_generation_close_timeout_and_reused_connection_release_owned_worker() {
     let dir = tempfile::tempdir().unwrap();

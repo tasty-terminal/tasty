@@ -113,6 +113,24 @@ pub(super) fn reply_stored_capture(
     clipboard: &dyn crate::ports::clipboard::ClipboardSystem,
     stored: StoredCapture,
 ) -> bool {
+    send_stored_capture(hub, stored, |prepared| {
+        crate::remote::server::publish_capture(clipboard, prepared)
+    })
+}
+
+/// 구조 저널이 중단된 동안의 회신. 이벤트 루프에 남은 클립보드 게시는 하지 않고, 저장한 경로와 `refusal`을 함께
+/// 보낸다.
+pub(super) fn reply_without_publishing(hub: &StreamHub, stored: StoredCapture, refusal: &str) {
+    if !send_stored_capture(hub, stored, |prepared| prepared.unpublished(refusal)) {
+        tracing::debug!("capture stored after its upload connection ended; reply dropped");
+    }
+}
+
+fn send_stored_capture(
+    hub: &StreamHub,
+    stored: StoredCapture,
+    finish: impl FnOnce(PreparedCapture) -> SavedCapture,
+) -> bool {
     let StoredCapture {
         client_id,
         upload_id,
@@ -121,9 +139,7 @@ pub(super) fn reply_stored_capture(
     } = stored;
     let result = result.map(|stage| match stage {
         CaptureStage::Published(saved) => saved,
-        CaptureStage::Prepared(prepared) => {
-            crate::remote::server::publish_capture(clipboard, prepared)
-        }
+        CaptureStage::Prepared(prepared) => finish(prepared),
     });
     if !owner.same_connection(hub, client_id) {
         return false;

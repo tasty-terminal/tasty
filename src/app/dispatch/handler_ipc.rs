@@ -50,6 +50,22 @@ impl App {
         }
         finish_answered_handler_ipc();
     }
+
+    /// 저널이 중단된 뒤에는 새 호출을 보내지 않고 그 run을 실패시킨다. 이미 보낸 호출은 답이 오면 그대로 끝낸다.
+    pub(crate) fn finish_handler_ipc_while_halted(&mut self) {
+        let refusal = self.journal.halted_refusal().unwrap_or_default();
+        for (state, _engine) in self.engines_mut().sessions() {
+            for (_, _, run) in state.pending_handler_ipc.drain(..) {
+                crate::file::dispatch::fail_run(run, refusal.clone());
+            }
+        }
+        finish_answered_handler_ipc();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+pub(super) fn wait_for_test(run: u64, method: &str, answer: Receiver<JsonRpcResponse>) {
+    lock_waiting().push((run, method.to_owned(), answer));
 }
 
 fn lock_waiting() -> std::sync::MutexGuard<'static, Vec<(u64, String, Receiver<JsonRpcResponse>)>> {

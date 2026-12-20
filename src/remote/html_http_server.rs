@@ -143,6 +143,38 @@ impl Server {
         }
         Ok(i)
     }
+    /// Ends a document for good and returns the one final reply each unfinished request is still owed.
+    /// Requests whose completion, failure or cancellation already left this server get nothing.
+    pub fn finish(
+        &mut self,
+        token: &OwnerToken,
+        code: wire::FailureCode,
+        reason: &str,
+    ) -> Vec<wire::HttpReply> {
+        let Ok(i) = self.index(token) else {
+            return Vec::new();
+        };
+        let failure = |id, response| wire::HttpReply::Failure {
+            id,
+            source_generation: token.source_generation(),
+            response,
+            code,
+            reason: reason.into(),
+        };
+        let replies = self.documents[i]
+            .requests
+            .iter_mut()
+            .filter_map(|(id, slot)| match &mut slot.state {
+                State::Upload { .. } => Some(failure(*id, None)),
+                State::Running(running) => Some(failure(*id, running.response)),
+                State::Replay { response: r, .. } => Some(failure(*id, Some(response(r.head.id)))),
+                State::Terminal(reply) => reply.take(),
+                State::Complete(_) => None,
+            })
+            .collect();
+        self.retire(token);
+        replies
+    }
     /// Retire on detach/source replacement/reload/close; never wait for worker joins here.
     pub fn retire(&mut self, token: &OwnerToken) {
         if let Ok(i) = self.index(token) {

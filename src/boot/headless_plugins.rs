@@ -491,6 +491,24 @@ fn defer_plugin_preset_capture_headless(
     true
 }
 
+/// 원격 client가 요청한 구조 변경의 결과를 그 client에 보낸다.
+pub(super) fn deliver_remote_results(
+    app: &mut crate::app::App,
+    session: &mut crate::runtime::engine_session::EngineSession,
+) {
+    for (remote, response) in app.journal.take_remote_results() {
+        if remote.engine == session.id {
+            crate::app::journal::commands::inbound::deliver_result(
+                remote,
+                response,
+                &mut session.borrow_mut(),
+                app.plugin_manager.as_mut(),
+                &app.stream_hub,
+            );
+        }
+    }
+}
+
 /// 저널이 중단된 뒤 플러그인이 보낸 호출을 채널에서 꺼내 외부 IPC와 같은 오류로 거절한다. `pump`는 부르지
 /// 않으므로 플러그인 쪽의 새 실행은 시작하지 않는다.
 pub(super) fn refuse_halted_plugin_calls(
@@ -499,7 +517,8 @@ pub(super) fn refuse_halted_plugin_calls(
     engine: &mut EngineMut<'_>,
 ) {
     if let Some(manager) = app.plugin_manager.as_mut() {
-        manager.collect_calls_while_halted();
+        let refusal = app.journal.halted_refusal().unwrap_or_default();
+        manager.collect_calls_while_halted(&refusal);
     }
     dispatch_plugin_ipc_calls_headless(app, state, engine);
 }

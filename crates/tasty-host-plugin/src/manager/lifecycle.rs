@@ -927,6 +927,11 @@ impl PluginManager {
         std::mem::take(&mut self.stopped_owners)
     }
 
+    /// 아직 인계하지 않은, 멈춘 소유자와 그 팝업 id.
+    pub fn stopped_owners(&self) -> &std::collections::BTreeMap<String, Vec<u64>> {
+        &self.stopped_owners
+    }
+
     pub fn is_running(&self, plugin_id: &str) -> bool {
         self.processes.contains_key(plugin_id)
     }

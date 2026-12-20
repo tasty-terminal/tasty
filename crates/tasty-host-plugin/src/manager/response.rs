@@ -611,6 +611,10 @@ impl PluginManager {
     /// hook은 원래 흐름을 계속 진행하고, namespace 호출은 오류를 반환한다.
     pub(super) fn sweep_expired_requests(&mut self, now: Instant) {
         let expired = self.collect_expired_request_ids(now);
+        self.expire_requests(expired, now);
+    }
+
+    pub(super) fn expire_requests(&mut self, expired: Vec<u64>, now: Instant) {
         for id in expired {
             if let Some(p) = self.pending_requests.remove(&id) {
                 // pre-hook 만료는 fail-open 으로 target 을 부른다 — 사슬이 이어진다.
@@ -630,28 +634,15 @@ impl PluginManager {
     /// 연결된 플러그인에 보낸 hook·namespace 요청 중 deadline을 넘긴 id를 모은다.
     /// 연결 대기 중에는 deadline_from_connection이 만료를 유예한다.
     fn collect_expired_request_ids(&self, now: Instant) -> Vec<u64> {
-        let expired = |p: &PendingRequest, deadline: Instant| {
-            self.deadline_from_connection(&p.to, p.sent_at, deadline)
-                .is_some_and(|d| now >= d)
-        };
         self.pending_requests
             .iter()
-            .filter_map(|(id, p)| match &p.kind {
-                PendingRequestKind::ExtensionPreIpcHook { deadline, .. }
-                | PendingRequestKind::ExtensionPostIpcHook { deadline, .. }
-                | PendingRequestKind::ExtensionPreEventHook { deadline, .. }
-                | PendingRequestKind::ExtensionPostEventHook { deadline, .. }
-                | PendingRequestKind::NamespaceInvoke { deadline, .. }
-                | PendingRequestKind::PluginToPluginNamespace { deadline, .. }
-                | PendingRequestKind::NamespaceInvokeWithPostHook { deadline, .. } => {
-                    expired(p, *deadline).then_some(*id)
-                }
-                #[cfg(debug_assertions)]
-                PendingRequestKind::DebugExtensionInvokeHook { deadline, .. } => {
-                    expired(p, *deadline).then_some(*id)
-                }
-                _ => None,
+            .filter(|(_, p)| {
+                p.kind
+                    .deadline()
+                    .and_then(|deadline| self.deadline_from_connection(&p.to, p.sent_at, deadline))
+                    .is_some_and(|deadline| now >= deadline)
             })
+            .map(|(id, _)| *id)
             .collect()
     }
 
@@ -945,6 +936,24 @@ impl PluginManager {
             TargetOutcome::Err { message, code } => {
                 self.send_final_error(final_caller, code, message);
             }
+        }
+    }
+}
+
+impl PendingRequestKind {
+    /// 응답을 기다리는 기한. 기한 없이 기다리는 요청은 None이다.
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        match self {
+            Self::ExtensionPreIpcHook { deadline, .. }
+            | Self::ExtensionPostIpcHook { deadline, .. }
+            | Self::ExtensionPreEventHook { deadline, .. }
+            | Self::ExtensionPostEventHook { deadline, .. }
+            | Self::NamespaceInvoke { deadline, .. }
+            | Self::PluginToPluginNamespace { deadline, .. }
+            | Self::NamespaceInvokeWithPostHook { deadline, .. } => Some(*deadline),
+            #[cfg(debug_assertions)]
+            Self::DebugExtensionInvokeHook { deadline, .. } => Some(*deadline),
+            _ => None,
         }
     }
 }

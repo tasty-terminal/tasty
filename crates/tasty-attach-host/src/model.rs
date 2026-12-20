@@ -37,22 +37,15 @@ impl InboundOp {
     pub fn authorize(&self, hub: &StreamHub, grants: &OccupancyRegistry) -> Option<Admission> {
         let (registration, binding) = hub.client_identity(self.client)?;
         let Some(workspace) = grants.workspace_held_by(self.client) else {
-            reply(
-                hub,
-                self.client,
-                self.op_id,
-                false,
-                Some("not workspace holder".into()),
-            );
+            refuse(hub, self.client, self.op_id, "not workspace holder".into());
             return None;
         };
         if !grants.workspace_attachment_ready(workspace) {
-            reply(
+            refuse(
                 hub,
                 self.client,
                 self.op_id,
-                false,
-                Some("workspace attachment is still initializing".into()),
+                "workspace attachment is still initializing".into(),
             );
             return None;
         }
@@ -64,8 +57,14 @@ impl InboundOp {
     }
 }
 
-pub fn reply(hub: &StreamHub, client: u32, op_id: u64, ok: bool, reason: Option<String>) -> bool {
-    reply_with_created(hub, client, op_id, ok, reason, None, None, None, None, None)
+/// 실패를 알린다. 알리지 못하면 연결을 해제한다. 요청한 쪽의 대기에는 기한이 없고 연결이 끝나야 풀린다.
+pub fn refuse(hub: &StreamHub, client: u32, op_id: u64, reason: String) {
+    let reason = Some(reason);
+    if !reply_with_created(
+        hub, client, op_id, false, reason, None, None, None, None, None,
+    ) {
+        hub.unregister(client);
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // reason: 프레임의 선택 필드를 그대로 받는다
@@ -144,5 +143,26 @@ mod tests {
         hub.unregister(client);
         let _next = hub.register(client);
         assert!(!hub.matches_client_binding(client, &admitted.binding));
+    }
+
+    /// 거절을 넣을 자리가 없으면 연결을 해제한다. 요청한 쪽의 대기에는 기한이 없다.
+    #[test]
+    fn a_refusal_that_cannot_be_queued_ends_the_connection() {
+        let grants = OccupancyRegistry::default();
+        let hub = StreamHub::new();
+        let client = hub.alloc_id();
+        let _receiver = hub.register(client);
+        while hub.push(client, StreamFrame::new(StreamTag::Data, vec![0])) == PushResult::Sent {}
+        assert!(hub.client_binding(client).is_some());
+        let request = InboundOp {
+            client,
+            op_id: 19,
+            op: StructuralOp::CloseWorkspace {
+                anchor_surface_id: 42,
+            },
+            origin: ForwardOrigin::User,
+        };
+        assert!(request.authorize(&hub, &grants).is_none());
+        assert!(hub.client_binding(client).is_none());
     }
 }

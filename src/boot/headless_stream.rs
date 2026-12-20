@@ -95,11 +95,7 @@ impl tasty_attach_host::router::HostRouter for HeadlessRouter<'_, '_> {
     fn release(&mut self, ids: &[u32]) {
         let engine = &mut self.engine;
         for &client_id in ids {
-            engine.live.occupancy.release_all_for_client(client_id);
-            engine.remote.forget_client_structures(client_id);
-            engine.remote.host.bulk_transfers.clear_client(client_id);
-            engine.remote.host.capture_uploads.clear_client(client_id);
-            engine.remote.host.mesh_mirror.remove_for_client(client_id);
+            engine.release_stream_client(client_id);
         }
     }
 }

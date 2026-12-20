@@ -672,7 +672,8 @@ impl JournalApplication {
     }
 
     /// Queue a completion nobody owns, so a later poll halts through the production path.
-    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    // The GUI callers are Linux-only App tests.
+    #[cfg(all(test, any(not(feature = "gui"), target_os = "linux")))]
     pub(crate) fn queue_unowned_completion_for_test(&self) {
         self.worker
             .submit(Request {
@@ -680,6 +681,12 @@ impl JournalApplication {
                 work: Work::ReadCommand("never-admitted".into()),
             })
             .expect("journal worker accepts the probe");
+    }
+
+    /// Make the next View checkpoint halt because its sequence cannot advance.
+    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    pub(crate) fn exhaust_view_sequence_for_test(&mut self) {
+        self.view_writes.exhaust_for_test();
     }
 
     /// True for the first caller that reports the halt; later polls return the same error.
@@ -695,18 +702,23 @@ impl JournalApplication {
         &self,
         request: &crate::ipc::protocol::JsonRpcRequest,
     ) -> Option<crate::ipc::protocol::JsonRpcResponse> {
-        if !self.is_halted() || request.method == "system.shutdown" {
+        if request.method == "system.shutdown" {
             return None;
         }
-        // 재시작 말고는 회복할 수 없으므로 호출자가 원인과 함께 알 수 있게 사유를 붙인다.
-        let reason = self.halted.as_deref().unwrap_or_default();
         Some(crate::ipc::protocol::JsonRpcResponse::error(
             request.id.clone().unwrap_or(serde_json::Value::Null),
             -32000,
-            format!(
-                "structure publication is halted; no live projection is available; restart Tasty to recover (cause: {})",
-                unowned::excerpt(reason, HALT_CAUSE_EXCERPT)
-            ),
+            self.halted_refusal()?,
+        ))
+    }
+
+    /// 중단 뒤 실행하지 않는 요청에 보내는 오류 문구. 중단되지 않았으면 None이다.
+    pub(crate) fn halted_refusal(&self) -> Option<String> {
+        // 재시작 말고는 회복할 수 없으므로 호출자가 원인과 함께 알 수 있게 사유를 붙인다.
+        let reason = self.halted.as_deref()?;
+        Some(format!(
+            "structure publication is halted; no live projection is available; restart Tasty to recover (cause: {})",
+            unowned::excerpt(reason, HALT_CAUSE_EXCERPT)
         ))
     }
 
@@ -915,8 +927,8 @@ impl JournalApplication {
     ) {
         if !self.is_halted() {
             if let Err(error) = self.view_writes.queue(view) {
+                self.fail_pending_commands(&error);
                 self.halted = Some(error);
-                return;
             }
             (self.wake)();
         }

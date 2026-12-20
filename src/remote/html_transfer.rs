@@ -1,9 +1,8 @@
 //! Engine-owned bounded HTML workers. Main loops deliver owned commands, never file I/O.
-#[cfg(feature = "gui")]
 mod control;
 mod resources;
-#[cfg(feature = "gui")]
 use control::refuse_http;
+pub(crate) use control::{fit_reason, send_http};
 
 use crate::{
     model::Surface,
@@ -78,6 +77,19 @@ struct Worker {
     cancel: Arc<AtomicBool>,
     thread: JoinHandle<()>,
 }
+impl Worker {
+    /// Dropping the command sender ends an idle worker without a reply; the thread is joined later.
+    fn retire(self) {
+        if self.thread.is_finished() {
+            if self.thread.join().is_err() {
+                tracing::warn!("HTML worker panicked during cleanup");
+            }
+        } else {
+            crate::poison::recover_mutex(RETIRED.lock(), "retired HTML workers", &RETIRED_POISONED)
+                .push((self.thread, self.permit));
+        }
+    }
+}
 #[derive(Default)]
 pub(crate) struct HtmlTransfers {
     workers: HashMap<(u32, TransferId), Worker>,
@@ -87,18 +99,7 @@ impl Drop for HtmlTransfers {
     fn drop(&mut self) {
         for (_, w) in self.workers.drain() {
             w.cancel.store(true, Ordering::Release);
-            if w.thread.is_finished() {
-                if w.thread.join().is_err() {
-                    tracing::warn!("HTML worker panicked during cleanup");
-                }
-            } else {
-                crate::poison::recover_mutex(
-                    RETIRED.lock(),
-                    "retired HTML workers",
-                    &RETIRED_POISONED,
-                )
-                .push((w.thread, w.permit));
-            }
+            w.retire();
         }
     }
 }
@@ -161,6 +162,32 @@ impl EngineMut<'_> {
         transfers.collect(&self.as_ref(), &hub);
         self.remote.host.html_transfers = transfers;
         self.poll_http_transfers(&hub);
+    }
+    /// 구조 저널이 중단된 동안 이미 연 문서에 온 명령. 내용을 기다리는 읽기에만 실패를 보낸다. 작업 스레드를 함께
+    /// 끝내므로 같은 전송에 온 다음 명령과 스레드의 기한은 답을 더 만들지 않는다.
+    pub(crate) fn end_html_transfer(
+        &mut self,
+        hub: &StreamHub,
+        client: u32,
+        msg: &HtmlRequest,
+        refusal: &str,
+    ) {
+        let (id, waiting) = match msg {
+            HtmlRequest::HtmlRead { id, .. } => (*id, true),
+            HtmlRequest::HtmlCancel { id } => (*id, false),
+            _ => return,
+        };
+        let workers = &mut self.remote.host.html_transfers.workers;
+        let Some(worker) = workers.remove(&(client, id)) else {
+            return;
+        };
+        // 이미 끝난 스레드는 마지막 답을 보냈다.
+        let unanswered = waiting && !worker.thread.is_finished();
+        worker.retire();
+        if unanswered && let Some(binding) = hub.client_binding(client) {
+            let reason = refusal.into();
+            send(hub, client, &binding, HtmlReply::HtmlFailure { id, reason });
+        }
     }
     pub(crate) fn handle_html_request(&mut self, hub: &StreamHub, client: u32, msg: HtmlRequest) {
         if matches!(msg, HtmlRequest::HtmlCapabilities { .. }) {
@@ -382,10 +409,58 @@ fn send(hub: &StreamHub, client: u32, binding: &Weak<()>, reply: HtmlReply) -> b
 }
 #[cfg(feature = "gui")]
 pub(crate) fn refuse(hub: &StreamHub, client: u32, msg: tasty_ipc::stream_hub::HtmlControl) {
+    refuse_with(
+        hub,
+        client,
+        msg,
+        "client does not hold a workspace attach",
+        (
+            tasty_ipc::html_http::FailureCode::UnsupportedScheme,
+            "Remote HTTP native integration is unavailable",
+        ),
+    );
+}
+
+/// 구조 저널이 중단된 동안의 거절. 문서를 읽거나 목적지에 연결하지 않는다. 새로 기다리기 시작하는 요청에만 답한다.
+/// 다 받은 응답을 다시 달라는 `Reuse`도 그 하나다. 이미 연 문서에 온 명령은 문서를 가진 engine이 끝내도록
+/// 돌려준다([`EngineMut::end_html_transfer`]). 중단 전에 접수한 HTTP 요청은
+/// [`EngineMut::fail_http_transfers`]가 끝내므로 뒤따르는 다른 HTTP 명령은 버린다.
+pub(crate) fn refuse_halted(
+    hub: &StreamHub,
+    client: u32,
+    msg: tasty_ipc::stream_hub::HtmlControl,
+    refusal: &str,
+) -> Option<HtmlRequest> {
+    use tasty_ipc::{html_http::HttpRequest, stream_hub::HtmlControl};
+    match msg {
+        HtmlControl::File(
+            msg @ (HtmlRequest::HtmlRead { .. } | HtmlRequest::HtmlCancel { .. }),
+        ) => {
+            return Some(msg);
+        }
+        HtmlControl::File(_)
+        | HtmlControl::Http(
+            HttpRequest::Begin { .. } | HttpRequest::Reload { .. } | HttpRequest::Reuse { .. },
+        ) => {
+            let http = (tasty_ipc::html_http::FailureCode::Closed, refusal);
+            refuse_with(hub, client, msg, refusal, http);
+        }
+        HtmlControl::Http(_) => {}
+    }
+    None
+}
+
+fn refuse_with(
+    hub: &StreamHub,
+    client: u32,
+    msg: tasty_ipc::stream_hub::HtmlControl,
+    reason: &str,
+    (code, http_reason): (tasty_ipc::html_http::FailureCode, &str),
+) {
     let msg = match msg {
         tasty_ipc::stream_hub::HtmlControl::File(msg) => msg,
         tasty_ipc::stream_hub::HtmlControl::Http(msg) => {
-            refuse_http(hub, client, msg);
+            refuse_http(hub, client, msg, code, http_reason);
             return;
         }
     };
@@ -393,15 +468,8 @@ pub(crate) fn refuse(hub: &StreamHub, client: u32, msg: tasty_ipc::stream_hub::H
         && let Some(id) = msg.id()
         && let Some(binding) = hub.client_binding(client)
     {
-        send(
-            hub,
-            client,
-            &binding,
-            HtmlReply::HtmlFailure {
-                id,
-                reason: "client does not hold a workspace attach".into(),
-            },
-        );
+        let reason = reason.into();
+        send(hub, client, &binding, HtmlReply::HtmlFailure { id, reason });
     }
 }
 struct Context {

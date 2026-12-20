@@ -147,6 +147,24 @@ impl crate::app::App {
         }
     }
 
+    /// 중단 회차에 부른다. 이미 저장을 마친 원격 캡처의 결과만 보낸다. 입력하지 않을 붙여넣기의 파일은 결과와 함께
+    /// 회수된다.
+    pub(crate) fn reply_halted_captures(&mut self) {
+        let Some(refusal) = self.journal.halted_refusal() else {
+            return;
+        };
+        for done in self.image_jobs.take_results() {
+            match done {
+                ImageJobDone::Capture(stored) => {
+                    capture::reply_without_publishing(&self.stream_hub, stored, &refusal);
+                }
+                ImageJobDone::Paste(_) => {
+                    tracing::debug!("clipboard image saved after the halt; file removed");
+                }
+            }
+        }
+    }
+
     fn apply_saved_paste(&mut self, saved: paste::SavedPaste) {
         let paste::SavedPaste {
             engine,

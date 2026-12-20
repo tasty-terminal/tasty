@@ -19,7 +19,7 @@ GUI 앱이 백그라운드로 들어가면 가능한 환경에서 트레이나 �
 | Linux | X11(XWayland 포함)은 Windows와 같은 호출이다. `set_visible(false)`가 창을 unmap하고, 트레이가 없을 때의 `set_minimized(true)`는 창 관리자에 최소화를 요청한다. 네이티브 Wayland는 winit의 `set_visible`이 동작하지 않으므로 트레이 유무와 관계없이 `set_minimized(true)`로 컴포지터에 최소화를 요청한다 | Windows와 같은 호출. X11은 트레이로 숨긴 창을 다시 map하고 최소화 해제는 창 관리자에 요청한다. 네이티브 Wayland에서는 세 호출(`set_visible(true)`·`set_minimized(false)`·`focus_window()`) 모두 효과가 없어 트레이 메뉴로는 창을 되돌리지 못한다. 최소화 반영과 복귀 UI는 컴포지터가 정한다. 컴포지터가 요청을 반영하고 태스크바·독 같은 복귀 UI를 제공하면 그것으로 돌아간다. release에서 같은 홈으로 다시 실행할 때, 살아 있는 MainView가 있고 실행기가 넘긴 토큰과 컴포지터의 `xdg_activation_v1` 지원이 있으면 기존 창 하나에 활성화를 요청하는 경로가 따로 있다 |
 | macOS | 창을 파기하고 state를 parked 상태로 보관. [플러그인 창](../../dev-guide/plugin-development.md#플러그인-창)은 보관하지 않고 닫는다. 트레이 유무와 무관 | 살아 있는 main view가 있으면 `focused_view_id`가 가리키는 창, 없으면 첫 main view를 복원·포커스. 살아 있는 main view가 없으면 `CreateWindow`를 보내고, 받은 쪽(`create_new_window`)이 parked 상태를 이어받거나 새 engine을 준비한다. dock reopen도 새 창이 필요하면 같은 이벤트를 보낸다 |
 
-**New Window**는 `CreateWindow`, **Quit**은 `Shutdown`을 보낸다. 두 동작의 메뉴 분기는 세 OS가 공통으로 사용한다(`src/app/event_handler.rs`). 메뉴 클릭은 이벤트 루프마다 `poll_menu_event()`로 확인하며, 내부에서는 `MenuEvent::receiver().try_recv()`를 사용한다.
+**New Window**는 `CreateWindow`, **Quit**은 `Shutdown`을 보낸다. 두 동작의 메뉴 분기는 세 OS가 공통으로 사용한다(`src/app/event_handler.rs`). 메뉴 클릭은 이벤트 루프마다 `poll_menu_event()`로 확인하며, 내부에서는 `MenuEvent::receiver().try_recv()`를 사용한다. [구조 변경 적용이 멈춘 동안](../../features/layout-persistence/index.md#실행-중-halt-안내)에는 **Quit**만 처리하고 다른 항목은 버린다. Linux는 이때 보이는 native WebView가 있으면 16ms마다, 없으면 1초마다 깨어 메뉴 이벤트를 확인한다.
 
 <a id="graceful-degradation"></a>
 

@@ -51,18 +51,9 @@ impl App {
             if self.journal.first_halt_report() {
                 tracing::error!("journal publication halted: {error}");
             }
-            for session in self.engines.all_sessions_mut() {
-                crate::app::attach_activation::cancel_engine(
-                    &mut self.pending_server_attaches,
-                    session.id,
-                    &mut session.borrow_mut(),
-                    &self.stream_hub,
-                );
-            }
             // The resolution below is skipped while an interrupted cleanup pauses observation, and
-            // a halted loop does not come back to it. Accepted plugin calls get their errors here.
-            self.journal
-                .deliver_plugin_replies(self.plugin_manager.as_mut());
+            // a halted loop does not come back to it. Accepted requests get their errors here.
+            self.answer_halted_journal_waiters();
         }
         let publications = self.journal.take_popup_publications();
         self.finish_journal_popup_layouts(publications);

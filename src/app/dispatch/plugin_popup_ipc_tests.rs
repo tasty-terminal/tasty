@@ -240,7 +240,7 @@ mod app_level {
     }
 
     /// 호출 하나를 진입부부터 처리하고 그 호출의 회신 (result, error, error_code)를 돌려준다.
-    fn call(
+    pub(super) fn call(
         app: &mut App,
         stub: &tasty_host_plugin::manager::CallerStub,
         call_id: u64,
@@ -1054,6 +1054,18 @@ mod halt_tests;
 #[cfg(target_os = "linux")]
 #[path = "halt_round_tests.rs"]
 mod halt_round_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "halt_screen_tests.rs"]
+mod halt_screen_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "halt_waiter_tests.rs"]
+mod halt_waiter_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "halt_event_tests.rs"]
+mod halt_event_tests;
 
 #[cfg(target_os = "linux")]
 #[path = "closed_workspace_tests.rs"]

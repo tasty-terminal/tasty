@@ -656,17 +656,22 @@ impl App {
         resumed_plugin
     }
 
-    /// 합류한 run을 행이 연결되면 성공으로, 연결을 끝내면 그 이유로 실패로 끝낸다.
+    /// 합류한 run을 행이 연결되면 성공으로, 연결을 끝내면 그 이유로 실패로 끝낸다. 저널이 중단되면 진행 중인
+    /// 연결이 끝나지 않으므로 그 연결을 기다리던 run도 중단 사유로 실패한다.
     fn settle_joined_runs(&mut self) {
         use crate::request_runs::{RunState, finish};
+        let halted = self.journal.halted_refusal();
         let runs = std::mem::take(&mut self.row_waits.runs);
         for (row, run) in runs {
             let facts = self.row_facts(row);
             let (state, result) = match progress(&facts) {
-                Progress::Waiting => {
-                    self.row_waits.runs.push((row, run));
-                    continue;
-                }
+                Progress::Waiting => match &halted {
+                    Some(refusal) => (RunState::Failed, refusal.clone()),
+                    None => {
+                        self.row_waits.runs.push((row, run));
+                        continue;
+                    }
+                },
                 Progress::Ready if facts.saved => {
                     (RunState::Succeeded, format!("attached as workspace {row}"))
                 }

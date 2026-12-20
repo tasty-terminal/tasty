@@ -153,6 +153,18 @@ impl PluginProcess {
         proc
     }
 
+    /// 플러그인이 보낸 이벤트와 응답을 채널로 받는 stub.
+    pub(crate) fn stub_with_channels(plugin_id: &str) -> (Self, RequestTap, EventFeed, AnswerFeed) {
+        let ledger = ChannelLedger::new(ChannelLimits::default());
+        let (resp_tx, resp_rx) = metered_channel(
+            RESPONSE_QUEUE_CAPACITY,
+            ledger.open_queue(plugin_id, Direction::Response),
+        );
+        let (mut proc, tap, events) = Self::stub_with_event_tx(plugin_id);
+        proc.resp_rx = resp_rx;
+        (proc, tap, events, AnswerFeed(resp_tx))
+    }
+
     /// 연결 전 요청의 deadline을 시험하도록 연결 대기 상태로 바꾼다.
     pub(crate) fn mark_connecting_for_test(&mut self) {
         self.connected_at = None;
@@ -272,6 +284,19 @@ impl RequestTap {
     pub(crate) fn try_recv(&self) -> Result<PluginRequest, mpsc::TryRecvError> {
         let line = self.0.try_recv()?;
         Ok(serde_json::from_str(&line).expect("호스트가 보낸 줄은 요청으로 읽혀야 한다"))
+    }
+}
+
+/// stub 플러그인의 응답을 수신 스레드처럼 채널에 넣는 송신단.
+#[cfg(test)]
+pub(crate) struct AnswerFeed(MeteredSender<PluginResponse>);
+
+#[cfg(test)]
+impl AnswerFeed {
+    pub(crate) fn send(&self, response: PluginResponse) {
+        self.0
+            .send_waiting(response, 1, || panic!("stub 응답 큐가 가득 찼다"))
+            .expect("stub 프로세스가 응답을 받아야 한다");
     }
 }
 
@@ -1072,6 +1097,10 @@ fn spawn_rx_thread(
                 handle_incoming_line(trim, &resp_tx, &event_tx, &last_pong, &plugin_id_rx, wake);
                 waker.make_default_waker()();
             }
+            // 연결이 끝난 뒤에는 깨울 줄이 더 오지 않는다. 깨어난 루프가 끊김을 보도록 채널을 먼저 닫는다.
+            drop(resp_tx);
+            drop(event_tx);
+            waker.make_default_waker()();
         })?;
     Ok(())
 }
@@ -1955,6 +1984,9 @@ mod shutdown_tests {
 
 #[cfg(test)]
 mod tests_parent_home;
+
+#[cfg(test)]
+mod tests_rx_end;
 
 pub mod channel_bytes;
 pub(crate) mod connect;

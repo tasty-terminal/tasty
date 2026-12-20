@@ -577,6 +577,7 @@ pub use copied_text::{PluginCopiedText, PluginCopyTarget};
 mod edit_outcome;
 pub use edit_outcome::{PluginEditOutcome, PluginEditRequest, PluginEditResult};
 mod events;
+mod halted;
 pub use events::HostEventDelivery;
 mod ipc_dispatch;
 mod lifecycle;

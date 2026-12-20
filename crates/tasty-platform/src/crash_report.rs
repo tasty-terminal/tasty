@@ -12,7 +12,11 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Instant, SystemTime};
 use tasty_utils::local_path::LocalPathExt as _;
 
+use tracing::subscriber::Interest;
+use tracing::{Metadata, span};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::LevelFilter;
+use tracing_subscriber::layer::{Context, Filter};
 
 use tasty_utils::path::tasty_home;
 
@@ -451,23 +455,89 @@ fn file_env_filter() -> EnvFilter {
 
 /// stderr와 파일 레이어를 설치한다. 파일 출력은 enable_host_file_log 이후에만 시작한다.
 fn init_tracing() {
-    use tracing_subscriber::Layer as _;
-    use tracing_subscriber::layer::SubscriberExt;
     use tracing_subscriber::util::SubscriberInitExt;
 
     // stdout은 CLI 결과용이므로 진단을 stderr에 보낸다.
+    log_subscriber(
+        std::io::stderr,
+        make_env_filter(),
+        HostLogWriter,
+        file_env_filter(),
+    )
+    .init();
+}
+
+/// 수준만 묻는 `tracing::enabled!`에는 항상 켜졌다고 답하는 EnvFilter. 레이어별 필터는 끈 결과를 스레드에
+/// 남겼다가 이어지는 이벤트가 지우는데, 수준 확인에는 이어지는 이벤트가 없다. 다음 이벤트가 모든 필터를
+/// 조건 없이 통과하면 필터를 다시 묻지 않으므로, 남은 결과 때문에 그 한 줄이 이 레이어에서 빠진다.
+/// 어느 레이어도 받지 않는 수준은 `callsite_enabled`에서 먼저 걸러지므로 `enabled!`의 답은 그대로다. 다만
+/// span 조건을 쓴 TASTY_LOG에서는 받는 레이어가 없는 수준에도 참일 수 있다.
+struct LevelCheckFilter(EnvFilter);
+
+impl<S> Filter<S> for LevelCheckFilter {
+    fn enabled(&self, meta: &Metadata<'_>, ctx: &Context<'_, S>) -> bool {
+        let level_check = !meta.is_event() && !meta.is_span();
+        level_check || Filter::<S>::enabled(&self.0, meta, ctx)
+    }
+
+    fn callsite_enabled(&self, meta: &'static Metadata<'static>) -> Interest {
+        Filter::<S>::callsite_enabled(&self.0, meta)
+    }
+
+    fn max_level_hint(&self) -> Option<LevelFilter> {
+        Filter::<S>::max_level_hint(&self.0)
+    }
+
+    fn event_enabled(&self, event: &tracing::Event<'_>, ctx: &Context<'_, S>) -> bool {
+        Filter::<S>::event_enabled(&self.0, event, ctx)
+    }
+
+    fn on_new_span(&self, attrs: &span::Attributes<'_>, id: &span::Id, ctx: Context<'_, S>) {
+        Filter::<S>::on_new_span(&self.0, attrs, id, ctx);
+    }
+
+    fn on_record(&self, id: &span::Id, values: &span::Record<'_>, ctx: Context<'_, S>) {
+        Filter::<S>::on_record(&self.0, id, values, ctx);
+    }
+
+    fn on_enter(&self, id: &span::Id, ctx: Context<'_, S>) {
+        Filter::<S>::on_enter(&self.0, id, ctx);
+    }
+
+    fn on_exit(&self, id: &span::Id, ctx: Context<'_, S>) {
+        Filter::<S>::on_exit(&self.0, id, ctx);
+    }
+
+    fn on_close(&self, id: span::Id, ctx: Context<'_, S>) {
+        Filter::<S>::on_close(&self.0, id, ctx);
+    }
+}
+
+/// 필터가 서로 다른 stderr·파일 레이어를 쌓는다.
+fn log_subscriber<E, F>(
+    stderr: E,
+    stderr_filter: EnvFilter,
+    file: F,
+    file_filter: EnvFilter,
+) -> impl tracing::Subscriber + Send + Sync
+where
+    E: for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static,
+    F: for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static,
+{
+    use tracing_subscriber::Layer as _;
+    use tracing_subscriber::layer::SubscriberExt;
+
     let stderr_layer = tracing_subscriber::fmt::layer()
-        .with_writer(std::io::stderr)
-        .with_filter(make_env_filter());
+        .with_writer(stderr)
+        .with_filter(LevelCheckFilter(stderr_filter));
     let file_layer = tracing_subscriber::fmt::layer()
-        .with_writer(HostLogWriter)
+        .with_writer(file)
         .with_ansi(false)
-        .with_filter(file_env_filter());
+        .with_filter(LevelCheckFilter(file_filter));
 
     tracing_subscriber::registry()
         .with(stderr_layer)
         .with(file_layer)
-        .init();
 }
 
 /// GUI/headless 호스트의 파일 로그를 연다. CLI는 호출하지 않아야 호스트 로그를 덮어쓰지 않는다.
@@ -603,6 +673,9 @@ pub fn record_error(_msg: &str) {}
 
 #[cfg(test)]
 mod panic_chain_tests;
+
+#[cfg(test)]
+mod level_check_tests;
 
 #[cfg(test)]
 mod tests {

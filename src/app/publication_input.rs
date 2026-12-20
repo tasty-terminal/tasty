@@ -513,6 +513,20 @@ impl crate::app::App {
         }
     }
 
+    /// 중단 뒤에는 보류한 입력을 이어서 처리하지 않는다. 답을 기다리는 요청과 요청 도착 알림만 중단 중 이벤트와
+    /// 같은 경로로 보내고, 창 입력은 버린다.
+    pub(crate) fn refuse_held_publication_events(
+        &mut self,
+        event_loop: &winit::event_loop::ActiveEventLoop,
+    ) {
+        use winit::application::ApplicationHandler;
+        while let Some(event) = self.publication_inputs.pop() {
+            if let DeferredEvent::App(event) = event {
+                self.user_event(event_loop, event);
+            }
+        }
+    }
+
     pub(crate) fn resume_publication_events(
         &mut self,
         event_loop: &winit::event_loop::ActiveEventLoop,

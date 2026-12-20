@@ -141,6 +141,29 @@ pub(crate) fn send_holder(hub: &StreamHub, peer: Peer, msg: GraphHopMsg) {
         tracing::debug!(id, "graph hop holder disconnected");
     }
 }
+/// Answer a query without reading anything, after structure publication halted. Other messages need
+/// no answer.
+pub(crate) fn refuse(hub: &StreamHub, client: u32, msg: &GraphHopMsg) {
+    let instance = || tasty_ipc::instance::instance_id().to_owned();
+    let reply = match *msg {
+        GraphHopMsg::GraphHopRequest { request_id, .. } => GraphHopMsg::GraphHopResult {
+            request_id,
+            instance: instance(),
+            result: Err(Gap::Refused),
+        },
+        GraphHopMsg::GraphWorkflowRequest { request_id, .. } => GraphHopMsg::GraphWorkflowResult {
+            request_id,
+            instance: instance(),
+            result: Err(Gap::Refused),
+        },
+        GraphHopMsg::GraphHopHello { .. }
+        | GraphHopMsg::GraphHopResult { .. }
+        | GraphHopMsg::GraphWorkflowResult { .. } => return,
+    };
+    if let Some(peer) = holder(hub, client) {
+        send_holder(hub, peer, reply);
+    }
+}
 pub(crate) fn encode(msg: GraphHopMsg) -> Result<Vec<u8>, Gap> {
     match msg.encode() {
         Ok(b) => Ok(b),
