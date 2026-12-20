@@ -128,6 +128,7 @@
 - [도구 메뉴나 우클릭 메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에서 누른 키를 처리하기 직전에 메뉴가 다른 이유로 닫히면, 그 Tab이나 화살표가 창의 다른 버튼으로 포커스를 옮기던 문제를 고쳤다.
 - [메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에서 누른 Enter나 Space가 메뉴 뒤에 있는 새 탭·분할 실패 안내나 [배너](docs/design/systems/banner.md)의 버튼을 누를 수 있던 문제를 고쳤다. Linux와 Windows에서 바로 이어 Win·Super 키를 누르거나, 키를 처리하기 전에 메뉴가 닫히면 일어났다.
 - 화면 배치를 다시 계산하는 순간에 Esc를 떼면 [팝업](docs/design/systems/popup.md)을 닫은 Esc가 계속 눌린 것으로 남던 문제를 고쳤다.
+- 저장 실패 등으로 [구조 변경 적용이 멈출](docs/features/layout-persistence/index.md#실행-중-halt-안내) 때 원격 워크스페이스의 연결이나 입력 실행, `preset.capture`, `window.tree`를 기다리던 요청과 그 뒤에 플러그인이 보낸 호출이 [오류 응답](docs/architecture/ipc-server.md#원칙과-현재-동작)을 받지 못하거나 늦게 받던 문제를 고쳤다. 헤드리스가 새 요청과 종료 요청에 반응하지 않을 수 있던 문제와, 멈춘 뒤 CPU를 쓰며 같은 오류를 로그에 되풀이하던 문제도 고쳤다.
 
 ### Removed
 

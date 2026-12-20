@@ -491,6 +491,19 @@ fn defer_plugin_preset_capture_headless(
     true
 }
 
+/// 저널이 중단된 뒤 플러그인이 보낸 호출을 채널에서 꺼내 외부 IPC와 같은 오류로 거절한다. `pump`는 부르지
+/// 않으므로 플러그인 쪽의 새 실행은 시작하지 않는다.
+pub(super) fn refuse_halted_plugin_calls(
+    app: &mut App,
+    state: &mut RequestContext,
+    engine: &mut EngineMut<'_>,
+) {
+    if let Some(manager) = app.plugin_manager.as_mut() {
+        manager.collect_calls_while_halted();
+    }
+    dispatch_plugin_ipc_calls_headless(app, state, engine);
+}
+
 /// shared_buffer.create는 직접 처리하고 다른 플러그인의 namespace 호출은 소유자에게 전달한다.
 /// 나머지는 공용 handler에 넘긴다. 창이 필요한 GUI popup·banner 처리는 없다.
 fn dispatch_plugin_ipc_calls_headless(

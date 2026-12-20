@@ -510,3 +510,71 @@ fn a_resumed_plugin_call_reaches_the_plugin_redraw_decision() {
     );
     assert!(!app.advance_row_waits(), "재개한 호출을 다시 재개했다");
 }
+
+/// Given 연결을 시도 중이거나 사용자가 끊은 저장 행에 보류한 외부 요청과 플러그인 호출, When 저널이 중단되면,
+/// Then 다음 IPC 회차가 행의 상태와 관계없이 둘 다 중단 오류로 한 번 거절한다.
+#[test]
+fn a_halt_refuses_requests_waiting_for_a_row() {
+    alone!("a_halt_refuses_requests_waiting_for_a_row");
+    const CALLER: &str = "com.test.row-halt-caller";
+    let event_loop = event_loop();
+    for failed in [false, true] {
+        let mut app = app_with_saved_row(&event_loop, Some(SessionState::Reconnecting));
+        app.remote.active.insert(ROW);
+        let mut manager = crate::plugin::PluginManager::with_registries(
+            std::sync::Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            std::sync::Arc::new(crate::file::format::FileFormatRegistry::new()),
+            std::sync::Arc::new(crate::file::handler::FileHandlerRegistry::new()),
+        );
+        let stub = manager.attach_caller_stub_for_test(CALLER);
+        manager.queue_plugin_call_for_test(CALLER, 7, "banner.close", serde_json::json!({}));
+        let call = manager.take_pending_plugin_calls().remove(0);
+        app.plugin_manager = Some(manager);
+        let request: JsonRpcRequest = serde_json::from_value(serde_json::json!({
+            "jsonrpc": "2.0", "id": 1, "method": "banner.close", "params": {},
+        }))
+        .unwrap();
+        let held = Gated::Plugin {
+            call,
+            request: request.clone(),
+            progress: Default::default(),
+        };
+        app.hold_for_remote_row(held, RowUse::Wait(ROW));
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let held = Gated::Ipc {
+            cmd: crate::ipc::server::IpcCommand::new(request, tx),
+            progress: Default::default(),
+        };
+        app.hold_for_remote_row(held, RowUse::Wait(ROW));
+        if failed {
+            app.enter_disconnected(ROW);
+        }
+
+        app.journal.halt_for_test("injected publication failure");
+        app.process_ipc();
+        let error = rx
+            .try_recv()
+            .expect("the external caller is answered")
+            .error
+            .expect("refusal");
+        assert_eq!(error.code, -32000, "failed={failed}");
+        let replies: Vec<_> = stub
+            .drain_requests()
+            .into_iter()
+            .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_IPC_RESULT)
+            .map(|(_, params)| params)
+            .collect();
+        assert_eq!(
+            replies,
+            [serde_json::json!({
+                "call_id": 7,
+                "result": null,
+                "error": error.message,
+                "error_code": error.code,
+            })],
+            "failed={failed}"
+        );
+        app.process_ipc();
+        assert!(stub.drain_requests().is_empty(), "answered once");
+    }
+}

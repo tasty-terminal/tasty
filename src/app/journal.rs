@@ -128,6 +128,8 @@ pub(crate) struct JournalApplication {
     hold_while_private: Option<tasty_terminal::ResourceGeneration>,
     /// 실행 중 halt를 알림으로 넘겼는지. 같은 halt를 다시 알리지 않는다.
     halt_reported: bool,
+    /// 중단 오류를 로그에 남겼는지. 중단된 저널은 poll마다 같은 오류를 돌려준다.
+    halt_logged: bool,
     /// 이 저널의 저장소 파일. halt 안내가 원본 위치로 보인다.
     database: std::path::PathBuf,
     /// 사용자에게 알릴 복원·저장 사실. App이 꺼내 알림과 안내로 옮긴다.
@@ -259,6 +261,7 @@ impl JournalApplication {
             #[cfg(test)]
             hold_while_private: None,
             halt_reported: false,
+            halt_logged: false,
             database,
             notices: Vec::new(),
             #[cfg(feature = "gui")]
@@ -632,7 +635,11 @@ impl JournalApplication {
         false
     }
 
+    /// 중단된 저널은 정리를 진행하지 않으므로 기한이 없다.
     pub(crate) fn cleanup_poll_deadline(&self) -> Option<std::time::Instant> {
+        if self.is_halted() {
+            return None;
+        }
         let deadline = self
             .resource_cleanup_deadline()
             .into_iter()
@@ -673,6 +680,11 @@ impl JournalApplication {
                 work: Work::ReadCommand("never-admitted".into()),
             })
             .expect("journal worker accepts the probe");
+    }
+
+    /// True for the first caller that reports the halt; later polls return the same error.
+    pub(crate) fn first_halt_report(&mut self) -> bool {
+        !std::mem::replace(&mut self.halt_logged, true)
     }
 
     pub(crate) fn is_halted(&self) -> bool {
@@ -962,6 +974,8 @@ mod damaged_stream_tests;
 mod payload_failure_tests;
 #[cfg(test)]
 mod stall_budget;
+#[cfg(all(test, any(not(feature = "gui"), target_os = "linux")))]
+pub(crate) mod test_logs;
 #[cfg(test)]
 mod test_shell;
 // 기동 맞춤 시험은 X11 EventLoop 도우미로 GUI App 을 세운다.

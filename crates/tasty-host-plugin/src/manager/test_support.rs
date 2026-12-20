@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use tasty_ipc::server::RequestSeq;
 
 use super::{PendingPluginCall, PluginManager};
-use crate::process::{PluginProcess, RequestTap};
+use crate::process::{EventFeed, PluginProcess, RequestTap};
 
 /// stub 플러그인이 받은 요청을 읽는 수신단. 놓으면 stub으로 가는 송신이 끊긴다.
 pub struct NamespaceStub {
@@ -66,6 +66,20 @@ impl CallerStub {
 
     pub fn plugin_id(&self) -> &str {
         &self.plugin_id
+    }
+}
+
+/// 호출자 stub 플러그인이 이벤트 채널로 보내는 host call.
+pub struct CallerFeed(EventFeed);
+
+impl CallerFeed {
+    /// 호출 하나를 채널에 넣는다. 매니저가 이벤트를 수거해야 대기열에 들어간다.
+    pub fn call(&self, call_id: u64, method: &str, params: serde_json::Value) {
+        self.0.send(crate::protocol::PluginEvent::IpcCall {
+            call_id,
+            method: method.to_string(),
+            params,
+        });
     }
 }
 
@@ -159,6 +173,17 @@ prefix = "{prefix}"
             plugin_id: plugin_id.to_string(),
             tap,
         }
+    }
+
+    /// 호출을 이벤트 채널로 보내는 호출자 stub 플러그인을 붙인다.
+    pub fn attach_calling_stub_for_test(&mut self, plugin_id: &str) -> (CallerStub, CallerFeed) {
+        let (process, tap, feed) = PluginProcess::stub_with_event_tx(plugin_id);
+        self.processes.insert(plugin_id.to_string(), process);
+        let stub = CallerStub {
+            plugin_id: plugin_id.to_string(),
+            tap,
+        };
+        (stub, CallerFeed(feed))
     }
 
     /// 요청 큐를 `capacity` 개만 받는 호출자 stub 을 붙인다. 회신 큐 포화를 잴 때 쓴다.

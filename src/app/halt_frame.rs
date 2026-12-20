@@ -11,6 +11,24 @@ use winit::window::WindowId;
 use crate::App;
 
 impl App {
+    /// halt 중 창 루프의 한 회차. halt를 발견한 회차에도 부른다. 이미 접수한 저장·조회의 결과를 거둬 답하고
+    /// 기다리던 요청과 새 요청을 거절한다. 일반 회차의 실행 단계와 타이머는 돌지 않는다.
+    pub(crate) fn run_halted_round(&mut self, event_loop: &ActiveEventLoop) {
+        self.surface_halt_notice();
+        // writer 완료 알림을 확인해야 다음 완료가 다시 깨운다.
+        self.services.poll_memory_writer();
+        self.collect_plugin_file_shutdown();
+        self.finish_preset_captures();
+        self.ipc_pacer.loop_reached_about_to_wait();
+        self.process_ipc();
+        self.collect_halted_plugin_calls();
+        self.process_plugin_ipc_calls();
+        event_loop.set_control_flow(self.halted_wake_deadline().map_or(
+            winit::event_loop::ControlFlow::Wait,
+            winit::event_loop::ControlFlow::WaitUntil,
+        ));
+    }
+
     /// halt 알림을 알림 저장소와 안내 열로 옮기고, 새 안내가 생긴 창을 다시 그리게 한다.
     pub(crate) fn surface_halt_notice(&mut self) {
         self.deliver_recovery_notices();

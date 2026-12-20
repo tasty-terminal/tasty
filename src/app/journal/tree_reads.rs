@@ -55,6 +55,16 @@ impl Reads {
         }
         true
     }
+    /// Refuse the trees still being read and those waiting to be read again.
+    pub(super) fn fail(&mut self, reason: &str) {
+        let pending = std::mem::take(&mut self.pending).into_values();
+        for reply in pending
+            .map(|pending| pending.reply)
+            .chain(std::mem::take(&mut self.retry))
+        {
+            reply.reply_err(-32603, reason);
+        }
+    }
 }
 impl JournalApplication {
     pub(crate) fn tree_retries(&mut self) -> Vec<IpcCompletion> {
@@ -123,3 +133,7 @@ impl JournalApplication {
             .insert(ticket, Pending { reply, retry, rows });
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "tree_halt_tests.rs"]
+mod halt_tests;

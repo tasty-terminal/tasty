@@ -48,7 +48,9 @@ impl App {
             &inputs,
             self.plugin_manager.as_mut(),
         ) {
-            tracing::error!("journal publication halted: {error}");
+            if self.journal.first_halt_report() {
+                tracing::error!("journal publication halted: {error}");
+            }
             for session in self.engines.all_sessions_mut() {
                 crate::app::attach_activation::cancel_engine(
                     &mut self.pending_server_attaches,

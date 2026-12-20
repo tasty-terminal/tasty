@@ -126,7 +126,7 @@ pub(crate) enum AppEvent {
         deadline: std::time::Instant,
     },
     #[cfg_attr(
-        not(feature = "gui"),
+        all(not(feature = "gui"), not(test)),
         expect(
             dead_code,
             reason = "only the gui window lifecycle builds this variant; headless has no producer"
@@ -136,7 +136,7 @@ pub(crate) enum AppEvent {
     #[cfg(feature = "gui")]
     Minimize,
     #[cfg_attr(
-        not(feature = "gui"),
+        all(not(feature = "gui"), not(test)),
         expect(
             dead_code,
             reason = "only the gui window close path builds this variant; headless has no producer"

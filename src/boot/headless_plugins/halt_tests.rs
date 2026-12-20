@@ -19,6 +19,9 @@ struct Rig {
     session: crate::runtime::engine_session::EngineSession,
     stub: tasty_host_plugin::manager::CallerStub,
     events: mpsc::Receiver<crate::AppEvent>,
+    waker: crate::adapters::production::headless_waker::HeadlessWaker,
+    /// 관리자가 받은 factory. 세션의 factory와 다르다.
+    plugin_factory: crate::waker::SharedWakerFactory,
 }
 
 impl Rig {
@@ -27,8 +30,9 @@ impl Rig {
         let waker = crate::adapters::production::headless_waker::HeadlessWaker::new(events_tx);
         let mut app = crate::app::App::new_headless(waker.journal_waker(), None, None, None)
             .expect("headless app");
+        let plugin_factory = waker.waker_factory();
         let mut manager = crate::plugin::PluginManager::with_registries(
-            Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            plugin_factory.clone(),
             Arc::new(crate::file::format::FileFormatRegistry::new()),
             Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
@@ -47,7 +51,31 @@ impl Rig {
             session,
             stub,
             events,
+            waker,
+            plugin_factory,
         }
+    }
+
+    fn dispatch(&mut self, event: crate::AppEvent) -> std::ops::ControlFlow<()> {
+        crate::boot::dispatch_headless_event(
+            &mut self.app,
+            &mut self.state,
+            &mut self.session,
+            &self.waker,
+            event,
+        )
+    }
+
+    /// 자원 정리의 관측 보류 중에 저널을 중단시키고 중단 알림을 처리한다.
+    fn halt_while_paused(&mut self, deferred: Vec<crate::AppEvent>) -> std::ops::ControlFlow<()> {
+        self.app.journal.pause_observation_for_test(self.session.id);
+        for event in deferred {
+            assert!(self.dispatch(event).is_continue(), "held while paused");
+        }
+        self.app
+            .journal
+            .halt_for_test("injected publication failure");
+        self.dispatch(crate::AppEvent::JournalReady)
     }
 
     /// 메인 루프가 회차마다 거치는 저장 완료 확인과 게이트 재개. 확인하기 전의 완료 알림은 하나로 합쳐진다.
@@ -263,4 +291,129 @@ fn a_halted_journal_refuses_every_queued_plugin_call() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(rig.judged(), 0);
+}
+
+/// 보류 중 받은 `IpcReady`는 중단 뒤에도 처리된다. 처리될 때까지 다음 알림이 합쳐지므로, 그대로 두면 뒤의
+/// 외부 요청이 루프를 깨우지 못한다.
+#[test]
+fn an_ipc_wake_held_by_a_pause_is_served_after_the_halt() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    let server = crate::adapters::test::mock_ipc_server::MockIpcServer::new();
+    let commands = server.tx_clone();
+    rig.app.hub.ipc_server = Some(Box::new(server));
+    let wake = rig.waker.ipc_waker();
+    let send = |id: u64| {
+        let (tx, rx) = mpsc::sync_channel(1);
+        let request = serde_json::from_value(
+            json!({"jsonrpc": "2.0", "id": id, "method": "surface.list", "params": {}}),
+        )
+        .expect("request");
+        commands
+            .send(crate::ipc::server::IpcCommand::new(request, tx))
+            .expect("server queue");
+        wake();
+        rx
+    };
+    while rig.events.try_recv().is_ok() {}
+
+    let first = send(1);
+    let held = rig.events.try_recv().expect("the request wakes the loop");
+    assert!(matches!(held, crate::AppEvent::IpcReady));
+    assert!(rig.halt_while_paused(vec![held]).is_continue());
+    let refused = first.try_recv().expect("the held wake is served");
+    assert_eq!(refused.error.expect("refusal").code, -32000);
+
+    while rig.events.try_recv().is_ok() {}
+    let second = send(2);
+    let event = rig
+        .events
+        .try_recv()
+        .expect("a later request wakes the halted loop");
+    assert!(rig.dispatch(event).is_continue());
+    let refused = second.try_recv().expect("answered");
+    assert_eq!(refused.error.expect("refusal").code, -32000);
+}
+
+/// 보류 중 받은 종료 요청은 중단 뒤에 루프를 끝낸다.
+#[test]
+fn a_shutdown_held_by_a_pause_ends_the_loop_after_the_halt() {
+    for event in [crate::AppEvent::Shutdown, crate::AppEvent::QuitRequested] {
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut rig = Rig::new();
+        let name = format!("{event:?}");
+        assert!(rig.halt_while_paused(vec![event]).is_break(), "{name}");
+        assert!(rig.app.state.stopping, "{name}");
+    }
+}
+
+/// 중단된 저널은 정리를 진행하지 않으므로 정리 기한으로 루프를 깨우지 않는다.
+#[test]
+fn a_halt_during_a_cleanup_leaves_no_cleanup_deadline() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app.journal.pause_observation_for_test(rig.session.id);
+    assert!(rig.app.journal.cleanup_poll_deadline().is_some());
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    assert_eq!(rig.app.journal.cleanup_poll_deadline(), None);
+}
+
+/// 중단 뒤 플러그인이 보낸 호출도 루프가 채널에서 꺼내 외부 IPC와 같은 오류로 답한다.
+/// 터미널 출력은 중단 뒤 읽지 않으므로 surface마다 한 번만 루프를 깨운다. 관리자와 세션의 factory가
+/// 달라도 호출마다 깨워야 한다.
+#[test]
+fn a_plugin_call_sent_after_the_halt_is_refused() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    let factory = rig.waker.waker_factory();
+    rig.session.runtime.waker_factory = Some(factory.clone());
+    let manager = rig.app.plugin_manager.as_mut().expect("manager");
+    let (stub, feed) = manager.attach_calling_stub_for_test(CALLER);
+    rig.stub = stub;
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    while rig.events.try_recv().is_ok() {}
+    let plugin_wake = rig.plugin_factory.make_default_waker();
+    let output_wake = factory.make_targeted_waker(1);
+    output_wake();
+    for call_id in [7, 8] {
+        let external = rig.park_external("surface.list", &json!({}));
+        rig.finish();
+        let expected = halt_reply(call_id, external.try_recv().expect("answered"));
+        feed.call(call_id, "surface.list", json!({}));
+        plugin_wake();
+        let mut woken = 0;
+        while let Ok(event) = rig.events.try_recv() {
+            woken += 1;
+            assert!(rig.dispatch(event).is_continue());
+            output_wake();
+        }
+        assert!(woken > 0, "call {call_id} never woke the loop");
+        assert!(woken < 10, "terminal output keeps waking the halted loop");
+        assert_eq!(rig.replies(), [expected], "call {call_id}");
+    }
+    assert_eq!(rig.judged(), 0);
+}
+
+/// 중단된 저널을 여러 번 확인해도 같은 오류를 로그에 한 번만 남긴다.
+#[test]
+fn the_headless_loop_logs_the_halt_once() {
+    if crate::test_support::rerun_alone(module_path!(), "the_headless_loop_logs_the_halt_once") {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    let logs = crate::app::journal::test_logs::captured_errors(|| {
+        for _ in 0..3 {
+            assert!(rig.dispatch(crate::AppEvent::JournalReady).is_continue());
+        }
+    });
+    let found = logs.matches("structure publication halted").count();
+    assert_eq!(found, 1, "{logs}");
 }

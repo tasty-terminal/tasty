@@ -135,7 +135,8 @@ impl Domain {
             && !self.blocked
             && (self.waiting.is_some() || self.can_resume_gate()))
         .then(|| std::time::Instant::now() + std::time::Duration::from_millis(10));
-        let input = observing
+        // A halt leaves the waiting submits unsent, so their deadline would stay in the past.
+        let input = (observing && !self.journal.is_halted())
             .then(|| {
                 self.sessions
                     .ordered()
@@ -157,7 +158,9 @@ impl Domain {
             self.journal
                 .poll_sessions(&mut self.sessions, &self.inputs, self.plugins.as_mut())
         {
-            tracing::error!("journal publication halted during presentation: {error}");
+            if self.journal.first_halt_report() {
+                tracing::error!("journal publication halted during presentation: {error}");
+            }
             // The halted window loop no longer visits the accepted commands, so the errors of the
             // accepted plugin calls leave here, like those of external callers.
             self.journal.deliver_plugin_replies(self.plugins.as_mut());

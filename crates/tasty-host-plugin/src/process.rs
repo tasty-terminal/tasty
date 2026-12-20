@@ -195,6 +195,18 @@ impl PluginProcess {
         )
     }
 
+    /// 플러그인이 보낸 이벤트를 채널로 받는 stub.
+    pub(crate) fn stub_with_event_tx(plugin_id: &str) -> (Self, RequestTap, EventFeed) {
+        let ledger = ChannelLedger::new(ChannelLimits::default());
+        let (event_tx, event_rx) = metered_channel(
+            EVENT_QUEUE_CAPACITY,
+            ledger.open_queue(plugin_id, Direction::Event),
+        );
+        let (mut proc, tap) = Self::stub_with_request_rx(plugin_id);
+        proc.event_rx = event_rx;
+        (proc, tap, EventFeed(event_tx))
+    }
+
     /// 바이트 상한을 지정해 시험하는 stub.
     pub(crate) fn stub_with_request_rx_in(
         plugin_id: &str,
@@ -260,6 +272,19 @@ impl RequestTap {
     pub(crate) fn try_recv(&self) -> Result<PluginRequest, mpsc::TryRecvError> {
         let line = self.0.try_recv()?;
         Ok(serde_json::from_str(&line).expect("호스트가 보낸 줄은 요청으로 읽혀야 한다"))
+    }
+}
+
+/// stub 플러그인의 이벤트를 수신 스레드처럼 채널에 넣는 송신단.
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) struct EventFeed(MeteredSender<PluginEvent>);
+
+#[cfg(any(test, feature = "test-support"))]
+impl EventFeed {
+    pub(crate) fn send(&self, event: PluginEvent) {
+        self.0
+            .send_waiting(event, 1, || panic!("stub 이벤트 큐가 가득 찼다"))
+            .expect("stub 프로세스가 이벤트를 받아야 한다");
     }
 }
 

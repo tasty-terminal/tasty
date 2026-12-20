@@ -214,8 +214,15 @@ mod app_level {
 
     /// 플러그인 하나를 설치한 관리자.
     pub(super) fn manager() -> crate::plugin::PluginManager {
+        manager_waking(Arc::new(tasty_terminal::waker_factory::NoopWakerFactory))
+    }
+
+    /// [`manager`]와 같되 플러그인 이벤트가 `factory`로 깨운다.
+    pub(super) fn manager_waking(
+        factory: crate::waker::SharedWakerFactory,
+    ) -> crate::plugin::PluginManager {
         let mut mgr = crate::plugin::PluginManager::with_registries(
-            Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            factory,
             Arc::new(crate::file::format::FileFormatRegistry::new()),
             Arc::new(crate::file::handler::FileHandlerRegistry::new()),
         );
@@ -1043,6 +1050,10 @@ fn closing_a_hidden_owner_retires_its_expanded_plugin_descendants_once() {
 #[cfg(target_os = "linux")]
 #[path = "plugin_halt_tests.rs"]
 mod halt_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "halt_round_tests.rs"]
+mod halt_round_tests;
 
 #[cfg(target_os = "linux")]
 #[path = "closed_workspace_tests.rs"]

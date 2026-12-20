@@ -653,9 +653,12 @@ fn dispatch_headless_event(
             AppEvent::Shutdown | AppEvent::QuitRequested | AppEvent::IpcReady
         )
     {
+        if matches!(event, AppEvent::TerminalOutput(None)) {
+            headless_plugins::refuse_halted_plugin_calls(app, state, &mut session.borrow_mut());
+        }
         return std::ops::ControlFlow::Continue(());
     }
-    if app.journal.pauses_observation() && !app.journal.is_halted() {
+    if app.journal.holds_requests() {
         if app
             .publication_inputs
             .push(crate::app::publication_input::DeferredEvent::App(event))
@@ -726,6 +729,7 @@ fn handle_headless_journal_ready(
     if let Err(error) = app
         .journal
         .poll_bootstrap(&mut [session], app.plugin_manager.as_mut())
+        && app.journal.first_halt_report()
     {
         tracing::error!("committed structure publication halted: {error}");
     }
@@ -788,7 +792,9 @@ fn handle_headless_journal_ready(
     app.journal
         .deliver_plugin_replies(app.plugin_manager.as_mut());
     headless_dispatch::sync_closing_surfaces(app, session);
-    while !app.journal.pauses_observation() && !app.journal.is_halted() {
+    // A halt does not end the pause. The held events go through the same halted dispatch as new ones:
+    // it still serves IPC and shutdown, and the held IPC wake gates every later one.
+    while !app.journal.holds_requests() {
         let Some(crate::app::publication_input::DeferredEvent::App(event)) =
             app.publication_inputs.pop()
         else {
@@ -1055,6 +1061,7 @@ fn drain_headless_publication(
         if let Err(error) = app
             .journal
             .poll_bootstrap(&mut [session], app.plugin_manager.as_mut())
+            && app.journal.first_halt_report()
         {
             tracing::error!("committed structure publication halted: {error}");
         }

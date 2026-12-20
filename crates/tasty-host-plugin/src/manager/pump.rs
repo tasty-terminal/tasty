@@ -152,6 +152,29 @@ impl PluginManager {
         }
     }
 
+    /// Take the host calls that plugins sent after a halt, so the caller can refuse them. Returned
+    /// buffers are released and disconnected plugins are cleaned up, because neither is reported
+    /// again. Sorting the events still writes plugin logs and records start phases. The rest are
+    /// dropped: a halted journal starts no new plugin work, and unread events would fill the
+    /// channel in front of later calls.
+    pub fn collect_calls_while_halted(&mut self) {
+        // Plugin events wake through this factory, which may belong to a session that is gone.
+        // Release it before collecting, so that a call arriving in between wakes another round.
+        self.waker.note_default_drained();
+        let CollectedPluginEvents {
+            mut new_calls,
+            released_buffers,
+            disconnected,
+            ..
+        } = self.collect_plugin_events();
+        self.clear_dead_plugin_frames(&disconnected);
+        new_calls.retain(|call| !disconnected.contains(&call.plugin_id));
+        for (plugin_id, buffer_id) in released_buffers {
+            self.release_plugin_buffer(&plugin_id, buffer_id);
+        }
+        self.pending_plugin_calls.extend(new_calls);
+    }
+
     /// Advance only required retirements while the App hides a structural publication.
     /// Unrelated publication and ordinary callbacks stay queued until observation resumes.
     pub fn poll_publication_retirements(&mut self) -> Result<(), String> {

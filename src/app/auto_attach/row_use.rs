@@ -620,6 +620,7 @@ impl App {
     }
 
     /// 연결이 끝난 행의 요청을 이어서 실행하고, 실패하거나 상한을 넘은 요청에 답한다.
+    /// 저널이 중단됐으면 행의 상태를 보지 않고 모두 재개하며, 진입 경로가 중단 오류로 거절한다.
     /// 플러그인 호출을 하나라도 재개했으면 true를 반환한다.
     pub(crate) fn advance_row_waits(&mut self) -> bool {
         if self.row_waits.is_empty() {
@@ -628,7 +629,12 @@ impl App {
         let now = Instant::now();
         let waiting = std::mem::take(&mut self.row_waits.waiting);
         let mut ready = Vec::new();
+        let halted = self.journal.is_halted();
         for wait in waiting {
+            if halted {
+                ready.push(wait.gated);
+                continue;
+            }
             match self.row_wait_progress(wait.row) {
                 Progress::Ready => ready.push(wait.gated),
                 Progress::Waiting if now < wait.deadline => self.row_waits.waiting.push(wait),

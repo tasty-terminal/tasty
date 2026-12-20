@@ -19,6 +19,12 @@ pub trait WakerFactory: Send + Sync + 'static {
     /// drain 과 경합하는 wake 가 스킵되어 유실되는 것을 막는다.
     fn note_drained(&self, surface_id: Option<u32>);
 
+    /// default 게이트만 푼다. surface 출력은 읽지 않고 플러그인 이벤트만 거둘 때 쓴다. 이때 surface 게이트까지
+    /// 풀면 읽지 않는 출력이 계속 깨운다.
+    fn note_default_drained(&self) {
+        self.note_drained(None);
+    }
+
     /// surface 가 닫힐 때 호출 — 해당 surface 의 dedup 게이트를 내부 맵에서 제거한다.
     /// 호출하지 않으면 게이트가 프로세스 수명 동안 surface 마다 누적된다(누수).
     /// 기본 구현은 no-op (게이트를 보관하지 않는 impl 용).

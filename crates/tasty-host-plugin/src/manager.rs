@@ -598,7 +598,7 @@ pub use start_status::{FailureKind, FailureReport, PluginFailure, StartState, St
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;
 #[cfg(any(test, feature = "test-support"))]
-pub use test_support::{CallerStub, NamespaceStub};
+pub use test_support::{CallerFeed, CallerStub, NamespaceStub};
 
 // 패키지 변경 뒤 확장 상태가 다시 계산되는지 검사한다.
 #[cfg(test)]
@@ -614,6 +614,10 @@ mod tests_inherited_env;
 // 자동 reload의 기준값·변경 감지·교체 검사.
 #[cfg(test)]
 mod tests_auto_reload;
+
+// 저널이 중단된 뒤의 이벤트 수거 검사.
+#[cfg(test)]
+mod tests_halted;
 
 // 실행 중 팝업 선언의 등록·조회·정리 검사.
 #[cfg(test)]

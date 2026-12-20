@@ -502,6 +502,25 @@ impl JournalApplication {
         true
     }
 
+    /// Take the replies of captures whose file save has not started. A capture that already
+    /// failed keeps its own error for the App.
+    pub(super) fn take_unsaved_preset_captures(&mut self) -> Vec<PresetCaptureReply> {
+        let mut replies = Vec::new();
+        for completion in std::mem::take(&mut self.preset_captures.completed) {
+            if completion.result.is_ok() {
+                replies.push(completion.reply);
+            } else {
+                self.preset_captures.completed.push(completion);
+            }
+        }
+        replies.extend(
+            std::mem::take(&mut self.preset_captures.pending)
+                .into_values()
+                .map(|pending| pending.reply),
+        );
+        replies
+    }
+
     #[cfg(feature = "gui")]
     pub(crate) fn has_pending_preset_capture(&self, engine: EngineId) -> bool {
         self.preset_captures
@@ -689,6 +708,9 @@ pub(crate) struct PresetPluginReply {
     pub(crate) response: crate::ipc::protocol::JsonRpcResponse,
 }
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "capture_halt_tests.rs"]
+pub(super) mod halt_tests;
 #[cfg(all(test, unix, feature = "gui"))]
 #[path = "capture_tests.rs"]
 mod tests;

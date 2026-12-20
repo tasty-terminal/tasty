@@ -869,13 +869,50 @@ impl JournalApplication {
         (self.wake)();
     }
 
+    /// Answer every accepted request whose work has not started. Activated inputs, preset captures
+    /// and layout tree reads wait outside the pending commands, and a halted loop does not come
+    /// back to them.
     pub(super) fn fail_pending_commands(&mut self, reason: &str) {
+        for (resume, _) in std::mem::take(&mut self.commands.completed_live) {
+            self.commands.deliver(
+                Reply::Resume(resume),
+                JsonRpcResponse::internal_error(serde_json::Value::Null, reason),
+            );
+        }
         for (_, pending) in std::mem::take(&mut self.commands.pending) {
             self.commands.deliver(
                 pending.reply,
                 JsonRpcResponse::internal_error(pending.request.id.unwrap_or_default(), reason),
             );
         }
+        for reply in self.take_unsaved_preset_captures() {
+            let (reply, id) = match reply {
+                PresetCaptureReply::Ipc { id, sender, .. } => (Reply::Ipc(sender), id),
+                PresetCaptureReply::Plugin {
+                    plugin,
+                    binding,
+                    call_id,
+                    ..
+                } => (
+                    Reply::Plugin {
+                        plugin_id: plugin,
+                        call_id,
+                        binding,
+                    },
+                    serde_json::Value::Null,
+                ),
+                // A halted window draws no toast for its own save.
+                #[cfg(feature = "gui")]
+                PresetCaptureReply::Intent { .. } => {
+                    tracing::warn!(error = %reason, "preset capture failed");
+                    continue;
+                }
+            };
+            self.commands
+                .deliver(reply, JsonRpcResponse::internal_error(id, reason));
+        }
+        #[cfg(feature = "gui")]
+        self.tree_reads.fail(reason);
         #[cfg(feature = "gui")]
         self.fail_unsent_forwards(reason);
     }
@@ -1030,6 +1067,16 @@ fn reply_weight(_reply: &Reply) -> usize {
     0
 }
 
+#[cfg(all(test, target_os = "linux"))]
+impl Commands {
+    /// Plugin replies the next delivery would send: plugin, call and response.
+    pub(super) fn take_plugin_replies_for_test(&mut self) -> Vec<(String, u64, JsonRpcResponse)> {
+        std::mem::take(&mut self.completed_plugins)
+            .into_iter()
+            .map(|(plugin, call, _, response)| (plugin, call, response))
+            .collect()
+    }
+}
 #[cfg(test)]
 mod close_history_tests;
 #[cfg(test)]

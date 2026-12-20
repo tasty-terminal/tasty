@@ -22,6 +22,11 @@ impl WindowCall {
         if expired_after_claim(cmd) {
             return crate::app::ipc::IpcStep::Handled;
         }
+        // The journal may have halted after the session thread admitted this request.
+        if let Some(response) = app.journal.reject_halted_request(&cmd.request) {
+            send_response(&cmd.response_tx, response);
+            return crate::app::ipc::IpcStep::Handled;
+        }
         app.dispatch_admitted(self.admitted, self.progress)
     }
 
@@ -98,6 +103,18 @@ impl WindowCalls {
             } else {
                 true
             }
+        });
+    }
+    /// Refuse the requests a halted journal no longer runs, so they stop holding back later ones.
+    fn refuse_halted(&mut self, journal: &crate::app::journal::JournalApplication) {
+        self.calls.retain(|call| {
+            let cmd = call.admitted.command();
+            let Some(response) = journal.reject_halted_request(&cmd.request) else {
+                return true;
+            };
+            send_response(&cmd.response_tx, response);
+            self.bytes -= cmd.wire_bytes();
+            false
         });
     }
     pub(in crate::app) fn blocks_session(&self) -> bool {
@@ -405,6 +422,7 @@ impl Domain {
         self.services.poll_memory_writer();
         self.services.poll_memory_replies(self.plugins.as_mut());
         self.window_calls.expire();
+        self.window_calls.refuse_halted(&self.journal);
         if self.blocked || self.window_calls.blocks_session() || self.journal.holds_requests() {
             return false;
         }

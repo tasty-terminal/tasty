@@ -72,6 +72,10 @@ impl<F: Fn(Option<u32>) + Clone + Send + Sync + 'static> WakerFactory for Termin
             }
         }
     }
+    fn note_default_drained(&self) {
+        self.default_gate
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
     fn forget_surface(&self, surface: u32) {
         self.targeted().remove(&surface);
     }

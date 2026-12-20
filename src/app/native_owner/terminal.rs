@@ -167,6 +167,16 @@ impl crate::app::App {
         })
     }
 
+    /// Take the calls that plugins sent after a halt and let the next one wake the window again.
+    /// Terminal output is not read after a halt, so its own gates stay closed.
+    pub(in crate::app) fn collect_halted_plugin_calls(&mut self) {
+        // Release before collecting: a call that arrives in between must wake another round.
+        drop(self.native_owner.wake.take_for_window());
+        if let Some(manager) = self.plugin_manager.as_mut() {
+            manager.collect_calls_while_halted();
+        }
+    }
+
     pub(in crate::app) fn deliver_terminal_wakes(&mut self) {
         let pending = self.native_owner.wake.take_for_window();
         let delivery = std::mem::take(&mut self.native_owner.terminal);

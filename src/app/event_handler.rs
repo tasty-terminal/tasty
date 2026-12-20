@@ -493,13 +493,7 @@ impl ApplicationHandler<AppEvent> for App {
 
         self.track_publication_pause();
         if self.journal.is_halted() {
-            self.surface_halt_notice();
-            self.ipc_pacer.loop_reached_about_to_wait();
-            self.process_ipc();
-            event_loop.set_control_flow(self.halted_wake_deadline().map_or(
-                winit::event_loop::ControlFlow::Wait,
-                winit::event_loop::ControlFlow::WaitUntil,
-            ));
+            self.run_halted_round(event_loop);
             return;
         }
 
@@ -510,11 +504,7 @@ impl ApplicationHandler<AppEvent> for App {
             self.poll_pending_window();
         }
         if self.journal.is_halted() {
-            self.surface_halt_notice();
-            event_loop.set_control_flow(self.halted_wake_deadline().map_or(
-                winit::event_loop::ControlFlow::Wait,
-                winit::event_loop::ControlFlow::WaitUntil,
-            ));
+            self.run_halted_round(event_loop);
             return;
         }
 
@@ -525,10 +515,14 @@ impl ApplicationHandler<AppEvent> for App {
         self.resume_publication_events(event_loop);
         // A replayed input can start the next pause.
         self.track_publication_pause();
-        if self.state.shutdown.is_some()
-            || self.journal.is_halted()
-            || self.journal.pauses_observation()
-        {
+        if self.state.shutdown.is_some() {
+            return;
+        }
+        if self.journal.is_halted() {
+            self.run_halted_round(event_loop);
+            return;
+        }
+        if self.journal.pauses_observation() {
             return;
         }
 

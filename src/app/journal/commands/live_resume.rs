@@ -1136,4 +1136,65 @@ mod tests {
             assert!(resume.weight() >= 2 * body.len());
         }
     }
+
+    /// 활성화만 끝난 입력은 저널이 중단되면 실행되지 않고 접수된 구조 명령과 같은 오류를 받는다.
+    #[test]
+    fn a_halt_refuses_an_activated_input_that_has_not_run() {
+        let _home = crate::test_support::TastyHomeGuard::new();
+        let mut core = crate::ipc::handler::cli_entry_tests::test_core();
+        let (mut state, mut session) = session();
+        let mut engine = session.borrow_mut();
+        let [first, _second] = children(&mut engine);
+        let request = request(
+            "surface.send",
+            json!({ "surface_id": FIRST, "text": "late" }),
+        );
+        let (external, reply) = waiting(&mut core, &mut state, &mut engine, &request, FIRST);
+        let (mut plugin, _unused) = waiting(&mut core, &mut state, &mut engine, &request, FIRST);
+        plugin.reply = Return::Plugin {
+            plugin: "com.test.halted-input".into(),
+            call: 9,
+            binding: Default::default(),
+        };
+        let mut journal = JournalApplication::new(Arc::new(|| {})).expect("journal");
+        for resume in [external, plugin] {
+            journal.commands.completed_live.push((resume, activated()));
+        }
+        // 아무도 기다리지 않는 완료 하나로 제품 경로의 중단을 일으킨다.
+        journal
+            .worker
+            .submit(Request {
+                ticket: u64::MAX,
+                work: Work::ReadCommand("never-admitted".into()),
+            })
+            .expect("journal worker accepts the probe");
+        let mut stall = crate::app::journal::stall_budget::StallBudget::new(&journal);
+        while journal.poll_bootstrap(&mut [], None).is_ok() {
+            stall.nap("publication halt");
+        }
+        let reason = journal.halted.clone().expect("halted");
+        assert!(
+            journal.commands.completed_live.is_empty(),
+            "nothing is left to run after the halt"
+        );
+        let refused = reply.try_recv().expect("the waiting caller is answered");
+        assert_eq!(refused.id, json!(7));
+        let error = refused.error.expect("refusal");
+        assert_eq!(
+            (error.code, &error.message),
+            (
+                JsonRpcResponse::internal_error(json!(7), &reason)
+                    .error
+                    .expect("error")
+                    .code,
+                &reason
+            )
+        );
+        let plugins = std::mem::take(&mut journal.commands.completed_plugins);
+        assert_eq!(plugins.len(), 1);
+        let (plugin, call, _, response) = &plugins[0];
+        assert_eq!((plugin.as_str(), *call), ("com.test.halted-input", 9));
+        assert_eq!(response.error.as_ref().expect("refusal").message, reason);
+        assert!(received(&first).is_empty(), "the input did not run");
+    }
 }

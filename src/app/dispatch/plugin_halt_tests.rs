@@ -138,7 +138,7 @@ fn accept_before_the_halt(
 }
 
 /// 외부 호출자가 받은 오류와 같은 플러그인 회신.
-fn halt_reply(external: crate::ipc::protocol::JsonRpcResponse) -> Value {
+pub(super) fn halt_reply(external: crate::ipc::protocol::JsonRpcResponse) -> Value {
     let error = external.error.expect("halt error");
     json!({
         "call_id": 7,
@@ -254,7 +254,7 @@ impl Hold {
 }
 
 /// 대기열의 요청 하나를 기록 단계까지 보낸다. 돌려준 `Hold`를 놓을 때까지 기록 결과가 나오지 않는다.
-fn record_behind_a_hold(app: &mut App, park: impl FnOnce(&mut App)) -> Hold {
+pub(super) fn record_behind_a_hold(app: &mut App, park: impl FnOnce(&mut App)) -> Hold {
     let judged = app.services.gate().snapshot().judged;
     let first = Hold::new(app);
     park(app);
