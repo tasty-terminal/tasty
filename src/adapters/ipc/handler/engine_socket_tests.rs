@@ -20,7 +20,6 @@ fn a_tcp_read_runs_on_the_session_owner_and_returns_only_window_effects() {
     let surface = window.focused_surface_id(&session.core_state).unwrap();
     let presentation = RequestPresentation::capture(
         &window,
-        &session.core_state,
         #[cfg(feature = "gui")]
         Some(services.navigation_proofs.clone()),
     );
@@ -67,7 +66,7 @@ fn a_tcp_read_runs_on_the_session_owner_and_returns_only_window_effects() {
             wake_rx.recv_timeout(Duration::from_secs(10)).unwrap();
             let mut cmd = endpoint.try_recv().unwrap();
             let mut progress = gate::GateProgress::default();
-            let mut scope = presentation.begin();
+            let mut scope = presentation.begin(&session.core_state);
             let deadline = std::time::Instant::now() + Duration::from_secs(8);
             let admitted = loop {
                 assert!(std::time::Instant::now() < deadline, "gate did not settle");

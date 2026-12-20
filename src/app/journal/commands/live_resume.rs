@@ -319,7 +319,7 @@ impl JournalApplication {
                     // normal checked dispatch for non-fixed sends at the committed generation.
                     let (reply, output) = crate::ipc::handler::dispatch_engine(
                         services,
-                        scope.begin(),
+                        scope.begin(engine.core),
                         engine,
                         checked,
                     );

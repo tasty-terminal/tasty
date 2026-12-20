@@ -191,10 +191,11 @@ impl Domain {
         request: &JsonRpcRequest,
     ) -> JsonRpcResponse {
         let rows = self.presentations.iter().filter_map(|view| {
+            let session = self.sessions.get(view.engine)?.as_ref();
             Some((
                 view.window.map(u64::from),
-                view.input.clone().begin(),
-                self.sessions.get(view.engine)?.as_ref(),
+                view.input.clone().begin(session.core),
+                session,
             ))
         });
         list.collect(
@@ -214,8 +215,9 @@ impl Domain {
             return;
         };
         let auth_id = auth.engine;
-        let mut scope = auth.input.clone().begin();
+        let input = auth.input.clone();
         let session = self.sessions.get_mut(auth_id).expect("published session");
+        let mut scope = input.begin(&session.core_state);
         let decision = admit_on_session(
             &mut self.services,
             &self.journal,
@@ -256,7 +258,7 @@ impl Domain {
                         let active = p
                             .input
                             .clone()
-                            .begin()
+                            .begin(&session.core_state)
                             .active_workspace_index(&session.core_state);
                         Some(p.links.fields(crate::ipc::handler::window_info_fields(
                             window,
@@ -364,8 +366,9 @@ impl Domain {
             self.window_calls.push(admitted, progress);
             return;
         };
-        let scope = view.input.clone().begin();
+        let input = view.input.clone();
         let session = self.sessions.get_mut(target).expect("resolved session");
+        let scope = input.begin(&session.core_state);
         if self
             .journal
             .defer_live_ipc(command, &checked, target, &session.as_ref())
@@ -402,7 +405,7 @@ impl Domain {
         self.services.poll_memory_writer();
         self.services.poll_memory_replies(self.plugins.as_mut());
         self.window_calls.expire();
-        if self.blocked || self.window_calls.blocks_session() || self.journal.pauses_observation() {
+        if self.blocked || self.window_calls.blocks_session() || self.journal.holds_requests() {
             return false;
         }
         if !published.load(std::sync::atomic::Ordering::Acquire) {
@@ -423,7 +426,7 @@ impl Domain {
             && !self.blocked
             && !self.window_calls.blocks_session()
             && self.waiting.is_none()
-            && !self.journal.pauses_observation()
+            && !self.journal.holds_requests()
         {
             if !self.gates.is_empty() {
                 if !self.can_resume_gate() {
@@ -490,7 +493,6 @@ impl crate::app::App {
                 draft_selected: view.draft_selected(owner.core),
                 input: RequestPresentation::capture(
                     view,
-                    owner.core,
                     Some(self.services.navigation_proofs.clone()),
                 ),
             })

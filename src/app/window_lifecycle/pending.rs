@@ -57,6 +57,10 @@ impl App {
                     &self.stream_hub,
                 );
             }
+            // The resolution below is skipped while an interrupted cleanup pauses observation, and
+            // a halted loop does not come back to it. Accepted plugin calls get their errors here.
+            self.journal
+                .deliver_plugin_replies(self.plugin_manager.as_mut());
         }
         let publications = self.journal.take_popup_publications();
         self.finish_journal_popup_layouts(publications);

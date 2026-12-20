@@ -130,9 +130,11 @@ impl Domain {
 
     fn deadline(&self) -> Option<std::time::Instant> {
         let observing = !self.journal.pauses_observation();
-        let gate =
-            (observing && !self.blocked && (self.waiting.is_some() || self.can_resume_gate()))
-                .then(|| std::time::Instant::now() + std::time::Duration::from_millis(10));
+        // Not `observing`: after a halt a queued request still waits for its record, then is refused.
+        let gate = (!self.journal.holds_requests()
+            && !self.blocked
+            && (self.waiting.is_some() || self.can_resume_gate()))
+        .then(|| std::time::Instant::now() + std::time::Duration::from_millis(10));
         let input = observing
             .then(|| {
                 self.sessions
@@ -156,6 +158,9 @@ impl Domain {
                 .poll_sessions(&mut self.sessions, &self.inputs, self.plugins.as_mut())
         {
             tracing::error!("journal publication halted during presentation: {error}");
+            // The halted window loop no longer visits the accepted commands, so the errors of the
+            // accepted plugin calls leave here, like those of external callers.
+            self.journal.deliver_plugin_replies(self.plugins.as_mut());
             return;
         }
         if !self.journal.pauses_observation() && !self.journal.is_halted() {
@@ -377,6 +382,22 @@ impl super::App {
         // Always provide a park token. A concurrent signal can otherwise see the old
         // publication at the same time as the publisher reads the old signal.
         owner.wake.unpark();
+    }
+
+    /// The session thread's next wake with the current queues.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::app) fn session_deadline_for_test(&mut self) -> Option<std::time::Instant> {
+        self.publish_domain();
+        let deadline = self
+            .native_owner
+            .domain
+            .lock()
+            .expect("session worker")
+            .as_ref()
+            .expect("published session")
+            .deadline();
+        self.reclaim_domain();
+        deadline
     }
 
     fn reclaim_domain(&mut self) {

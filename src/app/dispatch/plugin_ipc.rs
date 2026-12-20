@@ -64,9 +64,8 @@ impl App {
         {
             return;
         }
-        if let Some(refusal) =
-            crate::app::request_gate::reject_halted_plugin_list(&self.journal, &request)
-        {
+        // 외부 IPC의 `prepare_ipc`와 같은 응답이다. 게이트가 사용량을 소비하기 전에 본다.
+        if let Some(refusal) = self.journal.reject_halted_request(&request) {
             finish_plugin_call(
                 &mut self.services,
                 self.plugin_manager.as_mut(),

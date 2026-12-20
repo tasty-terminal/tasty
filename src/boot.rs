@@ -842,6 +842,13 @@ fn load_headless_settings() -> crate::settings::Settings {
     settings
 }
 
+/// 이번 회차에 게이트 대기열을 진행할지 정한다. journal이 정지됐으면 관측 보류와 관계없이 진행하며,
+/// IPC 명령과 플러그인 호출의 진입 경로가 각각 같은 오류로 거절한다.
+#[cfg(not(feature = "gui"))]
+fn gates_may_resume(app: &crate::app::App) -> bool {
+    !app.journal.holds_requests() && !app.gate_queue.is_empty()
+}
+
 /// gui feature 없는 빌드의 호스트 루프. IPC·PTY·플러그인 이벤트와 타이머를 처리한다.
 #[cfg(not(feature = "gui"))]
 fn run_headless(
@@ -932,9 +939,9 @@ fn run_headless(
             app.services.settings_saves_mut(),
             app.plugin_manager.as_mut(),
         );
-        if !app.journal.pauses_observation() && !app.gate_queue.is_empty() {
-            // 게이트 결과를 기다리던 요청을 이어 간다. 정지된 journal은 진입 경로가 거절한다.
+        if gates_may_resume(&app) {
             let flow = headless_dispatch::advance_request_gates(&mut app, &mut state, &mut session);
+            // 다시 빌리면 자식 터미널의 완료 처리도 한 번 더 돈다. 게이트를 진행한 회차에만 빌린다.
             engine = session.borrow_mut();
             if flow.is_break() {
                 break;

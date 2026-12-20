@@ -567,6 +567,13 @@ pub(crate) fn dispatch_plugin_call(
     {
         return;
     }
+    // 외부 IPC의 `prepare_ipc`와 같은 응답이다. 게이트가 사용량을 소비하기 전에 본다.
+    if let Some(refusal) = app.journal.reject_halted_request(&request) {
+        if let (Some(mgr), Some(e)) = (app.plugin_manager.as_mut(), refusal.error) {
+            mgr.send_plugin_call_result(&call, None, Some(e.message), Some(e.code));
+        }
+        return;
+    }
     let caller = plugin_caller(&call);
     let park = |app: &mut App, call, request, progress| {
         app.gate_queue.park(
@@ -762,6 +769,8 @@ fn run_accepted(
 mod accept_tests;
 #[cfg(test)]
 mod cross_plugin_tests;
+#[cfg(test)]
+mod halt_tests;
 #[cfg(test)]
 mod meta_closed_surface_tests;
 #[cfg(test)]

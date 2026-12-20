@@ -4,7 +4,7 @@ use super::Domain;
 use crate::app::dispatch::{
     list_global::SessionList, plugin_ipc::finish_plugin_call, plugin_popup_ipc::declare_popup,
 };
-use crate::app::request_gate::{Gated, reject_halted_plugin_list};
+use crate::app::request_gate::Gated;
 use crate::ipc::handler::{self, Handled, gate};
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::window_port::IpcWindow;
@@ -15,6 +15,12 @@ impl Domain {
     pub(super) fn can_resume_gate(&self) -> bool {
         match self.gates.front() {
             Some(Gated::Ipc { .. }) => true,
+            // A halted journal refuses the call, which needs neither a session nor a window.
+            Some(Gated::Plugin { request, .. })
+                if self.journal.reject_halted_request(request).is_some() =>
+            {
+                true
+            }
             Some(Gated::Plugin { request, .. }) => {
                 !self.presentations.is_empty()
                     && (SessionList::for_method(&request.method).is_some()
@@ -43,7 +49,8 @@ impl Domain {
         {
             return;
         }
-        if let Some(refusal) = reject_halted_plugin_list(&self.journal, &request) {
+        // Same answer and same place as prepare_ipc: before the gate consumes anything.
+        if let Some(refusal) = self.journal.reject_halted_request(&request) {
             finish_plugin_call(
                 &mut self.services,
                 self.plugins.as_mut(),
@@ -58,8 +65,9 @@ impl Domain {
             gate::Step::Ready(()) => {
                 let auth = &self.presentations[0];
                 let auth_id = auth.engine;
-                let mut scope = auth.input.clone().begin();
+                let scope = auth.input.clone();
                 let session = self.sessions.get_mut(auth_id).expect("published session");
+                let mut scope = scope.begin(&session.core_state);
                 let decision = gate::decide_scoped(
                     &mut self.services,
                     scope.gate_scope(),
@@ -153,7 +161,7 @@ impl Domain {
         let session = self.sessions.get_mut(target).expect("published session");
         let (response, effects) = handler::dispatch_engine(
             &mut self.services,
-            view.input.clone().begin(),
+            view.input.clone().begin(&session.core_state),
             &mut session.borrow_mut(),
             checked,
         );

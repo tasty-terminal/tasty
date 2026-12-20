@@ -200,14 +200,20 @@ mod app_level {
     use super::*;
     use std::sync::Arc;
 
-    const PLUGIN: &str = "com.example.popup-ipc";
+    pub(super) const PLUGIN: &str = "com.example.popup-ipc";
 
-    fn app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
+    pub(super) fn app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
         let mut app = crate::app::preset_shutdown_tests::make_gui(event_loop.create_proxy());
         // 창 없는 engine 하나를 둔다. engine이 없으면 plugin 호출이 입장 검사에서 거절되고,
         // 창이 없으므로 포커스 창도 없다.
         let (state, session) = crate::state::tests::two_pane_fixture();
         app.engines.park_for_test(state, session);
+        app.plugin_manager = Some(manager());
+        app
+    }
+
+    /// 플러그인 하나를 설치한 관리자.
+    pub(super) fn manager() -> crate::plugin::PluginManager {
         let mut mgr = crate::plugin::PluginManager::with_registries(
             Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
             Arc::new(crate::file::format::FileFormatRegistry::new()),
@@ -223,8 +229,7 @@ mod app_level {
             dir: std::path::PathBuf::from("/nonexistent/popup-ipc"),
             manifest,
         }]);
-        app.plugin_manager = Some(mgr);
-        app
+        mgr
     }
 
     /// 호출 하나를 진입부부터 처리하고 그 호출의 회신 (result, error, error_code)를 돌려준다.
@@ -240,6 +245,18 @@ mod app_level {
             .expect("manager")
             .queue_plugin_call_for_test(PLUGIN, call_id, method, params);
         app.process_plugin_ipc_calls();
+        finish_gates(app, method);
+        let replies: Vec<_> = stub
+            .drain_requests()
+            .into_iter()
+            .filter(|(_, p)| p["call_id"] == call_id)
+            .collect();
+        assert_eq!(replies.len(), 1, "{method}: {replies:?}");
+        replies[0].1.clone()
+    }
+
+    /// 대기열의 요청이 모두 게이트를 지나거나 거절될 때까지 창 스레드의 회차를 진행한다.
+    pub(super) fn finish_gates(app: &mut App, method: &str) {
         // plugin 호출은 cap 조회 결과를 기다리며 게이트에 선다. 호스트 루프처럼 결과가 나올 때까지 진행한다.
         // 첫 진행 앞에도 기한을 본다. 기한 뒤 마지막 확인은 advance 없이 게이트만 본다.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -260,13 +277,6 @@ mod app_level {
             }),
             "{method}: a gated plugin call never finished"
         );
-        let replies: Vec<_> = stub
-            .drain_requests()
-            .into_iter()
-            .filter(|(_, p)| p["call_id"] == call_id)
-            .collect();
-        assert_eq!(replies.len(), 1, "{method}: {replies:?}");
-        replies[0].1.clone()
     }
 
     #[test]
@@ -391,7 +401,12 @@ mod app_level {
     }
 
     /// 호출 하나를 게이트 대기열 뒤에 세운다.
-    fn park_plugin_call(app: &mut App, call_id: u64, method: &str, params: serde_json::Value) {
+    pub(super) fn park_plugin_call(
+        app: &mut App,
+        call_id: u64,
+        method: &str,
+        params: serde_json::Value,
+    ) {
         let manager = app.plugin_manager.as_mut().expect("manager");
         manager.queue_plugin_call_for_test(PLUGIN, call_id, method, params);
         for call in manager.take_pending_plugin_calls() {
@@ -408,14 +423,22 @@ mod app_level {
     }
 
     /// 외부 IPC 명령 하나를 게이트 대기열 뒤에 세우고 그 응답을 받을 쪽을 돌려준다.
-    fn park_external(
+    pub(super) fn park_external(
         app: &mut App,
         method: &str,
     ) -> std::sync::mpsc::Receiver<crate::ipc::protocol::JsonRpcResponse> {
+        park_external_request(
+            app,
+            json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}}),
+        )
+    }
+
+    pub(super) fn park_external_request(
+        app: &mut App,
+        request: serde_json::Value,
+    ) -> std::sync::mpsc::Receiver<crate::ipc::protocol::JsonRpcResponse> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        let request =
-            serde_json::from_value(json!({"jsonrpc":"2.0","id":1,"method":method,"params":{}}))
-                .expect("request");
+        let request = serde_json::from_value(request).expect("request");
         app.gate_queue.park(
             crate::app::request_gate::Gated::Ipc {
                 cmd: crate::ipc::server::IpcCommand::new(request, tx),
@@ -427,7 +450,9 @@ mod app_level {
     }
 
     /// 지금까지 온 `ipc.result` 회신.
-    fn drain_results(stub: &tasty_host_plugin::manager::CallerStub) -> Vec<serde_json::Value> {
+    pub(super) fn drain_results(
+        stub: &tasty_host_plugin::manager::CallerStub,
+    ) -> Vec<serde_json::Value> {
         stub.drain_requests()
             .into_iter()
             .filter(|(method, _)| method == tasty_plugin_protocol::METHOD_IPC_RESULT)
@@ -520,7 +545,7 @@ mod app_level {
     }
 
     /// 저장된 감사 기록을 시각과 순번을 빼고 돌려준다.
-    fn audit_records(app: &App) -> Vec<serde_json::Value> {
+    pub(super) fn audit_records(app: &App) -> Vec<serde_json::Value> {
         app.services
             .memory_access()
             .run_blocking(0, |mem| {
@@ -592,56 +617,6 @@ mod app_level {
         assert_eq!(audited[0]["method"], "surface.list");
         assert_eq!(audited[0]["decision"], "deny");
         assert_eq!(audited[0], audited[1]);
-    }
-
-    /// 저널이 중단되면 대기열의 목록 조회는 두 스레드에서 모두 외부 IPC와 같은 오류를 받는다.
-    /// 게이트 판정 전에 거절하므로 사용량을 소비하지 않는다.
-    #[test]
-    fn a_halted_journal_refuses_queued_plugin_lists_on_either_thread() {
-        if crate::test_support::rerun_alone(
-            module_path!(),
-            "a_halted_journal_refuses_queued_plugin_lists_on_either_thread",
-        ) {
-            return;
-        }
-        let _home = crate::test_support::IsolatedHome::new();
-        let events = crate::x11_test_loop::x11_event_loop();
-        let mut app = app(&events);
-        let stub = app
-            .plugin_manager
-            .as_mut()
-            .unwrap()
-            .attach_caller_stub_for_test(PLUGIN);
-        app.journal.halt_for_test("injected publication failure");
-        for (call_id, method) in [
-            (1, "workspace.list"),
-            (2, "surface.list"),
-            (3, "pane.list"),
-            (4, "tree"),
-        ] {
-            park_plugin_call(&mut app, call_id, method, json!({}));
-            app.advance_request_gates(&mut crate::app::ipc::StepTally::default());
-            let window = drain_results(&stub);
-
-            park_plugin_call(&mut app, call_id, method, json!({}));
-            let behind = park_external(&mut app, method);
-            let (external, session) = app.with_native_resources(|_, _| {
-                let answer = behind
-                    .recv_timeout(std::time::Duration::from_secs(10))
-                    .expect("the external request stayed behind the plugin call");
-                (answer.error.expect("halted refusal"), drain_results(&stub))
-            });
-            assert_eq!(external.code, -32000);
-            let expected = json!({
-                "call_id": call_id,
-                "result": null,
-                "error": external.message,
-                "error_code": external.code,
-            });
-            assert_eq!(window, vec![expected.clone()], "window thread: {method}");
-            assert_eq!(session, vec![expected], "session thread: {method}");
-        }
-        assert_eq!(app.services.gate().snapshot().judged, 0);
     }
 
     /// 대기하는 사이 plugin process가 바뀌면 회신하지 않고 버린다. 뒤의 외부 IPC는 막지 않는다.
@@ -1064,3 +1039,11 @@ fn closing_a_hidden_owner_retires_its_expanded_plugin_descendants_once() {
         assert!(mgr.popup_instance(id).is_none());
     }
 }
+
+#[cfg(target_os = "linux")]
+#[path = "plugin_halt_tests.rs"]
+mod halt_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "closed_workspace_tests.rs"]
+mod closed_workspace_tests;

@@ -85,6 +85,20 @@ impl JournalApplication {
         (self.wake)();
         Ok(())
     }
+    /// A cleanup whose claim is never submitted, so observation stays paused.
+    /// The GUI callers are Linux-only App tests.
+    #[cfg(all(test, any(not(feature = "gui"), target_os = "linux")))]
+    pub(crate) fn pause_observation_for_test(&mut self, engine: EngineId) {
+        self.queue_resource_retirement(
+            engine,
+            "structure:slot-1".into(),
+            OperationId("cmd-1-1/prepare/0".into()),
+        )
+        .expect("cleanup");
+        for entry in self.resource_cleanups.values_mut() {
+            entry.queued = None;
+        }
+    }
     pub(super) fn poll_resource_cleanup(
         &mut self,
         sessions: &mut [&mut EngineSession],

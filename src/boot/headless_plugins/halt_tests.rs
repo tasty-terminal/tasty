@@ -1,0 +1,266 @@
+//! 구조 저널이 중단된 뒤 게이트 대기열에 남은 플러그인 호출은 외부 IPC와 같은 오류를 받는다.
+
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tasty_memory::writer::MemoryRequest;
+use tasty_utils::test_wait::holds_by_every;
+
+use crate::ipc::protocol::JsonRpcResponse;
+
+const CALLER: &str = "com.test.headless-halt-caller";
+
+const LIMIT: Duration = Duration::from_secs(30);
+
+struct Rig {
+    app: crate::app::App,
+    state: crate::state::RequestContext,
+    session: crate::runtime::engine_session::EngineSession,
+    stub: tasty_host_plugin::manager::CallerStub,
+    events: mpsc::Receiver<crate::AppEvent>,
+}
+
+impl Rig {
+    fn new() -> Self {
+        let (events_tx, events) = mpsc::channel();
+        let waker = crate::adapters::production::headless_waker::HeadlessWaker::new(events_tx);
+        let mut app = crate::app::App::new_headless(waker.journal_waker(), None, None, None)
+            .expect("headless app");
+        let mut manager = crate::plugin::PluginManager::with_registries(
+            Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
+            Arc::new(crate::file::format::FileFormatRegistry::new()),
+            Arc::new(crate::file::handler::FileHandlerRegistry::new()),
+        );
+        let stub = manager.attach_caller_stub_for_test(CALLER);
+        app.plugin_manager = Some(manager);
+        let session = crate::runtime::engine_session::EngineSession::new(80, 24, Arc::new(|| {}))
+            .expect("engine");
+        let mut state = crate::state::RequestContext::new(
+            &session.as_ref().read(),
+            app.services.preset_store.clone(),
+        );
+        state.engine_id = Some(session.id);
+        Self {
+            app,
+            state,
+            session,
+            stub,
+            events,
+        }
+    }
+
+    /// 메인 루프가 회차마다 거치는 저장 완료 확인과 게이트 재개. 확인하기 전의 완료 알림은 하나로 합쳐진다.
+    fn resume(&mut self) {
+        self.app.services.poll_memory_writer();
+        if crate::boot::gates_may_resume(&self.app) {
+            let flow = crate::boot::headless_dispatch::advance_request_gates(
+                &mut self.app,
+                &mut self.state,
+                &mut self.session,
+            );
+            assert!(flow.is_continue());
+        }
+    }
+
+    fn finish(&mut self) {
+        assert!(
+            holds_by_every(Instant::now() + LIMIT, Duration::from_millis(1), |_| {
+                self.resume();
+                self.app.gate_queue.is_empty()
+            }),
+            "a gated request never finished"
+        );
+    }
+
+    fn park_external(&mut self, method: &str, params: &Value) -> mpsc::Receiver<JsonRpcResponse> {
+        let (tx, external) = mpsc::sync_channel(1);
+        let request = serde_json::from_value(
+            json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+        )
+        .expect("request");
+        self.app.gate_queue.park(
+            crate::app::request_gate::Gated::Ipc {
+                cmd: crate::ipc::server::IpcCommand::new(request, tx),
+                progress: Default::default(),
+            },
+            false,
+        );
+        external
+    }
+
+    fn park_plugin(&mut self, call_id: u64, method: &str, params: Value) {
+        let manager = self.app.plugin_manager.as_mut().expect("manager");
+        manager.queue_plugin_call_for_test(CALLER, call_id, method, params);
+        for call in manager.take_pending_plugin_calls() {
+            let request = super::plugin_call_request(&call);
+            self.app.gate_queue.park(
+                crate::app::request_gate::Gated::Plugin {
+                    call,
+                    request,
+                    progress: Default::default(),
+                },
+                false,
+            );
+        }
+    }
+
+    fn replies(&self) -> Vec<Value> {
+        self.stub
+            .drain_requests()
+            .into_iter()
+            .filter(|(name, _)| name == tasty_plugin_protocol::METHOD_IPC_RESULT)
+            .map(|(_, params)| params)
+            .collect()
+    }
+
+    /// writer를 멈춘다. 놓을 때 쓸 쪽과 writer가 실제로 멈췄음을 받을 쪽을 돌려준다.
+    fn hold_writer(&self) -> (mpsc::Sender<()>, mpsc::Receiver<()>) {
+        let (release, held) = mpsc::channel::<()>();
+        let (entered_tx, entered) = mpsc::channel();
+        let held = Mutex::new(held);
+        self.app.services.memory_access().submit_detached(
+            MemoryRequest::read(0, move |_| {
+                entered_tx.send(()).expect("the test waits for the hold");
+                if let Err(mpsc::RecvTimeoutError::Timeout) =
+                    held.lock().expect("hold").recv_timeout(LIMIT)
+                {
+                    panic!("the test hold was never released");
+                }
+                Ok(())
+            }),
+            "test hold",
+            None,
+        );
+        (release, entered)
+    }
+
+    fn judged(&self) -> u64 {
+        self.app.services.gate().snapshot().judged
+    }
+}
+
+/// 외부 호출자가 받은 중단 오류와 같은 플러그인 회신.
+fn halt_reply(call_id: u64, external: JsonRpcResponse) -> Value {
+    let error = external.error.expect("halted refusal");
+    assert_eq!(error.code, -32000);
+    json!({
+        "call_id": call_id,
+        "result": null,
+        "error": error.message,
+        "error_code": error.code,
+    })
+}
+
+/// 자원 정리의 관측 보류는 중단된 뒤에 풀리지 않는다. 보류만 있을 때는 메인 루프가 대기열을 그대로 두고,
+/// 중단되면 호출마다 한 번 거절한다.
+#[test]
+fn a_halt_during_a_paused_observation_refuses_the_gate_queue() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app.journal.pause_observation_for_test(rig.session.id);
+    // 저장소를 기다리지 않는 외부 요청을 앞에 세워, 판정을 시작하면 그 회차에 답이 나오게 한다.
+    let external = rig.park_external("surface.list", &json!({}));
+    rig.park_plugin(7, "surface.list", json!({}));
+    rig.resume();
+    assert!(external.try_recv().is_err(), "answered while only paused");
+    assert_eq!(rig.replies(), Vec::<Value>::new());
+    assert!(!rig.app.gate_queue.is_empty(), "the calls stay queued");
+
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    assert!(rig.app.journal.pauses_observation());
+    rig.resume();
+    let refused = external.try_recv().expect("the loop refuses the queue");
+    assert_eq!(rig.replies(), [halt_reply(7, refused)]);
+    assert!(rig.app.gate_queue.is_empty());
+    rig.resume();
+    assert_eq!(rig.replies(), Vec::<Value>::new(), "answered once");
+    assert_eq!(rig.judged(), 0);
+}
+
+/// 기록 결과를 기다리던 호출은 결과가 온 뒤 거절된다. 저장이 끝나면 이벤트가 메인 루프를 깨운다.
+#[test]
+fn a_halt_during_a_paused_observation_refuses_a_recorded_call_after_its_record() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    let (first, _first_entered) = rig.hold_writer();
+    rig.park_plugin(7, "surface.list", json!({}));
+    rig.resume();
+    let (second, entered) = rig.hold_writer();
+    drop(first);
+    assert!(
+        holds_by_every(Instant::now() + LIMIT, Duration::from_millis(1), |_| {
+            rig.resume();
+            rig.judged() == 1
+        }),
+        "the call never reached the record step"
+    );
+    let external = rig.park_external("surface.list", &json!({}));
+    rig.app.journal.pause_observation_for_test(rig.session.id);
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    // writer는 앞 묶음의 완료를 알린 뒤 다음 묶음을 실행한다. 멈춘 것을 확인하고 이벤트를 비우면 그 뒤의
+    // 깨우기는 저장 완료에서만 온다.
+    entered.recv_timeout(LIMIT).expect("the writer is held");
+    rig.resume();
+    while rig.events.try_recv().is_ok() {}
+    assert!(external.try_recv().is_err(), "the record is still missing");
+    drop(second);
+    while !rig.app.gate_queue.is_empty() {
+        rig.events
+            .recv_timeout(LIMIT)
+            .expect("the stored record wakes the loop");
+        rig.resume();
+    }
+    let refused = external.try_recv().expect("refused");
+    assert_eq!(rig.replies(), [halt_reply(7, refused)]);
+    assert_eq!(rig.judged(), 1, "the external request was not judged");
+}
+
+#[test]
+fn a_halted_journal_refuses_every_queued_plugin_call() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut rig = Rig::new();
+    rig.app
+        .journal
+        .halt_for_test("injected publication failure");
+    let mut wrong = Vec::new();
+    for (index, (method, params)) in [
+        ("workspace.list", json!({})),
+        ("surface.list", json!({})),
+        ("pane.list", json!({})),
+        ("tree", json!({})),
+        ("surface.meta.list", json!({"surface_id": 1})),
+        ("workspace.overview", json!({})),
+        ("tab.list", json!({})),
+        ("memory.list", json!({"scope": "global"})),
+        ("popup.declare", json!({})),
+        ("webview.post_message", json!({})),
+        ("settings.initialize_input_rule", json!({})),
+        ("preset.capture", json!({})),
+        ("workspace.create", json!({})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let call_id = index as u64 + 1;
+        let external = rig.park_external(method, &params);
+        rig.finish();
+        let expected = halt_reply(call_id, external.try_recv().expect("answered"));
+
+        rig.park_plugin(call_id, method, params);
+        rig.finish();
+        rig.app
+            .journal
+            .deliver_plugin_replies(rig.app.plugin_manager.as_mut());
+        let replies = rig.replies();
+        if replies != [expected] {
+            wrong.push(format!("{method}: {replies:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert_eq!(rig.judged(), 0);
+}

@@ -62,7 +62,6 @@ impl GateScope {
 #[derive(Clone)]
 pub(crate) struct RequestPresentation {
     navigation: crate::state::navigation::NavigationState,
-    workspace: Option<u32>,
     recent: crate::recent_files::RecentFiles,
     #[cfg(feature = "gui")]
     popup_proofs: popup_activations::ActivationReader,
@@ -75,16 +74,12 @@ pub(crate) struct RequestPresentation {
 impl RequestPresentation {
     pub(crate) fn capture(
         state: &crate::state::RequestContext,
-        engine: &CoreState,
         #[cfg(feature = "gui")] navigation_proofs: Option<
             std::sync::Arc<crate::app::html_runtime::NavigationProofs>,
         >,
     ) -> Self {
         Self {
             navigation: state.navigation.clone(),
-            workspace: engine
-                .workspace_at(state.active_workspace_index(engine))
-                .map(|workspace| workspace.id),
             recent: state.recent_files.clone(),
             #[cfg(feature = "gui")]
             popup_proofs: state.plugin_popup_user_activated.reader(),
@@ -130,9 +125,6 @@ impl RequestPresentation {
             navigation.restore(&core.workspaces(), restored);
         }
         Self {
-            workspace: core
-                .workspace_at(navigation.workspace_index(&core.workspaces()))
-                .map(|w| w.id),
             navigation,
             recent: crate::recent_files::RecentFiles::load(),
             popup_proofs: Default::default(),
@@ -140,9 +132,11 @@ impl RequestPresentation {
             view: Default::default(),
         }
     }
-    pub(crate) fn begin(self) -> RequestScope {
+    /// Start one request on the current tree. The presentation may have been captured before the
+    /// active workspace closed, so the selection is resolved here as a window callback does.
+    pub(crate) fn begin(self, engine: &CoreState) -> RequestScope {
         RequestScope {
-            gate: GateScope::at_workspace(self.workspace),
+            gate: GateScope::at_workspace(self.navigation.workspace_id(&engine.workspaces())),
             inputs: self,
             #[cfg(feature = "gui")]
             webview_history: Vec::new(),
@@ -167,11 +161,10 @@ impl RequestScope {
     ) -> Self {
         RequestPresentation::capture(
             state,
-            engine,
             #[cfg(feature = "gui")]
             navigation_proofs,
         )
-        .begin()
+        .begin(engine)
     }
 
     pub(crate) fn finish(self) -> RequestOutputs {

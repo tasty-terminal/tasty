@@ -557,6 +557,12 @@ impl JournalApplication {
                 .any(creation::Creation::pauses_observation)
     }
 
+    /// Queued requests wait out a paused observation. A halted journal never advances the work that
+    /// paused it, so its requests go on to their refusal instead.
+    pub(crate) fn holds_requests(&self) -> bool {
+        self.pauses_observation() && !self.is_halted()
+    }
+
     /// Shutdown waits for publication, for the settling of published creations (their child CR
     /// and replaced owner receipts) and for retirements that only await their receipts, so a
     /// command replies once and records its outcome. Each stage has its own deadline, and the
@@ -642,10 +648,21 @@ impl JournalApplication {
     pub(crate) fn runtime_epoch(&self) -> Option<u64> {
         self.runtime_epoch
     }
-    // Its only caller is a Linux-only App test.
-    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    // The GUI callers are Linux-only App tests.
+    #[cfg(all(test, any(not(feature = "gui"), target_os = "linux")))]
     pub(crate) fn halt_for_test(&mut self, reason: &str) {
         self.halted = Some(reason.into());
+    }
+
+    /// Queue a completion nobody owns, so a later poll halts through the production path.
+    #[cfg(all(test, feature = "gui", target_os = "linux"))]
+    pub(crate) fn queue_unowned_completion_for_test(&self) {
+        self.worker
+            .submit(Request {
+                ticket: u64::MAX,
+                work: Work::ReadCommand("never-admitted".into()),
+            })
+            .expect("journal worker accepts the probe");
     }
 
     pub(crate) fn is_halted(&self) -> bool {
