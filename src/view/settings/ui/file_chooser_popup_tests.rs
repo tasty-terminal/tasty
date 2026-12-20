@@ -597,29 +597,9 @@ struct Panel {
 fn conflicting_panel() -> (Panel, SettingsUiState) {
     crate::i18n::init("en");
     let settings = Settings::default();
-    let combo = settings
-        .keybindings
-        .get_bindings("new_workspace")
-        .and_then(|b| b.first())
-        .cloned()
-        .expect("new_workspace has a default key");
-    let (conflicting, conflicting_idx) = settings
-        .keybindings
-        .find_conflict("new_tab", &combo)
-        .expect("the key conflicts");
     let mut st = SettingsUiState::new();
     st.font_families = Some(Vec::new());
-    st.pending_binding = Some(PendingBinding {
-        target_field: "new_tab".into(),
-        target_idx: 0,
-        combo,
-        conflicting_field: conflicting.into(),
-        conflicting_idx,
-        bare_target: None,
-        bare_raw_key: String::new(),
-        conflicting_bare: None,
-        conflicting_label: None,
-    });
+    st.pending_binding = Some(conflicting_binding(&settings));
     let panel = Panel {
         settings,
         tap: None,
@@ -631,6 +611,31 @@ fn conflicting_panel() -> (Panel, SettingsUiState) {
         )),
     };
     (panel, st)
+}
+
+/// `new_tab`에 `new_workspace`의 키를 녹화해 충돌 확인을 기다리는 값.
+pub(super) fn conflicting_binding(settings: &Settings) -> PendingBinding {
+    let combo = settings
+        .keybindings
+        .get_bindings("new_workspace")
+        .and_then(|b| b.first())
+        .cloned()
+        .expect("new_workspace has a default key");
+    let (conflicting, conflicting_idx) = settings
+        .keybindings
+        .find_conflict("new_tab", &combo)
+        .expect("the key conflicts");
+    PendingBinding {
+        target_field: "new_tab".into(),
+        target_idx: 0,
+        combo,
+        conflicting_field: conflicting.into(),
+        conflicting_idx,
+        bare_target: None,
+        bare_raw_key: String::new(),
+        conflicting_bare: None,
+        conflicting_label: None,
+    }
 }
 
 fn panel_pass(

@@ -1,11 +1,16 @@
 //! Tasty Hub의 테마를 찾고 받는 영역의 상태. 설정 창의 Theme 섹션과 첫 실행 마법사가 함께 쓴다.
 //!
 //! 네트워크와 파일 작업은 작업 스레드에서 하고 결과는 그리기 전에 거둔다. 사용자가 찾기를 누르기
-//! 전에는 접속하지 않는다. 목록 읽기와 설치·제거는 서로 기다리지 않으며 설치·제거는 한 번에 하나다.
+//! 전에는 접속하지 않는다. 목록 읽기와 설치·제거는 서로 기다리지 않으며 설치·제거는 한 번에 하나다. 설정 창과 그 안에서
+//! 연 마법사는 설치·제거를 함께 보고, 화면을 닫은 뒤에도 끝나지 않은 것은 다음에 여는 화면이 이어받는다([`Changes`]).
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use tasty_hub::{Client, HubAddress, HubError, InstalledTheme, InstalledThemes, ThemePage};
 use tasty_i18n::{t, t_fmt};
@@ -17,7 +22,7 @@ use tasty_ui_widgets::{
 };
 
 type Installed = BTreeMap<String, InstalledTheme>;
-type Wake = std::sync::Arc<dyn Fn() + Send + Sync>;
+type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// 목록이 지금 보이는 것.
 enum Listing {
@@ -29,10 +34,13 @@ enum Listing {
 }
 
 /// 설치나 제거가 끝나 설정 쪽에서 할 일.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Finished {
     /// 이 테마 id의 파일을 새로 두었거나 바꿨다.
     Installed(String),
+    /// 다른 화면에서 시작한 설치가 이 테마 id의 파일을 새로 두었거나 바꿨다. 고르지는 않고, 이미 쓰는 테마이면
+    /// 색을 다시 읽는다.
+    InstalledElsewhere(String),
     Removed,
     /// 실패했다. 파일은 이미 바뀌었을 수 있다.
     Failed,
@@ -47,11 +55,134 @@ enum Change {
 type ListResult = Result<(ThemePage, Installed), HubError>;
 type ChangeResult = (Installed, Result<Finished, HubError>);
 
-/// 진행 중인 제거. 제거하는 동안 그 테마를 고를 수 있어, 파일이 없어지면 되돌릴 선택을 함께 둔다.
+/// 제거 하나. 제거하는 동안 그 테마를 고를 수 있어, 파일이 없어지면 되돌릴 선택을 함께 둔다.
+#[derive(Clone)]
 struct Removal {
     theme_id: String,
     /// 제거를 시작할 때의 외관 설정.
     before: AppearanceSettings,
+}
+
+/// 진행 중인 설치·제거.
+struct Running {
+    /// 이 작업을 맡은 화면([`HubThemes::id`]).
+    owner: u64,
+    item: String,
+    change: Change,
+    /// 제거일 때만 있다.
+    removal: Option<Removal>,
+    result: Receiver<ChangeResult>,
+    screen: WaitingScreen,
+}
+
+/// 작업이 끝나면 다시 그릴 화면. 시작한 화면이 닫혔으면 이어받은 화면으로 바꾼다.
+#[derive(Clone)]
+struct WaitingScreen(Arc<Mutex<egui::Context>>);
+
+impl WaitingScreen {
+    fn new(ctx: &egui::Context) -> Self {
+        Self(Arc::new(Mutex::new(ctx.clone())))
+    }
+
+    fn set(&self, ctx: &egui::Context) {
+        *self.lock() = ctx.clone();
+    }
+
+    fn wake(&self) {
+        // 다시 그리기 요청이 부르는 콜백을 잠금 밖에서 돌린다.
+        let ctx = self.lock().clone();
+        ctx.request_repaint();
+    }
+
+    fn lock(&self) -> MutexGuard<'_, egui::Context> {
+        static REPORTED: AtomicBool = AtomicBool::new(false);
+        tasty_utils::poison::recover_mutex(self.0.lock(), "hub theme waiting screen", &REPORTED)
+    }
+}
+
+/// 끝난 설치·제거.
+#[derive(Clone)]
+struct Done {
+    owner: u64,
+    item: String,
+    change: Change,
+    removal: Option<Removal>,
+    /// 작업 뒤의 설치 기록. 작업 스레드가 결과 없이 끝났으면 없다.
+    installed: Option<Installed>,
+    outcome: Result<Finished, Rc<HubError>>,
+}
+
+/// 같은 테마 폴더를 쓰는 화면들이 함께 보는 설치·제거. 설정 창 안에서 마법사를 열면 두 화면이 함께 있고 한 번에 하나만
+/// 그려진다. 그려지는 화면이 결과를 거두면 다른 화면도 다음에 그릴 때 같은 결과를 본다. 화면이 모두 닫혀도 진행 중인
+/// 작업을 다음에 여는 화면이 알도록 남는다.
+struct Changes {
+    dir: PathBuf,
+    /// 열린 화면이 없을 때 연 화면이 쓰던 테마. 설정 창에서는 저장된 테마이고, 설정을 취소하면 이 테마로 돌아간다.
+    saved: String,
+    /// 다음에 여는 화면의 번호.
+    next_id: u64,
+    running: Option<Running>,
+    /// 끝난 차례대로다. 화면마다 어디까지 봤는지 따로 센다.
+    done: Vec<Done>,
+}
+
+thread_local! {
+    /// 화면들이 함께 쓰는 [`Changes`]. 화면은 모두 UI 스레드에서 열린다.
+    static SHARED: RefCell<Option<Rc<RefCell<Changes>>>> = const { RefCell::new(None) };
+}
+
+impl Changes {
+    /// 같은 폴더를 쓰는 화면의 것을 함께 쓰고, 없으면 새로 만든다. 열린 화면이 없는 동안 끝난 작업은 볼 화면이 없으므로
+    /// 테마 목록만 다시 읽고 결과는 버린다.
+    fn join(dir: &std::path::Path, opened_with: &str) -> Rc<RefCell<Self>> {
+        SHARED.with_borrow_mut(|shared| {
+            if let Some(changes) = shared.as_ref().filter(|it| it.borrow().dir == dir) {
+                // 남은 하나는 `SHARED`의 것이다.
+                if Rc::strong_count(changes) == 1 {
+                    let mut changes = changes.borrow_mut();
+                    changes.collect();
+                    changes.done.clear();
+                    changes.saved = opened_with.to_owned();
+                }
+                return changes.clone();
+            }
+            let changes = Rc::new(RefCell::new(Self {
+                dir: dir.to_owned(),
+                saved: opened_with.to_owned(),
+                next_id: 0,
+                running: None,
+                done: Vec::new(),
+            }));
+            *shared = Some(changes.clone());
+            changes
+        })
+    }
+
+    /// 작업이 끝났으면 결과를 거두고 테마 목록을 다시 읽는다.
+    fn collect(&mut self) {
+        let Some(result) = self.running.as_ref().and_then(|it| take(&it.result)) else {
+            return;
+        };
+        let Some(running) = self.running.take() else {
+            return;
+        };
+        // 실패한 설치도 파일을 이미 썼을 수 있다.
+        if let Err(error) = tasty_themes::rescan() {
+            tracing::warn!("themes rescan failed: {error}");
+        }
+        let (installed, outcome) = match result {
+            Some((installed, outcome)) => (Some(installed), outcome),
+            None => (None, Err(stopped())),
+        };
+        self.done.push(Done {
+            owner: running.owner,
+            item: running.item,
+            change: running.change,
+            removal: running.removal,
+            installed,
+            outcome: outcome.map_err(Rc::new),
+        });
+    }
 }
 
 pub(crate) struct HubThemes {
@@ -69,13 +200,16 @@ pub(crate) struct HubThemes {
     /// 화면을 열 때 쓰던 테마. 취소하면 이 테마로 돌아가므로 제거하지 않는다.
     opened_with: String,
     loading: Option<Receiver<ListResult>>,
-    /// 진행 중인 설치·제거의 항목.
-    changing: Option<(String, Change, Receiver<ChangeResult>)>,
-    /// 마지막으로 시작한 작업이 제거일 때만 있다. 끝난 뒤 [`Self::selection_before_removal`]이 한 번 가져가고, 다음
-    /// 작업을 시작하면 버린다.
+    changes: Rc<RefCell<Changes>>,
+    /// `changes`에서 이 화면의 번호.
+    id: u64,
+    /// `changes`의 끝난 작업 중 이 화면이 본 수.
+    seen: usize,
+    /// 마지막으로 끝난 작업이 제거일 때만 있다. [`Self::selection_before_removal`]이 한 번 가져가고, 다음 작업을
+    /// 시작하면 버린다.
     removal: Option<Removal>,
-    /// 마지막으로 실패한 설치·제거. 다음 시도나 새 목록이 지운다.
-    failed: Option<(String, Change, HubError)>,
+    /// 이 화면에서 마지막으로 실패한 설치·제거. 다음 시도나 새 목록이 지운다.
+    failed: Option<(String, Change, Rc<HubError>)>,
 }
 
 impl HubThemes {
@@ -92,6 +226,12 @@ impl HubThemes {
     }
 
     fn with_dir(address: HubAddress, dir: PathBuf, opened_with: String) -> Self {
+        let changes = Changes::join(&dir, &opened_with);
+        let (id, seen) = {
+            let mut changes = changes.borrow_mut();
+            changes.next_id += 1;
+            (changes.next_id, changes.done.len())
+        };
         Self {
             store: InstalledThemes::new(dir.clone(), &address),
             dir,
@@ -104,7 +244,9 @@ impl HubThemes {
             installed: Installed::new(),
             opened_with,
             loading: None,
-            changing: None,
+            changes,
+            id,
+            seen,
             removal: None,
             failed: None,
         }
@@ -154,18 +296,46 @@ impl HubThemes {
 
     /// 끝난 작업을 거둔다. 초안이 쓰는 테마의 파일이 바뀌었으면 새 색을 초안에 넣고, 제거하는 동안 고른 테마가
     /// 없어졌으면 제거를 시작할 때의 테마와 색으로 되돌린다.
-    pub(crate) fn poll_for_settings(&mut self, draft: &mut AppearanceSettings) {
-        let Some(finished) = self.poll() else {
+    pub(crate) fn poll_for_settings(
+        &mut self,
+        draft: &mut AppearanceSettings,
+        ctx: &egui::Context,
+    ) {
+        while let Some(finished) = self.poll() {
+            if let Some(before) = self.selection_before_removal(&draft.theme) {
+                draft.theme = before.theme;
+                draft.theme_base = before.theme_base;
+                draft.theme_overrides = before.theme_overrides;
+                draft.theme_is_light = before.theme_is_light;
+                reload_colors(draft);
+            } else if let Finished::Installed(theme) | Finished::InstalledElsewhere(theme) =
+                finished
+                && theme == draft.theme
+            {
+                reload_colors(draft);
+            }
+        }
+        self.take_over(draft, ctx);
+    }
+
+    /// 테마 `theme`을 제거하는 중이다. 끝나야 그 테마로 저장할 수 있는지 안다.
+    pub(crate) fn is_removing(&self, theme: &str) -> bool {
+        let changes = self.changes.borrow();
+        let removal = changes.running.as_ref().and_then(|it| it.removal.as_ref());
+        removal.is_some_and(|removal| removal.theme_id == theme)
+    }
+
+    /// 닫힌 마법사나 닫힌 설정 창이 시작한 작업을 이 설정 창이 맡는다. 끝나면 이 창을 다시 그리고, 제거라면 되돌릴
+    /// 선택은 닫힌 화면이 아니라 이 설정 초안의 것이다.
+    pub(crate) fn take_over(&self, draft: &AppearanceSettings, ctx: &egui::Context) {
+        let mut changes = self.changes.borrow_mut();
+        let Some(running) = changes.running.as_mut().filter(|it| it.owner != self.id) else {
             return;
         };
-        if let Some(before) = self.selection_before_removal(&draft.theme) {
-            draft.theme = before.theme;
-            draft.theme_base = before.theme_base;
-            draft.theme_overrides = before.theme_overrides;
-            draft.theme_is_light = before.theme_is_light;
-            reload_colors(draft);
-        } else if finished == Finished::Installed(draft.theme.clone()) {
-            reload_colors(draft);
+        running.owner = self.id;
+        running.screen.set(ctx);
+        if let Some(removal) = &mut running.removal {
+            removal.before = draft.clone();
         }
     }
 
@@ -175,9 +345,6 @@ impl HubThemes {
         &mut self,
         selected: &str,
     ) -> Option<AppearanceSettings> {
-        if self.changing.is_some() {
-            return None;
-        }
         let removal = self.removal.take()?;
         if removal.theme_id != selected {
             return None;
@@ -196,11 +363,12 @@ impl HubThemes {
         heading: egui::RichText,
         selected: &str,
     ) -> Option<HubThemesAction> {
-        let changing = self.changing.as_ref();
+        let changes = self.changes.borrow();
+        let running = changes.running.as_ref();
         let failed = self
             .failed
             .as_ref()
-            .map(|(item, change, error)| (item, *change, error));
+            .map(|(item, change, error)| (item, *change, &**error));
         let failure_line = failed.map_or_else(String::new, |(item, change, error)| {
             failure_line(change, self.installed.contains_key(item), error)
         });
@@ -227,11 +395,12 @@ impl HubThemes {
                         version: &item.version,
                         installed: installed.map(|theme| theme.version.as_str()),
                         in_use: installed.is_some_and(|theme| {
-                            theme.theme_id == selected || theme.theme_id == self.opened_with
+                            [selected, &self.opened_with, &changes.saved]
+                                .contains(&theme.theme_id.as_str())
                         }),
-                        busy: changing
-                            .filter(|(changing, ..)| *changing == item.id)
-                            .and_then(|(_, change, _)| busy_word(*change, installed.is_some())),
+                        busy: running
+                            .filter(|running| running.item == item.id)
+                            .and_then(|running| busy_word(running.change, installed.is_some())),
                         failed: failed.filter(|(failed, ..)| **failed == item.id).map(
                             |(_, change, _)| HubThemeFailure {
                                 removing: change == Change::Remove,
@@ -287,7 +456,7 @@ impl HubThemes {
         selected: &AppearanceSettings,
         ctx: &egui::Context,
     ) {
-        if self.changing.is_some() {
+        if self.changes.borrow().running.is_some() {
             return;
         }
         self.failed = None;
@@ -316,28 +485,38 @@ impl HubThemes {
             });
             (installed, result)
         };
-        match run("hub-theme-change", wake(ctx), work) {
+        let screen = WaitingScreen::new(ctx);
+        let waiting = screen.clone();
+        match run("hub-theme-change", Arc::new(move || waiting.wake()), work) {
             Ok(result) => {
-                self.changing = Some((item.to_owned(), change, result));
-                if change == Change::Remove {
-                    self.removal = self.installed.get(item).map(|theme| Removal {
+                let removal = (change == Change::Remove)
+                    .then(|| self.installed.get(item))
+                    .flatten()
+                    .map(|theme| Removal {
                         theme_id: theme.theme_id.clone(),
                         before: selected.clone(),
                     });
-                }
+                self.changes.borrow_mut().running = Some(Running {
+                    owner: self.id,
+                    item: item.to_owned(),
+                    change,
+                    removal,
+                    result,
+                    screen,
+                });
             }
-            Err(error) => self.failed = Some((item.to_owned(), change, error)),
+            Err(error) => self.failed = Some((item.to_owned(), change, Rc::new(error))),
         }
     }
 
-    /// 끝난 작업을 거둔다. 영역이 보이지 않는 동안에도 화면을 그릴 때마다 부른다.
+    /// 끝난 작업을 하나 거둔다. 영역이 보이지 않는 동안에도 화면을 그릴 때마다 부른다.
     pub(crate) fn poll(&mut self) -> Option<Finished> {
         if let Some(result) = self.loading.as_ref().and_then(take) {
             self.loading = None;
             self.listing = match result.unwrap_or_else(|| Err(stopped())) {
                 Ok((page, installed)) => {
-                    // 설치·제거 중이면 그 결과가 더 새 기록을 가져온다.
-                    if self.changing.is_none() {
+                    // 설치·제거 중이면 그 결과가 더 새 기록을 가져온다. 이어받은 화면은 아직 기록이 없어 먼저 쓴다.
+                    if self.installed.is_empty() || self.changes.borrow().running.is_none() {
                         self.installed = installed;
                     }
                     self.page = page.page;
@@ -347,33 +526,45 @@ impl HubThemes {
                 Err(error) => Listing::Failed(error),
             };
         }
-        let result = self.changing.as_ref().and_then(|(_, _, rx)| take(rx))?;
-        let (item, change, _) = self.changing.take()?;
-        // 실패한 설치도 파일을 이미 썼을 수 있다.
-        if let Err(error) = tasty_themes::rescan() {
-            tracing::warn!("themes rescan failed: {error}");
-        }
-        let outcome = match result {
-            Some((installed, outcome)) => {
-                self.installed = installed;
-                outcome
-            }
-            None => Err(stopped()),
+        let done = {
+            let mut changes = self.changes.borrow_mut();
+            changes.collect();
+            changes.done.get(self.seen)?.clone()
         };
-        match outcome {
-            Ok(finished) => Some(finished),
-            Err(error) => {
-                self.failed = Some((item, change, error));
-                Some(Finished::Failed)
-            }
+        self.seen += 1;
+        if let Some(installed) = done.installed {
+            self.installed = installed;
         }
+        self.removal = done.removal;
+        let own = done.owner == self.id;
+        Some(match done.outcome {
+            Ok(Finished::Installed(theme)) if !own => Finished::InstalledElsewhere(theme),
+            Ok(finished) => finished,
+            Err(error) => {
+                if own {
+                    self.failed = Some((done.item, done.change, error));
+                }
+                Finished::Failed
+            }
+        })
     }
 
     /// 작업 스레드 없이 진행 중인 설치·제거를 둔다. 돌려준 함수에 결과를 넣으면 끝나서 거두기를 기다린다.
     #[cfg(test)]
-    fn begin_change(&mut self) -> impl FnOnce(Result<Finished, HubError>) + use<> {
+    fn begin_change(
+        &mut self,
+        change: Change,
+        removal: Option<Removal>,
+    ) -> impl FnOnce(Result<Finished, HubError>) + use<> {
         let (tx, rx) = sync_channel(1);
-        self.changing = Some(("item".into(), Change::Install, rx));
+        self.changes.borrow_mut().running = Some(Running {
+            owner: self.id,
+            item: "item".into(),
+            change,
+            removal,
+            result: rx,
+            screen: WaitingScreen::new(&egui::Context::default()),
+        });
         let installed = self.installed.clone();
         move |outcome| {
             tx.send((installed, outcome))
@@ -383,7 +574,7 @@ impl HubThemes {
 
     #[cfg(test)]
     pub(crate) fn end_change(&mut self, outcome: Result<Finished, HubError>) {
-        self.begin_change()(outcome);
+        self.begin_change(Change::Install, None)(outcome);
     }
 
     /// 작업 스레드 없이 `theme_id`를 제거하는 중인 상태를 둔다.
@@ -393,11 +584,47 @@ impl HubThemes {
         theme_id: &str,
         before: &AppearanceSettings,
     ) -> impl FnOnce(Result<Finished, HubError>) + use<> {
-        self.removal = Some(Removal {
+        let removal = Removal {
             theme_id: theme_id.to_owned(),
             before: before.clone(),
+        };
+        self.begin_change(Change::Remove, Some(removal))
+    }
+
+    /// 작업 스레드 없이 진행 중인 설치를 둔다.
+    #[cfg(test)]
+    pub(crate) fn begin_install(&mut self) -> impl FnOnce(Result<Finished, HubError>) + use<> {
+        self.begin_change(Change::Install, None)
+    }
+
+    /// `theme_id`를 제거하다가 결과 없이 패닉하는 작업 스레드를 띄운다. 돌려준 송신기에 값을 넣으면 패닉한다.
+    #[cfg(test)]
+    pub(crate) fn begin_crashing_removal(
+        &mut self,
+        theme_id: &str,
+        before: &AppearanceSettings,
+        ctx: &egui::Context,
+    ) -> std::sync::mpsc::Sender<()> {
+        let (go, wait) = std::sync::mpsc::channel();
+        let screen = WaitingScreen::new(ctx);
+        let waiting = screen.clone();
+        let work = move || -> ChangeResult {
+            wait.recv().expect("the test lets the worker go");
+            panic!("the worker stops without a result")
+        };
+        let result = run("hub-theme-change", Arc::new(move || waiting.wake()), work);
+        self.changes.borrow_mut().running = Some(Running {
+            owner: self.id,
+            item: "item".into(),
+            change: Change::Remove,
+            removal: Some(Removal {
+                theme_id: theme_id.to_owned(),
+                before: before.clone(),
+            }),
+            result: result.expect("the worker starts"),
+            screen,
         });
-        self.begin_change()
+        go
     }
 
     /// 실패한 설치·제거를 화면에 보이고 있는지.
@@ -485,9 +712,21 @@ pub(crate) fn apply_wizard_theme(opened_with: &str, appearance: &mut AppearanceS
 
 fn wake(ctx: &egui::Context) -> Wake {
     let ctx = ctx.clone();
-    std::sync::Arc::new(move || ctx.request_repaint())
+    Arc::new(move || ctx.request_repaint())
 }
 
+/// 놓일 때 화면을 깨운다. 작업이 패닉해도 놓인다.
+struct WakeOnDrop(Option<Wake>);
+
+impl Drop for WakeOnDrop {
+    fn drop(&mut self) {
+        if let Some(wake) = &self.0 {
+            wake();
+        }
+    }
+}
+
+/// `work`를 작업 스레드에서 돌린다. 결과를 보냈거나 결과 없이 끝나면 `wake`를 한 번 부른다.
 fn run<T: Send + 'static>(
     name: &str,
     wake: Wake,
@@ -497,9 +736,12 @@ fn run<T: Send + 'static>(
     std::thread::Builder::new()
         .name(name.to_owned())
         .spawn(move || {
+            // 나중에 만든 송신기가 먼저 사라진다. 패닉해도 깨어난 화면이 끝난 것을 바로 안다.
+            let mut wake = WakeOnDrop(Some(wake));
+            let tx = tx;
             // 화면이 닫혀 받는 쪽이 없으면 깨울 창도 없다.
-            if tx.send(work()).is_ok() {
-                wake();
+            if tx.send(work()).is_err() {
+                wake.0 = None;
             }
         })?;
     Ok(rx)

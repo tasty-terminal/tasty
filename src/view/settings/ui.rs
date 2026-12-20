@@ -8,6 +8,7 @@ pub(crate) mod plugin_rules;
 mod select_probe;
 mod tab_focus;
 mod tabs;
+mod waiting_save;
 
 pub(crate) use crate::view::file_chooser;
 use crate::view::hub_themes::{HubThemes, apply_wizard_theme};
@@ -301,6 +302,8 @@ pub struct SettingsUiState {
     pub(crate) budget_facts: BudgetFacts,
     /// Appearance › Theme의 Tasty Hub 영역. 창을 열 때 만들며 테마 폴더를 정할 수 없으면 `None`이다.
     hub_themes: Option<HubThemes>,
+    /// Save를 눌렀지만 고른 테마를 제거하는 중이라 끝나기를 기다린다.
+    save_waits: bool,
     /// 직전 패스에 그린 섹션. 바뀌면 섹션의 편집 상태와 열린 팝업을 닫는다.
     shown_section: Option<(SettingsTab, AppearanceSubTab)>,
 }
@@ -533,6 +536,7 @@ impl SettingsUiState {
             bar_badges: Default::default(),
             budget_facts: Default::default(),
             hub_themes: None,
+            save_waits: false,
             shown_section: None,
         }
     }
@@ -718,6 +722,10 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     if ui_state.draft.is_none() {
         ui_state.draft = Some(settings.clone());
         ui_state.hub_themes = HubThemes::new(&settings.appearance.theme);
+        // 앞서 닫힌 화면이 남긴 제거는 이 창이 맡는다. 마법사만 여는 창도 이 초안의 테마로 되돌린다.
+        if let Some(hub) = &ui_state.hub_themes {
+            hub.take_over(&settings.appearance, ctx);
+        }
         // 새 오픈마다 Scripts 관리 창 상호작용 상태·changed 캐시 리셋(다음 draw 에서
         // 디스크 해시 재계산).
         ui_state.scripts = ScriptsUiState::default();
@@ -739,11 +747,16 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
             let was_busy = setup.busy();
             let action = setup.action;
             if let Some(next) = setup.advance_reopened(ctx) {
+                let opened_with = setup.opened_theme();
+                let updated = setup.opened_theme_updated();
                 ui_state
                     .setup_installs
                     .extend(setup.installed_ids().cloned());
                 let mut next = *next;
-                apply_wizard_theme(setup.opened_theme(), &mut next.appearance);
+                // 마법사는 연 때의 테마를 초안의 색으로 그린다. 파일의 색은 그동안 업데이트했을 때만 쓴다.
+                if next.appearance.theme != opened_with || updated {
+                    apply_wizard_theme(opened_with, &mut next.appearance);
+                }
                 ui_state.setup = None;
                 ui_state.draft = Some(next);
                 let mut result = None;
@@ -756,6 +769,11 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         }
         return None;
     }
+    // 다른 섹션을 보는 동안 끝난 설치도 거둔다. Save가 지운 테마를 저장하지 않게 푸터보다 먼저 한다.
+    if let (Some(hub), Some(draft)) = (&mut ui_state.hub_themes, &mut ui_state.draft) {
+        hub.poll_for_settings(&mut draft.appearance, ctx);
+    }
+    ui_state.note_pass_input(ctx);
     ui_state.judge_relations_for_pass();
     // Lazily load system font list on first access
     if ui_state.font_families.is_none() {
@@ -1028,6 +1046,10 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         ui_state.file_chooser.cancel();
     }
     apply_file_chooser_outcomes(ui_state);
+    // 기다리던 Save를 확정한다. 입력이 있는 패스에는 이미 거두어 남아 있지 않다.
+    if ui_state.save_waits && !ui_state.removes_picked_theme() {
+        commit_settings_save(settings, ui_state, &mut result);
+    }
 
     result
 }
@@ -1787,7 +1809,11 @@ fn draw_settings_footer(
             .show(ui, th)
             .clicked()
         {
-            commit_settings_save(settings, ui_state, result);
+            if ui_state.removes_picked_theme() {
+                ui_state.wait_to_save(ui.ctx());
+            } else {
+                commit_settings_save(settings, ui_state, result);
+            }
         }
         if Button::new(t("button.cancel"))
             .variant(ButtonVariant::Ghost)
@@ -1811,10 +1837,25 @@ fn commit_settings_save(
     if let Some(draft) = &ui_state.draft {
         *settings = draft.clone();
     }
+    ui_state.save_waits = false;
     *result = Some(true);
 }
 
 impl SettingsUiState {
+    /// 제거가 끝나기를 기다리던 Save와 마법사 완료를 거둔다.
+    pub(super) fn stop_waiting(&mut self) {
+        self.save_waits = false;
+        if let Some(setup) = &mut self.setup {
+            setup.stop_waiting();
+        }
+    }
+
+    /// 초안이 고른 테마를 제거하는 중이다.
+    fn removes_picked_theme(&self) -> bool {
+        matches!((&self.hub_themes, &self.draft), (Some(hub), Some(draft))
+            if hub.is_removing(&draft.appearance.theme))
+    }
+
     /// 창을 그린 뒤의 편집본. 첫 프레임 전과 Cancel 뒤에는 없다.
     pub(super) fn draft(&self) -> Option<&Settings> {
         self.draft.as_ref()
@@ -1852,6 +1893,7 @@ impl SettingsUiState {
 /// 탭의 편집 draft(extension-priority/file-handler/hook-handler/plugin 단축키)를 지운다.
 fn discard_settings_draft(ui_state: &mut SettingsUiState, result: &mut Option<bool>) {
     // plugin 단축키 초안도 취소한다. App은 Save로 닫았을 때만 초안을 적용한다.
+    ui_state.save_waits = false;
     ui_state.plugin_shortcuts_draft.clear();
     ui_state.extension_priority_draft = None;
     ui_state.extension_priority_pending.clear();
@@ -1872,10 +1914,6 @@ fn draw_active_content(
     file_format: &FileFormatRegistry,
     file_handler: &FileHandlerRegistry,
 ) {
-    // 다른 섹션을 보는 동안 끝난 설치도 거둔다.
-    if let Some(hub) = &mut ui_state.hub_themes {
-        hub.poll_for_settings(&mut draft.appearance);
-    }
     match ui_state.active_tab {
         SettingsTab::General => match ui_state.general_sub_tab {
             GeneralSubTab::General => {
@@ -2049,6 +2087,12 @@ mod setup_auth_tests;
 
 #[cfg(test)]
 mod setup_theme_tests;
+
+#[cfg(test)]
+mod two_pass_tests;
+
+#[cfg(test)]
+mod waiting_save_tests;
 
 #[cfg(test)]
 mod plugin_number_save_tests;

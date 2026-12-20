@@ -7,6 +7,8 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
+use crate::held_press::press_is_held;
+
 /// 행 아래에 그릴 오류 줄. `ink` 가 거짓이면 글자 없이 칸만 차지한다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FieldErrorLine<'a> {
@@ -59,31 +61,10 @@ impl FieldErrorState {
     }
 }
 
-/// 지금 누름이 창이 포커스를 잃기 전에 시작돼 뗌을 받지 못한 것인지 정한다. egui 는 `Event::PointerButton`
-/// 으로만 눌림을 지우므로 창 밖에서 뗀 버튼은 눌린 채로 남는다.
-fn press_is_stale(was_stale: bool, focused: bool, down: bool, pressed: bool) -> bool {
-    if !down || (focused && pressed) {
-        false
-    } else {
-        was_stale || !focused
-    }
-}
-
 /// 어느 버튼이든 누른 프레임부터 그 뗌을 처리하는 프레임까지 참이다. 창이 포커스를 잃으면 거짓이다.
 fn pointer_held(ctx: &egui::Context) -> bool {
-    let key = egui::Id::new("field_error_stale_press");
-    let was_stale = ctx.data(|d| d.get_temp(key)).unwrap_or(false);
-    let (focused, down, pressed, released) = ctx.input(|i| {
-        (
-            i.focused,
-            i.pointer.any_down(),
-            i.pointer.any_pressed(),
-            i.pointer.any_released(),
-        )
-    });
-    let stale = press_is_stale(was_stale, focused, down, pressed);
-    ctx.data_mut(|d| d.insert_temp(key, stale));
-    focused && !stale && (down || released)
+    let held = press_is_held(ctx, egui::Id::new("field_error_stale_press"), false);
+    held || ctx.input(|i| i.focused && i.pointer.any_released() && !i.pointer.any_down())
 }
 
 /// `id` 로 지난 상태를 기억해 이번 프레임 상태를 정한다. 뗌을 처리한 프레임에는 이벤트가 있어 egui 가 바로

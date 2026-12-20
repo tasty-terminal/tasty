@@ -7,8 +7,8 @@ use tasty_settings::{
 };
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Ground, Input, SetupPanel, checkbox, hub_themes_rule, setup_choice, setup_theme_card,
-    setup_wizard_panel, setup_wizard_size,
+    Ground, Input, SetupPanel, checkbox, hub_themes_rule, press_is_held, setup_choice,
+    setup_theme_card, setup_wizard_panel, setup_wizard_size,
 };
 
 const STEPS: [&str; 7] = [
@@ -30,9 +30,49 @@ const COPY: [(&str, &str); 7] = [
     ("setup.finish_title", "setup.finish_sub"),
 ];
 
+/// 지금 눌림이 앱이 그린 제목 줄을 끌어 창을 옮기는 것인지. OS가 이동을 맡으면 뗌이 오지 않을 수 있고, 그러면 egui의 끌기
+/// 상태도 남는다. 그래서 마지막으로 누른 자리가 제목 줄일 때만 그 끌기로 본다.
+#[cfg(target_os = "linux")]
+fn moves_window(ctx: &egui::Context) -> bool {
+    let area = egui::Id::new(crate::adapters::ui::titlebar::DRAG_AREA_ID);
+    let pressed_at = ctx.input(|i| i.pointer.press_origin());
+    ctx.is_being_dragged(area)
+        && ctx
+            .read_response(area)
+            .zip(pressed_at)
+            .is_some_and(|(area, at)| area.rect.contains(at))
+}
+
+/// 다른 OS에서는 OS가 제목 줄을 맡아 그 누름이 egui에 오지 않는다.
+#[cfg(not(target_os = "linux"))]
+fn moves_window(_ctx: &egui::Context) -> bool {
+    false
+}
+
+/// 이 패스의 사건 가운데 포인터나 창 포커스를 잃은 것이 마지막 누름보다 뒤에 있는지. 같은 패스에 돌아오면 패스 끝의
+/// 상태에는 잃은 흔적이 없다.
+fn release_lost_in_pass(events: &[egui::Event]) -> bool {
+    let last = events.iter().rev().find_map(|event| match event {
+        egui::Event::PointerGone | egui::Event::WindowFocused(false) => Some(true),
+        egui::Event::PointerButton { pressed: true, .. } => Some(false),
+        _ => None,
+    });
+    last == Some(true)
+}
+
+/// 포인터를 누르고 있는지. 포인터 위치나 창 포커스를 잃은 눌림(터치 취소, 창을 떠난 뒤의 뗌)과 창을 옮기기 시작한
+/// 눌림은 뗌이 오지 않을 수 있어 세지 않는다.
+fn pointer_held(ctx: &egui::Context) -> bool {
+    let lost = ctx
+        .input(|i| i.pointer.latest_pos().is_none() || release_lost_in_pass(&i.raw.events))
+        || moves_window(ctx);
+    press_is_held(ctx, egui::Id::new("setup_wizard_stale_press"), lost)
+}
+
 impl Screen {
     pub fn draw(&mut self, ui: &mut Ui) {
         self.poll_hub(ui.ctx());
+        self.pointer_held = pointer_held(ui.ctx());
         let global = crate::theme::theme();
         let th = self.wizard_theme(&global);
         // tooltip과 드롭다운 안쪽은 ctx 스타일을 읽는다. 설정 창에 남지 않도록 끝에서 되돌린다.
@@ -234,8 +274,8 @@ impl Screen {
             ui.ctx().request_repaint();
         }
     }
-    /// 끝난 테마 설치·제거를 거둔다. 설치한 테마는 바로 고르고, 제거하는 동안 고른 테마가 없어졌으면 제거를 시작할 때
-    /// 고른 테마로 되돌린다.
+    /// 끝난 테마 설치·제거를 거둔다. 이 마법사에서 설치한 테마는 바로 고르고, 제거하는 동안 고른
+    /// 테마가 없어졌으면 제거를 시작할 때 고른 테마로 되돌린다.
     fn poll_hub(&mut self, ctx: &egui::Context) {
         let finished = self.hub.as_mut().and_then(HubThemes::poll);
         if !self.wizard.is_pending() {
@@ -247,11 +287,17 @@ impl Screen {
         self.themes = None;
         ctx.request_repaint();
         // 실패한 작업도 파일을 이미 바꿨을 수 있어 카드는 위에서 항상 다시 만든다.
-        if let Finished::Installed(theme) = finished {
-            self.opened_theme_updated |= theme == self.opened_theme;
-            if !self.wizard.is_pending() {
-                self.edit(SetupEdit::Theme(theme));
+        match finished {
+            Finished::Installed(theme) => {
+                self.opened_theme_updated |= theme == self.opened_theme;
+                if !self.wizard.is_pending() {
+                    self.edit(SetupEdit::Theme(theme));
+                }
             }
+            Finished::InstalledElsewhere(theme) => {
+                self.opened_theme_updated |= theme == self.opened_theme;
+            }
+            Finished::Removed | Finished::Failed => {}
         }
     }
     /// 저장을 기다리는 동안 끝난 제거는 그대로 두었다가, 저장이 되지 않아 마법사가 남으면 그때 되돌린다.
@@ -261,7 +307,10 @@ impl Screen {
             .hub
             .as_mut()
             .and_then(|hub| hub.selection_before_removal(&selected));
-        if let Some(before) = restored {
+        if let Some(mut before) = restored {
+            // 되돌아갈 테마의 파일도 없으면 설정 창과 같은 대체 테마를 고른다.
+            let theme = before.theme.clone();
+            tasty_themes::preview_theme(&mut before, &theme);
             self.edit(SetupEdit::Theme(before.theme));
             ctx.request_repaint();
         }
@@ -1143,6 +1192,275 @@ require=[{item="online",equals=true}]
             selected_card_matches_the_wizard(&mut screen);
             assert_eq!(screen.wizard.preview().appearance.theme, MOCHA);
         }
+    }
+
+    /// 첫 실행을 제거 중인 테마로 완료하면 제거가 끝난 뒤에 저장한다. 파일이 없어졌으면 앞서 고른 테마가, 사용자가 고쳐
+    /// 파일이 남았으면 고른 테마가 저장된다. 기다리는 동안 뒤로 가면 저장하지 않는다.
+    #[test]
+    fn finishing_the_first_run_waits_for_the_removal_of_the_picked_theme() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "finishing_the_first_run_waits_for_the_removal_of_the_picked_theme",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        let ocean = tasty_themes::themes_dir().unwrap().join_local("ocean.toml");
+        for case in ["gone", "kept", "back"] {
+            write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+            let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core();
+            let saved = |services: &crate::app::services::AppServices| {
+                let settings = services.latest_settings()?;
+                Some(settings.appearance.theme.clone())
+            };
+            let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(MOCHA));
+            screen.edit(SetupEdit::Theme(LATTE.into()));
+            let at_start = screen.wizard.preview().appearance;
+            let hub = screen.hub.as_mut().expect("hub area");
+            let finish_removal = hub.begin_removal("ocean", &at_start);
+            screen.finish_for_test(Some("ocean"));
+            for _ in 0..2 {
+                drawn_texts(&mut screen);
+                assert!(screen.drive(&mut services).is_none(), "{case}");
+                assert_eq!(saved(&services), None, "{case}");
+                assert!(!screen.busy(), "{case}");
+                // 남은 입력이 있으면 호출부가 화면을 쉬지 않고 다시 그린다.
+                assert_eq!(screen.action, SetupAction::None, "{case}");
+            }
+            if case == "back" {
+                screen.action = SetupAction::Back;
+                assert!(screen.drive(&mut services).is_none());
+                assert_eq!(screen.wizard.step(), SetupStep::Plugins);
+            }
+            if case != "kept" {
+                std::fs::remove_file(&ocean).unwrap();
+            }
+            finish_removal(Ok(Finished::Removed));
+            drawn_texts(&mut screen);
+            assert!(screen.drive(&mut services).is_none(), "{case}");
+            let expected = match case {
+                "gone" => Some(LATTE),
+                "kept" => Some("ocean"),
+                _ => None,
+            };
+            assert_eq!(saved(&services).as_deref(), expected, "{case}");
+            assert_eq!(screen.wizard.is_pending(), expected.is_some(), "{case}");
+        }
+    }
+
+    /// 기다리는 첫 실행에서 뒤로를 누르고 있는 동안 제거가 끝나도 완료하지 않고, 떼면 앞 단계로 간다. 버튼이 아닌 곳을
+    /// 눌렀으면 뗀 뒤에 완료한다.
+    #[test]
+    fn a_waiting_first_run_does_not_finish_while_a_button_is_held() {
+        use crate::view::plugins::ui::text_probe::visible_text_rects;
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_waiting_first_run_does_not_finish_while_a_button_is_held",
+        ) {
+            return;
+        }
+        tasty_i18n::init("en");
+        let _home = crate::test_support::IsolatedHome::new();
+        let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
+        for back in [true, false] {
+            write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+            let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core();
+            let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(MOCHA));
+            screen.edit(SetupEdit::Theme(LATTE.into()));
+            let at_start = screen.wizard.preview().appearance;
+            let hub = screen.hub.as_mut().expect("hub area");
+            let finish_removal = hub.begin_removal("ocean", &at_start);
+            screen.finish_for_test(Some("ocean"));
+            let ctx = egui::Context::default();
+            let mut pass = |screen: &mut Screen, events: Vec<egui::Event>| {
+                let raw = egui::RawInput {
+                    screen_rect: Some(area),
+                    events,
+                    ..Default::default()
+                };
+                let out = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+                });
+                assert!(screen.drive(&mut services).is_none());
+                let theme = |s: &Settings| s.appearance.theme.clone();
+                (out, services.latest_settings().map(theme))
+            };
+            pass(&mut screen, Vec::new());
+            let (out, _) = pass(&mut screen, Vec::new());
+            let at = if back {
+                visible_text_rects(&out, area)
+                    .iter()
+                    .find(|(text, _)| text == t("setup.back"))
+                    .expect("the back button")
+                    .1
+                    .center()
+            } else {
+                egui::pos2(2.0, 2.0)
+            };
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            pass(&mut screen, vec![egui::Event::PointerMoved(at)]);
+            pass(&mut screen, vec![button(true)]);
+            let ocean = tasty_themes::themes_dir().unwrap().join_local("ocean.toml");
+            std::fs::remove_file(ocean).unwrap();
+            finish_removal(Ok(Finished::Removed));
+            for _ in 0..3 {
+                assert_eq!(pass(&mut screen, Vec::new()).1, None, "back {back}");
+            }
+            let (_, saved) = pass(&mut screen, vec![button(false)]);
+            let expected = (!back).then_some(LATTE);
+            assert_eq!(saved.as_deref(), expected, "back {back}");
+            if back {
+                assert_eq!(screen.wizard.step(), SetupStep::Plugins);
+                assert_eq!(pass(&mut screen, Vec::new()).1, None);
+            }
+        }
+    }
+
+    /// 기다리는 첫 실행을 누른 채 창 포커스를 잃거나 포인터가 사라져 뗌이 오지 않아도, 제거가 끝나면 완료한다.
+    #[test]
+    fn a_waiting_first_run_finishes_when_the_release_never_comes() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_waiting_first_run_finishes_when_the_release_never_comes",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        for (lost, focused) in [
+            (egui::Event::WindowFocused(false), false),
+            (egui::Event::PointerGone, true),
+        ] {
+            write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+            let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core();
+            let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(MOCHA));
+            screen.edit(SetupEdit::Theme(LATTE.into()));
+            let at_start = screen.wizard.preview().appearance;
+            let hub = screen.hub.as_mut().expect("hub area");
+            let finish_removal = hub.begin_removal("ocean", &at_start);
+            screen.finish_for_test(Some("ocean"));
+            let ctx = egui::Context::default();
+            let mut pass = |focused: bool, events: Vec<egui::Event>| {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1200.0, 900.0),
+                    )),
+                    focused,
+                    events,
+                    ..Default::default()
+                };
+                // 이유: 저장된 설정만 본다. 그린 결과는 다른 시험이 본다.
+                let _ = ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| screen.draw(ui));
+                });
+                assert!(screen.drive(&mut services).is_none());
+                let theme = |s: &Settings| s.appearance.theme.clone();
+                services.latest_settings().map(theme)
+            };
+            let at = egui::pos2(2.0, 2.0);
+            pass(true, vec![egui::Event::PointerMoved(at)]);
+            let press = egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            };
+            pass(true, vec![press]);
+            assert_eq!(pass(focused, vec![lost.clone()]), None, "{lost:?}");
+            let ocean = tasty_themes::themes_dir().unwrap().join_local("ocean.toml");
+            std::fs::remove_file(ocean).unwrap();
+            finish_removal(Ok(Finished::Removed));
+            let saved = pass(focused, Vec::new());
+            assert_eq!(saved.as_deref(), Some(LATTE), "{lost:?}");
+        }
+    }
+
+    /// 되돌아갈 dune의 파일도 없어졌으면 첫 실행도 Mocha로 그리고 저장한다.
+    #[test]
+    fn the_first_run_falls_back_when_the_earlier_theme_is_gone_too() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "the_first_run_falls_back_when_the_earlier_theme_is_gone_too",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("mocha", tasty_themes::MOCHA_TOML_TEXT);
+        for opened in [MOCHA, "dune"] {
+            write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+            write_theme("dune", "[palette]\ncrust = \"#405060\"\n");
+            let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core();
+            let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(opened));
+            screen.edit(SetupEdit::Theme("dune".into()));
+            let at_start = screen.wizard.preview().appearance;
+            let hub = screen.hub.as_mut().expect("hub area");
+            let finish_removal = hub.begin_removal("ocean", &at_start);
+            screen.edit(SetupEdit::Theme("ocean".into()));
+            let dir = tasty_themes::themes_dir().unwrap();
+            for id in ["ocean", "dune"] {
+                std::fs::remove_file(dir.join_local(format!("{id}.toml"))).unwrap();
+            }
+            finish_removal(Ok(Finished::Removed));
+            drawn_texts(&mut screen);
+            assert_eq!(screen.wizard.preview().appearance.theme, MOCHA, "{opened}");
+            selected_card_matches_the_wizard(&mut screen);
+            screen.finish_for_test(None);
+            assert!(screen.drive(&mut services).is_none(), "{opened}");
+            let saved = services.latest_settings().expect("the finish is saved");
+            assert_eq!(saved.appearance.theme, MOCHA, "{opened}");
+        }
+    }
+
+    /// 제거하던 스레드가 결과 없이 죽어도 첫 실행 화면을 깨워, 입력이 없어도 완료가 이어진다.
+    #[test]
+    fn a_worker_that_dies_lets_the_first_run_finish() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "a_worker_that_dies_lets_the_first_run_finish",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("ocean", "[palette]\ncrust = \"#102331\"\n");
+        let mut services = crate::adapters::ipc::handler::cli_entry_tests::test_core();
+        let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(MOCHA));
+        let at_start = screen.wizard.preview().appearance;
+        let ctx = egui::Context::default();
+        let (tx, repaints) = std::sync::mpsc::channel();
+        ctx.set_request_repaint_callback(move |_| tx.send(()).expect("the test listens"));
+        let hub = screen.hub.as_mut().expect("hub area");
+        let die = hub.begin_crashing_removal("ocean", &at_start, &ctx);
+        screen.finish_for_test(Some("ocean"));
+        drawn_texts(&mut screen);
+        assert!(screen.drive(&mut services).is_none());
+        assert!(services.latest_settings().is_none());
+        die.send(()).expect("the worker waits");
+        repaints
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the first-run screen is redrawn");
+        drawn_texts(&mut screen);
+        assert!(screen.drive(&mut services).is_none());
+        let saved = services.latest_settings().expect("the finish is saved");
+        assert_eq!(saved.appearance.theme, "ocean");
+    }
+
+    /// 첫 실행에서 시작한 제거는 마법사가 닫힌 뒤에 연 설정 창도 안다.
+    #[test]
+    fn a_removal_left_by_the_first_run_is_known_to_a_later_window() {
+        let _home = crate::test_support::IsolatedHome::new();
+        let mut settings = settings_in(MOCHA);
+        let mut screen = Screen::new(WizardOrigin::FirstRun, settings.clone());
+        let hub = screen.hub.as_mut().expect("hub area");
+        let _finish_removal = hub.begin_removal("ocean", &settings.appearance);
+        drop(screen);
+        settings.appearance.theme = "ocean".into();
+        let later = HubThemes::new(MOCHA).expect("hub area");
+        assert!(later.is_removing(&settings.appearance.theme));
     }
 
     /// 고른 테마는 마법사에만 쓰고, 설정 창이 이어 쓰는 egui 스타일과 앱 테마는 그대로 둔다.

@@ -449,6 +449,7 @@ impl SettingsUiState {
 
     /// 막힌 Save 를 받는다.
     pub(crate) fn save_blocked(&mut self, blocked: Blocked) {
+        self.save_waits = false;
         match &self.draft {
             Some(draft) => self.relation.blocked(blocked, draft),
             None => self.relation.blocked(blocked, &Settings::default()),

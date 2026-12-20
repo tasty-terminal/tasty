@@ -30,7 +30,10 @@ const PUB_MODULES: &[(&str, &str)] = &[
 ];
 
 /// 위젯이 아닌 재수출의 예외 사유. 예외를 추가할 때 검사에 기록한 수도 함께 검토한다.
-const NOT_A_WIDGET: &[(&str, &str)] = &[];
+const NOT_A_WIDGET: &[(&str, &str)] = &[(
+    "held_press",
+    "포인터 버튼을 누르고 있는지 정하는 공용 함수다. 그리는 것이 없고, 입력칸 오류 줄과 본체의 설정 마법사가 같은 판정을 쓰기 위해 공개한다.",
+)];
 
 fn exported_modules(masked_lib: &str) -> Vec<(String, Vec<String>)> {
     let flat: String = masked_lib.split_whitespace().collect::<Vec<_>>().join(" ");

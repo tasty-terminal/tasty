@@ -50,6 +50,13 @@ impl ScriptsUiState {
     /// 설정 창 파일 선택에서 이 탭의 결과를 가려내는 키.
     pub(crate) const BROWSE_CONSUMER: &'static str = "scripts_add_file";
 
+    /// `id`의 이름 편집을 연 상태로 만든다. 편집 버튼은 글자가 없어 시험이 자리를 찾지 못한다.
+    #[cfg(test)]
+    pub(in crate::view::settings::ui) fn start_rename_for_test(&mut self, id: &str, name: &str) {
+        self.rename_id = Some(id.to_owned());
+        self.rename_draft = name.to_owned();
+    }
+
     /// Browse… 요청을 1 회 가져간다.
     pub(crate) fn take_browse_request(&mut self) -> bool {
         std::mem::take(&mut self.browse_requested)

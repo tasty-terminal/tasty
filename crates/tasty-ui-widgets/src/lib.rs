@@ -61,6 +61,7 @@ mod filter_readout;
 mod focus_ring;
 mod folder_picker;
 mod graph_view;
+mod held_press;
 mod help_hint;
 mod horizontal_tab_bar;
 mod html_address_bar;
@@ -273,6 +274,7 @@ pub use graph_view::{
     workflow_kind_icon, workflow_status_border, workflow_status_colors,
     zoom_cluster_rect as graph_zoom_cluster_rect, zoom_cluster_size as graph_zoom_cluster_size,
 };
+pub use held_press::press_is_held;
 pub use help_hint::HelpHint;
 pub use horizontal_tab_bar::{
     TabScrollArrowInk, TabScrollArrowSide, horizontal_tab_bar_with_arrows, paint_tab_scroll_arrow,

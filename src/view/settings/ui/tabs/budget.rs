@@ -136,7 +136,8 @@ fn field(
         } else {
             buf = shown;
         }
-    } else if !resp.has_focus() && buf != shown {
+    } else if !ui.memory(|m| m.has_focus(resp.id)) && buf != shown {
+        // Response::has_focus는 OS 창 포커스도 본다. 다른 창으로 옮겨 간 것만으로는 치던 글자를 버리지 않는다.
         buf = shown;
     }
     ui.data_mut(|d| d.insert_temp(buf_id, buf));
@@ -431,6 +432,11 @@ mod commit_tests {
         }
 
         fn pass(&mut self, events: Vec<egui::Event>) {
+            self.pass_in_window(events, true);
+        }
+
+        /// 패스 하나를 그리고 그린 글자를 돌려준다. `focused`는 OS 창 포커스다.
+        fn pass_in_window(&mut self, events: Vec<egui::Event>, focused: bool) -> Vec<String> {
             let Self {
                 ctx,
                 theme,
@@ -439,11 +445,11 @@ mod commit_tests {
             } = self;
             let input = egui::RawInput {
                 screen_rect: Some(SCREEN),
-                focused: true,
+                focused,
                 events,
                 ..Default::default()
             };
-            drop(ctx.run(input, |ctx| {
+            let out = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     let none = None;
                     let copy = machine_copy(&none);
@@ -451,7 +457,11 @@ mod commit_tests {
                         *stored = next;
                     }
                 });
-            }));
+            });
+            crate::view::plugins::ui::text_probe::visible_text_rects(&out, SCREEN)
+                .into_iter()
+                .map(|(text, _)| text)
+                .collect()
         }
 
         fn click(&mut self, at: egui::Pos2) {
@@ -498,6 +508,23 @@ mod commit_tests {
         page.type_text("2000");
         page.enter();
         assert_eq!(page.stored, Some(MAX_CPU_MILLIS));
+    }
+
+    /// 글자를 친 채 다른 OS 창에 다녀와도 글자가 남고 Enter 로 들어간다.
+    #[test]
+    fn losing_window_focus_keeps_the_typed_text() {
+        let mut page = Page::new(Axis::Memory, None);
+        page.pass(Vec::new());
+        page.click(IN_FIELD);
+        page.type_text("48Gi");
+        for focused in [false, false, true] {
+            let events = vec![egui::Event::WindowFocused(focused)];
+            let texts = page.pass_in_window(events, focused);
+            assert!(texts.iter().any(|text| text == "48Gi"), "{texts:?}");
+            assert_eq!(page.stored, None);
+        }
+        page.enter();
+        assert_eq!(page.stored, Some(48 * 1024));
     }
 
     #[test]

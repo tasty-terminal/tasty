@@ -35,13 +35,17 @@ pub(crate) struct Screen {
     hub: Option<HubThemes>,
     /// 마법사를 열 때의 테마. 이 테마의 색은 설정이 들고 있다.
     opened_theme: String,
-    /// 여는 동안 Hub에서 그 테마를 업데이트했다. 완료할 때처럼 파일의 새 색을 쓴다.
+    /// 여는 동안 Hub에서 그 테마를 업데이트했다. 어느 화면에서 시작했든 그릴 때와 완료할 때 파일의 새 색을 쓴다.
     opened_theme_updated: bool,
     reviewing: Option<usize>,
     settings_ui: Option<Box<crate::settings_ui::SettingsUiState>>,
     original_language: &'static str,
     choices: Vec<tasty_i18n::LanguageEntry>,
     pub action: SetupAction,
+    /// 완료를 눌렀지만 고른 테마를 제거하는 중이라 끝나기를 기다린다.
+    finish_waits: bool,
+    /// 직전에 그린 패스에 포인터 버튼이 눌려 있었다. 취소나 뒤로를 누르고 있을 수 있다.
+    pointer_held: bool,
     wait: Option<(CommitTicket, SettingsWait)>,
     error: Option<String>,
     bundle: Option<Bundle>,
@@ -88,6 +92,8 @@ impl Screen {
                 .filter(|l| tasty_i18n::is_builtin_code(&l.code))
                 .collect(),
             action: SetupAction::None,
+            finish_waits: false,
+            pointer_held: false,
             wait: None,
             error: None,
             bundle: None,
@@ -108,6 +114,13 @@ impl Screen {
     /// 마법사를 열 때의 테마.
     pub(crate) fn opened_theme(&self) -> &str {
         &self.opened_theme
+    }
+    pub(crate) fn opened_theme_updated(&self) -> bool {
+        self.opened_theme_updated
+    }
+    /// 제거가 끝나기를 기다리던 완료를 거둔다.
+    pub(crate) fn stop_waiting(&mut self) {
+        self.finish_waits = false;
     }
     pub fn busy(&self) -> bool {
         self.wizard.is_pending() || self.loading.is_some()
@@ -176,6 +189,10 @@ impl Screen {
         self.os_auth.grant()
     }
     #[cfg(test)]
+    pub(crate) fn hub_for_test(&mut self) -> &mut HubThemes {
+        self.hub.as_mut().expect("hub area")
+    }
+    #[cfg(test)]
     pub(crate) fn pick_theme_for_test(&mut self, theme: &str) {
         self.wizard
             .edit(super::wizard::SetupEdit::Theme(theme.into()))
@@ -195,6 +212,25 @@ impl Screen {
     pub fn advance_reopened(&mut self, ctx: &egui::Context) -> Option<Box<Settings>> {
         let ctx = ctx.clone();
         self.advance(None, std::sync::Arc::new(move || ctx.request_repaint()))
+    }
+    /// 이번에 처리할 입력. 기다리던 완료는 제거가 끝나 화면이 다시 그려지면 이어진다. 그사이의 다른 입력은 완료를 거둔다.
+    /// 포인터를 누르고 있으면 어느 버튼인지 뗄 때 정해지므로 그때까지 완료하지 않는다.
+    fn take_action(&mut self) -> SetupAction {
+        let action = std::mem::take(&mut self.action);
+        if action == SetupAction::None && self.pointer_held {
+            return action;
+        }
+        if std::mem::take(&mut self.finish_waits) && action == SetupAction::None {
+            return SetupAction::Next;
+        }
+        action
+    }
+    /// 고른 테마를 제거하는 중이다.
+    fn removes_picked_theme(&self) -> bool {
+        let picked = self.wizard.preview().appearance.theme;
+        self.hub
+            .as_ref()
+            .is_some_and(|hub| hub.is_removing(&picked))
     }
     fn review_valid(&self) -> bool {
         let Some(index) = self.reviewing else {
@@ -256,7 +292,7 @@ impl Screen {
                 CommitOutcome::Stale => {}
             }
         }
-        let action = std::mem::take(&mut self.action);
+        let action = self.take_action();
         if action == SetupAction::None {
             return None;
         }
@@ -306,6 +342,8 @@ impl Screen {
                 SetupStep::Plugins if self.bundle.as_ref().is_some_and(|b| !b.pages.is_empty()) => {
                     self.reviewing = Some(0);
                 }
+                // 끝나야 파일이 남는지 안다.
+                SetupStep::Done if self.removes_picked_theme() => self.finish_waits = true,
                 SetupStep::Done => {
                     let Some(services) = services else {
                         let preview = self.wizard.preview();

@@ -391,6 +391,15 @@ fn draw_bar(
     })
 }
 
+/// 창 없이 제목 줄을 그리고, 닫기를 눌렀는지와 닫기 버튼의 영역을 돌려준다.
+#[cfg(test)]
+pub(super) fn draw_for_test(ctx: &egui::Context) -> (bool, egui::Rect) {
+    let th = crate::theme::theme();
+    let drawn = draw_bar(ctx, settings_props(&th, true, false), true);
+    let close = drawn.close_rect.expect("the close button is drawn");
+    (route_actions(&drawn.actions).close, close)
+}
+
 fn size_is_locked(window: &Window) -> bool {
     crate::view::main::window_size_is_locked(window)
 }

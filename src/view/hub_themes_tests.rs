@@ -53,12 +53,17 @@ fn hub(bodies: Vec<String>) -> HubAddress {
     HubAddress::parse(&format!("http://127.0.0.1:{port}")).expect("valid")
 }
 
+/// 설치나 제거가 진행 중인지.
+fn busy(themes: &HubThemes) -> bool {
+    themes.changes.borrow().running.is_some()
+}
+
 /// 진행 중인 작업이 끝날 때까지 거둔다.
 fn settle(themes: &mut HubThemes) -> Option<Finished> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
         let finished = themes.poll();
-        if finished.is_some() || (themes.loading.is_none() && themes.changing.is_none()) {
+        if finished.is_some() || (themes.loading.is_none() && !busy(themes)) {
             return finished;
         }
         assert!(std::time::Instant::now() < deadline, "the worker is stuck");
@@ -113,7 +118,8 @@ fn failures_stay_where_they_happened() {
     assert_eq!(settle(&mut themes), Some(Finished::Failed));
     assert!(matches!(
         &themes.failed,
-        Some((item, Change::Install, HubError::Mismatch)) if item == "abc"
+        Some((item, Change::Install, error))
+            if item == "abc" && matches!(**error, HubError::Mismatch)
     ));
     assert!(matches!(themes.listing, Listing::Ready(_)));
     assert!(!dir.join_local("ocean.toml").exists());
@@ -173,14 +179,14 @@ fn draft_after_removal(
         .expect("lock the record");
     themes.change("abc", Change::Remove, &draft, &ctx);
     meanwhile(&mut draft, &dir);
-    themes.poll_for_settings(&mut draft);
-    assert!(themes.changing.is_some(), "the removal waits for the lock");
+    themes.poll_for_settings(&mut draft, &egui::Context::default());
+    assert!(busy(&themes), "the removal waits for the lock");
     drop(held);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    while themes.changing.is_some() {
+    while busy(&themes) {
         assert!(std::time::Instant::now() < deadline, "the worker is stuck");
         tasty_utils::time::sleep(std::time::Duration::from_millis(5));
-        themes.poll_for_settings(&mut draft);
+        themes.poll_for_settings(&mut draft, &egui::Context::default());
     }
     assert!(themes.failed.is_none());
     (before, draft)
@@ -260,7 +266,7 @@ fn the_file_and_not_the_theme_list_tells_whether_the_theme_is_gone() {
         let address = HubAddress::parse("http://127.0.0.1:1").expect("valid");
         let mut themes = HubThemes::with_dir(address, dir, "mocha".into());
         themes.begin_removal("ocean", &before)(Ok(Finished::Removed));
-        themes.changing = None;
+        assert_eq!(themes.poll(), Some(Finished::Removed));
         themes
             .selection_before_removal("ocean")
             .map(|appearance| appearance.theme)
@@ -286,4 +292,211 @@ fn another_change_drops_the_selection_kept_from_a_removal() {
     assert!(themes.selection_before_removal("ocean").is_none());
     assert_eq!(settle(&mut themes), Some(Finished::Failed));
     assert!(themes.selection_before_removal("ocean").is_none());
+}
+
+/// 마법사에서 시작한 제거가 마법사를 닫은 뒤 끝나면 설정 창이 맡는다. 그사이 설정 창에서 고른 지운 테마는 설정 초안의
+/// 앞선 테마로 돌아간다. 테마 목록이 프로세스 전역이라 혼자 돈다.
+#[test]
+fn the_settings_window_takes_over_a_removal_left_by_the_wizard() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "the_settings_window_takes_over_a_removal_left_by_the_wizard",
+    ) {
+        return;
+    }
+    let _home = tasty_test_support::IsolatedHome::new();
+    let mut settings = HubThemes::new("mocha").expect("hub area");
+    let mut draft = tasty_settings::Settings::default().appearance;
+    draft.theme_overrides.blue = Some(draft.theme_base.red);
+    let before = draft.clone();
+    let mut picked = draft.clone();
+    tasty_themes::apply_theme(&mut picked, "latte");
+
+    let mut wizard = HubThemes::new("mocha").expect("hub area");
+    let end = wizard.begin_removal("ocean", &picked);
+    assert!(settings.is_removing("ocean"));
+    assert!(!settings.is_removing("mocha"));
+    drop(wizard);
+    settings.poll_for_settings(&mut draft, &egui::Context::default());
+    draft.theme = "ocean".into();
+    end(Ok(Finished::Removed));
+    settings.poll_for_settings(&mut draft, &egui::Context::default());
+    assert!(!settings.is_removing("ocean"));
+    assert_eq!(draft.theme, "mocha");
+    assert_eq!(draft.theme_base.base, before.theme_base.base);
+    assert_eq!(draft.theme_overrides, before.theme_overrides);
+}
+
+/// 설정 창에서 시작한 설치는 마법사가 거둬도 설정 창의 것이다. 마법사는 받은 테마를 고르지 않고, 설정 창은 마법사가
+/// 닫힌 뒤에 같은 결과를 본다. 실패는 시작한 화면에만 보인다.
+#[test]
+fn a_change_ends_once_in_each_window_and_belongs_to_the_one_that_started_it() {
+    let _home = tasty_test_support::IsolatedHome::new();
+    let mut settings = HubThemes::new("mocha").expect("hub area");
+    let mut wizard = HubThemes::new("mocha").expect("hub area");
+    settings.end_change(Ok(Finished::Installed("ocean".into())));
+    let elsewhere = Finished::InstalledElsewhere("ocean".into());
+    assert_eq!(wizard.poll(), Some(elsewhere.clone()));
+    assert_eq!(wizard.poll(), None);
+    assert_eq!(settings.poll(), Some(Finished::Installed("ocean".into())));
+    assert_eq!(settings.poll(), None);
+
+    wizard.end_change(Ok(Finished::Installed("ocean".into())));
+    assert_eq!(wizard.poll(), Some(Finished::Installed("ocean".into())));
+    assert_eq!(settings.poll(), Some(elsewhere));
+
+    settings.end_change(Err(HubError::Mismatch));
+    assert_eq!(wizard.poll(), Some(Finished::Failed));
+    assert!(!wizard.change_failed());
+    assert_eq!(settings.poll(), Some(Finished::Failed));
+    assert!(settings.change_failed());
+
+    // 나중에 연 화면은 앞서 끝난 작업을 보지 않는다.
+    let mut later = HubThemes::new("mocha").expect("hub area");
+    assert_eq!(later.poll(), None);
+}
+
+/// 제거 중에 창을 닫고 다시 열면, 끝났을 때 닫힌 창이 아니라 새 창을 다시 그린다. 새 창이 읽은 목록은 제거가 끝나기
+/// 전에도 그 테마를 설치한 것으로 보인다.
+#[test]
+fn a_removal_left_by_a_closed_window_wakes_the_window_opened_later() {
+    let _home = tasty_test_support::IsolatedHome::new();
+    let dir = tasty_themes::themes_dir().expect("home");
+    let address = hub(vec![list(), detail(), THEME.into(), list()]);
+    let open = || HubThemes::with_dir(address.clone(), dir.clone(), "mocha".into());
+    let selected = tasty_settings::Settings::default().appearance;
+    let window = || {
+        let ctx = egui::Context::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        ctx.set_request_repaint_callback(move |_| tx.send(()).expect("the test listens"));
+        (ctx, rx)
+    };
+    let quiet = egui::Context::default();
+    let mut first = open();
+    first.search(&quiet);
+    settle(&mut first);
+    first.change("abc", Change::Install, &selected, &quiet);
+    settle(&mut first);
+
+    let held = tasty_utils::file_replace::lock(&dir.join_local("hub-installed.json"));
+    let held = held.expect("the record is free");
+    let (first_ctx, first_wakes) = window();
+    first.change("abc", Change::Remove, &selected, &first_ctx);
+    drop(first);
+    let mut later = open();
+    let (ctx, wakes) = window();
+    later.take_over(&selected, &ctx);
+    assert!(later.is_removing("ocean"));
+    later.search(&quiet);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while matches!(later.listing, Listing::Loading) {
+        assert!(std::time::Instant::now() < deadline, "the list is stuck");
+        assert_eq!(later.poll(), None);
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(later.installed["abc"].theme_id, "ocean");
+
+    drop(held);
+    wakes
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("the later window is woken");
+    assert_eq!(later.poll(), Some(Finished::Removed));
+    assert!(later.installed.is_empty());
+    assert!(first_wakes.try_recv().is_err());
+}
+
+/// 저장된 테마가 ocean이고 초안이 latte인 설정 창에서 연 마법사는 둘 다 쓰고 있는 테마로 보인다. 설정을 취소하면
+/// ocean으로 돌아간다.
+#[test]
+fn the_wizard_does_not_offer_to_remove_the_saved_theme() {
+    crate::i18n::init("en");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let open = |theme: &str| {
+        let address = HubAddress::parse("http://127.0.0.1:1").expect("valid");
+        HubThemes::with_dir(address, dir.path().to_owned(), theme.into())
+    };
+    let removable = |themes: &mut HubThemes, installed: &str| {
+        themes.installed = [(
+            "abc".to_owned(),
+            InstalledTheme {
+                theme_id: installed.into(),
+                version: "1.0.0".into(),
+            },
+        )]
+        .into();
+        themes.listing = Listing::Ready(ThemePage {
+            themes: vec![tasty_hub::ThemeSummary {
+                id: "abc".into(),
+                name: "Ocean".into(),
+                summary: String::new(),
+                owner: "mina".into(),
+                version: "1.0.0".into(),
+            }],
+            page: 1,
+            pages: 1,
+        });
+        !drawn_texts(themes)
+            .iter()
+            .any(|text| text == t("hub.themes.in_use"))
+    };
+    let settings = open("ocean");
+    let mut wizard = open("latte");
+    assert!(!removable(&mut wizard, "ocean"), "the saved theme");
+    assert!(!removable(&mut wizard, "latte"), "the theme of the draft");
+    assert!(removable(&mut wizard, "dune"), "a theme nobody uses");
+
+    // 설정 창을 닫고 dune을 저장한 뒤 다시 연 것과 같다.
+    drop((settings, wizard));
+    let _settings = open("dune");
+    let mut wizard = open("latte");
+    assert!(!removable(&mut wizard, "dune"), "the theme saved later");
+    assert!(removable(&mut wizard, "ocean"), "the theme saved before");
+}
+
+/// mocha를 고른 채 영역을 한 번 그리고 그린 글자를 돌려준다.
+fn drawn_texts(themes: &mut HubThemes) -> Vec<String> {
+    fn texts(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| texts(s, out)),
+            egui::Shape::Text(text) => out.push(text.galley.text().to_owned()),
+            _ => {}
+        }
+    }
+    let theme = crate::theme::theme().clone();
+    let selected = tasty_settings::Settings::default().appearance;
+    let out = egui::Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            themes.show(ui, &theme, egui::RichText::new("hub"), &selected);
+        });
+    });
+    let mut drawn = Vec::new();
+    for clipped in &out.shapes {
+        texts(&clipped.shape, &mut drawn);
+    }
+    drawn
+}
+
+/// 작업이 패닉해도 끝난 것으로 보이는 때에 한 번 깨운다. 결과를 보낸 작업도 한 번만 깨운다.
+#[test]
+fn a_worker_wakes_the_screen_once_after_its_result_is_ready() {
+    for dies in [false, true] {
+        let (tx, wakes) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let result = run(
+            "hub-theme-test",
+            Arc::new(move || tx.send(()).expect("the test listens")),
+            move || {
+                wait.recv().expect("the test lets the worker go");
+                assert!(!dies, "the worker stops without a result");
+            },
+        )
+        .expect("the worker starts");
+        assert_eq!(take(&result), None);
+        go.send(()).expect("the worker waits");
+        let limit = std::time::Duration::from_secs(10);
+        wakes.recv_timeout(limit).expect("the screen is woken");
+        assert_eq!(take(&result), Some((!dies).then_some(())));
+        // 스레드가 끝나 송신기가 사라질 때까지 더 오지 않는다.
+        assert!(wakes.recv().is_err(), "dies {dies}: woken twice");
+    }
 }

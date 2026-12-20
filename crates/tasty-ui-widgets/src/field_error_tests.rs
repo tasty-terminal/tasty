@@ -3,7 +3,7 @@ use std::time::Duration;
 use tasty_type_geometry::length::LogicalPx;
 
 use super::FieldErrorState::{self, Clear, Due, Held, Shown};
-use super::{field_error_state, paint_field_error_line, press_is_stale};
+use super::{field_error_state, paint_field_error_line};
 use crate::control::Ground;
 use crate::input::Input;
 use crate::toggle::checkbox;
@@ -68,26 +68,6 @@ fn each_state_draws_what_the_design_says() {
     assert!(!Held.invalid());
     assert!(Shown.line("x").is_some_and(|l| l.ink));
     assert!(Shown.invalid());
-}
-
-/// `(was_stale, focused, down, pressed)` → 묵은 눌림인지.
-#[test]
-fn a_press_the_window_lost_track_of_goes_stale_until_the_next_real_press() {
-    for (was, focused, down, pressed, stale) in [
-        (false, true, true, true, false),
-        (false, true, true, false, false),
-        (false, false, true, false, true),
-        (true, true, true, false, true),
-        (true, true, true, true, false),
-        (true, true, false, false, false),
-        (true, false, false, false, false),
-    ] {
-        assert_eq!(
-            press_is_stale(was, focused, down, pressed),
-            stale,
-            "was={was} focused={focused} down={down} pressed={pressed}"
-        );
-    }
 }
 
 fn input(events: Vec<egui::Event>, focused: bool) -> egui::RawInput {

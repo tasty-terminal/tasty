@@ -72,6 +72,13 @@
 - WebView 위에 뜬 [복원 안내](docs/features/layout-persistence/index.md#오른쪽-위-비포커스-안내)의 테두리를 페이지가 덮지 않는다.
 - 설정 창에서 테마를 바꾸고 색을 고친 뒤 저장하지 않고 [설정 마법사](docs/features/settings/index.md#첫-실행-설정)를 완료하면 고친 색이 사라지거나 다른 테마에 남던 문제를 고쳤다.
 - 설정 창과 마법사에서 [Tasty Hub 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 제거하는 동안 그 테마를 고르면 제거가 끝난 뒤 선택된 테마가 없어지던 문제를 고쳤다. 이제 제거를 시작할 때의 선택으로 돌아간다.
+- 설정 창에서 Tasty Hub 테마를 제거하는 중에 설정 마법사를 열면, 제거가 끝난 뒤에도 [지운 테마](docs/features/themes/index.md#tasty-hub에서-받기)의 카드가 마법사에 남고 그 테마로 완료할 수 있던 문제를 고쳤다.
+- 설정 창에서 연 마법사에서 쓰고 있는 [Tasty Hub 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 업데이트하고 마법사를 취소하면, 이어서 설정을 저장해도 옛 기본색이 남던 문제를 고쳤다.
+- [설정 창](docs/features/settings/index.md)이 한 프레임을 다시 그리는 순간에 저장이나 취소를 누르면 창이 닫히지 않던 문제를 고쳤다. 취소는 창이 남은 채 플러그인 단축키와 핸들러 편집만 사라졌다.
+- 제거가 끝나기 전에 [그 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 고른 채 설정을 저장하거나 첫 실행 마법사나 다시 연 마법사를 완료하면 없는 테마가 저장될 수 있던 문제를 고쳤다. 제거 중에 설정 창을 닫았다 다시 열어도 같다. 기다리는 동안 설정 창에 입력하면 저장하지 않고 창이 남으며, 저장을 다시 누르면 저장한다.
+- 설정 창의 [장비 예산](docs/features/settings/index.md#장비-예산--misc--resource-budget) 칸에 글자를 치다가 다른 창으로 옮겨 가면 치던 글자가 사라지던 문제를 고쳤다.
+- 설정 창에서 연 마법사에서 [저장된 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 제거할 수 있던 문제를 고쳤다. 이어서 설정을 취소하면 저장된 테마의 파일이 없었다.
+- 테마 파일을 밖에서 고친 뒤 테마를 다시 고르지 않고 [설정 마법사](docs/features/settings/index.md#첫-실행-설정)를 완료하면 마법사가 보인 색과 다른 색이 저장되던 문제를 고쳤다.
 - macOS에서 앱을 켤 때 권한 안내가 떠 있으면 첫 창에서 [앱 최소화 단축키](docs/features/keybindings/index.md)가 듣지 않던 문제를 고쳤다. 명령 팔레트처럼 창을 덮는 다른 팝업이 떠 있을 때도 이제 최소화된다.
 - `tasty webhook`과 `tasty remote` 도움말의 틀린 설명을 고쳤다. [저장한 웹훅 포트를 열 수 없으면](docs/features/webhook/index.md#리스너-주소와-포트) Tasty는 시작을 멈추지 않고 리스너 없이 실행하며, 웹훅 실행 실패는 로그뿐 아니라 알림에도 남는다. `remote workspaces`와 `remote new-workspace`는 루프백 프로필이면 SSH 없이 연결하고, `remote check`는 원격이 포트 번호만 게시하면 실패한다.
 - 플러그인 파일을 바꾸는 다른 작업이 없는데도 [플러그인](docs/features/plugin-system/index.md) 설치·제거·실행이 잠금 오류로 가끔 실패하던 문제를 고쳤다. 같은 순간에 다른 프로그램을 시작하면 이미 놓은 잠금이 잠깐 남아 있었다.

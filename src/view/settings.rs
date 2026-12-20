@@ -294,6 +294,7 @@ impl View for SettingsView {
     }
 
     fn handle_event(&mut self, event: WindowEvent, _ctx: &mut ViewCtx<'_>) -> ViewAction {
+        self.settings_ui_state.note_window_event(&event);
         if matches!(event, WindowEvent::RedrawRequested)
             && let Some(action) =
                 crate::view::replay_edit_keys(self, Self::handle_replayed_edit_event)
@@ -358,8 +359,10 @@ impl View for SettingsView {
                             .window_widget_takes_keys(ctx);
                     titlebar_close |= chrome.draw_titlebar(ctx, &winit, size, titlebar_keys);
                 }
-                action = settings_ui::draw_settings_panel(
+                draw_panel(
                     ctx,
+                    titlebar_close,
+                    &mut action,
                     settings_ui::SettingsPanelCtx {
                         settings: &mut settings,
                         ui_state: pass.state,
@@ -451,6 +454,22 @@ fn is_left_press(event: &WindowEvent) -> bool {
             ..
         }
     )
+}
+
+/// 제목 줄을 그린 뒤 같은 패스의 패널을 그린다. 제목 줄 닫기는 기다리던 Save와 마법사 완료를 거둔다.
+/// 한 프레임의 패스가 여럿이면 버튼을 누른 패스의 결과가 `action`에 남는다. 다시 그리는 패스에는 입력이 없다.
+fn draw_panel(
+    ctx: &egui::Context,
+    titlebar_close: bool,
+    action: &mut Option<bool>,
+    panel: settings_ui::SettingsPanelCtx<'_>,
+) {
+    if titlebar_close {
+        panel.ui_state.stop_waiting();
+    }
+    if let Some(result) = settings_ui::draw_settings_panel(ctx, panel) {
+        *action = Some(result);
+    }
 }
 
 /// 패스의 footer 결과(`panel`: Save면 참, Cancel이면 거짓)와 제목 줄 닫기로 창을 닫는지. 닫으면 초안 저장 여부다.
