@@ -89,7 +89,7 @@ pub fn restore_notice(
     let mut controls: Vec<(egui::Id, egui::Rect)> = Vec::new();
     let glyph_error = std::cell::RefCell::new(None);
 
-    ui.allocate_ui_with_layout(
+    let content = ui.allocate_ui_with_layout(
         egui::vec2(width, 0.0),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
@@ -135,9 +135,10 @@ pub fn restore_notice(
         },
     );
 
+    // `ui` 의 최소 크기에는 호출부가 잡아 둔 직전 높이가 들어 있을 수 있어 내용의 아래 끝만 읽는다.
     let rect = egui::Rect::from_min_max(
         top_left,
-        egui::pos2(top_left.x + width, ui.min_rect().max.y),
+        egui::pos2(top_left.x + width, content.response.rect.max.y),
     );
     // egui는 버튼을 눌러도 키보드 포커스를 주지 않는다. 디자인은 안쪽을 누른 뒤 컨트롤이 키를 받게
     // 하므로, 안쪽을 누르면 누른 컨트롤(없으면 Continue)에 포커스를 주고 바깥을 누르면 내려놓는다.

@@ -129,6 +129,10 @@
 - [메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에서 누른 Enter나 Space가 메뉴 뒤에 있는 새 탭·분할 실패 안내나 [배너](docs/design/systems/banner.md)의 버튼을 누를 수 있던 문제를 고쳤다. Linux와 Windows에서 바로 이어 Win·Super 키를 누르거나, 키를 처리하기 전에 메뉴가 닫히면 일어났다.
 - 화면 배치를 다시 계산하는 순간에 Esc를 떼면 [팝업](docs/design/systems/popup.md)을 닫은 Esc가 계속 눌린 것으로 남던 문제를 고쳤다.
 - 저장 실패 등으로 [구조 변경 적용이 멈출](docs/features/layout-persistence/index.md#실행-중-halt-안내) 때 원격 워크스페이스의 연결이나 입력 실행, `preset.capture`, `window.tree`를 기다리던 요청과 그 뒤에 플러그인이 보낸 호출이 [오류 응답](docs/architecture/ipc-server.md#원칙과-현재-동작)을 받지 못하거나 늦게 받던 문제를 고쳤다. 헤드리스가 새 요청과 종료 요청에 반응하지 않을 수 있던 문제와, 멈춘 뒤 CPU를 쓰며 같은 오류를 로그에 되풀이하던 문제도 고쳤다.
+- 접힌 플러그인 [팝업](docs/design/systems/popup.md)을 닫은 뒤 다른 입력이 없으면 보기 버튼과 그 자리의 WebView 구멍이 화면에 남을 수 있던 문제를 고쳤다.
+- 창이 좁아져 길어진 [복원 안내](docs/features/layout-persistence/index.md#오른쪽-위-비포커스-안내)가 창을 다시 넓혀도 길어진 높이로 남던 문제를 고쳤다. 안내가 여러 장이면 카드마다 내용 높이로 돌아온다.
+- surface보다 커서 잘린 [보기 버튼](docs/design/systems/popup.md)의 보이지 않는 부분이 그 아래 버튼의 클릭을 가로채던 문제를 고쳤다. 보이는 부분에서 연 툴팁이 보이지 않는 부분으로 포인터를 옮겨도 남거나, 잘린 경계 바로 바깥을 눌러도 팝업이 펼쳐질 수 있던 문제도 고쳤다.
+- 오류 줄이 없는 설정 화면에서 마우스 버튼을 누른 채 창을 떠나 뗀 뒤 입력란 아래에 오류 줄이 있는 화면으로 옮겨 가면, 오류 줄이 버튼을 계속 누르고 있는 것으로 보고 늦게 바뀌던 문제를 고쳤다. 오류 줄이 있는 화면에서 버튼을 떼는 순간 화면을 다시 그리면 아래 내용이 먼저 움직이던 문제도 고쳤다.
 
 ### Removed
 

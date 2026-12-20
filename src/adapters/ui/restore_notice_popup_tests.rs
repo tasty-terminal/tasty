@@ -235,6 +235,48 @@ fn the_hole_follows_the_card_painted_in_the_frame_that_rewraps_it() {
     }
 }
 
+/// Given 안내 한 장이나 두 장, When 작업 영역이 좁아져 길어졌다가 다시 넓어지면, Then 카드는 내용에 맞는 높이로 돌아오고
+/// 둘째 카드는 첫 카드 아래에 간격만 두고 붙는다.
+#[test]
+fn a_notice_returns_to_its_content_height_when_the_column_widens_again() {
+    for paths in [&["/a"][..], &["/a", "/b"]] {
+        let (mut state, mut session) = test_state();
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        let ctx = egui::Context::default();
+        for (id, path) in (1..).zip(paths) {
+            let body = "a sentence that wraps when the column is narrow ".repeat(6);
+            push(
+                &mut state,
+                RestoreNoticeEntry {
+                    body,
+                    ..entry(id, path)
+                },
+            );
+        }
+        let mut settled = |width| {
+            let work = PhysicalRect {
+                width: crate::model::PhysicalPx(width),
+                ..term_rect()
+            };
+            for _ in 0..3 {
+                drop(frame_output_in(&ctx, &mut state, &read, Input::Idle, work));
+            }
+            let output = frame_output_in(&ctx, &mut state, &read, Input::Idle, work);
+            let cards = painted_cards(&output);
+            assert_eq!(cards.len(), paths.len());
+            let boxes = notice_rects(&state);
+            assert_eq!(boxes, cards, "width {width}: the popup box is the card");
+            cards
+        };
+        let wide = settled(1600.0);
+        let narrow = settled(240.0);
+        assert!(narrow[0].height() > wide[0].height());
+        assert_eq!(settled(1600.0), wide);
+        assert_eq!(settled(240.0), narrow);
+    }
+}
+
 /// Given 그려진 안내 둘, Then native WebView는 숨기거나 키보드 포커스를 회수하지 않고 카드 자리에만 구멍을 낸다.
 #[test]
 fn restore_notices_leave_the_webview_alone() {

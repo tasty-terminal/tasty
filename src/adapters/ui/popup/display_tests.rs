@@ -274,6 +274,64 @@ fn the_pointer_box_of_a_collapsed_popup_is_clipped_to_its_scope() {
     assert!(hit.width() < 38.0);
 }
 
+/// Given 아이콘 프레임보다 좁은 L(폭 0 포함)에 접힌 팝업과, 잘려 나간 프레임 자리에 놓인 다른 egui 버튼, When 그 자리를
+/// 클릭하면, Then 아래 버튼이 눌린다. L 안의 프레임을 클릭하면 팝업이 펼쳐지고 아래 버튼은 눌리지 않는다.
+#[test]
+fn a_collapsed_popup_leaves_clicks_on_its_cut_off_part_to_the_widget_below() {
+    for l_width in [20.0, 0.0] {
+        let mut mgr = manager(false, false);
+        let request = OpenRequest::new(POP, PopupScope::Surface(L)).focused();
+        let iid = mgr.open_request(&request, true).unwrap();
+        let ctx = egui::Context::default();
+        let layout = layout(800.0 - l_width);
+        let scope = layout.surface_rects[0].1;
+        let mut click_at = |at: Option<egui::Pos2>| {
+            let mut clicked = false;
+            let mut run = |events| {
+                let raw = egui::RawInput {
+                    screen_rect: Some(screen()),
+                    events,
+                    ..Default::default()
+                };
+                drop(ctx.run(raw, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let below =
+                            ui.interact(screen(), egui::Id::new("below"), egui::Sense::click());
+                        clicked |= below.clicked();
+                    });
+                    mgr.draw(ctx, &mut |_, _| {}, Some(&layout), &[]);
+                }));
+            };
+            for _ in 0..3 {
+                run(vec![]);
+            }
+            if let Some(at) = at {
+                let events = click(at);
+                run(vec![events[0].clone()]);
+                run(vec![events[1].clone()]);
+                run(vec![events[2].clone()]);
+            }
+            let popup = mgr.instance(iid).unwrap();
+            (clicked, popup.expanded(), popup.collapsed_frame())
+        };
+        let (_, _, frame) = click_at(None);
+        let frame = frame.expect("collapsed").rect;
+        assert!(frame.max.x > scope.max.x + 2.0, "{frame:?} {scope:?}");
+        let cut = egui::pos2((frame.max.x + scope.max.x) / 2.0, frame.center().y);
+        let (below, expanded, _) = click_at(Some(cut));
+        assert_eq!(
+            (below, expanded),
+            (true, false),
+            "cut part, width {l_width}"
+        );
+        if l_width > 0.0 {
+            let shown = frame.intersect(scope).center();
+            let (below, expanded, _) = click_at(Some(shown));
+            assert_eq!((below, expanded), (false, true), "shown part");
+        }
+    }
+}
+
 /// Given 자기 제목줄이 없는 팝업, When 펼치면, Then 접기 버튼만 담은 host 제목줄을 받아 그만큼 커진다.
 #[test]
 fn a_headless_popup_gets_a_host_bar_when_expanded() {
@@ -645,3 +703,6 @@ fn enter_on_another_control_is_not_taken_by_the_fold_button() {
         "접기 버튼은 Enter 를 가져가지 않는다"
     );
 }
+
+#[path = "collapsed_hit_tests.rs"]
+mod collapsed_hit_tests;

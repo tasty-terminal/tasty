@@ -221,24 +221,36 @@ pub fn paint_collapsed_popup(
                 // 링은 아래에서 `look.ring`(사용자가 연 팝업의 키 포커스)일 때만 그린다.
                 CollapsedForm::Label => label_button(look.label, theme, &icon)
                     .focus_ring(false)
+                    .cut_by(clip)
                     .show(ui, theme),
                 _ => IconButton::new()
                     .variant(IconButtonVariant::Solid)
                     .size(ControlSize::Md)
                     .focus_ring(false)
+                    .cut_by(clip)
                     .show(ui, theme, &icon),
             }
         })
         .inner;
     // 아이콘 프레임은 글자가 없어 라벨을 접근 이름으로 준다.
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, look.label));
+    // egui 는 응답의 `rect`로 툴팁을 놓고 열어 둔다. 잘려 안 보이는 부분은 버튼이 아니므로 보이는 부분을 준다. 버튼이
+    // 모두 잘렸으면 보이는 프레임을 준다.
+    let shown = [resp.rect, placed.rect]
+        .map(|rect| rect.intersect(painter.clip_rect()))
+        .into_iter()
+        .find(egui::Rect::is_positive);
+    let tip = shown.map(|rect| resp.clone().with_new_rect(rect));
     if look.ring {
         paint_focus_ring(&painter, theme, resp.rect);
         // 키 포커스로 고른 버튼은 포인터가 없어도 툴팁을 보인다.
-        resp.show_tooltip_text(look.tooltip);
-        return resp;
+        if let Some(tip) = tip {
+            tip.show_tooltip_text(look.tooltip);
+        }
+    } else if let Some(tip) = tip {
+        tip.on_hover_text(look.tooltip);
     }
-    resp.on_hover_text(look.tooltip)
+    resp
 }
 
 /// `:focus-visible` 짝: 버튼 바깥 focus_ring_offset 만큼 띄운 focus_ring_width 컨트롤 링.

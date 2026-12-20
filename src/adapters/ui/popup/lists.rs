@@ -209,6 +209,8 @@ pub(super) struct PopupLists {
     addresses: HashMap<PopupInstanceId, Address>,
     plugins: BTreeMap<u64, Address>,
     parent_closed_plugins: Vec<u64>,
+    /// 프레임 밖에서 팝업이 빠져 창을 다시 그려야 한다.
+    stale_frame: bool,
     order: Vec<PopupInstanceId>,
     last_rank: u64,
     last_quiet_rank: u64,
@@ -493,6 +495,7 @@ impl PopupLists {
         let Some(address) = self.plugins.remove(&id) else {
             return;
         };
+        self.stale_frame = true;
         let entry = self.remove_entry(&address);
         // A child whose layout vanished keeps its payload until the host orphan pass.
         // It may also outlive a failed open. Move those children back to the same layout.
@@ -1000,6 +1003,16 @@ impl PopupManager {
     pub(crate) fn close_plugin_branch(&mut self, id: u64) {
         self.close_children(PopupNode::Plugin(id), true);
         self.detach_plugin(id);
+    }
+
+    /// 프레임 밖에서 닫은 host 팝업이 화면에 남지 않게 한다. plugin 팝업은 목록에서 빠질 때 스스로 표시한다.
+    pub(crate) fn mark_stale_frame(&mut self) {
+        self.popups.stale_frame = true;
+    }
+
+    /// 마지막으로 물은 뒤 프레임 밖에서 빠진 팝업이 있는지. 있으면 호출자가 창을 다시 그린다.
+    pub(crate) fn take_stale_frame(&mut self) -> bool {
+        std::mem::take(&mut self.popups.stale_frame)
     }
 
     pub(crate) fn take_parent_closed_plugins(&mut self) -> Vec<u64> {

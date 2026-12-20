@@ -377,6 +377,7 @@ impl GpuState {
         );
 
         let egui_ctx = egui::Context::default();
+        tasty_ui_widgets::watch_pointer_presses(&egui_ctx);
 
         // Disable egui's built-in Ctrl+/- zoom — it only affects egui widgets
         // but not the terminal renderer, causing inconsistent scaling.

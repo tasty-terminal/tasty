@@ -107,18 +107,27 @@ struct Rig {
     state: FieldErrorState,
     check: egui::Rect,
     repaint_now: bool,
+    /// 프레임마다 첫 패스를 버리고 다시 그리게 한다.
+    redraw_frame: bool,
+    /// 마지막 프레임을 그린 횟수.
+    passes: usize,
 }
 
 impl Rig {
     fn new(rejected: bool) -> Self {
+        let ctx = egui::Context::default();
+        // 창과 같이 컨텍스트를 만들 때 등록한다.
+        crate::held_press::watch_pointer_presses(&ctx);
         Self {
-            ctx: egui::Context::default(),
+            ctx,
             value: String::new(),
             rejected,
             checked: false,
             state: Clear,
             check: egui::Rect::NOTHING,
             repaint_now: false,
+            redraw_frame: false,
+            passes: 0,
         }
     }
 
@@ -134,8 +143,15 @@ impl Rig {
             state,
             check,
             repaint_now,
+            redraw_frame,
+            passes,
         } = self;
+        *passes = 0;
         let out = ctx.run(raw, |ctx| {
+            *passes += 1;
+            if *redraw_frame && *passes == 1 {
+                ctx.request_discard("test");
+            }
             egui::CentralPanel::default().show(ctx, |ui| {
                 let response = Input::new().id(id).show(ui, &th, value);
                 *state = field_error_state(ctx, id, response.has_focus(), *rejected);
@@ -316,4 +332,76 @@ fn a_touch_that_ends_in_the_release_pass_still_lands() {
     assert_eq!((rig.state, rig.check.top()), (Held, top));
     rig.frame(input(vec![], true));
     assert_eq!(rig.state, Clear);
+}
+
+/// 입력란이 없는 화면(다른 설정 탭)을 한 프레임 그린다. 오류 줄의 상태를 묻지 않는다.
+fn other_screen(rig: &Rig, events: Vec<egui::Event>) {
+    drop(rig.ctx.run(input(events, true), |ctx| {
+        egui::CentralPanel::default().show(ctx, |_| {});
+    }));
+}
+
+/// 오류 줄이 없는 화면에서 뗌을 잃은 누름은, 줄이 있는 화면으로 돌아온 뒤 줄을 붙잡지 않는다. 줄을 한 번도 그리지 않은 채
+/// 잃은 누름도 같다.
+#[test]
+fn a_press_lost_on_a_screen_without_the_line_does_not_lock_the_box() {
+    use egui::PointerButton::{Primary, Secondary};
+    for drawn_before in [true, false] {
+        for lost in [Primary, Secondary] {
+            let mut rig = Rig::new(drawn_before);
+            let at = egui::pos2(300.0, 300.0);
+            if drawn_before {
+                rig.frame(input(vec![], true));
+                rig.frame(input(vec![], true));
+                assert_eq!(rig.state, Shown);
+            } else {
+                other_screen(&rig, vec![]);
+            }
+            other_screen(&rig, button_of(lost, at, true));
+            other_screen(&rig, vec![egui::Event::PointerGone]);
+            other_screen(&rig, vec![egui::Event::PointerMoved(at)]);
+            assert!(rig.ctx.input(|i| i.pointer.button_down(lost)));
+            rig.rejected = !drawn_before;
+            rig.frame(input(vec![], true));
+            let moved = if drawn_before { Clear } else { Shown };
+            assert_eq!(rig.state, moved, "{lost:?} drawn_before={drawn_before}");
+        }
+    }
+}
+
+/// 뗌을 잃은 버튼을 오류 줄이 없는 화면에서 새로 눌렀으면, 누른 채 돌아온 프레임부터 줄이 움직이지 않는다.
+#[test]
+fn a_new_press_on_a_screen_without_the_line_holds_the_box() {
+    let mut rig = Rig::new(true);
+    rig.settle_and_focus();
+    let at = rig.check.center();
+    rig.frame(input(button(at, true), true));
+    rig.frame(input(vec![egui::Event::PointerGone], true));
+    other_screen(&rig, button(at, true));
+    rig.rejected = false;
+    rig.ctx
+        .memory_mut(|m| m.surrender_focus(egui::Id::new("field")));
+    rig.frame(input(vec![], true));
+    assert_eq!(rig.state, Held);
+}
+
+/// 뗌을 처리하는 프레임을 egui가 다시 그려도(`request_discard`) 줄은 그 프레임의 끝까지 움직이지 않는다. 다시 그린 패스에는
+/// 뗌 사건이 없다.
+#[test]
+fn a_release_frame_drawn_twice_keeps_the_row_in_place() {
+    let mut rig = Rig::new(true);
+    rig.settle_and_focus();
+    rig.rejected = false;
+    let at = rig.check.center();
+    let top = rig.check.top();
+    rig.frame(input(button(at, true), true));
+    rig.redraw_frame = true;
+    rig.frame(input(button(at, false), true));
+    assert_eq!(rig.passes, 2, "the frame is drawn twice");
+    assert_eq!((rig.state, rig.check.top()), (Held, top));
+    assert!(rig.checked, "the click must land on the checkbox");
+    rig.redraw_frame = false;
+    rig.frame(input(vec![], true));
+    assert_eq!(rig.state, Clear);
+    assert!(rig.check.top() < top, "the row rises after the click");
 }

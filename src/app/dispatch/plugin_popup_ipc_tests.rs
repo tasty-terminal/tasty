@@ -1058,3 +1058,7 @@ mod halt_round_tests;
 #[cfg(target_os = "linux")]
 #[path = "closed_workspace_tests.rs"]
 mod closed_workspace_tests;
+
+#[cfg(target_os = "linux")]
+#[path = "popup_close_redraw_tests.rs"]
+mod popup_close_redraw_tests;

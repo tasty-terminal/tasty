@@ -25,6 +25,7 @@ mod capture_region;
 mod capture_tile;
 mod center_state;
 mod child_graph;
+mod cut_pointer;
 mod graph_base_picker;
 pub use child_graph::{
     Card as ChildGraphCard, Link as ChildGraphLink, Painter as ChildGraphPainter,
@@ -275,7 +276,7 @@ pub use graph_view::{
     workflow_kind_icon, workflow_status_border, workflow_status_colors,
     zoom_cluster_rect as graph_zoom_cluster_rect, zoom_cluster_size as graph_zoom_cluster_size,
 };
-pub use held_press::{PointerPress, pointer_press};
+pub use held_press::{PointerPress, pointer_press, watch_pointer_presses};
 pub use help_hint::HelpHint;
 pub use horizontal_tab_bar::{
     TabScrollArrowInk, TabScrollArrowSide, horizontal_tab_bar_with_arrows, paint_tab_scroll_arrow,

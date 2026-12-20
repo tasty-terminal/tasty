@@ -132,15 +132,32 @@ pub(crate) fn draw_collapsed(
             .rect_filled(scrim, 0.0, th.scrim().to_egui());
     }
     let keyed = keys.consume_fresh(super::keys::BasicKey::Expand);
+    // 범위로 잘려 그리지 않은 자리는 아래 위젯의 것이므로 보이는 부분만 클릭을 받게 등록한다. 보이는 부분이 없으면
+    // 등록하지 않는다. Area 는 직전 프레임의 크기로 자기 자리를 등록하므로 이번에 보이는 부분으로 자르고, 클릭은
+    // 안에서 이번 크기로 받는다.
+    let shown = frame.rect.intersect(clip);
+    if !shown.is_positive() {
+        return keyed;
+    }
     let clicked = egui::Area::new(layer_id.id)
         .order(egui::Order::Foreground)
-        .fixed_pos(frame.rect.min)
+        .fixed_pos(shown.min)
+        .default_size(shown.size())
         .movable(false)
         .interactable(true)
+        .sense(egui::Sense::hover())
+        .constrain_to(shown)
+        // 자르기만 하고 옮기지 않는다.
         .constrain(false)
         .show(ctx, |ui| {
+            ui.set_min_size(shown.size());
+            ui.interact(shown, layer_id.id.with("shown"), egui::Sense::click());
+            // 프레임은 제자리에 전체 크기로 놓는다. 자식 Ui 의 크기는 Area 크기에 더하지 않는다.
+            let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(frame.rect));
+            // Ui 도 내용 크기만큼 자리를 등록해 그 아래를 막으므로 범위로 자른다. 그림자는 보이는 프레임 밖에도 그린다.
+            ui.set_clip_rect(clip.intersect(ctx.screen_rect()));
             tasty_ui_widgets::paint_collapsed_popup(
-                ui,
+                &mut ui,
                 th,
                 frame,
                 clip,

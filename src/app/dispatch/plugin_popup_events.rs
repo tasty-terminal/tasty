@@ -2,6 +2,7 @@
 
 use crate::app::App;
 use crate::state::MainViewState;
+use crate::view::ui::View;
 
 /// 부모 popup이 닫히면 자식 피커를 취소한다. 데이터를 지우지 않고 결과를 채워
 /// 기존 결과 처리 경로가 요청한 플러그인에 취소를 알릴 수 있게 한다.
@@ -35,6 +36,9 @@ fn cancel_pickers(
         }
         instances::cancel_with_parent(data);
         children.push(iid);
+    }
+    if !children.is_empty() {
+        state.popups.mark_stale_frame();
     }
     // A hidden child never runs its draw callback. Close the shell here; the close
     // hook hands its settled result to the existing exactly-once drain.
@@ -307,5 +311,12 @@ impl App {
                 .map(|(s, _)| s),
             self.plugin_manager.as_mut(),
         );
+        // 닫기는 큐에 들어간 뒤 여기서 적용된다. 그 사이에 그린 프레임에는 팝업과 WebView 구멍이 남아 있고 뒤이어
+        // 그릴 계기가 없을 수 있다.
+        for main in self.main_windows_iter_mut() {
+            if main.state.popups.take_stale_frame() {
+                main.mark_dirty();
+            }
+        }
     }
 }

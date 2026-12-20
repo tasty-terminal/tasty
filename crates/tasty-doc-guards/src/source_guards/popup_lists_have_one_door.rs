@@ -497,6 +497,7 @@ impl Scan {
                         "addresses",
                         "plugins",
                         "parent_closed_plugins",
+                        "stale_frame",
                         "order",
                         "last_rank",
                         "last_quiet_rank",

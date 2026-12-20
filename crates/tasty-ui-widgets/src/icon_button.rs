@@ -28,6 +28,8 @@ pub struct IconButton {
     /// 클릭·포커스·호버를 받는다(기본). 거짓이면 같은 모양만 그린다.
     interactive: bool,
     stepper: bool,
+    /// 버튼을 자르는 범위.
+    cut_by: Option<egui::Rect>,
 }
 
 impl Default for IconButton {
@@ -41,6 +43,7 @@ impl Default for IconButton {
             focus_ring: true,
             interactive: true,
             stepper: false,
+            cut_by: None,
         }
     }
 }
@@ -89,6 +92,12 @@ impl IconButton {
         self
     }
 
+    /// 이 사각형으로 잘린 변 바깥의 포인터는 받지 않는다([`crate::cut_pointer`]).
+    pub(crate) fn cut_by(mut self, clip: egui::Rect) -> Self {
+        self.cut_by = Some(clip);
+        self
+    }
+
     /// 거짓이면 같은 모양만 그리고 클릭·포커스·호버를 받지 않는다(기본 참). 갤러리의 고정 상태 표가 쓴다.
     pub(crate) fn interactive(mut self, interactive: bool) -> Self {
         self.interactive = interactive;
@@ -110,6 +119,7 @@ impl IconButton {
         };
         let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(side, side), sense);
         crate::button::filter_activation(ui, &mut resp, self.stepper);
+        crate::cut_pointer::drop_cut_pointer(ui, &mut resp, self.cut_by);
         let radius = theme.icon_button_radius().value();
 
         // solid 배경과 테두리는 대응 컴포넌트 토큰이 없어 의미별 토큰을 사용한다.

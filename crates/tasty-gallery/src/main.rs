@@ -260,6 +260,7 @@ async fn init_runtime(window: Arc<Window>) -> anyhow::Result<Runtime> {
     surface.configure(&device, &config);
 
     let egui_ctx = egui::Context::default();
+    tasty_ui_widgets::watch_pointer_presses(&egui_ctx);
     egui_ctx.options_mut(|opts| {
         opts.zoom_with_keyboard = false;
     });

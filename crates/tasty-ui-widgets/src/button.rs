@@ -137,6 +137,8 @@ pub struct Button<'a> {
     request_focus: bool,
     /// Secondary를 닫힌 Select 트리거로 쓴다. 쉴 때만 채움·테두리가 select-bg·select-border다.
     select_rest: bool,
+    /// 버튼을 자르는 범위.
+    cut_by: Option<egui::Rect>,
 }
 
 impl<'a> Button<'a> {
@@ -155,6 +157,7 @@ impl<'a> Button<'a> {
             focus_ring: true,
             request_focus: false,
             select_rest: false,
+            cut_by: None,
         }
     }
 
@@ -180,6 +183,12 @@ impl<'a> Button<'a> {
     /// 놓인 바탕(시안 `ground`). surface-raised 카드 위 ghost는 `Ground::Raised`.
     pub fn ground(mut self, ground: crate::Ground) -> Self {
         self.ground = ground;
+        self
+    }
+
+    /// 이 사각형으로 잘린 변 바깥의 포인터는 받지 않는다([`crate::cut_pointer`]).
+    pub(crate) fn cut_by(mut self, clip: egui::Rect) -> Self {
+        self.cut_by = Some(clip);
         self
     }
 
@@ -314,6 +323,7 @@ impl<'a> Button<'a> {
         };
         let (rect, mut resp) = ui.allocate_exact_size(egui::vec2(desired_w, height), sense);
         filter_activation(ui, &mut resp, false);
+        crate::cut_pointer::drop_cut_pointer(ui, &mut resp, self.cut_by);
         // 초기 포커스는 할당 직후 요청한다(즉시 반영되어 이 패스의 링 판정에 든다).
         request_initial_focus(&resp, self.request_focus && self.enabled);
 

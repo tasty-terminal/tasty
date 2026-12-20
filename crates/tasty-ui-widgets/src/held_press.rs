@@ -9,70 +9,132 @@ const BUTTONS: [egui::PointerButton; egui::NUM_POINTER_BUTTONS] = [
     egui::PointerButton::Extra2,
 ];
 
-/// 버튼마다 지금 눌림이 묵은 것인지.
-type Stale = [bool; BUTTONS.len()];
-
 /// 이번 패스의 포인터 눌림. 묵은 눌림과 그 뗌은 세지 않는다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PointerPress {
     /// 어느 버튼이든 누른 패스부터 떼기 전 패스까지 참이다.
     pub held: bool,
-    /// 이번 패스에 뗀 버튼이 있다.
+    /// 이번 프레임에 뗀 버튼이 있다. egui 가 프레임을 다시 그리면(`request_discard`) 뗌 사건은 첫 패스에만 있지만 그
+    /// 프레임의 모든 패스에서 참이다.
     pub released: bool,
 }
 
-/// `button` 의 사건을 순서대로 읽어 `(끝에 묵었는지, 묵지 않은 뗌이 있었는지)` 를 정한다. 포인터가 창을 떠나거나 창이 포커스를
-/// 잃으면 뗌이 오지 않을 수 있어 그 눌림이 묵는다. 같은 패스에 돌아와도 새로 누르기 전까지 묵은 채로 남는다.
-fn follow(events: &[egui::Event], button: egui::PointerButton, was_stale: bool) -> (bool, bool) {
-    let mut stale = was_stale;
-    let mut released = false;
-    for event in events {
-        match event {
-            egui::Event::PointerGone | egui::Event::WindowFocused(false) => stale = true,
-            egui::Event::PointerButton {
-                button: changed,
-                pressed,
-                ..
-            } if *changed == button => {
-                released |= !pressed && !stale;
-                stale = false;
-            }
-            _ => {}
-        }
-    }
-    (stale, released)
+/// 버튼 하나를 패스마다 이어 본 기록.
+#[derive(Clone, Copy, Default)]
+struct Track {
+    /// 마지막 누름의 순번. 누를 때마다 는다.
+    press: u64,
+    /// 마지막 누름의 뗌이 오지 않을 수 있다.
+    stale: bool,
+    /// 이번 프레임에 뗀, 묵지 않은 누름의 순번.
+    released: Option<u64>,
 }
 
-/// 포인터를 누르고 있는지와 이번 패스에 뗐는지. 포인터가 창을 떠나거나(터치 취소 포함) 창이 포커스를 잃은 눌림은 뗌이 오지
-/// 않을 수 있어 묵은 것으로 보고, 돌아와도 그 버튼을 새로 누르기 전까지 세지 않는다. 호출부만 아는 같은 상태는 `lost` 로
-/// 넘긴다. 묵은 눌림은 버튼마다 따로 기억하므로 다른 버튼을 눌렀다 떼도 뗌을 잃은 버튼은 묵은 채로 남는다.
-///
-/// 지난 패스의 판정은 `key` 로 기억한다. 한 패스에 여러 번 불러도 답이 같다. `lost` 의 조건이 다르면 `key` 도 달라야 한다.
-pub fn pointer_press(ctx: &egui::Context, key: egui::Id, lost: bool) -> PointerPress {
+impl Track {
+    /// `button` 의 사건을 순서대로 읽는다. 포인터가 창을 떠나거나 창이 포커스를 잃으면 뗌이 오지 않을 수 있어 그 눌림이
+    /// 묵는다. 같은 패스에 돌아와도 새로 누르기 전까지 묵은 채로 남는다.
+    fn follow(&mut self, events: &[egui::Event], button: egui::PointerButton) {
+        for event in events {
+            match event {
+                egui::Event::PointerGone | egui::Event::WindowFocused(false) => self.stale = true,
+                egui::Event::PointerButton {
+                    button: changed,
+                    pressed,
+                    ..
+                } if *changed == button => {
+                    if *pressed {
+                        self.press += 1;
+                    } else if !self.stale {
+                        self.released = Some(self.press);
+                    }
+                    self.stale = false;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// 컨텍스트 하나의 기록. `pass` 는 마지막으로 읽은 패스다.
+#[derive(Clone, Copy, Default)]
+struct Watch {
+    pass: Option<u64>,
+    buttons: [Track; BUTTONS.len()],
+}
+
+fn watch_id() -> egui::Id {
+    egui::Id::new("pointer_press_watch")
+}
+
+/// 이번 패스의 사건을 기록에 한 번만 더한다.
+fn observe(ctx: &egui::Context) -> Watch {
     let pass = ctx.cumulative_pass_nr();
-    // `(패스, 그 패스 전의 판정, 그 패스의 판정)`
-    let last: Option<(u64, Stale, Stale)> = ctx.data(|d| d.get_temp(key));
-    let before = match last {
-        Some((at, before, _)) if at == pass => before,
-        Some((_, _, after)) => after,
-        None => Stale::default(),
-    };
+    let mut watch: Watch = ctx.data(|d| d.get_temp(watch_id())).unwrap_or_default();
+    if watch.pass == Some(pass) {
+        return watch;
+    }
+    watch.pass = Some(pass);
+    let redrawn = ctx.output(|o| o.num_completed_passes) > 0;
+    ctx.input(|i| {
+        let lost = !i.focused || i.pointer.latest_pos().is_none();
+        for (track, button) in watch.buttons.iter_mut().zip(BUTTONS) {
+            if !redrawn {
+                track.released = None;
+            }
+            track.follow(&i.raw.events, button);
+            track.stale = i.pointer.button_down(button) && (track.stale || lost);
+            if !i.focused {
+                track.released = None;
+            }
+        }
+    });
+    ctx.data_mut(|d| d.insert_temp(watch_id(), watch));
+    watch
+}
+
+/// 이 컨텍스트의 모든 패스에서 포인터 버튼을 이어 보게 한다. 창은 컨텍스트를 만들 때 부른다. [`pointer_press`] 를 묻는
+/// 위젯이 없는 화면에서 뗌을 잃은 눌림도 알기 위해서다. 여러 번 불러도 한 번만 등록한다.
+pub fn watch_pointer_presses(ctx: &egui::Context) {
+    let key = watch_id().with("registered");
+    if ctx.data(|d| d.get_temp::<()>(key)).is_some() {
+        return;
+    }
+    ctx.data_mut(|d| d.insert_temp(key, ()));
+    ctx.on_begin_pass(
+        "pointer_press_watch",
+        std::sync::Arc::new(|ctx| {
+            observe(ctx);
+        }),
+    );
+}
+
+/// 포인터를 누르고 있는지와 이번 프레임에 뗐는지. 포인터가 창을 떠나거나(터치 취소 포함) 창이 포커스를 잃은 눌림은 뗌이
+/// 오지 않을 수 있어 묵은 것으로 보고, 돌아와도 그 버튼을 새로 누르기 전까지 세지 않는다. 호출부만 아는 같은 상태는
+/// `lost` 로 넘긴다. 묵은 눌림은 버튼마다 따로 기억하므로 다른 버튼을 눌렀다 떼도 뗌을 잃은 버튼은 묵은 채로 남는다.
+///
+/// `lost` 였던 누름은 `key` 로 기억한다. 한 패스에 여러 번 불러도 답이 같다. `lost` 의 조건이 다르면 `key` 도 달라야
+/// 한다. 처음 부르기 전의 패스까지 이어 보려면 [`watch_pointer_presses`] 를 먼저 불러 둔다.
+pub fn pointer_press(ctx: &egui::Context, key: egui::Id, lost: bool) -> PointerPress {
+    watch_pointer_presses(ctx);
+    let watch = observe(ctx);
+    // 버튼마다 `lost` 였던 마지막 누름의 순번.
+    let mut dropped: [Option<u64>; BUTTONS.len()] =
+        ctx.data(|d| d.get_temp(key)).unwrap_or_default();
     let mut press = PointerPress {
         held: false,
         released: false,
     };
-    let after: Stale = ctx.input(|i| {
-        let lost = lost || !i.focused || i.pointer.latest_pos().is_none();
-        std::array::from_fn(|at| {
-            let (stale, released) = follow(&i.raw.events, BUTTONS[at], before[at]);
-            let down = i.pointer.button_down(BUTTONS[at]);
-            let stale = down && (stale || lost);
-            press.held |= down && !stale;
-            press.released |= released && i.focused;
-            stale
-        })
+    ctx.input(|i| {
+        for ((track, button), dropped) in watch.buttons.iter().zip(BUTTONS).zip(&mut dropped) {
+            let down = i.pointer.button_down(button);
+            press.released |= track.released.is_some() && track.released != *dropped;
+            if down && lost {
+                *dropped = Some(track.press);
+            }
+            press.held |= down && !track.stale && *dropped != Some(track.press);
+        }
     });
-    ctx.data_mut(|d| d.insert_temp(key, (pass, before, after)));
+    ctx.data_mut(|d| d.insert_temp(key, dropped));
     press
 }
 
