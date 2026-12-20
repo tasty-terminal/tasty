@@ -36,7 +36,8 @@ pub(crate) fn open_tools_menu(
     list: Vec<crate::adapters::ui::bars::WidgetKey>,
 ) {
     let payload = crate::adapters::ui::tools_menu::measure_on_open(ctx, state);
-    let placed = menu_rect(ctx, state, &payload, btn_rect, side);
+    let size = crate::adapters::ui::tools_menu::tools_menu_size(state, &payload);
+    let placed = menu_rect(ctx, size, btn_rect, side);
     state.tools_menu_anchor = Some(ToolsMenuAnchor {
         side,
         widget,
@@ -72,26 +73,36 @@ pub(crate) fn opened_from(state: &MainViewState, side: BaySide) -> Option<usize>
 
 /// 항목 자리를 모르는 패스: 메뉴의 지금 바깥 사각형을 지금 필요 크기로 room 안에 둔다(창 전체가 아니라 타이틀바
 /// 아래).
-fn keep_menu_in_room(
-    ctx: &egui::Context,
-    state: &mut MainViewState,
-    payload: crate::adapters::ui::popup::PopupPayload,
-) {
+fn keep_menu_in_room(ctx: &egui::Context, state: &mut MainViewState, size: egui::Vec2) {
     let border = crate::theme::theme().border_width.value();
-    let needed = crate::adapters::ui::tools_menu::tools_menu_size(state, &payload)
-        + egui::vec2(border, border) * 2.0;
-    let crate::adapters::ui::popup::PopupPayload::ToolsMenu { inner_width } = payload else {
-        return;
-    };
+    let needed = size + egui::vec2(border, border) * 2.0;
     let room = room(ctx);
     for popup in state.popups.entries_of_mut(TOOLS_MENU) {
         let outer =
             tasty_sidebar::keep_in_room(popup.pos - egui::vec2(border, border), needed, room);
-        let inner = outer.shrink(border);
-        popup.payload = crate::adapters::ui::popup::PopupPayload::ToolsMenu { inner_width };
-        popup.pos = inner.min;
-        popup.set_needed_size(inner.size());
+        place_menu(ctx, popup, size, outer.shrink(border));
     }
+}
+
+/// `measured`로 잰 열린 메뉴를 `rect`에 놓는다. 활성 행은 그대로 둔다.
+fn place_menu(
+    ctx: &egui::Context,
+    popup: &mut crate::adapters::ui::popup::PopupState,
+    measured: egui::Vec2,
+    rect: egui::Rect,
+) {
+    use crate::adapters::ui::popup::PopupPayload;
+    match &mut popup.payload {
+        PopupPayload::ToolsMenu { size, .. } => *size = measured,
+        other => {
+            *other = PopupPayload::ToolsMenu {
+                size: measured,
+                mark: tasty_ui_widgets::MenuMark::new(ctx),
+            };
+        }
+    }
+    popup.pos = rect.min;
+    popup.set_needed_size(rect.size());
 }
 
 /// room: 타이틀바 아래 창(egui 논리 좌표).
@@ -101,17 +112,15 @@ pub(crate) fn room(ctx: &egui::Context) -> egui::Rect {
     egui::Rect::from_min_max(egui::pos2(screen.left(), screen.top() + top), screen.max)
 }
 
-/// 도구 메뉴의 본문 사각형(팝업 `pos`·`size`). 정렬과 room 제한은 테두리를 포함한 바깥 사각형으로 하고, 본문은
+/// 크기가 `needed`(테두리 제외)인 도구 메뉴의 본문 사각형(팝업 `pos`·`size`). 정렬과 room 제한은 테두리를 포함한 바깥 사각형으로 하고, 본문은
 /// 그 안쪽이다(렌더러가 본문 바깥에 테두리를 긋는다).
 fn menu_rect(
     ctx: &egui::Context,
-    state: &MainViewState,
-    payload: &crate::adapters::ui::popup::PopupPayload,
+    needed: egui::Vec2,
     btn_rect: egui::Rect,
     side: BaySide,
 ) -> egui::Rect {
     let border = crate::theme::theme().border_width.value();
-    let needed = crate::adapters::ui::tools_menu::tools_menu_size(state, payload);
     let outer = tasty_sidebar::place_dropdown(
         side,
         btn_rect,
@@ -164,22 +173,16 @@ pub(crate) fn follow_tools_anchor(
         crate::adapters::ui::bars::bar_name(anchor.side),
         anchor.widget,
     );
-    let payload = crate::adapters::ui::tools_menu::measure_on_open(ctx, state);
+    let size = crate::adapters::ui::tools_menu::measure(ctx, state, room(ctx).size());
     let Some(button) = button else {
         // 항목이 잘려 이번 패스에 그리지 않았다. 자리는 그대로 두되 지금 크기와 room 안에 둔다.
-        keep_menu_in_room(ctx, state, payload);
+        keep_menu_in_room(ctx, state, size);
         return;
     };
-    let placed = menu_rect(ctx, state, &payload, button, anchor.side);
-    let inner_width = match payload {
-        crate::adapters::ui::popup::PopupPayload::ToolsMenu { inner_width } => inner_width,
-        _ => return,
-    };
+    let placed = menu_rect(ctx, size, button, anchor.side);
     // intent-exempt: 매 프레임 자리·크기를 입력 판정과 그리기 전에 갱신한다. Intent 큐는 한 프레임 지연을 만든다.
     for popup in state.popups.entries_of_mut(TOOLS_MENU) {
-        popup.payload = crate::adapters::ui::popup::PopupPayload::ToolsMenu { inner_width };
-        popup.pos = placed.min;
-        popup.set_needed_size(placed.size());
+        place_menu(ctx, popup, size, placed);
     }
 }
 

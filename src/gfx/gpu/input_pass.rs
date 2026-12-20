@@ -31,6 +31,11 @@ pub(crate) trait InputPassState {
     fn find_paste_open(&self, ctx: &egui::Context) -> bool;
     /// egui 포커스 위젯이 든 surface 본문이 이번 몫의 키를 받는지. 거짓이면 그 위젯은 이번 패스의 키를 읽지 못한다.
     fn focus_body_takes_keys(&self, ctx: &egui::Context) -> bool;
+    /// 이번 몫의 키를 egui 포커스와 상관없이 움직이는 메뉴가 받는지. 참이면 그 몫의 Tab·화살표·Esc는 egui 포커스를
+    /// 옮기거나 놓지 않는다.
+    fn menu_takes_keys(&self) -> bool {
+        false
+    }
     fn scope_tab(&mut self, _ctx: &egui::Context, _events: &[egui::Event]) -> bool {
         false
     }
@@ -100,6 +105,13 @@ impl InputPassState for MainViewState {
         MainViewState::focus_body_takes_keys(self, ctx)
     }
 
+    /// 키가 든 몫의 노드만 본다. 포커스가 메뉴로 옮겨 간 뒤에도 앞 노드의 몫(조합 중이던 입력칸의 확정 글자 등)은 그
+    /// 노드가 받는다.
+    fn menu_takes_keys(&self) -> bool {
+        matches!(self.segment_focus, Some(crate::state::focus_node::FocusNode::Popup(node))
+            if crate::adapters::ui::menu_keys::is_menu(&self.popups, node))
+    }
+
     fn fullscreen_stage_id(&self) -> Option<StageId> {
         MainViewState::fullscreen_stage_id(self)
     }
@@ -142,14 +154,24 @@ pub(crate) trait InputPassHost<S> {
     fn cuts_and_raw_left(&mut self) -> (&mut InputCuts, usize);
 }
 
+/// Navigation keys taken out of a pass's input, each with its place in the event list.
+#[derive(Default)]
+struct Navigation {
+    held: Vec<(usize, egui::Event)>,
+    /// The window holds the keys behind a Tab until the next pass. A menu's Tab moves no egui focus, so egui asks for
+    /// no next pass and the delivery has to.
+    repaint: bool,
+}
+
 /// egui applies navigation to its focused widget in begin_pass, before per-body input is gated.
-/// When that widget belongs to a different surface, defer navigation until the receiving body
-/// can see it. Raw input and the widget-facing list retain their order and repeat semantics.
+/// When that widget belongs to a different surface, or a menu that keeps its own mark takes the keys,
+/// defer navigation until the receiver can see it. Raw input and the widget-facing list retain their order and repeat semantics.
 fn take_navigation(
     events: &mut Vec<egui::Event>,
     foreign: bool,
     scoped_tab: bool,
-) -> Vec<(usize, egui::Event)> {
+    menu: bool,
+) -> Navigation {
     use egui::Key::{ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Escape, Tab};
     let mut held = Vec::new();
     let mut index = 0;
@@ -168,15 +190,22 @@ fn take_navigation(
         index += 1;
         !navigation
     });
-    held
+    let repaint = menu
+        && held
+            .iter()
+            .any(|(_, event)| matches!(event, egui::Event::Key { key: Tab, .. }));
+    Navigation { held, repaint }
 }
 
-fn deliver_navigation(ctx: &egui::Context, held: &mut Vec<(usize, egui::Event)>) {
-    if held.is_empty() {
+fn deliver_navigation(ctx: &egui::Context, navigation: &mut Navigation) {
+    if navigation.held.is_empty() {
         return;
     }
+    if navigation.repaint {
+        ctx.request_repaint();
+    }
     ctx.input_mut(|input| {
-        for (at, mut event) in held.drain(..) {
+        for (at, mut event) in navigation.held.drain(..) {
             if let egui::Event::Key {
                 key,
                 pressed,
@@ -230,10 +259,12 @@ pub(crate) fn run_input_pass<S: InputPassState>(
         .events
         .extend(found.into_iter().map(egui::Event::Paste));
     adjust(&mut raw_input);
-    let mut navigation = if body_closed || scoped_tab {
-        take_navigation(&mut raw_input.events, body_closed, scoped_tab)
+    let menu = state.menu_takes_keys();
+    let foreign = body_closed || menu;
+    let mut navigation = if foreign || scoped_tab {
+        take_navigation(&mut raw_input.events, foreign, scoped_tab, menu)
     } else {
-        Vec::new()
+        Navigation::default()
     };
     let drawn = state.fullscreen_stage_id();
     // egui 가 패스를 다시 돌려도(최대 두 번) 매 패스 위젯보다 먼저 닫힌 레이어의 포커스를 놓고, 패스마다 IME 출력의

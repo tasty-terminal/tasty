@@ -5,6 +5,7 @@
 //! 원격 칸에서 할 수 없는 행(OS 연계·새 탭으로 열기·Undo/Redo)과 출처가 다른 목록의 Paste 는 제자리에서
 //! 꺼지고 이유를 툴팁으로 단다(시안 remote-writes D6).
 
+mod fallback;
 mod history;
 
 use tasty_type_appearance::theme::Theme;
@@ -341,56 +342,7 @@ const MENU_GAP: LogicalPx = LogicalPx(18.0);
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     stage(ui, theme, StageVariant::Wrap, |ui| {
-        for width in [
-            theme.fallback_menu_min_width(),
-            theme.fallback_menu_max_width(),
-        ] {
-            ui.vertical(|ui| {
-                ui.label("Linux · fallback menu");
-                let margin = theme.popup_content_margin().value();
-                egui::Frame::new()
-                    .fill(egui::Color32::from(theme.surface_raised()))
-                    .stroke(egui::Stroke::new(
-                        theme.border_width.value(),
-                        egui::Color32::from(theme.menu_border()),
-                    ))
-                    .inner_margin(egui::Margin::same(margin as i8))
-                    .corner_radius(theme.corner_radius.value())
-                    .show(ui, |ui| {
-                        ui.set_width(width.value() - 2. * (margin + theme.border_width.value()));
-                        ui.spacing_mut().item_spacing.y = 0.;
-                        let ctrl = t("settings.terminal.link_modifier_ctrl");
-                        for (label, keys, enabled, active) in [
-                            ("Copy path", &[][..], true, false),
-                            ("Copy", &[ctrl, "C"][..], true, true),
-                            ("Paste", &[ctrl, "V"][..], false, false),
-                            (
-                                "Show the selected item in the system file manager",
-                                &[][..],
-                                true,
-                                false,
-                            ),
-                        ] {
-                            let response = tasty_ui_widgets::WrappedMenuRow {
-                                label,
-                                keys,
-                                has_icon: false,
-                            }
-                            .show(ui, theme, None, active, enabled);
-                            if !enabled {
-                                tasty_ui_widgets::hover_tooltip_toward(
-                                    ui,
-                                    theme,
-                                    &response,
-                                    t("explorer.state.cross_computer_paste_unsupported"),
-                                    tasty_ui_widgets::TooltipPlacement::Right,
-                                );
-                                menu_separator(ui, theme);
-                            }
-                        }
-                    });
-            });
-        }
+        fallback::draw(ui, theme);
     });
     // 시안 메뉴 폭 220 은 테두리·안쪽 여백을 포함한 바깥 폭이다.
     let menu_w =
@@ -686,6 +638,11 @@ pub(super) fn render_menu(ui: &mut egui::Ui, theme: &Theme, width: f32, items: &
 }
 
 fn shortcut(field: &str) -> Option<String> {
+    Some(shortcut_parts(field)?.join("+"))
+}
+
+/// 설정 키 `field`의 기본 첫 바인딩을 이루는 키 이름들.
+fn shortcut_parts(field: &str) -> Option<Vec<String>> {
     let settings = tasty_settings::Settings::default();
     let binding = settings.keybindings.get_bindings(field)?.first()?;
     let mut parts =
@@ -695,7 +652,7 @@ fn shortcut(field: &str) -> Option<String> {
     {
         *key = "Del".into();
     }
-    Some(parts.join("+"))
+    Some(parts)
 }
 
 fn item_shortcut(label: &str) -> Option<String> {

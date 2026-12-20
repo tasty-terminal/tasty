@@ -315,7 +315,7 @@ const BODY_PROJECTIONS: &[&str] = &[
     "|ui,state,engine,cx|{super::child_graph::draw(ui,state.child_graph_catalog.clone(),|sid|state.reveal_surface(engine,sid),engine,cx,)}",
     "|ui,state,engine,cx|super::explorer_properties::draw(ui,super::explorer_properties::property_view(cx.payload,&state.explorer_views),&engine.settings.general.explorer_props_time_format,cx,|action,props|action.apply(props,state,engine),)",
     "|ui,state,engine,cx|super::port_scanner::draw_port_scanner_popup(ui,&mutstate.port_scan,&mutstate.port_favorites_scan,&state.navigation,engine,cx.instance,).finish(|intent|state.dispatch_intent(intent))",
-    "|ui,state,engine,cx|{lettarget=state.command_target(engine);crate::adapters::ui::tools_menu::draw_tools_menu(ui,&state.tool_registry,target.surface,cx.payload,&mutcx.keys,cx.instance).finish(|choice|choice.apply(state,engine,&target))}",
+    "|ui,state,engine,cx|{lettarget=state.command_target(engine);crate::adapters::ui::tools_menu::draw_tools_menu(ui,&state.tool_registry,target.surface,cx.payload,&mutcx.keys).finish(|choice|choice.apply(state,engine,&target))}",
     "|ui,state,engine,cx|super::convert::draw_convert_popup(ui,engine,cx).finish(|(surface,action)|super::convert::apply_convert_action(state,engine,surface,action))",
     "|ui,state,engine,cx|crate::adapters::ui::dialog::draw_rename_popup(ui,|target,buffer|crate::adapters::ui::dialog::submit_rename(state,engine,target,buffer),engine,cx,)",
     "|ui,state,engine,cx|crate::adapters::ui::search_bar::draw_search_bar(ui,crate::adapters::ui::search_bar::search_target(cx.payload,state,engine),&mutstate.search,&mutstate.terminal_views,engine,cx,)",

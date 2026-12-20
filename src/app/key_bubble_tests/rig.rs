@@ -22,6 +22,7 @@ use winit::window::{Window, WindowId};
 
 use super::xkeys::XKeys;
 use crate::app::App;
+use crate::app::publication_input::DeferredEvent;
 use crate::runtime::engine_session::EngineId;
 use crate::state::MainViewState;
 
@@ -99,6 +100,8 @@ pub(super) struct Rig {
     pub(super) stub: CallerStub,
     x: XKeys,
     seen: Vec<Seen>,
+    /// 있으면 온 키를 창에 넘기지 않고 여기 둔다(`held_keys`).
+    held: Option<Vec<DeferredEvent>>,
 }
 
 impl Rig {
@@ -146,6 +149,7 @@ impl Rig {
             &mut app,
             &mut slot,
             &mut seen,
+            &mut None,
             false,
             |slot, _| slot.is_some(),
         );
@@ -162,6 +166,7 @@ impl Rig {
             stub,
             x,
             seen,
+            held: None,
         };
         let deadline = Instant::now() + WAIT;
         while !rig.seen.contains(&Seen::Focused(true)) {
@@ -194,6 +199,7 @@ impl Rig {
             &mut self.app,
             &mut slot,
             &mut self.seen,
+            &mut None,
             false,
             |slot, _| slot.is_some(),
         );
@@ -280,6 +286,36 @@ impl Rig {
             );
             self.pump(false);
         }
+    }
+
+    /// 키 하나를 누르고 떼되 창에 넘기지 않는다. 저널 게시를 기다리는 동안 앱이 보류하는 값 그대로, 온 순간의 대상과
+    /// 함께 돌려준다.
+    pub(super) fn held_key(&mut self, name: &str) -> Vec<DeferredEvent> {
+        self.held = Some(Vec::new());
+        self.x.send(name, true);
+        self.x.send(name, false);
+        let deadline = Instant::now() + WAIT;
+        while self.held.as_ref().is_some_and(|held| held.len() < 2) {
+            assert!(Instant::now() < deadline, "{name} never reached the window");
+            self.pump(false);
+        }
+        self.held.take().expect("the held events")
+    }
+
+    /// 보류했던 사건을 넘긴다. 앱이 하는 것처럼 앞에 보류된 다시 그리기가 먼저 돈다.
+    pub(super) fn resume_after_a_redraw(&mut self, held: Vec<DeferredEvent>) {
+        self.take_trace();
+        crate::view::ui::View::mark_dirty(self.main_view());
+        self.app.defer_publication_event(DeferredEvent::Window {
+            window: self.window,
+            event: WindowEvent::RedrawRequested,
+            target: None,
+        });
+        for event in held {
+            self.app.defer_publication_event(event);
+        }
+        self.pump(false);
+        assert!(self.app.publication_inputs.pop().is_none());
     }
 
     /// 지금까지의 효과를 꺼낸다(창 intent 대기열을 비운다).
@@ -424,6 +460,7 @@ impl Rig {
             &mut self.app,
             &mut slot,
             &mut self.seen,
+            &mut self.held,
             redraw,
             |_, d| {
                 drawn |= d;
@@ -443,6 +480,7 @@ fn pump_until(
     app: &mut App,
     slot: &mut Option<(WindowId, Arc<Window>)>,
     seen: &mut Vec<Seen>,
+    held: &mut Option<Vec<DeferredEvent>>,
     redraw: bool,
     mut done: impl FnMut(&Option<(WindowId, Arc<Window>)>, bool) -> bool,
 ) {
@@ -452,6 +490,7 @@ fn pump_until(
             app: &mut *app,
             slot: &mut *slot,
             seen: &mut *seen,
+            held: &mut *held,
             redraw,
             drawn: false,
         };
@@ -468,6 +507,7 @@ struct Pump<'a> {
     app: &'a mut App,
     slot: &'a mut Option<(WindowId, Arc<Window>)>,
     seen: &'a mut Vec<Seen>,
+    held: &'a mut Option<Vec<DeferredEvent>>,
     redraw: bool,
     drawn: bool,
 }
@@ -504,6 +544,17 @@ impl ApplicationHandler<crate::AppEvent> for Pump<'_> {
             }
             _ => None,
         };
+        if key.is_some()
+            && let Some(held) = self.held.as_mut()
+        {
+            let target = self.app.capture_publication_input(id, &event);
+            held.push(DeferredEvent::Window {
+                window: id,
+                event,
+                target,
+            });
+            return;
+        }
         <App as ApplicationHandler<crate::AppEvent>>::window_event(self.app, active, id, event);
         if let Some((code, pressed)) = key {
             let steps = self

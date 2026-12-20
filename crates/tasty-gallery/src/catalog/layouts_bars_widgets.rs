@@ -31,9 +31,9 @@ const UNKNOWN_FRAME_H: LogicalPx = LogicalPx(96.0);
 
 /// 정본 Stage의 상단바 폭 760.
 const STAGE_BAND_W: LogicalPx = LogicalPx(760.0);
-/// Leave space above the anchor for the three additional 28 px tool rows.
+/// 정본 `DropFrame` 액자 480×400.
 const DROP_W: LogicalPx = LogicalPx(480.0);
-const DROP_H: LogicalPx = LogicalPx(484.0);
+const DROP_H: LogicalPx = LogicalPx(400.0);
 
 /// 정본 `FORCE_STATES`와 드롭다운의 open.
 const STATES: [(ItemLook, &str); 4] = [
@@ -522,6 +522,11 @@ pub(crate) fn drop_frame(
         };
         if let Some(anchor) = anchor {
             let key = egui::Id::new(("gallery.bars.drop_menu", scope));
+            // 정본처럼 메뉴는 항목에서 창 끝까지만 쓴다. 모자라면 행이 스크롤한다.
+            let free = match side {
+                BaySide::Top => room.bottom() - anchor.bottom(),
+                _ => anchor.top() - room.top(),
+            };
             let at = place_dropdown(side, anchor, menu_size(ui, th, key), room);
             let mut child = ui.new_child(
                 egui::UiBuilder::new()
@@ -530,7 +535,12 @@ pub(crate) fn drop_frame(
                     .layout(egui::Layout::top_down(egui::Align::Min)),
             );
             child.set_clip_rect(room.intersect(ui.clip_rect()));
-            tools_menu::tools_card(&mut child, th, BoxEdge::NORMAL);
+            tools_menu::tools_card(
+                &mut child,
+                th,
+                BoxEdge::NORMAL,
+                egui::vec2(room.width(), free),
+            );
             let size = child.min_rect().size();
             ui.data_mut(|d| d.insert_temp(key, size));
             placed = Some((anchor, at));

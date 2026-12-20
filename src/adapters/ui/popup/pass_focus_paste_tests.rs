@@ -976,3 +976,151 @@ fn a_stage_pass_keeps_a_settled_find_paste_and_the_lost_focus_drops_it() {
     assert!(s.held.is_empty(), "태그 불일치로 버린다");
     assert_eq!(shown(&s), ["apple.txt", "banana.txt", "cherry.txt"]);
 }
+
+/// 메뉴를 여는 길. 우클릭은 창처럼 누름을 egui 에도 넣는다.
+#[derive(Clone, Copy, Debug)]
+enum MenuOpenedBy {
+    /// 누름 없이(단축키·IPC).
+    NoPress,
+    /// 같은 탐색기의 항목을 우클릭.
+    RightClickOnARow,
+    /// Find 입력칸을 우클릭.
+    RightClickOnTheField,
+}
+
+/// 메뉴를 연다. 그리지는 않는다.
+fn open_menu(s: &mut FindScene, id: &'static str) {
+    let pos = egui::pos2(200.0, 200.0);
+    let mut request = crate::intent::OpenRequest::new(id, PopupScope::Window).at(pos);
+    if id == crate::adapters::ui::fallback_menu::ID {
+        let items = [crate::platform::native_menu::MenuItem::new(1, "Copy")];
+        let (menu, pos) = crate::adapters::ui::fallback_menu::Menu::new(&s.ctx, &items, pos);
+        s.state.dialogs.fallback_menu = Some(menu);
+        request = request.at(pos);
+    }
+    s.state
+        .popups
+        .open_request(&request.focused(), true)
+        .expect("메뉴가 열린다");
+}
+
+/// Find 입력칸에 포커스가 있을 때 연 메뉴를 Esc 로 닫은 뒤 포커스가 그 입력칸에 있는지.
+fn focus_returns_to_find(id: &'static str, by: MenuOpenedBy) -> bool {
+    let mut s = find_scene();
+    let at = match by {
+        MenuOpenedBy::NoPress => None,
+        MenuOpenedBy::RightClickOnARow => Some(egui::pos2(150.0, 400.0)),
+        MenuOpenedBy::RightClickOnTheField => Some(s.field.center()),
+    };
+    if let Some(pos) = at {
+        assert!(super::super::surface_rect_l().contains(pos));
+        s.input.queue_mut().push(Event::PointerMoved(pos));
+        pass(&mut s, Instant::now());
+        crate::view::main::input_segment::press_focus(
+            &mut s.state,
+            &s.session.borrow_mut().read(),
+            &mut s.input,
+            pos,
+            egui::PointerButton::Secondary,
+        );
+        for pressed in [true, false] {
+            s.input.queue_mut().push(Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        drain(&mut s);
+    }
+    open_menu(&mut s, id);
+    for _ in 0..4 {
+        pass(&mut s, Instant::now());
+    }
+    {
+        let engine = s.session.borrow_mut();
+        assert!(s.input.escape(&s.ctx, &mut s.state, &engine.read(), true));
+    }
+    drain(&mut s);
+    for _ in 0..3 {
+        pass(&mut s, Instant::now());
+    }
+    assert!(!s.state.popups.is_open(id));
+    s.ctx.memory(|m| m.focused()).map(|id| id.value()) == Some(s.tag)
+}
+
+/// Esc 로 닫은 메뉴는 열기 전의 Find 입력칸 포커스를 그대로 남긴다. 다른 곳을 우클릭하면 그 누름이 먼저 포커스를 놓는다.
+#[test]
+fn a_menu_closed_with_escape_leaves_the_find_field_focused() {
+    for id in ["tools_menu", crate::adapters::ui::fallback_menu::ID] {
+        for (by, focused) in [
+            (MenuOpenedBy::NoPress, true),
+            (MenuOpenedBy::RightClickOnTheField, true),
+            (MenuOpenedBy::RightClickOnARow, false),
+        ] {
+            assert_eq!(focus_returns_to_find(id, by), focused, "{id} {by:?}");
+        }
+    }
+}
+
+/// 지금 포커스 surface(L)의 몫으로 온 조합 사건. 창은 조합을 시작한 노드에 뒤 사건을 보낸다
+/// (`MainView::held_input_receiver`). 그사이 팝업이 포커스를 받았으면 몫을 끊는다.
+fn compose_in_l(s: &mut FindScene, ime: egui::ImeEvent) {
+    use crate::adapters::ui::input::key_level::PathLevels;
+    use crate::adapters::ui::input::key_nodes::KeyDecision;
+    use crate::adapters::ui::input::key_route::{KeyReceiver, Routed};
+    use crate::adapters::ui::popup::frame_keys::Incoming;
+    use crate::input::tree::InputPort;
+    use crate::view::main::input_segment::EguiPressSink as _;
+    let engine = s.session.borrow_mut();
+    let read = engine.read();
+    s.state.normalize_focus(&read);
+    let cuts = s.state.cut_key_frame_at(
+        &read,
+        s.input.queue_mut(),
+        Incoming::Key,
+        FocusNode::Surface(Some(SURFACE_L)),
+    );
+    for _ in 0..cuts {
+        s.input.cut_queue_here();
+    }
+    let receiver = KeyReceiver::EguiSurface(SURFACE_L);
+    let decision = KeyDecision::Path(Routed {
+        receiver,
+        port: InputPort::for_receiver(receiver, None),
+        levels: PathLevels::engine_only(),
+        escape: false,
+    });
+    assert_eq!(s.state.window_feeds_key(decision, true, true), Some(false));
+    s.input.queue_mut().push(Event::Ime(ime));
+}
+
+/// Find 에서 조합하던 중 메뉴가 열려도 늦게 온 확정 글자는 Find 에 들어가고 편집이 이어진다.
+#[test]
+fn a_commit_after_the_menu_opens_still_reaches_the_find_field() {
+    for id in ["tools_menu", crate::adapters::ui::fallback_menu::ID] {
+        let mut s = find_scene();
+        for ime in [
+            egui::ImeEvent::Enabled,
+            egui::ImeEvent::Preedit("ㅎ".into()),
+        ] {
+            compose_in_l(&mut s, ime);
+            drain(&mut s);
+        }
+        open_menu(&mut s, id);
+        for _ in 0..4 {
+            pass(&mut s, Instant::now());
+        }
+        compose_in_l(&mut s, egui::ImeEvent::Commit("하".into()));
+        drain(&mut s);
+        pass(&mut s, Instant::now());
+        assert!(s.state.popups.is_open(id));
+        let find = s.state.explorer_views.get(SURFACE_L).unwrap().find.as_ref();
+        assert_eq!(find.map(|f| f.query()), Some("하"), "{id}");
+        assert_eq!(
+            s.ctx.memory(|m| m.focused()).map(|id| id.value()),
+            Some(s.tag),
+            "{id}: Find 가 포커스를 그대로 가진다"
+        );
+    }
+}

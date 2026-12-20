@@ -1,7 +1,5 @@
 //! 팝업 인스턴스가 가진 데이터와 열기 요청이 그 데이터를 실어 오는 칸.
 
-use tasty_type_geometry::length::LogicalPx;
-
 /// 인스턴스가 가진 팝업 데이터. 닫으면 함께 사라진다.
 ///
 /// 아직 옮기지 않은 팝업의 데이터는 `DialogState`·`MainViewState`에 있다. 그 팝업의 인스턴스 값은 `None`이다.
@@ -36,9 +34,10 @@ pub enum PopupPayload {
     /// 원격에서 닫기 전 확인을 기다리는 닫기 요청.
     HubInstall(Box<super::hub_install::Review>),
     ConfirmCloseRemote(Box<super::confirm_close_remote::PendingCloseRemote>),
-    /// 도구 메뉴 셸 안쪽 폭. 열 때와 그릴 때 가장 넓은 라벨로 잰다.
+    /// 도구 메뉴의 크기(테두리 제외)와 활성 행. 크기는 열 때와 그릴 때 지금 항목으로 잰다.
     ToolsMenu {
-        inner_width: LogicalPx,
+        size: egui::Vec2,
+        mark: tasty_ui_widgets::MenuMark,
     },
     /// 변경된 Lua 스크립트 실행 확인.
     ScriptConfirm(Box<crate::state::PendingScriptConfirm>),
@@ -152,9 +151,10 @@ impl std::fmt::Debug for PopupPayload {
             }
             Self::ConfirmForceDetach(id) => f.debug_tuple("ConfirmForceDetach").field(id).finish(),
             Self::ConfirmCloseRemote(p) => f.debug_tuple("ConfirmCloseRemote").field(p).finish(),
-            Self::ToolsMenu { inner_width } => f
+            Self::ToolsMenu { size, mark } => f
                 .debug_struct("ToolsMenu")
-                .field("inner_width", inner_width)
+                .field("size", size)
+                .field("mark", mark)
                 .finish(),
             Self::ScriptConfirm(p) => f.debug_tuple("ScriptConfirm").field(&p.script_id).finish(),
             Self::HubInstall(_) => f.write_str("HubInstall"),

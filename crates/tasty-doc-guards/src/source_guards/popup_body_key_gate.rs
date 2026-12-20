@@ -362,6 +362,10 @@ const OUTSIDE_POPUPS: &[(&str, &str)] = &[
         "src/adapters/ui/popup/window_input_test_support.rs",
         "시험 지원: 창처럼 패스 시작의 Escape 눌림 상태를 읽는다",
     ),
+    (
+        "src/adapters/ui/menu_test_support.rs",
+        "시험 지원: 창 입구에 온 키를 egui 사건으로 만든다",
+    ),
     ("src/adapters/ui/preset.rs", "프리셋 편집 창의 단축키 판정"),
     ("src/adapters/ui/preset/toolbar.rs", "프리셋 편집 창"),
     (

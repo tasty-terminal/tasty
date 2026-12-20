@@ -3,9 +3,7 @@
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{
-    IconPainter, MenuItemVariant, fit_menu_width, menu_item, menu_item_with_hover,
-};
+use tasty_ui_widgets::{IconPainter, MenuItemVariant, menu_item, menu_item_with_hover};
 
 use super::dialog as kit;
 use crate::catalog::icons::CHEVRON_RIGHT;
@@ -39,8 +37,16 @@ pub fn parent_menu_width(
         0.0
     };
     let chevron = gap + theme.icon_glyph_size_sm.value();
-    let row = fit_menu_width(ctx, theme, [label], 0.0, f32::INFINITY);
-    LogicalPx((row + icon + chevron).max(MENU_MIN_W.value()))
+    let font = egui::FontId::proportional(theme.font_size_body.value());
+    let text = ctx.fonts(|f| {
+        f.layout_no_wrap(label.to_owned(), font, egui::Color32::PLACEHOLDER)
+            .rect
+            .width()
+    });
+    let chrome = theme.menu_item_padding_x().value() * 2.0
+        + theme.popup_content_margin().value() * 2.0
+        + theme.border_width.value() * 2.0;
+    LogicalPx((text.ceil() + chrome + icon + chevron).max(MENU_MIN_W.value()))
 }
 
 /// 부모 행. 오른쪽 끝에 chevronRight(icon-size-sm)를 행 아이콘과 같은 색으로 둔다.

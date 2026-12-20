@@ -31,7 +31,7 @@
 
 ### 레이아웃 / 크기
 
-빌트인 섹션 + (둘 다 있으면 구분선) + 플러그인 섹션. 메뉴 높이는 **현재 등록된 항목 수로 매 프레임 동적 계산**(`tools_menu_sizer`). 높이는 위아래 안쪽 여백 `popup-content-margin` 둘, 행 높이 `menu-item-height` × 항목 수, 구분선 여백의 합이며 여분을 더하지 않는다. 그래서 위아래 여백이 같다.
+빌트인 섹션 + (둘 다 있으면 구분선) + 플러그인 섹션. 메뉴 크기는 **현재 등록된 항목으로 매 프레임 다시 잰다**(`tools_menu::measure`). 높이는 위아래 안쪽 여백 `popup-content-margin` 둘, 행 높이 `menu-item-height` × 항목 수, 구분선 여백의 합이며 여분을 더하지 않는다. 그래서 위아래 여백이 같다. 높이가 자리를 넘으면 그 자리 높이로 자르고 행을 스크롤하며, 스크롤바 폭을 더한 뒤 폭의 하한·상한을 적용한다.
 
 ### 항목 실행 (`run_tool`)
 
@@ -44,7 +44,8 @@
 ## 인터페이스
 
 - **사용자**: 사이드바 또는 상·하 바의 도구 버튼 클릭 → 메뉴 표시, 항목 클릭 → 실행.
-- **키보드**: ↓·Tab 은 다음 항목, ↑·Shift+Tab 은 앞 항목을 고른다. 비활성 항목은 건너뛰고 양 끝에서 멈춘다. Enter·Space 는 고른 항목을 실행하며, 키를 누르고 있어 생긴 반복 입력은 실행하지 않는다. 고른 항목이 스크롤 밖이면 보이는 자리로 스크롤한다.
+- **키보드**: ↓·Tab 은 다음 항목, ↑·Shift+Tab 은 앞 항목을 고른다. 비활성 항목은 건너뛰고, 끝에서는 반대쪽 끝으로 이어진다. Enter·Space 는 고른 항목을 실행하며, 키를 누르고 있어 생긴 반복 입력은 실행하지 않는다. 고른 항목이 스크롤 밖이면 항목 전체가 보일 만큼만 스크롤한다. 고른 항목이 전혀 보이지 않을 때 Enter·Space 는 그 항목을 보여 주기만 한다.
+- **포인터**: 포인터를 활성 항목 위로 움직이면 그 항목이 골라진다. 키와 포인터가 고르는 항목은 하나다. 메뉴가 멈춰 있는 포인터 아래에서 열리거나 스크롤되면 고른 항목은 그대로다.
 - **각 항목은 그 기능으로 연결**:
   - Command palette → [`features/command-palette/`](../command-palette/index.md)
   - New display window · Display windows → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
@@ -71,19 +72,24 @@
 - Given 상단바에서 연 메뉴 When 그 상단바를 접거나 그 바의 위젯 목록을 바꾼다 Then 메뉴가 닫힌다.
 - 활성 플러그인이 `[[contributes.tool]]` 로 선언한 항목이 빌트인 아래 구분선과 함께 추가된다.
 - 항목 클릭 시 해당 popup(빌트인) 또는 plugin action(플러그인)이 실행된다.
-- Given 열린 메뉴 When ↓ 를 누른다 Then 비활성 항목을 건너뛴 다음 항목이 골라지고, Enter 를 새로 누르면 실행된다.
+- Given 열린 메뉴 When ↓ 를 누른다 Then 비활성 항목을 건너뛴 다음 항목이 골라지고, Enter 를 새로 누르면 실행된다. 마지막 항목에서는 첫 항목이 골라진다.
+- Given 키로 고른 항목이 있는 메뉴 When 포인터를 다른 활성 항목 위로 움직인다 Then 그 항목이 골라지고 앞서 고른 항목의 배경은 사라진다.
+- Given 고른 항목이 있는 메뉴 When 다른 플러그인 항목이 추가·제거되어 자리가 바뀐다 Then 같은 항목이 골라진 채 남고 Enter 는 그 항목을 실행한다. 고른 항목이 사라지거나 비활성이 되면 아무것도 골라지지 않고, 다음 ↓·↑ 는 처음 연 메뉴처럼 첫 항목·마지막 항목을 고른다.
+- Given 항목을 누르고 있는 메뉴 When 떼기 전에 목록이 바뀐다 Then 누른 항목이 아닌 다른 항목은 실행되지 않는다.
 - 등록 항목 수에 따라 메뉴 높이가 달라진다.
 - 메뉴 폭은 가장 넓은 항목 라벨에 행 패딩(`menu-item-padding-x` 양쪽), 안쪽 고리(`popup-content-margin` 양쪽), 테두리를 더한 값이다. 테두리를 포함해 `tools-menu-min-width`(160)보다 좁아지지 않고 `tools-menu-max-width`(240)보다 넓어지지 않는다.
 - 상한에 걸린 라벨은 끝을 말줄임표로 줄인다. 번역 라벨도 언어별 폭 없이 같은 규칙으로 맞춘다.
-- 항목 행은 공용 MenuItem(`menu-item-height` 28, 행 사이 간격 0)이다. 글자는 `menu-item-fg`(text-secondary)이고 호버하면 `menu-item-fg-hover`(text-on-active)와 `menu-item-bg-hover` 배경(`menu-item-radius`)으로 바뀐다.
+- 항목 행은 공용 MenuItem(`menu-item-height` 28, 행 사이 간격 0)이다. 글자는 `menu-item-fg`(text-secondary)이고 고른 항목 하나만 `surface-active` 배경(`menu-item-radius`)과 `menu-item-fg-hover`(text-on-active) 글자로 그린다. 호버 배경은 따로 없다.
 
 > GUI 메뉴라 시각 검증은 스크린샷, 항목 등록/실행은 `debug.tool.list`/`debug.tool.invoke`(debug IPC)로 검증 가능.
 
 ## 구현
 
-- `src/adapters/ui/tools_menu.rs` — `BUILTIN_TOOLS`, `draw_tools_menu`, `run_tool`(입력 시점 대상으로 실행하거나 초안에 걸어 둔다), `invoke_tool_on`, `run_deferred_tools`, `tools_menu_sizer`.
+- `src/adapters/ui/tools_menu.rs` — `BUILTIN_TOOLS`, `draw_tools_menu`, `run_tool`(입력 시점 대상으로 실행하거나 초안에 걸어 둔다), `invoke_tool_on`, `run_deferred_tools`, `measure`.
+- `crates/tasty-ui-widgets/src/menu_body.rs` — 메뉴 본문(`MenuBody::tools`). 크기 계산, 행, 스크롤, 고른 항목, 포인터 처리를 [우클릭 메뉴](../../dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)와 함께 쓴다. 갤러리 예제도 같은 함수를 부른다.
+- `src/adapters/ui/menu_keys.rs` — 두 메뉴의 키 바인딩. 판정한 누름만 본문에 넘긴다.
 - `src/state/attach_pending/deferred.rs` — 생성 대기 초안에 건 명령의 보관과 정산(`DeferredCommands`), 명령 대상(`CommandSurfaceTarget`).
-- `src/adapters/ui/sidebar/tools.rs` — `open_tools_menu` (도구 버튼 → 메뉴 popup). 열기 전에 `measure_on_open`으로 폭을 재고, 그리는 동안에도 매 프레임 다시 재어 플러그인 항목 변화를 따른다. 폭 계산은 `tasty-ui-widgets`의 `fit_menu_width`, 행은 `menu_item`을 갤러리와 함께 쓴다. 라벨 말줄임은 공용 행이 처리한다.
+- `src/adapters/ui/sidebar/tools.rs` — `open_tools_menu` (도구 버튼 → 메뉴 popup). 열기 전에 `measure_on_open`으로 크기를 재고, 그리는 동안에도 매 프레임 다시 재어 플러그인 항목 변화를 따른다. 고른 항목은 자리가 아니라 도구의 이름(내장은 `label_key`, 플러그인은 `ToolItem::key`)으로 이어 간다.
 - 플러그인 항목: `MainViewState::tool_registry` (plugin `[[contributes.tool]]` 동기화).
 
 ## 화면

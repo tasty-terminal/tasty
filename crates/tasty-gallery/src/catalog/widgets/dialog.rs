@@ -217,6 +217,36 @@ pub fn region_sym(ui: &mut egui::Ui, x: LogicalPx, y: LogicalPx, add: impl FnOnc
     );
 }
 
+/// 공용 메뉴 본문을 `size`(테두리 제외)로 그린다. 카드 안에서 부른다. `active`는 처음 활성인 행이고, 그 뒤에는
+/// 포인터가 옮긴다. 갤러리 예제는 키를 받지 않는다.
+pub fn menu_body(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    body: &tasty_ui_widgets::MenuBody<'_>,
+    size: egui::Vec2,
+    active: Option<usize>,
+) {
+    use tasty_ui_widgets::MenuMark;
+    let ring = theme.popup_content_margin().value();
+    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let mut inner = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("menu_body")
+            .max_rect(rect.shrink(ring))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let key = inner.id().with("mark");
+    let mut mark = ui.data(|d| d.get_temp::<MenuMark>(key)).unwrap_or_else(|| {
+        active.map_or_else(
+            || MenuMark::new(ui.ctx()),
+            |row| MenuMark::at(ui.ctx(), row),
+        )
+    });
+    // 예제의 행을 눌러도 실행할 일이 없다.
+    let _chosen = body.show(&mut inner, theme, &mut mark, &[]);
+    ui.data_mut(|d| d.insert_temp(key, mark));
+}
+
 /// 전체 폭 1px separator (모달 region 구분선 — border-bottom).
 pub fn hsep(ui: &mut egui::Ui, theme: &Theme) {
     let w = ui.available_width();

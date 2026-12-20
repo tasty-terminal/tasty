@@ -114,7 +114,7 @@ state.dispatch_intent(
 | 필드 | 타입 | 설명 |
 |------|------|------|
 | `id` | `PopupId`(`&'static str`) | 고유 식별자 |
-| `keymap` | `Option<PopupKeymap>` | 이 팝업이 키 경로의 출발 노드일 때 조상의 단축키보다 먼저 판정하는 본문 바인딩. `search_bar`·`file_picker`·`tools_menu` 가 쓴다 |
+| `keymap` | `Option<PopupKeymap>` | 이 팝업이 키 경로의 출발 노드일 때 조상의 단축키보다 먼저 판정하는 본문 바인딩. `search_bar`·`file_picker`·`tools_menu`·`fallback_menu` 가 쓴다 |
 | `decl` | `PopupDecl` | 공통 선언. 팝업 사이 동작 차이는 이 값으로만 정한다(아래 "`PopupDecl` 속성") |
 | `title_key` | `&'static str` | i18n 키 → 타이틀바 |
 | `title_fn` | `Option<fn(&MainViewState, &EngineRead, &PopupPayload) -> String>` | 동적 제목. 설정 시 `title_key` 대신 매 프레임 인스턴스마다 호출하며 그 인스턴스의 데이터를 받는다. 길이 걱정 없이 원본 문자열 반환 — 폭 초과 시 elide 는 `draw.rs`가 공통 처리(아래 "타이틀 길이 처리" 참고) |

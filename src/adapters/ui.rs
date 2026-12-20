@@ -29,6 +29,13 @@ pub mod font_registry;
 pub mod fullscreen;
 pub(crate) mod info_modal;
 pub mod layout_context;
+pub(crate) mod menu_keys;
+#[cfg(all(test, feature = "gui"))]
+mod menu_parity_tests;
+#[cfg(all(test, feature = "gui"))]
+mod menu_test_support;
+#[cfg(all(test, feature = "gui"))]
+mod menu_window_tests;
 pub(crate) mod modifier_hint_overlay;
 pub(crate) mod mouse_capture_menu;
 pub(crate) mod move_source;

@@ -173,6 +173,11 @@ impl PopupKeys {
             .input(|input| tasty_ui_widgets::ButtonActivation::from_events(&input.events))
     }
 
+    /// 이 통로가 누름을 판정할 때 쓰는 Win·Super 상태.
+    pub(crate) fn super_held(&self) -> bool {
+        self.super_held
+    }
+
     /// 이 통로가 키를 주는지.
     pub(crate) fn receives(&self) -> bool {
         self.receives

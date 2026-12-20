@@ -335,6 +335,18 @@ fn scene_b(ui: &mut egui::Ui, th: &Theme, mode: Mode) {
     });
 }
 
+/// 정본 C 예제의 Tools 메뉴 항목.
+const SCENE_C_BUILTIN: [&str; 8] = [
+    "command_palette.tools_menu_item",
+    "port_scanner.tools_menu_item",
+    "remote_tool.tools_menu_item",
+    "preset.tools.menu_item",
+    "tutorial.tools_menu_item",
+    "workflow_list.tools_menu_item",
+    "child_graph.tools_menu_item",
+    "filepicker.tools_menu_item",
+];
+
 /// C — 배경을 어둡게 하지 않는 Tools 메뉴가 사이드바 | 페이지에 걸친다.
 fn scene_c(ui: &mut egui::Ui, th: &Theme, mode: Mode) {
     frame(ui, th, FRAME_H, |ui, rect| {
@@ -375,7 +387,16 @@ fn scene_c(ui: &mut egui::Ui, th: &Theme, mode: Mode) {
             rect.left() + z(SCENE_C_MENU_LEFT).value(),
             rect.bottom() - z(SCENE_C_MENU_BOTTOM).value() - prev_h.unwrap_or(0.0),
         );
-        let boxed = place(ui, pos, |ui| tools_menu::tools_card(ui, th, mode.edge()));
+        let boxed = place(ui, pos, |ui| {
+            tools_menu::tools_card_of(
+                ui,
+                th,
+                mode.edge(),
+                egui::Vec2::INFINITY,
+                &SCENE_C_BUILTIN,
+                &["Git"],
+            )
+        });
         if prev_h != Some(boxed.height()) {
             ui.data_mut(|d| d.insert_temp(id, boxed.height()));
             ui.ctx().request_discard("webview opaque tools menu height");

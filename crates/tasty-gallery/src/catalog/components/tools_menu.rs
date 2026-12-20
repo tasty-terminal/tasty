@@ -4,14 +4,16 @@
 use tasty_egui_theme::overlay_edge::BoxEdge;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{MenuItemVariant, fit_menu_width, menu_item, menu_separator};
+use tasty_ui_widgets::{MenuBody, MenuBodyItem};
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 
 /// Keep the same keys and order as the app's built-in actions.
-const BUILTIN: [&str; 10] = [
+const BUILTIN: [&str; 12] = [
     "command_palette.tools_menu_item",
+    "display_window.new",
+    "display_window.list_menu_item",
     "port_scanner.tools_menu_item",
     "remote_tool.tools_menu_item",
     "preset.tools.menu_item",
@@ -27,7 +29,7 @@ const PLUGIN: &[&str] = &["Clipboard Viewer", "Git"];
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
-        tools_card(ui, theme, BoxEdge::NORMAL);
+        tools_card(ui, theme, BoxEdge::NORMAL, egui::Vec2::INFINITY);
     });
 
     spec::meta(
@@ -43,9 +45,17 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("rows", "28px MenuItem, flush, no icons"),
             (
                 "label",
-                "menu-item-fg → text-secondary · hover menu-item-fg-hover → text-primary",
+                "menu-item-fg → text-secondary · active surface-active, menu-item-fg-hover → text-on-active",
             ),
-            ("built-in", "10 — fixed order"),
+            (
+                "active row",
+                "one · follows the pointer and the keys · no separate hover tint",
+            ),
+            (
+                "keys",
+                "↓ Tab next · ↑ Shift+Tab previous · wraps at both ends · Enter Space run",
+            ),
+            ("built-in", "12 — fixed order"),
             ("inner ring", "4 · popup-content-margin"),
             ("scrim", "none"),
             ("dismiss", "outside click · Esc"),
@@ -71,42 +81,30 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     );
 }
 
-fn row(ui: &mut egui::Ui, theme: &Theme, label: &str) {
-    menu_item(
-        ui,
-        theme,
-        None,
-        label,
-        None,
-        MenuItemVariant::Normal,
-        false,
-        true,
-    );
+/// Tools 메뉴 한 장. `room`은 테두리를 포함한 메뉴가 쓸 수 있는 크기다. 모자라면 본체처럼 잘리고 행을 스크롤한다.
+pub fn tools_card(ui: &mut egui::Ui, theme: &Theme, edge: BoxEdge, room: egui::Vec2) {
+    tools_card_of(ui, theme, edge, room, &BUILTIN, PLUGIN);
 }
 
-/// Tools 메뉴 한 장. WebView 페이지 위 예제가 불투명 가장자리로 다시 쓴다.
-pub fn tools_card(ui: &mut egui::Ui, theme: &Theme, edge: BoxEdge) {
-    // 본체 `tools_menu.rs` 와 같은 계산: 가장 넓은 행을 min..max(테두리 포함)로 제한하고,
-    // 셸 테두리는 바깥에 그리므로 테두리를 뺀 폭을 카드에 준다.
-    let builtin = BUILTIN.map(crate::i18n::t);
-    let outer = fit_menu_width(
-        ui.ctx(),
-        theme,
-        builtin.iter().chain(PLUGIN).copied(),
-        theme.tools_menu_min_width().value(),
-        theme.tools_menu_max_width().value(),
-    );
-    let width = LogicalPx(outer - theme.border_width.value() * 2.0);
-    kit::frame_card_menu_edge(ui, theme, width, edge, |ui| {
-        let ring = theme.popup_content_margin();
-        kit::region_sym(ui, ring, ring, |ui| {
-            for label in builtin {
-                row(ui, theme, label);
-            }
-            menu_separator(ui, theme);
-            for label in PLUGIN {
-                row(ui, theme, label);
-            }
-        });
+/// 내장 도구 `builtin`(i18n 키)과 플러그인 도구 `plugin`만 보이는 Tools 메뉴 한 장.
+/// 크기와 행은 본체와 같은 공용 본문이 그린다. 포인터로 활성 행을 옮겨 볼 수 있다.
+pub fn tools_card_of(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    edge: BoxEdge,
+    room: egui::Vec2,
+    builtin: &[&'static str],
+    plugin: &[&str],
+) {
+    let mut items: Vec<_> = builtin
+        .iter()
+        .map(|key| MenuBodyItem::row(crate::i18n::t(key), true))
+        .collect();
+    items.push(MenuBodyItem::Separator);
+    items.extend(plugin.iter().map(|label| MenuBodyItem::row(label, true)));
+    let body = MenuBody::tools(theme, &items);
+    let size = body.size(ui.ctx(), theme, room);
+    kit::frame_card_menu_edge(ui, theme, LogicalPx(size.x), edge, |ui| {
+        kit::menu_body(ui, theme, &body, size, None);
     });
 }

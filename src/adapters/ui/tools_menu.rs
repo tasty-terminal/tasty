@@ -14,8 +14,7 @@ use crate::state::attach_pending::deferred::{
 };
 use crate::state::command_target::CommandTarget;
 use crate::theme;
-use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{MenuItemVariant, fit_menu_width, menu_item_kbd, menu_separator};
+use tasty_ui_widgets::{MenuBody, MenuBodyItem, MenuBodyRow, MenuMark};
 
 /// Built-in tool entries that are not contributed by any plugin.
 /// `action` 으로 popup / 별도 winit 윈도우 오픈을 구분한다.
@@ -165,83 +164,91 @@ fn open_tool_popup(state: &mut MainViewState, id: &'static str, scope: popup::Po
     );
 }
 
-#[test]
-#[cfg(test)]
-fn tools_skip_blocked_rows_and_require_a_new_press() {
-    let mut nav = ToolSelection::default();
-    let enabled = [true, false, true];
-    for (op, index) in [
-        (Step::Next, 0),
-        (Step::Next, 2),
-        (Step::Next, 2),
-        (Step::Previous, 0),
-        (Step::Previous, 0),
-    ] {
-        nav.update(&enabled, op, false);
-        assert_eq!(nav.index, Some(index));
-    }
-    nav.update(&enabled, Step::Run, true);
-    assert!(!nav.execute);
-    nav.update(&enabled, Step::Run, false);
-    assert!(nav.execute);
+/// 내장 도구의 라벨.
+#[cfg(all(test, feature = "gui"))]
+pub(crate) fn builtin_labels() -> Vec<String> {
+    BUILTIN_TOOLS
+        .iter()
+        .map(|entry| t(entry.label_key).to_owned())
+        .collect()
 }
 
-#[derive(Clone, Copy)]
-enum Step {
-    Next,
-    Previous,
-    Run,
+/// 내장 도구, 구분선, 플러그인 도구 순서의 메뉴 항목. 구분선은 둘 다 있을 때만 둔다.
+/// 실행할 수 없는 도구는 숨기지 않고 비활성으로 둔다.
+struct ToolRows {
+    rows: Vec<ToolRow>,
+    plugins: Vec<ToolItem>,
 }
-fn step(mods: egui::Modifiers, key: egui::Key) -> Option<Step> {
-    use egui::Key::*;
-    match key {
-        Tab if mods == egui::Modifiers::SHIFT => Some(Step::Previous),
-        _ if !mods.is_none() => None,
-        ArrowUp => Some(Step::Previous),
-        ArrowDown | Tab => Some(Step::Next),
-        Enter | Space => Some(Step::Run),
-        _ => None,
+
+struct ToolRow {
+    id: egui::Id,
+    label: String,
+    enabled: bool,
+}
+
+/// 도구의 고유 이름. 메뉴가 열린 동안 목록이 바뀌어도 활성 행과 누른 행을 이 이름으로 다시 찾는다.
+/// 플러그인 항목의 이름은 `<plugin_id>/<tool_id>`라 플러그인끼리 겹치지 않는다.
+#[derive(Hash)]
+enum ToolName<'a> {
+    Builtin(&'a str),
+    Plugin(&'a str),
+}
+
+impl ToolRows {
+    fn new(registry: &ToolRegistry, target: Option<CommandSurfaceTarget>) -> Self {
+        let plugins = registry.visible_items();
+        let rows = BUILTIN_TOOLS
+            .iter()
+            .map(|entry| ToolRow {
+                id: egui::Id::new(ToolName::Builtin(entry.label_key)),
+                label: t(entry.label_key).to_owned(),
+                enabled: true,
+            })
+            .chain(plugins.iter().map(|item| ToolRow {
+                id: egui::Id::new(ToolName::Plugin(&item.key)),
+                label: crate::adapters::ui::label_or_raw_key(&item.label_i18n_key),
+                enabled: tool_action_block(registry, &item.action, target).is_none(),
+            }))
+            .collect();
+        Self { rows, plugins }
     }
-}
-pub(crate) fn keymap(
-    key: crate::adapters::ui::input::key_route::RouteKey,
-    _: Option<&crate::settings::KeybindingSettings>,
-) -> bool {
-    key.key.and_then(|k| step(key.modifiers, k)).is_some()
-}
-#[derive(Clone, Copy, Default)]
-struct ToolSelection {
-    index: Option<usize>,
-    execute: bool,
-    reveal: bool,
-}
-impl ToolSelection {
-    fn update(&mut self, enabled: &[bool], op: Step, repeat: bool) {
-        let next = match op {
-            Step::Run => {
-                if !repeat {
-                    self.execute = true;
-                    self.reveal = true;
-                }
-                return;
-            }
-            Step::Previous => (0..self.index.unwrap_or(enabled.len()))
-                .rev()
-                .find(|&i| enabled[i]),
-            Step::Next => (self.index.map_or(0, |i| i + 1)..enabled.len()).find(|&i| enabled[i]),
-        };
-        self.index = next.or(self.index);
-        self.reveal = true;
+
+    fn items(&self) -> Vec<MenuBodyItem<'_>> {
+        let mut items: Vec<_> = self
+            .rows
+            .iter()
+            .map(|row| {
+                MenuBodyItem::Row(MenuBodyRow {
+                    id: Some(row.id),
+                    label: &row.label,
+                    keys: Vec::new(),
+                    icon: None,
+                    enabled: row.enabled,
+                    tooltip: None,
+                })
+            })
+            .collect();
+        if !self.plugins.is_empty() && !BUILTIN_TOOLS.is_empty() {
+            items.insert(BUILTIN_TOOLS.len(), MenuBodyItem::Separator);
+        }
+        items
     }
-    fn chosen(self, ui: &egui::Ui, i: usize, r: &egui::Response) -> bool {
-        if self.index != Some(i) {
-            return r.clicked();
+
+    /// [`Self::items`]의 `row`번째 행이 고르는 도구.
+    fn choice(&self, row: usize) -> Option<ToolChoice> {
+        if let Some(entry) = BUILTIN_TOOLS.get(row) {
+            return Some(ToolChoice::Builtin(entry.action));
         }
-        let clip = ui.clip_rect();
-        if self.reveal && !clip.contains_rect(r.rect) {
-            r.scroll_to_me(None);
-        }
-        r.clicked() || self.execute && clip.intersect(r.rect).is_positive()
+        let separator = usize::from(!BUILTIN_TOOLS.is_empty());
+        self.plugins
+            .get(row.checked_sub(BUILTIN_TOOLS.len() + separator)?)
+            .cloned()
+            .map(ToolChoice::Plugin)
+    }
+
+    fn size(&self, ctx: &egui::Context, room: egui::Vec2) -> egui::Vec2 {
+        let th = theme::theme();
+        MenuBody::tools(&th, &self.items()).size(ctx, &th, room)
     }
 }
 
@@ -251,103 +258,28 @@ pub(crate) fn draw_tools_menu(
     target: Option<CommandSurfaceTarget>,
     payload: &mut PopupPayload,
     keys: &mut popup::keys::PopupKeys,
-    instance: popup::PopupInstanceId,
 ) -> PopupChoice<ToolChoice> {
     let th = theme::theme();
-    let items = registry.visible_items();
-    let id = ui.id().with(("tools_keyboard", instance.0));
-    let mut enabled = vec![true; BUILTIN_TOOLS.len()];
-    enabled.extend(
-        items
-            .iter()
-            .map(|item| tool_action_block(registry, &item.action, target).is_none()),
-    );
-    let mut selection = ToolSelection {
-        index: ui
-            .data(|d| d.get_temp::<usize>(id))
-            .filter(|&i| enabled.get(i) == Some(&true)),
-        ..Default::default()
+    let rows = ToolRows::new(registry, target);
+    let measured = rows.size(ui.ctx(), super::sidebar::tools::room(ui.ctx()).size());
+    if !matches!(payload, PopupPayload::ToolsMenu { .. }) {
+        *payload = PopupPayload::ToolsMenu {
+            size: egui::Vec2::ZERO,
+            mark: MenuMark::new(ui.ctx()),
+        };
+    }
+    let PopupPayload::ToolsMenu { size, mark } = payload else {
+        return PopupChoice::Stay;
     };
-    for (op, repeat) in
-        keys.take_presses_with_repeat(|m, k, r| step(m, k).map(|op| (op, r)), |_| true)
-    {
-        selection.update(&enabled, op, repeat);
-        if selection.execute {
-            break;
-        }
+    if *size != measured {
+        *size = measured;
+        ui.ctx().request_repaint();
     }
-    ui.data_mut(|d| {
-        if let Some(i) = selection.index {
-            d.insert_temp(id, i)
-        } else {
-            d.remove::<usize>(id)
-        }
-    });
-    // 디자인처럼 행 사이 간격 없이 쌓는다.
-    ui.spacing_mut().item_spacing.y = 0.0;
-
-    // room에 맞춰 줄어든 메뉴는 본문이 세로로 스크롤해 마지막 항목까지 닿는다. 넉넉하면 스크롤 영역을 만들지 않는다.
-    let rows_height = tools_menu_size_for(
-        LogicalPx(0.0),
-        BUILTIN_TOOLS.len(),
-        items.len(),
-        th.menu_item_height(),
-        th.spacing_xs,
-    )
-    .y - popup::content_margin().scaled(2.0).value();
-    let scroll = rows_height > ui.available_height() + 0.5;
-    let gutter = if scroll {
-        ui.spacing().scroll.allocated_width()
-    } else {
-        0.0
-    };
-    *payload = PopupPayload::ToolsMenu {
-        inner_width: measure_inner_width(ui.ctx(), &items, gutter),
-    };
-    if scroll {
-        egui::ScrollArea::vertical()
-            .id_salt("tools_menu_rows")
-            .auto_shrink([false, false])
-            .max_height(ui.available_height())
-            // 행 누름과 다투지 않게 끌어서 스크롤은 끈다.
-            .drag_to_scroll(false)
-            .show(ui, |ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                draw_tools_rows(ui, &th, registry, target, &items, selection)
-            })
-            .inner
-    } else {
-        draw_tools_rows(ui, &th, registry, target, &items, selection)
-    }
-}
-
-/// 내장 행, 구분선, 플러그인 행을 차례로 그리고 고른 항목을 돌려준다.
-fn draw_tools_rows(
-    ui: &mut egui::Ui,
-    th: &theme::Theme,
-    registry: &ToolRegistry,
-    target: Option<CommandSurfaceTarget>,
-    items: &[ToolItem],
-    selection: ToolSelection,
-) -> PopupChoice<ToolChoice> {
-    let mut builtin = None;
-    for (i, entry) in BUILTIN_TOOLS.iter().enumerate() {
-        let resp = row(ui, th, t(entry.label_key), true, selection.index == Some(i));
-        if selection.chosen(ui, i, &resp) {
-            builtin = Some(entry.action);
-        }
-    }
-    if let Some(choice) = builtin {
-        return PopupChoice::Submit(ToolChoice::Builtin(choice));
-    }
-    if !items.is_empty() && !BUILTIN_TOOLS.is_empty() {
-        menu_separator(ui, th);
-    }
-
-    let (clicked, _) = draw_plugin_rows(ui, th, registry, target, items, selection);
-    clicked.map_or(PopupChoice::Stay, |item| {
-        PopupChoice::Submit(ToolChoice::Plugin(item))
-    })
+    let presses = super::menu_keys::take(keys);
+    MenuBody::tools(&th, &rows.items())
+        .show(ui, &th, mark, &presses)
+        .and_then(|row| rows.choice(row))
+        .map_or(PopupChoice::Stay, PopupChoice::Submit)
 }
 
 #[cfg(test)]
@@ -364,89 +296,20 @@ pub(crate) fn draw_for_test(
         target.surface,
         cx.payload,
         &mut cx.keys,
-        cx.instance,
     )
     .finish(|choice| choice.apply(state, engine, &target))
 }
 
-/// 플러그인 항목 행을 그린다. 실행할 수 없는 항목도 그리되 비활성 행으로 그린다.
-/// 누른 실행 가능한 항목과, 그린 행마다 라벨과 응답을 돌려준다.
-fn draw_plugin_rows(
-    ui: &mut egui::Ui,
-    th: &theme::Theme,
-    registry: &ToolRegistry,
-    target: Option<CommandSurfaceTarget>,
-    items: &[ToolItem],
-    selection: ToolSelection,
-) -> (Option<ToolItem>, Vec<(String, egui::Response)>) {
-    let mut clicked: Option<ToolItem> = None;
-    let mut drawn = Vec::with_capacity(items.len());
-    for (offset, item) in items.iter().enumerate() {
-        let i = BUILTIN_TOOLS.len() + offset;
-        let label = crate::adapters::ui::label_or_raw_key(&item.label_i18n_key);
-        let enabled = tool_action_block(registry, &item.action, target).is_none();
-        let response = row(ui, th, &label, enabled, selection.index == Some(i));
-        if enabled && selection.chosen(ui, i, &response) {
-            clicked = Some(item.clone());
-        }
-        drawn.push((label, response));
-    }
-    (clicked, drawn)
+/// 지금 항목으로 잰 메뉴 크기(테두리 제외). `room`은 테두리까지 포함한 메뉴가 쓸 수 있는 크기다.
+pub(crate) fn measure(ctx: &egui::Context, state: &MainViewState, room: egui::Vec2) -> egui::Vec2 {
+    ToolRows::new(&state.tool_registry, None).size(ctx, room)
 }
 
-/// 아이콘·단축키 없는 공용 MenuItem 행. 넘친 라벨은 공용 행이 끝을 줄인다.
-/// 실행할 수 없는 항목은 숨기지 않고 비활성 상태로 그린다.
-fn row(
-    ui: &mut egui::Ui,
-    th: &theme::Theme,
-    label: &str,
-    enabled: bool,
-    active: bool,
-) -> egui::Response {
-    menu_item_kbd(
-        ui,
-        th,
-        None,
-        label,
-        &[],
-        MenuItemVariant::Normal,
-        active,
-        enabled,
-    )
-}
-
-/// 메뉴 셸 안쪽 폭. 내장·플러그인 라벨 중 가장 넓은 것에 맞추고
-/// `tools-menu-min-width`..`tools-menu-max-width`(테두리 포함 폭)로 제한한 뒤 테두리를 뺀다.
-fn measure_inner_width(ctx: &egui::Context, items: &[ToolItem], gutter: f32) -> LogicalPx {
-    let th = theme::theme();
-    let plugin_labels: Vec<String> = items
-        .iter()
-        .map(|i| crate::adapters::ui::label_or_raw_key(&i.label_i18n_key))
-        .collect();
-    let labels = BUILTIN_TOOLS
-        .iter()
-        .map(|e| t(e.label_key))
-        .chain(plugin_labels.iter().map(String::as_str));
-    let outer = fit_menu_width(
-        ctx,
-        &th,
-        labels,
-        th.tools_menu_min_width().value() - gutter,
-        th.tools_menu_max_width().value() - gutter,
-    ) + gutter;
-    LogicalPx(outer - th.border_width.value() * 2.0)
-}
-
-/// 하한 폭의 셸 안쪽 폭. 아직 재지 않았을 때 쓴다.
-fn min_inner_width() -> LogicalPx {
-    let th = theme::theme();
-    LogicalPx(th.tools_menu_min_width().value() - th.border_width.value() * 2.0)
-}
-
-/// 열기 전에 현재 라벨로 폭을 잰 인스턴스 데이터. 첫 프레임부터 내용 폭으로 연다.
+/// 열기 전에 현재 항목으로 크기를 잰 인스턴스 데이터. 첫 프레임부터 내용 크기로 연다. 창 크기로는 줄이지 않는다.
 pub fn measure_on_open(ctx: &egui::Context, state: &MainViewState) -> PopupPayload {
     PopupPayload::ToolsMenu {
-        inner_width: measure_inner_width(ctx, &state.tool_registry.visible_items(), 0.0),
+        size: measure(ctx, state, egui::Vec2::INFINITY),
+        mark: MenuMark::new(ctx),
     }
 }
 
@@ -810,28 +673,7 @@ pub(crate) fn run_deferred_tools(
     notices
 }
 
-/// 본체·플러그인 항목과 구분선 여백을 포함한 메뉴 크기. 행은 간격 없이 쌓고
-/// 구분선은 위아래 `space-xs` 를 차지한다. 타이틀바는 없는 팝업이다.
-fn tools_menu_size_for(
-    width: LogicalPx,
-    builtin_count: usize,
-    plugin_count: usize,
-    row_height: LogicalPx,
-    separator_gap: LogicalPx,
-) -> egui::Vec2 {
-    let total = (builtin_count + plugin_count).max(1);
-    let mut content_h = row_height.scaled(total as f32);
-    if builtin_count > 0 && plugin_count > 0 {
-        content_h += separator_gap.scaled(2.0);
-    }
-    // 행은 간격 없이 붙으므로 위아래 안쪽 여백이 같은 값으로 남도록 여분을 더하지 않는다.
-    egui::vec2(
-        width.value(),
-        (popup::content_margin().scaled(2.0) + content_h).value(),
-    )
-}
-
-/// PopupDef.sizer — 매 프레임 plugin tool registry 의 실제 항목 수로 height 재계산.
+/// PopupDef.sizer — 열 때와 매 프레임 지금 항목으로 잰 크기다.
 pub fn tools_menu_sizer(
     state: &MainViewState,
     _engine: &crate::runtime::engine_read::EngineRead<'_>,
@@ -840,81 +682,91 @@ pub fn tools_menu_sizer(
     tools_menu_size(state, payload)
 }
 
-/// 지금 본체·플러그인 항목으로 잰 메뉴 본문 크기(테두리 제외). 폭은 `payload`의 안쪽 폭이다.
-pub fn tools_menu_size(state: &MainViewState, payload: &PopupPayload) -> egui::Vec2 {
-    let th = theme::theme();
-    let plugin_count = state.tool_registry.visible_items().len();
-    let inner_width = match payload {
-        PopupPayload::ToolsMenu { inner_width } => *inner_width,
-        _ => min_inner_width(),
-    };
-    tools_menu_size_for(
-        inner_width,
-        BUILTIN_TOOLS.len(),
-        plugin_count,
-        th.menu_item_height(),
-        th.spacing_xs,
-    )
+/// `payload`에 잰 메뉴 크기(테두리 제외). 아직 재지 않았으면 기본 크기다.
+pub fn tools_menu_size(_state: &MainViewState, payload: &PopupPayload) -> egui::Vec2 {
+    match payload {
+        PopupPayload::ToolsMenu { size, .. } => *size,
+        _ => tools_menu_default_size(),
+    }
 }
 
-/// 등록 시에는 본체 항목으로 계산하고 렌더링 때 sizer로 갱신한다.
+/// 등록할 때와 아직 재지 않았을 때의 크기. 하한 폭에 본체 항목만 쌓은 높이다.
 pub fn tools_menu_default_size() -> egui::Vec2 {
     let th = theme::theme();
-    tools_menu_size_for(
-        min_inner_width(),
-        BUILTIN_TOOLS.len(),
-        0,
-        th.menu_item_height(),
-        th.spacing_xs,
+    let ring = popup::content_margin().scaled(2.0);
+    let rows = th.menu_item_height().scaled(BUILTIN_TOOLS.len() as f32);
+    egui::vec2(
+        th.tools_menu_min_width().value() - th.border_width.value() * 2.0,
+        (ring + rows).value(),
     )
 }
 
 #[cfg(test)]
-mod size_tests {
+mod row_tests {
     use super::*;
 
-    const W: LogicalPx = LogicalPx(158.0);
-    const ROW: LogicalPx = LogicalPx(28.0);
-    const GAP: LogicalPx = LogicalPx(4.0);
-
+    /// 갤러리의 도구 메뉴 예제가 앱과 같은 내장 항목을 같은 순서로 보인다.
     #[test]
-    fn fits_builtin_only_rows_flush() {
-        let size = tools_menu_size_for(W, 4, 0, ROW, GAP);
-        let needed = popup::content_margin().scaled(2.0) + ROW.scaled(4.0);
-        assert_eq!(
-            LogicalPx(size.y),
-            needed,
-            "rows flush with the same inner margin above and below"
+    fn the_gallery_lists_the_same_built_in_tools() {
+        let gallery =
+            include_str!("../../../crates/tasty-gallery/src/catalog/components/tools_menu.rs");
+        let list = gallery
+            .split_once("const BUILTIN:")
+            .and_then(|(_, rest)| rest.split_once("= ["))
+            .and_then(|(_, rest)| rest.split_once("];"))
+            .expect("the gallery lists its built-in tools")
+            .0;
+        let shown: Vec<_> = list.split('"').skip(1).step_by(2).collect();
+        let app: Vec<_> = BUILTIN_TOOLS.iter().map(|tool| tool.label_key).collect();
+        assert_eq!(shown, app);
+    }
+
+    /// 행 번호는 구분선을 건너 플러그인 도구로 이어진다.
+    #[test]
+    fn a_row_past_the_separator_chooses_its_plugin_tool() {
+        let mut registry = ToolRegistry::default();
+        registry.set_plugin_items(
+            ["one", "two"]
+                .map(|id| {
+                    let event_key = format!("com.example.{id}");
+                    command_item("com.example", id, ToolAction::Event { event_key })
+                })
+                .to_vec(),
         );
-        assert_eq!(size.x, W.value());
+        let rows = ToolRows::new(&registry, None);
+        let n = BUILTIN_TOOLS.len();
+        let plugin = |row| match rows.choice(row) {
+            Some(ToolChoice::Plugin(item)) => Some(item.key),
+            _ => None,
+        };
+        assert_eq!(rows.items().len(), n + 3);
+        assert!(matches!(
+            rows.choice(n - 1),
+            Some(ToolChoice::Builtin(BuiltinAction::Popup(id))) if id == super::super::capture_queue::ID
+        ));
+        assert!(rows.choice(n).is_none(), "the separator chooses nothing");
+        assert_eq!(plugin(n + 1).as_deref(), Some("com.example/one"));
+        assert_eq!(plugin(n + 2).as_deref(), Some("com.example/two"));
+        assert!(rows.choice(n + 3).is_none());
     }
 
+    /// 플러그인 항목의 이름이 내장 항목의 이름과 같은 글자여도 다른 행이다.
     #[test]
-    fn fits_builtin_plus_plugin_with_separator() {
-        let size = tools_menu_size_for(W, 4, 3, ROW, GAP);
-        let needed = popup::content_margin().scaled(2.0) + ROW.scaled(7.0) + GAP.scaled(2.0); // menu_separator = 2·spacing_xs
-        assert_eq!(LogicalPx(size.y), needed);
-    }
-
-    #[test]
-    fn fits_plugin_only_no_separator() {
-        let size = tools_menu_size_for(W, 0, 5, ROW, GAP);
-        let needed = popup::content_margin().scaled(2.0) + ROW.scaled(5.0);
-        assert_eq!(LogicalPx(size.y), needed);
-    }
-
-    #[test]
-    fn empty_does_not_underflow() {
-        let size = tools_menu_size_for(W, 0, 0, ROW, GAP);
-        assert!(LogicalPx(size.y) >= popup::content_margin().scaled(2.0) + ROW);
-    }
-
-    #[test]
-    fn scales_with_ui_scale_1_2() {
-        let row = LogicalPx(28.0 * 1.2);
-        let size = tools_menu_size_for(W, 4, 0, row, LogicalPx(4.0 * 1.2));
-        let needed = popup::content_margin().scaled(2.0) + row.scaled(4.0);
-        assert!(LogicalPx(size.y) >= needed);
+    fn a_plugin_tool_named_like_a_built_in_one_is_another_row() {
+        let label = BUILTIN_TOOLS[0].label_key;
+        let mut item = command_item(
+            "a",
+            "b",
+            ToolAction::Event {
+                event_key: "a.b".into(),
+            },
+        );
+        item.key = label.into();
+        let mut registry = ToolRegistry::default();
+        registry.set_plugin_items(vec![item]);
+        let rows = ToolRows::new(&registry, None).rows;
+        let ids: std::collections::HashSet<_> = rows.iter().map(|row| row.id).collect();
+        assert_eq!(ids.len(), BUILTIN_TOOLS.len() + 1);
     }
 }
 
@@ -1027,30 +879,27 @@ mod block_tests {
             a.label_i18n_key = "tool.surface".into();
             let mut b = item(WINDOW_POPUP);
             b.label_i18n_key = "tool.window".into();
-            let ctx = egui::Context::default();
-            let th = theme::theme();
-            let mut drawn = Vec::new();
-            let _output = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    drawn = draw_plugin_rows(
-                        ui,
-                        &th,
-                        &state.tool_registry,
-                        state.command_surface_target(read),
-                        &[a.clone(), b.clone()],
-                        Default::default(),
-                    )
-                    .1;
-                });
-            });
-            let senses: Vec<(String, bool)> = drawn
-                .iter()
-                .map(|(label, r)| (label.clone(), r.sense.senses_click()))
-                .collect();
+            state.tool_registry.set_plugin_items(vec![a, b]);
+            let rows = |target| {
+                let rows = ToolRows::new(&state.tool_registry, target);
+                rows.rows
+                    .into_iter()
+                    .skip(BUILTIN_TOOLS.len())
+                    .map(|row| (row.label, row.enabled))
+                    .collect::<Vec<_>>()
+            };
+            let target = state.command_surface_target(read);
             assert_eq!(
-                senses,
+                rows(target),
                 vec![
                     ("tool.surface".to_string(), true),
+                    ("tool.window".to_string(), true)
+                ]
+            );
+            assert_eq!(
+                rows(None),
+                vec![
+                    ("tool.surface".to_string(), false),
                     ("tool.window".to_string(), true)
                 ]
             );

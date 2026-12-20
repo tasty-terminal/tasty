@@ -38,6 +38,9 @@
 - 승인 요청 [알림](docs/features/notifications/index.md)은 짧은 간격으로 이어져도 합치지 않고 요청마다 하나씩 남긴다.
 - 플러그인이 `keyboard: none`으로 선언한 [팝업](docs/design/systems/popup.md#plugin-popup-의-실행-중-선언과-열기)은 열거나 눌러도 키보드 포커스를 받지 않는다. 누름·스크롤과 바깥 클릭 닫기는 그대로다. Esc로 닫아야 하거나 키를 받는 팝업은 `keys`나 `text`로 선언한다.
 - `keyboard: none`으로 선언한 플러그인 팝업은 같은 선언의 호스트 팝업처럼 다른 팝업 아래에 그린다. 눌러도 앞으로 오지 않는다. 범위를 덮지 않고(`covers_scope: false`) 바깥 클릭으로 닫히지 않는 팝업은 겹친 WebView를 숨기지 않고 테두리까지 함께 보인다.
+- Tasty가 직접 그리는 [우클릭 메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에서도 Tab과 Shift+Tab으로 항목을 옮길 수 있다.
+- [도구 메뉴](docs/features/tools-menu/index.md)에서 고른 항목이 마우스를 따라가고, 양 끝에서 반대쪽 끝으로 이어진다.
+- Tasty가 직접 그리는 [우클릭 메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)에 아이콘이 있는 항목이 하나라도 있으면 모든 항목의 글자가 같은 자리에서 시작한다.
 
 ### Fixed
 
@@ -87,6 +90,9 @@
 - 로그 폴더나 로그 파일을 만들지 못해 [플러그인](docs/features/plugin-system/index.md)이 시작되지 않을 때 오류에 경로가 나오지 않던 문제를 고쳤다. 이제 오류와 알림에 그 경로와 원인이 나온다.
 - 화면 출력이 멈춘 동안 플러그인의 목록 조회(`surface.list` 등)가 걸려 있으면 화면이 돌아올 때까지 CLI와 다른 [IPC 요청](docs/architecture/ipc-server.md)이 모두 응답하지 않던 문제를 고쳤다.
 - Linux에서 `libxkbcommon-x11`이 없으면 창을 띄우지 못하고 바로 끝나던 문제. deb·rpm은 이 라이브러리를 함께 설치하고 AppImage는 담는다. 그 밖의 설치에서 창을 여는 데 필요한 라이브러리가 없으면 없는 이름과 설치 명령을 안내한다([Linux 디스플레이 백엔드](docs/design/systems/linux-display-backend.md#실행-중에-여는-라이브러리)).
+- [도구 메뉴](docs/features/tools-menu/index.md)에서 Tab을 누르면 포커스가 창의 다른 버튼으로 옮겨 가 메뉴가 키를 더 받지 못할 수 있던 문제를 고쳤다.
+- [도구 메뉴](docs/features/tools-menu/index.md)가 열린 동안 플러그인 항목이 추가되거나 빠지면 고르지 않은 도구가 골라지고 Enter가 그 도구를 실행하던 문제를 고쳤다.
+- Tasty가 직접 그리는 [우클릭 메뉴](docs/dev-guide/context-menu.md#tasty가-직접-그리는-메뉴)가 창 오른쪽·아래 가장자리에서 여백보다 조금 더 가깝게 열리고, 창보다 긴 메뉴가 창 아래 끝에 닿던 문제를 고쳤다.
 
 ### Removed
 

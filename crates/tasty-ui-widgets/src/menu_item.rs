@@ -20,7 +20,8 @@ pub enum MenuItemVariant {
 enum Shortcut<'a> {
     Text(&'a str),
     Keys(&'a [&'a str]),
-    Wrapped(&'a [&'a str]),
+    /// 메뉴 본문의 행. 키캡을 그리고 포인터 호버 색은 쓰지 않는다.
+    Body(&'a MenuRow<'a>),
 }
 
 /// 전체폭 메뉴 행. `active` 면 surface-active 배경(현재 선택). 클릭 응답 반환.
@@ -258,18 +259,13 @@ fn menu_item_inner(
     option: Option<bool>,
 ) -> egui::Response {
     let selected = option == Some(true);
-    let wrapped = if let Some(Shortcut::Wrapped(keys)) = &shortcut {
-        Some(
-            WrappedMenuRow {
-                label,
-                keys,
-                has_icon: icon.is_some(),
-            }
-            .layout(ui.ctx(), theme, ui.available_width()),
-        )
-    } else {
-        None
+    let body = match &shortcut {
+        Some(Shortcut::Body(row)) => Some(*row),
+        _ => None,
     };
+    let wrapped = body
+        .filter(|row| row.wrap)
+        .map(|row| row.layout(ui.ctx(), theme, ui.available_width()));
     let height = wrapped
         .as_ref()
         .map_or(theme.menu_item_height().value(), |(_, h)| *h);
@@ -280,16 +276,25 @@ fn menu_item_inner(
     let icon_glyph = theme.icon_glyph_size_md.value();
     let width = ui.available_width();
 
-    let sense = if enabled {
+    let sense = if enabled && body.is_some() {
+        // 메뉴 본문의 활성 행은 본문이 들고 있다. 행이 egui 포커스를 받으면 다른 팝업의 첫 Tab을 가로챈다.
+        egui::Sense::CLICK
+    } else if enabled {
         egui::Sense::click()
     } else {
         egui::Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), sense);
+    let size = egui::vec2(width, height);
+    let (rect, resp) = if let Some(id) = body.and_then(|row| row.id) {
+        let (_, rect) = ui.allocate_space(size);
+        (rect, ui.interact(rect, id, sense))
+    } else {
+        ui.allocate_exact_size(size, sense)
+    };
     // 옵션 행은 Tab 으로 포커스를 받고 Space/Enter 로 고른다. egui 선택 행처럼 포커스 행을 보이게
     // 키보드 active(surface-active) 채움으로 그린다. 선택 행이라도 채움은 포커스일 때만이다.
     let active = active || (option.is_some() && resp.has_focus());
-    let hovered = wrapped.is_none() && enabled && (force_hover || resp.hovered());
+    let hovered = body.is_none() && enabled && (force_hover || resp.hovered());
     // disabled 항목의 아이콘·라벨·단축키 문구는 opacity 없이 disabled ink를 쓴다.
     let dim = |c: egui::Color32| {
         if enabled {
@@ -336,6 +341,8 @@ fn menu_item_inner(
             egui::vec2(icon_glyph, icon_glyph),
         );
         paint(ui, irect, dim(icon_color));
+    }
+    if icon.is_some() || body.is_some_and(|row| row.icon_slot) {
         x += icon_glyph + gap;
     }
 
@@ -383,7 +390,7 @@ fn menu_item_inner(
             );
             right -= g.rect.width() + gap;
         }
-        Some(Shortcut::Keys(keys) | Shortcut::Wrapped(keys)) if !keys.is_empty() => {
+        Some(Shortcut::Keys(keys) | Shortcut::Body(&MenuRow { keys, .. })) if !keys.is_empty() => {
             let parts: Vec<crate::KbdKey<'_>> =
                 keys.iter().map(|k| crate::KbdKey::Text(k)).collect();
             let key_ink = (!enabled).then(|| theme.state_disabled_fg().to_egui());
@@ -419,33 +426,6 @@ fn menu_item_inner(
     resp
 }
 
-/// 아이콘·단축키 없는 메뉴 행을 내용 폭에 맞춘 메뉴의 border-box 폭.
-/// 가장 넓은 라벨 + 행 패딩(`menu-item-padding-x`) 양쪽 + 안쪽 고리(`popup-content-margin`) 양쪽
-/// + 테두리 양쪽을 `min`..`max` 로 제한한다. 상한에 걸린 라벨은 [`menu_label_galley`] 가 끝을 줄인다.
-pub fn fit_menu_width<'a>(
-    ctx: &egui::Context,
-    theme: &Theme,
-    labels: impl IntoIterator<Item = &'a str>,
-    min: f32,
-    max: f32,
-) -> f32 {
-    let font = egui::FontId::proportional(theme.font_size_body.value());
-    let widest = ctx.fonts(|f| {
-        labels
-            .into_iter()
-            .map(|l| {
-                f.layout_no_wrap(l.to_owned(), font.clone(), egui::Color32::PLACEHOLDER)
-                    .rect
-                    .width()
-            })
-            .fold(0.0_f32, f32::max)
-    });
-    let chrome = theme.menu_item_padding_x().value() * 2.0
-        + theme.popup_content_margin().value() * 2.0
-        + theme.border_width.value() * 2.0;
-    (widest.ceil() + chrome).clamp(min, max.max(min))
-}
-
 /// 한 줄 메뉴 라벨. `max_width` 를 넘으면 끝을 말줄임표로 줄인다.
 pub fn menu_label_galley(
     ui: &egui::Ui,
@@ -477,17 +457,24 @@ pub fn menu_separator(ui: &mut egui::Ui, theme: &Theme) {
     ui.add_space(xs);
 }
 
-/// 화면 폭에 맞춰 라벨을 여러 줄로 표시하는 메뉴 행. 측정과 그리기가 같은 열 폭을 쓴다.
-pub struct WrappedMenuRow<'a> {
-    pub label: &'a str,
-    pub keys: &'a [&'a str],
-    pub has_icon: bool,
+/// 메뉴 본문([`crate::MenuBody`])의 행. 측정과 그리기가 같은 열 폭을 쓴다.
+pub(crate) struct MenuRow<'a> {
+    /// 행 위젯의 id. 없으면 그린 순서로 정해진다.
+    pub(crate) id: Option<egui::Id>,
+    pub(crate) label: &'a str,
+    pub(crate) keys: &'a [&'a str],
+    /// 라벨 앞에 아이콘 자리를 둔다.
+    pub(crate) icon_slot: bool,
+    /// 폭을 넘는 라벨을 다음 줄로 넘긴다. 거짓이면 한 줄에서 끝을 줄인다.
+    pub(crate) wrap: bool,
 }
-impl WrappedMenuRow<'_> {
+
+impl MenuRow<'_> {
+    /// 라벨을 뺀 나머지 폭.
     fn fixed_width(&self, ctx: &egui::Context, th: &Theme) -> f32 {
         let gap = th.spacing_sm.value();
         let mut w = th.menu_item_padding_x().value() * 2.;
-        if self.has_icon {
+        if self.icon_slot {
             w += th.icon_glyph_size_md.value() + gap;
         }
         if !self.keys.is_empty() {
@@ -496,6 +483,7 @@ impl WrappedMenuRow<'_> {
         }
         w
     }
+
     fn layout(
         &self,
         ctx: &egui::Context,
@@ -518,13 +506,21 @@ impl WrappedMenuRow<'_> {
         };
         (g, h.max(th.menu_item_height().value()))
     }
-    pub fn natural_width(&self, ctx: &egui::Context, th: &Theme) -> f32 {
+
+    /// 라벨을 한 줄에 모두 보이는 폭.
+    pub(crate) fn natural_width(&self, ctx: &egui::Context, th: &Theme) -> f32 {
         self.layout(ctx, th, f32::INFINITY).0.size().x.ceil() + self.fixed_width(ctx, th)
     }
-    pub fn height(&self, ctx: &egui::Context, th: &Theme, width: f32) -> f32 {
-        self.layout(ctx, th, width).1
+
+    pub(crate) fn height(&self, ctx: &egui::Context, th: &Theme, width: f32) -> f32 {
+        if self.wrap {
+            self.layout(ctx, th, width).1
+        } else {
+            th.menu_item_height().value()
+        }
     }
-    pub fn show(
+
+    pub(crate) fn show(
         &self,
         ui: &mut egui::Ui,
         th: &Theme,
@@ -537,7 +533,7 @@ impl WrappedMenuRow<'_> {
             th,
             icon,
             self.label,
-            Some(Shortcut::Wrapped(self.keys)),
+            Some(Shortcut::Body(self)),
             MenuItemVariant::Normal,
             active,
             enabled,
@@ -547,11 +543,10 @@ impl WrappedMenuRow<'_> {
     }
 }
 
-/// 내용 폭 메뉴가 가장 넓은 라벨에 행 패딩·안쪽 고리·테두리를 더해 하한·상한으로 제한하는지,
-/// 상한에 걸린 라벨의 끝이 줄어드는지 검사한다.
+/// 폭을 넘는 라벨의 끝이 줄어드는지, 행의 호버·선택 모습이 맞는지 검사한다.
 #[cfg(test)]
-mod fit_width_tests {
-    use super::{fit_menu_width, menu_label_galley};
+mod row_tests {
+    use super::menu_label_galley;
     use egui::RawInput;
     use tasty_type_appearance::theme::Theme;
 
@@ -587,34 +582,6 @@ mod fit_width_tests {
             drop(frame);
         }
         out.expect("frame ran")
-    }
-
-    #[test]
-    fn menu_width_is_the_widest_row_clamped_between_min_and_max() {
-        let th = theme();
-        let (min, max) = (
-            th.tools_menu_min_width().value(),
-            th.tools_menu_max_width().value(),
-        );
-        let chrome = th.menu_item_padding_x().value() * 2.0
-            + th.popup_content_margin().value() * 2.0
-            + th.border_width.value() * 2.0;
-        let (short, mid_label, mid, long) = with_ui(|ctx, _| {
-            let mid_label = "Remote connections… extra";
-            (
-                fit_menu_width(ctx, &th, ["Git", "Presets"], min, max),
-                label_width(ctx, &th, mid_label),
-                fit_menu_width(ctx, &th, ["Git", mid_label], min, max),
-                fit_menu_width(ctx, &th, ["Git", LONG], min, max),
-            )
-        });
-        assert_eq!(short, min);
-        assert!(
-            mid_label.ceil() + chrome > min && mid_label.ceil() + chrome < max,
-            "{mid_label} + {chrome} not in ({min}, {max})"
-        );
-        assert_eq!(mid, mid_label.ceil() + chrome);
-        assert_eq!(long, max);
     }
 
     /// 공용 행이 남은 폭보다 넓은 라벨을 잘라 내지 않고 끝을 말줄임표로 줄여 행 안에 그리는지 검사한다.

@@ -82,6 +82,7 @@ mod label_font;
 mod language_select;
 mod listctrl;
 mod mac_permissions;
+mod menu_body;
 mod menu_item;
 mod move_source;
 mod multi_select;
@@ -329,10 +330,12 @@ pub use listctrl::{ListCtrl, ListCtrlItem, ListCtrlOutput, ListCtrlTrailing};
 pub use mac_permissions::{
     MacPermissionsOutput, MacPermissionsView, PermRow, PermState, mac_permissions,
 };
+pub use menu_body::{
+    MenuBody, MenuBodyItem, MenuBodyRow, MenuIconPainter, MenuMark, MenuPress, MenuStep,
+};
 pub use menu_item::{
-    MenuItemVariant, WrappedMenuRow, fit_menu_width, menu_item, menu_item_kbd,
-    menu_item_kbd_with_hover, menu_item_with_hover, menu_label_galley, menu_option,
-    menu_option_icon, menu_option_value, menu_separator,
+    MenuItemVariant, menu_item, menu_item_kbd, menu_item_kbd_with_hover, menu_item_with_hover,
+    menu_label_galley, menu_option, menu_option_icon, menu_option_value, menu_separator,
 };
 pub use move_source::{move_source_glyph_size, paint_move_source_glyph, paint_move_source_ring};
 pub use multi_select::{
