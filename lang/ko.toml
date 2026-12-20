@@ -39,6 +39,12 @@ title = "Tasty를 시작하지 못했습니다"
 body = "터미널을 열기 전, 첫 윈도우를 준비하는 중에 멈췄습니다. 자세한 내용: {}"
 hint = "Tasty를 다시 실행하세요. 계속 반복되면 데이터 폴더(TASTY_HOME, 기본값 ~/.tasty)를 사용할 수 있는지 확인하고 ~/.tasty/debug.log를 확인하세요."
 
+[boot.missing_libraries]
+title = "필요한 시스템 라이브러리가 없습니다"
+body = "다음 공유 라이브러리가 설치되어 있지 않아 윈도우를 열 수 없습니다: {}"
+hint_install = "설치한 뒤 Tasty를 다시 실행하세요: {}"
+hint = "배포판의 패키지 관리자로 이 라이브러리를 제공하는 패키지를 설치한 뒤 Tasty를 다시 실행하세요."
+
 [boot.engine_error]
 title = "터미널을 시작할 수 없음"
 body = "터미널을 시작하지 못했습니다. 자세한 내용: {}"

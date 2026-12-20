@@ -142,7 +142,10 @@ impl DisplayEnv {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::configure;
+mod libraries;
+
+#[cfg(target_os = "linux")]
+pub(crate) use linux::{configure, missing_library_info};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -154,6 +157,7 @@ mod linux {
     use winit::platform::x11::EventLoopBuilderExtX11;
     use x11rb::rust_connection::RustConnection;
 
+    use super::libraries::{self, Backend, Library};
     use super::{DisplayEnv, StartBackend, StartDisplay};
     use crate::AppEvent;
 
@@ -185,6 +189,55 @@ mod linux {
             (false, true) => (Choice::Wayland, None),
             (false, false) => (Choice::Unset, None),
         }
+    }
+
+    /// 고른 백엔드의 이벤트 루프가 여는 라이브러리가 없을 때의 처리.
+    #[derive(Debug, PartialEq, Eq)]
+    struct Shortfall {
+        libraries: Vec<&'static Library>,
+        /// Wayland 이벤트 루프로 안내 화면을 띄울 수 있다. 아니면 창을 만들 방법이 없다.
+        screen: bool,
+    }
+
+    /// 안내 화면을 띄울 라이브러리 부족. 이벤트 루프는 한 번만 만들어지므로 첫 값만 남긴다.
+    static SHORTFALL: std::sync::OnceLock<Vec<&'static Library>> = std::sync::OnceLock::new();
+
+    /// 시작을 막은 라이브러리 부족의 안내 문구. 부족이 없으면 `None`이다.
+    pub(crate) fn missing_library_info() -> Option<crate::gpu::BootErrorInfo> {
+        SHORTFALL
+            .get()
+            .map(|lacking| libraries::error_info(lacking))
+    }
+
+    /// 고른 백엔드의 라이브러리가 모두 열리면 그대로 둔다. X11 쪽이 없고 Wayland 쪽이 열리면
+    /// 안내 화면을 띄울 수 있게 Wayland로 바꾼다. X 연결은 쓰지 않으므로 닫는다.
+    fn settle<P>(
+        choice: Choice,
+        connection: Option<P>,
+        env: DisplayEnv,
+        missing: impl Fn(Backend) -> Vec<&'static Library>,
+    ) -> (Choice, Option<P>, Option<Shortfall>) {
+        let backend = match &choice {
+            Choice::X11 => Backend::X11,
+            Choice::WaylandFallback(_) | Choice::Wayland => Backend::Wayland,
+            Choice::Unset => return (choice, connection, None),
+        };
+        let lacking = missing(backend);
+        if lacking.is_empty() {
+            return (choice, connection, None);
+        }
+        if backend == Backend::X11 && env.wayland && missing(Backend::Wayland).is_empty() {
+            let shortfall = Shortfall {
+                libraries: lacking,
+                screen: true,
+            };
+            return (Choice::Wayland, None, Some(shortfall));
+        }
+        let shortfall = Shortfall {
+            libraries: lacking,
+            screen: false,
+        };
+        (choice, connection, Some(shortfall))
     }
 
     /// 연결이 멎어도 시작이 멈추지 않도록 별도 스레드에서 연결한다. 시간을 넘긴 스레드는 버린다.
@@ -219,11 +272,26 @@ mod linux {
 
     /// 빌더와 GDK의 백엔드를 고정한다. 돌려준 연결은 `build()`가 끝날 때까지 들고 있는다.
     /// 컴포지터는 클라이언트가 없는 XWayland를 내릴 수 있어, 시험과 winit 연결 사이가 비면 안 된다.
-    pub(crate) fn configure(builder: &mut EventLoopBuilder<AppEvent>) -> Option<RustConnection> {
+    ///
+    /// 고른 백엔드의 이벤트 루프가 여는 라이브러리가 없으면 Wayland로 안내 화면을 띄우게 하고
+    /// (`missing_library_info`), 그것도 안 되면 없는 이름과 설치 방법을 오류로 돌려준다.
+    pub(crate) fn configure(
+        builder: &mut EventLoopBuilder<AppEvent>,
+    ) -> anyhow::Result<Option<RustConnection>> {
         let env = DisplayEnv::current();
         let started = Instant::now();
         let (choice, connection) =
             choose(env, || with_timeout(X_PROBE_TIMEOUT, || connect_x(None)));
+        let (choice, connection, shortfall) = settle(choice, connection, env, libraries::missing);
+        if let Some(shortfall) = shortfall {
+            if !shortfall.screen {
+                let info = libraries::error_info(&shortfall.libraries);
+                anyhow::bail!("{}\n{}\n{}", info.title, info.body, info.hint);
+            }
+            if SHORTFALL.set(shortfall.libraries).is_err() {
+                tracing::debug!("missing display libraries already recorded");
+            }
+        }
         apply(builder, &choice);
         log_choice(&choice, env, started.elapsed());
         super::record_start(StartDisplay {
@@ -232,7 +300,7 @@ mod linux {
                 std::env::var_os("GDK_BACKEND").as_deref(),
             ),
         });
-        connection
+        Ok(connection)
     }
 
     fn start_backend(choice: &Choice) -> StartBackend {
@@ -313,6 +381,65 @@ mod linux {
             assert_eq!(choose(env(true, false), unreachable).0, Choice::X11);
             assert_eq!(choose(env(false, true), unreachable).0, Choice::Wayland);
             assert_eq!(choose(env(false, false), unreachable).0, Choice::Unset);
+        }
+
+        /// X11 라이브러리만 없는 시스템.
+        fn lacks_x11(backend: Backend) -> Vec<&'static Library> {
+            match backend {
+                Backend::X11 => libraries::all(Backend::X11),
+                Backend::Wayland => Vec::new(),
+            }
+        }
+
+        fn lacks_all(backend: Backend) -> Vec<&'static Library> {
+            libraries::all(backend)
+        }
+
+        #[test]
+        fn a_choice_whose_libraries_load_is_kept() {
+            let (choice, connection, shortfall) =
+                settle(Choice::X11, Some(7), env(true, true), |_| Vec::new());
+            assert_eq!(
+                (choice, connection, shortfall),
+                (Choice::X11, Some(7), None)
+            );
+        }
+
+        #[test]
+        fn missing_x11_libraries_move_the_notice_to_wayland() {
+            let (choice, connection, shortfall) =
+                settle(Choice::X11, Some(7), env(true, true), lacks_x11);
+            assert_eq!((choice, connection), (Choice::Wayland, None));
+            let shortfall = shortfall.expect("shortfall");
+            assert!(shortfall.screen);
+            assert_eq!(shortfall.libraries, lacks_all(Backend::X11));
+        }
+
+        #[test]
+        fn without_a_usable_wayland_there_is_no_screen() {
+            for (env, missing) in [
+                (
+                    env(true, false),
+                    lacks_x11 as fn(Backend) -> Vec<&'static Library>,
+                ),
+                (env(true, true), lacks_all),
+            ] {
+                let (choice, connection, shortfall) = settle(Choice::X11, Some(7), env, missing);
+                assert_eq!((choice, connection), (Choice::X11, Some(7)));
+                assert!(!shortfall.expect("shortfall").screen);
+            }
+            let (choice, _, shortfall) =
+                settle(Choice::Wayland, None::<()>, env(false, true), lacks_all);
+            assert_eq!(choice, Choice::Wayland);
+            assert!(!shortfall.expect("shortfall").screen);
+        }
+
+        #[test]
+        fn no_display_server_is_left_to_winit() {
+            let unreachable = |_| -> Vec<&'static Library> { panic!("must not probe") };
+            let (choice, _, shortfall) =
+                settle(Choice::Unset, None::<()>, env(false, false), unreachable);
+            assert_eq!((choice, shortfall), (Choice::Unset, None));
         }
 
         #[test]

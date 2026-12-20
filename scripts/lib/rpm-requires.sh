@@ -135,16 +135,16 @@ rpm_expected_requires() {
     return "$rc"
 }
 
-# Cargo.toml의 [package.metadata.generate-rpm.requires] 이름을 출력한다. 값은 "*"만 지원한다(버전 조건은
-# 이 대조가 표현하지 못한다). 표가 비었거나 다른 값이 있으면 1.
+# Cargo.toml의 [package.metadata.generate-rpm.requires] 이름을 출력한다. 키는 패키지 이름이거나 따옴표로 감싼
+# capability("libfoo.so.0()(64bit)")다. 값은 "*"만 지원한다(버전 조건은 이 대조가 표현하지 못한다). 표가 비었거나 다른 값이 있으면 1.
 rpm_manual_requires() {
     LC_ALL=C awk '
         /^\[/ { intable = ($0 == "[package.metadata.generate-rpm.requires]"); next }
         !intable || /^[[:space:]]*(#|$)/ { next }
         {
             line = $0
-            if (match(line, /^[[:space:]]*[A-Za-z0-9_.+-]+[[:space:]]*=[[:space:]]*"\*"[[:space:]]*$/)) {
-                sub(/^[[:space:]]*/, "", line); sub(/[[:space:]]*=.*/, "", line); print line; n++
+            if (match(line, /^[[:space:]]*([A-Za-z0-9_.+-]+|"[A-Za-z0-9_.+()-]+")[[:space:]]*=[[:space:]]*"\*"[[:space:]]*$/)) {
+                sub(/^[[:space:]]*/, "", line); sub(/[[:space:]]*=.*/, "", line); gsub(/"/, "", line); print line; n++
             } else {
                 print "Error: unsupported rpm requires entry in Cargo.toml (only name = \"*\"): " $0 > "/dev/stderr"; bad = 1
             }

@@ -208,6 +208,7 @@ write_launcher() {
 cat > "$1/tasty" <<'WRAPPER_EOF'
 #!/usr/bin/env bash
 # 실행 전에 ldd에서 누락된 공유 라이브러리를 찾는다. ldd가 없거나 검사 실패 시에도 실행을 시도한다.
+# 링크하지 않고 실행 중에 여는 라이브러리는 ldd에 나오지 않는다. 그것은 tasty.bin이 창을 만들기 전에 확인한다.
 set -euo pipefail
 # ~/.local/bin 같은 곳의 링크로 실행해도 원래 설치 폴더의 tasty.bin을 찾도록 링크를 끝까지 푼다.
 SELF="${BASH_SOURCE[0]}"
@@ -222,20 +223,31 @@ BIN="$HERE/tasty.bin"
 if command -v ldd &>/dev/null; then
     MISSING=$(ldd "$BIN" 2>/dev/null | awk '/not found/ {print $1}' || true)
     if [[ -n "$MISSING" ]]; then
-        echo "Error: tasty is missing required shared libraries:" >&2
-        echo "$MISSING" | sed 's/^/  /' >&2
-        echo "" >&2
-        echo "Find the package that provides each library with your distro's tools:" >&2
+        MESSAGE="Error: tasty is missing required shared libraries:
+$(echo "$MISSING" | sed 's/^/  /')
+
+Find the package that provides each library with your distro's tools:"
         if command -v apt-get &>/dev/null; then
-            echo "  apt-file search <library-name>   (may need: sudo apt install apt-file && sudo apt-file update)" >&2
+            MESSAGE+=$'\n'"  apt-file search <library-name>   (may need: sudo apt install apt-file && sudo apt-file update)"
         elif command -v dnf &>/dev/null; then
-            echo "  dnf provides '*/<library-name>'" >&2
+            MESSAGE+=$'\n'"  dnf provides '*/<library-name>'"
         elif command -v zypper &>/dev/null; then
-            echo "  zypper what-provides <library-name>" >&2
+            MESSAGE+=$'\n'"  zypper what-provides <library-name>"
         elif command -v pacman &>/dev/null; then
-            echo "  pacman -F <library-name>" >&2
+            MESSAGE+=$'\n'"  pacman -F <library-name>"
         fi
-        echo "See docs/installation.md for the known dependency list." >&2
+        MESSAGE+=$'\n'"See docs/installation.md for the known dependency list."
+        echo "$MESSAGE" >&2
+        # 데스크톱 항목처럼 터미널 없이 실행하면 stderr가 보이지 않는다. 표시 서버가 있으면 같은 문구를 화면에 띄운다.
+        if [[ ! -t 2 && -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
+            if command -v zenity &>/dev/null; then
+                zenity --error --no-wrap --title="Tasty" --text="$MESSAGE" || true
+            elif command -v kdialog &>/dev/null; then
+                kdialog --title "Tasty" --error "$MESSAGE" || true
+            elif command -v notify-send &>/dev/null; then
+                notify-send "Tasty" "$MESSAGE" || true
+            fi
+        fi
         exit 1
     fi
 fi
@@ -303,10 +315,19 @@ if [[ "$PROFILE" != "debug" ]]; then
     mkdir -p "$APPDIR/usr/bin"
     stage_plugins "$APPDIR/usr/bin/plugins"
     stage_notice "$APPDIR/usr/share/licenses/tasty"
+    # winit은 libxkbcommon-x11을 링크하지 않고 실행 중에 열어 linuxdeploy의 ELF 의존 분석에 나오지 않는다. 직접 넣는다.
+    # awk를 일찍 끝내면 pipefail에서 ldconfig가 SIGPIPE로 실패할 수 있어 끝까지 읽는다.
+    XKB_X11_LIB=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p | awk '$1 == "libxkbcommon-x11.so.0" && !seen++ { print $NF }')
+    [[ -n "$XKB_X11_LIB" && -f "$XKB_X11_LIB" ]] || {
+        echo "Error: libxkbcommon-x11.so.0 not found on this machine; the AppImage bundles it." >&2
+        echo "  Debian/Ubuntu: sudo apt install libxkbcommon-x11-0   Fedora: sudo dnf install libxkbcommon-x11" >&2
+        exit 1
+    }
     # linuxdeploy는 AppDir의 ELF마다 인자 없는 strip을 실행해 함수 이름 표를 지운다. NO_STRIP으로 끈다.
     NO_STRIP=1 VERSION="$VERSION" OUTPUT="$APPIMAGE_NAME" linuxdeploy \
         --appdir "$APPDIR" \
         --executable "target/$PROFILE/tasty" \
+        --library "$XKB_X11_LIB" \
         --desktop-file assets/linux/tasty.desktop \
         --icon-file assets/icons/icon_256.png \
         --icon-filename tasty \
@@ -510,6 +531,10 @@ if [[ -n "$APPIMAGE_FILE" ]]; then
     verify_notice_tree "$payload/share/licenses/tasty" "$APPIMAGE_FILE" || exit 1
     verify_bundled_plugin_tree "$payload/bin/plugins" "$APPIMAGE_FILE" || exit 1
     verify_symbol_table "$payload/bin/tasty" "$APPIMAGE_FILE" || exit 1
+    [[ -e "$payload/lib/libxkbcommon-x11.so.0" ]] || {
+        echo "Error: libxkbcommon-x11.so.0 is not bundled in $APPIMAGE_FILE" >&2
+        exit 1
+    }
     rm -rf "$VERIFY_TMP"
 fi
 

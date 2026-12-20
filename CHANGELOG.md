@@ -86,6 +86,7 @@
 - 플러그인 파일을 바꾸는 다른 작업이 없는데도 [플러그인](docs/features/plugin-system/index.md) 설치·제거·실행이 잠금 오류로 가끔 실패하던 문제를 고쳤다. 같은 순간에 다른 프로그램을 시작하면 이미 놓은 잠금이 잠깐 남아 있었다.
 - 로그 폴더나 로그 파일을 만들지 못해 [플러그인](docs/features/plugin-system/index.md)이 시작되지 않을 때 오류에 경로가 나오지 않던 문제를 고쳤다. 이제 오류와 알림에 그 경로와 원인이 나온다.
 - 화면 출력이 멈춘 동안 플러그인의 목록 조회(`surface.list` 등)가 걸려 있으면 화면이 돌아올 때까지 CLI와 다른 [IPC 요청](docs/architecture/ipc-server.md)이 모두 응답하지 않던 문제를 고쳤다.
+- Linux에서 `libxkbcommon-x11`이 없으면 창을 띄우지 못하고 바로 끝나던 문제. deb·rpm은 이 라이브러리를 함께 설치하고 AppImage는 담는다. 그 밖의 설치에서 창을 여는 데 필요한 라이브러리가 없으면 없는 이름과 설치 명령을 안내한다([Linux 디스플레이 백엔드](docs/design/systems/linux-display-backend.md#실행-중에-여는-라이브러리)).
 
 ### Removed
 

@@ -524,7 +524,10 @@ fn manual_requires_come_from_cargo_toml_and_accept_only_any_version() {
         &format!("rpm_manual_requires '{}'", manifest.display()),
     );
     assert_eq!(rc, 0, "{err}");
-    assert_eq!(lines(&out), ["freetype", "fontconfig"]);
+    assert_eq!(
+        lines(&out),
+        ["freetype", "fontconfig", "libxkbcommon-x11.so.0()(64bit)"]
+    );
 
     let versioned =
         "[package.metadata.generate-rpm.requires]\nfreetype = \"*\"\nfontconfig = \">= 2.14\"\n";

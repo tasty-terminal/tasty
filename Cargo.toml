@@ -58,7 +58,9 @@ Tasty is a cross-platform GPU-accelerated terminal emulator with first-class
 support for AI coding agents. Built on wgpu (Vulkan/DX12/Metal) and winit,
 it exposes both an IPC API and a CLI surface so agents can drive the
 terminal programmatically alongside human use."""
-depends = "$auto, libfreetype6, libfontconfig1"
+# winit은 libxkbcommon-x11을 링크하지 않고 실행 중에 열어 $auto가 찾지 못한다. 없으면 X11 창을 열지 못하고,
+# 실행 중에 여는 나머지 X11·Wayland 라이브러리와 달리 GTK·WebKitGTK 패키지가 끌어오지도 않는다.
+depends = "$auto, libfreetype6, libfontconfig1, libxkbcommon-x11-0"
 # Vulkan은 동적 로딩하므로 $auto의 ELF 의존성 검사로 찾지 못한다.
 # 다른 GPU 백엔드를 사용할 수 있어 필수 의존성 대신 권장 패키지로 둔다.
 recommends = "libvulkan1"
@@ -113,6 +115,9 @@ assets = [
 [package.metadata.generate-rpm.requires]
 freetype = "*"
 fontconfig = "*"
+# Debian의 libxkbcommon-x11-0과 같다. 실행 중에 열어 자동 Requires에 나오지 않는다. 패키지 이름이 배포판마다
+# 달라(Fedora libxkbcommon-x11, openSUSE libxkbcommon-x11-0) soname capability로 요구한다.
+"libxkbcommon-x11.so.0()(64bit)" = "*"
 
 # Debian의 libvulkan1과 같은 동적 로딩용 권장 의존성이다.
 # tray-icon은 AppIndicator를 링크하지 않고 실행 중에 열어서 자동 Requires에 나오지 않는다. 패키지 이름이 배포판마다

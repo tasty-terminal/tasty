@@ -39,6 +39,12 @@ title = "Tasty could not start"
 body = "Tasty stopped while preparing its first window, before any terminal was opened. Details: {}"
 hint = "Start Tasty again. If it keeps happening, check that the data folder (TASTY_HOME, or ~/.tasty by default) is available and see ~/.tasty/debug.log."
 
+[boot.missing_libraries]
+title = "A required system library is missing"
+body = "Tasty cannot open its window because these shared libraries are not installed: {}"
+hint_install = "Install them and start Tasty again: {}"
+hint = "Install the packages that provide them with your distribution's package manager, then start Tasty again."
+
 [boot.engine_error]
 title = "Could not start the terminal"
 body = "Tasty could not start a terminal. Details: {}"

@@ -39,6 +39,12 @@ title = "Tasty 无法启动"
 body = "Tasty 在准备第一个窗口时停止，尚未打开任何终端。详情：{}"
 hint = "请重新启动 Tasty。如果问题持续出现，请检查数据文件夹（TASTY_HOME，默认为 ~/.tasty）是否可用，并查看 ~/.tasty/debug.log。"
 
+[boot.missing_libraries]
+title = "缺少必需的系统库"
+body = "未安装以下共享库，无法打开窗口：{}"
+hint_install = "请安装后重新启动 Tasty：{}"
+hint = "请使用发行版的包管理器安装提供这些库的软件包，然后重新启动 Tasty。"
+
 [boot.engine_error]
 title = "无法启动终端"
 body = "Tasty 无法启动终端。详情：{}"

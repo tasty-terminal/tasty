@@ -190,6 +190,13 @@ fn run_gui(
     tasty_terminal::disk_scrollback::spawn_orphan_reclaim();
 
     let (event_loop, proxy) = event_loop::build()?;
+    // X11 이벤트 루프가 여는 라이브러리가 없어 Wayland로 만든 루프다. 터미널을 열지 않고 안내만 띄운다.
+    #[cfg(target_os = "linux")]
+    if let Some(info) = display_backend::missing_library_info() {
+        let code = home_in_use::run_screen_on(event_loop, proxy, info);
+        single_instance::instance_file::remove_owned();
+        return code;
+    }
     // run_app consumes the event loop; shared GPU teardown can outlive every Window.
     // Declare this before App so errors and unwinding also drop GPU owners first.
     #[cfg(target_os = "linux")]

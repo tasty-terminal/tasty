@@ -20,11 +20,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # build-linux.sh와 gui 빌드가 쓰는 개발 패키지, rpm Requires 생성·산출물 검사 도구.
+# libxkbcommon-x11-0은 build-linux.sh가 AppImage에 넣는 실행 중 로드 라이브러리다.
 APT_PACKAGES=(
     cmake pkg-config file
     libfreetype-dev libfontconfig1-dev
     libgtk-3-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev
     libxdo-dev zlib1g-dev libdbus-1-dev libsqlite3-dev libwayland-dev libxkbcommon-dev
+    libxkbcommon-x11-0
     rpm cpio binutils python3
 )
 RUSTUP_VERSION=1.29.0

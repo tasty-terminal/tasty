@@ -47,10 +47,13 @@ chmod +x Tasty-{ver}-x86_64.AppImage && ./Tasty-{ver}-x86_64.AppImage
 tar -xzf tasty-{ver}-linux-x64.tar.gz && ./tasty-linux-x64/tasty
 ```
 
-- `.deb`/`.rpm`: `tasty` 가 PATH 등록 + 데스크톱 메뉴 아이콘 등록. 의존성은 패키지 메타데이터(`libfreetype6`/`libfontconfig1`/`libgtk-3`/`libwebkit2gtk-4.1` 등)로 자동 분석. GPU 가속(Vulkan)은 `libvulkan1`/`vulkan-loader` 를 Recommends 로만 요구 — 없어도 설치·실행은 되고 소프트웨어 렌더러로 fallback 한다. 데스크톱 항목은 `StartupNotify=true` 라 실행기가 활성화 토큰을 넘긴다.
-- `.AppImage`: 실행에 쓰는 라이브러리 일부를 번들하고 glibc는 시스템 것을 쓴다. 데스크톱 메뉴 등록은 수동(`appimaged` 또는 `.desktop` 을 `~/.local/share/applications/`).
+- `.deb`/`.rpm`: `tasty` 가 PATH 등록 + 데스크톱 메뉴 아이콘 등록. 의존성은 패키지 메타데이터(`libfreetype6`/`libfontconfig1`/`libgtk-3`/`libwebkit2gtk-4.1` 등)로 자동 분석. 링크하지 않고 실행 중에 여는 `libxkbcommon-x11`은 자동 분석에 나오지 않아 필수 의존성으로 따로 선언한다. GPU 가속(Vulkan)은 `libvulkan1`/`vulkan-loader` 를 Recommends 로만 요구 — 없어도 설치·실행은 되고 소프트웨어 렌더러로 fallback 한다. 데스크톱 항목은 `StartupNotify=true` 라 실행기가 활성화 토큰을 넘긴다.
+- `.AppImage`: 실행에 쓰는 라이브러리 일부를 번들하고 glibc는 시스템 것을 쓴다. 실행 중에 여는 `libxkbcommon-x11`도 담는다. 데스크톱 메뉴 등록은 수동(`appimaged` 또는 `.desktop` 을 `~/.local/share/applications/`).
 - `.tar.gz`: PATH·메뉴 등록 사용자 직접. 편한 등록을 원하면 `.deb`/`.rpm`/`.AppImage` 권장. 필요 `.so` 가
-  없으면 실행 전 `tasty` wrapper 가 감지해 안내 후 종료한다(`tasty.bin` 이 실제 바이너리).
+  없으면 실행 전 `tasty` wrapper 가 감지해 안내 후 종료한다(`tasty.bin` 이 실제 바이너리). 터미널 없이 실행했으면
+  같은 안내를 `zenity`·`kdialog`·`notify-send` 가운데 있는 것으로 화면에도 띄운다. wrapper 가 보는 것은 링크된
+  라이브러리다. 실행 중에 여는 라이브러리(`libxkbcommon-x11` 등)가 없으면 Tasty 가 창을 만들기 전에 확인해 이름과
+  설치 명령을 안내한다([Linux 디스플레이 백엔드](design/systems/linux-display-backend.md#실행-중에-여는-라이브러리)).
   wrapper 는 자기 링크를 끝까지 풀어 원래 폴더의 `tasty.bin` 을 실행하므로, `~/.local/bin/tasty` 처럼 PATH 폴더에
   wrapper 를 가리키는 심볼릭 링크를 두고 실행해도 된다.
 - **최소 glibc**: 모든 Linux 산출물(deb·rpm·AppImage·tar.gz, x86_64·aarch64)은 빌드 환경(Ubuntu 24.04)의 glibc 2.39 이상이 필요하다.

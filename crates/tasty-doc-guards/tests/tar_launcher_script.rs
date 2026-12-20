@@ -87,3 +87,55 @@ fn a_linked_launcher_runs_the_original_binary() {
     std::os::unix::fs::symlink(&relative, &chained).expect("chained link");
     assert_eq!(run(&chained), expected, "chained link");
 }
+
+/// 없는 라이브러리 안내는 표준 오류에 쓰고, 터미널 없이 표시 서버가 있으면 화면에도 띄운다.
+#[test]
+// reason: 독립 빌드 도구의 fixture를 가짜 도구 PATH로 실행
+#[allow(
+    clippy::disallowed_methods,
+    reason = "독립 빌드 도구의 fixture를 가짜 도구 PATH로 실행"
+)]
+fn a_missing_library_is_reported_on_stderr_and_on_screen() {
+    let dir = Scratch::new("tar-launcher-missing");
+    let install = dir.path().join("install");
+    let fakes = dir.path().join("fakes");
+    std::fs::create_dir_all(&install).expect("install");
+    std::fs::create_dir_all(&fakes).expect("fakes");
+    write_exec(&install.join("tasty"), &launcher_body());
+    write_exec(&install.join("tasty.bin"), "#!/bin/sh\necho ran\n");
+    write_exec(
+        &fakes.join("ldd"),
+        "#!/bin/sh\nprintf '\\tlibnope.so.1 => not found\\n'\n",
+    );
+    let shown = dir.path().join("shown");
+    write_exec(
+        &fakes.join("zenity"),
+        &format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", shown.display()),
+    );
+    let path = format!("{}:/usr/bin:/bin", fakes.display());
+    let launch = |display: Option<&str>| {
+        let mut command = Command::new(install.join("tasty"));
+        command
+            .env("PATH", &path)
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY");
+        if let Some(display) = display {
+            command.env("DISPLAY", display);
+        }
+        command.output().expect("런처 실행")
+    };
+
+    // 표시 서버가 없으면 표준 오류에만 쓴다.
+    let out = launch(None);
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("libnope.so.1"), "{stderr}");
+    assert!(out.stdout.is_empty(), "tasty.bin must not run");
+    assert!(!shown.exists(), "no dialog without a display server");
+
+    let out = launch(Some(":99"));
+    assert_eq!(out.status.code(), Some(1));
+    let dialog = std::fs::read_to_string(&shown).expect("dialog arguments");
+    assert!(dialog.contains("--error"), "{dialog}");
+    assert!(dialog.contains("libnope.so.1"), "{dialog}");
+}
