@@ -216,13 +216,30 @@ pub(super) fn workspace(link: &Reach) -> Result<u32, CallError> {
     u32::try_from(id).map_err(|_| CallError::Unreachable("workspace id out of range".into()))
 }
 
+/// 러너를 켠다. 이미 켜져 있으면 바뀌는 것이 없다. 앞의 러너가 아직 멈추는 중이거나 스레드를 만들지
+/// 못하면 그 머신은 오류 없이 `running: false` 로 답한다. 그것은 켜지 못한 것으로 본다.
 pub(super) fn start_runner(link: &Reach, workspace_id: u32) -> Result<(), CallError> {
-    link.request(
+    let status = link.request(
         "agent.task_run",
         json!({"workspace_id": workspace_id, "action": "start"}),
         None,
-    )
-    .map(drop)
+    )?;
+    match status.get("running") {
+        None | Some(Value::Bool(true)) => Ok(()),
+        Some(_) => Err(CallError::Unreachable(format!(
+            "the runner did not start, its state is {}",
+            status["state"]
+        ))),
+    }
+}
+
+/// 그 머신에서 지금 답하는 호스트의 id. 호스트가 다시 시작하면 바뀐다. 주지 않는 호스트면 `None` 이다.
+pub(super) fn instance(link: &Reach) -> Result<Option<String>, CallError> {
+    let info = link.request("system.info", json!({}), None)?;
+    Ok(info
+        .get("instance_id")
+        .and_then(Value::as_str)
+        .map(str::to_string))
 }
 
 /// 제출 하나의 결과.
@@ -239,6 +256,8 @@ pub(super) enum Handed {
     LookUp(Resend, String),
     /// 접수했는지 모른다.
     Unknown(String),
+    /// 저장에 실패했다는 답을 받았고, 그 머신이 읽지 못한 실행 기록이 있어 남은 실행이 없다고 확인하지 못했다.
+    Unreadable(String),
 }
 
 /// `sent` 에 적은 workspace 와 키로 제출한다. 같은 `sent` 로 다시 부르면 같은 요청이라, 앞의 제출이
@@ -263,8 +282,11 @@ pub(super) fn submit(link: &Reach, sent: &Target, params: &Value) -> Handed {
                 Meaning::NotStored => Handed::Busy(why),
                 // 같은 키의 실행이 조회되면 저장된 것이고, 조회에 없으면 저장하지 못한 것이다.
                 Meaning::MaybeStored => match find_run(link, sent) {
-                    Ok(Some(at)) => Handed::Accepted(at),
-                    Ok(None) => Handed::Busy(why),
+                    Ok(Lookup::Found(at)) => Handed::Accepted(at),
+                    Ok(Lookup::Absent) => Handed::Busy(why),
+                    Ok(Lookup::Unreadable(unread)) => {
+                        Handed::Unreadable(format!("{why}; {unread}"))
+                    }
                     Err(error) => Handed::Unknown(format!("{why}; {error}")),
                 },
                 Meaning::Ran => Handed::LookUp(Resend::Ran, why),
@@ -276,9 +298,18 @@ pub(super) fn submit(link: &Reach, sent: &Target, params: &Value) -> Handed {
     }
 }
 
+/// 멱등 키로 실행을 찾은 결과.
+pub(super) enum Lookup {
+    Found(Placed),
+    Absent,
+    /// 나온 실행은 없지만 그 머신이 읽지 못한 실행 기록이 있다. 그 기록이 이 키의 실행일 수 있다.
+    Unreadable(String),
+}
+
 /// 이 키로 접수한 실행을 제출한 곳에서 찾는다. workspace 를 지정해야 그 머신이 다시 시작해 workspace 가
-/// 목록에서 사라졌어도 남은 실행 기록을 찾는다.
-pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Option<Placed>, CallError> {
+/// 목록에서 사라졌어도 남은 실행 기록을 찾는다. 읽지 못한 기록을 알리지 않는 머신(0.17.3 까지)에서는 그런
+/// 기록이 있어도 [`Lookup::Absent`] 다.
+pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Lookup, CallError> {
     let list = link.request(
         "agent.workflow_list",
         json!({"workspace_id": sent.workspace_id, "request_key": sent.key}),
@@ -289,10 +320,15 @@ pub(super) fn find_run(link: &Reach, sent: &Target) -> Result<Option<Placed>, Ca
         .and_then(Value::as_array)
         .ok_or_else(|| CallError::Unreachable("workflow_list answered no workflows".into()))?;
     let Some(run) = runs.first() else {
-        return Ok(None);
+        let unread = list["unreadable"].as_array().into_iter().flatten().next();
+        return Ok(unread.map_or(Lookup::Absent, |record| {
+            Lookup::Unreadable(format!(
+                "a workflow run record on the machine cannot be read: {record}"
+            ))
+        }));
     };
     match run.get("id").and_then(Value::as_str) {
-        Some(id) => Ok(Some(sent.accepted_as(id))),
+        Some(id) => Ok(Lookup::Found(sent.accepted_as(id))),
         None => Err(CallError::Unreachable(
             "workflow_list answered a run without its id".into(),
         )),

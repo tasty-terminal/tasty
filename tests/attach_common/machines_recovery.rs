@@ -118,6 +118,9 @@ pub(crate) enum Meddle {
     Refuse(Value),
     /// 전달하고, 온 답 대신 이 오류로 답한다.
     Replace(Value),
+    /// 전달하지 않고 이 결과로 답한다.
+    #[cfg(feature = "gui")]
+    Answer(Value),
     /// 그대로 전달한다. 뒤의 요청에 할 일을 정할 때 앞의 요청을 건너뛰게 한다.
     #[cfg(feature = "gui")]
     Pass,
@@ -239,6 +242,11 @@ impl RelayState {
             #[cfg(feature = "gui")]
             Some(Meddle::Pass) => forward(&request, target),
             Some(Meddle::Refuse(with)) => Some(error(with)),
+            #[cfg(feature = "gui")]
+            Some(Meddle::Answer(result)) => Some(format!(
+                "{}\n",
+                json!({"jsonrpc":"2.0","id":1,"result":result})
+            )),
             Some(Meddle::Replace(with)) => forward(&request, target).map(|_| error(with)),
             Some(Meddle::Lose) => forward(&request, target).and(None),
             Some(Meddle::LoseAndCut) => {
@@ -370,6 +378,13 @@ impl Work {
 
     pub(crate) fn started(&self) {
         eventually("the script runs", || self.runs() > 0 && self.beat() > 0);
+    }
+
+    /// 스크립트가 지금도 적고 있는지 본다.
+    #[cfg(feature = "gui")]
+    fn stays_running(&self) {
+        let before = self.beat();
+        eventually("the script keeps running", || self.beat() > before);
     }
 
     pub(crate) fn release(&self) {
@@ -646,6 +661,82 @@ fn a_second_restart_after_the_first_poll_resumes_the_same_run() {
 
     let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
     assert_eq!(job["state"], "succeeded", "{job}");
+    assert!(!work.fell_back());
+    assert_eq!(work.runs(), 1);
+    assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 1);
+}
+
+/// 맡은 머신이 자리가 없다고 답한 뒤 맡긴 쪽이 다시 시작했다. 자리가 나면 다음 제출이 바로 접수된다. 앞의
+/// 키로 다시 내면 자리가 났어도 맡은 머신이 보관한 거절이 돌아온다.
+#[cfg(feature = "gui")]
+#[test]
+fn a_restart_after_a_busy_answer_submits_under_a_new_key() {
+    let node = TastyInstance::spawn();
+    node.call("agent.budget_set", json!({"cpu":"1"}));
+    let taken = node.call(
+        "agent.budget_reserve",
+        json!({"cpu":"1","holder":"elsewhere","ttl_ms":600_000}),
+    );
+    let relay = Relay::to(node.port());
+    // 맡긴 쪽이 여유가 있다고 본 뒤 자리가 찬 것과 같다.
+    relay.plan(
+        "agent.budget_list",
+        Meddle::Answer(json!({"limits":{},"used":{}})),
+    );
+    let (mut central, ws) = restartable_central(&node, &relay);
+    let work = Work::new();
+    let (workflow, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    eventually("the machine answers busy", || {
+        let task = central.call("agent.task_get", json!({"workspace_id":ws,"id":task}));
+        relay.seen(SUBMIT) == 1 && task["accepted"]["response"]["state"] == "waiting"
+    });
+
+    restart(&mut central, ws);
+    node.call("agent.budget_release", json!({"id":taken["id"]}));
+    start_runner(&|m, p| central.call(m, p), ws);
+    work.started();
+    assert_eq!(relay.seen(SUBMIT), 2, "the kept refusal was answered again");
+    work.release();
+
+    let job = job_when_finished(&|m, p| central.call(m, p), ws, &workflow);
+    assert_eq!(job["state"], "succeeded", "{job}");
+    assert_eq!(work.runs(), 1);
+}
+
+/// 접수가 확인된 실행을 기다리는 동안 맡은 머신이 다시 시작해도 그 실행의 끝을 안다. 다시 시작한 머신의
+/// runner 는 저절로 켜지지 않고, 그 머신은 앞 호스트가 띄운 프로세스의 종료 코드를 받을 수 없어 결과 불명으로
+/// 끝낸다. 맡긴 쪽도 결과 불명으로 끝내고, 그 머신의 실행을 정리한 뒤 점유를 돌려준다.
+#[cfg(feature = "gui")]
+#[test]
+fn a_machine_restarted_while_it_runs_the_task_ends_it_unknown() {
+    let mut node = Host::start();
+    let relay = Relay::to(node.port);
+    let (central, ws) = central_behind(&relay, node.record());
+    let work = Work::new();
+    let (_, task) = submit(&|m, p| central.call(m, p), ws, &work);
+    work.started();
+    recorded_as_running(&|m, p| central.call(m, p), ws, &task);
+
+    node.crash();
+    node.boot();
+    relay.state.target.store(node.port, Ordering::SeqCst);
+    publish(
+        central.user_home(),
+        ".tasty-debug",
+        node.record(),
+        relay.port,
+    );
+    work.stays_running();
+    assert_eq!(task_state(&|m, p| central.call(m, p), ws, &task), "running");
+    assert_eq!(permits_held(&|m, p| central.call(m, p), ws), 1);
+    work.release();
+
+    eventually("the outcome is unknown", || {
+        task_state(&|m, p| central.call(m, p), ws, &task) == "unknown"
+    });
+    eventually("the permit is returned", || {
+        permits_held(&|m, p| central.call(m, p), ws) == 0
+    });
     assert!(!work.fell_back());
     assert_eq!(work.runs(), 1);
     assert_eq!(accepted_runs(&|m, p| node.call(m, p)), 1);

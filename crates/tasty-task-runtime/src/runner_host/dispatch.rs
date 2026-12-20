@@ -1,6 +1,7 @@
 //! 회차 시작: 실행 인자 준비와 command 종류별 dispatch.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 
@@ -274,16 +275,24 @@ impl HostExecutor {
                 let ws = task.workspace_id;
                 // v2 는 계약의 허용 종료 코드로 성공을 판정한다. 숫자 코드가 없으면 실패다.
                 let allowed_exit = task.contract.as_ref().map(|c| c.allowed_exit_codes());
+                let run_ended = Arc::new(AtomicBool::new(false));
+                self.confirmed_ends.insert(
+                    task.id.clone(),
+                    (RunProc { pid, started_at }, run_ended.clone()),
+                );
                 // 자식 종료 뒤에도 상속된 파이프가 열려 있으면 drain join은 계속 기다릴 수 있다.
                 let watcher = thread::Builder::new()
                     .name(format!("agent-shell-watcher-pid{pid}"))
                     .spawn(move || {
                         let collecting = hub.collect_run(ws, &task_id_clone, pid);
                         let status = child.wait();
-                        let stdout = stdout_thread.join().unwrap_or_default();
-                        let stderr = stderr_thread.join().unwrap_or_default();
+                        let (stdout, stderr) = (stdout_thread.join(), stderr_thread.join());
+                        let confirmed = status.is_ok() && stdout.is_ok() && stderr.is_ok();
+                        let stdout = stdout.unwrap_or_default();
+                        let stderr = stderr.unwrap_or_default();
                         // 리더와 출력이 모두 끝나야 Run 이 끝난다. 그 전의 취소는 그룹을 끝낸다.
                         run_group::forget(pid);
+                        run_ended.store(confirmed, Ordering::Release);
                         let run_end = now_ms();
                         let mut outcome = match status {
                             Ok(status) => {

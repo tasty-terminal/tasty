@@ -9,6 +9,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use super::super::runner_host::{handle_value, postprocess_result_key, resumes_after_restart};
 use super::*;
+use crate::runner_host::HostExecutor;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicU64;
 use tasty_agent::{Task, TaskResult};

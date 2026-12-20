@@ -11,7 +11,9 @@ pub enum StartLookup {
     Started(u64),
     /// 그 PID 의 프로세스가 없다.
     Gone,
-    /// 있는지 없는지 판정할 수 없다(권한·읽기 실패·지원하지 않는 플랫폼).
+    /// 프로세스가 있지만 조회할 권한이 없다(Linux·Windows). 그 프로세스가 사는 동안 다시 물어도 보통 같다.
+    Denied,
+    /// 있는지 없는지 판정할 수 없다(읽기 실패·지원하지 않는 플랫폼).
     Unreadable,
 }
 
@@ -24,7 +26,7 @@ pub fn lookup(pid: u32) -> StartLookup {
 pub fn start_time(pid: u32) -> Option<u64> {
     match lookup(pid) {
         StartLookup::Started(t) => Some(t),
-        StartLookup::Gone | StartLookup::Unreadable => None,
+        StartLookup::Gone | StartLookup::Denied | StartLookup::Unreadable => None,
     }
 }
 
@@ -50,7 +52,7 @@ pub fn same_start(found: StartLookup, started_at: u64) -> Option<bool> {
     match found {
         StartLookup::Started(t) => Some(t == started_at),
         StartLookup::Gone => Some(false),
-        StartLookup::Unreadable => None,
+        StartLookup::Denied | StartLookup::Unreadable => None,
     }
 }
 
@@ -63,8 +65,8 @@ mod imp {
         classify(std::fs::read_to_string(format!("/proc/{pid}/stat")))
     }
 
-    /// 파일이 없거나(ENOENT) 읽는 사이에 프로세스가 끝났으면(ESRCH) 없는 것이고, 그 밖의 실패와
-    /// 읽었는데 모양이 다른 경우는 판정할 수 없다. 회수 전 종료 상태(좀비)는 stat 이 남아 있다.
+    /// 파일이 없거나(ENOENT) 읽는 사이에 프로세스가 끝났으면(ESRCH) 없는 것이고, EACCES·EPERM 은 권한
+    /// 거절이다(`/proc` 를 `hidepid` 로 마운트한 환경). 그 밖의 실패와 읽었는데 모양이 다른 경우는 판정할 수 없다. 회수 전 종료 상태(좀비)는 stat 이 남아 있다.
     pub(super) fn classify(read: std::io::Result<String>) -> StartLookup {
         match read {
             Ok(stat) => {
@@ -76,6 +78,7 @@ mod imp {
             {
                 StartLookup::Gone
             }
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => StartLookup::Denied,
             Err(_) => StartLookup::Unreadable,
         }
     }
@@ -135,7 +138,8 @@ mod imp {
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, GetLastError, WAIT_OBJECT_0, WAIT_TIMEOUT,
+        CloseHandle, ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, FILETIME, GetLastError,
+        WAIT_OBJECT_0, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::System::Threading::{
         GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
@@ -143,6 +147,15 @@ mod imp {
     };
 
     use super::StartLookup;
+
+    /// 프로세스를 열지 못한 오류. 없는 PID 는 ERROR_INVALID_PARAMETER 다.
+    pub(super) fn classify_open_error(err: u32) -> StartLookup {
+        match err {
+            ERROR_INVALID_PARAMETER => StartLookup::Gone,
+            ERROR_ACCESS_DENIED => StartLookup::Denied,
+            _ => StartLookup::Unreadable,
+        }
+    }
 
     /// `GetProcessTimes`의 생성 시각(100ns FILETIME).
     pub(super) fn lookup(pid: u32) -> StartLookup {
@@ -157,12 +170,7 @@ mod imp {
         if handle.is_null() {
             // SAFETY: 인자 없는 스레드 지역 오류 조회다.
             let err = unsafe { GetLastError() };
-            // 없는 PID 는 ERROR_INVALID_PARAMETER 다. 권한 거절 등은 판정할 수 없다.
-            return if err == ERROR_INVALID_PARAMETER {
-                StartLookup::Gone
-            } else {
-                StartLookup::Unreadable
-            };
+            return classify_open_error(err);
         }
         let zero = FILETIME {
             dwLowDateTime: 0,
@@ -241,6 +249,7 @@ mod tests {
         assert_eq!(same_start(StartLookup::Started(7), 7), Some(true));
         assert_eq!(same_start(StartLookup::Started(8), 7), Some(false));
         assert_eq!(same_start(StartLookup::Gone, 7), Some(false));
+        assert_eq!(same_start(StartLookup::Denied, 7), None);
         assert_eq!(same_start(StartLookup::Unreadable, 7), None);
     }
 
@@ -271,7 +280,7 @@ mod tests {
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn the_linux_read_failure_is_undecidable_but_a_missing_file_is_gone() {
+    fn the_linux_lookup_tells_a_missing_file_and_a_refusal_from_a_read_failure() {
         use std::io::{Error, ErrorKind};
         assert_eq!(
             imp::classify(Err(Error::from(ErrorKind::NotFound))),
@@ -281,15 +290,34 @@ mod tests {
             imp::classify(Err(Error::from_raw_os_error(libc::ESRCH))),
             StartLookup::Gone
         );
-        assert_eq!(
-            imp::classify(Err(Error::from(ErrorKind::PermissionDenied))),
-            StartLookup::Unreadable
-        );
-        assert_eq!(
-            imp::classify(Err(Error::from_raw_os_error(libc::EIO))),
-            StartLookup::Unreadable
-        );
+        for refused in [libc::EACCES, libc::EPERM] {
+            assert_eq!(
+                imp::classify(Err(Error::from_raw_os_error(refused))),
+                StartLookup::Denied
+            );
+        }
+        for failed in [libc::EIO, libc::EMFILE] {
+            assert_eq!(
+                imp::classify(Err(Error::from_raw_os_error(failed))),
+                StartLookup::Unreadable
+            );
+        }
         assert_eq!(imp::classify(Ok("garbage".into())), StartLookup::Unreadable);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_open_error_tells_a_missing_process_and_a_refusal_from_a_failure() {
+        use windows_sys::Win32::Foundation::{
+            ERROR_ACCESS_DENIED, ERROR_INVALID_PARAMETER, ERROR_NOT_ENOUGH_MEMORY,
+        };
+        for (err, found) in [
+            (ERROR_INVALID_PARAMETER, StartLookup::Gone),
+            (ERROR_ACCESS_DENIED, StartLookup::Denied),
+            (ERROR_NOT_ENOUGH_MEMORY, StartLookup::Unreadable),
+        ] {
+            assert_eq!(imp::classify_open_error(err), found, "{err}");
+        }
     }
 
     #[cfg(target_os = "linux")]

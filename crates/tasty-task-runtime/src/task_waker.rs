@@ -63,7 +63,12 @@ pub struct TaskWakerHub {
     /// 머신 네트워크에 맡긴 task 를 지금 다루는 스레드. 러너가 멈춰도 그 스레드는 잠시 남는다.
     placements: Mutex<HashSet<PlacementKey>>,
     /// 러너가 지금 회차를 시작하고 있는 task.
-    starting: Mutex<HashSet<(u32, TaskId)>>,
+    starting: Mutex<HashMap<(u32, TaskId), usize>>,
+    /// 본 작업의 handle 을 끝내 저장하지 못하고 러너가 사라진 task. 다음 러너가 시작할 때 지운다.
+    unrecorded: Mutex<HashSet<(u32, TaskId)>>,
+    /// 시험용: [`Self::is_starting`] 을 부른 횟수.
+    #[cfg(test)]
+    pub(crate) start_checks: std::sync::atomic::AtomicUsize,
     waiters: Mutex<Waiters>,
     delivered: Mutex<DeliveryRegistry>,
     /// 조회 후 즉시 반환하거나 시간 초과한 대기자만 골라 지우는 데 쓴다.
@@ -79,11 +84,17 @@ impl Drop for CollectingRun<'_> {
     }
 }
 
-/// [`TaskWakerHub::begin_start`] 의 표시. 버리면 지운다.
+/// [`TaskWakerHub::begin_start`] 의 표시. 버리면 지운다. 같은 task 의 표시가 겹치면 모두 버려야 지워진다.
 pub(crate) struct StartingTask(std::sync::Arc<TaskWakerHub>, (u32, TaskId));
 impl Drop for StartingTask {
     fn drop(&mut self) {
-        self.0.starting().remove(&self.1);
+        let mut starting = self.0.starting();
+        if let Some(marks) = starting.get_mut(&self.1) {
+            *marks -= 1;
+            if *marks == 0 {
+                starting.remove(&self.1);
+            }
+        }
     }
 }
 
@@ -133,7 +144,7 @@ impl TaskWakerHub {
             .contains(&(ws, id.clone(), PlacementWork::Withdraw))
     }
 
-    fn starting(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId)>> {
+    fn starting(&self) -> std::sync::MutexGuard<'_, HashMap<(u32, TaskId), usize>> {
         tasty_utils::poison::recover_mutex(
             self.starting.lock(),
             "starting task attempts",
@@ -145,12 +156,36 @@ impl TaskWakerHub {
     /// handle 이 없어도 프로세스가 있을 수 있다.
     pub(crate) fn begin_start(self: &std::sync::Arc<Self>, ws: u32, id: &TaskId) -> StartingTask {
         let key = (ws, id.clone());
-        self.starting().insert(key.clone());
+        *self.starting().entry(key.clone()).or_default() += 1;
         StartingTask(self.clone(), key)
     }
 
     pub(crate) fn is_starting(&self, ws: u32, id: &TaskId) -> bool {
-        self.starting().contains(&(ws, id.clone()))
+        #[cfg(test)]
+        self.start_checks
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let key = (ws, id.clone());
+        // 러너는 남긴 뒤에 시작 표시를 지우므로 이 순서로 보면 그 사이에도 놓치지 않는다.
+        self.starting().contains_key(&key) || self.unrecorded().contains(&key)
+    }
+
+    fn unrecorded(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId)>> {
+        tasty_utils::poison::recover_mutex(
+            self.unrecorded.lock(),
+            "task runs without a stored handle",
+            &TASK_WAKER_POISONED,
+        )
+    }
+
+    /// 저장하지 못한 handle 을 아는 러너가 사라져도, 다음 러너가 시작할 때까지 이 task 를 시작하는 중으로
+    /// 본다. 저장된 앞의 handle 만 보고 도는 실행의 점유를 놓지 않게 한다.
+    pub(crate) fn keep_starting(&self, ws: u32, id: &TaskId) {
+        self.unrecorded().insert((ws, id.clone()));
+    }
+
+    /// 앞 러너가 [`Self::keep_starting`] 으로 남긴 것을 지운다.
+    pub(crate) fn forget_kept(&self, ws: u32) {
+        self.unrecorded().retain(|(of, _)| *of != ws);
     }
 
     fn collecting(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId, u32)>> {
@@ -215,6 +250,9 @@ impl TaskWakerHub {
             collecting: Mutex::default(),
             placements: Mutex::new(HashSet::new()),
             starting: Mutex::default(),
+            unrecorded: Mutex::default(),
+            #[cfg(test)]
+            start_checks: Default::default(),
             waiters: Mutex::new(HashMap::new()),
             delivered: Mutex::new(HashMap::new()),
             next_waiter: std::sync::atomic::AtomicU64::new(0),

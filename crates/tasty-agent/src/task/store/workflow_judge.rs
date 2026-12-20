@@ -150,7 +150,7 @@ impl TaskStore<'_> {
         let mut out: Vec<(String, Result<JudgeReport>)> = list
             .broken
             .into_iter()
-            .map(|(run_id, e)| (run_id, Err(e)))
+            .map(|broken| (broken.run_id, Err(broken.error)))
             .collect();
         for h in list.heads.into_iter().filter(|h| h.state == RunState::Open) {
             let r = self.judge_workflow_run(ws, &h.run_id, now_ms);

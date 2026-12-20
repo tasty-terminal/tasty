@@ -207,7 +207,8 @@ pub(super) struct RunKeyQuery {
     pub created_by: Option<u32>,
 }
 
-/// `agent.workflow_list` 의 `request_key` 조회. 그 키로 접수한 실행의 요약만 낸다.
+/// `agent.workflow_list` 의 `request_key` 조회. 그 키로 접수한 실행의 요약만 낸다. 읽지 못해 그 키의 실행인지
+/// 모르는 기록은 `unreadable` 에 싣는다. `created_by_surface` 필터는 그 기록에 적용하지 않는다.
 pub(super) fn reply_runs_by_key(
     core: &AppServices,
     engine: &mut EngineMut<'_>,
@@ -227,10 +228,10 @@ pub(super) fn reply_runs_by_key(
         id,
         params,
         move |tx| tx.workflow_run_summaries_by_request_key(&scope, &workspaces, &key),
-        move |_, id, runs: Vec<tasty_agent::WorkflowSummary>| {
+        move |_, id, found: tasty_agent::task::RunsByKey| {
             let runs = match created_by {
-                Some(surface) => tasty_agent::workflows_created_by(runs, surface),
-                None => runs,
+                Some(surface) => tasty_agent::workflows_created_by(found.runs, surface),
+                None => found.runs,
             };
             let rendered: Vec<Value> = runs
                 .iter()
@@ -242,6 +243,7 @@ pub(super) fn reply_runs_by_key(
                     "total": rendered.len(),
                     "attention": runs.iter().flat_map(|w| &w.attention).collect::<Vec<_>>(),
                     "workflows": rendered,
+                    "unreadable": found.unreadable,
                     "scope": "live_workspaces",
                 }),
             )

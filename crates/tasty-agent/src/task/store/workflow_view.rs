@@ -89,6 +89,21 @@ pub struct WaitingOn {
     pub state: String,
 }
 
+/// `request_key` 로 찾은 실행.
+#[derive(Debug, Default)]
+pub struct RunsByKey {
+    pub runs: Vec<WorkflowSummary>,
+    /// 읽지 못해 이 키의 실행인지 모르는 기록.
+    pub unreadable: Vec<UnreadableRun>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct UnreadableRun {
+    pub workspace_id: WorkspaceId,
+    pub run_id: String,
+    pub error: String,
+}
+
 /// 목록에서 실행마다 workspace 전체를 다시 걸으며 task 본문과 결과를 복제하지 않는다.
 #[derive(Default)]
 struct RunIndex<'a> {
@@ -171,8 +186,8 @@ impl TaskStore<'_> {
     ) -> Result<(Vec<WorkflowSummary>, Vec<record::RunHead>)> {
         let heads = if tasks.iter().any(|t| run_of(t).is_some()) {
             let list = record::list_heads(&*self.mem, ws)?;
-            for (run_id, error) in &list.broken {
-                tracing::warn!(%error, run_id,"workflow run head unreadable; listed under its id");
+            for broken in &list.broken {
+                tracing::warn!(error = %broken.error, run_id = %broken.run_id, "workflow run head unreadable; listed under its id");
             }
             list.heads
         } else {
@@ -385,11 +400,11 @@ impl TaskStore<'_> {
         Ok(out)
     }
 
-    /// `request_key` 로 접수한 실행 id. 오래된 것부터. 읽지 못한 머리는 키를 알 수 없으므로 건너뛰고
-    /// 남긴다(그 실행의 단건 조회가 오류를 낸다).
+    /// `request_key` 로 접수한 실행 id. 오래된 것부터. 읽지 못한 머리는 건너뛰고 로그로 남긴다.
     pub fn workflow_runs_by_request_key(&self, ws: WorkspaceId, key: &str) -> Result<Vec<String>> {
         Ok(self
             .heads_by_request_key(ws, key)?
+            .0
             .into_iter()
             .map(|h| h.run_id)
             .collect())
@@ -397,31 +412,50 @@ impl TaskStore<'_> {
 
     /// `request_key` 로 접수한 실행의 요약. 오래된 것부터. 요약은 실행 머리와 그 실행의 task 로만
     /// 만들고 job 기록은 읽지 않는다. 그래서 job 기록 하나를 읽지 못해도 그 실행이 목록에 남는다
-    /// (제출 응답을 잃은 호출자가 키로 실행을 찾는 경로).
+    /// (제출 응답을 잃은 호출자가 키로 실행을 찾는 경로). 읽지 못한 머리 가운데 이 키의 실행일 수 있는
+    /// 것은 따로 돌려준다. 그런 것이 있으면 요약이 비었어도 실행이 없다고 할 수 없다.
     pub fn workflow_run_summaries_by_request_key(
         &self,
         ws: WorkspaceId,
         key: &str,
-    ) -> Result<Vec<WorkflowSummary>> {
-        let heads = self.heads_by_request_key(ws, key)?;
+    ) -> Result<RunsByKey> {
+        let (heads, broken) = self.heads_by_request_key(ws, key)?;
+        let unreadable = broken
+            .into_iter()
+            .map(|broken| UnreadableRun {
+                workspace_id: ws,
+                run_id: broken.run_id,
+                error: broken.error.to_string(),
+            })
+            .collect();
         if heads.is_empty() {
-            return Ok(Vec::new());
+            return Ok(RunsByKey {
+                runs: Vec::new(),
+                unreadable,
+            });
         }
         let all = self.list(ws)?;
-        Ok(heads
+        let runs = heads
             .iter()
             .map(|h| summarize_run(&all, ws, &h.run_id, h.name.as_deref()))
-            .collect())
+            .collect();
+        Ok(RunsByKey { runs, unreadable })
     }
 
-    fn heads_by_request_key(&self, ws: WorkspaceId, key: &str) -> Result<Vec<record::RunHead>> {
-        let list = record::list_heads(&*self.mem, ws)?;
-        for (run_id, error) in &list.broken {
-            tracing::warn!(%error, run_id, "workflow run head unreadable; skipped in request key lookup");
+    /// 이 키로 접수한 머리와, 읽지 못해 이 키의 것인지 모르는 머리.
+    fn heads_by_request_key(
+        &self,
+        ws: WorkspaceId,
+        key: &str,
+    ) -> Result<(Vec<record::RunHead>, Vec<record::BrokenHead>)> {
+        let mut list = record::list_heads(&*self.mem, ws)?;
+        list.broken.retain(|broken| broken.may_have_key(key));
+        for broken in &list.broken {
+            tracing::warn!(error = %broken.error, run_id = %broken.run_id, "workflow run head unreadable in a request key lookup");
         }
         let mut heads = list.heads;
         heads.retain(|h| h.request_key.as_deref() == Some(key));
         heads.sort_by(|a, b| (a.created_at, &a.run_id).cmp(&(b.created_at, &b.run_id)));
-        Ok(heads)
+        Ok((heads, list.broken))
     }
 }

@@ -73,22 +73,32 @@ fn placed_handle() -> DispatchHandle {
     }
 }
 
-/// 옛 회차를 놓아야 실행기가 그 회차를 회수하고 재시도한 회차를 시작할 수 있다.
+/// 옛 회차를 놓아야 실행기가 그 회차를 정리하고 재시도한 회차를 시작할 수 있다. handle 의 종류와 관계없다.
 #[test]
-fn a_placed_task_retried_before_its_cancel_was_seen_lets_the_earlier_attempt_go() {
-    for (state, dispatched) in [(TaskState::Ready, 1), (TaskState::Waiting, 0)] {
-        let mut runner = RunnerLoop::new(Recording::default());
-        runner.running.insert("t".into(), placed_handle());
-        for _ in 0..2 {
-            let tasks = [task(state.clone())];
-            runner.tick(1, 10, &tasks, |_, _, _, _| Ok(()), |_, _, _, _| Ok(()));
+fn a_task_retried_before_its_cancel_was_seen_lets_the_earlier_attempt_go() {
+    let handles = [
+        placed_handle(),
+        DispatchHandle::ShellProcess { pid: 1 },
+        DispatchHandle::PostprocessPending {
+            run: 1,
+            not_before_ms: 0,
+        },
+    ];
+    for handle in handles {
+        for (state, dispatched) in [(TaskState::Ready, 1), (TaskState::Waiting, 0)] {
+            let mut runner = RunnerLoop::new(Recording::default());
+            runner.running.insert("t".into(), handle.clone());
+            for _ in 0..2 {
+                let tasks = [task(state.clone())];
+                runner.tick(1, 10, &tasks, |_, _, _, _| Ok(()), |_, _, _, _| Ok(()));
+            }
+            assert_eq!(runner.executor.released, ["t"], "{state:?} {handle:?}");
+            assert!(runner.running.is_empty(), "{state:?} {handle:?}");
+            assert_eq!(
+                runner.executor.dispatched.len(),
+                dispatched * 2,
+                "{state:?} {handle:?}"
+            );
         }
-        assert_eq!(runner.executor.released, ["t"], "{state:?}");
-        assert!(runner.running.is_empty(), "{state:?}");
-        assert_eq!(
-            runner.executor.dispatched.len(),
-            dispatched * 2,
-            "{state:?}"
-        );
     }
 }

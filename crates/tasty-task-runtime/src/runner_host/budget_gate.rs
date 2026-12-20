@@ -22,7 +22,7 @@ impl HostExecutor {
         self.held_budget
             .keys()
             .chain(self.held_handles.keys())
-            .chain(&self.stopping_runs)
+            .chain(self.stopping_runs.keys())
             .cloned()
             .collect()
     }

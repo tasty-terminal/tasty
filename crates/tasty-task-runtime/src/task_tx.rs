@@ -14,8 +14,9 @@ use tasty_agent::task::report::{AppendOutcome, ReportAddress, project_task};
 use tasty_agent::task::workflow::run::{WorkflowSpec, job_of};
 use tasty_agent::task::{
     AnswerOutcome, AnswerRefusal, AnswerRequest, Completion, CompletionReceipt, DeclareOutcome,
-    DeclareRequest, GraphDurability, RunView, TaskCreateOpts, TaskDeleteOpts, TaskDeleteReport,
-    TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowDeleteReport, WorkflowPlan,
+    DeclareRequest, GraphDurability, RunView, RunsByKey, TaskCreateOpts, TaskDeleteOpts,
+    TaskDeleteReport, TaskGraphSpec, TaskPurgeFilter, TaskSweepPlan, WorkflowDeleteReport,
+    WorkflowPlan,
 };
 use tasty_agent::{AgentError, ReducerInput, Task, TaskId, TaskState, TaskStore, WorkflowSummary};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
@@ -379,20 +380,21 @@ impl<'a> TaskTx<'a> {
     }
 
     /// `request_key` 로 접수한 실행의 요약. workspace 순, 그 안에서 오래된 것부터. job 기록을 읽지
-    /// 않으므로 job 기록 하나를 읽지 못해도 그 실행이 남는다.
+    /// 않으므로 job 기록 하나를 읽지 못해도 그 실행이 남는다. 읽지 못한 실행 머리는 따로 돌려준다.
     pub fn workflow_run_summaries_by_request_key(
         &mut self,
         scope: &TaskScope,
         workspace_ids: &[u32],
         key: &str,
-    ) -> Result<Vec<WorkflowSummary>, AgentError> {
+    ) -> Result<RunsByKey, AgentError> {
         let seq = scope.agent_seq().clone();
-        let mut out = Vec::new();
+        let mut out = RunsByKey::default();
         for wid in workspace_ids.iter().copied() {
-            out.extend(
-                self.store(&seq)
-                    .workflow_run_summaries_by_request_key(wid, key)?,
-            );
+            let found = self
+                .store(&seq)
+                .workflow_run_summaries_by_request_key(wid, key)?;
+            out.runs.extend(found.runs);
+            out.unreadable.extend(found.unreadable);
         }
         Ok(out)
     }

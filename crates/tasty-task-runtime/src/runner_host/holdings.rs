@@ -10,7 +10,7 @@ use serde_json::Value;
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::postprocess::PostprocessPhase;
 use tasty_agent::task::workflow::placed::RUN_METHOD;
-use tasty_agent::{LeaseStore, SemaphoreStore, Task, TaskCommand};
+use tasty_agent::{AgentError, LeaseStore, SemaphoreStore, Task, TaskCommand};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, Scope};
 
 use super::{HANDLE_ATTEMPT_FIELD, HostExecutor, handle_key};
@@ -40,7 +40,8 @@ fn own_holding(task: &Task, kind: &str, field: &str) -> Option<String> {
 /// 대기 포함) 회차는 실행 중인 프로세스가 없지만 예약대로 후처리를 실행하므로 점유를 쥔 채
 /// 이어 간다(점유가 없는 같은 단계의 task 와 같다). 그때 저장된 handle 은 직전 본 작업이나
 /// 후처리 실행의 것이다. 다른 머신에 맡긴 회차도 이어 간다. 그 실행은 이 호스트가 꺼진 동안에도 돈다.
-/// 그 handle 을 읽지 못하면 실행이 남은 것으로 본다.
+/// 전처리 중이던 회차는 이어 가지 않지만, 남은 전처리가 끝난 것을 확인한 뒤에 점유를 돌려주도록 여기서는
+/// 이어 갈 것으로 본다. 그 handle 을 읽지 못하면 실행이 남은 것으로 본다.
 pub(crate) fn resumes_after_restart(
     mem: &dyn MemoryStorage,
     workspace_id: u32,
@@ -72,7 +73,9 @@ fn handle_resumes(value: MemoryValue, task: &Task) -> bool {
     if saved_attempt != current_attempt {
         return false;
     }
+    let preparing = super::run_stop::is_preparing(&value);
     match (serde_json::from_value::<DispatchHandle>(value), phase) {
+        (Ok(DispatchHandle::AwaitDispatchAnswer { .. }), None) => preparing,
         (Ok(DispatchHandle::ShellProcess { .. }), None) => true,
         (Ok(DispatchHandle::PolledDispatch { poll_method, .. }), None) => poll_method == RUN_METHOD,
         (
@@ -135,29 +138,38 @@ pub(crate) fn budget_resumes_after_restart(
 }
 
 /// 끝난 것을 확인한 회차의 점유를 반환한다. 그 사이 TTL 이 지나 다른 holder 가 쥔 자원은
-/// holder 가 달라 건드리지 않는다. 예산 예약을 지우지 못하면 오류를 돌려준다. 호출자가 그 오류를
-/// 남겨 다음 정리(runner tick 의 끝난 task 예약 반환)가 다시 반환한다.
+/// holder 가 달라 건드리지 않는다. 하나가 실패해도 나머지를 반환하고 첫 오류를 돌려준다. 호출자는 그때
+/// 다시 반환할 근거(handle·예약)를 남긴다. 이미 반환한 것을 다시 반환해도 효과가 없다.
 pub(crate) fn release_own_holdings(
     mem: &mut dyn MemoryStorage,
     workspace_id: u32,
     task: &Task,
 ) -> tasty_agent::Result<()> {
-    if let Some(name) = own_semaphore(task)
-        && let Err(e) =
-            SemaphoreStore::new(&mut *mem, HOST_OWNER).release(workspace_id, &name, &task.id)
-    {
-        tracing::warn!("semaphore '{name}' release for {} failed: {e}", task.id);
-    }
-    if let Some(resource) = own_lease(task)
-        && let Err(e) =
-            LeaseStore::new(&mut *mem, HOST_OWNER).release(workspace_id, &resource, &task.id)
-    {
-        tracing::warn!("lease '{resource}' release for {} failed: {e}", task.id);
-    }
+    let permit = own_semaphore(task).map_or(Ok(()), |name| {
+        let released =
+            SemaphoreStore::new(&mut *mem, HOST_OWNER).release(workspace_id, &name, &task.id);
+        match released {
+            // 지워졌거나 레코드를 해석할 수 없는 semaphore 에서는 돌려줄 permit 을 찾을 수 없다.
+            Err(AgentError::InvalidArgument(why)) => {
+                tracing::warn!(
+                    "semaphore '{name}' of {} has no permit to return: {why}",
+                    task.id
+                );
+                Ok(())
+            }
+            released => released.map(drop),
+        }
+    });
+    let lease = own_lease(task).map_or(Ok(()), |resource| {
+        LeaseStore::new(&mut *mem, HOST_OWNER)
+            .release(workspace_id, &resource, &task.id)
+            .map(drop)
+    });
     let id = task.id.clone();
-    tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER)
+    let budget = tasty_agent::budget::LedgerStore::new(&mut *mem, HOST_OWNER)
         .transact(|l| tasty_agent::budget::runner_forget(l, workspace_id, &id))
-        .map(|_| ())
+        .map(drop);
+    permit.and(lease).and(budget)
 }
 
 impl HostExecutor {

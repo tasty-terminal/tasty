@@ -60,7 +60,7 @@ const ALLOWLIST_FILES: &[(&str, usize)] = &[
     ("tests/remote_attach_token_caller.rs", 2),
     ("tests/webhook_integration.rs", 2),
     ("tests/attach_common/machines.rs", 8),
-    ("tests/attach_common/machines_recovery.rs", 16),
+    ("tests/attach_common/machines_recovery.rs", 17),
     ("tests/attach_common/machines_withdraw.rs", 8),
     ("tests/attach_common/workflow.rs", 4),
     ("tests/e2e_tests/engine_during_present.rs", 1),

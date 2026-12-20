@@ -172,8 +172,39 @@ pub fn read_job(
 pub struct HeadList {
     /// 읽은 머리.
     pub heads: Vec<RunHead>,
-    /// 읽지 못한 머리의 실행 id 와 오류. 오류 꼴은 [`read_head`] 가 같은 머리에서 내는 것과 같다.
-    pub broken: Vec<(String, AgentError)>,
+    /// 읽지 못한 머리.
+    pub broken: Vec<BrokenHead>,
+}
+
+/// 읽지 못한 실행 머리.
+#[derive(Debug)]
+pub struct BrokenHead {
+    pub run_id: String,
+    /// [`read_head`] 가 같은 머리에서 내는 것과 같은 오류.
+    pub error: AgentError,
+    /// 해석하지 못한 레코드에 남은 `request_key`. 바깥 `None` 은 알 수 없다는 뜻이다.
+    request_key: Option<Option<String>>,
+}
+
+impl BrokenHead {
+    /// 이 키로 접수한 실행일 수 있는가. 다른 키로 접수했거나 키 없이 접수한 것이 레코드에 남아 있으면 아니다.
+    pub fn may_have_key(&self, key: &str) -> bool {
+        self.request_key
+            .as_ref()
+            .is_none_or(|kept| kept.as_deref() == Some(key))
+    }
+}
+
+/// 해석하지 못한 레코드의 `request_key`. 문자열이나 null 이 아니면 알 수 없다.
+fn kept_request_key(value: &MemoryValue) -> Option<Option<String>> {
+    let MemoryValue::Json(record) = value else {
+        return None;
+    };
+    match record.get("request_key")? {
+        serde_json::Value::Null => Some(None),
+        serde_json::Value::String(key) => Some(Some(key.clone())),
+        _ => None,
+    }
 }
 
 /// workspace 의 실행 머리 전체. 깨진 머리는 [`HeadList::broken`] 에 따로 둬서 호출자가 그 실행만의
@@ -193,9 +224,14 @@ pub fn list_heads(mem: &dyn MemoryStorage, ws: WorkspaceId) -> Result<HeadList> 
             .strip_prefix(RUN_KEY_PREFIX)
             .unwrap_or(&e.key)
             .to_string();
+        let request_key = kept_request_key(&e.value);
         match decode(e.value, &e.key, RUN_RECORD_FORMAT) {
             Ok(head) => out.heads.push(head),
-            Err(error) => out.broken.push((run_id, error)),
+            Err(error) => out.broken.push(BrokenHead {
+                run_id,
+                error,
+                request_key,
+            }),
         }
     }
     Ok(out)

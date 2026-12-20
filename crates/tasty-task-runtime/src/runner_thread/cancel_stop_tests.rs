@@ -914,3 +914,80 @@ fn a_cascade_delete_is_refused_when_a_referencer_is_still_confirming_its_exit() 
     }
     assert!(svc.task_get(&scope, 1, &up.id).unwrap().is_some());
 }
+
+/// 러너가 취소를 보기 전에 재시도가 저장돼도 취소한 프로세스를 끝낸다. 재시도한 회차는 그 종료를 확인하고
+/// 점유를 돌려준 뒤에 시작한다.
+#[test]
+fn a_run_retried_before_its_cancel_was_seen_is_killed_before_the_new_attempt_starts() {
+    let td = tempfile::tempdir().unwrap();
+    let mem = memory(td.path());
+    let ctx = ctx_on(mem.clone());
+    let pid_file = td.path().join_local("grandchild.pid");
+    let task = run_task(&mem, &ctx.agent_seq, &pid_file);
+    let mut runner = tasty_agent::runner::RunnerLoop::new(HostExecutor::new(ctx.clone()));
+    let in_store = |work: &mut dyn FnMut(&mut TaskStore<'_>)| {
+        let mut guard = mem.lock().unwrap();
+        work(&mut TaskStore::new(&mut *guard, HOST_OWNER, &ctx.agent_seq));
+    };
+    let current = || {
+        let mut found = None;
+        in_store(&mut |store| found = store.get(1, &task.id).unwrap());
+        found.expect("task")
+    };
+    let tick = |runner: &mut tasty_agent::runner::RunnerLoop<HostExecutor>| {
+        runner.tick(
+            1,
+            1400,
+            &[current()],
+            |_, id, state, now| {
+                in_store(&mut |store| drop(store.set_state(1, id, state.clone(), now).unwrap()));
+                Ok(())
+            },
+            |_, id, _, _| panic!("{id} has nothing to report"),
+        );
+    };
+
+    tick(&mut runner);
+    assert_eq!(current().state, TaskState::Running);
+    let old = read_pid(&pid_file);
+    let stored = || ctx.with_store(|mem| crate::runner_host::stored_process(mem, 1, &task.id));
+    let first = stored().expect("the first attempt's process").pid;
+    std::fs::remove_file(&pid_file).unwrap();
+    in_store(&mut |store| {
+        store.cancel(1, &task.id, 1200).unwrap();
+        store.retry(1, &task.id, false, 1300).unwrap();
+    });
+    assert_eq!(current().state, TaskState::Ready);
+
+    let restarted = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + WAIT,
+        Duration::from_millis(10),
+        |_| {
+            tick(&mut runner);
+            current().state == TaskState::Running
+        },
+    );
+    // 새 회차가 돌기 시작했을 때 옛 프로세스는 이미 없어야 한다.
+    let old_gone = gone(first);
+    let second = stored().map(|p| p.pid);
+    let descendant_gone = eventually_gone(old);
+    if restarted {
+        let new = read_pid(&pid_file);
+        assert_eq!(gpu_holders(&mem), vec![task.id.clone()]);
+        runner.executor.release_permit(&task.id);
+        assert!(eventually_gone(new));
+    } else {
+        runner.executor.release_permit(&task.id);
+        assert!(eventually_gone(old));
+    }
+    assert!(restarted, "재시도한 회차가 시작되지 않았다");
+    assert!(old_gone, "취소한 Run 이 새 회차와 함께 돌았다");
+    assert!(descendant_gone, "취소한 Run 이 만든 프로세스가 남았다");
+    assert_ne!(second, Some(first));
+}
+
+#[path = "preprocess_stop_tests.rs"]
+mod preprocess;
+
+#[path = "unread_leader_tests.rs"]
+mod unread_leader_tests;

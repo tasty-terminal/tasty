@@ -340,15 +340,11 @@ impl<E: TaskExecutor> RunnerLoop<E> {
         self.running.insert(task.id.clone(), handle);
     }
 
-    /// 러너가 취소를 보기 전에 재시도된 task 의 옛 회차가, 다른 머신에 맡긴 실행으로 남았는가. 저장소의
-    /// task 는 새 회차를 기다리므로 옛 회차를 지켜볼 이유가 없고, 남겨 두면 새 회차도 시작하지 못한다.
-    fn holds_an_earlier_placed_attempt(&self, task: &Task) -> bool {
+    /// 러너가 취소를 보기 전에 재시도된 task 의 옛 회차를 아직 지켜보는가. 저장소의 task 는 새 회차를
+    /// 기다리므로 옛 회차를 지켜볼 이유가 없고, 남겨 두면 옛 실행이 계속 돌고 새 회차도 시작하지 못한다.
+    fn holds_an_earlier_attempt(&self, task: &Task) -> bool {
         matches!(task.state, TaskState::Waiting | TaskState::Ready)
-            && matches!(
-                self.running.get(&task.id),
-                Some(DispatchHandle::PolledDispatch { poll_method, .. })
-                    if poll_method == crate::task::workflow::placed::RUN_METHOD
-            )
+            && self.running.contains_key(&task.id)
     }
 
     /// 한 tick. 상태 기록은 `set_state`/`complete` 클로저로 호출자가 위임.
@@ -377,7 +373,7 @@ impl<E: TaskExecutor> RunnerLoop<E> {
         // 결과는 기록됐지만 후속 효과가 끊긴 보고는 같은 보고를 다시 내 마무리한다.
         for task in tasks {
             if !task.state.is_terminal() {
-                if self.holds_an_earlier_placed_attempt(task) {
+                if self.holds_an_earlier_attempt(task) {
                     self.running.remove(&task.id);
                     self.pending.remove(&task.id);
                     self.executor.release_permit(&task.id);

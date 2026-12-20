@@ -613,7 +613,7 @@ pub use workflow_submit::{JobPlan, WorkflowPlan};
 mod workflow_own;
 pub use workflow_own::WorkflowDeleteReport;
 mod workflow_view;
-pub use workflow_view::{JobView, RunMembership, RunView, WaitingOn};
+pub use workflow_view::{JobView, RunMembership, RunView, RunsByKey, UnreadableRun, WaitingOn};
 
 fn decode_v1_record(value: MemoryValue, label: &str) -> Result<Task> {
     let MemoryValue::Json(v) = value else {

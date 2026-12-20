@@ -715,3 +715,70 @@ fn workflow_validation_does_not_create_runs_and_rejects_invalid_graphs() {
     ));
     assert_eq!(list["workflows"], json!([]));
 }
+
+/// 해석하지 못한 실행 기록은 키를 알 수 없으므로 빼지 않고 따로 알린다. 다른 키로 접수한 것이 분명한
+/// 기록은 알리지 않는다.
+#[test]
+fn a_request_key_lookup_names_the_runs_it_could_not_read() {
+    use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
+    let store = tasty_memory::MemoryStore::open_in_memory().expect("store");
+    let memory = std::sync::Arc::new(std::sync::Mutex::new(store));
+    let mut core = test_core_builder()
+        .with_memory(memory.clone())
+        .build()
+        .expect("core");
+    let submitted = ok(call_keyed(
+        &mut core,
+        "agent.workflow_submit",
+        json!({"workspace_id": 1, "workflow": workflow()}),
+        Some("mine"),
+    ));
+    let run_id = submitted["run_id"].as_str().expect("run id").to_string();
+    let mut look = || {
+        ok(call(
+            &mut core,
+            "agent.workflow_list",
+            json!({"request_key": "mine", "workspace_id": 1}),
+        ))
+    };
+    let readable = look();
+    assert_eq!(readable["total"], json!(1));
+    assert_eq!(readable["unreadable"], json!([]));
+    for (broken, named) in [
+        (MemoryValue::Text("not json".into()), true),
+        (MemoryValue::Json(json!({"record_format": "other"})), true),
+        (
+            MemoryValue::Json(json!({"record_format": "other", "request_key": "mine"})),
+            true,
+        ),
+        (
+            MemoryValue::Json(json!({"record_format": "other", "request_key": "theirs"})),
+            false,
+        ),
+        (
+            MemoryValue::Json(json!({"record_format": "other", "request_key": null})),
+            false,
+        ),
+    ] {
+        memory
+            .lock()
+            .unwrap()
+            .put(
+                HOST_OWNER,
+                &Scope::Workspace(1),
+                &format!("tasty.agent.workflow_run.{run_id}"),
+                &broken,
+                &PutOpts::default(),
+            )
+            .unwrap();
+        let listed = look();
+        assert_eq!(listed["total"], json!(0), "{listed}");
+        let unreadable = listed["unreadable"].as_array().expect("unreadable");
+        assert_eq!(unreadable.len(), usize::from(named), "{broken:?}: {listed}");
+        if named {
+            assert_eq!(unreadable[0]["workspace_id"], json!(1));
+            assert_eq!(unreadable[0]["run_id"], json!(run_id));
+            assert!(unreadable[0]["error"].is_string(), "{listed}");
+        }
+    }
+}

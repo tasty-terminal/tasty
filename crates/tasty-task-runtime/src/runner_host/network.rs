@@ -21,6 +21,7 @@
 //! 이 머신의 task 가 먼저 끝나면(취소 등) 맡은 머신의 실행을 회수한다([`withdraw`]).
 
 mod machine;
+mod runner_watch;
 pub(crate) mod withdraw;
 
 use std::cell::Cell;
@@ -42,8 +43,10 @@ use super::attempt_record::{HANDLE_ATTEMPT_FIELD, handle_value};
 use super::{DISPATCH_OUTCOME_UNKNOWN, HostExecutor, RunnerContext, dispatch_attempt, handle_key};
 use crate::task_waker::PlacementWork;
 use machine::{
-    Handed, Meaning, Reach, find_run, meaning, open, settled, start_runner, submit, workspace,
+    Handed, Lookup, Meaning, Reach, find_run, instance, meaning, open, settled, start_runner,
+    submit, workspace,
 };
+use runner_watch::RunnerWatch;
 
 /// 맡은 머신에서 task 를 돌리는 workspace 의 이름. 없으면 만든다.
 pub(crate) const REMOTE_WORKSPACE: &str = "remote-tasks";
@@ -53,6 +56,8 @@ const POLL_EVERY: Duration = Duration::from_millis(500);
 const RETRY_EVERY: Duration = Duration::from_secs(3);
 /// 저장한 handle 레코드에서 맡긴 곳을 담는 키. handle 의 `kind`·`data` 옆에 둔다.
 const PLACED_FIELD: &str = "placed";
+/// 진행 상태에서 러너를 켠 호스트의 instance id 를 담는 키.
+const RUNNER_INSTANCE_FIELD: &str = "runner_instance";
 static STATUS_POISON_REPORTED: AtomicBool = AtomicBool::new(false);
 
 /// 맡긴 실행이 있는 곳.
@@ -63,12 +68,27 @@ struct Placed {
     /// 그 머신의 workflow id(`w:<실행 id>`).
     workflow: String,
     run_id: String,
+    /// 러너를 켠 때의 그 머신 호스트. 모르면 없다(옛 기록, id 를 주지 않는 호스트).
+    runner_on: Option<String>,
+}
+
+/// 상태에 러너를 켠 호스트를 적는다. 모르면 적지 않는다.
+fn with_runner_on(mut status: Value, runner_on: Option<&str>) -> Value {
+    if let Some(instance) = runner_on {
+        status[RUNNER_INSTANCE_FIELD] = json!(instance);
+    }
+    status
+}
+
+fn runner_on(status: &Value) -> Option<String> {
+    status[RUNNER_INSTANCE_FIELD].as_str().map(str::to_string)
 }
 
 impl Placed {
     fn status(&self, state: &str) -> Value {
-        json!({"state": state, "machine": self.machine, "workspace_id": self.workspace_id,
-               "workflow": self.workflow, "run_id": self.run_id})
+        let status = json!({"state": state, "machine": self.machine,
+            "workspace_id": self.workspace_id, "workflow": self.workflow, "run_id": self.run_id});
+        with_runner_on(status, self.runner_on.as_deref())
     }
 
     /// 저장해 둔 상태에서 읽는다. 아직 맡기지 않은 상태(`waiting`)면 없다.
@@ -78,6 +98,7 @@ impl Placed {
             workspace_id: u32::try_from(status.get("workspace_id")?.as_u64()?).ok()?,
             workflow: status.get("workflow")?.as_str()?.to_string(),
             run_id: status.get("run_id")?.as_str()?.to_string(),
+            runner_on: runner_on(status),
         })
     }
 }
@@ -90,6 +111,8 @@ struct Target {
     key: String,
     /// 같은 제출을 다시 보내도 되는가.
     resend: Resend,
+    /// 러너를 켠 때의 그 머신 호스트([`Placed::runner_on`]).
+    runner_on: Option<String>,
 }
 
 /// 그 머신의 답이 말해 준, 같은 제출을 다시 보내도 되는지.
@@ -120,7 +143,7 @@ impl Target {
         if let Some(name) = self.resend.name() {
             status["submission"] = json!(name);
         }
-        status
+        with_runner_on(status, self.runner_on.as_deref())
     }
 
     fn from_status(status: &Value) -> Option<Self> {
@@ -132,6 +155,7 @@ impl Target {
                 .into_iter()
                 .find(|known| known.name() == status["submission"].as_str())
                 .unwrap_or(Resend::Allowed),
+            runner_on: runner_on(status),
         })
     }
 
@@ -141,6 +165,7 @@ impl Target {
             workspace_id: self.workspace_id,
             workflow: workflow.to_string(),
             run_id: workflow.strip_prefix("w:").unwrap_or(workflow).to_string(),
+            runner_on: self.runner_on.clone(),
         }
     }
 }
@@ -259,8 +284,12 @@ struct Board {
 impl Board {
     /// 첫 상태는 복원한 자리다. runner 가 첫 조회에서 이것을 저장하므로 아는 자리를 비우면 안 된다.
     fn new(stand: &Stand) -> Self {
+        Self::showing(stand.working())
+    }
+
+    fn showing(status: Value) -> Self {
         Self {
-            status: Arc::new(Mutex::new(Status::Working(stand.working()))),
+            status: Arc::new(Mutex::new(Status::Working(status))),
             recorded: Arc::default(),
             stop: Arc::default(),
         }
@@ -309,15 +338,19 @@ impl Drop for Flight {
 }
 
 impl Flight {
+    /// `waiting` 은 저장된 기록이 다시 고르기를 기다리던 상태(`waiting`)면 그 값이다. ticket 의 키로 이미
+    /// 거절을 받았다는 뜻이라 새 키로 시작하고, 또 꺼져도 잊지 않도록 첫 상태로 그대로 둔다.
     fn start(
         id: &TaskId,
         ticket: &Value,
         stand: Stand,
+        waiting: Option<Value>,
         here: Option<HostIpcInjector>,
         hub: Arc<crate::task_waker::TaskWakerHub>,
         ws: u32,
     ) -> Result<Self, String> {
-        let board = Board::new(&stand);
+        let key_used = waiting.is_some();
+        let board = waiting.map_or_else(|| Board::new(&stand), Board::showing);
         let (shared, ticket, task) = (board.clone(), ticket.clone(), id.clone());
         thread::Builder::new()
             .name(format!("machine-task-{id}"))
@@ -335,7 +368,8 @@ impl Flight {
                 let wake = || hub.wake_runner(ws);
                 Pilot {
                     ticket_key: ticket["key"].as_str().unwrap_or_default(),
-                    key_used: Cell::new(false),
+                    key_used: Cell::new(key_used),
+                    runner: RunnerWatch::default(),
                     params: &ticket["params"],
                     board: &shared,
                     here: here.as_ref(),
@@ -425,9 +459,13 @@ fn place_among(
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
     for (_, name, link) in ranked {
         // 제출 전의 실패는 남긴 것이 없으므로 다른 머신을 본다.
-        let ready = workspace(&link).and_then(|id| start_runner(&link, id).map(|()| id));
-        let workspace_id = match ready {
-            Ok(id) => id,
+        let ready = workspace(&link).and_then(|id| {
+            // 호스트를 먼저 읽는다. 그 뒤에 다시 시작하면 적어 둔 것과 달라 러너를 다시 켠다.
+            let on = instance(&link)?;
+            start_runner(&link, id).map(|()| (id, on))
+        });
+        let (workspace_id, runner_on) = match ready {
+            Ok(ready) => ready,
             Err(error) => {
                 notes.push(format!("{name}: {error}"));
                 continue;
@@ -438,6 +476,7 @@ fn place_among(
             workspace_id,
             key: key.to_string(),
             resend: Resend::Allowed,
+            runner_on,
         };
         if !announce(&sent) {
             return Ok(Choice::Stopped);
@@ -445,7 +484,7 @@ fn place_among(
         match submit(&link, &sent, params) {
             Handed::Accepted(at) => return Ok(Choice::Stand(Stand::At(at), Some(link))),
             // 받았을 수 있는 머신을 두고 다른 머신에 맡기면 두 번 실행된다.
-            Handed::Unknown(why) => {
+            Handed::Unknown(why) | Handed::Unreadable(why) => {
                 tracing::warn!("machine {name} may have taken the task: {why}");
                 return Ok(Choice::Stand(Stand::Maybe(sent), None));
             }
@@ -455,12 +494,14 @@ fn place_among(
                 // 다만 버전이 바뀌어 모양이 달라진 앞의 제출일 수 있으므로 조회한 뒤에만 넘어간다.
                 if resend == Resend::KeyTaken {
                     match find_run(&link, &sent) {
-                        Ok(Some(at)) => return Ok(Choice::Stand(Stand::At(at), Some(link))),
-                        Ok(None) => {
+                        Ok(Lookup::Found(at)) => {
+                            return Ok(Choice::Stand(Stand::At(at), Some(link)));
+                        }
+                        Ok(Lookup::Absent) => {
                             notes.push(format!("{name}: {why}"));
                             continue;
                         }
-                        Err(_) => {}
+                        Ok(Lookup::Unreadable(_)) | Err(_) => {}
                     }
                 }
                 return Ok(Choice::Stand(Stand::Maybe(Target { resend, ..sent }), None));
@@ -499,11 +540,30 @@ fn outcome(view: &Value) -> Option<Result<Value, String>> {
     )
 }
 
+/// 맡긴 실행이 저절로 끝나지 않게 된 사유. 맡은 머신의 task 가 결과 불명이면 사람이 그 머신에서 손대기
+/// 전에는 끝나지 않는다.
+fn stuck(view: &Value) -> Option<&'static str> {
+    waits_on(view, "unknown").then_some("its task ended with an unknown outcome")
+}
+
+/// 맡은 머신의 runner 가 있어야 나아가는 실행인가. 시작한 것으로 적힌 task 만 본다. 시작하지 않은 것으로 적힌
+/// task 는 그 머신이 프로세스를 띄운 뒤 적기 전에 꺼진 것일 수 있어, runner 를 켜면 두 번 실행될 수 있다.
+fn needs_a_runner(view: &Value) -> bool {
+    waits_on(view, "running") || view["run"]["jobs"][0]["judgment_pending"] == true
+}
+
+fn waits_on(view: &Value, state: &str) -> bool {
+    view["run"]["jobs"][0]["waiting_on"]
+        .as_array()
+        .is_some_and(|tasks| tasks.iter().any(|task| task["state"] == state))
+}
+
 /// 맡기는 스레드가 하는 일.
 struct Pilot<'a> {
     ticket_key: &'a str,
-    /// 이 스레드가 ticket 의 키로 이미 제출했는가.
+    /// ticket 의 키로 이미 제출했는가.
     key_used: Cell<bool>,
+    runner: RunnerWatch,
     params: &'a Value,
     board: &'a Board,
     here: Option<&'a HostIpcInjector>,
@@ -612,8 +672,20 @@ impl Pilot<'_> {
                 return Ok(None);
             }
         };
-        let found = match find_run(&opened, sent) {
-            Ok(found) => found,
+        match find_run(&opened, sent) {
+            // 찾은 실행은 지켜보는 쪽([`Self::watch`])이 상태를 읽고 러너를 켤지 정한다. 시작하지 않은 것으로
+            // 적힌 실행의 러너를 여기서 켜면 두 번 실행될 수 있다.
+            Ok(Lookup::Found(at)) => {
+                self.runner.reconnected();
+                *link = Some(opened);
+                return Ok(Some(self.settle_at(Stand::At(at))));
+            }
+            Ok(Lookup::Absent) => {}
+            // 읽지 못한 기록이 이 제출의 실행일 수 있다.
+            Ok(Lookup::Unreadable(why)) => {
+                self.unreachable(stand, why);
+                return Ok(None);
+            }
             // 맡은 머신이 다시 시작해 그 workspace 를 잃은 경우 등이다. 또 맡기면 두 번 실행될 수 있다.
             Err(error) if meaning(&error) == Meaning::Absent => {
                 return Err(Status::Lost(format!(
@@ -624,22 +696,31 @@ impl Pilot<'_> {
                 self.unreachable(stand, error.to_string());
                 return Ok(None);
             }
-        };
-        if found.is_none() && sent.resend != Resend::Allowed {
+        }
+        if sent.resend != Resend::Allowed {
             return Err(Status::Lost(format!(
                 "machine {machine} already took this submission or its key, and lists no run for it"
             )));
         }
-        // 그 머신이 다시 시작했으면 runner 가 꺼져 있다.
-        if let Err(error) = start_runner(&opened, sent.workspace_id) {
-            self.unreachable(stand, error.to_string());
-            return Ok(None);
-        }
-        let handed = match found {
-            Some(at) => Handed::Accepted(at),
-            None => submit(&opened, sent, self.params),
+        // 러너를 켠 뒤로 그 머신이 다시 시작했으면 러너가 꺼져 있다.
+        let on = instance(&opened).and_then(|now| {
+            if now.is_none() || now != sent.runner_on {
+                start_runner(&opened, sent.workspace_id)?;
+            }
+            Ok(now)
+        });
+        let sent = &match on {
+            Ok(runner_on) => Target {
+                runner_on,
+                ..sent.clone()
+            },
+            Err(error) => {
+                self.unreachable(stand, error.to_string());
+                return Ok(None);
+            }
         };
-        match handed {
+        let stand = &Stand::Maybe(sent.clone());
+        match submit(&opened, sent, self.params) {
             Handed::Accepted(at) => {
                 *link = Some(opened);
                 Ok(Some(self.settle_at(Stand::At(at))))
@@ -649,9 +730,9 @@ impl Pilot<'_> {
                 Ok(Some(Stand::Nowhere))
             }
             // 앞의 제출은 아직 닿지 않았을 수 있으므로 이 자리를 지킨다.
-            Handed::NotTaken(why) | Handed::Unknown(why) => {
+            Handed::NotTaken(why) | Handed::Unknown(why) | Handed::Unreadable(why) => {
                 self.unreachable(stand, why);
-                Ok(None)
+                Ok(Some(stand.clone()))
             }
             Handed::LookUp(resend, why) => {
                 tracing::warn!("machine {machine} must not be sent the task again: {why}");
@@ -675,7 +756,10 @@ impl Pilot<'_> {
     ) -> Result<Option<Stand>, Status> {
         let reached = match link.take() {
             Some(link) => Ok(link),
-            None => open(&at.machine, self.here),
+            None => {
+                self.runner.reconnected();
+                open(&at.machine, self.here)
+            }
         };
         let opened = match reached {
             Ok(opened) => opened,
@@ -702,10 +786,21 @@ impl Pilot<'_> {
             }
         };
         let Some(outcome) = outcome(&view) else {
-            self.board.set(Status::Working(stand.working()));
+            if let Some(why) = stuck(&view) {
+                return Err(Status::Lost(format!(
+                    "the run on machine {} does not end by itself: {why}",
+                    at.machine
+                )));
+            }
+            let started = needs_a_runner(&view)
+                .then(|| self.runner.keep(&opened, at))
+                .flatten()
+                .map(Stand::At);
+            let status = started.as_ref().unwrap_or(stand).working();
+            self.board.set(Status::Working(status));
             *link = Some(opened);
             self.board.pause(POLL_EVERY);
-            return Ok(None);
+            return Ok(started);
         };
         // 실행이 끝났다고 답해도 그 프로세스는 아직 살아 있을 수 있다(시한이 지난 task 등).
         let remote = match settled(&opened, at) {
@@ -765,6 +860,7 @@ impl HostExecutor {
             &task.id,
             &ticket,
             Stand::Nowhere,
+            None,
             self.ctx.host_ipc.get().cloned(),
             self.ctx.task_waker_hub.clone(),
             task.workspace_id,
@@ -840,8 +936,9 @@ impl HostExecutor {
 
     pub(super) fn poll_network(&mut self, id: &TaskId, ws: u32, ticket: &Value) -> PollOutcome {
         if !matches!(self.placements.get(id), Some(Placement::Flying(_))) {
-            let stand = match self.stored_placement(ws, id) {
-                Ok(found) => found.map_or(Stand::Nowhere, |(_, stand)| stand),
+            let (stand, waiting) = match self.stored_placement(ws, id) {
+                Ok(Some((handle, stand))) => (stand, waiting_status(&handle)),
+                Ok(None) => (Stand::Nowhere, None),
                 // 맡긴 곳을 모르는 채 시작하면 또 맡긴다.
                 Err(e) => {
                     tracing::warn!("placement of task {id} not read; trying again: {e}");
@@ -852,6 +949,7 @@ impl HostExecutor {
                 id,
                 ticket,
                 stand,
+                waiting,
                 self.ctx.host_ipc.get().cloned(),
                 self.ctx.task_waker_hub.clone(),
                 ws,
@@ -1011,6 +1109,19 @@ fn write_place(
         }
         Ok(())
     })
+}
+
+/// handle 의 기록이 다시 고르기를 기다리던 상태면 그 값.
+fn waiting_status(handle: &Value) -> Option<Value> {
+    handle
+        .get(PLACED_FIELD)
+        .filter(|status| status["state"] == "waiting")
+        .cloned()
+}
+
+/// 맡긴 곳을 적은 handle 값인가.
+pub(super) fn names_a_place(stored: &MemoryValue) -> bool {
+    matches!(stored, MemoryValue::Json(handle) if handle.get(PLACED_FIELD).is_some())
 }
 
 /// 맡긴 곳을 적은 handle 값.

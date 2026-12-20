@@ -5,10 +5,13 @@
 #[cfg(test)]
 mod attempt_tests;
 mod completion_reports;
+mod lifetime;
 mod restart_holders;
 pub(crate) mod settle;
 mod task_gc;
 use completion_reports::CompletionReports;
+pub(crate) use lifetime::end_runner;
+use lifetime::restored_runner;
 use restart_holders::{purge_stale_lease_holders, purge_stale_semaphore_holders};
 pub(crate) use settle::{settle_ended_task, settle_ended_tasks_in_background, stored_handle_ids};
 
@@ -19,17 +22,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use tasty_agent::runner::{
-    DispatchHandle, RunnerLoop, completion_retryable, shrink_too_large_completion,
-};
+use tasty_agent::runner::{DispatchHandle, completion_retryable, shrink_too_large_completion};
 use tasty_agent::task::Completion;
 use tasty_agent::{TaskId, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
 
 use super::runner_host::{
-    DISPATCH_OUTCOME_UNKNOWN, HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, HostExecutor,
-    RUN_RESULT_LOST, RunnerContext, evict_run_result, handle_key, load_run_result,
-    process_of_record, restored_postprocess_handle,
+    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, evict_run_result,
+    handle_key, load_run_result, lost_by_restart, process_of_record, restored_postprocess_handle,
 };
 use tasty_agent::runner::PollOutcome;
 use tasty_agent::task::postprocess::PostprocessCause;
@@ -444,8 +444,8 @@ impl Default for RunnerRegistry {
     }
 }
 /// 서비스 소유자가 사라질 때(앱 종료) runner 스레드가 끝나기를 기다리는 상한. runner 는
-/// 끝나면서 진행 중인 후처리의 프로세스 그룹을 끝내고 보고를 저장한다(최대 3초). 그 일이
-/// 프로세스 종료보다 먼저 끝나도록 기다리되, 멈춘 runner 가 종료를 막지 않게 상한을 둔다.
+/// 끝나면서 진행 중인 전처리·후처리의 프로세스 그룹을 끝내고, 보고를 저장하고, 종결된 task 의 점유를 돌려준다. 프로세스를 기다리는 기한은 3초이고,
+/// 이미 시작한 저장소 요청은 그보다 길어질 수 있다. 그 일이 프로세스 종료보다 먼저 끝나도록 기다리되, 멈춘 runner 가 종료를 막지 않게 상한을 둔다.
 const SHUTDOWN_JOIN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
 impl Drop for RunnerRegistry {
@@ -546,7 +546,7 @@ pub(crate) fn reload_persistent_handles(
             }
             HandleClassification::Dead(task_id, attempt, err) => dead.push((task_id, attempt, err)),
             HandleClassification::Stale(task_id) => stale.push(task_id),
-            HandleClassification::Withdrawing => {}
+            HandleClassification::Left => {}
             HandleClassification::Unread(task_id) => {
                 tracing::warn!("agent runner ws{workspace_id}: task {task_id} unread, handle kept")
             }
@@ -596,8 +596,9 @@ enum HandleClassification {
     /// ([`settle_ended_task`]). 반환할 러너가 그때 없었기 때문이다.
     NotRunning(Box<tasty_agent::Task>),
     Precise(TaskId, Option<String>, PollOutcome),
-    /// 맡은 머신의 실행을 회수하고 있다. 이 복원이 할 일이 없다.
-    Withdrawing,
+    /// 맡은 머신의 실행을 회수하고 있거나, 끝난 것을 확인하지 못한 전처리가 지금 회차의 것이 아니다. 이
+    /// 복원은 handle 과 점유를 남긴다.
+    Left,
 }
 
 /// handle별 정리 계획을 만든다. 저장소 변경은 분류를 모은 뒤 별도 함수에서 수행한다.
@@ -646,7 +647,7 @@ fn classify_persisted_handle(
                 &record,
             ) =>
         {
-            return HandleClassification::Withdrawing;
+            return HandleClassification::Left;
         }
         Some(Ok(None)) => return HandleClassification::Stale(task_id),
         _ => return HandleClassification::Unread(task_id),
@@ -719,14 +720,23 @@ fn classify_persisted_handle(
         DispatchHandle::PostprocessPending { .. }
         | DispatchHandle::PostprocessProcess { .. }
         | DispatchHandle::PostprocessResolved(_) => HandleClassification::Alive(task_id, handle),
+        // 앞 호스트의 전처리가 남았으면 끝낸다. 끝난 것을 확인하기 전에는 점유를 놓지 않는다.
+        DispatchHandle::AwaitDispatchAnswer { .. }
+            if proc.is_some_and(|proc| !settle::end_process(proc)) =>
+        {
+            if attempt.as_ref() != task.attempt.as_ref().map(|a| &a.id) {
+                return HandleClassification::Left;
+            }
+            tracing::warn!(
+                "agent runner ws{workspace_id}: the preprocess of {task_id} did not end; its holdings stay until a runner confirms the exit"
+            );
+            HandleClassification::Alive(task_id, handle)
+        }
         // 응답 통로는 영속하지 않는다. 요청은 이미 시작됐으므로 다시 보내지 않고 결과 불명으로 둔다.
         DispatchHandle::AwaitDispatchAnswer { ipc_method, .. } => HandleClassification::Precise(
             task_id,
             attempt,
-            PollOutcome::Lost(format!(
-                "{DISPATCH_OUTCOME_UNKNOWN}: '{ipc_method}' had started but had not answered \
-                 before the host restarted; check whether it took effect before retrying"
-            )),
+            PollOutcome::Lost(lost_by_restart(ipc_method)),
         ),
         // 턴 표는 영속하지 않는다. 재시작 사이에 끝난 턴의 답변을 이 회차에 귀속할 수 없다.
         // 세션은 그대로 두고 회차만 실패로 정리한다.
@@ -1038,15 +1048,8 @@ fn run_loop(
     if ctx.scope_stopping.load(Ordering::Acquire) || stopping.load(Ordering::Acquire) {
         return;
     }
-    let reloaded = purge_and_reload_on_restart(&ctx, workspace_id);
-    crate::budget::runner_presence(&ctx, workspace_id, false);
-    let executor = HostExecutor::new(ctx.clone()).with_stop_signal(stopping.clone());
-    let mut runner = RunnerLoop::new(executor);
+    let mut runner = restored_runner(&ctx, workspace_id, stopping.clone());
     let mut reports = CompletionReports::default();
-    for (task_id, handle) in reloaded {
-        restart_holders::adopt_reloaded(&ctx, workspace_id, &mut runner.executor, &task_id);
-        runner.running.insert(task_id, handle);
-    }
     let mut last_judge = std::time::Instant::now();
     let mut budget_prune_at = 0;
     loop {
@@ -1127,7 +1130,7 @@ fn run_loop(
             Ok(()) | Err(RecvTimeoutError::Timeout) => continue,
         }
     }
-    crate::budget::runner_presence(&ctx, workspace_id, true);
+    end_runner(&ctx, workspace_id, runner);
 }
 
 #[cfg(test)]
@@ -1136,7 +1139,7 @@ mod terminal_execution_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::super::runner_host::run_result_key;
+    use super::super::runner_host::{DISPATCH_OUTCOME_UNKNOWN, run_result_key};
     use super::*;
     use std::sync::OnceLock;
     use std::sync::atomic::AtomicU64;

@@ -20,7 +20,7 @@ use tasty_agent::task::workflow::placed;
 use tasty_machines::CallError;
 
 use super::machine::{
-    Handed, Meaning, Occupied, Reach, find_run, meaning, occupy_key, open, settled, submit,
+    Handed, Lookup, Meaning, Occupied, Reach, find_run, meaning, occupy_key, open, settled, submit,
 };
 use super::{POLL_EVERY, Placed, RETRY_EVERY, Resend, Stand, Target, stand_in, write_place};
 use crate::runner_host::RunnerContext;
@@ -90,7 +90,10 @@ pub(super) fn start(
                     over.store(true, Ordering::Release);
                     ctx.task_waker_hub.wake_runner(ws);
                 }
-                None => finalize(&ctx, ws, &task_id, &Stored::of(&handle)),
+                // 남으면 러너 tick 이나 다음 러너 시작이 회수를 다시 시작한다.
+                None => {
+                    finalize(&ctx, ws, &task_id, &Stored::of(&handle));
+                }
             }
         });
     if let Err(error) = spawned {
@@ -215,20 +218,20 @@ pub(super) fn accepted_run(
     params: &Value,
     keep: &mut dyn FnMut(&Target),
 ) -> Result<Option<Placed>, CallError> {
-    if let Some(at) = find_run(link, sent)? {
+    if let Some(at) = listed_run(link, sent)? {
         return Ok(Some(at));
     }
     if sent.resend == Resend::Ran {
         return Ok(None);
     }
     match occupy_key(link, sent)? {
-        Occupied::Ours => find_run(link, sent),
+        Occupied::Ours => listed_run(link, sent),
         Occupied::ByTheSubmission if sent.resend == Resend::KeyTaken => Err(
             CallError::Unreachable("another request holds the key of the submission".into()),
         ),
         Occupied::ByTheSubmission => match submit(link, sent, params) {
             Handed::Accepted(at) => Ok(Some(at)),
-            Handed::Busy(_) | Handed::Refused(_) => Ok(None),
+            Handed::Busy(_) | Handed::Refused(_) | Handed::Unreadable(_) => Ok(None),
             Handed::NotTaken(why) | Handed::Unknown(why) => Err(CallError::Unreachable(why)),
             Handed::LookUp(resend, why) => {
                 sent.resend = resend;
@@ -236,10 +239,18 @@ pub(super) fn accepted_run(
                 if resend == Resend::KeyTaken {
                     return Err(CallError::Unreachable(why));
                 }
-                find_run(link, sent)
+                listed_run(link, sent)
             }
         },
     }
+}
+
+/// 조회에 나온 실행. 읽지 못한 기록이 있어도 나오지 않았으면 `None` 이다.
+fn listed_run(link: &Reach, sent: &Target) -> Result<Option<Placed>, CallError> {
+    Ok(match find_run(link, sent)? {
+        Lookup::Found(at) => Some(at),
+        Lookup::Absent | Lookup::Unreadable(_) => None,
+    })
 }
 
 pub(super) fn cancel(link: &Reach, at: &Placed) -> Step {

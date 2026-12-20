@@ -4,8 +4,8 @@
 //! 운영 경로와 같은 분류(저장 실패·결과 불명)로 결과를 정한다. `test-support` 기능(또는 이 크레이트의
 //! 시험)에서만 있다.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::{
     BatchMode, BatchResult, ImportStats, ListOpts, MemoryChange, MemoryConfig, MemoryEntry,
@@ -21,6 +21,8 @@ pub struct Faults {
     /// `key_reads` 실패를 내기 전에 그대로 통과시킬 대상 키 `get` 수. 두 번째 읽기만 실패시킬 때 쓴다.
     pub key_reads_passed: AtomicU32,
     read_prefix: Option<String>,
+    /// `read_prefix`로 시작하는 키를 읽기 직전에 부른다.
+    pub on_read: Mutex<Option<Box<dyn Fn() + Send>>>,
     /// `list_prefix`로 시작하는 접두어 목록 읽기.
     pub prefix_lists: AtomicU32,
     list_prefix: Option<String>,
@@ -30,7 +32,11 @@ pub struct Faults {
     pub units_after_body: AtomicU32,
     /// `write_prefix`로 시작하는 키를 쓴 실행 단위를 본문 뒤에 실패시킨다(결과 불명).
     pub units_after_writing: AtomicU32,
+    /// `write_prefix`로 시작하는 키의 `put`. 그 키는 저장되지 않는다.
+    pub key_writes: AtomicU32,
     write_prefix: Option<String>,
+    /// 실행 단위가 `write_prefix`로 시작하는 키를 쓸 때마다, 쓰기 직전에 부른다.
+    pub on_write: Mutex<Option<Box<dyn Fn() + Send>>>,
 }
 
 impl Faults {
@@ -38,7 +44,7 @@ impl Faults {
         counter.store(times, Ordering::SeqCst);
     }
 
-    /// `key_reads`가 대상으로 삼는 키 접두어.
+    /// `key_reads`와 `on_read`가 대상으로 삼는 키 접두어.
     pub fn reading(mut self, prefix: &str) -> Self {
         self.read_prefix = Some(prefix.to_string());
         self
@@ -50,7 +56,7 @@ impl Faults {
         self
     }
 
-    /// `units_after_writing`이 대상으로 삼는 키 접두어.
+    /// `units_after_writing`과 `key_writes`가 대상으로 삼는 키 접두어.
     pub fn writing(mut self, prefix: &str) -> Self {
         self.write_prefix = Some(prefix.to_string());
         self
@@ -117,6 +123,9 @@ impl FaultyView<'_> {
     fn note_write(&self, key: &str) {
         if self.faults.writes(key) {
             self.wrote.store(true, Ordering::SeqCst);
+            if let Some(seen) = &*self.faults.on_write.lock().unwrap() {
+                seen();
+            }
         }
     }
 }
@@ -135,10 +144,18 @@ macro_rules! faulty_storage {
                 value: &MemoryValue,
                 opts: &PutOpts,
             ) -> Result<u64> {
+                if self.faults.writes(key) && Faults::take(&self.faults.key_writes) {
+                    return Err(io_failure());
+                }
                 self.note_write(key);
                 self.inner.put(owner, scope, key, value, opts)
             }
             fn get(&self, scope: &Scope, key: &str) -> Result<Option<MemoryEntry>> {
+                if self.faults.reads(key)
+                    && let Some(seen) = &*self.faults.on_read.lock().unwrap()
+                {
+                    seen();
+                }
                 if self.faults.reads(key)
                     && !Faults::take(&self.faults.key_reads_passed)
                     && Faults::take(&self.faults.key_reads)

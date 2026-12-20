@@ -55,6 +55,8 @@ state 전이는 `tasty-agent` 의 `is_valid_transition` 표를 따른다. `Ready
 
 v1 task 는 회차 id 가 없어 상태만 본다. 시작 뒤 handle 저장이 확정되지 않아도 executor 는 그 task 를 지켜보는 것으로 기록한다. 결과를 모르던 저장이 실제로 확정된 경우 남은 handle 정리(`settle_unwatched_handles`)가 실행 중인 프로세스를 끝내지 않게 하기 위해서다.
 
+handle 을 저장하지 못했으면 값을 executor 에 남겨 그 task 를 놓을 때까지 tick 마다, 그리고 러너가 끝날 때 다시 저장한다(`runner_host/unsaved_handles.rs`). 그 사이 맡긴 곳(`placed`)이 적힌 handle 이 저장됐으면 덮지 않는다. 저장될 때까지 그 task 는 시작하는 중으로 보므로, 러너 밖의 취소 정리는 저장된 앞의 handle(끝난 전처리)만 보고 점유를 돌려주지 않고 workflow 삭제도 거절된다. 러너가 끝날 때의 저장까지 실패하면 이 표시는 러너가 사라진 뒤에도 남고, 같은 workspace 의 다음 러너가 시작할 때 지워진다. 저장되기 전에 호스트가 꺼지면 남은 프로세스를 찾을 기록이 없다. 그때 task 레코드가 Running 이면 다음 러너 시작이 되살릴 handle 이 없고, 프로세스는 Tasty 밖에서 끝날 때까지 돈다.
+
 2단계는 `Ready` 인지만 보고 그 task 가 "어떤 main 의 아직 만들어지지 않은 fallback 참조 대상" 인지는 알 방법이 없다 — `fallback{task}` 는 참조 대상(fallback)이 참조자(main)보다 먼저 존재해야 하는 2단계 `task_create` 흐름이라, 그 사이에 tick 이 끼면 아직 아무도 참조하지 않는 fallback 후보가 정상적으로 `Ready` 로 dispatch 돼버릴 수 있다(TOCTOU). `task_create(..., reserved_for_fallback: true)`(`TaskStore::create_reserved_for_fallback`)로 만든 task 는 `TaskGraph::dormant_as_pending_fallback` 이 이 필드를 최우선으로 존중해 `Ready` 로 노출하지 않으므로, 애초에 이 2단계 dispatch 루프의 대상이 되지 않는다 — 상세는 [features/agent-collaboration §Task workflow](../features/agent-collaboration/index.md).
 
 ### DispatchHandle
@@ -382,7 +384,7 @@ runner thread 는 `PluginManager` 를 소유하지 않아 직접 못 부른다. 
 러너는 lease를 먼저 획득하고 semaphore를 획득한다. 다음 자원을 얻지 못하면 먼저 얻은
 자원을 즉시 반납한다. task가 성공·실패·취소로 끝나면 점유한 자원도 반납한다.
 
-실행 중인 Run·후처리가 밖에서 종결되면(취소 등) 그 프로세스 묶음을 끝내고, 끝난 것을 확인한 다음
+실행 중인 Run·전처리·후처리가 밖에서 종결되면(취소 등) 그 프로세스 묶음을 끝내고, 끝난 것을 확인한 다음
 tick 에 자원을 반납한다(`release_permit` → `stop_run`, `maintain`). 생사를 모르는 프로세스가 쥔 자원을
 다른 task 에 넘기지 않기 위해서다. Run 묶음은 후처리와 같은 규칙이다. Unix 는 자식을 새 프로세스
 그룹의 리더로 띄워 그룹 전체에 SIGKILL 을 보내고, Windows 는 자식을 job 에 넣어 job 을 끝낸다
@@ -397,14 +399,56 @@ Run 의 끝과 취소 때 끝내는 범위는 다르다.
   남아 있어도 점유를 반환한다. 데몬을 띄우는 명령이 점유를 끝없이 쥐지 않게 하는 계약이다.
 - **취소 때 끝내는 범위**: Run 이 끝나기 전에 취소하면 리더가 이미 끝났어도 그룹 전체에 SIGKILL 을
   보내고, 리더가 끝나고 그룹이 빈 것(`kill(-pgid, 0)` 이 ESRCH)을 확인한 뒤에 반환한다. 리더가 끝난
-  뒤의 그룹 신호는 이 호스트의 watcher 가 아직 출력을 기다리는 Run 에만 보낸다(`run_group::adopt`
-  부터 `forget` 까지, 러너가 멈춰도 유지). 그룹에 구성원이 남아 있는 동안 그 id 는 새 프로세스에
-  쓰이지 않는다.
+  뒤의 그룹 신호는 이 호스트의 watcher 가 아직 출력을 기다리는 Run(`run_group::adopt` 부터 `forget`
+  까지, 러너가 멈춰도 유지)과 끝난 것을 확인하지 못한 전처리에만, 리더의 PID 가 비어 있는 것을 확인하고
+  보낸다. 그룹에 구성원이 남아 있는 동안 그 id 는 새 프로세스에
+  쓰이지 않는다. 그래서 그 PID 에 시작 시각이 다른 프로세스가 있으면 그룹은 이미 빈 것으로 보고, 지금의 그룹에는
+  신호를 보내지 않는다. 시작 시각을 조회할 권한이 없다는 답(Linux 의 EACCES·EPERM, Windows 의
+  ERROR_ACCESS_DENIED)도 다른 프로세스가 그 PID 를 쓰는 것으로 본다. Windows 는 이 호스트가 시작했고 시작 시각을
+  아는 Run 의 job 을 아직 쥐고 있으면, 리더가 끝났거나 그 PID 를 다른 프로세스가 쓰거나 리더를 읽지 못해도(권한
+  거절 포함) job 종료를 요청한다. 쥐고 있는 job 핸들을 쓰므로 지금 그 PID 를 쓰는 프로세스에는 닿지 않는다.
+- **리더를 읽지 못했을 때**: 권한 거절이 아닌 실패로 시작 시각을 읽지 못하면 Unix 에서는 신호를 보내지 않는다.
+  Windows 는 위의 job 을 쥐고 있으면 바로 종료를 요청하고, 없으면 신호를 보내지 않는다. 종료 대기 중에는 점유와
+  handle 을 유지한다. 끝낼 대상을 판정하지 못했으면 다음 확인(러너의 다음 tick, 기다리고 있는 정리의 다음 확인,
+  다음 러너 시작)에서 다시 판정해, 종료 대상이 확인된 경우에만 신호를 보낸다. 이미 종료를 요청한 경우에는 러너의
+  종료 대기와 저장된 handle 의 대기 루프에서 종료 여부를 확인한다. 러너가 지켜보던 Run 은 종료를 요청하기 전에
+  watcher 가 이미 끝을 확인했으면 리더를 읽지 못해도 바로 반환한다.
+- **끝낼 것이 없을 때**: 러너가 지켜보던 Run 은 바로 반환한다. 저장된 handle 로 하는 정리는 리더가 끝났어도
+  Unix 는 그룹에 구성원이, Windows 는 재시작 뒤 다시 열어 끝낸 job 에 프로세스가 남아 있으면 점유를 남긴다.
+  Windows 에서 이 호스트가 만든 job 은 남은 구성원을 확인하지 않는다.
 - **재시작 뒤 넘겨받은 Run**: 출력을 볼 수 없어 리더의 끝을 Run 의 끝으로 본다. 리더가 살아 있을 때
   취소하면 같은 규칙으로 그룹 전체를 끝내고 그룹이 빈 뒤에 반환한다.
+- **취소 직후의 재시도**: 러너가 취소를 보기 전에 재시도가 저장되면 task 는 이미 새 회차를 기다린다. 러너는
+  기다리는 task 에 앞 회차의 handle 이 남아 있으면 앞 회차를 평소 취소처럼 놓는다. Run·전처리·후처리와 다른
+  머신에 맡긴 실행은 끝난 것을 확인한 뒤에 새 회차를 시작한다. 응답을 기다리는 custom 요청과 agent 세션은
+  확인할 프로세스가 없어 바로 놓고 새 회차를 시작한다. 그 요청이나 세션의 일은 아직 이어지고 있을 수 있다.
+- **전처리**: 러너가 취소를 보면 전처리 묶음을 끝내고, 리더를 회수하고 묶음이 빈 것을 확인한 tick 에 반환한다.
+  리더를 회수한 뒤에도 구성원이 남았으면 Run 처럼 묶음에 다시 신호를 보낸다. 실패한 전처리의 점유도 같은 확인
+  뒤에 반환한다. 저장하는 handle 의 `preprocess` 키에 전처리의 PID 와 시작 시각을 적어, 러너 밖의 정리(러너가
+  멈추는 중이거나 꺼진 동안의 취소)와 재시작 뒤의 정리도 같은 확인을 한다.
+- **전처리 뒤의 본 작업**: 전처리가 성공해도 본 작업을 시작하기 전에 저장된 task 를 다시 읽는다. 그 사이
+  종결됐거나 회차가 바뀌었으면 시작하지 않고, 읽지 못했으면 다음 tick 에 다시 읽는다. 시작할 때는 읽기 전에
+  시작하는 중이라고 표시하고 본 작업의 handle 을 저장한 뒤에 지운다. 러너 밖의 취소 정리는 이 표시가 있는 동안
+  저장된 전처리 handle 만 보고 반환하지 않는다.
+  전처리가 성공했으면 본 작업이 시작된 뒤에는 남은 구성원을 확인하지 않는다. 출력을 닫고 남은 구성원을 Run 으로
+  보지 않는 위의 계약과 같은 성격이다. Linux 는 성공한 전처리의 그룹에 SIGKILL 을 보내지만 구성원이 끝난 것을
+  기다리지 않고, macOS 는 리더를 먼저 회수하므로 그 신호도 보내지 않는다.
+- **러너가 끝날 때**: 자기가 띄웠거나 앞 호스트에서 넘겨받은 전처리와 자기가 띄운 후처리를 끝내고 3초까지
+  기다린 뒤, 종결된 task 에 남은 handle 을 한 번 정리해 점유를 반환한다. 3초는 프로세스를 기다리는 기한이다.
+  기한이 지나면 다음 handle 의 정리를 시작하지 않지만, 이미 시작한 저장소 요청은 그보다 길어질 수 있다. 3초
+  안에 끝나지 않은 프로세스의 handle, 기한 안에 정리하지 못한 handle, 취소 뒤 재시도까지 저장돼 종결 상태가
+  아닌 task 의 앞 handle 은 점유와 함께 남고 다음 러너 시작이 정리한다. Running 인 task 의 점유는 놓지 않는다.
+- **점유를 돌려주지 못했을 때**: 저장된 handle 로 하는 정리(`settle::finalize` 와 러너 밖의 취소 정리)는 점유를
+  먼저 반환하고 handle 을 지운다. task 를 읽지 못했거나 반환을
+  저장하지 못하면 handle 을 남겨, 러너 tick 이나 다음 러너 시작이 다시 정리한다.
 
 한계:
 
+- 전처리 뒤의 본 작업을 띄우고 그 handle 을 저장하기 전에 호스트가 꺼지면, 저장된 것은 끝난 전처리의 handle 뿐이다.
+  다음 정리는 남은 본 작업을 알지 못한 채 task 를 `unknown` 으로 끝내고 점유를 반환한다. 러너가 끝날 때까지
+  그 handle 을 저장하지 못한 경우도 다음 러너 시작은 남은 본 작업을 알지 못한다. 다만 `unknown` 으로 끝내는 것은
+  task 가 Running 일 때다. 이미 취소된 task 는 상태를 그대로 두고 handle 과 점유만 정리하며, 취소 뒤 재시도까지
+  저장된 task 는 앞 handle 을 정리한 뒤 새 회차를 시작한다.
 - 스스로 새 세션·그룹으로 옮긴 프로세스는 끝내는 대상에 들지 않는다. 그런 프로세스가 출력을 쥐고
   그룹이 비면 그룹 id 가 다시 쓰일 수 있는데(PID 가 한 바퀴 돈 뒤), 그 경우는 막지 않는다.
 - Windows 는 시작 시각을 아는 Run 의 job 에 PID·시작 시각에서 정한 이름을 붙이고 job 핸들을 리더
@@ -651,8 +695,8 @@ tasty agent lease-list --workspace 1  # 3개 원본 + slot-3-overflow-1/-2 총 5
 
 `held_permits`/`held_handles` 는 in-memory only이라 재시작 시 비지만, store 의 holders/handle 은 영속이라 leak 가능. `purge_and_reload_on_restart`(`crates/tasty-task-runtime/src/runner_thread.rs`)로 묶여 있고, **runner thread 없이도** 호출 가능하다 — 부팅 경로(위 "재시작 계약")와 `run_loop` 진입부(수동/plugin start) 양쪽이 이 함수 하나를 공유한다:
 
-- `purge_stale_{semaphore,lease}_holders` — Running task 중 `metadata.*.holder == task.id` 만 release + task=Failed("host restart"). 단 저장된 handle(지금 회차의 것)로 다시 감시할 task 는 건드리지 않는다(`runner_host/holdings.rs::resumes_after_restart`). 본 작업 중이면 `ShellProcess`, 후처리 실행을 시작한(`started`) 회차면 같은 실행 번호의 `PostprocessProcess` 다. 그 점유는 아래 reload 가 정한다. 후처리를 기다리는(`pending`, 재시도 대기 포함) 회차도 뺀다. 실행 중인 프로세스는 없지만 reload 가 예약대로 후처리를 실행하므로 점유를 쥔 채 이어 간다(그때 저장된 handle 은 직전 본 작업의 `ShellProcess` 나 직전 실행의 `PostprocessProcess` 다). 점유가 없는 같은 단계의 task 와 결과가 같다. 다른 머신에 맡긴 회차(`poll_method` 가 `machines.run` 인 `PolledDispatch`)도 뺀다. 그 실행은 이 호스트가 꺼진 동안에도 돌기 때문이다. 그 handle 을 읽지 못해도 실행이 남은 것으로 보고 뺀다.
-- `reload_persistent_handles`(key `tasty.agent.handle.<task_id>`, workspace scope) — `ShellProcess` 는 저장한 PID·시작 시각으로 같은 프로세스가 살아 있는지 검사(`process_start::is_same_process`, 시작 시각이 없는 옛 레코드는 PID 생존만 본다. alive 복원 / dead 는 영속 `run_result`로 저장된 결과를 반영, 없으면 `unknown`). 같은 호스트에서 러너만 멈췄다 켜면 이전 감시자가 출력 수집과 결과 저장을 마칠 때까지 기다린다. 같은 workspace·작업·PID의 저장 결과가 있으면 새 러너가 해당 종료 코드와 출력을 회수한다. 호스트 자체를 재시작하면 기존 감시자는 사라진다. 프로세스가 살아 있는 동안 task 는 Running 이고 semaphore·lease 를 쥔다. 러너 시작 때 executor 가 그 점유와 handle 을 넘겨받아(`adopt_restored_run`) 끝날 때 반환한다. 끝날 때 회수할 결과가 없으면 `unknown`(`reason`: `run result lost: pid N ended after a host restart …`)이 된다. 저장된 결과가 없는 죽은 pid 도 `unknown`(`… ended before the runner resumed watching it …`)이다. 호스트가 내려간 동안 끝난 경우와, 부팅 정리 뒤 러너를 켜기 전에 끝난 경우(부팅 정리는 살아 있는 handle 을 복원만 하고 감시하지 않는다)가 여기에 든다. 이렇게 확정(저장 결과 또는 `unknown`)하면 그 task 가 쥔 점유를 반환한다(`release_own_holdings`). 그 사이 TTL 이 지나 다른 holder 가 얻은 자원은 holder 가 달라 건드리지 않는다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 자기 id 로 쥔 semaphore·lease 를 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원 — 단 poll 이 절대 관여하지 않는 계약이라 다음 재시작 전까지는 deadline 이 재판정되지 않는다(위 "재시작 계약" 참조).
+- `purge_stale_{semaphore,lease}_holders` — Running task 중 `metadata.*.holder == task.id` 만 release + task=Failed("host restart"). 단 저장된 handle(지금 회차의 것)로 다시 감시할 task 는 건드리지 않는다(`runner_host/holdings.rs::resumes_after_restart`). 본 작업 중이면 `ShellProcess`, 후처리 실행을 시작한(`started`) 회차면 같은 실행 번호의 `PostprocessProcess` 다. 그 점유는 아래 reload 가 정한다. 후처리를 기다리는(`pending`, 재시도 대기 포함) 회차도 뺀다. 실행 중인 프로세스는 없지만 reload 가 예약대로 후처리를 실행하므로 점유를 쥔 채 이어 간다(그때 저장된 handle 은 직전 본 작업의 `ShellProcess` 나 직전 실행의 `PostprocessProcess` 다). 점유가 없는 같은 단계의 task 와 결과가 같다. 다른 머신에 맡긴 회차(`poll_method` 가 `machines.run` 인 `PolledDispatch`)도 뺀다. 그 실행은 이 호스트가 꺼진 동안에도 돌기 때문이다. 그 handle 을 읽지 못해도 실행이 남은 것으로 보고 뺀다. 전처리 중이던 회차(`preprocess` 를 적은 `AwaitDispatchAnswer`)도 빼고, 아래 reload 가 전처리가 끝난 것을 확인한 뒤 반환한다.
+- `reload_persistent_handles`(key `tasty.agent.handle.<task_id>`, workspace scope) — `ShellProcess` 는 저장한 PID·시작 시각으로 같은 프로세스가 살아 있는지 검사(`process_start::is_same_process`, 시작 시각이 없는 옛 레코드는 PID 생존만 본다. alive 복원 / dead 는 영속 `run_result`로 저장된 결과를 반영, 없으면 `unknown`). 같은 호스트에서 러너만 멈췄다 켜면 이전 감시자가 출력 수집과 결과 저장을 마칠 때까지 기다린다. 같은 workspace·작업·PID의 저장 결과가 있으면 새 러너가 해당 종료 코드와 출력을 회수한다. 호스트 자체를 재시작하면 기존 감시자는 사라진다. 프로세스가 살아 있는 동안 task 는 Running 이고 semaphore·lease 를 쥔다. 러너 시작 때 executor 가 그 점유와 handle 을 넘겨받아(`adopt_restored_run`) 끝날 때 반환한다. 끝날 때 회수할 결과가 없으면 `unknown`(`reason`: `run result lost: pid N ended after a host restart …`)이 된다. 저장된 결과가 없는 죽은 pid 도 `unknown`(`… ended before the runner resumed watching it …`)이다. 호스트가 내려간 동안 끝난 경우와, 부팅 정리 뒤 러너를 켜기 전에 끝난 경우(부팅 정리는 살아 있는 handle 을 복원만 하고 감시하지 않는다)가 여기에 든다. 이렇게 확정(저장 결과 또는 `unknown`)하면 그 task 가 쥔 점유를 반환한다(`release_own_holdings`). 그 사이 TTL 이 지나 다른 holder 가 얻은 자원은 holder 가 달라 건드리지 않는다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 자기 id 로 쥔 semaphore·lease 를 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. 전처리 중이던 회차면 남은 전처리 묶음을 먼저 끝낸다. 2초 안에 끝난 것을 확인하지 못하면 handle 과 점유를 남기고 러너가 넘겨받아, tick 마다 다시 확인하며 점유의 TTL 을 갱신하고 끝난 것을 확인하면 `unknown` 으로 확정해 반환한다. 부팅 정리처럼 넘겨받을 러너가 없으면 다음 러너 시작이 다시 확인한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원 — 단 poll 이 절대 관여하지 않는 계약이라 다음 재시작 전까지는 deadline 이 재판정되지 않는다(위 "재시작 계약" 참조).
 
 `ReduceImmediate`/`CustomImmediate`/`ImmediateFail` 은 영속 안 함(다음 tick 즉시 흡수 + reload 시 재dispatch side-effect 위험).
 
@@ -868,7 +912,7 @@ v2 task 의 fallback 이 이미 실행됐으면(Ready·Running·Succeeded) 그 t
 
 - 저장소가 계속 실패하면 permit 을 쥐는 시간에 상한이 없다. 재시도 횟수나 시간으로 포기하지 않는다. 포기하면 결과가 기록되지 않은 채 Running 인 task 의 permit 을 풀어 같은 자원을 다른 task 에 넘기게 되기 때문이다. 묶이는 permit 은 보고가 보류된 task 마다 하나다. 줄인 보고마저 기록하지 못하는 경우(레코드의 다른 필드가 커서 출력을 빼도 memory 값 상한을 넘는 경우)도 같다. 그 보고를 보관해 다시 내는 동안 task 는 Running 이고 permit 을 쥔다. 새로 만드는 task 는 아래 §task 레코드 크기의 상한이 이 경우를 실행 전에 막는다. 남는 경우는 상한이 생기기 전에 저장돼 이미 Running 인 task, 결과 몫을 남기지 못할 만큼 memory 값 상한이 작은 경우(아래 표)다. 풀리는 시점은 셋이다.
   1. 저장이 회복돼 같은 보고가 기록되거나 거절될 때.
-  2. 러너를 멈춘 뒤 다음 러너 시작·부팅의 정리가 Running task 를 마무리할 때. 보류됐던 보고는 메모리에만 있어 사라진다. Run 은 저장된 실행 결과로 확정하거나(없으면 `unknown`) 그때 점유를 반환한다. 다른 머신에 맡긴 task 는 이어 기다린다. 그 밖의 task 는 `purge_stale_semaphore_holders`·`purge_stale_lease_holders` 가 점유를 회수하고 Failed 로 끝낸다.
+  2. 러너를 멈춘 뒤 다음 러너 시작·부팅의 정리가 Running task 를 마무리할 때. 보류됐던 보고는 메모리에만 있어 사라진다. Run 은 저장된 실행 결과로 확정하거나(없으면 `unknown`) 그때 점유를 반환한다. 다른 머신에 맡긴 task 는 이어 기다린다. 전처리 중이던 task 는 전처리가 끝난 것을 확인한 뒤 `unknown` 으로 끝내고 점유를 반환한다. 그 밖의 task 는 `purge_stale_semaphore_holders`·`purge_stale_lease_holders` 가 점유를 회수하고 Failed 로 끝낸다.
   3. task 가 밖에서 종결됐을 때(취소 등). 다음 tick 의 종결 흡수가 보류 보고를 한 번 더 내고, 그 보고가 이미 끝난 task 라 거절되면 permit 을 푼다. 저장소가 여전히 실패하면 이 경우에도 계속 쥔다.
 - 재시작 복구(죽은 pid, 저장된 실행 결과, 기한이 지난 외부 완료 대기)는 handle 레코드에 함께 저장한 dispatch 회차 id(`attempt_id` 키)로 보고한다. 재시도 뒤 남은 옛 회차의 handle 은 `stale_attempt` 로 거절돼 지워지고 새 회차를 끝내지 않는다. 회차 id 가 없는 레코드(v1 task, 회차 저장 전에 만든 handle)는 지금 회차로 보고한다. 기록에 실패하면 handle 을 남겨 다음 reload 가 다시 보고한다.
 - 완료 쓰기는 끝났지만 하류 반영 중에 실패하면 오류를 돌려준다. 러너는 같은 보고를 다시 내 하류 반영을 마치고, 다시 낼 보고가 없는 재시작 뒤에는 부팅·러너 시작의 readiness 재평가가 마친다.
@@ -913,8 +957,8 @@ run·agent task 는 본 작업 앞에 실행할 CLI 하나를 선언할 수 있�
 - `command`: 실행 파일과 인자. 셸을 거치지 않는다. `cwd` 는 생략하면 호스트 프로세스의 디렉터리다. `timeout_ms` 는 1 이상 24 시간(`MAX_PREPROCESS_TIMEOUT_MS`) 이하로 꼭 적는다. 그 밖의 키는 거절한다.
 - 표준 입력으로 이 회차의 입력 값을 JSON 하나로 받는다(입력이 없으면 `null`). 환경은 run 과 같은 규칙으로 거른 것에 입력 환경 변수를 더한 것이다. 표준 출력은 쓰지 않는다.
 - 게이트(lease·semaphore·예산)를 지나고 입력을 해석한 뒤에 시작한다. 도는 동안 task 는 Running 이고 러너의 handle 은 `await_dispatch_answer`(`ipc_method: "preprocess"`)다. 종료 코드 0 이면 그 자리에서 본 작업을 시작하고 저장된 handle 을 본 작업의 것으로 바꾼다.
-- 0 이 아닌 종료, 시간 초과, 시작 실패면 본 작업을 시작하지 않고 회차가 실패한다. 사유는 `preprocess: …` 로 시작하고 stderr 의 끝 2 KiB 를 붙인다. 시간 초과와 취소 때는 전처리가 만든 프로세스 묶음을 끝낸다.
-- 진행은 실행기 안에만 둔다. 전처리 도중 호스트가 다시 뜨면 전처리를 다시 실행하지 않고 회차를 결과 불명(Unknown)으로 끝낸다.
+- 0 이 아닌 종료, 시간 초과, 시작 실패면 본 작업을 시작하지 않고 회차가 실패한다. 직접 자식이 0 으로 끝났어도 그것이 만든 프로세스가 stdout 이나 stderr 를 쥔 채 시간이 초과되면 실패다. 사유는 `preprocess: …` 로 시작하고 stderr 의 끝 2 KiB 를 붙인다. 시간 초과와 취소 때는 전처리가 만든 프로세스 묶음을 끝낸다.
+- 진행은 실행기 안에만 둔다. 전처리 도중 호스트가 다시 뜨면 전처리를 다시 실행하지 않고, 남은 전처리가 끝난 것을 확인한 뒤 회차를 결과 불명(Unknown)으로 끝낸다. 그때까지 task 는 Running 이고 점유를 쥔다(위 "호스트 재시작 후 정리").
 - `"placement": "network"` task 의 전처리는 정의와 함께 넘어가 task 를 맡은 머신에서 돈다.
 - 그 밖의 종류(custom·reduce·wait_barrier·human_input)에 적으면 `preprocess applies to run and agent` 로 거절한다.
 
@@ -1212,8 +1256,8 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
   - 고르는 규칙: 라벨이 모두 맞는 머신만 후보다. 후보마다 예산 한도와 지금 쓰는 양을 물어, `metadata.resources` 의 요청을 더 받고도 한도 안인 머신을 남는 비율(CPU·메모리 가운데 더 빠듯한 쪽)이 큰 순서로 시도한다. 맡은 머신은 자기 예산 장부로 다시 판정해 받을 수 없으면 거절하고, 그러면 다음 머신으로 넘어간다. 제출을 보낸 뒤 답을 받지 못했으면 그 머신이 받았을 수 있으므로 다른 머신으로 넘어가지 않는다(아래 "한 번만 실행"). 받을 머신이 지금 없으면 3초 뒤 다시 고른다. 등록된 머신이 없거나 라벨이 맞는 머신이 하나도 없으면 기다리지 않고 실패한다.
   - 넘어가는 것: task 정의(명령·`input_mapping`·`postprocess`·`allowed_exit_codes`·`metadata`)와 해석을 마친 입력 값, 정의의 `types`. 맡은 머신은 이름이 `remote-tasks` 인 workspace(없으면 만든다)에서 그 task 하나를 단독 실행하고(`agent.workflow_submit` 의 `task`), 자원 요청은 그 머신의 예산에서 잡힌다. 명령의 `workspace_id` 는 그 workspace 로 바뀐다. 파일이나 작업 폴더는 옮기지 않으므로 `cwd` 와 명령의 경로는 맡은 머신의 것이어야 한다.
   - 이 머신에 남는 것: task 의 `id`·`name`·`depends_on`·`bindings`·`on_failure`·`transitions`, 입력·출력의 타입, `metadata` 의 `semaphore`·`resource`(점유는 이 머신에서 판정한다). 저장되는 task 는 `ipc_method` 가 `machines.run` 인 custom task 이고 원래 정의는 그 `params.definition` 에 들어 있다. 출력의 타입은 적은 `output_schema`, 없으면 `postprocess` 의 형식(json·text), 그것도 없으면 종료 코드(int64)다.
-  - 진행 상태: task 의 접수 응답(`accepted`)에 `{"state": "placing"|"waiting"|"running"|"unreachable", "machine", "workspace_id", "request_key"|("workflow", "run_id"), "reason"?}` 로 남는다. 접수한 것을 알기 전에는 제출의 멱등 키(`request_key`)를, 안 뒤에는 `workflow` 와 `run_id` 를 싣는다. 다시 보내지 않기로 한 제출이면 `"submission": "ran"|"key_taken"` 을 더한다(아래 "제출의 오류"). 같은 값을 실행 handle 의 `placed` 에도 저장하고, 호스트가 다시 뜨면 handle 의 기록으로 같은 실행을 이어 기다린다. handle 에 `placed` 가 없으면 접수 응답에서 읽는다(0.17.3 까지는 접수 응답에만 적었다). 재시도가 접수 응답을 지우므로, 호스트가 다시 뜨거나 러너를 시작할 때 접수 응답의 맡긴 곳을 handle 로 옮겨 적는다. 이 저장이 실패한 채 다음 러너 시작 전에 취소와 재시도가 이어지면 맡긴 곳을 잃어, 앞 회차의 실행을 회수하지 못하고 점유를 먼저 놓을 수 있다. 맡긴 곳을 아는 기록은, 남은 실행이 없는 것을 확인해 `waiting` 으로 돌아갈 때만 비운다. 기록을 읽지 못하면 없는 것으로 보지 않고 다음 조회에서 다시 읽는다. 맡은 머신의 실행이 실패하면 그 사유를 실어 이 task 가 실패한다.
-  - 한 번만 실행: 제출을 보내기 전에 보낼 머신과 workspace, 멱등 키를 먼저 저장한다(`"state": "placing"`). 접수했는지 모르면(접속 끊김, `-32061`, 저장 실패가 아니면서 `data.outcome` 이 `unknown` 인 오류, 답을 받기 전에 이 호스트가 꺼진 경우) 다른 머신으로 넘어가지 않고, 그 머신에 다시 닿을 때까지 기다려 `agent.workflow_list` 에 그 `workspace_id` 와 `request_key` 를 주어 접수한 실행을 찾는다. 있으면 그 실행을 이어 기다리고, 없으면 같은 workspace 에 같은 키로 다시 맡긴다. 같은 요청이라, 처음 제출이 뒤늦게 닿아도 그 머신은 다시 실행하지 않고 앞의 답을 돌려준다. 실행 기록의 `request_key` 로 찾으므로 맡은 머신이 다시 시작해 workspace 를 복원했거나 멱등 키의 보존 기간이 지났어도 같은 실행을 찾는다. 접수하지 않은 것을 확인한 뒤 다시 고를 때는 새 키를 쓴다. 키에는 회차마다 무작위 값을 넣는다. workspace·task 의 id 는 같은 머신에 맡기는 다른 Tasty 에서도 같을 수 있는데, 키가 같으면 그쪽의 실행을 이어받거나 취소하게 되기 때문이다. 같은 요청을 한 번만 실행하는 것은 맡은 머신이 키를 기억하는 동안만 보장된다(아래 "키의 보존 범위").
+  - 진행 상태: task 의 접수 응답(`accepted`)에 `{"state": "placing"|"waiting"|"running"|"unreachable", "machine", "workspace_id", "request_key"|("workflow", "run_id"), "runner_instance"?, "reason"?}` 로 남는다. `runner_instance` 는 이 머신이 러너를 켠 때의 맡은 머신 호스트(`system.info` 의 `instance_id`)다(아래 "맡은 머신의 재시작"). 접수한 것을 알기 전에는 제출의 멱등 키(`request_key`)를, 안 뒤에는 `workflow` 와 `run_id` 를 싣는다. 다시 보내지 않기로 한 제출이면 `"submission": "ran"|"key_taken"` 을 더한다(아래 "제출의 오류"). 같은 값을 실행 handle 의 `placed` 에도 저장하고, 호스트가 다시 뜨면 handle 의 기록으로 같은 실행을 이어 기다린다. handle 에 `placed` 가 없으면 접수 응답에서 읽는다(0.17.3 까지는 접수 응답에만 적었다). 재시도가 접수 응답을 지우므로, 호스트가 다시 뜨거나 러너를 시작할 때 접수 응답의 맡긴 곳을 handle 로 옮겨 적는다. 이 저장이 실패한 채 다음 러너 시작 전에 취소와 재시도가 이어지면 맡긴 곳을 잃어, 앞 회차의 실행을 회수하지 못하고 점유를 먼저 놓을 수 있다. 맡긴 곳을 아는 기록은, 남은 실행이 없는 것을 확인해 `waiting` 으로 돌아갈 때만 비운다. 기록을 읽지 못하면 없는 것으로 보지 않고 다음 조회에서 다시 읽는다. 맡은 머신의 실행이 실패하면 그 사유를 실어 이 task 가 실패한다.
+  - 한 번만 실행: 제출을 보내기 전에 보낼 머신과 workspace, 멱등 키를 먼저 저장한다(`"state": "placing"`). 접수했는지 모르면(접속 끊김, `-32061`, 저장 실패가 아니면서 `data.outcome` 이 `unknown` 인 오류, 답을 받기 전에 이 호스트가 꺼진 경우) 다른 머신으로 넘어가지 않고, 그 머신에 다시 닿을 때까지 기다려 `agent.workflow_list` 에 그 `workspace_id` 와 `request_key` 를 주어 접수한 실행을 찾는다. 있으면 그 실행을 이어 기다리고, 없으면 같은 workspace 에 같은 키로 다시 맡긴다. 같은 요청이라, 처음 제출이 뒤늦게 닿아도 그 머신은 다시 실행하지 않고 앞의 답을 돌려준다. 실행 기록의 `request_key` 로 찾으므로 맡은 머신이 다시 시작해 workspace 를 복원했거나 멱등 키의 보존 기간이 지났어도 같은 실행을 찾는다. 접수하지 않은 것을 확인한 뒤 다시 고를 때는 새 키를 쓴다. 맡은 머신은 자리가 없다는 답도 키와 함께 보관하므로 같은 키로는 자리가 난 뒤에도 그 답이 돌아오기 때문이다. 다시 고르기를 기다리던 중(`waiting`)에 이 호스트가 다시 시작해도 새 키로 시작한다. 조회한 머신에 해석하지 못한 실행 기록이 있으면(`agent.workflow_list` 응답의 `unreadable`) 그것이 이 제출의 실행일 수 있으므로, 실행이 없다고 보지 않고 자리를 지키며 다시 묻는다. 이 필드를 내지 않는 머신(0.17.3 까지)에서는 그런 기록이 있어도 실행이 없는 것으로 읽는다. 키에는 회차마다 무작위 값을 넣는다. workspace·task 의 id 는 같은 머신에 맡기는 다른 Tasty 에서도 같을 수 있는데, 키가 같으면 그쪽의 실행을 이어받거나 취소하게 되기 때문이다. 같은 요청을 한 번만 실행하는 것은 맡은 머신이 키를 기억하는 동안만 보장된다(아래 "키의 보존 범위").
   - 맡은 머신의 오류: 맡기기·이어받기·기다리기·취소가 [오류 계약](api-conventions.md)에 따라 같은 판정을 쓴다(`runner_host/network/machine.rs` 의 `meaning`). 다시 걸라는 답(`-32062`·`-32065`·`-32066`·`-32067`)이면 자리를 유지하고 3초 뒤 다시 보낸다. 결과를 모르는 답이면 조회로 확인한다. 최종으로 읽는 것은 실행이나 workspace 가 없다는 답(메시지가 `unknown workflow id:` 로 시작하거나 `no live workspace <id>` 인 `-32602`, 그리고 `run_not_found`)과, 제출한 정의를 받지 않는다는 답(제출의 `-32602` 등)뿐이다. 조회가 그 밖의 오류로 실패하면 자리를 지키고 다시 묻는다. 실행 기록이 있지만 해석하지 못했다는 답은 `-32603` 이라 실행이 없다는 답과 다르다(0.17.3 까지의 머신은 모양이나 형식 표지가 다른 기록에도 `-32602` 로 답하므로 메시지로 가른다).
   - 제출의 오류: 다음 답은 제출에만 따로 뜻이 있다.
     - 저장했는지 모름: `data` 에 `storage_failure` 와 `"outcome": "unknown"` 이 함께 있는 `-32603` 이다. 맡은 머신이 접수를 쓰다가 디스크 오류를 만나면(`disk_full`·`io` 등) 이 답을 낸다. 그 머신의 writer 가 요청을 끝낸 뒤의 답이므로 바로 멱등 키로 실행을 찾는다. 있으면 그 실행을 이어 기다리고, 없으면 아래의 저장하지 못함과 같다. 조회하지 못하면 접수했는지 모르는 제출로 둔다. 취소 중에 받은 답도 같다.
@@ -1226,6 +1270,8 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
     - 취소: 키를 먼저 차지한 뒤 조회하므로 그때까지 접수된 실행은 취소한다. 차지한 키가 사라진 뒤에 닿거나 처리되는 제출은 막지 못한다.
     - 다시 시작하면 그 머신이 이미 받은 요청은 함께 사라지지만, 아직 닿지 않은 요청(중간의 중계나 연결이 쥐고 있는 것)은 남는다. 그것이 새로 시작한 머신에 닿으면 실행될 수 있다.
   - 확인할 수 없는 실행: 맡겼거나 맡겼을 수 있는 실행을 그 머신이 모른다고 답하면 task 는 실패가 아니라 `unknown`(`reason` 머리말 `dispatch outcome unknown:`)으로 끝난다(아래 "한계"의 `unknown` 과 같다). 실패했을 때의 fallback 과 재시도를 시작하지 않으며, 맡은 머신에서 효과를 확인한 뒤 `retry`·`cancel` 로 정한다. headless 는 다시 시작하면 workspace 를 복원하지 않으므로, 실행을 맡은 headless 가 다시 시작하면 이렇게 끝난다.
+  - 맡은 머신의 재시작: 다시 시작한 Tasty 의 runner 는 저절로 켜지지 않는다. 이 머신은 runner 를 켠 때의 호스트를 `runner_instance` 로 적어 두고, 접수가 확인된 실행을 기다리는 동안 지금 호스트의 `instance_id` 를 3초마다 비교한다. 다르면 그 머신의 `remote-tasks` runner 를 켜 달라고 요청하고 새 값을 적는다. 같은 주소에서 바로 다시 떠 조회가 한 번도 실패하지 않아도 알아보며, 같은 호스트면 접속이 끊겼다 이어졌어도 요청하지 않는다. 사람이 멈춘 runner 일 수 있기 때문이다. 접수했는지 모르는 제출을 이어받을 때 그 실행을 찾았으면, 실행의 상태를 먼저 읽고 같은 기준으로 정한다. 찾은 실행이 없어 다시 맡길 때는 호스트가 바뀌었으면 제출하기 전에 켠다. 적어 둔 값이 없거나(이 값을 적지 않던 버전의 기록) 그 머신이 `instance_id` 를 주지 않으면, 새로 접속했을 때 한 번 요청한다. 응답의 `running` 이 참이 아니면 켜지지 않은 것이므로(앞의 runner 가 멈추는 중 등) 3초 뒤에 다시 요청한다. 확인하는 것은 실행이 끝나지 않았고, 그 task 가 시작한 것으로 적혀 있거나(`waiting_on` 의 상태가 `running`) job 판정만 남았을 때(`judgment_pending`)뿐이다. task 가 아직 시작하지 않은 것으로 적혀 있으면(`ready`) 켜지 않는다. 그 머신이 프로세스를 띄운 뒤 적기 전에 꺼졌을 수 있어, 켜면 두 번 실행될 수 있기 때문이다. 그때는 맡은 머신에서 실행 여부를 확인하고 runner 를 켠다. runner 를 켜면 그 workspace 의 다른 `ready` task 도 시작한다. 그 가운데 프로세스를 띄운 직후 적기 전에 꺼진 task 가 있으면 두 번 실행될 수 있다. 새 task 를 맡기느라 runner 를 켤 때도 같다.
+  - 맡은 머신의 결과 불명: 맡은 머신의 task 가 `unknown` 이 되면 그 실행은 저절로 끝나지 않으므로 이 머신의 task 도 위의 "확인할 수 없는 실행"과 같이 `unknown` 으로 끝낸다. 이어서 그 머신의 실행을 취소하고, 정리를 확인한 뒤 점유를 돌려준다. 앞 호스트가 띄운 `run` 의 종료 코드는 다시 시작한 뒤에 받을 수 없으므로(아래 "한계"), 실행 중에 다시 시작한 GUI 의 실행은 프로세스가 끝났을 때 이렇게 끝난다.
   - 취소: task 를 취소하면 맡은 머신의 실행도 취소한다. 러너가 꺼져 있거나 호스트가 다시 시작한 뒤라도 저장된 기록으로 취소한다. 그 머신이 실행의 프로세스까지 정리한 것을 확인할 때까지 task 의 점유(semaphore·lease)와 handle 을 남기고 그 task 의 새 회차를 시작하지 않는다(아래 "점유가 먼저 풀리는 경우"와, 위 "진행 상태"에서 옮겨 적지 못한 0.17.3 의 기록은 예외). 취소 직후 러너가 취소를 보기 전에 재시도해도 같다. 앞 회차의 회수가 끝난 뒤에 재시도한 회차를 시작한다. 확인하지 못하면 3초마다 다시 시도한다(한 번에 10분까지. 러너가 켜져 있으면 이어서, 아니면 다음 러너 시작이나 호스트 시작 때 다시 한다). 취소가 아니어도 실행이 끝났을 때 프로세스가 남아 있으면(시한이 지난 task 등) task 의 결과는 바로 확정하고 점유만 같은 방법으로 남긴다.
     - 프로세스 확인: 실행이 `finished` 여도 프로세스는 아직 살아 있을 수 있다. 그래서 `agent.workflow_delete` 의 미리보기(`dry_run`)를 묻는다. 그 머신은 프로세스가 끝난 것을 확인하지 못한 task 가 있으면 거절한다. 미리보기는 아무것도 지우지 않는다. 이 조회는 배치를 맡을 수 있는 모든 버전(0.16.0 부터)에 있다. 0.17.3 까지의 머신은 취소와 동시에 시작되던 프로세스와 handle 목록 읽기 실패를 거절 사유로 보지 않으므로, 그 경우에는 프로세스보다 점유를 먼저 놓을 수 있다.
     - 접수했는지 모르는 제출: 먼저 멱등 키로 실행을 찾는다. 없으면 아직 처리되지 않았을 수 있으므로, 같은 키로 존재하지 않는 실행의 삭제 미리보기를 보내 키를 먼저 차지한다. 그러면 제출이 뒤늦게 닿아도 `-32063` 으로 거절되어 실행되지 않는다. 그 머신이 이미 아는 키라고 답하면 같은 제출을 다시 보내 앞의 답을 받고, 접수한 실행이면 취소한다. 앞의 답이 저장했는지 모른다는 것이면 조회로 정한다. 다시 보내지 말라는 답(`-32063`·`-32064`)은 받은 즉시 handle 의 `placed` 에도 적으므로, 적은 뒤에는 호스트가 다시 시작해도 다시 보내지 않는다. 저장하지 못하면 다음 시도에서 접속과 조회보다 먼저 다시 적는다. 저장하지 못한 바로 그 시도의 조회에서 실행을 찾았을 때만 다시 적지 않고 그 실행을 취소한다. 적기 전에 호스트가 꺼지거나 시도 상한(10분)에 닿으면, 다음 회수가 같은 키의 제출을 한 번 더 보낼 수 있다. 키가 남아 있으면 같은 거절을 다시 받아 실행되지 않고, 키를 차지하려던 요청과 다시 보낸 제출 사이에 키가 만료됐으면 새로 접수될 수 있다. 실행의 id 를 받으면 같은 시도에서 취소를 요청한다. 앞의 답이 `-32064` 면 다시 보내지 않고 조회하며, 조회에 없으면 남은 실행이 없는 것으로 본다. `-32063` 이면 다시 보내지 않고, 실행이 조회되거나 키가 만료돼 직접 차지할 때까지 점유를 남긴다. 막을 수 있는 범위는 위 "키의 보존 범위"와 같다.
@@ -1234,6 +1280,7 @@ task 레코드는 memory 값 하나라 직렬화가 memory 값 상한(기본 1 M
       - 실행을 맡은 headless 가 다시 시작한 경우: 그 머신은 workspace 를 복원하지 않아 실행이 없다고 답하고, 이 머신은 정리를 끝낸다. 명령의 프로세스는 호스트와 따로 살아 있을 수 있다.
       - TTL 을 준 점유: TTL 은 러너가 켜져 있을 때만 갱신한다(이 머신에서 도는 `run` task 와 같다). 러너가 멈춘 동안에는 취소를 확인하기 전에 만료될 수 있다. TTL 을 주지 않은 점유는 만료하지 않는다.
       - 맡긴 `agent` task: 맡은 머신은 task 가 끝나면 세션을 닫으라고 요청하고 닫히기를 기다리지 않은 채 정리를 마친다. 이 머신에서 도는 `agent` task 와 같은 기준이다.
+      - 응답을 잃은 custom 요청(맡긴 `agent` task 가 세션을 여는 요청 등): 맡은 머신이 요청의 응답을 기다리다 다시 시작하면 결과 불명으로 끝내며 점유를 놓는다. 요청이 시작한 일은 이어지고 있을 수 있지만 확인할 프로세스가 없다. 이 머신에서 도는 custom task 도 다시 시작하면 확인 없이 점유를 놓으므로 같은 기준이다.
 - task 단독 실행: 제출 요청에 `task: "<이름>"`(CLI `--task <이름>`)을 주면 정의의 job 은 실행하지 않고 선언한 그 task 하나만 실행한다. 그 task 의 `input_schema` 필드가 그대로 이 실행의 입력이 되어 `inputs`(CLI `--input`·`--input-file`·`--input-json`)로 채운다. `input_schema` 는 object 이거나 없어야 한다. 실행은 job `task` 하나와 그 이름을 id 로 하는 task 하나(저장 id `<실행 id>.<이름>`)로 이뤄지고, task 의 출력은 job 결과의 `output` 으로 나온다.
 - 정의 저장: 정의는 Tasty 데이터 폴더의 `workflows/<이름>/<버전>.json` 에 파일로 보관한다. `tasty agent workflow-def-save <파일> [--name N] [--version V]` 가 저장하고(이름·버전은 옵션, 없으면 정의의 `name`·`version`, 버전이 없으면 `1`), 저장한 파일에 그 이름과 버전을 적는다. 같은 이름·버전은 바꿔 넣는다. 이름은 `[a-z0-9_-]` 1~64자, 버전은 영문자·숫자·`.`·`_`·`-` 1~64자이고 `.` 으로 시작하지 않는다. `workflow-def-list` 는 `{definitions: [{name, version, path}]}` 를 이름 순, 이름 안에서는 오래 저장한 순으로 낸다. `workflow-def-delete <이름@버전>` 은 그 버전을, `<이름> --all` 은 모든 버전을 지우고, 버전 없이 `--all` 도 없으면 거절한다. 세 명령은 폴더만 다루고 호스트와 통신하지 않으므로, 다른 곳에서 받은 정의 파일을 같은 자리에 두면 그대로 목록에 나온다. `tasty agent workflow-run <이름[@버전]> --workspace W [--input …] [--input-file …] [--input-json …] [--task T] [--request-key K]` 는 저장한 파일을 읽어 `workflow-submit` 과 같은 요청을 보낸다. 버전을 생략하면 가장 최근에 저장한 것을 쓴다.
 - `from_job`: binding `{"from_job": "<job id>", "pointer": "<JSON Pointer>"}` 은 그 job 의 결과 문서를 읽는다. 문서 타입은 `state`(enum), `outputs`(이름마다 source 출력 타입의 nullable), `output_missing`(list)이다. 앞 job 이 실패해도 문서는 있다(`all_finished`). 문서는 있는데 pointer 자리가 없으면(null 출력 아래), 받는 필드가 선택 필드이거나 기본값이 있을 때 부재로 넘겨 생략·기본값을 받는다. 읽은 값이 `null` 이면 그대로 넘겨 받는 필드의 타입으로 검사한다. 문서가 없으면 입력 단계 실패다. 받는 task 의 입력 합이 256 KiB 를 넘으면 지금처럼 입력 단계 실패가 된다. 여러 문서를 받는 task 가 있으면 제출 응답 `warnings` 가 알린다.

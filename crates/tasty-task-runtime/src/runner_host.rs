@@ -25,6 +25,7 @@ mod run_stop;
 mod store_keys;
 mod ttl_renewal;
 mod typed_inputs;
+mod unsaved_handles;
 #[cfg(test)]
 use run_result::{
     CAPTURE_TAIL_CAP, POLL_FAILURE_SUMMARY_CAP, run_outcome_from_value, run_outcome_to_value,
@@ -49,7 +50,11 @@ pub(crate) use late_answer::DISPATCH_OUTCOME_UNKNOWN;
 #[cfg(all(test, unix))]
 pub(crate) use postprocess::postprocess_result_key;
 pub(crate) use postprocess::restored_handle as restored_postprocess_handle;
+pub(crate) use preprocess::lost_by_restart;
 pub(crate) use report::{SharedReportLimits, append as report_append};
+pub(crate) use run_group::Termination;
+#[cfg(all(test, unix))]
+pub(crate) use run_group::lookup_faults;
 pub(crate) use run_stop::{RunProc, process_of_record, stored_process};
 #[cfg(all(test, unix))]
 pub(crate) use ttl_renewal::MIN_HOLDING_TTL_MS;
@@ -228,13 +233,15 @@ pub(crate) struct HostExecutor {
     /// task 가 끝나면 닫을 agent 세션.
     closing: agent_spawn::ClosingSessions,
     /// 실행 중인 전처리. 끝나면 본 작업을 시작한다.
-    preprocesses: HashMap<TaskId, preprocess::Flight>,
+    preprocesses: preprocess::PreprocessRuns,
     /// 이 executor가 얻은 permit. 재시작 시 메모리 기록은 없어져 러너 시작 단계에서 저장된 holder를 정리한다.
     held_permits: HashMap<TaskId, (u32, String, String)>,
     /// 이 executor가 얻은 lease. 재시작 정리는 metadata.resource와 task ID holder로 찾은 Running 작업에 한정된다.
     held_leases: HashMap<TaskId, (u32, String, String)>,
     /// workspace가 없는 handle도 삭제할 수 있도록 저장 시 task별 workspace를 기억한다.
     held_handles: HashMap<TaskId, u32>,
+    /// 저장하지 못해 다음 tick 에 다시 저장할 handle.
+    unsaved_handles: HashMap<TaskId, unsaved_handles::Unsaved>,
     /// 이 executor가 턴 표에 묶은 agent 회차의 workspace. 턴 표는 workspace 사이에 공유된다.
     held_turns: HashMap<TaskId, u32>,
     /// 이 executor가 장비 예산에서 승인받은 회차의 workspace. 장부는 인스턴스 하나다.
@@ -246,8 +253,11 @@ pub(crate) struct HostExecutor {
     postprocess: postprocess::PostprocessRuns,
     /// task 별로 마지막에 시작한(또는 재시작 뒤 넘겨받은) 프로세스. 끝낼 대상을 PID·시작 시각으로 확인한다.
     run_procs: HashMap<TaskId, RunProc>,
-    /// 종결돼 프로세스 묶음을 끝냈고 종료를 기다리는 task. 끝난 것을 확인한 뒤에야 점유를 놓는다.
-    stopping_runs: Vec<TaskId>,
+    /// 이 executor 가 시작한 Run 과, watcher 가 그 끝(리더 회수와 두 출력의 EOF)을 확인했는지.
+    confirmed_ends: HashMap<TaskId, (RunProc, Arc<std::sync::atomic::AtomicBool>)>,
+    /// 종결돼 프로세스 묶음의 종료를 기다리는 task 와, 묶음에 신호를 보냈는지. 끝난 것을 확인한 뒤에야 점유를
+    /// 놓는다.
+    stopping_runs: HashMap<TaskId, bool>,
     /// TTL 을 둔 lease·permit 의 갱신 상태. `held_leases`·`held_permits` 와 함께 놓는다.
     ttl_renewals: HashMap<(TaskId, ttl_renewal::Holding), ttl_renewal::TtlRenewal>,
     /// TTL 점유와 task 조회 간격·기한에 쓰는 시각.
@@ -259,6 +269,8 @@ pub(crate) struct HostExecutor {
     calls: HashMap<TaskId, tasty_agent::task::workflow::call::Progress>,
     /// 이 executor를 돌리는 러너의 정지 요청. tick이 dispatch 사이마다 읽는다.
     stop_signal: Option<Arc<std::sync::atomic::AtomicBool>>,
+    /// 러너가 끝날 때 띄운 프로세스를 기다리는 기한. 한 번 정하면 바꾸지 않는다.
+    stop_deadline: Option<std::time::Instant>,
 }
 
 impl HostExecutor {
@@ -268,24 +280,27 @@ impl HostExecutor {
             shell_children: HashMap::new(),
             placements: HashMap::new(),
             withdrawals: HashMap::new(),
-            preprocesses: HashMap::new(),
+            preprocesses: Default::default(),
             closing: Default::default(),
             held_permits: HashMap::new(),
             held_leases: HashMap::new(),
             held_handles: HashMap::new(),
+            unsaved_handles: HashMap::new(),
             held_turns: HashMap::new(),
             held_budget: HashMap::new(),
             budget_release_due: HashSet::new(),
             injector_grace_deadline_ms: None,
             postprocess: Default::default(),
             run_procs: HashMap::new(),
-            stopping_runs: Vec::new(),
+            confirmed_ends: HashMap::new(),
+            stopping_runs: HashMap::new(),
             ttl_renewals: HashMap::new(),
             holding_clock: HoldingClock::system(),
             late: Default::default(),
             next_poll_ms: HashMap::new(),
             calls: HashMap::new(),
             stop_signal: None,
+            stop_deadline: None,
         }
     }
 
@@ -306,7 +321,8 @@ impl HostExecutor {
     /// Started를 반환하기 전에 실행 handle을 저장한다. workspace는 handle에 없을 수 있어 별도로 받는다.
     /// 즉시 종료 handle은 저장하지 않는다. 저장이 확정되지 않아도 실행은 시작됐으므로 이 task 를 지켜본다.
     /// 결과를 모르는 저장이 실제로 확정됐다면 남은 handle 정리가 실행 중인 회차를 끝내지 않아야 하고,
-    /// 확정되지 않았다면 정리 때의 delete 는 없는 키라 효과가 없다.
+    /// 확정되지 않았다면 정리 때의 delete 는 없는 키라 효과가 없다. 저장하지 못한 값은 이 task 를 놓을
+    /// 때까지 tick 마다 다시 저장한다([`Self::save_unsaved_handles`]).
     /// `attempt` 는 이 dispatch 가 만들 v2 회차다. 재시작 복구가 이 회차로 보고해 다른 회차를 끝내지 않는다.
     fn persist_handle(
         &mut self,
@@ -334,19 +350,8 @@ impl HostExecutor {
                 return;
             }
         };
-        let key = handle_key(task_id);
-        let res = self.ctx.with_memory(move |mem| {
-            mem.put(
-                HOST_OWNER,
-                &Scope::Workspace(ws),
-                &key,
-                &value,
-                &PutOpts::default(),
-            )
-        });
-        if let Err(e) = res {
-            tracing::warn!("persist handle {task_id}: {e}");
-        }
+        let value = run_stop::with_preprocess(value, self.preprocesses.process(task_id));
+        self.save_handle(ws, task_id, value);
         self.held_handles.insert(task_id.clone(), ws);
     }
 
@@ -356,6 +361,7 @@ impl HostExecutor {
     }
 
     fn evict_handle(&mut self, task_id: &TaskId) {
+        self.unsaved_handles.remove(task_id);
         let Some(ws) = self.held_handles.remove(task_id) else {
             return;
         };
@@ -404,6 +410,10 @@ impl TaskExecutor for HostExecutor {
     fn dispatch(&mut self, task: &Task) -> DispatchOutcome {
         // 이전 회차의 handle 이 남았으면 그 프로세스가 끝난 것을 아직 확인하지 못했다. 같은 holder id 로
         // 점유를 다시 얻으면 옛 프로세스와 새 회차가 자원을 함께 쓰므로, 정리될 때까지 Ready 로 둔다.
+        // 저장하지 못한 handle 도 여기서 본다.
+        if self.watches(&task.id) {
+            return DispatchOutcome::Deferred;
+        }
         let (ws, id) = (task.workspace_id, task.id.clone());
         // 표시한 뒤에 task 를 읽는다. 그 사이 종결된 task 는 시작하지 않으므로, 종결된 뒤에 표시도
         // handle 도 없으면 프로세스가 없다.
@@ -522,11 +532,11 @@ impl TaskExecutor for HostExecutor {
         if self.withdraw_placement(task_id) {
             return;
         }
-        if let Some(flight) = self.preprocesses.remove(task_id) {
-            flight.cancel();
-        }
-        // 실행 중인 후처리·Run 은 끝내고, 종료를 확인한 뒤(maintain)에야 자원을 놓는다.
-        if !self.postprocess.cancel(task_id) && !self.stop_run(task_id) {
+        // 실행 중인 전처리·후처리·Run 은 끝내고, 종료를 확인한 뒤(maintain)에야 자원을 놓는다.
+        if !self.preprocesses.cancel(task_id)
+            && !self.postprocess.cancel(task_id)
+            && !self.stop_run(task_id)
+        {
             self.release_resources(task_id);
         }
     }
@@ -536,6 +546,9 @@ impl TaskExecutor for HostExecutor {
     }
 
     fn maintain(&mut self) {
+        for task_id in self.preprocesses.terminated() {
+            self.release_resources(&task_id);
+        }
         for task_id in self.postprocess.terminated() {
             self.release_resources(&task_id);
         }
@@ -545,6 +558,7 @@ impl TaskExecutor for HostExecutor {
         for task_id in self.withdrawn() {
             self.release_resources(&task_id);
         }
+        self.save_unsaved_handles();
         self.retry_budget_releases();
         self.renew_holdings();
     }
@@ -579,6 +593,10 @@ mod record_limit_tests;
 #[cfg(all(test, unix))]
 #[path = "runner_host/acquire_unknown_tests.rs"]
 mod acquire_unknown_tests;
+
+#[cfg(test)]
+#[path = "runner_host/unsaved_handle_tests.rs"]
+mod unsaved_handle_tests;
 
 #[cfg(test)]
 #[path = "runner_host/same_batch_acquire_tests.rs"]

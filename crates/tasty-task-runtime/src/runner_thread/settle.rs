@@ -22,13 +22,13 @@ use tasty_memory::{HOST_OWNER, ListOpts, MemoryValue, Scope};
 use super::RunnerContext;
 use crate::runner_host::network::withdraw;
 use crate::runner_host::{
-    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RunProc, handle_key, process_of_record,
+    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RunProc, Termination, handle_key, process_of_record,
     release_own_holdings,
 };
 
 /// 프로세스 묶음을 끝낸 뒤 종료를 확인할 때까지 기다리는 상한. SIGKILL·job 종료는 보통 수 ms
 /// 안에 끝나고 회수(같은 호스트는 watcher, 재시작 뒤는 init)도 곧 따른다. 정리를 부르는 IPC·부팅이
-/// 오래 멈추지 않도록 짧게 둔다. 넘으면 다음 reload 로 미룬다.
+/// 오래 멈추지 않도록 짧게 둔다. 넘으면 켜져 있는 러너가 tick 마다, 없으면 다음 reload 가 다시 확인한다.
 pub(crate) const KILL_CONFIRM_WAIT: Duration = Duration::from_secs(2);
 /// 취소 IPC 뒤 백그라운드에서 종료를 기다리는 상한. 그 안에 끝나지 않는 프로세스는 러너 tick 의
 /// 재확인과 reload 에 맡긴다. 스레드가 끝없이 남지 않게 하는 상한이며, 넘어도 점유는 남는다.
@@ -38,7 +38,9 @@ const KILL_CONFIRM_STEP: Duration = Duration::from_millis(10);
 /// 종결된 task 의 저장된 handle 을 정리한다. 정리를 마쳤거나 정리할 handle 이 없으면 `true`.
 /// reload 경로에서 쓰며 최대 [`KILL_CONFIRM_WAIT`] 를 기다린다.
 pub(crate) fn settle_ended_task(ctx: &RunnerContext, workspace_id: u32, task: &Task) -> bool {
-    settle_within(ctx, workspace_id, task, KILL_CONFIRM_WAIT)
+    settle_within(ctx, workspace_id, task, || {
+        Instant::now() + KILL_CONFIRM_WAIT
+    })
 }
 
 /// Immutable task/handle pair captured together by the ordered confirmation read.
@@ -92,7 +94,11 @@ impl CapturedSettlement {
     }
 }
 
-fn settle_captured(ctx: &RunnerContext, workspace: u32, captured: &CapturedSettlement) -> bool {
+pub(super) fn settle_captured(
+    ctx: &RunnerContext,
+    workspace: u32,
+    captured: &CapturedSettlement,
+) -> bool {
     if let MemoryValue::Json(handle) = &captured.handle.value
         && withdraw::takes_over(ctx, workspace, &captured.task.id, handle)
     {
@@ -112,14 +118,39 @@ fn settle_captured(ctx: &RunnerContext, workspace: u32, captured: &CapturedSettl
     }
     // Signal the captured process only, never a newly read process. Its PID/start identity is
     // checked by RunProc; a concurrent retry cannot redirect this signal to its new handle.
-    if let Some(proc) = captured.stored.proc.filter(|p| p.started_at.is_some()) {
-        proc.terminate();
-        if !wait_until_ended(proc, BACKGROUND_CONFIRM_WAIT) {
-            return false;
+    if let Some(proc) = captured.stored.proc.filter(|p| p.started_at.is_some())
+        && !end_by(proc, Instant::now() + BACKGROUND_CONFIRM_WAIT)
+    {
+        return false;
+    }
+    // 끝난 전처리의 handle 이면 러너가 본 작업을 시작하고 있을 수 있다. 그 handle 이 저장될 때까지 기다린다.
+    let deadline = Instant::now() + BACKGROUND_CONFIRM_WAIT;
+    loop {
+        match release_captured(ctx, workspace, captured) {
+            Ok(true) => return true,
+            Ok(false) if Instant::now() < deadline => tasty_utils::time::sleep(KILL_CONFIRM_STEP),
+            Ok(false) => return false,
+            Err(error) => {
+                tracing::warn!(%error, "captured cancellation cleanup remains unconfirmed");
+                return false;
+            }
         }
     }
-    let captured = captured.clone();
-    let result: tasty_agent::Result<()> = ctx.with_memory(move |mem| {
+}
+
+/// 잡아 둔 handle 이 그대로면 점유를 돌려주고 지운다. 러너가 그 task 의 실행을 시작하고 있으면 아무것도
+/// 하지 않고 거짓을 돌려준다. 러너는 표시한 뒤에 task 를 읽으므로, 취소가 저장된 뒤에 표시가 없으면 새로
+/// 시작하지 않는다.
+fn release_captured(
+    ctx: &RunnerContext,
+    workspace: u32,
+    captured: &CapturedSettlement,
+) -> tasty_agent::Result<bool> {
+    let (captured, hub) = (captured.clone(), ctx.task_waker_hub.clone());
+    ctx.with_memory(move |mem| {
+        if hub.is_starting(workspace, &captured.task.id) {
+            return Ok(false);
+        }
         // Revalidate both identities in the same unit as CAS deletion and holdings release.
         // 점유를 먼저 돌려준다. 예산 반환이 실패하면 handle 을 남겨 다음 정리가 다시 한다.
         if captured.matches(mem, workspace)? {
@@ -131,13 +162,8 @@ fn settle_captured(ctx: &RunnerContext, workspace: u32, captured: &CapturedSettl
                 Some(captured.handle.version),
             )?;
         }
-        Ok(())
-    });
-    if let Err(error) = result {
-        tracing::warn!(%error, "captured cancellation cleanup remains unconfirmed");
-        return false;
-    }
-    true
+        Ok(true)
+    })
 }
 
 /// 취소한 task 들을 별도 스레드에서 정리한다. 호출은 기다리지 않는다.
@@ -160,7 +186,14 @@ pub(crate) fn settle_ended_tasks_in_background(
     }
 }
 
-fn settle_within(ctx: &RunnerContext, workspace_id: u32, task: &Task, limit: Duration) -> bool {
+/// 저장된 handle 을 읽고, 그 프로세스를 끝내 `deadline` 까지 기다린 뒤 정리한다. `deadline` 은 handle 을 읽은
+/// 뒤에 정한다.
+fn settle_within(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    task: &Task,
+    deadline: impl FnOnce() -> Instant,
+) -> bool {
     let handle = match read_handle(ctx, workspace_id, &task.id) {
         Ok(Some(handle)) => handle,
         Ok(None) => return true,
@@ -176,18 +209,16 @@ fn settle_within(ctx: &RunnerContext, workspace_id: u32, task: &Task, limit: Dur
     // 시작 시각이 없는 옛 handle 은 같은 프로세스인지 알 수 없어 기다리지 않는다(이전 동작).
     if let Some(proc) = stored.proc.filter(|p| p.started_at.is_some()) {
         // 리더가 이미 끝났어도 그룹 구성원이 남았을 수 있어 신호를 보냈는지와 관계없이 확인한다.
-        proc.terminate();
-        if !wait_until_ended(proc, limit) {
+        if !end_by(proc, deadline()) {
             tracing::warn!(
-                "agent task {} (ws {workspace_id}): pid {} did not end within {limit:?} after it was killed; its holdings stay until the runner confirms the exit",
+                "agent task {} (ws {workspace_id}): pid {} was not confirmed to have ended in time; its holdings stay until the runner confirms the exit",
                 task.id,
                 proc.pid
             );
             return false;
         }
     }
-    finalize(ctx, workspace_id, &task.id, &stored);
-    true
+    finalize(ctx, workspace_id, &task.id, &stored)
 }
 
 /// 러너가 지켜보지 않는 handle 을 tick 마다 다시 본다. 대상은 task 가 없거나 Running 이 아닌
@@ -253,6 +284,44 @@ pub(crate) fn settle_unwatched_handles(
     }
 }
 
+/// 러너가 끝날 때, 종결된 task 에 남은 handle 을 `deadline` 안에서 한 번 정리한다. 러너가 취소를 보기 전이나
+/// 본 바로 뒤에 멈추면 이 뒤로는 끝난 것을 확인하고 점유를 돌려줄 곳이 없다. 끝내 저장하지 못한 handle 이 있는
+/// task 는 저장된 것이 앞의 handle 이라 그대로 둔다.
+pub(super) fn settle_at_runner_end(ctx: &RunnerContext, workspace_id: u32, deadline: Instant) {
+    let (seq, hub) = (ctx.agent_seq.clone(), ctx.task_waker_hub.clone());
+    let ended = ctx.with_memory(move |mem| -> tasty_agent::Result<Vec<Task>> {
+        let mut ended = Vec::new();
+        for id in stored_handle_ids(&*mem, workspace_id)? {
+            if hub.is_starting(workspace_id, &id) {
+                continue;
+            }
+            let task =
+                TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)?;
+            ended.extend(task.filter(|task| task.state.is_terminal()));
+        }
+        Ok(ended)
+    });
+    match ended {
+        Ok(ended) => {
+            for (at, task) in ended.iter().enumerate() {
+                // 기한은 새 정리를 시작할지와 프로세스를 언제까지 기다릴지를 정한다. 이미 시작한 저장소 요청은
+                // 끝까지 기다린다.
+                if Instant::now() >= deadline {
+                    tracing::warn!(
+                        left = ended.len() - at,
+                        "agent runner ws{workspace_id}: ended handles not settled before the runner shutdown wait ran out; the next start settles them"
+                    );
+                    return;
+                }
+                settle_within(ctx, workspace_id, task, || deadline);
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "agent runner ws{workspace_id}: ended handles not read at stop; the next start settles them")
+        }
+    }
+}
+
 /// handle 이 남은 task id. Running 이 아닌 task 에 남았으면 이전 회차의 종료를 확인하는 중이다. 읽지
 /// 못하면 남은 handle 이 없는 것으로 돌려주지 않고 오류를 낸다.
 pub(crate) fn stored_handle_ids(
@@ -310,59 +379,83 @@ fn read_handle(
     })
 }
 
-/// 확인한 handle(`expected`, 회차와 프로세스)이 아직 그대로면 지우고, task 가 Running 이 아니면 그
-/// task 가 자기 id 로 쥔 점유를 반환한다. 한 잠금 안에서 한다. handle 이 이미 지워졌거나 다른 회차·
+/// 확인한 handle(`expected`, 회차와 프로세스)이 아직 그대로면, task 가 Running 이 아닐 때 그 task 가 자기
+/// id 로 쥔 점유를 반환하고 handle 을 지운다. 한 잠금 안에서 한다. handle 이 이미 지워졌거나 다른 회차·
 /// 프로세스의 것이면 아무것도 하지 않는다. 그 점유와 handle 은 다른 정리나 새 회차의 것이다. 옛
 /// 회차의 handle 이 남은 동안 새 회차는 시작하지 않으므로(dispatch 가 미룬다) 같은 holder id 의
 /// 점유는 옛 회차의 것이다.
-pub(crate) fn finalize(ctx: &RunnerContext, workspace_id: u32, task_id: &str, expected: &Stored) {
+///
+/// 점유를 먼저 돌려준다. task 를 읽지 못했거나 반환이 실패하면 handle 을 남기고 거짓을 돌려준다. 다음
+/// 정리가 그 handle 로 다시 한다. 이미 돌려준 점유를 다시 돌려주는 것은 효과가 없다.
+pub(crate) fn finalize(
+    ctx: &RunnerContext,
+    workspace_id: u32,
+    task_id: &str,
+    expected: &Stored,
+) -> bool {
     let scope = Scope::Workspace(workspace_id);
     let key = handle_key(task_id);
-    let (seq, task_id, expected) = (ctx.agent_seq.clone(), task_id.to_string(), expected.clone());
-    ctx.with_memory(move |mem| {
-        let current = match mem.get(&scope, &key) {
-            Ok(Some(entry)) => match entry.value {
-                MemoryValue::Json(v) => Stored::of(&v),
-                _ => Stored {
-                    proc: None,
-                    attempt: None,
-                },
+    let (seq, id, expected) = (ctx.agent_seq.clone(), task_id.to_string(), expected.clone());
+    let settled = ctx.with_memory(move |mem| -> tasty_agent::Result<()> {
+        let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
+            Some(MemoryValue::Json(value)) => Stored::of(&value),
+            Some(_) => Stored {
+                proc: None,
+                attempt: None,
             },
-            Ok(None) => return,
-            Err(error) => {
-                tracing::warn!(%error, "agent task {task_id}: handle read failed; the runner retries");
-                return;
-            }
+            None => return Ok(()),
         };
         if current != expected {
-            return;
+            return Ok(());
         }
-        if let Err(error) = mem.delete(HOST_OWNER, &scope, &key, None) {
-            tracing::warn!(%error, "failed to evict an ended task handle; the runner retries");
-            return;
+        let task = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref()).get(workspace_id, &id)?;
+        if let Some(task) = task.filter(|task| !matches!(task.state, TaskState::Running)) {
+            release_own_holdings(mem, workspace_id, &task)?;
         }
-        let task = TaskStore::new(&mut *mem, HOST_OWNER, seq.as_ref())
-            .get(workspace_id, &task_id)
-            .ok()
-            .flatten();
-        if let Some(task) = task
-            && !matches!(task.state, TaskState::Running)
-            && let Err(error) = release_own_holdings(mem, workspace_id, &task)
-        {
-            tracing::warn!(%error, "ended task budget release failed; the runner tick returns it");
-        }
+        mem.delete(HOST_OWNER, &scope, &key, None)?;
+        Ok(())
     });
+    if let Err(error) = &settled {
+        tracing::warn!(%error, "agent task {task_id} (ws {workspace_id}): holdings not returned; its handle stays until the next cleanup");
+    }
+    settled.is_ok()
 }
 
-fn wait_until_ended(proc: RunProc, limit: Duration) -> bool {
-    let deadline = Instant::now() + limit;
+/// 프로세스 묶음을 끝내고 [`KILL_CONFIRM_WAIT`] 안에 끝난 것을 확인했는가. 시작 시각이 없는 기록은 같은
+/// 프로세스인지 알 수 없어 기다리지 않는다.
+pub(super) fn end_process(proc: RunProc) -> bool {
+    if proc.started_at.is_none() {
+        return true;
+    }
+    end_by(proc, Instant::now() + KILL_CONFIRM_WAIT)
+}
+
+/// 묶음을 끝내고 `deadline` 까지 끝난 것을 확인했는가. 기한이 이미 지났어도 한 번은 확인한다. 리더를 읽지
+/// 못해 신호를 보낼지 판정하지 못했으면 기다리는 동안 다시 판정한다. 기한이 지난 뒤에는 새 신호를 보내지 않고
+/// 끝났는지만 본다.
+fn end_by(proc: RunProc, deadline: Instant) -> bool {
+    end_by_on(proc, deadline, Instant::now, tasty_utils::time::sleep)
+}
+
+/// [`end_by`] 의 본문. 시각과 잠은 인자로 받는다.
+pub(super) fn end_by_on(
+    proc: RunProc,
+    deadline: Instant,
+    now: impl Fn() -> Instant,
+    sleep: impl Fn(Duration),
+) -> bool {
+    let mut sent = proc.terminate();
     loop {
         if proc.has_ended() {
             return true;
         }
-        if Instant::now() >= deadline {
+        let left = deadline.saturating_duration_since(now());
+        if left.is_zero() {
             return false;
         }
-        tasty_utils::time::sleep(KILL_CONFIRM_STEP);
+        sleep(left.min(KILL_CONFIRM_STEP));
+        if sent == Termination::Undecided && now() < deadline {
+            sent = proc.terminate();
+        }
     }
 }

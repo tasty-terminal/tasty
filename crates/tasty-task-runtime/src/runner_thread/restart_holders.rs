@@ -207,13 +207,13 @@ pub(super) fn prune_budget_due(
     }
 }
 
-/// 다시 감시해 끝난 것을 확인한 회차의 점유를 돌려준다. 예산 반환이 실패하면 경고만 남기고,
-/// 남은 몫은 runner tick 이 반환한다.
+/// 다시 감시해 끝난 것을 확인한 회차의 점유를 돌려준다. 실패하면 경고만 남긴다.
+/// 예산의 남은 몫은 runner tick 이 반환한다.
 pub(super) fn release_reloaded_holdings(ctx: &RunnerContext, workspace_id: u32, task: Task) {
     let task_id = task.id.clone();
     if let Err(e) = ctx.with_memory(move |mem| release_own_holdings(mem, workspace_id, &task)) {
         tracing::warn!(
-            "agent runner ws{workspace_id}: budget release of {task_id} failed, the runner tick returns it: {e}"
+            "agent runner ws{workspace_id}: holdings of {task_id} not all returned; the runner tick returns its budget: {e}"
         );
     }
 }

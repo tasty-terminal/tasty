@@ -13,7 +13,8 @@
 //! 끝낼 대상은 저장한 PID 와 시작 시각으로 같은 프로세스임을 확인한 뒤에만 정한다. 그룹 id 는
 //! 리더의 PID 이고, 리더나 그룹 구성원이 하나라도 남아 있는 동안 그 id 는 새 프로세스에 쓰이지
 //! 않는다. 리더가 끝난 뒤에는 이 호스트의 watcher 가 아직 출력을 기다리는 Run([`adopt`] 부터
-//! [`forget`] 까지)에만 그룹 신호를 보낸다. 출력을 쥔 프로세스가 그룹을 떠나 그룹이 비고 그 id 가
+//! [`forget`] 까지)과 끝난 것을 확인하지 못한 전처리([`watch`] 부터 [`unwatch`] 까지)에만, 리더의 PID 가
+//! 비어 있는 것을 확인하고 그룹 신호를 보낸다. 출력을 쥔 프로세스가 그룹을 떠나 그룹이 비고 그 id 가
 //! 다시 쓰이는 경우(PID 가 한 바퀴 돈 뒤)는 막지 않는다. 확인과 신호 사이에 리더가 끝나고 PID 가
 //! 다시 쓰이는 짧은 틈도 막지 않는다.
 //!
@@ -32,7 +33,53 @@ use std::sync::{Mutex, OnceLock};
 
 use std::process::Command;
 
-use tasty_agent::platform::process_start;
+use tasty_agent::platform::process_start::{self, StartLookup};
+
+/// 시험용: 정한 PID 의 시작 시각을 읽지 못하게 한다.
+#[cfg(all(test, unix))]
+pub(crate) mod lookup_faults {
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+
+    use super::StartLookup;
+
+    static LEFT: LazyLock<Mutex<HashMap<u32, (u32, StartLookup)>>> =
+        LazyLock::new(Default::default);
+
+    /// 앞으로 `times` 번의 조회를 읽기 실패로 돌려준다.
+    pub(crate) fn fail(pid: u32, times: u32) {
+        LEFT.lock()
+            .unwrap()
+            .insert(pid, (times, StartLookup::Unreadable));
+    }
+
+    /// 앞으로 `times` 번의 조회를 권한 거절로 돌려준다.
+    pub(crate) fn deny(pid: u32, times: u32) {
+        LEFT.lock()
+            .unwrap()
+            .insert(pid, (times, StartLookup::Denied));
+    }
+
+    /// 아직 실패시키지 않은 조회 수.
+    pub(crate) fn left(pid: u32) -> u32 {
+        LEFT.lock().unwrap().get(&pid).map_or(0, |(left, _)| *left)
+    }
+
+    pub(super) fn take(pid: u32) -> Option<StartLookup> {
+        let mut faults = LEFT.lock().unwrap();
+        let (left, fault) = faults.get_mut(&pid)?;
+        *left = left.checked_sub(1)?;
+        Some(*fault)
+    }
+}
+
+fn lookup(pid: u32) -> StartLookup {
+    #[cfg(all(test, unix))]
+    if let Some(fault) = lookup_faults::take(pid) {
+        return fault;
+    }
+    process_start::lookup(pid)
+}
 
 /// 자식을 새 프로세스 그룹의 리더로 실행하게 한다(Unix).
 pub(crate) fn configure(cmd: &mut Command) {
@@ -73,6 +120,26 @@ pub(crate) fn adopt(pid: u32) -> Option<u64> {
     started_at
 }
 
+#[cfg(test)]
+thread_local! {
+    /// 시험용: 이 스레드에서 [`watch`] 하고 아직 [`unwatch`] 하지 않은 수.
+    pub(crate) static WATCHES: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
+
+/// 이 호스트가 시작한 다른 묶음(전처리)도 [`unwatch`] 할 때까지 리더가 끝난 뒤의 [`terminate`] 대상으로
+/// 둔다. job 은 만들지 않는다.
+pub(crate) fn watch(pid: u32, started_at: u64) {
+    with_watched(|w| w.insert((pid, started_at)));
+    #[cfg(test)]
+    WATCHES.set(WATCHES.get() + 1);
+}
+
+pub(crate) fn unwatch(pid: u32, started_at: u64) {
+    with_watched(|w| w.remove(&(pid, started_at)));
+    #[cfg(test)]
+    WATCHES.set(WATCHES.get() - 1);
+}
+
 /// Run 이 끝나(리더 종료와 출력 EOF) 묶음을 더 쓰지 않는다. Windows job 을 닫지만 남은 프로세스는
 /// 끝내지 않는다.
 pub(crate) fn forget(pid: u32) {
@@ -83,41 +150,96 @@ pub(crate) fn forget(pid: u32) {
 
 /// 저장한 PID·시작 시각의 프로세스가 아직 살아 있는가. 회수 전 종료 상태(좀비)도 살아 있다고 본다.
 pub(crate) fn is_running(pid: u32, started_at: Option<u64>) -> bool {
-    process_start::is_same_process(pid, started_at)
+    match started_at {
+        Some(t) => lookup(pid) == StartLookup::Started(t),
+        None => process_start::is_same_process(pid, None),
+    }
+}
+
+/// [`terminate`] 의 결과.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Termination {
+    /// 묶음에 신호를 보냈다.
+    Signalled,
+    /// 끝낼 것이 없다. 리더가 없거나 그 PID 를 다른 프로세스가 쓰고, 이 호스트가 기다리는 묶음도 아니다.
+    NothingToEnd,
+    /// 리더의 시작 시각을 읽지 못해 신호를 보낼지 판정하지 못했다. 호출자가 다시 불러야 한다.
+    Undecided,
 }
 
 /// 같은 프로세스가 살아 있거나, 리더는 끝났지만 이 호스트의 watcher 가 아직 출력을 기다리는
-/// Run 이면 묶음 전체를 끝낸다. 신호를 보냈으면 `true`.
+/// Run 이면 묶음 전체를 끝낸다. 리더는 한 번만 찾고 그 결과로 판정한다.
 ///
 /// 시작 시각이 없는 기록(시작 시각을 남기기 전의 handle)은 같은 프로세스인지 확인할 수 없어
-/// 신호를 보내지 않는다. 다른 프로세스를 끝내는 것보다 남겨 두는 편이 안전하다.
-pub(crate) fn terminate(pid: u32, started_at: Option<u64>) -> bool {
+/// 신호를 보내지 않는다. 다른 프로세스를 끝내는 것보다 남겨 두는 편이 안전하다. 그 PID 를 다른 프로세스가
+/// 쓸 때도 보내지 않는다.
+///
+/// 조회할 권한이 없다는 답은 다른 프로세스가 그 PID 를 쓰는 것으로 본다. 관리자 권한의 호스트가 띄운 프로세스를
+/// 일반 권한으로 다시 켠 호스트가 정리할 때도 같은 답이라, 그때는 남은 프로세스를 두고 점유를 놓는다.
+pub(crate) fn terminate(pid: u32, started_at: Option<u64>) -> Termination {
     let Some(t) = started_at else {
-        return false;
+        return Termination::NothingToEnd;
     };
-    if is_running(pid, started_at) {
+    let leader = lookup(pid);
+    if leader == StartLookup::Started(t) {
         imp::terminate(pid, t);
-        return true;
+        return Termination::Signalled;
     }
-    with_watched(|w| w.contains(&(pid, t))) && imp::terminate_group(pid)
+    if with_watched(|w| w.contains(&(pid, t)))
+        && imp::is_left_by_leader(leader)
+        && imp::terminate_group(pid)
+    {
+        return Termination::Signalled;
+    }
+    match leader {
+        StartLookup::Unreadable => Termination::Undecided,
+        StartLookup::Started(_) | StartLookup::Gone | StartLookup::Denied => {
+            Termination::NothingToEnd
+        }
+    }
 }
 
-/// [`terminate`] 로 끝낸 묶음이 모두 끝났는가. 리더가 끝나고 그룹에 남은 구성원이 없을 때다.
+/// [`terminate`] 로 끝낸 묶음이 모두 끝났는가. 리더가 끝나고 그룹에 남은 구성원이 없을 때다. 리더를 읽지
+/// 못했으면 끝난 것으로 보지 않는다. 조회할 권한이 없으면 [`terminate`] 처럼 다른 프로세스로 본다.
 pub(crate) fn has_ended(pid: u32, started_at: Option<u64>) -> bool {
-    !is_running(pid, started_at) && !imp::group_alive(pid, started_at)
+    let leader_ended = match started_at {
+        Some(t) => match lookup(pid) {
+            StartLookup::Started(now) => now != t,
+            StartLookup::Gone | StartLookup::Denied => true,
+            StartLookup::Unreadable => false,
+        },
+        None => !is_running(pid, None),
+    };
+    leader_ended && !imp::group_alive(pid, started_at)
 }
 
 #[cfg(unix)]
 mod imp {
+    use super::{StartLookup, lookup};
+
+    /// 리더의 PID 를 찾은 결과로 볼 때 그 id 의 그룹이 아직 저장한 묶음의 것인가.
+    pub(super) fn is_left_by_leader(leader: StartLookup) -> bool {
+        leader == StartLookup::Gone
+    }
+
     fn pgid(pid: u32) -> Option<libc::pid_t> {
         libc::pid_t::try_from(pid).ok().filter(|p| *p > 0)
     }
 
-    /// 그룹에 구성원(좀비 포함)이 남아 있는가.
-    pub(super) fn group_alive(pid: u32, _started_at: Option<u64>) -> bool {
+    /// 그룹에 구성원(좀비 포함)이 남아 있는가. 구성원이 남은 동안 그 id 는 새 프로세스에 쓰이지 않으므로,
+    /// 그 PID 의 프로세스가 저장한 것과 다르면(조회할 권한이 없을 때 포함) 그룹은 이미 비었고 지금의 그룹은
+    /// 남의 것이다.
+    pub(super) fn group_alive(pid: u32, started_at: Option<u64>) -> bool {
         let Some(pgid) = pgid(pid) else {
             return false;
         };
+        if let Some(saved) = started_at {
+            match lookup(pid) {
+                StartLookup::Started(now) if now != saved => return false,
+                StartLookup::Denied => return false,
+                StartLookup::Started(_) | StartLookup::Gone | StartLookup::Unreadable => {}
+            }
+        }
         // SAFETY: 신호 0 은 보내지 않고 대상만 확인한다.
         if unsafe { libc::kill(-pgid, 0) } == 0 {
             return true;
@@ -176,6 +298,13 @@ mod imp {
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::Threading::TerminateProcess;
 
+    use tasty_agent::platform::process_start::StartLookup;
+
+    /// job 은 이 호스트가 쥔 핸들로 끝내므로 리더의 PID 가 다시 쓰여도 다른 프로세스에 닿지 않는다.
+    pub(super) fn is_left_by_leader(_leader: StartLookup) -> bool {
+        true
+    }
+
     /// 재시작 뒤 다시 열어 끝낸 job 에 프로세스가 남아 있는가. 이 호스트가 만든 job 의 남은 구성원은
     /// 확인하지 않는다(job 종료가 구성원을 함께 끝낸다).
     pub(super) fn group_alive(pid: u32, started_at: Option<u64>) -> bool {
@@ -210,6 +339,12 @@ mod imp {
 
 #[cfg(not(any(unix, windows)))]
 mod imp {
+    pub(super) fn is_left_by_leader(
+        _leader: tasty_agent::platform::process_start::StartLookup,
+    ) -> bool {
+        false
+    }
+
     pub(super) fn group_alive(_pid: u32, _started_at: Option<u64>) -> bool {
         false
     }
@@ -767,7 +902,7 @@ mod windows_reopen_tests {
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
                 has_ended(pid, Some(started_at))
             });
-        assert!(signalled, "no signal was sent");
+        assert_eq!(signalled, Termination::Signalled);
         assert!(leader_gone, "leader {pid} survived");
         assert!(grandchild_gone, "grandchild {grandchild} survived");
         assert!(leader_ended, "the leader {pid} still reads as running");
@@ -826,8 +961,47 @@ mod windows_reopen_tests {
         drop(decoy);
         drop(bystander);
         drop(run);
-        assert!(signalled, "no signal was sent");
+        assert_eq!(signalled, Termination::Signalled);
         assert!(run_gone, "the run itself is still stopped directly");
         assert!(bystander_alive, "a job with the run's name was terminated");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod leader_tests {
+    use tasty_agent::platform::process_start::StartLookup;
+
+    /// 리더를 읽지 못했으면 없어진 것으로 보지 않는다.
+    #[test]
+    fn only_a_missing_leader_leaves_its_group_to_signal() {
+        for (leader, left) in [
+            (StartLookup::Gone, true),
+            (StartLookup::Denied, false),
+            (StartLookup::Unreadable, false),
+            (StartLookup::Started(1), false),
+        ] {
+            assert_eq!(super::imp::is_left_by_leader(leader), left, "{leader:?}");
+        }
+    }
+
+    /// 자기 그룹이 없는 프로세스(그룹을 만들기 전에 시작한 Run)는 묶음이 비어 보인다. 그때도 읽지 못한 것을
+    /// 끝난 것으로 보지 않는다.
+    #[test]
+    fn a_process_that_cannot_be_read_has_not_ended() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let started_at = tasty_agent::platform::process_start::start_time(pid);
+        super::lookup_faults::fail(pid, 1);
+        let unread = super::has_ended(pid, started_at);
+        let faults_left = super::lookup_faults::left(pid);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(started_at.is_some());
+        assert_eq!(faults_left, 0);
+        assert!(!unread, "읽지 못한 프로세스를 끝난 것으로 봤다");
+        assert!(super::has_ended(pid, started_at));
     }
 }

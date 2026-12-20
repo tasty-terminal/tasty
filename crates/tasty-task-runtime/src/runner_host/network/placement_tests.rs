@@ -11,12 +11,21 @@ fn sent() -> Target {
         workspace_id: 4,
         key: "placed:1:t:a1".into(),
         resend: Resend::Allowed,
+        runner_on: None,
     }
 }
 
 #[test]
 fn a_recorded_status_names_where_the_run_is_and_waiting_names_nowhere() {
     let placed = sent().accepted_as("w:abc");
+    assert_eq!(Placed::from_status(&placed.status("running")), Some(placed));
+    let on = Target {
+        runner_on: Some("first".into()),
+        ..sent()
+    };
+    assert_eq!(Target::from_status(&on.status("placing")), Some(on.clone()));
+    let placed = on.accepted_as("w:abc");
+    assert_eq!(placed.runner_on.as_deref(), Some("first"));
     assert_eq!(Placed::from_status(&placed.status("running")), Some(placed));
     assert_eq!(
         Placed::from_status(&json!({"state": "waiting", "reason": "box: busy"})),
@@ -180,6 +189,7 @@ mod answered {
         let pilot = Pilot {
             ticket_key: "k",
             key_used: Cell::new(false),
+            runner: RunnerWatch::default(),
             params: &params,
             board: &board,
             here: None,
@@ -225,6 +235,18 @@ mod answered {
             tasty_utils::target::unowned_target_message("workspace", 4, "agent.workflow_get"),
         )]);
         assert!(matches!(next, Err(Status::Lost(_))), "{next:?}");
+    }
+
+    /// 맡은 머신의 task 가 결과 불명이면 그 실행은 저절로 끝나지 않는다.
+    #[test]
+    fn a_run_whose_task_ended_unknown_on_its_machine_is_lost() {
+        let view = json!({"run": {"state": "open", "jobs": [{"state": "active", "waiting_on":
+            [{"task": "r.task", "state": "unknown"}], "judgment_pending": false}]}});
+        let (next, _) = watched(vec![Step::answer(view)]);
+        let Err(Status::Lost(why)) = next else {
+            panic!("{next:?}");
+        };
+        assert!(why.contains(MACHINE), "{why}");
     }
 
     #[test]
@@ -554,7 +576,8 @@ mod answered {
                 match cmd.request.method.as_str() {
                     "agent.budget_list" => Step::answer(json!({"limits": {}, "used": {}})),
                     "workspace.list" => Step::answer(json!([{"id": 4, "name": REMOTE_WORKSPACE}])),
-                    "agent.task_run" => Step::answer(json!({})),
+                    "system.info" => host("first"),
+                    "agent.task_run" => Step::answer(runner(true, "running")),
                     "agent.workflow_list" if of_old => {
                         Step::answer(json!({"workflows": [{"id": "w:theirs"}]}))
                     }
@@ -574,7 +597,11 @@ mod answered {
             let Ok(Choice::Stand(stand, _)) = choice else {
                 panic!("the task was not placed");
             };
-            let mut mine = Target { key, ..sent() };
+            let mut mine = Target {
+                key,
+                runner_on: Some("first".into()),
+                ..sent()
+            };
             assert_eq!(stand, Stand::At(mine.accepted_as("w:ours")));
             let reach = Reach::Here(here.clone());
             assert_eq!(accepted_run(&reach, &mut mine, &params()), Ok(None));
@@ -605,6 +632,21 @@ mod answered {
                 assert_eq!(task.unwrap().unwrap().state, TaskState::Running);
                 assert_eq!(f.holders(), 1);
             }
+        }
+
+        /// 다시 고르기를 기다리던 기록은 첫 조회 뒤에도 남는다. 또 꺼져도 거절을 받은 키를 다시 쓰지 않는다.
+        #[test]
+        fn a_restored_wait_stays_recorded_after_the_first_poll() {
+            let waiting = json!({"state": "waiting", "reason": "busy"});
+            let f = Placing::new(Some(waiting.clone()), None);
+            let mut exec = f.restored();
+            let outcome = exec.poll_network(&f.task.id, 1, &f.ticket);
+            assert!(matches!(outcome, PollOutcome::Active));
+            let (handle, _) = exec.stored_placement(1, &f.task.id).unwrap().unwrap();
+            assert_eq!(
+                waiting_status(&handle).map(|s| s["state"].clone()),
+                Some(json!("waiting"))
+            );
         }
 
         #[test]
@@ -808,6 +850,280 @@ mod answered {
                 let (handle, stand) = exec.stored_placement(1, &f.task.id).unwrap().unwrap();
                 withdraw::until_over(&f.ctx, 1, &f.task.id, &handle, stand)
             }
+        }
+
+        /// 이 컴퓨터를 맡은 머신으로 두고 정해 둔 답을 낸다. 길은 맡기는 스레드가 새로 연다.
+        fn reopened<T>(steps: Vec<Step>, work: impl Fn(&Pilot<'_>, &mut Option<Reach>) -> T) -> T {
+            let _home = Home::new();
+            let ctx = context(Arc::new(Mutex::new(
+                tasty_memory::MemoryStore::open_in_memory().unwrap(),
+            )));
+            let scripted = install(&ctx, steps, false);
+            let board = Board::new(&Stand::Nowhere);
+            board.stop.store(true, Ordering::Relaxed);
+            let params = params();
+            let pilot = Pilot {
+                ticket_key: "k",
+                key_used: Cell::new(false),
+                runner: RunnerWatch::default(),
+                params: &params,
+                board: &board,
+                here: ctx.host_ipc.get(),
+                wake: &|| {},
+            };
+            let out = work(&pilot, &mut None);
+            scripted.assert_all_steps_used();
+            out
+        }
+
+        /// 맡은 머신이 해석하지 못한 실행 기록이 있으면, 그 기록이 이 제출의 실행일 수 있다.
+        #[test]
+        fn a_submission_is_not_sent_again_while_a_run_record_is_unreadable() {
+            let unreadable = Step::answer(json!({"total": 0, "workflows": [],
+                "unreadable": [{"workspace_id": 4, "run_id": "w-4-1", "error": "not json"}]}));
+            let stand = Stand::Maybe(sent());
+            let next = reopened(vec![unreadable], |pilot, link| {
+                let next = pilot.claim(&sent(), &stand, link);
+                let Status::Working(shown) = pilot.board.read() else {
+                    panic!("the board stays at work");
+                };
+                assert_eq!(shown["state"], "unreachable");
+                assert_eq!(Stand::of(&shown), stand);
+                next
+            });
+            assert_eq!(next, Ok(None));
+        }
+
+        /// `agent.task_run` 의 실제 응답.
+        fn runner(running: bool, state: &str) -> Value {
+            json!({"running": running, "crashed": false, "state": state, "ready_count": 0,
+                   "running_count": 1, "store_error": null, "list_failures": 0})
+        }
+
+        fn host(instance: &'static str) -> Step {
+            Step::Reply(Box::new(move |cmd| {
+                assert_eq!(cmd.request.method, "system.info");
+                json!({"version": "0", "instance_id": instance})
+            }))
+        }
+
+        fn start(running: bool, state: &'static str) -> Step {
+            Step::Reply(Box::new(move |cmd| {
+                assert_eq!(cmd.request.method, "agent.task_run");
+                runner(running, state)
+            }))
+        }
+
+        fn still_running() -> Step {
+            unfinished(json!([{"task": "r.task", "state": "running"}]), false)
+        }
+
+        fn unfinished(waiting_on: Value, judgment_pending: bool) -> Step {
+            Step::answer(json!({"run": {"state": "open", "jobs": [{"state": "active",
+                "waiting_on": waiting_on, "judgment_pending": judgment_pending}]}}))
+        }
+
+        /// 러너를 켠 호스트를 모르면(옛 기록, 이 머신의 재시작 전 기록) 새로 접속했을 때 한 번 켜고 적는다.
+        /// 켜지 못했으면 다시 요청하되 조회마다 하지 않고, 켠 뒤에는 되풀이하지 않는다.
+        #[test]
+        fn a_run_met_on_a_new_connection_gets_its_runner_started_once() {
+            let at = Placing::at();
+            let steps = vec![
+                still_running(),
+                host("first"),
+                Step::Error(-32065, "queue full".into()),
+                // 방금 실패했으므로 이번 조회에서는 묻지 않는다.
+                still_running(),
+                still_running(),
+                host("first"),
+                start(false, "stopping"),
+                still_running(),
+                host("first"),
+                start(true, "running"),
+                still_running(),
+                host("first"),
+            ];
+            reopened(steps, |pilot, link| {
+                // 기한은 시험이 정한다. 실제로 지난 시간에 기대지 않는다.
+                let mut look = |at: &Placed, due: bool| {
+                    let before = std::time::Instant::now();
+                    let next = (!due).then(|| before + Duration::from_secs(3600));
+                    pilot.runner.next.set(next);
+                    let seen = pilot.watch(at, &Stand::At(at.clone()), link);
+                    let next = pilot.runner.next.get().expect("the next check is set");
+                    assert!(next >= before + RETRY_EVERY);
+                    seen
+                };
+                assert_eq!(look(&at, true), Ok(None));
+                assert_eq!(look(&at, false), Ok(None));
+                assert_eq!(look(&at, true), Ok(None));
+                let on = Placed {
+                    runner_on: Some("first".into()),
+                    ..at.clone()
+                };
+                assert_eq!(look(&at, true), Ok(Some(Stand::At(on.clone()))));
+                let Status::Working(shown) = pilot.board.read() else {
+                    panic!("the board stays at work");
+                };
+                assert_eq!(shown["runner_instance"], "first");
+                assert_eq!(look(&on, true), Ok(None));
+            });
+            // 끝난 task 의 판정만 남은 실행도 runner 가 있어야 끝난다.
+            let steps = vec![
+                unfinished(json!([]), true),
+                host("first"),
+                start(true, "running"),
+            ];
+            reopened(steps, |pilot, link| {
+                let next = pilot.watch(&at, &Stand::At(at.clone()), link);
+                assert!(matches!(next, Ok(Some(Stand::At(_)))), "{next:?}");
+            });
+        }
+
+        /// id 를 주지 않는 호스트는 새로 접속했을 때만 한 번 켠다.
+        #[test]
+        fn a_host_without_an_id_gets_its_runner_started_once_per_connection() {
+            let nameless = || Step::answer(json!({"version": "0"}));
+            let at = Placing::at();
+            let stand = Stand::At(at.clone());
+            let steps = vec![
+                still_running(),
+                nameless(),
+                start(true, "running"),
+                still_running(),
+                nameless(),
+            ];
+            reopened(steps, |pilot, link| {
+                assert_eq!(pilot.watch(&at, &stand, link), Ok(Some(stand.clone())));
+                pilot.runner.next.set(None);
+                assert_eq!(pilot.watch(&at, &stand, link), Ok(None));
+            });
+        }
+
+        /// 접수 응답을 잃은 제출의 실행을 찾았으면 그 실행을 지켜보는 쪽이 러너를 켤지 정한다. 시작하지 않은
+        /// 것으로 적힌 실행이면 켜지 않고, 끝난 실행이면 호스트를 묻지 않고 결과를 받는다.
+        #[test]
+        fn a_run_found_by_its_key_is_watched_before_its_runner_is_started() {
+            let sent = Target {
+                runner_on: Some("first".into()),
+                ..sent()
+            };
+            let found = || Step::answer(json!({"workflows": [{"id": "w:abc"}], "unreadable": []}));
+            let taken_up = |steps: Vec<Step>| {
+                reopened(steps, |pilot, link| {
+                    let next = pilot.claim(&sent, &Stand::Maybe(sent.clone()), link);
+                    let Ok(Some(stand @ Stand::At(_))) = next else {
+                        panic!("{next:?}");
+                    };
+                    let Stand::At(at) = &stand else {
+                        unreachable!();
+                    };
+                    pilot.watch(at, &stand, link)
+                })
+            };
+            let ready = unfinished(json!([{"task": "r.task", "state": "ready"}]), false);
+            assert_eq!(taken_up(vec![found(), ready]), Ok(None));
+
+            let finished = Step::answer(json!({"run": {"state": "finished", "jobs": [
+                {"state": "succeeded", "result": {"outputs": {"output": 7}}}]}}));
+            let settled = Step::answer(json!({"deleted": []}));
+            let done = taken_up(vec![found(), finished, settled]);
+            assert!(
+                matches!(&done, Err(Status::Done(v, _)) if v == &json!(7)),
+                "{done:?}"
+            );
+
+            assert_eq!(
+                taken_up(vec![found(), still_running(), host("first")]),
+                Ok(None)
+            );
+            let steps = vec![
+                found(),
+                still_running(),
+                host("second"),
+                start(true, "running"),
+            ];
+            let Ok(Some(Stand::At(at))) = taken_up(steps) else {
+                panic!("the runner was started on the new host");
+            };
+            assert_eq!(at.runner_on.as_deref(), Some("second"));
+        }
+
+        /// id 를 주지 않는 호스트에서 찾은 실행도 새로 접속한 것이라 한 번 켠다.
+        #[test]
+        fn a_run_found_on_a_host_without_an_id_gets_its_runner_started_once() {
+            let nameless = || Step::answer(json!({"version": "0"}));
+            let steps = vec![
+                Step::answer(json!({"workflows": [{"id": "w:abc"}], "unreadable": []})),
+                still_running(),
+                nameless(),
+                start(true, "running"),
+                still_running(),
+                nameless(),
+            ];
+            reopened(steps, |pilot, link| {
+                let next = pilot.claim(&sent(), &Stand::Maybe(sent()), link);
+                let Ok(Some(Stand::At(at))) = next else {
+                    panic!("{next:?}");
+                };
+                let stand = Stand::At(at.clone());
+                assert_eq!(pilot.watch(&at, &stand, link), Ok(Some(stand.clone())));
+                pilot.runner.next.set(None);
+                assert_eq!(pilot.watch(&at, &stand, link), Ok(None));
+            });
+        }
+
+        /// 러너를 켠 호스트가 적힌 실행을 본다. 앞의 접속이 살아 있으면 `linked` 다.
+        fn watched_after_starting_on(host: &str, linked: bool, steps: Vec<Step>) {
+            let mut status = Placing::at().status("running");
+            status["runner_instance"] = json!(host);
+            let stand = Stand::of(&status);
+            let Stand::At(at) = &stand else {
+                panic!("{stand:?}");
+            };
+            reopened(steps, |pilot, link| {
+                *link = linked.then(|| Reach::Here(pilot.here.unwrap().clone()));
+                assert!(pilot.watch(at, &stand, link).is_ok());
+            });
+        }
+
+        /// 같은 주소에서 다시 뜬 호스트는 조회가 한 번도 실패하지 않아도 알아본다.
+        #[test]
+        fn a_host_replaced_behind_the_same_address_gets_its_runner_started() {
+            let steps = vec![still_running(), host("second"), start(true, "running")];
+            watched_after_starting_on("first", true, steps);
+        }
+
+        /// 같은 호스트면 접속이 끊겼다 이어졌어도 켜지 않는다. 사람이 멈춘 러너일 수 있다.
+        #[test]
+        fn a_new_connection_to_the_same_host_does_not_start_its_runner_again() {
+            watched_after_starting_on("first", false, vec![still_running(), host("first")]);
+        }
+
+        /// 러너가 멈추는 중이거나 스레드를 만들지 못하면 그 머신은 오류 없이 `running: false` 로 답한다.
+        #[test]
+        fn a_runner_is_started_only_when_the_machine_says_it_runs() {
+            for (answer, started) in [
+                (runner(true, "running"), true),
+                (runner(false, "stopping"), false),
+                (runner(false, "stopped"), false),
+                (json!({}), true),
+            ] {
+                let (reach, scripted) = machine(vec![Step::answer(answer.clone())]);
+                assert_eq!(start_runner(&reach, 4).is_ok(), started, "{answer}");
+                scripted.assert_all_steps_used();
+            }
+        }
+
+        /// 아직 시작하지 않은 것으로 적힌 task 는, 시작한 뒤 기록하기 전에 꺼졌을 수 있어 켜지 않는다.
+        #[test]
+        fn a_run_whose_task_is_not_recorded_as_started_does_not_get_a_runner() {
+            let at = sent().accepted_as("w:abc");
+            let stand = Stand::At(at.clone());
+            let ready = json!([{"task": "r.task", "state": "ready"}]);
+            reopened(vec![unfinished(ready, false)], |pilot, link| {
+                assert_eq!(pilot.watch(&at, &stand, link), Ok(None));
+            });
         }
 
         #[test]
