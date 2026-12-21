@@ -49,7 +49,7 @@ workflow 실행은 task 를 job 틀로 묶어 놓는다. `layout_run` 은 `RunSh
 
 ### 순서 있는 트리 배치 (`layout_ordered_tree`)
 
-형제 엣지의 입력 순서를 지켜 숲을 놓는다. 잎마다 한 줄을 차지하고 부모는 첫 자식과 마지막 자식의 가운데에 선다. 부모가 둘인 노드처럼 트리가 아닌 입력은 `layout_dag` 와 같은 배치로 돌려준다. 자식 그래프(`crates/tasty-ui-widgets/src/child_graph.rs`)가 쓴다.
+형제 엣지의 입력 순서를 지켜 숲을 놓는다. 잎마다 한 줄을 차지하고 부모는 첫 자식과 마지막 자식의 가운데에 선다. 부모가 둘인 노드처럼 트리가 아닌 입력은 `layout_dag` 와 같은 배치로 돌려준다. 자식 그래프(`crates/tasty-ui-widgets/src/popups/child_graph.rs`)가 쓴다.
 
 ### 계약
 

@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (Tools 메뉴 트리거 · 탭 스트립 메뉴 "새 HTML..." 트리거 · 설정·플러그인·프리셋의 로컬 파일/폴더 선택 · 이미지 다른 이름으로 저장) + plugin(`file_picker.trigger` IPC — plugin 호출자 전용, CLI·agent 는 `-32016`)
 - **설계**: [원격 attach (Remote attach)](../remote-attach/index.md) (attach 커스텀 이벤트 채널 + 하이브리드 신뢰 모델), [내부 팝업 시스템](../../design/systems/popup.md) (plugin 트리거 — 즉시 ack + 이벤트 push). 관련: [파일 핸들러 (File handler)](../file-handler/index.md)(옛 `fs.pick_file` 제거 — 이 피커가 그 자리를 대신한다)
-- **코드**: `src/adapters/ui/popup/kinds/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/files/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/menus/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/menus/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/extensions/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/extensions/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
+- **코드**: `src/adapters/ui/popup/kinds/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/explorer/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/files/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/menus/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/menus/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/extensions/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/extensions/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
 - **화면**: 없음 (popup 은 갤러리 specimen `crates/tasty-gallery/src/catalog/components/file_picker.rs` 로 시각 확인)
 
 ## 목적
@@ -587,7 +587,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
 
 ## 구현
 
-- 표시 입력과 그리기는 `crates/tasty-ui-widgets/src/file_picker.rs`에서 관리한다. 같은 디렉터리 아래 `file_picker/path_bar.rs`는 경로와 숨은 조상 메뉴를, `file_picker/footer.rs`는 이름 입력과 버튼을 그린다.
+- 표시 입력과 그리기는 `crates/tasty-ui-widgets/src/explorer/file_picker.rs`에서 관리한다. 같은 디렉터리 아래 `file_picker/path_bar.rs`는 경로와 숨은 조상 메뉴를, `file_picker/footer.rs`는 이름 입력과 버튼을 그린다.
 - 본체의 `src/adapters/ui/popup/kinds/file_picker.rs`가 키를 배분하고 표시 결과를 팝업 동작으로 적용한다. X 버튼으로 닫을 때도 `PopupDef.on_close`에서 취소 결과를 전달한다. 창과 함께 그렸을 때의 배치는 `src/adapters/ui/popup/kinds/file_picker/tests/layout_tests.rs`가 검증한다.
 - 공유 나열: `src/core/fs_list.rs`(`DirEntryInfo`/`read_dir_entries`/`sort_entries`/`human_size`/
   `format_modified`) — `src/adapters/ui/surface/explorer/view.rs`(Explorer surface)와 공유.
@@ -686,5 +686,5 @@ Open/Save는 기존640×480을 유지한다. 최소폭320과 3언어 안내 줄�
 `src/view/plugins/ui/add/tests/folder_tests.rs`(기존 검증 연결), `src/view/plugins/ui/add.rs`(미인증 미리보기의 Esc 보존)와 `src/view/plugins/ui/tests.rs`(제거 확인 Esc 순서),
 `src/adapters/ui/preset/surface_settings/tests/browse_tests.rs`(필드/세대/rename/kind/leaf),
 `src/adapters/ui/popup/kinds/file_picker/tests/folder_tests.rs`(plugin `mode: "folder"` 의 현재/선택 폴더 확정, 파일 행·Loading 거절)를 검사한다.
-공용 footer의 3언어·너비·비활성 잉크는 `crates/tasty-ui-widgets/src/folder_picker/tests.rs`,
+공용 footer의 3언어·너비·비활성 잉크는 `crates/tasty-ui-widgets/src/explorer/folder_picker/tests.rs`,
 갤러리 ID 정합은 `crates/tasty-gallery/tests/specimen_smoke.rs`에서 검사한다.

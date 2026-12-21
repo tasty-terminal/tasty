@@ -250,7 +250,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "The live cells open the shared multi_select widget \
-         (crates/tasty-ui-widgets/src/multi_select.rs), whose menu rows are checkbox height with \
+         (crates/tasty-ui-widgets/src/controls/multi_select.rs), whose menu rows are checkbox height with \
          no pointer hover fill, not the kit 28px rows with a hover background.",
     );
 }

@@ -1,6 +1,6 @@
 # 공통 그래프 뷰
 
-노드와 간선을 레이어로 배치해 관찰하는 화면은 `crates/tasty-ui-widgets/src/graph_view/`의 공통 그래프 뷰로 그린다. workflow surface, workflow 목록 popup의 상세 그래프, 자식 터미널 그래프(surface와 popup), 갤러리 workflow 예제가 같은 함수를 호출한다. 데이터의 의미(작업 상태, 관계)와 문구는 호출자가 넣는다.
+노드와 간선을 레이어로 배치해 관찰하는 화면은 `crates/tasty-ui-widgets/src/lists/graph_view/`의 공통 그래프 뷰로 그린다. workflow surface, workflow 목록 popup의 상세 그래프, 자식 터미널 그래프(surface와 popup), 갤러리 workflow 예제가 같은 함수를 호출한다. 데이터의 의미(작업 상태, 관계)와 문구는 호출자가 넣는다.
 
 ## 나눈 책임
 

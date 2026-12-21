@@ -325,7 +325,7 @@ modifier-hint는 보조키를 누르는 동안 유지되며 키보드 포커스 
 ## tooltip / help-hint (help-hint-01 위젯 + specimen)
 
 디자인 `tokens/components.css` 의 `--tasty-tooltip-*`(12종) + `--tasty-help-hint-*`(4종)
-Tier-3 블록. 위젯 `crates/tasty-ui-widgets/src/tooltip.rs`(`Tooltip`) + `help_hint.rs`(`HelpHint`).
+Tier-3 블록. 위젯 `crates/tasty-ui-widgets/src/controls/tooltip.rs`(`Tooltip`) + `help_hint.rs`(`HelpHint`).
 색·폰트·보더·패딩·글리프 크기는 Theme 접근자로, 줄간격과 최대 폭은 Theme 필드
 `line_height_ui`·`tooltip_max_width`로 읽는다.
 
@@ -365,7 +365,7 @@ rg '\.(banner_fade|modhint_fade|modhint_hold_delay|spinner_duration|status_dot_p
 
 디자인 `tokens/components.css` 의 `--tasty-drilldown-*`(8종) + `--tasty-listctrl-*`(18종)
 Tier-3 블록. 위젯
-`crates/tasty-ui-widgets/src/drilldown.rs`(`DrillDown`) + `listctrl.rs`(`ListCtrl`).
+`crates/tasty-ui-widgets/src/lists/drilldown.rs`(`DrillDown`) + `listctrl.rs`(`ListCtrl`).
 vendor 한 DTCG export(`crates/tasty-design-tokens/dtcg/tasty.tokens.json`)에 들어 있어 아래 접근자
 25 개는 전부 생성물(`crates/tasty-type-appearance/src/generated_component.rs`)이다 — 수기 접근자가
 아니다. `font-weight` 하나만 대응 접근자가 없다(아래 표).
@@ -485,7 +485,7 @@ component 접근자(`tab_fg_*()`·`surface_highlight_*_border()`·`status_dot_*(
 | `--tasty-surface-highlight-done-border` | = attention-completion | `surface_highlight_done_border()` | 완료 테두리 |
 | `--tasty-status-dot-needs-input`/`-completion` | → `accent-warning-raised` / `attention-completion` | `status_dot_needs_input()`/`status_dot_completion()` | 공용 StatusDot의 attention 종류 |
 | `--tasty-status-dot-ring` | → `bg-sidebar` | `status_dot_ring()` | 본체 소비처 없음. 토큰과 접근자는 디자인 정본을 따라 남긴다 |
-| `--tasty-status-dot-ring-width` | → `size-1-5`(1.5px) | `Theme::status_dot_ring_width` (배율 제외 hairline) | 선택 행 유휴 점의 고리 두께(`crates/tasty-ui-widgets/src/status_dot.rs`) |
+| `--tasty-status-dot-ring-width` | → `size-1-5`(1.5px) | `Theme::status_dot_ring_width` (배율 제외 hairline) | 선택 행 유휴 점의 고리 두께(`crates/tasty-ui-widgets/src/controls/status_dot.rs`) |
 
 ## MultiSelect 메뉴 크기 (forms/MultiSelect)
 

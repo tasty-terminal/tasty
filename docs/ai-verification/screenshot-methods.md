@@ -478,7 +478,7 @@ diff bbox 와 채널 델타로 한다.
 141(명백히 다름)이었다. 그러니 diff 를 셀 때 **채널 델타의 최대·중앙값을 함께 낸다.**
 
 애니메이션 위상 쪽은 **settle 을 늘려도 안 없어진다.** 갤러리의 settle 은 프레임
-수(`plan.frame >= 4`)인데 `Spinner`(`crates/tasty-ui-widgets/src/spinner.rs`)의 호 위상은
+수(`plan.frame >= 4`)인데 `Spinner`(`crates/tasty-ui-widgets/src/controls/spinner.rs`)의 호 위상은
 `ctx.input(|i| i.time)` 즉 **벽시계**에서 나오고 `request_repaint()` 로 계속 돈다 — 4 프레임이
 걸린 시간이 런마다 다르면 위상도 다르다. 처방은 둘 중 하나다: 애니메이션이 없는 오프셋을
 고르거나, **그 bbox 를 판정에서 제외하고 나머지로 판정한다.**

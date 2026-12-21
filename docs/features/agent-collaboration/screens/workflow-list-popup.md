@@ -70,7 +70,7 @@ trailing 클러스터. 저장된 실행의 설명에는 하위 실행까지 포�
 - popup 을 닫으면 다른 상태와 함께 기본값으로 되돌아간다.
 - **키보드만으로 조작된다** — 트리거에서 `↓`/`Enter`/`Space` 로 열고, `↑`/`↓`/`Home`/`End`
   로 행을 옮기고, `Space`/`Enter` 로 토글하고(메뉴는 안 닫힌다), `Esc` 로 닫는다. 위젯 쪽
-  규약이라 상세는 `crates/tasty-ui-widgets/src/multi_select.rs`.
+  규약이라 상세는 `crates/tasty-ui-widgets/src/controls/multi_select.rs`.
 
 필터에는 rollup의 7종을 대기·준비·실행중·성공·부분 실패·실패·건너뜀 순서로 표시한다.
 개별 task의 취소·알 수 없음은 workflow의 대표 상태로 나오지 않는다. 취소가 섞이면 건너뜀으로,

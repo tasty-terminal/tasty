@@ -275,7 +275,7 @@ html 문서 안내인 `html-size`·`html-remote`·`html-script`도 Surface 범�
 
 ## 구조
 
-배너 관리자는 `src/adapters/ui/notices/banner.rs`에 있다. 셸 그리기(`banner_shell`)와 카드 영역 계산는 본체와 갤러리가 함께 쓰도록 `crates/tasty-ui-widgets/src/banner.rs`에 둔다. GUI가 없어도 쓰는 `BannerId`·`BannerScope`는 `crates/tasty-model/src/ui_kind/banner_kind.rs`에 둔다([model-view-split](../../dev-guide/model-view-split.md)).
+배너 관리자는 `src/adapters/ui/notices/banner.rs`에 있다. 셸 그리기(`banner_shell`)와 카드 영역 계산는 본체와 갤러리가 함께 쓰도록 `crates/tasty-ui-widgets/src/chrome/banner.rs`에 둔다. GUI가 없어도 쓰는 `BannerId`·`BannerScope`는 `crates/tasty-model/src/ui_kind/banner_kind.rs`에 둔다([model-view-split](../../dev-guide/model-view-split.md)).
 
 | 타입 | 역할 |
 |---|---|

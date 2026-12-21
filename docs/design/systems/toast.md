@@ -154,7 +154,7 @@ Metal이 카드를 표시하기 전에 WebKit이 마스크를 바꾸면 창 배�
 
 ## 구조 — 그리기와 상태가 다른 크레이트에 있다
 
-**그리기**는 `crates/tasty-ui-widgets/src/toast.rs` 가 소유한다. 본체와 갤러리 specimen 이
+**그리기**는 `crates/tasty-ui-widgets/src/chrome/toast.rs` 가 소유한다. 본체와 갤러리 specimen 이
 같은 레이아웃·색·그리기 함수를 사용한다. 입력 폭·테마·배율이 같아야 같은 화면이 된다.
 
 - `ToastEntryView` / `ToastScopeView` / `ToastViewProps` — 그릴 준비가 끝난 입력. 시간도

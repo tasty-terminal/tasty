@@ -110,7 +110,7 @@ egui 0.31의 기본 텍스처 로더는 uri와 `TextureOptions`만 캐시 키로
 ## 알려진 한계
 
 - `assets/icons/chevron-{left,right}.svg`는 코드에서 사용하지 않는 파일이다.
-- `crates/tasty-ui-widgets/src/help_hint.rs`의 물음표 글리프는 `HELP_CIRCLE` SVG가 아니라 painter로 따로 그린다. 디자인의 도형이 바뀌면 두 곳을 함께 고친다.
+- `crates/tasty-ui-widgets/src/controls/help_hint.rs`의 물음표 글리프는 `HELP_CIRCLE` SVG가 아니라 painter로 따로 그린다. 디자인의 도형이 바뀌면 두 곳을 함께 고친다.
 
 ### 플러그인에서 선 아이콘을 그릴 때
 

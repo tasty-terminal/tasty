@@ -90,7 +90,7 @@ sizer가 있는 팝업은 등록 시 default_size에 UI 배율을 곱하지 않�
 
 ## port_scanner — 열 최소폭과 가로 스크롤
 
-본문 테이블이 팝업보다 넓어져도 footer가 밀려나서는 안 된다. 열별 최소폭과 가변 여부는 공용 `PortsColumn`(`crates/tasty-ui-widgets/src/ports_table.rs`)이 정한다. 가변 열은 Process 하나이며 공용 Table 의 `TableColumnWidth::Flex`로 넘겨 남은 폭을 모두 받는다. Address 는 `port-addr-col-min-width` 폭에 고정된다. 최소폭 합이 본문보다 크면 `Table::horizontal_scroll(true)`로 본문만 가로 스크롤한다. 시안 Table 의 열 옵션 `minWidth`(고정 열은 `width`가 곧 하한)를 옮긴 것이다.
+본문 테이블이 팝업보다 넓어져도 footer가 밀려나서는 안 된다. 열별 최소폭과 가변 여부는 공용 `PortsColumn`(`crates/tasty-ui-widgets/src/popups/ports_table.rs`)이 정한다. 가변 열은 Process 하나이며 공용 Table 의 `TableColumnWidth::Flex`로 넘겨 남은 폭을 모두 받는다. Address 는 `port-addr-col-min-width` 폭에 고정된다. 최소폭 합이 본문보다 크면 `Table::horizontal_scroll(true)`로 본문만 가로 스크롤한다. 시안 Table 의 열 옵션 `minWidth`(고정 열은 `width`가 곧 하한)를 옮긴 것이다.
 
 footer는 팝업 전체폭 사각형에 고정하고 sticky 헤더는 스크롤 콘텐츠와 수평으로 함께 이동한다. 열별 값은 `ports_table.rs`, 배치는 `src/adapters/ui/popup/kinds/port_scanner.rs`를 따른다.
 
@@ -98,7 +98,7 @@ footer는 팝업 전체폭 사각형에 고정하고 sticky 헤더는 스크롤 
 
 ## port_scanner — 헤더 배경
 
-egui_extras Table의 헤더 배경은 공용 `Table`(`crates/tasty-ui-widgets/src/table.rs`)이 따로 그린다. TableBuilder 전에 `cursor().top()`부터 `header_h`까지 전체폭 사각형을 계산해 호출자가 준 `header_fill`(`bg-sidebar`, mantle)로 채우고, 그 위에 sticky 헤더 텍스트를 표시한다.
+egui_extras Table의 헤더 배경은 공용 `Table`(`crates/tasty-ui-widgets/src/lists/table.rs`)이 따로 그린다. TableBuilder 전에 `cursor().top()`부터 `header_h`까지 전체폭 사각형을 계산해 호출자가 준 `header_fill`(`bg-sidebar`, mantle)로 채우고, 그 위에 sticky 헤더 텍스트를 표시한다.
 
 <a id="port_scanner--테이블-셀-정렬패딩--footer-가-ui-폭-확장에-밀린다"></a>
 
@@ -158,7 +158,7 @@ D2Coding 11px, 배율 1에서 확인한 예(`crates/tasty-gallery/tests/mono_met
 - **`::after` 오버레이 틴트**(Button/IconButton hover/active): pseudo-element 없음 →
   `rect_filled(overlay_*.to_egui_premultiplied())` 수동.
 - **focus ring**: 모양의 정본은 디자인 소스 vendor/README.md "States via overlays"다. box-shadow·outline 이 없으므로
-  `crates/tasty-ui-widgets/src/focus_ring.rs`가 Outside·Inside 획으로 옮겨 그린다. **Motion 계약상 즉시**(focus-ring/invalid/checked 는 기능 → fade 금지).
+  `crates/tasty-ui-widgets/src/controls/focus_ring.rs`가 Outside·Inside 획으로 옮겨 그린다. **Motion 계약상 즉시**(focus-ring/invalid/checked 는 기능 → fade 금지).
 - **separator 토큰**: 디자인 `--tasty-separator`(어두운 테마 white 8%, 밝은 테마 black 8%)는 premultiplied 색 `Theme.separator`로 저장한다. hline·테두리에는 `to_egui_premultiplied()`로 넘긴다. unmultiplied로 바꾸면 어두운 테마에서 white 8%가 어두운 회색으로 칠해져 배경과 거의 같아진다. crust·mantle·base 위 구획선은 separator, surface-raised 띠 위 선과 팝업의 바깥 경계는 `border-strong`이다. 둘을 바꿔 쓰지 않는다.
 - **icon 글리프**: 위젯이 색을 상태별로 정해 `IconPainter` 클로저에 전달(아이콘 시스템은
   호출측 소유 — 본체 `icons::Icon`, 갤러리 mock 모두 동일 인터페이스).
@@ -199,7 +199,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   `Spinner::reduced_motion(bool)` 은 **설정을 무시하는 override** 이며,
   두 상태를 나란히 보여야 하는 갤러리 specimen 전용이다.
 - **왜 파라미터가 아닌가**: 호출부 파라미터로 두면 넘기지 않은 자리에서 설정을 켜도 스피너가 돈다([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../../architecture/ui-widgets-crate.md)).
-- **근거**: `crates/tasty-ui-widgets/src/spinner.rs`.
+- **근거**: `crates/tasty-ui-widgets/src/controls/spinner.rs`.
 
 ## CenterState — 가운데 계산과 시안 밖 요소
 
@@ -222,7 +222,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   할당 영역 아래 끝에서 `space-md` 위에서 끝난다. 자연 높이는 블록 + 2 × 12, 액션이 있으면
   블록 + 2 × 48 이고 다음 위젯으로 넘치지 않는다. 글리프 위 36 의 빈 공간은 시안이 받아들인 값이다.
   본체에서 이 경로를 쓰는 자리는 Settings › Misc › Scripts 의 빈 상태(액션 없음)와 공용 hub 테마
-  목록(`crates/tasty-ui-widgets/src/hub_themes.rs`)의 로딩·빈 상태·검색 결과 없음·오류이며, 오류만
+  목록(`crates/tasty-ui-widgets/src/settings/hub_themes.rs`)의 로딩·빈 상태·검색 결과 없음·오류이며, 오류만
   다시 시도 액션을 단다.
 - **글리프 선택**: 크기와 색은 위젯이 정한다. 오류 글리프도 부품이 정한다 — 모든 호스트에서
   `alertTriangle`(`CENTER_STATE_ERROR_GLYPH`)이고 `CenterState::error` 는 글리프를 받지 않는다.
@@ -230,7 +230,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   초기 상태 `REMOTE`, hub 테마 목록의 빈 상태 `THEME`·검색 결과 없음 `SEARCH`).
 - **굵기와 배율**: 제목은 시안에 굵기 지정이 없어 기본 굵기다. 글리프 크기는 `ui_scale`
   0.85 / 1 / 1.2 에서 20 / 24 / 29 다. 시안 표기 20.4 / 28.8 과의 차이는 Theme 배율 반올림이다.
-- **근거**: `crates/tasty-ui-widgets/src/center_state.rs`, `crates/tasty-ui-widgets/tests/center_state.rs`.
+- **근거**: `crates/tasty-ui-widgets/src/lists/center_state.rs`, `crates/tasty-ui-widgets/tests/center_state.rs`.
 
 ## Button variant — egui 엔 CSS variant 없음 → fill/stroke 수동 조합
 
@@ -238,7 +238,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   variant 개념이 없다.
 - **처방**: variant 별로 fill·stroke 를 수동 조합해 그린다. remote_tool 은
   `primary_button`(accent fill) / `ghost_button`(투명 fill + 보더) 헬퍼로 분리.
-- **근거**: `crates/tasty-ui-widgets/src/remote_tool.rs`. (primitive 레이어는 `tasty_ui_widgets::
+- **근거**: `crates/tasty-ui-widgets/src/remote/remote_tool.rs`. (primitive 레이어는 `tasty_ui_widgets::
   Button` 의 `ButtonVariant` 가 동일 역할.)
 
 ## 폼 라벨 — egui Grid 컬럼폭 고정 미지원 → 고정폭 우측정렬 흉내
@@ -261,7 +261,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   라벨(열 폭에서 줄바꿈한 galley)과 도움말 아이콘은 커서와 무관한 자식 Ui 에 놓는다. 열 폭은
   `settings_label_column` 이 서브탭 라벨을 재서 정한다. 칸과 컨트롤 사이는 `settings_label_gap`
   (가로 줄의 `item_spacing.x` 를 빼고 16)이다.
-- **근거**: `crates/tasty-ui-widgets/src/settings_row.rs`, 시험 `crates/tasty-ui-widgets/tests/settings_row_grid.rs`.
+- **근거**: `crates/tasty-ui-widgets/src/settings/settings_row.rs`, 시험 `crates/tasty-ui-widgets/tests/settings_row_grid.rs`.
 
 ## 설정 행 아래 글 — `set_max_width` 는 남은 폭보다 넓힐 수 있다
 
@@ -321,7 +321,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 - **처방**: 라벨 열과 컨트롤 사이는 `settings_label_gap` 이 정한다(위 "설정 라벨 열" 절). 이 함수는 가로 줄의
   `item_spacing.x` 를 빼고 띄우므로 자동 간격과 겹치지 않는다. 형제 컨트롤 사이를 따로 띄울 때도
   `item_spacing.x` 와 `add_space` 를 겹쳐 쓰지 않는다.
-- **근거**: `crates/tasty-ui-widgets/src/settings_row.rs`.
+- **근거**: `crates/tasty-ui-widgets/src/settings/settings_row.rs`.
 
 ## gallery — specimen 라벨과 본체 문구 사본
 
@@ -385,7 +385,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 ## 갤러리 — 좌표 기반 키캡 그리기
 
 - **증상**: switch-number overlay 는 탭 스트립/사이드바 행 중간의 *정해진 16px slot*(아이콘/
-  dot 자리)에 키캡을 그려야 한다. 본체 `kbd()`(`crates/tasty-ui-widgets/src/chip.rs`)를 그대로
+  dot 자리)에 키캡을 그려야 한다. 본체 `kbd()`(`crates/tasty-ui-widgets/src/controls/chip.rs`)를 그대로
   부르고 싶지만, kbd 는 `ui.horizontal` + `allocate_exact_size` 로 **자체 레이아웃 흐름에 inline
   배치**하는 위젯이라 임의 좌표 slot 에 끼울 수 없다.
 - **원인**: 갤러리 mock(tab_bar/sidebar specimen)은 `ui.painter_at(rect)` 로 좌표 painting 한다.
@@ -539,7 +539,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
 
 ## PathField — 편집·이동·원복
 
-- **무엇**: 주소창이 공유하는 편집형 경로 필드다(`crates/tasty-ui-widgets/src/path_field.rs`). 디자인
+- **무엇**: 주소창이 공유하는 편집형 경로 필드다(`crates/tasty-ui-widgets/src/controls/path_field.rs`). 디자인
   `PathField`(`gallery/parts/explorer-kit.jsx`)를 옮겼다 — 트리거 = `AutoComplete`
   (Input 언어 + 후보 드롭다운) + 우측 Go `IconButton`(sm, arrow-right). idle=mono text-secondary,
   editing=text-primary + focus ring + caret(Input 기본).
@@ -559,7 +559,7 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   행 + `autocomplete_dropdown`)하되, 실제 편집·포커스링·키내비·이동/원복은 **라이브 `PathField`
   인스턴스**(context 별 click-to-edit)로 노출한다(gallery-first).
 - **근거**: 디자인 `gallery/parts/explorer-kit.jsx` `PathField`. 소스
-  `crates/tasty-ui-widgets/src/path_field.rs`, specimen
+  `crates/tasty-ui-widgets/src/controls/path_field.rs`, specimen
   `crates/tasty-gallery/src/catalog/components/prim_path_field.rs`. 소비 화면에서는 상태와 이동 처리를 별도로 연결한다.
 
 <a id="transfer-팝업--scrim_backdrop-스테이지가-카드보다-짧으면-클러스터가-겹친다-2026-07-23"></a>
@@ -595,6 +595,6 @@ State 셀은 `status_dot`(점 `status_dot_size` 8 + `space-xs` 4 + caption 11px 
   안이라 상한 예외가 없다. 굵기 토큰 `plugin-avatar-initial-weight` 는 `font-weight-normal` 이고
   위젯도 보통 굵기 mono 로 그린다. 사각형 한 변 46 은 그대로다
   (docs/design/systems/theme.md 대로 44 · 48 로 스냅하지 않는다).
-- **근거**: `crates/tasty-ui-widgets/src/plugin_avatar.rs` (목록·상세가 함께 쓰는 위젯),
+- **근거**: `crates/tasty-ui-widgets/src/controls/plugin_avatar.rs` (목록·상세가 함께 쓰는 위젯),
   `crates/tasty-type-appearance/src/theme.rs` 의 `plugin_avatar_bg` · `plugin_avatar_border`
   (위 color-mix 절의 처방 그대로 — 둘 다 `mix_srgb_premultiplied`, `transparent` 항은 `CSS_TRANSPARENT`).

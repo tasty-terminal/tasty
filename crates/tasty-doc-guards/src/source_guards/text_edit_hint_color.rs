@@ -21,9 +21,9 @@ const HELPER: &str = "tasty_egui_theme::hint_text(";
 /// 색을 정한 `RichText`를 바로 위에서 만들어 담는 지역 변수(파일, 변수 이름).
 const COLORED_LOCALS: &[(&str, &str)] = &[
     // 활성은 헬퍼, 비활성은 state-disabled-fg를 명시한 RichText다.
-    ("crates/tasty-ui-widgets/src/input.rs", "hint"),
+    ("crates/tasty-ui-widgets/src/controls/input.rs", "hint"),
     // 활성은 헬퍼, 비활성은 ink를 명시한 RichText에 글꼴·줄 높이를 더한다.
-    ("crates/tasty-ui-widgets/src/code_area.rs", "hint"),
+    ("crates/tasty-ui-widgets/src/controls/code_area.rs", "hint"),
 ];
 
 /// 현재 `.hint_text(` 호출은 12곳이다(2026-11-21 측정). 순회가 비거나 진입 문자열이 낡아 0건으로 통과하는 것을 막는 하한이다.
@@ -115,7 +115,7 @@ fn the_judge_tells_a_colored_hint_from_a_bare_one() {
     // 명부의 지역 변수는 그 파일에서만 통과한다.
     let local = ".hint_text(hint)";
     assert_eq!(
-        judge("crates/tasty-ui-widgets/src/input.rs", local),
+        judge("crates/tasty-ui-widgets/src/controls/input.rs", local),
         (vec![], 1)
     );
     assert_eq!(judge(f, local), (vec![1], 1));

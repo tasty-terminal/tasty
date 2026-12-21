@@ -394,7 +394,7 @@ fn the_header_divider_is_plugins_header_divider_height_tall() {
         th.plugins_header_divider_height().value(),
         "헤더 구분선 {divider:?} 높이가 plugins_header_divider_height 가 아니다"
     );
-    let source = include_str!("../../../../../../tasty-ui-widgets/src/plugins_header.rs");
+    let source = include_str!("../../../../../../tasty-ui-widgets/src/plugins/plugins_header.rs");
     assert!(
         source.contains("let h = theme.plugins_header_divider_height().value();"),
         "헤더 구분선 높이가 plugins_header_divider_height 를 읽지 않는다"

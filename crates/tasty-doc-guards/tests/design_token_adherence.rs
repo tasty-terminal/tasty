@@ -141,19 +141,23 @@ const FORBIDDEN_FORMS: &[&str] = &["Stroke {", "FontId {"];
 /// None은 해당 파일의 그 접두어 전체를 면제하므로 typed 헬퍼 구현에만 사용한다.
 const ALLOWLIST_PREFIXES: &[(&str, &str, Option<&str>)] = &[
     // 간격 헬퍼 구현은 raw 간격 호출이 필요하다. 폰트·선 굵기는 면제하지 않는다.
-    ("crates/tasty-ui-widgets/src/spacing.rs", "add_space(", None),
     (
-        "crates/tasty-ui-widgets/src/spacing.rs",
+        "crates/tasty-ui-widgets/src/drawing/spacing.rs",
+        "add_space(",
+        None,
+    ),
+    (
+        "crates/tasty-ui-widgets/src/drawing/spacing.rs",
         "Margin::same(",
         None,
     ),
     (
-        "crates/tasty-ui-widgets/src/spacing.rs",
+        "crates/tasty-ui-widgets/src/drawing/spacing.rs",
         "Margin::symmetric(",
         None,
     ),
     (
-        "crates/tasty-ui-widgets/src/spacing.rs",
+        "crates/tasty-ui-widgets/src/drawing/spacing.rs",
         "inner_margin(",
         None,
     ),
@@ -190,7 +194,7 @@ fn the_spinner_exemption_discriminates_receiver() {
         "    x.size(13.0); // Spinner::new()"
     ));
     assert!(exempt(
-        "crates/tasty-ui-widgets/src/spacing.rs",
+        "crates/tasty-ui-widgets/src/drawing/spacing.rs",
         "add_space(",
         "    ui.add_space(8.0);"
     ));
@@ -198,7 +202,7 @@ fn the_spinner_exemption_discriminates_receiver() {
 
 #[test]
 fn the_typed_helper_exemption_does_not_cover_other_axes() {
-    const SP: &str = "crates/tasty-ui-widgets/src/spacing.rs";
+    const SP: &str = "crates/tasty-ui-widgets/src/drawing/spacing.rs";
 
     assert!(exempt(SP, "add_space(", "    ui.add_space(8.0);"));
     assert!(exempt(SP, "Margin::same(", "    Margin::same(12.0)"));
