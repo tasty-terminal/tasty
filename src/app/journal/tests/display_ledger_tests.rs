@@ -385,7 +385,7 @@ fn shutdown_drain_waits_for_ownerless_retire() {
 /// 모든 engine이 닫힌 뒤의 종료도 마지막으로 제출한 설정을 따른다.
 #[test]
 fn shutdown_without_engines_follows_the_last_submitted_restore_setting() {
-    use crate::app::shutdown_machine::retire_kept_layouts_at_shutdown;
+    use crate::app::shutdown::shutdown_machine::retire_kept_layouts_at_shutdown;
     let mut session = session();
     write_display_stream(&mut session, DisplayId(2));
     let mut journal = open_main(&mut session, true, false);

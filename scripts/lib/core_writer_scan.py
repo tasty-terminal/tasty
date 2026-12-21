@@ -30,7 +30,7 @@ EXCLUDED_FNS = {
     # 저장할 프리셋 사본의 이름을 바꾼다.
     ("src/intent/preset.rs", "store_preset"),
     # Explorer 패널 내부 탭을 닫는다. surface 콘텐츠이며 구조가 아니다.
-    ("src/app/explorer_action.rs", "apply_to_explorer_panel"),
+    ("src/app/files/explorer_action.rs", "apply_to_explorer_panel"),
 }
 
 APPSTATE_PREFIXES = ["src/state.rs", "src/state/"]
@@ -107,13 +107,13 @@ BOUNDARY_LIMITS = {
     ("src/app/journal/publication.rs", "publish_session", "projection::bootstrap::initialize"): 1,
     ("src/app/journal/publication.rs", "complete_opening", "projection::bootstrap::initialize"): 1,
     # Non-durable remote model install/reconnect/delta/removal, never local canonical writes.
-    ("src/app/attach_client/connection.rs", "install_new_mirror", "push_mirror_workspace"): 1,
+    ("src/app/attach/attach_client/connection.rs", "install_new_mirror", "push_mirror_workspace"): 1,
     # A saved remote row's first connect fills the restored empty row in place, keeping its
     # name, category and position. Still a mirror projection, never a local canonical write.
-    ("src/app/attach_client/connection.rs", "install_new_mirror", "replace_mirror_workspace"): 1,
-    ("src/app/attach_client/connection.rs", "install_reconnected_mirror", "replace_mirror_workspace"): 1,
-    ("src/app/attach_client/output.rs", "apply_mirror_structural_delta", "replace_mirror_workspace"): 1,
-    ("src/app/attach_client/connection.rs", "remove_mirror_workspace_from_engine", "remove_mirror_workspace"): 1,
+    ("src/app/attach/attach_client/connection.rs", "install_new_mirror", "replace_mirror_workspace"): 1,
+    ("src/app/attach/attach_client/connection.rs", "install_reconnected_mirror", "replace_mirror_workspace"): 1,
+    ("src/app/attach/attach_client/output.rs", "apply_mirror_structural_delta", "replace_mirror_workspace"): 1,
+    ("src/app/attach/attach_client/connection.rs", "remove_mirror_workspace_from_engine", "remove_mirror_workspace"): 1,
     ("src/runtime/structure_observation.rs", "replace_mirror_workspace", "replace_mirror_workspace"): 1,
     ("src/app/journal/commands/display.rs", "apply", "apply_workspace_display_order"): 1,
     # Canonical crate's pure batch validation and live projection validation.

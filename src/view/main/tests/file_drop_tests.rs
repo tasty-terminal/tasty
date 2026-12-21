@@ -2,7 +2,7 @@
 //! explorer 칸에 놓을 때의 작업을 본다.
 
 use super::*;
-use crate::app::explorer_files::job::OpKind;
+use crate::app::files::explorer_files::job::OpKind;
 
 fn p(s: &str) -> PathBuf {
     PathBuf::from(s)

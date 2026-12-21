@@ -532,9 +532,9 @@ pub(crate) struct SettingsCompletion {
     pub(crate) generation: u64,
     pub(crate) settings: Option<Box<crate::settings::Settings>>,
     /// 접수 때 사용자가 바꾼 플러그인 키. 기동 맞춤이 `settings` 에 잇지 않는다.
-    pub(crate) user_plugin_keys: crate::app::plugin_settings_conform::EditedPluginKeys,
+    pub(crate) user_plugin_keys: crate::app::plugins::plugin_settings_conform::EditedPluginKeys,
     pub(crate) origin: crate::intent::IntentOrigin,
-    pub(crate) done: Option<crate::app::settings_change::SettingsDone>,
+    pub(crate) done: Option<crate::app::settings::settings_change::SettingsDone>,
     pub(crate) response: JsonRpcResponse,
 }
 
@@ -548,15 +548,18 @@ impl SettingsCompletion {
         (
             crate::settings::Settings,
             crate::intent::IntentOrigin,
-            Option<crate::app::settings_change::SettingsDone>,
+            Option<crate::app::settings::settings_change::SettingsDone>,
         ),
         (crate::intent::IntentOrigin, String),
     > {
         if let Some(error) = self.response.error {
             if let Some(done) = self.done {
-                done.finish(crate::app::settings_change::SettingsOutcome::Rejected(
-                    format!("category reset failed: {}", error.message),
-                ));
+                done.finish(
+                    crate::app::settings::settings_change::SettingsOutcome::Rejected(format!(
+                        "category reset failed: {}",
+                        error.message
+                    )),
+                );
             }
             return Err((self.origin, error.message));
         }

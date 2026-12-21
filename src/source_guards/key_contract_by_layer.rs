@@ -14,14 +14,14 @@ use tasty_doc_guards::ipc_source::{headless_dispatch_code, method_literals, read
 use tasty_doc_guards::match_arms::fn_body;
 use tasty_doc_guards::source_text::strip_comment_lines as strip_comments;
 
-const GUI_DISPATCH: &str = "src/app/ipc.rs";
+const GUI_DISPATCH: &str = "src/app/requests_in/ipc.rs";
 const HEADLESS_DISPATCH: &str = "src/boot/headless_dispatch.rs";
-const GUI_APP_STEP: &str = "src/app/ipc/app_methods.rs";
+const GUI_APP_STEP: &str = "src/app/requests_in/ipc/app_methods.rs";
 const GUI_APP_FN: &str = "fn ipc_step_app_methods";
 const GUI_GLOBAL_STEP: &str = "src/app/dispatch/list_global.rs";
 /// GUI debug 메서드 이름을 수집할 파일들.
-const GUI_DEBUG_STEPS: &[&str] = &["src/app/ipc/debug_methods.rs", GUI_WINDOW_STEP];
-const GUI_WINDOW_STEP: &str = "src/app/ipc/window_required.rs";
+const GUI_DEBUG_STEPS: &[&str] = &["src/app/requests_in/ipc/debug_methods.rs", GUI_WINDOW_STEP];
+const GUI_WINDOW_STEP: &str = "src/app/requests_in/ipc/window_required.rs";
 
 fn table() -> impl Iterator<Item = &'static (&'static str, MethodMeta)> {
     METHOD_TABLE.iter().chain(DEBUG_METHODS)
@@ -243,7 +243,7 @@ fn journal_key_declarations_match_the_connected_structural_resolver() {
             .collect::<BTreeSet<_>>(),
         implemented
     );
-    let gateway = strip_comments(shipped(&read("src/app/request_gate.rs")));
+    let gateway = strip_comments(shipped(&read("src/app/requests_in/request_gate.rs")));
     let owner = fn_body(&gateway, "fn admit_on_session(").expect("engine admission");
     assert!(
         owner

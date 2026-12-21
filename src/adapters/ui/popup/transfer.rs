@@ -228,7 +228,7 @@ pub struct TransferError {
     /// 거부(수신측 용량 초과 등, 재시도 무의미) → Dismiss 단독. 판정은 업로드 결과 처리가 [`BULK_REJECT_PREFIX`]
     /// 로 한다.
     ///
-    /// [`BULK_REJECT_PREFIX`]: crate::app::attach_client::BULK_REJECT_PREFIX
+    /// [`BULK_REJECT_PREFIX`]: crate::app::attach::attach_client::BULK_REJECT_PREFIX
     pub retry: Option<crate::core::PendingImageUpload>,
     /// 업로드 실패인지 "다운로드 후 실행" 실패인지. 제목과 사유 칸의 서체가 다르다.
     pub kind: TransferErrorKind,

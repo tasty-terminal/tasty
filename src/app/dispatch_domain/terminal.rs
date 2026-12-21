@@ -326,7 +326,7 @@ impl App {
         else {
             return;
         };
-        super::super::process_exit::handle(
+        super::super::shutdown::process_exit::handle(
             &mut self.services,
             state,
             &mut engine,

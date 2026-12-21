@@ -66,7 +66,7 @@ pub(crate) struct RequestPresentation {
     #[cfg(feature = "gui")]
     popup_proofs: popup_activations::ActivationReader,
     #[cfg(feature = "gui")]
-    navigation_proofs: Option<std::sync::Arc<crate::app::html_runtime::NavigationProofs>>,
+    navigation_proofs: Option<std::sync::Arc<crate::app::webview::html_runtime::NavigationProofs>>,
     #[cfg(feature = "gui")]
     view: std::sync::Weak<()>,
 }
@@ -75,7 +75,7 @@ impl RequestPresentation {
     pub(crate) fn capture(
         state: &crate::state::RequestContext,
         #[cfg(feature = "gui")] navigation_proofs: Option<
-            std::sync::Arc<crate::app::html_runtime::NavigationProofs>,
+            std::sync::Arc<crate::app::webview::html_runtime::NavigationProofs>,
         >,
     ) -> Self {
         Self {
@@ -156,7 +156,7 @@ impl RequestScope {
         state: &crate::state::RequestContext,
         engine: &CoreState,
         #[cfg(feature = "gui")] navigation_proofs: Option<
-            std::sync::Arc<crate::app::html_runtime::NavigationProofs>,
+            std::sync::Arc<crate::app::webview::html_runtime::NavigationProofs>,
         >,
     ) -> Self {
         RequestPresentation::capture(

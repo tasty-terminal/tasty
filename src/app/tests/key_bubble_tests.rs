@@ -835,7 +835,8 @@ fn forwarded_candidates_match_the_window_command_order() {
             .unwrap();
         let state = &mut main.state;
         let target =
-            crate::app::webview_keys::forwarded_key_target(state, &engine, false, focus).unwrap();
+            crate::app::webview::webview_keys::forwarded_key_target(state, &engine, false, focus)
+                .unwrap();
         let mgr = app.plugin_manager.as_mut().unwrap();
         let kb = &engine.runtime.settings.keybindings;
         let policy = crate::adapters::ui::input::shortcuts::webview_shortcut_policy(
@@ -854,7 +855,7 @@ fn forwarded_candidates_match_the_window_command_order() {
             .unwrap();
         assert!(captured.ordered().any(|binding| match binding {
             ReceivedBinding::Plugin(scope, command) =>
-                crate::app::plugin_glue::shortcut::run_forwarded_plugin_binding(
+                crate::app::plugins::plugin_glue::shortcut::run_forwarded_plugin_binding(
                     state,
                     &engine,
                     Some(mgr),

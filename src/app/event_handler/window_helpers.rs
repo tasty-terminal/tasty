@@ -58,7 +58,7 @@ impl App {
         boot_t0: std::time::Instant,
     ) -> std::sync::Arc<winit::window::Window> {
         let mut attrs =
-            crate::app::window_lifecycle::main_view_class(Self::boot_window_attributes());
+            crate::app::startup::window_lifecycle::main_view_class(Self::boot_window_attributes());
         // 이 실행의 실행기 토큰은 첫 창이 받아 실행기의 대기 표시를 끝낸다.
         let evidence = crate::boot::single_instance::evidence::take();
         if evidence.is_present() {

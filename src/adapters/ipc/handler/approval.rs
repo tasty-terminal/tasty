@@ -1,5 +1,5 @@
 //! 승인 요청의 호출자 변환과 IPC 응답. 기록의 key·scope·직렬화와 저장은
-//! [`crate::app::approval_records`]가 맡는다.
+//! [`crate::app::approval::approval_records`]가 맡는다.
 
 use serde_json::{Value, json};
 use tasty_approval::{
@@ -8,7 +8,7 @@ use tasty_approval::{
 };
 use tasty_memory::{MemoryValue, PutOpts, Scope};
 
-use crate::app::approval_records::{ApprovalTransition, RecordReceipt};
+use crate::app::approval::approval_records::{ApprovalTransition, RecordReceipt};
 use crate::app::services::AppServices;
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
@@ -228,7 +228,7 @@ pub(super) fn transition_at(state: &tasty_approval::ApprovalState) -> Option<u64
     }
 }
 
-use crate::app::approval_records::SUMMARY_KEY;
+use crate::app::approval::approval_records::SUMMARY_KEY;
 
 mod read;
 mod request;

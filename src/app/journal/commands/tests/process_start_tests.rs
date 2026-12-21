@@ -50,7 +50,7 @@ fn observe_exits(session: &mut EngineSession, services: &mut AppServices) {
                 generation,
             } = event
             {
-                let retire = crate::app::process_exit::observe(
+                let retire = crate::app::shutdown::process_exit::observe(
                     services,
                     &mut engine,
                     surface_id,

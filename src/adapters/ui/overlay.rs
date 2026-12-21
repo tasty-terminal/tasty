@@ -85,15 +85,17 @@ pub(crate) fn draw_overlays(
     });
     for action in banner_result.web_actions.script {
         state.dispatch_intent(
-            crate::intent::Intent::Frame(crate::app::frame_effect::DrawEffect::Html(action).into())
-                .from_user_menu("html-script-banner"),
+            crate::intent::Intent::Frame(
+                crate::app::frame::frame_effect::DrawEffect::Html(action).into(),
+            )
+            .from_user_menu("html-script-banner"),
         );
     }
 
     for action in banner_result.web_actions.receive {
         state.dispatch_intent(
             crate::intent::Intent::Frame(
-                crate::app::frame_effect::DrawEffect::HtmlReceive(action).into(),
+                crate::app::frame::frame_effect::DrawEffect::HtmlReceive(action).into(),
             )
             .from_user_menu("html-receive-banner"),
         );

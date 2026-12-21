@@ -2,7 +2,7 @@
 //! response channel. Requests with application-wide ordering or remote state return to App.
 use super::Domain;
 use crate::app::dispatch::list_global::SessionList;
-use crate::app::request_gate::{Gated, admit_on_session};
+use crate::app::requests_in::request_gate::{Gated, admit_on_session};
 use crate::ipc::handler::{AdmittedIpc, Handled, IpcAdmission, gate::GateProgress};
 use crate::ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use crate::ipc::request_scope::{RequestOutputs, RequestPresentation};
@@ -17,15 +17,18 @@ pub(in crate::app) struct WindowCall {
 }
 
 impl WindowCall {
-    pub(in crate::app) fn resume(self, app: &mut crate::app::App) -> crate::app::ipc::IpcStep {
+    pub(in crate::app) fn resume(
+        self,
+        app: &mut crate::app::App,
+    ) -> crate::app::requests_in::ipc::IpcStep {
         let cmd = self.admitted.command();
         if expired_after_claim(cmd) {
-            return crate::app::ipc::IpcStep::Handled;
+            return crate::app::requests_in::ipc::IpcStep::Handled;
         }
         // The journal may have halted after the session thread admitted this request.
         if let Some(response) = app.journal.reject_halted_request(&cmd.request) {
             send_response(&cmd.response_tx, response);
-            return crate::app::ipc::IpcStep::Handled;
+            return crate::app::requests_in::ipc::IpcStep::Handled;
         }
         app.dispatch_admitted(self.admitted, self.progress)
     }
@@ -141,7 +144,7 @@ impl WindowCalls {
 }
 
 pub(super) struct SessionPresentation {
-    pub(super) links: crate::app::ipc::pin_list::Links,
+    pub(super) links: crate::app::requests_in::ipc::pin_list::Links,
     pub(super) window: Option<winit::window::WindowId>,
     /// `window.list`의 `focused`(`ViewRegistry::reports_focus`). 요청 대상을 고르는 `Domain::focus`와 다를 수 있다.
     pub(super) reports_focus: bool,
@@ -256,7 +259,7 @@ impl Domain {
         };
         if observation {
             if admitted.command().request.method == "pin.list" {
-                crate::app::ipc::pin_list::Links::reply(admitted.command(), |id| {
+                crate::app::requests_in::ipc::pin_list::Links::reply(admitted.command(), |id| {
                     self.presentations
                         .iter()
                         .find(|p| p.window.map(u64::from) == Some(id))
@@ -441,7 +444,7 @@ impl Domain {
                 self.poll_command(cmd, progress);
             }
         }
-        let mut round = crate::app::ipc_round::IpcRound::begin();
+        let mut round = crate::app::requests_in::ipc_round::IpcRound::begin();
         while published.load(std::sync::atomic::Ordering::Acquire)
             && !self.blocked
             && !self.window_calls.blocks_session()
@@ -477,8 +480,10 @@ impl Domain {
                         .closing_surfaces(&self.sessions.ordered().collect::<Vec<_>>()),
                 );
             }
-            let observed =
-                crate::app::ipc_round::CommandObservation::begin(self.services.pressure(), &cmd);
+            let observed = crate::app::requests_in::ipc_round::CommandObservation::begin(
+                self.services.pressure(),
+                &cmd,
+            );
             self.poll_command(cmd, Default::default());
             self.services.expect_no_parked_reply();
             observed.finish(self.services.slow_requests());

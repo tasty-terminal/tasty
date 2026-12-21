@@ -13,21 +13,21 @@ const TOAST_KEY_PREFIXES: &[(&str, &str)] = &[
     (
         "persistence.warn.",
         "부팅 시 설정·레이아웃을 읽지 못한 사실을 알리는 Warning 토스트 \
-         (`src/app/boot_machine.rs::report_persistence_incidents`)",
+         (`src/app/startup/boot_machine.rs::report_persistence_incidents`)",
     ),
     (
         "toast.screenshot_",
-        "스크린샷 단축키의 로컬 결과 토스트 (`src/app/screenshot_capture.rs`)",
+        "스크린샷 단축키의 로컬 결과 토스트 (`src/app/screenshot/screenshot_capture.rs`)",
     ),
     (
         "attach.toast.mirror_capture_",
         "mirror 스크린샷의 원격 결과 토스트 \
-         (`src/app/screenshot_capture.rs`, `src/app/attach_client/output.rs`)",
+         (`src/app/screenshot/screenshot_capture.rs`, `src/app/attach/attach_client/output.rs`)",
     ),
     (
         "remote.row.reason.target_changed",
         "팝업·`remote.attach` 연결이 조회한 상대와 다른 Tasty에 닿아 거절한 실패 토스트의 상세 \
-         (`src/app/attach_client/pending.rs::describe_attach_error`)",
+         (`src/app/attach/attach_client/pending.rs::describe_attach_error`)",
     ),
 ];
 
@@ -141,7 +141,8 @@ const PATH_WARNING_FN: &str = "report_persistence_incidents";
 
 #[test]
 fn the_path_bearing_boot_warning_renders_through_the_eliding_helper() {
-    let src_path = Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src/app/boot_machine.rs");
+    let src_path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join_local("src/app/startup/boot_machine.rs");
     let src = std::fs::read_to_string(&src_path)
         .unwrap_or_else(|e| panic!("read {}: {e}", src_path.display()));
     let lines: Vec<&str> = src.lines().collect();

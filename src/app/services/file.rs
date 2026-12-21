@@ -15,11 +15,11 @@ impl AppServices {
     pub(crate) fn file_snapshot_sink(&self) -> Option<crate::core::file_snapshot::Submit> {
         self.file_writer
             .as_ref()
-            .map(|parts| crate::app::file_consumers::sink(parts.writer.handle()))
+            .map(|parts| crate::app::files::file_consumers::sink(parts.writer.handle()))
     }
 
     pub(crate) fn reload_file_handlers(&self) -> Result<ReloadFileHandlersOutcome, String> {
-        crate::app::file_consumers::poll(&self.registries);
+        crate::app::files::file_consumers::poll(&self.registries);
         let rules = self
             .registries
             .file_rules

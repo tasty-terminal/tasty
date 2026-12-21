@@ -306,7 +306,7 @@ impl MainView {
         self.state.request_explorer_file(
             engine,
             sid,
-            crate::app::explorer_files::Operation::Trash(paths.to_vec()),
+            crate::app::files::explorer_files::Operation::Trash(paths.to_vec()),
             crate::intent::IntentOrigin::User {
                 source: crate::intent::UserSource::Shortcut("explorer_trash"),
             },

@@ -1,7 +1,7 @@
 //! `approval.*` IPC 단위 테스트.
 
 use super::*;
-use crate::app::approval_grant::elevation_grant_decision;
+use crate::app::approval::approval_grant::elevation_grant_decision;
 use tasty_approval::ApprovalState;
 
 /// host 가 발행한 권한 상승 요청과 같은 모양의 기록. metadata 는 공개 조회용 사본이다.

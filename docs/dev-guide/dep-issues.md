@@ -55,7 +55,7 @@ winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "72
   - 이미 있는 창을 외부 xdg-activation 토큰으로 활성화하는 상류 API. 들어오면 `window_activation.rs` 의 Wayland 호출을 그 API 로 바꾼다.
   - Windows 에서 `WM_MOUSELEAVE` 뒤 같은 좌표로 들어오는 이동도 `CursorMoved` 로 알리는 상류 수정.
   - Linux X11 에서 커서 진입 좌표를 마지막 커서 위치로 기록하는 상류 수정.
-  - Linux X11 `KeyEvent` 의 X 키 출처 API(`KeyEventExtX11::x11_origin`: X keycode·`send_event`·`subwindow`·원격 XIM 반환 표시)를 제공하는 상류 수정. 없으면 `src/app/webview_keys.rs` 의 확장 트레이트 호출이 컴파일되지 않는다.
+  - Linux X11 `KeyEvent` 의 X 키 출처 API(`KeyEventExtX11::x11_origin`: X keycode·`send_event`·`subwindow`·원격 XIM 반환 표시)를 제공하는 상류 수정. 없으면 `src/app/webview/webview_keys.rs` 의 확장 트레이트 호출이 컴파일되지 않는다.
   - macOS 에서 앱이 처리한 조합을 OS 입력기에서 버리는 상류 API. 들어오면 `src/view/main/ime.rs` 의 `discard_native_preedit` 호출을 그 API 로 바꾼다.
   - `NSApplicationDelegate` 교체 수정의 상류 반영. 또는 Tasty 가 이 수정에 의존하지 않는지 확인한다(Tasty 는 위임자를 바꾸지 않고 winit 위임자 클래스에 메서드를 주입한다, `crates/tasty-platform/src/macos_delegate.rs`).
 - PR #4478 상태와 외부 토큰 활성화 API·조합 취소 API 의 상류 진행을 주기적으로 확인한다(머지/클로즈/대체 PR 여부).

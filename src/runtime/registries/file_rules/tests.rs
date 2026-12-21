@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::{file_consumers, file_writer};
+use crate::app::{files::file_consumers, files::file_writer};
 use crate::file::{format::DetectorId, handler::HandlerId};
 use std::time::{Duration, Instant};
 use tasty_utils::local_path::LocalPathExt as _;

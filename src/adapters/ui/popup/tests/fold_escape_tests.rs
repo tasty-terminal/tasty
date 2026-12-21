@@ -299,7 +299,7 @@ impl Scene {
                         ctx,
                         state,
                         &read,
-                        Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+                        Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
                         Some(&layout()),
                     );
                 },

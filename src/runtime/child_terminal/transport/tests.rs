@@ -4,7 +4,7 @@ mod state_intents;
 use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
-use crate::app::file_writer::{self, FileWriterParts};
+use crate::app::files::file_writer::{self, FileWriterParts};
 use std::{
     sync::mpsc,
     time::{Duration, Instant},

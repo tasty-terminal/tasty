@@ -1,10 +1,10 @@
 //! 활성화를 기다릴 수 있는 terminal 입력의 wire 해석과 응답 변환.
 //! 대상 고정과 실행은 `app::terminal_input`이 typed 값으로 맡는다.
 use super::*;
-use crate::app::services::impl_attach::SurfaceSendOutcome;
-use crate::app::terminal_input::{
+use crate::app::requests_in::terminal_input::{
     ChildTarget, PreparedTerminalInput, RespawnOptions, TerminalInputResult,
 };
+use crate::app::services::impl_attach::SurfaceSendOutcome;
 
 /// tell·broadcast·cwd 없는 respawn의 대상과 본문·옵션을 요청 시점에 값으로 확정한다.
 /// 그 밖의 요청은 None이며 일반 입력 봉투로 다시 실행된다.

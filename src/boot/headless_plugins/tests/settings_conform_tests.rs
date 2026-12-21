@@ -76,7 +76,7 @@ struct Fixture {
     app: crate::app::App,
     session: crate::runtime::engine_session::EngineSession,
     state: crate::state::RequestContext,
-    saves: crate::app::plugin_settings_conform::test_support::SaveLog,
+    saves: crate::app::plugins::plugin_settings_conform::test_support::SaveLog,
     _home: crate::test_support::IsolatedHome,
 }
 
@@ -92,7 +92,7 @@ fn fixture() -> Fixture {
     let root = tasty_utils::path::tasty_home().expect("isolated home");
     // 설정 저장이 그 홈의 파일에 쓰이게 한다(저장은 홈 override 가 없는 worker 스레드에서 돈다).
     let (services, saves) =
-        crate::app::plugin_settings_conform::test_support::services_logging_in(&root);
+        crate::app::plugins::plugin_settings_conform::test_support::services_logging_in(&root);
     app.services = services;
     app.plugin_manager = Some(crate::plugin::PluginManager::with_registries(
         Arc::new(tasty_terminal::waker_factory::NoopWakerFactory),
@@ -207,7 +207,7 @@ impl Fixture {
                     if !last {
                         self.app.services.poll_file_writer();
                         crate::intent::headless::settle_settings_saves(&mut self.app.services);
-                        crate::app::settings_change::plugin_changes::announce_written_plugin_settings(
+                        crate::app::settings::settings_change::plugin_changes::announce_written_plugin_settings(
                             self.app.services.settings_saves_mut(),
                             self.app.plugin_manager.as_mut(),
                         );

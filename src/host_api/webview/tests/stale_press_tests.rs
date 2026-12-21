@@ -106,7 +106,7 @@ fn a_press_on_a_tab_a_prior_entry_switched_away_changes_nothing() {
         if switched {
             show_c(&mut state, engine.core);
         }
-        let changed = crate::app::webview_keys::consume_native_focus_requests(
+        let changed = crate::app::webview::webview_keys::consume_native_focus_requests(
             &mut state,
             engine.core,
             &bridge,
@@ -146,7 +146,7 @@ fn a_press_for_a_webview_a_prior_entry_replaced_is_skipped() {
         bridge.note_press(B);
         bridge.note_press(A);
         let bound = |sid| !(replaced && sid == B);
-        crate::app::webview_keys::consume_native_focus_requests(
+        crate::app::webview::webview_keys::consume_native_focus_requests(
             &mut state,
             engine.core,
             &bridge,

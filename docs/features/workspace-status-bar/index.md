@@ -28,7 +28,7 @@ view 는 본체 binary 가 아니라 공용 crate `tasty-ui-widgets` 에 있어 
   연결이 끊겨 재연결 중이면 글리프는 `statusbar-glyph`, 호스트는 `text-muted` 로 바의 기본 잉크가 되고 뒤에 상태어 `status_bar.remote_reconnecting` 이 붙는다. 애니메이션은 없다.
   재연결을 멈춘 채 남은 [저장된 원격 행](../remote-attach/index.md#저장된-원격-행의-연결과-재연결)도 같은 모양이고 상태어만 `status_bar.remote_disconnected` 다. 이때 tooltip 첫 줄은 `attach.mirror_workspace` 다.
   조각 사이 간격은 `statusbar-remote-gap`(4)이다. 항목은 읽기 전용이며 hover 하면 tooltip 첫 줄(`attach.mirror_workspace`, 재연결 중이면 `attach.toast.mirror_reconnecting`)과 둘째 줄의 생략 없는 호스트 글자(mono, 비면 생략)를 보인다. 원격이 경로 형식을 알려 주지 않아 추정했으면 마지막 줄에 추정한 형식(`attach.path_format_guessed`)을 더한다.
-  값은 App 이 세션 목록에서 mirror workspace 마다 맞추는 `RemoteState::mirror_locations` 에서 읽는다(`src/app/attach_client/location.rs`).
+  값은 App 이 세션 목록에서 mirror workspace 마다 맞추는 `RemoteState::mirror_locations` 에서 읽는다(`src/app/attach/attach_client/location.rs`).
 - **브랜치 글리프 + 이름** — `git-branch` 글리프(`statusbar-glyph` 잉크)와 브랜치명.
   focus surface 의 cwd 기준 git 브랜치(`.git` 을 상위로 탐색해 `HEAD` 를 std::fs 로 파싱, git 바이너리/libgit2 비의존·크로스플랫폼).
   `.git` 이 디렉토리인 일반 repo 와 `gitdir:` 경로를 담은 **파일**인 worktree/submodule 을 모두 지원한다.
@@ -90,7 +90,7 @@ view 는 본체 binary 가 아니라 공용 crate `tasty-ui-widgets` 에 있어 
 
 - view(공용 crate): `crates/tasty-ui-widgets/src/status_bar.rs` `draw_status_bar_view(ui, &Theme, width, &StatusBarData) -> StatusBarDrawResult`. 셀 프리미티브(text / branch / kbd / glyph-button)와 축소 판정(`ItemWidths`·`items_at`·`drop_level`)은 이 모듈 private 이고, 판정은 같은 파일의 단위 시험으로 확인한다 — 순서·"테마는 안 빠진다"·"없는 항목은 gap 도 안 든다". 히트박스까지 이어지는지는 계약 테스트 `crates/tasty-ui-widgets/tests/status_bar_view.rs` 가 본다.
 - wrapper(본체): `src/adapters/ui/status_bar.rs` `draw_status_bar`(Area 생성 + focus surface read → 데이터 추출 + i18n 라벨 주입, 액션 적용: 팔레트 intent / 테마 settings), `STATUS_BAR_AREA_ID`/`status_bar_layer_id`(z-order를 정하는 공통 기준), `status_bar_bottom_inset`(= `status_bar_height` 토큰).
-- 브랜치 캐시: `src/state/branch.rs`(`git_branch` 상위 탐색 + worktree `gitdir:` 추적, `refresh_status_bar_branch`/`status_bar_branch`). 갱신 연결은 `src/app/busy.rs` 의 1Hz `poll_busy_states`(focus surface 만, 변화 시 `mark_dirty`).
+- 브랜치 캐시: `src/state/branch.rs`(`git_branch` 상위 탐색 + worktree `gitdir:` 추적, `refresh_status_bar_branch`/`status_bar_branch`). 갱신 연결은 `src/app/ticks/busy.rs` 의 1Hz `poll_busy_states`(focus surface 만, 변화 시 `mark_dirty`).
 - 갤러리 specimen: `crates/tasty-gallery/src/catalog/components/status_bar.rs`(Layouts → Status bar) — 위 view 를 그대로 호출한다. 축소 변종은 단계를 지정하지 않고 **폭만** 넘긴다(단계는 view 가 정한다).
 
 ## 화면

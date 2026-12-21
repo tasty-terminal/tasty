@@ -1,7 +1,7 @@
 //! explorer 칸 이력의 되돌리기·다시 실행 요청. 메뉴 행, 단축키, 결과 카드의 Undo 가 함께 쓴다.
 
-use crate::app::explorer_files::Operation;
-use crate::app::explorer_files::history::{Entry, Recorded, RedoBlock};
+use crate::app::files::explorer_files::Operation;
+use crate::app::files::explorer_files::history::{Entry, Recorded, RedoBlock};
 use crate::intent::IntentOrigin;
 use crate::runtime::engine_read::EngineRead;
 

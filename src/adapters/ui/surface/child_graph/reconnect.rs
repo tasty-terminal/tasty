@@ -169,7 +169,7 @@ impl Reconnect {
                     );
                     self.run = Some(run);
                     crate::intent::Intent::ReconnectGraphBase(
-                        crate::app::attach_client::graph_reconnect::GraphReconnect {
+                        crate::app::attach::attach_client::graph_reconnect::GraphReconnect {
                             binding: crate::model::RemoteBinding {
                                 profile: profile.clone(),
                                 remote_workspace: old.workspace,

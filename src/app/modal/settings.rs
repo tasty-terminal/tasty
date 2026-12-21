@@ -64,7 +64,7 @@ impl App {
             Ok(w) => Arc::new(w),
             Err(e) => {
                 self.notify_window_creation_failed(
-                    crate::app::window_lifecycle::WindowCreationTarget::Settings,
+                    crate::app::startup::window_lifecycle::WindowCreationTarget::Settings,
                     crate::app::event::WindowRequestOrigin::User,
                     "failed to create settings window",
                     e,
@@ -89,7 +89,7 @@ impl App {
             Ok(g) => g,
             Err(e) => {
                 self.notify_window_creation_failed(
-                    crate::app::window_lifecycle::WindowCreationTarget::Settings,
+                    crate::app::startup::window_lifecycle::WindowCreationTarget::Settings,
                     crate::app::event::WindowRequestOrigin::User,
                     "failed to initialize GPU for settings",
                     e,
@@ -99,7 +99,7 @@ impl App {
         };
 
         let modal_window_id = window.id();
-        self.settings_edit_owner = Some(crate::app::settings_edit::SettingsEditOwner {
+        self.settings_edit_owner = Some(crate::app::settings::settings_edit::SettingsEditOwner {
             format: init.file_format.clone(),
             handler: init.file_handler.clone(),
         });
@@ -116,7 +116,7 @@ impl App {
         modal.set_plugin_bundle_context(self.plugin_bundle_context());
         modal.set_plugin_settings_pages(init.plugin_pages);
         modal.set_bar_badges(self.bar_badges());
-        modal.set_budget_facts(crate::app::budget_settings::facts(
+        modal.set_budget_facts(crate::app::settings::budget_settings::facts(
             &self.live_session_processes(),
         ));
         self.apply_pending_tab_overrides(&mut modal);
@@ -270,7 +270,7 @@ impl App {
         {
             let tab = self.state.pending_settings_tab.take();
             let subtab = self.state.pending_settings_subtab.take();
-            crate::app::ipc::warn_unknown_debug_tabs(
+            crate::app::requests_in::ipc::warn_unknown_debug_tabs(
                 tab.as_deref(),
                 subtab.as_deref(),
                 modal.apply_debug_tabs(tab.as_deref(), subtab.as_deref()),

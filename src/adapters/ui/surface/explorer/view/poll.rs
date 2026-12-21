@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::{ExplorerView, ExplorerViewStore};
-use crate::app::local_reads::{DirStamp, DirStamps, Query, ReadRequests, StampCheck};
+use crate::app::files::local_reads::{DirStamp, DirStamps, Query, ReadRequests, StampCheck};
 
 /// 확인 주기. 사용자가 정한 값이며 바꾸면 문서와 사이트 가이드도 함께 바꾼다.
 pub(crate) const EXTERNAL_POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -148,7 +148,7 @@ impl ExplorerView {
             .file_details
             .then(|| self.loaded.as_ref().map(|(root, _, _)| root.clone()))
             .flatten();
-        poll.check = Some(crate::app::local_reads::dir_stamps(dirs, entries_of));
+        poll.check = Some(crate::app::files::local_reads::dir_stamps(dirs, entries_of));
         true
     }
 
@@ -198,7 +198,7 @@ impl ExplorerView {
             .is_some_and(|(base_dir, base)| *base_dir == dir && *base != key);
         self.poll.entries_baseline = Some((dir.clone(), key));
         if changed && self.local_query.is_none() {
-            self.local_query = Some(crate::app::local_reads::stamped_directory(dir));
+            self.local_query = Some(crate::app::files::local_reads::stamped_directory(dir));
         }
     }
 
@@ -217,13 +217,13 @@ impl ExplorerView {
                 // 보이던 목록을 둔 채 다시 읽고 결과로 바꾼다. 목록 결과가 트리에 캐시된 이 폴더의
                 // 하위 목록도 바꾸므로 한 번만 읽는다.
                 if self.local_query.is_none() {
-                    self.local_query = Some(crate::app::local_reads::stamped_directory(dir));
+                    self.local_query = Some(crate::app::files::local_reads::stamped_directory(dir));
                 }
             } else if self.tree_children.contains_key(&dir) && !self.tree_queries.contains_key(&dir)
             {
                 // 보이던 하위 목록을 둔 채 다시 읽어 결과가 오면 바꾼다. 먼저 비우면 사이드바 높이가
                 // 줄어 트리 스크롤이 맨 위로 돌아간다.
-                let query = crate::app::local_reads::stamped_directory(dir.clone());
+                let query = crate::app::files::local_reads::stamped_directory(dir.clone());
                 self.tree_queries.insert(dir, query);
             }
         }

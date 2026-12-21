@@ -258,12 +258,12 @@ pub(super) fn record_behind_a_hold(app: &mut App, park: impl FnOnce(&mut App)) -
     let judged = app.services.gate().snapshot().judged;
     let first = Hold::new(app);
     park(app);
-    app.advance_request_gates(&mut crate::app::ipc::StepTally::default());
+    app.advance_request_gates(&mut crate::app::requests_in::ipc::StepTally::default());
     let second = Hold::new(app);
     first.release();
     assert!(
         holds_by_every(Instant::now() + LIMIT, Duration::from_millis(1), |_| {
-            app.advance_request_gates(&mut crate::app::ipc::StepTally::default());
+            app.advance_request_gates(&mut crate::app::requests_in::ipc::StepTally::default());
             app.services.gate().snapshot().judged == judged + 1
         }),
         "the request never reached the record step"

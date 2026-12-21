@@ -237,7 +237,7 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
                 window.request_redraw();
             }
         }
-        let poll_at = sending.then(|| now + crate::app::timers::PENDING_MENU_POLL_INTERVAL);
+        let poll_at = sending.then(|| now + crate::app::ticks::timers::PENDING_MENU_POLL_INTERVAL);
         let wake = match (self.repaint_at, poll_at) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (a, b) => a.or(b),

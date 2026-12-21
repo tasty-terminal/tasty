@@ -280,7 +280,9 @@ mod tests {
         let rename = instances(&state).next().expect("open");
         assert!(rename.waiting.is_none());
         assert!(rename.content_height.is_none());
-        assert!(!crate::app::explorer_files::mark_rename_done(&mut state, 5));
+        assert!(!crate::app::files::explorer_files::mark_rename_done(
+            &mut state, 5
+        ));
         assert!(instances(&state).all(|r| r.waiting.is_none()));
         assert_eq!(
             current_target(&state),

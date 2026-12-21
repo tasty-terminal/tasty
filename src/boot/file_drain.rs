@@ -1,5 +1,5 @@
 //! File writer drain after the headless producers have stopped.
-use crate::app::{App, writer_drain::WriterDrain};
+use crate::app::{App, shutdown::writer_drain::WriterDrain};
 use crate::runtime::engine_session::EngineSession;
 
 #[cfg(all(test, target_os = "linux"))]
@@ -139,7 +139,8 @@ mod capture_file_tests {
 #[cfg(all(test, target_os = "linux"))]
 mod plugin_file_shutdown_tests {
     use crate::app::{
-        plugin_file_lifecycle::shutdown_tests as cases, preset_shutdown_tests::make_headless,
+        plugins::plugin_file_lifecycle::shutdown_tests as cases,
+        preset_shutdown_tests::make_headless,
     };
     #[test]
     fn plugin_file_shutdown_retirement_wakes_independently() {

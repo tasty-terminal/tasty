@@ -8,7 +8,7 @@ use winit::window::WindowId;
 
 use crate::adapters::ui::input::edit_key::EditBindings;
 use crate::adapters::ui::input::synthetic::is_synthetic_key_event;
-use crate::app::timers::{Tick, min_deadline};
+use crate::app::ticks::timers::{Tick, min_deadline};
 use crate::app::window_access::engines_mut;
 use crate::stall_watchdog::{self, Site};
 use crate::view::ui::View;
@@ -166,7 +166,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             AppEvent::StreamReady => {
-                self.run_stream_round(super::stream_round::StreamRoundSite::Event);
+                self.run_stream_round(super::ticks::stream_round::StreamRoundSite::Event);
             }
             #[cfg(all(windows, feature = "gui"))]
             AppEvent::SystemResumed => {
@@ -220,7 +220,7 @@ impl ApplicationHandler<AppEvent> for App {
                 }
             }
             AppEvent::AttachClientData => {
-                self.run_attach_client_round(super::stream_round::StreamRoundSite::Event);
+                self.run_attach_client_round(super::ticks::stream_round::StreamRoundSite::Event);
             }
             AppEvent::AutoAttachReady => {
                 self.poll_remote_browsers();
@@ -292,14 +292,14 @@ impl ApplicationHandler<AppEvent> for App {
 
         let init_settings = Self::boot_load_normalized_settings();
 
-        use super::first_run::{probe::BootEntry, wizard::WizardOrigin};
+        use super::startup::first_run::{probe::BootEntry, wizard::WizardOrigin};
         let usable = boot_shell_usable(&init_settings);
         let start_setup = self
             .setup_probe
             .take()
             .is_some_and(|p| p.boot_entry(usable) == BootEntry::Wizard);
         if start_setup {
-            self.setup_screen = Some(super::first_run::Screen::new(
+            self.setup_screen = Some(super::startup::first_run::Screen::new(
                 WizardOrigin::FirstRun,
                 init_settings.clone(),
             ));
@@ -461,7 +461,7 @@ impl ApplicationHandler<AppEvent> for App {
             event_loop.set_control_flow(if self.shutdown_needs_frames() {
                 winit::event_loop::ControlFlow::WaitUntil(
                     std::time::Instant::now()
-                        + crate::app::shutdown_machine::SHUTDOWN_FRAME_INTERVAL,
+                        + crate::app::shutdown::shutdown_machine::SHUTDOWN_FRAME_INTERVAL,
                 )
             } else {
                 winit::event_loop::ControlFlow::Wait
@@ -474,7 +474,8 @@ impl ApplicationHandler<AppEvent> for App {
             self.drive_boot_frame(event_loop);
             event_loop.set_control_flow(if self.boot.is_some() {
                 winit::event_loop::ControlFlow::WaitUntil(
-                    std::time::Instant::now() + crate::app::boot_machine::BOOT_FRAME_INTERVAL,
+                    std::time::Instant::now()
+                        + crate::app::startup::boot_machine::BOOT_FRAME_INTERVAL,
                 )
             } else {
                 winit::event_loop::ControlFlow::Wait
@@ -674,7 +675,7 @@ impl ApplicationHandler<AppEvent> for App {
         // 네이티브 WebView의 키 이벤트는 winit KeyboardInput과 별도 경로로 들어온다.
         let needs_key_poll = self.pump_webview_key_events();
         // Linux GDK는 별도 연결로 이벤트를 받아 winit을 깨우지 못하므로 폴링을 예약한다.
-        crate::app::timers::reschedule_webview_key_poll(
+        crate::app::ticks::timers::reschedule_webview_key_poll(
             &mut self.timers,
             needs_key_poll,
             std::time::Instant::now(),
@@ -686,7 +687,7 @@ impl ApplicationHandler<AppEvent> for App {
 
         // 긴 회차 뒤에도 미래 시각을 예약하도록 현재 시각을 다시 읽는다.
         let has_pending_menu = self.any_pending_native_menu();
-        crate::app::timers::reschedule_pending_menu_poll(
+        crate::app::ticks::timers::reschedule_pending_menu_poll(
             &mut self.timers,
             has_pending_menu,
             std::time::Instant::now(),
@@ -695,7 +696,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.tick_modal_shake();
 
         let dirty_since = self.earliest_layout_dirty_since();
-        crate::app::timers::sync_layout_flush_timer(&mut self.timers, dirty_since, now);
+        crate::app::ticks::timers::sync_layout_flush_timer(&mut self.timers, dirty_since, now);
 
         self.sync_surface_poll_timers(now);
 
@@ -1038,7 +1039,7 @@ impl App {
                     &engine,
                     &result.drained.output_surfaces,
                 ));
-            } else if crate::app::webview_sync::awaits_webview_work(main) {
+            } else if crate::app::webview::webview_sync::awaits_webview_work(main) {
                 main.mark_dirty_from(RepaintSource::TerminalOutput);
             }
         }
@@ -1156,7 +1157,9 @@ impl App {
         event_loop: &ActiveEventLoop,
         event: WindowEvent,
     ) {
-        use crate::app::offview_window_events::{offview_event_effect, render_error_reconfigures};
+        use crate::app::startup::offview_window_events::{
+            offview_event_effect, render_error_reconfigures,
+        };
         if let WindowEvent::RedrawRequested = &event {
             if let (Some(gpu), Some(window)) = (&mut self.shell_setup_gpu, &self.shell_setup_window)
             {
@@ -1246,8 +1249,10 @@ impl App {
 
     /// 부팅 오류 화면에서 종료를 요청하면 실패 코드 1로 끝낸다.
     fn handle_boot_error_window_event(&mut self, event: WindowEvent) {
-        use crate::app::offview_window_events::{offview_event_effect, render_error_reconfigures};
-        use crate::app::preboot_quit::exit_from_boot_error;
+        use crate::app::shutdown::preboot_quit::exit_from_boot_error;
+        use crate::app::startup::offview_window_events::{
+            offview_event_effect, render_error_reconfigures,
+        };
         if let WindowEvent::RedrawRequested = &event {
             let quit = if let (Some(gpu), Some(window), Some(info)) = (
                 &mut self.boot_error_gpu,
@@ -1382,7 +1387,7 @@ impl App {
         &mut self,
         id: WindowId,
         event: WindowEvent,
-        bindings: crate::app::plugin_glue::shortcut::WindowPluginBindings,
+        bindings: crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings,
     ) {
         if matches!(event, WindowEvent::RedrawRequested)
             && self
@@ -1859,7 +1864,7 @@ impl App {
 
     fn attach_on_owning_engine(
         &mut self,
-        target: crate::app::attach_activation::Target,
+        target: crate::app::attach::attach_activation::Target,
         client: u32,
         hub: &tasty_ipc::stream_hub::StreamHub,
     ) -> bool {
@@ -1872,7 +1877,7 @@ impl App {
             return false;
         };
         let id = session.id;
-        crate::app::attach_activation::begin(
+        crate::app::attach::attach_activation::begin(
             &mut self.pending_server_attaches,
             &self.journal,
             id,
@@ -2383,7 +2388,8 @@ impl App {
         };
         self.timer_waker.set_deadline(deadline);
         let deadline = if self.pending_window.is_some() {
-            let opening = std::time::Instant::now() + crate::app::boot_machine::BOOT_FRAME_INTERVAL;
+            let opening =
+                std::time::Instant::now() + crate::app::startup::boot_machine::BOOT_FRAME_INTERVAL;
             Some(deadline.map_or(opening, |deadline| deadline.min(opening)))
         } else {
             deadline
@@ -2430,8 +2436,12 @@ impl App {
                 popup_next = Some(popup_next.map_or(at, |p: std::time::Instant| p.min(at)));
             }
         }
-        crate::app::timers::sync_workflow_graph_timers(&mut self.timers, &active, now);
-        crate::app::timers::sync_workflow_list_popup_timer(&mut self.timers, popup_next, now);
+        crate::app::ticks::timers::sync_workflow_graph_timers(&mut self.timers, &active, now);
+        crate::app::ticks::timers::sync_workflow_list_popup_timer(
+            &mut self.timers,
+            popup_next,
+            now,
+        );
     }
 
     fn mark_workflow_graph_window_dirty(&mut self, surface_id: u32) {
@@ -2485,7 +2495,7 @@ impl App {
             }
         }
         for (id, release) in releases {
-            self.replay_edit_steps(id, super::edit_key_replay::replay_steps(release));
+            self.replay_edit_steps(id, super::frame::edit_key_replay::replay_steps(release));
         }
         self.close_self_requesting_windows();
     }

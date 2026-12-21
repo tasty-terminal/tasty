@@ -599,7 +599,7 @@ mod tests {
             .find(&squash("match deferred {"))
             .expect("팔레트 기존 경로");
         assert!(ask < routes, "기존 경로가 먼저다");
-        let frame: String = include_str!("../../app/view_frame.rs")
+        let frame: String = include_str!("../../app/frame/view_frame.rs")
             .lines()
             .map(str::trim)
             .filter(|line| !line.starts_with("//"))

@@ -271,9 +271,9 @@ Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다�
   이 판정을 쓴 뒤 0.10초). 다른 앱이 X 포커스를 가진 동안에는 폴링하지 않는다 — 창 관리자가 있으면
   클릭이 창을 활성으로 만들어 Focused(true)가 루프를 깨운다. macOS/Windows 는 native 키 콜백이 winit 과 같은 이벤트 루프에서 발생해 폴링이
   필요 없다. `Tick::WebviewKeyPoll`
-  과 `WEBVIEW_KEY_POLL_INTERVAL`(`src/app/timers.rs`)은 `#[cfg(feature = "gui")]` 로만 게이트돼
+  과 `WEBVIEW_KEY_POLL_INTERVAL`(`src/app/ticks/timers.rs`)은 `#[cfg(feature = "gui")]` 로만 게이트돼
   세 OS 모두 컴파일되고, `reschedule_webview_key_poll` 은 받은 `needs_poll` 이 참이면 tick 을 세우고 거짓이면
-  취소한다. 그 값은 `pump_webview_key_events`(`src/app/webview_keys.rs`)가 정한다. 드러난 webview 때문에 도는 폴링은
+  취소한다. 그 값은 `pump_webview_key_events`(`src/app/webview/webview_keys.rs`)가 정한다. 드러난 webview 때문에 도는 폴링은
   그 함수의 `cfg!(target_os = "linux")` 분기로 Linux 에서만 참이다. macOS·Windows 에서는 첫머리 편집 명령이
   브리지 큐에 남아 있는 동안에만 참이다.
 - **claim 되고도 소실되는 콤보가 있다** — host 가 가져간 뒤 그 프레임의 게이트(모달/무대/

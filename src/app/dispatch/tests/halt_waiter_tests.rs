@@ -164,12 +164,12 @@ fn a_waiting_attach_is_cancelled_after_the_session_thread_finds_the_halt() {
     let engine = engine_of(&app);
     let session = app.engines.session_mut(engine).expect("session");
     let workspace = session.core_state.local_workspaces()[0].id;
-    crate::app::attach_activation::begin(
+    crate::app::attach::attach_activation::begin(
         &mut app.pending_server_attaches,
         &app.journal,
         engine,
         &mut session.borrow_mut(),
-        crate::app::attach_activation::Target::Workspace(workspace),
+        crate::app::attach::attach_activation::Target::Workspace(workspace),
         client,
         &hub,
     );
@@ -303,7 +303,7 @@ fn a_window_being_opened_is_failed_when_the_halt_interrupts_a_pause() {
     let (create, created) = completion(1);
     inside(&mut events, &mut app, |app, active| {
         // 내려 둔 엔진이 있으면 새 창이 그 엔진을 바로 쓴다. 먼저 창에 붙여 다음 창이 새 엔진을 기다리게 한다.
-        crate::app::auto_attach::test_rig::restore_hidden_window(app, active);
+        crate::app::attach::auto_attach::test_rig::restore_hidden_window(app, active);
         let event = AppEvent::CreateWindow(WindowRequestOrigin::Agent, Some(create));
         app.user_event(active, event);
     });

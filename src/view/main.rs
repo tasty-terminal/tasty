@@ -135,13 +135,15 @@ pub struct MainView {
     pub(crate) http_preparing:
         std::collections::HashMap<u32, crate::webview::http_native::PendingNative>,
     pub(crate) webview_runtime:
-        std::collections::HashMap<u32, crate::app::html_runtime::NativeWebviewBinding>,
+        std::collections::HashMap<u32, crate::app::webview::html_runtime::NativeWebviewBinding>,
     /// surface 별 마지막으로 webview 에 적용한 HTML 설정 — 변경 시에만 재적용(매 프레임 호출 회피).
     pub(crate) webview_applied_settings:
         std::collections::HashMap<u32, crate::webview::HtmlWebViewSettings>,
     /// surface별 마지막으로 페이지에 둔 바탕 포커스 상태와 그 재전송 횟수. 바탕 kind WebView만 들어 있다.
-    pub(crate) webview_bed_focus:
-        std::collections::HashMap<u32, crate::app::webview_sync::bed_focus::BedFocusRecord>,
+    pub(crate) webview_bed_focus: std::collections::HashMap<
+        u32,
+        crate::app::webview::webview_sync::bed_focus::BedFocusRecord,
+    >,
     /// surface 별 마지막으로 webview 에 로드한 URL — `surface.webview_url()` 최신값과 달라지면
     /// (예: `webview.set_url` IPC) 기존 webview 인스턴스에 재로드를 트리거한다(파괴·재생성 없음).
     /// 같은 값을 보낸 명시적 새로고침만 인스턴스를 새로 만든다(`webview_sync::explicit_rebuild`).
@@ -610,7 +612,7 @@ impl MainView {
         engine: &EngineRead<'_>,
         event: &WindowEvent,
         manager: Option<&crate::plugin::PluginManager>,
-        commands: &mut crate::app::plugin_glue::shortcut::WindowPluginBindings,
+        commands: &mut crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings,
     ) -> crate::adapters::ui::input::key_nodes::PreparedKey {
         if matches!(
             event,
@@ -636,15 +638,16 @@ impl MainView {
             self.edit_replay.is_some(),
             egui,
             |lookup, path| {
-                *commands = crate::app::plugin_glue::shortcut::WindowPluginBindings::for_path(
-                    &self.state,
-                    engine,
-                    manager,
-                    |sid| self.webviews.contains_key(&sid),
-                    lookup,
-                    self.base.state.modifiers,
-                    path,
-                );
+                *commands =
+                    crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings::for_path(
+                        &self.state,
+                        engine,
+                        manager,
+                        |sid| self.webviews.contains_key(&sid),
+                        lookup,
+                        self.base.state.modifiers,
+                        path,
+                    );
                 commands.matches()
             },
         )
@@ -805,7 +808,8 @@ impl MainView {
             let (cols, rows) = self.base.gpu.grid_size_for_rect(&terminal_rect);
             self.state.dispatch_intent(
                 crate::intent::Intent::Frame(
-                    crate::app::frame_effect::GeometryEffect::DefaultGrid { cols, rows }.into(),
+                    crate::app::frame::frame_effect::GeometryEffect::DefaultGrid { cols, rows }
+                        .into(),
                 )
                 .from_user_shortcut("window-resize"),
             );

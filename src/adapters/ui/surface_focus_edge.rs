@@ -5,7 +5,7 @@
 //! 비포커스 띠 → 링 → 켜진 띠 순서로 다시 칠한다. 그래서 링 층이 어디 있든 행 안 순서가 같다.
 //! 띠 층은 `Order::Middle`이라 Foreground인 탭 바·host·plugin 팝업 셸보다 늘 아래다.
 
-use crate::app::plugin_display::PluginDisplay;
+use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::model::PhysicalRect;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;

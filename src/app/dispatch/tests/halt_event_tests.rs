@@ -5,7 +5,7 @@ use super::app_level::{PLUGIN, app, drain_results};
 use super::halt_round_tests::{round, settle, turn};
 use super::halt_waiter_tests::{admit_a_remote_tab, engine_of, structural_results};
 use crate::app::App;
-use crate::app::attach_client::pending::PendingMirrorInstall;
+use crate::app::attach::attach_client::pending::PendingMirrorInstall;
 use crate::app::event::AppEvent;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
@@ -416,7 +416,7 @@ fn runs_waiting_for_a_remote_connection_fail_after_the_halt() {
 /// 원격에 이미 보낸 요청은 원격이 적용했을 수 있다. 결과를 받지 않으므로 결과를 모른다고 끝낸다.
 #[test]
 fn requests_sent_to_a_remote_end_without_an_outcome_after_the_halt() {
-    use crate::app::attach_client::op_runs;
+    use crate::app::attach::attach_client::op_runs;
     use crate::remote::agent_children::client::{self as agents, Call, CallState};
     use crate::remote::terminal_read::client::{self as reads, Request};
     alone!("requests_sent_to_a_remote_end_without_an_outcome_after_the_halt");
@@ -563,7 +563,7 @@ fn remote_transfers_sent_after_the_halt_are_refused() {
     let mut events = crate::x11_test_loop::x11_event_loop();
     let mut app = app(&events);
     let refusal = halt(&mut app);
-    let queries = crate::app::halted_requests::samples::Queries::send(&app);
+    let queries = crate::app::requests_in::halted_requests::samples::Queries::send(&app);
     round(&mut events, &mut app);
     queries.assert_refused(&refusal);
 }
@@ -577,8 +577,10 @@ fn pages_opened_before_the_halt_end_once() {
     let hub = app.stream_hub.clone();
     let engine = engine_of(&app);
     let session = app.engines.session_mut(engine).expect("session");
-    let viewer =
-        crate::app::halted_requests::samples::Viewer::open(&mut session.borrow_mut(), &hub);
+    let viewer = crate::app::requests_in::halted_requests::samples::Viewer::open(
+        &mut session.borrow_mut(),
+        &hub,
+    );
     let refusal = halt(&mut app);
     round(&mut events, &mut app);
     viewer.assert_http_ended(&refusal);
@@ -596,8 +598,10 @@ fn a_remote_client_gone_after_the_halt_releases_what_it_held() {
     let hub = app.stream_hub.clone();
     let engine = engine_of(&app);
     let session = app.engines.session_mut(engine).expect("session");
-    let uploader =
-        crate::app::halted_requests::samples::Uploader::attach(&mut session.borrow_mut(), &hub);
+    let uploader = crate::app::requests_in::halted_requests::samples::Uploader::attach(
+        &mut session.borrow_mut(),
+        &hub,
+    );
     halt(&mut app);
     uploader.commit(&app);
     round(&mut events, &mut app);
@@ -613,7 +617,7 @@ fn a_remote_client_gone_after_the_halt_releases_what_it_held() {
 /// 저장한 경로와 중단 사유를 보낸다.
 #[test]
 fn a_capture_accepted_before_the_halt_is_still_answered() {
-    use crate::app::image_jobs::{ImageJobDone, capture};
+    use crate::app::files::image_jobs::{ImageJobDone, capture};
     use crate::remote::{server, transfer_spool};
     alone!("a_capture_accepted_before_the_halt_is_still_answered");
     let mut events = crate::x11_test_loop::x11_event_loop();

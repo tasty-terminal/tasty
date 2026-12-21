@@ -7,7 +7,7 @@ use winit::keyboard::{Key, ModifiersState};
 
 use super::MainView;
 use crate::app::command::{DomainIntent, SendPayload};
-use crate::app::plugin_glue::shortcut::WindowPluginBindings;
+use crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings;
 use crate::view::key_event::key_ends_at_latch;
 use crate::view::ui::View;
 

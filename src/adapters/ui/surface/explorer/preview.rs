@@ -13,7 +13,7 @@ use tasty_type_geometry::length::LogicalPx;
 use super::state_screen;
 use super::view::{DirEntryInfo, ExplorerView, human_size};
 use crate::adapters::ui::icons;
-use crate::app::local_reads::{
+use crate::app::files::local_reads::{
     self, MAX_DECODE_ALLOC, MAX_IMAGE_SIDE, PREVIEW_MAX_BYTES, PreviewData, Query, ReadRequests,
     TooLarge,
 };
@@ -648,7 +648,7 @@ mod tests {
     }
 
     use super::super::view::{ExplorerViewStore, LoadState};
-    use crate::app::local_reads::LocalReads;
+    use crate::app::files::local_reads::LocalReads;
     use std::path::Path;
 
     const FIT: u32 = 100;

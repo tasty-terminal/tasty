@@ -9,9 +9,9 @@ use tasty_ipc::stream_hub::StreamContext;
 pub(crate) struct Hub {
     #[cfg(feature = "gui")]
     pub(crate) reverse_mirrors:
-        std::collections::HashMap<u32, crate::app::attach_client::offers::ReverseMirror>,
+        std::collections::HashMap<u32, crate::app::attach::attach_client::offers::ReverseMirror>,
     #[cfg(feature = "gui")]
-    pub(crate) reverse_connection: Option<crate::app::attach_client::offers::Incoming>,
+    pub(crate) reverse_connection: Option<crate::app::attach::attach_client::offers::Incoming>,
     pub ipc_server: Option<Box<dyn IpcServerPort>>,
     pub port_file: Option<String>,
     /// 부팅 초기에 선점한 웹훅 소켓. IPC가 열린 뒤 리스너를 시작할 때 꺼낸다.

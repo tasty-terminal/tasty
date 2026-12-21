@@ -412,7 +412,7 @@ disabled 컨트롤은 opacity로 흐리게 그리지 않는다. 변형과 관계
 - schema: `crates/tasty-type-appearance/src/{color,theme}.rs`
 - 전역/IO: `crates/tasty-themes/`(`theme()`, `apply_theme`, `reapply_theme`, `resolve`, `install_global[_with_runtime]`, mocha/latte 임베드)
 - settings: `crates/tasty-settings/src/appearance.rs`
-- 부팅: `src/app/window_lifecycle.rs::boot_apply_theme`
+- 부팅: `src/app/startup/window_lifecycle.rs::boot_apply_theme`
 
 ## 떠 있는 표면의 그림자
 

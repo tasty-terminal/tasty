@@ -109,7 +109,7 @@ frame 이 사라지면 다시 bootstrap 한다.
    `take_invalidated_surfaces()` 로 드레인된다(`crates/tasty-host-plugin/src/manager/pump.rs`).
 2. `App::route_plugin_surface_invalidations` 가 pump 직후 이를 소비해, surface_id 가 속한 `MainView` 를 찾아
    `MeshForwardState::set_invalidated()` + `mark_dirty()`(redraw 요청)를 건다
-   (`src/app/plugin_surface_dirty.rs`).
+   (`src/app/plugins/plugin_surface_dirty.rs`).
 3. 다음 `forward_egui_mesh_context` 게이트에서 `invalidated` 플래그가 (다른 트리거 없이도)
    빈 입력 `set_context` 를 1 회 통과시키고, 송신 시 플래그를 소거한다(`src/view/main/egui_mesh.rs`).
 4. plugin 의 `paint_surface` 가 이 무입력 frame 을 받아 자기 상태를 재확인·재-read 한다.
@@ -317,7 +317,7 @@ host 가 받은 **실제 사용자 입력**을 surface-local 좌표로 변환해
 | IME 조합(라이브 preedit + commit) | `Ime { event: ImeWire::… }` | `egui_mesh_push_ime` ← `ime.rs` `forward_ime_to_egui_mesh` |
 | 복사 단축키(회신을 약속하지 않은 plugin 의 `egui_copy` capability 를 가진 kind 한정) | `Copy` | `egui_mesh_push_copy` ← `copy_paste.rs` `run_copy_on` |
 | 붙여넣기 단축키·팔레트 붙여넣기(회신을 약속하지 않은 plugin 의 `egui_paste` capability 를 가진 kind 한정) | `Paste`(클립보드 내용 없음) | `egui_mesh_push_paste` ← `copy_paste.rs` `run_paste_on` |
-| 복사·잘라내기·붙여넣기 바인딩과 팔레트 명령(회신을 약속한 plugin 의 로컬 surface) | `EditRequest { edit_id, edit }` | `queue_plugin_edit_request` ← `src/app/plugin_popup_edit.rs` `begin_plugin_field_edit` |
+| 복사·잘라내기·붙여넣기 바인딩과 팔레트 명령(회신을 약속한 plugin 의 로컬 surface) | `EditRequest { edit_id, edit }` | `queue_plugin_edit_request` ← `src/app/plugins/plugin_popup_edit.rs` `begin_plugin_field_edit` |
 
 **뗌은 누름을 받은 surface 로 간다.** 누를 때의 surface 와 egui 키 이름을 기억하므로 그 사이 포커스나
 자판 배열이 바뀌어도 같은 키를 뗀다. 창이 포커스를 잃으면 눌린 키를 모두 뗀다(`release_mesh_keys`).
@@ -458,7 +458,7 @@ surface 요청은 `MainView::queue_plugin_edit_request` 가 그 surface 의 다�
 결과를 함께 꺼낸다. wire 와 결과에는 창 id 가 없으므로 GUI 에서는 pump 직후 한 번 꺼내 대상을 가진
 창으로 나눈다. 수신 스레드가 알림 줄마다
 이벤트 루프를 깨우므로 프레임 없이 복사 결과만 온 tick 에도 pump 직후 꺼낼 수 있다. headless host 는
-GUI 클립보드가 없어 큐를 버린다. GUI 는 `App::deliver_plugin_copied_texts`(`src/app/plugin_copied_texts.rs`)가
+GUI 클립보드가 없어 큐를 버린다. GUI 는 `App::deliver_plugin_copied_texts`(`src/app/plugins/plugin_copied_texts.rs`)가
 pump 직후 꺼낸다. popup 결과는 그 popup 에 복사·잘라내기를 가장 최근에 보낸 창을 고르고, 결과를 보낸
 plugin 이 지금 열린 그 instance 의 주인일 때만 그 창의 호스트 공통 복사 함수로 쓴다. 호스트 공통 복사
 함수가 클립보드에 쓰고 토스트를 띄운다(창 범위 `toast.copied`). 보낸 창이 없거나 instance 가 닫혔거나
@@ -557,7 +557,7 @@ plugin 이 그린 mesh 를 자기 화면에 렌더하고, 자기 입력을 원�
   `forward_mesh_frames_for_engine` 으로 `PluginManager` 를 직접 구동하면 이 로컬
   authoritative loop 와 경합하므로 — attach client 가 요청한 (로컬과 다를 수 있는)
   width_px/height_px 로 재구동해 로컬 화면이 튈 수 있다 — App의 `relay_subscribed_mesh`
-  (`src/app/view_mesh.rs`)는 평소 위 `relay_mesh_frame_if_new` 만 재사용해 **별도
+  (`src/app/frame/view_mesh.rs`)는 평소 위 `relay_mesh_frame_if_new` 만 재사용해 **별도
   `set_context` 를 보내지 않고 이미 만들어진 `EguiMeshFrame` 바이트만 읽어 `StreamTag::MeshData`
   로 relay** 한다. 예외는 둘이다. attach client 의 입력이 쌓여 있으면
   (`MeshMirrorRegistry::take_pending_events`) 그 입력을 실은 `set_context` 를 client 가 요청한 크기로

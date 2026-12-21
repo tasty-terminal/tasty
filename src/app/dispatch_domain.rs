@@ -675,7 +675,7 @@ impl App {
         &mut self,
         new_settings: Settings,
         origin: &IntentOrigin,
-        done: Option<crate::app::settings_change::SettingsDone>,
+        done: Option<crate::app::settings::settings_change::SettingsDone>,
     ) {
         let generation = match self.admit_settings(&new_settings) {
             Ok(generation) => generation,
@@ -696,7 +696,7 @@ impl App {
                 .windowed_and_parked()
                 .next()
                 .map(|engine| {
-                    crate::app::plugin_settings_conform::edited_plugin_keys(
+                    crate::app::plugins::plugin_settings_conform::edited_plugin_keys(
                         &engine.runtime.settings.plugin_settings,
                         &new_settings.plugin_settings,
                     )
@@ -743,13 +743,13 @@ impl App {
         &mut self,
         new_settings: Settings,
         origin: &IntentOrigin,
-        done: Option<crate::app::settings_change::SettingsDone>,
+        done: Option<crate::app::settings::settings_change::SettingsDone>,
     ) {
         tasty_settings::keybindings::apply_mac_alt_key(&new_settings.general);
-        crate::app::task_report::apply(&self.services, &new_settings);
-        crate::app::budget_settings::apply(&self.services, &new_settings);
-        crate::app::anomaly_settings::apply(&self.services, &new_settings);
-        crate::app::attach_heartbeat::apply(&self.services, &new_settings);
+        crate::app::settings::task_report::apply(&self.services, &new_settings);
+        crate::app::settings::budget_settings::apply(&self.services, &new_settings);
+        crate::app::settings::anomaly_settings::apply(&self.services, &new_settings);
+        crate::app::attach::attach_heartbeat::apply(&self.services, &new_settings);
         crate::view::install_redraw_caps(&new_settings.performance);
         let prev_settings = self
             .engines()
@@ -846,7 +846,7 @@ impl App {
                     EventScope::System,
                 );
             }
-            let shortcuts_changed = crate::app::settings_change::announce_shortcut_change(
+            let shortcuts_changed = crate::app::settings::settings_change::announce_shortcut_change(
                 mgr,
                 prev_keybindings.as_ref(),
                 mapping_changed,

@@ -67,7 +67,8 @@ fn with_windows(
         };
         let mut ids = Vec::new();
         for role in roles {
-            let id = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+            let id =
+                crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
             if *role != WindowRole::Main {
                 let view = app.view.views.remove(&id).expect("restored window");
                 let view = crate::view::unbox_main(view)

@@ -184,7 +184,7 @@ fn renaming_a_script_withdraws_the_waiting_save() {
 /// 기다리는 동안 훅 핸들러의 호출 목록을 고치면 제거가 끝나도 편집기가 남고, Apply 뒤에 누른 Save가 그 목록을 넘긴다.
 #[test]
 fn editing_a_hook_handler_withdraws_the_waiting_save() {
-    use crate::app::settings_edit::RegistryEdit;
+    use crate::app::settings::settings_edit::RegistryEdit;
     if rerun_alone(
         module_path!(),
         "editing_a_hook_handler_withdraws_the_waiting_save",

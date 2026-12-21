@@ -193,7 +193,7 @@ fn a_halt_keeps_a_ready_forward_from_being_sent() {
             serde_json::Value::Null,
             serde_json::json!({"forwarded": true}),
         ),
-        target: crate::app::attach_client::RemoteTarget {
+        target: crate::app::attach::attach_client::RemoteTarget {
             engine: session.id,
             workspace: 1,
             surface: None,

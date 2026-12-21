@@ -64,7 +64,7 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 
 - mirror surface에서는 로컬 발생을 만들지 않는다(`raise_attention`). 서버가 보낸 값만 반영하고, 로컬 해제는 서버로 전달한다.
 - 로컬 사용자의 확인 해제는 hard 점유 중에는 일어나지 않는다(`clear_attention_local`). soft 점유는 이 제한에 포함되지 않는다.
-- 포커스에 의한 해제는 렌더가 확인한 host 키 포커스 surface(키를 가진 팝업·무대·튜토리얼 말풍선·복원 안내 안쪽 컨트롤이 키를 가지면 없다)가 아직 유효하고, 창이 OS 포커스를 가지며, 그 surface가 내용을 숨기는 점유(hard lock, 점유 workspace의 멤버) 중이 아닐 때만 일어난다(`src/app/frame_effect.rs`의 `FocusObserved`).
+- 포커스에 의한 해제는 렌더가 확인한 host 키 포커스 surface(키를 가진 팝업·무대·튜토리얼 말풍선·복원 안내 안쪽 컨트롤이 키를 가지면 없다)가 아직 유효하고, 창이 OS 포커스를 가지며, 그 surface가 내용을 숨기는 점유(hard lock, 점유 workspace의 멤버) 중이 아닐 때만 일어난다(`src/app/frame/frame_effect.rs`의 `FocusObserved`).
 
 ### 점유
 
@@ -95,7 +95,7 @@ busy가 false라는 것은 "작업이 끝났다"나 "성공했다"는 뜻이 아
 
 최소화한 surface는 이 창에서 종류별 본문 대신 요약(상태 문구, 탭 이름, 전원이 꺼진 surface면 그 종류, 경로가 있으면 경로)을 그린다(`src/adapters/ui/egui_panels.rs`). 실행과 원격 쪽은 그대로다.
 
-- 그리지 않는 것: terminal의 로컬 paint 대상(캡처와 합성), mesh의 이 창 합성(로컬 plugin과 attach로 받은 원격 surface 모두), WebView의 native 표시(활성 표시 집합에서 빠지고 숨기기 전 키를 회수한다), egui 본문. 선택은 `src/gfx/gpu/surface_frame.rs`·`src/app/webview_sync.rs`·`src/adapters/ui/egui_panels.rs`가 한다.
+- 그리지 않는 것: terminal의 로컬 paint 대상(캡처와 합성), mesh의 이 창 합성(로컬 plugin과 attach로 받은 원격 surface 모두), WebView의 native 표시(활성 표시 집합에서 빠지고 숨기기 전 키를 회수한다), egui 본문. 선택은 `src/gfx/gpu/surface_frame.rs`·`src/app/webview/webview_sync.rs`·`src/adapters/ui/egui_panels.rs`가 한다.
 - 그대로인 것: 레이아웃·resize, PTY·VT 상태·질의 응답, mesh 프레임 요청과 attach로 받은 프레임의 디코드, WebView 등록과 페이지, attach 전송, 점유 판정(`is_content_hidden`). 탭 바·사이드바·팝업·배너·토스트는 숨기지 않는다.
 - 버리는 로컬 입력: 끝 목적지가 최소화한 surface인 키(`tasty_view::surface_key::deliver_key`), IME 조합·확정(`view::main::ime::route`), plugin 편집 요청과 팔레트 복사·잘라내기·붙여넣기(`view::main::plugin_surface_keys`), 포인터 누름·뗌·휠과 터미널 마우스 보고(`view::main::mouse`), mesh 포인터 대상(`view::main::egui_mesh`의 `mesh_regions`). 최소화 전에 시작한 포인터 잡기는 취소한다(`view::main::mouse::capture`). 원격(attach) 입력과 resize는 이 경계를 지나지 않는다. 선택되지 않은 surface를 눌러 선택을 옮기는 것은 본문 입력이 아니라 막지 않는다.
 

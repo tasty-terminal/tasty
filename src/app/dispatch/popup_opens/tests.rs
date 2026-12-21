@@ -109,7 +109,7 @@ fn frame_on(
             ctx,
             state,
             engine,
-            Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             layout,
         );
     })
@@ -595,7 +595,7 @@ fn picker_request_before_the_first_frame_finds_the_owner_in_the_second_parked_ro
         return;
     }
     let _home = crate::test_support::IsolatedHome::new();
-    let events = crate::app::auto_attach::test_rig::event_loop();
+    let events = crate::app::attach::auto_attach::test_rig::event_loop();
     let mut app = crate::app::preset_shutdown_tests::make_gui(events.create_proxy());
     if let Some(pending) = app.engines.pending_id() {
         app.engines.attach_window(

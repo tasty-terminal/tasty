@@ -43,7 +43,7 @@ impl GpuState {
     pub fn render_shell_setup(
         &mut self,
         window: &Window,
-        setup: Option<&mut crate::app::first_run::Screen>,
+        setup: Option<&mut crate::app::startup::first_run::Screen>,
         shell_path: &mut String,
         git_bash_notice: Option<&str>,
         toasts: &mut crate::adapters::ui::ToastManager,

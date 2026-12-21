@@ -108,7 +108,7 @@ impl Rig {
         )
         .expect("request");
         self.app.gate_queue.park(
-            crate::app::request_gate::Gated::Ipc {
+            crate::app::requests_in::request_gate::Gated::Ipc {
                 cmd: crate::ipc::server::IpcCommand::new(request, tx),
                 progress: Default::default(),
             },
@@ -123,7 +123,7 @@ impl Rig {
         for call in manager.take_pending_plugin_calls() {
             let request = super::plugin_call_request(&call);
             self.app.gate_queue.park(
-                crate::app::request_gate::Gated::Plugin {
+                crate::app::requests_in::request_gate::Gated::Plugin {
                     call,
                     request,
                     progress: Default::default(),
@@ -550,7 +550,7 @@ fn remote_transfers_sent_after_the_halt_are_refused() {
     rig.app
         .journal
         .halt_for_test("injected publication failure");
-    let queries = crate::app::halted_requests::samples::Queries::send(&rig.app);
+    let queries = crate::app::requests_in::halted_requests::samples::Queries::send(&rig.app);
     rig.drain_events();
     let refusal = rig.app.journal.halted_refusal().expect("halted");
     queries.assert_refused(&refusal);
@@ -563,8 +563,10 @@ fn pages_opened_before_the_halt_end_once() {
     let mut rig = Rig::new();
     rig.app.stream_wake.connect(rig.waker.stream_waker());
     let hub = rig.app.stream_hub.clone();
-    let viewer =
-        crate::app::halted_requests::samples::Viewer::open(&mut rig.session.borrow_mut(), &hub);
+    let viewer = crate::app::requests_in::halted_requests::samples::Viewer::open(
+        &mut rig.session.borrow_mut(),
+        &hub,
+    );
     assert!(rig.halt_while_paused(Vec::new()).is_continue());
     let refusal = rig.app.journal.halted_refusal().expect("halted");
     viewer.assert_http_ended(&refusal);
@@ -582,8 +584,10 @@ fn a_remote_client_gone_after_the_halt_releases_what_it_held() {
     rig.session = session;
     rig.app.stream_wake.connect(rig.waker.stream_waker());
     let hub = rig.app.stream_hub.clone();
-    let uploader =
-        crate::app::halted_requests::samples::Uploader::attach(&mut rig.session.borrow_mut(), &hub);
+    let uploader = crate::app::requests_in::halted_requests::samples::Uploader::attach(
+        &mut rig.session.borrow_mut(),
+        &hub,
+    );
     rig.app
         .journal
         .halt_for_test("injected publication failure");

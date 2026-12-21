@@ -400,7 +400,7 @@ fn waiting(
     token: &str,
     id: u64,
 ) -> (
-    crate::app::request_gate::Gated,
+    crate::app::requests_in::request_gate::Gated,
     mpsc::Receiver<JsonRpcResponse>,
 ) {
     let (cmd, rx) = command(id, Some(token));
@@ -409,13 +409,20 @@ fn waiting(
         resolve_caller(core, &cmd.request, &mut progress),
         Step::Pending
     ));
-    (crate::app::request_gate::Gated::Ipc { cmd, progress }, rx)
+    (
+        crate::app::requests_in::request_gate::Gated::Ipc { cmd, progress },
+        rx,
+    )
 }
 
-fn id_of(gated: &crate::app::request_gate::Gated) -> Value {
+fn id_of(gated: &crate::app::requests_in::request_gate::Gated) -> Value {
     match gated {
-        crate::app::request_gate::Gated::Ipc { cmd, .. } => cmd.request.id.clone().expect("id"),
-        crate::app::request_gate::Gated::Plugin { request, .. } => request.id.clone().expect("id"),
+        crate::app::requests_in::request_gate::Gated::Ipc { cmd, .. } => {
+            cmd.request.id.clone().expect("id")
+        }
+        crate::app::requests_in::request_gate::Gated::Plugin { request, .. } => {
+            request.id.clone().expect("id")
+        }
     }
 }
 
@@ -423,14 +430,14 @@ fn id_of(gated: &crate::app::request_gate::Gated) -> Value {
 fn a_later_request_waits_behind_the_request_whose_gate_is_pending() {
     let (core, _faults) = rig();
     let token = issue(&core);
-    let mut queue = crate::app::request_gate::GateQueue::default();
+    let mut queue = crate::app::requests_in::request_gate::GateQueue::default();
     let hold = Hold::new(&core);
     let (first, _first_rx) = waiting(&core, &token, 1);
     queue.park(first, false);
     // 저장소가 필요 없는 Local 요청도 앞 요청을 앞지르지 않는다.
     let (second, _second_rx) = command(2, None);
     queue.park(
-        crate::app::request_gate::Gated::Ipc {
+        crate::app::requests_in::request_gate::Gated::Ipc {
             cmd: second,
             progress: GateProgress::default(),
         },
@@ -467,13 +474,13 @@ fn a_later_request_waits_behind_the_request_whose_gate_is_pending() {
 fn shutdown_answers_every_waiting_request_without_running_it() {
     let (core, _faults) = rig();
     let token = issue(&core);
-    let mut queue = crate::app::request_gate::GateQueue::default();
+    let mut queue = crate::app::requests_in::request_gate::GateQueue::default();
     let hold = Hold::new(&core);
     let (first, first_rx) = waiting(&core, &token, 1);
     queue.park(first, false);
     let (second, second_rx) = command(2, None);
     queue.park(
-        crate::app::request_gate::Gated::Ipc {
+        crate::app::requests_in::request_gate::Gated::Ipc {
             cmd: second,
             progress: GateProgress::default(),
         },

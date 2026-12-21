@@ -94,11 +94,11 @@ enum Reply {
     Settings {
         settings: Option<Box<crate::settings::Settings>>,
         /// 접수 때 사용자가 바꾼 플러그인 키. 기동 맞춤이 `settings` 에 잇지 않는다.
-        user_plugin_keys: crate::app::plugin_settings_conform::EditedPluginKeys,
+        user_plugin_keys: crate::app::plugins::plugin_settings_conform::EditedPluginKeys,
         generation: u64,
         origin: crate::intent::IntentOrigin,
         /// 이 설정 변경을 기다리는 요청. 결과는 `finish_settings_results`가 넣는다.
-        done: Option<crate::app::settings_change::SettingsDone>,
+        done: Option<crate::app::settings::settings_change::SettingsDone>,
     },
     Ipc(SyncSender<JsonRpcResponse>),
     Plugin {
@@ -236,7 +236,7 @@ pub(super) struct Commands {
     completed_remote: Vec<(inbound::RemoteReply, JsonRpcResponse)>,
     completed_host_events: Vec<(EngineId, notification::Notification)>,
     /// 플러그인의 spawn·respawn 이 확정한 세션. 예산 장부에 알린 뒤 비운다.
-    opened_sessions: Vec<crate::app::session_budget::OpenedSession>,
+    opened_sessions: Vec<crate::app::settings::session_budget::OpenedSession>,
     #[cfg(feature = "gui")]
     settings_generation: u64,
     #[cfg(feature = "gui")]

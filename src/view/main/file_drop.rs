@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use crate::adapters::ui::ToastScope;
-use crate::app::explorer_files::Operation;
+use crate::app::files::explorer_files::Operation;
 use crate::explorer_ui::view::drag::Verdict;
 use crate::state::DropHoverState;
 use tasty_type_geometry::length::PhysicalPx;

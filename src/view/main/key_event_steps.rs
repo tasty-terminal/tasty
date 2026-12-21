@@ -1,7 +1,7 @@
 //! App adapters for the independently compiled main window event dispatcher.
 use super::MainView;
 use crate::adapters::ui::input::edit_key::EditKey;
-use crate::app::plugin_glue::shortcut::WindowPluginBindings;
+use crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings;
 use crate::runtime::engine_read::EngineRead;
 use crate::view::ui::View;
 use tasty_view::main_input::{HeldRoute, MainInputPort};

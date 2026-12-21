@@ -177,7 +177,7 @@ fn window_input_paths_name_the_result_place() {
     assert!(mouse.contains(
         "                            hovered.surface_id,\n                            engine.find_pane_for_surface(hovered.surface_id),"
     ));
-    let download = include_str!("../../../app/attach_client/file_download.rs");
+    let download = include_str!("../../../app/attach/attach_client/file_download.rs");
     assert!(
         download
             .contains("result_place: crate::file::dispatch::FileResultPlace::NewLocalWorkspace,")

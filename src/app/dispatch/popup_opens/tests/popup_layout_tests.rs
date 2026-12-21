@@ -1,7 +1,7 @@
 //! Exercise the structure boundary without waiting for a redraw of the parked View.
 use super::{PLUGIN, manager};
 use crate::app::App;
-use crate::app::auto_attach::test_rig::{ROW, app_with_saved_row, event_loop};
+use crate::app::attach::auto_attach::test_rig::{ROW, app_with_saved_row, event_loop};
 use crate::app::journal::PopupPublication;
 use crate::runtime::engine_session::EngineId;
 use std::sync::Arc;

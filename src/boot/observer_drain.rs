@@ -6,7 +6,7 @@ pub(super) fn drain(
     session: &mut crate::runtime::engine_session::EngineSession,
 ) {
     let started = Instant::now();
-    let mut drain = crate::app::writer_drain::WriterDrain::default();
+    let mut drain = crate::app::shutdown::writer_drain::WriterDrain::default();
     session.observer_router.begin_shutdown();
     let mut reported_wait = false;
     loop {

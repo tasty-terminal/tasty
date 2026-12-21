@@ -2,7 +2,7 @@
 //! endpoint as an authenticated HTTP proxy, including loopback hosts. WebRTC is the one direct
 //! path; `mitigate_webrtc` narrows it.
 use super::super::http_native::NativeDocument;
-use crate::app::http_session::HttpSession;
+use crate::app::webview::http_session::HttpSession;
 use base64::Engine;
 use sha2::{Digest, Sha256};
 use std::{ffi::c_void, rc::Weak};
@@ -305,7 +305,7 @@ impl super::PlatformWebView {
     /// this view, so its cookies, method and upload continue.
     pub(crate) fn poll_http_reload(
         &self,
-        session: std::sync::Arc<crate::app::http_session::HttpSession>,
+        session: std::sync::Arc<crate::app::webview::http_session::HttpSession>,
         _wake: std::sync::Arc<dyn Fn() + Send + Sync>,
     ) -> std::result::Result<bool, String> {
         let Some(document) = &self.http else {

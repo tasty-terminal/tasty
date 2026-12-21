@@ -321,7 +321,7 @@ pub fn handle_config(
         // 설정에 적용하고 저장한 뒤에 응답한다. 저장하지 못하면 다음 실행에 쓰이지 않으므로 오류다.
         return core.request_settings_change(
             id,
-            crate::app::settings_change::SettingsChange::WebhookAllowExternal(allow),
+            crate::app::settings::settings_change::SettingsChange::WebhookAllowExternal(allow),
             |intent| out.push(intent),
             move |id, _changed, _settings| {
                 JsonRpcResponse::success(
@@ -571,7 +571,9 @@ mod tests {
 
     #[test]
     fn allow_external_answers_after_the_setting_is_saved_and_reports_a_failed_save() {
-        use crate::app::settings_change::test_support::{ProbeStorage, core_with, settle};
+        use crate::app::settings::settings_change::test_support::{
+            ProbeStorage, core_with, settle,
+        };
         for fail in [false, true] {
             let mut core = core_with(Arc::new(ProbeStorage {
                 fail,

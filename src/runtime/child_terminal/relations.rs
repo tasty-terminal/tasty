@@ -153,7 +153,7 @@ impl ChildTerminalRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::app::file_writer;
+    use crate::app::files::file_writer;
     use crate::runtime::child_terminal::Hub;
     use std::sync::Arc;
     use std::time::{Duration, Instant};

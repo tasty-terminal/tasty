@@ -18,7 +18,7 @@ pub enum HeadState {
 pub(crate) struct BranchCache {
     surface_id: Option<u32>,
     cwd: Option<PathBuf>,
-    query: Option<crate::app::local_reads::Query<Option<HeadState>>>,
+    query: Option<crate::app::files::local_reads::Query<Option<HeadState>>>,
     /// 읽기·파싱 실패나 저장소를 찾지 못한 결과도 None으로 캐시한다.
     branch: Option<HeadState>,
 }
@@ -42,14 +42,14 @@ impl RequestContext {
             };
         }
         if self.branch_cache.query.is_none() {
-            self.branch_cache.query = cwd.map(crate::app::local_reads::git);
+            self.branch_cache.query = cwd.map(crate::app::files::local_reads::git);
         }
         changed
     }
 
     pub(crate) fn poll_branch_read(
         &mut self,
-        owner: &mut crate::app::local_reads::ReadRequests,
+        owner: &mut crate::app::files::local_reads::ReadRequests,
     ) -> bool {
         let Some(result) = self
             .branch_cache
@@ -117,7 +117,7 @@ const DETACHED_SHORT_SHA_LEN: usize = 7;
 #[cfg(test)]
 mod tests {
     use super::{HeadState, parse_head, resolve_gitdir_file};
-    use crate::app::local_reads::git_branch;
+    use crate::app::files::local_reads::git_branch;
     use std::path::Path;
     use tasty_utils::local_path::LocalPathExt as _;
 

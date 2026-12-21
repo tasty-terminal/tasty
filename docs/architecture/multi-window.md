@@ -44,7 +44,7 @@ View (sealed trait, : sealed::Sealed + std::any::Any)
 
 ## 창 역할
 
-MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `Main`은 메인 창, `Display`는 디스플레이 윈도우다. 디스플레이 윈도우도 MainView를 그대로 쓰고 역할만 다르다. 창을 만들 때 영속 레이아웃의 종류로 역할을 정한다. `window.list`와 `view.list`의 `kind`는 `main` 또는 `display`다. 디스플레이 창에는 `display_id`와 워크스페이스 하나가 있고 Bay가 없다. 메인 창의 `display_id`는 null이다. 사용자는 도구 메뉴·단축키·탭 메뉴로 새 디스플레이를 열고 목록 팝업에서 보관한 레이아웃을 다시 열거나 지운다(`src/app/display/mod.rs`의 `Request`). 디버그 빌드에서는 로컬 IPC `debug.display.open`이 새 창을 열거나 `display_id`로 지정한 보관 레이아웃을 열고, `debug.display.kept`가 상태와 요약을 반환하며, `debug.display.delete`가 보관된 항목을 지운다. 창은 `window.close`로 닫는다. 플러그인이 선언해 연 창(`src/app/plugin_windows.rs`)도 MainView를 쓰며 보관·복원하지 않는다([플러그인 창](../dev-guide/plugin-development.md#플러그인-창)). 모달·preset 창은 역할이 없다(`View::window_role`이 `None`).
+MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `Main`은 메인 창, `Display`는 디스플레이 윈도우다. 디스플레이 윈도우도 MainView를 그대로 쓰고 역할만 다르다. 창을 만들 때 영속 레이아웃의 종류로 역할을 정한다. `window.list`와 `view.list`의 `kind`는 `main` 또는 `display`다. 디스플레이 창에는 `display_id`와 워크스페이스 하나가 있고 Bay가 없다. 메인 창의 `display_id`는 null이다. 사용자는 도구 메뉴·단축키·탭 메뉴로 새 디스플레이를 열고 목록 팝업에서 보관한 레이아웃을 다시 열거나 지운다(`src/app/display/mod.rs`의 `Request`). 디버그 빌드에서는 로컬 IPC `debug.display.open`이 새 창을 열거나 `display_id`로 지정한 보관 레이아웃을 열고, `debug.display.kept`가 상태와 요약을 반환하며, `debug.display.delete`가 보관된 항목을 지운다. 창은 `window.close`로 닫는다. 플러그인이 선언해 연 창(`src/app/plugins/plugin_windows.rs`)도 MainView를 쓰며 보관·복원하지 않는다([플러그인 창](../dev-guide/plugin-development.md#플러그인-창)). 모달·preset 창은 역할이 없다(`View::window_role`이 `None`).
 
 창을 고르거나 세는 자리는 범위(`RoleScope`)를 밝힌다. MainView를 빌려 그 창 자신에게 일을 하는 자리(그리기·입력·그 창의 토스트)는 역할과 관계없다.
 

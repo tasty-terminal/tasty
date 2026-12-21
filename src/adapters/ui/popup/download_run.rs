@@ -624,7 +624,7 @@ pub fn draw_download_run_progress(
             sent: r.received,
             total: r.total,
             rate: r.started.map_or_else(String::new, |at| {
-                crate::app::image_upload::format_rate(r.received, at.elapsed())
+                crate::app::attach::image_upload::format_rate(r.received, at.elapsed())
             }),
         })
         .collect();

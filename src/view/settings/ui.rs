@@ -203,7 +203,7 @@ enum SettingsTab {
 
 /// Persistent state for the settings UI between frames.
 pub struct SettingsUiState {
-    pub(super) setup: Option<Box<crate::app::first_run::Screen>>,
+    pub(super) setup: Option<Box<crate::app::startup::first_run::Screen>>,
     pub(super) setup_only: bool,
     setup_installs: Vec<String>,
     active_tab: SettingsTab,
@@ -616,13 +616,13 @@ impl SettingsUiState {
     /// 설정 창 자체 토스트로 올릴 가져오기/내보내기 결과 문구(1 회).
     pub(crate) fn take_file_requests(
         &mut self,
-    ) -> Vec<crate::app::settings_files::SettingsFileRequest> {
+    ) -> Vec<crate::app::settings::settings_files::SettingsFileRequest> {
         self.import_export.take_file_requests()
     }
 
     pub(crate) fn accept_file_result(
         &mut self,
-        result: crate::app::settings_files::SettingsFileResult,
+        result: crate::app::settings::settings_files::SettingsFileResult,
     ) {
         self.invalidate_edited_export();
         self.import_export.accept_file_result(result);
@@ -1866,8 +1866,8 @@ impl SettingsUiState {
     pub(crate) fn take_execution_edits(
         &mut self,
         clear_scrollback: bool,
-    ) -> crate::app::settings_edit::SettingsEdits {
-        use crate::app::settings_edit::{RegistryEdit, SettingsEdits};
+    ) -> crate::app::settings::settings_edit::SettingsEdits {
+        use crate::app::settings::settings_edit::{RegistryEdit, SettingsEdits};
         let mut registry = Vec::new();
         self.extension_priority_pending.clear();
         if let Some(draft) = self.extension_priority_draft.take() {
@@ -1922,10 +1922,9 @@ fn draw_active_content(
                         .show(ui, &crate::theme::theme())
                         .clicked()
                     {
-                        ui_state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
-                            ui.ctx(),
-                            draft.clone(),
-                        )));
+                        ui_state.setup = Some(Box::new(
+                            crate::app::startup::first_run::Screen::reopen(ui.ctx(), draft.clone()),
+                        ));
                     }
                 });
             }

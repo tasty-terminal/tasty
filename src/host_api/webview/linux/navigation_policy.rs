@@ -6,7 +6,7 @@ use webkit2gtk::NavigationType;
 pub(super) fn install(
     webview: &WebView,
     entry_source: &Option<EntryResponseSource>,
-    http: Option<Rc<RefCell<std::sync::Arc<crate::app::http_session::HttpSession>>>>,
+    http: Option<Rc<RefCell<std::sync::Arc<crate::app::webview::http_session::HttpSession>>>>,
     remote: &RemoteBlock,
     on_attempt: impl Fn(PendingNavigation) + 'static,
     script_gate: &Rc<RefCell<Option<ScriptGate>>>,
@@ -152,7 +152,8 @@ fn admit_top_level(
     }
 }
 
-type NativeSessionSlot = Rc<RefCell<std::sync::Arc<crate::app::http_session::HttpSession>>>;
+type NativeSessionSlot =
+    Rc<RefCell<std::sync::Arc<crate::app::webview::http_session::HttpSession>>>;
 fn decide_main(
     wv: &WebView,
     decision: &webkit2gtk::PolicyDecision,

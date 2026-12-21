@@ -9,7 +9,7 @@ use tasty_ui_widgets::{Button, ButtonVariant, ControlSize};
 use super::ExplorerProperties;
 use super::perm_edit::{self, PermAccess, PermEdit, Phase};
 use crate::adapters::ui::surface::explorer::view::ExplorerView;
-use crate::app::local_reads::{self, FolderCount, ItemKind, LinkTarget};
+use crate::app::files::local_reads::{self, FolderCount, ItemKind, LinkTarget};
 use crate::i18n::t;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::MainViewState;
@@ -31,12 +31,12 @@ pub(super) fn apply_perm(
     props: &mut ExplorerProperties,
     surface_id: u32,
     path: PathBuf,
-    change: crate::app::file_jobs::permissions::PermChange,
+    change: crate::app::files::file_jobs::permissions::PermChange,
 ) {
     let request = state.request_explorer_file_numbered(
         engine,
         surface_id,
-        crate::app::explorer_files::Operation::SetPermissions { path, change },
+        crate::app::files::explorer_files::Operation::SetPermissions { path, change },
         crate::intent::IntentOrigin::User {
             source: crate::intent::UserSource::Menu("explorer_properties_permissions"),
         },

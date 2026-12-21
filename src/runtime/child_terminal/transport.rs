@@ -6,7 +6,7 @@ use super::{
     ChildTerminalRegistry, RegistryData,
     persistence::{self, Operation, delta::Delta},
 };
-use crate::app::file_writer::{
+use crate::app::files::file_writer::{
     FileExecutor,
     command::{self, CommandDisposition, CommandOutcome},
 };

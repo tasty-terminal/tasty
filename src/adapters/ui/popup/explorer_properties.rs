@@ -24,7 +24,7 @@ use crate::adapters::ui::popup::PopupAction;
 use crate::adapters::ui::surface::explorer::display_text::nfc;
 use crate::adapters::ui::surface::explorer::props_time;
 use crate::adapters::ui::surface::explorer::view::ExplorerView;
-use crate::app::local_reads::{
+use crate::app::files::local_reads::{
     self, FolderCount, ItemFacts, ItemKind, LinkTarget, PropertiesFacts, Query,
 };
 use crate::core::fs_list::{DirEntryInfo, group_digits, human_size};
@@ -187,7 +187,7 @@ fn remote_entries(state: &MainViewState, surface_id: u32, paths: &[PathBuf]) -> 
 /// 정보 읽기 결과를 받는다. 받았으면 다시 그리도록 true 를 돌려준다.
 pub(crate) fn poll(
     state: &mut MainViewState,
-    owner: &mut crate::app::local_reads::ReadRequests,
+    owner: &mut crate::app::files::local_reads::ReadRequests,
 ) -> bool {
     let mut got = false;
     for props in instances_mut(state) {
@@ -198,7 +198,7 @@ pub(crate) fn poll(
 
 fn poll_one(
     props: &mut ExplorerProperties,
-    owner: &mut crate::app::local_reads::ReadRequests,
+    owner: &mut crate::app::files::local_reads::ReadRequests,
 ) -> bool {
     let Some(result) = props.query.as_mut().and_then(|q| q.poll(owner)) else {
         return false;
@@ -314,7 +314,10 @@ pub(super) fn property_view(
 }
 
 pub(super) enum PropertyAction {
-    Permissions(PathBuf, crate::app::file_jobs::permissions::PermChange),
+    Permissions(
+        PathBuf,
+        crate::app::files::file_jobs::permissions::PermChange,
+    ),
     Open(crate::explorer_ui::ExplorerAction),
 }
 
@@ -1030,7 +1033,7 @@ fn permissions_text(item: &ItemFacts) -> String {
 #[cfg(test)]
 impl ExplorerProperties {
     pub(crate) fn applying_for_test(request: u64) -> Self {
-        use crate::app::file_jobs::permissions::PermChange;
+        use crate::app::files::file_jobs::permissions::PermChange;
         let count = FolderCount::default();
         count.done.store(true, Ordering::Release);
         let path = PathBuf::from("/w/a.txt");
@@ -1209,7 +1212,7 @@ mod tests {
         assert_eq!(common_parent(&paths), "/");
     }
 
-    use crate::app::local_reads::LocalReads;
+    use crate::app::files::local_reads::LocalReads;
 
     /// 열린 팝업의 읽기를 worker 로 돌려 결과를 받을 때까지 기다린다.
     fn settle(state: &mut MainViewState, owner: &mut LocalReads) {
@@ -1536,7 +1539,7 @@ mod tests {
     #[test]
     fn a_permission_result_settles_only_its_request_and_rereads_the_item() {
         use super::perm_edit::Phase;
-        use crate::app::file_jobs::permissions::PermChange;
+        use crate::app::files::file_jobs::permissions::PermChange;
         let mut item = file_item("/w/a.txt", 1);
         item.mode_bits = Some(0o644);
         let facts = |item: &ItemFacts| PropertiesFacts {

@@ -70,11 +70,11 @@ fn an_observer_worker_panic_is_joined_but_not_clean_completion() {
 fn timeout_keeps_the_handle_and_drop_does_not_restart_an_unbounded_wait() {
     let (mut router, release, done) = delayed();
     let start = Instant::now();
-    let mut drain = crate::app::writer_drain::WriterDrain::default();
+    let mut drain = crate::app::shutdown::writer_drain::WriterDrain::default();
     assert!(drain.keep_waiting(router.poll_shutdown().pending, start, "owned timeout"));
     assert!(!drain.keep_waiting(
         router.poll_shutdown().pending,
-        start + crate::app::writer_drain::WRITER_DRAIN_TIMEOUT,
+        start + crate::app::shutdown::writer_drain::WRITER_DRAIN_TIMEOUT,
         "owned timeout",
     ));
     router.fence_submissions();

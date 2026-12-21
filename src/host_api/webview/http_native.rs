@@ -2,7 +2,7 @@
 mod reload;
 mod trust;
 use super::http_context::linux::{ContextConfig, DataStore, PreparedView};
-use crate::app::http_session::HttpSession;
+use crate::app::webview::http_session::HttpSession;
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 pub(crate) struct PendingNative {

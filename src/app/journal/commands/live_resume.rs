@@ -8,8 +8,8 @@ pub(super) struct Resume {
     checked: crate::ipc::handler::OwnedCheckedRequest,
     reply: Return,
     pub generation: Option<tasty_terminal::ResourceGeneration>,
-    fixed: Option<crate::app::terminal_input::PreparedTerminalInput>,
-    bindings: crate::app::terminal_input::Bindings,
+    fixed: Option<crate::app::requests_in::terminal_input::PreparedTerminalInput>,
+    bindings: crate::app::requests_in::terminal_input::Bindings,
     remaining: std::collections::VecDeque<(u32, Option<u64>)>,
 }
 enum Return {
@@ -243,8 +243,8 @@ fn deferred(surface: u32, engine: &crate::runtime::engine_access::EngineRef<'_>)
 /// 재개를 보류한 요청이 나중에 다시 실행될 때 필요한 값 — 해석해 둔 입력,
 /// 대상별 리소스 세대, 남은 대상 큐.
 type ResumeCarryOver = (
-    Option<crate::app::terminal_input::PreparedTerminalInput>,
-    crate::app::terminal_input::Bindings,
+    Option<crate::app::requests_in::terminal_input::PreparedTerminalInput>,
+    crate::app::requests_in::terminal_input::Bindings,
     std::collections::VecDeque<(u32, Option<u64>)>,
 );
 

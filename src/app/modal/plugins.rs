@@ -37,7 +37,7 @@ impl App {
             Ok(w) => Arc::new(w),
             Err(e) => {
                 self.notify_window_creation_failed(
-                    crate::app::window_lifecycle::WindowCreationTarget::Plugins,
+                    crate::app::startup::window_lifecycle::WindowCreationTarget::Plugins,
                     crate::app::event::WindowRequestOrigin::User,
                     "failed to create plugins window",
                     e,
@@ -55,7 +55,7 @@ impl App {
             Ok(g) => g,
             Err(e) => {
                 self.notify_window_creation_failed(
-                    crate::app::window_lifecycle::WindowCreationTarget::Plugins,
+                    crate::app::startup::window_lifecycle::WindowCreationTarget::Plugins,
                     crate::app::event::WindowRequestOrigin::User,
                     "failed to initialize GPU for plugins window",
                     e,

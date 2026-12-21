@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 (Tools 메뉴 트리거 · 탭 스트립 메뉴 "새 HTML..." 트리거 · 설정·플러그인·프리셋의 로컬 파일/폴더 선택 · 이미지 다른 이름으로 저장) + plugin(`file_picker.trigger` IPC — plugin 호출자 전용, CLI·agent 는 `-32016`)
 - **설계**: [원격 attach (Remote attach)](../remote-attach/index.md) (attach 커스텀 이벤트 채널 + 하이브리드 신뢰 모델), [내부 팝업 시스템](../../design/systems/popup.md) (plugin 트리거 — 즉시 ack + 이벤트 push). 관련: [파일 핸들러 (File handler)](../file-handler/index.md)(옛 `fs.pick_file` 제거 — 이 피커가 그 자리를 대신한다)
-- **코드**: `src/adapters/ui/popup/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
+- **코드**: `src/adapters/ui/popup/file_picker.rs`(팝업 입력·결과 적용), `crates/tasty-ui-widgets/src/file_picker.rs`(표시 데이터와 그리기), `src/core/fs_list.rs`(공유 디렉토리 나열), `src/app/files/local_reads.rs`(로컬 읽기 실행), `src/adapters/ui/file_open_tool.rs`(Tools 메뉴·단축키 호출자 — 열기와 결과 적용), `src/adapters/ui/new_tab_picker.rs`(탭 스트립 메뉴 "새 HTML..." 호출자 — 열기와 결과 적용, 진입은 `src/view/main/redraw.rs`의 `apply_pane_menu_selection`), `src/adapters/ipc/handler/file_picker.rs`(`file_picker.trigger` — plugin 호출자, `"file_picker.result"` push), `src/app/dispatch/file_picker.rs`(결과를 꺼내 호출자에게 넘기는 drain), `src/remote/server/content_queries.rs`(서버측 `handle_list_dir_request`), `src/app/attach/attach_client/wire.rs`(client 원격 파싱 + `MirrorEvent::ListDirResult`), `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg` 분류), `tasty-official-plugins/crates/tasty-plugin-markdown/src/popup.rs`(파일 열기 팝업 Browse caller), `tasty-official-plugins/crates/tasty-plugin-markdown/src/browse.rs`(주소창 폴더 버튼 caller), `tasty-official-plugins/crates/tasty-plugin-image/src/picker.rs`(이미지 저장 경로 caller), `src/adapters/ipc/handler/picker_proofs.rs`(확정 선택의 사용자 출처 증명), `src/view/file_chooser.rs`(Settings·Plugins·Preset의 로컬 전용 재사용)
 - **화면**: 없음 (popup 은 갤러리 specimen `crates/tasty-gallery/src/catalog/components/file_picker.rs` 로 시각 확인)
 
 ## 목적
@@ -69,7 +69,7 @@ popup 이 닫히거나 다른 디렉토리로 옮기면 이전 요청의 receipt
    `EngineAction::ListDirectory`로 보내고 popup을 `FpLoadState::Loading { request_id, sent_at }`로 전이한다.
    App은 projection과 선택적 원 target이 여전히 유효할 때만 해당 `RemoteState.pending_list_dir_forward`에 넣는다.
 2. App 이 `about_to_wait` 에서 큐를 drain 해 attach 세션 writer 로 `list_dir_request` 프레임을
-   전송(`src/app/attach_client/forward.rs::send_list_dir_request`).
+   전송(`src/app/attach/attach_client/forward.rs::send_list_dir_request`).
 3. 원격 인스턴스 서버측(`src/remote/server/content_queries.rs::handle_list_dir_request`)이
    **attach 점유 = 신뢰**(`engine.live.occupancy.client_holds_workspace(client_id)`)만으로 인가 판정 —
    별도 permission 게이트 없음. 인가되면 로컬 worker 와 같은 `read_dir_entries` 로 대상 디렉토리를 읽어
@@ -78,14 +78,14 @@ popup 이 닫히거나 다른 디렉토리로 옮기면 이전 요청의 receipt
    변환하고, `apply_attach_client_output` 이 그 popup 상태(`request_id` 일치 확인 — stale reply
    무시)에 직접 반영한다. 실패 응답은 서버가 보낸 `reason` 을 그대로 싣는다. `reason` 이
    `"permission denied"` 면 `ErrorPerm`, 그 밖의 사유는 `ErrorConn` 이다
-   (`src/app/attach_client/output/list_dir.rs`).
+   (`src/app/attach/attach_client/output/list_dir.rs`).
 
 ### 타임아웃(soft timeout + mirror 소멸 관측)
 
 - `Loading` 상태에서 8초(`LIST_DIR_SOFT_TIMEOUT`) 안에 응답이 없으면 wrapper 가 매 프레임
   `sent_at.elapsed()` 를 확인해 `ErrorConn` 으로 전이한다. 서버가 답하지 않는 경우와, 저장된 원격 행처럼
   전송이 끝나도 mirror workspace 가 남아 있는 경우(재연결을 기다리는 동안 형상을 남긴다,
-  `src/app/attach_client/connection.rs::enter_reconnecting`)를 이 기한이 잡는다.
+  `src/app/attach/attach_client/connection.rs::enter_reconnecting`)를 이 기한이 잡는다.
 - 별도로, mirror workspace 자체가 사라지면(원격 disconnect 로 `cleanup_mirror_workspace` 가
   실행돼) `engine.find_workspace_index_for_id` 조회가 실패하는 것을 관측해 즉시 `ErrorConn` 으로
   전이한다. 전송 끝(`TransportEnd`)은 App 소유라 popup wrapper 가 읽지 않고, 이 "mirror workspace
@@ -591,7 +591,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
 - 본체의 `src/adapters/ui/popup/file_picker.rs`가 키를 배분하고 표시 결과를 팝업 동작으로 적용한다. X 버튼으로 닫을 때도 `PopupDef.on_close`에서 취소 결과를 전달한다. 창과 함께 그렸을 때의 배치는 `src/adapters/ui/popup/file_picker/tests/layout_tests.rs`가 검증한다.
 - 공유 나열: `src/core/fs_list.rs`(`DirEntryInfo`/`read_dir_entries`/`sort_entries`/`human_size`/
   `format_modified`) — `src/adapters/ui/surface/explorer/view.rs`(Explorer surface)와 공유.
-- 로컬 읽기: `src/ports/directory.rs`(폴더별 요청·응답), `src/app/local_reads.rs`(워커 배정과 실행), `src/adapters/ui/popup/file_picker/instances.rs`(팝업별 결과 반영).
+- 로컬 읽기: `src/ports/directory.rs`(폴더별 요청·응답), `src/app/files/local_reads.rs`(워커 배정과 실행), `src/adapters/ui/popup/file_picker/instances.rs`(팝업별 결과 반영).
   설정 창은 `src/view/file_chooser.rs`(`reload`/`accept_read`)가 같은 요청을 쓴다.
 - 피커 열기: `src/adapters/ui/popup/file_picker.rs`(`open`, `FilePickerOpenedBy`), 위치 결정은
   `file_picker/location.rs`(`locate`). `ensure_available`이 열린 요청과 미전달 결과를 보호하며 `open`도 같은 검사를 수행한다.
@@ -615,7 +615,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   `deliver_result`, 소비는 `src/adapters/ipc/handler/markdown.rs`(`picked_by_user`).
 - 원격 요청: `src/core/mod.rs`의 요청 값 `PendingListDirForward`/`next_list_dir_request_id`,
   `src/app/engine_action.rs`의 원 projection에 묶인 `ListDirectory` → `src/remote/state.rs`의 pending list 큐.
-- 원격 전송(client): `src/app/attach_client/forward.rs`(조회 전달), `src/app/attach_client/wire/list_dir.rs`(`parse_list_dir_result`), `src/app/attach_client/output/apply_event.rs`(`MirrorEvent::ListDirResult` 적용, 항목 변환은 `output/remote_entry.rs`).
+- 원격 전송(client): `src/app/attach/attach_client/forward.rs`(조회 전달), `src/app/attach/attach_client/wire/list_dir.rs`(`parse_list_dir_result`), `src/app/attach/attach_client/output/apply_event.rs`(`MirrorEvent::ListDirResult` 적용, 항목 변환은 `output/remote_entry.rs`).
 - 원격 수신(server): `crates/tasty-attach-host/src/stream_hub.rs`(`ListDirRequestMsg`, `pump_inbound`
   분류), `src/remote/server/content_queries.rs`(`handle_list_dir_request`, `list_dir_for_request`,
   `list_dir_entries_wire_capped`, 항목 하나는 `content_queries/list_dir_wire.rs` 의 `list_dir_entry_wire`/`LIST_DIR_ENTRIES_BYTE_BUDGET`). GUI

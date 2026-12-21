@@ -8,7 +8,7 @@ use crate::adapters::ui::popup::{
     self, display,
     occlusion::{Occluder, PluginClip},
 };
-use crate::app::plugin_display::PluginDisplay;
+use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::state::RequestContext;
 
 pub(crate) struct PreparedPopups {

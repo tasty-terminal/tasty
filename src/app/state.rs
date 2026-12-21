@@ -1,6 +1,6 @@
 //! App progress and one-shot cross-View request values. Services, handles and object registries have other owners.
 #[cfg(feature = "gui")]
-use crate::app::shutdown_machine;
+use crate::app::shutdown::shutdown_machine;
 #[cfg(feature = "gui")]
 use std::time::Instant;
 #[cfg(feature = "gui")]
@@ -8,19 +8,22 @@ use winit::window::WindowId;
 #[derive(Default)]
 pub(crate) struct AppState {
     #[cfg(feature = "gui")]
-    pub(crate) settings_exports: Vec<(WindowId, crate::app::settings_files::export::PendingExport)>,
+    pub(crate) settings_exports: Vec<(
+        WindowId,
+        crate::app::settings::settings_files::export::PendingExport,
+    )>,
     #[cfg(feature = "gui")]
     pub(crate) remote_browsers:
-        std::collections::HashMap<u64, crate::app::remote_browser::BrowserTarget>,
+        std::collections::HashMap<u64, crate::app::remote::remote_browser::BrowserTarget>,
     pub(crate) started: bool,
     #[cfg(feature = "gui")]
-    pub(crate) mirror_attempts: crate::app::attach_client::attempts::MirrorAttempts,
+    pub(crate) mirror_attempts: crate::app::attach::attach_client::attempts::MirrorAttempts,
     #[cfg(feature = "gui")]
     pub(crate) pending_host_events: Vec<crate::core::host_event::PendingHostEvent>,
     #[cfg(not(feature = "gui"))]
     pub(crate) stopping: bool,
     #[cfg(feature = "gui")]
-    pub(crate) boot: Option<super::boot_machine::BootWork>,
+    pub(crate) boot: Option<super::startup::boot_machine::BootWork>,
 
     /// 종료를 시작한 뒤 이벤트 루프를 나갈 때까지 보유한다.
     #[cfg(feature = "gui")]

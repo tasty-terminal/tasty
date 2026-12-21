@@ -5,7 +5,7 @@
 쓰지 않는다.
 
 - 크레이트: [`crates/tasty-timer`](../../crates/tasty-timer/src/lib.rs)
-- 호스트측 키/등록: [`src/app/timers.rs`](../../src/app/timers.rs)
+- 호스트측 키/등록: [`src/app/ticks/timers.rs`](../../src/app/ticks/timers.rs)
 - gui 실행부: `src/app/event_handler.rs` `about_to_wait`
 - headless 실행부: `src/boot.rs` `run_headless` 의 루프 — 대기는 `wait_for_event`(`recv_timeout`), 실행은 `run_due_timers`
 
@@ -218,7 +218,7 @@ impl PluginManager {
 ```
 
 호스트는 프레임 말미에 `min_deadline(self.timers.next_deadline(), mgr.next_deadline())`
-으로 접는다(`src/app/timers.rs`). **허브가 여러 개여도 대기 계산은 하나다** — 이것이
+으로 접는다(`src/app/ticks/timers.rs`). **허브가 여러 개여도 대기 계산은 하나다** — 이것이
 계층을 넘을 때의 표준 패턴이다. gui(`sync_timer_control_flow`)와
 headless(`recv_timeout` 앞) 양쪽이 같은 합성을 한다.
 
@@ -346,7 +346,7 @@ popup 은 `Tick::WorkflowListPopup` 이다(`src/app/event_handler.rs` 의 `sync_
 
 등록을 잊는 누수(= 쓸데없이 한 번 더 깨어남)와 stale 데드라인(= 아예 쉬지 못함)은
 실행 비용이 크게 다르다. 그래서 최소 지연 보정은 개별 키의 선택이 아니라 **모듈 규칙**
-이다: `src/app/timers.rs` 의 절대시각 등록은 전부 `arm_derived` 한 곳을 통과하고,
+이다: `src/app/ticks/timers.rs` 의 절대시각 등록은 전부 `arm_derived` 한 곳을 통과하고,
 그 안에서 `not_before_next_period(at, now, period)` 가 이미 지난 값을 `now + 주기` 로
 올린다. 지나간 파생 시각을 반복 등록하더라도 **주기당 1회 wakeup**으로 제한하고, 정상
 (미래) 데드라인은 손대지 않으므로 위상은 그대로다.
@@ -431,7 +431,7 @@ gui 의 타이머는 `about_to_wait` 앞머리에서만 돈다. winit 은 한 it
 **큐가 빌 때까지** 처리한 뒤에야 `about_to_wait` 을 부르므로, 사용자 이벤트 처리가 새 사용자 이벤트를
 계속 부르면 타이머가 통째로 멈춘다. IPC 가 그 형태였다 — 회차가 답을 주면 호출자가 곧바로 다음
 명령과 wake 를 보낸다. 그래서 `IpcReady` 처리기는 직전 회차가 끝난 뒤 한 회차 예산이 지났을 때만
-회차를 연다(`src/app/ipc.rs` 의 `IpcPacer`,
+회차를 연다(`src/app/requests_in/ipc.rs` 의 `IpcPacer`,
 [IPC 서버](../architecture/ipc-server.md)).
 예산에서 잘린 회차가 보내는 재깨움은 그 규칙을 건너뛰지만 `about_to_wait` 한 번 사이에
 한 번뿐이다 — 한도를 풀면 잘림과 재깨움이 사슬을 이뤄 같은 기아가 돌아온다(실측으로 확인됨).
@@ -448,7 +448,7 @@ headless 는 이벤트 하나마다 `run_due_timers` 를 부르므로 타이머�
 
 ## 새 주기 작업을 추가할 때
 
-1. `src/app/timers.rs` 의 `Tick` 에 키를 추가한다. gui 전용이면
+1. `src/app/ticks/timers.rs` 의 `Tick` 에 키를 추가한다. gui 전용이면
    `#[cfg(feature = "gui")]` 로 게이트한다(워크스페이스 `dead_code = "deny"`).
 2. 주기 상수를 같은 파일에 두고 `register_steady_state` 에 등록한다. 조건부로만
    도는 작업이면 등록 대신 발생 시점에 `once_after` / 해제 시점에 `cancel` 한다
@@ -512,8 +512,8 @@ Strict는 `next_due`, Lax는 `next_due + slack`으로 계산하며 미래 시각
 
 허브는 `App` 필드다. `CoreState` 만 받는 `src/adapters/ipc/handler/` 계열에서는
 본체 허브에도 plugin manager 허브에도 닿지 못해 "무엇이 깨우고 있는가" 에 답할 수
-없다. 그래서 조립은 `src/app/timer_report.rs` 에 두고, gui 는 `app_methods` step
-(`src/app/ipc/app_methods.rs`), headless 는 dispatch pump
+없다. 그래서 조립은 `src/app/ticks/timer_report.rs` 에 두고, gui 는 `app_methods` step
+(`src/app/requests_in/ipc/app_methods.rs`), headless 는 dispatch pump
 (`src/boot/headless_dispatch.rs`)에서 같은 함수를 부른다. headless 를 빼면 창 없는
 인스턴스의 wakeup 원인을 물어볼 방법이 사라지므로 양쪽에 연결한다.
 
@@ -523,8 +523,8 @@ Strict는 `next_due`, Lax는 `next_due + slack`으로 계산하며 미래 시각
 
 | 위치 | 성격 |
 |---|---|
-| `src/app/boot_machine.rs` `PLUGIN_WAIT_DEADLINE` | 부팅과 새 창 열기에서 plugin kind 등록을 기다리는 1회성 상한. 루프가 돌 때마다 시각만 비교한다 |
-| `src/app/shutdown_machine.rs` `HEADLESS_POLL_INTERVAL` | 창 없는 종료의 블로킹 스텝 — 의도적으로 이벤트 루프에 안 맡긴 코드 |
+| `src/app/startup/boot_machine.rs` `PLUGIN_WAIT_DEADLINE` | 부팅과 새 창 열기에서 plugin kind 등록을 기다리는 1회성 상한. 루프가 돌 때마다 시각만 비교한다 |
+| `src/app/shutdown/shutdown_machine.rs` `HEADLESS_POLL_INTERVAL` | 창 없는 종료의 블로킹 스텝 — 의도적으로 이벤트 루프에 안 맡긴 코드 |
 | `src/adapters/production/tcp_ipc_server.rs` accept 재시도 | IO 재시도 |
 | `src/webhook/abuse.rs` | 시각 비교(순수 함수). 실행 스케줄 없음 |
 | `src/adapters/ui/` toast/banner TTL | 렌더 프레임 종속 애니메이션(프레임축) |

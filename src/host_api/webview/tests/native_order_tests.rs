@@ -5,7 +5,7 @@
 use winit::keyboard::{Key, ModifiersState, NamedKey};
 
 use super::tests::{alt_mod, ch, strings, two_surfaces, unknown_physical};
-use crate::app::webview_keys::{
+use crate::app::webview::webview_keys::{
     ForwardedKeyConsumer, ForwardedKeyOutcome, NativeInputConsumer, consume_native_inputs,
     press_and_publish,
 };
@@ -49,7 +49,7 @@ impl ForwardedKeyConsumer for Turn<'_> {
             for event in &nested {
                 send(self.bridge, *event, &mut self.log);
             }
-            if crate::app::webview_keys::consume_native_focus_requests(
+            if crate::app::webview::webview_keys::consume_native_focus_requests(
                 self.state,
                 self.core,
                 self.bridge,
@@ -102,7 +102,7 @@ impl NativeInputConsumer for Turn<'_> {
     }
 
     fn publish_key_holder(&mut self, _id: winit::window::WindowId) {
-        crate::app::webview_sync::key_release::publish_key_holder(
+        crate::app::webview::webview_sync::key_release::publish_key_holder(
             self.state,
             self.core,
             self.bridge,
@@ -193,7 +193,7 @@ fn turn_with_nested(
     }
     let bridge = bridge(holder);
     // 회차 앞 게시: 키 쥘 곳과 누름 알림 결과표(`key_release::publish_key_holder`).
-    crate::app::webview_sync::key_release::publish_key_holder(
+    crate::app::webview::webview_sync::key_release::publish_key_holder(
         &mut state,
         engine.core,
         &bridge,
@@ -246,12 +246,14 @@ fn the_frame_sync_consumes_only_the_presses_before_a_forwarded_key() {
             .is_some()
     );
     bridge.note_press(11);
-    assert!(crate::app::webview_keys::consume_native_focus_requests(
-        &mut state,
-        engine.core,
-        &bridge,
-        &|_| true
-    ));
+    assert!(
+        crate::app::webview::webview_keys::consume_native_focus_requests(
+            &mut state,
+            engine.core,
+            &bridge,
+            &|_| true
+        )
+    );
     assert_eq!(state.focused_surface_id(&engine.read()), Some(12));
     let left = bridge.take_inputs();
     assert_eq!(left.len(), 2, "전달 키와 뒤 누름은 남는다: {left:?}");
@@ -441,7 +443,7 @@ fn a_fallback_hwnd_press_without_got_focus_routes_the_next_paste() {
         let (mut state, mut session) = two_surfaces();
         let engine = session.borrow_mut();
         let bridge = Rc::new(bridge(11));
-        crate::app::webview_sync::key_release::publish_key_holder(
+        crate::app::webview::webview_sync::key_release::publish_key_holder(
             &mut state,
             engine.core,
             &bridge,

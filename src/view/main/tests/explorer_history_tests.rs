@@ -1,6 +1,6 @@
 use super::*;
-use crate::app::explorer_files::history::{Entry, Source, UndoOf};
-use crate::app::explorer_files::job::UndoStep;
+use crate::app::files::explorer_files::history::{Entry, Source, UndoOf};
+use crate::app::files::explorer_files::job::UndoStep;
 use std::path::PathBuf;
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -173,10 +173,10 @@ fn user() -> crate::intent::IntentOrigin {
 }
 
 fn report(
-    kind: crate::app::explorer_files::job::OpKind,
+    kind: crate::app::files::explorer_files::job::OpKind,
     undo: Vec<UndoStep>,
-) -> crate::app::explorer_files::job::Report {
-    crate::app::explorer_files::job::Report {
+) -> crate::app::files::explorer_files::job::Report {
+    crate::app::files::explorer_files::job::Report {
         kind,
         dest: None,
         total: undo.len().max(1),
@@ -194,8 +194,8 @@ fn report(
 }
 
 fn record(state: &mut crate::state::MainViewState, sid: u32, entry: Entry) {
-    use crate::app::explorer_files::history::Recorded;
-    use crate::app::explorer_files::job::OpKind;
+    use crate::app::files::explorer_files::history::Recorded;
+    use crate::app::files::explorer_files::job::OpKind;
     let report = report(OpKind::Move, entry.undo);
     state
         .explorer_views
@@ -261,8 +261,8 @@ fn a_pick_after_the_history_changed_runs_nothing() {
 /// 이력에 반영할 복사·이동이 기다리는 동안 두 행은 꺼지고 그 이유를 툴팁으로 보인다.
 #[test]
 fn rows_are_disabled_while_a_copy_or_move_waits() {
-    use crate::app::explorer_files::history::Recorded;
-    use crate::app::explorer_files::job::OpKind;
+    use crate::app::files::explorer_files::history::Recorded;
+    use crate::app::files::explorer_files::job::OpKind;
     let dir = tempfile::tempdir().unwrap();
     let (mut state, engine, sid) = explorer_state(dir.path());
     record(
@@ -281,7 +281,7 @@ fn rows_are_disabled_while_a_copy_or_move_waits() {
     state.request_explorer_file_direct(
         &engine.read(),
         sid,
-        crate::app::explorer_files::Operation::Paste {
+        crate::app::files::explorer_files::Operation::Paste {
             paths: vec![dir.path().join_local("b")],
             destination: dir.path().join_local("dest"),
             cut: false,
@@ -304,8 +304,8 @@ fn rows_are_disabled_while_a_copy_or_move_waits() {
 /// 되돌린 뒤 원본이 없어진 다시 실행 행은 꺼지고 이유를 툴팁으로 보인다.
 #[test]
 fn a_stale_redo_row_is_disabled_with_the_reason_as_its_tooltip() {
-    use crate::app::explorer_files::history::Recorded;
-    use crate::app::explorer_files::job::OpKind;
+    use crate::app::files::explorer_files::history::Recorded;
+    use crate::app::files::explorer_files::job::OpKind;
     let dir = tempfile::tempdir().unwrap();
     let (mut state, _engine, sid) = explorer_state(dir.path());
     let original = dir.path().join_local("orig");

@@ -129,7 +129,7 @@ fn drain_with(
 pub(crate) fn drain_pending_host_events(core: &AppServices, engine: &mut EngineMut<'_>) {
     // 닫힌 surface 가 세션이었으면 그 사용량을 예산 장부에서 뺀다.
     for closed in engine.runtime.pending_lifecycle_events.drain(..) {
-        crate::app::session_budget::closed(core, closed.surface_id);
+        crate::app::settings::session_budget::closed(core, closed.surface_id);
     }
     for event in engine.take_pending_host_events() {
         if let crate::state::PendingHostEvent::HookFired {
@@ -301,12 +301,12 @@ fn apply_settings(
     core: &mut AppServices,
     engine: &mut EngineMut<'_>,
     new_settings: tasty_settings::Settings,
-    done: Option<crate::app::settings_change::SettingsDone>,
+    done: Option<crate::app::settings::settings_change::SettingsDone>,
 ) {
-    crate::app::task_report::apply(core, &new_settings);
-    crate::app::budget_settings::apply(core, &new_settings);
-    crate::app::anomaly_settings::apply(core, &new_settings);
-    crate::app::attach_heartbeat::apply(core, &new_settings);
+    crate::app::settings::task_report::apply(core, &new_settings);
+    crate::app::settings::budget_settings::apply(core, &new_settings);
+    crate::app::settings::anomaly_settings::apply(core, &new_settings);
+    crate::app::attach::attach_heartbeat::apply(core, &new_settings);
     core.settings_saves_mut()
         .seed_plugin_baseline(&engine.runtime.settings.plugin_settings);
     engine.runtime.settings = new_settings.clone();
@@ -318,17 +318,19 @@ fn apply_settings(
 /// 끝난 설정 저장의 결과를 기다리는 요청에 돌려준다. 헤드리스 루프가 회차마다 부른다.
 pub(crate) fn settle_settings_saves(core: &mut AppServices) {
     for settled in core.take_settled_settings() {
-        let crate::app::file_writer::SaveReply {
+        let crate::app::files::file_writer::SaveReply {
             origin: _origin,
             done,
             settings,
         } = settled.reply;
         if let Some(done) = done {
-            done.finish(crate::app::settings_change::SettingsOutcome::Applied {
-                changed: true,
-                saved: settled.saved,
-                settings,
-            });
+            done.finish(
+                crate::app::settings::settings_change::SettingsOutcome::Applied {
+                    changed: true,
+                    saved: settled.saved,
+                    settings,
+                },
+            );
         }
     }
 }

@@ -73,7 +73,7 @@ impl MainView {
             self.state.request_explorer_file(
                 engine,
                 surface_id,
-                crate::app::explorer_files::Operation::Reveal(target),
+                crate::app::files::explorer_files::Operation::Reveal(target),
                 crate::intent::IntentOrigin::User {
                     source: crate::intent::UserSource::ContextMenu,
                 },

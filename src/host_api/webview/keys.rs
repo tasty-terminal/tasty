@@ -1816,12 +1816,14 @@ mod tests {
         bridge.set_policy(edit_policy(&[(WebViewEditAction::Paste, &["alt+v"])]));
         bridge.set_key_holder(Some(11));
         bridge.note_press(12);
-        assert!(crate::app::webview_keys::consume_native_focus_requests(
-            &mut state,
-            engine.core,
-            &bridge,
-            &|_| true
-        ));
+        assert!(
+            crate::app::webview::webview_keys::consume_native_focus_requests(
+                &mut state,
+                engine.core,
+                &bridge,
+                &|_| true
+            )
+        );
         let phys = unknown_physical();
         assert!(!bridge.blocks_edit_key(12, &ch("v"), &phys, alt_mod()));
         assert!(bridge.blocks_edit_key(11, &ch("v"), &phys, alt_mod()));
@@ -1859,7 +1861,7 @@ mod tests {
                     bridge.note_focus(sid);
                 }
             }
-            crate::app::webview_keys::consume_native_focus_requests(
+            crate::app::webview::webview_keys::consume_native_focus_requests(
                 &mut state,
                 engine.core,
                 &bridge,
@@ -1889,7 +1891,7 @@ mod tests {
         assert_eq!(state.focus_node(engine.core), FocusNode::HtmlAddress(11));
         let bridge = paste_bridge(11);
         bridge.note_focus(12);
-        crate::app::webview_keys::consume_native_focus_requests(
+        crate::app::webview::webview_keys::consume_native_focus_requests(
             &mut state,
             engine.core,
             &bridge,
@@ -1901,7 +1903,7 @@ mod tests {
             "대조: 포커스 획득은 주소 띠를 놓지 않는다"
         );
         bridge.note_press(12);
-        crate::app::webview_keys::consume_native_focus_requests(
+        crate::app::webview::webview_keys::consume_native_focus_requests(
             &mut state,
             engine.core,
             &bridge,
@@ -1938,7 +1940,7 @@ mod tests {
         state.html_address.set_focused_for_test(11);
         let bridge = paste_bridge(11);
         bridge.note_press(12);
-        crate::app::webview_keys::consume_native_focus_requests(
+        crate::app::webview::webview_keys::consume_native_focus_requests(
             &mut state,
             engine.core,
             &bridge,
@@ -1965,9 +1967,12 @@ mod tests {
         fn press(state: &mut crate::state::MainViewState, core: &crate::core::CoreState, sid: u32) {
             let bridge = paste_bridge(11);
             bridge.note_press(sid);
-            crate::app::webview_keys::consume_native_focus_requests(state, core, &bridge, &|_| {
-                true
-            });
+            crate::app::webview::webview_keys::consume_native_focus_requests(
+                state,
+                core,
+                &bridge,
+                &|_| true,
+            );
         }
         // 장면 1
         let (mut state, mut session) = two_surfaces();
@@ -2062,7 +2067,7 @@ mod tests {
                 None => {}
             },
             || {
-                crate::app::webview_keys::consume_native_focus_requests(
+                crate::app::webview::webview_keys::consume_native_focus_requests(
                     state,
                     core,
                     bridge,

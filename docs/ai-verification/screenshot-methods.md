@@ -281,7 +281,7 @@ activate 없이 절대 좌표로 `mousemove` 한 뒤 `click` 하면 그대로 �
 옮기면 실패를 오진하게 된다.) 반대로 WM 이 있는 데스크톱 세션(xrdp GNOME 등)에서는 `xdotool windowactivate --sync <wid>` 로 창을 활성화한 뒤 `mousemove`·`click` 한다. 활성화 없이 보낸 이벤트는 winit 에 닿지 않았다.
 
 **4. 캡처 전에 포인터를 한 번 움직여 재렌더를 유발한다.** 부팅 동안에는 `about_to_wait` 가
-`WaitUntil(+16ms)` 로 스스로 프레임을 돌리지만(`src/app/boot_machine.rs`), **부팅이 끝나면
+`WaitUntil(+16ms)` 로 스스로 프레임을 돌리지만(`src/app/startup/boot_machine.rs`), **부팅이 끝나면
 재렌더는 이벤트 구동**이 된다 — 입력이나 PTY 출력 같은 무언가가 `request_redraw` 를 부를
 때만 다시 그린다. WM 이 없는 Xvfb 에는 그 이벤트를 만들어 줄 주체가 없어 **마지막으로
 그려진 프레임이 그대로 남는다.** 그 상태로 캡처하면 그 뒤에 바뀐 화면을 못 보고, 남아 있는

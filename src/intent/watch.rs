@@ -17,7 +17,7 @@ pub fn observe(intent: &DispatchedIntent) {
 #[cfg(test)]
 mod tests {
     use crate::app::command::{DomainIntent, SendPayload};
-    use crate::app::settings_change::test_support::capture_logs;
+    use crate::app::settings::settings_change::test_support::capture_logs;
 
     /// 터미널에 친 문자는 비밀번호일 수 있다. 로그에는 종류와 대상과 길이만 남는다.
     #[test]

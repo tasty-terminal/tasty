@@ -114,7 +114,7 @@ mirror 워크스페이스의 새 탭·pane 분할·surface 분할·convert 는 �
 |------|------|----|
 | client → wire (GUI) | `src/app/services/impl_mirror.rs` (`App::mirror_forward_op` → `build_mirror_forward_op`) | 새 탭·pane 분할은 intent 의 `cwd_source`(입력 때 정한 원본)를 `inherit_cwd` 에 싣는다. 그 surface 가 사라졌으면 `"none"` 이다. 원본이 없는 요청만 요청을 낸 창의 View 선택으로 원본을 정한다. intent 에 **명시된** cwd 만 `StructuralOp::ConvertSurface.cwd`(경로 문자열) 로 싣는다. mirror surface 에서 carry 한 cwd 는 원격 출처(§3-2)라 로컬 carry 헬퍼가 `None` 을 돌려주므로 싣지 않는다 — 실제 기준은 서버가 자기 PTY에서 읽은 값이며 클라이언트 값은 그 사본이다 |
 | client → wire (IPC·CLI) | `src/app/journal/commands/forwarding.rs` (`local_op`) | mirror pane 을 지목한 `tab.create`·`split` 등은 그 pane 에서 client View 가 선택한 탭의 선택 surface 를 싣는다(로컬 요청과 같은 규칙) |
-| 로컬 → 원격 ID | `src/app/attach_client/forward.rs` (`remote_structural_op`) | 고른 로컬 mirror surface 를 같은 세션 매핑으로 원격 ID 로 바꾼다. 매핑이 없으면 보내지 않고 요청을 실패로 끝낸다. 필드 없음으로 바꿔 보내지 않는다 |
+| 로컬 → 원격 ID | `src/app/attach/attach_client/forward.rs` (`remote_structural_op`) | 고른 로컬 mirror surface 를 같은 세션 매핑으로 원격 ID 로 바꾼다. 매핑이 없으면 보내지 않고 요청을 실패로 끝낸다. 필드 없음으로 바꿔 보내지 않는다 |
 | 원격 실행 | `src/app/journal/commands/inbound.rs`와 `src/app/journal/commands/create_spec.rs` (원 요청 해석) | `inherit_cwd` 를 검증한 뒤 상속 원본을 정하고, **실제 원격 PTY** 기준(OSC 7 캐시 → Linux `/proc`·macOS `proc_pidinfo`) cwd 를 직접 판정한다 |
 | 관측 push (server → client) | `EngineMut::forward_surface_cwd` → `StreamControl::Cwd` → client `mirror_surface_cwd` 맵 | 서버가 1Hz 로 점유 surface 의 cwd 를 자기 트리에서 계산해 값이 바뀐 것만 holder 에 보낸다. 실행이 아니라 **관측**이다([원격 attach (Remote attach)](../../features/remote-attach/index.md)) |
 

@@ -81,7 +81,8 @@ fn a_plugin_that_disconnects_after_the_halt_leaves_the_screen() {
         if opened.is_some() || !matches!(event, winit::event::Event::Resumed) {
             return;
         }
-        let window = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+        let window =
+            crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
         let popup = json!({
             "popup_id": "tab",
             "decl": {"scope_kind": "tab", "size": {"width": 10, "height": 10}}
@@ -177,10 +178,12 @@ fn a_plugin_disabled_during_the_halt_keeps_its_window() {
         if opened.is_some() || !matches!(event, winit::event::Event::Resumed) {
             return;
         }
-        let main = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+        let main =
+            crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
         let (state, session) = crate::state::tests::test_state();
         app.engines.park_for_test(state, session);
-        let window = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+        let window =
+            crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
         opened = Some((main, window));
     });
     let (main, window) = opened.expect("the event loop never resumed");

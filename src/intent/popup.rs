@@ -180,7 +180,7 @@ fn enqueue_zoom(
             def.rendering == crate::runtime::surface_registry::RegisteredRendering::Webview
         });
     let zoom = webview.then(|| {
-        crate::app::webview_sync::resolve_webview_settings(&current, target.surface_id())
+        crate::app::webview::webview_sync::resolve_webview_settings(&current, target.surface_id())
             .zoom_percent
     });
     engine.enqueue_host_event(crate::state::PendingHostEvent::SurfaceZoomRequested {

@@ -80,7 +80,7 @@ fn a_plugin_call_resumed_from_the_request_gate_reaches_the_redraw_decision() {
     }))
     .expect("request");
     app.gate_queue.park(
-        crate::app::request_gate::Gated::Plugin {
+        crate::app::requests_in::request_gate::Gated::Plugin {
             call,
             request,
             progress: Default::default(),

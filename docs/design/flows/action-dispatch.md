@@ -86,7 +86,7 @@ GUI의 `App::dispatch_pending_intents`는 창과 parked state의 큐를 처리�
 
 Domain 처리는 App 전체를 대여하므로 state별 처리 뒤로 분리한다. 큐를 `mem::take`로 꺼낸 뒤 순회하며, 처리 중 새로 등록한 Intent는 재진입을 피하기 위해 다음 프레임에 처리한다. journal admission·완료 오류는 원 요청의 engine 및 View binding을 확인해 표시한다. 그래서 사용자 메뉴에서 고른 mirror 차단 이동도 차단 toast를 띄운다.
 
-그리는 중인 창은 `App::redraw_main_window`(`src/app/view_frame.rs`)의 세 지점에서 그 창의 큐를 한 번 더 비운다. 실행 요청은 두 타입으로 나뉜다. 프레임 단계 효과는 `Intent::Frame(FrameEffect)`(`src/app/frame_effect.rs`)이고, 그 밖의 실행 요청은 일반 명령 `Intent::Engine(EngineAction)`(`src/app/engine_action.rs`)이다. 효과의 단계는 `FrameEffect`의 변종이 정한다.
+그리는 중인 창은 `App::redraw_main_window`(`src/app/frame/view_frame.rs`)의 세 지점에서 그 창의 큐를 한 번 더 비운다. 실행 요청은 두 타입으로 나뉜다. 프레임 단계 효과는 `Intent::Frame(FrameEffect)`(`src/app/frame/frame_effect.rs`)이고, 그 밖의 실행 요청은 일반 명령 `Intent::Engine(EngineAction)`(`src/app/engine_action.rs`)이다. 효과의 단계는 `FrameEffect`의 변종이 정한다.
 
 | drain 지점 | 단계 | 이 단계의 효과 | 다음 단계보다 먼저 적용하는 이유 |
 |---|---|---|---|

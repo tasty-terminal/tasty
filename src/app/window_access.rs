@@ -559,7 +559,7 @@ fn any_engine_has_workspace<'a>(
     workspace_id: u32,
 ) -> bool {
     main.any(|e| e.has_workspace(workspace_id))
-        || super::attach_client::find_parked_with_workspace(parked, workspace_id).is_some()
+        || super::attach::attach_client::find_parked_with_workspace(parked, workspace_id).is_some()
 }
 
 /// 모든 engine의 슬롯을 모은다. 창·parked·임시 engine을 [`EngineScan::all`]로 한 번씩 본다.

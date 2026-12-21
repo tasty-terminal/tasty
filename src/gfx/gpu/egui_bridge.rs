@@ -113,7 +113,7 @@ impl GpuState {
         pane_rects: &[(u32, PhysicalRect)],
         dividers: &[PhysicalRect],
         terminal_rect: PhysicalRect,
-        plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
+        plugin_manager: Option<crate::app::plugins::plugin_display::PluginDisplay<'_>>,
         decoded_bodies: &[u64],
     ) -> egui::FullOutput {
         self.egui_ctx.options_mut(|o| {

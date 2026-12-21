@@ -141,8 +141,8 @@ impl ExportFailReason {
 
 /// 서브탭 상태 — `SettingsUiState` 가 소유한다.
 pub struct ImportExportState {
-    pending_files: Vec<crate::app::settings_files::SettingsFileRequest>,
-    export_observation: crate::app::settings_files::export::Observation,
+    pending_files: Vec<crate::app::settings::settings_files::SettingsFileRequest>,
+    export_observation: crate::app::settings::settings_files::export::Observation,
     preview: Option<Preview>,
     failure: Option<Failure>,
     /// 내보내기 실패 — 떠 있는 동안 Export 버튼이 꺼진다.
@@ -178,22 +178,25 @@ impl Default for ImportExportState {
 impl ImportExportState {
     pub(crate) fn take_file_requests(
         &mut self,
-    ) -> Vec<crate::app::settings_files::SettingsFileRequest> {
+    ) -> Vec<crate::app::settings::settings_files::SettingsFileRequest> {
         std::mem::take(&mut self.pending_files)
     }
 
     pub(crate) fn accept_file_result(
         &mut self,
-        result: crate::app::settings_files::SettingsFileResult,
+        result: crate::app::settings::settings_files::SettingsFileResult,
     ) {
         match result {
-            crate::app::settings_files::SettingsFileResult::Export {
-                result, observer, ..
+            crate::app::settings::settings_files::SettingsFileResult::Export {
+                result,
+                observer,
+                ..
             } => self.accept_export(&observer, result),
-            crate::app::settings_files::SettingsFileResult::ExportTransport { error, observer } => {
-                self.accept_export(&observer, Err(error))
-            }
-            crate::app::settings_files::SettingsFileResult::Import { path, result } => {
+            crate::app::settings::settings_files::SettingsFileResult::ExportTransport {
+                error,
+                observer,
+            } => self.accept_export(&observer, Err(error)),
+            crate::app::settings::settings_files::SettingsFileResult::Import { path, result } => {
                 self.finish_import(&path, result);
             }
         }
@@ -202,19 +205,19 @@ impl ImportExportState {
     fn accept_export(
         &mut self,
         observer: &std::sync::Weak<()>,
-        result: Result<(), crate::app::settings_files::export::ExportError>,
+        result: Result<(), crate::app::settings::settings_files::export::ExportError>,
     ) {
         if let Some(path) = self.export_observation.finish(observer) {
             self.finish_export(
                 &path,
                 result.map_err(|error| match error {
-                    crate::app::settings_files::export::ExportError::Io(error) => {
+                    crate::app::settings::settings_files::export::ExportError::Io(error) => {
                         ExportFailReason::of_io(&error)
                     }
-                    crate::app::settings_files::export::ExportError::Refused(message) => {
+                    crate::app::settings::settings_files::export::ExportError::Refused(message) => {
                         ExportFailReason::Unknown(message)
                     }
-                    crate::app::settings_files::export::ExportError::Unknown => {
+                    crate::app::settings::settings_files::export::ExportError::Unknown => {
                         ExportFailReason::OutcomeUnknown
                     }
                 }),
@@ -247,12 +250,13 @@ impl ImportExportState {
                 };
                 self.export_failure = None;
                 self.toast = None;
-                self.pending_files
-                    .push(crate::app::settings_files::SettingsFileRequest::Export {
+                self.pending_files.push(
+                    crate::app::settings::settings_files::SettingsFileRequest::Export {
                         path: path.to_path_buf(),
                         text,
                         observer,
-                    })
+                    },
+                )
             }
             Err(error) => {
                 self.export_observation.clear();
@@ -303,8 +307,8 @@ impl ImportExportState {
     ) {
         self.preview = None;
         self.failure = None;
-        self.pending_files
-            .push(crate::app::settings_files::SettingsFileRequest::Import {
+        self.pending_files.push(
+            crate::app::settings::settings_files::SettingsFileRequest::Import {
                 path: path.to_path_buf(),
                 plugins: ctx.installed_plugin_ids.clone(),
                 scripts: settings
@@ -312,7 +316,8 @@ impl ImportExportState {
                     .iter()
                     .map(|script| script.id.clone())
                     .collect(),
-            });
+            },
+        );
     }
 
     fn finish_import(&mut self, path: &Path, result: Result<DecodedBundle, Option<usize>>) {
@@ -614,19 +619,23 @@ mod tests {
             &PluginBundleContext::default(),
             &PluginShortcutDraft::new(),
         );
-        let crate::app::settings_files::SettingsFileRequest::Export { observer, .. } =
+        let crate::app::settings::settings_files::SettingsFileRequest::Export { observer, .. } =
             state.take_file_requests().pop().unwrap()
         else {
             panic!("export")
         };
         assert!(state.toast.is_none());
-        state.accept_file_result(crate::app::settings_files::SettingsFileResult::Export {
-            path: path.clone(),
-            observer,
-            result: Err(crate::app::settings_files::export::ExportError::Io(
-                std::io::Error::from(std::io::ErrorKind::PermissionDenied),
-            )),
-        });
+        state.accept_file_result(
+            crate::app::settings::settings_files::SettingsFileResult::Export {
+                path: path.clone(),
+                observer,
+                result: Err(
+                    crate::app::settings::settings_files::export::ExportError::Io(
+                        std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+                    ),
+                ),
+            },
+        );
         assert!(matches!(
             state.export_failure.as_ref().unwrap().reason,
             ExportFailReason::PermissionDenied
@@ -638,16 +647,18 @@ mod tests {
             &PluginBundleContext::default(),
             &PluginShortcutDraft::new(),
         );
-        let crate::app::settings_files::SettingsFileRequest::Export { observer, .. } =
+        let crate::app::settings::settings_files::SettingsFileRequest::Export { observer, .. } =
             state.take_file_requests().pop().unwrap()
         else {
             panic!("retry")
         };
-        state.accept_file_result(crate::app::settings_files::SettingsFileResult::Export {
-            path,
-            observer,
-            result: Ok(()),
-        });
+        state.accept_file_result(
+            crate::app::settings::settings_files::SettingsFileResult::Export {
+                path,
+                observer,
+                result: Ok(()),
+            },
+        );
         assert!(state.export_failure.is_none());
         assert!(state.take_toast().is_some());
     }

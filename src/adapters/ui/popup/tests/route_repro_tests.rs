@@ -81,7 +81,7 @@ pub(super) fn plugin_frame(
             ctx,
             state,
             engine,
-            Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(&layout()),
         );
     }));
@@ -427,7 +427,7 @@ pub(super) fn window_frame_with_find(
             ctx,
             state,
             engine,
-            Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(&layout()),
         );
     }));

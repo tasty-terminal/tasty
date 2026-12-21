@@ -103,7 +103,7 @@ macOS·Linux에는 이 Windows 전용 처리를 적용하지 않는다.
 - 기본 화면에서 높이를 줄이면 커서 아래 빈 행을 먼저 버리고, 모자라면 맨 위 행을 기록으로 보낸다. 이렇게 보낸 행만 나중에 높이가 늘 때 화면 위로 되돌린다. 줄바꿈은 다시 계산하지 않는다. 폭이 줄면 각 행에서 잘린 칸을 그 칸이 있던 열과 함께 보관했다가, 폭이 다시 늘 때 원래 열에 다시 쓴다. 새 폭에 들어가는 만큼만 칸 너비로 세어 쓰므로 넓은 글자가 오른쪽 끝을 넘지 않는다. 폭과 높이가 함께 바뀌면 되돌리는 행은 새 폭 안의 칸만 쓰고, 남는 칸은 같은 방식으로 보관한다. 오른쪽 끝에 걸친 넓은 글자는 반으로 자르지 않고 그 글자의 열부터 통째로 보관한다. 되돌린 행 끝의 기본 속성 공백은 다시 쓰지 않으며, 프로그램이 출력한 다른 공백 문자(NBSP, 전각 공백)는 그대로 둔다. 높이를 줄여 행을 기록으로 보낼 때는 화면에 보이던 칸만 기록에 넣고, 그 행에 보관한 칸은 버린다.
 - child의 kill·wait 소유자는 Pty 하나다. standalone에서 surface로 adopt해도 바뀌지 않으며 정상 Drop의 Unix 신호 전달 뒤 유예·회수는 메인 루프 밖에서 수행한다. reader/writer 준비가 실패해도 이미 생성한 child는 같은 owner가 정리한다.
 - EngineSession의 기존 TerminalStore는 한 항목에 Terminal과 Option<Pty>를 함께 보관한다. Terminal 자체에는 child/master가 없다. 내용 조회는 Terminal만 빌리고 PID·OS cwd·resize는 Pty를 명시적으로 조회한다.
-- resource generation은 현재 프로세스의 연결 신원으로 ContentEpoch와 독립이다. adopt는 세대를 유지하고 respawn은 교체한다. 로컬 Pty의 늦은 reader output·프로토콜 응답·resize 및 종료/제목/cwd 후속 요청은 현재 binding을 확인한다. journal에 저장되는 surface의 `activation_generation`과는 별개의 값이며, attach 준비 대기(`src/app/attach_activation.rs`)는 두 값이 모두 그대로인지 확인한다. mirror 입력과 응답은 attach 연결마다 따로 있는 송신 큐로 전달한다. 재연결하면 mirror를 새 연결의 큐에 다시 묶고 이전 연결의 큐는 폐기하므로, 이전 큐에 남은 바이트는 새 연결로 보내지 않는다.
+- resource generation은 현재 프로세스의 연결 신원으로 ContentEpoch와 독립이다. adopt는 세대를 유지하고 respawn은 교체한다. 로컬 Pty의 늦은 reader output·프로토콜 응답·resize 및 종료/제목/cwd 후속 요청은 현재 binding을 확인한다. journal에 저장되는 surface의 `activation_generation`과는 별개의 값이며, attach 준비 대기(`src/app/attach/attach_activation.rs`)는 두 값이 모두 그대로인지 확인한다. mirror 입력과 응답은 attach 연결마다 따로 있는 송신 큐로 전달한다. 재연결하면 mirror를 새 연결의 큐에 다시 묶고 이전 연결의 큐는 폐기하므로, 이전 큐에 남은 바이트는 새 연결로 보내지 않는다.
 
 ### 표시 위치의 소유와 읽기
 

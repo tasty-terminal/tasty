@@ -66,7 +66,9 @@ impl JournalApplication {
                         ticket,
                         JsonRpcResponse::invalid_params(
                             serde_json::Value::Null,
-                            crate::app::request_owner::unavailable_engine_message(request),
+                            crate::app::requests_in::request_owner::unavailable_engine_message(
+                                request,
+                            ),
                         ),
                     );
                 }
@@ -91,7 +93,7 @@ impl JournalApplication {
                 ticket,
                 JsonRpcResponse::invalid_params(
                     serde_json::Value::Null,
-                    crate::app::request_owner::unavailable_engine_message(request),
+                    crate::app::requests_in::request_owner::unavailable_engine_message(request),
                 ),
             );
             return;

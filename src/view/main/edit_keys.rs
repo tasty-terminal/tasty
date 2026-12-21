@@ -49,7 +49,7 @@ impl MainView {
         &mut self,
         replay: bool,
         taken: bool,
-        bindings: &mut crate::app::plugin_glue::shortcut::WindowPluginBindings,
+        bindings: &mut crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings,
     ) -> bool {
         let owner = self
             .key_bindings
@@ -104,7 +104,7 @@ impl MainView {
 pub(super) struct HeldPopupEdit {
     owner: tasty_model::NodeKey,
     plan: crate::adapters::ui::input::key_level::BindingPlan,
-    commands: crate::app::plugin_glue::shortcut::WindowPluginBindings,
+    commands: crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings,
 }
 
 struct WindowEditor<'a, 'engine> {

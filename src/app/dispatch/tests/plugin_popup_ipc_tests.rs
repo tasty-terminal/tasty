@@ -278,7 +278,9 @@ mod app_level {
                         || std::time::Instant::now() < deadline)
                 {
                     tasty_utils::time::sleep(std::time::Duration::from_millis(1));
-                    app.advance_request_gates(&mut crate::app::ipc::StepTally::default());
+                    app.advance_request_gates(
+                        &mut crate::app::requests_in::ipc::StepTally::default(),
+                    );
                 }
                 app.gate_queue.is_empty()
             }),
@@ -288,7 +290,7 @@ mod app_level {
 
     #[test]
     fn a_parked_plugin_gate_replies_before_the_native_wait_ends() {
-        use crate::app::request_gate::Gated;
+        use crate::app::requests_in::request_gate::Gated;
         use std::time::{Duration, Instant};
         if crate::test_support::rerun_alone(
             module_path!(),
@@ -419,7 +421,7 @@ mod app_level {
         for call in manager.take_pending_plugin_calls() {
             let request = App::plugin_call_request(&call);
             app.gate_queue.park(
-                crate::app::request_gate::Gated::Plugin {
+                crate::app::requests_in::request_gate::Gated::Plugin {
                     call,
                     request,
                     progress: Default::default(),
@@ -447,7 +449,7 @@ mod app_level {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         let request = serde_json::from_value(request).expect("request");
         app.gate_queue.park(
-            crate::app::request_gate::Gated::Ipc {
+            crate::app::requests_in::request_gate::Gated::Ipc {
                 cmd: crate::ipc::server::IpcCommand::new(request, tx),
                 progress: Default::default(),
             },
@@ -679,7 +681,8 @@ mod app_level {
                 return;
             }
             ran = true;
-            let window = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+            let window =
+                crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
             app.plugin_manager
                 .as_mut()
                 .unwrap()
@@ -733,7 +736,8 @@ mod app_level {
             );
             let (state, session) = crate::state::tests::test_state();
             app.engines.park_for_test(state, session);
-            let other = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+            let other =
+                crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
             let manager = app.plugin_manager.as_mut().unwrap();
             manager.invalidate_banner_for_test(ids[0]);
             manager.invalidate_banner_for_test(u64::MAX);
@@ -793,7 +797,7 @@ mod app_level {
             if ran || !matches!(event, winit::event::Event::Resumed) {
                 return;
             }
-            let window = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+            let window = crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
             // Pane 10 has tabs 101 and 102. Explicitly select 101 before opening on 102.
             {
                 let engine = app.engines.window_engine(window).unwrap();

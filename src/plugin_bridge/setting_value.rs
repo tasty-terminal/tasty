@@ -1,7 +1,7 @@
 //! 저장된 플러그인 설정 값(`PluginSettingValue`)과 매니페스트 크레이트의 중립 값 꼴(`SettingValue`) 사이를 옮긴다.
 //! 규칙 없이 꼴만 바꾼다. 정수는 실수를 거치지 않는다. 설정 창의 관계 표시와 Save 판정이 저장값을 관계
 //! 판정(`tasty_plugin_manifest::judge_relations`)에 넘길 때, 플러그인 실행 시점 맞춤
-//! (`crate::app::plugin_settings_conform`)이 저장값을 맞춤 규칙에 넘기고 맞춘 값을 다시 저장 꼴로 쓸 때 쓴다.
+//! (`crate::app::plugins::plugin_settings_conform`)이 저장값을 맞춤 규칙에 넘기고 맞춘 값을 다시 저장 꼴로 쓸 때 쓴다.
 
 use std::collections::BTreeMap;
 

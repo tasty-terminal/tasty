@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::settings_edit::apply_registry_edit;
+use crate::app::settings::settings_edit::apply_registry_edit;
 use std::sync::Arc;
 
 type Reg = Arc<tasty_file_handler::FileHandlerRegistry>;

@@ -29,7 +29,7 @@ use tasty_model::{ExplorerPanel, ExplorerTabId, SortColumn, SortDir, SurfaceId};
 
 use super::type_ahead::TypeAhead;
 
-use crate::app::local_reads::StampedListing;
+use crate::app::files::local_reads::StampedListing;
 use crate::core::fs_list::sort_entries;
 pub(crate) use crate::core::fs_list::{DirEntryInfo, human_size};
 use crate::i18n::t;
@@ -82,8 +82,8 @@ pub struct ExplorerView {
     pub(super) path_index: std::cell::RefCell<path_index::PathIndex>,
     /// `entries` 가 어떤 디렉토리/정렬 기준으로 로드됐는지 (변화 감지용).
     pub(super) loaded: Option<(PathBuf, SortColumn, SortDir)>,
-    local_query: Option<crate::app::local_reads::Query<StampedListing>>,
-    tree_queries: HashMap<PathBuf, crate::app::local_reads::Query<StampedListing>>,
+    local_query: Option<crate::app::files::local_reads::Query<StampedListing>>,
+    tree_queries: HashMap<PathBuf, crate::app::files::local_reads::Query<StampedListing>>,
     /// 로드 결과 상태.
     pub state: LoadState,
     /// 선택된 엔트리 경로 집합.
@@ -150,7 +150,7 @@ pub struct ExplorerView {
     pub(super) reveal_in: Option<(PathBuf, bool)>,
     /// 지금 보는 로컬 폴더에 쓸 수 있는가. 확인한 폴더와 함께 둔다.
     writable: Option<(PathBuf, bool)>,
-    writable_query: Option<(PathBuf, crate::app::local_reads::Query<bool>)>,
+    writable_query: Option<(PathBuf, crate::app::files::local_reads::Query<bool>)>,
     /// 열려 있는 Find 바.
     pub(crate) find: Option<super::find::FindState>,
     /// 이 칸이 요청한 파일 작업의 진행·대기열·결과 표시.
@@ -185,7 +185,7 @@ fn tree_dirs(dirs: impl Iterator<Item = DirEntryInfo>) -> Vec<DirEntryInfo> {
 impl ExplorerView {
     pub(super) fn poll_local_reads(
         &mut self,
-        owner: &mut crate::app::local_reads::ReadRequests,
+        owner: &mut crate::app::files::local_reads::ReadRequests,
     ) -> bool {
         // 확인 결과가 건 다시 읽기를 아래에서 같은 차례에 worker 로 넘긴다.
         self.poll_external_result(owner);
@@ -197,7 +197,7 @@ impl ExplorerView {
     }
 
     /// 지금 탭 몫의 목록·쓰기 확인·검색·트리 읽기 결과를 거둔다. 보관한 탭에도 같은 것을 쓴다.
-    fn poll_tab_reads(&mut self, owner: &mut crate::app::local_reads::ReadRequests) -> bool {
+    fn poll_tab_reads(&mut self, owner: &mut crate::app::files::local_reads::ReadRequests) -> bool {
         let mut changed = false;
         if let Some(result) = self
             .local_query
@@ -230,7 +230,7 @@ impl ExplorerView {
                         self.existing_ancestor = error
                             .get_ref()
                             .and_then(|e| {
-                                e.downcast_ref::<crate::app::local_reads::MissingFolder>()
+                                e.downcast_ref::<crate::app::files::local_reads::MissingFolder>()
                             })
                             .and_then(|m| m.existing_ancestor.clone());
                         self.state = if error.kind() == std::io::ErrorKind::PermissionDenied {
@@ -615,10 +615,12 @@ impl ExplorerView {
             self.clear_selection();
         }
         self.existing_ancestor = None;
-        self.local_query = Some(crate::app::local_reads::stamped_directory(tab.root.clone()));
+        self.local_query = Some(crate::app::files::local_reads::stamped_directory(
+            tab.root.clone(),
+        ));
         self.writable_query = Some((
             tab.root.clone(),
-            crate::app::local_reads::writable(tab.root.clone()),
+            crate::app::files::local_reads::writable(tab.root.clone()),
         ));
         self.set_entries(Vec::new());
         self.state = LoadState::Loading;
@@ -635,12 +637,12 @@ impl ExplorerView {
     /// 높이가 줄어 트리 스크롤이 맨 위로 돌아가고, 목록을 비우면 목록 스크롤이 맨 위로 간다.
     fn refresh_keeping_list(&mut self, root: &Path) {
         self.reset_type_ahead();
-        self.local_query = Some(crate::app::local_reads::stamped_directory(
+        self.local_query = Some(crate::app::files::local_reads::stamped_directory(
             root.to_path_buf(),
         ));
         self.writable_query = Some((
             root.to_path_buf(),
-            crate::app::local_reads::writable(root.to_path_buf()),
+            crate::app::files::local_reads::writable(root.to_path_buf()),
         ));
         // 트리의 현재 폴더는 목록 결과가 함께 바꾼다.
         let stale: Vec<PathBuf> = self
@@ -650,7 +652,7 @@ impl ExplorerView {
             .cloned()
             .collect();
         for dir in stale {
-            let query = crate::app::local_reads::stamped_directory(dir.clone());
+            let query = crate::app::files::local_reads::stamped_directory(dir.clone());
             self.tree_queries.insert(dir, query);
         }
     }
@@ -905,9 +907,9 @@ impl ExplorerView {
             return;
         }
         if !self.tree_children.contains_key(dir) && self.tree_queries.len() < 32 {
-            self.tree_queries
-                .entry(dir.to_owned())
-                .or_insert_with(|| crate::app::local_reads::stamped_directory(dir.to_owned()));
+            self.tree_queries.entry(dir.to_owned()).or_insert_with(|| {
+                crate::app::files::local_reads::stamped_directory(dir.to_owned())
+            });
             self.tree_children.insert(dir.to_owned(), Vec::new());
         }
     }
@@ -1002,7 +1004,7 @@ impl ExplorerViewStore {
     }
     pub(crate) fn poll_local_reads(
         &mut self,
-        owner: &mut crate::app::local_reads::ReadRequests,
+        owner: &mut crate::app::files::local_reads::ReadRequests,
     ) -> bool {
         let mut changed = false;
         for view in self.views.values_mut() {
@@ -1633,7 +1635,7 @@ mod tests {
         }
         let panel = ExplorerPanel::new(1, dir.path().into());
         let mut view = ExplorerView::new();
-        let mut owner = crate::app::local_reads::LocalReads::default();
+        let mut owner = crate::app::files::local_reads::LocalReads::default();
         let mut load = |view: &mut ExplorerView| {
             view.sync(&panel, None);
             owner.drive(|requests| view.poll_local_reads(requests));

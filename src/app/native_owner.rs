@@ -63,7 +63,7 @@ impl DomainWake {
 }
 
 struct Domain {
-    startup: Option<super::boot_machine::BootWork>,
+    startup: Option<super::startup::boot_machine::BootWork>,
     initial_published: bool,
     terminal: terminal::TerminalDelivery,
     journal: Box<JournalApplication>,
@@ -81,7 +81,7 @@ struct Domain {
         crate::ipc::server::IpcCommand,
         crate::ipc::handler::gate::GateProgress,
     )>,
-    gates: super::request_gate::GateQueue,
+    gates: super::requests_in::request_gate::GateQueue,
     blocked: bool,
     plugin_calls_resumed: bool,
     tool_registry_dirty: bool,
@@ -145,11 +145,11 @@ impl Domain {
                     .min()
             })
             .flatten();
-        super::timers::min_deadline(
+        super::ticks::timers::min_deadline(
             self.journal.cleanup_poll_deadline(),
-            super::timers::min_deadline(
+            super::ticks::timers::min_deadline(
                 observing.then(|| self.window_calls.deadline()).flatten(),
-                super::timers::min_deadline(gate, input),
+                super::ticks::timers::min_deadline(gate, input),
             ),
         )
     }
@@ -280,7 +280,7 @@ impl NativeOwner {
                             deadline = domain.startup.as_ref().and_then(|work| {
                                 work.error.is_none().then(|| {
                                     std::time::Instant::now()
-                                        + super::boot_machine::BOOT_FRAME_INTERVAL
+                                        + super::startup::boot_machine::BOOT_FRAME_INTERVAL
                                 })
                             });
                             continue;

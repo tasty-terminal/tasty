@@ -173,8 +173,12 @@ pub(crate) struct PreparedFrame {
 }
 
 struct PluginMeshes {
-    surfaces: Vec<(u32, String, Option<crate::app::plugin_display::MeshFrame>)>,
-    banners: std::collections::HashMap<u64, crate::app::plugin_display::MeshFrame>,
+    surfaces: Vec<(
+        u32,
+        String,
+        Option<crate::app::plugins::plugin_display::MeshFrame>,
+    )>,
+    banners: std::collections::HashMap<u64, crate::app::plugins::plugin_display::MeshFrame>,
 }
 
 pub struct GpuState {
@@ -592,7 +596,7 @@ impl GpuState {
         engine: &EngineRead<'_>,
         window: &Window,
         link_hover: Option<(u32, &tasty_terminal_link::LinkHighlight)>,
-        plugin_manager: Option<crate::app::plugin_display::PluginDisplay<'_>>,
+        plugin_manager: Option<crate::app::plugins::plugin_display::PluginDisplay<'_>>,
     ) -> PreparedFrame {
         let layout_start = std::time::Instant::now();
         let render_start = surface.started;

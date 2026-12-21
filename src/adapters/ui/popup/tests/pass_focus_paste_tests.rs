@@ -286,7 +286,7 @@ fn find_scene() -> FindScene {
     };
     // 첫 그리기가 view 를 만들고 폴더 읽기를 요청한다.
     pass(&mut s, Instant::now());
-    let mut reads = crate::app::local_reads::LocalReads::default();
+    let mut reads = crate::app::files::local_reads::LocalReads::default();
     // 폴더 읽기는 worker 가 한다. 결과가 view 에 들 때까지 기다린다.
     for _ in 0..2000 {
         reads.drive(|requests| s.state.explorer_views.poll_local_reads(requests));

@@ -96,8 +96,8 @@ struct AddHookForm {
 }
 
 impl HookHandlerEditDraft {
-    pub(crate) fn into_edits(self) -> Vec<crate::app::settings_edit::RegistryEdit> {
-        use crate::app::settings_edit::RegistryEdit as E;
+    pub(crate) fn into_edits(self) -> Vec<crate::app::settings::settings_edit::RegistryEdit> {
+        use crate::app::settings::settings_edit::RegistryEdit as E;
         // 되돌리기를 먼저 적용한다. 그 뒤에 남은 편집은 기본값 위에 새 patch 로 얹힌다.
         self.revert
             .into_iter()
@@ -1023,7 +1023,7 @@ mod tests {
 
     #[test]
     fn add_preserves_shell_command_and_priority_in_owner_request() {
-        use crate::app::settings_edit::RegistryEdit;
+        use crate::app::settings::settings_edit::RegistryEdit;
         let edits = shell_add_draft("on-deploy", "~/ops/on-deploy.sh", 30).into_edits();
         assert_eq!(edits.len(), 1);
         let RegistryEdit::UpsertHook(h) = &edits[0] else {
@@ -1040,7 +1040,7 @@ mod tests {
 
     #[test]
     fn toggle_preserves_requested_enabled_state() {
-        use crate::app::settings_edit::RegistryEdit;
+        use crate::app::settings::settings_edit::RegistryEdit;
         let mut draft = HookHandlerEditDraft::default();
         draft
             .enabled
@@ -1054,7 +1054,7 @@ mod tests {
     /// Apply 한 시퀀스는 host 행이라도 같은 id 의 user override 로 저장되고, 출처·우선순위·활성은 건드리지 않는다.
     #[test]
     fn applied_sequence_saves_as_an_ipc_sequence_override() {
-        use crate::app::settings_edit::RegistryEdit;
+        use crate::app::settings::settings_edit::RegistryEdit;
         let calls = parse_sequence("system.info\nnotification.send {\"title\":\"x\"}").unwrap();
         let mut draft = HookHandlerEditDraft::default();
         draft
@@ -1087,7 +1087,7 @@ mod tests {
 
     #[test]
     fn command_edit_does_not_overwrite_priority_or_enabled_state() {
-        use crate::app::settings_edit::RegistryEdit;
+        use crate::app::settings::settings_edit::RegistryEdit;
         let mut draft = HookHandlerEditDraft::default();
         draft
             .cmd_edits
@@ -1106,7 +1106,7 @@ mod tests {
 
     #[test]
     fn remove_preserves_original_handler_id() {
-        use crate::app::settings_edit::RegistryEdit;
+        use crate::app::settings::settings_edit::RegistryEdit;
         let mut draft = HookHandlerEditDraft::default();
         draft.remove.insert(HookHandlerId::new("user/gone"));
         assert!(
@@ -1116,7 +1116,7 @@ mod tests {
 
     #[test]
     fn revert_drops_row_edits_and_saves_before_new_edits() {
-        use crate::app::settings_edit::RegistryEdit;
+        use crate::app::settings::settings_edit::RegistryEdit;
         let id = HookHandlerId::new("host/notify");
         let mut draft = HookHandlerEditDraft::default();
         draft.enabled.insert(id.clone(), false);

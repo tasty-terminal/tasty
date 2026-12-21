@@ -232,7 +232,7 @@ fn scene() -> TwoScene {
     };
     // 첫 그리기가 view 를 만들고 폴더 읽기를 요청한다. 읽기는 worker 가 한다.
     pass(&mut s);
-    let mut reads = crate::app::local_reads::LocalReads::default();
+    let mut reads = crate::app::files::local_reads::LocalReads::default();
     for _ in 0..4000 {
         reads.drive(|requests| s.state.explorer_views.poll_local_reads(requests));
         if !shown(&s, SURFACE_L).is_empty() && !shown(&s, SURFACE_R).is_empty() {

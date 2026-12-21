@@ -1081,7 +1081,7 @@ impl Drop for PlatformWebView {
         drop(self.host_input.take());
         self.key_replay.forget_posted();
         // 앱 종료 중에는 event loop가 끝나 retire의 탐색 완료·타이머가 오지 않으므로 바로 닫는다.
-        if crate::app::shutdown_trace::started_at().is_some() {
+        if crate::app::shutdown::shutdown_trace::started_at().is_some() {
             retire::close_now(self.hwnd, self.controller.clone(), self.surface_id);
             return;
         }

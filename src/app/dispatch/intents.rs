@@ -254,7 +254,7 @@ impl App {
             Ok(transition) => {
                 // 기록은 App이 이미 제출했다. 결과는 메인 루프가 거두므로 popup 수명과 무관하다.
                 transition.record.detach(core.memory_access());
-                crate::app::attach_client::offers::answer(core, request_id, choice);
+                crate::app::attach::attach_client::offers::answer(core, request_id, choice);
                 state.approval_inbox.update(transition.change.record);
             }
             Err(error) => tracing::warn!("approval response failed: {error}"),
@@ -557,7 +557,10 @@ mod tests {
         const RETURN_WINDOW: usize = 120;
         let sources = [
             ("src/app/dispatch/intents.rs", include_str!("intents.rs")),
-            ("src/app/ipc/routing.rs", include_str!("../ipc/routing.rs")),
+            (
+                "src/app/requests_in/ipc/routing.rs",
+                include_str!("../requests_in/ipc/routing.rs"),
+            ),
         ];
         let mut checked = 0usize;
         let mut naked = Vec::new();
@@ -638,7 +641,10 @@ mod tests {
         const HANDOVER: &str = "handle_checked_request(";
         let sources = [
             ("src/app/dispatch/intents.rs", include_str!("intents.rs")),
-            ("src/app/ipc/routing.rs", include_str!("../ipc/routing.rs")),
+            (
+                "src/app/requests_in/ipc/routing.rs",
+                include_str!("../requests_in/ipc/routing.rs"),
+            ),
         ];
         let mut routers = Vec::new();
         let mut missing = Vec::new();

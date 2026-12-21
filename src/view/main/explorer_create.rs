@@ -250,7 +250,7 @@ mod tests {
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
         let panel = crate::model::ExplorerPanel::new(sid, dir.path().into());
         state.explorer_views.get_or_init(&panel, None);
-        let mut owner = crate::app::local_reads::LocalReads::default();
+        let mut owner = crate::app::files::local_reads::LocalReads::default();
         let mut settle = |state: &mut crate::state::MainViewState| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
             // holds_by 로 바꾸지 않는다. drive 는 새 읽기 worker 를 제출하는 진행이라 기한 뒤 관측에서

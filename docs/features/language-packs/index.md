@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자
 - **설계**: [국제화 (i18n)](../../dev-guide/i18n.md)
-- **코드**: `crates/tasty-i18n/src/lib.rs`(로더 · 스캐너 · `LoadReport`), `src/boot/locale.rs`(부팅 적용), `src/boot/locale_font.rs`(`[font]` resolve), `crates/tasty-egui-theme/src/lib.rs`(`install_locale_font_fallback`), `src/app/boot_machine.rs`(폴백 토스트), `crates/tasty-ui-widgets/src/language_select.rs` + `src/view/settings/ui/tabs/general.rs`(콤보)
+- **코드**: `crates/tasty-i18n/src/lib.rs`(로더 · 스캐너 · `LoadReport`), `src/boot/locale.rs`(부팅 적용), `src/boot/locale_font.rs`(`[font]` resolve), `crates/tasty-egui-theme/src/lib.rs`(`install_locale_font_fallback`), `src/app/startup/boot_machine.rs`(폴백 토스트), `crates/tasty-ui-widgets/src/language_select.rs` + `src/view/settings/ui/tabs/general.rs`(콤보)
 - **화면**: [설정 창](../settings/screens/settings.md) General › Language 콤보 · 부팅 직후 경고 토스트
 
 ## 목적

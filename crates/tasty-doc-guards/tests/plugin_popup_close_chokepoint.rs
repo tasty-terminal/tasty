@@ -96,7 +96,10 @@ fn both_close_entry_points_go_through_the_glue() {
     let root = repo_root();
     for (rel, what) in [
         ("src/app/dispatch/plugin_ipc.rs", "plugin 의 popup.close"),
-        ("src/app/ipc/debug_methods.rs", "debug.popup.close"),
+        (
+            "src/app/requests_in/ipc/debug_methods.rs",
+            "debug.popup.close",
+        ),
     ] {
         let text = std::fs::read_to_string(root.join_local(rel))
             .unwrap_or_else(|e| panic!("{rel} 를 읽을 수 없다: {e}"));

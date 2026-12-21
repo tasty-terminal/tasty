@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use tasty_ui_widgets::{PermBoxClick, PermBoxProps, PermBoxText, PermBoxValue, perm_box};
 
-use crate::app::file_jobs::permissions::PermChange;
-use crate::app::local_reads::{ItemFacts, ItemKind};
+use crate::app::files::file_jobs::permissions::PermChange;
+use crate::app::files::local_reads::{ItemFacts, ItemKind};
 use crate::i18n::t;
 use crate::theme::Theme;
 
@@ -218,7 +218,7 @@ mod tests {
         );
         let link = ItemKind::Link {
             target: PathBuf::from("t"),
-            state: crate::app::local_reads::LinkTarget::Missing,
+            state: crate::app::files::local_reads::LinkTarget::Missing,
         };
         assert_eq!(access(&item(link, None, true)), PermAccess::None);
     }

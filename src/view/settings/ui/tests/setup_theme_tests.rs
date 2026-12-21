@@ -393,7 +393,7 @@ fn a_reopened_window_waits_for_the_removal_left_by_the_closed_one() {
 /// 설정 창을 거치지 않고 마법사만 연 창으로 만든다.
 fn show_only_the_wizard(window: &mut Window) {
     window.state.setup_only = true;
-    window.state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
+    window.state.setup = Some(Box::new(crate::app::startup::first_run::Screen::reopen(
         &egui::Context::default(),
         window.settings.clone(),
     )));

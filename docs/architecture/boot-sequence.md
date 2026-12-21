@@ -1,6 +1,6 @@
 # 부팅 시퀀스 (첫 윈도우) — 부팅 상태 머신
 
-첫 윈도우는 `src/app/boot_machine.rs`의 `BootPhase` 상태 머신으로 부팅한다. 숨긴 창에서 첫 로딩 프레임을 그린 뒤 창을 표시한다. 대기는 sleep 대신 프레임마다 진행 상태를 확인하는 방식으로 처리한다.
+첫 윈도우는 `src/app/startup/boot_machine.rs`의 `BootPhase` 상태 머신으로 부팅한다. 숨긴 창에서 첫 로딩 프레임을 그린 뒤 창을 표시한다. 대기는 sleep 대신 프레임마다 진행 상태를 확인하는 방식으로 처리한다.
 
 ## 시퀀스
 
@@ -25,7 +25,7 @@ finish_boot
   → 보류된 AppEvent 처리 → 정상 프레임
 ```
 
-`BootResources`의 창 자원과 `BootWork`의 진행 값은 소유자가 다르다. `BootWork::advance`(`src/app/boot_machine/work.rs`)는 창 자원을 빌리지 않으므로, 창 스레드가 GPU를 준비하거나 로딩 프레임을 그리는 동안에는 세션 스레드가 같은 단계를 진행한다(`src/app/native_owner.rs`). worker 반환형도 CoreState 한 개가 아니라 EngineSession과 PluginManager다. journal의 초기 projection만 재생하는 단계와 실제 자원 activation을 구분한다. 오류 화면을 만들 수 있는 Window/GPU가 있으면 진단을 표시하고, 초기 View 조립 실패로 기존 journal stream을 삭제하지 않는다.
+`BootResources`의 창 자원과 `BootWork`의 진행 값은 소유자가 다르다. `BootWork::advance`(`src/app/startup/boot_machine/work.rs`)는 창 자원을 빌리지 않으므로, 창 스레드가 GPU를 준비하거나 로딩 프레임을 그리는 동안에는 세션 스레드가 같은 단계를 진행한다(`src/app/native_owner.rs`). worker 반환형도 CoreState 한 개가 아니라 EngineSession과 PluginManager다. journal의 초기 projection만 재생하는 단계와 실제 자원 activation을 구분한다. 오류 화면을 만들 수 있는 Window/GPU가 있으면 진단을 표시하고, 초기 View 조립 실패로 기존 journal stream을 삭제하지 않는다.
 
 복구 가능한 journal 실패는 아래 임시 상태 경로로 계속한다. App·그래픽 초기화처럼 계속할 세션을 만들 수 없는 내부 실패는 원인을 보이고 실패 코드 1로 끝낸다. 같은 내용은 error 로그에 남고, 이 실행이 쓴 instance 파일(`tasty.instance`)은 끝나기 전에 지운다.
 
@@ -84,10 +84,10 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
 
 | 일 | headless | gui |
 |----|----------|-----|
-| 개발 빌드의 번들 plugin 설치 (`install_builtins_if_needed`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/window_lifecycle.rs`) |
-| namespace 소유 표 설치 (`install_namespace_table`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/window_lifecycle.rs`) |
-| 공용 표 반영: 상속 환경변수 제거 규칙·namespace 소유 상태 (`publish_shared_tables`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/window_lifecycle.rs`) |
-| agent 재시작 기록 정리·핸들 재적재 (`purge_stale_agent_state_on_boot`) | `bootstrap_engine` (`src/boot.rs`) | `advance` (`src/app/boot_machine/work.rs`) |
+| 개발 빌드의 번들 plugin 설치 (`install_builtins_if_needed`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/startup/window_lifecycle.rs`) |
+| namespace 소유 표 설치 (`install_namespace_table`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/startup/window_lifecycle.rs`) |
+| 공용 표 반영: 상속 환경변수 제거 규칙·namespace 소유 상태 (`publish_shared_tables`) | `run_headless` (`src/boot.rs`) | `prepare_plugin_manager` (`src/app/startup/window_lifecycle.rs`) |
+| agent 재시작 기록 정리·핸들 재적재 (`purge_stale_agent_state_on_boot`) | `bootstrap_engine` (`src/boot.rs`) | `advance` (`src/app/startup/boot_machine/work.rs`) |
 
 소유 표 설치는 `PluginManager`가 사용하는 표의 핸들을 `tasty-ipc`에 전달하는 작업이다. 두 크레이트는 같은 표를 읽으며, `refresh_packages`가 설치된 매니페스트에서 표 내용을 갱신한다. 표를 복사하지 않는 이유는 [플러그인 제작 가이드](../dev-guide/plugin-development.md)에 있다.
 
@@ -182,13 +182,13 @@ hidden 창은 `RedrawRequested` 를 못 받을 수 있으므로 첫 프레임은
   정확한 reap·plugin 응답이 미완이면 그 컨테이너를 보관하고 새 터미널과 별도로 관측한다.
   임시 상태는 원본을 재수입하지 않고 저장된 복원 명령을 재실행하지 않는다. 기본 workspace가 생기면 평소처럼 창을 보이고, 원인·원본 경로를 담은
   오류 알림과 오른쪽 위 비포커스 안내를 전달한다. 임시 저장소도 실패하면 부팅 오류 화면으로 간다.
-  판정은 `src/app/boot_machine.rs`의 `journal_failure_falls_back`.
+  판정은 `src/app/startup/boot_machine.rs`의 `journal_failure_falls_back`.
 - **View 밖 창의 다시 그리기** — 첫 실행 셸 설정 창과 부팅 오류 화면은 View 밖에 있어 dirty
   표시나 렌더 예약을 받지 않는다. 클릭·Enter 처리는 렌더 안에서 일어나므로 창이 스스로 redraw 를
   요청한다. egui 가 입력에 repaint 를 답하거나 즉시 repaint 를 요청하면(`AppEvent::EguiRepaint`)
   다시 그리고, `Resized`·`ScaleFactorChanged` 에서는 surface 를 다시 구성한 뒤 그린다. 렌더가
   `Lost`·`Outdated` 로 실패하면 surface 를 다시 구성하고 한 번 더 그린다. 판정은
-  `src/app/offview_window_events.rs`. 지연 repaint(툴팁 표시 지연 등)는 다른 창과 같이
+  `src/app/startup/offview_window_events.rs`. 지연 repaint(툴팁 표시 지연 등)는 다른 창과 같이
   `Tick::EguiRepaint(창)` 타이머로 예약해 그 시각에 다시 그린다.
 
 ## 부팅 계측 (target: `tasty::boot`)

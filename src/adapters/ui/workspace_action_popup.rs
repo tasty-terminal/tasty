@@ -30,7 +30,7 @@ mod tests {
     use crate::adapters::ui::popup::PopupId;
     use crate::adapters::ui::popup::confirm_close_remote::CONFIRM_CLOSE_REMOTE_POPUP_ID;
     use crate::adapters::ui::popup::confirm_force_detach_workspace::CONFIRM_FORCE_DETACH_WORKSPACE_POPUP_ID;
-    use crate::app::attach_client::workspace_close::SavedRowClose;
+    use crate::app::attach::attach_client::workspace_close::SavedRowClose;
     use crate::app::command::DomainIntent;
     use crate::runtime::engine_session::EngineSession;
     use crate::state::{RenameTarget, RequestContext};

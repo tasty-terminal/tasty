@@ -3,7 +3,7 @@
 //! is addressed by its alias and a content rule refuses every direct loopback load.
 use super::super::http_endpoint::alias;
 use super::super::http_native::NativeDocument;
-use crate::app::http_session::HttpSession;
+use crate::app::webview::http_session::HttpSession;
 use block2::{DynBlock, RcBlock};
 use objc2::{
     ClassType, DefinedClass, MainThreadMarker, Message, msg_send,

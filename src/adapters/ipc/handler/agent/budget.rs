@@ -324,7 +324,7 @@ pub fn handle_budget_list(core: &AppServices, id: Value, params: &Value) -> Json
                 Ok(mut v) => {
                     // 장부는 인스턴스마다 따로다. 이 장비의 다른 인스턴스도 예산을 나눠 주고 있으면
                     // 두 예산의 합이 장비를 넘을 수 있어 그 사실을 함께 싣는다.
-                    let others = crate::app::budget_settings::other_instances();
+                    let others = crate::app::settings::budget_settings::other_instances();
                     if !others.is_empty() {
                         v["other_instances"] = json!(others);
                     }
@@ -442,14 +442,14 @@ pub fn handle_budget_set(
     }
     core.request_settings_change(
         id,
-        crate::app::settings_change::SettingsChange::AgentBudget {
+        crate::app::settings::settings_change::SettingsChange::AgentBudget {
             cpu,
             memory,
             session,
         },
         |intent| out.push(intent),
         move |id, _changed, settings| {
-            let budget = crate::app::budget_settings::budget(&settings.agent);
+            let budget = crate::app::settings::budget_settings::budget(&settings.agent);
             JsonRpcResponse::success(
                 id,
                 json!({

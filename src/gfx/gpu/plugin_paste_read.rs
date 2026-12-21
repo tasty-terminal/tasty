@@ -1,7 +1,7 @@
 //! 플러그인 입력칸(회신을 약속한 팝업·egui-mesh surface)에 보낼 붙여넣기 글자의 네이티브 Wayland 늦은 읽기.
 //! 읽기는 창의 [`crate::file::drag::TextSelection`]이 하고, 여기서는 요청마다 새 tag 를 붙여 기다리는 읽기의
 //! 결과를 호스트 입력칸·`HeldPastes`보다 먼저 가려 App 에 넘긴다. App 은 그 글자로 편집 요청을 보내거나 원래 키를
-//! 재생한다(`crate::app::plugin_edit_holds`). 계약: `docs/design/policies/key-mapping.md`의 "플러그인 입력칸" 절.
+//! 재생한다(`crate::app::plugins::plugin_edit_holds`). 계약: `docs/design/policies/key-mapping.md`의 "플러그인 입력칸" 절.
 
 use std::collections::VecDeque;
 

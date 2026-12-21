@@ -24,7 +24,7 @@ fn operation(value: OperationSnapshot, payload: bool) -> Value {
         },
     })
 }
-pub(super) fn snapshot(counts: Option<crate::app::file_writer::FileWriteCounts>) -> Value {
+pub(super) fn snapshot(counts: Option<crate::app::files::file_writer::FileWriteCounts>) -> Value {
     counts.map_or(Value::Null, |value| {
         json!({
             "replace": operation(value.operations.replace, true),

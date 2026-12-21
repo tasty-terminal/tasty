@@ -6,7 +6,7 @@
 
 호스트 IPC의 수신, 큐 처리, 응답 대기와 진단 방법을 설명한다. 메서드 이름·오류 코드·멱등 키의 공개 계약은 [API 규약](../dev-guide/api-conventions.md)을 따른다.
 
-GUI와 헤드리스는 외부 요청의 실행 기한, 호출자 식별, journal 중단 여부와 저장소를 사용하는 요청 준비를 같은 순서로 처리한다(`src/app/request_gate.rs`의 `prepare_ipc`). 준비가 끝난 요청은 대상 엔진의 권한·사용량 검사로 넘어간다. writer 결과를 기다릴 때는 원래 요청과 진행 상태를 큐에 보관한다.
+GUI와 헤드리스는 외부 요청의 실행 기한, 호출자 식별, journal 중단 여부와 저장소를 사용하는 요청 준비를 같은 순서로 처리한다(`src/app/requests_in/request_gate.rs`의 `prepare_ipc`). 준비가 끝난 요청은 대상 엔진의 권한·사용량 검사로 넘어간다. writer 결과를 기다릴 때는 원래 요청과 진행 상태를 큐에 보관한다.
 
 권한과 사용량 제한을 판정할 때마다 현재 활성 workspace ID를 받아 엔진 세션에서 검사한다. 창 스레드가 멈춘 동안 활성 workspace가 닫혔으면 세션 스레드도 창 스레드처럼 그때의 트리에서 선택을 다시 정하므로, 거절 감사 기록의 workspace가 같다. 이 단계에서 생긴 알림은 발생 시각과 함께, 승인 팝업은 승인 요청 ID가 포함된 레코드로 반환한다. 창 쪽은 이 결과를 받아 알림과 팝업을 기존 순서로 적용한다. GUI에서는 창 스레드가 콜백을 실행하는 동안 창 스레드가, 네이티브 이벤트를 기다리거나 화면을 제출하는 동안 세션 스레드(`tasty-session-owner`, `src/app/native_owner.rs`)가 회차를 처리한다. 세션 스레드는 세션과 공유 서비스만으로 답할 수 있는 요청을 끝내고, 창이나 App 전체의 순서가 필요한 요청은 원래 응답 채널과 함께 `WindowCalls`(`src/app/native_owner/ipc.rs`)에 모아 창 스레드에 넘긴다. 게이트 대기열에 선 플러그인 호출도 접수 순서대로 이어서 처리한다. 플러그인 호출 가운데 세션 스레드가 끝내는 것은 목록 조회(`workspace.list`·`surface.list`·`pane.list`·`tree`), 대상 surface를 지정한 `surface.meta.get`·`surface.meta.list`, `popup.declare`, `banner.declare`다(`src/app/native_owner/plugin.rs`). 회신은 창 스레드에서 처리할 때와 같다. 그 밖의 플러그인 호출(`popup.show`, `settings.initialize_input_rule` 등)은 창이 필요한지와 관계없이, 맨 앞에 있으면 뒤에 선 플러그인 호출과 외부 IPC를 창 스레드가 돌아올 때까지 기다리게 한다.
 
@@ -143,7 +143,7 @@ SDK는 분기 전에 누계·warn을 갱신하고 worker 요청에는 callback�
 
 GUI와 헤드리스는 IpcRound로 256명령 또는 16ms 중 먼저 닿는 제한까지 처리한다. 한 건씩 꺼내 실행해 나머지는 큐와 바이트 장부에 남기고, 첫 명령은 항상 한 번 처리한다. FIFO는 실행 시작 순서를 정하며 비동기 완료 순서는 달라질 수 있다. 호출자별 공정성은 보장하지 않고 여러 연결을 가진 caller는 더 많은 자리를 차지할 수 있다. 회차 제한은 16ms와 마지막 한 handler의 실행 시간까지 늘어날 수 있다. 시간 중단률·실제 렌더 및 timer 진행·caller별 기아 요구로 다시 검토한다.
 
-명령을 하나 이상 처리한 회차는 `TASTY_LOG=tasty::ipc::perf=info`일 때 회차 길이(명령 핸들러 시간의 합과 큐에서 꺼내는 비용)와 명령 수를 최근 300회차 창에 모아 300회차마다 `ipc_rounds n=300 commands p50=… p99=… max=… round_ms p50=… p99=… max=…` 한 줄을 낸다(`src/app/ipc_round.rs`). 100ms 이상만 남기는 느린 요청 추적과 달리 짧은 회차도 모두 센다. 회차 길이는 메인 스레드가 렌더 대신 IPC에 쓴 시간을 렌더 perf 줄과 같은 방식으로 비교하는 데 쓴다. debug 빌드는 파일 로그가 debug 이상을 받으므로 늘 켜져 있다.
+명령을 하나 이상 처리한 회차는 `TASTY_LOG=tasty::ipc::perf=info`일 때 회차 길이(명령 핸들러 시간의 합과 큐에서 꺼내는 비용)와 명령 수를 최근 300회차 창에 모아 300회차마다 `ipc_rounds n=300 commands p50=… p99=… max=… round_ms p50=… p99=… max=…` 한 줄을 낸다(`src/app/requests_in/ipc_round.rs`). 100ms 이상만 남기는 느린 요청 추적과 달리 짧은 회차도 모두 센다. 회차 길이는 메인 스레드가 렌더 대신 IPC에 쓴 시간을 렌더 perf 줄과 같은 방식으로 비교하는 데 쓴다. debug 빌드는 파일 로그가 debug 이상을 받으므로 늘 켜져 있다.
 
 ## 기한
 

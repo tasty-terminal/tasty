@@ -7,7 +7,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 · AI Agent (`hook.*` / `global_hook.*`)
 - **설계**: 없음
-- **코드**: `tasty-hooks` 크레이트(`HookManager`/`HookEvent`/`HookBinding`), `hook.*`·`global_hook.*` 핸들러, 발화 판정·바인딩 실행·`HookFired` 생성 `HookRuntimeState::fire`(`src/hook_runtime/mod.rs`), 바인딩 실행 연결 `src/hook_runtime/trigger.rs`, 전역 훅 감시·셸 실행 `src/hook_runtime/global.rs`. IdleTimeout 판정: `HookRuntimeState::fire_idle_timeouts` + `src/hook_runtime/engine.rs`(터미널 출력 시각 제공), 전달: `src/app/idle_hooks.rs`(GUI 창과 parked engine)/`src/boot.rs`(headless). OutputMatch 라인 버퍼 공유: `src/runtime/output_observer.rs::ObserverRouter::dispatch_text`
+- **코드**: `tasty-hooks` 크레이트(`HookManager`/`HookEvent`/`HookBinding`), `hook.*`·`global_hook.*` 핸들러, 발화 판정·바인딩 실행·`HookFired` 생성 `HookRuntimeState::fire`(`src/hook_runtime/mod.rs`), 바인딩 실행 연결 `src/hook_runtime/trigger.rs`, 전역 훅 감시·셸 실행 `src/hook_runtime/global.rs`. IdleTimeout 판정: `HookRuntimeState::fire_idle_timeouts` + `src/hook_runtime/engine.rs`(터미널 출력 시각 제공), 전달: `src/app/ticks/idle_hooks.rs`(GUI 창과 parked engine)/`src/boot.rs`(headless). OutputMatch 라인 버퍼 공유: `src/runtime/output_observer.rs::ObserverRouter::dispatch_text`
 - **화면**: 없음
 
 ## 목적
@@ -74,7 +74,7 @@ surface hook 은 셸 명령 문자열 대신 **공유 훅 핸들러 레지스트
 
 - **once**는 첫 매칭 이벤트에서 등록을 제거하고 실행 접수를 시도한다. 핸들러가 없거나 실행기 대기열이 차서(아래 [셸 명령 실행 상한](#셸-명령-실행-상한)) 실행되지 않아도 등록은 이미 소진됐다. 한 번의 판정에 이벤트가 여러 개 들어와도 같은 once 등록을 다시 실행하지 않는다. 기본값인 persistent는 맞는 이벤트마다 실행을 제출한다. 발화는 제출 시도이고, 실행기가 포화면 그 제출은 거절돼 실행되지 않는다. 검증 방법은 [guard-verification](../../dev-guide/guard-verification.md)을 따른다.
 - **비동기 실행**: 훅 동작은 백그라운드에서(메인 루프 블로킹 없음 — 셸은 아래 [셸 명령 실행 상한](#셸-명령-실행-상한)의 공유 실행기, `IpcSequence` 는 아래 "바인딩" 절의 실행기 스레드). 각 이벤트의 발생 surface ID 를 추적해 올바른 surface 에서 실행.
-- ProcessExit은 GUI/headless 모두에서 surface 자동 닫기까지 수행한다(surface→tab→pane→workspace 계층 정리, 마지막이면 새 셸 spawn). 두 빌드 모두 공용 PTY 종료 처리(`src/app/process_exit.rs`)에서 종료 hook의 binding 실행을 시작하고 `HookFired`를 쌓은 뒤 surface를 닫는다.
+- ProcessExit은 GUI/headless 모두에서 surface 자동 닫기까지 수행한다(surface→tab→pane→workspace 계층 정리, 마지막이면 새 셸 spawn). 두 빌드 모두 공용 PTY 종료 처리(`src/app/shutdown/process_exit.rs`)에서 종료 hook의 binding 실행을 시작하고 `HookFired`를 쌓은 뒤 surface를 닫는다.
 - 자연 발생 이벤트는 모두 `HookRuntimeState::fire` 한 경로로 발화해 `HookFired`를 쌓는다. GUI는 process-exit · bell · notification · output-match · idle-timeout · command-completed를, headless는 그중 process-exit · output-match · idle-timeout을 관측한다. `HookFired`와 `surface.fire_hook` 응답의 발화 수는 훅이 발화했다는 뜻이며, 바인딩의 셸 작업이 끝났거나 실행기에 접수됐다는 뜻이 아니다(포화로 거절돼도 발화로 센다).
 - surface가 닫히면 그 surface의 once·persistent hook 등록도 제거한다. 이미 실행기에 접수된 셸 작업은 취소하지 않으며, 다른 surface의 hook은 유지한다.
 

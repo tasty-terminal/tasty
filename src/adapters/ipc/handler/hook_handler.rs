@@ -49,7 +49,7 @@ pub fn handle_list(id: serde_json::Value) -> JsonRpcResponse {
 /// 사용자 설정만 다시 읽는다. host/plugin 기본값은 유지하며 적용 거절 항목의 별도 보고는 없다.
 pub fn handle_reload(_core: &AppServices, id: serde_json::Value) -> JsonRpcResponse {
     let hook = hook_handler::global();
-    crate::app::file_consumers::report("hook-handlers.toml", hook.poll_file());
+    crate::app::files::file_consumers::report("hook-handlers.toml", hook.poll_file());
     match hook.reload_file() {
         Ok(path) => JsonRpcResponse::success(
             id,
@@ -456,7 +456,7 @@ mod tests {
         let path = dir.path().join_local("hooks.toml");
         let registry = hook_handler::registry::HookHandlerRegistry::new();
         registry.install_user_config(&path);
-        let writer = crate::app::file_writer::start(
+        let writer = crate::app::files::file_writer::start(
             Arc::new(tasty_settings::FileSettingsStorage),
             batch_writer::Limits::default(),
             Arc::new(batch_writer::SystemClock),

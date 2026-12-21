@@ -50,7 +50,7 @@ attention만으로 알림 패널 항목을 만들지 않으며, 필요하면 발
 창이 OS 포커스를 잃은 동안에는 보이는 포커스 탭도 attention을 지우지 않는다. webview 자식이 키보드 포커스를 쥔 경우는 창이 포커스를 가진 것으로 본다. 키를 가진 팝업(검색 바 등)이 열린 동안에도 밑 surface의 attention을 지우지 않는다. 위 세 조건은 렌더마다 함께 본다. 창이 포커스를 되찾아도 팝업이 키를 계속 가지면 해제할 surface가 없고, 팝업이 키를 돌려줘도 창이 비활성이거나 그 surface가 내용을 숨기는 점유 중이면 해제하지 않는다. 세 조건이 모두 맞는 첫 렌더에서 키 포커스 surface 하나의 attention을 해제한다. 해제는 surface 단위라, 같은 탭의 다른 leaf에 남은 attention은 탭 제목색에 그대로 남는다(탭 제목색은 탭의 모든 surface 중 우선 kind를 고른다). 그래서 키 포커스 surface 자신은 attention 색을 띠지 않지만, 포커스가 없는 pane이나 다른 workspace의 활성 탭은 순위 사다리에 따라 attention 색을 유지한다.
 
 hard 점유 중에는 서버 로컬 사용자가 보거나 알림을 읽어도 attention을 지우지 않는다.
-`clear_attention_local`이 이 조건을 검사한다. 렌더의 키 포커스 해제는 점유 workspace의 멤버(surface lock 없음)도 hard 점유처럼 보고 미룬다(`src/app/frame_effect.rs`의 `FocusObserved`, `is_content_hidden`). 알림 자체는 읽음으로 처리하며 soft 점유에는 제한하지 않는다.
+`clear_attention_local`이 이 조건을 검사한다. 렌더의 키 포커스 해제는 점유 workspace의 멤버(surface lock 없음)도 hard 점유처럼 보고 미룬다(`src/app/frame/frame_effect.rs`의 `FocusObserved`, `is_content_hidden`). 알림 자체는 읽음으로 처리하며 soft 점유에는 제한하지 않는다.
 점유가 풀리면 다음 로컬 확인부터 다시 해제할 수 있다.
 
 검증된 holder의 clear는 기본 `clear_attention`을 직접 부른다.

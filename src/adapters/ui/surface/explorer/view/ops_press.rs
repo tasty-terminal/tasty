@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::app::explorer_files::job::{OpKind, Report, Resend};
+use crate::app::files::explorer_files::job::{OpKind, Report, Resend};
 
 use super::OpsState;
 

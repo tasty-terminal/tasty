@@ -102,7 +102,7 @@ pub(super) fn emit_plugin_enable_toggled(
     plugin_id: String,
     enabled: bool,
 ) {
-    crate::app::plugin_events::emit_enable_toggled(mgr, plugin_id, enabled);
+    crate::app::plugins::plugin_events::emit_enable_toggled(mgr, plugin_id, enabled);
 }
 
 pub(super) fn emit_plugin_unloaded(mgr: &mut PluginManager, plugin_id: String, reason: String) {
@@ -113,7 +113,7 @@ pub(super) fn emit_plugin_unloaded(mgr: &mut PluginManager, plugin_id: String, r
         "plugin_stopped" => LifecycleReason::PluginStopped,
         _ => LifecycleReason::User,
     };
-    crate::app::plugin_events::emit_unloaded(mgr, plugin_id, lr);
+    crate::app::plugins::plugin_events::emit_unloaded(mgr, plugin_id, lr);
 }
 
 pub(super) fn emit_plugin_error(

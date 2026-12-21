@@ -399,8 +399,8 @@ debug 표 기준 총 14개.
 미등재는 "닫혀 있음"으로 대충 넘어가지 않는다. `method_meta()` 가 `None` 이면 plugin/agent 호출자는 `UnknownMethod` 로 거부되긴 하지만, 그 거부가 **정책인지 등재 누락인지 표만 봐서는 구분되지 않는다** — 나중에 권한을 재검토하는 쪽이 "닫으려던 것"과 "잊은 것"을 판별할 수 없다. `local_only()` 등재는 그 판단을 코드에 남기는 선언이다(거부 자체는 `NotPluginCallable` 로 바뀔 뿐 동작은 같다).
 
 `tests/ipc_router_table_parity.rs` 가 라우터 소스를 훑어 강제한다.
-`"<method>" =>` 팔과 `… .method == "…"` 비교(`||` 로 이어진 다중 비교 포함, `src/app/ipc/app_methods.rs`·`window_required.rs` 가 그 형태다)를 **둘 다** 잡는다.
-검사는 고정 목록(`ROUTER_SOURCES`)과 `src/app/ipc/` 디렉터리 전체(`ROUTER_DIRS`)를
+`"<method>" =>` 팔과 `… .method == "…"` 비교(`||` 로 이어진 다중 비교 포함, `src/app/requests_in/ipc/app_methods.rs`·`window_required.rs` 가 그 형태다)를 **둘 다** 잡는다.
+검사는 고정 목록(`ROUTER_SOURCES`)과 `src/app/requests_in/ipc/` 디렉터리 전체(`ROUTER_DIRS`)를
 읽는다. 그 디렉터리 밖에 새 라우터를 만들면 `ROUTER_SOURCES`에 추가한다.
 검사는 debug 빌드에서 실행한다. release에서는 `DEBUG_METHODS`가 비어 있으므로
 debug 메서드까지 대조할 수 없다([debug-ipc](debug-ipc.md)).

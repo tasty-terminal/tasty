@@ -1,5 +1,5 @@
 //! Runtime port file work shares the ordered file queue, including read-time migration.
-use crate::app::{file_writer::command, services::AppServices};
+use crate::app::{files::file_writer::command, services::AppServices};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use tasty_ipc::protocol::JsonRpcResponse;

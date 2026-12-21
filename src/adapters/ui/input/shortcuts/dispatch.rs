@@ -533,11 +533,11 @@ impl MainView {
         if self.state.script_reads.len() < 8 {
             self.state
                 .script_reads
-                .push_back(crate::app::local_reads::PendingScript {
+                .push_back(crate::app::files::local_reads::PendingScript {
                     script_id: script_id.to_owned(),
                     name,
                     stored_hash,
-                    query: crate::app::local_reads::script(path),
+                    query: crate::app::files::local_reads::script(path),
                 });
         } else {
             tracing::warn!("script read queue is full");

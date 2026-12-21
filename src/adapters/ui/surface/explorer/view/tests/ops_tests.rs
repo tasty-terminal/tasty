@@ -1,7 +1,7 @@
 //! 파일 작업 표시의 결과 문구·수명 시험.
 
 use super::*;
-use crate::app::explorer_files::job::{Failure, Resend};
+use crate::app::files::explorer_files::job::{Failure, Resend};
 use std::time::Duration;
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -210,10 +210,10 @@ fn a_cancelled_move_still_retries_its_leftovers_through_the_copy_check() {
     assert_eq!(labels(&text)[0], t_fmt("explorer.result.retry", "2"));
 
     // 사본이 없으므로 Retry 의 원본 삭제는 원본을 남긴다.
-    let shared = crate::app::explorer_files::job::Shared::fixed(
-        crate::app::explorer_files::job::Choice::KeepBoth,
+    let shared = crate::app::files::explorer_files::job::Shared::fixed(
+        crate::app::files::explorer_files::job::Choice::KeepBoth,
     );
-    let retried = crate::app::explorer_files::job::leftover::run_remove_leftovers(
+    let retried = crate::app::files::explorer_files::job::leftover::run_remove_leftovers(
         &shared,
         None,
         &text.leftovers,
@@ -494,7 +494,7 @@ fn a_refused_request_card_expires_and_offers_the_queue_only_while_running() {
     ));
     ops.running = Some(Running {
         shared: Arc::new(Shared::fixed(
-            crate::app::explorer_files::job::Choice::KeepBoth,
+            crate::app::files::explorer_files::job::Choice::KeepBoth,
         )),
         kind: OpKind::Copy,
         dest: None,
@@ -519,8 +519,8 @@ fn snapshot(
     done: usize,
     total: usize,
     removing: bool,
-) -> crate::app::explorer_files::job::Snapshot {
-    crate::app::explorer_files::job::Snapshot {
+) -> crate::app::files::explorer_files::job::Snapshot {
+    crate::app::files::explorer_files::job::Snapshot {
         files: None,
         items_done: done,
         items_total: total,
@@ -734,7 +734,7 @@ fn a_merged_card_keeps_the_items_the_later_job_did_not_reach() {
 
 #[test]
 fn counting_has_no_bar_and_transfer_uses_files_and_zero_or_unknown_byte_fallback() {
-    use crate::app::explorer_files::job::FileProgress;
+    use crate::app::files::explorer_files::job::FileProgress;
     crate::i18n::init("en");
     let mut snap = snapshot(0, 1, false);
     snap.files = Some(FileProgress {

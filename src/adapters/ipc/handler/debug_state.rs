@@ -184,7 +184,7 @@ pub(super) fn handle_debug_settings_apply(
     // 적용과 저장이 끝난 뒤 응답한다. 합친 설정 전체로 바꾸는 기존 의미는 그대로다.
     core.request_settings_change(
         id,
-        crate::app::settings_change::SettingsChange::Replace(Box::new(new_settings)),
+        crate::app::settings::settings_change::SettingsChange::Replace(Box::new(new_settings)),
         |intent| state.dispatch_intent(intent.from_agent_ipc()),
         |id, _changed, _settings| JsonRpcResponse::success(id, json!({ "applied": true })),
     )
@@ -259,7 +259,9 @@ mod tests {
     /// test_state 의 엔진이 이 스레드의 tasty_home 을 임시 디렉터리로 격리한다.
     #[test]
     fn settings_apply_with_a_new_theme_dispatches_that_themes_colour_set() {
-        use crate::app::settings_change::test_support::{ProbeStorage, core_with, settle};
+        use crate::app::settings::settings_change::test_support::{
+            ProbeStorage, core_with, settle,
+        };
         let mut core = core_with(std::sync::Arc::new(ProbeStorage::default()));
         let (mut state, mut engine_session) = crate::state::tests::test_state();
         let mut engine = engine_session.borrow_mut();
@@ -326,7 +328,9 @@ mod tests {
 
     #[test]
     fn anomaly_settings_patch_rejects_invalid_values_and_reaches_headless_runtime() {
-        use crate::app::settings_change::test_support::{ProbeStorage, core_with, settle};
+        use crate::app::settings::settings_change::test_support::{
+            ProbeStorage, core_with, settle,
+        };
         let mut core = core_with(std::sync::Arc::new(ProbeStorage::default()));
         let (mut state, mut session) = crate::state::tests::test_state();
         let mut engine = session.borrow_mut();

@@ -168,8 +168,8 @@ pub(crate) enum DomainIntent {
     UpdateSettings(Settings),
     /// 에이전트·plugin의 좁은 설정 변경. 실행 시점의 최신 설정에 적용하고 결과를 `done`으로 돌려준다.
     ChangeSettings {
-        change: crate::app::settings_change::SettingsChange,
-        done: crate::app::settings_change::SettingsDone,
+        change: crate::app::settings::settings_change::SettingsChange,
+        done: crate::app::settings::settings_change::SettingsDone,
     },
 
     /// cwd와 대상을 호출자가 지정한다. empty 종류는 거절하고 이름이 없으면 자동 이름을 쓴다.
@@ -509,7 +509,7 @@ pub(crate) enum CoreEvent {
     /// `done`이 있으면 적용·저장 결과를 원 요청에 돌려준다.
     SettingsUpdated {
         settings: Settings,
-        done: Option<crate::app::settings_change::SettingsDone>,
+        done: Option<crate::app::settings::settings_change::SettingsDone>,
     },
 
     /// sent는 터미널 입력 함수를 호출했는지이며 PTY 쓰기 완료를 뜻하지 않는다.

@@ -11,7 +11,7 @@ fn missing_neutral_port_rejects_without_executing_even_in_test_builds() {
 
 #[test]
 fn injected_port_and_app_handle_share_one_ordered_worker_and_consuming_receipts() {
-    use crate::app::file_writer;
+    use crate::app::files::file_writer;
     use tasty_utils::batch_writer::{Limits, SystemClock};
     let mut writer = file_writer::start(
         Arc::new(tasty_settings::FileSettingsStorage),

@@ -26,7 +26,7 @@ pub(crate) struct ReceiveAction {
     kind: ReceiveActionKind,
     consumed: Arc<AtomicBool>,
     #[cfg(target_os = "linux")]
-    http: Option<Weak<crate::app::http_session::HttpSession>>,
+    http: Option<Weak<crate::app::webview::http_session::HttpSession>>,
 }
 impl std::fmt::Debug for ReceiveAction {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -187,7 +187,7 @@ fn source_address(source: Option<&HtmlSource>) -> String {
 fn http_snapshot(
     remote: &RemoteSurface,
     target: SurfaceBinding,
-    session: &Arc<crate::app::http_session::HttpSession>,
+    session: &Arc<crate::app::webview::http_session::HttpSession>,
 ) -> Option<ReceiveSnapshot> {
     // A successor's authority predicate rechecks this mirror. Release its guard
     // before entering any bridge/model method, including a read-only snapshot.

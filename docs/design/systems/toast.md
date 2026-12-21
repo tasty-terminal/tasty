@@ -45,14 +45,14 @@ Toast는 “복사됨”, “저장됨”처럼 사용자 조작의 결과를 �
 
 `file_handler.dispatch`는 사용자가 조작한 플러그인 팝업을 검증할 수 있으면 사용자 origin이 된다. markdown 파일열기 팝업이 이 경로다. 사용자 origin을 보존한 mirror forward는 원 요청의 실패 표시 정책을 유지한다. accepted 응답 뒤의 실패 사유는 이미 보낸 응답에 넣지 않고, 접수 응답의 `run`을 `failed`(원격이 결과 전에 끊기면 `unknown`)로 끝내 `run.result {run}`으로 돌려준다([file-handler](../../features/file-handler/index.md#접수-뒤-최종-결과)).
 
-관련 검사는 `src/intent/tests/apply_error_tests.rs`, `src/app/attach_client/agent_origin.rs`, markdown 원문 요청 테스트에 있다. 이 테스트들이 모든 토스트 생성 경로를 검사하는 것은 아니다.
+관련 검사는 `src/intent/tests/apply_error_tests.rs`, `src/app/attach/attach_client/agent_origin.rs`, markdown 원문 요청 테스트에 있다. 이 테스트들이 모든 토스트 생성 경로를 검사하는 것은 아니다.
 
 ### 새 경로를 검토할 때
 
 직접 호출은 다음 검색으로 찾을 수 있다.
 
 ```bash
-rg -n 'toasts|report_apply_error|push_toast' src/adapters/ipc src/app/ipc src/app/ipc.rs src/boot/headless_dispatch.rs src/boot/headless_plugins.rs -g '!**/*_tests.rs'
+rg -n 'toasts|report_apply_error|push_toast' src/adapters/ipc src/app/ipc src/app/requests_in/ipc.rs src/boot/headless_dispatch.rs src/boot/headless_plugins.rs -g '!**/*_tests.rs'
 ```
 
 검색 결과가 없더라도 IPC가 만든 winit 이벤트·도메인 이벤트·PTY 출력·intent를 따라 다른 파일에서 토스트가 발생할 수 있다. 직접 호출 검색을 정책 전체의 검증으로 보고하지 않는다. 새 실패 경로는 실제 origin을 확인하는 지점과 비동기 회신까지 함께 검사한다.

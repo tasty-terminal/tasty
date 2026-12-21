@@ -13,7 +13,7 @@ use tasty_plugin_protocol::{
     SurfaceSetContextParams, ThemeWire,
 };
 
-use crate::app::plugin_display::PluginDisplay;
+use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::plugin_bridge::MeshForwardCommon;
 use crate::state::mesh_frames::{MeshButtonRoute, MeshButtonStage, MeshPress, MeshSide};
@@ -541,7 +541,7 @@ impl MainView {
             {
                 self.state.dispatch_intent(
                     crate::intent::Intent::Frame(
-                        crate::app::frame_effect::InputEffect::LocalMesh {
+                        crate::app::frame::frame_effect::InputEffect::LocalMesh {
                             target,
                             plugin: plugin_id,
                             registration: registration.registration(),
@@ -588,7 +588,7 @@ impl MainView {
             {
                 self.state.dispatch_intent(
                     crate::intent::Intent::Frame(
-                        crate::app::frame_effect::InputEffect::LocalMesh {
+                        crate::app::frame::frame_effect::InputEffect::LocalMesh {
                             target,
                             plugin: plugin_id.clone(),
                             registration: registration.registration(),

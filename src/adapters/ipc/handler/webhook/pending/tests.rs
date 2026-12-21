@@ -6,7 +6,7 @@ use std::{
 };
 use tasty_utils::{batch_writer, file_replace};
 fn core() -> AppServices {
-    let writer = crate::app::file_writer::start(
+    let writer = crate::app::files::file_writer::start(
         Arc::new(tasty_settings::FileSettingsStorage),
         batch_writer::Limits::default(),
         Arc::new(batch_writer::SystemClock),

@@ -200,7 +200,7 @@ pub(super) fn resolve_spawn(
     result.shape = create::Shape::Child { index, workspace };
     result.activate = false;
     result.one_shot_input = command.map(|body| crate::runtime::pending_submit::ChildInput {
-        body: crate::app::terminal_input::tell_payload(&body),
+        body: crate::app::requests_in::terminal_input::tell_payload(&body),
         holder: holder.map(Box::new),
     });
     *pending = Some(Spawn {

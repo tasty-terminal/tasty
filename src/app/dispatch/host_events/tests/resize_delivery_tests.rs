@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::app::frame_effect::GeometryEffect;
+use crate::app::frame::frame_effect::GeometryEffect;
 use crate::core::origin::IntentOrigin;
 use crate::intent::Intent;
 use crate::model::{PhysicalPx, PhysicalRect};
@@ -69,7 +69,8 @@ impl Bench {
     }
 
     fn drag_boundary(&mut self) {
-        let effect: crate::app::frame_effect::FrameEffect = GeometryEffect::DragBoundary.into();
+        let effect: crate::app::frame::frame_effect::FrameEffect =
+            GeometryEffect::DragBoundary.into();
         effect.apply(&mut self.session.borrow_mut(), None, &IntentOrigin::System);
     }
 

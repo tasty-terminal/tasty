@@ -180,7 +180,7 @@ fn run_gui(
 ) -> anyhow::Result<std::process::ExitCode> {
     #[cfg(windows)]
     let _http_cleanup = crate::host_api::webview::http_profile::Cleanup::start();
-    let probe = crate::app::first_run::probe::FirstRunProbe::detect();
+    let probe = crate::app::startup::first_run::probe::FirstRunProbe::detect();
     locale::init();
 
     let boot_settings = crate::settings::Settings::load();
@@ -296,7 +296,7 @@ pub(crate) fn app_error_info(error: &anyhow::Error) -> crate::gpu::BootErrorInfo
 fn drop_app_with_trace(app: App) {
     use std::time::Instant;
 
-    use crate::app::shutdown_trace;
+    use crate::app::shutdown::shutdown_trace;
 
     // 여러 destructor 호출의 시간을 전역 누적기 전후 차이로 합산한다.
     let before = DropTailCounters::snapshot();
@@ -338,7 +338,7 @@ impl DropTailCounters {
     }
 
     fn log_delta(&self, before: &Self) {
-        use crate::app::shutdown_trace::duration_ms;
+        use crate::app::shutdown::shutdown_trace::duration_ms;
 
         tracing::info!(
             target: "tasty::shutdown",
@@ -366,7 +366,7 @@ fn run_due_timers(
 
     for key in app.timers.drain_due(Instant::now()) {
         match key {
-            crate::app::timers::Tick::Busy => {
+            crate::app::ticks::timers::Tick::Busy => {
                 // 화면은 없지만 원격 mirror에 상태를 전달해야 한다. 읽는 곳이 없는 StatusBar 브랜치 캐시는 갱신하지 않는다.
                 engine.live.busy_reports.retain_plugins(|id| {
                     app.plugin_manager
@@ -387,18 +387,18 @@ fn run_due_timers(
                 // 플러그인 소켓 입력이 없어도 상태 확인·재시작을 진행하는 주기 경로다.
                 headless_plugins::pump_plugins(app, state, engine);
             }
-            crate::app::timers::Tick::PtySweep => {
+            crate::app::ticks::timers::Tick::PtySweep => {
                 // 회수 기록과 알림은 공용 함수가 끝낸다.
                 engine.reclaim_standalone_ptys(Instant::now());
             }
-            crate::app::timers::Tick::CaptureSweep => {
+            crate::app::ticks::timers::Tick::CaptureSweep => {
                 engine
                     .remote
                     .host
                     .capture_uploads
                     .sweep_expired(Instant::now());
             }
-            crate::app::timers::Tick::LogPrune => {
+            crate::app::ticks::timers::Tick::LogPrune => {
                 let now_ms = u64::try_from(app.services.now_unix_millis()).unwrap_or(0);
                 app.services.submit_periodic_prune(now_ms);
             }
@@ -442,7 +442,7 @@ fn handle_terminal_output(
                 surface_id,
                 generation,
             } => {
-                crate::app::process_exit::handle(
+                crate::app::shutdown::process_exit::handle(
                     &mut app.services,
                     state,
                     engine,
@@ -575,9 +575,13 @@ fn bootstrap_engine(
             tasty_utils::time::sleep(std::time::Duration::from_millis(1));
         }
     }
-    crate::app::task_report::apply(&app.services, boot_settings);
-    crate::app::budget_settings::apply_at_boot(&app.services, boot_settings, &engine.core_state);
-    crate::app::anomaly_settings::apply(&app.services, boot_settings);
+    crate::app::settings::task_report::apply(&app.services, boot_settings);
+    crate::app::settings::budget_settings::apply_at_boot(
+        &app.services,
+        boot_settings,
+        &engine.core_state,
+    );
+    crate::app::settings::anomaly_settings::apply(&app.services, boot_settings);
     // 이전 실행의 agent 상태를 정리하되 작업을 자동 재시작하지는 않는다.
     app.services.tasks.purge_stale_agent_state_on_boot(
         &engine.task_scope,
@@ -591,7 +595,7 @@ fn bootstrap_engine(
     // force-detach 통지에 IPC 서버와 같은 스트림 허브를 사용한다.
     engine.remote.set_notifier(app.stream_hub.clone());
     // 부팅 초기에 보관한 memory.db 대체 사실을 알림 저장소가 생긴 지금 남긴다.
-    crate::app::storage_notice::report_memory_fallback(
+    crate::app::notices::storage_notice::report_memory_fallback(
         &mut engine.borrow_mut(),
         app.services.memory_init_fallback(),
     );
@@ -743,7 +747,7 @@ fn handle_headless_journal_ready(
     }
     deliver_headless_recovery_notices(app, session);
     if app.journal.is_halted() {
-        crate::app::attach_activation::cancel_engine(
+        crate::app::attach::attach_activation::cancel_engine(
             &mut app.pending_server_attaches,
             session.id,
             &mut session.borrow_mut(),
@@ -765,7 +769,7 @@ fn handle_headless_journal_ready(
                 &request,
             );
         }
-        crate::app::attach_activation::poll(
+        crate::app::attach::attach_activation::poll(
             &mut app.pending_server_attaches,
             &mut app.journal,
             &mut [session],
@@ -891,7 +895,7 @@ fn run_headless(
     )?;
     app.hub.webhook = Some(webhook);
     // 서버가 받는 첫 연결부터 설정값을 쓰도록 IPC를 열기 전에 반영한다.
-    crate::app::attach_heartbeat::apply(&app.services, &boot_settings);
+    crate::app::attach::attach_heartbeat::apply(&app.services, &boot_settings);
     start_ipc_and_seed(&mut app, &waker);
 
     // 처음 만든 홈에도 namespace 선언이 있어야 하므로 번들은 부팅 때 설치한다. 프로세스 시작은 지연한다.
@@ -945,7 +949,7 @@ fn run_headless(
         app.services
             .poll_memory_replies(app.plugin_manager.as_mut());
         crate::intent::headless::settle_settings_saves(&mut app.services);
-        crate::app::settings_change::plugin_changes::announce_written_plugin_settings(
+        crate::app::settings::settings_change::plugin_changes::announce_written_plugin_settings(
             app.services.settings_saves_mut(),
             app.plugin_manager.as_mut(),
         );
@@ -980,12 +984,16 @@ fn run_headless(
         if !app.journal.pauses_observation() {
             let mut agent_events = Vec::new();
             let mut dropped = 0u64;
-            crate::app::agent_events::take_from(
+            crate::app::ticks::agent_events::take_from(
                 engine.task_scope.event_queue(),
                 &mut agent_events,
                 &mut dropped,
             );
-            crate::app::agent_events::emit(app.plugin_manager.as_mut(), agent_events, dropped);
+            crate::app::ticks::agent_events::emit(
+                app.plugin_manager.as_mut(),
+                agent_events,
+                dropped,
+            );
         }
         app.dispatch_pending_memory_changes();
         let deadline = if app.journal.is_halted() {
@@ -995,24 +1003,29 @@ fn run_headless(
         } else if app.journal.pauses_observation() {
             None
         } else {
-            crate::app::timers::min_deadline(
+            crate::app::ticks::timers::min_deadline(
                 app.timers.next_deadline(),
                 app.plugin_manager.as_ref().and_then(|m| m.next_deadline()),
             )
         };
         let deadline =
-            crate::app::timers::min_deadline(deadline, app.journal.cleanup_poll_deadline());
-        let deadline = crate::app::timers::min_deadline(deadline, app.runner_stop_poll_deadline());
-        let deadline = crate::app::timers::min_deadline(deadline, app.plugin_file_poll_deadline());
+            crate::app::ticks::timers::min_deadline(deadline, app.journal.cleanup_poll_deadline());
+        let deadline =
+            crate::app::ticks::timers::min_deadline(deadline, app.runner_stop_poll_deadline());
+        let deadline =
+            crate::app::ticks::timers::min_deadline(deadline, app.plugin_file_poll_deadline());
         let deadline = if app.journal.is_halted() || app.journal.pauses_observation() {
             deadline
         } else {
-            crate::app::timers::min_deadline(deadline, engine.runtime.input_submit_deadline())
+            crate::app::ticks::timers::min_deadline(
+                deadline,
+                engine.runtime.input_submit_deadline(),
+            )
         };
         let deadline = if app.journal.is_halted() || app.journal.pauses_observation() {
             deadline
         } else {
-            crate::app::timers::min_deadline(
+            crate::app::ticks::timers::min_deadline(
                 deadline,
                 app.services
                     .profile_detections

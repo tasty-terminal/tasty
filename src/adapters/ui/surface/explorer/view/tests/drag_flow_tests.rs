@@ -322,7 +322,7 @@ fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 /// 원본과 같다.
 #[test]
 fn a_multi_item_drag_runs_to_the_end_with_the_same_content() {
-    use crate::app::explorer_files::job::{Choice, Shared, run_transfer};
+    use crate::app::files::explorer_files::job::{Choice, Shared, run_transfer};
     for flip in [false, true] {
         let tmp = tempfile::tempdir().expect("tempdir");
         let src = tmp.path().join_local("src");

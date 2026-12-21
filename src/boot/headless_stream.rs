@@ -64,7 +64,7 @@ impl tasty_attach_host::router::HostRouter for HeadlessRouter<'_, '_> {
         let Some(id) = self.state.engine_id else {
             return false;
         };
-        crate::app::attach_activation::begin(
+        crate::app::attach::attach_activation::begin(
             &mut self.app.pending_server_attaches,
             &self.app.journal,
             id,
@@ -472,7 +472,7 @@ fn apply_bulk_events(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut Pu
 fn apply_explorer_ops(app: &App, engine: &EngineMut<'_>, outcome: &mut PumpOutcome) {
     for (client, request) in std::mem::take(&mut outcome.favorite_requests) {
         let holder = engine.live.occupancy.client_holds_workspace(client);
-        crate::app::file_jobs::remote::serve_favorites(
+        crate::app::files::file_jobs::remote::serve_favorites(
             &app.stream_hub,
             client,
             holder,

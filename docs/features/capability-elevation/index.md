@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: AI Agent (요청) · 로컬 사용자 (승인) · 운영자 (audit 조회)
 - **설계**: [호스트 호출 계약](../../dev-guide/plugin-permissions.md) (신뢰 모델)
-- **코드**: dispatcher 권한 게이트(`handler.rs`), `src/adapters/ipc/audit.rs`, session/elevation 핸들러, 승인 응답의 권한 부여(`src/app/approval_grant.rs`)
+- **코드**: dispatcher 권한 게이트(`handler.rs`), `src/adapters/ipc/audit.rs`, session/elevation 핸들러, 승인 응답의 권한 부여(`src/app/approval/approval_grant.rs`)
 - **화면**: capability_elevation approval popup
 - **메서드 목록**: [reference/api](../../reference/api.md#plugin-관리-plugin-local-only)
 

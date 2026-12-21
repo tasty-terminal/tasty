@@ -32,10 +32,12 @@ fn the_window_of_a_closed_plugin_popup_is_drawn_again() {
             return;
         }
         ran = true;
-        let owner = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+        let owner =
+            crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
         let (state, session) = crate::state::tests::test_state();
         app.engines.park_for_test(state, session);
-        let other = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+        let other =
+            crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
         let decl: tasty_plugin_protocol::PopupDeclSpec = serde_json::from_value(
             json!({"scope_kind": "window", "size": {"width": 10, "height": 10}}),
         )

@@ -6,8 +6,8 @@
 use super::*;
 use crate::adapters::ui::font_judge::fixtures::not_a_font;
 use crate::app::App;
-use crate::app::font_rejection::SETTINGS_SAVE_MENU;
-use crate::app::settings_change::test_support::{ProbeStorage, core_with};
+use crate::app::settings::font_rejection::SETTINGS_SAVE_MENU;
+use crate::app::settings::settings_change::test_support::{ProbeStorage, core_with};
 use crate::intent::{IntentOrigin, UserSource};
 use std::sync::Mutex;
 use winit::event_loop::EventLoop;

@@ -162,7 +162,7 @@ impl Request {
                 .runtime
                 .terminals
                 .generation(surface)
-                .map(crate::app::session_budget::generation_tag)
+                .map(crate::app::settings::session_budget::generation_tag)
                 .as_deref()
                 != Some(expected)
         {

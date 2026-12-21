@@ -129,9 +129,11 @@ impl MainView {
         // 툴바·주소창 이동과 같은 경로라 히스토리(뒤로)에 남는다.
         self.state.dispatch_intent(
             crate::intent::Intent::Engine(crate::app::engine_action::EngineAction::Explorer(
-                crate::app::requests::explorer::BoundExplorerCommand::new(
+                crate::app::requests_in::requests::explorer::BoundExplorerCommand::new(
                     target,
-                    crate::app::requests::explorer::ExplorerCommand::Navigate(folder.clone()),
+                    crate::app::requests_in::requests::explorer::ExplorerCommand::Navigate(
+                        folder.clone(),
+                    ),
                 ),
             ))
             .from_user_context_menu(),
@@ -303,7 +305,7 @@ mod tests {
         };
         assert_eq!(
             request.command(),
-            &crate::app::requests::explorer::ExplorerCommand::Navigate(dir)
+            &crate::app::requests_in::requests::explorer::ExplorerCommand::Navigate(dir)
         );
     }
 

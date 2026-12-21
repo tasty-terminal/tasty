@@ -187,7 +187,7 @@ impl MainView {
             {
                 self.state.dispatch_intent(
                     crate::intent::Intent::Frame(
-                        crate::app::frame_effect::InputEffect::RemoteMesh {
+                        crate::app::frame::frame_effect::InputEffect::RemoteMesh {
                             target,
                             context,
                             input,

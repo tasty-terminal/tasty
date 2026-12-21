@@ -407,7 +407,7 @@ fn a_letter_after_a_plugin_popup_shortcut_reaches_the_opened_popup() {
 #[test]
 fn a_letter_replayed_after_a_plugin_popup_shortcut_reaches_the_opened_popup() {
     use crate::adapters::ui::input::edit_key::Release;
-    use crate::app::edit_key_replay::{ReplayStep, replay_steps};
+    use crate::app::frame::edit_key_replay::{ReplayStep, replay_steps};
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum Queued {
         Shortcut,
@@ -560,7 +560,7 @@ struct HoldingWebView {
     released: std::cell::Cell<u32>,
 }
 
-impl crate::app::webview_sync::key_release::KeyFocusWebView for HoldingWebView {
+impl crate::app::webview::webview_sync::key_release::KeyFocusWebView for HoldingWebView {
     fn holds_keyboard_focus(&self) -> bool {
         self.holds.get()
     }
@@ -624,7 +624,7 @@ fn a_passive_plugin_popup_opened_by_the_plugin_keeps_the_focused_webview() {
         FocusNode::Surface(Some(SURFACE_R))
     );
     let overlay_open = s.state.has_egui_overlay_open();
-    crate::app::webview_sync::key_release::release_webview_key_focus(
+    crate::app::webview::webview_sync::key_release::release_webview_key_focus(
         &mut s.state,
         &engine.read(),
         crate::state::webview_overlay::OverlayMode::Opaque,

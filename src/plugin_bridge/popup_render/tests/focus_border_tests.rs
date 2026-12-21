@@ -122,7 +122,9 @@ impl Scene {
             &self.ctx,
             &mut self.state,
             &read,
-            Some(crate::app::plugin_display::PluginDisplay::new(&self.mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                &self.mgr,
+            )),
             Some(&self.layout),
         );
         let out = self.ctx.end_pass();

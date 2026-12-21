@@ -741,7 +741,7 @@ mod tests {
             crate::settings::PluginSettingValue::Number(150.0),
         );
         let resolved = |engine: &crate::runtime::engine_access::EngineRef<'_>| {
-            crate::app::webview_sync::resolve_webview_settings(engine, sid).zoom_percent
+            crate::app::webview::webview_sync::resolve_webview_settings(engine, sid).zoom_percent
         };
         assert_eq!(resolved(&engine.as_ref()), 150.0);
         recorded(zoom_as(&engine.as_ref(), owner, sid, json!(120.0)));

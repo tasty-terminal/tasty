@@ -36,7 +36,7 @@ impl super::MainView {
     pub(super) fn mark_drag_boundary(&mut self) {
         self.state.dispatch_intent(
             crate::intent::Intent::Frame(
-                crate::app::frame_effect::GeometryEffect::DragBoundary.into(),
+                crate::app::frame::frame_effect::GeometryEffect::DragBoundary.into(),
             )
             .from_user_menu("divider_drag"),
         );

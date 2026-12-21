@@ -51,7 +51,7 @@ pub fn handle_input_rule_update(
     params: &Value,
     method: &str,
 ) -> JsonRpcResponse {
-    use crate::app::settings_change::{InputRuleOp, SettingsChange};
+    use crate::app::settings::settings_change::{InputRuleOp, SettingsChange};
     let Some(app) = params.get("app").and_then(Value::as_str) else {
         return JsonRpcResponse::invalid_params(id, "'app' must be a string");
     };
@@ -98,9 +98,9 @@ fn accept_plugin_initialize(
     core: &crate::app::services::AppServices,
     engine: &EngineRead<'_>,
     id: Value,
-    change: crate::app::settings_change::SettingsChange,
+    change: crate::app::settings::settings_change::SettingsChange,
 ) -> JsonRpcResponse {
-    use crate::app::settings_change::SettingsDone;
+    use crate::app::settings::settings_change::SettingsDone;
     let mut probe = engine.settings.clone();
     let changed = match change.apply(&mut probe) {
         Ok(changed) => changed,
@@ -144,7 +144,7 @@ mod tests {
         }
     }
 
-    use crate::app::settings_change::test_support::{ProbeStorage, core_with, settle};
+    use crate::app::settings::settings_change::test_support::{ProbeStorage, core_with, settle};
     use std::sync::Arc;
     use std::sync::atomic::Ordering;
 

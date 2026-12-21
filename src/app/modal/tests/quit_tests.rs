@@ -47,7 +47,7 @@ fn with_window(body: impl FnOnce(&mut App, WindowId, &ActiveEventLoop)) {
         let Some(body) = body.take() else {
             return;
         };
-        let id = crate::app::auto_attach::test_rig::restore_hidden_window(&mut app, active);
+        let id = crate::app::attach::auto_attach::test_rig::restore_hidden_window(&mut app, active);
         let settings = with_crust(running());
         tasty_themes::install_global_with_runtime(&settings.appearance, settings.theme_runtime());
         body(&mut app, id, active);
@@ -115,7 +115,7 @@ fn with_an_outdated_engine(body: impl FnOnce(&mut App, WindowId, &ActiveEventLoo
         with_crust(in_file()).save().expect("save the settings");
         session.runtime.settings = with_crust(running());
         app.engines.park_for_test(state, session);
-        crate::app::auto_attach::test_rig::restore_hidden_window(app, active);
+        crate::app::attach::auto_attach::test_rig::restore_hidden_window(app, active);
         // 종료 창이 고르는 차례의 첫 엔진이 이전 값을 든다.
         let (first, _) = app.engines().windows().next().expect("two windows");
         let engine = app.engines.of_window(first).expect("its engine");

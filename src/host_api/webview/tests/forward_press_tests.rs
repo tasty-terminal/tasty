@@ -226,12 +226,12 @@ impl<'a> Consume<'a> {
     }
 }
 
-impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
+impl crate::app::webview::webview_keys::ForwardedKeyConsumer for Consume<'_> {
     fn dispatch(
         &mut self,
         _id: winit::window::WindowId,
         ev: crate::webview::WebViewKeyEvent,
-    ) -> crate::app::webview_keys::ForwardedKeyOutcome {
+    ) -> crate::app::webview::webview_keys::ForwardedKeyOutcome {
         self.dispatched.push(ev.id);
         if self.nested == Some(ev.id) {
             let id = forward(self.bridge, B);
@@ -240,7 +240,7 @@ impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
                 self.bridge.copy_evicted(evicted);
             }
         }
-        crate::app::webview_keys::ForwardedKeyOutcome::Handled
+        crate::app::webview::webview_keys::ForwardedKeyOutcome::Handled
     }
 
     fn apply_focus_opens(&mut self, _id: winit::window::WindowId) {}
@@ -250,10 +250,10 @@ impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
         _id: winit::window::WindowId,
         _surface_id: u32,
         key_id: u64,
-        outcome: crate::app::webview_keys::ForwardedKeyOutcome,
+        outcome: crate::app::webview::webview_keys::ForwardedKeyOutcome,
     ) {
         self.finished.push(key_id);
-        let pass = outcome == crate::app::webview_keys::ForwardedKeyOutcome::NotHandled;
+        let pass = outcome == crate::app::webview::webview_keys::ForwardedKeyOutcome::NotHandled;
         self.bridge.forward_settled(key_id, pass);
         if let Some(settled) = self.hold.finish(key_id, pass) {
             self.released.extend(settled.release);
@@ -271,7 +271,7 @@ impl crate::app::webview_keys::ForwardedKeyConsumer for Consume<'_> {
     }
 }
 
-impl crate::app::webview_keys::NativeInputConsumer for Consume<'_> {
+impl crate::app::webview::webview_keys::NativeInputConsumer for Consume<'_> {
     fn begin_native_inputs(&mut self, _id: winit::window::WindowId) -> bool {
         self.bridge.begin_consuming()
     }
@@ -318,7 +318,7 @@ fn an_evicted_forward_never_runs_its_host_action() {
         let closed = bridge.native_released(B, K);
         let a_up = hold.release(closed, "a up");
         let mut consume = Consume::new(&bridge, &mut hold);
-        crate::app::webview_keys::consume_native_inputs(
+        crate::app::webview::webview_keys::consume_native_inputs(
             &mut consume,
             winit::window::WindowId::from(1),
         );
@@ -381,7 +381,7 @@ fn a_forward_evicted_during_its_callback_ends_as_discarded() {
         assert_eq!(hold.forwarded(a, press_a, "a down"), None);
         let mut consume = Consume::new(&bridge, &mut hold);
         consume.nested = Some(a);
-        crate::app::webview_keys::consume_native_inputs(
+        crate::app::webview::webview_keys::consume_native_inputs(
             &mut consume,
             winit::window::WindowId::from(1),
         );
@@ -420,7 +420,7 @@ fn a_blocked_forward_is_discarded_without_its_held_release() {
             bridge.copy_evicted(id);
         }
         let mut consume = Consume::new(&bridge, &mut hold);
-        crate::app::webview_keys::consume_native_inputs(
+        crate::app::webview::webview_keys::consume_native_inputs(
             &mut consume,
             winit::window::WindowId::from(1),
         );

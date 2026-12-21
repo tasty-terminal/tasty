@@ -372,9 +372,9 @@ impl JournalApplication {
         generation: u64,
         changes: Vec<StreamCommand>,
         settings: crate::settings::Settings,
-        user_plugin_keys: crate::app::plugin_settings_conform::EditedPluginKeys,
+        user_plugin_keys: crate::app::plugins::plugin_settings_conform::EditedPluginKeys,
         origin: &crate::intent::IntentOrigin,
-        done: Option<crate::app::settings_change::SettingsDone>,
+        done: Option<crate::app::settings::settings_change::SettingsDone>,
     ) {
         let request = JsonRpcRequest {
             caller_agent_id: None,
@@ -443,7 +443,7 @@ impl JournalApplication {
         &mut self,
         mut patch: impl FnMut(
             &mut crate::settings::Settings,
-            &crate::app::plugin_settings_conform::EditedPluginKeys,
+            &crate::app::plugins::plugin_settings_conform::EditedPluginKeys,
         ),
     ) {
         for pending in self.commands.pending.values_mut() {
@@ -474,7 +474,7 @@ impl JournalApplication {
                     return Some(completion);
                 }
                 if let Some(done) = completion.done {
-                    done.finish(crate::app::settings_change::SettingsOutcome::Superseded);
+                    done.finish(crate::app::settings::settings_change::SettingsOutcome::Superseded);
                 }
                 None
             })

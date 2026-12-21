@@ -64,7 +64,7 @@ fn frame(
             ctx,
             state,
             engine,
-            Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             None,
         );
     });

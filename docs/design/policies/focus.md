@@ -376,10 +376,10 @@ markdown과 image는 kind 이름과 등록한 플러그인 id를 함께 본다. 
 
 **값은 키 포커스와 점유가 정한다.** 바탕 값은 키 포커스 surface이고 내용을 숨기는 점유가 아닐 때 focus 값이다(`surface_focus::bed_focused`). 터미널 PTY 커서도 같은 값을 따르고 출력 중 억제는 그대로다(`surface_focus::TerminalFocusPaint`). egui-mesh·attach mesh surface가 받는 `focused` 불리언은 점유와 무관하게 그 프레임의 키 포커스만 따르고, 값이 바뀔 때 알린다(`key_focus::told_focused`). plugin `surface.focused` 이벤트는 이 불리언과 다르다. payload는 `surface_id`·`prev_surface_id`이고, 화면에 낸 프레임에서 키 포커스가 어느 surface로 들어간 진입만 알린다(제출된 키 포커스 진입, [이벤트 목록](../../reference/event-catalog.md)). 키 포커스가 plugin surface를 떠나는 전이는 `surface.unfocused`(payload `surface_id`·`next_surface_id`)가 알린다. 같은 낸 프레임 값을 읽고 키 포커스 판정은 다시 하지 않으며, plugin surface인지도 그 surface를 낸 프레임에서 정한다. 감지할 때 레이아웃에서 사라진 surface에는 어떤 경로로 사라졌든 내지 않는다. 로컬에서 닫힌 surface는 `surface.closed`가 알리고, 원격 쪽 변경으로 사라진 attach webview mirror 문서는 `surface.closed`를 내지 않고 그 plugin에 `surface.destroy` 요청을 보낸다. 정확한 조건은 [이벤트 목록](../../reference/event-catalog.md)과 `src/state/key_focus_exits.rs`에 있다.
 
-- WebView가 받는 값은 bed kind의 바탕 값 하나다(`set_bed_focused`, `src/app/webview_sync/bed_focus.rs`). 키 포커스이고 내용을 숨기는 점유가 아닐 때만 참이라 hard 점유 중에는 키 포커스가 있어도 거짓이다. 점유와 무관한 host focused 통지는 WebView에 없고, html·edge kind WebView는 이 값도 받지 않는다.
+- WebView가 받는 값은 bed kind의 바탕 값 하나다(`set_bed_focused`, `src/app/webview/webview_sync/bed_focus.rs`). 키 포커스이고 내용을 숨기는 점유가 아닐 때만 참이라 hard 점유 중에는 키 포커스가 있어도 거짓이다. 점유와 무관한 host focused 통지는 WebView에 없고, html·edge kind WebView는 이 값도 받지 않는다.
 - 키 포커스 surface가 없으면(키를 가진 팝업 아래, attach 대기 선택) 모든 바탕이 unfocus 값이다.
 - OS 창의 활성 여부는 보지 않는다. 비활성 창의 포커스 surface는 focus 값을 유지한다. 강조 해제만 OS 창 활성을 함께 본다.
-- 강조 해제와 고아 soft 점유 정리는 내용을 숨기는 점유(hard lock, 점유 workspace의 멤버) 동안 미뤄지고 점유가 풀린 첫 프레임에 처리된다(`src/app/frame_effect.rs` `FocusObserved`). leaf의 링은 하나다: 응답 대기, 점유, 완료 순이다(`surface_rings`).
+- 강조 해제와 고아 soft 점유 정리는 내용을 숨기는 점유(hard lock, 점유 workspace의 멤버) 동안 미뤄지고 점유가 풀린 첫 프레임에 처리된다(`src/app/frame/frame_effect.rs` `FocusObserved`). leaf의 링은 하나다: 응답 대기, 점유, 완료 순이다(`surface_rings`).
 - hard 점유된 surface와 점유 workspace의 멤버는 포커스를 가져도 입력을 받지 않으므로 unfocus 값이다. terminal은 점유 workspace에서도 surface lock을 받으므로 `is_hard_occupied`로 판정할 때와 결과가 같다.
 - 프레임을 시작할 때 키 포커스가 바뀌었으면 전환은 그 프레임에 끝난다. 그리기 도중 팝업이 키를 얻으면 surface 표지는 팝업 범위와 관계없이 다시 그리는 다음 프레임에 바뀐다. 포커스 막대를 그리는 팝업(창 범위가 아닌 팝업, `src/adapters/ui/popup/draw.rs`)은 그 막대가 그 프레임에 먼저 켜진다. 창 범위 팝업(펼친 팝업 포함)은 막대를 그리지 않는다(위 "포커스는 선택이 아니라 host 키 포커스다" 문단의 한계).
 - 전환에 애니메이션은 없다. 바탕·띠·커서는 값이 바뀐 프레임에 새 값으로 바로 칠한다.
@@ -396,8 +396,8 @@ markdown과 image는 kind 이름과 등록한 플러그인 id를 함께 본다. 
 - `active_modal_id()` / `modal_active` 게이트: `src/app/event_handler.rs`(`self.view.active_modal_id()`), View 디스패치.
 - focus 대상 해석 / `TASTY_SURFACE_ID` / `this`: `crates/tasty-cli/src/request.rs`.
 - `tasty close self`: `crates/tasty-cli/src/commands/new_close.rs`(`CloseCommands::CloseSelf`).
-- 창 생성의 origin 분기: `WindowRequestOrigin`(`src/app/event.rs`) → `focus_after_register` · `origin_window_attributes`(`src/app/window_lifecycle.rs`) — 등록 뒤 focused 창과 생성 속성(`with_active` · `with_visible`)이 여기서 파생된다. 에이전트 창을 사용자 창 뒤에 보이는 OS 호출은 `crates/tasty-platform/src/window_stacking.rs`.
-- 다시 실행 요청: 두 번째 프로세스는 `src/boot/single_instance/second.rs`, 실행 중 쪽 판단은 `plan_activation`(`src/app/external_activation.rs`), OS 활성화 요청은 `crates/tasty-platform/src/window_activation.rs`.
+- 창 생성의 origin 분기: `WindowRequestOrigin`(`src/app/event.rs`) → `focus_after_register` · `origin_window_attributes`(`src/app/startup/window_lifecycle.rs`) — 등록 뒤 focused 창과 생성 속성(`with_active` · `with_visible`)이 여기서 파생된다. 에이전트 창을 사용자 창 뒤에 보이는 OS 호출은 `crates/tasty-platform/src/window_stacking.rs`.
+- 다시 실행 요청: 두 번째 프로세스는 `src/boot/single_instance/second.rs`, 실행 중 쪽 판단은 `plan_activation`(`src/app/startup/external_activation.rs`), OS 활성화 요청은 `crates/tasty-platform/src/window_activation.rs`.
 - 탭 생성의 선택 분기: `DomainIntent::CreateTab`의 `activate`를 Core 결과에 연결하고 App adapter가 사용자 continuation으로 처리한다. 값을 정하는 진입점은 App journal 명령 admission의 호출자 · `src/app/creation_intent.rs` · `open_surface_tab`(`src/file/dispatch.rs`).
 - 워크스페이스 close의 origin: View producer는 `src/state/layout/workspace.rs`, 실제 원 reply/origin 분류와 retirement 계획은 `src/app/journal/commands/close.rs`다.
 - 워크스페이스 제거 후 뒷정리: 확정 닫기의 `workspace.closed` 전달은 App의 완료 후처리이며 workspace 범위 memory 정리는 `ResourceRetirement`의 metadata 정리(`src/runtime/resource_retirement.rs`).

@@ -32,8 +32,10 @@ use crate::app::services::AppServices;
 pub(crate) type Finish = Box<dyn FnOnce(&AppServices, MemoryCompletion) -> JsonRpcResponse + Send>;
 
 /// 설정 변경 결과로 응답을 만드는 continuation. 결과 없이 버려진 요청은 `None`을 받는다.
-pub(crate) type SettingsFinish =
-    Box<dyn FnOnce(Option<crate::app::settings_change::SettingsOutcome>) -> JsonRpcResponse + Send>;
+pub(crate) type SettingsFinish = Box<
+    dyn FnOnce(Option<crate::app::settings::settings_change::SettingsOutcome>) -> JsonRpcResponse
+        + Send,
+>;
 
 /// 응답을 미룬 요청이 기다리는 결과.
 enum Wait {
@@ -43,7 +45,7 @@ enum Wait {
         finish: Finish,
     },
     Settings {
-        wait: crate::app::settings_change::SettingsWait,
+        wait: crate::app::settings::settings_change::SettingsWait,
         finish: SettingsFinish,
     },
 }
@@ -52,7 +54,7 @@ enum Wait {
 enum Ready {
     File,
     Memory(MemoryCompletion),
-    Settings(Option<crate::app::settings_change::SettingsOutcome>),
+    Settings(Option<crate::app::settings::settings_change::SettingsOutcome>),
 }
 
 /// 기다리는 결과와 그 결과를 응답으로 바꾸는 continuation.
@@ -101,7 +103,7 @@ impl Deferred {
     }
 
     fn try_ready(&mut self) -> Option<Ready> {
-        use crate::app::settings_change::SettingsPoll;
+        use crate::app::settings::settings_change::SettingsPoll;
         match &mut self.wait {
             Wait::File(wait) => wait.try_ready().then_some(Ready::File),
             Wait::Memory { ticket, .. } => ticket.try_take().map(Ready::Memory),
@@ -287,10 +289,10 @@ fn placeholder(id: Value) -> JsonRpcResponse {
 /// 적용됐지만 저장하지 못한 경우는 `applied:true, saved:false`인 오류다.
 pub(crate) fn settings_outcome_response(
     id: Value,
-    outcome: Option<crate::app::settings_change::SettingsOutcome>,
+    outcome: Option<crate::app::settings::settings_change::SettingsOutcome>,
     ok: impl FnOnce(Value, bool, &tasty_settings::Settings) -> JsonRpcResponse,
 ) -> JsonRpcResponse {
-    use crate::app::settings_change::SettingsOutcome;
+    use crate::app::settings::settings_change::SettingsOutcome;
     match outcome {
         Some(SettingsOutcome::Applied {
             changed,
@@ -505,11 +507,11 @@ impl AppServices {
     pub(crate) fn request_settings_change(
         &self,
         id: Value,
-        change: crate::app::settings_change::SettingsChange,
+        change: crate::app::settings::settings_change::SettingsChange,
         push: impl FnOnce(crate::app::command::DomainIntent),
         ok: impl FnOnce(Value, bool, &tasty_settings::Settings) -> JsonRpcResponse + Send + 'static,
     ) -> JsonRpcResponse {
-        let (done, wait) = crate::app::settings_change::pair(self.reply_wake());
+        let (done, wait) = crate::app::settings::settings_change::pair(self.reply_wake());
         push(crate::app::command::DomainIntent::ChangeSettings { change, done });
         let reply_id = id.clone();
         self.reply_with_settings(id, wait, move |outcome| {
@@ -522,8 +524,10 @@ impl AppServices {
     pub(crate) fn reply_with_settings(
         &self,
         id: Value,
-        wait: crate::app::settings_change::SettingsWait,
-        finish: impl FnOnce(Option<crate::app::settings_change::SettingsOutcome>) -> JsonRpcResponse
+        wait: crate::app::settings::settings_change::SettingsWait,
+        finish: impl FnOnce(
+            Option<crate::app::settings::settings_change::SettingsOutcome>,
+        ) -> JsonRpcResponse
         + Send
         + 'static,
     ) -> JsonRpcResponse {

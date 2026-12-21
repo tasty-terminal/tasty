@@ -113,7 +113,7 @@ pub(crate) enum EngineAction {
         png_bytes: Vec<u8>,
         /// 연속 캡처 대기열의 붙여넣기. 원본 파일의 사본을 보내고 결과로 번호표를 끝낸다.
         /// 대기열 실행기만 만들고 일반 dispatch를 거치지 않는다.
-        queue_ticket: Option<crate::app::screenshot_queue::run::QueueTicket>,
+        queue_ticket: Option<crate::app::screenshot::screenshot_queue::run::QueueTicket>,
     },
     #[cfg(feature = "gui")]
     ImageUpload {
@@ -125,10 +125,10 @@ pub(crate) enum EngineAction {
         target: Option<SurfaceBinding>,
         mirror_workspace: Option<u32>,
         view: std::sync::Weak<()>,
-        destination: crate::app::screenshot_capture::CaptureDestination,
+        destination: crate::app::screenshot::screenshot_capture::CaptureDestination,
     },
     #[cfg(feature = "gui")]
-    Explorer(super::requests::explorer::BoundExplorerCommand),
+    Explorer(super::requests_in::requests::explorer::BoundExplorerCommand),
     /// 탐색기 미리보기 패널의 토글·폭을 model 에 남겨 레이아웃 스냅샷에 싣는다.
     #[cfg(feature = "gui")]
     ExplorerPreview {
@@ -207,13 +207,13 @@ impl EngineAction {
         match self {
             #[cfg(feature = "gui")]
             Self::Explorer(request) => {
-                super::explorer_action::apply_bound_explorer_command(engine, request);
+                super::files::explorer_action::apply_bound_explorer_command(engine, request);
             }
             #[cfg(feature = "gui")]
             Self::ExplorerPreview { .. } => self.apply_explorer_preview(engine),
             #[cfg(feature = "gui")]
             Self::ExplorerHidden { target, show } => {
-                crate::app::explorer_hidden::apply(engine, target, *show)
+                crate::app::files::explorer_hidden::apply(engine, target, *show)
             }
             #[cfg(feature = "gui")]
             Self::ChildGraphTarget {
@@ -395,8 +395,10 @@ impl EngineAction {
     pub(crate) fn apply_paste_image(
         &self,
         engine: &mut EngineMut<'_>,
-    ) -> Option<crate::app::screenshot_queue::run::TicketEnd> {
-        use crate::app::screenshot_queue::run::{PasteRejection, TicketEnd, TicketOutcome};
+    ) -> Option<crate::app::screenshot::screenshot_queue::run::TicketEnd> {
+        use crate::app::screenshot::screenshot_queue::run::{
+            PasteRejection, TicketEnd, TicketOutcome,
+        };
         let Self::PasteImage {
             target,
             view,
@@ -437,7 +439,7 @@ impl EngineAction {
         } else {
             // 파일 저장은 App worker 가 하고, 완료 때 이 대상을 다시 확인해 경로를 입력한다.
             engine.remote.client.pending_image_saves.push(
-                crate::app::image_jobs::paste::PendingImageSave {
+                crate::app::files::image_jobs::paste::PendingImageSave {
                     target: target.clone(),
                     origin_view: view.clone(),
                     bracketed: *bracketed,
@@ -605,15 +607,15 @@ mod tests {
 
     fn favorites_writer(
         registries: &crate::runtime::registries::RuntimeRegistries,
-    ) -> crate::app::file_writer::FileWriterParts {
-        let parts = crate::app::file_writer::start(
+    ) -> crate::app::files::file_writer::FileWriterParts {
+        let parts = crate::app::files::file_writer::start(
             std::sync::Arc::new(tasty_settings::FileSettingsStorage),
             tasty_utils::batch_writer::Limits::default(),
             std::sync::Arc::new(tasty_utils::batch_writer::SystemClock),
             std::sync::Arc::new(|| {}),
         )
         .unwrap();
-        crate::app::file_consumers::attach(registries, parts.writer.handle());
+        crate::app::files::file_consumers::attach(registries, parts.writer.handle());
         parts
     }
 
@@ -635,7 +637,7 @@ mod tests {
         );
     }
 
-    fn stop_favorites_writer(writer: &mut crate::app::file_writer::FileWriterParts) {
+    fn stop_favorites_writer(writer: &mut crate::app::files::file_writer::FileWriterParts) {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         // writer 의 poll_shutdown 은 끝난 worker 를 join 할 뿐 새 작업을 만들지 않는다.
         assert!(

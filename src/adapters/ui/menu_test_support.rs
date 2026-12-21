@@ -223,7 +223,7 @@ impl Window {
         let mut window = Self::with_scene((state, session), true, tools);
         // 첫 조회가 낸 폴더 읽기를 이 스레드에서 끝내고, 둘째 조회가 그 결과를 받는다.
         for _ in 0..2 {
-            crate::app::local_reads::LocalReads::run_inline(|requests| {
+            crate::app::files::local_reads::LocalReads::run_inline(|requests| {
                 window.state.explorer_views.poll_local_reads(requests);
             });
         }

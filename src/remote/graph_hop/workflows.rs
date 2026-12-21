@@ -310,7 +310,7 @@ mod mixed_version_tests {
     /// capability 도 광고했는지다. hello 교환을 마친 것처럼 peer 를 등록한다.
     fn mirror(st: &mut State, ws: u32, workflow: bool) -> Peer {
         let (mut session, _frames) =
-            crate::app::attach_client::tests::test_session_with_frames(ws, HashMap::new());
+            crate::app::attach::attach_client::tests::test_session_with_frames(ws, HashMap::new());
         session.transport.graph_hop = true;
         session.transport.graph_hop_workflow = workflow;
         super::super::mirrors::sync_in(st, std::slice::from_ref(&session));

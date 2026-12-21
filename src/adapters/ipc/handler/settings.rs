@@ -63,7 +63,7 @@ pub fn handle_set_remote_transfer(
 
     core.request_settings_change(
         id,
-        crate::app::settings_change::SettingsChange::RemoteTransfer { dir, max_mb },
+        crate::app::settings::settings_change::SettingsChange::RemoteTransfer { dir, max_mb },
         |intent| out.push(intent),
         |id, _changed, settings| {
             let applied = serde_json::to_value(&settings.remote_transfer).unwrap_or(Value::Null);
@@ -191,7 +191,7 @@ mod tests {
         assert_eq!(resp.result.unwrap()["value"], Value::Null);
     }
 
-    use crate::app::settings_change::test_support::{ProbeStorage, core_with, settle};
+    use crate::app::settings::settings_change::test_support::{ProbeStorage, core_with, settle};
 
     fn set_remote_transfer(
         storage: Arc<ProbeStorage>,

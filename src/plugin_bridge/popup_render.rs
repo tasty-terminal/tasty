@@ -17,7 +17,7 @@ use crate::adapters::ui::LayoutContext;
 use crate::adapters::ui::popup::display::{self, CollapsedDraw};
 use crate::adapters::ui::popup::occlusion::{Occluder, PointOwnership, point_ownership};
 use crate::adapters::ui::popup::{self, PopupManager, PopupScope, press};
-use crate::app::plugin_display::PluginDisplay;
+use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::model::LogicalPx;
 use crate::plugin::manifest::PopupAnchor;
 use crate::plugin_bridge::wire_scroll;
@@ -515,8 +515,8 @@ fn draw_plugin_popups_with_keys(
                 .record_sent(geom, &current_theme, has_frame);
             state.dispatch_intent(
                 crate::intent::Intent::Frame(
-                    crate::app::frame_effect::DrawEffect::PluginDisplay(
-                        crate::app::plugin_display::PluginDisplayRequest::Popup {
+                    crate::app::frame::frame_effect::DrawEffect::PluginDisplay(
+                        crate::app::plugins::plugin_display::PluginDisplayRequest::Popup {
                             plugin: snap.plugin_id.clone(),
                             params: PopupSetContextParams {
                                 instance_id: snap.instance_id,
@@ -2275,7 +2275,7 @@ mod tests {
                 ctx,
                 state,
                 engine,
-                Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+                Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
                 Some(layout),
             );
         }));
@@ -2465,8 +2465,8 @@ mod tests {
 
         /// 이번 패스까지 쌓인 plugin 팝업 1 의 wire 요청들(요청마다 키 포커스와 사건).
         fn sent(&mut self) -> Vec<(bool, Vec<RawInputEventWire>)> {
-            use crate::app::frame_effect::{DrawEffect, FrameEffect};
-            use crate::app::plugin_display::PluginDisplayRequest;
+            use crate::app::frame::frame_effect::{DrawEffect, FrameEffect};
+            use crate::app::plugins::plugin_display::PluginDisplayRequest;
             self.state
                 .take_pending_intents()
                 .into_iter()
@@ -3013,8 +3013,8 @@ mod tests {
 
         /// 지금까지 쌓인 wire 요청에서 팝업 `id` 가 받은 키 사건(키 이름, 눌림, 반복). 다른 팝업의 요청도 비운다.
         fn keys(&mut self) -> std::collections::BTreeMap<u64, Vec<(String, bool, bool)>> {
-            use crate::app::frame_effect::{DrawEffect, FrameEffect};
-            use crate::app::plugin_display::PluginDisplayRequest;
+            use crate::app::frame::frame_effect::{DrawEffect, FrameEffect};
+            use crate::app::plugins::plugin_display::PluginDisplayRequest;
             let mut keys: std::collections::BTreeMap<u64, Vec<(String, bool, bool)>> =
                 Default::default();
             for d in self.state.take_pending_intents() {
@@ -3043,8 +3043,8 @@ mod tests {
     impl KeyWireScene {
         /// 지금까지 쌓인 wire 요청에서 팝업 `id` 가 받은 context 의 `time` 을 보낸 순서대로. 다른 요청도 비운다.
         fn times(&mut self, id: u64) -> Vec<Option<f64>> {
-            use crate::app::frame_effect::{DrawEffect, FrameEffect};
-            use crate::app::plugin_display::PluginDisplayRequest;
+            use crate::app::frame::frame_effect::{DrawEffect, FrameEffect};
+            use crate::app::plugins::plugin_display::PluginDisplayRequest;
             self.state
                 .take_pending_intents()
                 .into_iter()

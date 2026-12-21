@@ -1,5 +1,7 @@
 use super::MainView;
-use crate::{adapters::ui::popup::file_picker, app::local_reads::ReadRequests, view::ui::View};
+use crate::{
+    adapters::ui::popup::file_picker, app::files::local_reads::ReadRequests, view::ui::View,
+};
 
 impl MainView {
     pub(crate) fn poll_local_read_results(&mut self, owner: &mut ReadRequests) {

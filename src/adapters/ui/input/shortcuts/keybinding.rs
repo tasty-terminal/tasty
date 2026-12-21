@@ -885,7 +885,7 @@ impl MainView {
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
         action: &str,
     ) {
-        use crate::app::screenshot_queue::run::PasteMode;
+        use crate::app::screenshot::screenshot_queue::run::PasteMode;
         if target.draft.is_some() {
             return;
         }
@@ -941,7 +941,8 @@ impl MainView {
                 target,
                 mirror_workspace: mirror_ws_id,
                 view: state.webview_identity.clone(),
-                destination: crate::app::screenshot_capture::CaptureDestination::Clipboard,
+                destination:
+                    crate::app::screenshot::screenshot_capture::CaptureDestination::Clipboard,
             })
             .from_user_shortcut("screenshot"),
         );

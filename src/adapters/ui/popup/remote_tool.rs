@@ -19,7 +19,7 @@ pub(crate) use receipts::{accept_file_result, forget_secrets, take_file_requests
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use receipts::{profile_form_for_test, save_profile_for_test};
 
-use crate::app::remote_tool_files::{FileAction, FileRequest, FileValue, PendingToken};
+use crate::app::remote::remote_tool_files::{FileAction, FileRequest, FileValue, PendingToken};
 use std::collections::HashSet;
 use std::sync::{
     Arc, Weak,

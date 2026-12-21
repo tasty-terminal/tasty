@@ -85,13 +85,13 @@ impl Fixture {
             .instance_mut(iid)
             .expect("instance")
             .payload = payload;
-        let mut sess = crate::app::attach_client::tests::test_session(
+        let mut sess = crate::app::attach::attach_client::tests::test_session(
             self.ws,
             std::collections::HashMap::new(),
         );
         {
             let mut engine = self.session.borrow_mut();
-            crate::app::attach_client::tests::apply_control_event_in_window(
+            crate::app::attach::attach_client::tests::apply_control_event_in_window(
                 &mut sess,
                 &mut self.state,
                 &mut engine,

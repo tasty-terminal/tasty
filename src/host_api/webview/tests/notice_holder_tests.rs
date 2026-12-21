@@ -38,7 +38,7 @@ fn published_bound(
         edit: vec![(WebViewEditAction::Paste, vec!["ctrl+v".to_string()])],
         ..Default::default()
     }));
-    crate::app::webview_sync::key_release::publish_key_holder(state, core, &bridge, bound);
+    crate::app::webview::webview_sync::key_release::publish_key_holder(state, core, &bridge, bound);
     bridge
 }
 
@@ -62,8 +62,8 @@ fn agree(
     let bridge = published_bound(state, core, bound);
     notify(&bridge, notices);
     let forecast = bridge.holder_after_pending();
-    crate::app::webview_keys::consume_native_focus_requests(state, core, &bridge, bound);
-    let real = crate::app::webview_sync::key_release::webview_key_holder(state, core)
+    crate::app::webview::webview_keys::consume_native_focus_requests(state, core, &bridge, bound);
+    let real = crate::app::webview::webview_sync::key_release::webview_key_holder(state, core)
         .filter(|&sid| bound(sid));
     assert_eq!(forecast, real, "예측과 실제 소비 뒤 키 쥘 곳이 다르다");
     forecast
@@ -122,7 +122,7 @@ fn a_linux_edit_key_after_a_press_in_one_drained_pump_runs_in_the_pressed_page()
 /// [B 누름, Ctrl+V] 는 막힌다. 대조: 각 장면의 앞 게시값은 반대로 판정한다.
 #[test]
 fn a_gtk_pump_judges_its_edit_keys_with_the_state_before_the_pump() {
-    use crate::app::webview_sync::key_release::{Bindings, publish_before_gtk_pump};
+    use crate::app::webview::webview_sync::key_release::{Bindings, publish_before_gtk_pump};
     let bound = Bindings::from([A, B]);
     let pressed_paste = |bridge: &WebViewKeyBridge| {
         bridge.note_press(B);
@@ -161,7 +161,7 @@ fn a_gtk_pump_judges_its_edit_keys_with_the_state_before_the_pump() {
 /// view 가 옛 B 의 누름을 받지 않는다. 대조: B 가 지울 view 가 아니면 그 누름은 남는다.
 #[test]
 fn a_press_queued_while_an_earlier_stale_view_drops_is_retired_with_its_view() {
-    use crate::app::webview_sync::key_release::{Bindings, drop_stale_views};
+    use crate::app::webview::webview_sync::key_release::{Bindings, drop_stale_views};
     struct Pumping<'a> {
         bridge: &'a WebViewKeyBridge,
         press: Option<u32>,
@@ -458,7 +458,7 @@ fn a_window_blocking_stage_keeps_queued_notices_from_the_tab_below() {
                 let focus = state.popups.focus();
                 let bridge = published(&mut state, engine.core);
                 notify(&bridge, notices);
-                crate::app::webview_keys::consume_native_focus_requests(
+                crate::app::webview::webview_keys::consume_native_focus_requests(
                     &mut state,
                     engine.core,
                     &bridge,
@@ -492,7 +492,7 @@ fn a_linux_edit_reply_after_the_holder_moved_runs_in_the_pressed_page() {
     let bridge = published(&mut state, engine.core);
     assert!(paste_on(&bridge, A));
     state.focus_surface_by_id(engine.core, B);
-    crate::app::webview_sync::key_release::publish_key_holder(
+    crate::app::webview::webview_sync::key_release::publish_key_holder(
         &mut state,
         engine.core,
         &bridge,
@@ -513,7 +513,7 @@ fn a_linux_edit_reply_under_a_new_cover_is_dropped() {
     let bridge = published(&mut state, engine.core);
     assert!(!bridge.edit_reply_blocked(A), "대조: 막는 것이 없다");
     open_cover(&mut state, PopupScope::Surface(A));
-    crate::app::webview_sync::key_release::publish_key_holder(
+    crate::app::webview::webview_sync::key_release::publish_key_holder(
         &mut state,
         engine.core,
         &bridge,
@@ -531,7 +531,7 @@ fn a_linux_edit_reply_under_a_new_cover_is_dropped() {
     let engine = session.borrow_mut();
     let bridge = published(&mut state, engine.core);
     state.settings_open_requested = true;
-    crate::app::webview_sync::key_release::publish_key_holder(
+    crate::app::webview::webview_sync::key_release::publish_key_holder(
         &mut state,
         engine.core,
         &bridge,
@@ -542,7 +542,7 @@ fn a_linux_edit_reply_under_a_new_cover_is_dropped() {
         "창 전체를 막는 노드 뒤 응답을 실행한다"
     );
     state.settings_open_requested = false;
-    crate::app::webview_sync::key_release::publish_key_holder(
+    crate::app::webview::webview_sync::key_release::publish_key_holder(
         &mut state,
         engine.core,
         &bridge,

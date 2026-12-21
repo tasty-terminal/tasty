@@ -43,8 +43,8 @@ impl FileHandlerEditDraft {
     /// 추가·교체를 먼저, 켜기 상태를 다음에, 삭제를 마지막에 적용한다. 추가는 같은 출처의
     /// 기여를 통째로 교체하므로 먼저 해야 같은 초안의 켜기 변경이 남는다. 삭제는 사용자 기여
     /// 전체를 지우므로 마지막이다.
-    pub(crate) fn into_edits(self) -> Vec<crate::app::settings_edit::RegistryEdit> {
-        use crate::app::settings_edit::RegistryEdit as E;
+    pub(crate) fn into_edits(self) -> Vec<crate::app::settings::settings_edit::RegistryEdit> {
+        use crate::app::settings::settings_edit::RegistryEdit as E;
         self.add_detector
             .into_iter()
             .map(E::AddDetector)

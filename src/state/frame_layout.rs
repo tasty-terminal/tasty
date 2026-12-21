@@ -86,7 +86,8 @@ impl MainViewState {
             let (cols, rows) = grid_of(&self.bay_layout);
             self.dispatch_intent(
                 crate::intent::Intent::Frame(
-                    crate::app::frame_effect::GeometryEffect::DefaultGrid { cols, rows }.into(),
+                    crate::app::frame::frame_effect::GeometryEffect::DefaultGrid { cols, rows }
+                        .into(),
                 )
                 .from_user_shortcut("grid-resize"),
             );

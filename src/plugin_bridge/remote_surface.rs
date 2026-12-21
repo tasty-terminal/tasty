@@ -72,12 +72,12 @@ pub struct RemoteSurface {
         feature = "gui",
         any(target_os = "linux", target_os = "macos", windows)
     ))]
-    pub(crate) http_session: Option<Arc<crate::app::http_session::HttpSession>>,
+    pub(crate) http_session: Option<Arc<crate::app::webview::http_session::HttpSession>>,
     #[cfg(all(
         feature = "gui",
         any(target_os = "linux", target_os = "macos", windows)
     ))]
-    pub(crate) http_native_store: Arc<crate::app::http_session::NativeStore>,
+    pub(crate) http_native_store: Arc<crate::app::webview::http_session::NativeStore>,
 }
 
 /// 플러그인 배율이 없음을 뜻하는 비트. NaN 비트라 유한한 배율과 겹치지 않는다.

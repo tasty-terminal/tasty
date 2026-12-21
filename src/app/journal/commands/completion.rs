@@ -37,7 +37,7 @@ impl JournalApplication {
     pub(crate) fn finish_opened_sessions(&mut self, core: &crate::app::services::AppServices) {
         let opened = std::mem::take(&mut self.commands.opened_sessions);
         if !opened.is_empty() {
-            crate::app::session_budget::opened(core, opened);
+            crate::app::settings::session_budget::opened(core, opened);
         }
     }
 
@@ -560,7 +560,7 @@ fn tag_plugin_session(
     method: &str,
     completed: &mut JsonRpcResponse,
     sessions: &[&mut EngineSession],
-) -> Option<crate::app::session_budget::OpenedSession> {
+) -> Option<crate::app::settings::session_budget::OpenedSession> {
     let Reply::Plugin { plugin_id, .. } = reply else {
         return None;
     };
@@ -578,9 +578,9 @@ fn tag_plugin_session(
     let generation = sessions
         .iter()
         .find_map(|session| session.runtime.terminals.generation(surface))
-        .map(crate::app::session_budget::generation_tag)?;
+        .map(crate::app::settings::session_budget::generation_tag)?;
     result["child_generation"] = serde_json::Value::String(generation.clone());
-    Some(crate::app::session_budget::OpenedSession {
+    Some(crate::app::settings::session_budget::OpenedSession {
         plugin_id: plugin_id.clone(),
         surface,
         generation,

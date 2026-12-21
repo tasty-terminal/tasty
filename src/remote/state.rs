@@ -137,7 +137,7 @@ pub(crate) struct ClientState {
     pub(crate) pending_screenshot_captures: Vec<(
         Option<u32>,
         std::sync::Weak<()>,
-        crate::app::screenshot_capture::CaptureDestination,
+        crate::app::screenshot::screenshot_capture::CaptureDestination,
     )>,
     /// mirror 이미지 붙여넣기 요청. App이 업로드하고 저장 경로를 미리 정한 surface로 보낸다.
     #[cfg(feature = "gui")]
@@ -148,7 +148,7 @@ pub(crate) struct ClientState {
     pub(crate) mirror_capture_pastes: std::collections::HashMap<u32, MirrorCapturePaste>,
     /// 로컬 터미널 이미지 붙여넣기의 저장 요청. App 이 worker 에 넘기고 완료 때 경로를 입력한다.
     #[cfg(feature = "gui")]
-    pub(crate) pending_image_saves: Vec<crate::app::image_jobs::paste::PendingImageSave>,
+    pub(crate) pending_image_saves: Vec<crate::app::files::image_jobs::paste::PendingImageSave>,
     /// 원격 실행 요청과 사용자 선택 보정 태그. anchor는 로컬 ID이며 전송 직전에 원격 ID로 바꾼다.
     /// 로컬 mirror ID별 최신 resize 목표. 로컬에 먼저 적용하지 않고 서버 echo를 기다린다.
     #[cfg(feature = "gui")]

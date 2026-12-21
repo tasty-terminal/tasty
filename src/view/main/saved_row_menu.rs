@@ -57,7 +57,7 @@ pub(super) fn handle(state: &mut MainViewState, workspace_id: u32, id: u32) -> b
         CLOSE_REMOTE => {
             crate::adapters::ui::popup::confirm_close_remote::open(
                 state,
-                crate::app::attach_client::workspace_close::SavedRowClose {
+                crate::app::attach::attach_client::workspace_close::SavedRowClose {
                     row: workspace_id,
                     last: false,
                 },

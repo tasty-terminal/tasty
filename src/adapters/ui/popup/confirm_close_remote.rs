@@ -5,7 +5,7 @@
 
 use crate::adapters::ui::icons;
 use crate::adapters::ui::popup::{PopupAction, PopupPayload};
-use crate::app::attach_client::workspace_close::SavedRowClose;
+use crate::app::attach::attach_client::workspace_close::SavedRowClose;
 use crate::app::command::DomainIntent;
 use crate::i18n::t;
 use crate::state::MainViewState;

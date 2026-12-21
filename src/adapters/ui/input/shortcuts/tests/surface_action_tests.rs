@@ -810,7 +810,7 @@ fn a_key_from_a_webview_runs_on_the_surface_that_received_it() {
         Received::Unbound
     );
     assert!(state.take_pending_intents().is_empty());
-    const WEBVIEW_KEYS: &str = include_str!("../../../../../app/webview_keys.rs");
+    const WEBVIEW_KEYS: &str = include_str!("../../../../../app/webview/webview_keys.rs");
     assert!(WEBVIEW_KEYS.contains("main.run_received_surface_key("));
 }
 

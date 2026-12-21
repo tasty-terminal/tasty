@@ -1,6 +1,6 @@
 //! Non-interactive source preview for content-mirrored documents. The native
 //! browser stays hidden and never acquires the keyboard or pointer.
-use crate::app::local_reads::{self, PreviewData, Query, ReadRequests};
+use crate::app::files::local_reads::{self, PreviewData, Query, ReadRequests};
 use std::path::PathBuf;
 
 pub(crate) struct Preview {

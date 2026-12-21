@@ -1,8 +1,10 @@
 //! Window-local thumbnail cache and selection. The App owns files and paste order.
 pub(crate) mod selector;
 use super::popup::PopupAction;
-use crate::app::local_reads::{self, PreviewData, Query, ReadRequests};
-use crate::app::screenshot_queue::{ItemId, ItemView, Place, QueueEvent, ScreenshotQueue};
+use crate::app::files::local_reads::{self, PreviewData, Query, ReadRequests};
+use crate::app::screenshot::screenshot_queue::{
+    ItemId, ItemView, Place, QueueEvent, ScreenshotQueue,
+};
 use crate::i18n::t;
 use std::collections::HashMap;
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize};

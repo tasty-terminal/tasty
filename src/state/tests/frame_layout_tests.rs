@@ -4,7 +4,7 @@
 //! 셀로 나눈 값으로 낸다. `prepare_redraw` 안의 호출 순서와 halt 화면의 배치 확정은
 //! 이 시험 밖이다.
 
-use crate::app::frame_effect::{FrameEffect, GeometryEffect};
+use crate::app::frame::frame_effect::{FrameEffect, GeometryEffect};
 use crate::model::{PhysicalPx, PhysicalRect};
 use crate::settings::BarsSettings;
 use crate::state::tests::test_state;

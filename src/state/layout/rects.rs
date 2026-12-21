@@ -310,7 +310,7 @@ impl RequestContext {
                         {
                             targets.push((
                                 binding,
-                                crate::app::frame_effect::LayoutTarget {
+                                crate::app::frame::frame_effect::LayoutTarget {
                                     surface_id: region.id,
                                     cols,
                                     rows,
@@ -329,7 +329,7 @@ impl RequestContext {
         self.swept_drawn = swept_drawn;
         self.dispatch_intent(
             crate::intent::Intent::Frame(
-                crate::app::frame_effect::GeometryEffect::Resize { targets }.into(),
+                crate::app::frame::frame_effect::GeometryEffect::Resize { targets }.into(),
             )
             .from_user_shortcut("layout-resize"),
         );

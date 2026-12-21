@@ -655,7 +655,7 @@ fn a_received_tab_switch_changes_the_receiving_pane() {
 #[test]
 fn the_webview_key_entry_binds_the_receiving_surface() {
     use tasty_doc_guards::match_arms::Source;
-    const WEBVIEW_KEYS: &str = include_str!("../../../../../app/webview_keys.rs");
+    const WEBVIEW_KEYS: &str = include_str!("../../../../../app/webview/webview_keys.rs");
     let src = Source::new(WEBVIEW_KEYS);
     let body = src
         .fn_bodies("dispatch_forwarded_webview_key")

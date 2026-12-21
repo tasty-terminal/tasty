@@ -8,7 +8,7 @@ use tasty_utils::{batch_writer, file_replace};
 
 type Core = crate::app::services::AppServices;
 fn core() -> Core {
-    let writer = crate::app::file_writer::start(
+    let writer = crate::app::files::file_writer::start(
         Arc::new(tasty_settings::FileSettingsStorage),
         batch_writer::Limits::default(),
         Arc::new(batch_writer::SystemClock),
@@ -68,7 +68,7 @@ fn drain(core: &mut Core) {
     assert!(MemoryReplies::poll(core).is_empty());
 }
 
-fn counts_after_bootstrap(core: &Core) -> crate::app::file_writer::FileWriteCounts {
+fn counts_after_bootstrap(core: &Core) -> crate::app::files::file_writer::FileWriteCounts {
     // Child-registry startup reads share this queue; settle them before measuring port commands.
     core.registries.child_terminals.wait_bootstrap();
     let fence = core

@@ -12,7 +12,7 @@ use tasty_ui_widgets::{
 
 use super::DirEntryInfo;
 use super::view::ExplorerView;
-use crate::app::local_reads::{SEARCH_MAX_HITS, SearchEvent, SearchQuery};
+use crate::app::files::local_reads::{SEARCH_MAX_HITS, SearchEvent, SearchQuery};
 use std::cmp::Ordering;
 
 use crate::core::fs_list::find_query::FindQuery;
@@ -365,7 +365,10 @@ impl ExplorerView {
     }
 
     /// 하위 폴더 검색 결과를 받는다. 받은 것이 있으면 true.
-    pub(super) fn poll_find(&mut self, owner: &mut crate::app::local_reads::ReadRequests) -> bool {
+    pub(super) fn poll_find(
+        &mut self,
+        owner: &mut crate::app::files::local_reads::ReadRequests,
+    ) -> bool {
         let sort = self.loaded.as_ref().map(|(_, col, dir)| (*col, *dir));
         let Some(search) = self.find.as_mut().and_then(|f| f.search.as_mut()) else {
             return false;
@@ -488,7 +491,7 @@ impl FindState {
     fn restart(&mut self) {
         self.matcher = FindQuery::parse(&self.query);
         self.search = (self.deep && !self.query.is_empty()).then(|| Search {
-            receipt: Some(crate::app::local_reads::search(
+            receipt: Some(crate::app::files::local_reads::search(
                 self.root.clone(),
                 self.query.clone(),
                 self.show_hidden,
@@ -540,7 +543,7 @@ fn relative_path(start: &Path, path: &Path) -> String {
 
 /// 하위 폴더 검색 결과가 든 폴더. 시작 폴더 자신은 ".".
 pub(super) fn hit_folder(root: &Path, hit: &Path) -> String {
-    crate::app::local_reads::relative_folder(root, hit)
+    crate::app::files::local_reads::relative_folder(root, hit)
 }
 
 /// 이름 글자 배치. 검색어와 맞는 부분을 explorer-match-fg 로 칠한다. 검색어가 없으면 한 색이다.

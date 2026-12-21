@@ -29,7 +29,7 @@ plugin 전용 `webview.set_zoom`도 두 빌드에서 같은 확인과 응답으�
 
 ## 라우팅 구조
 
-gui 는 5-step 라우터(`src/app/ipc.rs`)를 쓴다. 헤드리스 pump(`src/boot/headless_dispatch.rs`)
+gui 는 5-step 라우터(`src/app/requests_in/ipc.rs`)를 쓴다. 헤드리스 pump(`src/boot/headless_dispatch.rs`)
 는 caller 해석 → **권한 경계** → engine handler 직결로 간소화하되, **`App` 층 상태를 읽어야만
 답할 수 있는 것**과 워커에서 기다릴 요청을 그 앞에서 가로챈다(`intercept_app_layer`). 현재 가로채는 것은 다음과 같다.
 
@@ -124,7 +124,7 @@ params는 바꾸지 않고, 소유자의 답은 호출자에게 같은 call id�
 두 라우터가 **같은 함수**를 부른다 — `handler::plugin::dispatch_lifecycle_toggle`
 (`src/adapters/ipc/handler/plugin.rs`). 파라미터 이름·응답 칸 이름·오류 문구는
 에이전트가 보는 계약이라 한 자리에만 둔다. 이 함수는 메서드 분류·파라미터 decode·오류 코드
-매핑만 하고, 매니저 변경과 surface kind 철회는 `src/app/plugin_lifecycle.rs`의 실행 함수가
+매핑만 하고, 매니저 변경과 surface kind 철회는 `src/app/plugins/plugin_lifecycle.rs`의 실행 함수가
 맡는다. 설정 파일 저장은 공용 파일 writer가 처리하고, 응답은 그 결과를 거둔 뒤 나간다.
 
 **갈리는 것은 이벤트를 내는 시점 하나다.** gui 는 `App` 의 `pending_host_events` 큐에 넣어
@@ -132,7 +132,7 @@ params는 바꾸지 않고, 소유자의 답은 호출자에게 같은 call id�
 창이 하나도 없어도 발행된다. 헤드리스는 `cascade_toggle_events_headless` 가 매니저를 직접 들고
 그 자리에서 낸다. 발행하는 이벤트
 키와 payload 자체(`plugin.enabled` / `plugin.disabled` / `plugin.unloaded`)는 두 경로가
-`src/app/plugin_events.rs`의 같은 함수를 부른다. hook 이벤트 등록 해제도 gui 의 `cascade_plugin_unloaded` 와 같다.
+`src/app/plugins/plugin_events.rs`의 같은 함수를 부른다. hook 이벤트 등록 해제도 gui 의 `cascade_plugin_unloaded` 와 같다.
 
 **매니저는 메타데이터 층까지만 세운다** (`ensure_plugin_manager_metadata`). 번들 설치는
 부팅이 이미 했고(`src/boot.rs`), `PluginManager::enable` 은 그 package 표에서 **지목한
@@ -213,7 +213,7 @@ GUI 조건에 따른다. 헤드리스는 창이 없다는 이유로 권한 요�
 
 ## app 층 메서드 — 무엇이 답하고 무엇이 왜 없는가
 
-다음 표는 GUI의 `src/app/ipc/app_methods.rs`에 있는 메서드와 헤드리스의 지원 차이다.
+다음 표는 GUI의 `src/app/requests_in/ipc/app_methods.rs`에 있는 메서드와 헤드리스의 지원 차이다.
 
 ### 답한다 (7)
 
@@ -274,7 +274,7 @@ GUI 조건에 따른다. 헤드리스는 창이 없다는 이유로 권한 요�
 
 위 절이 다루는 `app_methods` step 과 **다른 축**이다. 이쪽은 `src/adapters/ipc/handler.rs`
 의 dispatch arm 이 `#[cfg(feature = "gui")]` 인 경우와, gui 라우터의 debug step
-(`src/app/ipc/debug_methods.rs`)에만 있는 경우 둘이다.
+(`src/app/requests_in/ipc/debug_methods.rs`)에만 있는 경우 둘이다.
 
 등록된 이름이 현재 빌드에 구현되지 않았을 때의 코드는 `-32017`, 알 수 없는 이름은
 `-32601`이다([CLI / IPC API 규약 — 명명 + 안정성](api-conventions.md)).

@@ -309,11 +309,11 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
 
 - 회신을 약속하지 않은 플러그인(hello 에 `edit_outcome` 없음)에는 편집 요청을 보내지 않고 `Pass`다. 번들 플러그인
   중에서는 image 만 약속한다.
-- 약속한 플러그인에는 요청 id 가 붙은 편집을 보내고 원래 키를 그 창에 붙잡는다(`src/app/plugin_edit_holds.rs`). 창마다
+- 약속한 플러그인에는 요청 id 가 붙은 편집을 보내고 원래 키를 그 창에 붙잡는다(`src/app/plugins/plugin_edit_holds.rs`). 창마다
   보류는 하나다. 보류 중 그 창에 온 키·IME·modifier·포인터 입력은 플러그인 단축키 처리보다 먼저 줄을 선다. 보류가 풀리면
   원래 키를 재생하고, 그 뒤에 줄 선 입력을 받은 순서대로 플러그인 단축키 처리부터 다시 거치게 한다. 보류가 없을 때와 같은
   단계다. 원래 키는 플러그인 단축키 처리를 이미 지나 창 view 에서 붙잡혔으므로 view 로 넘긴다
-  (`src/app/edit_key_replay.rs`의 `replay_steps`). 재생 중에 새 보류가 생기면 남은 입력은 그 뒤에 줄을 선다.
+  (`src/app/frame/edit_key_replay.rs`의 `replay_steps`). 재생 중에 새 보류가 생기면 남은 입력은 그 뒤에 줄을 선다.
 - App 은 pump 직후 회신을 꺼내 보낸 창의 보류를 푼다(`settle_plugin_edit_holds`).
   - `acted`: 소비한다. 복사 글자가 있으면 그 창의 복사 문이 쓰고 토스트를 띄운다.
   - `not_acted`: 원래 키를 한 번 재생한다.
@@ -342,7 +342,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   - 붙여넣기인데 클립보드에 글자가 없으면 `Pass`다. selection 읽기 오류도 경고 로그를 남기고 `Pass`다(호스트 egui
     입력칸과 같은 처리다). 네이티브 Wayland 의 다른 앱 selection 을 읽는 중이면 아래 기다림이다.
   - 그 밖은 원래 키와 편집을 창에 남기고 App 이 그 창 view 처리 직후(플러그인 단축키 단계 뒤) 꺼낸다
-    (`src/app/plugin_popup_edit.rs`). 팝업의 플러그인이 회신을 약속했으면 요청을 다음 렌더의 그 팝업 입력에 붙이고 원래
+    (`src/app/plugins/plugin_popup_edit.rs`). 팝업의 플러그인이 회신을 약속했으면 요청을 다음 렌더의 그 팝업 입력에 붙이고 원래
     키를 보류한다. 약속하지 않았거나 팝업이 그 사이 닫혔으면 원래 키를 넘긴 편집으로 한 번 재생한다(`Pass`와 같다).
   - 회신과 재생은 키를 보낸 때의 팝업 instance 로 짝짓는다. 요청과 보류는 그 instance 를 대상으로 갖는다. 회신을 적용하기
     전에 그 팝업이 열려 있고 그 창의 키를 지금도 받는지 확인한다. 키 소유자가 바뀌었으면(다른 plugin 팝업이나 호스트 팝업이
@@ -365,7 +365,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   요청을 꺼내 키 없는 요청으로 기록하고(`PluginEditHolds::track`), 창 입력은 줄 세우지 않는다. 회신의 복사 글자만 쓰며,
   대상을 잃거나 1초가 지나면 결과 없이 끝난다.
 - 네이티브 Wayland 에서 다른 앱의 selection 을 읽는 중(`Pending`)이면 회신을 약속한 플러그인 팝업·로컬 surface·팔레트
-  붙여넣기는 원래 키를 붙잡고 읽기를 기다린다(`src/app/plugin_paste_await.rs`). 플러그인에는 아직 아무것도 보내지 않는다.
+  붙여넣기는 원래 키를 붙잡고 읽기를 기다린다(`src/app/plugins/plugin_paste_await.rs`). 플러그인에는 아직 아무것도 보내지 않는다.
   키 시점에 편집 요청 id 를 받아 두고, 읽기에는 요청마다 새 tag 를 붙여 결과가 호스트 입력칸이나 egui 의 `Paste`로 가지
   않게 한다(`src/gfx/gpu/plugin_paste_read.rs`). 기다리는 동안 그 창의 키·IME·modifier 는 줄을 서고, 포인터 입력은 이미
   줄 선 입력이 있을 때만 그 뒤에 선다. 팔레트 붙여넣기도 기다리는 동안은 창 입력을 줄 세운다.
@@ -570,13 +570,13 @@ macOS·Wayland 에서는 항상 `false` 로 들어와 동작이 바뀌지 않으
   `src/app/event_handler.rs`(`App::window_event` 진입부 게이트),
   `crates/tasty-view/src/double_tap.rs`(`DoubleTapDetector::reset`).
 - 편집 키 판정: `crates/tasty-view/src/edit_key.rs`(판정 함수), `src/adapters/ui/input/edit_key.rs`(보류·재생), `src/gfx/gpu/edit_keys.rs`(host egui 판정·결과·
-  Wayland), `src/view/main/edit_keys.rs`(메인 창 입구), `src/app/edit_key_replay.rs`(메인 창 재생·보조 창 바인딩),
-  `src/app/plugin_edit_holds.rs`(플러그인 입력칸 보류·회신 분배).
+  Wayland), `src/view/main/edit_keys.rs`(메인 창 입구), `src/app/frame/edit_key_replay.rs`(메인 창 재생·보조 창 바인딩),
+  `src/app/plugins/plugin_edit_holds.rs`(플러그인 입력칸 보류·회신 분배).
 - 텍스트 입력과 겹치는 경우의 처리: `src/adapters/ui/surface/explorer/type_ahead.rs`
   (`unmodified_binding_chars`).
 - Plugin 커맨드: `crates/tasty-host-plugin/src/command_registry.rs`(`PluginCommandRegistry`,
   `effective_binding`), `src/plugin_bridge/key_dispatch.rs`(`match_plugin_shortcut`/
-  `match_global_shortcut`/`dispatch_plugin_command`), `src/app/plugin_glue/shortcut/window_bindings.rs`
+  `match_global_shortcut`/`dispatch_plugin_command`), `src/app/plugins/plugin_glue/shortcut/window_bindings.rs`
   (`WindowPluginBindings::for_path`).
 
 편집 키를 받을 노드는 키 경로를 방문할 때 정한다. 탐색기와 플러그인 surface는 그 탭에서 방문한 실제 잎에 편집을 보낸다. 팝업의 Esc는 같은 경로에서 받은 인스턴스에 전달한다. host 팝업은 먼저 포커스를 푼다. 펼친 팝업, 자식 팝업이 열린 팝업, 직접 그리는 메뉴(우클릭 메뉴·도구 메뉴)는 풀지 않는다(`PopupState::escape_releases_focus`). 그 뒤 그리기에서 본문과 자식이 Esc를 썼는지 본 뒤 닫거나 다시 접는다.

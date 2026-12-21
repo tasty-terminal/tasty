@@ -383,7 +383,7 @@ fn plugin_warnings_and_failures_identify_the_plugin_without_a_jump_target() {
     let (_, mut session) = test_state();
     let mut engine = session.borrow_mut();
     for level in [NotificationLevel::Warning, NotificationLevel::Error] {
-        crate::app::plugin_failure_notice::post_plugin_notice(
+        crate::app::plugins::plugin_failure_notice::post_plugin_notice(
             &mut engine,
             "com.example.test".into(),
             level,

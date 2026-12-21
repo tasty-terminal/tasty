@@ -106,7 +106,7 @@ fn frame(
             ctx,
             state,
             engine,
-            Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(layout),
         );
     }));
@@ -437,7 +437,7 @@ fn frame_with_find(
             ctx,
             state,
             engine,
-            Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(layout),
         );
     }));
@@ -511,8 +511,8 @@ fn escape_release() -> Event {
 
 /// 이번 프레임 plugin 렌더가 팝업에 보낸 Escape 사건(눌림, 반복).
 fn sent_escape_keys(state: &mut RequestContext) -> Vec<(bool, bool)> {
-    use crate::app::frame_effect::{DrawEffect, FrameEffect};
-    use crate::app::plugin_display::PluginDisplayRequest;
+    use crate::app::frame::frame_effect::{DrawEffect, FrameEffect};
+    use crate::app::plugins::plugin_display::PluginDisplayRequest;
     state
         .take_pending_intents()
         .into_iter()
@@ -872,7 +872,7 @@ pub(super) fn render_frame_on(
             ctx,
             state,
             engine,
-            Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+            Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
             Some(&layout),
         );
     }));
@@ -882,8 +882,8 @@ pub(super) fn render_frame_on(
 pub(super) fn sent_input(
     state: &mut RequestContext,
 ) -> Option<tasty_plugin_protocol::protocol::RawInputWire> {
-    use crate::app::frame_effect::{DrawEffect, FrameEffect};
-    use crate::app::plugin_display::PluginDisplayRequest;
+    use crate::app::frame::frame_effect::{DrawEffect, FrameEffect};
+    use crate::app::plugins::plugin_display::PluginDisplayRequest;
     state
         .take_pending_intents()
         .into_iter()
@@ -1226,8 +1226,8 @@ const OTHER_POPUP: u64 = 10;
 fn sent_inputs(
     state: &mut RequestContext,
 ) -> Vec<(u64, tasty_plugin_protocol::protocol::RawInputWire)> {
-    use crate::app::frame_effect::{DrawEffect, FrameEffect};
-    use crate::app::plugin_display::PluginDisplayRequest;
+    use crate::app::frame::frame_effect::{DrawEffect, FrameEffect};
+    use crate::app::plugins::plugin_display::PluginDisplayRequest;
     state
         .take_pending_intents()
         .into_iter()

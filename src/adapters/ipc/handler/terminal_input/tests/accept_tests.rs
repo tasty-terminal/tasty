@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::app::command::DomainIntent;
-use crate::app::settings_change::test_support::{ProbeStorage, capture_logs, core_with};
+use crate::app::settings::settings_change::test_support::{ProbeStorage, capture_logs, core_with};
 use crate::intent::Intent;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -218,7 +218,7 @@ fn a_rejection_when_the_change_runs_leaves_one_warning() {
 /// 이미 로그를 남긴 거절은 다시 남기지 않는다.
 #[test]
 fn a_detached_result_warns_only_where_nothing_else_logs() {
-    use crate::app::settings_change::{SettingsDone, SettingsOutcome};
+    use crate::app::settings::settings_change::{SettingsDone, SettingsOutcome};
     let what = "accepted plugin input default";
     let logs = capture_logs(|| drop(SettingsDone::detached(what)));
     assert_eq!(
@@ -251,7 +251,7 @@ fn a_save_failure_is_left_to_the_file_writer() {
         fail: true,
         ..Default::default()
     });
-    let writer = crate::app::file_writer::start(
+    let writer = crate::app::files::file_writer::start(
         storage.clone(),
         tasty_utils::batch_writer::Limits::default(),
         Arc::new(tasty_utils::batch_writer::SystemClock),

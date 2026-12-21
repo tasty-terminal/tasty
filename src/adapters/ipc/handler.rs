@@ -1181,7 +1181,7 @@ fn route_engine_handler(
 /// match 밖의 분기는 검사에서 빠질 수 있으므로 새 진입점의 호출자 제한도 직접 확인한다.
 #[cfg(feature = "gui")]
 fn route_window_handler(
-    navigation_proofs: &crate::app::html_runtime::NavigationProofs,
+    navigation_proofs: &crate::app::webview::html_runtime::NavigationProofs,
     state: &mut RequestContext,
     engine: &mut EngineMut<'_>,
     caller: &CallerContext,

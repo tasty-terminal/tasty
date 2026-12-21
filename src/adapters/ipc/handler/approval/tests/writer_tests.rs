@@ -10,7 +10,7 @@ use tasty_memory::{MemoryConfig, MemoryStore, Scope};
 use tasty_utils::test_wait::holds_by_every;
 
 use crate::adapters::ipc::handler::deferred::tests::{make_request, run_request, writer_core_with};
-use crate::app::approval_records::{RecordReceipt, record_key};
+use crate::app::approval::approval_records::{RecordReceipt, record_key};
 
 fn store(config: MemoryConfig) -> Arc<Mutex<MemoryStore>> {
     Arc::new(Mutex::new(

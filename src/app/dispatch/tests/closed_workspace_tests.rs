@@ -173,7 +173,7 @@ fn park_agent(app: &mut App, token: &str) -> Receiver<JsonRpcResponse> {
 
 /// A·B·C에서 활성인 B가 닫히면 창 스레드는 다음 형제 C를 고른다.
 fn closed_active_workspace(app: &mut App, active: &winit::event_loop::ActiveEventLoop) {
-    let window = crate::app::auto_attach::test_rig::restore_hidden_window(app, active);
+    let window = crate::app::attach::auto_attach::test_rig::restore_hidden_window(app, active);
     for _ in 0..2 {
         run_while_lent(app, "workspace.create", json!({}));
     }

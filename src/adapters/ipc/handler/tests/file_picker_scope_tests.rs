@@ -202,7 +202,9 @@ fn a_narrow_owner_expanded_over_the_window_still_gives_its_surface_scope() {
                 ctx,
                 state,
                 &engine.read(),
-                Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                    &mgr,
+                )),
                 Some(&layout),
             );
         }));
@@ -309,7 +311,9 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
                 ctx,
                 state,
                 &engine.read(),
-                Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                    &mgr,
+                )),
                 Some(&layout),
             );
         }));
@@ -460,7 +464,9 @@ fn opening_the_picker_from_an_expanded_parent_popup_opens_it_expanded() {
                 ctx,
                 state,
                 &engine.read(),
-                Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                    &mgr,
+                )),
                 Some(&layout),
             );
             let press = crate::adapters::ui::popup::frame::frame_press(

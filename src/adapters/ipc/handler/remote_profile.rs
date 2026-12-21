@@ -2,7 +2,7 @@
 //! 이전 tool.ssh/ssh.profile 메서드는 alias 정규화를 거쳐 들어온다.
 
 use super::params::{self, p_try};
-use crate::app::remote_file_commands as files;
+use crate::app::remote::remote_file_commands as files;
 use serde_json::{Value, json};
 
 use tasty_ipc::protocol::JsonRpcResponse;

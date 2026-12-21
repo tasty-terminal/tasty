@@ -67,7 +67,7 @@ tasty 가 단일라인 tell 을 본문과 제출 `\r` 을 **한 문자열(`"{msg
 
 단일라인 tell 도 멀티라인과 동일하게 **본문과 제출 `\r` 을 별도 PTY write 로 분리 전송**한다.
 
-- **호스트 `terminal.tell` 에 중앙화됐다** — `src/app/terminal_input.rs` 의 `tell_payload`(개행
+- **호스트 `terminal.tell` 에 중앙화됐다** — `src/app/requests_in/terminal_input.rs` 의 `tell_payload`(개행
   유무와 무관하게 `\r` 미포함 본문만 만든다. 멀티라인은 bracketed paste 로 감싼다)가 본문을 만들고,
   같은 파일의 `tell` 이 `TerminalInputAccess::write_then_submit`(`src/runtime/pending_submit.rs`)으로 본문을 한
   write 로 보낸 뒤 제출 `\r` 을 예약한다. engine poll 이 본문 write 완료(최대 5초)와 20ms 뒤 같은
@@ -77,7 +77,7 @@ tasty 가 단일라인 tell 을 본문과 제출 `\r` 을 **한 문자열(`"{msg
   IPC 를 그대로 호출해 위임한다(`tasty-official-plugins/crates/tasty-plugin-claude/src/handlers.rs`,
   `tasty-official-plugins/crates/tasty-plugin-codex/src/handlers.rs` 의 `handle_tell`). `terminal.spawn` 의 초기 command 주입도 같은 `tell_payload` 를
   거친다.
-- 호스트 `terminal.broadcast` 도 동일 함정을 피한다 — `src/app/terminal_input.rs` 의
+- 호스트 `terminal.broadcast` 도 동일 함정을 피한다 — `src/app/requests_in/terminal_input.rs` 의
   `broadcast_payload` 가 호출자가 넣은 trailing `\r`(제출 의도)을 본문에서 분리해, 본문은
   `tell_payload` 로 감싸 한 write, 제출 `\r` 은 별도 write 로 보낸다. tell 과 달리 broadcast 는
   ack 를 기다리지 않고 `TerminalInputAccess::send`(`src/app/services/impl_attach.rs`, `surface.send` 와 같은 즉시 쓰기)로 두 write 를 바로 보내며, `\r` 이 없으면 제출 write 를 생략해 "sent as-is"

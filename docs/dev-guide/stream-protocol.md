@@ -121,7 +121,7 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
   (git-viewer). 각 커밋은 커미터의 Unix 초 `unix_secs`와 UTC 기준 분 단위 오프셋 `offset_minutes`를
   부호 있는 정수로 보낸다. 구버전 호환용 `time`은 1970년 이전을 0초로 처리한 UTC 문자열이다.
   구버전 서버에는 숫자 필드가 없다. 응답의 **소비자가 host 가 아니라 별도 프로세스인 plugin** 이라는 점이 file picker와
-  다르다 — host(`src/app/attach_client/output/apply_event.rs`)는 payload 를 해석하지 않고 그대로 `PluginManager::
+  다르다 — host(`src/app/attach/attach_client/output/apply_event.rs`)는 payload 를 해석하지 않고 그대로 `PluginManager::
   emit_host_event_to_plugin`(Event Bus 의 owner-unicast 경로, 구독 등록 여부 무관 —
   `command.invoked` 와 동일 메커니즘)으로 `mirror.git.query_result` 이벤트를 그 요청을 건 plugin 에
   전달만 한다. 요청 트리거도 plugin→host `mirror.git.query` IPC(비동기 accept — `request_id` 만 즉시
@@ -144,7 +144,7 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
   `ipc.stream.explorer-write`(버전 1)를 알리고, client 는 그 목록이 있는 연결에만 보낸다. 구 서버는
   이 event 를 조용히 버려 응답이 오지 않기 때문이다. workspace 전체 닫기 op 도 같은 이유로
   `ipc.stream.workspace-close` 가 있는 연결에만 보낸다(위 "서버 workspace 닫기").
-  - **실행**: 서버는 로컬 explorer 와 같은 작업 엔진(`src/app/file_jobs/`)을 작업 스레드에서 돌린다
+  - **실행**: 서버는 로컬 explorer 와 같은 작업 엔진(`src/app/files/file_jobs/`)을 작업 스레드에서 돌린다
     (`file_jobs::remote::RemoteJobs`). gui·headless 서버 모두 같다. 연결마다 한 번에 하나만 실행하고,
     실행 중에 온 요청은 `busy` 로 거절한다. client 가 결과를 받은 뒤 다음 요청을 보낸다.
   - **요청**: `{"event":"explorer_op_request","op_id","op"}`. `op` 는 `{"kind":"paste","paths","destination","cut"}`·

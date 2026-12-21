@@ -12,7 +12,7 @@ use tasty_type_appearance::theme::Theme;
 
 use super::view::DirEntryInfo;
 use crate::adapters::ui::icons::Icon;
-use crate::app::local_reads::{self, PREVIEW_MAX_BYTES, Query, ReadRequests};
+use crate::app::files::local_reads::{self, PREVIEW_MAX_BYTES, Query, ReadRequests};
 use crate::core::fs_list::ContentKey;
 
 /// 캐시에 두는 썸네일 수. 넘으면 화면에 보이지 않는 항목을 오래 쓰지 않은 순서로 버린다.
@@ -236,7 +236,7 @@ mod tests {
         assert!(!thumbs.slots.contains_key(&image_entry(MAX_SLOTS).path));
     }
 
-    use crate::app::local_reads::LocalReads;
+    use crate::app::files::local_reads::LocalReads;
     use std::time::Duration;
 
     /// `w × h` PNG 를 쓰고 수정 시각을 `at` 초(UNIX)로 둔다. 목록이 읽는 것과 같은 항목을 돌려준다.

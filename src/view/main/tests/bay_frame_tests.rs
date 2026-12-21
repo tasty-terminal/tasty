@@ -1,7 +1,7 @@
 //! Run separately on an isolated X11 server. winit allows one loop per process.
 use super::{GpuState, MainView};
 use crate::adapters::ui;
-use crate::app::frame_effect::{FrameEffect, GeometryEffect};
+use crate::app::frame::frame_effect::{FrameEffect, GeometryEffect};
 use std::sync::Arc;
 use winit::event::{ElementState, MouseButton};
 
@@ -146,9 +146,11 @@ fn bay_product_frame() {
     page.set_webview_request(Some("about:blank".into()), None, true, false);
     session.install_surface_object(sid, Box::new(page));
     view.state.attach_pending = Default::default();
-    let clips = crate::app::webview_sync::sync_halted_clipping(&mut view, &session.as_ref());
+    let clips =
+        crate::app::webview::webview_sync::sync_halted_clipping(&mut view, &session.as_ref());
     assert!(!clips[&sid].is_empty(), "reopen tab clips the halted page");
     view.state.sidebar_reopen_shown = [None; 2];
-    let cleared = crate::app::webview_sync::sync_halted_clipping(&mut view, &session.as_ref());
+    let cleared =
+        crate::app::webview::webview_sync::sync_halted_clipping(&mut view, &session.as_ref());
     assert!(cleared[&sid].is_empty());
 }

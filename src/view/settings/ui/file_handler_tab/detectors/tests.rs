@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::settings_edit::apply_registry_edit;
+use crate::app::settings::settings_edit::apply_registry_edit;
 use std::sync::Arc;
 use tasty_utils::local_path::LocalPathExt as _;
 

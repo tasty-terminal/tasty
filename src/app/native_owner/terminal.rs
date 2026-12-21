@@ -108,7 +108,7 @@ impl Domain {
                 {
                     return true;
                 }
-                if let Some(intent) = crate::app::process_exit::observe(
+                if let Some(intent) = crate::app::shutdown::process_exit::observe(
                     &mut self.services,
                     &mut session.borrow_mut(),
                     *surface_id,

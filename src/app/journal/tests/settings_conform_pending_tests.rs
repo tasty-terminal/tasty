@@ -10,8 +10,8 @@ use tasty_settings::PluginSettingValue;
 
 use super::stall_budget::StallBudget;
 use crate::app::App;
-use crate::app::plugin_settings_conform::test_support::gui;
-use crate::app::plugin_settings_conform::test_support::{self as plugin, ID};
+use crate::app::plugins::plugin_settings_conform::test_support::gui;
+use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin, ID};
 use crate::runtime::engine_session::{EngineSession, EngineSessionSpec};
 
 /// 카테고리가 켜져 있고 `n` 이 범위 밖 `15.5` 인 journal 엔진 하나를 parked 로 둔 App.
@@ -261,7 +261,7 @@ fn a_scale_pick_keeps_the_waiting_save(finished: bool) {
     let mut next = opened.clone();
     next.general.workspace_categories_enabled = false;
     next.general.startup_command = "saved-with-the-category".into();
-    let (done, mut wait) = crate::app::settings_change::pair(Arc::new(|| {}));
+    let (done, mut wait) = crate::app::settings::settings_change::pair(Arc::new(|| {}));
     app.cascade_settings_updated(next, &origin(), Some(done));
     if finished {
         let mut stall = StallBudget::new(&app.journal);
@@ -308,14 +308,14 @@ fn a_scale_pick_keeps_the_waiting_save(finished: bool) {
         assert_eq!(settings.appearance.ui_scale, "large", "{place}");
     }
     match wait.poll() {
-        crate::app::settings_change::SettingsPoll::Ready(
-            crate::app::settings_change::SettingsOutcome::Applied {
+        crate::app::settings::settings_change::SettingsPoll::Ready(
+            crate::app::settings::settings_change::SettingsOutcome::Applied {
                 saved: Ok(()),
                 settings,
                 ..
             },
         ) => assert_eq!(settings.appearance.ui_scale, "large"),
-        crate::app::settings_change::SettingsPoll::Ready(other) => {
+        crate::app::settings::settings_change::SettingsPoll::Ready(other) => {
             panic!("기다리던 Save 가 성공으로 끝나지 않았다: {other:?}")
         }
         _ => panic!("기다리던 Save 에 답하지 않았다"),

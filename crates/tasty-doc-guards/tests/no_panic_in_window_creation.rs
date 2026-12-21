@@ -10,8 +10,8 @@ use tasty_doc_guards::cfg_predicate::cfg_gated_lines;
 /// event_handler.rs의 부팅 GPU 초기화는 제외한다.
 /// 어댑터 부재 외의 예상하지 못한 실패는 크래시 보고를 유지하기로 한 예외다.
 const SCANNED: &[&str] = &[
-    "src/app/window_lifecycle.rs",
-    "src/app/window_lifecycle/pending.rs",
+    "src/app/startup/window_lifecycle.rs",
+    "src/app/startup/window_lifecycle/pending.rs",
     "src/app/modal/settings.rs",
     "src/app/modal/plugins.rs",
     "src/app/modal/quit.rs",

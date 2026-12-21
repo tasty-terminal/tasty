@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::local_reads::LocalReads;
+use crate::app::files::local_reads::LocalReads;
 use tasty_model::ExplorerPanel;
 use tasty_ui_widgets::match_range;
 use tasty_utils::local_path::LocalPathExt as _;

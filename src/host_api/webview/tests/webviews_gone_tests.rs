@@ -5,7 +5,7 @@
 //! 송신이 실패해 버린 누름이 열려 있다.
 
 use super::tests::two_surfaces;
-use crate::app::webview_sync::key_release::{
+use crate::app::webview::webview_sync::key_release::{
     Bindings, drop_stale_views, publish_key_holder, retire_rejected_webviews,
 };
 use crate::host_api::webview::keys::{WebViewKeyBridge, WebViewKeySink};

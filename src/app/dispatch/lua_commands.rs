@@ -78,7 +78,7 @@ impl App {
     pub(crate) fn dispatch_pending_script_confirm(&mut self) {
         for (window, mut wait, source, name) in std::mem::take(&mut self.scripts_after_save) {
             match wait.poll() {
-                crate::app::settings_change::SettingsPoll::Pending => {
+                crate::app::settings::settings_change::SettingsPoll::Pending => {
                     self.scripts_after_save.push((window, wait, source, name));
                 }
                 _ => self.submit_shortcut_script(window, &source, name),
@@ -119,7 +119,8 @@ impl App {
                 }
             }
             let snapshot = record_script_hash(mine, others, &pending.script_id, &pending.new_hash);
-            let (done, wait) = crate::app::settings_change::pair(self.services.reply_wake());
+            let (done, wait) =
+                crate::app::settings::settings_change::pair(self.services.reply_wake());
             if let Some(snapshot) = snapshot {
                 self.services.submit_settings_save(
                     snapshot,

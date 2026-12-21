@@ -1,5 +1,5 @@
 //! Plugin-only messages go directly to a live view. Parked sessions never retain page data.
-use crate::app::{App, webview_sync::resolve_webview_settings};
+use crate::app::{App, webview::webview_sync::resolve_webview_settings};
 use crate::plugin_bridge::remote_surface::RemoteSurface;
 use serde_json::{Value, json};
 use tasty_host_plugin::manager::PendingPluginCall;

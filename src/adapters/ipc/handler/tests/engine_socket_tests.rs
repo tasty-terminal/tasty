@@ -71,7 +71,7 @@ fn a_tcp_read_runs_on_the_session_owner_and_returns_only_window_effects() {
             let admitted = loop {
                 assert!(std::time::Instant::now() < deadline, "gate did not settle");
                 services.poll_memory_writer();
-                match crate::app::request_gate::admit_on_session(
+                match crate::app::requests_in::request_gate::admit_on_session(
                     &mut services,
                     &journal,
                     session,

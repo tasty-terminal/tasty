@@ -83,7 +83,7 @@ pub fn handle_trigger_with_proofs(
     caller: &CallerContext,
     id: serde_json::Value,
     params: &serde_json::Value,
-    navigation_proofs: Option<&crate::app::html_runtime::NavigationProofs>,
+    navigation_proofs: Option<&crate::app::webview::html_runtime::NavigationProofs>,
 ) -> JsonRpcResponse {
     // 결과는 플러그인에게만 전달된다. 외부 호출은 결과 없이 사용자 포커스만 바꾸므로 거절한다.
     let requester_plugin = match caller {
@@ -205,7 +205,7 @@ fn focus_passive_picker(
     plugin_id: &str,
     req: &FilePickerTriggerReq,
     scope: &crate::adapters::ui::popup::PopupScope,
-    navigation_proofs: Option<&crate::app::html_runtime::NavigationProofs>,
+    navigation_proofs: Option<&crate::app::webview::html_runtime::NavigationProofs>,
 ) -> Option<u64> {
     let proofs = navigation_proofs?;
     let url = req.user_navigation_url.as_deref()?;

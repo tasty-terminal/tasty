@@ -212,7 +212,7 @@ impl AppServices {
     #[cfg(feature = "gui")]
     pub(crate) fn resize_terminals(
         engine: &mut EngineMut<'_>,
-        targets: Vec<crate::app::frame_effect::LayoutTarget>,
+        targets: Vec<crate::app::frame::frame_effect::LayoutTarget>,
         origin: tasty_model::banner_kind::BannerOrigin,
     ) {
         use crate::runtime::terminal_store::LayoutSizeOutcome;

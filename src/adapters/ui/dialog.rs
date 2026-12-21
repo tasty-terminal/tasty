@@ -186,7 +186,7 @@ fn request_remote_rename(
         .and_then(|v| v.remote_host.as_ref())
         .map(|h| h.label.clone())
         .unwrap_or_default();
-    let operation = crate::app::explorer_files::Operation::Rename {
+    let operation = crate::app::files::explorer_files::Operation::Rename {
         path: path.clone(),
         name: name.to_owned(),
     };
@@ -445,7 +445,7 @@ fn apply_rename_explorer_entry(
         state.request_explorer_file(
             engine,
             surface_id,
-            crate::app::explorer_files::Operation::Rename {
+            crate::app::files::explorer_files::Operation::Rename {
                 path,
                 name: name.to_owned(),
             },

@@ -7,7 +7,7 @@ pub(crate) struct Draft {
     pub engine: EngineId,
     pub stream: String,
     pub response: crate::ipc::protocol::JsonRpcResponse,
-    pub target: crate::app::attach_client::RemoteTarget,
+    pub target: crate::app::attach::attach_client::RemoteTarget,
     pub local_anchor: u32,
     pub remote_anchor: u32,
     pub op_id: u64,
@@ -302,7 +302,7 @@ impl crate::app::App {
                         .sessions
                         .iter()
                         .find(|session| session.state.local_workspace == draft.target.workspace)
-                        .and_then(crate::app::attach_client::workspace_close::send_refusal)
+                        .and_then(crate::app::attach::attach_client::workspace_close::send_refusal)
                 })
                 .flatten()
             {
@@ -336,7 +336,7 @@ impl crate::app::App {
                                 .agent_requests
                                 .note_structural(draft.silent_failure, draft.op_id);
                             if draft.closes_workspace {
-                                crate::app::attach_client::workspace_close::note_sent(
+                                crate::app::attach::attach_client::workspace_close::note_sent(
                                     session,
                                     draft.op_id,
                                 );
@@ -346,7 +346,7 @@ impl crate::app::App {
                             }
                         }
                         if let Some(run) = completion.clone() {
-                            crate::app::attach_client::op_runs::watch(
+                            crate::app::attach::attach_client::op_runs::watch(
                                 draft.target.sender.epoch(),
                                 draft.op_id,
                                 run,

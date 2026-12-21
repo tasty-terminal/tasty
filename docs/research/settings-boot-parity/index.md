@@ -112,8 +112,8 @@ E2에서 적용 직후와 재시작 뒤 파일이 다른 값은 `theme_base.crus
 
 `apply_theme`(`crates/tasty-themes/src/state.rs` 65행 `apply_theme`)은 `theme_overrides`를 비운다. [테마 시스템](../../design/systems/theme.md)은 이것을 테마를 바꿀 때의 동작으로 정의하고, 동기화해도 override는 보존된다고 적는다. 그런데 이 함수는 테마 전환이 아닌 경로에서도 돈다.
 
-- 시작: `src/app/window_lifecycle.rs` 23행 `boot_apply_theme`. 이 값이 `src/app/boot_machine.rs` 116행 `begin_boot`에서 저장되므로 파일에서도 사라진다.
-- 새 창: `src/app/window_lifecycle.rs` 698행 `normalize_window_settings`가 `src/app/window_lifecycle.rs` 31행 `apply_cached_theme`을 부른다. 비운 복제본으로 전역 테마를 다시 설치하므로 화면 색이 바뀐다. 보통은 복제본만 비우므로 파일에 값이 남는다. 없는 테마 ID나 값 복구로 `changed`가 참이면 `src/app/window_lifecycle.rs` 584행 `create_new_window`가 비운 복제본을 저장하므로 재시작 없이 파일에서도 사라진다. 이 분기는 코드로만 판정했다.
+- 시작: `src/app/startup/window_lifecycle.rs` 23행 `boot_apply_theme`. 이 값이 `src/app/startup/boot_machine.rs` 116행 `begin_boot`에서 저장되므로 파일에서도 사라진다.
+- 새 창: `src/app/startup/window_lifecycle.rs` 698행 `normalize_window_settings`가 `src/app/startup/window_lifecycle.rs` 31행 `apply_cached_theme`을 부른다. 비운 복제본으로 전역 테마를 다시 설치하므로 화면 색이 바뀐다. 보통은 복제본만 비우므로 파일에 값이 남는다. 없는 테마 ID나 값 복구로 `changed`가 참이면 `src/app/startup/window_lifecycle.rs` 584행 `create_new_window`가 비운 복제본을 저장하므로 재시작 없이 파일에서도 사라진다. 이 분기는 코드로만 판정했다.
 
 측정 E1(`crust`를 `#112233`으로 저장):
 
@@ -128,7 +128,7 @@ E2에서는 `surface_themes.terminal.focused_bg`도 같이 사라졌다.
 
 고치는 방향 후보: 재적용(비우지 않음)과 테마 전환(비움)을 다른 함수로 나눈다. 또는 비우는 동작을 전환 호출자로 옮긴다. 전환 호출자는 `src/view/settings/ui/tabs/appearance.rs` 100행 `apply_theme`을 부르는 설정 화면, `src/adapters/ui/status_bar.rs` 104행 `apply_theme`을 부르는 상태 바, debug 재적용이다.
 
-현재 코드(2026-12-20): 고쳐졌다. 시작은 테마를 바꾸는 `apply_theme` 대신 같은 테마를 다시 적용하는 `reapply_theme`(`crates/tasty-themes/src/state.rs`)을 부르고, 이 함수는 `theme_overrides`를 남긴다. 새 창은 마지막으로 제출한 설정의 값을 설치한다(`src/app/window_lifecycle.rs`의 `install_submitted_theme`). 예외는 [Theme 시스템](../../design/systems/theme.md)에 있다. 저장된 테마가 없어 Mocha로 대체될 때는 지금도 비운다.
+현재 코드(2026-12-20): 고쳐졌다. 시작은 테마를 바꾸는 `apply_theme` 대신 같은 테마를 다시 적용하는 `reapply_theme`(`crates/tasty-themes/src/state.rs`)을 부르고, 이 함수는 `theme_overrides`를 남긴다. 새 창은 마지막으로 제출한 설정의 값을 설치한다(`src/app/startup/window_lifecycle.rs`의 `install_submitted_theme`). 예외는 [Theme 시스템](../../design/systems/theme.md)에 있다. 저장된 테마가 없어 Mocha로 대체될 때는 지금도 비운다.
 
 ### D2. 글꼴 파일과 행 높이가 시작 때 적용되지 않는다
 
@@ -168,7 +168,7 @@ F1과 F2의 재시작 뒤 값이 F3과 같으므로 파일이 렌더러에 들�
 
 대상: 키와 무관한 읽기 경로.
 
-현재 코드에서 새 엔진은 호출자가 넘긴 설정으로 시작한다. `src/runtime/engine_session/bootstrap.rs`의 `new_with_ids`는 설정을 인자로 받아 `for_journal`에 넘기며 파일을 읽지 않는다. 추가 창은 `src/app/window_lifecycle.rs`의 `create_new_window`가 `settings_for_new_engine`으로 값을 고른다. 이번 실행에서 마지막으로 제출한 설정(`latest_settings`)이 있으면 그 값을 쓰고, 없을 때만 `config.toml`을 읽는다. 고른 값은 보정한 뒤 GPU와 `ensure_engine_and_plugins`에 함께 넘긴다. 첫 부팅은 `begin_boot`이 저장에 제출한 snapshot을 부팅 워커와 동기 대체 경로에 넘긴다. 그래서 저장에 실패해도 한 창 안의 GPU와 엔진 값이 같다.
+현재 코드에서 새 엔진은 호출자가 넘긴 설정으로 시작한다. `src/runtime/engine_session/bootstrap.rs`의 `new_with_ids`는 설정을 인자로 받아 `for_journal`에 넘기며 파일을 읽지 않는다. 추가 창은 `src/app/startup/window_lifecycle.rs`의 `create_new_window`가 `settings_for_new_engine`으로 값을 고른다. 이번 실행에서 마지막으로 제출한 설정(`latest_settings`)이 있으면 그 값을 쓰고, 없을 때만 `config.toml`을 읽는다. 고른 값은 보정한 뒤 GPU와 `ensure_engine_and_plugins`에 함께 넘긴다. 첫 부팅은 `begin_boot`이 저장에 제출한 snapshot을 부팅 워커와 동기 대체 경로에 넘긴다. 그래서 저장에 실패해도 한 창 안의 GPU와 엔진 값이 같다.
 
 측정 E5(측정 커밋 `0459df0c8`): 외부에서 파일을 바꾼 뒤 `coalesce_ms`를 적용했다. 응답은 `Error (-32603): settings applied for this run but not saved`이고 데이터는 `{"applied":true,"saved":false}`다. 파일 값은 500으로 남았고, 그 커밋의 새 창 엔진은 메모리 값이 아니라 파일 값 500으로 동작했다(2초 간격 알림 두 건이 따로 표시). 저장이 성공한 경우의 대조에서는 병합됐다. 저장 대기 중 경합은 미측정이다.
 
@@ -211,7 +211,7 @@ F1과 F2의 재시작 뒤 값이 F3과 같으므로 파일이 렌더러에 들�
 | GUI와 헤드리스의 정규화 | GUI의 `boot_settings`(`src/boot.rs` 214행)는 정규화 전 값이지만 거기서 읽는 webhook, memory, scripts는 정규화 대상이 아니라 갈리지 않는다. 헤드리스는 `src/boot.rs` 858행 `load_headless_settings`가 정규화한다. 헤드리스는 코드로만 판정했다 |
 | 로드 복구와 적용 거절 | 범위가 다르다. 아래 관찰에 적는다 |
 | 메모리 값과 파일 값 | D3, D4 |
-| 이전 값과 비교해 발화하는 경로 | `last_term_font_sig`만 결함이다(D2). `appearance_changed`는 첫 설치가 시작 때 끝나서 영향이 없다. `prev_language`와 `prev_keybindings`는 적용 때 한 번 비교해 플러그인 이벤트를 낼지만 정한다(`src/app/dispatch_domain.rs` 726행 `announce_settings_change`, `src/app/settings_change.rs` 259행 `announce_shortcut_change`). 값 자체를 정하지 않으므로 시작 때 발화하지 않아도 값은 달라지지 않는다. webview 정책과 글꼴 레지스트리 서명은 프레임 비교다. `src/adapters/ui/font_registry.rs` `refresh_surface_fonts`는 첫 호출에서 반드시 적용한다 |
+| 이전 값과 비교해 발화하는 경로 | `last_term_font_sig`만 결함이다(D2). `appearance_changed`는 첫 설치가 시작 때 끝나서 영향이 없다. `prev_language`와 `prev_keybindings`는 적용 때 한 번 비교해 플러그인 이벤트를 낼지만 정한다(`src/app/dispatch_domain.rs` 726행 `announce_settings_change`, `src/app/settings/settings_change.rs` 259행 `announce_shortcut_change`). 값 자체를 정하지 않으므로 시작 때 발화하지 않아도 값은 달라지지 않는다. webview 정책과 글꼴 레지스트리 서명은 프레임 비교다. `src/adapters/ui/font_registry.rs` `refresh_surface_fonts`는 첫 호출에서 반드시 적용한다 |
 | macOS 메뉴 | 코드로만 판정했다. `src/app/dispatch_domain.rs` 690행 `apply_settings_after_structure`의 `rebuild_main_menu`가 적용 때 다시 만든다. 미측정이다 |
 
 ## 파일을 다시 읽는 그 밖의 경로

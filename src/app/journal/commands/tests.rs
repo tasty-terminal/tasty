@@ -542,7 +542,7 @@ fn stale_settings_reset_completion_cannot_overwrite_a_newer_settings_intent() {
     let mut off = session.runtime.settings.clone();
     off.general.workspace_categories_enabled = false;
     let first = journal.note_settings_intent().unwrap();
-    let (done, mut wait) = crate::app::settings_change::pair(std::sync::Arc::new(|| {}));
+    let (done, mut wait) = crate::app::settings::settings_change::pair(std::sync::Arc::new(|| {}));
     journal.admit_settings_reset(
         first,
         vec![StreamCommand {
@@ -575,8 +575,8 @@ fn stale_settings_reset_completion_cannot_overwrite_a_newer_settings_intent() {
     assert!(
         matches!(
             wait.poll(),
-            crate::app::settings_change::SettingsPoll::Ready(
-                crate::app::settings_change::SettingsOutcome::Superseded
+            crate::app::settings::settings_change::SettingsPoll::Ready(
+                crate::app::settings::settings_change::SettingsOutcome::Superseded
             )
         ),
         "the request that waited on obsolete Settings A learns it was replaced"
@@ -610,7 +610,7 @@ fn failed_settings_reset_rejects_the_waiting_request_without_applying_the_settin
     target.general.workspace_categories_enabled = false;
     target.general.startup_command = "must-not-apply".into();
     let generation = journal.note_settings_intent().unwrap();
-    let (done, mut wait) = crate::app::settings_change::pair(std::sync::Arc::new(|| {}));
+    let (done, mut wait) = crate::app::settings::settings_change::pair(std::sync::Arc::new(|| {}));
     // 없는 stream 을 가리켜 reset 이 journal 오류로 끝나게 한다.
     journal.admit_settings_reset(
         generation,
@@ -631,7 +631,7 @@ fn failed_settings_reset_rejects_the_waiting_request_without_applying_the_settin
     assert!(
         matches!(
             wait.poll(),
-            crate::app::settings_change::SettingsPoll::Pending
+            crate::app::settings::settings_change::SettingsPoll::Pending
         ),
         "the journal completion alone does not answer the request"
     );
@@ -643,8 +643,8 @@ fn failed_settings_reset_rejects_the_waiting_request_without_applying_the_settin
         panic!("a failed reset yields no settings to apply");
     };
     assert!(!message.is_empty());
-    let crate::app::settings_change::SettingsPoll::Ready(
-        crate::app::settings_change::SettingsOutcome::Rejected(reason),
+    let crate::app::settings::settings_change::SettingsPoll::Ready(
+        crate::app::settings::settings_change::SettingsOutcome::Rejected(reason),
     ) = wait.poll()
     else {
         panic!("the waiting request is rejected");
@@ -654,7 +654,7 @@ fn failed_settings_reset_rejects_the_waiting_request_without_applying_the_settin
     assert!(
         matches!(
             wait.poll(),
-            crate::app::settings_change::SettingsPoll::Dropped
+            crate::app::settings::settings_change::SettingsPoll::Dropped
         ),
         "the request is answered once"
     );

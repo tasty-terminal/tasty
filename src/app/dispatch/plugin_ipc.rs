@@ -30,7 +30,7 @@ impl App {
             // 게이트 결과를 기다리는 요청이 있으면 접수 순서를 지키도록 그 뒤에 선다.
             if !self.gate_queue.is_empty() {
                 self.gate_queue.park(
-                    crate::app::request_gate::Gated::Plugin {
+                    crate::app::requests_in::request_gate::Gated::Plugin {
                         call,
                         request,
                         progress: Default::default(),
@@ -78,7 +78,7 @@ impl App {
             ipc::handler::gate::prepare(&self.services, &mut request, &caller, &mut progress)
         {
             self.gate_queue.park(
-                crate::app::request_gate::Gated::Plugin {
+                crate::app::requests_in::request_gate::Gated::Plugin {
                     call,
                     request,
                     progress,
@@ -101,7 +101,7 @@ impl App {
             }
             Step::Pending => {
                 self.gate_queue.park(
-                    crate::app::request_gate::Gated::Plugin {
+                    crate::app::requests_in::request_gate::Gated::Plugin {
                         call,
                         request,
                         progress,
@@ -125,8 +125,8 @@ impl App {
         #[cfg(feature = "gui")]
         {
             let decision = self.remote_row_use(&request);
-            if decision != crate::app::auto_attach::row_use::RowUse::Pass {
-                let gated = crate::app::request_gate::Gated::Plugin {
+            if decision != crate::app::attach::auto_attach::row_use::RowUse::Pass {
+                let gated = crate::app::requests_in::request_gate::Gated::Plugin {
                     call,
                     request,
                     progress,

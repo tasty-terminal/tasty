@@ -31,7 +31,7 @@ pub(crate) struct AppServicesBuilder {
     memory_pragmas: Option<tasty_memory::pragma::AppliedPragmas>,
     memory_init_fallback: Option<tasty_memory::InitFallback>,
     memory_writer: Option<super::MemoryWriterParts>,
-    file_writer: Option<crate::app::file_writer::FileWriterParts>,
+    file_writer: Option<crate::app::files::file_writer::FileWriterParts>,
 }
 
 impl AppServicesBuilder {
@@ -127,7 +127,7 @@ impl AppServicesBuilder {
     /// writer는 `with_settings_storage`와 같은 저장소로 만들어야 한다.
     pub(crate) fn with_file_writer(
         mut self,
-        writer: crate::app::file_writer::FileWriterParts,
+        writer: crate::app::files::file_writer::FileWriterParts,
     ) -> Self {
         self.file_writer = Some(writer);
         self
@@ -184,9 +184,9 @@ impl AppServicesBuilder {
         let registries =
             crate::runtime::registries::RuntimeRegistries::new(registry_config.as_deref());
         if let Some(writer) = self.file_writer.as_ref() {
-            crate::app::file_consumers::attach(&registries, writer.writer.handle());
+            crate::app::files::file_consumers::attach(&registries, writer.writer.handle());
         }
-        let preset_files = crate::app::preset_commands::PresetCommands::new(
+        let preset_files = crate::app::preset::preset_commands::PresetCommands::new(
             preset_store.clone(),
             self.file_writer.as_ref().map(|parts| parts.writer.handle()),
         );
@@ -205,7 +205,7 @@ impl AppServicesBuilder {
             #[cfg(feature = "gui")]
             file_clipboard: Default::default(),
             profile_detections: tasty_remote::profile_detection::ProfileDetections::with_file_sink(
-                crate::app::remote_file_commands::detection_sink(
+                crate::app::remote::remote_file_commands::detection_sink(
                     self.file_writer.as_ref().map(|parts| parts.writer.handle()),
                 ),
             ),
@@ -235,7 +235,7 @@ impl AppServicesBuilder {
             themes: self
                 .themes
                 .ok_or_else(|| anyhow::anyhow!("ThemeStorage missing"))?,
-            settings_saves: crate::app::file_writer::SettingsSaves::new(
+            settings_saves: crate::app::files::file_writer::SettingsSaves::new(
                 self.file_writer.as_ref().map(|w| w.writer.handle()),
                 settings_storage.clone(),
             ),
@@ -249,11 +249,12 @@ impl AppServicesBuilder {
             ports: Default::default(),
             webhooks,
             #[cfg(not(test))]
-            queue_notices: crate::app::queue_notice_writer::QueueNoticeWriter::new(
-                crate::app::queue_notice_writer::queue_notice_home(),
+            queue_notices: crate::app::notices::queue_notice_writer::QueueNoticeWriter::new(
+                crate::app::notices::queue_notice_writer::queue_notice_home(),
             ),
             #[cfg(test)]
-            queue_notices: crate::app::queue_notice_writer::QueueNoticeWriter::recording().0,
+            queue_notices: crate::app::notices::queue_notice_writer::QueueNoticeWriter::recording()
+                .0,
             tasks,
             pressure: tasty_telemetry::PressureStats::default(),
             gate: tasty_telemetry::GateStats::default(),

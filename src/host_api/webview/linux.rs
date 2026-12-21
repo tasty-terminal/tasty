@@ -985,7 +985,7 @@ impl PlatformWebView {
     }
     pub(crate) fn poll_http_reload(
         &self,
-        session: std::sync::Arc<crate::app::http_session::HttpSession>,
+        session: std::sync::Arc<crate::app::webview::http_session::HttpSession>,
         wake: std::sync::Arc<dyn Fn() + Send + Sync>,
     ) -> Result<bool, String> {
         let Some(document) = &self.http else {

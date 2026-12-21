@@ -123,7 +123,7 @@ impl super::MainViewState {
         self.request_explorer_file(
             engine,
             surface_id,
-            crate::app::explorer_files::Operation::Paste {
+            crate::app::files::explorer_files::Operation::Paste {
                 paths: clip.paths,
                 destination,
                 cut: clip.cut,
@@ -199,7 +199,7 @@ mod tests {
             !state.request_explorer_file(
                 &session.read(),
                 sid,
-                crate::app::explorer_files::Operation::Trash(vec![root]),
+                crate::app::files::explorer_files::Operation::Trash(vec![root]),
                 user(),
             ),
             "a trash the full queue refused reports that nothing was requested"

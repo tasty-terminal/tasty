@@ -48,7 +48,7 @@ impl App {
                 crate::core::PRESET_STORE_WHAT,
                 &crate::core::PRESET_STORE_POISONED,
             );
-            crate::app::preset_editor::capture(&store)
+            crate::app::preset::preset_editor::capture(&store)
         };
         let registry = Some(crate::runtime::kind_catalog::KindCatalog::new(
             self.services.registries.surface_registry.clone(),

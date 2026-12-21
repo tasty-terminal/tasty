@@ -75,13 +75,13 @@ impl SettingsClose {
 impl SettingsView {
     pub(crate) fn take_file_requests(
         &mut self,
-    ) -> Vec<crate::app::settings_files::SettingsFileRequest> {
+    ) -> Vec<crate::app::settings::settings_files::SettingsFileRequest> {
         self.settings_ui_state.take_file_requests()
     }
 
     pub(crate) fn accept_file_result(
         &mut self,
-        result: crate::app::settings_files::SettingsFileResult,
+        result: crate::app::settings::settings_files::SettingsFileResult,
     ) {
         self.settings_ui_state.accept_file_result(result);
         self.mark_dirty();
@@ -171,10 +171,11 @@ impl SettingsView {
     /// Plugins 서브탭에서 표시할 plugin command snapshot을 주입한다.
     pub(crate) fn open_setup(&mut self) {
         self.settings_ui_state.setup_only = true;
-        self.settings_ui_state.setup = Some(Box::new(crate::app::first_run::Screen::reopen(
-            &self.base.gpu.egui_ctx,
-            self.settings.clone(),
-        )));
+        self.settings_ui_state.setup =
+            Some(Box::new(crate::app::startup::first_run::Screen::reopen(
+                &self.base.gpu.egui_ctx,
+                self.settings.clone(),
+            )));
     }
 
     pub fn set_plugin_shortcuts(&mut self, snapshot: PluginShortcutSnapshot) {
@@ -237,7 +238,7 @@ impl SettingsView {
 
     pub(crate) fn take_execution_edits(
         &mut self,
-    ) -> Option<crate::app::settings_edit::SettingsEdits> {
+    ) -> Option<crate::app::settings::settings_edit::SettingsEdits> {
         self.close.committed.then(|| {
             self.settings_ui_state.take_execution_edits(
                 self.original_restore_content && !self.settings.general.restore_surface_content,

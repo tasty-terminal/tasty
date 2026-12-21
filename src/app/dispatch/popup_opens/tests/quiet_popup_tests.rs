@@ -471,7 +471,9 @@ fn a_collapsed_popup_owns_the_pointer_only_inside_its_scope() {
                     ctx,
                     &mut state,
                     &session.borrow_mut().read(),
-                    Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                    Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                        &mgr,
+                    )),
                     Some(&layout),
                 );
             });
@@ -600,7 +602,9 @@ fn a_collapsed_popup_with_nothing_to_show_owns_no_pointer() {
                     ctx,
                     &mut state,
                     &session.borrow_mut().read(),
-                    Some(crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                    Some(crate::app::plugins::plugin_display::PluginDisplay::new(
+                        &mgr,
+                    )),
                     Some(&layout),
                 );
             });

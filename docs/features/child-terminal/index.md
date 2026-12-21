@@ -403,7 +403,7 @@ surface 뿐이다. 저장 병합으로 받아 온 다른 윈도우의 항목은 
 하는지가 정해지지 않는다. 그래서 이 5 개 메서드가 `--surface` 없이(그리고 라우팅 가능한
 다른 리소스 id 도 없이) 호출됐는데 main window 가 2 개 이상이면, focused window 로 조용히
 새지 않고 라우팅 단계(`App::find_request_owner`)에서 명시적 에러로 거부한다(단일 윈도우
-세션은 기존처럼 생략 가능 — 하위 호환). 구현: `src/app/request_owner.rs`
+세션은 기존처럼 생략 가능 — 하위 호환). 구현: `src/app/requests_in/request_owner.rs`
 `ambiguous_parent_fallback_requires_surface`.
 
 ## 비-목표 (Out of scope)

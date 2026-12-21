@@ -94,9 +94,9 @@ impl App {
             if let Some(edits) = &mut execution_edits {
                 let origin =
                     crate::app::command::DomainIntent::UpdateSettings(new_settings.clone())
-                        .from_user_menu(crate::app::font_rejection::SETTINGS_SAVE_MENU)
+                        .from_user_menu(crate::app::settings::font_rejection::SETTINGS_SAVE_MENU)
                         .origin;
-                let completion = crate::app::settings_change::SettingsDone::for_setup(
+                let completion = crate::app::settings::settings_change::SettingsDone::for_setup(
                     std::mem::take(&mut edits.setup_installs),
                 );
                 self.cascade_settings_updated(new_settings, &origin, completion);

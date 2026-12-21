@@ -14,7 +14,7 @@ fn journal_capture_handoff_waits_for_file_receipt_before_original_response() {
     let cache = Arc::new(Mutex::new(tasty_presets::PresetStore::load_from(
         root.path().into(),
     )));
-    let writer = crate::app::file_writer::start(
+    let writer = crate::app::files::file_writer::start(
         Arc::new(tasty_settings::FileSettingsStorage),
         batch_writer::Limits::default(),
         Arc::new(batch_writer::SystemClock),
@@ -46,7 +46,7 @@ fn journal_capture_handoff_waits_for_file_receipt_before_original_response() {
             name: Some("captured".into()),
         },
         result: Ok((
-            crate::app::preset_commands::tests::value("captured"),
+            crate::app::preset::preset_commands::tests::value("captured"),
             "base".into(),
         )),
     };

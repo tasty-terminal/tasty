@@ -29,14 +29,14 @@ impl Clock for StepClock {
     }
 }
 
-type Lines = crate::app::queue_notice_writer::RecordedLines;
+type Lines = crate::app::notices::queue_notice_writer::RecordedLines;
 
 fn core(clock: Arc<StepClock>) -> (crate::app::services::AppServices, Lines) {
     let mut core = super::cli_entry_tests::test_core_builder()
         .with_clock(clock)
         .build()
         .expect("test AppServices");
-    let (writer, lines) = crate::app::queue_notice_writer::QueueNoticeWriter::recording();
+    let (writer, lines) = crate::app::notices::queue_notice_writer::QueueNoticeWriter::recording();
     core.queue_notices = writer;
     (core, lines)
 }

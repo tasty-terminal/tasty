@@ -1200,7 +1200,7 @@ fn escape_closes_a_close_popup_whose_content_ignores_it() {
                 .focused()
                 .with_payload(PopupPayload::ConfirmCloseRemote(Box::new(
                     PendingCloseRemote::new(
-                        crate::app::attach_client::workspace_close::SavedRowClose {
+                        crate::app::attach::attach_client::workspace_close::SavedRowClose {
                             row,
                             last: false,
                         },

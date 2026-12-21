@@ -153,7 +153,7 @@ fn show_html_script_banner(
     };
     state.dispatch_intent(
         crate::intent::Intent::Frame(
-            crate::app::frame_effect::DrawEffect::Html(
+            crate::app::frame::frame_effect::DrawEffect::Html(
                 snapshot.request(crate::runtime::html_script::HtmlActionKind::Reshow),
             )
             .into(),

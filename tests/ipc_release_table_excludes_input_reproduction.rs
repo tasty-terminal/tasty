@@ -151,7 +151,7 @@ const RELEASE_ROUTERS: &[(&str, &str, usize)] = &[
     ),
     ("src/adapters/ipc/handler.rs", "fn route_window_handler(", 1),
     (
-        "src/app/ipc/app_methods.rs",
+        "src/app/requests_in/ipc/app_methods.rs",
         "pub(crate) fn ipc_step_app_methods(",
         12,
     ),

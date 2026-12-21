@@ -11,7 +11,7 @@ use winit::window::WindowId;
 
 use super::{PANE_L, PANE_R, SURFACE_L, SURFACE_R, scene};
 use crate::app::App;
-use crate::app::auto_attach::test_rig::{event_loop, restore_hidden_window};
+use crate::app::attach::auto_attach::test_rig::{event_loop, restore_hidden_window};
 use crate::app::command::{DomainIntent, SendPayload};
 use crate::view::main::MainView;
 

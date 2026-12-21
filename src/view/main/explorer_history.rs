@@ -2,7 +2,7 @@
 //! 비활성 이유는 툴팁에, 항목 툴팁이 없는 Windows에서는 행 이름에 보인다.
 
 use super::MainView;
-use crate::app::explorer_files::history::{Entry, UndoOf};
+use crate::app::files::explorer_files::history::{Entry, UndoOf};
 use crate::platform::native_menu::MenuItem;
 use crate::runtime::engine_read::EngineRead;
 use crate::state::explorer_history::{redo_stale_text, stale_text};

@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자(GUI 직접) · AI Agent(IPC/CLI 로 내부 surface/tab/workspace 조작) · 원격 접속 사용자(내부 surface/workspace 점유)
 - **설계**: 없음
-- **코드**: `crates/tasty-view/src/`, `src/view/main.rs`, `src/app/window_lifecycle.rs`
+- **코드**: `crates/tasty-view/src/`, `src/view/main.rs`, `src/app/startup/window_lifecycle.rs`
 - **화면**: [아래 절](#화면)
 
 ## 목적
@@ -88,9 +88,9 @@ MainView는 EngineRead와 자기 View 상태로 그리는 GUI다. headless는 Ma
 ## 구현
 
 - struct: `src/view/main.rs` `MainView` (`ViewBase` + `MainViewState` + 입력 상태). 연결된 `CoreState` 는 `src/app/engine_registry.rs` 의 `EngineRegistry` 가 소유한다.
-- 렌더: `src/app/view_frame.rs` `App::redraw_main_window` 가 `src/view/main/redraw.rs` 의 `prepare_redraw` · `prepare_render_inputs` · `finish_redraw` 를 순서대로 부른다(`View::render` 는 trait 호환용 빈 구현).
-- 멀티 윈도우 생성: `src/app/window_lifecycle.rs` `create_new_window` → `views.insert`.
-- 다시 실행 요청 처리: `src/app/external_activation.rs`(실행 중 쪽), `src/boot/single_instance/`(두 번째 프로세스·인스턴스 파일·D-Bus).
+- 렌더: `src/app/frame/view_frame.rs` `App::redraw_main_window` 가 `src/view/main/redraw.rs` 의 `prepare_redraw` · `prepare_render_inputs` · `finish_redraw` 를 순서대로 부른다(`View::render` 는 trait 호환용 빈 구현).
+- 멀티 윈도우 생성: `src/app/startup/window_lifecycle.rs` `create_new_window` → `views.insert`.
+- 다시 실행 요청 처리: `src/app/startup/external_activation.rs`(실행 중 쪽), `src/boot/single_instance/`(두 번째 프로세스·인스턴스 파일·D-Bus).
 - 사이드바/크롬: `src/adapters/ui/sidebar/`(래퍼), `src/adapters/ui/bars.rs`(상단바·하단바 래퍼), `crates/tasty-sidebar/`(뷰와 위젯).
 
 ## 화면

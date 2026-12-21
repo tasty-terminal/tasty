@@ -1,7 +1,7 @@
 //! explorer 파일 작업 표시에서 고른 일을 요청으로 바꾼다. 실행은 App 의 파일 작업 대기열이 맡는다.
 
-use crate::app::explorer_files::Operation;
-use crate::app::explorer_files::job::OpKind;
+use crate::app::files::explorer_files::Operation;
+use crate::app::files::explorer_files::job::OpKind;
 use crate::explorer_ui::view::ops::OpsAction;
 use crate::intent::{IntentOrigin, UserSource};
 use crate::runtime::engine_read::EngineRead;
@@ -38,7 +38,7 @@ impl super::MainViewState {
         match op {
             OpsAction::RemoveQueued(id) => {
                 self.explorer_file_requests.remove(id);
-                crate::app::explorer_files::forget_press_request(self, sid, id);
+                crate::app::files::explorer_files::forget_press_request(self, sid, id);
                 if let Some(view) = self.explorer_views.get_mut(sid) {
                     view.ops.queued.retain(|q| q.id != id);
                 }
@@ -100,7 +100,11 @@ impl super::MainViewState {
                 }
             }
             OpsAction::ShowConflict => {
-                crate::app::explorer_files::open_conflict(self, sid, "explorer_conflict_show");
+                crate::app::files::explorer_files::open_conflict(
+                    self,
+                    sid,
+                    "explorer_conflict_show",
+                );
             }
         }
     }

@@ -50,7 +50,7 @@ struct Fixture {
     _dir: tempfile::TempDir,
     path: PathBuf,
     registry: Arc<Registry>,
-    writer: crate::app::file_writer::FileWriterParts,
+    writer: crate::app::files::file_writer::FileWriterParts,
 }
 impl Fixture {
     fn new() -> Self {
@@ -59,7 +59,7 @@ impl Fixture {
     fn with_limits(writer_limits: Limits, registry_limits: Limits) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join_local("webhooks.toml");
-        let writer = crate::app::file_writer::start(
+        let writer = crate::app::files::file_writer::start(
             Arc::new(tasty_settings::FileSettingsStorage),
             writer_limits,
             Arc::new(batch_writer::SystemClock),
@@ -650,7 +650,7 @@ fn status_counts_retained_receipts_and_never_contains_auth_or_payload_values() {
 #[test]
 fn webhook_producer_retirement_keeps_the_existing_preset_collector_progressing() {
     let _home = crate::test_support::TastyHomeGuard::new();
-    let parts = crate::app::file_writer::start(
+    let parts = crate::app::files::file_writer::start(
         Arc::new(tasty_settings::FileSettingsStorage),
         Limits::default(),
         Arc::new(batch_writer::SystemClock),
@@ -669,7 +669,7 @@ fn webhook_producer_retirement_keeps_the_existing_preset_collector_progressing()
         "owned-wreg-drain".into(),
         Some("owned-wreg-drain".into()),
         false,
-        crate::app::preset_commands::tests::value("owned"),
+        crate::app::preset::preset_commands::tests::value("owned"),
     );
     let until = Instant::now() + Duration::from_secs(5);
     // holds_by_every 로 바꾸지 않는다. 성공을 정한 회차에도 종료 poll 로 producer 소유권을 단언해야 하는데

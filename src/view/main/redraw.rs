@@ -1,5 +1,5 @@
-use crate::app::plugin_display::PluginDisplay;
-use crate::app::webview_sync::key_release::{Bindings, publish_before_gtk_pump};
+use crate::app::plugins::plugin_display::PluginDisplay;
+use crate::app::webview::webview_sync::key_release::{Bindings, publish_before_gtk_pump};
 use crate::runtime::engine_read::EngineRead;
 use crate::view::ui::View;
 use tasty_presets::PresetKind;
@@ -66,13 +66,15 @@ pub(crate) fn focus_observed_effect(
     state: &crate::state::MainViewState,
     engine: &EngineRead<'_>,
     window_focused: bool,
-) -> Option<crate::app::frame_effect::InputEffect> {
+) -> Option<crate::app::frame::frame_effect::InputEffect> {
     let sid = state.frame_key_focus()?;
     let target = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid)?;
-    Some(crate::app::frame_effect::InputEffect::FocusObserved {
-        target,
-        window_focused,
-    })
+    Some(
+        crate::app::frame::frame_effect::InputEffect::FocusObserved {
+            target,
+            window_focused,
+        },
+    )
 }
 
 /// 포커스 회수 대상으로 남길 surface인지. 닫힌 surface의 webview는 같은 프레임 뒤에서
@@ -473,7 +475,7 @@ impl MainView {
                 .collect();
             self.state.dispatch_intent(
                 crate::intent::Intent::Frame(
-                    crate::app::frame_effect::DrawEffect::RemoteMeshFull { targets }.into(),
+                    crate::app::frame::frame_effect::DrawEffect::RemoteMeshFull { targets }.into(),
                 )
                 .from_user_shortcut("mesh-full-recovery"),
             );
@@ -1400,7 +1402,9 @@ impl MainView {
                         this.state.request_explorer_file(
                             engine,
                             surface_id,
-                            crate::app::explorer_files::Operation::Open(vec![target.clone()]),
+                            crate::app::files::explorer_files::Operation::Open(vec![
+                                target.clone(),
+                            ]),
                             crate::intent::IntentOrigin::User {
                                 source: crate::intent::UserSource::ContextMenu,
                             },
@@ -1778,7 +1782,7 @@ impl MainView {
         self.state.request_explorer_file(
             engine,
             surface_id,
-            crate::app::explorer_files::Operation::Trash(paths.to_vec()),
+            crate::app::files::explorer_files::Operation::Trash(paths.to_vec()),
             crate::intent::IntentOrigin::User {
                 source: crate::intent::UserSource::ContextMenu,
             },
@@ -1806,7 +1810,7 @@ impl MainView {
         self.state.request_explorer_file(
             engine,
             surface_id,
-            crate::app::explorer_files::Operation::Open(targets),
+            crate::app::files::explorer_files::Operation::Open(targets),
             crate::intent::IntentOrigin::User {
                 source: crate::intent::UserSource::ContextMenu,
             },

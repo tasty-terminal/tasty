@@ -1,5 +1,5 @@
 //! Process-wide application services and execution coordination. Engine structure has another owner.
-use crate::app::approval_records::{self, ApprovalTransition};
+use crate::app::approval::approval_records::{self, ApprovalTransition};
 use crate::app::command::{CoreEvent, DomainIntent, ProcessPtyOutcome};
 use crate::core::*;
 use crate::ports::{
@@ -30,7 +30,7 @@ pub(crate) struct AppServices {
     pub(crate) registries: crate::runtime::registries::RuntimeRegistries,
     /// Process-wide services. Engine and View owners carry neither copies nor lookup authority.
     #[cfg(feature = "gui")]
-    pub(crate) navigation_proofs: Arc<crate::app::html_runtime::NavigationProofs>,
+    pub(crate) navigation_proofs: Arc<crate::app::webview::html_runtime::NavigationProofs>,
     /// 모든 창이 함께 쓰는 Explorer 복사·잘라내기 목록. 창의 View 상태를 만들 때 같은 슬롯을 넘긴다.
     #[cfg(feature = "gui")]
     pub(crate) explorer_clipboard: crate::state::explorer_clipboard_slot::ExplorerClipboardSlot,
@@ -39,9 +39,9 @@ pub(crate) struct AppServices {
     pub(crate) file_clipboard: crate::clipboard::files::Handle,
     pub(crate) profile_detections: tasty_remote::profile_detection::ProfileDetections,
     #[cfg(feature = "gui")]
-    pub(crate) requests: crate::app::attach_client::solicit::Broker,
+    pub(crate) requests: crate::app::attach::attach_client::solicit::Broker,
     #[cfg(feature = "gui")]
-    pub(crate) reverse_offer: Option<crate::app::attach_client::offers::Prompt>,
+    pub(crate) reverse_offer: Option<crate::app::attach::attach_client::offers::Prompt>,
     pub(crate) approval_store: Arc<tasty_approval::ApprovalStore>,
     pub(crate) telemetry_seq: Arc<tasty_telemetry::TelemetrySeq>,
     pub(crate) anomaly_detector: Arc<tasty_telemetry::AnomalyDetector>,
@@ -64,7 +64,7 @@ pub(crate) struct AppServices {
 
     /// 뷰에도 같은 Arc를 넘겨 preset 디스크 캐시를 공유한다.
     pub(crate) preset_store: Arc<Mutex<PresetStore>>,
-    pub(crate) preset_files: super::preset_commands::PresetCommands,
+    pub(crate) preset_files: super::preset::preset_commands::PresetCommands,
 
     /// IPC 서버 시작 뒤 주입한다. runner 등 다른 스레드가 host IPC를 호출할 때 쓴다.
     pub(crate) host_ipc_injector: Arc<OnceLock<tasty_ipc::host_call::HostIpcInjector>>,
@@ -76,7 +76,7 @@ pub(crate) struct AppServices {
     pub(crate) ports: Arc<crate::runtime_ports::RuntimePorts>,
     pub(crate) webhooks: Arc<crate::webhook::registry::Registry>,
     /// 큐 도착 알림 줄을 notify 로그에 쓰는 writer. 시험 구성은 파일 대신 줄을 모은다.
-    pub(crate) queue_notices: crate::app::queue_notice_writer::QueueNoticeWriter,
+    pub(crate) queue_notices: crate::app::notices::queue_notice_writer::QueueNoticeWriter,
 
     /// 러너·완료 대기·훅-작업 연결을 가진 작업 실행 서비스.
     pub(crate) tasks: tasty_task_runtime::TaskService,
@@ -122,13 +122,14 @@ pub(crate) struct AppServices {
     #[cfg(any(feature = "gui", test))]
     state_writer: Option<crate::db::writer::StateWriterParts>,
     /// 사용자 설정 파일 전담 writer. writer 없는 시험 구성에서는 설정 저장을 호출 스레드에서 바로 한다.
-    file_writer: Option<crate::app::file_writer::FileWriterParts>,
+    file_writer: Option<crate::app::files::file_writer::FileWriterParts>,
     /// 설정 저장의 표시·확정 revision과 결과를 기다리는 요청.
-    settings_saves: crate::app::file_writer::SettingsSaves,
+    settings_saves: crate::app::files::file_writer::SettingsSaves,
     /// 종료 때 확정하지 못한 설정을 한 번만 알린다.
     file_drain_reported: bool,
     /// 플러그인 실행 시점 맞춤의 경고. 받을 workspace 가 생길 때까지 쌓아 둔다.
-    pub(crate) plugin_settings_notices: crate::app::plugin_settings_notice::PluginSettingsNotices,
+    pub(crate) plugin_settings_notices:
+        crate::app::plugins::plugin_settings_notice::PluginSettingsNotices,
 }
 
 /// 호스트의 memory.db writer.
@@ -209,7 +210,7 @@ impl AppServices {
         &mut self,
         settings: tasty_settings::Settings,
         origin: Option<crate::intent::IntentOrigin>,
-        done: Option<crate::app::settings_change::SettingsDone>,
+        done: Option<crate::app::settings::settings_change::SettingsDone>,
     ) {
         self.settings_saves.submit(settings, origin, done);
     }
@@ -222,17 +223,23 @@ impl AppServices {
     }
 
     /// Nonconsuming settings persistence metadata, also available without a GUI.
-    pub(crate) fn settings_save_status(&self) -> crate::app::file_writer::SettingsSaveSnapshot {
+    pub(crate) fn settings_save_status(
+        &self,
+    ) -> crate::app::files::file_writer::SettingsSaveSnapshot {
         self.settings_saves.snapshot()
     }
 
     /// 설정 저장의 확정 기록과 플러그인 설정 변경 알림의 기준(`settings_change::plugin_changes`).
-    pub(crate) fn settings_saves_mut(&mut self) -> &mut crate::app::file_writer::SettingsSaves {
+    pub(crate) fn settings_saves_mut(
+        &mut self,
+    ) -> &mut crate::app::files::file_writer::SettingsSaves {
         &mut self.settings_saves
     }
 
     /// 끝난 설정 저장을 꺼낸다. 깨우기 확인은 [`Self::poll_file_writer`]가 한다.
-    pub(crate) fn take_settled_settings(&mut self) -> Vec<crate::app::file_writer::SettledSave> {
+    pub(crate) fn take_settled_settings(
+        &mut self,
+    ) -> Vec<crate::app::files::file_writer::SettledSave> {
         self.settings_saves.reap()
     }
 
@@ -254,7 +261,7 @@ impl AppServices {
         if let Some(parts) = self.file_writer.as_mut() {
             parts.poll();
         }
-        crate::app::file_consumers::poll(&self.registries);
+        crate::app::files::file_consumers::poll(&self.registries);
         self.preset_files.poll();
         self.webhooks.poll();
     }
@@ -262,7 +269,7 @@ impl AppServices {
     /// 확정하지 못한 최신 설정을 한 번 더 넣은 뒤 접수를 멈추고 마지막 flush 뒤 worker를 끝내게 한다.
     /// 남은 worker 수를 돌려준다. 기다리지 않는다. 설정 저장 producer가 멈춘 뒤 부른다.
     pub(crate) fn poll_file_writer_shutdown(&mut self) -> usize {
-        crate::app::file_consumers::before_shutdown(&self.registries);
+        crate::app::files::file_consumers::before_shutdown(&self.registries);
         self.preset_files.poll();
         self.settings_saves.collect_completed();
         self.settings_saves.retry_latest_before_shutdown();
@@ -279,7 +286,7 @@ impl AppServices {
         self.settings_saves.collect_completed();
         self.preset_files.poll();
         if remaining == 0 {
-            crate::app::file_consumers::after_shutdown(&self.registries);
+            crate::app::files::file_consumers::after_shutdown(&self.registries);
         }
         if remaining == 0
             && self.settings_saves.pending() == 0
@@ -298,7 +305,8 @@ impl AppServices {
     /// Reuse the existing writer for owned consumer commands; never creates a worker.
     pub(crate) fn file_command_queue(
         &self,
-    ) -> Option<tasty_utils::batch_writer::Handle<crate::app::file_writer::FileExecutor>> {
+    ) -> Option<tasty_utils::batch_writer::Handle<crate::app::files::file_writer::FileExecutor>>
+    {
         self.file_writer.as_ref().map(|parts| parts.writer.handle())
     }
 
@@ -307,7 +315,7 @@ impl AppServices {
         &self,
     ) -> Option<(
         tasty_utils::batch_writer::WriterStatsSnapshot,
-        crate::app::file_writer::FileWriteCounts,
+        crate::app::files::file_writer::FileWriteCounts,
     )> {
         self.file_command_queue().map(|queue| {
             let writes = self.file_writer.as_ref().expect("queue has a writer");
@@ -630,7 +638,11 @@ impl AppServices {
         let change = self
             .approval_store
             .respond(req_id, choice.clone(), by, comment)?;
-        crate::app::approval_grant::apply_elevation_grant_if_any(self, &change.record, &choice);
+        crate::app::approval::approval_grant::apply_elevation_grant_if_any(
+            self,
+            &change.record,
+            &choice,
+        );
         Ok(approval_records::submit(self.memory_access(), change))
     }
 

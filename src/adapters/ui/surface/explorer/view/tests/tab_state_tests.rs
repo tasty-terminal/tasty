@@ -1,6 +1,6 @@
 use super::super::ExplorerViewStore;
 use super::*;
-use crate::app::local_reads::LocalReads;
+use crate::app::files::local_reads::LocalReads;
 use std::path::Path;
 use tasty_utils::local_path::LocalPathExt as _;
 

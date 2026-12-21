@@ -8,7 +8,7 @@ use tasty_plugin_protocol::{
     ThemeWire,
 };
 
-use crate::app::plugin_display::PluginDisplay;
+use crate::app::plugins::plugin_display::PluginDisplay;
 use crate::model::LogicalPx;
 use crate::plugin_bridge::wire_scroll;
 use crate::state::RequestContext;
@@ -107,8 +107,8 @@ pub fn draw_plugin_banners(
             fwd.record_sent(geom, &current_theme, has_frame);
             state.dispatch_intent(
                 crate::intent::Intent::Frame(
-                    crate::app::frame_effect::DrawEffect::PluginDisplay(
-                        crate::app::plugin_display::PluginDisplayRequest::Banner {
+                    crate::app::frame::frame_effect::DrawEffect::PluginDisplay(
+                        crate::app::plugins::plugin_display::PluginDisplayRequest::Banner {
                             plugin: slot.plugin_id.clone(),
                             params: BannerSetContextParams {
                                 instance_id: slot.instance_id,

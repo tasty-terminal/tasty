@@ -316,7 +316,7 @@ fn the_painted_edge_ends_on_the_host_row_and_opens_only_the_composited_clip() {
             super::paint(
                 ctx,
                 &state,
-                has_body.then(|| crate::app::plugin_display::PluginDisplay::new(&mgr)),
+                has_body.then(|| crate::app::plugins::plugin_display::PluginDisplay::new(&mgr)),
                 &composed,
                 PPP,
             );

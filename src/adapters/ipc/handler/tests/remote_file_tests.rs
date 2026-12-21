@@ -3,8 +3,8 @@ use crate::adapters::ipc::handler::{
     passkey, remote_profile,
 };
 use crate::app::{
-    file_writer::settle::{HANG_LIMIT, settle},
-    remote_file_commands::Failure,
+    files::file_writer::settle::{HANG_LIMIT, settle},
+    remote::remote_file_commands::Failure,
     services::AppServices,
 };
 use serde_json::json;
@@ -18,7 +18,7 @@ use tasty_utils::{batch_writer, file_replace};
 
 type Core = AppServices;
 fn core() -> Core {
-    let writer = crate::app::file_writer::start(
+    let writer = crate::app::files::file_writer::start(
         Arc::new(tasty_settings::FileSettingsStorage),
         batch_writer::Limits::default(),
         Arc::new(batch_writer::SystemClock),
@@ -81,7 +81,7 @@ fn drain(core: &mut Core) {
 fn root() -> std::path::PathBuf {
     tasty_utils::path::tasty_home().unwrap()
 }
-fn counts_after_bootstrap(core: &Core) -> crate::app::file_writer::FileWriteCounts {
+fn counts_after_bootstrap(core: &Core) -> crate::app::files::file_writer::FileWriteCounts {
     // Child-registry startup reads share this queue; settle them before measuring remote operations.
     core.registries.child_terminals.wait_bootstrap();
     let fence = core
@@ -238,7 +238,7 @@ fn closed_remote_queue_refuses_without_synchronous_mutation_or_detection() {
 }
 #[test]
 fn unknown_failure_reports_no_guessed_save_partial_or_success() {
-    let error = Failure::Transport(crate::app::file_writer::command::Failure {
+    let error = Failure::Transport(crate::app::files::file_writer::command::Failure {
         message: "outcome unknown".into(),
         unknown: true,
     });

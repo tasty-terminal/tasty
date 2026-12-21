@@ -8,7 +8,7 @@ use super::repro::open_host_popup;
 use super::{PANE_L, SURFACE_L, SURFACE_R, scene};
 use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::{PopupId, PopupScope, PopupState, defs};
-use crate::app::webview_sync::key_release::{
+use crate::app::webview::webview_sync::key_release::{
     KeyFocusWebView, note_native_webview_focus, release_webview_key_focus,
 };
 use crate::core::CoreState;
@@ -90,7 +90,7 @@ pub(super) fn sync_tail<W: KeyFocusWebView>(
     shown: &[u32],
 ) -> SyncTail {
     let (holder, moved, held_release) =
-        crate::app::webview_sync::key_release::release_after_native_focus_notices(
+        crate::app::webview::webview_sync::key_release::release_after_native_focus_notices(
             state,
             core,
             bridge,
@@ -99,16 +99,21 @@ pub(super) fn sync_tail<W: KeyFocusWebView>(
             overlay_open,
             wvs,
         );
-    let published =
-        crate::app::webview_sync::key_release::publish_key_holder(state, core, bridge, bound);
-    let held_give = crate::app::webview_sync::key_give::give_webview_key_focus(
+    let published = crate::app::webview::webview_sync::key_release::publish_key_holder(
+        state, core, bridge, bound,
+    );
+    let held_give = crate::app::webview::webview_sync::key_give::give_webview_key_focus(
         &mut state.webview_key_give,
         bridge,
         published,
         shown,
         wvs,
     );
-    crate::app::webview_sync::key_give::settle_key_focus_due(state, held_release, held_give);
+    crate::app::webview::webview_sync::key_give::settle_key_focus_due(
+        state,
+        held_release,
+        held_give,
+    );
     SyncTail {
         holder,
         moved,
@@ -518,7 +523,7 @@ fn a_frame_sync_consumes_a_pending_press_notice_before_it_releases_the_pressed_w
 /// 예약하고(외부 다시 그리기 없이), 그 동기화는 R 을 키 쥘 곳으로 두고 회수하지 않는다.
 #[test]
 fn a_skipped_webview_release_retries_when_native_input_drains() {
-    use crate::app::webview_sync::key_release::key_focus_retry_due;
+    use crate::app::webview::webview_sync::key_release::key_focus_retry_due;
     use crate::host_api::webview::keys::{HostShortcutPolicy, ShortcutSources, WebViewKeySink};
     use winit::keyboard::{Key, ModifiersState, NativeKeyCode, PhysicalKey};
     for press_behind in [false, true] {
@@ -570,7 +575,7 @@ fn a_skipped_webview_release_retries_when_native_input_drains() {
         // 회차 끝 소비: 전달 키를 처리하고 R 누름을 적용한다.
         while let Some(input) = bridge.pop_input() {
             if let crate::webview::NativeInput::Press { surface_id, kind } = input {
-                crate::app::webview_keys::press_and_publish(
+                crate::app::webview::webview_keys::press_and_publish(
                     &mut state,
                     &engine.read(),
                     &bridge,
@@ -640,7 +645,7 @@ fn sync_with_notices(
 /// 남긴다(지금 R 이 덮이지 않아 그 누름이 R 을 키 쥘 곳으로 만든다).
 #[test]
 fn a_pending_press_holds_only_the_release_of_its_own_webview() {
-    use crate::app::webview_sync::key_release::key_focus_retry_due;
+    use crate::app::webview::webview_sync::key_release::key_focus_retry_due;
     for (press, released) in [(SURFACE_L, 1), (SURFACE_R, 0)] {
         let (mut state, mut session) = defs_scene();
         let bridge = key_then_press(press);
@@ -807,7 +812,7 @@ fn a_focus_back_after_a_focus_that_kept_the_popup_keeps_the_release() {
 /// R 누름을 선두에서 직접 소비하고 회수를 판정하면, Then 그 판정이 의무를 지워 대기열이 비어도 예약은 0번이다.
 #[test]
 fn a_held_release_settles_where_its_queue_empties_or_its_sync_applies() {
-    use crate::app::webview_sync::key_release::key_focus_retry_due;
+    use crate::app::webview::webview_sync::key_release::key_focus_retry_due;
     for retired in [true, false] {
         let (mut state, mut session) = defs_scene();
         let bridge = key_then_press(SURFACE_R);

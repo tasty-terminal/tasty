@@ -103,9 +103,9 @@ pub enum Intent {
         view: std::sync::Weak<()>,
     },
     #[cfg(feature = "gui")]
-    RemoteBrowser(crate::app::remote_browser::BrowserRequest),
+    RemoteBrowser(crate::app::remote::remote_browser::BrowserRequest),
     #[cfg(feature = "gui")]
-    ReconnectGraphBase(crate::app::attach_client::graph_reconnect::GraphReconnect),
+    ReconnectGraphBase(crate::app::attach::attach_client::graph_reconnect::GraphReconnect),
     /// mirror 크기 동기화 실패 배너의 버튼. App이 그 mirror 세션에 적용한다.
     #[cfg(feature = "gui")]
     AttachSizeSync(AttachSizeSyncAction),
@@ -126,7 +126,7 @@ pub enum Intent {
     /// 프레임 단계 효과. 그리는 창의 drain은 도달한 단계까지 적용하고, 일반 dispatch는 프레임 밖에서
     /// 만든 효과를 적용한다.
     #[cfg(feature = "gui")]
-    Frame(crate::app::frame_effect::FrameEffect),
+    Frame(crate::app::frame::frame_effect::FrameEffect),
     #[cfg(feature = "gui")]
     ForwardMirror {
         op: tasty_ipc::stream::StructuralOp,

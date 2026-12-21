@@ -7,7 +7,7 @@
 
 use crate::source_text::mask_non_code;
 
-const DOOR: &str = "src/app/file_jobs/os_trash.rs";
+const DOOR: &str = "src/app/files/file_jobs/os_trash.rs";
 
 const CALLS: &[&str] = &[
     "trash::delete",

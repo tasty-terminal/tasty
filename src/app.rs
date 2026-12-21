@@ -1,24 +1,7 @@
 //! `App`은 winit 이벤트 처리, 창·모달·플러그인, 창 없이 보존하는 세션 상태를 관리한다.
 
-/// GUI와 헤드리스에서 공통으로 이벤트 큐를 비운다.
-pub(crate) mod agent_events;
-pub(crate) mod approval_grant;
-pub(crate) mod approval_records;
-pub(crate) mod attach_activation;
-#[cfg(feature = "gui")]
-pub(crate) mod attach_client;
-#[cfg(feature = "gui")]
-mod attach_input;
-#[cfg(feature = "gui")]
-pub(crate) mod attach_poll;
-#[cfg(feature = "gui")]
-pub(crate) mod auto_attach;
-#[cfg(feature = "gui")]
-pub(crate) mod auxiliary_toasts;
-#[cfg(feature = "gui")]
-pub(crate) mod boot_machine;
-#[cfg(feature = "gui")]
-pub(crate) mod busy;
+pub(crate) mod approval;
+pub(crate) mod attach;
 pub(crate) mod command;
 pub(crate) mod creation_intent;
 #[cfg(all(debug_assertions, feature = "gui"))]
@@ -29,121 +12,47 @@ pub(crate) mod dispatch;
 pub(crate) mod dispatch_domain;
 pub(crate) mod display;
 #[cfg(feature = "gui")]
-pub(crate) mod edit_key_replay;
-#[cfg(feature = "gui")]
-pub(crate) mod plugin_windows;
-#[cfg(feature = "gui")]
-pub(crate) mod workflow_reads;
-// 실제 X11 키를 App 입구로 넣는 앱 입력 하네스 시험. winit X11 이벤트 루프가 필요하다.
-#[cfg(feature = "gui")]
-mod egui_repaint;
-#[cfg(feature = "gui")]
 pub(crate) mod engine_registry;
 pub(crate) mod event;
 #[cfg(feature = "gui")]
 pub(crate) mod event_handler;
-pub(crate) mod file_consumers;
-#[cfg(feature = "gui")]
-mod file_dispatch;
-pub(crate) mod file_writer;
-#[cfg(feature = "gui")]
-pub(crate) mod first_run;
-#[cfg(feature = "gui")]
-pub(crate) mod font_rejection;
-#[cfg(feature = "gui")]
-pub(crate) mod global_hooks;
-#[cfg(feature = "gui")]
-mod halt_frame;
-pub(crate) mod halted_requests;
-#[cfg(feature = "gui")]
-pub(crate) mod idle_hooks;
-#[cfg(feature = "gui")]
-pub(crate) mod image_jobs;
-#[cfg(feature = "gui")]
-pub(crate) mod image_upload;
-#[cfg(feature = "gui")]
-pub(crate) mod ipc;
-pub(crate) mod ipc_round;
+pub(crate) mod files;
+pub(crate) mod frame;
 pub(crate) mod journal;
+pub(crate) mod notices;
+pub(crate) mod plugins;
+pub(crate) mod preset;
+pub(crate) mod remote;
+pub(crate) mod requests_in;
+pub(crate) mod screenshot;
+pub(crate) mod settings;
+pub(crate) mod shutdown;
+pub(crate) mod startup;
+pub(crate) mod ticks;
+pub(crate) mod webview;
+#[cfg(feature = "gui")]
+pub(crate) mod workflow_reads;
+// 실제 X11 키를 App 입구로 넣는 앱 입력 하네스 시험. winit X11 이벤트 루프가 필요하다.
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
 #[path = "app/tests/key_bubble_tests.rs"]
 mod key_bubble_tests;
-#[cfg(feature = "gui")]
-pub(crate) mod local_reads;
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub(crate) mod loop_measurement;
-mod memory_changes;
 #[cfg(feature = "gui")]
 pub(crate) mod modal;
 #[cfg(feature = "gui")]
 mod native_owner;
 #[cfg(feature = "gui")]
-mod offview_window_events;
-#[cfg(feature = "gui")]
 pub(crate) mod persistence;
-#[cfg(feature = "gui")]
-mod plugin_edit_holds;
-pub(crate) mod plugin_events;
-pub(crate) mod plugin_failure_notice;
-pub(crate) mod plugin_file_lifecycle;
-#[cfg(feature = "gui")]
-pub(crate) mod plugin_glue;
-pub(crate) mod plugin_lifecycle;
-#[cfg(feature = "gui")]
-mod plugin_popup_edit;
-pub(crate) mod plugin_settings_conform;
-pub(crate) mod plugin_settings_notice;
-#[cfg(feature = "gui")]
-mod preboot_quit;
-pub(crate) mod preset_commands;
-pub(crate) mod process_exit;
 pub(crate) mod publication_input;
 #[cfg(feature = "gui")]
 mod publication_pause;
-pub(crate) mod queue_notice_writer;
-#[cfg(feature = "gui")]
-mod recovery_notices;
-pub(crate) mod request_gate;
-#[cfg(feature = "gui")]
-pub(crate) mod request_owner;
-#[cfg(feature = "gui")]
-pub(crate) mod screenshot_capture;
-#[cfg(feature = "gui")]
-pub(crate) mod screenshot_queue;
 pub(crate) mod services;
-pub(crate) mod settings_change;
-#[cfg(feature = "gui")]
-mod shell_integration_hint_poll;
-#[cfg(feature = "gui")]
-pub(crate) mod shutdown_cascade;
-#[cfg(feature = "gui")]
-pub(crate) mod shutdown_machine;
-#[cfg(feature = "gui")]
-mod shutdown_observers;
-#[cfg(feature = "gui")]
-pub(crate) mod shutdown_trace;
 pub(crate) mod state;
-pub(crate) mod storage_notice;
-#[cfg(feature = "gui")]
-pub(crate) mod stream_round;
-#[cfg(feature = "gui")]
-pub(crate) mod sweeps;
-#[cfg(feature = "gui")]
-mod text_selection;
-pub(crate) mod timer_report;
-pub(crate) mod timers;
 #[cfg(feature = "gui")]
 pub(crate) mod tutorial_progress;
 #[cfg(feature = "gui")]
-pub(crate) mod webview_keys;
-#[cfg(feature = "gui")]
 pub(crate) mod window_access;
-#[cfg(feature = "gui")]
-pub(crate) mod window_lifecycle;
-pub(crate) mod writer_drain;
-
-#[cfg(feature = "gui")]
-mod external_activation;
 
 #[cfg(feature = "gui")]
 use std::sync::Arc;
@@ -193,20 +102,20 @@ pub(crate) struct App {
     pub(crate) journal: native_owner::DomainField<journal::JournalApplication>,
     #[cfg(not(feature = "gui"))]
     pub(crate) journal: journal::JournalApplication,
-    pub(crate) preset_io: preset_capture::PendingPresetFiles,
+    pub(crate) preset_io: preset::preset_capture::PendingPresetFiles,
     #[cfg(feature = "gui")]
-    pub(crate) remote_io: remote_tool_files::Pending,
+    pub(crate) remote_io: remote::remote_tool_files::Pending,
     #[cfg(feature = "gui")]
-    pub(crate) settings_edit_owner: Option<settings_edit::SettingsEditOwner>,
+    pub(crate) settings_edit_owner: Option<settings::settings_edit::SettingsEditOwner>,
     #[cfg(feature = "gui")]
-    pub(crate) port_scans: port_scans::PortScans,
+    pub(crate) port_scans: remote::port_scans::PortScans,
     /// 플러그인 입력칸에 보낸 편집 키의 창별 보류.
     #[cfg(feature = "gui")]
-    pub(crate) plugin_edit_holds: plugin_edit_holds::PluginEditHolds,
+    pub(crate) plugin_edit_holds: plugins::plugin_edit_holds::PluginEditHolds,
     #[cfg(feature = "gui")]
-    pub(crate) explorer_files: explorer_files::ExplorerFiles,
+    pub(crate) explorer_files: files::explorer_files::ExplorerFiles,
     #[cfg(feature = "gui")]
-    pub(crate) local_reads: local_reads::LocalReads,
+    pub(crate) local_reads: files::local_reads::LocalReads,
     #[cfg(feature = "gui")]
     pub(crate) workflow_reads: workflow_reads::WorkflowReads,
     #[cfg(feature = "gui")]
@@ -214,22 +123,22 @@ pub(crate) struct App {
     /// state.db writer가 결과를 냈을 때 메인 루프를 깨운다. 부팅이 writer를 시작할 때 넘긴다.
     #[cfg(feature = "gui")]
     pub(crate) state_db_wake: Arc<dyn Fn() + Send + Sync>,
-    pub(crate) pending_server_attaches: Vec<attach_activation::PendingAttach>,
+    pub(crate) pending_server_attaches: Vec<attach::attach_activation::PendingAttach>,
     /// 받을 workspace가 아직 없어 전달을 미룬 복원·저장 알림.
     #[cfg(feature = "gui")]
     pub(crate) pending_recovery_notices: Vec<journal::notices::RecoveryNotice>,
     /// 사용자에게 알린 거절된 글꼴 값. 프로세스 수명 동안 유지한다.
     #[cfg(feature = "gui")]
-    pub(crate) font_rejections: font_rejection::FontRejectionNotices,
+    pub(crate) font_rejections: settings::font_rejection::FontRejectionNotices,
     /// 마지막으로 띄운 오른쪽 위 복원 안내 id.
     #[cfg(feature = "gui")]
     pub(crate) next_restore_notice_id: u64,
     pub(crate) publication_inputs: publication_input::PublicationInputs,
     /// 요청 게이트의 저장 결과를 기다리는 IPC 명령·plugin 호출. 접수 순서대로 하나씩 진행한다.
-    pub(crate) gate_queue: request_gate::GateQueue,
+    pub(crate) gate_queue: requests_in::request_gate::GateQueue,
     /// 연결되지 않은 저장된 원격 행을 쓰려는 요청. 연결되거나 상한이 지나면 진행한다.
     #[cfg(feature = "gui")]
-    pub(crate) row_waits: auto_attach::row_use::RowWaits,
+    pub(crate) row_waits: attach::auto_attach::row_use::RowWaits,
     /// 요청 게이트나 원격 행 연결을 기다리다 IPC 회차에서 재개한 플러그인 호출이 있었다.
     /// 같은 회차의 플러그인 처리 뒤 redraw 판단이 가져간다.
     #[cfg(feature = "gui")]
@@ -250,7 +159,7 @@ pub(crate) struct App {
     /// 처리 전인 StreamReady를 하나로 합친다. 메인 루프가 스트림 회차를 열 때 표시를 내린다.
     pub(crate) stream_wake: tasty_ipc::stream_hub::StreamWakeGate,
     /// attach holder 가 요청한 원격 explorer 파일 작업. 연결마다 하나씩 실행한다.
-    pub(crate) remote_file_jobs: file_jobs::remote::RemoteJobs,
+    pub(crate) remote_file_jobs: files::file_jobs::remote::RemoteJobs,
     #[cfg(feature = "gui")]
     pub(crate) view: ViewRegistry,
     /// 모든 engine과 창·parked·임시 관계. 창을 모두 닫아도 engine과 PTY는 여기 남는다.
@@ -259,7 +168,7 @@ pub(crate) struct App {
     pub(crate) engines: engine_registry::EngineRegistry,
     /// 첫 창의 부팅 중에만 보유한다. 완료 시 상태를 MainView로 옮긴다.
     #[cfg(feature = "gui")]
-    pub(crate) boot: Option<boot_machine::BootResources>,
+    pub(crate) boot: Option<startup::boot_machine::BootResources>,
     #[cfg(feature = "gui")]
     pub(crate) move_slot: crate::state::PendingMoveSlot,
     #[cfg(feature = "gui")]
@@ -268,13 +177,13 @@ pub(crate) struct App {
     pub(crate) display_queue:
         std::collections::HashMap<crate::runtime::layout_stream::DisplayId, display::Request>,
     #[cfg(feature = "gui")]
-    plugin_windows: plugin_windows::Book,
+    plugin_windows: plugins::plugin_windows::Book,
     #[cfg(feature = "gui")]
-    pub(crate) pending_window: Option<window_lifecycle::PendingWindow>,
+    pub(crate) pending_window: Option<startup::window_lifecycle::PendingWindow>,
     #[cfg(feature = "gui")]
-    pub(crate) setup_probe: Option<first_run::probe::FirstRunProbe>,
+    pub(crate) setup_probe: Option<startup::first_run::probe::FirstRunProbe>,
     #[cfg(feature = "gui")]
-    pub(crate) setup_screen: Option<first_run::Screen>,
+    pub(crate) setup_screen: Option<startup::first_run::Screen>,
     #[cfg(feature = "gui")]
     pub(crate) shell_setup_gpu: Option<GpuState>,
     #[cfg(feature = "gui")]
@@ -307,7 +216,7 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) modal_shake: Option<ModalShake>,
     pub(crate) plugin_manager: Option<plugin::PluginManager>,
-    pub(crate) plugin_files: plugin_file_lifecycle::PluginFiles,
+    pub(crate) plugin_files: plugins::plugin_file_lifecycle::PluginFiles,
     /// VM은 전용 워커 스레드가 소유한다. 초기화 실패 시 None.
     pub(crate) lua_engine: Option<tasty_lua::LuaEngine>,
     /// 자동실행 스크립트가 일으킨 이벤트로 같은 스크립트를 다시 실행하지 않게 한다.
@@ -318,26 +227,26 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) scripts_after_save: Vec<(
         winit::window::WindowId,
-        crate::app::settings_change::SettingsWait,
+        crate::app::settings::settings_change::SettingsWait,
         String,
         String,
     )>,
     /// GUI와 헤드리스의 주기 작업을 예약한다. docs/dev-guide/timer-hub.md 참조.
-    pub(crate) timers: tasty_timer::TimerHub<timers::Tick>,
+    pub(crate) timers: tasty_timer::TimerHub<ticks::timers::Tick>,
     /// 창이 없거나 최소화되어도 send_event로 타이머 처리를 깨운다.
     #[cfg(feature = "gui")]
     pub(crate) timer_waker: tasty_timer::TimerWakerHandle,
     /// IPC 회차 사이에 대기 시간을 두어 타이머·사용자 이벤트 처리가 계속되게 한다.
     #[cfg(feature = "gui")]
-    pub(crate) ipc_pacer: crate::app::ipc::IpcPacer,
+    pub(crate) ipc_pacer: crate::app::requests_in::ipc::IpcPacer,
     /// 스트림 회차 사이에도 같은 간격을 두어 입력·렌더·IPC가 차례를 받게 한다.
     #[cfg(feature = "gui")]
-    pub(crate) stream_pacer: crate::app::stream_round::StreamPacer,
+    pub(crate) stream_pacer: crate::app::ticks::stream_round::StreamPacer,
     /// mirror 연결의 읽기 스레드가 공유하는 깨움 표시. 처리 전인 AttachClientData를 하나로 합친다.
     #[cfg(feature = "gui")]
     pub(crate) attach_client_wake: tasty_ipc::stream_hub::StreamWakeGate,
     #[cfg(feature = "gui")]
-    pub(crate) attach_client_pacer: crate::app::stream_round::StreamPacer,
+    pub(crate) attach_client_pacer: crate::app::ticks::stream_round::StreamPacer,
     /// 첫 Focused 이벤트 뒤 X11 초기 포커스 힌트를 지울 에이전트 창.
     /// 그 전에 닫힌 창은 닫기 경로에서 제거한다.
     #[cfg(feature = "gui")]
@@ -357,29 +266,31 @@ pub(crate) struct App {
     pub(crate) attach_copies: crate::remote::copy_progress::CopyProgress,
     /// 스크린샷→클립보드 캡처 워커 스레드 → 메인 루프 결과 채널.
     #[cfg(feature = "gui")]
-    pub(crate) screenshot_workers: screenshot_capture::ScreenshotWorkers,
+    pub(crate) screenshot_workers: screenshot::screenshot_capture::ScreenshotWorkers,
     #[cfg(feature = "gui")]
     pub(crate) screenshot_capture_tx:
-        std::sync::mpsc::Sender<screenshot_capture::ScreenshotCaptureOutcome>,
+        std::sync::mpsc::Sender<screenshot::screenshot_capture::ScreenshotCaptureOutcome>,
     #[cfg(feature = "gui")]
     pub(crate) screenshot_capture_rx:
-        std::sync::mpsc::Receiver<screenshot_capture::ScreenshotCaptureOutcome>,
+        std::sync::mpsc::Receiver<screenshot::screenshot_capture::ScreenshotCaptureOutcome>,
     /// 연속 캡처 대기열과 히스토리. 앱 전체에 하나이고 프로세스 수명이다.
     #[cfg(feature = "gui")]
-    pub(crate) screenshot_queue: screenshot_queue::ScreenshotQueue,
+    pub(crate) screenshot_queue: screenshot::screenshot_queue::ScreenshotQueue,
     /// 이미지 파일 저장처럼 이벤트 루프를 멈추는 작업을 실행하는 worker.
     #[cfg(feature = "gui")]
-    pub(crate) image_jobs: image_jobs::ImageWorker<image_jobs::ImageJobDone>,
+    pub(crate) image_jobs: files::image_jobs::ImageWorker<files::image_jobs::ImageJobDone>,
     /// mirror 이미지 paste 업로드 워커 스레드 → 메인 루프 결과 채널.
     #[cfg(feature = "gui")]
-    pub(crate) image_upload_tx: std::sync::mpsc::Sender<image_upload::ImageUploadOutcome>,
+    pub(crate) image_upload_tx: std::sync::mpsc::Sender<attach::image_upload::ImageUploadOutcome>,
     #[cfg(feature = "gui")]
-    pub(crate) image_upload_rx: std::sync::mpsc::Receiver<image_upload::ImageUploadOutcome>,
+    pub(crate) image_upload_rx: std::sync::mpsc::Receiver<attach::image_upload::ImageUploadOutcome>,
     /// 업로드 워커의 진행 정보를 메인 루프로 전달한다.
     #[cfg(feature = "gui")]
-    pub(crate) transfer_progress_tx: std::sync::mpsc::Sender<image_upload::TransferProgressMsg>,
+    pub(crate) transfer_progress_tx:
+        std::sync::mpsc::Sender<attach::image_upload::TransferProgressMsg>,
     #[cfg(feature = "gui")]
-    pub(crate) transfer_progress_rx: std::sync::mpsc::Receiver<image_upload::TransferProgressMsg>,
+    pub(crate) transfer_progress_rx:
+        std::sync::mpsc::Receiver<attach::image_upload::TransferProgressMsg>,
     /// 창마다 Instance를 만들지 않도록 공유한다. 모든 surface보다 오래 유지한다.
     #[cfg(feature = "gui")]
     pub(crate) gpu_instance: Arc<std::sync::OnceLock<wgpu::Instance>>,
@@ -410,14 +321,14 @@ impl App {
         let (stream_inbound_tx, stream_inbound_rx) = std::sync::mpsc::channel();
         let (screenshot_capture_tx, screenshot_capture_rx) = std::sync::mpsc::channel();
         // 홈 쓰기 잠금을 얻은 프로세스만 이전 프로세스가 남긴 대기열 파일을 지운다.
-        let screenshot_queue = screenshot_queue::ScreenshotQueue::open(
-            screenshot_queue::ScreenshotQueue::default_root(),
+        let screenshot_queue = screenshot::screenshot_queue::ScreenshotQueue::open(
+            screenshot::screenshot_queue::ScreenshotQueue::default_root(),
             journal_writer_lock.is_some(),
         );
         let (image_upload_tx, image_upload_rx) = std::sync::mpsc::channel();
         let (transfer_progress_tx, transfer_progress_rx) = std::sync::mpsc::channel();
         let mut timers = tasty_timer::TimerHub::new();
-        timers::register_steady_state(&mut timers, std::time::Instant::now());
+        ticks::timers::register_steady_state(&mut timers, std::time::Instant::now());
         let timer_waker = tasty_timer::spawn_timer_waker({
             let proxy = proxy.clone();
             move || proxy.send_event(AppEvent::TimerTick).is_ok()
@@ -473,7 +384,7 @@ impl App {
                     }
                 })
             }),
-            local_reads: local_reads::LocalReads::new({
+            local_reads: files::local_reads::LocalReads::new({
                 let proxy = proxy.clone();
                 Arc::new(move || {
                     if proxy.send_event(AppEvent::TimerTick).is_err() {
@@ -539,7 +450,7 @@ impl App {
             scripts_after_save: Vec::new(),
             timers,
             timer_waker,
-            ipc_pacer: crate::app::ipc::IpcPacer::new({
+            ipc_pacer: crate::app::requests_in::ipc::IpcPacer::new({
                 let proxy = proxy.clone();
                 Box::new(move || {
                     crate::shortcuts::send_app_event(&proxy, AppEvent::IpcReady);
@@ -566,7 +477,7 @@ impl App {
             screenshot_capture_tx,
             screenshot_capture_rx,
             screenshot_queue,
-            image_jobs: image_jobs::ImageWorker::new({
+            image_jobs: files::image_jobs::ImageWorker::new({
                 let proxy = proxy.clone();
                 Arc::new(move || {
                     if proxy.send_event(AppEvent::TimerTick).is_err() {
@@ -596,7 +507,7 @@ impl App {
     ) -> anyhow::Result<Self> {
         let (stream_inbound_tx, stream_inbound_rx) = std::sync::mpsc::channel();
         let mut timers = tasty_timer::TimerHub::new();
-        timers::register_steady_state(&mut timers, std::time::Instant::now());
+        ticks::timers::register_steady_state(&mut timers, std::time::Instant::now());
         let journal =
             journal::JournalApplication::new_with_writer_lock(journal_wake.clone(), writer_lock)?;
         let journal_metrics = journal.metrics_handle();
@@ -784,84 +695,18 @@ pub(crate) async fn select_gpu_adapter(
     }
 }
 
-pub(crate) mod anomaly_settings;
-pub(crate) mod attach_heartbeat;
-pub(crate) mod budget_settings;
-pub(crate) mod session_budget;
 pub(crate) mod task_completion;
-pub(crate) mod task_report;
-pub(crate) mod terminal_input;
 
 #[cfg(feature = "gui")]
 pub(crate) mod engine_action;
 
 #[cfg(feature = "gui")]
-pub(crate) mod frame_effect;
-
-#[cfg(feature = "gui")]
-mod view_frame;
-#[cfg(feature = "gui")]
-mod view_requests;
-
-#[cfg(feature = "gui")]
-mod plugin_copied_texts;
-#[cfg(feature = "gui")]
-mod plugin_surface_dirty;
-#[cfg(feature = "gui")]
-mod view_mesh;
-#[cfg(feature = "gui")]
-pub(crate) use view_mesh::MeshBootstrap;
-
-#[cfg(feature = "gui")]
-mod explorer_action;
-#[cfg(feature = "gui")]
-pub(crate) mod explorer_hidden;
-#[cfg(feature = "gui")]
-pub(crate) mod requests;
-#[cfg(feature = "gui")]
-mod surface_poll;
+pub(crate) use frame::view_mesh::MeshBootstrap;
 
 pub(crate) mod telemetry;
 
-#[cfg(feature = "gui")]
-pub(crate) mod settings_edit;
-
-#[cfg(feature = "gui")]
-pub(crate) mod remote_browser;
-
-#[cfg(feature = "gui")]
-pub(crate) mod plugin_display;
-
-#[cfg(feature = "gui")]
-mod preset_editor;
-#[cfg(feature = "gui")]
-pub(crate) mod settings_files;
-
-mod preset_capture;
 #[cfg(all(test, target_os = "linux"))]
-pub(crate) use preset_capture::shutdown_tests as preset_shutdown_tests;
-
-#[cfg(feature = "gui")]
-pub(crate) mod explorer_files;
-pub(crate) mod file_jobs;
-#[cfg(feature = "gui")]
-mod port_scans;
-
-#[cfg(feature = "gui")]
-pub(crate) mod html_runtime;
-#[cfg(all(
-    feature = "gui",
-    any(target_os = "linux", target_os = "macos", windows)
-))]
-pub(crate) mod http_session;
-#[cfg(feature = "gui")]
-pub(crate) mod webview_sync;
-
-pub(crate) mod remote_file_commands;
-#[cfg(feature = "gui")]
-pub(crate) mod remote_tool_files;
-#[cfg(feature = "gui")]
-mod system_notices;
+pub(crate) use preset::preset_capture::shutdown_tests as preset_shutdown_tests;
 
 impl App {
     /// Reap only workers whose stop has been requested; never wait for a running thread here.

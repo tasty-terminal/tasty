@@ -11,7 +11,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 use tasty_settings::PluginSettingValue;
 
 use super::pump_plugins;
-use crate::app::plugin_settings_conform::test_support::{self as plugin, ID};
+use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin, ID};
 
 struct Fixture {
     app: crate::app::App,

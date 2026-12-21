@@ -186,7 +186,7 @@ const RULES: &[Rule] = &[
         receiver: None,
         allowed: &[
             within(
-                "src/app/screenshot_capture.rs",
+                "src/app/screenshot/screenshot_capture.rs",
                 &["write_capture_to_local_clipboard"],
             ),
             within("src/remote/server.rs", &["publish_capture"]),

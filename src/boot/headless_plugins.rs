@@ -89,7 +89,7 @@ pub(crate) fn pump_plugins(app: &mut App, state: &mut RequestContext, engine: &m
         return;
     }
     // pump 직전(그 밖에서 띄운 기동)과 직후(그 pump 가 띄운 기동)에 저장값을 맞춰 hello 마무리·IPC 처리가 맞춘 값을 본다.
-    crate::app::plugin_settings_conform::conform_headless(app, engine);
+    crate::app::plugins::plugin_settings_conform::conform_headless(app, engine);
     let (hello_pairs, invalidated) = {
         let mgr = app.plugin_manager.as_mut().expect("checked Some above");
         let hello_pairs = mgr.pump(std::time::Instant::now());
@@ -104,10 +104,10 @@ pub(crate) fn pump_plugins(app: &mut App, state: &mut RequestContext, engine: &m
         let mut replies = mgr.take_edit_outcomes();
         crate::remote::mesh_mirror::route_edit_outcomes(engine, &mut replies);
         distribute_headless_edit_outcomes(replies);
-        crate::app::plugin_failure_notice::report_plugin_failures(mgr, engine);
+        crate::app::plugins::plugin_failure_notice::report_plugin_failures(mgr, engine);
         (hello_pairs, mgr.take_invalidated_surfaces())
     };
-    crate::app::plugin_settings_conform::conform_headless(app, engine);
+    crate::app::plugins::plugin_settings_conform::conform_headless(app, engine);
     app.services.plugin_settings_notices.deliver(engine);
     if !hello_pairs.is_empty() {
         finalize_plugin_hello_headless(app, &engine.as_ref(), hello_pairs);
@@ -546,7 +546,7 @@ fn dispatch_plugin_ipc_calls_headless(
         // 게이트 결과를 기다리는 요청이 있으면 접수 순서를 지키도록 그 뒤에 선다.
         if !app.gate_queue.is_empty() {
             app.gate_queue.park(
-                crate::app::request_gate::Gated::Plugin {
+                crate::app::requests_in::request_gate::Gated::Plugin {
                     call,
                     request,
                     progress: Default::default(),
@@ -609,7 +609,7 @@ pub(crate) fn dispatch_plugin_call(
     let caller = plugin_caller(&call);
     let park = |app: &mut App, call, request, progress| {
         app.gate_queue.park(
-            crate::app::request_gate::Gated::Plugin {
+            crate::app::requests_in::request_gate::Gated::Plugin {
                 call,
                 request,
                 progress,

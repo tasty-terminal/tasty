@@ -173,7 +173,11 @@ pub(crate) fn handle_tell(
         Ok(value) => value,
         Err(error) => return error,
     };
-    let result = crate::app::terminal_input::tell(&mut engine.terminal_input(), surface_id, text);
+    let result = crate::app::requests_in::terminal_input::tell(
+        &mut engine.terminal_input(),
+        surface_id,
+        text,
+    );
     input_response(&engine.as_ref(), id, result)
 }
 
@@ -504,7 +508,7 @@ pub(crate) fn handle_respawn(
         );
     }
     let options = respawn_options(params);
-    let result = crate::app::terminal_input::respawn(
+    let result = crate::app::requests_in::terminal_input::respawn(
         &mut engine.terminal_input(),
         &parent,
         child_index,
@@ -539,8 +543,11 @@ pub(crate) fn handle_broadcast(
         })
         .map(|c| c.child_surface_id)
         .collect();
-    let result =
-        crate::app::terminal_input::broadcast(&mut engine.terminal_input(), targets, &text);
+    let result = crate::app::requests_in::terminal_input::broadcast(
+        &mut engine.terminal_input(),
+        targets,
+        &text,
+    );
     input_response(&engine.as_ref(), id, result)
 }
 

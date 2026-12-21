@@ -102,8 +102,8 @@ pub(super) fn send_undrawn_releases(
             .and_then(|f| f.last_theme.clone());
         state.dispatch_intent(
             crate::intent::Intent::Frame(
-                crate::app::frame_effect::DrawEffect::PluginDisplay(
-                    crate::app::plugin_display::PluginDisplayRequest::Popup {
+                crate::app::frame::frame_effect::DrawEffect::PluginDisplay(
+                    crate::app::plugins::plugin_display::PluginDisplayRequest::Popup {
                         plugin: plugin.clone(),
                         params: PopupSetContextParams {
                             instance_id: *instance,

@@ -14,9 +14,11 @@ use tasty_ui_widgets::{
 
 use super::ExplorerView;
 use crate::adapters::ui::icons;
-use crate::app::explorer_files::history::UndoOf;
-use crate::app::explorer_files::job::leftover::Leftover;
-use crate::app::explorer_files::job::{OpKind, Reason, Report, Shared, UNKNOWN_BYTES, UndoStep};
+use crate::app::files::explorer_files::history::UndoOf;
+use crate::app::files::explorer_files::job::leftover::Leftover;
+use crate::app::files::explorer_files::job::{
+    OpKind, Reason, Report, Shared, UNKNOWN_BYTES, UndoStep,
+};
 use crate::core::fs_list::{group_digits, human_size};
 use crate::i18n::{t, t_args, t_count, t_fmt, t_fmt2};
 
@@ -81,7 +83,7 @@ pub(crate) struct OpsState {
     /// 이 칸의 드래그 앤 드롭 상태.
     pub(crate) drag: super::drag::DragState,
     /// 이 칸의 되돌리기·다시 실행 이력.
-    pub(crate) history: crate::app::explorer_files::history::History,
+    pub(crate) history: crate::app::files::explorer_files::history::History,
 }
 
 /// 렌더 뒤 호스트가 처리할 파일 작업 조작.
@@ -315,7 +317,7 @@ fn progress_line(
     }
 }
 
-fn progress_fraction(snap: &crate::app::explorer_files::job::Snapshot) -> Option<f32> {
+fn progress_fraction(snap: &crate::app::files::explorer_files::job::Snapshot) -> Option<f32> {
     if snap.files.as_ref().is_some_and(|files| files.counting) {
         return None;
     }
@@ -330,7 +332,7 @@ fn progress_fraction(snap: &crate::app::explorer_files::job::Snapshot) -> Option
     fraction.map(|value| value.clamp(0.0, 1.0))
 }
 
-fn progress_text(kind: OpKind, snap: &crate::app::explorer_files::job::Snapshot) -> String {
+fn progress_text(kind: OpKind, snap: &crate::app::files::explorer_files::job::Snapshot) -> String {
     if let Some(files) = &snap.files
         && files.counting
     {

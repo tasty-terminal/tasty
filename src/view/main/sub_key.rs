@@ -1,7 +1,7 @@
 //! A recorded key is a complete press/release. It cannot replace a physical held key.
 use super::MainView;
 use crate::adapters::ui::input::{key_class, key_nodes, key_route::KeyReceiver};
-use crate::app::plugin_glue::shortcut::WindowPluginBindings;
+use crate::app::plugins::plugin_glue::shortcut::WindowPluginBindings;
 use crate::runtime::engine_read::EngineRead;
 use tasty_view::key_input::KeyInput;
 use tasty_view::surface_key::InputDestination;

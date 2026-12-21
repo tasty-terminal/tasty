@@ -28,11 +28,11 @@ JSON-RPC 라우터는 공통 요청 게이트(`src/adapters/ipc/handler/gate.rs`
 
 ### `MainViewState` 하나로는 부족한 debug 메서드는 App-level 에서 분기
 
-`debug.event_bus.*` / `debug.extension.invoke_hook` / `debug.popup.*` 는 `route_debug_handler` 를 거치지 않는다 — `MainViewState` 가 `PluginManager` 를 들고 있지 않기 때문이다. 이들은 `App` 레벨의 `ipc_step_debug`(`src/app/ipc/debug_methods.rs`)에서 `plugin_manager` 를 직접 호출한다.
+`debug.event_bus.*` / `debug.extension.invoke_hook` / `debug.popup.*` 는 `route_debug_handler` 를 거치지 않는다 — `MainViewState` 가 `PluginManager` 를 들고 있지 않기 때문이다. 이들은 `App` 레벨의 `ipc_step_debug`(`src/app/requests_in/ipc/debug_methods.rs`)에서 `plugin_manager` 를 직접 호출한다.
 
 `debug.fullscreen.*` 도 같은 곳에서 처리되지만 이유는 또 다르다 — **창을 골라야 하기 때문**이다. `route_debug_handler` 는 `MainViewState`(=`MainView` 하나)만 받아 다른 창을 볼 수 없는데, 전체화면 무대는 창 단위 상태라([fullscreen-stage](../design/systems/fullscreen-stage.md)) `window_id` 로 대상을 지목하지 못하면 "창 2 개에 각각 무대를 띄운 뒤 한쪽만 닫는다" 같은 시나리오 자체가 구동 불가다. `self.view.views` 순회는 App 레벨에서만 가능하다. `window_id` 해석은 `ui.screenshot` 과 동형 — 지정하면 그 창, 미지정이고 창이 하나면 그 창, 여럿이면 `-32000` 에러다. 포커스된 창으로 조용히 폴백하지 않는다([focus](../design/policies/focus.md)).
 
-`debug.settings.open` 도 같은 `ipc_step_debug` 에서 처리되지만 이유는 또 다르다 — 설정 모달은 `AppEvent::OpenSettings`(event-loop proxy → `open_settings_modal`) 로만 열리는 **별도 winit 윈도우**라, `MainViewState` 핸들러가 아니라 `App` 의 `self.view.proxy` 가 필요하다(`window.create` 와 동일 패턴). 사용자 단축키/버튼 클릭과 같은 진입점을 그대로 호출하므로, 모달 생성 이후에는 일반 동작과 같은 경로를 따른다. `tab`·`subtab` 인자는 설정 창이 없을 때만 `AppState`의 `pending_settings_tab`·`pending_settings_subtab`(debug 전용 필드)에 1회성으로 실려 `open_settings_modal` 이 소비한다. 설정 창이 이미 열려 있으면 예약하지 않고 그 창의 상태에 바로 적용하며, 다른 모달이 열려 있으면 거절해 소비되지 않을 예약을 남기지 않는다. 두 경로는 같은 적용 함수(상위 탭 다음 하위 탭)를 쓴다. 처리는 `src/app/ipc/debug_settings.rs` 에 있다.
+`debug.settings.open` 도 같은 `ipc_step_debug` 에서 처리되지만 이유는 또 다르다 — 설정 모달은 `AppEvent::OpenSettings`(event-loop proxy → `open_settings_modal`) 로만 열리는 **별도 winit 윈도우**라, `MainViewState` 핸들러가 아니라 `App` 의 `self.view.proxy` 가 필요하다(`window.create` 와 동일 패턴). 사용자 단축키/버튼 클릭과 같은 진입점을 그대로 호출하므로, 모달 생성 이후에는 일반 동작과 같은 경로를 따른다. `tab`·`subtab` 인자는 설정 창이 없을 때만 `AppState`의 `pending_settings_tab`·`pending_settings_subtab`(debug 전용 필드)에 1회성으로 실려 `open_settings_modal` 이 소비한다. 설정 창이 이미 열려 있으면 예약하지 않고 그 창의 상태에 바로 적용하며, 다른 모달이 열려 있으면 거절해 소비되지 않을 예약을 남기지 않는다. 두 경로는 같은 적용 함수(상위 탭 다음 하위 탭)를 쓴다. 처리는 `src/app/requests_in/ipc/debug_settings.rs` 에 있다.
 
 ## 메서드 목록
 
@@ -238,8 +238,8 @@ egui의 `Event::Text(String)`은 문자를 입력하고 `Event::Key`는 키 동�
   `injected: true` 를 받고도 화면이 안 바뀌어, 이 채널이 메우려던 사각(주입을 믿고 찍은
   스크린샷이 빈 쿼리다)이 그대로 돌아온다. Enter·Tab·Backspace 는 `debug.inject_egui_key` 쪽이다.
 - 대상은 그 창에서 **지금 egui 포커스를 가진 위젯**이다. 창은 두 갈래로 고른다.
-  - `window_id` 생략: 포커스된 메인 창. 다른 주입과 같이 focused window step(`src/app/ipc/window_required.rs`)에서 처리한다.
-  - `window_id` 지정: 그 창. 설정처럼 별도 winit 창으로 뜨는 화면은 메인 창의 egui 입력과 따로 있어 생략한 경로로는 닿지 않는다. 창 ID가 메인 창이면 생략한 경로와 같은 진입(입력 몫 끊기)을 거친다. 보조 창이면 App 단계(`src/app/ipc/debug_egui_window.rs`)가 창 ID로 찾아 넣고 포커스는 바꾸지 않는다. `debug.inject_egui_key`·`debug.inject_egui_mouse` 도 같은 두 갈래다. 창 ID는 `debug.window.list`(`tasty debug windows`)로 얻는다([스크린샷 방법](../ai-verification/screenshot-methods.md#모달-창의-id-를-얻는-법)의 "모달 창의 ID 를 얻는 법").
+  - `window_id` 생략: 포커스된 메인 창. 다른 주입과 같이 focused window step(`src/app/requests_in/ipc/window_required.rs`)에서 처리한다.
+  - `window_id` 지정: 그 창. 설정처럼 별도 winit 창으로 뜨는 화면은 메인 창의 egui 입력과 따로 있어 생략한 경로로는 닿지 않는다. 창 ID가 메인 창이면 생략한 경로와 같은 진입(입력 몫 끊기)을 거친다. 보조 창이면 App 단계(`src/app/requests_in/ipc/debug_egui_window.rs`)가 창 ID로 찾아 넣고 포커스는 바꾸지 않는다. `debug.inject_egui_key`·`debug.inject_egui_mouse` 도 같은 두 갈래다. 창 ID는 `debug.window.list`(`tasty debug windows`)로 얻는다([스크린샷 방법](../ai-verification/screenshot-methods.md#모달-창의-id-를-얻는-법)의 "모달 창의 ID 를 얻는 법").
 - 이 메서드는 입력칸에 egui 포커스를 주지 않는다. 설정 창 입력칸은 먼저 `debug.inject_egui_mouse` 에 같은 `window_id` 를 주어 그 칸을 클릭한다(`move`·`press`·`release`). 포커스부터 입력·확인까지 debug IPC 만으로 끝나서 OS 입력 도구가 필요 없다.
 
 CLI 는 `tasty debug inject egui-text --text <s>` 다. command palette 를 열어 쿼리를 넣는

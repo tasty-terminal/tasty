@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use tasty_ui_widgets::{ConflictPick, ConflictProps, conflict_card};
 
 use super::PopupAction;
-use crate::app::explorer_files::job::{Answer, Ask, Choice, EntryFacts};
+use crate::app::files::explorer_files::job::{Answer, Ask, Choice, EntryFacts};
 use crate::core::fs_list::human_size;
 use crate::i18n::{t, t_count, t_fmt};
 use crate::state::MainViewState;
@@ -202,7 +202,7 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::app::explorer_files::job::{EntryFacts, Shared, Snapshot};
+    use crate::app::files::explorer_files::job::{EntryFacts, Shared, Snapshot};
 
     /// `sid` 칸에 충돌 질문을 기다리는 작업을 둔다.
     fn waiting(state: &mut MainViewState, sid: u32) -> Arc<Shared> {
@@ -237,7 +237,7 @@ mod tests {
         let view = state.explorer_views.get_mut(sid).expect("explorer view");
         view.ops.running = Some(crate::explorer_ui::view::ops::Running {
             shared: shared.clone(),
-            kind: crate::app::explorer_files::job::OpKind::Copy,
+            kind: crate::app::files::explorer_files::job::OpKind::Copy,
             dest: None,
             total: 1,
             in_history: false,

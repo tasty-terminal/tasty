@@ -9,8 +9,8 @@ use super::webview_release::{FakeWebView, SyncTail, defs_scene, holding, sync_ta
 use super::{SURFACE_L, SURFACE_R};
 use crate::adapters::ui::popup::command_palette::COMMAND_PALETTE_POPUP_ID;
 use crate::adapters::ui::popup::{PopupScope, PopupState};
-use crate::app::webview_sync::key_give::last_given;
-use crate::app::webview_sync::key_release::{KeyFocusWebView, key_focus_retry_due};
+use crate::app::webview::webview_sync::key_give::last_given;
+use crate::app::webview::webview_sync::key_release::{KeyFocusWebView, key_focus_retry_due};
 use crate::core::CoreState;
 use crate::host_api::webview::keys::{HostShortcutPolicy, ShortcutSources, WebViewKeySink};
 use crate::intent::OpenRequest;
@@ -73,7 +73,7 @@ fn drain(state: &mut RequestContext, core: &CoreState, bridge: &WebViewKeyBridge
     let mut changed = false;
     while let Some(input) = bridge.pop_input() {
         if let NativeInput::Press { surface_id, kind } = input {
-            changed |= crate::app::webview_keys::press_and_publish(
+            changed |= crate::app::webview::webview_keys::press_and_publish(
                 state,
                 core,
                 bridge,
@@ -484,7 +484,7 @@ fn the_record_reopens_on_each_event_and_stays_shut_without_one() {
         ("(v)", 2, None, |state, core, bridge, l, sync| {
             let mut views = std::collections::HashMap::from([(SURFACE_L, FakeWebView::default())]);
             let bound = std::collections::HashSet::new();
-            crate::app::webview_sync::key_release::drop_stale_views(
+            crate::app::webview::webview_sync::key_release::drop_stale_views(
                 state,
                 core,
                 bridge,
@@ -583,7 +583,7 @@ fn an_address_band_release_and_a_click_on_its_page_give_it_once() {
             state.html_address.set_focused_for_test(SURFACE_L);
         }
         bridge.note_press(SURFACE_L);
-        crate::app::webview_sync::key_release::release_page_under_band(
+        crate::app::webview::webview_sync::key_release::release_page_under_band(
             &mut state,
             &[(SURFACE_L, &l)],
         );
@@ -798,7 +798,7 @@ fn a_focus_echo_inside_the_give_call_stays_out_of_the_queue() {
             [Some((SURFACE_R, Focus))],
             "Focus(L) 은 걸렀다"
         );
-        crate::app::webview_keys::press_and_publish(
+        crate::app::webview::webview_keys::press_and_publish(
             &mut state,
             &core,
             &bridge,
@@ -897,7 +897,7 @@ fn pop_press_needs_sync(
     let Some(NativeInput::Press { surface_id, kind }) = bridge.pop_input() else {
         panic!("누름 알림이 앞에 있다");
     };
-    crate::app::webview_keys::press_needs_sync(
+    crate::app::webview::webview_keys::press_needs_sync(
         state,
         core,
         bridge,
@@ -1062,9 +1062,12 @@ fn a_key_reaching_a_page_that_is_not_the_holder_goes_to_the_window() {
     let (mut state, mut session) = defs_scene();
     let engine = session.borrow_mut();
     let core = engine.read();
-    crate::app::webview_sync::key_release::publish_key_holder(&mut state, &core, &bridge, &|_| {
-        true
-    });
+    crate::app::webview::webview_sync::key_release::publish_key_holder(
+        &mut state,
+        &core,
+        &bridge,
+        &|_| true,
+    );
     bridge.note_press(SURFACE_R);
     assert_eq!(
         bridge.stray_route(SURFACE_R, X, true),
@@ -1124,7 +1127,7 @@ fn losing_window_ownership_clears_the_stray_key_table() {
         let core = engine.read();
         if holder_terminal {
             assert!(state.focus_surface_by_id(&core, SURFACE_R));
-            crate::app::webview_sync::key_release::publish_key_holder(
+            crate::app::webview::webview_sync::key_release::publish_key_holder(
                 &mut state,
                 &core,
                 &bridge,
@@ -1163,7 +1166,9 @@ fn a_focus_returned_for_a_stray_key_counts_as_a_release_attempt() {
     assert_eq!(l.gives.get(), 1);
     l.holds.set(false);
     bridge.note_focus_returned(SURFACE_L);
-    crate::app::webview_sync::key_release::note_focus_returned_by_stray_keys(&mut state, &bridge);
+    crate::app::webview::webview_sync::key_release::note_focus_returned_by_stray_keys(
+        &mut state, &bridge,
+    );
     assert!(bridge.take_focus_returned().is_empty(), "옮겼다");
     sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
     assert_eq!(l.gives.get(), 2, "회수 시도 사건으로 다시 판정했다");
@@ -1187,7 +1192,7 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
         let returned = |state: &mut RequestContext| {
             l.holds.set(false);
             bridge.note_focus_returned(SURFACE_L);
-            crate::app::webview_sync::key_release::note_focus_returned_by_stray_keys(
+            crate::app::webview::webview_sync::key_release::note_focus_returned_by_stray_keys(
                 state, &bridge,
             );
         };
@@ -1234,7 +1239,7 @@ fn a_give_waits_while_a_key_sent_to_the_window_is_held() {
         sync(&mut state, &core, &bridge, &[(SURFACE_L, &l)], &[SURFACE_L]);
         assert!(!bridge.window_key_held(), "창 소유를 잃으면 표를 비운다");
         assert!(
-            crate::app::webview_sync::key_give::held_give_settled(&bridge, || l.key_map()),
+            crate::app::webview::webview_sync::key_give::held_give_settled(&bridge, || l.key_map()),
             "미룸이 끝나 다음 동기화를 예약한다"
         );
         l.sample.set(WindowSample::Owned);
@@ -1260,7 +1265,9 @@ fn hold_for_window_key(
     assert_eq!(bridge.stray_route(SURFACE_L, x, true), StrayRoute::Window);
     l.holds.set(false);
     bridge.note_focus_returned(SURFACE_L);
-    crate::app::webview_sync::key_release::note_focus_returned_by_stray_keys(state, bridge);
+    crate::app::webview::webview_sync::key_release::note_focus_returned_by_stray_keys(
+        state, bridge,
+    );
     sync(state, core, bridge, &[(SURFACE_L, l)], &[SURFACE_L]);
     assert_eq!(l.gives.get(), 1, "X 가 눌린 동안 미룬다");
     assert!(bridge.give_is_held());
@@ -1272,7 +1279,7 @@ fn gtk_pump(bridge: &WebViewKeyBridge, l: &FakeWebView, events: impl FnOnce()) -
     bridge.begin_gtk_pump();
     events();
     bridge.end_gtk_pump();
-    crate::app::webview_sync::key_give::held_give_settled(bridge, || l.key_map())
+    crate::app::webview::webview_sync::key_give::held_give_settled(bridge, || l.key_map())
 }
 
 /// 미룸의 근거는 X 서버의 키 상태다. X 의 물리 뗌이 창 경로에 오지 않았어도(창 관리자의 키보드 잡기 중 뗌, 다른
@@ -1481,7 +1488,7 @@ fn a_new_press_after_the_release_in_the_pump_is_judged_anew() {
 /// 그 펌프 끝에 미룸이 끝나 다음 동기화를 한 번 예약하고, 다음 동기화가 한 번 준다. 조회 실패에서도 같다.
 #[test]
 fn only_rows_the_key_state_shows_up_end_the_hold() {
-    use crate::app::webview_sync::key_give::held_give_settled;
+    use crate::app::webview::webview_sync::key_give::held_give_settled;
     const X: u16 = 64;
     for keys in [Some(KeyMap::default()), None] {
         let (mut state, mut session) = defs_scene();
@@ -1514,7 +1521,7 @@ fn only_rows_the_key_state_shows_up_end_the_hold() {
 /// 있다. 키 상태를 읽은 뒤 시작한 펌프가 끝나야 끝난다.
 #[test]
 fn a_gtk_pump_begun_before_the_key_state_does_not_end_the_hold() {
-    use crate::app::webview_sync::key_give::held_give_settled;
+    use crate::app::webview::webview_sync::key_give::held_give_settled;
     const X: u16 = 64;
     let (mut state, mut session) = defs_scene();
     let bridge = bridge();
@@ -1540,7 +1547,7 @@ fn a_gtk_pump_begun_before_the_key_state_does_not_end_the_hold() {
 /// 미루는 동안 X 가 눌려 있으면 예약하지 않는다.
 #[test]
 fn every_end_of_the_hold_schedules_one_sync() {
-    use crate::app::webview_sync::key_give::held_give_settled;
+    use crate::app::webview::webview_sync::key_give::held_give_settled;
     use crate::webview::StrayRoute;
     const X: u16 = 64;
     for end in ["page_release", "key_state", "not_owned"] {

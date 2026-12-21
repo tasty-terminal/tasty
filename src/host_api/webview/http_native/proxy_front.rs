@@ -1,7 +1,7 @@
 //! WebView2 or WebKit publication of one native HTTP document. Its view authenticates to the
 //! document endpoint as a Basic HTTP proxy; the credentials never leave this process.
 use super::http_endpoint::listener::{Endpoint, ProxyCredentials};
-use crate::app::http_session::HttpSession;
+use crate::app::webview::http_session::HttpSession;
 use std::{
     cell::RefCell,
     sync::{Arc, Weak},

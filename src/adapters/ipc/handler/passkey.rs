@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use crate::app::remote_file_commands as files;
+use crate::app::remote::remote_file_commands as files;
 use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_remote_profiles::{PasskeyCommand, Passkeys};
 

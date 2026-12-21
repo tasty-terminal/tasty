@@ -140,7 +140,7 @@ OSC 52 쓰기·읽기, IPC `clipboard.set_text`, 캡처 게시도 같은 장치�
 
 ### 로컬 이미지 붙여넣기 저장
 
-로컬(비-mirror) 터미널의 이미지 붙여넣기는 PNG 인코딩까지 View 에서 하고, 임시 디렉터리 생성과 파일 쓰기는 App 의 이미지 worker(`src/app/image_jobs.rs`)가 한다. GUI 이벤트 루프는 파일 I/O 를 기다리지 않는다. PNG 인코딩은 아직 View 의 호출 스택에서 한다. 네이티브 Wayland 에서 다른 앱의 `image/png` 를 받으면 그 PNG 를 RGBA 로 푸는 디코딩도 winit 스레드의 같은 호출 스택에서 한다. 읽기 상한 64 MiB 는 압축 바이트의 상한이고 디코딩·재인코딩에 드는 CPU 시간의 상한은 아니다.
+로컬(비-mirror) 터미널의 이미지 붙여넣기는 PNG 인코딩까지 View 에서 하고, 임시 디렉터리 생성과 파일 쓰기는 App 의 이미지 worker(`src/app/files/image_jobs.rs`)가 한다. GUI 이벤트 루프는 파일 I/O 를 기다리지 않는다. PNG 인코딩은 아직 View 의 호출 스택에서 한다. 네이티브 Wayland 에서 다른 앱의 `image/png` 를 받으면 그 PNG 를 RGBA 로 푸는 디코딩도 winit 스레드의 같은 호출 스택에서 한다. 읽기 상한 64 MiB 는 압축 바이트의 상한이고 디코딩·재인코딩에 드는 CPU 시간의 상한은 아니다.
 
 - **계약**: 붙여넣기 시점의 대상 binding(surface 와 activation·자원 세대), bracketed 여부, 파일 이름, PNG 바이트를 고정한다(`image_jobs::paste::PendingImageSave`). 붙여넣기 뒤 포커스가 바뀌어도 대상은 바뀌지 않는다.
 - **상한**: worker 스레드 하나가 접수 순서대로 한 건씩 실행한다. GUI 서버가 받은 원격 캡처의 저장·디코딩([remote-screenshot-clipboard](../remote-screenshot-clipboard/index.md))도 같은 worker 와 건수 상한을 쓴다. 결과를 회수하지 않은 작업은 최대 8건(`MAX_JOBS`), 메모리에 든 입력 바이트 합은 최대 256 MiB(`MAX_HELD_BYTES`)다. 넘으면 저장하지 않고 요청한 창의 그 터미널 범위에 경고 토스트(`toast.image_paste_busy`)를 띄운다.

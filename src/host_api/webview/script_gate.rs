@@ -35,7 +35,7 @@ pub struct ScriptGate {
     notify: Option<ScanNotify>,
     received: Option<EntryResponseSource>,
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-    http: Option<Arc<crate::app::http_session::HttpSession>>,
+    http: Option<Arc<crate::app::webview::http_session::HttpSession>>,
 }
 
 /// main frame 응답의 JS 결정.
@@ -179,7 +179,7 @@ impl ScriptGate {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     pub(crate) fn with_http_session(
         mut self,
-        session: Arc<crate::app::http_session::HttpSession>,
+        session: Arc<crate::app::webview::http_session::HttpSession>,
     ) -> Self {
         self.http = Some(session);
         // HTTP view의 원격 요청은 endpoint가 정한다. 문서 단위 원격 허용은 효과가 없다.

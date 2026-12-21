@@ -38,7 +38,7 @@ impl ChildTerminalRegistry {
         generation: Option<ResourceGeneration>,
     ) -> Result<Ticket, String> {
         let label = child.nickname.clone().or_else(|| child.role.clone());
-        let bytes = crate::app::file_writer::command::value_bytes(&parent)
+        let bytes = crate::app::files::file_writer::command::value_bytes(&parent)
             .saturating_add(std::mem::size_of::<PendingEffect>())
             .saturating_add(label.as_ref().map_or(0, String::len));
         self.check_effect_budget(bytes)?;
@@ -56,7 +56,7 @@ impl ChildTerminalRegistry {
         parent: ParentKey,
         child: u32,
     ) -> Result<Ticket, String> {
-        let bytes = crate::app::file_writer::command::value_bytes(&parent)
+        let bytes = crate::app::files::file_writer::command::value_bytes(&parent)
             .saturating_add(std::mem::size_of::<PendingEffect>());
         self.check_effect_budget(bytes)?;
         let receipt = self.submit()?;

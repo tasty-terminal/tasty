@@ -460,8 +460,8 @@ fn every_press_after_a_key_cuts_and_the_last_letter_reaches_the_terminal() {
 
 /// 이번까지 plugin 렌더가 팝업에 보낸 글자 사건(팝업 instance, 글자).
 fn sent_plugin_text(state: &mut RequestContext) -> Vec<(u64, String)> {
-    use crate::app::frame_effect::{DrawEffect, FrameEffect};
-    use crate::app::plugin_display::PluginDisplayRequest;
+    use crate::app::frame::frame_effect::{DrawEffect, FrameEffect};
+    use crate::app::plugins::plugin_display::PluginDisplayRequest;
     use tasty_plugin_protocol::protocol::RawInputEventWire;
     state
         .take_pending_intents()

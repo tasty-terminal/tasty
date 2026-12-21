@@ -672,8 +672,10 @@ pub fn draw_egui_panels(
 
     for action in html_actions {
         state.dispatch_intent(
-            crate::intent::Intent::Frame(crate::app::frame_effect::DrawEffect::Html(action).into())
-                .from_user_menu("html-script-banner"),
+            crate::intent::Intent::Frame(
+                crate::app::frame::frame_effect::DrawEffect::Html(action).into(),
+            )
+            .from_user_menu("html-script-banner"),
         );
     }
 
@@ -851,7 +853,7 @@ pub(crate) fn apply_explorer_action(
     sid: u32,
     act: crate::explorer_ui::ExplorerAction,
 ) {
-    use crate::app::requests::explorer::ExplorerCommand as C;
+    use crate::app::requests_in::requests::explorer::ExplorerCommand as C;
     use crate::explorer_ui::ExplorerAction as A;
     match act {
         A::OpenFile(path)
@@ -925,7 +927,7 @@ pub(crate) fn apply_explorer_action(
             state.request_explorer_file(
                 engine,
                 sid,
-                crate::app::explorer_files::Operation::Create { dir, name, folder },
+                crate::app::files::explorer_files::Operation::Create { dir, name, folder },
                 crate::intent::IntentOrigin::User {
                     source: crate::intent::UserSource::Menu("explorer_create"),
                 },
@@ -973,7 +975,7 @@ fn move_explorer(
     state: &mut MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     sid: u32,
-    command: crate::app::requests::explorer::ExplorerCommand,
+    command: crate::app::requests_in::requests::explorer::ExplorerCommand,
 ) {
     dispatch_explorer_command(state, engine, sid, command);
     if let Some(v) = state.explorer_views.get_mut(sid) {
@@ -989,12 +991,14 @@ fn dispatch_explorer_command(
     state: &mut MainViewState,
     engine: &crate::runtime::engine_read::EngineRead<'_>,
     sid: u32,
-    command: crate::app::requests::explorer::ExplorerCommand,
+    command: crate::app::requests_in::requests::explorer::ExplorerCommand,
 ) {
     if let Some(target) = crate::runtime::surface_binding::SurfaceBinding::capture(engine, sid) {
         state.dispatch_intent(
             crate::intent::Intent::Engine(crate::app::engine_action::EngineAction::Explorer(
-                crate::app::requests::explorer::BoundExplorerCommand::new(target, command),
+                crate::app::requests_in::requests::explorer::BoundExplorerCommand::new(
+                    target, command,
+                ),
             ))
             .from_user_context_menu(),
         );
@@ -1115,7 +1119,7 @@ mod explorer_open_tests {
 #[cfg(test)]
 mod explorer_command_tests {
     use crate::app::engine_action::EngineAction;
-    use crate::app::requests::explorer::ExplorerCommand as C;
+    use crate::app::requests_in::requests::explorer::ExplorerCommand as C;
     use crate::explorer_ui::{ExplorerAction as A, ExplorerMenuTarget};
     use tasty_utils::local_path::LocalPathExt as _;
 

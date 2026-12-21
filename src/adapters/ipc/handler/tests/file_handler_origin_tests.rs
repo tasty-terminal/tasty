@@ -112,7 +112,7 @@ fn dispatch_through_with(
     );
     let view = Arc::new(());
     state.webview_identity = Arc::downgrade(&view);
-    let proofs = Arc::new(crate::app::html_runtime::NavigationProofs::default());
+    let proofs = Arc::new(crate::app::webview::html_runtime::NavigationProofs::default());
     let sid = engine.workspace_at(0).unwrap().all_surface_ids()[0];
     install_source(&mut engine, sid);
     for attempt in navigated {
@@ -326,7 +326,7 @@ fn creation_activation(state: &mut crate::state::RequestContext, pane_id: u32) -
 impl Attempt {
     fn record(
         &self,
-        proofs: &crate::app::html_runtime::NavigationProofs,
+        proofs: &crate::app::webview::html_runtime::NavigationProofs,
         state: &crate::state::RequestContext,
         engine: &crate::runtime::engine_access::EngineMut<'_>,
         sid: u32,
@@ -511,7 +511,7 @@ fn a_click_drained_in_the_frame_the_owner_took_the_page_back_is_not_a_user_actio
     let mut engine = engine_session.borrow_mut();
     let view = Arc::new(());
     state.webview_identity = Arc::downgrade(&view);
-    let proofs = Arc::new(crate::app::html_runtime::NavigationProofs::default());
+    let proofs = Arc::new(crate::app::webview::html_runtime::NavigationProofs::default());
     let sid = engine
         .workspace_at(0)
         .expect("workspace index is valid")
@@ -551,7 +551,7 @@ fn a_webview_navigation_backs_only_one_dispatch() {
     let mut engine = engine_session.borrow_mut();
     let view = Arc::new(());
     state.webview_identity = Arc::downgrade(&view);
-    let proofs = Arc::new(crate::app::html_runtime::NavigationProofs::default());
+    let proofs = Arc::new(crate::app::webview::html_runtime::NavigationProofs::default());
     let sid = engine
         .workspace_at(0)
         .expect("workspace index is valid")
@@ -622,7 +622,7 @@ fn a_picker_opened_from_a_user_navigation_on_the_plugin_page_is_a_user_popup() {
         let mut engine = engine_session.borrow_mut();
         let view = Arc::new(());
         state.webview_identity = Arc::downgrade(&view);
-        let proofs = crate::app::html_runtime::NavigationProofs::default();
+        let proofs = crate::app::webview::html_runtime::NavigationProofs::default();
         let sid = engine.workspace_at(0).unwrap().all_surface_ids()[0];
         install_source(&mut engine, sid);
         if let Some(attempt) = navigated {
@@ -672,7 +672,7 @@ fn a_picker_opened_from_a_user_navigation_on_the_plugin_page_is_a_user_popup() {
 struct PassivePicker {
     state: crate::state::RequestContext,
     engine_session: crate::runtime::engine_session::EngineSession,
-    proofs: crate::app::html_runtime::NavigationProofs,
+    proofs: crate::app::webview::html_runtime::NavigationProofs,
     sid: u32,
     first_request: u64,
     _view: Arc<()>,
@@ -720,7 +720,7 @@ impl PassivePicker {
         let mut this = Self {
             state,
             engine_session,
-            proofs: crate::app::html_runtime::NavigationProofs::default(),
+            proofs: crate::app::webview::html_runtime::NavigationProofs::default(),
             sid,
             first_request,
             _view: view,
@@ -921,7 +921,7 @@ fn a_press_while_a_focused_open_is_queued_stays_busy_without_consuming_the_proof
     let (mut state, mut engine_session) = source_fixture();
     let view = Arc::new(());
     state.webview_identity = Arc::downgrade(&view);
-    let proofs = crate::app::html_runtime::NavigationProofs::default();
+    let proofs = crate::app::webview::html_runtime::NavigationProofs::default();
     let mut engine = engine_session.borrow_mut();
     let sid = engine.workspace_at(0).unwrap().all_surface_ids()[0];
     install_source(&mut engine, sid);

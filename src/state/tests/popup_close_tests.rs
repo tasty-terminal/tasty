@@ -1038,7 +1038,7 @@ fn a_closed_confirm_leaves_no_target_behind() {
     };
     let (mut state, mut owner) = test_state();
     let mut engine = owner.borrow_mut();
-    let close = crate::app::attach_client::workspace_close::SavedRowClose {
+    let close = crate::app::attach::attach_client::workspace_close::SavedRowClose {
         row: 9,
         last: false,
     };

@@ -20,7 +20,7 @@ from core_writer_scan import functions, enclosing
 
 # The App applies frozen PresetEdit values; only store-save calls in this leaf are authorized.
 EXECUTION_CALLS = {(
-    "src/app/preset_editor.rs", "apply", method
+    "src/app/preset/preset_editor.rs", "apply", method
 ) for method in ("save_workspace", "save_workspace_overwrite", "save_tab", "save_tab_overwrite",
                  "save_pane", "save_pane_overwrite")}
 

@@ -1,7 +1,7 @@
 //! Shutdown and a halted journal settle the same parked popup by different contracts.
 use super::*;
-use crate::app::auto_attach::test_rig::restore_hidden_window;
-use crate::app::shutdown_machine::{ShutdownPhase, ShutdownState};
+use crate::app::attach::auto_attach::test_rig::restore_hidden_window;
+use crate::app::shutdown::shutdown_machine::{ShutdownPhase, ShutdownState};
 use std::time::{Duration, Instant};
 
 #[test]

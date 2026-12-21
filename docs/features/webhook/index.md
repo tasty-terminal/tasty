@@ -200,7 +200,7 @@ IPv6·proxy 출처 처리나 실제 메모리 제한을 추가할 때는 차단 
 
 ### 부팅 초기화
 
-GUI(`boot::run_gui`)와 headless(`boot::run_headless`)는 설정을 읽은 직후 `webhook::prepare(--webhook-port, &settings.webhook)`로 소켓을 선점하고 `Hub::webhook`에 둔다. IPC와 injector가 준비되면 `webhook::start`가 초기 파일을 읽어 `Persistent` 웹훅을 복원한다. 만료 항목 정리의 file receipt까지 정산한 뒤 그 소켓으로 accept를 시작하며, 성공했을 때만 포트를 기록한다. 복원과 file receipt 사이에는 요청을 접수하지 않는다(GUI `src/app/boot_machine.rs`, headless `boot::start_ipc_and_seed`).
+GUI(`boot::run_gui`)와 headless(`boot::run_headless`)는 설정을 읽은 직후 `webhook::prepare(--webhook-port, &settings.webhook)`로 소켓을 선점하고 `Hub::webhook`에 둔다. IPC와 injector가 준비되면 `webhook::start`가 초기 파일을 읽어 `Persistent` 웹훅을 복원한다. 만료 항목 정리의 file receipt까지 정산한 뒤 그 소켓으로 accept를 시작하며, 성공했을 때만 포트를 기록한다. 복원과 file receipt 사이에는 요청을 접수하지 않는다(GUI `src/app/startup/boot_machine.rs`, headless `boot::start_ipc_and_seed`).
 
 ## 인터페이스
 

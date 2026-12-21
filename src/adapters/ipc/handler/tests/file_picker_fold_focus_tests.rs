@@ -130,7 +130,7 @@ impl Scene {
                 ctx,
                 state,
                 &engine.read(),
-                Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+                Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
                 Some(layout),
             );
         });
@@ -158,7 +158,7 @@ impl Scene {
                 ctx,
                 state,
                 &engine.read(),
-                Some(crate::app::plugin_display::PluginDisplay::new(mgr)),
+                Some(crate::app::plugins::plugin_display::PluginDisplay::new(mgr)),
                 Some(layout),
             );
             let press = crate::adapters::ui::popup::frame::frame_press(

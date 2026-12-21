@@ -4,8 +4,8 @@
 use tasty_type_appearance::toast_kind::ToastKind;
 
 use super::reason_text;
-use crate::app::explorer_files::history::UndoOf;
-use crate::app::explorer_files::job::{Reason, Report};
+use crate::app::files::explorer_files::history::UndoOf;
+use crate::app::files::explorer_files::job::{Reason, Report};
 use crate::i18n::t;
 
 /// 이름 변경·새 항목을 되돌린 카드의 제목. 복사·이동이면 None.

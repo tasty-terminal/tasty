@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::local_reads::LocalReads;
+use crate::app::files::local_reads::LocalReads;
 use tasty_model::{ExplorerPanel, SortColumn, SortDir};
 use tasty_utils::local_path::LocalPathExt as _;
 

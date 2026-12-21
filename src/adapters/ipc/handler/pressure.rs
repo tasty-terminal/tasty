@@ -959,7 +959,7 @@ mod tests {
             },
             reply_tx,
         );
-        assert!(crate::app::ipc_round::claim_or_answer(
+        assert!(crate::app::requests_in::ipc_round::claim_or_answer(
             &running,
             core.dispatch()
         ));

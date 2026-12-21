@@ -1,6 +1,6 @@
 //! 링크로 요청된 항목의 검증 결과를 이 앱 안에서 확인한다.
 use super::{PopupAction, PopupDef, PopupPayload};
-use crate::app::settings_change::{
+use crate::app::settings::settings_change::{
     self, SettingsChange, SettingsOutcome, SettingsPoll, SettingsWait,
 };
 use crate::i18n::t;

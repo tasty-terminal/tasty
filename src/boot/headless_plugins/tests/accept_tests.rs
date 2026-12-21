@@ -10,7 +10,7 @@ use tasty_host_plugin::manager::CallerStub;
 use tasty_host_plugin::start_phase::PluginStartPhase;
 
 use super::dispatch_plugin_ipc_calls_headless;
-use crate::app::settings_change::test_support::capture_logs;
+use crate::app::settings::settings_change::test_support::capture_logs;
 
 const CALLER: &str = "com.test.headless-accept-caller";
 const METHOD: &str = "settings.initialize_input_rule";
@@ -122,7 +122,7 @@ impl Fixture {
 
 /// 처리 함수가 이 호출자의 initialize 로 만드는 것과 같은 접수 결과.
 fn accepted_initialization(call_id: u64) -> crate::ipc::handler::Accepted {
-    use crate::app::settings_change::{InputRuleOp, SettingsChange, SettingsDone};
+    use crate::app::settings::settings_change::{InputRuleOp, SettingsChange, SettingsDone};
     crate::ipc::handler::Accepted::new(
         crate::ipc::protocol::JsonRpcResponse::success(json!(call_id), json!({ "changed": true })),
         vec![crate::app::command::DomainIntent::ChangeSettings {
@@ -175,10 +175,13 @@ type SeenAtApply = Rc<RefCell<Vec<Vec<Reply>>>>;
 
 fn watch_replies_at_apply(
     caller: &Rc<CallerStub>,
-) -> (crate::app::settings_change::apply_probe::Guard, SeenAtApply) {
+) -> (
+    crate::app::settings::settings_change::apply_probe::Guard,
+    SeenAtApply,
+) {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let (caller, sink) = (caller.clone(), seen.clone());
-    let guard = crate::app::settings_change::apply_probe::set(move || {
+    let guard = crate::app::settings::settings_change::apply_probe::set(move || {
         sink.borrow_mut().push(replies(&caller));
     });
     (guard, seen)
@@ -221,11 +224,11 @@ fn a_reply_that_cannot_be_queued_drops_only_its_change() {
         };
         let mut other = crate::ipc::window_port::IntentOutbox::default();
         other.push(crate::app::command::DomainIntent::ChangeSettings {
-            change: crate::app::settings_change::SettingsChange::RemoteTransfer {
+            change: crate::app::settings::settings_change::SettingsChange::RemoteTransfer {
                 dir: None,
                 max_mb: Some(4242),
             },
-            done: crate::app::settings_change::SettingsDone::detached("other change"),
+            done: crate::app::settings::settings_change::SettingsDone::detached("other change"),
         });
         for intent in other.into_intents() {
             fx.state.dispatch_intent(intent);
@@ -387,7 +390,7 @@ fn a_call_parked_while_starting_is_accepted_after_the_start_finishes() {
     for call in fx.manager().take_pending_plugin_calls() {
         let request = super::plugin_call_request(&call);
         fx.app.gate_queue.park(
-            crate::app::request_gate::Gated::Plugin {
+            crate::app::requests_in::request_gate::Gated::Plugin {
                 call,
                 request,
                 progress: Default::default(),

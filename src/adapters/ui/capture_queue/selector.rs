@@ -1,7 +1,7 @@
 //! Crop the frozen desktop, never the rendered stage. The controls use a separate hit layer.
 use super::*;
 use crate::adapters::ui::fullscreen::StageAction;
-use crate::app::screenshot_queue::SessionId;
+use crate::app::screenshot::screenshot_queue::SessionId;
 use std::sync::Arc;
 
 pub(crate) const ID: &str = "screenshot_selector";

@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use tasty_model::{ExplorerPanel, ExplorerTabId, SortColumn, SortDir};
 
 use super::{DirEntryInfo, ExplorerView, LoadState, StampedListing, cursor, poll};
-use crate::app::local_reads::{Query, ReadRequests};
+use crate::app::files::local_reads::{Query, ReadRequests};
 
 /// 활성이 아닌 동안 보관하는 탭 하나의 상태.
 pub(crate) struct TabSession {

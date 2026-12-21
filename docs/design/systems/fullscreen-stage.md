@@ -67,7 +67,7 @@ popup 버튼으로 여는 무대는 **알림 무대**(`notifications`)다: popup
 
 연속 캡처의 **영역 선택 무대**(`screenshot_selector`, `src/adapters/ui/capture_queue/selector.rs`)는 popup 버튼을
 거치지 않는다. 연속 캡처 시작 명령(`screenshot_queue_start`, 기본 키 없음)으로 화면 캡처가 끝나면, 그 창에
-다른 무대가 없을 때 `App::drain_screenshot_capture_results`(`src/app/screenshot_capture.rs`)가 연다. 기능 설명은
+다른 무대가 없을 때 `App::drain_screenshot_capture_results`(`src/app/screenshot/screenshot_capture.rs`)가 연다. 기능 설명은
 [클립보드](../../features/clipboard/index.md)에 있다.
 
 ## 디자인 소스 — 신규 시안 없이 만든 이유
@@ -111,7 +111,7 @@ popup 버튼으로 여는 무대는 **알림 무대**(`notifications`)다: popup
 ## 렌더 파이프라인과 무대 분기 위치
 
 무대 분기는 `GpuState::prepare_frame` 안, **offscreen surface 스크린샷 처리 뒤 · 레이아웃/렌더 패스 앞**에
-있다. 프레임 순서는 `App::redraw_main_window`(`src/app/view_frame.rs`)가 정한다. 이것은 "조기 반환" 이 아니라 background live-frame 과 stage frame 의 **분리**다:
+있다. 프레임 순서는 `App::redraw_main_window`(`src/app/frame/view_frame.rs`)가 정한다. 이것은 "조기 반환" 이 아니라 background live-frame 과 stage frame 의 **분리**다:
 
 1. attach mesh relay(`relay_subscribed_mesh`) — 무대와 무관하게 항상
 2. offscreen surface 캡처(`capture_surface`) — 무대와 무관하게 항상
@@ -219,7 +219,7 @@ release IPC/CLI 에 창 전환 API 를 노출하지 않는다 — 전환은 무�
 
 WebView 는 OS 네이티브 자식 뷰(macOS `WKWebView` / Windows WebView2 / Linux WebKitGTK)이고
 wgpu 렌더 표면 **위**에 있다. 그리지 않아도 화면에 남으므로 반드시 `set_visible(false)` 가
-필요하다. 무대는 `MainViewState::has_egui_overlay_open()` 에 참여하고, `sync_webviews`(`src/app/webview_sync.rs`)가
+필요하다. 무대는 `MainViewState::has_egui_overlay_open()` 에 참여하고, `sync_webviews`(`src/app/webview/webview_sync.rs`)가
 그 값으로 reveal 을 결정한다 — popup 이 열렸을 때와 **같은 게이트**를 그대로 쓴다.
 
 ## 입력 계약
@@ -359,7 +359,7 @@ API 는 `#[cfg(feature = "gui")]` 안에 있고, `MainViewState::fullscreen_stag
 
 - **Status**: Partial — 무대 코어(상태 · 정의 테이블 · 렌더 파이프라인 게이트) + OS 창 전체화면 전환 + 첫 콘텐츠(알림 무대) + 연속 캡처 영역 선택 무대 + 사용자 진입 경로(popup 타이틀바 전체화면 버튼, 연속 캡처 시작 명령) + 셸 종료 버튼 + 입력 라우팅 게이트 + 설정 가능한 종료 단축키(`fullscreen_stage_exit`, 기본 ESC) + 에이전트 진입/조회(debug 전용 IPC/CLI)까지 있다. release 표면은 없다.
 - **주체**: 로컬 사용자
-- **코드**: `src/adapters/ui/fullscreen.rs` · `src/adapters/ui/fullscreen/defs.rs` · `src/adapters/ui/fullscreen/notifications.rs` · `src/adapters/ui/capture_queue/selector.rs` · `src/adapters/ui/popup/draw.rs`(진입 버튼) · `src/state.rs` · `src/gfx/gpu.rs` · `src/app/view_frame.rs` · `src/view/main/redraw.rs` · `src/view/main/keyboard.rs` · `src/view/main/mouse.rs` · `src/view/main/fullscreen_window.rs`(OS 창 전환 + 상태 덤프) · `src/app/ipc/debug_methods.rs`(debug IPC) · `crates/tasty-settings/src/keybindings.rs`(종료 바인딩)
+- **코드**: `src/adapters/ui/fullscreen.rs` · `src/adapters/ui/fullscreen/defs.rs` · `src/adapters/ui/fullscreen/notifications.rs` · `src/adapters/ui/capture_queue/selector.rs` · `src/adapters/ui/popup/draw.rs`(진입 버튼) · `src/state.rs` · `src/gfx/gpu.rs` · `src/app/frame/view_frame.rs` · `src/view/main/redraw.rs` · `src/view/main/keyboard.rs` · `src/view/main/mouse.rs` · `src/view/main/fullscreen_window.rs`(OS 창 전환 + 상태 덤프) · `src/app/requests_in/ipc/debug_methods.rs`(debug IPC) · `crates/tasty-settings/src/keybindings.rs`(종료 바인딩)
 - **화면**: 없음 — 무대 자체가 화면이다. 동작 모델은 이 문서 위 절들
 
 ### 목적

@@ -12,7 +12,7 @@ const EVENTS: &[&str] = &["AppEvent::StreamReady", "AppEvent::AttachClientData"]
 /// (파일, 그 파일에 있어야 하는 게이트 연결 표지, 사유)
 const SENDERS: &[(&str, &str, &str)] = &[
     (
-        "src/app/boot_machine.rs",
+        "src/app/startup/boot_machine.rs",
         "stream_wake.install(",
         "GUI 스트림 서버의 waker를 게이트에 연결한다",
     ),

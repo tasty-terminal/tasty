@@ -19,7 +19,7 @@ fn remote_code(fragment: &str) -> bool {
 
 #[test]
 fn explorer_entries_and_drops_keep_remote_syntax() {
-    let entry = include_str!("../../../src/app/attach_client/output/remote_entry.rs");
+    let entry = include_str!("../../../src/app/attach/attach_client/output/remote_entry.rs");
     let entry = entry
         .split_once("let path = match dir")
         .unwrap()

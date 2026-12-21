@@ -16,7 +16,7 @@ fn preset_save_answers_original_caller_once_after_receipt_and_cache() {
     let cache = Arc::new(Mutex::new(tasty_presets::PresetStore::load_from(
         root.path().into(),
     )));
-    let writer = crate::app::file_writer::start(
+    let writer = crate::app::files::file_writer::start(
         Arc::new(tasty_settings::FileSettingsStorage),
         batch_writer::Limits::default(),
         Arc::new(batch_writer::SystemClock),
@@ -31,7 +31,11 @@ fn preset_save_answers_original_caller_once_after_receipt_and_cache() {
     for fail in [false, true] {
         let held = file_replace::lock(&path).unwrap();
         let OwnedPreset::Workspace(preset) =
-            crate::app::preset_commands::tests::value(if fail { "discarded" } else { "saved" })
+            crate::app::preset::preset_commands::tests::value(if fail {
+                "discarded"
+            } else {
+                "saved"
+            })
         else {
             unreachable!()
         };

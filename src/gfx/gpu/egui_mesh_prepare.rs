@@ -20,7 +20,7 @@ use egui::epaint::textures::TexturesDelta;
 use egui::epaint::{ClippedPrimitive, Primitive, TextureId};
 
 use super::GpuState;
-use crate::app::plugin_display::MeshFrame;
+use crate::app::plugins::plugin_display::MeshFrame;
 use crate::model::PhysicalRect;
 use full_request::FullRequestPacer;
 

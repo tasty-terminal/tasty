@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: AI Agent (요청) · 로컬 사용자 (응답)
 - **설계**: 없음
-- **코드**: `approval.*` 핸들러(`src/adapters/ipc/handler/approval/`), 기록 저장 `src/app/approval_records.rs`, 영속 `tasty-memory`
+- **코드**: `approval.*` 핸들러(`src/adapters/ipc/handler/approval/`), 기록 저장 `src/app/approval/approval_records.rs`, 영속 `tasty-memory`
 - **화면**: approval popup (pending 큐 head)
 - **메서드 목록**: [reference/api](../../reference/api.md#휴먼-핸드오프-approval)
 

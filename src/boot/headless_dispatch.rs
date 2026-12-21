@@ -18,12 +18,12 @@ pub(crate) fn pump_ipc(
     if advance_request_gates(app, state, session).is_break() {
         return std::ops::ControlFlow::Break(());
     }
-    let mut round = crate::app::ipc_round::IpcRound::begin();
+    let mut round = crate::app::requests_in::ipc_round::IpcRound::begin();
     while let Some(cmd) = round.next(app.hub.ipc_server.as_deref()) {
         // 게이트 결과를 기다리는 요청이 있으면 접수 순서를 지키도록 그 뒤에 선다.
         if !app.gate_queue.is_empty() {
             app.gate_queue.park(
-                crate::app::request_gate::Gated::Ipc {
+                crate::app::requests_in::request_gate::Gated::Ipc {
                     cmd,
                     progress: Default::default(),
                 },
@@ -33,8 +33,10 @@ pub(crate) fn pump_ipc(
         }
         // Closes admitted on any path so far must not be republished by a plugin start here.
         sync_closing_surfaces(app, session);
-        let observed =
-            crate::app::ipc_round::CommandObservation::begin(app.services.pressure(), &cmd);
+        let observed = crate::app::requests_in::ipc_round::CommandObservation::begin(
+            app.services.pressure(),
+            &cmd,
+        );
         let flow = dispatch_command(app, state, session, cmd, Default::default(), false);
         app.services.expect_no_parked_reply();
         observed.finish(app.services.slow_requests());
@@ -56,7 +58,7 @@ pub(crate) fn advance_request_gates(
 ) -> std::ops::ControlFlow<()> {
     while let Some(gated) = app.gate_queue.pop_ready(&app.services) {
         match gated {
-            crate::app::request_gate::Gated::Ipc { cmd, progress } => {
+            crate::app::requests_in::request_gate::Gated::Ipc { cmd, progress } => {
                 sync_closing_surfaces(app, session);
                 let flow = dispatch_command(app, state, session, cmd, progress, true);
                 app.services.expect_no_parked_reply();
@@ -64,7 +66,7 @@ pub(crate) fn advance_request_gates(
                     return std::ops::ControlFlow::Break(());
                 }
             }
-            crate::app::request_gate::Gated::Plugin {
+            crate::app::requests_in::request_gate::Gated::Plugin {
                 call,
                 request,
                 progress,
@@ -102,7 +104,7 @@ fn dispatch_command(
 ) -> std::ops::ControlFlow<()> {
     use crate::ipc::handler::IpcAdmission;
     let mut scope = crate::ipc::request_scope::GateScope::capture(state, &session.core_state);
-    let decision = crate::app::request_gate::admit_on_session(
+    let decision = crate::app::requests_in::request_gate::admit_on_session(
         &mut app.services,
         &app.journal,
         session,
@@ -218,7 +220,7 @@ fn park(
     resumed: bool,
 ) -> std::ops::ControlFlow<()> {
     app.gate_queue.park(
-        crate::app::request_gate::Gated::Ipc { cmd, progress },
+        crate::app::requests_in::request_gate::Gated::Ipc { cmd, progress },
         resumed,
     );
     std::ops::ControlFlow::Continue(())

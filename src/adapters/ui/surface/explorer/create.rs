@@ -42,7 +42,7 @@ pub(crate) struct WriteCheck {
     folder: bool,
     /// 요청할 때 보던 폴더. 결과가 오기 전에 다른 폴더로 가면 입력을 열지 않는다.
     shown: Option<PathBuf>,
-    query: crate::app::local_reads::Query<bool>,
+    query: crate::app::files::local_reads::Query<bool>,
 }
 
 /// 이름 오류.
@@ -212,7 +212,7 @@ impl ExplorerView {
         }
         self.create = None;
         self.create_check = Some(WriteCheck {
-            query: crate::app::local_reads::writable(dir.clone()),
+            query: crate::app::files::local_reads::writable(dir.clone()),
             shown: self.shown_dir().map(Path::to_path_buf),
             dir,
             folder,
@@ -222,7 +222,7 @@ impl ExplorerView {
     /// 대상 폴더 확인 결과를 받아 입력을 열거나 거절을 남긴다. 받았으면 true.
     pub(super) fn poll_create_check(
         &mut self,
-        owner: &mut crate::app::local_reads::ReadRequests,
+        owner: &mut crate::app::files::local_reads::ReadRequests,
     ) -> bool {
         let Some(result) = self.create_check.as_mut().and_then(|c| c.query.poll(owner)) else {
             return false;

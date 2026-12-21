@@ -171,7 +171,7 @@ pub(crate) enum AppEvent {
     ScreenshotQueueCommand {
         origin: std::sync::Weak<()>,
         paste: Option<(
-            super::screenshot_queue::run::PasteMode,
+            super::screenshot::screenshot_queue::run::PasteMode,
             crate::runtime::surface_binding::SurfaceBinding,
         )>,
     },

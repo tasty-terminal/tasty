@@ -435,8 +435,9 @@ pub struct MainViewState {
     #[cfg(feature = "gui")]
     pub(crate) file_clipboard: crate::clipboard::files::Handle,
     #[cfg(feature = "gui")]
-    pub(crate) explorer_file_requests: crate::app::explorer_files::Requests,
-    pub(crate) script_reads: std::collections::VecDeque<crate::app::local_reads::PendingScript>,
+    pub(crate) explorer_file_requests: crate::app::files::explorer_files::Requests,
+    pub(crate) script_reads:
+        std::collections::VecDeque<crate::app::files::local_reads::PendingScript>,
 
     /// workflow 그래프의 조회·레이아웃 캐시와 줌·이동·선택 상태.
     #[cfg(feature = "gui")]

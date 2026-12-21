@@ -50,7 +50,8 @@ pub fn await_blocking(
         None => store.get(&req_id).and_then(|r| r.request.timeout_ms),
     };
     // 이 대기가 만료 전이를 적용했을 때만 App 기능이 그 기록을 제출하고 기다린다.
-    let outcome = crate::app::approval_records::await_approval(store, memory, &req_id, timeout_ms);
+    let outcome =
+        crate::app::approval::approval_records::await_approval(store, memory, &req_id, timeout_ms);
     match outcome {
         Ok(WaitOutcome::Responded {
             choice,
@@ -187,7 +188,14 @@ pub fn handle_history(
     core.reply_unit(
         id,
         crate::adapters::ipc::handler::deferred::params_bytes(params),
-        move |s| crate::app::approval_records::stored_records(s, workspace_filter, since, until),
+        move |s| {
+            crate::app::approval::approval_records::stored_records(
+                s,
+                workspace_filter,
+                since,
+                until,
+            )
+        },
         move |_, id, result| {
             let mut collected = match result {
                 Ok(records) => records,

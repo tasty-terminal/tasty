@@ -109,7 +109,7 @@ fn a_parked_surface_records_the_value_and_uses_it_after_resuming() {
         .window_engine(WindowId::from(5))
         .expect("resumed window");
     assert_eq!(
-        crate::app::webview_sync::resolve_webview_settings(&engine, 41).zoom_percent,
+        crate::app::webview::webview_sync::resolve_webview_settings(&engine, 41).zoom_percent,
         170.0
     );
 }

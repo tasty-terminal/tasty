@@ -8,7 +8,7 @@ use tasty_remote::browser::BROWSE_DEADLINE;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{RowParent, RowState};
 
-use crate::app::remote_browser::BrowserRequest;
+use crate::app::remote::remote_browser::BrowserRequest;
 use tasty_remote::browse::RemoteWorkspace;
 use tasty_remote_profiles::{AttachView, RemoteProfiles};
 use tasty_ui_widgets::{

@@ -1,6 +1,6 @@
 //! Legacy synchronous assertions wait on the real adapter; runtime never uses these barriers.
 use super::*;
-use crate::app::file_writer;
+use crate::app::files::file_writer;
 use std::time::{Duration, Instant};
 use tasty_utils::batch_writer::{Limits, SystemClock};
 
@@ -61,7 +61,7 @@ impl Drop for FixtureWriter {
 /// `Hub::test_hold_writer`가 writer 큐 앞에 넣은 막힌 명령. `release`하기 전까지 뒤 명령은 실행되지 않는다.
 pub(crate) struct WriterHold {
     release: std::sync::mpsc::SyncSender<()>,
-    receipt: crate::app::file_writer::command::Ticket<()>,
+    receipt: crate::app::files::file_writer::command::Ticket<()>,
 }
 impl WriterHold {
     pub(crate) fn release(self) {
@@ -81,7 +81,7 @@ impl Hub {
         let (release, wait) = std::sync::mpsc::sync_channel(1);
         let fixture = self.fixture_writer.lock().unwrap();
         let parts = &fixture.as_ref().expect("test_attach_writer first").0;
-        let receipt = crate::app::file_writer::command::submit(
+        let receipt = crate::app::files::file_writer::command::submit(
             Some(&parts.writer.handle()),
             1,
             move || {

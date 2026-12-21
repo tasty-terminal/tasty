@@ -5,7 +5,7 @@ use crate::app::App;
 impl App {
     /// 창뿐 아니라 아직 App에 있거나 parked 상태인 CoreState도 포함한다.
     pub(crate) fn dispatch_pending_agent_events(&mut self) {
-        use crate::app::agent_events::{emit, take_from};
+        use crate::app::ticks::agent_events::{emit, take_from};
 
         let mut events = Vec::new();
         let mut dropped = 0u64;
