@@ -212,7 +212,8 @@ blob="$(git -C "$repo" rev-parse "$head:original")"
 expect 1 "$(run_push ok '' "refs/tags/b $blob refs/tags/b $null")" "커밋으로 못 푸는 객체는 거절"
 [ ! -e "$fixture/ext-args" ] || bad "커밋으로 못 푸는 객체인데 확장을 불렀다"
 
-# 6. 직접 실행(ref 없음)과 삭제만 하는 push는 HEAD를 B.9 없이 맡긴다. 삭제는 이 머신의 B.9가 기록한다.
+# 6. 직접 실행(ref 없음)은 HEAD를 B.9 없이 맡긴다. 삭제할 ref만 있는 push는 이 머신의 B.9가 삭제를 기록하고
+# 아무것도 맡기지 않는다. 삭제와 일반 push가 섞이면 push할 커밋만 맡긴다.
 rc=0
 : > "$FAKE_CALLS"
 : > "$fixture/remote-calls"
@@ -220,11 +221,29 @@ rc=0
 expect 0 "$rc" "직접 실행은 HEAD를 맡기고 통과"
 [ "$(cat "$fixture/ext-args")" = "$head" ] || bad "직접 실행 확장 인자: $(cat "$fixture/ext-args")"
 ! grep -q 'check-plugin-version-bump' "$fixture/remote-calls" || bad "직접 실행인데 B.9가 돌았다"
-expect 0 "$(run_push ok '' "(delete) $null refs/heads/old $base")" "삭제만 하는 push"
-log_dir="$(sed -n 's/^push 전 검사를 시작합니다. 전체 로그: //p' "$fixture/out")"
-case "$log_dir" in /*) ;; *) log_dir="$repo/$log_dir" ;; esac
-grep -q '삭제할 ref' "$log_dir/B.9.log" || bad "삭제 기록이 B.9 로그에 없다"
+# 마지막 실행의 B.9 로그에 삭제 기록이 $1개인지 본다.
+deletes_logged() {
+    local log_dir
+    log_dir="$(sed -n 's/^push 전 검사를 시작합니다. 전체 로그: //p' "$fixture/out")"
+    case "$log_dir" in /*) ;; *) log_dir="$repo/$log_dir" ;; esac
+    [ "$(grep -c '삭제할 ref이므로' "$log_dir/B.9.log" || true)" = "$1" ]
+}
+skip_note='삭제할 ref만 있어 빌드 검사를 생략합니다'
+deletes="(delete) $null refs/heads/old $base"$'\n'"(delete) $null refs/heads/older $base"
+mixed="(delete) $null refs/heads/old $base"$'\n'"$refs"
+expect 0 "$(run_push ok '' "$deletes")" "삭제할 ref만 있는 push는 빌드 검사 없이 통과"
+deletes_logged 2 || bad "삭제 기록이 B.9 로그에 2개가 아니다"
+grep -q "$skip_note" "$fixture/out" || bad "삭제만 하는 push에 생략 안내가 없다"
+[ ! -e "$fixture/ext-args" ] || bad "삭제만 하는 push인데 확장을 불렀다: $(cat "$fixture/ext-args")"
+[ "$(lines "$fixture/remote-calls")" = 0 ] || bad "삭제만 하는 push에서 원격 검사가 돌았다: $(lines "$fixture/remote-calls")"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "삭제만 하는 push에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
+expect 0 "$(run_push ok '' "$mixed")" "삭제와 일반 push가 섞이면 push할 커밋만 맡긴다"
+deletes_logged 1 || bad "섞인 push의 삭제 기록이 B.9 로그에 1개가 아니다"
+! grep -q "$skip_note" "$fixture/out" || bad "섞인 push인데 빌드 검사를 생략한다고 알렸다"
+[ "$(cat "$fixture/ext-args")" = "$head" ] || bad "섞인 push 확장 인자: $(cat "$fixture/ext-args")"
+[ "$(cat "$fixture/ext-stdin")" = "$refs" ] || bad "섞인 push 확장 stdin: $(cat "$fixture/ext-stdin")"
+[ "$(lines "$fixture/remote-calls")" = 16 ] || bad "섞인 push의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(16이어야 한다)"
+[ "$(lines "$FAKE_CALLS")" = 0 ] || bad "섞인 push에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
 # 빈 Git 입력은 지금처럼 아무것도 하지 않는다.
 expect 0 "$(run_push ok '' '')" "push할 ref가 없으면 생략"
 [ ! -e "$fixture/ext-args" ] || bad "ref가 없는데 확장을 불렀다"
@@ -246,6 +265,21 @@ mv "$ext" "$fixture/ext.saved"
 expect 0 "$(run_push ok '')" "확장이 없으면 로컬 실행"
 [ "$(lines "$FAKE_CALLS")" = 16 ] || bad "로컬 검사 호출 수 $(lines "$FAKE_CALLS")(16이어야 한다)"
 grep -q "^PRE_PUSH_RESULT req=none sha=$head .* items=15 rc=0\$" "$fixture/out" || bad "로컬 결과 줄이 없거나 다르다"
+# 로컬 실행도 같은 규칙이다. 삭제할 ref만 있으면 빌드 검사가 없고, 섞이면 전부 돌고, 직접 실행은 B.9만 뺀다.
+expect 0 "$(run_push ok '' "$deletes")" "확장이 없을 때 삭제할 ref만 있는 push는 빌드 검사 없이 통과"
+deletes_logged 2 || bad "로컬 실행의 삭제 기록이 B.9 로그에 2개가 아니다"
+grep -q "$skip_note" "$fixture/out" || bad "로컬 실행의 삭제만 하는 push에 생략 안내가 없다"
+[ "$(lines "$FAKE_CALLS")" = 0 ] || bad "로컬 실행의 삭제만 하는 push에서 검사가 돌았다: $(cat "$FAKE_CALLS")"
+expect 0 "$(run_push ok '' "$mixed")" "확장이 없을 때 삭제와 일반 push가 섞이면 로컬에서 모두 검사"
+deletes_logged 1 || bad "로컬 실행의 섞인 push 삭제 기록이 B.9 로그에 1개가 아니다"
+! grep -q "$skip_note" "$fixture/out" || bad "로컬 실행의 섞인 push인데 빌드 검사를 생략한다고 알렸다"
+[ "$(lines "$FAKE_CALLS")" = 16 ] || bad "로컬 실행의 섞인 push 검사 호출 수 $(lines "$FAKE_CALLS")(16이어야 한다)"
+rc=0
+: > "$FAKE_CALLS"
+(cd "$repo" && bash .githooks/pre-push < /dev/null > "$fixture/out" 2>&1) || rc=$?
+expect 0 "$rc" "확장이 없을 때 직접 실행은 HEAD를 로컬에서 검사"
+[ "$(lines "$FAKE_CALLS")" = 15 ] || bad "로컬 직접 실행의 검사 호출 수 $(lines "$FAKE_CALLS")(B.9 없이 15여야 한다)"
+! grep -q "$skip_note" "$fixture/out" || bad "직접 실행인데 빌드 검사를 생략한다고 알렸다"
 export FAKE_FAIL_SCRIPT=check-plugin-version-bump.sh
 expect 1 "$(run_push ok '')" "로컬 실행에서 B.9가 실패하면 거절"
 unset FAKE_FAIL_SCRIPT
@@ -253,6 +287,9 @@ unset FAKE_FAIL_SCRIPT
 git -C "$repo" config tasty.prePushRemote required
 expect 1 "$(run_push ok '')" "tasty.prePushRemote=required인데 확장이 없으면 거절"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "필수 표지에서 검사가 돌았다"
+# 삭제할 ref만 있는 push에는 맡길 검사가 없으므로 확장 설치 상태를 보지 않는다.
+expect 0 "$(run_push ok '' "$deletes")" "필수 표지에 확장이 없어도 삭제할 ref만 있는 push는 통과"
+[ "$(lines "$FAKE_CALLS")" = 0 ] || bad "필수 표지의 삭제만 하는 push에서 검사가 돌았다: $(cat "$FAKE_CALLS")"
 git -C "$repo" config --unset tasty.prePushRemote
 mv "$fixture/ext.saved" "$ext"
 

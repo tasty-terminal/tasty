@@ -207,6 +207,49 @@ if [ "$PUSH_INVOKED_BY_GIT" -eq 1 ] && [ -z "$PUSH_REFS" ]; then
     exit 0
 fi
 
+# ─
+# 빌드 검사가 필요 없는 push
+# 아래 조건 가운데 하나에 맞는 push는 B.9만 돌고 B.11 이후의 검사를 돌리지 않은 채 통과로 끝난다.
+# 원격 확장이 있든 없든 같다(확장을 부르지 않고 설치 상태도 보지 않는다). 직접 실행은 push가 아니므로 대상이 아니다.
+# 조건은 이 구역에만 둔다. 더할 때는 아래 목록에 한 줄, push_needs_no_build_checks에 판정을 더한다.
+# 조건 목록(어떤 push인지 — 왜 검사가 필요 없는지):
+#   - 삭제할 ref만 있는 push(모든 ref 줄의 local sha가 0) — push할 커밋이 없어 검사할 대상이 없다.
+
+# Git이 넘긴 ref 줄이 모두 삭제인지 본다. 줄이 하나도 없으면 아니다.
+push_only_deletes() {
+    local seen=0 local_ref local_sha _rest
+    while read -r local_ref local_sha _rest; do
+        [ -n "${local_ref:-}" ] || continue
+        [ "$local_sha" = "$GIT_NULL_SHA" ] || return 1
+        seen=1
+    done <<EOF
+$PUSH_REFS
+EOF
+    [ "$seen" -eq 1 ]
+}
+
+# 이번 push가 위 목록의 조건에 맞으면 0을 돌려주고 NO_BUILD_REASON에 맞은 조건을 적는다.
+NO_BUILD_REASON=""
+push_needs_no_build_checks() {
+    [ "$PUSH_INVOKED_BY_GIT" -eq 1 ] || return 1
+    if push_only_deletes; then
+        NO_BUILD_REASON='삭제할 ref만 있어'
+        return 0
+    fi
+    return 1
+}
+
+if push_needs_no_build_checks; then
+    if [ "$ITEM_GROUP" = compile ]; then
+        printf '생략: 플러그인 버전 — compile 묶음(nocompile 묶음이 확인)\n' >> "$SUMMARY"
+    else
+        run_check B.9 '플러그인 버전' check_published_plugin_version
+    fi
+    yellow "$NO_BUILD_REASON 빌드 검사를 생략합니다."
+    printf '생략: 빌드 검사 — %s\n' "$NO_BUILD_REASON" >> "$SUMMARY"
+    finish || exit 1
+    exit 0
+fi
 
 # ─
 # B.11  CI 스크립트 검사가 쓰는 판정기(문자열 마스킹·test 전용 코드 제외) 빌드
@@ -401,7 +444,7 @@ REFS
 }
 
 # 커밋 $1의 묶음 $2에서 기대하는 검사 ID. ref 줄이 있는 커밋은 B.9부터(all·nocompile),
-# 없는 커밋(직접 실행·삭제만)은 빌드 항목만 기대한다.
+# 없는 커밋(직접 실행)은 빌드 항목만 기대한다.
 expected_items_for() {
     local item ids=""
     if [ "$2" != compile ] && [ -n "$(refs_of "$1")" ]; then
@@ -539,6 +582,7 @@ run_remote_checks() {
         [ "$FAIL" -eq 0 ] || return 1
     fi
     if [ "${#CHECK_SHAS[@]}" -eq 0 ]; then
+        # 직접 실행이다. 삭제할 ref만 있는 push는 "빌드 검사가 필요 없는 push" 구역에서 끝나 여기에 오지 않는다.
         sha="$(git --no-replace-objects rev-parse --verify -q HEAD 2>/dev/null)" || sha=""
         if [ -z "$sha" ]; then
             red "HEAD를 읽지 못해 원격 검사에 넘길 커밋이 없습니다."
